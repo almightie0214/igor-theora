@@ -199,6 +199,20 @@ func pathKey(name string) string {
 	return name
 }
 
+// Covers reports whether a snapshot taken with these exclusions speaks for the
+// slash-separated project path name: it records every file outside the excluded
+// folders and .git, so a file it lacks there did not exist.
+func Covers(excludes []string, name string) bool {
+	if !filepath.IsLocal(filepath.FromSlash(name)) {
+		return false
+	}
+	r := Repo{excludes: map[string]bool{}}
+	for _, ex := range excludes {
+		r.excludes[pathKey(filepath.ToSlash(filepath.Clean(ex)))] = true
+	}
+	return !r.Excluded(name)
+}
+
 // Excluded reports whether a slash-separated worktree path is protected.
 func (r *Repo) Excluded(name string) bool {
 	name = pathKey(name)

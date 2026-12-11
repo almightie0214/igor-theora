@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -59,12 +60,44 @@ func Temp() (string, error) {
 	return os.MkdirTemp(root, scratchPrefix)
 }
 
+// leftovers removes, once per test process, the scratch directories of test processes
+// that ended without their cleanups (a run stopped or killed midway). Only the
+// repository's own scratch base is swept; the profile Temp is shared with other programs.
+var leftovers = sync.OnceValue(func() error {
+	root, err := baseDir()
+	if err != nil {
+		return err
+	}
+	if repo, err := repoBase(); err != nil || repo != root {
+		return err
+	}
+	entries, err := os.ReadDir(root)
+	var errs []error
+	for _, e := range entries {
+		owner, ok := strings.CutPrefix(e.Name(), "test-")
+		owner, _, ok2 := strings.Cut(owner, "-")
+		pid, convErr := strconv.Atoi(owner)
+		if !ok || !ok2 || convErr != nil || pid == os.Getpid() || processAlive(pid) {
+			continue
+		}
+		if err := fileio.RemoveAll(filepath.Join(root, e.Name())); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(append(errs, err)...)
+})
+
+var reportLeftovers sync.Once
+
 // New creates an isolated scratch directory and reports any removal failure at test cleanup.
 func New(t *testing.T) string {
 	t.Helper()
 	dir, err := Temp()
 	if err != nil {
 		t.Fatal(err)
+	}
+	if err := leftovers(); err != nil {
+		reportLeftovers.Do(func() { t.Errorf("지난 테스트 실행이 남긴 폴더를 지우지 못함: %v", err) })
 	}
 	t.Cleanup(func() {
 		if err := fileio.RemoveAll(dir); err != nil {

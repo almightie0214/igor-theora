@@ -121,7 +121,10 @@ func (e *Engine) Changes(ctx context.Context, id, turn, file string) (Changes, e
 	}
 	out.Files = []ChangedFile{}
 	for _, p := range paths {
-		f, patch, truncated := changedFile(p, start[p], end[p], contents, file != "")
+		f, patch, truncated, err := changedFile(ctx, p, start[p], end[p], contents, file != "")
+		if err != nil {
+			return out, err
+		}
 		out.Files = append(out.Files, f)
 		out.Patch, out.Truncated = patch, truncated
 	}
@@ -155,12 +158,18 @@ func changedPaths(start, end map[string]state, file string) []string {
 	return paths
 }
 
-// readContents loads both sides of the changed files: stored blobs in one Git process.
+// readContents loads the side of each changed file that is not held: work tree files
+// from disk, stored blobs in one Git process. Nothing over readLimit is read.
 func readContents(ctx context.Context, c store.Conversation, paths []string, start, end map[string]state) (map[string]snapshot.Blob, error) {
 	var ids []string
+	disk := map[string]string{}
 	for _, p := range paths {
 		for _, s := range []state{start[p], end[p]} {
-			if s.id != "" && s.data == nil && s.disk == "" {
+			switch {
+			case s.missing || s.held || s.size > readLimit || s.mode == "other":
+			case s.disk != "":
+				disk[s.id] = s.disk
+			default:
 				ids = append(ids, s.id)
 			}
 		}
@@ -169,35 +178,28 @@ func readContents(ctx context.Context, c store.Conversation, paths []string, sta
 	if err != nil {
 		return nil, err
 	}
-	for _, p := range paths {
-		for _, s := range []state{start[p], end[p]} {
-			if s.disk == "" || s.data != nil {
-				continue
-			}
-			b, _, err := readCapped(s.disk)
-			if err != nil {
-				return nil, err
-			}
-			blobs[s.id] = b
+	for id, path := range disk {
+		if blobs[id], err = readCapped(path); err != nil {
+			return nil, err
 		}
 	}
-	return blobs, nil
+	return blobs, ctx.Err()
 }
 
 func content(s state, blobs map[string]snapshot.Blob) (data []byte, large bool) {
 	switch {
 	case s.missing:
 		return nil, false
-	case s.data != nil:
-		return s.data, false
+	case s.held:
+		return s.data, s.size > readLimit
 	}
 	b := blobs[s.id]
-	return b.Data, b.Size > readLimit || s.mode == "other"
+	return b.Data, s.size > readLimit || b.Size > readLimit || s.mode == "other"
 }
 
 // changedFile counts one file's lines, and with patch set writes its hunks. A mode
 // change is shown the way Git shows it, ahead of the hunks.
-func changedFile(p string, before, after state, blobs map[string]snapshot.Blob, patch bool) (ChangedFile, string, bool) {
+func changedFile(ctx context.Context, p string, before, after state, blobs map[string]snapshot.Blob, patch bool) (ChangedFile, string, bool, error) {
 	f := ChangedFile{FileCount: snapshot.FileCount{Path: p}}
 	a, largeA := content(before, blobs)
 	b, largeB := content(after, blobs)
@@ -206,11 +208,11 @@ func changedFile(p string, before, after state, blobs map[string]snapshot.Blob, 
 		header = "old mode " + before.mode + "\nnew mode " + after.mode + "\n"
 	}
 	if f.Large = largeA || largeB; f.Large || isBinary(a) || isBinary(b) {
-		return f, header, false
+		return f, header, false, nil
 	}
-	added, deleted, text, truncated := lineDiff(a, b, patch)
+	added, deleted, text, truncated, err := lineDiff(ctx, a, b, patch)
 	f.Added, f.Deleted = &added, &deleted
-	return f, header + text, truncated
+	return f, header + text, truncated, err
 }
 
 func displayPath(project, path string) string {

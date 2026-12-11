@@ -16,16 +16,23 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// state is one file at one point. id is its Git blob ID and identifies the content;
-// data or disk say where the content is when it has to be read.
+// state is one file at one point. id is its Git blob ID and identifies the content.
+// The content is held in data (held, possibly empty), read from disk, or read from
+// the turn store by id. size is -1 until known.
 type state struct {
 	missing  bool
 	mode, id string
+	size     int64
+	held     bool
 	data     []byte
 	disk     string
 }
 
 func (s state) same(o state) bool { return s.missing == o.missing && s.mode == o.mode && s.id == o.id }
+
+func heldState(mode string, data []byte) state {
+	return state{mode: mode, id: blobID(data), size: int64(len(data)), held: true, data: data}
+}
 
 func blobID(data []byte) string {
 	h := sha1.New()
@@ -46,17 +53,26 @@ func savedState(f turnFile) state {
 	case f.Missing:
 		return state{missing: true}
 	case f.Link != "":
-		return state{mode: "120000", id: blobID([]byte(f.Link)), data: []byte(f.Link)}
+		return heldState("120000", []byte(f.Link))
 	}
-	return state{mode: gitMode(f.Mode), id: blobID(f.Data), data: f.Data}
+	return heldState(gitMode(f.Mode), f.Data)
 }
 
 // source is what one backup knows: a plain-folder backup the files its turn changed,
-// a Git backup every file Git keeps in the project.
+// a Git backup every project file outside its excluded folders.
 type source struct {
 	files map[string]state // by display path
 	git   bool
 	turn  snapshot.Turn
+}
+
+// lookup gives the state a source records for path p, and whether it speaks for p.
+func (s source) lookup(p string) (state, bool) {
+	st, ok := s.files[p]
+	if !ok && s.git && snapshot.Covers(s.turn.Excludes, p) {
+		return state{missing: true}, true
+	}
+	return st, ok
 }
 
 func loadSource(ctx context.Context, c store.Conversation, b backup) (source, error) {
@@ -74,45 +90,35 @@ func loadSource(ctx context.Context, c store.Conversation, b backup) (source, er
 	}
 	listed, err := snapshot.SavedFiles(ctx, filepath.Join(c.Dir, "turns.git"), s.turn.Tree)
 	for p, f := range listed {
-		s.files[p] = state{mode: f.Mode, id: f.ID}
+		s.files[p] = state{mode: f.Mode, id: f.ID, size: -1}
 	}
 	return s, err
 }
 
 // comparison holds the sources of one range: [i, j) give each file's start, the
-// sources from j on and then the disk its end.
+// sources from j on and then the work tree or disk its end.
 type comparison struct {
 	c          store.Conversation
 	start, end []source
-	// domain is every path a Git listing of the range holds: a Git source knows such a
-	// path even where its tree lacks it (the file did not exist then).
-	domain map[string]bool
-	now    map[string]state // the work tree as Git would record it, when the range has a Git backup
+	// now is the work tree as a Git backup would record it, when the range starts
+	// with one and no later Git backup ends it.
+	now *source
 }
 
 func (e *Engine) compare(ctx context.Context, c store.Conversation, list []backup, i, j int, file string) (*comparison, error) {
-	cmpr := &comparison{c: c, domain: map[string]bool{}}
+	cmpr := &comparison{c: c}
 	first, err := cmpr.loadStart(ctx, list[i:j])
 	if err == nil {
 		err = cmpr.loadEnd(ctx, list[j:], first != nil)
 	}
-	if err != nil || first == nil {
+	if err != nil || first == nil || len(cmpr.end) > 0 && cmpr.end[len(cmpr.end)-1].git {
 		return cmpr, err
-	}
-	for p := range first.files {
-		cmpr.domain[p] = true
-	}
-	if last := len(cmpr.end) - 1; last >= 0 && cmpr.end[last].git {
-		for p := range cmpr.end[last].files {
-			cmpr.domain[p] = true
-		}
-		return cmpr, nil
 	}
 	return cmpr, e.scanNow(ctx, cmpr, first.turn, file)
 }
 
 // loadStart reads the range's backups and returns its first Git backup, if any. Later
-// Git backups add nothing to the start: the first one already knows every path.
+// Git backups add nothing to the start: the first one already speaks for every file.
 func (cmpr *comparison) loadStart(ctx context.Context, list []backup) (*source, error) {
 	first := -1
 	for _, b := range list {
@@ -134,8 +140,8 @@ func (cmpr *comparison) loadStart(ctx context.Context, list []backup) (*source, 
 	return &cmpr.start[first], nil
 }
 
-// loadEnd reads the backups after the range up to the first Git backup, which knows every
-// path of the domain; without a Git start it stops once each listed file has an end.
+// loadEnd reads the backups after the range up to the first Git backup, which speaks
+// for every project file; without a Git start it stops once each listed file has an end.
 func (cmpr *comparison) loadEnd(ctx context.Context, list []backup, git bool) error {
 	for _, b := range list {
 		if !git && b.files && cmpr.resolved() {
@@ -165,17 +171,18 @@ func (cmpr *comparison) resolved() bool {
 	return true
 }
 
-// scanNow lists the work tree for the end of a Git range. One file's patch reads only
-// that file: the list it came from already showed that Git keeps it.
+// scanNow lists the work tree for the end of a Git range, with the start backup's
+// exclusions. One file's patch reads only that file: the list it came from already
+// showed that Git keeps it.
 func (e *Engine) scanNow(ctx context.Context, cmpr *comparison, start snapshot.Turn, file string) error {
-	cmpr.now = map[string]state{}
+	cmpr.now = &source{files: map[string]state{}, git: true, turn: snapshot.Turn{Excludes: start.Excludes}}
 	if file != "" {
-		if !filepath.IsLocal(filepath.FromSlash(file)) {
+		if !snapshot.Covers(start.Excludes, file) {
 			return nil
 		}
 		s, err := diskState(filepath.Join(cmpr.c.Repo, filepath.FromSlash(file)))
 		if err == nil && !s.missing {
-			cmpr.now[file], cmpr.domain[file] = s, true
+			cmpr.now.files[file] = s
 		}
 		return err
 	}
@@ -187,59 +194,55 @@ func (e *Engine) scanNow(ctx context.Context, cmpr *comparison, start snapshot.T
 	cache, _ := e.stats.LoadOrStore(cmpr.c.Repo, &snapshot.StatCache{})
 	listed, err := r.WorkFiles(ctx, cache.(*snapshot.StatCache))
 	for p, f := range listed {
-		cmpr.now[p] = state{mode: f.Mode, id: f.ID, disk: filepath.Join(cmpr.c.Repo, filepath.FromSlash(p))}
-		cmpr.domain[p] = true
+		path := filepath.Join(cmpr.c.Repo, filepath.FromSlash(p))
+		if f.Mode != "120000" {
+			cmpr.now.files[p] = state{mode: f.Mode, id: f.ID, size: -1, disk: path}
+			continue
+		}
+		// A link's content is its target text, as Git records it.
+		target, linkErr := os.Readlink(path)
+		cmpr.now.files[p] = heldState(f.Mode, []byte(target))
+		err = errors.Join(err, linkErr)
 	}
 	return err
 }
 
-func lookup(s source, domain map[string]bool, p string) (state, bool) {
-	st, ok := s.files[p]
-	if !ok && s.git && domain[p] {
-		return state{missing: true}, true
-	}
-	return st, ok
-}
-
 // states gives each path its state at the start of the range (the first source that
-// knows it) and at the end (the first later source that knows it, else the disk).
+// speaks for it) and at the end (the first later source that does, else the disk).
 func (cmpr *comparison) states() (start, end map[string]state, err error) {
 	start, end = map[string]state{}, map[string]state{}
-	for _, s := range cmpr.start {
-		known := s.files
-		if s.git {
-			known = map[string]state{}
-			for p := range cmpr.domain {
-				known[p], _ = lookup(s, cmpr.domain, p)
+	later := cmpr.end
+	if cmpr.now != nil {
+		later = append(slices.Clip(later), *cmpr.now)
+	}
+	for _, s := range append(slices.Clip(cmpr.start), later...) {
+		for p := range s.files {
+			if _, done := start[p]; done {
+				continue
 			}
-		}
-		for p, st := range known {
-			if _, ok := start[p]; !ok {
+			if st, ok := firstKnown(cmpr.start, p); ok {
 				start[p] = st
 			}
 		}
 	}
 	for p := range start {
-		var found bool
-		for _, s := range cmpr.end {
-			if end[p], found = lookup(s, cmpr.domain, p); found {
-				break
-			}
-		}
-		switch {
-		case found:
-		case cmpr.now != nil && cmpr.domain[p]:
-			var ok bool
-			if end[p], ok = cmpr.now[p]; !ok {
-				end[p] = state{missing: true}
-			}
-		default:
+		var ok bool
+		if end[p], ok = firstKnown(later, p); !ok {
 			if end[p], err = diskState(diskPath(cmpr.c.Repo, p)); err != nil {
 				return nil, nil, err
 			}
 		}
 	}
 	return start, end, nil
+}
+
+func firstKnown(sources []source, p string) (state, bool) {
+	for _, s := range sources {
+		if st, ok := s.lookup(p); ok {
+			return st, true
+		}
+	}
+	return state{}, false
 }
 
 func diskPath(project, p string) string {
@@ -249,13 +252,14 @@ func diskPath(project, p string) string {
 	return filepath.Join(project, filepath.FromSlash(p))
 }
 
-// diskState reads a file's identity from disk without keeping more than readLimit of it.
-// Anything that is neither a file nor a link has no content to compare.
+// diskState reads a file's identity from disk. A file over readLimit is not read: its
+// size and modification time stand in for its content. Anything that is neither a file
+// nor a link has no content to compare.
 func diskState(path string) (state, error) {
 	// Resolve the folders first: Lstat would pass through a link in them to its target.
 	dir, err := fileio.ResolveLinks(filepath.Dir(path))
 	if errors.Is(err, fileio.ErrNetworkPath) {
-		return state{mode: "other"}, nil
+		return state{mode: "other", size: -1}, nil
 	}
 	var info os.FileInfo
 	if err == nil {
@@ -269,40 +273,31 @@ func diskState(path string) (state, error) {
 		return state{}, err
 	case info.Mode()&os.ModeSymlink != 0:
 		target, err := os.Readlink(path)
-		return state{mode: "120000", id: blobID([]byte(target)), data: []byte(target)}, err
+		return heldState("120000", []byte(target)), err
 	case !info.Mode().IsRegular():
-		return state{mode: "other"}, nil
+		return state{mode: "other", size: -1}, nil
+	case info.Size() > readLimit:
+		// ponytail: a large file compares by size and time, so one changed back to its start shows as changed.
+		return state{mode: gitMode(info.Mode().Perm()), id: fmt.Sprintf("size %d %s", info.Size(), info.ModTime()), size: info.Size(), disk: path}, nil
 	}
-	b, id, err := readCapped(path)
-	if err != nil || b.Data == nil && b.Size == 0 && id == "" {
-		return state{missing: true}, err
+	b, err := readCapped(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return state{missing: true}, nil
 	}
-	return state{mode: gitMode(info.Mode().Perm()), id: id, data: b.Data, disk: path}, nil
+	return heldState(gitMode(info.Mode().Perm()), b.Data), err
 }
 
-// readCapped reads a regular file, keeping at most readLimit of it, and returns its
-// Git blob ID. A file that is gone reads as no blob and no ID.
-func readCapped(path string) (snapshot.Blob, string, error) {
+// readCapped reads a regular file whole when it is within readLimit, otherwise only
+// reports its size.
+func readCapped(path string) (snapshot.Blob, error) {
 	f, info, err := fileio.OpenRegular(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return snapshot.Blob{}, "", nil
-	}
 	if err != nil {
-		return snapshot.Blob{}, "", err
+		return snapshot.Blob{}, err
 	}
 	defer f.Close()
-	h := sha1.New()
-	fmt.Fprintf(h, "blob %d\x00", info.Size())
 	if info.Size() > readLimit {
-		n, err := io.Copy(h, f)
-		if err == nil && n != info.Size() {
-			err = fmt.Errorf("읽는 사이에 바뀜: %s", path)
-		}
-		return snapshot.Blob{Size: n}, hex.EncodeToString(h.Sum(nil)), err
+		return snapshot.Blob{Size: info.Size()}, nil
 	}
-	data, err := io.ReadAll(io.TeeReader(f, h))
-	if err == nil && int64(len(data)) != info.Size() {
-		err = fmt.Errorf("읽는 사이에 바뀜: %s", path)
-	}
-	return snapshot.Blob{Data: data, Size: int64(len(data))}, hex.EncodeToString(h.Sum(nil)), err
+	data, err := io.ReadAll(io.LimitReader(f, readLimit+1))
+	return snapshot.Blob{Data: data, Size: int64(len(data))}, err
 }

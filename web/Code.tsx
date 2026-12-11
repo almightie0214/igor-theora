@@ -42,7 +42,7 @@ export function CodeLines({path, turn, lines, hit, commented, add, label}: {
     const row = hit?.line ? box.current?.querySelector<HTMLElement>('.l.hit') : null
     const body = row?.closest<HTMLElement>('.pbody')
     if (row && body) body.scrollTop = row.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - body.clientHeight / 2
-  }, [hit, lines])
+  }, [hit?.line, hit?.deleted, lines])
   function start(line: CodeLine, row: HTMLElement) {
     const body = row.closest('.pbody')!
     setOpen({line, top: row.getBoundingClientRect().bottom - body.getBoundingClientRect().top + body.scrollTop + 2})

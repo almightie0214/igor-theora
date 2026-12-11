@@ -180,13 +180,16 @@ func commentAndCompare(s *chatSession, provider chatProvider, draft, added strin
 	if !testdir.ContainsText(req.input, sent) {
 		t.Fatalf("assistant request without the comment: %+v", req.input.Items)
 	}
-	req.reply <- testdir.CallReply("write", "path", draft, "content", "final")
+	// The turn also fills an empty file: its backup holds empty content.
+	testdir.Write(t, filepath.Join(c.view(path).Repo, "empty.txt"), "")
+	req.reply <- testdir.Reply(testdir.Call("write", "path", draft, "content", "final"), testdir.Call("write", "path", "empty.txt", "content", "filled"))
 	receive(t, provider, events, "final write result").reply <- testdir.Text("Draft final.")
 	view := s.chatFinish(sent)
 	second := view.Items[slices.IndexFunc(view.Items, func(i conversation.Item) bool { return i.Kind == "human" && i.Text == sent })].Seq
 	checkChanges(t, c, path, strconv.Itoa(first), first, second, added+" +1 -0", draft+" +1 -1")
-	checkChanges(t, c, path, strconv.Itoa(second), second, 0, draft+" +1 -1")
-	checkChanges(t, c, path, "all", first, 0, added+" +1 -0", draft+" +1 -1")
+	checkChanges(t, c, path, strconv.Itoa(second), second, 0, draft+" +1 -1", "empty.txt +1 -0")
+	checkChanges(t, c, path, "all", first, 0, added+" +1 -0", draft+" +1 -1", "empty.txt +1 -0")
+	checkPatch(t, c, path, "all", "empty.txt", "@@ -0,0 +1,1 @@\n+filled\n\\ No newline at end of file\n")
 	checkPatch(t, c, path, strconv.Itoa(first), draft, "@@ -1,1 +1,1 @@\n-before\n\\ No newline at end of file\n+after\n\\ No newline at end of file\n")
 	checkPatch(t, c, path, "all", draft, "@@ -1,1 +1,1 @@\n-before\n\\ No newline at end of file\n+final\n\\ No newline at end of file\n")
 	checkFileView(t, c, path, draft)
@@ -517,7 +520,8 @@ func (c repoInitChat) checkApproval() {
 
 func (c repoInitChat) checkPreview() {
 	c.t.Helper()
-	files, size := 5, 1000000+len(c.contract)+len("before")+len("ignored.bin\n")+len(plainGate)
+	// empty.txt, filled by a turn after the restored one, keeps its content.
+	files, size := 6, 1000000+len(c.contract)+len("before")+len("filled")+len("ignored.bin\n")+len(plainGate)
 	stage := "폴더의 파일을 첫 커밋으로 담음 · .gitignore가 빼는 파일은 담지 않음"
 	if runtime.GOOS == "windows" {
 		stage += " · 정션 1개는 담지 않음"
@@ -538,7 +542,7 @@ func (c repoInitChat) checkPreview() {
 
 func (c repoInitChat) checkFirstCommit() {
 	c.t.Helper()
-	files := ".gitignore\nAGENTS.md\nREADME.md"
+	files := ".gitignore\nAGENTS.md\nREADME.md\nempty.txt"
 	if runtime.GOOS != "windows" {
 		files += "\nlinked-project"
 		if !strings.HasPrefix(c.git("ls-tree", "HEAD", "linked-project"), "120000 blob ") {

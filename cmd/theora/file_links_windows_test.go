@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"unicode/utf16"
 
@@ -17,10 +18,14 @@ import (
 func linkCases(t *testing.T, dir string) (refused, readable []string) {
 	t.Helper()
 	at := func(parts ...string) string { return filepath.Join(append([]string{dir}, parts...)...) }
-	refused = []string{`\\localhost\c$\Windows\win.ini`, `\\?\C:\Windows\win.ini`, `\\.\NUL`, at("share-junction", "win.ini")}
+	refused = []string{`\\localhost\c$\Windows\win.ini`, `\\?\C:\Windows\win.ini`, `\\.\NUL`, at("share-junction", "win.ini"), at("device-junction", "win.ini")}
 	mountPoint(t, at("share-junction"), `\??\UNC\localhost\c$\Windows`)
+	mountPoint(t, at("device-junction"), `\??\GLOBALROOT\Device\HarddiskVolume1\Windows`)
 	mklink(t, dir, "/J", "junction", "sub")
-	readable = []string{at("junction", "ok.txt")}
+	// A folder mounted by its volume's GUID name stays on this machine and is read.
+	volume := volumeName(t, dir)
+	mountPoint(t, at("volume-junction"), `\??\`+strings.TrimPrefix(volume, `\\?\`)+strings.TrimPrefix(at("sub"), filepath.VolumeName(dir)+`\`))
+	readable = []string{at("junction", "ok.txt"), at("volume-junction", "ok.txt")}
 	if mklink(t, dir, "", "share", `\\localhost\c$\Windows\win.ini`) {
 		mklink(t, dir, "/D", "shares", `\\localhost\c$\Windows`)
 		mklink(t, dir, "", "loop", "loop")
@@ -29,6 +34,23 @@ func linkCases(t *testing.T, dir string) (refused, readable []string) {
 		readable = append(readable, at("ok-link"))
 	}
 	return refused, readable
+}
+
+// volumeName gives the GUID name of the volume that holds path, ending in a backslash.
+func volumeName(t *testing.T, path string) string {
+	t.Helper()
+	mount, name := make([]uint16, windows.MAX_PATH), make([]uint16, 64)
+	p, err := windows.UTF16PtrFromString(path)
+	if err == nil {
+		err = windows.GetVolumePathName(p, &mount[0], uint32(len(mount)))
+	}
+	if err == nil {
+		err = windows.GetVolumeNameForVolumeMountPoint(&mount[0], &name[0], uint32(len(name)))
+	}
+	if err != nil {
+		t.Fatalf("volume of %s: %v", path, err)
+	}
+	return windows.UTF16ToString(name)
 }
 
 // mklink reports false when Windows refuses a symbolic link for lack of privilege.

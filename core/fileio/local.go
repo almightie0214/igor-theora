@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -77,8 +78,8 @@ func ResolveLinks(path string) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("%w: %s", ErrNotRegular, next)
 		}
-		if NetworkPath(target) {
-			return "", networkError(target)
+		if target, err = localTarget(target); err != nil {
+			return "", err
 		}
 		// A relative target continues from the folder that holds the link.
 		v := filepath.VolumeName(target)
@@ -93,6 +94,22 @@ func ResolveLinks(path string) (string, error) {
 		todo = append(pathParts(target[len(v):]), todo...)
 	}
 	return current, nil
+}
+
+// volumeGUID is the local name the mount manager gives a volume: it cannot name an SMB host.
+var volumeGUID = regexp.MustCompile(`^(?i)\\\\\?\\Volume\{[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}\\`)
+
+// localTarget accepts a link target that stays on this machine: a plain path, a
+// volume GUID path, or \\?\C:\ (as C:\). Every other \\ form is refused.
+func localTarget(target string) (string, error) {
+	if !NetworkPath(target) || volumeGUID.MatchString(target) {
+		return target, nil
+	}
+	if rest, ok := strings.CutPrefix(target, `\\?\`); ok && len(rest) >= 3 && rest[1] == ':' && rest[2] == '\\' &&
+		(rest[0]|0x20) >= 'a' && (rest[0]|0x20) <= 'z' {
+		return rest, nil
+	}
+	return "", networkError(target)
 }
 
 func pathParts(path string) []string {

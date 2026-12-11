@@ -331,6 +331,12 @@ it('답에 나온 파일:줄을 패널에서 열고, 변경 줄에 단 댓글을
   ;(await element('.msg .flink', 'web/Panel.tsx:2')).click()
   expect(location.pathname + location.search).toBe('/c/spring/panel/file?path=web%2FPanel.tsx&line=2')
   expect((await element('.code .l.hit')).textContent).toContain('two')
+  // The panel scrolls to the line once; a streamed answer redrawing the page leaves the reader where they are.
+  let jumps = 0
+  Object.defineProperty(document.querySelector('.pbody')!, 'scrollTop', {configurable: true, get: () => 0, set: () => { jumps++ }})
+  sendEvent('delta', {conversation: 'spring', text: 'Still writing'})
+  await new Promise(resolve => setTimeout(resolve, 50))
+  expect(jumps).toBe(0)
   // The chosen view is in the address: reloading shows the same file, and the menu lists the changes view and the file.
   await open(location.pathname + location.search)
   await element('.code .l.hit', 'two')

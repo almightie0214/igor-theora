@@ -161,6 +161,17 @@ func TestSRTConversationTurnBackups(t *testing.T) {
 	checkChanges(t, c.testConsole, c.path, strconv.Itoa(next), next, 0, "extra +2 -0")
 	checkChanges(t, c.testConsole, c.path, "all", seq, 0, "extra +2 -0", "note +1 -1")
 	checkPatch(t, c.testConsole, c.path, strconv.Itoa(seq), "note", "@@ -1,1 +1,1 @@\n-before\n\\ No newline at end of file\n+after\n\\ No newline at end of file\n")
+	// Links made meanwhile show their target text, as Git records them, also one to a folder.
+	shared := testdir.New(t)
+	if err := os.Symlink(shared, filepath.Join(c.repo, "lib")); err != nil {
+		t.Logf("the OS refused to create a symbolic link, so the link cases are skipped: %v", err)
+	} else {
+		if err := os.Symlink("note", filepath.Join(c.repo, "note-link")); err != nil {
+			t.Fatal(err)
+		}
+		checkChanges(t, c.testConsole, c.path, "all", seq, 0, "extra +2 -0", "lib +1 -0", "note +1 -1", "note-link +1 -0")
+		checkPatch(t, c.testConsole, c.path, "all", "lib", "@@ -0,0 +1,1 @@\n+"+shared+"\n\\ No newline at end of file\n")
+	}
 	c.stop()
 	console := startConsole(t, c.home, c.profile, "")
 	id := filepath.Base(c.path)

@@ -2,7 +2,9 @@ package conversation
 
 import (
 	"bytes"
+	"context"
 	"fmt"
+	"math"
 	"strings"
 )
 
@@ -32,9 +34,13 @@ func diffLines(data []byte) []string {
 func isBinary(data []byte) bool { return bytes.IndexByte(data[:min(len(data), 8000)], 0) >= 0 }
 
 // lineDiff counts the lines two texts add and delete, and with patch set writes the
-// unified hunks. A missing final newline is a change of its own, as in Git.
-func lineDiff(before, after []byte, patch bool) (added, deleted int, text string, truncated bool) {
-	ops := editScript(diffLines(before), diffLines(after))
+// unified hunks. A missing final newline is a change of its own, as in Git. It stops
+// early, with ctx's error, when the request is gone.
+func lineDiff(ctx context.Context, before, after []byte, patch bool) (added, deleted int, text string, truncated bool, err error) {
+	ops := (&differ{ctx}).editScript(diffLines(before), diffLines(after))
+	if err := ctx.Err(); err != nil {
+		return 0, 0, "", false, err
+	}
 	for _, op := range ops {
 		switch op.kind {
 		case '+':
@@ -46,13 +52,17 @@ func lineDiff(before, after []byte, patch bool) (added, deleted int, text string
 	if patch {
 		text, truncated = hunks(ops)
 	}
-	return added, deleted, text, truncated
+	return added, deleted, text, truncated, nil
 }
 
-// editScript is a shortest edit script. Lines that appear on one side only can never
-// match, so they are set aside before the search and put back as edits afterwards;
-// a rewritten file then costs no search at all.
-func editScript(a, b []string) []lineOp {
+// differ searches edit scripts for one request.
+type differ struct{ ctx context.Context }
+
+// editScript is an edit script, shortest unless the search gets too costly (see
+// middleSnake). Lines that appear on one side only can never match, so they are set
+// aside before the search and put back as edits afterwards; a rewritten file then
+// costs no search at all.
+func (dd *differ) editScript(a, b []string) []lineOp {
 	inA, inB := make(map[string]bool, len(a)), make(map[string]bool, len(b))
 	for _, s := range a {
 		inA[s] = true
@@ -89,7 +99,7 @@ func editScript(a, b []string) []lineOp {
 		}
 	}
 	ia, ib := 0, 0
-	for _, op := range diffRange(sa, sb, nil) {
+	for _, op := range dd.diffRange(sa, sb, nil) {
 		switch op.kind {
 		case ' ':
 			flush(ka[ia], kb[ib])
@@ -111,7 +121,7 @@ func editScript(a, b []string) []lineOp {
 
 // diffRange appends the shortest edit script from a to b. It splits at the middle
 // snake of Myers' linear-space refinement, so memory stays O(N+M) for any edit count.
-func diffRange(a, b []string, ops []lineOp) []lineOp {
+func (dd *differ) diffRange(a, b []string, ops []lineOp) []lineOp {
 	head := 0
 	for head < len(a) && head < len(b) && a[head] == b[head] {
 		ops = append(ops, lineOp{' ', a[head]})
@@ -125,21 +135,21 @@ func diffRange(a, b []string, ops []lineOp) []lineOp {
 	common := a[len(a)-tail:]
 	a, b = a[:len(a)-tail], b[:len(b)-tail]
 	switch {
-	case len(a) == 0:
-		for _, s := range b {
-			ops = append(ops, lineOp{'+', s})
-		}
-	case len(b) == 0:
+	case len(a) == 0 || len(b) == 0 || dd.ctx.Err() != nil:
+		// One side is used up, or the request is gone and any valid script will do.
 		for _, s := range a {
 			ops = append(ops, lineOp{'-', s})
 		}
+		for _, s := range b {
+			ops = append(ops, lineOp{'+', s})
+		}
 	default:
-		x, y, u, v := middleSnake(a, b)
-		ops = diffRange(a[:x], b[:y], ops)
+		x, y, u, v := dd.middleSnake(a, b)
+		ops = dd.diffRange(a[:x], b[:y], ops)
 		for _, s := range a[x:u] {
 			ops = append(ops, lineOp{' ', s})
 		}
-		ops = diffRange(a[u:], b[v:], ops)
+		ops = dd.diffRange(a[u:], b[v:], ops)
 	}
 	for _, s := range common {
 		ops = append(ops, lineOp{' ', s})
@@ -149,9 +159,12 @@ func diffRange(a, b []string, ops []lineOp) []lineOp {
 
 // middleSnake runs the forward and reverse searches until they overlap and returns
 // the snake (x,y)→(u,v) that lies on a shortest edit path. a and b are not empty
-// and differ in their first and last lines.
-func middleSnake(a, b []string) (x, y, u, v int) {
+// and differ in their first and last lines. Like Git's xdiff, a search that passes
+// its cost bound, or whose request is gone, splits at the point either search has
+// carried furthest instead: the script stays valid but may not be the shortest.
+func (dd *differ) middleSnake(a, b []string) (x, y, u, v int) {
 	limit := (len(a) + len(b) + 1) / 2
+	cost := max(256, int(math.Sqrt(float64(len(a)+len(b)+3))))
 	s := snakeSearch{a: a, b: b, delta: len(a) - len(b), off: limit + 1, fwd: make([]int, 2*limit+3), rev: make([]int, 2*limit+3)}
 	for d := 0; d <= limit; d++ {
 		if x, y, u, v, ok := s.forward(d); ok {
@@ -160,8 +173,29 @@ func middleSnake(a, b []string) (x, y, u, v int) {
 		if x, y, u, v, ok := s.reverse(d); ok {
 			return x, y, u, v
 		}
+		// From d = 1 on both searches have left their corners, so the split makes progress.
+		if d >= 1 && (d >= cost || d%64 == 0 && dd.ctx.Err() != nil) {
+			x, y := s.furthest(d)
+			return x, y, x, y
+		}
 	}
 	panic("middleSnake: no overlap") // unreachable: the searches meet by d = ⌈(n+m)/2⌉
+}
+
+// furthest gives the point inside the grid that round d of either search has carried
+// furthest from its own corner.
+func (s *snakeSearch) furthest(d int) (x, y int) {
+	n, m := len(s.a), len(s.b)
+	best := -1
+	for k := -d; k <= d; k += 2 {
+		if fx, fy := s.fwd[s.off+k], s.fwd[s.off+k]-k; fx <= n && fy >= 0 && fy <= m && fx+fy > best {
+			best, x, y = fx+fy, fx, fy
+		}
+		if rx, ry := s.rev[s.off+k], s.rev[s.off+k]-k; rx <= n && ry >= 0 && ry <= m && rx+ry > best {
+			best, x, y = rx+ry, n-rx, m-ry
+		}
+	}
+	return x, y
 }
 
 // snakeSearch holds the furthest x reached on each diagonal: fwd from the start,
