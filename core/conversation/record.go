@@ -126,15 +126,21 @@ func (l *live) recordTool(ev session.Event) error {
 		line += " · " + first
 	}
 	data := map[string]any{"name": call.Name, "summary": line, "exit_code": exit, "paths": outputPaths(item.Output)}
-	if call.Name == "show_visual" && !strings.HasPrefix(item.Output, "error:") && l.lastCall.CallID == item.CallID {
-		// The chat draws the call's own arguments, read back from the transcript.
-		data["offset"] = l.lastCallOffset
+	if at, ok := l.visualAt(item); ok {
+		data["offset"] = at
 	}
 	if l.judgeChanged {
 		data["judge_denials"] = l.judgeDenials
 		l.judgeChanged = false
 	}
 	return l.Store.ConversationEvent(l.c.ID, "tool", "turn", line, data)
+}
+
+// visualAt is the transcript position of the show_visual call that output answers when the call succeeded.
+// The chat draws the call's own arguments, read back from there.
+func (l *live) visualAt(output *codex.Item) (int64, bool) {
+	ok := l.lastCall.CallID == output.CallID && l.lastCall.Name == "show_visual" && !strings.HasPrefix(output.Output, "error:")
+	return l.lastCallOffset, ok
 }
 
 func outputPaths(output string) []string {
