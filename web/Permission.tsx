@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createElement, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CardPanelProps } from './Chat'
 import { conversationEndpoint, errorText, request } from './api'
 import { modes, toolName, type Mode, type Pending } from './conversation'
@@ -23,25 +23,27 @@ function Why({p, mode}: {p: Pending; mode: Mode}) {
 
 function Specification({p, repo, mode}: {p: Pending; repo: string; mode: Mode}) {
   const spec = p.spec!
-  function section(label: string, values?: string[] | null) {
-    return !!values?.length && <><h3 className="sect">{label}</h3>{values.map((value, i) => <p key={i} className="source-text">{value}</p>)}</>
+  function section(label: string, values?: string[] | null, mark?: 'list' | 'code') {
+    if (!values?.length) return null
+    const rows = values.map((value, i) => createElement(mark === 'list' ? 'li' : 'p', {key:i, className:'source-text'}, mark === 'code' ? <code>{value}</code> : value))
+    return <><h3>{label}</h3>{mark === 'list' ? <ul>{rows}</ul> : rows}</>
   }
   return <div className="registration-spec">
-    {spec.repo !== repo && <h3 className="sect">프로젝트</h3>}
+    {spec.repo !== repo && <h3>프로젝트</h3>}
     {p.repo_init ? <>
       <div>git 저장소가 아님 · <code>{p.repo_init.folder}</code></div>
       <div>폴더 안 파일 {p.repo_init.files.toLocaleString('ko-KR')}개 · {byteSize(p.repo_init.bytes)}</div>
-      <h3 className="sect">등록하면</h3>
+      <h3>등록하면</h3>
       {p.repo_init.steps.map((step, i) => <div key={step}>{i + 1}. {step}</div>)}
       <div>하지 않음 · 전역 git 설정 변경, 폴더 밖 쓰기</div>
     </> : spec.repo !== repo && <code>{spec.repo}</code>}
     {section('바라는 결과',[spec.outcome])}
-    {!!spec.criteria?.length && <><h3 className="sect">완료 기준</h3>{spec.criteria.map((c,i) =>
-      <p key={i} className="source-text">{c.text} <span className="tag">{c.verify === 'auto' ? '자동 검사' : '리뷰'}</span></p>)}</>}
-    {section('범위 밖',spec.out_of_scope)}
-    {section('제약',spec.constraints)}
-    {section('설계서',spec.design)}
-    {section('base',[spec.base])}
+    {!!spec.criteria?.length && <><h3>완료 기준</h3><ol>{spec.criteria.map((c,i) =>
+      <li key={i} className="source-text">{c.text} <span className="tag">{c.verify === 'auto' ? '자동 검사' : '리뷰'}</span></li>)}</ol></>}
+    {section('범위 밖',spec.out_of_scope,'list')}
+    {section('제약',spec.constraints,'list')}
+    {section('설계서',spec.design,'code')}
+    {section('base',[spec.base],'code')}
     {section('근거 사람 원문 순번',p.human_words?.length ? [p.human_words.join(', ')] : null)}
     <div className="registration-why"><Why p={p} mode={mode}/></div>
     {p.contract_name && <details className="blk"><summary>프로젝트 계약 · {p.contract_name}</summary><pre className="blkbody source-text">{p.contract_text}</pre></details>}

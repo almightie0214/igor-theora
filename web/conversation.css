@@ -105,8 +105,13 @@ fieldset.permit-fields{border:0;margin:0;padding:0}
 .permit h3{font-size:14px;font-weight:600;margin:0 0 4px}
 .permit pre{white-space:pre-wrap}
 .registration-outcome{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.registration-spec{overflow-wrap:anywhere}
-.registration-spec p{margin:0 0 6px}
+.registration-spec{overflow-wrap:anywhere;line-height:1.65;max-width:46em}
+.registration-spec h3{font-size:15px;font-weight:600;margin:20px 0 6px}
+.registration-spec h3:first-child{margin-top:0}
+.registration-spec :is(p,li){margin:0 0 6px}
+.registration-spec :is(ul,ol){margin:0;padding-inline-start:22px;list-style:revert}
+.registration-spec li::marker{color:var(--muted)}
+.registration-spec code{font:.9em var(--mono)}
 .registration-why{margin:12px 0 8px;color:var(--soft)}
 .permit fieldset{border:0;margin:0;padding:0}
 .permit-actions,.permit-fields{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}

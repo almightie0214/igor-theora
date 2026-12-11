@@ -157,7 +157,7 @@ pre.tail{margin:0;background:var(--recess);border-radius:8px;padding:8px 10px;fo
 .chips{display:flex;gap:6px;flex-wrap:wrap;font-size:12px}
 .chip{border:1px solid var(--line);border-radius:6px;padding:2px 8px;color:var(--soft);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .land{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--muted);padding:6px 10px;flex-wrap:wrap}
-.tag{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 4px;margin-left:4px}
+.tag{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 4px;margin-left:4px;white-space:nowrap}
 /* error band: first word = the stage that failed */
 .banner{--c:var(--warn);display:flex;gap:8px;align-items:center;margin:0 0 10px;padding:4px 4px 4px 10px;min-height:36px;border-radius:8px;font-size:13px;background:color-mix(in oklab, var(--c) var(--tint), transparent)}
 .banner.err{--c:var(--err)}
