@@ -39,18 +39,8 @@ func target(call codex.Item, p *Pending) (string, string, error) {
 		return "read", cmp.Or(a.Path, "."), nil
 	case "write", "edit":
 		return "write", a.Path, nil
-	case "shell":
-		p.Dir, p.Host = a.Dir, a.Host
-		if a.Env != nil {
-			if err := json.Unmarshal(a.Env, &p.Env); err != nil {
-				return "", "", err
-			}
-		}
-		return "shell", a.Command, nil
-	case "terminal_run":
-		// The person's shell runs outside the sandbox, so it is judged as a host shell.
-		p.Host = true
-		return "shell", a.Command, nil
+	case "shell", "terminal_run":
+		return "shell", a.Command, shellAsk(call.Name, a.Dir, a.Host, a.Env, p)
 	case "shell_output", "shell_stop", "recall", "ask_human", "show_visual", "canvas_remove", "terminal_read":
 		return "", "", nil
 	case "canvas_put":
@@ -70,6 +60,17 @@ func target(call codex.Item, p *Pending) (string, string, error) {
 	}
 	return "theora", call.Name, nil
 }
+
+// shellAsk fills a shell call's ask. The person's terminal runs outside the sandbox,
+// so a terminal command is judged as a host shell.
+func shellAsk(tool, dir string, host bool, env json.RawMessage, p *Pending) error {
+	p.Dir, p.Host = dir, host || tool == "terminal_run"
+	if env == nil {
+		return nil
+	}
+	return json.Unmarshal(env, &p.Env)
+}
+
 func (l *live) permit(ctx context.Context, call codex.Item, read func(string) (string, bool)) (string, error) {
 	p := Pending{ID: rand.Text(), Tool: call.Name, arguments: call.Arguments}
 	l.exec.selected = nil

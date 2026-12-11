@@ -190,24 +190,7 @@ func TestConsoleTerminal(t *testing.T) {
 		}
 	}
 
-	c.sandboxSend("Run in my terminal", testdir.CallReply("terminal_run", "tab", n, "command", printLine("run")))
-	if out := c.sandboxResult("Run in my terminal"); !strings.Contains(out, "run-ok") {
-		t.Fatalf("terminal_run result: %q", out)
-	}
-	page.wait(regexp.MustCompile(`run-ok`))
-	c.sandboxSend("Ask me first", testdir.CallReply("terminal_run", "tab", n, "command", printLine("asked")))
-	p := c.sandboxPending()
-	if !p.Host || p.Tool != "terminal_run" || !strings.Contains(p.Summary, "터미널 탭: "+strconv.Itoa(n)) || strings.Contains(page.screen(), "asked") {
-		t.Fatalf("terminal command asked as %+v, screen %q", p, page.screen())
-	}
-	c.sandboxAnswer(p, "allow_once")
-	if out := c.sandboxResult("Ask me first"); !strings.Contains(out, "asked-ok") {
-		t.Fatalf("approved terminal_run result: %q", out)
-	}
-	c.sandboxSend("Read my terminal", testdir.CallReply("terminal_read", "tab", n, "lines", 50))
-	if out := c.sandboxResult("Read my terminal"); !strings.Contains(out, "typed-ok") || !strings.Contains(out, "asked-ok") || strings.Contains(out, "\x1b") {
-		t.Fatalf("terminal_read result: %q", out)
-	}
+	assistantUsesTerminal(c, page, n)
 
 	started := page.startChild()
 	c.stop()
@@ -227,4 +210,29 @@ func TestConsoleTerminal(t *testing.T) {
 		t.Fatalf("tab end after archiving: %q", end)
 	}
 	openTerminal(console, c.path, http.StatusConflict)
+}
+
+// assistantUsesTerminal has the assistant type into tab n: once allowed by the judging model,
+// once only after the person approves, then it reads the tab back without terminal escapes.
+func assistantUsesTerminal(c *sandboxChat, page *terminalSocket, n int) {
+	t := c.t
+	t.Helper()
+	c.sandboxSend("Run in my terminal", testdir.CallReply("terminal_run", "tab", n, "command", printLine("run")))
+	if out := c.sandboxResult("Run in my terminal"); !strings.Contains(out, "run-ok") {
+		t.Fatalf("terminal_run result: %q", out)
+	}
+	page.wait(regexp.MustCompile(`run-ok`))
+	c.sandboxSend("Ask me first", testdir.CallReply("terminal_run", "tab", n, "command", printLine("asked")))
+	p := c.sandboxPending()
+	if !p.Host || p.Tool != "terminal_run" || !strings.Contains(p.Summary, "터미널 탭: "+strconv.Itoa(n)) || strings.Contains(page.screen(), "asked") {
+		t.Fatalf("terminal command asked as %+v, screen %q", p, page.screen())
+	}
+	c.sandboxAnswer(p, "allow_once")
+	if out := c.sandboxResult("Ask me first"); !strings.Contains(out, "asked-ok") {
+		t.Fatalf("approved terminal_run result: %q", out)
+	}
+	c.sandboxSend("Read my terminal", testdir.CallReply("terminal_read", "tab", n, "lines", 50))
+	if out := c.sandboxResult("Read my terminal"); !strings.Contains(out, "typed-ok") || !strings.Contains(out, "asked-ok") || strings.Contains(out, "\x1b") {
+		t.Fatalf("terminal_read result: %q", out)
+	}
 }

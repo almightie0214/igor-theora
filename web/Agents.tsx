@@ -37,7 +37,7 @@ function tree(view: View, data: Agents, open: (id: string) => boolean, chat: (ca
     const state: State = !j.ended_at ? 'run' : j.exit_code || j.stopped ? 'fail' : 'done'
     return node({key: 'bg' + j.n, mark: ['>_', '#55555e'], name: j.command, sub: <Elapsed start={j.started_at} end={j.ended_at ?? null}/>, state,
       word: state === 'fail' && !j.stopped ? 'exit ' + j.exit_code : words[state],
-      go: () => go(panelPath(view.id, 'terminal', {job: j.n})), hint: '누르면 그 명령 출력(읽기 전용)'})
+      go: () => go(panelPath(view.id, 'terminal', {job: j.n})), hint: '누르면 출력 보기 (터미널)'})
   })
   const readers = readerOrder.flatMap(role => data.roles.filter(r => r.role === role)).map(r => node({key: 'role-' + r.role, mark: mark(r.model),
     name: roleNames[r.role] ?? roleName(r.role), sub: r.model + ' · ' + timeOf(r.last_at), word: r.calls + '회',

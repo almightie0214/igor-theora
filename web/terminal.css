@@ -10,8 +10,9 @@
 .ttab.ro > button { padding-right: 10px; }
 /* A command can be long; its whole line is in the tab's title. */
 .ttab .tn { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }
-.terminal-view .term { flex: 1; min-height: 0; background: var(--recess); padding: 8px 10px; overflow: hidden; }
-.terminal-view .term .xterm { height: 100%; }
+/* xterm reads its font size and row height from here; the fit addon subtracts the padding of .xterm itself. */
+.terminal-view .term { flex: 1; min-height: 0; background: var(--recess); font: 12px/1.55 var(--mono); overflow: hidden; }
+.terminal-view .term .xterm { height: 100%; padding: 8px 10px; }
 .terminal-view .term .xterm-viewport { background: var(--recess) !important; }
 .keyrow { display: flex; gap: 4px; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--raised); flex: none; }
 .keyrow button { flex: 1; min-width: 0; height: 44px; border: 0; border-radius: 8px; background: var(--press); color: var(--ink); font: 13px var(--sans); cursor: pointer; padding: 0; }

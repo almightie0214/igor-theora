@@ -32,7 +32,14 @@ function Screen({url, readOnly, phone}: {url: string; readOnly: boolean; phone: 
   const holdCtrl = (on: boolean) => { ctrlNext.current = on; setCtrl(on) }
   useEffect(() => {
     const host = box.current!
-    const screen = new XTerm({fontFamily: css(host, '--mono') || 'monospace', fontSize: 12, lineHeight: 1.2, cursorBlink: !readOnly,
+    const style = getComputedStyle(host), fontSize = parseFloat(style.fontSize) || 12
+    // xterm's line height multiplies the font's own height; the view's CSS sets the row in pixels.
+    const probe = host.appendChild(document.createElement('span'))
+    probe.style.font = fontSize + 'px ' + style.fontFamily
+    probe.textContent = 'W'
+    const glyph = probe.getBoundingClientRect().height
+    probe.remove()
+    const screen = new XTerm({fontFamily: style.fontFamily, fontSize, lineHeight: glyph ? parseFloat(style.lineHeight) / glyph : 1.2, cursorBlink: !readOnly,
       disableStdin: readOnly, cursorInactiveStyle: 'outline', theme: themeOf(host), scrollback: 5000})
     const fit = new FitAddon()
     screen.loadAddon(fit)
@@ -76,6 +83,8 @@ function Screen({url, readOnly, phone}: {url: string; readOnly: boolean; phone: 
     const resized = screen.onResize(({cols, rows}) => { if (open() && !readOnly) socket.send(JSON.stringify({cols, rows})) })
     const sized = new ResizeObserver(() => { if (host.clientWidth) fit.fit() })
     sized.observe(host)
+    // Cells have a size only once xterm has drawn, after the observer's first call.
+    const drawn = screen.onRender(() => { drawn.dispose(); if (host.clientWidth) fit.fit() })
     if (!readOnly && !phone) screen.focus()
     return () => {
       stopped = true
@@ -84,6 +93,7 @@ function Screen({url, readOnly, phone}: {url: string; readOnly: boolean; phone: 
       recolor.disconnect()
       typed.dispose()
       resized.dispose()
+      drawn.dispose()
       screen.dispose()
       term.current = null
     }

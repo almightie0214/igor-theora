@@ -13,9 +13,8 @@ type Terminal struct {
 	close sync.Once
 }
 
-// Done is closed once the shell has exited; Exit then holds its exit code.
-func (t *Terminal) Done() <-chan struct{} { return t.done }
-func (t *Terminal) Exit() int             { return t.exit }
+// Exit is the shell's exit code, read after Close.
+func (t *Terminal) Exit() int { return t.exit }
 
 // Close ends the shell and the processes it started, waits for its exit, and releases the terminal.
 func (t *Terminal) Close() error {

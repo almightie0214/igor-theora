@@ -138,7 +138,9 @@ func (e *Engine) OpenTerminal(id string, cols, rows int) (*TerminalTab, error) {
 		buf := make([]byte, 32<<10)
 		for {
 			n, err := term.Read(buf)
-			tab.write(buf[:n])
+			if n > 0 {
+				tab.write(buf[:n])
+			}
 			if err != nil {
 				break
 			}
