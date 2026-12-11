@@ -30,10 +30,8 @@ func (g Task) PlanRepoInit(ctx context.Context) (*RepoInit, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, ident := range []string{"GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"} {
-		if _, err := userGit(ctx, g.Repo, nil, nil, "-c", "user.useConfigOnly=true", "var", ident); err != nil {
-			return nil, fmt.Errorf("첫 커밋의 Git 사용자 이름·메일 확인 실패: %w\n설정: git config --global user.name \"이름\" / git config --global user.email \"메일\"", err)
-		}
+	if _, err := userIdentity(ctx, g.Repo); err != nil {
+		return nil, fmt.Errorf("첫 커밋의 Git 사용자 이름·메일 확인 실패: %w\n설정: git config --global user.name \"이름\" / git config --global user.email \"메일\"", err)
 	}
 	include := ".gitignore가 없어 전부 담음"
 	if ignored {

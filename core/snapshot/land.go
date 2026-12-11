@@ -16,13 +16,38 @@ import (
 	"github.com/almightie0214/igor-theora/core/gitops"
 )
 
-// Land writes a commit in the private base repository and transfers its objects.
-func (r *Repo) Land(ctx context.Context, id, targetRepo, base, message string, parents ...string) (commit string, err error) {
+// Land writes a result commit for the user's base in the private base copy
+// and keeps it in the store. ident holds the GIT_AUTHOR_* and GIT_COMMITTER_*
+// names and emails the user's Git gives in the target repository. The caller
+// brings the commit into that repository.
+func (r *Repo) Land(ctx context.Context, id, base, message string, ident []string, parents ...string) (commit string, err error) {
 	release, err := r.HoldObjects(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer func() { err = errors.Join(err, release()) }()
+	oid, err := r.commitExport(ctx, id, base, message, ident, parents)
+	// Snapshots use SHA-1. The private base copy also retains the original
+	// native commit when the target uses SHA-256.
+	if err != nil || len(oid) != 40 {
+		return oid, err
+	}
+	_, err = r.output(ctx, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--", r.ignoreDir, oid+":"+r.ref+"-landings/"+oid)
+	return oid, err
+}
+
+// CommitExport writes a Theora commit of a snapshot's export set in the
+// private base copy. Catch-up compares such commits; none reaches a user branch.
+func (r *Repo) CommitExport(ctx context.Context, id, base, message string) (commit string, err error) {
+	release, err := r.HoldObjects(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer func() { err = errors.Join(err, release()) }()
+	return r.commitExport(ctx, id, base, message, []string{"GIT_AUTHOR_NAME=Theora", "GIT_COMMITTER_NAME=Theora", "GIT_AUTHOR_EMAIL=theora@localhost", "GIT_COMMITTER_EMAIL=theora@localhost"}, nil)
+}
+
+func (r *Repo) commitExport(ctx context.Context, id, base, message string, ident, parents []string) (commit string, err error) {
 	if r.ignoreDir == "" {
 		return "", errors.New("export base is not set")
 	}
@@ -42,7 +67,8 @@ func (r *Repo) Land(ctx context.Context, id, targetRepo, base, message string, p
 	git.env = slices.DeleteFunc(slices.Clone(r.env), func(v string) bool {
 		return strings.HasPrefix(v, "GIT_DIR=") || strings.HasPrefix(v, "GIT_ATTR_SOURCE=")
 	})
-	git.env = append(git.env, "GIT_INDEX_FILE="+filepath.Join(tmp, "index"), "GIT_ALLOW_PROTOCOL=file", "GIT_TERMINAL_PROMPT=0", "GIT_AUTHOR_NAME=Theora", "GIT_COMMITTER_NAME=Theora", "GIT_AUTHOR_EMAIL=theora@localhost", "GIT_COMMITTER_EMAIL=theora@localhost")
+	git.env = append(git.env, "GIT_INDEX_FILE="+filepath.Join(tmp, "index"), "GIT_TERMINAL_PROMPT=0")
+	git.env = append(git.env, ident...)
 	run := func(args ...string) (string, error) {
 		cmd := git.command(ctx, args...)
 		cmd.Dir = work
@@ -60,28 +86,15 @@ func (r *Repo) Land(ctx context.Context, id, targetRepo, base, message string, p
 		return "", err
 	}
 	git.env = append(git.env, "GIT_ATTR_SOURCE="+empty)
-	oid, err := commitExport(local, base, message, parents)
+	oid, err := commitTree(local, base, message, parents)
 	if err != nil {
 		return "", err
 	}
-	if _, err = local("update-ref", "refs/theora/landing", oid); err != nil {
-		return "", err
-	}
-	if targetRepo != r.ignoreDir {
-		// Snapshots use SHA-1. The private base copy also retains the original
-		// native commit when the target uses SHA-256.
-		if len(oid) == 40 {
-			ref := r.ref + "-landings/" + oid
-			if _, err = run("-C", r.dir, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--", r.ignoreDir, oid+":"+ref); err != nil {
-				return oid, err
-			}
-		}
-		_, err = run("-C", targetRepo, "fetch", "--quiet", "--no-write-fetch-head", "--no-tags", "--no-recurse-submodules", "--", r.ignoreDir, oid)
-	}
+	_, err = local("update-ref", "refs/theora/landing", oid)
 	return oid, err
 }
 
-func commitExport(local func(...string) (string, error), base, message string, parents []string) (string, error) {
+func commitTree(local func(...string) (string, error), base, message string, parents []string) (string, error) {
 	// The base index supplies executable bits on Windows.
 	if _, err := local("read-tree", base); err != nil {
 		return "", err

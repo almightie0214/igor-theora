@@ -1,20 +1,26 @@
 package taskloop_test
 
 import (
+	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
 // Behavior 24: local settings influence the published file and stay out of its commit.
+// The commit carries the identity the project's own Git configuration gives.
 func TestLocalSettingsStayLocal(t *testing.T) {
 	t.Parallel()
 	f := newTask(t)
+	f.git("config", "user.name", "Project Author")
+	f.git("config", "user.email", "author@project.test")
 	testdir.Write(t, filepath.Join(f.task.Repo, "language.local"), "welsh\n")
 	copySetting := "cat language.local > language.txt"
 	if runtime.GOOS == "windows" {
@@ -27,6 +33,10 @@ func TestLocalSettingsStayLocal(t *testing.T) {
 	}
 	if files := f.git("ls-tree", "--name-only", "main", "language.local"); files != "" {
 		t.Fatalf("local config published: %s", files)
+	}
+	const ident = "Project Author <author@project.test>"
+	if got := f.git("log", "-1", "--format=%an <%ae>|%cn <%ce>", "main"); got != ident+"|"+ident {
+		t.Fatalf("landing commit identity: %s", got)
 	}
 }
 
@@ -196,7 +206,8 @@ func TestLandingAfterWriteAccessReturns(t *testing.T) {
 	}
 }
 
-// Behavior 94: starting a Task names the registered base branch that has disappeared.
+// Behavior 94: starting a Task names the registered base branch that has disappeared,
+// a missing Git identity for its landing commit, and a base that uses Git LFS.
 func TestMissingBaseBranch(t *testing.T) {
 	t.Parallel()
 	f := newTask(t)
@@ -204,5 +215,22 @@ func TestMissingBaseBranch(t *testing.T) {
 	f.git("branch", "-m", "renamed")
 	if err := f.run(); err == nil || !strings.Contains(err.Error(), "main") {
 		t.Fatalf("run: %v", err)
+	}
+	f.git("branch", "-m", "main")
+	f.git("config", "--unset", "user.name")
+	f.coord = func(*http.Request, codex.Request) (codex.Response, error) {
+		t.Error("model work started without an identity for the landing commit")
+		return codex.Response{}, errors.New("unexpected model request")
+	}
+	if err := f.run(); err == nil || !strings.Contains(f.result().Detail, "git -C \""+f.task.Repo+"\" config") || !strings.Contains(f.result().Detail, "user.name") {
+		t.Fatalf("missing identity: %v\n%s", err, f.log.String())
+	}
+	f.git("config", "user.name", "Fixture")
+	attributes := filepath.Join(f.task.Repo, "assets", ".gitattributes")
+	testdir.Write(t, attributes, "*.psd filter=lfs diff=lfs merge=lfs -text\n")
+	f.git("add", "assets")
+	f.git("commit", "-m", "Track artwork with LFS")
+	if err := f.run(); err == nil || !strings.Contains(f.result().Detail, "Git LFS") || !strings.Contains(f.result().Detail, "assets/.gitattributes") {
+		t.Fatalf("LFS base: %v\n%s", err, f.log.String())
 	}
 }

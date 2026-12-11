@@ -154,7 +154,7 @@ func (r *run) land(ctx context.Context) (bool, error) {
 func (r *run) finishAtBase(ctx context.Context, t targetBase, localDone bool) (bool, error) {
 	err := r.finishLanding(ctx, t, localDone)
 	if err != nil && !t.origin && ctx.Err() == nil {
-		latest, readErr := r.git.value(ctx, r.task.Repo, "rev-parse", "--verify", "refs/heads/"+r.task.Base)
+		latest, readErr := userValue(ctx, r.task.Repo, "rev-parse", "--verify", "refs/heads/"+r.task.Base)
 		if readErr == nil && latest != t.local {
 			return true, nil
 		}
@@ -165,12 +165,12 @@ func (r *run) landedAt(ctx context.Context, t targetBase) (pushed, localDone boo
 	pushed = r.landing.Push == "pushed"
 
 	if r.landing.Commit != "" {
-		localDone, err = r.git.ancestor(ctx, r.task.Repo, r.landing.Commit, t.local)
+		localDone, err = userAncestor(ctx, r.task.Repo, r.landing.Commit, t.local)
 		if err != nil {
 			return false, false, err
 		}
 		if t.remote != "" && !pushed {
-			pushed, err = r.git.ancestor(ctx, r.task.Repo, r.landing.Commit, t.remote)
+			pushed, err = userAncestor(ctx, r.task.Repo, r.landing.Commit, t.remote)
 			if err != nil {
 				return false, false, err
 			}
@@ -248,8 +248,12 @@ func (r *run) finishLanding(ctx context.Context, t targetBase, localDone bool) e
 }
 
 func (r *run) makeLanding(ctx context.Context) error {
-	oid, err := r.store.Land(ctx, r.current, r.task.Repo, r.parent, "Theora: "+r.task.ID, r.heads.parents()...)
+	oid, err := r.store.Land(ctx, r.current, r.parent, "Theora: "+r.task.ID, r.ident, r.heads.parents()...)
 	if err != nil {
+		return err
+	}
+	// The user's Git brings the commit in; its source is Theora's own copy.
+	if _, err = userGit(ctx, r.task.Repo, nil, nil, "fetch", "--quiet", "--no-write-fetch-head", "--no-tags", "--no-recurse-submodules", "--", r.exportDir(), oid); err != nil {
 		return err
 	}
 	r.landing.Commit = oid

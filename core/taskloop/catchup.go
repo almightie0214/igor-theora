@@ -18,6 +18,13 @@ import (
 func (r *run) comparison(ctx context.Context, h baseHeads) (string, []string, error) {
 	dir := r.exportDir()
 	for _, p := range h.parents() {
+		// A new base commit is held to the same rule as the pinned one. The
+		// current heads passed it when they were pinned or caught up.
+		if p != r.heads.Local && p != r.heads.Remote {
+			if err := refuseLFS(ctx, r.task.Repo, p); err != nil {
+				return "", nil, err
+			}
+		}
 		if err := r.git.fetch(ctx, dir, r.task.Repo, p); err != nil {
 			return "", nil, err
 		}
@@ -85,15 +92,15 @@ func (r *run) catchUp(ctx context.Context, h baseHeads) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	old, err := r.store.Land(ctx, r.base, dir, r.parent, "Theora: 이전 기준")
+	old, err := r.store.CommitExport(ctx, r.base, r.parent, "Theora: 이전 기준")
 	if err != nil {
 		return nil, err
 	}
-	ours, err := r.store.Land(ctx, candidate, dir, r.parent, "Theora: 후보")
+	ours, err := r.store.CommitExport(ctx, candidate, r.parent, "Theora: 후보")
 	if err != nil {
 		return nil, err
 	}
-	theirs, err := r.store.Land(ctx, base, dir, parent, "Theora: 새 기준")
+	theirs, err := r.store.CommitExport(ctx, base, parent, "Theora: 새 기준")
 	if err != nil {
 		return nil, err
 	}

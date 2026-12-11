@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -79,32 +80,27 @@ func (r *run) prepare(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	export := r.exportDir()
 	var pinned checkout
 	if r.previous != nil && len(r.previous.Checkout) > 0 {
 		if err := json.Unmarshal(r.previous.Checkout, &pinned); err != nil {
 			return err
 		}
 	}
-	baseRepo := export
-	if _, err := os.Stat(filepath.Join(export, ".git")); errors.Is(err, os.ErrNotExist) {
-		baseRepo = r.task.Repo
+	// Ask before any model work: the landing commit carries this identity.
+	if r.ident, err = userIdentity(ctx, r.task.Repo); err != nil {
+		return fmt.Errorf("착륙 커밋에 쓸 Git 사용자 이름·메일 확인 실패: %w\n설정(이 저장소만): git -C \"%s\" config user.name \"이름\" / git -C \"%s\" config user.email \"메일\"\n설정(모든 저장소): git config --global user.name \"이름\" / git config --global user.email \"메일\"", err, r.task.Repo, r.task.Repo)
 	}
-	emptyTree, err := g.value(ctx, baseRepo, "hash-object", "-t", "tree", "--stdin")
-	if err != nil {
-		return err
-	}
-	g.env = append(g.env, "GIT_ATTR_SOURCE="+emptyTree)
-	r.git = g
 	r.heads = pinned.Heads
 	r.conflicts = pinned.Conflicts
-	if err := r.pinBase(ctx, g, pinned.Parent); err != nil {
-		return err
+	r.parent = pinned.Parent
+	if r.parent == "" {
+		if err := r.pinBase(ctx, g); err != nil {
+			return err
+		}
 	}
-	if err := g.copyBase(ctx, r.work, export, r.parent); err != nil {
-		return err
-	}
-	if _, err := g.run(ctx, r.work, nil, "checkout", "--detach", r.parent, "--"); err != nil {
+	g.env = append(g.env, "GIT_ATTR_SOURCE="+emptyTree(r.parent))
+	r.git = g
+	if err := r.checkoutBase(ctx); err != nil {
 		return err
 	}
 	root, err := os.OpenRoot(r.work)
@@ -162,24 +158,40 @@ type checkout struct {
 	Heads        baseHeads
 }
 
-func (r *run) pinBase(ctx context.Context, g localGit, parent string) error {
-	dir := r.exportDir()
-	if parent != "" {
-		r.parent = parent
-		_, err := g.run(ctx, dir, nil, "checkout", "--force", "--detach", parent, "--")
-		return err
-	}
+// pinBase fixes the local base commit of a new run and copies it into the
+// export. The user's Git reads it: a repository that Git does not trust stops
+// here with Git's own message, and only a trusted one becomes the copy's source.
+func (r *run) pinBase(ctx context.Context, g localGit) error {
 	var err error
-	r.parent, err = g.value(ctx, r.task.Repo, "rev-parse", "--verify", "--end-of-options", "refs/heads/"+r.task.Base)
+	r.parent, err = userValue(ctx, r.task.Repo, "rev-parse", "--verify", "--end-of-options", "refs/heads/"+r.task.Base)
 	if err != nil {
 		return err
 	}
 	r.heads.Local = r.parent
-	if err := g.copyBase(ctx, dir, r.task.Repo, r.parent); err != nil {
+	if err = refuseLFS(ctx, r.task.Repo, r.parent); err != nil {
 		return err
 	}
-	_, err = g.run(ctx, dir, nil, "checkout", "--force", "--detach", r.parent, "--")
+	return g.copyBase(ctx, r.exportDir(), r.task.Repo, r.parent)
+}
+
+func (r *run) checkoutBase(ctx context.Context) error {
+	if _, err := r.git.run(ctx, r.exportDir(), nil, "checkout", "--force", "--detach", r.parent, "--"); err != nil {
+		return err
+	}
+	if err := r.git.copyBase(ctx, r.work, r.exportDir(), r.parent); err != nil {
+		return err
+	}
+	_, err := r.git.run(ctx, r.work, nil, "checkout", "--detach", r.parent, "--")
 	return err
+}
+
+// emptyTree names the empty tree in the object format of oid. As the
+// attribute source it keeps attribute files in a checkout from changing bytes.
+func emptyTree(oid string) string {
+	if len(oid) == 64 {
+		return "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"
+	}
+	return "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 }
 
 func (r *run) prepareTree(ctx context.Context, root *os.Root, pinned checkout) error {

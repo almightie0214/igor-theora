@@ -115,13 +115,10 @@ func ignoredDirectories(ctx context.Context, dir string, dirs []string) (map[str
 }
 
 func readWorktreeGit(ctx context.Context, dir string, input []byte, args ...string) ([]byte, error) {
-	exe, err := gitops.Executable()
+	cmd, err := gitops.ProjectCommand(ctx, dir, append([]string{"-c", "core.fsmonitor=false", "--no-optional-locks"}, args...)...)
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, exe, append([]string{"-c", "core.fsmonitor=false", "--no-optional-locks"}, args...)...)
-	cmd.Dir = dir
-	cmd.Env = slices.DeleteFunc(os.Environ(), func(s string) bool { return strings.HasPrefix(strings.ToUpper(s), "GIT_") })
 	cmd.Stdin = bytes.NewReader(input)
 	out, err := cmd.Output()
 	if e, ok := errors.AsType[*exec.ExitError](err); ok {

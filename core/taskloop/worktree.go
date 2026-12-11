@@ -36,7 +36,7 @@ func (r *run) updateLocal(ctx context.Context, old string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	ok, err := r.git.ancestor(ctx, r.task.Repo, old, r.landing.Commit)
+	ok, err := userAncestor(ctx, r.task.Repo, old, r.landing.Commit)
 	if err != nil {
 		return "", err
 	}
@@ -77,7 +77,7 @@ func (r *run) capture(ctx context.Context, dir string) (b folderBackup, err erro
 	if err != nil {
 		return b, err
 	}
-	b.index, err = r.git.value(ctx, dir, "write-tree")
+	b.index, err = userValue(ctx, dir, "write-tree")
 	if err != nil {
 		return b, err
 	}
@@ -135,11 +135,11 @@ func (r *run) copyIndexSnapshot(ctx context.Context, oid string) (id string, err
 }
 
 func (r *run) syncFolder(ctx context.Context, dir, old string) (bool, string, error) {
-	head, err := r.git.value(ctx, dir, "symbolic-ref", "HEAD")
+	head, err := userValue(ctx, dir, "symbolic-ref", "HEAD")
 	if err != nil || head != "refs/heads/"+r.task.Base {
 		return false, "", errors.Join(err, errors.New("checkout된 base 변경됨"))
 	}
-	actual, err := r.git.value(ctx, dir, "rev-parse", "HEAD")
+	actual, err := userValue(ctx, dir, "rev-parse", "HEAD")
 	if err != nil || actual != old {
 		return false, "", errors.Join(err, errors.New("로컬 base 변경됨"))
 	}
@@ -162,10 +162,7 @@ func (r *run) syncFolder(ctx context.Context, dir, old string) (bool, string, er
 }
 
 func (r *run) treeInCopy(ctx context.Context, dir, copyDir, indexFile, seed string) (string, error) {
-	env := r.copyEnv(indexFile)
-	git := func(args ...string) ([]byte, error) {
-		return userGit(ctx, dir, env, nil, append([]string{"--work-tree=" + copyDir}, args...)...)
-	}
+	git := func(args ...string) ([]byte, error) { return r.copyGit(ctx, dir, copyDir, indexFile, args...) }
 	if _, err := git("read-tree", seed); err != nil {
 		return "", err
 	}
@@ -193,7 +190,7 @@ func (r *run) reapply(ctx context.Context, dir, old string, b folderBackup, dirt
 	work := old
 	target := r.landing.Commit
 	action := "갱신"
-	plan.NewIndex, err = r.git.value(ctx, dir, "rev-parse", target+"^{tree}")
+	plan.NewIndex, err = userValue(ctx, dir, "rev-parse", target+"^{tree}")
 	if err != nil {
 		return false, "", err
 	}
@@ -209,7 +206,7 @@ func (r *run) reapply(ctx context.Context, dir, old string, b folderBackup, dirt
 	if checkErr != nil {
 		return false, "", checkErr
 	}
-	index, checkErr := r.git.value(ctx, dir, "write-tree")
+	index, checkErr := userValue(ctx, dir, "write-tree")
 	if checkErr != nil {
 		return false, "", checkErr
 	}
@@ -241,7 +238,7 @@ func (r *run) mergeUserChanges(ctx context.Context, dir, old, work string, b fol
 	}
 	action := "미커밋 작업과 스테이징 복원"
 	if len(indexConflicts) > 0 {
-		indexNew, err = r.git.value(ctx, dir, "rev-parse", r.landing.Commit+"^{tree}")
+		indexNew, err = userValue(ctx, dir, "rev-parse", r.landing.Commit+"^{tree}")
 		if err != nil {
 			return "", "", "", err
 		}
@@ -265,4 +262,12 @@ func (r *run) overlayTree(ctx context.Context, old, tree string) (string, []stri
 // The checkout still reads the actual repository's filter configuration.
 func (r *run) copyEnv(index string) []string {
 	return []string{"GIT_INDEX_FILE=" + index, "GIT_OBJECT_DIRECTORY=" + filepath.Join(r.exportDir(), ".git", "objects")}
+}
+
+// copyGit runs the user's Git of dir on a temporary work tree, index and the
+// export's objects. The file system monitor stays off: its daemon is keyed to
+// dir's Git directory, so one started for the temporary tree would answer the
+// user's own Git about the wrong folder until the tree is deleted.
+func (r *run) copyGit(ctx context.Context, dir, tree, index string, args ...string) ([]byte, error) {
+	return userGit(ctx, dir, r.copyEnv(index), nil, append([]string{"-c", "core.fsmonitor=false", "--work-tree=" + tree}, args...)...)
 }
