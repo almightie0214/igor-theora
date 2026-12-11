@@ -245,6 +245,7 @@ it('대화 말풍선과 Task 기록에서 같은 원문의 이미지를 열고 �
   taskDetails({origin:{conversation_id:'spring', words:[{seq:1, body:'인쇄 원고', recorded_at:stamp, images:names}]}})
   await open(conversation({tasks:[task], items:[{id:1, kind:'human', seq:1, text:'인쇄 원고', recorded_at:stamp, images}]}))
   const bubble = await element('#word-1','인쇄 원고')
+  expect(bubble.querySelector('time')?.getAttribute('datetime')).toBe(stamp)
   expect(bubble.querySelector('a[target="_blank"]')).toBeNull()
   const first = bubble.querySelector('button')!
   first.click()
@@ -817,11 +818,13 @@ it('Behavior D2: choosing options and writing an answer posts the card, then its
   ;(await element('.question-choice','지도')).click()
   ;(await button('이전')).click()
   await element('.question-choice[aria-pressed=true]','파랑')
-  ;(await button('직접 쓰기')).click()
-  const input = await element('dialog textarea') as HTMLTextAreaElement
+  const input = await element('.question-card textarea[aria-label="직접 쓰기"]') as HTMLTextAreaElement
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, '빨강')
   input.dispatchEvent(new Event('input', {bubbles:true}))
-  ;(await element('dialog button:not(:disabled)', '확인')).click()
+  await vi.waitFor(() => expect(card.querySelector('[aria-pressed=true]')).toBeNull())
+  expect(card.querySelector('h3')?.textContent).toContain('1/3')
+  expect(document.querySelector('dialog')).toBeNull()
+  input.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true}))
   await element('.question-choice[aria-pressed=true]','지도')
   expect(document.activeElement).toBe(card.querySelector('fieldset'))
   ;(await element('.question-choice','목차')).click()
@@ -843,6 +846,7 @@ it('Behavior D2: choosing options and writing an answer posts the card, then its
   sendEvent('question', {conversation:'spring',role:'answer'})
   const summary = await element('.question-line summary', '표지 빨강 · 인쇄 지도, 목차 · 용지 모조지 ·')
   expect(document.querySelector('.question-card, .question-line[open]')).toBeNull()
+  expect(Array.from(summary.querySelectorAll('b'), b => b.textContent)).toEqual(['빨강','지도, 목차','모조지'])
   summary.click()
   await element('.question-line[open]', '어떤 표지? — 빨강')
   expect(summary.parentElement?.textContent).not.toContain('파랑')

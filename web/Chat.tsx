@@ -178,7 +178,7 @@ export function Chat({view,tasks,current,open,stream,refresh,anchor,setCard,open
   function content(it: DisplayItem, sent = false) {
     const t = tasks.find(t => t.id === it.task)
     switch (it.kind) {
-      case 'human': return <div className="msg me" id={'word-'+it.seq}>{sent && <i className="dot neu s6 ring" title="전달 전"/>}<div>{it.text}
+      case 'human': return <div className="msg me" id={'word-'+it.seq}>{sent && <i className="dot neu s6 ring" title="전달 전"/>}<time dateTime={it.recorded_at}>{timeOf(it.recorded_at)}</time><div>{it.text}
         {!!it.images?.length && <ImageViewer images={it.images.map((url,i) => ({url,name:'붙인 이미지 '+(i+1)}))}/>}
         {it.restorable && <RestoreTurn conversation={view.id} seq={it.seq!} files={it.file_restore} refresh={refresh}/>}</div></div>
       case 'assistant': return <div className="msg"><Markdown text={it.text || ''}/></div>
