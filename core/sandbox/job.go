@@ -20,9 +20,11 @@ func (j *runningJob) waitSuccess() error {
 	return err
 }
 
+// runJob reports how the worker failed. ctx is its lifetime: once the owner ends
+// it, the worker's exit is no failure, and a start it prevents is the starter's to report.
 func runJob(ctx context.Context, cmd *exec.Cmd, input *os.File) error {
-	if err := ctx.Err(); err != nil {
-		return err
+	if ctx.Err() != nil {
+		return nil
 	}
 	job, err := startJob(cmd)
 	if err != nil {
@@ -37,7 +39,7 @@ func runJob(ctx context.Context, cmd *exec.Cmd, input *os.File) error {
 	close(exited)
 	if !stop() {
 		<-finished
-		return ctx.Err()
+		return nil
 	}
 	return err
 }

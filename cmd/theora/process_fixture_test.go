@@ -156,7 +156,8 @@ type testConsole struct {
 	base, login string
 	client      *http.Client
 	pid         int
-	stop, kill  func()
+	// quit ends a console started with a model as a person does; stop and kill end it at once.
+	stop, kill, quit func()
 }
 
 // startConsole opens a real loopback console, authenticates with its printed URL, and reaps the process at cleanup.
@@ -214,7 +215,7 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 	// No conversation or Task can start before the fixture sends its first request.
 	waitChildren := trackConsole(t, cmd.Process)
 	stop := sync.OnceFunc(func() { kill(); waitChildren() })
-	t.Cleanup(func() {
+	quit := sync.OnceFunc(func() {
 		if shutdown != nil {
 			if _, err := shutdown.Write([]byte{1}); err == nil {
 				<-drained
@@ -224,11 +225,12 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 		}
 		stop()
 	})
+	t.Cleanup(quit)
 	jar, err := cookiejar.New(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &testConsole{t: t, base: base, login: login, client: &http.Client{Jar: jar}, stop: stop, kill: kill, pid: cmd.Process.Pid}
+	c := &testConsole{t: t, base: base, login: login, client: &http.Client{Jar: jar}, stop: stop, kill: kill, quit: quit, pid: cmd.Process.Pid}
 	resp, err := c.client.Get(login)
 	if err != nil {
 		t.Fatal(err)
