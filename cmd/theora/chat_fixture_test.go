@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"sync"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/config"
@@ -19,20 +18,18 @@ func configureModel(t *testing.T, home, profile string) {
 	testdir.Write(t, filepath.Join(profile, ".theora", "secrets", "codex-auth.json"), `{"provider":"codex","api_key":"fixture"}`)
 }
 
-// prepareProjectRepo commits the shared project contract once before a test copies the repository.
-var prepareProjectRepo = sync.OnceValue(func() error {
+// seedProject commits the shared project contract before any test runs, so no
+// test's Git variables reach the repository that every test copies.
+func seedProject() error {
 	return testdir.Seed(filepath.Join(fixtureDir, "seed"), map[string]string{
 		"CLAUDE.md":        "Check the project files.",
 		"theora.gate.json": `{"checks":[{"run":"echo ready"}]}`,
 	})
-})
+}
 
 // projectRepo copies the seeded project into a private temporary directory for one test.
 func projectRepo(t *testing.T) string {
 	t.Helper()
-	if err := prepareProjectRepo(); err != nil {
-		t.Fatal(err)
-	}
 	repo := filepath.Join(testdir.New(t), "project")
 	if err := os.CopyFS(repo, os.DirFS(filepath.Join(fixtureDir, "seed"))); err != nil {
 		t.Fatal(err)
