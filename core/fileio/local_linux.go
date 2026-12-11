@@ -20,6 +20,3 @@ func OpenLocal(source *os.File, name string, directory bool) (*os.File, error) {
 	}
 	return os.NewFile(uintptr(fd), filepath.Join(source.Name(), name)), nil
 }
-
-// nonBlocking keeps opening a FIFO from waiting for a writer.
-const nonBlocking = unix.O_NONBLOCK

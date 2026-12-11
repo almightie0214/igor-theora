@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -31,21 +32,97 @@ func NetworkPath(path string) bool {
 	return strings.HasPrefix(v, `\\`) || strings.HasPrefix(v, "//")
 }
 
-// OpenRegular opens a local regular file for reading. It refuses network and device
-// paths by their text, checks the type before opening, and opens without waiting,
-// so a file swapped for a FIFO in between cannot block the caller.
-func OpenRegular(path string) (*os.File, fs.FileInfo, error) {
+// maxLinks caps the links one path may pass through, as Linux does.
+const maxLinks = 40
+
+// ErrNetworkPath marks a path, or a link target on the way, that names a network share or device.
+var ErrNetworkPath = errors.New("네트워크·장치 경로는 열지 않음")
+
+func networkError(path string) error { return fmt.Errorf("%w: %s", ErrNetworkPath, path) }
+
+// ResolveLinks returns path with every symbolic link and junction in it replaced by its
+// target. Each link's target is read as text and refused if it names a network share
+// or device before anything looks at the target, so no step can reach another machine.
+func ResolveLinks(path string) (string, error) {
 	if NetworkPath(path) {
-		return nil, nil, fmt.Errorf("네트워크·장치 경로는 열지 않음: %s", path)
+		return "", networkError(path)
 	}
-	info, err := os.Stat(path)
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	volume := filepath.VolumeName(path)
+	root := volume + string(filepath.Separator)
+	todo, current := pathParts(path[len(volume):]), root
+	for links := 0; len(todo) > 0; {
+		name := todo[0]
+		todo = todo[1:]
+		if name == ".." {
+			current = filepath.Dir(current)
+			continue
+		}
+		next := filepath.Join(current, name)
+		info, err := os.Lstat(next)
+		if err != nil {
+			return "", err
+		}
+		if info.Mode()&(os.ModeSymlink|os.ModeIrregular) == 0 {
+			current = next
+			continue
+		}
+		if links++; links > maxLinks {
+			return "", fmt.Errorf("링크를 %d번 넘게 따라감: %s", maxLinks, path)
+		}
+		target, err := os.Readlink(next) // a junction reads here too; another reparse point fails
+		if err != nil {
+			return "", fmt.Errorf("%w: %s", ErrNotRegular, next)
+		}
+		if NetworkPath(target) {
+			return "", networkError(target)
+		}
+		// A relative target continues from the folder that holds the link.
+		v := filepath.VolumeName(target)
+		switch {
+		case filepath.IsAbs(target):
+			current = v + string(filepath.Separator)
+		case v != "":
+			return "", fmt.Errorf("드라이브 기준 상대 링크는 따라가지 않음: %s → %s", next, target)
+		case target != "" && os.IsPathSeparator(target[0]):
+			current = root
+		}
+		todo = append(pathParts(target[len(v):]), todo...)
+	}
+	return current, nil
+}
+
+func pathParts(path string) []string {
+	return slices.DeleteFunc(strings.FieldsFunc(path, func(r rune) bool { return r < 0x80 && os.IsPathSeparator(uint8(r)) }),
+		func(s string) bool { return s == "." })
+}
+
+// OpenRegular opens a local regular file for reading. Links are resolved first by
+// ResolveLinks; the link-free path is then opened from its volume root without
+// following any link, so one swapped in meanwhile makes the open fail rather than
+// lead elsewhere. It opens without waiting, so a FIFO cannot block the caller.
+func OpenRegular(path string) (*os.File, fs.FileInfo, error) {
+	real, err := ResolveLinks(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := os.Lstat(real)
 	if err != nil {
 		return nil, nil, err
 	}
 	if !info.Mode().IsRegular() {
 		return nil, nil, fmt.Errorf("%w: %s", ErrNotRegular, path)
 	}
-	f, err := os.OpenFile(path, os.O_RDONLY|nonBlocking, 0)
+	volume := filepath.VolumeName(real)
+	root, err := os.Open(volume + string(filepath.Separator))
+	if err != nil {
+		return nil, nil, err
+	}
+	defer root.Close()
+	f, err := OpenLocal(root, strings.TrimLeft(real[len(volume):], string(filepath.Separator)), false)
 	if err != nil {
 		return nil, nil, err
 	}

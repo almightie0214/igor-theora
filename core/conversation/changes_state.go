@@ -252,10 +252,16 @@ func diskPath(project, p string) string {
 // diskState reads a file's identity from disk without keeping more than readLimit of it.
 // Anything that is neither a file nor a link has no content to compare.
 func diskState(path string) (state, error) {
-	if fileio.NetworkPath(path) {
+	// Resolve the folders first: Lstat would pass through a link in them to its target.
+	dir, err := fileio.ResolveLinks(filepath.Dir(path))
+	if errors.Is(err, fileio.ErrNetworkPath) {
 		return state{mode: "other"}, nil
 	}
-	info, err := os.Lstat(path)
+	var info os.FileInfo
+	if err == nil {
+		path = filepath.Join(dir, filepath.Base(path))
+		info, err = os.Lstat(path)
+	}
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		return state{missing: true}, nil

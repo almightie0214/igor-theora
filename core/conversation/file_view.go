@@ -26,8 +26,9 @@ const fileLimit = 512 << 10
 
 // File reads a path the console names; a relative path starts at the project. The
 // console token already carries shell access, so the path is not confined to the
-// project, but only a local regular file is read: a share or device path could reach
-// another machine and a FIFO or device could hold the request forever.
+// project, but only a local regular file is read (fileio.OpenRegular): a share or
+// device path, also behind a link, could reach another machine, and a FIFO or device
+// could hold the request forever.
 func (e *Engine) File(id, path string) (FileText, error) {
 	var out FileText
 	c, err := e.Store.Conversation(id)
@@ -36,9 +37,6 @@ func (e *Engine) File(id, path string) (FileText, error) {
 	}
 	if path == "" {
 		return out, errors.New("경로가 필요함")
-	}
-	if fileio.NetworkPath(path) {
-		return out, errors.New("네트워크·장치 경로는 열지 않음: " + path)
 	}
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(c.Repo, filepath.FromSlash(path))

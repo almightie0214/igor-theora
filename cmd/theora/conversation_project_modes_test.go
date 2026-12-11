@@ -218,17 +218,15 @@ func checkFileView(t *testing.T, c *testConsole, path, draft string) {
 	if got := open(filepath.Join(dir, "dot.png")); got.Image != "data:image/png;base64,iVBORw0K" {
 		t.Fatalf("image: %+v", got)
 	}
-	refused := []string{dir}
-	if runtime.GOOS == "windows" {
-		refused = append(refused, `\\localhost\c$\Windows\win.ini`, `\\?\C:\Windows\win.ini`, `\\.\NUL`)
-	} else {
-		fifo := filepath.Join(dir, "pipe")
-		if out, err := exec.Command("mkfifo", fifo).CombinedOutput(); err != nil {
-			t.Fatalf("mkfifo: %v %s", err, out)
+	// Links and junctions are followed to local files only.
+	testdir.Write(t, filepath.Join(dir, "sub", "ok.txt"), "linked")
+	refused, readable := linkCases(t, dir)
+	for _, file := range readable {
+		if got := open(file); got.Text != "linked" {
+			t.Fatalf("file through a link %s: %+v", file, got)
 		}
-		refused = append(refused, fifo, "/dev/zero")
 	}
-	for _, file := range refused {
+	for _, file := range append(refused, dir) {
 		c.call("GET", path+"/file?path="+url.QueryEscape(file), nil, 400)
 	}
 }
