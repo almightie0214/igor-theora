@@ -25,6 +25,7 @@ const mark = (model: string): [string, string] =>
   brands.find(([k]) => model.toLowerCase().includes(k))?.slice(1) as [string, string] ?? [(model[0] || '?').toUpperCase(), '#55555e']
 const words: Record<State, string> = {run: '도는 중', done: '끝남', fail: '멈춤', '': ''}
 const roleNames: Record<string, string> = {reader: '읽는 모델'}
+const readerOrder = ['reader', 'judge', 'design-review']
 
 /** The conversation's agents as a tree: background commands, reading models, then Tasks with their sessions. */
 function tree(view: View, data: Agents, open: (id: string) => boolean, chat: (call?: number) => void, go: (path: string) => void): Node {
@@ -37,7 +38,7 @@ function tree(view: View, data: Agents, open: (id: string) => boolean, chat: (ca
     return node({key: 'bg' + i, mark: ['>_', '#55555e'], name: j.command, sub: <Elapsed start={j.started_at} end={j.ended_at ?? null}/>, state,
       word: state === 'fail' && !j.stopped ? (j.error ? '오류' : 'exit ' + j.exit_code) : words[state]})
   })
-  const readers = data.roles.filter(r => r.role !== 'assistant').map(r => node({key: 'role-' + r.role, mark: mark(r.model),
+  const readers = readerOrder.flatMap(role => data.roles.filter(r => r.role === role)).map(r => node({key: 'role-' + r.role, mark: mark(r.model),
     name: roleNames[r.role] ?? roleName(r.role), sub: r.model + ' · ' + timeOf(r.last_at), word: r.calls + '회',
     go: r.call ? () => chat(r.call!) : undefined, hint: '누르면 그 도구 호출로'}))
   const tasks = data.tasks.map(t => {
