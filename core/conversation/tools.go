@@ -119,13 +119,17 @@ func (l *live) visualTools() []session.HarnessTool {
 		return json.Unmarshal(raw, &a)
 	}
 	return []session.HarnessTool{
-		harness("show_visual", "채팅 안에 그림을 보인다. html은 문서 조각(SVG 포함)이며 외부 주소·네트워크를 쓸 수 없다. 색은 var(--ink), var(--muted), var(--accent), var(--ok), var(--err), var(--line), var(--bg)를 쓴다.",
+		harness("show_visual", "채팅 안에 그림을 보인다. title은 120자 이하 한 줄이다. html은 문서 조각(SVG 포함)이며 외부 주소·네트워크를 쓸 수 없다. 색은 var(--ink), var(--muted), var(--accent), var(--ok), var(--err), var(--line), var(--bg)를 쓴다.",
 			map[string]any{"title": str, "html": str}, []string{"title", "html"}, func(_ context.Context, raw json.RawMessage) (string, error) {
 				if err := parse(raw); err != nil {
 					return "", err
 				}
-				if strings.TrimSpace(a.Title) == "" || strings.TrimSpace(a.HTML) == "" {
-					return "", errors.New("title과 html이 필요함")
+				// The title becomes the frame's name when the person puts the drawing on the canvas.
+				if _, err := frameName(a.Title); err != nil {
+					return "", fmt.Errorf("title은 캔버스에 넣을 때 화면 이름이 됨: %w", err)
+				}
+				if strings.TrimSpace(a.HTML) == "" {
+					return "", errors.New("html이 필요함")
 				}
 				if len(a.HTML) > canvasLimit {
 					return "", errors.New("html은 4MiB 이하여야 함")

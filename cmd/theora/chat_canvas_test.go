@@ -70,7 +70,7 @@ func TestConsoleCanvas(t *testing.T) {
 	canvasLifetime(t, c, home, profile, model, path, dir, saved)
 }
 
-// canvasModel draws twice in the chat, puts frames (one from a file in the profile), replaces
+// canvasModel draws twice in the chat (after a title the canvas could not name a frame by), puts frames (one from a file in the profile), replaces
 // one and reads it back, puts names that differ only in case or make the same file name, and,
 // after the person's canvas comment, removes the photo.
 func canvasModel(t *testing.T) string {
@@ -80,7 +80,12 @@ func canvasModel(t *testing.T) string {
 	fixed := testdir.Call("canvas_put", "name", "관계도 초안", "html", "<p>second</p>")
 	var stored string
 	return testdir.ModelServer(t, testdir.ByModel(map[string]testdir.Answer{"chat": testdir.Steps(
-		testdir.Fixed(testdir.CallReply("show_visual", "title", "턴별 바뀐 줄", "html", canvasChart)),
+		testdir.Fixed(testdir.CallReply("show_visual", "title", "두 줄\n제목", "html", "<p>x</p>")),
+		testdir.Check(testdir.CallReply("show_visual", "title", "턴별 바뀐 줄", "html", canvasChart), func(q codex.Request) {
+			if out := testdir.ToolOutput(q, ""); !strings.HasPrefix(out, "error:") || !strings.Contains(out, "한 줄") {
+				t.Errorf("a two-line drawing title was taken: %q", out)
+			}
+		}),
 		testdir.Fixed(testdir.CallReply("show_visual", "title", "매출 / 비용", "html", "<p>money</p>")),
 		testdir.Fixed(put("관계도 초안", "<p>first</p>")),
 		testdir.Fixed(testdir.CallReply("canvas_put", "name", "참고 사진", "path", "~/shot.png")),
@@ -151,7 +156,7 @@ func putVisuals(t *testing.T, c *testConsole, path string) {
 }
 
 // saveToProject copies a frame into the project: never outside it, never over a file already
-// there unless the person chooses to overwrite.
+// there unless the person chooses to overwrite, and never through a hard link to a file elsewhere.
 func saveToProject(t *testing.T, c *testConsole, repo, path string) string {
 	t.Helper()
 	one := map[string]any{"folder": "docs/design", "names": []string{"턴별 바뀐 줄"}}
@@ -164,7 +169,14 @@ func saveToProject(t *testing.T, c *testConsole, repo, path string) string {
 	}
 	c.call("POST", path+"/canvas/save", one, 200)
 	saved := filepath.Join(repo, "docs", "design", "턴별-바뀐-줄.html")
-	testdir.Write(t, saved, "mine")
+	mine := filepath.Join(outside, "mine.html")
+	testdir.Write(t, mine, "mine")
+	if err := os.Remove(saved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(mine, saved); err != nil {
+		t.Fatal(err)
+	}
 	var out struct{ Saved, Existing []string }
 	if err := json.Unmarshal(c.call("POST", path+"/canvas/save", one, 200), &out); err != nil || len(out.Saved) != 0 || len(out.Existing) != 1 || !strings.EqualFold(out.Existing[0], saved) {
 		t.Fatalf("saving over a project file = %+v %v", out, err)
@@ -176,6 +188,12 @@ func saveToProject(t *testing.T, c *testConsole, repo, path string) string {
 	c.call("POST", path+"/canvas/save", one, 200)
 	if data, err := os.ReadFile(saved); err != nil || string(data) != canvasChart {
 		t.Fatalf("project file after overwriting: %q %v", data, err)
+	}
+	if data, err := os.ReadFile(mine); err != nil || string(data) != "mine" {
+		t.Fatalf("overwriting wrote through the hard link to %s: %q %v", mine, data, err)
+	}
+	if entries, err := os.ReadDir(filepath.Dir(saved)); err != nil || len(entries) != 1 {
+		t.Fatalf("project folder after overwriting = %v %v", entries, err)
 	}
 	return saved
 }

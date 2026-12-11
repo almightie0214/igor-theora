@@ -3,6 +3,7 @@ package conversation
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -322,14 +323,17 @@ func (e *Engine) SaveCanvas(id, folder string, names []string, overwrite bool) (
 }
 
 // writeProjectFile writes data at name inside the project. Without overwrite an existing
-// file is left alone and written is false. A file this call created is removed again if
-// writing it fails.
+// file is left alone and written is false; a new file is created in place and removed again
+// if writing it fails. Overwriting writes a temporary file beside name and renames it over
+// name, so only the folder entry changes: a hard link to a file elsewhere is replaced, not
+// written through, and a failed write leaves the person's file whole. The temporary file is
+// removed on any failure; an error names it when that removal fails too.
 func writeProjectFile(project *os.Root, name string, data []byte, overwrite bool) (written bool, err error) {
-	flags := os.O_WRONLY | os.O_CREATE | os.O_TRUNC
-	if !overwrite {
-		flags |= os.O_EXCL
+	target := name
+	if overwrite {
+		target = filepath.Join(filepath.Dir(name), "."+filepath.Base(name)+"."+rand.Text()[:8]+".tmp")
 	}
-	f, err := project.OpenFile(name, flags, 0644)
+	f, err := project.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
 	if !overwrite && errors.Is(err, fs.ErrExist) {
 		return false, nil
 	}
@@ -340,9 +344,12 @@ func writeProjectFile(project *os.Root, name string, data []byte, overwrite bool
 	if closeErr := f.Close(); err == nil {
 		err = closeErr
 	}
-	if err != nil && !overwrite {
-		if removeErr := project.Remove(name); removeErr != nil {
-			err = fmt.Errorf("%w; 쓰다 만 %s을 지우지 못함: %v", err, name, removeErr)
+	if err == nil && overwrite {
+		err = project.Rename(target, name)
+	}
+	if err != nil {
+		if removeErr := project.Remove(target); removeErr != nil {
+			err = fmt.Errorf("%w; 쓰다 만 %s을 지우지 못함: %v", err, target, removeErr)
 		}
 	}
 	return err == nil, err
