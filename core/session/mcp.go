@@ -18,7 +18,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/sandbox"
-	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -54,7 +53,6 @@ type mcpServer struct {
 	client   *mcp.ClientSession
 	tools    []HarnessTool
 	err      error
-	oauth    auth.OAuthHandler
 }
 
 func (s *conversation) startMCP(ctx context.Context) (string, func()) {
@@ -149,11 +147,10 @@ type MCPProbe struct {
 }
 
 // ProbeMCP connects the way a session does, lists every tool the server offers and disconnects.
-// A non-nil oauth handler replaces the saved login while the console logs in.
-func ProbeMCP(ctx context.Context, name string, server config.MCPServer, e Executor, stall time.Duration, oauth auth.OAuthHandler) MCPProbe {
+func ProbeMCP(ctx context.Context, name string, server config.MCPServer, e Executor, stall time.Duration) MCPProbe {
 	life, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	c := &mcpServer{name: name, ctx: life, watch: mcpWatch{stall: stall, cancel: cancel}, oauth: oauth}
+	c := &mcpServer{name: name, ctx: life, watch: mcpWatch{stall: stall, cancel: cancel}}
 	var p MCPProbe
 	p.Err = c.open(server, e, func() error {
 		for t, err := range c.client.Tools(c.ctx, nil) {

@@ -14,23 +14,24 @@ import (
 )
 
 // savedLogin authorizes a token-less URL server with the console's login, if any.
-// Logging in is the console's job, so a 401 here only names what the person must do.
+// Logging in needs a person, so a 401 without a usable login only names what they must do.
 type savedLogin struct{ login *config.MCPLogin }
 
-func (h savedLogin) TokenSource(context.Context) (oauth2.TokenSource, error) {
+func (h savedLogin) TokenSource(ctx context.Context) (oauth2.TokenSource, error) {
 	if h.login == nil {
 		return nil, nil
 	}
-	return h.login, nil
+	return h.login.Source(ctx), nil
 }
 
+// Authorize answers 401. A nil error makes the SDK send the request once more with the token source's token.
 func (h savedLogin) Authorize(ctx context.Context, req *http.Request, res *http.Response) error {
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusUnauthorized {
 		return nil
 	}
 	if h.login != nil {
-		return errors.Join(config.ErrMCPRelogin, h.login.Forget())
+		return h.login.Rejected(ctx, strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer "))
 	}
 	if oauthOffered(ctx, req.URL, res) {
 		return config.ErrMCPLogin
@@ -56,11 +57,11 @@ func oauthOffered(ctx context.Context, endpoint *url.URL, res *http.Response) bo
 	well.Path = "/.well-known/oauth-protected-resource"
 	places = append(places, place{well.String(), root.String()})
 	for _, p := range places {
-		if prm, err := oauthex.GetProtectedResourceMetadata(ctx, p.metadata, p.resource, http.DefaultClient); err == nil && prm != nil && len(prm.AuthorizationServers) > 0 {
+		if prm, err := oauthex.GetProtectedResourceMetadata(ctx, p.metadata, p.resource, config.MCPClient); err == nil && prm != nil && len(prm.AuthorizationServers) > 0 {
 			return true
 		}
 	}
 	// Servers of the 2025-03-26 spec are their own authorization server.
-	asm, err := auth.GetAuthServerMetadata(ctx, root.String(), http.DefaultClient)
+	asm, err := auth.GetAuthServerMetadata(ctx, root.String(), config.MCPClient)
 	return err == nil && asm != nil
 }

@@ -209,6 +209,9 @@ func (a *consoleAPI) saveMCP(r *http.Request) (any, error) {
 		return nil, err
 	}
 	// A login belongs to one address; it follows a rename and goes when the address goes.
+	// A pending login was started for the old entry, so it stops before it can save.
+	a.stopMCPLogin(e.From)
+	a.stopMCPLogin(name)
 	if s.Login != nil && e.From != name {
 		err = config.MoveMCPLogin(a.profile, e.From, name)
 	} else if s.Login == nil {
@@ -236,10 +239,7 @@ func (a *consoleAPI) deleteMCP(r *http.Request) (any, error) {
 	if err := writeMCPFile(path, top, servers); err != nil {
 		return nil, err
 	}
-	if w := a.mcpLogging[name]; w != nil {
-		w.cancel()
-		delete(a.mcpLogging, name)
-	}
+	a.stopMCPLogin(name)
 	delete(a.mcpTests, name)
 	a.settingsChanged()
 	return okResult(config.RemoveMCPLogin(a.profile, name))
@@ -274,7 +274,8 @@ func (a *consoleAPI) testMCP(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if named {
+	// A test describes a saved row only when it connected with that row's own settings.
+	if saved, _ := config.LoadMCP(a.profile); e.From == e.Name && named && launch(saved[e.Name]) == launch(s) {
 		a.mcpMu.Lock()
 		a.mcpTests[e.Name] = mcpTest{launch(s), p}
 		a.mcpMu.Unlock()
@@ -296,14 +297,14 @@ func (a *consoleAPI) probeMCP(r *http.Request, name string, s config.MCPServer) 
 		return session.MCPProbe{}, err
 	}
 	if s.URL != "" {
-		return session.ProbeMCP(r.Context(), name, s, nil, settings.Stall, nil), nil
+		return session.ProbeMCP(r.Context(), name, s, nil, settings.Stall), nil
 	}
 	state := filepath.Join(a.home, mcpTestDir, rand.Text())
 	worker, err := sandbox.StartHost(r.Context(), filepath.Join(filepath.Dir(a.executable), workerName), a.home, state)
 	if err != nil {
 		return session.MCPProbe{}, errors.Join(err, fileio.RemoveAll(state))
 	}
-	p := session.ProbeMCP(r.Context(), name, s, worker, settings.Stall, nil)
+	p := session.ProbeMCP(r.Context(), name, s, worker, settings.Stall)
 	return p, errors.Join(worker.Close(), fileio.RemoveAll(state))
 }
 

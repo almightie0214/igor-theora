@@ -6,12 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 )
@@ -59,6 +62,32 @@ func (s MCPServer) validate() error {
 		return errors.New("http 주소는 127.0.0.1 · ::1 · localhost만 됨")
 	}
 	return nil
+}
+
+// MCPClient carries every request to an MCP server and its authorization server. Plain http
+// goes only to an address that is loopback when dialed, so a name or a redirect cannot widen it.
+var MCPClient = &http.Client{Transport: mcpTransport{}}
+
+type mcpTransport struct{}
+
+var plainTransport = func() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = nil
+	t.DialContext = (&net.Dialer{Control: func(_, address string, _ syscall.RawConn) error {
+		host, _, err := net.SplitHostPort(address)
+		if ip := net.ParseIP(host); err != nil || ip == nil || !ip.IsLoopback() {
+			return errors.New("http 주소는 127.0.0.1 · ::1 · localhost만 됨: " + address)
+		}
+		return nil
+	}}).DialContext
+	return t
+}()
+
+func (mcpTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Scheme == "http" {
+		return plainTransport.RoundTrip(req)
+	}
+	return http.DefaultTransport.RoundTrip(req)
 }
 
 // Decode errors may contain credentials, so report fixed messages instead.

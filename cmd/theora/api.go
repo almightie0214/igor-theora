@@ -89,6 +89,7 @@ func (a *consoleAPI) routes() http.Handler {
 		"POST /api/mcp/test":             a.testMCP,
 		"POST /api/mcp/import":           a.importMCP,
 		"POST /api/mcp/{name}/login":     a.loginMCP,
+		"DELETE /api/mcp/{name}/login":   a.cancelLoginMCP,
 	}
 	for path, fn := range routes {
 		mux.HandleFunc(path, jsonHandler(fn))

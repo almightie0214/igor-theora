@@ -4,9 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
-	"sync"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"golang.org/x/oauth2"
@@ -20,10 +21,13 @@ var (
 )
 
 // MCPLogin is one URL server's client registration and tokens in secrets/mcp-oauth/<server>.json.
-// A refused refresh or a rejected token leaves the registration without a token.
+// URL is the address the tokens were issued for; another address never receives them.
+// Every process changing the tokens holds <server>.lock, so a rotating refresh token is spent once.
 type MCPLogin struct {
-	path         string
-	mu           sync.Mutex
+	path string
+	// turn lets one caller at a time refresh; waiting for it follows the caller's context.
+	turn         chan struct{}
+	URL          string           `json:"url"`
 	ClientID     string           `json:"client_id"`
 	ClientSecret string           `json:"client_secret,omitempty"`
 	AuthURL      string           `json:"auth_url"`
@@ -39,6 +43,8 @@ func mcpLoginPath(profile, name string) (string, error) {
 	return filepath.Join(dir, "mcp-oauth", name+".json"), err
 }
 
+func lockPath(path string) string { return strings.TrimSuffix(path, ".json") + ".lock" }
+
 // A fixed token replaces the login, so only token-less URL servers read the file.
 func readMCPLogin(profile, name string, s MCPServer) (*MCPLogin, error) {
 	if s.URL == "" || s.Token != "" {
@@ -52,11 +58,14 @@ func readMCPLogin(profile, name string, s MCPServer) (*MCPLogin, error) {
 	if err != nil {
 		return nil, errors.New("로그인 정보를 읽을 수 없음: " + filepath.Base(path))
 	}
+	if l == nil || l.URL != s.URL {
+		return nil, nil
+	}
 	return l, nil
 }
 
 func loadLogin(path string) (*MCPLogin, error) {
-	l := &MCPLogin{path: path}
+	l := &MCPLogin{path: path, turn: make(chan struct{}, 1)}
 	_, err := fileio.ReadJSON(path, l, false)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -64,21 +73,22 @@ func loadLogin(path string) (*MCPLogin, error) {
 	return l, err
 }
 
-// SaveMCPLogin records a finished login and returns it for the connection that made it.
-func SaveMCPLogin(profile, name string, c *oauth2.Config, token *oauth2.Token) (*MCPLogin, error) {
+// SaveMCPLogin records a finished login for the address it was made against.
+func SaveMCPLogin(ctx context.Context, profile, name, address string, c *oauth2.Config, token *oauth2.Token) (*MCPLogin, error) {
 	path, err := mcpLoginPath(profile, name)
 	if err != nil {
 		return nil, err
 	}
-	l := &MCPLogin{path: path, ClientID: c.ClientID, ClientSecret: c.ClientSecret, AuthURL: c.Endpoint.AuthURL, TokenURL: c.Endpoint.TokenURL,
-		AuthStyle: c.Endpoint.AuthStyle, Scopes: c.Scopes, RedirectURL: c.RedirectURL, Grant: token}
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+	l := &MCPLogin{path: path, turn: make(chan struct{}, 1), URL: address, ClientID: c.ClientID, ClientSecret: c.ClientSecret,
+		AuthURL: c.Endpoint.AuthURL, TokenURL: c.Endpoint.TokenURL, AuthStyle: c.Endpoint.AuthStyle, Scopes: c.Scopes, RedirectURL: c.RedirectURL, Grant: token}
+	release, err := fileio.LockFile(ctx, lockPath(path), true)
+	if err != nil {
 		return nil, err
 	}
-	return l, l.save()
+	return l, errors.Join(l.write(), release())
 }
 
-func (l *MCPLogin) save() error {
+func (l *MCPLogin) write() error {
 	data, err := json.MarshalIndent(l, "", "  ")
 	if err != nil {
 		return err
@@ -88,58 +98,98 @@ func (l *MCPLogin) save() error {
 
 // LoggedIn reports whether the login still holds a token.
 func (l *MCPLogin) LoggedIn() bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	l.turn <- struct{}{}
+	defer func() { <-l.turn }()
 	return l.Grant != nil
 }
 
-// Forget drops a token the server rejected; the console then asks for a new login.
-func (l *MCPLogin) Forget() error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.Grant = nil
-	return l.save()
+type loginSource struct {
+	l   *MCPLogin
+	ctx context.Context
 }
 
-// Token refreshes through the token endpoint and keeps the newest token in the file.
-func (l *MCPLogin) Token() (*oauth2.Token, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.Grant == nil {
-		return nil, ErrMCPRelogin
+func (s loginSource) Token() (*oauth2.Token, error) { return s.l.token(s.ctx, "") }
+
+// Source is the token source of one connection; a refresh ends with ctx.
+func (l *MCPLogin) Source(ctx context.Context) oauth2.TokenSource { return loginSource{l, ctx} }
+
+// Rejected answers the server refusing the access token sent: a newer token saved by any
+// process is used as it is, otherwise the login refreshes once.
+func (l *MCPLogin) Rejected(ctx context.Context, sent string) error {
+	_, err := l.token(ctx, sent)
+	return err
+}
+
+// token returns an access token other than rejected, refreshing through the token endpoint.
+// Only the authorization server turning the refresh token down clears it; a failure to answer keeps it.
+func (l *MCPLogin) token(ctx context.Context, rejected string) (_ *oauth2.Token, err error) {
+	select {
+	case l.turn <- struct{}{}:
+	case <-ctx.Done():
+		return nil, context.Cause(ctx)
 	}
-	if l.Grant.Valid() {
+	defer func() { <-l.turn }()
+	if usable(l.Grant, rejected) {
 		return l.Grant, nil
 	}
-	c := oauth2.Config{ClientID: l.ClientID, ClientSecret: l.ClientSecret, RedirectURL: l.RedirectURL, Scopes: l.Scopes,
-		Endpoint: oauth2.Endpoint{AuthURL: l.AuthURL, TokenURL: l.TokenURL, AuthStyle: l.AuthStyle}}
-	token, err := c.TokenSource(context.Background(), l.Grant).Token()
-	if _, refused := errors.AsType[*oauth2.RetrieveError](err); refused {
-		// Another process may have spent the same refresh token first.
-		if fresh, _ := loadLogin(l.path); fresh != nil && fresh.Grant != nil && fresh.Grant.RefreshToken != l.Grant.RefreshToken {
-			l.Grant = fresh.Grant
-			if fresh.Grant.Valid() {
-				return fresh.Grant, nil
-			}
-		}
-		l.Grant = nil
-		return nil, errors.Join(ErrMCPRelogin, err, l.save())
-	}
+	release, err := fileio.LockFile(ctx, lockPath(l.path), true)
 	if err != nil {
 		return nil, err
 	}
-	l.Grant = token
-	return token, l.save()
+	defer func() { err = errors.Join(err, release()) }()
+	// Another process may have refreshed, logged in again or been refused since this file was read.
+	saved, err := loadLogin(l.path)
+	if err != nil || saved == nil || saved.URL != l.URL || saved.Grant == nil {
+		l.Grant = nil
+		return nil, errors.Join(ErrMCPRelogin, err)
+	}
+	saved.turn = l.turn
+	*l = *saved
+	if usable(l.Grant, rejected) {
+		return l.Grant, nil
+	}
+	if l.Grant.RefreshToken == "" {
+		return nil, l.clear()
+	}
+	c := oauth2.Config{ClientID: l.ClientID, ClientSecret: l.ClientSecret, RedirectURL: l.RedirectURL, Scopes: l.Scopes,
+		Endpoint: oauth2.Endpoint{AuthURL: l.AuthURL, TokenURL: l.TokenURL, AuthStyle: l.AuthStyle}}
+	fresh, err := c.TokenSource(context.WithValue(ctx, oauth2.HTTPClient, MCPClient), &oauth2.Token{RefreshToken: l.Grant.RefreshToken}).Token()
+	if refused(err) {
+		// The refusal stays text: the SDK would send a request without a token for a RetrieveError.
+		return nil, fmt.Errorf("%w: %v", l.clear(), err)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("토큰을 갱신하지 못함: %w", err)
+	}
+	l.Grant = fresh
+	return fresh, l.write()
 }
 
-// RemoveMCPLogin deletes a server's login file, and the folder once it is empty.
+func usable(t *oauth2.Token, rejected string) bool {
+	return t != nil && t.Valid() && t.AccessToken != rejected
+}
+
+// refused tells the authorization server turning a refresh token down from failing to answer.
+func refused(err error) bool {
+	e, ok := errors.AsType[*oauth2.RetrieveError](err)
+	return ok && (e.ErrorCode == "invalid_grant" || e.Response != nil && (e.Response.StatusCode == 400 || e.Response.StatusCode == 401))
+}
+
+func (l *MCPLogin) clear() error {
+	l.Grant = nil
+	return errors.Join(ErrMCPRelogin, l.write())
+}
+
+// RemoveMCPLogin deletes a server's login and lock files, and the folder once it is empty.
 func RemoveMCPLogin(profile, name string) error {
 	path, err := mcpLoginPath(profile, name)
 	if err != nil {
 		return err
 	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+	for _, file := range []string{path, lockPath(path)} {
+		if err := os.Remove(file); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 	}
 	dir := filepath.Dir(path)
 	if left, err := os.ReadDir(dir); err == nil && len(left) == 0 {
@@ -163,5 +213,29 @@ func MoveMCPLogin(profile, from, to string) error {
 	if err := fileio.Rename(old, path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	if err := os.Remove(lockPath(old)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	return nil
+}
+
+// PruneMCPLogins removes the logins no saved server can use: a server left mcp.json, took a
+// fixed token or moved to another address outside the console.
+func PruneMCPLogins(profile string) error {
+	servers, invalid := LoadMCP(profile)
+	path, err := mcpLoginPath(profile, "")
+	if _, unread := invalid["mcp.json"]; unread || err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	for _, e := range entries {
+		name := strings.TrimSuffix(strings.TrimSuffix(e.Name(), ".json"), ".lock")
+		if _, broken := invalid[name]; !broken && servers[name].Login == nil {
+			err = errors.Join(err, RemoveMCPLogin(profile, name))
+		}
+	}
+	return err
 }

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/sandbox"
@@ -28,6 +29,7 @@ const mcpCallback = "/mcp/oauth/callback"
 
 // loginMCP registers the console as a client, hands the browser the authorization page and
 // finishes in the background once the redirect brings the code back to the open console address.
+// Waiting for the person has no stall limit; another login, a cancel or an edit of the server ends it.
 func (a *consoleAPI) loginMCP(r *http.Request) (any, error) {
 	name := r.PathValue("name")
 	servers, _ := config.LoadMCP(a.profile)
@@ -50,12 +52,20 @@ func (a *consoleAPI) loginMCP(r *http.Request) (any, error) {
 		DynamicClientRegistrationConfig: &auth.DynamicClientRegistrationConfig{Metadata: &oauthex.ClientRegistrationMetadata{
 			RedirectURIs: []string{redirect}, ClientName: "Theora", TokenEndpointAuthMethod: "none",
 			GrantTypes: []string{"authorization_code", "refresh_token"}, ResponseTypes: []string{"code"}}},
-		RedirectURL: redirect, RequestRefreshToken: true, AcceptUnadvertisedIss: true,
+		RedirectURL: redirect, RequestRefreshToken: true, AcceptUnadvertisedIss: true, Client: config.MCPClient,
 		AuthorizationCodeFetcher: func(ctx context.Context, args *auth.AuthorizationArgs) (*auth.AuthorizationResult, error) {
 			return a.awaitCode(ctx, w, args.URL, page)
 		},
 		NewTokenSource: func(_ context.Context, c *oauth2.Config, t *oauth2.Token) (oauth2.TokenSource, error) {
-			return config.SaveMCPLogin(a.profile, name, c, t)
+			// Edits stop logins under the same lock, so a login stopped by an edit never saves.
+			a.mcpMu.Lock()
+			defer a.mcpMu.Unlock()
+			if a.mcpLogging[name] != w {
+				return nil, errors.New("로그인이 취소됨")
+			}
+			login, err := config.SaveMCPLogin(ctx, a.profile, name, s.URL, c, t)
+			s.Login = login
+			return login.Source(ctx), err
 		},
 	})
 	if err != nil {
@@ -63,14 +73,15 @@ func (a *consoleAPI) loginMCP(r *http.Request) (any, error) {
 		return nil, err
 	}
 	a.mcpMu.Lock()
-	if old := a.mcpLogging[name]; old != nil {
-		old.cancel()
-	}
+	a.stopMCPLogin(name)
 	a.mcpLogging[name] = w
 	a.mcpMu.Unlock()
 	a.settingsChanged()
 	a.wg.Go(func() {
-		p := session.ProbeMCP(ctx, name, s, nil, settings.Stall, handler)
+		p := session.MCPProbe{Err: authorize(ctx, s.URL, handler)}
+		if p.Err == nil {
+			p = session.ProbeMCP(ctx, name, s, nil, settings.Stall)
+		}
 		cancel()
 		a.mcpMu.Lock()
 		if a.mcpLogging[name] == w {
@@ -90,6 +101,42 @@ func (a *consoleAPI) loginMCP(r *http.Request) (any, error) {
 		return map[string]string{}, w.err
 	case <-r.Context().Done():
 		return nil, r.Context().Err()
+	}
+}
+
+// authorize logs in from the server's own 401, which names where to log in; another answer needs no login.
+func authorize(ctx context.Context, address string, h *auth.AuthorizationCodeHandler) error {
+	initialize := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"theora","version":"1"}}}`
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, address, strings.NewReader(initialize))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	res, err := config.MCPClient.Do(req)
+	if err != nil {
+		return err
+	}
+	if res.StatusCode != http.StatusUnauthorized {
+		return res.Body.Close()
+	}
+	return h.Authorize(ctx, req, res)
+}
+
+// cancelLoginMCP gives up a pending login; a redirect arriving later finds no login to answer.
+func (a *consoleAPI) cancelLoginMCP(r *http.Request) (any, error) {
+	a.mcpMu.Lock()
+	a.stopMCPLogin(r.PathValue("name"))
+	a.mcpMu.Unlock()
+	a.settingsChanged()
+	return okResult(nil)
+}
+
+// stopMCPLogin ends a server's pending login. Callers hold mcpMu.
+func (a *consoleAPI) stopMCPLogin(name string) {
+	if w := a.mcpLogging[name]; w != nil {
+		w.cancel()
+		delete(a.mcpLogging, name)
 	}
 }
 

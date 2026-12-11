@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -102,6 +103,9 @@ func TestConsoleMCPSettings(t *testing.T) {
 	if raw := c.call("GET", "/api/mcp", nil, 200); strings.Contains(string(raw), "secret-1") {
 		t.Fatalf("list shows a credential: %s", raw)
 	}
+	// A row tested with its own settings shows the result; a test of other settings under its name does not.
+	c.rowTest("desk", desk)
+	c.mcpTest(map[string]any{"name": "desk", "url": desk + "/other"})
 	rows := c.mcpRows()
 	if r := rows["desk"]; r.summary() != "ok 1" {
 		t.Fatalf("desk row: %+v", r)
@@ -146,114 +150,254 @@ func TestConsoleMCPSettings(t *testing.T) {
 	}
 }
 
-// fakeAuthDesk serves the desk behind OAuth: protected resource and authorization server
-// metadata, client registration, an authorization page that redirects at once, and tokens.
-func fakeAuthDesk(t *testing.T, refuseRefresh bool) string {
-	var base string
-	var registered url.Values
-	desk := deskRPC(t, make(chan string, 8))
-	base = testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
-		answer := func(v any) {
-			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(v)
-		}
-		switch r.URL.Path {
-		case "/.well-known/oauth-protected-resource/mcp":
-			answer(map[string]any{"resource": base + "/mcp", "authorization_servers": []string{base}})
-		case "/.well-known/oauth-authorization-server":
-			answer(map[string]any{"issuer": base, "authorization_endpoint": base + "/authorize", "token_endpoint": base + "/token",
-				"registration_endpoint": base + "/register", "code_challenge_methods_supported": []string{"S256"}, "response_types_supported": []string{"code"}})
-		case "/register":
-			var meta map[string]any
-			json.NewDecoder(r.Body).Decode(&meta)
-			meta["client_id"] = "theora-client"
-			w.WriteHeader(201)
-			answer(meta)
-		case "/authorize":
-			registered = r.URL.Query()
-			if registered.Get("client_id") != "theora-client" || registered.Get("code_challenge") == "" {
-				http.Error(w, "bad authorization request", 400)
-				return
-			}
-			http.Redirect(w, r, registered.Get("redirect_uri")+"?code=code-1&state="+url.QueryEscape(registered.Get("state")), http.StatusFound)
-		case "/token":
-			r.ParseForm()
-			if r.Form.Get("grant_type") == "refresh_token" && refuseRefresh || r.Form.Get("grant_type") == "authorization_code" && (r.Form.Get("code") != "code-1" || r.Form.Get("code_verifier") == "") {
-				w.WriteHeader(400)
-				answer(map[string]string{"error": "invalid_grant"})
-				return
-			}
-			answer(map[string]any{"access_token": "access-1", "token_type": "Bearer", "refresh_token": "refresh-1", "expires_in": 3600})
-		case "/mcp":
-			if r.Header.Get("Authorization") != "Bearer access-1" {
-				w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+base+`/.well-known/oauth-protected-resource/mcp"`)
-				w.WriteHeader(401)
-				return
-			}
-			desk(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
-	return base + "/mcp"
+// authDesk serves the desk behind OAuth: protected resource and authorization server metadata,
+// client registration, an authorization page that redirects at once, and tokens. The MCP endpoint
+// takes only the access token in accept. A refresh gets the refusal status, or the next token when it is 0.
+type authDesk struct {
+	t         *testing.T
+	url, base string
+	desk      http.HandlerFunc
+	mu        sync.Mutex
+	accept    string
+	refusal   int
+	refreshes int
+	// rejected runs once when the MCP endpoint turns a token down; sent lists the tokens it was sent.
+	rejected func()
+	sent     []string
 }
 
-// Behavior M2: a server that asks for OAuth shows a login; logging in from the console saves
-// the token, a refused refresh asks for a new login, and removing the server removes the token.
-func TestConsoleMCPLogin(t *testing.T) {
-	t.Parallel()
-	home, profile := testdir.Home(t)
-	server := fakeAuthDesk(t, true)
-	c := startConsole(t, home, profile, "")
-	c.call("PUT", "/api/mcp/desk", map[string]any{"url": server}, 200)
-	if res := c.mcpTest(map[string]any{"name": "desk", "url": server}); res.State != "login" {
-		t.Fatalf("test before login: %+v", res)
+func newAuthDesk(t *testing.T) *authDesk {
+	d := &authDesk{t: t, desk: deskRPC(t, make(chan string, 8)), accept: "access-1"}
+	d.base = testdir.Server(t, d.serve)
+	d.url = d.base + "/mcp"
+	return d
+}
+
+func (d *authDesk) set(change func()) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	change()
+}
+
+func (d *authDesk) answer(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(v)
+}
+
+func (d *authDesk) serve(w http.ResponseWriter, r *http.Request) {
+	switch r.URL.Path {
+	case "/.well-known/oauth-protected-resource/mcp":
+		d.answer(w, 200, map[string]any{"resource": d.url, "authorization_servers": []string{d.base}})
+	case "/.well-known/oauth-authorization-server":
+		d.answer(w, 200, map[string]any{"issuer": d.base, "authorization_endpoint": d.base + "/authorize", "token_endpoint": d.base + "/token",
+			"registration_endpoint": d.base + "/register", "code_challenge_methods_supported": []string{"S256"}, "response_types_supported": []string{"code"}})
+	case "/register":
+		var meta map[string]any
+		json.NewDecoder(r.Body).Decode(&meta)
+		meta["client_id"] = "theora-client"
+		d.answer(w, 201, meta)
+	case "/authorize":
+		q := r.URL.Query()
+		if q.Get("client_id") != "theora-client" || q.Get("code_challenge") == "" {
+			http.Error(w, "bad authorization request", 400)
+			return
+		}
+		http.Redirect(w, r, q.Get("redirect_uri")+"?code=code-1&state="+url.QueryEscape(q.Get("state")), http.StatusFound)
+	case "/token":
+		d.token(w, r)
+	case "/mcp":
+		d.mcp(w, r)
+	default:
+		http.NotFound(w, r)
 	}
-	if r := c.mcpRows()["desk"]; r.State != "login" {
-		t.Fatalf("row before login: %+v", r)
+}
+
+func (d *authDesk) token(w http.ResponseWriter, r *http.Request) {
+	r.ParseForm()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	n := 1
+	switch {
+	case r.Form.Get("grant_type") == "authorization_code" && (r.Form.Get("code") != "code-1" || r.Form.Get("code_verifier") == ""):
+		d.answer(w, 400, map[string]string{"error": "invalid_grant"})
+		return
+	case r.Form.Get("grant_type") == "refresh_token" && d.refusal != 0:
+		d.answer(w, d.refusal, map[string]string{"error": map[bool]string{true: "invalid_grant", false: "temporarily_unavailable"}[d.refusal == 400]})
+		return
+	case r.Form.Get("grant_type") == "refresh_token":
+		d.refreshes++
+		n = d.refreshes + 1
 	}
+	d.answer(w, 200, map[string]any{"access_token": fmt.Sprint("access-", n), "token_type": "Bearer", "refresh_token": fmt.Sprint("refresh-", n), "expires_in": 3600})
+}
+
+func (d *authDesk) mcp(w http.ResponseWriter, r *http.Request) {
+	d.mu.Lock()
+	sent := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	d.sent = append(d.sent, sent)
+	ok, rejected := sent == d.accept, d.rejected
+	if !ok {
+		d.rejected = nil
+	}
+	d.mu.Unlock()
+	if ok {
+		d.desk(w, r)
+		return
+	}
+	if rejected != nil {
+		rejected()
+	}
+	w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+d.base+`/.well-known/oauth-protected-resource/mcp"`)
+	w.WriteHeader(401)
+}
+
+// mcpLogin logs a saved server in the way a browser does: the authorization page redirects to the
+// console's callback, which arrives without the console cookie.
+func (c *testConsole) mcpLogin(name string) string {
+	c.t.Helper()
 	var login struct{ URL string }
-	if err := json.Unmarshal(c.call("POST", "/api/mcp/desk/login", map[string]any{}, 200), &login); err != nil || login.URL == "" {
-		t.Fatalf("login: %+v %v", login, err)
+	if err := json.Unmarshal(c.call("POST", "/api/mcp/"+name+"/login", map[string]any{}, 200), &login); err != nil || login.URL == "" {
+		c.t.Fatalf("login: %+v %v", login, err)
 	}
-	// The browser follows the authorization page back to the console without its cookie.
-	res, err := (&http.Client{Timeout: time.Minute}).Get(login.URL)
+	if status, page := callback(c.t, login.URL); status != 200 || !strings.Contains(page, "로그인됨") {
+		c.t.Fatalf("callback: %d %s", status, page)
+	}
+	return login.URL
+}
+
+func callback(t *testing.T, link string) (int, string) {
+	t.Helper()
+	res, err := (&http.Client{Timeout: time.Minute}).Get(link)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer res.Body.Close()
 	page, _ := io.ReadAll(res.Body)
-	res.Body.Close()
-	if res.StatusCode != 200 || !strings.Contains(string(page), "로그인됨") {
-		t.Fatalf("callback: %d %s", res.StatusCode, page)
+	return res.StatusCode, string(page)
+}
+
+// rowTest tests a saved row the way its play button does.
+func (c *testConsole) rowTest(name, address string) string {
+	return c.mcpTest(map[string]any{"name": name, "from": name, "url": address}).State
+}
+
+// expectState fails unless the saved row shows the state.
+func (c *testConsole) expectState(name, want string) {
+	c.t.Helper()
+	if r := c.mcpRows()[name]; r.State != want {
+		c.t.Fatalf("row %s: %+v, want %s", name, r, want)
 	}
+}
+
+// expectRowTest presses the row's play button and fails unless the test and then the row show the state.
+func (c *testConsole) expectRowTest(name, address, want string) {
+	c.t.Helper()
+	if state := c.rowTest(name, address); state != want {
+		c.t.Fatalf("test %s: %s, want %s", name, state, want)
+	}
+	c.expectState(name, want)
+}
+
+// expectNoLogin fails unless the callback finds no pending login for the link's state.
+func expectNoLogin(t *testing.T, link string) {
+	t.Helper()
+	if status, page := callback(t, link); status != 404 {
+		t.Fatalf("callback without a pending login: %d %s", status, page)
+	}
+}
+
+// saveToken changes the saved login's token as another process sharing the profile would.
+func saveToken(t *testing.T, path string, change func(token map[string]any)) {
+	t.Helper()
+	var saved map[string]any
+	data, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(data, &saved) != nil {
+		t.Fatalf("saved login: %s %v", data, err)
+	}
+	change(saved["token"].(map[string]any))
+	testdir.WriteJSON(t, path, saved)
+}
+
+// Behavior M2: a server that asks for OAuth shows a login; logging in from the console saves the
+// token for that address only. A rejected token is replaced by a newer saved one or refreshed once,
+// a refresh the authorization server fails to answer keeps the login, a refused one asks for a new
+// login, and removing the server removes the token.
+func TestConsoleMCPLogin(t *testing.T) {
+	t.Parallel()
+	home, profile := testdir.Home(t)
+	desk, other := newAuthDesk(t), newAuthDesk(t)
+	c := startConsole(t, home, profile, "")
+	c.call("PUT", "/api/mcp/desk", map[string]any{"url": desk.url}, 200)
+	c.expectRowTest("desk", desk.url, "login")
+
+	// A login waits for the person without a limit, and a cancel or a new login replaces the wait.
+	var pending struct{ URL string }
+	json.Unmarshal(c.call("POST", "/api/mcp/desk/login", map[string]any{}, 200), &pending)
+	c.expectState("desk", "logging")
+	c.call("DELETE", "/api/mcp/desk/login", nil, 200)
+	c.expectState("desk", "login")
+	expectNoLogin(t, pending.URL)
+	expectNoLogin(t, c.base+"/mcp/oauth/callback?code=code-1&state=guess")
+
+	link := c.mcpLogin("desk")
 	tokens := filepath.Join(profile, ".theora", "secrets", "mcp-oauth", "desk.json")
-	if data, err := os.ReadFile(tokens); err != nil || !strings.Contains(string(data), "access-1") {
+	if data, err := os.ReadFile(tokens); err != nil || !strings.Contains(string(data), "access-1") || !strings.Contains(string(data), desk.url) {
 		t.Fatalf("saved login: %s %v", data, err)
 	}
 	if r := c.mcpRows()["desk"]; r.summary() != "in 2" {
 		t.Fatalf("row after login: %+v", r)
 	}
+	expectNoLogin(t, link)
 
-	// An expired token whose refresh the server refuses needs a new login.
-	var saved map[string]any
-	data, _ := os.ReadFile(tokens)
-	json.Unmarshal(data, &saved)
-	saved["token"].(map[string]any)["expiry"] = time.Now().Add(-time.Hour).Format(time.RFC3339)
-	testdir.WriteJSON(t, tokens, saved)
-	if res := c.mcpTest(map[string]any{"name": "desk", "from": "desk", "url": server}); res.State != "relogin" {
-		t.Fatalf("refused refresh: %+v", res)
+	// Another process saved a newer token while this one sent the old: the newer one is used as it is.
+	desk.set(func() {
+		desk.accept = "access-9"
+		desk.rejected = func() {
+			saveToken(t, tokens, func(token map[string]any) { token["access_token"], token["refresh_token"] = "access-9", "refresh-9" })
+		}
+	})
+	// The server turns down an unexpired token: the login refreshes once and sends the new token.
+	if got := fmt.Sprint(c.rowTest("desk", desk.url), desk.refreshes); got != "ok0" {
+		t.Fatalf("token saved by another process: %s", got)
 	}
-	if r := c.mcpRows()["desk"]; r.State != "relogin" {
-		t.Fatalf("row after refused refresh: %+v", r)
+	desk.set(func() { desk.accept = "access-2" })
+	if got := fmt.Sprint(c.rowTest("desk", desk.url), desk.refreshes); got != "ok1" {
+		t.Fatalf("rejected token: %s", got)
 	}
 
-	c.call("DELETE", "/api/mcp/desk", nil, 200)
+	// The address changed outside the console: the login stays with the address it was made for.
+	path := filepath.Join(profile, ".theora", "secrets", "mcp.json")
+	testdir.Write(t, path, `{"servers":{"desk":{"url":"`+other.url+`"}}}`)
+	if state := c.rowTest("desk", other.url); state != "login" || slices.Contains(other.sent, "access-2") {
+		t.Fatalf("other address: %s, sent %v", state, other.sent)
+	}
+	testdir.Write(t, path, `{"servers":{"desk":{"url":"`+desk.url+`"}}}`)
+	c.expectState("desk", "in")
+
+	// A refresh the token endpoint fails to answer keeps the login; a refused one ends it.
+	saveToken(t, tokens, func(token map[string]any) { token["expiry"] = time.Now().Add(-time.Hour).Format(time.RFC3339) })
+	desk.set(func() { desk.refusal = 503 })
+	c.expectRowTest("desk", desk.url, "fail")
+	desk.set(func() { desk.refusal = 400 })
+	c.expectRowTest("desk", desk.url, "relogin")
+
+	// A login pending while the server is renamed never lands under the old name.
+	desk.set(func() { desk.refusal, desk.accept = 0, "access-1" })
+	json.Unmarshal(c.call("POST", "/api/mcp/desk/login", map[string]any{}, 200), &pending)
+	c.call("PUT", "/api/mcp/vault", map[string]any{"from": "desk", "url": desk.url}, 200)
+	callback(t, pending.URL)
+	if _, err := os.Stat(tokens); !os.IsNotExist(err) {
+		t.Fatalf("a stopped login saved under the old name: %v", err)
+	}
+	c.call("DELETE", "/api/mcp/vault", nil, 200)
 	if _, err := os.Stat(filepath.Dir(tokens)); !os.IsNotExist(err) {
 		t.Fatalf("login left after delete: %v", err)
 	}
 }
 
-// Behavior M3: a server added, edited and removed in the MCP settings changes the tools of the next conversation.
+// Behavior M3: a server added, edited and removed in the MCP settings changes the tools of the next
+// conversation; a server whose login refresh was refused leaves only itself out.
 func TestSRTChatMCPSettings(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
@@ -262,14 +406,21 @@ func TestSRTChatMCPSettings(t *testing.T) {
 	repo := projectRepo(t) // removed after the console stops
 	offered := func(lookup, reserve bool) testdir.Answer {
 		return testdir.Check(testdir.Text("Ready."), func(q codex.Request) {
-			if testdir.HasTool(q, "mcp__desk__lookup") != lookup || testdir.HasTool(q, "mcp__desk__reserve") != reserve {
-				t.Errorf("desk tools offered: lookup %v reserve %v, want %v %v", testdir.HasTool(q, "mcp__desk__lookup"), testdir.HasTool(q, "mcp__desk__reserve"), lookup, reserve)
+			if testdir.HasTool(q, "mcp__desk__lookup") != lookup || testdir.HasTool(q, "mcp__desk__reserve") != reserve || testdir.HasTool(q, "mcp__vault__lookup") {
+				t.Errorf("tools offered: desk lookup %v reserve %v, want %v %v; vault %v", testdir.HasTool(q, "mcp__desk__lookup"), testdir.HasTool(q, "mcp__desk__reserve"), lookup, reserve, testdir.HasTool(q, "mcp__vault__lookup"))
 			}
 		})
 	}
 	c := startConsole(t, home, profile, testdir.ModelServer(t, testdir.Steps(offered(true, false), offered(true, true), offered(false, false))))
 	s := &chatSession{testConsole: c, events: c.events(t.Context(), "")}
 	path := filepath.Join(profile, ".theora", "secrets", "mcp.json")
+	vault := newAuthDesk(t)
+	c.call("PUT", "/api/mcp/vault", map[string]any{"url": vault.url}, 200)
+	c.mcpLogin("vault")
+	saveToken(t, filepath.Join(profile, ".theora", "secrets", "mcp-oauth", "vault.json"), func(token map[string]any) {
+		token["expiry"] = time.Now().Add(-time.Hour).Format(time.RFC3339)
+	})
+	vault.set(func() { vault.refusal = 400 })
 	for i, change := range []func(){
 		func() { c.call("PUT", "/api/mcp/desk", map[string]any{"url": desk, "tools": []string{"lookup"}}, 200) },
 		func() { c.call("PUT", "/api/mcp/desk", map[string]any{"from": "desk", "url": desk}, 200) },

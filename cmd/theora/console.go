@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/judge"
@@ -85,7 +86,7 @@ func console(ctx context.Context, home, profile string, args []string, client *h
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	// The console lock is held, so no session of this home runs yet.
-	swept := errors.Join(fileio.SweepHomeWrites(home), fileio.RemoveAll(filepath.Join(home, mcpTestDir)), conversation.Sweep(ctx, home, db), taskloop.Sweep(ctx, home, db), snapshot.Sweep(ctx, filepath.Join(home, "projects")))
+	swept := errors.Join(fileio.SweepHomeWrites(home), fileio.RemoveAll(filepath.Join(home, mcpTestDir)), config.PruneMCPLogins(profile), conversation.Sweep(ctx, home, db), taskloop.Sweep(ctx, home, db), snapshot.Sweep(ctx, filepath.Join(home, "projects")))
 	serving := make(chan struct{})
 	handler, token, closeAPI, err := consoleHandler(ctx, db, home, profile, actual, exe, client, swept, serving)
 	if err != nil {
