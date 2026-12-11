@@ -170,7 +170,8 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 	}
 	var stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = writer, &stderr
-	ctx, cancel := context.WithCancel(ctx)
+	life, end := context.WithCancelCause(ctx)
+	cancel := func() { end(nil) }
 	w := &Worker{input: input.writer, cancel: cancel, done: make(chan struct{}), pending: make(map[uint64]chan response), commands: make(map[uint64]*runningCommand)}
 	var replies, launcherIn *os.File
 	var messages *launcherMessages
@@ -185,18 +186,21 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 			return nil, err
 		}
 		cmd.Stdin = launcherIn
-		messages = &launcherMessages{prefix: prefix, answer: func(q networkQuery) { callbacks.Go(func() { w.answerNetwork(ctx, q, policy, replies) }) }}
+		messages = &launcherMessages{prefix: prefix, answer: func(q networkQuery) { callbacks.Go(func() { w.answerNetwork(life, q, policy, replies) }) }}
 		cmd.Stderr = messages
 		go func() {
 			if _, err := replies.Write(append(settings, '\n')); err != nil {
-				cancel()
+				end(fmt.Errorf("srt 설정 전달: %w", err))
 			}
 		}()
 	}
 	input.attach(cmd)
 	decoder := json.NewDecoder(reader)
 	go func() {
-		err := runJob(ctx, cmd, w.input)
+		err := runJob(life, cmd, w.input)
+		if ctx.Err() == nil { // a failure that ended the worker from here, not its owner
+			err = errors.Join(err, context.Cause(life))
+		}
 		if messages != nil {
 			cancel()
 			launcherIn.Close()
@@ -220,15 +224,16 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 		input.Close()
 		close(w.done)
 	}()
-	// The worker announces that it opened the pipe before our first write.
+	// The worker announces that it opened the pipe before our first write. A start
+	// cut short by ctx says so: the worker's own exit then carries no error.
 	var ready string
 	if err := decoder.Decode(&ready); err != nil || ready != "ready" {
 		reader.Close()
-		return nil, errors.Join(fmt.Errorf("worker handshake %q", ready), err, w.Close())
+		return nil, errors.Join(fmt.Errorf("worker handshake %q", ready), err, w.Close(), ctx.Err())
 	}
 	go w.receive(decoder, reader)
 	if _, err := w.call(init); err != nil {
-		return nil, errors.Join(err, w.Close())
+		return nil, errors.Join(err, w.Close(), ctx.Err())
 	}
 	return w, nil
 }
