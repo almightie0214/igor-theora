@@ -76,8 +76,8 @@ export function Permission({p, conversation, repo, mode, refresh, setCard, openC
     <h3 tabIndex={-1} ref={title} id={'permit-'+p.id}><i className="dot warn"/> {p.spec ? p.spec.title : <>허락 기다림 · {p.name}</>}</h3>
     {p.spec ? p.spec.outcome && <div className="registration-outcome" title={p.spec.outcome}>{p.spec.outcome}</div> : <>
       <Why p={p} mode={mode}/>
-      {/* The name shortens a long command; the card shows it whole. */}
-      {p.action === 'shell' ? <pre>{p.target}</pre> : p.summary && (p.summary.length > 90 ? <details><summary>인자 요약</summary><pre>{p.summary}</pre></details> : <pre>{p.summary}</pre>)}
+      {/* The name shortens a long command; the card shows it whole. A terminal command also names its tab, in its summary. */}
+      {p.tool === 'shell' ? <pre>{p.target}</pre> : p.summary && (p.summary.length > 90 ? <details><summary>인자 요약</summary><pre>{p.summary}</pre></details> : <pre>{p.summary}</pre>)}
     </>}
     <fieldset disabled={busy}><div className="permit-actions">
       <button className="btn" onClick={() => reply('allow_once')}>{p.repo_init ? '저장소 만들고 등록' : p.tool === 'task_add' ? '등록' : '이번만 허용'}</button>

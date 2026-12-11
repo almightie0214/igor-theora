@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import type { Item, Pending } from './conversation'
-import { button, conversation, element, moveDownAndBack, open, reply, sendEvent, setWidth, stamp, task, taskDetails, usage, visible } from './console_fixture'
+import { button, ConsoleSocket, conversation, element, moveDownAndBack, open, reply, sendEvent, setWidth, stamp, task, taskDetails, usage, visible } from './console_fixture'
 
 it('모델 창에서 대상을 골라 추가하고 같은 모델을 쓰는 모든 역할의 컨텍스트를 지정한다', async () => {
   const base = {provider:'codex', model:'orchard', effort:'low'}
@@ -337,12 +337,12 @@ it('답에 나온 파일:줄을 패널에서 열고, 변경 줄에 단 댓글을
   sendEvent('delta', {conversation: 'spring', text: 'Still writing'})
   await new Promise(resolve => setTimeout(resolve, 50))
   expect(jumps).toBe(0)
-  // The chosen view is in the address: reloading shows the same file, and the menu lists the graph, the changes view and the file.
+  // The chosen view is in the address: reloading shows the same file, and the menu lists the graph, the changes view, the terminal and the file.
   await open(location.pathname + location.search)
   await element('.code .l.hit', 'two')
   ;(await button('보기 고르기: web/Panel.tsx')).click()
   const menu = await element('[role=menu][aria-label="패널 보기"]')
-  expect([...menu.querySelectorAll('[role=menuitem]')].map(item => item.textContent)).toEqual(['관계도', '변경', 'web/Panel.tsx'])
+  expect([...menu.querySelectorAll('[role=menuitem]')].map(item => item.textContent)).toEqual(['관계도', '변경', '터미널', 'web/Panel.tsx'])
   reply('/api/conversations/spring/diff?turn=all', {from: 1, to: 0, files: [{path: 'web/Panel.tsx', added: 1, deleted: 1}]})
   reply('/api/conversations/spring/diff?turn=all&file=web%2FPanel.tsx', {patch: '@@ -2,1 +2,1 @@\n-  old\n+two\n', truncated: false})
   ;(await element('[role=menuitem]', '변경')).click()
@@ -384,7 +384,7 @@ it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·T
   const graph = {
     roles: [{role: 'assistant', provider: 'claude', model: 'claude-opus-5-5', calls: 3, last_at: stamp, call: null},
       {role: 'reader', provider: 'claude', model: 'claude-haiku-5', calls: 9, last_at: stamp, call: 5}],
-    background: [{command: 'npm run dev', started_at: stamp, exit_code: 0}],
+    background: [{n: 7, command: 'npm run dev', started_at: stamp, exit_code: 0}],
     tasks: [{...running, sessions: [session(1, 'orchestrator', null, 'claude-opus-5-5'), session(2, 'implementer', 'p1', 'gpt-6.2-astra')],
       pieces: [{id: 'p1', status: 'running', reviews: 0}]},
     {...landed, sessions: [session(3, 'orchestrator', null, 'claude-opus-5-5', stamp)], pieces: []}]}
@@ -399,7 +399,6 @@ it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·T
   expect(names()).toEqual(['대화 도우미', 'npm run dev', '읽는 모델', 'T-12 Harvest report', '조율자', 'p1 · 구현자', 'T-11 Shell output'])
   expect((await element('.gnode', '대화 도우미')).textContent).toContain('claude-opus-5-5 · 묻기')
   expect((await element('.gnode', 'p1 · 구현자')).textContent).toContain('gpt-6.2-astra · 리뷰 0')
-  expect((await element('.gnode', 'npm run dev')).getAttribute('role')).toBeNull()
   // The graph reads again for its own Tasks' sessions and its own background commands, not for another Task.
   const reads = agents.mock.calls.length, lists = taskList.mock.calls.length
   sendEvent('session', {task: 'T-99'})
@@ -419,6 +418,22 @@ it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·T
   await vi.waitFor(() => expect(document.getElementById('item-5')?.classList.contains('jump')).toBe(true))
   ;(await element('.gnode[role=button]', 'p1 · 구현자')).click()
   expect(location.pathname).toBe('/c/spring/task/T-12/piece/p1')
+  // A background command opens its output as a read-only tab of the terminal view; no shell starts for it.
+  const terminals = vi.fn((options?: RequestInit) => Response.json(options?.method === 'POST' ? {n: 1, name: 'PowerShell'} : {tabs: [], background: graph.background}))
+  reply('/api/conversations/spring/terminals', terminals)
+  history.back()
+  ;(await element('.gnode[role=button]', 'npm run dev')).click()
+  expect(location.pathname + location.search).toBe('/c/spring/panel/terminal?job=7')
+  expect((await element('.ttab.ro.sel [role=tab]', 'npm run dev')).getAttribute('title')).toBe('백그라운드 명령 출력 · 읽기 전용 · npm run dev')
+  await vi.waitFor(() => expect(ConsoleSocket.opened.map(s => new URL(s.url).pathname)).toEqual(['/api/conversations/spring/background/7/ws']))
+  const socket = ConsoleSocket.opened[0]
+  socket.receive(new TextEncoder().encode('VITE ready in 412 ms\r\n'))
+  await element('.term .xterm-rows', 'VITE ready in 412 ms')
+  socket.receive(JSON.stringify({end: '끝남 · 종료 코드 0'}))
+  await element('.term .xterm-rows', '[끝남 · 종료 코드 0]')
+  expect((await element('.term[role=textbox]')).getAttribute('aria-readonly')).toBe('true')
+  expect(socket.sent).toEqual([])
+  expect(terminals.mock.calls.every(([options]) => options?.method !== 'POST')).toBe(true)
 })
 
 const chart = '<svg viewBox="0 0 10 10"><rect width="5" height="5" fill="var(--ok)"/></svg>'
@@ -441,7 +456,7 @@ it('채팅의 그림을 크게 보거나 캔버스에 넣은 뒤 캔버스 화�
   expect(drawing).toHaveBeenCalledOnce()
   ;(await button('보기 고르기: 턴별 바뀐 줄')).click()
   const menu = await element('[role=menu][aria-label="패널 보기"]')
-  expect([...menu.querySelectorAll('[role=menuitem]')].map(item => item.textContent)).toEqual(['관계도', '캔버스', '턴별 바뀐 줄'])
+  expect([...menu.querySelectorAll('[role=menuitem]')].map(item => item.textContent)).toEqual(['관계도', '캔버스', '터미널', '턴별 바뀐 줄'])
 
   const frames = [{name: '관계도 초안', file: '관계도-초안.html', kind: 'html', x: 0, y: 0, w: 420, h: 280, html: '<p>draft</p>'},
     {name: '턴별 바뀐 줄', file: '턴별-바뀐-줄.html', kind: 'html', x: 480, y: 0, w: 420, h: 280, html: chart},

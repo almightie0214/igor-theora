@@ -23,6 +23,12 @@ func (a *consoleAPI) publishJobs(id string) {
 	a.publish("event: background\ndata: " + string(data) + "\n\n")
 }
 
+// publishTerminals tells the conversation's terminal view that a shell tab opened or ended.
+func (a *consoleAPI) publishTerminals(id string) {
+	data, _ := json.Marshal(map[string]string{"conversation": id})
+	a.publish("event: terminal\ndata: " + string(data) + "\n\n")
+}
+
 func (a *consoleAPI) settingsChanged() {
 	a.publish("event: settings\ndata: {}\n\n")
 }

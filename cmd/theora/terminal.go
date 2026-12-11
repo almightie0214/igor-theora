@@ -1,0 +1,147 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strconv"
+	"unicode/utf8"
+
+	"github.com/almightie0214/igor-theora/core/conversation"
+	"github.com/coder/websocket"
+)
+
+// terminalRoutes serve the panel's terminal view: the conversation's shell tabs, and its
+// background commands' output as read-only tabs. A console token is the PC's shell.
+func (a *consoleAPI) terminalRoutes(mux *http.ServeMux) {
+	for route, fn := range map[string]endpoint{
+		"GET /api/conversations/{id}/terminals": a.look(func(r *http.Request) (any, error) {
+			id := r.PathValue("id")
+			return map[string]any{"tabs": a.conversations.Terminals(id), "background": a.conversations.Background(id)}, nil
+		}),
+		"POST /api/conversations/{id}/terminals": a.look(func(r *http.Request) (any, error) {
+			var b struct{ Cols, Rows int }
+			if err := decode(r, &b, 1024); err != nil {
+				return nil, err
+			}
+			return a.conversations.OpenTerminal(r.PathValue("id"), b.Cols, b.Rows)
+		}),
+		"DELETE /api/conversations/{id}/terminals/{n}": func(r *http.Request) (any, error) {
+			n, err := strconv.Atoi(r.PathValue("n"))
+			if err != nil {
+				return nil, &apiError{400, "탭 번호가 숫자가 아님"}
+			}
+			return okResult(a.conversations.CloseTerminal(r.PathValue("id"), n))
+		},
+	} {
+		mux.HandleFunc(route, jsonHandler(fn))
+	}
+	mux.HandleFunc("GET /api/conversations/{id}/terminals/{n}/ws", a.screenSocket(func(id, n string) (*conversation.Screen, *conversation.TerminalTab, error) {
+		i, err := strconv.Atoi(n)
+		if err != nil {
+			return nil, nil, &apiError{400, "탭 번호가 숫자가 아님"}
+		}
+		tab, err := a.conversations.Terminal(id, i)
+		if err != nil {
+			return nil, nil, &apiError{404, err.Error()}
+		}
+		return tab.Screen, tab, nil
+	}))
+	mux.HandleFunc("GET /api/conversations/{id}/background/{n}/ws", a.screenSocket(func(id, n string) (*conversation.Screen, *conversation.TerminalTab, error) {
+		i, err := strconv.ParseUint(n, 10, 64)
+		if err != nil {
+			return nil, nil, &apiError{400, "명령 번호가 숫자가 아님"}
+		}
+		out, err := a.conversations.BackgroundOutput(id, i)
+		if err != nil {
+			return nil, nil, &apiError{404, err.Error()}
+		}
+		return out, nil, nil
+	}))
+}
+
+// screenSocket streams a screen over a WebSocket: the kept output, then what follows. Binary
+// messages from the page are typed into a shell tab and {"cols","rows"} resizes it; a read-only
+// screen ignores both. When the screen ends the console sends {"end": why} and closes.
+func (a *consoleAPI) screenSocket(find func(id, n string) (*conversation.Screen, *conversation.TerminalTab, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		// A WebSocket opens with GET, which the console's own origin check lets through.
+		if origin := r.Header.Values("Origin"); len(origin) != 1 || origin[0] != consoleOrigin(r) {
+			respond(w, nil, &apiError{403, "허용되지 않은 요청 출처"})
+			return
+		}
+		var screen *conversation.Screen
+		var tab *conversation.TerminalTab
+		if _, err := a.look(func(r *http.Request) (any, error) {
+			var err error
+			screen, tab, err = find(r.PathValue("id"), r.PathValue("n"))
+			return nil, err
+		})(r); err != nil {
+			respond(w, nil, err)
+			return
+		}
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return // Accept answered the request
+		}
+		defer c.CloseNow()
+		c.SetReadLimit(1 << 20)
+		past, next, stop := screen.Watch()
+		defer stop()
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		go func() {
+			defer cancel()
+			for {
+				kind, data, err := c.Read(ctx)
+				if err != nil {
+					return
+				}
+				if tab == nil {
+					continue
+				}
+				if kind == websocket.MessageBinary {
+					err = tab.Input(data)
+				} else {
+					var size struct{ Cols, Rows int }
+					if err = json.Unmarshal(data, &size); err == nil {
+						err = tab.Resize(size.Cols, size.Rows)
+					}
+				}
+				if err != nil && screen.Ended() == "" {
+					c.Close(websocket.StatusInternalError, closeReason(err.Error()))
+					return
+				}
+			}
+		}()
+		for data, ok := past, true; ok; {
+			if c.Write(ctx, websocket.MessageBinary, data) != nil {
+				return
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case data, ok = <-next:
+			}
+		}
+		why := screen.Ended()
+		if why == "" {
+			// The page fell behind the output; it attaches again and reads the kept output.
+			c.Close(websocket.StatusTryAgainLater, "")
+			return
+		}
+		end, _ := json.Marshal(map[string]string{"end": why})
+		if c.Write(ctx, websocket.MessageText, end) == nil {
+			c.Close(websocket.StatusNormalClosure, "")
+		}
+	}
+}
+
+// closeReason fits a WebSocket close reason's 123 bytes, cut at a character.
+func closeReason(s string) string {
+	for len(s) > 123 {
+		_, size := utf8.DecodeLastRuneInString(s)
+		s = s[:len(s)-size]
+	}
+	return s
+}

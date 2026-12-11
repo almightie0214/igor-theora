@@ -56,6 +56,27 @@ class ConsoleEvents extends EventTarget {
   close() { if (connection === this) connection = undefined }
 }
 
+// A terminal's WebSocket to the console: the test reads what the page sent and plays the console's side.
+export class ConsoleSocket extends EventTarget {
+  static opened: ConsoleSocket[] = []
+  static readonly OPEN = 1
+  readyState = 0
+  binaryType = 'blob'
+  sent: unknown[] = []
+  onopen: ((e: Event) => void) | null = null
+  onmessage: ((e: MessageEvent) => void) | null = null
+  onclose: ((e: CloseEvent) => void) | null = null
+  constructor(readonly url: string) {
+    super()
+    ConsoleSocket.opened.push(this)
+    queueMicrotask(() => { this.readyState = 1; this.onopen?.(new Event('open')) })
+  }
+  send(data: unknown) { this.sent.push(data) }
+  close() { this.readyState = 3 }
+  /** The console sends output bytes, or its {"end"} message. */
+  receive(data: string | Uint8Array) { this.onmessage?.(new MessageEvent('message', {data: typeof data === 'string' ? data : data.buffer})) }
+}
+
 // Wake on DOM updates and repeat the lookup until the requested content appears.
 function find<T>(read: () => T | undefined | null, description: string): Promise<T> {
   const found = read()
@@ -103,6 +124,8 @@ beforeEach(() => {
     ['/api/conversations/models', {models: [], default: null, problems: {}}], ['/api/conversations/next-mode', {mode: 'default'}], ['/api/permissions', {rules: []}],
   ])
   vi.stubGlobal('EventSource', ConsoleEvents)
+  ConsoleSocket.opened = []
+  vi.stubGlobal('WebSocket', ConsoleSocket)
   vi.stubGlobal('fetch', async (path: string, options: RequestInit) => {
     const url = new URL(path, location.href)
     const key = replies.has(url.pathname + url.search) ? url.pathname + url.search : url.pathname

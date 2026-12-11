@@ -1,5 +1,5 @@
 import { Fragment, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
-import { conversationEndpoint, endReason, isRunning, isStopped, roleName, taskPath, type Task } from './api'
+import { conversationEndpoint, endReason, isRunning, isStopped, panelPath, roleName, taskPath, type Task } from './api'
 import { modes, type View } from './conversation'
 import { Elapsed, timeOf } from './detail'
 import { Icon } from './icons'
@@ -10,7 +10,7 @@ import './agents.css'
 interface RoleModel { role: string; provider: string; model: string; calls: number; last_at: string; call: number | null }
 interface AgentSession { id: number; role: string; piece: string | null; started_at: string; ended_at: string | null; provider: string; model: string }
 interface AgentTask extends Task { sessions: AgentSession[]; pieces: {id: string; status: string; reviews: number}[] }
-interface Job { command: string; started_at: string; ended_at?: string; exit_code: number; stopped?: string }
+interface Job { n: number; command: string; started_at: string; ended_at?: string; exit_code: number; stopped?: string }
 /** GET /api/conversations/{id}/agents */
 export interface Agents { roles: RoleModel[]; tasks: AgentTask[]; background: Job[] }
 
@@ -33,10 +33,11 @@ function tree(view: View, data: Agents, open: (id: string) => boolean, chat: (ca
   const busy = ['working', 'preparing', 'asking'].includes(view.status)
   const node = (n: Partial<Node> & Pick<Node, 'key' | 'name' | 'sub'>): Node =>
     ({mark: ['?', '#55555e'], state: '', word: words[n.state || ''], kids: [], ...n})
-  const jobs = data.background.map((j, i) => {
+  const jobs = data.background.map(j => {
     const state: State = !j.ended_at ? 'run' : j.exit_code || j.stopped ? 'fail' : 'done'
-    return node({key: 'bg' + i, mark: ['>_', '#55555e'], name: j.command, sub: <Elapsed start={j.started_at} end={j.ended_at ?? null}/>, state,
-      word: state === 'fail' && !j.stopped ? 'exit ' + j.exit_code : words[state]})
+    return node({key: 'bg' + j.n, mark: ['>_', '#55555e'], name: j.command, sub: <Elapsed start={j.started_at} end={j.ended_at ?? null}/>, state,
+      word: state === 'fail' && !j.stopped ? 'exit ' + j.exit_code : words[state],
+      go: () => go(panelPath(view.id, 'terminal', {job: j.n})), hint: '누르면 그 명령 출력(읽기 전용)'})
   })
   const readers = readerOrder.flatMap(role => data.roles.filter(r => r.role === role)).map(r => node({key: 'role-' + r.role, mark: mark(r.model),
     name: roleNames[r.role] ?? roleName(r.role), sub: r.model + ' · ' + timeOf(r.last_at), word: r.calls + '회',

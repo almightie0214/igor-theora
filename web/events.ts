@@ -23,6 +23,8 @@ type Hooks = {
   refreshState(taskIds: Set<string>): void
   /** Tasks whose sessions, pieces or status changed, and whether the current conversation's background commands did. */
   agents?(taskIds: Set<string>, background: boolean): void
+  /** The current conversation's shell tabs or background commands changed. */
+  terminals?(): void
   refreshDetail(): void
   reset(): void
   connection(state: 'connecting' | 'open' | 'error', missed?: number): void
@@ -43,6 +45,7 @@ export function connectEvents(hooks: Hooks) {
   let conversations = new Set<string>()
   let agentTasks = new Set<string>()
   let background = false
+  let terminals = false
   let resetPending = false
 
   function schedule() {
@@ -68,6 +71,10 @@ export function connectEvents(hooks: Hooks) {
       hooks.agents?.(agentTasks, background)
       agentTasks = new Set()
       background = false
+    }
+    if (terminals) {
+      hooks.terminals?.()
+      terminals = false
     }
     if (resetPending) {
       resetPending = false
@@ -132,9 +139,10 @@ export function connectEvents(hooks: Hooks) {
         hooks.settings?.()
         return
       }
-      if (event.type === 'background') {
+      if (event.type === 'background' || event.type === 'terminal') {
         if (JSON.parse(event.data).conversation === hooks.currentConversation?.()) {
-          background = true
+          if (event.type === 'background') background = true
+          terminals = true
           schedule()
         }
         return
@@ -172,7 +180,7 @@ export function connectEvents(hooks: Hooks) {
       }
       if (conversations.size || agentTasks.size || resetPending || dirtyState.size || missed || (dirtyTask && detailTimer === undefined)) schedule()
     }
-    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'delta', 'background', 'session', 'turn', 'permission', 'question', 'status', 'todo', 'reset', 'ready']) {
+    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'delta', 'background', 'terminal', 'session', 'turn', 'permission', 'question', 'status', 'todo', 'reset', 'ready']) {
       source.addEventListener(kind, receive as EventListener)
     }
     schedule()

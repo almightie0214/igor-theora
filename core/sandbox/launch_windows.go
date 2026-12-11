@@ -27,7 +27,7 @@ func launchInJob(cmd *exec.Cmd, job windows.Handle) (func() (int, error), error)
 		streams.closeParent()
 		return nil, err
 	}
-	info, err := createJobProcess(cmd, job, &streams.handles)
+	info, err := createJobProcess(cmd, job, &streams.handles, 0)
 	if err != nil {
 		streams.closeParent()
 		return nil, err
@@ -47,7 +47,9 @@ func launchInJob(cmd *exec.Cmd, job windows.Handle) (func() (int, error), error)
 	}, nil
 }
 
-func createJobProcess(cmd *exec.Cmd, job windows.Handle, handles *[3]windows.Handle) (windows.ProcessInformation, error) {
+// createJobProcess starts cmd in job with either the given inheritable stdio handles
+// or, when console is set, attached to that pseudo console and inheriting nothing.
+func createJobProcess(cmd *exec.Cmd, job windows.Handle, handles *[3]windows.Handle, console windows.Handle) (windows.ProcessInformation, error) {
 	var info windows.ProcessInformation
 	attrs, err := windows.NewProcThreadAttributeList(2)
 	if err != nil {
@@ -58,14 +60,25 @@ func createJobProcess(cmd *exec.Cmd, job windows.Handle, handles *[3]windows.Han
 	if err := attrs.Update(jobList, unsafe.Pointer(&job), unsafe.Sizeof(job)); err != nil {
 		return info, err
 	}
-	if err := attrs.Update(windows.PROC_THREAD_ATTRIBUTE_HANDLE_LIST, unsafe.Pointer(&handles[0]), unsafe.Sizeof(*handles)); err != nil {
-		return info, err
-	}
-	si := windows.StartupInfoEx{ProcThreadAttributeList: attrs.List()}
+	si := windows.StartupInfoEx{}
 	si.Cb = uint32(unsafe.Sizeof(si))
-	si.Flags = windows.STARTF_USESTDHANDLES | windows.STARTF_USESHOWWINDOW
-	si.ShowWindow = windows.SW_HIDE
-	si.StdInput, si.StdOutput, si.StdErr = handles[0], handles[1], handles[2]
+	inherit := console == 0
+	if inherit {
+		if err := attrs.Update(windows.PROC_THREAD_ATTRIBUTE_HANDLE_LIST, unsafe.Pointer(&handles[0]), unsafe.Sizeof(*handles)); err != nil {
+			return info, err
+		}
+		si.Flags = windows.STARTF_USESTDHANDLES | windows.STARTF_USESHOWWINDOW
+		si.ShowWindow = windows.SW_HIDE
+		si.StdInput, si.StdOutput, si.StdErr = handles[0], handles[1], handles[2]
+	} else {
+		// The attribute's value is the console handle itself, not its address.
+		if err := attrs.Update(windows.PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, *(*unsafe.Pointer)(unsafe.Pointer(&console)), unsafe.Sizeof(console)); err != nil {
+			return info, err
+		}
+		// Empty standard handles, or the child takes this process's redirected ones over the console's.
+		si.Flags = windows.STARTF_USESTDHANDLES
+	}
+	si.ProcThreadAttributeList = attrs.List()
 	path := cmd.Path
 	if !filepath.IsAbs(path) && cmd.Dir != "" {
 		path = filepath.Join(cmd.Dir, path)
@@ -100,7 +113,7 @@ func createJobProcess(cmd *exec.Cmd, job windows.Handle, handles *[3]windows.Han
 		return strings.Compare(strings.ToUpper(a), strings.ToUpper(b))
 	})
 	block := utf16.Encode([]rune(strings.Join(env, "\x00") + "\x00\x00"))
-	err = windows.CreateProcess(exe, line, nil, nil, true, windows.EXTENDED_STARTUPINFO_PRESENT|windows.CREATE_UNICODE_ENVIRONMENT, &block[0], dir, &si.StartupInfo, &info)
+	err = windows.CreateProcess(exe, line, nil, nil, inherit, windows.EXTENDED_STARTUPINFO_PRESENT|windows.CREATE_UNICODE_ENVIRONMENT, &block[0], dir, &si.StartupInfo, &info)
 	return info, err
 }
 

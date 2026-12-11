@@ -47,7 +47,11 @@ func target(call codex.Item, p *Pending) (string, string, error) {
 			}
 		}
 		return "shell", a.Command, nil
-	case "shell_output", "shell_stop", "recall", "ask_human", "show_visual", "canvas_remove":
+	case "terminal_run":
+		// The person's shell runs outside the sandbox, so it is judged as a host shell.
+		p.Host = true
+		return "shell", a.Command, nil
+	case "shell_output", "shell_stop", "recall", "ask_human", "show_visual", "canvas_remove", "terminal_read":
 		return "", "", nil
 	case "canvas_put":
 		if a.Path == "" {
@@ -81,7 +85,8 @@ func (l *live) permit(ctx context.Context, call codex.Item, read func(string) (s
 	p.Action, p.Target = action, t
 	if action == "shell" {
 		p.Dir = shellDirectory(l.c.Repo, p.Dir)
-		if read != nil {
+		// A terminal command is typed into the person's shell, never answered by reading.
+		if read != nil && call.Name == "shell" {
 			out, err := readShell(t, sandbox.ShellName, p.Dir, func(path string) (string, bool, error) {
 				r := Pending{ID: rand.Text(), Action: "read", Tool: "read", Target: path, Summary: short(path)}
 				if out, err := l.permitCall(ctx, r); out != "" || err != nil {
@@ -113,7 +118,7 @@ var askTools = map[string]string{
 	"network": "네트워크", "web_read": "웹 읽기", "web_search": "웹 검색", "mcp": "MCP",
 	"task_add": "Task 등록", "task_run": "Task 다시 실행", "task_stop": "Task 멈춤", "task_status": "Task 상태 보기",
 	"task_record": "Task 기록 읽기", "tell": "Task에 말 전하기", "todo": "할 일 목록 바꾸기",
-	"canvas_put": "캔버스에 넣을 파일 읽기",
+	"canvas_put": "캔버스에 넣을 파일 읽기", "terminal_run": "터미널에 명령 입력",
 }
 
 // askLabels name the harness tools' arguments on a permission card, in the
@@ -122,7 +127,7 @@ var askLabels = []struct{ key, label string }{
 	{"path", "경로"}, {"url", "주소"}, {"query", "검색어"}, {"question", "질문"},
 	{"pattern", "찾을 정규식"}, {"glob", "파일 범위"}, {"reason", "이유"}, {"text", "전할 말"},
 	{"old", "바꿀 부분"}, {"new", "바꿀 내용"}, {"content", "내용"}, {"items", "할 일"},
-	{"name", "캔버스 화면 이름"},
+	{"name", "캔버스 화면 이름"}, {"tab", "터미널 탭"}, {"command", "명령"},
 }
 
 // describe fills a permission ask's Name, which its card, record, conversation
@@ -150,8 +155,9 @@ func (l *live) describe(p *Pending) {
 	default:
 		p.Name = name + " " + short(p.Target)
 	}
-	// A shell card shows its command and its own fields, not the arguments.
-	if p.arguments == "" || p.Action == "shell" {
+	// A shell card shows its command and its own fields, not the arguments. A terminal
+	// command also names its tab.
+	if p.arguments == "" || p.Tool == "shell" {
 		return
 	}
 	if argsErr != nil {

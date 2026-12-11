@@ -18,6 +18,8 @@ import { Canvas } from './Canvas'
 import { VisualView, type Visual } from './Render'
 import { FileView } from './FileView'
 import { AgentPanel } from './Agents'
+// The terminal brings xterm, so it loads when it first shows.
+const TerminalView = lazy(() => import('./Terminal').then(m => ({default: m.TerminalView})))
 import { ConversationChanges } from './Changes'
 import { commentKey, type PanelComment } from './Code'
 import { writes, type Conversation, type View } from './conversation'
@@ -95,6 +97,7 @@ function App() {
   useLayoutEffect(() => { currentTask.current = openTask }, [openTask])
   // The agent graph reads again only for this conversation's own events and those of its Tasks.
   const [agentsVersion, setAgentsVersion] = useState(0)
+  const [terminalsVersion, setTerminalsVersion] = useState(0)
   const [jump, setJump] = useState(0)
   const chatTaskIds = useRef<string[]>([])
   useLayoutEffect(() => { chatTaskIds.current = view?.tasks.map(t => t.id) || [] }, [view])
@@ -120,6 +123,7 @@ function App() {
     },
     refreshState: refresh,
     agents: (tasks, background) => { if (background || chatTaskIds.current.some(id => tasks.has(id))) setAgentsVersion(v => v + 1) },
+    terminals: () => setTerminalsVersion(v => v + 1),
     settings: () => {refreshArchives(); setSettingsVersion(v => v + 1); refreshChat(); refreshDetail()},
     refreshDetail,
     reset: () => { setResetVersion(v => v + 1); refresh(); refreshDetail(); refreshChat(); setListVersion(v=>v+1) },
@@ -370,7 +374,10 @@ function App() {
     const box = document.querySelector('.chat')
     if (!call && box) box.scrollTop = box.scrollHeight
   }
-  const routePanel = route.view === 'agents' ? <>{head(viewChoice('agents'))}
+  const routePanel = route.view === 'terminal' ? <>{head(viewChoice('terminal'))}
+      <Suspense><TerminalView key={conv} conversation={conv} version={chatVersion + '/' + terminalsVersion} phone={phone} choice={{shell: route.shell, job: route.job}}
+        choose={({shell, job}) => navigate(panelPath(conv,'terminal',{shell, job}))}/></Suspense></> :
+    route.view === 'agents' ? <>{head(viewChoice('agents'))}
       {view && <AgentPanel view={view} version={chatVersion + '/' + agentsVersion} compact={phone} chat={toChat} go={path => navigate(path)}/>}</> :
     route.view === 'canvas' ? <Canvas key={conv} conversation={conv} version={canvasVersion} frame={route.frame} add={addComment}
       head={extra => head(viewChoice('canvas'), extra)}/> :

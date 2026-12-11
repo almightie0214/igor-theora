@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -32,9 +33,11 @@ type Options struct {
 	Store        *store.Store
 	Delta        func(id string, d codex.StreamEvent)
 	JobsChanged  func(id string) // a background command of the conversation started or ended
-	TaskStatus   func(context.Context, string) (string, error)
-	RunTask      func(context.Context, string) error
-	StopTask     func(id, reason string) error
+	// TerminalsChanged tells that a shell tab of the conversation opened or ended.
+	TerminalsChanged func(id string)
+	TaskStatus       func(context.Context, string) (string, error)
+	RunTask          func(context.Context, string) error
+	StopTask         func(id, reason string) error
 }
 
 type Engine struct {
@@ -62,6 +65,8 @@ type Engine struct {
 	// canvasLocks holds a *sync.Mutex per conversation id that orders reads and changes of its canvas board.
 	// ponytail: entries stay for the engine's life, a few bytes per conversation opened.
 	canvasLocks sync.Map
+	terms       terminals
+	jobSeq      atomic.Uint64 // numbers background commands across sessions
 }
 type live struct {
 	turnSeq      int
@@ -142,13 +147,19 @@ func New(ctx context.Context, options Options) (*Engine, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	return &Engine{Options: options, ctx: ctx, cancel: cancel, active: make(map[string]*live), heads: make(map[string]string), boxes: make(map[string]int), marks: make(map[string][]string)}, nil
+	return &Engine{Options: options, ctx: ctx, cancel: cancel, active: make(map[string]*live), heads: make(map[string]string), boxes: make(map[string]int), marks: make(map[string][]string),
+		terms: terminals{tabs: map[string][]*TerminalTab{}, last: map[string]int{}}}, nil
 }
-func (e *Engine) Close() {
+
+// Close ends every session and shell tab. It reports shells it could not end.
+func (e *Engine) Close() error {
 	e.mu.Lock()
 	e.cancel()
 	e.mu.Unlock()
+	// OpenTerminal checks the engine's end under the lock CloseTerminals takes.
+	err := e.CloseTerminals("")
 	e.wg.Wait()
+	return err
 }
 
 // Create starts a conversation in mode, or inherits the last conversation's mode.
@@ -314,6 +325,8 @@ func (l *live) run(ctx context.Context, branch string) error {
 	}()
 	x := &executor{Worker: worker, l: l, life: ctx}
 	x.watchJobs(worker)
+	// The output views of commands still running end with the session.
+	defer x.endJobs(worker, 0, sandbox.Result{Stopped: "closed"})
 	l.mu.Lock()
 	l.exec = x
 	if l.mode != "full" {

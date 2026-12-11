@@ -3,6 +3,7 @@ import { IconButton as AstryxIconButton } from '@astryxdesign/core/IconButton'
 
 const shapes = {
   plus: <path d="M8 3v10M3 8h10"/>,
+  term: <path d="M3 4.5l3.5 3.5L3 11.5M8 12h5"/>,
   graph: <><rect x="1.5" y="6" width="4" height="4" rx="1"/><rect x="10.5" y="2" width="4" height="4" rx="1"/><rect x="10.5" y="10" width="4" height="4" rx="1"/><path d="M5.5 8H8V4h2.5M8 8v4h2.5"/></>,
   file: <><path d="M9 2H4.5A1.5 1.5 0 0 0 3 3.5v9A1.5 1.5 0 0 0 4.5 14h7a1.5 1.5 0 0 0 1.5-1.5V6z"/><path d="M9 2v4h4"/></>,
   todo: <path d="M2.5 4.5l1.2 1.2L6 3.5M2.5 10.5l1.2 1.2L6 9.5M8.5 5h5M8.5 11h5"/>,

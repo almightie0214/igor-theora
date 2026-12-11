@@ -1,0 +1,150 @@
+import { useEffect, useRef, useState } from 'react'
+import { Terminal as XTerm } from '@xterm/xterm'
+import { FitAddon } from '@xterm/addon-fit'
+import '@xterm/xterm/css/xterm.css'
+import { conversationEndpoint, errorText, request } from './api'
+import { ErrorBand } from './Panel'
+import { Icon, IconButton } from './icons'
+import { useRead } from './useRead'
+import './terminal.css'
+
+interface Shell { n: number; name: string }
+interface Job { n: number; command: string; ended_at?: string; exit_code: number; stopped?: string }
+/** GET /api/conversations/{id}/terminals */
+interface Terminals { tabs: Shell[]; background: Job[] }
+/** The open tab: a shell by its number, or a background command's read-only output by its number. */
+export interface TerminalChoice { shell: number; job: number }
+
+const keys: [string, string, string][] = [['Esc', '\x1b', 'Esc'], ['Tab', '\t', 'Tab'], ['Ctrl', '', 'Ctrl'],
+  ['←', '\x1b[D', '왼쪽'], ['↑', '\x1b[A', '위'], ['↓', '\x1b[B', '아래'], ['→', '\x1b[C', '오른쪽']]
+
+const css = (el: Element, name: string) => getComputedStyle(el).getPropertyValue(name).trim()
+const themeOf = (el: Element) => ({background: css(el, '--recess'), foreground: css(el, '--ink'), cursor: css(el, '--ink'),
+  cursorAccent: css(el, '--recess'), selectionBackground: css(el, '--sel')})
+
+/** One tab's screen: xterm over the console's WebSocket. A read-only screen shows a background command's output. */
+function Screen({url, readOnly, phone}: {url: string; readOnly: boolean; phone: boolean}) {
+  const box = useRef<HTMLDivElement>(null)
+  const term = useRef<XTerm>(null)
+  const send = useRef<(data: string) => void>(() => {})
+  const ctrlNext = useRef(false)
+  const [ctrl, setCtrl] = useState(false)
+  const holdCtrl = (on: boolean) => { ctrlNext.current = on; setCtrl(on) }
+  useEffect(() => {
+    const host = box.current!
+    const screen = new XTerm({fontFamily: css(host, '--mono') || 'monospace', fontSize: 12, lineHeight: 1.2, cursorBlink: !readOnly,
+      disableStdin: readOnly, cursorInactiveStyle: 'outline', theme: themeOf(host), scrollback: 5000})
+    const fit = new FitAddon()
+    screen.loadAddon(fit)
+    screen.open(host)
+    term.current = screen
+    const recolor = new MutationObserver(() => { screen.options.theme = themeOf(host) })
+    recolor.observe(document.documentElement, {attributes: true, attributeFilter: ['class']})
+    let socket: WebSocket, stopped = false, ended = false
+    const open = () => socket?.readyState === WebSocket.OPEN
+    send.current = data => { if (open()) socket.send(new TextEncoder().encode(data)) }
+    const connect = () => {
+      let first = true
+      socket = new WebSocket(location.origin.replace(/^http/, 'ws') + url)
+      socket.binaryType = 'arraybuffer'
+      socket.onopen = () => { if (!readOnly) socket.send(JSON.stringify({cols: screen.cols, rows: screen.rows})) }
+      socket.onmessage = e => {
+        if (typeof e.data === 'string') {
+          ended = true
+          screen.write('\r\n\x1b[2m[' + JSON.parse(e.data).end + ']\x1b[0m\r\n')
+          return
+        }
+        // Each connection starts with the output the console kept.
+        if (first) { screen.reset(); first = false }
+        screen.write(new Uint8Array(e.data))
+      }
+      socket.onclose = e => {
+        if (stopped || ended) return
+        if (e.code === 1013) connect() // fell behind the output: read the kept output again
+        else screen.write('\r\n\x1b[2m[연결 끊김' + (e.reason ? ': ' + e.reason : e.code === 1006 ? '' : ' ' + e.code) + ']\x1b[0m\r\n')
+      }
+    }
+    connect()
+    const typed = screen.onData(data => {
+      // The phone's Ctrl key applies to the next letter typed.
+      if (ctrlNext.current && data.length === 1) {
+        holdCtrl(false)
+        data = String.fromCharCode(data.toUpperCase().charCodeAt(0) & 31)
+      }
+      send.current(data)
+    })
+    const resized = screen.onResize(({cols, rows}) => { if (open() && !readOnly) socket.send(JSON.stringify({cols, rows})) })
+    const sized = new ResizeObserver(() => { if (host.clientWidth) fit.fit() })
+    sized.observe(host)
+    if (!readOnly && !phone) screen.focus()
+    return () => {
+      stopped = true
+      socket.close()
+      sized.disconnect()
+      recolor.disconnect()
+      typed.dispose()
+      resized.dispose()
+      screen.dispose()
+      term.current = null
+    }
+  }, [url, readOnly, phone])
+  return <>
+    <div className="term" ref={box} role="textbox" aria-label={readOnly ? '백그라운드 명령 출력 · 읽기 전용' : '터미널'} aria-multiline="true" aria-readonly={readOnly || undefined}/>
+    {phone && <div className="keyrow" role="toolbar" aria-label="터미널 키">{keys.map(([label, seq, name]) =>
+      <button key={name} title={name} aria-label={name} disabled={readOnly} {...seq ? {} : {'aria-pressed': ctrl}}
+        onMouseDown={e => e.preventDefault()} onClick={() => { if (seq) send.current(seq); else holdCtrl(!ctrl); term.current?.focus() }}>{label}</button>)}</div>}
+  </>
+}
+
+/** §8 the panel's terminal view: the conversation's shells, then its background commands' output, read-only. */
+export function TerminalView({conversation, version, choice, choose, phone}: {conversation: string; version: string; choice: TerminalChoice; choose: (c: TerminalChoice) => void; phone: boolean}) {
+  const endpoint = conversationEndpoint(conversation) + '/terminals'
+  const [changed, setChanged] = useState(0)
+  const list = useRead<Terminals>(endpoint, version + '/' + changed)
+  const [error, setError] = useState('')
+  const opening = useRef(false)
+  const shells = list?.data?.tabs || [], jobs = list?.data?.background || []
+  const job = jobs.find(j => j.n === choice.job)
+  const shell = job ? undefined : shells.find(s => s.n === choice.shell) || shells[0]
+  const create = async () => {
+    if (opening.current) return
+    opening.current = true
+    setError('')
+    try {
+      const tab = await request<Shell>(endpoint, {cols: 100, rows: 30})
+      setChanged(v => v + 1)
+      choose({shell: tab.n, job: 0})
+    } catch (e) { setError(errorText(e)) }
+    finally { opening.current = false }
+  }
+  // The view always has a shell to type in, unless it opened on a command's output.
+  const empty = !!list?.data && !shells.length && !choice.job
+  useEffect(() => { if (empty) void create() }, [empty]) // eslint-disable-line react-hooks/exhaustive-deps
+  const close = async (n: number) => {
+    setError('')
+    try {
+      await request(endpoint + '/' + n, undefined, undefined, 'DELETE')
+      setChanged(v => v + 1)
+      const rest = shells.filter(s => s.n !== n)
+      if (shell?.n === n) choose({shell: rest[0]?.n || 0, job: 0})
+    } catch (e) { setError(errorText(e)) }
+  }
+  const url = job ? conversationEndpoint(conversation) + '/background/' + job.n + '/ws' : shell ? endpoint + '/' + shell.n + '/ws' : ''
+  return <div className="pbody flush terminal-view">
+    {(list?.error || error) && <ErrorBand stage="터미널" text={error || list!.error!}/>}
+    {choice.job > 0 && list?.data && !job && <ErrorBand stage="터미널" text="이 백그라운드 명령의 출력이 더는 없음: 세션이 끝났거나 오래된 명령"/>}
+    <div className="ttabs" role="tablist" aria-label="터미널 탭">
+      {shells.map(s => <span key={'s' + s.n} className={'ttab' + (s === shell ? ' sel' : '')}>
+        <button role="tab" aria-selected={s === shell} title={s.name} onClick={() => choose({shell: s.n, job: 0})}>{s.name}</button>
+        <button className="x" title="탭 닫기" aria-label={s.name + ' 탭 닫기'} onClick={() => void close(s.n)}><Icon name="close"/></button></span>)}
+      {jobs.map(j => {
+        const state = !j.ended_at ? 'run pulse' : j.exit_code || j.stopped ? 'err' : 'ok'
+        return <span key={'j' + j.n} className={'ttab ro' + (j === job ? ' sel' : '')}>
+          <button role="tab" aria-selected={j === job} title={'백그라운드 명령 출력 · 읽기 전용 · ' + j.command} onClick={() => choose({shell: 0, job: j.n})}>
+            <i className={'dot s6 ' + state}/><span className="tn">{j.command}</span></button></span>
+      })}
+      <IconButton name="plus" label="새 터미널" onClick={() => void create()}/>
+    </div>
+    {url ? <Screen key={url} url={url} readOnly={!!job} phone={phone}/> : <div className="term"/>}
+  </div>
+}

@@ -127,3 +127,19 @@ func trackConsole(t *testing.T, console *os.Process) func() {
 		}
 	}
 }
+
+// waitProcessEnd fails the test if process pid has not ended within 30 seconds.
+func waitProcessEnd(t *testing.T, pid int) {
+	t.Helper()
+	h, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid))
+	if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
+		return // it has ended and its handles are closed
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(h)
+	if event, err := windows.WaitForSingleObject(h, 30000); err != nil || event != windows.WAIT_OBJECT_0 {
+		t.Fatalf("process %d still runs: %d %v", pid, event, err)
+	}
+}

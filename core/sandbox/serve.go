@@ -104,7 +104,11 @@ func (s *server) dispatch(ctx context.Context, req request) error {
 		res.Data, _ = output.drain().excerpt("")
 		return s.respond(res, nil)
 	case "run", "background":
-		p, err := startShell(ctx, req, s.env, s.state)
+		var printed io.Writer
+		if req.Op == "background" {
+			printed = printer(func(data []byte) { s.respond(response{Printed: req.ID, Data: data}, nil) })
+		}
+		p, err := startShell(ctx, req, s.env, s.state, printed)
 		if err != nil {
 			return s.respond(res, err)
 		}

@@ -4,11 +4,11 @@ import { taskDot } from './conversation'
 import { Icon } from './icons'
 import { useMenu } from './menu'
 
-/** What the panel can show for this conversation. key: agents, changes, canvas, todos, task:<id>, file:<path> or visual:<id>. */
+/** What the panel can show for this conversation. key: agents, changes, canvas, terminal, todos, task:<id>, file:<path> or visual:<id>. */
 export interface PanelChoice { key: string; label: ReactNode; name: string }
 
-const viewNames = {agents: '관계도', changes: '변경', canvas: '캔버스', todos: '할 일'}
-const viewIcons = {agents: 'graph', changes: 'changes', canvas: 'canvas', todos: 'todo'} as const
+const viewNames = {agents: '관계도', changes: '변경', canvas: '캔버스', terminal: '터미널', todos: '할 일'}
+const viewIcons = {agents: 'graph', changes: 'changes', canvas: 'canvas', terminal: 'term', todos: 'todo'} as const
 export const viewChoice = (key: keyof typeof viewNames): PanelChoice =>
   ({key, name: viewNames[key], label: <><Icon name={viewIcons[key]}/><span className="tt">{viewNames[key]}</span></>})
 export const taskChoice = (t: Task): PanelChoice =>
@@ -19,9 +19,10 @@ export const fileChoice = (path: string): PanelChoice =>
 export const visualChoice = (v: {id: number; title: string}): PanelChoice =>
   ({key: 'visual:' + v.id, name: v.title, label: <><Icon name="expand"/><span className="tt">{v.title}</span></>})
 
-/** The conversation's views that have something to show, its Tasks, then the files and drawings opened in this tab. The agent graph is always there for a conversation. */
+/** The conversation's views that have something to show, its Tasks, then the files and drawings opened in this tab. The agent graph and the terminal are always there for a conversation. */
 export function panelChoices(conversation: boolean, changed: boolean, canvas: boolean, todos: boolean, tasks: Task[], files: string[], visuals: {id: number; title: string}[]) {
-  return [[...conversation ? [viewChoice('agents')] : [], ...changed ? [viewChoice('changes')] : [], ...canvas ? [viewChoice('canvas')] : [], ...todos ? [viewChoice('todos')] : []],
+  return [[...conversation ? [viewChoice('agents')] : [], ...changed ? [viewChoice('changes')] : [], ...canvas ? [viewChoice('canvas')] : [],
+    ...conversation ? [viewChoice('terminal')] : [], ...todos ? [viewChoice('todos')] : []],
     tasks.map(taskChoice), [...files.map(fileChoice), ...visuals.map(visualChoice)]].filter(group => group.length)
 }
 

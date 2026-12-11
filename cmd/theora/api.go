@@ -46,6 +46,7 @@ var tailHost = regexp.MustCompile(`(?i)^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+ts\.ne
 func (a *consoleAPI) routes() http.Handler {
 	mux := http.NewServeMux()
 	a.conversationRoutes(mux)
+	a.terminalRoutes(mux)
 	routes := map[string]endpoint{
 		"GET /api/health":                               a.health,
 		"GET /api/push/key":                             a.pushKey,

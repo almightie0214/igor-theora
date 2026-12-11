@@ -84,6 +84,7 @@ type request struct {
 
 type response struct {
 	Finished uint64 `json:",omitzero"`
+	Printed  uint64 `json:",omitzero"` // the background command whose output Data carries
 	ID       uint64
 	Result
 	Data  []byte
@@ -105,6 +106,7 @@ type Worker struct {
 	pending  map[uint64]chan response
 	broken   error
 	finished func(uint64, Result) // set by OnFinish
+	printed  func(uint64, []byte) // set by OnOutput
 }
 
 //go:embed launch.mjs
