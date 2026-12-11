@@ -143,7 +143,7 @@ func (l *live) visualTools() []session.HarnessTool {
 					return "", errors.New("html과 path 중 하나만 줌")
 				case a.Path != "":
 					var err error
-					if kind, data, err = canvasSource(l.c.Repo, a.Path); err != nil {
+					if kind, data, err = canvasSource(l.c.Repo, l.Profile, a.Path); err != nil {
 						return "", err
 					}
 				}

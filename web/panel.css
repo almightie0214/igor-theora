@@ -208,3 +208,4 @@ iframe.rend { display: block; width: 100%; border: 0; height: 200px; background:
 .canvas-save .mono-in { font: 12px var(--mono); color: var(--ink); }
 .canvas-save .plist { height: 96px; overflow: auto; }
 .canvas-save .plist > div { height: 22px; font: 12px var(--mono); }
+.canvas-save .plist .exists { color: var(--warn); }

@@ -6,7 +6,7 @@ import { Icon, IconButton } from './icons'
 import { Render } from './Render'
 import { useRead } from './useRead'
 
-interface Frame { name: string; file: string; kind: 'html' | 'svg' | 'png'; x: number; y: number; w: number; h: number; html?: string; image?: string }
+interface Frame { name: string; file: string; kind: 'html' | 'svg' | 'png'; x: number; y: number; w: number; h: number; html?: string; image?: string; error?: string }
 interface Box { x: number; y: number; w: number; h: number }
 interface Camera { x: number; y: number; k: number }
 
@@ -25,7 +25,7 @@ function fit(board: HTMLElement, r: Box, pad: number): Camera {
 
 /** The conversation's canvas: drag to move around, wheel or buttons to zoom, press a frame to see it alone and comment on it. */
 export function Canvas({conversation, version, frame, head, add}: {
-  conversation: string; version: string; frame: string; head: (extra: ReactNode) => ReactNode; add: AddComment
+  conversation: string; version: number; frame: string; head: (extra: ReactNode) => ReactNode; add: AddComment
 }) {
   const read = useRead<{frames: Frame[]}>(conversationEndpoint(conversation) + '/canvas', version)
   const frames = read?.data?.frames || []
@@ -126,7 +126,8 @@ export function Canvas({conversation, version, frame, head, add}: {
           {frames.map(f => <div key={f.file} className={'cframe' + (f.name === selected ? ' sel' : '')} data-frame={f.name} style={{left: f.x, top: f.y, width: f.w, height: f.h}}>
             <span className="cn">{f.name}</span>
             {f.name === selected && <button className="ib cplus" title="이 화면에 댓글" aria-label={f.name + '에 댓글'} onClick={e => openComment(f.name, e.currentTarget)}><Icon name="comment"/></button>}
-            <div className="cb">{f.image ? <img src={f.image} alt={f.name}/> : <Render html={f.html || ''} title={f.name} size="clip"/>}</div></div>)}
+            <div className="cb">{f.error ? <div role="alert" className="interp">{f.error}</div>
+              : f.image ? <img src={f.image} alt={f.name}/> : <Render html={f.html || ''} title={f.name} size="clip"/>}</div></div>)}
         </div>
         <div className="zoombar"><IconButton name="minus" label="축소" onClick={() => zoom('out')}/>
           <button className="qbtn" title="100%로" aria-label="100%로" onClick={() => zoom('one')}>{Math.round(camera.k * 100)}%</button>
@@ -146,27 +147,35 @@ export function Canvas({conversation, version, frame, head, add}: {
   </>
 }
 
-/** Copies one frame or all of them into a folder of the project; the copies are the person's files. */
+/** Copies one frame or all of them into a folder of the project; the copies are the person's files.
+ * Files already there are shown and kept; the person may then choose to overwrite them. */
 function SaveToProject({conversation, frames, selected, close}: {conversation: string; frames: Frame[]; selected: string; close: () => void}) {
   const [scope, setScope] = useState(selected ? 'one' : 'all')
   const [folder, setFolder] = useState('docs/design/')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [existing, setExisting] = useState<string[]>([])
   const chosen = scope === 'one' ? frames.filter(f => f.name === selected) : frames
-  async function save() {
+  const exists = (f: Frame) => existing.some(p => p.replaceAll('\\', '/').endsWith('/' + f.file))
+  async function save(overwrite: boolean) {
     setBusy(true); setError('')
     try {
-      await request(conversationEndpoint(conversation) + '/canvas/save', {folder, names: chosen.map(f => f.name)})
-      close()
+      const names = (overwrite ? chosen.filter(exists) : chosen).map(f => f.name)
+      const out = await request<{saved: string[]; existing: string[]}>(conversationEndpoint(conversation) + '/canvas/save', {folder, names, overwrite})
+      if (!out.existing.length) return close()
+      setExisting(out.existing); setBusy(false)
     } catch (err) { setError(errorText(err)); setBusy(false) }
   }
+  const change = (f: () => void) => { setExisting([]); f() }
   return <Dialog isOpen width={460} className="s-dialog canvas-save" aria-label="프로젝트에 저장" onOpenChange={open => { if (!open) close() }}>
     <header><h2>프로젝트에 저장</h2><div className="s-seg" role="group" aria-label="범위">
       {([['one', '고른 화면'], ['all', '전체']] as const).map(([k, label]) =>
-        <button key={k} aria-pressed={scope === k} disabled={k === 'one' && !selected} onClick={() => setScope(k)}>{label}</button>)}</div></header>
-    <div className="s-dialog-body"><label className="s-field">프로젝트 안 폴더<input className="mono-in" value={folder} spellCheck={false} autoFocus onChange={e => setFolder(e.target.value)}/></label>
-      <div className="plist">{chosen.map(f => <div className="mono" key={f.file}>{folder.replace(/\/?$/, '/') + f.file}</div>)}</div>
+        <button key={k} aria-pressed={scope === k} disabled={k === 'one' && !selected} onClick={() => change(() => setScope(k))}>{label}</button>)}</div></header>
+    <div className="s-dialog-body"><label className="s-field">프로젝트 안 폴더<input className="mono-in" value={folder} spellCheck={false} autoFocus onChange={e => change(() => setFolder(e.target.value))}/></label>
+      <div className="plist">{chosen.map(f => <div className="mono" key={f.file}>{folder.replace(/\/?$/, '/') + f.file}{exists(f) && <span className="exists"> · 이미 있음</span>}</div>)}</div>
+      {existing.length > 0 && <div role="status" className="dim">이미 있는 파일은 그대로 두었습니다. 덮어쓰려면 덮어쓰기를 누르세요.</div>}
       {error && <div role="alert" className="interp">{error}</div>}</div>
-    <footer><button className="btn" onClick={close}>취소</button><button className="btn primary" disabled={busy || !folder.trim()} onClick={save}>저장</button></footer>
+    <footer><button className="btn" onClick={close}>{existing.length ? '닫기' : '취소'}</button>
+      <button className="btn primary" disabled={busy || !folder.trim()} onClick={() => save(existing.length > 0)}>{existing.length ? '덮어쓰기' : '저장'}</button></footer>
   </Dialog>
 }

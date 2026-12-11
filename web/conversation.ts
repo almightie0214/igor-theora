@@ -33,7 +33,7 @@ export interface Pending {
   repo_init?: {folder: string; files: number; bytes: number; steps: string[]}
 }
 export interface Answer {id: string; decision: string; reason?: string; answers?: Record<string,string[]>; seq?: number}
-/** visual: a show_visual call's drawing, which the chat draws in place of the call. */
+/** visual: a show_visual call's drawing, which the chat draws below the calls. */
 export interface ToolCall {name: string; summary: string; exit_code: number | null; paths: string[]; visual?: Visual}
 export interface Item {
   restorable?: boolean; file_restore?: boolean
@@ -45,8 +45,8 @@ export interface Todo {body: string; status: 'todo' | 'doing' | 'done'; source_s
 export interface TurnStart {seq: number; at: string}
 export interface View extends Conversation {
   items: Item[]; tasks: Task[]; todos: Todo[]; pending: Pending | null; stream: string; turns: TurnStart[]
-  /** How many frames the conversation's canvas holds. */
-  canvas: number
+  /** How many frames the conversation's canvas holds, and its revision, which changes with every put or removal. */
+  canvas: {frames: number; rev: number}
   /** waiting: words that can still go now or at the turn's end. sent: words the session takes as soon as it can. */
   waiting: Waiting[]; sent: Item[]
 }

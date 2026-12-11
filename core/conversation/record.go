@@ -126,8 +126,8 @@ func (l *live) recordTool(ev session.Event) error {
 		line += " · " + first
 	}
 	data := map[string]any{"name": call.Name, "summary": line, "exit_code": exit, "paths": outputPaths(item.Output)}
-	if at, ok := l.visualAt(item); ok {
-		data["offset"] = at
+	if visual, ok := l.visual(item); ok {
+		data["visual"] = visual
 	}
 	if l.judgeChanged {
 		data["judge_denials"] = l.judgeDenials
@@ -136,11 +136,15 @@ func (l *live) recordTool(ev session.Event) error {
 	return l.Store.ConversationEvent(l.c.ID, "tool", "turn", line, data)
 }
 
-// visualAt is the transcript position of the show_visual call that output answers when the call succeeded.
-// The chat draws the call's own arguments, read back from there.
-func (l *live) visualAt(output *codex.Item) (int64, bool) {
-	ok := l.lastCall.CallID == output.CallID && l.lastCall.Name == "show_visual" && !strings.HasPrefix(output.Output, "error:")
-	return l.lastCallOffset, ok
+// visual names the drawing of a show_visual call that succeeded: its title, and the call's
+// transcript position, from which the console reads the markup.
+func (l *live) visual(output *codex.Item) (map[string]any, bool) {
+	var args struct{ Title string }
+	if l.lastCall.CallID != output.CallID || l.lastCall.Name != "show_visual" || strings.HasPrefix(output.Output, "error:") ||
+		json.Unmarshal([]byte(l.lastCall.Arguments), &args) != nil {
+		return nil, false
+	}
+	return map[string]any{"title": args.Title, "offset": l.lastCallOffset}, true
 }
 
 func outputPaths(output string) []string {

@@ -139,7 +139,7 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 		}
 	})
 	api.wg.Go(func() { api.watch(ctx, cursor) })
-	return api.authorize(token, api.routes()), token, func() {
+	return noFrameNavigation(api.authorize(token, api.routes())), token, func() {
 		api.catalogMu.Lock()
 		cancel()
 		api.catalogMu.Unlock()
@@ -237,4 +237,13 @@ func (a *consoleAPI) subscription() (<-chan struct{}, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.changed, a.waitErr
+}
+
+// noFrameNavigation lets no frame of a console page load a URL. Drawings are srcdoc frames, which
+// this does not block, so a drawing cannot move itself to another site to send data or pose as a page.
+func noFrameNavigation(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", "frame-src 'none'")
+		next.ServeHTTP(w, r)
+	})
 }

@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -478,18 +477,7 @@ func (c repoInitChat) linkOutsideRepo() {
 	link := filepath.Join(c.repo, "linked-project")
 	other := testdir.New(t)
 	testdir.Write(t, filepath.Join(other, ".git", "HEAD"), "linked repository")
-	if runtime.GOOS == "windows" {
-		if out, err := exec.Command("cmd", "/d", "/c", "mklink", "/J", link, other).CombinedOutput(); err != nil {
-			t.Fatalf("junction: %s: %v", out, err)
-		}
-	} else if err := os.Symlink(other, link); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := os.Remove(link); err != nil {
-			t.Error(err)
-		}
-	})
+	linkFolder(t, link, other)
 }
 
 func (c repoInitChat) checkApproval() {

@@ -7,10 +7,7 @@ import (
 	"image/color"
 	"image/png"
 	"net/url"
-	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -121,13 +118,7 @@ func TestChatBrowseProjects(t *testing.T) {
 	parent := filepath.Dir(repo)
 	alias := filepath.Join(parent, "private")
 	target := filepath.Join(profile, ".theora", "secrets")
-	if runtime.GOOS == "windows" {
-		if out, err := exec.Command("cmd", "/d", "/c", "mklink", "/J", alias, target).CombinedOutput(); err != nil {
-			t.Fatalf("junction: %s: %v", out, err)
-		}
-	} else if err := os.Symlink(target, alias); err != nil {
-		t.Fatal(err)
-	}
+	linkFolder(t, alias, target)
 	c := startConsole(t, home, profile, "")
 	var list conversation.FolderList
 	c.get("/api/folders?path="+url.QueryEscape(parent), &list)

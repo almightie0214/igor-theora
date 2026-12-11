@@ -203,7 +203,7 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,refresh,anc
         // A drawing shows whether or not its turn's calls are unfolded.
         const drawings = (it.calls || []).flatMap(c => c.visual ? [c.visual] : [])
         return <>{opened.includes(it.turn!) && <Calls calls={it.calls || []}/>}
-          {visual && drawings.map(v => <div className="msg" key={v.id}><VisualFigure visual={v} big={() => visual.open(v)} toCanvas={() => visual.toCanvas(v)}/></div>)}</>
+          {visual && drawings.map(v => <div className="msg" key={v.id}><VisualFigure conversation={view.id} visual={v} big={() => visual.open(v)} toCanvas={() => visual.toCanvas(v)}/></div>)}</>
       }
       case 'task': return <button className="tline" onClick={() => open(it.task!)} aria-current={current === it.task || undefined} title={t ? t.title+' · '+taskStatus(t) : it.task}>
         <i className={'dot '+(t ? taskDot(t) : 'ring neu')}/><b>{it.task}</b><span className="tt"><span>{t?.title}</span>{t && t.repo !== view.repo && <span className="task-project"> · {t.repo.split(/[\\/]/).pop()}</span>}</span>

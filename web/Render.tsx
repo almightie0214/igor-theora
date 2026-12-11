@@ -1,11 +1,33 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { conversationEndpoint } from './api'
-import type { View } from './conversation'
+import { conversationEndpoint, errorText, request } from './api'
 import { IconButton } from './icons'
-import { useRead } from './useRead'
 
-/** A drawing the assistant made: show_visual arguments, or a canvas frame put from them. */
-export interface Visual { id: number; title: string; html: string }
+/** A drawing the assistant made with show_visual: the conversation view names it by event id and title. */
+export interface Visual { id: number; title: string }
+type Drawing = Visual & { html: string }
+
+// A drawing never changes, so its markup is read once per page.
+const drawings = new Map<string, Promise<Drawing>>()
+function useDrawing(conversation: string, id: number) {
+  const path = conversationEndpoint(conversation) + '/visuals/' + id
+  const [got, setGot] = useState<{path: string; drawing?: Drawing; error?: string}>()
+  useEffect(() => {
+    let read = drawings.get(path)
+    if (!read) {
+      read = request<Drawing>(path)
+      drawings.set(path, read)
+      read.catch(() => drawings.delete(path))
+    }
+    let live = true
+    read.then(drawing => live && setGot({path, drawing}), err => live && setGot({path, error: errorText(err)}))
+    return () => { live = false }
+  }, [path])
+  return got?.path === path ? got : undefined
+}
+
+function Pending({error}: {error?: string}) {
+  return error ? <div role="alert" className="interp">{error}</div> : <div className="dim" role="status">읽는 중…</div>
+}
 
 // No network, no console cookies or API: an opaque origin (no allow-same-origin) and a policy that only runs inline code.
 const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:"
@@ -51,7 +73,7 @@ export function Render({html, title, size}: {html: string; title: string; size?:
 export const fileName = (title: string) => title.trim().split(/\s+/).join('-')
 
 /** Downloads a drawing as the page it runs in. */
-export function DownloadButton({visual}: {visual: Omit<Visual, 'id'>}) {
+export function DownloadButton({visual}: {visual: {title: string; html: string}}) {
   return <IconButton name="dl" label="html 받기" onClick={() => {
     const a = document.createElement('a')
     a.href = URL.createObjectURL(new Blob([renderDocument(visual.html)], {type: 'text/html'}))
@@ -62,20 +84,18 @@ export function DownloadButton({visual}: {visual: Omit<Visual, 'id'>}) {
 }
 
 /** A drawing in the chat, with its three actions. */
-export function VisualFigure({visual, big, toCanvas}: {visual: Visual; big: () => void; toCanvas: () => void}) {
+export function VisualFigure({conversation, visual, big, toCanvas}: {conversation: string; visual: Visual; big: () => void; toCanvas: () => void}) {
+  const read = useDrawing(conversation, visual.id)
   return <figure className="vis"><div className="vh"><span className="t">{visual.title}</span>
-    <IconButton name="expand" label="크게" onClick={big}/><IconButton name="tocanvas" label="캔버스에 넣기" onClick={toCanvas}/><DownloadButton visual={visual}/></div>
-    <Render html={visual.html} title={visual.title} size="fit"/></figure>
+    <IconButton name="expand" label="크게" onClick={big}/><IconButton name="tocanvas" label="캔버스에 넣기" onClick={toCanvas}/>{read?.drawing && <DownloadButton visual={read.drawing}/>}</div>
+    {read?.drawing ? <Render html={read.drawing.html} title={visual.title} size="fit"/> : <Pending error={read?.error}/>}</figure>
 }
 
-/** A drawing opened big in the panel. One the chat has not loaded is read from its place in the conversation. */
-export function VisualView({conversation, id, known, head, toCanvas}: {
-  conversation: string; id: number; known?: Visual; head: (title: string, extra: ReactNode) => ReactNode; toCanvas: (v: Visual) => void
+/** A drawing opened big in the panel. */
+export function VisualView({conversation, id, head, toCanvas}: {
+  conversation: string; id: number; head: (title: string, extra: ReactNode) => ReactNode; toCanvas: (v: Visual) => void
 }) {
-  const read = useRead<View>(known ? '' : conversationEndpoint(conversation) + '?before=' + (id + 1) + '&limit=1&refresh=1', '')
-  const visual = known || read?.data?.items.flatMap(i => i.calls || []).find(c => c.visual?.id === id)?.visual
-  return <>{head(visual?.title || '시각화', visual && <><IconButton name="tocanvas" label="캔버스에 넣기" onClick={() => toCanvas(visual)}/><DownloadButton visual={visual}/></>)}
-    <div className="pbody">{visual ? <Render html={visual.html} title={visual.title} size="fit"/>
-      : read?.error ? <div role="alert" className="interp">{read.error}</div>
-      : <div className="dim" role="status">{read?.data ? '이 그림을 찾을 수 없음' : '읽는 중…'}</div>}</div></>
+  const read = useDrawing(conversation, id), drawing = read?.drawing
+  return <>{head(drawing?.title || '시각화', drawing && <><IconButton name="tocanvas" label="캔버스에 넣기" onClick={() => toCanvas(drawing)}/><DownloadButton visual={drawing}/></>)}
+    <div className="pbody">{drawing ? <Render html={drawing.html} title={drawing.title} size="fit"/> : <Pending error={read?.error}/>}</div></>
 }

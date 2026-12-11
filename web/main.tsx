@@ -237,7 +237,6 @@ function App() {
   }, [conv, route.view, route.file])
   // Drawings opened big, per conversation, while this tab lives.
   const [visuals, setVisuals] = useState<Record<string,Visual[]>>({})
-  const [canvasPut, setCanvasPut] = useState(0)
   const [canvasError, setCanvasError] = useState('')
   const visualActions: VisualActions = {
     open: v => {
@@ -246,10 +245,9 @@ function App() {
     },
     toCanvas: async v => {
       setCanvasError('')
-      try { await request(conversationEndpoint(conv)+'/canvas',{name:v.title,html:v.html}) }
+      try { await request(conversationEndpoint(conv)+'/canvas',{visual:v.id}) }
       catch (err) { setCanvasError(errorText(err)); return }
-      setCanvasPut(n => n+1)
-      navigate(panelPath(conv,'canvas',{frame:v.title}))
+      navigate(panelPath(conv,'canvas',{frame:v.title.trim()}))
     },
   }
   // Line comments wait above the composer until the next words carry them; kept per conversation like the draft.
@@ -348,17 +346,17 @@ function App() {
   }
   const cleanupError = health?.data?.cleanup_error && <ErrorBand stage="자료 정리" text={health.data.cleanup_error}/>
   const closePanel = <IconButton name="close" label="패널 닫기" onClick={togglePanel}/>
-  const choices = panelChoices(!!view?.turns.length, !!view?.canvas, !!view?.todos.length, chatTasks, opened[conv] || [], visuals[conv] || [])
+  const choices = panelChoices(!!view?.turns.length, !!view?.canvas.frames, !!view?.todos.length, chatTasks, opened[conv] || [], visuals[conv] || [])
   const picker = (current: PanelChoice) => <ViewPicker current={current} groups={choices} choose={chooseView}/>
   const head = (current: PanelChoice, extra?: ReactNode) => <header className="phead">{picker(current)}{extra}{closePanel}</header>
   // A file or the changes are read again only when the conversation may have changed files:
   // a tool call that can write, a turn ending, or the turn backups changing (a restore).
   const filesVersion = JSON.stringify([view?.items.findLast(i => i.calls?.some(c => writes(c.name)))?.id, view?.status, view?.turns.length, view?.turns.at(-1)?.seq])
-  // The canvas is read again when a canvas tool ran or the person put a drawing on it.
-  const canvasVersion = JSON.stringify([view?.canvas, view?.items.findLast(i => i.calls?.some(c => c.name.startsWith('canvas_')))?.id, canvasPut])
+  // The canvas is read again whenever its board changes, here or in another tab.
+  const canvasVersion = view?.canvas.rev ?? 0
   const routePanel = route.view === 'canvas' ? <Canvas key={conv} conversation={conv} version={canvasVersion} frame={route.frame} add={addComment}
       head={extra => head(viewChoice('canvas'), extra)}/> :
-    route.view === 'visual' ? <VisualView key={route.visual} conversation={conv} id={route.visual} known={visuals[conv]?.find(v => v.id === route.visual)}
+    route.view === 'visual' ? <VisualView key={route.visual} conversation={conv} id={route.visual}
       head={(title, extra) => head(visualChoice({id: route.visual, title}), extra)} toCanvas={visualActions.toCanvas}/> :
     route.view === 'file' ? <FileView key={route.file} conversation={conv} path={route.file} line={route.line} version={filesVersion} commented={commented} add={addComment}
       head={extra => head(fileChoice(route.file), <>{extra}<CopyButton text={route.file} label="경로 복사"/></>)}/> :

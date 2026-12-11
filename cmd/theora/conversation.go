@@ -89,6 +89,13 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 			frames, err := a.conversations.Canvas(r.PathValue("id"))
 			return map[string]any{"frames": frames}, err
 		}),
+		"GET /api/conversations/{id}/visuals/{event}": a.look(func(r *http.Request) (any, error) {
+			event, err := strconv.ParseInt(r.PathValue("event"), 10, 64)
+			if err != nil {
+				return nil, &apiError{400, "그림 번호가 숫자가 아님"}
+			}
+			return a.conversations.Visual(r.Context(), r.PathValue("id"), event)
+		}),
 		"POST /api/conversations/{id}/canvas":              a.look(a.putCanvas),
 		"POST /api/conversations/{id}/canvas/save":         a.look(a.saveCanvas),
 		"POST /api/conversations/{id}/turns/{seq}/restore": a.open(a.restoreTurn),
@@ -358,25 +365,26 @@ func (a *consoleAPI) conversationImage(w http.ResponseWriter, r *http.Request) {
 	w.Write(img.Data)
 }
 
-// putCanvas places a drawing from the chat on the canvas; the same name replaces that frame.
+// putCanvas places a drawing from the chat, named by its event id, on the canvas; the same title replaces that frame.
 func (a *consoleAPI) putCanvas(r *http.Request) (any, error) {
-	var b struct{ Name, HTML string }
-	if err := decode(r, &b, 8<<20); err != nil {
+	var b struct{ Visual int64 }
+	if err := decode(r, &b, 1<<10); err != nil {
 		return nil, err
 	}
-	_, err := a.conversations.PutCanvas(r.PathValue("id"), b.Name, "html", []byte(b.HTML))
-	return okResult(err)
+	return okResult(a.conversations.PutVisual(r.Context(), r.PathValue("id"), b.Visual))
 }
 
-// saveCanvas copies frames into a folder of the project the person chose.
+// saveCanvas copies frames into a folder of the project the person chose. Files already
+// there are reported and kept unless the person chose to overwrite them.
 func (a *consoleAPI) saveCanvas(r *http.Request) (any, error) {
 	var b struct {
-		Folder string
-		Names  []string
+		Folder    string
+		Names     []string
+		Overwrite bool
 	}
 	if err := decode(r, &b, 1<<20); err != nil {
 		return nil, err
 	}
-	saved, err := a.conversations.SaveCanvas(r.PathValue("id"), b.Folder, b.Names)
-	return map[string]any{"saved": saved}, clientError(err)
+	out, err := a.conversations.SaveCanvas(r.PathValue("id"), b.Folder, b.Names, b.Overwrite)
+	return out, clientError(err)
 }

@@ -38,9 +38,8 @@ type View struct {
 	Stream  string              `json:"stream"`
 	Todos   []store.Todo        `json:"todos"`
 	// Turns lists the turns that changed files, for the conversation's change view.
-	Turns []TurnStart `json:"turns"`
-	// Canvas counts the frames on the conversation's canvas.
-	Canvas int `json:"canvas"`
+	Turns  []TurnStart `json:"turns"`
+	Canvas CanvasState `json:"canvas"`
 	// Waiting holds words not yet received that still have a choice of when they go.
 	// Sent holds the rest, which the session takes as soon as it can. Both join Items when delivered.
 	Waiting []store.HumanWord `json:"waiting"`
@@ -137,7 +136,7 @@ func (e *Engine) View(ctx context.Context, id string, before int64, limit int) (
 	if v.Turns, err = e.turnStarts(c); err != nil {
 		return v, err
 	}
-	if v.Canvas, err = canvasFrames(c.Dir); err != nil {
+	if v.Canvas, err = canvasState(c.Dir); err != nil {
 		return v, err
 	}
 	words, err := e.Store.PendingWords(id, true)
@@ -167,7 +166,7 @@ func (e *Engine) page(ctx context.Context, c store.Conversation, before int64, l
 		for _, row := range rows {
 			before = row.ID
 			if row.Role == "tool" && len(out) > 0 && out[len(out)-1].Kind == "tools" {
-				if err := e.addCall(ctx, c, &out[len(out)-1], row); err != nil {
+				if err := out[len(out)-1].addCall(row); err != nil {
 					return nil, err
 				}
 				continue
@@ -194,32 +193,39 @@ func chronological(items []Item) []Item {
 	return items
 }
 
-// addCall adds a tool call to its item. A show_visual call carries its drawing, read
-// from the call's arguments in the transcript rather than stored again.
-func (e *Engine) addCall(ctx context.Context, c store.Conversation, it *Item, row store.Event) error {
+// CanvasState is the canvas as the conversation view shows it: how many frames, and the
+// board's revision, which changes whenever a frame is put or removed.
+type CanvasState struct {
+	Frames int `json:"frames"`
+	Rev    int `json:"rev"`
+}
+
+// Visual is a show_visual drawing: its event id, title and markup.
+type Visual struct {
+	ID    int64  `json:"id"`
+	Title string `json:"title"`
+	HTML  string `json:"html,omitempty"`
+}
+
+// addCall adds a tool call to its item. A show_visual call names its drawing by event id
+// and title; the markup is read once by id (Engine.Visual), as it never changes.
+func (it *Item) addCall(row store.Event) error {
 	it.ID = row.ID
 	data := row.Data
 	var call struct {
 		Name   string
-		Offset *int64
+		Visual *struct{ Title string }
 	}
 	if err := json.Unmarshal(data, &call); err != nil {
 		return err
 	}
-	if call.Name == "show_visual" && call.Offset != nil {
-		item, err := session.ReadItemAt(ctx, filepath.Join(c.Dir, "transcript.jsonl"), *call.Offset)
-		if err != nil {
-			return err
-		}
+	if call.Name == "show_visual" && call.Visual != nil {
 		var fields map[string]json.RawMessage
-		var visual struct{ Title, HTML string }
-		if err = json.Unmarshal(data, &fields); err == nil {
-			err = json.Unmarshal([]byte(item.Arguments), &visual)
-		}
-		if err != nil {
+		if err := json.Unmarshal(data, &fields); err != nil {
 			return err
 		}
-		fields["visual"], _ = json.Marshal(map[string]any{"id": row.ID, "title": visual.Title, "html": visual.HTML})
+		fields["visual"], _ = json.Marshal(Visual{ID: row.ID, Title: call.Visual.Title})
+		var err error
 		if data, err = json.Marshal(fields); err != nil {
 			return err
 		}
@@ -227,6 +233,7 @@ func (e *Engine) addCall(ctx context.Context, c store.Conversation, it *Item, ro
 	it.Calls = append(it.Calls, data)
 	return nil
 }
+
 func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Event) (Item, error) {
 	it := Item{ID: event.ID, Kind: event.Role, RecordedAt: event.RecordedAt}
 	if event.Kind == "permission" || event.Kind == "question" {
@@ -277,7 +284,7 @@ func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Eve
 		it.Text = data.Text
 	case "tool":
 		it.Kind = "tools"
-		return it, e.addCall(ctx, c, &it, event)
+		return it, it.addCall(event)
 	default:
 		it.Text = event.Summary
 	}
