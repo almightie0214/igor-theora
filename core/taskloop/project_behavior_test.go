@@ -121,6 +121,10 @@ func TestLandingPreservesHumanChanges(t *testing.T) {
 			t.Parallel()
 			f := newTask(t)
 			file := filepath.Join(f.task.Repo, "base.txt")
+			long := longName(f.task.Repo)
+			testdir.Write(t, filepath.Join(f.task.Repo, filepath.FromSlash(long)), "long base\n")
+			f.git("add", long)
+			f.git("commit", "-m", "long base", "--", long)
 			testdir.Write(t, file, "prepared\n")
 			f.git("add", "base.txt")
 			if conflict {
@@ -128,12 +132,15 @@ func TestLandingPreservesHumanChanges(t *testing.T) {
 				f.impl = turns(respond(write("base.txt", "published\n"), done()))
 			} else {
 				testdir.Write(t, file, "draft\n")
+				f.impl = turns(respond(write("document.txt", "ready"), write(long, "long result\n"), done()))
 			}
 			f.finish()
 			if !conflict {
-				if f.git("show", ":base.txt") != "prepared" || f.file("base.txt") != "draft\n" {
-					t.Fatal("human index or working copy lost")
+				landed, err := os.ReadFile(filepath.Join(f.task.Repo, filepath.FromSlash(long)))
+				if f.git("show", ":base.txt") != "prepared" || f.file("base.txt") != "draft\n" || err != nil || string(landed) != "long result\n" {
+					t.Fatalf("human index or working copy lost, landed %q (%v)\n%s", landed, err, f.log.String())
 				}
+				checkLongCopy(t, f.result().Dir, long)
 				return
 			}
 			result := f.result()
@@ -146,6 +153,26 @@ func TestLandingPreservesHumanChanges(t *testing.T) {
 				t.Fatal("the announced backup lost the staged text")
 			}
 		})
+	}
+}
+
+// longName is a project file path that fits Windows' 259-character limit in the
+// project but not in the copies a landing makes in the Task's own, deeper folders.
+func longName(repo string) string {
+	const limit, room = 259, 20 // room keeps the project's directories clear of Git's shorter directory limit
+	size := limit - room - len(repo) - len("/")
+	name := "drafts"
+	for len(name)+2 <= size {
+		name += "/" + strings.Repeat("d", min(50, size-len(name)-1))
+	}
+	return name
+}
+
+// checkLongCopy confirms the premise: the landing's copy of the file passed the limit.
+func checkLongCopy(t *testing.T, run, name string) {
+	t.Helper()
+	if copied := len(run) + len("/reapply-0000000000/files/") + len(name); copied <= 259 {
+		t.Fatalf("the Task folder copy of %s is only %d characters", name, copied)
 	}
 }
 

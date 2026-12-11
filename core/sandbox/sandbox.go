@@ -68,7 +68,7 @@ type Result struct {
 	Truncated      bool
 	Exit           int
 	Stopped        string
-	Note           string `json:"-"` // where the command ran, when that differs from the usual worker
+	Note           string `json:",omitempty"` // facts about the run that are not output: where it ran, blocked connections, leftover children
 }
 
 type request struct {

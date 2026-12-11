@@ -65,7 +65,7 @@ func (w commandWorker) record(line string) {
 	w.run.commands = append(w.run.commands, line)
 }
 
-func (w commandWorker) Run(ctx context.Context, c sandbox.Command) (sandbox.Result, error) {
+func (w commandWorker) Run(ctx context.Context, c sandbox.Command) (sandbox.Result, bool, error) {
 	w.record(c.Line)
 	return w.Worker.Run(ctx, c)
 }

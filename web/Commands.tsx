@@ -10,7 +10,7 @@ async function readCommands(path: string, body?: unknown, signal?: AbortSignal) 
 }
 
 function Output({ c }: { c: ShellCommand }) {
-  const reason = c.not_run
+  const reason = c.not_run || c.error
   return <>
     {c.network?.map(line => <div key={line}>{line}</div>)}
     {c.cut && !c.output_tail.length && <div>세션이 끝날 때까지 명령 결과가 기록되지 않았습니다.</div>}
@@ -35,7 +35,7 @@ function SessionRead({task, s, version, receive}: {
 
 function CommandRow({c, piece}: {c: ShellCommand; piece?: string | null}) {
   const [open, setOpen] = useState(false)
-  const expandable = c.network?.length || c.output_tail.length > 0 || c.output_files?.length || c.truncated || c.cut || c.not_run || c.stop_text
+  const expandable = c.network?.length || c.output_tail.length > 0 || c.output_files?.length || c.truncated || c.cut || c.not_run || c.error || c.stop_text
   const command = <>{piece && <span className="dim">{piece} · </span>}{c.command}</>
   return <><tr className={open ? 'open' : ''}>
     <td><time dateTime={c.at} title={c.at}>{rowTime(c.at)}</time></td>

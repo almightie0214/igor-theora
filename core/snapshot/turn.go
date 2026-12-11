@@ -1,6 +1,7 @@
 package snapshot
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -46,7 +47,7 @@ func (r *Repo) CaptureTurn(ctx context.Context, seq int) (Turn, error) {
 		return t, err
 	}
 	prefix := strconv.Itoa(seq)
-	args := []string{"fetch", "--atomic", "--no-tags", "--prune", "--no-recurse-submodules", "--no-write-fetch-head", "--", r.work, "+refs/*:refs/turns/" + prefix + "/*"}
+	args := []string{"fetch", "--quiet", r.uploadPack(), "--atomic", "--no-tags", "--prune", "--no-recurse-submodules", "--no-write-fetch-head", "--", r.work, "+refs/*:refs/turns/" + prefix + "/*"}
 	out, err = readWorktreeGit(ctx, r.work, nil, "rev-parse", "--verify", "--quiet", "HEAD")
 	if err == nil {
 		t.Head = strings.TrimSpace(string(out))
@@ -59,6 +60,13 @@ func (r *Repo) CaptureTurn(ctx context.Context, seq int) (Turn, error) {
 	}
 	t.Tree, err = r.Snapshot(ctx)
 	return t, err
+}
+
+// uploadPack is the fetch option for a local source. Its upload-pack runs as
+// a separate process without our -c settings, and without long paths it
+// cannot read long refs.
+func (r *Repo) uploadPack() string {
+	return "--upload-pack='" + strings.ReplaceAll(r.git, "'", `'\''`) + "' -c " + gitops.LongPaths + " upload-pack"
 }
 
 func isMissingRef(err error) bool {
@@ -75,15 +83,48 @@ func (r *Repo) refStore(ctx context.Context, format string) (*Repo, error) {
 	if format != "sha256" {
 		return nil, fmt.Errorf("알 수 없는 Git 객체 형식: %s", format)
 	}
-	sub := *r
-	sub.dir = filepath.Join(r.dir, "project.git")
+	sub := r.projectStore()
 	if err := os.MkdirAll(sub.dir, 0700); err != nil {
 		return nil, err
 	}
+	_, err := sub.output(ctx, "init", "--bare", "--template=", "--object-format=sha256", "--initial-branch=main")
+	return sub, err
+}
+
+func (r *Repo) projectStore() *Repo {
+	sub := *r
+	sub.dir = filepath.Join(r.dir, "project.git")
 	sub.env = nil
 	sub.setEnv()
-	_, err := sub.output(ctx, "init", "--bare", "--template=", "--object-format=sha256", "--initial-branch=main")
-	return &sub, err
+	return &sub
+}
+
+// DropTurn deletes the refs a failed CaptureTurn may have written for seq, so
+// a turn that cannot be restored keeps no partial backup.
+func (r *Repo) DropTurn(ctx context.Context, seq int) error {
+	prefix := strconv.Itoa(seq)
+	stores := []*Repo{r}
+	if _, err := os.Lstat(filepath.Join(r.dir, "project.git")); err == nil {
+		stores = append(stores, r.projectStore())
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	var errs []error
+	for _, s := range stores {
+		refs, err := s.output(ctx, "for-each-ref", "--format=delete %(refname)", "refs/turns/"+prefix+"/", "refs/turn-heads/"+prefix, r.ref)
+		if err == nil && len(refs) > 0 {
+			args := []string{"update-ref", "--stdin"}
+			cmd := s.command(ctx, args...)
+			cmd.Stdin = bytes.NewReader(refs)
+			if out, runErr := cmd.CombinedOutput(); runErr != nil {
+				err = gitops.CommandError(args, runErr, out)
+			}
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", s.dir, err))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (r *Repo) RestoreTurn(ctx context.Context, seq int, t Turn) error {
@@ -101,7 +142,7 @@ func (r *Repo) RestoreTurn(ctx context.Context, seq int, t Turn) error {
 		return err
 	}
 	prefix := strconv.Itoa(seq)
-	args := []string{"fetch", "--atomic", "--prune", "--update-head-ok", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--", store.dir, "+refs/turns/" + prefix + "/*:refs/*"}
+	args := []string{"fetch", "--quiet", r.uploadPack(), "--atomic", "--prune", "--update-head-ok", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--", store.dir, "+refs/turns/" + prefix + "/*:refs/*"}
 	if t.Head != "" {
 		args = append(args, "refs/turn-heads/"+prefix)
 	}

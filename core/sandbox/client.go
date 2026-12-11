@@ -85,20 +85,22 @@ func (w *Worker) call(req request) (response, error) {
 	return w.reply(ch)
 }
 
-func (w *Worker) Run(ctx context.Context, c Command) (Result, error) {
-	if ctx.Err() != nil {
-		return Result{Stopped: "canceled", Exit: -1}, nil
+// Run reports done when the command ran to an exit code. An error without
+// done means it never started or its end was lost.
+func (w *Worker) Run(ctx context.Context, c Command) (Result, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return Result{}, false, err
 	}
 	id := w.next.Add(1)
 	ch, err := w.send(request{ID: id, Op: "run", Command: c})
 	if err != nil {
-		return Result{}, err
+		return Result{}, false, err
 	}
 	stop := context.AfterFunc(ctx, func() { _, _ = w.call(request{Op: "cancel", Target: id}) })
 	defer stop()
 	res, err := w.reply(ch)
 	w.commandResult(id, &res.Result, true)
-	return res.Result, err
+	return res.Result, res.Done, err
 }
 
 func (w *Worker) Background(c Command) (uint64, error) {
@@ -126,7 +128,7 @@ func (w *Worker) Status(id uint64) (Result, bool, error) {
 	res, err := w.call(request{Op: "status", Target: id})
 	w.mu.Lock()
 	if c := w.commands[id]; c != nil {
-		res.Note = strings.Join(c.denied, "\n")
+		res.Note = joinNotes(res.Note, c.denied)
 	}
 	w.mu.Unlock()
 	return res.Result, res.Done, err

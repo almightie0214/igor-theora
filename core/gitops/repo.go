@@ -31,6 +31,11 @@ func CommandError(args []string, err error, stderr []byte) error {
 	return fmt.Errorf("%s: %w", name, err)
 }
 
+// LongPaths lets Git for Windows create and read refs and files past MAX_PATH.
+// Git that Theora runs in its own folders writes project ref and file names
+// deeper than the project holds them. Linux Git ignores the setting.
+const LongPaths = "core.longpaths=true"
+
 // The registry needs a single path spelling to identify each project.
 func PhysicalPath(path string) (string, error) {
 	return physicalPath(path)

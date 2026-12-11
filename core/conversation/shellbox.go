@@ -190,15 +190,15 @@ func (x *executor) Edit(path, old, replacement string) error {
 	return x.writeTurnFile(path, func(dest string) error { return x.selected.Edit(dest, old, replacement) })
 }
 
-func (x *executor) Run(ctx context.Context, c sandbox.Command) (sandbox.Result, error) {
+func (x *executor) Run(ctx context.Context, c sandbox.Command) (sandbox.Result, bool, error) {
 	if err := x.l.backupTurn(ctx); err != nil {
-		return sandbox.Result{}, err
+		return sandbox.Result{}, false, err
 	}
-	res, err := x.selected.Run(ctx, c)
+	res, done, err := x.selected.Run(ctx, c)
 	if x.selected != x.Worker {
 		x.addBoxNote(&res)
 	}
-	return res, err
+	return res, done, err
 }
 
 // Tool results are delivered serially. Only the first sandbox result carries
@@ -231,7 +231,7 @@ func (x *executor) Output(id uint64) (sandbox.Result, bool, error) {
 	}
 	job, ok := x.boxJobs[id]
 	if !ok {
-		return sandbox.Result{}, true, errBoxJob
+		return sandbox.Result{}, false, errBoxJob
 	}
 	res, done, err := x.box.Output(job)
 	if done {
@@ -258,7 +258,7 @@ func (x *executor) Status(id uint64) (sandbox.Result, bool, error) {
 	}
 	job, ok := x.boxJobs[id]
 	if !ok {
-		return sandbox.Result{}, true, errBoxJob
+		return sandbox.Result{}, false, errBoxJob
 	}
 	return x.box.Status(job)
 }

@@ -43,7 +43,7 @@ func archiveGit(ctx context.Context, dir string, args ...string) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, exe, append([]string{"-c", "core.hooksPath=" + os.DevNull, "-c", "protocol.file.allow=always"}, args...)...)
+	cmd := exec.CommandContext(ctx, exe, append([]string{"-c", "core.hooksPath=" + os.DevNull, "-c", "protocol.file.allow=always", "-c", gitops.LongPaths}, args...)...)
 	cmd.Dir = dir
 	cmd.Env = []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_TERMINAL_PROMPT=0"}
 	for _, k := range []string{"PATH", "SystemRoot", "WINDIR"} {
@@ -235,11 +235,11 @@ func restoreExport(ctx context.Context, dir string) error {
 	} else if err != nil {
 		return err
 	}
-	if err := archiveGit(ctx, dir, "clone", "--no-checkout", "--no-local", "--", bundle, "export"); err != nil {
+	if err := archiveGit(ctx, dir, "clone", "--quiet", "--no-checkout", "--no-local", "--", bundle, "export"); err != nil {
 		return err
 	}
 	export := filepath.Join(dir, "export")
-	if err := archiveGit(ctx, export, "fetch", "--no-tags", "--", bundle, "HEAD"); err != nil {
+	if err := archiveGit(ctx, export, "fetch", "--quiet", "--no-tags", "--", bundle, "HEAD"); err != nil {
 		return err
 	}
 	if err := archiveGit(ctx, export, "checkout", "--detach", "FETCH_HEAD"); err != nil {
@@ -248,7 +248,7 @@ func restoreExport(ctx context.Context, dir string) error {
 	if err := archiveGit(ctx, export, "remote", "remove", "origin"); err != nil {
 		return err
 	}
-	if err := archiveGit(ctx, export, "fetch", "--no-tags", "--no-write-fetch-head", "--", bundle, "+refs/*:refs/*"); err != nil {
+	if err := archiveGit(ctx, export, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--", bundle, "+refs/*:refs/*"); err != nil {
 		return err
 	}
 	return removeFile(bundle)

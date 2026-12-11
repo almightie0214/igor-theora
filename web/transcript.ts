@@ -9,6 +9,7 @@ export interface ShellCommand {
   stopped: string
   stop_text?: string
   not_run?: string
+  error?: string
   cut?: boolean
   network?: string[]
   output_tail: string[]
@@ -39,12 +40,13 @@ export function commandResult(c: ShellCommand) {
   if (c.cut) return '결과 없음'
   if (c.stopped) return stopLabels[c.stopped] || c.stopped
   if (c.exit_code === null) return '도는 중'
+  if (c.error && c.exit_code === 0) return '0 · 오류'
   return c.exit_code === 0 ? '' : String(c.exit_code)
 }
 
 export function matches(filter: Filter, c: ShellCommand) {
   switch (filter) {
-    case '실패': return Boolean(c.not_run || c.cut || c.stopped || c.exit_code)
+    case '실패': return Boolean(c.not_run || c.cut || c.stopped || c.exit_code || c.error)
     case '도는 중': return c.exit_code === null && !c.stopped && !c.not_run && !c.cut
     case '잘림': return c.truncated
     case '전체': return true

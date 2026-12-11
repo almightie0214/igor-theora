@@ -1,6 +1,7 @@
 package main_test
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -213,6 +214,7 @@ func TestConversationFullUsesHostAndReviewsOutsideWrite(t *testing.T) {
 				t.Errorf("outside file review: %+v", state)
 			}
 		}),
+		testdir.Fixed(riskScores(0.1, 0.1, 0.1)),
 	))
 	c.mode = "full"
 	c.sandboxOpen()
@@ -239,5 +241,28 @@ func TestConversationFullUsesHostAndReviewsOutsideWrite(t *testing.T) {
 		return i.Kind == "human" && i.Text == "Run shell" && i.Restorable && !i.FileRestore
 	}) {
 		t.Fatal("missing Git turn backup after full shell")
+	}
+	checkNotRun(t, c)
+}
+
+// A command whose folder is missing never starts: it has an error and no exit code.
+func checkNotRun(t *testing.T, c *sandboxChat) {
+	t.Helper()
+	c.sandboxSend("Run nowhere", testdir.CallReply("shell", "command", "echo nowhere", "dir", "missing-folder"))
+	if out := c.sandboxResult("Run nowhere"); !strings.HasPrefix(out, "error: ") || strings.Contains(out, "exit_code") {
+		t.Fatal(out)
+	}
+	var call struct {
+		Summary string
+		Exit    *int `json:"exit_code"`
+	}
+	items := c.view(c.path).Items
+	asked := slices.IndexFunc(items, func(i conversation.Item) bool { return i.Kind == "human" && i.Text == "Run nowhere" })
+	tools := slices.IndexFunc(items[asked+1:], func(i conversation.Item) bool { return i.Kind == "tools" })
+	if tools < 0 {
+		t.Fatalf("no tool row: %+v", items)
+	}
+	if err := json.Unmarshal(items[asked+1+tools].Calls[0], &call); err != nil || call.Exit != nil || !strings.Contains(call.Summary, " · error: ") {
+		t.Fatalf("command that never ran: %+v %v", call, err)
 	}
 }

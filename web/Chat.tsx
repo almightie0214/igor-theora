@@ -63,12 +63,15 @@ function Tools({calls}: {calls: DisplayCall[]}) {
     const resultAt = c.exit_code == null ? summary.search(/ · (?:error:|found=(?:true|false)$)/) : summary.lastIndexOf(` (종료 ${c.exit_code})`)
     const target = (resultAt < 0 ? summary : summary.slice(0, resultAt)).trimStart()
     const result = resultAt < 0 ? '' : summary.slice(resultAt)
-    const error = result.startsWith(' · error:')
+    // A command with an exit code can still carry a worker error after it.
+    const error = result.includes(' · error:')
     const refused = c.answers?.some(a => a.decision === 'deny' || a.decision === 'words')
     const denied = refused || /^ · error: (사람이 거부함|권한 규칙으로 거부됨)/.test(result)
     const redundant = refused && result.startsWith(' · error: 사람이 거부함')
-    const detail = c.exit_code != null || redundant ? target : summary.trimStart()
-    return {call: c, target, detail, denied, failed: !denied && (!!c.exit_code || error)}
+    // The whole summary already names the exit code.
+    const whole = !((c.exit_code != null && !error) || redundant)
+    const detail = whole ? summary.trimStart() : target
+    return {call: c, target, detail, whole, denied, failed: !denied && (!!c.exit_code || error)}
   })
   const first = rows[0]
   if (!first) return null
@@ -77,8 +80,8 @@ function Tools({calls}: {calls: DisplayCall[]}) {
     <span>{toolName(first.call.name)}</span> {first.target && <code>{first.target}</code>}
     {rows.length > 1 && <span> · 외 {rows.length-1}</span>}
     {!!denied && <b className="failure"> · 거부 {denied}</b>}{!!failed && <b className="failure"> · 오류 {failed}</b>}</summary>
-    {rows.map(({call:c, detail},i) => <div className="tool-call" key={i}><b>{toolName(c.name)}</b> {detail && <code>{detail}</code>}
-      {!!c.exit_code && <> · 종료 {c.exit_code}</>}
+    {rows.map(({call:c, detail, whole},i) => <div className="tool-call" key={i}><b>{toolName(c.name)}</b> {detail && <code>{detail}</code>}
+      {!!c.exit_code && !whole && <> · 종료 {c.exit_code}</>}
       {c.paths?.map((path,j) => <OutputPath key={j} path={path}/>)}
       {c.answers?.map(a => <span key={a.id}>{a.reason && ' · '+a.reason} · {decisions[a.decision] || a.decision}</span>)}</div>)}</details>
 }

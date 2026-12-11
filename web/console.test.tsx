@@ -345,16 +345,20 @@ it('이번만 허용한 명령은 실행 중에 권한 답이 보이고 결과�
   conversation({items: [...items, {id: 5, kind: 'tools', recorded_at: stamp, calls: [
     {name: 'shell', summary: 'shell ' + seedCommand + ' (종료 2)', exit_code: 2, paths: []},
     {name: 'read', summary: 'read labels.txt', exit_code: null, paths: []},
+    {name: 'shell', summary: 'shell tally seeds (종료 0) · error: job accounting: access denied', exit_code: 0, paths: []},
+    {name: 'shell', summary: 'shell weigh seeds (종료 1) · error: job accounting: access denied', exit_code: 1, paths: []},
   ]}]})
   sendEvent('turn', {conversation: 'spring', role: 'tool'})
   const summary = await element('#item-3 summary', seedCommand)
   expect(document.querySelectorAll('.toolgroup')).toHaveLength(2)
-  expect(summary.textContent).toContain('오류 1')
+  expect(summary.textContent).toContain('오류 3')
   expect(document.querySelector('.permission-line')).toBeNull()
   summary.click()
   const call = await element('details[open] .tool-call', seedCommand)
   expect(call.textContent?.trim()).toBe('셸 ' + seedCommand + ' · 종료 2 · 이번만 허용됨')
   expect((await element('details[open] .tool-call', 'labels.txt')).textContent?.trim()).toBe('읽기 labels.txt')
+  expect((await element('details[open] .tool-call', 'tally')).textContent?.trim()).toBe('셸 tally seeds (종료 0) · error: job accounting: access denied')
+  expect((await element('details[open] .tool-call', 'weigh')).textContent?.trim()).toBe('셸 weigh seeds (종료 1) · error: job accounting: access denied')
 })
 
 it('behavior 84: the shell permission card shows the working directory and supplied environment', async () => {
@@ -528,12 +532,13 @@ it('명령 결과 한 칸에 상태를 표시하고 실패한 호출의 이유�
     {command: 'list source', not_run: reason, output_tail: [reason]},
     {command: 'get version', cut: true}, {command: 'count files', stopped: 'timeout', stop_text: '명령 시간 한도'},
     {command: 'print date', at: '', exit_code: 0},
+    {command: 'write log', exit_code: 0, error: 'close log: disk full'},
   ].map((c, id) => ({id: id + 1, at: stamp, stopped: '', exit_code: null, output_tail: [], ...c}))
   reply(sessionAPI + '4/transcript', {commands})
   reply(sessionAPI + '5/transcript', {commands: [{id: 1, command: 'serve files', at: today.toISOString(), exit_code: null, stopped: '', output_tail: []}]})
   await open(path + '/log')
   for (const [command, result] of [['go build',''], ['go test','7'], ['list source','안 돌림'],
-    ['get version','결과 없음'], ['count files','시간 초과']]) {
+    ['get version','결과 없음'], ['count files','시간 초과'], ['write log','0 · 오류']]) {
     const row = await element('.command-table tr', command)
     const cells = row.querySelectorAll('td')
     expect(cells).toHaveLength(3)
@@ -551,11 +556,13 @@ it('명령 결과 한 칸에 상태를 표시하고 실패한 호출의 이유�
   await element('.command-table td.expand', '명령 결과가 기록되지 않았습니다')
   ;(await element('.command-table button', 'count files')).click()
   await element('.command-table td.expand', '명령 시간 한도')
+  ;(await element('.command-table button', 'write log')).click()
+  await element('.command-table td.expand', 'close log: disk full')
   ;(await element('[role="tabpanel"] button', '실패')).click()
   await element('button[aria-pressed="true"]', '실패')
   const log = document.querySelector('.command-table')?.textContent
   expect(log).not.toContain('go build')
-  for (const name of ['get version', 'list source', 'go test', 'count files']) expect(log).toContain(name)
+  for (const name of ['get version', 'list source', 'go test', 'count files', 'write log']) expect(log).toContain(name)
 })
 
 it('behavior 87: opening and reopening a piece URL selects that piece and its requested tab', async () => {

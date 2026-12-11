@@ -136,7 +136,7 @@ func (r *replay) rememberBackground(row transcriptRow) {
 	if row.Work != nil && row.Work.Background != 0 {
 		bg := row.Work.Background
 		r.backgroundIDs[bg] = 0
-		if row.Work.Exit != nil || row.Cut {
+		if row.Work.ended() || row.Cut {
 			delete(r.background, bg)
 		} else {
 			r.background[bg] = *row.Work

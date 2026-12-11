@@ -59,6 +59,7 @@ type commandFact struct {
 	Command string `json:"command"`
 	Exit    *int   `json:"exit_code"`
 	Stopped string `json:"stopped,omitempty"`
+	Error   string `json:"error,omitempty"` // why the worker could not fully report the command
 }
 
 func (r *run) findLocked(id string) *piece {

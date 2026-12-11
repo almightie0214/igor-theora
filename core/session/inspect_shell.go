@@ -16,6 +16,7 @@ type shellCommand struct {
 	Network     []string     `json:"network,omitempty"`
 	At          string       `json:"at"`
 	NotRun      string       `json:"not_run,omitempty"`
+	Error       string       `json:"error,omitempty"` // the worker failed around a command that returned an exit code or stop
 	Cut         bool         `json:"cut,omitzero"`
 	StopText    string       `json:"stop_text,omitempty"`
 	ID          int          `json:"id"`
@@ -68,14 +69,22 @@ func (c *shellCommand) result(row entry[json.RawMessage], item codex.Item, bg ui
 		c.addOutput(cmp.Or(item.Output, item.Text))
 		return
 	}
-	if bg == 0 && (f == nil || f.Exit == nil && f.Error != "") {
+	// A refused call never reached the worker.
+	if bg == 0 && f == nil {
 		first, _, _ := strings.Cut(item.Output, "\n")
 		c.NotRun = strings.TrimPrefix(first, "error: ")
 		c.addOutput(item.Output)
 		return
 	}
+	// Without an exit code the command may not have started or its end was
+	// lost; either way it has no result, and the output says why.
+	if f != nil && f.Exit == nil && f.Error != "" {
+		c.Cut = true
+		c.addOutput(cmp.Or(item.Output, item.Text))
+		return
+	}
 	if f != nil {
-		c.Exit, c.Stopped, c.StopText = f.Exit, f.Stopped, sandbox.StopText(f.Stopped)
+		c.Exit, c.Stopped, c.StopText, c.Error = f.Exit, f.Stopped, sandbox.StopText(f.Stopped), f.Fault()
 	}
 	c.collectOutput(item, row)
 }
@@ -115,9 +124,9 @@ func (c *shellCommand) collectOutput(item codex.Item, row entry[json.RawMessage]
 	}
 	stdout, stderr, _ := strings.Cut(out, "\nstderr:\n")
 	c.addOutput(stdout)
+	// The worker's error is shown on its own, not as the command's output.
 	if f != nil && f.Error != "" {
-		errText, _, _ := strings.Cut(f.Error, "\n")
-		stderr = strings.TrimSuffix(stderr, "\nerror: "+errText)
+		stderr = strings.TrimSuffix(stderr, "\nerror: "+f.Error)
 	}
 	c.addOutput(stderr)
 }

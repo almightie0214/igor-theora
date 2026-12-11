@@ -72,9 +72,12 @@ func TestConversationRestoresFilesWithoutGit(t *testing.T) {
 	testdir.Write(t, config, repoInitIdentity)
 	repo := filepath.Join(base, "plain-folder")
 	const contract = "Use the project draft.\r\nKeep the index ordered."
-	const draft, added = "README.md", "Main.java"
+	const draft, added, folder = "README.md", "Main.java", "notes"
 	testdir.Write(t, filepath.Join(repo, "AGENTS.md"), contract)
 	testdir.Write(t, filepath.Join(repo, draft), "before")
+	if err := os.Mkdir(filepath.Join(repo, folder), 0700); err != nil {
+		t.Fatal(err)
+	}
 
 	provider, reviewer := make(chatProvider), make(chatProvider)
 	model := testdir.ModelServer(t, testdir.ByModel(map[string]testdir.Answer{
@@ -101,8 +104,11 @@ func TestConversationRestoresFilesWithoutGit(t *testing.T) {
 	if !testdir.ContainsText(req.input, contract) {
 		t.Fatal("local project contract missing from assistant request")
 	}
+	// Writing over a folder fails by itself: it leaves the turn's file backups alone.
+	folderWrite := testdir.Call("write", "path", folder, "content", "not a file")
 	changes := []codex.Item{
 		testdir.Call("edit", "path", draft, "old", "before", "new", "revised"),
+		folderWrite,
 		testdir.Call("write", "path", draft, "content", "after"),
 		testdir.Call("write", "path", added, "content", "new file"),
 	}
@@ -111,8 +117,8 @@ func TestConversationRestoresFilesWithoutGit(t *testing.T) {
 	for _, change := range changes {
 		out := testdir.ToolOutput(result.input, change.CallID)
 		line, _, _ := strings.Cut(out, "\n")
-		if line != "ok" {
-			t.Fatalf("%s failed: %s", change.Name, out)
+		if failed := strings.HasPrefix(line, "error: "); failed != (change.CallID == folderWrite.CallID) || !failed && line != "ok" {
+			t.Fatalf("%s: %s", change.Name, out)
 		}
 	}
 	result.reply <- testdir.Text("Draft revised.")
