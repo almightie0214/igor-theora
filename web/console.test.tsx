@@ -313,6 +313,14 @@ function write(input: HTMLTextAreaElement, text: string) {
   input.dispatchEvent(new Event('input', {bubbles:true}))
 }
 
+function comment(row: Element, text: string) {
+  row.querySelector('button')!.click()
+  return element('.cbubble textarea').then(box => {
+    write(box as HTMLTextAreaElement, text)
+    box.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}))
+  })
+}
+
 it('답에 나온 파일:줄을 패널에서 열고, 변경 줄에 단 댓글을 칩으로 모았다가 다음 말과 함께 보낸다', async () => {
   await open(conversation({turns: [{seq: 1, at: stamp}], items: [
     {id: 1, kind: 'human', seq: 1, text: 'Rename the label.', recorded_at: stamp},
@@ -330,22 +338,31 @@ it('답에 나온 파일:줄을 패널에서 열고, 변경 줄에 단 댓글을
   const menu = await element('[role=menu][aria-label="패널 보기"]')
   expect([...menu.querySelectorAll('[role=menuitem]')].map(item => item.textContent)).toEqual(['변경', 'web/Panel.tsx'])
   reply('/api/conversations/spring/diff?turn=all', {from: 1, to: 0, files: [{path: 'web/Panel.tsx', added: 1, deleted: 1}]})
-  reply('/api/conversations/spring/diff?turn=all&file=web%2FPanel.tsx', {patch: '@@ -2,1 +2,1 @@\n-old\n+two\n', truncated: false})
+  reply('/api/conversations/spring/diff?turn=all&file=web%2FPanel.tsx', {patch: '@@ -2,1 +2,1 @@\n-  old\n+two\n', truncated: false})
   ;(await element('[role=menuitem]', '변경')).click()
   ;(await element('.dfile button', 'web/Panel.tsx')).click()
-  ;(await element('.code .l.a')).querySelector('button')!.click()
-  const box = await element('.cbubble textarea') as HTMLTextAreaElement
-  write(box, 'Say two.')
-  box.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}))
+  // The removed and the added line share number 2: the comment marks only the side it was made on.
+  await comment(await element('.code .l.a'), 'Say two.')
   const chip = await element('.cchip', 'web/Panel.tsx:2')
   expect(chip.textContent).toContain('Say two.')
-  const post = vi.fn((_req: RequestInit) => Response.json({ok: true}))
+  expect([...document.querySelectorAll('.code .l.hasc')].map(l => l.className)).toEqual(['l a  hasc'])
+  // A comment added while the words are on their way stays for the next words.
+  let arrive = () => {}
+  const post = vi.fn((_req: RequestInit) => new Promise<Response>(resolve => { arrive = () => resolve(Response.json({ok: true})) }))
   reply('/api/conversations/spring/messages', post)
   write(await element('textarea[aria-label="메시지"]') as HTMLTextAreaElement, 'Go on.')
   ;(await button('보내기')).click()
   await vi.waitFor(() => expect(post).toHaveBeenCalledOnce())
+  await comment(await element('.code .l.d'), 'Keep old.')
+  arrive()
   expect(JSON.parse(String(post.mock.calls[0][0].body))).toEqual({text: 'Go on.', images: [], later: false,
-    comments: [{path: 'web/Panel.tsx', line: 2, turn: 'all', quote: 'two', text: 'Say two.'}]})
+    comments: [{path: 'web/Panel.tsx', line: 2, turn: 'all', deleted: false, quote: 'two', text: 'Say two.'}]})
+  await vi.waitFor(() => expect([...document.querySelectorAll('.cchip')].map(c => c.textContent)).toEqual(['web/Panel.tsx:2 지운 줄· Keep old.']))
+  ;(await button('보내기')).click()
+  await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(2))
+  arrive()
+  expect(JSON.parse(String(post.mock.calls[1][0].body)).comments).toEqual(
+    [{path: 'web/Panel.tsx', line: 2, turn: 'all', deleted: true, quote: '  old', text: 'Keep old.'}])
   await vi.waitFor(() => expect(document.querySelector('.cchip')).toBeNull())
 })
 

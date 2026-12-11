@@ -160,7 +160,7 @@ func TestSRTConversationTurnBackups(t *testing.T) {
 	checkChanges(t, c.testConsole, c.path, strconv.Itoa(seq), seq, next, "note +1 -1")
 	checkChanges(t, c.testConsole, c.path, strconv.Itoa(next), next, 0, "extra +2 -0")
 	checkChanges(t, c.testConsole, c.path, "all", seq, 0, "extra +2 -0", "note +1 -1")
-	checkPatch(t, c.testConsole, c.path, strconv.Itoa(seq), "note", "@@ -1,1 +1,1 @@\n-before\n+after\n")
+	checkPatch(t, c.testConsole, c.path, strconv.Itoa(seq), "note", "@@ -1,1 +1,1 @@\n-before\n\\ No newline at end of file\n+after\n\\ No newline at end of file\n")
 	c.stop()
 	console := startConsole(t, c.home, c.profile, "")
 	id := filepath.Base(c.path)

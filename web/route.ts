@@ -13,7 +13,7 @@ export function readRoute(path = location.pathname, search = location.search, st
   const query = new URLSearchParams(search)
   const view = (conversation && match?.[6] || '') as PanelView | ''
   return {conversation, id, piece, settings: isSection(section) ? section : undefined, view,
-    file: view ? query.get('path') || '' : '', line: Number(query.get('line')) || 0, turn: query.get('turn') || 'all',
+    file: view ? query.get('path') || '' : '', line: Number(query.get('line')) || 0, old: query.get('old') === '1', turn: query.get('turn') || 'all',
     inbox: path === '/inbox' || path === '/inbox/', tab: match?.[3] || match?.[5] || (piece ? 'log' : 'progress'),
     session: query.get('session'), panel: state?.panel as boolean | undefined, card: state?.card as string | undefined}
 }

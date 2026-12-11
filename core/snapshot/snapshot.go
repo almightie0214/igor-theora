@@ -26,6 +26,8 @@ type inventory struct {
 	dirs      []string // parents before children
 	protected []string // excluded or base-ignored roots pruned by the walk
 	remove    []string // non-directory entries to unlink during restore
+	// stamps, when set, carries blob IDs over from the previous scan of an unchanged file.
+	stamps *StatCache
 }
 
 func content(path, mode string) (io.ReadCloser, int64, error) {
@@ -47,18 +49,23 @@ func content(path, mode string) (io.ReadCloser, int64, error) {
 
 func (r *Repo) scan(ctx context.Context, restoring map[string]entry) (inventory, error) {
 	inv := inventory{files: make(map[string]entry)}
-	files, types, err := r.walk(ctx, &inv)
+	err := r.scanInto(ctx, &inv, restoring) // before reading inv: the scan appends to its slices
+	return inv, err
+}
+
+func (r *Repo) scanInto(ctx context.Context, inv *inventory, restoring map[string]entry) error {
+	files, types, err := r.walk(ctx, inv)
 	if err != nil {
-		return inv, err
+		return err
 	}
 	skip, err := r.ignored(ctx, files, false)
 	if err != nil {
-		return inv, err
+		return err
 	}
 	buf := make([]byte, 64<<10)
 	for _, name := range inv.keep(files, skip) {
 		if err := ctx.Err(); err != nil {
-			return inv, err
+			return err
 		}
 		if _, keep := restoring[name]; restoring != nil && !keep {
 			// Unlink extra entries without opening them, including FIFOs and sockets.
@@ -66,10 +73,10 @@ func (r *Repo) scan(ctx context.Context, restoring map[string]entry) (inventory,
 			continue
 		}
 		if err := inv.scanFile(filepath.Join(r.work, filepath.FromSlash(name)), name, types[name], restoring != nil, buf); err != nil {
-			return inv, err
+			return err
 		}
 	}
-	return inv, nil
+	return nil
 }
 
 // walk reads the work directory one depth at a time, so the new directories of
@@ -142,6 +149,10 @@ func (inv *inventory) scanFile(path, name string, d fs.DirEntry, restoring bool,
 	case info.Mode().Perm()&0100 != 0:
 		mode = "100755"
 	}
+	if id, ok := inv.stamps.known(name, mode, info); ok {
+		inv.files[name] = entry{mode, id}
+		return nil
+	}
 	f, size, err := content(path, mode)
 	if err != nil {
 		return err
@@ -157,6 +168,7 @@ func (inv *inventory) scanFile(path, name string, d fs.DirEntry, restoring bool,
 		return fmt.Errorf("file changed during snapshot: %q", name)
 	}
 	inv.files[name] = entry{mode, hex.EncodeToString(h.Sum(nil))}
+	inv.stamps.record(name, mode, info, inv.files[name].oid)
 	return nil
 }
 

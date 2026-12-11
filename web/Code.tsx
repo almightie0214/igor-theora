@@ -1,9 +1,12 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from './icons'
 
-/** A comment on one line of the file or change view, sent ahead of the next words. turn is '' in the file view. */
-export interface LineComment { path: string; line: number; turn: string; quote: string; text: string }
-export const commentKey = (c: {path: string; line: number; turn: string}) => c.turn + '\n' + c.path + '\n' + c.line
+/** A comment on one line of the file or change view, sent ahead of the next words. turn is '' in the file view;
+ * deleted marks a line the change removed, numbered as it was before the change. */
+export interface LineComment { path: string; line: number; turn: string; deleted?: boolean; quote: string; text: string }
+/** The line a comment or a link points at: its number on one side of a change. */
+export interface LineHit { line: number; deleted?: boolean }
+export const commentKey = (c: {path: string; line: number; turn: string; deleted?: boolean}) => [c.turn, c.path, c.line, c.deleted ? 'd' : ''].join('\n')
 export type AddComment = (comment: LineComment) => void
 
 /** One shown line: n is the line number a comment refers to; kind a/d marks added and deleted lines, h a hunk header. */
@@ -28,14 +31,15 @@ function highlight(text: string): ReactNode[] {
 const signs = {'': ' ', a: '+', d: '−', h: ''}
 
 export function CodeLines({path, turn, lines, hit, commented, add, label}: {
-  path: string; turn: string; lines: CodeLine[]; hit: number; commented: Set<string>; add: AddComment; label: string
+  path: string; turn: string; lines: CodeLine[]; hit?: LineHit; commented: Set<string>; add: AddComment; label: string
 }) {
+  const at = (l: CodeLine) => ({path, turn, line: l.n, deleted: l.kind === 'd'})
   const box = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState<{line: CodeLine; top: number}>()
   const [text, setText] = useState('')
   useLayoutEffect(() => {
     // Scroll the panel body only: scrollIntoView would also move the page and the phone sheet.
-    const row = hit ? box.current?.querySelector<HTMLElement>('.l.hit') : null
+    const row = hit?.line ? box.current?.querySelector<HTMLElement>('.l.hit') : null
     const body = row?.closest<HTMLElement>('.pbody')
     if (row && body) body.scrollTop = row.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - body.clientHeight / 2
   }, [hit, lines])
@@ -45,13 +49,13 @@ export function CodeLines({path, turn, lines, hit, commented, add, label}: {
     setText('')
   }
   function save() {
-    if (open && text.trim()) add({path, line: open.line.n, turn, quote: open.line.text, text: text.trim()})
+    if (open && text.trim()) add({...at(open.line), quote: open.line.text, text: text.trim()})
     setOpen(undefined)
   }
   return <>
     <div className="code" role="region" aria-label={label} ref={box}><div className="rows">{lines.map((l, i) => l.kind === 'h'
       ? <div className="h" key={i}>{l.text}</div>
-      : <div key={i} className={['l', l.kind, l.n === hit ? 'hit' : '', commented.has(commentKey({path, line: l.n, turn})) ? 'hasc' : ''].join(' ')}>
+      : <div key={i} className={['l', l.kind, l.n === hit?.line && (l.kind === 'd') === !!hit.deleted ? 'hit' : '', commented.has(commentKey(at(l))) ? 'hasc' : ''].join(' ')}>
         <button className="cadd" title="이 줄에 댓글" aria-label={path + ' ' + l.n + '줄에 댓글'} onClick={e => start(l, e.currentTarget.parentElement!)}><Icon name="plus"/></button>
         <span className="n">{l.n}</span><span>{signs[l.kind]}</span><span>{highlight(l.text)}</span></div>)}</div></div>
     {open && <div className="cbubble" style={{top: open.top}} role="group" aria-label={path + ':' + open.line.n + ' 댓글'}>

@@ -38,8 +38,7 @@ function WaitingWord({word,conversation,refresh,fail}: {word: Waiting; conversat
     <IconButton name="undo" label="거두기" disabled={busy} onClick={() => void change('withdrawn')}/></div>
 }
 // What a comment chip says, and the form the next words carry it in (the server writes the same).
-const commentLine = (c: LineComment) => c.path+':'+c.line
-const commentForm = (c: LineComment) => '[댓글] '+commentLine(c)+(c.turn === 'all' ? ' (변경 대화 전체)' : c.turn ? ' (변경 턴 '+c.turn+')' : '')+'\n> '+c.quote.trim()+'\n'+c.text
+const commentLine = (c: LineComment) => c.path+':'+c.line+(c.deleted ? ' 지운 줄' : '')
 export function Composer({view,cli,project,projects,selectRepo,navigate,refresh,version,listVersion,comments=[],setComments,openComment}: {
   view?: View; cli?: Task; comments?: LineComment[]; setComments: (change: (list: LineComment[]) => LineComment[]) => void; openComment: (c: LineComment) => void; version:number; listVersion:number; project: string; selectRepo: (repo:string) => void; projects: Project[]; navigate: (path: string) => void; refresh: () => void
 }) {
@@ -82,7 +81,8 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh,
         const c = await request<Conversation>('/api/conversations',{repo,task:cli?.id || '',mode,model,...word})
         if (alive.current) navigate(cli ? taskPath(cli.id,c.id) : conversationPath(c.id))
       }
-      setText(''); setImages([]); if (view) setComments(() => []); refresh()
+      // Comments added while the words were on their way stay for the next ones.
+      setText(''); setImages([]); if (view) setComments(list => list.filter(c => !comments.includes(c))); refresh()
     } catch (err) {setError(errorText(err))}
     finally {setBusy(false)}
   }
@@ -109,7 +109,7 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh,
     {view.waiting.map(w => <div role="listitem" key={w.seq}><WaitingWord word={w} conversation={view.id} refresh={refresh} fail={setError}/></div>)}</div>}
     <div className="cbox" onDragOver={e => e.preventDefault()} onDrop={e => {e.preventDefault(); if (!busy) void attachments(Array.from(e.dataTransfer.files))}}>
     {!!comments.length && <div className="cchips">{comments.map((c,i) => <span className="cchip" key={i}>
-      <button className="go" title={commentForm(c)} onClick={() => openComment(c)}><code>{commentLine(c)}</code><span>· {c.text}</span></button>
+      <button className="go" title={c.quote.trim()+'\n'+c.text} onClick={() => openComment(c)}><code>{commentLine(c)}</code><span>· {c.text}</span></button>
       <IconButton name="close" label="댓글 빼기" disabled={busy} onClick={() => setComments(list => list.filter((_,j) => j !== i))}/></span>)}</div>}
     {!!images.length && <ImageViewer images={images} remove={i => {if (!busy) setImages(images.filter((_,j) => j !== i))}}/>}
     <textarea aria-label="메시지" disabled={busy} placeholder={view || cli ? '메시지 · Task에 전할 말도 여기에' : '설계, 질문, Task 등록'}

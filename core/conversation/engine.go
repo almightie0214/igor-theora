@@ -54,6 +54,9 @@ type Engine struct {
 	heads                   map[string]string
 	boxMu                   sync.Mutex
 	boxes                   map[string]int // open conversation sandboxes per repository
+	// stats keeps one *snapshot.StatCache per project for the change view's work tree
+	// scans; it lives with the engine and holds a size, time and ID per file.
+	stats sync.Map
 }
 type live struct {
 	turnSeq      int

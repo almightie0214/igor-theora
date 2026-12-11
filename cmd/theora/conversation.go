@@ -80,8 +80,8 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 		"GET /api/folders":                  a.folders,
 		"POST /api/conversations":           a.createConversation,
 		"GET /api/conversations/{id}":       a.open(a.conversationView),
-		"GET /api/conversations/{id}/diff":  a.open(a.conversationDiff),
-		"GET /api/conversations/{id}/file": a.open(func(r *http.Request) (any, error) {
+		"GET /api/conversations/{id}/diff":  a.look(a.conversationDiff),
+		"GET /api/conversations/{id}/file": a.look(func(r *http.Request) (any, error) {
 			f, err := a.conversations.File(r.PathValue("id"), r.URL.Query().Get("path"))
 			return f, clientError(err)
 		}),
@@ -149,11 +149,33 @@ func (a *consoleAPI) createConversation(r *http.Request) (any, error) {
 
 // lineComment is a comment the person left on one line of the file or change view.
 type lineComment struct {
-	Path  string `json:"path"`
-	Line  int    `json:"line"`
-	Turn  string `json:"turn"` // set for the change view: a turn number or "all"
-	Quote string `json:"quote"`
-	Text  string `json:"text"`
+	Path string `json:"path"`
+	Line int    `json:"line"`
+	Turn string `json:"turn"` // set for the change view: a turn number or "all"
+	// Deleted marks a line the change removed; Line is then its number before the change.
+	Deleted bool   `json:"deleted"`
+	Quote   string `json:"quote"`
+	Text    string `json:"text"`
+}
+
+// String is the comment as the assistant reads it, the one place its form is written.
+func (c lineComment) String() string {
+	var where []string
+	switch c.Turn {
+	case "":
+	case "all":
+		where = append(where, "변경 대화 전체")
+	default:
+		where = append(where, "변경 턴 "+c.Turn)
+	}
+	if c.Deleted {
+		where = append(where, "지운 줄")
+	}
+	head := fmt.Sprintf("[댓글] %s:%d", c.Path, c.Line)
+	if len(where) > 0 {
+		head += " (" + strings.Join(where, ", ") + ")"
+	}
+	return head + "\n> " + strings.TrimRight(c.Quote, "\r\n") + "\n" + strings.TrimSpace(c.Text)
 }
 
 func (a *consoleAPI) sendWord(r *http.Request) (any, error) {
@@ -171,15 +193,7 @@ func (a *consoleAPI) sendWord(r *http.Request) (any, error) {
 		if c.Path == "" || c.Line < 1 || strings.TrimSpace(c.Text) == "" {
 			return nil, &apiError{400, "댓글에는 파일, 줄, 내용이 필요함"}
 		}
-		head := fmt.Sprintf("[댓글] %s:%d", c.Path, c.Line)
-		switch c.Turn {
-		case "":
-		case "all":
-			head += " (변경 대화 전체)"
-		default:
-			head += " (변경 턴 " + c.Turn + ")"
-		}
-		blocks = append(blocks, head+"\n> "+strings.TrimSpace(c.Quote)+"\n"+strings.TrimSpace(c.Text))
+		blocks = append(blocks, c.String())
 	}
 	if strings.TrimSpace(b.Text) != "" {
 		blocks = append(blocks, b.Text)

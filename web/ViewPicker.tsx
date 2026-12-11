@@ -1,7 +1,8 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import type { Task } from './api'
 import { taskDot } from './conversation'
 import { Icon } from './icons'
+import { useMenu } from './menu'
 
 /** What the panel can show for this conversation. key: changes, todos, task:<id> or file:<path>. */
 export interface PanelChoice { key: string; label: ReactNode; name: string }
@@ -21,26 +22,10 @@ export function panelChoices(changed: boolean, todos: boolean, tasks: Task[], fi
 }
 
 export function ViewPicker({current, groups, choose}: {current: PanelChoice; groups: PanelChoice[][]; choose: (key: string) => void}) {
-  const [show, setShow] = useState(false)
-  const box = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!show) return
-    box.current?.querySelector<HTMLElement>('[role=menuitem][aria-current=true], [role=menuitem]')?.focus()
-    const outside = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setShow(false) }
-    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') setShow(false) }
-    document.addEventListener('pointerdown', outside); document.addEventListener('keydown', escape)
-    return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape) }
-  }, [show])
-  function move(e: React.KeyboardEvent) {
-    const step = {ArrowDown: 1, ArrowUp: -1}[e.key]
-    if (!step) return
-    e.preventDefault()
-    const items = [...box.current!.querySelectorAll<HTMLElement>('[role=menuitem]')]
-    items[(items.indexOf(document.activeElement as HTMLElement) + step + items.length) % items.length]?.focus()
-  }
-  return <div className="task-picker" ref={box}>
+  const {show, setShow, box, onKeyDown} = useMenu()
+  return <div className="task-picker" ref={box} onKeyDown={onKeyDown}>
     <button className="tpick" aria-haspopup="menu" aria-expanded={show} title="보기 고르기" aria-label={'보기 고르기: ' + current.name} onClick={() => setShow(!show)}>{current.label}</button>
-    {show && <div className="menu on card view-menu" role="menu" aria-label="패널 보기" onKeyDown={move}>{groups.map((group, i) => <Fragment key={i}>
+    {show && <div className="menu on card view-menu" role="menu" aria-label="패널 보기">{groups.map((group, i) => <Fragment key={i}>
       {i > 0 && <hr/>}
       {group.map(c => <button key={c.key} role="menuitem" aria-current={c.key === current.key || undefined}
         onClick={() => { setShow(false); if (c.key !== current.key) choose(c.key) }}>{c.label}</button>)}</Fragment>)}</div>}

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
@@ -26,19 +27,38 @@ type archivedEntry struct {
 	ArchivedAt string `json:"archived_at"`
 }
 
-// Wait only for operations on the same item. The entry lives as long as its owner.
-func (a *consoleAPI) lockItem(id string) func() {
+// itemLock orders the operations on one conversation or Task: reads that only look
+// share it, everything that writes or moves the item holds it alone.
+type itemLock struct {
+	sync.RWMutex
+	users int // holders and waiters; the entry goes when the last one leaves
+}
+
+// Wait only for operations on the same item. The entry lives as long as its users.
+func (a *consoleAPI) lockItem(id string) func() { return a.holdItem(id, false) }
+
+func (a *consoleAPI) holdItem(id string, shared bool) func() {
 	a.mu.Lock()
-	for a.retaining[id] != nil {
-		done := a.retaining[id]
-		a.mu.Unlock()
-		<-done
-		a.mu.Lock()
+	l := a.retaining[id]
+	if l == nil {
+		l = &itemLock{}
+		a.retaining[id] = l
 	}
-	done := make(chan struct{})
-	a.retaining[id] = done
+	l.users++
 	a.mu.Unlock()
-	return func() { a.mu.Lock(); delete(a.retaining, id); close(done); a.mu.Unlock() }
+	lock, unlock := l.Lock, l.Unlock
+	if shared {
+		lock, unlock = l.RLock, l.RUnlock
+	}
+	lock()
+	return func() {
+		unlock()
+		a.mu.Lock()
+		if l.users--; l.users == 0 {
+			delete(a.retaining, id)
+		}
+		a.mu.Unlock()
+	}
 }
 
 func (a *consoleAPI) archives(r *http.Request) (any, error) {
@@ -116,6 +136,26 @@ func (a *consoleAPI) openItem(r *http.Request) error {
 	}
 	a.settingsChanged()
 	return nil
+}
+
+// look serves a read of a live item's files beside other reads. An archived item is
+// not restored for it: opening the conversation does that first.
+func (a *consoleAPI) look(fn endpoint) endpoint {
+	return func(r *http.Request) (any, error) {
+		unlock := a.holdItem(r.PathValue("id"), true)
+		defer unlock()
+		item, err := a.db.ArchiveItem(r.PathValue("id"))
+		if err != nil {
+			return nil, err
+		}
+		if archiveKind(item.ID) == "task" {
+			return nil, sql.ErrNoRows
+		}
+		if item.ArchivedAt != "" {
+			return nil, &apiError{409, "보관된 항목"}
+		}
+		return fn(r)
+	}
 }
 func (a *consoleAPI) open(fn endpoint) endpoint {
 	return func(r *http.Request) (any, error) {

@@ -30,3 +30,6 @@ func OpenLocal(source *os.File, name string, directory bool) (*os.File, error) {
 	}
 	return os.NewFile(uintptr(handle), filepath.Join(source.Name(), name)), nil
 }
+
+// nonBlocking has no Windows counterpart: device paths are refused by their text.
+const nonBlocking = 0

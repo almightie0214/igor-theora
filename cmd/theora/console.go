@@ -39,7 +39,7 @@ type consoleAPI struct {
 	client                        *http.Client
 	judgeProblems                 judge.Problems
 	providerClient                *http.Client
-	retaining                     map[string]chan struct{}
+	retaining                     map[string]*itemLock
 	archivePolicyMu               sync.Mutex
 	startCleanupErr, retentionErr error
 	rolesMu                       sync.Mutex
@@ -128,7 +128,7 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 		return nil, "", nil, err
 	}
 	api.startCleanupErr = swept
-	api.retaining = make(map[string]chan struct{})
+	api.retaining = make(map[string]*itemLock)
 	api.catalogJobs = make(map[string]*catalogJob)
 	api.catalogProblems = make(map[string]catalogProblem)
 	api.wg.Go(func() {

@@ -9,31 +9,31 @@ import (
 const (
 	diffContext = 3
 	patchLimit  = 256 << 10
-	// ponytail: Myers stops at this many edits and the rest of the file reads as replaced;
-	// a linear-space Myers would keep big rewrites minimal if they come up.
-	maxEdits = 1000
+	noNewline   = "\\ No newline at end of file\n"
 )
 
 type lineOp struct {
-	kind byte // ' ', '-' or '+'
-	text string
+	kind byte   // ' ', '-' or '+'
+	text string // the line with its newline; the last line of a file may have none
 }
 
 func diffLines(data []byte) []string {
-	s := string(data)
-	if s == "" {
-		return nil
+	var lines []string
+	for s := string(data); s != ""; {
+		n := strings.IndexByte(s, '\n') + 1
+		if n == 0 {
+			n = len(s)
+		}
+		lines, s = append(lines, s[:n]), s[n:]
 	}
-	return strings.Split(strings.TrimSuffix(s, "\n"), "\n")
+	return lines
 }
 
 func isBinary(data []byte) bool { return bytes.IndexByte(data[:min(len(data), 8000)], 0) >= 0 }
 
-// lineDiff compares two versions of a file. A binary file has no line counts or patch.
-func lineDiff(before, after []byte) (added, deleted int, patch string, truncated, binary bool) {
-	if isBinary(before) || isBinary(after) {
-		return 0, 0, "", false, true
-	}
+// lineDiff counts the lines two texts add and delete, and with patch set writes the
+// unified hunks. A missing final newline is a change of its own, as in Git.
+func lineDiff(before, after []byte, patch bool) (added, deleted int, text string, truncated bool) {
 	ops := editScript(diffLines(before), diffLines(after))
 	for _, op := range ops {
 		switch op.kind {
@@ -43,102 +43,177 @@ func lineDiff(before, after []byte) (added, deleted int, patch string, truncated
 			deleted++
 		}
 	}
-	patch, truncated = hunks(ops)
-	return added, deleted, patch, truncated, false
+	if patch {
+		text, truncated = hunks(ops)
+	}
+	return added, deleted, text, truncated
 }
 
+// editScript is a shortest edit script. Lines that appear on one side only can never
+// match, so they are set aside before the search and put back as edits afterwards;
+// a rewritten file then costs no search at all.
 func editScript(a, b []string) []lineOp {
-	head := 0
-	for head < len(a) && head < len(b) && a[head] == b[head] {
-		head++
-	}
-	tail := 0
-	for tail < len(a)-head && tail < len(b)-head && a[len(a)-1-tail] == b[len(b)-1-tail] {
-		tail++
-	}
-	var ops []lineOp
-	for _, s := range a[:head] {
-		ops = append(ops, lineOp{' ', s})
-	}
-	ops = append(ops, myers(a[head:len(a)-tail], b[head:len(b)-tail])...)
-	for _, s := range a[len(a)-tail:] {
-		ops = append(ops, lineOp{' ', s})
-	}
-	return ops
-}
-
-// myers is the O((N+M)D) shortest edit script, keeping each step's frontier to walk back.
-func myers(a, b []string) []lineOp {
-	n, m := len(a), len(b)
-	limit := min(n+m, maxEdits)
-	off := limit + 1
-	v := make([]int, 2*limit+3)
-	var trace [][]int
-	for d := 0; d <= limit; d++ {
-		for k := -d; k <= d; k += 2 {
-			var x int
-			if k == -d || k != d && v[off+k-1] < v[off+k+1] {
-				x = v[off+k+1]
-			} else {
-				x = v[off+k-1] + 1
-			}
-			y := x - k
-			for x < n && y < m && a[x] == b[y] {
-				x, y = x+1, y+1
-			}
-			v[off+k] = x
-			if x >= n && y >= m {
-				trace = append(trace, append([]int(nil), v[off-d:off+d+1]...))
-				return backtrack(a, b, trace)
-			}
-		}
-		trace = append(trace, append([]int(nil), v[off-d:off+d+1]...))
-	}
-	ops := make([]lineOp, 0, n+m)
+	inA, inB := make(map[string]bool, len(a)), make(map[string]bool, len(b))
 	for _, s := range a {
-		ops = append(ops, lineOp{'-', s})
+		inA[s] = true
 	}
 	for _, s := range b {
-		ops = append(ops, lineOp{'+', s})
+		inB[s] = true
+	}
+	var ka, kb []int // the indexes of lines kept for the search
+	for i, s := range a {
+		if inB[s] {
+			ka = append(ka, i)
+		}
+	}
+	for i, s := range b {
+		if inA[s] {
+			kb = append(kb, i)
+		}
+	}
+	sa, sb := make([]string, len(ka)), make([]string, len(kb))
+	for n, i := range ka {
+		sa[n] = a[i]
+	}
+	for n, i := range kb {
+		sb[n] = b[i]
+	}
+	ops := make([]lineOp, 0, len(a)+len(b))
+	pa, pb := 0, 0
+	flush := func(toA, toB int) {
+		for ; pa < toA; pa++ {
+			ops = append(ops, lineOp{'-', a[pa]})
+		}
+		for ; pb < toB; pb++ {
+			ops = append(ops, lineOp{'+', b[pb]})
+		}
+	}
+	ia, ib := 0, 0
+	for _, op := range diffRange(sa, sb, nil) {
+		switch op.kind {
+		case ' ':
+			flush(ka[ia], kb[ib])
+			ops = append(ops, lineOp{' ', a[pa]})
+			pa, pb, ia, ib = pa+1, pb+1, ia+1, ib+1
+		case '-':
+			flush(ka[ia], pb)
+			ops = append(ops, lineOp{'-', a[pa]})
+			pa, ia = pa+1, ia+1
+		case '+':
+			flush(pa, kb[ib])
+			ops = append(ops, lineOp{'+', b[pb]})
+			pb, ib = pb+1, ib+1
+		}
+	}
+	flush(len(a), len(b))
+	return ops
+}
+
+// diffRange appends the shortest edit script from a to b. It splits at the middle
+// snake of Myers' linear-space refinement, so memory stays O(N+M) for any edit count.
+func diffRange(a, b []string, ops []lineOp) []lineOp {
+	head := 0
+	for head < len(a) && head < len(b) && a[head] == b[head] {
+		ops = append(ops, lineOp{' ', a[head]})
+		head++
+	}
+	a, b = a[head:], b[head:]
+	tail := 0
+	for tail < len(a) && tail < len(b) && a[len(a)-1-tail] == b[len(b)-1-tail] {
+		tail++
+	}
+	common := a[len(a)-tail:]
+	a, b = a[:len(a)-tail], b[:len(b)-tail]
+	switch {
+	case len(a) == 0:
+		for _, s := range b {
+			ops = append(ops, lineOp{'+', s})
+		}
+	case len(b) == 0:
+		for _, s := range a {
+			ops = append(ops, lineOp{'-', s})
+		}
+	default:
+		x, y, u, v := middleSnake(a, b)
+		ops = diffRange(a[:x], b[:y], ops)
+		for _, s := range a[x:u] {
+			ops = append(ops, lineOp{' ', s})
+		}
+		ops = diffRange(a[u:], b[v:], ops)
+	}
+	for _, s := range common {
+		ops = append(ops, lineOp{' ', s})
 	}
 	return ops
 }
 
-func backtrack(a, b []string, trace [][]int) []lineOp {
-	x, y := len(a), len(b)
-	var rev []lineOp
-	for d := len(trace) - 1; d > 0; d-- {
-		prev := trace[d-1]
-		at := func(k int) int { return prev[k+d-1] }
-		k := x - y
-		var pk int
-		if k == -d || k != d && at(k-1) < at(k+1) {
-			pk = k + 1
-		} else {
-			pk = k - 1
+// middleSnake runs the forward and reverse searches until they overlap and returns
+// the snake (x,y)→(u,v) that lies on a shortest edit path. a and b are not empty
+// and differ in their first and last lines.
+func middleSnake(a, b []string) (x, y, u, v int) {
+	limit := (len(a) + len(b) + 1) / 2
+	s := snakeSearch{a: a, b: b, delta: len(a) - len(b), off: limit + 1, fwd: make([]int, 2*limit+3), rev: make([]int, 2*limit+3)}
+	for d := 0; d <= limit; d++ {
+		if x, y, u, v, ok := s.forward(d); ok {
+			return x, y, u, v
 		}
-		px := at(pk)
-		py := px - pk
-		for x > px && y > py {
-			x, y = x-1, y-1
-			rev = append(rev, lineOp{' ', a[x]})
-		}
-		if pk == k+1 {
-			y--
-			rev = append(rev, lineOp{'+', b[y]})
-		} else {
-			x--
-			rev = append(rev, lineOp{'-', a[x]})
+		if x, y, u, v, ok := s.reverse(d); ok {
+			return x, y, u, v
 		}
 	}
-	for x > 0 {
-		x--
-		rev = append(rev, lineOp{' ', a[x]})
+	panic("middleSnake: no overlap") // unreachable: the searches meet by d = ⌈(n+m)/2⌉
+}
+
+// snakeSearch holds the furthest x reached on each diagonal: fwd from the start,
+// rev from the end (counted backwards).
+type snakeSearch struct {
+	a, b       []string
+	delta, off int
+	fwd, rev   []int
+}
+
+// forward runs round d of the forward search; with an odd delta it can meet the reverse one.
+func (s *snakeSearch) forward(d int) (x, y, u, v int, ok bool) {
+	n, m := len(s.a), len(s.b)
+	for k := -d; k <= d; k += 2 {
+		u := next(s.fwd, s.off, k, d)
+		x, y := u, u-k
+		v := y
+		for u < n && v < m && s.a[u] == s.b[v] {
+			u, v = u+1, v+1
+		}
+		s.fwd[s.off+k] = u
+		if r := s.delta - k; s.delta&1 != 0 && r >= -(d-1) && r <= d-1 && u+s.rev[s.off+r] >= n {
+			return x, y, u, v, true
+		}
 	}
-	for i, j := 0, len(rev)-1; i < j; i, j = i+1, j-1 {
-		rev[i], rev[j] = rev[j], rev[i]
+	return 0, 0, 0, 0, false
+}
+
+// reverse runs round d of the reverse search; with an even delta it can meet the forward one.
+func (s *snakeSearch) reverse(d int) (x, y, u, v int, ok bool) {
+	n, m := len(s.a), len(s.b)
+	for k := -d; k <= d; k += 2 {
+		x := next(s.rev, s.off, k, d)
+		y := x - k
+		sx, sy := x, y
+		for x < n && y < m && s.a[n-1-x] == s.b[m-1-y] {
+			x, y = x+1, y+1
+		}
+		s.rev[s.off+k] = x
+		if f := s.delta - k; s.delta&1 == 0 && f >= -d && f <= d && x+s.fwd[s.off+f] >= n {
+			return n - x, m - y, n - sx, m - sy, true
+		}
 	}
-	return rev
+	return 0, 0, 0, 0, false
+}
+
+// next steps onto diagonal k from the better neighbour of the previous round.
+func next(v []int, off, k, d int) int {
+	if k == -d || k != d && v[off+k-1] < v[off+k+1] {
+		return v[off+k+1]
+	}
+	return v[off+k-1] + 1
 }
 
 // hunks writes the edit script as unified diff hunks.
@@ -178,7 +253,10 @@ func hunks(ops []lineOp) (string, bool) {
 		}
 		fmt.Fprintf(&out, "@@ -%d,%d +%d,%d @@\n", oldStart, oldCount, newStart, newCount)
 		for _, op := range ops[start:end] {
-			line := string(op.kind) + op.text + "\n"
+			line := string(op.kind) + op.text
+			if !strings.HasSuffix(line, "\n") {
+				line += "\n" + noNewline
+			}
 			if out.Len()+len(line) > patchLimit {
 				return out.String(), true
 			}

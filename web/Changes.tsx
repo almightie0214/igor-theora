@@ -1,12 +1,13 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { conversationEndpoint, taskEndpoint } from './api'
-import { CodeLines, type AddComment, type CodeLine } from './Code'
+import { CodeLines, type AddComment, type CodeLine, type LineHit } from './Code'
 import { CopyButton, Icon, IconButton } from './icons'
 import { rowTime, timeOf } from './detail'
 import { useRead } from './useRead'
 import type { TurnStart } from './conversation'
+import { useMenu } from './menu'
 
-type Counts = { at?: string; path: string; added: number | null; deleted: number | null }
+type Counts = { at?: string; path: string; added: number | null; deleted: number | null; large?: boolean }
 type Comparison = { base: string; end: string; files: Counts[] }
 type Patch = { patch: string; truncated: boolean }
 
@@ -65,7 +66,7 @@ function Files({ files, summary, open: initial = '', patch, actions }: {
       return <Fragment key={f.path}><div className="dfile"><button aria-expanded={open} title={f.path}
         onClick={() => setFile(open ? '' : f.path)}><Icon name={open ? 'down' : 'chev'}/><span className="p">{f.path}</span>
         {f.at && <time dateTime={f.at} title={f.at}>{rowTime(f.at)}</time>}
-        {f.added === null ? <span className="dim">이진</span> : <><span className="plus">+{f.added}</span><span className="minus">−{f.deleted}</span></>}</button>
+        {f.large ? <span className="dim">2MB 넘음</span> : f.added === null ? <span className="dim">이진</span> : <><span className="plus">+{f.added}</span><span className="minus">−{f.deleted}</span></>}</button>
         {actions(f.path, open)}</div>
         {open && patch(f.path)}</Fragment>
     })}
@@ -86,7 +87,7 @@ export function Changes({ task, piece, version }: { task: string; piece: string;
 type TurnChanges = { from: number; to: number; files?: Counts[] }
 
 function ConversationPatch({ path, file, turn, version, hit, commented, add }: {
-  path: string; file: string; turn: string; version: string; hit: number; commented: Set<string>; add: AddComment
+  path: string; file: string; turn: string; version: string; hit?: LineHit; commented: Set<string>; add: AddComment
 }) {
   const read = useRead<Patch>(path + '&' + new URLSearchParams({file}), version)
   const lines = useMemo(() => read?.data?.patch ? patchLines(read.data.patch) : [], [read?.data?.patch])
@@ -96,36 +97,28 @@ function ConversationPatch({ path, file, turn, version, hit, commented, add }: {
 }
 
 /** What this conversation changed: one turn (its start → the next turn's start) or the whole conversation (first turn's start → now). */
-export function ConversationChanges({ conversation, turns, turn, file, line, version, choose, openFile, commented, add }: {
-  conversation: string; turns: TurnStart[]; turn: string; file: string; line: number; version: string
+export function ConversationChanges({ conversation, turns, turn, file, hit, version, choose, openFile, commented, add }: {
+  conversation: string; turns: TurnStart[]; turn: string; file: string; hit?: LineHit; version: string
   choose: (turn: string) => void; openFile: (path: string) => void; commented: Set<string>; add: AddComment
 }) {
   const path = conversationEndpoint(conversation) + '/diff?' + new URLSearchParams({turn})
   const read = useRead<TurnChanges>(path, version)
   const diff = read?.data
-  const [menu, setMenu] = useState(false)
-  const picker = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!menu) return
-    const outside = (e: PointerEvent) => { if (!picker.current?.contains(e.target as Node)) setMenu(false) }
-    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(false) }
-    document.addEventListener('pointerdown', outside); document.addEventListener('keydown', escape)
-    return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape) }
-  }, [menu])
+  const {show: menu, setShow: setMenu, box: picker, onKeyDown} = useMenu()
   const name = (t: string | number) => t === 'all' ? '대화 전체' : '턴 ' + t
   const span = !diff ? '' : turn === 'all' ? '첫 턴 시작 전 → 지금' : name(diff.from) + ' 시작 전 → ' + (diff.to ? name(diff.to) + ' 시작 전' : '지금')
   return <>
-    <div className="subbar" ref={picker}>
+    <div className="subbar" ref={picker} onKeyDown={onKeyDown}>
       <button className="qbtn" aria-haspopup="menu" aria-expanded={menu} title="턴 고르기" aria-label={'턴 고르기: ' + name(turn)} onClick={() => setMenu(!menu)}>{name(turn)}</button>
       {diff?.files && <span className="dim">{span}{totals(diff.files)}</span>}
-      {menu && <div className="menu on card turn-menu" role="menu">{[{seq: 'all', at: ''}, ...[...turns].reverse()].map(t =>
+      {menu && <div className="menu on card turn-menu" role="menu" aria-label="턴">{[{seq: 'all', at: ''}, ...[...turns].reverse()].map(t =>
         <button key={t.seq} role="menuitem" aria-current={String(t.seq) === turn || undefined} onClick={() => { setMenu(false); choose(String(t.seq)) }}>
           {name(t.seq)}{t.at && <span className="r">{timeOf(t.at)}</span>}</button>)}</div>}
     </div>
     <div className="pbody">
       {!read && <div className="dim" role="status">읽는 중…</div>}{read?.error && <div role="alert" className="interp">{read.error}</div>}
       {diff?.files && <Files key={turn} files={diff.files} open={file}
-        patch={f => <ConversationPatch path={path} file={f} turn={turn} version={version} hit={f === file ? line : 0} commented={commented} add={add}/>}
+        patch={f => <ConversationPatch path={path} file={f} turn={turn} version={version} hit={f === file ? hit : undefined} commented={commented} add={add}/>}
         actions={f => <IconButton name="file" label="파일 보기" className="ib-sm" onClick={() => openFile(f)}/>}/>}
     </div></>
 }

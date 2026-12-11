@@ -17,7 +17,7 @@ import { fileChoice, panelChoices, taskChoice, viewChoice, ViewPicker, type Pane
 import { FileView } from './FileView'
 import { ConversationChanges } from './Changes'
 import { commentKey, type LineComment } from './Code'
-import type { Conversation, View } from './conversation'
+import { writes, type Conversation, type View } from './conversation'
 import { readRoute, sections } from './route'
 import { errorText, loginMessage, needsLogin, onLoginRequired, type AccountList, type Project, type Task, conversationEndpoint, conversationPath, panelPath, request, taskPath, isRunning, taskEndpoint } from './api'
 import { theme, type Mode } from './theme'
@@ -213,7 +213,7 @@ function App() {
   }
   function openFile(path: string, line = 0) { navigate(panelPath(conv,'file',{path,line})) }
   function openComment(c: LineComment) {
-    if (c.turn) navigate(panelPath(conv,'changes',{turn:c.turn === 'all' ? '' : c.turn,path:c.path,line:c.line}))
+    if (c.turn) navigate(panelPath(conv,'changes',{turn:c.turn === 'all' ? '' : c.turn,path:c.path,line:c.line,old:c.deleted ? 1 : 0}))
     else openFile(c.path,c.line)
   }
   function togglePanel() {
@@ -330,12 +330,13 @@ function App() {
   const choices = panelChoices(!!view?.turns.length, !!view?.todos.length, chatTasks, opened[conv] || [])
   const picker = (current: PanelChoice) => <ViewPicker current={current} groups={choices} choose={chooseView}/>
   const head = (current: PanelChoice, extra?: ReactNode) => <header className="phead">{picker(current)}{extra}{closePanel}</header>
-  // A file or the changes follow the conversation's own events: a tool call that writes moves them.
-  const filesVersion = JSON.stringify([view?.items.at(-1)?.id, view?.status])
+  // A file or the changes are read again only when the conversation may have changed files:
+  // a tool call that can write, a turn ending, or the turn backups changing (a restore).
+  const filesVersion = JSON.stringify([view?.items.findLast(i => i.calls?.some(c => writes(c.name)))?.id, view?.status, view?.turns.length, view?.turns.at(-1)?.seq])
   const routePanel = route.view === 'file' ? <>{head(fileChoice(route.file), <CopyButton text={route.file} label="경로 복사"/>)}
       <FileView key={route.file} conversation={conv} path={route.file} line={route.line} version={filesVersion} commented={commented} add={addComment}/></> :
     route.view === 'changes' ? <>{head(viewChoice('changes'))}
-      <ConversationChanges conversation={conv} turns={view?.turns || []} turn={route.turn} file={route.file} line={route.line} version={filesVersion}
+      <ConversationChanges conversation={conv} turns={view?.turns || []} turn={route.turn} file={route.file} hit={{line: route.line, deleted: route.old}} version={filesVersion}
         choose={turn => navigate(panelPath(conv,'changes',{turn:turn === 'all' ? '' : turn}))} openFile={openFile} commented={commented} add={addComment}/></> :
     route.view === 'todos' || !route.id ? <>{head(viewChoice('todos'))}
       <Todos key={view?.id} id={view?.id || ''} items={view?.todos || []} refresh={refreshAll} jump={seq => navigate(conversationPath(route.conversation)+'#word-'+seq,{panel:false})}/></> :

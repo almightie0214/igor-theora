@@ -172,8 +172,10 @@ func commentAndCompare(s *chatSession, provider chatProvider, draft, added strin
 	// A line comment goes ahead of the words it was sent with, quoting its line.
 	const finish = "Finish the draft."
 	comment := map[string]any{"path": draft, "line": 1, "turn": strconv.Itoa(first), "quote": "after", "text": "Make it final."}
-	c.call("POST", path+"/messages", map[string]any{"text": finish, "comments": []any{comment}}, 200)
-	sent := fmt.Sprintf("[댓글] %s:1 (변경 턴 %d)\n> after\nMake it final.\n\n%s", draft, first, finish)
+	// A removed line keeps its number from before the change and its indentation.
+	removed := map[string]any{"path": draft, "line": 1, "turn": "all", "deleted": true, "quote": "  before\n", "text": " Keep its tone. "}
+	c.call("POST", path+"/messages", map[string]any{"text": finish, "comments": []any{comment, removed}}, 200)
+	sent := fmt.Sprintf("[댓글] %s:1 (변경 턴 %d)\n> after\nMake it final.\n\n[댓글] %s:1 (변경 대화 전체, 지운 줄)\n>   before\nKeep its tone.\n\n%s", draft, first, draft, finish)
 	req := receive(t, provider, events, finish)
 	if !testdir.ContainsText(req.input, sent) {
 		t.Fatalf("assistant request without the comment: %+v", req.input.Items)
@@ -185,8 +187,50 @@ func commentAndCompare(s *chatSession, provider chatProvider, draft, added strin
 	checkChanges(t, c, path, strconv.Itoa(first), first, second, added+" +1 -0", draft+" +1 -1")
 	checkChanges(t, c, path, strconv.Itoa(second), second, 0, draft+" +1 -1")
 	checkChanges(t, c, path, "all", first, 0, added+" +1 -0", draft+" +1 -1")
-	checkPatch(t, c, path, strconv.Itoa(first), draft, "@@ -1,1 +1,1 @@\n-before\n+after\n")
-	checkPatch(t, c, path, "all", draft, "@@ -1,1 +1,1 @@\n-before\n+final\n")
+	checkPatch(t, c, path, strconv.Itoa(first), draft, "@@ -1,1 +1,1 @@\n-before\n\\ No newline at end of file\n+after\n\\ No newline at end of file\n")
+	checkPatch(t, c, path, "all", draft, "@@ -1,1 +1,1 @@\n-before\n\\ No newline at end of file\n+final\n\\ No newline at end of file\n")
+	checkFileView(t, c, path, draft)
+}
+
+// checkFileView opens files the way the console's file links do: a path in the project,
+// files outside it, and paths that must not be opened at all.
+func checkFileView(t *testing.T, c *testConsole, path, draft string) {
+	t.Helper()
+	open := func(file string) (got conversation.FileText) {
+		t.Helper()
+		c.get(path+"/file?path="+url.QueryEscape(file), &got)
+		return got
+	}
+	if got := open(draft); got.Text != "final" || got.Truncated || !filepath.IsAbs(got.Path) {
+		t.Fatalf("project file: %+v", got)
+	}
+	dir := testdir.New(t)
+	long := strings.Repeat(strings.Repeat("x", 99)+"\n", 6000)
+	testdir.Write(t, filepath.Join(dir, "long.txt"), long)
+	testdir.Write(t, filepath.Join(dir, "data.bin"), "a\x00b")
+	testdir.Write(t, filepath.Join(dir, "dot.png"), "\x89PNG\r\n")
+	if got := open(filepath.Join(dir, "long.txt")); !got.Truncated || got.Size != int64(len(long)) || len(got.Text) != 5242*100 {
+		t.Fatalf("long file: size %d, %d bytes shown, truncated %v", got.Size, len(got.Text), got.Truncated)
+	}
+	if got := open(filepath.Join(dir, "data.bin")); !got.Binary || got.Text != "" {
+		t.Fatalf("binary file: %+v", got)
+	}
+	if got := open(filepath.Join(dir, "dot.png")); got.Image != "data:image/png;base64,iVBORw0K" {
+		t.Fatalf("image: %+v", got)
+	}
+	refused := []string{dir}
+	if runtime.GOOS == "windows" {
+		refused = append(refused, `\\localhost\c$\Windows\win.ini`, `\\?\C:\Windows\win.ini`, `\\.\NUL`)
+	} else {
+		fifo := filepath.Join(dir, "pipe")
+		if out, err := exec.Command("mkfifo", fifo).CombinedOutput(); err != nil {
+			t.Fatalf("mkfifo: %v %s", err, out)
+		}
+		refused = append(refused, fifo, "/dev/zero")
+	}
+	for _, file := range refused {
+		c.call("GET", path+"/file?path="+url.QueryEscape(file), nil, 400)
+	}
 }
 
 func (c repoInitChat) checkOtherRepositories(base, home string) {
@@ -522,6 +566,15 @@ func (c repoInitChat) checkRestore(register string) {
 	receive(t, c.provider, c.events, next).reply <- testdir.CallReply("write", "path", "README.md", "content", "next turn")
 	c.resultFor("ok")
 	view := c.chatFinish(next)
+	// The registration turn was backed up as plain files, the next one as a Git snapshot:
+	// the change view reads across both kinds.
+	seq := func(word string) int {
+		return view.Items[slices.IndexFunc(view.Items, func(i conversation.Item) bool { return i.Kind == "human" && i.Text == word })].Seq
+	}
+	checkChanges(t, c.testConsole, c.path, strconv.Itoa(seq(register)), seq(register), seq(next), "README.md +1 -1")
+	checkPatch(t, c.testConsole, c.path, strconv.Itoa(seq(register)), "README.md", "@@ -1,1 +1,1 @@\n-before\n\\ No newline at end of file\n+after registration\n\\ No newline at end of file\n")
+	checkChanges(t, c.testConsole, c.path, strconv.Itoa(seq(next)), seq(next), 0, "README.md +1 -1")
+	checkPatch(t, c.testConsole, c.path, "all", "README.md", "@@ -1,1 +1,1 @@\n-before\n\\ No newline at end of file\n+next turn\n\\ No newline at end of file\n")
 	for _, turn := range []struct {
 		word, content string
 		files         bool

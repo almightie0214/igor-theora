@@ -296,6 +296,22 @@ func (s *Store) HumanWord(id string, seq int) (HumanWord, error) {
 	return rows[0], nil
 }
 
+// WordTimes reads when each of a conversation's human words was recorded, by turn number.
+func (s *Store) WordTimes(id string) (map[int]string, error) {
+	type word struct {
+		seq int
+		at  string
+	}
+	rows, err := readRows(s.db, "SELECT seq,recorded_at FROM human_words WHERE conversation_id=?", func(r *sql.Rows, w *word) error {
+		return r.Scan(&w.seq, &w.at)
+	}, id)
+	times := make(map[int]string, len(rows))
+	for _, w := range rows {
+		times[w.seq] = w.at
+	}
+	return times, err
+}
+
 func conversationEvent(tx *sql.Tx, id, role, kind, summary, at string, data any) error {
 	// Consecutive Windows clock readings can coincide. Seeing one event must
 	// never acknowledge the next model reply on that same clock tick.

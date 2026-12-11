@@ -49,6 +49,8 @@ export interface View extends Conversation {
 /** A word the assistant has not received: before its next model call (now) or after its turn (later). */
 export interface Waiting {seq: number; body: string; images: string[]; delivery: 'now' | 'later'}
 export const taskDot = (t: Task) => isRunning(t) ? (t.intervention_stage ? 'warn' : 'run pulse') : isStopped(t) ? 'ring err' : t.end_reason === 'passed' ? 'ok' : 'ring neu'
+/** Whether a tool call can change files: everything but reading, searching, the web and the conversation's own records. */
+export const writes = (name: string) => !['read','search','todo','tell','recall'].includes(name) && !name.startsWith('web_') && !name.startsWith('task_')
 export function toolName(name: string) {
   const names: Record<string,string> = {read:'읽기',write:'쓰기',edit:'편집',search:'찾기',network:'네트워크',shell:'셸',shell_stop:'셸',shell_output:'셸',todo:'할 일',tell:'전달',recall:'기억'}
   if (name.startsWith('mcp__')) return 'MCP'

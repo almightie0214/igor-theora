@@ -19,7 +19,7 @@ export function FileView({conversation, path, line, version, commented, add}: {
     {read?.error && <div role="alert" className="interp">{read.error}</div>}
     {file?.image && <img className="fimage" src={file.image} alt={path}/>}
     {file?.binary && <div className="dim fnote">이진 파일 · {size(file.size)}</div>}
-    {file?.text !== undefined && !file.binary && !file.image && <CodeLines path={path} turn="" lines={lines} hit={line} commented={commented} add={add} label={path}/>}
+    {file?.text !== undefined && !file.binary && !file.image && <CodeLines path={path} turn="" lines={lines} hit={{line}} commented={commented} add={add} label={path}/>}
     {file?.truncated && <div className="dim fnote">{size(file.size)} 중 앞 512KB</div>}
   </div>
 }
