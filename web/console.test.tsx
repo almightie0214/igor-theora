@@ -312,25 +312,34 @@ const seedCommand = 'sort seeds.txt'
 const seedRequest = {id: 'sort-seeds', kind: 'permission' as const, tool: 'shell', action: 'shell', target: seedCommand, summary: '', rule: null}
 const seedAsk: Item = {id: 3, kind: 'permission', data: seedRequest, recorded_at: stamp}
 
-it('거부된 명령이 있는 턴에서 첫 명령과 거부 횟수를 보고 해당 호출을 펼친다', async () => {
+it('한 턴의 도구 호출은 설명 위 한 줄로 묶이고 펼치면 호출이 원래 자리에 나온다', async () => {
   await open(conversation({items: [
-    {id: 1, kind: 'assistant', text: 'Checking the seed list.', recorded_at: stamp},
-    {id: 2, kind: 'tools', recorded_at: stamp, calls: [{name: 'shell', summary: 'shell echo basil (종료 0)', exit_code: 0, paths: []}]},
-    seedAsk, {id: 4, kind: 'permission', data: {id: seedRequest.id, decision: 'deny'}, recorded_at: stamp},
-    {id: 5, kind: 'tools', recorded_at: stamp, calls: [{name: 'shell', summary: 'shell ' + seedCommand + ' · error: 사람이 거부함', exit_code: null, paths: []}]},
-    {id: 6, kind: 'assistant', text: 'Kept the original order.', recorded_at: stamp},
+    {id: 1, kind: 'human', seq: 1, text: 'Sort the seeds.', recorded_at: stamp},
+    {id: 2, kind: 'assistant', text: 'Checking the seed list.', recorded_at: stamp},
+    {id: 3, kind: 'tools', recorded_at: stamp, calls: [{name: 'shell', summary: 'shell echo basil (종료 0)', exit_code: 0, paths: []}]},
+    {...seedAsk, id: 4}, {id: 5, kind: 'permission', data: {id: seedRequest.id, decision: 'deny'}, recorded_at: stamp},
+    {id: 6, kind: 'tools', recorded_at: stamp, calls: [{name: 'shell', summary: 'shell ' + seedCommand + ' · error: 사람이 거부함', exit_code: null, paths: []}]},
+    {id: 7, kind: 'assistant', text: 'Kept the original order.', recorded_at: stamp},
+    {id: 8, kind: 'tools', recorded_at: stamp, calls: [{name: 'mcp__seeds__count', summary: 'mcp__seeds__count · MCP 호출 막힘: seeds', exit_code: null, paths: []},
+      {name: 'shell', summary: 'shell weigh seeds (종료 1)', exit_code: 1, paths: []}]},
+    {id: 9, kind: 'assistant', text: 'The order is unchanged.', recorded_at: stamp},
+    {id: 10, kind: 'human', seq: 2, text: 'Check the labels.', recorded_at: stamp},
+    {id: 11, kind: 'tools', recorded_at: stamp, calls: [{name: 'mcp__seeds__count', summary: 'mcp__seeds__count · MCP 호출 막힘: labels', exit_code: null, paths: []}]},
   ]}))
-  await element('main p', 'Kept the original order.')
-  expect(document.querySelectorAll('.toolgroup')).toHaveLength(1)
-  expect(document.querySelector('.toolgroup[open]')).toBeNull()
+  await element('main p', 'The order is unchanged.')
+  const lines = () => [...document.querySelectorAll('.chat :is(.toolsum, .tool-call, .msg)')].map(node => (node.querySelector(':scope > div') ?? node).textContent?.trim())
+  expect(lines()).toEqual(['Sort the seeds.', '셸 echo basil · 외 3', 'Checking the seed list.', 'Kept the original order.', 'The order is unchanged.',
+    'Check the labels.', 'MCP'])
   expect(document.querySelector('.permission-line')).toBeNull()
-  const summary = await element('#item-2 summary', 'echo basil')
-  expect(summary.textContent).toMatch(/셸 echo basil.*외 1.*거부 1/)
-  expect(summary.textContent).not.toMatch(/종료|오류/)
+  const summary = await element('.toolsum', 'echo basil')
+  expect(summary.getAttribute('aria-expanded')).toBe('false')
   summary.click()
-  const calls = (await element('details[open]', seedCommand)).querySelectorAll('.tool-call')
-  expect(calls[0].textContent?.trim()).toBe('셸 echo basil')
-  expect(calls[1].textContent?.trim()).toBe('셸 ' + seedCommand + ' · 거부됨')
+  await element('.tool-call', seedCommand)
+  expect(summary.getAttribute('aria-expanded')).toBe('true')
+  expect(lines()).toEqual(['Sort the seeds.', '셸 echo basil · 외 3', 'Checking the seed list.', '셸 echo basil', '셸 ' + seedCommand + ' · 거부됨',
+    'Kept the original order.', 'MCP · MCP 호출 막힘: seeds', '셸 weigh seeds · 종료 1', 'The order is unchanged.', 'Check the labels.', 'MCP'])
+  summary.click()
+  await vi.waitFor(() => expect(document.querySelector('.tool-call')).toBeNull())
 })
 
 it('이번만 허용한 명령은 실행 중에 권한 답이 보이고 결과가 오면 호출 줄에 결정이 붙는다', async () => {
@@ -343,6 +352,8 @@ it('이번만 허용한 명령은 실행 중에 권한 답이 보이고 결과�
   const answer = await element('.permission-line', '이번만 허용됨')
   expect(answer.textContent).toContain(seedCommand)
   expect(document.querySelectorAll('.permission-line')).toHaveLength(1)
+  const summary = await element('.toolsum', 'seeds.txt')
+  expect(summary.textContent?.trim()).toBe('읽기 seeds.txt')
   conversation({items: [...items, {id: 5, kind: 'tools', recorded_at: stamp, calls: [
     {name: 'shell', summary: 'shell ' + seedCommand + ' (종료 2)', exit_code: 2, paths: []},
     {name: 'read', summary: 'read labels.txt', exit_code: null, paths: []},
@@ -350,16 +361,15 @@ it('이번만 허용한 명령은 실행 중에 권한 답이 보이고 결과�
     {name: 'shell', summary: 'shell weigh seeds (종료 1) · error: job accounting: access denied', exit_code: 1, paths: []},
   ]}]})
   sendEvent('turn', {conversation: 'spring', role: 'tool'})
-  const summary = await element('#item-3 summary', seedCommand)
-  expect(document.querySelectorAll('.toolgroup')).toHaveLength(2)
-  expect(summary.textContent).toContain('오류 3')
+  await vi.waitFor(() => expect(summary.textContent?.trim()).toBe('읽기 seeds.txt · 외 4'))
+  expect(document.querySelectorAll('.toolsum')).toHaveLength(1)
   expect(document.querySelector('.permission-line')).toBeNull()
   summary.click()
-  const call = await element('details[open] .tool-call', seedCommand)
+  const call = await element('.tool-call', seedCommand)
   expect(call.textContent?.trim()).toBe('셸 ' + seedCommand + ' · 종료 2 · 이번만 허용됨')
-  expect((await element('details[open] .tool-call', 'labels.txt')).textContent?.trim()).toBe('읽기 labels.txt')
-  expect((await element('details[open] .tool-call', 'tally')).textContent?.trim()).toBe('셸 tally seeds (종료 0) · error: job accounting: access denied')
-  expect((await element('details[open] .tool-call', 'weigh')).textContent?.trim()).toBe('셸 weigh seeds (종료 1) · error: job accounting: access denied')
+  expect((await element('.tool-call', 'labels.txt')).textContent?.trim()).toBe('읽기 labels.txt')
+  expect((await element('.tool-call', 'tally')).textContent?.trim()).toBe('셸 tally seeds (종료 0) · error: job accounting: access denied')
+  expect((await element('.tool-call', 'weigh')).textContent?.trim()).toBe('셸 weigh seeds (종료 1) · error: job accounting: access denied')
 })
 
 it('behavior 84: the shell permission card shows the working directory and supplied environment', async () => {

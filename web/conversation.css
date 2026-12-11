@@ -6,7 +6,9 @@
 .msg.me>time{align-self:flex-end;flex:none;font-size:12px;color:var(--muted)}
 .toolsum,.permission-line{display:flex;align-items:center;gap:4px;min-height:28px;margin-bottom:4px;font-size:13px;white-space:nowrap}
 @media (pointer:coarse){.toolsum,.permission-line{min-height:44px}}
-.toolsum{width:fit-content;max-width:100%;padding-right:6px;color:var(--muted);cursor:pointer}
+.toolsum{width:fit-content;max-width:100%;padding:0 6px 0 0;border:0;background:none;font:inherit;font-size:13px;line-height:1.6;text-align:left;color:var(--muted);cursor:pointer}
+.toolsum>svg.chev{transition:transform var(--t-base)}
+.toolsum[aria-expanded=true]>svg.chev{transform:rotate(90deg)}
 .permission-line{color:var(--soft);overflow:hidden}
 .toolsum code,.permission-line code,.permission-line .reason{overflow:hidden;text-overflow:ellipsis}
 .toolsum code{font:.9em var(--mono)}
@@ -68,12 +70,10 @@
 .md-table{overflow:auto}
 .md-table table{width:auto;table-layout:auto}
 .md-table td,.md-table th{white-space:normal}
-.toolgroup summary{list-style:none;line-height:1.6}
-.toolgroup summary::-webkit-details-marker{display:none}
 .tool-call,.notice{font-size:13px;color:var(--soft);margin-bottom:8px;overflow-wrap:anywhere}
 .notice>summary{cursor:pointer}
 .tool-call{padding-left:20px}
-.failure,.input-error,[role=alert].input-error{color:var(--err)}
+.input-error,[role=alert].input-error{color:var(--err)}
 .permit-fields input:not([type=checkbox]){font:inherit;color:var(--soft);border:1px solid var(--line);border-radius:6px;background:var(--raised);min-width:0}
 .cbox select{height:28px;font-size:12px;color:var(--soft);min-width:0}
 .thumbs,.thumbs>span,.image-actions{display:flex;align-items:center;gap:4px}

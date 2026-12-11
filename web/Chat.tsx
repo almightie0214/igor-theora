@@ -30,13 +30,16 @@ function Tell({item,conversation,archived,changed,refresh}: {item:Item; conversa
     {read?.error && <span role="alert">{read.error}</span>}</div>
 }
 type DisplayCall = ToolCall & {answers?: Answer[]}
-type DisplayItem = Omit<Item,'calls'> & {calls?: DisplayCall[]}
+// work: every call of one turn, drawn as its single line. turn: the line a tools item belongs to.
+type DisplayItem = Omit<Item,'calls'> & {calls?: DisplayCall[]; work?: DisplayCall[]; turn?: number}
 
 function foldTools(items: Item[], answerRows: Map<string,number>): DisplayItem[] {
   // Calls run serially. Only fold an answer once its result is on the loaded pages.
   const lastTool = items.findLast(it => it.kind === 'tools')?.id ?? 0
   const shown: DisplayItem[] = []
   let answers: Answer[] = [], first: Item | undefined
+  // A turn runs from one human word to the next. Its calls gather on one line at its top.
+  let start = 0, work: DisplayItem | undefined
   for (const it of items) {
     const data = it.data
     if (it.kind === 'permission' && data && (answerRows.get(data.id) ?? Infinity) < lastTool) {
@@ -47,43 +50,44 @@ function foldTools(items: Item[], answerRows: Map<string,number>): DisplayItem[]
     if (it.kind === 'tools' && it.calls?.length) {
       const calls: DisplayCall[] = [...it.calls]
       if (answers.length) calls[0] = {...calls[0], answers}
-      const prev = shown.at(-1)
-      if (prev?.kind === 'tools' && prev.calls) prev.calls.push(...calls)
-      else shown.push({...it, id: first?.id ?? it.id, recorded_at: first?.recorded_at ?? it.recorded_at, calls})
+      const id = first?.id ?? it.id
+      if (!work) {
+        work = {id, kind: 'work', recorded_at: shown[start]?.recorded_at ?? it.recorded_at, work: [], turn: id}
+        shown.splice(start, 0, work)
+      }
+      work.work!.push(...calls)
+      shown.push({...it, id, recorded_at: first?.recorded_at ?? it.recorded_at, calls, turn: work.turn})
       answers = []
       first = undefined
-    } else shown.push(it)
+      continue
+    }
+    shown.push(it)
+    if (it.kind === 'human') { start = shown.length; work = undefined }
   }
   return shown
 }
 
-function Tools({calls}: {calls: DisplayCall[]}) {
-  const rows = calls.map(c => {
-    const summary = c.summary.slice(c.name.length)
-    const resultAt = c.exit_code == null ? summary.search(/ · (?:error:|found=(?:true|false)$)/) : summary.lastIndexOf(` (종료 ${c.exit_code})`)
-    const target = (resultAt < 0 ? summary : summary.slice(0, resultAt)).trimStart()
-    const result = resultAt < 0 ? '' : summary.slice(resultAt)
-    // A command with an exit code can still carry a worker error after it.
-    const error = result.includes(' · error:')
-    const refused = c.answers?.some(a => a.decision === 'deny' || a.decision === 'words')
-    const denied = refused || /^ · error: (사람이 거부함|권한 규칙으로 거부됨)/.test(result)
-    const redundant = refused && result.startsWith(' · error: 사람이 거부함')
-    // The whole summary already names the exit code.
-    const whole = !((c.exit_code != null && !error) || redundant)
-    const detail = whole ? summary.trimStart() : target
-    return {call: c, target, detail, whole, denied, failed: !denied && (!!c.exit_code || error)}
-  })
-  const first = rows[0]
-  if (!first) return null
-  const denied = rows.filter(r => r.denied).length, failed = rows.filter(r => r.failed).length
-  return <details className="toolgroup"><summary className="toolsum"><Icon name="chev" className="chev"/>
-    <span>{toolName(first.call.name)}</span> {first.target && <code>{first.target}</code>}
-    {rows.length > 1 && <span> · 외 {rows.length-1}</span>}
-    {!!denied && <b className="failure"> · 거부 {denied}</b>}{!!failed && <b className="failure"> · 오류 {failed}</b>}</summary>
-    {rows.map(({call:c, detail, whole},i) => <div className="tool-call" key={i}><b>{toolName(c.name)}</b> {detail && <code>{detail}</code>}
+function callParts(c: DisplayCall) {
+  const summary = c.summary.slice(c.name.length)
+  const resultAt = c.exit_code == null ? summary.search(/ · (?:error:|found=(?:true|false)$|MCP 호출 막힘:|네트워크 막힘:)/) : summary.lastIndexOf(` (종료 ${c.exit_code})`)
+  const target = (resultAt < 0 ? summary : summary.slice(0, resultAt)).trimStart()
+  const result = resultAt < 0 ? '' : summary.slice(resultAt)
+  // A command with an exit code can still carry a worker error after it.
+  const error = result.includes(' · error:')
+  const refused = c.answers?.some(a => a.decision === 'deny' || a.decision === 'words')
+  const redundant = refused && result.startsWith(' · error: 사람이 거부함')
+  // The whole summary already names the exit code.
+  const whole = !((c.exit_code != null && !error) || redundant)
+  return {target, detail: whole ? summary.trimStart() : target, whole}
+}
+function Calls({calls}: {calls: DisplayCall[]}) {
+  return <>{calls.map((c,i) => {
+    const {detail, whole} = callParts(c)
+    return <div className="tool-call" key={i}><b>{toolName(c.name)}</b> {detail && <code>{detail}</code>}
       {!!c.exit_code && !whole && <> · 종료 {c.exit_code}</>}
       {c.paths?.map((path,j) => <OutputPath key={j} path={path}/>)}
-      {c.answers?.map(a => <span key={a.id}>{a.reason && ' · '+a.reason} · {decisions[a.decision] || a.decision}</span>)}</div>)}</details>
+      {c.answers?.map(a => <span key={a.id}>{a.reason && ' · '+a.reason} · {decisions[a.decision] || a.decision}</span>)}</div>
+  })}</>
 }
 function taskStatus(t: Task) {
   if (t.archived) return '보관됨'
@@ -128,6 +132,7 @@ export function Chat({view,tasks,current,open,stream,refresh,anchor,setCard,open
     else if (data && 'decision' in data) answerRows.set(data.id,id)
   }
   const shown = foldTools(items,answerRows)
+  const [opened,setOpened] = useState<number[]>([])
   const lastPage = useRef(view.items)
   useLayoutEffect(() => {
     const first = view.items[0]?.id
@@ -156,7 +161,7 @@ export function Chat({view,tasks,current,open,stream,refresh,anchor,setCard,open
     const box = chat.current, mark = position.current
     if (!box) return
     if (mark) {
-      const group = shown.findLast(it => it.id <= mark.id)
+      const group = shown.findLast(it => !it.work && it.id <= mark.id)
       const node = group && document.getElementById('item-'+group.id)
       if (node) box.scrollTop += node.getBoundingClientRect().top - mark.top
       position.current = undefined
@@ -182,7 +187,13 @@ export function Chat({view,tasks,current,open,stream,refresh,anchor,setCard,open
         {!!it.images?.length && <ImageViewer images={it.images.map((url,i) => ({url,name:'붙인 이미지 '+(i+1)}))}/>}
         {it.restorable && <RestoreTurn conversation={view.id} seq={it.seq!} files={it.file_restore} refresh={refresh}/>}</div></div>
       case 'assistant': return <div className="msg"><Markdown text={it.text || ''}/></div>
-      case 'tools': return <Tools calls={it.calls || []}/>
+      case 'work': {
+        const first = it.work![0], target = callParts(first).target, open = opened.includes(it.turn!)
+        return <button className="toolsum" aria-expanded={open} onClick={() => setOpened(open ? opened.filter(id => id !== it.turn) : [...opened, it.turn!])}>
+          <Icon name="chev" className="chev"/><span>{toolName(first.name)}</span> {target && <code>{target}</code>}
+          {it.work!.length > 1 && <span> · 외 {it.work!.length-1}</span>}</button>
+      }
+      case 'tools': return opened.includes(it.turn!) ? <Calls calls={it.calls || []}/> : null
       case 'task': return <button className="tline" onClick={() => open(it.task!)} aria-current={current === it.task || undefined} title={t ? t.title+' · '+taskStatus(t) : it.task}>
         <i className={'dot '+(t ? taskDot(t) : 'ring neu')}/><b>{it.task}</b><span className="tt"><span>{t?.title}</span>{t && t.repo !== view.repo && <span className="task-project"> · {t.repo.split(/[\\/]/).pop()}</span>}</span>
         <span className="st">{t && taskStatus(t)}</span><time className="when">{timeOf(t?.ended_at || it.recorded_at)}</time><Icon name="panel"/></button>
@@ -210,7 +221,7 @@ export function Chat({view,tasks,current,open,stream,refresh,anchor,setCard,open
   }
   return <div className="chat" ref={chat} onScroll={() => {const box = chat.current!; bottom.current=box.scrollHeight-box.clientHeight-box.scrollTop < 24; if (box.scrollTop < 48) void previous()}}>
     <div>{error && <button className="btn" onClick={previous}>{error} · 다시 읽기</button>}
-    {shown.map((it,i) => <div key={it.id} id={'item-'+it.id}>{(!i || dayLabel(it.recorded_at) !== dayLabel(shown[i-1].recorded_at)) && <div className="dayl">{dayLabel(it.recorded_at)}</div>}{content(it)}</div>)}
+    {shown.map((it,i) => <div key={it.work ? 'work-'+it.id : it.id} id={'item-'+(it.work ? 'work-' : '')+it.id}>{(!i || dayLabel(it.recorded_at) !== dayLabel(shown[i-1].recorded_at)) && <div className="dayl">{dayLabel(it.recorded_at)}</div>}{content(it)}</div>)}
     {view.sent.map(it => <div key={'sent-'+it.seq}>{content(it,true)}</div>)}
     {stream ? <div className="msg"><Markdown text={stream}/></div> : (view.status === 'working' || view.status === 'preparing') && <div className="working"><i className="dot run pulse"/>{view.status === 'preparing' ? '준비 중' : '작업 중'}</div>}
     {view.pending && !asks.has(view.pending.id) && pendingCard(view.pending)}
