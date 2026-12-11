@@ -18,6 +18,7 @@ type Pending struct {
 	Target       string             `json:"target"`
 	Rule         *permission.Rule   `json:"rule"`
 	Tool         string             `json:"tool"`
+	Name         string             `json:"name,omitempty"`
 	Summary      string             `json:"summary"`
 	Reason       string             `json:"reason,omitempty"`
 	Env          map[string]string  `json:"env,omitempty"`
@@ -29,6 +30,8 @@ type Pending struct {
 	ContractText string             `json:"contract_text,omitempty"`
 	RepoInit     *taskloop.RepoInit `json:"repo_init,omitempty"`
 	contractID   string
+	// arguments is the model's call; ask turns it into Name and Summary.
+	arguments string
 }
 type Answer struct {
 	Answers  map[string][]string `json:"answers,omitempty"`
@@ -53,11 +56,12 @@ func (l *live) ask(ctx context.Context, p *Pending) (string, error) {
 	}
 	defer func() { <-l.askSlot }()
 	ans := make(chan askResult, 1)
-	l.mu.Lock()
-	summary, status := p.Tool+" 권한 묻기", "허락 기다림"
-	if p.Kind == "question" {
-		summary, status = p.Summary, "답 기다림"
+	summary, status := p.Summary, "답 기다림"
+	if p.Kind == "permission" {
+		l.describe(p)
+		summary, status = p.Name+" · 허락 묻기", "허락 기다림"
 	}
+	l.mu.Lock()
 	err := l.Store.ConversationEvent(l.c.ID, "ask", p.Kind, summary, p)
 	if err == nil {
 		l.pending, l.answer = p, ans
@@ -105,7 +109,12 @@ func (e *Engine) closeAskWithWords(id string, seq int) error {
 func (l *live) finishAsk(decision string, data map[string]any, reply askResult) error {
 	p := l.pending
 	data["id"], data["decision"] = p.ID, decision
-	if err := l.Store.ConversationEvent(l.c.ID, "answer", p.Kind, fmt.Sprintf("%s 답 %s", p.Tool, decision), data); err != nil {
+	// A permission answer's record names the ask; the screen adds the decision.
+	text := p.Name
+	if p.Kind == "question" {
+		text = fmt.Sprintf("%s 답 %s", p.Tool, decision)
+	}
+	if err := l.Store.ConversationEvent(l.c.ID, "answer", p.Kind, text, data); err != nil {
 		return err
 	}
 	if l.idle {

@@ -77,6 +77,12 @@ func (s *Store) taskDisplay(t *TaskSummary) error {
 
 func (s *Store) Tasks() ([]TaskSummary, error) { return s.summaries(s.db, "ORDER BY id") }
 
+// TaskTitle returns a Task's title, or sql.ErrNoRows when there is no such Task.
+func (s *Store) TaskTitle(id string) (string, error) {
+	var title string
+	return title, s.db.QueryRow("SELECT coalesce(title,'') FROM task_list WHERE id=?", id).Scan(&title)
+}
+
 type RoundStatus struct {
 	Usage         UsageTotals
 	Number        int

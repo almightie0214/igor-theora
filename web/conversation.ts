@@ -17,6 +17,14 @@ export interface Conversation {
   active_at: string; unread: boolean; usage: UsageTotals; mode: Mode; model: Target
 }
 export interface Rule { action: string; target: string; effect: string; project?: string; default?: boolean; locked?: boolean }
+/** Each rule action's label and an example target. */
+export const ruleActions: Record<string, [string, string]> = {
+  read: ['파일 읽기', '경로 예 · I:\\project\\x\\**'],
+  write: ['파일 쓰기', '경로 예 · I:\\project\\x\\**'],
+  web: ['웹', '도메인 예 · github.com'],
+  mcp: ['MCP', '서버/도구 예 · github/search'],
+  theora: ['Theora', 'Theora 도구 이름 예 · task_status'],
+}
 type AskKind = 'permission' | 'question'
 export interface Question {
   header: string; question: string; multiSelect?: boolean
@@ -25,6 +33,8 @@ export interface Question {
 export interface Pending {
   kind: AskKind; questions?: Question[]
   id: string; action: string; target: string; tool: string; rule: Rule | null; summary: string
+  /** What a permission ask is for, in words; a question has none. */
+  name?: string
   // Go sends an empty list as null.
   spec?: {repo: string; title: string; outcome: string; criteria: {text: string; verify: string}[] | null; out_of_scope: string[] | null; constraints: string[] | null; base: string; design?: string[] | null}
   human_words?: number[]; reason?: string; env?: Record<string,string>; dir?: string

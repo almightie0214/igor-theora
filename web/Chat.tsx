@@ -211,7 +211,7 @@ export function Chat({view,tasks,current,open,openFile,stream,refresh,anchor,set
       case 'permission': {
         if (it.data && 'decision' in it.data) {
           const a: Answer = it.data, p = asks.get(a.id)
-          return <div className="permission-line">{p ? <>{toolName(p.tool)} <code>{p.target}</code></> : it.text} · {decisions[a.decision] || a.decision}
+          return <div className="permission-line">{p?.name ?? it.text} · {decisions[a.decision] || a.decision}
             <time>{timeOf(it.recorded_at)}</time>{a.reason && <span className="reason">{a.reason}</span>}</div>
         }
         if (view.pending && it.data?.id === view.pending.id) return pendingCard(view.pending)
