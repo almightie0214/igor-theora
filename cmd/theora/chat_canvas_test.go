@@ -181,17 +181,11 @@ func saveToProject(t *testing.T, c *testConsole, repo, path string) string {
 	if err := json.Unmarshal(c.call("POST", path+"/canvas/save", one, 200), &out); err != nil || len(out.Saved) != 0 || len(out.Existing) != 1 || !strings.EqualFold(out.Existing[0], saved) {
 		t.Fatalf("saving over a project file = %+v %v", out, err)
 	}
-	if data, err := os.ReadFile(saved); err != nil || string(data) != "mine" {
-		t.Fatalf("project file after a save without overwrite: %q %v", data, err)
-	}
+	fileHolds(t, saved, "mine", "project file after a save without overwrite")
 	one["overwrite"] = true
 	c.call("POST", path+"/canvas/save", one, 200)
-	if data, err := os.ReadFile(saved); err != nil || string(data) != canvasChart {
-		t.Fatalf("project file after overwriting: %q %v", data, err)
-	}
-	if data, err := os.ReadFile(mine); err != nil || string(data) != "mine" {
-		t.Fatalf("overwriting wrote through the hard link to %s: %q %v", mine, data, err)
-	}
+	fileHolds(t, saved, canvasChart, "project file after overwriting")
+	fileHolds(t, mine, "mine", "file outside the project hard-linked at the overwritten copy")
 	if entries, err := os.ReadDir(filepath.Dir(saved)); err != nil || len(entries) != 1 {
 		t.Fatalf("project folder after overwriting = %v %v", entries, err)
 	}
@@ -249,4 +243,11 @@ func frameFiles(frames []canvasFrame) []string {
 		files = append(files, f.File)
 	}
 	return files
+}
+
+func fileHolds(t *testing.T, path, want, what string) {
+	t.Helper()
+	if data, err := os.ReadFile(path); err != nil || string(data) != want {
+		t.Fatalf("%s: %q %v", what, data, err)
+	}
 }
