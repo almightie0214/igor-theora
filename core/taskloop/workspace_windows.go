@@ -17,14 +17,6 @@ type workspaceState struct {
 	commands     []string
 }
 
-func createWorkspaceDirectory(dir string, parent bool) error {
-	// Git needs ancestor attributes, and tasks must be able to create their workspace.
-	if parent {
-		return fileio.CreateDirectory(dir, "(A;;0x84;;;AU)")
-	}
-	return fileio.CreateDirectory(dir, "(A;;0x80;;;AU)")
-}
-
 func (r *run) driveWorkspace(workspace string) (string, error) {
 	r.stopDefender = r.watchDefender(workspace)
 	return r.drive()

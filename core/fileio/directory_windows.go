@@ -8,14 +8,13 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// CreateDirectory installs a protected DACL before the directory becomes visible.
-// extra contains any additional ACEs needed on a workspace or its parent.
-func CreateDirectory(dir, extra string) error {
+// createPrivateDirectory installs a protected DACL before the directory becomes visible.
+func createPrivateDirectory(dir string) error {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		return &os.PathError{Op: "directory owner", Path: dir, Err: err}
 	}
-	dacl := "D:P(A;OICI;FA;;;" + user.User.Sid.String() + ")(A;OICI;FA;;;SY)" + extra
+	dacl := "D:P(A;OICI;FA;;;" + user.User.Sid.String() + ")(A;OICI;FA;;;SY)"
 	sd, err := windows.SecurityDescriptorFromString(dacl)
 	if err != nil {
 		return &os.PathError{Op: "directory DACL", Path: dir, Err: err}
@@ -31,8 +30,6 @@ func CreateDirectory(dir, extra string) error {
 	}
 	return nil
 }
-
-func createPrivateDirectory(dir string) error { return CreateDirectory(dir, "") }
 
 // Git for Windows traverses mount points but records symbolic links as links.
 func IsJunction(parent string, entry os.DirEntry) (bool, error) {
