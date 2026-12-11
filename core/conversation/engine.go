@@ -53,7 +53,8 @@ type Engine struct {
 	projects                sync.Mutex
 	heads                   map[string]string
 	boxMu                   sync.Mutex
-	boxes                   map[string]int // open conversation sandboxes per repository
+	boxes                   map[string]int      // open conversation sandboxes per repository
+	marks                   map[string][]string // Git placeholders kept while a repository has sandboxes
 	// stats keeps one *snapshot.StatCache per project for the change view's work tree
 	// scans; it lives with the engine and holds a size, time and ID per file.
 	stats sync.Map
@@ -135,7 +136,7 @@ func New(ctx context.Context, options Options) (*Engine, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	return &Engine{Options: options, ctx: ctx, cancel: cancel, active: make(map[string]*live), heads: make(map[string]string), boxes: make(map[string]int)}, nil
+	return &Engine{Options: options, ctx: ctx, cancel: cancel, active: make(map[string]*live), heads: make(map[string]string), boxes: make(map[string]int), marks: make(map[string][]string)}, nil
 }
 func (e *Engine) Close() {
 	e.mu.Lock()

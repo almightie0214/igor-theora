@@ -2,16 +2,47 @@ package permission
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
+	pathpkg "path"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
-// SandboxPaths gives the sandbox the same protection
-// as the locked rules, as literal paths: every locked read denial, and the locked Git
-// paths under repo. A folder lock (/**) denies the folder.
-// Missing paths are left out, since a sandbox protects what it can find.
+// gitKind names what Git reads from one kind of Git folder: the entries that hold
+// its configuration, name the programs it runs, or send it to other folders, and
+// those of them a folder of this kind may lack.
+type gitKind struct{ read, fill []string }
+
+var (
+	// A repository's Git folder: the project's .git or a submodule's under modules.
+	// commondir sends Git to another folder for all the rest; alternates lets
+	// commits leave out objects another folder holds.
+	repositoryFolder = gitKind{
+		read: []string{"config", "config.worktree", "commondir", "hooks/**", "objects/info/alternates"},
+		fill: []string{"config", "config.worktree", "commondir", "hooks/**", "objects/info/alternates"},
+	}
+	// A linked checkout's Git folder under worktrees. Git reads configuration and
+	// hooks from the common folder; commondir and gitdir are always there, and
+	// git worktree prune deletes the folder when gitdir names no checkout.
+	linkedFolder = gitKind{read: []string{"config.worktree", "commondir", "gitdir"}, fill: []string{"config.worktree"}}
+)
+
+// gitEntries are every locked Git entry, as the locked rules name them.
+var gitEntries = []string{"config", "config.worktree", "commondir", "gitdir", "hooks/**", "objects/info/alternates"}
+
+// placeholderText is what Git reads as if the entry were absent. A commondir
+// naming its own folder changes nothing but how rev-parse prints it; Git cannot
+// read an empty one. Other placeholders are empty files, or an empty hooks folder.
+var placeholderText = map[string]string{"commondir": "."}
+
+// SandboxPaths gives the sandbox the same protection as the locked rules, as
+// literal paths: every locked read denial, and the locked entries of the Git
+// folders under repo that exist. A folder lock (/**) denies the folder. Missing
+// read denials are left out, since a sandbox protects what it can find; call
+// MakePlaceholders first so that the Git entries exist.
 func (r *Rules) SandboxPaths(repo string) (denyRead, denyWrite []string, err error) {
 	seen := map[string]bool{}
 	add := func(list *[]string, name string) {
@@ -29,31 +60,161 @@ func (r *Rules) SandboxPaths(repo string) (denyRead, denyWrite []string, err err
 			denyWrite = append(denyWrite, path)
 		}
 	}
-	err = filepath.WalkDir(filepath.Join(repo, ".git"), func(name string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
+	// A .git link file is denied itself; the folder it names is outside the sandbox's writes.
+	if info, err := os.Lstat(filepath.Join(repo, ".git")); err == nil && !info.IsDir() {
+		add(&denyWrite, filepath.Join(repo, ".git"))
+	}
+	err = gitFolders(repo, func(dir string, kind gitKind) error {
+		for _, entry := range kind.read {
+			add(&denyWrite, filepath.Join(dir, filepath.FromSlash(strings.TrimSuffix(entry, "/**"))))
 		}
-		if entry.IsDir() && entry.Name() == "objects" {
-			return filepath.SkipDir
-		}
-		d := r.Decide(repo, "auto", "write", name)
-		if d.Effect != "ask" || d.Rule == nil || !d.Rule.Locked {
-			return nil
-		}
-		// ponytail: a sandbox cannot protect a folder entry without its contents, so the
-		// repository's own .git folder stays writable for Git; folders under a /** lock are denied whole.
-		if !entry.IsDir() || strings.HasSuffix(d.Rule.Target, "/**") {
-			add(&denyWrite, name)
-			if entry.IsDir() {
-				return filepath.SkipDir
+		return nil
+	})
+	return denyRead, denyWrite, err
+}
+
+// GitPlaceholders lists the locked Git entries missing from the Git folders under
+// repo. A sandbox can only protect a name that exists, and Git creates its own files
+// in its folders, so the caller records these, makes them with MakePlaceholders, and
+// removes them with RemovePlaceholders once no sandbox uses repo.
+func GitPlaceholders(repo string) (missing []string, err error) {
+	err = gitFolders(repo, func(dir string, kind gitKind) error {
+		for _, entry := range kind.fill {
+			path := filepath.Join(dir, filepath.FromSlash(strings.TrimSuffix(entry, "/**")))
+			_, err := os.Lstat(path)
+			if !errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			// ponytail: Git makes objects/info at init and clone; without it alternates stays open.
+			if _, err := os.Lstat(filepath.Dir(path)); err == nil {
+				missing = append(missing, path)
 			}
 		}
 		return nil
 	})
-	if errors.Is(err, fs.ErrNotExist) {
-		err = nil
+	return missing, err
+}
+
+// gitFolders visits the project's Git folder and the Git folders Git reads inside
+// it: linked checkouts' folders under worktrees, and submodules' folders under
+// modules with their own. It never looks inside refs, logs or objects, whose
+// folders can hold a HEAD or an objects folder of their own (a branch objects/x).
+func gitFolders(repo string, visit func(dir string, kind gitKind) error) error {
+	root := filepath.Join(repo, ".git")
+	if info, err := os.Lstat(root); err != nil || !info.IsDir() {
+		if errors.Is(err, fs.ErrNotExist) {
+			err = nil
+		}
+		return err
 	}
-	return denyRead, denyWrite, err
+	var repository, modules func(dir string) error
+	repository = func(dir string) error {
+		if err := visit(dir, repositoryFolder); err != nil {
+			return err
+		}
+		linked, err := os.ReadDir(filepath.Join(dir, "worktrees"))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		for _, entry := range linked {
+			if entry.IsDir() {
+				if err := visit(filepath.Join(dir, "worktrees", entry.Name()), linkedFolder); err != nil {
+					return err
+				}
+			}
+		}
+		return modules(filepath.Join(dir, "modules"))
+	}
+	// A submodule's name can hold slashes, so its folder can sit deeper under modules.
+	modules = func(dir string) error {
+		entries, err := os.ReadDir(dir)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		for _, entry := range entries {
+			if err != nil || !entry.IsDir() {
+				continue
+			}
+			sub := filepath.Join(dir, entry.Name())
+			if isRepository(sub) {
+				err = repository(sub)
+			} else {
+				err = modules(sub)
+			}
+		}
+		return err
+	}
+	return repository(root)
+}
+
+func isRepository(dir string) bool {
+	head, err := os.Lstat(filepath.Join(dir, "HEAD"))
+	if err != nil || !head.Mode().IsRegular() {
+		return false
+	}
+	objects, err := os.Lstat(filepath.Join(dir, "objects"))
+	return err == nil && objects.IsDir()
+}
+
+// MakePlaceholders makes the entries GitPlaceholders listed. One that appeared
+// since, such as another sandbox's placeholder, is left as it is.
+func MakePlaceholders(paths []string) error {
+	for _, path := range paths {
+		var err error
+		if filepath.Base(path) == "hooks" {
+			err = os.Mkdir(path, 0o755)
+		} else {
+			err = createFile(path, placeholderText[filepath.Base(path)])
+		}
+		if err != nil && !errors.Is(err, fs.ErrExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+func createFile(path, text string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(text)
+	return errors.Join(err, f.Close())
+}
+
+// RemovePlaceholders removes the placeholders MakePlaceholders made. One the person has
+// since filled stays, as theirs.
+func RemovePlaceholders(paths []string) error {
+	var errs []error
+	for _, path := range paths {
+		if err := removePlaceholder(path); err != nil {
+			errs = append(errs, fmt.Errorf("Git 자리표시 %s: %w", path, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func removePlaceholder(path string) error {
+	base := filepath.Base(path)
+	if !slices.ContainsFunc(gitEntries, func(e string) bool { return pathpkg.Base(strings.TrimSuffix(e, "/**")) == base }) {
+		return errors.New("Git 자리표시가 아님")
+	}
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if info.IsDir() {
+		entries, err := os.ReadDir(path)
+		if err != nil || len(entries) > 0 {
+			return err
+		}
+	} else if data, err := os.ReadFile(path); err != nil || !info.Mode().IsRegular() || string(data) != placeholderText[base] {
+		return err
+	}
+	return os.Remove(path)
 }
 
 // LockedReadPaths includes future secrets as well as their existing physical aliases.

@@ -15,7 +15,9 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-func actionConsole(t *testing.T, classifier testdir.Answer) *sandboxChat {
+// actionConsole starts a console on a new project. prepare readies the project and
+// the test's environment before the console starts, so the console inherits both.
+func actionConsole(t *testing.T, classifier testdir.Answer, prepare ...func(repo string)) *sandboxChat {
 	t.Helper()
 	assistant := make(chatProvider)
 	model := testdir.ModelServer(t, testdir.ByModel(map[string]testdir.Answer{"chat": assistant.chatServe, "action-judge": classifier}))
@@ -28,6 +30,9 @@ func actionConsole(t *testing.T, classifier testdir.Answer) *sandboxChat {
 		writeSettings(t, home, roles)
 	}
 	repo := projectRepo(t)
+	for _, f := range prepare {
+		f(repo)
+	}
 	c := startConsole(t, home, profile, model)
 	return &sandboxChat{testConsole: c, home: home, profile: profile, repo: repo, eventsCh: c.events(t.Context(), ""), provider: assistant}
 }

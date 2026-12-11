@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"slices"
 	"strings"
@@ -36,21 +35,15 @@ func validateBase(ctx context.Context, g Task) error {
 	return nil
 }
 
+// userGit runs Git in the user's repository or worktree as the user's Git
+// would. Theora's own repositories use localGit instead.
 func userGit(ctx context.Context, dir string, env []string, input []byte, args ...string) ([]byte, error) {
-	exe, err := gitops.Executable()
+	cmd, err := gitops.ProjectCommand(ctx, dir, args...)
 	if err != nil {
 		return nil, err
 	}
-	// Some calls write the project's files into Task folders deeper than the project.
-	cmd := exec.CommandContext(ctx, exe, append([]string{"-c", gitops.LongPaths}, args...)...)
-	cmd.Dir = dir
-	cmd.Stdin = bytes.NewReader(input)
-	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool {
-		k, _, _ := strings.Cut(strings.ToUpper(v), "=")
-		return slices.Contains([]string{"GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE"}, k)
-	})
-	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
 	cmd.Env = append(cmd.Env, env...)
+	cmd.Stdin = bytes.NewReader(input)
 	out, err := cmd.Output()
 	if e, ok := errors.AsType[*exec.ExitError](err); ok {
 		return out, gitops.CommandError(args, err, e.Stderr)
@@ -58,17 +51,62 @@ func userGit(ctx context.Context, dir string, env []string, input []byte, args .
 	return out, err
 }
 
-func (g localGit) value(ctx context.Context, dir string, args ...string) (string, error) {
-	out, err := g.run(ctx, dir, nil, args...)
+func userValue(ctx context.Context, dir string, args ...string) (string, error) {
+	out, err := userGit(ctx, dir, nil, nil, args...)
 	return strings.TrimSpace(string(out)), err
 }
 
-func (g localGit) ancestor(ctx context.Context, dir, from, to string) (bool, error) {
-	_, err := g.run(ctx, dir, nil, "merge-base", "--is-ancestor", from, to)
+func userAncestor(ctx context.Context, dir, from, to string) (bool, error) {
+	_, err := userGit(ctx, dir, nil, nil, "merge-base", "--is-ancestor", from, to)
 	if e, ok := errors.AsType[*exec.ExitError](err); ok && e.ExitCode() == 1 {
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// userIdentity returns the author and committer the user's Git gives in repo,
+// as the environment of a commit made for the user. Nothing is stored.
+func userIdentity(ctx context.Context, repo string) ([]string, error) {
+	var env []string
+	for _, role := range []string{"AUTHOR", "COMMITTER"} {
+		ident, err := userValue(ctx, repo, "-c", "user.useConfigOnly=true", "var", "GIT_"+role+"_IDENT")
+		if err != nil {
+			return nil, err
+		}
+		// NAME <EMAIL> TIMESTAMP ZONE; the commit takes its own time.
+		name, rest, ok := strings.Cut(ident, " <")
+		email, _, closed := strings.Cut(rest, ">")
+		if !ok || !closed {
+			return nil, fmt.Errorf("git var GIT_%s_IDENT: unexpected output %q", role, ident)
+		}
+		env = append(env, "GIT_"+role+"_NAME="+name, "GIT_"+role+"_EMAIL="+email)
+	}
+	return env, nil
+}
+
+// refuseLFS rejects a base whose tree enables Git LFS at any depth: its copy
+// would hold pointer files in place of the content. Only an attribute counts:
+// a filter=lfs word after a pattern on a line that is not a comment.
+func refuseLFS(ctx context.Context, repo, commit string) error {
+	const attribute = `^[[:space:]]*[^#[:space:]].*[[:space:]]filter=lfs([[:space:]]|$)`
+	out, err := userGit(ctx, repo, nil, nil, "grep", "--no-color", "-l", "-z", "-E", "-e", attribute, commit, "--", ":(glob)**/.gitattributes")
+	if e, ok := errors.AsType[*exec.ExitError](err); ok && e.ExitCode() == 1 {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var paths []string
+	for match := range strings.SplitSeq(strings.TrimSuffix(string(out), "\x00"), "\x00") {
+		_, path, _ := strings.Cut(match, ":")
+		paths = append(paths, path)
+	}
+	return fmt.Errorf("이 base는 Git LFS를 써서(%s) Theora가 지원하지 않음", strings.Join(paths, ", "))
+}
+
+func (g localGit) value(ctx context.Context, dir string, args ...string) (string, error) {
+	out, err := g.run(ctx, dir, nil, args...)
+	return strings.TrimSpace(string(out)), err
 }
 
 type targetBase struct {
@@ -80,7 +118,7 @@ type targetBase struct {
 func (r *run) target(ctx context.Context) (targetBase, error) {
 	var t targetBase
 	repo := r.task.Repo
-	local, err := r.git.value(ctx, repo, "rev-parse", "--verify", "refs/heads/"+r.task.Base)
+	local, err := userValue(ctx, repo, "rev-parse", "--verify", "refs/heads/"+r.task.Base)
 	if err != nil {
 		return t, err
 	}
@@ -99,15 +137,15 @@ func (r *run) target(ctx context.Context) (targetBase, error) {
 	if err != nil {
 		return t, ctx.Err()
 	}
-	t.remote, err = r.git.value(ctx, repo, "rev-parse", "--verify", remoteRef)
+	t.remote, err = userValue(ctx, repo, "rev-parse", "--verify", remoteRef)
 	if err != nil || t.local == t.remote {
 		return t, err
 	}
-	behind, err := r.git.ancestor(ctx, repo, t.remote, t.local)
+	behind, err := userAncestor(ctx, repo, t.remote, t.local)
 	if err != nil || behind {
 		return t, err
 	}
-	ahead, err := r.git.ancestor(ctx, repo, t.local, t.remote)
+	ahead, err := userAncestor(ctx, repo, t.local, t.remote)
 	if ahead {
 		t.heads.Local = t.remote
 	} else {

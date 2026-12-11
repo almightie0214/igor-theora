@@ -44,11 +44,11 @@ func (r *run) prepareLocalFiles(ctx context.Context, work *os.Root) error {
 	if err != nil {
 		return err
 	}
-	inside, err := r.git.value(ctx, r.task.Repo, "rev-parse", "--is-inside-work-tree")
+	inside, err := userValue(ctx, r.task.Repo, "rev-parse", "--is-inside-work-tree")
 	if err != nil || inside != "true" {
 		return err
 	}
-	index, err := r.git.indexEntries(ctx, r.task.Repo)
+	index, err := indexEntries(ctx, r.task.Repo)
 	if err != nil {
 		return err
 	}
@@ -62,7 +62,7 @@ func (r *run) prepareLocalFiles(ctx context.Context, work *os.Root) error {
 		if err != nil {
 			return err
 		}
-		ignored, err := r.git.ignoredPaths(ctx, r.task.Repo, candidates)
+		ignored, err := ignoredPaths(ctx, r.task.Repo, candidates)
 		if err != nil {
 			return err
 		}
@@ -84,8 +84,8 @@ func (r *run) prepareLocalFiles(ctx context.Context, work *os.Root) error {
 
 // A gitlink belongs to another repository. An indexed ordinary file can
 // instead be a working directory now, with ignored files of its own.
-func (g localGit) indexEntries(ctx context.Context, repo string) (map[string]bool, error) {
-	out, err := g.run(ctx, repo, nil, "ls-files", "--stage", "-z")
+func indexEntries(ctx context.Context, repo string) (map[string]bool, error) {
+	out, err := userGit(ctx, repo, nil, nil, "ls-files", "--stage", "-z")
 	if err != nil {
 		return nil, err
 	}
@@ -127,7 +127,7 @@ func (r *run) localCandidates(source *os.File, dirs []string, index, base map[st
 	return candidates, nil
 }
 
-func (g localGit) ignoredPaths(ctx context.Context, repo string, candidates map[string]bool) (map[string]bool, error) {
+func ignoredPaths(ctx context.Context, repo string, candidates map[string]bool) (map[string]bool, error) {
 	if len(candidates) == 0 {
 		return nil, nil
 	}
@@ -136,7 +136,7 @@ func (g localGit) ignoredPaths(ctx context.Context, repo string, candidates map[
 		input.WriteString(name)
 		input.WriteByte(0)
 	}
-	out, err := g.run(ctx, repo, input.Bytes(), "check-ignore", "--no-index", "-z", "--stdin")
+	out, err := userGit(ctx, repo, nil, input.Bytes(), "check-ignore", "--no-index", "-z", "--stdin")
 	if e, ok := errors.AsType[*exec.ExitError](err); ok && e.ExitCode() == 1 {
 		return nil, nil // No matching path.
 	}

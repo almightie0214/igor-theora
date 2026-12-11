@@ -41,12 +41,19 @@ func Git(dir string, args ...string) (string, error) {
 }
 
 // Seed commits the given project files on main in a new directory owned by the caller.
+// The repository configures its user identity; a clone must set its own.
 func Seed(dir string, files map[string]string) error {
 	if err := os.Mkdir(dir, 0700); err != nil {
 		return err
 	}
 	if _, err := Git(dir, "init", "--template=", "-b", "main"); err != nil {
 		return err
+	}
+	// The project's own identity, as a user's Git would give for its commits.
+	for key, value := range map[string]string{"user.name": "Fixture", "user.email": "fixture@localhost"} {
+		if _, err := Git(dir, "config", key, value); err != nil {
+			return err
+		}
 	}
 	for name, contents := range files {
 		if !filepath.IsLocal(name) {

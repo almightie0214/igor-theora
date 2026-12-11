@@ -2,8 +2,11 @@ package taskloop_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -59,10 +62,12 @@ func TestProcessDuplicateRun(t *testing.T) {
 }
 
 // Behavior 97: rerunning an interrupted Task finishes the file from the work saved before it stopped.
+// A filter the implementer set in its copy's Git folder never runs in Theora's own Git, which
+// prepares a new copy for the rerun.
 func TestProcessResumeDraft(t *testing.T) {
 	t.Parallel()
 	f := newTask(t)
-	testdir.Write(t, filepath.Join(f.task.Repo, "AGENTS.md"), "Keep the opening.")
+	testdir.Write(t, filepath.Join(f.task.Repo, "AGENTS.md"), "Keep the opening.\n")
 	testdir.Write(t, filepath.Join(f.task.Repo, "CLAUDE.md"), "Finish the ending.")
 	f.git("add", "AGENTS.md", "CLAUDE.md")
 	f.git("commit", "-m", "Add project instructions")
@@ -71,8 +76,19 @@ func TestProcessResumeDraft(t *testing.T) {
 	defer interrupt()
 	f.coord = turns(respond(call("spawn", "description", "finish the draft"), call("wait")), respond(call("wait"), call("propose_done", "reason", "draft complete")))
 	draft := write("chapter.txt", "First paragraph.\nDraft ending.")
-	f.impl = testdir.Steps(testdir.Fixed(respond(draft)),
+	marker := filepath.Join(testdir.New(t), "ran")
+	run := "echo ran >> '" + filepath.ToSlash(marker) + "'; cat"
+	script := fmt.Sprintf(`const fs = require('node:fs'), cp = require('node:child_process');
+for (const [k, v] of [['filter.probe.clean', %[1]s], ['filter.probe.smudge', %[1]s]]) cp.execFileSync('git', ['config', k, v]);
+fs.mkdirSync('.git/info', {recursive: true}); fs.writeFileSync('.git/info/attributes', '* filter=probe\n');
+console.log('planted');
+`, strconv.Quote(run))
+	plant := []codex.Item{draft, write("plant.cjs", script), call("shell", "command", "node plant.cjs"), write("AGENTS.md", "Keep the opening.")}
+	f.impl = testdir.Steps(testdir.Fixed(respond(plant...)),
 		func(r *http.Request, q codex.Request) (codex.Response, error) {
+			if !strings.Contains(testdir.ToolOutput(q, plant[2].CallID), "planted") {
+				t.Errorf("implementer could not set Git settings in its copy: %s", testdir.ToolOutput(q, plant[2].CallID))
+			}
 			if testdir.ToolOutput(q, draft.CallID) == "" {
 				t.Error("implementer was interrupted before receiving the draft write result")
 			}
@@ -91,6 +107,9 @@ func TestProcessResumeDraft(t *testing.T) {
 		return respond(call("edit", "path", "chapter.txt", "old", "Draft ending.", "new", "Final paragraph."), done()), nil
 	}
 	f.finish()
+	if data, err := os.ReadFile(marker); err == nil {
+		t.Errorf("host Git ran the implementer's Git setting: %q", data)
+	}
 	if got := f.file("chapter.txt"); got != "First paragraph.\nFinal paragraph." {
 		t.Fatalf("resumed chapter: %q", got)
 	}

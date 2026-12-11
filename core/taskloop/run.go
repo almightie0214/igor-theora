@@ -72,6 +72,7 @@ type run struct {
 	dir, work, cache, project, ref string
 	private                        []string
 	git                            localGit
+	ident                          []string // author and committer of the landing commit
 	store                          *snapshot.Repo
 	definition                     gate.Definition
 	localFiles                     []string

@@ -25,6 +25,11 @@ import (
 
 var fixtureDir string
 
+// packageEnv is the environment the package started with. Shared fixtures that a
+// test may first ask for use it, so a variable one test sets (t.Setenv) never
+// reaches them and, through their cached result, the other tests.
+var packageEnv []string
+
 // TestMain runs the copied binary as the model-injected CLI and owns the shared test installation.
 func TestMain(m *testing.M) {
 	if strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") == "model-theora" {
@@ -63,7 +68,13 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	code := m.Run()
+	packageEnv = os.Environ()
+	code := 1
+	if err = seedProject(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+	} else {
+		code = m.Run()
+	}
 	if err := testdir.RemoveInstallation(fixtureDir); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		code = 1
@@ -82,7 +93,7 @@ func binaryPath(name string) string {
 // prepareBinaries builds the product commands and installs one model-injected CLI beside the worker.
 var prepareBinaries = sync.OnceValue(func() error {
 	cmd := exec.Command("go", "build", "-o", fixtureDir+string(os.PathSeparator), "./cmd/theora", "./cmd/theora-worker")
-	cmd.Dir = filepath.Join("..", "..")
+	cmd.Dir, cmd.Env = filepath.Join("..", ".."), packageEnv
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("build: %w: %s", err, out)
 	}

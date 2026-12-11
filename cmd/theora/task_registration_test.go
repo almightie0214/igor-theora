@@ -95,6 +95,7 @@ func TestTaskRegisterFile(t *testing.T) {
 	t.Parallel()
 	p := taskSetup(t)
 	p.rejectMissingGate()
+	p.rejectLFS()
 	id := p.add()
 	if !regexp.MustCompile(`^T-[1-9][0-9]*$`).MatchString(id) {
 		t.Fatalf("registration number %q", id)
@@ -152,6 +153,29 @@ func (p taskProject) rejectMissingGate() {
 	}
 	if _, err := testdir.Git(p.repo, "commit", "-m", "Restore the gate definition"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// rejectLFS refuses a base whose nested attributes hand files to Git LFS.
+// A commented-out LFS line stays in the base: the next registration accepts it.
+func (p taskProject) rejectLFS() {
+	t := p.t
+	t.Helper()
+	testdir.Write(t, filepath.Join(p.repo, ".gitattributes"), "# *.psd filter=lfs (artwork left LFS)\n")
+	testdir.Write(t, filepath.Join(p.repo, "art", ".gitattributes"), "*.psd filter=lfs diff=lfs merge=lfs -text\n")
+	for _, args := range [][]string{{"add", "."}, {"commit", "-m", "Track artwork with LFS"}} {
+		if _, err := testdir.Git(p.repo, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err := p.command("task", "add", p.path)
+	if err == nil || !strings.Contains(out, "Git LFS") || !strings.Contains(out, "(art/.gitattributes)") {
+		t.Fatalf("LFS base: %s (%v)", out, err)
+	}
+	for _, args := range [][]string{{"rm", "-r", "art"}, {"commit", "-m", "Stop tracking artwork with LFS"}} {
+		if _, err := testdir.Git(p.repo, args...); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -308,10 +332,32 @@ func TestTaskWithdrawInstruction(t *testing.T) {
 	}
 }
 
+// trustedOnlyGlobally makes repo another owner's repository that only the user's
+// global Git configuration trusts, leaves the author to that configuration and
+// returns that configuration file. The caller must not be parallel: the variables
+// reach every command it starts.
+func trustedOnlyGlobally(t *testing.T, repo, ident string) string {
+	t.Helper()
+	for _, key := range []string{"user.name", "user.email"} {
+		if _, err := testdir.Git(repo, "config", "--unset", key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	name, email, _ := strings.Cut(strings.TrimSuffix(ident, ">"), " <")
+	config := filepath.Join(testdir.New(t), "gitconfig")
+	testdir.Write(t, config, fmt.Sprintf("[user]\n\tname = %s\n\temail = %s\n[safe]\n\tdirectory = %s\n", name, email, filepath.ToSlash(repo)))
+	t.Setenv("GIT_CONFIG_GLOBAL", config)
+	t.Setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+	return config
+}
+
 // Behavior 102: all four roles receive the complete design saved at registration, and an unreadable design path prevents registration.
+// The landing commit of a project trusted only by the user's global Git configuration carries the author that configuration gives.
 func TestSRTTaskRegisteredDesign(t *testing.T) {
 	testdir.SRT(t)
 	p := taskSetup(t)
+	const ident = "Global Author <global@localhost>"
+	trustedOnlyGlobally(t, p.repo, ident)
 	const design = "Index requirements\n\nEvery chapter appears.\nKeep the page numbers.\n"
 	const file = "index-design.md"
 	p.spec("The index is complete", "review", file)
@@ -340,6 +386,9 @@ func TestSRTTaskRegisteredDesign(t *testing.T) {
 	answers["review"] = testdir.Steps(checkDesign("piece reviewer", review), checkDesign("final reviewer", review))
 	if err := runTaskCLI(t, p.home, p.profile, id, testdir.ByModel(answers)); err != nil {
 		t.Fatal(err)
+	}
+	if got, err := testdir.Git(p.repo, "log", "-1", "--format=%an <%ae>|%cn <%ce>", "main"); err != nil || got != ident+"|"+ident {
+		t.Fatalf("landing commit identity: %s (%v)", got, err)
 	}
 	for _, role := range []string{"coordinator", "implementer", "piece reviewer", "final reviewer"} {
 		if _, ok := seen.Load(role); !ok {

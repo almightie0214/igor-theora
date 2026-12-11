@@ -19,18 +19,23 @@ import (
 // Behavior F10: restoring a sandbox turn recovers local files, Git history and the original branch,
 // including a ref whose name fits under Windows' path limit in the project but not in the turn
 // backup, and a ref past the limit even in the project, where the person enabled long paths.
+// The project is another owner's repository that only the person's global Git configuration
+// trusts; backup and restore work, and restoring writes the project's refs as the person's Git
+// would, running the hooks that configuration names. A ref the project hides from fetches
+// stays.
 func TestSRTConversationRestoreTurn(t *testing.T) {
-	t.Parallel()
 	testdir.SRT(t)
 	outside := filepath.Join(testdir.New(t), "outside")
-	c := sandboxConsole(t)
+	c, marker := hookedOtherOwnerConsole(t)
 	defer c.sandboxRestartForCleanup()
 	initial, err := testdir.Git(c.repo, "rev-parse", "HEAD")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := testdir.Git(c.repo, "branch", "saved"); err != nil {
-		t.Fatal(err)
+	for _, args := range [][]string{{"branch", "saved"}, {"update-ref", "refs/hidden/kept", initial}} {
+		if _, err := testdir.Git(c.repo, args...); err != nil {
+			t.Fatal(err)
+		}
 	}
 	testdir.Write(t, filepath.Join(c.repo, "src", "note"), "uncommitted contents")
 	testdir.Write(t, filepath.Join(c.repo, "change.cjs"), fmt.Sprintf(`const fs = require('node:fs');
@@ -52,19 +57,48 @@ try {fs.writeFileSync(%s,'changed')} catch(e) { console.log('outside: '+e.code) 
 		t.Fatalf("outside file: %v", err)
 	}
 	seq := restorableWord(t, c, "Change checkout")
+	if err := os.Remove(marker); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
 	c.call("POST", fmt.Sprintf("%s/turns/%d/restore", c.path, seq), nil, 200)
+	if data, err := os.ReadFile(marker); err != nil || !strings.Contains(string(data), "committed") {
+		t.Fatalf("restore ran no reference-transaction hook: %q %v", data, err)
+	}
 	data, err := os.ReadFile(filepath.Join(c.repo, "src", "note"))
 	if err != nil || string(data) != "uncommitted contents" {
 		t.Fatalf("restored files: %s %v", data, err)
 	}
-	checkRefs(t, c.repo, initial, "HEAD", "refs/heads/saved", long, longer)
+	checkRefs(t, c.repo, initial, "HEAD", "refs/heads/saved", "refs/hidden/kept", long, longer)
 	// A locked config can survive a recursive delete. Also exercise complete
 	// metadata loss after the sandbox has stopped, without weakening that lock.
 	if err := os.Rename(filepath.Join(c.repo, ".git"), filepath.Join(testdir.New(t), "old-git")); err != nil {
 		t.Fatal(err)
 	}
 	c.call("POST", fmt.Sprintf("%s/turns/%d/restore", c.path, seq), nil, 200)
-	checkRefs(t, c.repo, initial, "saved", long, longer)
+	checkRefs(t, c.repo, initial, "saved", "refs/hidden/kept", long, longer)
+}
+
+// hookedOtherOwnerConsole starts a console on a project that only the person's global Git
+// configuration trusts. That configuration names a reference-transaction hook which records
+// each committed ref update in the returned file. The project's own configuration hides
+// refs/hidden from fetches.
+func hookedOtherOwnerConsole(t *testing.T) (*sandboxChat, string) {
+	t.Helper()
+	marker := filepath.Join(testdir.New(t), "ref-updates")
+	c := actionConsole(t, nil, func(repo string) {
+		config := trustedOnlyGlobally(t, repo, "Global Author <global@localhost>")
+		hooks := testdir.New(t)
+		hook := "#!/bin/sh\n[ \"$1\" = committed ] && echo \"$1\" >> '" + filepath.ToSlash(marker) + "'\nexit 0\n"
+		if err := os.WriteFile(filepath.Join(hooks, "reference-transaction"), []byte(hook), 0700); err != nil {
+			t.Fatal(err)
+		}
+		for _, args := range [][]string{{"config", "--file", config, "core.hooksPath", filepath.ToSlash(hooks)}, {"config", "uploadpack.hideRefs", "refs/hidden"}} {
+			if _, err := testdir.Git(repo, args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	return c, marker
 }
 
 func checkRefs(t *testing.T, repo, want string, refs ...string) {

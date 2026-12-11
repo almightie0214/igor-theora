@@ -16,6 +16,9 @@ import (
 )
 
 // Behavior F13: automatic modes run sandboxed shell commands, and default uses the read-only verdict.
+// In a repository without a hooks folder the sandbox can neither add a hook nor send Git to another
+// configuration through commondir, while Git keeps working inside and outside it; nothing of that
+// protection stays in the repository once the sandbox closes.
 func TestSRTSandboxConversationShell(t *testing.T) {
 	testdir.SRT(t)
 	command := "printf '(%s)' \"$EXAMPLE\""
@@ -48,6 +51,15 @@ func TestSRTSandboxConversationShell(t *testing.T) {
 	secret := filepath.Join(c.profile, ".theora", "secrets", "locked.txt")
 	testdir.Write(t, secret, "secret fixture")
 	readSecret := read + `"` + secret + `" && ` + read + "CLAUDE.md"
+	// A linked worktree, and a remote branch whose name makes refs/remotes/origin hold
+	// both a HEAD and an objects folder, like a repository's Git folder.
+	for _, args := range [][]string{{"worktree", "add", "--detach", filepath.Join(testdir.New(t), "linked")},
+		{"branch", "objects/x"}, {"remote", "add", "origin", c.repo}, {"fetch", "-q", "origin"}, {"remote", "set-head", "origin", "objects/x"}} {
+		if out, err := testdir.Git(c.repo, args...); err != nil {
+			t.Fatalf("git %v: %s: %v", args, out, err)
+		}
+	}
+	before := gitNames(t, c.repo)
 	c.sandboxOpen()
 	checkShellReadHook(t, c, readFiles, readSecret)
 	for i, mode := range []string{"auto", "edit"} {
@@ -58,6 +70,7 @@ func TestSRTSandboxConversationShell(t *testing.T) {
 			t.Fatal(out)
 		}
 	}
+	checkGitEntriesLocked(t, c, before)
 	c.call("PUT", c.path+"/mode", map[string]string{"mode": "default"}, 200)
 	c.sandboxSend("Read", testdir.CallReply("shell", "command", readCommand))
 	if out := c.sandboxResult("Read"); !strings.Contains(out, "read-only") || !strings.Contains(out, "exit_code=0") {
@@ -83,6 +96,62 @@ func TestSRTSandboxConversationShell(t *testing.T) {
 		entries, err := os.ReadDir(boxes)
 		return v.Status == "idle" && err == nil && len(entries) == 0
 	})
+	if after := gitNames(t, c.repo); !slices.Equal(after, before) {
+		t.Errorf("Git folders after the sandbox closed:\n%v\nbefore it opened:\n%v", after, before)
+	}
+}
+
+// gitNames lists the entries of the Git folders the sandbox protects, and of the
+// remote branch folders that look like one.
+func gitNames(t *testing.T, repo string) []string {
+	t.Helper()
+	var names []string
+	for _, dir := range []string{".git", ".git/worktrees/linked", ".git/objects/info", ".git/refs/remotes/origin", ".git/logs/refs/remotes/origin"} {
+		entries, err := os.ReadDir(filepath.Join(repo, filepath.FromSlash(dir)))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			names = append(names, dir+"/"+entry.Name())
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
+// checkGitEntriesLocked runs a sandboxed command that tries to add a hook and a commondir
+// to the project's Git folder, which has neither, and to repoint its linked worktree,
+// and then uses Git.
+func checkGitEntriesLocked(t *testing.T, c *sandboxChat, before []string) {
+	t.Helper()
+	testdir.Write(t, filepath.Join(c.repo, "plant.cjs"), `const fs = require('node:fs');
+const cp = require('node:child_process');
+for (const [name, text] of [['.git/hooks/post-index-change', '#!/bin/sh\necho planted'], ['.git/commondir', 'planted'], ['.git/worktrees/linked/gitdir', 'planted']]) {
+  try { fs.mkdirSync('.git/hooks', {recursive: true}); fs.writeFileSync(name, text); console.log('wrote ' + name) } catch (e) { console.log(name + ': ' + e.code) }
+}
+console.log(cp.execFileSync('git', ['status', '--porcelain']).toString().includes('plant.cjs') ? 'git works' : 'git failed');
+`)
+	c.sandboxSend("Plant Git entries", testdir.CallReply("shell", "command", "node plant.cjs"))
+	if out := c.sandboxResult("Plant Git entries"); strings.Contains(out, "wrote") || !strings.Contains(out, "git works") {
+		t.Fatal(out)
+	}
+	if _, err := os.Lstat(filepath.Join(c.repo, ".git", "hooks", "post-index-change")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("planted hook: %v", err)
+	}
+	if out, err := testdir.Git(c.repo, "status", "--porcelain"); err != nil || !strings.Contains(out, "plant.cjs") {
+		t.Fatalf("Git outside the sandbox: %s %v", out, err)
+	}
+	if out, err := testdir.Git(c.repo, "worktree", "list", "--porcelain"); err != nil || strings.Contains(out, "prunable") {
+		t.Fatalf("linked worktree after the sandbox: %s %v", out, err)
+	}
+	// Placeholders fill only the protected names the Git folders lacked; the person's fetch still works.
+	placeholders := []string{".git/commondir", ".git/config.worktree", ".git/hooks", ".git/objects/info/alternates", ".git/worktrees/linked/config.worktree"}
+	if open := gitNames(t, c.repo); !slices.Equal(open, slices.Sorted(slices.Values(append(slices.Clone(before), placeholders...)))) {
+		t.Errorf("Git folders with the sandbox open:\n%v\nbefore it opened:\n%v", open, before)
+	}
+	if out, err := testdir.Git(c.repo, "fetch", "-q", "origin"); err != nil {
+		t.Errorf("fetch with the sandbox open: %s: %v", out, err)
+	}
 }
 
 func checkShellReadHook(t *testing.T, c *sandboxChat, readFiles, readSecret string) {

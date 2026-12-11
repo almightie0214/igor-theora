@@ -20,15 +20,15 @@ type localUpdate struct {
 }
 
 func (r *run) previewCheckout(ctx context.Context, dir, tmp, shadow, from, to string) (string, error) {
-	env := r.copyEnv(filepath.Join(tmp, "preview-index"))
 	git := func(args ...string) error {
-		_, err := userGit(ctx, dir, env, nil, append([]string{"--work-tree=" + shadow}, args...)...)
+		_, err := r.copyGit(ctx, dir, shadow, filepath.Join(tmp, "preview-index"), args...)
 		return err
 	}
 	if err := git("read-tree", from); err != nil {
 		return "", err
 	}
-	if err := git("update-index", "--refresh"); err != nil {
+	// The copy holds no submodule repository; a gitlink there would never refresh.
+	if err := git("update-index", "--ignore-submodules", "--refresh"); err != nil {
 		return "", err
 	}
 	if err := git("read-tree", "-m", "-u", from, to); err != nil {
@@ -64,7 +64,7 @@ func (r *run) changeIndex(ctx context.Context, p localUpdate, reverse bool, excl
 
 func (r *run) journal() string { return filepath.Join(r.dir, "worktree-update.json") }
 func (r *run) applyLocal(ctx context.Context, p localUpdate, s *snapshot.Repo) error {
-	current, err := r.git.value(ctx, p.Dir, "write-tree")
+	current, err := userValue(ctx, p.Dir, "write-tree")
 	if err != nil {
 		return err
 	}
@@ -115,14 +115,14 @@ func (r *run) advanceFolder(ctx context.Context, p localUpdate, s *snapshot.Repo
 	if err != nil {
 		return err
 	}
-	index, err := r.git.value(ctx, p.Dir, "write-tree")
+	index, err := userValue(ctx, p.Dir, "write-tree")
 	if err != nil {
 		return err
 	}
 	if actual != want || index != p.NewIndex {
 		return snapshot.ErrWorktreeChanged
 	}
-	branch, err := r.git.value(ctx, p.Dir, "symbolic-ref", "HEAD")
+	branch, err := userValue(ctx, p.Dir, "symbolic-ref", "HEAD")
 	if err != nil {
 		return err
 	}
@@ -145,14 +145,14 @@ func (r *run) recoverLocal(ctx context.Context) error {
 	if err = json.Unmarshal(data, &p); err != nil {
 		return err
 	}
-	branch, err := r.git.value(ctx, p.Dir, "symbolic-ref", "--quiet", "HEAD")
+	branch, err := userValue(ctx, p.Dir, "symbolic-ref", "--quiet", "HEAD")
 	if err != nil {
 		return err
 	}
 	if branch != "refs/heads/"+r.task.Base {
 		return errors.New("복구할 worktree의 브랜치가 변경됨")
 	}
-	head, err := r.git.value(ctx, p.Dir, "rev-parse", branch)
+	head, err := userValue(ctx, p.Dir, "rev-parse", branch)
 	if err != nil {
 		return err
 	}
@@ -174,7 +174,7 @@ func (r *run) recoverLocal(ctx context.Context) error {
 }
 
 func (r *run) restoreIndex(ctx context.Context, p localUpdate) error {
-	current, err := r.git.value(ctx, p.Dir, "write-tree")
+	current, err := userValue(ctx, p.Dir, "write-tree")
 	if err != nil || current == p.Index {
 		return err
 	}

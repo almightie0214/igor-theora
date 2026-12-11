@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -86,16 +87,6 @@ func (x *executor) openBox(start *boxStartup) (err error) {
 	if err := fileio.EnsurePrivateDirectory(filepath.Join(l.Home, "archive")); err != nil {
 		return err
 	}
-	l.settings.Lock()
-	rules, err := l.loadRules()
-	var denyRead, denyWrite []string
-	if err == nil {
-		denyRead, denyWrite, err = rules.SandboxPaths(l.c.Repo)
-	}
-	l.settings.Unlock()
-	if err != nil {
-		return err
-	}
 	parent := filepath.Join(l.Home, "sandbox")
 	if err := os.MkdirAll(parent, 0700); err != nil {
 		return err
@@ -104,12 +95,19 @@ func (x *executor) openBox(start *boxStartup) (err error) {
 	if err != nil {
 		return err
 	}
+	// Held before its Git placeholders are made, so a closing sandbox keeps them.
 	l.holdRepo(l.c.Repo)
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, l.dropBox(context.WithoutCancel(x.life), l.c.Repo, dir))
 		}
 	}()
+	record := filepath.Join(dir, placeholderRecord)
+	denyRead, denyWrite, err := l.protectRepo(record)
+	if err != nil {
+		return err
+	}
+	denyWrite = append(denyWrite, record)
 	env := sandbox.Env{State: filepath.Join(dir, "state"), Cache: filepath.Join(dir, "cache"), Profile: l.Profile}
 	for _, d := range []string{env.State, env.Cache} {
 		if err := os.Mkdir(d, 0700); err != nil {
@@ -162,6 +160,37 @@ func (x *executor) closeBox(ending bool) {
 	x.box, x.boxJobs = nil, nil
 }
 
+// protectRepo fills the project's Git folders with placeholders and returns the
+// sandbox's locked denials. The placeholders are recorded before they are made, so a
+// console that dies between the two still leaves the next startup what to remove.
+func (l *live) protectRepo(record string) (denyRead, denyWrite []string, err error) {
+	missing, err := permission.GitPlaceholders(l.c.Repo)
+	if err = errors.Join(err, l.markRepo(l.c.Repo, record, missing)); err != nil {
+		return nil, nil, err
+	}
+	if err = permission.MakePlaceholders(missing); err != nil {
+		return nil, nil, err
+	}
+	l.settings.Lock()
+	defer l.settings.Unlock()
+	rules, err := l.loadRules()
+	if err != nil {
+		return nil, nil, err
+	}
+	return rules.SandboxPaths(l.c.Repo)
+}
+
+// placeholderRecord lists, in a sandbox folder, the Git placeholders of its
+// repository, for Sweep when the console ended without closing the sandbox.
+const placeholderRecord = "git-placeholders"
+
+func (e *Engine) markRepo(repo, record string, made []string) error {
+	e.boxMu.Lock()
+	defer e.boxMu.Unlock()
+	e.marks[repo] = append(e.marks[repo], made...)
+	return os.WriteFile(record, []byte(strings.Join(e.marks[repo], "\n")), 0600)
+}
+
 func (e *Engine) holdRepo(repo string) {
 	e.boxMu.Lock()
 	e.boxes[repo]++
@@ -179,7 +208,13 @@ func (e *Engine) dropBox(ctx context.Context, repo, dir string) error {
 		return err
 	}
 	delete(e.boxes, repo)
-	return errors.Join(err, sandbox.Forget(ctx, repo))
+	err = errors.Join(err, sandbox.Forget(ctx, repo))
+	if placeholders := permission.RemovePlaceholders(e.marks[repo]); placeholders != nil {
+		// Keep the record so the next startup tries again.
+		err = errors.Join(err, placeholders, os.MkdirAll(dir, 0700), os.WriteFile(filepath.Join(dir, placeholderRecord), []byte(strings.Join(e.marks[repo], "\n")), 0600))
+	}
+	delete(e.marks, repo)
+	return err
 }
 
 func (x *executor) WriteFile(path string, data []byte) error {
@@ -278,11 +313,39 @@ func (l *live) leftover(err error) {
 // session starts: sandbox and worker folders, the repository grants only conversation
 // sandboxes make, then srt write grants on missing folders.
 func Sweep(ctx context.Context, home string, db *store.Store) error {
-	boxes := filepath.Join(home, "sandbox")
-	err := fileio.RemoveAll(boxes)
+	err := sweepBoxes(filepath.Join(home, "sandbox"))
 	err = errors.Join(err, sweepWorkers(filepath.Join(home, "projects")))
 	repos, query := db.ConversationRepos()
 	return errors.Join(err, query, sandbox.ForgetStale(ctx, home, repos...))
+}
+
+// sweepBoxes removes the Git placeholders each sandbox folder recorded, then the
+// folder. A folder whose placeholders stay keeps its record for the next startup.
+func sweepBoxes(boxes string) error {
+	entries, err := os.ReadDir(boxes)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	for _, entry := range entries {
+		dir := filepath.Join(boxes, entry.Name())
+		if !entry.IsDir() {
+			err = errors.Join(err, fileio.RemoveAll(dir))
+			continue
+		}
+		data, readErr := os.ReadFile(filepath.Join(dir, placeholderRecord))
+		if readErr == nil && len(data) > 0 {
+			readErr = permission.RemovePlaceholders(strings.Split(string(data), "\n"))
+		}
+		if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+			err = errors.Join(err, readErr)
+			continue
+		}
+		err = errors.Join(err, fileio.RemoveAll(dir))
+	}
+	if err != nil {
+		return err
+	}
+	return fileio.RemoveAll(boxes)
 }
 
 func sweepWorkers(root string) error {

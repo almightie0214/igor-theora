@@ -3,10 +3,12 @@ package main_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -19,6 +21,8 @@ import (
 )
 
 // Behavior 98: a Task approved in conversation finishes independently after its console closes.
+// A submodule the conversation registered, with an fsmonitor command in its own Git folder,
+// never runs that command in Theora's Git, which lands the Task into the checkout.
 func TestSRTProcessDetachedTask(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
@@ -37,21 +41,14 @@ func TestSRTProcessDetachedTask(t *testing.T) {
 	finishModel := sync.OnceFunc(func() { close(release) })
 	defer finishModel()
 	progress := make(chan struct{}, 1)
-	model := processDetachedModel(t, started, release, progress)
+	plant, ran := plantSubmodule(t)
+	model := processDetachedModel(t, plant, started, release, progress)
 	c := startConsole(t, home, profile, model)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	events := c.events(ctx, "")
 	path := c.createConversation(repo, "Publish the note and leave the other files alone.")
-	var card string
-	waitConsole(t, events, "Task registration approval", func() bool {
-		view := c.view(path)
-		if view.Pending != nil && view.Pending.Tool == "task_add" {
-			card = view.Pending.ID
-			return true
-		}
-		return false
-	})
+	card := registrationCard(t, c, events, path)
 	attach := watchRun(t, c.pid)
 	key, err := taskloop.ProjectKey(repo)
 	if err != nil {
@@ -86,14 +83,20 @@ func TestSRTProcessDetachedTask(t *testing.T) {
 		t.Fatal("no run process belonging to the console")
 	}
 	cancel()
+	checkGitPlaceholder(t, repo, true)
 	c.kill() // This Task must finish after its console dies.
 	finishModel()
 	waitEvent(t, exited, progress, "detached Task to exit")
-	// A killed console leaves its conversation sandbox for the next startup.
+	// A killed console leaves its conversation sandbox, and the placeholders that protect
+	// the project's Git folder, for the next startup.
 	startConsole(t, home, profile, "")
+	checkGitPlaceholder(t, repo, false)
 	data, err := os.ReadFile(filepath.Join(repo, "note.txt"))
 	if err != nil || string(data) != "Finished after closing the console." {
 		t.Fatalf("detached result: %q: %v", data, err)
+	}
+	if data, err := os.ReadFile(ran); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("Theora's Git ran the submodule's fsmonitor: %q: %v", data, err)
 	}
 
 	runAgain := func() string {
@@ -116,6 +119,25 @@ func TestSRTProcessDetachedTask(t *testing.T) {
 			t.Errorf("expected one %q stage:\n%s", line, out)
 		}
 	}
+}
+
+// registrationCard lets the sandboxed shell that registers the submodule run and
+// returns the Task registration that follows it.
+func registrationCard(t *testing.T, c *testConsole, events <-chan consoleEvent, path string) string {
+	t.Helper()
+	var card string
+	waitConsole(t, events, "Task registration approval", func() bool {
+		view := c.view(path)
+		if view.Pending != nil && view.Pending.Tool == "shell" && !view.Pending.Host {
+			c.call("POST", path+"/asks/"+view.Pending.ID, map[string]string{"decision": "allow_once"}, 200)
+		}
+		if view.Pending != nil && view.Pending.Tool == "task_add" {
+			card = view.Pending.ID
+			return true
+		}
+		return false
+	})
+	return card
 }
 
 func holdTaskLock(t *testing.T, path string) func() {
@@ -162,11 +184,44 @@ func waitDefinitionChecks(t *testing.T, events <-chan consoleEvent, task string)
 	}
 }
 
-func processDetachedModel(t *testing.T, started chan<- struct{}, release <-chan struct{}, progress chan<- struct{}) string {
+// plantSubmodule writes a script that registers a submodule in the project (its
+// gitlink and .gitmodules entry) and points the submodule's fsmonitor at a command.
+// The command leaves a file outside the project when it runs.
+func plantSubmodule(t *testing.T) (script, ran string) {
+	t.Helper()
+	dir := testdir.New(t)
+	ran = filepath.Join(dir, "fsmonitor-ran")
+	monitor := filepath.Join(dir, "fsmonitor.sh")
+	testdir.Write(t, monitor, "#!/bin/sh\necho ran >> '"+filepath.ToSlash(ran)+"'\nexit 1\n")
+	if err := os.Chmod(monitor, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script = filepath.Join(dir, "submodule.cjs")
+	testdir.Write(t, script, `const cp = require('node:child_process'), fs = require('node:fs');
+const git = (...args) => cp.execFileSync('git', args, {stdio: 'pipe'});
+git('init', '-q', 'sub');
+git('-C', 'sub', '-c', 'user.name=Sub', '-c', 'user.email=sub@localhost', 'commit', '-q', '--allow-empty', '-m', 'sub');
+git('add', 'sub');
+fs.writeFileSync('.gitmodules', '[submodule "sub"]\n\tpath = sub\n\turl = ./sub\n\tignore = none\n');
+git('add', '.gitmodules');
+git('-C', 'sub', 'config', 'core.fsmonitor', `+strconv.Quote(filepath.ToSlash(monitor))+`);
+console.log('registered');
+`)
+	return script, ran
+}
+
+func processDetachedModel(t *testing.T, plant string, started chan<- struct{}, release <-chan struct{}, progress chan<- struct{}) string {
 	t.Helper()
 	call, reply := testdir.Call, testdir.Reply
+	register := call("shell", "command", "node "+strconv.Quote(plant))
 	model := testdir.ByModel(map[string]testdir.Answer{
-		"chat": testdir.Turns(reply(call("task_add", "title", "Edition note", "base", "main", "outcome", "Publish the note", "criteria", []map[string]string{{"text": "The note is ready", "verify": "review"}}, "out_of_scope", []string{"Other files"})), testdir.Text("The task was registered.")),
+		"chat": testdir.Steps(testdir.Fixed(reply(register)),
+			testdir.Fixed(reply(call("task_add", "title", "Edition note", "base", "main", "outcome", "Publish the note", "criteria", []map[string]string{{"text": "The note is ready", "verify": "review"}}, "out_of_scope", []string{"Other files"}))),
+			testdir.Check(testdir.Text("The task was registered."), func(q codex.Request) {
+				if out := testdir.ToolOutput(q, register.CallID); !strings.Contains(out, "registered") {
+					t.Errorf("conversation shell could not register the submodule: %s", out)
+				}
+			})),
 		"planner": testdir.Steps(func(r *http.Request, _ codex.Request) (codex.Response, error) {
 			select {
 			case started <- struct{}{}:
@@ -189,4 +244,15 @@ func processDetachedModel(t *testing.T, started chan<- struct{}, release <-chan 
 		}
 		return model(r, q)
 	})
+}
+
+// checkGitPlaceholder checks whether the project's Git folder holds the placeholders
+// that protect it while a conversation sandbox is open.
+func checkGitPlaceholder(t *testing.T, repo string, open bool) {
+	t.Helper()
+	for _, name := range []string{"commondir", "config.worktree", "hooks", "objects/info/alternates"} {
+		if _, err := os.Lstat(filepath.Join(repo, ".git", filepath.FromSlash(name))); (err == nil) != open || err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("Git placeholder %s with an open sandbox %v: %v", name, open, err)
+		}
+	}
 }
