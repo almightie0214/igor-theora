@@ -1,7 +1,7 @@
 import { createElement, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CardPanelProps } from './Chat'
 import { conversationEndpoint, errorText, request } from './api'
-import { modes, toolName, type Mode, type Pending } from './conversation'
+import { modes, ruleActions, type Mode, type Pending } from './conversation'
 import { Modal } from './Modal'
 import { byteSize } from './detail'
 
@@ -15,7 +15,7 @@ function ruleTarget(p: Pending) {
 function Why({p, mode}: {p: Pending; mode: Mode}) {
   return <>
     {p.reason && <div>{p.reason}</div>}
-    {p.rule ? <div>{p.rule.action} <code>{p.rule.target}</code> 묻기 규칙</div> : !p.reason && <div>규칙에 없음 · {modes[mode]} 모드</div>}
+    {p.rule ? <div>{ruleActions[p.rule.action][0]} <code>{p.rule.target}</code> 묻기 규칙</div> : !p.reason && <div>규칙에 없음 · {modes[mode]} 모드</div>}
     {p.dir && <div>작업 폴더 <code>{p.dir}</code></div>}
     {p.env && Object.keys(p.env).length > 0 && <pre aria-label="모델이 준 환경 변수">{Object.entries(p.env).map(([name,value]) => `${name}=${value}`).join('\n')}</pre>}
   </>
@@ -48,7 +48,6 @@ function Specification({p, repo, mode}: {p: Pending; repo: string; mode: Mode}) 
     <div className="registration-why"><Why p={p} mode={mode}/></div>
     {p.contract_name && <details className="blk"><summary>프로젝트 계약 · {p.contract_name}</summary><pre className="blkbody source-text">{p.contract_text}</pre></details>}
     {p.gate_text && <details className="blk"><summary>검사 정의 · theora.gate.json</summary><pre className="blkbody source-text">{p.gate_text}</pre></details>}
-    {p.summary && <details className="blk"><summary>인자 요약</summary><pre className="blkbody source-text">{p.summary}</pre></details>}
   </div>
 }
 export function Permission({p, conversation, repo, mode, refresh, setCard, openCard}: CardPanelProps & {p: Pending; conversation: string; repo: string; mode: Mode; refresh: () => void}) {
@@ -74,10 +73,11 @@ export function Permission({p, conversation, repo, mode, refresh, setCard, openC
     } catch (err) { setError(errorText(err)); setBusy(false) }
   }
   return <section className="card permit" aria-labelledby={'permit-'+p.id}>
-    <h3 tabIndex={-1} ref={title} id={'permit-'+p.id}><i className="dot warn"/> {p.spec ? p.spec.title : <>허락 기다림 · {toolName(p.tool)} <code>{p.target}</code></>}</h3>
+    <h3 tabIndex={-1} ref={title} id={'permit-'+p.id}><i className="dot warn"/> {p.spec ? p.spec.title : <>허락 기다림 · {p.name}</>}</h3>
     {p.spec ? p.spec.outcome && <div className="registration-outcome" title={p.spec.outcome}>{p.spec.outcome}</div> : <>
       <Why p={p} mode={mode}/>
-      {p.action !== 'shell' && (p.summary.length > 90 ? <details><summary>인자 요약</summary><pre>{p.summary}</pre></details> : <pre>{p.summary}</pre>)}
+      {/* The name shortens a long command; the card shows it whole. */}
+      {p.action === 'shell' ? <pre>{p.target}</pre> : p.summary && (p.summary.length > 90 ? <details><summary>인자 요약</summary><pre>{p.summary}</pre></details> : <pre>{p.summary}</pre>)}
     </>}
     <fieldset disabled={busy}><div className="permit-actions">
       <button className="btn" onClick={() => reply('allow_once')}>{p.repo_init ? '저장소 만들고 등록' : p.tool === 'task_add' ? '등록' : '이번만 허용'}</button>
