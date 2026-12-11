@@ -1,18 +1,11 @@
 import { useState, type FormEvent } from 'react'
 import { AlertDialog } from '@astryxdesign/core/AlertDialog'
 import { errorText, request, type Project } from './api'
-import type { Rule } from './conversation'
+import { ruleActions as actions, type Rule } from './conversation'
 import { IconButton } from './icons'
 import { useRead } from './useRead'
 import './permissions.css'
 
-const actions: Record<string, [string, string]> = {
-  read: ['파일 읽기', '경로 예 · I:\\project\\x\\**'],
-  write: ['파일 쓰기', '경로 예 · I:\\project\\x\\**'],
-  web: ['웹', '도메인 예 · github.com'],
-  mcp: ['MCP', '서버/도구 예 · github/search'],
-  theora: ['Theora', 'Theora 도구 이름 예 · task_status'],
-}
 const effects: Record<string, [string, string]> = {allow: ['허용', 'ok'], deny: ['거부', 'err'], ask: ['묻기', 'warn']}
 const groups = ['잠금', '사용자', '기본']
 const groupOf = (r: Rule) => r.locked ? '잠금' : r.default ? '기본' : '사용자'

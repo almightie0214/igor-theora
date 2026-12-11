@@ -251,7 +251,7 @@ func TestSRTChatDeferredWordsKeepCard(t *testing.T) {
 		kind, summary string
 	}{
 		{testdir.Call("ask_human", "questions", cardQuestions()), "question", "표지 · 인쇄"},
-		{testdir.Call("write", "path", "note.txt", "content", "note"), "permission", "write 권한 묻기"},
+		{testdir.Call("write", "path", "note.txt", "content", "note"), "permission", "파일 쓰기 note.txt · 허락 묻기"},
 	} {
 		provider := make(chatProvider)
 		s := chatControlled(t, projectRepo(t), provider)
