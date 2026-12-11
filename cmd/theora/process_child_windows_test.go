@@ -75,6 +75,9 @@ func processForgetLockedGrants(home, repo string) error {
 // KILL_ON_JOB_CLOSE in the product starts terminating workers when the console dies.
 // The parent process handle can signal before those workers release their directories.
 // This outer job observes their actual exit, including descendants of nested worker jobs.
+// endWithTest has nothing to add: the job the test process is in (testdir) ends the child.
+func endWithTest(*exec.Cmd) {}
+
 func trackConsole(t *testing.T, console *os.Process) func() {
 	t.Helper()
 	job, err := windows.CreateJobObject(nil, nil)

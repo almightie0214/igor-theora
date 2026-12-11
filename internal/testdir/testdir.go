@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/taskloop"
 )
 
@@ -90,6 +92,9 @@ var heldLock func() error
 // creation and its locking, and none removes a lock file another process is taking.
 var start = sync.OnceValues(func() (lockErr, sweepErr error) {
 	root, err := baseDir()
+	if err == nil {
+		err = endChildrenWithProcess()
+	}
 	if err != nil {
 		return err, nil
 	}
@@ -138,8 +143,8 @@ func sweep(root string) error {
 	return errors.Join(errs...)
 }
 
-// removeOwner removes another test process's directories and lock file if that process
-// has ended, which taking its lock shows.
+// removeOwner removes another test process's directories, their srt write grants and its
+// lock file if that process has ended, which taking its lock shows.
 func removeOwner(root, other string, entries []os.DirEntry) error {
 	lock := filepath.Join(root, other+".lock")
 	release, ok, err := fileio.TryLockFile(lock)
@@ -147,10 +152,16 @@ func removeOwner(root, other string, entries []os.DirEntry) error {
 		return err // still running
 	}
 	var errs []error
+	var dirs []string
 	for _, e := range entries {
 		if o, ok := ownerOf(e.Name()); ok && o == other && strings.HasPrefix(e.Name(), other+"-") {
-			errs = append(errs, fileio.RemoveAll(filepath.Join(root, e.Name())))
+			dirs = append(dirs, filepath.Join(root, e.Name()))
+			errs = append(errs, fileio.RemoveAll(dirs[len(dirs)-1]))
 		}
+	}
+	// A machine without srt holds no grants.
+	if err := sandbox.ForgetUnder(context.Background(), dirs...); !errors.Is(err, exec.ErrNotFound) {
+		errs = append(errs, err)
 	}
 	// Windows removes a file only once nobody holds it open.
 	errs = append(errs, release(), os.Remove(lock))

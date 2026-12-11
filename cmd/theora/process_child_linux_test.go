@@ -4,9 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -45,6 +47,11 @@ func runPID(t *testing.T, parent int) int {
 	}
 	return 0
 }
+
+// endWithTest kills the child when the test process ends, also when it is killed or a
+// test panics. The signal follows the creating thread; test goroutines never lock theirs.
+// The console's workers end on their closed input, and detached runs on their unreachable model.
+func endWithTest(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL} }
 
 func enableTerminalInterrupt() {}
 

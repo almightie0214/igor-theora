@@ -108,6 +108,7 @@ func childCLI(t *testing.T, home, profile, modelURL string, args ...string) *exe
 		name = "model-theora"
 	}
 	cmd := exec.CommandContext(t.Context(), binaryPath(name), args...)
+	endWithTest(cmd)
 	cmd.Env = append(os.Environ(), "THEORA_HOME="+home, "USERPROFILE="+profile, "HOME="+profile, "THEORA_TEST_CLI_MODEL="+modelURL)
 	return cmd
 }

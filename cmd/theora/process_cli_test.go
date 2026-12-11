@@ -97,7 +97,7 @@ func TestProcessConsoleAddress(t *testing.T) {
 	ctx, cancel := testdir.IdleContext(t.Context(), activity, 10*time.Second)
 	defer cancel()
 	second := exec.CommandContext(ctx, child.Path, child.Args[1:]...)
-	second.Env = child.Env
+	second.Env, second.SysProcAttr = child.Env, child.SysProcAttr
 	var out bytes.Buffer
 	output := io.MultiWriter(&out, activity)
 	second.Stdout, second.Stderr = output, output
