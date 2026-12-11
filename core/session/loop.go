@@ -513,7 +513,7 @@ func (s *conversation) finishCall(ctx context.Context, call codex.Item, incomple
 	}
 	if s.work != nil {
 		s.work.Item = len(s.log.ends)
-		if s.work.Background != 0 && s.work.Exit == nil && s.work.Error == "" {
+		if s.work.Background != 0 && !s.work.ended() {
 			s.background[s.work.Background] = *s.work
 		}
 	}

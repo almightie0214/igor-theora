@@ -11,6 +11,7 @@ import (
 )
 
 // Behavior 51: a Task cannot read a protected project file and reports the reason if isolation cannot be verified at startup.
+// Git in the sandbox sees a project file whose path is longer in the Task's folder than Windows allows by default.
 func TestSRTSandboxTaskProtection(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
@@ -20,13 +21,19 @@ func TestSRTSandboxTaskProtection(t *testing.T) {
 	secret := filepath.Join(folder, "note.txt")
 	testdir.Write(t, secret, "private example")
 	f.task.DenyRead = []string{folder}
+	long := longName(f.task.Repo)
+	testdir.Write(t, filepath.Join(f.task.Repo, filepath.FromSlash(long)), "long base\n")
+	f.git("add", long)
+	f.git("commit", "-m", "long base", "--", long)
 	read := call("read", "path", secret)
-	f.impl = testdir.Steps(testdir.Fixed(respond(read)),
+	status := call("shell", "command", "git rev-parse --show-toplevel && git add -A && git status --porcelain")
+	f.impl = testdir.Steps(testdir.Fixed(respond(read, write(long, "long change\n"), status)),
 		testdir.Check(respond(write("document.txt", "Protected read refused."), done()), func(q codex.Request) {
 			got := testdir.ToolOutput(q, read.CallID)
 			if !strings.HasPrefix(got, "error:") || !strings.Contains(got, "note.txt") || strings.Contains(got, "private example") {
 				t.Errorf("protected read: %q", got)
 			}
+			checkLongStatus(t, testdir.ToolOutput(q, status.CallID), long)
 		}),
 	)
 	f.finish()
@@ -45,6 +52,17 @@ func TestSRTSandboxTaskProtection(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(bad.task.Repo, "document.txt")); !os.IsNotExist(err) {
 		t.Fatalf("Task delivered work despite startup failure: %v", err)
+	}
+}
+
+// checkLongStatus expects Git in the Task folder to stage the long file, after
+// confirming that its path there passes the 259-character limit.
+func checkLongStatus(t *testing.T, out, long string) {
+	t.Helper()
+	_, rest, _ := strings.Cut(out, "stdout:\n")
+	root, status, _ := strings.Cut(rest, "\n")
+	if len(root)+1+len(long) <= 259 || !strings.Contains(status, "M  "+long) {
+		t.Errorf("Git status of a long path in the Task folder (%d characters): %s", len(root)+1+len(long), out)
 	}
 }
 

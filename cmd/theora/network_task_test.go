@@ -178,7 +178,7 @@ func (n *networkAudit) check(t *testing.T) {
 
 func checkNetworkCommands(t *testing.T, view session.Transcript) {
 	t.Helper()
-	first, second := view.Commands[0], view.Commands[5]
+	first, second := view.Commands[0], view.Commands[6]
 	if first.Command != networkCommand || second.Command != networkCommand ||
 		!slices.Equal(first.Network, []string{blockedNetworkLine}) || !slices.Contains(second.Network, "네트워크 막힘: unneeded.test — 거부 규칙 web unneeded.test") ||
 		!slices.Contains(second.Network, "네트워크 막힘: registry.npmjs.org — 거부 규칙 web registry.npmjs.org") ||

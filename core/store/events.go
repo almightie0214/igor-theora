@@ -51,6 +51,15 @@ func (s *Store) LastActionDenials(id string) (int, error) {
 	return denials, err
 }
 
+// TurnWithoutBackup reports whether the conversation's notice already marked
+// turn seq as one that cannot be restored, so a later session does not retry it.
+func (s *Store) TurnWithoutBackup(id string, seq int) (bool, error) {
+	var lost bool
+	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM events
+		WHERE conversation_id=? AND role='notice' AND kind='turn' AND data->>'lost_turn'=?)`, id, seq).Scan(&lost)
+	return lost, err
+}
+
 func (s *Store) events(where string, args ...any) ([]Event, error) {
 	return readRows(s.db, "SELECT id,coalesce(task_id,''),coalesce(conversation_id,''),round,piece_id,role,kind,summary,recorded_at,cast(data as blob) FROM events WHERE "+where, func(r *sql.Rows, e *Event) error {
 		return r.Scan(&e.ID, &e.Task, &e.Conversation, &e.Round, &e.Piece, &e.Role, &e.Kind, &e.Summary, &e.RecordedAt, (*[]byte)(&e.Data))

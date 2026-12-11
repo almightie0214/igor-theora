@@ -5,14 +5,19 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-// Behavior F10: restoring a sandbox turn recovers local files, Git history and the original branch.
+// Behavior F10: restoring a sandbox turn recovers local files, Git history and the original branch,
+// including a ref whose name fits under Windows' path limit in the project but not in the turn
+// backup, and a ref past the limit even in the project, where the person enabled long paths.
 func TestSRTConversationRestoreTurn(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
@@ -36,6 +41,7 @@ try {fs.writeFileSync(%s,'changed')} catch(e) { console.log('outside: '+e.code) 
 `, strconv.Quote(outside)))
 	c.mode = "auto"
 	c.sandboxOpen()
+	long, longer := longRefs(t, c, initial)
 	c.sandboxSend("Change checkout", testdir.CallReply("shell", "command", "node change.cjs"))
 	reply := c.sandboxResult("Change checkout")
 	if !strings.Contains(reply, "outside: EACCES") && !strings.Contains(reply, "outside: EPERM") && !strings.Contains(reply, "outside: EROFS") {
@@ -50,21 +56,49 @@ try {fs.writeFileSync(%s,'changed')} catch(e) { console.log('outside: '+e.code) 
 	if err != nil || string(data) != "uncommitted contents" {
 		t.Fatalf("restored files: %s %v", data, err)
 	}
-	for _, ref := range []string{"HEAD", "refs/heads/saved"} {
-		if got, err := testdir.Git(c.repo, "rev-parse", ref); err != nil || got != initial {
-			t.Fatalf("restored %s: %s %v", ref, got, err)
-		}
-	}
+	checkRefs(t, c.repo, initial, "HEAD", "refs/heads/saved", long, longer)
 	// A locked config can survive a recursive delete. Also exercise complete
 	// metadata loss after the sandbox has stopped, without weakening that lock.
 	if err := os.Rename(filepath.Join(c.repo, ".git"), filepath.Join(testdir.New(t), "old-git")); err != nil {
 		t.Fatal(err)
 	}
 	c.call("POST", fmt.Sprintf("%s/turns/%d/restore", c.path, seq), nil, 200)
-	if got, err := testdir.Git(c.repo, "rev-parse", "saved"); err != nil || got != initial {
-		t.Fatalf("lost Git directory: %s %v", got, err)
-	}
+	checkRefs(t, c.repo, initial, "saved", long, longer)
+}
 
+func checkRefs(t *testing.T, repo, want string, refs ...string) {
+	t.Helper()
+	for _, ref := range refs {
+		if got, err := testdir.Git(repo, "-c", "core.longpaths=true", "rev-parse", ref); err != nil || got != want {
+			t.Fatalf("restored %s: %s %v", ref, got, err)
+		}
+	}
+}
+
+// longRefs creates two refs. The first one's lock file stays within Windows'
+// 259-character path limit in the project and exceeds it in the conversation's
+// turn backup. The second exceeds it in the project too; Git creates it there
+// with long paths enabled, as a person with that setting would.
+func longRefs(t *testing.T, c *sandboxChat, commit string) (long, longer string) {
+	t.Helper()
+	backup := filepath.Join(oneArchivePath(t, c.home, "projects", "*", "conversations", filepath.Base(c.path)), "turns.git")
+	const limit, room = 259, 20 // room keeps the project's directories clear of Git's shorter directory limit
+	// Lock files: <repo>/.git/<name>.lock and <backup>/refs/turns/<seq>/<name without refs/>.lock, seq < 10.
+	size := limit - room - len(c.repo) - len("/.git/.lock")
+	if size < len("refs/long/x") || len(backup)+len("/refs/turns/1/.lock")+size-len("refs/") <= limit {
+		t.Fatalf("paths do not allow a ref that only the backup cannot hold: repo %q, backup %q", c.repo, backup)
+	}
+	ref := func(prefix string, size int) string {
+		name := prefix
+		for len(name)+2 <= size {
+			name += "/" + strings.Repeat("r", min(50, size-len(name)-1))
+		}
+		if _, err := testdir.Git(c.repo, "-c", "core.longpaths=true", "update-ref", name, commit); err != nil {
+			t.Fatal(err)
+		}
+		return name
+	}
+	return ref("refs/long", size), ref("refs/longer", size+2*room)
 }
 
 func restorableWord(t *testing.T, c *sandboxChat, text string) int {
@@ -108,4 +142,110 @@ func TestSRTConversationDeleteTurnBackups(t *testing.T) {
 		}
 	}
 	console.call("GET", c.path, nil, 404)
+}
+
+// Behavior: when a turn's backup fails its commands still run. The conversation says once
+// that the turn cannot be restored, keeps no partial backup, and backs up the next turn again.
+// A new session that carries on the same turn after a provider failure does not try again,
+// even when the cause has gone: a late backup would not hold the state before the turn.
+func TestConversationRunsTurnWithoutBackup(t *testing.T) {
+	t.Parallel()
+	c := actionConsole(t, testdir.Fixed(riskScores(0.1, 0.1, 0.1)))
+	c.mode = "full"
+	c.sandboxOpen()
+	// A ref named refs/snapshots lets the project's refs into the backup, then blocks the turn's snapshot ref.
+	backup := blockSnapshots(t, c)
+	const word, more, lost = "Run two commands", "Keep going", "이 턴은 되돌릴 수 없음 · 턴 백업 실패: "
+	c.sendMessage(c.path, word)
+	req := receive(t, c.provider, c.eventsCh, word)
+	for i, name := range []string{"first", "second"} {
+		call := testdir.Call("shell", "command", "echo "+name+"-ran")
+		req.reply <- testdir.Reply(call)
+		req = receive(t, c.provider, c.eventsCh, name+" command result")
+		if out := testdir.ToolOutput(req.input, call.CallID); !strings.Contains(out, "exit_code=0") || !strings.Contains(out, name+"-ran") {
+			t.Fatalf("%s command: %s", name, out)
+		}
+		// The model hears it with the first result and not again.
+		if n := countText(req.input.Items, lost); n != 1 {
+			t.Fatalf("model saw the lost turn %d times after the %s command: %+v", n, name, req.input.Items)
+		}
+		if i == 0 {
+			req = failTurnSession(t, c, req, backup, more)
+		}
+	}
+	req.reply <- testdir.Text("Both ran.")
+	checkLostTurn(t, c, backup, lost, word, more)
+	c.sandboxSend("Run again", testdir.CallReply("shell", "command", "echo third-ran"))
+	if out := c.sandboxResult("Run again"); !strings.Contains(out, "third-ran") {
+		t.Fatal(out)
+	}
+	restorableWord(t, c, "Run again")
+}
+
+// blockSnapshots plants a ref named refs/snapshots in the conversation's turn backup.
+// The project's refs still go in, then the turn's snapshot ref conflicts with it.
+func blockSnapshots(t *testing.T, c *sandboxChat) string {
+	t.Helper()
+	backup := filepath.Join(oneArchivePath(t, c.home, "projects", "*", "conversations", filepath.Base(c.path)), "turns.git")
+	if err := os.Mkdir(backup, 0700); err != nil {
+		t.Fatal(err)
+	}
+	blocker, err := testdir.Git(backup, "init", "--bare", "--template=", ".")
+	if err == nil {
+		blocker, err = testdir.Git(backup, "commit-tree", "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "-m", "blocker")
+	}
+	if err == nil {
+		_, err = testdir.Git(backup, "update-ref", "refs/snapshots", blocker)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return backup
+}
+
+// failTurnSession ends the conversation's session in the middle of the turn with a provider
+// failure and removes the cause of the failed backup. The next word starts a new session
+// that carries on the same turn.
+func failTurnSession(t *testing.T, c *sandboxChat, req chatRequest, backup, word string) chatRequest {
+	t.Helper()
+	req.reply <- codex.Response{Status: "failed", Error: "fixture provider failure", ErrorCode: "invalid_request"}
+	waitConsole(t, c.eventsCh, "session error", func() bool {
+		var v conversation.View
+		c.get(c.path, &v)
+		return v.Status == "error"
+	})
+	if _, err := testdir.Git(backup, "update-ref", "-d", "refs/snapshots"); err != nil {
+		t.Fatal(err)
+	}
+	c.sendMessage(c.path, word)
+	return receive(t, c.provider, c.eventsCh, word)
+}
+
+func checkLostTurn(t *testing.T, c *sandboxChat, backup, lost string, words ...string) {
+	t.Helper()
+	s := chatSession{testConsole: c.testConsole, events: c.eventsCh, path: c.path}
+	v := s.chatFinish(words[len(words)-1])
+	notices := slices.DeleteFunc(slices.Clone(v.Items), func(i conversation.Item) bool { return i.Kind != "notice" || !strings.HasPrefix(i.Text, lost) })
+	if len(notices) != 1 || !strings.Contains(notices[0].Text, "refs/snapshots") {
+		t.Fatalf("lost turn notices: %+v", notices)
+	}
+	if slices.ContainsFunc(v.Items, func(i conversation.Item) bool {
+		return i.Kind == "human" && slices.Contains(words, i.Text) && i.Restorable
+	}) {
+		t.Fatal("a turn without backup offers to restore")
+	}
+	if refs, err := testdir.Git(backup, "for-each-ref", "--format=%(refname)"); err != nil || refs != "" {
+		t.Fatalf("backup refs after the failed turn: %q %v", refs, err)
+	}
+	if records, err := filepath.Glob(filepath.Join(backup, "turns", "*")); err != nil || len(records) != 0 {
+		t.Fatalf("turn records after the failed turn: %v %v", records, err)
+	}
+}
+
+func countText(items []codex.Item, text string) int {
+	n := 0
+	for _, i := range items {
+		n += strings.Count(i.Text, text) + strings.Count(i.Output, text)
+	}
+	return n
 }

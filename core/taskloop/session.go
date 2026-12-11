@@ -151,7 +151,7 @@ func (r *run) specReceived() error {
 }
 
 func (p *pieceReport) command(w *session.WorkFact, backgrounds map[uint64]int) {
-	f := commandFact{Command: w.Command, Exit: w.Exit, Stopped: w.Stopped}
+	f := commandFact{Command: w.Command, Exit: w.Exit, Stopped: w.Stopped, Error: w.Fault()}
 	if w.Background != 0 {
 		if i, ok := backgrounds[w.Background]; ok {
 			p.Commands[i] = f
@@ -250,10 +250,14 @@ func eventSummary(e session.Event) (kind, summary string) {
 	case e.Window != nil:
 		return "window_refresh", fmt.Sprintf("%s/%s %d -> %d", e.Window.Provider, e.Window.Model, e.Window.Old, e.Window.New)
 	case e.Work != nil && e.Work.Command != "":
+		summary := e.Work.Command
 		if e.Work.Exit != nil {
-			return e.Item.Kind, e.Work.Command + " (" + sandbox.Outcome(*e.Work.Exit, e.Work.Stopped) + ")"
+			summary += " (" + sandbox.Outcome(*e.Work.Exit, e.Work.Stopped) + ")"
 		}
-		return e.Item.Kind, e.Work.Command
+		if fault := e.Work.Fault(); fault != "" {
+			summary += " · " + fault
+		}
+		return e.Item.Kind, summary
 	case e.Item.Kind == "function_call_output":
 		if strings.HasPrefix(e.Item.Output, "error:") {
 			return e.Item.Kind, e.Item.Name + " " + e.Item.CallID + " rejected"

@@ -41,7 +41,8 @@ func userGit(ctx context.Context, dir string, env []string, input []byte, args .
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, exe, args...)
+	// Some calls write the project's files into Task folders deeper than the project.
+	cmd := exec.CommandContext(ctx, exe, append([]string{"-c", gitops.LongPaths}, args...)...)
 	cmd.Dir = dir
 	cmd.Stdin = bytes.NewReader(input)
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool {
@@ -94,7 +95,7 @@ func (r *run) target(ctx context.Context) (targetBase, error) {
 		return t, nil
 	}
 	remoteRef := "refs/remotes/origin/" + r.task.Base
-	_, err = userGit(ctx, repo, nil, nil, "fetch", "--no-tags", "--no-recurse-submodules", "--refmap=", "origin", "+refs/heads/"+r.task.Base+":"+remoteRef)
+	_, err = userGit(ctx, repo, nil, nil, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--refmap=", "origin", "+refs/heads/"+r.task.Base+":"+remoteRef)
 	if err != nil {
 		return t, ctx.Err()
 	}

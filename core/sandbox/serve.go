@@ -65,10 +65,8 @@ func Serve(pipe string) error {
 }
 
 func (s *server) respond(res response, err error) error {
+	// The exit code stays as the command returned it. Done tells whether there is one.
 	if err != nil {
-		if res.Exit == 0 {
-			res.Exit = -1
-		}
 		res.Error = err.Error()
 	}
 	s.mu.Lock()

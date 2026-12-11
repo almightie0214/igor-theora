@@ -72,11 +72,11 @@ func (r *Repo) Land(ctx context.Context, id, targetRepo, base, message string, p
 		// native commit when the target uses SHA-256.
 		if len(oid) == 40 {
 			ref := r.ref + "-landings/" + oid
-			if _, err = run("-C", r.dir, "fetch", "--no-tags", "--no-write-fetch-head", "--", r.ignoreDir, oid+":"+ref); err != nil {
+			if _, err = run("-C", r.dir, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--", r.ignoreDir, oid+":"+ref); err != nil {
 				return oid, err
 			}
 		}
-		_, err = run("-C", targetRepo, "fetch", "--no-write-fetch-head", "--no-tags", "--no-recurse-submodules", "--", r.ignoreDir, oid)
+		_, err = run("-C", targetRepo, "fetch", "--quiet", "--no-write-fetch-head", "--no-tags", "--no-recurse-submodules", "--", r.ignoreDir, oid)
 	}
 	return oid, err
 }

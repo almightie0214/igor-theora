@@ -22,8 +22,13 @@ type process struct {
 	stall          time.Duration
 	stdout, stderr shellOutput
 	stopped        string
+	note           string
 	err            error
 }
+
+// Only the Linux job wait reports a leftover output holder. Closing the job
+// ends the command's process group; a child that left the group keeps running.
+const leftOutputNote = "알림: 명령은 끝났지만 출력을 쥔 자식 프로세스가 남아 그 뒤의 출력은 받지 않았고, 명령의 프로세스 그룹에 남은 프로세스는 끝냈다. 계속 돌릴 프로그램은 `&`를 붙이지 말고 background 인자로 실행한다."
 
 func startShell(ctx context.Context, req request, defaults map[string]string, state string) (*process, error) {
 	if req.Timeout < 0 || req.Stall < 0 {
@@ -93,7 +98,10 @@ func (p *process) wait() {
 	for {
 		select {
 		case err := <-exited:
-			if _, ok := errors.AsType[*exec.ExitError](err); !ok {
+			if errors.Is(err, exec.ErrWaitDelay) {
+				// The command exited successfully; a child it started still held its output.
+				p.note = leftOutputNote
+			} else if _, ok := errors.AsType[*exec.ExitError](err); !ok {
 				p.err = err
 			}
 			return
@@ -122,11 +130,11 @@ func (p *process) wait() {
 }
 
 func (p *process) status() (response, error) {
-	r := response{Result: Result{Exit: -1}}
+	var r response
 	var err error
 	select {
 	case <-p.done:
-		r.Done, r.Exit, r.Stopped, err = true, p.exit, p.stopped, p.err
+		r.Done, r.Exit, r.Stopped, r.Note, err = true, p.exit, p.stopped, p.note, p.err
 	default:
 	}
 	return r, err

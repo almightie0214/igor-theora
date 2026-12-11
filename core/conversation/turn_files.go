@@ -58,9 +58,13 @@ func captureTurnFile(path string) (turnFile, error) {
 		target, err := os.Readlink(path)
 		return turnFile{Link: target}, err
 	default:
-		return turnFile{}, fmt.Errorf("턴에 백업할 수 없는 파일: %s", path)
+		return turnFile{}, fmt.Errorf("%w: %s", errNotFile, path)
 	}
 }
+
+// errNotFile marks a target that is neither a file nor a link. Writing to it
+// fails too, so only that call ends; the turn keeps its backup.
+var errNotFile = errors.New("파일도 링크도 아니어서 쓸 수 없음")
 
 func (x *executor) writeTurnFile(path string, write func(string) error) error {
 	l := x.l
@@ -77,31 +81,22 @@ func (x *executor) writeTurnFile(path string, write func(string) error) error {
 		return err
 	}
 	manifest := fileTurnPath(l.c.Dir, l.backedUp)
-	files := map[string]turnFile{}
-	previous, err := fileio.ReadJSON(manifest, &files, false)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	previous, saved, err := saveTurnFile(manifest, dest)
+	if errors.Is(err, errNotFile) {
 		return err
 	}
-	key := fileio.NormalizedPath(dest)
-	for saved := range files {
-		if fileio.NormalizedPath(saved) == key {
-			return write(dest)
+	if err != nil {
+		// A turn restores all of its files or none: drop what it saved so far.
+		if drop := os.Remove(manifest); drop != nil && !errors.Is(drop, os.ErrNotExist) {
+			err = fmt.Errorf("%w · 남은 백업 정리 실패: %w", err, drop)
 		}
+		if err := l.loseTurn(err); err != nil {
+			return err
+		}
+		return write(dest)
 	}
-	before, err := captureTurnFile(dest)
-	if err != nil {
-		return fmt.Errorf("턴 백업 실패: %w", err)
-	}
-	files[dest] = before
-	data, err := json.Marshal(files)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(manifest), 0700); err != nil {
-		return err
-	}
-	if err := fileio.WriteFile(manifest, data, 0600); err != nil {
-		return err
+	if !saved {
+		return write(dest)
 	}
 	if err := write(dest); err != nil {
 		if previous == nil {
@@ -110,6 +105,35 @@ func (x *executor) writeTurnFile(path string, write func(string) error) error {
 		return errors.Join(err, fileio.WriteFile(manifest, previous, 0600))
 	}
 	return nil
+}
+
+// saveTurnFile records dest's contents before the turn's first change to it.
+// It returns the manifest as it was, and whether it added dest.
+func saveTurnFile(manifest, dest string) (previous []byte, saved bool, err error) {
+	files := map[string]turnFile{}
+	previous, err = fileio.ReadJSON(manifest, &files, false)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, false, err
+	}
+	key := fileio.NormalizedPath(dest)
+	for name := range files {
+		if fileio.NormalizedPath(name) == key {
+			return previous, false, nil
+		}
+	}
+	before, err := captureTurnFile(dest)
+	if err != nil {
+		return nil, false, err
+	}
+	files[dest] = before
+	data, err := json.Marshal(files)
+	if err != nil {
+		return nil, false, err
+	}
+	if err := os.MkdirAll(filepath.Dir(manifest), 0700); err != nil {
+		return nil, false, err
+	}
+	return previous, true, fileio.WriteFile(manifest, data, 0600)
 }
 
 func (e *Engine) restoreFileTurn(project, manifest string) error {

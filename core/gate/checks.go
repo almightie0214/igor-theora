@@ -86,12 +86,12 @@ func (d Deps) command(ctx context.Context, w Worker, cache string, c CheckResult
 	}
 	defer capture.Close()
 	start := time.Now()
-	res, err := w.Run(ctx, sandbox.Command{Line: c.Command, Stall: d.Stall, OutputFile: filepath.Join(cache, name)})
+	res, _, err := w.Run(ctx, sandbox.Command{Line: c.Command, Stall: d.Stall, OutputFile: filepath.Join(cache, name)})
 	c.Elapsed, c.Exit, c.Stopped = time.Since(start), res.Exit, res.Stopped
 	if err != nil {
 		return c, err
 	}
-	// A canceled worker can report a stopped command even when it never started.
+	// A command canceled while it ran reports a stop, not an error.
 	if err := ctx.Err(); err != nil {
 		return c, err
 	}

@@ -45,7 +45,8 @@ func isolatedGit(dir string) (localGit, error) {
 func (g localGit) run(ctx context.Context, dir string, stdin []byte, args ...string) ([]byte, error) {
 	flags := []string{"-c", "core.hooksPath=" + g.empty, "-c", "core.attributesFile=" + g.empty,
 		"-c", "core.excludesFile=" + g.empty, "-c", "core.fsmonitor=false", "-c", "core.autocrlf=false",
-		"-c", "gc.auto=0", "-c", "maintenance.auto=false", "--no-optional-locks", "--no-replace-objects"}
+		"-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", gitops.LongPaths,
+		"--no-optional-locks", "--no-replace-objects"}
 	cmd := exec.CommandContext(ctx, g.exe, append(flags, args...)...)
 	cmd.Dir, cmd.Env, cmd.Stdin = dir, g.env, bytes.NewReader(stdin)
 	out, err := cmd.Output()
@@ -56,7 +57,7 @@ func (g localGit) run(ctx context.Context, dir string, stdin []byte, args ...str
 }
 
 func (g localGit) fetch(ctx context.Context, dir, source, oid string) error {
-	_, err := g.run(ctx, dir, nil, "fetch", "--no-write-fetch-head", "--no-tags", "--no-recurse-submodules", "--", source, oid)
+	_, err := g.run(ctx, dir, nil, "fetch", "--quiet", "--no-write-fetch-head", "--no-tags", "--no-recurse-submodules", "--", source, oid)
 	return err
 }
 

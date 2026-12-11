@@ -21,7 +21,7 @@ type Executor interface {
 	Background(sandbox.Command) (uint64, error)
 	Output(uint64) (sandbox.Result, bool, error)
 	Stop(uint64) error
-	Run(context.Context, sandbox.Command) (sandbox.Result, error)
+	Run(context.Context, sandbox.Command) (sandbox.Result, bool, error)
 	Status(uint64) (sandbox.Result, bool, error)
 	ReadFile(path string, limit int64) ([]byte, error)
 	WriteFile(path string, data []byte) error
@@ -182,7 +182,7 @@ func (s *conversation) builtin(ctx context.Context, call codex.Item) (string, *R
 	case "shell_output":
 		return s.shellOutput(a.id), nil
 	case "shell_stop":
-		err = s.stopBackground(a.id)
+		_, err = s.stopBackground(a.id)
 	case "recall":
 		text, err := s.log.recall(a)
 		if err != nil {
@@ -222,6 +222,14 @@ func (s *conversation) recordChange(path string) {
 }
 
 func shellResult(res sandbox.Result, done bool, err error) string {
+	if !done && err != nil {
+		// The command never ran, or its end was lost: there is no exit code or output.
+		out := "error: " + err.Error()
+		if res.Note != "" {
+			out += "\n" + res.Note
+		}
+		return out
+	}
 	status := "running"
 	if done {
 		status = fmt.Sprintf("exit_code=%d", res.Exit)

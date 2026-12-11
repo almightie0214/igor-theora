@@ -60,11 +60,17 @@ type runningCommand struct {
 	denied []string
 }
 
+// joinNotes puts the client's blocked connections before the worker's own note:
+// a result that starts with a blocked connection names it in the conversation summary.
+func joinNotes(note string, denied []string) string {
+	return strings.Join(slices.DeleteFunc(append(slices.Clone(denied), note), func(s string) bool { return s == "" }), "\n")
+}
+
 func (w *Worker) commandResult(id uint64, result *Result, done bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if c := w.commands[id]; c != nil {
-		result.Note = strings.Join(c.denied, "\n")
+		result.Note = joinNotes(result.Note, c.denied)
 		c.denied = nil
 		if done {
 			delete(w.commands, id)

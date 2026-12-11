@@ -43,6 +43,9 @@ func turnBackupPath(dir string, seq int) (string, bool, error) {
 	return "", false, nil
 }
 
+// backupTurn tries once per turn, before its first change. A failed backup
+// leaves the turn unrestorable and the call runs anyway; only cancellation
+// or a missing turn ends the call.
 func (l *live) backupTurn(ctx context.Context) error {
 	l.mu.Lock()
 	seq := l.turnSeq
@@ -56,27 +59,54 @@ func (l *live) backupTurn(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	path, files, err := turnBackupPath(l.c.Dir, seq)
+	// An earlier session may have tried this turn already. A late backup would
+	// not hold the state before the turn's first change.
+	lost, err := l.Store.TurnWithoutBackup(l.c.ID, seq)
 	if err != nil {
 		return err
 	}
-	if path == "" {
-		root, branch, err := l.resolveProject(ctx, l.c.Repo)
-		if err != nil {
-			return err
-		}
-		files = branch == "" || root != l.c.Repo
-		if !files {
-			if err := l.captureTurn(ctx, seq); err != nil {
-				return fmt.Errorf("턴 백업 실패: %w", err)
-			}
-		}
+	if lost {
+		l.backedUp, l.fileTurn = seq, false
+		return nil
+	}
+	files, err := l.prepareTurnBackup(ctx, seq)
+	if err != nil && ctx.Err() != nil {
+		return fmt.Errorf("턴 백업 실패: %w", err)
 	}
 	l.backedUp, l.fileTurn = seq, files
+	if err != nil {
+		return l.loseTurn(err)
+	}
 	return nil
 }
 
-func (l *live) captureTurn(ctx context.Context, seq int) error {
+func (l *live) prepareTurnBackup(ctx context.Context, seq int) (files bool, err error) {
+	path, files, err := turnBackupPath(l.c.Dir, seq)
+	if err != nil || path != "" {
+		return files, err
+	}
+	root, branch, err := l.resolveProject(ctx, l.c.Repo)
+	if err != nil {
+		return false, err
+	}
+	if branch == "" || root != l.c.Repo {
+		return true, nil
+	}
+	return false, l.captureTurn(ctx, seq)
+}
+
+// loseTurn tells the human once that the current turn has no backup. The
+// notice also reaches the model with its next request, and its turn number
+// keeps later sessions of the same turn from trying again.
+func (l *live) loseTurn(cause error) error {
+	l.fileTurn = false
+	line := "이 턴은 되돌릴 수 없음 · 턴 백업 실패: " + cause.Error()
+	return l.Store.ConversationEvent(l.c.ID, "notice", "turn", line, map[string]any{"text": line, "lost_turn": l.backedUp})
+}
+
+// captureTurn removes the refs of a capture that did not finish, so the
+// failed turn keeps no partial backup. The turn record is written last.
+func (l *live) captureTurn(ctx context.Context, seq int) (err error) {
 	protect, err := l.protectedPaths(l.c.Repo)
 	if err != nil {
 		return err
@@ -89,6 +119,14 @@ func (l *live) captureTurn(ctx context.Context, seq int) error {
 	if err != nil {
 		return err
 	}
+	defer func() {
+		if err == nil {
+			return
+		}
+		if drop := r.DropTurn(context.WithoutCancel(ctx), seq); drop != nil {
+			err = fmt.Errorf("%w · 남은 백업 정리 실패: %w", err, drop)
+		}
+	}()
 	turn, err := r.CaptureTurn(ctx, seq)
 	if err != nil {
 		return err

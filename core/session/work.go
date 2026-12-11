@@ -26,18 +26,32 @@ type WorkFact struct {
 	Background                 uint64 `json:"background_id,omitzero"`
 	Exit                       *int   `json:"exit_code,omitempty"`
 	Stopped                    string `json:"stopped,omitempty"`
-	Error                      string `json:"error,omitempty"`
+	Output                     string `json:"output,omitempty"` // first lines of a failed or stopped command's output
+	Error                      string `json:"error,omitempty"`  // the worker's error, with or without an exit code
 }
 
-func (f *WorkFact) finish(res sandbox.Result, err error) {
-	f.Exit = new(res.Exit)
-	f.Stopped = res.Stopped
-	if res.Exit == 0 && res.Stopped == "" && err == nil {
+// ended reports whether the command's end was observed, with or without an exit code.
+func (f WorkFact) ended() bool { return f.Exit != nil || f.Error != "" }
+
+// Fault is the first line of the worker's error: the command did not start,
+// its end was lost, or the worker failed around a command that returned an exit code.
+func (f WorkFact) Fault() string {
+	first, _, _ := strings.Cut(f.Error, "\n")
+	return first
+}
+
+// finish records how a command ended. Without done it has no exit code, only the error.
+func (f *WorkFact) finish(res sandbox.Result, done bool, err error) {
+	if err != nil {
+		f.Error = err.Error()
+	}
+	if !done {
 		return
 	}
-	f.Error = cmp.Or(firstLines(f.stderrPrefix, string(res.Stderr)), firstLines(f.stdoutPrefix, string(res.Stdout)))
-	if err != nil {
-		f.Error = strings.TrimSpace(err.Error() + "\n" + f.Error)
+	f.Exit = new(res.Exit)
+	f.Stopped = res.Stopped
+	if res.Exit != 0 || res.Stopped != "" {
+		f.Output = cmp.Or(firstLines(f.stderrPrefix, string(res.Stderr)), firstLines(f.stdoutPrefix, string(res.Stdout)))
 	}
 }
 
@@ -78,9 +92,9 @@ func (s *conversation) shell(ctx context.Context, a arguments) (string, *Report)
 		fact.Background = public
 		return fmt.Sprintf("id=%d", public), nil
 	}
-	res, err := s.Tools.Executor.Run(ctx, c)
-	fact.finish(res, err)
-	return shellResult(res, true, err), nil
+	res, done, err := s.Tools.Executor.Run(ctx, c)
+	fact.finish(res, done, err)
+	return shellResult(res, done, err), nil
 }
 
 func (s *conversation) shellOutput(id uint64) string {
@@ -90,8 +104,8 @@ func (s *conversation) shellOutput(id uint64) string {
 	}
 	res, done, err := s.Tools.Executor.Output(workerID)
 	if fact, ok := s.background[id]; ok {
-		if done {
-			fact.finish(res, err)
+		if done || err != nil {
+			fact.finish(res, done, err)
 			s.work = &fact
 			delete(s.background, id)
 		} else {
@@ -103,37 +117,41 @@ func (s *conversation) shellOutput(id uint64) string {
 	return shellResult(res, done, err)
 }
 
-func (s *conversation) stopBackground(id uint64) error {
+// stopBackground returns how a tracked command ended, in the same words as
+// its other results, once its end is known.
+func (s *conversation) stopBackground(id uint64) (string, error) {
 	workerID, err := s.backgroundID(id)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := s.Tools.Executor.Stop(workerID); err != nil {
-		return err
+		return "", err
 	}
 	fact, tracked := s.background[id]
 	if !tracked {
-		return nil
+		return "", nil
 	}
 	// Stop waits for process exit. Leave its output available to shell_output.
 	delete(s.background, id)
 	res, done, err := s.Tools.Executor.Status(workerID)
-	if done {
-		fact.finish(res, err)
-		s.work = &fact
+	if !done && err == nil {
+		return "", nil
 	}
-	return err
+	fact.finish(res, done, err)
+	s.work = &fact
+	return shellResult(res, done, err), err
 }
 
 func (s *conversation) finishBackground() error {
 	var errs []error
 	for id := range s.background {
 		s.work = nil
-		if err := s.stopBackground(id); err != nil {
+		result, err := s.stopBackground(id)
+		if err != nil {
 			errs = append(errs, err)
 		}
 		if s.work != nil {
-			item := message(fmt.Sprintf("background %d ended with code %d", id, *s.work.Exit))
+			item := message(fmt.Sprintf("background %d: %s", id, result))
 			s.work.Item = len(s.log.ends)
 			s.log.add("status", item, s.work)
 			s.record(Event{Item: &item, Work: s.work})
@@ -146,16 +164,12 @@ func (s *conversation) finishBackground() error {
 func (s *conversation) backgroundFacts() []WorkFact {
 	var facts []WorkFact
 	for id, fact := range s.background {
-		if fact.Exit != nil {
+		if fact.ended() {
 			continue
 		}
 		res, done, err := s.Tools.Executor.Status(s.backgroundIDs[id])
-		if done {
-			fact.finish(res, err)
-		} else if err != nil {
-			fact.Error = err.Error()
-		}
 		if done || err != nil {
+			fact.finish(res, done, err)
 			original := message(fmt.Sprintf("background %d: %s", id, shellResult(res, done, err)))
 			fact.Item = len(s.log.ends)
 			s.log.add("status", original, &fact)

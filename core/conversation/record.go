@@ -110,6 +110,9 @@ func (l *live) recordTool(ev session.Event) error {
 	}
 	if exit != nil {
 		line += fmt.Sprintf(" (종료 %d)", *exit)
+		if fault := ev.Work.Fault(); fault != "" {
+			line += " · error: " + short(fault)
+		}
 	} else if data, ok := strings.CutPrefix(item.Output, externalLabel); ok {
 		var result struct{ Found bool }
 		if json.Unmarshal([]byte(data), &result) == nil {

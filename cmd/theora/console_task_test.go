@@ -202,6 +202,7 @@ func TestSRTTaskNetwork(t *testing.T) {
 		testdir.Call("shell", "command", "echo denied", "background", "invalid"),
 		testdir.Call("shell", "command", "echo edition-verified"),
 		testdir.Call("shell", "command", "exit 7"),
+		testdir.Call("shell", "command", "echo nowhere", "dir", "missing-folder"),
 		testdir.Call("shell", "command", slow, "timeout_seconds", 1),
 		testdir.Call("shell", "command", networkCommand),
 	}
@@ -279,7 +280,7 @@ func TestSRTTaskNetwork(t *testing.T) {
 
 func checkCommandResults(t *testing.T, view session.Transcript) {
 	t.Helper()
-	if len(view.Commands) != 7 {
+	if len(view.Commands) != 8 {
 		t.Fatalf("commands: %+v", view.Commands)
 	}
 	for _, cmd := range view.Commands {
@@ -288,11 +289,21 @@ func checkCommandResults(t *testing.T, view session.Transcript) {
 		}
 	}
 	checkNetworkCommands(t, view)
-	denied, success, failure, stopped, cut := view.Commands[1], view.Commands[2], view.Commands[3], view.Commands[4], view.Commands[6]
+	denied, success, failure, missing, stopped, cut := view.Commands[1], view.Commands[2], view.Commands[3], view.Commands[4], view.Commands[5], view.Commands[7]
+	checkNoResult(t, missing.Cut, missing.Exit, missing.Tail)
 	if denied.NotRun != "background must be a boolean" || !strings.Contains(strings.Join(denied.Tail, "\n"), denied.NotRun) ||
 		success.Exit == nil || *success.Exit != 0 || !slices.Contains(success.Tail, "edition-verified") ||
 		failure.Exit == nil || *failure.Exit != 7 || stopped.Stopped != "timeout" || stopped.StopText != "시간 제한에 걸림" || !cut.Cut {
 		t.Fatalf("command results: %+v", view.Commands)
+	}
+}
+
+// A command whose folder is missing gets no exit code from the worker: the
+// screen shows it without a result, not as running, and shows why.
+func checkNoResult(t *testing.T, cut bool, exit *int, tail []string) {
+	t.Helper()
+	if !cut || exit != nil || !strings.HasPrefix(strings.Join(tail, "\n"), "error: ") {
+		t.Fatalf("command without a result: cut %t, exit %v, output %q", cut, exit, tail)
 	}
 }
 

@@ -79,7 +79,8 @@ func (env Env) prepare() (map[string]string, error) {
 	}); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(filepath.Join(env.State, ".gitconfig"), []byte("[safe]\n\tdirectory = *\n"), 0600); err != nil {
+	// Task folders hold project file names deeper than the project does.
+	if err := os.WriteFile(filepath.Join(env.State, ".gitconfig"), []byte("[safe]\n\tdirectory = *\n[core]\n\tlongpaths = true\n"), 0600); err != nil {
 		return nil, err
 	}
 	return vars, verifyEnv(vars)

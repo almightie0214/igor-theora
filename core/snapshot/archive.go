@@ -176,7 +176,7 @@ func RestoreTaskRefs(ctx context.Context, dir, id, bundle string) (err error) {
 	if len(lines) == 0 || len(lines)%2 != 0 {
 		return errors.New("빈 git bundle 또는 잘못된 ref")
 	}
-	args := []string{"-c", "protocol.file.allow=always", "fetch", "--atomic", "--no-tags", "--no-write-fetch-head", "--", bundle}
+	args := []string{"-c", "protocol.file.allow=always", "fetch", "--quiet", "--atomic", "--no-tags", "--no-write-fetch-head", "--", bundle}
 	for i := 1; i < len(lines); i += 2 {
 		ref := lines[i]
 		if !strings.HasPrefix(ref, prefix) {

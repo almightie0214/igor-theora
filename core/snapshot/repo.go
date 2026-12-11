@@ -217,7 +217,7 @@ func (r *Repo) command(ctx context.Context, args ...string) *exec.Cmd {
 	empty := filepath.Join(r.dir, "snapshot-empty-config")
 	cmd := exec.CommandContext(ctx, r.git, append([]string{
 		"-c", "core.hooksPath=" + empty, "-c", "core.attributesFile=" + empty,
-		"-c", "core.fsmonitor=false", "-c", "gc.auto=0",
+		"-c", "core.fsmonitor=false", "-c", "gc.auto=0", "-c", gitops.LongPaths,
 	}, args...)...)
 	cmd.Dir, cmd.Env = r.dir, r.env
 	return cmd
