@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
@@ -72,7 +74,18 @@ func TestSRTProcessConsoleStop(t *testing.T) {
 			}
 		default:
 			s := &chatSession{testConsole: c, events: c.events(ctx, ""), path: c.createConversation(repo, why)}
-			c.call("POST", s.chatAskPath("task_stop"), map[string]string{"decision": "allow_once"}, 200)
+			ask := s.chatAskPath("task_stop")
+			// The card and the conversation list say in words which Task stops and why, not the call's JSON.
+			name := "Task 멈춤 · " + id + " Edition note"
+			if p := s.view(s.path).Pending; p.Name != name || p.Summary != "이유: "+why {
+				t.Fatalf("stop card: %q, %q", p.Name, p.Summary)
+			}
+			var rows []conversation.ListEntry
+			s.get("/api/conversations", &rows)
+			if !slices.ContainsFunc(rows, func(r conversation.ListEntry) bool { return r.AskSummary == name }) {
+				t.Fatalf("list: %+v", rows)
+			}
+			c.call("POST", ask, map[string]string{"decision": "allow_once"}, 200)
 		}
 		waitCtx, stopWait := context.WithTimeout(ctx, 30*time.Second)
 		waitTaskStatus(t, waitCtx, events, id, "canceled")

@@ -4,11 +4,14 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -64,7 +67,7 @@ func target(call codex.Item, p *Pending) (string, string, error) {
 	return "theora", call.Name, nil
 }
 func (l *live) permit(ctx context.Context, call codex.Item, read func(string) (string, bool)) (string, error) {
-	p := Pending{ID: rand.Text(), Tool: call.Name, Summary: short(call.Arguments)}
+	p := Pending{ID: rand.Text(), Tool: call.Name, arguments: call.Arguments}
 	l.exec.selected = nil
 	l.exec.callCtx = ctx
 	l.exec.closeBox(false)
@@ -102,6 +105,89 @@ func (l *live) permit(ctx context.Context, call codex.Item, read func(string) (s
 		return l.permitMCP(ctx, p, json.RawMessage(call.Arguments))
 	}
 	return l.permitCall(ctx, p)
+}
+
+// askTools say what an asked tool call does. An MCP call is named by its action.
+var askTools = map[string]string{
+	"read": "파일 읽기", "search": "파일 찾기", "write": "파일 쓰기", "edit": "파일 편집", "shell": "셸",
+	"network": "네트워크", "web_read": "웹 읽기", "web_search": "웹 검색", "mcp": "MCP",
+	"task_add": "Task 등록", "task_run": "Task 다시 실행", "task_stop": "Task 멈춤", "task_status": "Task 상태 보기",
+	"task_record": "Task 기록 읽기", "tell": "Task에 말 전하기", "todo": "할 일 목록 바꾸기",
+}
+
+// askLabels name the harness tools' arguments on a permission card, in the
+// order the card lists them.
+var askLabels = []struct{ key, label string }{
+	{"path", "경로"}, {"url", "주소"}, {"query", "검색어"}, {"question", "질문"},
+	{"pattern", "찾을 정규식"}, {"glob", "파일 범위"}, {"reason", "이유"}, {"text", "전할 말"},
+	{"old", "바꿀 부분"}, {"new", "바꿀 내용"}, {"content", "내용"}, {"items", "할 일"},
+}
+
+// describe fills a permission ask's Name, which its card, record, conversation
+// list row and phone notice show, and turns the model's arguments into Summary
+// lines of "name: value" so the person reads what the call does, not its JSON.
+// An MCP tool's arguments keep their own names. A Task registration shows its
+// specification and a shell ask its command instead.
+func (l *live) describe(p *Pending) {
+	name := cmp.Or(askTools[p.Tool], askTools[p.Action], p.Tool)
+	var args map[string]json.RawMessage
+	argsErr := json.Unmarshal([]byte(cmp.Or(p.arguments, "{}")), &args)
+	var id string
+	switch {
+	case p.Spec != nil:
+		p.Name = name + " · " + p.Spec.Title
+		return
+	case p.Action == "theora":
+		p.Name = name
+		if json.Unmarshal(args["id"], &id) == nil {
+			p.Name += " · " + l.taskName(id)
+			delete(args, "id")
+		}
+	case p.Target == p.Tool:
+		p.Name = name
+	default:
+		p.Name = name + " " + short(p.Target)
+	}
+	// A shell card shows its command and its own fields, not the arguments.
+	if p.arguments == "" || p.Action == "shell" {
+		return
+	}
+	if argsErr != nil {
+		p.Summary = short(p.arguments)
+		return
+	}
+	var lines []string
+	line := func(key, label string) {
+		value := string(args[key])
+		var text string
+		if json.Unmarshal(args[key], &text) == nil {
+			value = text
+		}
+		lines = append(lines, label+": "+short(value))
+		delete(args, key)
+	}
+	if p.Action != "mcp" {
+		for _, a := range askLabels {
+			if _, ok := args[a.key]; ok {
+				line(a.key, a.label)
+			}
+		}
+	}
+	for _, key := range slices.Sorted(maps.Keys(args)) {
+		line(key, key)
+	}
+	p.Summary = strings.Join(lines, "\n")
+}
+
+func (l *live) taskName(id string) string {
+	title, err := l.Store.TaskTitle(id)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return id + " (없는 Task)"
+	case err != nil:
+		return id + " (제목을 읽지 못함: " + err.Error() + ")"
+	}
+	return strings.TrimSpace(id + " " + title)
 }
 
 func shellDirectory(project, dir string) string {

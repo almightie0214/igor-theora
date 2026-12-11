@@ -455,7 +455,7 @@ it('HTML 파일은 렌더러로 그린 화면으로 열고 아이콘 하나로 �
 })
 
 const seedCommand = 'sort seeds.txt'
-const seedRequest = {id: 'sort-seeds', kind: 'permission' as const, tool: 'shell', action: 'shell', target: seedCommand, summary: '', rule: null}
+const seedRequest = {id: 'sort-seeds', kind: 'permission' as const, tool: 'shell', action: 'shell', target: seedCommand, name: '셸 ' + seedCommand, summary: '', rule: null}
 const seedAsk: Item = {id: 3, kind: 'permission', data: seedRequest, recorded_at: stamp}
 
 it('한 턴의 도구 호출은 설명 위 한 줄로 묶이고 펼치면 호출이 원래 자리에 나온다', async () => {
@@ -519,7 +519,7 @@ it('이번만 허용한 명령은 실행 중에 권한 답이 보이고 결과�
 })
 
 it('behavior 84: the shell permission card shows the working directory and supplied environment', async () => {
-  await open(conversation({status: 'asking', pending: {id: 'ask', kind: 'permission', tool: 'shell', action: 'shell', target: 'go test',
+  await open(conversation({status: 'asking', pending: {id: 'ask', kind: 'permission', tool: 'shell', action: 'shell', target: 'go test', name: '셸 go test',
     reason: '샌드박스 밖: 네트워크·쓰기 제한 없음', dir: '/orchard/src', env: {LANG: 'ko_KR'}, summary: '', rule: null}}))
   const card = await element('section[aria-labelledby]', 'go test')
   expect(card.textContent).toContain('/orchard/src')
@@ -530,7 +530,7 @@ it('behavior 84: the shell permission card shows the working directory and suppl
 })
 
 const catalogRepo = '/orchard/seed-catalog'
-const registration: Pending = {id:'register', kind:'permission', tool:'task_add', action:'theora', target:'task_add', summary:'catalog arguments',
+const registration: Pending = {id:'register', kind:'permission', tool:'task_add', action:'theora', target:'task_add', name:'Task 등록 · Seed catalog', summary:'',
   reason:'등록 승인 필요', rule:{action:'theora', target:'task_add', effect:'ask', locked:true}, dir:'/working', human_words:[2,5],
   spec:{repo:task.repo, title:'Seed catalog', outcome:'sort the catalog\nby season', base:'main',
     criteria:[{text:'sorted',verify:'auto'}, {text:'legible',verify:'review'}], out_of_scope:['fruit prices'], constraints:['offline'], design:['design.md']},
@@ -554,7 +554,7 @@ it.each([
   expect(document.querySelectorAll('aside button[aria-label="패널 닫기"]')).toHaveLength(1)
   const panel = await visible('aside .pbody','완료 기준')
   for (const value of [spec.outcome,'sorted 자동 검사','legible 리뷰','범위 밖','fruit prices','제약','offline','설계서','design.md',
-    'base','main','근거 사람 원문 순번','2, 5','등록 승인 필요','theora task_add 묻기 규칙','작업 폴더 /working','catalog arguments']) {
+    'base','main','근거 사람 원문 순번','2, 5','등록 승인 필요','Theora task_add 묻기 규칙','작업 폴더 /working']) {
     expect(panel.textContent).toContain(value)
   }
   if (repo !== task.repo) expect(panel.textContent).toContain(repo)
@@ -1152,7 +1152,7 @@ it('새 대화에서 전체 권한을 고르면 그 대화를 만들 때 적용�
 })
 
 it('Behavior F9: the MCP card allows one call and permission settings explain rejected file entries', async () => {
-  await open(conversation({status:'asking', pending:{id:'lookup',kind:'permission',action:'mcp',tool:'mcp__desk__lookup',target:'desk/lookup',rule:null,summary:'{}'}}))
+  await open(conversation({status:'asking', pending:{id:'lookup',kind:'permission',action:'mcp',tool:'mcp__desk__lookup',target:'desk/lookup',name:'MCP desk/lookup',rule:null,summary:''}}))
   const card = await element('section[aria-labelledby]', 'desk/lookup')
   expect(card.textContent).toContain('이번만 허용')
   expect(card.textContent).not.toContain('규칙으로 허용')

@@ -97,11 +97,7 @@ func (e *Engine) List(project string) ([]ListEntry, error) {
 		if pending != nil {
 			entry.Status = "asking"
 			entry.AskID, entry.AskKind = pending.ID, pending.Kind
-			target := pending.Target
-			if pending.Spec != nil {
-				target = pending.Spec.Title
-			}
-			entry.AskSummary = pending.Tool + " " + short(target)
+			entry.AskSummary = pending.Name
 			if pending.Kind == "question" {
 				entry.AskSummary = pending.Summary
 			}
