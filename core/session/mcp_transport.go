@@ -105,10 +105,14 @@ func (c *mcpServer) transport(server config.MCPServer, e Executor) (mcp.Transpor
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		}
 		// FormatOutput needs the entire result before it can archive the original.
-		return &mcp.StreamableClientTransport{
+		t := &mcp.StreamableClientTransport{
 			Endpoint: server.URL, HTTPClient: client, DisableStandaloneSSE: true,
-			MaxRetries: -1, MaxEventSize: -1,
-		}, nil
+			MaxRetries: -1, MaxEventSize: -1, OAuthHandler: c.oauth,
+		}
+		if t.OAuthHandler == nil && server.Token == "" {
+			t.OAuthHandler = savedLogin{server.Login}
+		}
+		return t, nil
 	}
 	p, path, err := e.Spawn(server.Command, server.Env, "mcp-"+c.name+"-stderr.log", c.stderr.write)
 	c.stderr.announce(path)

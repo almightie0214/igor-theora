@@ -1,0 +1,397 @@
+package main
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"maps"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/sandbox"
+	"github.com/almightie0214/igor-theora/core/session"
+)
+
+// mask stands for a saved credential in the console; saving it back keeps the saved value.
+const mask = "••••"
+
+// mcpTest is the console's last connection to a server, kept in memory only.
+// It describes the saved entry only while the entry still has the tested launch settings.
+type mcpTest struct {
+	launch string
+	probe  session.MCPProbe
+}
+
+type mcpRow struct {
+	Name     string            `json:"name"`
+	Command  []string          `json:"command,omitempty"`
+	Env      map[string]string `json:"env,omitempty"`
+	URL      string            `json:"url,omitempty"`
+	Token    string            `json:"token,omitempty"`
+	Tools    []string          `json:"tools,omitempty"`
+	External bool              `json:"external"`
+	// State is idle, ok, fail, login, logging, in, relogin, or err for an entry that cannot be used.
+	State  string `json:"state"`
+	Count  *int   `json:"count,omitempty"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// launch identifies what a test connected to; picking tools or the reader does not change it.
+func launch(s config.MCPServer) string {
+	data, _ := json.Marshal([]any{s.Command, s.Env, s.URL, s.Token})
+	return string(data)
+}
+
+func (a *consoleAPI) listMCP(*http.Request) (any, error) {
+	servers, invalid := config.LoadMCP(a.profile)
+	list := struct {
+		Servers []mcpRow `json:"servers"`
+		Error   string   `json:"error,omitempty"`
+	}{Servers: []mcpRow{}, Error: invalid["mcp.json"]}
+	a.mcpMu.Lock()
+	defer a.mcpMu.Unlock()
+	for _, name := range slices.Sorted(maps.Keys(servers)) {
+		list.Servers = append(list.Servers, a.mcpRow(name, servers[name]))
+	}
+	for _, name := range slices.Sorted(maps.Keys(invalid)) {
+		if name != "mcp.json" {
+			list.Servers = append(list.Servers, mcpRow{Name: name, State: "err", Detail: invalid[name]})
+		}
+	}
+	return list, nil
+}
+
+func (a *consoleAPI) mcpRow(name string, s config.MCPServer) mcpRow {
+	row := mcpRow{Name: name, Command: s.Command, URL: s.URL, Tools: s.Tools, External: s.External == nil || *s.External, State: "idle"}
+	if s.Token != "" {
+		row.Token = mask
+	}
+	if len(s.Env) > 0 {
+		row.Env = map[string]string{}
+		for k := range s.Env {
+			row.Env[k] = mask
+		}
+	}
+	test, tested := a.mcpTests[name]
+	tested = tested && test.launch == launch(s)
+	if s.Login != nil {
+		row.State = "in"
+	}
+	switch {
+	case a.mcpLogging[name] != nil:
+		row.State = "logging"
+	case s.Login != nil && !s.Login.LoggedIn():
+		row.State = "relogin"
+	case tested:
+		row.State, row.Detail = probeState(test.probe)
+		if row.State == "ok" && s.Login != nil {
+			row.State = "in"
+		}
+	}
+	if count := len(s.Tools); count > 0 {
+		row.Count = &count
+	} else if tested && test.probe.Err == nil {
+		count = len(test.probe.Tools)
+		row.Count = &count
+	}
+	return row
+}
+
+func probeState(p session.MCPProbe) (string, string) {
+	switch {
+	case p.Err == nil:
+		return "ok", ""
+	case errors.Is(p.Err, config.ErrMCPRelogin):
+		return "relogin", ""
+	case errors.Is(p.Err, config.ErrMCPLogin):
+		return "login", ""
+	}
+	return "fail", strings.Join(append([]string{p.Err.Error()}, p.Stderr...), "\n")
+}
+
+// mcpEdit is a server from the console form. From names the saved entry it replaces.
+type mcpEdit struct {
+	From string `json:"from,omitempty"`
+	config.MCPServer
+}
+
+// readMCPFile keeps entries the console does not touch byte for byte, valid or not.
+func (a *consoleAPI) readMCPFile() (string, map[string]json.RawMessage, map[string]json.RawMessage, error) {
+	dir, err := config.SecretsDir(a.profile)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	path := filepath.Join(dir, "mcp.json")
+	top, servers := map[string]json.RawMessage{}, map[string]json.RawMessage{}
+	data, err := fileio.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return path, top, servers, nil
+	}
+	if err == nil && json.Unmarshal(data, &top) == nil && (top["servers"] == nil || json.Unmarshal(top["servers"], &servers) == nil) {
+		return path, top, servers, nil
+	}
+	return "", nil, nil, &apiError{409, "mcp.json을 읽을 수 없음: 파일을 고친 뒤 다시 하세요"}
+}
+
+func writeMCPFile(path string, top, servers map[string]json.RawMessage) error {
+	var err error
+	if top["servers"], err = json.Marshal(servers); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(top, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	return fileio.WriteFile(path, data, 0600)
+}
+
+// unmasked fills masked values from the saved entry the form came from.
+func (a *consoleAPI) unmasked(e mcpEdit) config.MCPServer {
+	s := e.MCPServer
+	saved, _ := config.LoadMCP(a.profile)
+	old, ok := saved[e.From]
+	if !ok {
+		return s
+	}
+	if s.Token == mask {
+		s.Token = old.Token
+	}
+	env := maps.Clone(s.Env)
+	for k, v := range env {
+		if v == mask {
+			env[k] = old.Env[k]
+		}
+	}
+	s.Env = env
+	if s.URL == old.URL && s.Token == "" {
+		s.Login = old.Login
+	}
+	return s
+}
+
+func (a *consoleAPI) saveMCP(r *http.Request) (any, error) {
+	var e mcpEdit
+	if err := decode(r, &e, 1<<20); err != nil {
+		return nil, err
+	}
+	name := r.PathValue("name")
+	a.mcpMu.Lock()
+	defer a.mcpMu.Unlock()
+	path, top, servers, err := a.readMCPFile()
+	if err != nil {
+		return nil, err
+	}
+	if _, taken := servers[name]; taken && e.From != name {
+		return nil, &apiError{409, "이름이 겹침 · " + name}
+	}
+	if _, saved := servers[e.From]; e.From != "" && !saved {
+		return nil, &apiError{404, "고칠 서버가 없음 · " + e.From}
+	}
+	s := a.unmasked(e)
+	if err := config.ValidateMCP(name, s); err != nil {
+		return nil, &apiError{400, err.Error()}
+	}
+	data, err := json.Marshal(s)
+	if err != nil {
+		return nil, err
+	}
+	delete(servers, e.From)
+	servers[name] = data
+	if err := writeMCPFile(path, top, servers); err != nil {
+		return nil, err
+	}
+	// A login belongs to one address; it follows a rename and goes when the address goes.
+	switch {
+	case s.Login != nil && e.From != name:
+		err = config.MoveMCPLogin(a.profile, e.From, name)
+	case s.Login == nil && e.From != "":
+		err = errors.Join(config.RemoveMCPLogin(a.profile, name), config.RemoveMCPLogin(a.profile, e.From))
+	case s.Login == nil:
+		err = config.RemoveMCPLogin(a.profile, name)
+	}
+	if e.From != name {
+		delete(a.mcpTests, e.From)
+	}
+	a.settingsChanged()
+	return okResult(err)
+}
+
+func (a *consoleAPI) deleteMCP(r *http.Request) (any, error) {
+	name := r.PathValue("name")
+	a.mcpMu.Lock()
+	defer a.mcpMu.Unlock()
+	path, top, servers, err := a.readMCPFile()
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := servers[name]; !ok {
+		return nil, &apiError{404, "서버가 없음 · " + name}
+	}
+	delete(servers, name)
+	if err := writeMCPFile(path, top, servers); err != nil {
+		return nil, err
+	}
+	if w := a.mcpLogging[name]; w != nil {
+		w.cancel()
+		delete(a.mcpLogging, name)
+	}
+	delete(a.mcpTests, name)
+	a.settingsChanged()
+	return okResult(config.RemoveMCPLogin(a.profile, name))
+}
+
+type mcpTestResult struct {
+	State  string   `json:"state"`
+	Tools  []string `json:"tools"`
+	Stderr []string `json:"stderr"`
+	Error  string   `json:"error,omitempty"`
+}
+
+// testMCP connects with the form's settings without saving them.
+func (a *consoleAPI) testMCP(r *http.Request) (any, error) {
+	var e struct {
+		Name string `json:"name"`
+		mcpEdit
+	}
+	if err := decode(r, &e, 1<<20); err != nil {
+		return nil, err
+	}
+	s := a.unmasked(e.mcpEdit)
+	// The name is checked when saving; a test only needs a usable server.
+	if err := config.ValidateMCP("test", s); err != nil {
+		return nil, &apiError{400, err.Error()}
+	}
+	named, probe := config.ValidateMCP(e.Name, s) == nil, "test"
+	if named {
+		probe = e.Name
+	}
+	p, err := a.probeMCP(r, probe, s)
+	if err != nil {
+		return nil, err
+	}
+	if named {
+		a.mcpMu.Lock()
+		a.mcpTests[e.Name] = mcpTest{launch(s), p}
+		a.mcpMu.Unlock()
+		a.settingsChanged()
+	}
+	res := mcpTestResult{Tools: p.Tools, Stderr: p.Stderr}
+	res.State, _ = probeState(p)
+	if p.Err != nil {
+		res.Error = p.Err.Error()
+	}
+	return res, nil
+}
+
+// probeMCP launches a command server through a host worker, as a conversation does.
+// The worker's folder holds the server's stderr log and goes when the test ends.
+func (a *consoleAPI) probeMCP(r *http.Request, name string, s config.MCPServer) (session.MCPProbe, error) {
+	settings, err := config.ReadSettings(a.home, sandbox.DefaultStall)
+	if err != nil {
+		return session.MCPProbe{}, err
+	}
+	if s.URL != "" {
+		return session.ProbeMCP(r.Context(), name, s, nil, settings.Stall, nil), nil
+	}
+	state := filepath.Join(a.home, mcpTestDir, rand.Text())
+	worker, err := sandbox.StartHost(r.Context(), filepath.Join(filepath.Dir(a.executable), workerName), a.home, state)
+	if err != nil {
+		return session.MCPProbe{}, errors.Join(err, fileio.RemoveAll(state))
+	}
+	p := session.ProbeMCP(r.Context(), name, s, worker, settings.Stall, nil)
+	return p, errors.Join(worker.Close(), fileio.RemoveAll(state))
+}
+
+// mcpTestDir holds the workers of running tests; the console clears it when it starts.
+const mcpTestDir = "mcp-test"
+
+type mcpImport struct {
+	Name    string           `json:"name"`
+	Server  config.MCPServer `json:"server"`
+	Problem string           `json:"problem,omitempty"`
+}
+
+// importMCP previews servers pasted in the Claude Desktop, Claude Code or Theora format.
+func (a *consoleAPI) importMCP(r *http.Request) (any, error) {
+	var body struct {
+		Text string `json:"text"`
+	}
+	if err := decode(r, &body, 1<<20); err != nil {
+		return nil, err
+	}
+	var top map[string]json.RawMessage
+	if json.Unmarshal([]byte(body.Text), &top) != nil {
+		return nil, &apiError{400, "JSON을 읽을 수 없음"}
+	}
+	entries := top
+	for _, key := range []string{"mcpServers", "servers"} {
+		if top[key] != nil {
+			entries = nil
+			if json.Unmarshal(top[key], &entries) != nil {
+				return nil, &apiError{400, "JSON을 읽을 수 없음"}
+			}
+			break
+		}
+	}
+	saved, invalid := config.LoadMCP(a.profile)
+	rows := []mcpImport{}
+	for _, name := range slices.Sorted(maps.Keys(entries)) {
+		row := mcpImport{Name: name}
+		row.Server, row.Problem = pasted(entries[name])
+		_, dup := saved[name]
+		if _, broken := invalid[name]; dup || broken {
+			row.Problem = "이름 겹침"
+		} else if err := config.ValidateMCP(name, row.Server); row.Problem == "" && err != nil {
+			row.Problem = err.Error()
+		}
+		rows = append(rows, row)
+	}
+	return map[string]any{"servers": rows}, nil
+}
+
+func pasted(raw json.RawMessage) (config.MCPServer, string) {
+	var e struct {
+		Type     string            `json:"type"`
+		Command  json.RawMessage   `json:"command"`
+		Args     []string          `json:"args"`
+		Env      map[string]string `json:"env"`
+		URL      string            `json:"url"`
+		Headers  map[string]string `json:"headers"`
+		Token    string            `json:"token"`
+		Tools    []string          `json:"tools"`
+		External *bool             `json:"external"`
+	}
+	if json.Unmarshal(raw, &e) != nil {
+		return config.MCPServer{}, "형식이 틀림"
+	}
+	s := config.MCPServer{Env: e.Env, URL: e.URL, Token: e.Token, Tools: e.Tools, External: e.External}
+	var one string
+	if json.Unmarshal(e.Command, &one) == nil && one != "" {
+		s.Command = []string{one}
+	} else {
+		json.Unmarshal(e.Command, &s.Command)
+	}
+	s.Command = append(s.Command, e.Args...)
+	for key, value := range e.Headers {
+		token, bearer := strings.CutPrefix(value, "Bearer ")
+		if !strings.EqualFold(key, "Authorization") || !bearer {
+			return s, "Authorization: Bearer 외 헤더는 쓸 수 없음"
+		}
+		s.Token = token
+	}
+	switch {
+	case len(s.Command) == 0 && s.URL == "" && e.Type == "http":
+		return s, "url 없음"
+	case len(s.Command) == 0 && s.URL == "":
+		return s, "command 없음"
+	}
+	return s, ""
+}

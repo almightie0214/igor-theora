@@ -48,6 +48,9 @@ type consoleAPI struct {
 	catalogJobs                   map[string]*catalogJob
 	catalogProblems               map[string]catalogProblem
 	accountsMu                    sync.Mutex
+	mcpMu                         sync.Mutex
+	mcpTests                      map[string]mcpTest
+	mcpLogging, mcpStates         map[string]*mcpLoginWait
 	lastPushFailure               *pushFailure
 }
 
@@ -82,7 +85,7 @@ func console(ctx context.Context, home, profile string, args []string, client *h
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	// The console lock is held, so no session of this home runs yet.
-	swept := errors.Join(fileio.SweepHomeWrites(home), conversation.Sweep(ctx, home, db), taskloop.Sweep(ctx, home, db), snapshot.Sweep(ctx, filepath.Join(home, "projects")))
+	swept := errors.Join(fileio.SweepHomeWrites(home), fileio.RemoveAll(filepath.Join(home, mcpTestDir)), conversation.Sweep(ctx, home, db), taskloop.Sweep(ctx, home, db), snapshot.Sweep(ctx, filepath.Join(home, "projects")))
 	serving := make(chan struct{})
 	handler, token, closeAPI, err := consoleHandler(ctx, db, home, profile, actual, exe, client, swept, serving)
 	if err != nil {
@@ -131,6 +134,7 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 	api.retaining = make(map[string]*itemLock)
 	api.catalogJobs = make(map[string]*catalogJob)
 	api.catalogProblems = make(map[string]catalogProblem)
+	api.mcpTests, api.mcpLogging, api.mcpStates = map[string]mcpTest{}, map[string]*mcpLoginWait{}, map[string]*mcpLoginWait{}
 	api.wg.Go(func() {
 		select {
 		case <-serving:

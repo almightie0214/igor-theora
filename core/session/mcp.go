@@ -13,10 +13,12 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/sandbox"
+	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -52,6 +54,7 @@ type mcpServer struct {
 	client   *mcp.ClientSession
 	tools    []HarnessTool
 	err      error
+	oauth    auth.OAuthHandler
 }
 
 func (s *conversation) startMCP(ctx context.Context) (string, func()) {
@@ -106,7 +109,12 @@ func (c *mcpServer) close() error {
 	return err
 }
 
-func (c *mcpServer) connect(s *conversation, server config.MCPServer) (err error) {
+func (c *mcpServer) connect(s *conversation, server config.MCPServer) error {
+	return c.open(server, s.Tools.Executor, func() error { return c.listTools(s, server.Tools) })
+}
+
+// open starts the server, completes the handshake and runs list while the stall watch is armed.
+func (c *mcpServer) open(server config.MCPServer, e Executor, list func() error) (err error) {
 	c.watch.start("")
 	defer func() {
 		c.watch.stop()
@@ -116,7 +124,7 @@ func (c *mcpServer) connect(s *conversation, server config.MCPServer) (err error
 		}
 		c.stderr.started()
 	}()
-	transport, err := c.transport(server, s.Tools.Executor)
+	transport, err := c.transport(server, e)
 	if err != nil {
 		return err
 	}
@@ -130,7 +138,37 @@ func (c *mcpServer) connect(s *conversation, server config.MCPServer) (err error
 	if err != nil {
 		return err
 	}
-	return c.listTools(s, server.Tools)
+	return list()
+}
+
+// MCPProbe is what one connection to a server learned. Stderr holds its last lines.
+type MCPProbe struct {
+	Tools  []string
+	Stderr []string
+	Err    error
+}
+
+// ProbeMCP connects the way a session does, lists every tool the server offers and disconnects.
+// A non-nil oauth handler replaces the saved login while the console logs in.
+func ProbeMCP(ctx context.Context, name string, server config.MCPServer, e Executor, stall time.Duration, oauth auth.OAuthHandler) MCPProbe {
+	life, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	c := &mcpServer{name: name, ctx: life, watch: mcpWatch{stall: stall, cancel: cancel}, oauth: oauth}
+	var p MCPProbe
+	p.Err = c.open(server, e, func() error {
+		for t, err := range c.client.Tools(c.ctx, nil) {
+			if err != nil {
+				return err
+			}
+			p.Tools = append(p.Tools, t.Name)
+		}
+		return context.Cause(c.ctx)
+	})
+	if p.Err == nil {
+		p.Err = c.close()
+	}
+	p.Stderr = c.stderr.lines()
+	return p
 }
 
 func (c *mcpServer) listTools(s *conversation, allowed []string) error {
