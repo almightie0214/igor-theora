@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -23,6 +24,15 @@ type mcpListRow struct {
 	State  string
 	Count  *int
 	Detail string
+}
+
+// summary is what a person reads in a row: its state, tool count and detail.
+func (r mcpListRow) summary() string {
+	count := "-"
+	if r.Count != nil {
+		count = fmt.Sprint(*r.Count)
+	}
+	return strings.TrimSpace(r.State + " " + count + " " + r.Detail)
 }
 
 func (c *testConsole) mcpRows() map[string]mcpListRow {
@@ -72,7 +82,7 @@ func TestConsoleMCPSettings(t *testing.T) {
 	desk := testdir.Server(t, deskRPC(t, make(chan string, 8)))
 	c := startConsole(t, home, profile, "")
 
-	if res := c.mcpTest(map[string]any{"name": "desk", "url": desk}); res.State != "ok" || !slices.Equal(res.Tools, []string{"lookup", "reserve"}) {
+	if res := c.mcpTest(map[string]any{"name": "desk", "url": desk}); fmt.Sprint(res.State, res.Tools) != "ok[lookup reserve]" {
 		t.Fatalf("desk test: %+v", res)
 	}
 	failed := c.mcpTest(map[string]any{"name": "bad", "command": []string{"node", "-e", "console.error('cannot start: missing key'); process.exit(3)"}})
@@ -93,20 +103,20 @@ func TestConsoleMCPSettings(t *testing.T) {
 		t.Fatalf("list shows a credential: %s", raw)
 	}
 	rows := c.mcpRows()
-	if r := rows["desk"]; r.State != "ok" || r.Count == nil || *r.Count != 1 {
+	if r := rows["desk"]; r.summary() != "ok 1" {
 		t.Fatalf("desk row: %+v", r)
 	}
-	if r := rows["gh"]; r.State != "idle" || r.Env["GH_TOKEN"] != "••••" {
+	if r := rows["gh"]; fmt.Sprint(r.summary(), r.Env) != "idle -map[GH_TOKEN:••••]" {
 		t.Fatalf("gh row: %+v", r)
 	}
-	if r := rows["broken"]; r.State != "err" || r.Detail != "mcp.json 1번째 항목 · 알 수 없는 칸 comand · command 또는 url이 있어야 함" {
+	if r := rows["broken"]; r.summary() != "err - mcp.json 1번째 항목 · 알 수 없는 칸 comand · command 또는 url이 있어야 함" {
 		t.Fatalf("broken row: %+v", r)
 	}
 
 	c.call("PUT", "/api/mcp/github", map[string]any{"from": "gh", "command": []string{"npx", "server-github"},
 		"env": map[string]string{"GH_TOKEN": "••••", "GH_HOST": "example.com"}}, 200)
 	servers := readMCPFile(t, path)
-	if env, _ := servers["github"]["env"].(map[string]any); env["GH_TOKEN"] != "secret-1" || env["GH_HOST"] != "example.com" || servers["gh"] != nil || servers["broken"] == nil {
+	if got := fmt.Sprint(slices.Sorted(maps.Keys(servers)), servers["github"]["env"]); got != "[broken desk github] map[GH_HOST:example.com GH_TOKEN:secret-1]" {
 		t.Fatalf("edit: %v", servers)
 	}
 
@@ -120,19 +130,18 @@ func TestConsoleMCPSettings(t *testing.T) {
 	if err := json.Unmarshal(c.call("POST", "/api/mcp/import", map[string]string{"text": pasted}, 200), &preview); err != nil {
 		t.Fatal(err)
 	}
-	problems, order := map[string]string{}, ""
+	got := ""
 	for _, s := range preview.Servers {
-		problems[s.Name] = s.Problem
-		order += s.Name + " "
+		got += fmt.Sprintf("%s(%s%s) ", s.Name, s.Server.URL, s.Problem)
 	}
-	if order != "linear github notes " || problems["github"] != "이름 겹침" || problems["linear"] != "" || preview.Servers[0].Server.URL == "" || problems["notes"] != "url 없음" {
+	if got != "linear(https://mcp.linear.app/mcp) github(이름 겹침) notes(url 없음) " {
 		t.Fatalf("preview: %+v", preview)
 	}
 	c.call("POST", "/api/mcp/import", map[string]string{"text": "{"}, 400)
 
 	c.call("DELETE", "/api/mcp/desk", nil, 200)
 	c.call("DELETE", "/api/mcp/broken", nil, 200)
-	if servers := readMCPFile(t, path); len(servers) != 1 || servers["github"] == nil {
+	if servers := readMCPFile(t, path); fmt.Sprint(slices.Sorted(maps.Keys(servers))) != "[github]" {
 		t.Fatalf("after delete: %v", servers)
 	}
 }
@@ -221,7 +230,7 @@ func TestConsoleMCPLogin(t *testing.T) {
 	if data, err := os.ReadFile(tokens); err != nil || !strings.Contains(string(data), "access-1") {
 		t.Fatalf("saved login: %s %v", data, err)
 	}
-	if r := c.mcpRows()["desk"]; r.State != "in" || r.Count == nil || *r.Count != 2 {
+	if r := c.mcpRows()["desk"]; r.summary() != "in 2" {
 		t.Fatalf("row after login: %+v", r)
 	}
 

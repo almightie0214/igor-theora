@@ -73,11 +73,9 @@ func (a *consoleAPI) mcpRow(name string, s config.MCPServer) mcpRow {
 	if s.Token != "" {
 		row.Token = mask
 	}
-	if len(s.Env) > 0 {
-		row.Env = map[string]string{}
-		for k := range s.Env {
-			row.Env[k] = mask
-		}
+	row.Env = map[string]string{}
+	for k := range s.Env {
+		row.Env[k] = mask
 	}
 	test, tested := a.mcpTests[name]
 	tested = tested && test.launch == launch(s)
@@ -211,13 +209,10 @@ func (a *consoleAPI) saveMCP(r *http.Request) (any, error) {
 		return nil, err
 	}
 	// A login belongs to one address; it follows a rename and goes when the address goes.
-	switch {
-	case s.Login != nil && e.From != name:
+	if s.Login != nil && e.From != name {
 		err = config.MoveMCPLogin(a.profile, e.From, name)
-	case s.Login == nil && e.From != "":
+	} else if s.Login == nil {
 		err = errors.Join(config.RemoveMCPLogin(a.profile, name), config.RemoveMCPLogin(a.profile, e.From))
-	case s.Login == nil:
-		err = config.RemoveMCPLogin(a.profile, name)
 	}
 	if e.From != name {
 		delete(a.mcpTests, e.From)
