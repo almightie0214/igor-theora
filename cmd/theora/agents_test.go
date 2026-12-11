@@ -1,7 +1,9 @@
 package main_test
 
 import (
+	"cmp"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -44,28 +46,20 @@ func TestConversationAgentGraph(t *testing.T) {
 	if i := slices.IndexFunc(g.Roles, func(r store.RoleModel) bool { return r.Role == "assistant" }); i < 0 || g.Roles[i].Model != "chat" || g.Roles[i].Calls < 1 {
 		t.Fatalf("assistant model: %+v", g.Roles)
 	}
-	if len(g.Tasks) != 1 || g.Tasks[0].ID != id || g.Tasks[0].Reason != "passed" {
+	if len(g.Tasks) != 1 {
 		t.Fatalf("conversation Tasks: %+v", g.Tasks)
 	}
 	task := g.Tasks[0]
-	if len(task.Pieces) != 1 || task.Pieces[0].ID != "p1" || task.Pieces[0].Status != "done" {
-		t.Fatalf("pieces: %+v", task.Pieces)
+	if got := fmt.Sprintf("%s %s %+v", task.ID, task.Reason, task.Pieces); got != id+" passed [{ID:p1 Status:done Reviews:0}]" {
+		t.Fatalf("Task and pieces: %s", got)
 	}
-	want := map[string]string{"orchestrator": "planner", "implementer": "author", "reviewer": "review"}
-	seen := map[string]bool{}
+	// Each session with its piece, the model of its last answer, and whether it ended.
+	var sessions []string
 	for _, s := range task.Sessions {
-		if s.EndedAt == nil {
-			t.Fatalf("session %d of an ended Task is still open", s.ID)
-		}
-		if s.Role == "implementer" && (s.Piece == nil || *s.Piece != "p1") {
-			t.Fatalf("implementer without its piece: %+v", s)
-		}
-		if s.Model != want[s.Role] || s.Provider != "codex" {
-			t.Fatalf("%s session answered by %s/%s", s.Role, s.Provider, s.Model)
-		}
-		seen[s.Role] = true
+		sessions = append(sessions, fmt.Sprintf("%s %s %s/%s ended=%t", s.Role, *cmp.Or(s.Piece, new("-")), s.Provider, s.Model, s.EndedAt != nil))
 	}
-	if len(seen) != len(want) {
-		t.Fatalf("session roles %v, want %v", seen, want)
+	want := []string{"orchestrator - codex/planner ended=true", "implementer p1 codex/author ended=true", "reviewer - codex/review ended=true"}
+	if !slices.Equal(sessions, want) {
+		t.Fatalf("sessions %q, want %q", sessions, want)
 	}
 }
