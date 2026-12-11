@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // NetworkMemory shares a host and port decision across concurrent workers of a session.
@@ -58,6 +59,11 @@ type runningCommand struct {
 	line   string
 	active bool
 	denied []string
+	// A background command stays listed for Jobs after its end, until the worker closes.
+	background     bool
+	started, ended time.Time
+	exit           int
+	stopped, err   string
 }
 
 // joinNotes puts the client's blocked connections before the worker's own note:
@@ -72,7 +78,7 @@ func (w *Worker) commandResult(id uint64, result *Result, done bool) {
 	if c := w.commands[id]; c != nil {
 		result.Note = joinNotes(result.Note, c.denied)
 		c.denied = nil
-		if done {
+		if done && !c.background {
 			delete(w.commands, id)
 		}
 	}

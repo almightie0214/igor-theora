@@ -20,6 +20,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/judge"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/provider"
+	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -72,15 +73,16 @@ func (a *consoleAPI) loadConversationRoles() error {
 }
 func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 	for route, fn := range map[string]endpoint{
-		"GET /api/projects/branch":          a.projectBranch,
-		"GET /api/conversations/next-mode":  a.nextMode,
-		"GET /api/conversations":            a.listConversations,
-		"GET /api/conversations/models":     a.chatModels,
-		"PUT /api/conversations/{id}/model": a.changeModel,
-		"GET /api/folders":                  a.folders,
-		"POST /api/conversations":           a.createConversation,
-		"GET /api/conversations/{id}":       a.open(a.conversationView),
-		"GET /api/conversations/{id}/diff":  a.look(a.conversationDiff),
+		"GET /api/projects/branch":           a.projectBranch,
+		"GET /api/conversations/next-mode":   a.nextMode,
+		"GET /api/conversations":             a.listConversations,
+		"GET /api/conversations/models":      a.chatModels,
+		"PUT /api/conversations/{id}/model":  a.changeModel,
+		"GET /api/folders":                   a.folders,
+		"POST /api/conversations":            a.createConversation,
+		"GET /api/conversations/{id}":        a.open(a.conversationView),
+		"GET /api/conversations/{id}/diff":   a.look(a.conversationDiff),
+		"GET /api/conversations/{id}/agents": a.look(a.conversationAgents),
 		"GET /api/conversations/{id}/file": a.look(func(r *http.Request) (any, error) {
 			f, err := a.conversations.File(r.PathValue("id"), r.URL.Query().Get("path"))
 			return f, clientError(err)
@@ -208,6 +210,20 @@ func (a *consoleAPI) conversationDiff(r *http.Request) (any, error) {
 	}
 	changes, err := a.conversations.Changes(r.Context(), r.PathValue("id"), turn, q.Get("file"))
 	return changes, clientError(err)
+}
+
+// conversationAgents is the agent graph's data: role models and Tasks from the store,
+// background commands from the open session's workers.
+func (a *consoleAPI) conversationAgents(r *http.Request) (any, error) {
+	id := r.PathValue("id")
+	agents, err := a.db.ConversationAgents(id)
+	if err != nil {
+		return nil, err
+	}
+	return struct {
+		store.ConversationAgents
+		Background []sandbox.Job `json:"background"`
+	}{agents, a.conversations.Background(id)}, nil
 }
 func (a *consoleAPI) restoreTurn(r *http.Request) (any, error) {
 	seq, err := strconv.Atoi(r.PathValue("seq"))

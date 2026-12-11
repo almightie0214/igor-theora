@@ -10,6 +10,8 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/conversation"
+	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -100,6 +102,18 @@ func TestSRTChatReadWebPage(t *testing.T) {
 	s.call("POST", "/api/permissions", map[string]string{"action": "web", "target": "127.0.0.1", "effect": "allow"}, 200)
 	s.sendMessage(s.path, ask(source))
 	s.chatAnswer(ask(source), fact, source)
+	// The agent graph names the reader's model and points at the call it served.
+	var g agentGraph
+	s.get(s.path+"/agents", &g)
+	i := slices.IndexFunc(g.Roles, func(r store.RoleModel) bool { return r.Role == "reader" })
+	if i < 0 || g.Roles[i].Model != "reader" || g.Roles[i].Calls != 2 || g.Roles[i].Call == nil {
+		t.Fatalf("reader in the agent graph: %+v", g.Roles)
+	}
+	if !slices.ContainsFunc(s.view(s.path).Items, func(it conversation.Item) bool {
+		return it.Kind == "tools" && it.ID == *g.Roles[i].Call && strings.Contains(string(it.Calls[0]), "web_read")
+	}) {
+		t.Fatalf("reader call %d is not the web_read row", *g.Roles[i].Call)
+	}
 	s.sendMessage(s.path, ask(moved))
 	s.chatAnswer(ask(moved), "redirect", "unavailable")
 }

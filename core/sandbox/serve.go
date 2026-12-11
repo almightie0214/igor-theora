@@ -117,7 +117,8 @@ func (s *server) dispatch(ctx context.Context, req request) error {
 				res.ID = req.ID
 				s.respond(res, err)
 			} else {
-				s.respond(response{Finished: req.ID}, nil)
+				// The client keeps how the command ended for its job list.
+				s.respond(response{Finished: req.ID, Result: p.result()}, p.err)
 			}
 		})
 		if req.Op == "run" {
@@ -145,6 +146,8 @@ func (s *server) dispatch(ctx context.Context, req request) error {
 		if req.Op != "output" {
 			p.cancel()
 			<-p.done
+			// The reply carries the end, which may reach the client before the finish notice.
+			res.Result = p.result()
 			return s.respond(res, p.err)
 		}
 		out, err := p.output()

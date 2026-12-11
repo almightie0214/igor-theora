@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -70,9 +71,24 @@ func TestSRTSandboxStopBackground(t *testing.T) {
 	testdir.SRT(t)
 	const question = "Stop the preview"
 	c, pid := sandboxBackground(t)
+	// The agent graph lists the job while it runs and after it stops.
+	job := func() sandbox.Job {
+		var g agentGraph
+		c.get(c.path+"/agents", &g)
+		if len(g.Background) != 1 || !strings.Contains(g.Background[0].Command, "preview.cjs") {
+			t.Fatalf("background commands: %+v", g.Background)
+		}
+		return g.Background[0]
+	}
+	if j := job(); !j.EndedAt.IsZero() || j.StartedAt.IsZero() {
+		t.Fatalf("running preview: %+v", j)
+	}
 	c.sandboxSend(question, testdir.CallReply("shell_stop", "id", previewJob))
 	if got := c.sandboxResult(question); strings.Contains(got, "error:") {
 		t.Fatal(got)
+	}
+	if j := job(); j.EndedAt.IsZero() || j.Stopped == "" {
+		t.Fatalf("stopped preview: %+v", j)
 	}
 	const check = `try { process.kill(Number(process.argv[1]), 0); process.exitCode = 1 }
 catch (e) { if (e.code !== "ESRCH") throw e }`
