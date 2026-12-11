@@ -174,3 +174,37 @@ summary:has(.token-usage) .round-count { min-width: 0; overflow: hidden; text-ov
 /* Touch keeps its 44px targets (layout.css). */
 @media (pointer: fine) and (min-width: 760px) { .frame :is(.ib.ib-sm, .cchip .ib) { width: 24px; min-width: 24px; height: 24px; } }
 @media (hover: none) { .code .cadd { opacity: 1; background: transparent; color: var(--accent-fg); } }
+
+/* Drawings: the one renderer, chat figures, the canvas board (prototype W, screens 4 and 5). */
+iframe.rend { display: block; width: 100%; border: 0; height: 200px; background: var(--raised); }
+.pbody.flush { padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+.pbody.flush > iframe.rend { flex: 1; height: auto; }
+.vis { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--raised); margin: 4px 0 8px; }
+.vis .vh { display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 4px 0 12px; font-size: 13px; color: var(--soft); border-bottom: 1px solid var(--line); }
+.vis .vh .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btn.primary { background: var(--accent); color: var(--on-accent); }
+.btn.primary:hover { background: var(--accent); filter: brightness(1.08); }
+.board { position: relative; flex: 1; min-height: 0; overflow: hidden; background-color: var(--recess); background-image: radial-gradient(color-mix(in oklab, var(--ink) 16%, transparent) 1px, transparent 1.2px); cursor: grab; touch-action: none; user-select: none; }
+.board.pan { cursor: grabbing; }
+.world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.world.ease { transition: transform var(--t-slow) ease-out; }
+.cframe { position: absolute; }
+.cframe .cn { position: absolute; bottom: 100%; left: 0; font-size: 12px; color: var(--muted); padding-bottom: 4px; white-space: nowrap; }
+.cframe .cb { width: 100%; height: 100%; border-radius: 6px; overflow: hidden; background: var(--raised); box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+.cframe iframe.rend { pointer-events: none; height: 100%; }
+.cframe img { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.cframe.sel .cb { outline: 2px solid var(--accent-fg); outline-offset: 3px; }
+.cframe.sel .cn { color: var(--accent-fg); }
+.frame .cframe .cplus { position: absolute; right: 0; bottom: 100%; margin-bottom: 2px; width: 24px; min-width: 24px; height: 24px; min-height: 24px; padding: 0; border: 0; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); border-radius: 6px; cursor: pointer; }
+.cframe .cplus:hover { background: var(--accent); filter: brightness(1.08); }
+.zoombar { position: absolute; right: 10px; bottom: 10px; display: flex; align-items: center; gap: 2px; padding: 2px; background: var(--raised); border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.25); cursor: default; }
+.zoombar .qbtn { font: 12px var(--mono); color: var(--soft); min-width: 48px; justify-content: center; }
+.board .cbubble { right: auto; width: 280px; }
+.canvas-save.astryx-dialog { width: min(460px, calc(100vw - 32px)); border-radius: 12px; }
+.canvas-save header { display: flex; align-items: center; gap: 8px; padding: 12px 12px 6px 16px; }
+.canvas-save header h2 { font-size: 15px; font-weight: 600; margin: 0; flex: 1; }
+.canvas-save header .s-seg { margin: 0; }
+.canvas-save .s-field input { outline-color: var(--accent-fg); }
+.canvas-save .mono-in { font: 12px var(--mono); color: var(--ink); }
+.canvas-save .plist { height: 96px; overflow: auto; }
+.canvas-save .plist > div { height: 22px; font: 12px var(--mono); }

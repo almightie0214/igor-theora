@@ -219,7 +219,7 @@ func (e *Engine) addCall(ctx context.Context, c store.Conversation, it *Item, ro
 		if err != nil {
 			return err
 		}
-		fields["visual"], _ = json.Marshal(map[string]string{"title": visual.Title, "html": visual.HTML})
+		fields["visual"], _ = json.Marshal(map[string]any{"id": row.ID, "title": visual.Title, "html": visual.HTML})
 		if data, err = json.Marshal(fields); err != nil {
 			return err
 		}

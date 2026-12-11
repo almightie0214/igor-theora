@@ -153,11 +153,13 @@ func (a *consoleAPI) createConversation(r *http.Request) (any, error) {
 	return c, clientError(err)
 }
 
-// lineComment is a comment the person left on one line of the file or change view.
-type lineComment struct {
-	Path string `json:"path"`
-	Line int    `json:"line"`
-	Turn string `json:"turn"` // set for the change view: a turn number or "all"
+// panelComment is a comment the person left in the panel: on one line of the file or
+// change view, or on a canvas frame (Canvas names it; Path and Line are then empty).
+type panelComment struct {
+	Canvas string `json:"canvas"`
+	Path   string `json:"path"`
+	Line   int    `json:"line"`
+	Turn   string `json:"turn"` // set for the change view: a turn number or "all"
 	// Deleted marks a line the change removed; Line is then its number before the change.
 	Deleted bool   `json:"deleted"`
 	Quote   string `json:"quote"`
@@ -165,7 +167,10 @@ type lineComment struct {
 }
 
 // String is the comment as the assistant reads it, the one place its form is written.
-func (c lineComment) String() string {
+func (c panelComment) String() string {
+	if c.Canvas != "" {
+		return "[댓글] 캔버스 " + c.Canvas + "\n" + strings.TrimSpace(c.Text)
+	}
 	var where []string
 	switch c.Turn {
 	case "":
@@ -187,8 +192,8 @@ func (c lineComment) String() string {
 func (a *consoleAPI) sendWord(r *http.Request) (any, error) {
 	var b struct {
 		wordBody
-		Later    bool          `json:"later"`
-		Comments []lineComment `json:"comments"`
+		Later    bool           `json:"later"`
+		Comments []panelComment `json:"comments"`
 	}
 	if err := decode(r, &b, 80<<20); err != nil {
 		return nil, err
@@ -196,8 +201,8 @@ func (a *consoleAPI) sendWord(r *http.Request) (any, error) {
 	// The comments go ahead of the words, in the form the assistant reads.
 	var blocks []string
 	for _, c := range b.Comments {
-		if c.Path == "" || c.Line < 1 || strings.TrimSpace(c.Text) == "" {
-			return nil, &apiError{400, "댓글에는 파일, 줄, 내용이 필요함"}
+		if (c.Canvas == "") == (c.Path == "" || c.Line < 1) || strings.TrimSpace(c.Text) == "" {
+			return nil, &apiError{400, "댓글에는 파일과 줄 또는 캔버스 화면, 그리고 내용이 필요함"}
 		}
 		blocks = append(blocks, c.String())
 	}

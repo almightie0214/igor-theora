@@ -8,6 +8,7 @@ import { FileLink, Markdown, OpenFile } from './Markdown'
 import { OutputPath } from './progress'
 import { QuestionCard, QuestionLine } from './Question'
 import { RestoreTurn } from './RestoreTurn'
+import { VisualFigure, type Visual } from './Render'
 import { Permission } from './Permission'
 import { useRead } from './useRead'
 
@@ -114,8 +115,11 @@ const decisions: Record<string,string> = {allow_once:'이번만 허용됨',deny:
 export type CardContent = {id: string; title: string; body: ReactNode}
 export type CardPanelProps = {setCard: (content?: CardContent) => void; openCard: (id: string) => void}
 
-export function Chat({view,tasks,current,open,openFile,stream,refresh,anchor,setCard,openCard}: CardPanelProps & {
-  openFile?: (path: string, line?: number) => void; view: View; tasks: Task[]; current: string; open: (id:string) => void; stream: string; refresh: () => void; anchor: string
+/** What a drawing in the chat can do: open big in the panel, or go on the canvas. */
+export interface VisualActions { open: (v: Visual) => void; toCanvas: (v: Visual) => void }
+
+export function Chat({view,tasks,current,open,openFile,visual,stream,refresh,anchor,setCard,openCard}: CardPanelProps & {
+  openFile?: (path: string, line?: number) => void; visual?: VisualActions; view: View; tasks: Task[]; current: string; open: (id:string) => void; stream: string; refresh: () => void; anchor: string
 }) {
   const [older,setOlder] = useState<Item[]>([])
   const [end,setEnd] = useState(false)
@@ -195,7 +199,12 @@ export function Chat({view,tasks,current,open,openFile,stream,refresh,anchor,set
           <Icon name="chev" className="chev"/><span>{toolName(first.name)}</span> {target && <code>{target}</code>}
           {it.work!.length > 1 && <span> · 외 {it.work!.length-1}</span>}</button>
       }
-      case 'tools': return opened.includes(it.turn!) ? <Calls calls={it.calls || []}/> : null
+      case 'tools': {
+        // A drawing shows whether or not its turn's calls are unfolded.
+        const drawings = (it.calls || []).flatMap(c => c.visual ? [c.visual] : [])
+        return <>{opened.includes(it.turn!) && <Calls calls={it.calls || []}/>}
+          {visual && drawings.map(v => <div className="msg" key={v.id}><VisualFigure visual={v} big={() => visual.open(v)} toCanvas={() => visual.toCanvas(v)}/></div>)}</>
+      }
       case 'task': return <button className="tline" onClick={() => open(it.task!)} aria-current={current === it.task || undefined} title={t ? t.title+' · '+taskStatus(t) : it.task}>
         <i className={'dot '+(t ? taskDot(t) : 'ring neu')}/><b>{it.task}</b><span className="tt"><span>{t?.title}</span>{t && t.repo !== view.repo && <span className="task-project"> · {t.repo.split(/[\\/]/).pop()}</span>}</span>
         <span className="st">{t && taskStatus(t)}</span><time className="when">{timeOf(t?.ended_at || it.recorded_at)}</time><Icon name="panel"/></button>

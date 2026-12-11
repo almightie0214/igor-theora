@@ -22,7 +22,7 @@ type canvasFrame struct {
 
 // The assistant draws in the chat with show_visual and on the conversation's canvas with
 // canvas_put and canvas_remove; it reads back what it put there. The person puts a chat
-// drawing on the canvas and copies frames into the project. The canvas lives as long as the
+// drawing on the canvas, comments on a frame and copies frames into the project. The canvas lives as long as the
 // transcript: archiving packs it, opening restores it, deleting the archive removes it, and the
 // project copies stay.
 func TestConsoleCanvas(t *testing.T) {
@@ -54,7 +54,11 @@ func TestConsoleCanvas(t *testing.T) {
 				t.Errorf("assistant read back %q from %s", out, stored)
 			}
 		}),
-		testdir.Fixed(testdir.CallReply("canvas_remove", "name", "참고 사진")),
+		testdir.Check(testdir.CallReply("canvas_remove", "name", "참고 사진"), func(q codex.Request) {
+			if !testdir.ContainsText(q, "[댓글] 캔버스 관계도 초안\n선을 굵게\n\nRemove the photo") {
+				t.Errorf("the canvas comment did not reach the assistant: %+v", q.Items)
+			}
+		}),
 		testdir.Fixed(testdir.Text("Removed.")),
 	)}))
 	c := startConsole(t, home, profile, model)
@@ -99,7 +103,7 @@ func TestConsoleCanvas(t *testing.T) {
 
 	c.call("POST", path+"/canvas", map[string]string{"name": visual.Title, "html": visual.HTML}, 200)
 	c.call("POST", path+"/canvas", map[string]string{"name": "../up", "html": "x"}, 400)
-	c.sendMessage(path, "Remove the photo")
+	c.call("POST", path+"/messages", map[string]any{"text": "Remove the photo", "comments": []map[string]string{{"canvas": "관계도 초안", "text": "선을 굵게"}}}, 200)
 	c.waitReply(events, path, "Removed.")
 	frames = canvas(200)
 	if names := []string{frames[0].Name, frames[len(frames)-1].Name}; len(frames) != 2 || names[0] != "관계도 초안" || names[1] != "턴별 바뀐 줄" {

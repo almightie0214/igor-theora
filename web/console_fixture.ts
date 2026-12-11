@@ -24,7 +24,7 @@ let replies: Map<string, unknown>
 // Serve a conversation, its list entry beside other served conversations and its read receipt, and return its browser address.
 export function conversation(fields: Partial<View> = {}) {
   const view: View = {id: 'spring', title: 'Spring planting', repo, status: 'idle', active_at: stamp, usage, unread: false,
-    mode: 'default', model: {provider: 'codex', model: 'fixture', effort: 'medium'}, tasks: [], items: [], todos: [], turns: [],
+    mode: 'default', model: {provider: 'codex', model: 'fixture', effort: 'medium'}, tasks: [], items: [], todos: [], turns: [], canvas: 0,
     sent: [], waiting: [], stream: '', pending: null, ...fields}
   const listed = replies.get('/api/conversations')
   replies.set('/api/conversations', [view, ...(Array.isArray(listed) ? listed.filter((c: View) => c.id !== view.id) : [])])
