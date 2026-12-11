@@ -22,7 +22,8 @@ var (
 
 // MCPLogin is one URL server's client registration and tokens in secrets/mcp-oauth/<server>.json.
 // URL is the address the tokens were issued for; another address never receives them.
-// Every process changing the tokens holds <server>.lock, so a rotating refresh token is spent once.
+// Every process changing a login file holds secrets/mcp-oauth.lock, so a rotating refresh token is
+// spent once. The lock file stays for the profile's life: one removed while held would split the lock.
 type MCPLogin struct {
 	path string
 	// turn lets one caller at a time refresh; waiting for it follows the caller's context.
@@ -43,7 +44,7 @@ func mcpLoginPath(profile, name string) (string, error) {
 	return filepath.Join(dir, "mcp-oauth", name+".json"), err
 }
 
-func lockPath(path string) string { return strings.TrimSuffix(path, ".json") + ".lock" }
+func lockPath(path string) string { return filepath.Dir(path) + ".lock" }
 
 // A fixed token replaces the login, so only token-less URL servers read the file.
 func readMCPLogin(profile, name string, s MCPServer) (*MCPLogin, error) {
@@ -73,8 +74,9 @@ func loadLogin(path string) (*MCPLogin, error) {
 	return l, err
 }
 
-// SaveMCPLogin records a finished login for the address it was made against.
-func SaveMCPLogin(ctx context.Context, profile, name, address string, c *oauth2.Config, token *oauth2.Token) (*MCPLogin, error) {
+// SaveMCPLogin records a finished login for the address it was made against, if still says,
+// once the lock is held, that the login may land.
+func SaveMCPLogin(ctx context.Context, profile, name, address string, c *oauth2.Config, token *oauth2.Token, still func() bool) (_ *MCPLogin, err error) {
 	path, err := mcpLoginPath(profile, name)
 	if err != nil {
 		return nil, err
@@ -85,7 +87,14 @@ func SaveMCPLogin(ctx context.Context, profile, name, address string, c *oauth2.
 	if err != nil {
 		return nil, err
 	}
-	return l, errors.Join(l.write(), release())
+	defer func() { err = errors.Join(err, release()) }()
+	if !still() {
+		return nil, errors.New("로그인이 취소됨")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return nil, err
+	}
+	return l, l.write()
 }
 
 func (l *MCPLogin) write() error {
@@ -180,20 +189,22 @@ func (l *MCPLogin) clear() error {
 	return errors.Join(ErrMCPRelogin, l.write())
 }
 
-// RemoveMCPLogin deletes a server's login and lock files, and the folder once it is empty.
-func RemoveMCPLogin(profile, name string) error {
+// RemoveMCPLogin deletes a server's login file, and the folder once it is empty.
+func RemoveMCPLogin(ctx context.Context, profile, name string) (err error) {
 	path, err := mcpLoginPath(profile, name)
 	if err != nil {
 		return err
 	}
-	for _, file := range []string{path, lockPath(path)} {
-		if err := os.Remove(file); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
+	release, err := fileio.LockFile(ctx, lockPath(path), true)
+	if err != nil {
+		return err
 	}
-	dir := filepath.Dir(path)
-	if left, err := os.ReadDir(dir); err == nil && len(left) == 0 {
-		return os.Remove(dir)
+	defer func() { err = errors.Join(err, release()) }()
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if left, err := os.ReadDir(filepath.Dir(path)); err == nil && len(left) == 0 {
+		return os.Remove(filepath.Dir(path))
 	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -201,7 +212,7 @@ func RemoveMCPLogin(profile, name string) error {
 }
 
 // MoveMCPLogin keeps a login when its server is renamed.
-func MoveMCPLogin(profile, from, to string) error {
+func MoveMCPLogin(ctx context.Context, profile, from, to string) (err error) {
 	old, err := mcpLoginPath(profile, from)
 	if err != nil {
 		return err
@@ -210,31 +221,39 @@ func MoveMCPLogin(profile, from, to string) error {
 	if err != nil {
 		return err
 	}
-	if err := fileio.Rename(old, path); err != nil && !errors.Is(err, os.ErrNotExist) {
+	release, err := fileio.LockFile(ctx, lockPath(path), true)
+	if err != nil {
 		return err
 	}
-	if err := os.Remove(lockPath(old)); err != nil && !errors.Is(err, os.ErrNotExist) {
+	defer func() { err = errors.Join(err, release()) }()
+	if err := fileio.Rename(old, path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return nil
 }
 
-// PruneMCPLogins removes the logins no saved server can use: a server left mcp.json, took a
-// fixed token or moved to another address outside the console.
-func PruneMCPLogins(profile string) error {
-	servers, invalid := LoadMCP(profile)
+// SweepSecrets runs when the console starts. It reclaims the atomic writes exited processes left
+// in the secrets folders, then removes the logins no saved server can use: a server left
+// mcp.json, took a fixed token or moved to another address outside the console.
+func SweepSecrets(ctx context.Context, profile string) error {
 	path, err := mcpLoginPath(profile, "")
-	if _, unread := invalid["mcp.json"]; unread || err != nil {
+	if err != nil {
 		return err
 	}
-	entries, err := os.ReadDir(filepath.Dir(path))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
+	logins := filepath.Dir(path)
+	err = errors.Join(fileio.SweepWrites(filepath.Dir(logins)), fileio.SweepWrites(logins))
+	servers, invalid := LoadMCP(profile)
+	if _, unread := invalid["mcp.json"]; unread {
+		return err
+	}
+	entries, readErr := os.ReadDir(logins)
+	if !errors.Is(readErr, os.ErrNotExist) {
+		err = errors.Join(err, readErr)
 	}
 	for _, e := range entries {
-		name := strings.TrimSuffix(strings.TrimSuffix(e.Name(), ".json"), ".lock")
-		if _, broken := invalid[name]; !broken && servers[name].Login == nil {
-			err = errors.Join(err, RemoveMCPLogin(profile, name))
+		name, login := strings.CutSuffix(e.Name(), ".json")
+		if _, broken := invalid[name]; login && !broken && servers[name].Login == nil {
+			err = errors.Join(err, RemoveMCPLogin(ctx, profile, name))
 		}
 	}
 	return err

@@ -57,13 +57,13 @@ func (a *consoleAPI) loginMCP(r *http.Request) (any, error) {
 			return a.awaitCode(ctx, w, args.URL, page)
 		},
 		NewTokenSource: func(_ context.Context, c *oauth2.Config, t *oauth2.Token) (oauth2.TokenSource, error) {
-			// Edits stop logins under the same lock, so a login stopped by an edit never saves.
-			a.mcpMu.Lock()
-			defer a.mcpMu.Unlock()
-			if a.mcpLogging[name] != w {
-				return nil, errors.New("로그인이 취소됨")
-			}
-			login, err := config.SaveMCPLogin(ctx, a.profile, name, s.URL, c, t)
+			login, err := config.SaveMCPLogin(ctx, a.profile, name, s.URL, c, t, func() bool {
+				// Edits stop logins under the console's MCP lock and then wait for the login lock,
+				// so a login stopped by an edit never saves and one that saved is handled by the edit.
+				a.mcpMu.Lock()
+				defer a.mcpMu.Unlock()
+				return a.mcpLogging[name] == w
+			})
 			s.Login = login
 			return login.Source(ctx), err
 		},
@@ -117,10 +117,21 @@ func authorize(ctx context.Context, address string, h *auth.AuthorizationCodeHan
 	if err != nil {
 		return err
 	}
-	if res.StatusCode != http.StatusUnauthorized {
-		return res.Body.Close()
+	if res.StatusCode == http.StatusUnauthorized {
+		return h.Authorize(ctx, req, res)
 	}
-	return h.Authorize(ctx, req, res)
+	err = res.Body.Close()
+	// The server opened a session for the question; end it as a leaving client does.
+	if id := res.Header.Get("Mcp-Session-Id"); id != "" {
+		end, _ := http.NewRequestWithContext(ctx, http.MethodDelete, address, nil)
+		end.Header.Set("Mcp-Session-Id", id)
+		res, endErr := config.MCPClient.Do(end)
+		if endErr == nil {
+			endErr = res.Body.Close()
+		}
+		err = errors.Join(err, endErr)
+	}
+	return err
 }
 
 // cancelLoginMCP gives up a pending login; a redirect arriving later finds no login to answer.

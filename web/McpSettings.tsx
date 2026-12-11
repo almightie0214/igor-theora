@@ -200,8 +200,9 @@ export function McpSettings({version}: {version: number}) {
       const t = target(r)
       return <div className="s-row mrow" key={r.name}><span className="mn" title={r.name}>{r.name}</span><span className="mt" title={t}>{t}</span>
         <span className="mtools">{r.count != null ? '도구 ' + r.count : ''}</span><span className="mst"><span className={'dot ' + dot}/>{word}</span>
-        <span className="s-end">{state === 'logging' && <button className="s-text" onClick={() => cancelLogin(r.name)}>취소</button>}
-          {(state === 'login' || state === 'relogin' || state === 'logging') && <button className="s-text" title="새 탭에서 로그인" onClick={() => login(r.name)}><Icon name="login"/>{state === 'logging' ? '다시 로그인' : '로그인'}</button>}
+        <span className="s-end">{state === 'logging' && <button className="s-text" aria-label={r.name + ' 로그인 취소'} onClick={() => cancelLogin(r.name)}>취소</button>}
+          {(state === 'login' || state === 'relogin' || state === 'logging') && <button className="s-text" title="새 탭에서 로그인"
+            aria-label={r.name + (state === 'logging' ? ' 다시 로그인' : ' 로그인')} onClick={() => login(r.name)}><Icon name="login"/>{state === 'logging' ? '다시 로그인' : '로그인'}</button>}
           <span className="s-hide">{r.state !== 'err' && <><IconButton name="play" label={r.name + ' 시험'} disabled={state === 'test'} onClick={() => testRow(r)}/>
             <IconButton name="pencil" label={r.name + ' 고치기'} onClick={() => setForm(fromRow(r))}/></>}
             <IconButton name="trash" label={r.name + ' 지우기'} onClick={() => setRemove(r.name)}/></span></span>

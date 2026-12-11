@@ -177,72 +177,84 @@ func (a *consoleAPI) unmasked(e mcpEdit) config.MCPServer {
 	return s
 }
 
+// saveMCP changes mcp.json and stops a login pending for the old entry under the console's MCP lock.
+// The login file follows afterwards: its lock may wait for another process, which must not hold up the other MCP requests.
 func (a *consoleAPI) saveMCP(r *http.Request) (any, error) {
 	var e mcpEdit
 	if err := decode(r, &e, 1<<20); err != nil {
 		return nil, err
 	}
 	name := r.PathValue("name")
-	a.mcpMu.Lock()
-	defer a.mcpMu.Unlock()
-	path, top, servers, err := a.readMCPFile()
+	s, err := a.saveMCPEntry(name, e)
 	if err != nil {
-		return nil, err
-	}
-	if _, taken := servers[name]; taken && e.From != name {
-		return nil, &apiError{409, "이름이 겹침 · " + name}
-	}
-	if _, saved := servers[e.From]; e.From != "" && !saved {
-		return nil, &apiError{404, "고칠 서버가 없음 · " + e.From}
-	}
-	s := a.unmasked(e)
-	if err := config.ValidateMCP(name, s); err != nil {
-		return nil, &apiError{400, err.Error()}
-	}
-	data, err := json.Marshal(s)
-	if err != nil {
-		return nil, err
-	}
-	delete(servers, e.From)
-	servers[name] = data
-	if err := writeMCPFile(path, top, servers); err != nil {
 		return nil, err
 	}
 	// A login belongs to one address; it follows a rename and goes when the address goes.
-	// A pending login was started for the old entry, so it stops before it can save.
-	a.stopMCPLogin(e.From)
-	a.stopMCPLogin(name)
 	if s.Login != nil && e.From != name {
-		err = config.MoveMCPLogin(a.profile, e.From, name)
+		err = config.MoveMCPLogin(r.Context(), a.profile, e.From, name)
 	} else if s.Login == nil {
-		err = errors.Join(config.RemoveMCPLogin(a.profile, name), config.RemoveMCPLogin(a.profile, e.From))
-	}
-	if e.From != name {
-		delete(a.mcpTests, e.From)
+		err = errors.Join(config.RemoveMCPLogin(r.Context(), a.profile, name), config.RemoveMCPLogin(r.Context(), a.profile, e.From))
 	}
 	a.settingsChanged()
 	return okResult(err)
 }
 
-func (a *consoleAPI) deleteMCP(r *http.Request) (any, error) {
-	name := r.PathValue("name")
+func (a *consoleAPI) saveMCPEntry(name string, e mcpEdit) (config.MCPServer, error) {
 	a.mcpMu.Lock()
 	defer a.mcpMu.Unlock()
 	path, top, servers, err := a.readMCPFile()
 	if err != nil {
-		return nil, err
+		return config.MCPServer{}, err
 	}
-	if _, ok := servers[name]; !ok {
-		return nil, &apiError{404, "서버가 없음 · " + name}
+	if _, taken := servers[name]; taken && e.From != name {
+		return config.MCPServer{}, &apiError{409, "이름이 겹침 · " + name}
 	}
-	delete(servers, name)
+	if _, saved := servers[e.From]; e.From != "" && !saved {
+		return config.MCPServer{}, &apiError{404, "고칠 서버가 없음 · " + e.From}
+	}
+	s := a.unmasked(e)
+	if err := config.ValidateMCP(name, s); err != nil {
+		return config.MCPServer{}, &apiError{400, err.Error()}
+	}
+	data, err := json.Marshal(s)
+	if err != nil {
+		return config.MCPServer{}, err
+	}
+	delete(servers, e.From)
+	servers[name] = data
 	if err := writeMCPFile(path, top, servers); err != nil {
+		return config.MCPServer{}, err
+	}
+	// A pending login was started for the old entry, so it stops before it can save.
+	a.stopMCPLogin(e.From)
+	a.stopMCPLogin(name)
+	if e.From != name {
+		delete(a.mcpTests, e.From)
+	}
+	return s, nil
+}
+
+func (a *consoleAPI) deleteMCP(r *http.Request) (any, error) {
+	name := r.PathValue("name")
+	a.mcpMu.Lock()
+	path, top, servers, err := a.readMCPFile()
+	if _, ok := servers[name]; err == nil && !ok {
+		err = &apiError{404, "서버가 없음 · " + name}
+	}
+	if err == nil {
+		delete(servers, name)
+		err = writeMCPFile(path, top, servers)
+	}
+	if err == nil {
+		a.stopMCPLogin(name)
+		delete(a.mcpTests, name)
+	}
+	a.mcpMu.Unlock()
+	if err != nil {
 		return nil, err
 	}
-	a.stopMCPLogin(name)
-	delete(a.mcpTests, name)
 	a.settingsChanged()
-	return okResult(config.RemoveMCPLogin(a.profile, name))
+	return okResult(config.RemoveMCPLogin(r.Context(), a.profile, name))
 }
 
 type mcpTestResult struct {

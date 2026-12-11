@@ -74,18 +74,31 @@ func processRestartSession(t *testing.T, locked bool) {
 	testdir.Write(t, liveTemp, "settings in progress")
 	work := filepath.Join(home, "theora-work", "interrupted")
 	testdir.Write(t, filepath.Join(work, "work", "draft.txt"), "interrupted Task")
+	// Credentials a dead writer or a hand edit of mcp.json left behind go as well; usable logins and a broken entry's stay.
+	secrets := filepath.Join(profile, ".theora", "secrets")
+	logins := filepath.Join(secrets, "mcp-oauth")
+	testdir.Write(t, filepath.Join(secrets, "mcp.json"), `{"servers":{"moved":{"url":"https://a.example/mcp"},"kept":{"url":"https://k.example/mcp"},"broken":{"comand":["uvx"]}}}`)
+	testdir.Write(t, filepath.Join(logins, "moved.json"), `{"url":"https://b.example/mcp","token":{"access_token":"moved-token"}}`)
+	testdir.Write(t, filepath.Join(logins, "kept.json"), `{"url":"https://k.example/mcp","token":{"access_token":"kept-token"}}`)
+	testdir.Write(t, filepath.Join(logins, "broken.json"), `{"url":"https://c.example/mcp"}`)
+	secretTemps := []string{filepath.Join(secrets, ".fileio-"+strconv.Itoa(c.pid)+"-1"), filepath.Join(logins, ".fileio-"+strconv.Itoa(c.pid)+"-2")}
+	for _, temp := range secretTemps {
+		testdir.Write(t, temp, `{"access_token":"half written"}`)
+	}
 	lines := make(chan string)
 	restarted := launchConsole(t, home, profile, "", lines)
 	restarted.get("/api/tasks", new([]any))
-	if _, err := os.Stat(liveTemp); err != nil {
-		t.Fatalf("live writer lost its temporary file: %v", err)
+	for _, kept := range []string{liveTemp, filepath.Join(logins, "kept.json"), filepath.Join(logins, "broken.json")} {
+		if _, err := os.Stat(kept); err != nil {
+			t.Errorf("lost after restart: %v", err)
+		}
 	}
-	for _, dir := range []string{worker, box, work, temp} {
+	for _, dir := range append([]string{worker, box, work, temp, filepath.Join(logins, "moved.json")}, secretTemps...) {
 		if locked && dir == box {
 			continue
 		}
 		if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("session folder after restart: %s: %v", dir, err)
+			t.Errorf("left after restart: %s: %v", dir, err)
 		}
 	}
 	// testdir.SRT checks persistent grants while the test's project still exists.
