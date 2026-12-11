@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -19,9 +20,10 @@ import (
 	"github.com/almightie0214/igor-theora/core/taskloop"
 )
 
-// repoBase finds the shared scratch directory for packages two levels below the repository root.
+// repoBase finds the test homes folder for packages two levels below the repository root.
+// Only this package writes there, so a sweep never meets a person's files.
 func repoBase() (string, error) {
-	root, err := filepath.Abs(filepath.Join("..", "..", ".theora"))
+	root, err := filepath.Abs(filepath.Join("..", "..", ".theora", "testdirs"))
 	if err != nil {
 		return "", err
 	}
@@ -45,7 +47,12 @@ var baseDir = sync.OnceValues(func() (string, error) {
 		}
 	}
 	if errors.Is(err, os.ErrPermission) || readOnlyFilesystem(err) {
-		return profileTemp()
+		temp, err := profileTemp()
+		if err != nil {
+			return "", err
+		}
+		root = filepath.Join(temp, "theora-testdirs")
+		return root, os.MkdirAll(root, 0700)
 	}
 	return root, err
 })
@@ -55,46 +62,59 @@ var baseDir = sync.OnceValues(func() (string, error) {
 var owner = strings.ToLower(rand.Text()[:16])
 
 // The prefix associates sandbox grants with the test process that owns their directories.
-var scratchPrefix = "test-" + owner + "-"
+var scratchPrefix = owner + "-"
 
-// sweptBase gives the scratch base when it is the repository's own, the one place where
-// test processes clear what others left; the profile Temp is shared with other programs.
-func sweptBase() (string, bool, error) {
-	root, err := baseDir()
-	if err != nil {
-		return "", false, err
+// ownerOf reads the owner from a name this package makes, <owner>-<digits> for a
+// directory and <owner>.lock for its lock; it refuses every other name.
+func ownerOf(name string) (string, bool) {
+	other, suffix, dir := strings.Cut(name, "-")
+	if !dir {
+		var lock bool
+		if other, lock = strings.CutSuffix(name, ".lock"); !lock {
+			return "", false
+		}
+		suffix = "0"
 	}
-	repo, err := repoBase()
-	return root, err == nil && repo == root, err
+	_, err := strconv.ParseUint(suffix, 10, 32)
+	return other, err == nil && len(other) == 16 && strings.Trim(other, "abcdefghijklmnopqrstuvwxyz234567") == ""
 }
-
-func ownerLockPath(root, owner string) string { return filepath.Join(root, "test-"+owner+".lock") }
 
 // heldLock keeps this process's lock referenced: an unreachable lock file would be
 // closed by its finalizer, releasing the lock while the process still runs.
 var heldLock func() error
 
-// ownerLock takes, before this process makes its first directory, the lock that marks
-// its directories as in use. The process keeps it until it ends; the OS releases it
-// then, even on a kill, and a later test process removes the file (leftovers).
-var ownerLock = sync.OnceValue(func() error {
-	root, swept, err := sweptBase()
-	if err != nil || !swept {
-		return err
+// start runs once, before this process makes its first directory. It takes the lock
+// that marks this process's directories as in use, which the process keeps until it
+// ends (the OS releases it then, even on a kill), and removes what ended processes
+// left. Both happen under one sweep lock, so no sweep sees a lock file between its
+// creation and its locking, and none removes a lock file another process is taking.
+var start = sync.OnceValues(func() (lockErr, sweepErr error) {
+	root, err := baseDir()
+	if err != nil {
+		return err, nil
 	}
+	// Like other lock files, it stays: waiting processes must all lock the same file.
+	release, err := fileio.LockFile(context.Background(), filepath.Join(root, "sweep.lock"), true)
+	if err != nil {
+		return err, nil
+	}
+	lock := filepath.Join(root, owner+".lock")
 	var ok bool
-	heldLock, ok, err = fileio.TryLockFile(ownerLockPath(root, owner))
-	if err == nil && !ok {
-		err = fmt.Errorf("시험 폴더 잠금을 다른 프로세스가 쥐고 있음: %s", ownerLockPath(root, owner))
+	heldLock, ok, lockErr = fileio.TryLockFile(lock)
+	if lockErr == nil && !ok {
+		lockErr = fmt.Errorf("시험 폴더 잠금을 다른 프로세스가 쥐고 있음: %s", lock)
 	}
-	return err
+	if lockErr == nil {
+		sweepErr = sweep(root)
+	}
+	return lockErr, errors.Join(sweepErr, release())
 })
 
 // Temp creates a scratch directory that its caller must remove, including on test failure.
 func Temp() (string, error) {
 	root, err := baseDir()
 	if err == nil {
-		err = ownerLock()
+		err, _ = start()
 	}
 	if err != nil {
 		return "", err
@@ -102,48 +122,33 @@ func Temp() (string, error) {
 	return os.MkdirTemp(root, scratchPrefix)
 }
 
-// leftovers removes, once per test process, the scratch directories of test processes
-// that ended without their cleanups (a run stopped or killed midway). A process owns its
-// directories while it holds its lock file, so only those whose lock can be taken go.
-// One process sweeps at a time: Windows cannot open a file another is removing.
-var leftovers = sync.OnceValue(func() error {
-	root, swept, err := sweptBase()
-	if err != nil || !swept {
-		return err
-	}
-	// Like other lock files, it stays: waiting processes must all lock the same file.
-	release, err := fileio.LockFile(context.Background(), filepath.Join(root, "testdir-sweep.lock"), true)
-	if err != nil {
-		return err
-	}
+// sweep removes the scratch directories of test processes that ended without their
+// cleanups (a run stopped or killed midway). A process owns its directories while it
+// holds its lock file, so only those whose lock can be taken go.
+func sweep(root string) error {
 	entries, err := os.ReadDir(root)
 	errs := []error{err}
 	seen := map[string]bool{owner: true}
 	for _, e := range entries {
-		rest, ok := strings.CutPrefix(e.Name(), "test-")
-		other, _, folder := strings.Cut(rest, "-")
-		if !folder {
-			other, ok = strings.CutSuffix(rest, ".lock")
-		}
-		if ok && other != "" && !seen[other] {
+		if other, ok := ownerOf(e.Name()); ok && !seen[other] {
 			seen[other] = true
 			errs = append(errs, removeOwner(root, other, entries))
 		}
 	}
-	return errors.Join(append(errs, release())...)
-})
+	return errors.Join(errs...)
+}
 
 // removeOwner removes another test process's directories and lock file if that process
 // has ended, which taking its lock shows.
 func removeOwner(root, other string, entries []os.DirEntry) error {
-	lock := ownerLockPath(root, other)
+	lock := filepath.Join(root, other+".lock")
 	release, ok, err := fileio.TryLockFile(lock)
 	if err != nil || !ok {
 		return err // still running
 	}
 	var errs []error
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), "test-"+other+"-") {
+		if o, ok := ownerOf(e.Name()); ok && o == other && strings.HasPrefix(e.Name(), other+"-") {
 			errs = append(errs, fileio.RemoveAll(filepath.Join(root, e.Name())))
 		}
 	}
@@ -161,7 +166,7 @@ func New(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := leftovers(); err != nil {
+	if _, err := start(); err != nil {
 		reportLeftovers.Do(func() { t.Errorf("지난 테스트 실행이 남긴 폴더를 지우지 못함: %v", err) })
 	}
 	t.Cleanup(func() {
