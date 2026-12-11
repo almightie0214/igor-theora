@@ -36,7 +36,7 @@ func (r *Repo) repairGitDir(ctx context.Context, t Turn) error {
 	for _, entry := range []string{"HEAD", "objects", "refs"} {
 		_, err := os.Lstat(filepath.Join(t.GitDir, entry))
 		if errors.Is(err, os.ErrNotExist) {
-			return r.localGit(ctx, t, "init", "--template=", "--object-format="+t.Format, "--initial-branch=main")
+			return r.projectGit(ctx, t, "init", "--template=", "--object-format="+t.Format, "--initial-branch=main")
 		}
 		if err != nil {
 			return err

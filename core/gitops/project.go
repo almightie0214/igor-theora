@@ -13,13 +13,17 @@ import (
 // with the user's environment, global, included and repository configuration
 // and safe.directory list. Only variables that would point Git at another
 // repository, index or object store are dropped; a caller may add its own.
+// Git never recurses into a submodule here: its Git folder and settings are
+// the model's to write. Status still checks a submodule for dirty files unless
+// its call says --ignore-submodules, and fetch and push say so themselves,
+// because a .gitmodules entry overrides the configuration for them.
 func ProjectCommand(ctx context.Context, repo string, args ...string) (*exec.Cmd, error) {
 	exe, err := Executable()
 	if err != nil {
 		return nil, err
 	}
 	// Some calls write the project's files into Task folders deeper than the project.
-	cmd := exec.CommandContext(ctx, exe, append([]string{"-c", LongPaths}, args...)...)
+	cmd := exec.CommandContext(ctx, exe, append([]string{"-c", LongPaths, "-c", "submodule.recurse=false"}, args...)...)
 	cmd.Dir = repo
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(s string) bool {
 		key, _, _ := strings.Cut(strings.ToUpper(s), "=")

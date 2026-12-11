@@ -27,7 +27,8 @@ func (r *run) previewCheckout(ctx context.Context, dir, tmp, shadow, from, to st
 	if err := git("read-tree", from); err != nil {
 		return "", err
 	}
-	if err := git("update-index", "--refresh"); err != nil {
+	// The copy holds no submodule repository; a gitlink there would never refresh.
+	if err := git("update-index", "--ignore-submodules", "--refresh"); err != nil {
 		return "", err
 	}
 	if err := git("read-tree", "-m", "-u", from, to); err != nil {

@@ -143,7 +143,8 @@ func (r *run) syncFolder(ctx context.Context, dir, old string) (bool, string, er
 	if err != nil || actual != old {
 		return false, "", errors.Join(err, errors.New("로컬 base 변경됨"))
 	}
-	status, err := userGit(ctx, dir, nil, nil, "status", "--porcelain", "-z", "--untracked-files=normal")
+	// A new submodule commit still counts; Git would run the submodule's own settings to look for dirty files.
+	status, err := userGit(ctx, dir, nil, nil, "status", "--porcelain", "-z", "--untracked-files=normal", "--ignore-submodules=dirty")
 	if err != nil {
 		return false, "", err
 	}

@@ -64,9 +64,11 @@ func (r *Repo) CaptureTurn(ctx context.Context, seq int) (Turn, error) {
 
 // uploadPack is the fetch option for a local source. Its upload-pack runs as
 // a separate process without our -c settings, and without long paths it
-// cannot read long refs.
+// cannot read long refs. It also shows refs that the source's configuration
+// hides from fetches: a backup without them would let a restore prune them.
 func (r *Repo) uploadPack() string {
-	return "--upload-pack='" + strings.ReplaceAll(r.git, "'", `'\''`) + "' -c " + gitops.LongPaths + " upload-pack"
+	return "--upload-pack='" + strings.ReplaceAll(r.git, "'", `'\''`) + "' -c " + gitops.LongPaths +
+		" -c uploadpack.hideRefs=!refs -c transfer.hideRefs=!refs upload-pack"
 }
 
 func isMissingRef(err error) bool {
@@ -137,6 +139,9 @@ func (r *Repo) RestoreTurn(ctx context.Context, seq int, t Turn) error {
 	if err := r.restoreGitDir(ctx, t); err != nil {
 		return err
 	}
+	if err := r.checkTrusted(ctx, t); err != nil {
+		return err
+	}
 	store, err := r.refStore(ctx, t.Format)
 	if err != nil {
 		return err
@@ -146,34 +151,60 @@ func (r *Repo) RestoreTurn(ctx context.Context, seq int, t Turn) error {
 	if t.Head != "" {
 		args = append(args, "refs/turn-heads/"+prefix)
 	}
-	if err := r.localGit(ctx, t, args...); err != nil {
+	if err := r.projectGit(ctx, t, args...); err != nil {
 		return err
 	}
 	if t.Branch != "" {
-		err = r.localGit(ctx, t, "symbolic-ref", "HEAD", t.Branch)
+		err = r.projectGit(ctx, t, "symbolic-ref", "HEAD", t.Branch)
 	} else {
-		err = r.localGit(ctx, t, "update-ref", "--no-deref", "HEAD", t.Head)
+		err = r.projectGit(ctx, t, "update-ref", "--no-deref", "HEAD", t.Head)
 	}
+	if err != nil {
+		return fmt.Errorf("브랜치와 ref는 되돌렸고 HEAD·인덱스·파일은 되돌리지 못함: %w", err)
+	}
+	if err := r.restoreIndex(ctx, t); err != nil {
+		return fmt.Errorf("브랜치·ref·HEAD는 되돌렸고 인덱스·파일은 되돌리지 못함: %w", err)
+	}
+	if err := r.Restore(ctx, t.Tree); err != nil {
+		return fmt.Errorf("브랜치·ref·HEAD·인덱스는 되돌렸고 파일은 다 되돌리지 못함: %w", err)
+	}
+	return nil
+}
+
+// checkTrusted asks the person's Git whether it still trusts the checkout. The
+// recorded Git folder is named explicitly later, which skips Git's ownership check.
+func (r *Repo) checkTrusted(ctx context.Context, t Turn) error {
+	out, err := readWorktreeGit(ctx, r.work, nil, "rev-parse", "--path-format=absolute", "--git-dir")
 	if err != nil {
 		return err
 	}
-	if t.Head != "" {
-		// A deleted .git has no index. Initialize it without touching working files.
-		if _, err := os.Stat(filepath.Join(t.GitDir, "index")); errors.Is(err, os.ErrNotExist) {
-			if err := r.localGit(ctx, t, "read-tree", t.Head); err != nil {
-				return err
-			}
-		} else if err != nil {
-			return err
-		}
+	if fileio.NormalizedPath(strings.TrimSpace(string(out))) != fileio.NormalizedPath(t.GitDir) {
+		return fmt.Errorf("Git 폴더가 바뀜: %s", strings.TrimSpace(string(out)))
 	}
-	return r.Restore(ctx, t.Tree)
+	return nil
 }
 
-func (r *Repo) localGit(ctx context.Context, t Turn, args ...string) error {
-	cmd := r.command(ctx, append([]string{"-c", "maintenance.auto=false", "-c", "fetch.writeCommitGraph=false", "-c", "core.logAllRefUpdates=false", "--no-replace-objects"}, args...)...)
-	cmd.Env = append(cmd.Env, "GIT_DIR="+t.GitDir, "GIT_COMMON_DIR="+t.CommonDir, "GIT_WORK_TREE="+r.work, "GIT_ALLOW_PROTOCOL=file")
-	cmd.Dir = r.work
+// restoreIndex initializes the index a deleted .git lost, without touching working files.
+func (r *Repo) restoreIndex(ctx context.Context, t Turn) error {
+	if t.Head == "" {
+		return nil
+	}
+	_, err := os.Stat(filepath.Join(t.GitDir, "index"))
+	if errors.Is(err, os.ErrNotExist) {
+		return r.projectGit(ctx, t, "read-tree", t.Head)
+	}
+	return err
+}
+
+// projectGit writes the project's saved Git metadata as the person's own Git
+// would, with their configuration and hooks. The recorded directories are named
+// explicitly because restore may run after the checkout lost its .git.
+func (r *Repo) projectGit(ctx context.Context, t Turn, args ...string) error {
+	cmd, err := gitops.ProjectCommand(ctx, r.work, append([]string{"-c", "maintenance.auto=false", "-c", "fetch.writeCommitGraph=false", "-c", "core.logAllRefUpdates=false", "--no-replace-objects"}, args...)...)
+	if err != nil {
+		return err
+	}
+	cmd.Env = append(cmd.Env, "GIT_DIR="+t.GitDir, "GIT_COMMON_DIR="+t.CommonDir, "GIT_WORK_TREE="+r.work)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return gitops.CommandError(args, err, out)
 	}

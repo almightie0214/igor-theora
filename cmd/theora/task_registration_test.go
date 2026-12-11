@@ -332,22 +332,23 @@ func TestTaskWithdrawInstruction(t *testing.T) {
 	}
 }
 
-// trustedOnlyGlobally makes the project another owner's repository that only the
-// user's global Git configuration trusts, and leaves the author to that configuration.
-// The caller must not be parallel: the variables reach every command it starts.
-func (p taskProject) trustedOnlyGlobally(ident string) {
-	t := p.t
+// trustedOnlyGlobally makes repo another owner's repository that only the user's
+// global Git configuration trusts, leaves the author to that configuration and
+// returns that configuration file. The caller must not be parallel: the variables
+// reach every command it starts.
+func trustedOnlyGlobally(t *testing.T, repo, ident string) string {
 	t.Helper()
 	for _, key := range []string{"user.name", "user.email"} {
-		if _, err := testdir.Git(p.repo, "config", "--unset", key); err != nil {
+		if _, err := testdir.Git(repo, "config", "--unset", key); err != nil {
 			t.Fatal(err)
 		}
 	}
 	name, email, _ := strings.Cut(strings.TrimSuffix(ident, ">"), " <")
 	config := filepath.Join(testdir.New(t), "gitconfig")
-	testdir.Write(t, config, fmt.Sprintf("[user]\n\tname = %s\n\temail = %s\n[safe]\n\tdirectory = %s\n", name, email, filepath.ToSlash(p.repo)))
+	testdir.Write(t, config, fmt.Sprintf("[user]\n\tname = %s\n\temail = %s\n[safe]\n\tdirectory = %s\n", name, email, filepath.ToSlash(repo)))
 	t.Setenv("GIT_CONFIG_GLOBAL", config)
 	t.Setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+	return config
 }
 
 // Behavior 102: all four roles receive the complete design saved at registration, and an unreadable design path prevents registration.
@@ -356,7 +357,7 @@ func TestSRTTaskRegisteredDesign(t *testing.T) {
 	testdir.SRT(t)
 	p := taskSetup(t)
 	const ident = "Global Author <global@localhost>"
-	p.trustedOnlyGlobally(ident)
+	trustedOnlyGlobally(t, p.repo, ident)
 	const design = "Index requirements\n\nEvery chapter appears.\nKeep the page numbers.\n"
 	const file = "index-design.md"
 	p.spec("The index is complete", "review", file)
