@@ -103,8 +103,11 @@ func (g *Task) Prepare(ctx context.Context, read func(string) ([]byte, error), n
 	}
 	if newRepo {
 		_, err = userGit(ctx, g.Repo, nil, nil, "check-ref-format", "--branch", g.Base)
-	} else if err = validateBase(ctx, *g); err == nil {
-		err = refuseLFS(ctx, g.Repo, "refs/heads/"+g.Base)
+	} else {
+		var commit string
+		if commit, err = validateBase(ctx, *g); err == nil {
+			err = refuseLFS(ctx, g.Repo, commit)
+		}
 	}
 	if err != nil {
 		return err

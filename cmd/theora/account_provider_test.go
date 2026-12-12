@@ -1,6 +1,7 @@
 package main_test
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -11,9 +12,11 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -47,7 +50,7 @@ func checkAccountBook(t *testing.T, output string) {
 	}
 }
 
-// Behavior 63: each of the seven selected providers receives a conversation's tool result and completes its answer.
+// Behavior 63: each of the seven selected providers answers the effort measurement, receives a conversation's tool result and completes its answer.
 func TestSRTAccountProviderToolReply(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
@@ -70,6 +73,7 @@ func TestSRTAccountProviderToolReply(t *testing.T) {
 			repo := projectRepo(t)
 			testdir.Write(t, filepath.Join(repo, "title.txt"), accountBook)
 			next := testdir.Sequence(false, true)
+			var probes atomic.Int32
 			model := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
 				if tc.provider == "vertex" && r.Host == "oauth2.googleapis.com" && r.URL.Path == "/token" {
 					io.WriteString(w, `{"access_token":"fixture-vertex","expires_in":3600,"token_type":"Bearer"}`)
@@ -83,12 +87,16 @@ func TestSRTAccountProviderToolReply(t *testing.T) {
 					http.NotFound(w, r)
 					return
 				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				if accountProbe(t, w, r, tc.provider) {
+					probes.Add(1)
+					return
+				}
 				final, ok := next()
 				if !ok {
 					http.Error(w, "unexpected additional fixture request", http.StatusBadRequest)
 					return
 				}
-				w.Header().Set("Content-Type", "text/event-stream")
 				switch tc.provider {
 				case "claude":
 					accountMessages(t, w, r, final)
@@ -110,8 +118,36 @@ func TestSRTAccountProviderToolReply(t *testing.T) {
 			events := c.events(t.Context(), "")
 			path := c.createConversation(repo, "Read title.txt and tell me the title.")
 			c.waitReply(events, path, accountTitle)
+			// The fixture catalog reports no efforts: five candidate levels and one request without effort.
+			if n := probes.Load(); n != 6 {
+				t.Errorf("effort measurement sent %d requests", n)
+			}
 		})
 	}
+}
+
+// accountProbe answers an effort measurement request with a short text in the provider's format.
+func accountProbe(t *testing.T, w http.ResponseWriter, r *http.Request, provider string) bool {
+	raw, err := io.ReadAll(r.Body)
+	if err != nil {
+		t.Error(err)
+	}
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	if !bytes.Contains(raw, []byte(codex.ProbeInstructions)) {
+		return false
+	}
+	switch provider {
+	case "claude":
+		fmt.Fprint(w, "event: content_block_start\ndata: {\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"OK\"}}\n\n"+
+			"event: content_block_stop\ndata: {\"index\":0}\n\nevent: message_delta\ndata: {\"delta\":{\"stop_reason\":\"end_turn\"}}\n\nevent: message_stop\ndata: {}\n\n")
+	case "hive":
+		fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"OK\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	case "vertex":
+		fmt.Fprint(w, "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"OK\"}]},\"finishReason\":\"STOP\"}]}\n\n")
+	default:
+		testdir.WriteModelResponse(t, w, testdir.Text("OK"))
+	}
+	return true
 }
 
 func accountResponses(t *testing.T, w http.ResponseWriter, r *http.Request, final bool) {

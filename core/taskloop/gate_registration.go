@@ -30,30 +30,28 @@ func (g Task) ReadGateDefinition(ctx context.Context, newRepo bool) (string, err
 		return g.readFolderGate()
 	}
 	location := "base " + g.Base
-	cmd, err := gitops.ProjectCommand(ctx, g.Repo, "rev-parse", "--verify", "refs/heads/"+g.Base+"^{commit}")
+	cmd, err := gitops.ProjectCommand(ctx, g.Repo, "cat-file", gitops.BatchFormat)
 	if err != nil {
 		return "", err
 	}
-	out, err := cmd.Output()
+	// The branch's commit first, then the definition in that same commit.
+	found, err := gitops.ReadObjects(cmd, func(asked []gitops.Object) (string, bool) {
+		if len(asked) == 0 {
+			return "refs/heads/" + g.Base + "^{commit}", true
+		}
+		return asked[0].ID + ":" + gate.Filename, len(asked) == 1 && asked[0].ID != ""
+	})
 	if err != nil {
 		return "", fmt.Errorf("%s 확인 실패: %w", location, err)
 	}
-	commit := strings.TrimSpace(string(out))
-	_, blob, err := gitops.RegularTreeFile(ctx, g.Repo, commit, gate.Filename)
-	if err != nil {
-		return "", err
+	if found[0].ID == "" {
+		return "", fmt.Errorf("%s 확인 실패: 브랜치가 없음", location)
 	}
-	if blob == "" {
+	commit := found[0].ID
+	if file := found[1]; file.Mode != "100644" && file.Mode != "100755" {
 		return "", missingGateInstructions(location, "base에 커밋한 뒤")
 	}
-	cmd, err = gitops.ProjectCommand(ctx, g.Repo, "cat-file", "blob", blob)
-	if err != nil {
-		return "", err
-	}
-	data, err := cmd.Output()
-	if err != nil {
-		return "", fmt.Errorf("%s 읽기 실패: %w", gate.Filename, err)
-	}
+	data := found[1].Data
 	paths, err := registrationGatePaths(data)
 	if err != nil {
 		return "", err

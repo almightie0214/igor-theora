@@ -192,7 +192,11 @@ func (roles Roles) RefreshModels(ctx context.Context, filter string, out io.Writ
 			fmt.Fprintf(out, "%s/%s %d → 실패: %s%s\n", t.Provider, t.Model, old, strings.Join(strings.Fields(err.Error()), " "), note)
 			failures = append(failures, err)
 		} else {
-			fmt.Fprintf(out, "%s/%s %d → %d · effort %s · tier %s%s\n", t.Provider, t.Model, old, info.Window, featureList(info.Efforts), featureList(info.ServiceTiers), note)
+			efforts := featureList(info.Efforts)
+			if info.MeasuredEfforts != nil {
+				efforts += "(실측)"
+			}
+			fmt.Fprintf(out, "%s/%s %d → %d · effort %s · tier %s%s\n", t.Provider, t.Model, old, info.Window, efforts, featureList(info.ServiceTiers), note)
 		}
 	}
 	if len(seen) == 0 {
@@ -250,23 +254,35 @@ func checkModel(t config.Target, role string, info codex.Model) error {
 // settingProblem is the one rule for a target's effort and service tier, for saving, the
 // settings screen and calling.
 //   - effort: a listed set takes its values, an empty list only no effort, and a model whose
-//     list says nothing (nil, including a model the list lacks) a written effort. Judge-only
+//     list says nothing (nil, including a model the list lacks) a written effort. A model
+//     whose list says nothing but was measured reads the measurement as its list, except
+//     that a level the measurement could not decide stays unknown and passes. Judge-only
 //     providers take none.
 //   - service tier: a listed set takes its values; an unknown list, empty and "default" pass.
 //
 // The reason leaves out the target, which every place that shows it already names.
 func settingProblem(t config.Target, info codex.Model) string {
-	efforts, tiers := info.Efforts, info.ServiceTiers
+	if reason := effortProblem(t, info); reason != "" {
+		return reason
+	}
+	if tiers := info.ServiceTiers; t.ServiceTier != "" && t.ServiceTier != "default" && tiers != nil && !slices.Contains(tiers, t.ServiceTier) {
+		return fmt.Sprintf("service_tier %q를 지원하지 않습니다(지원: %s)", t.ServiceTier, featureList(tiers))
+	}
+	return ""
+}
+
+// effortProblem is the effort half of settingProblem.
+func effortProblem(t config.Target, info codex.Model) string {
+	efforts := info.Efforts
 	p, _ := codex.ProviderByID(t.Provider)
 	switch {
 	case p.JudgeOnly:
+	case info.MeasuredEfforts != nil && t.Effort != "" && !slices.ContainsFunc(info.MeasuredEfforts, func(m codex.MeasuredEffort) bool { return m.Effort == t.Effort }):
+		// A level the measurement could not decide is unknown, and an unknown level passes.
 	case efforts == nil && strings.TrimSpace(t.Effort) == "":
 		return "목록이 effort를 알려 주지 않아 effort를 적어야 합니다"
 	case efforts != nil && (len(efforts) == 0 && t.Effort != "" || len(efforts) > 0 && !slices.Contains(efforts, t.Effort)):
 		return fmt.Sprintf("effort %q를 지원하지 않습니다(지원: %s)", t.Effort, featureList(efforts))
-	}
-	if t.ServiceTier != "" && t.ServiceTier != "default" && tiers != nil && !slices.Contains(tiers, t.ServiceTier) {
-		return fmt.Sprintf("service_tier %q를 지원하지 않습니다(지원: %s)", t.ServiceTier, featureList(tiers))
 	}
 	return ""
 }

@@ -16,11 +16,12 @@ const catalogMaxAge = 6 * time.Hour
 
 type usedModel struct {
 	config.ModelName
-	ContextWindow int      `json:"context_window,omitzero"`
-	Efforts       []string `json:"efforts"` // null: the list does not say; []: the model takes none
-	Used          bool     `json:"used"`
-	Roles         []string `json:"roles,omitempty"`
-	New           bool     `json:"new,omitzero"`
+	ContextWindow int `json:"context_window,omitzero"`
+	// Efforts is null when neither the list nor a measurement says; [] when the model takes none.
+	Efforts []string `json:"efforts"`
+	Used    bool     `json:"used"`
+	Roles   []string `json:"roles,omitempty"`
+	New     bool     `json:"new,omitzero"`
 }
 
 type usedCatalog struct {
@@ -29,8 +30,11 @@ type usedCatalog struct {
 	Problems map[string]string `json:"problems"`
 	// QueriedAt is the oldest lookup among the providers in this console run.
 	QueriedAt *time.Time `json:"queried_at"`
-	unused    []config.ModelName
-	providers []string
+	// EffortCandidates are what a conversation offers for a model whose efforts nobody knows yet;
+	// its first request measures them.
+	EffortCandidates []string `json:"effort_candidates"`
+	unused           []config.ModelName
+	providers        []string
 }
 
 type lookup int
@@ -70,7 +74,7 @@ func (a *consoleAPI) readUsedModels(ctx context.Context, mode lookup) (*usedCata
 	if err != nil {
 		return nil, err
 	}
-	c := &usedCatalog{Models: []usedModel{}, Problems: map[string]string{}, unused: unused}
+	c := &usedCatalog{Models: []usedModel{}, Problems: map[string]string{}, EffortCandidates: provider.EffortCandidates, unused: unused}
 	if len(roles.Assistant) > 0 {
 		target := roles.Assistant[0]
 		target.ContextWindow = 0

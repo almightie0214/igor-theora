@@ -8,28 +8,33 @@ const choices = [
   {provider:'hive',model:'winter',used:true,context_window:100000,efforts:null},
   {provider:'claude',model:'quiet',used:true,context_window:200000,efforts:[]},
 ]
-const list = (models: unknown[]) => ({default:null,models,problems:{},queried_at:null})
+const candidates = ['low','medium','high','xhigh','max']
+const list = (models: unknown[]) => ({default:null,models,problems:{},queried_at:null,effort_candidates:candidates})
 
-it('대화에서는 컨텍스트와 effort 목록을 아는 사용 모델과 현재 모델의 모든 effort를 표시한다', async () => {
+it('대화에서는 컨텍스트를 아는 사용 모델과 현재 모델의 모든 effort를 보이고, effort를 아직 모르는 모델은 후보를 보인다', async () => {
   reply('/api/models/used',list(choices))
   await open(conversation())
   const select = await element('select[aria-label="대화 모델"]','spring') as HTMLSelectElement
-  expect(Array.from(select.options,o => o.value)).toEqual(['claude/spring','claude/quiet','codex/fixture'])
-  expect(Array.from(select.querySelectorAll('optgroup'),g => g.label)).toEqual(['claude','codex'])
+  expect(Array.from(select.options,o => o.value)).toEqual(['claude/spring','claude/quiet','hive/winter','codex/fixture'])
+  expect(Array.from(select.querySelectorAll('optgroup'),g => g.label)).toEqual(['claude','hive','codex'])
   expect(select.value).toBe('codex/fixture')
   const effort = await element('select[aria-label="effort"]') as HTMLSelectElement
   expect(Array.from(effort.options,o => o.value)).toEqual(['low','medium','high'])
   expect(effort.value).toBe('medium')
-  reply('/api/models/used',list([choices[1],choices[0],choices[3]]))
+  reply('/api/models/used',list([choices[1],choices[0],choices[2]]))
   await open('/')
   const fresh = await element('select[aria-label="대화 모델"]','spring') as HTMLSelectElement
   expect(Array.from(fresh.options,o => o.value)).toEqual(['claude/spring'])
-  reply('/api/models/used',list(choices.slice(1)))
+  reply('/api/models/used',list([choices[1],choices[2],choices[4]]))
   sendEvent('settings',{})
   await vi.waitFor(() => expect(fresh.value).toBe('claude/quiet'))
   expect(Array.from(fresh.options,o => o.value)).toEqual(['claude/quiet'])
   await element('[aria-label="effort 없음"]','—')
   expect(document.querySelector('select[aria-label="effort"]')).toBeNull()
+  reply('/api/models/used',list(choices))
+  await open(conversation({model:{provider:'hive',model:'winter',effort:'high'}}))
+  const unknown = await element('select[aria-label="effort"]') as HTMLSelectElement
+  expect([Array.from(unknown.options,o => o.value),unknown.value]).toEqual([candidates,'high'])
 })
 
 function type(input: HTMLInputElement, text: string) {

@@ -77,6 +77,7 @@ type run struct {
 	definition                     gate.Definition
 	localFiles                     []string
 	parent, base, current          string
+	startBase                      string // the base branch's commit when this process started the run
 	heads                          baseHeads
 	landing                        store.Landing
 	landingErr                     error
@@ -191,7 +192,8 @@ func prepareRun(ctx context.Context, id string, opts Options, previous *store.Ta
 	if err := task.restoreSpec(previous.Spec); err != nil {
 		return nil, err
 	}
-	if err := validateBase(ctx, task); err != nil {
+	start, err := validateBase(ctx, task)
+	if err != nil {
 		return nil, err
 	}
 	if previous.Dir == "" {
@@ -204,6 +206,7 @@ func prepareRun(ctx context.Context, id string, opts Options, previous *store.Ta
 	if err != nil {
 		return nil, err
 	}
+	r.startBase = start
 	if err := r.register(); err != nil {
 		return nil, errors.Join(err, r.oldCleanup)
 	}
@@ -225,6 +228,9 @@ func (r *run) execute(ctx context.Context) (result Result, err error) {
 	defer func() {
 		r.cancel()
 		r.workers.Wait()
+		for _, p := range r.pieces {
+			err = errors.Join(err, r.closeReviewer(p))
+		}
 		if r.workerFailure != nil {
 			err = errors.Join(err, r.workerFailure)
 			result.Reason = stopReason(context.Background(), r.workerFailure)

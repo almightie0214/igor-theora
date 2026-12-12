@@ -6,16 +6,17 @@ export interface Target {provider: string; model: string; effort: string; servic
 const key = (t: {provider: string; model: string}) => t.provider + '/' + t.model
 // A model keeps the effort it can take; otherwise medium, as the apps start. A model that names none takes none.
 export const effortFor = (efforts: string[], wanted: string) => efforts.includes(wanted) ? wanted : efforts.includes('medium') ? 'medium' : efforts[0] ?? ''
-// A conversation needs the model's context size, from its list or a role, and its efforts:
-// a list that says nothing about effort leaves nothing to pick.
-const offered = (m: UsedModel) => m.used && !!m.context_window && m.efforts !== null
+// A conversation needs the model's context size, from its list or a role.
+const offered = (m: UsedModel) => m.used && !!m.context_window
 
 /** The used models a conversation can pick, and the default from roles.assistant. */
 export function useChatModels(version: number) {
   const result = useUsedModels(version)
   const data = result?.data
+  // A model whose efforts nobody knows yet offers the candidates; its first request measures them.
   const ordered = useMemo(() => data && {
-    ...data, models:data.models.toSorted((a,b) => Number(offered(b)) - Number(offered(a))),
+    ...data, models:data.models.map(m => ({...m, efforts:m.efforts ?? data.effort_candidates}))
+      .toSorted((a,b) => Number(offered(b)) - Number(offered(a))),
   },[data])
   return result && {...result, data:ordered}
 }

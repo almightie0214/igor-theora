@@ -10,7 +10,7 @@ export type UsedModel = {
   // efforts: null when the provider's list does not say, [] when the model takes none.
   provider: string; model: string; context_window?: number; efforts: string[] | null; used: boolean; roles?: string[]; new?: boolean
 }
-export type UsedModelList = {default: Target | null; models: UsedModel[]; problems: Record<string,string>; queried_at: string | null}
+export type UsedModelList = {default: Target | null; models: UsedModel[]; problems: Record<string,string>; queried_at: string | null; effort_candidates: string[]}
 
 const path = '/api/models/used'
 // Providers folded in the used-model dropdown, one id per line.

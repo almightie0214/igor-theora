@@ -74,8 +74,12 @@ func (r *run) review(ctx context.Context, id, focus string) toolResult {
 		return reject("reviewer returned no findings report: " + string(res.Reason))
 	}
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.applyReviewLocked(p, pieceReview{reviewEvidence: reviewEvidence{Findings: res.Report.Findings}})
+	result := r.applyReviewLocked(p, pieceReview{reviewEvidence: reviewEvidence{Findings: res.Report.Findings}})
+	r.mu.Unlock()
+	if len(res.Report.Findings) == 0 {
+		result.err = errors.Join(result.err, r.closeReviewer(p))
+	}
+	return result
 }
 
 const acceptanceReviewOwned = "인수 조각의 실행 확인과 리뷰는 하네스가 맡습니다. wait로 결과를 받고, 고정 뒤에는 구현을 맡은 일반 조각에 수정을 배정하세요."
@@ -100,16 +104,10 @@ func (r *run) inspectPiece(ctx context.Context, p *piece, report *pieceReport, t
 	if err != nil {
 		return res, err
 	}
-	cache, err := os.MkdirTemp(filepath.Dir(r.work), "review-cache-")
+	w, err := r.reviewWorker(p)
 	if err != nil {
 		return res, err
 	}
-	defer func() { err = errors.Join(err, fileio.RemoveAll(cache)) }()
-	w, err := r.startWorker(ctx, r.work, cache, true)
-	if err != nil {
-		return res, err
-	}
-	defer func() { err = errors.Join(err, w.Close()) }()
 	contract := pieceReviewContract
 	if p.Acceptance {
 		contract += "\n" + acceptanceReviewContract
@@ -127,6 +125,40 @@ func (r *run) inspectPiece(ctx context.Context, p *piece, report *pieceReport, t
 		ReviewTurn:   turn,
 		ReviewPrompt: prompt + "\n\n# Diff\n" + string(diff.Patch), Tools: tools}
 	return r.readSession(ctx, p.ID, s)
+}
+
+// reviewWorker returns the read-only session a piece's reviews share. It reads
+// the live work folder, so each review sees the implementer's latest files.
+// It lives until the piece's review passes or the piece stops (closeReviewer),
+// and at the latest until the run ends.
+func (r *run) reviewWorker(p *piece) (Worker, error) {
+	if p.reviewer != nil {
+		return p.reviewer, nil
+	}
+	cache, err := os.MkdirTemp(filepath.Dir(r.work), "review-cache-")
+	if err != nil {
+		return nil, err
+	}
+	w, err := r.startWorker(r.ctx, r.work, cache, true)
+	if err != nil {
+		return nil, errors.Join(err, fileio.RemoveAll(cache))
+	}
+	p.reviewer = &reviewWorker{Worker: w, cache: cache}
+	return p.reviewer, nil
+}
+
+type reviewWorker struct {
+	Worker
+	cache string
+}
+
+func (r *run) closeReviewer(p *piece) error {
+	w := p.reviewer
+	if w == nil {
+		return nil
+	}
+	p.reviewer = nil
+	return errors.Join(w.Close(), fileio.RemoveAll(w.cache))
 }
 
 func (r *run) applyReviewLocked(p *piece, rev pieceReview) toolResult {

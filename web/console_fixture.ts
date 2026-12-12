@@ -127,7 +127,7 @@ beforeEach(() => {
   replies = new Map<string, unknown>([
     ['/api/tasks', []], ['/api/conversations', []], ['/api/accounts', {accounts: []}], ['/api/health', {ok:true}],
     ['/api/projects', [{repo, name: 'Orchard'}]], ['/api/projects/branch', {branch: 'main'}],
-    ['/api/models/used', {models: [], default: null, problems: {}, queried_at: null}], ['/api/conversations/next-mode', {mode: 'default'}], ['/api/permissions', {rules: []}],
+    ['/api/models/used', {models: [], default: null, problems: {}, queried_at: null, effort_candidates: []}], ['/api/conversations/next-mode', {mode: 'default'}], ['/api/permissions', {rules: []}],
   ])
   vi.stubGlobal('EventSource', ConsoleEvents)
   inflight = 0
