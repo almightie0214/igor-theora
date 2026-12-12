@@ -97,7 +97,7 @@ func (m *runMemo) tree(id string, write func() (string, error)) (string, error) 
 // storeMemo keeps what the store's Git already answered while one Open is in
 // use. Listings and diffs are keyed by immutable object ids. The tip is the
 // Open's ref, which only that Repo and its copies write: every Open names a
-// ref of its own run, turn or operation.
+// ref of its own run, turn or operation. The tip is read and written under r.mu.
 type storeMemo struct {
 	mu    sync.Mutex
 	trees map[string]map[string]entry
@@ -337,11 +337,9 @@ func (r *Repo) Excluded(name string) bool {
 
 func (r *Repo) command(ctx context.Context, args ...string) *exec.Cmd {
 	empty := filepath.Join(r.dir, "snapshot-empty-config")
-	// A snapshot's import stays one pack instead of an unpack-objects run into
-	// loose objects; archiving the Task repacks the store (gc --prune=now).
 	cmd := exec.CommandContext(ctx, r.git, append([]string{
 		"-c", "core.hooksPath=" + empty, "-c", "core.attributesFile=" + empty,
-		"-c", "core.fsmonitor=false", "-c", "gc.auto=0", "-c", "fastimport.unpackLimit=0", "-c", gitops.LongPaths,
+		"-c", "core.fsmonitor=false", "-c", "gc.auto=0", "-c", gitops.LongPaths,
 	}, args...)...)
 	cmd.Dir, cmd.Env = r.dir, r.env
 	return cmd

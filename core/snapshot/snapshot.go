@@ -185,7 +185,7 @@ func (r *Repo) Snapshot(ctx context.Context) (result string, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	parent, err := r.Tip(ctx)
+	parent, err := r.tip(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -268,6 +268,14 @@ func (r *Repo) writeCommit(w *bufio.Writer, parent string, previous, files map[s
 
 // Tip returns the last committed snapshot, or an empty ID before the first snapshot.
 func (r *Repo) Tip(ctx context.Context) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.tip(ctx)
+}
+
+// tip reads the remembered tip, or the ref. The caller holds r.mu, so no
+// snapshot moves the ref between the read and the record.
+func (r *Repo) tip(ctx context.Context) (string, error) {
 	if tip, ok := r.known.currentTip(); ok {
 		return tip, nil
 	}

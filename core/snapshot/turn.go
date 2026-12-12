@@ -113,6 +113,8 @@ func (r *Repo) DropTurn(ctx context.Context, seq int) error {
 		return err
 	}
 	var errs []error
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.known.setTip("", false)
 	for _, s := range stores {
 		refs, err := s.output(ctx, "for-each-ref", "--format=delete %(refname)", "refs/turns/"+prefix+"/", "refs/turn-heads/"+prefix, r.ref)
