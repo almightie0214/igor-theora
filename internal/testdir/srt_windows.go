@@ -17,7 +17,9 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// SRT serializes tests that share the machine's srt proxy ports.
+// SRT runs one srt test at a time on this machine: at its end a test checks
+// that srt keeps no persistent write grant it did not have before, and grants
+// of another srt test running meanwhile would show up there.
 func SRT(t *testing.T) {
 	t.Helper()
 	shim, err := exec.LookPath("srt.cmd")
