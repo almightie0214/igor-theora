@@ -71,6 +71,27 @@ func TestSRTChatAnswerQuestion(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	s, provider, path := openQuestion(t)
+	checkQuestionCard(t, s)
+	rejectAnswers(t, s, path)
+	qs := cardQuestions()
+	answers := map[string][]string{qs[0].Question: {"파랑"}, qs[1].Question: {"지도", "목차", "색인도 한 장"}}
+	s.call("POST", path, conversation.Answer{Decision: "answer", Answers: answers}, 200)
+	next := receive(t, provider, s.events, "answered request")
+	want := "사람의 답:\n- \"어떤 표지로 할까요?\" = \"파랑\"\n- \"무엇을 인쇄할까요?\" = \"지도, 목차, 직접 씀: 색인도 한 장\""
+	if testdir.ToolOutput(next.input, "") != want {
+		t.Fatal(testdir.ToolOutput(next.input, ""))
+	}
+	next.reply <- testdir.Text("인쇄하겠습니다.")
+	s.waitReply(s.events, s.path, "인쇄하겠습니다.")
+	v := s.view(s.path)
+	a := askEvent(t, v, "question", filepath.Base(path), "answer")
+	if v.Pending != nil || !reflect.DeepEqual(a.Answers, answers) {
+		t.Fatalf("recorded answer: %+v", a)
+	}
+}
+
+func checkQuestionCard(t *testing.T, s *chatSession) {
+	t.Helper()
 	v := s.view(s.path)
 	p := v.Pending
 	if v.Status != "asking" || p == nil || p.Kind != "question" || p.Action != "" || !reflect.DeepEqual(p.Questions, cardQuestions()) {
@@ -82,6 +103,10 @@ func TestSRTChatAnswerQuestion(t *testing.T) {
 		t.Fatalf("list: %+v", rows)
 	}
 	askEvent(t, v, "question", p.ID, "")
+}
+
+func rejectAnswers(t *testing.T, s *chatSession, path string) {
+	t.Helper()
 	qs := cardQuestions()
 	for _, a := range []conversation.Answer{
 		{Decision: "allow_once"}, {Decision: "answer", Answers: map[string][]string{qs[0].Question: {"파랑"}}},
@@ -93,20 +118,6 @@ func TestSRTChatAnswerQuestion(t *testing.T) {
 		if v.Pending == nil || v.Pending.ID != filepath.Base(path) || v.Status != "asking" {
 			t.Fatal("rejected reply closed card")
 		}
-	}
-	answers := map[string][]string{qs[0].Question: {"파랑"}, qs[1].Question: {"지도", "목차", "색인도 한 장"}}
-	s.call("POST", path, conversation.Answer{Decision: "answer", Answers: answers}, 200)
-	next := receive(t, provider, s.events, "answered request")
-	want := "사람의 답:\n- \"어떤 표지로 할까요?\" = \"파랑\"\n- \"무엇을 인쇄할까요?\" = \"지도, 목차, 직접 씀: 색인도 한 장\""
-	if testdir.ToolOutput(next.input, "") != want {
-		t.Fatal(testdir.ToolOutput(next.input, ""))
-	}
-	next.reply <- testdir.Text("인쇄하겠습니다.")
-	s.waitReply(s.events, s.path, "인쇄하겠습니다.")
-	v = s.view(s.path)
-	a := askEvent(t, v, "question", filepath.Base(path), "answer")
-	if v.Pending != nil || !reflect.DeepEqual(a.Answers, answers) {
-		t.Fatalf("recorded answer: %+v", a)
 	}
 }
 
