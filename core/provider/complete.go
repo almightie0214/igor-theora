@@ -162,6 +162,8 @@ func (r *Role) Complete(ctx context.Context, req codex.Request) (result codex.Re
 	var last error
 	var attempted bool
 	skipped := map[string]bool{}
+	// A target its model's list refuses is skipped once, for every account, and shown as an attempt.
+	refused := map[[2]string]bool{}
 	list, err := r.candidates(order, req)
 	if err != nil {
 		return codex.Response{}, err
@@ -172,7 +174,8 @@ func (r *Role) Complete(ctx context.Context, req codex.Request) (result codex.Re
 		if err := ctx.Err(); err != nil {
 			return codex.Response{Tried: tried}, err
 		}
-		if skipped[f.key] {
+		target := [2]string{t.Provider, t.Model}
+		if skipped[f.key] || refused[target] {
 			continue
 		}
 		res, err, advance := r.attempt(ctx, req, t, f, skipped, attempted)
@@ -181,11 +184,8 @@ func (r *Role) Complete(ctx context.Context, req codex.Request) (result codex.Re
 			res.Tried = tried
 			return res, err
 		}
-		if res.Account != "" {
-			trial := codex.Tried{Provider: t.Provider, Model: t.Model, Account: f.key, FailureDetail: codex.DescribeFailure(err).FailureDetail}
-			if res.Status == "failed" {
-				trial.Usage = &res.Usage
-			}
+		if trial, ok := attemptRecord(t, f, res, err); ok {
+			refused[target] = trial.Account == ""
 			tried = append(tried, trial)
 		}
 		last = err
@@ -198,6 +198,24 @@ func (r *Role) Complete(ctx context.Context, req codex.Request) (result codex.Re
 		last = fmt.Errorf("%w: %w", ErrAllBlocked, last)
 	}
 	return codex.Response{Tried: tried}, last
+}
+
+// attemptRecord is what a candidate that did not answer leaves in the attempt list: the
+// account's failure, or, without an account, why its model's list refuses the target.
+func attemptRecord(t config.Target, f accountFile, res codex.Response, err error) (codex.Tried, bool) {
+	_, refused := errors.AsType[*codex.ErrTargetSetting](err)
+	if !refused && res.Account == "" {
+		return codex.Tried{}, false
+	}
+	trial := codex.Tried{Provider: t.Provider, Model: t.Model, FailureDetail: codex.DescribeFailure(err).FailureDetail}
+	if refused {
+		return trial, true
+	}
+	trial.Account = f.key
+	if res.Status == "failed" {
+		trial.Usage = &res.Usage
+	}
+	return trial, true
 }
 
 func (r *Role) attempt(ctx context.Context, req codex.Request, t config.Target, f accountFile, skipped map[string]bool, restart bool) (codex.Response, error, bool) {

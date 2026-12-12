@@ -61,13 +61,6 @@ func TestConsoleModelCatalogAccounts(t *testing.T) {
 	if got := string(refresh()); !strings.Contains(got, `"models":[]`) || strings.Contains(got, `"error"`) {
 		t.Fatalf("empty catalog: %s", got)
 	}
-	var status struct {
-		Cached []string `json:"cached_providers"`
-	}
-	c.get("/api/settings/roles", &status)
-	if !slices.Contains(status.Cached, "coral") {
-		t.Fatal("successful empty catalog was not retained")
-	}
 	checkManualEntryInEmptyCatalog(t, c)
 	refuse.Store(true)
 	if got := string(refresh()); !strings.Contains(got, "catalog-model") {
@@ -86,10 +79,6 @@ func TestConsoleModelCatalogAccounts(t *testing.T) {
 	finish()
 	if got := string(receive(t, done, nil, "catalog after logout")); !strings.Contains(got, `"error"`) {
 		t.Fatalf("lookup of removed account: %s", got)
-	}
-	c.get("/api/settings/roles", &status)
-	if slices.Contains(status.Cached, "coral") {
-		t.Fatal("logout left completed lookup behind")
 	}
 	if got := string(c.call("GET", "/api/models", nil, 200)); strings.Contains(got, `"provider":"coral"`) {
 		t.Fatalf("stale provider models after logout: %s", got)

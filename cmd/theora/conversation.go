@@ -75,7 +75,6 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 		"GET /api/projects/branch":           a.projectBranch,
 		"GET /api/conversations/next-mode":   a.nextMode,
 		"GET /api/conversations":             a.listConversations,
-		"GET /api/conversations/models":      a.chatModels,
 		"PUT /api/conversations/{id}/model":  a.changeModel,
 		"GET /api/folders":                   a.folders,
 		"POST /api/conversations":            a.createConversation,

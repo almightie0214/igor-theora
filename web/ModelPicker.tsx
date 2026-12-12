@@ -19,7 +19,7 @@ function Options({label, values, value, set}: {label: string; values: string[]; 
 }
 
 type Catalog = {models?: Model[]; error?: string; loading?: boolean}
-function useCatalogs(providers: AccountProvider[], cached: string[], changed: () => void) {
+function useCatalogs(providers: AccountProvider[], listed: (id: string) => boolean, changed: () => void) {
   const [lists,setLists] = useState<Record<string,Catalog>>({})
   const attempted = useRef(new Set<string>())
   const controller = useRef<AbortController>(undefined)
@@ -41,27 +41,28 @@ function useCatalogs(providers: AccountProvider[], cached: string[], changed: ()
     }
   },[changed])
   useEffect(() => {
-    for (const p of providers) if (!cached.includes(p.id) && !attempted.current.has(p.id)) void load(p.id)
-  },[providers,cached,load])
+    for (const p of providers) if (!listed(p.id) && !attempted.current.has(p.id)) void load(p.id)
+  },[providers,listed,load])
   return {lists,load}
 }
 
-export function ModelPicker({title, original, providers, models, cached, targets, changed, close, commit}: {
-  title: string; original?: Target; providers: AccountProvider[]; models?: Model[]; cached: string[]; targets: Target[]
+/** The judge's picker: every signed-in provider's list, judge-only providers included. */
+export function ModelPicker({title, original, providers, models, targets, changed, close, commit}: {
+  title: string; original?: Target; providers: AccountProvider[]; models?: Model[]; targets: Target[]
   changed: () => void; close: () => void; commit: (next: Target) => void
 }) {
   const [query,setQuery] = useState('')
   const [choice,setChoice] = useState<Target | undefined>(original)
-  const {lists,load} = useCatalogs(providers,cached,changed)
+  // A provider with no list here is looked up once when the picker opens.
+  const listed = useCallback((id: string) => !!models?.some(m => m.provider === id && !m.manual_only), [models])
+  const {lists,load} = useCatalogs(providers,listed,changed)
   const needle = query.trim()
   const catalogs = providers.map(p => {
     const latest = lists[p.id]
     const source = latest?.models ?? models ?? []
     const items = source.filter(m => m.provider === p.id && !m.manual_only)
-    const loading = latest?.loading || (!latest && (!cached.includes(p.id) || !models))
-    const empty = !loading && !latest?.error && !items.length
-    const custom = !p.judge_only && !loading && (empty || items.some(m => m.efforts == null))
-    return {...p, items, loading, error:latest?.error, empty, custom}
+    const loading = latest?.loading || (!latest && (!listed(p.id) || !models))
+    return {...p, items, loading, error:latest?.error}
   })
   const provider = catalogs.find(p => p.id === choice?.provider)
   const selected = choice && provider?.items.find(m => sameModel(m,choice))
@@ -75,8 +76,9 @@ export function ModelPicker({title, original, providers, models, cached, targets
       info?.efforts?.includes(effort) ? effort : info?.efforts?.length === 1 ? info.efforts[0] : '',
       service_tier:info?.service_tiers?.includes(tier) ? tier : undefined})
   }
-  const ready = choice && provider && (selected || provider.custom) && !duplicate(choice) &&
-    (provider.judge_only || !!choice.effort.trim() && (!selected?.efforts || selected.efforts.includes(choice.effort))) &&
+  const ready = choice && provider && selected && !duplicate(choice) &&
+    (provider.judge_only || (selected.efforts?.length === 0 ? choice.effort === '' :
+      !!choice.effort.trim() && (!selected.efforts || selected.efforts.includes(choice.effort)))) &&
     (!choice.service_tier || choice.service_tier === 'default' || !selected?.service_tiers || selected.service_tiers.includes(choice.service_tier))
   return <SettingsDialog title={title} close={close} footer={<>
     <button className="s-text" onClick={close}>취소</button>
@@ -86,9 +88,7 @@ export function ModelPicker({title, original, providers, models, cached, targets
     {!providers.length && <p className="s-note">로그인된 provider가 없습니다.</p>}
     {catalogs.map(p => {
       const filtered = p.items.filter(m => m.model.toLowerCase().includes(needle.toLowerCase()))
-      const manual = needle && p.custom && !p.items.some(m => m.model === needle)
-      const manualHint = p.empty && p.custom && !needle
-      if (!filtered.length && !manual && !manualHint && !p.loading && !p.error) return null
+      if (!filtered.length && !p.loading && !p.error) return null
       const option = (name: string, label: string, size?: number) => {
         const id = {provider:p.id,model:name}
         return <button key={name} role="option" className="model-option" disabled={duplicate(id)}
@@ -99,16 +99,14 @@ export function ModelPicker({title, original, providers, models, cached, targets
           <IconButton name="refresh" label={p.name+' 모델 다시 조회'} disabled={p.loading} onClick={() => void load(p.id)}/></div>
         {p.error && <p role="alert" className="model-error">{p.error}</p>}
         {p.loading && <p role="status" className="s-note">모델 목록을 읽는 중…</p>}
-        {manualHint && <p className="s-note">찾기 칸에 모델 이름을 적어 쓰기</p>}
-        <div role="listbox" aria-label={p.name+' 모델'}>{filtered.map(m => option(m.model,m.model,m.context_window))}
-          {manual && option(needle,needle+' 모델 이름으로 사용')}</div>
+        <div role="listbox" aria-label={p.name+' 모델'}>{filtered.map(m => option(m.model,m.model,m.context_window))}</div>
       </section>
     })}
-    {needle && catalogs.length > 0 && catalogs.every(p => !p.loading && !p.error && !p.custom &&
+    {needle && catalogs.length > 0 && catalogs.every(p => !p.loading && !p.error &&
       !p.items.some(m => m.model.toLowerCase().includes(needle.toLowerCase()))) && <p className="s-note">맞는 모델이 없습니다.</p>}
     {choice && provider && !provider.judge_only && (selected?.efforts ?
       !!selected.efforts.length && <Options label="effort" values={selected.efforts} value={choice.effort} set={effort => setChoice({...choice,effort})}/> :
-      provider.custom && <label className="s-field">effort<input value={choice.effort} onChange={e => setChoice({...choice,effort:e.target.value})}/></label>)}
+      selected && <label className="s-field">effort<input value={choice.effort} onChange={e => setChoice({...choice,effort:e.target.value})}/></label>)}
     {choice?.provider === 'codex' && !!selected?.service_tiers?.length && <Options label="서비스 등급"
       values={['',...selected.service_tiers.filter(v => v && v !== 'default')]} value={choice.service_tier === 'default' ? '' : choice.service_tier || ''}
       set={tier => setChoice({...choice,service_tier:tier || undefined})}/>}

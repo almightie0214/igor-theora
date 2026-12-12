@@ -55,7 +55,15 @@ func Load(home, profile string, progress io.Writer, client *http.Client, states 
 	if err != nil {
 		return Roles{}, err
 	}
-	if err := states.ApplyModelWindows(context.Background()); err != nil {
+	signedIn, _, err := Accounts(dir)
+	if err != nil {
+		return Roles{}, err
+	}
+	var providers []string
+	for _, a := range signedIn {
+		providers = append(providers, a.Provider)
+	}
+	if err := states.ApplyModelWindows(context.Background(), providers); err != nil {
 		return Roles{}, err
 	}
 	pool := &accounts{dir: dir, http: client, files: make(map[string]*account), states: states, progress: progress}
@@ -119,8 +127,8 @@ func targetProblem(role string, t config.Target, duplicate bool, window int) str
 		return fmt.Sprintf("알 수 없는 provider %q", t.Provider)
 	case p.JudgeOnly && role != "judge":
 		return p.Name + "은 판정 역할에서만 사용할 수 있습니다"
-	case strings.TrimSpace(t.Model) == "" || !p.JudgeOnly && strings.TrimSpace(t.Effort) == "":
-		return "model과 effort가 필요합니다"
+	case strings.TrimSpace(t.Model) == "":
+		return "model이 필요합니다"
 	case t.ServiceTier != "" && t.Provider != "codex":
 		return "service_tier는 codex만 설정할 수 있습니다"
 	case duplicate:
@@ -233,14 +241,92 @@ func (roles Roles) checkModel(provider, model string, info codex.Model) error {
 }
 
 func checkModel(t config.Target, role string, info codex.Model) error {
-	unsupported := func(field, value string, supported []string) error {
-		return fmt.Errorf("roles.%s: %s/%s는 %s %q를 지원하지 않습니다(지원: %s)", role, t.Provider, t.Model, field, value, featureList(supported))
+	if problem := settingProblem(t, info); problem != "" {
+		return &codex.ErrTargetSetting{Role: role, Target: t.Provider + "/" + t.Model, Reason: problem}
 	}
-	if info.Efforts != nil && !slices.Contains(info.Efforts, t.Effort) {
-		return unsupported("effort", t.Effort, info.Efforts)
+	return nil
+}
+
+// settingProblem is the one rule for a target's effort and service tier, for saving, the
+// settings screen and calling.
+//   - effort: a listed set takes its values, an empty list only no effort, and a model whose
+//     list says nothing (nil, including a model the list lacks) a written effort. Judge-only
+//     providers take none.
+//   - service tier: a listed set takes its values; an unknown list, empty and "default" pass.
+//
+// The reason leaves out the target, which every place that shows it already names.
+func settingProblem(t config.Target, info codex.Model) string {
+	efforts, tiers := info.Efforts, info.ServiceTiers
+	p, _ := codex.ProviderByID(t.Provider)
+	switch {
+	case p.JudgeOnly:
+	case efforts == nil && strings.TrimSpace(t.Effort) == "":
+		return "목록이 effort를 알려 주지 않아 effort를 적어야 합니다"
+	case efforts != nil && (len(efforts) == 0 && t.Effort != "" || len(efforts) > 0 && !slices.Contains(efforts, t.Effort)):
+		return fmt.Sprintf("effort %q를 지원하지 않습니다(지원: %s)", t.Effort, featureList(efforts))
 	}
-	if t.ServiceTier != "" && t.ServiceTier != "default" && info.ServiceTiers != nil && !slices.Contains(info.ServiceTiers, t.ServiceTier) {
-		return unsupported("service_tier", t.ServiceTier, info.ServiceTiers)
+	if t.ServiceTier != "" && t.ServiceTier != "default" && tiers != nil && !slices.Contains(tiers, t.ServiceTier) {
+		return fmt.Sprintf("service_tier %q를 지원하지 않습니다(지원: %s)", t.ServiceTier, featureList(tiers))
+	}
+	return ""
+}
+
+// SettingError is a target whose effort or service tier breaks the rule; the person who set it fixes it.
+type SettingError struct{ Reason string }
+
+func (e *SettingError) Error() string { return e.Reason }
+
+// TargetProblem is a target the setting rule turns away; calls skip it to the role's next target.
+type TargetProblem struct {
+	Role   string
+	Target config.Target
+	Index  int
+	Reason string
+}
+
+// SettingProblems applies the setting rule to every target with the stored model lists.
+func SettingProblems(ctx context.Context, roles config.Roles, load func(context.Context, string) (map[string]codex.Model, error)) ([]TargetProblem, error) {
+	lists := map[string]map[string]codex.Model{}
+	var problems []TargetProblem
+	for name, targets := range roles.All() {
+		for i, t := range targets {
+			models, ok := lists[t.Provider]
+			if !ok {
+				var err error
+				if models, err = load(ctx, t.Provider); err != nil {
+					return nil, err
+				}
+				lists[t.Provider] = models
+			}
+			if reason := settingProblem(t, models[t.Model]); reason != "" {
+				problems = append(problems, TargetProblem{name, t, i, reason})
+			}
+		}
+	}
+	return problems, nil
+}
+
+// CheckNewSettings refuses roles a person is saving when a target the save adds or changes
+// breaks the setting rule. A target the settings already hold with the same effort and
+// service tier passes: the role row shows why and calls skip it, so it cannot block fixing another.
+func CheckNewSettings(ctx context.Context, roles, saved config.Roles, load func(context.Context, string) (map[string]codex.Model, error)) error {
+	key := func(role string, t config.Target) [5]string {
+		return [5]string{role, t.Provider, t.Model, t.Effort, t.ServiceTier}
+	}
+	held := map[[5]string]bool{}
+	for name, targets := range saved.All() {
+		for _, t := range targets {
+			held[key(name, t)] = true
+		}
+	}
+	problems, err := SettingProblems(ctx, roles, load)
+	if err != nil {
+		return err
+	}
+	for _, p := range problems {
+		if !held[key(p.Role, p.Target)] {
+			return &SettingError{fmt.Sprintf("roles.%s: %d번째 대상 %s/%s: %s", p.Role, p.Index+1, p.Target.Provider, p.Target.Model, p.Reason)}
+		}
 	}
 	return nil
 }

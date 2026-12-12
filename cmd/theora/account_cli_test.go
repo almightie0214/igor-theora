@@ -325,14 +325,15 @@ func checkUnknownWindow(t *testing.T, c *testConsole) {
 		t.Helper()
 		var catalog []model
 		c.get("/api/models", &catalog)
-		var chat struct{ Models []model }
-		c.get("/api/conversations/models", &chat)
+		var used struct{ Models []model }
+		c.get("/api/models/used", &used)
 		i := slices.IndexFunc(catalog, func(m model) bool { return m.Model == "unconfigured" })
 		if i < 0 || catalog[i].ProviderWindow != nil || (catalog[i].Window != nil) != (size > 0) || size > 0 && *catalog[i].Window != size {
 			t.Fatalf("unknown provider window with override %d: %+v", size, catalog)
 		}
-		if slices.ContainsFunc(chat.Models, func(m model) bool { return m.Model == "unconfigured" }) != (size > 0) {
-			t.Fatalf("chat choices with override %d: %+v", size, chat)
+		j := slices.IndexFunc(used.Models, func(m model) bool { return m.Model == "unconfigured" })
+		if j < 0 || (used.Models[j].Window != nil) != (size > 0) {
+			t.Fatalf("used models with override %d: %+v", size, used)
 		}
 	}
 	check(0)

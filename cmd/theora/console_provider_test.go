@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -122,10 +123,16 @@ func TestSRTConsoleProviderNewCredential(t *testing.T) {
 	checkRejection(t, j, c, "")
 }
 
+// A call moves past a limited account and past a target its model's list refuses, and the
+// Task detail says why for each.
 func TestConsoleProviderSwitch(t *testing.T) {
 	t.Parallel()
 	j := consoleNewJob(t)
 	testdir.Write(t, filepath.Join(j.profile, ".theora", "secrets", "codex-auth-2.json"), `{"provider":"codex","api_key":"second-key"}`)
+	// A settings file written by hand: the list says nothing about this model's effort, so it needs one.
+	roles := allRoles(modelTarget("codex", "chat"))
+	roles.Implementer = append([]config.Target{{Provider: "codex", Model: "unwritten", ContextWindow: 100000}}, roles.Implementer...)
+	writeSettings(t, j.home, roles)
 	answers := j.answers()
 	plan := answers["planner"]
 	answers["planner"] = testdir.Steps(func(r *http.Request, _ codex.Request) (codex.Response, error) {
@@ -148,8 +155,9 @@ func TestConsoleProviderSwitch(t *testing.T) {
 		Switches []struct{ Summary string } `json:"provider_switches"`
 	}
 	c.get("/api/tasks/"+j.id, &d)
-	if len(d.Switches) != 1 || !strings.Contains(d.Switches[0].Summary, "계정 한도") {
-		t.Fatalf("account switch in progress: %+v", d.Switches)
+	skip := "codex/unwritten · 건너뜀 · roles.implementer: 목록이 effort를 알려 주지 않아 effort를 적어야 합니다 → codex/author"
+	if len(d.Switches) != 2 || !strings.Contains(d.Switches[0].Summary, "계정 한도") || d.Switches[1].Summary != skip {
+		t.Fatalf("account switch and skipped target in progress: %+v", d.Switches)
 	}
 	for e := range c.events(t.Context(), "0") {
 		if e.Kind == "ready" {

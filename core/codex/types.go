@@ -303,8 +303,11 @@ func responsesBody(req Request, endpoint string) ([]byte, error) {
 	body := map[string]any{"model": req.Model, "instructions": req.Instructions,
 		"input": items, "tools": toolList, "parallel_tool_calls": true,
 		"prompt_cache_key": req.cacheID(),
-		"reasoning":        map[string]string{"effort": req.Effort, "summary": "auto"},
 		"store":            false, "stream": true}
+	// A model whose list names no effort takes no reasoning settings.
+	if req.Effort != "" {
+		body["reasoning"] = map[string]string{"effort": req.Effort, "summary": "auto"}
+	}
 	// Codex always sends tool_choice; xAI rejects it when no tools are supplied.
 	if include || len(req.Tools) > 0 {
 		body["tool_choice"] = "auto"

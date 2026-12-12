@@ -10,9 +10,9 @@ async function openSection(name: string) {
   await vi.waitFor(() => expect(document.activeElement).toBe(current))
 }
 
-it('모델 창에서 대상을 골라 추가하고 같은 모델을 쓰는 모든 역할의 컨텍스트를 지정한다', async () => {
+it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 역할의 컨텍스트를 지정한다', async () => {
   const base = {provider:'codex', model:'orchard', effort:'low'}
-  const target = {provider:'codex', model:'spring', effort:'high', service_tier:'priority'}
+  const target = {provider:'codex', model:'spring', effort:'high'}
   const reviewers = [base,{...base,model:'apple'},{...base,model:'pear'}]
   let roles = {assistant:[base], implementer:[base], reviewer:reviewers, orchestrator:[base], reader:[], judge:[]}
   const writes: typeof roles[] = []
@@ -21,47 +21,75 @@ it('모델 창에서 대상을 골라 추가하고 같은 모델을 쓰는 모�
       roles = JSON.parse(String(req.body)).roles
       writes.push(roles)
     }
-    return Response.json({roles, cached_providers:['coral']})
+    return Response.json({roles})
   })
   reply('/api/accounts', {providers:[{id:'codex',name:'Codex'},{id:'coral',name:'Coral'},{id:'typesafe',name:'TypeSafe (Jev)',judge_only:true}],
     accounts:[{provider:'codex',logged_in:true,account:'codex'},{provider:'typesafe',logged_in:true,account:'typesafe'},{provider:'coral',logged_in:true,account:'coral'}]})
   const models = ['spring','orchard'].map(model => ({provider:'codex',model,context_window:100000,provider_context_window:100000,efforts:['low','high'],service_tiers:model === 'spring' ? ['priority'] : []}))
-  reply('/api/models', [...models.slice(1),{provider:'coral',model:'manual',configured:true,manual_only:true,context_window:4000,efforts:null}])
+  reply('/api/models', [...models,{provider:'coral',model:'manual',configured:true,manual_only:true,context_window:4000,efforts:null},
+    {provider:'coral',model:'open',configured:false,efforts:null,service_tiers:null},
+    {provider:'codex',model:'quiet',configured:false,context_window:100000,efforts:[],service_tiers:[]}])
+  reply('/api/models/used', {default:base, problems:{}, queried_at:null, models:[
+    {provider:'codex',model:'orchard',used:true,context_window:100000,efforts:['low','high'],roles:['implementer','reviewer','orchestrator']},
+    {provider:'codex',model:'spring',used:true,context_window:100000,efforts:['low','high']},
+    {provider:'codex',model:'quiet',used:true,context_window:100000,efforts:[]},
+    {provider:'codex',model:'winter',used:false,context_window:100000,efforts:['low']},
+    {provider:'coral',model:'open',used:true,efforts:null},
+  ]})
   let finishLookup!: (result:Response) => void
   const pendingJudge = new Promise<Response>(resolve => {finishLookup = resolve})
   const catalogs = vi.fn((req: RequestInit) => JSON.parse(String(req.body)).provider === 'typesafe' ? pendingJudge : Response.json({models}))
   reply('/api/models/refresh', catalogs)
   await open('/settings/models')
   await element('.set-dlg', '새 대화의 기본값')
-  expect(document.querySelector('.set-dlg input, .set-dlg form, .set-dlg datalist, button[aria-label="대화 모델 추가"]')).toBeNull()
+  expect(document.querySelector('.set-dlg form, .set-dlg datalist, button[aria-label="대화 모델 추가"]')).toBeNull()
   expect(document.querySelector('[aria-label="구현자 1번째 서비스 등급"]')).toBeNull()
   ;(await button('구현자 모델 추가')).click()
-  const existing = await element('[role="option"]','orchard') as HTMLButtonElement
-  expect(existing.disabled).toBe(true)
-  await element('dialog [aria-label="Coral"]','찾기 칸에 모델 이름을 적어 쓰기')
-  expect(document.querySelector('dialog [aria-label="TypeSafe (Jev)"]')).toBeNull()
-  ;(await element('[role="option"]','spring')).click()
-  ;(await button('high')).click()
-  ;(await button('priority')).click()
-  ;(await button('추가')).click()
+  const menu = await element('[role="menu"][aria-label="구현자 모델"]')
+  expect(Array.from(menu.querySelectorAll('h5'),h => h.textContent)).toEqual(['Codex','Coral'])
+  expect(Array.from(menu.querySelectorAll('[role="menuitem"]'),b => b.firstChild!.textContent)).toEqual(['orchard','spring','quiet','open'])
+  expect((await element('[role="menuitem"]','orchard') as HTMLButtonElement).disabled).toBe(true)
+  ;(await element('[role="menuitem"]','spring')).click()
   await vi.waitFor(() => expect(writes[0]?.implementer).toEqual([base,target]))
-  expect(catalogs.mock.calls.map(([req]) => JSON.parse(String(req.body)))).toEqual([{provider:'codex'}])
+  expect(document.querySelector('[role="menu"][aria-label="구현자 모델"]')).toBeNull()
+  ;(await element('[aria-label="구현자 2번째 서비스 등급"]') as HTMLSelectElement).value = 'priority'
+  document.querySelector('[aria-label="구현자 2번째 서비스 등급"]')!.dispatchEvent(new Event('change',{bubbles:true}))
+  await vi.waitFor(() => expect(writes[1]?.implementer).toEqual([base,{...target,service_tier:'priority'}]))
+  ;(await button('읽기 모델 추가')).click()
+  ;(await element('[role="menu"][aria-label="읽기 모델"] [role="menuitem"]','open')).click()
+  await vi.waitFor(() => expect(writes[2]?.reader).toEqual([{provider:'coral',model:'open',effort:'high'}]))
+  const effort = await element('input[aria-label="읽기 1번째 effort"]') as HTMLInputElement
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(effort,'max')
+  effort.dispatchEvent(new Event('input',{bubbles:true}))
+  effort.dispatchEvent(new FocusEvent('focusout',{bubbles:true}))
+  await vi.waitFor(() => expect(writes[3]?.reader).toEqual([{provider:'coral',model:'open',effort:'max'}]))
+  ;(await element('section[aria-labelledby="role-reader"] .model-pick','open')).click()
+  ;(await element('[role="menu"][aria-label="읽기 모델"] [role="menuitem"]','quiet')).click()
+  await vi.waitFor(() => expect(writes[4]?.reader).toEqual([{provider:'codex',model:'quiet',effort:''}]))
+  await element('[aria-label="읽기 1번째 effort 없음"]','—')
+  expect(catalogs).not.toHaveBeenCalled()
+  writes.splice(0)
+  const priority = {...target,service_tier:'priority'}
+  roles = {...roles,implementer:[base,priority],reader:[]}
+  const before = roles
+  sendEvent('settings',{})
+  await vi.waitFor(() => expect(document.querySelector('[aria-label="읽기 1번째 effort 없음"]')).toBeNull())
   ;(await button('orchard 컨텍스트 크기 지정')).click()
-  const size = await element('dialog input') as HTMLInputElement
+  const size = await element('dialog input[inputmode="numeric"]') as HTMLInputElement
   expect(size.closest('dialog')?.textContent).toContain('100,000')
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(size,'904,0_0 0')
   size.dispatchEvent(new Event('input',{bubbles:true}))
   ;(await button('저장')).click()
   const assigned = {...base,context_window:904000}
-  await vi.waitFor(() => expect(writes[1]).toEqual({
-    assistant:[assigned], implementer:[assigned,target], reviewer:[assigned,...reviewers.slice(1)], orchestrator:[assigned], reader:[], judge:[],
+  await vi.waitFor(() => expect(writes[0]).toEqual({
+    assistant:[assigned], implementer:[assigned,priority], reviewer:[assigned,...reviewers.slice(1)], orchestrator:[assigned], reader:[], judge:[],
   }))
   await element('.set-dlg [title*="904,000"]','904k')
   ;(await button('orchard 컨텍스트 크기 지정')).click()
   ;(await button('provider 값으로')).click()
-  await vi.waitFor(() => expect(writes[2]).toEqual(writes[0]))
+  await vi.waitFor(() => expect(writes[1]).toEqual(before))
   moveDownAndBack(await button('리뷰어 1번째 순서 변경'), row => row.querySelector('.model-pick b')!.textContent!)
-  await vi.waitFor(() => expect(writes.slice(3).map(v => v.reviewer.findIndex(t => t.model === 'orchard'))).toEqual([1,2,1,0]))
+  await vi.waitFor(() => expect(writes.slice(2).map(v => v.reviewer.findIndex(t => t.model === 'orchard'))).toEqual([1,2,1,0]))
   roles = {...roles,assistant:[]}
   sendEvent('settings',{})
   await element('.model-group','없으면 대화를 쓸 수 없음')
@@ -1297,7 +1325,7 @@ it('미리보기가 있는 질문은 가리킨 선택지의 미리보기를 패�
 
 it('새 대화에서 전체 권한을 고르면 그 대화를 만들 때 적용한다', async () => {
   const model = {provider:'codex', model:'fixture', effort:'medium'}
-  reply('/api/conversations/models', {models:[], default:model})
+  reply('/api/models/used', {models:[], default:model, problems:{}, queried_at:null})
   reply('/api/conversations/next-mode', {mode:'edit'})
   reply('/api/projects/branch', {branch:''})
   reply('/api/folders', {path:'/', parent:'', folders:[{name:'notes', path:'/notes'}]})

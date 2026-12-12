@@ -1,0 +1,157 @@
+import { expect, it, vi } from 'vitest'
+import { button, conversation, element, open, reply, sendEvent } from './console_fixture'
+
+const choices = [
+  {provider:'claude',model:'spring',used:true,context_window:200000,efforts:['low']},
+  {provider:'codex',model:'fixture',used:false,context_window:100000,efforts:['low','medium','high']},
+  {provider:'codex',model:'autumn',used:false,context_window:100000,efforts:['low']},
+  {provider:'hive',model:'winter',used:true,context_window:100000,efforts:null},
+  {provider:'claude',model:'quiet',used:true,context_window:200000,efforts:[]},
+]
+const list = (models: unknown[]) => ({default:null,models,problems:{},queried_at:null})
+
+it('대화에서는 컨텍스트와 effort 목록을 아는 사용 모델과 현재 모델의 모든 effort를 표시한다', async () => {
+  reply('/api/models/used',list(choices))
+  await open(conversation())
+  const select = await element('select[aria-label="대화 모델"]','spring') as HTMLSelectElement
+  expect(Array.from(select.options,o => o.value)).toEqual(['claude/spring','claude/quiet','codex/fixture'])
+  expect(Array.from(select.querySelectorAll('optgroup'),g => g.label)).toEqual(['claude','codex'])
+  expect(select.value).toBe('codex/fixture')
+  const effort = await element('select[aria-label="effort"]') as HTMLSelectElement
+  expect(Array.from(effort.options,o => o.value)).toEqual(['low','medium','high'])
+  expect(effort.value).toBe('medium')
+  reply('/api/models/used',list([choices[1],choices[0],choices[3]]))
+  await open('/')
+  const fresh = await element('select[aria-label="대화 모델"]','spring') as HTMLSelectElement
+  expect(Array.from(fresh.options,o => o.value)).toEqual(['claude/spring'])
+  reply('/api/models/used',list(choices.slice(1)))
+  sendEvent('settings',{})
+  await vi.waitFor(() => expect(fresh.value).toBe('claude/quiet'))
+  expect(Array.from(fresh.options,o => o.value)).toEqual(['claude/quiet'])
+  await element('[aria-label="effort 없음"]','—')
+  expect(document.querySelector('select[aria-label="effort"]')).toBeNull()
+})
+
+function type(input: HTMLInputElement, text: string) {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,text)
+  input.dispatchEvent(new Event('input',{bubbles:true}))
+}
+
+it('사용 모델 드롭다운에서 찾아 바로 켜고 끄며, Esc는 드롭다운만 닫는다', async () => {
+  const models = [
+    {provider:'claude',model:'spring',used:true,context_window:200000,efforts:['low','max']},
+    {provider:'codex',model:'fixture',used:false,context_window:100000,efforts:['low','high']},
+    {provider:'codex',model:'autumn',used:true,new:true,efforts:[]},
+    {provider:'codex',model:'planner',used:true,context_window:100000,efforts:['low'],roles:['orchestrator','implementer']},
+  ]
+  let problems: Record<string,string> = {coral:'목록 조회 실패'}
+  const queried = new Date(Date.now() - 3*3600e3).toISOString()
+  reply('/api/models/used',(req: RequestInit) => {
+    if (req.method === 'PUT') return save(req)
+    return Response.json({default:{provider:'claude',model:'spring',effort:'low'},models,problems,queried_at:queried})
+  })
+  reply('/api/accounts',{providers:[{id:'claude',name:'Claude'},{id:'codex',name:'Codex'},{id:'coral',name:'Coral'}],accounts:[]})
+  reply('/api/models',[])
+  reply('/api/settings/roles',{roles:{assistant:[],reader:[],judge:[],implementer:[],reviewer:[],orchestrator:[]}})
+  let finish!: (ok:boolean) => void
+  const save = vi.fn(async (req:RequestInit) => {
+    const ok = await new Promise<boolean>(resolve => {finish = resolve})
+    if (!ok) return Response.json({error:'저장 실패'},{status:400})
+    models[1].used = JSON.parse(String(req.body)).used
+    return Response.json({ok:true})
+  })
+  const lookUp = vi.fn(() => {problems = {}; return Response.json({})})
+  reply('/api/models/used/refresh',lookUp)
+  await open('/settings/models')
+  await element('.model-settings > [role="alert"]','Coral: 목록 조회 실패')
+  const again = await button('모델 목록 다시 조회')
+  expect(again.title).toBe('모델 목록 다시 조회 · 마지막 조회 3시간 전')
+  const pick = await element('button.um-pick') as HTMLButtonElement
+  expect(pick.title).toBe('spring, autumn, planner')
+  expect(pick.querySelector('.um-count')?.textContent).toBe('3 / 4')
+  pick.click()
+  const search = await element('input[aria-label="모델 찾기"]') as HTMLInputElement
+  await vi.waitFor(() => expect(document.activeElement).toBe(search))
+  const rows = () => Array.from(document.querySelectorAll('.um-item'),row => row.querySelector('span')!.textContent)
+  expect(rows()).toEqual(['spring기본','autumn새','planner조율자·구현자','fixture'])
+  const fixed = Array.from(document.querySelectorAll<HTMLLabelElement>('.um-item.fixed'))
+  expect(fixed.map(row => [row.title,row.querySelector('input')!.checked && row.querySelector('input')!.disabled])).toEqual([
+    ['새 대화의 기본 모델',true],['조율자·구현자가 씀 · 역할에서 빼야 끌 수 있음',true]])
+  const codex = await element('.um-group','Codex') as HTMLButtonElement
+  codex.focus()
+  codex.click()
+  await vi.waitFor(() => expect(rows()).toEqual(['spring기본']))
+  expect(codex.getAttribute('aria-expanded')).toBe('false')
+  expect(codex.textContent).toBe('Codex2 / 3')
+  expect(document.activeElement).toBe(codex)
+  expect(localStorage.getItem('theora.usedModels.folded')).toBe('codex')
+  type(search,'autu')
+  await vi.waitFor(() => expect(rows()).toEqual(['autumn새']))
+  codex.click()
+  expect(codex.getAttribute('aria-expanded')).toBe('true')
+  type(search,'')
+  await vi.waitFor(() => expect(rows()).toEqual(['spring기본']))
+  codex.click()
+  await vi.waitFor(() => expect(rows()).toHaveLength(4))
+  expect(localStorage.getItem('theora.usedModels.folded')).toBe('')
+  type(search,'zzz')
+  await element('.um-empty','맞는 모델 없음')
+  type(search,'codex')
+  await vi.waitFor(() => expect(rows()).toEqual(['autumn새','planner조율자·구현자','fixture']))
+  type(search,'TUR')
+  await vi.waitFor(() => expect(rows()).toEqual(['fixture']))
+  expect(document.querySelector('.um-item mark')?.textContent).toBe('tur')
+  const box = document.querySelector<HTMLInputElement>('.um-item input')!
+  box.click()
+  await vi.waitFor(() => expect(box.checked && box.disabled).toBe(true))
+  expect(JSON.parse(String(save.mock.calls[0][0].body))).toEqual({provider:'codex',model:'fixture',used:true})
+  finish(true)
+  await vi.waitFor(() => expect(box.checked && !box.disabled).toBe(true))
+  expect(document.activeElement).toBe(search)
+  expect(pick.querySelector('.um-count')?.textContent).toBe('4 / 4')
+  box.click()
+  await vi.waitFor(() => expect(!box.checked && box.disabled).toBe(true))
+  finish(false)
+  await element('.um-pop [role="alert"]','fixture: 저장 실패')
+  await vi.waitFor(() => expect(box.checked && !box.disabled).toBe(true))
+  search.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))
+  await vi.waitFor(() => expect(document.querySelector('.um-pop')).toBeNull())
+  expect(document.activeElement).toBe(pick)
+  expect(document.querySelector('.set-dlg')).not.toBeNull()
+  again.click()
+  await vi.waitFor(() => expect(document.querySelector('.model-settings > [role="alert"]')).toBeNull())
+  expect(lookUp).toHaveBeenCalledTimes(1)
+})
+
+it('켠 모델이 없으면 역할 추가 단추를 감추고, 목록을 못 읽으면 메뉴에 원인을 보인다', async () => {
+  const empty = {assistant:[],reader:[],judge:[],implementer:[],reviewer:[],orchestrator:[]}
+  reply('/api/settings/roles',{roles:empty})
+  reply('/api/accounts',{providers:[{id:'codex',name:'Codex'}],accounts:[]})
+  reply('/api/models',[])
+  let fail = false
+  reply('/api/models/used',() => fail ? Response.json({error:'목록 읽기 실패'},{status:500}) : Response.json(list([])))
+  await open('/settings/models')
+  await element('h2','구현자')
+  expect(document.querySelector('button[aria-label="구현자 모델 추가"]')).toBeNull()
+  expect(document.querySelector('button[aria-label="판정 모델 추가"]')).not.toBeNull()
+  fail = true
+  sendEvent('settings',{})
+  ;(await button('구현자 모델 추가')).click()
+  await element('[role="menu"][aria-label="구현자 모델"] [role="alert"]','목록 읽기 실패')
+})
+
+it('설정 파일의 effort가 목록과 맞지 않아 건너뛰는 대상은 그 역할 줄에 이유를 보이고, 빈 effort 칸은 자리 글로 보인다', async () => {
+  const plain = {provider:'codex',model:'plain',effort:'low'}
+  const vague = {provider:'codex',model:'vague',effort:''}
+  reply('/api/settings/roles',{roles:{assistant:[],reader:[plain,vague],judge:[],implementer:[],reviewer:[],orchestrator:[]},
+    target_problems:{reader:{'codex/plain':'effort "low"를 지원하지 않습니다(지원: 없음)','codex/vague':'목록이 effort를 알려 주지 않아 effort를 적어야 합니다'}}})
+  reply('/api/accounts',{providers:[{id:'codex',name:'Codex'}],accounts:[]})
+  reply('/api/models',[{provider:'codex',model:'plain',configured:false,context_window:100000,efforts:[],service_tiers:[]},
+    {provider:'codex',model:'vague',configured:false,context_window:100000,efforts:null,service_tiers:null}])
+  reply('/api/models/used',list([{provider:'codex',model:'plain',used:true,context_window:100000,efforts:[],roles:['reader']}]))
+  await open('/settings/models')
+  await element('section[aria-labelledby="role-reader"] .model-error','effort "low"를 지원하지 않습니다(지원: 없음)')
+  await element('section[aria-labelledby="role-reader"] .model-error','effort를 적어야 합니다')
+  const field = await element('input[aria-label="읽기 2번째 effort"]') as HTMLInputElement
+  expect([field.value,field.placeholder]).toEqual(['','effort'])
+})

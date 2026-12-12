@@ -2,9 +2,9 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 
 /** A drop-down menu: opens on its button, focuses the current item, moves with arrows,
  * Home and End, and closes on Escape (back to the button) or a press outside. */
-export function useMenu() {
+export function useMenu<T extends HTMLElement = HTMLDivElement>() {
   const [show, setShow] = useState(false)
-  const box = useRef<HTMLDivElement>(null)
+  const box = useRef<T>(null)
   useEffect(() => {
     if (!show) return
     box.current?.querySelector<HTMLElement>('[role=menuitem][aria-current=true], [role=menuitem]')?.focus()

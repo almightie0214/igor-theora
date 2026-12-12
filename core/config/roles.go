@@ -8,7 +8,6 @@ import (
 	"iter"
 	"os"
 	"path/filepath"
-	"slices"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 )
@@ -78,31 +77,20 @@ type ModelName struct {
 	Model    string `json:"model"`
 }
 
-func ReadChatModels(home string, roles Roles) ([]ModelName, error) {
+// ReadUnusedModels lists the models a person turned off. Every other listed model is in use.
+func ReadUnusedModels(home string) ([]ModelName, error) {
 	var settings struct {
-		Models []ModelName `json:"chat_models"`
+		Models []ModelName `json:"unused_models"`
 	}
 	_, err := fileio.ReadJSON(filepath.Join(home, "config", "theora.json"), &settings, false)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, err
+	if errors.Is(err, os.ErrNotExist) {
+		err = nil
 	}
-	if settings.Models != nil {
-		return settings.Models, nil
-	}
-	var models []ModelName
-	for _, targets := range roles.All() {
-		for _, target := range targets {
-			name := ModelName{target.Provider, target.Model}
-			if !slices.Contains(models, name) {
-				models = append(models, name)
-			}
-		}
-	}
-	return models, nil
+	return settings.Models, err
 }
 
-func SaveChatModels(home string, models []ModelName) error {
-	return saveSetting(home, "chat_models", models)
+func SaveUnusedModels(home string, models []ModelName) error {
+	return saveSetting(home, "unused_models", models)
 }
 
 func saveSetting(home, key string, value any) error {
