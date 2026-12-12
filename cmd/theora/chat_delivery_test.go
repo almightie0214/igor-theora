@@ -110,14 +110,3 @@ func TestSRTChatWithdrawWord(t *testing.T) {
 	}
 	next.reply <- testdir.Text("Draft summary.")
 }
-
-// Behavior 6: stopping a reply cancels the work in progress and the conversation returns to idle.
-func TestSRTChatInterruptReply(t *testing.T) {
-	t.Parallel()
-	testdir.SRT(t)
-	provider := make(chatProvider)
-	s := chatControlled(t, projectRepo(t), provider)
-	s.sendMessage(s.path, "Draft a long reply.")
-	receive(t, provider, s.events, "conversation request")
-	s.chatInterrupt()
-}

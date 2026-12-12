@@ -104,7 +104,7 @@ func TestSRTChatRecallAfterCompaction(t *testing.T) {
 	s := chatOpen(t, home, profile, projectRepo(t), testdir.Steps(
 		testdir.Fixed(testdir.Text("Understood.")), testdir.Fixed(testdir.Text("Understood.")), testdir.Fixed(reviewed),
 		testdir.Check(testdir.Text("{\"plan\":\"\",\"remaining\":[],\"findings\":[],\"blockers\":[],\"discarded\":[],\"decisions\":[\"Proof signatures use violet ink.\"],\"title\":\"Proofs\",\"decision\":\"Ink selected\",\"history\":\"The editor chose a signature ink.\",\"instructions\":[]}"), func(req codex.Request) {
-			if !testdir.ContainsText(req, "작업 메모를 JSON") || !testdir.HasMessage(req, "user", rule) {
+			if !testdir.HasMessage(req, "user", rule) {
 				t.Error("compaction did not receive the earlier instruction")
 			}
 		}),

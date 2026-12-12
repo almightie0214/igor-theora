@@ -128,7 +128,8 @@ func TestChatBrowseProjects(t *testing.T) {
 	c.call("GET", "/api/folders?path="+url.QueryEscape(alias), nil, 400)
 }
 
-// Behavior 3: asking about an attached image gets a visual answer and oversized attachments are rejected.
+// Behavior 3: asking about an attached image gets a visual answer, the earlier message
+// links the original image, and oversized attachments are rejected.
 func TestSRTChatImageQuestion(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
@@ -148,6 +149,14 @@ func TestSRTChatImageQuestion(t *testing.T) {
 	}
 	req.reply <- testdir.Text("It is red.")
 	s.chatAnswer(q, "red")
+	items := s.view(s.path).Items
+	asked := slices.IndexFunc(items, func(i conversation.Item) bool { return i.Kind == "human" && i.Text == q })
+	if asked < 0 || len(items[asked].Images) == 0 {
+		t.Fatal("no image link on the earlier message")
+	}
+	if got := s.call("GET", items[asked].Images[0], nil, 200); !bytes.Equal(got, pic.Data) {
+		t.Fatal("attachment differs from the original PNG")
+	}
 	var large bytes.Buffer
 	encoder := png.Encoder{CompressionLevel: png.NoCompression}
 	if err := encoder.Encode(&large, image.NewGray16(image.Rect(0, 0, 2560, 2048))); err != nil {
@@ -194,25 +203,6 @@ func TestSRTChatReopenHistory(t *testing.T) {
 	if human < 0 || !slices.ContainsFunc(items[human+1:], func(i conversation.Item) bool { return i.Kind == "assistant" && i.Text == reply }) {
 		t.Fatalf("missing exchange in %+v", items)
 	}
-}
-
-// Behavior 15: opening an earlier image attachment returns the original image.
-func TestSRTChatOpenOriginalImage(t *testing.T) {
-	t.Parallel()
-	testdir.SRT(t)
-	s := chatStart(t, projectRepo(t), testdir.Fixed(testdir.Text("Ready.")))
-	pic := chatPicture(t)
-	const q = "Keep this swatch."
-	s.chatPicture(q, pic, 200)
-	for _, i := range s.chatFinish(q).Items {
-		if i.Kind == "human" && i.Text == q && len(i.Images) > 0 {
-			if got := s.call("GET", i.Images[0], nil, 200); !bytes.Equal(got, pic.Data) {
-				t.Fatal("attachment differs from the original PNG")
-			}
-			return
-		}
-	}
-	t.Fatal("no image link on the earlier message")
 }
 
 // Behavior 16: marking a new reply as seen clears the conversation's unread indicator.

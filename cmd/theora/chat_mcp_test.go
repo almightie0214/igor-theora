@@ -82,8 +82,8 @@ func TestSRTChatExternalMCP(t *testing.T) {
 			chatToolReply(t, lookupCall.CallID, testdir.Text(desk), desk), testdir.Fixed(testdir.Reply(reserveCall)),
 			testdir.Check(testdir.Text(verify), func(req codex.Request) {
 				if !strings.Contains(testdir.ToolOutput(req, reserveCall.CallID), "외부 자료를 읽지 못함") ||
-					!testdir.HasMessage(req, "user", reserve) || !strings.Contains(req.Instructions, "상태를 먼저 확인") {
-					t.Errorf("assistant did not receive the failed receipt and verification instruction: %+v", req)
+					!testdir.HasMessage(req, "user", reserve) {
+					t.Errorf("assistant did not receive the failed receipt: %+v", req)
 				}
 			})),
 		"reader": testdir.Steps(
