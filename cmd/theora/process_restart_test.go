@@ -101,7 +101,7 @@ func processRestartSession(t *testing.T, locked bool) {
 			t.Errorf("left after restart: %s: %v", dir, err)
 		}
 	}
-	// testdir.SRT checks persistent grants while the test's project still exists.
+	// testdir checks persistent grants after the consoles exit, before removing the project.
 	if locked {
 		var health struct {
 			CleanupError string `json:"cleanup_error"`

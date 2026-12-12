@@ -18,7 +18,7 @@ func TestSRTProcessTaskCleanup(t *testing.T) {
 		f.finish()
 		processCheckWorkspace(t, f)
 		checkFinishedFiles(t, f.result().Dir)
-		// testdir.SRT checks and reclaims any grants left by this run.
+		// Directory cleanup checks and reclaims any grants left by this run.
 	})
 	processGrantFailureCase(t)
 }
