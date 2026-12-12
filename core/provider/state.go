@@ -12,6 +12,7 @@ type StateStore interface {
 	DeleteAccount(provider, account string, last bool) error
 	LoadModels(ctx context.Context, provider string) (map[string]codex.Model, error)
 	SaveModels(ctx context.Context, provider string, models map[string]codex.Model) error
+	SaveMeasuredEfforts(ctx context.Context, provider, model string, measured []codex.MeasuredEffort) error
 	Load(provider, account string) (codex.Quota, State, bool)
 	Save(provider, account string, q codex.Quota, rejection *State) error
 	ClearRejection(provider, account, revision string) error

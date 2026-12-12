@@ -184,7 +184,11 @@ func (roles Roles) RefreshModels(ctx context.Context, filter string, out io.Writ
 			fmt.Fprintf(out, "%s/%s %d → 실패: %s%s\n", t.Provider, t.Model, old, strings.Join(strings.Fields(err.Error()), " "), note)
 			failures = append(failures, err)
 		} else {
-			fmt.Fprintf(out, "%s/%s %d → %d · effort %s · tier %s%s\n", t.Provider, t.Model, old, info.Window, featureList(info.Efforts), featureList(info.ServiceTiers), note)
+			efforts := featureList(info.Efforts)
+			if info.MeasuredEfforts != nil {
+				efforts += "(실측)"
+			}
+			fmt.Fprintf(out, "%s/%s %d → %d · effort %s · tier %s%s\n", t.Provider, t.Model, old, info.Window, efforts, featureList(info.ServiceTiers), note)
 		}
 	}
 	if len(seen) == 0 {

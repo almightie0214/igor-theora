@@ -14,11 +14,23 @@ import (
 type Model struct {
 	Window         int
 	ProviderWindow int
-	Efforts        []string
-	ServiceTiers   []string
+	// Efforts are the catalog's levels, or the supported measured levels when the catalog reports none.
+	Efforts []string
+	// MeasuredEfforts is non-nil only when the catalog reports no efforts and Theora has measured some.
+	MeasuredEfforts []MeasuredEffort
+	ServiceTiers    []string
 	// Window is the effective size read from storage; ProviderWindow is the original size.
 	Configured bool
 	ManualOnly bool // The model has an override but was absent from the provider catalog.
+}
+
+// ProbeInstructions open every short request that measures a model's effort levels.
+const ProbeInstructions = "Reply with OK."
+
+// MeasuredEffort is the outcome of a request sent to the model with one effort level.
+type MeasuredEffort struct {
+	Effort    string `json:"effort"`
+	Supported bool   `json:"supported"`
 }
 
 type listedModel struct {

@@ -54,10 +54,16 @@ func (a *consoleAPI) readChatCatalog(ctx context.Context, discover bool) (*chatC
 		return nil, err
 	}
 	for _, row := range rows {
-		if row.ContextWindow > 0 && len(row.Efforts) > 0 {
+		// A model the provider did not list is not offered. For a listed model without catalog
+		// efforts the candidates are offered; its first request measures them and the list narrows.
+		efforts := row.Efforts
+		if efforts == nil {
+			efforts = provider.EffortCandidates
+		}
+		if row.ContextWindow > 0 && len(efforts) > 0 && !row.ManualOnly {
 			name := config.ModelName{Provider: row.Provider, Model: row.Model}
 			isDefault := c.Default != nil && c.Default.Provider == name.Provider && c.Default.Model == name.Model
-			c.Models = append(c.Models, chatModel{name, row.ContextWindow, row.Efforts, isDefault || slices.Contains(selected, name)})
+			c.Models = append(c.Models, chatModel{name, row.ContextWindow, efforts, isDefault || slices.Contains(selected, name)})
 		}
 	}
 	return c, nil

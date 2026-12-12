@@ -257,6 +257,14 @@ CREATE TABLE IF NOT EXISTS provider_models (
     PRIMARY KEY (provider, model)
 );
 
+-- Effort levels measured for a model whose catalog reports none. Not tied to an account, so logout keeps it.
+CREATE TABLE IF NOT EXISTS measured_efforts (
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    results TEXT NOT NULL,
+    PRIMARY KEY (provider, model)
+);
+
 CREATE TABLE IF NOT EXISTS push_subscriptions (
     endpoint TEXT PRIMARY KEY,
     origin TEXT NOT NULL,

@@ -180,7 +180,7 @@ func (c *Client) backoff(ctx context.Context, req Request, resp *http.Response, 
 		delay = c.retryDelay(resp, req.RunID, delay, known)
 		closeResponse(resp)
 	}
-	if retries == 5 {
+	if retries == 5 || req.Once {
 		return false, Response{}, giveUp
 	}
 	if err := wait(ctx, delay); err != nil {
