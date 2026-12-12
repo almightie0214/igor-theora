@@ -8,6 +8,7 @@ import (
 )
 
 type StateStore interface {
+	Catalog(id string) *Catalog
 	ApplyModelWindows(ctx context.Context, signedIn []string) error
 	DeleteAccount(provider, account string, last bool) error
 	LoadModels(ctx context.Context, provider string) (map[string]codex.Model, error)

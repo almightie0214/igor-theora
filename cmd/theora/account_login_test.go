@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -43,28 +44,40 @@ func accountsAfterSettings(t *testing.T, c *testConsole, events <-chan consoleEv
 	}
 }
 
-func subscriptionServer(t *testing.T) string {
+func subscriptionServer(t *testing.T, releases *atomic.Int32) string {
 	t.Helper()
 	return testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/oauth2/device/code":
-			if r.Host != "auth.x.ai" {
-				t.Error("unexpected device endpoint")
-			}
+		switch r.Host + r.URL.Path {
+		case "auth.x.ai/oauth2/device/code":
 			io.WriteString(w, `{"device_code":"device-private","user_code":"123456","verification_uri_complete":"https://auth.x.ai/device","expires_in":600,"interval":5}`)
-		case "/v1/oauth/token":
+		case "platform.claude.com/v1/oauth/token":
 			var body struct {
 				Code     string
 				Verifier string `json:"code_verifier"`
 			}
-			if r.Host != "platform.claude.com" || json.NewDecoder(r.Body).Decode(&body) != nil || body.Code != "approved" || body.Verifier == "" {
+			if r.UserAgent() != "claude-cli/2.1.300 (external, cli)" || json.NewDecoder(r.Body).Decode(&body) != nil || body.Code != "approved" || body.Verifier == "" {
 				t.Error("unexpected login exchange")
 				http.Error(w, "invalid", 400)
 				return
 			}
 			io.WriteString(w, `{"access_token":"fixture-access","refresh_token":"fixture-refresh","expires_in":3600,"account":{"uuid":"member","email_address":"member@example.org"}}`)
-		case "/repos/anthropics/claude-code/releases/latest":
-			io.WriteString(w, `{"tag_name":"v2.1.300"}`)
+		case "api.github.com/repos/anthropics/claude-code/releases/latest":
+			if r.Header.Get("Authorization") != "" {
+				t.Error("unexpected release request")
+			}
+			switch releases.Add(1) {
+			case 1:
+				io.WriteString(w, `{"tag_name":"v2.1.300"}`)
+			case 2:
+				io.WriteString(w, `{"tag_name":"v2.1.301"}`)
+			default:
+				http.Error(w, "unavailable", 503)
+			}
+		case "api.anthropic.com/v1/models":
+			if r.UserAgent() != "claude-cli/2.1.301 (external, cli)" {
+				t.Errorf("catalog client: %s", r.UserAgent())
+			}
+			io.WriteString(w, `{"data":[{"id":"chat"}]}`)
 		default:
 			t.Errorf("unexpected login request: %s", r.URL.Path)
 			http.NotFound(w, r)
@@ -75,7 +88,8 @@ func subscriptionServer(t *testing.T) string {
 func TestConsoleSubscriptionLogin(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
-	c := startConsole(t, home, profile, subscriptionServer(t))
+	var releases atomic.Int32
+	c := startConsole(t, home, profile, subscriptionServer(t, &releases))
 	events := c.events(t.Context(), "")
 	var device struct{ URL, Code string }
 	reply := c.call("POST", "/api/accounts/login", map[string]string{"provider": "xai"}, 200)
@@ -100,6 +114,22 @@ func TestConsoleSubscriptionLogin(t *testing.T) {
 	accountsAfterSettings(t, c, events, func(raw string) bool {
 		return strings.Contains(raw, `"email":"member@example.org"`) && strings.Contains(raw, `"kind":"subscription"`) && !strings.Contains(raw, `"login":{`)
 	})
+	checkClaudeVersions(t, c, dir, &releases)
+}
+
+func checkClaudeVersions(t *testing.T, c *testConsole, dir string, releases *atomic.Int32) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, "claude-auth.json"))
+	if err != nil || strings.Contains(string(data), "user_agent") {
+		t.Fatal("unexpected Claude authentication file", err)
+	}
+	for _, want := range []int32{2, 3} {
+		var choices usedChoices
+		raw := c.call("POST", usedModelsPath+"/refresh", nil, 200)
+		if json.Unmarshal(raw, &choices) != nil || len(choices.Problems) != 0 || len(choices.Models) != 1 || releases.Load() != want {
+			t.Fatalf("release lookups %d, catalog %s", releases.Load(), raw)
+		}
+	}
 }
 
 func checkFailedLoginReason(t *testing.T, c *testConsole, events <-chan consoleEvent) {

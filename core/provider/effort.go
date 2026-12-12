@@ -31,16 +31,19 @@ func untestedEfforts(t config.Target, info codex.Model) []string {
 }
 
 // checkTarget measures unknown efforts and checks the target against the model's capabilities.
-// advance reports that only this target is unusable and the role may continue with its next one.
-func (r *Role) checkTarget(ctx context.Context, client *codex.Client, a *account, t config.Target, f accountFile) (err error, advance bool) {
-	_, info, err := r.modelInfo(ctx, t.Provider, t.Model, false)
+func (r *Role) checkTarget(ctx context.Context, client *codex.Client, a *account, t config.Target, f accountFile) error {
+	info, err := r.modelInfo(ctx, t.Provider, t.Model)
 	if err != nil {
-		return err, false
+		return err
 	}
 	// One measurement per model and account in a process: a level it could not decide stays
 	// unknown instead of costing extra requests before every call.
 	key := [3]string{t.Provider, t.Model, f.key}
 	if _, tried := r.accounts.measured.Load(key); !tried && len(untestedEfforts(t, info)) > 0 {
+		client, err = client.WithVersion(ctx)
+		if err != nil {
+			return err
+		}
 		// A failed measurement leaves the levels unknown; the request still goes out with the configured effort.
 		err := r.measureEfforts(ctx, client, a, t, f)
 		if ctx.Err() == nil {
@@ -48,21 +51,15 @@ func (r *Role) checkTarget(ctx context.Context, client *codex.Client, a *account
 		}
 		if err != nil {
 			if ctx.Err() != nil {
-				return ctx.Err(), false
+				return ctx.Err()
 			}
 			fmt.Fprintln(r.accounts.progress, err)
 		}
-		if _, info, err = r.modelInfo(ctx, t.Provider, t.Model, false); err != nil {
-			return err, false
+		if info, err = r.modelInfo(ctx, t.Provider, t.Model); err != nil {
+			return err
 		}
 	}
-	if err := checkModel(t, r.name, info); err != nil {
-		if _, shown := r.accounts.reported.LoadOrStore(err.Error(), true); !shown {
-			fmt.Fprintln(r.accounts.progress, err)
-		}
-		return err, true
-	}
-	return nil, false
+	return checkModel(t, r.name, info)
 }
 
 type probeResult struct {

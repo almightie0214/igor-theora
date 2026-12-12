@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -63,7 +64,7 @@ var baseDir = sync.OnceValues(func() (string, error) {
 // the PID: a sandbox's own PID namespace repeats PIDs and hides the processes outside it.
 var owner = strings.ToLower(rand.Text()[:16])
 
-// The prefix associates sandbox grants with the test process that owns their directories.
+// The sweep uses the prefix to identify directories of an exited test process.
 var scratchPrefix = owner + "-"
 
 // ownerOf reads the owner from a name this package makes, <owner>-<digits> for a
@@ -169,6 +170,8 @@ func removeOwner(root, other string, entries []os.DirEntry) error {
 }
 
 var reportLeftovers sync.Once
+var dirsMu sync.Mutex
+var testDirs = make(map[*testing.T][]string)
 
 // New creates an isolated scratch directory and reports any removal failure at test cleanup.
 func New(t *testing.T) string {
@@ -180,19 +183,37 @@ func New(t *testing.T) string {
 	if _, err := start(); err != nil {
 		reportLeftovers.Do(func() { t.Errorf("지난 테스트 실행이 남긴 폴더를 지우지 못함: %v", err) })
 	}
-	t.Cleanup(func() {
+	// Register once, before Home and the fixtures register their process cleanups.
+	// Each subtest owns its own directories, even when its parent called SRT.
+	dirsMu.Lock()
+	if len(testDirs[t]) == 0 {
+		t.Cleanup(func() { cleanupDirs(t) })
+	}
+	testDirs[t] = append(testDirs[t], dir)
+	dirsMu.Unlock()
+	return dir
+}
+
+func cleanupDirs(t *testing.T) {
+	t.Helper()
+	dirsMu.Lock()
+	dirs := testDirs[t]
+	delete(testDirs, t)
+	dirsMu.Unlock()
+
+	checkGrants(t, dirs)
+	for _, dir := range slices.Backward(dirs) {
 		if err := fileio.RemoveAll(dir); err != nil {
 			t.Error(err)
 		}
-	})
-	return dir
+	}
 }
 
 // Home creates independent application and profile roots with private storage for fixture credentials.
 func Home(t *testing.T) (home, profile string) {
 	t.Helper()
 	home, profile = New(t), New(t)
-	// Registered after the removals above, so it runs before them.
+	// Wait before checking grants and removing this test's directories.
 	t.Cleanup(func() { waitHomeProcesses(t, home) })
 	if _, err := taskloop.PrepareHome(home); err != nil {
 		t.Fatal(err)

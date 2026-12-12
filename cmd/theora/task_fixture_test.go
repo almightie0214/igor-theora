@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net/http"
 	"path/filepath"
 	"testing"
 
@@ -15,6 +16,11 @@ import (
 
 func taskRunner(t *testing.T, home, profile, id string, answer testdir.Answer) func(context.Context) error {
 	t.Helper()
+	return taskRunnerWithClient(t, home, profile, id, testdir.Model(t, answer))
+}
+
+func taskRunnerWithClient(t *testing.T, home, profile, id string, client *http.Client) func(context.Context) error {
+	t.Helper()
 	db, err := store.OpenExisting(home)
 	if err != nil {
 		t.Fatal(err)
@@ -25,7 +31,7 @@ func taskRunner(t *testing.T, home, profile, id string, answer testdir.Answer) f
 		}
 	})
 	var log bytes.Buffer
-	opts := taskloop.Options{Home: home, Profile: profile, Store: db, Client: testdir.Model(t, answer), WorkerExe: binaryPath("theora-worker"), Progress: &log,
+	opts := taskloop.Options{Home: home, Profile: profile, Store: db, Client: client, WorkerExe: binaryPath("theora-worker"), Progress: &log,
 		StartWorker: testdir.HostWorker}
 	return func(ctx context.Context) error {
 		if err := taskloop.Run(ctx, id, opts); err != nil {

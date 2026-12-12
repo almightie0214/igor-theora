@@ -28,16 +28,27 @@ type Options struct {
 }
 
 type Client struct {
-	auth *Auth
-	opts Options
-	http *http.Client
+	auth    *Auth
+	opts    Options
+	http    *http.Client
+	source  *versionSource
+	version string // Set on a request-local copy, shared by retries and token refresh.
 }
 
 func NewClient(auth *Auth, opts Options, httpClient *http.Client) *Client {
-	return &Client{auth: auth, opts: opts, http: httpClient}
+	c := &Client{auth: auth, opts: opts, http: httpClient}
+	if !auth.IsAPIKey() {
+		switch auth.Provider {
+		case "codex":
+			c.source = &codexVersion
+		case "claude":
+			c.source = &claudeVersion
+		}
+	}
+	return c
 }
 
-func (c *Client) Complete(ctx context.Context, req Request) (Response, error) {
+func (c Client) Complete(ctx context.Context, req Request) (Response, error) {
 	body, err := c.opts.Encode(req)
 	if err != nil {
 		return Response{}, fmt.Errorf("encode model request: %w", err)
@@ -211,11 +222,7 @@ func (c *Client) send(ctx context.Context, run, model string, body []byte) (*htt
 	if err != nil {
 		return nil, authValues{}, fmt.Errorf("invalid model endpoint")
 	}
-	if c.opts.Headers != nil {
-		for key, value := range c.opts.Headers(run) {
-			req.Header.Set(key, value)
-		}
-	}
+	c.setHeaders(req, run)
 	// These transport headers are required regardless of the protocol hook.
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")

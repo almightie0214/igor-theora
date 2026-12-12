@@ -20,7 +20,6 @@ import (
 var ErrAllBlocked = errors.New("all provider accounts blocked")
 
 type accounts struct {
-	catalogLocks sync.Map // provider to *sync.Mutex
 	measureLocks sync.Map // [provider, model] to *sync.Mutex
 	measured     sync.Map // [provider, model, account] measured in this process
 	reported     sync.Map // target check failures already written to progress
@@ -162,9 +161,10 @@ func (r *Role) Complete(ctx context.Context, req codex.Request) (result codex.Re
 		return codex.Response{}, err
 	}
 	var tried []codex.Tried
-	var last error
+	var last, blocked error
 	var attempted bool
 	skipped := map[string]bool{}
+	failedProviders := map[string]bool{}
 	// A target its model's list refuses is skipped once, for every account, and shown as an attempt.
 	refused := map[[2]string]bool{}
 	list, err := r.candidates(order, req)
@@ -178,43 +178,68 @@ func (r *Role) Complete(ctx context.Context, req codex.Request) (result codex.Re
 			return codex.Response{Tried: tried}, err
 		}
 		target := [2]string{t.Provider, t.Model}
-		if skipped[f.key] || refused[target] {
+		if failedProviders[t.Provider] || skipped[f.key] || refused[target] {
 			continue
 		}
 		res, err, advance := r.attempt(ctx, req, t, f, skipped, attempted)
+		if errors.Is(err, codex.ErrClientVersion) {
+			failedProviders[t.Provider] = true
+			res = codex.Response{Provider: t.Provider, Model: t.Model}
+			advance = true
+		}
 		attempted = attempted || res.Account != ""
 		if !advance {
 			res.Tried = tried
 			return res, err
 		}
-		if trial, ok := attemptRecord(t, f, res, err); ok {
+		if trial, ok := attemptRecord(res, err); ok {
 			refused[target] = trial.Account == ""
 			tried = append(tried, trial)
 		}
 		last = err
+		if accountBlocked(err) {
+			blocked = err
+		}
 	}
+	return codex.Response{Tried: tried}, exhaustedTargets(ctx, last, blocked)
+}
+
+func accountBlocked(err error) bool {
+	_, quota := errors.AsType[*codex.ErrQuotaReached](err)
+	_, rejected := errors.AsType[*codex.ErrProviderRejected](err)
+	_, credit := errors.AsType[*codex.ErrCreditExhausted](err)
+	return quota || rejected || credit || errors.Is(err, codex.ErrAuthFileInvalid) || errors.Is(err, codex.ErrAccountIDMissing)
+}
+
+// A catalog lookup has already tried the provider's available accounts.
+func (pool *accounts) skipTarget(err error) bool {
+	if _, setting := errors.AsType[*codex.ErrTargetSetting](err); !setting {
+		return accountBlocked(err)
+	}
+	if _, shown := pool.reported.LoadOrStore(err.Error(), true); !shown {
+		fmt.Fprintln(pool.progress, err)
+	}
+	return true
+}
+
+func exhaustedTargets(ctx context.Context, last, blocked error) error {
 	if ctx.Err() != nil {
 		last = ctx.Err()
 	} else if last == nil {
 		last = fmt.Errorf("%w: configured targets have no accounts", codex.ErrNotLoggedIn)
-	} else if !errors.Is(last, codex.ErrNotLoggedIn) {
-		last = fmt.Errorf("%w: %w", ErrAllBlocked, last)
+	} else if blocked != nil {
+		last = fmt.Errorf("%w: %w", ErrAllBlocked, blocked)
 	}
-	return codex.Response{Tried: tried}, last
+	return last
 }
 
 // attemptRecord is what a candidate that did not answer leaves in the attempt list: the
 // account's failure, or, without an account, why its model's list refuses the target.
-func attemptRecord(t config.Target, f accountFile, res codex.Response, err error) (codex.Tried, bool) {
-	_, refused := errors.AsType[*codex.ErrTargetSetting](err)
-	if !refused && res.Account == "" {
+func attemptRecord(res codex.Response, err error) (codex.Tried, bool) {
+	if res.Model == "" {
 		return codex.Tried{}, false
 	}
-	trial := codex.Tried{Provider: t.Provider, Model: t.Model, FailureDetail: codex.DescribeFailure(err).FailureDetail}
-	if refused {
-		return trial, true
-	}
-	trial.Account = f.key
+	trial := codex.Tried{Provider: res.Provider, Model: res.Model, Account: res.Account, FailureDetail: codex.DescribeFailure(err).FailureDetail}
 	if res.Status == "failed" {
 		trial.Usage = &res.Usage
 	}
@@ -230,8 +255,11 @@ func (r *Role) attempt(ctx context.Context, req codex.Request, t config.Target, 
 	if err := req.CheckBuiltin(t.Provider); err != nil {
 		return codex.Response{}, err, false
 	}
-	if err, advance := r.checkTarget(ctx, client, a, t, f); err != nil {
-		return codex.Response{}, err, advance
+	if err := r.checkTarget(ctx, client, a, t, f); err != nil {
+		if r.accounts.skipTarget(err) {
+			return codex.Response{Provider: t.Provider, Model: t.Model}, err, true
+		}
+		return codex.Response{}, err, false
 	}
 	// A catalog refresh can discover that this account's credentials were rejected.
 	client, err = a.available(t, f, r.accounts.http)

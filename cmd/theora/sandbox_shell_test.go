@@ -223,6 +223,6 @@ func TestSRTHostAndOutsideWrite(t *testing.T) {
 func (c *sandboxChat) sandboxRestartForCleanup() {
 	c.t.Helper()
 	c.stop()
-	// Restart before t.Context is canceled. The new console's cleanup stops it before SRT checks grants.
+	// Restart before t.Context is canceled. The new console stops before testdir checks grants.
 	startConsole(c.t, c.home, c.profile, "")
 }

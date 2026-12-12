@@ -10,7 +10,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// SRT serializes the sandbox and task integration tests in this checkout.
+// Linux srt keeps no persistent write grants.
+func checkGrants(*testing.T, []string) {}
+
+// SRT serializes callers sharing the same test directory base.
 func SRT(t *testing.T) {
 	t.Helper()
 	if _, err := exec.LookPath("srt"); err != nil {

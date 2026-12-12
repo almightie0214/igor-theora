@@ -1,7 +1,6 @@
 package codex
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"net/url"
@@ -45,7 +44,7 @@ func loginExchange(config PKCEConfig, code, redirect, verifier, state string) (s
 	return "application/x-www-form-urlencoded", strings.NewReader(form.Encode())
 }
 
-func loginAuth(ctx context.Context, opts LoginOptions, token tokenResponse) (*Auth, error) {
+func loginAuth(opts LoginOptions, token tokenResponse) (*Auth, error) {
 	if token.RefreshToken == "" {
 		return nil, &ErrProviderRejected{Body: "token response has no refresh token"}
 	}
@@ -68,14 +67,10 @@ func loginAuth(ctx context.Context, opts LoginOptions, token tokenResponse) (*Au
 		}
 		account = claims.Auth.AccountID
 	}
-	ua := ""
-	if opts.Config.Provider == "claude" {
-		ua = claudeOAuthUserAgent(ctx, opts.Client)
-	}
 	email := token.Account.Email
 	if opts.Config.Provider == "codex" || opts.Config.Provider == "xai" {
 		email = emailFromJWT(token.IDToken)
 	}
-	return &Auth{Provider: opts.Config.Provider, AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, IDToken: token.IDToken, AccountID: account, Email: email, UserAgent: ua,
+	return &Auth{Provider: opts.Config.Provider, AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, IDToken: token.IDToken, AccountID: account, Email: email,
 		ExpiresAt: time.Now().Add(time.Duration(token.ExpiresIn) * time.Second)}, nil
 }
