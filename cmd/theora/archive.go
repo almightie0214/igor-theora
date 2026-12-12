@@ -220,8 +220,10 @@ func (p archivePaths) restoreFiles(ctx context.Context) error {
 		if err = fileio.Rename(source, dest); err != nil {
 			return err
 		}
-		// Git refuses a Git folder path past MAX_PATH even with long paths, and the
-		// stage lies deeper than the run, so the export is rebuilt where it runs.
+		// Even with long paths, Git for Windows stops at a Git folder it is handed
+		// (--git-dir, GIT_DIR, or clone's own index-pack) past 220 characters
+		// (MAX_PATH-40). The stage lies deeper than the run, so the export is
+		// rebuilt where it runs.
 		if p.isTask() {
 			if err = restoreExport(ctx, dest); err != nil {
 				return err
