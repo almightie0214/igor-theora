@@ -64,7 +64,7 @@ func (g localGit) run(ctx context.Context, dir string, stdin []byte, args ...str
 }
 
 func (g localGit) fetch(ctx context.Context, dir, source, oid string) error {
-	_, err := g.run(ctx, dir, nil, "fetch", "--quiet", "--no-write-fetch-head", "--no-tags", "--no-recurse-submodules", "--", source, oid)
+	_, err := g.run(ctx, dir, nil, "fetch", "--quiet", gitops.UploadPack(g.exe), "--no-write-fetch-head", "--no-tags", "--no-recurse-submodules", "--", source, oid)
 	return err
 }
 

@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/taskloop"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -21,7 +22,7 @@ import (
 func TestConsoleOpenArchive(t *testing.T) {
 	t.Parallel()
 	t.Run("resume after reopening", checkArchivedResume)
-	j := consoleNewJob(t)
+	j := deepHomeJob(t)
 	j.finish()
 	model := testdir.ModelServer(t, func(*http.Request, codex.Request) (codex.Response, error) { return testdir.Text("Edition ready."), nil })
 	c := startConsole(t, j.home, j.profile, model)
@@ -79,7 +80,7 @@ func TestConsoleOpenArchive(t *testing.T) {
 	}
 }
 func checkArchivedResume(t *testing.T) {
-	j := consoleNewJob(t)
+	j := deepHomeJob(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	j.onPlan = func(context.Context) error { cancel(); return context.Canceled }
@@ -95,6 +96,29 @@ func checkArchivedResume(t *testing.T) {
 	if !bytes.Contains(c.call("GET", path, nil, 200), []byte(`"end_reason":"passed"`)) {
 		t.Fatal("reopened Task did not land")
 	}
+}
+
+// deepHomeJob places the Theora home so that the Task's run folder is about
+// 205 characters long wherever the checkout lies, unless it is deeper already.
+// Reopening then rebuilds Git folders past Git for Windows' 220-character limit
+// for a Git folder it is handed and reads loose objects past MAX_PATH.
+func deepHomeJob(t *testing.T) *consoleJob {
+	t.Helper()
+	home, profile := testdir.Home(t)
+	repo := projectRepo(t)
+	key, err := taskloop.ProjectKey(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := filepath.Join(home, "projects", key, "runs", "T-1-20060102T150405.000000000Z")
+	if pad := 205 - len(run); pad > 1 {
+		home = filepath.Join(home, strings.Repeat("h", pad-1))
+		if _, err = taskloop.PrepareHome(home); err != nil {
+			t.Fatal(err)
+		}
+	}
+	configureModel(t, home, profile)
+	return consoleAddJob(t, home, profile, repo)
 }
 
 func oneArchivePath(t *testing.T, parts ...string) string {
