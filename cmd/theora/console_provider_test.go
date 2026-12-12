@@ -15,47 +15,6 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-// Behavior H8: an unchanged rejected account keeps its reason and the next account serves requests.
-func TestSRTConsoleProviderStop(t *testing.T) {
-	testdir.SRT(t)
-	j := consoleNewJob(t)
-	const body = "credentials expired"
-	err := runTaskCLI(t, j.home, j.profile, j.id, func(*http.Request, codex.Request) (codex.Response, error) {
-		return codex.Response{}, &testdir.HTTPError{Status: http.StatusUnauthorized, Body: body}
-	})
-	if err == nil {
-		t.Fatal("Task continued after its only account was rejected")
-	}
-	c := startConsole(t, j.home, j.profile, "")
-	checkRejection(t, j, c, body)
-	testdir.Write(t, filepath.Join(j.profile, ".theora", "secrets", "codex-auth-2.json"), `{"provider":"codex","api_key":"second-key"}`)
-	next := consoleAddJob(t, j.home, j.profile, j.repo)
-	var used atomic.Bool
-	answer := next.answer()
-	if err := runTaskCLI(t, j.home, j.profile, next.id, func(r *http.Request, req codex.Request) (codex.Response, error) {
-		if r.Header.Get("Authorization") != "Bearer second-key" {
-			t.Error("called the rejected account")
-		}
-		used.Store(true)
-		return answer(r, req)
-	}); err != nil || !used.Load() {
-		t.Fatalf("next account: used %v, error %v", used.Load(), err)
-	}
-	var d struct {
-		Decisions []struct {
-			Kind, Reason string
-			Raw          string `json:"provider_detail"`
-		}
-	}
-	c.get("/api/tasks/"+j.id, &d)
-	for _, choice := range d.Decisions {
-		if choice.Kind == "stop" && strings.Contains(choice.Reason, "다시 로그인") && choice.Raw == body {
-			return
-		}
-	}
-	t.Fatalf("missing stop explanation: %+v", d.Decisions)
-}
-
 func checkRejection(t *testing.T, j *consoleJob, c *testConsole, reason string) {
 	t.Helper()
 	var result struct {
@@ -92,7 +51,9 @@ func checkRejection(t *testing.T, j *consoleJob, c *testConsole, reason string) 
 	t.Fatal("missing account")
 }
 
-// Behavior H7: replacing the rejected key lets the account complete a Task and removes its saved rejection.
+// Behaviors H7 and H8: a rejected account keeps its reason while it is unchanged, the
+// next account serves requests, and replacing the rejected key lets that account
+// complete a Task and removes its saved rejection.
 func TestSRTConsoleProviderNewCredential(t *testing.T) {
 	testdir.SRT(t)
 	j := consoleNewJob(t)
@@ -100,24 +61,42 @@ func TestSRTConsoleProviderNewCredential(t *testing.T) {
 	if err := runTaskCLI(t, j.home, j.profile, j.id, func(*http.Request, codex.Request) (codex.Response, error) {
 		return codex.Response{}, &testdir.HTTPError{Status: 401, Body: reason}
 	}); err == nil {
-		t.Fatal("expected rejection")
+		t.Fatal("Task continued after its only account was rejected")
 	}
 	c := startConsole(t, j.home, j.profile, "")
 	checkRejection(t, j, c, reason)
+	type decision struct {
+		Kind, Reason string
+		Raw          string `json:"provider_detail"`
+	}
+	var d struct{ Decisions []decision }
+	c.get("/api/tasks/"+j.id, &d)
+	if !slices.ContainsFunc(d.Decisions, func(choice decision) bool {
+		return choice.Kind == "stop" && strings.Contains(choice.Reason, "다시 로그인") && choice.Raw == reason
+	}) {
+		t.Fatalf("missing stop explanation: %+v", d.Decisions)
+	}
+	runWith := func(key string) {
+		t.Helper()
+		next := consoleAddJob(t, j.home, j.profile, j.repo)
+		var used atomic.Bool
+		answer := next.answer()
+		if err := runTaskCLI(t, j.home, j.profile, next.id, func(r *http.Request, req codex.Request) (codex.Response, error) {
+			if r.Header.Get("Authorization") != "Bearer "+key {
+				t.Errorf("Task used %q, want %s", r.Header.Get("Authorization"), key)
+			}
+			used.Store(true)
+			return answer(r, req)
+		}); err != nil || !used.Load() {
+			t.Fatalf("%s: used %v, error %v", key, used.Load(), err)
+		}
+	}
+	testdir.Write(t, filepath.Join(j.profile, ".theora", "secrets", "codex-auth-2.json"), `{"provider":"codex","api_key":"second-key"}`)
+	runWith("second-key")
+	checkRejection(t, j, c, reason)
 	path := filepath.Join(j.profile, ".theora", "secrets", "codex-auth.json")
 	testdir.Write(t, path, `{"provider":"codex","api_key":"updated-key"}`)
-	next := consoleAddJob(t, j.home, j.profile, j.repo)
-	var used atomic.Bool
-	answer := next.answer()
-	if err := runTaskCLI(t, j.home, j.profile, next.id, func(r *http.Request, req codex.Request) (codex.Response, error) {
-		if r.Header.Get("Authorization") != "Bearer updated-key" {
-			t.Error("did not use updated key")
-		}
-		used.Store(true)
-		return answer(r, req)
-	}); err != nil || !used.Load() {
-		t.Fatalf("updated key: used %v, error %v", used.Load(), err)
-	}
+	runWith("updated-key")
 	// Returning to the original revision exposes any rejection that was merely hidden.
 	testdir.Write(t, path, `{"provider":"codex","api_key":"fixture"}`)
 	checkRejection(t, j, c, "")

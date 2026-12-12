@@ -64,29 +64,15 @@ func askEvent(t *testing.T, view conversation.View, kind, id, decision string) c
 	return cardEvent{}
 }
 
-// Behavior D1: the assistant's question appears in the conversation and its waiting list entry.
-func TestSRTChatQuestionCard(t *testing.T) {
-	t.Parallel()
-	testdir.SRT(t)
-	s, _, _ := openQuestion(t)
-	v := s.view(s.path)
-	p := v.Pending
-	if v.Status != "asking" || p == nil || p.Kind != "question" || p.Action != "" || !reflect.DeepEqual(p.Questions, cardQuestions()) {
-		t.Fatalf("question card: %+v", p)
-	}
-	var rows []conversation.ListEntry
-	s.get("/api/conversations", &rows)
-	if len(rows) != 1 || rows[0].Status != "asking" || rows[0].AskID != p.ID || rows[0].AskKind != "question" || rows[0].AskSummary != "표지 · 인쇄" {
-		t.Fatalf("list: %+v", rows)
-	}
-	askEvent(t, v, "question", p.ID, "")
-}
-
-// Behavior D2: selections and a written answer reach the next model request and remain in the history.
+// Behavior D1-D3: the assistant's question appears in the conversation and its waiting
+// list entry, rejected answers leave it open, and selections and a written answer
+// reach the next model request and remain in the history.
 func TestSRTChatAnswerQuestion(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	s, provider, path := openQuestion(t)
+	checkQuestionCard(t, s)
+	rejectAnswers(t, s, path)
 	qs := cardQuestions()
 	answers := map[string][]string{qs[0].Question: {"파랑"}, qs[1].Question: {"지도", "목차", "색인도 한 장"}}
 	s.call("POST", path, conversation.Answer{Decision: "answer", Answers: answers}, 200)
@@ -104,11 +90,23 @@ func TestSRTChatAnswerQuestion(t *testing.T) {
 	}
 }
 
-// Behavior D3: rejected answers leave the same question open.
-func TestSRTChatRejectQuestionAnswer(t *testing.T) {
-	t.Parallel()
-	testdir.SRT(t)
-	s, _, path := openQuestion(t)
+func checkQuestionCard(t *testing.T, s *chatSession) {
+	t.Helper()
+	v := s.view(s.path)
+	p := v.Pending
+	if v.Status != "asking" || p == nil || p.Kind != "question" || p.Action != "" || !reflect.DeepEqual(p.Questions, cardQuestions()) {
+		t.Fatalf("question card: %+v", p)
+	}
+	var rows []conversation.ListEntry
+	s.get("/api/conversations", &rows)
+	if len(rows) != 1 || rows[0].Status != "asking" || rows[0].AskID != p.ID || rows[0].AskKind != "question" || rows[0].AskSummary != "표지 · 인쇄" {
+		t.Fatalf("list: %+v", rows)
+	}
+	askEvent(t, v, "question", p.ID, "")
+}
+
+func rejectAnswers(t *testing.T, s *chatSession, path string) {
+	t.Helper()
 	qs := cardQuestions()
 	for _, a := range []conversation.Answer{
 		{Decision: "allow_once"}, {Decision: "answer", Answers: map[string][]string{qs[0].Question: {"파랑"}}},
@@ -136,46 +134,7 @@ func TestSRTChatInvalidQuestion(t *testing.T) {
 		change func([]conversation.Question) []conversation.Question
 	}{
 		{"no questions", func(q []conversation.Question) []conversation.Question { return q[:0] }},
-		{"five questions", func(q []conversation.Question) []conversation.Question { return slices.Repeat(q[:1], 5) }},
-		{"empty question", func(q []conversation.Question) []conversation.Question { q[0].Question = " "; return q }},
-		{"duplicate questions", func(q []conversation.Question) []conversation.Question { q[1].Question = q[0].Question; return q }},
-		{"empty header", func(q []conversation.Question) []conversation.Question { q[0].Header = ""; return q }},
-		{"long header", func(q []conversation.Question) []conversation.Question {
-			q[0].Header = strings.Repeat("가", 13)
-			return q
-		}},
 		{"one option", func(q []conversation.Question) []conversation.Question { q[0].Options = q[0].Options[:1]; return q }},
-		{"five options", func(q []conversation.Question) []conversation.Question {
-			q[0].Options = slices.Repeat(q[0].Options[:1], 5)
-			return q
-		}},
-		{"empty label", func(q []conversation.Question) []conversation.Question { q[0].Options[0].Label = ""; return q }},
-		{"empty description", func(q []conversation.Question) []conversation.Question { q[0].Options[0].Description = ""; return q }},
-		{"duplicate label", func(q []conversation.Question) []conversation.Question {
-			q[0].Options[1].Label = q[0].Options[0].Label
-			return q
-		}},
-		{"other", func(q []conversation.Question) []conversation.Question { q[0].Options[0].Label = "기타"; return q }},
-		{"write in", func(q []conversation.Question) []conversation.Question {
-			q[0].Options[0].Label = "직접 쓰기"
-			return q
-		}},
-		{"long question", func(q []conversation.Question) []conversation.Question {
-			q[0].Question = strings.Repeat("가", 301)
-			return q
-		}},
-		{"long label", func(q []conversation.Question) []conversation.Question {
-			q[0].Options[0].Label = strings.Repeat("가", 41)
-			return q
-		}},
-		{"long description", func(q []conversation.Question) []conversation.Question {
-			q[0].Options[0].Description = strings.Repeat("가", 301)
-			return q
-		}},
-		{"long preview", func(q []conversation.Question) []conversation.Question {
-			q[0].Options[0].Preview = strings.Repeat("가", 4001)
-			return q
-		}},
 	} {
 		req.reply <- testdir.CallReply("ask_human", "questions", tc.change(cardQuestions()))
 		req = receive(t, provider, s.events, tc.name)

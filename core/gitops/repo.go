@@ -38,6 +38,18 @@ func CommandError(args []string, err error, stderr []byte) error {
 // deeper than the project holds them. Linux Git ignores the setting.
 const LongPaths = "core.longpaths=true"
 
+// UploadPack is the fetch option for a local source. Git starts the source's
+// upload-pack without this command's -c settings, so it needs its own long
+// paths to read the source's refs and objects past MAX_PATH. exe is the Git
+// that serves; config adds more settings for it.
+func UploadPack(exe string, config ...string) string {
+	opt := "--upload-pack='" + strings.ReplaceAll(exe, "'", `'\''`) + "' -c " + LongPaths
+	for _, c := range config {
+		opt += " -c " + c
+	}
+	return opt + " upload-pack"
+}
+
 // EmptyTree names the empty tree in the object format of oid.
 func EmptyTree(oid string) string {
 	if len(oid) == 64 {

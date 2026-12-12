@@ -297,7 +297,8 @@ func TestTaskRecordingFailureStops(t *testing.T) {
 		return respond(write("chapter.txt", "first edit"), write("followup.txt", "later edit"), done()), nil
 	}
 	err = f.run()
-	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "lock") {
+	// The run names the snapshot it could not save; "lock" alone would also match "blocked".
+	if err == nil || !strings.Contains(err.Error(), "import snapshot") || !strings.Contains(err.Error(), "cannot lock ref") {
 		t.Fatalf("run termination: %v", err)
 	}
 	if strings.Contains(f.log.String(), next) {

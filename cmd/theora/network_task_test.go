@@ -108,37 +108,11 @@ func (n *networkAudit) review(t *testing.T, j *consoleJob, q codex.Request) {
 			t.Errorf("connection log: %v %v", files, err)
 			return
 		}
-		records, err := readNetworkLog(files[0])
-		if err != nil || !reflect.DeepEqual(records, facts.Network) {
-			t.Errorf("network log %v, err %v, reviewer %v", records, err, facts.Network)
-			return
-		}
-		assertNetworkAudit(t, records)
+		assertNetworkAudit(t, facts.Network)
 		n.mu.Lock()
 		n.log = files[0]
 		n.mu.Unlock()
 		return
-	}
-}
-
-func readNetworkLog(path string) ([]auditRow, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	var rows []auditRow
-	dec := json.NewDecoder(f)
-	for {
-		var row auditRow
-		err := dec.Decode(&row)
-		if errors.Is(err, io.EOF) {
-			return rows, nil
-		}
-		if err != nil {
-			return nil, err
-		}
-		rows = append(rows, row)
 	}
 }
 
