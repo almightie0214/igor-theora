@@ -13,7 +13,8 @@ import (
 
 func (s *Store) LoadModels(ctx context.Context, provider string) (map[string]codex.Model, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT model, coalesce(context_window,0), coalesce(provider_window,0),
- configured_window IS NOT NULL, listed=0, coalesce(efforts,'null'), coalesce(service_tiers,'null') FROM provider_models WHERE provider=?`, provider)
+ configured_window IS NOT NULL, listed=0, coalesce(efforts,'null'), coalesce(service_tiers,'null'), coalesce(measured_efforts,'null')
+ FROM provider_models WHERE provider=?`, provider)
 	if err != nil {
 		return nil, err
 	}
@@ -22,8 +23,8 @@ func (s *Store) LoadModels(ctx context.Context, provider string) (map[string]cod
 	for rows.Next() {
 		var name string
 		var info codex.Model
-		var efforts, tiers []byte
-		if err := rows.Scan(&name, &info.Window, &info.ProviderWindow, &info.Configured, &info.ManualOnly, &efforts, &tiers); err != nil {
+		var efforts, tiers, measured []byte
+		if err := rows.Scan(&name, &info.Window, &info.ProviderWindow, &info.Configured, &info.ManualOnly, &efforts, &tiers, &measured); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(efforts, &info.Efforts); err != nil {
@@ -31,6 +32,17 @@ func (s *Store) LoadModels(ctx context.Context, provider string) (map[string]cod
 		}
 		if err := json.Unmarshal(tiers, &info.ServiceTiers); err != nil {
 			return nil, err
+		}
+		if err := json.Unmarshal(measured, &info.MeasuredEfforts); err != nil {
+			return nil, err
+		}
+		if info.Efforts == nil && info.MeasuredEfforts != nil {
+			info.Efforts = []string{}
+			for _, m := range info.MeasuredEfforts {
+				if m.Supported {
+					info.Efforts = append(info.Efforts, m.Effort)
+				}
+			}
 		}
 		models[name] = info
 	}
@@ -52,6 +64,13 @@ func (s *Store) SaveModels(ctx context.Context, id string, catalog map[string]co
 		return err
 	}
 	defer tx.Rollback()
+	// Measurements outlive a refresh while the catalog still reports no efforts for the model.
+	type measurement struct{ model, efforts string }
+	kept, err := readRows(tx, "SELECT model, measured_efforts FROM provider_models WHERE provider=? AND measured_efforts IS NOT NULL",
+		func(r *sql.Rows, m *measurement) error { return r.Scan(&m.model, &m.efforts) }, id)
+	if err != nil {
+		return err
+	}
 	if catalog != nil {
 		if _, err := tx.ExecContext(ctx, "INSERT INTO provider_model_queries(provider) VALUES (?) ON CONFLICT(provider) DO NOTHING", id); err != nil {
 			return err
@@ -69,7 +88,23 @@ VALUES (?,?,1,nullif(?,0),nullif(?,'null'),nullif(?,'null'))`, id, model, info.P
 	if err := s.applyModelWindows(ctx, tx, []string{id}); err != nil {
 		return err
 	}
+	for _, m := range kept {
+		if _, err := tx.ExecContext(ctx, "UPDATE provider_models SET measured_efforts=? WHERE provider=? AND model=? AND efforts IS NULL", m.efforts, id, m.model); err != nil {
+			return err
+		}
+	}
 	return s.commit(tx)
+}
+
+// SaveMeasuredEfforts records measured levels for a model whose catalog reports no efforts.
+// A row the catalog or settings no longer hold has no reader, so it is not created.
+func (s *Store) SaveMeasuredEfforts(ctx context.Context, id, model string, measured []codex.MeasuredEffort) error {
+	encoded, err := json.Marshal(measured)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, "UPDATE provider_models SET measured_efforts=? WHERE provider=? AND model=? AND efforts IS NULL", string(encoded), id, model)
+	return err
 }
 
 // Role settings are the source of overrides. Read them inside the write transaction

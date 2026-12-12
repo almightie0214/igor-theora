@@ -254,6 +254,7 @@ CREATE TABLE IF NOT EXISTS provider_models (
     context_window INTEGER GENERATED ALWAYS AS (coalesce(configured_window,provider_window)) STORED,
     efforts TEXT,
     service_tiers TEXT,
+    measured_efforts TEXT,
     PRIMARY KEY (provider, model)
 );
 

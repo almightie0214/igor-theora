@@ -57,6 +57,11 @@ func ModelHandler(t *testing.T, answer Answer) http.HandlerFunc {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+		// Like a provider without an effort catalog, accept every measured level.
+		if req.Instructions == codex.ProbeInstructions {
+			WriteModelResponse(t, w, Text("OK"))
+			return
+		}
 		res, err := answer(r, req)
 		if e, ok := err.(*HTTPError); ok {
 			for k, v := range e.Header {

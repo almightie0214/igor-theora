@@ -21,6 +21,7 @@ var ErrAllBlocked = errors.New("all provider accounts blocked")
 
 type accounts struct {
 	catalogLocks sync.Map // provider to *sync.Mutex
+	measureLocks sync.Map // [provider, model] to *sync.Mutex
 	states       StateStore
 	progress     io.Writer
 	dir          string
@@ -209,13 +210,8 @@ func (r *Role) attempt(ctx context.Context, req codex.Request, t config.Target, 
 	if err := req.CheckBuiltin(t.Provider); err != nil {
 		return codex.Response{}, err, false
 	}
-	_, info, err := r.modelInfo(ctx, t.Provider, t.Model, false)
-	if err != nil {
-		return codex.Response{}, err, false
-	}
-	// Only this target is unusable; the role may continue with its next target.
-	if err := checkModel(t, r.name, info); err != nil {
-		return codex.Response{}, err, true
+	if err, advance := r.checkTarget(ctx, client, a, t, f); err != nil {
+		return codex.Response{}, err, advance
 	}
 	// A catalog refresh can discover that this account's credentials were rejected.
 	client, err = a.available(t, f, r.accounts.http)
