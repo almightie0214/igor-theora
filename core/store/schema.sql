@@ -254,7 +254,14 @@ CREATE TABLE IF NOT EXISTS provider_models (
     context_window INTEGER GENERATED ALWAYS AS (coalesce(configured_window,provider_window)) STORED,
     efforts TEXT,
     service_tiers TEXT,
-    measured_efforts TEXT,
+    PRIMARY KEY (provider, model)
+);
+
+-- Effort levels measured for a model whose catalog reports none. Not tied to an account, so logout keeps it.
+CREATE TABLE IF NOT EXISTS measured_efforts (
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    results TEXT NOT NULL,
     PRIMARY KEY (provider, model)
 );
 

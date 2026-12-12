@@ -13,8 +13,8 @@ import (
 
 func (s *Store) LoadModels(ctx context.Context, provider string) (map[string]codex.Model, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT model, coalesce(context_window,0), coalesce(provider_window,0),
- configured_window IS NOT NULL, listed=0, coalesce(efforts,'null'), coalesce(service_tiers,'null'), coalesce(measured_efforts,'null')
- FROM provider_models WHERE provider=?`, provider)
+ configured_window IS NOT NULL, listed=0, coalesce(efforts,'null'), coalesce(service_tiers,'null'), coalesce(CASE WHEN efforts IS NULL THEN results END,'null')
+ FROM provider_models LEFT JOIN measured_efforts USING(provider,model) WHERE provider=?`, provider)
 	if err != nil {
 		return nil, err
 	}
@@ -64,13 +64,6 @@ func (s *Store) SaveModels(ctx context.Context, id string, catalog map[string]co
 		return err
 	}
 	defer tx.Rollback()
-	// Measurements outlive a refresh while the catalog still reports no efforts for the model.
-	type measurement struct{ model, efforts string }
-	kept, err := readRows(tx, "SELECT model, measured_efforts FROM provider_models WHERE provider=? AND measured_efforts IS NOT NULL",
-		func(r *sql.Rows, m *measurement) error { return r.Scan(&m.model, &m.efforts) }, id)
-	if err != nil {
-		return err
-	}
 	if catalog != nil {
 		if _, err := tx.ExecContext(ctx, "INSERT INTO provider_model_queries(provider) VALUES (?) ON CONFLICT(provider) DO NOTHING", id); err != nil {
 			return err
@@ -88,8 +81,10 @@ VALUES (?,?,1,nullif(?,0),nullif(?,'null'),nullif(?,'null'))`, id, model, info.P
 	if err := s.applyModelWindows(ctx, tx, []string{id}); err != nil {
 		return err
 	}
-	for _, m := range kept {
-		if _, err := tx.ExecContext(ctx, "UPDATE provider_models SET measured_efforts=? WHERE provider=? AND model=? AND efforts IS NULL", m.efforts, id, m.model); err != nil {
+	if catalog != nil {
+		// A measurement has no reader once the catalog drops the model or reports its efforts.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM measured_efforts WHERE provider=? AND model NOT IN
+ (SELECT model FROM provider_models WHERE provider=? AND efforts IS NULL)`, id, id); err != nil {
 			return err
 		}
 	}
@@ -97,13 +92,15 @@ VALUES (?,?,1,nullif(?,0),nullif(?,'null'),nullif(?,'null'))`, id, model, info.P
 }
 
 // SaveMeasuredEfforts records measured levels for a model whose catalog reports no efforts.
-// A row the catalog or settings no longer hold has no reader, so it is not created.
+// A model the table does not hold has no reader, so nothing is saved for it.
 func (s *Store) SaveMeasuredEfforts(ctx context.Context, id, model string, measured []codex.MeasuredEffort) error {
 	encoded, err := json.Marshal(measured)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, "UPDATE provider_models SET measured_efforts=? WHERE provider=? AND model=? AND efforts IS NULL", string(encoded), id, model)
+	_, err = s.db.ExecContext(ctx, `INSERT INTO measured_efforts(provider,model,results)
+ SELECT provider, model, ? FROM provider_models WHERE provider=? AND model=? AND efforts IS NULL
+ ON CONFLICT(provider,model) DO UPDATE SET results=excluded.results`, string(encoded), id, model)
 	return err
 }
 
