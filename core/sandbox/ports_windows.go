@@ -1,10 +1,11 @@
 package sandbox
 
 import (
+	"errors"
 	"fmt"
-	"net"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -12,10 +13,14 @@ import (
 
 // Start passes network.allowLocalBinding, which srt accepts only from an
 // srt-win installed with --allow-loopback, so the sandbox reaches every
-// loopback port and the srt proxy may listen on any of them. Windows refuses
-// binds on excluded ports, and Hyper-V/WinNAT re-reserves 100-port blocks
-// inside the dynamic port range at every boot or WSL start, so each Start
-// picks ports that are free right now, outside the dynamic range if it can.
+// loopback port and the srt proxy may listen on any of them. srt binds its two
+// proxy listeners to the lowest ports of the range it is given that are free,
+// skipping ports in use, but it stops at a port Windows excludes (listen
+// EACCES); Hyper-V/WinNAT re-reserves 100-port blocks inside the dynamic port
+// range at every boot or WSL start. So each Start hands srt a block of
+// proxyPorts ports that Windows does not exclude, read from netsh. Nothing is
+// bound to find it: a trial bind would take a port another srt session of this
+// or another process is binding at that moment.
 const proxyPorts = 64 // srt allows high-low <= 64; each session uses two
 
 var dynamicPorts = sync.OnceValues(func() ([2]int, error) {
@@ -30,51 +35,72 @@ var dynamicPorts = sync.OnceValues(func() ([2]int, error) {
 	return [2]int{start, start + count - 1}, nil
 })
 
-// pickProxyPorts returns the highest run of proxyPorts loopback ports that
-// bind right now: below the dynamic range, then above it, then inside it.
-func pickProxyPorts() (int, int, error) {
+// excludedPorts reads the TCP port ranges Windows refuses to bind right now.
+func excludedPorts() ([][2]int, error) {
+	out, err := exec.Command("netsh", "int", "ipv4", "show", "excludedportrange", "protocol=tcp").Output()
+	// The text is localized; its only numbers are the start and end of each range.
+	nums := regexp.MustCompile(`\d+`).FindAllString(string(out), -1)
+	if err != nil || len(nums)%2 != 0 {
+		return nil, fmt.Errorf("Windows 제외 포트 범위를 읽지 못함 (netsh int ipv4 show excludedportrange protocol=tcp): %v %s", err, strings.TrimSpace(string(out)))
+	}
+	var ranges [][2]int
+	for i := 0; i < len(nums); i += 2 {
+		start, _ := strconv.Atoi(nums[i])
+		end, _ := strconv.Atoi(nums[i+1])
+		ranges = append(ranges, [2]int{start, end})
+	}
+	return ranges, nil
+}
+
+// pickProxyPorts returns the highest block of proxyPorts ports that Windows does
+// not exclude and that is not in full: below the dynamic range, then above it,
+// then inside it.
+func pickProxyPorts(full map[int]bool) (int, int, error) {
 	dynamic, err := dynamicPorts()
 	if err != nil {
 		return 0, 0, err
 	}
+	excluded, err := excludedPorts()
+	if err != nil {
+		return 0, 0, err
+	}
 	for _, span := range [][2]int{{1024, dynamic[0] - 1}, {dynamic[1] + 1, 65535}, dynamic} {
-		run := 0
-		for port := span[1]; port >= span[0]; port-- {
-			l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
-			if err != nil {
-				run = 0
-				continue
-			}
-			l.Close()
-			if run++; run == proxyPorts {
-				return port, port + proxyPorts - 1, nil
+		for low := (span[1]+1)/proxyPorts*proxyPorts - proxyPorts; low >= span[0]; low -= proxyPorts {
+			high := low + proxyPorts - 1
+			if !full[low] && !slices.ContainsFunc(excluded, func(r [2]int) bool { return r[0] <= high && low <= r[1] }) {
+				return low, high, nil
 			}
 		}
 	}
-	return 0, 0, fmt.Errorf("srt 프록시에 쓸 빈 루프백 포트 %d개 연속 구간이 없음", proxyPorts)
+	return 0, 0, fmt.Errorf("srt 프록시에 쓸 루프백 포트 %d개 구간이 남지 않음 (모두 제외되었거나 사용 중)", proxyPorts)
 }
 
-// proxyPortClash reports srt failing to bind its proxy, as srt words it.
-func proxyPortClash(err error) bool {
-	text := err.Error()
-	return strings.Contains(text, "No free port in range") || strings.Contains(text, "listen EACCES") || strings.Contains(text, "listen EADDRINUSE")
-}
-
-// startWithPorts hands srt ports that were free a moment ago. If another
-// program took them before srt bound, it picks again while the pick changes.
+// startWithPorts hands srt a block. A block whose free ports run out (other
+// srt sessions or programs listen on the rest) is left for the next one. A
+// port excluded after netsh was read makes the exclusions be read again; the
+// same block failing twice ends the start.
 func startWithPorts(start func(low, high int) (*Worker, error)) (*Worker, error) {
-	tried, clash := 0, error(nil)
+	full, tried, clash := map[int]bool{}, 0, error(nil)
 	for {
-		low, high, err := pickProxyPorts()
+		low, high, err := pickProxyPorts(full)
 		if err != nil {
-			return nil, err
+			return nil, errors.Join(err, clash)
 		}
 		if low == tried {
-			return nil, fmt.Errorf("srt 프록시 포트 %d-%d가 비어 있는데 srt가 포트를 잡지 못함: %w", low, high, clash)
+			return nil, fmt.Errorf("srt가 프록시 포트 %d-%d를 잡지 못함: %w", low, high, clash)
 		}
 		w, err := start(low, high)
-		if err == nil || !proxyPortClash(err) {
-			return w, err
+		text := ""
+		if err != nil {
+			text = err.Error()
+		}
+		switch {
+		case err == nil:
+			return w, nil
+		case strings.Contains(text, "No free port in range") || strings.Contains(text, "listen EADDRINUSE"):
+			full[low] = true
+		case !strings.Contains(text, "listen EACCES"):
+			return nil, err
 		}
 		tried, clash = low, err
 	}

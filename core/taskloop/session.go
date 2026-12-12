@@ -113,12 +113,12 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 		}
 	}
 	if s.Role == "implementer" && piece != "" {
+		// Work that cannot be saved stops the whole run, not only this piece.
 		s.AfterTool = func(call, _ codex.Item) error {
 			id, err := r.store.Snapshot(ctx)
-			if err != nil {
-				return err
+			if err == nil {
+				err = r.event(piece, s.Role, "snapshot", call.CallID+" "+id, s.Transcript)
 			}
-			err = r.event(piece, s.Role, "snapshot", call.CallID+" "+id, s.Transcript)
 			if err != nil {
 				r.abort(err)
 			}
