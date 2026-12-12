@@ -39,9 +39,15 @@ func target(call codex.Item, p *Pending) (string, string, error) {
 		return "read", cmp.Or(a.Path, "."), nil
 	case "write", "edit":
 		return "write", a.Path, nil
-	case "shell", "terminal_run":
-		return "shell", a.Command, shellAsk(call.Name, a.Dir, a.Host, a.Env, p)
-	case "shell_output", "shell_stop", "recall", "ask_human", "show_visual", "canvas_remove", "terminal_read":
+	case "shell":
+		p.Dir, p.Host = a.Dir, a.Host
+		if a.Env != nil {
+			if err := json.Unmarshal(a.Env, &p.Env); err != nil {
+				return "", "", err
+			}
+		}
+		return "shell", a.Command, nil
+	case "shell_output", "shell_stop", "recall", "ask_human", "show_visual", "canvas_remove":
 		return "", "", nil
 	case "canvas_put":
 		if a.Path == "" {
@@ -60,17 +66,6 @@ func target(call codex.Item, p *Pending) (string, string, error) {
 	}
 	return "theora", call.Name, nil
 }
-
-// shellAsk fills a shell call's ask. The person's terminal runs outside the sandbox,
-// so a terminal command is judged as a host shell; terminalAsk gives its folder.
-func shellAsk(tool, dir string, host bool, env json.RawMessage, p *Pending) error {
-	p.Dir, p.Host = dir, host || tool == "terminal_run"
-	if env == nil {
-		return nil
-	}
-	return json.Unmarshal(env, &p.Env)
-}
-
 func (l *live) permit(ctx context.Context, call codex.Item, read func(string) (string, bool)) (string, error) {
 	p := Pending{ID: rand.Text(), Tool: call.Name, arguments: call.Arguments}
 	l.exec.selected = nil
@@ -84,12 +79,7 @@ func (l *live) permit(ctx context.Context, call codex.Item, read func(string) (s
 		return "", nil
 	}
 	p.Action, p.Target = action, t
-	if call.Name == "terminal_run" {
-		if err := l.terminalAsk(&p, call.Arguments); err != nil {
-			return "error: " + err.Error(), nil
-		}
-	}
-	if call.Name == "shell" {
+	if action == "shell" {
 		p.Dir = shellDirectory(l.c.Repo, p.Dir)
 		if read != nil {
 			out, err := readShell(t, sandbox.ShellName, p.Dir, func(path string) (string, bool, error) {
@@ -123,7 +113,7 @@ var askTools = map[string]string{
 	"network": "네트워크", "web_read": "웹 읽기", "web_search": "웹 검색", "mcp": "MCP",
 	"task_add": "Task 등록", "task_run": "Task 다시 실행", "task_stop": "Task 멈춤", "task_status": "Task 상태 보기",
 	"task_record": "Task 기록 읽기", "tell": "Task에 말 전하기", "todo": "할 일 목록 바꾸기",
-	"canvas_put": "캔버스에 넣을 파일 읽기", "terminal_run": "터미널에 명령 입력",
+	"canvas_put": "캔버스에 넣을 파일 읽기",
 }
 
 // askLabels name the harness tools' arguments on a permission card, in the
@@ -132,7 +122,7 @@ var askLabels = []struct{ key, label string }{
 	{"path", "경로"}, {"url", "주소"}, {"query", "검색어"}, {"question", "질문"},
 	{"pattern", "찾을 정규식"}, {"glob", "파일 범위"}, {"reason", "이유"}, {"text", "전할 말"},
 	{"old", "바꿀 부분"}, {"new", "바꿀 내용"}, {"content", "내용"}, {"items", "할 일"},
-	{"name", "캔버스 화면 이름"}, {"tab", "터미널 탭"}, {"command", "명령"},
+	{"name", "캔버스 화면 이름"},
 }
 
 // describe fills a permission ask's Name, which its card, record, conversation
@@ -160,9 +150,8 @@ func (l *live) describe(p *Pending) {
 	default:
 		p.Name = name + " " + short(p.Target)
 	}
-	// A shell card shows its command and its own fields, not the arguments. A terminal
-	// command also names its tab.
-	if p.arguments == "" || p.Tool == "shell" {
+	// A shell card shows its command and its own fields, not the arguments.
+	if p.arguments == "" || p.Action == "shell" {
 		return
 	}
 	if argsErr != nil {

@@ -2,17 +2,15 @@ package sandbox
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"sync"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
 
 type terminalSys struct {
-	// mu keeps Resize and State off handles the shell's end or Close has closed: they are 0 then.
+	// mu keeps Resize off the console once the shell's end closed it: it is 0 then.
 	mu           sync.Mutex
 	console, job windows.Handle
 	in, out      *os.File
@@ -92,31 +90,8 @@ func (t *Terminal) Resize(cols, rows int) error {
 	return windows.ResizePseudoConsole(t.console, size(cols, rows))
 }
 
-// State returns "" for the shell's folder, which Windows does not tell another process, when
-// the shell runs alone. A process the shell started may run in front or behind; which one
-// the job does not say, so any of them makes the terminal busy.
-func (t *Terminal) State() (string, error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.job == 0 {
-		return "", errors.New("셸이 끝남")
-	}
-	var a accounting
-	if err := windows.QueryInformationJobObject(t.job, windows.JobObjectBasicAndIoAccountingInformation, uintptr(unsafe.Pointer(&a)), uint32(unsafe.Sizeof(a)), nil); err != nil {
-		return "", err
-	}
-	if a.active > 1 {
-		return "", fmt.Errorf("%w: 셸이 띄운 프로세스 %d개 (앞에서 도는지 뒤에서 도는지 가릴 수 없어 입력하지 않음)", ErrTerminalBusy, a.active-1)
-	}
-	return "", nil
-}
-
 func (t *Terminal) release() error {
 	err := windows.TerminateJobObject(t.job, 1)
 	<-t.done
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	err = errors.Join(err, windows.CloseHandle(t.job), t.in.Close(), t.out.Close())
-	t.job = 0
-	return err
+	return errors.Join(err, windows.CloseHandle(t.job), t.in.Close(), t.out.Close())
 }

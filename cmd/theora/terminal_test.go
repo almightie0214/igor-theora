@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
@@ -15,8 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/internal/testdir"
 	"github.com/coder/websocket"
 )
 
@@ -35,12 +31,6 @@ var childLine = map[string]string{
 	"linux":   `sleep 300 & a=$!; b=$(sh -c 'setsid sleep 300 >/dev/null 2>&1 & echo $!'); echo child-$a,$b shell-$$`,
 }[runtime.GOOS]
 
-// foregroundLine runs a program in front of the shell that prints fg-ok, then waits.
-var foregroundLine = map[string]string{
-	"windows": `ping -n 30 127.0.0.1 | ForEach-Object { 'fg' + '-ok' }`,
-	"linux":   `sh -c 'echo fg''-ok; exec sleep 30'`,
-}[runtime.GOOS]
-
 var (
 	terminalEscapes = regexp.MustCompile(`\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)|[@-Z\\-_])`)
 	childIDs        = regexp.MustCompile(`child-([\d,]+) shell-(\d+)`)
@@ -57,9 +47,9 @@ type terminalSocket struct {
 	changed chan struct{}
 }
 
-func dialTerminal(t *testing.T, c *testConsole, path string, n int) *terminalSocket {
+func dialTerminal(t *testing.T, c *testConsole, path, run string, n int) *terminalSocket {
 	t.Helper()
-	url := "ws" + strings.TrimPrefix(c.base, "http") + path + "/terminals/" + strconv.Itoa(n) + "/ws"
+	url := "ws" + strings.TrimPrefix(c.base, "http") + path + "/terminals/" + strconv.Itoa(n) + "/ws?run=" + run
 	conn, _, err := websocket.Dial(t.Context(), url, &websocket.DialOptions{HTTPClient: c.client, HTTPHeader: http.Header{"Origin": {c.base}}})
 	if err != nil {
 		t.Fatal(err)
@@ -167,35 +157,11 @@ func (s *terminalSocket) startChild() []int {
 	return pids
 }
 
-func (s *terminalSocket) typeKeys(keys string) {
-	s.t.Helper()
-	if err := s.conn.Write(s.t.Context(), websocket.MessageBinary, []byte(keys)); err != nil {
-		s.t.Fatal(err)
-	}
-}
-
-// settle waits for word-ok and, on Windows, for the prompt after it: the screen's last line
-// is how a PowerShell tab tells its folder.
-func (s *terminalSocket) settle(word string) {
-	s.t.Helper()
-	if runtime.GOOS == "windows" {
-		s.wait(regexp.MustCompile(word + `-ok\r?\n\s*PS [^\r\n]*> ?$`))
-		return
-	}
-	s.wait(regexp.MustCompile(word + `-ok`))
-}
-
 func waitProcessesEnd(t *testing.T, pids []int) {
 	t.Helper()
 	for _, pid := range pids {
 		waitProcessEnd(t, pid)
 	}
-}
-
-func sameDir(a, b string) bool {
-	x, err := os.Stat(a)
-	y, err2 := os.Stat(b)
-	return err == nil && err2 == nil && os.SameFile(x, y)
 }
 
 func openTerminal(c *testConsole, path string, want int) int {
@@ -207,52 +173,49 @@ func openTerminal(c *testConsole, path string, want int) int {
 	return tab.N
 }
 
+// terminalRun is the console run its tab numbers are from.
+func terminalRun(c *testConsole, path string) string {
+	c.t.Helper()
+	var list struct{ Run string }
+	if err := json.Unmarshal(c.call("GET", path+"/terminals", nil, 200), &list); err != nil || list.Run == "" {
+		c.t.Fatalf("terminal list run %q: %v", list.Run, err)
+	}
+	return list.Run
+}
+
 // A person's shell in the panel: it answers typing over a WebSocket that only the console's
-// own pages may open, the assistant types into it only where and as the host shell's judgment
-// allows, and it ends with everything it started, a daemon too, when the person closes the tab
-// or exits the shell, the console dies, or the conversation is archived.
+// own pages may open, and it ends with everything it started, a daemon too, when the person
+// closes the tab or exits the shell, the console dies, or the conversation is archived. A page
+// of the console before a restart does not attach to the new console's tab of its number.
 func TestConsoleTerminal(t *testing.T) {
 	t.Parallel()
-	// The judgment sees the folder the shell is in now: the project, then its parent after
-	// the person's cd.
-	judged := func(command string, parent bool, result codex.Response) testdir.Answer {
-		return testdir.Check(result, func(q codex.Request) {
-			state := actionState(t, q)
-			dir := state.Project
-			if parent {
-				dir = filepath.Dir(dir)
-			}
-			if state.Tool != "terminal_run" || state.Command != command || !sameDir(state.Dir, dir) || !strings.Contains(state.Terminal, "지금 상태") {
-				t.Errorf("terminal command review: %+v", state)
-			}
-		})
-	}
-	c := actionConsole(t, testdir.Steps(judged(printLine("run"), false, riskScores(0.1, 0.1, 0.1)), judged(printLine("asked"), true, riskScores(0.9, 0.1, 1))))
+	c := actionConsole(t, nil)
 	c.mode = "full"
 	c.sandboxOpen()
+	run := terminalRun(c.testConsole, c.path)
 	n := openTerminal(c.testConsole, c.path, 200)
-	page := dialTerminal(t, c.testConsole, c.path, n)
+	page := dialTerminal(t, c.testConsole, c.path, run, n)
 	page.typeLine(printLine("typed"))
-	page.settle("typed")
+	page.wait(regexp.MustCompile(`typed-ok`))
 
-	url := "ws" + strings.TrimPrefix(c.base, "http") + c.path + "/terminals/" + strconv.Itoa(n) + "/ws"
+	url := "ws" + strings.TrimPrefix(c.base, "http") + c.path + "/terminals/" + strconv.Itoa(n) + "/ws?run=" + run
 	for _, origin := range []string{"http://evil.example", strings.Replace(c.base, "http:", "https:", 1)} {
 		if _, resp, err := websocket.Dial(t.Context(), url, &websocket.DialOptions{HTTPClient: c.client, HTTPHeader: http.Header{"Origin": {origin}}}); err == nil || resp == nil || resp.StatusCode != http.StatusForbidden {
 			t.Fatalf("terminal from origin %s: %v %v", origin, resp, err)
 		}
 	}
-
-	assistantUsesTerminal(c, page, n)
-	assistantWaitsForTerminal(c, page, n)
-	tabsEnd(c.testConsole, c.path)
+	tabsEnd(c.testConsole, c.path, run)
 
 	started := page.startChild()
 	c.stop()
 	waitProcessesEnd(t, started)
 
 	console := startConsole(t, c.home, c.profile, "")
-	n = openTerminal(console, c.path, 200)
-	page = dialTerminal(t, console, c.path, n)
+	again := openTerminal(console, c.path, 200)
+	if end := dialTerminal(t, console, c.path, run, again).waitEnd(); !strings.Contains(end, "콘솔이 다시 켜져") {
+		t.Fatalf("tab of the console before the restart: %q", end)
+	}
+	page = dialTerminal(t, console, c.path, terminalRun(console, c.path), again)
 	started = page.startChild()
 	console.call("POST", c.path+"/archive", nil, 200)
 	waitProcessesEnd(t, started)
@@ -262,80 +225,20 @@ func TestConsoleTerminal(t *testing.T) {
 	openTerminal(console, c.path, http.StatusConflict)
 }
 
-// assistantUsesTerminal has the assistant type into tab n: once allowed by the judging model,
-// once, after the person moved the shell to the project's parent, only after the person
-// approves a card that shows that folder. Then it reads the tab back without terminal escapes.
-func assistantUsesTerminal(c *sandboxChat, page *terminalSocket, n int) {
-	t := c.t
-	t.Helper()
-	c.sandboxSend("Run in my terminal", testdir.CallReply("terminal_run", "tab", n, "command", printLine("run")))
-	if out := c.sandboxResult("Run in my terminal"); !strings.Contains(out, "run-ok") {
-		t.Fatalf("terminal_run result: %q", out)
-	}
-	page.wait(regexp.MustCompile(`run-ok`))
-	page.typeLine("cd ..")
-	page.typeLine(printLine("moved"))
-	page.settle("moved")
-	c.sandboxSend("Ask me first", testdir.CallReply("terminal_run", "tab", n, "command", printLine("asked")))
-	p := c.sandboxPending()
-	if !p.Host || p.Tool != "terminal_run" || !strings.Contains(p.Summary, "터미널 탭: "+strconv.Itoa(n)) || !sameDir(p.Dir, filepath.Dir(c.repo)) ||
-		!strings.Contains(p.Screen, "moved-ok") || strings.Contains(page.screen(), "asked") {
-		t.Fatalf("terminal command asked as %+v, screen %q", p, page.screen())
-	}
-	c.sandboxAnswer(p, "allow_once")
-	if out := c.sandboxResult("Ask me first"); !strings.Contains(out, "asked-ok") {
-		t.Fatalf("approved terminal_run result: %q", out)
-	}
-	c.sandboxSend("Read my terminal", testdir.CallReply("terminal_read", "tab", n, "lines", 50))
-	if out := c.sandboxResult("Read my terminal"); !strings.Contains(out, "typed-ok") || !strings.Contains(out, "asked-ok") || strings.Contains(out, "\x1b") {
-		t.Fatalf("terminal_read result: %q", out)
-	}
-}
-
-// assistantWaitsForTerminal: the assistant types nothing while the person has a line
-// half typed or a program other than the shell runs in front, or with keys that edit the line.
-func assistantWaitsForTerminal(c *sandboxChat, page *terminalSocket, n int) {
-	t := c.t
-	t.Helper()
-	refused := func(word, command, why string) {
-		t.Helper()
-		c.sandboxSend(word, testdir.CallReply("terminal_run", "tab", n, "command", command))
-		if out := c.sandboxResult(word); !strings.Contains(out, why) {
-			t.Fatalf("%s: terminal_run result %q", word, out)
-		}
-	}
-	page.typeKeys(printLine("left"))
-	refused("Type over my line", printLine("over"), "사람이 입력 중인 줄이 있음")
-	page.typeKeys("\r")
-	page.wait(regexp.MustCompile(`left-ok`))
-	refused("Recall history", printLine("up")+"\x1b[A", "제어 문자")
-	page.typeLine(foregroundLine)
-	page.wait(regexp.MustCompile(`fg-ok`))
-	refused("Type into the program", printLine("program"), "셸이 아닌 프로그램")
-	// Ctrl+C also drops what was typed before the shell is back at its prompt.
-	page.typeKeys("\x03")
-	page.wait(regexp.MustCompile(`fg-ok[\s\S]*[$#>] ?$`))
-	page.typeLine(printLine("back"))
-	page.wait(regexp.MustCompile(`back-ok`))
-	if screen := page.screen(); strings.Contains(screen, "over-ok") || strings.Contains(screen, "up-ok") || strings.Contains(screen, "program-ok") {
-		t.Fatalf("refused lines ran: %q", screen)
-	}
-}
-
 // tabsEnd closes one tab and exits the shell of another: each ends what its shell started,
 // and an exited shell's tab stays with its end until the person closes it.
-func tabsEnd(c *testConsole, path string) {
+func tabsEnd(c *testConsole, path, run string) {
 	t := c.t
 	t.Helper()
 	closed := openTerminal(c, path, 200)
-	page := dialTerminal(t, c, path, closed)
+	page := dialTerminal(t, c, path, run, closed)
 	started := page.startChild()
 	c.call("DELETE", path+"/terminals/"+strconv.Itoa(closed), nil, 200)
 	waitProcessesEnd(t, started)
 	page.waitEnd()
 
 	exited := openTerminal(c, path, 200)
-	page = dialTerminal(t, c, path, exited)
+	page = dialTerminal(t, c, path, run, exited)
 	started = page.startChild()
 	page.typeLine("exit")
 	waitProcessesEnd(t, started)

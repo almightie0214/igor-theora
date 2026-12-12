@@ -10,8 +10,8 @@ import './terminal.css'
 
 interface Shell { n: number; name: string; end?: string }
 interface Job { n: number; command: string; ended_at?: string; exit_code: number; stopped?: string }
-/** GET /api/conversations/{id}/terminals */
-interface Terminals { tabs: Shell[]; background: Job[] }
+/** GET /api/conversations/{id}/terminals. run is the console run the numbers are from. */
+interface Terminals { tabs: Shell[]; background: Job[]; run: string }
 /** The open tab: a shell by its number, or a background command's read-only output by its number. */
 export interface TerminalChoice { shell: number; job: number }
 
@@ -128,6 +128,13 @@ export function TerminalView({conversation, version, choice, choose, phone}: {co
   const [error, setError] = useState('')
   const opening = useRef(false)
   const shells = list?.data?.tabs || [], jobs = list?.data?.background || []
+  // A restarted console numbers its tabs from 1 again. The open screen keeps the run it
+  // attached in, so the console ends it, until the person picks a tab of the new run.
+  const live = list?.data?.run || ''
+  const [attached, setAttached] = useState('')
+  const run = attached || live
+  const restarted = !!attached && !!live && attached !== live
+  const pick = (c: TerminalChoice) => { setAttached(live); choose(c) }
   const job = jobs.find(j => j.n === choice.job)
   const shell = job ? undefined : shells.find(s => s.n === choice.shell) || shells[0]
   const create = async () => {
@@ -137,12 +144,12 @@ export function TerminalView({conversation, version, choice, choose, phone}: {co
     try {
       const tab = await request<Shell>(endpoint, {cols: 100, rows: 30})
       setChanged(v => v + 1)
-      choose({shell: tab.n, job: 0})
+      pick({shell: tab.n, job: 0})
     } catch (e) { setError(errorText(e)) }
     finally { opening.current = false }
   }
   // The view always has a shell to type in, unless it opened on a command's output.
-  const empty = !!list?.data && !shells.length && !choice.job
+  const empty = !!list?.data && !shells.length && !choice.job && !restarted
   useEffect(() => { if (empty) void create() }, [empty]) // eslint-disable-line react-hooks/exhaustive-deps
   const close = async (n: number) => {
     setError('')
@@ -150,21 +157,23 @@ export function TerminalView({conversation, version, choice, choose, phone}: {co
       await request(endpoint + '/' + n, undefined, undefined, 'DELETE')
       setChanged(v => v + 1)
       const rest = shells.filter(s => s.n !== n)
-      if (shell?.n === n) choose({shell: rest[0]?.n || 0, job: 0})
+      if (shell?.n === n) pick({shell: rest[0]?.n || 0, job: 0})
     } catch (e) { setError(errorText(e)) }
   }
-  const url = job ? conversationEndpoint(conversation) + '/background/' + job.n + '/ws' : shell ? endpoint + '/' + shell.n + '/ws' : ''
+  const path = job ? conversationEndpoint(conversation) + '/background/' + job.n + '/ws' : shell ? endpoint + '/' + shell.n + '/ws' : ''
+  const url = path && run ? path + '?run=' + encodeURIComponent(run) : ''
   return <div className="pbody flush terminal-view">
     {(list?.error || error) && <ErrorBand stage="터미널" text={error || list!.error!}/>}
+    {restarted && <ErrorBand stage="터미널" text="콘솔이 다시 켜져 열려 있던 셸은 끝남 · 탭을 누르거나 새 터미널을 연다"/>}
     {choice.job > 0 && list?.data && !job && <ErrorBand stage="터미널" text="이 백그라운드 명령의 출력이 더는 없음: 세션이 끝났거나 오래된 명령"/>}
     <div className="ttabs" role="tablist" aria-label="터미널 탭">
       {shells.map(s => <span key={'s' + s.n} className={'ttab' + (s === shell ? ' sel' : '')}>
-        <button role="tab" aria-selected={s === shell} title={s.end ? s.name + ' · ' + s.end : s.name} onClick={() => choose({shell: s.n, job: 0})}>{s.name}</button>
+        <button role="tab" aria-selected={s === shell} title={s.end ? s.name + ' · ' + s.end : s.name} onClick={() => pick({shell: s.n, job: 0})}>{s.name}</button>
         <button className="x" title="탭 닫기" aria-label={s.name + ' 탭 닫기'} onClick={() => void close(s.n)}><Icon name="close"/></button></span>)}
       {jobs.map(j => {
         const state = !j.ended_at ? 'run pulse' : j.exit_code || j.stopped ? 'err' : 'ok'
         return <span key={'j' + j.n} className={'ttab ro' + (j === job ? ' sel' : '')}>
-          <button role="tab" aria-selected={j === job} title={'백그라운드 명령 출력 · 읽기 전용 · ' + j.command} onClick={() => choose({shell: 0, job: j.n})}>
+          <button role="tab" aria-selected={j === job} title={'백그라운드 명령 출력 · 읽기 전용 · ' + j.command} onClick={() => pick({shell: 0, job: j.n})}>
             <i className={'dot s6 ' + state}/><span className="tn">{j.command}</span></button></span>
       })}
       <IconButton name="plus" label="새 터미널" onClick={() => void create()}/>

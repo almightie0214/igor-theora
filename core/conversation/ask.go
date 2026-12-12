@@ -23,7 +23,6 @@ type Pending struct {
 	Reason       string             `json:"reason,omitempty"`
 	Env          map[string]string  `json:"env,omitempty"`
 	Dir          string             `json:"dir,omitempty"`
-	Screen       string             `json:"screen,omitempty"` // a terminal command's tab: its last lines
 	Spec         *taskloop.Task     `json:"spec,omitempty"`
 	Words        []int              `json:"human_words,omitempty"`
 	ContractName string             `json:"contract_name,omitempty"`

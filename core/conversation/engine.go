@@ -3,6 +3,7 @@ package conversation
 
 import (
 	"context"
+	"crypto/rand"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -90,7 +91,6 @@ type live struct {
 	lastCall        codex.Item
 	lastCallOffset  int64
 	approvedTask    *taskArgs
-	judgedTerminal  *terminalCheck
 	mode            string
 	model           config.Target // guarded by Engine.mu
 	posted          bool
@@ -149,7 +149,7 @@ func New(ctx context.Context, options Options) (*Engine, error) {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	return &Engine{Options: options, ctx: ctx, cancel: cancel, active: make(map[string]*live), heads: make(map[string]string), boxes: make(map[string]int), marks: make(map[string][]string),
-		terms: terminals{tabs: map[string][]*TerminalTab{}, last: map[string]int{}}}, nil
+		terms: terminals{tabs: map[string][]*TerminalTab{}, last: map[string]int{}, run: rand.Text()}}, nil
 }
 
 // Close ends every session and shell tab.

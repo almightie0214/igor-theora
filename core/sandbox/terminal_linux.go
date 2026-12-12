@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/creack/pty"
 	"golang.org/x/sys/unix"
@@ -18,19 +19,13 @@ import (
 
 type terminalSys struct {
 	pty    *os.File
-	keeper int    // the session's leader, KeepTerminal
-	shell  string // the shell's program, links resolved
-	failed error  // what KeepTerminal could not clean up, published by closing done
+	failed error // what KeepTerminal could not clean up, published by closing done
 }
 
 // StartTerminal runs $SHELL on a pseudo terminal under worker's KeepTerminal, the leader
 // of a new session. Closing the terminal hangs it up, and KeepTerminal ends everything.
 func StartTerminal(worker, dir string, cols, rows int) (*Terminal, error) {
 	shell, err := exec.LookPath(cmp.Or(os.Getenv("SHELL"), "/bin/sh"))
-	if err != nil {
-		return nil, err
-	}
-	program, err := filepath.EvalSymlinks(shell)
 	if err != nil {
 		return nil, err
 	}
@@ -59,13 +54,16 @@ func StartTerminal(worker, dir string, cols, rows int) (*Terminal, error) {
 		return nil, err
 	}
 	t := &Terminal{Name: filepath.Base(shell), done: make(chan struct{}),
-		terminalSys: terminalSys{pty: os.NewFile(uintptr(fd), "/dev/ptmx"), keeper: cmd.Process.Pid, shell: program}}
+		terminalSys: terminalSys{pty: os.NewFile(uintptr(fd), "/dev/ptmx")}}
 	go func() {
 		cmd.Wait()
 		t.exit = cmd.ProcessState.ExitCode()
 		if failed.Len() > 0 {
 			t.failed = errors.New(strings.TrimSpace(failed.String()))
 		}
+		// A process KeepTerminal could not end may hold the terminal open: reading ends with
+		// the output already written.
+		t.pty.SetReadDeadline(time.Now())
 		close(t.done)
 	}()
 	return t, nil
@@ -75,7 +73,9 @@ func StartTerminal(worker, dir string, cols, rows int) (*Terminal, error) {
 // the shell starts, a daemon that left the session too, stays its descendant. When the
 // shell ends or the terminal hangs up (it was closed, or the console died) it kills them
 // all. Shells such as dash do not pass a hangup on to their jobs. It returns the shell's
-// exit code, 128 plus the signal for a killed shell.
+// exit code, 128 plus the signal for a killed shell. A process that stays in an
+// uninterruptible wait does not die; when none ends for terminalStall, KeepTerminal names
+// those left and returns.
 func KeepTerminal(shell string) (int, error) {
 	hangup := make(chan os.Signal, 1)
 	signal.Notify(hangup, unix.SIGHUP)
@@ -113,8 +113,13 @@ func KeepTerminal(shell string) (int, error) {
 	}()
 	code, ending := 0, false
 	var failed error
+	stall := time.NewTimer(time.Hour)
+	stall.Stop()
 	for {
 		select {
+		case <-stall.C:
+			left, _ := killChildren()
+			return code, errors.Join(failed, fmt.Errorf("%s 동안 끝나지 않은 터미널 프로세스: %s", terminalStall, strings.Join(left, ", ")))
 		case <-hangup:
 			ending = true
 		case e, ok := <-reaped:
@@ -133,32 +138,38 @@ func KeepTerminal(shell string) (int, error) {
 		if !ending {
 			continue
 		}
-		if err := killChildren(); err != nil && failed == nil {
+		stall.Reset(terminalStall) // a reap is progress
+		if _, err := killChildren(); err != nil && failed == nil {
 			failed = err
 		}
 	}
 }
 
-// killChildren kills this process's living children.
-func killChildren() error {
+// terminalStall is how long KeepTerminal waits for one of the processes it killed to end.
+const terminalStall = 10 * time.Second
+
+// killChildren kills this process's living children and names them.
+func killChildren() ([]string, error) {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
-		return err
+		return nil, err
 	}
+	var killed []string
 	for _, entry := range entries {
 		pid, err := strconv.Atoi(entry.Name())
 		if err != nil {
 			continue
 		}
-		state, parent, _, err := processStat(pid)
+		state, parent, name, err := processStat(pid)
 		if err != nil || state == "Z" || parent != os.Getpid() {
 			continue // it ended
 		}
 		if err := unix.Kill(pid, unix.SIGKILL); err != nil && !errors.Is(err, unix.ESRCH) {
-			return fmt.Errorf("터미널 프로세스 %d 끝내기 실패: %w", pid, err)
+			return killed, fmt.Errorf("터미널 프로세스 %d 끝내기 실패: %w", pid, err)
 		}
+		killed = append(killed, fmt.Sprintf("%d %s(상태 %s)", pid, name, state))
 	}
-	return nil
+	return killed, nil
 }
 
 // processStat reads a process's state, parent and name from /proc.
@@ -175,29 +186,6 @@ func processStat(pid int) (state string, parent int, name string, err error) {
 	}
 	parent, err = strconv.Atoi(string(fields[1]))
 	return string(fields[0]), parent, string(stat[open+1 : end]), err
-}
-
-// State returns the shell's folder when the shell itself has the terminal: the
-// foreground is the shell KeepTerminal started, not a program it runs or another shell.
-func (t *Terminal) State() (string, error) {
-	raw, err := t.pty.SyscallConn()
-	if err != nil {
-		return "", err
-	}
-	var group int
-	ctl := raw.Control(func(fd uintptr) { group, err = unix.IoctlGetInt(int(fd), unix.TIOCGPGRP) })
-	if err := errors.Join(ctl, err); err != nil {
-		return "", err
-	}
-	_, parent, name, err := processStat(group)
-	if err != nil {
-		return "", fmt.Errorf("앞에서 도는 프로세스 그룹 %d를 읽지 못함: %w", group, err)
-	}
-	program, err := os.Readlink("/proc/" + strconv.Itoa(group) + "/exe")
-	if err != nil || parent != t.keeper || program != t.shell {
-		return "", fmt.Errorf("%w: %s", ErrTerminalBusy, name)
-	}
-	return os.Readlink("/proc/" + strconv.Itoa(group) + "/cwd")
 }
 
 func winsize(cols, rows int) *pty.Winsize {

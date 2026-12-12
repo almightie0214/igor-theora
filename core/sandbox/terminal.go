@@ -1,9 +1,6 @@
 package sandbox
 
-import (
-	"errors"
-	"sync"
-)
+import "sync"
 
 // Terminal is a person's shell on a pseudo terminal in a folder, outside any sandbox.
 // Read gives its screen output and Write types into it. When the shell exits or the
@@ -15,9 +12,6 @@ type Terminal struct {
 	exit  int // published by closing done
 	close sync.Once
 }
-
-// ErrTerminalBusy says that something other than the shell would read what is typed now.
-var ErrTerminalBusy = errors.New("셸이 아닌 프로그램이 터미널에서 돌고 있음")
 
 // Exit is the shell's exit code, read after Close.
 func (t *Terminal) Exit() int { return t.exit }

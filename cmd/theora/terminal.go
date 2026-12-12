@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"unicode/utf8"
@@ -17,7 +18,7 @@ func (a *consoleAPI) terminalRoutes(mux *http.ServeMux) {
 	for route, fn := range map[string]endpoint{
 		"GET /api/conversations/{id}/terminals": a.look(func(r *http.Request) (any, error) {
 			id := r.PathValue("id")
-			return map[string]any{"tabs": a.conversations.Terminals(id), "background": a.conversations.Background(id)}, nil
+			return map[string]any{"tabs": a.conversations.Terminals(id), "background": a.conversations.Background(id), "run": a.conversations.TerminalRun()}, nil
 		}),
 		"POST /api/conversations/{id}/terminals": a.look(func(r *http.Request) (any, error) {
 			var b struct{ Cols, Rows int }
@@ -62,7 +63,9 @@ func (a *consoleAPI) terminalRoutes(mux *http.ServeMux) {
 
 // screenSocket streams a screen over a WebSocket: the kept output, then what follows. Binary
 // messages from the page are typed into a shell tab and {"cols","rows"} resizes it; a read-only
-// screen ignores both. When the screen ends the console sends {"end": why} and closes.
+// screen ignores both. When the screen ends the console sends {"end": why} and closes. The
+// page names the console run its tab number is from (?run=); a tab of another run, one
+// that is gone, or one the console refuses also gets {"end": why}, so the page stops attaching.
 func (a *consoleAPI) screenSocket(find func(id, n string) (*conversation.Screen, *conversation.TerminalTab, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// A WebSocket opens with GET, which the console's own origin check lets through.
@@ -72,19 +75,23 @@ func (a *consoleAPI) screenSocket(find func(id, n string) (*conversation.Screen,
 		}
 		var screen *conversation.Screen
 		var tab *conversation.TerminalTab
-		if _, err := a.look(func(r *http.Request) (any, error) {
+		_, err := a.look(func(r *http.Request) (any, error) {
+			if r.URL.Query().Get("run") != a.conversations.TerminalRun() {
+				return nil, errors.New("콘솔이 다시 켜져 이 탭은 끝남")
+			}
 			var err error
 			screen, tab, err = find(r.PathValue("id"), r.PathValue("n"))
 			return nil, err
-		})(r); err != nil {
-			respond(w, nil, err)
-			return
-		}
-		c, err := websocket.Accept(w, r, nil)
-		if err != nil {
+		})(r)
+		c, accept := websocket.Accept(w, r, nil)
+		if accept != nil {
 			return // Accept answered the request
 		}
 		defer c.CloseNow()
+		if err != nil {
+			endScreen(r.Context(), c, err.Error())
+			return
+		}
 		c.SetReadLimit(1 << 20)
 		past, next, stop := screen.Watch()
 		defer stop()
@@ -130,10 +137,14 @@ func (a *consoleAPI) screenSocket(find func(id, n string) (*conversation.Screen,
 			c.Close(websocket.StatusTryAgainLater, "")
 			return
 		}
-		end, _ := json.Marshal(map[string]string{"end": why})
-		if c.Write(ctx, websocket.MessageText, end) == nil {
-			c.Close(websocket.StatusNormalClosure, "")
-		}
+		endScreen(ctx, c, why)
+	}
+}
+
+func endScreen(ctx context.Context, c *websocket.Conn, why string) {
+	end, _ := json.Marshal(map[string]string{"end": why})
+	if c.Write(ctx, websocket.MessageText, end) == nil {
+		c.Close(websocket.StatusNormalClosure, "")
 	}
 }
 

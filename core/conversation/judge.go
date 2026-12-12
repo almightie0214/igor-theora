@@ -47,9 +47,6 @@ func (l *live) judgeAction(ctx context.Context, p Pending, d permission.Decision
 	if p.Action == "shell" {
 		action.Command, action.Env = p.Target, p.Env
 	}
-	if p.Tool == "terminal_run" {
-		action.Terminal = "command는 사람이 쓰던 셸에 입력되어 그 셸의 지금 상태(dir의 폴더, 그 셸에서 정한 변수·별칭·함수)에서 실행된다. 셸 화면의 끝 줄:\n" + p.Screen
-	}
 	checker := l.actionJudge(true)
 	if d.Effect == "read_only" {
 		if ok, reason := checker.ReadOnly(ctx, action); !ok {

@@ -419,13 +419,13 @@ it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·T
   ;(await element('.gnode[role=button]', 'p1 · 구현자')).click()
   expect(location.pathname).toBe('/c/spring/task/T-12/piece/p1')
   // A background command opens its output as a read-only tab of the terminal view; no shell starts for it.
-  const terminals = vi.fn((options?: RequestInit) => Response.json(options?.method === 'POST' ? {n: 1, name: 'PowerShell'} : {tabs: [], background: graph.background}))
+  const terminals = vi.fn((options?: RequestInit) => Response.json(options?.method === 'POST' ? {n: 1, name: 'PowerShell'} : {tabs: [], background: graph.background, run: 'r1'}))
   reply('/api/conversations/spring/terminals', terminals)
   history.back()
   ;(await element('.gnode[role=button]', 'npm run dev')).click()
   expect(location.pathname + location.search).toBe('/c/spring/panel/terminal?job=7')
   expect((await element('.ttab.ro.sel [role=tab]', 'npm run dev')).getAttribute('title')).toBe('백그라운드 명령 출력 · 읽기 전용 · npm run dev')
-  await vi.waitFor(() => expect(ConsoleSocket.opened.map(s => new URL(s.url).pathname)).toEqual(['/api/conversations/spring/background/7/ws']))
+  await vi.waitFor(() => expect(ConsoleSocket.opened.map(s => new URL(s.url).pathname + new URL(s.url).search)).toEqual(['/api/conversations/spring/background/7/ws?run=r1']))
   const socket = ConsoleSocket.opened[0]
   socket.receive(new TextEncoder().encode('VITE ready in 412 ms\r\n'))
   await element('.term .xterm-rows', 'VITE ready in 412 ms')
