@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -77,7 +78,7 @@ func (a *consoleAPI) screenSocket(find func(id, n string) (*conversation.Screen,
 		var tab *conversation.TerminalTab
 		_, err := a.look(func(r *http.Request) (any, error) {
 			if r.URL.Query().Get("run") != a.conversations.TerminalRun() {
-				return nil, errors.New("콘솔이 다시 켜져 이 탭은 끝남")
+				return nil, errOtherRun
 			}
 			var err error
 			screen, tab, err = find(r.PathValue("id"), r.PathValue("n"))
@@ -89,7 +90,7 @@ func (a *consoleAPI) screenSocket(find func(id, n string) (*conversation.Screen,
 		}
 		defer c.CloseNow()
 		if err != nil {
-			endScreen(r.Context(), c, err.Error())
+			endScreen(r.Context(), c, screenRefused(err))
 			return
 		}
 		c.SetReadLimit(1 << 20)
@@ -139,6 +140,24 @@ func (a *consoleAPI) screenSocket(find func(id, n string) (*conversation.Screen,
 		}
 		endScreen(ctx, c, why)
 	}
+}
+
+var errOtherRun = errors.New("콘솔이 다시 켜져 이 탭은 끝남")
+
+// screenRefused says to the page's person why its tab does not attach.
+func screenRefused(err error) string {
+	api, ok := errors.AsType[*apiError](err)
+	switch {
+	case errors.Is(err, errOtherRun):
+		return err.Error()
+	case errors.Is(err, sql.ErrNoRows):
+		return "없는 대화라 이 탭은 끝남"
+	case ok && api.status == http.StatusConflict:
+		return "대화가 보관되어 이 탭은 끝남"
+	case ok:
+		return api.message // the tab or command it names is gone
+	}
+	return "탭을 붙이지 못함: " + err.Error()
 }
 
 func endScreen(ctx context.Context, c *websocket.Conn, why string) {

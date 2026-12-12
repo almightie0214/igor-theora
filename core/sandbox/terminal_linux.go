@@ -58,12 +58,13 @@ func StartTerminal(worker, dir string, cols, rows int) (*Terminal, error) {
 	go func() {
 		cmd.Wait()
 		t.exit = cmd.ProcessState.ExitCode()
+		// When KeepTerminal ended everything, reading reaches the terminal's end after the
+		// last output. A process it could not end may hold the terminal open: then reading
+		// ends with the output already written.
 		if failed.Len() > 0 {
 			t.failed = errors.New(strings.TrimSpace(failed.String()))
+			t.pty.SetReadDeadline(time.Now())
 		}
-		// A process KeepTerminal could not end may hold the terminal open: reading ends with
-		// the output already written.
-		t.pty.SetReadDeadline(time.Now())
 		close(t.done)
 	}()
 	return t, nil

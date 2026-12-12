@@ -96,7 +96,11 @@ type TerminalTab struct {
 }
 
 func (t *TerminalTab) MarshalJSON() ([]byte, error) {
-	return json.Marshal(map[string]any{"n": t.N, "name": t.Name, "end": t.Ended()})
+	return json.Marshal(struct {
+		N    int    `json:"n"`
+		Name string `json:"name"`
+		End  string `json:"end,omitempty"` // why the shell ended, once it has
+	}{t.N, t.Name, t.Ended()})
 }
 
 func (t *TerminalTab) Input(p []byte) error        { _, err := t.term.Write(p); return err }
@@ -214,17 +218,27 @@ func (e *Engine) CloseTerminals(id string) {
 		}
 	}
 	e.terms.mu.Unlock()
+	// Tabs close together, so their cleanup waits overlap.
+	failed := map[string][]error{}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
 	for c, tabs := range closing {
-		var err error
 		for _, t := range tabs {
-			err = errors.Join(err, terminalClose(t))
+			wg.Go(func() {
+				if err := terminalClose(t); err != nil {
+					mu.Lock()
+					failed[c] = append(failed[c], err)
+					mu.Unlock()
+				}
+			})
 		}
-		if err != nil {
-			line := "터미널 셸 정리 실패: " + err.Error()
-			fmt.Fprintln(os.Stderr, c, line)
-			if record := e.Store.ConversationEvent(c, "notice", "turn", line, map[string]string{"text": line}); record != nil {
-				fmt.Fprintln(os.Stderr, c, line, record)
-			}
+	}
+	wg.Wait()
+	for c, errs := range failed {
+		line := "터미널 셸 정리 실패: " + errors.Join(errs...).Error()
+		fmt.Fprintln(os.Stderr, c, line)
+		if record := e.Store.ConversationEvent(c, "notice", "turn", line, map[string]string{"text": line}); record != nil {
+			fmt.Fprintln(os.Stderr, c, line, record)
 		}
 	}
 }

@@ -444,6 +444,14 @@ it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·T
   expect((await element('.term[role=textbox]')).getAttribute('aria-readonly')).toBe('true')
   expect([...socket.sent, ...again.sent]).toEqual([])
   expect(terminals.mock.calls.every(([options]) => options?.method !== 'POST')).toBe(true)
+  // A restarted console numbers from 1 again: the view says so and attaches to no tab of the
+  // new run, nor opens a shell, until the person picks a tab.
+  const restarted = vi.fn((options?: RequestInit) => Response.json(options?.method === 'POST' ? {n: 1, name: 'PowerShell'} : {tabs: [{n: 1, name: 'PowerShell'}], background: graph.background, run: 'r2'}))
+  reply('/api/conversations/spring/terminals', restarted)
+  sendEvent('terminal', {conversation: 'spring'})
+  await element('.terminal-view', '콘솔이 다시 켜져')
+  expect(ConsoleSocket.opened.map(s => new URL(s.url).search)).toEqual(['?run=r1', '?run=r1'])
+  expect(restarted.mock.calls.every(([options]) => options?.method !== 'POST')).toBe(true)
 })
 
 const chart = '<svg viewBox="0 0 10 10"><rect width="5" height="5" fill="var(--ok)"/></svg>'

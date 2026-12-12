@@ -231,6 +231,10 @@ func tabsEnd(c *testConsole, path, run string) {
 	t := c.t
 	t.Helper()
 	closed := openTerminal(c, path, 200)
+	var running struct{ Tabs []map[string]any }
+	if err := json.Unmarshal(c.call("GET", path+"/terminals", nil, 200), &running); err != nil || slices.ContainsFunc(running.Tabs, func(tab map[string]any) bool { _, ended := tab["end"]; return ended }) {
+		t.Fatalf("running tabs %v: %v", running.Tabs, err)
+	}
 	page := dialTerminal(t, c, path, run, closed)
 	started := page.startChild()
 	c.call("DELETE", path+"/terminals/"+strconv.Itoa(closed), nil, 200)

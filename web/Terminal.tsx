@@ -128,10 +128,11 @@ export function TerminalView({conversation, version, choice, choose, phone}: {co
   const [error, setError] = useState('')
   const opening = useRef(false)
   const shells = list?.data?.tabs || [], jobs = list?.data?.background || []
-  // A restarted console numbers its tabs from 1 again. The open screen keeps the run it
-  // attached in, so the console ends it, until the person picks a tab of the new run.
+  // A restarted console numbers its tabs from 1 again. The view keeps the run of the first
+  // list it read, so the console ends the open screen, until the person picks a tab of the new run.
   const live = list?.data?.run || ''
   const [attached, setAttached] = useState('')
+  if (!attached && live) setAttached(live)
   const run = attached || live
   const restarted = !!attached && !!live && attached !== live
   const pick = (c: TerminalChoice) => { setAttached(live); choose(c) }
