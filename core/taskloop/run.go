@@ -228,6 +228,9 @@ func (r *run) execute(ctx context.Context) (result Result, err error) {
 		if r.workerFailure != nil {
 			err = errors.Join(err, r.workerFailure)
 			result.Reason = stopReason(context.Background(), r.workerFailure)
+		for _, p := range r.pieces {
+			err = errors.Join(err, r.closeReviewer(p))
+		}
 		}
 		result.Round = r.round
 		if e := errors.Join(r.cleanupWorkspace(context.WithoutCancel(ctx), workspace), r.oldCleanup); e != nil {
