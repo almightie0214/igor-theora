@@ -47,8 +47,6 @@ type consoleAPI struct {
 	wg                            sync.WaitGroup
 	catalogMu                     sync.Mutex
 	catalogJobs                   map[string]*catalogJob
-	catalogQueries                map[string]catalogQuery
-	newModels                     map[config.ModelName]bool
 	accountsMu                    sync.Mutex
 	mcpMu                         sync.Mutex
 	mcpTests                      map[string]mcpTest
@@ -135,8 +133,6 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 	api.startCleanupErr = swept
 	api.retaining = make(map[string]*itemLock)
 	api.catalogJobs = make(map[string]*catalogJob)
-	api.catalogQueries = make(map[string]catalogQuery)
-	api.newModels = make(map[config.ModelName]bool)
 	api.mcpTests, api.mcpLogging, api.mcpStates = map[string]mcpTest{}, map[string]*mcpLoginWait{}, map[string]*mcpLoginWait{}
 	api.wg.Go(func() {
 		select {

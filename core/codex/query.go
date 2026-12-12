@@ -9,8 +9,28 @@ import (
 	"time"
 )
 
+// WithVersion resolves the version before a group of concurrent requests starts.
+func (c Client) WithVersion(ctx context.Context) (*Client, error) {
+	if err := c.prepareVersion(ctx); err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
+func (c *Client) prepareVersion(ctx context.Context) error {
+	if c.source == nil || c.version != "" {
+		return nil
+	}
+	var err error
+	c.version, err = c.source.load(ctx, c.http, false)
+	return err
+}
+
 func (c *Client) prepareAuth(ctx context.Context) (bool, error) {
 	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if err := c.prepareVersion(ctx); err != nil {
 		return false, err
 	}
 	sent := c.auth.credentials()
@@ -21,7 +41,7 @@ func (c *Client) prepareAuth(ctx context.Context) (bool, error) {
 }
 
 // Same expiry check and single 401 refresh as Complete.
-func (c *Client) query(ctx context.Context, endpoint, model string, limit int64) ([]byte, error) {
+func (c Client) query(ctx context.Context, endpoint, model string, limit int64) ([]byte, error) {
 	refreshed, err := c.prepareAuth(ctx)
 	if err != nil {
 		return nil, err
@@ -35,7 +55,7 @@ func (c *Client) query(ctx context.Context, endpoint, model string, limit int64)
 		}
 		if resp.StatusCode == http.StatusUnauthorized && !sent.key() && !refreshed {
 			resp.Body.Close()
-			refreshed, err = c.auth.refreshIfCurrent(ctx, c, sent)
+			refreshed, err = c.auth.refreshIfCurrent(ctx, &c, sent)
 			if err != nil {
 				return nil, err
 			}
@@ -60,11 +80,7 @@ func (c *Client) get(ctx context.Context, endpoint string) (*http.Response, auth
 	if err != nil {
 		return nil, authValues{}, errors.New("invalid provider query endpoint")
 	}
-	if c.opts.Headers != nil {
-		for key, value := range c.opts.Headers("") {
-			req.Header.Set(key, value)
-		}
-	}
+	c.setHeaders(req, "")
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.authorized(ctx, req, &sent)
 	if err != nil {

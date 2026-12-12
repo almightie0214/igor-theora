@@ -26,7 +26,7 @@ func CodexOptions(auth *Auth) Options {
 	}
 	return Options{
 		URL:              "https://chatgpt.com/backend-api/codex/responses",
-		ModelsURL:        "https://chatgpt.com/backend-api/codex/models?client_version=0.172.0", // the server hides models newer than client_version
+		ModelsURL:        "https://chatgpt.com/backend-api/codex/models",
 		QuotaURL:         "https://chatgpt.com/backend-api/wham/usage",
 		Quota:            codexQuota,
 		QuotaFromHeaders: codexQuotaHeaders,
@@ -36,7 +36,7 @@ func CodexOptions(auth *Auth) Options {
 		Headers: func(run string) map[string]string {
 			return map[string]string{
 				"ChatGPT-Account-ID": auth.credentials().account, "OpenAI-Beta": "responses=experimental",
-				"Originator": "codex_cli_rs", "User-Agent": "codex_cli_rs", "session_id": run,
+				"Originator": "codex_cli_rs", "session_id": run,
 			}
 		},
 	}

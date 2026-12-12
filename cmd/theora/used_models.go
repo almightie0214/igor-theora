@@ -11,9 +11,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/provider"
 )
 
-// A list older than this is looked up again, in the background, the next time a screen reads it.
-const catalogMaxAge = 6 * time.Hour
-
 type usedModel struct {
 	config.ModelName
 	ContextWindow int `json:"context_window,omitzero"`
@@ -88,15 +85,13 @@ func (a *consoleAPI) readUsedModels(ctx context.Context, mode lookup) (*usedCata
 	if err != nil {
 		return nil, err
 	}
-	a.catalogMu.Lock()
-	defer a.catalogMu.Unlock()
 	for _, row := range rows {
 		if row.ManualOnly {
 			continue
 		}
 		name := config.ModelName{Provider: row.Provider, Model: row.Model}
 		pinned := c.isDefault(name) || len(usedBy[name]) > 0
-		c.Models = append(c.Models, usedModel{name, row.ContextWindow, row.Efforts, pinned || !slices.Contains(unused, name), usedBy[name], a.newModels[name]})
+		c.Models = append(c.Models, usedModel{name, row.ContextWindow, row.Efforts, pinned || !slices.Contains(unused, name), usedBy[name], a.db.IsNewModel(name)})
 	}
 	return c, nil
 }
@@ -128,7 +123,7 @@ func (c *usedCatalog) listed(name config.ModelName) bool {
 }
 
 // usedProviders fills c with the providers whose models can be used and their lookup state.
-// staleLookup starts a lookup for a provider not looked up in this run, past catalogMaxAge,
+// staleLookup starts a lookup for a provider not looked up in this run, past six hours,
 // or whose accounts changed since; fullLookup starts one for every provider.
 func (a *consoleAPI) usedProviders(c *usedCatalog, mode lookup) ([]*catalogJob, error) {
 	dir, err := config.SecretsDir(a.profile)
@@ -141,6 +136,10 @@ func (a *consoleAPI) usedProviders(c *usedCatalog, mode lookup) ([]*catalogJob, 
 	if err != nil {
 		return nil, err
 	}
+	byProvider := make(map[string][]provider.AccountInfo)
+	for _, account := range accounts {
+		byProvider[account.Provider] = append(byProvider[account.Provider], account)
+	}
 	var jobs []*catalogJob
 	for _, account := range accounts {
 		id := account.Provider
@@ -152,36 +151,23 @@ func (a *consoleAPI) usedProviders(c *usedCatalog, mode lookup) ([]*catalogJob, 
 			continue
 		}
 		c.providers = append(c.providers, id)
-		revisions := catalogRevisions(accounts, id)
-		if c.note(id, a.catalogQueries[id], revisions, mode) {
-			jobs = append(jobs, a.startCatalog(dir, p, revisions))
-		}
-	}
-	for id := range a.catalogQueries {
-		if !slices.Contains(c.providers, id) {
-			delete(a.catalogQueries, id)
+		if c.note(id, a.db.Catalog(id), byProvider[id], mode) {
+			jobs = append(jobs, a.startCatalog(dir, p, mode == fullLookup))
 		}
 	}
 	slices.Sort(c.providers)
 	return jobs, nil
 }
 
-// note records a provider's last lookup in c and says whether mode wants another.
-// A lookup made with other accounts does not count. A refreshed token is the same
-// account, but new credentials may fix a failed lookup.
-func (c *usedCatalog) note(id string, q catalogQuery, accounts []accountRevision, mode lookup) bool {
-	same := func(a, b accountRevision) bool { return a.key == b.key && a.email == b.email }
-	if q.problem != "" {
-		same = func(a, b accountRevision) bool { return a == b }
+func (c *usedCatalog) note(id string, catalog *provider.Catalog, accounts []provider.AccountInfo, mode lookup) bool {
+	at, problem, stale := catalog.Status(accounts)
+	if problem != nil {
+		c.Problems[id] = problem.Error()
 	}
-	current := q.accounts != nil && slices.EqualFunc(q.accounts, accounts, same)
-	if current && q.problem != "" {
-		c.Problems[id] = q.problem
+	if !at.IsZero() && (c.QueriedAt == nil || at.Before(*c.QueriedAt)) {
+		c.QueriedAt = &at
 	}
-	if current && (c.QueriedAt == nil || q.at.Before(*c.QueriedAt)) {
-		c.QueriedAt = &q.at
-	}
-	return mode == fullLookup || mode == staleLookup && (!current || time.Since(q.at) > catalogMaxAge)
+	return mode == fullLookup || mode == staleLookup && stale
 }
 
 func (a *consoleAPI) saveUsedModel(r *http.Request) (any, error) {

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/url"
 	"path"
+	"sync"
 )
 
 // Model holds catalog metadata. A nil list means the provider did not report it.
@@ -146,11 +147,30 @@ func (page modelPage) collect(models map[string]Model) {
 	}
 }
 
-func (c *Client) Models(ctx context.Context, model string) (map[string]Model, error) {
+func (c Client) Models(ctx context.Context, model string, refresh *sync.Once) (map[string]Model, error) {
 	endpoint, err := url.Parse(c.opts.ModelsURL)
 	if err != nil {
 		return nil, err
 	}
+	if c.source != nil {
+		var force bool
+		if refresh != nil {
+			refresh.Do(func() { force = true })
+		}
+		c.version, err = c.source.load(ctx, c.http, force)
+		if err != nil {
+			return nil, err
+		}
+		if param := c.source.catalogParam; param != "" {
+			query := endpoint.Query()
+			query.Set(param, c.version)
+			endpoint.RawQuery = query.Encode()
+		}
+	}
+	return c.listModels(ctx, endpoint, model)
+}
+
+func (c *Client) listModels(ctx context.Context, endpoint *url.URL, model string) (map[string]Model, error) {
 	models := make(map[string]Model)
 	seen := make(map[string]bool)
 	for {

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
@@ -44,8 +45,151 @@ func (c *testConsole) waitUsedModels(events <-chan consoleEvent, description str
 	}
 }
 
+func checkInterruptedLookup(t *testing.T, heldPath string) {
+	t.Helper()
+	home, profile := testdir.Home(t)
+	target := modelTarget("codex", "chat")
+	if heldPath == "/backend-api/codex/models" {
+		target.ContextWindow = 0
+	}
+	writeSettings(t, home, allRoles(target))
+	testdir.WriteJSON(t, filepath.Join(profile, ".theora", "secrets", "codex-auth.json"), accountOAuth("codex"))
+	started, release := make(chan struct{}, 1), make(chan struct{})
+	finish := sync.OnceFunc(func() { close(release) })
+	defer finish()
+	var requests atomic.Int32
+	reply := testdir.ModelHandler(t, testdir.Fixed(testdir.Text("Still here")))
+	handle := codexHandler(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/backend-api/codex/models" {
+			io.WriteString(w, `{"models":[{"slug":"chat","context_window":100000,"supported_reasoning_levels":[{"effort":"low"}]}]}`)
+			return
+		}
+		reply(w, r)
+	})
+	server := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == heldPath && requests.Add(1) == 1 {
+			started <- struct{}{}
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				t.Errorf("interrupt canceled the shared request to %s", heldPath)
+				return
+			}
+		}
+		handle(w, r)
+	})
+	repo := projectRepo(t)
+	c := startConsole(t, home, profile, server)
+	events := c.events(t.Context(), "")
+	first := c.createConversation(repo, "Stop this turn")
+	receive(t, started, nil, heldPath)
+	second := c.createConversation(repo, "Keep this turn")
+	// The console reports the start of a model request, not entry into the shared wait.
+	waitConsole(t, events, "second conversation working", func() bool { return c.view(second).Status == "working" })
+	c.call("POST", first+"/interrupt", nil, 200)
+	waitConsole(t, events, "first conversation stopped", func() bool { return c.view(first).Status == "idle" })
+	if status := c.view(second).Status; status != "working" {
+		t.Fatalf("second conversation before release: %s", status)
+	}
+	finish()
+	c.waitReply(events, second, "Still here")
+	if n := requests.Load(); n != 1 {
+		t.Fatalf("%s received %d requests", heldPath, n)
+	}
+}
+
+func TestUsedModelsRegistryFailure(t *testing.T) {
+	t.Parallel()
+	t.Run("interrupt registry initiator", func(t *testing.T) {
+		checkInterruptedLookup(t, "/@openai/codex/latest")
+	})
+	home, profile := testdir.Home(t)
+	writeSettings(t, home, allRoles(modelTarget("codex", "chat")))
+	dir := filepath.Join(profile, ".theora", "secrets")
+	for _, suffix := range []string{"", "-2"} {
+		testdir.WriteJSON(t, filepath.Join(dir, "codex-auth"+suffix+".json"), accountOAuth("codex"))
+	}
+	legacy := accountOAuth("claude")
+	legacy["user_agent"] = "obsolete"
+	legacy["expires_at"] = time.Now().Add(-time.Hour).Format(time.RFC3339)
+	testdir.WriteJSON(t, filepath.Join(dir, "claude-auth.json"), legacy)
+	var queries atomic.Int32
+	var online atomic.Bool
+	reply := testdir.ModelHandler(t, testdir.Fixed(testdir.Text("Recovered")))
+	server := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Host + r.URL.Path {
+		case "registry.npmjs.org/@openai/codex/latest":
+			queries.Add(1)
+			if online.Load() {
+				io.WriteString(w, `{"version":"1.8.42"}`)
+				return
+			}
+			http.Error(w, "offline", 503)
+		case "chatgpt.com/backend-api/codex/models":
+			io.WriteString(w, `{"models":[{"slug":"chat","context_window":100000,"supported_reasoning_levels":[{"effort":"low"}]}]}`)
+		case "chatgpt.com/backend-api/codex/responses":
+			reply(w, r)
+		case "api.github.com/repos/anthropics/claude-code/releases/latest":
+			io.WriteString(w, `{"tag_name":"v2.0.1"}`)
+		case "platform.claude.com/v1/oauth/token", "api.anthropic.com/v1/models":
+			if r.UserAgent() != "claude-cli/2.0.1 (external, cli)" {
+				t.Errorf("%s: unexpected agent %s", r.URL.Path, r.UserAgent())
+			}
+			if r.Method == "POST" {
+				io.WriteString(w, `{"access_token":"renewed","expires_in":3600}`)
+				return
+			}
+			io.WriteString(w, `{"data":[{"id":"chat"}]}`)
+		default:
+			t.Errorf("unexpected request %s", r.URL)
+			http.NotFound(w, r)
+		}
+	})
+	repo := projectRepo(t)
+	c := startConsole(t, home, profile, server)
+	var choices usedChoices
+	raw := c.call("POST", usedModelsPath+"/refresh", nil, 200)
+	if err := json.Unmarshal(raw, &choices); err != nil {
+		t.Fatal(err)
+	}
+	reason := choices.Problems["codex"]
+	if queries.Load() != 1 || len(choices.Problems) != 1 || !strings.Contains(reason, "https://registry.npmjs.org/@openai/codex/latest") ||
+		!strings.Contains(reason, "503") || len(choices.Models) != 1 || choices.Models[0].Provider != "claude" {
+		t.Fatalf("registry requests %d, catalog %s", queries.Load(), raw)
+	}
+	checkRegistryRecovery(t, c, repo, &online, &queries)
+}
+
+func checkRegistryRecovery(t *testing.T, c *testConsole, repo string, online *atomic.Bool, queries *atomic.Int32) {
+	t.Helper()
+	events := c.events(t.Context(), "")
+	path := c.createConversation(repo, "Try while offline")
+	var view struct{ Status, Error string }
+	waitConsole(t, events, "version failure", func() bool {
+		c.get(path, &view)
+		return view.Status == "error"
+	})
+	if queries.Load() != 2 || !strings.Contains(view.Error, "registry.npmjs.org") || !strings.Contains(view.Error, "503") {
+		t.Fatalf("registry requests %d, conversation %+v", queries.Load(), view)
+	}
+	online.Store(true)
+	c.call("GET", usedModelsPath, nil, 200)
+	c.waitUsedModels(events, "automatic registry recovery", func(choices usedChoices) bool {
+		return len(choices.Problems) == 0 && len(choices.Models) == 2
+	})
+	path = c.createConversation(repo, "Try again")
+	c.waitReply(events, path, "Recovered")
+	if queries.Load() != 3 {
+		t.Fatalf("registry requests after recovery: %d", queries.Load())
+	}
+}
+
 func TestUsedModelsDiscoverCatalog(t *testing.T) {
 	t.Parallel()
+	t.Run("interrupt catalog initiator", func(t *testing.T) {
+		checkInterruptedLookup(t, "/backend-api/codex/models")
+	})
+	t.Run("conversation before model picker", checkDiscoveryAfterChat)
 	home, profile := testdir.Home(t)
 	writeSettings(t, home, allRoles(modelTarget("codex", "chat")))
 	login := func(token string) {
@@ -56,7 +200,7 @@ func TestUsedModelsDiscoverCatalog(t *testing.T) {
 	login("first")
 	var queries atomic.Int32
 	var offline atomic.Bool
-	server := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
+	server := codexServer(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/backend-api/codex/models" {
 			http.NotFound(w, r)
 			return
@@ -105,6 +249,67 @@ func TestUsedModelsDiscoverCatalog(t *testing.T) {
 	c.waitUsedModels(events, "recovered codex catalog", discovered)
 }
 
+func checkDiscoveryAfterChat(t *testing.T) {
+	home, profile := testdir.Home(t)
+	roles := allRoles(config.Target{Provider: "codex", Model: "chat", Effort: "low"})
+	roles.Orchestrator, roles.Implementer, roles.Reviewer = roles.Assistant, roles.Assistant, roles.Assistant
+	writeSettings(t, home, roles)
+	testdir.WriteJSON(t, filepath.Join(profile, ".theora", "secrets", "codex-auth.json"), accountOAuth("codex"))
+	var queries atomic.Int32
+	reply := testdir.ModelHandler(t, testdir.Steps(
+		testdir.Fixed(testdir.Text("Known model")),
+		func(_ *http.Request, req codex.Request) (codex.Response, error) {
+			if !testdir.ContainsText(req, "Retry me") {
+				t.Error("unexpected request before overflow")
+			}
+			return codex.Response{}, &testdir.HTTPError{Status: 400, Body: `{"error":{"code":"context_length_exceeded"}}`}
+		},
+		testdir.Check(testdir.Text("New window"), func(req codex.Request) {
+			if !testdir.ContainsText(req, "Retry me") || queries.Load() != 3 {
+				t.Error("the request was not retried after refreshing the window")
+			}
+		}),
+	))
+	server := codexServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/backend-api/codex/models" {
+			reply(w, r)
+			return
+		}
+		n := queries.Add(1)
+		window, extra := 100000, ""
+		if n >= 2 {
+			extra = `,{"slug":"fresh"}`
+		}
+		if n >= 3 {
+			window = 200000
+			extra += `,{"slug":"later"}`
+		}
+		fmt.Fprintf(w, `{"models":[{"slug":"chat","context_window":%d,"supported_reasoning_levels":[{"effort":"low"}]}%s]}`, window, extra)
+	})
+	if out, err := childCLI(t, home, profile, server, "models", "codex").CombinedOutput(); err != nil {
+		t.Fatalf("initial catalog: %v: %s", err, out)
+	}
+	repo := projectRepo(t)
+	c := startConsole(t, home, profile, server)
+	events := c.events(t.Context(), "")
+	path := c.createConversation(repo, "Hello")
+	c.waitReply(events, path, "Known model")
+	if n := queries.Load(); n != 1 {
+		t.Fatalf("known model caused a catalog request: %d", n)
+	}
+	c.call("GET", usedModelsPath, nil, 200)
+	c.waitUsedModels(events, "new model after chat", func(choices usedChoices) bool {
+		return len(choices.Models) == 2 && choices.Models[1].Model == "fresh" && choices.Models[1].New && !choices.Models[0].New
+	})
+	path = c.createConversation(repo, "Retry me")
+	c.waitReply(events, path, "New window")
+	var choices usedChoices
+	c.get(usedModelsPath, &choices)
+	if len(choices.Models) != 3 || !choices.Models[1].New || choices.Models[2].Model != "later" || !choices.Models[2].New {
+		t.Fatalf("new models after forced window refresh: %+v", choices)
+	}
+}
+
 // Models a provider adds come in used and marked new; a person turns off the rest,
 // except the models the new-conversation default and the roles use.
 func TestUsedModelsSelection(t *testing.T) {
@@ -117,7 +322,7 @@ func TestUsedModelsSelection(t *testing.T) {
 	hold, release := make(chan struct{}, 1), make(chan struct{})
 	finish := sync.OnceFunc(func() { close(release) })
 	defer finish()
-	server := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
+	server := codexServer(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/backend-api/codex/models" {
 			http.NotFound(w, r)
 			return
@@ -218,7 +423,7 @@ func TestUsedModelsEffort(t *testing.T) {
 		"chat":  testdir.Turns(testdir.Text("Hello from chat")),
 		"plain": testdir.Turns(testdir.Text("Hello from plain")),
 	}))
-	server := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
+	server := codexServer(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/backend-api/codex/models" {
 			io.WriteString(w, `{"models":[{"slug":"chat","context_window":100000,"supported_reasoning_levels":[{"effort":"low"}]},`+
 				`{"slug":"plain","context_window":100000,"supported_reasoning_levels":[]},{"slug":"vague","context_window":100000},`+

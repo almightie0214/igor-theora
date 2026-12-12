@@ -45,32 +45,38 @@ func eachAccount(dir string, visit func(string, accountFile)) (string, error) {
 func Accounts(dir string) ([]AccountInfo, string, error) {
 	list := []AccountInfo{}
 	warning, err := eachAccount(dir, func(provider string, file accountFile) {
-		info := AccountInfo{Provider: provider, Key: file.key}
-		auth, err := file.auth(provider)
-		if errors.Is(err, codex.ErrNotLoggedIn) {
-			return
+		if info, ok := file.info(provider); ok {
+			list = append(list, info)
 		}
-		if err != nil {
-			info.AuthError = err.Error()
-		} else {
-			info.Revision = auth.Revision()
-			info.Email = auth.Email
-			info.Kind = "subscription"
-			if auth.IsAPIKey() {
-				info.Kind = "key"
-			}
-			if len(auth.ServiceAccount) > 0 {
-				info.Kind = "service_account"
-				var service struct {
-					Email string `json:"client_email"`
-				}
-				_ = json.Unmarshal(auth.ServiceAccount, &service)
-				info.Email = service.Email
-			}
-		}
-		list = append(list, info)
 	})
 	return list, warning, err
+}
+
+func (file accountFile) info(provider string) (AccountInfo, bool) {
+	info := AccountInfo{Provider: provider, Key: file.key}
+	auth, err := file.auth(provider)
+	if errors.Is(err, codex.ErrNotLoggedIn) {
+		return info, false
+	}
+	if err != nil {
+		info.AuthError = err.Error()
+	} else {
+		info.Revision = auth.Revision()
+		info.Email = auth.Email
+		info.Kind = "subscription"
+		if auth.IsAPIKey() {
+			info.Kind = "key"
+		}
+		if len(auth.ServiceAccount) > 0 {
+			info.Kind = "service_account"
+			var service struct {
+				Email string `json:"client_email"`
+			}
+			_ = json.Unmarshal(auth.ServiceAccount, &service)
+			info.Email = service.Email
+		}
+	}
+	return info, true
 }
 
 func (file accountFile) auth(provider string) (*codex.Auth, error) {

@@ -21,7 +21,7 @@ type ResponseFailure struct {
 func (f *ResponseFailure) Error() string { return f.cause.Error() }
 func (f *ResponseFailure) Unwrap() error { return f.cause }
 
-// ErrTargetSetting is a role target its model's list refuses (effort or service tier).
+// ErrTargetSetting identifies a target unusable with the current catalog.
 // A call skips it for the role's next target without asking the provider.
 type ErrTargetSetting struct{ Role, Target, Reason string }
 
@@ -63,6 +63,8 @@ func classifyFailure(err error) (kind, meaning, raw string) {
 		return "request", "모델이 요청을 거부함", e.Body
 	}
 	switch {
+	case errors.Is(err, ErrClientVersion):
+		return "client_version", ErrClientVersion.Error(), ""
 	case errors.Is(err, ErrContextOverflow):
 		return "context", "모델 창 초과", ""
 	case errors.Is(err, ErrNotLoggedIn), errors.Is(err, ErrAuthFileInvalid), errors.Is(err, ErrAccountIDMissing):

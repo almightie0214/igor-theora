@@ -34,7 +34,6 @@ var (
 // Once shared with a Client, exported fields must not be modified directly.
 type Auth struct {
 	Provider        string          `json:"provider"`
-	UserAgent       string          `json:"user_agent,omitempty"`
 	APIKey          string          `json:"api_key,omitempty"`
 	AccessToken     string          `json:"access_token"`
 	RefreshToken    string          `json:"refresh_token"`
@@ -101,8 +100,7 @@ func (a *Auth) validateTokens(provider Provider) error {
 		return ErrAuthFileInvalid
 	}
 	if a.AccessToken == "" || a.RefreshToken == "" || a.ExpiresAt.IsZero() ||
-		(a.Provider == "codex" && a.AccountID == "") ||
-		(a.Provider == "claude" && a.UserAgent == "") {
+		(a.Provider == "codex" && a.AccountID == "") {
 		return ErrAuthFileInvalid
 	}
 	return nil
@@ -153,7 +151,7 @@ func (a *Auth) values() authValues {
 		secrets:        a.secrets(), exchanges: a.exchanges}
 }
 
-// Revision identifies only credentials, not public profile or user-agent changes.
+// Revision identifies only credentials, not public profile changes.
 func (a *Auth) Revision() string { return a.credentials().revision() }
 
 func (v authValues) setHeaders(h http.Header) {
@@ -228,8 +226,8 @@ func (a *Auth) refresh(ctx context.Context, client *Client) (err error) {
 	if adopted, err := a.adoptFileRefresh(sent.revision()); err != nil || adopted {
 		return err
 	}
-	next := &Auth{Provider: a.Provider, UserAgent: a.UserAgent, AccessToken: a.AccessToken, RefreshToken: a.RefreshToken, IDToken: a.IDToken, AccountID: a.AccountID, Email: a.Email, path: a.path}
-	endpoint, contentType, body, headers, err := next.refreshRequest()
+	next := &Auth{Provider: a.Provider, AccessToken: a.AccessToken, RefreshToken: a.RefreshToken, IDToken: a.IDToken, AccountID: a.AccountID, Email: a.Email, path: a.path}
+	endpoint, contentType, body, headers, err := next.refreshRequest(client.version)
 	if err != nil {
 		return err
 	}
@@ -250,7 +248,6 @@ func (a *Auth) refresh(ctx context.Context, client *Client) (err error) {
 	if adopted, err := a.adoptFileRefresh(sent.revision()); err != nil || adopted {
 		return err
 	}
-	next.UserAgent = a.UserAgent
 	if err := next.Save(next.path); err != nil {
 		return &ErrProviderRejected{Body: "cannot persist refreshed authentication; run theora login <provider>", Cause: err}
 	}
@@ -266,7 +263,7 @@ func (a *Auth) adoptFileRefresh(sent string) (bool, error) {
 	return current.Revision() != sent, a.adopt(current)
 }
 
-func (a *Auth) refreshRequest() (string, string, io.Reader, http.Header, error) {
+func (a *Auth) refreshRequest(version string) (string, string, io.Reader, http.Header, error) {
 	clientID, endpoint := oauthClientID, defaultTokenURL
 	contentType := "application/json"
 	headers := make(http.Header)
@@ -275,7 +272,7 @@ func (a *Auth) refreshRequest() (string, string, io.Reader, http.Header, error) 
 	case "claude":
 		login := ClaudeLoginConfig()
 		clientID, endpoint = login.ClientID, login.TokenURL
-		headers.Set("User-Agent", a.UserAgent)
+		headers.Set("User-Agent", claudeVersion.userAgent(version))
 	case "xai":
 		clientID, endpoint = xaiClientID, xaiTokenURL
 		contentType = "application/x-www-form-urlencoded"
@@ -300,17 +297,10 @@ func (a *Auth) adopt(next *Auth) error {
 		return ErrAuthFileInvalid
 	}
 	a.AccessToken, a.RefreshToken, a.IDToken = next.AccessToken, next.RefreshToken, next.IDToken
-	a.AccountID, a.UserAgent, a.ExpiresAt = next.AccountID, next.UserAgent, next.ExpiresAt
+	a.AccountID, a.ExpiresAt = next.AccountID, next.ExpiresAt
 	a.Email, a.APIKey = next.Email, next.APIKey
 	a.ServiceAccount = append(json.RawMessage(nil), next.ServiceAccount...)
 	return nil
-}
-
-// Same mutex as token refresh.
-func (a *Auth) CurrentUserAgent() string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.UserAgent
 }
 
 type tokenResponse struct {

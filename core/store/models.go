@@ -54,6 +54,35 @@ func (s *Store) ModelProviders() ([]string, error) {
 	return readRows(s.db, "SELECT DISTINCT provider FROM provider_models ORDER BY provider", func(r *sql.Rows, p *string) error { return r.Scan(p) })
 }
 
+func (s *Store) IsNewModel(name config.ModelName) bool {
+	_, ok := s.newModels.Load(name)
+	return ok
+}
+
+// A first catalog has no baseline. Manual windows alone do not constitute a catalog.
+func removeCatalog(ctx context.Context, tx *sql.Tx, id string) (map[string]bool, error) {
+	rows, err := tx.QueryContext(ctx, "DELETE FROM provider_models WHERE provider=? RETURNING model, listed", id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	before := make(map[string]bool)
+	var hasList bool
+	for rows.Next() {
+		var name string
+		var listed bool
+		if err := rows.Scan(&name, &listed); err != nil {
+			return nil, err
+		}
+		before[name] = true
+		hasList = hasList || listed
+	}
+	if !hasList {
+		return nil, rows.Err()
+	}
+	return before, rows.Err()
+}
+
 // A nil catalog preserves the provider metadata and reconciles only the overrides.
 func (s *Store) SaveModels(ctx context.Context, id string, catalog map[string]codex.Model) error {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -61,8 +90,10 @@ func (s *Store) SaveModels(ctx context.Context, id string, catalog map[string]co
 		return err
 	}
 	defer tx.Rollback()
+	var before map[string]bool
 	if catalog != nil {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM provider_models WHERE provider=?", id); err != nil {
+		before, err = removeCatalog(ctx, tx, id)
+		if err != nil {
 			return err
 		}
 		for model, info := range catalog {
@@ -82,7 +113,17 @@ VALUES (?,?,1,nullif(?,0),nullif(?,'null'),nullif(?,'null'))`, id, model, info.P
 			return err
 		}
 	}
-	return s.commit(tx)
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if len(before) > 0 {
+		for model := range catalog {
+			if !before[model] {
+				s.newModels.Store(config.ModelName{Provider: id, Model: model}, true)
+			}
+		}
+	}
+	return s.written(nil)
 }
 
 // SaveMeasuredEfforts records measured levels for a model whose catalog reports no efforts.

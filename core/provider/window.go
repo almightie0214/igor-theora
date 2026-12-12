@@ -17,13 +17,17 @@ import (
 )
 
 func (r *Role) Window(ctx context.Context, provider, model string) (int, error) {
-	_, info, err := r.modelInfo(ctx, provider, model, false)
+	info, err := r.modelInfo(ctx, provider, model)
 	return info.Window, err
 }
 
 func (r *Role) RefreshWindow(ctx context.Context, provider, model string) (int, int, error) {
-	old, info, err := r.modelInfo(ctx, provider, model, true)
-	return old, info.Window, err
+	before, err := r.accounts.states.LoadModels(ctx, provider)
+	if err != nil {
+		return 0, 0, err
+	}
+	info, err := r.lookupModel(ctx, provider, model, true)
+	return before[model].Window, info.Window, err
 }
 
 func usableModel(provider, model string, info codex.Model) (codex.Model, error) {
@@ -33,40 +37,48 @@ func usableModel(provider, model string, info codex.Model) (codex.Model, error) 
 	return info, nil
 }
 
-func (r *Role) modelInfo(ctx context.Context, id, model string, refresh bool) (int, codex.Model, error) {
+func (r *Role) modelInfo(ctx context.Context, id, model string) (codex.Model, error) {
+	known, err := r.accounts.states.LoadModels(ctx, id)
+	if err != nil || known[model].Window > 0 {
+		return known[model], err
+	}
+	return r.lookupModel(ctx, id, model, false)
+}
+
+func (r *Role) lookupModel(ctx context.Context, id, model string, force bool) (codex.Model, error) {
 	p, ok := codex.ProviderByID(id)
 	if !ok || p.JudgeOnly {
-		return 0, codex.Model{}, fmt.Errorf("일반 모델 목록을 지원하지 않는 provider %q", id)
+		return codex.Model{}, fmt.Errorf("일반 모델 목록을 지원하지 않는 provider %q", id)
 	}
-	pool := r.accounts
-	// Share a lookup across the roles of this pool. The database remains the only cache.
-	value, _ := pool.catalogLocks.LoadOrStore(id, &sync.Mutex{})
-	lock := value.(*sync.Mutex)
-	lock.Lock()
-	defer lock.Unlock()
-	known, err := pool.states.LoadModels(ctx, id)
+	lookupErr, err := r.accounts.refreshCatalog(ctx, p, model, force)
 	if err != nil {
-		return 0, codex.Model{}, err
+		return codex.Model{}, err
+	}
+	if errors.Is(lookupErr, codex.ErrClientVersion) {
+		return codex.Model{}, fmt.Errorf("%s/%s: %w", id, model, lookupErr)
+	}
+	known, err := r.accounts.states.LoadModels(ctx, id)
+	if err != nil {
+		return codex.Model{}, err
 	}
 	info, exists := known[model]
-	old := info.Window
-	if !refresh && exists {
-		info, err = usableModel(id, model, info)
-		return old, info, err
+	if info.Window > 0 && (lookupErr == nil || info.Configured) {
+		return info, nil
 	}
-	lookupErr, err := pool.refreshCatalog(ctx, p, model)
-	if err != nil {
-		return old, codex.Model{}, err
+	reason := "목록에 없음"
+	switch {
+	case accountBlocked(lookupErr):
+		return codex.Model{}, lookupErr
+	case lookupErr != nil:
+		reason = "목록 조회 실패"
+	case exists:
+		reason = "목록에 컨텍스트 크기가 없습니다. 설정의 이 대상에 context_window를 적으세요"
 	}
-	known, err = pool.states.LoadModels(ctx, id)
-	if err != nil {
-		return old, codex.Model{}, err
+	problem := &codex.ErrTargetSetting{Role: r.name, Target: id + "/" + model, Reason: reason}
+	if lookupErr != nil {
+		return codex.Model{}, fmt.Errorf("%w: %w", problem, lookupErr)
 	}
-	if lookupErr != nil && !known[model].Configured {
-		return old, codex.Model{}, lookupErr
-	}
-	info, err = usableModel(id, model, known[model])
-	return old, info, err
+	return codex.Model{}, problem
 }
 
 type modelRefresh struct {
@@ -80,7 +92,7 @@ func (pool *accounts) refreshSnapshot(ctx context.Context, id string) (result mo
 		return
 	}
 	p, _ := codex.ProviderByID(id)
-	if result.lookupErr, result.err = pool.refreshCatalog(ctx, p, ""); result.err != nil {
+	if result.lookupErr, result.err = pool.refreshCatalog(ctx, p, "", true); result.err != nil {
 		return
 	}
 	result.after, result.err = pool.states.LoadModels(ctx, id)
@@ -88,18 +100,18 @@ func (pool *accounts) refreshSnapshot(ctx context.Context, id string) (result mo
 }
 
 // RefreshCatalog also works before the first role has been configured.
-func RefreshCatalog(ctx context.Context, dir string, p codex.Provider, client *http.Client, states StateStore) error {
+func RefreshCatalog(ctx context.Context, dir string, p codex.Provider, client *http.Client, states StateStore, force bool) error {
 	if client == nil {
 		client = codex.NewHTTPClient(120 * time.Second)
 		defer client.CloseIdleConnections()
 	}
 	pool := &accounts{dir: dir, http: client, states: states, files: map[string]*account{}, progress: io.Discard}
-	lookupErr, err := pool.refreshCatalog(ctx, p, "")
+	lookupErr, err := pool.refreshCatalog(ctx, p, "", force)
 	return errors.Join(lookupErr, err)
 }
 
 // A provider lookup failure leaves manual windows usable. Filesystem and store errors are fatal.
-func (pool *accounts) refreshCatalog(ctx context.Context, p codex.Provider, model string) (lookupErr, err error) {
+func (pool *accounts) refreshCatalog(ctx context.Context, p codex.Provider, model string, force bool) (lookupErr, err error) {
 	order, _, err := readOrder(pool.dir)
 	if err != nil {
 		return nil, err
@@ -108,6 +120,19 @@ func (pool *accounts) refreshCatalog(ctx context.Context, p codex.Provider, mode
 	if err != nil {
 		return nil, err
 	}
+	var accounts []AccountInfo
+	for _, file := range files {
+		if info, ok := file.info(p.ID); ok {
+			accounts = append(accounts, info)
+		}
+	}
+	catalog := pool.states.Catalog(p.ID)
+	return catalog.refresh(ctx, accounts, force, func(shared context.Context, refreshVersion bool) (error, error) {
+		return pool.queryCatalog(shared, p, model, files, refreshVersion)
+	})
+}
+
+func (pool *accounts) queryCatalog(ctx context.Context, p codex.Provider, model string, files []accountFile, refreshVersion bool) (lookupErr, err error) {
 	if len(files) == 0 {
 		return ErrNoAccount, nil
 	}
@@ -129,13 +154,20 @@ func (pool *accounts) refreshCatalog(ctx context.Context, p codex.Provider, mode
 		return nil, lookupErr
 	}
 	t := config.Target{Provider: p.ID, Model: model}
+	var refresh *sync.Once
+	if refreshVersion {
+		refresh = new(sync.Once)
+	}
 	for _, f := range files {
-		listed, failure, err := pool.queryAccountModels(ctx, t, f)
+		listed, failure, err := pool.queryAccountModels(ctx, t, f, refresh)
 		if err != nil {
 			return nil, err
 		}
 		if failure != nil {
 			lookupErr = failure
+			if errors.Is(failure, codex.ErrClientVersion) {
+				break
+			}
 			continue
 		}
 		err = save([]accountFile{f}, listed)
@@ -171,7 +203,7 @@ func (pool *accounts) withRegisteredAccount(ctx context.Context, files []account
 	return ErrNoAccount
 }
 
-func (pool *accounts) queryAccountModels(ctx context.Context, t config.Target, f accountFile) (models map[string]codex.Model, lookupErr, err error) {
+func (pool *accounts) queryAccountModels(ctx context.Context, t config.Target, f accountFile, refreshVersion *sync.Once) (models map[string]codex.Model, lookupErr, err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
@@ -180,7 +212,7 @@ func (pool *accounts) queryAccountModels(ctx context.Context, t config.Target, f
 	if err != nil {
 		return nil, err, nil
 	}
-	listed, lookupErr := client.Models(ctx, t.Model)
+	listed, lookupErr := client.Models(ctx, t.Model, refreshVersion)
 	if lookupErr == nil {
 		return listed, nil, nil
 	}

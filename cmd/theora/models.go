@@ -5,7 +5,6 @@ import (
 	"maps"
 	"net/http"
 	"slices"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -59,12 +58,8 @@ func (a *consoleAPI) refreshModels(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	accounts, _, err := provider.Accounts(dir)
-	if err != nil {
-		return nil, err
-	}
 	a.catalogMu.Lock()
-	job := a.startCatalog(dir, p, catalogRevisions(accounts, p.ID))
+	job := a.startCatalog(dir, p, true)
 	a.catalogMu.Unlock()
 	select {
 	case <-job.done:
@@ -87,28 +82,8 @@ type catalogJob struct {
 	err  error
 }
 
-// accountRevision names an account (key, email) and its credentials (revision).
-type accountRevision struct{ key, email, revision string }
-
-// catalogQuery is a provider's last lookup in this console run.
-type catalogQuery struct {
-	at       time.Time
-	problem  string
-	accounts []accountRevision
-}
-
-func catalogRevisions(accounts []provider.AccountInfo, id string) []accountRevision {
-	var revisions []accountRevision
-	for _, a := range accounts {
-		if a.Provider == id {
-			revisions = append(revisions, accountRevision{a.Key, a.Email, a.Revision})
-		}
-	}
-	return revisions
-}
-
 // The caller holds catalogMu. Both the picker and automatic discovery share the result.
-func (a *consoleAPI) startCatalog(dir string, p codex.Provider, accounts []accountRevision) *catalogJob {
+func (a *consoleAPI) startCatalog(dir string, p codex.Provider, force bool) *catalogJob {
 	if job := a.catalogJobs[p.ID]; job != nil {
 		return job
 	}
@@ -119,30 +94,9 @@ func (a *consoleAPI) startCatalog(dir string, p codex.Provider, accounts []accou
 	}
 	a.catalogJobs[p.ID] = job
 	a.wg.Go(func() {
-		before, err := a.db.LoadModels(a.ctx, p.ID)
-		var after map[string]codex.Model
-		if err == nil {
-			err = provider.RefreshCatalog(a.ctx, dir, p, a.providerClient, a.db)
-		}
-		if err == nil {
-			after, err = a.db.LoadModels(a.ctx, p.ID)
-		}
-		job.err = err
+		job.err = provider.RefreshCatalog(a.ctx, dir, p, a.providerClient, a.db, force)
 		a.catalogMu.Lock()
 		delete(a.catalogJobs, p.ID)
-		q := catalogQuery{at: time.Now(), accounts: accounts}
-		if job.err != nil {
-			q.problem = job.err.Error()
-		}
-		a.catalogQueries[p.ID] = q
-		// A provider's first list has nothing to be new against.
-		if slices.ContainsFunc(slices.Collect(maps.Values(before)), func(m codex.Model) bool { return !m.ManualOnly }) {
-			for name := range after {
-				if _, known := before[name]; !known {
-					a.newModels[config.ModelName{Provider: p.ID, Model: name}] = true
-				}
-			}
-		}
 		close(job.done)
 		a.catalogMu.Unlock()
 		a.settingsChanged()

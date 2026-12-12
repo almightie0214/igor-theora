@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -19,6 +20,35 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
+
+var codexAgent = regexp.MustCompile(`^codex_cli_rs/1\.8\.42 \([^();]+ [^();]+; [a-zA-Z0-9_]+\) unknown$`)
+
+func codexServer(t *testing.T, handle http.HandlerFunc) string {
+	t.Helper()
+	return testdir.Server(t, codexHandler(t, handle))
+}
+
+func codexHandler(t *testing.T, handle http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		t.Helper()
+		if r.Host == "registry.npmjs.org" && r.URL.Path == "/@openai/codex/latest" {
+			if r.Header.Get("Authorization") != "" {
+				t.Error("credentials sent to registry")
+			}
+			io.WriteString(w, `{"version":"1.8.42"}`)
+			return
+		}
+		if r.Host == "chatgpt.com" {
+			if !codexAgent.MatchString(r.UserAgent()) || r.Header.Get("Originator") != "codex_cli_rs" {
+				t.Errorf("%s: unexpected client %q", r.URL.Path, r.UserAgent())
+			}
+			if r.URL.Path == "/backend-api/codex/models" && r.URL.Query().Get("client_version") != "1.8.42" {
+				t.Errorf("wrong catalog version: %s", r.URL)
+			}
+		}
+		handle(w, r)
+	}
+}
 
 func accountOAuth(provider string) map[string]string {
 	return map[string]string{"provider": provider, "access_token": "fixture-access", "refresh_token": "fixture-refresh", "account_id": "fixture-account", "expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}
@@ -74,7 +104,7 @@ func TestSRTAccountProviderToolReply(t *testing.T) {
 			testdir.Write(t, filepath.Join(repo, "title.txt"), accountBook)
 			next := testdir.Sequence(false, true)
 			var probes atomic.Int32
-			model := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
+			model := codexServer(t, func(w http.ResponseWriter, r *http.Request) {
 				if tc.provider == "vertex" && r.Host == "oauth2.googleapis.com" && r.URL.Path == "/token" {
 					io.WriteString(w, `{"access_token":"fixture-vertex","expires_in":3600,"token_type":"Bearer"}`)
 					return

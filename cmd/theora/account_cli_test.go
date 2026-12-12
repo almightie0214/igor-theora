@@ -11,8 +11,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -166,7 +168,11 @@ func TestAccountRefreshQuotas(t *testing.T) {
 		testdir.WriteJSON(t, filepath.Join(secrets, "codex-auth"+suffix+".json"), credential)
 	}
 	var unavailable atomic.Bool
-	model := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
+	handler := codexHandler(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/backend-api/codex/models" {
+			fmt.Fprint(w, `{"models":[]}`)
+			return
+		}
 		if r.URL.Path != "/backend-api/wham/usage" {
 			http.NotFound(w, r)
 			return
@@ -189,6 +195,21 @@ func TestAccountRefreshQuotas(t *testing.T) {
 		}
 		fmt.Fprintf(w, `{"rate_limit":{"primary_window":{"used_percent":%d,"limit_window_seconds":18000}},"credits":{"has_credits":true,"balance":%q}}`, used, balance)
 	})
+	started, release := make(chan struct{}, 1), make(chan struct{})
+	finish := sync.OnceFunc(func() { close(release) })
+	defer finish()
+	var requests atomic.Int32
+	model := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Host == "registry.npmjs.org" && requests.Add(1) == 2 {
+			started <- struct{}{}
+			select {
+			case <-release:
+			case <-time.After(10 * time.Second):
+				t.Error("quota refresh waited for a new client version")
+			}
+		}
+		handler(w, r)
+	})
 	c := startConsole(t, home, profile, model)
 	refresh := func() map[string]string {
 		t.Helper()
@@ -203,11 +224,19 @@ func TestAccountRefreshQuotas(t *testing.T) {
 	}
 	accountWantQuota(t, c, "codex", 73, "19.50")
 	accountWantQuota(t, c, "codex-2", 90, "30.00")
+	done := make(chan []byte, 1)
+	go func() { done <- c.call("POST", usedModelsPath+"/refresh", nil, 200) }()
+	receive(t, started, nil, "version refresh")
 	unavailable.Store(true)
 	if failures := refresh(); len(failures) != 1 || failures["codex"] == "" {
 		t.Fatalf("account errors: %v", failures)
 	}
 	accountWantQuota(t, c, "codex-2", 60, "21.00")
+	finish()
+	receive(t, done, nil, "catalog refresh")
+	if requests.Load() != 2 {
+		t.Fatalf("registry requests: %d", requests.Load())
+	}
 }
 
 func accountWantQuota(t *testing.T, c *testConsole, account string, remaining float64, credits string) {
@@ -245,7 +274,7 @@ func TestAccountRefreshModels(t *testing.T) {
 	testdir.WriteJSON(t, filepath.Join(profile, ".theora", "secrets", "codex-auth.json"), accountOAuth("codex"))
 	var dropped, unavailable atomic.Bool
 	var queries atomic.Int32
-	model := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
+	model := codexServer(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/backend-api/codex/models" {
 			http.NotFound(w, r)
 			return

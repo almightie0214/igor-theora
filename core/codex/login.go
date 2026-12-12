@@ -162,11 +162,20 @@ func finishLogin(ctx context.Context, opts LoginOptions, query url.Values, state
 		client = NewHTTPClient(120 * time.Second)
 		defer client.CloseIdleConnections()
 	}
-	token, err := exchangeTokens(ctx, client, opts.Config.TokenURL, contentType, body, nil, 0)
+	var headers http.Header
+	if opts.Config.Provider == "claude" {
+		version, err := claudeVersion.load(ctx, client, false)
+		if err != nil {
+			return nil, err
+		}
+		headers = make(http.Header)
+		headers.Set("User-Agent", claudeVersion.userAgent(version))
+	}
+	token, err := exchangeTokens(ctx, client, opts.Config.TokenURL, contentType, body, headers, 0)
 	if err != nil {
 		return nil, err
 	}
-	return loginAuth(ctx, opts, token)
+	return loginAuth(opts, token)
 }
 
 func safeDenialCode(code string) string {

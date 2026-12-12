@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -25,9 +26,16 @@ import (
 var schema string
 
 type Store struct {
-	db     *sql.DB
-	home   string
-	signal changeSignal
+	db        *sql.DB
+	home      string
+	signal    changeSignal
+	catalogs  sync.Map // provider ID to *provider.Catalog
+	newModels sync.Map // config.ModelName first listed during this run
+}
+
+func (s *Store) Catalog(id string) *provider.Catalog {
+	catalog, _ := s.catalogs.LoadOrStore(id, &provider.Catalog{})
+	return catalog.(*provider.Catalog)
 }
 
 func Open(home string) (*Store, error) {
