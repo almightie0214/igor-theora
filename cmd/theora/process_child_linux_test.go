@@ -72,3 +72,26 @@ func processForgetLockedGrants(home, repo string) error { return nil }
 // Linux can remove a directory that a terminating process still holds. Processes that
 // outlive the console are waited for when the test home is removed (testdir.Home).
 func trackConsole(*testing.T, *os.Process) func() { return func() {} }
+
+// waitProcessEnd fails the test if process pid has not ended within 30 seconds.
+func waitProcessEnd(t *testing.T, pid int) {
+	t.Helper()
+	fd, err := unix.PidfdOpen(pid, 0)
+	if errors.Is(err, unix.ESRCH) {
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fd)
+	for {
+		n, err := unix.Poll([]unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}, 30000)
+		if errors.Is(err, unix.EINTR) {
+			continue
+		}
+		if err != nil || n == 0 {
+			t.Fatalf("process %d still runs: %v", pid, err)
+		}
+		return
+	}
+}

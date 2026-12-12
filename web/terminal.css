@@ -1,0 +1,23 @@
+/* §8 terminal view: the prototype's tab strip, screen and phone key row. */
+.terminal-view .ttabs { display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 8px; border-bottom: 1px solid var(--line); flex: none; overflow-x: auto; }
+.ttab { height: 28px; display: inline-flex; align-items: center; border-radius: 6px; color: var(--muted); font-size: 13px; white-space: nowrap; flex: none; }
+.ttab:hover { background: var(--hover); color: var(--ink); }
+.ttab.sel { background: var(--sel); color: var(--ink); font-weight: 500; }
+.ttab > button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; height: 100%; display: inline-flex; align-items: center; gap: 6px; padding: 0 4px 0 10px; border-radius: 6px; }
+.ttab > button.x { width: 22px; padding: 0; justify-content: center; color: var(--muted); }
+.ttab > button.x:hover { color: var(--ink); background: var(--press); }
+.ttab > button.x svg.i { width: 12px; height: 12px; }
+.ttab.ro > button { padding-right: 10px; }
+/* A command can be long; its whole line is in the tab's title. */
+.ttab .tn { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }
+/* xterm reads its font size and row height from here; the fit addon subtracts the padding of .xterm itself. */
+.terminal-view .term { flex: 1; min-height: 0; background: var(--recess); font: 12px/1.55 var(--mono); overflow: hidden; }
+.terminal-view .term .xterm { height: 100%; padding: 8px 10px; }
+.terminal-view .term .xterm-viewport { background: var(--recess) !important; }
+.keyrow { display: flex; gap: 4px; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--raised); flex: none; }
+.keyrow button { flex: 1; min-width: 0; height: 44px; border: 0; border-radius: 8px; background: var(--press); color: var(--ink); font: 13px var(--sans); cursor: pointer; padding: 0; }
+.keyrow button[aria-pressed=true] { background: var(--accent); color: var(--on-accent); }
+.keyrow button:disabled { color: var(--muted); cursor: default; }
+.sheet .terminal-view .ttabs { height: 48px; padding: 0 4px; }
+.sheet .ttab { height: 44px; }
+.sheet .ttab > button.x { width: 36px; }

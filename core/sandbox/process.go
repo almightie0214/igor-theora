@@ -30,7 +30,13 @@ type process struct {
 // ends the command's process group; a child that left the group keeps running.
 const leftOutputNote = "알림: 명령은 끝났지만 출력을 쥔 자식 프로세스가 남아 그 뒤의 출력은 받지 않았고, 명령의 프로세스 그룹에 남은 프로세스는 끝냈다. 계속 돌릴 프로그램은 `&`를 붙이지 말고 background 인자로 실행한다."
 
-func startShell(ctx context.Context, req request, defaults map[string]string, state string) (*process, error) {
+// printer passes output on as it is written.
+type printer func([]byte)
+
+func (f printer) Write(p []byte) (int, error) { f(p); return len(p), nil }
+
+// startShell starts a command. printed, when set, also receives its output, both streams as they are written.
+func startShell(ctx context.Context, req request, defaults map[string]string, state string, printed io.Writer) (*process, error) {
 	if req.Timeout < 0 || req.Stall < 0 {
 		return nil, errors.New("negative shell timeout or stall")
 	}
@@ -55,6 +61,9 @@ func startShell(ctx context.Context, req request, defaults map[string]string, st
 		p.stdout.outputFile, p.stderr.outputFile = req.OutputFile, req.OutputFile
 		cmd.Stdout = io.MultiWriter(p.log, &p.stdout)
 		cmd.Stderr = io.MultiWriter(p.log, &p.stderr)
+	}
+	if printed != nil {
+		cmd.Stdout, cmd.Stderr = io.MultiWriter(cmd.Stdout, printed), io.MultiWriter(cmd.Stderr, printed)
 	}
 	p.job, err = startJob(cmd)
 	if err != nil {

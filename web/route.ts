@@ -4,7 +4,7 @@ export const sections = {accounts:'계정', models:'모델', permissions:'권한
 export type Section = keyof typeof sections
 export const isSection = (s: string | null): s is Section => !!s && Object.hasOwn(sections,s)
 /** A conversation view the panel shows instead of a Task. */
-export type PanelView = 'agents' | 'changes' | 'todos' | 'file' | 'canvas' | 'visual'
+export type PanelView = 'agents' | 'changes' | 'todos' | 'file' | 'canvas' | 'visual' | 'terminal'
 
 /** The screen settings open over: the last one shown, saved by the console as it shows it. */
 export const screenKey = 'theora.screen'
@@ -20,7 +20,7 @@ export function readRoute(path = location.pathname, search = location.search, st
 }
 
 function readScreen(path: string, search: string, state: {panel?: boolean; card?: string} | null) {
-  const match = /^(?:\/c\/([^/]+))?(?:\/task\/([^/]+)(?:\/(record|log|context|report|changes)|\/piece\/([^/]+)(?:\/(changes|context|report))?)?|\/panel\/(agents|changes|todos|file|canvas|visual))?\/?$/.exec(path)
+  const match = /^(?:\/c\/([^/]+))?(?:\/task\/([^/]+)(?:\/(record|log|context|report|changes)|\/piece\/([^/]+)(?:\/(changes|context|report))?)?|\/panel\/(agents|changes|todos|file|canvas|visual|terminal))?\/?$/.exec(path)
   const decode = (s?: string) => decodeURIComponent(s || '')
   let conversation = '', id = '', piece = ''
   try { [conversation,id,piece] = [match?.[1],match?.[2],match?.[4]].map(decode) } catch { /* Invalid escape. */ }
@@ -28,7 +28,7 @@ function readScreen(path: string, search: string, state: {panel?: boolean; card?
   const view = (conversation && match?.[6] || '') as PanelView | ''
   const inbox = path === '/inbox' || path === '/inbox/'
   return {screen: match || inbox ? path + search : '', conversation, id, piece, view,
-    file: view ? query.get('path') || '' : '', frame: query.get('frame') || '', visual: Number(query.get('id')) || 0, line: Number(query.get('line')) || 0, old: query.get('old') === '1', turn: query.get('turn') || 'all',
+    file: view ? query.get('path') || '' : '', frame: query.get('frame') || '', visual: Number(query.get('id')) || 0, shell: Number(query.get('shell')) || 0, job: Number(query.get('job')) || 0, line: Number(query.get('line')) || 0, old: query.get('old') === '1', turn: query.get('turn') || 'all',
     inbox, tab: match?.[3] || match?.[5] || (piece ? 'log' : 'progress'),
     session: query.get('session'), panel: state?.panel as boolean | undefined, card: state?.card as string | undefined}
 }

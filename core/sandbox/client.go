@@ -25,6 +25,14 @@ func (w *Worker) receive(dec *json.Decoder, reader *os.File) {
 			w.input.Close()
 			return
 		}
+		if res.Printed != 0 {
+			printed := w.printed
+			w.mu.Unlock()
+			if printed != nil {
+				printed(res.Printed, res.Data)
+			}
+			continue
+		}
 		if c := w.commands[res.Finished]; c != nil {
 			c.active = false
 		}
@@ -112,6 +120,14 @@ func (w *Worker) Run(ctx context.Context, c Command) (Result, bool, error) {
 func (w *Worker) OnFinish(f func(id uint64, end Result)) {
 	w.mu.Lock()
 	w.finished = f
+	w.mu.Unlock()
+}
+
+// OnOutput has f called with each background command's id and output as it is written.
+// The model's own reads of that output are not affected.
+func (w *Worker) OnOutput(f func(id uint64, data []byte)) {
+	w.mu.Lock()
+	w.printed = f
 	w.mu.Unlock()
 }
 

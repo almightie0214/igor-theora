@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"fmt"
 	"slices"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 
 // Job is a background command of a conversation's session, as its agent graph shows it.
 type Job struct {
+	N         uint64    `json:"n"` // unique in the console's life; the panel opens its output by it
 	Command   string    `json:"command"`
 	StartedAt time.Time `json:"started_at"`
 	EndedAt   time.Time `json:"ended_at,omitzero"`
@@ -16,6 +18,7 @@ type Job struct {
 	Stopped   string    `json:"stopped,omitempty"`
 	worker    *sandbox.Worker
 	id        uint64 // on worker
+	output    *Screen
 }
 
 // keptJobs is how many ended background commands a session keeps listed.
@@ -23,20 +26,38 @@ const keptJobs = 10
 
 func (x *executor) startJob(w *sandbox.Worker, id uint64, line string) {
 	x.l.mu.Lock()
-	x.jobs = append(x.jobs, &Job{Command: line, StartedAt: time.Now(), worker: w, id: id})
+	x.jobs = append(x.jobs, &Job{N: x.l.jobSeq.Add(1), Command: line, StartedAt: time.Now(), worker: w, id: id, output: &Screen{}})
 	x.l.mu.Unlock()
 	x.l.jobsChanged()
 }
 
 func (x *executor) dropJob(w *sandbox.Worker, id uint64) {
 	x.l.mu.Lock()
-	x.jobs = slices.DeleteFunc(x.jobs, func(j *Job) bool { return j.worker == w && j.id == id })
+	x.jobs = slices.DeleteFunc(x.jobs, func(j *Job) bool {
+		if j.worker == w && j.id == id {
+			j.output.finish("시작하지 못함")
+			return true
+		}
+		return false
+	})
 	x.l.mu.Unlock()
 	x.l.jobsChanged()
 }
 
 func (x *executor) watchJobs(w *sandbox.Worker) {
 	w.OnFinish(func(id uint64, end sandbox.Result) { x.endJobs(w, id, end) })
+	w.OnOutput(func(id uint64, data []byte) {
+		x.l.mu.Lock()
+		i := slices.IndexFunc(x.jobs, func(j *Job) bool { return j.worker == w && j.id == id })
+		var out *Screen
+		if i >= 0 {
+			out = x.jobs[i].output
+		}
+		x.l.mu.Unlock()
+		if out != nil {
+			out.write(data)
+		}
+	})
 }
 
 // endJobs records the end of a worker's background command, or of all of them for id 0,
@@ -48,6 +69,7 @@ func (x *executor) endJobs(w *sandbox.Worker, id uint64, end sandbox.Result) {
 	for i, j := range slices.Backward(x.jobs) {
 		if j.worker == w && (id == 0 || j.id == id) && j.EndedAt.IsZero() {
 			j.EndedAt, j.Exit, j.Stopped = time.Now(), end.Exit, end.Stopped
+			j.output.finish(jobEnd(end))
 			changed = true
 		}
 		if !j.EndedAt.IsZero() {
@@ -61,6 +83,33 @@ func (x *executor) endJobs(w *sandbox.Worker, id uint64, end sandbox.Result) {
 	if changed {
 		l.jobsChanged()
 	}
+}
+
+func jobEnd(end sandbox.Result) string {
+	switch end.Stopped {
+	case "":
+		return fmt.Sprintf("끝남 · 종료 코드 %d", end.Exit)
+	case "closed":
+		return "세션이 끝나 멈춤"
+	}
+	return "멈춤 · " + end.Stopped
+}
+
+// BackgroundOutput is the output of background command n of the conversation's open session.
+func (e *Engine) BackgroundOutput(id string, n uint64) (*Screen, error) {
+	e.mu.Lock()
+	l := e.active[id]
+	e.mu.Unlock()
+	if l != nil {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if x := l.exec; x != nil {
+			if i := slices.IndexFunc(x.jobs, func(j *Job) bool { return j.N == n }); i >= 0 {
+				return x.jobs[i].output, nil
+			}
+		}
+	}
+	return nil, fmt.Errorf("백그라운드 명령 %d의 기록이 없음: 세션이 끝났거나 오래된 명령", n)
 }
 
 func (l *live) jobsChanged() {

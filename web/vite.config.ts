@@ -18,8 +18,12 @@ export default defineConfig({
     host: '127.0.0.1',
     proxy: {
       '/api/': {
-        target, changeOrigin: true,
+        target, changeOrigin: true, ws: true,
         configure(proxy) {
+          // The console checks a terminal WebSocket's Origin as it does a write's.
+          proxy.on('proxyReqWs', (outgoing, incoming) => {
+            if (incoming.headers.origin === 'http://' + incoming.headers.host) outgoing.setHeader('Origin', target)
+          })
           proxy.on('proxyReq', (outgoing, incoming) => {
             if (['POST','PUT','DELETE'].includes(incoming.method || '') && incoming.headers.origin === 'http://' + incoming.headers.host) {
               outgoing.setHeader('Origin', target)

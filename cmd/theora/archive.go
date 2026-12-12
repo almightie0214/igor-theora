@@ -290,7 +290,13 @@ func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, de
 	if err = fileio.EnsurePrivateDirectory(filepath.Join(a.home, "archive")); err != nil {
 		return err
 	}
-	return p.save(ctx, a.db, item, deferPrune)
+	if err = p.save(ctx, a.db, item, deferPrune); err != nil || p.isTask() {
+		return err
+	}
+	// An archived conversation keeps no shell; the item lock keeps new tabs from opening.
+	// The archive stands if a shell is not cleaned up; that shows as the conversation's notice.
+	a.conversations.CloseTerminals(p.id)
+	return nil
 }
 
 func archiveKind(id string) string {

@@ -96,7 +96,7 @@ func console(ctx context.Context, home, profile string, args []string, client *h
 	server := http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { close(serving); return ctx }}
 	var wg sync.WaitGroup
 	wg.Go(func() { <-ctx.Done(); server.Close() })
-	fmt.Fprintf(stderr, "console: http://%s/login?token=%s\nTailscale serve 주소 뒤에 /login?token=%s을 붙여 여세요\n", actual, token, token)
+	fmt.Fprintf(stderr, "console: http://%s/login?token=%s\nTailscale serve 주소 뒤에 /login?token=%s을 붙여 여세요\n콘솔 토큰이 곧 이 PC 셸 권한입니다(패널 터미널)\n", actual, token, token)
 	// A failed cleanup does not stop the console, so it follows the start line.
 	if swept != nil {
 		fmt.Fprintln(stderr, "지난 세션 정리 실패:", swept)

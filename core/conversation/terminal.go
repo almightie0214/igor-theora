@@ -1,0 +1,257 @@
+package conversation
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+
+	"github.com/almightie0214/igor-theora/core/sandbox"
+)
+
+// screenKeep is how much recent output a screen keeps for a view that attaches later.
+// It is kept in memory only.
+const screenKeep = 256 << 10
+
+// Screen is a stream of terminal output: a shell tab, or a background command's output.
+// It keeps the recent tail and hands what comes next to its watchers.
+type Screen struct {
+	mu       sync.Mutex
+	tail     []byte
+	watchers map[chan []byte]bool
+	end      string // why the stream ended, once it has
+}
+
+func (s *Screen) write(p []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.tail = append(s.tail, p...)
+	if over := len(s.tail) - screenKeep; over > 0 {
+		s.tail = s.tail[:copy(s.tail, s.tail[over:])]
+	}
+	for ch := range s.watchers {
+		select {
+		case ch <- slices.Clone(p):
+		default:
+			// A watcher that fell behind attaches again and reads the tail.
+			close(ch)
+			delete(s.watchers, ch)
+		}
+	}
+}
+
+// finish ends the stream for its watchers; why says how, as the view shows it.
+func (s *Screen) finish(why string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.end != "" {
+		return
+	}
+	s.end = why
+	for ch := range s.watchers {
+		close(ch)
+	}
+	clear(s.watchers)
+}
+
+// Watch returns the kept output and a channel of the output after it. The channel closes
+// when the stream ends (Ended then says why) or when the watcher fell behind.
+func (s *Screen) Watch() (past []byte, next <-chan []byte, stop func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ch := make(chan []byte, 256)
+	if s.end != "" {
+		close(ch)
+	} else {
+		if s.watchers == nil {
+			s.watchers = map[chan []byte]bool{}
+		}
+		s.watchers[ch] = true
+	}
+	return slices.Clone(s.tail), ch, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.watchers[ch] {
+			delete(s.watchers, ch)
+			close(ch)
+		}
+	}
+}
+
+// Ended says why the stream ended, or is empty while it runs.
+func (s *Screen) Ended() string { s.mu.Lock(); defer s.mu.Unlock(); return s.end }
+
+// TerminalTab is a person's shell in the conversation's terminal view. Its number stays
+// unique in the conversation for the console's life. A tab whose shell ended stays, with
+// why, until the person closes it.
+type TerminalTab struct {
+	N    int
+	Name string
+	*Screen
+	term *sandbox.Terminal
+}
+
+func (t *TerminalTab) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		N    int    `json:"n"`
+		Name string `json:"name"`
+		End  string `json:"end,omitempty"` // why the shell ended, once it has
+	}{t.N, t.Name, t.Ended()})
+}
+
+func (t *TerminalTab) Input(p []byte) error        { _, err := t.term.Write(p); return err }
+func (t *TerminalTab) Resize(cols, rows int) error { return t.term.Resize(cols, rows) }
+
+// terminals holds every conversation's open shell tabs, in opening order.
+type terminals struct {
+	mu   sync.Mutex
+	tabs map[string][]*TerminalTab
+	last map[string]int
+	// run tells this console's tabs from a restarted one's, which numbers tabs and
+	// background commands from 1 again.
+	run string
+}
+
+// TerminalRun names this console's run for the tab and background command numbers.
+func (e *Engine) TerminalRun() string { return e.terms.run }
+
+// OpenTerminal starts a shell tab in the conversation's project folder, outside any sandbox.
+func (e *Engine) OpenTerminal(id string, cols, rows int) (*TerminalTab, error) {
+	c, err := e.Store.Conversation(id)
+	if err != nil {
+		return nil, err
+	}
+	term, err := sandbox.StartTerminal(e.Worker, c.Repo, cols, rows)
+	if err != nil {
+		return nil, fmt.Errorf("셸을 띄우지 못함: %w", err)
+	}
+	e.terms.mu.Lock()
+	// Close takes this lock after the engine's end, so no shell outlives it.
+	if err := e.ctx.Err(); err != nil {
+		e.terms.mu.Unlock()
+		return nil, errors.Join(err, term.Close())
+	}
+	e.terms.last[id]++
+	tab := &TerminalTab{N: e.terms.last[id], Name: term.Name, Screen: &Screen{}, term: term}
+	if tab.N > 1 {
+		tab.Name += " " + strconv.Itoa(tab.N)
+	}
+	e.terms.tabs[id] = append(e.terms.tabs[id], tab)
+	e.terms.mu.Unlock()
+	e.terminalsChanged(id)
+	go func() {
+		buf := make([]byte, 32<<10)
+		for {
+			n, err := term.Read(buf)
+			if n > 0 {
+				tab.write(buf[:n])
+			}
+			if err != nil {
+				break
+			}
+		}
+		why := "셸이 끝남"
+		if err := term.Close(); err != nil {
+			why += " · 정리 실패: " + err.Error()
+		} else if code := term.Exit(); code != 0 {
+			why += " · 종료 코드 " + strconv.Itoa(code)
+		}
+		tab.finish(why)
+		e.terminalsChanged(id)
+	}()
+	return tab, nil
+}
+
+// Terminals lists the conversation's open shell tabs.
+func (e *Engine) Terminals(id string) []*TerminalTab {
+	e.terms.mu.Lock()
+	defer e.terms.mu.Unlock()
+	return append([]*TerminalTab{}, e.terms.tabs[id]...)
+}
+
+func (e *Engine) Terminal(id string, n int) (*TerminalTab, error) {
+	tabs := e.Terminals(id)
+	if i := slices.IndexFunc(tabs, func(t *TerminalTab) bool { return t.N == n }); i >= 0 {
+		return tabs[i], nil
+	}
+	names := make([]string, len(tabs))
+	for i, t := range tabs {
+		names[i] = strconv.Itoa(t.N) + " " + t.Name
+	}
+	if len(names) == 0 {
+		return nil, errors.New("열린 터미널 탭이 없음")
+	}
+	return nil, fmt.Errorf("터미널 탭 %d 없음. 열린 탭: %s", n, strings.Join(names, ", "))
+}
+
+// CloseTerminal ends a shell tab: the shell and every process it started, and removes it.
+func (e *Engine) CloseTerminal(id string, n int) error {
+	e.terms.mu.Lock()
+	tabs := e.terms.tabs[id]
+	i := slices.IndexFunc(tabs, func(t *TerminalTab) bool { return t.N == n })
+	if i < 0 {
+		e.terms.mu.Unlock()
+		_, err := e.Terminal(id, n)
+		return err
+	}
+	tab := tabs[i]
+	e.terms.tabs[id] = slices.Delete(slices.Clone(tabs), i, i+1)
+	e.terms.mu.Unlock()
+	e.terminalsChanged(id)
+	return terminalClose(tab)
+}
+
+// CloseTerminals ends and removes all of a conversation's shell tabs, or every
+// conversation's for id "". What a shell left behind shows in its conversation and on the
+// console's error output.
+func (e *Engine) CloseTerminals(id string) {
+	e.terms.mu.Lock()
+	closing := map[string][]*TerminalTab{}
+	for c, list := range e.terms.tabs {
+		if id == "" || c == id {
+			closing[c] = list
+			delete(e.terms.tabs, c)
+		}
+	}
+	e.terms.mu.Unlock()
+	// Tabs close together, so their cleanup waits overlap.
+	failed := map[string][]error{}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for c, tabs := range closing {
+		for _, t := range tabs {
+			wg.Go(func() {
+				if err := terminalClose(t); err != nil {
+					mu.Lock()
+					failed[c] = append(failed[c], err)
+					mu.Unlock()
+				}
+			})
+		}
+	}
+	wg.Wait()
+	for c, errs := range failed {
+		line := "터미널 셸 정리 실패: " + errors.Join(errs...).Error()
+		fmt.Fprintln(os.Stderr, c, line)
+		if record := e.Store.ConversationEvent(c, "notice", "turn", line, map[string]string{"text": line}); record != nil {
+			fmt.Fprintln(os.Stderr, c, line, record)
+		}
+	}
+}
+
+func terminalClose(t *TerminalTab) error {
+	if err := t.term.Close(); err != nil {
+		return fmt.Errorf("탭 %d %s: %w", t.N, t.Name, err)
+	}
+	return nil
+}
+
+func (e *Engine) terminalsChanged(id string) {
+	if e.TerminalsChanged != nil {
+		e.TerminalsChanged(id)
+	}
+}

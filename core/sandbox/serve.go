@@ -64,6 +64,15 @@ func Serve(pipe string) error {
 	}
 }
 
+// printer passes a background command's output on to the client as it is written.
+// A command the client waits for has none: its output comes with its result.
+func (s *server) printer(req request) io.Writer {
+	if req.Op != "background" {
+		return nil
+	}
+	return printer(func(data []byte) { s.respond(response{Printed: req.ID, Data: data}, nil) })
+}
+
 func (s *server) respond(res response, err error) error {
 	// The exit code stays as the command returned it. Done tells whether there is one.
 	if err != nil {
@@ -104,7 +113,7 @@ func (s *server) dispatch(ctx context.Context, req request) error {
 		res.Data, _ = output.drain().excerpt("")
 		return s.respond(res, nil)
 	case "run", "background":
-		p, err := startShell(ctx, req, s.env, s.state)
+		p, err := startShell(ctx, req, s.env, s.state, s.printer(req))
 		if err != nil {
 			return s.respond(res, err)
 		}
