@@ -7,6 +7,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -253,7 +254,7 @@ func (r *run) makeLanding(ctx context.Context) error {
 		return err
 	}
 	// The user's Git brings the commit in; its source is Theora's own copy.
-	if _, err = userGit(ctx, r.task.Repo, nil, nil, "fetch", "--quiet", "--no-write-fetch-head", "--no-tags", "--no-recurse-submodules", "--", r.exportDir(), oid); err != nil {
+	if _, err = userGit(ctx, r.task.Repo, nil, nil, "fetch", "--quiet", gitops.UploadPack(r.git.exe), "--no-write-fetch-head", "--no-tags", "--no-recurse-submodules", "--", r.exportDir(), oid); err != nil {
 		return err
 	}
 	r.landing.Commit = oid

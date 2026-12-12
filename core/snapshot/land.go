@@ -32,7 +32,7 @@ func (r *Repo) Land(ctx context.Context, id, base, message string, ident []strin
 	if err != nil || len(oid) != 40 {
 		return oid, err
 	}
-	_, err = r.output(ctx, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--", r.ignoreDir, oid+":"+r.ref+"-landings/"+oid)
+	_, err = r.output(ctx, "fetch", "--quiet", gitops.UploadPack(r.git), "--no-tags", "--no-write-fetch-head", "--", r.ignoreDir, oid+":"+r.ref+"-landings/"+oid)
 	return oid, err
 }
 

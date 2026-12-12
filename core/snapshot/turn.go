@@ -62,13 +62,10 @@ func (r *Repo) CaptureTurn(ctx context.Context, seq int) (Turn, error) {
 	return t, err
 }
 
-// uploadPack is the fetch option for a local source. Its upload-pack runs as
-// a separate process without our -c settings, and without long paths it
-// cannot read long refs. It also shows refs that the source's configuration
-// hides from fetches: a backup without them would let a restore prune them.
+// uploadPack also shows refs that the source's configuration hides from
+// fetches: a backup without them would let a restore prune them.
 func (r *Repo) uploadPack() string {
-	return "--upload-pack='" + strings.ReplaceAll(r.git, "'", `'\''`) + "' -c " + gitops.LongPaths +
-		" -c uploadpack.hideRefs=!refs -c transfer.hideRefs=!refs upload-pack"
+	return gitops.UploadPack(r.git, "uploadpack.hideRefs=!refs", "transfer.hideRefs=!refs")
 }
 
 func isMissingRef(err error) bool {

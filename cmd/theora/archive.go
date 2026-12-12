@@ -209,11 +209,6 @@ func (p archivePaths) restoreFiles(ctx context.Context) error {
 	}
 	for _, dir := range dirs {
 		source := filepath.Join(p.stage, base, dir.Name())
-		if p.isTask() {
-			if err := restoreExport(ctx, source); err != nil {
-				return err
-			}
-		}
 		dest := filepath.Join(p.project, base, dir.Name())
 		if err = os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
 			return err
@@ -224,6 +219,13 @@ func (p archivePaths) restoreFiles(ctx context.Context) error {
 		}
 		if err = fileio.Rename(source, dest); err != nil {
 			return err
+		}
+		// Git refuses a Git folder path past MAX_PATH even with long paths, and the
+		// stage lies deeper than the run, so the export is rebuilt where it runs.
+		if p.isTask() {
+			if err = restoreExport(ctx, dest); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
