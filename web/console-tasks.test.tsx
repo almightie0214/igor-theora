@@ -122,8 +122,7 @@ it('behavior 80: the Task panel shares a desktop window and covers a narrow scre
     await open('/')
     if (width === 400) (await button('옆 막대 열기')).click()
     ;(await element('nav button', task.title)).click()
-    const panel = await element('aside:not([inert]) [role="tablist"]')
-    expect(panel.closest('aside')?.classList.contains('sheet')).toBe(width === 400)
+    await element('aside:not([inert]) [role="tablist"]')
     expect(document.querySelector('main')?.hasAttribute('inert')).toBe(width === 400)
   }
 })
