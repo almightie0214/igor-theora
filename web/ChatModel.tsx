@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { useRead } from './useRead'
 
 export interface Target {provider: string; model: string; effort: string; service_tier?: string}
-interface Choice {provider: string; model: string; efforts: string[]; shown: boolean}
+interface Choice {provider: string; model: string; context_window?: number; efforts: string[]; shown: boolean}
 interface Models {default: Target | null; models: Choice[]; problems: Record<string,string>}
 
 const key = (t: {provider: string; model: string}) => t.provider + '/' + t.model

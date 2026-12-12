@@ -25,15 +25,13 @@ type Hooks = {
   agents?(taskIds: Set<string>, background: boolean): void
   refreshDetail(): void
   reset(): void
-  connection(state: 'connecting' | 'open' | 'error', missed?: number): void
+  connection(state: 'connecting' | 'open' | 'error'): void
 }
 
 export function connectEvents(hooks: Hooks) {
   let stream: EventSource | null = null
   let cursor = ''
   let reconnecting = false
-  let missed = 0
-  let noticeTimer: ReturnType<typeof setTimeout> | undefined
 
   let frame: number | undefined
   let detailTimer: ReturnType<typeof setTimeout> | undefined
@@ -90,18 +88,10 @@ export function connectEvents(hooks: Hooks) {
     } else {
       dirtyTask = ''
     }
-    if (missed) {
-      hooks.connection('open', missed)
-      missed = 0
-      clearTimeout(noticeTimer)
-      noticeTimer = setTimeout(() => hooks.connection('open'), 3000)
-    }
   }
 
   function interrupted() {
     reconnecting = true
-    missed = 0
-    clearTimeout(noticeTimer)
   }
 
   function close() {
@@ -150,7 +140,6 @@ export function connectEvents(hooks: Hooks) {
         // Without a cursor the stream starts at the server tip, so reread the snapshot once.
         if (first) resetPending = true
         else if (reconnecting) {
-          missed = Number(event.data)
           hooks.settings?.()
           dirtyTask = hooks.currentTask()
           conversations.add(hooks.currentConversation?.() || '')
@@ -170,7 +159,7 @@ export function connectEvents(hooks: Hooks) {
         if (task && (event.type === 'session' || stateKinds.includes(event.type))) agentTasks.add(task)
         if (task === hooks.currentTask()) dirtyTask = task
       }
-      if (conversations.size || agentTasks.size || resetPending || dirtyState.size || missed || (dirtyTask && detailTimer === undefined)) schedule()
+      if (conversations.size || agentTasks.size || resetPending || dirtyState.size || (dirtyTask && detailTimer === undefined)) schedule()
     }
     for (const kind of [...stateKinds, ...detailKinds, 'settings', 'delta', 'background', 'session', 'turn', 'permission', 'question', 'status', 'todo', 'reset', 'ready']) {
       source.addEventListener(kind, receive as EventListener)

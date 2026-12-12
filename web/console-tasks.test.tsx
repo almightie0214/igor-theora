@@ -55,7 +55,7 @@ it('Task 머리에서 대기와 멈춤은 바로 시작하고 실행 중에는 �
     ;(await button('시작')).click()
     const control = await button('멈춤…')
     expect(run).toHaveBeenCalledTimes(attempt)
-    expect(run).toHaveBeenCalledWith(expect.objectContaining({method: 'POST'}))
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({method: 'POST'}), expect.any(URL))
     expect(document.querySelector('aside [aria-label="시작"]')).toBeNull()
     control.click()
     await element('[role="alertdialog"], [role="dialog"]', task.id)

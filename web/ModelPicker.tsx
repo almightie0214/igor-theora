@@ -82,7 +82,7 @@ export function ModelPicker({title, original, providers, models, cached, targets
     <button className="s-text" onClick={close}>취소</button>
     <button className="s-text primary" disabled={!ready} onClick={() => choice && commit({...choice,effort:choice.effort.trim()})}>{original ? '바꾸기' : '추가'}</button>
   </>}>
-    <label className="s-field"><input aria-label="모델 찾기" placeholder="모델 찾기" autoFocus value={query} onChange={e => setQuery(e.target.value)}/></label>
+    <label className="s-field"><input aria-label="모델 찾기" placeholder="모델 찾기" data-autofocus value={query} onChange={e => setQuery(e.target.value)}/></label>
     {!providers.length && <p className="s-note">로그인된 provider가 없습니다.</p>}
     {catalogs.map(p => {
       const filtered = p.items.filter(m => m.model.toLowerCase().includes(needle.toLowerCase()))
@@ -129,6 +129,6 @@ export function ContextDialog({target, model, close, save}: {
     <button className="s-text primary" disabled={!valid} onClick={() => save(size)}>저장</button>
   </>}>
     <p className="s-note">provider가 알려 준 값은 {listed?.toLocaleString() || '없음'}입니다. 지정하면 이 모델을 쓰는 모든 역할에 적용됩니다.</p>
-    <label className="s-field">토큰<input inputMode="numeric" autoFocus placeholder={listed?.toString()} value={value} onChange={e => setValue(e.target.value)}/></label>
+    <label className="s-field">토큰<input inputMode="numeric" data-autofocus placeholder={listed?.toString()} value={value} onChange={e => setValue(e.target.value)}/></label>
   </SettingsDialog>
 }

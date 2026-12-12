@@ -13,8 +13,9 @@ import (
 
 type chatModel struct {
 	config.ModelName
-	Efforts []string `json:"efforts"`
-	Shown   bool     `json:"shown"`
+	ContextWindow int      `json:"context_window"`
+	Efforts       []string `json:"efforts"`
+	Shown         bool     `json:"shown"`
 }
 
 type chatCatalog struct {
@@ -56,7 +57,7 @@ func (a *consoleAPI) readChatCatalog(ctx context.Context, discover bool) (*chatC
 		if row.ContextWindow > 0 && len(row.Efforts) > 0 {
 			name := config.ModelName{Provider: row.Provider, Model: row.Model}
 			isDefault := c.Default != nil && c.Default.Provider == name.Provider && c.Default.Model == name.Model
-			c.Models = append(c.Models, chatModel{name, row.Efforts, isDefault || slices.Contains(selected, name)})
+			c.Models = append(c.Models, chatModel{name, row.ContextWindow, row.Efforts, isDefault || slices.Contains(selected, name)})
 		}
 	}
 	return c, nil

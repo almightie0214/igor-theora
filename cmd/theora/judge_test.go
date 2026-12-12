@@ -279,23 +279,23 @@ func TestSRTGoogleDecision(t *testing.T) {
 	j.mu.Unlock()
 	j.sendMessage(j.path, "Lookup allow")
 	j.lookupResult("Lookup allow", "desk received lookup")
-	var report struct {
-		Rows []struct {
-			Details []struct {
-				Provider, Model, Account string
-				Usage                    store.UsageTotals
+	use := func(by string) map[string]string {
+		var report struct {
+			Rows []struct {
+				Key, Provider string
+				Usage         store.UsageTotals
 			}
 		}
-	}
-	j.get("/api/usage", &report)
-	for _, row := range report.Rows {
-		for _, d := range row.Details {
-			if d.Provider == "google" && d.Model == google.Model && d.Account == "google" && d.Usage.NewInput == 26 {
-				return
-			}
+		j.get("/api/usage?by="+by, &report)
+		seen := map[string]string{}
+		for _, r := range report.Rows {
+			seen[r.Key] = fmt.Sprintf("%s %d/%d", r.Provider, r.Usage.NewInput, r.Usage.Output)
 		}
+		return seen
 	}
-	t.Fatal("missing Google decision usage")
+	if models, accounts := use("model"), use("account"); !strings.HasPrefix(models[google.Model], "google 26/") || !strings.HasPrefix(accounts["google"], "google 26/") {
+		t.Fatalf("missing Google decision usage: %v %v", models, accounts)
+	}
 }
 
 // Behavior F6: changing the judge order applies to the next call in this conversation and both providers report usage.
@@ -319,25 +319,18 @@ func TestSRTJudgeOrderAndUsage(t *testing.T) {
 	j.check("Lookup with no targets", "", []string{"판정 실패: 판정 대상 없음"})
 	var report struct {
 		Rows []struct {
-			Details []struct {
-				Role, Model, Account string
-				Usage                store.UsageTotals
-			}
+			Key, Provider string
+			Usage         store.UsageTotals
 		}
 	}
-	j.get("/api/usage", &report)
 	seen := map[string]string{}
-	for _, r := range report.Rows {
-		for _, d := range r.Details {
-			if d.Role == "judge" {
-				if d.Model == "jev-preview" && d.Account != "typesafe-2" {
-					t.Fatalf("Jev usage account = %q", d.Account)
-				}
-				seen[d.Model] = fmt.Sprintf("%d/%d", d.Usage.NewInput, d.Usage.Output)
-			}
+	for _, by := range []string{"model", "account"} {
+		j.get("/api/usage?by="+by, &report)
+		for _, r := range report.Rows {
+			seen[by+" "+r.Key] = fmt.Sprintf("%s %d/%d", r.Provider, r.Usage.NewInput, r.Usage.Output)
 		}
 	}
-	if seen["jev-preview"] != "23/3" || seen["classifier"] != "17/2" {
+	if seen["model jev-preview"] != "typesafe 23/3" || seen["account typesafe-2"] != "typesafe 23/3" || seen["model classifier"] != "codex 17/2" {
 		t.Fatalf("judge usage = %v", seen)
 	}
 }

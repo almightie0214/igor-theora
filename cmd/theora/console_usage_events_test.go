@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -39,40 +42,119 @@ func consoleChatReply(c *testConsole, repo, title string) conversation.View {
 	return view
 }
 
-// Behavior 76: selecting a project and period reports where the tokens in that range were used.
+// Behavior 76: the usage settings sum a project's calls in a period under each grouping, and keep Claude's cache
+// writes apart from calls whose provider did not report them.
 func TestSRTConsoleUsageScope(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	repo, other := projectRepo(t), projectRepo(t)
-	c := consoleChat(t)
-	consoleChatReply(c, repo, "Earlier edition")
-	since := time.Now().UTC().Format(time.RFC3339Nano)
-	consoleChatReply(c, other, "Another project")
-	selected := consoleChatReply(c, repo, "Current edition")
-	query := url.Values{"project": {selected.Repo}, "since": {since}}
+	home, profile := configuredHome(t)
+	c := startConsole(t, home, profile, usageModelServer(t))
+	c.call("POST", "/api/accounts", map[string]string{"provider": "claude", "key": "fixture-key"}, 200)
+	earlier := usageReply(c, repo, "codex", "Earlier edition")
+	if _, err := policyDB(t, home).Exec("UPDATE usage SET recorded_at=? WHERE conversation_id=?", time.Now().UTC().Add(-48*time.Hour).Format(time.RFC3339Nano), earlier); err != nil {
+		t.Fatal(err)
+	}
+	since := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)
+	usageReply(c, other, "claude", "Another project")
+	current := usageReply(c, repo, "claude", "Current edition")
+	stored := c.view("/api/conversations/" + current).Repo
+	claude := store.UsageTotals{Input: 92, NewInput: 50, CachedInput: 30, CacheWrite: 12, Output: 7}
+	codexUse := store.UsageTotals{Input: 93, NewInput: 73, CachedInput: 20, Output: 11, CacheWriteUnknown: 1}
+	both, twice, once := usageFigures(claude, claude, codexUse), usageFigures(claude, claude), usageFigures(codexUse)
+	today, before := time.Now().Format(time.DateOnly), time.Now().Add(-48*time.Hour).Format(time.DateOnly)
+	project := url.Values{"project": {stored}}
+	period := url.Values{"project": {stored}, "since": {since}}
+	for _, check := range []struct {
+		by    string
+		query url.Values
+		want  string
+	}{
+		{"provider", url.Values{}, both + " | claude " + twice + " | codex " + once},
+		{"model", url.Values{}, both + " | chat claude " + twice + " | chat codex " + once},
+		{"account", url.Values{}, both + " | claude " + twice + " | codex " + once},
+		{"role", url.Values{}, both + " | assistant " + both},
+		{"date", url.Values{}, both + " | " + today + " " + twice + " | " + before + " " + once},
+		{"owner", project, usageFigures(claude, codexUse) + " | " + earlier + " conversation Earlier edition " + once + " | " + current + " conversation Current edition " + usageFigures(claude)},
+		{"owner", period, usageFigures(claude) + " | " + current + " conversation Current edition " + usageFigures(claude)},
+	} {
+		if got := usageRead(c, check.by, check.query, stored); got != check.want {
+			t.Fatalf("usage by %s %v:\n got %s\nwant %s", check.by, check.query, got, check.want)
+		}
+	}
+	c.call("GET", "/api/usage", nil, 400)
+}
+
+// usageModelServer answers Claude calls with cache reads and writes, and Responses calls without cache writes.
+func usageModelServer(t *testing.T) string {
+	return testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == "GET":
+			io.WriteString(w, `{"data":[{"id":"chat","context_window":100000}]}`)
+		case r.URL.Path == "/v1/messages":
+			w.Header().Set("Content-Type", "text/event-stream")
+			event := func(name, data string) { fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, data) }
+			event("content_block_start", `{"index":0,"content_block":{"type":"text","text":"Edition ready."}}`)
+			event("content_block_stop", `{"index":0}`)
+			event("message_delta", `{"delta":{"stop_reason":"end_turn"},"usage":{"input_tokens":50,"cache_read_input_tokens":30,"cache_creation_input_tokens":12,"output_tokens":7}}`)
+			event("message_stop", "{}")
+		default:
+			testdir.WriteModelResponse(t, w, codex.Response{Items: []codex.Item{{Kind: "message", Role: "assistant", Text: "Edition ready."}}, Usage: codex.Usage{Input: 93, CachedInput: 20, Output: 11}})
+		}
+	})
+}
+
+func usageReply(c *testConsole, repo, provider, title string) string {
+	c.t.Helper()
+	ctx, cancel := context.WithCancel(c.t.Context())
+	defer cancel()
+	events := c.events(ctx, "")
+	var created struct{ ID string }
+	body := map[string]any{"repo": repo, "text": title, "model": modelTarget(provider, "chat")}
+	if err := json.Unmarshal(c.call("POST", "/api/conversations", body, 200), &created); err != nil {
+		c.t.Fatal(err)
+	}
+	c.waitReply(events, "/api/conversations/"+created.ID, "Edition ready.")
+	return created.ID
+}
+
+// usageRead returns the report as "total | row | row", each row as its key or provider, kind, title and figures.
+// Account rows show their provider, since account names come from the provider.
+func usageRead(c *testConsole, by string, query url.Values, repo string) string {
 	var report struct {
 		Total store.UsageTotals
 		Rows  []struct {
-			ID, Title string
-			Details   []struct {
-				Role, Model string
-				Usage       store.UsageTotals
-			}
+			Key, Provider, Kind, Title, Repo string
+			Usage                            store.UsageTotals
 		}
 	}
+	query = maps.Clone(query)
+	query.Set("by", by)
 	c.get("/api/usage?"+query.Encode(), &report)
-	if len(report.Rows) != 1 || report.Rows[0].ID != selected.ID || report.Rows[0].Title != "Current edition" {
-		t.Fatalf("unexpected usage rows: %+v", report.Rows)
-	}
-	if report.Total.NewInput != 73 || report.Total.CachedInput != 20 || report.Total.Output != 11 {
-		t.Fatalf("filtered usage total: %+v", report.Total)
-	}
-	for _, d := range report.Rows[0].Details {
-		if d.Role == "assistant" && d.Model == "chat" && d.Usage.NewInput == 73 && d.Usage.CachedInput == 20 && d.Usage.Output == 11 {
-			return
+	parts := []string{usageFigures(report.Total)}
+	for _, r := range report.Rows {
+		if by == "account" {
+			r.Key = ""
 		}
+		if r.Kind != "" && r.Repo != repo {
+			r.Title += " in " + r.Repo
+		}
+		parts = append(parts, strings.Join(slices.DeleteFunc([]string{r.Key, r.Provider, r.Kind, r.Title, usageFigures(r.Usage)}, func(s string) bool { return s == "" }), " "))
 	}
-	t.Fatalf("missing assistant model usage: %+v", report.Rows[0].Details)
+	return strings.Join(parts, " | ")
+}
+
+func usageFigures(rows ...store.UsageTotals) string {
+	var u store.UsageTotals
+	for _, r := range rows {
+		u.Input += r.Input
+		u.NewInput += r.NewInput
+		u.CachedInput += r.CachedInput
+		u.CacheWrite += r.CacheWrite
+		u.Output += r.Output
+		u.CacheWriteUnknown += r.CacheWriteUnknown
+	}
+	return fmt.Sprintf("in=%d new=%d hit=%d write=%d out=%d unknown=%d", u.Input, u.NewInput, u.CachedInput, u.CacheWrite, u.Output, u.CacheWriteUnknown)
 }
 
 // Behavior 77: reconnecting resumes after the last received event, or requests a full refresh when the backlog exceeds the replay limit.

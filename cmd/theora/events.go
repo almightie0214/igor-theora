@@ -35,19 +35,19 @@ func (a *consoleAPI) events(w http.ResponseWriter, r *http.Request) {
 	controller := http.NewResponseController(w)
 	ping := time.NewTicker(30 * time.Second)
 	defer ping.Stop()
-	// ready ends the replay. It carries the cursor even when nothing was missed, and how many events were replayed.
-	after, replayed, err := a.sendEvents(w, after)
+	// ready ends the replay and carries the cursor even when nothing was missed.
+	after, err = a.sendEvents(w, after)
 	if err != nil {
 		return
 	}
-	if _, err := fmt.Fprintf(w, "id: %d\nevent: ready\ndata: %d\n\n", after, replayed); err != nil {
+	if _, err := fmt.Fprintf(w, "id: %d\nevent: ready\ndata: %d\n\n", after, after); err != nil {
 		return
 	}
 	for controller.Flush() == nil && waitForChange(r.Context(), changed, updates, ping.C, w, controller) {
 		if changed, err = a.subscription(); err != nil {
 			return
 		}
-		if after, _, err = a.sendEvents(w, after); err != nil {
+		if after, err = a.sendEvents(w, after); err != nil {
 			return
 		}
 	}
@@ -73,29 +73,29 @@ func waitForChange(ctx context.Context, changed <-chan struct{}, updates <-chan 
 		}
 	}
 }
-func (a *consoleAPI) sendEvents(w http.ResponseWriter, after int64) (int64, int, error) {
+func (a *consoleAPI) sendEvents(w http.ResponseWriter, after int64) (int64, error) {
 	const batch = 500
 	events, err := a.db.Events(after, batch+1)
 	if err != nil {
-		return after, 0, err
+		return after, err
 	}
 	if len(events) > batch {
 		last, err := a.db.LastEventID()
 		if err != nil {
-			return after, 0, err
+			return after, err
 		}
 		_, err = fmt.Fprintf(w, "id: %d\nevent: reset\ndata: %d\n\n", last, last)
-		return last, 0, err
+		return last, err
 	}
 	for _, e := range events {
 		data, err := json.Marshal(e)
 		if err != nil {
-			return after, 0, err
+			return after, err
 		}
 		if _, err = fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", e.ID, e.Kind, data); err != nil {
-			return after, 0, err
+			return after, err
 		}
 		after = e.ID
 	}
-	return after, len(events), nil
+	return after, nil
 }

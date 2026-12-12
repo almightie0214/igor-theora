@@ -190,13 +190,12 @@ func (a *consoleAPI) archiveSettings(r *http.Request) (any, error) {
 func (a *consoleAPI) deleteArchives(r *http.Request) (any, error) {
 	var body struct {
 		IDs []string `json:"ids"`
-		All bool     `json:"all"`
 	}
 	if err := decode(r, &body, 1<<20); err != nil {
 		return nil, err
 	}
-	if body.All == (len(body.IDs) > 0) {
-		return nil, &apiError{400, "지울 항목 또는 전체를 지정하세요"}
+	if len(body.IDs) == 0 {
+		return nil, &apiError{400, "지울 항목을 지정하세요"}
 	}
 	items, err := a.db.RetentionItems()
 	if err != nil {
@@ -204,7 +203,7 @@ func (a *consoleAPI) deleteArchives(r *http.Request) (any, error) {
 	}
 	var errs []error
 	for _, item := range items {
-		if item.ArchivedAt != "" && (body.All || slices.Contains(body.IDs, item.ID)) {
+		if item.ArchivedAt != "" && slices.Contains(body.IDs, item.ID) {
 			errs = append(errs, a.deleteArchive(r.Context(), item))
 		}
 	}

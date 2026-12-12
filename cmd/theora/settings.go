@@ -10,6 +10,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/provider"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func configuredRoles(home string) (config.Roles, error) {
@@ -99,5 +100,9 @@ func (a *consoleAPI) usageReport(r *http.Request) (any, error) {
 			return nil, &apiError{400, "since에 RFC3339 시각이 필요합니다"}
 		}
 	}
-	return a.db.UsageReport(query.Get("project"), since)
+	report, err := a.db.UsageReport(query.Get("project"), since, query.Get("by"))
+	if errors.Is(err, store.ErrUsageGroup) {
+		return nil, &apiError{400, "by에 provider·model·account·role·owner·date 중 하나가 필요합니다"}
+	}
+	return report, err
 }

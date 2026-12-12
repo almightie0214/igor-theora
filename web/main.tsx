@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { InternationalizationProvider } from '@astryxdesign/core/i18n'
 import koKR from '@astryxdesign/core/locales/ko-KR.generated.js'
@@ -11,7 +11,7 @@ import './layout.css'
 import './settings-layout.css'
 import './conversation.css'
 import { Chat, type CardContent, type VisualActions } from './Chat'
-import { Composer } from './Composer'
+import { Composer, pageDragType } from './Composer'
 import { Todos } from './Todos'
 import { fileChoice, panelChoices, taskChoice, viewChoice, visualChoice, ViewPicker, type PanelChoice } from './ViewPicker'
 import { Canvas } from './Canvas'
@@ -21,7 +21,7 @@ import { AgentPanel } from './Agents'
 import { ConversationChanges } from './Changes'
 import { commentKey, type PanelComment } from './Code'
 import { writes, type Conversation, type View } from './conversation'
-import { readRoute, sections } from './route'
+import { readRoute, screenKey, type Section } from './route'
 import { errorText, loginMessage, needsLogin, onLoginRequired, type AccountList, type Project, type Task, conversationEndpoint, conversationPath, panelPath, request, taskPath, isRunning, taskEndpoint } from './api'
 import { theme, type Mode } from './theme'
 import { connectEvents, streamText } from './events'
@@ -31,13 +31,14 @@ import { PermissionSettings } from './PermissionSettings'
 import { ModelSettings } from './ModelSettings'
 import { Accounts } from './Accounts'
 import { Usage } from './Usage'
-import { ArchiveSettings } from './ArchiveSettings'
+import { GeneralSettings } from './GeneralSettings'
+import { SettingsModal } from './Settings'
 import { McpSettings } from './McpSettings'
 import { Inbox } from './Inbox'
 import { TokenUsage } from './TokenUsage'
 import type { Detail } from './detail'
 import { CopyButton, IconButton } from './icons'
-import { panelWidth, readPreference, savePreference } from './layout'
+import { mainMin, panelMin, panelWidth, readPreference, savePreference, sideClamp, sideMax, sideMin } from './layout'
 import { useRead } from './useRead'
 
 const Find = lazy(() => import('./Find'))
@@ -46,12 +47,9 @@ const Keep = memo(({children}: {open: boolean; children: ReactNode}) => children
 
 function App() {
   const [route, setRoute] = useState(() => readRoute())
-  const settingsPage = route.settings || ''
-  const settingsBody = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    if (settingsPage) savePreference('theora.settings.section',settingsPage)
-    if (settingsBody.current) settingsBody.current.scrollTop = 0
-  },[settingsPage])
+  const settingsPage = route.settings
+  // Settings open over the screen shown last, here or on the next visit.
+  useEffect(() => { if (route.screen) savePreference(screenKey, route.screen) }, [route.screen])
   const [project, setProject] = useState('')
   const [draftRepo,setDraftRepo] = useState(() => readPreference('theora.project') || '')
   function chooseRepo(repo:string) {setDraftRepo(repo); savePreference('theora.project',repo)}
@@ -59,8 +57,9 @@ function App() {
   const [collapsed, setCollapsed] = useState(false)
   const [drawer, setDrawer] = useState(false)
   const [finding, setFinding] = useState(false)
-  const [dragging, setDragging] = useState(false)
+  const [dragging, setDragging] = useState<'' | 'side' | 'panel'>('')
   const [preferred, setPreferred] = useState(() => Number(readPreference('theora.panel.width')) || 500)
+  const [sideWidth, setSideWidth] = useState(() => sideClamp(Number(readPreference('theora.side.width')) || 288))
   const [mode, setMode] = useState<Mode>(() => {
     const value = readPreference('theora.theme')
     return value === 'light' || value === 'dark' ? value : 'system'
@@ -70,7 +69,7 @@ function App() {
   const [settingsVersion, setSettingsVersion] = useState(0)
   const [version, setVersion] = useState(0)
   const [detailVersion, setDetailVersion] = useState(0)
-  const [connection, setConnection] = useState({state: 'connecting', missed: 0})
+  const [disconnected, setDisconnected] = useState(false)
   const [listVersion,setListVersion] = useState(0)
   const [chatVersion,setChatVersion] = useState(0)
   const refreshChat = () => setChatVersion(v => v+1)
@@ -123,7 +122,7 @@ function App() {
     settings: () => {refreshArchives(); setSettingsVersion(v => v + 1); refreshChat(); refreshDetail()},
     refreshDetail,
     reset: () => { setResetVersion(v => v + 1); refresh(); refreshDetail(); refreshChat(); setListVersion(v=>v+1) },
-    connection: (state, missed = 0) => {if (state !== 'open') recoverStream.current=true; setConnection({state, missed})},
+    connection: state => {if (state !== 'open') recoverStream.current=true; setDisconnected(state === 'error')},
   }), [])
   useEffect(() => {
     function resize() { setViewWidth(window.innerWidth) }
@@ -177,7 +176,7 @@ function App() {
   // Cards the person moved away from. In memory only and never pruned: a handful of short ids per page session.
   const [dismissed, setDismissed] = useState(() => new Set<string>())
   const cardOpen = !!card && (route.card === card.id || !phone && !dismissed.has(card.id))
-  const routeOpen = !settingsPage && route.panel !== false && (!!route.id || !!route.view || !phone && !!view?.todos.length && !chatTasks.length)
+  const routeOpen = route.panel !== false && (!!route.id || !!route.view || !phone && !!view?.todos.length && !chatTasks.length)
   const panelOpen = cardOpen || routeOpen
   const waiting = view?.pending?.id
   // Every route change by the person passes here: moving to any entry that does not open the waiting card dismisses it,
@@ -266,6 +265,7 @@ function App() {
   const setChatComments = (change: (list: PanelComment[]) => PanelComment[]) => setComments(prev => ({...prev, [conv]: change(prev[conv] || [])}))
   const addComment = (c: PanelComment) => setChatComments(list => [...list, c])
   useEffect(() => {
+    if (!route.screen) return
     const origin = !route.conversation && selected?.origin_conversation
     const linkedChat = origin && (allConversations?.data || convList).find(c => c.id === origin)
     let path = linkedChat && !linkedChat.archived ? conversationPath(linkedChat.id)+location.pathname+location.search+location.hash : ''
@@ -283,8 +283,12 @@ function App() {
     }).catch(err => {if (active) setSeenError(errorText(err))})
     return () => {active=false}
   },[view?.id,view?.active_at,chatVersion,phone,panelOpen,drawer])
-  const overlaySide = phone || (panelOpen && viewWidth < 1048)
-  const sidebarWidth = collapsed || overlaySide ? 0 : 288
+  // The sidebar turns into a drawer when it would squeeze the conversation below its minimum beside the panel,
+  // and dragging it stops where it would.
+  const sideRoom = panelOpen ? viewWidth - panelMin - mainMin : sideMax
+  const fitSide = (value: number) => sideClamp(Math.min(value, sideRoom))
+  const overlaySide = phone || panelOpen && viewWidth < sideWidth + panelMin + mainMin
+  const sidebarWidth = collapsed || overlaySide ? 0 : sideWidth
   const width = panelWidth(preferred, viewWidth, sidebarWidth)
   const [panelMounted, setPanelMounted] = useState(panelOpen)
   useEffect(() => {
@@ -300,18 +304,29 @@ function App() {
     setPreferred(next)
     savePreference('theora.panel.width', String(next))
   }
+  function resizeSide(value: number) {
+    const next = fitSide(value)
+    setSideWidth(next)
+    savePreference('theora.side.width', String(next))
+  }
+  function startDrag(which: 'side' | 'panel', e: ReactPointerEvent<HTMLDivElement>) {
+    if (e.button !== 0 || !e.isPrimary) return
+    drag.current = {x: e.clientX, width: which === 'side' ? sideWidth : width, pointer: e.pointerId}
+    e.currentTarget.setPointerCapture(e.pointerId)
+    setDragging(which)
+  }
   useEffect(() => {
     if (!dragging) return
     const start = drag.current
     let next = start.width
     function move(event: PointerEvent) {
       if (event.pointerId !== start.pointer) return
-      next = panelWidth(start.width + start.x - event.clientX, viewWidth, sidebarWidth)
-      setPreferred(next)
+      if (dragging === 'side') setSideWidth(next = fitSide(start.width + event.clientX - start.x))
+      else setPreferred(next = panelWidth(start.width + start.x - event.clientX, viewWidth, sidebarWidth))
     }
     function finish() {
-      savePreference('theora.panel.width', String(next))
-      setDragging(false)
+      savePreference(dragging === 'side' ? 'theora.side.width' : 'theora.panel.width', String(next))
+      setDragging('')
     }
     function release(event: PointerEvent) {
       if (event.pointerId !== start.pointer) return
@@ -329,10 +344,7 @@ function App() {
       window.removeEventListener('blur', finish)
     }
   }, [dragging, viewWidth, sidebarWidth])
-  const online = connection.state === 'open'
-  const reconnect = '다시 연결 중… (놓친 사건만 받음)'
-  const connectionError = connection.state === 'error' ? reconnect : ''
-  const status = online ? connection.missed ? '놓친 사건 ' + connection.missed + '개를 받음' : '연결됨' : reconnect
+  const connectionError = disconnected ? '다시 연결 중… (놓친 사건만 받음)' : ''
   const error = tasks?.error || projects?.error || accounts?.error || conversations?.error || chat?.error
   const repo = view?.repo || selected?.repo || project || draftRepo || projects?.data?.[0]?.repo || ''
   const repoName = projects?.data?.find(p => p.repo === repo)?.name || repo.split(/[\\/]/).pop()
@@ -388,34 +400,22 @@ function App() {
     <header className="phead"><span className="panel-load" role="status">{detail?.error || 'Task를 읽는 중…'}</span>{closePanel}</header>
   return <InternationalizationProvider locale="ko-KR" messages={{'ko-KR': koKR}}><Theme theme={theme} mode={mode}>
     <div className={['frame', panelOpen ? '' : 'closed', sideVisible ? '' : 'side-hidden', overlaySide ? 'overlay-side' : '', dragging ? 'dragging' : ''].join(' ')}
-      style={{'--sw': sidebarWidth + 'px', '--pw': width + 'px'} as CSSProperties}>
+      style={{'--sw': sidebarWidth + 'px', '--side-w': sideWidth + 'px', '--pw': width + 'px'} as CSSProperties}
+      onDragStart={e => e.dataTransfer.setData(pageDragType, '')}>
       {overlaySide && drawer && <div className="drawer-shade" onClick={() => setDrawer(false)}/>}
       <div className="side-wrap" inert={!sideVisible}>
-        <Sidebar conversations={convList} conversation={route.conversation} inbox={route.inbox} settingsPage={settingsPage} project={project} projects={projects?.data || []} tasks={scoped} accounts={accounts?.data?.accounts || []}
-          current={route.id} unread={unread} online={online} connection={status}
-          selectProject={repo => { setProject(repo); if (repo) chooseRepo(repo); if (repo && repo !== (view?.repo || selected?.repo) && !route.inbox && !settingsPage) navigate('/') }}
+        <Sidebar conversations={convList} conversation={route.conversation} inbox={route.inbox} project={project} projects={projects?.data || []} tasks={scoped}
+          accounts={accounts?.data?.accounts || []} providers={accounts?.data?.providers || []} current={route.id} unread={unread}
+          selectProject={repo => { setProject(repo); if (repo) chooseRepo(repo); if (repo && repo !== (view?.repo || selected?.repo) && !route.inbox) navigate('/') }}
           navigate={navigate} collapse={() => overlaySide ? setDrawer(false) : setCollapsed(true)}
           find={() => { setDrawer(false); setFinding(true) }} />
       </div>
-      {settingsPage ? <main className="main" inert={overlaySide && drawer}>
-        <header className="head">{!sideVisible && <IconButton name="side" label="옆 막대 열기" onClick={openSidebar}/>}<h1>설정</h1></header>
-        {cleanupError}
-        {projects?.error && <div className="banner err" role="alert">{projects.error}</div>}
-        <div className="settings-body" ref={settingsBody}><nav className="settings-nav" aria-label="설정 구역">{Object.entries(sections).map(([id,label]) =>
-          <button key={id} aria-current={settingsPage === id ? 'page' : undefined} onClick={() => navigate('/settings/'+id)}>{label}</button>)}</nav>
-          <div className="settings-pane" key={settingsPage}>
-            {settingsPage === 'accounts' ? <Accounts version={version} data={accounts?.data} error={accounts?.error} refresh={refresh}/> :
-              settingsPage === 'models' ? <ModelSettings version={version} accounts={accounts?.data} refresh={refresh}/> :
-              settingsPage === 'usage' ? <Usage project={project} version={version+listVersion} navigate={navigate}/> :
-              settingsPage === 'archives' ? <ArchiveSettings version={resetVersion+archiveVersion} refresh={refreshArchives}/> :
-              settingsPage === 'permissions' ? <PermissionSettings projects={projects?.data || []}/> :
-              settingsPage === 'mcp' ? <McpSettings version={settingsVersion}/> :
-              <><div className="s-head"><h2>화면</h2></div><div className="s-seg" role="group" aria-label="테마">
-                {(['light','dark','system'] as const).map((value,i) => <button key={value} aria-pressed={mode === value}
-                  onClick={() => {setMode(value); savePreference('theora.theme',value)}}>{['라이트','다크','시스템'][i]}</button>)}</div></>}
-          </div>
-        </div>
-      </main> : !route.inbox ? <main className="main" inert={overlaySide && drawer || phone && panelOpen}>
+      {sideVisible && !overlaySide && <div className="side-grip" role="separator" aria-label="옆 막대 폭 (끌거나 ←/→)" aria-orientation="vertical"
+        aria-valuemin={sideMin} aria-valuemax={fitSide(sideMax)} aria-valuenow={sideWidth} tabIndex={0}
+        title="끌어서 옆 막대 폭 바꾸기 · 두 번 누르면 288" onDoubleClick={() => resizeSide(288)}
+        onKeyDown={e => { if (['ArrowLeft','ArrowRight'].includes(e.key)) { e.preventDefault(); resizeSide(sideWidth + (e.key === 'ArrowLeft' ? -16 : 16)) } }}
+        onPointerDown={e => startDrag('side', e)}/>}
+      {!route.inbox ? <main className="main" inert={overlaySide && drawer || phone && panelOpen}>
         <header className={phone ? 'ptop' : 'head'}>{!sideVisible && <IconButton name="side" label="옆 막대 열기" onClick={openSidebar}/>}
           {!phone && repoName && <span className="crumb">{repoName}</span>}<h1 className="ttl">{chatTitle}</h1>
           <div className="meta">{view && !phone && <>{chatTasks.length > 0 && <span>Task {chatTasks.length}개</span>}<TokenUsage usage={view.usage}/></>}
@@ -438,18 +438,13 @@ function App() {
         {error && <div className="banner err" role="alert">{error}</div>}
         <Inbox project={project} version={version} resetVersion={resetVersion} unread={unread} navigate={navigate} connectionError={connectionError} refresh={refresh} openSidebar={openSidebar}/>
       </div>}
-      {!route.inbox && !settingsPage && <aside className={phone ? 'panel sheet' : 'panel'} aria-label="패널" inert={!panelOpen || overlaySide && drawer}>
+      {!route.inbox && <aside className={phone ? 'panel sheet' : 'panel'} aria-label="패널" inert={!panelOpen || overlaySide && drawer}>
         <div className="grab"/>
         {panelOpen && !phone && <div className="grip" role="separator" aria-label="패널 폭 (끌거나 ←/→)" aria-orientation="vertical"
-          aria-valuemin={360} aria-valuemax={panelWidth(760, viewWidth, sidebarWidth)} aria-valuenow={width} tabIndex={0}
+          aria-valuemin={panelMin} aria-valuemax={panelWidth(760, viewWidth, sidebarWidth)} aria-valuenow={width} tabIndex={0}
           title="끌어서 패널 폭 바꾸기 · 두 번 누르면 500" onDoubleClick={() => { setPreferred(500); savePreference('theora.panel.width', '500') }}
           onKeyDown={e => { if (['ArrowLeft','ArrowRight'].includes(e.key)) { e.preventDefault(); resize(width + (e.key === 'ArrowLeft' ? 16 : -16)) } }}
-          onPointerDown={e => {
-            if (e.button !== 0 || !e.isPrimary) return
-            drag.current = {x: e.clientX, width, pointer: e.pointerId}
-            e.currentTarget.setPointerCapture(e.pointerId)
-            setDragging(true)
-          }}/>}
+          onPointerDown={e => startDrag('panel', e)}/>}
         {(panelOpen || panelMounted) && <Keep open={panelOpen}>
           {cardOpen && <><header className="phead"><b className="card-title">{card.title}</b>
             <IconButton ref={cardClose} name="close" label="패널 닫기" onClick={togglePanel}/></header>
@@ -458,6 +453,14 @@ function App() {
           {routeOpen && <div className="route-panel" hidden={cardOpen}>{routePanel}</div>}
         </Keep>}
       </aside>}
+      {settingsPage && <SettingsModal section={settingsPage} choose={(s: Section) => navigate('/settings/'+s)} close={() => navigate(readPreference(screenKey) || '/')}>
+        {settingsPage === 'accounts' ? <Accounts version={version} data={accounts?.data} error={accounts?.error} refresh={refresh}/> :
+          settingsPage === 'models' ? <ModelSettings version={version} accounts={accounts?.data} refresh={refresh}/> :
+          settingsPage === 'usage' ? <Usage project={project} version={version+listVersion} providers={accounts?.data?.providers || []} accounts={accounts?.data?.accounts || []}/> :
+          settingsPage === 'permissions' ? <PermissionSettings projects={projects?.data || []}/> :
+          settingsPage === 'mcp' ? <McpSettings version={settingsVersion}/> :
+          <GeneralSettings mode={mode} setMode={value => {setMode(value); savePreference('theora.theme',value)}} version={resetVersion+archiveVersion} refresh={refreshArchives}/>}
+      </SettingsModal>}
       {finding && <Suspense fallback={null}><Find conversations={convList} tasks={scoped} current={route.id} close={() => setFinding(false)} navigate={navigate}/></Suspense>}
     </div>
   </Theme></InternationalizationProvider>

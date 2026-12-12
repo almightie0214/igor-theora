@@ -103,7 +103,6 @@ button.stage-line:hover > span:first-child { text-decoration: underline; }
 .token-usage { display: inline-flex; align-items: baseline; gap: .25ch; white-space: nowrap; font: 12px var(--mono); font-variant-numeric: tabular-nums; }
 .token-usage > span { width: 6ch; text-align: end; }
 .token-usage > .cache-percent { width: 4ch; }
-.token-usage > small { font: inherit; }
 .piece-table:has(.token-usage) .c-ctx { width: 45%; }
 .piece-table:has(.token-usage) th:nth-child(3) { overflow: hidden; text-overflow: ellipsis; }
 .piece-context:has(.token-usage) { white-space: normal; }

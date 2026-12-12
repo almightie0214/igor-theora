@@ -10,11 +10,15 @@ export function roleName(role: string, piece?: string | null) {
 }
 
 export interface UsageTotals {
+  calls: number
+  input: number
   new_input: number
   cached_input: number
+  cache_write: number
   output: number
   cache_percent: number | null
   cache_unknown: number
+  cache_write_unknown: number
 }
 
 export interface Task {

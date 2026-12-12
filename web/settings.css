@@ -1,51 +1,39 @@
-.settings-page {
-  container-type: inline-size;
-  padding: 16px 16px 32px;
-  font-size: 14px;
+/* usage: four totals, one grouping, a table of right-aligned figures */
+.usage-tiles { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin:8px 0 16px }
+.usage-tiles > div { background:var(--raised); border:1px solid var(--line); border-radius:8px; padding:8px 10px; min-width:0 }
+.usage-tiles small { display:block; color:var(--muted); font-size:12px }
+.usage-tiles b { font-size:18px; font-weight:600; font-variant-numeric:tabular-nums }
+.usage-tiles div > span { font-size:12px; color:var(--muted); margin-left:4px; font-variant-numeric:tabular-nums }
+.usage-scroll { overflow-x:auto }
+.usage-table { width:100%; border-collapse:collapse; font-size:13px }
+.usage-table th { font-size:12px; font-weight:500; color:var(--muted); text-align:right; padding:0 0 4px 10px; white-space:nowrap; border-bottom:1px solid var(--line); vertical-align:bottom }
+.usage-table th:first-child { text-align:left; padding-left:0; width:34% }
+.usage-table abbr { text-decoration:none; border-bottom:1px dotted var(--line-strong); cursor:help }
+.usage-table td { height:34px; border-bottom:1px solid var(--line); text-align:right; padding-left:10px; font-variant-numeric:tabular-nums; white-space:nowrap }
+.usage-table td:first-child { text-align:left; padding-left:0; white-space:normal }
+.usage-name b { font-weight:500; overflow-wrap:anywhere }
+.usage-name small { color:var(--muted); font-size:12px; margin-left:6px }
+.usage-table td.unk { color:var(--muted) }
+.usage-table tr.total td { font-weight:600; border-bottom:1px solid var(--line-strong) }
+.share { display:block; height:3px; border-radius:2px; background:var(--bar-track); margin-top:3px; max-width:180px }
+.share i { display:block; height:100%; border-radius:2px; background:var(--bar) }
+@container settings-pane (width < 560px) {
+  .usage-tiles { grid-template-columns:repeat(2,1fr) }
+  .usage-table { min-width:520px }
 }
-.settings-page section { margin: 0 0 20px; min-width: 0 }
-.archive-controls, .archive-days, .archive-days label, .archive-choices label { display:flex; gap:8px; align-items:center }
-.archive-controls, .archive-days { flex-wrap:wrap; min-height:44px }
-.archive-days input[type=number] { width:5em }
-.archive-days input[type=checkbox] { height:auto; min-height:0 }
-.archive-choices { max-height:50vh; overflow:auto; margin-bottom:12px }
-.archive-choices label { min-height:44px; overflow-wrap:anywhere; cursor:pointer }
-.archive-choices small { display:block; color:var(--muted) }
-.settings-heading { min-height: 32px; display: flex; align-items: center; gap: 10px; margin-bottom: 4px }
-.settings-heading h2 { font-size: 15px; font-weight: 600; margin: 0 }
-.settings-note { font-size: 12px; color: var(--muted) }
-.settings-note { margin: 0 0 12px }
-.settings-end { margin-inline-start: auto }
-.settings-page :is(input,select) { min-width: 0; height: 32px; padding: 0 7px; color: var(--ink); font: 13px var(--sans) }
-.settings-page input { background: var(--raised); border: 1px solid var(--line-strong); border-radius: 6px }
-.settings-page .banner { overflow-wrap: anywhere }
-.settings-page button:disabled { opacity: .5; cursor: default }
-.usage-page section > .token-usage { margin: 4px 0 10px; color: var(--soft); font-variant-numeric: tabular-nums }
-.usage-table th:nth-last-child(2) { width: 19rem }
-.usage-table th:last-child { width: 116px }
-.usage-table th, .usage-table td { text-align: end; font-variant-numeric: tabular-nums }
-.usage-table th:first-child, .usage-table .usage-name, .usage-table .usage-project, .usage-table th:nth-last-child(3) { text-align: start }
-.usage-name > div { display: flex; align-items: center; gap: 2px }
-.usage-name a { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--ink); text-decoration: none }
-.usage-name a:hover { text-decoration: underline }
-.usage-detail td { white-space: normal; text-align: start; padding: 4px 12px 8px 32px; background: var(--recess) }
-.usage-detail ul { margin: 0; padding: 0; list-style: none }
-.usage-detail li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; align-items: baseline; padding: 3px 0; overflow-wrap: anywhere }
-.quota-link { height: auto; min-height: 28px; font-size: 12px; color: var(--muted) }
-.quota-summary { white-space: normal; overflow-wrap: anywhere }
-.quota-summary > span { display: inline-block }
-.quota-summary .dot { display: inline-block; margin-inline-end: 4px }
 
-@container (max-width: 759.98px) {
-  .usage-table, .usage-table tbody { display: block }
-  .usage-table thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden }
-  .usage-row td { border: 0; width: auto; height: auto; padding: 0; min-width: 0 }
-  .usage-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 4px 0 8px; border-bottom: 1px solid var(--line) }
-  .usage-name { flex-basis: 100% }
-  .usage-project, .usage-time { color: var(--muted); font-size: 12px }
-  .usage-detail, .usage-detail td { display: block; height: auto }
-}
-@media (pointer:coarse), (max-width:759.98px) {
-  .settings-page :is(input,select,.btn), .usage-name a { min-height: 44px }
-  .usage-name a { align-content: center }
+/* general: archives listed with when each goes */
+.archive-days { gap:12px; font-size:13px; flex-wrap:wrap }
+.archive-days label { display:inline-flex; align-items:center; gap:6px }
+.archive-days input[type=checkbox], .archive-row input { margin:0 }
+.archive-days input[type=number] { width:52px; height:26px; border:0; background:var(--hover); border-radius:6px; text-align:center; font:13px var(--sans); color:var(--ink); font-variant-numeric:tabular-nums }
+.archive-row { display:grid; grid-template-columns:20px minmax(0,1fr) 64px 96px; gap:8px; cursor:pointer }
+.archive-name { min-width:0 }
+.archive-name b { font-weight:500; font-size:13px; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.archive-row .archive-size { text-align:right; color:var(--soft); font-variant-numeric:tabular-nums }
+.archive-when { text-align:right }
+.s-group > h3 .s-end { margin-left:auto }
+@container settings-pane (width < 480px) {
+  .archive-row { grid-template-columns:20px minmax(0,1fr) 56px; }
+  .archive-when { grid-column:2 / -1; text-align:left }
 }

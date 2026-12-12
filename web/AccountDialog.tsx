@@ -19,6 +19,9 @@ export function AccountDialog({initial,providers,login,version,close,refresh,reg
   useEffect(() => () => {
     if (shownFailure.current) void dismissAccountLogin(shownFailure.current).then(refresh,refresh)
   },[])
+  // The key or JSON field takes focus when its page shows. This runs after the dialog has opened and noted its opener;
+  // autoFocus would focus the field first and leave the field as the opener focus returns to.
+  useEffect(() => { secret.current?.focus() }, [step.page])
   const p = providers.find(p => p.id === step.provider)
   function choose(next:AddStep) {setError(''); setStep(next)}
   async function save() {
@@ -62,8 +65,8 @@ export function AccountDialog({initial,providers,login,version,close,refresh,reg
         {item.key && <button className="s-text" aria-label={item.name+' API 키'} onClick={() => choose({page:'key',provider:item.id})}>API 키</button>}
         {item.service_account && <button className="s-text" aria-label={item.name+' 서비스 계정'} onClick={() => choose({page:'service',provider:item.id})}>서비스 계정</button>}
       </div></div>{login?.provider === item.id && login.error && <p className="banner err" role="alert">{login.error}</p>}</div>)}
-    {step.page === 'service' && <label className="s-field">서비스 계정 JSON<textarea ref={node => {secret.current=node}} autoFocus spellCheck={false} autoComplete="off"/></label>}
-    {step.page === 'key' && <label className="s-field">API 키<input type="password" ref={node => {secret.current=node}} autoFocus autoComplete="off"/></label>}
+    {step.page === 'service' && <label className="s-field">서비스 계정 JSON<textarea ref={node => {secret.current=node}} spellCheck={false} autoComplete="off"/></label>}
+    {step.page === 'key' && <label className="s-field">API 키<input type="password" ref={node => {secret.current=node}} autoComplete="off"/></label>}
     {error && <p className="banner err" role="alert">{error}</p>}
   </SettingsDialog>
 }
