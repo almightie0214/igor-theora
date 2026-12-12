@@ -21,6 +21,9 @@ import (
 // paths copied from the user's checkout. Neither comes from the candidate.
 // Call it again whenever that checkout moves to another base commit.
 func (r *Repo) SetExportBase(dir string, local []string) {
+	if r.memo != nil {
+		r.memo = newRunMemo() // export sets follow the base's ignore rules
+	}
 	r.ignoreDir = dir
 	r.local = make(map[string]bool, len(local))
 	r.ignores = &baseIgnores{known: make(map[string]bool)}
@@ -137,7 +140,7 @@ func (r *Repo) listExport(ctx context.Context, id string) (map[string]entry, err
 	if len(names) == 0 {
 		return files, nil
 	}
-	matched, err := r.checkIgnore(ctx, names, "")
+	matched, err := r.ignored(ctx, names, false)
 	if err != nil {
 		return nil, err
 	}
@@ -213,11 +216,13 @@ func localParent(root, name string) error {
 // Build the projected tree from immutable blob IDs, without checking out
 // or applying filters to any candidate bytes.
 func (r *Repo) exportTree(ctx context.Context, id string) (string, error) {
-	files, err := r.exportFiles(ctx, id)
-	if err != nil {
-		return "", err
-	}
-	return r.writeTree(ctx, files)
+	return r.memo.tree(id, func() (string, error) {
+		files, err := r.exportFiles(ctx, id)
+		if err != nil {
+			return "", err
+		}
+		return r.writeTree(ctx, files)
+	})
 }
 
 func (r *Repo) writeTree(ctx context.Context, layers ...map[string]entry) (tree string, err error) {

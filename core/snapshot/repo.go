@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 
@@ -30,21 +31,27 @@ type Repo struct {
 	ignores             *baseIgnores // nil until SetExportBase
 	excludes            map[string]bool
 	memo                *runMemo
+	known               *storeMemo // shared by the copies of one Open
 }
 
-// runMemo keeps one run's snapshot listings. Snapshot ids are immutable and
-// the export base stays put for the run, so each listing is computed once.
+// runMemo keeps one run's export listings and trees. Snapshot ids are
+// immutable and the export base stays put for the run, so each is computed once.
 type runMemo struct {
 	mu    sync.Mutex
 	lists map[string]map[string]entry
+	trees map[string]string
 }
 
-// ForRun returns a copy that lists each snapshot at most once. Use it for one
-// gate or catch-up run only: ignore rules may change between runs.
+// ForRun returns a copy that lists each snapshot's export set at most once. Use
+// it for one gate or catch-up run only: ignore rules may change between runs.
 func (r *Repo) ForRun() *Repo {
 	c := *r
-	c.memo = &runMemo{lists: map[string]map[string]entry{}}
+	c.memo = newRunMemo()
 	return &c
+}
+
+func newRunMemo() *runMemo {
+	return &runMemo{lists: map[string]map[string]entry{}, trees: map[string]string{}}
 }
 
 func (m *runMemo) load(key string, list func() (map[string]entry, error)) (map[string]entry, error) {
@@ -65,6 +72,106 @@ func (m *runMemo) load(key string, list func() (map[string]entry, error)) (map[s
 	m.lists[key] = maps.Clone(files)
 	m.mu.Unlock()
 	return files, nil
+}
+
+func (m *runMemo) tree(id string, write func() (string, error)) (string, error) {
+	if m == nil {
+		return write()
+	}
+	m.mu.Lock()
+	tree, ok := m.trees[id]
+	m.mu.Unlock()
+	if ok {
+		return tree, nil
+	}
+	tree, err := write()
+	if err != nil {
+		return "", err
+	}
+	m.mu.Lock()
+	m.trees[id] = tree
+	m.mu.Unlock()
+	return tree, nil
+}
+
+// storeMemo keeps what the store's Git already answered while one Open is in
+// use. Listings and diffs are keyed by immutable object ids. The tip is the
+// Open's ref, which only that Repo and its copies write: every Open names a
+// ref of its own run, turn or operation.
+type storeMemo struct {
+	mu    sync.Mutex
+	trees map[string]map[string]entry
+	order []string // listing ids, oldest first
+	diffs map[[2]string][]Change
+	tip   string
+	read  bool // tip holds the ref's current value
+}
+
+// ponytail: the few latest listings cover a run's snapshot, its piece start
+// and the base; a whole-history cache would hold every file of every snapshot.
+const keptTrees = 8
+
+func (m *storeMemo) tree(id string) (map[string]entry, bool) {
+	if m == nil {
+		return nil, false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	files, ok := m.trees[id]
+	return maps.Clone(files), ok
+}
+
+func (m *storeMemo) keepTree(id string, files map[string]entry) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.trees[id]; !ok {
+		m.order = append(m.order, id)
+		if len(m.order) > keptTrees {
+			delete(m.trees, m.order[0])
+			m.order = m.order[1:]
+		}
+	}
+	m.trees[id] = maps.Clone(files)
+}
+
+func (m *storeMemo) changes(from, to string) ([]Change, bool) {
+	if m == nil {
+		return nil, false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	changes, ok := m.diffs[[2]string{from, to}]
+	return slices.Clone(changes), ok
+}
+
+func (m *storeMemo) keepChanges(from, to string, changes []Change) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.diffs[[2]string{from, to}] = slices.Clone(changes)
+}
+
+func (m *storeMemo) setTip(id string, read bool) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.tip, m.read = id, read
+}
+
+func (m *storeMemo) currentTip() (string, bool) {
+	if m == nil {
+		return "", false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.tip, m.read
 }
 
 // Open creates or reopens a private store. Exclusions name files or subtrees
@@ -125,7 +232,8 @@ func resolveRepo(workDir, gitDir string) (*Repo, error) {
 	if rel, err := filepath.Rel(pathKey(dir), pathKey(work)); err == nil && filepath.IsLocal(rel) {
 		return nil, errors.New("a snapshot work directory cannot be inside its store")
 	}
-	return &Repo{mu: new(sync.Mutex), work: work, dir: dir, excludes: make(map[string]bool)}, nil
+	known := &storeMemo{trees: map[string]map[string]entry{}, diffs: map[[2]string][]Change{}}
+	return &Repo{mu: new(sync.Mutex), work: work, dir: dir, excludes: make(map[string]bool), known: known}, nil
 }
 
 func (r *Repo) initStore(ctx context.Context) error {
@@ -179,7 +287,7 @@ func (r *Repo) setEnv() {
 	}
 	r.env = append(r.env, "GIT_DIR="+dir, "GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_GLOBAL="+config, "GIT_ATTR_NOSYSTEM=1", "LC_ALL=C",
-		"GIT_ATTR_SOURCE=4b825dc642cb6eb9a060e54bf8d69288fbee4904", // empty SHA-1 tree
+		"GIT_ATTR_SOURCE="+gitops.EmptyTree(""), // the store is SHA-1
 		"HOME="+dir, "USERPROFILE="+dir, "XDG_CONFIG_HOME="+dir)
 }
 
@@ -229,9 +337,11 @@ func (r *Repo) Excluded(name string) bool {
 
 func (r *Repo) command(ctx context.Context, args ...string) *exec.Cmd {
 	empty := filepath.Join(r.dir, "snapshot-empty-config")
+	// A snapshot's import stays one pack instead of an unpack-objects run into
+	// loose objects; archiving the Task repacks the store (gc --prune=now).
 	cmd := exec.CommandContext(ctx, r.git, append([]string{
 		"-c", "core.hooksPath=" + empty, "-c", "core.attributesFile=" + empty,
-		"-c", "core.fsmonitor=false", "-c", "gc.auto=0", "-c", gitops.LongPaths,
+		"-c", "core.fsmonitor=false", "-c", "gc.auto=0", "-c", "fastimport.unpackLimit=0", "-c", gitops.LongPaths,
 	}, args...)...)
 	cmd.Dir, cmd.Env = r.dir, r.env
 	return cmd
@@ -264,13 +374,27 @@ func checkID(id string) error {
 
 type entry struct{ mode, oid string }
 
-// TreeID identifies a snapshot's contents independently of its history.
-func (r *Repo) TreeID(ctx context.Context, id string) (string, error) {
-	if err := checkID(id); err != nil {
-		return "", err
+// TreeIDs identify snapshots' contents independently of their history, in one Git call.
+func (r *Repo) TreeIDs(ctx context.Context, ids ...string) ([]string, error) {
+	if len(ids) == 0 {
+		return nil, nil
 	}
-	out, err := r.output(ctx, "rev-parse", "--verify", id+"^{tree}")
-	return strings.TrimSpace(string(out)), err
+	args := []string{"rev-parse"}
+	for _, id := range ids {
+		if err := checkID(id); err != nil {
+			return nil, err
+		}
+		args = append(args, id+"^{tree}")
+	}
+	out, err := r.output(ctx, args...)
+	if err != nil {
+		return nil, err
+	}
+	trees := strings.Fields(string(out))
+	if len(trees) != len(ids) {
+		return nil, fmt.Errorf("git rev-parse: %d trees for %d snapshots", len(trees), len(ids))
+	}
+	return trees, nil
 }
 
 // FileHashes returns a blob ID for each requested path, or an empty string for an absent file.
@@ -287,7 +411,14 @@ func (r *Repo) FileHashes(ctx context.Context, id string, paths []string) (map[s
 }
 
 func (r *Repo) tree(ctx context.Context, id string) (map[string]entry, error) {
-	return r.memo.load("tree "+id, func() (map[string]entry, error) { return r.listTree(ctx, id) })
+	if files, ok := r.known.tree(id); ok {
+		return files, nil
+	}
+	files, err := r.listTree(ctx, id)
+	if err == nil {
+		r.known.keepTree(id, files)
+	}
+	return files, err
 }
 
 func (r *Repo) listTree(ctx context.Context, id string) (map[string]entry, error) {

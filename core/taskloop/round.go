@@ -229,12 +229,12 @@ func (r *run) recordVerdict(ctx context.Context, reason string, v gate.Verdict) 
 	if err != nil {
 		return output("", err)
 	}
-	tree, err := r.store.TreeID(ctx, v.Snapshot)
+	trees, err := r.store.TreeIDs(ctx, v.Snapshot)
 	if err != nil {
 		return output("", err)
 	}
 	h := roundVerdict{
-		Round: r.round, Snapshot: v.Snapshot, tree: tree, Proposal: reason,
+		Round: r.round, Snapshot: v.Snapshot, tree: trees[0], Proposal: reason,
 		Pass: v.Pass, Reason: v.Reason, Review: v.Review, Flags: v.Flags, Changes: summarize(diff.Changes),
 	}
 	h.addFindings(v)

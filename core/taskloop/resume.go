@@ -103,11 +103,15 @@ func (r *run) restoreHistory() ([]*piece, error) {
 		}
 	}
 	r.verdicts, r.interpretation = facts.Verdicts, r.saved.Interpretation
-	for i, h := range r.verdicts {
-		tree, err := r.store.TreeID(r.ctx, h.Snapshot)
-		if err != nil {
-			return nil, err
-		}
+	var snapshots []string
+	for _, h := range r.verdicts {
+		snapshots = append(snapshots, h.Snapshot)
+	}
+	trees, err := r.store.TreeIDs(r.ctx, snapshots...)
+	if err != nil {
+		return nil, err
+	}
+	for i, tree := range trees {
 		r.verdicts[i].tree = tree
 	}
 	if r.saved.Hashes != nil {

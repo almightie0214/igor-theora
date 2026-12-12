@@ -5,8 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/core/gitops"
 )
 
 // CheckoutExport writes one snapshot's export files to a single-commit checkout.
@@ -70,10 +71,8 @@ func (r *Repo) checkoutTree(ctx context.Context, tree, dir string) error {
 	// Create even temporary pack files in the checkout so they inherit its ACL.
 	// Only this host process reads snapshot objects; no alternate is recorded.
 	objects := filepath.Join(gitDir, "objects")
-	source := filepath.ToSlash(filepath.Join(r.dir, "objects"))
 	pack := r.command(ctx, "pack-objects", "--revs", "--window=0", filepath.Join(objects, "pack", "pack"))
-	pack.Env = append(slices.Clip(pack.Env), "GIT_OBJECT_DIRECTORY="+objects, `GIT_ALTERNATE_OBJECT_DIRECTORIES="`+quotePath.Replace(source)+`"`)
-	pack.Stdin = strings.NewReader(tree + "\n")
+	gitops.PackFrom(pack, objects, filepath.Join(r.dir, "objects"), tree)
 	if out, err := pack.CombinedOutput(); err != nil {
 		return fmt.Errorf("pack export tree: %w: %s", err, out)
 	}

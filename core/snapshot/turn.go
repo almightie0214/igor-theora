@@ -97,6 +97,7 @@ func (r *Repo) projectStore() *Repo {
 	sub := *r
 	sub.dir = filepath.Join(r.dir, "project.git")
 	sub.env = nil
+	sub.known = nil // another store: its ref and listings are its own
 	sub.setEnv()
 	return &sub
 }
@@ -112,6 +113,7 @@ func (r *Repo) DropTurn(ctx context.Context, seq int) error {
 		return err
 	}
 	var errs []error
+	r.known.setTip("", false)
 	for _, s := range stores {
 		refs, err := s.output(ctx, "for-each-ref", "--format=delete %(refname)", "refs/turns/"+prefix+"/", "refs/turn-heads/"+prefix, r.ref)
 		if err == nil && len(refs) > 0 {

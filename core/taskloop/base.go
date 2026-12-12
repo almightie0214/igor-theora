@@ -21,18 +21,21 @@ func (h baseHeads) parents() []string {
 	return []string{h.Local, h.Remote}
 }
 
-func validateBase(ctx context.Context, g Task) error {
+// validateBase returns the commit the local base branch names.
+func validateBase(ctx context.Context, g Task) (string, error) {
 	ref := "refs/heads/" + g.Base
 	if _, err := userGit(ctx, g.Repo, nil, nil, "check-ref-format", ref); err != nil {
-		return err
+		return "", err
 	}
-	if _, err := userGit(ctx, g.Repo, nil, nil, "show-ref", "--verify", "--quiet", ref); err != nil {
+	out, err := userGit(ctx, g.Repo, nil, nil, "show-ref", "--verify", ref)
+	if err != nil {
 		if gitops.NotRepository(err) {
-			return fmt.Errorf("Git 저장소가 아니어서 Task를 등록할 수 없음 (%s): %w", g.Repo, err)
+			return "", fmt.Errorf("Git 저장소가 아니어서 Task를 등록할 수 없음 (%s): %w", g.Repo, err)
 		}
-		return fmt.Errorf("로컬 base 브랜치 %q: %w", g.Base, err)
+		return "", fmt.Errorf("로컬 base 브랜치 %q: %w", g.Base, err)
 	}
-	return nil
+	oid, _, _ := strings.Cut(string(out), " ")
+	return oid, nil
 }
 
 // userGit runs Git in the user's repository or worktree as the user's Git

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -36,6 +38,14 @@ func CommandError(args []string, err error, stderr []byte) error {
 // deeper than the project holds them. Linux Git ignores the setting.
 const LongPaths = "core.longpaths=true"
 
+// EmptyTree names the empty tree in the object format of oid.
+func EmptyTree(oid string) string {
+	if len(oid) == 64 {
+		return "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"
+	}
+	return "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+}
+
 // The registry needs a single path spelling to identify each project.
 func PhysicalPath(path string) (string, error) {
 	return physicalPath(path)
@@ -59,4 +69,17 @@ func Executable() (string, error) {
 		found.path = path
 	}
 	return found.path, nil
+}
+
+var alternateQuote = strings.NewReplacer("\\", "\\\\", "\"", "\\\"", "\n", "\\n", "\r", "\\r", "\t", "\\t")
+
+// PackFrom readies cmd, a `pack-objects --revs <objects>/pack/pack` run, to
+// write every object revs (rev-list arguments, "--not" allowed) name into one
+// pack of the store objects, reading them also from the store source. The
+// source is an alternate of this one process only: no transport runs, and
+// the destination shares no objects with the source afterwards.
+func PackFrom(cmd *exec.Cmd, objects, source string, revs ...string) {
+	cmd.Env = append(slices.Clip(cmd.Env), "GIT_OBJECT_DIRECTORY="+objects,
+		`GIT_ALTERNATE_OBJECT_DIRECTORIES="`+alternateQuote.Replace(filepath.ToSlash(source))+`"`)
+	cmd.Stdin = strings.NewReader(strings.Join(revs, "\n") + "\n")
 }
