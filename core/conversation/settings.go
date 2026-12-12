@@ -78,11 +78,23 @@ func (m chatModel) RefreshWindow(ctx context.Context, provider, model string) (i
 	return p.RefreshWindow(ctx, provider, model)
 }
 
-func checkModel(t config.Target) error {
+// checkModel needs an effort unless the provider's list says the model takes none.
+func (e *Engine) checkModel(ctx context.Context, t config.Target) error {
 	if p, _ := codex.ProviderByID(t.Provider); p.JudgeOnly {
 		return fmt.Errorf("%s은 판정 역할에서만 사용할 수 있습니다", p.Name)
 	}
-	if t.Provider == "" || t.Model == "" || t.Effort == "" {
+	if t.Provider == "" || t.Model == "" {
+		return errors.New("대화 모델 없음: 모델과 effort를 고르세요")
+	}
+	models, err := e.Store.LoadModels(ctx, t.Provider)
+	if err != nil {
+		return err
+	}
+	info, listed := models[t.Model]
+	if none := listed && info.Efforts != nil && len(info.Efforts) == 0; none != (t.Effort == "") {
+		if none {
+			return fmt.Errorf("%s/%s는 effort를 받지 않습니다", t.Provider, t.Model)
+		}
 		return errors.New("대화 모델 없음: 모델과 effort를 고르세요")
 	}
 	return nil
@@ -91,7 +103,7 @@ func checkModel(t config.Target) error {
 // SetModel changes the conversation's model from its next model call. Another provider
 // cannot read the previous provider's reasoning, so the conversation says so.
 func (e *Engine) SetModel(id string, t config.Target) error {
-	if err := checkModel(t); err != nil {
+	if err := e.checkModel(context.Background(), t); err != nil {
 		return err
 	}
 	e.mu.Lock()

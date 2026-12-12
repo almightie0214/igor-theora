@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -21,7 +22,7 @@ func configuredRoles(home string) (config.Roles, error) {
 	return roles, err
 }
 
-func (a *consoleAPI) roleSettings(*http.Request) (any, error) {
+func (a *consoleAPI) roleSettings(r *http.Request) (any, error) {
 	roles, err := configuredRoles(a.home)
 	if err != nil {
 		return nil, err
@@ -61,11 +62,28 @@ func (a *consoleAPI) roleSettings(*http.Request) (any, error) {
 			problems[p.ID] = ""
 		}
 	}
-	cached, err := a.db.CatalogProviders()
+	targetProblems, err := a.skippedTargets(r.Context(), roles)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"cached_providers": cached, "roles": lists, "providers": providers, "judge_problems": a.judgeProblems.Targets(roles.Judge, problems)}, nil
+	return map[string]any{"roles": lists, "providers": providers, "judge_problems": a.judgeProblems.Targets(roles.Judge, problems), "target_problems": targetProblems}, nil
+}
+
+// skippedTargets names, per role and provider/model, the targets a settings file gives an
+// effort or service tier their model's list refuses; each call skips them, and the role row says why.
+func (a *consoleAPI) skippedTargets(ctx context.Context, roles config.Roles) (map[string]map[string]string, error) {
+	problems, err := provider.SettingProblems(ctx, roles, a.db.LoadModels)
+	if err != nil {
+		return nil, err
+	}
+	skipped := map[string]map[string]string{}
+	for _, p := range problems {
+		if skipped[p.Role] == nil {
+			skipped[p.Role] = map[string]string{}
+		}
+		skipped[p.Role][p.Target.Provider+"/"+p.Target.Model] = p.Reason
+	}
+	return skipped, nil
 }
 
 func (a *consoleAPI) saveRoles(r *http.Request) (any, error) {
@@ -80,6 +98,15 @@ func (a *consoleAPI) saveRoles(r *http.Request) (any, error) {
 	}
 	a.rolesMu.Lock()
 	defer a.rolesMu.Unlock()
+	saved, err := configuredRoles(a.home)
+	if err != nil {
+		return nil, err
+	}
+	if err := provider.CheckNewSettings(r.Context(), body.Roles, saved, a.db.LoadModels); errors.As(err, new(*provider.SettingError)) {
+		return nil, &apiError{400, err.Error()}
+	} else if err != nil {
+		return nil, err
+	}
 	if err := config.SaveRoles(a.home, body.Roles); err != nil {
 		return nil, err
 	}

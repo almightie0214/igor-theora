@@ -21,6 +21,14 @@ type ResponseFailure struct {
 func (f *ResponseFailure) Error() string { return f.cause.Error() }
 func (f *ResponseFailure) Unwrap() error { return f.cause }
 
+// ErrTargetSetting is a role target its model's list refuses (effort or service tier).
+// A call skips it for the role's next target without asking the provider.
+type ErrTargetSetting struct{ Role, Target, Reason string }
+
+func (e *ErrTargetSetting) Error() string {
+	return "roles." + e.Role + ": " + e.Target + ": " + e.Reason
+}
+
 func DescribeFailure(err error) *ResponseFailure {
 	if failure, ok := errors.AsType[*ResponseFailure](err); ok {
 		return failure
@@ -30,6 +38,10 @@ func DescribeFailure(err error) *ResponseFailure {
 }
 
 func classifyFailure(err error) (kind, meaning, raw string) {
+	if e, ok := errors.AsType[*ErrTargetSetting](err); ok {
+		// An attempt already names its target.
+		return "setting", "건너뜀 · roles." + e.Role + ": " + e.Reason, ""
+	}
 	if e, ok := errors.AsType[*ErrQuotaReached](err); ok {
 		return "quota", "계정 한도에 도달함", e.Body
 	}

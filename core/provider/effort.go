@@ -56,10 +56,6 @@ func (r *Role) checkTarget(ctx context.Context, client *codex.Client, a *account
 			return err, false
 		}
 	}
-	if info.MeasuredEfforts != nil && !slices.Contains(info.MeasuredEfforts, codex.MeasuredEffort{Effort: t.Effort, Supported: false}) {
-		// Only a level measured as unsupported is refused; an unmeasured one, or no effort, is unknown.
-		info.Efforts = nil
-	}
 	if err := checkModel(t, r.name, info); err != nil {
 		if _, shown := r.accounts.reported.LoadOrStore(err.Error(), true); !shown {
 			fmt.Fprintln(r.accounts.progress, err)

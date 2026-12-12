@@ -241,10 +241,6 @@ CREATE TABLE IF NOT EXISTS accounts (
     PRIMARY KEY (provider, account)
 );
 
-CREATE TABLE IF NOT EXISTS provider_model_queries (
-    provider TEXT PRIMARY KEY NOT NULL
-);
-
 CREATE TABLE IF NOT EXISTS provider_models (
     provider TEXT NOT NULL,
     model TEXT NOT NULL,

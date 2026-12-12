@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/session"
@@ -26,8 +27,12 @@ func (r *run) recordResponse(piece, role, path string, e session.Event) error {
 		data.FailureDetail = &codex.DescribeFailure(e.Err).FailureDetail
 		summary = data.Meaning
 	case len(resp.Tried) != 0:
-		t := resp.Tried[len(resp.Tried)-1]
-		summary = fmt.Sprintf("%s/%s → %s/%s · %s", t.Account, t.Model, resp.Account, resp.Model, t.Meaning)
+		// Every attempt before the answer, with why it did not answer.
+		var steps []string
+		for _, t := range resp.Tried {
+			steps = append(steps, fmt.Sprintf("%s/%s · %s", cmp.Or(t.Account, t.Provider), t.Model, t.Meaning))
+		}
+		summary = fmt.Sprintf("%s → %s/%s", strings.Join(steps, " → "), resp.Account, resp.Model)
 	}
 	kind := "model_response"
 	if e.Memo {

@@ -164,7 +164,7 @@ func (e *Engine) Close() {
 
 // Create starts a conversation in mode, or inherits the last conversation's mode.
 func (e *Engine) Create(ctx context.Context, repo, task, mode string, model config.Target, text string, images []codex.Image) (store.Conversation, error) {
-	if err := checkModel(model); err != nil {
+	if err := e.checkModel(ctx, model); err != nil {
 		return store.Conversation{}, err
 	}
 	w, err := prepareWord(text, images)

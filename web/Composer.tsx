@@ -62,7 +62,7 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh,
   const models = useChatModels(version)
   const [pick,setPick] = useState<Target>()
   const first = models?.data?.models[0]
-  const model = view ? view.model : pick || models?.data?.default || (first && {provider:first.provider,model:first.model,effort:effortFor(first.efforts,'medium')})
+  const model = view ? view.model : pick || models?.data?.default || (first && {provider:first.provider,model:first.model,effort:effortFor(first.efforts ?? [],'medium')})
   const input = useRef<HTMLInputElement>(null)
   const alive = useRef(true)
   useEffect(() => { alive.current = true; return () => {alive.current = false} },[])

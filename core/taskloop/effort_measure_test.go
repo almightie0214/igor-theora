@@ -68,7 +68,7 @@ func TestTaskMeasuresUnknownEfforts(t *testing.T) {
 		}
 	}
 	for _, want := range []string{"codex/author effort 실측: 지원 low, medium, high", "codex/backup effort 실측: 지원 low, high, xhigh, max", "codex/backup effort 실측 중 판정하지 못한 수준: medium",
-		`roles.implementer: codex/author는 effort "xhigh"를 지원하지 않습니다(지원: low, medium, high)`} {
+		`roles.implementer: codex/author: effort "xhigh"를 지원하지 않습니다(지원: low, medium, high)`} {
 		if !strings.Contains(f.log.String(), want) {
 			t.Errorf("progress lacks %q:\n%s", want, f.log.String())
 		}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -53,10 +54,6 @@ func (s *Store) ModelProviders() ([]string, error) {
 	return readRows(s.db, "SELECT DISTINCT provider FROM provider_models ORDER BY provider", func(r *sql.Rows, p *string) error { return r.Scan(p) })
 }
 
-func (s *Store) CatalogProviders() ([]string, error) {
-	return readRows(s.db, "SELECT provider FROM provider_model_queries ORDER BY provider", func(r *sql.Rows, p *string) error { return r.Scan(p) })
-}
-
 // A nil catalog preserves the provider metadata and reconciles only the overrides.
 func (s *Store) SaveModels(ctx context.Context, id string, catalog map[string]codex.Model) error {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -65,9 +62,6 @@ func (s *Store) SaveModels(ctx context.Context, id string, catalog map[string]co
 	}
 	defer tx.Rollback()
 	if catalog != nil {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO provider_model_queries(provider) VALUES (?) ON CONFLICT(provider) DO NOTHING", id); err != nil {
-			return err
-		}
 		if _, err := tx.ExecContext(ctx, "DELETE FROM provider_models WHERE provider=?", id); err != nil {
 			return err
 		}
@@ -133,15 +127,25 @@ ON CONFLICT(provider,model) DO UPDATE SET configured_window=excluded.configured_
 	return nil
 }
 
-func (s *Store) ApplyModelWindows(ctx context.Context) error {
+// ApplyModelWindows applies the overrides to every listed provider and to the
+// signed-in ones, whose list may be empty.
+func (s *Store) ApplyModelWindows(ctx context.Context, signedIn []string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	ids, err := readRows(tx, "SELECT provider FROM provider_models UNION SELECT provider FROM provider_model_queries", func(r *sql.Rows, id *string) error { return r.Scan(id) })
-	if err != nil || len(ids) == 0 {
+	ids, err := readRows(tx, "SELECT DISTINCT provider FROM provider_models", func(r *sql.Rows, id *string) error { return r.Scan(id) })
+	if err != nil {
 		return err
+	}
+	for _, id := range signedIn {
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
 	}
 	if err := s.applyModelWindows(ctx, tx, ids); err != nil {
 		return err
