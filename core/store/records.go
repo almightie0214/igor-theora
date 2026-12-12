@@ -87,11 +87,14 @@ func (s *Store) Usage(task string, round int, piece, role string, sessionID int6
 
 // A row belongs to a task or a conversation; the other is left empty.
 func insertUsage(exec func(string, ...any) (sql.Result, error), task, conversation string, round *int, piece, role string, sessionID int64, provider, model, account string, u codex.Usage) (sql.Result, error) {
-	var cached *int
+	var cached, written *int
 	if u.Known.CachedInput {
 		cached = &u.CachedInput
 	}
-	return exec(`INSERT INTO usage(task_id,conversation_id,round,piece_id,role,session_id,provider,model,account,input,cached_input,output,recorded_at)
-		VALUES(NULLIF(?,''), NULLIF(?,''), ?, NULLIF(?,''), ?, NULLIF(?,0), ?, ?, ?, ?, ?, ?, ?)`,
-		task, conversation, round, piece, role, sessionID, provider, model, account, u.Input, cached, u.Output, stamp())
+	if u.Known.CacheWrite {
+		written = &u.CacheWrite
+	}
+	return exec(`INSERT INTO usage(task_id,conversation_id,round,piece_id,role,session_id,provider,model,account,input,cached_input,cache_write,output,recorded_at)
+		VALUES(NULLIF(?,''), NULLIF(?,''), ?, NULLIF(?,''), ?, NULLIF(?,0), ?, ?, ?, ?, ?, ?, ?, ?)`,
+		task, conversation, round, piece, role, sessionID, provider, model, account, u.Input, cached, written, u.Output, stamp())
 }

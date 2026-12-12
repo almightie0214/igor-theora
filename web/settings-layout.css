@@ -1,21 +1,43 @@
-.settings-body {overflow:auto; scrollbar-gutter:stable; display:flex; align-items:flex-start; flex:1; min-height:0; gap:24px; padding:16px; font-size:14px}
-.settings-pane > .col {padding:0; overflow:visible}
-.settings-nav button,.s-text,.s-grip,.s-seg button {background:none;border:0;border-radius:6px;cursor:pointer;color:inherit}
+.s-text,.s-grip,.s-seg button {background:none;border:0;border-radius:6px;cursor:pointer;color:inherit}
 .s-text {text-decoration:none}
-.settings-nav{width:136px;flex:none;display:flex;flex-direction:column;gap:2px;position:sticky;top:0;align-self:flex-start}
-.settings-nav button{height:32px;padding:0 8px;text-align:left;color:var(--soft);font-size:13px}
-.settings-nav button:hover{background:var(--hover)} .settings-nav button[aria-current]{background:var(--sel);color:var(--ink)}
-.settings-pane{flex:1;min-width:0;max-width:720px;container:settings-pane / inline-size}
+/* settings: one fixed-size modal over the current screen; switching sections never resizes it, only the section scrolls */
+.set-dlg.astryx-dialog {width:min(920px,calc(100vw - 48px));height:min(720px,calc(100dvh - 48px));max-width:none;max-height:none;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--raised);color:var(--ink);box-shadow:0 16px 48px rgb(0 0 0/.22);overflow:hidden;font:14px/1.5 var(--sans)}
+.set-dlg > div {display:grid;grid-template-columns:184px minmax(0,1fr);height:100%;min-height:0}
+.set-dlg::backdrop {background:rgb(0 0 0/.32)}
+.set-side {background:var(--bg);border-right:1px solid var(--line);padding:12px 8px;display:flex;flex-direction:column;gap:2px;min-height:0}
+.set-side h1 {margin:2px 8px 10px;font-size:15px;font-weight:600}
+.set-nav {display:flex;flex-direction:column;gap:2px}
+.set-nav button {height:32px;padding:0 8px;text-align:left;color:var(--soft);font-size:13px;background:none;border:0;border-radius:6px;cursor:pointer}
+.set-nav button:hover {background:var(--hover)} .set-nav button[aria-current] {background:var(--sel);color:var(--ink)}
+.set-main {position:relative;min-width:0;min-height:0;overflow:auto;scrollbar-gutter:stable;padding:16px 24px 24px;container:settings-pane / inline-size}
+.set-dlg .ib {width:28px;min-width:28px;height:28px;min-height:28px}
+.set-dlg .ib.set-close {position:absolute;top:10px;right:10px;z-index:1}
+.set-pane {min-width:0;max-width:720px}
+.set-pane > .s-head:first-child, .set-pane > :first-child > .s-head:first-child {padding-right:32px}
+@media (max-width:759.98px) {
+  .set-dlg.astryx-dialog {width:100vw;height:100dvh;border-radius:0;border:0}
+  .set-dlg > div {grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
+  .set-side {flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line);padding:8px;padding-right:48px}
+  .set-side h1 {display:none}
+  .set-nav {flex-direction:row}
+  .set-nav button {white-space:nowrap;flex:none}
+  .set-dlg .ib.set-close {position:fixed;top:8px;right:8px}
+  .set-main {padding:12px 16px 24px}
+  .set-pane > .s-head:first-child, .set-pane > :first-child > .s-head:first-child {padding-right:0}
+}
 .s-head{display:flex;align-items:center;gap:8px;min-height:32px;margin-bottom:4px}
 .s-head h2{margin:0;font-size:15px;font-weight:600}
 .s-head small,.s-note{color:var(--muted);font-size:12px}
 .s-note{margin:0 0 12px}
 .s-end{margin-left:auto;display:flex;align-items:center;gap:2px}
-.s-text:hover{background:var(--hover)} .s-text:active{background:var(--press)}
+.s-text:hover{background:var(--hover)}
+.s-text.primary:hover{background:var(--accent);filter:brightness(1.08)} .s-text:active{background:var(--press)}
 .s-text{height:28px;padding:0 8px;display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--soft)}
 .s-text.primary{background:var(--accent);color:var(--on-accent)} .s-text.danger{color:var(--err)}
 .s-group{margin:0 0 20px}
-.s-group>h3{margin:12px 0 2px;font-size:12px;font-weight:600;color:var(--muted)}
+.s-group>h3{margin:12px 0 2px;font-size:12px;font-weight:600;color:var(--muted);display:flex;align-items:center;gap:8px;min-height:28px}
+.s-group>h3 small{font-weight:400;font-variant-numeric:tabular-nums}
+.s-muted{color:var(--muted)}
 
 /* rows: 32 high, nothing bordered, actions show on hover or focus */
 .s-row{display:flex;align-items:center;gap:8px;min-height:32px;border-bottom:1px solid var(--line);border-radius:0}
@@ -25,10 +47,6 @@
 .s-account{align-items:flex-start;padding:6px 0}
 .account-who{width:200px;flex:none;min-width:0} .account-who b{font-weight:600;font-size:13px;display:block} .account-who small{color:var(--muted);font-size:12px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .account-use{flex:1;min-width:0;display:grid;gap:4px;padding-top:2px}
-.quota-window{display:grid;grid-template-columns:44px minmax(72px,1fr) 60px 136px;align-items:center;gap:8px;font-size:12px;color:var(--soft);white-space:nowrap}
-.quota-bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden} .quota-bar i{display:block;height:100%;background:var(--accent-fg)}
-.quota-bar i.warn{background:var(--warn)} .quota-bar i.full{background:var(--err)}
-.quota-window b{font-weight:500;font-variant-numeric:tabular-nums} .quota-window time{color:var(--muted)}
 .account-state{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--soft)}
 
 
@@ -53,27 +71,18 @@
 .s-field {display:grid;gap:4px;margin:8px 0;font-size:12px;color:var(--muted)}
 .s-field input,.s-field textarea {height:32px;padding:0 8px;background:var(--raised);border:1px solid var(--line-strong);border-radius:6px;font-size:13px;color:var(--ink)}
 .s-field textarea {height:120px;padding:8px;font:12px var(--mono)}
-.s-seg {display:flex;gap:2px;margin:4px 0 8px}
-.s-seg button {height:28px;padding:0 10px;font-size:13px;color:var(--soft)}
+.s-seg {display:flex;flex-wrap:wrap;gap:2px;margin:4px 0 8px}
+.s-seg button {height:28px;padding:0 10px;font-size:13px;color:var(--soft);white-space:nowrap}
 .s-seg button:hover {background:var(--hover)}
 .s-seg button[aria-pressed=true] {background:var(--sel);color:var(--ink)}
 select.s-quiet {appearance:none;border:0;background:none;height:28px;padding:0 6px;border-radius:6px;font-size:13px;color:var(--soft);cursor:pointer}
 select.s-quiet:hover {background:var(--hover)}
-.frame .settings-pane .ib {width:28px;min-width:28px;height:28px;min-height:28px}
 .s-dialog.astryx-dialog {--astryx-dialog-padding-inline:0px;--astryx-dialog-padding-block-start:0px;--astryx-dialog-padding-block-end:0px}
-@media (max-width:759.98px){
-  .settings-body {flex-direction:column;gap:8px}
-  .settings-nav {flex-direction:row;width:100%;overflow-x:auto;background:var(--bg);z-index:1}
-  .settings-nav button {white-space:nowrap;flex:none}
-  .settings-pane {width:100%;flex:none}
-}
 @container settings-pane (width < 640px) {
   .s-account {display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:2px 8px;align-items:center}
   .account-who {width:auto;grid-row:1;grid-column:2}
   .s-account > .s-hide {grid-row:1;grid-column:3}
   .account-use {grid-row:2;grid-column:2 / -1;overflow-wrap:anywhere}
   .account-use:empty {display:none}
-  .quota-window {grid-template-columns:44px minmax(24px,1fr) auto auto;gap:6px}
-  .quota-window time {white-space:normal}
   .account-state {flex-wrap:wrap}
 }

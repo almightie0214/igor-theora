@@ -128,9 +128,14 @@ func WriteModelResponse(t *testing.T, w http.ResponseWriter, res codex.Response)
 		status = "completed"
 	}
 	u := res.Usage
+	// A fixture that marks what it knows leaves the rest unreported, like a provider that omits cache hits.
+	details := map[string]int{}
+	if u.Known.CachedInput || u.Known == (codex.UsageKnown{}) {
+		details["cached_tokens"] = u.CachedInput
+	}
 	send(map[string]any{"type": "response." + status, "response": map[string]any{
 		"error": map[string]string{"code": res.ErrorCode, "message": res.Error},
-		"usage": map[string]any{"input_tokens": u.Input, "output_tokens": u.Output, "input_tokens_details": map[string]int{"cached_tokens": u.CachedInput}},
+		"usage": map[string]any{"input_tokens": u.Input, "output_tokens": u.Output, "input_tokens_details": details},
 	}})
 }
 

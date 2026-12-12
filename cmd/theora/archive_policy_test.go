@@ -279,8 +279,9 @@ func TestConsoleArchiveExpiry(t *testing.T) {
 	var settings struct {
 		Days  int
 		Items []struct {
-			ID   string
-			Size int64
+			ID         string
+			Size       int64
+			ArchivedAt string `json:"archived_at"`
 		}
 	}
 	c.get("/api/archives", &settings)
@@ -288,8 +289,9 @@ func TestConsoleArchiveExpiry(t *testing.T) {
 		t.Fatalf("default archive settings: %+v", settings)
 	}
 	for _, item := range settings.Items {
-		if item.Size <= 0 {
-			t.Fatalf("empty archive size for %s", item.ID)
+		at, err := time.Parse(time.RFC3339Nano, item.ArchivedAt)
+		if item.Size <= 0 || err != nil || (item.ID == ids[0]) != (time.Since(at) > 7*24*time.Hour) {
+			t.Fatalf("archive %s: size %d, archived at %q", item.ID, item.Size, item.ArchivedAt)
 		}
 	}
 	checkArchivePacks(t, home, ids...)
@@ -312,7 +314,7 @@ func TestConsoleArchiveExpiry(t *testing.T) {
 	c.call("POST", "/api/archives/delete", map[string][]string{"ids": {ids[2]}}, 200)
 	checkArchivePacks(t, home, ids[3:]...)
 	checkPolicyList(t, c, "/api/tasks", map[string]bool{ids[3]: true, ids[4]: true})
-	c.call("POST", "/api/archives/delete", map[string]bool{"all": true}, 200)
+	c.call("POST", "/api/archives/delete", map[string][]string{"ids": ids[3:]}, 200)
 	checkArchivePacks(t, home)
 	checkPolicyList(t, c, "/api/tasks", nil)
 	// A stale command cannot create a fresh lock for a deleted item.

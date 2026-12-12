@@ -14,12 +14,13 @@ vi.mock('react-dom/client', async load => {
 // Use one recorded time for console entries in the sample project.
 export const stamp = '2026-12-01T12:00:00Z'
 // Supply the initial token totals of an unused Task.
-export const usage = {new_input: 0, cached_input: 0, output: 0, cache_percent: null, cache_unknown: 0}
+export const usage = {calls: 0, input: 0, new_input: 0, cached_input: 0, cache_write: 0, output: 0, cache_percent: null, cache_unknown: 0, cache_write_unknown: 0}
 const repo = '/orchard'
 // Supply the waiting Task shown in both the sidebar and the detail panel.
 export const task: Task = {id: 'T-12', title: 'Harvest report', repo, base: 'main', status: 'waiting', display_status: 'waiting',
   end_reason: '', round: 0, intervention_stage: null, usage, unread: 0, registered_at: stamp, started_at: null, ended_at: null, last_event_at: null, stop_reason: null}
 let replies: Map<string, unknown>
+let inflight = 0
 
 // Serve a conversation, its list entry beside other served conversations and its read receipt, and return its browser address.
 export function conversation(fields: Partial<View> = {}) {
@@ -45,10 +46,11 @@ export function taskDetails(fields: Partial<Detail> = {}) {
 let connection: ConsoleEvents | undefined
 // Deliver named SSE events only while the console has an active subscription.
 class ConsoleEvents extends EventTarget {
+  ready = false
   constructor() {
     super()
     connection = this
-    queueMicrotask(() => this.send('ready', 0))
+    queueMicrotask(() => {this.send('ready', 1); this.ready = true})
   }
   send(kind: string, data: unknown) {
     this.dispatchEvent(new MessageEvent(kind, {data: JSON.stringify(data), lastEventId: '1'}))
@@ -115,7 +117,8 @@ export async function open(path: string) {
   document.body.innerHTML = '<div id="root"></div>'
   vi.resetModules()
   await import('./main')
-  await element('nav [role="status"]', '연결됨')
+  // Ready once the event stream has replayed and the reads it started have answered and been drawn.
+  await vi.waitFor(() => expect(!!connection?.ready && inflight === 0 && !!document.querySelector('nav .quota-menu')).toBe(true), {timeout: 3000, interval: 5})
 }
 
 const browser = (window as unknown as {happyDOM: {setViewport(size: {width: number}): void}}).happyDOM
@@ -127,14 +130,18 @@ beforeEach(() => {
     ['/api/conversations/models', {models: [], default: null, problems: {}}], ['/api/conversations/next-mode', {mode: 'default'}], ['/api/permissions', {rules: []}],
   ])
   vi.stubGlobal('EventSource', ConsoleEvents)
+  inflight = 0
   ConsoleSocket.opened = []
   vi.stubGlobal('WebSocket', ConsoleSocket)
   vi.stubGlobal('fetch', async (path: string, options: RequestInit) => {
     const url = new URL(path, location.href)
     const key = replies.has(url.pathname + url.search) ? url.pathname + url.search : url.pathname
     const value = replies.get(key)
-    if (typeof value === 'function') return value(options)
-    return replies.has(key) ? Response.json(value) : Response.json({error: 'Missing fixture for ' + path}, {status: 404})
+    inflight++
+    try {
+      if (typeof value === 'function') return await value(options, url)
+      return replies.has(key) ? Response.json(value) : Response.json({error: 'Missing fixture for ' + path}, {status: 404})
+    } finally { queueMicrotask(() => {inflight--}) }
   })
 })
 afterEach(() => {

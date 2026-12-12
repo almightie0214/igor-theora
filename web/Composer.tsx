@@ -10,6 +10,11 @@ import { useRead } from './useRead'
 import type { PanelComment } from './Code'
 
 const accepted = ['image/png','image/jpeg','image/gif','image/webp']
+
+/** Marks a drag that starts in the console. Only files dragged in from outside attach: a picture dragged within the
+ * page (a thumbnail, the viewer) carries itself as a file, and dropping it here would attach a copy. */
+export const pageDragType = 'application/x-theora-page'
+const fromPage = (data: DataTransfer) => Array.from(data.types).includes(pageDragType)
 interface Attachment {mime: string; url: string; name: string}
 function attach(file: File): Promise<Attachment> {
   if (!accepted.includes(file.type)) throw new Error(file.name + ' · PNG/JPEG/GIF/WebP 이미지만 붙일 수 있습니다')
@@ -107,7 +112,8 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh,
   const sendLabel = working ? '바로 전달' : '보내기'
   const box = <>{!!view?.waiting.length && <div className="waiting" role="list" aria-label="전달 대기">
     {view.waiting.map(w => <div role="listitem" key={w.seq}><WaitingWord word={w} conversation={view.id} refresh={refresh} fail={setError}/></div>)}</div>}
-    <div className="cbox" onDragOver={e => e.preventDefault()} onDrop={e => {e.preventDefault(); if (!busy) void attachments(Array.from(e.dataTransfer.files))}}>
+    <div className="cbox" onDragOver={e => {e.preventDefault(); if (fromPage(e.dataTransfer)) e.dataTransfer.dropEffect = 'none'}}
+      onDrop={e => {e.preventDefault(); if (!busy && !fromPage(e.dataTransfer)) void attachments(Array.from(e.dataTransfer.files))}}>
     {!!comments.length && <div className="cchips">{comments.map((c,i) => <span className="cchip" key={i}>
       <button className="go" title={(c.quote.trim() ? c.quote.trim()+'\n' : '')+c.text} onClick={() => openComment(c)}><code>{commentLine(c)}</code><span>· {c.text}</span></button>
       <IconButton name="close" label="댓글 빼기" disabled={busy} onClick={() => setComments(list => list.filter((_,j) => j !== i))}/></span>)}</div>}

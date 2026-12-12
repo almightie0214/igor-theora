@@ -455,7 +455,12 @@ func TestConsolePieceActivityAcrossRounds(t *testing.T) {
 		),
 		"review": testdir.Turns(
 			testdir.CallReply("report", "findings", []session.Finding{{Number: 1, Location: "edition.txt", Observation: note, Expected: "날짜 포함"}}),
-			withUsage(testdir.NoFindings(), 45, 5, 0),
+			// The reviewer's provider does not report cache hits.
+			func() codex.Response {
+				res := withUsage(testdir.NoFindings(), 45, 5, 0)
+				res.Usage.Known = codex.UsageKnown{Input: true, Output: true}
+				return res
+			}(),
 			testdir.CallReply("report", "checks", []session.CauseCheck{{Number: 1, Closed: true, Reason: "날짜 확인"}}),
 			testdir.NoFindings(),
 		),
@@ -479,12 +484,12 @@ func TestConsolePieceActivityAcrossRounds(t *testing.T) {
 		t.Fatal(detail.Pieces)
 	}
 	checkPieceRoundUsage(t, detail.Pieces[0], "p1", "running", 80, 180)
-	checkPieceRoundUsage(t, detail.Pieces[1], "p2", "done", 40, 40)
+	checkPieceRoundUsage(t, detail.Pieces[1], "p2", "done", 40, 45)
 	out, err := childCLI(t, j.home, j.profile, "", "status", j.id).CombinedOutput()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"조각 p1  회차 1, 2  running", "조각 p2  회차 1, 2  done", "조각 2 · 도는 것 1", "회차 2  새 입력 40", "회차 1  새 입력 80", "회차 2  새 입력 180"} {
+	for _, want := range []string{"조각 p1  회차 1, 2  running", "조각 p2  회차 1, 2  done", "조각 2 · 도는 것 1", "회차 2  입력 45 · 출력 0 · 적중률 —", "회차 1  입력 100 · 출력 12 · 적중률 20%", "회차 2  입력 200 · 출력 12 · 적중률 10%", "파일 목록 작성  입력 90 · 출력 0 · 적중률 11% (모름 1건)"} {
 		if !strings.Contains(string(out), want) {
 			t.Fatalf("missing %q in status: %s", want, out)
 		}

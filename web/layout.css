@@ -12,7 +12,11 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 .frame.closed { grid-template-columns: var(--sw) minmax(0, 1fr) 0px }
 .frame.dragging { transition: none; cursor: col-resize; user-select: none }
 .side-wrap { grid-column: 1; grid-row: 1; min-height: 0; overflow: hidden }
-.side { width: 288px; max-width: 100%; height: 100% }
+.side { width: var(--side-w); max-width: 100%; height: 100% }
+/* the footer menu reaches past a narrow sidebar */
+.side-wrap:has(.menu-pop) { overflow: visible; position: relative; z-index: 6 }
+.side-grip { position: absolute; top: 0; bottom: 0; left: calc(var(--sw) - 4px); width: 8px; cursor: col-resize; z-index: 3; touch-action: none; outline: 0 }
+.side-grip:hover, .side-grip:focus-visible, .dragging .side-grip { background: linear-gradient(var(--accent-fg), var(--accent-fg)) center / 2px 100% no-repeat }
 .side-hidden .side-wrap { visibility: hidden }
 .frame > .main { grid-column: 2; grid-row: 1 }
 .frame > .panel { grid-column: 3; grid-row: 1 }
@@ -36,9 +40,6 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 }
 .find-item { display: flex; gap: 12px; justify-content: space-between; width: 100%; min-width: 0 }
 .find-item > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
-.sfoot { position: relative }
-.sfoot .status { cursor: default }
-.sfoot .status:hover { background: transparent }
 .proj .pick { min-width: 0; justify-content: flex-start }
 .pick select { min-width: 0; max-width: 100%; padding: 0 }
 .proj .pick select:hover { background: transparent }
@@ -78,3 +79,4 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important }
 }
+.login-required { display: grid; min-height: 100dvh; place-items: center; padding: 16px }

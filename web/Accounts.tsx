@@ -3,15 +3,7 @@ import { errorText, request, type Account, type AccountList, type AccountProvide
 import { AccountDialog, type AddStep } from './AccountDialog'
 import { Icon, IconButton } from './icons'
 import { OrderHandle, reordered, SettingsDialog } from './SettingsControls'
-
-function until(at:string | null,now:number) {
-  if (!at) return ''
-  const minutes = Math.ceil((Date.parse(at)-now)/60000)
-  if (minutes <= 0) return '지금'
-  if (minutes < 60) return minutes+'분 뒤'
-  const hours = Math.floor(minutes/60)
-  return hours >= 24 ? Math.floor(hours/24)+'일 '+hours%24+'시간 뒤' : hours+'시간 '+minutes%60+'분 뒤'
-}
+import { QuotaBars, useNow } from './Quota'
 
 function rejectionReason(raw:string) {
   try {
@@ -28,16 +20,7 @@ function AccountUsage({a,now,add}: {a:Account; now:number; add:()=>void}) {
   if (a.rejection) return <div className="account-state"><i className="dot err"/>
     {['거부됨',a.rejection.status,rejectionReason(a.rejection.reason)].filter(Boolean).join(' ')}<button className="s-text" onClick={add}>다시 로그인</button></div>
   if (a.kind !== 'subscription') return a.credits ? <div className="account-state">잔액 <b>{a.credits}</b></div> : null
-  return <>{a.windows?.map((w,i) => {
-    const used = w.remaining_percent == null ? null : Math.max(0,Math.min(100,100-w.remaining_percent))
-    const when = until(w.resets_at,now)
-    const reset = when && (used === 100 ? when+'까지 건너뜀' : when+' 초기화')
-    return <div className="quota-window" key={i} title={reset}><span>{w.label}</span>
-      {used !== null && <><span className="quota-bar" role="img" aria-label={w.label+' '+Math.round(used)+'% 사용'}><i className={used===100 ? 'full' : used>=70 ? 'warn' : ''}
-        style={{width:used+'%'}}/></span><b>{Math.round(used)}% 사용</b></>}
-      {reset && <time dateTime={w.resets_at || undefined}>{reset}</time>}
-    </div>
-  })}</>
+  return a.windows?.length ? <QuotaBars windows={a.windows} now={now}/> : null
 }
 
 function accountStep(p:AccountProvider,a:Account):AddStep {
@@ -52,8 +35,7 @@ export function Accounts({data,error,refresh,version}: {data?:AccountList; error
   const [failure,setFailure] = useState('')
   const [failures,setFailures] = useState<Record<string,string>>({})
   const [busy,setBusy] = useState(false)
-  const [now,setNow] = useState(Date.now)
-  useEffect(() => {const id = setInterval(() => setNow(Date.now()),60000); return () => clearInterval(id)},[])
+  const now = useNow()
   async function quotas() {
     setBusy(true); setFailure('')
     try {setFailures((await request<{errors:Record<string,string>}>('/api/accounts/refresh',{})).errors || {})}

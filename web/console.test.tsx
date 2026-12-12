@@ -2,6 +2,14 @@ import { expect, it, vi } from 'vitest'
 import type { Item, Pending } from './conversation'
 import { button, ConsoleSocket, conversation, element, moveDownAndBack, open, reply, sendEvent, setWidth, stamp, task, taskDetails, usage, visible } from './console_fixture'
 
+async function openSection(name: string) {
+  ;(await element('nav button.quota')).click()
+  ;(await element('[role="menu"] [role="menuitem"]', name)).click()
+  const current = await element('.set-dlg [aria-current="page"]', name)
+  // The section opened is where the keyboard starts.
+  await vi.waitFor(() => expect(document.activeElement).toBe(current))
+}
+
 it('모델 창에서 대상을 골라 추가하고 같은 모델을 쓰는 모든 역할의 컨텍스트를 지정한다', async () => {
   const base = {provider:'codex', model:'orchard', effort:'low'}
   const target = {provider:'codex', model:'spring', effort:'high', service_tier:'priority'}
@@ -24,8 +32,8 @@ it('모델 창에서 대상을 골라 추가하고 같은 모델을 쓰는 모�
   const catalogs = vi.fn((req: RequestInit) => JSON.parse(String(req.body)).provider === 'typesafe' ? pendingJudge : Response.json({models}))
   reply('/api/models/refresh', catalogs)
   await open('/settings/models')
-  await element('main', '새 대화의 기본값')
-  expect(document.querySelector('main input, main form, main datalist, button[aria-label="대화 모델 추가"]')).toBeNull()
+  await element('.set-dlg', '새 대화의 기본값')
+  expect(document.querySelector('.set-dlg input, .set-dlg form, .set-dlg datalist, button[aria-label="대화 모델 추가"]')).toBeNull()
   expect(document.querySelector('[aria-label="구현자 1번째 서비스 등급"]')).toBeNull()
   ;(await button('구현자 모델 추가')).click()
   const existing = await element('[role="option"]','orchard') as HTMLButtonElement
@@ -48,7 +56,7 @@ it('모델 창에서 대상을 골라 추가하고 같은 모델을 쓰는 모�
   await vi.waitFor(() => expect(writes[1]).toEqual({
     assistant:[assigned], implementer:[assigned,target], reviewer:[assigned,...reviewers.slice(1)], orchestrator:[assigned], reader:[], judge:[],
   }))
-  await element('main [title*="904,000"]','904k')
+  await element('.set-dlg [title*="904,000"]','904k')
   ;(await button('orchard 컨텍스트 크기 지정')).click()
   ;(await button('provider 값으로')).click()
   await vi.waitFor(() => expect(writes[2]).toEqual(writes[0]))
@@ -67,7 +75,7 @@ it('모델 창에서 대상을 골라 추가하고 같은 모델을 쓰는 모�
   await vi.waitFor(() => expect(writes.at(-1)?.judge).toEqual([{provider:'typesafe',model:'jev-latest',effort:''}]))
 })
 
-it('계정 구역에서 쓴 비율을 보고 순서를 바꾼 뒤 API 키를 등록한다', async () => {
+it('좌하단 메뉴에서 남은 비율을 보고 계정 구역을 열어 순서를 바꾸고 API 키를 등록한 뒤 Esc로 닫는다', async () => {
   const providers = [{id:'codex',name:'Codex',login:true,key:true},{id:'google',name:'Google (Gemini decision)',judge_only:true,key:true}]
   const rows = [{provider:'codex',account:'codex',logged_in:true,kind:'subscription',windows:[
     {label:'5시간',remaining_percent:29,resets_at:null},{label:'주간',remaining_percent:null,resets_at:null}]},
@@ -87,10 +95,17 @@ it('계정 구역에서 쓴 비율을 보고 순서를 바꾼 뒤 API 키를 등
   const quotas = vi.fn(() => Response.json({errors:{}}))
   reply('/api/accounts/refresh',quotas)
   await open('/')
-  ;(await element('button.quota-link')).click()
-  await element('main [role="img"][aria-label="5시간 71% 사용"]')
+  const quota = await element('nav button.quota','codex 29% 남음')
+  quota.click()
+  await element('[role="menu"] [role="img"][aria-label="5시간 29% 남음"]')
+  expect(document.querySelectorAll('[role="menu"] .qbar')).toHaveLength(1)
+  expect(location.pathname).toBe('/')
+  ;(await element('[role="menu"] [role="menuitem"]','계정')).click()
+  await element('.set-dlg [role="img"][aria-label="5시간 29% 남음"]')
   expect(location.pathname).toBe('/settings/accounts')
-  expect(document.querySelectorAll('.quota-bar')).toHaveLength(1)
+  expect(document.querySelector('[role="menu"]')).toBeNull()
+  expect(document.querySelector('.set-dlg [aria-current="page"]')?.textContent).toBe('계정')
+  expect(document.querySelectorAll('.set-dlg .qbar i')).toHaveLength(1)
   moveDownAndBack(await button('codex 순서 변경'),row => row.querySelector('.account-who b')!.textContent!)
   await vi.waitFor(() => expect(order).toHaveBeenCalledTimes(4))
   expect(order.mock.calls.map(([req]) => JSON.parse(String(req.body)).accounts.indexOf('codex'))).toEqual([1,2,1,0])
@@ -105,8 +120,13 @@ it('계정 구역에서 쓴 비율을 보고 순서를 바꾼 뒤 API 키를 등
   await vi.waitFor(() => expect(quotas).toHaveBeenCalledTimes(1))
   expect(registered).toHaveBeenCalledWith({provider:'google',key:'fixture-secret'})
   expect(input.value).toBe('')
-  expect(document.querySelector('dialog')).toBeNull()
+  expect(document.querySelector('.s-dialog')).toBeNull()
   expect(document.body.textContent).not.toContain('fixture-secret')
+  const settings = document.querySelector('.set-dlg')!
+  settings.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))
+  await vi.waitFor(() => expect(document.querySelector('.set-dlg')).toBeNull())
+  expect(location.pathname).toBe('/')
+  expect(document.activeElement).toBe(quota)
 })
 
 it('읽을 수 없는 인증 파일의 경로를 보고 해당 계정을 제거한다', async () => {
@@ -115,12 +135,19 @@ it('읽을 수 없는 인증 파일의 경로를 보고 해당 계정을 제거�
   reply('/api/accounts',{providers:[{id:'codex',name:'Codex'}],
     accounts:[{provider:'codex',account:'codex-2',logged_in:false,auth_error:'인증 파일을 읽을 수 없습니다 ('+path+')'}]})
   reply('/api/accounts/codex-2',remove)
+  await open(conversation())
+  // An address of a section that does not exist is not a screen, so settings still open over the conversation.
+  await open('/settings/look')
   await open('/settings/accounts')
-  const row = await element('main .s-account',path)
+  const row = await element('.set-dlg .s-account',path)
+  expect(document.querySelector('main h1')?.textContent).toBe('Spring planting')
   expect(row.textContent).not.toMatch(/API 키|계정 없음/)
   ;(await button('codex-2 제거')).click()
   ;(await element('dialog footer button.danger')).click()
-  await vi.waitFor(() => expect(remove).toHaveBeenCalledWith(expect.objectContaining({method:'DELETE'})))
+  await vi.waitFor(() => expect(remove).toHaveBeenCalledWith(expect.objectContaining({method:'DELETE'}), expect.any(URL)))
+  ;(await button('설정 닫기')).click()
+  await vi.waitFor(() => expect(document.querySelector('.set-dlg')).toBeNull())
+  expect(location.pathname).toBe('/c/spring')
 })
 
 it('구독 창에서 코드를 보고 로그인 완료 사건이 오면 등록된 계정으로 돌아간다', async () => {
@@ -134,21 +161,24 @@ it('구독 창에서 코드를 보고 로그인 완료 사건이 오면 등록�
   reply('/api/accounts/login',start)
   await open('/settings/accounts')
   for (const finish of [false,true]) {
-    ;(await button('계정 추가')).click()
+    const add = await button('계정 추가')
+    // The button waits for the providers to be read.
+    await vi.waitFor(() => expect(add.disabled).toBe(false))
+    add.click()
     if (!finish) expect((await element('dialog .provider-choice',reason)).textContent).toContain('xAI')
     ;(await button('xAI 구독 로그인')).click()
     await element('dialog code','TEST-CODE')
-    expect(document.querySelector('dialog')?.textContent).not.toContain(reason)
+    expect(document.querySelector('.s-dialog')?.textContent).not.toContain(reason)
     expect((await element('dialog a','로그인 페이지 열기')).getAttribute('href')).toBe(login.url)
     if (finish) {
       complete = true; active = false
       sendEvent('settings',{})
-      await element('main','tester@example.invalid')
+      await element('.set-dlg .s-account','tester@example.invalid')
     } else {
       ;(await button('취소')).click()
       await vi.waitFor(() => expect(start.mock.calls.map(([req]) => req.method)).toEqual(['POST','DELETE']))
     }
-    await vi.waitFor(() => expect(document.querySelector('dialog')).toBeNull())
+    await vi.waitFor(() => expect(document.querySelector('.s-dialog')).toBeNull())
   }
   expect(start.mock.calls.map(([req]) => req.method)).toEqual(['POST','DELETE','POST'])
 })
@@ -176,18 +206,14 @@ it('behavior K4: the inbox offers all, intervention, landing, stop and unread fi
 
 it('behavior 79: the selected theme is visible when the console reopens', async () => {
   await open('/')
-  ;(await button('설정')).click()
-  await element('[aria-label="설정 구역"]')
-  expect(location.pathname).toBe('/settings/accounts')
-  ;(await button('화면')).click()
-  expect(location.pathname).toBe('/settings/look')
+  await openSection('일반')
+  expect(location.pathname).toBe('/settings/general')
   ;(await button('다크')).click()
   await element('html.dark')
   await open('/')
   expect(document.documentElement.classList.contains('dark')).toBe(true)
-  ;(await button('설정')).click()
+  await openSection('일반')
   expect((await button('다크')).getAttribute('aria-pressed')).toBe('true')
-  expect(location.pathname).toBe('/settings/look')
 })
 
 it('behavior 81: finding an earlier conversation opens the matching conversation', async () => {
@@ -258,6 +284,12 @@ it('대화 말풍선과 Task 기록에서 같은 원문의 이미지를 열고 �
     viewer.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}))
     await element('dialog img[alt="'+alt+'"]')
   }
+  // A sideways swipe turns the picture, and the click that ends it leaves the viewer open.
+  const picture = viewer.querySelector('img')!
+  for (const [type, x] of [['pointerdown',300],['pointerup',150]] as const) picture.dispatchEvent(new PointerEvent(type,{clientX:x,clientY:400,bubbles:true}))
+  picture.click()
+  await element('dialog img[alt="붙인 이미지 1"]')
+  expect(viewer.isConnected).toBe(true)
   viewer.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))
   await vi.waitFor(() => expect(viewer.isConnected).toBe(false))
   ;(await element('[role="tab"]','기록')).click()
@@ -291,6 +323,29 @@ it('작업 중 붙인 이미지를 확인하고 하나를 빼고 나머지를 �
   ;(await button('표지.png 빼기')).click()
   await vi.waitFor(() => expect(document.querySelector('img[alt="표지.png"]')).toBeNull())
   expect(document.querySelector('dialog')).toBeNull()
+  // A picture dragged within the page is not attached again; a file dragged in from outside is,
+  // even after a drag within the page whose source was drawn again and never ended.
+  const carrying = (name: string) => {
+    const carried = new DataTransfer()
+    carried.items.add(new File([name], name, {type: 'image/png'}))
+    return carried
+  }
+  const drag = (target: Element, type: string, carried: DataTransfer) => {
+    const event = new Event(type, {bubbles: true, cancelable: true})
+    Object.defineProperty(event, 'dataTransfer', {value: carried})
+    target.dispatchEvent(event)
+  }
+  const box = await element('.cbox')
+  const shown = () => Array.from(box.querySelectorAll('.thumbs img'), img => img.getAttribute('alt'))
+  const inPage = carrying('지도.png')
+  drag(await element('.cbox img[alt="지도.png"]'), 'dragstart', inPage)
+  drag(box.querySelector('textarea')!, 'drop', inPage)
+  expect(shown()).toEqual(['지도.png'])
+  drag(box.querySelector('textarea')!, 'drop', carrying('바깥.png'))
+  await element('.cbox img[alt="바깥.png"]')
+  expect(shown()).toEqual(['지도.png', '바깥.png'])
+  ;(await button('바깥.png 빼기')).click()
+  await vi.waitFor(() => expect(shown()).toEqual(['지도.png']))
   ;(await element('button img[alt="지도.png"]')).closest('button')!.click()
   const single = await element('dialog[aria-label="이미지 보기"]')
   expect(single.querySelectorAll('button')).toHaveLength(1)
@@ -809,7 +864,7 @@ it('behavior 87: opening and reopening a piece URL selects that piece and its re
   const path = taskDetails({summary: {...task, round: 2, status: 'running', display_status: 'running'},
     rounds: [{...round, number: 1, ended_at: stamp}, {...round, number: 2}],
     pieces: [{id: 'labels', description: 'Garden labels', usage, rounds: [1, 2],
-    usage_by_round: {1: {...usage, new_input: 80}, 2: {...usage, new_input: 180}}, acceptance: false, status: 'running',
+    usage_by_round: {1: {...usage, input: 80}, 2: {...usage, input: 180}}, acceptance: false, status: 'running',
     start_snapshot: null, end_snapshot: null, report: null, commands: null, started_at: stamp, ended_at: stamp,
     context_usage: null, last_command: null}]})
   const address = path + '/piece/labels/changes'
@@ -824,7 +879,8 @@ it('behavior 87: opening and reopening a piece URL selects that piece and its re
   }
   await open(path)
   await element('.active-round summary', '조각 1 · 도는 것 1')
-  await element('.active-round .piece-context', '180')
+  // The token figures read as input with cache, output and hit rate, with the parts of input in the title.
+  expect((await element('.active-round .piece-context .token-usage', '180')).title).toContain('입력 180 · 새 입력 0 · 캐시 적중 0 · 캐시 쓰기 0')
   ;(await element('.round:not(.active-round) summary', '회차 1')).click()
   const prior = await element('.round:not(.active-round) .piece-row', '다음 회차로 이어짐')
   expect(prior.querySelector('.piece-context')?.textContent).toContain('80')
@@ -972,10 +1028,10 @@ it('대화와 Task를 바로 보관하고 세션이나 Task가 실행 중이면 
   expect(document.querySelector('[aria-label="Task 보관"]')).toBeNull()
 })
 
-it('설정에서 보관본을 골라 지우거나 모두 지우기 전에 확인한다', async () => {
+it('일반에서 보관본과 지울 날을 보고, 골라 지우거나 모두 골라 지우기 전에 확인한다', async () => {
   const items = [task.id, 'spring'].map((id, index) => ({
     id, kind: index ? 'conversation' : 'task', title: index ? 'Spring planting' : task.title,
-    project: task.repo, size: 512, archived_at: stamp,
+    project: task.repo, size: 512, archived_at: '2026-12-01T03:00:00.000000000Z',
   }))
   let stored = items
   let days = 0
@@ -990,34 +1046,74 @@ it('설정에서 보관본을 골라 지우거나 모두 지우기 전에 확인
   reply('/api/archives/delete', (options: RequestInit) => {
     const body = JSON.parse(String(options.body))
     deletes.push(body)
-    stored = body.all ? [] : stored.filter(row => !body.ids.includes(row.id))
+    stored = stored.filter(row => !body.ids.includes(row.id))
     return Response.json({ok: true})
   })
   await open('/')
-  ;(await button('설정')).click()
-  ;(await button('보관 정리')).click()
-  await element('main', '2건 · 1KB')
-  ;(await button('골라 지우기')).click()
-  ;(await element('dialog label', task.title)).click()
-  ;(await button('선택한 1건 지우기')).click()
-  expect(deletes).toEqual([{ids: [task.id]}])
-  await element('main', '1건 · 512B')
-  expect(document.querySelector('nav')?.textContent).not.toContain(task.title)
-  ;(await button('모두 지우기')).click()
-  ;(await button('취소')).click()
-  expect(deletes).toHaveLength(1)
-  ;(await button('모두 지우기')).click()
-  ;(await button('1건 모두 지우기')).click()
-  await vi.waitFor(() => expect(document.querySelector('main')?.textContent).not.toContain('모두 지우기'))
-  expect(deletes).toEqual([{ids: [task.id]}, {all: true}])
-  expect(document.querySelector('nav')?.textContent).not.toContain('Spring planting')
+  await openSection('일반')
+  await element('#archives-heading', '2건')
+  expect(document.querySelector('.archive-all')?.textContent).toContain('1KB')
+  expect(document.querySelector('.set-dlg')?.textContent).not.toContain('지움')
   const toggle = await element('input[aria-label="자동 정리"]') as HTMLInputElement
-  expect(toggle.checked).toBe(false)
   toggle.click()
   ;(await button('저장')).click()
   await vi.waitFor(() => expect(days).toBe(30))
-  await open('/settings/archives')
+  await element('.archive-row', '12월 31일 지움')
+  ;(await element('.archive-row', task.title)).querySelector('input')!.click()
+  ;(await button('선택한 1건 지우기')).click()
+  ;(await button('취소')).click()
+  expect(deletes).toHaveLength(0)
+  ;(await button('선택한 1건 지우기')).click()
+  await element('[role="alertdialog"], dialog', '되살릴 수 없습니다')
+  ;(await button('지우기')).click()
+  await vi.waitFor(() => expect(deletes).toEqual([{ids: [task.id]}]))
+  await element('#archives-heading', '1건')
+  await vi.waitFor(() => expect(document.querySelector('nav')?.textContent).not.toContain(task.title))
+  expect(document.querySelector('#archives-heading')?.textContent).not.toContain('선택한')
+  ;(await element('input[aria-label="보관본 모두 고르기"]')).click()
+  ;(await button('선택한 1건 지우기')).click()
+  ;(await button('지우기')).click()
+  await vi.waitFor(() => expect(deletes).toEqual([{ids: [task.id]}, {ids: ['spring']}]))
+  await vi.waitFor(() => expect(document.querySelector('.archive-row')).toBeNull())
+  await vi.waitFor(() => expect(document.querySelector('nav')?.textContent).not.toContain('Spring planting'))
+  await open('/settings/general')
   expect((await element('input[aria-label="보관 일수"]') as HTMLInputElement).value).toBe('30')
+})
+
+it('사용량을 기준마다 묶어 보고, 캐시 적중·쓰기를 보고하지 않은 호출은 모름으로 보인다', async () => {
+  const totals = (input: number, hit: number, write: number, out: number, unknown = 0, calls = 1, hitUnknown = 0) =>
+    ({...usage, calls, input, new_input: input - hit - write, cached_input: hit, cache_write: write, output: out,
+      cache_percent: input ? hit / input * 100 : null, cache_write_unknown: unknown, cache_unknown: hitUnknown})
+  const claude = totals(1000, 600, 100, 40), codex = totals(2000, 1500, 0, 80, 1)
+  const jev = {...totals(500, 0, 0, 10, 1, 1, 1), cache_percent: null}
+  const asked: URLSearchParams[] = []
+  reply('/api/accounts', {providers:[{id:'claude',name:'Claude'},{id:'codex',name:'Codex'}],
+    accounts:[{provider:'claude',account:'claude-6',logged_in:true,kind:'subscription'},{provider:'codex',account:'codex',logged_in:true,kind:'key'}]})
+  reply('/api/usage', (_: RequestInit, url: URL) => {
+    const by = url.searchParams.get('by')
+    asked.push(url.searchParams)
+    return Response.json({total: {...totals(3500, 2100, 100, 130, 2, 3, 1), cache_percent: 70}, rows: [
+      {key: by === 'account' ? 'codex' : 'gpt', provider: 'codex', usage: codex},
+      {key: by === 'account' ? 'claude-6' : 'opus', provider: 'claude', usage: claude},
+      {key: by === 'account' ? 'typesafe' : 'jev', provider: 'typesafe', usage: jev}]})
+  })
+  await open('/settings/usage')
+  const table = await element('.set-dlg table', 'gpt')
+  expect(table.querySelector('th')?.textContent).toBe('모델')
+  expect(Array.from(table.querySelectorAll('tr.total td'), td => td.textContent)).toEqual(['합계', '3.5k', '1.3k', '2.1k+', '100+', '130', '70%'])
+  const rows = Array.from(table.querySelectorAll('tbody tr:not(.total)'), row => Array.from(row.querySelectorAll('td'), td => td.textContent))
+  expect(rows[0]).toEqual(['gptCodex', '2k', '500', '1.5k', '—', '80', '75%'])
+  expect(rows[1]).toEqual(['opusClaude', '1k', '300', '600', '100', '40', '60%'])
+  expect(rows[2]).toEqual(['jevtypesafe', '500', '500', '—', '—', '10', '—'])
+  expect(document.querySelector('.usage-tiles')?.textContent).toContain('70%2.1k+')
+  ;(await element('[aria-label="묶는 기준"] button', '계정')).click()
+  await element('.set-dlg table', 'claude-6')
+  expect(document.querySelector('.set-dlg table th')?.textContent).toBe('계정')
+  expect(document.querySelector('.set-dlg tbody tr:nth-child(2)')?.textContent).toContain('codexCodex · API 키')
+  expect(document.querySelector('.set-dlg tbody tr:nth-child(3)')?.textContent).toContain('claude-6Claude · 구독')
+  expect(document.querySelector('.set-dlg table a')).toBeNull()
+  expect([...new Set(asked.map(q => q.get('by')))]).toEqual(['model', 'account'])
+  expect(asked.every(q => q.get('since'))).toBe(true)
 })
 
 it('Behavior D2: choosing options and writing an answer posts the card, then its answer event folds it to one line', async () => {
@@ -1238,16 +1334,38 @@ it('Behavior F9: the MCP card allows one call and permission settings explain re
   const card = await element('section[aria-labelledby]', 'desk/lookup')
   expect(card.textContent).toContain('이번만 허용')
   expect(card.textContent).not.toContain('규칙으로 허용')
-  reply('/api/permissions', {rules:[], invalid:[
-    {entry:1,raw:{action:'mcp',target:'desk',effect:'allow'},reason:'MCP는 거부 규칙만 저장할 수 있습니다'},
-    {entry:2,raw:{action:'write',target:'**',effect:'allow'},reason:'쓰기 허용은 저장할 수 없습니다'},
-  ]})
-  ;(await button('설정')).click()
-  ;(await button('권한')).click()
+  const rules: unknown[] = [], saved: unknown[] = []
+  reply('/api/permissions', (req: RequestInit) => {
+    if (req.method === 'POST') { saved.push(JSON.parse(String(req.body))); rules.push(saved.at(-1)) }
+    return Response.json({rules, invalid:[
+      {entry:1,raw:{action:'mcp',target:'desk',effect:'allow'},reason:'MCP는 거부 규칙만 저장할 수 있습니다'},
+      {entry:2,raw:{action:'write',target:'**',effect:'allow'},reason:'쓰기 허용은 저장할 수 없습니다'},
+    ]})
+  })
+  await openSection('권한')
   await element('li','MCP는 거부 규칙만')
   await element('li','쓰기 허용은')
-  const action = document.querySelector<HTMLSelectElement>('select[aria-label="동작"]')!
-  expect(Array.from(action.options, row => row.value)).not.toContain('shell')
-  action.value='mcp'; action.dispatchEvent(new Event('change',{bubbles:true}))
-  await vi.waitFor(() => expect(Array.from(document.querySelectorAll<HTMLOptionElement>('select[aria-label="결과"] option'), row => row.value)).toEqual(['deny']))
+  expect(document.querySelector('.set-dlg form, .set-dlg input')).toBeNull()
+  const add = await button('규칙 추가')
+  add.focus()
+  add.click()
+  const dialog = await element('.s-dialog','규칙 추가')
+  await vi.waitFor(() => expect(document.activeElement).toBe(dialog.querySelector('input')))
+  const choices = (group: string) => Array.from(dialog.querySelectorAll(`[aria-label="${group}"] button`), b => b.textContent)
+  expect(choices('동작')).toEqual(['파일 읽기','파일 쓰기','웹','MCP','Theora'])
+  const pick = (group: string, name: string) => Array.from(dialog.querySelectorAll<HTMLButtonElement>(`[aria-label="${group}"] button`)).find(b => b.textContent === name)!.click()
+  pick('동작', 'MCP')
+  await vi.waitFor(() => expect(choices('결과')).toEqual(['거부']))
+  pick('동작', '웹')
+  await vi.waitFor(() => expect(choices('결과')).toEqual(['허용','묻기','거부']))
+  pick('결과', '허용')
+  const target = dialog.querySelector('input')!
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(target, ' github.com ')
+  target.dispatchEvent(new Event('input', {bubbles: true}))
+  ;(await button('추가')).click()
+  await vi.waitFor(() => expect(saved).toEqual([{action:'web', target:'github.com', effect:'allow', project:''}]))
+  await vi.waitFor(() => expect(document.querySelector('.s-dialog')).toBeNull())
+  await vi.waitFor(() => expect(document.activeElement).toBe(add))
+  const row = await element('.set-dlg section[aria-label="사용자 규칙"] tr','github.com')
+  expect(row.textContent).toContain('허용')
 })

@@ -1,74 +1,103 @@
-import { Fragment, useEffect, useState } from 'react'
-import { conversationPath, roleName, taskPath, type UsageTotals } from './api'
-import { IconButton } from './icons'
+import { useState } from 'react'
+import { roleName, type Account, type AccountProvider, type UsageTotals } from './api'
+import { useNow } from './Quota'
+import { compact } from './detail'
+import { hitRate, reported } from './TokenUsage'
 import { useRead } from './useRead'
-import { hasTokens, TokenUsage } from './TokenUsage'
 import './settings.css'
 
-type Detail = {usage: UsageTotals; role: string; provider: string; model: string; account: string}
-type Row = {usage: UsageTotals; kind: 'task' | 'conversation'; id: string; title: string; repo: string; last_at: string; details: Detail[]}
+type Row = {key: string; provider?: string; kind?: 'task' | 'conversation'; title?: string; repo?: string; usage: UsageTotals}
 type Report = {rows: Row[]; total: UsageTotals}
-const date = new Intl.DateTimeFormat('ko-KR',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
 
-function UsageRows({report,project,navigate}: {report: Report; project: string; navigate: (path: string) => void}) {
-  const [expanded,setExpanded] = useState('')
-  const rows = report.rows.filter(row => hasTokens(row.usage))
-  return <>
-    <TokenUsage usage={report.total} showHits/>
-    {!!rows.length &&
-      <table className="usage-table" aria-label="Task·대화별 토큰"><thead><tr>
-        <th scope="col" aria-label="이름"/>{!project && <th scope="col" aria-label="프로젝트"/>}
-        <th scope="col" aria-label="새 입력 · 출력 · 캐시 적중 입력 · 적중률"/><th scope="col" aria-label="마지막"/>
-      </tr></thead><tbody>{rows.map(r => {
-        const key = r.kind+'-'+r.id
-        const open = expanded === key
-        const path = r.kind === 'task' ? taskPath(r.id) : conversationPath(r.id)
-        const title = r.kind === 'task' ? [r.id,r.title].filter(Boolean).join(' ') : r.title || r.id
-        return <Fragment key={key}><tr className="usage-row">
-          <td className="usage-name"><div><IconButton label={title+' 세부 사용량 '+(open ? '접기' : '펼치기')} name={open ? 'down' : 'chev'}
-            aria-expanded={open} onClick={() => setExpanded(open ? '' : key)}/>
-            <a href={path} title={title} onClick={e => {
-              if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) { e.preventDefault(); navigate(path) }
-            }}>{title}</a></div></td>
-          {!project && <td className="usage-project" title={r.repo}>{r.repo.split(/[\\/]/).pop()}</td>}
-          <td><TokenUsage usage={r.usage} showHits/></td>
-          <td className="usage-time"><time dateTime={r.last_at} title={r.last_at}>{date.format(new Date(r.last_at))}</time></td>
-        </tr>{open && <tr className="usage-detail"><td colSpan={project ? 3 : 4}>
-          <ul aria-label={title+' 세부 사용량'}>{r.details.filter(d => hasTokens(d.usage)).map(d => <li key={JSON.stringify([d.role,d.provider,d.model,d.account])}>
-            <span>{[roleName(d.role),d.provider,d.model,d.account].filter(Boolean).join(' · ')}</span>
-            <TokenUsage usage={d.usage} showHits/>
-          </li>)}</ul>
-        </td></tr>}</Fragment>
-      })}</tbody></table>}
-  </>
+const groupings = {provider: '프로바이더', model: '모델', account: '계정', role: '역할', owner: '대화·Task', date: '날짜'} as const
+type Grouping = keyof typeof groupings
+const periods = [['오늘', 1], ['7일', 7], ['30일', 30], ['전체', 0]] as const
+const day = new Intl.DateTimeFormat('ko-KR', {month: 'long', day: 'numeric'})
+const kinds: Record<string, string> = {subscription: '구독', key: 'API 키', service_account: '서비스 계정'}
+
+function Count({n}: {n: number}) {
+  return <span title={n.toLocaleString()}>{compact(n)}</span>
 }
 
-export function Usage({project, version, navigate}: {
-  project: string; version: number; navigate: (path: string) => void
-}) {
-  const [days,setDays] = useState(7)
-  const [now,setNow] = useState(Date.now)
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()),60000)
-    return () => clearInterval(timer)
-  },[])
-  const query = new URLSearchParams()
-  if (project) query.set('project',project)
+function Reported({n, unknown, calls}: {n: number; unknown: number; calls: number}) {
+  const r = reported(n, unknown, calls)
+  return <td className={unknown ? 'unk' : undefined} title={r.title}>{r.text}</td>
+}
+
+/** Cache hits, cache writes and hit rate of a row; calls that did not report them are not counted as 0. */
+function Cache({u}: {u: UsageTotals}) {
+  return <><Reported n={u.cached_input} unknown={u.cache_unknown} calls={u.calls}/>
+    <Reported n={u.cache_write} unknown={u.cache_write_unknown} calls={u.calls}/></>
+}
+
+function Rate({u}: {u: UsageTotals}) {
+  return <td title={u.cache_unknown && u.cache_percent !== null ? '캐시 적중을 보고한 ' + (u.calls - u.cache_unknown).toLocaleString() + '건으로 셈' : undefined}>{hitRate(u)}</td>
+}
+
+/** Tokens of the chosen project and period, summed under one grouping. */
+export function Usage({project, version, providers, accounts}: {project: string; version: number; providers: AccountProvider[]; accounts: Account[]}) {
+  const [days, setDays] = useState(7)
+  const [by, setBy] = useState<Grouping>('model')
+  const now = useNow()
+  const query = new URLSearchParams({by})
+  if (project) query.set('project', project)
   if (days) {
     const since = new Date(now)
-    since.setHours(0,0,0,0)
-    since.setDate(since.getDate()-days+1)
-    query.set('since',since.toISOString())
+    since.setHours(0, 0, 0, 0)
+    since.setDate(since.getDate() - days + 1)
+    query.set('since', since.toISOString())
   }
-  const result = useRead<Report>('/api/usage?'+query,version)
-  return <div className="col settings-page usage-page">
-    <section aria-labelledby="tokens-heading"><div className="settings-heading"><h2 id="tokens-heading">토큰</h2>
-      <select className="settings-end" aria-label="사용량 기간" value={days} onChange={e => setDays(Number(e.target.value))}>
-        <option value={1}>오늘</option><option value={7}>7일</option><option value={30}>30일</option><option value={0}>전체</option>
-      </select></div>
-      {result?.error && <p className="banner err" role="alert">{result.error}</p>}
-      {result?.data ? <UsageRows report={result.data} project={project} navigate={navigate}/> :
-        !result?.error && <p role="status">사용량을 읽는 중…</p>}
-    </section>
-  </div>
+  const result = useRead<Report>('/api/usage?' + query, version)
+  const report = result?.data
+  const providerName = (id = '') => providers.find(p => p.id === id)?.name || id
+  const today = new Date(now).toLocaleDateString('sv')
+  function name(r: Row): [string, string] {
+    switch (by) {
+      case 'provider': return [providerName(r.key), '']
+      case 'model': return [r.key, providerName(r.provider)]
+      case 'account': {
+        const kind = accounts.find(a => a.account === r.key && a.provider === r.provider)?.kind
+        return [r.key, [providerName(r.provider), kind && kinds[kind]].filter(Boolean).join(' · ')]
+      }
+      case 'role': return [roleName(r.key), '']
+      case 'owner': return [r.kind === 'task' ? [r.key, r.title].filter(Boolean).join(' ') : r.title || r.key, project ? '' : (r.repo || '').split(/[\\/]/).pop() || '']
+      case 'date': return [day.format(new Date(r.key + 'T00:00')), r.key === today ? '오늘' : '']
+    }
+  }
+  const total = report?.total
+  return <>
+    <div className="s-head"><h2>사용량</h2><div className="s-end">
+      <select className="s-quiet" aria-label="기간" value={days} onChange={e => setDays(Number(e.target.value))}>
+        {periods.map(([label, value]) => <option key={value} value={value}>{label}</option>)}
+      </select></div></div>
+    {result?.error && <p className="banner err" role="alert">{result.error}</p>}
+    {total && <div className="usage-tiles">
+      <div><small>입력 (캐시 포함)</small><b><Count n={total.input}/></b></div>
+      <div><small>출력</small><b><Count n={total.output}/></b></div>
+      <div><small>캐시 적중률</small><b>{hitRate(total)}</b><span title={reported(total.cached_input, total.cache_unknown, total.calls).title}>{reported(total.cached_input, total.cache_unknown, total.calls).text}</span></div>
+      <div><small>새 입력 (캐시 제외)</small><b><Count n={total.new_input}/></b></div>
+    </div>}
+    <div className="s-head"><div className="s-seg" role="group" aria-label="묶는 기준">{Object.entries(groupings).map(([id, label]) =>
+      <button key={id} aria-pressed={by === id} onClick={() => setBy(id as Grouping)}>{label}</button>)}</div></div>
+    {report && total && <div className="usage-scroll"><table className="usage-table" aria-label={groupings[by] + '별 사용량'}><thead><tr>
+      <th scope="col">{groupings[by]}</th>
+      <th scope="col"><abbr title="새 입력 + 캐시 적중 + 캐시 쓰기">입력</abbr></th>
+      <th scope="col"><abbr title="캐시를 쓰지 않은 입력">새 입력</abbr></th>
+      <th scope="col"><abbr title="캐시에서 읽은 입력 (보고하지 않는 호출은 —)">캐시 적중</abbr></th>
+      <th scope="col"><abbr title="캐시에 새로 쓴 입력 (보고하지 않는 호출은 —)">캐시 쓰기</abbr></th>
+      <th scope="col">출력</th>
+      <th scope="col"><abbr title="캐시 적중 ÷ 입력">적중률</abbr></th>
+    </tr></thead><tbody>
+      <tr className="total"><td>합계</td><td><Count n={total.input}/></td><td><Count n={total.new_input}/></td>
+        <Cache u={total}/><td><Count n={total.output}/></td><Rate u={total}/></tr>
+      {report.rows.map(r => {
+        const [title, sub] = name(r)
+        return <tr key={r.provider + '/' + r.key}><td className="usage-name"><b>{title}</b>{sub && <small>{sub}</small>}
+          <span className="share" title="입력 비중"><i style={{width: (total.input ? r.usage.input / total.input * 100 : 0) + '%'}}/></span></td>
+          <td><Count n={r.usage.input}/></td><td><Count n={r.usage.new_input}/></td>
+          <Cache u={r.usage}/><td><Count n={r.usage.output}/></td><Rate u={r.usage}/></tr>
+      })}
+    </tbody></table></div>}
+    {!report && !result?.error && <p role="status">사용량을 읽는 중…</p>}
+  </>
 }

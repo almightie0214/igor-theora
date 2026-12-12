@@ -87,10 +87,10 @@ export function Permission({p, conversation, repo, mode, refresh, setCard, openC
     </div></fieldset>
     {error && <div role="alert">{error}</div>}
     {form === 'deny' && <Modal title="거부" close={() => setForm('')}><fieldset className="permit-fields" disabled={busy}>
-      <input aria-label="거부 이유" placeholder="거부 이유" autoFocus value={reason} onChange={e => setReason(e.target.value)}/>
+      <input aria-label="거부 이유" placeholder="거부 이유" data-autofocus value={reason} onChange={e => setReason(e.target.value)}/>
       <button className="btn" onClick={() => reply('deny')}>거부 보내기</button></fieldset>{error && <div role="alert">{error}</div>}</Modal>}
     {form === 'rule' && <Modal title="규칙으로 허용" close={() => setForm('')}><fieldset className="permit-fields" disabled={busy}><span>{p.action}</span>
-      <input aria-label="규칙 대상" autoFocus value={target} onChange={e => setTarget(e.target.value)}/>
+      <input aria-label="규칙 대상" data-autofocus value={target} onChange={e => setTarget(e.target.value)}/>
       <label><input type="checkbox" checked={local} onChange={e => setLocal(e.target.checked)}/> 이 프로젝트만</label>
       <button className="btn" disabled={!target.trim()} onClick={() => reply('rule')}>저장</button></fieldset>{error && <div role="alert">{error}</div>}</Modal>}
   </section>

@@ -3,15 +3,20 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"time"
 )
 
 type UsageTotals struct {
-	NewInput     int64    `json:"new_input"`
-	CachedInput  int64    `json:"cached_input"`
-	Output       int64    `json:"output"`
-	CachePercent *float64 `json:"cache_percent"`
-	CacheUnknown int64    `json:"cache_unknown"`
+	Calls             int64    `json:"calls"`
+	Input             int64    `json:"input"`
+	NewInput          int64    `json:"new_input"`
+	CachedInput       int64    `json:"cached_input"`
+	CacheWrite        int64    `json:"cache_write"`
+	Output            int64    `json:"output"`
+	CachePercent      *float64 `json:"cache_percent"`
+	CacheUnknown      int64    `json:"cache_unknown"`
+	CacheWriteUnknown int64    `json:"cache_write_unknown"`
 }
 
 func (u *UsageTotals) Scan(value any) error {
@@ -22,12 +27,17 @@ func (u *UsageTotals) Scan(value any) error {
 	return json.Unmarshal([]byte(data.String), u)
 }
 
+// input counts cache hits and cache writes; new_input is what is left of it.
 const usageTotals = `json_object(
- 'new_input', coalesce(sum(input - coalesce(cached_input,0)),0),
+ 'calls', count(*),
+ 'input', coalesce(sum(input),0),
+ 'new_input', coalesce(sum(input - coalesce(cached_input,0) - coalesce(cache_write,0)),0),
  'cached_input', coalesce(sum(cached_input),0),
+ 'cache_write', coalesce(sum(cache_write),0),
  'output', coalesce(sum(output),0),
  'cache_percent', 100.0 * sum(cached_input) / nullif(sum(input) FILTER (WHERE cached_input IS NOT NULL),0),
- 'cache_unknown', count(*) - count(cached_input))`
+ 'cache_unknown', count(*) - count(cached_input),
+ 'cache_write_unknown', count(*) - count(cache_write))`
 
 const taskTotals = `(SELECT ` + usageTotals + ` FROM usage WHERE task_id=t.id)`
 const roundTotals = `(SELECT ` + usageTotals + ` FROM usage WHERE task_id=r.task_id AND round=r.number)`
@@ -45,14 +55,15 @@ func roleUsage(db queryer, id string) ([]RoleUsage, error) {
 	}, id)
 }
 
+// UsageRow is one group of the usage report. Provider is set when grouping by model or account,
+// Kind, Title and Repo when grouping by the Task or conversation that made the calls.
 type UsageRow struct {
-	Usage   UsageTotals     `json:"usage"`
-	Kind    string          `json:"kind"`
-	ID      string          `json:"id"`
-	Title   string          `json:"title"`
-	Repo    string          `json:"repo"`
-	LastAt  string          `json:"last_at"`
-	Details json.RawMessage `json:"details"`
+	Key      string      `json:"key"`
+	Provider string      `json:"provider,omitempty"`
+	Kind     string      `json:"kind,omitempty"`
+	Title    string      `json:"title,omitempty"`
+	Repo     string      `json:"repo,omitempty"`
+	Usage    UsageTotals `json:"usage"`
 }
 
 type UsageReport struct {
@@ -60,37 +71,44 @@ type UsageReport struct {
 	Total UsageTotals `json:"total"`
 }
 
-const usageReportQuery = `WITH filtered AS (
- SELECT iif(u.task_id IS NULL,'conversation','task') kind, coalesce(u.task_id,u.conversation_id) id,
- coalesce(t.repo,c.repo) repo,coalesce(t.spec->>'title',c.title,'') title,
- u.role,u.provider,u.model,u.account,u.input,u.cached_input,u.output,u.recorded_at
- FROM usage u LEFT JOIN tasks t ON t.id=u.task_id LEFT JOIN conversations c ON c.id=u.conversation_id
- WHERE (?1='' OR coalesce(t.repo,c.repo)=?1) AND u.recorded_at>=?2
-), owners AS (
- SELECT kind,id,repo,title,` + usageTotals + ` AS totals,max(recorded_at) AS last_at
- FROM filtered GROUP BY kind,id ORDER BY last_at DESC,kind,id LIMIT 200
-), detail AS (
- SELECT kind,id,role,provider,model,account,` + usageTotals + ` AS totals
- FROM filtered JOIN owners USING(kind,id) GROUP BY kind,id,role,provider,model,account
-)
-SELECT o.kind,o.id,o.title,o.repo,o.totals,o.last_at,
- json_group_array(json_object('role',role,'provider',provider,'model',model,'account',account,
- 'usage',json(d.totals)) ORDER BY role,provider,model,account),
- (SELECT ` + usageTotals + ` FROM filtered)
-FROM owners o JOIN detail d USING(kind,id) GROUP BY o.kind,o.id ORDER BY o.last_at DESC,o.kind,o.id`
+// usageGroups holds, per grouping, the key and the columns shown beside it.
+var usageGroups = map[string]string{
+	"provider": "u.provider,'','','',''",
+	"model":    "u.model,u.provider,'','',''",
+	"account":  "u.account,u.provider,'','',''",
+	"role":     "u.role,'','','',''",
+	"owner":    "coalesce(u.task_id,u.conversation_id),'',iif(u.task_id IS NULL,'conversation','task'),coalesce(t.spec->>'title',c.title,''),coalesce(t.repo,c.repo,'')",
+	"date":     "date(u.recorded_at,'localtime'),'','','',''",
+}
 
-func (s *Store) UsageReport(project string, since time.Time) (UsageReport, error) {
+// ErrUsageGroup reports a grouping the usage report does not know.
+var ErrUsageGroup = errors.New("unknown usage grouping")
+
+// UsageReport sums the calls of a project since a time, grouped as by names. Dates group newest first,
+// the rest by input, largest first.
+func (s *Store) UsageReport(project string, since time.Time, by string) (UsageReport, error) {
+	columns, ok := usageGroups[by]
+	if !ok {
+		return UsageReport{}, ErrUsageGroup
+	}
+	order := "sum(input) DESC,key"
+	if by == "date" {
+		order = "key DESC"
+	}
 	var start string
 	if !since.IsZero() {
 		start = since.UTC().Format(stampLayout)
 	}
+	query := `WITH grouped(key,provider,kind,title,repo,input,cached_input,cache_write,output) AS (
+ SELECT ` + columns + `,u.input,u.cached_input,u.cache_write,u.output
+ FROM usage u LEFT JOIN tasks t ON t.id=u.task_id LEFT JOIN conversations c ON c.id=u.conversation_id
+ WHERE (?1='' OR coalesce(t.repo,c.repo)=?1) AND u.recorded_at>=?2)
+SELECT key,provider,kind,max(title),max(repo),` + usageTotals + `,(SELECT ` + usageTotals + ` FROM grouped)
+FROM grouped GROUP BY key,provider,kind ORDER BY ` + order + ` LIMIT 500`
 	var report UsageReport
-	rows, err := readRows(s.db, usageReportQuery, func(r *sql.Rows, u *UsageRow) error {
-		var details string
-		err := r.Scan(&u.Kind, &u.ID, &u.Title, &u.Repo, &u.Usage, &u.LastAt, &details, &report.Total)
-		u.Details = json.RawMessage(details)
-		return err
+	var err error
+	report.Rows, err = readRows(s.db, query, func(r *sql.Rows, u *UsageRow) error {
+		return r.Scan(&u.Key, &u.Provider, &u.Kind, &u.Title, &u.Repo, &u.Usage, &report.Total)
 	}, project, start)
-	report.Rows = rows
 	return report, err
 }

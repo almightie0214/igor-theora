@@ -152,18 +152,20 @@ func writePieceStatus(b *strings.Builder, pieces []store.PieceStatus) {
 	}
 }
 
+// usageText reads like the console: input with cache hits and writes, output and cache hit rate.
+// A rate counted without the calls that did not report cache hits says how many those were.
 func usageText(u store.UsageTotals) string {
-	if u.NewInput == 0 && u.CachedInput == 0 && u.Output == 0 {
+	if u.Input == 0 && u.Output == 0 {
 		return ""
 	}
-	text := "  새 입력 " + compactTokens(u.NewInput) + " · 출력 " + compactTokens(u.Output)
+	rate := "—"
 	if u.CachePercent != nil {
-		text += fmt.Sprintf(" · 캐시 %.0f%%", math.Round(*u.CachePercent))
+		rate = fmt.Sprintf("%.0f%%", math.Round(*u.CachePercent))
+		if u.CacheUnknown > 0 {
+			rate += fmt.Sprintf(" (모름 %d건)", u.CacheUnknown)
+		}
 	}
-	if u.CacheUnknown > 0 {
-		text += fmt.Sprintf(" · 캐시 모름 %d건", u.CacheUnknown)
-	}
-	return text
+	return "  입력 " + compactTokens(u.Input) + " · 출력 " + compactTokens(u.Output) + " · 적중률 " + rate
 }
 
 func compactTokens(n int64) string {

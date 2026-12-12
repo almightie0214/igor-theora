@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { errorText, request, type AccountProvider } from './api'
 import { useChatCatalog } from './ChatModel'
 import { IconButton } from './icons'
-import { sameModel } from './ModelPicker'
+import { sameModel, shortWindow } from './ModelPicker'
 
 export function ChatModelSettings({version, providers, refresh}: {version:number; providers:AccountProvider[]; refresh:() => void}) {
   const result = useChatCatalog(version)
@@ -45,27 +45,37 @@ export function ChatModelSettings({version, providers, refresh}: {version:number
       refresh()
     }
   }
+  // Rows keep the order they had when first shown, enabled first, so a click never moves the row under the pointer.
+  const rank = useRef(new Map<string,number>())
+  for (const m of data ? data.models.toSorted((a,b) => Number(b.shown) - Number(a.shown)) : [])
+    if (!rank.current.has(m.provider+'/'+m.model)) rank.current.set(m.provider+'/'+m.model,rank.current.size)
   const ids = data ? [...new Set([...data.models.map(m => m.provider),...Object.keys(data.problems)])] : []
   if (!ids.length && !result?.error) return null
-  return <div className="s-group">
-    <div className="s-head"><h2>대화에서 고를 모델</h2></div>
+  return <div className="chat-models">
+    <div className="s-head"><h2>대화에서 고를 모델</h2><small>대화 화면의 모델 목록에 보일 것</small></div>
     {result?.error && <p className="model-error" role="alert">{result.error}</p>}
     {data && ids.map(id => {
       const name = providers.find(p => p.id === id)?.name || id
       const problem = data.problems[id]
-      return <section key={id} className="chat-model-provider" aria-label={name}>
-        <div className="model-options-head"><h3>{name}</h3>
-          {problem && <IconButton name="refresh" label={name+' 모델 다시 조회'} disabled={retrying[id]} onClick={() => void retry(id)}/>}</div>
+      const rows = data.models.filter(m => m.provider === id).toSorted((a,b) => rank.current.get(a.provider+'/'+a.model)! - rank.current.get(b.provider+'/'+b.model)!)
+      const fixed = (m: typeof rows[number]) => !!data.default && sameModel(data.default,m)
+      const on = (m: typeof rows[number]) => fixed(m) || (pending[id+'/'+m.model]?.shown ?? m.shown)
+      return <section key={id} className="s-group chat-model-provider" aria-label={name}>
+        <h3>{name}{rows.length > 0 && <small>{rows.filter(on).length} / {rows.length}</small>}
+          {problem && <span className="s-end"><IconButton name="refresh" label={name+' 모델 다시 조회'} disabled={retrying[id]} onClick={() => void retry(id)}/></span>}</h3>
         {problem && <p role="alert" className="model-error">{problem}</p>}
         {errors[id] && <p role="alert" className="model-error">{errors[id]}</p>}
-        <div className="chat-model-grid">{data.models.filter(m => m.provider === id).map(m => {
+        {rows.map(m => {
           const key = id+'/'+m.model
-          const fixed = !!data.default && sameModel(data.default,m)
-          return <label className="s-row" key={key}>
-            <input type="checkbox" title={fixed ? '새 대화의 기본 모델은 항상 표시됩니다' : undefined}
-              checked={fixed || (pending[key]?.shown ?? m.shown)} disabled={fixed || key in pending}
-              onChange={e => void save(id,m.model,e.target.checked)}/>{m.model}</label>
-        })}</div>
+          return <label className="s-row chat-model-row" key={key}>
+            <input type="checkbox" title={fixed(m) ? '새 대화의 기본 모델은 항상 표시됩니다' : undefined}
+              checked={on(m)} disabled={fixed(m) || key in pending}
+              onChange={e => void save(id,m.model,e.target.checked)}/>
+            <span><b>{m.model}</b>{fixed(m) && <span className="tag">기본</span>}</span>
+            <small>{shortWindow(m.context_window)}</small>
+            <small>{m.efforts.length > 1 ? m.efforts[0]+'–'+m.efforts.at(-1) : m.efforts[0] || '—'}</small>
+          </label>
+        })}
       </section>
     })}
   </div>

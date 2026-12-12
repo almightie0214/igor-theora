@@ -171,7 +171,7 @@ function SaveToProject({conversation, frames, selected, close}: {conversation: s
     <header><h2>프로젝트에 저장</h2><div className="s-seg" role="group" aria-label="범위">
       {([['one', '고른 화면'], ['all', '전체']] as const).map(([k, label]) =>
         <button key={k} aria-pressed={scope === k} disabled={k === 'one' && !selected} onClick={() => change(() => setScope(k))}>{label}</button>)}</div></header>
-    <div className="s-dialog-body"><label className="s-field">프로젝트 안 폴더<input className="mono-in" value={folder} spellCheck={false} autoFocus onChange={e => change(() => setFolder(e.target.value))}/></label>
+    <div className="s-dialog-body"><label className="s-field">프로젝트 안 폴더<input className="mono-in" value={folder} spellCheck={false} data-autofocus onChange={e => change(() => setFolder(e.target.value))}/></label>
       <div className="plist">{chosen.map(f => <div className="mono" key={f.file}>{folder.replace(/\/?$/, '/') + f.file}{exists(f) && <span className="exists"> · 이미 있음</span>}</div>)}</div>
       {existing.length > 0 && <div role="status" className="dim">이미 있는 파일은 그대로 두었습니다. 덮어쓰려면 덮어쓰기를 누르세요.</div>}
       {error && <div role="alert" className="interp">{error}</div>}</div>

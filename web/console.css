@@ -19,6 +19,10 @@
   --hover:color-mix(in oklab, var(--ink) 5%, transparent);
   --press:color-mix(in oklab, var(--ink) 9%, transparent);
   --sel:color-mix(in oklab, var(--accent-fg) 16%, transparent);
+  /* bars: pale fills mixed toward the surface, never the text-strength colours */
+  --bar-track:color-mix(in oklab, var(--ink) 8%, transparent);
+  --bar:color-mix(in oklab, var(--accent-fg) 42%, var(--raised));
+  --bar-low:color-mix(in oklab, var(--warn) 45%, var(--raised));
   --sans:Pretendard,"Pretendard Variable","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;
   --mono:"JetBrains Mono",Consolas,ui-monospace,monospace;
   background:var(--bg); color:var(--ink);
@@ -48,7 +52,26 @@ svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .batch-tasks{list-style:none;margin:8px 0;padding:0;max-height:55vh;overflow:auto}
 .batch-tasks li{padding:4px 0;overflow-wrap:anywhere}
 .sfoot{margin-top:auto;border-top:1px solid var(--line);padding-top:6px}
-.sfoot .line{display:flex;align-items:center;gap:4px}
+.quota-menu{position:relative}
+.srow.quota .quota-summary{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:12px}
+.quota-summary b{font-weight:500;font-variant-numeric:tabular-nums}
+.quota-summary .dot{margin-inline-end:4px;vertical-align:middle}
+.menu-pop{position:absolute;left:0;bottom:calc(100% + 6px);width:max(100%,280px);background:var(--raised);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgb(0 0 0/.16);padding:6px;z-index:5}
+.menu-pop h4{margin:6px 8px 2px;font-size:12px;font-weight:600;color:var(--muted)}
+.menu-pop hr{border:0;border-top:1px solid var(--line);margin:6px 0}
+.menu-pop .acct{padding:2px 8px 6px}
+.menu-pop .acct-name{font-size:13px;font-weight:500;margin-bottom:2px}
+.menu-pop .item{display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;width:100%;text-align:left;font-size:13px;color:var(--soft);background:none;border:0;border-radius:6px;cursor:pointer}
+.menu-pop .item:hover,.menu-pop .item:focus-visible{background:var(--hover);color:var(--ink)}
+.menu-pop .item svg.i{color:var(--muted)}
+/* quota windows: kind and what is left sit inside one 20px bar; the reset time beside it */
+.quota-grid{display:grid;grid-template-columns:minmax(120px,1fr) minmax(6.5em,max-content);align-items:center;gap:4px 10px;font-size:12px;color:var(--soft)}
+.qbar{position:relative;height:20px;border-radius:5px;background:var(--bar-track);overflow:hidden;display:flex;align-items:center;justify-content:space-between;padding:0 7px;gap:8px;white-space:nowrap}
+.qbar i{position:absolute;inset:0 auto 0 0;background:var(--bar)}
+.qbar i.low{background:var(--bar-low)}
+.qbar span{position:relative;color:var(--ink)}
+.qbar b{position:relative;font-weight:500;color:var(--ink);font-variant-numeric:tabular-nums}
+.quota-grid time{color:var(--muted);white-space:nowrap}
 .proj{display:flex;align-items:center;gap:4px;height:32px}
 .proj .pick{flex:1;display:flex;align-items:center;gap:6px;height:28px;padding:0 8px;border-radius:6px;font-weight:600;color:var(--ink)}
 .proj .pick:hover{background:var(--hover)}
