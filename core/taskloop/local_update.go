@@ -107,11 +107,7 @@ func (r *run) advanceFolder(ctx context.Context, p localUpdate, s *snapshot.Repo
 	if err != nil {
 		return err
 	}
-	actual, err := s.TreeID(ctx, current)
-	if err != nil {
-		return err
-	}
-	want, err := s.TreeID(ctx, p.After)
+	trees, err := s.TreeIDs(ctx, current, p.After)
 	if err != nil {
 		return err
 	}
@@ -119,7 +115,7 @@ func (r *run) advanceFolder(ctx context.Context, p localUpdate, s *snapshot.Repo
 	if err != nil {
 		return err
 	}
-	if actual != want || index != p.NewIndex {
+	if trees[0] != trees[1] || index != p.NewIndex {
 		return snapshot.ErrWorktreeChanged
 	}
 	branch, err := userValue(ctx, p.Dir, "symbolic-ref", "HEAD")

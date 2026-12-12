@@ -10,6 +10,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
@@ -31,24 +32,22 @@ func (r *run) gateDeps(checkLabel, stageName string) gate.Deps {
 const definitionStage = "검사 정의 확인"
 
 func (r *run) loadDefinition(ctx context.Context, parent string, conflict bool) (string, error) {
-	dir := r.exportDir()
-	entry, err := r.git.value(ctx, dir, "ls-tree", parent, "--", gate.Filename)
+	cmd := r.git.command(ctx, r.exportDir(), "cat-file", gitops.BatchFormat)
+	found, err := gitops.ReadObjects(cmd, func(asked []gitops.Object) (string, bool) { return parent + ":" + gate.Filename, len(asked) == 0 })
 	if err != nil {
 		return "", err
 	}
-	if entry == "" {
+	entry := found[0]
+	if entry.ID == "" {
 		return "", errors.New("base에 검사 정의가 없음")
 	}
 	if conflict {
 		return "", nil
 	}
-	if !strings.HasPrefix(entry, "100") {
+	if !strings.HasPrefix(entry.Mode, "100") {
 		return "", fmt.Errorf("%s의 %s 파일은 일반 파일이어야 함", parent[:7], gate.Filename)
 	}
-	data, err := r.git.run(ctx, dir, nil, "cat-file", "blob", parent+":"+gate.Filename)
-	if err != nil {
-		return "", err
-	}
+	data := entry.Data
 	r.definition, err = gate.ParseDefinition(parent[:7]+":"+gate.Filename, data)
 	if err != nil {
 		return "", fmt.Errorf("검사 정의 형식 오류: %w", err)

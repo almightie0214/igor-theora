@@ -185,7 +185,7 @@ func (r *Repo) Snapshot(ctx context.Context) (result string, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	parent, err := r.Tip(ctx)
+	parent, err := r.tip(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -213,6 +213,8 @@ func (r *Repo) Snapshot(ctx context.Context) (result string, err error) {
 	if err := cmd.Start(); err != nil {
 		return "", err
 	}
+	// Until the import reports, the ref may or may not have moved.
+	r.known.setTip("", false)
 	w := bufio.NewWriter(in)
 	err = r.writeCommit(w, parent, previous, inv.files)
 	in.Close()
@@ -221,7 +223,12 @@ func (r *Repo) Snapshot(ctx context.Context) (result string, err error) {
 		return "", fmt.Errorf("import snapshot: %w: %s", errors.Join(err, waitErr), stderr.String())
 	}
 	id := strings.TrimSpace(stdout.String())
-	return id, checkID(id)
+	if err := checkID(id); err != nil {
+		return "", err
+	}
+	r.known.setTip(id, true)
+	r.known.keepTree(id, inv.files)
+	return id, nil
 }
 
 // A counted data block and a C-quoted pathname keep file bytes and names out
@@ -261,9 +268,26 @@ func (r *Repo) writeCommit(w *bufio.Writer, parent string, previous, files map[s
 
 // Tip returns the last committed snapshot, or an empty ID before the first snapshot.
 func (r *Repo) Tip(ctx context.Context) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.tip(ctx)
+}
+
+// tip reads the remembered tip, or the ref. The caller holds r.mu, so no
+// snapshot moves the ref between the read and the record.
+func (r *Repo) tip(ctx context.Context) (string, error) {
+	if tip, ok := r.known.currentTip(); ok {
+		return tip, nil
+	}
 	out, err := r.output(ctx, "rev-parse", "--verify", "--quiet", r.ref)
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == 1 {
+		r.known.setTip("", true)
 		return "", nil
 	}
-	return strings.TrimSpace(string(out)), err
+	if err != nil {
+		return "", err
+	}
+	tip := strings.TrimSpace(string(out))
+	r.known.setTip(tip, true)
+	return tip, nil
 }

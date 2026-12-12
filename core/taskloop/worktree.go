@@ -94,7 +94,8 @@ func (r *run) capture(ctx context.Context, dir string) (b folderBackup, err erro
 	}
 	defer func() { err = errors.Join(err, release()) }()
 	if len(index) == 40 {
-		if err = r.git.fetch(ctx, r.storeDir(), r.exportDir(), index); err != nil {
+		// The raw folder snapshot already holds nearly every blob of the index.
+		if err = r.git.copyObjects(ctx, r.storeDir(), filepath.Join(r.storeDir(), "objects"), filepath.Join(r.exportDir(), ".git", "objects"), index, "--not", b.raw); err != nil {
 			return b, err
 		}
 	} else {
@@ -103,11 +104,11 @@ func (r *run) capture(ctx context.Context, dir string) (b folderBackup, err erro
 			return b, err
 		}
 	}
-	tree, err := b.repo.TreeID(ctx, b.raw)
+	tree, err := b.repo.TreeIDs(ctx, b.raw)
 	if err != nil {
 		return b, err
 	}
-	b.id, err = r.git.commitTree(ctx, r.storeDir(), tree, "Theora: 실제 폴더 백업", index, b.raw)
+	b.id, err = r.git.commitTree(ctx, r.storeDir(), tree[0], "Theora: 실제 폴더 백업", index, b.raw)
 	if err != nil {
 		return b, err
 	}
@@ -121,7 +122,7 @@ func (r *run) copyIndexSnapshot(ctx context.Context, oid string) (id string, err
 		return "", err
 	}
 	defer func() { err = errors.Join(err, fileio.RemoveAll(tmp)) }()
-	if err = r.git.copyBase(ctx, tmp, r.exportDir(), oid); err != nil {
+	if err = r.git.copyBase(ctx, tmp, r.exportDir(), oid, true); err != nil {
 		return "", err
 	}
 	if _, err = r.git.run(ctx, tmp, nil, "checkout", "--detach", oid, "--"); err != nil {
@@ -135,13 +136,14 @@ func (r *run) copyIndexSnapshot(ctx context.Context, oid string) (id string, err
 }
 
 func (r *run) syncFolder(ctx context.Context, dir, old string) (bool, string, error) {
-	head, err := userValue(ctx, dir, "symbolic-ref", "HEAD")
+	// The commit, then the branch name; a detached HEAD names itself.
+	out, err := userValue(ctx, dir, "rev-parse", "HEAD", "--symbolic-full-name", "HEAD")
+	actual, head, _ := strings.Cut(out, "\n")
 	if err != nil || head != "refs/heads/"+r.task.Base {
 		return false, "", errors.Join(err, errors.New("checkout된 base 변경됨"))
 	}
-	actual, err := userValue(ctx, dir, "rev-parse", "HEAD")
-	if err != nil || actual != old {
-		return false, "", errors.Join(err, errors.New("로컬 base 변경됨"))
+	if actual != old {
+		return false, "", errors.New("로컬 base 변경됨")
 	}
 	// A new submodule commit still counts; Git would run the submodule's own settings to look for dirty files.
 	status, err := userGit(ctx, dir, nil, nil, "status", "--porcelain", "-z", "--untracked-files=normal", "--ignore-submodules=dirty")

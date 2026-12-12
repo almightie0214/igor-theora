@@ -68,6 +68,24 @@ jobs:
           $npmPrefix = npm.cmd prefix -g
           $npmPrefix >> $env:GITHUB_PATH
           & (Join-Path $npmPrefix 'srt.cmd') windows-install --allow-loopback
+      # The first logon of the sandbox account after the install creates its user profile,
+      # which takes about 25 s on a new runner. The egress probe every srt session runs
+      # first (srt-win wfp verify) makes that logon; run it while Go builds.
+      - name: Start the sandbox account's first logon
+        run: |
+          $exe = Join-Path (npm.cmd prefix -g) 'node_modules\@anthropic-ai\sandbox-runtime\vendor\srt-win\x64\srt-win.exe'
+          $script = Join-Path $env:RUNNER_TEMP 'srt-first-logon.ps1'
+          Set-Content $script @'
+          param($exe)
+          $log = Join-Path $env:RUNNER_TEMP 'srt-first-logon'
+          $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+          $listener.Start()
+          $watch = [Diagnostics.Stopwatch]::StartNew()
+          & $exe wfp verify --target "127.0.0.1:$($listener.LocalEndpoint.Port)" --allow-loopback --write-restricted-token *> "$log.txt"
+          "$LASTEXITCODE $([int]$watch.Elapsed.TotalSeconds)" | Set-Content "$log.exit"
+          '@
+          $p = Start-Process pwsh -ArgumentList '-NoProfile', '-File', $script, $exe -PassThru -WindowStyle Hidden
+          "SRT_FIRST_LOGON=$($p.Id)" >> $env:GITHUB_ENV
       # The sandbox runs uv-managed Python from the user profile; tests copy a real one.
       - uses: astral-sh/setup-uv@v10.4.2
       - name: Install uv Python
@@ -81,6 +99,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $out
           if ($out) { exit 1 }
+      - name: Wait for the sandbox account's first logon
+        run: |
+          Wait-Process -Id $env:SRT_FIRST_LOGON -ErrorAction SilentlyContinue
+          $log = Join-Path $env:RUNNER_TEMP 'srt-first-logon'
+          Get-Content "$log.txt"
+          $code, $seconds = (Get-Content "$log.exit") -split ' '
+          "srt-win wfp verify: exit $code after $seconds s"
+          if ($code -ne '0') { exit 1 }
       - name: Go tests
         env:
           TEMP: ${{ runner.temp }}

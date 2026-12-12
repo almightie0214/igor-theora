@@ -43,13 +43,19 @@ func isolatedGit(dir string) (localGit, error) {
 	return g, nil
 }
 
-func (g localGit) run(ctx context.Context, dir string, stdin []byte, args ...string) ([]byte, error) {
+func (g localGit) command(ctx context.Context, dir string, args ...string) *exec.Cmd {
 	flags := []string{"-c", "core.hooksPath=" + g.empty, "-c", "core.attributesFile=" + g.empty,
 		"-c", "core.excludesFile=" + g.empty, "-c", "core.fsmonitor=false", "-c", "core.autocrlf=false",
 		"-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", gitops.LongPaths,
 		"--no-optional-locks", "--no-replace-objects"}
 	cmd := exec.CommandContext(ctx, g.exe, append(flags, args...)...)
-	cmd.Dir, cmd.Env, cmd.Stdin = dir, g.env, bytes.NewReader(stdin)
+	cmd.Dir, cmd.Env = dir, g.env
+	return cmd
+}
+
+func (g localGit) run(ctx context.Context, dir string, stdin []byte, args ...string) ([]byte, error) {
+	cmd := g.command(ctx, dir, args...)
+	cmd.Stdin = bytes.NewReader(stdin)
 	out, err := cmd.Output()
 	if e, ok := errors.AsType[*exec.ExitError](err); ok {
 		return out, gitops.CommandError(args, err, e.Stderr)
@@ -62,15 +68,33 @@ func (g localGit) fetch(ctx context.Context, dir, source, oid string) error {
 	return err
 }
 
-// Fetching the pinned local commit avoids shared objects, inherited remotes
-// and any dependence on the target checkout or its uncommitted changes.
-func (g localGit) copyBase(ctx context.Context, dir, source, oid string) error {
+// copyObjects writes the objects revs name from the Theora repository whose
+// object store is source into the store objects of the repository at dir.
+// Theora owns both, so no transport (fetch, upload-pack) runs between them.
+func (g localGit) copyObjects(ctx context.Context, dir, objects, source string, revs ...string) error {
+	pack := g.command(ctx, dir, "pack-objects", "--revs", "--window=0", "--quiet", filepath.Join(objects, "pack", "pack"))
+	gitops.PackFrom(pack, objects, source, revs...)
+	if out, err := pack.CombinedOutput(); err != nil {
+		return fmt.Errorf("git pack-objects: %w: %s", err, out)
+	}
+	return nil
+}
+
+// copyBase makes dir a new repository holding the pinned commit and its
+// history, and nothing else: no shared objects, no inherited remotes and no
+// dependence on the target checkout or its uncommitted changes. The user's
+// repository is fetched from, so the user's Git judges it; a Theora copy's
+// objects are packed over directly.
+func (g localGit) copyBase(ctx context.Context, dir, source, oid string, theora bool) error {
 	format := "sha1"
 	if len(oid) == 64 {
 		format = "sha256"
 	}
 	if _, err := g.run(ctx, filepath.Dir(dir), nil, "init", "--template=", "--object-format="+format, "--", dir); err != nil {
 		return err
+	}
+	if theora {
+		return g.copyObjects(ctx, dir, filepath.Join(dir, ".git", "objects"), filepath.Join(source, ".git", "objects"), oid)
 	}
 	return g.fetch(ctx, dir, source, oid)
 }
@@ -98,7 +122,8 @@ func (r *run) prepare(ctx context.Context) error {
 			return err
 		}
 	}
-	g.env = append(g.env, "GIT_ATTR_SOURCE="+emptyTree(r.parent))
+	// The empty tree as the attribute source keeps attribute files in a checkout from changing bytes.
+	g.env = append(g.env, "GIT_ATTR_SOURCE="+gitops.EmptyTree(r.parent))
 	r.git = g
 	if err := r.checkoutBase(ctx); err != nil {
 		return err
@@ -162,36 +187,23 @@ type checkout struct {
 // export. The user's Git reads it: a repository that Git does not trust stops
 // here with Git's own message, and only a trusted one becomes the copy's source.
 func (r *run) pinBase(ctx context.Context, g localGit) error {
-	var err error
-	r.parent, err = userValue(ctx, r.task.Repo, "rev-parse", "--verify", "--end-of-options", "refs/heads/"+r.task.Base)
-	if err != nil {
-		return err
-	}
+	r.parent = r.startBase
 	r.heads.Local = r.parent
-	if err = refuseLFS(ctx, r.task.Repo, r.parent); err != nil {
+	if err := refuseLFS(ctx, r.task.Repo, r.parent); err != nil {
 		return err
 	}
-	return g.copyBase(ctx, r.exportDir(), r.task.Repo, r.parent)
+	return g.copyBase(ctx, r.exportDir(), r.task.Repo, r.parent, false)
 }
 
 func (r *run) checkoutBase(ctx context.Context) error {
 	if _, err := r.git.run(ctx, r.exportDir(), nil, "checkout", "--force", "--detach", r.parent, "--"); err != nil {
 		return err
 	}
-	if err := r.git.copyBase(ctx, r.work, r.exportDir(), r.parent); err != nil {
+	if err := r.git.copyBase(ctx, r.work, r.exportDir(), r.parent, true); err != nil {
 		return err
 	}
 	_, err := r.git.run(ctx, r.work, nil, "checkout", "--detach", r.parent, "--")
 	return err
-}
-
-// emptyTree names the empty tree in the object format of oid. As the
-// attribute source it keeps attribute files in a checkout from changing bytes.
-func emptyTree(oid string) string {
-	if len(oid) == 64 {
-		return "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"
-	}
-	return "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 }
 
 func (r *run) prepareTree(ctx context.Context, root *os.Root, pinned checkout) error {

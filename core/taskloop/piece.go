@@ -29,6 +29,7 @@ type piece struct {
 	Report      *pieceReport `json:"report,omitempty"`
 	prior       pieceReport
 	reply       chan string
+	reviewer    *reviewWorker
 }
 
 func (p *piece) addRound(round int) {
@@ -115,6 +116,10 @@ func (r *run) implement(p *piece) {
 	report.Start = p.Start
 	report.Status, report.Summary, report.Detail = "", "", ""
 	result, err := r.revisePiece(p, &report)
+	// Only a done piece waits for the orchestrator's review; an acceptance piece was reviewed here.
+	if err != nil || result.Report == nil || result.Report.Status != "done" || p.Acceptance {
+		err = errors.Join(err, r.closeReviewer(p))
+	}
 	if errors.Is(err, provider.ErrAllBlocked) {
 		r.abort(err)
 	}

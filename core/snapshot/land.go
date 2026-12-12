@@ -81,11 +81,7 @@ func (r *Repo) commitExport(ctx context.Context, id, base, message string, ident
 	flags := []string{"--git-dir=" + filepath.Join(r.ignoreDir, ".git"), "--work-tree=" + work, "-c", "core.autocrlf=false"}
 	flags = append(flags, "-c", fmt.Sprintf("core.filemode=%t", runtime.GOOS != "windows"))
 	local := func(args ...string) (string, error) { return run(append(slices.Clip(flags), args...)...) }
-	empty, err := local("hash-object", "-t", "tree", "--stdin")
-	if err != nil {
-		return "", err
-	}
-	git.env = append(git.env, "GIT_ATTR_SOURCE="+empty)
+	git.env = append(git.env, "GIT_ATTR_SOURCE="+gitops.EmptyTree(base))
 	oid, err := commitTree(local, base, message, parents)
 	if err != nil {
 		return "", err
