@@ -13,13 +13,14 @@ import (
 
 // A provider that reports no efforts gets the five candidate levels and the effort-free control
 // measured once per model. A target whose configured effort fails the measurement hands the
-// work to the role's next target, and the progress names the supported levels.
+// work to the role's next target, and the progress names the supported levels. A level whose
+// probe fails mid-stream stays unknown, so a target configured with it still gets the work.
 func TestTaskMeasuresUnknownEfforts(t *testing.T) {
 	t.Parallel()
 	f := newTask(t)
 	testdir.Write(t, filepath.Join(f.opts.Home, "config", "theora.json"), `{"no_progress_minutes":3,"roles":{
 "orchestrator":[{"provider":"codex","model":"planner","effort":"low","context_window":1000}],
-"implementer":[{"provider":"codex","model":"author","effort":"xhigh","context_window":1000},{"provider":"codex","model":"backup","effort":"low","context_window":1000}],
+"implementer":[{"provider":"codex","model":"author","effort":"xhigh","context_window":1000},{"provider":"codex","model":"backup","effort":"medium","context_window":1000}],
 "reviewer":[{"provider":"codex","model":"review","effort":"low","context_window":1000}]}}`)
 	var mu sync.Mutex
 	probes := map[string]int{}
@@ -45,6 +46,10 @@ func TestTaskMeasuresUnknownEfforts(t *testing.T) {
 			http.Error(w, `{"error":{"message":"unsupported reasoning effort"}}`, http.StatusBadRequest)
 			return
 		}
+		if q.Model == "backup" && q.Effort == "medium" {
+			testdir.WriteModelResponse(t, w, codex.Response{Status: "failed", ErrorCode: "server_error", Error: "temporary failure"})
+			return
+		}
 		testdir.WriteModelResponse(t, w, testdir.Text("OK"))
 	}))
 	if err != nil {
@@ -62,7 +67,7 @@ func TestTaskMeasuresUnknownEfforts(t *testing.T) {
 			}
 		}
 	}
-	for _, want := range []string{"codex/author effort 실측: 지원 low, medium, high", "codex/backup effort 실측: 지원 low, medium, high, xhigh, max",
+	for _, want := range []string{"codex/author effort 실측: 지원 low, medium, high", "codex/backup effort 실측: 지원 low, high, xhigh, max", "codex/backup effort 실측 중 판정하지 못한 수준: medium",
 		`roles.implementer: codex/author는 effort "xhigh"를 지원하지 않습니다(지원: low, medium, high)`} {
 		if !strings.Contains(f.log.String(), want) {
 			t.Errorf("progress lacks %q:\n%s", want, f.log.String())

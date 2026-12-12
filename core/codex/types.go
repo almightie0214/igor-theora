@@ -44,6 +44,9 @@ type Request struct {
 	// LongCache marks zero-based input item endings.
 	LongCache []int
 	Preferred Destination
+	// Once reports a transient failure instead of retrying it, for a request whose
+	// failure only leaves something unknown.
+	Once bool
 }
 
 type Item struct {

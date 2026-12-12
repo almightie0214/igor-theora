@@ -37,9 +37,16 @@ func (r *Role) checkTarget(ctx context.Context, client *codex.Client, a *account
 	if err != nil {
 		return err, false
 	}
-	if len(untestedEfforts(t, info)) > 0 {
+	// One measurement per model and account in a process: a level it could not decide stays
+	// unknown instead of costing extra requests before every call.
+	key := [3]string{t.Provider, t.Model, f.key}
+	if _, tried := r.accounts.measured.Load(key); !tried && len(untestedEfforts(t, info)) > 0 {
 		// A failed measurement leaves the levels unknown; the request still goes out with the configured effort.
-		if err := r.measureEfforts(ctx, client, a, t, f); err != nil {
+		err := r.measureEfforts(ctx, client, a, t, f)
+		if ctx.Err() == nil {
+			r.accounts.measured.Store(key, true)
+		}
+		if err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err(), false
 			}
@@ -49,8 +56,14 @@ func (r *Role) checkTarget(ctx context.Context, client *codex.Client, a *account
 			return err, false
 		}
 	}
+	if info.MeasuredEfforts != nil && !slices.Contains(info.MeasuredEfforts, codex.MeasuredEffort{Effort: t.Effort, Supported: false}) {
+		// Only a level measured as unsupported is refused; an unmeasured one, or no effort, is unknown.
+		info.Efforts = nil
+	}
 	if err := checkModel(t, r.name, info); err != nil {
-		fmt.Fprintln(r.accounts.progress, err)
+		if _, shown := r.accounts.reported.LoadOrStore(err.Error(), true); !shown {
+			fmt.Fprintln(r.accounts.progress, err)
+		}
 		return err, true
 	}
 	return nil, false
@@ -88,7 +101,9 @@ func (r *Role) measureEfforts(ctx context.Context, client *codex.Client, a *acco
 	measured := slices.Clone(info.MeasuredEfforts)
 	var unclear []string
 	for _, p := range results[:len(levels)] {
-		_, rejected := errors.AsType[*codex.ErrRequestRejected](p.err)
+		// Only an HTTP 4xx answer to this level counts against it; a failed stream or 5xx does not.
+		e, ok := errors.AsType[*codex.ErrRequestRejected](p.err)
+		rejected := ok && e.Status >= 400 && e.Status < 500
 		switch {
 		case p.err == nil || rejected:
 			measured = append(measured, codex.MeasuredEffort{Effort: p.effort, Supported: p.err == nil})
@@ -120,7 +135,7 @@ func probeEfforts(ctx context.Context, client *codex.Client, a *account, t confi
 	var wg sync.WaitGroup
 	for i, effort := range efforts {
 		wg.Go(func() {
-			req := codex.Request{Model: t.Model, Effort: effort, ServiceTier: t.ServiceTier, RunID: "effort-probe",
+			req := codex.Request{Model: t.Model, Effort: effort, ServiceTier: t.ServiceTier, RunID: "effort-probe", Once: true,
 				Instructions: codex.ProbeInstructions, Items: []codex.Item{{Kind: "message", Role: "user", Text: "OK"}}}
 			res, err := client.Complete(ctx, req)
 			if res.Status == "failed" && err == nil {

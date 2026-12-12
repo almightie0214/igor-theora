@@ -22,6 +22,8 @@ var ErrAllBlocked = errors.New("all provider accounts blocked")
 type accounts struct {
 	catalogLocks sync.Map // provider to *sync.Mutex
 	measureLocks sync.Map // [provider, model] to *sync.Mutex
+	measured     sync.Map // [provider, model, account] measured in this process
+	reported     sync.Map // target check failures already written to progress
 	states       StateStore
 	progress     io.Writer
 	dir          string
