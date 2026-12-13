@@ -89,7 +89,7 @@ func TestSRTProcessDetachedTask(t *testing.T) {
 	waitEvent(t, exited, progress, "detached Task to exit")
 	// A killed console leaves its conversation sandbox, and the placeholders that protect
 	// the project's Git folder, for the next startup.
-	startConsole(t, home, profile, "")
+	next := startConsole(t, home, profile, "")
 	checkGitPlaceholder(t, repo, false)
 	data, err := os.ReadFile(filepath.Join(repo, "note.txt"))
 	if err != nil || string(data) != "Finished after closing the console." {
@@ -98,6 +98,7 @@ func TestSRTProcessDetachedTask(t *testing.T) {
 	if data, err := os.ReadFile(ran); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("Theora's Git ran the submodule's fsmonitor: %q: %v", data, err)
 	}
+	checkArchivedTaskLink(t, next, path, view.Tasks[0].ID)
 
 	runAgain := func() string {
 		t.Helper()
@@ -118,6 +119,32 @@ func TestSRTProcessDetachedTask(t *testing.T) {
 		if strings.Count(out, line) != 1 {
 			t.Errorf("expected one %q stage:\n%s", line, out)
 		}
+	}
+}
+
+// Archived, a Task stays with the conversation that registered it: its list entry keeps
+// the link and the conversation still counts it among its Tasks.
+func checkArchivedTaskLink(t *testing.T, c *testConsole, path, task string) {
+	t.Helper()
+	c.call("POST", "/api/tasks/"+task+"/archive", nil, 200)
+	var listed []struct {
+		ID       string
+		Origin   string `json:"origin_conversation"`
+		Archived bool
+	}
+	c.get("/api/tasks", &listed)
+	if len(listed) != 1 || listed[0].ID != task || !listed[0].Archived || listed[0].Origin != filepath.Base(path) {
+		t.Fatalf("archived Task in the list: %+v, want conversation %s", listed, filepath.Base(path))
+	}
+	var chat struct {
+		Tasks []struct {
+			ID       string
+			Archived bool
+		}
+	}
+	c.get(path, &chat)
+	if len(chat.Tasks) != 1 || chat.Tasks[0].ID != task || !chat.Tasks[0].Archived {
+		t.Fatalf("archived Task in its conversation: %+v", chat.Tasks)
 	}
 }
 

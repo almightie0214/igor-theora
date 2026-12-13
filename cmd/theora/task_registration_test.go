@@ -219,15 +219,33 @@ func TestTaskLinkedConversation(t *testing.T) {
 		return testdir.Text("Ready to discuss the index."), nil
 	})
 	c := startConsole(t, p.home, p.profile, model)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	events := c.events(ctx, "")
 	data := c.call("POST", "/api/conversations", map[string]string{"repo": p.repo, "task": id, "text": "Discuss the index."}, 200)
 	var created struct{ ID string }
 	if err := json.Unmarshal(data, &created); err != nil {
 		t.Fatal(err)
 	}
+	path := "/api/conversations/" + created.ID
 	var v conversation.View
-	c.get("/api/conversations/"+created.ID, &v)
+	c.get(path, &v)
 	if v.Task != id {
 		t.Fatalf("linked Task %q, want %s", v.Task, id)
+	}
+	// Archived, the conversation's list entry still names its Task, so the list keeps the two together.
+	c.waitReply(events, path, "Ready to discuss the index.")
+	cancel()
+	c.stop()
+	c = startConsole(t, p.home, p.profile, model)
+	c.call("POST", path+"/archive", nil, 200)
+	var listed []struct {
+		ID, Task string
+		Archived bool
+	}
+	c.get("/api/conversations", &listed)
+	if len(listed) != 1 || listed[0].ID != created.ID || !listed[0].Archived || listed[0].Task != id {
+		t.Fatalf("archived conversation in the list: %+v, want Task %s", listed, id)
 	}
 }
 

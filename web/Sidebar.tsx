@@ -60,18 +60,35 @@ function QuotaMenu({accounts, providers, navigate}: {accounts: Account[]; provid
   </div>
 }
 
+const isWaiting = (t: Task) => t.display_status === 'waiting'
+const needsLook = (t: Task) => isStopped(t) || isRunning(t) || isWaiting(t)
+const taskNumber = (t: Task) => Number(t.id.slice(2))
+
+function TaskRow({task: t, current, sub, open}: {task: Task; current: string; sub?: boolean; open: () => void}) {
+  const state = t.archived ? '보관' : isRunning(t) ? (t.intervention_stage ? '무진전 신호' : '진행 중') : isStopped(t) ? '멈춤' : isWaiting(t) ? '대기' : '착륙'
+  return <button className={'srow ' + (sub ? 'sub ' : '') + (t.id === current ? 'cur' : '')} title={t.id + ' ' + t.title}
+    aria-current={t.id === current ? 'page' : undefined} onClick={open}>
+    <span className="task-id">{t.id}</span><span className="t">{t.title}</span>
+    <span className="r">{t.archived ? '보관됨' : isRunning(t) ? '회차 ' + t.round : relative(isWaiting(t) ? t.registered_at : t.ended_at || t.last_event_at)}</span>
+    <span className={'dot ' + taskDot(t)} title={state}/>
+  </button>
+}
+
+/** One list: each conversation with the Tasks registered from it or linked to it underneath, and above it the Tasks no listed conversation holds. */
 export function Sidebar(props: Props) {
   const {tasks, project, current, navigate} = props
-  const liveTasks = tasks.filter(t => !t.archived)
-  const landed = liveTasks.filter(t => t.display_status === 'stopped' && t.end_reason === 'passed')
+  const [folds, setFolds] = useState<Record<string, boolean>>({})
+  const scoped = project ? tasks.filter(t => t.repo === project) : tasks
+  // The same link the conversation's own Task list uses, so a Task for another project still sits under the conversation that registered it.
+  const rows = props.conversations.map(c => ({c, kids: tasks.filter(t => t.origin_conversation === c.id || t.id === c.task).sort((a,b) => taskNumber(a) - taskNumber(b))}))
+  const held = new Set(rows.flatMap(r => r.kids.map(t => t.id)))
+  const alone = scoped.filter(t => !held.has(t.id))
+  const landed = alone.filter(t => t.display_status === 'stopped' && t.end_reason === 'passed')
     .sort((a,b) => (b.ended_at || '').localeCompare(a.ended_at || '')).slice(0, 5)
-  const groups = [
-    {name: '멈춤', items: liveTasks.filter(isStopped)},
-    {name: '진행 중', items: liveTasks.filter(isRunning)},
-    {name: '대기', items: liveTasks.filter(t => t.display_status === 'waiting')},
-    {name: '최근 착륙', items: landed},
-    {name: '보관', items: tasks.filter(t => t.archived)},
-  ].filter(g => g.items.length)
+  const loose = [...alone.filter(isStopped), ...alone.filter(isRunning), ...alone.filter(isWaiting), ...landed, ...alone.filter(t => t.archived)]
+  // Past the newest twenty, a conversation stays listed while one of its Tasks is stopped, running or waiting.
+  const shown = rows.filter((r, i) => i < 20 || r.kids.some(needsLook))
+  const actions = project && <ProjectTaskActions key={project} tasks={scoped}/>
   const idWidth = tasks.reduce((width, t) => Math.max(width, t.id.length), 3)
   return <nav className="side" aria-label="옆 막대">
     <div className="proj"><IconButton name="side" label="옆 막대 접기" onClick={props.collapse} />
@@ -82,22 +99,28 @@ export function Sidebar(props: Props) {
     <button className={'srow big ' + (!current && !props.conversation && !props.inbox ? 'cur' : '')} onClick={() => navigate('/')}><Icon name="newc"/><span className="t">새 대화</span></button>
     <button className="srow" onClick={props.find}><Icon name="search"/><span className="t">찾기</span><kbd className="kbd">Ctrl K</kbd></button>
     <button className={'srow ' + (props.inbox ? 'cur' : '')} onClick={() => navigate('/inbox')}><Icon name="inbox"/><span className="t">받은편지함</span>{props.unread > 0 && <span className="cnt">{props.unread}</span>}</button>
-    <div className="task-scroll" style={{'--task-id-width': idWidth + 'ch'} as CSSProperties}>{groups.length > 0 && <div className="shead section">Task
-      {project && <ProjectTaskActions key={project} tasks={tasks}/>}</div>}
-      {groups.map(g => <Fragment key={g.name}><div className="shead group-name">{g.name}</div>
-        {g.items.map(t => <button key={t.id} className={'srow ' + (t.id === current ? 'cur' : '')} title={t.id + ' ' + t.title}
-            aria-current={t.id === current ? 'page' : undefined} onClick={() => navigate(taskPath(t.id,t.origin_conversation))}>
-            <span className="task-id">{t.id}</span><span className="t">{t.title}</span>
-            <span className="r">{t.archived ? '보관됨' : isRunning(t) ? '회차 ' + t.round : relative(t.display_status === 'waiting' ? t.registered_at : t.ended_at || t.last_event_at)}</span>
-            <span className={'dot ' + taskDot(t)} title={isRunning(t) && t.intervention_stage ? '무진전 신호' : g.name}/>
-          </button>)}
-      </Fragment>)}
-      {props.conversations.length > 0 && <div className="shead section">대화</div>}
-      {props.conversations.slice(0,20).map(c => {
+    <div className="task-scroll" style={{'--task-id-width': idWidth + 'ch'} as CSSProperties}>
+      {/* The project's actions stay on the first title, whichever it is, so an open confirmation survives a Task arriving or leaving. */}
+      {(loose.length > 0 || shown.length > 0) && <div className="shead section">{loose.length ? '대화 없는 Task' : '대화'}{actions}</div>}
+      {loose.map(t => <TaskRow key={t.id} task={t} current={current} open={() => navigate(taskPath(t.id,t.origin_conversation))}/>)}
+      {loose.length > 0 && shown.length > 0 && <div className="shead section">대화</div>}
+      {shown.map(({c, kids}) => {
+        const name = c.title || c.id
+        const open = folds[c.id] ?? (props.conversation === c.id || kids.some(needsLook))
+        const stopped = !open && kids.some(isStopped)
+        const running = open ? [] : kids.filter(isRunning)
+        // A folded conversation with nothing of its own to say shows what its Tasks are doing.
         const [dot, label] = c.status === 'working' ? ['run pulse','답하는 중'] : c.status === 'preparing' ? ['run pulse','준비 중'] : c.status === 'asking' ? ['warn',c.ask_kind === 'question' ? '답 기다림' : '허락 기다림'] :
-          c.status === 'error' ? ['err','오류'] : c.unread ? ['ok','새 답'] : ['ring neu',relative(c.active_at)]
-        return <button key={c.id} className={'srow ' + (props.conversation === c.id ? 'cur' : '')} onClick={() => navigate(conversationPath(c.id))}>
-          <span className="t">{c.title || c.id}</span><span className="r">{c.archived ? '보관됨' : label}</span><span className={'dot ' + dot}/></button>
+          c.status === 'error' ? ['err','오류'] : c.unread ? ['ok','새 답'] : stopped ? ['ring err','Task 멈춤'] :
+          running.length ? [taskDot(running[0]),running.length > 1 ? 'Task ' + running.length + '개 진행 중' : '회차 ' + running[0].round] : ['ring neu',relative(c.active_at)]
+        return <Fragment key={c.id}><div className="conv">
+          {kids.length > 0 && <button className="fold" aria-expanded={open} aria-label={name + ' Task ' + (open ? '접기' : '펴기')}
+            onClick={() => setFolds({...folds, [c.id]: !open})}><Icon name={open ? 'down' : 'chev'}/></button>}
+          <button className={'srow ' + (props.conversation === c.id ? 'cur' : '')} onClick={() => navigate(conversationPath(c.id))}>
+            <span className="t">{name}</span><span className="r">{c.archived ? '보관됨' : label}</span><span className={'dot ' + dot}/></button></div>
+          {/* Opening a Task inside its conversation restores an archived conversation, so under one the Task opens alone. */}
+          {open && kids.map(t => <TaskRow key={t.id} task={t} current={current} sub open={() => navigate(taskPath(t.id,c.archived ? undefined : c.id))}/>)}
+        </Fragment>
       })}
     </div>
     <div className="sfoot"><QuotaMenu accounts={props.accounts} providers={props.providers} navigate={navigate}/></div>

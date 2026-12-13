@@ -27,10 +27,10 @@ export function ProjectTaskActions({tasks}: {tasks: Task[]}) {
     setFailures(failures)
     if (!Object.keys(failures).length) setBatch(undefined)
   }
-  const label = batch?.action === 'run' ? '전체 시작' : '전체 정지'
+  const label = batch?.action === 'run' ? 'Task 전체 시작' : 'Task 전체 정지'
   return <span className="task-actions">
-    {start.length > 0 && <IconButton name="play" label="전체 시작" onClick={() => open('run', start)}/>}
-    {stop.length > 0 && <IconButton name="stop" label="전체 정지" onClick={() => open('stop', stop)}/>}
+    {start.length > 0 && <IconButton name="play" label="Task 전체 시작" onClick={() => open('run', start)}/>}
+    {stop.length > 0 && <IconButton name="stop" label="Task 전체 정지" onClick={() => open('stop', stop)}/>}
     {batch && <Modal title={label} close={() => {if (!busy) setBatch(undefined)}}>
       <ul className="batch-tasks">{batch.targets.map(task => <li key={task.id}>
         <span className="id">{task.id}</span> {task.title}

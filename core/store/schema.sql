@@ -8,7 +8,8 @@ CREATE TABLE IF NOT EXISTS item_lifetimes (
     pack_hash TEXT,
     repo TEXT,
     title TEXT,
-    status TEXT
+    status TEXT,
+    linked_item TEXT REFERENCES item_lifetimes(id) ON DELETE SET NULL
 );
 
 CREATE TABLE IF NOT EXISTS item_sequences (
@@ -283,7 +284,7 @@ SELECT t.id,t.origin_conversation,t.status,t.end_reason,t.repo,t.base,t.run_dir,
        i.created_at,i.opened_at,0 AS archived
 FROM tasks t JOIN item_lifetimes i USING(id)
 UNION ALL
-SELECT id,NULL,status,NULL,repo,'',NULL,title,created_at,opened_at,1
+SELECT id,linked_item,status,NULL,repo,'',NULL,title,created_at,opened_at,1
 FROM item_lifetimes WHERE archived_at IS NOT NULL AND id LIKE 'T-%';
 
 CREATE VIEW IF NOT EXISTS conversation_list AS
@@ -291,7 +292,7 @@ SELECT c.id,c.repo,c.task_id,c.title,c.created_at,c.active_at,c.seen_at,c.mode,c
        i.opened_at,NULL AS archived_status,0 AS archived
 FROM conversations c JOIN item_lifetimes i USING(id)
 UNION ALL
-SELECT id,repo,NULL,title,created_at,opened_at,'','','{}','',opened_at,status,1
+SELECT id,repo,linked_item,title,created_at,opened_at,'','','{}','',opened_at,status,1
 FROM item_lifetimes WHERE archived_at IS NOT NULL AND id LIKE 'C-%';
 
 COMMIT;
