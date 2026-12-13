@@ -157,7 +157,35 @@ func (d Decision) recordTaskNotice(tx *sql.Tx, conversation, task string) error 
 		body = d.Situation + " — " + d.Reason
 	}
 	text := strings.Join(strings.Fields(task+" "+kind+": "+body), " ")
-	return recordNotice(tx, conversation, text)
+	return conversationEvent(tx, conversation, "notice", "turn", text, stamp(), map[string]string{"text": text, "task": task})
+}
+
+// A Task's landing or stop notice is news the assistant reports without waiting for a human word.
+const taskNotice = "role='notice' AND kind='turn' AND data->>'task' IS NOT NULL"
+
+// TaskNoticeAfter reports whether a Task notice came after the last notice the assistant received.
+func (s *Store) TaskNoticeAfter(id string, after int64) (bool, error) {
+	var found bool
+	err := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM events WHERE conversation_id=? AND id>? AND "+taskNotice+")", id, after).Scan(&found)
+	return found, err
+}
+
+// UnansweredTaskNotices lists conversations with a Task notice newer than the cursor and no
+// assistant reply after it, and moves the cursor to the newest Task notice.
+func (s *Store) UnansweredTaskNotices(after int64) ([]string, int64, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, after, err
+	}
+	defer tx.Rollback()
+	var newest int64
+	if err := tx.QueryRow("SELECT coalesce(max(id),?) FROM events WHERE id>? AND conversation_id IS NOT NULL AND "+taskNotice, after, after).Scan(&newest); err != nil || newest == after {
+		return nil, after, err
+	}
+	ids, err := readRows(tx, `SELECT DISTINCT n.conversation_id FROM events n WHERE n.id>?1 AND n.id<=?2 AND n.conversation_id IS NOT NULL AND `+taskNotice+`
+ AND NOT EXISTS(SELECT 1 FROM events a WHERE a.conversation_id=n.conversation_id AND a.role='assistant' AND a.kind='turn' AND a.id>n.id)`,
+		func(r *sql.Rows, id *string) error { return r.Scan(id) }, after, newest)
+	return ids, newest, err
 }
 
 // A conversation opened after the Task ended includes its earlier notices from the start.

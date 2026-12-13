@@ -250,7 +250,21 @@ func (e *Engine) SetDelivery(id string, seq int, delivery string) error {
 	return err
 }
 
-// wakeLocked lets the conversation's session pick up a word that may go now.
+// Wake lets the conversation's session report a Task notice it has not answered.
+func (e *Engine) Wake(id string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := e.ctx.Err(); err != nil {
+		return err
+	}
+	c, err := e.Store.Conversation(id)
+	if err == nil {
+		e.wakeLocked(c)
+	}
+	return err
+}
+
+// wakeLocked lets the conversation's session pick up a word or notice that may go now.
 func (e *Engine) wakeLocked(c store.Conversation) {
 	l := e.active[c.ID]
 	if l == nil {
@@ -305,6 +319,10 @@ func (l *live) run(ctx context.Context, branch string) error {
 	}
 	seq, notice, err := session.Delivered(ctx, spec.Transcript)
 	l.noticeThrough = notice
+	// Until a new word arrives, a turn the harness starts continues the last human turn.
+	if len(seq) > 0 {
+		l.turnSeq = seq[len(seq)-1]
+	}
 	spec.Resume = err == nil
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -418,8 +436,8 @@ func (l *live) take(all bool) ([]session.Message, error) {
 	return result, nil
 }
 
-// feed wakes an idle session with the first waiting word. The rest go with that turn's
-// first model call. During a turn words are taken just before each model call, so a
+// feed wakes an idle session with the first waiting word, or with a Task's landing or stop
+// notice when no word waits. The rest go with that turn's first model call. During a turn words are taken just before each model call, so a
 // change made while a word waits always applies.
 func (l *live) feed(ctx context.Context, inbox chan<- session.Message) {
 	for {
@@ -433,6 +451,9 @@ func (l *live) feed(ctx context.Context, inbox chan<- session.Message) {
 		var err error
 		if l.idle {
 			messages, err = l.take(!l.stopped)
+		}
+		if l.idle && len(messages) == 0 && err == nil {
+			messages, err = l.taskReport()
 		}
 		if len(messages) > 0 {
 			l.idle, l.stopped, l.taken = false, false, messages[1:]
@@ -462,12 +483,38 @@ func (l *live) beforeReceive() ([]session.Message, error) {
 		return nil, err
 	}
 	result = append(result, now...)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	notices, err := l.notices()
+	return append(result, notices...), err
+}
+
+// notices takes the harness notices the session has not received yet. Callers hold l.mu.
+func (l *live) notices() ([]session.Message, error) {
 	notices, err := l.Store.Notices(l.c.ID, l.noticeThrough)
+	var result []session.Message
 	for _, v := range notices {
 		result = append(result, session.Message{From: "harness", Text: v.Text, Seq: int(v.ID)})
 		l.noticeThrough = v.ID
 	}
 	return result, err
+}
+
+// taskReport starts a turn without a human word when a commissioned Task has landed or
+// stopped, so the assistant reports the result as soon as it is known. Callers hold l.mu.
+func (l *live) taskReport() ([]session.Message, error) {
+	due, err := l.Store.TaskNoticeAfter(l.c.ID, l.noticeThrough)
+	if err != nil || !due {
+		return nil, err
+	}
+	messages, err := l.notices()
+	if len(messages) > 0 {
+		l.turnTexts = []string{}
+		for _, m := range messages {
+			l.turnTexts = append(l.turnTexts, m.Text)
+		}
+	}
+	return messages, err
 }
 
 func (e *Engine) Interrupt(id string) error {
