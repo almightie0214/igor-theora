@@ -271,7 +271,7 @@ func (p archivePaths) discard(db *store.Store) error {
 
 var errActive = errors.New("실행 중인 항목은 보관할 수 없습니다")
 
-func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, deferPrune bool) (err error) {
+func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, automatic bool) (err error) {
 	p, err := itemPaths(a.home, item)
 	if err != nil {
 		return err
@@ -285,7 +285,7 @@ func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, de
 			return errActive
 		}
 		defer func() { err = errors.Join(err, release()) }()
-	} else if a.conversations.Active(p.id) {
+	} else if !a.conversations.PrepareArchive(p.id, automatic) {
 		return errActive
 	}
 	if item.ArchivedAt != "" {
@@ -294,7 +294,7 @@ func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, de
 	if err = fileio.EnsurePrivateDirectory(filepath.Join(a.home, "archive")); err != nil {
 		return err
 	}
-	if err = p.save(ctx, a.db, item, deferPrune); err != nil || p.isTask() {
+	if err = p.save(ctx, a.db, item, automatic); err != nil || p.isTask() {
 		return err
 	}
 	// An archived conversation keeps no shell; the item lock keeps new tabs from opening.

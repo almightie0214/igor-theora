@@ -2,14 +2,16 @@ package sandbox
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"os"
 	"os/exec"
+	"time"
 )
 
 type runningJob struct {
 	processGroup
 	wait func() (int, error)
+	pid  int
 }
 
 func (j *runningJob) waitSuccess() error {
@@ -20,9 +22,11 @@ func (j *runningJob) waitSuccess() error {
 	return err
 }
 
-// runJob reports how the worker failed. ctx is its lifetime: once the owner ends
-// it, the worker's exit is no failure, and a start it prevents is the starter's to report.
-func runJob(ctx context.Context, cmd *exec.Cmd, input *os.File) error {
+// EOF lets the worker end command groups and the launcher revoke grants.
+// Only force the job if shutdown itself stops making progress.
+const shutdownGrace = 10 * time.Second
+
+func (w *Worker) runJob(ctx context.Context, cmd *exec.Cmd) error {
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -30,17 +34,27 @@ func runJob(ctx context.Context, cmd *exec.Cmd, input *os.File) error {
 	if err != nil {
 		return err
 	}
+	w.pid.Store(int64(job.pid))
 	defer job.close()
-	// Join the cancellation callback before releasing its handle.
-	finished := make(chan struct{})
-	exited := make(chan struct{})
-	stop := context.AfterFunc(ctx, func() { job.stopWorker(input, exited, cmd.WaitDelay); close(finished) })
-	err = job.waitSuccess()
-	close(exited)
-	if !stop() {
-		<-finished
-		return nil
+	exited := make(chan error, 1)
+	go func() { exited <- job.waitSuccess() }()
+	select {
+	case err := <-exited:
+		if ctx.Err() != nil {
+			return nil
+		}
+		return err
+	case <-ctx.Done():
+		w.input.Close()
 	}
+	select {
+	case <-exited:
+		return nil
+	case <-time.After(shutdownGrace):
+		err = errors.Join(fmt.Errorf("워커가 끝나지 않아 강제 종료함 (PID %d)", job.pid), job.kill())
+	}
+	// The wait owns the diagnostic streams. Only read those after it returns.
+	<-exited
 	return err
 }
 

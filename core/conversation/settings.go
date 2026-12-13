@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -17,22 +19,28 @@ func (e *Engine) SetMode(id, mode string) error {
 		return errors.New("알 수 없는 권한 모드")
 	}
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	l := e.active[id]
 	if l != nil {
 		l.mu.Lock()
-		defer l.mu.Unlock()
 	}
-	if err := e.Store.SetConversationMode(id, mode); err != nil {
-		return err
-	}
+	var boxes []*shellBox
+	var x *executor
+	err := e.Store.SetConversationMode(id, mode)
 	if l != nil {
-		if l.mode == "full" && mode != "full" && l.exec != nil {
-			l.exec.prepareBoxLocked()
+		if err == nil {
+			l.mode = mode
+			if mode == "full" && l.exec != nil {
+				x = l.exec
+				boxes = x.detachAllLocked()
+			}
 		}
-		l.mode = mode
+		l.mu.Unlock()
 	}
-	return nil
+	e.mu.Unlock()
+	if x != nil {
+		x.closeBoxes(boxes)
+	}
+	return err
 }
 
 // chatModel reads the conversation's model at each call, so a change applies to the next call.
@@ -165,4 +173,29 @@ func (e *Engine) AddRule(rule permission.Rule) error {
 }
 func (e *Engine) DeleteRule(n int, expected permission.Rule) error {
 	return e.changeRule(func(r *permission.Rules) error { return r.Delete(n, expected) })
+}
+
+func (e *Engine) SetSandboxIdleSeconds(seconds int64) error {
+	if seconds < 1 || seconds > math.MaxInt64/int64(time.Second) {
+		return errors.New("대기 시간은 1초 이상이어야 합니다")
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := e.Store.SetSandboxIdleSeconds(seconds); err != nil {
+		return err
+	}
+	e.idleSeconds.Store(seconds)
+	for _, l := range e.active {
+		l.mu.Lock()
+		if x := l.exec; x != nil {
+			for _, b := range x.boxes {
+				if b.timer != nil {
+					b.disarm()
+					x.armLocked(b)
+				}
+			}
+		}
+		l.mu.Unlock()
+	}
+	return nil
 }

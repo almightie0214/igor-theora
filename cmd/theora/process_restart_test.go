@@ -157,8 +157,22 @@ func processSessionFolders(t *testing.T, home, profile, repo string) (*testConso
 	defer cancel()
 	events := c.events(ctx, "")
 	path := c.createConversationWithMode(repo, "Read the meeting notes and record the session temporary folder.", "auto")
-	receive(t, provider, events, "session command request").reply <- testdir.Reply(host, sandbox)
+	extra := filepath.Join(testdir.New(t), "created")
+	create := testdir.Call("shell", "command", "echo scope > note.txt", "dir", extra)
+	receive(t, provider, events, "session command request").reply <- testdir.Reply(host, sandbox, create)
+	waitConsole(t, events, "additional scope", func() bool {
+		v := c.view(path)
+		if v.Pending == nil {
+			return false
+		}
+		if !strings.Contains(v.Pending.Scope, "만들고 쓰기 허락") {
+			t.Fatal(v.Pending)
+		}
+		c.call("POST", path+"/asks/"+v.Pending.ID, map[string]string{"decision": "allow_once"}, 200)
+		return true
+	})
 	result := receive(t, provider, events, "session command results")
+	checkScopeFile(t, extra, "note.txt")
 	out := testdir.ToolOutput(result.input, host.CallID)
 	_, tail, ok := strings.Cut(out, "head and tail in ")
 	if !ok {

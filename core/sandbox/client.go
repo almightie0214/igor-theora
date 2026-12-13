@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 )
 
 func (w *Worker) receive(dec *json.Decoder, reader *os.File) {
@@ -21,8 +22,12 @@ func (w *Worker) receive(dec *json.Decoder, reader *os.File) {
 				close(ch)
 			}
 			clear(w.pending)
+			finished := w.finished
 			w.mu.Unlock()
 			w.input.Close()
+			if finished != nil {
+				finished(0, Result{Stopped: "closed"})
+			}
 			return
 		}
 		if res.Printed != 0 {
@@ -116,7 +121,7 @@ func (w *Worker) Run(ctx context.Context, c Command) (Result, bool, error) {
 }
 
 // OnFinish has f called with each background command's id and end, as the worker reports it.
-// Spawned processes report their end with an empty result.
+// Spawned processes report an empty result. ID zero means the worker disconnected.
 func (w *Worker) OnFinish(f func(id uint64, end Result)) {
 	w.mu.Lock()
 	w.finished = f
@@ -155,8 +160,22 @@ func (w *Worker) Output(id uint64) (Result, bool, error) {
 }
 
 func (w *Worker) Stop(id uint64) error {
-	_, err := w.call(request{Op: "stop", Target: id})
-	return err
+	ch, err := w.send(request{ID: w.next.Add(1), Op: "stop", Target: id})
+	if err != nil {
+		return err
+	}
+	select {
+	case res, ok := <-ch:
+		if !ok {
+			return w.broken
+		}
+		if res.Error != "" {
+			return errors.New(res.Error)
+		}
+		return nil
+	case <-time.After(3 * shutdownGrace):
+		return fmt.Errorf("워커가 명령 종료에 응답하지 않음 (PID %d)", w.pid.Load())
+	}
 }
 
 // Status observes a background command without draining its pending output.
@@ -173,6 +192,11 @@ func (w *Worker) Status(id uint64) (Result, bool, error) {
 func (w *Worker) ReadFile(path string, limit int64) ([]byte, error) {
 	res, err := w.call(request{Op: "read", Path: path, Limit: limit})
 	return res.Data, err
+}
+
+func (w *Worker) MakeDirectory(path string) error {
+	_, err := w.call(request{Op: "mkdir", Path: path})
+	return err
 }
 
 func (w *Worker) WriteFile(path string, data []byte) error {

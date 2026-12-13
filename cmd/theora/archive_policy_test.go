@@ -91,7 +91,6 @@ func TestSRTConsoleArchivesInactiveItems(t *testing.T) {
 	path, _ := archiveChat(t, c, j.repo)
 	chat := filepath.Base(path)
 	other := c.createConversation(j.repo, "Keep this conversation open")
-	c.call("POST", path+"/archive", nil, http.StatusConflict)
 	c.stop()
 	holdPolicyTask(t, active)
 	db := policyDB(t, j.home)

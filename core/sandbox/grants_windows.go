@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -19,11 +17,11 @@ import (
 )
 
 func srtRuntimeDir() (string, error) {
-	shim, err := exec.LookPath("srt.cmd")
+	shim, err := exec.LookPath("theora-srt.cmd")
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(filepath.Dir(shim), "node_modules", "@anthropic-ai", "sandbox-runtime"), nil
+	return filepath.Join(filepath.Dir(shim), "node_modules", "@almightie0214", "sandbox-runtime"), nil
 }
 
 func normalizedRoot(path string) string {
@@ -61,36 +59,6 @@ func Forget(ctx context.Context, dirs ...string) error {
 	}
 	if err := forgetWhere(ctx, func(path string) bool { return slices.Contains(bases, path) }); err != nil {
 		return fmt.Errorf("srt 쓰기 권한 %q: %w", dirs, err)
-	}
-	return nil
-}
-
-// ForgetStale releases this console's conversation grants and grants on its
-// vanished Task folders. Detached Task processes may still use existing folders.
-func ForgetStale(ctx context.Context, home string, repos ...string) error {
-	bases, err := roots(repos)
-	if err != nil {
-		return err
-	}
-	set := make(map[string]bool, len(bases))
-	for _, base := range bases {
-		set[base] = true
-	}
-	boxes := normalizedRoot(filepath.Join(home, "sandbox"))
-	work := normalizedRoot(filepath.Join(home, "theora-work"))
-	err = forgetWhere(ctx, func(path string) bool {
-		if set[path] || underRoot(path, boxes) {
-			return true
-		}
-		if !underRoot(path, work) {
-			return false
-		}
-		_, err := os.Lstat(path)
-		return errors.Is(err, fs.ErrNotExist)
-	})
-	// Without srt installed no grant can exist.
-	if err != nil && !errors.Is(err, exec.ErrNotFound) {
-		return fmt.Errorf("srt 쓰기 권한 (%s, 저장소 %q): %w", home, repos, err)
 	}
 	return nil
 }
@@ -157,14 +125,14 @@ func forgetRoots(ctx context.Context, exe string, roots []string) error {
 		return errors.Join(forgetRoots(ctx, exe, roots[:mid]), forgetRoots(ctx, exe, roots[mid:]))
 	}
 	if err != nil {
-		return fmt.Errorf("srt-win acl forget %q: %w: %s%s", roots, err, stderr, out)
+		return accessError(stderr, fmt.Errorf("srt-win acl forget %q: %w: %s%s", roots, err, stderr, out))
 	}
 	var results []struct{ Path, Status string }
-	if err := json.Unmarshal(out, &results); err != nil || len(results) != len(roots) {
+	if err := json.Unmarshal(out, &results); err != nil || len(results) < len(roots) {
 		return fmt.Errorf("invalid srt-win acl forget results for %q: %s%s", roots, stderr, out)
 	}
 	for _, result := range results {
-		if result.Status != "removed" && result.Status != "absent" {
+		if result.Status != "removed" && result.Status != "absent" && slices.Contains(roots, result.Path) {
 			err = errors.Join(err, fmt.Errorf("srt-win acl forget %q: %s", result.Path, result.Status))
 		}
 	}

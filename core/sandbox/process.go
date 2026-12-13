@@ -12,6 +12,7 @@ import (
 )
 
 type process struct {
+	dir            string
 	exit           int
 	job            *runningJob
 	ctx            context.Context
@@ -49,7 +50,7 @@ func startShell(ctx context.Context, req request, defaults map[string]string, st
 	if err != nil {
 		return nil, err
 	}
-	p := &process{background: req.Op == "background", done: make(chan struct{})}
+	p := &process{dir: req.Dir, background: req.Op == "background", done: make(chan struct{})}
 	p.stdout = shellOutput{state: state, stem: fmt.Sprintf("%d-stdout", req.ID)}
 	p.stderr = shellOutput{state: state, stem: fmt.Sprintf("%d-stderr", req.ID)}
 	cmd.Stdout, cmd.Stderr = &p.stdout, &p.stderr
@@ -92,11 +93,14 @@ func (p *process) wait() {
 	}
 	defer p.cancel()
 	defer p.job.close()
-	exited := make(chan error, 1)
+	type outcome struct {
+		exit int
+		err  error
+	}
+	exited := make(chan outcome, 1)
 	go func() {
-		var err error
-		p.exit, err = p.job.wait()
-		exited <- err
+		exit, err := p.job.wait()
+		exited <- outcome{exit, err}
 	}()
 	var tick <-chan time.Time
 	if p.stall > 0 {
@@ -106,7 +110,9 @@ func (p *process) wait() {
 	since := time.Now()
 	for {
 		select {
-		case err := <-exited:
+		case end := <-exited:
+			p.exit = end.exit
+			err := end.err
 			if errors.Is(err, exec.ErrWaitDelay) {
 				// The command exited successfully; a child it started still held its output.
 				p.note = leftOutputNote
@@ -132,8 +138,13 @@ func (p *process) wait() {
 				p.stopped = "stalled"
 			}
 		}
-		p.err = errors.Join(p.err, p.job.kill())
-		<-exited
+		p.kill()
+		select {
+		case end := <-exited:
+			p.exit = end.exit
+		case <-time.After(shutdownGrace):
+			p.err = errors.Join(p.err, fmt.Errorf("셸을 끝내지 못함 (PID %d · 작업 폴더 %s)", p.job.pid, p.dir))
+		}
 		return
 	}
 }
@@ -156,4 +167,10 @@ func (p *process) output() (response, error) {
 	r.Stderr, b = p.stderr.drain().excerpt("")
 	r.Truncated = a || b
 	return r, err
+}
+
+func (p *process) kill() {
+	if err := p.job.kill(); err != nil {
+		p.err = errors.Join(p.err, fmt.Errorf("프로세스 종료 실패 (PID %d · 작업 폴더 %s): %w", p.job.pid, p.dir, err))
+	}
 }

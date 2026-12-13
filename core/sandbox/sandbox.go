@@ -23,9 +23,9 @@ import (
 // Policy grants reads on ReadOnly paths. Keep them disjoint from AllowWrite roots.
 // DenyWrite keeps paths inside AllowWrite roots unwritable.
 type Policy struct {
-	Network                                   networkPolicy
-	AllowWrite, ReadOnly, DenyRead, DenyWrite []string
-	Private                                   []string // Required protected paths verified at startup.
+	Network                                                networkPolicy
+	AllowWrite, AllowCreate, ReadOnly, DenyRead, DenyWrite []string
+	Private                                                []string // Required protected paths verified at startup.
 }
 
 type Env struct {
@@ -101,6 +101,7 @@ type Worker struct {
 	done     chan struct{}
 	err      error // published by closing done
 	writeMu  sync.Mutex
+	pid      atomic.Int64
 	next     atomic.Uint64
 	mu       sync.Mutex
 	pending  map[uint64]chan response
@@ -149,7 +150,8 @@ func start(ctx context.Context, executable, dir string, policy Policy, env Env, 
 	// cannot read. Grant read on that one file only, never its directory.
 	config["filesystem"] = map[string][]string{
 		"allowWrite": append([]string{}, policy.AllowWrite...), "denyRead": append([]string{}, policy.DenyRead...),
-		"allowRead": append([]string{executable}, policy.ReadOnly...), "denyWrite": append([]string{}, policy.DenyWrite...),
+		"allowCreate": append([]string{}, policy.AllowCreate...),
+		"allowRead":   append([]string{executable}, policy.ReadOnly...), "denyWrite": append([]string{}, policy.DenyWrite...),
 	}
 	config["network"] = map[string]any{"allowedDomains": []string{}, "deniedDomains": []string{}, "allowLocalBinding": true}
 	prefix := "THEORA-" + rand.Text() + " "
@@ -200,7 +202,7 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 	input.attach(cmd)
 	decoder := json.NewDecoder(reader)
 	go func() {
-		err := runJob(life, cmd, w.input)
+		err := w.runJob(life, cmd)
 		if ctx.Err() == nil { // a failure that ended the worker from here, not its owner
 			err = errors.Join(err, context.Cause(life))
 		}
@@ -214,9 +216,13 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 		}
 		if init.Op == "init" {
 			if err != nil {
-				err = fmt.Errorf("srt: %w: %s", err, strings.TrimSpace(stderr.String()))
+				if messages.failure != nil {
+					err = messages.failure
+				} else {
+					err = fmt.Errorf("srt: %w: %s", err, strings.TrimSpace(stderr.String()))
+				}
 				if strings.Contains(stderr.String(), "wfp_loopback_mismatch") {
-					err = fmt.Errorf("%w\nsrt-win을 --allow-loopback으로 다시 설치해야 함 (관리자 승인 한 번): srt windows-install --allow-loopback --force", err)
+					err = fmt.Errorf("%w\nsrt-win을 --allow-loopback으로 다시 설치해야 함 (관리자 승인 한 번): theora-srt windows-install --allow-loopback --force", err)
 				}
 			}
 		} else if err != nil {
@@ -232,7 +238,10 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 	var ready string
 	if err := decoder.Decode(&ready); err != nil || ready != "ready" {
 		reader.Close()
-		return nil, errors.Join(fmt.Errorf("worker handshake %q", ready), err, w.Close(), ctx.Err())
+		if closeErr := w.Close(); closeErr != nil {
+			return nil, errors.Join(closeErr, ctx.Err())
+		}
+		return nil, errors.Join(fmt.Errorf("worker handshake %q", ready), err, ctx.Err())
 	}
 	go w.receive(decoder, reader)
 	if _, err := w.call(init); err != nil {
@@ -248,7 +257,7 @@ func (policy Policy) secretPaths(executable, dir, home string) ([]string, error)
 	if !filepath.IsAbs(dir) {
 		return nil, fmt.Errorf("worker directory must be absolute: %q", dir)
 	}
-	for _, paths := range [][]string{policy.AllowWrite, policy.ReadOnly, policy.DenyRead, policy.DenyWrite, policy.Private} {
+	for _, paths := range [][]string{policy.AllowWrite, policy.AllowCreate, policy.ReadOnly, policy.DenyRead, policy.DenyWrite, policy.Private} {
 		for _, path := range paths {
 			if !filepath.IsAbs(path) || strings.ContainsAny(path, "*?") {
 				return nil, fmt.Errorf("expected a literal absolute policy path: %q", path)
@@ -273,7 +282,17 @@ func (policy Policy) secretPaths(executable, dir, home string) ([]string, error)
 
 func (w *Worker) Close() error {
 	w.input.Close() // EOF lets the worker stop every job and srt unwind its ACLs.
-	<-w.done
-	w.cancel()
-	return w.err
+	select {
+	case <-w.done:
+		w.cancel()
+		return w.err
+	case <-time.After(shutdownGrace):
+		w.cancel()
+	}
+	select {
+	case <-w.done:
+		return errors.Join(fmt.Errorf("워커 종료 지연 (PID %d)", w.pid.Load()), w.err)
+	case <-time.After(3 * shutdownGrace):
+		return fmt.Errorf("워커가 끝나지 않음 (PID %d)", w.pid.Load())
+	}
 }

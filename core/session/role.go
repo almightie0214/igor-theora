@@ -49,8 +49,7 @@ func (tools Tools) forRole(role string) ([]tool, error) {
 			return nil, fmt.Errorf("인수 테스트는 구현자 세션에서만 사용 가능")
 		}
 		builtins = slices.Clone(implementerTools)
-		builtins[0].optional = append(slices.Clip(shell.optional), "host")
-		builtins[0].description += " Set host=true to request execution outside the sandbox."
+		builtins[0].description += " 격리 모드의 셸은 작업 폴더(dir)가 속한 git 저장소 전체, 저장소 밖이면 그 폴더 바로 아래 새로 만드는 것과 그 안에만 쓸 수 있다. 다른 곳에 쓰려면 그곳을 dir로 준다."
 	case "implementer":
 		reporting := report
 		reporting.optional = []string{"dispositions"}
@@ -136,9 +135,10 @@ func (s *conversation) execute(ctx context.Context, call codex.Item) (ToolResult
 		if !strings.HasPrefix(call.Name, "mcp__") {
 			var read func(string) (string, bool)
 			if call.Name == "shell" {
-				if _, err := s.builtinArgs(call); err == nil {
-					read = s.read
+				if _, err := s.builtinArgs(call); err != nil {
+					return ToolResult{Text: "error: " + err.Error()}, nil, nil
 				}
+				read = s.read
 			}
 			out, err := s.Permit(ctx, call, read)
 			if out != "" || err != nil {

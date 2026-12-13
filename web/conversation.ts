@@ -3,12 +3,11 @@ import type { UsageTotals } from './api'
 import { isRunning, isStopped, type Task } from './api'
 import type { Target } from './ChatModel'
 
-export const modes = {default: '묻기', edit: '편집 자동', auto: '모두 자동', full: '전체 권한'}
+export const modes = {default: '묻기', auto: '자동', full: '전체 권한'}
 export const modeHelp: Record<Mode,string> = {
-  default: '읽기 전용으로 판정된 셸은 격리 안에서 바로 실행합니다. 파일 수정, 그 밖의 셸 명령과 격리 밖 실행은 묻습니다.',
-  edit: '프로젝트 안 편집과 격리 안 셸은 바로 실행합니다. 프로젝트 밖 쓰기와 격리 밖 실행은 묻습니다.',
-  auto: '프로젝트 안 편집과 격리 안 셸은 바로 실행합니다. 프로젝트 밖 쓰기, 격리 밖 실행, 목록 밖 접속과 MCP 호출은 판정 모델이 확인합니다.',
-  full: '격리 없이 사용자 권한으로 실행합니다. 프로젝트 안 편집은 바로 하고 셸과 프로젝트 밖 쓰기는 판정 모델이 확인합니다.',
+  default: '파일 수정은 묻습니다. 셸은 읽기 전용 판정이면 바로 실행하고, 그 밖에는 새로 쓸 범위와 명령을 보여 주고 묻습니다.',
+  auto: '격리 안에서 셸을 실행합니다. 시작 위치 안과 해당 저장소에는 바로 쓸 수 있습니다. 그 밖으로 셸 쓰기 범위를 넓히거나 시작 위치 밖 파일을 수정할 때는 판정 모델이 확인합니다. 치명적인 작업은 묻습니다.',
+  full: '격리 없이 사용자 권한으로 실행합니다. 셸과 시작 위치 밖 파일 수정은 판정 모델이 확인합니다. 치명적인 작업은 묻습니다.',
 }
 export type Mode = keyof typeof modes
 export interface Conversation {
@@ -38,7 +37,7 @@ export interface Pending {
   name?: string
   // Go sends an empty list as null.
   spec?: {repo: string; title: string; outcome: string; criteria: {text: string; verify: string}[] | null; out_of_scope: string[] | null; constraints: string[] | null; base: string; design?: string[] | null}
-  human_words?: number[]; reason?: string; env?: Record<string,string>; dir?: string
+  human_words?: number[]; reason?: string; env?: Record<string,string>; dir?: string; scope?: string
   contract_name?: string; contract_text?: string; gate_text?: string
   repo_init?: {folder: string; files: number; bytes: number; steps: string[]}
 }
@@ -48,7 +47,7 @@ export interface ToolCall {name: string; summary: string; exit_code: number | nu
 export interface Item {
   restorable?: boolean; file_restore?: boolean
   id: number; kind: string; text?: string; seq?: number; images?: string[]; files?: {name: string; url: string}[]; task?: string; recorded_at: string
-  message_id?: number; delivered_at?: string; withdrawn?: boolean; calls?: ToolCall[]; data?: Pending | Answer
+  grant?: string; message_id?: number; delivered_at?: string; withdrawn?: boolean; calls?: ToolCall[]; data?: Pending | Answer
 }
 export interface Todo {body: string; status: 'todo' | 'doing' | 'done'; source_seq?: number}
 /** A turn that changed files; its backup holds them as they were before. */

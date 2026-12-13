@@ -25,7 +25,7 @@ func startJob(cmd *exec.Cmd) (*runningJob, error) {
 	return &runningJob{processGroup(cmd.Process.Pid), func() (int, error) {
 		err := cmd.Wait()
 		return cmd.ProcessState.ExitCode(), err
-	}}, nil
+	}, cmd.Process.Pid}, nil
 }
 
 func (g processGroup) close() error { return g.kill() }
@@ -35,17 +35,6 @@ func (g processGroup) kill() error {
 		return nil
 	}
 	return err
-}
-
-// Each command has its own group. EOF gives the worker time to kill and reap
-// those groups before the launcher itself is stopped.
-func (g processGroup) stopWorker(input *os.File, exited <-chan struct{}, grace time.Duration) {
-	input.Close()
-	select {
-	case <-exited:
-	case <-time.After(grace):
-		g.kill()
-	}
 }
 
 func (g processGroup) sample(output uint64) (progress, error) {

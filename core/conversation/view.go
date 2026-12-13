@@ -15,6 +15,7 @@ import (
 )
 
 type Item struct {
+	Grant       string            `json:"grant,omitempty"`
 	Restorable  bool              `json:"restorable,omitzero"`
 	FileRestore bool              `json:"file_restore,omitzero"`
 	ID          int64             `json:"id"`
@@ -70,7 +71,27 @@ func (e *Engine) held(c store.Conversation) func(store.HumanWord) bool {
 	return func(w store.HumanWord) bool { return turn || stopped && w.Delivery == "later" }
 }
 
-func (e *Engine) Active(id string) bool { e.mu.Lock(); defer e.mu.Unlock(); return e.active[id] != nil }
+// PrepareArchive ends an idle session only for a manual archive. Scheduled
+// cleanup skips open sessions, including long-running background jobs.
+func (e *Engine) PrepareArchive(id string, automatic bool) bool {
+	e.mu.Lock()
+	l := e.active[id]
+	if l == nil {
+		e.mu.Unlock()
+		return true
+	}
+	l.mu.Lock()
+	idle := !automatic && l.idle && l.pending == nil
+	if idle {
+		l.cancel(errSessionEnd)
+	}
+	l.mu.Unlock()
+	e.mu.Unlock()
+	if idle {
+		<-l.done
+	}
+	return idle
+}
 
 func (e *Engine) snapshot(c *store.Conversation) (*Pending, string) {
 	e.mu.Lock()
@@ -259,6 +280,7 @@ func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Eve
 		Seq       int
 		Task      string
 		Text      string
+		Grant     string
 		MessageID int64 `json:"message_id"`
 	}
 	if err := json.Unmarshal(event.Data, &data); err != nil {
@@ -294,6 +316,9 @@ func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Eve
 		it.Task = data.Task
 	case "notice":
 		it.Text = data.Text
+		if _, ok := e.grants.Load(data.Grant); ok {
+			it.Grant = data.Grant
+		}
 	case "tool":
 		it.Kind = "tools"
 		return it, it.addCall(event)

@@ -48,6 +48,25 @@ func (a *consoleAPI) routes() http.Handler {
 	a.conversationRoutes(mux)
 	a.terminalRoutes(mux)
 	routes := map[string]endpoint{
+		"POST /api/sandbox/grants/{ticket}": func(r *http.Request) (any, error) {
+			return okResult(a.conversations.GrantAccess(r.PathValue("ticket")))
+		},
+		"GET /api/sandbox/settings": func(*http.Request) (any, error) {
+			seconds, err := a.db.SandboxIdleSeconds()
+			return map[string]int64{"idle_seconds": seconds}, err
+		},
+		"PUT /api/sandbox/settings": func(r *http.Request) (any, error) {
+			var body struct {
+				Seconds int64 `json:"idle_seconds"`
+			}
+			if err := decode(r, &body, 1024); err != nil {
+				return nil, err
+			}
+			if err := a.conversations.SetSandboxIdleSeconds(body.Seconds); err != nil {
+				return nil, &apiError{400, err.Error()}
+			}
+			return okResult(nil)
+		},
 		"GET /api/health":                               a.health,
 		"GET /api/push/key":                             a.pushKey,
 		"POST /api/push/subscribe":                      a.subscribePush,
@@ -124,6 +143,7 @@ func (a *consoleAPI) health(*http.Request) (any, error) {
 	data["last_push_failure"] = a.lastPushFailure
 	if cleanErr := errors.Join(a.startCleanupErr, a.retentionErr); cleanErr != nil {
 		data["cleanup_error"] = cleanErr.Error()
+		data["grant"] = a.startGrant
 	}
 	a.mu.Unlock()
 	if err != nil {

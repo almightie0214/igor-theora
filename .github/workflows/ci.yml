@@ -30,7 +30,7 @@ jobs:
           # step cannot open the nested user namespace it needs.
           ls /etc/apparmor.d | grep -i bwrap || true
           for p in /etc/apparmor.d/*bwrap*; do [ -f "$p" ] && sudo apparmor_parser -R "$p" || true; done
-          npm install -g @anthropic-ai/sandbox-runtime
+          npm install -g https://github.com/almightie0214/sandbox-runtime/releases/download/v0.0.83-theora.1/almightie0214-sandbox-runtime-0.0.83-theora.1.tgz
       - run: go build ./...
       - run: go vet ./...
       - run: go run ./cmd/structurecheck -root .
@@ -62,30 +62,12 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Install srt
-        run: npm.cmd install -g @anthropic-ai/sandbox-runtime
+        run: npm.cmd install -g https://github.com/almightie0214/sandbox-runtime/releases/download/v0.0.83-theora.1/almightie0214-sandbox-runtime-0.0.83-theora.1.tgz
       - name: Set up the Windows sandbox
         run: |
           $npmPrefix = npm.cmd prefix -g
           $npmPrefix >> $env:GITHUB_PATH
-          & (Join-Path $npmPrefix 'srt.cmd') windows-install --allow-loopback
-      # The first logon of the sandbox account after the install creates its user profile,
-      # which takes about 25 s on a new runner. The egress probe every srt session runs
-      # first (srt-win wfp verify) makes that logon; run it while Go builds.
-      - name: Start the sandbox account's first logon
-        run: |
-          $exe = Join-Path (npm.cmd prefix -g) 'node_modules\@anthropic-ai\sandbox-runtime\vendor\srt-win\x64\srt-win.exe'
-          $script = Join-Path $env:RUNNER_TEMP 'srt-first-logon.ps1'
-          Set-Content $script @'
-          param($exe)
-          $log = Join-Path $env:RUNNER_TEMP 'srt-first-logon'
-          $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
-          $listener.Start()
-          $watch = [Diagnostics.Stopwatch]::StartNew()
-          & $exe wfp verify --target "127.0.0.1:$($listener.LocalEndpoint.Port)" --allow-loopback --write-restricted-token *> "$log.txt"
-          "$LASTEXITCODE $([int]$watch.Elapsed.TotalSeconds)" | Set-Content "$log.exit"
-          '@
-          $p = Start-Process pwsh -ArgumentList '-NoProfile', '-File', $script, $exe -PassThru -WindowStyle Hidden
-          "SRT_FIRST_LOGON=$($p.Id)" >> $env:GITHUB_ENV
+          & (Join-Path $npmPrefix 'theora-srt.cmd') windows-install --allow-loopback
       # The sandbox runs uv-managed Python from the user profile; tests copy a real one.
       - uses: astral-sh/setup-uv@v10.4.2
       - name: Install uv Python
@@ -99,14 +81,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $out
           if ($out) { exit 1 }
-      - name: Wait for the sandbox account's first logon
-        run: |
-          Wait-Process -Id $env:SRT_FIRST_LOGON -ErrorAction SilentlyContinue
-          $log = Join-Path $env:RUNNER_TEMP 'srt-first-logon'
-          Get-Content "$log.txt"
-          $code, $seconds = (Get-Content "$log.exit") -split ' '
-          "srt-win wfp verify: exit $code after $seconds s"
-          if ($code -ne '0') { exit 1 }
       - name: Go tests
         env:
           TEMP: ${{ runner.temp }}

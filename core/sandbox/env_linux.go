@@ -40,7 +40,7 @@ func childVariables(vars map[string]string) (map[string]string, error) {
 // srt on Linux starts its children as this user. Do not pass the host
 // environment (in particular provider tokens) into the namespace.
 func launcherEnv() []string {
-	env := []string{"NODE_USE_ENV_PROXY=1"}
+	env := []string{}
 	for _, k := range []string{"HOME", "PATH", "LANG", "LC_ALL", "LD_LIBRARY_PATH", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"} {
 		if value, ok := os.LookupEnv(k); ok {
 			env = append(env, k+"="+value)

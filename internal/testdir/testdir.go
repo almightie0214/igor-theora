@@ -201,7 +201,7 @@ func cleanupDirs(t *testing.T) {
 	delete(testDirs, t)
 	dirsMu.Unlock()
 
-	checkGrants(t, dirs)
+	CheckGrants(t, dirs)
 	for _, dir := range slices.Backward(dirs) {
 		if err := fileio.RemoveAll(dir); err != nil {
 			t.Error(err)

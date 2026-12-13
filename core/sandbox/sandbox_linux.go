@@ -27,11 +27,11 @@ func startPlatform(ctx context.Context, executable, dir string, policy Policy, e
 	if err := os.MkdirAll(env.Cache, 0700); err != nil {
 		return nil, err
 	}
-	return start(ctx, executable, dir, policy, env, index, secrets, map[string]any{})
+	return start(ctx, executable, dir, policy, env, index, secrets, map[string]any{"linux": map[string][]string{"allowEnv": {"LD_LIBRARY_PATH"}}})
 }
 
 func srtRuntimeDir() (string, error) {
-	shim, err := exec.LookPath("srt")
+	shim, err := exec.LookPath("theora-srt")
 	if err != nil {
 		return "", fmt.Errorf("srt: %w", err)
 	}

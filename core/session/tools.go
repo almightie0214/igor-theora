@@ -58,7 +58,7 @@ func toolSpecs(tools []tool) []codex.ToolSpec {
 				properties[key] = map[string]any{"type": "object", "additionalProperties": map[string]string{"type": "string"}}
 			case "timeout_seconds":
 				properties[key] = map[string]any{"type": "integer", "minimum": 0, "maximum": maxTimeoutSeconds}
-			case "background", "host":
+			case "background":
 				properties[key] = map[string]string{"type": "boolean"}
 			case "id", "section":
 				properties[key] = map[string]any{"type": "integer", "minimum": 1}
@@ -114,8 +114,8 @@ func (a *arguments) set(key string, value json.RawMessage) error {
 		return a.reportRows.decodeRows(key, value)
 	}
 	switch key {
-	case "host", "background":
-		return a.setFlag(key, value)
+	case "background":
+		return a.setBackground(value)
 	case "id":
 		if json.Unmarshal(value, &a.id) != nil || a.id == 0 {
 			return errors.New("id must be a positive integer")
@@ -138,14 +138,12 @@ func (a *arguments) set(key string, value json.RawMessage) error {
 	return nil
 }
 
-func (a *arguments) setFlag(key string, value json.RawMessage) error {
+func (a *arguments) setBackground(value json.RawMessage) error {
 	var flag *bool
 	if json.Unmarshal(value, &flag) != nil || flag == nil {
-		return fmt.Errorf("%s must be a boolean", key)
+		return fmt.Errorf("background must be a boolean")
 	}
-	if key == "background" {
-		a.background = *flag
-	}
+	a.background = *flag
 	return nil
 }
 

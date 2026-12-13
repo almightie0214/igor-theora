@@ -17,7 +17,7 @@ import (
 
 // os/exec does not expose PROC_THREAD_ATTRIBUTE_JOB_LIST. Pass both the job
 // and the precise set of inheritable stdio handles in the creation attributes.
-func launchInJob(cmd *exec.Cmd, job windows.Handle) (func() (int, error), error) {
+func launchInJob(cmd *exec.Cmd, job windows.Handle, pid *int) (func() (int, error), error) {
 	if cmd.Err != nil {
 		return nil, cmd.Err
 	}
@@ -32,6 +32,7 @@ func launchInJob(cmd *exec.Cmd, job windows.Handle) (func() (int, error), error)
 		streams.closeParent()
 		return nil, err
 	}
+	*pid = int(info.ProcessId)
 	windows.CloseHandle(info.Thread)
 	for _, pump := range streams.pumps {
 		go pump()

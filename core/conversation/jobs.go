@@ -16,6 +16,10 @@ type Job struct {
 	EndedAt   time.Time `json:"ended_at,omitzero"`
 	Exit      int       `json:"exit_code"`
 	Stopped   string    `json:"stopped,omitempty"`
+	Problem   string    `json:"problem,omitempty"`
+	Retiring  bool      `json:"retiring,omitempty"`
+	Scope     []string  `json:"scope,omitempty"`
+	dir       string
 	worker    *sandbox.Worker
 	id        uint64 // on worker
 	output    *Screen
@@ -24,9 +28,9 @@ type Job struct {
 // keptJobs is how many ended background commands a session keeps listed.
 const keptJobs = 10
 
-func (x *executor) startJob(w *sandbox.Worker, id uint64, line string) {
+func (x *executor) startJob(w *sandbox.Worker, id, n uint64, line string) {
 	x.l.mu.Lock()
-	x.jobs = append(x.jobs, &Job{N: x.l.jobSeq.Add(1), Command: line, StartedAt: time.Now(), worker: w, id: id, output: &Screen{}})
+	x.jobs = append(x.jobs, &Job{N: n, dir: x.plan.dir, Command: line, StartedAt: time.Now(), worker: w, id: id, output: &Screen{}})
 	x.l.mu.Unlock()
 	x.l.jobsChanged()
 }
@@ -79,6 +83,13 @@ func (x *executor) endJobs(w *sandbox.Worker, id uint64, end sandbox.Result) {
 		}
 	}
 	x.jobs = slices.DeleteFunc(x.jobs, func(j *Job) bool { return j == nil })
+	b := x.boxes[w]
+	if id == 0 && b != nil {
+		x.detachLocked(b)
+		go x.closeBoxes([]*shellBox{b})
+	} else {
+		x.idleLocked(b)
+	}
 	l.mu.Unlock()
 	if changed {
 		l.jobsChanged()
@@ -132,8 +143,28 @@ func (e *Engine) Background(id string) []Job {
 	defer l.mu.Unlock()
 	if x := l.exec; x != nil {
 		for _, j := range x.jobs {
-			jobs = append(jobs, *j)
+			row := *j
+			if b := x.boxes[j.worker]; b != nil && b != x.current && j.EndedAt.IsZero() {
+				row.Retiring = true
+				row.Scope = b.scope.paths()
+			}
+			jobs = append(jobs, row)
 		}
 	}
 	return jobs
+}
+
+func (e *Engine) StopBackground(id string, n uint64) error {
+	e.mu.Lock()
+	l := e.active[id]
+	e.mu.Unlock()
+	if l != nil {
+		l.mu.Lock()
+		x := l.exec
+		l.mu.Unlock()
+		if x != nil {
+			return x.Stop(n)
+		}
+	}
+	return fmt.Errorf("백그라운드 명령 %d의 세션이 끝남", n)
 }

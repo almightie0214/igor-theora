@@ -66,10 +66,20 @@ func captureTurnFile(path string) (turnFile, error) {
 // fails too, so only that call ends; the turn keeps its backup.
 var errNotFile = errors.New("파일도 링크도 아니어서 쓸 수 없음")
 
-func (x *executor) writeTurnFile(path string, write func(string) error) error {
+func (x *executor) writeTurnFile(path string, create bool, write func(string) error) error {
 	l := x.l
 	if err := l.backupTurn(x.callCtx); err != nil {
 		return err
+	}
+	if create {
+		name := path
+		if !filepath.IsAbs(name) {
+			name = l.c.Repo + string(filepath.Separator) + name
+		}
+		parent, _ := filepath.Split(name)
+		if err := x.Worker.MakeDirectory(parent); err != nil {
+			return err
+		}
 	}
 	if !l.fileTurn {
 		return write(path)

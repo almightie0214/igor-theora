@@ -1,9 +1,9 @@
 package sandbox
 
 import (
-	"os"
+	"errors"
+	"fmt"
 	"os/exec"
-
 	"time"
 	"unsafe"
 
@@ -16,12 +16,13 @@ func startJob(cmd *exec.Cmd) (*runningJob, error) {
 	if err != nil {
 		return nil, err
 	}
-	wait, err := launchInJob(cmd, job)
+	var pid int
+	wait, err := launchInJob(cmd, job, &pid)
 	if err != nil {
 		windows.CloseHandle(job)
 		return nil, err
 	}
-	return &runningJob{processGroup(job), wait}, nil
+	return &runningJob{processGroup(job), wait, pid}, nil
 }
 
 // killingJob is a job whose processes all end when its last handle closes, also when this process dies.
@@ -54,6 +55,28 @@ func (job processGroup) sample(output uint64) (progress, error) {
 type processGroup windows.Handle
 
 func (job processGroup) close() error { return windows.CloseHandle(windows.Handle(job)) }
-func (job processGroup) kill() error  { return windows.TerminateJobObject(windows.Handle(job), 1) }
-
-func (g processGroup) stopWorker(_ *os.File, _ <-chan struct{}, _ time.Duration) { g.kill() }
+func (job processGroup) kill() error {
+	h := windows.Handle(job)
+	if err := windows.TerminateJobObject(h, 1); err != nil {
+		return err
+	}
+	// TerminateJobObject initiates termination. Wait until descendants have also exited.
+	var list struct {
+		assigned, count uint32
+		ids             [256]uintptr
+	}
+	until := time.Now().Add(shutdownGrace)
+	for {
+		err := windows.QueryInformationJobObject(h, windows.JobObjectBasicProcessIdList, uintptr(unsafe.Pointer(&list)), uint32(unsafe.Sizeof(list)), nil)
+		if err != nil && !errors.Is(err, windows.ERROR_MORE_DATA) {
+			return err
+		}
+		if list.assigned == 0 {
+			return nil
+		}
+		if time.Now().After(until) {
+			return fmt.Errorf("작업 개체를 끝낸 뒤 프로세스가 남음 (PID %v)", list.ids[:min(list.count, uint32(len(list.ids)))])
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}

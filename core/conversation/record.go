@@ -57,7 +57,6 @@ func (l *live) record(ev session.Event) {
 }
 
 func (l *live) recordIdle(interrupted bool) {
-	l.exec.closeBox(false)
 	l.mu.Lock()
 	l.stream.Reset()
 	l.idle, l.stopped = true, interrupted

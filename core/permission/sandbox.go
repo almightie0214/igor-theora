@@ -43,7 +43,7 @@ var placeholderText = map[string]string{"commondir": "."}
 // folders under repo that exist. A folder lock (/**) denies the folder. Missing
 // read denials are left out, since a sandbox protects what it can find; call
 // MakePlaceholders first so that the Git entries exist.
-func (r *Rules) SandboxPaths(repo string) (denyRead, denyWrite []string, err error) {
+func (r *Rules) SandboxPaths(repos ...string) (denyRead, denyWrite []string, err error) {
 	seen := map[string]bool{}
 	add := func(list *[]string, name string) {
 		if _, err := os.Lstat(name); !errors.Is(err, fs.ErrNotExist) && !seen[folded(name)] {
@@ -56,21 +56,26 @@ func (r *Rules) SandboxPaths(repo string) (denyRead, denyWrite []string, err err
 	}
 	// Every locked read denial also has a locked write denial.
 	for _, path := range denyRead {
-		if within(repo, path) {
+		if slices.ContainsFunc(repos, func(repo string) bool { return within(repo, path) }) {
 			denyWrite = append(denyWrite, path)
 		}
 	}
-	// A .git link file is denied itself; the folder it names is outside the sandbox's writes.
-	if info, err := os.Lstat(filepath.Join(repo, ".git")); err == nil && !info.IsDir() {
-		add(&denyWrite, filepath.Join(repo, ".git"))
-	}
-	err = gitFolders(repo, func(dir string, kind gitKind) error {
-		for _, entry := range kind.read {
-			add(&denyWrite, filepath.Join(dir, filepath.FromSlash(strings.TrimSuffix(entry, "/**"))))
+	for _, repo := range repos {
+		// A .git link file is denied itself; the folder it names is outside the sandbox's writes.
+		if info, err := os.Lstat(filepath.Join(repo, ".git")); err == nil && !info.IsDir() {
+			add(&denyWrite, filepath.Join(repo, ".git"))
 		}
-		return nil
-	})
-	return denyRead, denyWrite, err
+		err = gitFolders(repo, func(dir string, kind gitKind) error {
+			for _, entry := range kind.read {
+				add(&denyWrite, filepath.Join(dir, filepath.FromSlash(strings.TrimSuffix(entry, "/**"))))
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	return denyRead, denyWrite, nil
 }
 
 // GitPlaceholders lists the locked Git entries missing from the Git folders under

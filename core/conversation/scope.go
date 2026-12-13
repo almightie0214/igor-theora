@@ -1,0 +1,153 @@
+package conversation
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/permission"
+)
+
+type writeScope struct {
+	Write  []string `json:"allowWrite"`
+	Create []string `json:"allowCreate"`
+}
+
+func (s writeScope) paths() []string { return slices.Concat(s.Write, s.Create) }
+
+type shellPlan struct {
+	mode, dir, root string
+	repo, missing   bool
+}
+
+func (s writeScope) expand(p shellPlan) (writeScope, bool) {
+	if p.root == "" || p.repo && slices.Contains(s.Write, p.root) || !p.repo && slices.Contains(s.Create, p.root) {
+		return s, false
+	}
+	// Never mutate the snapshot held by a running worker.
+	other, add := &s.Create, &s.Write
+	if !p.repo {
+		other, add = add, other
+	}
+	*other = slices.DeleteFunc(slices.Clone(*other), func(v string) bool { return v == p.root })
+	*add = append(slices.Clip(*add), p.root)
+	return s, true
+}
+
+func inside(parent, child string) bool {
+	rel, err := filepath.Rel(parent, child)
+	return err == nil && filepath.IsLocal(rel)
+}
+
+func (l *live) shellPlan(ctx context.Context, dir, mode string) (shellPlan, permission.Decision, error) {
+	d, err := l.decision(Pending{Action: "write", Target: dir}, mode)
+	if err != nil {
+		return shellPlan{}, d, err
+	}
+	if d.Effect == "deny" || d.Path == "" {
+		return shellPlan{}, d, fmt.Errorf("작업 폴더 쓰기 거부: %s", dir)
+	}
+	p := shellPlan{dir: d.Path, mode: mode}
+	info, err := os.Stat(p.dir)
+	if errors.Is(err, os.ErrNotExist) {
+		p.missing = true
+		p.root = fileio.NormalizedPath(p.dir)
+		return p, d, nil
+	}
+	if err != nil {
+		return p, d, err
+	}
+	if !info.IsDir() {
+		return p, d, fmt.Errorf("작업 폴더가 아님: %s", dir)
+	}
+	if mode != "full" {
+		root, branch, err := l.resolveProject(ctx, p.dir)
+		if err != nil {
+			return p, d, err
+		}
+		p.root, p.repo = root, branch != ""
+	}
+	return p, d, nil
+}
+
+func (l *live) permitShell(ctx context.Context, p Pending) (string, error) {
+	mode := l.currentMode()
+	if mode == "default" {
+		if _, err := os.Stat(p.Dir); err == nil {
+			effect, reason := l.judgeAction(ctx, p, permission.Decision{Effect: "read_only"})
+			if effect == "allow" {
+				l.exec.plan = shellPlan{mode: mode, dir: p.Dir}
+				return "", nil
+			}
+			p.Reason = reason
+		}
+	}
+	plan, d, err := l.shellPlan(ctx, p.Dir, mode)
+	if err != nil {
+		return "error: " + err.Error(), nil
+	}
+	effect, judged := l.shellEffect(ctx, &p, plan, d)
+	if effect == "deny" {
+		l.judgeDenials++
+		l.judgeChanged = true
+		return "error: 도구 호출 막힘: 셸 — " + p.Reason, nil
+	}
+	if effect == "ask" || judged {
+		if out, err := l.confirmShell(ctx, p, plan, d, effect); out != "" || err != nil {
+			return out, err
+		}
+	}
+	if judged && l.judgeDenials > 0 {
+		l.judgeDenials, l.judgeChanged = 0, true
+	}
+	l.exec.plan = plan
+	return "", nil
+}
+
+func (l *live) shellEffect(ctx context.Context, p *Pending, plan shellPlan, d permission.Decision) (string, bool) {
+	l.mu.Lock()
+	_, expand := l.exec.scope.expand(plan)
+	l.mu.Unlock()
+	switch {
+	case plan.missing:
+		p.Scope = plan.dir + "를 만들고 쓰기 허락"
+	case expand && plan.repo:
+		p.Scope = "저장소 전체 쓰기 허락 · " + plan.root
+	case expand:
+		p.Scope = "바로 아래 새 항목과 그 안에 쓰기 허락 · " + plan.root
+	}
+	if d.Rule != nil && d.Rule.Effect == "ask" {
+		p.Reason = d.Reason
+		return "ask", false
+	}
+	if plan.mode == "default" {
+		return "ask", false
+	}
+	if plan.mode == "auto" && (!expand || inside(l.c.Repo, plan.root) || plan.repo && inside(plan.root, l.c.Repo)) {
+		return "allow", false
+	}
+	effect, reason := l.judgeAction(ctx, *p, permission.Decision{Effect: "judge"})
+	p.Reason = reason
+	return effect, true
+}
+
+func (l *live) confirmShell(ctx context.Context, p Pending, plan shellPlan, d permission.Decision, effect string) (string, error) {
+	if effect == "ask" {
+		p.Kind = "permission"
+		if out, err := l.ask(ctx, &p); err != nil || out != "" {
+			if errors.Is(err, errWords) {
+				return "error: " + err.Error(), nil
+			}
+			return out, err
+		}
+	}
+	now, check, err := l.shellPlan(ctx, p.Dir, plan.mode)
+	if err != nil || now != plan || changedBoundary(d, check) || check.Effect == "ask" && check.Rule != nil && effect != "ask" {
+		return "error: " + boundaryChanged, nil
+	}
+	return "", nil
+}

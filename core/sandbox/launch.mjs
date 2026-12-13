@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 const [runtime, command] = process.argv.slice(1);
 const { SandboxManager, SandboxRuntimeConfigSchema, VENDORED_SRT_WIN_EXE } =
   await import(pathToFileURL(runtime));
-// Earlier runtimes interpret a denial object as a truthy approval.
+// A runtime must honor structured network denials.
 if (SandboxManager.askCallbackDenyReason !== true) {
   throw new Error('사용 중인 srt는 사유가 있는 네트워크 거부를 지원하지 않습니다.');
 }
@@ -52,7 +52,12 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
   });
 }
 try {
-  await SandboxManager.initialize(config, network);
+  try {
+    await SandboxManager.initialize(config, network);
+  } catch (error) {
+    process.stderr.write(prefix + JSON.stringify({failure: error.message, code: error.code}) + '\n');
+    throw error;
+  }
   const { argv, env } = await SandboxManager.wrapWithSandboxArgv(command);
   if (interrupted) throw new Error(interrupted);
   child = spawn(argv[0], argv.slice(1), { shell: false, stdio: [windows ? 'ignore' : 3, 1, 2], env });

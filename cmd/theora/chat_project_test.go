@@ -38,16 +38,15 @@ func TestSRTChatFindPhrase(t *testing.T) {
 }
 
 // Behavior 9: requested edits change the project file and stale edits report failure while preserving the user's change.
-func TestSRTChatEditFile(t *testing.T) {
+func TestChatEditFile(t *testing.T) {
 	t.Parallel()
-	testdir.SRT(t)
 	repo := projectRepo(t)
 	const name = "cover.txt"
 	path := filepath.Join(repo, name)
 	testdir.Write(t, path, "blue cover")
 	provider := make(chatProvider)
 	s := chatControlled(t, repo, provider)
-	s.call("PUT", s.path+"/mode", map[string]string{"mode": "edit"}, 200)
+	s.call("PUT", s.path+"/mode", map[string]string{"mode": "auto"}, 200)
 	edit := func(old, next string) codex.Response {
 		return testdir.CallReply("edit", "path", name, "old", old, "new", next)
 	}

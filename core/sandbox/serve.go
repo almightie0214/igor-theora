@@ -191,6 +191,8 @@ func fileRequest(req request, res *response) error {
 		var err error
 		res.Data, err = readFile(req.Path, req.Limit)
 		return err
+	case "mkdir":
+		return os.MkdirAll(req.Path, 0755)
 	case "write":
 		return writeWorkerFile(req.Path, req.Data)
 	case "edit":

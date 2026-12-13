@@ -43,6 +43,7 @@ type consoleAPI struct {
 	retaining                     map[string]*itemLock
 	archivePolicyMu               sync.Mutex
 	startCleanupErr, retentionErr error
+	startGrant                    string
 	rolesMu                       sync.Mutex
 	wg                            sync.WaitGroup
 	catalogMu                     sync.Mutex
@@ -86,7 +87,7 @@ func console(ctx context.Context, home, profile string, args []string, client *h
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	// The console lock is held, so no session of this home runs yet.
-	swept := errors.Join(fileio.SweepHomeWrites(home), fileio.RemoveAll(filepath.Join(home, mcpTestDir)), fileio.RemoveAll(filepath.Join(home, skillInstallDir)), config.SweepSecrets(ctx, profile), conversation.Sweep(ctx, home, db), taskloop.Sweep(ctx, home, db), snapshot.Sweep(ctx, filepath.Join(home, "projects")))
+	swept := errors.Join(fileio.SweepHomeWrites(home), fileio.RemoveAll(filepath.Join(home, mcpTestDir)), fileio.RemoveAll(filepath.Join(home, skillInstallDir)), config.SweepSecrets(ctx, profile), conversation.Sweep(ctx, home), taskloop.Sweep(ctx, home, db), snapshot.Sweep(ctx, filepath.Join(home, "projects")))
 	serving := make(chan struct{})
 	handler, token, closeAPI, err := consoleHandler(ctx, db, home, profile, actual, exe, client, swept, serving)
 	if err != nil {
@@ -132,6 +133,7 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 		return nil, "", nil, err
 	}
 	api.startCleanupErr = swept
+	api.startGrant = api.conversations.GrantTicket(swept)
 	api.retaining = make(map[string]*itemLock)
 	api.catalogJobs = make(map[string]*catalogJob)
 	api.mcpTests, api.mcpLogging, api.mcpStates = map[string]mcpTest{}, map[string]*mcpLoginWait{}, map[string]*mcpLoginWait{}

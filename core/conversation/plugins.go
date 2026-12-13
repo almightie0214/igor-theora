@@ -63,15 +63,17 @@ func (l *live) startHook(ctx context.Context, x *executor, p config.Plugin, line
 	l.mu.Lock()
 	mode := l.mode
 	l.mu.Unlock()
-	if err := x.selectWorker(ctx, mode, false); err != nil {
-		return "", err
-	}
-	env := map[string]string{"CLAUDE_PLUGIN_ROOT": p.Dir, "CLAUDE_PROJECT_DIR": l.c.Repo}
-	line, err := hookLine(line, env)
+	worker, release, err := x.acquire(ctx, shellPlan{mode: mode, dir: l.c.Repo})
 	if err != nil {
 		return "", err
 	}
-	res, _, err := x.selected.Run(ctx, sandbox.Command{Line: line, Dir: l.c.Repo, Env: env, Stall: stall})
+	defer release()
+	env := map[string]string{"CLAUDE_PLUGIN_ROOT": p.Dir, "CLAUDE_PROJECT_DIR": l.c.Repo}
+	line, err = hookLine(line, env)
+	if err != nil {
+		return "", err
+	}
+	res, _, err := worker.Run(ctx, sandbox.Command{Line: line, Dir: l.c.Repo, Env: env, Stall: stall})
 	if err != nil {
 		return "", err
 	}

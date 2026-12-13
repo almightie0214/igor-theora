@@ -58,15 +58,17 @@ type Engine struct {
 	projects                sync.Mutex
 	heads                   map[string]string
 	boxMu                   sync.Mutex
-	boxes                   map[string]int      // open conversation sandboxes per repository
+	boxes                   map[string]int      // open conversation sandboxes per write or create root
 	marks                   map[string][]string // Git placeholders kept while a repository has sandboxes
 	// stats keeps one *snapshot.StatCache per project for the change view's work tree
 	// scans; it lives with the engine and holds a size, time and ID per file.
-	stats sync.Map
+	stats  sync.Map
+	grants sync.Map
 	// canvasLocks holds a *sync.Mutex per conversation id that orders reads and changes of its canvas board.
 	// ponytail: entries stay for the engine's life, a few bytes per conversation opened.
 	canvasLocks sync.Map
 	terms       terminals
+	idleSeconds atomic.Int64
 	jobSeq      atomic.Uint64 // numbers background commands across sessions
 }
 type live struct {
@@ -147,9 +149,15 @@ func New(ctx context.Context, options Options) (*Engine, error) {
 	if err := options.Store.ResetConversationStatus(); err != nil {
 		return nil, err
 	}
+	seconds, err := options.Store.SandboxIdleSeconds()
+	if err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithCancel(ctx)
-	return &Engine{Options: options, ctx: ctx, cancel: cancel, active: make(map[string]*live), heads: make(map[string]string), boxes: make(map[string]int), marks: make(map[string][]string),
-		terms: terminals{tabs: map[string][]*TerminalTab{}, last: map[string]int{}, run: rand.Text()}}, nil
+	e := &Engine{Options: options, ctx: ctx, cancel: cancel, active: make(map[string]*live), heads: make(map[string]string), boxes: make(map[string]int), marks: make(map[string][]string),
+		terms: terminals{tabs: map[string][]*TerminalTab{}, last: map[string]int{}, run: rand.Text()}}
+	e.idleSeconds.Store(seconds)
+	return e, nil
 }
 
 // Close ends every session and shell tab.
@@ -287,14 +295,14 @@ func (e *Engine) startLocked(c store.Conversation, branch string) {
 		err := l.run(ctx, branch)
 		e.mu.Lock()
 		defer e.mu.Unlock()
-		if e.ctx.Err() != nil || errors.Is(err, errRestoreTurn) {
+		if e.ctx.Err() != nil || errors.Is(err, errSessionEnd) {
 			l.status("idle", "기다림")
 		} else if err != nil {
 			l.status("error", err.Error())
 		}
 		delete(e.active, c.ID)
 		cancel(nil)
-		if e.ctx.Err() != nil || !l.posted || errors.Is(err, errRestoreTurn) {
+		if e.ctx.Err() != nil || !l.posted || errors.Is(err, errSessionEnd) {
 			return
 		}
 		// A word sent to a session that then ended is answered by a new one.
@@ -341,17 +349,14 @@ func (l *live) run(ctx context.Context, branch string) error {
 	defer func() {
 		l.leftover(errors.Join(worker.Close(), fileio.RemoveAll(workers)))
 	}()
-	x := &executor{Worker: worker, l: l, life: ctx}
+	x := &executor{Worker: worker, l: l, life: ctx, boxes: make(map[*sandbox.Worker]*shellBox)}
 	x.watchJobs(worker)
 	// The output views of commands still running end with the session.
 	defer x.endJobs(worker, 0, sandbox.Result{Stopped: "closed"})
 	l.mu.Lock()
 	l.exec = x
-	if l.mode != "full" {
-		x.prepareBoxLocked()
-	}
 	l.mu.Unlock()
-	defer x.closeBox(true)
+	defer x.shutdown()
 	if err := l.configure(ctx, branch, x, &spec); err != nil {
 		return err
 	}

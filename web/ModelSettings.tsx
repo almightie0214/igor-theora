@@ -16,7 +16,7 @@ type Settings = {roles: Targets; judge_problems?: Record<string,string>; target_
 type Editing = {kind: 'model'|'context'; role: Role; original?: Target}
 const endpoint = '/api/settings/roles'
 const emptyHint: Partial<Record<Role,string>> = {
-  assistant:'없으면 대화를 쓸 수 없음', reader:'없으면 웹 읽기 없음', judge:"없으면 목록 밖 접속과 '모두 자동'의 MCP 호출을 거부",
+  assistant:'없으면 대화를 쓸 수 없음', reader:'없으면 웹 읽기 없음', judge:"없으면 목록 밖 접속과 '자동'의 MCP 호출을 거부",
 }
 
 function useRoleSettings(version: number, refresh: () => void) {
