@@ -104,3 +104,49 @@ func checkWritten(t *testing.T, locked string, want map[string]string) {
 		}
 	}
 }
+
+// A failed revoke or removal leaves its record for the next launch, even
+// when other sessions are still using their own records.
+func TestSRTRetrySandboxCleanup(t *testing.T) {
+	testdir.SRT(t)
+	c := sandboxConsole(t)
+	c.mode = "auto"
+	c.sandboxOpen()
+	c.sandboxSend("Open", testdir.CallReply("shell", "command", "echo first"))
+	if got := c.sandboxResult("Open"); !strings.Contains(got, "exit_code=0") {
+		t.Fatal(got)
+	}
+	dir := filepath.Join(c.home, "data", "sandbox-records")
+	if err := os.Chmod(dir, 0500); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := os.Chmod(dir, 0700); err != nil {
+			t.Error(err)
+		}
+	}()
+	c.call("PUT", c.path+"/mode", map[string]string{"mode": "full"}, 200)
+	var health struct {
+		Error string `json:"cleanup_error"`
+	}
+	c.get("/api/health", &health)
+	if !strings.Contains(health.Error, dir) {
+		t.Fatalf("missing cleanup diagnostic: %s", health.Error)
+	}
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	c.call("PUT", c.path+"/mode", map[string]string{"mode": "auto"}, 200)
+	c.sandboxSend("Reopen", testdir.CallReply("shell", "command", "echo second"))
+	if got := c.sandboxResult("Reopen"); !strings.Contains(got, "exit_code=0") {
+		t.Fatal(got)
+	}
+	health.Error = ""
+	c.get("/api/health", &health)
+	if health.Error != "" {
+		t.Fatal(health.Error)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+		t.Fatalf("cleanup retry: %v %v", entries, err)
+	}
+}

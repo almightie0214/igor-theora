@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { conversationEndpoint, errorText, request } from './api'
 
-export function GrantAccess({ticket}: {ticket: string}) {
+export function GrantAccess({ticket, path}: {ticket: string; path?: string}) {
   const [state, setState] = useState('')
   const pending = state === 'PC 화면에서 관리자 승인을 기다림'
   if (state === '권리를 줌') return <span role="status">{state}</span>
   return <span className="grant-action">
-    {!pending && <button className="btn" onClick={async () => {
+    {!pending && <button className="btn" aria-label={path && path + ' 권한 변경 권리 주기'} onClick={async () => {
       setState('PC 화면에서 관리자 승인을 기다림')
       try {
         await request('/api/sandbox/grants/' + encodeURIComponent(ticket), {})

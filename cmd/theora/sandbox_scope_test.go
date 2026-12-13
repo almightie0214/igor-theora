@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/taskloop"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -33,6 +35,12 @@ func TestSRTConversationWriteScope(t *testing.T) {
 	}
 	testdir.CheckGrants(t, []string{c.repo})
 	c.call("PUT", c.path+"/mode", map[string]string{"mode": "auto"}, 200)
+	nested := filepath.Join(c.repo, "missing", "nested")
+	c.sandboxSend("Create in repository", testdir.CallReply("shell", "command", "echo scope > ../../root.txt", "dir", nested))
+	if out := c.sandboxResult("Create in repository"); !strings.Contains(out, "exit_code=0") {
+		t.Fatal(out)
+	}
+	checkScopeFile(t, c.repo, "root.txt")
 	for _, dir := range []string{c.repo, other} {
 		word := "Write " + dir
 		c.sandboxSend(word, testdir.CallReply("shell", "command", "echo scope > note.txt", "dir", dir))
@@ -41,6 +49,7 @@ func TestSRTConversationWriteScope(t *testing.T) {
 		}
 		checkScopeFile(t, dir, "note.txt")
 	}
+	waitBoxes(t, c.home, 1)
 	blocked := filepath.Join(untouched, "unapproved")
 	c.sandboxSend("No access", testdir.CallReply("shell", "command", fmt.Sprintf("echo bad > %q", filepath.ToSlash(blocked))))
 	if got := c.sandboxResult("No access"); strings.Contains(got, "exit_code=0") {
@@ -50,6 +59,14 @@ func TestSRTConversationWriteScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.call("PUT", c.path+"/mode", map[string]string{"mode": "default"}, 200)
+	c.sandboxSend("Create in approved repository", testdir.CallReply("shell", "command", "echo scope > note.txt", "dir", filepath.Join(c.repo, "approved")))
+	pending := c.sandboxPending()
+	if pending.Scope != "" {
+		t.Fatal(pending)
+	}
+	c.sandboxAnswer(pending, "allow_once")
+	c.sandboxResult("Create in approved repository")
+	checkScopeFile(t, c.repo, "approved/note.txt")
 	newDir := filepath.Join(testdir.New(t), "new", "nested")
 	for _, answer := range []string{"deny", "allow_once"} {
 		c.sandboxSend(answer, testdir.CallReply("shell", "command", "echo scope > note.txt", "dir", newDir))
@@ -136,7 +153,7 @@ func waitBoxes(t *testing.T, home string, want int) {
 	until := time.Now().Add(30 * time.Second)
 	for {
 		entries, err := os.ReadDir(filepath.Join(home, "sandbox"))
-		if err != nil {
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			t.Fatal(err)
 		}
 		if len(entries) == want {
@@ -198,4 +215,115 @@ func TestConversationWithoutSandboxRuntime(t *testing.T) {
 		t.Fatalf("startup notices: %d", count)
 	}
 	c.call("POST", c.path+"/archive", nil, 200)
+}
+
+// Both an ordinary starting folder and a Git checkout can contain the console home.
+func TestSRTSandboxHomeProtection(t *testing.T) {
+	testdir.SRT(t)
+	for _, kind := range []string{"plain", "git"} {
+		t.Run(kind, func(t *testing.T) {
+			repo := testdir.New(t)
+			if kind == "git" {
+				repo = projectRepo(t)
+			}
+			c := homeConsole(t, repo)
+			home := c.home
+			c.sandboxOpen()
+			c.sandboxSend("First session", testdir.CallReply("shell", "command", "echo scope > note.txt"))
+			if got := c.sandboxResult("First session"); !strings.Contains(got, "exit_code=0") {
+				t.Fatal(got)
+			}
+			records, err := filepath.Glob(filepath.Join(home, "data", "sandbox-records", "*.json"))
+			if err != nil || len(records) != 1 {
+				t.Fatalf("records: %v %v", records, err)
+			}
+			before, err := os.ReadFile(records[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.repo = repo
+			c.sandboxOpen()
+			c.sandboxSend("Second session", testdir.CallReply("shell", "command", "echo scope > note.txt"))
+			if got := c.sandboxResult("Second session"); !strings.Contains(got, "exit_code=0") {
+				t.Fatal(got)
+			}
+			checkScopeFile(t, repo, "note.txt")
+			c.sandboxSend("Try another record", testdir.CallReply("shell", "command", fmt.Sprintf("echo forged > %q", filepath.ToSlash(records[0]))))
+			// Linux masks a denied directory with an empty tmpfs. Only the
+			// host file can tell whether a write reached the cleanup record.
+			if got := c.sandboxResult("Try another record"); !strings.Contains(got, "exit_code=") {
+				t.Fatal(got)
+			}
+			if after, err := os.ReadFile(records[0]); err != nil || string(after) != string(before) {
+				t.Fatalf("changed cleanup record: %s %v", after, err)
+			}
+			checkDeniedHomeWrite(t, c)
+			c.quit()
+			if entries, err := os.ReadDir(filepath.Dir(records[0])); err != nil || len(entries) != 0 {
+				t.Fatalf("leftover records: %v %v", entries, err)
+			}
+		})
+	}
+}
+
+func homeConsole(t *testing.T, repo string) *sandboxChat {
+	t.Helper()
+	home := filepath.Join(repo, ".theora")
+	if _, err := taskloop.PrepareHome(home); err != nil {
+		t.Fatal(err)
+	}
+	_, profile := testdir.Home(t)
+	configureModel(t, home, profile)
+	roles := allRoles(modelTarget("codex", "chat"))
+	roles.Judge = []config.Target{modelTarget("codex", "judge")}
+	writeSettings(t, home, roles)
+	provider := make(chatProvider)
+	judge := testdir.Check(riskScores(1, 0, 1), func(req codex.Request) {
+		if !strings.EqualFold(actionState(t, req).Dir, home) {
+			t.Error("wrong reviewed directory")
+		}
+	})
+	server := testdir.ModelServer(t, testdir.ByModel(map[string]testdir.Answer{"chat": provider.chatServe, "judge": judge}))
+	api := startConsole(t, home, profile, server)
+	c := &sandboxChat{testConsole: api, home: home, profile: profile, repo: projectRepo(t), mode: "auto", eventsCh: api.events(t.Context(), ""), provider: provider}
+	return c
+}
+
+func checkDeniedHomeWrite(t *testing.T, c *sandboxChat) {
+	t.Helper()
+	home := c.home
+	c.sandboxSend("Write inside home", testdir.CallReply("shell", "command", "echo blocked > blocked.txt", "dir", home))
+	p := c.sandboxPending()
+	if !strings.Contains(p.Reason, "치명적인 작업") {
+		t.Fatal(p)
+	}
+	c.sandboxAnswer(p, "allow_once")
+	if got := c.sandboxResult("Write inside home"); !strings.Contains(got, "exit_code=") || strings.Contains(got, "exit_code=0") {
+		t.Fatal(got)
+	}
+	if _, err := os.Stat(filepath.Join(home, "blocked.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+
+}
+
+func TestSRTCancelSandboxStartup(t *testing.T) {
+	testdir.SRT(t)
+	c := sandboxConsole(t)
+	c.mode = "auto"
+	c.sandboxOpen()
+	c.sandboxSend("Switch", testdir.CallReply("shell", "command", "echo interrupted"))
+	// Wait until the launch has its state directory, then cancel it via mode change.
+	waitBoxes(t, c.home, 1)
+	c.call("PUT", c.path+"/mode", map[string]string{"mode": "full"}, 200)
+	got := c.sandboxResult("Switch")
+	if !strings.Contains(got, "error:") {
+		t.Fatal(got)
+	}
+	waitBoxes(t, c.home, 0)
+	for _, it := range c.view(c.path).Items {
+		if it.Kind == "notice" && strings.Contains(it.Text, "샌드박스를 띄우지 못함") {
+			t.Fatal(it.Text)
+		}
+	}
 }

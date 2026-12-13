@@ -316,7 +316,7 @@ func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Eve
 		it.Task = data.Task
 	case "notice":
 		it.Text = data.Text
-		if _, ok := e.grants.Load(data.Grant); ok {
+		if e.access.active(data.Grant) {
 			it.Grant = data.Grant
 		}
 	case "tool":

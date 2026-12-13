@@ -36,6 +36,7 @@ type Options struct {
 	JobsChanged  func(id string) // a background command of the conversation started or ended
 	// TerminalsChanged tells that a shell tab of the conversation opened or ended.
 	TerminalsChanged func(id string)
+	CleanupChanged   func()
 	TaskStatus       func(context.Context, string) (string, error)
 	RunTask          func(context.Context, string) error
 	StopTask         func(id, reason string) error
@@ -62,8 +63,10 @@ type Engine struct {
 	marks                   map[string][]string // Git placeholders kept while a repository has sandboxes
 	// stats keeps one *snapshot.StatCache per project for the change view's work tree
 	// scans; it lives with the engine and holds a size, time and ID per file.
-	stats  sync.Map
-	grants sync.Map
+	stats          sync.Map
+	access         accessRequests
+	pendingCleanup map[string]error
+	activeRecords  map[string]bool
 	// canvasLocks holds a *sync.Mutex per conversation id that orders reads and changes of its canvas board.
 	// ponytail: entries stay for the engine's life, a few bytes per conversation opened.
 	canvasLocks sync.Map
@@ -156,6 +159,8 @@ func New(ctx context.Context, options Options) (*Engine, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	e := &Engine{Options: options, ctx: ctx, cancel: cancel, active: make(map[string]*live), heads: make(map[string]string), boxes: make(map[string]int), marks: make(map[string][]string),
 		terms: terminals{tabs: map[string][]*TerminalTab{}, last: map[string]int{}, run: rand.Text()}}
+	e.pendingCleanup = make(map[string]error)
+	e.activeRecords = make(map[string]bool)
 	e.idleSeconds.Store(seconds)
 	return e, nil
 }
@@ -168,6 +173,7 @@ func (e *Engine) Close() {
 	// OpenTerminal checks the engine's end under the lock CloseTerminals takes.
 	e.CloseTerminals("")
 	e.wg.Wait()
+	e.access.clear()
 }
 
 // Create starts a conversation in mode, or inherits the last conversation's mode.

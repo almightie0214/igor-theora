@@ -35,3 +35,5 @@
 .sheet .gnode.bg-job .st{font-size:0;gap:0}
 .sheet .job-stop{margin-left:-18px;min-width:190px}
 .grant-action{display:flex;margin-top:4px}
+.cleanup-grant{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;padding:5px 12px;font-size:13px;overflow-wrap:anywhere}
+.cleanup-grant .grant-action{margin:0}

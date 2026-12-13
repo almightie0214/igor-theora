@@ -52,26 +52,39 @@ func (l *live) shellPlan(ctx context.Context, dir, mode string) (shellPlan, perm
 		return shellPlan{}, d, fmt.Errorf("작업 폴더 쓰기 거부: %s", dir)
 	}
 	p := shellPlan{dir: d.Path, mode: mode}
-	info, err := os.Stat(p.dir)
-	if errors.Is(err, os.ErrNotExist) {
-		p.missing = true
-		p.root = fileio.NormalizedPath(p.dir)
-		return p, d, nil
-	}
+	parent, err := existingDirectory(p.dir)
 	if err != nil {
 		return p, d, err
 	}
-	if !info.IsDir() {
-		return p, d, fmt.Errorf("작업 폴더가 아님: %s", dir)
-	}
+	p.missing = parent != p.dir
 	if mode != "full" {
-		root, branch, err := l.resolveProject(ctx, p.dir)
+		root, branch, err := l.resolveProject(ctx, parent)
 		if err != nil {
 			return p, d, err
 		}
 		p.root, p.repo = root, branch != ""
+		if p.missing && !p.repo {
+			p.root = fileio.NormalizedPath(p.dir)
+		}
 	}
 	return p, d, nil
+}
+
+func existingDirectory(dir string) (string, error) {
+	for {
+		info, err := os.Stat(dir)
+		if errors.Is(err, os.ErrNotExist) && filepath.Dir(dir) != dir {
+			dir = filepath.Dir(dir)
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		if !info.IsDir() {
+			return "", fmt.Errorf("작업 폴더가 아님: %s", dir)
+		}
+		return dir, nil
+	}
 }
 
 func (l *live) permitShell(ctx context.Context, p Pending) (string, error) {
@@ -112,22 +125,14 @@ func (l *live) shellEffect(ctx context.Context, p *Pending, plan shellPlan, d pe
 	l.mu.Lock()
 	_, expand := l.exec.scope.expand(plan)
 	l.mu.Unlock()
-	switch {
-	case plan.missing:
-		p.Scope = plan.dir + "를 만들고 쓰기 허락"
-	case expand && plan.repo:
-		p.Scope = "저장소 전체 쓰기 허락 · " + plan.root
-	case expand:
-		p.Scope = "바로 아래 새 항목과 그 안에 쓰기 허락 · " + plan.root
-	}
-	if d.Rule != nil && d.Rule.Effect == "ask" {
-		p.Reason = d.Reason
+	p.Scope = plan.description(expand)
+	if d.Effect == "ask" {
+		if d.Reason != "" {
+			p.Reason = d.Reason
+		}
 		return "ask", false
 	}
-	if plan.mode == "default" {
-		return "ask", false
-	}
-	if plan.mode == "auto" && (!expand || inside(l.c.Repo, plan.root) || plan.repo && inside(plan.root, l.c.Repo)) {
+	if plan.mode == "auto" && d.Effect == "allow" && (!expand || inside(l.c.Repo, plan.root) || plan.repo && inside(plan.root, l.c.Repo)) {
 		return "allow", false
 	}
 	effect, reason := l.judgeAction(ctx, *p, permission.Decision{Effect: "judge"})
@@ -146,8 +151,24 @@ func (l *live) confirmShell(ctx context.Context, p Pending, plan shellPlan, d pe
 		}
 	}
 	now, check, err := l.shellPlan(ctx, p.Dir, plan.mode)
-	if err != nil || now != plan || changedBoundary(d, check) || check.Effect == "ask" && check.Rule != nil && effect != "ask" {
+	if err != nil || now != plan || changedBoundary(d, check) || check.Effect == "ask" && effect != "ask" {
 		return "error: " + boundaryChanged, nil
 	}
 	return "", nil
+}
+
+func (plan shellPlan) description(expand bool) string {
+	switch {
+	case plan.missing && (expand || plan.mode == "full"):
+		label := plan.dir + "를 만들고 쓰기 허락"
+		if plan.repo {
+			label += " · 저장소 전체 " + plan.root
+		}
+		return label
+	case expand && plan.repo:
+		return "저장소 전체 쓰기 허락 · " + plan.root
+	case expand:
+		return "바로 아래 새 항목과 그 안에 쓰기 허락 · " + plan.root
+	}
+	return ""
 }

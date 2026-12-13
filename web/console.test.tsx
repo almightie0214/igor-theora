@@ -1601,3 +1601,27 @@ it('폴더 권한 알림에서 관리자 승인을 기다리고 결과를 표시
   finish(Response.json({ok: true}))
   await element('.notice', '권리를 줌')
 })
+
+it('시작 정리에서 실패한 폴더마다 승인 단추를 보이고 처리한 요청은 다시 표시하지 않는다', async () => {
+  const first = {path:'/projects/first', ticket:'one'}
+  const second = {path:'/projects/second', ticket:'two'}
+  const path = conversation()
+  reply('/api/health', {cleanup_error:'권한 변경 필요', grants:[first, second]})
+  const grant = vi.fn(() => {
+    reply('/api/health', {cleanup_error:'권한 변경 필요', grants:[first]})
+    return Response.json({ok:true})
+  })
+  reply('/api/sandbox/grants/two', grant)
+  await open(path)
+  await button(first.path+' 권한 변경 권리 주기')
+  ;(await button(second.path+' 권한 변경 권리 주기')).click()
+  await vi.waitFor(() => expect(grant).toHaveBeenCalledOnce())
+  sendEvent('settings',{})
+  await vi.waitFor(() => expect(document.querySelectorAll('.cleanup-grant')).toHaveLength(1))
+  await open(path)
+  await button(first.path+' 권한 변경 권리 주기')
+  expect(document.querySelectorAll('.cleanup-grant')).toHaveLength(1)
+  reply('/api/health', {ok:true})
+  sendEvent('settings',{})
+  await vi.waitFor(() => expect(document.querySelector('.cleanup-grant')).toBeNull())
+})

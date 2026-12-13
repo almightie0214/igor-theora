@@ -1,0 +1,169 @@
+package conversation
+
+import (
+	"crypto/rand"
+	"errors"
+	"maps"
+	"slices"
+	"sync"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/sandbox"
+)
+
+type GrantRequest struct {
+	Ticket string `json:"ticket"`
+	Path   string `json:"path"`
+}
+
+type grantEntry struct {
+	denied *sandbox.AccessDenied
+	source string
+	busy   bool
+}
+
+// Cleanup errors are replaceable, unlike historical notices. Publishing a
+// retry updates the live buttons without waiting for a console restart.
+type accessRequests struct {
+	mu      sync.Mutex
+	tickets map[string]*grantEntry
+	cleanup map[string]error
+}
+
+func (a *accessRequests) clear() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	clear(a.tickets)
+	clear(a.cleanup)
+}
+
+// Joined errors may contain several denials from one invocation of acl forget.
+func deniedPaths(err error, paths map[string]*sandbox.AccessDenied) {
+	switch e := err.(type) {
+	case *sandbox.AccessDenied:
+		paths[fileio.NormalizedPath(e.Path())] = e
+	case interface{ Unwrap() []error }:
+		for _, inner := range e.Unwrap() {
+			deniedPaths(inner, paths)
+		}
+	case interface{ Unwrap() error }:
+		deniedPaths(e.Unwrap(), paths)
+	}
+}
+
+func (a *accessRequests) update(source string, err error, cleanup bool) string {
+	paths := map[string]*sandbox.AccessDenied{}
+	deniedPaths(err, paths)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.tickets == nil {
+		a.tickets = make(map[string]*grantEntry)
+		a.cleanup = make(map[string]error)
+	}
+	if cleanup {
+		if err == nil {
+			delete(a.cleanup, source)
+		} else {
+			a.cleanup[source] = err
+		}
+	}
+	var first string
+	for ticket, item := range a.tickets {
+		if item.source != source {
+			continue
+		}
+		key := fileio.NormalizedPath(item.denied.Path())
+		if _, ok := paths[key]; !ok {
+			delete(a.tickets, ticket)
+			continue
+		}
+		delete(paths, key)
+		first = ticket
+	}
+	for _, path := range slices.Sorted(maps.Keys(paths)) {
+		ticket := rand.Text()
+		a.tickets[ticket] = &grantEntry{denied: paths[path], source: source}
+		if first == "" {
+			first = ticket
+		}
+	}
+	return first
+}
+
+func (a *accessRequests) active(ticket string) bool {
+	if ticket == "" {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.tickets[ticket] != nil
+}
+
+func (e *Engine) CleanupStatus() (error, []GrantRequest) {
+	a := &e.access
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var problems []error
+	for _, source := range slices.Sorted(maps.Keys(a.cleanup)) {
+		problems = append(problems, a.cleanup[source])
+	}
+	byPath := map[string]GrantRequest{}
+	for _, ticket := range slices.Sorted(maps.Keys(a.tickets)) {
+		item := a.tickets[ticket]
+		if a.cleanup[item.source] != nil {
+			path := item.denied.Path()
+			byPath[fileio.NormalizedPath(path)] = GrantRequest{ticket, path}
+		}
+	}
+	var grants []GrantRequest
+	for _, key := range slices.Sorted(maps.Keys(byPath)) {
+		grants = append(grants, byPath[key])
+	}
+	return errors.Join(problems...), grants
+}
+
+// Never accept a path from a browser or hold the lock during UAC.
+func (e *Engine) GrantAccess(ticket string) error {
+	a := &e.access
+	a.mu.Lock()
+	item := a.tickets[ticket]
+	if item == nil || item.busy {
+		a.mu.Unlock()
+		return errors.New("이미 처리 중이거나 만료된 권한 요청")
+	}
+	item.busy = true
+	cleanup := a.cleanup[item.source] != nil
+	a.mu.Unlock()
+	err := item.denied.Grant()
+	a.mu.Lock()
+	item.busy = false
+	if err == nil {
+		for key, other := range a.tickets {
+			if sameDirectory(item.denied.Path(), other.denied.Path()) {
+				delete(a.tickets, key)
+			}
+		}
+	}
+	a.mu.Unlock()
+	if err == nil && cleanup {
+		e.boxMu.Lock()
+		e.retryCleanup(e.ctx)
+		e.boxMu.Unlock()
+	}
+	return err
+}
+
+func (a *accessRequests) cleanupTicket(err error) string {
+	d, ok := errors.AsType[*sandbox.AccessDenied](err)
+	if !ok {
+		return ""
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for ticket, item := range a.tickets {
+		if a.cleanup[item.source] != nil && sameDirectory(d.Path(), item.denied.Path()) {
+			return ticket
+		}
+	}
+	return ""
+}

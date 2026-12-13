@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
@@ -14,10 +15,17 @@ import (
 )
 
 // pluginInput gives a new conversation the always-on parts of each plugin that is on: the text of its
-// rules/*.md and what its SessionStart hooks print. Hooks run where the conversation's shell runs.
+// rules/*.md and what its SessionStart hooks print. Hooks never borrow a conversation's write grants.
 // A rule or hook that fails is named in the input and shown to the person; the rest still apply.
 func (l *live) pluginInput(ctx context.Context, x *executor, stall time.Duration) string {
 	_, plugins, _ := config.LoadSkills(l.Home) // skillInput already reports a list that cannot be read
+	var box *shellBox
+	defer func() {
+		if box != nil {
+			x.closeBox(box)
+		}
+	}()
+	hooks := sync.OnceValues(func() (*shellBox, error) { return x.launch(ctx, shellPlan{}, writeScope{}) })
 	var b strings.Builder
 	for _, p := range plugins {
 		if !p.On {
@@ -32,7 +40,12 @@ func (l *live) pluginInput(ctx context.Context, x *executor, stall time.Duration
 			fmt.Fprintf(&b, "## %s 규칙 %s\n%s\n", p.Name, filepath.Base(path), strings.TrimSpace(text))
 		}
 		for _, line := range p.StartHooks {
-			out, err := l.startHook(ctx, x, p, line, stall)
+			var err error
+			box, err = hooks()
+			if err != nil {
+				break
+			}
+			out, err := l.startHook(ctx, box.worker, p, line, stall)
 			if err != nil {
 				l.pluginNotice(fmt.Sprintf("플러그인 %s 시작 훅 실패 (%s): %v", p.Name, line, err))
 				continue
@@ -59,17 +72,9 @@ func ruleText(path string) (string, error) {
 
 // startHook runs a Claude Code SessionStart command in bash with the plugin's folder and the project in its
 // environment and returns what it adds: hookSpecificOutput.additionalContext, or else its plain output.
-func (l *live) startHook(ctx context.Context, x *executor, p config.Plugin, line string, stall time.Duration) (string, error) {
-	l.mu.Lock()
-	mode := l.mode
-	l.mu.Unlock()
-	worker, release, err := x.acquire(ctx, shellPlan{mode: mode, dir: l.c.Repo})
-	if err != nil {
-		return "", err
-	}
-	defer release()
+func (l *live) startHook(ctx context.Context, worker *sandbox.Worker, p config.Plugin, line string, stall time.Duration) (string, error) {
 	env := map[string]string{"CLAUDE_PLUGIN_ROOT": p.Dir, "CLAUDE_PROJECT_DIR": l.c.Repo}
-	line, err = hookLine(line, env)
+	line, err := hookLine(line, env)
 	if err != nil {
 		return "", err
 	}

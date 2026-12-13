@@ -163,7 +163,7 @@ function App() {
   const repos = [...new Set([...allTasks.map(t => t.repo), ...(allConversations?.data || convList).map(c => c.repo)])].sort()
   const projects = useRead<Project[]>('/api/projects', JSON.stringify([resetVersion, repos]))
   const accounts = useRead<AccountList>('/api/accounts', version)
-  const health = useRead<{cleanup_error?: string; grant?: string}>('/api/health', resetVersion+archiveVersion)
+  const health = useRead<{cleanup_error?: string; grants?: {path: string; ticket: string}[]}>('/api/health', resetVersion+archiveVersion)
   const listedState = allTasks.find(t => t.id === openTask)?.display_status
   const detail = useRead<Detail>(openTask ? taskEndpoint(openTask) : '', JSON.stringify([detailVersion, listedState]), undefined, true)
   const lastDetail = useRef<Detail | undefined>(undefined)
@@ -372,7 +372,7 @@ function App() {
     catch (e) { setArchiveError({id, text:errorText(e)}) }
     finally { setChatArchiving(false) }
   }
-  const cleanupError = health?.data?.cleanup_error && <div><ErrorBand stage="자료 정리" text={health.data.cleanup_error}/>{health.data.grant && <GrantAccess ticket={health.data.grant}/>}</div>
+  const cleanupError = health?.data?.cleanup_error && <div><ErrorBand stage="자료 정리" text={health.data.cleanup_error}/>{health.data.grants?.map(g => <div key={g.ticket} className="cleanup-grant source-text"><code>{g.path}</code><GrantAccess ticket={g.ticket} path={g.path}/></div>)}</div>
   const closePanel = <IconButton name="close" label="패널 닫기" onClick={togglePanel}/>
   const choices = panelChoices(!!conv, !!view?.turns.length, !!view?.canvas.frames, !!view?.todos.length, chatTasks, opened[conv] || [], visuals[conv] || [])
   const picker = (current: PanelChoice) => <ViewPicker current={current} groups={choices} choose={chooseView}/>

@@ -49,7 +49,11 @@ func (a *consoleAPI) routes() http.Handler {
 	a.terminalRoutes(mux)
 	routes := map[string]endpoint{
 		"POST /api/sandbox/grants/{ticket}": func(r *http.Request) (any, error) {
-			return okResult(a.conversations.GrantAccess(r.PathValue("ticket")))
+			err := a.conversations.GrantAccess(r.PathValue("ticket"))
+			if err == nil {
+				a.settingsChanged()
+			}
+			return okResult(err)
 		},
 		"GET /api/sandbox/settings": func(*http.Request) (any, error) {
 			seconds, err := a.db.SandboxIdleSeconds()
@@ -141,9 +145,10 @@ func (a *consoleAPI) health(*http.Request) (any, error) {
 	data := map[string]any{"ok": err == nil}
 	a.mu.Lock()
 	data["last_push_failure"] = a.lastPushFailure
-	if cleanErr := errors.Join(a.startCleanupErr, a.retentionErr); cleanErr != nil {
+	cleanup, grants := a.conversations.CleanupStatus()
+	if cleanErr := errors.Join(cleanup, a.retentionErr); cleanErr != nil {
 		data["cleanup_error"] = cleanErr.Error()
-		data["grant"] = a.startGrant
+		data["grants"] = grants
 	}
 	a.mu.Unlock()
 	if err != nil {

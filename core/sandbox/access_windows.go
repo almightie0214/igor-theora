@@ -15,19 +15,28 @@ import (
 var dacMessage = regexp.MustCompile(`'((?:\\\\\?\\)?[a-zA-Z]:\\[^:\r\n]+)' \(owner: (.+)\): WRITE_DAC 권리가 없음`)
 
 func accessError(detail string, fallback error) error {
-	m := dacMessage.FindStringSubmatch(detail)
-	if m == nil {
+	var denials []error
+	for _, m := range dacMessage.FindAllStringSubmatch(detail, -1) {
+		if denied := accessDenied(m); denied != nil {
+			denials = append(denials, denied)
+		}
+	}
+	if len(denials) == 0 {
 		return fallback
 	}
+	return errors.Join(denials...)
+}
+
+func accessDenied(m []string) *AccessDenied {
 	path := strings.TrimPrefix(m[1], `\\?\`)
 	file, err := os.Open(path)
 	if err != nil {
-		return fallback
+		return nil
 	}
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return fallback
+		return nil
 	}
 	owner := m[2]
 	if sid, err := windows.StringToSid(owner); err == nil {

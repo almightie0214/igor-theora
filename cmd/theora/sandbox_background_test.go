@@ -95,6 +95,7 @@ setInterval(() => { if (fs.existsSync("expanded")) console.log("New output") },1
 	if got := c.sandboxResult(question); !strings.Contains(got, "Preview ready") || !strings.Contains(got, "New output") || !strings.Contains(got, "running") {
 		t.Fatalf("preview output: %s", got)
 	}
+	c.call("PUT", "/api/sandbox/settings", map[string]int{"idle_seconds": 600}, 200)
 	c.call("POST", c.path+"/background/1/stop", nil, 200)
 	waitConsole(t, c.eventsCh, "old preview stopped", func() bool { return !previewGraphJob(c).EndedAt.IsZero() })
 	waitBoxes(t, c.home, 0)
@@ -138,6 +139,7 @@ func TestStopBackground(t *testing.T) {
 			}
 			if via == "panel" {
 				c.call("POST", c.path+"/background/1/stop?run=stale", nil, 409)
+				c.call("PUT", "/api/sandbox/settings", map[string]int{"idle_seconds": 600}, 200)
 				c.call("POST", c.path+"/background/1/stop", nil, 200)
 			} else {
 				c.sandboxSend(question, testdir.CallReply("shell_stop", "id", previewJob))

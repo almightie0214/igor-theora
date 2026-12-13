@@ -159,7 +159,7 @@ func processSessionFolders(t *testing.T, home, profile, repo string) (*testConso
 	path := c.createConversationWithMode(repo, "Read the meeting notes and record the session temporary folder.", "auto")
 	extra := filepath.Join(testdir.New(t), "created")
 	create := testdir.Call("shell", "command", "echo scope > note.txt", "dir", extra)
-	receive(t, provider, events, "session command request").reply <- testdir.Reply(host, sandbox, create)
+	receive(t, provider, events, "session command request").reply <- testdir.Reply(create, host, sandbox)
 	waitConsole(t, events, "additional scope", func() bool {
 		v := c.view(path)
 		if v.Pending == nil {

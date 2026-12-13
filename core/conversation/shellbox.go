@@ -34,10 +34,11 @@ type executor struct {
 type shellBox struct {
 	cancel    context.CancelFunc
 	worker    *sandbox.Worker
-	dir       string
+	record    boxRecord
+	name      string
 	scope     writeScope
 	timer     *time.Timer
-	busy      bool
+	busy      int
 	idleSince time.Time
 }
 
@@ -50,7 +51,7 @@ func (x *executor) acquire(ctx context.Context, p shellPlan) (*sandbox.Worker, f
 		return nil, nil, errors.New(boundaryChanged)
 	}
 	if p.missing {
-		if err := x.createWorkDir(p.dir); err != nil {
+		if err := x.createWorkDir(p); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -61,44 +62,78 @@ func (x *executor) acquire(ctx context.Context, p shellPlan) (*sandbox.Worker, f
 	b := x.current
 	scope, changed := x.nextScopeLocked(p)
 	if b == nil || changed {
-		life, cancel := context.WithCancel(x.life)
-		x.starting = cancel
 		l.mu.Unlock()
-		stop := context.AfterFunc(ctx, cancel)
-		next, err := x.startBox(life, p, scope)
-		stop()
-		l.mu.Lock()
-		x.starting = nil
+		next, err := x.launch(ctx, p, scope)
 		if err != nil {
-			l.mu.Unlock()
-			cancel()
-			return nil, nil, x.startFailed(err)
+			return nil, nil, err
 		}
-		next.cancel = cancel
-		x.lastFailure = ""
-		if l.mode != p.mode || ctx.Err() != nil || life.Err() != nil {
+		l.mu.Lock()
+		if l.mode != p.mode || ctx.Err() != nil || x.life.Err() != nil {
 			l.mu.Unlock()
 			x.closeBox(next)
 			return nil, nil, errors.New(boundaryChanged)
 		}
+		old := x.current
 		x.current, b = next, next
 		if p.root != "" {
 			x.scope = scope
 		}
 		x.boxes[b.worker] = b
+		x.idleLocked(old)
 	}
-	b.busy = true
+	b.busy++
 	b.disarm()
 	l.mu.Unlock()
 	if changed {
 		l.jobsChanged()
 	}
-	return b.worker, func() {
-		l.mu.Lock()
-		b.busy = false
-		x.idleLocked(b)
-		l.mu.Unlock()
-	}, nil
+	return b.worker, func() { x.release(b) }, nil
+}
+
+func (x *executor) release(b *shellBox) {
+	x.l.mu.Lock()
+	b.busy--
+	x.idleLocked(b)
+	x.l.mu.Unlock()
+}
+
+// Do not let the session context close a running worker outside boxMu.
+// Cancellation during startup still interrupts the launch itself.
+func (x *executor) launch(ctx context.Context, p shellPlan, scope writeScope) (*shellBox, error) {
+	if err := x.releaseConflicts(p); err != nil {
+		return nil, x.startFailed(err)
+	}
+	life, cancel := context.WithCancel(context.WithoutCancel(x.life))
+	x.l.mu.Lock()
+	x.starting = cancel
+	x.l.mu.Unlock()
+	stop := context.AfterFunc(ctx, cancel)
+	end := context.AfterFunc(x.life, cancel)
+	next, err := x.openBox(life, scope)
+	stop()
+	end()
+	x.l.mu.Lock()
+	x.starting = nil
+	x.l.mu.Unlock()
+	canceled := ctx.Err() != nil || x.life.Err() != nil || life.Err() != nil
+	if err != nil {
+		cancel()
+		if canceled {
+			if failed, ok := err.(*startError); ok {
+				x.l.leftover(failed.cleanup)
+			}
+			return nil, fmt.Errorf("샌드박스를 띄우지 못함: %w", err)
+		}
+		return nil, x.startFailed(err)
+	}
+	next.cancel = cancel
+	if canceled {
+		x.closeBox(next)
+		return nil, context.Canceled
+	}
+	x.lastFailure = ""
+	x.l.access.update(x.l.c.ID, nil, false)
+	return next, nil
 }
 
 // Approval survives idleness, but a read-only command never re-grants it.
@@ -113,14 +148,17 @@ func (x *executor) nextScopeLocked(p shellPlan) (writeScope, bool) {
 	return scope, changed
 }
 
-func (x *executor) startBox(life context.Context, p shellPlan, scope writeScope) (*shellBox, error) {
-	if err := x.releaseConflicts(p); err != nil {
-		return nil, err
+func (x *executor) createWorkDir(p shellPlan) error {
+	dir := p.dir
+	if p.mode != "full" {
+		home, err := filepath.EvalSymlinks(x.l.Home)
+		if err != nil {
+			return err
+		}
+		if inside(home, dir) {
+			return fmt.Errorf("Theora 홈에는 셸 작업 폴더를 만들 수 없음: %s", dir)
+		}
 	}
-	return x.openBox(life, scope)
-}
-
-func (x *executor) createWorkDir(dir string) error {
 	if err := x.Worker.MakeDirectory(dir); err != nil {
 		return err
 	}
@@ -145,13 +183,21 @@ func (b *shellBox) disarm() {
 
 // Only an actual command start cancels idleness. Reading output does not.
 func (x *executor) idleLocked(b *shellBox) {
-	if b == nil || b.busy || x.boxes[b.worker] == nil || b.timer != nil {
+	if b == nil || b.busy != 0 || x.boxes[b.worker] == nil {
 		return
 	}
 	for _, j := range x.jobs {
 		if j.worker == b.worker && j.EndedAt.IsZero() {
 			return
 		}
+	}
+	if b != x.current {
+		x.detachLocked(b)
+		go x.closeBoxes([]*shellBox{b})
+		return
+	}
+	if b.timer != nil {
+		return
 	}
 	b.idleSince = time.Now()
 	x.armLocked(b)
@@ -210,16 +256,20 @@ func (x *executor) shutdown() {
 	x.l.mu.Unlock()
 	x.closeBoxes(boxes)
 	x.closing.Wait()
+	x.l.access.update(x.l.c.ID, nil, false)
 }
 
 func (x *executor) closeBox(b *shellBox) {
+	x.l.boxMu.Lock()
 	err := b.worker.Close()
 	b.cancel()
 	x.endJobs(b.worker, 0, sandbox.Result{Stopped: "closed"})
 	if err != nil {
-		err = fmt.Errorf("샌드박스 %s · 쓰기 범위 %v: %w", b.dir, b.scope.paths(), err)
+		err = fmt.Errorf("샌드박스 %s · 쓰기 범위 %v: %w", b.record.Dir, b.scope.paths(), err)
 	}
-	x.l.leftover(errors.Join(err, x.l.dropBox(context.WithoutCancel(x.life), b)))
+	err = errors.Join(err, x.l.dropBox(context.WithoutCancel(x.life), b))
+	x.l.boxMu.Unlock()
+	x.l.leftover(err)
 }
 
 func (x *executor) WriteFile(path string, data []byte) error {
@@ -298,6 +348,15 @@ func (x *executor) Stop(n uint64) error {
 	if err != nil {
 		return err
 	}
+	x.l.mu.Lock()
+	b := x.boxes[j.worker]
+	if b != nil {
+		b.busy++
+	}
+	x.l.mu.Unlock()
+	if b != nil {
+		defer x.release(b)
+	}
 	if err = j.worker.Stop(j.id); err != nil {
 		x.l.mu.Lock()
 		j.Problem = err.Error()
@@ -311,6 +370,13 @@ func (x *executor) Status(n uint64) (sandbox.Result, bool, error) {
 	j, err := x.job(n)
 	if err != nil {
 		return sandbox.Result{}, false, err
+	}
+	x.l.mu.Lock()
+	ended := !j.EndedAt.IsZero() && j.worker != x.Worker && x.boxes[j.worker] == nil
+	result := sandbox.Result{Exit: j.Exit, Stopped: j.Stopped}
+	x.l.mu.Unlock()
+	if ended {
+		return result, true, nil
 	}
 	return j.worker.Status(j.id)
 }
@@ -326,7 +392,15 @@ func (x *executor) startFailed(err error) error {
 	}
 	if cause != x.lastFailure {
 		x.lastFailure = cause
-		x.l.sandboxNotice("샌드박스를 띄우지 못함: "+cause, err)
+		start := err
+		if failed, ok := err.(*startError); ok {
+			start = failed.start
+		}
+		ticket := x.l.access.update(x.l.c.ID, start, false)
+		if ticket == "" {
+			ticket = x.l.access.cleanupTicket(err)
+		}
+		x.l.sandboxNotice("샌드박스를 띄우지 못함: "+cause, ticket)
 	}
 	return fmt.Errorf("샌드박스를 띄우지 못함: %w", err)
 }
