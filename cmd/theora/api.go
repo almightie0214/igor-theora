@@ -62,6 +62,7 @@ func (a *consoleAPI) routes() http.Handler {
 		"POST /api/archives/delete":                     a.deleteArchives,
 		"GET /api/tasks/{id}/sessions/{sid}/transcript": a.transcript,
 		"GET /api/tasks/{id}/sessions/{sid}/reports":    a.reports,
+		"GET /api/tasks/{id}/file-path":                 a.look(a.filePath),
 		"GET /api/tasks/{id}/diff":                      a.diff,
 		"GET /api/inbox":                                a.inbox,
 		"POST /api/inbox/read":                          a.read,

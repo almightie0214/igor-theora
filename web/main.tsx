@@ -40,7 +40,7 @@ import { SkillSettings } from './SkillSettings'
 import { Inbox } from './Inbox'
 import { TokenUsage } from './TokenUsage'
 import type { Detail } from './detail'
-import { CopyButton, IconButton } from './icons'
+import { IconButton } from './icons'
 import { mainMin, panelMin, panelWidth, readPreference, savePreference, sideClamp, sideMax, sideMin } from './layout'
 import { useRead } from './useRead'
 
@@ -398,7 +398,7 @@ function App() {
     route.view === 'visual' ? <VisualView key={route.visual} conversation={conv} id={route.visual}
       head={(title, extra) => head(visualChoice({id: route.visual, title}), extra)} toCanvas={visualActions.toCanvas}/> :
     route.view === 'file' ? <FileView key={route.file} conversation={conv} path={route.file} line={route.line} version={filesVersion} commented={commented} add={addComment}
-      head={extra => head(fileChoice(route.file), <>{extra}<CopyButton text={route.file} label="경로 복사"/></>)}/> :
+      canReveal={view?.can_reveal} head={extra => head(fileChoice(route.file), extra)}/> :
     route.view === 'changes' ? <>{head(viewChoice('changes'))}
       <ConversationChanges conversation={conv} turns={view?.turns || []} turn={route.turn} file={route.file} hit={{line: route.line, deleted: route.old}} version={filesVersion}
         choose={turn => navigate(panelPath(conv,'changes',{turn:turn === 'all' ? '' : turn}))} openFile={openFile} commented={commented} add={addComment}/></> :

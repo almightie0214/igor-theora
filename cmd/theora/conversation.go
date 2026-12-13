@@ -72,15 +72,17 @@ func (a *consoleAPI) loadConversationRoles() error {
 }
 func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 	for route, fn := range map[string]endpoint{
-		"GET /api/projects/branch":           a.projectBranch,
-		"GET /api/conversations/next-mode":   a.nextMode,
-		"GET /api/conversations":             a.listConversations,
-		"PUT /api/conversations/{id}/model":  a.changeModel,
-		"GET /api/folders":                   a.folders,
-		"POST /api/conversations":            a.createConversation,
-		"GET /api/conversations/{id}":        a.open(a.conversationView),
-		"GET /api/conversations/{id}/diff":   a.look(a.conversationDiff),
-		"GET /api/conversations/{id}/agents": a.look(a.conversationAgents),
+		"GET /api/projects/branch":              a.projectBranch,
+		"GET /api/conversations/next-mode":      a.nextMode,
+		"GET /api/conversations":                a.listConversations,
+		"PUT /api/conversations/{id}/model":     a.changeModel,
+		"GET /api/folders":                      a.folders,
+		"POST /api/conversations":               a.createConversation,
+		"GET /api/conversations/{id}":           a.open(a.conversationView),
+		"GET /api/conversations/{id}/diff":      a.look(a.conversationDiff),
+		"GET /api/conversations/{id}/agents":    a.look(a.conversationAgents),
+		"POST /api/conversations/{id}/reveal":   a.revealFile,
+		"GET /api/conversations/{id}/file-path": a.look(a.filePath),
 		"GET /api/conversations/{id}/file": a.look(func(r *http.Request) (any, error) {
 			f, err := a.conversations.File(r.PathValue("id"), r.URL.Query().Get("path"))
 			return f, clientError(err)
@@ -367,7 +369,11 @@ func (a *consoleAPI) conversationView(r *http.Request) (any, error) {
 			return nil, &apiError{400, "limit은 1~200 사이여야 함"}
 		}
 	}
-	return a.conversations.View(r.Context(), r.PathValue("id"), before, limit)
+	view, err := a.conversations.View(r.Context(), r.PathValue("id"), before, limit)
+	return struct {
+		conversation.View
+		CanReveal bool `json:"can_reveal"`
+	}{view, r.Host == a.addr}, err
 }
 func (a *consoleAPI) conversationImage(w http.ResponseWriter, r *http.Request) {
 	img, err := a.conversations.Image(r.PathValue("id"), r.PathValue("name"))
