@@ -104,32 +104,39 @@ func toolResultsFirst(blocks []map[string]any) []map[string]any {
 	return ordered
 }
 
+// userBlocks are a person's words followed by what they attached.
+func userBlocks(item codex.Item) []map[string]any {
+	source := func(mime string, data []byte) map[string]string {
+		return map[string]string{"type": "base64", "media_type": mime, "data": base64.StdEncoding.EncodeToString(data)}
+	}
+	var blocks []map[string]any
+	// Messages rejects an empty text block; words that are only attachments have none.
+	if item.Text != "" || len(item.Images)+len(item.Files) == 0 {
+		blocks = append(blocks, map[string]any{"type": "text", "text": item.Text})
+	}
+	for _, image := range item.Images {
+		blocks = append(blocks, map[string]any{"type": "image", "source": source(image.Mime, image.Data)})
+	}
+	for _, file := range item.Files {
+		if file.Mime == codex.MimePDF {
+			blocks = append(blocks, map[string]any{"type": "document", "title": file.Name, "source": source(file.Mime, file.Data)})
+		} else {
+			blocks = append(blocks, map[string]any{"type": "text", "text": file.Text()})
+		}
+	}
+	return blocks
+}
+
 func itemBlock(item codex.Item) (string, []map[string]any, error) {
 	switch item.Kind {
 	case "message":
 		if item.Role != "user" && item.Role != "assistant" {
 			return "", nil, fmt.Errorf("unsupported message role %q", item.Role)
 		}
-		blocks := []map[string]any{{"type": "text", "text": item.Text}}
 		if item.Role == "user" {
-			for _, image := range item.Images {
-				blocks = append(blocks, map[string]any{"type": "image", "source": map[string]string{
-					"type": "base64", "media_type": image.Mime, "data": base64.StdEncoding.EncodeToString(image.Data)}})
-			}
-			for _, file := range item.Files {
-				if file.Mime == codex.MimePDF {
-					blocks = append(blocks, map[string]any{"type": "document", "title": file.Name, "source": map[string]string{
-						"type": "base64", "media_type": file.Mime, "data": base64.StdEncoding.EncodeToString(file.Data)}})
-				} else {
-					blocks = append(blocks, map[string]any{"type": "text", "text": file.Text()})
-				}
-			}
-			// Messages rejects an empty text block; words that are only attachments have none.
-			if item.Text == "" && len(blocks) > 1 {
-				blocks = blocks[1:]
-			}
+			return item.Role, userBlocks(item), nil
 		}
-		return item.Role, blocks, nil
+		return item.Role, []map[string]any{{"type": "text", "text": item.Text}}, nil
 	case "function_call":
 		input := make(map[string]json.RawMessage)
 		if json.Unmarshal([]byte(item.Arguments), &input) != nil || input == nil {

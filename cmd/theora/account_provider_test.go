@@ -164,41 +164,47 @@ func TestSRTAccountProviderToolReply(t *testing.T) {
 			if n := probes.Load(); n != 6 {
 				t.Errorf("effort measurement sent %d requests", n)
 			}
-			const ask = "What do these say?"
-			plan := codex.File{Name: "plan.pdf", Data: []byte("%PDF-1.4\n%%EOF\n")}
-			files := []codex.File{{Name: "notes.txt", Data: []byte(accountNote)}, plan}
-			pdf := base64.StdEncoding.EncodeToString(plan.Data)
-			sent := map[string][]string{
-				"codex":  {`"type":"input_file"`, `"filename":"plan.pdf"`, `"file_data":"data:application/pdf;base64,` + pdf + `"`},
-				"claude": {`"type":"document"`, `"media_type":"application/pdf"`, `"data":"` + pdf + `"`},
-				"vertex": {`"mimeType":"application/pdf"`, `"data":"` + pdf + `"`},
-			}[tc.provider]
-			if sent == nil {
-				refusal := string(c.call("POST", path+"/messages", map[string]any{"text": ask, "files": files}, 400))
-				if !strings.Contains(refusal, "plan.pdf") || !strings.Contains(refusal, "PDF를 받지 못함") {
-					t.Errorf("refusal of the PDF = %s", refusal)
-				}
-				files = files[:1]
-			}
-			c.call("POST", path+"/messages", map[string]any{"text": ask, "files": files}, 200)
-			waitConsole(t, events, "reply to the attached files", func() bool {
-				v := c.view(path)
-				asked := slices.IndexFunc(v.Items, func(i conversation.Item) bool { return i.Kind == "human" && i.Text == ask })
-				return v.Status == "idle" && asked >= 0 && slices.ContainsFunc(v.Items[asked+1:], func(i conversation.Item) bool { return i.Kind == "assistant" })
-			})
-			raw := attached.Load()
-			if raw == nil {
-				t.Fatal("no request carried the attached files")
-			}
-			for _, part := range append(sent, `notes.txt\n`+accountNote) {
-				if !bytes.Contains(*raw, []byte(part)) {
-					t.Errorf("request with the attached files lacks %s", part)
-				}
-			}
-			if sent == nil && bytes.Contains(*raw, []byte("plan.pdf")) {
-				t.Error("a refused PDF reached the provider")
-			}
+			accountFiles(t, c, events, path, tc.provider, &attached)
 		})
+	}
+}
+
+// accountFiles sends a text file and a PDF as the next words and checks the request the provider received.
+func accountFiles(t *testing.T, c *testConsole, events <-chan consoleEvent, path, provider string, attached *atomic.Pointer[[]byte]) {
+	t.Helper()
+	const ask = "What do these say?"
+	plan := codex.File{Name: "plan.pdf", Data: []byte("%PDF-1.4\n%%EOF\n")}
+	files := []codex.File{{Name: "notes.txt", Data: []byte(accountNote)}, plan}
+	pdf := base64.StdEncoding.EncodeToString(plan.Data)
+	sent := map[string][]string{
+		"codex":  {`"type":"input_file"`, `"filename":"plan.pdf"`, `"file_data":"data:application/pdf;base64,` + pdf + `"`},
+		"claude": {`"type":"document"`, `"media_type":"application/pdf"`, `"data":"` + pdf + `"`},
+		"vertex": {`"mimeType":"application/pdf"`, `"data":"` + pdf + `"`},
+	}[provider]
+	if sent == nil {
+		refusal := string(c.call("POST", path+"/messages", map[string]any{"text": ask, "files": files}, 400))
+		if !strings.Contains(refusal, "plan.pdf") || !strings.Contains(refusal, "PDF를 받지 못함") {
+			t.Errorf("refusal of the PDF = %s", refusal)
+		}
+		files = files[:1]
+	}
+	c.call("POST", path+"/messages", map[string]any{"text": ask, "files": files}, 200)
+	waitConsole(t, events, "reply to the attached files", func() bool {
+		v := c.view(path)
+		asked := slices.IndexFunc(v.Items, func(i conversation.Item) bool { return i.Kind == "human" && i.Text == ask })
+		return v.Status == "idle" && asked >= 0 && slices.ContainsFunc(v.Items[asked+1:], func(i conversation.Item) bool { return i.Kind == "assistant" })
+	})
+	raw := attached.Load()
+	if raw == nil {
+		t.Fatal("no request carried the attached files")
+	}
+	for _, part := range append(sent, `notes.txt\n`+accountNote) {
+		if !bytes.Contains(*raw, []byte(part)) {
+			t.Errorf("request with the attached files lacks %s", part)
+		}
+	}
+	if sent == nil && bytes.Contains(*raw, []byte("plan.pdf")) {
+		t.Error("a refused PDF reached the provider")
 	}
 }
 

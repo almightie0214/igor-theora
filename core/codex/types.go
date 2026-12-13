@@ -267,21 +267,47 @@ func (i Item) messageBody(file func(File) map[string]any, breakpoint bool) map[s
 	return map[string]any{"type": i.Kind, "role": i.Role, "content": content}
 }
 
+// contentPart is one part of a message as a Responses request or a transcript holds it.
+type contentPart struct {
+	Type, Text  string
+	Annotations []json.RawMessage
+	ImageURL    string `json:"image_url"`
+	Filename    string `json:"filename"`
+	FileData    string `json:"file_data"`
+}
+
+// attach takes a part of a person's message that is an image or a file and reports whether it was one.
+func (i *Item) attach(part contentPart) (bool, error) {
+	switch {
+	case part.Type == "input_image":
+		mime, data, err := decodeDataURL(part.ImageURL)
+		if err != nil {
+			return false, err
+		}
+		i.Images = append(i.Images, Image{Mime: mime, Data: data})
+	case part.Type == "input_file":
+		mime, data, err := decodeDataURL(part.FileData)
+		if err != nil {
+			return false, err
+		}
+		i.Files = append(i.Files, File{Name: part.Filename, Mime: mime, Data: data})
+	case part.Type == "input_text" && part.Filename != "":
+		i.Files = append(i.Files, File{Name: part.Filename, Mime: MimeText, Data: []byte(part.Text)})
+	default:
+		return false, nil
+	}
+	return true, nil
+}
+
 func (i *Item) UnmarshalJSON(raw []byte) error {
 	var v struct {
-		Type      string `json:"type"`
-		Role      string `json:"role"`
-		CallID    string `json:"call_id"`
-		Name      string `json:"name"`
-		Arguments string `json:"arguments"`
-		Output    string `json:"output"`
-		Content   []struct {
-			Type, Text  string
-			Annotations []json.RawMessage
-			ImageURL    string `json:"image_url"`
-			Filename    string `json:"filename"`
-			FileData    string `json:"file_data"`
-		} `json:"content"`
+		Type      string        `json:"type"`
+		Role      string        `json:"role"`
+		CallID    string        `json:"call_id"`
+		Name      string        `json:"name"`
+		Arguments string        `json:"arguments"`
+		Output    string        `json:"output"`
+		Content   []contentPart `json:"content"`
 	}
 	if err := json.Unmarshal(raw, &v); err != nil {
 		return errors.New("invalid response item JSON")
@@ -289,27 +315,18 @@ func (i *Item) UnmarshalJSON(raw []byte) error {
 	*i = Item{Kind: v.Type, Role: v.Role, CallID: v.CallID, Name: v.Name, Arguments: v.Arguments, Output: v.Output}
 	var text strings.Builder
 	for _, part := range v.Content {
-		user := i.Kind == "message" && i.Role == "user"
-		switch {
-		case user && part.Type == "input_image":
-			mime, data, err := decodeDataURL(part.ImageURL)
+		if i.Kind == "message" && i.Role == "user" {
+			attached, err := i.attach(part)
 			if err != nil {
 				return err
 			}
-			i.Images = append(i.Images, Image{Mime: mime, Data: data})
-		case user && part.Type == "input_file":
-			mime, data, err := decodeDataURL(part.FileData)
-			if err != nil {
-				return err
+			if attached {
+				continue
 			}
-			i.Files = append(i.Files, File{Name: part.Filename, Mime: mime, Data: data})
-		case user && part.Type == "input_text" && part.Filename != "":
-			i.Files = append(i.Files, File{Name: part.Filename, Mime: MimeText, Data: []byte(part.Text)})
-		default:
-			text.WriteString(part.Text)
-			if i.Role == "assistant" && len(part.Annotations) != 0 {
-				i.Raw = slices.Clone(raw)
-			}
+		}
+		text.WriteString(part.Text)
+		if i.Role == "assistant" && len(part.Annotations) != 0 {
+			i.Raw = slices.Clone(raw)
 		}
 	}
 	i.Text = text.String()
@@ -336,6 +353,20 @@ func decodeDataURL(url string) (mime string, data []byte, err error) {
 	return strings.TrimPrefix(mime, "data:"), data, nil
 }
 
+// responsesInput is the items as a Responses endpoint receives them: a message
+// with files in the form the endpoint reads, every other item in its stored form.
+func responsesInput(items []Item, file func(File) map[string]any) []any {
+	input := make([]any, len(items))
+	for n, item := range items {
+		if item.Kind == "message" && len(item.Files) > 0 {
+			input[n] = item.messageBody(file, false)
+		} else {
+			input[n] = item
+		}
+	}
+	return input
+}
+
 func responsesBody(req Request, endpoint string) ([]byte, error) {
 	include := endpoint == "openai" || endpoint == "chatgpt"
 	provider := endpoint
@@ -357,14 +388,7 @@ func responsesBody(req Request, endpoint string) ([]byte, error) {
 			"description": tool.Description, "parameters": tool.Parameters, "strict": false})
 	}
 	file := sentFile(ReadsPDF(provider))
-	input := make([]any, len(req.Items))
-	for n, item := range req.Items {
-		if item.Kind == "message" && len(item.Files) > 0 {
-			input[n] = item.messageBody(file, false)
-		} else {
-			input[n] = item
-		}
-	}
+	input := responsesInput(req.Items, file)
 	body := map[string]any{"model": req.Model, "instructions": req.Instructions,
 		"input": input, "tools": toolList, "parallel_tool_calls": true,
 		"prompt_cache_key": req.cacheID(),
