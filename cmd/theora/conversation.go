@@ -114,6 +114,7 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 		mux.HandleFunc(route, jsonHandler(fn))
 	}
 	mux.HandleFunc("GET /api/conversations/{id}/images/{name}", a.conversationImage)
+	mux.HandleFunc("GET /api/conversations/{id}/files/{name}", a.conversationFile)
 }
 
 func decode(r *http.Request, v any, maxBytes int64) error {
@@ -138,6 +139,7 @@ func clientError(err error) error {
 type wordBody struct {
 	Text   string        `json:"text"`
 	Images []codex.Image `json:"images"`
+	Files  []codex.File  `json:"files"`
 }
 
 func (a *consoleAPI) createConversation(r *http.Request) (any, error) {
@@ -153,7 +155,7 @@ func (a *consoleAPI) createConversation(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	c, err := a.conversations.Create(r.Context(), b.Repo, b.Task, b.Mode, model, b.Text, b.Images)
+	c, err := a.conversations.Create(r.Context(), b.Repo, b.Task, b.Mode, model, b.Text, b.Images, b.Files)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, &apiError{400, err.Error()}
 	}
@@ -216,7 +218,7 @@ func (a *consoleAPI) sendWord(r *http.Request) (any, error) {
 	if strings.TrimSpace(b.Text) != "" {
 		blocks = append(blocks, b.Text)
 	}
-	return okResult(a.conversations.Send(r.PathValue("id"), strings.Join(blocks, "\n\n"), b.Images, b.Later))
+	return okResult(a.conversations.Send(r.PathValue("id"), strings.Join(blocks, "\n\n"), b.Images, b.Files, b.Later))
 }
 func (a *consoleAPI) conversationDiff(r *http.Request) (any, error) {
 	q := r.URL.Query()
@@ -373,10 +375,25 @@ func (a *consoleAPI) conversationImage(w http.ResponseWriter, r *http.Request) {
 		respond(w, nil, err)
 		return
 	}
-	w.Header().Set("Content-Type", img.Mime)
+	attached(w, img.Mime, img.Data)
+}
+
+// conversationFile serves a file a person attached: a PDF as it came, text as UTF-8.
+func (a *consoleAPI) conversationFile(w http.ResponseWriter, r *http.Request) {
+	mime, data, err := a.conversations.AttachedFile(r.PathValue("id"), r.PathValue("name"))
+	if err != nil {
+		respond(w, nil, err)
+		return
+	}
+	attached(w, mime, data)
+}
+
+// attached writes an attachment under the type it was stored as, never one the browser guesses.
+func attached(w http.ResponseWriter, mime string, data []byte) {
+	w.Header().Set("Content-Type", mime)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Length", strconv.Itoa(len(img.Data)))
-	w.Write(img.Data)
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	w.Write(data)
 }
 
 // putCanvas places a drawing from the chat, named by its event id, on the canvas; the same title replaces that frame.

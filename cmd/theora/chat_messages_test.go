@@ -3,14 +3,19 @@ package main_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/json"
 	"image"
 	"image/color"
 	"image/png"
+	"net/http"
 	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/conversation"
@@ -163,6 +168,196 @@ func TestSRTChatImageQuestion(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.chatPicture(q, codex.Image{Mime: "image/png", Data: large.Bytes()}, 400)
+}
+
+// Asking about attached files gets an answer drawn from them. A PDF reaches the model whole, a text
+// file as its words whatever Unicode form it was saved in, a notebook as its cells with the picture
+// an output holds. The earlier message links each file as it is kept, and after the console
+// restarts the model still receives them. A file that is neither a PDF nor text, an empty one and
+// text too long to send whole are refused with the reason.
+func TestSRTChatFileQuestion(t *testing.T) {
+	t.Parallel()
+	testdir.SRT(t)
+	home, profile := configuredHome(t)
+	provider := make(chatProvider)
+	s := chatConnect(t, home, profile, projectRepo(t), provider.chatServe)
+	s.chatReady(provider)
+	const q = "What do these files say?"
+	pic := chatPicture(t)
+	plan := []byte("%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n")
+	const seeds = "씨앗 목록\r\n상추, 바질\r\n"
+	// Text as Windows tools save it: UTF-16 behind a byte order mark.
+	saved := []byte{0xFF, 0xFE}
+	for _, unit := range utf16.Encode([]rune(seeds)) {
+		saved = binary.LittleEndian.AppendUint16(saved, unit)
+	}
+	notebook, err := json.Marshal(map[string]any{"nbformat": 4, "cells": []any{
+		map[string]any{"cell_type": "markdown", "source": []string{"# Harvest\n", "Count the rows."}},
+		map[string]any{"cell_type": "code", "source": "rows = 3\nrows * 4", "outputs": []any{
+			map[string]any{"output_type": "execute_result", "data": map[string]any{"text/plain": "12"}},
+			map[string]any{"output_type": "display_data", "data": map[string]any{"image/png": base64.StdEncoding.EncodeToString(pic.Data), "text/plain": "<Figure>"}},
+		}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	attach := func(want int, files ...codex.File) string {
+		t.Helper()
+		return string(s.call("POST", s.path+"/messages", map[string]any{"text": q, "files": files}, want))
+	}
+	attach(200, codex.File{Name: `C:\garden\plan.pdf`, Data: plan}, codex.File{Name: "seeds.txt", Data: saved}, codex.File{Name: "harvest.ipynb", Data: notebook})
+	received := func(req codex.Request) bool {
+		return slices.ContainsFunc(req.Items, func(item codex.Item) bool {
+			return item.Role == "user" && strings.HasPrefix(item.Text, q) &&
+				strings.Contains(item.Text, "[첨부 파일] seeds.txt\n"+seeds) &&
+				strings.Contains(item.Text, "[첨부 파일] harvest.ipynb\n[셀 1 · markdown]\n# Harvest\nCount the rows.\n[셀 2 · code]\nrows = 3\nrows * 4\n[출력]\n12\n[출력 그림 1]\n") &&
+				slices.ContainsFunc(item.Files, func(f codex.File) bool {
+					return f.Name == "plan.pdf" && f.Mime == codex.MimePDF && bytes.Equal(f.Data, plan)
+				}) &&
+				slices.ContainsFunc(item.Images, func(img codex.Image) bool { return bytes.Equal(img.Data, pic.Data) })
+		})
+	}
+	req := receive(t, provider, s.events, "question about the files")
+	if !received(req.input) {
+		t.Fatalf("the model did not receive the attached files: %+v", req.input.Items)
+	}
+	req.reply <- testdir.Text("Twelve rows, and lettuce with basil.")
+	s.chatAnswer(q, "Twelve")
+	items := s.view(s.path).Items
+	asked := slices.IndexFunc(items, func(i conversation.Item) bool { return i.Kind == "human" && i.Text == q })
+	if asked < 0 || len(items[asked].Files) != 3 {
+		t.Fatalf("file links on the earlier message: %+v", items)
+	}
+	for n, want := range []struct {
+		name string
+		data []byte
+	}{{"plan.pdf", plan}, {"seeds.txt", []byte(seeds)}, {"harvest.ipynb", notebook}} {
+		link := items[asked].Files[n]
+		if got := s.call("GET", link.URL, nil, 200); link.Name != want.name || !bytes.Equal(got, want.data) {
+			t.Errorf("kept file %d = %q %q, want %q", n, link.Name, got, want.name)
+		}
+	}
+	for name, tc := range map[string]struct {
+		data   []byte
+		reason string
+	}{
+		"sheet.xlsx": {[]byte("PK\x03\x04\x00\xff"), "PDF도 텍스트"},
+		"empty.txt":  {nil, "빈 파일"},
+		"long.log":   {bytes.Repeat([]byte("a"), 256<<10+1), "256KiB"},
+	} {
+		if refusal := attach(400, codex.File{Name: name, Data: tc.data}); !strings.Contains(refusal, name) || !strings.Contains(refusal, tc.reason) {
+			t.Errorf("refusal of %s = %s", name, refusal)
+		}
+	}
+	s.stop()
+	s.testConsole = startConsole(t, home, profile, testdir.ModelServer(t, provider.chatServe))
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+	s.events = s.testConsole.events(ctx, "")
+	const again = "And how many rows?"
+	s.sendMessage(s.path, again)
+	req = receive(t, provider, s.events, "question after the restart")
+	if !received(req.input) {
+		t.Fatalf("the model lost the attached files over the restart: %+v", req.input.Items)
+	}
+	req.reply <- testdir.Text("Twelve.")
+	s.chatAnswer(again, "Twelve")
+	chatRefusedWhole(t, s, provider)
+	chatRefusedFiles(t, s, provider, received, seeds)
+	s.stop()
+	s.testConsole = startConsole(t, home, profile, testdir.ModelServer(t, provider.chatServe))
+	s.events = s.testConsole.events(ctx, "")
+	const last = "What is left to read?"
+	s.sendMessage(s.path, last)
+	chatWithoutRefused(t, s, provider, "question after the second restart") <- testdir.Text("The seed list and the notebook.")
+	s.chatAnswer(last, "seed list")
+}
+
+// chatCarried is what a request holds: a PDF, its pictures and the words a person sent.
+func chatCarried(req codex.Request) (pdf bool, pictures int, text string) {
+	for _, item := range req.Items {
+		if item.Role != "user" {
+			continue
+		}
+		pdf = pdf || slices.ContainsFunc(item.Files, func(f codex.File) bool { return f.Mime == codex.MimePDF })
+		pictures += len(item.Images)
+		text += item.Text + "\n"
+	}
+	return pdf, pictures, text
+}
+
+func chatRefuse(req chatRequest, why string) {
+	req.refuse <- &testdir.HTTPError{Status: http.StatusBadRequest, Body: `{"error":{"message":"` + why + `"}}`}
+}
+
+// chatWithoutRefused takes the next request, which carries neither the refused PDF nor
+// the refused picture but says in their place that they never arrived.
+func chatWithoutRefused(t *testing.T, s *chatSession, provider chatProvider, what string) chan<- codex.Response {
+	t.Helper()
+	req := receive(t, provider, s.events, what)
+	pdf, pictures, text := chatCarried(req.input)
+	if pdf || pictures != 0 || !strings.Contains(text, "[첨부 파일] plan.pdf\n모델 제공자가 이 PDF를 받지 않아") || !strings.Contains(text, "장은 모델 제공자가 받지 않아") {
+		t.Fatalf("%s: pdf=%t pictures=%d\n%s", what, pdf, pictures, text)
+	}
+	return req.reply
+}
+
+// A provider that refuses the request whatever it carries leaves the record whole,
+// and its first answer shows as the conversation error.
+func chatRefusedWhole(t *testing.T, s *chatSession, provider chatProvider) {
+	t.Helper()
+	s.sendMessage(s.path, "Is anyone there?")
+	for _, what := range []string{"the whole request", "the request without the PDF", "the request without the picture", "the request without either"} {
+		chatRefuse(receive(t, provider, s.events, what), "no to "+what)
+	}
+	waitConsole(t, s.events, "the provider's refusal as the conversation error", func() bool {
+		var v conversation.View
+		s.get(s.path, &v)
+		return v.Status == "error" && strings.Contains(v.Error, "no to the whole request")
+	})
+}
+
+// A provider that refuses an attachment: the person reads that it was refused, the
+// attachment leaves the record and the turn goes on without it.
+func chatRefusedFiles(t *testing.T, s *chatSession, provider chatProvider, whole func(codex.Request) bool, seeds string) {
+	t.Helper()
+	const third = "Which seeds were on the list?"
+	s.sendMessage(s.path, third)
+	req := receive(t, provider, s.events, "question the provider refuses over the PDF")
+	if !whole(req.input) {
+		t.Fatalf("a request refused whatever it carried changed the record: %+v", req.input.Items)
+	}
+	chatRefuse(req, "this model does not read files")
+	req = receive(t, provider, s.events, "the same question without the PDF")
+	pdf, pictures, text := chatCarried(req.input)
+	if pdf || pictures == 0 || !strings.Contains(text, third) || !strings.Contains(text, "[첨부 파일] seeds.txt\n"+seeds) ||
+		!strings.Contains(text, "[첨부 파일] plan.pdf\n모델 제공자가 이 PDF를 받지 않아") {
+		t.Fatalf("request after the refused PDF: pdf=%t pictures=%d\n%s", pdf, pictures, text)
+	}
+	req.reply <- testdir.Text("Lettuce and basil.")
+	s.chatAnswer(third, "Lettuce")
+	const fourth = "And what does the picture show?"
+	s.sendMessage(s.path, fourth)
+	req = receive(t, provider, s.events, "question the provider refuses over the picture")
+	if pdf, _, _ := chatCarried(req.input); pdf {
+		t.Fatal("the refused PDF went to the provider again")
+	}
+	chatRefuse(req, "this model does not see images")
+	chatWithoutRefused(t, s, provider, "the same question without the picture") <- testdir.Text("I cannot see it.")
+	s.chatAnswer(fourth, "cannot see")
+	var notices []string
+	for _, item := range s.view(s.path).Items {
+		if item.Kind == "notice" {
+			notices = append(notices, item.Text)
+		}
+	}
+	for _, want := range [][]string{{"기록에서 뺌", "PDF plan.pdf", "this model does not read files"}, {"기록에서 뺌", "그림 1장", "this model does not see images"}} {
+		if !slices.ContainsFunc(notices, func(n string) bool {
+			return !slices.ContainsFunc(want, func(w string) bool { return !strings.Contains(n, w) })
+		}) {
+			t.Errorf("no notice with %q among %q", want, notices)
+		}
+	}
 }
 
 // Behavior 7: editing the conversation's to-do list shows the updated list when reopened.

@@ -163,11 +163,11 @@ func (e *Engine) Close() {
 }
 
 // Create starts a conversation in mode, or inherits the last conversation's mode.
-func (e *Engine) Create(ctx context.Context, repo, task, mode string, model config.Target, text string, images []codex.Image) (store.Conversation, error) {
+func (e *Engine) Create(ctx context.Context, repo, task, mode string, model config.Target, text string, images []codex.Image, files []codex.File) (store.Conversation, error) {
 	if err := e.checkModel(ctx, model); err != nil {
 		return store.Conversation{}, err
 	}
-	w, err := prepareWord(text, images)
+	w, err := prepareWord(text, images, files)
 	if err != nil {
 		return store.Conversation{}, err
 	}
@@ -187,18 +187,18 @@ func (e *Engine) Create(ctx context.Context, repo, task, mode string, model conf
 	if err := e.ctx.Err(); err != nil {
 		return store.Conversation{}, err
 	}
-	c, err := e.Store.CreateConversation(root, task, filepath.Join(e.Home, "projects", key, "conversations"), mode, model, w, func(dir string) error { return saveImages(dir, w.Images, images) })
+	c, err := e.Store.CreateConversation(root, task, filepath.Join(e.Home, "projects", key, "conversations"), mode, model, w, func(dir string) error { return saveWord(dir, w, images, files) })
 	if err == nil {
 		e.startLocked(c, branch)
 	} else if c.Dir != "" {
-		err = errors.Join(err, discardImages(c.Dir, w.Images))
+		err = errors.Join(err, discardWord(c.Dir, w))
 	}
 	return c, err
 }
 
 // Send stores a human word. A later word waits until the assistant's current turn ends.
-func (e *Engine) Send(id, text string, images []codex.Image, later bool) error {
-	w, err := prepareWord(text, images)
+func (e *Engine) Send(id, text string, images []codex.Image, files []codex.File, later bool) error {
+	w, err := prepareWord(text, images, files)
 	if err != nil {
 		return err
 	}
@@ -214,12 +214,12 @@ func (e *Engine) Send(id, text string, images []codex.Image, later bool) error {
 	if err != nil {
 		return err
 	}
-	if err = saveImages(c.Dir, w.Images, images); err != nil {
+	if err = saveWord(c.Dir, w, images, files); err != nil {
 		return err
 	}
 	seq, err := e.Store.AddHumanWord(id, w)
 	if err != nil {
-		return errors.Join(err, discardImages(c.Dir, w.Images))
+		return errors.Join(err, discardWord(c.Dir, w))
 	}
 	if !later {
 		if err := e.closeAskWithWords(id, seq); err != nil {
@@ -405,6 +405,13 @@ func (l *live) take(all bool) ([]session.Message, error) {
 				return nil, err
 			}
 			m.Images = append(m.Images, img)
+		}
+		for _, f := range w.Files {
+			file, pictures, err := wordFile(l.c.Dir, f)
+			if err != nil {
+				return nil, err
+			}
+			m.Files, m.Images = append(m.Files, file), append(m.Images, pictures...)
 		}
 		result = append(result, m)
 	}

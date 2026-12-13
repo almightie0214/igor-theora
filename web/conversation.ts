@@ -47,7 +47,7 @@ export interface Answer {id: string; decision: string; reason?: string; answers?
 export interface ToolCall {name: string; summary: string; exit_code: number | null; paths: string[]; visual?: Visual}
 export interface Item {
   restorable?: boolean; file_restore?: boolean
-  id: number; kind: string; text?: string; seq?: number; images?: string[]; task?: string; recorded_at: string
+  id: number; kind: string; text?: string; seq?: number; images?: string[]; files?: {name: string; url: string}[]; task?: string; recorded_at: string
   message_id?: number; delivered_at?: string; withdrawn?: boolean; calls?: ToolCall[]; data?: Pending | Answer
 }
 export interface Todo {body: string; status: 'todo' | 'doing' | 'done'; source_seq?: number}
@@ -61,7 +61,9 @@ export interface View extends Conversation {
   waiting: Waiting[]; sent: Item[]
 }
 /** A word the assistant has not received: before its next model call (now) or after its turn (later). */
-export interface Waiting {seq: number; body: string; images: string[]; delivery: 'now' | 'later'}
+export interface Waiting {seq: number; body: string; images: string[]; files: WordFile[]; delivery: 'now' | 'later'}
+/** A PDF or text file attached to a word: the name the person gave it and the name it is kept under. */
+export interface WordFile {name: string; stored: string}
 export const taskDot = (t: Task) => isRunning(t) ? (t.intervention_stage ? 'warn' : 'run pulse') : isStopped(t) ? 'ring err' : t.end_reason === 'passed' ? 'ok' : 'ring neu'
 /** Whether a tool call can change files: everything but reading, searching, the web and the conversation's own records. */
 export const writes = (name: string) => !['read','search','todo','tell','recall'].includes(name) && !name.startsWith('web_') && !name.startsWith('task_')

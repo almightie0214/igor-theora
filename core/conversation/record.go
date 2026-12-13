@@ -35,6 +35,11 @@ func (l *live) record(ev session.Event) {
 		if err := l.Store.ConversationUsage(l.c.ID, "assistant", *ev.Response); err != nil {
 			l.cancel(err)
 		}
+	case ev.Refused != nil:
+		line := ev.Refused.Line()
+		if err := l.Store.ConversationEvent(l.c.ID, "notice", "turn", line, map[string]string{"text": line}); err != nil {
+			l.cancel(err)
+		}
 	case ev.Idle:
 		l.recordIdle(ev.Interrupted)
 	case ev.Request != nil && !ev.Memo:

@@ -19,6 +19,7 @@ type transcript struct {
 	historyEnd int64 // End of the history section committed by the last memory record.
 	file       *os.File
 	ends       []int64
+	refusals   []refusalRow // Attachments a provider refused, each from the row that took them out.
 	err        error
 }
 type entry[T any] struct {
@@ -33,6 +34,7 @@ type entry[T any] struct {
 	Item        T           `json:"item,omitempty"`
 	Image       *codex.Item `json:"image,omitempty"`
 	Segment     *segment    `json:"segment,omitempty"`
+	Refusal     *refusal    `json:"refusal,omitempty"`
 	Work        *WorkFact   `json:"work,omitempty"`
 }
 

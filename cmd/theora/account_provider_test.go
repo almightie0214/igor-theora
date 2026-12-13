@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
@@ -12,12 +13,14 @@ import (
 	"net/http"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -80,7 +83,10 @@ func checkAccountBook(t *testing.T, output string) {
 	}
 }
 
+const accountNote = "Plant basil in May."
+
 // Behavior 63: each of the seven selected providers answers the effort measurement, receives a conversation's tool result and completes its answer.
+// A text file attached to the next words reaches each of them as words, a PDF whole in the provider's request form.
 func TestSRTAccountProviderToolReply(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
@@ -104,6 +110,7 @@ func TestSRTAccountProviderToolReply(t *testing.T) {
 			testdir.Write(t, filepath.Join(repo, "title.txt"), accountBook)
 			next := testdir.Sequence(false, true)
 			var probes atomic.Int32
+			var attached atomic.Pointer[[]byte] // the request that carried the attached files
 			model := codexServer(t, func(w http.ResponseWriter, r *http.Request) {
 				if tc.provider == "vertex" && r.Host == "oauth2.googleapis.com" && r.URL.Path == "/token" {
 					io.WriteString(w, `{"access_token":"fixture-vertex","expires_in":3600,"token_type":"Bearer"}`)
@@ -124,8 +131,12 @@ func TestSRTAccountProviderToolReply(t *testing.T) {
 				}
 				final, ok := next()
 				if !ok {
-					http.Error(w, "unexpected additional fixture request", http.StatusBadRequest)
-					return
+					raw, err := io.ReadAll(r.Body)
+					if err != nil || !bytes.Contains(raw, []byte(accountNote)) || !attached.CompareAndSwap(nil, &raw) {
+						http.Error(w, "unexpected additional fixture request", http.StatusBadRequest)
+						return
+					}
+					r.Body, final = io.NopCloser(bytes.NewReader(raw)), true
 				}
 				switch tc.provider {
 				case "claude":
@@ -152,7 +163,42 @@ func TestSRTAccountProviderToolReply(t *testing.T) {
 			if n := probes.Load(); n != 6 {
 				t.Errorf("effort measurement sent %d requests", n)
 			}
+			accountFiles(t, c, events, path, tc.provider, &attached)
 		})
+	}
+}
+
+// accountFiles sends a text file and a PDF as the next words and checks the request the provider received.
+func accountFiles(t *testing.T, c *testConsole, events <-chan consoleEvent, path, provider string, attached *atomic.Pointer[[]byte]) {
+	t.Helper()
+	const ask = "What do these say?"
+	plan := codex.File{Name: "plan.pdf", Data: []byte("%PDF-1.4\n%%EOF\n")}
+	files := []codex.File{{Name: "notes.txt", Data: []byte(accountNote)}, plan}
+	pdf := base64.StdEncoding.EncodeToString(plan.Data)
+	// The Responses providers share one form.
+	sent := []string{`"type":"input_file"`, `"filename":"plan.pdf"`, `"file_data":"data:application/pdf;base64,` + pdf + `"`}
+	switch provider {
+	case "claude":
+		sent = []string{`"type":"document"`, `"media_type":"application/pdf"`, `"data":"` + pdf + `"`}
+	case "hive":
+		sent = []string{`"type":"file"`, `"filename":"plan.pdf"`, `"file_data":"data:application/pdf;base64,` + pdf + `"`}
+	case "vertex":
+		sent = []string{`"mimeType":"application/pdf"`, `"data":"` + pdf + `"`}
+	}
+	c.call("POST", path+"/messages", map[string]any{"text": ask, "files": files}, 200)
+	waitConsole(t, events, "reply to the attached files", func() bool {
+		v := c.view(path)
+		asked := slices.IndexFunc(v.Items, func(i conversation.Item) bool { return i.Kind == "human" && i.Text == ask })
+		return v.Status == "idle" && asked >= 0 && slices.ContainsFunc(v.Items[asked+1:], func(i conversation.Item) bool { return i.Kind == "assistant" })
+	})
+	raw := attached.Load()
+	if raw == nil {
+		t.Fatal("no request carried the attached files")
+	}
+	for _, part := range append(sent, `notes.txt\n`+accountNote) {
+		if !bytes.Contains(*raw, []byte(part)) {
+			t.Errorf("request with the attached files lacks %s", part)
+		}
 	}
 }
 

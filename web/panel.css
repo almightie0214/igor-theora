@@ -170,6 +170,11 @@ summary:has(.token-usage) .round-count { min-width: 0; overflow: hidden; text-ov
 .cchip .go:hover { background: var(--hover); }
 .cchip .go code { font: 12px var(--mono); flex: none; }
 .cchip .go span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); }
+/* A file chip shows only the file's name, which shortens. */
+.cchips.files { margin: 4px 0 0; }
+.cchips.files .go { text-decoration: none; padding-right: 8px; }
+.cchips.files span.go { cursor: default; }
+.cchips.files .go code { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Touch keeps its 44px targets (layout.css). */
 @media (pointer: fine) and (min-width: 760px) { .frame :is(.ib.ib-sm, .cchip .ib) { width: 24px; min-width: 24px; height: 24px; } }
 @media (hover: none) { .code .cadd { opacity: 1; background: transparent; color: var(--accent-fg); } }

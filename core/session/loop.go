@@ -24,6 +24,7 @@ type Provider interface {
 type Message struct {
 	From, Text  string
 	Images      []codex.Image
+	Files       []codex.File
 	Seq         int
 	Instruction bool // The sender intends this message to enter the instruction ledger.
 }
@@ -68,11 +69,13 @@ type Event struct {
 	Memo       bool
 	Window     *WindowChange
 	Compaction *Compaction
-	Request    *codex.Request
-	Response   *codex.Response
-	Item       *codex.Item
-	Work       *WorkFact
-	Err        error
+	// Refused names attachments a provider turned down that left the record.
+	Refused  *Refused
+	Request  *codex.Request
+	Response *codex.Response
+	Item     *codex.Item
+	Work     *WorkFact
+	Err      error
 }
 
 type Reason string
@@ -171,9 +174,10 @@ func (s *conversation) run(ctx context.Context) (Result, error) {
 		if err != nil {
 			return failed(ctx, err)
 		}
-		resp, err := s.call(ctx, req)
-		s.observe(resp, err, false)
-		ids := s.recordModel(resp, err)
+		resp, ids, err := s.exchange(ctx, req)
+		if attachmentRefused(err) && ctx.Err() == nil {
+			resp, ids, err = s.retryWithout(ctx, resp, ids, err)
+		}
 		if err == nil {
 			s.acceptResponse(resp)
 			s.tail = append(s.tail, resp.Items...)
@@ -205,6 +209,13 @@ func (s *conversation) run(ctx context.Context) (Result, error) {
 			return Result{Reason: reason, Report: report}, err
 		}
 	}
+}
+
+// exchange makes one model call and archives what came back.
+func (s *conversation) exchange(ctx context.Context, req codex.Request) (codex.Response, []int, error) {
+	resp, err := s.call(ctx, req)
+	s.observe(resp, err, false)
+	return resp, s.recordModel(resp, err), err
 }
 
 func (s *conversation) overflow(ctx context.Context, resp codex.Response, cause error) (Reason, error) {
@@ -257,12 +268,18 @@ func (s *conversation) nextRequest(ctx context.Context) (codex.Request, error) {
 	if err := s.receive(); err != nil {
 		return codex.Request{}, err
 	}
+	req := s.modelRequest()
+	return req, s.log.err
+}
+
+// modelRequest is the record as the model reads it now, archived as the next request.
+func (s *conversation) modelRequest() codex.Request {
 	req := s.request()
 	if s.Role == "assistant" {
 		req.Stream = func(delta codex.StreamEvent) { s.record(Event{Delta: &delta}) }
 	}
 	s.record(Event{Request: &req})
-	return req, s.log.err
+	return req
 }
 
 func (s *conversation) acceptResponse(resp codex.Response) {
@@ -361,7 +378,7 @@ func (s *conversation) appendMessage(m Message) {
 		return
 	}
 	item := message(m.Text)
-	item.Images = m.Images
+	item.Images, item.Files = m.Images, m.Files
 	row := entry[any]{Source: m.From, Seq: m.Seq, Item: item, ReviewTurn: s.ReviewTurn}
 	if row.ReviewTurn != "" {
 		s.lastReviewTurn = row.ReviewTurn

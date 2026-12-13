@@ -175,6 +175,8 @@ func (r *replay) read(row transcriptRow) error {
 		r.pin = destination(r.response)
 		r.input = max(r.input, r.response.Usage.Input, r.window)
 		r.prepared, r.replaced = false, false
+	case "refused":
+		return r.readRefusal(row)
 	case "turn_end":
 		r.waiting = true
 	case "status", "memo_request", "memo_response":
@@ -182,6 +184,17 @@ func (r *replay) read(row transcriptRow) error {
 	default:
 		return r.readItem(row)
 	}
+	return nil
+}
+
+// readRefusal takes the refused attachments out of everything read so far.
+func (r *replay) readRefusal(row transcriptRow) error {
+	if row.Refusal == nil {
+		return fmt.Errorf("transcript row %d names no refused attachments", row.ID)
+	}
+	r.log.refusals = append(r.log.refusals, refusalRow{row.ID, *row.Refusal})
+	r.tail = row.Refusal.stripAll(r.tail, new(Refused))
+	r.memory = row.Refusal.stripAll(r.memory, new(Refused))
 	return nil
 }
 

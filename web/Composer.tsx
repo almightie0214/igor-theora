@@ -4,27 +4,51 @@ import { modeHelp, modes, type Mode, type Conversation, type View, type Waiting 
 import { ChatModel, effortFor, useChatModels, type Target } from './ChatModel'
 import { FolderPick } from './FolderPick'
 import { IconButton } from './icons'
+import { FileChips } from './FileChips'
 import { ImageViewer } from './ImageViewer'
 import { Modal } from './Modal'
 import { useRead } from './useRead'
 import type { PanelComment } from './Code'
 
-const accepted = ['image/png','image/jpeg','image/gif','image/webp']
+const pictures = ['image/png','image/jpeg','image/gif','image/webp']
+const maxBytes = 10*1024*1024, maxText = 256*1024
 
 /** Marks a drag that starts in the console. Only files dragged in from outside attach: a picture dragged within the
  * page (a thumbnail, the viewer) carries itself as a file, and dropping it here would attach a copy. */
 export const pageDragType = 'application/x-theora-page'
 const fromPage = (data: DataTransfer) => Array.from(data.types).includes(pageDragType)
 interface Attachment {mime: string; url: string; name: string}
-function attach(file: File): Promise<Attachment> {
-  if (!accepted.includes(file.type)) throw new Error(file.name + ' · PNG/JPEG/GIF/WebP 이미지만 붙일 수 있습니다')
-  if (file.size > 10*1024*1024) throw new Error(file.name + ' · 이미지 한 장은 10MiB까지 붙일 수 있습니다')
+/** A file that goes as a file: a PDF, or text the server keeps as UTF-8. data is its base64. */
+interface FileAttachment {name: string; data: string}
+function read<T>(file: File, start: (reader: FileReader) => void, result: (reader: FileReader) => T): Promise<T> {
   return new Promise((resolve,reject) => {
     const reader = new FileReader()
-    reader.onload = () => resolve({url:String(reader.result),mime:file.type,name:file.name})
+    reader.onload = () => resolve(result(reader))
     reader.onerror = () => reject(new Error(file.name + ' 읽기 실패'))
-    reader.readAsDataURL(file)
+    start(reader)
   })
+}
+/** Whether the bytes are text the server takes: UTF-8, or UTF-16 that starts with a byte order mark. */
+function isText(bytes: Uint8Array) {
+  const utf16 = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : ''
+  if (utf16 && bytes.length % 2) return false
+  try {return !new TextDecoder(utf16 || 'utf-8',{fatal:true}).decode(bytes).includes('\0')}
+  catch {return false}
+}
+/** Reads a file to attach: one of the four picture types as a picture, anything else as a PDF or text. The server
+ * decides the same way by content; checking here says so before the words are sent. */
+async function attach(file: File): Promise<Attachment | FileAttachment> {
+  if (file.size > maxBytes) throw new Error(file.name + ' · 파일 하나는 10MiB까지 붙일 수 있습니다')
+  if (pictures.includes(file.type)) return read(file,r => r.readAsDataURL(file),r => ({url:String(r.result),mime:file.type,name:file.name}))
+  const bytes = await read(file,r => r.readAsArrayBuffer(file),r => new Uint8Array(r.result as ArrayBuffer))
+  if (!bytes.length) throw new Error(file.name + ' · 빈 파일은 붙일 수 없습니다')
+  const pdf = String.fromCharCode(...bytes.subarray(0,5)) === '%PDF-'
+  if (!pdf && !isText(bytes)) throw new Error(file.name + ' · 이미지(PNG/JPEG/GIF/WebP), PDF, 텍스트 파일만 붙일 수 있습니다')
+  // A notebook's size is judged by the server, which sends its cells without the pictures inside.
+  if (!pdf && bytes.length > maxText && !/\.ipynb$/i.test(file.name)) throw new Error(file.name + ' · 텍스트 파일은 256KiB까지 붙일 수 있습니다. 더 큰 파일은 프로젝트 폴더에 두고 경로를 알려 주세요')
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i,i+0x8000))
+  return {name:file.name,data:btoa(binary)}
 }
 // A waiting word: when it goes, or withdraw it. It leaves the list once delivered.
 function WaitingWord({word,conversation,refresh,fail}: {word: Waiting; conversation: string; refresh: () => void; fail: (error: string) => void}) {
@@ -35,7 +59,7 @@ function WaitingWord({word,conversation,refresh,fail}: {word: Waiting; conversat
     catch (err) {fail(errorText(err))}
     finally {setBusy(false); refresh()}
   }
-  const text = word.body.replace(/\s+/g,' ') + (word.images.length ? ' · 이미지 '+word.images.length : '')
+  const text = word.body.replace(/\s+/g,' ') + (word.images.length ? ' · 이미지 '+word.images.length : '') + (word.files.length ? ' · 파일 '+word.files.length : '')
   return <div className="wrow"><i className="dot neu s6 ring"/><span className="wt" title={word.body}>{text}</span>
     <span role="group" aria-label="전달 시점">{([['now','바로'],['later','끝나면']] as const).map(([value,label]) =>
       <button key={value} className={'fchip'+(word.delivery === value ? ' cur' : '')} aria-pressed={word.delivery === value} disabled={busy}
@@ -49,6 +73,7 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh,
 }) {
   const [text,setText] = useState('')
   const [images,setImages] = useState<Attachment[]>([])
+  const [files,setFiles] = useState<FileAttachment[]>([])
   const [error,setError] = useState('')
   const [busy,setBusy] = useState(false)
   const [reading,setReading] = useState(0)
@@ -69,17 +94,19 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh,
   function select(value: string) {
     selectRepo(value); setChoosing(false); setError('')
   }
-  async function attachments(files: File[]) {
+  async function attachments(list: File[]) {
     setReading(n => n+1)
-    const results = await Promise.allSettled(files.map(async file => attach(file)))
+    const results = await Promise.allSettled(list.map(async file => attach(file)))
     setReading(n => n-1)
-    setError(results.flatMap(r => r.status === 'rejected' ? [String(r.reason)] : []).join('\n'))
-    setImages(prev => [...prev,...results.flatMap(r => r.status === 'fulfilled' ? [r.value] : [])])
+    setError(results.flatMap(r => r.status === 'rejected' ? [errorText(r.reason)] : []).join('\n'))
+    const added = results.flatMap(r => r.status === 'fulfilled' ? [r.value] : [])
+    setImages(prev => [...prev,...added.filter((a): a is Attachment => 'url' in a)])
+    setFiles(prev => [...prev,...added.filter((a): a is FileAttachment => 'data' in a)])
   }
   async function send(later = false) {
-    if (busy || modeBusy || !view && !chosen && !nextMode?.data || reading || !text.trim() && !images.length && !comments.length) return
+    if (busy || modeBusy || !view && !chosen && !nextMode?.data || reading || !text.trim() && !images.length && !files.length && !comments.length) return
     setBusy(true); setError('')
-    const word = {text,images:images.map(i => ({mime:i.mime,data:i.url.slice(i.url.indexOf(',')+1)}))}
+    const word = {text,images:images.map(i => ({mime:i.mime,data:i.url.slice(i.url.indexOf(',')+1)})),...files.length ? {files} : {}}
     try {
       if (view) await request(conversationEndpoint(view.id)+'/messages',{...word,...comments.length ? {comments} : {},later})
       else {
@@ -87,7 +114,7 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh,
         if (alive.current) navigate(cli ? taskPath(cli.id,c.id) : conversationPath(c.id))
       }
       // Comments added while the words were on their way stay for the next ones.
-      setText(''); setImages([]); if (view) setComments(list => list.filter(c => !comments.includes(c))); refresh()
+      setText(''); setImages([]); setFiles([]); if (view) setComments(list => list.filter(c => !comments.includes(c))); refresh()
     } catch (err) {setError(errorText(err))}
     finally {setBusy(false)}
   }
@@ -106,7 +133,7 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh,
     finally {setModeBusy(false)}
   }
   const working = view?.status === 'working' || view?.status === 'asking'
-  const filled = !!text.trim() || images.length > 0 || comments.length > 0
+  const filled = !!text.trim() || images.length > 0 || files.length > 0 || comments.length > 0
   // A touch keyboard's Enter is a line break; the buttons send.
   const touch = matchMedia('(pointer: coarse)').matches
   const sendLabel = working ? '바로 전달' : '보내기'
@@ -118,15 +145,16 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh,
       <button className="go" title={(c.quote.trim() ? c.quote.trim()+'\n' : '')+c.text} onClick={() => openComment(c)}><code>{commentLine(c)}</code><span>· {c.text}</span></button>
       <IconButton name="close" label="댓글 빼기" disabled={busy} onClick={() => setComments(list => list.filter((_,j) => j !== i))}/></span>)}</div>}
     {!!images.length && <ImageViewer images={images} remove={i => {if (!busy) setImages(images.filter((_,j) => j !== i))}}/>}
+    {!!files.length && <FileChips files={files} remove={i => {if (!busy) setFiles(files.filter((_,j) => j !== i))}}/>}
     <textarea aria-label="메시지" disabled={busy} placeholder={view || cli ? '메시지 · Task에 전할 말도 여기에' : '설계, 질문, Task 등록'}
       value={text} onChange={e => setText(e.target.value)} onPaste={e => {if (e.clipboardData.files.length) {e.preventDefault(); void attachments(Array.from(e.clipboardData.files))}}}
       onKeyDown={e => {if (e.key === 'Enter' && !touch && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {e.preventDefault(); void send(working && (e.ctrlKey || e.metaKey))}}}/>
     <div className="row"><select aria-label="권한 모드" title={modeHelp[mode]} value={mode} disabled={modeBusy || busy} onChange={e => void changeMode(e.target.value as Mode)}>
       {Object.entries(modes).map(([value,label]) => <option value={value} key={value}>{label}</option>)}</select>
       <ChatModel value={model} models={models?.data?.models || []} disabled={modeBusy || busy} save={value => void changeModel(value)}/>
-      <input type="file" hidden multiple accept={accepted.join(',')} ref={input}
+      <input type="file" hidden multiple ref={input}
         onChange={e => {void attachments(Array.from(e.target.files || [])); e.target.value=''}}/>
-      <IconButton name="clip" className="attach" label="이미지 붙이기" onClick={() => {if (!busy) input.current?.click()}}/>
+      <IconButton name="clip" className="attach" label="파일 붙이기" title="파일 붙이기 · 이미지, PDF, 텍스트" onClick={() => {if (!busy) input.current?.click()}}/>
       {working && <IconButton name="stop" label="응답 멈춤" onClick={() => request(conversationEndpoint(view!.id)+'/interrupt',{}).then(refresh).catch(err => setError(errorText(err)))}/>}
       {working && filled && <IconButton name="later" label="끝나면 전달" title={touch ? undefined : '끝나면 전달 · '+(/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl')+'+Enter'} onClick={() => void send(true)}/>}
       {(!working || filled) && <IconButton name="send" className="send" label={sendLabel}
