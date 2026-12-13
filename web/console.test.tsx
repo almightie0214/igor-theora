@@ -1035,21 +1035,41 @@ it('컨텍스트에서 사용량과 항목별 토큰 추정치를 읽는다', as
   expect(panel.querySelector('details')).toBeNull()
 })
 
-it('사이드바에는 Task 상태를, 대화에는 다른 프로젝트 Task의 폴더도 보인다', async () => {
-  const running = {...task, id: 'T-8', display_status: 'running', round: 2, intervention_stage: 'feedback'}
+it('사이드바는 대화 아래에 그 대화의 Task를 묶어 보이고, 대화에는 다른 프로젝트 Task의 폴더도 보인다', async () => {
+  const running = {...task, id: 'T-8', origin_conversation: 'spring', display_status: 'running', round: 2, intervention_stage: 'feedback'}
   const stopped = {...task, id: 'T-9', display_status: 'stopped', end_reason: 'error', ended_at: stamp}
-  const other = {...task, id: 'T-10', title: 'Seed labels', repo: String.raw`I:\projects\seed-catalog`}
-  reply('/api/tasks', [running, stopped, other])
+  const other = {...task, id: 'T-10', title: 'Seed labels', origin_conversation: 'spring', repo: String.raw`I:\projects\seed-catalog`}
+  // An archived entry carries only what the list shows without restoring it.
+  const kept = {id: 'T-6', title: 'Soil test', repo: task.repo, status: 'stopped', archived: true, origin_conversation: 'spring'}
+  reply('/api/tasks', [other, kept, running, stopped])
+  conversation({id: 'old', title: 'Old notes'})
   const chat = conversation({tasks: [running, other], items: [running, other].map((t, i) => ({
     id: i + 1, kind: 'task', task: t.id, recorded_at: stamp,
   }))})
+  for (let i = 0; i < 20; i++) conversation({id: 'later' + i, title: 'Later ' + i})
   await open('/')
   const row = await element('nav button', running.id)
   expect(Array.from(row.children, node => node.textContent)).toEqual([running.id, running.title, '회차 2', ''])
+  // One list: the Task no conversation holds first, then each conversation with its Tasks in the order they were registered.
+  // Past the newest twenty conversations, only the one with a running Task stays.
+  expect(Array.from(document.querySelectorAll('.task-scroll .shead, .task-scroll .srow'), node =>
+    (node.classList.contains('sub') ? '- ' : '') + (node.querySelector('.task-id') || node.querySelector('.t') || node).textContent)
+    .filter(text => !text.startsWith('Later'))).toEqual(['대화 없는 Task', stopped.id, '대화', 'Spring planting', '- T-6', '- T-8', '- T-10'])
+  expect((await element('nav button', kept.id)).textContent).toContain('보관됨')
   const ended = await element('nav button', stopped.id)
   expect(ended.children).toHaveLength(4)
   expect(ended.children[2].textContent).toMatch(/방금|분|시간|일/)
-  await element('nav button', 'Spring planting')
+  // Folded, the conversation's row says what its Tasks are doing.
+  ;(await button('Spring planting Task 접기')).click()
+  const folded = await element('.conv', '회차 2')
+  expect(document.querySelector('.srow.sub')).toBeNull()
+  expect(folded.querySelector('.dot')?.className).toContain('warn')
+  reply('/api/tasks', [other, kept, {...running, display_status: 'stopped', end_reason: 'error', ended_at: stamp}, stopped])
+  sendEvent('task_status', {task: running.id})
+  await element('.conv', 'Task 멈춤')
+  ;(await button('Spring planting Task 펴기')).click()
+  await element('nav .srow.sub', running.id)
+  reply('/api/tasks', [other, kept, running, stopped])
   await open(chat)
   await element('.tline .tt', other.title)
   expect([...document.querySelectorAll('.tline .tt')].map(line => line.textContent)).toEqual([
@@ -1059,6 +1079,7 @@ it('사이드바에는 Task 상태를, 대화에는 다른 프로젝트 Task의 
 
 it('대화와 Task를 바로 보관하고 세션이나 Task가 실행 중이면 보관 단추를 숨긴다', async () => {
   const chat = conversation()
+  const alone = taskDetails({summary: {...task, origin_conversation: 'spring'}})
   reply('/api/conversations/spring/archive', () => {
     reply('/api/conversations', [{id: 'spring', title: 'Spring planting', repo: task.repo, archived: true}])
     return Response.json({ok: true})
@@ -1067,6 +1088,10 @@ it('대화와 Task를 바로 보관하고 세션이나 Task가 실행 중이면 
   ;(await button('대화 보관')).click()
   await element('nav button', 'Spring planting보관됨')
   expect(location.pathname).toBe('/')
+  // Under an archived conversation a Task opens alone: opening it inside the conversation would restore the conversation.
+  ;(await element('nav button', task.id)).click()
+  await element('aside [role="tablist"]')
+  expect(location.pathname).toBe(alone)
   await open(conversation({session_active: true}))
   await element('main h1', 'Spring planting')
   expect(document.querySelector('[aria-label="대화 보관"]')).toBeNull()

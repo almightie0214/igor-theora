@@ -118,6 +118,36 @@ func TestSRTProcessDetachedTask(t *testing.T) {
 			t.Errorf("expected one %q stage:\n%s", line, out)
 		}
 	}
+	// Last: the proof that a definition passed is among the Task's own rows, which archiving packs away.
+	checkArchivedTaskLink(t, startConsole(t, home, profile, ""), path, view.Tasks[0].ID)
+}
+
+// Archived, a Task stays with the conversation that registered it: its list entry keeps
+// the link and the conversation still counts it among its Tasks.
+func checkArchivedTaskLink(t *testing.T, c *testConsole, path, task string) {
+	t.Helper()
+	c.call("POST", "/api/tasks/"+task+"/archive", nil, 200)
+	type row struct {
+		ID       string
+		Origin   string `json:"origin_conversation"`
+		Archived bool
+	}
+	var listed []row
+	c.get("/api/tasks", &listed)
+	i := slices.IndexFunc(listed, func(r row) bool { return r.ID == task })
+	if i < 0 || !listed[i].Archived || listed[i].Origin != filepath.Base(path) {
+		t.Fatalf("archived Task in the list: %+v, want conversation %s", listed, filepath.Base(path))
+	}
+	var chat struct {
+		Tasks []struct {
+			ID       string
+			Archived bool
+		}
+	}
+	c.get(path, &chat)
+	if len(chat.Tasks) != 1 || chat.Tasks[0].ID != task || !chat.Tasks[0].Archived {
+		t.Fatalf("archived Task in its conversation: %+v", chat.Tasks)
+	}
 }
 
 func openBoxes(t *testing.T, home string) []string {

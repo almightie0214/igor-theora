@@ -139,6 +139,12 @@ func (s *Store) ArchiveRows(item ArchiveItem, save func(io.WriterTo) (string, er
 		if !bytes.Equal(hash.Sum(nil), snapshot.digest) {
 			return fmt.Errorf("%s 보관 중 자료가 바뀜", item.ID)
 		}
+		// The list keeps showing an archived Task under its conversation, and an archived
+		// conversation with its Task, so the link stays here once the item's own row is gone.
+		if _, err := tx.Exec(`UPDATE item_lifetimes SET linked_item=coalesce((SELECT origin_conversation FROM tasks WHERE id=?1),
+ (SELECT task_id FROM conversations WHERE id=?1)) WHERE id=?1`, item.ID); err != nil {
+			return err
+		}
 		for _, t := range slices.Backward(itemTables(item.ID)) {
 			if _, err := tx.Exec("DELETE FROM "+t.name+" WHERE "+t.owner+"=?", item.ID); err != nil {
 				return err
@@ -150,7 +156,7 @@ func (s *Store) ArchiveRows(item ArchiveItem, save func(io.WriterTo) (string, er
 
 func (s *Store) RestoreRows(id string, in io.Reader) error {
 	return s.write(func(tx *sql.Tx) error {
-		if err := changedOne(tx.Exec("UPDATE item_lifetimes SET archived_at=NULL,pack_hash=NULL,opened_at=?,repo=NULL,title=NULL,status=NULL WHERE id=?", stamp(), id)); err != nil {
+		if err := changedOne(tx.Exec("UPDATE item_lifetimes SET archived_at=NULL,pack_hash=NULL,opened_at=?,repo=NULL,title=NULL,status=NULL,linked_item=NULL WHERE id=?", stamp(), id)); err != nil {
 			return err
 		}
 		dec := json.NewDecoder(in)

@@ -31,9 +31,13 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 .drawer-shade { position: absolute; inset: 0; z-index: 7; background: color-mix(in oklab, var(--recess) 60%, transparent) }
 .frame.side-hidden .inbox-sidebar-open { display: inline-flex }
 .task-scroll { overflow: auto; min-height: 0; flex: 1 }
-/* sidebar: section titles (Task, 대화) outrank the status groups under them; both keep one spacing each */
 .shead.section { padding-top: 14px; font-size: 13px; font-weight: 600; color: var(--soft) }
-.group-name { padding-top: 4px }
+/* sidebar list: every row starts where the rows above it put their text, leaving the icon column to the fold button a conversation with Tasks carries; its Tasks sit one step in */
+.task-scroll .srow { padding-left: 32px }
+.task-scroll .srow.sub { padding-left: 44px }
+.conv { position: relative }
+.fold { position: absolute; inset: 0 auto 0 4px; width: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; display: grid; place-items: center }
+.fold:hover { background: var(--hover); color: var(--ink) }
 /* muted text on a selected row drops below 4.5:1 in light mode */
 .srow.cur .r, .tline[aria-current=true] .when { color: var(--soft) }
 @media (max-width:759px) {
@@ -75,7 +79,9 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 }
 @media (pointer: coarse), (max-width: 759.98px) {
   .frame .ib, .frame :is(.srow,.tpick,.btn,.ptab,.fchip,.proj,.pick,.pick select,.menu button,summary,.qbtn,.cchip,.cchip .go) { min-height: 44px }
-  .frame .ib, .frame .ptab { min-width: 44px }
+  .frame .ib, .frame .ptab, .frame .fold { min-width: 44px }
+  .frame .task-scroll .srow { padding-left: 52px }
+  .frame .task-scroll .srow.sub { padding-left: 64px }
   .frame .proj, .frame .head, .frame .ptabs, .frame .phead { height: auto; min-height: 48px }
 }
 @media (prefers-reduced-motion: reduce) {

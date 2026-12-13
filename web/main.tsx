@@ -176,6 +176,8 @@ function App() {
   }, [tasks?.data,conversations?.data,allConversations?.data])
   const phone = viewWidth < 760
   const chatTasks = view ? view.tasks.map(t => allTasks.find(row => row.id === t.id) || t) : selected ? [selected] : []
+  // An archived Task opens only when the person picks it: opening restores it.
+  const defaultTask = chatTasks.find(isRunning) || chatTasks.findLast(t => !t.archived)
   const [card, setCard] = useState<CardContent>()
   // Cards the person moved away from. In memory only and never pruned: a handful of short ids per page session.
   const [dismissed, setDismissed] = useState(() => new Set<string>())
@@ -233,7 +235,7 @@ function App() {
     else openFile(c.path,c.line)
   }
   function togglePanel() {
-    const id = route.id || chatTasks.find(isRunning)?.id || chatTasks.at(-1)?.id || ''
+    const id = route.id || defaultTask?.id || ''
     const here = location.pathname + location.search
     // A view closes in place so opening the panel again shows it; a Task closes to the conversation.
     if (panelOpen) navigate(route.view ? here : conv ? conversationPath(conv) : location.pathname, {panel:false})
@@ -273,7 +275,6 @@ function App() {
     const origin = !route.conversation && selected?.origin_conversation
     const linkedChat = origin && (allConversations?.data || convList).find(c => c.id === origin)
     let path = linkedChat && !linkedChat.archived ? conversationPath(linkedChat.id)+location.pathname+location.search+location.hash : ''
-    const defaultTask = chatTasks.find(isRunning) || chatTasks.findLast(t => !t.archived)
     if (!path && !phone && view && !route.id && !location.hash && route.panel === undefined && !route.view && defaultTask)
       path = taskPath(defaultTask.id,view.id)
     if (path) {history.replaceState(history.state,'',path); setRoute(readRoute())}
@@ -411,7 +412,7 @@ function App() {
       onDragStart={e => e.dataTransfer.setData(pageDragType, '')}>
       {overlaySide && drawer && <div className="drawer-shade" onClick={() => setDrawer(false)}/>}
       <div className="side-wrap" inert={!sideVisible}>
-        <Sidebar conversations={convList} conversation={route.conversation} inbox={route.inbox} project={project} projects={projects?.data || []} tasks={scoped}
+        <Sidebar conversations={convList} conversation={route.conversation} inbox={route.inbox} project={project} projects={projects?.data || []} tasks={allTasks}
           accounts={accounts?.data?.accounts || []} providers={accounts?.data?.providers || []} current={route.id} unread={unread}
           selectProject={repo => { setProject(repo); if (repo) chooseRepo(repo); if (repo && repo !== (view?.repo || selected?.repo) && !route.inbox) navigate('/') }}
           navigate={navigate} collapse={() => overlaySide ? setDrawer(false) : setCollapsed(true)}
