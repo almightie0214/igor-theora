@@ -265,6 +265,12 @@ func (c repoInitChat) checkOtherRepositories(base, home string) {
 		ids = append(ids, id)
 	}
 	req.reply <- testdir.Text("Registered the index in all three projects.")
+	// The last Task stopped after the turn's last request, so its notice opens a report turn.
+	report := receive(t, c.provider, c.events, "report of the last stopped Task")
+	if last := report.input.Items[len(report.input.Items)-1]; last.Role != "user" || !strings.HasPrefix(last.Text, ids[2]+" 멈춤") {
+		t.Fatalf("report turn opened with %+v", last)
+	}
+	report.reply <- testdir.Text("The three Tasks stopped before planning.")
 	c.checkRegisteredRepositories(c.chatFinish(word), start, repos, ids)
 	if out, err := testdir.Git(plain, "show", "HEAD:AGENTS.md"); err != nil || out != "Contract C" {
 		t.Fatalf("first commit in %s: %q (%v)", plain, out, err)
@@ -328,7 +334,19 @@ func (c repoInitChat) approveOtherRepo(req chatRequest, given, repo, word string
 		t.Fatalf("registration for %s: %q", given, out)
 	}
 	c.checkRegisteredOrigin(id, repo, brief.Words[0])
+	c.taskStopped(id)
 	return req, id
+}
+
+// taskStopped waits for the stop of a Task the current turn registered, so its notice goes with
+// the turn's next request instead of opening a report turn after the turn ends.
+func (c repoInitChat) taskStopped(id string) {
+	c.t.Helper()
+	waitConsole(c.t, c.events, id+" stop notice", func() bool {
+		return slices.ContainsFunc(c.view(c.path).Items, func(i conversation.Item) bool {
+			return i.Kind == "notice" && strings.HasPrefix(i.Text, id+" 멈춤")
+		})
+	})
 }
 
 func (c repoInitChat) checkRegisteredOrigin(id, repo, word string) {
@@ -495,9 +513,12 @@ func (c repoInitChat) checkApproval() {
 	c.checkPreview()
 	c.call("POST", ask, map[string]string{"decision": "allow_once"}, 200)
 	result := receive(t, c.provider, c.events, "registration output")
-	if out := testdir.ToolOutput(result.input, ""); !strings.Contains(out, "등록, 실행 시작") {
+	out := testdir.ToolOutput(result.input, "")
+	if !strings.Contains(out, "등록, 실행 시작") {
 		t.Fatalf("registration output: %s", out)
 	}
+	id, _, _ := strings.Cut(out, " ")
+	c.taskStopped(id)
 	// The turn also rewrites a file .gitignore names; Git backups still record it.
 	result.reply <- testdir.Reply(testdir.Call("write", "path", "README.md", "content", "after registration"),
 		testdir.Call("write", "path", "ignored.bin", "content", "rewritten"))
