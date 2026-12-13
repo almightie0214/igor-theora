@@ -60,7 +60,7 @@ func hostBackground(t *testing.T) (*sandboxChat, int, chan struct{}) {
 func TestSRTSandboxBackgroundOutput(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
-	for _, end := range []string{"exit", "stop"} {
+	for _, end := range []string{"exit", "stop", "full"} {
 		t.Run(end, func(t *testing.T) { checkRetiredPreview(t, end) })
 	}
 }
@@ -110,7 +110,9 @@ const timer = setInterval(() => {
 		t.Fatalf("preview output: %s", got)
 	}
 	c.call("PUT", "/api/sandbox/settings", map[string]int{"idle_seconds": 600}, 200)
-	if end == "exit" {
+	if end == "full" {
+		c.call("PUT", c.path+"/mode", map[string]string{"mode": "full"}, 200)
+	} else if end == "exit" {
 		testdir.Write(t, filepath.Join(c.repo, "finish"), "yes")
 	} else {
 		c.call("POST", c.path+"/background/1/stop", nil, 200)
@@ -120,6 +122,9 @@ const timer = setInterval(() => {
 	testdir.CheckGrants(t, []string{c.repo, other})
 	if end == "exit" {
 		checkFinalOutput(t, c)
+	}
+	if end == "full" {
+		checkClosedResult(t, c)
 	}
 }
 
@@ -184,5 +189,24 @@ func checkFinalOutput(t *testing.T, c *sandboxChat) {
 	got := c.sandboxResult("Read the last output")
 	if !strings.Contains(got, "final line") || !strings.Contains(got, "build failed") || !strings.Contains(got, "exit_code=7") || strings.Contains(got, "Preview ready") {
 		t.Fatal(got)
+	}
+	c.sandboxSend("Recheck result", testdir.CallReply("shell_output", "id", previewJob))
+	status := c.sandboxResult("Recheck result")
+	if !strings.Contains(status, "exit_code=7") || strings.Contains(status, "build failed") || strings.Contains(status, "final line") || strings.Contains(status, "error:") {
+		t.Fatal(status)
+	}
+
+}
+
+func checkClosedResult(t *testing.T, c *sandboxChat) {
+	t.Helper()
+	if j := previewGraphJob(c); j.Stopped != "closed" {
+		t.Fatalf("job after switch: %+v", j)
+	}
+	for _, word := range []string{"Read closed job", "Review closed status"} {
+		c.sandboxSend(word, testdir.CallReply("shell_output", "id", previewJob))
+		if got := c.sandboxResult(word); !strings.Contains(got, "stopped=closed") || strings.Contains(got, "error:") {
+			t.Fatal(got)
+		}
 	}
 }

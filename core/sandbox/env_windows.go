@@ -64,15 +64,26 @@ func envKey(key string) string { return strings.ToUpper(key) }
 
 var hostEnv = map[string]string{"NODEFAULTCURRENTDIRECTORYINEXEPATH": "1"}
 
-func privateStateParent(path string, _ os.FileInfo) bool {
-	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+func stateParentID(f *os.File) (string, error) {
+	handle := windows.Handle(f.Fd())
+	sd, err := windows.GetSecurityInfo(handle, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
 	if err != nil {
-		return false
+		return "", err
 	}
 	owner, _, err := sd.Owner()
 	if err != nil {
-		return false
+		return "", err
 	}
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
-	return err == nil && owner.Equals(user.User.Sid)
+	if err != nil {
+		return "", err
+	}
+	if !owner.Equals(user.User.Sid) {
+		return "", os.ErrPermission
+	}
+	var id windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(handle, &id); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%d:%d", id.VolumeSerialNumber, uint64(id.FileIndexHigh)<<32|uint64(id.FileIndexLow)), nil
 }

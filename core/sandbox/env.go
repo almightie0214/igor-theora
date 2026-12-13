@@ -136,20 +136,6 @@ func verifyEnv(vars map[string]string) error {
 	return nil
 }
 
-func EnsureStateParent(parent string) error {
-	if err := os.Mkdir(parent, 0700); err != nil && !errors.Is(err, os.ErrExist) {
-		return err
-	}
-	info, err := os.Lstat(parent)
-	if err != nil {
-		return err
-	}
-	if info.Mode().Type() != os.ModeDir || !privateStateParent(parent, info) {
-		return fmt.Errorf("워커 상태 폴더의 소유자 또는 접근 권한을 확인할 수 없음: %s", parent)
-	}
-	return nil
-}
-
 // Apply the same exclusion to conversation and Task policies. The two
 // private directories of the worker itself are the only allowed exceptions.
 func (p *Policy) protectState(env Env) error {
@@ -158,26 +144,31 @@ func (p *Policy) protectState(env Env) error {
 		return err
 	}
 	reserved := normalizedRoot(parent)
-	cover := false
+	cover, external := false, false
 	for _, root := range slices.Concat(p.AllowWrite, p.AllowCreate) {
 		path, err := resolved(root)
 		if err != nil {
 			return err
 		}
 		path = normalizedRoot(path)
-		if underRoot(path, reserved) && root != env.State && root != env.Cache {
-			return fmt.Errorf("워커 전용 상태 폴더에 쓰기 권한을 줄 수 없음: %s", root)
+		if underRoot(path, reserved) {
+			external = true
+			if root != env.State && root != env.Cache {
+				return fmt.Errorf("워커 전용 상태 폴더에 쓰기 권한을 줄 수 없음: %s", root)
+			}
 		}
 		if underRoot(reserved, path) {
 			cover = true
 		}
 	}
-	if !cover {
+	if !cover && !external {
 		return nil
 	}
-	if err := EnsureStateParent(parent); err != nil {
+	if err := CheckStateParent(env.Home, parent, true); err != nil {
 		return err
 	}
-	p.DenyWrite = append(p.DenyWrite, parent)
+	if cover {
+		p.DenyWrite = append(p.DenyWrite, parent)
+	}
 	return nil
 }

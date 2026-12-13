@@ -28,8 +28,8 @@ func startJob(cmd *exec.Cmd) (*runningJob, error) {
 	}, cmd.Process.Pid}, nil
 }
 
-func (g processGroup) close() error { return g.kill() }
-func (g processGroup) kill() error {
+func (g processGroup) close() error { return g.kill(0) }
+func (g processGroup) kill(_ time.Duration) error {
 	err := unix.Kill(-int(g), unix.SIGKILL)
 	if errors.Is(err, unix.ESRCH) {
 		return nil

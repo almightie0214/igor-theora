@@ -78,9 +78,7 @@ func startShell(ctx context.Context, req request, defaults map[string]string, st
 	} else {
 		p.ctx, p.cancel = context.WithCancel(ctx)
 	}
-	if !p.background {
-		p.stall = cmp.Or(req.Stall, DefaultStall)
-	}
+	p.stall = cmp.Or(req.Stall, DefaultStall)
 	return p, nil
 }
 
@@ -93,18 +91,14 @@ func (p *process) wait() {
 	}
 	defer p.cancel()
 	defer p.job.close()
-	type outcome struct {
-		exit int
-		err  error
-	}
-	exited := make(chan outcome, 1)
+	exited := make(chan shellExit, 1)
 	go func() {
 		exit, err := p.job.wait()
-		exited <- outcome{exit, err}
+		exited <- shellExit{exit, err}
 	}()
 	a := activity{since: time.Now(), limit: p.stall}
 	var tick <-chan time.Time
-	if p.stall > 0 {
+	if !p.background {
 		tick = time.Tick(a.interval())
 	}
 	for {
@@ -125,7 +119,7 @@ func (p *process) wait() {
 				p.stopped = "timeout"
 			}
 		case <-tick:
-			stalled, err := a.stalled(p.job, p.stdout.count()+p.stderr.count())
+			stalled, err := a.stalled(p.job.processGroup, p.stdout.count()+p.stderr.count())
 			if err != nil {
 				p.err = err
 			} else if !stalled {
@@ -135,13 +129,32 @@ func (p *process) wait() {
 			}
 		}
 		p.kill()
+		p.waitKilled(exited)
+		return
+	}
+}
+
+type shellExit struct {
+	exit int
+	err  error
+}
+
+func (p *process) waitKilled(exited <-chan shellExit) {
+	a := activity{since: time.Now(), limit: p.stall}
+	tick := time.NewTicker(a.interval())
+	defer tick.Stop()
+	for {
 		select {
 		case end := <-exited:
 			p.exit = end.exit
-		case <-time.After(shutdownGrace):
-			p.err = errors.Join(p.err, fmt.Errorf("셸을 끝내지 못함 (PID %d · 작업 폴더 %s)", p.job.pid, p.dir))
+			return
+		case <-tick.C:
+			stalled, err := a.stalled(p.job.processGroup, p.stdout.count()+p.stderr.count())
+			if err != nil || stalled {
+				p.err = errors.Join(p.err, err, fmt.Errorf("셸 종료 중 진전 없음 (PID %d · 작업 폴더 %s)", p.job.pid, p.dir))
+				return
+			}
 		}
-		return
 	}
 }
 
@@ -166,7 +179,7 @@ func (p *process) output() (response, error) {
 }
 
 func (p *process) kill() {
-	if err := p.job.kill(); err != nil {
+	if err := p.job.kill(p.stall); err != nil {
 		p.err = errors.Join(p.err, fmt.Errorf("프로세스 종료 실패 (PID %d · 작업 폴더 %s): %w", p.job.pid, p.dir, err))
 	}
 }

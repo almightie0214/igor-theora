@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
@@ -35,24 +36,25 @@ func (l *live) sandboxNotice(line, ticket string) {
 
 // Sweep runs after the console lock is taken and before any worker can open.
 func (e *Engine) Sweep(ctx context.Context, other error) {
-	e.srtStall = sandbox.DefaultStall
-	if settings, err := config.ReadSettings(e.Home, sandbox.DefaultStall); err == nil {
-		e.srtStall = settings.Stall
-	}
 	stale, err := taskloop.Sweep(e.Home, e.Store)
 	e.staleTasks = stale
-	e.access.update("startup", errors.Join(other, err, sweepWorkers(filepath.Join(e.Home, "projects"))), true)
+	e.access.update("startup", errors.Join(other, err, e.sweepWorkers(filepath.Join(e.Home, "projects"))), true)
 	e.boxMu.Lock()
 	defer e.boxMu.Unlock()
-	e.releaseTaskGrants(ctx)
-	e.scanBoxes(ctx)
+	settings, err := config.ReadSettings(e.Home, sandbox.DefaultStall)
+	if err != nil {
+		e.cleanupResult(e.records(), err)
+		return
+	}
+	e.releaseTaskGrants(ctx, settings.Stall)
+	e.scanBoxes(ctx, settings.Stall)
 }
 
-func (e *Engine) releaseTaskGrants(ctx context.Context) {
+func (e *Engine) releaseTaskGrants(ctx context.Context, stall time.Duration) {
 	if e.staleTasks == nil {
 		return
 	}
-	err := e.staleTasks.Remove(ctx, e.srtStall)
+	err := e.staleTasks.Remove(ctx, stall)
 	e.access.update("task-workspaces", err, true)
 	if e.CleanupChanged != nil {
 		e.CleanupChanged()
@@ -62,7 +64,7 @@ func (e *Engine) releaseTaskGrants(ctx context.Context) {
 	}
 }
 
-func (e *Engine) scanBoxes(ctx context.Context) {
+func (e *Engine) scanBoxes(ctx context.Context, stall time.Duration) {
 	parent := e.records()
 	entries, err := os.ReadDir(parent)
 	if errors.Is(err, os.ErrNotExist) {
@@ -75,23 +77,32 @@ func (e *Engine) scanBoxes(ctx context.Context) {
 		}
 		name := filepath.Join(parent, entry.Name())
 		if !e.activeRecords[name] {
-			e.sweepBox(ctx, name)
+			e.sweepBox(ctx, name, stall)
 		}
 	}
 }
 
 // Retry only failed records. A retry must never revoke a currently held grant.
-func (e *Engine) retryCleanup(ctx context.Context) {
-	e.releaseTaskGrants(ctx)
-	if e.pendingCleanup[e.records()] != nil {
-		e.scanBoxes(ctx)
+func (e *Engine) retryCleanup(ctx context.Context, stall time.Duration) {
+	e.retryFolders()
+	if stall == 0 {
+		settings, err := config.ReadSettings(e.Home, sandbox.DefaultStall)
+		if err != nil {
+			e.cleanupResult(e.records(), err)
+			return
+		}
+		stall = settings.Stall
+	}
+	e.releaseTaskGrants(ctx, stall)
+	if _, scan := e.pendingCleanup[e.records()]; scan {
+		e.scanBoxes(ctx, stall)
 		return
 	}
 	for _, name := range slices.Sorted(maps.Keys(e.pendingCleanup)) {
 		if ctx.Err() != nil {
 			return
 		}
-		e.sweepBox(ctx, name)
+		e.sweepBox(ctx, name, stall)
 	}
 }
 
@@ -109,7 +120,7 @@ func (e *Engine) cleanupResult(name string, err error) error {
 	return err
 }
 
-func (e *Engine) sweepBox(ctx context.Context, name string) {
+func (e *Engine) sweepBox(ctx context.Context, name string, stall time.Duration) {
 	data, err := fileio.ReadFile(name)
 	var r boxRecord
 	if err == nil {
@@ -122,10 +133,10 @@ func (e *Engine) sweepBox(ctx context.Context, name string) {
 		e.cleanupResult(name, fmt.Errorf("%s: %w", name, err))
 		return
 	}
-	e.cleanupBox(ctx, name, r, false)
+	e.cleanupBox(ctx, name, r, false, stall)
 }
 
-func sweepWorkers(root string) error {
+func (e *Engine) sweepWorkers(root string) error {
 	info, err := os.Lstat(root)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -155,10 +166,68 @@ func sweepWorkers(root string) error {
 			}
 		case 2:
 			dir := filepath.Join(root, filepath.FromSlash(path))
-			err = errors.Join(err, fileio.RemoveAll(filepath.Join(dir, "workers")), fileio.RemoveAll(filepath.Join(dir, "readers")))
+			for _, kind := range []string{"workers", "readers"} {
+				e.removeStaleFolder(filepath.Join(dir, kind))
+			}
 			return fs.SkipDir
 		}
 		return nil
 	})
 	return errors.Join(err, walk)
+}
+
+// Only directories found at startup enter this set. A session claims its
+// failed paths before opening files; no retry can walk them while in use.
+func (e *Engine) removeStaleFolder(path string) {
+	err := fileio.RemoveAll(path)
+	if _, pending := e.staleFolders[path]; err == nil && !pending {
+		return
+	}
+	if err == nil {
+		delete(e.staleFolders, path)
+	} else {
+		e.staleFolders[path] = false
+	}
+	e.access.update(path, err, true)
+}
+
+func (e *Engine) retryFolders() {
+	e.folderMu.Lock()
+	defer e.folderMu.Unlock()
+	for path, busy := range e.staleFolders {
+		if !busy {
+			e.removeStaleFolder(path)
+			if e.CleanupChanged != nil {
+				e.CleanupChanged()
+			}
+		}
+	}
+}
+
+func (l *live) reserveFolders() func() {
+	l.folderMu.Lock()
+	defer l.folderMu.Unlock()
+	var pending []string
+	for path := range l.staleFolders {
+		if !sameDirectory(filepath.Dir(path), l.c.Dir) {
+			continue
+		}
+		l.removeStaleFolder(path)
+		if _, failed := l.staleFolders[path]; failed {
+			l.staleFolders[path] = true
+			pending = append(pending, path)
+		} else if l.CleanupChanged != nil {
+			l.CleanupChanged()
+		}
+	}
+	return func() {
+		l.folderMu.Lock()
+		defer l.folderMu.Unlock()
+		for _, path := range pending {
+			l.removeStaleFolder(path)
+			if l.CleanupChanged != nil {
+				l.CleanupChanged()
+			}
+		}
+	}
 }

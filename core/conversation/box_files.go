@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
@@ -31,7 +32,7 @@ func (x *executor) openBox(life context.Context, scope writeScope, policy sandbo
 	l := x.l
 	l.boxMu.Lock()
 	defer l.boxMu.Unlock()
-	l.retryCleanup(life)
+	l.retryCleanup(life, x.stall)
 	if err = life.Err(); err != nil {
 		return nil, err
 	}
@@ -48,7 +49,7 @@ func (x *executor) openBox(life context.Context, scope writeScope, policy sandbo
 	}
 	defer func() {
 		if err != nil {
-			if cleanup := l.cleanupBox(context.WithoutCancel(life), name, record, true); cleanup != nil {
+			if cleanup := l.cleanupBox(context.WithoutCancel(life), name, record, true, x.stall); cleanup != nil {
 				err = &startError{err, cleanup}
 			}
 		}
@@ -56,7 +57,7 @@ func (x *executor) openBox(life context.Context, scope writeScope, policy sandbo
 	if err = record.protect(&policy, l); err != nil {
 		return nil, err
 	}
-	env := sandbox.Env{State: filepath.Join(record.Dir, "state"), Cache: filepath.Join(record.Dir, "cache"), Profile: l.Profile}
+	env := sandbox.Env{Home: l.Home, State: filepath.Join(record.Dir, "state"), Cache: filepath.Join(record.Dir, "cache"), Profile: l.Profile}
 	for _, path := range []string{env.State, env.Cache} {
 		if err = os.Mkdir(path, 0700); err != nil {
 			return nil, err
@@ -64,7 +65,7 @@ func (x *executor) openBox(life context.Context, scope writeScope, policy sandbo
 	}
 	policy.AllowWrite = append(slices.Clip(record.Write), env.State, env.Cache)
 	policy.AllowCreate = record.Create
-	policy.Stall = l.srtStall
+	policy.Stall = x.stall
 	worker, err := sandbox.Start(life, l.Worker, l.c.Repo, policy, env)
 	if err != nil {
 		return nil, err
@@ -167,7 +168,7 @@ func (r boxRecord) protect(policy *sandbox.Policy, l *live) error {
 
 // acl forget does not count holders. These counts protect workers of this
 // engine only. Another console with a different home can lose its grant.
-func (e *Engine) dropBox(ctx context.Context, b *shellBox) error {
+func (e *Engine) dropBox(ctx context.Context, b *shellBox, stall time.Duration) error {
 	delete(e.activeRecords, b.name)
 	for _, root := range b.record.paths() {
 		e.boxes[root]--
@@ -176,10 +177,13 @@ func (e *Engine) dropBox(ctx context.Context, b *shellBox) error {
 			delete(e.marks, root)
 		}
 	}
-	return e.cleanupBox(ctx, b.name, b.record, false)
+	return e.cleanupBox(ctx, b.name, b.record, false, stall)
 }
 
-func (e *Engine) cleanupBox(ctx context.Context, name string, r boxRecord, failedStart bool) error {
+func (e *Engine) cleanupBox(ctx context.Context, name string, r boxRecord, failedStart bool, stall time.Duration) error {
+	if err := e.verifyCleanupParent(r.Dir); err != nil {
+		return e.cleanupResult(name, err)
+	}
 	roots := []string{filepath.Join(r.Dir, "state"), filepath.Join(r.Dir, "cache")}
 	var marks []string
 	for _, root := range r.paths() {
@@ -188,7 +192,7 @@ func (e *Engine) cleanupBox(ctx context.Context, name string, r boxRecord, faile
 			marks = append(marks, r.Marks[root]...)
 		}
 	}
-	err := sandbox.Forget(ctx, e.srtStall, roots...)
+	err := sandbox.Forget(ctx, stall, roots...)
 	if failedStart && errors.Is(err, exec.ErrNotFound) {
 		err = nil
 	}
@@ -215,7 +219,7 @@ func (scope writeScope) stateParent(home string, external bool) (string, error) 
 		if inside(home, parent) || slices.ContainsFunc(scope.paths(), func(root string) bool { return inside(root, parent) }) {
 			return "", fmt.Errorf("쓰기 범위가 Theora 홈과 워커 상태 폴더에 함께 겹쳐 격리할 수 없음: %s · %s", home, parent)
 		}
-		if err = sandbox.EnsureStateParent(parent); err != nil {
+		if err = sandbox.CheckStateParent(home, parent, true); err != nil {
 			return "", err
 		}
 	} else if err = os.MkdirAll(parent, 0700); err != nil {
@@ -223,4 +227,21 @@ func (scope writeScope) stateParent(home string, external bool) (string, error) 
 	}
 
 	return parent, nil
+}
+
+// A stale record may be replayed after the temp tree changed. Never
+// remove a worker directory through a different external parent.
+func (e *Engine) verifyCleanupParent(dir string) error {
+	home, err := gitops.PhysicalPath(e.Home)
+	if err != nil {
+		return err
+	}
+	parent := filepath.Dir(dir)
+	if sameDirectory(parent, filepath.Join(home, "sandbox")) {
+		return nil
+	}
+	if _, err := os.Lstat(parent); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return sandbox.CheckStateParent(home, parent, false)
 }

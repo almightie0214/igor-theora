@@ -110,16 +110,14 @@ func checkWritten(t *testing.T, locked string, want map[string]string) {
 func TestSRTRetrySandboxCleanup(t *testing.T) {
 	testdir.SRT(t)
 	home, profile := configuredHome(t)
+	past := filepath.Join(home, "projects", "old", "conversations", "C-previous")
+	for _, name := range []string{"readers", "workers"} {
+		testdir.Write(t, filepath.Join(past, name, "old"), "old")
+	}
+	protectParent(t, past)
 	stale := filepath.Join(home, "theora-work", "abandoned")
 	testdir.Write(t, filepath.Join(stale, "note"), "leftover")
-	if err := os.Chmod(filepath.Dir(stale), 0500); err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := os.Chmod(filepath.Dir(stale), 0700); err != nil && !os.IsNotExist(err) {
-			t.Error(err)
-		}
-	}()
+	protectParent(t, filepath.Dir(stale))
 	provider := make(chatProvider)
 	api := startConsole(t, home, profile, testdir.ModelServer(t, provider.chatServe))
 	c := &sandboxChat{testConsole: api, home: home, profile: profile, repo: projectRepo(t), mode: "auto", eventsCh: api.events(t.Context(), ""), provider: provider}
@@ -142,9 +140,20 @@ func TestSRTRetrySandboxCleanup(t *testing.T) {
 		Error string `json:"cleanup_error"`
 	}
 	c.get("/api/health", &health)
-	if !strings.Contains(health.Error, dir) || !strings.Contains(health.Error, stale) {
-		t.Fatalf("missing cleanup diagnostic: %s", health.Error)
+	for _, name := range []string{dir, stale, filepath.Join(past, "workers"), filepath.Join(past, "readers")} {
+		if !strings.Contains(health.Error, name) {
+			t.Fatalf("missing %s in cleanup diagnostic: %s", name, health.Error)
+		}
 	}
+	if err := os.Chmod(past, 0700); err != nil {
+		t.Fatal(err)
+	}
+	current, err := filepath.Glob(filepath.Join(home, "projects", "*", "conversations", "*", "workers", "*"))
+	if err != nil || len(current) != 1 {
+		t.Fatalf("live worker: %v %v", current, err)
+	}
+	live := filepath.Join(current[0], "new-session")
+	testdir.Write(t, live, "live")
 	if err := os.Chmod(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -161,10 +170,31 @@ func TestSRTRetrySandboxCleanup(t *testing.T) {
 	if health.Error != "" {
 		t.Fatal(health.Error)
 	}
-	if _, err := os.Stat(stale); !os.IsNotExist(err) {
-		t.Fatalf("Task workspace still present: %v", err)
-	}
+	checkPreviousFolders(t, past, live, stale)
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
 		t.Fatalf("cleanup retry: %v %v", entries, err)
+	}
+}
+
+func protectParent(t *testing.T, path string) {
+	t.Helper()
+	if err := os.Chmod(path, 0500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(path, 0700); err != nil && !os.IsNotExist(err) {
+			t.Error(err)
+		}
+	})
+}
+func checkPreviousFolders(t *testing.T, past, live, stale string) {
+	t.Helper()
+	for _, path := range []string{stale, filepath.Join(past, "workers"), filepath.Join(past, "readers")} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("previous workspace %s still present: %v", path, err)
+		}
+	}
+	if b, err := os.ReadFile(live); err != nil || string(b) != "live" {
+		t.Fatalf("new path removed: %v", err)
 	}
 }

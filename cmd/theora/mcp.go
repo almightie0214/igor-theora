@@ -312,7 +312,7 @@ func (a *consoleAPI) probeMCP(r *http.Request, name string, s config.MCPServer) 
 		return session.ProbeMCP(r.Context(), name, s, nil, settings.Stall), nil
 	}
 	state := filepath.Join(a.home, mcpTestDir, rand.Text())
-	worker, err := sandbox.StartHost(r.Context(), filepath.Join(filepath.Dir(a.executable), workerName), a.home, state)
+	worker, err := sandbox.StartHost(r.Context(), filepath.Join(filepath.Dir(a.executable), workerName), a.home, state, settings.Stall)
 	if err != nil {
 		return session.MCPProbe{}, errors.Join(err, fileio.RemoveAll(state))
 	}

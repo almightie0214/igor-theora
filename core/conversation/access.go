@@ -146,7 +146,7 @@ func (e *Engine) GrantAccess(ticket string) error {
 	a.mu.Unlock()
 	if err == nil {
 		e.boxMu.Lock()
-		e.retryCleanup(e.ctx)
+		e.retryCleanup(e.ctx, 0)
 		e.boxMu.Unlock()
 	}
 	return err

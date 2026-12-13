@@ -49,13 +49,15 @@ type accounting struct {
 func (job processGroup) sample(output uint64) (progress, error) {
 	var a accounting
 	err := windows.QueryInformationJobObject(windows.Handle(job), windows.JobObjectBasicAndIoAccountingInformation, uintptr(unsafe.Pointer(&a)), uint32(unsafe.Sizeof(a)), nil)
-	return progress{a.io.ReadTransferCount + a.io.WriteTransferCount, output}, err
+	// Security descriptor writes count as other I/O in Windows jobs.
+	return progress{io: a.io.ReadTransferCount + a.io.WriteTransferCount, output: output,
+		otherOps: a.io.OtherOperationCount, otherBytes: a.io.OtherTransferCount}, err
 }
 
 type processGroup windows.Handle
 
 func (job processGroup) close() error { return windows.CloseHandle(windows.Handle(job)) }
-func (job processGroup) kill() error {
+func (job processGroup) kill(limit time.Duration) error {
 	h := windows.Handle(job)
 	if err := windows.TerminateJobObject(h, 1); err != nil {
 		return err
@@ -65,7 +67,10 @@ func (job processGroup) kill() error {
 		assigned, count uint32
 		ids             [256]uintptr
 	}
-	until := time.Now().Add(shutdownGrace)
+	a := activity{since: time.Now(), limit: limit}
+	tick := time.NewTicker(min(20*time.Millisecond, a.interval()))
+	defer tick.Stop()
+	var remaining uint32
 	for {
 		err := windows.QueryInformationJobObject(h, windows.JobObjectBasicProcessIdList, uintptr(unsafe.Pointer(&list)), uint32(unsafe.Sizeof(list)), nil)
 		if err != nil && !errors.Is(err, windows.ERROR_MORE_DATA) {
@@ -74,9 +79,17 @@ func (job processGroup) kill() error {
 		if list.assigned == 0 {
 			return nil
 		}
-		if time.Now().After(until) {
+		if list.assigned != remaining {
+			remaining = list.assigned
+			a.since = time.Now()
+		}
+		stalled, err := a.stalled(job, 0)
+		if err != nil {
+			return err
+		}
+		if stalled {
 			return fmt.Errorf("작업 개체를 끝낸 뒤 프로세스가 남음 (PID %v)", list.ids[:min(list.count, uint32(len(list.ids)))])
 		}
-		time.Sleep(20 * time.Millisecond)
+		<-tick.C
 	}
 }

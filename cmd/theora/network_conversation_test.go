@@ -184,7 +184,7 @@ func TestSRTPluginNetwork(t *testing.T) {
 		c.sandboxOpen()
 		var note string
 		for _, item := range c.view(c.path).Items {
-			if item.Kind == "notice" && strings.Contains(item.Text, "시작 훅 실패") {
+			if item.Kind == "notice" && strings.Contains(item.Text, "시작 훅 네트워크 거부") {
 				note += item.Text
 			}
 		}

@@ -67,7 +67,8 @@ type Engine struct {
 	access         accessRequests
 	pendingCleanup map[string]error
 	staleTasks     *taskloop.StaleWorkspaces
-	srtStall       time.Duration
+	folderMu       sync.Mutex
+	staleFolders   map[string]bool // true while a live session uses the directory
 	activeRecords  map[string]bool
 	// canvasLocks holds a *sync.Mutex per conversation id that orders reads and changes of its canvas board.
 	// ponytail: entries stay for the engine's life, a few bytes per conversation opened.
@@ -163,6 +164,7 @@ func New(ctx context.Context, options Options) (*Engine, error) {
 		terms: terminals{tabs: map[string][]*TerminalTab{}, last: map[string]int{}, run: rand.Text()}}
 	e.pendingCleanup = make(map[string]error)
 	e.activeRecords = make(map[string]bool)
+	e.staleFolders = make(map[string]bool)
 	e.idleSeconds.Store(seconds)
 	return e, nil
 }
@@ -347,17 +349,22 @@ func (l *live) run(ctx context.Context, branch string) error {
 	if err := l.Store.ReturnWords(l.c.ID, seq); err != nil {
 		return err
 	}
+	settings, err := config.ReadSettings(l.Home, sandbox.DefaultStall)
+	if err != nil {
+		return err
+	}
+	defer l.reserveFolders()()
 	// Reader transcripts go when each reader ends; a crash leaves them for the next session.
 	l.leftover(fileio.RemoveAll(filepath.Join(l.c.Dir, "readers")))
 	workers := filepath.Join(l.c.Dir, "workers", time.Now().UTC().Format("20060102T150405.000000000"))
-	worker, err := sandbox.StartHost(ctx, l.Worker, l.c.Repo, workers)
+	worker, err := sandbox.StartHost(ctx, l.Worker, l.c.Repo, workers, settings.Stall)
 	if err != nil {
 		return errors.Join(err, fileio.RemoveAll(workers))
 	}
 	defer func() {
 		l.leftover(errors.Join(worker.Close(), fileio.RemoveAll(workers)))
 	}()
-	x := &executor{Worker: worker, l: l, life: ctx, boxes: make(map[*sandbox.Worker]*shellBox)}
+	x := &executor{Worker: worker, stall: settings.Stall, l: l, life: ctx, boxes: make(map[*sandbox.Worker]*shellBox)}
 	x.watchJobs(worker)
 	// The output views of commands still running end with the session.
 	defer x.endJobs(worker, 0, sandbox.Result{Stopped: "closed"})
@@ -365,7 +372,7 @@ func (l *live) run(ctx context.Context, branch string) error {
 	l.exec = x
 	l.mu.Unlock()
 	defer x.shutdown()
-	if err := l.configure(ctx, branch, x, &spec); err != nil {
+	if err := l.configure(ctx, branch, x, &spec, settings); err != nil {
 		return err
 	}
 	life := ctx
@@ -387,7 +394,7 @@ func (l *live) run(ctx context.Context, branch string) error {
 	return fmt.Errorf("대화 종료: %s", result.Reason)
 }
 
-func (l *live) configure(ctx context.Context, branch string, worker *executor, s *session.Session) error {
+func (l *live) configure(ctx context.Context, branch string, worker *executor, s *session.Session, settings config.Settings) error {
 	var err error
 	if s.Resume {
 		s.IndexedThrough, err = l.Store.LastAssistantOffset(l.c.ID)
@@ -409,10 +416,6 @@ func (l *live) configure(ctx context.Context, branch string, worker *executor, s
 		if err != nil {
 			return err
 		}
-	}
-	settings, err := config.ReadSettings(l.Home, sandbox.DefaultStall)
-	if err != nil {
-		return err
 	}
 	s.Compact = settings.Compact
 	if !s.Resume {

@@ -6,10 +6,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"time"
 )
 
 // StartHost launches the same protocol worker in the current user's environment.
-func StartHost(ctx context.Context, executable, dir, state string) (*Worker, error) {
+func StartHost(ctx context.Context, executable, dir, state string, stall time.Duration) (*Worker, error) {
 	if !filepath.IsAbs(executable) || !filepath.IsAbs(dir) || !filepath.IsAbs(state) {
 		return nil, errors.New("워커 실행 파일, 프로젝트 및 상태 폴더는 절대 경로여야 함")
 	}
@@ -22,5 +23,5 @@ func StartHost(ctx context.Context, executable, dir, state string) (*Worker, err
 	}
 	cmd := exec.Command(executable, input.name)
 	cmd.Dir = dir
-	return launchWorker(ctx, input, cmd, request{Op: "init-host", Command: Command{Dir: dir}, Folders: Env{State: state}}, nil, "", nil)
+	return launchWorker(ctx, input, cmd, request{Op: "init-host", Command: Command{Dir: dir, Stall: stall}, Folders: Env{State: state}}, nil, "", nil)
 }

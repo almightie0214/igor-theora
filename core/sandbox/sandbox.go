@@ -33,7 +33,7 @@ type Policy struct {
 type Env struct {
 	State, Cache string
 	// Profile is the user profile whose secrets the worker must not read. It stays on the host.
-	Profile string `json:"-"`
+	Home, Profile string `json:"-"`
 }
 
 type Command struct {
@@ -53,6 +53,8 @@ func StopText(stopped string) string {
 		return "시간 제한에 걸림"
 	case "canceled":
 		return "취소됨"
+	case "closed":
+		return "세션이 끝나 멈춤"
 	}
 	return stopped
 }
@@ -107,7 +109,6 @@ type Worker struct {
 	done                    chan struct{}
 	err                     error // published by closing done
 	writeMu                 sync.Mutex
-	pid                     atomic.Int64
 	next                    atomic.Uint64
 	mu                      sync.Mutex
 	pending                 map[uint64]chan response

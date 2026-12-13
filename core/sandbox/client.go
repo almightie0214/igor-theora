@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"time"
 )
 
 func (w *Worker) receive(dec *json.Decoder, reader *os.File) {
@@ -160,22 +159,10 @@ func (w *Worker) Output(id uint64) (Result, bool, error) {
 }
 
 func (w *Worker) Stop(id uint64) error {
-	ch, err := w.send(request{ID: w.next.Add(1), Op: "stop", Target: id})
-	if err != nil {
-		return err
-	}
-	select {
-	case res, ok := <-ch:
-		if !ok {
-			return w.broken
-		}
-		if res.Error != "" {
-			return errors.New(res.Error)
-		}
-		return nil
-	case <-time.After(3 * shutdownGrace):
-		return fmt.Errorf("워커가 명령 종료에 응답하지 않음 (PID %d)", w.pid.Load())
-	}
+	// The worker watches termination progress. A reply or a disconnect
+	// releases this request without a competing deadline on the client.
+	_, err := w.call(request{Op: "stop", Target: id})
+	return err
 }
 
 // Status observes a background command without draining its pending output.

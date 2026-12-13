@@ -62,7 +62,7 @@ func Load(home, profile string) (*Rules, error) {
 		return nil, err
 	}
 	r := &Rules{home: home, file: filepath.Join(home, "config", "permissions.json"), profile: profile, lockPaths: make(map[string]string)}
-	targets := []string{filepath.Join(home, "data", "sandbox-records", "**"), filepath.Join(home, "archive", "**"), filepath.Join(home, "config", "console-token"), filepath.Join(secrets, "**"), "~/.codex/auth.json", "~/.claude/.credentials.json"}
+	targets := []string{filepath.Join(home, "data", "sandbox-parent.id"), filepath.Join(home, "data", "sandbox-records", "**"), filepath.Join(home, "archive", "**"), filepath.Join(home, "config", "console-token"), filepath.Join(secrets, "**"), "~/.codex/auth.json", "~/.claude/.credentials.json"}
 	for _, name := range config.ProfileSecrets {
 		targets = append(targets, "~/"+name+"/**") // ** also matches the path itself, so files work too
 	}

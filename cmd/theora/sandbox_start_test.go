@@ -1,0 +1,97 @@
+package main_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/almightie0214/igor-theora/internal/testdir"
+)
+
+func TestSRTCancelSandboxStartup(t *testing.T) {
+	testdir.SRT(t)
+	for _, action := range []string{"switch", "stall"} {
+		t.Run(action, func(t *testing.T) {
+			connect := blockStartup(t)
+			home, profile := configuredHome(t)
+			provider := make(chatProvider)
+			api := startConsole(t, home, profile, testdir.ModelServer(t, provider.chatServe))
+			c := &sandboxChat{testConsole: api, home: home, profile: profile, repo: projectRepo(t), mode: "auto", eventsCh: api.events(t.Context(), ""), provider: provider}
+			// The session, not the already running console, reads this limit.
+			testdir.WriteJSON(t, filepath.Join(home, "config", "theora.json"), map[string]any{
+				"roles": allRoles(modelTarget("codex", "chat")), "no_progress_minutes": 0.025,
+			})
+			c.sandboxOpen()
+			c.sandboxSend(action, testdir.CallReply("shell", "command", "echo interrupted"))
+			writer := startupWriter(t, connect, c.eventsCh)
+			defer writer.Close()
+			if action == "switch" {
+				c.call("PUT", c.path+"/mode", map[string]string{"mode": "full"}, 200)
+			} else {
+				// Keep transferring bytes for longer than the configured 1.5 s.
+				until := time.Now().Add(2300 * time.Millisecond)
+				for time.Now().Before(until) {
+					if _, err := writer.WriteString(" "); err != nil {
+						t.Fatalf("stopped while progressing: %v", err)
+					}
+					time.Sleep(100 * time.Millisecond)
+				}
+			}
+			got := c.sandboxResult(action)
+			if !strings.Contains(got, "error:") {
+				t.Fatal(got)
+			}
+			waitBoxes(t, home, 0)
+			var notice string
+			for _, it := range c.view(c.path).Items {
+				if it.Kind == "notice" && strings.Contains(it.Text, "샌드박스를 띄우지 못함") {
+					notice = it.Text
+				}
+			}
+			if action == "switch" && notice != "" {
+				t.Fatal(notice)
+			}
+			if action == "stall" && (!strings.Contains(notice, "진전 없음") || !strings.Contains(notice, c.repo) || !strings.Contains(notice, "theora-srt")) {
+				t.Fatalf("%q: %s", notice, got)
+			}
+		})
+	}
+}
+
+func startupWriter(t *testing.T, connect func() (*os.File, error), events <-chan consoleEvent) *os.File {
+	t.Helper()
+	type connection struct {
+		writer *os.File
+		err    error
+	}
+	connected := make(chan connection, 1)
+	go func() { file, err := connect(); connected <- connection{file, err} }()
+	pipe := receive(t, connected, events, "launcher opening startup pipe")
+	if pipe.err != nil {
+		t.Fatal(pipe.err)
+	}
+	writer := pipe.writer
+
+	return writer
+}
+
+func TestSRTTaskStartupStall(t *testing.T) {
+	testdir.SRT(t)
+	j := consoleNewJob(t)
+	connect := blockStartup(t)
+	testdir.WriteJSON(t, filepath.Join(j.home, "config", "theora.json"), map[string]any{
+		"roles": allRoles(modelTarget("codex", "chat")), "no_progress_minutes": 0.025,
+	})
+	model := testdir.ModelServer(t, j.answer())
+	cmd := childCLI(t, j.home, j.profile, model, "run", j.id)
+	result := make(chan string, 1)
+	go func() { out, _ := cmd.CombinedOutput(); result <- string(out) }()
+	writer := startupWriter(t, connect, nil)
+	defer writer.Close()
+	got := receive(t, result, nil, "stalled Task launcher")
+	if !strings.Contains(got, "진전 없음") || !strings.Contains(got, "theora-srt") || !strings.Contains(got, "1.5s") {
+		t.Fatalf("Task did not report its configured stall limit: %s", got)
+	}
+}

@@ -25,8 +25,19 @@ func (l *live) pluginInput(ctx context.Context, x *executor, stall time.Duration
 			x.closeBox(box)
 		}
 	}()
+	var denied []string
+	var mu sync.Mutex
+	network := func(ctx context.Context, host string, port int, commands []string) (bool, string) {
+		allow, reason := x.hookNetwork(ctx, host, port, commands)
+		if !allow {
+			mu.Lock()
+			denied = append(denied, host+" · "+reason)
+			mu.Unlock()
+		}
+		return allow, reason
+	}
 	hooks := sync.OnceValues(func() (*shellBox, error) {
-		return x.launch(ctx, shellPlan{}, writeScope{}, sandbox.Policy{Network: x.hookNetwork})
+		return x.launch(ctx, shellPlan{}, writeScope{}, sandbox.Policy{Network: network})
 	})
 	var b strings.Builder
 	for _, p := range plugins {
@@ -48,6 +59,13 @@ func (l *live) pluginInput(ctx context.Context, x *executor, stall time.Duration
 				break
 			}
 			out, err := l.startHook(ctx, box.worker, p, line, stall)
+			mu.Lock()
+			blocked := denied
+			denied = nil
+			mu.Unlock()
+			if len(blocked) != 0 {
+				l.pluginNotice(fmt.Sprintf("플러그인 %s 시작 훅 네트워크 거부 (%s): %s", p.Name, line, strings.Join(blocked, ", ")))
+			}
 			if err != nil {
 				l.pluginNotice(fmt.Sprintf("플러그인 %s 시작 훅 실패 (%s): %v", p.Name, line, err))
 				continue
@@ -83,9 +101,6 @@ func (l *live) startHook(ctx context.Context, worker *sandbox.Worker, p config.P
 	res, _, err := worker.Run(ctx, sandbox.Command{Line: line, Dir: l.c.Repo, Env: env, Stall: stall})
 	if err != nil {
 		return "", err
-	}
-	if res.Note != "" {
-		return "", fmt.Errorf("%s · %s", sandbox.Outcome(res.Exit, res.Stopped), res.Note)
 	}
 	if res.Exit != 0 || res.Stopped != "" {
 		detail := strings.TrimSpace(string(res.Stderr))

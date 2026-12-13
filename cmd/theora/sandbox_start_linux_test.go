@@ -1,22 +1,21 @@
 package main_test
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 	"golang.org/x/sys/unix"
 )
 
 // In a private installation, opening the entry module blocks until the
 // writer supplies EOF. A connected writer proves Node reached the import.
-func blockedModule(t *testing.T) string {
+func blockStartup(t *testing.T) func() (*os.File, error) {
 	t.Helper()
 	shim, err := exec.LookPath("theora-srt")
 	if err != nil {
@@ -41,70 +40,9 @@ func blockedModule(t *testing.T) string {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", root+":"+os.Getenv("PATH"))
-	return path
-}
-
-func connectModule(t *testing.T, path string) *os.File {
-	t.Helper()
-	until := time.Now().Add(30 * time.Second)
-	for {
-		fd, err := unix.Open(path, unix.O_WRONLY|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
-		if err == nil {
-			return os.NewFile(uintptr(fd), path)
-		}
-		if !errors.Is(err, unix.ENXIO) || time.Now().After(until) {
-			t.Fatal(err)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-}
-
-func TestSRTCancelSandboxStartup(t *testing.T) {
-	testdir.SRT(t)
-	for _, action := range []string{"switch", "stall"} {
-		t.Run(action, func(t *testing.T) {
-			pipe := blockedModule(t)
-			home, profile := configuredHome(t)
-			testdir.WriteJSON(t, filepath.Join(home, "config", "theora.json"), map[string]any{
-				"roles": allRoles(modelTarget("codex", "chat")), "no_progress_minutes": 0.025,
-			})
-			provider := make(chatProvider)
-			api := startConsole(t, home, profile, testdir.ModelServer(t, provider.chatServe))
-			c := &sandboxChat{testConsole: api, home: home, profile: profile, repo: projectRepo(t), mode: "auto", eventsCh: api.events(t.Context(), ""), provider: provider}
-			c.sandboxOpen()
-			c.sandboxSend(action, testdir.CallReply("shell", "command", "echo interrupted"))
-			writer := connectModule(t, pipe)
-			defer writer.Close()
-			if action == "switch" {
-				c.call("PUT", c.path+"/mode", map[string]string{"mode": "full"}, 200)
-			} else {
-				// Keep transferring bytes for longer than the configured 1.5 s.
-				until := time.Now().Add(2300 * time.Millisecond)
-				for time.Now().Before(until) {
-					if _, err := writer.WriteString(" "); err != nil {
-						t.Fatalf("stopped while progressing: %v", err)
-					}
-					time.Sleep(100 * time.Millisecond)
-				}
-			}
-			got := c.sandboxResult(action)
-			if !strings.Contains(got, "error:") {
-				t.Fatal(got)
-			}
-			waitBoxes(t, home, 0)
-			var notice string
-			for _, it := range c.view(c.path).Items {
-				if it.Kind == "notice" && strings.Contains(it.Text, "샌드박스를 띄우지 못함") {
-					notice = it.Text
-				}
-			}
-			if action == "switch" && notice != "" {
-				t.Fatal(notice)
-			}
-			if action == "stall" && (!strings.Contains(notice, "진전 없음") || !strings.Contains(notice, c.repo) || !strings.Contains(notice, "theora-srt")) {
-				t.Fatalf("%q: %s", notice, got)
-			}
-		})
+	return func() (*os.File, error) {
+		// The kernel completes this open only when a reader opens the FIFO.
+		return os.OpenFile(path, os.O_WRONLY, 0)
 	}
 }
 
@@ -165,5 +103,69 @@ func checkExternalState(t *testing.T, c *sandboxChat, repo string) {
 	}
 	if after, err := os.ReadFile(config); err != nil || string(after) != string(before) {
 		t.Fatalf("worker config changed: %s %v", after, err)
+	}
+}
+
+func TestSRTReplacedWorkerHomeParent(t *testing.T) {
+	testdir.SRT(t)
+	outer := projectRepo(t)
+	tmp := filepath.Join(outer, "outer", "tmp")
+	if err := os.MkdirAll(tmp, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", tmp)
+	repo := projectRepo(t)
+	c := homeConsole(t, repo)
+	c.repo = outer
+	c.sandboxOpen()
+	c.sandboxSend("Open outer repository", testdir.CallReply("shell", "command", "echo scope > note.txt"))
+	if got := c.sandboxResult("Open outer repository"); !strings.Contains(got, "exit_code=0") {
+		t.Fatal(got)
+	}
+	entries, err := os.ReadDir(tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parent string
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), "theora-sandbox-state-") {
+			parent = entry.Name()
+		}
+	}
+	if parent == "" {
+		t.Fatal("worker state parent missing")
+	}
+	// Replace the ancestor from the host, even on kernels that prevent a
+	// sandboxed process from renaming a directory containing a bind mount.
+	if err := os.Rename(filepath.Dir(tmp), filepath.Join(outer, "previous")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(tmp, parent), 0700); err != nil {
+		t.Fatal(err)
+	}
+	c.repo = repo
+	c.sandboxOpen()
+	c.sandboxSend("Refuse replacement", testdir.CallReply("shell", "command", "echo not-allowed > unexpected"))
+	if got := c.sandboxResult("Refuse replacement"); !strings.Contains(got, "처음 기록한 폴더와 다름") {
+		t.Fatal(got)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "unexpected")); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+}
+
+func TestSRTStartHookLeavesChild(t *testing.T) {
+	testdir.SRT(t)
+	home, profile := configuredHome(t)
+	testdir.Write(t, filepath.Join(home, "plugins", "example", "hooks", "hooks.json"), `{"hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"sleep 10 & echo hook-ready"}]}]}}`)
+	s := chatOpen(t, home, profile, projectRepo(t), testdir.Check(testdir.Text("Ready"), func(req codex.Request) {
+		if !testdir.ContainsText(req, "hook-ready") {
+			t.Error("successful hook output missing")
+		}
+	}))
+	for _, item := range s.view(s.path).Items {
+		if item.Kind == "notice" && strings.Contains(item.Text, "시작 훅") {
+			t.Fatal(item.Text)
+		}
 	}
 }

@@ -20,6 +20,7 @@ type executor struct {
 	*sandbox.Worker
 	l             *live
 	life, callCtx context.Context
+	stall         time.Duration
 	plan          shellPlan
 	network       sandbox.NetworkMemory
 	jobs          []*Job
@@ -263,13 +264,13 @@ func (x *executor) closeBox(b *shellBox) {
 	x.l.boxMu.Lock()
 	b.worker.BeginClose()
 	x.saveOutputs(b.worker)
+	x.endJobs(b.worker, 0, sandbox.Result{Stopped: "closed"})
 	err := b.worker.Close()
 	b.cancel()
-	x.endJobs(b.worker, 0, sandbox.Result{Stopped: "closed"})
 	if err != nil {
 		err = fmt.Errorf("샌드박스 %s · 쓰기 범위 %v: %w", b.record.Dir, b.scope.paths(), err)
 	}
-	err = errors.Join(err, x.l.dropBox(context.WithoutCancel(x.life), b))
+	err = errors.Join(err, x.l.dropBox(context.WithoutCancel(x.life), b, x.stall))
 	x.l.boxMu.Unlock()
 	x.l.leftover(err)
 }
@@ -351,6 +352,10 @@ func (x *executor) Stop(n uint64) error {
 		return err
 	}
 	x.l.mu.Lock()
+	if !j.EndedAt.IsZero() {
+		x.l.mu.Unlock()
+		return nil
+	}
 	b := x.boxes[j.worker]
 	if b != nil {
 		b.busy++

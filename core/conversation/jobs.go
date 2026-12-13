@@ -1,7 +1,6 @@
 package conversation
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"sync"
@@ -175,61 +174,64 @@ func (e *Engine) StopBackground(id string, n uint64) error {
 // A worker reply and the last drain before close compete for the same bytes.
 // Never hold live.mu during an RPC: the reply reader also delivers job events.
 type jobOutput struct {
-	mu       sync.Mutex
-	saved    *sandbox.Result
-	err      error
-	consumed bool
+	mu    sync.Mutex
+	saved *sandbox.Result
+	err   error
 }
 
 func (x *executor) saveOutputs(w *sandbox.Worker) {
 	x.l.mu.Lock()
-	var ended []*Job
+	var jobs []*Job
 	for _, j := range x.jobs {
-		if j.worker == w && !j.EndedAt.IsZero() && j.Stopped != "closed" {
-			ended = append(ended, j)
+		if j.worker == w {
+			jobs = append(jobs, j)
 		}
 	}
 	x.l.mu.Unlock()
-	for _, j := range ended {
-		j.saveOutput()
+	for _, j := range jobs {
+		u := j.unread
+		u.mu.Lock()
+		if u.saved == nil {
+			res, done, err := w.Output(j.id)
+			if !done {
+				x.l.mu.Lock()
+				res.Exit, res.Stopped = j.Exit, j.Stopped
+				if j.EndedAt.IsZero() {
+					res.Stopped = "closed"
+				}
+				x.l.mu.Unlock()
+				// The close is the authoritative end even if the pipe has already gone.
+				if res.Stopped == "closed" {
+					err = nil
+				}
+			}
+			if res.Truncated {
+				res.Note += "\n샌드박스가 닫혀 긴 출력의 임시 파일은 지워짐"
+			}
+			u.saved, u.err = &res, err
+		}
+		u.mu.Unlock()
 	}
-}
-
-func (j *Job) saveOutput() {
-	u := j.unread
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	if u.consumed || u.saved != nil {
-		return
-	}
-	res, done, err := j.worker.Output(j.id)
-	if !done {
-		res.Exit, res.Stopped = j.Exit, j.Stopped
-	}
-	if res.Truncated {
-		res.Note += "\n샌드박스가 닫혀 긴 출력의 임시 파일은 지워짐"
-	}
-	u.saved, u.err = &res, err
 }
 
 func (j *Job) result(consume bool) (sandbox.Result, bool, error) {
 	u := j.unread
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if u.consumed {
-		return sandbox.Result{}, false, errors.New("이미 마지막 출력을 읽은 명령")
-	}
-	if u.saved != nil {
-		res, err := *u.saved, u.err
-		if consume {
-			u.saved, u.err, u.consumed = nil, nil, true
+	if u.saved == nil {
+		if !consume {
+			return j.worker.Status(j.id)
 		}
-		return res, true, err
+		res, done, err := j.worker.Output(j.id)
+		if !done {
+			return res, false, err
+		}
+		u.saved, u.err = &res, err
 	}
-	if !consume {
-		return j.worker.Status(j.id)
+	res := *u.saved
+	if consume {
+		// Only the payload is consumed. Exit and stop information live with the row.
+		u.saved.Stdout, u.saved.Stderr, u.saved.Note, u.saved.Truncated = nil, nil, "", false
 	}
-	res, done, err := j.worker.Output(j.id)
-	u.consumed = done
-	return res, done, err
+	return res, true, u.err
 }

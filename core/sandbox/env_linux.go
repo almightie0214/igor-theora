@@ -50,7 +50,14 @@ func launcherEnv() []string {
 	return env
 }
 
-func privateStateParent(_ string, info os.FileInfo) bool {
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	return ok && int(stat.Uid) == os.Getuid() && info.Mode().Perm()&0077 == 0
+func stateParentID(f *os.File) (string, error) {
+	info, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	stat := info.Sys().(*syscall.Stat_t)
+	if int(stat.Uid) != os.Getuid() || info.Mode().Perm()&0077 != 0 {
+		return "", os.ErrPermission
+	}
+	return fmt.Sprintf("%d:%d", stat.Dev, stat.Ino), nil
 }

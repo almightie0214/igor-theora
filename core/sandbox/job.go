@@ -25,10 +25,8 @@ func (j *runningJob) waitSuccess() error {
 	return err
 }
 
-const shutdownGrace = 10 * time.Second
-
 // Progress counts transferred bytes, never CPU time.
-type progress struct{ io, output uint64 }
+type progress struct{ io, output, otherOps, otherBytes uint64 }
 
 type activity struct {
 	last  progress
@@ -36,7 +34,7 @@ type activity struct {
 	limit time.Duration
 }
 
-func (a *activity) stalled(job *runningJob, output uint64) (bool, error) {
+func (a *activity) stalled(job processGroup, output uint64) (bool, error) {
 	now, err := job.sample(output)
 	if err != nil {
 		return false, fmt.Errorf("job accounting: %w", err)
@@ -87,9 +85,9 @@ func (j *runningJob) watch(ctx context.Context, exited *jobExit, ready <-chan st
 		case <-ready:
 			return nil
 		case <-ctx.Done():
-			return errors.Join(ctx.Err(), j.kill())
+			return errors.Join(ctx.Err(), j.kill(a.limit))
 		case <-tick.C:
-			stalled, err := a.stalled(j, out.Load())
+			stalled, err := a.stalled(j.processGroup, out.Load())
 			if !stalled && err == nil {
 				continue
 			}
@@ -103,7 +101,7 @@ func (j *runningJob) watch(ctx context.Context, exited *jobExit, ready <-chan st
 			if stalled {
 				err = fmt.Errorf("%s 동안 출력·입출력 진전 없음", a.limit)
 			}
-			return errors.Join(fmt.Errorf("%s (PID %d): %w", operation, j.pid, err), j.kill())
+			return errors.Join(fmt.Errorf("%s (PID %d): %w", operation, j.pid, err), j.kill(a.limit))
 		}
 	}
 }
@@ -117,7 +115,6 @@ func (w *Worker) runJob(ctx context.Context, cmd *exec.Cmd, init request, reader
 		return err
 	}
 	defer job.close()
-	w.pid.Store(int64(job.pid))
 	exited := job.exit()
 	name := "대화 워커"
 	if init.Op == "init" {
