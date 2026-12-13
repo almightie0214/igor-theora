@@ -402,6 +402,9 @@ func (l *live) configure(ctx context.Context, branch string, worker *executor, s
 		return err
 	}
 	s.Compact = settings.Compact
+	if !s.Resume {
+		s.Brief += l.pluginInput(ctx, worker, settings.Stall)
+	}
 	servers, warnings := config.LoadMCP(l.Profile)
 	for name, msg := range warnings {
 		s.Brief += "\nMCP " + name + ": " + msg

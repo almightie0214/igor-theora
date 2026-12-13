@@ -1,0 +1,8 @@
+/* settings → skills: description beside the name, a switch on plugin rows, groups in the import list */
+.krow .kdesc{flex:1;min-width:0;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.krow .sw{margin-left:8px}
+.kintro{margin:0 0 10px}
+.ck .mt.kd{font-family:var(--sans)}
+.kgroup{font-size:12px;font-weight:600;color:var(--soft);margin:14px 0 4px}
+.ck .kkind{flex:none;font-size:11px;color:var(--muted);width:44px}
+@container settings-pane (width < 560px){.krow .kdesc{order:5;flex-basis:100%;padding:0 0 6px}}

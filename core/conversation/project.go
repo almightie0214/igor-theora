@@ -178,6 +178,7 @@ func (l *live) firstInput(branch string) (brief, agents, claude string, err erro
 			fmt.Fprintf(&b, "# %s\n%s\n", p.title, body)
 		}
 	}
+	b.WriteString(skillInput(home))
 	agents, err = l.optionalText(filepath.Join(c.Repo, "AGENTS.md"))
 	if err != nil {
 		return "", "", "", err
