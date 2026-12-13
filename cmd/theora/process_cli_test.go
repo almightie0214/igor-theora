@@ -76,6 +76,13 @@ func TestProcessBrokenSettings(t *testing.T) {
 		t.Errorf("status: %s (%v)", out, err)
 	}
 	c := startConsole(t, home, profile, "")
+	var health struct {
+		Error string `json:"cleanup_error"`
+	}
+	c.get("/api/health", &health)
+	if !strings.Contains(health.Error, want) {
+		t.Fatalf("startup cleanup: %q", health.Error)
+	}
 	var result struct{ Error string }
 	if err := json.Unmarshal(c.call("GET", "/api/accounts", nil, 500), &result); err != nil || !strings.Contains(result.Error, want) {
 		t.Fatalf("console: %q (%v)", result.Error, err)

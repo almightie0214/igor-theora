@@ -12,6 +12,7 @@ import (
 )
 
 type process struct {
+	dir            string
 	exit           int
 	job            *runningJob
 	ctx            context.Context
@@ -26,7 +27,7 @@ type process struct {
 	err            error
 }
 
-// Only the Linux job wait reports a leftover output holder. Closing the job
+// A child may inherit an output stream on either platform. Closing the job
 // ends the command's process group; a child that left the group keeps running.
 const leftOutputNote = "알림: 명령은 끝났지만 출력을 쥔 자식 프로세스가 남아 그 뒤의 출력은 받지 않았고, 명령의 프로세스 그룹에 남은 프로세스는 끝냈다. 계속 돌릴 프로그램은 `&`를 붙이지 말고 background 인자로 실행한다."
 
@@ -49,7 +50,7 @@ func startShell(ctx context.Context, req request, defaults map[string]string, st
 	if err != nil {
 		return nil, err
 	}
-	p := &process{background: req.Op == "background", done: make(chan struct{})}
+	p := &process{dir: req.Dir, background: req.Op == "background", done: make(chan struct{})}
 	p.stdout = shellOutput{state: state, stem: fmt.Sprintf("%d-stdout", req.ID)}
 	p.stderr = shellOutput{state: state, stem: fmt.Sprintf("%d-stderr", req.ID)}
 	cmd.Stdout, cmd.Stderr = &p.stdout, &p.stderr
@@ -77,9 +78,7 @@ func startShell(ctx context.Context, req request, defaults map[string]string, st
 	} else {
 		p.ctx, p.cancel = context.WithCancel(ctx)
 	}
-	if !p.background {
-		p.stall = cmp.Or(req.Stall, DefaultStall)
-	}
+	p.stall = cmp.Or(req.Stall, DefaultStall)
 	return p, nil
 }
 
@@ -92,21 +91,21 @@ func (p *process) wait() {
 	}
 	defer p.cancel()
 	defer p.job.close()
-	exited := make(chan error, 1)
+	exited := make(chan shellExit, 1)
 	go func() {
-		var err error
-		p.exit, err = p.job.wait()
-		exited <- err
+		exit, err := p.job.wait()
+		exited <- shellExit{exit, err}
 	}()
+	a := activity{since: time.Now(), limit: p.stall}
 	var tick <-chan time.Time
-	if p.stall > 0 {
-		tick = time.Tick(max(time.Millisecond, min(time.Second, p.stall/4)))
+	if !p.background {
+		tick = time.Tick(a.interval())
 	}
-	var last progress
-	since := time.Now()
 	for {
 		select {
-		case err := <-exited:
+		case end := <-exited:
+			p.exit = end.exit
+			err := end.err
 			if errors.Is(err, exec.ErrWaitDelay) {
 				// The command exited successfully; a child it started still held its output.
 				p.note = leftOutputNote
@@ -120,22 +119,31 @@ func (p *process) wait() {
 				p.stopped = "timeout"
 			}
 		case <-tick:
-			now, err := p.job.sample(p.stdout.count() + p.stderr.count())
+			stalled, err := a.stalled(p.job.processGroup, p.stdout.count()+p.stderr.count())
 			if err != nil {
-				p.err = fmt.Errorf("job accounting: %w", err)
-			} else if now != last {
-				last, since = now, time.Now()
-				continue
-			} else if time.Since(since) < p.stall {
+				p.err = err
+			} else if !stalled {
 				continue
 			} else {
 				p.stopped = "stalled"
 			}
 		}
-		p.err = errors.Join(p.err, p.job.kill())
-		<-exited
+		// Stop waits for the group, never for a detached writer to go quiet.
+		note, err := p.job.stop()
+		p.note = note
+		if err != nil {
+			p.job.streams.closeReaders()
+			p.err = errors.Join(p.err, fmt.Errorf("프로세스 종료 실패 (PID %d · 작업 폴더 %s): %w", p.job.pid, p.dir, err))
+			return
+		}
+		p.exit = (<-exited).exit
 		return
 	}
+}
+
+type shellExit struct {
+	exit int
+	err  error
 }
 
 func (p *process) status() (response, error) {

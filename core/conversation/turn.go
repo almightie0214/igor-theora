@@ -15,7 +15,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/snapshot"
 )
 
-var errRestoreTurn = errors.New("턴 되돌리기")
+var errSessionEnd = errors.New("대화 세션 끝내기")
 
 func (l *live) turnWork() string {
 	l.mu.Lock()
@@ -195,7 +195,7 @@ func (e *Engine) RestoreTurn(ctx context.Context, id string, seq int) error {
 	e.mu.Lock()
 	l := e.active[id]
 	if l != nil {
-		l.cancel(errRestoreTurn)
+		l.cancel(errSessionEnd)
 	}
 	e.mu.Unlock()
 	if l != nil {

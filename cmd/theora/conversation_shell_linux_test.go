@@ -104,3 +104,97 @@ func checkWritten(t *testing.T, locked string, want map[string]string) {
 		}
 	}
 }
+
+// A failed revoke or removal leaves its record for the next launch, even
+// when other sessions are still using their own records.
+func TestSRTRetrySandboxCleanup(t *testing.T) {
+	testdir.SRT(t)
+	home, profile := configuredHome(t)
+	past := filepath.Join(home, "projects", "old", "conversations", "C-previous")
+	for _, name := range []string{"readers", "workers"} {
+		testdir.Write(t, filepath.Join(past, name, "old"), "old")
+	}
+	protectParent(t, past)
+	stale := filepath.Join(home, "theora-work", "abandoned")
+	testdir.Write(t, filepath.Join(stale, "note"), "leftover")
+	protectParent(t, filepath.Dir(stale))
+	provider := make(chatProvider)
+	api := startConsole(t, home, profile, testdir.ModelServer(t, provider.chatServe))
+	c := &sandboxChat{testConsole: api, home: home, profile: profile, repo: projectRepo(t), mode: "auto", eventsCh: api.events(t.Context(), ""), provider: provider}
+	c.sandboxOpen()
+	c.sandboxSend("Open", testdir.CallReply("shell", "command", "echo first"))
+	if got := c.sandboxResult("Open"); !strings.Contains(got, "exit_code=0") {
+		t.Fatal(got)
+	}
+	dir := filepath.Join(c.home, "data", "sandbox-records")
+	if err := os.Chmod(dir, 0500); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := os.Chmod(dir, 0700); err != nil {
+			t.Error(err)
+		}
+	}()
+	c.call("PUT", c.path+"/mode", map[string]string{"mode": "full"}, 200)
+	var health struct {
+		Error string `json:"cleanup_error"`
+	}
+	c.get("/api/health", &health)
+	for _, name := range []string{dir, stale, filepath.Join(past, "workers"), filepath.Join(past, "readers")} {
+		if !strings.Contains(health.Error, name) {
+			t.Fatalf("missing %s in cleanup diagnostic: %s", name, health.Error)
+		}
+	}
+	if err := os.Chmod(past, 0700); err != nil {
+		t.Fatal(err)
+	}
+	current, err := filepath.Glob(filepath.Join(home, "projects", "*", "conversations", "*", "workers", "*"))
+	if err != nil || len(current) != 1 {
+		t.Fatalf("live worker: %v %v", current, err)
+	}
+	live := filepath.Join(current[0], "new-session")
+	testdir.Write(t, live, "live")
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Dir(stale), 0700); err != nil {
+		t.Fatal(err)
+	}
+	c.call("PUT", c.path+"/mode", map[string]string{"mode": "auto"}, 200)
+	c.sandboxSend("Reopen", testdir.CallReply("shell", "command", "echo second"))
+	if got := c.sandboxResult("Reopen"); !strings.Contains(got, "exit_code=0") {
+		t.Fatal(got)
+	}
+	health.Error = ""
+	c.get("/api/health", &health)
+	if health.Error != "" {
+		t.Fatal(health.Error)
+	}
+	checkPreviousFolders(t, past, live, stale)
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+		t.Fatalf("cleanup retry: %v %v", entries, err)
+	}
+}
+
+func protectParent(t *testing.T, path string) {
+	t.Helper()
+	if err := os.Chmod(path, 0500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(path, 0700); err != nil && !os.IsNotExist(err) {
+			t.Error(err)
+		}
+	})
+}
+func checkPreviousFolders(t *testing.T, past, live, stale string) {
+	t.Helper()
+	for _, path := range []string{stale, filepath.Join(past, "workers"), filepath.Join(past, "readers")} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("previous workspace %s still present: %v", path, err)
+		}
+	}
+	if b, err := os.ReadFile(live); err != nil || string(b) != "live" {
+		t.Fatalf("new path removed: %v", err)
+	}
+}

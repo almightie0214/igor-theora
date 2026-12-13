@@ -1,3 +1,4 @@
+import { JobControls, type Job } from './Sandbox'
 import { useEffect, useRef, useState } from 'react'
 import { Terminal as XTerm } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
@@ -9,7 +10,6 @@ import { useRead } from './useRead'
 import './terminal.css'
 
 interface Shell { n: number; name: string; end?: string }
-interface Job { n: number; command: string; ended_at?: string; exit_code: number; stopped?: string }
 /** GET /api/conversations/{id}/terminals. run is the console run the numbers are from. */
 interface Terminals { tabs: Shell[]; background: Job[]; run: string }
 /** The open tab: a shell by its number, or a background command's read-only output by its number. */
@@ -175,7 +175,8 @@ export function TerminalView({conversation, version, choice, choose, phone}: {co
         const state = !j.ended_at ? 'run pulse' : j.exit_code || j.stopped ? 'err' : 'ok'
         return <span key={'j' + j.n} className={'ttab ro' + (j === job ? ' sel' : '')}>
           <button role="tab" aria-selected={j === job} title={'백그라운드 명령 출력 · 읽기 전용 · ' + j.command} onClick={() => pick({shell: 0, job: j.n})}>
-            <i className={'dot s6 ' + state}/><span className="tn">{j.command}</span></button></span>
+            <i className={'dot s6 ' + state}/><span className="tn">{j.command}</span></button>
+          <JobControls conversation={conversation} job={j} run={live}/></span>
       })}
       <IconButton name="plus" label="새 터미널" onClick={() => void create()}/>
     </div>

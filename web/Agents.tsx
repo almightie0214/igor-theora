@@ -1,3 +1,4 @@
+import { JobControls, type Job } from './Sandbox'
 import { Fragment, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { conversationEndpoint, endReason, isRunning, isStopped, panelPath, roleName, taskPath, type Task } from './api'
 import { modes, type View } from './conversation'
@@ -10,14 +11,13 @@ import './agents.css'
 interface RoleModel { role: string; provider: string; model: string; calls: number; last_at: string; call: number | null }
 interface AgentSession { id: number; role: string; piece: string | null; started_at: string; ended_at: string | null; provider: string; model: string }
 interface AgentTask extends Task { sessions: AgentSession[]; pieces: {id: string; status: string; reviews: number}[] }
-interface Job { n: number; command: string; started_at: string; ended_at?: string; exit_code: number; stopped?: string }
 /** GET /api/conversations/{id}/agents */
-export interface Agents { roles: RoleModel[]; tasks: AgentTask[]; background: Job[] }
+export interface Agents { run: string; roles: RoleModel[]; tasks: AgentTask[]; background: Job[] }
 
 type State = 'run' | 'done' | 'fail' | ''
 interface Node {
   key: string; mark: [string, string]; name: string; sub: ReactNode; state: State; word: string
-  go?: () => void; hint?: string; kids: Node[]; fold?: boolean // fold: a Task, its sessions behind +/−
+  job?: Job; go?: () => void; hint?: string; kids: Node[]; fold?: boolean // fold: a Task, its sessions behind +/−
 }
 
 const brands: [string, string, string][] = [['opus', 'O', '#c96442'], ['sonnet', 'S', '#a8573c'], ['haiku', 'H', '#b8664a'], ['gpt', 'G', '#10a37f']]
@@ -35,7 +35,7 @@ function tree(view: View, data: Agents, open: (id: string) => boolean, chat: (ca
     ({mark: ['?', '#55555e'], state: '', word: words[n.state || ''], kids: [], ...n})
   const jobs = data.background.map(j => {
     const state: State = !j.ended_at ? 'run' : j.exit_code || j.stopped ? 'fail' : 'done'
-    return node({key: 'bg' + j.n, mark: ['>_', '#55555e'], name: j.command, sub: <Elapsed start={j.started_at} end={j.ended_at ?? null}/>, state,
+    return node({key: 'bg' + j.n, job: j, mark: ['>_', '#55555e'], name: j.command, sub: <Elapsed start={j.started_at} end={j.ended_at ?? null}/>, state,
       word: state === 'fail' && !j.stopped ? 'exit ' + j.exit_code : words[state],
       go: () => go(panelPath(view.id, 'terminal', {job: j.n})), hint: '누르면 출력 보기 (터미널)'})
   })
@@ -80,20 +80,22 @@ export function AgentGraph({view, data, compact, chat, go}: {view: View; data: A
   // An ended Task starts folded.
   const open = (id: string) => folds[id] ?? data.tasks.some(t => t.id === id && isRunning(t))
   const root = tree(view, data, open, chat, go)
-  const W = compact ? 184 : 216, H = 52, GX = compact ? 28 : 36, GY = 10, PAD = 12, R = 6
+  const W = data.background.length ? (compact ? 150 : 206) : (compact ? 184 : 216), H = 52, GX = compact ? 28 : 36, GY = 10, PAD = 12, R = 6
   type Placed = {n: Node; d: number; row: number; end: number}
   const placed: Placed[] = [], edges: [Placed, Placed][] = []
   const lay = (n: Node, d: number, row: number): Placed => {
-    const me: Placed = {n, d, row, end: row + 1}
+    const end = row + (n.job && (!n.job.ended_at || n.job.problem) ? 2 : 1)
+    const me: Placed = {n, d, row, end}
     placed.push(me)
     let r = row
     for (const k of n.kids) { const c = lay(k, d + 1, r); edges.push([me, c]); r = c.end }
-    me.end = Math.max(r, row + 1)
+    me.end = Math.max(r, end)
     return me
   }
   const top = lay(root, 0, 0)
   const X = (m: Placed) => PAD + m.d * (W + GX), Y = (m: Placed) => PAD + m.row * (H + GY)
-  const w = PAD * 2 + (Math.max(...placed.map(m => m.d)) + 1) * (W + GX) - GX, h = PAD * 2 + top.end * (H + GY) - GY
+  const w = PAD * 2 + (Math.max(...placed.map(m => m.d)) + 1) * (W + GX) - GX
+  const h = PAD * 2 + top.end * (H + GY) - GY
   const rank = {done: 0, fail: 1, '': 1, run: 2}
   return <VisibleClock active={data.background.some(j => !j.ended_at)}><div className="graph" style={{width: w, height: h}}>
     <svg className="edges" width={w} height={h} aria-hidden="true">{edges.sort((p, q) => rank[p[1].n.state] - rank[q[1].n.state]).map(([a, b]) => {
@@ -105,12 +107,14 @@ export function AgentGraph({view, data, compact, chat, go}: {view: View; data: A
       const n = m.n, x = X(m), y = Y(m), unfolded = n.fold && open(n.key)
       const stat = n.state === 'run' ? <i className="dot run"/> : n.state === 'done' ? <span className="ck">✓</span> : n.state === 'fail' ? <i className="dot err"/> : null
       return <Fragment key={n.key}>
-        <div className={'gnode ' + n.state + (n.fold ? ' tk' : '')} style={{left: x, top: y, width: W, height: H}} title={n.hint}
+        <div className={'gnode ' + n.state + (n.job ? ' bg-job' : '') + (n.fold ? ' tk' : '')} style={{left: x, top: y, width: W, height: H}} title={n.hint}
           {...n.go && {role: 'button', tabIndex: 0, onClick: n.go, 'aria-label': [n.name, typeof n.sub === 'string' && n.sub, n.word, n.hint].filter(Boolean).join(' · '),
             onKeyDown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); n.go!() } }}}>
           <span className="mi" style={{'--k': n.mark[1]} as CSSProperties}>{n.mark[0]}</span>
           <span className="tx"><b>{n.name}</b><span>{n.sub}</span></span>
           <span className="st">{stat}{n.word}</span></div>
+        {n.job && (!n.job.ended_at || n.job.problem) && <div className="job-stop" style={{left: x, top: y + H + 3, width: W, height: H + 6}}>
+          <JobControls job={n.job} conversation={view.id} run={data.run}/></div>}
         {n.fold && data.tasks.find(t => t.id === n.key)?.sessions.some(s => s.role === 'orchestrator') &&
           <button className="gexp" style={{left: x + W - 10, top: y + H / 2 - 10}} title={unfolded ? '접기' : '펼치기'}
             aria-label={n.key + ' ' + (unfolded ? '접기' : '펼치기')} aria-expanded={unfolded}

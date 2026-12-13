@@ -127,13 +127,13 @@ func (s *conversation) stopBackground(id uint64) (string, error) {
 	if err := s.Tools.Executor.Stop(workerID); err != nil {
 		return "", err
 	}
+	// Stop waits for process exit. Leave its output available to shell_output.
+	res, done, err := s.Tools.Executor.Status(workerID)
 	fact, tracked := s.background[id]
 	if !tracked {
-		return "", nil
+		return res.Note, err
 	}
-	// Stop waits for process exit. Leave its output available to shell_output.
 	delete(s.background, id)
-	res, done, err := s.Tools.Executor.Status(workerID)
 	if !done && err == nil {
 		return "", nil
 	}

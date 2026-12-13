@@ -38,7 +38,7 @@ func (r *run) forgetWorkspaceGrants(ctx context.Context, workspace string) error
 	if r.previous != nil {
 		dirs = append(dirs, filepath.Join(r.opts.Home, "theora-work", r.previous.Workspace))
 	}
-	if err := sandbox.ForgetUnder(ctx, dirs...); err != nil {
+	if err := sandbox.ForgetUnder(ctx, r.opts.stall, dirs...); err != nil {
 		d := r.newDecision("decision", "harness", "srt 기록 정리", "srt 기록 정리 실패", err.Error())
 		r.notifyDecision(d)
 		return errors.Join(err, r.opts.Store.Decision(r.task.ID, store.Decision(d)))

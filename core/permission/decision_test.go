@@ -35,8 +35,6 @@ func TestPermissionDecisions(t *testing.T) {
 	cases := []example{
 		{"default", "write", "draft.txt", "ask"},
 		{"default", "read", protected, "deny"},
-		{"edit", "write", "draft.txt", "allow"},
-		{"edit", "write", filepath.Dir(project), "ask"},
 		{"auto", "write", filepath.Dir(project), "judge"},
 		{"full", "write", filepath.Dir(project), "judge"},
 		{"full", "write", "draft.txt", "allow"},

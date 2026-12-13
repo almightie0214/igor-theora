@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -79,14 +80,16 @@ func (w *Worker) commandResult(id uint64, result *Result, done bool) {
 }
 
 type networkQuery struct {
-	ID   uint64 `json:"id"`
-	Host string `json:"host"`
-	Port int    `json:"port"`
+	Failure, Code string
+	ID            uint64 `json:"id"`
+	Host          string `json:"host"`
+	Port          int    `json:"port"`
 }
 
 // The launcher prefixes its own questions with a random value from the settings pipe.
 type launcherMessages struct {
 	diagnostic bytes.Buffer
+	failure    error
 	prefix     string
 	partial    []byte
 	answer     func(networkQuery)
@@ -100,10 +103,7 @@ func (s *launcherMessages) Write(p []byte) (int, error) {
 			break
 		}
 		if raw, ok := bytes.CutPrefix(line, []byte(s.prefix)); ok {
-			var q networkQuery
-			if json.Unmarshal(raw, &q) == nil && q.ID != 0 {
-				s.answer(q)
-			}
+			s.message(raw)
 		} else {
 			s.diagnostic.Write(line)
 			s.diagnostic.WriteByte('\n')
@@ -144,5 +144,19 @@ func (w *Worker) answerNetwork(ctx context.Context, q networkQuery, policy netwo
 	err := json.NewEncoder(out).Encode(map[string]any{"id": q.ID, "allow": allow, "reason": reason})
 	if err != nil {
 		w.cancel()
+	}
+}
+
+func (s *launcherMessages) message(raw []byte) {
+	var q networkQuery
+	if json.Unmarshal(raw, &q) == nil {
+		if q.ID != 0 {
+			s.answer(q)
+		} else if q.Failure != "" {
+			s.failure = errors.New(q.Failure)
+			if q.Code == "acl_write_dac_denied" {
+				s.failure = accessError(q.Failure, s.failure)
+			}
+		}
 	}
 }

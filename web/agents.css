@@ -23,3 +23,17 @@
 .gexp svg.i{width:12px;height:12px;stroke-width:2}
 /* A chat row the graph jumped to. */
 .jump{background:var(--sel);border-radius:8px;transition:background-color var(--t-slow)}
+
+.job-stop{position:absolute;display:flex;align-items:center}
+.job-controls,.grant-action{display:inline-flex;align-items:center;gap:6px;font-size:12px}
+.job-controls button{border:1px solid var(--line);background:var(--raised);color:var(--ink);border-radius:6px;padding:6px 8px;white-space:nowrap;cursor:pointer}
+.job-controls button:hover{background:var(--hover)}
+.job-controls span{white-space:normal;line-height:1.35;max-height:54px;overflow:auto;overflow-wrap:anywhere;color:var(--muted)}
+.job-controls [role=alert]{color:var(--err)}
+.ttab .job-controls span{max-height:32px;max-width:min(38ch, 44vw)}
+.sheet .job-controls button{padding:10px 6px}
+.sheet .gnode.bg-job .st{font-size:0;gap:0}
+.sheet .job-stop{margin-left:-18px;min-width:190px}
+.grant-action{display:flex;margin-top:4px}
+.cleanup-grant{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;padding:5px 12px;font-size:13px;overflow-wrap:anywhere}
+.cleanup-grant .grant-action{margin:0}

@@ -3,7 +3,6 @@ package main_test
 import (
 	"fmt"
 	"net/http"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -20,7 +19,7 @@ import (
 const previewJob = 1
 
 // Closing the returned channel answers the preview, which then exits with code 3.
-func sandboxBackground(t *testing.T) (*sandboxChat, int, chan struct{}) {
+func hostBackground(t *testing.T) (*sandboxChat, int, chan struct{}) {
 	t.Helper()
 	ready, finish := make(chan string, 1), make(chan struct{})
 	callback := testdir.Server(t, func(_ http.ResponseWriter, r *http.Request) {
@@ -38,11 +37,12 @@ func sandboxBackground(t *testing.T) (*sandboxChat, int, chan struct{}) {
 		command = "exec " + command
 	}
 	c := sandboxConsole(t)
+	c.mode = "full"
 	testdir.Write(t, filepath.Join(c.repo, "preview.cjs"), fmt.Sprintf(`process.stdout.write("Preview ready\n", () => {
   require("node:http").get(%q + "?pid=" + process.pid, res => res.resume().on("end", () => { process.exitCode = 3 }));
 });`, callback))
 	c.sandboxOpen()
-	c.sandboxSend(start, testdir.CallReply("shell", "command", command, "background", true, "host", true))
+	c.sandboxSend(start, testdir.CallReply("shell", "command", command, "background", true))
 	c.sandboxAnswer(c.sandboxPending(), "allow_once")
 	got := c.sandboxResult(start)
 	if line, _, _ := strings.Cut(got, "\n"); line != fmt.Sprintf("id=%d", previewJob) {
@@ -60,17 +60,71 @@ func sandboxBackground(t *testing.T) (*sandboxChat, int, chan struct{}) {
 func TestSRTSandboxBackgroundOutput(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
+	for _, end := range []string{"exit", "stop", "full"} {
+		t.Run(end, func(t *testing.T) { checkRetiredPreview(t, end) })
+	}
+}
+
+func checkRetiredPreview(t *testing.T, end string) {
+	t.Helper()
 	const question = "Show preview progress"
-	c, _, finish := sandboxBackground(t)
+	// A sandbox on Linux has its own network namespace. Let the preview
+	// observe the second command through the project, without any host socket.
+	c := sandboxConsole(t)
+	testdir.Write(t, filepath.Join(c.repo, "preview.cjs"), `const fs = require("node:fs")
+console.log("Preview ready")
+const timer = setInterval(() => {
+ if (fs.existsSync("finish")) {
+   clearInterval(timer)
+   console.log("final line")
+   console.error("build failed")
+   process.exitCode = 7
+ } else if (fs.existsSync("expanded")) console.log("New output")
+},100)
+`)
+	c.sandboxOpen()
+	c.sandboxSend("Start", testdir.CallReply("shell", "command", "node preview.cjs", "background", true))
+	c.sandboxAnswer(c.sandboxPending(), "allow_once")
+	if got := c.sandboxResult("Start"); !strings.HasPrefix(got, "id=1") {
+		t.Fatal(got)
+	}
+	other := projectRepo(t)
+	c.sandboxSend("Expand", testdir.CallReply("shell", "command", "echo scope > note.txt", "dir", other))
+	pending := c.sandboxPending()
+	if !strings.Contains(strings.ToLower(pending.Scope), strings.ToLower(other)) {
+		t.Fatal(pending)
+	}
+	c.sandboxAnswer(pending, "allow_once")
+	if out := c.sandboxResult("Expand"); !strings.Contains(out, "exit_code=0") {
+		t.Fatal(out)
+	}
+	checkScopeFile(t, other, "note.txt")
+	if j := previewGraphJob(c); !j.Retiring || len(j.Scope) != 1 || !strings.EqualFold(j.Scope[0], c.repo) {
+		t.Fatalf("old sandbox: %+v", j)
+	}
+	testdir.Write(t, filepath.Join(c.repo, "expanded"), "yes")
+	c.call("PUT", "/api/sandbox/settings", map[string]int{"idle_seconds": 1}, 200)
+	waitBoxes(t, c.home, 1)
 	c.sandboxSend(question, testdir.CallReply("shell_output", "id", previewJob))
-	if got := c.sandboxResult(question); !strings.Contains(got, "Preview ready") || !strings.Contains(got, "running") {
+	if got := c.sandboxResult(question); !strings.Contains(got, "Preview ready") || !strings.Contains(got, "New output") || !strings.Contains(got, "running") {
 		t.Fatalf("preview output: %s", got)
 	}
-	// A job that ends by itself reaches the agent graph with its exit code.
-	close(finish)
-	nextEvent(t, c.eventsCh, "background", path.Base(c.path))
-	if j := previewGraphJob(c); j.EndedAt.IsZero() || j.Exit != 3 || j.Stopped != "" {
-		t.Fatalf("ended preview: %+v", j)
+	c.call("PUT", "/api/sandbox/settings", map[string]int{"idle_seconds": 600}, 200)
+	if end == "full" {
+		c.call("PUT", c.path+"/mode", map[string]string{"mode": "full"}, 200)
+	} else if end == "exit" {
+		testdir.Write(t, filepath.Join(c.repo, "finish"), "yes")
+	} else {
+		c.call("POST", c.path+"/background/1/stop", nil, 200)
+	}
+	waitConsole(t, c.eventsCh, "old preview stopped", func() bool { return !previewGraphJob(c).EndedAt.IsZero() })
+	waitBoxes(t, c.home, 0)
+	testdir.CheckGrants(t, []string{c.repo, other})
+	if end == "exit" {
+		checkFinalOutput(t, c)
+	}
+	if end == "full" {
+		checkClosedResult(t, c)
 	}
 }
 
@@ -84,28 +138,104 @@ func previewGraphJob(c *sandboxChat) conversation.Job {
 	return g.Background[0]
 }
 
-// Behavior 55: asking to stop a background job terminates the requested OS process.
-func TestSRTSandboxStopBackground(t *testing.T) {
-	t.Parallel()
-	testdir.SRT(t)
-	const question = "Stop the preview"
-	c, pid, _ := sandboxBackground(t)
-	// The agent graph lists the job while it runs and after it stops.
-	if j := previewGraphJob(c); !j.EndedAt.IsZero() || j.StartedAt.IsZero() {
-		t.Fatalf("running preview: %+v", j)
+func TestBackgroundExit(t *testing.T) {
+	c, _, finish := hostBackground(t)
+	close(finish)
+	nextEvent(t, c.eventsCh, "background", path.Base(c.path))
+	if j := previewGraphJob(c); j.EndedAt.IsZero() || j.Exit != 3 || j.Stopped != "" {
+		t.Fatalf("ended preview: %+v", j)
 	}
-	c.sandboxSend(question, testdir.CallReply("shell_stop", "id", previewJob))
-	if got := c.sandboxResult(question); strings.Contains(got, "error:") {
+}
+
+// Behavior 55: asking to stop a background job terminates the requested OS process.
+func TestStopBackground(t *testing.T) {
+	for _, via := range []string{"model", "panel", "archive"} {
+		t.Run(via, func(t *testing.T) {
+			t.Parallel()
+			const question = "Stop the preview"
+			c, pid, _ := hostBackground(t)
+			// The agent graph lists the job while it runs and after it stops.
+			if j := previewGraphJob(c); !j.EndedAt.IsZero() || j.StartedAt.IsZero() {
+				t.Fatalf("running preview: %+v", j)
+			}
+			if via == "archive" {
+				c.call("POST", c.path+"/archive", nil, 200)
+				waitProcessEnd(t, pid)
+				return
+			}
+			if via == "panel" {
+				c.call("POST", c.path+"/background/1/stop?run=stale", nil, 409)
+				c.call("PUT", "/api/sandbox/settings", map[string]int{"idle_seconds": 600}, 200)
+				c.call("POST", c.path+"/background/1/stop", nil, 200)
+			} else {
+				c.sandboxSend(question, testdir.CallReply("shell_stop", "id", previewJob))
+				if got := c.sandboxResult(question); strings.Contains(got, "error:") {
+					t.Fatal(got)
+				}
+			}
+			// Waiting for the result already read the end event, so check on each event.
+			waitConsole(t, c.eventsCh, "stopped preview", func() bool { return !previewGraphJob(c).EndedAt.IsZero() })
+			if j := previewGraphJob(c); j.Stopped == "" {
+				t.Fatalf("stopped preview: %+v", j)
+			}
+			waitProcessEnd(t, pid)
+		})
+	}
+}
+
+func checkFinalOutput(t *testing.T, c *sandboxChat) {
+	t.Helper()
+	c.sandboxSend("Read the last output", testdir.CallReply("shell_output", "id", previewJob))
+	got := c.sandboxResult("Read the last output")
+	if !strings.Contains(got, "final line") || !strings.Contains(got, "build failed") || !strings.Contains(got, "exit_code=7") || strings.Contains(got, "Preview ready") {
 		t.Fatal(got)
 	}
-	// Waiting for the result already read the end event, so check on each event.
-	waitConsole(t, c.eventsCh, "stopped preview", func() bool { return !previewGraphJob(c).EndedAt.IsZero() })
-	if j := previewGraphJob(c); j.Stopped == "" {
-		t.Fatalf("stopped preview: %+v", j)
+	c.sandboxSend("Recheck result", testdir.CallReply("shell_output", "id", previewJob))
+	status := c.sandboxResult("Recheck result")
+	if !strings.Contains(status, "exit_code=7") || strings.Contains(status, "build failed") || strings.Contains(status, "final line") || strings.Contains(status, "error:") {
+		t.Fatal(status)
 	}
-	const check = `try { process.kill(Number(process.argv[1]), 0); process.exitCode = 1 }
-catch (e) { if (e.code !== "ESRCH") throw e }`
-	if out, err := exec.CommandContext(t.Context(), "node", "-e", check, strconv.Itoa(pid)).CombinedOutput(); err != nil {
-		t.Fatalf("preview process %d still present or inaccessible: %v %s", pid, err, out)
+
+}
+
+func checkClosedResult(t *testing.T, c *sandboxChat) {
+	t.Helper()
+	if j := previewGraphJob(c); j.Stopped != "closed" {
+		t.Fatalf("job after switch: %+v", j)
+	}
+	for _, word := range []string{"Read closed job", "Review closed status"} {
+		c.sandboxSend(word, testdir.CallReply("shell_output", "id", previewJob))
+		if got := c.sandboxResult(word); !strings.Contains(got, "stopped=closed") || strings.Contains(got, "error:") {
+			t.Fatal(got)
+		}
+	}
+}
+
+// The parent exits immediately, but both inherited streams keep progressing.
+func TestConversationChildOutput(t *testing.T) {
+	t.Parallel()
+	c := actionConsole(t, testdir.Fixed(riskScores(0.1, 0.1, 0.1)))
+	c.mode = "full"
+	testdir.Write(t, filepath.Join(c.repo, "launch.cjs"), `require("node:child_process").spawn(process.execPath,["writer.cjs",...process.argv.slice(2)],{stdio:"inherit",detached:process.platform==="win32",windowsHide:true}).unref()`)
+	testdir.Write(t, filepath.Join(c.repo, "writer.cjs"), `let n=0
+if(process.argv[2]==="quiet"){
+ console.log("before-quiet")
+ setTimeout(()=>console.log("too late"),3500)
+}else {
+const timer=setInterval(()=>{
+ console.log("line-"+(++n))
+ if(n===12){console.error("end-of-child");clearInterval(timer)}
+},150)
+}`)
+	c.sandboxOpen()
+	c.sandboxSend("Wait", testdir.CallReply("shell", "command", "node launch.cjs"))
+	got := c.sandboxResult("Wait")
+	if !strings.Contains(got, "exit_code=0") || !strings.Contains(got, "line-12") || !strings.Contains(got, "end-of-child") || strings.Contains(got, "출력을 쥔 자식") {
+		t.Fatal(got)
+	}
+	c.sandboxSend("Quiet", testdir.CallReply("shell", "command", "node launch.cjs quiet"))
+	got = c.sandboxResult("Quiet")
+	if !strings.Contains(got, "exit_code=0") || !strings.Contains(got, "before-quiet") || !strings.Contains(got, "출력을 쥔 자식") || strings.Contains(got, "too late") {
+		t.Fatal(got)
 	}
 }

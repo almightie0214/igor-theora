@@ -1,3 +1,4 @@
+import { GrantAccess } from './Sandbox'
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { InternationalizationProvider } from '@astryxdesign/core/i18n'
@@ -162,7 +163,7 @@ function App() {
   const repos = [...new Set([...allTasks.map(t => t.repo), ...(allConversations?.data || convList).map(c => c.repo)])].sort()
   const projects = useRead<Project[]>('/api/projects', JSON.stringify([resetVersion, repos]))
   const accounts = useRead<AccountList>('/api/accounts', version)
-  const health = useRead<{cleanup_error?: string}>('/api/health', resetVersion+archiveVersion)
+  const health = useRead<{cleanup_error?: string; grants?: {path: string; ticket: string}[]}>('/api/health', resetVersion+archiveVersion)
   const listedState = allTasks.find(t => t.id === openTask)?.display_status
   const detail = useRead<Detail>(openTask ? taskEndpoint(openTask) : '', JSON.stringify([detailVersion, listedState]), undefined, true)
   const lastDetail = useRef<Detail | undefined>(undefined)
@@ -371,7 +372,7 @@ function App() {
     catch (e) { setArchiveError({id, text:errorText(e)}) }
     finally { setChatArchiving(false) }
   }
-  const cleanupError = health?.data?.cleanup_error && <ErrorBand stage="자료 정리" text={health.data.cleanup_error}/>
+  const cleanupError = health?.data?.cleanup_error && <div><ErrorBand stage="자료 정리" text={health.data.cleanup_error}/>{health.data.grants?.map(g => <div key={g.ticket} className="cleanup-grant source-text"><code>{g.path}</code><GrantAccess ticket={g.ticket} path={g.path}/></div>)}</div>
   const closePanel = <IconButton name="close" label="패널 닫기" onClick={togglePanel}/>
   const choices = panelChoices(!!conv, !!view?.turns.length, !!view?.canvas.frames, !!view?.todos.length, chatTasks, opened[conv] || [], visuals[conv] || [])
   const picker = (current: PanelChoice) => <ViewPicker current={current} groups={choices} choose={chooseView}/>
@@ -428,7 +429,7 @@ function App() {
         <header className={phone ? 'ptop' : 'head'}>{!sideVisible && <IconButton name="side" label="옆 막대 열기" onClick={openSidebar}/>}
           {!phone && repoName && <span className="crumb">{repoName}</span>}<h1 className="ttl">{chatTitle}</h1>
           <div className="meta">{view && !phone && <>{chatTasks.length > 0 && <span>Task {chatTasks.length}개</span>}<TokenUsage usage={view.usage}/></>}
-            {view && !view.session_active && !['working','preparing','asking'].includes(view.status) && <IconButton name="inbox" label="대화 보관" disabled={chatArchiving} onClick={() => archiveChat(view.id)}/>}
+            {view && !['working','preparing','asking'].includes(view.status) && <IconButton name="inbox" label="대화 보관" disabled={chatArchiving} onClick={() => archiveChat(view.id)}/>}
             {(phone || route.id || route.conversation) && <IconButton name="panel" label={panelOpen ? '패널 닫기' : '패널 열기'} aria-expanded={panelOpen} onClick={togglePanel}/>}</div>
         </header>
         {cleanupError}

@@ -28,7 +28,6 @@ func target(call codex.Item, p *Pending) (string, string, error) {
 	}
 	var a struct {
 		Path, Command, URL, Dir string
-		Host                    bool
 		Env                     json.RawMessage
 	}
 	if err := json.Unmarshal([]byte(call.Arguments), &a); err != nil {
@@ -40,7 +39,7 @@ func target(call codex.Item, p *Pending) (string, string, error) {
 	case "write", "edit":
 		return "write", a.Path, nil
 	case "shell":
-		p.Dir, p.Host = a.Dir, a.Host
+		p.Dir = a.Dir
 		if a.Env != nil {
 			if err := json.Unmarshal(a.Env, &p.Env); err != nil {
 				return "", "", err
@@ -68,9 +67,7 @@ func target(call codex.Item, p *Pending) (string, string, error) {
 }
 func (l *live) permit(ctx context.Context, call codex.Item, read func(string) (string, bool)) (string, error) {
 	p := Pending{ID: rand.Text(), Tool: call.Name, arguments: call.Arguments}
-	l.exec.selected = nil
 	l.exec.callCtx = ctx
-	l.exec.closeBox(false)
 	action, t, err := target(call, &p)
 	if err != nil {
 		return "error: " + err.Error(), nil
@@ -97,6 +94,7 @@ func (l *live) permit(ctx context.Context, call codex.Item, read func(string) (s
 				return out, err
 			}
 		}
+		return l.permitShell(ctx, p)
 	}
 	if call.Name == "task_add" {
 		return l.permitTask(ctx, p, json.RawMessage(call.Arguments))
@@ -391,12 +389,6 @@ func (l *live) authorize(ctx context.Context, p Pending) (string, error) {
 	if judged && l.judgeDenials > 0 {
 		l.judgeDenials, l.judgeChanged = 0, true
 	}
-	if p.Action != "shell" && p.Action != "write" {
-		return "", nil
-	}
-	if err := l.exec.selectWorker(ctx, mode, p.Host || d.Outside); err != nil {
-		return "error: " + err.Error(), nil
-	}
 	return "", nil
 }
 
@@ -428,18 +420,6 @@ func (l *live) currentMode() string {
 }
 
 func (l *live) decision(p Pending, mode string) (permission.Decision, error) {
-	if p.Action == "shell" {
-		switch {
-		case mode == "full" || mode == "auto" && p.Host:
-			return permission.Decision{Effect: "judge"}, nil
-		case p.Host:
-			return permission.Decision{Effect: "ask", Reason: "샌드박스 밖: 네트워크·쓰기 제한 없음"}, nil
-		case mode == "default":
-			return permission.Decision{Effect: "read_only"}, nil
-		default:
-			return permission.Decision{Effect: "allow"}, nil
-		}
-	}
 	l.settings.Lock()
 	defer l.settings.Unlock()
 	rules, err := l.loadRules()

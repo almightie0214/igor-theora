@@ -62,7 +62,7 @@ func Load(home, profile string) (*Rules, error) {
 		return nil, err
 	}
 	r := &Rules{home: home, file: filepath.Join(home, "config", "permissions.json"), profile: profile, lockPaths: make(map[string]string)}
-	targets := []string{filepath.Join(home, "archive", "**"), filepath.Join(home, "config", "console-token"), filepath.Join(secrets, "**"), "~/.codex/auth.json", "~/.claude/.credentials.json"}
+	targets := []string{filepath.Join(home, "data", "sandbox-parent.id"), filepath.Join(home, "data", "sandbox-records", "**"), filepath.Join(home, "archive", "**"), filepath.Join(home, "config", "console-token"), filepath.Join(secrets, "**"), "~/.codex/auth.json", "~/.claude/.credentials.json"}
 	for _, name := range config.ProfileSecrets {
 		targets = append(targets, "~/"+name+"/**") // ** also matches the path itself, so files work too
 	}
@@ -79,6 +79,11 @@ func Load(home, profile string) (*Rules, error) {
 			r.entries = append(r.entries, Rule{Action: action, Target: target, Effect: "deny", Locked: true})
 		}
 	}
+	state, err := fileio.SandboxStateParent()
+	if err != nil {
+		return nil, err
+	}
+	r.entries = append(r.entries, Rule{Action: "write", Target: filepath.Join(state, "**"), Effect: "deny", Locked: true})
 	// Turn manifests are authority for a later restore, so tools cannot edit them.
 	r.entries = append(r.entries, Rule{Action: "write", Target: filepath.Join(home, "projects", "*", "conversations", "*", "turns.git", "**"), Effect: "deny", Locked: true})
 	r.entries = append(r.entries, Rule{Action: "theora", Target: "task_add", Effect: "ask", Locked: true})

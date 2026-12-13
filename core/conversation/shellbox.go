@@ -4,394 +4,416 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
+	"sync"
+	"time"
 
-	"github.com/almightie0214/igor-theora/core/fileio"
-	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/sandbox"
-	"github.com/almightie0214/igor-theora/core/store"
 )
 
-const boxed = 1 << 62 // marks a background command that runs in the sandbox
-
-type boxStartup struct {
-	ready  chan struct{}
-	worker *sandbox.Worker
-	dir    string
-	err    error
-}
-
-// Each tool call selects its worker only after permission succeeds.
+// A plan is consumed by the same serial tool call that got permission.
+// live.mu protects the workers, timers and jobs shared with the panel.
 type executor struct {
 	*sandbox.Worker
 	l             *live
-	life          context.Context
-	callCtx       context.Context
-	selected, box *sandbox.Worker
-	start         *boxStartup // guarded by live.mu; result is published by closing ready
+	life, callCtx context.Context
+	stall         time.Duration
+	plan          shellPlan
 	network       sandbox.NetworkMemory
-	nextBoxID     uint64
-	boxJobs       map[uint64]uint64
-	jobs          []*Job // guarded by live.mu
+	jobs          []*Job
+	scope         writeScope
+	current       *shellBox
+	boxes         map[*sandbox.Worker]*shellBox
+	closing       sync.WaitGroup
+	lastFailure   string
+	starting      context.CancelFunc
 }
 
-func (x *executor) prepareBoxLocked() *boxStartup {
-	if x.start == nil {
-		start := &boxStartup{ready: make(chan struct{})}
-		x.start = start
-		go func() {
-			start.err = x.openBox(start)
-			close(start.ready)
-		}()
-	}
-	return x.start
+type shellBox struct {
+	cancel    context.CancelFunc
+	worker    *sandbox.Worker
+	record    boxRecord
+	name      string
+	scope     writeScope
+	timer     *time.Timer
+	busy      int
+	idleSince time.Time
 }
 
-func (x *executor) selectWorker(ctx context.Context, mode string, host bool) error {
+func (x *executor) acquire(ctx context.Context, p shellPlan) (*sandbox.Worker, func(), error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return nil, nil, err
 	}
-	if mode == "full" {
-		x.closeBox(false)
-	}
-	if mode == "full" || host {
-		x.selected = x.Worker
-		return nil
-	}
-	if x.box == nil {
-		x.l.mu.Lock()
-		start := x.prepareBoxLocked()
-		x.l.mu.Unlock()
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-start.ready:
-		}
-		if start.err != nil {
-			x.l.mu.Lock()
-			x.start = nil
-			x.l.mu.Unlock()
-			return fmt.Errorf("샌드박스를 띄우지 못함: %w", start.err)
-		}
-		x.box = start.worker
-		x.watchJobs(x.box)
-		x.boxJobs = make(map[uint64]uint64)
-	}
-	x.selected = x.box
-	return nil
-}
-
-func (x *executor) openBox(start *boxStartup) (err error) {
 	l := x.l
-	if err := fileio.EnsurePrivateDirectory(filepath.Join(l.Home, "archive")); err != nil {
-		return err
+	if l.currentMode() != p.mode {
+		return nil, nil, errors.New(boundaryChanged)
 	}
-	parent := filepath.Join(l.Home, "sandbox")
-	if err := os.MkdirAll(parent, 0700); err != nil {
-		return err
-	}
-	dir, err := os.MkdirTemp(parent, l.c.ID+"-")
-	if err != nil {
-		return err
-	}
-	// Held before its Git placeholders are made, so a closing sandbox keeps them.
-	l.holdRepo(l.c.Repo)
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, l.dropBox(context.WithoutCancel(x.life), l.c.Repo, dir))
-		}
-	}()
-	record := filepath.Join(dir, placeholderRecord)
-	denyRead, denyWrite, err := l.protectRepo(record)
-	if err != nil {
-		return err
-	}
-	denyWrite = append(denyWrite, record)
-	env := sandbox.Env{State: filepath.Join(dir, "state"), Cache: filepath.Join(dir, "cache"), Profile: l.Profile}
-	for _, d := range []string{env.State, env.Cache} {
-		if err := os.Mkdir(d, 0700); err != nil {
-			return err
+	if p.missing {
+		if err := x.createWorkDir(p); err != nil {
+			return nil, nil, err
 		}
 	}
-	// Only add denials inside a writable root. On Windows srt may create
-	// placeholders for absent denyWrite entries, including outside that root.
-	if rel, err := filepath.Rel(l.c.Repo, l.Home); err == nil && filepath.IsLocal(rel) {
-		entries, err := os.ReadDir(l.Home)
-		if err != nil {
-			return err
-		}
-		for _, entry := range entries {
-			if entry.Name() != "sandbox" {
-				denyWrite = append(denyWrite, filepath.Join(l.Home, entry.Name()))
-			}
-		}
+	if p.mode == "full" {
+		return x.Worker, func() {}, nil
 	}
-	policy := sandbox.Policy{Network: x.decideNetwork, AllowWrite: []string{l.c.Repo, dir}, DenyRead: denyRead, DenyWrite: denyWrite}
-	box, err := sandbox.Start(x.life, l.Worker, l.c.Repo, policy, env)
-	if err != nil {
-		return err
-	}
-	start.worker, start.dir = box, dir
-	return nil
-}
-
-// Between tool calls and turns only full mode retires the sandbox. Session
-// shutdown also detaches the executor so a concurrent mode change cannot reopen it.
-func (x *executor) closeBox(ending bool) {
-	l := x.l
 	l.mu.Lock()
-	if !ending && l.mode != "full" {
+	b := x.current
+	scope, changed := x.nextScopeLocked(p)
+	if b == nil || changed {
 		l.mu.Unlock()
+		next, err := x.launch(ctx, p, scope, sandbox.Policy{Network: x.decideNetwork})
+		if err != nil {
+			return nil, nil, err
+		}
+		l.mu.Lock()
+		if l.mode != p.mode || ctx.Err() != nil || x.life.Err() != nil {
+			l.mu.Unlock()
+			x.closeWorkers(next)
+			return nil, nil, errors.New(boundaryChanged)
+		}
+		old := x.current
+		x.current, b = next, next
+		if p.root != "" {
+			x.scope = scope
+		}
+		x.boxes[b.worker] = b
+		x.idleLocked(old)
+	}
+	b.busy++
+	b.disarm()
+	l.mu.Unlock()
+	if changed {
+		l.jobsChanged()
+	}
+	return b.worker, func() { x.release(b) }, nil
+}
+
+func (x *executor) release(b *shellBox) {
+	x.l.mu.Lock()
+	b.busy--
+	x.idleLocked(b)
+	x.l.mu.Unlock()
+}
+
+// Do not let the session context close a running worker outside boxMu.
+// Cancellation during startup still interrupts the launch itself.
+func (x *executor) launch(ctx context.Context, p shellPlan, scope writeScope, policy sandbox.Policy) (*shellBox, error) {
+	if err := x.releaseConflicts(p); err != nil {
+		return nil, x.startFailed(err)
+	}
+	life, cancel := context.WithCancel(context.WithoutCancel(x.life))
+	x.l.mu.Lock()
+	x.starting = cancel
+	x.l.mu.Unlock()
+	stop := context.AfterFunc(ctx, cancel)
+	end := context.AfterFunc(x.life, cancel)
+	next, err := x.openBox(life, scope, policy)
+	stop()
+	end()
+	x.l.mu.Lock()
+	x.starting = nil
+	x.l.mu.Unlock()
+	canceled := ctx.Err() != nil || x.life.Err() != nil || life.Err() != nil
+	if err != nil {
+		cancel()
+		if canceled {
+			if failed, ok := err.(*startError); ok {
+				x.l.leftover(failed.cleanup)
+			}
+			return nil, fmt.Errorf("샌드박스를 띄우지 못함: %w", err)
+		}
+		return nil, x.startFailed(err)
+	}
+	next.cancel = cancel
+	if canceled {
+		x.closeWorkers(next)
+		return nil, context.Canceled
+	}
+	x.lastFailure = ""
+	x.l.access.update(x.l.c.ID, nil, false)
+	return next, nil
+}
+
+// Approval survives idleness, but a read-only command never re-grants it.
+func (x *executor) nextScopeLocked(p shellPlan) (writeScope, bool) {
+	if p.root == "" {
+		return writeScope{}, false
+	}
+	scope, changed := x.scope.expand(p)
+	if b := x.current; b != nil && len(b.scope.Write) == 0 && len(b.scope.Create) == 0 {
+		changed = true
+	}
+	return scope, changed
+}
+
+func (x *executor) createWorkDir(p shellPlan) error {
+	dir := p.dir
+	if p.mode != "full" {
+		home, err := filepath.EvalSymlinks(x.l.Home)
+		if err != nil {
+			return err
+		}
+		if inside(home, dir) {
+			return fmt.Errorf("Theora 홈에는 셸 작업 폴더를 만들 수 없음: %s", dir)
+		}
+	}
+	if err := x.Worker.MakeDirectory(dir); err != nil {
+		return err
+	}
+	actual, err := filepath.EvalSymlinks(dir)
+	if err != nil || !sameDirectory(actual, dir) {
+		return errors.New(boundaryChanged)
+	}
+	return nil
+}
+
+func sameDirectory(a, b string) bool {
+	rel, err := filepath.Rel(a, b)
+	return err == nil && rel == "."
+}
+
+func (b *shellBox) disarm() {
+	if b.timer != nil {
+		b.timer.Stop()
+		b.timer = nil
+	}
+}
+
+// Only an actual command start cancels idleness. Reading output does not.
+func (x *executor) idleLocked(b *shellBox) {
+	if b == nil || b.busy != 0 || x.boxes[b.worker] == nil {
 		return
 	}
-	if ending {
-		l.exec = nil
-	}
-	start := x.start
-	x.start = nil
-	l.mu.Unlock()
-	if start != nil {
-		<-start.ready
-		if start.worker != nil {
-			// A closed worker reports no more ends.
-			x.endJobs(start.worker, 0, sandbox.Result{Stopped: "closed"})
-			l.leftover(errors.Join(start.worker.Close(), l.dropBox(context.WithoutCancel(x.life), l.c.Repo, start.dir)))
+	for _, j := range x.jobs {
+		if j.worker == b.worker && j.EndedAt.IsZero() {
+			return
 		}
 	}
-	x.box, x.boxJobs = nil, nil
+	if b != x.current {
+		x.detachLocked(b)
+		go x.closeBoxes([]*shellBox{b})
+		return
+	}
+	if b.timer != nil {
+		return
+	}
+	b.idleSince = time.Now()
+	x.armLocked(b)
 }
 
-// protectRepo fills the project's Git folders with placeholders and returns the
-// sandbox's locked denials. The placeholders are recorded before they are made, so a
-// console that dies between the two still leaves the next startup what to remove.
-func (l *live) protectRepo(record string) (denyRead, denyWrite []string, err error) {
-	missing, err := permission.GitPlaceholders(l.c.Repo)
-	if err = errors.Join(err, l.markRepo(l.c.Repo, record, missing)); err != nil {
-		return nil, nil, err
-	}
-	if err = permission.MakePlaceholders(missing); err != nil {
-		return nil, nil, err
-	}
-	l.settings.Lock()
-	defer l.settings.Unlock()
-	rules, err := l.loadRules()
-	if err != nil {
-		return nil, nil, err
-	}
-	return rules.SandboxPaths(l.c.Repo)
+func (x *executor) armLocked(b *shellBox) {
+	delay := time.Duration(x.l.idleSeconds.Load())*time.Second - time.Since(b.idleSince)
+	var timer *time.Timer
+	timer = time.AfterFunc(delay, func() {
+		x.l.mu.Lock()
+		if b.timer != timer {
+			x.l.mu.Unlock()
+			return
+		}
+		x.detachLocked(b)
+		x.l.mu.Unlock()
+		x.closeWorkers(b)
+		x.closing.Done()
+	})
+	b.timer = timer
 }
 
-// placeholderRecord lists, in a sandbox folder, the Git placeholders of its
-// repository, for Sweep when the console ended without closing the sandbox.
-const placeholderRecord = "git-placeholders"
-
-func (e *Engine) markRepo(repo, record string, made []string) error {
-	e.boxMu.Lock()
-	defer e.boxMu.Unlock()
-	e.marks[repo] = append(e.marks[repo], made...)
-	return os.WriteFile(record, []byte(strings.Join(e.marks[repo], "\n")), 0600)
+func (x *executor) detachLocked(b *shellBox) {
+	b.disarm()
+	delete(x.boxes, b.worker)
+	if x.current == b {
+		x.current = nil
+	}
+	x.closing.Add(1)
 }
 
-func (e *Engine) holdRepo(repo string) {
-	e.boxMu.Lock()
-	e.boxes[repo]++
-	e.boxMu.Unlock()
+func (x *executor) detachAllLocked() []*shellBox {
+	if x.starting != nil {
+		x.starting()
+	}
+	var boxes []*shellBox
+	for _, b := range x.boxes {
+		x.detachLocked(b)
+		boxes = append(boxes, b)
+	}
+	x.scope = writeScope{}
+	return boxes
 }
 
-// dropBox removes a closed sandbox's folder and write grants. The repository's grant
-// goes with the last sandbox on it, so another conversation's sandbox keeps writing.
-// ponytail: counted in this console only; a second console on the same repository can lose its grant.
-func (e *Engine) dropBox(ctx context.Context, repo, dir string) error {
-	e.boxMu.Lock()
-	defer e.boxMu.Unlock()
-	err := errors.Join(sandbox.Forget(ctx, dir), fileio.RemoveAll(dir))
-	if e.boxes[repo]--; e.boxes[repo] > 0 {
-		return err
+func (x *executor) closeBoxes(boxes []*shellBox) {
+	for _, b := range boxes {
+		x.closeWorkers(b)
+		x.closing.Done()
 	}
-	delete(e.boxes, repo)
-	err = errors.Join(err, sandbox.Forget(ctx, repo))
-	if placeholders := permission.RemovePlaceholders(e.marks[repo]); placeholders != nil {
-		// Keep the record so the next startup tries again.
-		err = errors.Join(err, placeholders, os.MkdirAll(dir, 0700), os.WriteFile(filepath.Join(dir, placeholderRecord), []byte(strings.Join(e.marks[repo], "\n")), 0600))
-	}
-	delete(e.marks, repo)
-	return err
+}
+
+func (x *executor) shutdown() {
+	x.l.mu.Lock()
+	x.l.exec = nil
+	boxes := x.detachAllLocked()
+	x.l.mu.Unlock()
+	x.closeBoxes(boxes)
+	x.closing.Wait()
+	x.l.access.update(x.l.c.ID, nil, false)
 }
 
 func (x *executor) WriteFile(path string, data []byte) error {
-	return x.writeTurnFile(path, func(dest string) error { return x.selected.WriteFile(dest, data) })
+	return x.writeTurnFile(path, true, func(dest string) error { return x.Worker.WriteFile(dest, data) })
+}
+func (x *executor) Edit(path, old, replacement string) error {
+	return x.writeTurnFile(path, false, func(dest string) error { return x.Worker.Edit(dest, old, replacement) })
 }
 
-func (x *executor) Edit(path, old, replacement string) error {
-	return x.writeTurnFile(path, func(dest string) error { return x.selected.Edit(dest, old, replacement) })
+func (x *executor) command(ctx context.Context, c *sandbox.Command) (*sandbox.Worker, func(), error) {
+	if err := x.l.backupTurn(ctx); err != nil {
+		return nil, nil, err
+	}
+	c.Dir = x.plan.dir
+	return x.acquire(ctx, x.plan)
 }
 
 func (x *executor) Run(ctx context.Context, c sandbox.Command) (sandbox.Result, bool, error) {
-	if err := x.l.backupTurn(ctx); err != nil {
+	w, release, err := x.command(ctx, &c)
+	if err != nil {
 		return sandbox.Result{}, false, err
 	}
-	res, done, err := x.selected.Run(ctx, c)
-	if x.selected != x.Worker {
-		x.addBoxNote(&res)
+	defer release()
+	res, done, err := w.Run(ctx, c)
+	if done && res.Stopped != "" {
+		x.l.leftover(err)
+		if res.Note != "" {
+			x.l.sandboxNotice(res.Note, "")
+		}
 	}
+	addBoxNote(w, &res)
 	return res, done, err
 }
 
-// Tool results are delivered serially. Only the first sandbox result carries
-// the session's profile notice; per-command network denials stay on the result.
-func (x *executor) addBoxNote(res *sandbox.Result) {
-	if x.box.Note != "" {
-		res.Note = strings.TrimSpace(res.Note + "\n" + x.box.Note)
-		x.box.Note = ""
+func addBoxNote(w *sandbox.Worker, res *sandbox.Result) {
+	if w.Note != "" {
+		res.Note = strings.TrimSpace(res.Note + "\n" + w.Note)
+		w.Note = ""
 	}
 }
 
 func (x *executor) Background(c sandbox.Command) (uint64, error) {
-	if err := x.l.backupTurn(x.callCtx); err != nil {
-		return 0, err
-	}
-	worker := x.selected
-	id, err := worker.StartBackground(c, func(id uint64) { x.startJob(worker, id, c.Line) })
+	w, release, err := x.command(x.callCtx, &c)
 	if err != nil {
-		// It never started, so it never ends.
-		x.dropJob(worker, id)
 		return 0, err
 	}
-	if x.selected != x.Worker {
-		x.nextBoxID++
-		x.boxJobs[x.nextBoxID|boxed] = id
-		id = x.nextBoxID | boxed
+	defer release()
+	n := x.l.jobSeq.Add(1)
+	id, err := w.StartBackground(c, func(id uint64) { x.startJob(w, id, n, c.Line) })
+	if err != nil {
+		x.dropJob(w, id)
+		return 0, err
 	}
-	return id, err
+	return n, nil
 }
 
-var errBoxJob = errors.New("샌드박스 명령이 이미 끝났거나 작업기가 닫힘")
+func (x *executor) job(n uint64) (*Job, error) {
+	x.l.mu.Lock()
+	defer x.l.mu.Unlock()
+	i := slices.IndexFunc(x.jobs, func(j *Job) bool { return j.N == n })
+	if i < 0 {
+		return nil, fmt.Errorf("백그라운드 명령 %d의 기록이 없음", n)
+	}
+	return x.jobs[i], nil
+}
 
-func (x *executor) Output(id uint64) (sandbox.Result, bool, error) {
-	if id&boxed == 0 {
-		return x.Worker.Output(id)
+func (x *executor) Output(n uint64) (sandbox.Result, bool, error) {
+	j, err := x.job(n)
+	if err != nil {
+		return sandbox.Result{}, false, err
 	}
-	job, ok := x.boxJobs[id]
-	if !ok {
-		return sandbox.Result{}, false, errBoxJob
-	}
-	res, done, err := x.box.Output(job)
-	if done {
-		delete(x.boxJobs, id)
-	}
-	x.addBoxNote(&res)
+	res, done, err := j.result(true)
+	addBoxNote(j.worker, &res)
 	return res, done, err
 }
 
-func (x *executor) Stop(id uint64) error {
-	if id&boxed == 0 {
-		return x.Worker.Stop(id)
-	}
-	job, ok := x.boxJobs[id]
-	if !ok {
-		return errBoxJob
-	}
-	return x.box.Stop(job)
-}
-
-func (x *executor) Status(id uint64) (sandbox.Result, bool, error) {
-	if id&boxed == 0 {
-		return x.Worker.Status(id)
-	}
-	job, ok := x.boxJobs[id]
-	if !ok {
-		return sandbox.Result{}, false, errBoxJob
-	}
-	return x.box.Status(job)
-}
-
-// leftover shows the conversation what its ended session could not clean up.
-func (l *live) leftover(err error) {
-	if err == nil {
-		return
-	}
-	line := "세션 정리 실패: " + err.Error()
-	if record := l.Store.ConversationEvent(l.c.ID, "notice", "turn", line, map[string]string{"text": line}); record != nil {
-		fmt.Fprintln(os.Stderr, line, record)
-	}
-}
-
-// Sweep clears what sessions that ended with the last console left behind, before any
-// session starts: sandbox and worker folders, the repository grants only conversation
-// sandboxes make, then srt write grants on missing folders.
-func Sweep(ctx context.Context, home string, db *store.Store) error {
-	err := sweepBoxes(filepath.Join(home, "sandbox"))
-	err = errors.Join(err, sweepWorkers(filepath.Join(home, "projects")))
-	repos, query := db.ConversationRepos()
-	return errors.Join(err, query, sandbox.ForgetStale(ctx, home, repos...))
-}
-
-// sweepBoxes removes the Git placeholders each sandbox folder recorded, then the
-// folder. A folder whose placeholders stay keeps its record for the next startup.
-func sweepBoxes(boxes string) error {
-	entries, err := os.ReadDir(boxes)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	for _, entry := range entries {
-		dir := filepath.Join(boxes, entry.Name())
-		if !entry.IsDir() {
-			err = errors.Join(err, fileio.RemoveAll(dir))
-			continue
-		}
-		data, readErr := os.ReadFile(filepath.Join(dir, placeholderRecord))
-		if readErr == nil && len(data) > 0 {
-			readErr = permission.RemovePlaceholders(strings.Split(string(data), "\n"))
-		}
-		if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
-			err = errors.Join(err, readErr)
-			continue
-		}
-		err = errors.Join(err, fileio.RemoveAll(dir))
-	}
+func (x *executor) Stop(n uint64) error {
+	j, err := x.job(n)
 	if err != nil {
 		return err
 	}
-	return fileio.RemoveAll(boxes)
+	x.l.mu.Lock()
+	if !j.EndedAt.IsZero() {
+		x.l.mu.Unlock()
+		return nil
+	}
+	b := x.boxes[j.worker]
+	if b != nil {
+		b.busy++
+	}
+	x.l.mu.Unlock()
+	if b != nil {
+		defer x.release(b)
+	}
+	if err = j.worker.Stop(j.id); err != nil {
+		x.l.mu.Lock()
+		j.Problem = err.Error()
+		x.l.mu.Unlock()
+		x.l.jobsChanged()
+		x.l.leftover(fmt.Errorf("명령 %d 끝내기 실패 · 작업 폴더 %s: %w", n, j.dir, err))
+	}
+	return err
+}
+func (x *executor) Status(n uint64) (sandbox.Result, bool, error) {
+	j, err := x.job(n)
+	if err != nil {
+		return sandbox.Result{}, false, err
+	}
+	return j.result(false)
 }
 
-func sweepWorkers(root string) error {
-	info, err := os.Lstat(root)
-	if errors.Is(err, os.ErrNotExist) {
+func (x *executor) startFailed(err error) error {
+	cause, _, _ := strings.Cut(err.Error(), "\n")
+	if denied, ok := errors.AsType[*sandbox.AccessDenied](err); ok {
+		cause = denied.Error()
+	}
+	if failed, ok := err.(*startError); ok {
+		cause, _, _ = strings.Cut(failed.start.Error(), "\n")
+		cause += " · 정리 실패: " + failed.cleanup.Error()
+	}
+	if cause != x.lastFailure {
+		x.lastFailure = cause
+		start := err
+		if failed, ok := err.(*startError); ok {
+			start = failed.start
+		}
+		ticket := x.l.access.update(x.l.c.ID, start, false)
+		if ticket == "" {
+			ticket = x.l.access.cleanupTicket(err)
+		}
+		x.l.sandboxNotice("샌드박스를 띄우지 못함: "+cause, ticket)
+	}
+	return fmt.Errorf("샌드박스를 띄우지 못함: %w", err)
+}
+
+// The fork cannot change the kind of a root while another worker holds it.
+// Never interrupt a running job to promote its directory to a Git repository.
+func (x *executor) releaseConflicts(p shellPlan) error {
+	if runtime.GOOS != "windows" || p.root == "" {
 		return nil
 	}
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() {
-		return fmt.Errorf("잘못된 프로젝트 폴더: %s", root)
-	}
-	// Walk only projects/<project>/conversations/<id>. Glob would suppress
-	// permission errors, and a linked intermediate directory must not be followed.
-	walk := fs.WalkDir(os.DirFS(root), ".", func(path string, d fs.DirEntry, readErr error) error {
-		if readErr != nil {
-			if !errors.Is(readErr, os.ErrNotExist) {
-				err = errors.Join(err, fmt.Errorf("%s: %w", root, readErr))
+	x.l.mu.Lock()
+	var conflicts []*shellBox
+	for _, b := range x.boxes {
+		if p.repo && slices.Contains(b.scope.Create, p.root) || !p.repo && slices.Contains(b.scope.Write, p.root) {
+			if b.timer == nil {
+				x.l.mu.Unlock()
+				return fmt.Errorf("기존 명령이 끝난 뒤 쓰기 범위를 바꿀 수 있음 · %s", p.root)
 			}
-			return nil
+			conflicts = append(conflicts, b)
 		}
-		if !d.IsDir() || path == "." {
-			return nil
-		}
-		switch strings.Count(path, "/") {
-		case 1:
-			if d.Name() != "conversations" {
-				return fs.SkipDir
-			}
-		case 2:
-			dir := filepath.Join(root, filepath.FromSlash(path))
-			err = errors.Join(err, fileio.RemoveAll(filepath.Join(dir, "workers")), fileio.RemoveAll(filepath.Join(dir, "readers")))
-			return fs.SkipDir
-		}
-		return nil
-	})
-	return errors.Join(err, walk)
+	}
+	for _, b := range conflicts {
+		x.detachLocked(b)
+	}
+	x.l.mu.Unlock()
+	x.closeBoxes(conflicts)
+	return nil
 }

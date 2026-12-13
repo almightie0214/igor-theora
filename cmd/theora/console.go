@@ -21,38 +21,37 @@ import (
 	"github.com/almightie0214/igor-theora/core/judge"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 	"github.com/almightie0214/igor-theora/core/store"
-	"github.com/almightie0214/igor-theora/core/taskloop"
 )
 
 type consoleAPI struct {
-	ctx                           context.Context
-	loginMu                       sync.Mutex
-	login                         *accountLogin
-	conversations                 *conversation.Engine
-	streams                       map[chan string]bool
-	starting                      map[string]bool
-	db                            *store.Store
-	addr, home, executable        string
-	profile                       string
-	mu                            sync.Mutex
-	changed                       chan struct{}
-	waitErr                       error
-	client                        *http.Client
-	judgeProblems                 judge.Problems
-	providerClient                *http.Client
-	retaining                     map[string]*itemLock
-	archivePolicyMu               sync.Mutex
-	startCleanupErr, retentionErr error
-	rolesMu                       sync.Mutex
-	wg                            sync.WaitGroup
-	catalogMu                     sync.Mutex
-	catalogJobs                   map[string]*catalogJob
-	accountsMu                    sync.Mutex
-	mcpMu                         sync.Mutex
-	skillsMu                      sync.Mutex
-	mcpTests                      map[string]mcpTest
-	mcpLogging, mcpStates         map[string]*mcpLoginWait
-	lastPushFailure               *pushFailure
+	ctx                    context.Context
+	loginMu                sync.Mutex
+	login                  *accountLogin
+	conversations          *conversation.Engine
+	streams                map[chan string]bool
+	starting               map[string]bool
+	db                     *store.Store
+	addr, home, executable string
+	profile                string
+	mu                     sync.Mutex
+	changed                chan struct{}
+	waitErr                error
+	client                 *http.Client
+	judgeProblems          judge.Problems
+	providerClient         *http.Client
+	retaining              map[string]*itemLock
+	archivePolicyMu        sync.Mutex
+	retentionErr           error
+	rolesMu                sync.Mutex
+	wg                     sync.WaitGroup
+	catalogMu              sync.Mutex
+	catalogJobs            map[string]*catalogJob
+	accountsMu             sync.Mutex
+	mcpMu                  sync.Mutex
+	skillsMu               sync.Mutex
+	mcpTests               map[string]mcpTest
+	mcpLogging, mcpStates  map[string]*mcpLoginWait
+	lastPushFailure        *pushFailure
 }
 
 func console(ctx context.Context, home, profile string, args []string, client *http.Client, stderr io.Writer) error {
@@ -86,19 +85,19 @@ func console(ctx context.Context, home, profile string, args []string, client *h
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	// The console lock is held, so no session of this home runs yet.
-	swept := errors.Join(fileio.SweepHomeWrites(home), fileio.RemoveAll(filepath.Join(home, mcpTestDir)), fileio.RemoveAll(filepath.Join(home, skillInstallDir)), config.SweepSecrets(ctx, profile), conversation.Sweep(ctx, home, db), taskloop.Sweep(ctx, home, db), snapshot.Sweep(ctx, filepath.Join(home, "projects")))
+	swept := errors.Join(fileio.SweepHomeWrites(home), fileio.RemoveAll(filepath.Join(home, mcpTestDir)), fileio.RemoveAll(filepath.Join(home, skillInstallDir)), config.SweepSecrets(ctx, profile), snapshot.Sweep(ctx, filepath.Join(home, "projects")))
 	serving := make(chan struct{})
-	handler, token, closeAPI, err := consoleHandler(ctx, db, home, profile, actual, exe, client, swept, serving)
+	api, token, closeAPI, err := consoleHandler(ctx, db, home, profile, actual, exe, client, swept, serving)
 	if err != nil {
 		return err
 	}
 	defer closeAPI()
-	server := http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { close(serving); return ctx }}
+	server := http.Server{Handler: noFrameNavigation(api.authorize(token, api.routes())), ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { close(serving); return ctx }}
 	var wg sync.WaitGroup
 	wg.Go(func() { <-ctx.Done(); server.Close() })
 	fmt.Fprintf(stderr, "console: http://%s/login?token=%s\nTailscale serve 주소 뒤에 /login?token=%s을 붙여 여세요\n콘솔 토큰이 곧 이 PC 셸 권한입니다(패널 터미널)\n", actual, token, token)
 	// A failed cleanup does not stop the console, so it follows the start line.
-	if swept != nil {
+	if swept, _ := api.conversations.CleanupStatus(); swept != nil {
 		fmt.Fprintln(stderr, "지난 세션 정리 실패:", swept)
 	}
 	err = server.Serve(listener)
@@ -111,7 +110,7 @@ func console(ctx context.Context, home, profile string, args []string, client *h
 }
 
 // consoleHandler binds the API to one home, user profile and listener. Close it before its store.
-func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, executable string, client *http.Client, swept error, serving <-chan struct{}) (http.Handler, string, func(), error) {
+func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, executable string, client *http.Client, swept error, serving <-chan struct{}) (*consoleAPI, string, func(), error) {
 	token, err := consoleToken(home)
 	if err != nil {
 		return nil, "", nil, err
@@ -131,7 +130,7 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 		cancel()
 		return nil, "", nil, err
 	}
-	api.startCleanupErr = swept
+	api.conversations.Sweep(ctx, swept)
 	api.retaining = make(map[string]*itemLock)
 	api.catalogJobs = make(map[string]*catalogJob)
 	api.mcpTests, api.mcpLogging, api.mcpStates = map[string]mcpTest{}, map[string]*mcpLoginWait{}, map[string]*mcpLoginWait{}
@@ -143,7 +142,7 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 		}
 	})
 	api.wg.Go(func() { api.watch(ctx, cursor) })
-	return noFrameNavigation(api.authorize(token, api.routes())), token, func() {
+	return api, token, func() {
 		api.catalogMu.Lock()
 		cancel()
 		api.catalogMu.Unlock()

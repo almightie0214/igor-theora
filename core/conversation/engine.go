@@ -36,6 +36,7 @@ type Options struct {
 	JobsChanged  func(id string) // a background command of the conversation started or ended
 	// TerminalsChanged tells that a shell tab of the conversation opened or ended.
 	TerminalsChanged func(id string)
+	CleanupChanged   func()
 	TaskStatus       func(context.Context, string) (string, error)
 	RunTask          func(context.Context, string) error
 	StopTask         func(id, reason string) error
@@ -58,15 +59,22 @@ type Engine struct {
 	projects                sync.Mutex
 	heads                   map[string]string
 	boxMu                   sync.Mutex
-	boxes                   map[string]int      // open conversation sandboxes per repository
+	boxes                   map[string]int      // open conversation sandboxes per write or create root
 	marks                   map[string][]string // Git placeholders kept while a repository has sandboxes
 	// stats keeps one *snapshot.StatCache per project for the change view's work tree
 	// scans; it lives with the engine and holds a size, time and ID per file.
-	stats sync.Map
+	stats          sync.Map
+	access         accessRequests
+	pendingCleanup map[string]error
+	staleTasks     *taskloop.StaleWorkspaces
+	folderMu       sync.Mutex
+	staleFolders   map[string]bool // true while a live session uses the directory
+	activeRecords  map[string]bool
 	// canvasLocks holds a *sync.Mutex per conversation id that orders reads and changes of its canvas board.
 	// ponytail: entries stay for the engine's life, a few bytes per conversation opened.
 	canvasLocks sync.Map
 	terms       terminals
+	idleSeconds atomic.Int64
 	jobSeq      atomic.Uint64 // numbers background commands across sessions
 }
 type live struct {
@@ -147,9 +155,18 @@ func New(ctx context.Context, options Options) (*Engine, error) {
 	if err := options.Store.ResetConversationStatus(); err != nil {
 		return nil, err
 	}
+	seconds, err := options.Store.SandboxIdleSeconds()
+	if err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithCancel(ctx)
-	return &Engine{Options: options, ctx: ctx, cancel: cancel, active: make(map[string]*live), heads: make(map[string]string), boxes: make(map[string]int), marks: make(map[string][]string),
-		terms: terminals{tabs: map[string][]*TerminalTab{}, last: map[string]int{}, run: rand.Text()}}, nil
+	e := &Engine{Options: options, ctx: ctx, cancel: cancel, active: make(map[string]*live), heads: make(map[string]string), boxes: make(map[string]int), marks: make(map[string][]string),
+		terms: terminals{tabs: map[string][]*TerminalTab{}, last: map[string]int{}, run: rand.Text()}}
+	e.pendingCleanup = make(map[string]error)
+	e.activeRecords = make(map[string]bool)
+	e.staleFolders = make(map[string]bool)
+	e.idleSeconds.Store(seconds)
+	return e, nil
 }
 
 // Close ends every session and shell tab.
@@ -160,6 +177,7 @@ func (e *Engine) Close() {
 	// OpenTerminal checks the engine's end under the lock CloseTerminals takes.
 	e.CloseTerminals("")
 	e.wg.Wait()
+	e.access.clear()
 }
 
 // Create starts a conversation in mode, or inherits the last conversation's mode.
@@ -287,14 +305,14 @@ func (e *Engine) startLocked(c store.Conversation, branch string) {
 		err := l.run(ctx, branch)
 		e.mu.Lock()
 		defer e.mu.Unlock()
-		if e.ctx.Err() != nil || errors.Is(err, errRestoreTurn) {
+		if e.ctx.Err() != nil || errors.Is(err, errSessionEnd) {
 			l.status("idle", "기다림")
 		} else if err != nil {
 			l.status("error", err.Error())
 		}
 		delete(e.active, c.ID)
 		cancel(nil)
-		if e.ctx.Err() != nil || !l.posted || errors.Is(err, errRestoreTurn) {
+		if e.ctx.Err() != nil || !l.posted || errors.Is(err, errSessionEnd) {
 			return
 		}
 		// A word sent to a session that then ended is answered by a new one.
@@ -331,28 +349,30 @@ func (l *live) run(ctx context.Context, branch string) error {
 	if err := l.Store.ReturnWords(l.c.ID, seq); err != nil {
 		return err
 	}
+	settings, err := config.ReadSettings(l.Home, sandbox.DefaultStall)
+	if err != nil {
+		return err
+	}
+	defer l.reserveFolders()()
 	// Reader transcripts go when each reader ends; a crash leaves them for the next session.
 	l.leftover(fileio.RemoveAll(filepath.Join(l.c.Dir, "readers")))
 	workers := filepath.Join(l.c.Dir, "workers", time.Now().UTC().Format("20060102T150405.000000000"))
-	worker, err := sandbox.StartHost(ctx, l.Worker, l.c.Repo, workers)
+	worker, err := sandbox.StartHost(ctx, l.Worker, l.c.Repo, workers, settings.Stall)
 	if err != nil {
 		return errors.Join(err, fileio.RemoveAll(workers))
 	}
 	defer func() {
 		l.leftover(errors.Join(worker.Close(), fileio.RemoveAll(workers)))
 	}()
-	x := &executor{Worker: worker, l: l, life: ctx}
+	x := &executor{Worker: worker, stall: settings.Stall, l: l, life: ctx, boxes: make(map[*sandbox.Worker]*shellBox)}
 	x.watchJobs(worker)
 	// The output views of commands still running end with the session.
 	defer x.endJobs(worker, 0, sandbox.Result{Stopped: "closed"})
 	l.mu.Lock()
 	l.exec = x
-	if l.mode != "full" {
-		x.prepareBoxLocked()
-	}
 	l.mu.Unlock()
-	defer x.closeBox(true)
-	if err := l.configure(ctx, branch, x, &spec); err != nil {
+	defer x.shutdown()
+	if err := l.configure(ctx, branch, x, &spec, settings); err != nil {
 		return err
 	}
 	life := ctx
@@ -374,7 +394,7 @@ func (l *live) run(ctx context.Context, branch string) error {
 	return fmt.Errorf("대화 종료: %s", result.Reason)
 }
 
-func (l *live) configure(ctx context.Context, branch string, worker *executor, s *session.Session) error {
+func (l *live) configure(ctx context.Context, branch string, worker *executor, s *session.Session, settings config.Settings) error {
 	var err error
 	if s.Resume {
 		s.IndexedThrough, err = l.Store.LastAssistantOffset(l.c.ID)
@@ -396,10 +416,6 @@ func (l *live) configure(ctx context.Context, branch string, worker *executor, s
 		if err != nil {
 			return err
 		}
-	}
-	settings, err := config.ReadSettings(l.Home, sandbox.DefaultStall)
-	if err != nil {
-		return err
 	}
 	s.Compact = settings.Compact
 	if !s.Resume {

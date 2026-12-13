@@ -6,7 +6,7 @@ import (
 )
 
 func ValidMode(mode string) bool {
-	return mode == "default" || mode == "edit" || mode == "auto" || mode == "full"
+	return mode == "default" || mode == "auto" || mode == "full"
 }
 
 func priority(effect string) int {
@@ -123,7 +123,7 @@ func (r *Rules) decide(mode string, q request) Decision {
 }
 
 func modeDecision(mode string, q request) Decision {
-	if mode == "auto" || mode == "full" || q.action == "read" || mode == "edit" && q.action == "write" && within(q.project, q.actual) {
+	if mode == "auto" || mode == "full" || q.action == "read" {
 		return Decision{Effect: "allow"}
 	}
 	return Decision{Effect: "ask"}

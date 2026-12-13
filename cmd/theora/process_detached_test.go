@@ -162,8 +162,7 @@ func openBoxes(t *testing.T, home string) []string {
 func reportAfterKill(t *testing.T, home, profile, repo, path string, boxes []string) {
 	t.Helper()
 	// A killed console leaves its conversation sandbox for the next startup. The landing came
-	// while no console ran, so the next one reports it in a session with a sandbox of its own,
-	// whose Git placeholders go when that console ends.
+	// while no console ran. Reporting it needs no new sandbox.
 	next := startConsole(t, home, profile, testdir.ModelServer(t, testdir.Fixed(testdir.Text("The note was published."))))
 	waitReport(t, next, path, "착륙", "The note was published.")
 	for _, box := range boxes {
@@ -171,8 +170,8 @@ func reportAfterKill(t *testing.T, home, profile, repo, path string, boxes []str
 			t.Fatalf("the killed console's sandbox %s remains: %v", box, err)
 		}
 	}
-	next.quit()
 	checkGitPlaceholder(t, repo, false)
+	next.quit()
 }
 
 // waitReport waits until the assistant answered the conversation's Task notice on its own.
@@ -194,7 +193,7 @@ func registrationCard(t *testing.T, c *testConsole, events <-chan consoleEvent, 
 	var card string
 	waitConsole(t, events, "Task registration approval", func() bool {
 		view := c.view(path)
-		if view.Pending != nil && view.Pending.Tool == "shell" && !view.Pending.Host {
+		if view.Pending != nil && view.Pending.Tool == "shell" {
 			c.call("POST", path+"/asks/"+view.Pending.ID, map[string]string{"decision": "allow_once"}, 200)
 		}
 		if view.Pending != nil && view.Pending.Tool == "task_add" {

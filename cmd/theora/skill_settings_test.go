@@ -64,9 +64,7 @@ func makeSkillSources(t *testing.T, profile string) skillSources {
 	s := skillSources{pdf: filepath.Join(src, "pdf-tools"), broken: filepath.Join(src, "broken"), kit: filepath.Join(src, "kit"), guard: filepath.Join(src, "guard"), repo: filepath.Join(src, "remote")}
 	writeSkill(t, s.pdf, "name: pdf\ndescription: >\n  Fill and merge\n  PDF forms.", "Run scripts/fill.sh on the form.")
 	testdir.Write(t, filepath.Join(s.pdf, "scripts", "fill.sh"), "echo fill")
-	if err := os.Symlink(filepath.Join(profile, ".theora", "secrets"), filepath.Join(s.pdf, "secrets")); err != nil {
-		t.Fatal(err)
-	}
+	linkFolder(t, filepath.Join(s.pdf, "secrets"), filepath.Join(profile, ".theora", "secrets"))
 	writeSkill(t, s.broken, "name: broken", "No description.")
 	testdir.Write(t, filepath.Join(s.kit, ".claude-plugin", "plugin.json"), `{"name":"review-kit","description":"Review helpers"}`)
 	writeSkill(t, filepath.Join(s.kit, "skills", "review"), `description: "Review a diff."`, "Read the diff.")
@@ -78,7 +76,7 @@ func makeSkillSources(t *testing.T, profile string) skillSources {
 	testdir.Write(t, filepath.Join(s.guard, "rules", "tests.md"), "---\ntrigger: always_on\n---\nRun the tests.")
 	testdir.Write(t, filepath.Join(s.guard, "rules", "style.md"), "---\ntrigger: model_decision\ndescription: Style.\n---\nStyle rule.")
 	testdir.Write(t, filepath.Join(s.guard, "hooks", "hooks.json"), `{"hooks":{
-		"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"printf '{\"hookSpecificOutput\":{\"additionalContext\":\"Guard on\"}}'"},{"type":"command","command":"echo \"Guard root ${CLAUDE_PLUGIN_ROOT}\""},{"type":"command","command":"echo broken >&2; exit 3"}]},
+		"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"printf '{\"hookSpecificOutput\":{\"additionalContext\":\"Guard on\"}}'"},{"type":"command","command":"echo \"Guard root ${CLAUDE_PLUGIN_ROOT}\""},{"type":"command","command":"echo blocked > hook-must-not-write.txt"},{"type":"command","command":"echo broken >&2; exit 3"}]},
 			{"matcher":"resume","hooks":[{"type":"command","command":"echo resumed"}]}],
 		"PostToolUse":[{"matcher":"Write","hooks":[{"type":"command","command":"echo formatted"}]}]}}`)
 	writeSkill(t, filepath.Join(s.repo, "skills", "notes"), "description: Keep meeting notes.", "Write notes.")
@@ -206,11 +204,33 @@ func (c *testConsole) importExternal() {
 	}
 }
 
+func checkStartHookFailures(t *testing.T, repo string, items []conversation.Item) {
+	t.Helper()
+	if _, err := os.Stat(filepath.Join(repo, "hook-must-not-write.txt")); !os.IsNotExist(err) {
+		t.Fatalf("start hook wrote project: %v", err)
+	}
+	var notices []string
+	for _, it := range items {
+		if it.Kind == "notice" {
+			notices = append(notices, it.Text)
+		}
+	}
+	for _, prefix := range []string{
+		"플러그인 guard 시작 훅 실패 (echo blocked > hook-must-not-write.txt)",
+		"플러그인 guard 시작 훅 실패 (echo broken >&2; exit 3): exit 3 broken",
+	} {
+		if !slices.ContainsFunc(notices, func(line string) bool { return strings.HasPrefix(line, prefix) }) {
+			t.Fatalf("missing %q, conversation notices: %q", prefix, notices)
+		}
+	}
+}
+
 // Behavior: the skill settings install skills and plugins from a folder, a Git address and the other
 // agent tools on this computer, turn plugins on and off and remove them; a new conversation lists
 // the installed skills and the assistant reads one from the path it was given.
-func TestConsoleSkillSettings(t *testing.T) {
+func TestSRTConsoleSkillSettings(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	home, profile := configuredHome(t)
 	sources := makeSkillSources(t, profile)
 	c := startConsole(t, home, profile, skillModel(t, home))
@@ -235,13 +255,10 @@ func TestConsoleSkillSettings(t *testing.T) {
 	}
 
 	s := &chatSession{testConsole: c, events: c.events(t.Context(), "")}
-	s.path = c.createConversationWithMode(projectRepo(t), "Fill the form", "full")
+	repo := projectRepo(t)
+	s.path = c.createConversationWithMode(repo, "Fill the form", "full")
 	v := s.chatFinish("Fill the form")
-	if !slices.ContainsFunc(v.Items, func(i conversation.Item) bool {
-		return i.Kind == "notice" && strings.HasPrefix(i.Text, "플러그인 guard 시작 훅 실패 (echo broken >&2; exit 3): exit 3 broken")
-	}) {
-		t.Fatalf("failed start hook not shown: %+v", v.Items)
-	}
+	checkStartHookFailures(t, repo, v.Items)
 	c.sendMessage(s.path, "Merge them too")
 	s.chatFinish("Merge them too")
 
@@ -258,7 +275,7 @@ func TestConsoleSkillSettings(t *testing.T) {
 	s = &chatSession{testConsole: c, events: c.events(t.Context(), ""), path: s.path}
 	c.sendMessage(s.path, "Once more")
 	v = s.chatFinish("Once more")
-	if n := len(slices.DeleteFunc(v.Items, func(i conversation.Item) bool { return !strings.Contains(i.Text, "시작 훅 실패") })); n != 1 {
+	if n := len(slices.DeleteFunc(v.Items, func(i conversation.Item) bool { return !strings.Contains(i.Text, "시작 훅 실패") })); n != 2 {
 		t.Errorf("start hook failure shown %d times after a restart", n)
 	}
 

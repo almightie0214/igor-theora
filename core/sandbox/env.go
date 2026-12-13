@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
 // Resolve existing junctions even when the leaf directory has yet to be made.
@@ -132,4 +134,48 @@ func verifyEnv(vars map[string]string) error {
 		}
 	}
 	return nil
+}
+
+// Apply the same exclusion to conversation and Task policies. The two
+// private directories of the worker itself are the only allowed exceptions.
+func (p *Policy) protectState(env Env) (*os.Root, error) {
+	parent, err := fileio.SandboxStateParent()
+	if err != nil {
+		return nil, err
+	}
+	reserved := normalizedRoot(parent)
+	cover, external := false, false
+	for _, root := range slices.Concat(p.AllowWrite, p.AllowCreate) {
+		path, err := resolved(root)
+		if err != nil {
+			return nil, err
+		}
+		path = normalizedRoot(path)
+		// A replaced parent can redirect the worker paths outside the
+		// reserved tree. Check the original name as well as its target.
+		named := normalizedRoot(root)
+		if underRoot(path, reserved) || underRoot(named, reserved) {
+			if path != named {
+				return nil, fmt.Errorf("워커 상태 부모 %s · 기록 %s: 경로가 바뀜 %s → %s", parent, filepath.Join(env.Home, "data", "sandbox-parent.id"), root, path)
+			}
+			external = true
+			if root != env.State && root != env.Cache {
+				return nil, fmt.Errorf("워커 전용 상태 폴더에 쓰기 권한을 줄 수 없음: %s", root)
+			}
+		}
+		if underRoot(reserved, path) {
+			cover = true
+		}
+	}
+	if !cover && !external {
+		return nil, nil
+	}
+	root, err := OpenStateParent(env.Home, parent, !external)
+	if err != nil {
+		return nil, err
+	}
+	if cover {
+		p.DenyWrite = append(p.DenyWrite, parent)
+	}
+	return root, nil
 }

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,15 +24,16 @@ import (
 // Policy grants reads on ReadOnly paths. Keep them disjoint from AllowWrite roots.
 // DenyWrite keeps paths inside AllowWrite roots unwritable.
 type Policy struct {
-	Network                                   networkPolicy
-	AllowWrite, ReadOnly, DenyRead, DenyWrite []string
-	Private                                   []string // Required protected paths verified at startup.
+	Stall                                                  time.Duration
+	Network                                                networkPolicy
+	AllowWrite, AllowCreate, ReadOnly, DenyRead, DenyWrite []string
+	Private                                                []string // Required protected paths verified at startup.
 }
 
 type Env struct {
 	State, Cache string
 	// Profile is the user profile whose secrets the worker must not read. It stays on the host.
-	Profile string `json:"-"`
+	Home, Profile string `json:"-"`
 }
 
 type Command struct {
@@ -51,6 +53,8 @@ func StopText(stopped string) string {
 		return "시간 제한에 걸림"
 	case "canceled":
 		return "취소됨"
+	case "closed":
+		return "세션이 끝나 멈춤"
 	}
 	return stopped
 }
@@ -94,19 +98,23 @@ type response struct {
 }
 
 type Worker struct {
-	Note     string
-	commands map[uint64]*runningCommand
-	input    *os.File
-	cancel   context.CancelFunc
-	done     chan struct{}
-	err      error // published by closing done
-	writeMu  sync.Mutex
-	next     atomic.Uint64
-	mu       sync.Mutex
-	pending  map[uint64]chan response
-	broken   error
-	finished func(uint64, Result) // set by OnFinish
-	printed  func(uint64, []byte) // set by OnOutput
+	ready, closing, aborted chan struct{}
+	abortErr                error
+	transferred             atomic.Uint64
+	closingOnce             sync.Once
+	Note                    string
+	commands                map[uint64]*runningCommand
+	input                   *os.File
+	cancel                  context.CancelFunc
+	done                    chan struct{}
+	err                     error // published by closing done
+	writeMu                 sync.Mutex
+	next                    atomic.Uint64
+	mu                      sync.Mutex
+	pending                 map[uint64]chan response
+	broken                  error
+	finished                func(uint64, Result) // set by OnFinish
+	printed                 func(uint64, []byte) // set by OnOutput
 }
 
 //go:embed launch.mjs
@@ -116,6 +124,13 @@ var launcher string
 // paths are absolute, and dir is the base for relative tool paths. ctx owns
 // the lifetime of the session. Call Close to release it.
 func Start(ctx context.Context, executable, dir string, policy Policy, env Env) (*Worker, error) {
+	root, err := policy.protectState(env)
+	if err != nil {
+		return nil, err
+	}
+	if root != nil {
+		defer root.Close()
+	}
 	secrets, err := policy.secretPaths(executable, dir, env.Profile)
 	if err != nil {
 		return nil, err
@@ -133,7 +148,17 @@ func Start(ctx context.Context, executable, dir string, policy Policy, env Env) 
 		return nil, err
 	}
 	index := filepath.Join(runtimeDir, "dist", "index.js")
+	if root != nil {
+		if err = VerifyStatePath(root); err != nil {
+			return nil, err
+		}
+	}
 	w, err := startPlatform(ctx, executable, dir, policy, env, index, secrets)
+	if err == nil && root != nil {
+		if check := VerifyStatePath(root); check != nil {
+			return nil, errors.Join(check, w.Close())
+		}
+	}
 	if err == nil {
 		w.Note = note
 	}
@@ -149,7 +174,8 @@ func start(ctx context.Context, executable, dir string, policy Policy, env Env, 
 	// cannot read. Grant read on that one file only, never its directory.
 	config["filesystem"] = map[string][]string{
 		"allowWrite": append([]string{}, policy.AllowWrite...), "denyRead": append([]string{}, policy.DenyRead...),
-		"allowRead": append([]string{executable}, policy.ReadOnly...), "denyWrite": append([]string{}, policy.DenyWrite...),
+		"allowCreate": append([]string{}, policy.AllowCreate...),
+		"allowRead":   append([]string{executable}, policy.ReadOnly...), "denyWrite": append([]string{}, policy.DenyWrite...),
 	}
 	config["network"] = map[string]any{"allowedDomains": []string{}, "deniedDomains": []string{}, "allowLocalBinding": true}
 	prefix := "THEORA-" + rand.Text() + " "
@@ -162,7 +188,7 @@ func start(ctx context.Context, executable, dir string, policy Policy, env Env, 
 
 	cmd.Env = launcherEnv()
 	cmd.Dir = filepath.Dir(cmd.Path) // keep the host runtime out of the worktree
-	return launchWorker(ctx, input, cmd, request{Op: "init", Command: Command{Dir: dir}, Folders: env, Secrets: secrets, Private: policy.Private}, settings, prefix, policy.Network)
+	return launchWorker(ctx, input, cmd, request{Op: "init", Command: Command{Dir: dir, Stall: policy.Stall}, Folders: env, Secrets: secrets, Private: policy.Private}, settings, prefix, policy.Network)
 }
 
 func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, init request, settings []byte, prefix string, policy networkPolicy) (*Worker, error) {
@@ -175,7 +201,7 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 	cmd.Stdout, cmd.Stderr = writer, &stderr
 	life, end := context.WithCancelCause(ctx)
 	cancel := func() { end(nil) }
-	w := &Worker{input: input.writer, cancel: cancel, done: make(chan struct{}), pending: make(map[uint64]chan response), commands: make(map[uint64]*runningCommand)}
+	w := &Worker{ready: make(chan struct{}), closing: make(chan struct{}), aborted: make(chan struct{}), input: input.writer, cancel: cancel, done: make(chan struct{}), pending: make(map[uint64]chan response), commands: make(map[uint64]*runningCommand)}
 	var replies, launcherIn *os.File
 	var messages *launcherMessages
 	var callbacks sync.WaitGroup
@@ -198,9 +224,10 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 		}()
 	}
 	input.attach(cmd)
-	decoder := json.NewDecoder(reader)
+	cmd.Stderr = countedStream{cmd.Stderr, &w.transferred}
+	decoder := json.NewDecoder(io.TeeReader(reader, countedStream{io.Discard, &w.transferred}))
 	go func() {
-		err := runJob(life, cmd, w.input)
+		err := w.runJob(life, cmd, init, reader)
 		if ctx.Err() == nil { // a failure that ended the worker from here, not its owner
 			err = errors.Join(err, context.Cause(life))
 		}
@@ -214,9 +241,13 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 		}
 		if init.Op == "init" {
 			if err != nil {
-				err = fmt.Errorf("srt: %w: %s", err, strings.TrimSpace(stderr.String()))
+				if messages.failure != nil {
+					err = messages.failure
+				} else {
+					err = fmt.Errorf("srt: %w: %s", err, strings.TrimSpace(stderr.String()))
+				}
 				if strings.Contains(stderr.String(), "wfp_loopback_mismatch") {
-					err = fmt.Errorf("%w\nsrt-win을 --allow-loopback으로 다시 설치해야 함 (관리자 승인 한 번): srt windows-install --allow-loopback --force", err)
+					err = fmt.Errorf("%w\nsrt-win을 --allow-loopback으로 다시 설치해야 함 (관리자 승인 한 번): theora-srt windows-install --allow-loopback --force", err)
 				}
 			}
 		} else if err != nil {
@@ -232,12 +263,16 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 	var ready string
 	if err := decoder.Decode(&ready); err != nil || ready != "ready" {
 		reader.Close()
-		return nil, errors.Join(fmt.Errorf("worker handshake %q", ready), err, w.Close(), ctx.Err())
+		if closeErr := w.Close(); closeErr != nil {
+			return nil, errors.Join(closeErr, ctx.Err())
+		}
+		return nil, errors.Join(fmt.Errorf("worker handshake %q", ready), err, ctx.Err())
 	}
 	go w.receive(decoder, reader)
 	if _, err := w.call(init); err != nil {
-		return nil, errors.Join(err, w.Close(), ctx.Err())
+		return nil, errors.Join(w.Close(), err, ctx.Err())
 	}
+	close(w.ready)
 	return w, nil
 }
 
@@ -248,7 +283,7 @@ func (policy Policy) secretPaths(executable, dir, home string) ([]string, error)
 	if !filepath.IsAbs(dir) {
 		return nil, fmt.Errorf("worker directory must be absolute: %q", dir)
 	}
-	for _, paths := range [][]string{policy.AllowWrite, policy.ReadOnly, policy.DenyRead, policy.DenyWrite, policy.Private} {
+	for _, paths := range [][]string{policy.AllowWrite, policy.AllowCreate, policy.ReadOnly, policy.DenyRead, policy.DenyWrite, policy.Private} {
 		for _, path := range paths {
 			if !filepath.IsAbs(path) || strings.ContainsAny(path, "*?") {
 				return nil, fmt.Errorf("expected a literal absolute policy path: %q", path)
@@ -271,9 +306,17 @@ func (policy Policy) secretPaths(executable, dir, home string) ([]string, error)
 	return secrets, nil
 }
 
+// BeginClose includes the final background output transfer in shutdown monitoring.
+func (w *Worker) BeginClose() { w.closingOnce.Do(func() { close(w.closing) }) }
+
 func (w *Worker) Close() error {
-	w.input.Close() // EOF lets the worker stop every job and srt unwind its ACLs.
-	<-w.done
-	w.cancel()
-	return w.err
+	w.BeginClose()
+	w.input.Close()
+	defer w.cancel()
+	select {
+	case <-w.done:
+		return w.err
+	case <-w.aborted:
+		return w.abortErr
+	}
 }

@@ -30,12 +30,11 @@ func (c *sandboxChat) sandboxNote(want string) {
 }
 
 // Behavior 47: edited rules govern the next matching request and a stale deletion is refused.
-func TestSRTSandboxEditRules(t *testing.T) {
+func TestSandboxEditRules(t *testing.T) {
 	t.Parallel()
-	testdir.SRT(t)
 	otherRepo := projectRepo(t)
 	c := sandboxConsole(t)
-	c.mode = "edit"
+	c.mode = "auto"
 	c.sandboxOpen()
 	first := permission.Rule{Project: c.repo, Action: "write", Target: "draft.txt", Effect: "deny"}
 	second := permission.Rule{Project: c.repo, Action: "write", Target: "note.txt", Effect: "deny"}
@@ -72,13 +71,12 @@ func TestSRTSandboxEditRules(t *testing.T) {
 }
 
 // Behavior 48: changing a live conversation's mode affects its next tool request.
-func TestSRTSandboxLiveMode(t *testing.T) {
+func TestSandboxLiveMode(t *testing.T) {
 	t.Parallel()
-	testdir.SRT(t)
 	c := sandboxConsole(t)
 	c.sandboxOpen()
 	path := c.path + "/mode"
-	c.call("PUT", path, map[string]string{"mode": "edit"}, 200)
+	c.call("PUT", path, map[string]string{"mode": "auto"}, 200)
 	c.sandboxWrite("First edit")
 	c.sandboxResult("First edit")
 	c.sandboxNote("First edit")
@@ -90,9 +88,8 @@ func TestSRTSandboxLiveMode(t *testing.T) {
 }
 
 // Behavior 49: permission answers control file writes and an intervening deny rule still blocks an approved write.
-func TestSRTSandboxPermissionAnswer(t *testing.T) {
+func TestSandboxPermissionAnswer(t *testing.T) {
 	t.Parallel()
-	testdir.SRT(t)
 	c := sandboxConsole(t)
 	c.sandboxOpen()
 	for _, tc := range []struct{ word, decision string }{

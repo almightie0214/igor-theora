@@ -139,11 +139,6 @@ func readConversations(db queryer, query, key string) ([]Conversation, error) {
 	}, key)
 }
 
-// ConversationRepos lists every repository a conversation has opened, once each.
-func (s *Store) ConversationRepos() ([]string, error) {
-	return readRows(s.db, "SELECT DISTINCT repo FROM conversation_list", func(r *sql.Rows, repo *string) error { return r.Scan(repo) })
-}
-
 func (s *Store) Conversations(project string) ([]Conversation, error) {
 	if project != "" {
 		project = fileio.NormalizedPath(project)
@@ -381,4 +376,14 @@ func (s *Store) ConversationUsage(id, role string, resp codex.Response) error {
 		_, err := insertUsage(tx.Exec, "", id, nil, "", role, 0, resp.Provider, resp.Model, resp.Account, resp.Usage)
 		return err
 	})
+}
+
+func (s *Store) SandboxIdleSeconds() (int64, error) {
+	var seconds int64
+	err := s.db.QueryRow("SELECT coalesce((SELECT idle_seconds FROM sandbox_settings),600)").Scan(&seconds)
+	return seconds, err
+}
+func (s *Store) SetSandboxIdleSeconds(seconds int64) error {
+	_, err := s.exec("INSERT INTO sandbox_settings VALUES (1,?) ON CONFLICT(singleton) DO UPDATE SET idle_seconds=excluded.idle_seconds", seconds)
+	return err
 }

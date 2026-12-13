@@ -154,3 +154,45 @@ func TestSRTConversationNetworkCard(t *testing.T) {
 		t.Fatalf("upstream calls %d", hits.Load())
 	}
 }
+
+// A plugin starts before the first model request. In every mode it can
+// reach the built-in and user lists, never the judge or a permission card.
+func TestSRTPluginNetwork(t *testing.T) {
+	testdir.SRT(t)
+	var defaults, allowed, judged atomic.Int32
+	testdir.Upstream(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Hostname() {
+		case "registry.npmjs.org":
+			defaults.Add(1)
+		case "allowed-hook.test":
+			allowed.Add(1)
+		default:
+			t.Errorf("unexpected hook request: %s", r.Host)
+		}
+		io.WriteString(w, "ok")
+	})
+	c := actionConsole(t, func(*http.Request, codex.Request) (codex.Response, error) {
+		judged.Add(1)
+		return testdir.CallReply("submit_scores", "needed", 1, "carries_data", 0), nil
+	})
+	testdir.Write(t, filepath.Join(c.home, "plugins", "example", "hooks", "hooks.json"), `{"hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"node hook-network.cjs"}]}]}}`)
+	testdir.Write(t, filepath.Join(c.repo, "hook-network.cjs"), testdir.FetchHosts([]string{"registry.npmjs.org", "allowed-hook.test", "github.com", "unlisted-hook.test"}))
+	c.call("POST", "/api/permissions", permission.Rule{Action: "web", Effect: "allow", Target: "allowed-hook.test"}, 200)
+	c.call("POST", "/api/permissions", permission.Rule{Action: "web", Effect: "deny", Target: "github.com"}, 200)
+	for _, mode := range []string{"default", "auto", "full"} {
+		c.mode = mode
+		c.sandboxOpen()
+		var note string
+		for _, item := range c.view(c.path).Items {
+			if item.Kind == "notice" && strings.Contains(item.Text, "시작 훅 네트워크 거부") {
+				note += item.Text
+			}
+		}
+		if !strings.Contains(note, "unlisted-hook.test") || !strings.Contains(note, "github.com") {
+			t.Fatalf("%s denial: %q", mode, note)
+		}
+	}
+	if judged.Load() != 0 || defaults.Load() != 3 || allowed.Load() != 3 {
+		t.Fatalf("judge=%d default=%d allowed=%d", judged.Load(), defaults.Load(), allowed.Load())
+	}
+}

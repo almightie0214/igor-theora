@@ -20,9 +20,8 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-func TestSRTConversationInheritsLatestMode(t *testing.T) {
+func TestConversationInheritsLatestMode(t *testing.T) {
 	t.Parallel()
-	testdir.SRT(t)
 	home, profile := configuredHome(t)
 	model := testdir.ModelServer(t, func(*http.Request, codex.Request) (codex.Response, error) {
 		return testdir.Text("Ready."), nil
@@ -48,10 +47,21 @@ func TestSRTConversationInheritsLatestMode(t *testing.T) {
 	}
 
 	nextMode("default")
+	const settings = "/api/sandbox/settings"
+	var sandbox struct {
+		Seconds int `json:"idle_seconds"`
+	}
+	c.get(settings, &sandbox)
+	if sandbox.Seconds != 600 {
+		t.Fatal(sandbox)
+	}
+	c.call("PUT", settings, map[string]int{"idle_seconds": 0}, 400)
+	c.call("PUT", settings, map[string]int{"idle_seconds": 35}, 200)
 	firstRepo, otherRepo := projectRepo(t), projectRepo(t)
 	first := open(firstRepo, "", "default")
 	open(firstRepo, "full", "full")
-	c.call("PUT", first+"/mode", map[string]string{"mode": "edit"}, 200)
+	c.call("PUT", first+"/mode", map[string]string{"mode": "edit"}, 400)
+	c.call("PUT", first+"/mode", map[string]string{"mode": "auto"}, 200)
 	nextMode("full")
 	last := open(otherRepo, "", "full")
 	c.call("PUT", last+"/mode", map[string]string{"mode": "auto"}, 200)
@@ -59,6 +69,10 @@ func TestSRTConversationInheritsLatestMode(t *testing.T) {
 
 	c.stop()
 	c = startConsole(t, home, profile, model)
+	c.get(settings, &sandbox)
+	if sandbox.Seconds != 35 {
+		t.Fatal(sandbox)
+	}
 	c.call("POST", last+"/archive", nil, 200)
 	nextMode("full")
 }

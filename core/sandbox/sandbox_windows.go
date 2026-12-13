@@ -18,9 +18,7 @@ import (
 var profileSecrets = []string{".theora"}
 
 func startPlatform(ctx context.Context, executable, dir string, policy Policy, env Env, index string, secrets []string) (*Worker, error) {
-	return startWithPorts(func(low, high int) (*Worker, error) {
-		return start(ctx, executable, dir, policy, env, index, secrets, map[string]any{"windows": map[string][]int{"proxyPortRange": {low, high}}})
-	})
+	return start(ctx, executable, dir, policy, env, index, secrets, map[string]any{})
 }
 
 func workerCommand(executable, name string) string { return fmt.Sprintf(`"%s" %s`, executable, name) }
@@ -43,7 +41,7 @@ func sandboxPipeACL() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	sid, _, _, err := windows.LookupSID("", computer+`\srt-sandbox`)
+	sid, _, _, err := windows.LookupSID("", computer+`\theora-sandbox`)
 	if err != nil {
 		return "", err
 	}

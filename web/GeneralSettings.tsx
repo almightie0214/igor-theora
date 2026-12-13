@@ -32,6 +32,7 @@ function RetentionDays({days, save}: {days: number; save: (days: number) => Prom
 
 /** Theme, and the archives with when each goes; checked ones are deleted after a confirmation. */
 export function GeneralSettings({mode, setMode, version, refresh}: {mode: Mode; setMode: (m: Mode) => void; version: number; refresh: () => void}) {
+  const sandbox = useRead<{idle_seconds: number}>('/api/sandbox/settings', version)
   const result = useRead<{items: ArchiveItem[]; days: number}>('/api/archives', version)
   const [picked, setPicked] = useState<string[]>([])
   const [confirm, setConfirm] = useState(false)
@@ -62,6 +63,10 @@ export function GeneralSettings({mode, setMode, version, refresh}: {mode: Mode; 
         {(['light', 'dark', 'system'] as const).map((value, i) => <button key={value} aria-pressed={mode === value}
           onClick={() => setMode(value)}>{['라이트', '다크', '시스템'][i]}</button>)}</div></div>
     </section>
+    <section className="s-group"><h3>대화 샌드박스</h3>
+      {sandbox?.error && <p role="alert" className="banner err">{sandbox.error}</p>}
+      {sandbox?.data && <SandboxIdle key={sandbox.data.idle_seconds} seconds={sandbox.data.idle_seconds} refresh={refresh}/>}
+    </section>
     <section className="s-group" aria-labelledby="archives-heading">
       <h3 id="archives-heading">보관{result?.data && <small>{items.length}건</small>}
         <span className="s-end"><button className="s-text danger" disabled={!ids.length} onClick={() => setConfirm(true)}>{ids.length ? '선택한 '+ids.length+'건 지우기' : '골라서 지우기'}</button></span></h3>
@@ -87,4 +92,24 @@ export function GeneralSettings({mode, setMode, version, refresh}: {mode: Mode; 
       title={'선택한 ' + ids.length + '건을 지울까요?'} description="지운 보관본은 되살릴 수 없습니다."
       cancelLabel="취소" actionLabel="지우기" isActionLoading={busy} onAction={remove}/>
   </>
+}
+
+function SandboxIdle({seconds, refresh}: {seconds: number; refresh: () => void}) {
+  const [value, setValue] = useState(String(seconds))
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  return <form className="s-row archive-days" onSubmit={async e => {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    try { await request('/api/sandbox/settings', {idle_seconds: Number(value)}, undefined, 'PUT'); refresh() }
+    catch (e) { setError(errorText(e)) }
+    finally { setBusy(false) }
+  }}>
+    <label>마지막 명령이 끝나고 <input type="number" required min="1" step="1" aria-label="샌드박스 대기 시간(초)"
+      value={value} disabled={busy} onChange={e => setValue(e.target.value)}/>초 뒤 닫기</label>
+    {Number(value) > 0 && Number(value) % 60 === 0 && <small>{Number(value) / 60}분</small>}
+    {Number(value) !== seconds && <button className="s-text" disabled={busy}>저장</button>}
+    {error && <span role="alert">{error}</span>}
+  </form>
 }

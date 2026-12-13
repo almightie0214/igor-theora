@@ -16,12 +16,13 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   const reviewers = [base,{...base,model:'apple'},{...base,model:'pear'}]
   let roles = {assistant:[base], implementer:[base], reviewer:reviewers, orchestrator:[base], reader:[], judge:[]}
   const writes: typeof roles[] = []
+  let readerProblem = ''
   reply('/api/settings/roles', (req: RequestInit) => {
     if (req.method === 'PUT') {
       roles = JSON.parse(String(req.body)).roles
       writes.push(roles)
     }
-    return Response.json({roles})
+    return Response.json({roles, target_problems:{reader:{'coral/open':readerProblem}}})
   })
   reply('/api/accounts', {providers:[{id:'codex',name:'Codex'},{id:'coral',name:'Coral'},{id:'typesafe',name:'TypeSafe (Jev)',judge_only:true}],
     accounts:[{provider:'codex',logged_in:true,account:'codex'},{provider:'typesafe',logged_in:true,account:'typesafe'},{provider:'coral',logged_in:true,account:'coral'}]})
@@ -64,6 +65,11 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   effort.dispatchEvent(new FocusEvent('focusout',{bubbles:true}))
   await vi.waitFor(() => expect(writes[3]?.reader).toEqual([{provider:'coral',model:'open',effort:'max'}]))
   ;(await element('section[aria-labelledby="role-reader"] .model-pick','open')).click()
+  // Refresh the same row while its menu is open. Wait for the new settings to render.
+  await element('[role="menu"][aria-label="읽기 모델"] [role="menuitem"]','quiet')
+  readerProblem = '이 모델은 max를 지원하지 않음'
+  sendEvent('settings',{})
+  await element('section[aria-labelledby="role-reader"] .model-error',readerProblem)
   ;(await element('[role="menu"][aria-label="읽기 모델"] [role="menuitem"]','quiet')).click()
   await vi.waitFor(() => expect(writes[4]?.reader).toEqual([{provider:'codex',model:'quiet',effort:''}]))
   await element('[aria-label="읽기 1번째 effort 없음"]','—')
@@ -572,7 +578,7 @@ it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·T
   const graph = {
     roles: [{role: 'assistant', provider: 'claude', model: 'claude-opus-5-5', calls: 3, last_at: stamp, call: null},
       {role: 'reader', provider: 'claude', model: 'claude-haiku-5', calls: 9, last_at: stamp, call: 5}],
-    background: [{n: 7, command: 'npm run dev', started_at: stamp, exit_code: 0}],
+    run: 'r1', background: [{n: 7, command: 'npm run dev', started_at: stamp, exit_code: 0, retiring: true, scope: ['/orchard']}],
     tasks: [{...running, sessions: [session(1, 'orchestrator', null, 'claude-opus-5-5'), session(2, 'implementer', 'p1', 'gpt-6.2-astra')],
       pieces: [{id: 'p1', status: 'running', reviews: 0}]},
     {...landed, sessions: [session(3, 'orchestrator', null, 'claude-opus-5-5', stamp)], pieces: []}]}
@@ -588,6 +594,11 @@ it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·T
   expect((await element('.gnode', '대화 도우미')).textContent).toContain('claude-opus-5-5 · 묻기')
   expect((await element('.gnode', 'p1 · 구현자')).textContent).toContain('gpt-6.2-astra · 리뷰 0')
   // The graph reads again for its own Tasks' sessions and its own background commands, not for another Task.
+  await element('.job-stop', '이 명령이 끝나야 닫힘 · 쓰기 범위 /orchard')
+  const stop = vi.fn(() => Response.json({error: '종료 실패'}, {status: 500}))
+  reply('/api/conversations/spring/background/7/stop?run=r1', stop)
+  ;(await button('npm run dev 끝내기')).click()
+  await element('.job-stop [role=alert]', '종료 실패')
   const reads = agents.mock.calls.length, lists = taskList.mock.calls.length
   sendEvent('session', {task: 'T-99'})
   sendEvent('task_status', {task: 'T-99'})
@@ -613,6 +624,10 @@ it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·T
   expect(location.pathname + location.search).toBe('/c/spring/panel/terminal?job=7')
   expect((await element('.ttab.ro.sel [role=tab]', 'npm run dev')).getAttribute('title')).toBe('백그라운드 명령 출력 · 읽기 전용 · npm run dev')
   await vi.waitFor(() => expect(ConsoleSocket.opened.map(s => new URL(s.url).pathname + new URL(s.url).search)).toEqual(['/api/conversations/spring/background/7/ws?run=r1']))
+  await element('.ttab.ro', '이 명령이 끝나야 닫힘')
+  ;(await button('npm run dev 끝내기')).click()
+  await element('.ttab.ro [role=alert]', '종료 실패')
+  expect(stop).toHaveBeenCalledTimes(2)
   const socket = ConsoleSocket.opened[0]
   socket.receive(new TextEncoder().encode('VITE ready in 412 ms\r\n'))
   await element('.term .xterm-rows', 'VITE ready in 412 ms')
@@ -789,11 +804,11 @@ it('이번만 허용한 명령은 실행 중에 권한 답이 보이고 결과�
 
 it('behavior 84: the shell permission card shows the working directory and supplied environment', async () => {
   await open(conversation({status: 'asking', pending: {id: 'ask', kind: 'permission', tool: 'shell', action: 'shell', target: 'go test', name: '셸 go test',
-    reason: '샌드박스 밖: 네트워크·쓰기 제한 없음', dir: '/orchard/src', env: {LANG: 'ko_KR'}, summary: '', rule: null}}))
+    scope: '저장소 전체 쓰기 허락 · /orchard', dir: '/orchard/src', env: {LANG: 'ko_KR'}, summary: '', rule: null}}))
   const card = await element('section[aria-labelledby]', 'go test')
   expect(card.textContent).toContain('/orchard/src')
   expect(card.textContent).toContain('LANG=ko_KR')
-  expect(card.textContent).toContain('샌드박스 밖')
+  expect(card.textContent).toContain('저장소 전체 쓰기 허락 · /orchard')
   expect(card.textContent).not.toContain('규칙으로 허용')
   expect(card.textContent).toContain('이번만 허용')
 })
@@ -1175,7 +1190,7 @@ it('대화와 Task를 바로 보관하고 세션이나 Task가 실행 중이면 
   await element('aside [role="tablist"]')
   expect(location.pathname).toBe(alone)
   expect(selected()).toEqual([task.id])
-  await open(conversation({session_active: true}))
+  await open(conversation({session_active: true, status:'working'}))
   await element('main h1', 'Spring planting')
   expect(document.querySelector('[aria-label="대화 보관"]')).toBeNull()
 
@@ -1201,6 +1216,11 @@ it('일반에서 보관본과 지울 날을 보고, 골라 지우거나 모두 �
   let stored = items
   let days = 0
   const deletes: unknown[] = []
+  let idle = 600
+  reply('/api/sandbox/settings', (options: RequestInit) => {
+    if (options.method === 'PUT') idle = JSON.parse(String(options.body)).idle_seconds
+    return Response.json({idle_seconds: idle})
+  })
   reply('/api/archives', () => Response.json({items: stored, days}))
   reply('/api/tasks', () => Response.json(stored.some(i => i.id === task.id) ? [{...task, archived:true}] : []))
   reply('/api/conversations', () => Response.json(stored.filter(i => i.kind === 'conversation').map(i => ({...i, repo:i.project, archived:true}))))
@@ -1219,6 +1239,13 @@ it('일반에서 보관본과 지울 날을 보고, 골라 지우거나 모두 �
   await element('#archives-heading', '2건')
   expect(document.querySelector('.archive-all')?.textContent).toContain('1KB')
   expect(document.querySelector('.set-dlg')?.textContent).not.toContain('지움')
+  const seconds = await element('input[aria-label="샌드박스 대기 시간(초)"]') as HTMLInputElement
+  expect(seconds.value).toBe('600')
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(seconds,'120')
+  seconds.dispatchEvent(new Event('input',{bubbles:true}))
+  ;(await button('저장')).click()
+  await vi.waitFor(() => expect(idle).toBe(120))
+  await vi.waitFor(() => expect(document.querySelector('.archive-days button')).toBeNull())
   const toggle = await element('input[aria-label="자동 정리"]') as HTMLInputElement
   toggle.click()
   ;(await button('저장')).click()
@@ -1462,7 +1489,7 @@ it('미리보기가 있는 질문은 가리킨 선택지의 미리보기를 패�
 it('새 대화에서 전체 권한을 고르면 그 대화를 만들 때 적용한다', async () => {
   const model = {provider:'codex', model:'fixture', effort:'medium'}
   reply('/api/models/used', {models:[], default:model, problems:{}, queried_at:null})
-  reply('/api/conversations/next-mode', {mode:'edit'})
+  reply('/api/conversations/next-mode', {mode:'auto'})
   reply('/api/projects/branch', {branch:''})
   reply('/api/folders', {path:'/', parent:'', folders:[{name:'notes', path:'/notes'}]})
   const create = vi.fn((req:RequestInit) => {
@@ -1473,8 +1500,8 @@ it('새 대화에서 전체 권한을 고르면 그 대화를 만들 때 적용�
   reply('/api/conversations', create)
   await open('/')
   const select = await element('select[aria-label="권한 모드"]') as HTMLSelectElement
-  await vi.waitFor(() => expect(select.value).toBe('edit'))
-  expect(Array.from(select.options).find(option => option.value === 'full')?.text).toBe('전체 권한')
+  await vi.waitFor(() => expect(select.value).toBe('auto'))
+  expect(Array.from(select.options, option => option.text)).toEqual(['묻기','자동','전체 권한'])
   ;(await element('button.ctx')).click()
   ;(await button('notes 고르기')).click()
   select.value = 'full'
@@ -1568,4 +1595,39 @@ it('스킬 설정은 설치된 스킬과 플러그인을 보이고, 플러그인
   await vi.waitFor(() => expect(writes[1]).toEqual({path: '/api/skills', method: 'POST', body: {source: '/p/.claude/skills/notes'}}))
   await element('.banner', 'notes: 링크는 복사하지 않음 · link')
   await element('.krow', 'Notes.')
+})
+
+it('폴더 권한 알림에서 관리자 승인을 기다리고 결과를 표시한다', async () => {
+  let finish!: (r: Response) => void
+  const pending = new Promise<Response>(resolve => {finish = resolve})
+  reply('/api/sandbox/grants/folder', () => pending)
+  await open(conversation({items:[{id: 1, kind: 'notice', text: '권한 변경 권리가 없음', recorded_at: stamp, grant: 'folder'}]}))
+  ;(await button('권한 변경 권리 주기')).click()
+  await element('.notice', 'PC 화면에서 관리자 승인을 기다림')
+  finish(Response.json({ok: true}))
+  await element('.notice', '권리를 줌')
+})
+
+it('시작 정리에서 실패한 폴더마다 승인 단추를 보이고 처리한 요청은 다시 표시하지 않는다', async () => {
+  const first = {path:'/projects/first', ticket:'one'}
+  const second = {path:'/projects/second', ticket:'two'}
+  const path = conversation()
+  reply('/api/health', {cleanup_error:'권한 변경 필요', grants:[first, second]})
+  const grant = vi.fn(() => {
+    reply('/api/health', {cleanup_error:'권한 변경 필요', grants:[first]})
+    return Response.json({ok:true})
+  })
+  reply('/api/sandbox/grants/two', grant)
+  await open(path)
+  await button(first.path+' 권한 변경 권리 주기')
+  ;(await button(second.path+' 권한 변경 권리 주기')).click()
+  await vi.waitFor(() => expect(grant).toHaveBeenCalledOnce())
+  sendEvent('settings',{})
+  await vi.waitFor(() => expect(document.querySelectorAll('.cleanup-grant')).toHaveLength(1))
+  await open(path)
+  await button(first.path+' 권한 변경 권리 주기')
+  expect(document.querySelectorAll('.cleanup-grant')).toHaveLength(1)
+  reply('/api/health', {ok:true})
+  sendEvent('settings',{})
+  await vi.waitFor(() => expect(document.querySelector('.cleanup-grant')).toBeNull())
 })

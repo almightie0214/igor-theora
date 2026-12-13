@@ -9,6 +9,10 @@
 - [저장 자료와 수명](docs/재설계-코어-인터페이스.md#저장-자료와-수명)이 파일·폴더·DB 행·git ref·srt 권한의 정본이다. 새 자료를 만들 때 표에 읽는 곳과 지우는 때를 함께 적는다. 읽는 곳을 적을 수 없는 자료는 저장하지 않는다. 표의 정리 동작이 실패하면 호출자나 콘솔에 남은 경로와 원인을 전달한다.
 - 구조 수치의 정본은 `internal/structurecheck`다.
 
+## 설치
+
+샌드박스는 Theora용 srt 포크를 쓴다. `npm install -g https://github.com/almightie0214/sandbox-runtime/releases/download/v0.0.83-theora.2/almightie0214-sandbox-runtime-0.0.83-theora.2.tgz`로 설치한다. Windows에서는 설치 뒤 `theora-srt windows-install --allow-loopback`을 한 번 실행한다(관리자 승인 필요). Linux에서는 bubblewrap 0.5.0 이상과 socat이 필요하다.
+
 ## 검사
 
 ```text

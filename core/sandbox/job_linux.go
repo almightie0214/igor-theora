@@ -16,20 +16,19 @@ import (
 
 type processGroup int
 
-func startJob(cmd *exec.Cmd) (*runningJob, error) {
+func startPlatformJob(cmd *exec.Cmd) (*runningJob, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.WaitDelay = time.Second
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	return &runningJob{processGroup(cmd.Process.Pid), func() (int, error) {
+	return &runningJob{processGroup: processGroup(cmd.Process.Pid), wait: func() (int, error) {
 		err := cmd.Wait()
 		return cmd.ProcessState.ExitCode(), err
-	}}, nil
+	}, pid: cmd.Process.Pid}, nil
 }
 
-func (g processGroup) close() error { return g.kill() }
-func (g processGroup) kill() error {
+func (g processGroup) close() error { return g.kill(0) }
+func (g processGroup) kill(_ time.Duration) error {
 	err := unix.Kill(-int(g), unix.SIGKILL)
 	if errors.Is(err, unix.ESRCH) {
 		return nil
@@ -37,15 +36,9 @@ func (g processGroup) kill() error {
 	return err
 }
 
-// Each command has its own group. EOF gives the worker time to kill and reap
-// those groups before the launcher itself is stopped.
-func (g processGroup) stopWorker(input *os.File, exited <-chan struct{}, grace time.Duration) {
-	input.Close()
-	select {
-	case <-exited:
-	case <-time.After(grace):
-		g.kill()
-	}
+// A /proc entry can disappear before open (ENOENT) or during read (ESRCH).
+func processGone(err error) bool {
+	return errors.Is(err, os.ErrNotExist) || errors.Is(err, unix.ESRCH)
 }
 
 func (g processGroup) sample(output uint64) (progress, error) {
@@ -70,7 +63,7 @@ func (g processGroup) sample(output uint64) (progress, error) {
 			continue
 		}
 		err = total.addProcess(filepath.Join("/proc", entry.Name()))
-		if err != nil && !errors.Is(err, os.ErrNotExist) && !errors.Is(err, unix.ESRCH) {
+		if err != nil && !processGone(err) {
 			return total, err
 		}
 	}

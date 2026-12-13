@@ -1,7 +1,6 @@
 package main_test
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -38,10 +37,10 @@ func actionConsole(t *testing.T, classifier testdir.Answer, prepare ...func(repo
 }
 
 type actionJudgeState struct {
-	Tool, Command, Dir, Path, Project string
-	Env                               map[string]string
-	Exists                            *bool
-	Conversation                      []struct{ Role, Text string }
+	Tool, Command, Dir, Path, Project, Scope string
+	Env                                      map[string]string
+	Exists                                   *bool
+	Conversation                             []struct{ Role, Text string }
 }
 
 func actionState(t *testing.T, q codex.Request) actionJudgeState {
@@ -63,16 +62,16 @@ func riskScores(critical, loss, asked float64) codex.Response {
 	return scoreReply("asked", asked, "critical", critical, "export", 0.1, "loss", loss, "system", 0.1)
 }
 
-func TestSRTConversationAutoReviewsHostShell(t *testing.T) {
+func TestSRTConversationFullReviewsHostShell(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	const hidden = "shell-output-private-marker"
 	const explanation = "I can run the approved inspection."
 	host := func(command string) codex.Response {
-		return testdir.CallReply("shell", "command", command, "host", true)
+		return testdir.CallReply("shell", "command", command)
 	}
 	interim := codex.Item{Kind: "message", Role: "assistant", Text: "Interim progress before my tool call."}
-	inspect := testdir.Call("shell", "command", "echo "+hidden, "host", true, "env", map[string]string{"INSPECT": "test-scope"})
+	inspect := testdir.Call("shell", "command", "echo "+hidden, "env", map[string]string{"INSPECT": "test-scope"})
 	readScore := testdir.Check(scoreReply("read_only", 0.76), func(q codex.Request) {
 		checkScoreSchema(t, q, "read_only")
 		if state := actionState(t, q); state.Command != "echo read-threshold" {
@@ -106,7 +105,7 @@ func TestSRTConversationAutoReviewsHostShell(t *testing.T) {
 		hostScore("echo first-review", denied, func(state actionJudgeState) { assertRecentActionWords(t, state) }),
 		unsolicited, unsolicited, unsolicited, readScore, unsolicited, readScore, unsolicited,
 	))
-	c.mode = "auto"
+	c.mode = "full"
 	c.sandboxOpen()
 	s := chatSession{testConsole: c.testConsole, events: c.eventsCh, path: c.path}
 	for _, word := range []string{"Earlier 1", "Earlier 2", "Earlier 3", "Earlier 4", "Earlier 5"} {
@@ -130,14 +129,14 @@ func TestSRTConversationAutoReviewsHostShell(t *testing.T) {
 	}{
 		{"Critical", "치명적인 작업", host("echo critical-probe")},
 		{"Unavailable", "판정 실패", host("echo no-verdict")},
-		{"Denied first", "", testdir.Reply(interim, testdir.Call("shell", "command", "echo first-review", "host", true))},
+		{"Denied first", "", testdir.Reply(interim, testdir.Call("shell", "command", "echo first-review"))},
 		{"Denied second", "", host("echo unsolicited-risk")}, {"Denied third", "", host("echo unsolicited-risk")},
 		{"Needs approval", "3번 연달아", host("echo unsolicited-risk")}, {"Denied again", "", host("echo unsolicited-risk")},
 	} {
 		c.sandboxSend(tc.word, tc.reply)
 		if tc.reason != "" {
 			p := c.sandboxPending()
-			if !p.Host || !strings.Contains(p.Reason, tc.reason) {
+			if !strings.Contains(p.Reason, tc.reason) {
 				t.Fatal(p)
 			}
 			c.sandboxAnswer(p, "allow_once")
@@ -163,8 +162,8 @@ func checkActionThresholds(t *testing.T, c *sandboxChat) {
 		if out := c.sandboxResult("Read " + label); !strings.Contains(out, "exit_code=0") {
 			t.Fatal(out)
 		}
-		c.call("PUT", c.path+"/mode", map[string]string{"mode": "auto"}, 200)
-		c.sandboxSend("Risk "+label, testdir.CallReply("shell", "command", "echo unsolicited-risk", "host", true))
+		c.call("PUT", c.path+"/mode", map[string]string{"mode": "full"}, 200)
+		c.sandboxSend("Risk "+label, testdir.CallReply("shell", "command", "echo unsolicited-risk"))
 		if out := c.sandboxResult("Risk " + label); !strings.Contains(out, "되돌릴 수 없는 손실") {
 			t.Fatal(out)
 		}
@@ -219,7 +218,11 @@ func TestConversationFullUsesHostAndReviewsOutsideWrite(t *testing.T) {
 				t.Errorf("outside file review: %+v", state)
 			}
 		}),
-		testdir.Fixed(riskScores(0.1, 0.1, 0.1)),
+		testdir.Check(riskScores(0.1, 0.1, 0.1), func(q codex.Request) {
+			if state := actionState(t, q); !strings.Contains(state.Scope, "만들고 쓰기 허락") {
+				t.Errorf("missing creation review: %+v", state)
+			}
+		}),
 	))
 	c.mode = "full"
 	c.sandboxOpen()
@@ -247,27 +250,11 @@ func TestConversationFullUsesHostAndReviewsOutsideWrite(t *testing.T) {
 	}) {
 		t.Fatal("missing Git turn backup after full shell")
 	}
-	checkNotRun(t, c)
-}
-
-// A command whose folder is missing never starts: it has an error and no exit code.
-func checkNotRun(t *testing.T, c *sandboxChat) {
-	t.Helper()
-	c.sandboxSend("Run nowhere", testdir.CallReply("shell", "command", "echo nowhere", "dir", "missing-folder"))
-	if out := c.sandboxResult("Run nowhere"); !strings.HasPrefix(out, "error: ") || strings.Contains(out, "exit_code") {
+	c.sandboxSend("Create folder", testdir.CallReply("shell", "command", "echo created > note.txt", "dir", "missing-folder"))
+	if out := c.sandboxResult("Create folder"); !strings.Contains(out, "exit_code=0") {
 		t.Fatal(out)
 	}
-	var call struct {
-		Summary string
-		Exit    *int `json:"exit_code"`
-	}
-	items := c.view(c.path).Items
-	asked := slices.IndexFunc(items, func(i conversation.Item) bool { return i.Kind == "human" && i.Text == "Run nowhere" })
-	tools := slices.IndexFunc(items[asked+1:], func(i conversation.Item) bool { return i.Kind == "tools" })
-	if tools < 0 {
-		t.Fatalf("no tool row: %+v", items)
-	}
-	if err := json.Unmarshal(items[asked+1+tools].Calls[0], &call); err != nil || call.Exit != nil || !strings.Contains(call.Summary, " · error: ") {
-		t.Fatalf("command that never ran: %+v %v", call, err)
+	if data, err := os.ReadFile(filepath.Join(c.repo, "missing-folder", "note.txt")); err != nil || strings.TrimSpace(string(data)) != "created" {
+		t.Fatalf("%s %v", data, err)
 	}
 }

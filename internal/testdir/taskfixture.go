@@ -63,8 +63,8 @@ func ToolOutput(q codex.Request, callID string) string {
 	return ""
 }
 
-func HostWorker(ctx context.Context, exe, dir string, _ sandbox.Policy, env sandbox.Env) (taskloop.Worker, error) {
-	return sandbox.StartHost(ctx, exe, dir, env.State)
+func HostWorker(ctx context.Context, exe, dir string, policy sandbox.Policy, env sandbox.Env) (taskloop.Worker, error) {
+	return sandbox.StartHost(ctx, exe, dir, env.State, policy.Stall)
 }
 
 func CallReply(name string, fields ...any) codex.Response {

@@ -25,7 +25,7 @@ import (
 )
 
 func (a *consoleAPI) openConversations(ctx context.Context) error {
-	opts := conversation.Options{Home: a.home, Profile: a.profile, Store: a.db, Worker: filepath.Join(filepath.Dir(a.executable), workerName), Delta: a.publishDelta, JobsChanged: a.publishJobs, TerminalsChanged: a.publishTerminals,
+	opts := conversation.Options{Home: a.home, Profile: a.profile, Store: a.db, Worker: filepath.Join(filepath.Dir(a.executable), workerName), Delta: a.publishDelta, JobsChanged: a.publishJobs, TerminalsChanged: a.publishTerminals, CleanupChanged: a.settingsChanged,
 		RunTask: a.startDetached,
 		StopTask: func(id, reason string) error {
 			return a.signalStop(id, store.StopRequest{By: "conversation", Where: "대화 도우미", Why: reason})
@@ -242,8 +242,9 @@ func (a *consoleAPI) conversationAgents(r *http.Request) (any, error) {
 	}
 	return struct {
 		store.ConversationAgents
+		Run        string             `json:"run"`
 		Background []conversation.Job `json:"background"`
-	}{agents, a.conversations.Background(id)}, nil
+	}{agents, a.conversations.TerminalRun(), a.conversations.Background(id)}, nil
 }
 func (a *consoleAPI) restoreTurn(r *http.Request) (any, error) {
 	seq, err := strconv.Atoi(r.PathValue("seq"))

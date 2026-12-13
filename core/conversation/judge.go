@@ -16,7 +16,7 @@ import (
 const judgeDenialLimit = 3
 
 func (l *live) reviewDecision(ctx context.Context, p Pending, d permission.Decision, mode string) (permission.Decision, error) {
-	if d.Effect != "judge" && d.Effect != "read_only" {
+	if d.Effect != "judge" {
 		return d, nil
 	}
 	effect, reason := l.judgeAction(ctx, p, d)
@@ -45,7 +45,7 @@ func (l *live) reviewDecision(ctx context.Context, p Pending, d permission.Decis
 func (l *live) judgeAction(ctx context.Context, p Pending, d permission.Decision) (string, string) {
 	action := judge.Action{Tool: p.Tool, Dir: cmp.Or(p.Dir, l.c.Repo)}
 	if p.Action == "shell" {
-		action.Command, action.Env = p.Target, p.Env
+		action.Command, action.Env, action.Scope = p.Target, p.Env, p.Scope
 	}
 	checker := l.actionJudge(true)
 	if d.Effect == "read_only" {

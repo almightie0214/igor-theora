@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // ShellName is the interpreter used for worker commands.
@@ -40,11 +41,23 @@ func childVariables(vars map[string]string) (map[string]string, error) {
 // srt on Linux starts its children as this user. Do not pass the host
 // environment (in particular provider tokens) into the namespace.
 func launcherEnv() []string {
-	env := []string{"NODE_USE_ENV_PROXY=1"}
+	env := []string{}
 	for _, k := range []string{"HOME", "PATH", "LANG", "LC_ALL", "LD_LIBRARY_PATH", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"} {
 		if value, ok := os.LookupEnv(k); ok {
 			env = append(env, k+"="+value)
 		}
 	}
 	return env
+}
+
+func stateParentID(f *os.File) (string, error) {
+	info, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	stat := info.Sys().(*syscall.Stat_t)
+	if int(stat.Uid) != os.Getuid() || info.Mode().Perm()&0077 != 0 {
+		return "", os.ErrPermission
+	}
+	return fmt.Sprintf("%d:%d", stat.Dev, stat.Ino), nil
 }

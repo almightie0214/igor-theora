@@ -17,7 +17,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// A process that cannot start srt-win (even if srt.cmd is on PATH) cannot
+// A process that cannot start srt-win (even if theora-srt.cmd is on PATH) cannot
 // create grants. Cache only the probe error, so later status failures surface.
 var srtAvailability = sync.OnceValue(func() error {
 	_, err := srtStatus()
@@ -67,12 +67,12 @@ func SRT(t *testing.T) {
 
 // srtStatus reads the real sandbox status and includes its diagnostic on failure.
 func srtStatus() ([]byte, error) {
-	shim, err := exec.LookPath("srt.cmd")
+	shim, err := exec.LookPath("theora-srt.cmd")
 	if err != nil {
 		return nil, err
 	}
 	arch := map[string]string{"amd64": "x64", "arm64": "arm64"}[runtime.GOARCH]
-	exe := filepath.Join(filepath.Dir(shim), "node_modules", "@anthropic-ai", "sandbox-runtime", "vendor", "srt-win", arch, "srt-win.exe")
+	exe := filepath.Join(filepath.Dir(shim), "node_modules", "@almightie0214", "sandbox-runtime", "vendor", "srt-win", arch, "srt-win.exe")
 	cmd := exec.Command(exe, "status")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -84,7 +84,7 @@ func srtStatus() ([]byte, error) {
 }
 
 // Check all of this test's directories in one status snapshot, including deleted roots.
-func checkGrants(t *testing.T, dirs []string) {
+func CheckGrants(t *testing.T, dirs []string) {
 	t.Helper()
 	if srtAvailability() != nil {
 		return
@@ -115,7 +115,7 @@ func checkGrants(t *testing.T, dirs []string) {
 		}
 	}
 	if len(roots) > 0 {
-		if err := sandbox.Forget(context.Background(), roots...); err != nil {
+		if err := sandbox.Forget(context.Background(), sandbox.DefaultStall, roots...); err != nil {
 			t.Errorf("remove srt write grants %q: %v", roots, err)
 		}
 	}

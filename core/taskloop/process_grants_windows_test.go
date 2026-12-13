@@ -18,7 +18,7 @@ func processGrantFailureCase(t *testing.T) {
 		testdir.SRT(t)
 		f.opts.StartWorker = nil
 		t.Cleanup(func() {
-			if err := sandbox.ForgetUnder(context.Background(), f.opts.Home); err != nil {
+			if err := sandbox.ForgetUnder(context.Background(), sandbox.DefaultStall, f.opts.Home); err != nil {
 				t.Error(err)
 			}
 		})
@@ -27,7 +27,7 @@ func processGrantFailureCase(t *testing.T) {
 		bin := testdir.New(t)
 		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 		hooks := testdir.New(t)
-		shim := strings.ReplaceAll(filepath.ToSlash(filepath.Join(bin, "srt.cmd")), "'", "'\\''")
+		shim := strings.ReplaceAll(filepath.ToSlash(filepath.Join(bin, "theora-srt.cmd")), "'", "'\\''")
 		hook := "#!/bin/sh\nif test \"$1\" = committed && grep -q ' refs/heads/main$'; then : > '" + shim + "'; fi\n"
 		if err := os.WriteFile(filepath.Join(hooks, "reference-transaction"), []byte(hook), 0700); err != nil {
 			t.Fatal(err)

@@ -62,9 +62,8 @@ func TestSRTSandboxConversationShell(t *testing.T) {
 	before := gitNames(t, c.repo)
 	c.sandboxOpen()
 	checkShellReadHook(t, c, readFiles, readSecret)
-	for i, mode := range []string{"auto", "edit"} {
-		c.call("PUT", c.path+"/mode", map[string]string{"mode": mode}, 200)
-		word := []string{"first", "second"}[i]
+	c.call("PUT", c.path+"/mode", map[string]string{"mode": "auto"}, 200)
+	for _, word := range []string{"first", "second"} {
 		c.sandboxSend("Run "+word, testdir.CallReply("shell", "command", command, "env", map[string]string{"EXAMPLE": word}))
 		if out := c.sandboxResult("Run " + word); !strings.Contains(out, "("+word+")") || !strings.Contains(out, "exit_code=0") {
 			t.Fatal(out)
@@ -78,7 +77,7 @@ func TestSRTSandboxConversationShell(t *testing.T) {
 	}
 	c.sandboxSend("Write", testdir.CallReply("shell", "command", writeCommand))
 	p := c.sandboxPending()
-	if p.Host || !strings.Contains(p.Reason, "읽기 전용으로 판정되지 않음") {
+	if !strings.Contains(p.Reason, "읽기 전용으로 판정되지 않음") {
 		t.Fatal(p)
 	}
 	c.sandboxAnswer(p, "deny")
@@ -176,28 +175,28 @@ func checkShellReadHook(t *testing.T, c *sandboxChat, readFiles, readSecret stri
 	}
 }
 
-// Behavior F12: edit mode asks once for host execution, memory edits and outside writes.
-func TestSRTHostAndOutsideWrite(t *testing.T) {
-	testdir.SRT(t)
-	marker := filepath.Join(testdir.New(t), "outside.txt")
+// Behavior F12: default mode asks once for shell scope, memory edits and outside writes.
+func TestShellAndOutsideWrite(t *testing.T) {
+	t.Parallel()
+	marker := filepath.Join(projectRepo(t), "outside.txt")
 	c := sandboxConsole(t)
 	memo := filepath.Join(c.home, "memory", "user.md")
 	testdir.Write(t, memo, "before")
 	outside := func() codex.Response { return testdir.CallReply("write", "path", marker, "content", "outside") }
-	c.mode = "edit"
+	c.mode = "default"
 	c.sandboxOpen()
 	for _, turn := range []struct {
 		word  string
 		reply codex.Response
 	}{
-		{"Host command", testdir.CallReply("shell", "command", "echo host > outside.txt", "host", true, "dir", filepath.Dir(marker), "env", map[string]string{"EXAMPLE": "ok"})},
+		{"Outside command", testdir.CallReply("shell", "command", "echo host > outside.txt", "dir", filepath.Dir(marker), "env", map[string]string{"EXAMPLE": "ok"})},
 		{"Write outside", outside()},
 		{"Edit memory", testdir.CallReply("edit", "path", memo, "old", "before", "new", "after")},
 	} {
 		word := turn.word
 		c.sandboxSend(word, turn.reply)
 		p := c.sandboxPending()
-		if word == "Host command" && (!p.Host || p.Env["EXAMPLE"] != "ok" || p.Dir != filepath.Dir(marker) || !strings.Contains(p.Reason, "샌드박스 밖")) {
+		if word == "Outside command" && (p.Env["EXAMPLE"] != "ok" || p.Dir != filepath.Dir(marker) || !strings.Contains(strings.ToLower(p.Scope), strings.ToLower(filepath.Dir(marker)))) {
 			t.Fatal(p)
 		}
 		target := map[string]string{"effect": "allow", "action": p.Action, "target": p.Target}

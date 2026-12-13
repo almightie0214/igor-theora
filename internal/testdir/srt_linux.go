@@ -11,12 +11,12 @@ import (
 )
 
 // Linux srt keeps no persistent write grants.
-func checkGrants(*testing.T, []string) {}
+func CheckGrants(*testing.T, []string) {}
 
 // SRT serializes callers sharing the same test directory base.
 func SRT(t *testing.T) {
 	t.Helper()
-	if _, err := exec.LookPath("srt"); err != nil {
+	if _, err := exec.LookPath("theora-srt"); err != nil {
 		t.Fatalf("이 환경에서는 srt를 띄울 수 없다(srt 샌드박스 안 등): %v", err)
 	}
 	// The worker request channel needs a Unix stream socket before srt starts.

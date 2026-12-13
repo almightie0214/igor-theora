@@ -3,6 +3,7 @@ package sandbox
 import (
 	"encoding/binary"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -62,3 +63,27 @@ func shellCommand(line string) (*exec.Cmd, error) {
 func envKey(key string) string { return strings.ToUpper(key) }
 
 var hostEnv = map[string]string{"NODEFAULTCURRENTDIRECTORYINEXEPATH": "1"}
+
+func stateParentID(f *os.File) (string, error) {
+	handle := windows.Handle(f.Fd())
+	sd, err := windows.GetSecurityInfo(handle, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		return "", err
+	}
+	owner, _, err := sd.Owner()
+	if err != nil {
+		return "", err
+	}
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return "", err
+	}
+	if !owner.Equals(user.User.Sid) {
+		return "", fmt.Errorf("폴더 소유자와 실행 계정이 다름 (소유자 %s · 실행 계정 %s): %w", owner, user.User.Sid, os.ErrPermission)
+	}
+	var id windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(handle, &id); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%d:%d", id.VolumeSerialNumber, uint64(id.FileIndexHigh)<<32|uint64(id.FileIndexLow)), nil
+}

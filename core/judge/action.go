@@ -15,6 +15,7 @@ type Word struct {
 }
 
 type Action struct {
+	Scope        string            `json:"scope,omitempty"`
 	Tool         string            `json:"tool"`
 	Dir          string            `json:"dir"`
 	Command      string            `json:"command,omitempty"`

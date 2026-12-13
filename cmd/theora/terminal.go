@@ -17,6 +17,21 @@ import (
 // background commands' output as read-only tabs. A console token is the PC's shell.
 func (a *consoleAPI) terminalRoutes(mux *http.ServeMux) {
 	for route, fn := range map[string]endpoint{
+		// A stop names a unique in-memory job, not any archived files.
+		// Do not keep the item locked while waiting for the process to exit.
+		"POST /api/conversations/{id}/background/{n}/stop": func(r *http.Request) (any, error) {
+			if err := a.checkLive(r); err != nil {
+				return nil, err
+			}
+			n, err := strconv.ParseUint(r.PathValue("n"), 10, 64)
+			if err != nil {
+				return nil, &apiError{400, "명령 번호가 숫자가 아님"}
+			}
+			if run := r.URL.Query().Get("run"); run != "" && run != a.conversations.TerminalRun() {
+				return nil, &apiError{409, "콘솔이 다시 시작됨"}
+			}
+			return okResult(a.conversations.StopBackground(r.PathValue("id"), n))
+		},
 		"GET /api/conversations/{id}/terminals": a.look(func(r *http.Request) (any, error) {
 			id := r.PathValue("id")
 			return map[string]any{"tabs": a.conversations.Terminals(id), "background": a.conversations.Background(id), "run": a.conversations.TerminalRun()}, nil

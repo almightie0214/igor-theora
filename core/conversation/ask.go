@@ -10,7 +10,7 @@ import (
 )
 
 type Pending struct {
-	Host         bool               `json:"host,omitzero"`
+	Scope        string             `json:"scope,omitempty"`
 	Kind         string             `json:"kind"`
 	Questions    []Question         `json:"questions,omitempty"`
 	ID           string             `json:"id"`

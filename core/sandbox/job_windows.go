@@ -1,9 +1,9 @@
 package sandbox
 
 import (
-	"os"
+	"errors"
+	"fmt"
 	"os/exec"
-
 	"time"
 	"unsafe"
 
@@ -11,17 +11,18 @@ import (
 )
 
 // Job membership is installed by CreateProcess, even if the launcher dies during startup.
-func startJob(cmd *exec.Cmd) (*runningJob, error) {
+func startPlatformJob(cmd *exec.Cmd) (*runningJob, error) {
 	job, err := killingJob()
 	if err != nil {
 		return nil, err
 	}
-	wait, err := launchInJob(cmd, job)
+	var pid int
+	wait, err := launchInJob(cmd, job, &pid)
 	if err != nil {
 		windows.CloseHandle(job)
 		return nil, err
 	}
-	return &runningJob{processGroup(job), wait}, nil
+	return &runningJob{processGroup: processGroup(job), wait: wait, pid: pid}, nil
 }
 
 // killingJob is a job whose processes all end when its last handle closes, also when this process dies.
@@ -48,12 +49,58 @@ type accounting struct {
 func (job processGroup) sample(output uint64) (progress, error) {
 	var a accounting
 	err := windows.QueryInformationJobObject(windows.Handle(job), windows.JobObjectBasicAndIoAccountingInformation, uintptr(unsafe.Pointer(&a)), uint32(unsafe.Sizeof(a)), nil)
-	return progress{a.io.ReadTransferCount + a.io.WriteTransferCount, output}, err
+	// Security descriptor writes count as other I/O in Windows jobs.
+	return progress{io: a.io.ReadTransferCount + a.io.WriteTransferCount, output: output,
+		otherOps: a.io.OtherOperationCount, otherBytes: a.io.OtherTransferCount}, err
 }
 
 type processGroup windows.Handle
 
 func (job processGroup) close() error { return windows.CloseHandle(windows.Handle(job)) }
-func (job processGroup) kill() error  { return windows.TerminateJobObject(windows.Handle(job), 1) }
 
-func (g processGroup) stopWorker(_ *os.File, _ <-chan struct{}, _ time.Duration) { g.kill() }
+// Shell jobs do not allow breakaway. Wait for job membership to reach
+// zero without using transfer activity as a reason to delay a stop.
+func (j *runningJob) stop() (string, error) {
+	return "", j.kill(0)
+}
+
+func (job processGroup) kill(limit time.Duration) error {
+	h := windows.Handle(job)
+	if err := windows.TerminateJobObject(h, 1); err != nil {
+		return err
+	}
+	// TerminateJobObject initiates termination. Wait until descendants have also exited.
+	var list struct {
+		assigned, count uint32
+		ids             [256]uintptr
+	}
+	a := activity{since: time.Now(), limit: limit}
+	tick := time.NewTicker(20 * time.Millisecond)
+	defer tick.Stop()
+	var remaining uint32
+	for {
+		err := windows.QueryInformationJobObject(h, windows.JobObjectBasicProcessIdList, uintptr(unsafe.Pointer(&list)), uint32(unsafe.Sizeof(list)), nil)
+		if err != nil && !errors.Is(err, windows.ERROR_MORE_DATA) {
+			return err
+		}
+		if list.assigned == 0 {
+			return nil
+		}
+		if limit == 0 {
+			<-tick.C
+			continue
+		}
+		if list.assigned != remaining {
+			remaining = list.assigned
+			a.since = time.Now()
+		}
+		stalled, err := a.stalled(job, 0)
+		if err != nil {
+			return err
+		}
+		if stalled {
+			return fmt.Errorf("작업 개체를 끝낸 뒤 프로세스가 남음 (PID %v)", list.ids[:min(list.count, uint32(len(list.ids)))])
+		}
+		<-tick.C
+	}
+}

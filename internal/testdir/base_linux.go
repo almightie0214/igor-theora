@@ -18,6 +18,8 @@ func readOnlyFilesystem(err error) bool { return errors.Is(err, unix.EROFS) }
 // long-lived children give each a parent-death signal (cmd/theora childCLI).
 func endChildrenWithProcess() error { return nil }
 
+func createProfile(path string) error { return os.Mkdir(path, 0700) }
+
 // profileTemp returns the user's temporary directory on Linux.
 func profileTemp() (string, error) { return os.TempDir(), nil }
 

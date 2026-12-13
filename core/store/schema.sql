@@ -17,6 +17,11 @@ CREATE TABLE IF NOT EXISTS item_sequences (
     last_number INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS sandbox_settings (
+    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+    idle_seconds INTEGER NOT NULL CHECK(idle_seconds>0)
+);
+
 CREATE TABLE IF NOT EXISTS archive_settings (
     singleton INTEGER PRIMARY KEY CHECK(singleton=1),
     days INTEGER NOT NULL CHECK(days>0)
@@ -52,7 +57,7 @@ CREATE TABLE IF NOT EXISTS conversations (
     created_at TEXT NOT NULL,
     active_at TEXT NOT NULL,
     seen_at TEXT NOT NULL,
-    mode TEXT NOT NULL CHECK(mode IN ('default','edit','auto','full')),
+    mode TEXT NOT NULL CHECK(mode IN ('default','auto','full')),
     model TEXT NOT NULL CHECK(json_valid(model)),
     dir TEXT NOT NULL,
     registered_through INTEGER NOT NULL DEFAULT 0,

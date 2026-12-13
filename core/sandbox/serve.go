@@ -127,7 +127,7 @@ func (s *server) dispatch(ctx context.Context, req request) error {
 				s.respond(res, err)
 			} else {
 				// The client's owner learns how the command ended.
-				s.respond(response{Finished: req.ID, Result: Result{Exit: p.exit, Stopped: p.stopped}}, nil)
+				s.respond(response{Finished: req.ID, Result: Result{Exit: p.exit, Stopped: p.stopped, Note: p.note}}, nil)
 			}
 		})
 		if req.Op == "run" {
@@ -154,8 +154,10 @@ func (s *server) dispatch(ctx context.Context, req request) error {
 		}
 		if req.Op != "output" {
 			p.cancel()
-			<-p.done
-			return s.respond(res, p.err)
+			// The request loop must keep serving output, new commands and other
+			// cancellations while the process tree is winding down.
+			s.wg.Go(func() { <-p.done; s.respond(res, p.err) })
+			return nil
 		}
 		out, err := p.output()
 		if out.Done {
@@ -191,6 +193,8 @@ func fileRequest(req request, res *response) error {
 		var err error
 		res.Data, err = readFile(req.Path, req.Limit)
 		return err
+	case "mkdir":
+		return os.MkdirAll(req.Path, 0755)
 	case "write":
 		return writeWorkerFile(req.Path, req.Data)
 	case "edit":

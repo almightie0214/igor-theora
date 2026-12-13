@@ -161,7 +161,7 @@ func removeOwner(root, other string, entries []os.DirEntry) error {
 		}
 	}
 	// A machine without srt holds no grants.
-	if err := sandbox.ForgetUnder(context.Background(), dirs...); !errors.Is(err, exec.ErrNotFound) {
+	if err := sandbox.ForgetUnder(context.Background(), sandbox.DefaultStall, dirs...); !errors.Is(err, exec.ErrNotFound) {
 		errs = append(errs, err)
 	}
 	// Windows removes a file only once nobody holds it open.
@@ -201,7 +201,7 @@ func cleanupDirs(t *testing.T) {
 	delete(testDirs, t)
 	dirsMu.Unlock()
 
-	checkGrants(t, dirs)
+	CheckGrants(t, dirs)
 	for _, dir := range slices.Backward(dirs) {
 		if err := fileio.RemoveAll(dir); err != nil {
 			t.Error(err)
@@ -212,15 +212,19 @@ func cleanupDirs(t *testing.T) {
 // Home creates independent application and profile roots with private storage for fixture credentials.
 func Home(t *testing.T) (home, profile string) {
 	t.Helper()
-	home, profile = New(t), New(t)
+	home, profile = New(t), filepath.Join(New(t), "profile")
+	if err := createProfile(profile); err != nil {
+		t.Fatal(err)
+	}
 	// Wait before checking grants and removing this test's directories.
 	t.Cleanup(func() { waitHomeProcesses(t, home) })
 	if _, err := taskloop.PrepareHome(home); err != nil {
 		t.Fatal(err)
 	}
-	private := filepath.Join(profile, ".theora")
-	for _, dir := range []string{private, filepath.Join(private, "secrets")} {
-		if err := fileio.EnsurePrivateDirectory(dir); err != nil {
+	// The sandbox must be able to reach granted programs below the profile.
+	// Only the credential trees need private permissions before any files exist.
+	for _, name := range []string{".theora", ".theora/secrets", ".codex", ".claude"} {
+		if err := fileio.EnsurePrivateDirectory(filepath.Join(profile, name)); err != nil {
 			t.Fatal(err)
 		}
 	}
