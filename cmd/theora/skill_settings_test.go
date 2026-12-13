@@ -204,6 +204,27 @@ func (c *testConsole) importExternal() {
 	}
 }
 
+func checkStartHookFailures(t *testing.T, repo string, items []conversation.Item) {
+	t.Helper()
+	if _, err := os.Stat(filepath.Join(repo, "hook-must-not-write.txt")); !os.IsNotExist(err) {
+		t.Fatalf("start hook wrote project: %v", err)
+	}
+	var notices []string
+	for _, it := range items {
+		if it.Kind == "notice" {
+			notices = append(notices, it.Text)
+		}
+	}
+	for _, prefix := range []string{
+		"플러그인 guard 시작 훅 실패 (echo blocked > hook-must-not-write.txt)",
+		"플러그인 guard 시작 훅 실패 (echo broken >&2; exit 3): exit 3 broken",
+	} {
+		if !slices.ContainsFunc(notices, func(line string) bool { return strings.HasPrefix(line, prefix) }) {
+			t.Fatalf("missing %q, conversation notices: %q", prefix, notices)
+		}
+	}
+}
+
 // Behavior: the skill settings install skills and plugins from a folder, a Git address and the other
 // agent tools on this computer, turn plugins on and off and remove them; a new conversation lists
 // the installed skills and the assistant reads one from the path it was given.
@@ -237,19 +258,7 @@ func TestSRTConsoleSkillSettings(t *testing.T) {
 	repo := projectRepo(t)
 	s.path = c.createConversationWithMode(repo, "Fill the form", "full")
 	v := s.chatFinish("Fill the form")
-	if _, err := os.Stat(filepath.Join(repo, "hook-must-not-write.txt")); !os.IsNotExist(err) {
-		t.Fatalf("start hook wrote project: %v", err)
-	}
-	if !slices.ContainsFunc(v.Items, func(i conversation.Item) bool {
-		return i.Kind == "notice" && strings.Contains(i.Text, "시작 훅 실패 (echo blocked > hook-must-not-write.txt)")
-	}) {
-		t.Fatal("no hook write denial")
-	}
-	if !slices.ContainsFunc(v.Items, func(i conversation.Item) bool {
-		return i.Kind == "notice" && strings.HasPrefix(i.Text, "플러그인 guard 시작 훅 실패 (echo broken >&2; exit 3): exit 3 broken")
-	}) {
-		t.Fatalf("failed start hook not shown: %+v", v.Items)
-	}
+	checkStartHookFailures(t, repo, v.Items)
 	c.sendMessage(s.path, "Merge them too")
 	s.chatFinish("Merge them too")
 

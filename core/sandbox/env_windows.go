@@ -79,7 +79,7 @@ func stateParentID(f *os.File) (string, error) {
 		return "", err
 	}
 	if !owner.Equals(user.User.Sid) {
-		return "", os.ErrPermission
+		return "", fmt.Errorf("폴더 소유자와 실행 계정이 다름 (소유자 %s · 실행 계정 %s): %w", owner, user.User.Sid, os.ErrPermission)
 	}
 	var id windows.ByHandleFileInformation
 	if err := windows.GetFileInformationByHandle(handle, &id); err != nil {

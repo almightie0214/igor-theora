@@ -212,14 +212,16 @@ func cleanupDirs(t *testing.T) {
 // Home creates independent application and profile roots with private storage for fixture credentials.
 func Home(t *testing.T) (home, profile string) {
 	t.Helper()
-	home, profile = New(t), New(t)
+	// A checkout can grant read access to every local user. Give the
+	// simulated profile its own private root before tools populate it.
+	home, profile = New(t), filepath.Join(New(t), "profile")
 	// Wait before checking grants and removing this test's directories.
 	t.Cleanup(func() { waitHomeProcesses(t, home) })
 	if _, err := taskloop.PrepareHome(home); err != nil {
 		t.Fatal(err)
 	}
 	private := filepath.Join(profile, ".theora")
-	for _, dir := range []string{private, filepath.Join(private, "secrets")} {
+	for _, dir := range []string{profile, private, filepath.Join(private, "secrets")} {
 		if err := fileio.EnsurePrivateDirectory(dir); err != nil {
 			t.Fatal(err)
 		}

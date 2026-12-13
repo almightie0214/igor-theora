@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -53,8 +54,12 @@ func TestSRTCancelSandboxStartup(t *testing.T) {
 			if action == "switch" && notice != "" {
 				t.Fatal(notice)
 			}
-			if action == "stall" && (!strings.Contains(notice, "진전 없음") || !strings.Contains(notice, c.repo) || !strings.Contains(notice, "theora-srt")) {
-				t.Fatalf("%q: %s", notice, got)
+			if action == "stall" {
+				// The launcher uses the registered project path, folded on Windows.
+				want := "theora-srt · 작업 폴더 " + fileio.NormalizedPath(c.repo) + " · 상태 "
+				if !strings.Contains(notice, want) || !strings.Contains(notice, "1.5s 동안 출력·입출력 진전 없음") {
+					t.Fatalf("expected stall for %q after input stopped, notice %q, result %s", want, notice, got)
+				}
 			}
 		})
 	}

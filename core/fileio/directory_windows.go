@@ -1,6 +1,7 @@
 package fileio
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"unsafe"
@@ -8,16 +9,22 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// createPrivateDirectory installs a protected DACL before the directory becomes visible.
-func createPrivateDirectory(dir string) error {
+// Protect new directories from inherited grants. Pin the owner to the
+// user even if the token's default owner is a group.
+func privateDirectorySecurity() (*windows.SECURITY_DESCRIPTOR, error) {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
-		return &os.PathError{Op: "directory owner", Path: dir, Err: err}
+		return nil, err
 	}
-	dacl := "D:P(A;OICI;FA;;;" + user.User.Sid.String() + ")(A;OICI;FA;;;SY)"
-	sd, err := windows.SecurityDescriptorFromString(dacl)
+	sid := user.User.Sid.String()
+	return windows.SecurityDescriptorFromString("O:" + sid + "D:P(A;OICI;FA;;;" + sid + ")(A;OICI;FA;;;SY)")
+}
+
+// createPrivateDirectory installs a protected DACL before the directory becomes visible.
+func createPrivateDirectory(dir string) error {
+	sd, err := privateDirectorySecurity()
 	if err != nil {
-		return &os.PathError{Op: "directory DACL", Path: dir, Err: err}
+		return &os.PathError{Op: "directory security", Path: dir, Err: err}
 	}
 	sa := windows.SecurityAttributes{SecurityDescriptor: sd}
 	sa.Length = uint32(unsafe.Sizeof(sa))
@@ -29,6 +36,45 @@ func createPrivateDirectory(dir string) error {
 		return &os.PathError{Op: "create directory", Path: dir, Err: err}
 	}
 	return nil
+}
+
+// CreatePrivateDirectoryAt creates one child exclusively under an open
+// root. Like os.Root.Mkdir, use FILE_CREATE relative to the directory
+// handle, but supply the security descriptor at creation time.
+func CreatePrivateDirectoryAt(parent *os.Root, name string) error {
+	if !filepath.IsLocal(name) || name == "." || filepath.Base(name) != name {
+		return os.ErrInvalid
+	}
+	dir, err := parent.Open(".")
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	child, err := windows.NewNTUnicodeString(name)
+	if err != nil {
+		return err
+	}
+	sd, err := privateDirectorySecurity()
+	if err != nil {
+		return err
+	}
+	attrs := windows.OBJECT_ATTRIBUTES{
+		RootDirectory: windows.Handle(dir.Fd()), ObjectName: child,
+		Attributes: windows.OBJ_CASE_INSENSITIVE, SecurityDescriptor: sd,
+	}
+	attrs.Length = uint32(unsafe.Sizeof(attrs))
+	var handle windows.Handle
+	var status windows.IO_STATUS_BLOCK
+	err = windows.NtCreateFile(&handle, windows.FILE_GENERIC_READ, &attrs, &status, nil,
+		windows.FILE_ATTRIBUTE_NORMAL, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		windows.FILE_CREATE, windows.FILE_DIRECTORY_FILE, 0, 0)
+	if err != nil {
+		if code, ok := errors.AsType[windows.NTStatus](err); ok {
+			err = code.Errno()
+		}
+		return &os.PathError{Op: "create private directory", Path: filepath.Join(parent.Name(), name), Err: err}
+	}
+	return windows.CloseHandle(handle)
 }
 
 // Git for Windows traverses mount points but records symbolic links as links.

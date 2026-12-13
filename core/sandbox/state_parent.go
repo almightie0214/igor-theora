@@ -42,7 +42,7 @@ func openStateParent(parent, record string, create bool) (*os.Root, error) {
 	_, err = base.Lstat(name)
 	missing := create && errors.Is(err, os.ErrNotExist)
 	if missing {
-		if err = base.Mkdir(name, 0700); errors.Is(err, os.ErrExist) {
+		if err = fileio.CreatePrivateDirectoryAt(base, name); errors.Is(err, os.ErrExist) {
 			// Only another console's new, protected record may authorize
 			// this directory. Never register the winner of a lost race.
 			latest, readErr := fileio.ReadFile(record)
