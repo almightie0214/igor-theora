@@ -98,7 +98,6 @@ func TestSRTProcessDetachedTask(t *testing.T) {
 	if data, err := os.ReadFile(ran); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("Theora's Git ran the submodule's fsmonitor: %q: %v", data, err)
 	}
-	checkArchivedTaskLink(t, next, path, view.Tasks[0].ID)
 
 	runAgain := func() string {
 		t.Helper()
@@ -120,6 +119,8 @@ func TestSRTProcessDetachedTask(t *testing.T) {
 			t.Errorf("expected one %q stage:\n%s", line, out)
 		}
 	}
+	// Last: the proof that a definition passed is among the Task's own rows, which archiving packs away.
+	checkArchivedTaskLink(t, next, path, view.Tasks[0].ID)
 }
 
 // Archived, a Task stays with the conversation that registered it: its list entry keeps
@@ -127,13 +128,15 @@ func TestSRTProcessDetachedTask(t *testing.T) {
 func checkArchivedTaskLink(t *testing.T, c *testConsole, path, task string) {
 	t.Helper()
 	c.call("POST", "/api/tasks/"+task+"/archive", nil, 200)
-	var listed []struct {
+	type row struct {
 		ID       string
 		Origin   string `json:"origin_conversation"`
 		Archived bool
 	}
+	var listed []row
 	c.get("/api/tasks", &listed)
-	if len(listed) != 1 || listed[0].ID != task || !listed[0].Archived || listed[0].Origin != filepath.Base(path) {
+	i := slices.IndexFunc(listed, func(r row) bool { return r.ID == task })
+	if i < 0 || !listed[i].Archived || listed[i].Origin != filepath.Base(path) {
 		t.Fatalf("archived Task in the list: %+v, want conversation %s", listed, filepath.Base(path))
 	}
 	var chat struct {
