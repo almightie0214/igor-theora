@@ -15,7 +15,7 @@ interface Props {
   navigate: (path: string) => void; collapse: () => void; find: () => void
 }
 
-const sectionIcons: Record<Section, Parameters<typeof Icon>[0]['name']> = {accounts:'user', models:'cube', permissions:'shield', mcp:'plug', usage:'chart', general:'sliders'}
+const sectionIcons: Record<Section, Parameters<typeof Icon>[0]['name']> = {accounts:'user', models:'cube', permissions:'shield', mcp:'plug', skills:'book', usage:'chart', general:'sliders'}
 
 /** The footer: each account's lowest remaining share; it opens, in place, the quota bars and the settings sections. */
 function QuotaMenu({accounts, providers, navigate}: {accounts: Account[]; providers: AccountProvider[]; navigate: (path: string) => void}) {

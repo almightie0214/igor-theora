@@ -36,6 +36,7 @@ import { Usage } from './Usage'
 import { GeneralSettings } from './GeneralSettings'
 import { SettingsModal } from './Settings'
 import { McpSettings } from './McpSettings'
+import { SkillSettings } from './SkillSettings'
 import { Inbox } from './Inbox'
 import { TokenUsage } from './TokenUsage'
 import type { Detail } from './detail'
@@ -467,6 +468,7 @@ function App() {
           settingsPage === 'usage' ? <Usage project={project} version={version+listVersion} providers={accounts?.data?.providers || []} accounts={accounts?.data?.accounts || []}/> :
           settingsPage === 'permissions' ? <PermissionSettings projects={projects?.data || []}/> :
           settingsPage === 'mcp' ? <McpSettings version={settingsVersion}/> :
+          settingsPage === 'skills' ? <SkillSettings version={settingsVersion}/> :
           <GeneralSettings mode={mode} setMode={value => {setMode(value); savePreference('theora.theme',value)}} version={resetVersion+archiveVersion} refresh={refreshArchives}/>}
       </SettingsModal>}
       {finding && <Suspense fallback={null}><Find conversations={convList} tasks={scoped} current={route.id} close={() => setFinding(false)} navigate={navigate}/></Suspense>}

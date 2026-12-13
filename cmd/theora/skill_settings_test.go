@@ -1,0 +1,206 @@
+package main_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/internal/testdir"
+)
+
+type skillList struct {
+	Skills []struct {
+		Name, Description, Path, Error string
+	}
+	Plugins []struct {
+		Name, Description, Error string
+		On                       bool
+		Skills                   []struct{ Name string }
+		Unused                   []string
+	}
+}
+
+func (c *testConsole) skillList() skillList {
+	c.t.Helper()
+	var list skillList
+	c.get("/api/skills", &list)
+	return list
+}
+
+// summary is what the settings page shows: each skill with its problem, each plugin with its state and skills.
+func (l skillList) summary() string {
+	var rows []string
+	for _, s := range l.Skills {
+		rows = append(rows, strings.TrimSpace(s.Name+" "+s.Error))
+	}
+	for _, p := range l.Plugins {
+		var skills []string
+		for _, s := range p.Skills {
+			skills = append(skills, s.Name)
+		}
+		rows = append(rows, fmt.Sprintf("%s on=%v %v unused=%v", p.Name, p.On, skills, p.Unused))
+	}
+	return strings.Join(rows, "; ")
+}
+
+func writeSkill(t *testing.T, dir, front, body string) {
+	t.Helper()
+	testdir.Write(t, filepath.Join(dir, "SKILL.md"), "---\n"+front+"\n---\n"+body+"\n")
+}
+
+type skillSources struct{ pdf, broken, kit, repo string }
+
+// makeSkillSources writes a skill with a link, a skill without a description, a plugin with hooks,
+// a Git repository of skills, and what Claude Code and Codex installed in the profile.
+func makeSkillSources(t *testing.T, profile string) skillSources {
+	t.Helper()
+	src := testdir.New(t)
+	s := skillSources{pdf: filepath.Join(src, "pdf-tools"), broken: filepath.Join(src, "broken"), kit: filepath.Join(src, "kit"), repo: filepath.Join(src, "remote")}
+	writeSkill(t, s.pdf, "name: pdf\ndescription: >\n  Fill and merge\n  PDF forms.", "Run scripts/fill.sh on the form.")
+	testdir.Write(t, filepath.Join(s.pdf, "scripts", "fill.sh"), "echo fill")
+	if err := os.Symlink(filepath.Join(profile, ".theora", "secrets"), filepath.Join(s.pdf, "secrets")); err != nil {
+		t.Fatal(err)
+	}
+	writeSkill(t, s.broken, "name: broken", "No description.")
+	testdir.Write(t, filepath.Join(s.kit, ".claude-plugin", "plugin.json"), `{"name":"review-kit","description":"Review helpers"}`)
+	writeSkill(t, filepath.Join(s.kit, "skills", "review"), `description: "Review a diff."`, "Read the diff.")
+	testdir.Write(t, filepath.Join(s.kit, "hooks", "hooks.json"), `{}`)
+	writeSkill(t, filepath.Join(s.repo, "skills", "notes"), "description: Keep meeting notes.", "Write notes.")
+	for _, args := range [][]string{{"init", "--template=", "-b", "main"}, {"add", "."}, {"commit", "-m", "skills"}} {
+		if _, err := testdir.Git(s.repo, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeSkill(t, filepath.Join(profile, ".claude", "skills", "claude-notes"), "description: Claude Code notes.", "Claude Code body.")
+	writeSkill(t, filepath.Join(profile, ".agents", "skills", "codex-one"), "description: Codex skill.", "Codex body.")
+	writeSkill(t, filepath.Join(profile, ".codex", "skills", ".system", "builtin"), "description: Built in.", "")
+	cached := filepath.Join(profile, ".claude", "plugins", "cache", "market", "cc-kit", "1.0.0")
+	testdir.Write(t, filepath.Join(cached, ".claude-plugin", "plugin.json"), `{"name":"cc-kit"}`)
+	writeSkill(t, filepath.Join(cached, "skills", "lint"), "description: Lint code.", "")
+	testdir.WriteJSON(t, filepath.Join(profile, ".claude", "plugins", "installed_plugins.json"),
+		map[string]any{"version": 2, "plugins": map[string]any{"cc-kit@market": []any{map[string]any{"scope": "user", "installPath": cached}}}})
+	return s
+}
+
+// skillModel expects the installed skills in the first input, reads the pdf skill, then answers.
+func skillModel(t *testing.T, skillPath string) string {
+	return testdir.ModelServer(t, testdir.Steps(
+		testdir.Check(testdir.CallReply("read", "path", skillPath), func(q codex.Request) {
+			for _, want := range []string{"- pdf: Fill and merge PDF forms. (" + skillPath + ")", "- notes: Keep meeting notes.", "- claude-notes: Claude Code notes.", "- cc-kit:lint: Lint code."} {
+				if !testdir.ContainsText(q, want) {
+					t.Errorf("first input lacks %q", want)
+				}
+			}
+			if testdir.ContainsText(q, "review-kit:review") {
+				t.Error("first input lists a skill of a plugin turned off")
+			}
+		}),
+		testdir.Check(testdir.Text("Filled."), func(q codex.Request) {
+			if out := testdir.ToolOutput(q, ""); !strings.Contains(out, "Run scripts/fill.sh") {
+				t.Errorf("read of the skill: %q", out)
+			}
+		}),
+	))
+}
+
+func (c *testConsole) installRefused(source, want string) {
+	c.t.Helper()
+	if body := c.call("POST", "/api/skills", map[string]string{"source": source}, 400); !strings.Contains(string(body), want) {
+		c.t.Fatalf("install %s: %s", source, body)
+	}
+}
+
+func (c *testConsole) installSources(s skillSources, profile string) {
+	c.t.Helper()
+	var got struct {
+		Kind, Name string
+		Skipped    []string
+	}
+	if err := json.Unmarshal(c.call("POST", "/api/skills", map[string]string{"source": s.pdf}, 200), &got); err != nil {
+		c.t.Fatal(err)
+	}
+	if fmt.Sprint(got.Kind, got.Name, got.Skipped) != "skillpdf[secrets]" {
+		c.t.Fatalf("install folder: %+v", got)
+	}
+	c.call("POST", "/api/skills", map[string]string{"source": s.pdf}, 409)
+	c.installRefused(s.broken, "description이 없음")
+	c.installRefused(filepath.Join(profile, ".ssh"), "폴더를 열 수 없음")
+	c.installRefused(profile, "비밀 경로")
+	c.call("POST", "/api/skills", map[string]string{"source": s.kit}, 200)
+	c.call("POST", "/api/skills", map[string]string{"source": "file://" + filepath.ToSlash(s.repo), "path": "skills/notes"}, 200)
+	c.call("PUT", "/api/plugins/review-kit", map[string]bool{"on": false}, 200)
+	c.call("PUT", "/api/plugins/missing", map[string]bool{"on": false}, 404)
+}
+
+type externalItem struct{ Harness, Kind, Name, Path, Problem string }
+
+// importExternal copies every item the other tools offer and checks they are then offered as installed.
+func (c *testConsole) importExternal() {
+	c.t.Helper()
+	var external struct {
+		Items []externalItem
+		Error string
+	}
+	c.get("/api/skills/external", &external)
+	var found []string
+	for _, i := range external.Items {
+		found = append(found, strings.TrimSpace(i.Harness+"/"+i.Kind+"/"+i.Name+" "+i.Problem))
+		if i.Problem == "" {
+			c.call("POST", "/api/skills", map[string]string{"source": i.Path}, 200)
+		}
+	}
+	slices.Sort(found)
+	if fmt.Sprint(found) != "[Claude Code/plugin/cc-kit Claude Code/skill/claude-notes Codex/skill/codex-one]" || external.Error != "" {
+		c.t.Fatalf("external items: %v %q", found, external.Error)
+	}
+	c.get("/api/skills/external", &external)
+	if slices.ContainsFunc(external.Items, func(i externalItem) bool { return i.Problem != "이미 설치됨" }) {
+		c.t.Fatalf("imported items still offered: %+v", external.Items)
+	}
+}
+
+// Behavior: the skill settings install skills and plugins from a folder, a Git address and the other
+// agent tools on this computer, turn plugins on and off and remove them; a new conversation lists
+// the installed skills and the assistant reads one from the path it was given.
+func TestConsoleSkillSettings(t *testing.T) {
+	t.Parallel()
+	home, profile := configuredHome(t)
+	sources := makeSkillSources(t, profile)
+	c := startConsole(t, home, profile, skillModel(t, filepath.Join(home, "skills", "pdf", "SKILL.md")))
+	c.installSources(sources, profile)
+	c.importExternal()
+	// The copies are Theora's own: the other tool's change does not reach them.
+	writeSkill(t, filepath.Join(profile, ".claude", "skills", "claude-notes"), "description: Changed.", "")
+	c.call("DELETE", "/api/skills/codex-one", nil, 200)
+	c.call("DELETE", "/api/skills/codex-one", nil, 404)
+	if _, err := os.Stat(filepath.Join(profile, ".agents", "skills", "codex-one", "SKILL.md")); err != nil {
+		t.Fatalf("removing the copy touched the source: %v", err)
+	}
+	want := "claude-notes; notes; pdf; cc-kit on=true [lint] unused=[]; review-kit on=false [review] unused=[훅]"
+	if got := c.skillList().summary(); got != want {
+		t.Fatalf("list = %s\nwant %s", got, want)
+	}
+	if info, err := os.Stat(filepath.Join(home, "skills", "pdf", "scripts", "fill.sh")); err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("copied script: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(home, "skills", "pdf", "secrets")); !os.IsNotExist(err) {
+		t.Fatalf("copied a link: %v", err)
+	}
+
+	s := &chatSession{testConsole: c, events: c.events(t.Context(), "")}
+	s.path = c.createConversationWithMode(projectRepo(t), "Fill the form", "full")
+	s.chatAnswer("Fill the form", "Filled.")
+
+	c.call("DELETE", "/api/plugins/review-kit", nil, 200)
+	if _, err := os.Stat(filepath.Join(home, "config", "plugins.json")); !os.IsNotExist(err) {
+		t.Fatalf("plugins.json after removing the only plugin turned off: %v", err)
+	}
+	if entries, err := os.ReadDir(filepath.Join(home, "skill-install")); err != nil || len(entries) != 0 {
+		t.Fatalf("install leftovers: %v %v", entries, err)
+	}
+}
