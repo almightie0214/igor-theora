@@ -45,7 +45,7 @@ func (l *live) pluginInput(ctx context.Context, x *executor, stall time.Duration
 	if b.Len() == 0 {
 		return ""
 	}
-	return "# 켠 플러그인의 규칙\n아래는 사람이 켠 플러그인이 매 대화에 넣는 지시다. 항상 따른다.\n" + b.String()
+	return "# 켠 플러그인의 규칙\n아래는 사람이 켠 플러그인이 이 대화에 넣은 지시다. 항상 따른다.\n" + b.String()
 }
 
 func ruleText(path string) (string, error) {

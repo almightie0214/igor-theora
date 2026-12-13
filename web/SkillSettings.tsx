@@ -110,7 +110,7 @@ export function SkillSettings({version}: {version: number}) {
     <div className="s-head"><h2 id="skills-heading">스킬</h2><span className="s-end">
       <button className="s-text" onClick={() => setDialog('import')}><Icon name="dl"/>가져오기</button>
       <button className="s-text primary" onClick={() => setDialog('add')}><Icon name="plus"/>추가</button></span></div>
-    <p className="dim kintro">대화 도우미는 설치된 스킬의 이름과 설명을 보고 필요할 때 SKILL.md를 읽습니다. 켠 플러그인의 규칙과 시작 훅 출력은 매 대화에 항상 들어갑니다. 바꾼 내용은 새 대화부터 적용됩니다.</p>
+    <p className="dim kintro">대화 도우미는 설치된 스킬의 이름과 설명을 보고 필요할 때 SKILL.md를 읽습니다. 켠 플러그인의 규칙과 시작 훅 출력은 대화를 시작할 때 한 번 들어가 그 대화 내내 적용됩니다. 바꾼 내용은 새 대화부터 적용됩니다.</p>
     {error && <div className="banner err" role="alert">{error}</div>}
     {notes.map(n => <div className="banner" role="status" key={n}><span className="bt">{n}</span></div>)}
     {data && !data.skills.length && !data.plugins.length && <p className="dim">설치된 스킬과 플러그인이 없습니다.</p>}

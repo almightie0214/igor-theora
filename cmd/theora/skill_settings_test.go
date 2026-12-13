@@ -94,9 +94,22 @@ func makeSkillSources(t *testing.T, profile string) skillSources {
 	return s
 }
 
-// skillModel expects the installed skills in the first input, reads the pdf skill, then answers.
+// skillModel expects the installed skills in the first input, reads the pdf skill, then answers two turns.
 func skillModel(t *testing.T, home string) string {
 	skillPath := filepath.Join(home, "skills", "pdf", "SKILL.md")
+	// The always-on parts sit once in the conversation's head, so every request carries each exactly once.
+	always := []string{"Never force-push.", "Guard root " + filepath.Join(home, "plugins", "guard")}
+	once := func(q codex.Request) {
+		for _, text := range always {
+			n := 0
+			for _, i := range q.Items {
+				n += strings.Count(i.Text, text) + strings.Count(i.Output, text)
+			}
+			if n != 1 {
+				t.Errorf("request %d carries %q %d times", len(q.Items), text, n)
+			}
+		}
+	}
 	return testdir.ModelServer(t, testdir.Steps(
 		testdir.Check(testdir.CallReply("read", "path", skillPath), func(q codex.Request) {
 			for _, want := range []string{"- pdf: Fill and merge PDF forms. (" + skillPath + ")", "- notes: Keep meeting notes.", "- claude-notes: Claude Code notes.", "- cc-kit:lint: Lint code.",
@@ -110,11 +123,19 @@ func skillModel(t *testing.T, home string) string {
 					t.Errorf("first input has %q", unwanted)
 				}
 			}
+			once(q)
 		}),
 		testdir.Check(testdir.Text("Filled."), func(q codex.Request) {
 			if out := testdir.ToolOutput(q, ""); !strings.Contains(out, "Run scripts/fill.sh") {
 				t.Errorf("read of the skill: %q", out)
 			}
+			once(q)
+		}),
+		testdir.Check(testdir.Text("Merged."), func(q codex.Request) {
+			if !testdir.HasMessage(q, "user", "Merge them too") {
+				t.Errorf("second turn lacks the message: %+v", q.Items)
+			}
+			once(q)
 		}),
 	))
 }
@@ -212,6 +233,8 @@ func TestConsoleSkillSettings(t *testing.T) {
 	}) {
 		t.Fatalf("failed start hook not shown: %+v", v.Items)
 	}
+	c.sendMessage(s.path, "Merge them too")
+	s.chatFinish("Merge them too")
 
 	c.call("DELETE", "/api/plugins/review-kit", nil, 200)
 	if _, err := os.Stat(filepath.Join(home, "config", "plugins.json")); !os.IsNotExist(err) {
