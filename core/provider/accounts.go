@@ -102,6 +102,13 @@ func Logout(ctx context.Context, dir, key string, states StateStore) (id string,
 	if base == "" {
 		return "", missing
 	}
+	// Match the lock order in catalog publication, including for an in-flight lookup.
+	var catalog *Catalog
+	if states != nil {
+		catalog = states.Catalog(id)
+		catalog.mu.Lock()
+		defer catalog.mu.Unlock()
+	}
 	release, err := codex.LockFile(ctx, filepath.Join(dir, "accounts.lock"))
 	if errors.Is(err, os.ErrNotExist) {
 		return "", missing
@@ -118,6 +125,7 @@ func Logout(ctx context.Context, dir, key string, states StateStore) (id string,
 		if err != nil {
 			return "", err
 		}
+		catalog.at, catalog.accounts, catalog.problem = time.Time{}, nil, nil
 		if err := states.DeleteAccount(id, key, len(remaining) == 0); err != nil {
 			return "", fmt.Errorf("%s 인증 파일 제거 후 상태 정리 실패 (같은 계정으로 다시 로그아웃하세요): %w", key, err)
 		}

@@ -128,16 +128,18 @@ func (pool *accounts) refreshCatalog(ctx context.Context, p codex.Provider, mode
 	}
 	catalog := pool.states.Catalog(p.ID)
 	return catalog.refresh(ctx, accounts, force, func(shared context.Context, refreshVersion bool) (error, error) {
-		return pool.queryCatalog(shared, p, model, files, refreshVersion)
+		return pool.queryCatalog(shared, catalog, p, model, files, refreshVersion)
 	})
 }
 
-func (pool *accounts) queryCatalog(ctx context.Context, p codex.Provider, model string, files []accountFile, refreshVersion bool) (lookupErr, err error) {
+func (pool *accounts) queryCatalog(ctx context.Context, catalog *Catalog, p codex.Provider, model string, files []accountFile, refreshVersion bool) (lookupErr, err error) {
 	if len(files) == 0 {
-		return ErrNoAccount, nil
+		return catalog.publish(ErrNoAccount, nil)
 	}
-	save := func(from []accountFile, listed map[string]codex.Model) error {
-		return pool.withRegisteredAccount(ctx, from, func() error { return pool.states.SaveModels(ctx, p.ID, listed) })
+	save := func(from []accountFile, listed map[string]codex.Model, problem error) (error, error) {
+		return catalog.publish(problem, func() error {
+			return pool.withRegisteredAccount(ctx, from, func() error { return pool.states.SaveModels(ctx, p.ID, listed) })
+		})
 	}
 	if p.Models != nil {
 		listed := make(map[string]codex.Model, len(p.Models))
@@ -149,7 +151,7 @@ func (pool *accounts) queryCatalog(ctx context.Context, p codex.Provider, model 
 				lookupErr = authErr
 				continue
 			}
-			return nil, save([]accountFile{f}, listed)
+			return save([]accountFile{f}, listed, nil)
 		}
 		return nil, lookupErr
 	}
@@ -170,7 +172,7 @@ func (pool *accounts) queryCatalog(ctx context.Context, p codex.Provider, model 
 			}
 			continue
 		}
-		err = save([]accountFile{f}, listed)
+		_, err = save([]accountFile{f}, listed, nil)
 		if errors.Is(err, ErrNoAccount) {
 			lookupErr = err
 			continue
@@ -178,9 +180,9 @@ func (pool *accounts) queryCatalog(ctx context.Context, p codex.Provider, model 
 		return nil, err
 	}
 	// Keep the last list while applying overrides for a provider without a usable catalog.
-	err = save(files, nil)
+	lookupErr, err = save(files, nil, lookupErr)
 	if errors.Is(err, ErrNoAccount) {
-		return ErrNoAccount, nil
+		return catalog.publish(ErrNoAccount, nil)
 	}
 	return lookupErr, err
 }
