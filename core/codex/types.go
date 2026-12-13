@@ -20,6 +20,13 @@ type Tried struct {
 
 type Destination struct{ Provider, Model, Account string }
 
+// Route keeps a turn's requests on the provider machine that holds the turn's
+// prompt cache. The token is valid only at the destination that issued it.
+type Route struct {
+	Destination
+	Token string
+}
+
 type StreamEvent struct {
 	Text string
 	// Restart marks a new attempt. Discard any text from earlier attempts.
@@ -44,6 +51,8 @@ type Request struct {
 	// LongCache marks zero-based input item endings.
 	LongCache []int
 	Preferred Destination
+	// Route is the routing token the turn's earlier response carried.
+	Route Route `json:"-"`
 	// Once reports a transient failure instead of retrying it, for a request whose
 	// failure only leaves something unknown.
 	Once bool
@@ -123,6 +132,8 @@ type Response struct {
 	Served                   []string            `json:"Served,omitempty"`
 	ModelHeaders             map[string][]string `json:"ModelHeaders,omitempty"`
 	Effort, ServiceTier      string
+	// Route is the routing token this response issued for the rest of its turn.
+	Route string `json:"-"`
 }
 
 func (r *Response) recordServed(model string) {

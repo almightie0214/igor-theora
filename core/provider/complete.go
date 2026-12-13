@@ -266,7 +266,7 @@ func (r *Role) attempt(ctx context.Context, req codex.Request, t config.Target, 
 	if err != nil {
 		return codex.Response{}, err, true
 	}
-	req.Items = reasoningFor(req.Items, f.key)
+	req = issuedTo(req, codex.Destination{Provider: t.Provider, Model: t.Model, Account: f.key})
 	if restart && req.Stream != nil {
 		req.Stream(codex.StreamEvent{Restart: true})
 	}
@@ -294,6 +294,15 @@ func (r *Role) attempt(ctx context.Context, req codex.Request, t config.Target, 
 		a.mu.Unlock()
 	}
 	return res, err, advance
+}
+
+// issuedTo keeps only what the destination itself issued: its encrypted reasoning and its routing token.
+func issuedTo(req codex.Request, to codex.Destination) codex.Request {
+	req.Items = reasoningFor(req.Items, to.Account)
+	if req.Route.Destination != to {
+		req.Route = codex.Route{}
+	}
+	return req
 }
 
 // Provider-specific encrypted reasoning and signatures belong to the issuing account.

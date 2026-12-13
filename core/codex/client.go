@@ -25,6 +25,9 @@ type Options struct {
 	Reject           func(status int, raw []byte, message string) error
 	QuotaURL         string
 	QuotaFromHeaders func(http.Header, string) (Quota, bool)
+	// RouteHeader carries a turn's sticky routing token: the provider issues it
+	// on a response and reads it back on the turn's next requests.
+	RouteHeader string
 }
 
 type Client struct {
@@ -68,7 +71,7 @@ func (c *Client) complete(ctx context.Context, req Request, body []byte, refresh
 		if !first && req.Stream != nil {
 			req.Stream(StreamEvent{Restart: true})
 		}
-		resp, sent, err := c.send(ctx, req.cacheID(), req.Model, body)
+		resp, sent, err := c.send(ctx, req, body)
 		known = append(known, sent.secrets...)
 		if ctx.Err() != nil {
 			closeResponse(resp)
@@ -216,13 +219,16 @@ func overloadedFailed(result Response, err error) (string, string, bool) {
 	}
 }
 
-func (c *Client) send(ctx context.Context, run, model string, body []byte) (*http.Response, authValues, error) {
+func (c *Client) send(ctx context.Context, model Request, body []byte) (*http.Response, authValues, error) {
 	sent := c.auth.credentials()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, sent.endpoint(c.opts.URL, model), bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, sent.endpoint(c.opts.URL, model.Model), bytes.NewReader(body))
 	if err != nil {
 		return nil, authValues{}, fmt.Errorf("invalid model endpoint")
 	}
-	c.setHeaders(req, run)
+	c.setHeaders(req, model.cacheID())
+	if c.opts.RouteHeader != "" && model.Route.Token != "" {
+		req.Header.Set(c.opts.RouteHeader, model.Route.Token)
+	}
 	// These transport headers are required regardless of the protocol hook.
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
@@ -246,6 +252,9 @@ func (c *Client) readResponse(ctx context.Context, resp *http.Response, secrets 
 	result, err := c.opts.Decode(resp.Body, stream)
 	if ctx.Err() != nil {
 		return Response{}, ctx.Err()
+	}
+	if c.opts.RouteHeader != "" {
+		result.Route = resp.Header.Get(c.opts.RouteHeader)
 	}
 	for key, values := range resp.Header {
 		if strings.Contains(strings.ToLower(key), "model") {

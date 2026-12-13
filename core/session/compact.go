@@ -26,6 +26,7 @@ type conversation struct {
 	recent, idle         int
 	waiting, interrupted bool
 	pin, lastReply       codex.Destination
+	route                codex.Route
 	input, window        int
 	log                  transcript
 	work                 *WorkFact
