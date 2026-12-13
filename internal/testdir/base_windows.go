@@ -12,6 +12,26 @@ import (
 // readOnlyFilesystem identifies write-protected volumes as unsuitable for test homes.
 func readOnlyFilesystem(err error) bool { return errors.Is(err, windows.ERROR_WRITE_PROTECT) }
 
+// Keep the normal inherited permissions on the profile itself. An elevated
+// runner can have the Administrators group as its default owner.
+func createProfile(path string) error {
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return err
+	}
+	sd, err := windows.SecurityDescriptorFromString("O:" + user.User.Sid.String())
+	if err != nil {
+		return err
+	}
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
+	sa := windows.SecurityAttributes{SecurityDescriptor: sd}
+	sa.Length = uint32(unsafe.Sizeof(sa))
+	return windows.CreateDirectory(name, &sa)
+}
+
 // profileTemp finds the account's Temp independently of a sandbox's redirected TEMP.
 func profileTemp() (string, error) {
 	profile, err := windows.GetCurrentProcessToken().GetUserProfileDirectory()

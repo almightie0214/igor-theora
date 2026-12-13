@@ -16,12 +16,13 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   const reviewers = [base,{...base,model:'apple'},{...base,model:'pear'}]
   let roles = {assistant:[base], implementer:[base], reviewer:reviewers, orchestrator:[base], reader:[], judge:[]}
   const writes: typeof roles[] = []
+  let readerProblem = ''
   reply('/api/settings/roles', (req: RequestInit) => {
     if (req.method === 'PUT') {
       roles = JSON.parse(String(req.body)).roles
       writes.push(roles)
     }
-    return Response.json({roles})
+    return Response.json({roles, target_problems:{reader:{'coral/open':readerProblem}}})
   })
   reply('/api/accounts', {providers:[{id:'codex',name:'Codex'},{id:'coral',name:'Coral'},{id:'typesafe',name:'TypeSafe (Jev)',judge_only:true}],
     accounts:[{provider:'codex',logged_in:true,account:'codex'},{provider:'typesafe',logged_in:true,account:'typesafe'},{provider:'coral',logged_in:true,account:'coral'}]})
@@ -64,6 +65,11 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   effort.dispatchEvent(new FocusEvent('focusout',{bubbles:true}))
   await vi.waitFor(() => expect(writes[3]?.reader).toEqual([{provider:'coral',model:'open',effort:'max'}]))
   ;(await element('section[aria-labelledby="role-reader"] .model-pick','open')).click()
+  // Refresh the same row while its menu is open. Wait for the new settings to render.
+  await element('[role="menu"][aria-label="읽기 모델"] [role="menuitem"]','quiet')
+  readerProblem = '이 모델은 max를 지원하지 않음'
+  sendEvent('settings',{})
+  await element('section[aria-labelledby="role-reader"] .model-error',readerProblem)
   ;(await element('[role="menu"][aria-label="읽기 모델"] [role="menuitem"]','quiet')).click()
   await vi.waitFor(() => expect(writes[4]?.reader).toEqual([{provider:'codex',model:'quiet',effort:''}]))
   await element('[aria-label="읽기 1번째 effort 없음"]','—')

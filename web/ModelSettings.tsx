@@ -112,21 +112,25 @@ function ModelGroup({role, targets, providers, models, used, usedFailure, proble
   function move(from: number, to: number) {
     change(list => reordered(list,from,to))
   }
+  // Reloading role settings creates new objects even for an unchanged model.
+  function isOpen(original?: Target) {
+    return show && (original ? !!replacing && sameModel(replacing,original) : !replacing)
+  }
   function pick(e: MouseEvent<HTMLElement>, original?: Target) {
     if (judge) return edit('model',original)
     trigger.current = e.currentTarget
     setReplacing(original)
-    const open = !show || replacing !== original
+    const open = !isOpen(original)
     if (open) checkUsedModels()
     setShow(open)
   }
-  function choose(m: UsedModel) {
+  function choose(m: UsedModel, original?: Target) {
     setShow(false)
     trigger.current?.focus()
-    const tier = replacing?.service_tier
+    const tier = original?.service_tier
     const tiers = models.find(other => sameModel(other,m))?.service_tiers
-    place({provider:m.provider, model:m.model, effort:effortOf(m,replacing?.effort),
-      service_tier:tier && tiers?.includes(tier) ? tier : undefined}, replacing)
+    place({provider:m.provider, model:m.model, effort:effortOf(m,original?.effort),
+      service_tier:tier && tiers?.includes(tier) ? tier : undefined}, original)
   }
   function keys(e: KeyboardEvent) {
     if (e.key !== 'Escape' || !show) return onKeyDown(e)
@@ -134,8 +138,8 @@ function ModelGroup({role, targets, providers, models, used, usedFailure, proble
     setShow(false)
     trigger.current?.focus()
   }
-  const menu = (original?: Target) => show && replacing === original &&
-    <RoleMenu label={label+' 모델'} used={used || []} failure={usedFailure} providers={providers} taken={targets} original={original} choose={choose}/>
+  const menu = (original?: Target) => isOpen(original) &&
+    <RoleMenu label={label+' 모델'} used={used || []} failure={usedFailure} providers={providers} taken={targets} original={original} choose={m => choose(m,original)}/>
   return <section className="s-group model-group" aria-labelledby={'role-'+role} ref={box} onKeyDown={keys}>
     <div className="s-head"><h2 id={'role-'+role}>{label}</h2>
       {single && !!targets.length && <small>새 대화의 기본값</small>}
