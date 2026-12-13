@@ -289,6 +289,13 @@ func (s *conversation) acceptResponse(resp codex.Response) {
 	s.pin = destination(resp)
 	s.input = resp.Usage.Input
 	s.recent = len(s.tail)
+	// A turn keeps the first routing token its destination issued and ends at a response that calls no tool.
+	switch {
+	case !slices.ContainsFunc(resp.Items, func(i codex.Item) bool { return i.Kind == "function_call" }):
+		s.route = codex.Route{}
+	case s.route.Token == "" || s.route.Destination != s.pin:
+		s.route = codex.Route{Destination: s.pin, Token: resp.Route}
+	}
 }
 
 func failed(ctx context.Context, err error) (Result, error) {
@@ -314,13 +321,18 @@ func (s *conversation) call(ctx context.Context, req codex.Request) (codex.Respo
 
 func (s *conversation) request() codex.Request {
 	req := s.head
-	req.Preferred = s.pin
+	req.Preferred, req.Route = s.pin, s.route
 	req.Items = slices.Concat(s.head.Items, s.memory, s.tail)
 	if len(s.head.Items) > 0 {
 		req.LongCache = []int{len(s.head.Items) - 1}
 	}
 	if len(s.memory) > 0 {
 		req.LongCache = append(req.LongCache, len(s.head.Items)+len(s.memory)-1)
+	}
+	// A conversation's next request waits on a person, often past the short
+	// retention, so its end is kept as long as the head and memory are.
+	if last := len(req.Items) - 1; s.Role == "assistant" && last >= 0 && !slices.Contains(req.LongCache, last) {
+		req.LongCache = append(req.LongCache, last)
 	}
 	return req
 }

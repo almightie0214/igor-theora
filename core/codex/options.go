@@ -33,6 +33,7 @@ func CodexOptions(auth *Auth) Options {
 		Limit:            codexBodyLimit,
 		Encode:           func(req Request) ([]byte, error) { return responsesBody(req, "chatgpt") },
 		Decode:           decodeResponses,
+		RouteHeader:      "x-codex-turn-state",
 		Headers: func(run string) map[string]string {
 			return map[string]string{
 				"ChatGPT-Account-ID": auth.credentials().account, "OpenAI-Beta": "responses=experimental",

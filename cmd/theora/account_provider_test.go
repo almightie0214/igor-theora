@@ -130,14 +130,16 @@ func TestSRTAccountProviderToolReply(t *testing.T) {
 					return
 				}
 				final, ok := next()
+				step := map[bool]string{false: "call", true: "answer"}[final]
 				if !ok {
 					raw, err := io.ReadAll(r.Body)
 					if err != nil || !bytes.Contains(raw, []byte(accountNote)) || !attached.CompareAndSwap(nil, &raw) {
 						http.Error(w, "unexpected additional fixture request", http.StatusBadRequest)
 						return
 					}
-					r.Body, final = io.NopCloser(bytes.NewReader(raw)), true
+					r.Body, final, step = io.NopCloser(bytes.NewReader(raw)), true, "next turn"
 				}
+				accountCache(t, w, r, tc.provider+"/"+tc.auth, step)
 				switch tc.provider {
 				case "claude":
 					accountMessages(t, w, r, final)
@@ -199,6 +201,55 @@ func accountFiles(t *testing.T, c *testConsole, events <-chan consoleEvent, path
 		if !bytes.Contains(*raw, []byte(part)) {
 			t.Errorf("request with the attached files lacks %s", part)
 		}
+	}
+}
+
+// accountCache checks what keeps a conversation's prompt cache where the provider has one to keep.
+func accountCache(t *testing.T, w http.ResponseWriter, r *http.Request, account, step string) {
+	t.Helper()
+	switch account {
+	case "codex/ChatGPT":
+		accountRoute(t, w, r, step)
+	case "claude/API-key":
+		accountLongTail(t, r)
+	}
+}
+
+// accountRoute issues a routing token with the tool call and expects it back for the rest of that turn only.
+func accountRoute(t *testing.T, w http.ResponseWriter, r *http.Request, step string) {
+	t.Helper()
+	const header, token = "x-codex-turn-state", "fixture-turn"
+	want := map[string]string{"call": "", "answer": token, "next turn": ""}[step]
+	if got := r.Header.Get(header); got != want {
+		t.Errorf("%s request carried routing token %q, want %q", step, got, want)
+	}
+	if step == "call" {
+		w.Header().Set(header, token)
+	}
+}
+
+// accountLongTail checks that a conversation request keeps its end cached for an hour,
+// since the next request waits on a person.
+func accountLongTail(t *testing.T, r *http.Request) {
+	t.Helper()
+	raw, err := io.ReadAll(r.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	var req struct {
+		Messages []struct {
+			Content []struct {
+				Cache struct{ TTL string } `json:"cache_control"`
+			}
+		}
+	}
+	if err := json.Unmarshal(raw, &req); err != nil || len(req.Messages) == 0 {
+		t.Fatalf("read Messages request: %v", err)
+	}
+	blocks := req.Messages[len(req.Messages)-1].Content
+	if ttl := blocks[len(blocks)-1].Cache.TTL; ttl != "1h" {
+		t.Errorf("conversation request end cached for %q, want 1h", ttl)
 	}
 }
 
