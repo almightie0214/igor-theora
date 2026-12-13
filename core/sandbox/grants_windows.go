@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"golang.org/x/sys/windows"
@@ -33,17 +35,17 @@ func normalizedRoot(path string) string {
 }
 
 func underRoot(path, root string) bool {
-	return path == root || strings.HasPrefix(path, root+`\`)
+	return path == root || strings.HasPrefix(path, strings.TrimSuffix(root, `\`)+`\`)
 }
 
 // ForgetUnder removes kept write grants at or below dirs, including deleted roots.
 // Call it after closing all sessions using those directories.
-func ForgetUnder(ctx context.Context, dirs ...string) error {
+func ForgetUnder(ctx context.Context, stall time.Duration, dirs ...string) error {
 	bases, err := roots(dirs)
 	if err != nil || len(bases) == 0 {
 		return err
 	}
-	if err := forgetWhere(ctx, func(path string) bool {
+	if err := forgetWhere(ctx, stall, func(path string) bool {
 		return slices.ContainsFunc(bases, func(base string) bool { return underRoot(path, base) })
 	}); err != nil {
 		return fmt.Errorf("srt 쓰기 권한 %q: %w", dirs, err)
@@ -52,12 +54,12 @@ func ForgetUnder(ctx context.Context, dirs ...string) error {
 }
 
 // Forget removes the kept write grants of exactly dirs, leaving grants below them.
-func Forget(ctx context.Context, dirs ...string) error {
+func Forget(ctx context.Context, stall time.Duration, dirs ...string) error {
 	bases, err := roots(dirs)
 	if err != nil || len(bases) == 0 {
 		return err
 	}
-	if err := forgetWhere(ctx, func(path string) bool { return slices.Contains(bases, path) }); err != nil {
+	if err := forgetWhere(ctx, stall, func(path string) bool { return slices.Contains(bases, path) }); err != nil {
 		return fmt.Errorf("srt 쓰기 권한 %q: %w", dirs, err)
 	}
 	return nil
@@ -74,7 +76,7 @@ func roots(dirs []string) ([]string, error) {
 	return bases, nil
 }
 
-func forgetWhere(ctx context.Context, match func(path string) bool) error {
+func forgetWhere(ctx context.Context, stall time.Duration, match func(path string) bool) error {
 	pkg, err := srtRuntimeDir()
 	if err != nil {
 		return err
@@ -84,7 +86,7 @@ func forgetWhere(ctx context.Context, match func(path string) bool) error {
 		return fmt.Errorf("unsupported srt-win architecture: %s", runtime.GOARCH)
 	}
 	exe := filepath.Join(pkg, "vendor", "srt-win", arch, "srt-win.exe")
-	out, stderr, err := runSRTWin(ctx, exe, "status")
+	out, stderr, err := runSRTWin(ctx, stall, exe, "status")
 	if err != nil {
 		return fmt.Errorf("srt-win status: %w: %s%s", err, stderr, out)
 	}
@@ -105,24 +107,34 @@ func forgetWhere(ctx context.Context, match func(path string) bool) error {
 	if len(roots) == 0 {
 		return nil
 	}
-	return forgetRoots(ctx, exe, roots)
+	return forgetRoots(ctx, stall, exe, roots)
 }
 
-func runSRTWin(ctx context.Context, exe string, args ...string) ([]byte, string, error) {
-	cmd := exec.CommandContext(ctx, exe, args...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	return out, stderr.String(), err
+func runSRTWin(ctx context.Context, stall time.Duration, exe string, args ...string) ([]byte, string, error) {
+	var out, stderr bytes.Buffer
+	cmd := exec.Command(exe, args...)
+	var size atomic.Uint64
+	cmd.Stdout, cmd.Stderr = countedStream{&out, &size}, countedStream{&stderr, &size}
+	job, err := startJob(cmd)
+	if err != nil {
+		return nil, "", err
+	}
+	defer job.close()
+	exited := job.exit()
+	err = job.watch(ctx, exited, nil, stall, &size, "srt-win "+strings.Join(args, " "))
+	if err != nil {
+		return nil, "", err
+	}
+	return out.Bytes(), stderr.String(), exited.err
 }
 
-func forgetRoots(ctx context.Context, exe string, roots []string) error {
+func forgetRoots(ctx context.Context, stall time.Duration, exe string, roots []string) error {
 	args := append([]string{"acl", "forget", "--json"}, roots...)
-	out, stderr, err := runSRTWin(ctx, exe, args...)
+	out, stderr, err := runSRTWin(ctx, stall, exe, args...)
 	// A long-running Task can accumulate more paths than fit on one Windows command line.
 	if errors.Is(err, windows.ERROR_FILENAME_EXCED_RANGE) && len(roots) > 1 {
 		mid := len(roots) / 2
-		return errors.Join(forgetRoots(ctx, exe, roots[:mid]), forgetRoots(ctx, exe, roots[mid:]))
+		return errors.Join(forgetRoots(ctx, stall, exe, roots[:mid]), forgetRoots(ctx, stall, exe, roots[mid:]))
 	}
 	if err != nil {
 		return accessError(stderr, fmt.Errorf("srt-win acl forget %q: %w: %s%s", roots, err, stderr, out))

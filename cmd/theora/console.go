@@ -21,7 +21,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/judge"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 	"github.com/almightie0214/igor-theora/core/store"
-	"github.com/almightie0214/igor-theora/core/taskloop"
 )
 
 type consoleAPI struct {
@@ -86,7 +85,7 @@ func console(ctx context.Context, home, profile string, args []string, client *h
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	// The console lock is held, so no session of this home runs yet.
-	swept := errors.Join(fileio.SweepHomeWrites(home), fileio.RemoveAll(filepath.Join(home, mcpTestDir)), fileio.RemoveAll(filepath.Join(home, skillInstallDir)), config.SweepSecrets(ctx, profile), taskloop.Sweep(ctx, home, db), snapshot.Sweep(ctx, filepath.Join(home, "projects")))
+	swept := errors.Join(fileio.SweepHomeWrites(home), fileio.RemoveAll(filepath.Join(home, mcpTestDir)), fileio.RemoveAll(filepath.Join(home, skillInstallDir)), config.SweepSecrets(ctx, profile), snapshot.Sweep(ctx, filepath.Join(home, "projects")))
 	serving := make(chan struct{})
 	api, token, closeAPI, err := consoleHandler(ctx, db, home, profile, actual, exe, client, swept, serving)
 	if err != nil {

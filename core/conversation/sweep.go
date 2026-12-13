@@ -12,7 +12,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/sandbox"
+	"github.com/almightie0214/igor-theora/core/taskloop"
 )
 
 // leftover shows the conversation what its ended session could not clean up.
@@ -32,10 +35,31 @@ func (l *live) sandboxNotice(line, ticket string) {
 
 // Sweep runs after the console lock is taken and before any worker can open.
 func (e *Engine) Sweep(ctx context.Context, other error) {
-	e.access.update("startup", errors.Join(other, sweepWorkers(filepath.Join(e.Home, "projects"))), true)
+	e.srtStall = sandbox.DefaultStall
+	if settings, err := config.ReadSettings(e.Home, sandbox.DefaultStall); err == nil {
+		e.srtStall = settings.Stall
+	}
+	stale, err := taskloop.Sweep(e.Home, e.Store)
+	e.staleTasks = stale
+	e.access.update("startup", errors.Join(other, err, sweepWorkers(filepath.Join(e.Home, "projects"))), true)
 	e.boxMu.Lock()
 	defer e.boxMu.Unlock()
+	e.releaseTaskGrants(ctx)
 	e.scanBoxes(ctx)
+}
+
+func (e *Engine) releaseTaskGrants(ctx context.Context) {
+	if e.staleTasks == nil {
+		return
+	}
+	err := e.staleTasks.Remove(ctx, e.srtStall)
+	e.access.update("task-workspaces", err, true)
+	if e.CleanupChanged != nil {
+		e.CleanupChanged()
+	}
+	if err == nil {
+		e.staleTasks = nil
+	}
 }
 
 func (e *Engine) scanBoxes(ctx context.Context) {
@@ -58,6 +82,7 @@ func (e *Engine) scanBoxes(ctx context.Context) {
 
 // Retry only failed records. A retry must never revoke a currently held grant.
 func (e *Engine) retryCleanup(ctx context.Context) {
+	e.releaseTaskGrants(ctx)
 	if e.pendingCleanup[e.records()] != nil {
 		e.scanBoxes(ctx)
 		return

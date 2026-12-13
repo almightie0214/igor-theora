@@ -18,7 +18,7 @@ func processGrantFailureCase(t *testing.T) {
 		testdir.SRT(t)
 		f.opts.StartWorker = nil
 		t.Cleanup(func() {
-			if err := sandbox.ForgetUnder(context.Background(), f.opts.Home); err != nil {
+			if err := sandbox.ForgetUnder(context.Background(), sandbox.DefaultStall, f.opts.Home); err != nil {
 				t.Error(err)
 			}
 		})

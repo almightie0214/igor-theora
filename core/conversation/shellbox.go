@@ -63,7 +63,7 @@ func (x *executor) acquire(ctx context.Context, p shellPlan) (*sandbox.Worker, f
 	scope, changed := x.nextScopeLocked(p)
 	if b == nil || changed {
 		l.mu.Unlock()
-		next, err := x.launch(ctx, p, scope)
+		next, err := x.launch(ctx, p, scope, sandbox.Policy{Network: x.decideNetwork})
 		if err != nil {
 			return nil, nil, err
 		}
@@ -99,7 +99,7 @@ func (x *executor) release(b *shellBox) {
 
 // Do not let the session context close a running worker outside boxMu.
 // Cancellation during startup still interrupts the launch itself.
-func (x *executor) launch(ctx context.Context, p shellPlan, scope writeScope) (*shellBox, error) {
+func (x *executor) launch(ctx context.Context, p shellPlan, scope writeScope, policy sandbox.Policy) (*shellBox, error) {
 	if err := x.releaseConflicts(p); err != nil {
 		return nil, x.startFailed(err)
 	}
@@ -109,7 +109,7 @@ func (x *executor) launch(ctx context.Context, p shellPlan, scope writeScope) (*
 	x.l.mu.Unlock()
 	stop := context.AfterFunc(ctx, cancel)
 	end := context.AfterFunc(x.life, cancel)
-	next, err := x.openBox(life, scope)
+	next, err := x.openBox(life, scope, policy)
 	stop()
 	end()
 	x.l.mu.Lock()
@@ -261,6 +261,8 @@ func (x *executor) shutdown() {
 
 func (x *executor) closeBox(b *shellBox) {
 	x.l.boxMu.Lock()
+	b.worker.BeginClose()
+	x.saveOutputs(b.worker)
 	err := b.worker.Close()
 	b.cancel()
 	x.endJobs(b.worker, 0, sandbox.Result{Stopped: "closed"})
@@ -338,7 +340,7 @@ func (x *executor) Output(n uint64) (sandbox.Result, bool, error) {
 	if err != nil {
 		return sandbox.Result{}, false, err
 	}
-	res, done, err := j.worker.Output(j.id)
+	res, done, err := j.result(true)
 	addBoxNote(j.worker, &res)
 	return res, done, err
 }
@@ -371,14 +373,7 @@ func (x *executor) Status(n uint64) (sandbox.Result, bool, error) {
 	if err != nil {
 		return sandbox.Result{}, false, err
 	}
-	x.l.mu.Lock()
-	ended := !j.EndedAt.IsZero() && j.worker != x.Worker && x.boxes[j.worker] == nil
-	result := sandbox.Result{Exit: j.Exit, Stopped: j.Stopped}
-	x.l.mu.Unlock()
-	if ended {
-		return result, true, nil
-	}
-	return j.worker.Status(j.id)
+	return j.result(false)
 }
 
 func (x *executor) startFailed(err error) error {

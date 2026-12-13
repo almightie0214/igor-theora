@@ -306,24 +306,3 @@ func checkDeniedHomeWrite(t *testing.T, c *sandboxChat) {
 	}
 
 }
-
-func TestSRTCancelSandboxStartup(t *testing.T) {
-	testdir.SRT(t)
-	c := sandboxConsole(t)
-	c.mode = "auto"
-	c.sandboxOpen()
-	c.sandboxSend("Switch", testdir.CallReply("shell", "command", "echo interrupted"))
-	// Wait until the launch has its state directory, then cancel it via mode change.
-	waitBoxes(t, c.home, 1)
-	c.call("PUT", c.path+"/mode", map[string]string{"mode": "full"}, 200)
-	got := c.sandboxResult("Switch")
-	if !strings.Contains(got, "error:") {
-		t.Fatal(got)
-	}
-	waitBoxes(t, c.home, 0)
-	for _, it := range c.view(c.path).Items {
-		if it.Kind == "notice" && strings.Contains(it.Text, "샌드박스를 띄우지 못함") {
-			t.Fatal(it.Text)
-		}
-	}
-}

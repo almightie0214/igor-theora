@@ -1,8 +1,10 @@
 package conversation
 
 import (
+	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/sandbox"
@@ -23,6 +25,7 @@ type Job struct {
 	worker    *sandbox.Worker
 	id        uint64 // on worker
 	output    *Screen
+	unread    *jobOutput
 }
 
 // keptJobs is how many ended background commands a session keeps listed.
@@ -30,7 +33,7 @@ const keptJobs = 10
 
 func (x *executor) startJob(w *sandbox.Worker, id, n uint64, line string) {
 	x.l.mu.Lock()
-	x.jobs = append(x.jobs, &Job{N: n, dir: x.plan.dir, Command: line, StartedAt: time.Now(), worker: w, id: id, output: &Screen{}})
+	x.jobs = append(x.jobs, &Job{N: n, dir: x.plan.dir, Command: line, StartedAt: time.Now(), worker: w, id: id, output: &Screen{}, unread: &jobOutput{}})
 	x.l.mu.Unlock()
 	x.l.jobsChanged()
 }
@@ -167,4 +170,66 @@ func (e *Engine) StopBackground(id string, n uint64) error {
 		}
 	}
 	return fmt.Errorf("백그라운드 명령 %d의 세션이 끝남", n)
+}
+
+// A worker reply and the last drain before close compete for the same bytes.
+// Never hold live.mu during an RPC: the reply reader also delivers job events.
+type jobOutput struct {
+	mu       sync.Mutex
+	saved    *sandbox.Result
+	err      error
+	consumed bool
+}
+
+func (x *executor) saveOutputs(w *sandbox.Worker) {
+	x.l.mu.Lock()
+	var ended []*Job
+	for _, j := range x.jobs {
+		if j.worker == w && !j.EndedAt.IsZero() && j.Stopped != "closed" {
+			ended = append(ended, j)
+		}
+	}
+	x.l.mu.Unlock()
+	for _, j := range ended {
+		j.saveOutput()
+	}
+}
+
+func (j *Job) saveOutput() {
+	u := j.unread
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.consumed || u.saved != nil {
+		return
+	}
+	res, done, err := j.worker.Output(j.id)
+	if !done {
+		res.Exit, res.Stopped = j.Exit, j.Stopped
+	}
+	if res.Truncated {
+		res.Note += "\n샌드박스가 닫혀 긴 출력의 임시 파일은 지워짐"
+	}
+	u.saved, u.err = &res, err
+}
+
+func (j *Job) result(consume bool) (sandbox.Result, bool, error) {
+	u := j.unread
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.consumed {
+		return sandbox.Result{}, false, errors.New("이미 마지막 출력을 읽은 명령")
+	}
+	if u.saved != nil {
+		res, err := *u.saved, u.err
+		if consume {
+			u.saved, u.err, u.consumed = nil, nil, true
+		}
+		return res, true, err
+	}
+	if !consume {
+		return j.worker.Status(j.id)
+	}
+	res, done, err := j.worker.Output(j.id)
+	u.consumed = done
+	return res, done, err
 }

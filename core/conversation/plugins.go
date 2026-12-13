@@ -25,7 +25,9 @@ func (l *live) pluginInput(ctx context.Context, x *executor, stall time.Duration
 			x.closeBox(box)
 		}
 	}()
-	hooks := sync.OnceValues(func() (*shellBox, error) { return x.launch(ctx, shellPlan{}, writeScope{}) })
+	hooks := sync.OnceValues(func() (*shellBox, error) {
+		return x.launch(ctx, shellPlan{}, writeScope{}, sandbox.Policy{Network: x.hookNetwork})
+	})
 	var b strings.Builder
 	for _, p := range plugins {
 		if !p.On {
@@ -81,6 +83,9 @@ func (l *live) startHook(ctx context.Context, worker *sandbox.Worker, p config.P
 	res, _, err := worker.Run(ctx, sandbox.Command{Line: line, Dir: l.c.Repo, Env: env, Stall: stall})
 	if err != nil {
 		return "", err
+	}
+	if res.Note != "" {
+		return "", fmt.Errorf("%s · %s", sandbox.Outcome(res.Exit, res.Stopped), res.Note)
 	}
 	if res.Exit != 0 || res.Stopped != "" {
 		detail := strings.TrimSpace(string(res.Stderr))

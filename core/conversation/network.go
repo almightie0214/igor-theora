@@ -45,6 +45,18 @@ func (x *executor) networkRule(host string) (bool, string, bool) {
 	return rules.Network(l.c.Repo, host)
 }
 
+// Session-start hooks have neither a user request to review nor a permission card.
+func (x *executor) hookNetwork(_ context.Context, host string, _ int, _ []string) (bool, string) {
+	name, err := permission.NormalizeHost(host)
+	if err != nil {
+		return false, err.Error()
+	}
+	if allow, reason, ok := x.networkRule(name); ok {
+		return allow, reason
+	}
+	return false, "시작 훅의 허용 목록에 없는 호스트"
+}
+
 func (x *executor) decideNetwork(ctx context.Context, host string, port int, commands []string) (bool, string) {
 	host, err := permission.NormalizeHost(host)
 	if err != nil {

@@ -115,7 +115,7 @@ func CheckGrants(t *testing.T, dirs []string) {
 		}
 	}
 	if len(roots) > 0 {
-		if err := sandbox.Forget(context.Background(), roots...); err != nil {
+		if err := sandbox.Forget(context.Background(), sandbox.DefaultStall, roots...); err != nil {
 			t.Errorf("remove srt write grants %q: %v", roots, err)
 		}
 	}

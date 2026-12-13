@@ -132,7 +132,6 @@ func (e *Engine) GrantAccess(ticket string) error {
 		return errors.New("이미 처리 중이거나 만료된 권한 요청")
 	}
 	item.busy = true
-	cleanup := a.cleanup[item.source] != nil
 	a.mu.Unlock()
 	err := item.denied.Grant()
 	a.mu.Lock()
@@ -145,7 +144,7 @@ func (e *Engine) GrantAccess(ticket string) error {
 		}
 	}
 	a.mu.Unlock()
-	if err == nil && cleanup {
+	if err == nil {
 		e.boxMu.Lock()
 		e.retryCleanup(e.ctx)
 		e.boxMu.Unlock()

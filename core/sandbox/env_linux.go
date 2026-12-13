@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // ShellName is the interpreter used for worker commands.
@@ -47,4 +48,9 @@ func launcherEnv() []string {
 		}
 	}
 	return env
+}
+
+func privateStateParent(_ string, info os.FileInfo) bool {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	return ok && int(stat.Uid) == os.Getuid() && info.Mode().Perm()&0077 == 0
 }

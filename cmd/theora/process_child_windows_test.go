@@ -69,7 +69,7 @@ func waitHandle(handle uintptr) error {
 }
 
 func processForgetLockedGrants(home, repo string) error {
-	return sandbox.ForgetUnder(context.Background(), home, repo)
+	return sandbox.ForgetUnder(context.Background(), sandbox.DefaultStall, home, repo)
 }
 
 // KILL_ON_JOB_CLOSE in the product starts terminating workers when the console dies.

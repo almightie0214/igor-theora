@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,6 +24,7 @@ import (
 // Policy grants reads on ReadOnly paths. Keep them disjoint from AllowWrite roots.
 // DenyWrite keeps paths inside AllowWrite roots unwritable.
 type Policy struct {
+	Stall                                                  time.Duration
 	Network                                                networkPolicy
 	AllowWrite, AllowCreate, ReadOnly, DenyRead, DenyWrite []string
 	Private                                                []string // Required protected paths verified at startup.
@@ -94,20 +96,24 @@ type response struct {
 }
 
 type Worker struct {
-	Note     string
-	commands map[uint64]*runningCommand
-	input    *os.File
-	cancel   context.CancelFunc
-	done     chan struct{}
-	err      error // published by closing done
-	writeMu  sync.Mutex
-	pid      atomic.Int64
-	next     atomic.Uint64
-	mu       sync.Mutex
-	pending  map[uint64]chan response
-	broken   error
-	finished func(uint64, Result) // set by OnFinish
-	printed  func(uint64, []byte) // set by OnOutput
+	ready, closing, aborted chan struct{}
+	abortErr                error
+	transferred             atomic.Uint64
+	closingOnce             sync.Once
+	Note                    string
+	commands                map[uint64]*runningCommand
+	input                   *os.File
+	cancel                  context.CancelFunc
+	done                    chan struct{}
+	err                     error // published by closing done
+	writeMu                 sync.Mutex
+	pid                     atomic.Int64
+	next                    atomic.Uint64
+	mu                      sync.Mutex
+	pending                 map[uint64]chan response
+	broken                  error
+	finished                func(uint64, Result) // set by OnFinish
+	printed                 func(uint64, []byte) // set by OnOutput
 }
 
 //go:embed launch.mjs
@@ -117,6 +123,9 @@ var launcher string
 // paths are absolute, and dir is the base for relative tool paths. ctx owns
 // the lifetime of the session. Call Close to release it.
 func Start(ctx context.Context, executable, dir string, policy Policy, env Env) (*Worker, error) {
+	if err := policy.protectState(env); err != nil {
+		return nil, err
+	}
 	secrets, err := policy.secretPaths(executable, dir, env.Profile)
 	if err != nil {
 		return nil, err
@@ -164,7 +173,7 @@ func start(ctx context.Context, executable, dir string, policy Policy, env Env, 
 
 	cmd.Env = launcherEnv()
 	cmd.Dir = filepath.Dir(cmd.Path) // keep the host runtime out of the worktree
-	return launchWorker(ctx, input, cmd, request{Op: "init", Command: Command{Dir: dir}, Folders: env, Secrets: secrets, Private: policy.Private}, settings, prefix, policy.Network)
+	return launchWorker(ctx, input, cmd, request{Op: "init", Command: Command{Dir: dir, Stall: policy.Stall}, Folders: env, Secrets: secrets, Private: policy.Private}, settings, prefix, policy.Network)
 }
 
 func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, init request, settings []byte, prefix string, policy networkPolicy) (*Worker, error) {
@@ -177,7 +186,7 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 	cmd.Stdout, cmd.Stderr = writer, &stderr
 	life, end := context.WithCancelCause(ctx)
 	cancel := func() { end(nil) }
-	w := &Worker{input: input.writer, cancel: cancel, done: make(chan struct{}), pending: make(map[uint64]chan response), commands: make(map[uint64]*runningCommand)}
+	w := &Worker{ready: make(chan struct{}), closing: make(chan struct{}), aborted: make(chan struct{}), input: input.writer, cancel: cancel, done: make(chan struct{}), pending: make(map[uint64]chan response), commands: make(map[uint64]*runningCommand)}
 	var replies, launcherIn *os.File
 	var messages *launcherMessages
 	var callbacks sync.WaitGroup
@@ -200,9 +209,10 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 		}()
 	}
 	input.attach(cmd)
-	decoder := json.NewDecoder(reader)
+	cmd.Stderr = countedStream{cmd.Stderr, &w.transferred}
+	decoder := json.NewDecoder(io.TeeReader(reader, countedStream{io.Discard, &w.transferred}))
 	go func() {
-		err := w.runJob(life, cmd)
+		err := w.runJob(life, cmd, init, reader)
 		if ctx.Err() == nil { // a failure that ended the worker from here, not its owner
 			err = errors.Join(err, context.Cause(life))
 		}
@@ -245,8 +255,9 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 	}
 	go w.receive(decoder, reader)
 	if _, err := w.call(init); err != nil {
-		return nil, errors.Join(err, w.Close(), ctx.Err())
+		return nil, errors.Join(w.Close(), err, ctx.Err())
 	}
+	close(w.ready)
 	return w, nil
 }
 
@@ -280,19 +291,17 @@ func (policy Policy) secretPaths(executable, dir, home string) ([]string, error)
 	return secrets, nil
 }
 
+// BeginClose includes the final background output transfer in shutdown monitoring.
+func (w *Worker) BeginClose() { w.closingOnce.Do(func() { close(w.closing) }) }
+
 func (w *Worker) Close() error {
-	w.input.Close() // EOF lets the worker stop every job and srt unwind its ACLs.
+	w.BeginClose()
+	w.input.Close()
+	defer w.cancel()
 	select {
 	case <-w.done:
-		w.cancel()
 		return w.err
-	case <-time.After(shutdownGrace):
-		w.cancel()
-	}
-	select {
-	case <-w.done:
-		return errors.Join(fmt.Errorf("워커 종료 지연 (PID %d)", w.pid.Load()), w.err)
-	case <-time.After(3 * shutdownGrace):
-		return fmt.Errorf("워커가 끝나지 않음 (PID %d)", w.pid.Load())
+	case <-w.aborted:
+		return w.abortErr
 	}
 }

@@ -102,12 +102,11 @@ func (p *process) wait() {
 		exit, err := p.job.wait()
 		exited <- outcome{exit, err}
 	}()
+	a := activity{since: time.Now(), limit: p.stall}
 	var tick <-chan time.Time
 	if p.stall > 0 {
-		tick = time.Tick(max(time.Millisecond, min(time.Second, p.stall/4)))
+		tick = time.Tick(a.interval())
 	}
-	var last progress
-	since := time.Now()
 	for {
 		select {
 		case end := <-exited:
@@ -126,13 +125,10 @@ func (p *process) wait() {
 				p.stopped = "timeout"
 			}
 		case <-tick:
-			now, err := p.job.sample(p.stdout.count() + p.stderr.count())
+			stalled, err := a.stalled(p.job, p.stdout.count()+p.stderr.count())
 			if err != nil {
-				p.err = fmt.Errorf("job accounting: %w", err)
-			} else if now != last {
-				last, since = now, time.Now()
-				continue
-			} else if time.Since(since) < p.stall {
+				p.err = err
+			} else if !stalled {
 				continue
 			} else {
 				p.stopped = "stalled"

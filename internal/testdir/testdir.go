@@ -161,7 +161,7 @@ func removeOwner(root, other string, entries []os.DirEntry) error {
 		}
 	}
 	// A machine without srt holds no grants.
-	if err := sandbox.ForgetUnder(context.Background(), dirs...); !errors.Is(err, exec.ErrNotFound) {
+	if err := sandbox.ForgetUnder(context.Background(), sandbox.DefaultStall, dirs...); !errors.Is(err, exec.ErrNotFound) {
 		errs = append(errs, err)
 	}
 	// Windows removes a file only once nobody holds it open.

@@ -27,7 +27,7 @@ type boxRecord struct {
 
 func (e *Engine) records() string { return filepath.Join(e.Home, "data", "sandbox-records") }
 
-func (x *executor) openBox(life context.Context, scope writeScope) (result *shellBox, err error) {
+func (x *executor) openBox(life context.Context, scope writeScope, policy sandbox.Policy) (result *shellBox, err error) {
 	l := x.l
 	l.boxMu.Lock()
 	defer l.boxMu.Unlock()
@@ -38,7 +38,7 @@ func (x *executor) openBox(life context.Context, scope writeScope) (result *shel
 	if err = fileio.EnsurePrivateDirectory(filepath.Join(l.Home, "archive")); err != nil {
 		return nil, err
 	}
-	record, policy, err := l.boxPolicy(scope)
+	record, err := l.boxPolicy(scope, &policy)
 	if err != nil {
 		return nil, err
 	}
@@ -62,9 +62,9 @@ func (x *executor) openBox(life context.Context, scope writeScope) (result *shel
 			return nil, err
 		}
 	}
-	policy.Network = x.decideNetwork
 	policy.AllowWrite = append(slices.Clip(record.Write), env.State, env.Cache)
 	policy.AllowCreate = record.Create
+	policy.Stall = l.srtStall
 	worker, err := sandbox.Start(life, l.Worker, l.c.Repo, policy, env)
 	if err != nil {
 		return nil, err
@@ -87,33 +87,23 @@ func (e *startError) Error() string {
 }
 func (e *startError) Unwrap() []error { return []error{e.start, e.cleanup} }
 
-func (l *live) boxPolicy(scope writeScope) (boxRecord, sandbox.Policy, error) {
-	var policy sandbox.Policy
+func (l *live) boxPolicy(scope writeScope, policy *sandbox.Policy) (boxRecord, error) {
 	var record boxRecord
 	home, err := gitops.PhysicalPath(l.Home)
 	if err != nil {
-		return record, policy, err
+		return record, err
 	}
-	parent := filepath.Join(home, "sandbox")
+
 	for _, root := range scope.paths() {
 		actual, err := gitops.PhysicalPath(root)
 		if err != nil {
-			return record, policy, err
+			return record, err
 		}
 		if !sameDirectory(actual, root) {
-			return record, policy, fmt.Errorf("%s: %s", root, boundaryChanged)
+			return record, fmt.Errorf("%s: %s", root, boundaryChanged)
 		}
 		if inside(home, root) || inside(root, home) {
-			// A write denial also covers nested worker directories. Keep state
-			// outside the denial instead of punching a hole through the home.
 			policy.DenyWrite = []string{home}
-			parent, err = gitops.PhysicalPath(os.TempDir())
-			if err != nil {
-				return record, policy, err
-			}
-			if inside(home, parent) {
-				return record, policy, fmt.Errorf("임시 폴더가 Theora 홈 안에 있음: %s", parent)
-			}
 		}
 		if inside(home, root) {
 			continue
@@ -124,19 +114,20 @@ func (l *live) boxPolicy(scope writeScope) (boxRecord, sandbox.Policy, error) {
 			record.Create = append(record.Create, root)
 		}
 	}
-	if err = os.MkdirAll(parent, 0700); err != nil {
-		return record, policy, err
+	parent, err := scope.stateParent(home, len(policy.DenyWrite) > 0)
+	if err != nil {
+		return record, err
 	}
 	record.Dir = filepath.Join(parent, "theora-sandbox-"+l.c.ID+"-"+rand.Text())
 	record.Marks = make(map[string][]string)
 	for _, repo := range record.Write {
 		missing, err := permission.GitPlaceholders(repo)
 		if err != nil {
-			return record, policy, err
+			return record, err
 		}
 		record.Marks[repo] = slices.Concat(l.marks[repo], missing)
 	}
-	return record, policy, nil
+	return record, nil
 }
 
 func (r boxRecord) prepare(name string) error {
@@ -197,7 +188,7 @@ func (e *Engine) cleanupBox(ctx context.Context, name string, r boxRecord, faile
 			marks = append(marks, r.Marks[root]...)
 		}
 	}
-	err := sandbox.Forget(ctx, roots...)
+	err := sandbox.Forget(ctx, e.srtStall, roots...)
 	if failedStart && errors.Is(err, exec.ErrNotFound) {
 		err = nil
 	}
@@ -211,4 +202,25 @@ func (e *Engine) cleanupBox(ctx context.Context, name string, r boxRecord, faile
 		err = fmt.Errorf("%s: %w", r.Dir, err)
 	}
 	return e.cleanupResult(name, err)
+}
+
+func (scope writeScope) stateParent(home string, external bool) (string, error) {
+	parent := filepath.Join(home, "sandbox")
+	var err error
+	if external {
+		parent, err = fileio.SandboxStateParent()
+		if err != nil {
+			return "", err
+		}
+		if inside(home, parent) || slices.ContainsFunc(scope.paths(), func(root string) bool { return inside(root, parent) }) {
+			return "", fmt.Errorf("쓰기 범위가 Theora 홈과 워커 상태 폴더에 함께 겹쳐 격리할 수 없음: %s · %s", home, parent)
+		}
+		if err = sandbox.EnsureStateParent(parent); err != nil {
+			return "", err
+		}
+	} else if err = os.MkdirAll(parent, 0700); err != nil {
+		return "", err
+	}
+
+	return parent, nil
 }

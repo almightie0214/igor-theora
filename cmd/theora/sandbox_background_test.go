@@ -60,13 +60,27 @@ func hostBackground(t *testing.T) (*sandboxChat, int, chan struct{}) {
 func TestSRTSandboxBackgroundOutput(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
+	for _, end := range []string{"exit", "stop"} {
+		t.Run(end, func(t *testing.T) { checkRetiredPreview(t, end) })
+	}
+}
+
+func checkRetiredPreview(t *testing.T, end string) {
+	t.Helper()
 	const question = "Show preview progress"
 	// A sandbox on Linux has its own network namespace. Let the preview
 	// observe the second command through the project, without any host socket.
 	c := sandboxConsole(t)
 	testdir.Write(t, filepath.Join(c.repo, "preview.cjs"), `const fs = require("node:fs")
 console.log("Preview ready")
-setInterval(() => { if (fs.existsSync("expanded")) console.log("New output") },100)
+const timer = setInterval(() => {
+ if (fs.existsSync("finish")) {
+   clearInterval(timer)
+   console.log("final line")
+   console.error("build failed")
+   process.exitCode = 7
+ } else if (fs.existsSync("expanded")) console.log("New output")
+},100)
 `)
 	c.sandboxOpen()
 	c.sandboxSend("Start", testdir.CallReply("shell", "command", "node preview.cjs", "background", true))
@@ -96,10 +110,17 @@ setInterval(() => { if (fs.existsSync("expanded")) console.log("New output") },1
 		t.Fatalf("preview output: %s", got)
 	}
 	c.call("PUT", "/api/sandbox/settings", map[string]int{"idle_seconds": 600}, 200)
-	c.call("POST", c.path+"/background/1/stop", nil, 200)
+	if end == "exit" {
+		testdir.Write(t, filepath.Join(c.repo, "finish"), "yes")
+	} else {
+		c.call("POST", c.path+"/background/1/stop", nil, 200)
+	}
 	waitConsole(t, c.eventsCh, "old preview stopped", func() bool { return !previewGraphJob(c).EndedAt.IsZero() })
 	waitBoxes(t, c.home, 0)
 	testdir.CheckGrants(t, []string{c.repo, other})
+	if end == "exit" {
+		checkFinalOutput(t, c)
+	}
 }
 
 func previewGraphJob(c *sandboxChat) conversation.Job {
@@ -154,5 +175,14 @@ func TestStopBackground(t *testing.T) {
 			}
 			waitProcessEnd(t, pid)
 		})
+	}
+}
+
+func checkFinalOutput(t *testing.T, c *sandboxChat) {
+	t.Helper()
+	c.sandboxSend("Read the last output", testdir.CallReply("shell_output", "id", previewJob))
+	got := c.sandboxResult("Read the last output")
+	if !strings.Contains(got, "final line") || !strings.Contains(got, "build failed") || !strings.Contains(got, "exit_code=7") || strings.Contains(got, "Preview ready") {
+		t.Fatal(got)
 	}
 }

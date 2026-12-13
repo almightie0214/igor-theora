@@ -66,6 +66,8 @@ type Engine struct {
 	stats          sync.Map
 	access         accessRequests
 	pendingCleanup map[string]error
+	staleTasks     *taskloop.StaleWorkspaces
+	srtStall       time.Duration
 	activeRecords  map[string]bool
 	// canvasLocks holds a *sync.Mutex per conversation id that orders reads and changes of its canvas board.
 	// ponytail: entries stay for the engine's life, a few bytes per conversation opened.

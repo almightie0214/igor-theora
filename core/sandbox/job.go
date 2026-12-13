@@ -1,10 +1,13 @@
 package sandbox
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os/exec"
+	"sync/atomic"
 	"time"
 )
 
@@ -22,11 +25,90 @@ func (j *runningJob) waitSuccess() error {
 	return err
 }
 
-// EOF lets the worker end command groups and the launcher revoke grants.
-// Only force the job if shutdown itself stops making progress.
 const shutdownGrace = 10 * time.Second
 
-func (w *Worker) runJob(ctx context.Context, cmd *exec.Cmd) error {
+// Progress counts transferred bytes, never CPU time.
+type progress struct{ io, output uint64 }
+
+type activity struct {
+	last  progress
+	since time.Time
+	limit time.Duration
+}
+
+func (a *activity) stalled(job *runningJob, output uint64) (bool, error) {
+	now, err := job.sample(output)
+	if err != nil {
+		return false, fmt.Errorf("job accounting: %w", err)
+	}
+	if now != a.last {
+		a.last = now
+		a.since = time.Now()
+	}
+	return time.Since(a.since) >= a.limit, nil
+}
+
+func (a *activity) interval() time.Duration {
+	return max(time.Millisecond, min(time.Second, a.limit/4))
+}
+
+type countedStream struct {
+	dest  io.Writer
+	bytes *atomic.Uint64
+}
+
+func (s countedStream) Write(p []byte) (int, error) {
+	n, err := s.dest.Write(p)
+	s.bytes.Add(uint64(n))
+	return n, err
+}
+
+type jobExit struct {
+	done chan struct{}
+	err  error
+}
+
+func (j *runningJob) exit() *jobExit {
+	exited := &jobExit{done: make(chan struct{})}
+	go func() { exited.err = j.waitSuccess(); close(exited.done) }()
+	return exited
+}
+
+// Watch only the operation holding up startup or teardown. Between them
+// an idle worker or a quiet background command may run indefinitely.
+func (j *runningJob) watch(ctx context.Context, exited *jobExit, ready <-chan struct{}, limit time.Duration, out *atomic.Uint64, operation string) error {
+	a := activity{since: time.Now(), limit: cmp.Or(limit, DefaultStall)}
+	tick := time.NewTicker(a.interval())
+	defer tick.Stop()
+	for {
+		select {
+		case <-exited.done:
+			return nil
+		case <-ready:
+			return nil
+		case <-ctx.Done():
+			return errors.Join(ctx.Err(), j.kill())
+		case <-tick.C:
+			stalled, err := a.stalled(j, out.Load())
+			if !stalled && err == nil {
+				continue
+			}
+			select {
+			case <-exited.done:
+				return nil
+			case <-ready:
+				return nil
+			default:
+			}
+			if stalled {
+				err = fmt.Errorf("%s 동안 출력·입출력 진전 없음", a.limit)
+			}
+			return errors.Join(fmt.Errorf("%s (PID %d): %w", operation, j.pid, err), j.kill())
+		}
+	}
+}
+
+func (w *Worker) runJob(ctx context.Context, cmd *exec.Cmd, init request, reader io.Closer) error {
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -34,30 +116,40 @@ func (w *Worker) runJob(ctx context.Context, cmd *exec.Cmd) error {
 	if err != nil {
 		return err
 	}
-	w.pid.Store(int64(job.pid))
 	defer job.close()
-	exited := make(chan error, 1)
-	go func() { exited <- job.waitSuccess() }()
-	select {
-	case err := <-exited:
-		if ctx.Err() != nil {
-			return nil
+	w.pid.Store(int64(job.pid))
+	exited := job.exit()
+	name := "대화 워커"
+	if init.Op == "init" {
+		name = "theora-srt"
+	}
+	path := fmt.Sprintf("%s · 작업 폴더 %s · 상태 %s", name, init.Dir, init.Folders.State)
+	err = job.watch(ctx, exited, w.ready, init.Stall, &w.transferred, path+" 시작")
+	if err == nil {
+		select {
+		case <-exited.done:
+			if ctx.Err() != nil {
+				return nil
+			}
+			return exited.err
+		case <-ctx.Done():
+			w.input.Close()
+		case <-w.closing:
 		}
-		return err
-	case <-ctx.Done():
-		w.input.Close()
+		err = job.watch(context.Background(), exited, nil, init.Stall, &w.transferred, path+" 종료")
+		if err == nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return exited.err
+		}
 	}
-	select {
-	case <-exited:
-		return nil
-	case <-time.After(shutdownGrace):
-		err = errors.Join(fmt.Errorf("워커가 끝나지 않아 강제 종료함 (PID %d)", job.pid), job.kill())
-	}
-	// The wait owns the diagnostic streams. Only read those after it returns.
-	<-exited
+	// Unblock the handshake and any final reads even if a killed process
+	// remains in an uninterruptible system call. Its streams still belong to Wait.
+	w.abortErr = err
+	close(w.aborted)
+	reader.Close()
+	w.input.Close()
+	<-exited.done
 	return err
 }
-
-// progress counts only bytes moved: output, reads and writes. CPU time is not
-// progress, or a loop that retries a refused call would never stall.
-type progress struct{ io, output uint64 }

@@ -109,8 +109,20 @@ func checkWritten(t *testing.T, locked string, want map[string]string) {
 // when other sessions are still using their own records.
 func TestSRTRetrySandboxCleanup(t *testing.T) {
 	testdir.SRT(t)
-	c := sandboxConsole(t)
-	c.mode = "auto"
+	home, profile := configuredHome(t)
+	stale := filepath.Join(home, "theora-work", "abandoned")
+	testdir.Write(t, filepath.Join(stale, "note"), "leftover")
+	if err := os.Chmod(filepath.Dir(stale), 0500); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := os.Chmod(filepath.Dir(stale), 0700); err != nil && !os.IsNotExist(err) {
+			t.Error(err)
+		}
+	}()
+	provider := make(chatProvider)
+	api := startConsole(t, home, profile, testdir.ModelServer(t, provider.chatServe))
+	c := &sandboxChat{testConsole: api, home: home, profile: profile, repo: projectRepo(t), mode: "auto", eventsCh: api.events(t.Context(), ""), provider: provider}
 	c.sandboxOpen()
 	c.sandboxSend("Open", testdir.CallReply("shell", "command", "echo first"))
 	if got := c.sandboxResult("Open"); !strings.Contains(got, "exit_code=0") {
@@ -130,10 +142,13 @@ func TestSRTRetrySandboxCleanup(t *testing.T) {
 		Error string `json:"cleanup_error"`
 	}
 	c.get("/api/health", &health)
-	if !strings.Contains(health.Error, dir) {
+	if !strings.Contains(health.Error, dir) || !strings.Contains(health.Error, stale) {
 		t.Fatalf("missing cleanup diagnostic: %s", health.Error)
 	}
 	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Dir(stale), 0700); err != nil {
 		t.Fatal(err)
 	}
 	c.call("PUT", c.path+"/mode", map[string]string{"mode": "auto"}, 200)
@@ -145,6 +160,9 @@ func TestSRTRetrySandboxCleanup(t *testing.T) {
 	c.get("/api/health", &health)
 	if health.Error != "" {
 		t.Fatal(health.Error)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Fatalf("Task workspace still present: %v", err)
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
 		t.Fatalf("cleanup retry: %v %v", entries, err)
