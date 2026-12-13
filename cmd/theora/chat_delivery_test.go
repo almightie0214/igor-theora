@@ -13,12 +13,14 @@ import (
 type chatRequest struct {
 	input codex.Request
 	reply chan codex.Response
+	// refuse answers the request as a provider that will not take it.
+	refuse chan *testdir.HTTPError
 }
 
 type chatProvider chan chatRequest
 
 func (p chatProvider) chatServe(r *http.Request, req codex.Request) (codex.Response, error) {
-	call := chatRequest{input: req, reply: make(chan codex.Response, 1)}
+	call := chatRequest{input: req, reply: make(chan codex.Response, 1), refuse: make(chan *testdir.HTTPError, 1)}
 	select {
 	case p <- call:
 	case <-r.Context().Done():
@@ -27,6 +29,8 @@ func (p chatProvider) chatServe(r *http.Request, req codex.Request) (codex.Respo
 	select {
 	case response := <-call.reply:
 		return response, nil
+	case refusal := <-call.refuse:
+		return codex.Response{}, refusal
 	case <-r.Context().Done():
 		return codex.Response{}, r.Context().Err()
 	}

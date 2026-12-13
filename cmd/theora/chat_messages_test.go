@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"net/http"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -261,6 +262,102 @@ func TestSRTChatFileQuestion(t *testing.T) {
 	}
 	req.reply <- testdir.Text("Twelve.")
 	s.chatAnswer(again, "Twelve")
+	chatRefusedWhole(t, s, provider)
+	chatRefusedFiles(t, s, provider, received, seeds)
+	s.stop()
+	s.testConsole = startConsole(t, home, profile, testdir.ModelServer(t, provider.chatServe))
+	s.events = s.testConsole.events(ctx, "")
+	const last = "What is left to read?"
+	s.sendMessage(s.path, last)
+	chatWithoutRefused(t, s, provider, "question after the second restart") <- testdir.Text("The seed list and the notebook.")
+	s.chatAnswer(last, "seed list")
+}
+
+// chatCarried is what a request holds: a PDF, its pictures and the words a person sent.
+func chatCarried(req codex.Request) (pdf bool, pictures int, text string) {
+	for _, item := range req.Items {
+		if item.Role != "user" {
+			continue
+		}
+		pdf = pdf || slices.ContainsFunc(item.Files, func(f codex.File) bool { return f.Mime == codex.MimePDF })
+		pictures += len(item.Images)
+		text += item.Text + "\n"
+	}
+	return pdf, pictures, text
+}
+
+func chatRefuse(req chatRequest, why string) {
+	req.refuse <- &testdir.HTTPError{Status: http.StatusBadRequest, Body: `{"error":{"message":"` + why + `"}}`}
+}
+
+// chatWithoutRefused takes the next request, which carries neither the refused PDF nor
+// the refused picture but says in their place that they never arrived.
+func chatWithoutRefused(t *testing.T, s *chatSession, provider chatProvider, what string) chan<- codex.Response {
+	t.Helper()
+	req := receive(t, provider, s.events, what)
+	pdf, pictures, text := chatCarried(req.input)
+	if pdf || pictures != 0 || !strings.Contains(text, "[첨부 파일] plan.pdf\n모델 제공자가 이 PDF를 받지 않아") || !strings.Contains(text, "장은 모델 제공자가 받지 않아") {
+		t.Fatalf("%s: pdf=%t pictures=%d\n%s", what, pdf, pictures, text)
+	}
+	return req.reply
+}
+
+// A provider that refuses the request whatever it carries leaves the record whole,
+// and its first answer shows as the conversation error.
+func chatRefusedWhole(t *testing.T, s *chatSession, provider chatProvider) {
+	t.Helper()
+	s.sendMessage(s.path, "Is anyone there?")
+	for _, what := range []string{"the whole request", "the request without the PDF", "the request without the picture", "the request without either"} {
+		chatRefuse(receive(t, provider, s.events, what), "no to "+what)
+	}
+	waitConsole(t, s.events, "the provider's refusal as the conversation error", func() bool {
+		var v conversation.View
+		s.get(s.path, &v)
+		return v.Status == "error" && strings.Contains(v.Error, "no to the whole request")
+	})
+}
+
+// A provider that refuses an attachment: the person reads that it was refused, the
+// attachment leaves the record and the turn goes on without it.
+func chatRefusedFiles(t *testing.T, s *chatSession, provider chatProvider, whole func(codex.Request) bool, seeds string) {
+	t.Helper()
+	const third = "Which seeds were on the list?"
+	s.sendMessage(s.path, third)
+	req := receive(t, provider, s.events, "question the provider refuses over the PDF")
+	if !whole(req.input) {
+		t.Fatalf("a request refused whatever it carried changed the record: %+v", req.input.Items)
+	}
+	chatRefuse(req, "this model does not read files")
+	req = receive(t, provider, s.events, "the same question without the PDF")
+	pdf, pictures, text := chatCarried(req.input)
+	if pdf || pictures == 0 || !strings.Contains(text, third) || !strings.Contains(text, "[첨부 파일] seeds.txt\n"+seeds) ||
+		!strings.Contains(text, "[첨부 파일] plan.pdf\n모델 제공자가 이 PDF를 받지 않아") {
+		t.Fatalf("request after the refused PDF: pdf=%t pictures=%d\n%s", pdf, pictures, text)
+	}
+	req.reply <- testdir.Text("Lettuce and basil.")
+	s.chatAnswer(third, "Lettuce")
+	const fourth = "And what does the picture show?"
+	s.sendMessage(s.path, fourth)
+	req = receive(t, provider, s.events, "question the provider refuses over the picture")
+	if pdf, _, _ := chatCarried(req.input); pdf {
+		t.Fatal("the refused PDF went to the provider again")
+	}
+	chatRefuse(req, "this model does not see images")
+	chatWithoutRefused(t, s, provider, "the same question without the picture") <- testdir.Text("I cannot see it.")
+	s.chatAnswer(fourth, "cannot see")
+	var notices []string
+	for _, item := range s.view(s.path).Items {
+		if item.Kind == "notice" {
+			notices = append(notices, item.Text)
+		}
+	}
+	for _, want := range [][]string{{"기록에서 뺌", "PDF plan.pdf", "this model does not read files"}, {"기록에서 뺌", "그림 1장", "this model does not see images"}} {
+		if !slices.ContainsFunc(notices, func(n string) bool {
+			return !slices.ContainsFunc(want, func(w string) bool { return !strings.Contains(n, w) })
+		}) {
+			t.Errorf("no notice with %q among %q", want, notices)
+		}
+	}
 }
 
 // Behavior 7: editing the conversation's to-do list shows the updated list when reopened.

@@ -79,7 +79,7 @@ func (t *transcript) originalInstruction(d instruction) (codex.Item, error) {
 	if item.Kind == "function_call_output" {
 		return message(item.Output), nil
 	}
-	return item, nil
+	return t.withoutRefused(d.ID, item), nil
 }
 
 func sectionHeading(id int, seg segment, n *memo) historySection {

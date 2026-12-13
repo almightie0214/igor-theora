@@ -247,6 +247,8 @@ func eventSummary(e session.Event) (kind, summary string) {
 		return "model_request", fmt.Sprintf("%d items, %d tools", len(e.Request.Items), len(e.Request.Tools))
 	case e.Compaction != nil:
 		return "compaction", fmt.Sprintf("%d input tokens, items %d-%d", e.Compaction.InputTokens, e.Compaction.First, e.Compaction.Last)
+	case e.Refused != nil:
+		return "attachment_refused", e.Refused.Line()
 	case e.Window != nil:
 		return "window_refresh", fmt.Sprintf("%s/%s %d -> %d", e.Window.Provider, e.Window.Model, e.Window.Old, e.Window.New)
 	case e.Work != nil && e.Work.Command != "":

@@ -6,7 +6,7 @@ const stateKinds = ['decision', 'piece', 'round_end', 'task_status', 'landing', 
 const detailKinds = [
   'round_start', 'gate_verdict', 'check', 'task_stage', 'model_request', 'model_response',
   'function_call', 'function_call_output', 'snapshot', 'mcp', 'compaction',
-  'window_refresh', 'memo_model_request', 'memo_model_response', 'memo_window_refresh',
+  'window_refresh', 'memo_model_request', 'memo_model_response', 'memo_window_refresh', 'attachment_refused',
 ]
 
 export interface Delta { conversation: string; restart: boolean; text: string }
