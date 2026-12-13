@@ -24,9 +24,9 @@ type FileText struct {
 
 const fileLimit = 512 << 10
 
-// FilePath resolves the name shown in chat without reading the file.
+// FilePath resolves a name relative to the conversation or task project without reading the file.
 func (e *Engine) FilePath(id, path string) (string, error) {
-	c, err := e.Store.Conversation(id)
+	item, err := e.Store.ArchiveItem(id)
 	if err != nil {
 		return "", err
 	}
@@ -34,7 +34,7 @@ func (e *Engine) FilePath(id, path string) (string, error) {
 		return "", errors.New("경로가 필요함")
 	}
 	if !filepath.IsAbs(path) {
-		path = filepath.Join(c.Repo, path)
+		path = filepath.Join(item.Repo, path)
 	}
 	return filepath.Abs(path)
 }

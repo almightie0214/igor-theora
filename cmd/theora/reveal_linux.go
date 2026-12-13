@@ -5,6 +5,6 @@ import (
 	"path/filepath"
 )
 
-func reveal(path string) error {
-	return exec.Command("xdg-open", filepath.Dir(path)).Run()
+func revealCommand(path string) *exec.Cmd {
+	return exec.Command("xdg-open", filepath.Dir(path))
 }

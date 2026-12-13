@@ -362,6 +362,7 @@ func TestConsoleFilePatch(t *testing.T) {
 	trace := traceSnapshotGit(t, j.home)
 	c.get("/api/tasks/"+j.id+"/diff", &listing)
 	trace()
+	checkCopiedPath(t, c, "/api/tasks/"+j.id, "chapter.txt", j.repo)
 	times := map[string]time.Time{}
 	for _, file := range listing.Files {
 		times[file.Path] = file.At

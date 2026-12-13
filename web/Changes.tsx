@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { conversationEndpoint, taskEndpoint } from './api'
 import { CodeLines, type AddComment, type CodeLine, type LineHit } from './Code'
-import { CopyButton, Icon, IconButton } from './icons'
+import { CopyPathButton } from './FileLink'
+import { Icon, IconButton } from './icons'
 import { rowTime, timeOf } from './detail'
 import { useRead } from './useRead'
 import type { TurnStart } from './conversation'
@@ -81,7 +82,7 @@ export function Changes({ task, piece, version }: { task: string; piece: string;
     {diff?.base && diff.end && <Files key={diff.base + ':' + diff.end} files={diff.files}
       summary={<><span className="mono" title={diff.base}>{diff.base.slice(0, 7)}</span> → <span className="mono" title={diff.end}>{diff.end.slice(0, 7)}</span></>}
       patch={file => <TaskPatch path={path + (path.includes('?') ? '&' : '?') + new URLSearchParams({file})} file={file}/>}
-      actions={(file, open) => open && <CopyButton text={file} label="경로 복사"/>}/>}</>
+      actions={(file, open) => open && <CopyPathButton base={taskEndpoint(task)} path={file}/>}/>}</>
 }
 
 type TurnChanges = { from: number; to: number; files?: Counts[] }

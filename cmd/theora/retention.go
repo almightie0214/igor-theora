@@ -139,7 +139,7 @@ func (a *consoleAPI) openItem(r *http.Request) error {
 }
 
 // look serves a read of a live item's files beside other reads. An archived item is
-// not restored for it: opening the conversation does that first.
+// not restored for it: opening the item does that first.
 func (a *consoleAPI) look(fn endpoint) endpoint {
 	return func(r *http.Request) (any, error) {
 		unlock := a.holdItem(r.PathValue("id"), true)
@@ -148,7 +148,7 @@ func (a *consoleAPI) look(fn endpoint) endpoint {
 		if err != nil {
 			return nil, err
 		}
-		if archiveKind(item.ID) == "task" {
+		if strings.HasPrefix(r.URL.Path, "/api/tasks/") != (archiveKind(item.ID) == "task") {
 			return nil, sql.ErrNoRows
 		}
 		if item.ArchivedAt != "" {
