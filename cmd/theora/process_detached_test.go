@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/core/taskloop"
@@ -88,9 +89,11 @@ func TestSRTProcessDetachedTask(t *testing.T) {
 	finishModel()
 	waitEvent(t, exited, progress, "detached Task to exit")
 	// A killed console leaves its conversation sandbox, and the placeholders that protect
-	// the project's Git folder, for the next startup.
-	startConsole(t, home, profile, "")
+	// the project's Git folder, for the next startup. The landing came while no console ran,
+	// so the next one reports it.
+	next := startConsole(t, home, profile, testdir.ModelServer(t, testdir.Fixed(testdir.Text("The note was published."))))
 	checkGitPlaceholder(t, repo, false)
+	waitReport(t, next, path, "착륙", "The note was published.")
 	data, err := os.ReadFile(filepath.Join(repo, "note.txt"))
 	if err != nil || string(data) != "Finished after closing the console." {
 		t.Fatalf("detached result: %q: %v", data, err)
@@ -119,6 +122,18 @@ func TestSRTProcessDetachedTask(t *testing.T) {
 			t.Errorf("expected one %q stage:\n%s", line, out)
 		}
 	}
+}
+
+// waitReport waits until the assistant answered the conversation's Task notice on its own.
+func waitReport(t *testing.T, c *testConsole, path, notice, answer string) {
+	t.Helper()
+	waitConsole(t, c.events(t.Context(), ""), "the report of "+notice, func() bool {
+		v := c.view(path)
+		at := slices.IndexFunc(v.Items, func(i conversation.Item) bool { return i.Kind == "notice" && strings.Contains(i.Text, notice) })
+		return v.Status == "idle" && at >= 0 && slices.ContainsFunc(v.Items[at+1:], func(i conversation.Item) bool {
+			return i.Kind == "assistant" && i.Text == answer
+		})
+	})
 }
 
 // registrationCard lets the sandboxed shell that registers the submodule run and
