@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"slices"
 	"time"
@@ -31,7 +32,7 @@ type usedCatalog struct {
 	// its first request measures them.
 	EffortCandidates []string `json:"effort_candidates"`
 	unused           []config.ModelName
-	providers        []string
+	usedBy           map[config.ModelName][]string
 }
 
 type lookup int
@@ -47,8 +48,7 @@ func (a *consoleAPI) usedModels(r *http.Request) (any, error) {
 }
 
 func (a *consoleAPI) refreshUsedModels(r *http.Request) (any, error) {
-	c := &usedCatalog{Problems: map[string]string{}}
-	jobs, err := a.usedProviders(c, fullLookup)
+	jobs, err := a.usedProviders(r.Context(), &usedCatalog{}, fullLookup)
 	if err != nil {
 		return nil, err
 	}
@@ -77,21 +77,9 @@ func (a *consoleAPI) readUsedModels(ctx context.Context, mode lookup) (*usedCata
 		target.ContextWindow = 0
 		c.Default = &target
 	}
-	usedBy := rolesUsing(roles)
-	if _, err := a.usedProviders(c, mode); err != nil {
+	c.usedBy = rolesUsing(roles)
+	if _, err := a.usedProviders(ctx, c, mode); err != nil {
 		return nil, err
-	}
-	rows, err := a.listedModels(ctx, c.providers)
-	if err != nil {
-		return nil, err
-	}
-	for _, row := range rows {
-		if row.ManualOnly {
-			continue
-		}
-		name := config.ModelName{Provider: row.Provider, Model: row.Model}
-		pinned := c.isDefault(name) || len(usedBy[name]) > 0
-		c.Models = append(c.Models, usedModel{name, row.ContextWindow, row.Efforts, pinned || !slices.Contains(unused, name), usedBy[name], a.db.IsNewModel(name)})
 	}
 	return c, nil
 }
@@ -122,10 +110,10 @@ func (c *usedCatalog) listed(name config.ModelName) bool {
 	return slices.ContainsFunc(c.Models, func(m usedModel) bool { return m.ModelName == name })
 }
 
-// usedProviders fills c with the providers whose models can be used and their lookup state.
+// usedProviders reads each provider once unless a full refresh will read it after the jobs finish.
 // staleLookup starts a lookup for a provider not looked up in this run, past six hours,
 // or whose accounts changed since; fullLookup starts one for every provider.
-func (a *consoleAPI) usedProviders(c *usedCatalog, mode lookup) ([]*catalogJob, error) {
+func (a *consoleAPI) usedProviders(ctx context.Context, c *usedCatalog, mode lookup) ([]*catalogJob, error) {
 	dir, err := config.SecretsDir(a.profile)
 	if err != nil {
 		return nil, err
@@ -141,33 +129,48 @@ func (a *consoleAPI) usedProviders(c *usedCatalog, mode lookup) ([]*catalogJob, 
 		byProvider[account.Provider] = append(byProvider[account.Provider], account)
 	}
 	var jobs []*catalogJob
-	for _, account := range accounts {
-		id := account.Provider
-		if slices.Contains(c.providers, id) || account.AuthError != "" {
+	for _, id := range slices.Sorted(maps.Keys(byProvider)) {
+		group := byProvider[id]
+		if !slices.ContainsFunc(group, func(account provider.AccountInfo) bool { return account.AuthError == "" }) {
 			continue
 		}
 		p, ok := codex.ProviderByID(id)
 		if !ok || p.JudgeOnly {
 			continue
 		}
-		c.providers = append(c.providers, id)
-		if c.note(id, a.db.Catalog(id), byProvider[id], mode) {
-			jobs = append(jobs, a.startCatalog(dir, p, mode == fullLookup))
+		if mode == fullLookup {
+			jobs = append(jobs, a.startCatalog(dir, p, true))
+			continue
+		}
+		snapshot, err := provider.ReadCatalog(ctx, a.db, id, group)
+		if err != nil {
+			return nil, err
+		}
+		a.note(c, id, snapshot)
+		if mode == staleLookup && snapshot.Stale {
+			jobs = append(jobs, a.startCatalog(dir, p, false))
 		}
 	}
-	slices.Sort(c.providers)
 	return jobs, nil
 }
 
-func (c *usedCatalog) note(id string, catalog *provider.Catalog, accounts []provider.AccountInfo, mode lookup) bool {
-	at, problem, stale := catalog.Status(accounts)
-	if problem != nil {
-		c.Problems[id] = problem.Error()
+func (a *consoleAPI) note(c *usedCatalog, id string, snapshot provider.CatalogSnapshot) {
+	if snapshot.Problem != nil {
+		c.Problems[id] = snapshot.Problem.Error()
 	}
-	if !at.IsZero() && (c.QueriedAt == nil || at.Before(*c.QueriedAt)) {
+	if at := snapshot.At; !at.IsZero() && (c.QueriedAt == nil || at.Before(*c.QueriedAt)) {
 		c.QueriedAt = &at
 	}
-	return mode == fullLookup || mode == staleLookup && stale
+	for _, model := range slices.Sorted(maps.Keys(snapshot.Models)) {
+		info := snapshot.Models[model]
+		if info.ManualOnly {
+			continue
+		}
+		name := config.ModelName{Provider: id, Model: model}
+		roles := c.usedBy[name]
+		used := c.isDefault(name) || len(roles) > 0 || !slices.Contains(c.unused, name)
+		c.Models = append(c.Models, usedModel{name, info.Window, info.Efforts, used, roles, a.db.IsNewModel(name)})
+	}
 }
 
 func (a *consoleAPI) saveUsedModel(r *http.Request) (any, error) {

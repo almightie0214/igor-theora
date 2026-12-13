@@ -25,14 +25,28 @@ type catalogLookup struct {
 	problem, err error
 }
 
-// Status returns a zero time for a different set of accounts. A token rotation
-// only warrants a retry if the previous lookup failed.
-func (c *Catalog) Status(accounts []AccountInfo) (time.Time, error, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.status(accounts)
+// CatalogSnapshot pairs a provider's stored models with their lookup status.
+type CatalogSnapshot struct {
+	Models  map[string]codex.Model
+	At      time.Time
+	Problem error
+	Stale   bool
 }
 
+// ReadCatalog reads the models and lookup status under the same lock used to publish them.
+func ReadCatalog(ctx context.Context, states StateStore, id string, accounts []AccountInfo) (CatalogSnapshot, error) {
+	c := states.Catalog(id)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	models, err := states.LoadModels(ctx, id)
+	if err != nil {
+		return CatalogSnapshot{}, err
+	}
+	at, problem, stale := c.status(accounts)
+	return CatalogSnapshot{models, at, problem, stale}, nil
+}
+
+// A token rotation only warrants a retry if the previous lookup failed.
 func (c *Catalog) status(accounts []AccountInfo) (time.Time, error, bool) {
 	same := func(a, b AccountInfo) bool {
 		return a.Key == b.Key && a.Kind == b.Kind && a.Email == b.Email && (c.problem == nil || a.Revision == b.Revision)
@@ -82,10 +96,20 @@ func (c *Catalog) runLookup(ctx context.Context, lookup *catalogLookup, refreshV
 	problem, err := query(ctx, refreshVersion)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if err == nil {
-		c.at, c.accounts, c.problem = time.Now(), lookup.accounts, problem
-	}
 	lookup.problem, lookup.err = problem, err
 	c.loading = nil
 	close(lookup.done)
+}
+
+// A failed save leaves the previous lookup visible while another account is tried.
+func (c *Catalog) publish(problem error, save func() error) (error, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if save != nil {
+		if err := save(); err != nil {
+			return problem, err
+		}
+	}
+	c.at, c.accounts, c.problem = time.Now(), c.loading.accounts, problem
+	return problem, nil
 }
