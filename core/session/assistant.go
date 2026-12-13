@@ -29,7 +29,7 @@ func expandUserPath(profile, path string) string {
 func (s *conversation) runAssistant(ctx context.Context) (Result, error) {
 	for {
 		if s.waiting {
-			if err := s.awaitHuman(ctx); err != nil {
+			if err := s.awaitMessage(ctx); err != nil {
 				return failed(ctx, err)
 			}
 		}
@@ -41,7 +41,9 @@ func (s *conversation) runAssistant(ctx context.Context) (Result, error) {
 	}
 }
 
-func (s *conversation) awaitHuman(ctx context.Context) error {
+// awaitMessage starts the next turn with the first message the caller sends: a human word,
+// or a harness notice the human expects an answer to.
+func (s *conversation) awaitMessage(ctx context.Context) error {
 	s.record(Event{Idle: true, Interrupted: s.interrupted})
 	s.interrupted = false
 	for {
@@ -61,15 +63,13 @@ func (s *conversation) awaitHuman(ctx context.Context) error {
 			if s.log.err != nil {
 				return s.log.err
 			}
-			if m.From == "human" {
-				// A buffered click received while idle belongs to the previous turn.
-				select {
-				case <-s.Interrupt:
-				default:
-				}
-				s.waiting = false
-				return nil
+			// A buffered click received while idle belongs to the previous turn.
+			select {
+			case <-s.Interrupt:
+			default:
 			}
+			s.waiting = false
+			return nil
 		}
 	}
 }

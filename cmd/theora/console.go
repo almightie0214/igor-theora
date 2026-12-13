@@ -220,7 +220,10 @@ func (a *consoleAPI) watch(ctx context.Context, cursor store.PushCursor) {
 	var sends sync.WaitGroup
 	var stages map[string]string
 	defer sends.Wait()
+	// From zero, a notice that came while no console ran is reported when this one starts.
+	var notices int64
 	for ctx.Err() == nil {
+		notices = a.reportTasks(notices)
 		err := a.db.WaitChange(ctx)
 		if err == nil {
 			stages, err = a.publishStages(stages)
@@ -236,6 +239,23 @@ func (a *consoleAPI) watch(ctx context.Context, cursor store.PushCursor) {
 		cursor = a.dispatchPush(ctx, cursor, &sends)
 	}
 }
+
+// reportTasks wakes each conversation whose commissioned Task landed or stopped and that has not
+// answered it yet. A conversation that cannot be woken shows why on the console output.
+func (a *consoleAPI) reportTasks(after int64) int64 {
+	ids, next, err := a.db.UnansweredTaskNotices(after)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Task 결과 보고 확인 실패: %v\n", err)
+		return after
+	}
+	for _, id := range ids {
+		if err := a.conversations.Wake(id); err != nil && a.ctx.Err() == nil {
+			fmt.Fprintf(os.Stderr, "%s: Task 결과 보고 시작 실패: %v\n", id, err)
+		}
+	}
+	return next
+}
+
 func (a *consoleAPI) subscription() (<-chan struct{}, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
