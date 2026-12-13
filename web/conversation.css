@@ -189,11 +189,16 @@ fieldset.permit-fields{border:0;margin:0;padding:0}
 label.question-choice{cursor:text;align-items:center}
 .question-choice textarea::placeholder{color:inherit;font-weight:600;opacity:1}
 .question-choice textarea:focus::placeholder{color:var(--muted);font-weight:400}
-.question-line{font-size:13px;color:var(--soft);margin:8px 0;overflow-wrap:anywhere}
-.question-line summary{list-style:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.question-line{margin:10px 0;border:1px solid var(--line);border-left:3px solid var(--line-strong);border-radius:8px;background:var(--raised);font-size:13px;line-height:1.6;color:var(--soft);overflow-wrap:anywhere}
+.question-line.answered{border-color:color-mix(in oklab,var(--accent-fg) 35%,transparent);border-left-color:var(--accent-fg);background:color-mix(in oklab,var(--accent-fg) 7%,var(--raised))}
+.question-line summary{display:flex;align-items:flex-start;gap:10px;padding:6px 10px;list-style:none;cursor:pointer}
 .question-line summary::-webkit-details-marker{display:none}
-.question-line b{color:var(--ink);font-weight:600}
+.question-picks{flex:1;min-width:0;display:grid;gap:2px}
+.question-head{font-size:12px;color:var(--muted)}
+.question-line b{color:var(--ink);font-size:14px;font-weight:600}
 .question-line b::before{content:'✓ ';color:var(--accent-fg)}
+.question-line summary>time{flex:none;font-size:12px;color:var(--muted)}
+.question-full{padding:6px 10px;border-top:1px solid var(--line)}
 @media(max-width:767.98px){
   .question-card{margin-inline:4px}
   .question-choice{min-height:44px}

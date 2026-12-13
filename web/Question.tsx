@@ -106,9 +106,13 @@ export function QuestionLine({questions, answer, at}: {questions?: Question[]; a
   const rows = questions?.map(q => ({header:q.header, question:q.question, values:answer?.answers?.[q.question]}))
     ?? Object.entries(answer?.answers || {}).map(([question, values]) => ({header:question, question, values}))
   const result = answer?.decision === 'answer' ? '' : answer?.decision === 'words' ? '말로 답함' : answer ? '취소됨' : '답 없이 끝남'
-  return <details className="question-line"><summary>
-    {rows.map(r => <span key={r.question}>{r.header}{!!r.values?.length && <> <b>{r.values.join(', ')}</b></>} · </span>)}
-    {result && result+' · '}<time dateTime={at}>{timeOf(at)}</time></summary>
-    {rows.map(r => <div key={r.question}>{r.question} — {r.values?.length ? <b>{r.values.join(', ')}</b> : result}</div>)}
+  // An answer is what the person decided, so it stands apart from the muted tool and notice lines around it.
+  return <details className={'question-line' + (answer?.decision === 'answer' ? ' answered' : '')}><summary>
+    <span className="question-picks">
+      {rows.map(r => <span key={r.question}><span className="question-head">{r.header}</span>{!!r.values?.length && <> <b>{r.values.join(', ')}</b></>}</span>)}
+      {result && <span>{result}</span>}
+    </span>
+    <time dateTime={at}>{timeOf(at)}</time></summary>
+    <div className="question-full">{rows.map(r => <div key={r.question}>{r.question} — {r.values?.length ? <b>{r.values.join(', ')}</b> : result}</div>)}</div>
   </details>
 }
