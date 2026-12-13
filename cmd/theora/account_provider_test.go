@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
@@ -12,12 +13,14 @@ import (
 	"net/http"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -80,7 +83,11 @@ func checkAccountBook(t *testing.T, output string) {
 	}
 }
 
+const accountNote = "Plant basil in May."
+
 // Behavior 63: each of the seven selected providers answers the effort measurement, receives a conversation's tool result and completes its answer.
+// A text file attached to the next words reaches each of them as words. A PDF reaches Codex, Claude and Vertex whole, in
+// their own request form; a conversation on any other provider refuses the words that carry it and says why.
 func TestSRTAccountProviderToolReply(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
@@ -104,6 +111,7 @@ func TestSRTAccountProviderToolReply(t *testing.T) {
 			testdir.Write(t, filepath.Join(repo, "title.txt"), accountBook)
 			next := testdir.Sequence(false, true)
 			var probes atomic.Int32
+			var attached atomic.Pointer[[]byte] // the request that carried the attached files
 			model := codexServer(t, func(w http.ResponseWriter, r *http.Request) {
 				if tc.provider == "vertex" && r.Host == "oauth2.googleapis.com" && r.URL.Path == "/token" {
 					io.WriteString(w, `{"access_token":"fixture-vertex","expires_in":3600,"token_type":"Bearer"}`)
@@ -124,8 +132,12 @@ func TestSRTAccountProviderToolReply(t *testing.T) {
 				}
 				final, ok := next()
 				if !ok {
-					http.Error(w, "unexpected additional fixture request", http.StatusBadRequest)
-					return
+					raw, err := io.ReadAll(r.Body)
+					if err != nil || !bytes.Contains(raw, []byte(accountNote)) || !attached.CompareAndSwap(nil, &raw) {
+						http.Error(w, "unexpected additional fixture request", http.StatusBadRequest)
+						return
+					}
+					r.Body, final = io.NopCloser(bytes.NewReader(raw)), true
 				}
 				switch tc.provider {
 				case "claude":
@@ -151,6 +163,40 @@ func TestSRTAccountProviderToolReply(t *testing.T) {
 			// The fixture catalog reports no efforts: five candidate levels and one request without effort.
 			if n := probes.Load(); n != 6 {
 				t.Errorf("effort measurement sent %d requests", n)
+			}
+			const ask = "What do these say?"
+			plan := codex.File{Name: "plan.pdf", Data: []byte("%PDF-1.4\n%%EOF\n")}
+			files := []codex.File{{Name: "notes.txt", Data: []byte(accountNote)}, plan}
+			pdf := base64.StdEncoding.EncodeToString(plan.Data)
+			sent := map[string][]string{
+				"codex":  {`"type":"input_file"`, `"filename":"plan.pdf"`, `"file_data":"data:application/pdf;base64,` + pdf + `"`},
+				"claude": {`"type":"document"`, `"media_type":"application/pdf"`, `"data":"` + pdf + `"`},
+				"vertex": {`"mimeType":"application/pdf"`, `"data":"` + pdf + `"`},
+			}[tc.provider]
+			if sent == nil {
+				refusal := string(c.call("POST", path+"/messages", map[string]any{"text": ask, "files": files}, 400))
+				if !strings.Contains(refusal, "plan.pdf") || !strings.Contains(refusal, "PDF를 받지 못함") {
+					t.Errorf("refusal of the PDF = %s", refusal)
+				}
+				files = files[:1]
+			}
+			c.call("POST", path+"/messages", map[string]any{"text": ask, "files": files}, 200)
+			waitConsole(t, events, "reply to the attached files", func() bool {
+				v := c.view(path)
+				asked := slices.IndexFunc(v.Items, func(i conversation.Item) bool { return i.Kind == "human" && i.Text == ask })
+				return v.Status == "idle" && asked >= 0 && slices.ContainsFunc(v.Items[asked+1:], func(i conversation.Item) bool { return i.Kind == "assistant" })
+			})
+			raw := attached.Load()
+			if raw == nil {
+				t.Fatal("no request carried the attached files")
+			}
+			for _, part := range append(sent, `notes.txt\n`+accountNote) {
+				if !bytes.Contains(*raw, []byte(part)) {
+					t.Errorf("request with the attached files lacks %s", part)
+				}
+			}
+			if sent == nil && bytes.Contains(*raw, []byte("plan.pdf")) {
+				t.Error("a refused PDF reached the provider")
 			}
 		})
 	}

@@ -170,6 +170,13 @@ func geminiUserParts(items, previous []Item, calls map[string]Item) []map[string
 		for _, image := range item.Images {
 			parts = append(parts, map[string]any{"inlineData": map[string]string{"mimeType": image.Mime, "data": base64.StdEncoding.EncodeToString(image.Data)}})
 		}
+		for _, file := range item.Files {
+			if file.Mime == MimePDF {
+				parts = append(parts, map[string]any{"inlineData": map[string]string{"mimeType": file.Mime, "data": base64.StdEncoding.EncodeToString(file.Data)}})
+			} else {
+				parts = append(parts, map[string]any{"text": file.Text()})
+			}
+		}
 	}
 	return parts
 }

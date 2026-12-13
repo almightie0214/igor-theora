@@ -24,6 +24,7 @@ type Provider interface {
 type Message struct {
 	From, Text  string
 	Images      []codex.Image
+	Files       []codex.File
 	Seq         int
 	Instruction bool // The sender intends this message to enter the instruction ledger.
 }
@@ -361,7 +362,7 @@ func (s *conversation) appendMessage(m Message) {
 		return
 	}
 	item := message(m.Text)
-	item.Images = m.Images
+	item.Images, item.Files = m.Images, m.Files
 	row := entry[any]{Source: m.From, Seq: m.Seq, Item: item, ReviewTurn: s.ReviewTurn}
 	if row.ReviewTurn != "" {
 		s.lastReviewTurn = row.ReviewTurn

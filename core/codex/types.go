@@ -54,11 +54,52 @@ type Item struct {
 	Kind, Role, Text, CallID, Name, Arguments, Output string
 	Raw                                               json.RawMessage
 	Images                                            []Image
+	Files                                             []File
 }
 
 type Image struct {
 	Mime string
 	Data []byte
+}
+
+const (
+	MimePDF  = "application/pdf"
+	MimeText = "text/plain"
+)
+
+// File is a PDF or a UTF-8 text a person attached to a message.
+type File struct {
+	Name, Mime string
+	Data       []byte
+}
+
+// Text is the file as a provider that takes it as words reads it. A PDF has no such
+// form, so its place tells the model that the content did not arrive.
+func (f File) Text() string {
+	if f.Mime == MimePDF {
+		return "[첨부 파일] " + f.Name + "\n이 모델 연결은 PDF를 읽지 못해 내용이 전달되지 않았다."
+	}
+	return "[첨부 파일] " + f.Name + "\n" + string(f.Data)
+}
+
+// stored keeps the file whole, the part a transcript reads back.
+func (f File) stored() map[string]any {
+	if f.Mime == MimeText {
+		return map[string]any{"type": "input_text", "filename": f.Name, "text": string(f.Data)}
+	}
+	return map[string]any{"type": "input_file", "filename": f.Name,
+		"file_data": "data:" + f.Mime + ";base64," + base64.StdEncoding.EncodeToString(f.Data)}
+}
+
+// sentFile returns the part a Responses endpoint receives: a PDF whole where the
+// endpoint reads PDFs, anything else as words.
+func sentFile(pdf bool) func(File) map[string]any {
+	return func(f File) map[string]any {
+		if pdf && f.Mime == MimePDF {
+			return f.stored()
+		}
+		return map[string]any{"type": "input_text", "text": f.Text()}
+	}
 }
 
 type ToolSpec struct {
@@ -195,7 +236,7 @@ func (i Item) MarshalJSON() ([]byte, error) {
 		}
 		return i.Raw, nil
 	case "message":
-		return json.Marshal(i.messageBody(false))
+		return json.Marshal(i.messageBody(File.stored, false))
 	case "function_call":
 		return json.Marshal(map[string]string{"type": i.Kind, "call_id": i.CallID, "name": i.Name, "arguments": i.Arguments})
 	case "function_call_output":
@@ -205,7 +246,7 @@ func (i Item) MarshalJSON() ([]byte, error) {
 	}
 }
 
-func (i Item) messageBody(breakpoint bool) map[string]any {
+func (i Item) messageBody(file func(File) map[string]any, breakpoint bool) map[string]any {
 	kind := "input_text"
 	if i.Role == "assistant" {
 		kind = "output_text"
@@ -215,6 +256,9 @@ func (i Item) messageBody(breakpoint bool) map[string]any {
 		for _, image := range i.Images {
 			content = append(content, map[string]any{"type": "input_image",
 				"image_url": "data:" + image.Mime + ";base64," + base64.StdEncoding.EncodeToString(image.Data)})
+		}
+		for _, f := range i.Files {
+			content = append(content, file(f))
 		}
 	}
 	if breakpoint {
@@ -235,6 +279,8 @@ func (i *Item) UnmarshalJSON(raw []byte) error {
 			Type, Text  string
 			Annotations []json.RawMessage
 			ImageURL    string `json:"image_url"`
+			Filename    string `json:"filename"`
+			FileData    string `json:"file_data"`
 		} `json:"content"`
 	}
 	if err := json.Unmarshal(raw, &v); err != nil {
@@ -243,13 +289,23 @@ func (i *Item) UnmarshalJSON(raw []byte) error {
 	*i = Item{Kind: v.Type, Role: v.Role, CallID: v.CallID, Name: v.Name, Arguments: v.Arguments, Output: v.Output}
 	var text strings.Builder
 	for _, part := range v.Content {
-		if i.Kind == "message" && i.Role == "user" && part.Type == "input_image" {
-			image, err := decodeImage(part.ImageURL)
+		user := i.Kind == "message" && i.Role == "user"
+		switch {
+		case user && part.Type == "input_image":
+			mime, data, err := decodeDataURL(part.ImageURL)
 			if err != nil {
 				return err
 			}
-			i.Images = append(i.Images, image)
-		} else {
+			i.Images = append(i.Images, Image{Mime: mime, Data: data})
+		case user && part.Type == "input_file":
+			mime, data, err := decodeDataURL(part.FileData)
+			if err != nil {
+				return err
+			}
+			i.Files = append(i.Files, File{Name: part.Filename, Mime: mime, Data: data})
+		case user && part.Type == "input_text" && part.Filename != "":
+			i.Files = append(i.Files, File{Name: part.Filename, Mime: MimeText, Data: []byte(part.Text)})
+		default:
 			text.WriteString(part.Text)
 			if i.Role == "assistant" && len(part.Annotations) != 0 {
 				i.Raw = slices.Clone(raw)
@@ -267,16 +323,17 @@ func (i *Item) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
-func decodeImage(url string) (Image, error) {
-	mime, data, ok := strings.Cut(url, ";base64,")
+// decodeDataURL reads the base64 data URL of an attached image or file.
+func decodeDataURL(url string) (mime string, data []byte, err error) {
+	mime, encoded, ok := strings.Cut(url, ";base64,")
 	if !ok || !strings.HasPrefix(mime, "data:") || len(mime) == len("data:") {
-		return Image{}, errors.New("invalid input image data URL")
+		return "", nil, errors.New("invalid input attachment data URL")
 	}
-	decoded, err := base64.StdEncoding.DecodeString(data)
+	data, err = base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
-		return Image{}, fmt.Errorf("decode input image base64: %w", err)
+		return "", nil, fmt.Errorf("decode input attachment base64: %w", err)
 	}
-	return Image{Mime: strings.TrimPrefix(mime, "data:"), Data: decoded}, nil
+	return strings.TrimPrefix(mime, "data:"), data, nil
 }
 
 func responsesBody(req Request, endpoint string) ([]byte, error) {
@@ -299,12 +356,17 @@ func responsesBody(req Request, endpoint string) ([]byte, error) {
 		toolList = append(toolList, map[string]any{"type": "function", "name": tool.Name,
 			"description": tool.Description, "parameters": tool.Parameters, "strict": false})
 	}
-	items := req.Items
-	if items == nil {
-		items = []Item{}
+	file := sentFile(ReadsPDF(provider))
+	input := make([]any, len(req.Items))
+	for n, item := range req.Items {
+		if item.Kind == "message" && len(item.Files) > 0 {
+			input[n] = item.messageBody(file, false)
+		} else {
+			input[n] = item
+		}
 	}
 	body := map[string]any{"model": req.Model, "instructions": req.Instructions,
-		"input": items, "tools": toolList, "parallel_tool_calls": true,
+		"input": input, "tools": toolList, "parallel_tool_calls": true,
 		"prompt_cache_key": req.cacheID(),
 		"store":            false, "stream": true}
 	// A model whose list names no effort takes no reasoning settings.
@@ -323,7 +385,7 @@ func responsesBody(req Request, endpoint string) ([]byte, error) {
 	}
 	switch endpoint {
 	case "openai":
-		openAICache(req, body)
+		openAICache(req, input, body, file)
 	case "coral":
 		body["prompt_cache_options"] = map[string]string{"ttl": "30m"}
 	}

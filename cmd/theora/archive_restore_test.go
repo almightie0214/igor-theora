@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -32,7 +33,13 @@ func TestConsoleOpenArchive(t *testing.T) {
 	patch := task + "/diff?file=edition.txt"
 	before := c.call("GET", session, nil, 200)
 	originalPatch := c.call("GET", patch, nil, 200)
-	image := c.call("GET", attached, nil, 200)
+	read := func() (kept [][]byte) {
+		for _, link := range attached {
+			kept = append(kept, c.call("GET", link, nil, 200))
+		}
+		return kept
+	}
+	original := read()
 	c.stop()
 	c = startConsole(t, j.home, j.profile, model)
 	c.call("POST", path+"/archive", nil, 200)
@@ -70,7 +77,7 @@ func TestConsoleOpenArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	view := c.view(path)
-	if len(view.Items) < 2 || view.Items[len(view.Items)-1].Text != "Edition ready." || !bytes.Equal(image, c.call("GET", attached, nil, 200)) {
+	if len(view.Items) < 2 || view.Items[len(view.Items)-1].Text != "Edition ready." || !slices.EqualFunc(original, read(), bytes.Equal) {
 		t.Fatal("restored words, reply or attachment changed")
 	}
 	for _, pack := range []string{chatPack, taskPack} {
@@ -129,7 +136,10 @@ func oneArchivePath(t *testing.T, parts ...string) string {
 	}
 	return paths[0]
 }
-func archiveChat(t *testing.T, c *testConsole, repo string) (string, string) {
+
+// archiveChat opens a conversation whose first words carry a picture and a text file,
+// and returns it with the links to both.
+func archiveChat(t *testing.T, c *testConsole, repo string) (string, []string) {
 	t.Helper()
 	png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=")
 	if err != nil {
@@ -139,17 +149,18 @@ func archiveChat(t *testing.T, c *testConsole, repo string) (string, string) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	events := c.events(ctx, "")
-	data := c.call("POST", "/api/conversations", map[string]any{"repo": repo, "text": "Read the attached edition", "images": []codex.Image{{Mime: "image/png", Data: png}}}, 200)
+	data := c.call("POST", "/api/conversations", map[string]any{"repo": repo, "text": "Read the attached edition", "images": []codex.Image{{Mime: "image/png", Data: png}},
+		"files": []codex.File{{Name: "edition.txt", Data: []byte("First edition\n")}}}, 200)
 	if err = json.Unmarshal(data, &created); err != nil {
 		t.Fatal(err)
 	}
 	path := "/api/conversations/" + created.ID
 	c.waitReply(events, path, "Edition ready.")
 	for _, item := range c.view(path).Items {
-		if len(item.Images) > 0 {
-			return path, item.Images[0]
+		if len(item.Images) > 0 && len(item.Files) > 0 {
+			return path, []string{item.Images[0], item.Files[0].URL}
 		}
 	}
-	t.Fatal("missing image")
-	return "", ""
+	t.Fatal("missing image or file")
+	return "", nil
 }

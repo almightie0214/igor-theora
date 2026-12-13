@@ -289,10 +289,10 @@ it('behavior 83: an answer renders tables, code and links while script markup re
   expect(lists[1].getAttribute('start')).toBe('3')
 })
 
-it('대화 말풍선과 Task 기록에서 같은 원문의 이미지를 열고 넘겨 본다', async () => {
+it('대화 말풍선과 Task 기록에서 같은 원문의 이미지를 열고 넘겨 보고, Task 기록에서 원문의 파일을 연다', async () => {
   const names = ['표지.png','지도.png']
   const images = names.map(name => '/api/conversations/spring/images/'+encodeURIComponent(name))
-  taskDetails({origin:{conversation_id:'spring', words:[{seq:1, body:'인쇄 원고', recorded_at:stamp, images:names}]}})
+  taskDetails({origin:{conversation_id:'spring', words:[{seq:1, body:'인쇄 원고', recorded_at:stamp, images:names, files:[{name:'교정 메모.txt', stored:'memo.txt'}]}]}})
   await open(conversation({tasks:[task], items:[{id:1, kind:'human', seq:1, text:'인쇄 원고', recorded_at:stamp, images}]}))
   const bubble = await element('#word-1','인쇄 원고')
   expect(bubble.querySelector('time')?.getAttribute('datetime')).toBe(stamp)
@@ -318,7 +318,10 @@ it('대화 말풍선과 Task 기록에서 같은 원문의 이미지를 열고 �
   await vi.waitFor(() => expect(viewer.isConnected).toBe(false))
   ;(await element('[role="tab"]','기록')).click()
   const original = await element('.origin','인쇄 원고')
-  expect(original.querySelector('a[target="_blank"]')).toBeNull()
+  // Pictures open in the viewer; the only link that leaves the page is the attached file.
+  const links = [...original.querySelectorAll('a[target="_blank"]')]
+  expect(links.map(a => a.getAttribute('href'))).toEqual(['/api/conversations/spring/files/memo.txt'])
+  expect(links[0].textContent).toBe('교정 메모.txt')
   ;(await button('지도.png')).click()
   const dialog = await element('dialog[aria-label="이미지 보기"]')
   expect(dialog.querySelector('img')?.getAttribute('src')).toBe(images[1])
@@ -385,6 +388,41 @@ it('작업 중 붙인 이미지를 확인하고 하나를 빼고 나머지를 �
   expect(JSON.parse(String(post.mock.calls[0][0].body))).toEqual({
     text:'', later:true, images:[{mime:'image/png',data:thumb.getAttribute('src')!.split(',')[1]}],
   })
+})
+
+it('PDF와 텍스트 파일을 붙여 보내고, 읽지 못하는 형식은 이유와 함께 붙지 않으며, 보낸 파일은 말풍선에서 연다', async () => {
+  const post = vi.fn((_req:RequestInit) => Response.json({ok:true}))
+  reply('/api/conversations/spring/messages',post)
+  const kept = {name:'지난 계획.pdf', url:'/api/conversations/spring/files/kept.pdf'}
+  await open(conversation({items:[{id:1, kind:'human', seq:1, text:'이대로 갑니다', recorded_at:stamp, files:[kept]}]}))
+  const link = await element('#word-1 a','지난 계획.pdf')
+  expect(link.getAttribute('href')).toBe(kept.url)
+  expect(link.getAttribute('target')).toBe('_blank')
+  const note = '씨앗 목록\n상추, 바질\n'
+  const files = new DataTransfer()
+  files.items.add(new File(['%PDF-1.7\n'],'설계.pdf',{type:'application/pdf'}))
+  files.items.add(new File([note],'메모.txt',{type:'text/plain'}))
+  files.items.add(new File([new Uint8Array([0x50,0x4b,3,4,0,0xff])],'표.xlsx'))
+  files.items.add(new File(['x'.repeat(256*1024+1)],'긴 기록.log'))
+  files.items.add(new File(['임시'],'임시.md'))
+  const input = await element('input[type=file]') as HTMLInputElement
+  expect(input.hasAttribute('accept')).toBe(false)
+  input.files = files.files
+  input.dispatchEvent(new Event('change',{bubbles:true}))
+  const refused = (await element('.input-error','표.xlsx')).textContent
+  expect(refused).toContain('표.xlsx · 이미지(PNG/JPEG/GIF/WebP), PDF, 텍스트 파일만 붙일 수 있습니다')
+  expect(refused).toContain('긴 기록.log · 텍스트 파일은 256KiB까지 붙일 수 있습니다')
+  const chips = () => Array.from(document.querySelectorAll('.cbox .cchip'), chip => chip.textContent)
+  expect(chips()).toEqual(['설계.pdf','메모.txt','임시.md'])
+  ;(await button('임시.md 빼기')).click()
+  await vi.waitFor(() => expect(chips()).toEqual(['설계.pdf','메모.txt']))
+  ;(await button('보내기')).click()
+  await vi.waitFor(() => expect(post).toHaveBeenCalledOnce())
+  expect(JSON.parse(String(post.mock.calls[0][0].body))).toEqual({text:'', images:[], later:false, files:[
+    {name:'설계.pdf', data:btoa('%PDF-1.7\n')},
+    {name:'메모.txt', data:btoa(String.fromCharCode(...new TextEncoder().encode(note)))},
+  ]})
+  await vi.waitFor(() => expect(chips()).toEqual([]))
 })
 
 function write(input: HTMLTextAreaElement, text: string) {

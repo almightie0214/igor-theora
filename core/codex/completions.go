@@ -77,14 +77,18 @@ func completionArguments(raw string) string {
 	return string(wrapped)
 }
 
+// Chat Completions endpoints here take no PDF, so every attached file goes as words.
 func completionUserMessage(item Item) map[string]any {
-	if len(item.Images) == 0 {
+	if len(item.Images) == 0 && len(item.Files) == 0 {
 		return map[string]any{"role": "user", "content": item.Text}
 	}
 	parts := []any{map[string]string{"type": "text", "text": item.Text}}
 	for _, image := range item.Images {
 		parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]string{
 			"url": "data:" + image.Mime + ";base64," + base64.StdEncoding.EncodeToString(image.Data)}})
+	}
+	for _, file := range item.Files {
+		parts = append(parts, map[string]string{"type": "text", "text": file.Text()})
 	}
 	return map[string]any{"role": "user", "content": parts}
 }

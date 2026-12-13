@@ -3,6 +3,7 @@ import { conversationEndpoint, endReason, errorText, isRunning, isStopped, reque
 import { taskDot, toolName, type Answer, type Item, type Pending, type ToolCall, type View } from './conversation'
 import { dayLabel, failureName, stageNames, timeOf, type Detail } from './detail'
 import { Icon } from './icons'
+import { FileChips } from './FileChips'
 import { ImageViewer } from './ImageViewer'
 import { FileLink, Markdown, OpenFile } from './Markdown'
 import { OutputPath } from './progress'
@@ -205,6 +206,7 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,refresh,anc
     switch (it.kind) {
       case 'human': return <div className="msg me" id={'word-'+it.seq}>{sent && <i className="dot neu s6 ring" title="전달 전"/>}<time dateTime={it.recorded_at}>{timeOf(it.recorded_at)}</time><div>{it.text}
         {!!it.images?.length && <ImageViewer images={it.images.map((url,i) => ({url,name:'붙인 이미지 '+(i+1)}))}/>}
+        {!!it.files?.length && <FileChips files={it.files}/>}
         {it.restorable && <RestoreTurn conversation={view.id} seq={it.seq!} files={it.file_restore} refresh={refresh}/>}</div></div>
       case 'assistant': return <div className="msg"><Markdown text={it.text || ''}/></div>
       case 'work': {

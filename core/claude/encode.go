@@ -116,6 +116,18 @@ func itemBlock(item codex.Item) (string, []map[string]any, error) {
 				blocks = append(blocks, map[string]any{"type": "image", "source": map[string]string{
 					"type": "base64", "media_type": image.Mime, "data": base64.StdEncoding.EncodeToString(image.Data)}})
 			}
+			for _, file := range item.Files {
+				if file.Mime == codex.MimePDF {
+					blocks = append(blocks, map[string]any{"type": "document", "title": file.Name, "source": map[string]string{
+						"type": "base64", "media_type": file.Mime, "data": base64.StdEncoding.EncodeToString(file.Data)}})
+				} else {
+					blocks = append(blocks, map[string]any{"type": "text", "text": file.Text()})
+				}
+			}
+			// Messages rejects an empty text block; words that are only attachments have none.
+			if item.Text == "" && len(blocks) > 1 {
+				blocks = blocks[1:]
+			}
 		}
 		return item.Role, blocks, nil
 	case "function_call":

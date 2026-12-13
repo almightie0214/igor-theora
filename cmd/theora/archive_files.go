@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
@@ -124,11 +125,13 @@ func (p archivePaths) allowed(name string) bool {
 		return len(parts) > 3
 	case "transcript.jsonl", "transcript.history.md":
 		return len(parts) == 3
-	case "images", "canvas":
-		return len(parts) == 4
 	}
-	return false
+	return slices.Contains(conversationFolders, parts[2]) && len(parts) == 4
 }
+
+// conversationFolders are the folders of a conversation whose files go into its archive:
+// what the person attached and the canvas.
+var conversationFolders = []string{"images", "files", "canvas"}
 
 func taskArchiveFile(f string) bool {
 	if strings.HasPrefix(f, "transcript-") {
@@ -163,7 +166,7 @@ func (p archivePaths) addSource(t *tar.Writer, rel string) error {
 		return err
 	}
 	if !p.isTask() {
-		for _, sub := range []string{"images", "canvas"} {
+		for _, sub := range conversationFolders {
 			if err := plainDirectories(dir, filepath.Join(dir, sub)); err != nil {
 				return err
 			}
@@ -182,7 +185,7 @@ func (p archivePaths) addSource(t *tar.Writer, rel string) error {
 		}
 		if d.IsDir() {
 			if path != dir {
-				if p.isTask() || local != filepath.Join(rel, "images") && local != filepath.Join(rel, "canvas") && local != filepath.Join(rel, "turns.git") && !strings.HasPrefix(local, filepath.Join(rel, "turns.git")+string(filepath.Separator)) {
+				if sub, _ := filepath.Rel(dir, path); p.isTask() || !slices.Contains(conversationFolders, sub) && local != filepath.Join(rel, "turns.git") && !strings.HasPrefix(local, filepath.Join(rel, "turns.git")+string(filepath.Separator)) {
 					return filepath.SkipDir
 				}
 				return nil

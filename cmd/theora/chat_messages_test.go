@@ -3,6 +3,9 @@ package main_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/json"
 	"image"
 	"image/color"
 	"image/png"
@@ -11,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/conversation"
@@ -163,6 +167,100 @@ func TestSRTChatImageQuestion(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.chatPicture(q, codex.Image{Mime: "image/png", Data: large.Bytes()}, 400)
+}
+
+// Asking about attached files gets an answer drawn from them. A PDF reaches the model whole, a text
+// file as its words whatever Unicode form it was saved in, a notebook as its cells with the picture
+// an output holds. The earlier message links each file as it is kept, and after the console
+// restarts the model still receives them. A file that is neither a PDF nor text, an empty one and
+// text too long to send whole are refused with the reason.
+func TestSRTChatFileQuestion(t *testing.T) {
+	t.Parallel()
+	testdir.SRT(t)
+	home, profile := configuredHome(t)
+	provider := make(chatProvider)
+	s := chatConnect(t, home, profile, projectRepo(t), provider.chatServe)
+	s.chatReady(provider)
+	const q = "What do these files say?"
+	pic := chatPicture(t)
+	plan := []byte("%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n")
+	const seeds = "씨앗 목록\r\n상추, 바질\r\n"
+	// Text as Windows tools save it: UTF-16 behind a byte order mark.
+	saved := []byte{0xFF, 0xFE}
+	for _, unit := range utf16.Encode([]rune(seeds)) {
+		saved = binary.LittleEndian.AppendUint16(saved, unit)
+	}
+	notebook, err := json.Marshal(map[string]any{"nbformat": 4, "cells": []any{
+		map[string]any{"cell_type": "markdown", "source": []string{"# Harvest\n", "Count the rows."}},
+		map[string]any{"cell_type": "code", "source": "rows = 3\nrows * 4", "outputs": []any{
+			map[string]any{"output_type": "execute_result", "data": map[string]any{"text/plain": "12"}},
+			map[string]any{"output_type": "display_data", "data": map[string]any{"image/png": base64.StdEncoding.EncodeToString(pic.Data), "text/plain": "<Figure>"}},
+		}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	attach := func(want int, files ...codex.File) string {
+		t.Helper()
+		return string(s.call("POST", s.path+"/messages", map[string]any{"text": q, "files": files}, want))
+	}
+	attach(200, codex.File{Name: `C:\garden\plan.pdf`, Data: plan}, codex.File{Name: "seeds.txt", Data: saved}, codex.File{Name: "harvest.ipynb", Data: notebook})
+	received := func(req codex.Request) bool {
+		return slices.ContainsFunc(req.Items, func(item codex.Item) bool {
+			return item.Role == "user" && strings.HasPrefix(item.Text, q) &&
+				strings.Contains(item.Text, "[첨부 파일] seeds.txt\n"+seeds) &&
+				strings.Contains(item.Text, "[첨부 파일] harvest.ipynb\n[셀 1 · markdown]\n# Harvest\nCount the rows.\n[셀 2 · code]\nrows = 3\nrows * 4\n[출력]\n12\n[출력 그림 1]\n") &&
+				slices.ContainsFunc(item.Files, func(f codex.File) bool {
+					return f.Name == "plan.pdf" && f.Mime == codex.MimePDF && bytes.Equal(f.Data, plan)
+				}) &&
+				slices.ContainsFunc(item.Images, func(img codex.Image) bool { return bytes.Equal(img.Data, pic.Data) })
+		})
+	}
+	req := receive(t, provider, s.events, "question about the files")
+	if !received(req.input) {
+		t.Fatalf("the model did not receive the attached files: %+v", req.input.Items)
+	}
+	req.reply <- testdir.Text("Twelve rows, and lettuce with basil.")
+	s.chatAnswer(q, "Twelve")
+	items := s.view(s.path).Items
+	asked := slices.IndexFunc(items, func(i conversation.Item) bool { return i.Kind == "human" && i.Text == q })
+	if asked < 0 || len(items[asked].Files) != 3 {
+		t.Fatalf("file links on the earlier message: %+v", items)
+	}
+	for n, want := range []struct {
+		name string
+		data []byte
+	}{{"plan.pdf", plan}, {"seeds.txt", []byte(seeds)}, {"harvest.ipynb", notebook}} {
+		link := items[asked].Files[n]
+		if got := s.call("GET", link.URL, nil, 200); link.Name != want.name || !bytes.Equal(got, want.data) {
+			t.Errorf("kept file %d = %q %q, want %q", n, link.Name, got, want.name)
+		}
+	}
+	for name, tc := range map[string]struct {
+		data   []byte
+		reason string
+	}{
+		"sheet.xlsx": {[]byte("PK\x03\x04\x00\xff"), "PDF도 텍스트"},
+		"empty.txt":  {nil, "빈 파일"},
+		"long.log":   {bytes.Repeat([]byte("a"), 256<<10+1), "256KiB"},
+	} {
+		if refusal := attach(400, codex.File{Name: name, Data: tc.data}); !strings.Contains(refusal, name) || !strings.Contains(refusal, tc.reason) {
+			t.Errorf("refusal of %s = %s", name, refusal)
+		}
+	}
+	s.stop()
+	s.testConsole = startConsole(t, home, profile, testdir.ModelServer(t, provider.chatServe))
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+	s.events = s.testConsole.events(ctx, "")
+	const again = "And how many rows?"
+	s.sendMessage(s.path, again)
+	req = receive(t, provider, s.events, "question after the restart")
+	if !received(req.input) {
+		t.Fatalf("the model lost the attached files over the restart: %+v", req.input.Items)
+	}
+	req.reply <- testdir.Text("Twelve.")
+	s.chatAnswer(again, "Twelve")
 }
 
 // Behavior 7: editing the conversation's to-do list shows the updated list when reopened.

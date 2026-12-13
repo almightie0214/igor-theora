@@ -21,6 +21,7 @@ type Item struct {
 	Kind        string            `json:"kind"`
 	Text        string            `json:"text,omitempty"`
 	Images      []string          `json:"images,omitempty"`
+	Files       []FileLink        `json:"files,omitempty"`
 	Seq         int               `json:"seq,omitzero"`
 	RecordedAt  string            `json:"recorded_at"`
 	Data        json.RawMessage   `json:"data,omitempty"`
@@ -29,6 +30,12 @@ type Item struct {
 	Delivered   *string           `json:"delivered_at"`
 	Withdrawn   bool              `json:"withdrawn,omitzero"`
 	Calls       []json.RawMessage `json:"calls,omitempty"`
+}
+
+// FileLink names a file a person attached and where the console reads it.
+type FileLink struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
 }
 type View struct {
 	store.Conversation
@@ -112,6 +119,15 @@ func (e *Engine) Image(id, name string) (codex.Image, error) {
 		return codex.Image{}, err
 	}
 	return readImage(c.Dir, name)
+}
+
+// AttachedFile returns a file a person attached, as it is kept, and the type a browser shows it as.
+func (e *Engine) AttachedFile(id, name string) (mime string, data []byte, err error) {
+	c, err := e.Store.Conversation(id)
+	if err != nil {
+		return "", nil, err
+	}
+	return readFile(c.Dir, name)
 }
 func (e *Engine) View(ctx context.Context, id string, before int64, limit int) (View, error) {
 	var v View
@@ -290,6 +306,9 @@ func humanItem(conversation string, w store.HumanWord, it Item) Item {
 	it.Text, it.Seq = w.Body, w.Seq
 	for _, name := range w.Images {
 		it.Images = append(it.Images, "/api/conversations/"+conversation+"/images/"+url.PathEscape(name))
+	}
+	for _, f := range w.Files {
+		it.Files = append(it.Files, FileLink{Name: f.Name, URL: "/api/conversations/" + conversation + "/files/" + url.PathEscape(f.Stored)})
 	}
 	return it
 }

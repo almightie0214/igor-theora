@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react'
 import type { Decision, Task, UsageTotals } from './api'
+import type { WordFile } from './conversation'
 
 export interface Check {
   stage: string
@@ -103,7 +104,7 @@ export interface Detail {
   pieces: Piece[]
   sessions: Session[]
   decisions: Decision[]
-  origin: {conversation_id: string; words: {seq:number; body:string; recorded_at:string; images:string[]}[]} | null
+  origin: {conversation_id: string; words: {seq:number; body:string; recorded_at:string; images:string[]; files:WordFile[]}[]} | null
   messages: { id: number; conversation_id: string | null; conversation_title: string | null; body: string; recorded_at: string; delivered_at: string | null }[]
   stage: { name: string; started_at: string; session_id: number | null; check_name: string | null
     context_usage: number | null; last_tool: { name: string; recorded_at: string } | null } | null
