@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -13,19 +14,39 @@ import (
 	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
-// pluginRules are the Markdown files under rules/ that apply to every conversation while the plugin is on.
-func pluginRules(dir string) ([]string, error) {
+// pluginRules reads rules/ the way Antigravity does: rules/AGENTS.md is always on, and any other
+// Markdown file applies to every conversation only when its front matter says trigger: always_on.
+// The rest (model_decision, glob, manual, or no front matter) are named as parts Theora does not use.
+func pluginRules(dir string) (rules, unused []string, err error) {
 	entries, err := os.ReadDir(filepath.Join(dir, "rules"))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return nil, nil, nil
 	}
-	var rules []string
 	for _, e := range entries {
-		if e.Type().IsRegular() && strings.EqualFold(filepath.Ext(e.Name()), ".md") {
-			rules = append(rules, filepath.Join(dir, "rules", e.Name()))
+		name := e.Name()
+		if !e.Type().IsRegular() || !strings.EqualFold(filepath.Ext(name), ".md") {
+			continue
+		}
+		path := filepath.Join(dir, "rules", name)
+		if strings.EqualFold(name, "AGENTS.md") {
+			rules = append(rules, path)
+			continue
+		}
+		trigger := "앞머리 없음"
+		data, readErr := fileio.ReadFile(path)
+		if readErr != nil {
+			return rules, unused, fmt.Errorf("rules/%s: %w", name, readErr)
+		}
+		if fields, fmErr := frontMatter(string(data)); fmErr == nil {
+			trigger = cmp.Or(fields["trigger"], "trigger 없음")
+		}
+		if trigger == "always_on" {
+			rules = append(rules, path)
+		} else {
+			unused = append(unused, "규칙 "+name+"("+trigger+")")
 		}
 	}
-	return rules, err
+	return rules, unused, err
 }
 
 // pluginHooks reads hooks/hooks.json in the Claude Code format. It returns the command lines

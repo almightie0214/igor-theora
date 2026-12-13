@@ -70,9 +70,12 @@ func makeSkillSources(t *testing.T, profile string) skillSources {
 	writeSkill(t, s.broken, "name: broken", "No description.")
 	testdir.Write(t, filepath.Join(s.kit, ".claude-plugin", "plugin.json"), `{"name":"review-kit","description":"Review helpers"}`)
 	writeSkill(t, filepath.Join(s.kit, "skills", "review"), `description: "Review a diff."`, "Read the diff.")
-	testdir.Write(t, filepath.Join(s.kit, "rules", "kit.md"), "Kit rule must not apply while off.")
+	testdir.Write(t, filepath.Join(s.kit, "rules", "AGENTS.md"), "Kit rule must not apply while off.")
 	// A plugin of rules and hooks only: one start hook adds context, one fails, the edit hook is not run.
-	testdir.Write(t, filepath.Join(s.guard, "rules", "push.md"), "Never force-push.")
+	// Rules follow Antigravity: rules/AGENTS.md and trigger: always_on apply, other triggers do not.
+	testdir.Write(t, filepath.Join(s.guard, "rules", "AGENTS.md"), "Never force-push.")
+	testdir.Write(t, filepath.Join(s.guard, "rules", "tests.md"), "---\ntrigger: always_on\n---\nRun the tests.")
+	testdir.Write(t, filepath.Join(s.guard, "rules", "style.md"), "---\ntrigger: model_decision\ndescription: Style.\n---\nStyle rule.")
 	testdir.Write(t, filepath.Join(s.guard, "hooks", "hooks.json"), `{"hooks":{
 		"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"printf '{\"hookSpecificOutput\":{\"additionalContext\":\"Guard on\"}}'"},{"type":"command","command":"echo \"Guard root ${CLAUDE_PLUGIN_ROOT}\""},{"type":"command","command":"echo broken >&2; exit 3"}]},
 			{"matcher":"resume","hooks":[{"type":"command","command":"echo resumed"}]}],
@@ -113,12 +116,12 @@ func skillModel(t *testing.T, home string) string {
 	return testdir.ModelServer(t, testdir.Steps(
 		testdir.Check(testdir.CallReply("read", "path", skillPath), func(q codex.Request) {
 			for _, want := range []string{"- pdf: Fill and merge PDF forms. (" + skillPath + ")", "- notes: Keep meeting notes.", "- claude-notes: Claude Code notes.", "- cc-kit:lint: Lint code.",
-				"## guard 규칙 push.md\nNever force-push.", "## guard 시작 훅\nGuard on\n", "## guard 시작 훅\nGuard root " + filepath.Join(home, "plugins", "guard") + "\n"} {
+				"## guard 규칙 AGENTS.md\nNever force-push.", "## guard 규칙 tests.md\n---\ntrigger: always_on\n---\nRun the tests.", "## guard 시작 훅\nGuard on\n", "## guard 시작 훅\nGuard root " + filepath.Join(home, "plugins", "guard") + "\n"} {
 				if !testdir.ContainsText(q, want) {
 					t.Errorf("first input lacks %q", want)
 				}
 			}
-			for _, unwanted := range []string{"review-kit:review", "Kit rule", "resumed", "formatted"} {
+			for _, unwanted := range []string{"review-kit:review", "Kit rule", "Style rule", "resumed", "formatted"} {
 				if testdir.ContainsText(q, unwanted) {
 					t.Errorf("first input has %q", unwanted)
 				}
@@ -214,7 +217,7 @@ func TestConsoleSkillSettings(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(profile, ".agents", "skills", "codex-one", "SKILL.md")); err != nil {
 		t.Fatalf("removing the copy touched the source: %v", err)
 	}
-	want := "claude-notes; notes; pdf; cc-kit on=true [lint] unused=[]; guard on=true [] unused=[훅 PostToolUse]; review-kit on=false [review] unused=[]"
+	want := "claude-notes; notes; pdf; cc-kit on=true [lint] unused=[]; guard on=true [] unused=[규칙 style.md(model_decision) 훅 PostToolUse]; review-kit on=false [review] unused=[]"
 	if got := c.skillList().summary(); got != want {
 		t.Fatalf("list = %s\nwant %s", got, want)
 	}

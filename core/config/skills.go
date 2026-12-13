@@ -192,9 +192,9 @@ func ReadPlugin(dir string) (Plugin, error) {
 		}
 	}
 	var problems []string
-	rules, ruleErr := pluginRules(dir)
+	rules, offRules, ruleErr := pluginRules(dir)
 	start, hooks, hookErr := pluginHooks(dir)
-	p.Rules, p.StartHooks, p.Unused = rules, start, append(p.Unused, hooks...)
+	p.Rules, p.StartHooks, p.Unused = rules, start, slices.Concat(p.Unused, offRules, hooks)
 	for _, err := range []error{ruleErr, hookErr} {
 		if err != nil {
 			problems = append(problems, err.Error())
