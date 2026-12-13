@@ -85,15 +85,11 @@ func TestSRTProcessDetachedTask(t *testing.T) {
 	}
 	cancel()
 	checkGitPlaceholder(t, repo, true)
+	boxes := openBoxes(t, home)
 	c.kill() // This Task must finish after its console dies.
 	finishModel()
 	waitEvent(t, exited, progress, "detached Task to exit")
-	// A killed console leaves its conversation sandbox, and the placeholders that protect
-	// the project's Git folder, for the next startup. The landing came while no console ran,
-	// so the next one reports it.
-	next := startConsole(t, home, profile, testdir.ModelServer(t, testdir.Fixed(testdir.Text("The note was published."))))
-	checkGitPlaceholder(t, repo, false)
-	waitReport(t, next, path, "착륙", "The note was published.")
+	reportAfterKill(t, home, profile, repo, path, boxes)
 	data, err := os.ReadFile(filepath.Join(repo, "note.txt"))
 	if err != nil || string(data) != "Finished after closing the console." {
 		t.Fatalf("detached result: %q: %v", data, err)
@@ -122,6 +118,31 @@ func TestSRTProcessDetachedTask(t *testing.T) {
 			t.Errorf("expected one %q stage:\n%s", line, out)
 		}
 	}
+}
+
+func openBoxes(t *testing.T, home string) []string {
+	t.Helper()
+	boxes, err := filepath.Glob(filepath.Join(home, "sandbox", "*"))
+	if err != nil || len(boxes) == 0 {
+		t.Fatalf("no open conversation sandbox: %v", err)
+	}
+	return boxes
+}
+
+func reportAfterKill(t *testing.T, home, profile, repo, path string, boxes []string) {
+	t.Helper()
+	// A killed console leaves its conversation sandbox for the next startup. The landing came
+	// while no console ran, so the next one reports it in a session with a sandbox of its own,
+	// whose Git placeholders go when that console ends.
+	next := startConsole(t, home, profile, testdir.ModelServer(t, testdir.Fixed(testdir.Text("The note was published."))))
+	waitReport(t, next, path, "착륙", "The note was published.")
+	for _, box := range boxes {
+		if _, err := os.Lstat(box); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("the killed console's sandbox %s remains: %v", box, err)
+		}
+	}
+	next.quit()
+	checkGitPlaceholder(t, repo, false)
 }
 
 // waitReport waits until the assistant answered the conversation's Task notice on its own.
