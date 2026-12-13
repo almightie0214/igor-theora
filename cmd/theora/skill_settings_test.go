@@ -73,7 +73,8 @@ func makeSkillSources(t *testing.T, profile string) skillSources {
 	testdir.Write(t, filepath.Join(s.kit, "rules", "AGENTS.md"), "Kit rule must not apply while off.")
 	// A plugin of rules and hooks only: one start hook adds context, one fails, the edit hook is not run.
 	// Rules follow Antigravity: rules/AGENTS.md and trigger: always_on apply, other triggers do not.
-	testdir.Write(t, filepath.Join(s.guard, "rules", "AGENTS.md"), "Never force-push.")
+	// An AGENTS.md that also says always_on still goes in once.
+	testdir.Write(t, filepath.Join(s.guard, "rules", "AGENTS.md"), "---\ntrigger: always_on\n---\nNever force-push.")
 	testdir.Write(t, filepath.Join(s.guard, "rules", "tests.md"), "---\ntrigger: always_on\n---\nRun the tests.")
 	testdir.Write(t, filepath.Join(s.guard, "rules", "style.md"), "---\ntrigger: model_decision\ndescription: Style.\n---\nStyle rule.")
 	testdir.Write(t, filepath.Join(s.guard, "hooks", "hooks.json"), `{"hooks":{
@@ -97,12 +98,11 @@ func makeSkillSources(t *testing.T, profile string) skillSources {
 	return s
 }
 
-// skillModel expects the installed skills in the first input, reads the pdf skill, then answers two turns.
-func skillModel(t *testing.T, home string) string {
-	skillPath := filepath.Join(home, "skills", "pdf", "SKILL.md")
-	// The always-on parts sit once in the conversation's head, so every request carries each exactly once.
-	always := []string{"Never force-push.", "Guard on", "Guard root " + filepath.Join(home, "plugins", "guard")}
-	once := func(q codex.Request) {
+// pluginRulesOnce checks that the always-on parts of the plugins that are on sit once in the
+// conversation's head: every request, after more turns and after a restart, carries each exactly once.
+func pluginRulesOnce(t *testing.T, home string) func(codex.Request) {
+	always := []string{"Never force-push.", "Run the tests.", "Guard on", "Guard root " + filepath.Join(home, "plugins", "guard")}
+	return func(q codex.Request) {
 		for _, text := range always {
 			n := 0
 			for _, i := range q.Items {
@@ -113,10 +113,16 @@ func skillModel(t *testing.T, home string) string {
 			}
 		}
 	}
+}
+
+// skillModel expects the installed skills in the first input, reads the pdf skill, then answers two turns.
+func skillModel(t *testing.T, home string) string {
+	skillPath := filepath.Join(home, "skills", "pdf", "SKILL.md")
+	once := pluginRulesOnce(t, home)
 	return testdir.ModelServer(t, testdir.Steps(
 		testdir.Check(testdir.CallReply("read", "path", skillPath), func(q codex.Request) {
 			for _, want := range []string{"- pdf: Fill and merge PDF forms. (" + skillPath + ")", "- notes: Keep meeting notes.", "- claude-notes: Claude Code notes.", "- cc-kit:lint: Lint code.",
-				"## guard 규칙 AGENTS.md\nNever force-push.", "## guard 규칙 tests.md\n---\ntrigger: always_on\n---\nRun the tests.", "## guard 시작 훅\nGuard on\n", "## guard 시작 훅\nGuard root " + filepath.Join(home, "plugins", "guard") + "\n"} {
+				"## guard 규칙 AGENTS.md\n---\ntrigger: always_on\n---\nNever force-push.", "## guard 규칙 tests.md\n---\ntrigger: always_on\n---\nRun the tests.", "## guard 시작 훅\nGuard on\n", "## guard 시작 훅\nGuard root " + filepath.Join(home, "plugins", "guard") + "\n"} {
 				if !testdir.ContainsText(q, want) {
 					t.Errorf("first input lacks %q", want)
 				}
@@ -239,11 +245,28 @@ func TestConsoleSkillSettings(t *testing.T) {
 	c.sendMessage(s.path, "Merge them too")
 	s.chatFinish("Merge them too")
 
+	// A restarted console resumes the conversation from its record: the head is not built again
+	// and the start hooks do not run again.
+	c.quit()
+	once := pluginRulesOnce(t, home)
+	c = startConsole(t, home, profile, testdir.ModelServer(t, testdir.Steps(testdir.Check(testdir.Text("Again."), func(q codex.Request) {
+		if !testdir.HasMessage(q, "user", "Once more") {
+			t.Errorf("resumed turn lacks the message: %+v", q.Items)
+		}
+		once(q)
+	}))))
+	s = &chatSession{testConsole: c, events: c.events(t.Context(), ""), path: s.path}
+	c.sendMessage(s.path, "Once more")
+	v = s.chatFinish("Once more")
+	if n := len(slices.DeleteFunc(v.Items, func(i conversation.Item) bool { return !strings.Contains(i.Text, "시작 훅 실패") })); n != 1 {
+		t.Errorf("start hook failure shown %d times after a restart", n)
+	}
+
 	c.call("DELETE", "/api/plugins/review-kit", nil, 200)
 	if _, err := os.Stat(filepath.Join(home, "config", "plugins.json")); !os.IsNotExist(err) {
 		t.Fatalf("plugins.json after removing the only plugin turned off: %v", err)
 	}
-	if entries, err := os.ReadDir(filepath.Join(home, "skill-install")); err != nil || len(entries) != 0 {
+	if entries, err := os.ReadDir(filepath.Join(home, "skill-install")); (err != nil && !os.IsNotExist(err)) || len(entries) != 0 {
 		t.Fatalf("install leftovers: %v %v", entries, err)
 	}
 }
