@@ -89,6 +89,8 @@ export function Sidebar(props: Props) {
   // Past the newest twenty, a conversation stays listed while one of its Tasks is stopped, running or waiting.
   const shown = rows.filter((r, i) => i < 20 || r.kids.some(needsLook))
   const actions = project && <ProjectTaskActions key={project} tasks={scoped}/>
+  // One row is selected: the page the main area shows. A Task opened inside its conversation sits in the panel, so the conversation's row stands for both.
+  const page = shown.some(r => r.c.id === props.conversation) ? '' : current
   const idWidth = tasks.reduce((width, t) => Math.max(width, t.id.length), 3)
   return <nav className="side" aria-label="옆 막대">
     <div className="proj"><IconButton name="side" label="옆 막대 접기" onClick={props.collapse} />
@@ -102,7 +104,7 @@ export function Sidebar(props: Props) {
     <div className="task-scroll" style={{'--task-id-width': idWidth + 'ch'} as CSSProperties}>
       {/* The project's actions stay on the first title, whichever it is, so an open confirmation survives a Task arriving or leaving. */}
       {(loose.length > 0 || shown.length > 0) && <div className="shead section">{loose.length ? '대화 없는 Task' : '대화'}{actions}</div>}
-      {loose.map(t => <TaskRow key={t.id} task={t} current={current} open={() => navigate(taskPath(t.id,t.origin_conversation))}/>)}
+      {loose.map(t => <TaskRow key={t.id} task={t} current={page} open={() => navigate(taskPath(t.id,t.origin_conversation))}/>)}
       {loose.length > 0 && shown.length > 0 && <div className="shead section">대화</div>}
       {shown.map(({c, kids}) => {
         const name = c.title || c.id
@@ -116,10 +118,10 @@ export function Sidebar(props: Props) {
         return <Fragment key={c.id}><div className="conv">
           {kids.length > 0 && <button className="fold" aria-expanded={open} aria-label={name + ' Task ' + (open ? '접기' : '펴기')}
             onClick={() => setFolds({...folds, [c.id]: !open})}><Icon name={open ? 'down' : 'chev'}/></button>}
-          <button className={'srow ' + (props.conversation === c.id ? 'cur' : '')} onClick={() => navigate(conversationPath(c.id))}>
+          <button className={'srow ' + (props.conversation === c.id ? 'cur' : '')} aria-current={props.conversation === c.id ? 'page' : undefined} onClick={() => navigate(conversationPath(c.id))}>
             <span className="t">{name}</span><span className="r">{c.archived ? '보관됨' : label}</span><span className={'dot ' + dot}/></button></div>
           {/* Opening a Task inside its conversation restores an archived conversation, so under one the Task opens alone. */}
-          {open && kids.map(t => <TaskRow key={t.id} task={t} current={current} sub open={() => navigate(taskPath(t.id,c.archived ? undefined : c.id))}/>)}
+          {open && kids.map(t => <TaskRow key={t.id} task={t} current={page} sub open={() => navigate(taskPath(t.id,c.archived ? undefined : c.id))}/>)}
         </Fragment>
       })}
     </div>
