@@ -1264,7 +1264,7 @@ it('Behavior D2: choosing options and writing an answer posts the card, then its
   expect(document.querySelector('.question-card')).toBeNull()
   expect(Array.from(record.querySelectorAll('.question-answer'), a => a.querySelector('.question-ask')?.textContent)).toEqual(['표지 · 어떤 표지?','인쇄 · 무엇을 인쇄?','용지 · 어떤 용지?'])
   expect(Array.from(record.querySelectorAll('.question-pick b'), b => b.textContent)).toEqual(['빨강','지도','목차','모조지'])
-  expect(Array.from(record.querySelectorAll('.question-rest'), r => r.textContent)).toEqual(['고르지 않음: 파랑 · 초록','고르지 않음: 아트지'])
+  expect(record.textContent).not.toMatch(/파랑|초록|아트지/)
   await open(conversation({status:'asking', pending:{...pending, summary:'표지', questions:questions.slice(0,1)}}))
   const single = await element('.question-card')
   expect(single.querySelector('h3')?.textContent?.trim()).toBe('표지')
