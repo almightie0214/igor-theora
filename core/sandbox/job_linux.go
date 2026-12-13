@@ -21,10 +21,10 @@ func startPlatformJob(cmd *exec.Cmd) (*runningJob, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	return &runningJob{processGroup(cmd.Process.Pid), func() (int, error) {
+	return &runningJob{processGroup: processGroup(cmd.Process.Pid), wait: func() (int, error) {
 		err := cmd.Wait()
 		return cmd.ProcessState.ExitCode(), err
-	}, cmd.Process.Pid}, nil
+	}, pid: cmd.Process.Pid}, nil
 }
 
 func (g processGroup) close() error { return g.kill(0) }
@@ -34,6 +34,11 @@ func (g processGroup) kill(_ time.Duration) error {
 		return nil
 	}
 	return err
+}
+
+// A /proc entry can disappear before open (ENOENT) or during read (ESRCH).
+func processGone(err error) bool {
+	return errors.Is(err, os.ErrNotExist) || errors.Is(err, unix.ESRCH)
 }
 
 func (g processGroup) sample(output uint64) (progress, error) {
@@ -58,7 +63,7 @@ func (g processGroup) sample(output uint64) (progress, error) {
 			continue
 		}
 		err = total.addProcess(filepath.Join("/proc", entry.Name()))
-		if err != nil && !errors.Is(err, os.ErrNotExist) && !errors.Is(err, unix.ESRCH) {
+		if err != nil && !processGone(err) {
 			return total, err
 		}
 	}

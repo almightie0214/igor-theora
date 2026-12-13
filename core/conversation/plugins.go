@@ -19,6 +19,8 @@ import (
 // A rule or hook that fails is named in the input and shown to the person; the rest still apply.
 func (l *live) pluginInput(ctx context.Context, x *executor, stall time.Duration) string {
 	_, plugins, _ := config.LoadSkills(l.Home) // skillInput already reports a list that cannot be read
+	var boxes []*shellBox
+	defer func() { x.closeWorkers(boxes...) }()
 	var b strings.Builder
 	for _, p := range plugins {
 		if !p.On {
@@ -32,17 +34,23 @@ func (l *live) pluginInput(ctx context.Context, x *executor, stall time.Duration
 			}
 			fmt.Fprintf(&b, "## %s 규칙 %s\n%s\n", p.Name, filepath.Base(path), strings.TrimSpace(text))
 		}
+		if len(p.StartHooks) == 0 {
+			continue
+		}
+		// The proxy identifies a sandbox. Keep each plugin's proxy alive
+		// through the last hook so late requests retain the plugin name.
+		access := &hookAccess{x: x, plugin: p.Name}
+		box, err := x.launch(ctx, shellPlan{}, writeScope{}, sandbox.Policy{Network: access.decide})
+		if err != nil {
+			continue
+		}
+		boxes = append(boxes, box)
 		for _, line := range p.StartHooks {
-			// The proxy identifies a sandbox, not a process. A child may
-			// outlive its command, so two hooks must not share a proxy.
-			access := &hookAccess{x: x, plugin: p.Name}
-			box, err := x.launch(ctx, shellPlan{}, writeScope{}, sandbox.Policy{Network: access.decide})
-			if err != nil {
-				break
-			}
-			defer x.closeBox(box)
+			access.mu.Lock()
+			access.active = true
+			access.mu.Unlock()
 			out, err := l.startHook(ctx, box.worker, p, line, stall)
-			access.finish(line)
+			access.finish()
 			if err != nil {
 				l.pluginNotice(fmt.Sprintf("플러그인 %s 시작 훅 실패 (%s): %v", p.Name, line, err))
 				continue
@@ -107,12 +115,12 @@ func (l *live) pluginNotice(line string) {
 	}
 }
 
-// Each callback keeps its hook's identity through launcher shutdown.
+// Each callback keeps its plugin's identity through launcher shutdown.
 type hookAccess struct {
 	x      *executor
 	plugin string
 	mu     sync.Mutex
-	ended  bool
+	active bool
 	denied []string
 }
 
@@ -120,7 +128,7 @@ func (h *hookAccess) decide(ctx context.Context, host string, port int, commands
 	allow, reason := h.x.hookNetwork(ctx, host, port, commands)
 	if !allow {
 		h.mu.Lock()
-		late := h.ended || len(commands) == 0
+		late := !h.active || len(commands) == 0
 		if !late {
 			h.denied = append(h.denied, host+" · "+reason)
 		}
@@ -132,13 +140,13 @@ func (h *hookAccess) decide(ctx context.Context, host string, port int, commands
 	return allow, reason
 }
 
-func (h *hookAccess) finish(line string) {
+func (h *hookAccess) finish() {
 	h.mu.Lock()
-	h.ended = true
+	h.active = false
 	denied := h.denied
 	h.denied = nil
 	h.mu.Unlock()
 	if len(denied) > 0 {
-		h.x.l.pluginNotice(fmt.Sprintf("플러그인 %s 시작 훅 네트워크 거부 (%s): %s", h.plugin, line, strings.Join(denied, ", ")))
+		h.x.l.pluginNotice(fmt.Sprintf("플러그인 %s 시작 훅 네트워크 거부: %s", h.plugin, strings.Join(denied, ", ")))
 	}
 }

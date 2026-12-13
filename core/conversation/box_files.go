@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
@@ -196,6 +197,39 @@ func (r boxRecord) protect(policy *sandbox.Policy, l *live) error {
 	policy.DenyRead = read
 	policy.DenyWrite = append(policy.DenyWrite, write...)
 	return err
+}
+
+// Hook workers have disjoint state and no project grants. Shut them down
+// together while excluding new launches and serializing grant bookkeeping.
+func (x *executor) closeWorkers(boxes ...*shellBox) {
+	if len(boxes) == 0 {
+		return
+	}
+	x.l.boxMu.Lock()
+	errs := make([]error, len(boxes))
+	var wg sync.WaitGroup
+	for i, b := range boxes {
+		closeWorker := func() {
+			b.worker.BeginClose()
+			x.saveOutputs(b.worker)
+			x.endJobs(b.worker, 0, sandbox.Result{Stopped: "closed"})
+			if err := b.worker.Close(); err != nil {
+				errs[i] = fmt.Errorf("샌드박스 %s · 쓰기 범위 %v: %w", b.record.Dir, b.scope.paths(), err)
+			}
+			b.cancel()
+		}
+		if len(boxes) == 1 {
+			closeWorker()
+		} else {
+			wg.Go(closeWorker)
+		}
+	}
+	wg.Wait()
+	for i, b := range boxes {
+		errs[i] = errors.Join(errs[i], x.l.dropBox(context.WithoutCancel(x.life), b, x.stall))
+	}
+	x.l.boxMu.Unlock()
+	x.l.leftover(errors.Join(errs...))
 }
 
 // acl forget does not count holders. These counts protect workers of this

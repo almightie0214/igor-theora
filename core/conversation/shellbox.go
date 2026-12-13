@@ -71,7 +71,7 @@ func (x *executor) acquire(ctx context.Context, p shellPlan) (*sandbox.Worker, f
 		l.mu.Lock()
 		if l.mode != p.mode || ctx.Err() != nil || x.life.Err() != nil {
 			l.mu.Unlock()
-			x.closeBox(next)
+			x.closeWorkers(next)
 			return nil, nil, errors.New(boundaryChanged)
 		}
 		old := x.current
@@ -129,7 +129,7 @@ func (x *executor) launch(ctx context.Context, p shellPlan, scope writeScope, po
 	}
 	next.cancel = cancel
 	if canceled {
-		x.closeBox(next)
+		x.closeWorkers(next)
 		return nil, context.Canceled
 	}
 	x.lastFailure = ""
@@ -215,7 +215,7 @@ func (x *executor) armLocked(b *shellBox) {
 		}
 		x.detachLocked(b)
 		x.l.mu.Unlock()
-		x.closeBox(b)
+		x.closeWorkers(b)
 		x.closing.Done()
 	})
 	b.timer = timer
@@ -245,7 +245,7 @@ func (x *executor) detachAllLocked() []*shellBox {
 
 func (x *executor) closeBoxes(boxes []*shellBox) {
 	for _, b := range boxes {
-		x.closeBox(b)
+		x.closeWorkers(b)
 		x.closing.Done()
 	}
 }
@@ -258,21 +258,6 @@ func (x *executor) shutdown() {
 	x.closeBoxes(boxes)
 	x.closing.Wait()
 	x.l.access.update(x.l.c.ID, nil, false)
-}
-
-func (x *executor) closeBox(b *shellBox) {
-	x.l.boxMu.Lock()
-	b.worker.BeginClose()
-	x.saveOutputs(b.worker)
-	x.endJobs(b.worker, 0, sandbox.Result{Stopped: "closed"})
-	err := b.worker.Close()
-	b.cancel()
-	if err != nil {
-		err = fmt.Errorf("샌드박스 %s · 쓰기 범위 %v: %w", b.record.Dir, b.scope.paths(), err)
-	}
-	err = errors.Join(err, x.l.dropBox(context.WithoutCancel(x.life), b, x.stall))
-	x.l.boxMu.Unlock()
-	x.l.leftover(err)
 }
 
 func (x *executor) WriteFile(path string, data []byte) error {
@@ -297,8 +282,11 @@ func (x *executor) Run(ctx context.Context, c sandbox.Command) (sandbox.Result, 
 	}
 	defer release()
 	res, done, err := w.Run(ctx, c)
-	if done && err != nil && res.Stopped != "" {
+	if done && res.Stopped != "" {
 		x.l.leftover(err)
+		if res.Note != "" {
+			x.l.sandboxNotice(res.Note, "")
+		}
 	}
 	addBoxNote(w, &res)
 	return res, done, err

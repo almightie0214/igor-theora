@@ -127,7 +127,7 @@ func (s *server) dispatch(ctx context.Context, req request) error {
 				s.respond(res, err)
 			} else {
 				// The client's owner learns how the command ended.
-				s.respond(response{Finished: req.ID, Result: Result{Exit: p.exit, Stopped: p.stopped}}, nil)
+				s.respond(response{Finished: req.ID, Result: Result{Exit: p.exit, Stopped: p.stopped, Note: p.note}}, nil)
 			}
 		})
 		if req.Op == "run" {

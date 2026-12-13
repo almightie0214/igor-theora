@@ -159,8 +159,7 @@ func (w *Worker) Output(id uint64) (Result, bool, error) {
 }
 
 func (w *Worker) Stop(id uint64) error {
-	// The worker watches termination progress. A reply or a disconnect
-	// releases this request without a competing deadline on the client.
+	// The worker acknowledges the stop once the process group has exited.
 	_, err := w.call(request{Op: "stop", Target: id})
 	return err
 }

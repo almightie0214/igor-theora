@@ -204,8 +204,9 @@ func TestSRTLateHookNetwork(t *testing.T) {
 	for _, host := range []string{"wait.example.test", "next.example.test", "done.example.test"} {
 		c.call("POST", "/api/permissions", permission.Rule{Action: "web", Effect: "allow", Target: host}, 200)
 	}
+	// The first two hooks share a private home. The other plugin gets its own.
 	for _, name := range []string{"first", "second"} {
-		testdir.Write(t, filepath.Join(c.home, "plugins", name, "hooks", "hooks.json"), fmt.Sprintf(`{"hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"node %s.cjs"}]}]}}`, name))
+		testdir.Write(t, filepath.Join(c.home, "plugins", name, "hooks", "hooks.json"), fmt.Sprintf(`{"hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"test ! -e $HOME/marker && echo %s > $HOME/marker"},{"type":"command","command":"grep -qx %s $HOME/marker && node %s.cjs"}]}]}}`, name, name, name))
 	}
 	testdir.Write(t, filepath.Join(c.repo, "first.cjs"), `require("node:child_process").spawn(process.execPath,["child.cjs"],{detached:true,stdio:"ignore"}).unref()`)
 	testdir.Write(t, filepath.Join(c.repo, "child.cjs"), testdir.FetchHosts([]string{"wait.example.test"}, []string{"late.example.test"}, []string{"done.example.test"}))
@@ -234,66 +235,49 @@ func TestSRTLateHookNetwork(t *testing.T) {
 	}
 }
 
-// The child leaves the command group and holds its output after the parent
-// is stopped. Only a second command in the same worker can finish the child.
-func TestSRTStopAllowsOtherCommands(t *testing.T) {
+// An escaped writer must not hold either a panel stop or a model stop open.
+func TestSRTStopWithDetachedWriter(t *testing.T) {
 	testdir.SRT(t)
 	c := sandboxConsole(t)
 	c.mode = "auto"
-	t.Cleanup(func() {
-		// Let the child exit even if a check fails before the second command.
-		if t.Failed() {
-			testdir.Write(t, filepath.Join(c.repo, "release"), "")
-		}
-	})
-	testdir.Write(t, filepath.Join(c.repo, "parent.cjs"), `const p = require("node:child_process").spawn(process.execPath,["writer.cjs"],{detached:true,stdio:["pipe","inherit","inherit"]})
+	testdir.Write(t, filepath.Join(c.repo, "parent.cjs"), `require("node:child_process").spawn(process.execPath,["writer.cjs"],{detached:true,stdio:["ignore","inherit","inherit"]})
 setInterval(()=>{},60000)`)
-	testdir.Write(t, filepath.Join(c.repo, "writer.cjs"), `const fs = require("node:fs")
-process.stdin.on("end",()=>{
- console.log("stop received")
- const timer=setInterval(()=>{
-  if(fs.existsSync("release"))clearInterval(timer)
-  else console.log("still draining")
- },100)
-})
-process.stdin.resume()
-console.log("writer ready")`)
+	testdir.Write(t, filepath.Join(c.repo, "writer.cjs"), `process.stdout.on("error",()=>{})
+console.log("writer ready",process.pid,".")
+setInterval(()=>console.log("still writing"),50)`)
 	c.sandboxOpen()
-	c.sandboxSend("Start", testdir.CallReply("shell", "command", "exec node parent.cjs", "background", true))
-	if got := c.sandboxResult("Start"); !strings.HasPrefix(got, "id=1") {
-		t.Fatal(got)
-	}
-	path := c.path + "/background/1"
-	ws := dialScreen(t, c.testConsole, "ws"+strings.TrimPrefix(c.base, "http")+path+"/ws?run="+terminalRun(c.testConsole, c.path))
-	ws.wait(regexp.MustCompile("writer ready"))
-	stopped := make(chan error, 1)
-	go func() {
-		req, err := http.NewRequestWithContext(t.Context(), "POST", c.base+path+"/stop", nil)
-		if err != nil {
-			stopped <- err
-			return
+	for i, via := range []string{"panel", "model"} {
+		id := i + 1
+		c.sandboxSend("Start "+via, testdir.CallReply("shell", "command", "exec node parent.cjs", "background", true))
+		if got := c.sandboxResult("Start " + via); !strings.HasPrefix(got, fmt.Sprintf("id=%d", id)) {
+			t.Fatal(got)
 		}
-		req.Header.Set("Origin", c.base)
-		resp, err := c.client.Do(req)
-		if err == nil {
-			resp.Body.Close()
-			if resp.StatusCode != 200 {
-				err = fmt.Errorf("stop: %s", resp.Status)
+		path := fmt.Sprintf("%s/background/%d", c.path, id)
+		ws := dialScreen(t, c.testConsole, "ws"+strings.TrimPrefix(c.base, "http")+path+"/ws?run="+terminalRun(c.testConsole, c.path))
+		pid := ws.wait(regexp.MustCompile("writer ready ([0-9]+) "))[1]
+		ws.wait(regexp.MustCompile("still writing"))
+		check := func(got string) bool {
+			return strings.Contains(got, "표준 출력 (PID "+pid+")") && strings.Contains(got, "오류 출력 (PID "+pid+")")
+		}
+		if via == "panel" {
+			c.call("POST", path+"/stop", nil, 200)
+		} else {
+			c.sandboxSend("Stop", testdir.CallReply("shell_stop", "id", id))
+			if got := c.sandboxResult("Stop"); !check(got) {
+				t.Fatal(got)
 			}
 		}
-		stopped <- err
-	}()
-	ws.wait(regexp.MustCompile("stop received"))
-	c.sandboxSend("Progress", testdir.CallReply("shell_output", "id", 1))
-	if got := c.sandboxResult("Progress"); !strings.Contains(got, "running") || !strings.Contains(got, "stop received") {
-		t.Fatal(got)
-	}
-	c.sandboxSend("Release", testdir.CallReply("shell", "command", "echo scope > release"))
-	if got := c.sandboxResult("Release"); !strings.Contains(got, "exit_code=0") {
-		t.Fatal(got)
-	}
-	checkScopeFile(t, c.repo, "release")
-	if err := receive(t, stopped, c.eventsCh, "stop response"); err != nil {
-		t.Fatal(err)
+		c.sandboxSend("Read "+via, testdir.CallReply("shell_output", "id", id))
+		if got := c.sandboxResult("Read " + via); !check(got) || !strings.Contains(got, "stopped=canceled") || !strings.Contains(got, "still writing") {
+			t.Fatal(got)
+		}
+		waitConsole(t, c.eventsCh, "detached writer notice", func() bool {
+			for _, it := range c.view(c.path).Items {
+				if it.Kind == "notice" && check(it.Text) {
+					return true
+				}
+			}
+			return false
+		})
 	}
 }

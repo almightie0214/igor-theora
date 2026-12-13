@@ -37,6 +37,7 @@ func startJob(cmd *exec.Cmd) (*runningJob, error) {
 	for i, r := range s.readers {
 		go s.copy(r, s.targets[i])
 	}
+	job.streams = s
 	wait := job.wait
 	job.wait = func() (int, error) {
 		exit, err := wait()

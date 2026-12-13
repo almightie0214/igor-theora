@@ -5,13 +5,20 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
+// Serialize the short read/create/publish operation, including recovery
+// after temp cleanup. The parent directory is shared across homes.
+var stateParentMu sync.Mutex
+
 // Keep the verified directory open. Callers must create children through
 // this root, not by resolving the same name a second time.
 func OpenStateParent(home, parent string, create bool) (*os.Root, error) {
+	stateParentMu.Lock()
+	defer stateParentMu.Unlock()
 	record := filepath.Join(home, "data", "sandbox-parent.id")
 	root, err := openStateParent(parent, record, create)
 	if err != nil {
@@ -35,9 +42,16 @@ func openStateParent(parent, record string, create bool) (*os.Root, error) {
 	_, err = base.Lstat(name)
 	missing := create && errors.Is(err, os.ErrNotExist)
 	if missing {
-		// EEXIST here is a lost race. Never register the winner's directory.
 		if err = base.Mkdir(name, 0700); errors.Is(err, os.ErrExist) {
-			return nil, fmt.Errorf("만들기 직전에 폴더가 이미 있었음: %w", err)
+			// Only another console's new, protected record may authorize
+			// this directory. Never register the winner of a lost race.
+			latest, readErr := fileio.ReadFile(record)
+			if readErr != nil || string(latest) == string(expected) {
+				return nil, fmt.Errorf("만들기 직전에 폴더가 이미 있었음: %w", errors.Join(err, readErr))
+			}
+			expected = latest
+			first, missing = false, false
+			err = nil
 		}
 	}
 	if err != nil {
@@ -63,15 +77,19 @@ func registerParent(record, id string, expected []byte, first, created bool) err
 		if err != nil || won {
 			return err
 		}
-		expected, err = fileio.ReadFile(record)
-		if err != nil {
-			return err
-		}
 	} else if created {
 		// Only our own exclusive creation can replace a stale identity.
 		return fileio.WriteFile(record, []byte(id), 0600)
 	}
-	if id != string(expected) {
+	if id == string(expected) {
+		return nil
+	}
+	// The other process may have replaced a stale record since our read.
+	latest, err := fileio.ReadFile(record)
+	if err != nil {
+		return err
+	}
+	if id != string(latest) {
 		return errors.New("처음 기록한 폴더와 다름. 기존 폴더와 임시 경로를 확인하세요")
 	}
 	return nil

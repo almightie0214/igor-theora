@@ -51,7 +51,12 @@ func (x *executor) dropJob(w *sandbox.Worker, id uint64) {
 }
 
 func (x *executor) watchJobs(w *sandbox.Worker) {
-	w.OnFinish(func(id uint64, end sandbox.Result) { x.endJobs(w, id, end) })
+	w.OnFinish(func(id uint64, end sandbox.Result) {
+		x.endJobs(w, id, end)
+		if end.Stopped != "" && end.Note != "" {
+			x.l.sandboxNotice(end.Note, "")
+		}
+	})
 	w.OnOutput(func(id uint64, data []byte) {
 		x.l.mu.Lock()
 		i := slices.IndexFunc(x.jobs, func(j *Job) bool { return j.worker == w && j.id == id })

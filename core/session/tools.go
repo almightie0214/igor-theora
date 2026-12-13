@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -36,7 +37,7 @@ type tool struct {
 }
 
 var (
-	shell       = tool{"shell", "Run a " + sandbox.ShellName + " command.", []string{"command"}, []string{"dir", "env", "timeout_seconds", "background"}}
+	shell       = tool{"shell", "Run a " + sandbox.ShellName + " command. For continuing child output, run the program directly with background=true instead of using & and read it with shell_output.", []string{"command"}, []string{"dir", "env", "timeout_seconds", "background"}}
 	shellOutput = tool{"shell_output", "Read new background output.", []string{"id"}, nil}
 	shellStop   = tool{"shell_stop", "Stop a background command.", []string{"id"}, nil}
 	readFile    = tool{"read", "Read text or view a PNG, JPEG, GIF or WebP image.", []string{"path"}, nil}
@@ -174,13 +175,14 @@ func (s *conversation) builtin(ctx context.Context, call codex.Item) (string, *R
 		return "error: " + err.Error(), nil
 	}
 	e := s.Tools.Executor
+	var result string
 	switch call.Name {
 	case "shell":
 		return s.shell(ctx, a)
 	case "shell_output":
 		return s.shellOutput(a.id), nil
 	case "shell_stop":
-		_, err = s.stopBackground(a.id)
+		result, err = s.stopBackground(a.id)
 	case "recall":
 		text, err := s.log.recall(a)
 		if err != nil {
@@ -207,7 +209,7 @@ func (s *conversation) builtin(ctx context.Context, call codex.Item) (string, *R
 	if call.Name == "write" || call.Name == "edit" {
 		s.recordChange(a.text["path"])
 	}
-	return "ok", nil
+	return cmp.Or(result, "ok"), nil
 }
 
 func (s *conversation) recordChange(path string) {

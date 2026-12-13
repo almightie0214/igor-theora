@@ -22,7 +22,7 @@ func startPlatformJob(cmd *exec.Cmd) (*runningJob, error) {
 		windows.CloseHandle(job)
 		return nil, err
 	}
-	return &runningJob{processGroup(job), wait, pid}, nil
+	return &runningJob{processGroup: processGroup(job), wait: wait, pid: pid}, nil
 }
 
 // killingJob is a job whose processes all end when its last handle closes, also when this process dies.
@@ -57,6 +57,13 @@ func (job processGroup) sample(output uint64) (progress, error) {
 type processGroup windows.Handle
 
 func (job processGroup) close() error { return windows.CloseHandle(windows.Handle(job)) }
+
+// Shell jobs do not allow breakaway. Wait for job membership to reach
+// zero without using transfer activity as a reason to delay a stop.
+func (j *runningJob) stop() (string, error) {
+	return "", j.kill(0)
+}
+
 func (job processGroup) kill(limit time.Duration) error {
 	h := windows.Handle(job)
 	if err := windows.TerminateJobObject(h, 1); err != nil {
@@ -68,7 +75,7 @@ func (job processGroup) kill(limit time.Duration) error {
 		ids             [256]uintptr
 	}
 	a := activity{since: time.Now(), limit: limit}
-	tick := time.NewTicker(min(20*time.Millisecond, a.interval()))
+	tick := time.NewTicker(20 * time.Millisecond)
 	defer tick.Stop()
 	var remaining uint32
 	for {
@@ -78,6 +85,10 @@ func (job processGroup) kill(limit time.Duration) error {
 		}
 		if list.assigned == 0 {
 			return nil
+		}
+		if limit == 0 {
+			<-tick.C
+			continue
 		}
 		if list.assigned != remaining {
 			remaining = list.assigned

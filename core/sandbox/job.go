@@ -13,8 +13,9 @@ import (
 
 type runningJob struct {
 	processGroup
-	wait func() (int, error)
-	pid  int
+	wait    func() (int, error)
+	pid     int
+	streams *jobStreams
 }
 
 func (j *runningJob) waitSuccess() error {

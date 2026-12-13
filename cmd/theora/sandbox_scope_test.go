@@ -319,9 +319,13 @@ func TestSRTRecreateWorkerHomeParent(t *testing.T) {
 		c := homeConsole(t, repo)
 		c.repo = repo
 		c.sandboxOpen()
-		c.sandboxSend(step, testdir.CallReply("shell", "command", "echo scope > note.txt"))
-		if got := c.sandboxResult(step); !strings.Contains(got, "exit_code=0") {
-			t.Fatal(got)
+		if step == "after cleanup" {
+			startTogether(t, c)
+		} else {
+			c.sandboxSend(step, testdir.CallReply("shell", "command", "echo scope > note.txt"))
+			if got := c.sandboxResult(step); !strings.Contains(got, "exit_code=0") {
+				t.Fatal(got)
+			}
 		}
 		checkScopeFile(t, repo, "note.txt")
 		c.quit()
@@ -338,4 +342,27 @@ func TestSRTRecreateWorkerHomeParent(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Release both first shell calls together after the OS temp cleanup.
+func startTogether(t *testing.T, c *sandboxChat) {
+	t.Helper()
+	other := *c
+	other.sandboxOpen()
+	c.sendMessage(c.path, "First")
+	first := receive(t, c.provider, c.eventsCh, "first shell request")
+	c.sendMessage(other.path, "Second")
+	second := receive(t, c.provider, c.eventsCh, "second shell request")
+	first.reply <- testdir.CallReply("shell", "command", "echo scope > note.txt")
+	second.reply <- testdir.CallReply("shell", "command", "echo scope > other.txt")
+	for range 2 {
+		req := receive(t, c.provider, c.eventsCh, "shell result")
+		if got := testdir.ToolOutput(req.input, ""); !strings.Contains(got, "exit_code=0") {
+			t.Fatal(got)
+		}
+		req.reply <- testdir.Text("Done.")
+	}
+	c.waitReply(c.eventsCh, c.path, "Done.")
+	c.waitReply(c.eventsCh, other.path, "Done.")
+	checkScopeFile(t, c.repo, "other.txt")
 }
