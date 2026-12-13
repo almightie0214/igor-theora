@@ -24,6 +24,21 @@ type FileText struct {
 
 const fileLimit = 512 << 10
 
+// FilePath resolves the name shown in chat without reading the file.
+func (e *Engine) FilePath(id, path string) (string, error) {
+	c, err := e.Store.Conversation(id)
+	if err != nil {
+		return "", err
+	}
+	if path == "" {
+		return "", errors.New("경로가 필요함")
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(c.Repo, path)
+	}
+	return filepath.Abs(path)
+}
+
 // File reads a path the console names; a relative path starts at the project. The
 // console token already carries shell access, so the path is not confined to the
 // project, but only a local regular file is read (fileio.OpenRegular): a share or
@@ -31,15 +46,9 @@ const fileLimit = 512 << 10
 // could hold the request forever.
 func (e *Engine) File(id, path string) (FileText, error) {
 	var out FileText
-	c, err := e.Store.Conversation(id)
+	path, err := e.FilePath(id, path)
 	if err != nil {
 		return out, err
-	}
-	if path == "" {
-		return out, errors.New("경로가 필요함")
-	}
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(c.Repo, filepath.FromSlash(path))
 	}
 	out.Path = path
 	f, info, err := fileio.OpenRegular(path)

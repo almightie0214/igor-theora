@@ -54,6 +54,7 @@ export interface Todo {body: string; status: 'todo' | 'doing' | 'done'; source_s
 /** A turn that changed files; its backup holds them as they were before. */
 export interface TurnStart {seq: number; at: string}
 export interface View extends Conversation {
+  can_reveal?: boolean
   items: Item[]; tasks: Task[]; todos: Todo[]; pending: Pending | null; stream: string; turns: TurnStart[]
   /** How many frames the conversation's canvas holds, and its revision, which changes with every put or removal. */
   canvas: {frames: number; rev: number}

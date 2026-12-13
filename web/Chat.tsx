@@ -5,7 +5,8 @@ import { dayLabel, failureName, stageNames, timeOf, type Detail } from './detail
 import { Icon } from './icons'
 import { FileChips } from './FileChips'
 import { ImageViewer } from './ImageViewer'
-import { FileLink, Markdown, OpenFile } from './Markdown'
+import { Markdown } from './Markdown'
+import { FileLink, OpenFile } from './FileLink'
 import { OutputPath } from './progress'
 import { QuestionCard, QuestionLine } from './Question'
 import { RestoreTurn } from './RestoreTurn'
@@ -246,7 +247,7 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,refresh,anc
       default: return <div>{it.text}</div>
     }
   }
-  return <OpenFile.Provider value={openFile}><div className="chat" ref={chat} onScroll={() => {const box = chat.current!; bottom.current=box.scrollHeight-box.clientHeight-box.scrollTop < 24; if (box.scrollTop < 48) void previous()}}>
+  return <OpenFile.Provider value={openFile && {open: openFile, conversation: view.id, canReveal: view.can_reveal}}><div className="chat" ref={chat} onScroll={() => {const box = chat.current!; bottom.current=box.scrollHeight-box.clientHeight-box.scrollTop < 24; if (box.scrollTop < 48) void previous()}}>
     <div>{error && <button className="btn" onClick={previous}>{error} · 다시 읽기</button>}
     {shown.map((it,i) => <div key={it.work ? 'work-'+it.id : it.id} id={'item-'+(it.work ? 'work-' : '')+it.id}>{(!i || dayLabel(it.recorded_at) !== dayLabel(shown[i-1].recorded_at)) && <div className="dayl">{dayLabel(it.recorded_at)}</div>}{content(it)}</div>)}
     {view.sent.map(it => <div key={'sent-'+it.seq}>{content(it,true)}</div>)}

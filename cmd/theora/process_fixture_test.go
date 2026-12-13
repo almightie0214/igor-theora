@@ -32,7 +32,16 @@ var packageEnv []string
 
 // TestMain runs the copied binary as the model-injected CLI and owns the shared test installation.
 func TestMain(m *testing.M) {
-	if strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") == "model-theora" {
+	switch strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") {
+	case "explorer", "xdg-open", "open":
+		if err := os.WriteFile(os.Getenv("THEORA_TEST_REVEAL"), []byte(strings.Join(os.Args[1:], "\n")), 0600); err != nil {
+			os.Exit(2)
+		}
+		if runtime.GOOS == "windows" {
+			os.Exit(1)
+		}
+		return
+	case "model-theora":
 		enableTerminalInterrupt()
 		ctx, stop := context.WithCancel(context.Background())
 		if os.Getenv("THEORA_TEST_CONSOLE_STDIN") == "1" {

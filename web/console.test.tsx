@@ -438,6 +438,51 @@ function comment(row: Element, text: string) {
   })
 }
 
+it('대화의 파일 메뉴와 패널에서 절대 경로를 복사하고 로컬에서만 탐색기를 연다', async () => {
+  const items: Item[] = [{id: 1, kind: 'assistant', text: '수정한 곳은 web/Panel.tsx:2 입니다.', recorded_at: stamp}]
+  const path = 'web/Panel.tsx'
+  const absolute = 'C:\\project\\web\\Panel.tsx'
+  const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
+  const reveal = vi.fn((_: RequestInit) => Response.json({ok: true}))
+  reply('/api/conversations/spring/file-path?path=web%2FPanel.tsx', {path: absolute})
+  reply('/api/conversations/spring/file', {path: absolute, text: 'one\ntwo', size: 7, truncated: false})
+  reply('/api/conversations/spring/reveal', reveal)
+  await open(conversation({items, can_reveal: true}))
+  const link = await element('.msg .flink', 'web/Panel.tsx:2')
+  const rightClick = (node: HTMLElement) => node.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, button: 2}))
+  rightClick(link)
+  ;(await element('[role=menuitem]', '경로 복사')).click()
+  await vi.waitFor(() => expect(copy).toHaveBeenCalledWith(absolute))
+  expect(document.activeElement).toBe(link)
+  link.dispatchEvent(new KeyboardEvent('keydown', {key: 'F10', shiftKey: true, bubbles: true}))
+  const panel = await element('[role=menuitem]', '패널에서 보기')
+  await vi.waitFor(() => expect(document.activeElement).toBe(panel))
+  panel.dispatchEvent(new KeyboardEvent('keydown', {key: 'End', bubbles: true}))
+  const show = await element('[role=menuitem]', '탐색기에서 열기')
+  expect(document.activeElement).toBe(show)
+  show.click()
+  expect(reveal.mock.calls[0][0]).toMatchObject({method: 'POST', body: JSON.stringify({path})})
+  link.click()
+  await element('.code .l.hit', 'two')
+  ;(await button('경로 복사')).click()
+  expect(copy).toHaveBeenNthCalledWith(2, absolute)
+  reveal.mockReturnValueOnce(Response.json({error: '파일이 없습니다'}, {status: 404}))
+  ;(await button('탐색기에서 열기')).click()
+  expect(reveal).toHaveBeenCalledTimes(2)
+  await element('[role=alert]', '파일이 없습니다')
+
+  await open(conversation({items, can_reveal: false}))
+  rightClick(await element('.msg .flink'))
+  copy.mockRejectedValueOnce(new Error('권한 없음'))
+  const remoteCopy = await element('[role=menuitem]', '경로 복사')
+  expect(document.querySelector('[role=menu]')?.textContent).not.toContain('탐색기에서 열기')
+  remoteCopy.click()
+  await element('[role=alert]', '클립보드에 복사할 수 없음')
+  ;(await element('.msg .flink')).click()
+  await element('.phead [aria-label="경로 복사"]')
+  expect(document.querySelector('.phead [aria-label="탐색기에서 열기"]')).toBeNull()
+})
+
 it('답에 나온 파일:줄을 패널에서 열고, 변경 줄에 단 댓글을 칩으로 모았다가 다음 말과 함께 보낸다', async () => {
   await open(conversation({turns: [{seq: 1, at: stamp}], items: [
     {id: 1, kind: 'human', seq: 1, text: 'Rename the label.', recorded_at: stamp},

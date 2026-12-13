@@ -1,17 +1,12 @@
-import { createContext, createElement, Fragment, useContext, type ReactNode } from 'react'
+import { createElement, Fragment, useContext, type ReactNode } from 'react'
 
-/** Opens a file the text names in the panel; absent where there is no conversation to read it through. */
-export const OpenFile = createContext<((path: string, line?: number) => void) | undefined>(undefined)
+import { FileLink, OpenFile } from './FileLink'
+
 // A path with a folder (web/Panel.tsx, C:\x\y.go, /tmp/a.txt), or a bare file name followed by its line (main.go:12).
 const pathPattern = String.raw`((?:[A-Za-z]:[\\/]|/)?(?:[\w.-]+[\\/])+[\w.-]*\w\.[A-Za-z0-9]+|[\w.-]*\w\.[A-Za-z0-9]+(?=:\d))(?::(\d+))?`
 const paths = new RegExp(String.raw`(?<![\w./\\:-])` + pathPattern + String.raw`(?![\w/\\])`, 'g')
 const wholePath = new RegExp('^' + pathPattern + '$')
 
-export function FileLink({path, line}: {path: string; line?: number}) {
-  const open = useContext(OpenFile)
-  const label = path + (line ? ':' + line : '')
-  return open ? <button className="flink" title="패널에서 보기" onClick={() => open(path, line)}>{label}</button> : <code>{label}</code>
-}
 function Paths({text}: {text: string}) {
   const open = useContext(OpenFile)
   if (!open) return text
