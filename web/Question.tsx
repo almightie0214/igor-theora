@@ -103,12 +103,16 @@ export function QuestionCard({p, conversation, refresh, setCard, openCard}: Card
 }
 
 export function QuestionLine({questions, answer, at}: {questions?: Question[]; answer?: Answer; at: string}) {
-  const rows = questions?.map(q => ({header:q.header, question:q.question, values:answer?.answers?.[q.question]}))
+  const rows = questions?.map(q => ({header:q.header, question:q.question, values:answer?.answers?.[q.question] || []}))
     ?? Object.entries(answer?.answers || {}).map(([question, values]) => ({header:question, question, values}))
   const result = answer?.decision === 'answer' ? '' : answer?.decision === 'words' ? '말로 답함' : answer ? '취소됨' : '답 없이 끝남'
-  return <details className="question-line"><summary>
-    {rows.map(r => <span key={r.question}>{r.header}{!!r.values?.length && <> <b>{r.values.join(', ')}</b></>} · </span>)}
-    {result && result+' · '}<time dateTime={at}>{timeOf(at)}</time></summary>
-    {rows.map(r => <div key={r.question}>{r.question} — {r.values?.length ? <b>{r.values.join(', ')}</b> : result}</div>)}
-  </details>
+  // The answered card shrinks to the rows the person picked, so the pick reads as their decision, not as a muted log line.
+  return <section className={'card question-line' + (result ? '' : ' answered')}>
+    <time dateTime={at}>{timeOf(at)}</time>
+    {rows.map(r => <div key={r.question} className="question-answer">
+      <div className="question-ask">{r.header === r.question ? r.question : r.header+' · '+r.question}</div>
+      {r.values.map(v => <div key={v} className="question-pick"><span aria-hidden="true">✓</span><b>{v}</b></div>)}
+      {!r.values.length && result && <div className="question-pick none">{result}</div>}
+    </div>)}
+  </section>
 }
