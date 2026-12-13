@@ -210,3 +210,32 @@ func checkClosedResult(t *testing.T, c *sandboxChat) {
 		}
 	}
 }
+
+// The parent exits immediately, but both inherited streams keep progressing.
+func TestConversationChildOutput(t *testing.T) {
+	t.Parallel()
+	c := actionConsole(t, testdir.Fixed(riskScores(0.1, 0.1, 0.1)))
+	c.mode = "full"
+	testdir.Write(t, filepath.Join(c.repo, "launch.cjs"), `require("node:child_process").spawn(process.execPath,["writer.cjs",...process.argv.slice(2)],{stdio:"inherit",detached:process.platform==="win32",windowsHide:true}).unref()`)
+	testdir.Write(t, filepath.Join(c.repo, "writer.cjs"), `let n=0
+if(process.argv[2]==="quiet"){
+ console.log("before-quiet")
+ setTimeout(()=>console.log("too late"),3500)
+}else {
+const timer=setInterval(()=>{
+ console.log("line-"+(++n))
+ if(n===12){console.error("end-of-child");clearInterval(timer)}
+},150)
+}`)
+	c.sandboxOpen()
+	c.sandboxSend("Wait", testdir.CallReply("shell", "command", "node launch.cjs"))
+	got := c.sandboxResult("Wait")
+	if !strings.Contains(got, "exit_code=0") || !strings.Contains(got, "line-12") || !strings.Contains(got, "end-of-child") || strings.Contains(got, "출력을 쥔 자식") {
+		t.Fatal(got)
+	}
+	c.sandboxSend("Quiet", testdir.CallReply("shell", "command", "node launch.cjs quiet"))
+	got = c.sandboxResult("Quiet")
+	if !strings.Contains(got, "exit_code=0") || !strings.Contains(got, "before-quiet") || !strings.Contains(got, "출력을 쥔 자식") || strings.Contains(got, "too late") {
+		t.Fatal(got)
+	}
+}

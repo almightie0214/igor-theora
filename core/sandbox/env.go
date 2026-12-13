@@ -138,23 +138,29 @@ func verifyEnv(vars map[string]string) error {
 
 // Apply the same exclusion to conversation and Task policies. The two
 // private directories of the worker itself are the only allowed exceptions.
-func (p *Policy) protectState(env Env) error {
+func (p *Policy) protectState(env Env) (*os.Root, error) {
 	parent, err := fileio.SandboxStateParent()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	reserved := normalizedRoot(parent)
 	cover, external := false, false
 	for _, root := range slices.Concat(p.AllowWrite, p.AllowCreate) {
 		path, err := resolved(root)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		path = normalizedRoot(path)
-		if underRoot(path, reserved) {
+		// A replaced parent can redirect the worker paths outside the
+		// reserved tree. Check the original name as well as its target.
+		named := normalizedRoot(root)
+		if underRoot(path, reserved) || underRoot(named, reserved) {
+			if path != named {
+				return nil, fmt.Errorf("워커 상태 부모 %s · 기록 %s: 경로가 바뀜 %s → %s", parent, filepath.Join(env.Home, "data", "sandbox-parent.id"), root, path)
+			}
 			external = true
 			if root != env.State && root != env.Cache {
-				return fmt.Errorf("워커 전용 상태 폴더에 쓰기 권한을 줄 수 없음: %s", root)
+				return nil, fmt.Errorf("워커 전용 상태 폴더에 쓰기 권한을 줄 수 없음: %s", root)
 			}
 		}
 		if underRoot(reserved, path) {
@@ -162,13 +168,14 @@ func (p *Policy) protectState(env Env) error {
 		}
 	}
 	if !cover && !external {
-		return nil
+		return nil, nil
 	}
-	if err := CheckStateParent(env.Home, parent, true); err != nil {
-		return err
+	root, err := OpenStateParent(env.Home, parent, !external)
+	if err != nil {
+		return nil, err
 	}
 	if cover {
 		p.DenyWrite = append(p.DenyWrite, parent)
 	}
-	return nil
+	return root, nil
 }

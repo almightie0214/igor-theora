@@ -2,13 +2,16 @@ package main_test
 
 import (
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 	"golang.org/x/sys/unix"
 )
@@ -146,7 +149,7 @@ func TestSRTReplacedWorkerHomeParent(t *testing.T) {
 	c.repo = repo
 	c.sandboxOpen()
 	c.sandboxSend("Refuse replacement", testdir.CallReply("shell", "command", "echo not-allowed > unexpected"))
-	if got := c.sandboxResult("Refuse replacement"); !strings.Contains(got, "처음 기록한 폴더와 다름") {
+	if got := c.sandboxResult("Refuse replacement"); !strings.Contains(got, "처음 기록한 폴더와 다름") || !strings.Contains(got, filepath.Join(tmp, parent)) || !strings.Contains(got, filepath.Join(c.home, "data", "sandbox-parent.id")) {
 		t.Fatal(got)
 	}
 	if _, err := os.Stat(filepath.Join(repo, "unexpected")); !os.IsNotExist(err) {
@@ -167,5 +170,130 @@ func TestSRTStartHookLeavesChild(t *testing.T) {
 		if item.Kind == "notice" && strings.Contains(item.Text, "시작 훅") {
 			t.Fatal(item.Text)
 		}
+	}
+}
+
+// The first hook leaves a child. Its request is released only when the
+// second hook has reached the proxy, and the second waits for its result.
+func TestSRTLateHookNetwork(t *testing.T) {
+	testdir.SRT(t)
+	next, done := make(chan struct{}), make(chan struct{})
+	testdir.Upstream(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Hostname() {
+		case "wait.example.test":
+			select {
+			case <-next:
+			case <-r.Context().Done():
+				return
+			}
+		case "next.example.test":
+			close(next)
+			select {
+			case <-done:
+			case <-r.Context().Done():
+				return
+			}
+		case "done.example.test":
+			close(done)
+		default:
+			t.Errorf("unexpected upstream: %s", r.Host)
+		}
+		fmt.Fprint(w, "ok")
+	})
+	c := sandboxConsole(t)
+	for _, host := range []string{"wait.example.test", "next.example.test", "done.example.test"} {
+		c.call("POST", "/api/permissions", permission.Rule{Action: "web", Effect: "allow", Target: host}, 200)
+	}
+	for _, name := range []string{"first", "second"} {
+		testdir.Write(t, filepath.Join(c.home, "plugins", name, "hooks", "hooks.json"), fmt.Sprintf(`{"hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"node %s.cjs"}]}]}}`, name))
+	}
+	testdir.Write(t, filepath.Join(c.repo, "first.cjs"), `require("node:child_process").spawn(process.execPath,["child.cjs"],{detached:true,stdio:"ignore"}).unref()`)
+	testdir.Write(t, filepath.Join(c.repo, "child.cjs"), testdir.FetchHosts([]string{"wait.example.test"}, []string{"late.example.test"}, []string{"done.example.test"}))
+	testdir.Write(t, filepath.Join(c.repo, "second.cjs"), testdir.FetchHosts([]string{"next.example.test"}, []string{"second-denied.example.test"}))
+	c.sandboxOpen()
+	var late, second bool
+	for _, it := range c.view(c.path).Items {
+		if it.Kind != "notice" {
+			continue
+		}
+		if strings.Contains(it.Text, "late.example.test") {
+			if !strings.Contains(it.Text, "first 시작 훅이 남긴 프로세스의 접속") {
+				t.Fatal(it.Text)
+			}
+			late = true
+		}
+		if strings.Contains(it.Text, "second-denied.example.test") {
+			if !strings.Contains(it.Text, "second 시작 훅 네트워크 거부") {
+				t.Fatal(it.Text)
+			}
+			second = true
+		}
+	}
+	if !late || !second {
+		t.Fatalf("missing denials: late=%t second=%t", late, second)
+	}
+}
+
+// The child leaves the command group and holds its output after the parent
+// is stopped. Only a second command in the same worker can finish the child.
+func TestSRTStopAllowsOtherCommands(t *testing.T) {
+	testdir.SRT(t)
+	c := sandboxConsole(t)
+	c.mode = "auto"
+	t.Cleanup(func() {
+		// Let the child exit even if a check fails before the second command.
+		if t.Failed() {
+			testdir.Write(t, filepath.Join(c.repo, "release"), "")
+		}
+	})
+	testdir.Write(t, filepath.Join(c.repo, "parent.cjs"), `const p = require("node:child_process").spawn(process.execPath,["writer.cjs"],{detached:true,stdio:["pipe","inherit","inherit"]})
+setInterval(()=>{},60000)`)
+	testdir.Write(t, filepath.Join(c.repo, "writer.cjs"), `const fs = require("node:fs")
+process.stdin.on("end",()=>{
+ console.log("stop received")
+ const timer=setInterval(()=>{
+  if(fs.existsSync("release"))clearInterval(timer)
+  else console.log("still draining")
+ },100)
+})
+process.stdin.resume()
+console.log("writer ready")`)
+	c.sandboxOpen()
+	c.sandboxSend("Start", testdir.CallReply("shell", "command", "exec node parent.cjs", "background", true))
+	if got := c.sandboxResult("Start"); !strings.HasPrefix(got, "id=1") {
+		t.Fatal(got)
+	}
+	path := c.path + "/background/1"
+	ws := dialScreen(t, c.testConsole, "ws"+strings.TrimPrefix(c.base, "http")+path+"/ws?run="+terminalRun(c.testConsole, c.path))
+	ws.wait(regexp.MustCompile("writer ready"))
+	stopped := make(chan error, 1)
+	go func() {
+		req, err := http.NewRequestWithContext(t.Context(), "POST", c.base+path+"/stop", nil)
+		if err != nil {
+			stopped <- err
+			return
+		}
+		req.Header.Set("Origin", c.base)
+		resp, err := c.client.Do(req)
+		if err == nil {
+			resp.Body.Close()
+			if resp.StatusCode != 200 {
+				err = fmt.Errorf("stop: %s", resp.Status)
+			}
+		}
+		stopped <- err
+	}()
+	ws.wait(regexp.MustCompile("stop received"))
+	c.sandboxSend("Progress", testdir.CallReply("shell_output", "id", 1))
+	if got := c.sandboxResult("Progress"); !strings.Contains(got, "running") || !strings.Contains(got, "stop received") {
+		t.Fatal(got)
+	}
+	c.sandboxSend("Release", testdir.CallReply("shell", "command", "echo scope > release"))
+	if got := c.sandboxResult("Release"); !strings.Contains(got, "exit_code=0") {
+		t.Fatal(got)
+	}
+	checkScopeFile(t, c.repo, "release")
+	if err := receive(t, stopped, c.eventsCh, "stop response"); err != nil {
+		t.Fatal(err)
 	}
 }

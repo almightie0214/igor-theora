@@ -16,9 +16,8 @@ import (
 
 type processGroup int
 
-func startJob(cmd *exec.Cmd) (*runningJob, error) {
+func startPlatformJob(cmd *exec.Cmd) (*runningJob, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.WaitDelay = time.Second
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}

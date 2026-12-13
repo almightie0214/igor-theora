@@ -124,8 +124,12 @@ var launcher string
 // paths are absolute, and dir is the base for relative tool paths. ctx owns
 // the lifetime of the session. Call Close to release it.
 func Start(ctx context.Context, executable, dir string, policy Policy, env Env) (*Worker, error) {
-	if err := policy.protectState(env); err != nil {
+	root, err := policy.protectState(env)
+	if err != nil {
 		return nil, err
+	}
+	if root != nil {
+		defer root.Close()
 	}
 	secrets, err := policy.secretPaths(executable, dir, env.Profile)
 	if err != nil {
@@ -144,7 +148,17 @@ func Start(ctx context.Context, executable, dir string, policy Policy, env Env) 
 		return nil, err
 	}
 	index := filepath.Join(runtimeDir, "dist", "index.js")
+	if root != nil {
+		if err = VerifyStatePath(root); err != nil {
+			return nil, err
+		}
+	}
 	w, err := startPlatform(ctx, executable, dir, policy, env, index, secrets)
+	if err == nil && root != nil {
+		if check := VerifyStatePath(root); check != nil {
+			return nil, errors.Join(check, w.Close())
+		}
+	}
 	if err == nil {
 		w.Note = note
 	}

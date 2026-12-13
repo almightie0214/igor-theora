@@ -50,6 +50,11 @@ type terminalSocket struct {
 func dialTerminal(t *testing.T, c *testConsole, path, run string, n int) *terminalSocket {
 	t.Helper()
 	url := "ws" + strings.TrimPrefix(c.base, "http") + path + "/terminals/" + strconv.Itoa(n) + "/ws?run=" + run
+	return dialScreen(t, c, url)
+}
+
+func dialScreen(t *testing.T, c *testConsole, url string) *terminalSocket {
+	t.Helper()
 	conn, _, err := websocket.Dial(t.Context(), url, &websocket.DialOptions{HTTPClient: c.client, HTTPHeader: http.Header{"Origin": {c.base}}})
 	if err != nil {
 		t.Fatal(err)

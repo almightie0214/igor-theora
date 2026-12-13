@@ -306,3 +306,36 @@ func checkDeniedHomeWrite(t *testing.T, c *sandboxChat) {
 	}
 
 }
+
+// Start again with the protected identity intact but the OS temp tree cleared.
+func TestSRTRecreateWorkerHomeParent(t *testing.T) {
+	testdir.SRT(t)
+	temp := testdir.New(t)
+	t.Setenv("TMPDIR", temp)
+	t.Setenv("TEMP", temp)
+	t.Setenv("TMP", temp)
+	repo := projectRepo(t)
+	for _, step := range []string{"initial", "after cleanup", "reuse"} {
+		c := homeConsole(t, repo)
+		c.repo = repo
+		c.sandboxOpen()
+		c.sandboxSend(step, testdir.CallReply("shell", "command", "echo scope > note.txt"))
+		if got := c.sandboxResult(step); !strings.Contains(got, "exit_code=0") {
+			t.Fatal(got)
+		}
+		checkScopeFile(t, repo, "note.txt")
+		c.quit()
+		if step == "initial" {
+			parents, err := filepath.Glob(filepath.Join(temp, "theora-sandbox-state-*"))
+			if err != nil || len(parents) != 1 {
+				t.Fatalf("worker parent: %q %v", parents, err)
+			}
+			if err := os.Remove(parents[0]); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(filepath.Join(c.home, "data", "sandbox-parent.id")); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}

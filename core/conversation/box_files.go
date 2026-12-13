@@ -44,7 +44,12 @@ func (x *executor) openBox(life context.Context, scope writeScope, policy sandbo
 		return nil, err
 	}
 	name := filepath.Join(l.records(), filepath.Base(record.Dir)+".json")
-	if err = record.prepare(name); err != nil {
+	parent, err := record.openParent(l.Home, len(policy.DenyWrite) > 0)
+	if err != nil {
+		return nil, err
+	}
+	defer parent.Close()
+	if err = record.prepare(name, parent); err != nil {
 		return nil, err
 	}
 	defer func() {
@@ -58,11 +63,6 @@ func (x *executor) openBox(life context.Context, scope writeScope, policy sandbo
 		return nil, err
 	}
 	env := sandbox.Env{Home: l.Home, State: filepath.Join(record.Dir, "state"), Cache: filepath.Join(record.Dir, "cache"), Profile: l.Profile}
-	for _, path := range []string{env.State, env.Cache} {
-		if err = os.Mkdir(path, 0700); err != nil {
-			return nil, err
-		}
-	}
 	policy.AllowWrite = append(slices.Clip(record.Write), env.State, env.Cache)
 	policy.AllowCreate = record.Create
 	policy.Stall = x.stall
@@ -131,7 +131,15 @@ func (l *live) boxPolicy(scope writeScope, policy *sandbox.Policy) (boxRecord, e
 	return record, nil
 }
 
-func (r boxRecord) prepare(name string) error {
+func (r boxRecord) openParent(home string, external bool) (*os.Root, error) {
+	path := filepath.Dir(r.Dir)
+	if external {
+		return sandbox.OpenStateParent(home, path, true)
+	}
+	return os.OpenRoot(path)
+}
+
+func (r boxRecord) prepare(name string, parent *os.Root) error {
 	if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
 		return err
 	}
@@ -142,10 +150,34 @@ func (r boxRecord) prepare(name string) error {
 	if err = fileio.WriteFile(name, data, 0600); err != nil {
 		return err
 	}
-	if err = os.Mkdir(r.Dir, 0700); err != nil {
+	folder := filepath.Base(r.Dir)
+	if err = parent.Mkdir(folder, 0700); err != nil {
+		return errors.Join(err, os.Remove(name))
+	}
+	if err = makeFolders(parent, folder); err != nil {
+		if drop := parent.RemoveAll(folder); drop != nil {
+			return errors.Join(err, drop)
+		}
 		return errors.Join(err, os.Remove(name))
 	}
 	return nil
+}
+
+func makeFolders(parent *os.Root, folder string) error {
+	worker, err := parent.OpenRoot(folder)
+	if err != nil {
+		return err
+	}
+	defer worker.Close()
+	for _, child := range []string{"state", "cache"} {
+		if err = worker.Mkdir(child, 0700); err != nil {
+			return err
+		}
+	}
+	if err := sandbox.VerifyStatePath(worker); err != nil {
+		return err
+	}
+	return sandbox.VerifyStatePath(parent)
 }
 
 func (r boxRecord) protect(policy *sandbox.Policy, l *live) error {
@@ -219,9 +251,6 @@ func (scope writeScope) stateParent(home string, external bool) (string, error) 
 		if inside(home, parent) || slices.ContainsFunc(scope.paths(), func(root string) bool { return inside(root, parent) }) {
 			return "", fmt.Errorf("쓰기 범위가 Theora 홈과 워커 상태 폴더에 함께 겹쳐 격리할 수 없음: %s · %s", home, parent)
 		}
-		if err = sandbox.CheckStateParent(home, parent, true); err != nil {
-			return "", err
-		}
 	} else if err = os.MkdirAll(parent, 0700); err != nil {
 		return "", err
 	}
@@ -243,5 +272,9 @@ func (e *Engine) verifyCleanupParent(dir string) error {
 	if _, err := os.Lstat(parent); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	return sandbox.CheckStateParent(home, parent, false)
+	root, err := sandbox.OpenStateParent(home, parent, false)
+	if err != nil {
+		return err
+	}
+	return root.Close()
 }

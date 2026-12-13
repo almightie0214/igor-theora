@@ -144,19 +144,27 @@ func (a *consoleAPI) look(fn endpoint) endpoint {
 	return func(r *http.Request) (any, error) {
 		unlock := a.holdItem(r.PathValue("id"), true)
 		defer unlock()
-		item, err := a.db.ArchiveItem(r.PathValue("id"))
-		if err != nil {
+		if err := a.checkLive(r); err != nil {
 			return nil, err
-		}
-		if strings.HasPrefix(r.URL.Path, "/api/tasks/") != (archiveKind(item.ID) == "task") {
-			return nil, sql.ErrNoRows
-		}
-		if item.ArchivedAt != "" {
-			return nil, &apiError{409, "보관된 항목"}
 		}
 		return fn(r)
 	}
 }
+
+func (a *consoleAPI) checkLive(r *http.Request) error {
+	item, err := a.db.ArchiveItem(r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	if strings.HasPrefix(r.URL.Path, "/api/tasks/") != (archiveKind(item.ID) == "task") {
+		return sql.ErrNoRows
+	}
+	if item.ArchivedAt != "" {
+		return &apiError{409, "보관된 항목"}
+	}
+	return nil
+}
+
 func (a *consoleAPI) open(fn endpoint) endpoint {
 	return func(r *http.Request) (any, error) {
 		unlock := a.lockItem(r.PathValue("id"))

@@ -27,7 +27,7 @@ type process struct {
 	err            error
 }
 
-// Only the Linux job wait reports a leftover output holder. Closing the job
+// A child may inherit an output stream on either platform. Closing the job
 // ends the command's process group; a child that left the group keeps running.
 const leftOutputNote = "알림: 명령은 끝났지만 출력을 쥔 자식 프로세스가 남아 그 뒤의 출력은 받지 않았고, 명령의 프로세스 그룹에 남은 프로세스는 끝냈다. 계속 돌릴 프로그램은 `&`를 붙이지 말고 background 인자로 실행한다."
 

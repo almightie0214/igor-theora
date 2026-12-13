@@ -19,26 +19,6 @@ import (
 // A rule or hook that fails is named in the input and shown to the person; the rest still apply.
 func (l *live) pluginInput(ctx context.Context, x *executor, stall time.Duration) string {
 	_, plugins, _ := config.LoadSkills(l.Home) // skillInput already reports a list that cannot be read
-	var box *shellBox
-	defer func() {
-		if box != nil {
-			x.closeBox(box)
-		}
-	}()
-	var denied []string
-	var mu sync.Mutex
-	network := func(ctx context.Context, host string, port int, commands []string) (bool, string) {
-		allow, reason := x.hookNetwork(ctx, host, port, commands)
-		if !allow {
-			mu.Lock()
-			denied = append(denied, host+" · "+reason)
-			mu.Unlock()
-		}
-		return allow, reason
-	}
-	hooks := sync.OnceValues(func() (*shellBox, error) {
-		return x.launch(ctx, shellPlan{}, writeScope{}, sandbox.Policy{Network: network})
-	})
 	var b strings.Builder
 	for _, p := range plugins {
 		if !p.On {
@@ -53,19 +33,16 @@ func (l *live) pluginInput(ctx context.Context, x *executor, stall time.Duration
 			fmt.Fprintf(&b, "## %s 규칙 %s\n%s\n", p.Name, filepath.Base(path), strings.TrimSpace(text))
 		}
 		for _, line := range p.StartHooks {
-			var err error
-			box, err = hooks()
+			// The proxy identifies a sandbox, not a process. A child may
+			// outlive its command, so two hooks must not share a proxy.
+			access := &hookAccess{x: x, plugin: p.Name}
+			box, err := x.launch(ctx, shellPlan{}, writeScope{}, sandbox.Policy{Network: access.decide})
 			if err != nil {
 				break
 			}
+			defer x.closeBox(box)
 			out, err := l.startHook(ctx, box.worker, p, line, stall)
-			mu.Lock()
-			blocked := denied
-			denied = nil
-			mu.Unlock()
-			if len(blocked) != 0 {
-				l.pluginNotice(fmt.Sprintf("플러그인 %s 시작 훅 네트워크 거부 (%s): %s", p.Name, line, strings.Join(blocked, ", ")))
-			}
+			access.finish(line)
 			if err != nil {
 				l.pluginNotice(fmt.Sprintf("플러그인 %s 시작 훅 실패 (%s): %v", p.Name, line, err))
 				continue
@@ -127,5 +104,41 @@ func (l *live) startHook(ctx context.Context, worker *sandbox.Worker, p config.P
 func (l *live) pluginNotice(line string) {
 	if err := l.Store.ConversationEvent(l.c.ID, "notice", "turn", line, map[string]string{"text": line}); err != nil {
 		l.cancel(err)
+	}
+}
+
+// Each callback keeps its hook's identity through launcher shutdown.
+type hookAccess struct {
+	x      *executor
+	plugin string
+	mu     sync.Mutex
+	ended  bool
+	denied []string
+}
+
+func (h *hookAccess) decide(ctx context.Context, host string, port int, commands []string) (bool, string) {
+	allow, reason := h.x.hookNetwork(ctx, host, port, commands)
+	if !allow {
+		h.mu.Lock()
+		late := h.ended || len(commands) == 0
+		if !late {
+			h.denied = append(h.denied, host+" · "+reason)
+		}
+		h.mu.Unlock()
+		if late {
+			h.x.l.pluginNotice(fmt.Sprintf("플러그인 %s 시작 훅이 남긴 프로세스의 접속 거부: %s · %s", h.plugin, host, reason))
+		}
+	}
+	return allow, reason
+}
+
+func (h *hookAccess) finish(line string) {
+	h.mu.Lock()
+	h.ended = true
+	denied := h.denied
+	h.denied = nil
+	h.mu.Unlock()
+	if len(denied) > 0 {
+		h.x.l.pluginNotice(fmt.Sprintf("플러그인 %s 시작 훅 네트워크 거부 (%s): %s", h.plugin, line, strings.Join(denied, ", ")))
 	}
 }

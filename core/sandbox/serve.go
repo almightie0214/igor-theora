@@ -154,8 +154,10 @@ func (s *server) dispatch(ctx context.Context, req request) error {
 		}
 		if req.Op != "output" {
 			p.cancel()
-			<-p.done
-			return s.respond(res, p.err)
+			// The request loop must keep serving output, new commands and other
+			// cancellations while the process tree is winding down.
+			s.wg.Go(func() { <-p.done; s.respond(res, p.err) })
+			return nil
 		}
 		out, err := p.output()
 		if out.Done {
