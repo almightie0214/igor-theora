@@ -74,7 +74,7 @@ func makeSkillSources(t *testing.T, profile string) skillSources {
 	// A plugin of rules and hooks only: one start hook adds context, one fails, the edit hook is not run.
 	testdir.Write(t, filepath.Join(s.guard, "rules", "push.md"), "Never force-push.")
 	testdir.Write(t, filepath.Join(s.guard, "hooks", "hooks.json"), `{"hooks":{
-		"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"printf '{\"hookSpecificOutput\":{\"additionalContext\":\"Guard root %s\"}}' \"${CLAUDE_PLUGIN_ROOT}\""},{"type":"command","command":"echo broken >&2; exit 3"}]},
+		"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"printf '{\"hookSpecificOutput\":{\"additionalContext\":\"Guard on\"}}'"},{"type":"command","command":"echo \"Guard root ${CLAUDE_PLUGIN_ROOT}\""},{"type":"command","command":"echo broken >&2; exit 3"}]},
 			{"matcher":"resume","hooks":[{"type":"command","command":"echo resumed"}]}],
 		"PostToolUse":[{"matcher":"Write","hooks":[{"type":"command","command":"echo formatted"}]}]}}`)
 	writeSkill(t, filepath.Join(s.repo, "skills", "notes"), "description: Keep meeting notes.", "Write notes.")
@@ -98,7 +98,7 @@ func makeSkillSources(t *testing.T, profile string) skillSources {
 func skillModel(t *testing.T, home string) string {
 	skillPath := filepath.Join(home, "skills", "pdf", "SKILL.md")
 	// The always-on parts sit once in the conversation's head, so every request carries each exactly once.
-	always := []string{"Never force-push.", "Guard root " + filepath.Join(home, "plugins", "guard")}
+	always := []string{"Never force-push.", "Guard on", "Guard root " + filepath.Join(home, "plugins", "guard")}
 	once := func(q codex.Request) {
 		for _, text := range always {
 			n := 0
@@ -113,7 +113,7 @@ func skillModel(t *testing.T, home string) string {
 	return testdir.ModelServer(t, testdir.Steps(
 		testdir.Check(testdir.CallReply("read", "path", skillPath), func(q codex.Request) {
 			for _, want := range []string{"- pdf: Fill and merge PDF forms. (" + skillPath + ")", "- notes: Keep meeting notes.", "- claude-notes: Claude Code notes.", "- cc-kit:lint: Lint code.",
-				"## guard 규칙 push.md\nNever force-push.", "## guard 시작 훅\nGuard root " + filepath.Join(home, "plugins", "guard")} {
+				"## guard 규칙 push.md\nNever force-push.", "## guard 시작 훅\nGuard on\n", "## guard 시작 훅\nGuard root " + filepath.Join(home, "plugins", "guard") + "\n"} {
 				if !testdir.ContainsText(q, want) {
 					t.Errorf("first input lacks %q", want)
 				}

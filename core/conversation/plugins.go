@@ -57,7 +57,7 @@ func ruleText(path string) (string, error) {
 	return readContractPreview(f)
 }
 
-// startHook runs a Claude Code SessionStart command with the plugin's folder and the project in its
+// startHook runs a Claude Code SessionStart command in bash with the plugin's folder and the project in its
 // environment and returns what it adds: hookSpecificOutput.additionalContext, or else its plain output.
 func (l *live) startHook(ctx context.Context, x *executor, p config.Plugin, line string, stall time.Duration) (string, error) {
 	l.mu.Lock()
@@ -67,7 +67,10 @@ func (l *live) startHook(ctx context.Context, x *executor, p config.Plugin, line
 		return "", err
 	}
 	env := map[string]string{"CLAUDE_PLUGIN_ROOT": p.Dir, "CLAUDE_PROJECT_DIR": l.c.Repo}
-	line = strings.NewReplacer("${CLAUDE_PLUGIN_ROOT}", p.Dir, "${CLAUDE_PROJECT_DIR}", l.c.Repo).Replace(line)
+	line, err := hookLine(line, env)
+	if err != nil {
+		return "", err
+	}
 	res, _, err := x.selected.Run(ctx, sandbox.Command{Line: line, Dir: l.c.Repo, Env: env, Stall: stall})
 	if err != nil {
 		return "", err
