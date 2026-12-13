@@ -94,13 +94,14 @@ func checkScopeFile(t *testing.T, dir, name string) {
 	}
 }
 
-func TestSRTCreateUnderPlainFolder(t *testing.T) {
+func plainFolderChat(t *testing.T) *sandboxChat {
+	t.Helper()
 	testdir.SRT(t)
 	base := testdir.New(t)
 	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.ToSlash(base))
 	c := actionConsole(t, testdir.Fixed(scoreReply("read_only", 0.99)))
 	c.repo = filepath.Join(base, "projects")
-	for _, name := range []string{"first", "second"} {
+	for _, name := range []string{"child", "second"} {
 		dir := filepath.Join(c.repo, name)
 		if err := os.MkdirAll(dir, 0755); err != nil {
 			t.Fatal(err)
@@ -114,12 +115,17 @@ func TestSRTCreateUnderPlainFolder(t *testing.T) {
 	}
 	c.mode = "auto"
 	c.sandboxOpen()
+	return c
+}
+
+func TestSRTCreateUnderPlainFolder(t *testing.T) {
+	c := plainFolderChat(t)
 	c.sandboxSend("Create", testdir.CallReply("shell", "command", "mkdir new && echo scope > new/a.txt"))
 	if got := c.sandboxResult("Create"); !strings.Contains(got, "exit_code=0") {
 		t.Fatal(got)
 	}
 	checkScopeFile(t, c.repo, "new/a.txt")
-	for _, name := range []string{"first/blocked", "second/.git/hooks/post-commit"} {
+	for _, name := range []string{"child/blocked", "second/.git/hooks/post-commit"} {
 		c.sandboxSend(name, testdir.CallReply("shell", "command", "echo blocked > "+name))
 		if got := c.sandboxResult(name); strings.Contains(got, "exit_code=0") {
 			t.Fatal(got)
@@ -146,6 +152,38 @@ func TestSRTCreateUnderPlainFolder(t *testing.T) {
 	checkScopeFile(t, c.repo, "next.txt")
 	c.call("PUT", c.path+"/mode", map[string]string{"mode": "full"}, 200)
 	testdir.CheckGrants(t, []string{c.repo})
+}
+
+// Adding write access to an existing repository must preserve the parent's
+// create-only access and leave its other existing children protected.
+func TestSRTWriteRepositoryUnderPlainFolder(t *testing.T) {
+	c := plainFolderChat(t)
+	child := filepath.Join(c.repo, "child")
+	c.sandboxSend("Create in parent", testdir.CallReply("shell", "command", "echo scope > parent.txt"))
+	if got := c.sandboxResult("Create in parent"); !strings.Contains(got, "exit_code=0") {
+		t.Fatal(got)
+	}
+	checkScopeFile(t, c.repo, "parent.txt")
+	c.sandboxSend("Write in child", testdir.CallReply("shell", "command", "echo scope > note.txt", "dir", child))
+	if got := c.sandboxResult("Write in child"); !strings.Contains(got, "exit_code=0") {
+		t.Fatal(got)
+	}
+	checkScopeFile(t, child, "note.txt")
+	c.sandboxSend("Keep parent access", testdir.CallReply("shell", "command", "echo scope > ../another.txt", "dir", child))
+	if got := c.sandboxResult("Keep parent access"); !strings.Contains(got, "exit_code=0") {
+		t.Fatal(got)
+	}
+	checkScopeFile(t, c.repo, "another.txt")
+	c.sandboxSend("Protect sibling", testdir.CallReply("shell", "command", "echo blocked > ../second/blocked.txt", "dir", child))
+	if got := c.sandboxResult("Protect sibling"); strings.Contains(got, "exit_code=0") {
+		t.Fatal(got)
+	}
+	if _, err := os.Stat(filepath.Join(c.repo, "second", "blocked.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	c.call("POST", c.path+"/archive", nil, 200)
+	testdir.CheckGrants(t, []string{c.repo, child})
+	checkScopeFile(t, child, "note.txt")
 }
 
 func waitBoxes(t *testing.T, home string, want int) {
