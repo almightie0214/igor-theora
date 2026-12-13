@@ -1454,7 +1454,7 @@ it('Behavior F9: the MCP card allows one call and permission settings explain re
 
 it('스킬 설정은 설치된 스킬과 플러그인을 보이고, 플러그인을 끄며, 다른 도구의 스킬을 골라 복사해 온다', async () => {
   let list = {skills: [{name: 'pdf', description: 'Fill PDF forms.', path: '/home/skills/pdf/SKILL.md'}],
-    plugins: [{name: 'kit', description: 'Review helpers', dir: '/home/plugins/kit', on: true, skills: [{name: 'review', description: 'Review.', path: ''}], unused: ['훅']}]}
+    plugins: [{name: 'kit', description: 'Review helpers', dir: '/home/plugins/kit', on: true, skills: [{name: 'review', description: 'Review.', path: ''}], rules: ['/home/plugins/kit/rules/a.md'], start_hooks: ['echo hi'], unused: ['훅 PostToolUse']}]}
   const writes: {path: string; method?: string; body?: unknown}[] = []
   reply('/api/skills', (req: RequestInit) => {
     if (req.method === 'POST') {
@@ -1475,7 +1475,7 @@ it('스킬 설정은 설치된 스킬과 플러그인을 보이고, 플러그인
     {harness: 'Codex', kind: 'skill', name: 'pdf', path: '/p/.agents/skills/pdf', problem: '이미 설치됨'}]})
   await open('/')
   await openSection('스킬')
-  await element('.krow', 'Review helpers · 스킬 1 · Theora가 쓰지 않음: 훅')
+  await element('.krow', 'Review helpers · 스킬 1 · 규칙 1 · 시작 훅 1 · Theora가 쓰지 않음: 훅 PostToolUse')
   ;(await button('kit 끄기')).click()
   await vi.waitFor(() => expect(writes).toEqual([{path: '/api/plugins/kit', method: 'PUT', body: {on: false}}]))
   await button('kit 켜기')

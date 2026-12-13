@@ -186,7 +186,7 @@ func readSource(src, fallback string) (kind, name string, err error) {
 		return "", "", errors.New("SKILL.md도 플러그인(plugin.json이나 skills/)도 없음")
 	}
 	p, err := config.ReadPlugin(src)
-	if len(p.Skills) == 0 {
+	if !p.Usable() {
 		return "", "", err
 	}
 	return "plugin", cmp.Or(p.Name, fallback), config.ValidItemName(cmp.Or(p.Name, fallback))

@@ -35,7 +35,11 @@ type Plugin struct {
 	Dir         string  `json:"dir"`
 	On          bool    `json:"on"`
 	Skills      []Skill `json:"skills"`
-	// Unused names the parts Theora does not load, such as hooks or MCP servers.
+	// Rules are files whose text every conversation gets while the plugin is on.
+	Rules []string `json:"rules,omitempty"`
+	// StartHooks are command lines run when a conversation starts; what they print joins its first input.
+	StartHooks []string `json:"start_hooks,omitempty"`
+	// Unused names the parts Theora does not load, such as MCP servers or hooks of other events.
 	Unused []string `json:"unused,omitempty"`
 	Err    string   `json:"error,omitempty"`
 }
@@ -153,12 +157,12 @@ var pluginManifests = []string{".claude-plugin/plugin.json", ".codex-plugin/plug
 
 // pluginParts are plugin components Theora does not load, named as the console shows them.
 var pluginParts = []struct{ path, name string }{
-	{"agents", "에이전트"}, {"commands", "명령"}, {"hooks", "훅"}, {".mcp.json", "MCP"}, {"mcp.json", "MCP"}, {"rules", "규칙"},
+	{"agents", "에이전트"}, {"commands", "명령"}, {".mcp.json", "MCP"}, {"mcp.json", "MCP"},
 }
 
-// IsPlugin tells a plugin folder: one with a manifest or a skills folder.
+// IsPlugin tells a plugin folder: one with a manifest or a skills, rules or hooks folder.
 func IsPlugin(dir string) bool {
-	for _, name := range append(slices.Clone(pluginManifests), "skills") {
+	for _, name := range append(slices.Clone(pluginManifests), "skills", "rules", "hooks") {
 		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(name))); err == nil {
 			return true
 		}
@@ -166,7 +170,8 @@ func IsPlugin(dir string) bool {
 	return false
 }
 
-// ReadPlugin reads a plugin's manifest and its skills/<name>/SKILL.md. A plugin without a usable skill is an error.
+// ReadPlugin reads a plugin's manifest, its skills/<name>/SKILL.md, rules/*.md and hooks/hooks.json.
+// A plugin with nothing Theora uses is an error.
 func ReadPlugin(dir string) (Plugin, error) {
 	p := Plugin{Dir: dir, Skills: []Skill{}}
 	for _, name := range pluginManifests {
@@ -186,8 +191,16 @@ func ReadPlugin(dir string) (Plugin, error) {
 			p.Unused = append(p.Unused, part.name)
 		}
 	}
-	names, err := folders(filepath.Join(dir, "skills"))
 	var problems []string
+	rules, ruleErr := pluginRules(dir)
+	start, hooks, hookErr := pluginHooks(dir)
+	p.Rules, p.StartHooks, p.Unused = rules, start, append(p.Unused, hooks...)
+	for _, err := range []error{ruleErr, hookErr} {
+		if err != nil {
+			problems = append(problems, err.Error())
+		}
+	}
+	names, err := folders(filepath.Join(dir, "skills"))
 	for _, name := range names {
 		s, err := ReadSkill(filepath.Join(dir, "skills", name))
 		if err != nil {
@@ -197,8 +210,8 @@ func ReadPlugin(dir string) (Plugin, error) {
 		s.Name = name
 		p.Skills = append(p.Skills, s)
 	}
-	if err == nil && len(p.Skills) == 0 && len(problems) == 0 {
-		err = errors.New("skills/ 아래에 Theora가 쓸 스킬이 없음")
+	if err == nil && !p.Usable() && len(problems) == 0 {
+		err = errors.New("Theora가 쓸 스킬·규칙·시작 훅이 없음")
 	}
 	if len(problems) > 0 {
 		err = errors.Join(err, errors.New(strings.Join(problems, " · ")))

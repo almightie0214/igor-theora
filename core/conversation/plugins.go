@@ -1,0 +1,101 @@
+package conversation
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/sandbox"
+)
+
+// pluginInput gives a new conversation the always-on parts of each plugin that is on: the text of its
+// rules/*.md and what its SessionStart hooks print. Hooks run where the conversation's shell runs.
+// A rule or hook that fails is named in the input and shown to the person; the rest still apply.
+func (l *live) pluginInput(ctx context.Context, x *executor, stall time.Duration) string {
+	_, plugins, _ := config.LoadSkills(l.Home) // skillInput already reports a list that cannot be read
+	var b strings.Builder
+	for _, p := range plugins {
+		if !p.On {
+			continue
+		}
+		for _, path := range p.Rules {
+			text, err := ruleText(path)
+			if err != nil {
+				l.pluginNotice(fmt.Sprintf("플러그인 %s 규칙 %s를 읽지 못함: %v", p.Name, filepath.Base(path), err))
+				continue
+			}
+			fmt.Fprintf(&b, "## %s 규칙 %s\n%s\n", p.Name, filepath.Base(path), strings.TrimSpace(text))
+		}
+		for _, line := range p.StartHooks {
+			out, err := l.startHook(ctx, x, p, line, stall)
+			if err != nil {
+				l.pluginNotice(fmt.Sprintf("플러그인 %s 시작 훅 실패 (%s): %v", p.Name, line, err))
+				continue
+			}
+			if out != "" {
+				fmt.Fprintf(&b, "## %s 시작 훅\n%s\n", p.Name, out)
+			}
+		}
+	}
+	if b.Len() == 0 {
+		return ""
+	}
+	return "# 켠 플러그인의 규칙\n아래는 사람이 켠 플러그인이 매 대화에 넣는 지시다. 항상 따른다.\n" + b.String()
+}
+
+func ruleText(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	return readContractPreview(f)
+}
+
+// startHook runs a Claude Code SessionStart command with the plugin's folder and the project in its
+// environment and returns what it adds: hookSpecificOutput.additionalContext, or else its plain output.
+func (l *live) startHook(ctx context.Context, x *executor, p config.Plugin, line string, stall time.Duration) (string, error) {
+	l.mu.Lock()
+	mode := l.mode
+	l.mu.Unlock()
+	if err := x.selectWorker(ctx, mode, false); err != nil {
+		return "", err
+	}
+	env := map[string]string{"CLAUDE_PLUGIN_ROOT": p.Dir, "CLAUDE_PROJECT_DIR": l.c.Repo}
+	line = strings.NewReplacer("${CLAUDE_PLUGIN_ROOT}", p.Dir, "${CLAUDE_PROJECT_DIR}", l.c.Repo).Replace(line)
+	res, _, err := x.selected.Run(ctx, sandbox.Command{Line: line, Dir: l.c.Repo, Env: env, Stall: stall})
+	if err != nil {
+		return "", err
+	}
+	if res.Exit != 0 || res.Stopped != "" {
+		detail := strings.TrimSpace(string(res.Stderr))
+		if lines := strings.Split(detail, "\n"); len(lines) > 5 {
+			detail = strings.Join(lines[len(lines)-5:], "\n")
+		}
+		return "", fmt.Errorf("%s %s", sandbox.Outcome(res.Exit, res.Stopped), detail)
+	}
+	out := strings.TrimSpace(string(res.Stdout))
+	var reply struct {
+		Hook struct {
+			Context string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
+	}
+	if strings.HasPrefix(out, "{") && json.Unmarshal([]byte(out), &reply) == nil {
+		out = strings.TrimSpace(reply.Hook.Context)
+	}
+	if r := []rune(out); len(r) > 16<<10 {
+		out = string(r[:16<<10]) + "\n… (앞부분만 표시)"
+	}
+	return out, nil
+}
+
+func (l *live) pluginNotice(line string) {
+	if err := l.Store.ConversationEvent(l.c.ID, "notice", "turn", line, map[string]string{"text": line}); err != nil {
+		l.cancel(err)
+	}
+}

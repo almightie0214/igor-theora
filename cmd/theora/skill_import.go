@@ -88,7 +88,7 @@ func (a *consoleAPI) externalItem(h, dir string) externalItem {
 	} else {
 		p, err := config.ReadPlugin(dir)
 		item.Kind, item.Name, item.Description = "plugin", cmp.Or(p.Name, item.Name), p.Description
-		if len(p.Skills) == 0 {
+		if !p.Usable() {
 			item.Problem = errorText(err)
 		}
 	}

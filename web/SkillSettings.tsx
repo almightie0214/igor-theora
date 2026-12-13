@@ -8,7 +8,7 @@ import './mcp.css'
 import './skills.css'
 
 interface Skill { name: string; description: string; path: string; error?: string }
-interface Plugin { name: string; description?: string; dir: string; on: boolean; skills: Skill[]; unused?: string[]; error?: string }
+interface Plugin { name: string; description?: string; dir: string; on: boolean; skills: Skill[]; rules?: string[]; start_hooks?: string[]; unused?: string[]; error?: string }
 interface List { skills: Skill[]; plugins: Plugin[]; error?: string }
 interface External { harness: string; kind: 'skill' | 'plugin'; name: string; description?: string; path: string; problem?: string }
 interface Installed { kind: string; name: string; skipped?: string[] }
@@ -30,7 +30,7 @@ function AddDialog({close, done}: {close: () => void; done: (r: Installed) => vo
   return <Dialog isOpen width={520} className="mdlg" aria-label="스킬·플러그인 추가" onOpenChange={open => { if (!open) close() }}>
     <header><h2>스킬·플러그인 추가</h2></header>
     <div className="mb">
-      <p className="dim">SKILL.md가 있는 폴더는 스킬로, plugin.json이나 skills/가 있는 폴더는 플러그인으로 설치합니다. 원본을 Theora 홈에 복사합니다.</p>
+      <p className="dim">SKILL.md가 있는 폴더는 스킬로, plugin.json이나 skills/·rules/·hooks/가 있는 폴더는 플러그인으로 설치합니다. 원본을 Theora 홈에 복사합니다.</p>
       <label className="s-field">폴더 경로 또는 Git 주소<input className="mono-in" value={source} spellCheck={false} autoComplete="off"
         placeholder="C:\skills\pdf · https://github.com/owner/repo" onChange={e => setSource(e.target.value)}/></label>
       <label className="s-field">하위 폴더 (선택)<input className="mono-in" value={path} spellCheck={false} autoComplete="off"
@@ -110,7 +110,7 @@ export function SkillSettings({version}: {version: number}) {
     <div className="s-head"><h2 id="skills-heading">스킬</h2><span className="s-end">
       <button className="s-text" onClick={() => setDialog('import')}><Icon name="dl"/>가져오기</button>
       <button className="s-text primary" onClick={() => setDialog('add')}><Icon name="plus"/>추가</button></span></div>
-    <p className="dim kintro">대화 도우미는 설치된 스킬의 이름과 설명을 보고 필요할 때 SKILL.md를 읽습니다. 바꾼 내용은 새 대화부터 적용됩니다.</p>
+    <p className="dim kintro">대화 도우미는 설치된 스킬의 이름과 설명을 보고 필요할 때 SKILL.md를 읽습니다. 켠 플러그인의 규칙과 시작 훅 출력은 매 대화에 항상 들어갑니다. 바꾼 내용은 새 대화부터 적용됩니다.</p>
     {error && <div className="banner err" role="alert">{error}</div>}
     {notes.map(n => <div className="banner" role="status" key={n}><span className="bt">{n}</span></div>)}
     {data && !data.skills.length && !data.plugins.length && <p className="dim">설치된 스킬과 플러그인이 없습니다.</p>}
@@ -120,7 +120,8 @@ export function SkillSettings({version}: {version: number}) {
       {s.error && <div className="merr">{s.error}</div>}</div>)}
     {!!data?.plugins.length && <h3 className="kgroup">플러그인</h3>}
     {data?.plugins.map(p => {
-      const meta = [`스킬 ${p.skills.length}`, p.unused?.length ? 'Theora가 쓰지 않음: ' + p.unused.join(', ') : ''].filter(Boolean).join(' · ')
+      const meta = [p.skills.length ? `스킬 ${p.skills.length}` : '', p.rules?.length ? `규칙 ${p.rules.length}` : '', p.start_hooks?.length ? `시작 훅 ${p.start_hooks.length}` : '',
+        p.unused?.length ? 'Theora가 쓰지 않음: ' + p.unused.join(', ') : ''].filter(Boolean).join(' · ')
       return <div className="s-row mrow krow" key={'p:' + p.name}>
         <span className="mn" title={p.name}>{p.name}</span>
         <span className="kdesc" title={p.skills.map(s => p.name + ':' + s.name).join('\n')}>{p.description ? p.description + ' · ' : ''}{meta}</span>
