@@ -14,7 +14,7 @@ var extendedRetention = []string{
 }
 
 // openAICache marks the long cache breakpoints on input, the request items in the form they are sent.
-func openAICache(req Request, input []any, body map[string]any, file func(File) map[string]any) {
+func openAICache(req Request, input []any, body map[string]any) {
 	v := gptVersion.FindStringSubmatch(req.Model)
 	if v == nil {
 		return
@@ -39,6 +39,6 @@ func openAICache(req Request, input []any, body map[string]any, file func(File) 
 		if item.Kind != "message" || item.Role != "user" {
 			continue
 		}
-		input[i] = item.messageBody(file, true)
+		input[i] = item.messageBody(File.sent, true)
 	}
 }

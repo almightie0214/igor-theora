@@ -128,20 +128,6 @@ func decodeText(data []byte) (string, bool) {
 	return string(data), true
 }
 
-// pdfReadable refuses a PDF that the conversation's provider would not receive.
-func pdfReadable(provider string, files []codex.File) error {
-	if codex.ReadsPDF(provider) {
-		return nil
-	}
-	for _, f := range files {
-		if f.Mime == codex.MimePDF {
-			p, _ := codex.ProviderByID(provider)
-			return fmt.Errorf("%s: %s 연결은 PDF를 받지 못함. 모델을 바꾸거나 PDF를 빼고 보내야 함", f.Name, cmp.Or(p.Name, provider))
-		}
-	}
-	return nil
-}
-
 // saveWord writes a word's attachments into the conversation folder, which it creates.
 func saveWord(dir string, w store.HumanWord, images []codex.Image, files []codex.File) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {

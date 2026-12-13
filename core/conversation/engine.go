@@ -168,9 +168,6 @@ func (e *Engine) Create(ctx context.Context, repo, task, mode string, model conf
 		return store.Conversation{}, err
 	}
 	w, err := prepareWord(text, images, files)
-	if err == nil {
-		err = pdfReadable(model.Provider, files)
-	}
 	if err != nil {
 		return store.Conversation{}, err
 	}
@@ -215,9 +212,6 @@ func (e *Engine) Send(id, text string, images []codex.Image, files []codex.File,
 	}
 	c, err := e.Store.Conversation(id)
 	if err != nil {
-		return err
-	}
-	if err = pdfReadable(c.Model.Provider, files); err != nil {
 		return err
 	}
 	if err = saveWord(c.Dir, w, images, files); err != nil {

@@ -86,8 +86,7 @@ func checkAccountBook(t *testing.T, output string) {
 const accountNote = "Plant basil in May."
 
 // Behavior 63: each of the seven selected providers answers the effort measurement, receives a conversation's tool result and completes its answer.
-// A text file attached to the next words reaches each of them as words. A PDF reaches Codex, Claude and Vertex whole, in
-// their own request form; a conversation on any other provider refuses the words that carry it and says why.
+// A text file attached to the next words reaches each of them as words, a PDF whole in the provider's request form.
 func TestSRTAccountProviderToolReply(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
@@ -176,17 +175,15 @@ func accountFiles(t *testing.T, c *testConsole, events <-chan consoleEvent, path
 	plan := codex.File{Name: "plan.pdf", Data: []byte("%PDF-1.4\n%%EOF\n")}
 	files := []codex.File{{Name: "notes.txt", Data: []byte(accountNote)}, plan}
 	pdf := base64.StdEncoding.EncodeToString(plan.Data)
-	sent := map[string][]string{
-		"codex":  {`"type":"input_file"`, `"filename":"plan.pdf"`, `"file_data":"data:application/pdf;base64,` + pdf + `"`},
-		"claude": {`"type":"document"`, `"media_type":"application/pdf"`, `"data":"` + pdf + `"`},
-		"vertex": {`"mimeType":"application/pdf"`, `"data":"` + pdf + `"`},
-	}[provider]
-	if sent == nil {
-		refusal := string(c.call("POST", path+"/messages", map[string]any{"text": ask, "files": files}, 400))
-		if !strings.Contains(refusal, "plan.pdf") || !strings.Contains(refusal, "PDF를 받지 못함") {
-			t.Errorf("refusal of the PDF = %s", refusal)
-		}
-		files = files[:1]
+	// The Responses providers share one form.
+	sent := []string{`"type":"input_file"`, `"filename":"plan.pdf"`, `"file_data":"data:application/pdf;base64,` + pdf + `"`}
+	switch provider {
+	case "claude":
+		sent = []string{`"type":"document"`, `"media_type":"application/pdf"`, `"data":"` + pdf + `"`}
+	case "hive":
+		sent = []string{`"type":"file"`, `"filename":"plan.pdf"`, `"file_data":"data:application/pdf;base64,` + pdf + `"`}
+	case "vertex":
+		sent = []string{`"mimeType":"application/pdf"`, `"data":"` + pdf + `"`}
 	}
 	c.call("POST", path+"/messages", map[string]any{"text": ask, "files": files}, 200)
 	waitConsole(t, events, "reply to the attached files", func() bool {
@@ -202,9 +199,6 @@ func accountFiles(t *testing.T, c *testConsole, events <-chan consoleEvent, path
 		if !bytes.Contains(*raw, []byte(part)) {
 			t.Errorf("request with the attached files lacks %s", part)
 		}
-	}
-	if sent == nil && bytes.Contains(*raw, []byte("plan.pdf")) {
-		t.Error("a refused PDF reached the provider")
 	}
 }
 

@@ -73,12 +73,8 @@ type File struct {
 	Data       []byte
 }
 
-// Text is the file as a provider that takes it as words reads it. A PDF has no such
-// form, so its place tells the model that the content did not arrive.
+// Text is a text file as a provider reads it: its name, then its content.
 func (f File) Text() string {
-	if f.Mime == MimePDF {
-		return "[첨부 파일] " + f.Name + "\n이 모델 연결은 PDF를 읽지 못해 내용이 전달되지 않았다."
-	}
 	return "[첨부 파일] " + f.Name + "\n" + string(f.Data)
 }
 
@@ -91,15 +87,13 @@ func (f File) stored() map[string]any {
 		"file_data": "data:" + f.Mime + ";base64," + base64.StdEncoding.EncodeToString(f.Data)}
 }
 
-// sentFile returns the part a Responses endpoint receives: a PDF whole where the
-// endpoint reads PDFs, anything else as words.
-func sentFile(pdf bool) func(File) map[string]any {
-	return func(f File) map[string]any {
-		if pdf && f.Mime == MimePDF {
-			return f.stored()
-		}
-		return map[string]any{"type": "input_text", "text": f.Text()}
+// sent is the part a Responses endpoint receives: a PDF whole, text as words.
+// Whether the endpoint reads a PDF is its own answer to the request.
+func (f File) sent() map[string]any {
+	if f.Mime == MimePDF {
+		return f.stored()
 	}
+	return map[string]any{"type": "input_text", "text": f.Text()}
 }
 
 type ToolSpec struct {
@@ -354,12 +348,12 @@ func decodeDataURL(url string) (mime string, data []byte, err error) {
 }
 
 // responsesInput is the items as a Responses endpoint receives them: a message
-// with files in the form the endpoint reads, every other item in its stored form.
-func responsesInput(items []Item, file func(File) map[string]any) []any {
+// with files in their sent form, every other item in its stored form.
+func responsesInput(items []Item) []any {
 	input := make([]any, len(items))
 	for n, item := range items {
 		if item.Kind == "message" && len(item.Files) > 0 {
-			input[n] = item.messageBody(file, false)
+			input[n] = item.messageBody(File.sent, false)
 		} else {
 			input[n] = item
 		}
@@ -387,8 +381,7 @@ func responsesBody(req Request, endpoint string) ([]byte, error) {
 		toolList = append(toolList, map[string]any{"type": "function", "name": tool.Name,
 			"description": tool.Description, "parameters": tool.Parameters, "strict": false})
 	}
-	file := sentFile(ReadsPDF(provider))
-	input := responsesInput(req.Items, file)
+	input := responsesInput(req.Items)
 	body := map[string]any{"model": req.Model, "instructions": req.Instructions,
 		"input": input, "tools": toolList, "parallel_tool_calls": true,
 		"prompt_cache_key": req.cacheID(),
@@ -409,7 +402,7 @@ func responsesBody(req Request, endpoint string) ([]byte, error) {
 	}
 	switch endpoint {
 	case "openai":
-		openAICache(req, input, body, file)
+		openAICache(req, input, body)
 	case "coral":
 		body["prompt_cache_options"] = map[string]string{"ttl": "30m"}
 	}
