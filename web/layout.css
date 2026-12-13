@@ -1,9 +1,11 @@
 * { box-sizing: border-box }
 html, body, #root { margin: 0; height: 100%; overflow: hidden }
 body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
+/* iOS 26+ draws a frosted scroll-edge blur over the top of the page unless a fixed or sticky
+   element at the top edge spans the viewport with an opaque background whose color it can extend
+   into the status bar. Each top-level screen is that element. */
+.frame, .login-required { position: fixed; inset: 0; background: var(--bg) }
 .frame {
-  height: 100dvh;
-  position: relative;
   display: grid;
   grid-template-columns: var(--sw) minmax(0, 1fr) var(--pw);
   overflow: hidden;
@@ -79,4 +81,4 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important }
 }
-.login-required { display: grid; min-height: 100dvh; place-items: center; padding: 16px }
+.login-required { display: grid; place-items: center; padding: 16px }
