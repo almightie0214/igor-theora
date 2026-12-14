@@ -47,8 +47,7 @@ func profileTemp() (string, error) {
 
 // endChildrenWithProcess puts this test process in a job that ends every process it
 // starts, with their descendants, when the test process ends, also when it is killed
-// or a test panics: the OS then closes the job's only handle. Theora starts no process
-// that breaks away from its job, so the whole tree the tests start stays inside.
+// or a test panics. Denying breakaway keeps the cleanup watcher in this job.
 func endChildrenWithProcess() error {
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
@@ -68,6 +67,8 @@ func endChildrenWithProcess() error {
 // Windows refuses to remove a directory another process holds, and the console fixture
 // already waits for the console's whole process tree through a job object.
 func waitHomeProcesses(*testing.T, string) {}
+
+func ownerInUse(string) bool { return false }
 
 // Map only the reserved "drive" child. Its name survives a killed process
 // until the owner lock is acquired by the next test sweep.

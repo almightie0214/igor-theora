@@ -12,7 +12,7 @@ export const modeHelp: Record<Mode,string> = {
 export type Mode = keyof typeof modes
 export interface Conversation {
   ask_id?: string; ask_kind?: AskKind; ask_summary?: string
-  archived?: boolean; session_active?: boolean
+  archived?: boolean; session_active?: boolean; sandbox_pending?: boolean
   id: string; repo: string; title: string; task?: string; status: string; error?: string
   active_at: string; unread: boolean; usage: UsageTotals; mode: Mode; model: Target
 }

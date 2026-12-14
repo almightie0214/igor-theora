@@ -34,7 +34,7 @@ func hideInput(stdin *os.File) (func(), error) {
 	return func() { unix.IoctlSetTermios(fd, unix.TCSETS, attr) }, nil
 }
 
-func lockConsoleStartup(f *os.File) error {
+func lockBarrier(f *os.File) error {
 	// OFD locks also serialize independent opens in the same process.
 	// The long-lived console owns a separate flock on this inode.
 	region := unix.Flock_t{Type: unix.F_WRLCK, Whence: 0, Start: 512, Len: 1}

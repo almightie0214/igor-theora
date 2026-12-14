@@ -234,6 +234,7 @@ func TestSRTConsoleSkillSettings(t *testing.T) {
 	home, profile := configuredHome(t)
 	sources := makeSkillSources(t, profile)
 	c := startConsole(t, home, profile, skillModel(t, home))
+	c.waitCleanup()
 	c.installSources(sources, profile)
 	c.importExternal()
 	// The copies are Theora's own: the other tool's change does not reach them.

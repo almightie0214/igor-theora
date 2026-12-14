@@ -31,13 +31,6 @@ type accessRequests struct {
 	cleanup map[string]error
 }
 
-func (a *accessRequests) clear() {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	clear(a.tickets)
-	clear(a.cleanup)
-}
-
 // Joined errors may contain several denials from one invocation of acl forget.
 func deniedPaths(err error, paths map[string]*sandbox.AccessDenied) {
 	switch e := err.(type) {
@@ -130,6 +123,9 @@ func (e *Engine) CleanupStatus() (error, []GrantRequest) {
 
 // Never accept a path from a browser or hold the lock during UAC.
 func (e *Engine) GrantAccess(ticket string) error {
+	if err := e.waitForSweep(e.ctx); err != nil {
+		return err
+	}
 	a := &e.access
 	a.mu.Lock()
 	item := a.tickets[ticket]

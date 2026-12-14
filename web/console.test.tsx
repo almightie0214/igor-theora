@@ -1520,7 +1520,7 @@ it('새 대화에서 전체 권한을 고르면 그 대화를 만들 때 적용�
   expect(JSON.parse(String(posted))).toMatchObject({mode:'full', repo:'/notes', model, text:'파일을 확인해 줘'})
 })
 
-it('Behavior F9: the MCP card allows one call and permission settings explain rejected file entries', async () => {
+it('MCP 호출을 한 번 허용하고 권한 설정과 서버 연결 시험에서 오류와 재시도 결과를 확인한다', async () => {
   await open(conversation({status:'asking', pending:{id:'lookup',kind:'permission',action:'mcp',tool:'mcp__desk__lookup',target:'desk/lookup',name:'MCP desk/lookup',rule:null,summary:''}}))
   const card = await element('section[aria-labelledby]', 'desk/lookup')
   expect(card.textContent).toContain('이번만 허용')
@@ -1559,6 +1559,40 @@ it('Behavior F9: the MCP card allows one call and permission settings explain re
   await vi.waitFor(() => expect(document.activeElement).toBe(add))
   const row = await element('.set-dlg section[aria-label="사용자 규칙"] tr','github.com')
   expect(row.textContent).toContain('허용')
+
+  const warning = '샌드박스 정리 중입니다. 잠시 뒤에 다시 시도하세요.'
+  const desk = {name:'desk',command:['node','desk.cjs'],state:'idle'}
+  const remote = {name:'remote',url:'https://example.test/mcp',state:'login'}
+  reply('/api/health',{cleaning:true})
+  reply('/api/mcp',() => Response.json({servers:[desk,remote]}))
+  reply('/api/mcp/test',() => Response.json({error:warning},{status:409}))
+  await open('/settings/mcp')
+  ;(await button('desk 시험')).click()
+  await visible('.set-dlg [role=alert]',warning)
+  reply('/api/health',{cleaning:false})
+  sendEvent('settings',{})
+  reply('/api/mcp/test',() => {
+    desk.state = 'ok'
+    return Response.json({state:'ok',tools:[]})
+  })
+  ;(await button('desk 시험')).click()
+  await visible('.mrow','연결됨')
+  expect(document.body.textContent).not.toContain(warning)
+
+  vi.spyOn(window,'open').mockReturnValue(null)
+  for (const [action,state] of [['로그인','logging'],['로그인 취소','login']]) {
+    const reason = action + ' 요청 실패'
+    reply('/api/mcp/remote/login',() => Response.json({error:reason},{status:500}))
+    ;(await button('remote '+action)).click()
+    await visible('.set-dlg [role=alert]',reason)
+    reply('/api/mcp/remote/login',() => {
+      remote.state = state
+      return Response.json({})
+    })
+    ;(await button('remote '+action)).click()
+    await button(state === 'logging' ? 'remote 로그인 취소' : 'remote 로그인')
+    expect(document.body.textContent).not.toContain(reason)
+  }
 })
 
 it('스킬 설정은 설치된 스킬과 플러그인을 보이고, 플러그인을 끄며, 다른 도구의 스킬을 골라 복사해 온다', async () => {
@@ -1620,6 +1654,43 @@ it('폴더 권한 알림에서 승인과 처리 중 상태를 보이고 하위 �
     expect(document.querySelector('.notice [role=alert]')).toBeNull()
     expect(document.querySelectorAll('.notice .grant-action')).toHaveLength(0)
   })
+})
+
+it('머리줄에서 정리 중 표시가 사라져도 샌드박스가 열릴 때까지 대화와 옆 막대에 준비 중을 보인다', async () => {
+  reply('/api/health', {cleaning:true})
+  reply('/api/conversations/spring/agents',{roles:[], tasks:[], background:[]})
+  await open(conversation({status:'preparing', sandbox_pending:true})+'/panel/agents')
+  await visible('.gnode .st','샌드박스 준비 중')
+  await element('.working','샌드박스 준비 중')
+  const stop = vi.fn(() => Response.json({ok:true}))
+  reply('/api/conversations/spring/interrupt',stop)
+  ;(await button('응답 멈춤')).click()
+  await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce())
+  conversation({status:'working'})
+  sendEvent('sandbox',{conversation:'spring'})
+  await element('.head [role=status]', '샌드박스 정리 중')
+  await element('.head .dot.run.pulse')
+  await visible('.gnode .st','답하는 중')
+  await element('.working', '작업 중')
+  conversation({status:'working', sandbox_pending:true})
+  sendEvent('sandbox',{conversation:'spring'})
+  await element('.working','샌드박스 준비 중')
+  await element('.srow.cur .r','샌드박스 준비 중')
+  await visible('.gnode .st','샌드박스 준비 중')
+  ;(await button('패널 닫기')).click()
+  expect(document.querySelector('[aria-label="대화 보관"]')).toBeNull()
+  await button('응답 멈춤')
+  setWidth(360)
+  await element('.ptop [role=status]', '샌드박스 정리 중')
+  reply('/api/health', {cleaning:false})
+  sendEvent('settings',{})
+  await vi.waitFor(() => expect(document.body.textContent).not.toContain('샌드박스 정리 중'))
+  await element('.working','샌드박스 준비 중')
+  conversation({status:'working'})
+  sendEvent('sandbox',{conversation:'spring'})
+  await element('.working','작업 중')
+  await element('.srow.cur .r','답하는 중')
+  await vi.waitFor(() => expect(document.body.textContent).not.toContain('샌드박스 준비 중'))
 })
 
 it('시작 정리에서 실패한 폴더마다 승인 단추를 보이고 처리한 요청은 다시 표시하지 않는다', async () => {

@@ -100,6 +100,9 @@ func (l *live) readExternal(ctx context.Context, r *reading, brief string, tools
 
 // runIsolated keeps the reader's transcript only while it runs: it holds external text.
 func (l *live) runIsolated(ctx context.Context, usageRole, dir string, s session.Session) (err error) {
+	if err := l.exec.claimFolders(ctx); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}

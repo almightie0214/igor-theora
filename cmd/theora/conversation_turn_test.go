@@ -27,7 +27,7 @@ func TestSRTConversationRestoreTurn(t *testing.T) {
 	testdir.SRT(t)
 	outside := filepath.Join(testdir.New(t), "outside")
 	c, marker := hookedOtherOwnerConsole(t)
-	defer c.sandboxRestartForCleanup()
+	defer c.stop()
 	initial, err := testdir.Git(c.repo, "rev-parse", "HEAD")
 	if err != nil {
 		t.Fatal(err)

@@ -111,7 +111,7 @@ func TestSRTTaskApproveSpec(t *testing.T) {
 	if _, err := testdir.Git(repo, "commit", "-am", "Revise the index contract"); err != nil {
 		t.Fatal(err)
 	}
-	attach := watchRun(t, c.pid)
+	attach := watchRun(t, c)
 	var runID string
 	defer func() {
 		exited := attach()

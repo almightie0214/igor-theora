@@ -63,12 +63,14 @@ func TestSRTWritePermissionNotice(t *testing.T) {
 	var health struct {
 		Error string `json:"cleanup_error"`
 	}
+	restarted.waitCleanup()
 	restarted.get("/api/health", &health)
 	if health.Error != "" {
 		t.Fatal(health.Error)
 	}
 	checkBlockedChildren(t)
 	checkCleanupPermission(t, filepath.Join(base, "shared"))
+	checkWorkspaceRevocation(t)
 	checkGrantScope(t, c)
 	t.Run("older fork", func(t *testing.T) { checkRuntimeFailure(t, "0.0.83-theora.3", "", true) })
 	t.Run("unrelated failure on older fork", func(t *testing.T) { checkRuntimeFailure(t, "0.0.83-theora.3", "작업 폴더 접근 거부", false) })
@@ -141,10 +143,10 @@ func checkCleanupPermission(t *testing.T, shared string) {
 	if out := other.sandboxResult("Hold"); !strings.Contains(out, "exit_code=0") {
 		t.Fatal(out)
 	}
-	c.stop()
 	func() {
 		defer other.stop()
 		defer denyPermissionChange(t, c.repo)()
+		c.stop()
 		next := startConsole(t, c.home, c.profile, "")
 		defer next.stop()
 		var health struct {
@@ -154,6 +156,7 @@ func checkCleanupPermission(t *testing.T, shared string) {
 				Tree         bool
 			}
 		}
+		next.waitCleanup()
 		next.get("/api/health", &health)
 		if !strings.Contains(health.Error, "still has a holder") || !strings.Contains(strings.ToLower(health.Error), strings.ToLower(shared)) {
 			t.Fatalf("mixed cleanup: %s", health.Error)
@@ -166,7 +169,9 @@ func checkCleanupPermission(t *testing.T, shared string) {
 		var health struct {
 			Error string `json:"cleanup_error"`
 		}
-		startConsole(t, prior.home, prior.profile, "").get("/api/health", &health)
+		console := startConsole(t, prior.home, prior.profile, "")
+		console.waitCleanup()
+		console.get("/api/health", &health)
 		if health.Error != "" {
 			t.Fatal(health.Error)
 		}
@@ -605,15 +610,6 @@ func TestSRTIdleRepositoryLifetime(t *testing.T) {
 	c.call("PUT", "/api/sandbox/settings", map[string]int{"idle_seconds": 1}, 200)
 	open()
 	c.stop()
-	testdir.CheckKeptRepo(t, c.repo)
-	restarted := startConsole(t, c.home, c.profile, "")
-	var health struct {
-		Error string `json:"cleanup_error"`
-	}
-	restarted.get("/api/health", &health)
-	if health.Error != "" {
-		t.Fatal(health.Error)
-	}
 	testdir.CheckGrants(t, []string{c.repo, c.home})
 }
 
@@ -634,4 +630,43 @@ func checkArchiveCleanupFailure(t *testing.T, c *sandboxChat, path string) {
 			t.Fatal(item)
 		}
 	}
+}
+
+// Build a real persistent grant under an abandoned workspace. Its denial
+// must not strand a sibling that has no grants left.
+func checkWorkspaceRevocation(t *testing.T) {
+	t.Helper()
+	home, profile := testdir.Home(t)
+	c := sandboxConsole(t)
+	parent := filepath.Join(home, "theora-work")
+	good, bad := filepath.Join(parent, "ready"), filepath.Join(parent, "blocked")
+	testdir.Write(t, filepath.Join(good, "old"), "old")
+	if err := os.CopyFS(bad, os.DirFS(c.repo)); err != nil {
+		t.Fatal(err)
+	}
+	c.repo, c.mode = bad, "auto"
+	c.sandboxOpen()
+	c.sandboxSend("Hold repo", testdir.CallReply("shell", "command", "echo held > held.txt"))
+	if got := c.sandboxResult("Hold repo"); !strings.Contains(got, "exit_code=0") {
+		t.Fatal(got)
+	}
+	func() {
+		defer denyPermissionChange(t, bad)()
+		c.stop()
+		testdir.CheckKeptRepo(t, bad)
+		next := startConsole(t, home, profile, "")
+		defer next.stop()
+		next.waitCleanup()
+		if _, err := os.Stat(good); !os.IsNotExist(err) {
+			t.Fatal("sibling stranded", err)
+		}
+		if _, err := os.Stat(bad); err != nil {
+			t.Fatal(err)
+		}
+	}()
+	startConsole(t, home, profile, "").waitCleanup()
+	if _, err := os.Stat(bad); !os.IsNotExist(err) {
+		t.Fatal("retry left workspace", err)
+	}
+	testdir.CheckGrants(t, []string{home})
 }

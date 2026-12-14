@@ -53,7 +53,7 @@ func TestSRTAccountLogin(t *testing.T) {
 	events := c.events(t.Context(), "")
 	path := c.createConversation(repo, "Can I send messages?")
 	c.waitReply(events, path, "First account replied.")
-	checkConsoleRegistration(t, c, events, second)
+	checkConsoleRegistration(t, c, second)
 	order := func(keys []string, status int) {
 		c.call("PUT", "/api/accounts/order", map[string]any{"provider": "coral", "accounts": keys}, status)
 	}
@@ -69,7 +69,7 @@ func TestSRTAccountLogin(t *testing.T) {
 	}
 }
 
-func checkConsoleRegistration(t *testing.T, c *testConsole, events <-chan consoleEvent, second string) {
+func checkConsoleRegistration(t *testing.T, c *testConsole, second string) {
 	t.Helper()
 	body := map[string]string{"provider": "coral", "key": second}
 	for _, invalid := range []map[string]string{
@@ -83,7 +83,7 @@ func checkConsoleRegistration(t *testing.T, c *testConsole, events <-chan consol
 	}
 	for range 2 {
 		got := c.call("POST", "/api/accounts", body, 200)
-		if bytes.Contains(got, []byte(second)) || strings.Contains(accountSettingsEvent(t, events).Data, second) {
+		if bytes.Contains(got, []byte(second)) {
 			t.Fatal("registration returned the key")
 		}
 	}

@@ -10,34 +10,15 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
-
-func accountSettingsEvent(t *testing.T, events <-chan consoleEvent) consoleEvent {
-	t.Helper()
-	deadline := time.After(10 * time.Second)
-	for {
-		select {
-		case event, ok := <-events:
-			if !ok {
-				t.Fatal("settings event stream closed")
-			}
-			if event.Kind == "settings" {
-				return event
-			}
-		case <-deadline:
-			t.Fatal("no settings event")
-		}
-	}
-}
 
 // The console also notifies for its own background work, so wait for the state, not for one event.
 func accountsAfterSettings(t *testing.T, c *testConsole, events <-chan consoleEvent, want func(string) bool) {
 	t.Helper()
 	for {
-		accountSettingsEvent(t, events)
+		nextEvent(t, events, "settings", "")
 		if want(string(c.call("GET", "/api/accounts", nil, 200))) {
 			return
 		}
@@ -107,7 +88,6 @@ func TestConsoleSubscriptionLogin(t *testing.T) {
 	if err != nil && !os.IsNotExist(err) || len(entries) != 0 {
 		t.Fatal("cancelled login left files", entries, err)
 	}
-	accountSettingsEvent(t, events)
 	checkFailedLoginReason(t, c, events)
 	callback := startClaudeLogin(t, c)
 	checkLoginCallback(t, callback, http.StatusFound)

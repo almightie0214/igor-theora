@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -57,22 +58,11 @@ func Command(ctx context.Context, args []string, home, profile string, client *h
 	if err := checkArgs(args); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithCancelCause(ctx)
-	interrupt := make(chan os.Signal, 1)
-	signal.Notify(interrupt, os.Interrupt)
-	go func() {
-		select {
-		case <-interrupt:
-			if args[0] == "run" {
-				cancel(store.StopRequest{By: "person", Where: "theora run 터미널 Ctrl-C", Why: "사람이 멈춤"})
-			} else {
-				cancel(context.Canceled)
-			}
-		case <-ctx.Done():
-		}
-	}()
-	defer signal.Stop(interrupt)
-	defer cancel(nil)
+	if args[0] == cleanupCommand {
+		return watchConsole(home, profile)
+	}
+	ctx, stop := commandContext(ctx, args[0])
+	defer stop()
 	if args[0] == "login" {
 		return login(ctx, profile, args[1])
 	}
@@ -108,12 +98,37 @@ func Command(ctx context.Context, args []string, home, profile string, client *h
 	return execute(ctx, args, home, profile, db, client, out)
 }
 
+func commandContext(ctx context.Context, command string) (context.Context, func()) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	interrupt := make(chan os.Signal, 1)
+	if command == "console" {
+		signal.Notify(interrupt, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	} else {
+		signal.Notify(interrupt, os.Interrupt)
+	}
+	go func() {
+		select {
+		case <-interrupt:
+			if command == "run" {
+				cancel(store.StopRequest{By: "person", Where: "theora run 터미널 Ctrl-C", Why: "사람이 멈춤"})
+			} else {
+				cancel(context.Canceled)
+			}
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, func() {
+		signal.Stop(interrupt)
+		cancel(nil)
+	}
+}
+
 func checkArgs(args []string) error {
 	if len(args) == 0 {
 		return flag.ErrHelp
 	}
 	switch args[0] {
-	case "console":
+	case "console", cleanupCommand:
 		return nil
 	case "task":
 		if (len(args) == 3 || len(args) == 4 && validTaskNumber(args[3])) && args[1] == "add" {

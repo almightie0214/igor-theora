@@ -16,6 +16,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/sandbox"
+	"github.com/almightie0214/igor-theora/core/snapshot"
 	"github.com/almightie0214/igor-theora/core/taskloop"
 )
 
@@ -38,13 +39,18 @@ func (e *Engine) recordSandboxNotice(id, line string, tickets ...string) {
 	}
 }
 
-// Sweep runs after the console lock is taken and before any worker can open.
+// Sweep runs once under the home cleanup lock. Once the shared folders
+// are clear, host workers can serve the model while grants are reclaimed.
 func (e *Engine) Sweep(ctx context.Context, other error) {
+	defer close(e.swept)
+	projects := filepath.Join(e.Home, "projects")
+	folders := e.sweepWorkers(projects)
+	close(e.foldersReady)
 	stale, err := taskloop.Sweep(e.Home, e.Store)
-	e.staleTasks = stale
-	e.access.update("startup", errors.Join(other, err, e.sweepWorkers(filepath.Join(e.Home, "projects"))), true)
+	e.access.update("startup", errors.Join(other, folders, err, snapshot.Sweep(ctx, projects)), true)
 	e.boxMu.Lock()
 	defer e.boxMu.Unlock()
+	e.staleTasks = stale
 	settings, err := config.ReadSettings(e.Home, sandbox.DefaultStall)
 	if err != nil {
 		e.cleanupResult(e.records(), err)
@@ -52,6 +58,41 @@ func (e *Engine) Sweep(ctx context.Context, other error) {
 	}
 	e.releaseTaskGrants(ctx, settings.Stall)
 	e.scanBoxes(ctx, settings.Stall)
+}
+
+// A lock failure must not expose another session's files to new workers.
+func (e *Engine) CleanupBlocked(err error) {
+	e.access.update("startup", err, true)
+	e.blocked = err
+	close(e.foldersReady)
+	close(e.swept)
+}
+
+func (e *Engine) WaitForFolders(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-e.foldersReady:
+		return e.blocked
+	}
+}
+
+func (e *Engine) waitForSweep(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-e.swept:
+		return e.blocked
+	}
+}
+
+func (e *Engine) Cleaning() bool {
+	select {
+	case <-e.swept:
+		return false
+	default:
+		return true
+	}
 }
 
 func (e *Engine) releaseTaskGrants(ctx context.Context, stall time.Duration) {

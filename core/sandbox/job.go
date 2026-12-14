@@ -115,7 +115,7 @@ func (w *Worker) runJob(ctx context.Context, cmd *exec.Cmd, init request, reader
 	if ctx.Err() != nil {
 		return nil
 	}
-	job, err := startJob(cmd)
+	job, err := startJob(cmd, true)
 	if err != nil {
 		return err
 	}

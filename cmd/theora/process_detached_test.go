@@ -50,7 +50,7 @@ func TestSRTProcessDetachedTask(t *testing.T) {
 	events := c.events(ctx, "")
 	path := c.createConversation(repo, "Publish the note and leave the other files alone.")
 	card := registrationCard(t, c, events, path)
-	attach := watchRun(t, c.pid)
+	attach := watchRun(t, c)
 	key, err := taskloop.ProjectKey(repo)
 	if err != nil {
 		t.Fatal(err)
@@ -161,10 +161,10 @@ func openBoxes(t *testing.T, home string) []string {
 
 func reportAfterKill(t *testing.T, home, profile, repo, path string, boxes []string) {
 	t.Helper()
-	// A killed console leaves its conversation sandbox for the next startup. The landing came
-	// while no console ran. Reporting it needs no new sandbox.
+	// The landing came while no console ran. Reporting it needs no new sandbox.
 	next := startConsole(t, home, profile, testdir.ModelServer(t, testdir.Fixed(testdir.Text("The note was published."))))
 	waitReport(t, next, path, "착륙", "The note was published.")
+	next.waitCleanup()
 	for _, box := range boxes {
 		if _, err := os.Lstat(box); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("the killed console's sandbox %s remains: %v", box, err)

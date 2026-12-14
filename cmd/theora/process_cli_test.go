@@ -79,6 +79,7 @@ func TestProcessBrokenSettings(t *testing.T) {
 	var health struct {
 		Error string `json:"cleanup_error"`
 	}
+	c.waitCleanup()
 	c.get("/api/health", &health)
 	if !strings.Contains(health.Error, want) {
 		t.Fatalf("startup cleanup: %q", health.Error)

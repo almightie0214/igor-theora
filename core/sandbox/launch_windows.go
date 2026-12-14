@@ -14,7 +14,7 @@ import (
 
 // os/exec does not expose PROC_THREAD_ATTRIBUTE_JOB_LIST. Pass both the job
 // and the precise set of inheritable stdio handles in the creation attributes.
-func launchInJob(cmd *exec.Cmd, job windows.Handle, pid *int) (func() (int, error), error) {
+func launchInJob(cmd *exec.Cmd, job windows.Handle, pid *int, launchingWorker bool) (func() (int, error), error) {
 	if cmd.Err != nil {
 		return nil, cmd.Err
 	}
@@ -36,7 +36,13 @@ func launchInJob(cmd *exec.Cmd, job windows.Handle, pid *int) (func() (int, erro
 		}
 		defer windows.CloseHandle(handles[i])
 	}
-	info, err := createJobProcess(cmd, job, &handles, 0)
+	var flags uint32
+	if launchingWorker {
+		// Only the harness receives its console's close and Ctrl-C events.
+		// A worker's shell and MCP children share the worker's console.
+		flags = windows.CREATE_NO_WINDOW
+	}
+	info, err := createJobProcess(cmd, job, &handles, 0, flags)
 	if err != nil {
 		return nil, err
 	}
@@ -55,7 +61,7 @@ func launchInJob(cmd *exec.Cmd, job windows.Handle, pid *int) (func() (int, erro
 
 // createJobProcess starts cmd in job with either the given inheritable stdio handles
 // or, when console is set, attached to that pseudo console and inheriting nothing.
-func createJobProcess(cmd *exec.Cmd, job windows.Handle, handles *[3]windows.Handle, console windows.Handle) (windows.ProcessInformation, error) {
+func createJobProcess(cmd *exec.Cmd, job windows.Handle, handles *[3]windows.Handle, console windows.Handle, flags uint32) (windows.ProcessInformation, error) {
 	var info windows.ProcessInformation
 	attrs, err := windows.NewProcThreadAttributeList(2)
 	if err != nil {
@@ -68,6 +74,7 @@ func createJobProcess(cmd *exec.Cmd, job windows.Handle, handles *[3]windows.Han
 	}
 	si := windows.StartupInfoEx{}
 	si.Cb = uint32(unsafe.Sizeof(si))
+	flags |= windows.EXTENDED_STARTUPINFO_PRESENT | windows.CREATE_UNICODE_ENVIRONMENT
 	inherit := console == 0
 	if inherit {
 		if err := attrs.Update(windows.PROC_THREAD_ATTRIBUTE_HANDLE_LIST, unsafe.Pointer(&handles[0]), unsafe.Sizeof(*handles)); err != nil {
@@ -119,6 +126,6 @@ func createJobProcess(cmd *exec.Cmd, job windows.Handle, handles *[3]windows.Han
 		return strings.Compare(strings.ToUpper(a), strings.ToUpper(b))
 	})
 	block := utf16.Encode([]rune(strings.Join(env, "\x00") + "\x00\x00"))
-	err = windows.CreateProcess(exe, line, nil, nil, inherit, windows.EXTENDED_STARTUPINFO_PRESENT|windows.CREATE_UNICODE_ENVIRONMENT, &block[0], dir, &si.StartupInfo, &info)
+	err = windows.CreateProcess(exe, line, nil, nil, inherit, flags, &block[0], dir, &si.StartupInfo, &info)
 	return info, err
 }

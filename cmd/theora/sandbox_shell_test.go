@@ -218,10 +218,3 @@ func TestShellAndOutsideWrite(t *testing.T) {
 		return v.Status == "idle" && string(data) == "outside"
 	})
 }
-
-func (c *sandboxChat) sandboxRestartForCleanup() {
-	c.t.Helper()
-	c.stop()
-	// Restart before t.Context is canceled. The new console stops before testdir checks grants.
-	startConsole(c.t, c.home, c.profile, "")
-}

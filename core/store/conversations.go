@@ -16,17 +16,18 @@ import (
 )
 
 type Conversation struct {
-	SessionActive bool   `json:"session_active,omitzero"`
-	Archived      bool   `json:"archived,omitzero"`
-	OpenedAt      string `json:"opened_at"`
-	ID            string `json:"id"`
-	Repo          string `json:"repo"`
-	Task          string `json:"task,omitempty"`
-	Title         string `json:"title"`
-	CreatedAt     string `json:"created_at"`
-	ActiveAt      string `json:"active_at"`
-	SeenAt        string `json:"seen_at"`
-	Mode          string `json:"mode"`
+	SandboxPending bool   `json:"sandbox_pending,omitzero"`
+	SessionActive  bool   `json:"session_active,omitzero"`
+	Archived       bool   `json:"archived,omitzero"`
+	OpenedAt       string `json:"opened_at"`
+	ID             string `json:"id"`
+	Repo           string `json:"repo"`
+	Task           string `json:"task,omitempty"`
+	Title          string `json:"title"`
+	CreatedAt      string `json:"created_at"`
+	ActiveAt       string `json:"active_at"`
+	SeenAt         string `json:"seen_at"`
+	Mode           string `json:"mode"`
 	// Model answers this conversation; the console changes it per conversation.
 	Model  config.Target `json:"model"`
 	Dir    string        `json:"-"`

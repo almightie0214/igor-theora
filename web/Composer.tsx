@@ -155,7 +155,7 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh,
       <input type="file" hidden multiple ref={input}
         onChange={e => {void attachments(Array.from(e.target.files || [])); e.target.value=''}}/>
       <IconButton name="clip" className="attach" label="파일 붙이기" title="파일 붙이기 · 이미지, PDF, 텍스트" onClick={() => {if (!busy) input.current?.click()}}/>
-      {working && <IconButton name="stop" label="응답 멈춤" onClick={() => request(conversationEndpoint(view!.id)+'/interrupt',{}).then(refresh).catch(err => setError(errorText(err)))}/>}
+      {(working || view?.status === 'preparing') && <IconButton name="stop" label="응답 멈춤" onClick={() => request(conversationEndpoint(view!.id)+'/interrupt',{}).then(refresh).catch(err => setError(errorText(err)))}/>}
       {working && filled && <IconButton name="later" label="끝나면 전달" title={touch ? undefined : '끝나면 전달 · '+(/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl')+'+Enter'} onClick={() => void send(true)}/>}
       {(!working || filled) && <IconButton name="send" className="send" label={sendLabel}
         title={touch ? undefined : sendLabel+(working ? ' · Enter' : ' · Enter · Shift+Enter 줄바꿈')} onClick={() => void send()}/>}

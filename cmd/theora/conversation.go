@@ -25,7 +25,10 @@ import (
 )
 
 func (a *consoleAPI) openConversations(ctx context.Context) error {
-	opts := conversation.Options{Home: a.home, Profile: a.profile, Store: a.db, Worker: filepath.Join(filepath.Dir(a.executable), workerName), Delta: a.publishDelta, JobsChanged: a.publishJobs, TerminalsChanged: a.publishTerminals, CleanupChanged: a.settingsChanged,
+	if err := a.db.ResetConversationStatus(); err != nil {
+		return err
+	}
+	opts := conversation.Options{Home: a.home, Profile: a.profile, Store: a.db, Worker: filepath.Join(filepath.Dir(a.executable), workerName), Delta: a.publishDelta, SandboxChanged: a.publishSandbox, JobsChanged: a.publishJobs, TerminalsChanged: a.publishTerminals, CleanupChanged: a.settingsChanged,
 		RunTask: a.startDetached,
 		StopTask: func(id, reason string) error {
 			return a.signalStop(id, store.StopRequest{By: "conversation", Where: "대화 도우미", Why: reason})

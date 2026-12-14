@@ -10,7 +10,7 @@ import (
 
 // Give os/exec and CreateProcess the same file handles. Waiting for the
 // process must be independent of descendants holding the pipe open.
-func startJob(cmd *exec.Cmd) (*runningJob, error) {
+func startJob(cmd *exec.Cmd, launchingWorker bool) (*runningJob, error) {
 	s := &jobStreams{progress: make(chan struct{}, 1), copied: make(chan error, 2)}
 	for _, dest := range []*io.Writer{&cmd.Stdout, &cmd.Stderr} {
 		if _, file := (*dest).(*os.File); file || *dest == nil {
@@ -26,7 +26,7 @@ func startJob(cmd *exec.Cmd) (*runningJob, error) {
 		s.targets = append(s.targets, *dest)
 		*dest = w
 	}
-	job, err := startPlatformJob(cmd)
+	job, err := startPlatformJob(cmd, launchingWorker)
 	if err != nil {
 		s.closeReaders()
 		return nil, err

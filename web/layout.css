@@ -49,6 +49,8 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 .proj .pick { min-width: 0; justify-content: flex-start }
 .pick select { min-width: 0; max-width: 100%; padding: 0 }
 .proj .pick select:hover { background: transparent }
+.cleaning { display: inline-flex; flex: none; gap: 6px; align-items: center; white-space: nowrap; color: var(--muted); font-size: 12px }
+.head:has(.cleaning) .crumb { flex-shrink: 1 }
 .head .crumb { overflow: hidden; max-width: 35%; text-overflow: ellipsis }
 .panel-load { flex: 1; min-width: 0; overflow-wrap: anywhere }
 .grip { touch-action: none }

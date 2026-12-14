@@ -50,7 +50,7 @@ func startProcess(req request, defaults map[string]string, log *os.File) (*spawn
 	}
 	defer errWriter.Close()
 	cmd.Stdout, cmd.Stderr = writer, errWriter
-	job, err := startJob(cmd)
+	job, err := startJob(cmd, false)
 	if err != nil {
 		reader.Close()
 		input.Close()

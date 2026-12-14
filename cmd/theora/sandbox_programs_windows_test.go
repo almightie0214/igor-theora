@@ -40,7 +40,7 @@ func TestSRTProfilePrograms(t *testing.T) {
 		testdir.Call("shell", "command", "echo background", "background", true), testdir.Call("shell_output", "id", 1)}
 	api := startConsole(t, home, profile, model)
 	c := &sandboxChat{testConsole: api, home: home, profile: profile, repo: repo, eventsCh: api.events(t.Context(), ""), provider: provider}
-	defer c.sandboxRestartForCleanup()
+	defer c.stop()
 	c.path = c.createConversationWithMode(repo, "Programs", "auto")
 	receive(t, provider, c.eventsCh, "program request").reply <- testdir.Reply(calls...)
 	result := receive(t, provider, c.eventsCh, "program results")

@@ -175,8 +175,8 @@ func TestSRTConsoleReplayCursor(t *testing.T) {
 		t.Fatalf("stream opened with %+v", e)
 	}
 	todo("Select a title")
-	last := receive(t, stream, nil, "console event")
-	if last.Kind != "todo" || last.ID == "" {
+	last := nextEvent(t, stream, "todo", "")
+	if last.ID == "" {
 		t.Fatalf("no cursor for the delivered change: %+v", last)
 	}
 	disconnect()

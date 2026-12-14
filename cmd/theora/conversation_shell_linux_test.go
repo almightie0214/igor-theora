@@ -122,7 +122,7 @@ func TestSRTRetrySandboxCleanup(t *testing.T) {
 	api := startConsole(t, home, profile, testdir.ModelServer(t, provider.chatServe))
 	c := &sandboxChat{testConsole: api, home: home, profile: profile, repo: projectRepo(t), mode: "auto", eventsCh: api.events(t.Context(), ""), provider: provider}
 	c.sandboxOpen()
-	c.sandboxSend("Open", testdir.CallReply("shell", "command", "echo first"))
+	c.sandboxSend("Open", testdir.Reply(testdir.Call("read", "path", "CLAUDE.md"), testdir.Call("shell", "command", "echo first")))
 	if got := c.sandboxResult("Open"); !strings.Contains(got, "exit_code=0") {
 		t.Fatal(got)
 	}

@@ -66,7 +66,7 @@ func startShell(ctx context.Context, req request, defaults map[string]string, st
 	if printed != nil {
 		cmd.Stdout, cmd.Stderr = io.MultiWriter(cmd.Stdout, printed), io.MultiWriter(cmd.Stderr, printed)
 	}
-	p.job, err = startJob(cmd)
+	p.job, err = startJob(cmd, false)
 	if err != nil {
 		if p.log != nil {
 			p.log.Close()

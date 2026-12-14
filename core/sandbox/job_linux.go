@@ -16,7 +16,7 @@ import (
 
 type processGroup int
 
-func startPlatformJob(cmd *exec.Cmd) (*runningJob, error) {
+func startPlatformJob(cmd *exec.Cmd, _ bool) (*runningJob, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		return nil, err

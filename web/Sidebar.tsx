@@ -112,7 +112,7 @@ export function Sidebar(props: Props) {
         const stopped = !open && kids.some(isStopped)
         const running = open ? [] : kids.filter(isRunning)
         // A folded conversation with nothing of its own to say shows what its Tasks are doing.
-        const [dot, label] = c.status === 'working' ? ['run pulse','답하는 중'] : c.status === 'preparing' ? ['run pulse','준비 중'] : c.status === 'asking' ? ['warn',c.ask_kind === 'question' ? '답 기다림' : '허락 기다림'] :
+        const [dot, label] = c.sandbox_pending ? ['run pulse','샌드박스 준비 중'] : c.status === 'working' ? ['run pulse','답하는 중'] : c.status === 'preparing' ? ['run pulse','준비 중'] : c.status === 'asking' ? ['warn',c.ask_kind === 'question' ? '답 기다림' : '허락 기다림'] :
           c.status === 'error' ? ['err','오류'] : c.unread ? ['ok','새 답'] : stopped ? ['ring err','Task 멈춤'] :
           running.length ? [taskDot(running[0]),running.length > 1 ? 'Task ' + running.length + '개 진행 중' : '회차 ' + running[0].round] : ['ring neu',relative(c.active_at)]
         return <Fragment key={c.id}><div className="conv">

@@ -152,6 +152,9 @@ func removeOwner(root, other string, entries []os.DirEntry) error {
 	if err != nil || !ok {
 		return err // still running
 	}
+	if ownerInUse(filepath.Join(root, other+"-")) {
+		return release()
+	}
 	var errs []error
 	var dirs []string
 	for _, e := range entries {
