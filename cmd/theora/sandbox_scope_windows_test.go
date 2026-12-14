@@ -432,7 +432,7 @@ func checkBlockedChildren(t *testing.T) {
 	}
 	ticket := checkLimitNotice(t, c, result, locked)
 	c.sandboxSend("Blocked", testdir.CallReply("shell", "command", `echo blocked > protected\blocked.txt`))
-	if got := c.sandboxResult("Blocked"); strings.Contains(got, "샌드박스 쓰기 제한") || strings.Contains(got, "exit_code=0") {
+	if got := c.sandboxResult("Blocked"); strings.Contains(got, "샌드박스 권한 경고") || strings.Contains(got, "exit_code=0") {
 		t.Fatal(got)
 	}
 	approveRestored(t, c, ticket, locked, restore)
@@ -444,14 +444,7 @@ func checkBlockedChildren(t *testing.T) {
 	checkFileApproval(t, c, file, restoreFile)
 	c.call("PUT", c.path+"/mode", map[string]string{"mode": "full"}, 200)
 	c.call("PUT", c.path+"/mode", map[string]string{"mode": "auto"}, 200)
-	c.sandboxSend("Background", testdir.CallReply("shell", "command", "echo scope", "background", true))
-	if got := c.sandboxResult("Background"); !strings.Contains(got, "id=") || strings.Count(got, "샌드박스 쓰기 제한") != 1 {
-		t.Fatal(got)
-	}
-	c.sandboxSend("Next", testdir.CallReply("shell", "command", "echo again"))
-	if got := c.sandboxResult("Next"); strings.Contains(got, "샌드박스 쓰기 제한") {
-		t.Fatal(got)
-	}
+	checkBackgroundDenyNotice(t, c)
 	c.call("POST", c.path+"/archive", nil, 200)
 	testdir.CheckGrants(t, []string{c.repo})
 	if grantSecurity(t, outside) != saved {
@@ -512,7 +505,7 @@ func checkFileApproval(t *testing.T, c *sandboxChat, file string, restore func()
 	waitBoxes(t, c.home, 0)
 	testdir.CheckKeptRepo(t, c.repo)
 	c.sandboxSend("After idle", testdir.CallReply("shell", "command", "echo scope > sibling.txt"))
-	if got := c.sandboxResult("After idle"); !strings.Contains(got, "exit_code=0") || strings.Contains(got, "샌드박스 쓰기 제한") {
+	if got := c.sandboxResult("After idle"); !strings.Contains(got, "exit_code=0") || strings.Contains(got, "샌드박스 권한 경고") {
 		t.Fatal(got)
 	}
 }
@@ -520,7 +513,7 @@ func checkFileApproval(t *testing.T, c *sandboxChat, file string, restore func()
 func checkLimitNotice(t *testing.T, c *sandboxChat, result, locked string) string {
 	var ticket string
 	t.Helper()
-	const warning = "샌드박스 쓰기 제한"
+	const warning = "샌드박스 권한 경고"
 	count := 0
 	for _, item := range c.view(c.path).Items {
 		if item.Kind != "notice" || !strings.Contains(item.Text, warning) {
