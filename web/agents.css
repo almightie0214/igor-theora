@@ -34,6 +34,7 @@
 .sheet .job-controls button{padding:10px 6px}
 .sheet .gnode.bg-job .st{font-size:0;gap:0}
 .sheet .job-stop{margin-left:-18px;min-width:190px}
-.grant-action{display:flex;margin-top:4px}
+.grant-action{display:flex;flex-wrap:wrap;margin-top:4px}
+.grant-action .btn{height:auto;min-height:34px;padding:6px 10px;border:1px solid var(--line);background:var(--raised);color:var(--ink);white-space:normal;word-break:keep-all;text-align:left}
 .cleanup-grant{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;padding:5px 12px;font-size:13px;overflow-wrap:anywhere}
 .cleanup-grant .grant-action{margin:0}

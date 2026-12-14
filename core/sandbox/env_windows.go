@@ -81,9 +81,16 @@ func stateParentID(f *os.File) (string, error) {
 	if !owner.Equals(user.User.Sid) {
 		return "", fmt.Errorf("폴더 소유자와 실행 계정이 다름 (소유자 %s · 실행 계정 %s): %w", owner, user.User.Sid, os.ErrPermission)
 	}
+	return folderID(handle)
+}
+
+func folderID(handle windows.Handle) (string, error) {
 	var id windows.ByHandleFileInformation
 	if err := windows.GetFileInformationByHandle(handle, &id); err != nil {
 		return "", err
+	}
+	if id.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0 || id.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+		return "", windows.ERROR_DIRECTORY
 	}
 	return fmt.Sprintf("%d:%d", id.VolumeSerialNumber, uint64(id.FileIndexHigh)<<32|uint64(id.FileIndexLow)), nil
 }

@@ -5,47 +5,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
-	"strings"
+	"runtime"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
-
-var dacMessage = regexp.MustCompile(`'((?:\\\\\?\\)?[a-zA-Z]:\\[^:\r\n]+)' \(owner: (.+)\): WRITE_DAC 권리가 없음`)
-
-func accessError(detail string, fallback error) error {
-	var denials []error
-	for _, m := range dacMessage.FindAllStringSubmatch(detail, -1) {
-		if denied := accessDenied(m); denied != nil {
-			denials = append(denials, denied)
-		}
-	}
-	if len(denials) == 0 {
-		return fallback
-	}
-	return errors.Join(denials...)
-}
-
-func accessDenied(m []string) *AccessDenied {
-	path := strings.TrimPrefix(m[1], `\\?\`)
-	file, err := os.Open(path)
-	if err != nil {
-		return nil
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return nil
-	}
-	owner := m[2]
-	if sid, err := windows.StringToSid(owner); err == nil {
-		if _, _, _, err = sid.LookupAccount(""); errors.Is(err, windows.ERROR_NONE_MAPPED) {
-			owner += " (이전 Windows 설치의 계정으로 보임)"
-		}
-	}
-	return &AccessDenied{path, owner, info}
-}
 
 // ShellExecuteEx, unlike ShellExecute, returns a process handle and an exit status.
 type shellExecuteInfo struct {
@@ -58,12 +22,33 @@ type shellExecuteInfo struct {
 	icon, process                     windows.Handle
 }
 
+func openGrantFolder(path string, access uint32) (*os.File, string, error) {
+	h, err := windows.CreateFile(windows.StringToUTF16Ptr(path), access|windows.FILE_READ_ATTRIBUTES,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING,
+		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return nil, "", err
+	}
+	f := os.NewFile(uintptr(h), path)
+	id, err := folderID(h)
+	if err != nil {
+		f.Close()
+		return nil, "", err
+	}
+	return f, id, nil
+}
+
 func (d *AccessDenied) Grant() error {
-	info, err := os.Lstat(d.path)
+	folder, id, err := openGrantFolder(d.path, 0)
 	if err != nil {
 		return err
 	}
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || !os.SameFile(d.folder, info) {
+	defer folder.Close()
+	info, err := folder.Stat()
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(d.folder, info) {
 		return errors.New("알림 뒤 폴더가 바뀌어 권한을 주지 않음")
 	}
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
@@ -74,10 +59,23 @@ func (d *AccessDenied) Grant() error {
 	if err != nil {
 		return err
 	}
-	args := windows.ComposeCommandLine([]string{d.path, "/grant", "*" + user.User.Sid.String() + ":(OI)(CI)(WDAC)"})
+	sid := user.User.Sid.String()
+	program := filepath.Join(system, "icacls.exe")
+	args := []string{d.path, "/grant", "*" + sid + ":(OI)(CI)(WDAC)"}
+	if !d.tree {
+		program, err = os.Executable()
+		if err != nil {
+			return err
+		}
+		args = []string{GrantFolderCommand, d.path, id, sid}
+	}
+	return runGrant(program, args, system, d.path)
+}
+
+func runGrant(program string, args []string, system, path string) error {
 	// SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI.
 	s := shellExecuteInfo{mask: 0x40 | 0x100 | 0x400, verb: windows.StringToUTF16Ptr("runas"),
-		file: windows.StringToUTF16Ptr(filepath.Join(system, "icacls.exe")), parameters: windows.StringToUTF16Ptr(args), directory: windows.StringToUTF16Ptr(system)}
+		file: windows.StringToUTF16Ptr(program), parameters: windows.StringToUTF16Ptr(windows.ComposeCommandLine(args)), directory: windows.StringToUTF16Ptr(system)}
 	s.size = uint32(unsafe.Sizeof(s))
 	proc := windows.NewLazySystemDLL("shell32.dll").NewProc("ShellExecuteExW")
 	ok, _, err := proc.Call(uintptr(unsafe.Pointer(&s)))
@@ -96,7 +94,60 @@ func (d *AccessDenied) Grant() error {
 		return err
 	}
 	if exit != 0 {
-		return fmt.Errorf("%s 권한 변경 실패 · icacls 종료 코드 %d", d.path, exit)
+		if args[0] == GrantFolderCommand {
+			return fmt.Errorf("%s 권한 변경 실패: %w", path, windows.Errno(exit))
+		}
+		return fmt.Errorf("%s 권한 변경 실패 · icacls 종료 코드 %d", path, exit)
 	}
 	return nil
+}
+
+const GrantFolderCommand = "grant-folder-dac"
+
+// GrantFolder changes only the opened directory. Even without inheritance,
+// icacls walks the descendants. Do not fall back to a propagating write.
+func GrantFolder(path, expected, user string) error {
+	sid, err := windows.StringToSid(user)
+	if err != nil {
+		return err
+	}
+	folder, id, err := openGrantFolder(path, windows.READ_CONTROL|windows.WRITE_DAC)
+	if err != nil {
+		return err
+	}
+	defer folder.Close()
+	h := windows.Handle(folder.Fd())
+	if id != expected {
+		return windows.ERROR_FILE_INVALID
+	}
+	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return err
+	}
+	acl, _, err := sd.DACL()
+	if err != nil || acl == nil {
+		return windows.ERROR_INVALID_ACL
+	}
+	control, _, err := sd.Control()
+	if err != nil {
+		return err
+	}
+	var pin runtime.Pinner
+	pin.Pin(sid)
+	defer pin.Unpin()
+	entry := windows.EXPLICIT_ACCESS{AccessPermissions: windows.WRITE_DAC, AccessMode: windows.GRANT_ACCESS,
+		Trustee: windows.TRUSTEE{TrusteeForm: windows.TRUSTEE_IS_SID, TrusteeType: windows.TRUSTEE_IS_USER, TrusteeValue: windows.TrusteeValueFromSID(sid)}}
+	next, err := windows.BuildSecurityDescriptor(nil, nil, []windows.EXPLICIT_ACCESS{entry}, nil, sd)
+	if err != nil {
+		return err
+	}
+	// Windows retains the auto-inherited flag only with the request bit.
+	if control&windows.SE_DACL_AUTO_INHERITED != 0 {
+		control |= windows.SE_DACL_AUTO_INHERIT_REQ
+	}
+	const mask = windows.SE_DACL_AUTO_INHERITED | windows.SE_DACL_AUTO_INHERIT_REQ | windows.SE_DACL_PROTECTED
+	if err = next.SetControl(mask, control&mask); err != nil {
+		return err
+	}
+	return windows.SetKernelObjectSecurity(h, windows.DACL_SECURITY_INFORMATION, next)
 }

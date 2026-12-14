@@ -15,7 +15,7 @@ import (
 )
 
 type Item struct {
-	Grant       string            `json:"grant,omitempty"`
+	Grants      []GrantRequest    `json:"grants,omitempty"`
 	Restorable  bool              `json:"restorable,omitzero"`
 	FileRestore bool              `json:"file_restore,omitzero"`
 	ID          int64             `json:"id"`
@@ -280,7 +280,7 @@ func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Eve
 		Seq       int
 		Task      string
 		Text      string
-		Grant     string
+		Grants    []string
 		MessageID int64 `json:"message_id"`
 	}
 	if err := json.Unmarshal(event.Data, &data); err != nil {
@@ -316,9 +316,7 @@ func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Eve
 		it.Task = data.Task
 	case "notice":
 		it.Text = data.Text
-		if e.access.active(data.Grant) {
-			it.Grant = data.Grant
-		}
+		it.Grants = e.access.active(data.Grants)
 	case "tool":
 		it.Kind = "tools"
 		return it, it.addCall(event)

@@ -285,7 +285,7 @@ func (x *executor) Run(ctx context.Context, c sandbox.Command) (sandbox.Result, 
 	if done && res.Stopped != "" {
 		x.l.leftover(err)
 		if res.Note != "" {
-			x.l.sandboxNotice(res.Note, "")
+			x.l.sandboxNotice(res.Note)
 		}
 	}
 	addBoxNote(w, &res)
@@ -370,25 +370,25 @@ func (x *executor) Status(n uint64) (sandbox.Result, bool, error) {
 }
 
 func (x *executor) startFailed(err error) error {
-	cause, _, _ := strings.Cut(err.Error(), "\n")
-	if denied, ok := errors.AsType[*sandbox.AccessDenied](err); ok {
-		cause = denied.Error()
-	}
+	start := err
+	var cleanup error
 	if failed, ok := err.(*startError); ok {
-		cause, _, _ = strings.Cut(failed.start.Error(), "\n")
-		cause += " · 정리 실패: " + failed.cleanup.Error()
+		start, cleanup = failed.start, failed.cleanup
+	}
+	cause, _, _ := strings.Cut(start.Error(), "\n")
+	if _, ok := errors.AsType[*sandbox.AccessDenied](start); ok {
+		cause = start.Error()
+	}
+	if cleanup != nil {
+		cause += " · 정리 실패: " + cleanup.Error()
 	}
 	if cause != x.lastFailure {
 		x.lastFailure = cause
-		start := err
-		if failed, ok := err.(*startError); ok {
-			start = failed.start
+		tickets := x.l.access.update(x.l.c.ID, start, false)
+		if cleanup != nil {
+			tickets = append(tickets, x.l.access.cleanupTickets(cleanup)...)
 		}
-		ticket := x.l.access.update(x.l.c.ID, start, false)
-		if ticket == "" {
-			ticket = x.l.access.cleanupTicket(err)
-		}
-		x.l.sandboxNotice("샌드박스를 띄우지 못함: "+cause, ticket)
+		x.l.sandboxNotice("샌드박스를 띄우지 못함: "+cause, tickets...)
 	}
 	return fmt.Errorf("샌드박스를 띄우지 못함: %w", err)
 }

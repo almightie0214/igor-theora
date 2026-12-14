@@ -9,6 +9,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+func main() { runCLI() }
+
 const workerName = "theora-worker"
 
 func detach(cmd *exec.Cmd) {

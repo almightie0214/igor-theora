@@ -44,10 +44,11 @@ export interface Pending {
 export interface Answer {id: string; decision: string; reason?: string; answers?: Record<string,string[]>; seq?: number}
 /** visual: a show_visual call's drawing, which the chat draws below the calls. */
 export interface ToolCall {name: string; summary: string; exit_code: number | null; paths: string[]; visual?: Visual}
+export interface GrantRequest {ticket: string; path: string; tree: boolean}
 export interface Item {
   restorable?: boolean; file_restore?: boolean
   id: number; kind: string; text?: string; seq?: number; images?: string[]; files?: {name: string; url: string}[]; task?: string; recorded_at: string
-  grant?: string; message_id?: number; delivered_at?: string; withdrawn?: boolean; calls?: ToolCall[]; data?: Pending | Answer
+  grants?: GrantRequest[]; message_id?: number; delivered_at?: string; withdrawn?: boolean; calls?: ToolCall[]; data?: Pending | Answer
 }
 export interface Todo {body: string; status: 'todo' | 'doing' | 'done'; source_seq?: number}
 /** A turn that changed files; its backup holds them as they were before. */

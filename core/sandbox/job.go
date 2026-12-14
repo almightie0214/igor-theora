@@ -18,10 +18,14 @@ type runningJob struct {
 	streams *jobStreams
 }
 
+type exitStatus int
+
+func (s exitStatus) Error() string { return fmt.Sprintf("exit status %d", int(s)) }
+
 func (j *runningJob) waitSuccess() error {
 	exit, err := j.wait()
 	if err == nil && exit != 0 {
-		return fmt.Errorf("exit status %d", exit)
+		return exitStatus(exit)
 	}
 	return err
 }

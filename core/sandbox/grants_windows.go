@@ -137,7 +137,18 @@ func forgetRoots(ctx context.Context, stall time.Duration, exe string, roots []s
 		return errors.Join(forgetRoots(ctx, stall, exe, roots[:mid]), forgetRoots(ctx, stall, exe, roots[mid:]))
 	}
 	if err != nil {
-		return accessError(stderr, fmt.Errorf("srt-win acl forget %q: %w: %s%s", roots, err, stderr, out))
+		failure := fmt.Errorf("srt-win acl forget %q: %w: %s%s", roots, err, stderr, out)
+		if exit, ok := errors.AsType[exitStatus](err); ok && exit == 27 {
+			line := strings.TrimSpace(stderr)
+			var report struct {
+				Code    string
+				Denials []deniedPath
+			}
+			if json.Unmarshal([]byte(line[strings.LastIndexByte(line, '\n')+1:]), &report) == nil && report.Code == "acl_write_dac_denied" {
+				return accessError(report.Denials, failure)
+			}
+		}
+		return failure
 	}
 	var results []struct{ Path, Status string }
 	if err := json.Unmarshal(out, &results); err != nil || len(results) < len(roots) {

@@ -25,11 +25,11 @@ func (l *live) leftover(err error) {
 		return
 	}
 	line := "세션 정리 실패: " + err.Error()
-	l.sandboxNotice(line, l.access.cleanupTicket(err))
+	l.sandboxNotice(line, l.access.cleanupTickets(err)...)
 }
 
-func (l *live) sandboxNotice(line, ticket string) {
-	if record := l.Store.ConversationEvent(l.c.ID, "notice", "turn", line, map[string]string{"text": line, "grant": ticket}); record != nil {
+func (l *live) sandboxNotice(line string, tickets ...string) {
+	if record := l.Store.ConversationEvent(l.c.ID, "notice", "turn", line, map[string]any{"text": line, "grants": tickets}); record != nil {
 		fmt.Fprintln(os.Stderr, line, record)
 	}
 }

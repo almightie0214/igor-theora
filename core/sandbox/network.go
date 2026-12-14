@@ -81,6 +81,7 @@ func (w *Worker) commandResult(id uint64, result *Result, done bool) {
 
 type networkQuery struct {
 	Failure, Code string
+	Denials       []deniedPath
 	ID            uint64 `json:"id"`
 	Host          string `json:"host"`
 	Port          int    `json:"port"`
@@ -154,8 +155,11 @@ func (s *launcherMessages) message(raw []byte) {
 			s.answer(q)
 		} else if q.Failure != "" {
 			s.failure = errors.New(q.Failure)
-			if q.Code == "acl_write_dac_denied" {
-				s.failure = accessError(q.Failure, s.failure)
+			switch q.Code {
+			case "acl_write_dac_denied":
+				s.failure = accessError(q.Denials, s.failure)
+			case "wfp_loopback_mismatch":
+				s.failure = loopbackError(s.failure)
 			}
 		}
 	}

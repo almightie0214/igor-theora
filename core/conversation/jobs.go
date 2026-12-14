@@ -54,7 +54,7 @@ func (x *executor) watchJobs(w *sandbox.Worker) {
 	w.OnFinish(func(id uint64, end sandbox.Result) {
 		x.endJobs(w, id, end)
 		if end.Stopped != "" && end.Note != "" {
-			x.l.sandboxNotice(end.Note, "")
+			x.l.sandboxNotice(end.Note)
 		}
 	})
 	w.OnOutput(func(id uint64, data []byte) {

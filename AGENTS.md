@@ -11,7 +11,7 @@
 
 ## 설치
 
-샌드박스는 Theora용 srt 포크를 쓴다. `npm install -g https://github.com/almightie0214/sandbox-runtime/releases/download/v0.0.83-theora.2/almightie0214-sandbox-runtime-0.0.83-theora.2.tgz`로 설치한다. Windows에서는 설치 뒤 `theora-srt windows-install --allow-loopback`을 한 번 실행한다(관리자 승인 필요). Linux에서는 bubblewrap 0.5.0 이상과 socat이 필요하다.
+샌드박스는 Theora용 srt 포크를 쓴다. [배포 파일](https://github.com/almightie0214/sandbox-runtime/releases/download/v0.0.83-theora.3/almightie0214-sandbox-runtime-0.0.83-theora.3.tgz)을 먼저 내려받고 그 폴더에서 `npm install -g ./almightie0214-sandbox-runtime-0.0.83-theora.3.tgz`를 실행한다. Windows에서는 설치 뒤 `theora-srt windows-install --allow-loopback`을 한 번 실행한다(관리자 승인 필요). Linux에서는 bubblewrap 0.5.0 이상과 socat이 필요하다.
 
 ## 검사
 

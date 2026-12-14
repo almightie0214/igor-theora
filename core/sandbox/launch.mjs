@@ -51,14 +51,17 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
     child?.kill(signal);
   });
 }
-try {
+async function prepare() {
   try {
     await SandboxManager.initialize(config, network);
+    return await SandboxManager.wrapWithSandboxArgv(command);
   } catch (error) {
-    process.stderr.write(prefix + JSON.stringify({failure: error.message, code: error.code}) + '\n');
+    process.stderr.write(prefix + JSON.stringify({failure: error.message, code: error.code, denials: error.denials}) + '\n');
     throw error;
   }
-  const { argv, env } = await SandboxManager.wrapWithSandboxArgv(command);
+}
+try {
+  const { argv, env } = await prepare();
   if (interrupted) throw new Error(interrupted);
   child = spawn(argv[0], argv.slice(1), { shell: false, stdio: [windows ? 'ignore' : 3, 1, 2], env });
   const [code] = await once(child, 'exit');

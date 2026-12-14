@@ -14,6 +14,7 @@ import (
 type GrantRequest struct {
 	Ticket string `json:"ticket"`
 	Path   string `json:"path"`
+	Tree   bool   `json:"tree"`
 }
 
 type grantEntry struct {
@@ -51,7 +52,7 @@ func deniedPaths(err error, paths map[string]*sandbox.AccessDenied) {
 	}
 }
 
-func (a *accessRequests) update(source string, err error, cleanup bool) string {
+func (a *accessRequests) update(source string, err error, cleanup bool) []string {
 	paths := map[string]*sandbox.AccessDenied{}
 	deniedPaths(err, paths)
 	a.mu.Lock()
@@ -67,36 +68,41 @@ func (a *accessRequests) update(source string, err error, cleanup bool) string {
 			a.cleanup[source] = err
 		}
 	}
-	var first string
+	var tickets []string
 	for ticket, item := range a.tickets {
 		if item.source != source {
 			continue
 		}
 		key := fileio.NormalizedPath(item.denied.Path())
-		if _, ok := paths[key]; !ok {
+		if d := paths[key]; d == nil || d.Tree() != item.denied.Tree() {
 			delete(a.tickets, ticket)
 			continue
 		}
 		delete(paths, key)
-		first = ticket
+		tickets = append(tickets, ticket)
 	}
 	for _, path := range slices.Sorted(maps.Keys(paths)) {
 		ticket := rand.Text()
 		a.tickets[ticket] = &grantEntry{denied: paths[path], source: source}
-		if first == "" {
-			first = ticket
-		}
+		tickets = append(tickets, ticket)
 	}
-	return first
+	return tickets
 }
 
-func (a *accessRequests) active(ticket string) bool {
-	if ticket == "" {
-		return false
-	}
+func (item *grantEntry) request(ticket string) GrantRequest {
+	return GrantRequest{ticket, item.denied.Path(), item.denied.Tree()}
+}
+
+func (a *accessRequests) active(tickets []string) []GrantRequest {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.tickets[ticket] != nil
+	var grants []GrantRequest
+	for _, ticket := range tickets {
+		if item := a.tickets[ticket]; item != nil {
+			grants = append(grants, item.request(ticket))
+		}
+	}
+	return grants
 }
 
 func (e *Engine) CleanupStatus() (error, []GrantRequest) {
@@ -112,7 +118,7 @@ func (e *Engine) CleanupStatus() (error, []GrantRequest) {
 		item := a.tickets[ticket]
 		if a.cleanup[item.source] != nil {
 			path := item.denied.Path()
-			byPath[fileio.NormalizedPath(path)] = GrantRequest{ticket, path}
+			byPath[fileio.NormalizedPath(path)] = item.request(ticket)
 		}
 	}
 	var grants []GrantRequest
@@ -138,7 +144,7 @@ func (e *Engine) GrantAccess(ticket string) error {
 	item.busy = false
 	if err == nil {
 		for key, other := range a.tickets {
-			if sameDirectory(item.denied.Path(), other.denied.Path()) {
+			if (item.denied.Tree() || !other.denied.Tree()) && sameDirectory(item.denied.Path(), other.denied.Path()) {
 				delete(a.tickets, key)
 			}
 		}
@@ -152,17 +158,18 @@ func (e *Engine) GrantAccess(ticket string) error {
 	return err
 }
 
-func (a *accessRequests) cleanupTicket(err error) string {
-	d, ok := errors.AsType[*sandbox.AccessDenied](err)
-	if !ok {
-		return ""
-	}
+func (a *accessRequests) cleanupTickets(err error) []string {
+	paths := map[string]*sandbox.AccessDenied{}
+	deniedPaths(err, paths)
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	var tickets []string
 	for ticket, item := range a.tickets {
-		if a.cleanup[item.source] != nil && sameDirectory(d.Path(), item.denied.Path()) {
-			return ticket
+		key := fileio.NormalizedPath(item.denied.Path())
+		if d := paths[key]; d != nil && a.cleanup[item.source] != nil && d.Tree() == item.denied.Tree() {
+			tickets = append(tickets, ticket)
+			delete(paths, key)
 		}
 	}
-	return ""
+	return tickets
 }
