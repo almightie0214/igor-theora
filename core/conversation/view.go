@@ -126,6 +126,7 @@ func (e *Engine) snapshot(c *store.Conversation) (*Pending, string) {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	c.SandboxPending = l.pending == nil && l.exec != nil && l.exec.starting != nil
 	return l.pending, l.stream.String()
 }
 

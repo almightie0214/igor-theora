@@ -15,11 +15,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/judge"
-	"github.com/almightie0214/igor-theora/core/snapshot"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -42,6 +40,7 @@ type consoleAPI struct {
 	retaining              map[string]*itemLock
 	archivePolicyMu        sync.Mutex
 	retentionErr           error
+	previousCleanup        error
 	rolesMu                sync.Mutex
 	wg                     sync.WaitGroup
 	catalogMu              sync.Mutex
@@ -84,33 +83,42 @@ func console(ctx context.Context, home, profile string, args []string, client *h
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	// The console lock is held, so no session of this home runs yet.
-	swept := errors.Join(fileio.SweepHomeWrites(home), fileio.RemoveAll(filepath.Join(home, mcpTestDir)), fileio.RemoveAll(filepath.Join(home, skillInstallDir)), config.SweepSecrets(ctx, profile), snapshot.Sweep(ctx, filepath.Join(home, "projects")))
+	guard, err := startWatcher(exe)
+	if err != nil {
+		return fmt.Errorf("정리 프로세스 시작 실패: %w", err)
+	}
+	defer guard.stop()
 	serving := make(chan struct{})
-	api, token, closeAPI, err := consoleHandler(ctx, db, home, profile, actual, exe, client, swept, serving)
+	api, token, closeAPI, err := consoleHandler(ctx, db, home, profile, actual, exe, client, serving)
 	if err != nil {
 		return err
 	}
-	defer closeAPI()
-	server := http.Server{Handler: noFrameNavigation(api.authorize(token, api.routes())), ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { close(serving); return ctx }}
+	server := http.Server{Handler: noFrameNavigation(api.authorize(token, api.routes())), ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
 	var wg sync.WaitGroup
 	wg.Go(func() { <-ctx.Done(); server.Close() })
+	wg.Go(func() { err = server.Serve(listener); cancel() })
 	fmt.Fprintf(stderr, "console: http://%s/login?token=%s\nTailscale serve 주소 뒤에 /login?token=%s을 붙여 여세요\n콘솔 토큰이 곧 이 PC 셸 권한입니다(패널 터미널)\n", actual, token, token)
-	// A failed cleanup does not stop the console, so it follows the start line.
-	if swept, _ := api.conversations.CleanupStatus(); swept != nil {
-		fmt.Fprintln(stderr, "지난 세션 정리 실패:", swept)
-	}
-	err = server.Serve(listener)
-	cancel()
+	fmt.Fprintln(stderr, "지난 세션의 샌드박스 정리 중")
+	close(serving)
+	var startupErr error
+	wg.Go(func() {
+		if startupErr = api.startCleanup(ctx, guard, stderr); startupErr != nil {
+			cancel()
+		}
+	})
 	wg.Wait()
-	if errors.Is(err, http.ErrServerClosed) {
-		return nil
+	closeAPI()
+	if failure, _ := api.conversations.CleanupStatus(); failure == nil && !api.conversations.Cleaning() {
+		guard.clean = true
 	}
-	return err
+	if errors.Is(err, http.ErrServerClosed) {
+		return startupErr
+	}
+	return errors.Join(err, startupErr)
 }
 
 // consoleHandler binds the API to one home, user profile and listener. Close it before its store.
-func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, executable string, client *http.Client, swept error, serving <-chan struct{}) (*consoleAPI, string, func(), error) {
+func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, executable string, client *http.Client, serving <-chan struct{}) (*consoleAPI, string, func(), error) {
 	token, err := consoleToken(home)
 	if err != nil {
 		return nil, "", nil, err
@@ -130,7 +138,6 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 		cancel()
 		return nil, "", nil, err
 	}
-	api.conversations.Sweep(ctx, swept)
 	api.retaining = make(map[string]*itemLock)
 	api.catalogJobs = make(map[string]*catalogJob)
 	api.mcpTests, api.mcpLogging, api.mcpStates = map[string]mcpTest{}, map[string]*mcpLoginWait{}, map[string]*mcpLoginWait{}
@@ -159,7 +166,7 @@ func listenConsole(path, addr string) (net.Listener, func() error, error) {
 		return nil, nil, err
 	}
 	defer f.Close()
-	if err := lockConsoleStartup(f); err != nil {
+	if err := lockBarrier(f); err != nil {
 		return nil, nil, err
 	}
 	// Closing f releases the publication lock after the address is written.

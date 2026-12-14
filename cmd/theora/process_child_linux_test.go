@@ -14,7 +14,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func runPID(t *testing.T, parent int) int {
+func childPID(t *testing.T, parent int, exe string, skip int) int {
 	t.Helper()
 	lists, err := filepath.Glob(fmt.Sprintf("/proc/%d/task/*/children", parent))
 	if err != nil {
@@ -29,14 +29,14 @@ func runPID(t *testing.T, parent int) int {
 			t.Fatal(err)
 		}
 		for child := range strings.FieldsSeq(string(children)) {
-			exe, err := os.Readlink("/proc/" + child + "/exe")
+			path, err := os.Readlink("/proc/" + child + "/exe")
 			if errors.Is(err, os.ErrNotExist) {
 				continue
 			}
 			if err != nil {
 				t.Fatal(err)
 			}
-			if exe == binaryPath("model-theora") {
+			if path == exe && child != strconv.Itoa(skip) {
 				pid, err := strconv.Atoi(child)
 				if err != nil {
 					t.Fatal(err)
@@ -52,6 +52,10 @@ func runPID(t *testing.T, parent int) int {
 // test panics. The signal follows the creating thread; test goroutines never lock theirs.
 // The console's workers end on their closed input, and detached runs on their unreachable model.
 func endWithTest(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL} }
+
+func privateConsole(cmd *exec.Cmd) { cmd.SysProcAttr.Setsid = true }
+
+func closeConsoleWindow(_ *testing.T, pid int) error { return unix.Kill(pid, unix.SIGHUP) }
 
 func enableTerminalInterrupt() {}
 

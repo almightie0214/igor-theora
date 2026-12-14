@@ -30,11 +30,12 @@ import (
 var contract string
 
 type Options struct {
-	Home, Worker string
-	Profile      string // the user profile: its secrets stay out of reach, ~ in paths names it
-	Store        *store.Store
-	Delta        func(id string, d codex.StreamEvent)
-	JobsChanged  func(id string) // a background command of the conversation started or ended
+	Home, Worker   string
+	Profile        string // the user profile: its secrets stay out of reach, ~ in paths names it
+	Store          *store.Store
+	Delta          func(id string, d codex.StreamEvent)
+	SandboxChanged func(id string)
+	JobsChanged    func(id string) // a background command of the conversation started or ended
 	// TerminalsChanged tells that a shell tab of the conversation opened or ended.
 	TerminalsChanged func(id string)
 	CleanupChanged   func()
@@ -60,6 +61,7 @@ type Engine struct {
 	rules                   *permission.Rules
 	projects                sync.Mutex
 	heads                   map[string]string
+	foldersReady, swept     chan struct{}
 	boxMu                   sync.Mutex
 	boxes                   map[string]int      // open conversation sandboxes per write or create root
 	marks                   map[string][]string // Git placeholders kept while a repository has sandboxes
@@ -155,9 +157,6 @@ func (l *live) beginTurn(s *session.Session) error {
 }
 
 func New(ctx context.Context, options Options) (*Engine, error) {
-	if err := options.Store.ResetConversationStatus(); err != nil {
-		return nil, err
-	}
 	seconds, err := options.Store.SandboxIdleSeconds()
 	if err != nil {
 		return nil, err
@@ -165,6 +164,7 @@ func New(ctx context.Context, options Options) (*Engine, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	e := &Engine{Options: options, ctx: ctx, cancel: cancel, active: make(map[string]*live), heads: make(map[string]string), boxes: make(map[string]int), marks: make(map[string][]string),
 		terms: terminals{tabs: map[string][]*TerminalTab{}, last: map[string]int{}, run: rand.Text()}}
+	e.foldersReady, e.swept = make(chan struct{}), make(chan struct{})
 	e.pendingCleanup = make(map[string]error)
 	e.activeRecords = make(map[string]*shellBox)
 	e.retained = make(map[string]*repoGrants)
@@ -189,7 +189,6 @@ func (e *Engine) Close() {
 		}
 	}
 	e.boxMu.Unlock()
-	e.access.clear()
 }
 
 // Create starts a conversation in mode, or inherits the last conversation's mode.
@@ -372,6 +371,9 @@ func (l *live) run(ctx context.Context, branch string) error {
 	}
 	settings, err := config.ReadSettings(l.Home, sandbox.DefaultStall)
 	if err != nil {
+		return err
+	}
+	if err := l.WaitForFolders(ctx); err != nil {
 		return err
 	}
 	defer l.reserveFolders()()

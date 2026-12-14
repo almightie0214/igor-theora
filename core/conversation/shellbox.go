@@ -100,6 +100,13 @@ func (x *executor) release(b *shellBox) {
 	x.l.mu.Unlock()
 }
 
+func (x *executor) setStarting(cancel context.CancelFunc) {
+	x.l.mu.Lock()
+	x.starting = cancel
+	x.l.mu.Unlock()
+	x.l.SandboxChanged(x.l.c.ID)
+}
+
 // Do not let the session context close a running worker outside boxMu.
 // Cancellation during startup still interrupts the launch itself.
 func (x *executor) launch(ctx context.Context, p shellPlan, scope writeScope, policy sandbox.Policy) (*shellBox, error) {
@@ -107,17 +114,13 @@ func (x *executor) launch(ctx context.Context, p shellPlan, scope writeScope, po
 		return nil, x.startFailed(err)
 	}
 	life, cancel := context.WithCancel(context.WithoutCancel(x.life))
-	x.l.mu.Lock()
-	x.starting = cancel
-	x.l.mu.Unlock()
+	x.setStarting(cancel)
 	stop := context.AfterFunc(ctx, cancel)
 	end := context.AfterFunc(x.life, cancel)
 	next, err := x.openBox(life, scope, policy)
 	stop()
 	end()
-	x.l.mu.Lock()
-	x.starting = nil
-	x.l.mu.Unlock()
+	x.setStarting(nil)
 	canceled := ctx.Err() != nil || x.life.Err() != nil || life.Err() != nil
 	if err != nil {
 		cancel()

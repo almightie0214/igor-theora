@@ -68,8 +68,12 @@ func createJobProcess(cmd *exec.Cmd, job windows.Handle, handles *[3]windows.Han
 	}
 	si := windows.StartupInfoEx{}
 	si.Cb = uint32(unsafe.Sizeof(si))
+	flags := uint32(windows.EXTENDED_STARTUPINFO_PRESENT | windows.CREATE_UNICODE_ENVIRONMENT)
 	inherit := console == 0
 	if inherit {
+		// Only the harness should receive the window close. It shuts down
+		// pipe-based workers in order, and their jobs cover a forced exit.
+		flags |= windows.CREATE_NO_WINDOW
 		if err := attrs.Update(windows.PROC_THREAD_ATTRIBUTE_HANDLE_LIST, unsafe.Pointer(&handles[0]), unsafe.Sizeof(*handles)); err != nil {
 			return info, err
 		}
@@ -119,6 +123,6 @@ func createJobProcess(cmd *exec.Cmd, job windows.Handle, handles *[3]windows.Han
 		return strings.Compare(strings.ToUpper(a), strings.ToUpper(b))
 	})
 	block := utf16.Encode([]rune(strings.Join(env, "\x00") + "\x00\x00"))
-	err = windows.CreateProcess(exe, line, nil, nil, inherit, windows.EXTENDED_STARTUPINFO_PRESENT|windows.CREATE_UNICODE_ENVIRONMENT, &block[0], dir, &si.StartupInfo, &info)
+	err = windows.CreateProcess(exe, line, nil, nil, inherit, flags, &block[0], dir, &si.StartupInfo, &info)
 	return info, err
 }

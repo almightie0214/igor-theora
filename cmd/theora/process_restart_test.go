@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -33,16 +34,114 @@ func TestSRTProcessConsoleCleanup(t *testing.T) {
 		left := filepath.Join(dirs[0], "export", "leftover.txt")
 		testdir.Write(t, left, "interrupted cleanup")
 		c := startConsole(t, j.home, j.profile, "")
+		c.waitCleanup()
 		c.get("/api/tasks/"+j.id, new(map[string]any))
 		if _, err := os.Stat(left); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("finished Task export after restart: %v", err)
 		}
 	})
+	t.Run("startup during cleanup", processCleanupOverlap)
+	t.Run("shell during cleanup", processShellDuringCleanup)
 	t.Run("previous session", func(t *testing.T) { t.Parallel(); processRestartSession(t, false) })
-	t.Run("ended console", func(t *testing.T) { t.Parallel(); processEndedSession(t) })
+	t.Run("ended console", func(t *testing.T) { t.Parallel(); processEndedSession(t, false) })
+	t.Run("window close", func(t *testing.T) { processEndedSession(t, true) })
 	if runtime.GOOS == "windows" {
 		t.Run("locked file", func(t *testing.T) { t.Parallel(); processRestartSession(t, true) })
 	}
+}
+
+// Hold a real snapshot writer's lock until the next console has served requests.
+func blockSweep(t *testing.T, home string) (string, func()) {
+	t.Helper()
+	project := filepath.Join(home, "projects", "other")
+	release := holdTaskLock(t, filepath.Join(project, "objects.lock"))
+	left := filepath.Join(project, ".snapshot-interrupted", "index")
+	testdir.Write(t, left, "unpublished")
+	return left, release
+}
+
+func processCleanupOverlap(t *testing.T) {
+	testdir.SRT(t)
+	home, profile := configuredHome(t)
+	repo := projectRepo(t)
+	old, _, box, worker := processSessionFolders(t, home, profile, repo, nil)
+	left, release := blockSweep(t, home)
+	defer release()
+	old.kill()
+	// The cleanup process is still alive, but has no copy of the listener.
+	port, err := net.Listen("tcp", strings.TrimPrefix(old.base, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer port.Close()
+	next := startConsole(t, home, profile, "")
+	var status struct {
+		Cleaning bool
+		Error    string `json:"cleanup_error"`
+	}
+	next.get("/api/health", &status)
+	if !status.Cleaning {
+		t.Fatal("new console skipped cleanup")
+	}
+	if _, err := os.Stat(left); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	old.stop()
+	next.waitCleanup()
+	next.get("/api/health", &status)
+	if status.Error != "" {
+		t.Fatal(status.Error)
+	}
+	checkKilledConsole(t, home, repo, worker, box)
+	if _, err := os.Stat(left); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("snapshot left after cleanup", err)
+	}
+}
+
+func processShellDuringCleanup(t *testing.T) {
+	testdir.SRT(t)
+	home, profile := configuredHome(t)
+	repo := projectRepo(t)
+	left, release := blockSweep(t, home)
+	defer release()
+	provider := make(chatProvider)
+	c := startConsole(t, home, profile, testdir.ModelServer(t, provider.chatServe))
+	events := c.events(t.Context(), "")
+	var status struct{ Cleaning bool }
+	c.get("/api/health", &status)
+	if !status.Cleaning {
+		t.Fatal("missing cleanup at published address")
+	}
+	path := c.createConversationWithMode(repo, "Save the result.", "auto")
+	command := testdir.Call("shell", "command", "echo ready > ready.txt")
+	receive(t, provider, events, "shell request").reply <- testdir.Reply(command)
+	waitConsole(t, events, "sandbox pending", func() bool { return c.view(path).SandboxPending })
+	var rows []conversation.ListEntry
+	c.get("/api/conversations", &rows)
+	if len(rows) != 1 || !rows[0].SandboxPending || rows[0].Status != "working" {
+		t.Fatal(rows)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "ready.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("early command", err)
+	}
+	release()
+	for status.Cleaning {
+		if receive(t, events, nil, "cleanup completion").Kind == "settings" {
+			c.get("/api/health", &status)
+		}
+	}
+	result := receive(t, provider, events, "shell output")
+	if out := testdir.ToolOutput(result.input, command.CallID); !strings.Contains(out, "exit_code=0") {
+		t.Fatal(out)
+	}
+	if _, err := os.Stat(left); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("stale snapshot", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(repo, "ready.txt")); err != nil || strings.TrimSpace(string(data)) != "ready" || c.view(path).SandboxPending {
+		t.Fatal(string(data), err)
+	}
+	result.reply <- testdir.Text("Ready.")
 }
 
 func processRestartSession(t *testing.T, locked bool) {
@@ -68,8 +167,13 @@ func processRestartSession(t *testing.T, locked bool) {
 		})
 	}
 	c.stop()
+	if !locked {
+		checkKilledConsole(t, home, repo, worker, box)
+	}
 	temp := filepath.Join(home, "config", ".fileio-"+strconv.Itoa(c.pid)+"-12345")
 	testdir.Write(t, temp, "unfinished settings")
+	reportTemp := filepath.Join(home, "data", filepath.Base(temp))
+	testdir.Write(t, reportTemp, "unfinished cleanup diagnostic")
 	liveTemp := filepath.Join(home, "config", ".fileio-"+strconv.Itoa(os.Getpid())+"-12345")
 	testdir.Write(t, liveTemp, "settings in progress")
 	work := filepath.Join(home, "theora-work", "interrupted")
@@ -87,13 +191,14 @@ func processRestartSession(t *testing.T, locked bool) {
 	}
 	lines := make(chan string)
 	restarted := launchConsole(t, home, profile, "", lines)
+	restarted.waitCleanup()
 	restarted.get("/api/tasks", new([]any))
 	for _, kept := range []string{liveTemp, filepath.Join(logins, "kept.json"), filepath.Join(logins, "broken.json")} {
 		if _, err := os.Stat(kept); err != nil {
 			t.Errorf("lost after restart: %v", err)
 		}
 	}
-	for _, dir := range append([]string{worker, box, work, temp, filepath.Join(logins, "moved.json")}, secretTemps...) {
+	for _, dir := range append([]string{worker, box, work, temp, reportTemp, filepath.Join(logins, "moved.json")}, secretTemps...) {
 		if locked && dir == box {
 			continue
 		}
@@ -103,30 +208,55 @@ func processRestartSession(t *testing.T, locked bool) {
 	}
 	// testdir checks persistent grants after the consoles exit, before removing the project.
 	if locked {
-		var health struct {
-			CleanupError string `json:"cleanup_error"`
-		}
-		restarted.get("/api/health", &health)
-		if !strings.Contains(health.CleanupError, filepath.Base(marker)) {
-			t.Errorf("missing locked path in console health: %s", health.CleanupError)
-		}
+		checkLockedCleanup(t, restarted, lines, marker)
+	}
+}
+
+func checkLockedCleanup(t *testing.T, restarted *testConsole, lines <-chan string, marker string) {
+	t.Helper()
+	var health struct {
+		CleanupError string `json:"cleanup_error"`
+	}
+	restarted.get("/api/health", &health)
+	if !strings.Contains(health.CleanupError, filepath.Base(marker)) {
+		t.Errorf("missing locked path in console health: %s", health.CleanupError)
+	}
+	for _, phase := range []string{"이전 콘솔 종료 후 정리 실패", "지난 세션 정리 실패"} {
 		for {
 			line := receive(t, lines, nil, "locked file diagnostic")
-			if strings.Contains(line, filepath.Base(marker)) && strings.Contains(line, "정리") {
+			if strings.Contains(line, filepath.Base(marker)) && strings.Contains(line, phase) {
 				break
 			}
 		}
 	}
 }
 
-func processEndedSession(t *testing.T) {
+func checkKilledConsole(t *testing.T, home, repo, worker, box string) {
+	t.Helper()
+	for _, dir := range []string{worker, box} {
+		if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("after kill: %s: %v", dir, err)
+		}
+	}
+	records, err := os.ReadDir(filepath.Join(home, "data", "sandbox-records"))
+	if err != nil || len(records) != 0 {
+		t.Fatalf("after kill: %v: %v", records, err)
+	}
+	testdir.CheckGrants(t, []string{repo, home})
+}
+
+func processEndedSession(t *testing.T, window bool) {
 	home, profile := testdir.Home(t)
 	repo := projectRepo(t)
 	testdir.SRT(t)
 	configureModel(t, home, profile)
 	lines := make(chan string, 32)
 	c, path, box, worker := processSessionFolders(t, home, profile, repo, lines)
-	c.quit()
+	if window {
+		c.closeWindow()
+	} else {
+		c.quit()
+	}
 	var progress bool
 	for line := range lines {
 		if strings.Contains(line, "저장소 쓰기 권한 회수 중") && strings.Contains(strings.ToLower(line), strings.ToLower(repo)) {

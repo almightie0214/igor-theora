@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"unsafe"
 
@@ -15,7 +16,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func runPID(t *testing.T, parent int) int {
+func childPID(t *testing.T, parent int, exe string, skip int) int {
 	t.Helper()
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
@@ -29,7 +30,7 @@ func runPID(t *testing.T, parent int) int {
 	var item windows.ProcessEntry32
 	item.Size = uint32(unsafe.Sizeof(item))
 	for err = windows.Process32First(snap, &item); err == nil; err = windows.Process32Next(snap, &item) {
-		if int(item.ParentProcessID) == parent && windows.UTF16ToString(item.ExeFile[:]) == filepath.Base(binaryPath("model-theora")) {
+		if int(item.ParentProcessID) == parent && int(item.ProcessID) != skip && windows.UTF16ToString(item.ExeFile[:]) == filepath.Base(exe) {
 			return int(item.ProcessID)
 		}
 	}
@@ -42,6 +43,31 @@ func runPID(t *testing.T, parent int) int {
 // A detached test runner may have inherited an ignored Ctrl-C from its launcher.
 func enableTerminalInterrupt() {
 	windows.NewLazySystemDLL("kernel32.dll").NewProc("SetConsoleCtrlHandler").Call(0, 0)
+}
+
+// Use a private hidden console so a window close never targets the test runner.
+func privateConsole(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_CONSOLE, HideWindow: true}
+}
+
+func closeConsoleWindow(t *testing.T, pid int) error {
+	const send = `
+$ErrorActionPreference = "Stop"
+Add-Type -Name Terminal -Namespace Test -MemberDefinition '
+[DllImport("kernel32.dll")] public static extern bool FreeConsole();
+[DllImport("kernel32.dll")] public static extern bool AttachConsole(uint pid);
+[DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow();
+[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);'
+[Test.Terminal]::FreeConsole() | Out-Null
+if (![Test.Terminal]::AttachConsole(%d)) { exit 1 }
+$window = [Test.Terminal]::GetConsoleWindow()
+[Test.Terminal]::FreeConsole() | Out-Null
+if (!$window -or ![Test.Terminal]::PostMessage($window, 0x0010, 0, 0)) { exit 1 }`
+	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", fmt.Sprintf(send, pid))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("close console: %w: %s", err, out)
+	}
+	return nil
 }
 
 // Send Ctrl-C only to the detached harness's private console.

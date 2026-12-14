@@ -311,6 +311,9 @@ func (a *consoleAPI) probeMCP(r *http.Request, name string, s config.MCPServer) 
 	if s.URL != "" {
 		return session.ProbeMCP(r.Context(), name, s, nil, settings.Stall), nil
 	}
+	if err := a.conversations.WaitForFolders(r.Context()); err != nil {
+		return session.MCPProbe{}, err
+	}
 	state := filepath.Join(a.home, mcpTestDir, rand.Text())
 	worker, err := sandbox.StartHost(r.Context(), filepath.Join(filepath.Dir(a.executable), workerName), a.home, state, settings.Stall)
 	if err != nil {

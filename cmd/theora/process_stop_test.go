@@ -48,7 +48,7 @@ func TestSRTProcessConsoleStop(t *testing.T) {
 		{By: "conversation", Where: "대화 도우미", Why: why},
 	} {
 		t.Log(want.Where)
-		attach := watchRun(t, c.pid)
+		attach := watchRun(t, c)
 		c.call("POST", path+"/run", nil, 200)
 		receive(t, started, events, "running Task's provider request")
 		exited := attach()
@@ -65,7 +65,7 @@ func TestSRTProcessConsoleStop(t *testing.T) {
 		case "콘솔 멈춤 단추":
 			c.call("POST", path+"/stop", nil, 200)
 		case "theora run 터미널 Ctrl-C":
-			pid := runPID(t, c.pid)
+			pid := c.runPID()
 			if pid == 0 {
 				t.Fatal("no terminal process")
 			}

@@ -14,7 +14,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// Sweep runs with the console lock. Detached Task processes can still own workspaces.
+// Sweep runs with the cleanup lock. Detached Task processes can still own workspaces.
 func Sweep(home string, db *store.Store) (*StaleWorkspaces, error) {
 	parent := filepath.Join(home, "theora-work")
 	// List before reading ownership. Every live workspace has a registered owner
@@ -46,15 +46,20 @@ func Sweep(home string, db *store.Store) (*StaleWorkspaces, error) {
 	if len(stale) == 0 {
 		return nil, err
 	}
-	return &StaleWorkspaces{dirs: stale, grants: stale}, err
+	return &StaleWorkspaces{dirs: stale}, err
 }
 
 // Only retry the abandoned workspace names captured under the startup lock.
 // A new sweep could remove files of Tasks or conversations opened since then.
-type StaleWorkspaces struct{ dirs, grants []string }
+type StaleWorkspaces struct{ dirs []string }
 
 func (w *StaleWorkspaces) Remove(ctx context.Context, stall time.Duration) error {
 	var err error
+	// The directory is the next process's only record of an abandoned
+	// workspace. Keep it until its persistent grants have been revoked.
+	if err := sandbox.ForgetUnder(ctx, stall, w.dirs...); err != nil {
+		return err
+	}
 	var remaining []string
 	for _, dir := range w.dirs {
 		if failure := fileio.RemoveAll(dir); failure != nil {
@@ -63,13 +68,6 @@ func (w *StaleWorkspaces) Remove(ctx context.Context, stall time.Duration) error
 		}
 	}
 	w.dirs = remaining
-	if len(w.grants) > 0 {
-		failure := sandbox.ForgetUnder(ctx, stall, w.grants...)
-		if failure == nil {
-			w.grants = nil
-		}
-		err = errors.Join(err, failure)
-	}
 	return err
 }
 

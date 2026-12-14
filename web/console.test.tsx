@@ -1622,6 +1622,31 @@ it('폴더 권한 알림에서 승인과 처리 중 상태를 보이고 하위 �
   })
 })
 
+it('머리줄에서 정리 중 표시가 사라져도 샌드박스가 열릴 때까지 대화와 옆 막대에 준비 중을 보인다', async () => {
+  reply('/api/health', {cleaning:true})
+  await open(conversation({status:'working'}))
+  await element('.head [role=status]', '샌드박스 정리 중')
+  await element('.head .dot.run.pulse')
+  await element('.working', '작업 중')
+  conversation({status:'working', sandbox_pending:true})
+  sendEvent('sandbox',{conversation:'spring'})
+  await element('.working','샌드박스 준비 중')
+  await element('.srow.cur .r','샌드박스 준비 중')
+  expect(document.querySelector('[aria-label="대화 보관"]')).toBeNull()
+  await button('응답 멈춤')
+  setWidth(360)
+  await element('.ptop [role=status]', '샌드박스 정리 중')
+  reply('/api/health', {cleaning:false})
+  sendEvent('settings',{})
+  await vi.waitFor(() => expect(document.body.textContent).not.toContain('샌드박스 정리 중'))
+  await element('.working','샌드박스 준비 중')
+  conversation({status:'working'})
+  sendEvent('sandbox',{conversation:'spring'})
+  await element('.working','작업 중')
+  await element('.srow.cur .r','답하는 중')
+  expect(document.body.textContent).not.toContain('샌드박스 준비 중')
+})
+
 it('시작 정리에서 실패한 폴더마다 승인 단추를 보이고 처리한 요청은 다시 표시하지 않는다', async () => {
   const first = {path:'/projects/first', ticket:'one', tree:false}
   const second = {path:'/projects/second', ticket:'two', tree:true}

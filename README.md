@@ -69,3 +69,7 @@ go test -count=1 -timeout=0 ./...
 ```text
 theora console [--addr IP:PORT] | task add <file> [T-번호] | run <task-id> | status [task-id] | tell <task-id> <내용…> | login <provider> | models [provider]
 ```
+
+`theora console`이 출력한 주소는 지난 세션을 정리하는 동안에도 열 수 있다. 머리줄에 ‘샌드박스 정리 중’이 보이는 동안 새 샌드박스가 필요한 명령은 기다린다.
+
+콘솔은 Ctrl-C로 끝내거나 창을 닫는다. 강제로 끝나면 별도로 실행 중인 정리 프로세스가 남은 샌드박스의 쓰기 권한을 거두고 폴더를 지운다. 운영체제 종료나 전원 차단으로 정리가 끊기면 다음 시작 때 이어서 처리한다. Windows에서 실행 파일을 교체할 때는 같은 파일을 쓰는 정리 프로세스(`theora.exe watch-console`)와 실행 중인 Task도 끝날 때까지 기다린다.

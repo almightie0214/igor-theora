@@ -25,6 +25,10 @@ func detach(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_CONSOLE, HideWindow: true}
 }
 
+func detachCleanup(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_BREAKAWAY_FROM_JOB | windows.CREATE_NO_WINDOW}
+}
+
 func hideInput(stdin *os.File) (func(), error) {
 	h := windows.Handle(stdin.Fd())
 	var mode uint32
@@ -37,7 +41,7 @@ func hideInput(stdin *os.File) (func(), error) {
 	return func() { windows.SetConsoleMode(h, mode) }, nil
 }
 
-func lockConsoleStartup(f *os.File) error {
+func lockBarrier(f *os.File) error {
 	region := windows.Overlapped{Offset: 512}
 	return windows.LockFileEx(windows.Handle(f.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &region)
 }

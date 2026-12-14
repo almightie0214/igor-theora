@@ -31,6 +31,9 @@ func (e *Engine) records() string { return filepath.Join(e.Home, "data", "sandbo
 
 func (x *executor) openBox(life context.Context, scope writeScope, policy sandbox.Policy) (result *shellBox, err error) {
 	l := x.l
+	if err := l.waitForSweep(life); err != nil {
+		return nil, err
+	}
 	l.boxMu.Lock()
 	defer l.boxMu.Unlock()
 	l.retryCleanup(life, x.stall)

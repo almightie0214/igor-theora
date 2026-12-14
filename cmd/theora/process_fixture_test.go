@@ -43,7 +43,7 @@ func TestMain(m *testing.M) {
 	case "model-theora":
 		enableTerminalInterrupt()
 		ctx, stop := context.WithCancel(context.Background())
-		if os.Getenv("THEORA_TEST_CONSOLE_STDIN") == "1" {
+		if len(os.Args) > 1 && os.Args[1] == "console" && os.Getenv("THEORA_TEST_CONSOLE_STDIN") == "1" {
 			go func() {
 				var b [1]byte
 				if _, err := os.Stdin.Read(b[:]); err == nil {
@@ -167,12 +167,12 @@ func addTaskCLI(t *testing.T, home, profile, path string) string {
 }
 
 type testConsole struct {
-	t           *testing.T
-	base, login string
-	client      *http.Client
-	pid         int
+	t             *testing.T
+	base, login   string
+	client        *http.Client
+	pid, guardPID int
 	// quit ends a console started with a model as a person does; stop and kill end it at once.
-	stop, kill, quit func()
+	stop, kill, quit, closeWindow func()
 }
 
 // startConsole opens a real loopback console, authenticates with its printed URL, and reaps the process at cleanup.
@@ -184,6 +184,7 @@ func startConsole(t *testing.T, home, profile, model string) *testConsole {
 func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<- string) *testConsole {
 	t.Helper()
 	cmd := childCLI(t, home, profile, model, "console", "--addr", "127.0.0.1:0")
+	privateConsole(cmd)
 	cmd.Cancel = nil
 	var shutdown io.WriteCloser
 	if model != "" {
@@ -228,8 +229,24 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 		t.Fatalf("console startup: %s", line)
 	}
 	// No conversation or Task can start before the fixture sends its first request.
+	guard := childPID(t, cmd.Process.Pid, cmd.Path, 0)
+	if guard == 0 {
+		t.Fatal("no detached console cleanup process")
+	}
+	proc, err := os.FindProcess(guard)
+	if err != nil {
+		t.Fatal(err)
+	}
 	waitChildren := trackConsole(t, cmd.Process)
-	stop := sync.OnceFunc(func() { kill(); waitChildren() })
+	stop := sync.OnceFunc(func() {
+		kill()
+		waitChildren()
+		var waitErr error
+		err := proc.WithHandle(func(h uintptr) { waitErr = waitHandle(h) })
+		if err := errors.Join(err, waitErr, proc.Release()); err != nil {
+			t.Error(err)
+		}
+	})
 	quit := sync.OnceFunc(func() {
 		if shutdown != nil {
 			if _, err := shutdown.Write([]byte{1}); err == nil {
@@ -245,7 +262,16 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &testConsole{t: t, base: base, login: login, client: &http.Client{Jar: jar}, stop: stop, kill: kill, quit: quit, pid: cmd.Process.Pid}
+	c := &testConsole{t: t, base: base, login: login, client: &http.Client{Jar: jar}, stop: stop, kill: kill, quit: quit, pid: cmd.Process.Pid, guardPID: guard}
+	c.closeWindow = func() {
+		t.Helper()
+		if err := closeConsoleWindow(t, c.pid); err != nil {
+			t.Fatal(err)
+		}
+		waitEvent(t, drained, (<-chan consoleEvent)(nil), "console window close")
+		graceful = true
+		stop()
+	}
 	resp, err := c.client.Get(login)
 	if err != nil {
 		t.Fatal(err)
@@ -322,8 +348,23 @@ func waitEvent[T, P any](t *testing.T, result <-chan T, progress <-chan P, what 
 	}
 }
 
+func (c *testConsole) runPID() int {
+	return childPID(c.t, c.pid, binaryPath("model-theora"), c.guardPID)
+}
+
+func (c *testConsole) waitCleanup() {
+	c.t.Helper()
+	ctx, cancel := context.WithCancel(c.t.Context())
+	defer cancel()
+	waitConsole(c.t, c.events(ctx, ""), "sandbox cleanup", func() bool {
+		var status struct{ Cleaning bool }
+		c.get("/api/health", &status)
+		return !status.Cleaning
+	})
+}
+
 // watchRun pins the detached child for exit notification and reaps it on test failure.
-func watchRun(t *testing.T, parent int) func() <-chan struct{} {
+func watchRun(t *testing.T, c *testConsole) func() <-chan struct{} {
 	t.Helper()
 	var child *os.Process
 	var waitErr error
@@ -333,18 +374,18 @@ func watchRun(t *testing.T, parent int) func() <-chan struct{} {
 		if child != nil {
 			return exited
 		}
-		pid := runPID(t, parent)
+		pid := c.runPID()
 		if pid == 0 {
 			return nil
 		}
 		proc, err := os.FindProcess(pid)
 		if err != nil {
-			if runPID(t, parent) != pid {
+			if c.runPID() != pid {
 				return nil
 			}
 			t.Fatal(err)
 		}
-		if runPID(t, parent) != pid {
+		if c.runPID() != pid {
 			if err := proc.Release(); err != nil {
 				t.Error(err)
 			}

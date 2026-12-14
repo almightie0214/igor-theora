@@ -63,6 +63,7 @@ func TestSRTWritePermissionNotice(t *testing.T) {
 	var health struct {
 		Error string `json:"cleanup_error"`
 	}
+	restarted.waitCleanup()
 	restarted.get("/api/health", &health)
 	if health.Error != "" {
 		t.Fatal(health.Error)
@@ -141,10 +142,10 @@ func checkCleanupPermission(t *testing.T, shared string) {
 	if out := other.sandboxResult("Hold"); !strings.Contains(out, "exit_code=0") {
 		t.Fatal(out)
 	}
-	c.stop()
 	func() {
 		defer other.stop()
 		defer denyPermissionChange(t, c.repo)()
+		c.stop()
 		next := startConsole(t, c.home, c.profile, "")
 		defer next.stop()
 		var health struct {
@@ -154,6 +155,7 @@ func checkCleanupPermission(t *testing.T, shared string) {
 				Tree         bool
 			}
 		}
+		next.waitCleanup()
 		next.get("/api/health", &health)
 		if !strings.Contains(health.Error, "still has a holder") || !strings.Contains(strings.ToLower(health.Error), strings.ToLower(shared)) {
 			t.Fatalf("mixed cleanup: %s", health.Error)
@@ -166,7 +168,9 @@ func checkCleanupPermission(t *testing.T, shared string) {
 		var health struct {
 			Error string `json:"cleanup_error"`
 		}
-		startConsole(t, prior.home, prior.profile, "").get("/api/health", &health)
+		console := startConsole(t, prior.home, prior.profile, "")
+		console.waitCleanup()
+		console.get("/api/health", &health)
 		if health.Error != "" {
 			t.Fatal(health.Error)
 		}
@@ -605,15 +609,6 @@ func TestSRTIdleRepositoryLifetime(t *testing.T) {
 	c.call("PUT", "/api/sandbox/settings", map[string]int{"idle_seconds": 1}, 200)
 	open()
 	c.stop()
-	testdir.CheckKeptRepo(t, c.repo)
-	restarted := startConsole(t, c.home, c.profile, "")
-	var health struct {
-		Error string `json:"cleanup_error"`
-	}
-	restarted.get("/api/health", &health)
-	if health.Error != "" {
-		t.Fatal(health.Error)
-	}
 	testdir.CheckGrants(t, []string{c.repo, c.home})
 }
 

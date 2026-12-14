@@ -47,15 +47,15 @@ func profileTemp() (string, error) {
 
 // endChildrenWithProcess puts this test process in a job that ends every process it
 // starts, with their descendants, when the test process ends, also when it is killed
-// or a test panics: the OS then closes the job's only handle. Theora starts no process
-// that breaks away from its job, so the whole tree the tests start stays inside.
+// or a test panics. Only the console's cleanup process explicitly breaks away.
+// The console fixture waits for that process separately.
 func endChildrenWithProcess() error {
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
 		return err
 	}
 	var limits windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK
 	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits))); err != nil {
 		return errors.Join(err, windows.CloseHandle(job))
 	}
