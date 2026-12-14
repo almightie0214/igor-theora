@@ -66,5 +66,5 @@ func TestSRTConsoleJobExit(t *testing.T) {
 	testdir.CheckKeptRepo(t, repo)
 	c.terminate = func() error { return windows.TerminateJobObject(job, 1) }
 	c.stop()
-	checkKilledConsole(t, home, repo, worker, box)
+	checkSessionCleanup(t, home, repo, worker, box)
 }

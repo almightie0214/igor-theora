@@ -145,11 +145,15 @@ func processRestartAfterChat(t *testing.T) {
 		t.Fatal("unfinished cleanup", err)
 	}
 	third.quit()
-	for _, log := range []chan string{secondLog, thirdLog} {
-		for line := range log {
-			if strings.Contains(line, "정리 실패") || strings.Contains(line, "정리 프로세스 사용 불가") {
-				t.Error(line)
-			}
+	checkCleanupLog(t, secondLog)
+	checkCleanupLog(t, thirdLog)
+}
+
+func checkCleanupLog(t *testing.T, lines <-chan string) {
+	t.Helper()
+	for line := range lines {
+		if strings.Contains(line, "정리 실패") || strings.Contains(line, "정리 프로세스 사용 불가") {
+			t.Error(line)
 		}
 	}
 }
@@ -201,7 +205,7 @@ func processCleanupOverlap(t *testing.T) {
 	if status.Error != "" {
 		t.Fatal(status.Error)
 	}
-	checkKilledConsole(t, home, repo, worker, box)
+	checkSessionCleanup(t, home, repo, worker, box)
 	if _, err := os.Stat(filepath.Join(repo, "canceled.txt")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("interrupted command ran", err)
 	}
@@ -439,7 +443,7 @@ func processRestartSession(t *testing.T, locked bool) {
 	}
 	c.stop()
 	if !locked {
-		checkKilledConsole(t, home, repo, worker, box)
+		checkSessionCleanup(t, home, repo, worker, box)
 	}
 	temp := filepath.Join(home, "config", ".fileio-"+strconv.Itoa(c.process.Pid)+"-12345")
 	testdir.Write(t, temp, "unfinished settings")
@@ -502,16 +506,16 @@ func checkLockedCleanup(t *testing.T, restarted *testConsole, lines <-chan strin
 	}
 }
 
-func checkKilledConsole(t *testing.T, home, repo, worker, box string) {
+func checkSessionCleanup(t *testing.T, home, repo, worker, box string) {
 	t.Helper()
 	for _, dir := range []string{worker, box} {
 		if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("after kill: %s: %v", dir, err)
+			t.Errorf("session folder after shutdown: %s: %v", dir, err)
 		}
 	}
 	records, err := os.ReadDir(filepath.Join(home, "data", "sandbox-records"))
 	if err != nil || len(records) != 0 {
-		t.Fatalf("after kill: %v: %v", records, err)
+		t.Fatalf("sandbox records after shutdown: %v: %v", records, err)
 	}
 	testdir.CheckGrants(t, []string{repo, home})
 }
@@ -521,33 +525,48 @@ func processEndedSession(t *testing.T, how string) {
 	repo := projectRepo(t)
 	testdir.SRT(t)
 	configureModel(t, home, profile)
-	lines := make(chan string, 32)
+	var lines chan string
+	if how == "quit" && runtime.GOOS == "windows" {
+		lines = make(chan string, 32)
+	}
 	c, path, box, worker := processSessionFolders(t, home, profile, repo, lines)
-	if how != "quit" {
-		c.closeSignal(how == "term")
-	} else {
+	testdir.CheckKeptRepo(t, repo)
+	if how == "quit" {
 		c.quit()
+	} else {
+		c.closeSignal(how == "term")
 	}
-	var progress bool
-	for line := range lines {
-		if strings.Contains(line, "저장소 쓰기 권한 회수 중") && strings.Contains(strings.ToLower(line), strings.ToLower(repo)) {
-			progress = true
+	if lines != nil {
+		var progress bool
+		for line := range lines {
+			if strings.Contains(line, "저장소 쓰기 권한 회수 중") && strings.Contains(strings.ToLower(line), strings.ToLower(repo)) {
+				progress = true
+			}
+		}
+		if !progress {
+			t.Fatal("missing repository path on shutdown")
 		}
 	}
-	if runtime.GOOS == "windows" && !progress {
-		t.Fatal("missing repository path on shutdown")
+	// Check before a new console can finish any missed work.
+	checkSessionCleanup(t, home, repo, worker, box)
+	// Quit normally after restart so stderr is drained before checking it.
+	restartLog := make(chan string, 32)
+	restarted := launchConsole(t, home, profile, testdir.ModelServer(t, testdir.Turns()), restartLog)
+	restarted.waitCleanup()
+	var health struct {
+		CleanupError string `json:"cleanup_error"`
 	}
-	for _, dir := range []string{worker, box} {
-		if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("session folder after the console ended: %s: %v", dir, err)
-		}
+	restarted.get("/api/health", &health)
+	if health.CleanupError != "" {
+		t.Error(health.CleanupError)
 	}
-	restarted := startConsole(t, home, profile, "")
 	for _, it := range restarted.view(path).Items {
 		if it.Kind == "notice" {
 			t.Errorf("notice after the console ended: %s", it.Text)
 		}
 	}
+	restarted.quit()
+	checkCleanupLog(t, restartLog)
 }
 
 func processSessionFolders(t *testing.T, home, profile, repo string, diagnostics chan<- string) (*testConsole, string, string, string) {
