@@ -15,7 +15,6 @@ type GrantRequest struct {
 	Ticket string `json:"ticket"`
 	Path   string `json:"path"`
 	Tree   bool   `json:"tree"`
-	File   bool   `json:"file,omitempty"`
 }
 
 type grantEntry struct {
@@ -91,7 +90,7 @@ func (a *accessRequests) update(source string, err error, cleanup bool) []string
 }
 
 func (item *grantEntry) request(ticket string) GrantRequest {
-	return GrantRequest{ticket, item.denied.Path(), item.denied.Tree(), item.denied.File()}
+	return GrantRequest{ticket, item.denied.Path(), item.denied.Tree()}
 }
 
 func (a *accessRequests) active(tickets []string) []GrantRequest {

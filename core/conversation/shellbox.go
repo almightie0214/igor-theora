@@ -133,7 +133,14 @@ func (x *executor) launch(ctx context.Context, p shellPlan, scope writeScope, po
 		return nil, context.Canceled
 	}
 	x.lastFailure = ""
-	x.l.access.update(x.l.c.ID, nil, false)
+	warning := next.worker.WriteWarning
+	next.worker.WriteWarning = nil
+	tickets := x.l.access.update(x.l.c.ID, warning, false)
+	if warning != nil {
+		line := "샌드박스 쓰기 제한 · " + warning.Error()
+		x.l.sandboxNotice(line, tickets...)
+		next.worker.Note = strings.TrimSpace(next.worker.Note + "\n" + line)
+	}
 	return next, nil
 }
 
@@ -288,30 +295,28 @@ func (x *executor) Run(ctx context.Context, c sandbox.Command) (sandbox.Result, 
 			x.l.sandboxNotice(res.Note)
 		}
 	}
-	addBoxNote(w, &res)
-	return res, done, err
-}
-
-func addBoxNote(w *sandbox.Worker, res *sandbox.Result) {
 	if w.Note != "" {
 		res.Note = strings.TrimSpace(res.Note + "\n" + w.Note)
 		w.Note = ""
 	}
+	return res, done, err
 }
 
-func (x *executor) Background(c sandbox.Command) (uint64, error) {
+func (x *executor) Background(c sandbox.Command) (uint64, string, error) {
 	w, release, err := x.command(x.callCtx, &c)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	defer release()
+	note := w.Note
+	w.Note = ""
 	n := x.l.jobSeq.Add(1)
 	id, err := w.StartBackground(c, func(id uint64) { x.startJob(w, id, n, c.Line) })
 	if err != nil {
 		x.dropJob(w, id)
-		return 0, err
+		return 0, note, err
 	}
-	return n, nil
+	return n, note, nil
 }
 
 func (x *executor) job(n uint64) (*Job, error) {
@@ -329,9 +334,7 @@ func (x *executor) Output(n uint64) (sandbox.Result, bool, error) {
 	if err != nil {
 		return sandbox.Result{}, false, err
 	}
-	res, done, err := j.result(true)
-	addBoxNote(j.worker, &res)
-	return res, done, err
+	return j.result(true)
 }
 
 func (x *executor) Stop(n uint64) error {

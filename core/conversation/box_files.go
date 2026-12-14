@@ -74,7 +74,6 @@ func (x *executor) openBox(life context.Context, scope writeScope, policy sandbo
 	if err = l.retainRepos(record.Write, x.stall); err != nil {
 		return nil, errors.Join(err, worker.Close())
 	}
-	l.reportWarnings(worker, record.Write)
 	for _, root := range record.paths() {
 		l.boxes[root]++
 	}

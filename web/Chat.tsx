@@ -110,7 +110,7 @@ function Notice({item,task,open}: {item: Item; task?: Task; open: (id:string) =>
   const summary = landing ? [task?.id+' 착륙',landing.base_branch+' '+landing.commit_hash.slice(0,7),landing.push_result,'회차 '+landing.round].join(' · ') : item.text
   const grants = item.grants
   if (grants?.length) return <div className="notice source-text">{summary}
-    {grants.map(g => <div key={g.ticket}>{grants.length > 1 && <code>{g.path}</code>}<GrantAccess {...g}/></div>)}
+    {grants.map(g => <div key={g.ticket}><code>{g.path}</code><GrantAccess {...g}/></div>)}
   </div>
   return <details className="notice"><summary><i className={'dot '+(landing ? 'ok' : task ? taskDot(task) : 'neu')}/> {summary} · {timeOf(item.recorded_at)}</summary>
     <div>{item.text}{landing && ' · '+landing.worktree_action}</div>

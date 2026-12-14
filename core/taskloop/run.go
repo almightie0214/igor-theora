@@ -85,7 +85,6 @@ type run struct {
 	ctx                            context.Context
 	cancel                         context.CancelFunc
 	workerFailure                  error
-	writeWarnings                  map[string][]string
 	workers                        sync.WaitGroup
 	workspaceState
 	mu             sync.Mutex // Protects piece state, pending events and handoff facts.

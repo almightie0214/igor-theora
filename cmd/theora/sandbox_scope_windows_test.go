@@ -1,18 +1,13 @@
 package main_test
 
 import (
-	"context"
 	"encoding/binary"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/fileio"
-	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 	"golang.org/x/sys/windows"
 )
@@ -31,39 +26,36 @@ func TestSRTWritePermissionNotice(t *testing.T) {
 	if err := os.Mkdir(driveDir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{c.repo, driveDir, repo} {
-		defer denyPermissionChange(t, path)()
-	}
-	c.mode = "auto"
-	c.sandboxOpen()
+	// A typical drive root is traversable, but the user cannot edit its ACL.
+	defer temporaryDACL(t, driveDir, "D:P(A;;0x1301bf;;;OW)(A;OICI;0x1301bf;;;AU)(A;OICI;FA;;;SY)")()
+	defer denyPermissionChange(t, repo)()
 	const reason = "권한 목록을 바꿀 권리(권한 변경)"
-	for _, word := range []string{"Write", "Retry"} {
-		c.sandboxSend(word, testdir.CallReply("shell", "command", "echo blocked > note.txt"))
-		if got := c.sandboxResult(word); !strings.Contains(got, reason) || !strings.Contains(got, "소유자:") {
-			t.Fatal(got)
+	func() {
+		defer denyPermissionChange(t, c.repo)()
+		c.mode = "auto"
+		c.sandboxOpen()
+		for _, word := range []string{"Write", "Retry"} {
+			c.sandboxSend(word, testdir.CallReply("shell", "command", "echo blocked > note.txt"))
+			if got := c.sandboxResult(word); !strings.Contains(got, reason) || !strings.Contains(got, "소유자:") {
+				t.Fatal(got)
+			}
 		}
-	}
-	checkPermissionNotice(t, c, c.repo, false)
+		checkPermissionNotice(t, c, c.repo, false)
+	}()
 	root := testdir.Drive(t, base)
 	c.call("PUT", c.path+"/mode", map[string]string{"mode": "default"}, 200)
-	for _, tc := range []struct {
-		word, dir, command, scope, path string
-		tree                            bool
-	}{
-		{"Root", root, `mkdir new-work && echo hello > new-work\hello.txt`, "이 폴더 하나", driveDir, false},
-		{"Repository", repo, "echo hello > note.txt", "상속", repo, true},
-	} {
-		c.sandboxSend(tc.word, testdir.CallReply("shell", "dir", tc.dir, "command", tc.command))
-		p := c.sandboxPending()
-		if !strings.Contains(strings.ToLower(p.Scope), strings.ToLower(tc.dir)) || strings.Contains(p.Scope, "권한 변경") {
-			t.Fatal(p)
-		}
-		c.sandboxAnswer(p, "allow_once")
-		if got := c.sandboxResult(tc.word); !strings.Contains(got, reason) || !strings.Contains(got, tc.scope) {
-			t.Fatal(got)
-		}
-		checkPermissionNotice(t, c, tc.path, tc.tree)
+	checkVolumeRoot(t, c, root, driveDir)
+	c.sandboxSend("Repository", testdir.CallReply("shell", "dir", repo, "command", "echo hello > note.txt"))
+	p := c.sandboxPending()
+	if !strings.Contains(strings.ToLower(p.Scope), strings.ToLower(repo)) || strings.Contains(p.Scope, "권한 변경") {
+		t.Fatal(p)
 	}
+	c.sandboxAnswer(p, "allow_once")
+	if got := c.sandboxResult("Repository"); !strings.Contains(got, reason) || !strings.Contains(got, "상속") {
+		t.Fatal(got)
+	}
+	checkPermissionNotice(t, c, repo, true)
+	c.call("PUT", c.path+"/mode", map[string]string{"mode": "full"}, 200)
 	testdir.CheckGrants(t, []string{c.repo, driveDir, repo})
 	c.stop()
 	restarted := startConsole(t, c.home, c.profile, "")
@@ -75,7 +67,6 @@ func TestSRTWritePermissionNotice(t *testing.T) {
 		t.Fatal(health.Error)
 	}
 	checkBlockedChildren(t)
-	checkWriteWarnings(t)
 	checkCleanupPermission(t, filepath.Join(base, "shared"))
 	checkGrantScope(t, c)
 }
@@ -321,43 +312,119 @@ func checkGrantReplacement(t *testing.T, c *sandboxChat, id, sid string) {
 	}
 }
 
+func checkVolumeRoot(t *testing.T, c *sandboxChat, root, dir string) {
+	t.Helper()
+	before := grantSecurity(t, dir)
+	c.sandboxSend("Root", testdir.CallReply("shell", "dir", root, "command", `mkdir new-work && echo hello > new-work\hello.txt`))
+	p := c.sandboxPending()
+	if !strings.Contains(strings.ToLower(p.Scope), strings.ToLower(root)) || strings.Contains(p.Scope, "권한 변경") {
+		t.Fatal(p)
+	}
+	c.sandboxAnswer(p, "allow_once")
+	const hint = "만들 새 폴더 자체를 작업 폴더(dir)로 지정"
+	if got := c.sandboxResult("Root"); !strings.Contains(got, hint) {
+		t.Fatal(got)
+	}
+	found := false
+	for _, item := range c.view(c.path).Items {
+		if item.Kind == "notice" && strings.Contains(item.Text, hint) {
+			if len(item.Grants) > 0 {
+				t.Fatal(item)
+			}
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("missing root guidance")
+	}
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"single", "tree"} {
+		if err := childCLI(t, c.home, c.profile, "", "grant-folder-dac", mode, root, grantFileID(t, dir), user.User.Sid.String()).Run(); err == nil {
+			t.Fatal(mode)
+		}
+	}
+	c.sandboxSend("Create here", testdir.CallReply("shell", "dir", filepath.Join(root, "new-work"), "command", "echo scope > hello.txt"))
+	c.sandboxAnswer(c.sandboxPending(), "allow_once")
+	if got := c.sandboxResult("Create here"); !strings.Contains(got, "exit_code=0") {
+		t.Fatal(got)
+	}
+	checkScopeFile(t, filepath.Join(dir, "new-work"), "hello.txt")
+	if grantSecurity(t, dir) != before {
+		t.Fatal("drive root changed")
+	}
+}
+
 func checkBlockedChildren(t *testing.T) {
 	t.Helper()
 	c := sandboxConsole(t)
-	c.mode = "auto"
-	c.sandboxOpen()
-	locked := filepath.Join(c.repo, "locked")
-	file := filepath.Join(c.repo, "blocked.txt")
-	testdir.Write(t, filepath.Join(locked, "old.txt"), "old")
-	testdir.Write(t, file, "old")
-	defer denyPermissionChange(t, locked)()
-	defer denyPermissionChange(t, file)()
-	linked := filepath.Join(c.repo, "linked.txt")
-	testdir.Write(t, linked, "existing")
-	if err := os.Link(linked, filepath.Join(testdir.New(t), "outside.txt")); err != nil {
+	locked, protected := filepath.Join(c.repo, "locked"), filepath.Join(c.repo, "protected")
+	file, linked := filepath.Join(c.repo, "blocked.txt"), filepath.Join(c.repo, "linked.txt")
+	outside := filepath.Join(testdir.New(t), "outside.txt")
+	for _, name := range []string{filepath.Join(locked, "old"), filepath.Join(protected, "old"), file, linked, filepath.Join(c.repo, "sibling.txt")} {
+		testdir.Write(t, name, "existing")
+	}
+	if err := os.Link(linked, outside); err != nil {
 		t.Fatal(err)
 	}
-	defer denyPermissionChange(t, linked)()
-	c.sandboxSend("Existing files", testdir.CallReply("shell", "command", `echo changed > locked\old.txt`))
-	result := c.sandboxResult("Existing files")
-	if !strings.Contains(result, "blocked.txt") || !strings.Contains(result, "locked") || !strings.Contains(strings.ToLower(result), strings.ToLower("이름이 여럿인 파일이라 권한을 바꾸지 않음 · "+linked)) {
+	defer denyPermissionChange(t, protected)()
+	for _, name := range []string{locked, file} {
+		defer temporaryDACL(t, name, "D:(A;;0x1301bf;;;OW)(A;;FA;;;SY)")()
+	}
+	saved := grantSecurity(t, outside)
+	c.mode = "auto"
+	c.sandboxOpen()
+	c.sandboxSend("Other files", testdir.CallReply("shell", "command", "echo scope > sibling.txt"))
+	result := c.sandboxResult("Other files")
+	if !strings.Contains(result, "exit_code=0") {
 		t.Fatal(result)
 	}
+	checkScopeFile(t, c.repo, "sibling.txt")
+	if grantSecurity(t, outside) != saved {
+		t.Fatal("write grant reached hard link")
+	}
+	checkLimitNotice(t, c, result, locked)
+	c.sandboxSend("Blocked", testdir.CallReply("shell", "command", `echo blocked > protected\blocked.txt`))
+	if got := c.sandboxResult("Blocked"); strings.Contains(got, "샌드박스 쓰기 제한") || strings.Contains(got, "exit_code=0") {
+		t.Fatal(got)
+	}
+	c.call("PUT", c.path+"/mode", map[string]string{"mode": "full"}, 200)
+	c.call("PUT", c.path+"/mode", map[string]string{"mode": "auto"}, 200)
+	c.sandboxSend("Background", testdir.CallReply("shell", "command", "echo scope", "background", true))
+	if got := c.sandboxResult("Background"); !strings.Contains(got, "id=") || strings.Count(got, "샌드박스 쓰기 제한") != 1 {
+		t.Fatal(got)
+	}
+	c.sandboxSend("Next", testdir.CallReply("shell", "command", "echo again"))
+	if got := c.sandboxResult("Next"); strings.Contains(got, "샌드박스 쓰기 제한") {
+		t.Fatal(got)
+	}
+	c.call("POST", c.path+"/archive", nil, 200)
+	testdir.CheckGrants(t, []string{c.repo})
+}
+
+func checkLimitNotice(t *testing.T, c *sandboxChat, result, locked string) {
+	t.Helper()
+	const warning = "샌드박스 쓰기 제한"
+	count := 0
 	for _, item := range c.view(c.path).Items {
-		if item.Kind != "notice" || len(item.Grants) != 2 {
+		if item.Kind != "notice" || !strings.Contains(item.Text, warning) {
 			continue
 		}
-		seen := map[string]bool{}
-		for _, g := range item.Grants {
-			if g.Ticket != "" && g.Tree != g.File {
-				seen[strings.ToLower(g.Path)] = g.Tree
+		count++
+		for _, name := range []string{"locked", "protected", "blocked.txt", "linked.txt", "이름이 여럿", "상속받지 않음"} {
+			if !strings.Contains(item.Text, name) || !strings.Contains(result, name) {
+				t.Fatalf("missing %q: %s / %s", name, item.Text, result)
 			}
 		}
-		if tree, ok := seen[strings.ToLower(file)]; ok && !tree && seen[strings.ToLower(locked)] {
-			return
+		if len(item.Grants) != 1 || !item.Grants[0].Tree || item.Grants[0].Ticket == "" || !strings.EqualFold(item.Grants[0].Path, locked) {
+			t.Fatal(item)
 		}
 	}
-	t.Fatal("missing directory and file actions")
+	if count != 1 || strings.Count(result, warning) != 1 {
+		t.Fatalf("%d notices: %s", count, result)
+	}
 }
 
 func prepareGrantDirectory(t *testing.T, path string) string {
@@ -380,135 +447,6 @@ func prepareGrantDirectory(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return sid
-}
-
-// An unreadable ACL and an inheritance boundary limit only their own
-// subtrees. Other writes must run, with one actionable diagnostic.
-func checkWriteWarnings(t *testing.T) {
-	t.Helper()
-	c := sandboxConsole(t)
-	protected := filepath.Join(c.repo, "private-data")
-	unreadable := filepath.Join(c.repo, "unreadable")
-	for _, path := range []string{protected, unreadable} {
-		testdir.Write(t, filepath.Join(path, "original.txt"), "original")
-	}
-	defer temporaryDACL(t, protected, "D:P(A;;FA;;;OW)(A;;FA;;;SY)")()
-	defer temporaryDACL(t, unreadable, "D:P(D;;RC;;;OW)(A;;0x1301bf;;;OW)(A;;FA;;;SY)")()
-	c.mode = "auto"
-	c.sandboxOpen()
-	c.sandboxSend("Other files", testdir.CallReply("shell", "command", "echo scope > sibling.txt"))
-	if got := c.sandboxResult("Other files"); !strings.Contains(got, "exit_code=0") {
-		t.Fatal(got)
-	}
-	checkScopeFile(t, c.repo, "sibling.txt")
-	c.call("PUT", "/api/sandbox/settings", map[string]int{"idle_seconds": 1}, 200)
-	waitBoxes(t, c.home, 0)
-	checkGitPlaceholder(t, c.repo, false)
-	// A fresh propagation would now find a denied file and refuse to start.
-	later := filepath.Join(c.repo, "later.txt")
-	testdir.Write(t, later, "existing")
-	restore := denyPermissionChange(t, later)
-	c.sandboxSend("After idle", testdir.CallReply("shell", "command", "echo scope > after.txt"))
-	got := c.sandboxResult("After idle")
-	restore()
-	if !strings.Contains(got, "exit_code=0") {
-		t.Fatal(got)
-	}
-	checkScopeFile(t, c.repo, "after.txt")
-	c.sandboxSend("Blocked", testdir.CallReply("shell", "command", `echo blocked > private-data\blocked.txt`))
-	if got := c.sandboxResult("Blocked"); !strings.Contains(got, "샌드박스 쓰기 제한") || !strings.Contains(got, "private-data") || strings.Contains(got, "exit_code=0") {
-		t.Fatal(got)
-	}
-	waitBoxes(t, c.home, 0)
-	count := 0
-	for _, item := range c.view(c.path).Items {
-		if item.Kind != "notice" || !strings.Contains(item.Text, "샌드박스 쓰기 제한") {
-			continue
-		}
-		if len(item.Grants) != 0 || !strings.Contains(item.Text, "private-data") || !strings.Contains(item.Text, "unreadable") {
-			t.Fatal(item)
-		}
-		count++
-	}
-	if count != 1 {
-		t.Fatalf("write warnings: %d", count)
-	}
-	c.call("POST", c.path+"/archive", nil, 200)
-	testdir.CheckGrants(t, []string{c.repo})
-}
-
-// A console-launched Task has no visible stderr. Check the two user
-// surfaces and the actual requests to the implementer.
-func TestSRTTaskWriteLimit(t *testing.T) {
-	testdir.SRT(t)
-	j := consoleNewJob(t)
-	j.onPlan = func(context.Context) error {
-		work, err := filepath.Glob(filepath.Join(j.home, "theora-work", "*", "work"))
-		if err != nil || len(work) != 1 {
-			return fmt.Errorf("work: %v: %v", work, err)
-		}
-		for i := range 4 {
-			if err := fileio.EnsurePrivateDirectory(filepath.Join(work[0], fmt.Sprintf("restricted-output-%d", i))); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	responses := j.answers()
-	responses["chat"] = testdir.Fixed(testdir.Text("Ready to discuss."))
-	blocked := testdir.Call("shell", "command", `echo blocked > restricted-output-3\log.txt`)
-	other := testdir.Call("shell", "command", "exit 7")
-	responses["author"] = testdir.Steps(
-		testdir.Check(testdir.Reply(blocked, other), func(q codex.Request) {
-			if !testdir.ContainsText(q, "restricted-output") {
-				t.Error("missing warning in implementer brief")
-			}
-		}),
-		testdir.Check(j.workReply(), func(q codex.Request) {
-			out := testdir.ToolOutput(q, blocked.CallID)
-			if !strings.Contains(out, "샌드박스 쓰기 제한 4건 중 3건") || strings.Count(out, "restricted-output") != 3 || strings.Contains(out, "exit_code=0") {
-				t.Errorf("shell result: %s", out)
-			}
-			if again := testdir.ToolOutput(q, other.CallID); !strings.Contains(again, "exit_code=7") || strings.Contains(again, "샌드박스 쓰기 제한") {
-				t.Errorf("second failure: %s", again)
-			}
-		}))
-	c := startConsole(t, j.home, j.profile, testdir.ModelServer(t, testdir.ByModel(responses)))
-	events := c.events(t.Context(), "")
-	var chat struct{ ID string }
-	data := c.call("POST", "/api/conversations", map[string]string{"repo": j.repo, "task": j.id, "text": "Discuss the Task."}, 200)
-	if err := json.Unmarshal(data, &chat); err != nil {
-		t.Fatal(err)
-	}
-	path := "/api/conversations/" + chat.ID
-	c.waitReply(events, path, "Ready to discuss.")
-	endpoint := "/api/tasks/" + j.id
-	c.call("POST", endpoint+"/run", nil, 200)
-	var detail struct {
-		Summary   store.TaskSummary
-		Decisions []struct{ Choice, Reason string }
-	}
-	waitConsole(t, events, "Task completion", func() bool {
-		c.get(endpoint, &detail)
-		return detail.Summary.Reason != ""
-	})
-	if detail.Summary.Reason != "passed" {
-		t.Fatalf("Task stopped: %+v", detail)
-	}
-	var decisions, notices int
-	for _, d := range detail.Decisions {
-		if strings.Contains(d.Choice, "샌드박스 쓰기 제한") && strings.Count(d.Reason, "restricted-output") == 4 {
-			decisions++
-		}
-	}
-	for _, item := range c.view(path).Items {
-		if item.Kind == "notice" && strings.Contains(item.Text, j.id+" 샌드박스 쓰기 제한") && strings.Count(item.Text, "restricted-output") == 4 {
-			notices++
-		}
-	}
-	if decisions != 1 || notices != 1 {
-		t.Fatalf("decisions %d, notices %d", decisions, notices)
-	}
 }
 
 // A repository is kept by conversations, independently of which worker

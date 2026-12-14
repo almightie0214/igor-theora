@@ -21,10 +21,9 @@ const retainedPrefix = "repos-"
 // A conversation can outlive its workers and even its current session.
 // Worker records cover crashes before the successful grant is recorded here.
 type repoGrants struct {
-	name     string
-	roots    []string
-	stall    time.Duration
-	warnings []string
+	name  string
+	roots []string
+	stall time.Duration
 }
 
 // Called under boxMu after a worker starts. Read-only and hook workers
@@ -103,19 +102,4 @@ func (e *Engine) forgetRepos(ctx context.Context, name string, roots []string, s
 		err = fmt.Errorf("%s: %w", name, err)
 	}
 	return e.cleanupResult(name, err)
-}
-
-func (l *live) reportWarnings(w *sandbox.Worker, roots []string) {
-	g := l.retained[l.c.ID]
-	var known []string
-	if g != nil && len(roots) > 0 {
-		known = g.warnings
-	}
-	all, fresh := w.MergeWriteWarnings(known)
-	if g != nil && len(roots) > 0 {
-		g.warnings = all
-	}
-	if len(fresh) > 0 {
-		l.sandboxNotice(sandbox.WriteLimit + " · " + strings.Join(fresh, "\n"))
-	}
 }

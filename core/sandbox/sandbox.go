@@ -97,10 +97,9 @@ type response struct {
 	Done  bool
 }
 
-const WriteLimit = "샌드박스 쓰기 제한"
-
 type Worker struct {
-	writeWarnings           []string // populated at startup, before the first command
+	targets                 grantTargets
+	WriteWarning            error // startup warning for the conversation that initiated this grant
 	ready, closing, aborted chan struct{}
 	abortErr                error
 	transferred             atomic.Uint64
@@ -236,8 +235,9 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 			return nil, err
 		}
 		cmd.Stdin = launcherIn
+		w.targets = requestedTargets(policy)
 		messages = &launcherMessages{
-			prefix: prefix, targets: requestedTargets(policy),
+			prefix: prefix, targets: w.targets,
 			answer: func(q networkQuery) { callbacks.Go(func() { w.answerNetwork(life, q, policy.Network, replies) }) },
 		}
 		cmd.Stderr = messages
@@ -283,7 +283,7 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 	// cut short by ctx says so: the worker's own exit then carries no error.
 	var ready string
 	if settings != nil {
-		err = decoder.Decode(&w.writeWarnings)
+		err = w.readWarnings(decoder)
 	}
 	if err == nil {
 		err = decoder.Decode(&ready)
@@ -301,6 +301,26 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 	}
 	close(w.ready)
 	return w, nil
+}
+
+func (w *Worker) readWarnings(decoder *json.Decoder) error {
+	var warnings []struct {
+		Message string
+		Denial  *deniedPath
+	}
+	if err := decoder.Decode(&warnings); err != nil {
+		return err
+	}
+	var issues []error
+	for _, warning := range warnings {
+		if warning.Denial != nil {
+			issues = append(issues, w.targets.failure(*warning.Denial))
+		} else {
+			issues = append(issues, errors.New(warning.Message))
+		}
+	}
+	w.WriteWarning = errors.Join(issues...)
+	return nil
 }
 
 func (policy Policy) secretPaths(executable, dir, home string) ([]string, error) {

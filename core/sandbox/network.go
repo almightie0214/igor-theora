@@ -67,42 +67,10 @@ func joinNotes(note string, denied []string) string {
 	return strings.Join(slices.DeleteFunc(append(slices.Clone(denied), note), func(s string) bool { return s == "" }), "\n")
 }
 
-// MergeWriteWarnings runs before the first command. A reused grant can
-// carry warnings from its first propagation, even with a fresh worker.
-func (w *Worker) MergeWriteWarnings(previous []string) (all, fresh []string) {
-	all = slices.Clip(previous)
-	if len(w.writeWarnings) != 0 {
-		seen := make(map[string]bool, len(previous))
-		for _, line := range previous {
-			seen[line] = true
-		}
-		for _, line := range w.writeWarnings {
-			if !seen[line] {
-				seen[line] = true
-				all = append(all, line)
-			}
-		}
-	}
-	w.writeWarnings = all
-	return all, all[len(previous):]
-}
-
 func (w *Worker) commandResult(id uint64, result *Result, done bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if c := w.commands[id]; c != nil {
-		if done && result.Exit != 0 && result.Stopped == "" && len(w.writeWarnings) > 0 {
-			// Keep the full list in the conversation or Task. Only the
-			// first failing command on this worker needs a reminder.
-			warnings := w.writeWarnings
-			w.writeWarnings = nil
-			summary := WriteLimit
-			if len(warnings) > 3 {
-				summary = fmt.Sprintf("%s %d건 중 3건", WriteLimit, len(warnings))
-				warnings = warnings[:3]
-			}
-			result.Note = joinNotes(result.Note, []string{summary + " · " + strings.Join(warnings, "\n")})
-		}
 		result.Note = joinNotes(result.Note, c.denied)
 		c.denied = nil
 		if done {

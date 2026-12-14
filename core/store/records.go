@@ -13,8 +13,6 @@ func (s *Store) Handoff(task string, round int, facts any, interpretation string
 	return changedOne(s.exec(upsertHandoff, task, round, jsonText{facts}, interpretation))
 }
 
-const WriteLimitSituation = "격리 워커의 하위 경로 권한 확인"
-
 type Decision struct {
 	Round                                              int
 	RecordedAt, Kind, Actor, Situation, Choice, Reason string
@@ -48,7 +46,7 @@ func (d Decision) insert(tx *sql.Tx, task string) error {
 	if err := harnessEvent(tx, task, d.Round, "", "decision", summary); err != nil {
 		return err
 	}
-	if d.Kind != "landing" && d.Kind != "stop" && !(d.Kind == "decision" && d.Actor == "harness" && d.Situation == WriteLimitSituation) {
+	if d.Kind != "landing" && d.Kind != "stop" {
 		return nil
 	}
 	conversations, err := readRows(tx, `SELECT id FROM conversations

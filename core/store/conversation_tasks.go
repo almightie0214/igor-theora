@@ -148,10 +148,6 @@ func recordNotice(tx *sql.Tx, id, text string) error {
 }
 
 func (d Decision) recordTaskNotice(tx *sql.Tx, conversation, task string) error {
-	// Warnings are visible immediately, but only an outcome wakes the assistant.
-	if d.Kind == "decision" {
-		return recordNotice(tx, conversation, task+" "+d.Choice+" · "+d.Reason)
-	}
 	kind := "착륙"
 	if d.Kind == "stop" {
 		kind = "멈춤"
@@ -195,9 +191,9 @@ func (s *Store) UnansweredTaskNotices(after int64) ([]string, int64, error) {
 // A conversation opened after the Task ended includes its earlier notices from the start.
 func recordPriorTaskNotices(tx *sql.Tx, conversation, task string) error {
 	decisions, err := readRows(tx, `SELECT kind,situation,choice,reason FROM decisions
- WHERE task_id=? AND (kind IN ('landing','stop') OR (kind='decision' AND actor='harness' AND situation=?)) ORDER BY rowid`, func(r *sql.Rows, d *Decision) error {
+ WHERE task_id=? AND kind IN ('landing','stop') ORDER BY rowid`, func(r *sql.Rows, d *Decision) error {
 		return r.Scan(&d.Kind, &d.Situation, &d.Choice, &d.Reason)
-	}, task, WriteLimitSituation)
+	}, task)
 	if err != nil {
 		return err
 	}

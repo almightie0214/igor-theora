@@ -54,6 +54,17 @@ func (w *Worker) receive(dec *json.Decoder, reader *os.File) {
 }
 
 func (w *Worker) send(req request) (<-chan response, error) {
+	// The sandbox account may not see the host's drive names. Use the
+	// same final directory as the grant, without interpreting device aliases.
+	if req.Dir != "" && len(w.targets) != 0 {
+		dir := normalizedRoot(req.Dir)
+		for final, target := range w.targets {
+			if target.scope != "deny" && target.id != "" && normalizedRoot(target.requested) == dir && dir != final {
+				req.Dir = final
+				break
+			}
+		}
+	}
 	ch := make(chan response, 1)
 	w.mu.Lock()
 	if err := w.broken; err != nil {
@@ -135,7 +146,10 @@ func (w *Worker) OnOutput(f func(id uint64, data []byte)) {
 	w.mu.Unlock()
 }
 
-func (w *Worker) Background(c Command) (uint64, error) { return w.StartBackground(c, nil) }
+func (w *Worker) Background(c Command) (uint64, string, error) {
+	id, err := w.StartBackground(c, nil)
+	return id, "", err
+}
 
 // StartBackground starts c. started, when set, receives the command's id before the request
 // goes out, so an owner that records commands has it before the worker can report its end.

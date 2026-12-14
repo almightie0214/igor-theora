@@ -1601,15 +1601,15 @@ it('폴더 권한 알림에서 승인과 처리 중 상태를 보이고 하위 �
   let finish!: (r: Response) => void
   const pending = new Promise<Response>(resolve => {finish = resolve})
   reply('/api/sandbox/grants/folder', () => pending)
-  await open(conversation({items:[{id: 1, kind: 'notice', text: '권한 변경 권리가 없음', recorded_at: stamp, grants: [{ticket:'folder', path:'X:\\', tree:false},{ticket:'repo', path:'X:\\repo', tree:true},{ticket:'file', path:'X:\\repo\\old', tree:false, file:true}]}]}))
-  await button('X:\\repo\\old 이 파일 하나에만 권한 변경 권리 주기')
+  await open(conversation({items:[{id: 1, kind: 'notice', text: '권한 변경 권리가 없음', recorded_at: stamp, grants: [{ticket:'folder', path:'X:\\shared', tree:false},{ticket:'repo', path:'X:\\repo', tree:true}]}]}))
+  await visible('.notice code', 'X:\\repo')
   await button('X:\\repo 이 폴더와 권한을 상속받는 하위 항목에 권한 변경 권리 주기')
-  ;(await button('X:\\ 이 폴더 하나에만 권한 변경 권리 주기')).click()
+  ;(await button('X:\\shared 이 폴더 하나에만 권한 변경 권리 주기')).click()
   await element('.notice', '권한을 바꾸는 중 · PC에서 관리자 승인이 필요합니다')
   finish(Response.json({ok: true}))
   await element('.notice', '권리를 줌')
   setWidth(400)
-  const problem = '하위 항목 2곳의 권한 변경 실패\nX:\\repo\\a.txt · Access is denied.\nX:\\repo\\b.txt · Access is denied.'
+  const problem = 'X:\\repo 하위 일부에 권리를 주지 못했습니다. 셸 명령을 다시 실행하면 남은 항목을 알립니다.'
   const tree = 'X:\\repo 이 폴더와 권한을 상속받는 하위 항목에 권한 변경 권리 주기'
   reply('/api/sandbox/grants/repo', () => Response.json({error:problem}, {status:400}))
   ;(await button(tree)).click()
@@ -1618,7 +1618,7 @@ it('폴더 권한 알림에서 승인과 처리 중 상태를 보이고 하위 �
   ;(await button(tree)).click()
   await vi.waitFor(() => {
     expect(document.querySelector('.notice [role=alert]')).toBeNull()
-    expect(document.querySelectorAll('.notice .grant-action')).toHaveLength(1)
+    expect(document.querySelectorAll('.notice .grant-action')).toHaveLength(0)
   })
 })
 

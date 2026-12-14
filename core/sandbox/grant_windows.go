@@ -4,35 +4,15 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
 
-// Bound diagnostics independently of the number of inaccessible entries.
-type grantFailures struct {
-	count   int
-	details []string
-}
-
-func (f *grantFailures) record(path string, err error) {
-	f.count++
-	if len(f.details) < 3 {
-		f.details = append(f.details, fmt.Sprintf("%s · %v", path, err))
-	}
-}
-
-func (f *grantFailures) Error() string {
-	summary := fmt.Sprintf("하위 항목 %d곳의 권한 변경 실패 · 완료한 변경은 유지됩니다. 다음 샌드박스 실행 때 남은 권한 문제를 다시 확인합니다.", f.count)
-	if f.count > len(f.details) {
-		summary += fmt.Sprintf(" 처음 %d곳만 표시합니다.", len(f.details))
-	}
-	return summary + "\n" + strings.Join(f.details, "\n")
-}
+// The fork identifies specific omissions on the next propagation.
+type grantFailures struct{ partial bool }
 
 // The file provider can infer protection and inheritance on older ACLs.
 // Read the stored descriptor and write only that object. Recomputing the
@@ -68,11 +48,11 @@ func (failures *grantFailures) addWriteDAC(target *os.File, sid *windows.SID, fl
 	}
 	children, err := target.ReadDir(-1)
 	if err != nil {
-		failures.record(target.Name(), fmt.Errorf("하위 목록 읽기 실패: %w", err))
+		failures.partial = true
 	}
 	for _, child := range children {
 		if err := failures.grantChild(target, child, sid); err != nil {
-			failures.record(filepath.Join(target.Name(), child.Name()), err)
+			failures.partial = true
 		}
 	}
 	return nil

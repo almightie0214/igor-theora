@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -23,13 +22,14 @@ type shellExecuteInfo struct {
 	icon, process                     windows.Handle
 }
 
-// Snapshot the requested names before starting the fork. A substituted
-// drive is a DOS-device alias; directory links are never roots by alias.
+// Snapshot the identity before launching the fork. Windows can report a
+// different spelling for a drive alias, including a drive root.
 func requestedTargets(p Policy) grantTargets {
 	targets := grantTargets{}
 	add := func(paths []string, scope string) {
 		for _, path := range paths {
-			targets[requestedName(path)] = scope
+			final, id := requestedObject(path)
+			targets[normalizedRoot(final)] = grantTarget{scope: scope, requested: path, id: id}
 		}
 	}
 	add(p.AllowCreate, "allowCreate")
@@ -39,20 +39,40 @@ func requestedTargets(p Policy) grantTargets {
 	return targets
 }
 
-func requestedName(path string) string {
-	path = normalizedRoot(path)
-	volume := filepath.VolumeName(path)
-	if len(volume) == 2 {
-		var buf [32768]uint16
-		if _, err := windows.QueryDosDevice(windows.StringToUTF16Ptr(volume), &buf[0], uint32(len(buf))); err == nil {
-			if base, ok := strings.CutPrefix(windows.UTF16ToString(buf[:]), `\??\`); ok && filepath.IsAbs(base) {
-				return normalizedRoot(filepath.Join(base, path[2:]))
-			}
-		}
+func requestedObject(path string) (string, string) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return path, ""
 	}
-	return path
+	h, err := windows.CreateFile(name, windows.FILE_READ_ATTRIBUTES, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return path, ""
+	}
+	defer windows.CloseHandle(h)
+	var info windows.ByHandleFileInformation
+	if windows.GetFileInformationByHandle(h, &info) != nil || info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+		return path, ""
+	}
+	id, err := grantID(h)
+	if err != nil {
+		return path, ""
+	}
+	final, err := grantName(h)
+	if err != nil {
+		return path, ""
+	}
+	return final, id
 }
 
+func grantID(h windows.Handle) (string, error) {
+	var id [24]byte
+	if err := windows.GetFileInformationByHandleEx(h, windows.FileIdInfo, &id[0], uint32(len(id))); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%016x:%x", binary.LittleEndian.Uint64(id[:8]), id[8:]), nil
+}
+
+var errPartialGrant = errors.New("하위 일부에 권리를 주지 못함")
 var errTargetChanged = errors.New("알림 뒤 대상이 바뀌어 권한을 주지 않음")
 
 // Compare the full FILE_ID_INFO and final path on the very handle we use.
@@ -72,22 +92,33 @@ func checkGrantHandle(h windows.Handle, path, expected string) (bool, error) {
 	if file && info.NumberOfLinks == 0 {
 		return false, errTargetChanged
 	}
-	var id [24]byte
-	if err := windows.GetFileInformationByHandleEx(h, windows.FileIdInfo, &id[0], uint32(len(id))); err != nil {
-		return false, err
-	}
-	if fmt.Sprintf("%016x:%x", binary.LittleEndian.Uint64(id[:8]), id[8:]) != expected {
-		return false, errTargetChanged
-	}
-	var name [32768]uint16
-	n, err := windows.GetFinalPathNameByHandle(h, &name[0], uint32(len(name)), 0)
+	id, err := grantID(h)
 	if err != nil {
 		return false, err
 	}
-	if n >= uint32(len(name)) || normalizedRoot(windows.UTF16ToString(name[:n])) != normalizedRoot(path) {
+	if id != expected {
+		return false, errTargetChanged
+	}
+	final, err := grantName(h)
+	if err != nil {
+		return false, err
+	}
+	if normalizedRoot(final) != normalizedRoot(path) {
 		return false, errTargetChanged
 	}
 	return file, nil
+}
+
+func grantName(h windows.Handle) (string, error) {
+	var name [32768]uint16
+	n, err := windows.GetFinalPathNameByHandle(h, &name[0], uint32(len(name)), 0)
+	if err != nil {
+		return "", err
+	}
+	if n >= uint32(len(name)) {
+		return "", errTargetChanged
+	}
+	return windows.UTF16ToString(name[:n]), nil
 }
 
 func openGrantTarget(path, expected string, access uint32) (windows.Handle, bool, error) {
@@ -141,20 +172,10 @@ func (d *AccessDenied) Grant() error {
 		mode = "tree"
 	}
 	args := []string{GrantFolderCommand, mode, d.path, d.id, sid}
-	var report windows.Handle
-	if d.tree {
-		var key string
-		report, key, err = grantReportPipe()
-		if err != nil {
-			return fmt.Errorf("권한 변경 결과 수신 준비 실패: %w", err)
-		}
-		defer windows.CloseHandle(report)
-		args = append(args, key)
-	}
-	return runGrant(program, args, system, d.path, report)
+	return runGrant(program, args, system, d.path)
 }
 
-func runGrant(program string, args []string, system, path string, report windows.Handle) error {
+func runGrant(program string, args []string, system, path string) error {
 	// SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI.
 	s := shellExecuteInfo{mask: 0x40 | 0x100 | 0x400, verb: windows.StringToUTF16Ptr("runas"),
 		file: windows.StringToUTF16Ptr(program), parameters: windows.StringToUTF16Ptr(windows.ComposeCommandLine(args)), directory: windows.StringToUTF16Ptr(system)}
@@ -181,7 +202,7 @@ func runGrant(program string, args []string, system, path string, report windows
 	case exit == linkedExit:
 		return fmt.Errorf("%w · %s", errMultipleLinks, path)
 	case exit == partialExit:
-		return readGrantReport(report, s.process, path)
+		return fmt.Errorf("%s 하위 일부에 권리를 주지 못했습니다. 셸 명령을 다시 실행하면 남은 항목을 알립니다.", path)
 	case exit == changedExit:
 		return errTargetChanged
 	case exit&0xffff0000 == windowsExit:
@@ -202,20 +223,14 @@ const (
 // Only tagged codes carry a Windows error. Process failures (e.g. a Go
 // panic) must never be mistaken for file-system diagnostics.
 func GrantExit(args []string) int {
-	if len(args) != 4 && (len(args) != 5 || args[0] != "tree" || !validReportKey(args[4])) {
+	if len(args) != 4 {
 		return windowsExit | int(windows.ERROR_INVALID_PARAMETER)
 	}
 	err := grantAccess(args[0], args[1], args[2], args[3])
 	if err == nil {
 		return 0
 	}
-	if failures, ok := errors.AsType[*grantFailures](err); ok {
-		if len(args) == 5 {
-			if e := sendGrantReport(args[4], failures.Error()); e != nil {
-				fmt.Fprintln(os.Stderr, "권한 변경 결과 전달 실패:", e)
-			}
-		}
-		fmt.Fprintln(os.Stderr, failures)
+	if errors.Is(err, errPartialGrant) {
 		return partialExit
 	}
 	if errors.Is(err, errMultipleLinks) {
@@ -233,7 +248,7 @@ func GrantExit(args []string) int {
 }
 
 func grantAccess(mode, path, expected, user string) error {
-	if mode != "tree" && mode != "single" || !filepath.IsAbs(path) || filepath.Clean(path) != path || mode == "tree" && filepath.Dir(path) == path {
+	if mode != "tree" && mode != "single" || !filepath.IsAbs(path) || filepath.Clean(path) != path || volumeRoot(path) {
 		return windows.ERROR_INVALID_PARAMETER
 	}
 	sid, err := windows.StringToSid(user)
@@ -250,7 +265,7 @@ func grantAccess(mode, path, expected, user string) error {
 	}
 	target := os.NewFile(uintptr(h), path)
 	defer target.Close()
-	if file && mode == "tree" {
+	if file {
 		return windows.ERROR_DIRECTORY
 	}
 	var flags byte
@@ -261,8 +276,8 @@ func grantAccess(mode, path, expected, user string) error {
 	if err := failures.addWriteDAC(target, sid, flags); err != nil {
 		return err
 	}
-	if failures.count != 0 {
-		return &failures
+	if failures.partial {
+		return errPartialGrant
 	}
 	return nil
 }

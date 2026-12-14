@@ -6,10 +6,6 @@ import { pathToFileURL } from 'node:url';
 const [runtime, command] = process.argv.slice(1);
 const { SandboxManager, SandboxRuntimeConfigSchema, VENDORED_SRT_WIN_EXE } =
   await import(pathToFileURL(runtime));
-// A runtime must honor structured network denials.
-if (SandboxManager.askCallbackDenyReason !== true) {
-  throw new Error('사용 중인 srt는 사유가 있는 네트워크 거부를 지원하지 않습니다.');
-}
 const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
 const input = lines[Symbol.asyncIterator]();
 const {config: raw, prefix} = JSON.parse((await input.next()).value);
@@ -53,9 +49,6 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 }
 async function prepare() {
   try {
-    if (windows && (SandboxManager.structuredWriteDac !== true || typeof SandboxManager.getWindowsWriteWarnings !== 'function')) {
-      throw new Error('Windows 샌드박스를 쓰려면 Theora용 srt 포크 0.0.83-theora.4 이상을 설치해야 합니다.');
-    }
     await SandboxManager.initialize(config, network);
     const launch = await SandboxManager.wrapWithSandboxArgv(command);
     // Publish the complete warning list before the worker can write "ready".
