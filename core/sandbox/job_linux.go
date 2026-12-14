@@ -16,7 +16,39 @@ import (
 
 type processGroup int
 
-func startPlatformJob(cmd *exec.Cmd) (*runningJob, error) {
+// Only the console can register workers. Its children inherit just their
+// own pipe, not the group socket or the console's life pipe.
+type WorkerGroup struct{ Socket *os.File }
+
+func (g WorkerGroup) track(cmd *exec.Cmd) (*os.File, error) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	err = unix.Sendmsg(int(g.Socket.Fd()), []byte{1}, unix.UnixRights(int(r.Fd())), nil, unix.MSG_NOSIGNAL)
+	if err != nil {
+		w.Close()
+		// The console reports the watcher's death and remains usable.
+		if errors.Is(err, unix.EPIPE) || errors.Is(err, unix.ECONNRESET) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	cmd.ExtraFiles = append(cmd.ExtraFiles, w)
+	return w, nil
+}
+
+func startPlatformJob(cmd *exec.Cmd, workers *WorkerGroup) (*runningJob, error) {
+	if workers != nil && workers.Socket != nil {
+		pipe, err := workers.track(cmd)
+		if err != nil {
+			return nil, err
+		}
+		if pipe != nil {
+			defer pipe.Close()
+		}
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		return nil, err

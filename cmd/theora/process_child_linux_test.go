@@ -61,6 +61,11 @@ func enableTerminalInterrupt() {}
 
 func interruptRun(_ *testing.T, pid int) error { return unix.Kill(pid, unix.SIGINT) }
 
+func watcherActivity(proc *os.Process) string {
+	data, _ := os.ReadFile(fmt.Sprintf("/proc/%d/io", proc.Pid))
+	return string(data)
+}
+
 func waitHandle(handle uintptr) error {
 	for {
 		_, err := unix.Poll([]unix.PollFd{{Fd: int32(handle), Events: unix.POLLIN}}, -1)

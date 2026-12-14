@@ -314,13 +314,14 @@ func (a *consoleAPI) probeMCP(r *http.Request, name string, s config.MCPServer) 
 	if err := a.conversations.WaitForFolders(r.Context()); err != nil {
 		return session.MCPProbe{}, err
 	}
+	a.temporary.Add(1)
 	state := filepath.Join(a.home, mcpTestDir, rand.Text())
-	worker, err := sandbox.StartHost(r.Context(), filepath.Join(filepath.Dir(a.executable), workerName), a.home, state, settings.Stall)
+	worker, err := sandbox.StartHost(r.Context(), filepath.Join(filepath.Dir(a.executable), workerName), a.home, state, settings.Stall, a.conversations.Workers)
 	if err != nil {
-		return session.MCPProbe{}, errors.Join(err, fileio.RemoveAll(state))
+		return session.MCPProbe{}, errors.Join(err, a.endTemporary(state))
 	}
 	p := session.ProbeMCP(r.Context(), name, s, worker, settings.Stall)
-	return p, errors.Join(worker.Close(), fileio.RemoveAll(state))
+	return p, errors.Join(worker.Close(), a.endTemporary(state))
 }
 
 // mcpTestDir holds the workers of running tests; the console clears it when it starts.

@@ -77,7 +77,7 @@ func (x *executor) writeTurnFile(path string, create bool, write func(string) er
 			name = l.c.Repo + string(filepath.Separator) + name
 		}
 		parent, _ := filepath.Split(name)
-		if err := x.Worker.MakeDirectory(parent); err != nil {
+		if err := x.host.MakeDirectory(parent); err != nil {
 			return err
 		}
 	}

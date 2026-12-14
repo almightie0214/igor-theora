@@ -45,6 +45,7 @@ func (l *live) record(ev session.Event) {
 	case ev.Request != nil && !ev.Memo:
 		l.mu.Lock()
 		l.stream.Reset()
+		l.preparing = false
 		if l.pending == nil {
 			l.status("working", "일하는 중")
 		}
@@ -59,6 +60,7 @@ func (l *live) record(ev session.Event) {
 func (l *live) recordIdle(interrupted bool) {
 	l.mu.Lock()
 	l.stream.Reset()
+	l.preparing = false
 	l.idle, l.stopped = true, interrupted
 	if l.pending == nil {
 		l.status("idle", "기다림")

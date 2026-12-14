@@ -217,6 +217,14 @@ func TestConversationWithoutSandboxRuntime(t *testing.T) {
 		})
 		t.Setenv("PATH", strings.Join(dirs, string(os.PathListSeparator)))
 	})
+	other, profile := testdir.Home(t)
+	stale := filepath.Join(other, "theora-work", "abandoned")
+	testdir.Write(t, filepath.Join(stale, "left"), "old")
+	next := startConsole(t, other, profile, "")
+	next.waitCleanup()
+	if _, err := os.Stat(stale); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("missing runtime left an abandoned workspace", err)
+	}
 	c.mode = "auto"
 	c.sandboxOpen()
 	boxes := filepath.Join(c.home, "sandbox")

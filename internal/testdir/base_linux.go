@@ -23,6 +23,16 @@ func createProfile(path string) error { return os.Mkdir(path, 0700) }
 // profileTemp returns the user's temporary directory on Linux.
 func profileTemp() (string, error) { return os.TempDir(), nil }
 
+// A detached watcher can still use the dead test owner's home. Leave the
+// entire owner (including the profile and repositories) for a later sweep.
+func ownerInUse(prefix string) bool {
+	running, _ := homeProcesses([]byte("THEORA_HOME=" + prefix))
+	for _, p := range running {
+		unix.Close(int(p.Fd))
+	}
+	return len(running) > 0
+}
+
 // waitHomeProcesses blocks until no process started for this Theora home is left. A Task run
 // is detached from its console and keeps writing under the home after the console exits,
 // and a directory that is still gaining files cannot be removed. The product starts every

@@ -1623,8 +1623,17 @@ it('폴더 권한 알림에서 승인과 처리 중 상태를 보이고 하위 �
 })
 
 it('머리줄에서 정리 중 표시가 사라져도 샌드박스가 열릴 때까지 대화와 옆 막대에 준비 중을 보인다', async () => {
-  reply('/api/health', {cleaning:true})
-  await open(conversation({status:'working'}))
+  const warning = '콘솔이 비정상으로 끝나면 남은 샌드박스는 다음에 켤 때 정리합니다'
+  reply('/api/health', {cleaning:true, cleanup_warning:warning})
+  await open(conversation({status:'preparing', sandbox_pending:true}))
+  await element('[role=alert]',warning)
+  await element('.working','샌드박스 준비 중')
+  const stop = vi.fn(() => Response.json({ok:true}))
+  reply('/api/conversations/spring/interrupt',stop)
+  ;(await button('응답 멈춤')).click()
+  await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce())
+  conversation({status:'working'})
+  sendEvent('sandbox',{conversation:'spring'})
   await element('.head [role=status]', '샌드박스 정리 중')
   await element('.head .dot.run.pulse')
   await element('.working', '작업 중')

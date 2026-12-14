@@ -20,13 +20,9 @@ func main() {
 const workerName = "theora-worker.exe"
 
 func detach(cmd *exec.Cmd) {
-	// Give the independent run and its CLI children one hidden console.
-	// A console-less run makes each child allocate its own console host.
+	// The independent run and its CLI tools share a hidden console.
+	// Each worker gets its own console shared with its shell and MCP children.
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_CONSOLE, HideWindow: true}
-}
-
-func detachCleanup(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_BREAKAWAY_FROM_JOB | windows.CREATE_NO_WINDOW}
 }
 
 func hideInput(stdin *os.File) (func(), error) {

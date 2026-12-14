@@ -40,11 +40,15 @@ func TestSRTProcessConsoleCleanup(t *testing.T) {
 			t.Fatalf("finished Task export after restart: %v", err)
 		}
 	})
+	t.Run("watcher lost before ready", processWatcherLoss)
 	t.Run("startup during cleanup", processCleanupOverlap)
 	t.Run("shell during cleanup", processShellDuringCleanup)
 	t.Run("previous session", func(t *testing.T) { t.Parallel(); processRestartSession(t, false) })
-	t.Run("ended console", func(t *testing.T) { t.Parallel(); processEndedSession(t, false) })
-	t.Run("window close", func(t *testing.T) { processEndedSession(t, true) })
+	t.Run("ended console", func(t *testing.T) { t.Parallel(); processEndedSession(t, "quit") })
+	if runtime.GOOS == "linux" {
+		t.Run("SIGTERM", func(t *testing.T) { processEndedSession(t, "term") })
+	}
+	t.Run("window close", func(t *testing.T) { processEndedSession(t, "window") })
 	if runtime.GOOS == "windows" {
 		t.Run("locked file", func(t *testing.T) { t.Parallel(); processRestartSession(t, true) })
 	}
@@ -58,6 +62,34 @@ func blockSweep(t *testing.T, home string) (string, func()) {
 	left := filepath.Join(project, ".snapshot-interrupted", "index")
 	testdir.Write(t, left, "unpublished")
 	return left, release
+}
+
+func processWatcherLoss(t *testing.T) {
+	home, profile := testdir.Home(t)
+	old := startConsole(t, home, profile, "")
+	old.waitCleanup()
+	_, release := blockSweep(t, home)
+	defer release()
+	old.kill()
+	next := startConsole(t, home, profile, "")
+	events := next.events(t.Context(), "")
+	if next.guard == nil {
+		t.Fatal("watcher missing")
+	}
+	if err := next.guard.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	waitConsole(t, events, "early watcher failure", func() bool {
+		var status struct {
+			Cleaning bool
+			Warning  string `json:"cleanup_warning"`
+		}
+		next.get("/api/health", &status)
+		return status.Cleaning && strings.Contains(status.Warning, "준비 통보 실패")
+	})
+	release()
+	next.waitCleanup()
+	old.stop()
 }
 
 func processCleanupOverlap(t *testing.T) {
@@ -74,7 +106,8 @@ func processCleanupOverlap(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer port.Close()
-	next := startConsole(t, home, profile, "")
+	provider := make(chatProvider)
+	next := startConsole(t, home, profile, testdir.ModelServer(t, provider.chatServe))
 	var status struct {
 		Cleaning bool
 		Error    string `json:"cleanup_error"`
@@ -86,6 +119,18 @@ func processCleanupOverlap(t *testing.T) {
 	if _, err := os.Stat(left); err != nil {
 		t.Fatal(err)
 	}
+	events := next.events(t.Context(), "")
+	path := next.createConversationWithMode(repo, "Wait for the sandbox.", "auto")
+	receive(t, provider, events, "unblocked model").reply <- testdir.CallReply("shell", "command", "echo canceled > canceled.txt")
+	waitConsole(t, events, "blocked launch", func() bool { return next.view(path).SandboxPending })
+	next.call("POST", path+"/interrupt", nil, 200)
+	waitConsole(t, events, "interrupt before cleanup", func() bool {
+		v := next.view(path)
+		return v.Status == "idle" && !v.SandboxPending
+	})
+	next.sendMessage(path, "Just reply.")
+	receive(t, provider, events, "reply during previous cleanup").reply <- testdir.Text("OK.")
+	waitConsole(t, events, "model-only turn", func() bool { return next.view(path).Status == "idle" })
 	release()
 	old.stop()
 	next.waitCleanup()
@@ -94,6 +139,9 @@ func processCleanupOverlap(t *testing.T) {
 		t.Fatal(status.Error)
 	}
 	checkKilledConsole(t, home, repo, worker, box)
+	if _, err := os.Stat(filepath.Join(repo, "canceled.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("interrupted command ran", err)
+	}
 	if _, err := os.Stat(left); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("snapshot left after cleanup", err)
 	}
@@ -245,15 +293,15 @@ func checkKilledConsole(t *testing.T, home, repo, worker, box string) {
 	testdir.CheckGrants(t, []string{repo, home})
 }
 
-func processEndedSession(t *testing.T, window bool) {
+func processEndedSession(t *testing.T, how string) {
 	home, profile := testdir.Home(t)
 	repo := projectRepo(t)
 	testdir.SRT(t)
 	configureModel(t, home, profile)
 	lines := make(chan string, 32)
 	c, path, box, worker := processSessionFolders(t, home, profile, repo, lines)
-	if window {
-		c.closeWindow()
+	if how != "quit" {
+		c.closeSignal(how == "term")
 	} else {
 		c.quit()
 	}

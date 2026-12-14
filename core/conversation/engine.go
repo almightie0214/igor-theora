@@ -13,11 +13,9 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
-	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/judge"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/sandbox"
@@ -30,6 +28,7 @@ import (
 var contract string
 
 type Options struct {
+	Workers        sandbox.WorkerGroup
 	Home, Worker   string
 	Profile        string // the user profile: its secrets stay out of reach, ~ in paths names it
 	Store          *store.Store
@@ -61,6 +60,7 @@ type Engine struct {
 	rules                   *permission.Rules
 	projects                sync.Mutex
 	heads                   map[string]string
+	blocked                 error
 	foldersReady, swept     chan struct{}
 	boxMu                   sync.Mutex
 	boxes                   map[string]int      // open conversation sandboxes per write or create root
@@ -80,6 +80,7 @@ type Engine struct {
 	canvasLocks sync.Map
 	terms       terminals
 	idleSeconds atomic.Int64
+	leftovers   atomic.Bool
 	jobSeq      atomic.Uint64 // numbers background commands across sessions
 }
 type live struct {
@@ -110,6 +111,7 @@ type live struct {
 	noticeThrough   int64
 	// idle: the session waits for a human word. stopped: the human stopped the last turn,
 	// so words held for its end stay held. taken: words that go with the next model call.
+	preparing     bool
 	idle, stopped bool
 	taken         []session.Message
 
@@ -318,13 +320,16 @@ func (e *Engine) wakeLocked(c store.Conversation) {
 
 func (e *Engine) startLocked(c store.Conversation, branch string) {
 	ctx, cancel := context.WithCancelCause(e.ctx)
-	l := &live{askSlot: make(chan struct{}, 1), done: make(chan struct{}), Engine: e, c: c, mode: c.Mode, model: c.Model, cancel: cancel, wake: make(chan struct{}, 1), interrupt: make(chan struct{}, 1)}
+	l := &live{preparing: true, askSlot: make(chan struct{}, 1), done: make(chan struct{}), Engine: e, c: c, mode: c.Mode, model: c.Model, cancel: cancel, wake: make(chan struct{}, 1), interrupt: make(chan struct{}, 1)}
 	e.active[c.ID] = l
 	e.wg.Go(func() {
 		defer close(l.done)
 		err := l.run(ctx, branch)
 		e.mu.Lock()
 		defer e.mu.Unlock()
+		if errors.Is(context.Cause(ctx), errSessionEnd) {
+			err = errSessionEnd
+		}
 		if e.ctx.Err() != nil || errors.Is(err, errSessionEnd) {
 			l.status("idle", "기다림")
 		} else if err != nil {
@@ -373,24 +378,7 @@ func (l *live) run(ctx context.Context, branch string) error {
 	if err != nil {
 		return err
 	}
-	if err := l.WaitForFolders(ctx); err != nil {
-		return err
-	}
-	defer l.reserveFolders()()
-	// Reader transcripts go when each reader ends; a crash leaves them for the next session.
-	l.leftover(fileio.RemoveAll(filepath.Join(l.c.Dir, "readers")))
-	workers := filepath.Join(l.c.Dir, "workers", time.Now().UTC().Format("20060102T150405.000000000"))
-	worker, err := sandbox.StartHost(ctx, l.Worker, l.c.Repo, workers, settings.Stall)
-	if err != nil {
-		return errors.Join(err, fileio.RemoveAll(workers))
-	}
-	defer func() {
-		l.leftover(errors.Join(worker.Close(), fileio.RemoveAll(workers)))
-	}()
-	x := &executor{Worker: worker, stall: settings.Stall, l: l, life: ctx, boxes: make(map[*sandbox.Worker]*shellBox)}
-	x.watchJobs(worker)
-	// The output views of commands still running end with the session.
-	defer x.endJobs(worker, 0, sandbox.Result{Stopped: "closed"})
+	x := &executor{stall: settings.Stall, l: l, life: ctx, callCtx: ctx, boxes: make(map[*sandbox.Worker]*shellBox)}
 	l.mu.Lock()
 	l.exec = x
 	l.mu.Unlock()
@@ -566,6 +554,13 @@ func (e *Engine) Interrupt(id string) error {
 	if l == nil {
 		_, err := e.Store.Conversation(id)
 		return err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.preparing {
+		// Plugin hooks and MCP setup precede the first interruptible turn.
+		l.cancel(errSessionEnd)
+		return nil
 	}
 	select {
 	case l.interrupt <- struct{}{}:

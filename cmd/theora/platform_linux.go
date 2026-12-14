@@ -17,8 +17,6 @@ func detach(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 }
 
-func detachCleanup(cmd *exec.Cmd) { detach(cmd) }
-
 func hideInput(stdin *os.File) (func(), error) {
 	fd := int(stdin.Fd())
 	attr, err := unix.IoctlGetTermios(fd, unix.TCGETS)

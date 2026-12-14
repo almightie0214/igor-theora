@@ -70,6 +70,7 @@ func TestSRTWritePermissionNotice(t *testing.T) {
 	}
 	checkBlockedChildren(t)
 	checkCleanupPermission(t, filepath.Join(base, "shared"))
+	checkWorkspaceRevocation(t)
 	checkGrantScope(t, c)
 	t.Run("older fork", func(t *testing.T) { checkRuntimeFailure(t, "0.0.83-theora.3", "", true) })
 	t.Run("unrelated failure on older fork", func(t *testing.T) { checkRuntimeFailure(t, "0.0.83-theora.3", "작업 폴더 접근 거부", false) })
@@ -629,4 +630,43 @@ func checkArchiveCleanupFailure(t *testing.T, c *sandboxChat, path string) {
 			t.Fatal(item)
 		}
 	}
+}
+
+// Build a real persistent grant under an abandoned workspace. Its denial
+// must not strand a sibling that has no grants left.
+func checkWorkspaceRevocation(t *testing.T) {
+	t.Helper()
+	home, profile := testdir.Home(t)
+	c := sandboxConsole(t)
+	parent := filepath.Join(home, "theora-work")
+	good, bad := filepath.Join(parent, "ready"), filepath.Join(parent, "blocked")
+	testdir.Write(t, filepath.Join(good, "old"), "old")
+	if err := os.CopyFS(bad, os.DirFS(c.repo)); err != nil {
+		t.Fatal(err)
+	}
+	c.repo, c.mode = bad, "auto"
+	c.sandboxOpen()
+	c.sandboxSend("Hold repo", testdir.CallReply("shell", "command", "echo held > held.txt"))
+	if got := c.sandboxResult("Hold repo"); !strings.Contains(got, "exit_code=0") {
+		t.Fatal(got)
+	}
+	func() {
+		defer denyPermissionChange(t, bad)()
+		c.stop()
+		testdir.CheckKeptRepo(t, bad)
+		next := startConsole(t, home, profile, "")
+		defer next.stop()
+		next.waitCleanup()
+		if _, err := os.Stat(good); !os.IsNotExist(err) {
+			t.Fatal("sibling stranded", err)
+		}
+		if _, err := os.Stat(bad); err != nil {
+			t.Fatal(err)
+		}
+	}()
+	startConsole(t, home, profile, "").waitCleanup()
+	if _, err := os.Stat(bad); !os.IsNotExist(err) {
+		t.Fatal("retry left workspace", err)
+	}
+	testdir.CheckGrants(t, []string{home})
 }

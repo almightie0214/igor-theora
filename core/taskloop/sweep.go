@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -57,12 +58,13 @@ func (w *StaleWorkspaces) Remove(ctx context.Context, stall time.Duration) error
 	var err error
 	// The directory is the next process's only record of an abandoned
 	// workspace. Keep it until its persistent grants have been revoked.
-	if err := sandbox.ForgetUnder(ctx, stall, w.dirs...); err != nil {
-		return err
-	}
 	var remaining []string
 	for _, dir := range w.dirs {
-		if failure := fileio.RemoveAll(dir); failure != nil {
+		failure := sandbox.ForgetUnder(ctx, stall, dir)
+		if failure == nil || errors.Is(failure, exec.ErrNotFound) {
+			failure = fileio.RemoveAll(dir)
+		}
+		if failure != nil {
 			remaining = append(remaining, dir)
 			err = errors.Join(err, failure)
 		}

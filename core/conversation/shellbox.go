@@ -12,25 +12,30 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
 // A plan is consumed by the same serial tool call that got permission.
 // live.mu protects the workers, timers and jobs shared with the panel.
 type executor struct {
-	*sandbox.Worker
-	l             *live
-	life, callCtx context.Context
-	stall         time.Duration
-	plan          shellPlan
-	network       sandbox.NetworkMemory
-	jobs          []*Job
-	scope         writeScope
-	current       *shellBox
-	boxes         map[*sandbox.Worker]*shellBox
-	closing       sync.WaitGroup
-	lastFailure   string
-	starting      context.CancelFunc
+	hostMu         sync.Mutex
+	host           *sandbox.Worker
+	hostDir        string
+	folders        sync.Once
+	releaseFolders func()
+	l              *live
+	life, callCtx  context.Context
+	stall          time.Duration
+	plan           shellPlan
+	network        sandbox.NetworkMemory
+	jobs           []*Job
+	scope          writeScope
+	current        *shellBox
+	boxes          map[*sandbox.Worker]*shellBox
+	closing        sync.WaitGroup
+	lastFailure    string
+	starting       context.CancelFunc
 }
 
 type shellBox struct {
@@ -53,13 +58,11 @@ func (x *executor) acquire(ctx context.Context, p shellPlan) (*sandbox.Worker, f
 	if l.currentMode() != p.mode {
 		return nil, nil, errors.New(boundaryChanged)
 	}
-	if p.missing {
-		if err := x.createWorkDir(p); err != nil {
-			return nil, nil, err
-		}
+	if err := x.prepareDir(ctx, p); err != nil {
+		return nil, nil, err
 	}
 	if p.mode == "full" {
-		return x.Worker, func() {}, nil
+		return x.host, func() {}, nil
 	}
 	l.mu.Lock()
 	b := x.current
@@ -104,7 +107,9 @@ func (x *executor) setStarting(cancel context.CancelFunc) {
 	x.l.mu.Lock()
 	x.starting = cancel
 	x.l.mu.Unlock()
-	x.l.SandboxChanged(x.l.c.ID)
+	if x.l.SandboxChanged != nil {
+		x.l.SandboxChanged(x.l.c.ID)
+	}
 }
 
 // Do not let the session context close a running worker outside boxMu.
@@ -161,7 +166,16 @@ func (x *executor) nextScopeLocked(p shellPlan) (writeScope, bool) {
 	return scope, changed
 }
 
-func (x *executor) createWorkDir(p shellPlan) error {
+func (x *executor) prepareDir(ctx context.Context, p shellPlan) error {
+	if !p.missing && p.mode != "full" {
+		return nil
+	}
+	if err := x.ensureHost(ctx); err != nil {
+		return err
+	}
+	if !p.missing {
+		return nil
+	}
 	dir := p.dir
 	if p.mode != "full" {
 		home, err := filepath.EvalSymlinks(x.l.Home)
@@ -172,7 +186,7 @@ func (x *executor) createWorkDir(p shellPlan) error {
 			return fmt.Errorf("Theora 홈에는 셸 작업 폴더를 만들 수 없음: %s", dir)
 		}
 	}
-	if err := x.Worker.MakeDirectory(dir); err != nil {
+	if err := x.host.MakeDirectory(dir); err != nil {
 		return err
 	}
 	actual, err := filepath.EvalSymlinks(dir)
@@ -269,14 +283,27 @@ func (x *executor) shutdown() {
 	x.l.mu.Unlock()
 	x.closeBoxes(boxes)
 	x.closing.Wait()
+	if x.host != nil {
+		x.endJobs(x.host, 0, sandbox.Result{Stopped: "closed"})
+		x.l.leftover(errors.Join(x.host.Close(), fileio.RemoveAll(x.hostDir)))
+	}
+	if x.releaseFolders != nil {
+		x.releaseFolders()
+	}
 	x.l.access.update(x.l.c.ID, nil, false)
 }
 
 func (x *executor) WriteFile(path string, data []byte) error {
-	return x.writeTurnFile(path, true, func(dest string) error { return x.Worker.WriteFile(dest, data) })
+	if err := x.ensureHost(x.callCtx); err != nil {
+		return err
+	}
+	return x.writeTurnFile(path, true, func(dest string) error { return x.host.WriteFile(dest, data) })
 }
 func (x *executor) Edit(path, old, replacement string) error {
-	return x.writeTurnFile(path, false, func(dest string) error { return x.Worker.Edit(dest, old, replacement) })
+	if err := x.ensureHost(x.callCtx); err != nil {
+		return err
+	}
+	return x.writeTurnFile(path, false, func(dest string) error { return x.host.Edit(dest, old, replacement) })
 }
 
 func (x *executor) command(ctx context.Context, c *sandbox.Command) (*sandbox.Worker, func(), error) {

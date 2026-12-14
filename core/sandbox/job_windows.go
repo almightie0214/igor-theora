@@ -10,14 +10,18 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// WorkerGroup lets the console watcher observe workers and their entire trees.
+// Only the harness holds the kill-on-close job of each worker.
+type WorkerGroup struct{ Job windows.Handle }
+
 // Job membership is installed by CreateProcess, even if the launcher dies during startup.
-func startPlatformJob(cmd *exec.Cmd) (*runningJob, error) {
+func startPlatformJob(cmd *exec.Cmd, workers *WorkerGroup) (*runningJob, error) {
 	job, err := killingJob()
 	if err != nil {
 		return nil, err
 	}
 	var pid int
-	wait, err := launchInJob(cmd, job, &pid)
+	wait, err := launchInJob(cmd, job, &pid, workers)
 	if err != nil {
 		windows.CloseHandle(job)
 		return nil, err

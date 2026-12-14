@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -167,12 +168,14 @@ func addTaskCLI(t *testing.T, home, profile, path string) string {
 }
 
 type testConsole struct {
-	t             *testing.T
-	base, login   string
-	client        *http.Client
-	pid, guardPID int
+	t           *testing.T
+	base, login string
+	client      *http.Client
+	pid         int
+	guard       *os.Process
 	// quit ends a console started with a model as a person does; stop and kill end it at once.
-	stop, kill, quit, closeWindow func()
+	stop, kill, quit func()
+	closeSignal      func(bool)
 }
 
 // startConsole opens a real loopback console, authenticates with its printed URL, and reaps the process at cleanup.
@@ -216,7 +219,7 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 		}
 		<-drained
 		if err := cmd.Wait(); err != nil {
-			if _, ok := errors.AsType[*exec.ExitError](err); !ok {
+			if _, ok := errors.AsType[*exec.ExitError](err); !ok || graceful {
 				t.Error(err)
 			}
 		}
@@ -229,22 +232,13 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 		t.Fatalf("console startup: %s", line)
 	}
 	// No conversation or Task can start before the fixture sends its first request.
-	guard := childPID(t, cmd.Process.Pid, cmd.Path, 0)
-	if guard == 0 {
-		t.Fatal("no detached console cleanup process")
-	}
-	proc, err := os.FindProcess(guard)
-	if err != nil {
-		t.Fatal(err)
-	}
+	guard := pinChild(t, cmd.Process.Pid, cmd.Path, 0)
 	waitChildren := trackConsole(t, cmd.Process)
 	stop := sync.OnceFunc(func() {
 		kill()
 		waitChildren()
-		var waitErr error
-		err := proc.WithHandle(func(h uintptr) { waitErr = waitHandle(h) })
-		if err := errors.Join(err, waitErr, proc.Release()); err != nil {
-			t.Error(err)
+		if guard != nil {
+			waitWatcher(t, guard)
 		}
 	})
 	quit := sync.OnceFunc(func() {
@@ -262,10 +256,16 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &testConsole{t: t, base: base, login: login, client: &http.Client{Jar: jar}, stop: stop, kill: kill, quit: quit, pid: cmd.Process.Pid, guardPID: guard}
-	c.closeWindow = func() {
+	c := &testConsole{t: t, base: base, login: login, client: &http.Client{Jar: jar}, stop: stop, kill: kill, quit: quit, pid: cmd.Process.Pid, guard: guard}
+	c.closeSignal = func(term bool) {
 		t.Helper()
-		if err := closeConsoleWindow(t, c.pid); err != nil {
+		var err error
+		if term {
+			err = cmd.Process.Signal(syscall.SIGTERM)
+		} else {
+			err = closeConsoleWindow(t, c.pid)
+		}
+		if err != nil {
 			t.Fatal(err)
 		}
 		waitEvent(t, drained, (<-chan consoleEvent)(nil), "console window close")
@@ -349,7 +349,11 @@ func waitEvent[T, P any](t *testing.T, result <-chan T, progress <-chan P, what 
 }
 
 func (c *testConsole) runPID() int {
-	return childPID(c.t, c.pid, binaryPath("model-theora"), c.guardPID)
+	skip := 0
+	if c.guard != nil {
+		skip = c.guard.Pid
+	}
+	return childPID(c.t, c.pid, binaryPath("model-theora"), skip)
 }
 
 func (c *testConsole) waitCleanup() {
@@ -363,6 +367,59 @@ func (c *testConsole) waitCleanup() {
 	})
 }
 
+// Pin the OS object before rechecking its parent and image. Neither a
+// recycled PID nor a child gone before the second snapshot is a match.
+func pinChild(t *testing.T, parent int, exe string, skip int) *os.Process {
+	t.Helper()
+	pid := childPID(t, parent, exe, skip)
+	if pid == 0 {
+		return nil
+	}
+	proc, err := os.FindProcess(pid)
+	if childPID(t, parent, exe, skip) != pid {
+		if proc != nil {
+			proc.Release()
+		}
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return proc
+}
+
+func waitWatcher(t *testing.T, p *os.Process) {
+	t.Helper()
+	defer p.Release()
+	done := make(chan error, 1)
+	go func() {
+		var waitErr error
+		err := p.WithHandle(func(h uintptr) { waitErr = waitHandle(h) })
+		done <- errors.Join(err, waitErr)
+	}()
+	// Sample I/O only after an entire idle interval without an exit event.
+	previous := watcherActivity(p)
+	timer := time.NewTimer(30 * time.Second)
+	defer timer.Stop()
+	for {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Error(err)
+			}
+			return
+		case <-timer.C:
+			if now := watcherActivity(p); now == previous {
+				t.Errorf("cleanup process %d made no progress for 30s: %v", p.Pid, p.Kill())
+				return
+			} else {
+				previous = now
+			}
+			timer.Reset(30 * time.Second)
+		}
+	}
+}
+
 // watchRun pins the detached child for exit notification and reaps it on test failure.
 func watchRun(t *testing.T, c *testConsole) func() <-chan struct{} {
 	t.Helper()
@@ -374,21 +431,12 @@ func watchRun(t *testing.T, c *testConsole) func() <-chan struct{} {
 		if child != nil {
 			return exited
 		}
-		pid := c.runPID()
-		if pid == 0 {
-			return nil
+		skip := 0
+		if c.guard != nil {
+			skip = c.guard.Pid
 		}
-		proc, err := os.FindProcess(pid)
-		if err != nil {
-			if c.runPID() != pid {
-				return nil
-			}
-			t.Fatal(err)
-		}
-		if c.runPID() != pid {
-			if err := proc.Release(); err != nil {
-				t.Error(err)
-			}
+		proc := pinChild(t, c.pid, binaryPath("model-theora"), skip)
+		if proc == nil {
 			return nil
 		}
 		child = proc

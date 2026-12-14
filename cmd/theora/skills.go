@@ -65,12 +65,13 @@ func (a *consoleAPI) installSkill(r *http.Request) (any, error) {
 	if body.Path != "" && !filepath.IsLocal(filepath.FromSlash(body.Path)) {
 		return nil, &apiError{400, "하위 폴더는 원본 안의 상대 경로여야 함: " + body.Path}
 	}
+	a.temporary.Add(1)
 	stage := filepath.Join(a.home, skillInstallDir, rand.Text())
 	if err := os.MkdirAll(stage, 0700); err != nil {
-		return nil, err
+		return nil, errors.Join(err, a.endTemporary(stage))
 	}
 	result, err := a.installFrom(r.Context(), stage, body.Source, filepath.FromSlash(body.Path))
-	if cleanErr := fileio.RemoveAll(stage); cleanErr != nil {
+	if cleanErr := a.endTemporary(stage); cleanErr != nil {
 		err = errors.Join(err, fmt.Errorf("설치 임시 폴더를 지우지 못함 (%s): %w", stage, cleanErr))
 	}
 	if result.Name != "" {

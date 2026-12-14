@@ -25,6 +25,7 @@ func (l *live) leftover(err error) {
 	if err == nil {
 		return
 	}
+	l.leftovers.Store(true)
 	line := "세션 정리 실패: " + err.Error()
 	l.sandboxNotice(line, l.access.cleanupTickets(err)...)
 }
@@ -60,12 +61,20 @@ func (e *Engine) Sweep(ctx context.Context, other error) {
 	e.scanBoxes(ctx, settings.Stall)
 }
 
+// A lock failure must not expose another session's files to new workers.
+func (e *Engine) CleanupBlocked(err error) {
+	e.access.update("startup", err, true)
+	e.blocked = err
+	close(e.foldersReady)
+	close(e.swept)
+}
+
 func (e *Engine) WaitForFolders(ctx context.Context) error {
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-e.foldersReady:
-		return nil
+		return e.blocked
 	}
 }
 
@@ -74,8 +83,13 @@ func (e *Engine) waitForSweep(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-e.swept:
-		return nil
+		return e.blocked
 	}
+}
+
+func (e *Engine) Clean() bool {
+	err, _ := e.CleanupStatus()
+	return !e.Cleaning() && err == nil && !e.leftovers.Load()
 }
 
 func (e *Engine) Cleaning() bool {

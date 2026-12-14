@@ -154,6 +154,9 @@ func (a *consoleAPI) health(*http.Request) (any, error) {
 	}
 	data := map[string]any{"ok": err == nil}
 	a.mu.Lock()
+	if a.watchErr != nil {
+		data["cleanup_warning"] = a.watchErr.Error()
+	}
 	data["cleaning"] = a.conversations.Cleaning()
 	data["last_push_failure"] = a.lastPushFailure
 	cleanup, grants := a.conversations.CleanupStatus()

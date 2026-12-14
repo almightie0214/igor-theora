@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"unsafe"
@@ -42,7 +43,73 @@ func childPID(t *testing.T, parent int, exe string, skip int) int {
 
 // A detached test runner may have inherited an ignored Ctrl-C from its launcher.
 func enableTerminalInterrupt() {
+	if os.Getenv("THEORA_TEST_SINGLE_PROCESS") == "1" {
+		// Exercise real child creation denial in the isolated CLI process.
+		job, err := windows.CreateJobObject(nil, nil)
+		if err != nil {
+			panic(err)
+		}
+		var limits windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+		limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_ACTIVE_PROCESS
+		limits.BasicLimitInformation.ActiveProcessLimit = 1
+		if _, err = windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits))); err != nil {
+			panic(err)
+		}
+		if err = windows.AssignProcessToJobObject(job, windows.CurrentProcess()); err != nil {
+			panic(err)
+		}
+	}
 	windows.NewLazySystemDLL("kernel32.dll").NewProc("SetConsoleCtrlHandler").Call(0, 0)
+}
+
+func TestConsoleWithoutChildren(t *testing.T) {
+	t.Setenv("THEORA_TEST_SINGLE_PROCESS", "1")
+	home, profile := testdir.Home(t)
+	left := filepath.Join(home, "mcp-test", "interrupted")
+	testdir.Write(t, left, "old")
+	lines := make(chan string, 16)
+	c := launchConsole(t, home, profile, testdir.ModelServer(t, testdir.Fixed(testdir.Text("OK"))), lines)
+	c.waitCleanup()
+	var status struct {
+		OK      bool
+		Warning string `json:"cleanup_warning"`
+	}
+	c.get("/api/health", &status)
+	if !status.OK || !strings.Contains(status.Warning, "다음에 켤 때") {
+		t.Fatalf("no watcher: %+v", status)
+	}
+	if _, err := os.Stat(left); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("console did not clean", err)
+	}
+	for !strings.Contains(receive(t, lines, nil, "console warning"), "정리 프로세스 사용 불가") {
+	}
+}
+
+// A normal shutdown can close the host but leave an output directory locked.
+func TestHostCleanupAfterQuit(t *testing.T) {
+	c, _, _ := hostBackground(t)
+	dirs, err := filepath.Glob(filepath.Join(c.home, "projects", "*", "conversations", "*", "workers", "*"))
+	if err != nil || len(dirs) != 1 {
+		t.Fatal(dirs, err)
+	}
+	marker := filepath.Join(dirs[0], "locked.txt")
+	f, err := os.OpenFile(marker, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.quit()
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(c.home, "data", "cleanup-error.txt"))
+	if err != nil || !strings.Contains(string(data), "locked.txt") {
+		t.Fatalf("missing recovery diagnostic %s: %v", data, err)
+	}
+	next := startConsole(t, c.home, c.profile, "")
+	next.waitCleanup()
+	if _, err := os.Stat(dirs[0]); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("host folder not removed", err)
+	}
 }
 
 // Use a private hidden console so a window close never targets the test runner.
@@ -87,6 +154,13 @@ if (!([Test.Terminal]::AttachConsole(%d) -and [Test.Terminal]::SetConsoleCtrlHan
 		return fmt.Errorf("%w: %s", err, out)
 	}
 	return nil
+}
+
+func watcherActivity(proc *os.Process) string {
+	var io windows.IO_COUNTERS
+	query := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetProcessIoCounters")
+	proc.WithHandle(func(h uintptr) { query.Call(h, uintptr(unsafe.Pointer(&io))) })
+	return fmt.Sprint(io)
 }
 
 func waitHandle(handle uintptr) error {

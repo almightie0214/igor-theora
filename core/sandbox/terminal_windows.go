@@ -51,7 +51,7 @@ func StartTerminal(_, dir string, cols, rows int) (*Terminal, error) {
 	}
 	cmd := exec.Command(shell, "-NoLogo")
 	cmd.Dir = dir
-	info, err := createJobProcess(cmd, t.job, nil, t.console)
+	info, err := createJobProcess(cmd, []windows.Handle{t.job}, nil, t.console, 0)
 	if err != nil {
 		windows.CloseHandle(t.job)
 		windows.ClosePseudoConsole(t.console)
