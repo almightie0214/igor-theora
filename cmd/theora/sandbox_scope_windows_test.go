@@ -158,7 +158,14 @@ func temporaryDACL(t *testing.T, path, descriptor string) func() {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	old, err := windows.GetSecurityInfo(h, windows.SE_KERNEL_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err == nil {
+		var control windows.SECURITY_DESCRIPTOR_CONTROL
+		control, _, err = old.Control()
+		if err == nil && control&windows.SE_DACL_AUTO_INHERITED != 0 {
+			err = old.SetControl(windows.SE_DACL_AUTO_INHERIT_REQ, windows.SE_DACL_AUTO_INHERIT_REQ)
+		}
+	}
 	if err == nil {
 		err = windows.SetKernelObjectSecurity(h, windows.DACL_SECURITY_INFORMATION, sd)
 	}
@@ -197,22 +204,59 @@ func checkPermissionNotice(t *testing.T, c *sandboxChat, path string, tree bool)
 	}
 }
 
-// Exercise the exact command used after approval on a folder owned by
-// this test. No elevation is requested. Compare the OS access lists.
+// Compare the stored descriptor, not inheritance inferred by the file provider.
+func grantSecurity(t *testing.T, path string) string {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	sd, err := windows.GetSecurityInfo(windows.Handle(f.Fd()), windows.SE_KERNEL_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sd.String()
+}
+
+// Windows may format a numeric SID as a well-known alias, e.g. LA.
+func checkAddedDAC(t *testing.T, path, before, sid, flags string) {
+	t.Helper()
+	sd, err := windows.SecurityDescriptorFromString("D:(A;" + flags + ";WD;;;" + sid + ")")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := strings.TrimPrefix(sd.String(), "D:")
+	got := grantSecurity(t, path)
+	if strings.Count(got, entry) != 1 || strings.Replace(got, entry, "", 1) != before {
+		t.Fatalf("%s: want only %s added to %s, got %s", path, entry, before, got)
+	}
+}
+
+// Exercise the exact command used after approval without elevation.
 func checkGrantScope(t *testing.T, c *sandboxChat) {
 	t.Helper()
-	path := testdir.New(t)
-	sid := prepareGrantDirectory(t, path)
-	old, next := filepath.Join(path, "old"), filepath.Join(path, "next")
-	testdir.Write(t, old, "old")
-	security := func(name string) string {
-		sd, err := windows.GetNamedSecurityInfo(name, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.OWNER_SECURITY_INFORMATION)
-		if err != nil {
+	base := testdir.New(t)
+	sid := prepareGrantDirectory(t, base)
+	inherit, legacy := filepath.Join(base, "inherit"), filepath.Join(base, "legacy")
+	for _, dir := range []string{inherit, legacy} {
+		if err := os.Mkdir(dir, 0700); err != nil {
 			t.Fatal(err)
 		}
-		return sd.String()
 	}
-	before := security(old)
+	// A stored ACL without the auto-inheritance mark and an existing
+	// explicit grant for this same user must both survive.
+	defer temporaryDACL(t, legacy, "D:(A;;FR;;;"+sid+")(A;OICI;0x1301bf;;;AU)(A;OICI;FA;;;SY)")()
+	for _, path := range []string{legacy, inherit, base} {
+		checkGrantedFolder(t, c, path, sid)
+	}
+}
+
+func checkGrantedFolder(t *testing.T, c *sandboxChat, path, sid string) {
+	t.Helper()
+	old, next := filepath.Join(path, "old"), filepath.Join(path, "next")
+	testdir.Write(t, old, "old")
+	childBefore, before := grantSecurity(t, old), grantSecurity(t, path)
 	folder, err := os.Open(path)
 	if err != nil {
 		t.Fatal(err)
@@ -223,23 +267,46 @@ func checkGrantScope(t *testing.T, c *sandboxChat) {
 		t.Fatal(err)
 	}
 	id := fmt.Sprintf("%016x:%x", binary.LittleEndian.Uint64(info[:8]), info[8:])
-	if out, err := childCLI(t, c.home, c.profile, "", "grant-folder-dac", "single", path, id, sid).CombinedOutput(); err != nil {
-		t.Fatalf("grant: %v %s", err, out)
+	grant := func(mode string) {
+		t.Helper()
+		if out, err := childCLI(t, c.home, c.profile, "", "grant-folder-dac", mode, path, id, sid).CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v %s", mode, err, out)
+		}
 	}
+	grant("single")
+	grant("single")
+	checkAddedDAC(t, path, before, sid, "")
 	testdir.Write(t, next, "new")
-	if got := security(path); !strings.Contains(got, "(A;;WD;;;"+sid+")") || before != security(old) || before != security(next) {
-		t.Fatalf("folder %s, before %s, old %s, next %s", got, before, security(old), security(next))
+	if got := grantSecurity(t, old); got != childBefore || grantSecurity(t, next) != childBefore {
+		t.Fatalf("before %s, old %s, next %s", childBefore, got, grantSecurity(t, next))
 	}
-	if out, err := childCLI(t, c.home, c.profile, "", "grant-folder-dac", "tree", path, id, sid).CombinedOutput(); err != nil {
-		t.Fatalf("tree grant: %v %s", err, out)
+	before = grantSecurity(t, path)
+	deep := filepath.Join(path, "open", "deep")
+	testdir.Write(t, deep, "existing")
+	dirBefore, deepBefore := grantSecurity(t, filepath.Dir(deep)), grantSecurity(t, deep)
+	protected := filepath.Join(path, "protected")
+	testdir.Write(t, filepath.Join(protected, "nested"), "locked")
+	defer denyPermissionChange(t, protected)()
+	fence, nested := grantSecurity(t, protected), grantSecurity(t, filepath.Join(protected, "nested"))
+	grant("tree")
+	grant("tree")
+	checkAddedDAC(t, path, before, sid, "OICI")
+	checkAddedDAC(t, old, childBefore, sid, "ID")
+	checkAddedDAC(t, next, childBefore, sid, "ID")
+	checkAddedDAC(t, filepath.Dir(deep), dirBefore, sid, "OICIID")
+	checkAddedDAC(t, deep, deepBefore, sid, "ID")
+	if grantSecurity(t, protected) != fence || grantSecurity(t, filepath.Join(protected, "nested")) != nested {
+		t.Fatal("protected subtree changed")
 	}
-	if got := security(old); got == before || !strings.Contains(got, ";WD;;;"+sid+")") {
-		t.Fatalf("missing inherited right: %s", got)
-	}
+	checkGrantReplacement(t, c, id, sid)
+}
+
+func checkGrantReplacement(t *testing.T, c *sandboxChat, id, sid string) {
+	t.Helper()
 	replacement := testdir.New(t)
-	prior := security(replacement)
+	prior := grantSecurity(t, replacement)
 	for _, scope := range []string{"single", "tree"} {
-		if err := childCLI(t, c.home, c.profile, "", "grant-folder-dac", scope, replacement, id, sid).Run(); err == nil || security(replacement) != prior {
+		if err := childCLI(t, c.home, c.profile, "", "grant-folder-dac", scope, replacement, id, sid).Run(); err == nil || grantSecurity(t, replacement) != prior {
 			t.Fatalf("%s: granted to replacement", scope)
 		}
 	}

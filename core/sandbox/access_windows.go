@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"unsafe"
 
@@ -203,55 +202,22 @@ func grantAccess(mode, path, expected, user string) error {
 	if err != nil {
 		return err
 	}
-	h, file, err := openGrantTarget(path, expected, windows.READ_CONTROL|windows.WRITE_DAC)
+	access := uint32(windows.READ_CONTROL | windows.WRITE_DAC)
+	if mode == "tree" {
+		access |= windows.FILE_LIST_DIRECTORY
+	}
+	h, file, err := openGrantTarget(path, expected, access)
 	if err != nil {
 		return err
 	}
-	defer windows.CloseHandle(h)
+	target := os.NewFile(uintptr(h), path)
+	defer target.Close()
 	if file && mode == "tree" {
 		return windows.ERROR_DIRECTORY
 	}
-	return addWriteDAC(h, sid, mode == "tree")
-}
-
-func addWriteDAC(h windows.Handle, sid *windows.SID, tree bool) error {
-	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
-	if err != nil {
-		return err
+	var flags byte
+	if mode == "tree" {
+		flags = windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE
 	}
-	acl, _, err := sd.DACL()
-	if err != nil || acl == nil {
-		return windows.ERROR_INVALID_ACL
-	}
-	control, _, err := sd.Control()
-	if err != nil {
-		return err
-	}
-	var pin runtime.Pinner
-	pin.Pin(sid)
-	defer pin.Unpin()
-	entry := windows.EXPLICIT_ACCESS{AccessPermissions: windows.WRITE_DAC, AccessMode: windows.GRANT_ACCESS,
-		Trustee: windows.TRUSTEE{TrusteeForm: windows.TRUSTEE_IS_SID, TrusteeType: windows.TRUSTEE_IS_USER, TrusteeValue: windows.TrusteeValueFromSID(sid)}}
-	if tree {
-		entry.Inheritance = windows.SUB_CONTAINERS_AND_OBJECTS_INHERIT
-		updated, err := windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{entry}, acl)
-		if err != nil {
-			return err
-		}
-		return windows.SetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION, nil, nil, updated, nil)
-	}
-	// Do not propagate or enumerate descendants for a single object.
-	next, err := windows.BuildSecurityDescriptor(nil, nil, []windows.EXPLICIT_ACCESS{entry}, nil, sd)
-	if err != nil {
-		return err
-	}
-	// Windows retains the auto-inherited flag only with the request bit.
-	if control&windows.SE_DACL_AUTO_INHERITED != 0 {
-		control |= windows.SE_DACL_AUTO_INHERIT_REQ
-	}
-	const mask = windows.SE_DACL_AUTO_INHERITED | windows.SE_DACL_AUTO_INHERIT_REQ | windows.SE_DACL_PROTECTED
-	if err = next.SetControl(mask, control&mask); err != nil {
-		return err
-	}
-	return windows.SetKernelObjectSecurity(h, windows.DACL_SECURITY_INFORMATION, next)
+	return addWriteDAC(target, sid, flags)
 }
