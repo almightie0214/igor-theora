@@ -37,7 +37,7 @@ func (x *executor) ensureHost(ctx context.Context) error {
 	}
 	l := x.l
 	dir := filepath.Join(l.c.Dir, "workers", time.Now().UTC().Format("20060102T150405.000000000"))
-	worker, err := sandbox.StartHost(x.life, l.Worker, l.c.Repo, dir, x.stall, l.Workers)
+	worker, err := sandbox.StartHost(x.life, l.Worker, l.c.Repo, dir, x.stall)
 	if err != nil {
 		drop := fileio.RemoveAll(dir)
 		l.leftover(drop)

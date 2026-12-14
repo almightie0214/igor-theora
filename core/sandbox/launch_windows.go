@@ -14,7 +14,7 @@ import (
 
 // os/exec does not expose PROC_THREAD_ATTRIBUTE_JOB_LIST. Pass both the job
 // and the precise set of inheritable stdio handles in the creation attributes.
-func launchInJob(cmd *exec.Cmd, job windows.Handle, pid *int, workers *WorkerGroup) (func() (int, error), error) {
+func launchInJob(cmd *exec.Cmd, job windows.Handle, pid *int, launchingWorker bool) (func() (int, error), error) {
 	if cmd.Err != nil {
 		return nil, cmd.Err
 	}
@@ -36,17 +36,13 @@ func launchInJob(cmd *exec.Cmd, job windows.Handle, pid *int, workers *WorkerGro
 		}
 		defer windows.CloseHandle(handles[i])
 	}
-	jobs := []windows.Handle{job}
 	var flags uint32
-	if workers != nil {
+	if launchingWorker {
 		// Only the harness receives its console's close and Ctrl-C events.
 		// A worker's shell and MCP children share the worker's console.
 		flags = windows.CREATE_NO_WINDOW
-		if workers.Job != 0 {
-			jobs = []windows.Handle{workers.Job, job}
-		}
 	}
-	info, err := createJobProcess(cmd, jobs, &handles, 0, flags)
+	info, err := createJobProcess(cmd, job, &handles, 0, flags)
 	if err != nil {
 		return nil, err
 	}
@@ -65,7 +61,7 @@ func launchInJob(cmd *exec.Cmd, job windows.Handle, pid *int, workers *WorkerGro
 
 // createJobProcess starts cmd in job with either the given inheritable stdio handles
 // or, when console is set, attached to that pseudo console and inheriting nothing.
-func createJobProcess(cmd *exec.Cmd, jobs []windows.Handle, handles *[3]windows.Handle, console windows.Handle, flags uint32) (windows.ProcessInformation, error) {
+func createJobProcess(cmd *exec.Cmd, job windows.Handle, handles *[3]windows.Handle, console windows.Handle, flags uint32) (windows.ProcessInformation, error) {
 	var info windows.ProcessInformation
 	attrs, err := windows.NewProcThreadAttributeList(2)
 	if err != nil {
@@ -73,7 +69,7 @@ func createJobProcess(cmd *exec.Cmd, jobs []windows.Handle, handles *[3]windows.
 	}
 	defer attrs.Delete()
 	const jobList = 0x0002000D // PROC_THREAD_ATTRIBUTE_JOB_LIST
-	if err := attrs.Update(jobList, unsafe.Pointer(&jobs[0]), uintptr(len(jobs))*unsafe.Sizeof(jobs[0])); err != nil {
+	if err := attrs.Update(jobList, unsafe.Pointer(&job), unsafe.Sizeof(job)); err != nil {
 		return info, err
 	}
 	si := windows.StartupInfoEx{}

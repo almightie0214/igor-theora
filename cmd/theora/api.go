@@ -43,10 +43,17 @@ func jsonHandler(fn endpoint) http.HandlerFunc {
 
 var tailHost = regexp.MustCompile(`(?i)^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+ts\.net$`)
 
-// Login cleanup reads the server definitions before removing stale tokens.
-func (a *consoleAPI) afterFolders(fn endpoint) endpoint {
+func (a *consoleAPI) settingsReady(r *http.Request) error {
+	if a.conversations.Cleaning() {
+		return &apiError{http.StatusConflict, "샌드박스 정리 중입니다. 잠시 뒤에 다시 시도하세요."}
+	}
+	// A completed sweep can still have failed to acquire the lock.
+	return a.conversations.WaitForFolders(r.Context())
+}
+
+func (a *consoleAPI) whenReady(fn endpoint) endpoint {
 	return func(r *http.Request) (any, error) {
-		if err := a.conversations.WaitForFolders(r.Context()); err != nil {
+		if err := a.settingsReady(r); err != nil {
 			return nil, err
 		}
 		return fn(r)
@@ -121,14 +128,14 @@ func (a *consoleAPI) routes() http.Handler {
 		"PUT /api/models/used":           a.saveUsedModel,
 		"POST /api/models/used/refresh":  a.refreshUsedModels,
 		"GET /api/mcp":                   a.listMCP,
-		"PUT /api/mcp/{name}":            a.afterFolders(a.saveMCP),
-		"DELETE /api/mcp/{name}":         a.afterFolders(a.deleteMCP),
+		"PUT /api/mcp/{name}":            a.whenReady(a.saveMCP),
+		"DELETE /api/mcp/{name}":         a.whenReady(a.deleteMCP),
 		"POST /api/mcp/test":             a.testMCP,
 		"POST /api/mcp/import":           a.importMCP,
-		"POST /api/mcp/{name}/login":     a.afterFolders(a.loginMCP),
+		"POST /api/mcp/{name}/login":     a.whenReady(a.loginMCP),
 		"DELETE /api/mcp/{name}/login":   a.cancelLoginMCP,
 		"GET /api/skills":                a.listSkills,
-		"POST /api/skills":               a.afterFolders(a.installSkill),
+		"POST /api/skills":               a.whenReady(a.installSkill),
 		"GET /api/skills/external":       a.externalSkills,
 		"DELETE /api/skills/{name}":      a.deleteSkill,
 		"PUT /api/plugins/{name}":        a.switchPlugin,
@@ -154,13 +161,10 @@ func (a *consoleAPI) health(*http.Request) (any, error) {
 	}
 	data := map[string]any{"ok": err == nil}
 	a.mu.Lock()
-	if a.watchErr != nil {
-		data["cleanup_warning"] = a.watchErr.Error()
-	}
 	data["cleaning"] = a.conversations.Cleaning()
 	data["last_push_failure"] = a.lastPushFailure
 	cleanup, grants := a.conversations.CleanupStatus()
-	if cleanErr := errors.Join(cleanup, a.previousCleanup, a.retentionErr); cleanErr != nil {
+	if cleanErr := errors.Join(cleanup, a.retentionErr); cleanErr != nil {
 		data["cleanup_error"] = cleanErr.Error()
 		data["grants"] = grants
 	}

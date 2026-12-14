@@ -42,7 +42,7 @@ func TestMain(m *testing.M) {
 		resp.Body.Close()
 		return
 	case "model-theora":
-		enableTerminalInterrupt()
+		prepareCLIProcess()
 		ctx, stop := context.WithCancel(context.Background())
 		if len(os.Args) > 1 && os.Args[1] == "console" && os.Getenv("THEORA_TEST_CONSOLE_STDIN") == "1" {
 			go func() {
@@ -176,6 +176,7 @@ type testConsole struct {
 	// quit ends a console started with a model as a person does; stop and kill end it at once.
 	stop, kill, quit func()
 	closeSignal      func(bool)
+	terminate        func() error
 }
 
 // startConsole opens a real loopback console, authenticates with its printed URL, and reaps the process at cleanup.
@@ -209,11 +210,12 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 	stopping := make(chan struct{})
 	drained := make(chan struct{})
 	go scanConsole(pipe, first, diagnostics, stopping, drained)
+	c := &testConsole{t: t, pid: cmd.Process.Pid, terminate: cmd.Process.Kill}
 	graceful := false
 	kill := sync.OnceFunc(func() {
 		close(stopping)
 		if !graceful {
-			if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			if err := c.terminate(); err != nil && !errors.Is(err, os.ErrProcessDone) {
 				t.Error(err)
 			}
 		}
@@ -256,7 +258,8 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &testConsole{t: t, base: base, login: login, client: &http.Client{Jar: jar}, stop: stop, kill: kill, quit: quit, pid: cmd.Process.Pid, guard: guard}
+	c.base, c.login, c.client = base, login, &http.Client{Jar: jar}
+	c.stop, c.kill, c.quit, c.guard = stop, kill, quit, guard
 	c.closeSignal = func(term bool) {
 		t.Helper()
 		var err error

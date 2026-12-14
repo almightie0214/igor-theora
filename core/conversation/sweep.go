@@ -25,7 +25,6 @@ func (l *live) leftover(err error) {
 	if err == nil {
 		return
 	}
-	l.leftovers.Store(true)
 	line := "세션 정리 실패: " + err.Error()
 	l.sandboxNotice(line, l.access.cleanupTickets(err)...)
 }
@@ -85,11 +84,6 @@ func (e *Engine) waitForSweep(ctx context.Context) error {
 	case <-e.swept:
 		return e.blocked
 	}
-}
-
-func (e *Engine) Clean() bool {
-	err, _ := e.CleanupStatus()
-	return !e.Cleaning() && err == nil && !e.leftovers.Load()
 }
 
 func (e *Engine) Cleaning() bool {

@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/conversation"
@@ -41,9 +40,6 @@ type consoleAPI struct {
 	retaining              map[string]*itemLock
 	archivePolicyMu        sync.Mutex
 	retentionErr           error
-	previousCleanup        error
-	temporary              atomic.Int64
-	watchErr               error
 	rolesMu                sync.Mutex
 	wg                     sync.WaitGroup
 	catalogMu              sync.Mutex
@@ -89,7 +85,7 @@ func console(ctx context.Context, home, profile string, args []string, client *h
 	guard := startWatcher(exe)
 	defer guard.stop()
 	serving := make(chan struct{})
-	api, token, closeAPI, err := consoleHandler(ctx, db, home, profile, actual, exe, client, serving, guard)
+	api, token, closeAPI, err := consoleHandler(ctx, db, home, profile, actual, exe, client, serving)
 	if err != nil {
 		return err
 	}
@@ -103,7 +99,7 @@ func console(ctx context.Context, home, profile string, args []string, client *h
 	wg.Go(func() { api.supervise(ctx, guard, stderr) })
 	wg.Wait()
 	closeAPI()
-	if api.conversations.Clean() && api.temporary.Load() == 0 {
+	if failure, _ := api.conversations.CleanupStatus(); failure == nil && !api.conversations.Cleaning() {
 		guard.clean = true
 	}
 	if errors.Is(err, http.ErrServerClosed) {
@@ -113,7 +109,7 @@ func console(ctx context.Context, home, profile string, args []string, client *h
 }
 
 // consoleHandler binds the API to one home, user profile and listener. Close it before its store.
-func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, executable string, client *http.Client, serving <-chan struct{}, guard *cleanupProcess) (*consoleAPI, string, func(), error) {
+func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, executable string, client *http.Client, serving <-chan struct{}) (*consoleAPI, string, func(), error) {
 	token, err := consoleToken(home)
 	if err != nil {
 		return nil, "", nil, err
@@ -129,7 +125,7 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 	api := &consoleAPI{db: db, home: home, executable: executable, profile: profile, addr: addr, changed: make(chan struct{}), streams: map[chan string]bool{}, client: &pushClient, providerClient: client, starting: make(map[string]bool)}
 	ctx, cancel := context.WithCancel(ctx)
 	api.ctx = ctx
-	if err := api.openConversations(ctx, guard.workers); err != nil {
+	if err := api.openConversations(ctx); err != nil {
 		cancel()
 		return nil, "", nil, err
 	}

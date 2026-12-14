@@ -42,6 +42,8 @@ func TestSRTProcessConsoleCleanup(t *testing.T) {
 	})
 	t.Run("watcher lost before ready", processWatcherLoss)
 	t.Run("startup during cleanup", processCleanupOverlap)
+	t.Run("stop before first request", processStopPreparing)
+	t.Run("unavailable cleanup lock", processBlockedCleanup)
 	t.Run("shell during cleanup", processShellDuringCleanup)
 	t.Run("previous session", func(t *testing.T) { t.Parallel(); processRestartSession(t, false) })
 	t.Run("ended console", func(t *testing.T) { t.Parallel(); processEndedSession(t, "quit") })
@@ -64,6 +66,12 @@ func blockSweep(t *testing.T, home string) (string, func()) {
 	return left, release
 }
 
+func watcherDiagnostic(t *testing.T, lines <-chan string, want string) {
+	t.Helper()
+	for !strings.Contains(receive(t, lines, nil, want), want) {
+	}
+}
+
 func processWatcherLoss(t *testing.T) {
 	home, profile := testdir.Home(t)
 	old := startConsole(t, home, profile, "")
@@ -71,22 +79,20 @@ func processWatcherLoss(t *testing.T) {
 	_, release := blockSweep(t, home)
 	defer release()
 	old.kill()
-	next := startConsole(t, home, profile, "")
-	events := next.events(t.Context(), "")
+	lines := make(chan string, 16)
+	next := launchConsole(t, home, profile, "", lines)
 	if next.guard == nil {
 		t.Fatal("watcher missing")
 	}
 	if err := next.guard.Kill(); err != nil {
 		t.Fatal(err)
 	}
-	waitConsole(t, events, "early watcher failure", func() bool {
-		var status struct {
-			Cleaning bool
-			Warning  string `json:"cleanup_warning"`
-		}
-		next.get("/api/health", &status)
-		return status.Cleaning && strings.Contains(status.Warning, "준비 통보 실패")
-	})
+	watcherDiagnostic(t, lines, "준비 통보 실패")
+	var status struct{ Cleaning bool }
+	next.get("/api/health", &status)
+	if !status.Cleaning {
+		t.Fatal("lost cleanup order")
+	}
 	release()
 	next.waitCleanup()
 	old.stop()
@@ -120,6 +126,7 @@ func processCleanupOverlap(t *testing.T) {
 		t.Fatal(err)
 	}
 	events := next.events(t.Context(), "")
+	checkSettingsDuringCleanup(t, next)
 	path := next.createConversationWithMode(repo, "Wait for the sandbox.", "auto")
 	receive(t, provider, events, "unblocked model").reply <- testdir.CallReply("shell", "command", "echo canceled > canceled.txt")
 	waitConsole(t, events, "blocked launch", func() bool { return next.view(path).SandboxPending })
@@ -144,6 +151,81 @@ func processCleanupOverlap(t *testing.T) {
 	}
 	if _, err := os.Stat(left); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("snapshot left after cleanup", err)
+	}
+}
+
+func checkSettingsDuringCleanup(t *testing.T, c *testConsole) {
+	t.Helper()
+	for _, req := range []struct{ method, path string }{
+		{"PUT", "/api/mcp/test-server"}, {"DELETE", "/api/mcp/test-server"}, {"POST", "/api/mcp/test-server/login"}, {"POST", "/api/skills"}, {"POST", "/api/mcp/test"},
+	} {
+		data := c.call(req.method, req.path, map[string]any{"command": []string{"node"}}, 409)
+		if !strings.Contains(string(data), "샌드박스 정리 중입니다. 잠시 뒤에 다시 시도하세요.") {
+			t.Fatalf("%s: %s", req.path, data)
+		}
+	}
+}
+
+func processStopPreparing(t *testing.T) {
+	testdir.SRT(t)
+	home, profile := configuredHome(t)
+	repo := projectRepo(t)
+	testdir.Write(t, filepath.Join(home, "plugins", "start", "hooks", "hooks.json"), `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo ready"}]}]}}`)
+	_, release := blockSweep(t, home)
+	defer release()
+	provider := make(chatProvider)
+	c := startConsole(t, home, profile, testdir.ModelServer(t, provider.chatServe))
+	events := c.events(t.Context(), "")
+	const first, second = "Remember the title.", "Now answer."
+	path := c.createConversationWithMode(repo, first, "auto")
+	waitConsole(t, events, "startup hook waiting for cleanup", func() bool {
+		v := c.view(path)
+		return v.Status == "preparing" && v.SandboxPending
+	})
+	c.call("POST", path+"/interrupt", nil, 200)
+	waitConsole(t, events, "stopped preparation", func() bool {
+		v := c.view(path)
+		return v.Status == "idle" && !v.SandboxPending && len(v.Waiting) == 1 && v.Waiting[0].Body == first
+	})
+	release()
+	c.sendMessage(path, second)
+	q := receive(t, provider, events, "both messages after resuming")
+	if !testdir.HasMessage(q.input, "user", first) || !testdir.HasMessage(q.input, "user", second) {
+		t.Fatal("missing message after resuming", q.input.Items)
+	}
+	q.reply <- testdir.Text("Both received.")
+	(&chatSession{testConsole: c, path: path, events: events}).chatFinish(second)
+}
+
+func processBlockedCleanup(t *testing.T) {
+	home, profile := configuredHome(t)
+	lock := filepath.Join(home, "data", "cleanup.lock")
+	if err := os.Mkdir(lock, 0700); err != nil {
+		t.Fatal(err)
+	}
+	provider := make(chatProvider)
+	c := startConsole(t, home, profile, testdir.ModelServer(t, provider.chatServe))
+	c.waitCleanup()
+	var health struct {
+		OK    bool
+		Error string `json:"cleanup_error"`
+	}
+	c.get("/api/health", &health)
+	if !health.OK || !strings.Contains(health.Error, lock) {
+		t.Fatal(health)
+	}
+	events := c.events(t.Context(), "")
+	repo := projectRepo(t)
+	path := c.createConversationWithMode(repo, "Run the command", "auto")
+	receive(t, provider, events, "shell request").reply <- testdir.CallReply("shell", "command", "echo unexpected > unexpected.txt")
+	q := receive(t, provider, events, "lock error")
+	if out := testdir.ToolOutput(q.input, ""); !strings.Contains(out, "샌드박스 정리 잠금 실패") || !strings.Contains(out, lock) {
+		t.Fatal(out)
+	}
+	q.reply <- testdir.Text("Blocked.")
+	(&chatSession{testConsole: c, path: path, events: events}).chatFinish("Run the command")
+	if _, err := os.Stat(filepath.Join(repo, "unexpected.txt")); !os.IsNotExist(err) {
+		t.Fatal("command ran", err)
 	}
 }
 

@@ -20,16 +20,15 @@ import (
 	"github.com/almightie0214/igor-theora/core/judge"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/provider"
-	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func (a *consoleAPI) openConversations(ctx context.Context, workers sandbox.WorkerGroup) error {
+func (a *consoleAPI) openConversations(ctx context.Context) error {
 	if err := a.db.ResetConversationStatus(); err != nil {
 		return err
 	}
-	opts := conversation.Options{Workers: workers, Home: a.home, Profile: a.profile, Store: a.db, Worker: filepath.Join(filepath.Dir(a.executable), workerName), Delta: a.publishDelta, SandboxChanged: a.publishSandbox, JobsChanged: a.publishJobs, TerminalsChanged: a.publishTerminals, CleanupChanged: a.settingsChanged,
+	opts := conversation.Options{Home: a.home, Profile: a.profile, Store: a.db, Worker: filepath.Join(filepath.Dir(a.executable), workerName), Delta: a.publishDelta, SandboxChanged: a.publishSandbox, JobsChanged: a.publishJobs, TerminalsChanged: a.publishTerminals, CleanupChanged: a.settingsChanged,
 		RunTask: a.startDetached,
 		StopTask: func(id, reason string) error {
 			return a.signalStop(id, store.StopRequest{By: "conversation", Where: "대화 도우미", Why: reason})

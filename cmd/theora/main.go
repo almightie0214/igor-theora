@@ -59,7 +59,7 @@ func Command(ctx context.Context, args []string, home, profile string, client *h
 		return err
 	}
 	if args[0] == cleanupCommand {
-		return watchConsole(home, profile, args[1:])
+		return watchConsole(home, profile)
 	}
 	ctx, stop := commandContext(ctx, args[0])
 	defer stop()

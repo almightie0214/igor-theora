@@ -95,30 +95,27 @@ func TestProcessBrokenSettings(t *testing.T) {
 func TestProcessConsoleAddress(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
-	c := startConsole(t, home, profile, "")
+	lines := make(chan string, 16)
+	c := launchConsole(t, home, profile, "", lines)
 	c.waitCleanup()
-	var health struct {
-		OK      bool
-		Warning string `json:"cleanup_warning"`
-	}
-	c.get("/api/health", &health)
-	if !health.OK {
-		t.Fatal("console unavailable at the printed address")
-	}
-	if runtime.GOOS == "windows" && !strings.Contains(health.Warning, "작업 개체 전체") {
-		t.Fatalf("missing breakaway warning: %+v", health)
+	if runtime.GOOS == "windows" {
+		watcherDiagnostic(t, lines, "작업 개체 전체")
 	}
 	if c.guard == nil {
 		t.Fatal("no cleanup process")
 	}
-	events := c.events(t.Context(), "")
 	if err := c.guard.Kill(); err != nil {
 		t.Fatal(err)
 	}
-	waitConsole(t, events, "lost watcher", func() bool {
-		c.get("/api/health", &health)
-		return health.OK && strings.Contains(health.Warning, "정리 프로세스 사용 불가")
-	})
+	watcherDiagnostic(t, lines, "정리 프로세스 사용 불가")
+	var health struct {
+		OK    bool
+		Error string `json:"cleanup_error"`
+	}
+	c.get("/api/health", &health)
+	if !health.OK || health.Error != "" {
+		t.Fatalf("console after watcher exit: %+v", health)
+	}
 	child := childCLI(t, home, profile, "", "console", "--addr", "127.0.0.1:0")
 	activity := make(testdir.OutputActivity, 1)
 	ctx, cancel := testdir.IdleContext(t.Context(), activity, 10*time.Second)

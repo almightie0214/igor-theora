@@ -57,7 +57,7 @@ func privateConsole(cmd *exec.Cmd) { cmd.SysProcAttr.Setsid = true }
 
 func closeConsoleWindow(_ *testing.T, pid int) error { return unix.Kill(pid, unix.SIGHUP) }
 
-func enableTerminalInterrupt() {}
+func prepareCLIProcess() {}
 
 func interruptRun(_ *testing.T, pid int) error { return unix.Kill(pid, unix.SIGINT) }
 

@@ -24,7 +24,6 @@ import (
 // Policy grants reads on ReadOnly paths. Keep them disjoint from AllowWrite roots.
 // DenyWrite keeps paths inside AllowWrite roots unwritable.
 type Policy struct {
-	Workers                                                WorkerGroup
 	Stall                                                  time.Duration
 	Network                                                networkPolicy
 	AllowWrite, AllowCreate, ReadOnly, DenyRead, DenyWrite []string
@@ -253,7 +252,7 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 	cmd.Stderr = countedStream{cmd.Stderr, &w.transferred}
 	decoder := json.NewDecoder(io.TeeReader(reader, countedStream{io.Discard, &w.transferred}))
 	go func() {
-		err := w.runJob(life, cmd, init, reader, &policy.Workers)
+		err := w.runJob(life, cmd, init, reader)
 		if ctx.Err() == nil { // a failure that ended the worker from here, not its owner
 			err = errors.Join(err, context.Cause(life))
 		}

@@ -107,12 +107,7 @@ func (l *live) runIsolated(ctx context.Context, usageRole, dir string, s session
 		return err
 	}
 	path := filepath.Join(dir, "transcript.jsonl")
-	defer func() {
-		if failure := session.RemoveTranscript(path); failure != nil {
-			l.leftovers.Store(true)
-			err = errors.Join(err, failure)
-		}
-	}()
+	defer func() { err = errors.Join(err, session.RemoveTranscript(path)) }()
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	record := s.Record

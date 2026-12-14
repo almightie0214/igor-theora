@@ -111,11 +111,11 @@ func (j *runningJob) watch(ctx context.Context, exited *jobExit, ready <-chan st
 	}
 }
 
-func (w *Worker) runJob(ctx context.Context, cmd *exec.Cmd, init request, reader io.Closer, workers *WorkerGroup) error {
+func (w *Worker) runJob(ctx context.Context, cmd *exec.Cmd, init request, reader io.Closer) error {
 	if ctx.Err() != nil {
 		return nil
 	}
-	job, err := startJob(cmd, workers)
+	job, err := startJob(cmd, true)
 	if err != nil {
 		return err
 	}

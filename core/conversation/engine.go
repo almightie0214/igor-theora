@@ -28,7 +28,6 @@ import (
 var contract string
 
 type Options struct {
-	Workers        sandbox.WorkerGroup
 	Home, Worker   string
 	Profile        string // the user profile: its secrets stay out of reach, ~ in paths names it
 	Store          *store.Store
@@ -80,7 +79,6 @@ type Engine struct {
 	canvasLocks sync.Map
 	terms       terminals
 	idleSeconds atomic.Int64
-	leftovers   atomic.Bool
 	jobSeq      atomic.Uint64 // numbers background commands across sessions
 }
 type live struct {

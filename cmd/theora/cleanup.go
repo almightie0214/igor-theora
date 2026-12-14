@@ -8,52 +8,39 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/fileio"
-	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
 const cleanupCommand = "watch-console"
 
 type cleanupProcess struct {
-	cmd          *exec.Cmd
-	life         io.WriteCloser
-	ready        io.ReadCloser
-	workers      sandbox.WorkerGroup
-	closeWorkers func() error
-	exited       chan struct{}
-	exitErr      error
-	lock         *os.File
-	warning      error
-	clean        bool
+	cmd     *exec.Cmd
+	life    io.WriteCloser
+	ready   io.ReadCloser
+	exited  chan struct{}
+	exitErr error
+	warning error
+	clean   bool
 }
 
 func startWatcher(exe string) *cleanupProcess {
-	p, err := launchWatcher(exe, true)
-	if err == nil {
-		return p
+	p, err := launchWatcher(exe)
+	if err != nil {
+		return &cleanupProcess{warning: withoutWatcher(err)}
 	}
-	if separationDenied(err) {
-		second, failure := launchWatcher(exe, false)
-		if failure == nil {
-			second.warning = separationWarning(err)
-			return second
-		}
-		err = errors.Join(err, failure)
-	}
-	return &cleanupProcess{warning: withoutWatcher(err)}
+	return p
 }
 
 func withoutWatcher(err error) error {
 	return fmt.Errorf("콘솔이 비정상으로 끝나면 남은 샌드박스는 다음에 켤 때 정리합니다 · 정리 프로세스 사용 불가: %w", err)
 }
 
-func launchWatcher(exe string, detached bool) (*cleanupProcess, error) {
-	cmd := exec.Command(exe, cleanupCommand)
+func startCleanupProcess(cmd *exec.Cmd) (*cleanupProcess, error) {
 	life, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -64,7 +51,7 @@ func launchWatcher(exe string, detached bool) (*cleanupProcess, error) {
 		return nil, err
 	}
 	p := &cleanupProcess{cmd: cmd, life: life, ready: ready, exited: make(chan struct{})}
-	if err := p.start(detached); err != nil {
+	if err := cmd.Start(); err != nil {
 		life.Close()
 		ready.Close()
 		return nil, err
@@ -85,17 +72,8 @@ func (p *cleanupProcess) wait(ctx context.Context) error {
 }
 
 func (p *cleanupProcess) stop() {
-	if p.lock != nil {
-		p.lock.Close()
-	}
-	if p.cmd == nil {
-		return
-	}
-	if err := p.closeWorkers(); err != nil {
-		fmt.Fprintln(os.Stderr, "워커 종료 감시 해제 실패:", err)
-	}
 	if p.life == nil {
-		return
+		return // No watcher was started, or it has already exited.
 	}
 	if p.clean {
 		if _, err := p.life.Write([]byte{1}); err != nil {
@@ -125,7 +103,7 @@ func cleanupLock(home string) (*os.File, error) {
 
 // Acquire asynchronously so closing a console queued behind another sweep
 // never depends on the earlier process finishing.
-func (p *cleanupProcess) takeOver(ctx context.Context, home string) error {
+func waitCleanupLock(ctx context.Context, home string) (*os.File, error) {
 	type result struct {
 		lock *os.File
 		err  error
@@ -143,46 +121,53 @@ func (p *cleanupProcess) takeOver(ctx context.Context, home string) error {
 	}()
 	select {
 	case r := <-done:
-		p.lock = r.lock
-		return r.err
+		return r.lock, r.err
 	case <-ctx.Done():
-		return ctx.Err()
+		return nil, ctx.Err()
 	}
 }
 
-func (a *consoleAPI) watcherWarning(stderr io.Writer, err error) {
-	fmt.Fprintln(stderr, err)
-	a.mu.Lock()
-	a.watchErr = err
-	a.mu.Unlock()
-	a.settingsChanged()
+func watcherWarning(stderr io.Writer, err error) {
+	fmt.Fprintln(stderr, strings.Join(strings.Fields(err.Error()), " "))
 }
 
-// Read the handshake before Wait closes the command's pipes. Once ready,
-// observe exit even while the startup sweep is blocked on another resource.
+// Read the handshake before Wait closes the pipes. After readiness the
+// console lock alone excludes a successor if this watcher dies.
 func (a *consoleAPI) supervise(ctx context.Context, p *cleanupProcess, stderr io.Writer) {
 	if p.warning != nil {
-		a.watcherWarning(stderr, p.warning)
+		watcherWarning(stderr, p.warning)
 	}
 	if p.cmd != nil {
 		err := p.wait(ctx)
-		go func() { p.exitErr = p.cmd.Wait(); close(p.exited) }()
+		go func() {
+			p.exitErr = p.cmd.Wait()
+			if err == nil && ctx.Err() == nil {
+				cause := p.exitErr
+				if cause == nil {
+					cause = errors.New("준비 후 예기치 않게 종료됨")
+				}
+				watcherWarning(stderr, withoutWatcher(cause))
+			}
+			close(p.exited)
+		}()
 		if ctx.Err() != nil {
 			return
 		}
 		if err == nil {
-			done := make(chan struct{})
-			go func() { defer close(done); a.monitorWatcher(ctx, p, stderr) }()
 			a.startCleanup(ctx, stderr)
-			<-done
+			select {
+			case <-ctx.Done():
+			case <-p.exited:
+				p.life = nil
+			}
 			return
 		}
 		<-p.exited
-		p.life.Close()
 		p.life = nil
-		a.watcherWarning(stderr, withoutWatcher(fmt.Errorf("준비 통보 실패: %w", errors.Join(err, p.exitErr))))
+		watcherWarning(stderr, withoutWatcher(fmt.Errorf("준비 통보 실패: %w", errors.Join(err, p.exitErr))))
 	}
-	if err := p.takeOver(ctx, a.home); err != nil {
+	lock, err := waitCleanupLock(ctx, a.home)
+	if err != nil {
 		if ctx.Err() == nil {
 			err = fmt.Errorf("샌드박스 정리 잠금 실패: %w", err)
 			fmt.Fprintln(stderr, err)
@@ -191,41 +176,13 @@ func (a *consoleAPI) supervise(ctx context.Context, p *cleanupProcess, stderr io
 		}
 		return
 	}
+	defer lock.Close()
 	a.startCleanup(ctx, stderr)
+	<-ctx.Done()
 }
 
-func (a *consoleAPI) monitorWatcher(ctx context.Context, p *cleanupProcess, stderr io.Writer) {
-	select {
-	case <-ctx.Done():
-		return
-	case <-p.exited:
-	}
-	if ctx.Err() != nil {
-		return
-	}
-	p.life.Close()
-	p.life = nil
-	err := p.exitErr
-	if err == nil {
-		err = errors.New("준비 후 예기치 않게 종료됨")
-	}
-	a.watcherWarning(stderr, withoutWatcher(err))
-	// The console still owns console.lock. No successor can have started
-	// between the watcher's death and this reacquisition.
-	if failure := p.takeOver(ctx, a.home); failure != nil && ctx.Err() == nil {
-		a.watcherWarning(stderr, withoutWatcher(errors.Join(err, failure)))
-	}
-}
-
-func watchConsole(home, profile string, args []string) error {
-	if len(args) != 1 {
-		return os.ErrInvalid
-	}
-	handle, err := strconv.ParseUint(args[0], 10, 64)
-	if err != nil {
-		return err
-	}
-	waitWorkers := prepareWatcher(uintptr(handle))
+func watchConsole(home, profile string) error {
+	prepareWatcher()
 	lock, err := cleanupLock(home)
 	if err != nil {
 		fmt.Fprint(os.Stdout, err)
@@ -238,16 +195,7 @@ func watchConsole(home, profile string, args []string) error {
 	if _, err := io.ReadFull(os.Stdin, b[:]); err == nil && b[0] == 1 {
 		return nil
 	}
-	settings, settingsErr := config.ReadSettings(home, sandbox.DefaultStall)
-	stall := settings.Stall
-	if settingsErr != nil {
-		stall = sandbox.DefaultStall
-	}
-	err = waitWorkers(stall)
-	if err == nil {
-		err = recoverConsole(home, profile)
-	}
-	if err != nil {
+	if err := recoverConsole(home, profile); err != nil {
 		path := filepath.Join(home, "data", "cleanup-error.txt")
 		return errors.Join(err, fileio.WriteFile(path, []byte(err.Error()), 0600))
 	}
@@ -275,33 +223,16 @@ func (a *consoleAPI) startCleanup(ctx context.Context, stderr io.Writer) {
 	path := filepath.Join(a.home, "data", "cleanup-error.txt")
 	data, err := fileio.ReadFile(path)
 	if err == nil {
-		previous := fmt.Errorf("이전 콘솔 종료 후 정리 실패: %s", data)
-		fmt.Fprintln(stderr, previous)
-		a.mu.Lock()
-		a.previousCleanup = previous
-		a.mu.Unlock()
-		a.settingsChanged()
+		fmt.Fprintf(stderr, "이전 콘솔 종료 후 정리 실패: %s\n", data)
 		err = os.Remove(path)
 	} else if errors.Is(err, os.ErrNotExist) {
 		err = nil
 	}
 	sweepSession(ctx, a.conversations, err)
-	a.mu.Lock()
-	a.previousCleanup = nil
-	a.mu.Unlock()
 	if failure, _ := a.conversations.CleanupStatus(); failure != nil {
 		fmt.Fprintln(stderr, "지난 세션 정리 실패:", failure)
 	}
 	a.settingsChanged()
-}
-
-// Include both active requests and failed removals in the shutdown decision.
-func (a *consoleAPI) endTemporary(path string) error {
-	if err := fileio.RemoveAll(path); err != nil {
-		return err
-	}
-	a.temporary.Add(-1)
-	return nil
 }
 
 func sweepSession(ctx context.Context, e *conversation.Engine, other error) {

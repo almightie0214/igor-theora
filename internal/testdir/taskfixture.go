@@ -63,7 +63,7 @@ func ToolOutput(q codex.Request, callID string) string {
 }
 
 func HostWorker(ctx context.Context, exe, dir string, policy sandbox.Policy, env sandbox.Env) (*sandbox.Worker, error) {
-	return sandbox.StartHost(ctx, exe, dir, env.State, policy.Stall, policy.Workers)
+	return sandbox.StartHost(ctx, exe, dir, env.State, policy.Stall)
 }
 
 func CallReply(name string, fields ...any) codex.Response {

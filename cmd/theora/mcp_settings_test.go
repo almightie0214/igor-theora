@@ -82,6 +82,7 @@ func TestConsoleMCPSettings(t *testing.T) {
 	testdir.Write(t, path, `{"servers":{"broken":{"comand":["uvx"]}}}`)
 	desk := testdir.Server(t, deskRPC(t, make(chan string, 8)))
 	c := startConsole(t, home, profile, "")
+	c.waitCleanup()
 
 	if res := c.mcpTest(map[string]any{"name": "desk", "url": desk}); fmt.Sprint(res.State, res.Tools) != "ok[lookup reserve]" {
 		t.Fatalf("desk test: %+v", res)
@@ -328,6 +329,7 @@ func TestConsoleMCPLogin(t *testing.T) {
 	home, profile := testdir.Home(t)
 	desk, other := newAuthDesk(t), newAuthDesk(t)
 	c := startConsole(t, home, profile, "")
+	c.waitCleanup()
 	c.call("PUT", "/api/mcp/desk", map[string]any{"url": desk.url}, 200)
 	c.expectRowTest("desk", desk.url, "login")
 
@@ -412,6 +414,7 @@ func TestSRTChatMCPSettings(t *testing.T) {
 		})
 	}
 	c := startConsole(t, home, profile, testdir.ModelServer(t, testdir.Steps(offered(true, false), offered(true, true), offered(false, false))))
+	c.waitCleanup()
 	s := &chatSession{testConsole: c, events: c.events(t.Context(), "")}
 	path := filepath.Join(profile, ".theora", "secrets", "mcp.json")
 	vault := newAuthDesk(t)
