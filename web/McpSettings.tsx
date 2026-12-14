@@ -164,8 +164,10 @@ export function McpSettings({version}: {version: number}) {
   const reload = () => setLocal(v => v + 1)
   async function testRow(r: Row) {
     setTesting(prev => new Set(prev).add(r.name))
-    try { await request('/api/mcp/test', {name: r.name, from: r.name, command: r.command, env: r.env, url: r.url, token: r.token}) }
-    catch (e) { setFailure(errorText(e)) }
+    try {
+      await request('/api/mcp/test', {name: r.name, from: r.name, command: r.command, env: r.env, url: r.url, token: r.token})
+      setFailure('')
+    } catch (e) { setFailure(errorText(e)) }
     finally { setTesting(prev => { const next = new Set(prev); next.delete(r.name); return next }); reload() }
   }
   async function login(name: string) {
@@ -173,6 +175,7 @@ export function McpSettings({version}: {version: number}) {
     const tab = window.open('about:blank', '_blank')
     try {
       const r = await request<{url?: string}>('/api/mcp/' + encodeURIComponent(name) + '/login', {})
+      setFailure('')
       if (!r.url) tab?.close()
       else if (tab) { tab.opener = null; tab.location.href = r.url }
       else location.href = r.url // A blocked popup leaves this tab; the callback page links back.
@@ -180,7 +183,7 @@ export function McpSettings({version}: {version: number}) {
     reload()
   }
   async function cancelLogin(name: string) {
-    try { await request('/api/mcp/' + encodeURIComponent(name) + '/login', undefined, undefined, 'DELETE') }
+    try { await request('/api/mcp/' + encodeURIComponent(name) + '/login', undefined, undefined, 'DELETE'); setFailure('') }
     catch (e) { setFailure(errorText(e)) }
     reload()
   }

@@ -61,7 +61,7 @@ func prepareCLIProcess() {}
 
 func interruptRun(_ *testing.T, pid int) error { return unix.Kill(pid, unix.SIGINT) }
 
-func watcherActivity(proc *os.Process) string {
+func processActivity(proc *os.Process) string {
 	data, _ := os.ReadFile(fmt.Sprintf("/proc/%d/io", proc.Pid))
 	return string(data)
 }

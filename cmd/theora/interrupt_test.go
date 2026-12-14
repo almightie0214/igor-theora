@@ -12,7 +12,8 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-// Ctrl-C during a shell call ends the command and worker, not just the model request.
+// Send Ctrl-C to a directly launched Task while its shell command is running.
+// Windows also observes the entire job exiting. Linux checks the recorded stop.
 func TestSRTInterruptRunningCommand(t *testing.T) {
 	testdir.SRT(t)
 	home, profile := configuredHome(t)

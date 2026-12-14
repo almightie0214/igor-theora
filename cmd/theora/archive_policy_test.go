@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"strings"
-	"sync"
 
 	"path/filepath"
 	"slices"
@@ -108,6 +107,20 @@ func TestSRTConsoleArchivesInactiveItems(t *testing.T) {
 		t.Fatal(err)
 	}
 	c = restartDuringArchive(t, j, model, repo, other, recent)
+	c.waitResult("automatic archive and Git cleanup", func() bool {
+		var state struct{ Items []struct{ ID string } }
+		c.get("/api/archives", &state)
+		var archived []string
+		for _, item := range state.Items {
+			archived = append(archived, item.ID)
+		}
+		if !slices.Contains(archived, j.id) || !slices.Contains(archived, second.id) || !slices.Contains(archived, chat) {
+			return false
+		}
+		// The batch marker is removed only after Git finishes pruning.
+		_, err := os.Stat(filepath.Join(repo, "theora-prune-pending"))
+		return os.IsNotExist(err)
+	})
 	for _, id := range []string{j.id, second.id} {
 		if refs := taskRefs(t, repo, id); refs != "" {
 			t.Fatalf("%s still has refs after archive: %s", id, refs)
@@ -146,24 +159,17 @@ func restartDuringArchive(t *testing.T, j *consoleJob, model, repo, chat, task s
 	if err != nil {
 		t.Fatal(err)
 	}
-	unlock := sync.OnceFunc(func() {
+	defer func() {
 		if err := release(); err != nil {
-			t.Fatal(err)
+			t.Error(err)
 		}
-	})
-	defer unlock()
+	}()
 	c := startConsole(t, j.home, j.profile, model)
 	c.client.Timeout = 10 * time.Second
 	c.call("GET", "/api/tasks/"+task, nil, 200)
 	c.call("GET", chat, nil, 200)
 	c.sendMessage(chat, "Continue while archiving")
 	c.client.Timeout = 0
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	events := c.events(ctx, "")
-	unlock()
-	for receive(t, events, nil, "archive settings notification").Kind != "settings" {
-	}
 	return c
 }
 
@@ -197,13 +203,6 @@ func checkArchiveGitCalls(t *testing.T, trace string, tasks int) {
 		t.Fatalf("archiving %d Tasks: got %d update-ref --stdin and %d gc --prune=now", tasks, updates, prunes)
 	}
 	t.Logf("%d Tasks: %d update-ref --stdin, %d gc --prune=now", tasks, updates, prunes)
-}
-
-func waitArchiveResults(t *testing.T, c *testConsole, done func() bool) {
-	t.Helper()
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	waitConsole(t, c.events(ctx, ""), "archive sweep", done)
 }
 
 func holdPolicyTask(t *testing.T, j *consoleJob) {
@@ -300,7 +299,7 @@ func TestConsoleArchiveExpiry(t *testing.T) {
 	policyAge(t, db, "archived_at", ids[1], 8)
 	c.stop()
 	c = startConsole(t, home, profile, "")
-	waitArchiveResults(t, c, func() bool {
+	c.waitResult("expired archive removal", func() bool {
 		var state struct{ Items []struct{ ID string } }
 		c.get("/api/archives", &state)
 		return len(state.Items) == 3

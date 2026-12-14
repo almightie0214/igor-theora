@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -95,26 +94,11 @@ func TestProcessBrokenSettings(t *testing.T) {
 func TestProcessConsoleAddress(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
-	lines := make(chan string, 16)
-	c := launchConsole(t, home, profile, "", lines)
-	c.waitCleanup()
-	if runtime.GOOS == "windows" {
-		watcherDiagnostic(t, lines, "작업 개체 전체")
-	}
-	if c.guard == nil {
-		t.Fatal("no cleanup process")
-	}
-	if err := c.guard.Kill(); err != nil {
-		t.Fatal(err)
-	}
-	watcherDiagnostic(t, lines, "정리 프로세스 사용 불가")
-	var health struct {
-		OK    bool
-		Error string `json:"cleanup_error"`
-	}
+	c := startConsole(t, home, profile, "")
+	var health struct{ OK bool }
 	c.get("/api/health", &health)
-	if !health.OK || health.Error != "" {
-		t.Fatalf("console after watcher exit: %+v", health)
+	if !health.OK {
+		t.Fatal("console unavailable at the printed address")
 	}
 	child := childCLI(t, home, profile, "", "console", "--addr", "127.0.0.1:0")
 	activity := make(testdir.OutputActivity, 1)

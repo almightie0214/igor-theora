@@ -44,7 +44,6 @@ func TestSRTProcessConsoleStop(t *testing.T) {
 	path := "/api/tasks/" + id
 	for _, want := range []store.StopRequest{
 		{By: "person", Where: "콘솔 멈춤 단추", Why: "사람이 멈춤"},
-		{By: "person", Where: "theora run 터미널 Ctrl-C", Why: "사람이 멈춤"},
 		{By: "conversation", Where: "대화 도우미", Why: why},
 	} {
 		t.Log(want.Where)
@@ -61,18 +60,9 @@ func TestSRTProcessConsoleStop(t *testing.T) {
 		if detail.Summary.Display != "running" {
 			t.Fatalf("live task: %+v", detail.Summary)
 		}
-		switch want.Where {
-		case "콘솔 멈춤 단추":
+		if want.By == "person" {
 			c.call("POST", path+"/stop", nil, 200)
-		case "theora run 터미널 Ctrl-C":
-			pid := c.runPID()
-			if pid == 0 {
-				t.Fatal("no terminal process")
-			}
-			if err := interruptRun(t, pid); err != nil {
-				t.Fatal(err)
-			}
-		default:
+		} else {
 			s := &chatSession{testConsole: c, events: c.events(ctx, ""), path: c.createConversation(repo, why)}
 			ask := s.chatAskPath("task_stop")
 			// The card and the conversation list say in words which Task stops and why, not the call's JSON.

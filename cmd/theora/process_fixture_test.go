@@ -171,7 +171,7 @@ type testConsole struct {
 	t           *testing.T
 	base, login string
 	client      *http.Client
-	pid         int
+	process     *os.Process
 	guard       *os.Process
 	// quit ends a console started with a model as a person does; stop and kill end it at once.
 	stop, kill, quit func()
@@ -210,7 +210,7 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 	stopping := make(chan struct{})
 	drained := make(chan struct{})
 	go scanConsole(pipe, first, diagnostics, stopping, drained)
-	c := &testConsole{t: t, pid: cmd.Process.Pid, terminate: cmd.Process.Kill}
+	c := &testConsole{t: t, process: cmd.Process, terminate: cmd.Process.Kill}
 	graceful := false
 	kill := sync.OnceFunc(func() {
 		close(stopping)
@@ -266,12 +266,14 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 		if term {
 			err = cmd.Process.Signal(syscall.SIGTERM)
 		} else {
-			err = closeConsoleWindow(t, c.pid)
+			err = closeConsoleWindow(t, c.process.Pid)
 		}
 		if err != nil {
 			t.Fatal(err)
 		}
-		waitEvent(t, drained, (<-chan consoleEvent)(nil), "console window close")
+		if _, _, err := waitProcessEvent(cmd.Process, drained); err != nil {
+			t.Fatalf("console close: %v", err)
+		}
 		graceful = true
 		stop()
 	}
@@ -351,23 +353,26 @@ func waitEvent[T, P any](t *testing.T, result <-chan T, progress <-chan P, what 
 	}
 }
 
-func (c *testConsole) runPID() int {
-	skip := 0
-	if c.guard != nil {
-		skip = c.guard.Pid
-	}
-	return childPID(c.t, c.pid, binaryPath("model-theora"), skip)
-}
-
 func (c *testConsole) waitCleanup() {
 	c.t.Helper()
-	ctx, cancel := context.WithCancel(c.t.Context())
-	defer cancel()
-	waitConsole(c.t, c.events(ctx, ""), "sandbox cleanup", func() bool {
+	c.waitResult("sandbox cleanup", func() bool {
 		var status struct{ Cleaning bool }
 		c.get("/api/health", &status)
 		return !status.Cleaning
 	})
+}
+
+// An event prompts a fresh read. Only the requested result ends the wait.
+func (c *testConsole) waitResult(what string, ready func() bool) {
+	c.t.Helper()
+	ctx, cancel := context.WithCancel(c.t.Context())
+	defer cancel()
+	events := c.events(ctx, "")
+	for !ready() {
+		if _, ok, err := waitProcessEvent(c.process, events); err != nil || !ok {
+			c.t.Fatalf("waiting for %s: stream open=%t, %v", what, ok, err)
+		}
+	}
 }
 
 // Pin the OS object before rechecking its parent and image. Neither a
@@ -400,25 +405,33 @@ func waitWatcher(t *testing.T, p *os.Process) {
 		err := p.WithHandle(func(h uintptr) { waitErr = waitHandle(h) })
 		done <- errors.Join(err, waitErr)
 	}()
-	// Sample I/O only after an entire idle interval without an exit event.
-	previous := watcherActivity(p)
-	timer := time.NewTimer(30 * time.Second)
+	err, _, idle := waitProcessEvent(p, done)
+	if idle != nil {
+		err = errors.Join(idle, p.Kill())
+	}
+	if err != nil {
+		t.Errorf("cleanup process %d: %v", p.Pid, err)
+	}
+}
+
+// Sample I/O only after a full quiet interval. Each advance extends the wait.
+func waitProcessEvent[T any](p *os.Process, events <-chan T) (T, bool, error) {
+	const idle = 30 * time.Second
+	previous := processActivity(p)
+	timer := time.NewTimer(idle)
 	defer timer.Stop()
 	for {
 		select {
-		case err := <-done:
-			if err != nil {
-				t.Error(err)
-			}
-			return
+		case value, ok := <-events:
+			return value, ok, nil
 		case <-timer.C:
-			if now := watcherActivity(p); now == previous {
-				t.Errorf("cleanup process %d made no progress for 30s: %v", p.Pid, p.Kill())
-				return
-			} else {
-				previous = now
+			now := processActivity(p)
+			if now == previous {
+				var zero T
+				return zero, false, fmt.Errorf("process %d made no progress for %s", p.Pid, idle)
 			}
-			timer.Reset(30 * time.Second)
+			previous = now
+			timer.Reset(idle)
 		}
 	}
 }
@@ -438,7 +451,7 @@ func watchRun(t *testing.T, c *testConsole) func() <-chan struct{} {
 		if c.guard != nil {
 			skip = c.guard.Pid
 		}
-		proc := pinChild(t, c.pid, binaryPath("model-theora"), skip)
+		proc := pinChild(t, c.process.Pid, binaryPath("model-theora"), skip)
 		if proc == nil {
 			return nil
 		}

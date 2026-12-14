@@ -18,7 +18,7 @@ import (
 
 // Break an oplock during grant cleanup (before the snapshot) or while
 // reading an attachment (after the snapshot).
-func pauseArchive(t *testing.T, c *testConsole, path, file string, want int, text string) (resume func(), result <-chan error) {
+func pauseArchive(t *testing.T, c *testConsole, path, file string, want int, text string) (resume, checkResult func()) {
 	t.Helper()
 	h, err := windows.CreateFile(windows.StringToUTF16Ptr(file), windows.GENERIC_READ|windows.GENERIC_WRITE,
 		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OVERLAPPED, 0)
@@ -65,7 +65,14 @@ func pauseArchive(t *testing.T, c *testConsole, path, file string, want int, tex
 	if state, err := windows.WaitForSingleObject(event, 30000); err != nil || state != windows.WAIT_OBJECT_0 {
 		t.Fatalf("waiting for archive read: %v %v", state, err)
 	}
-	return resume, done
+	return resume, func() {
+		t.Helper()
+		if err, _, idle := waitProcessEvent(c.process, done); idle != nil {
+			t.Fatal(idle)
+		} else if err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func TestSRTTaskNoticeDuringArchive(t *testing.T) {
@@ -91,7 +98,7 @@ func checkNoticeDuringArchive(t *testing.T, publish bool) {
 		file = oneArchivePath(t, j.home, "data", "sandbox-records", "repos-*.json")
 		want, text = http.StatusOK, `"ok":true`
 	}
-	resume, archived := pauseArchive(t, c, first, file, want, text)
+	resume, checkResult := pauseArchive(t, c, first, file, want, text)
 	defer resume()
 	if !publish {
 		testdir.CheckGrants(t, []string{j.repo})
@@ -104,7 +111,7 @@ func checkNoticeDuringArchive(t *testing.T, publish bool) {
 	live.reply <- testdir.Text("Published")
 	c.waitReply(events, second, "Published")
 	if publish {
-		checkDeferredWakeError(t, j.home, id, lines, resume, archived, events)
+		checkDeferredWakeError(t, j.home, id, lines, resume, checkResult, events)
 		testdir.CheckGrants(t, []string{j.repo})
 		return
 	}
@@ -116,9 +123,7 @@ func checkNoticeDuringArchive(t *testing.T, publish bool) {
 		}
 	}
 	resume()
-	if err := receive(t, archived, events, "archive conflict"); err != nil {
-		t.Fatal(err)
-	}
+	checkResult()
 	deferred := receive(t, provider, events, "deferred Task report")
 	if !testdir.ContainsText(deferred.input, j.id+" 착륙") {
 		t.Fatal("lost notice after archive conflict")
@@ -164,7 +169,7 @@ func checkArchiveWrite(t *testing.T, c *testConsole, path, repo string, provider
 
 // The archive reads the tables directly. Only the deferred lookup of the
 // live conversation needs the list view. Use this test's private database.
-func checkDeferredWakeError(t *testing.T, home, id string, lines <-chan string, resume func(), archived <-chan error, events <-chan consoleEvent) {
+func checkDeferredWakeError(t *testing.T, home, id string, lines <-chan string, resume, checkResult func(), events <-chan consoleEvent) {
 	t.Helper()
 	db := policyDB(t, home)
 	var view string
@@ -180,9 +185,7 @@ func checkDeferredWakeError(t *testing.T, home, id string, lines <-chan string, 
 		}
 	}()
 	resume()
-	if err := receive(t, archived, events, "successful archive"); err != nil {
-		t.Fatal(err)
-	}
+	checkResult()
 	checkArchivePacks(t, home, id)
 	for {
 		line := receive(t, lines, events, "deferred wake diagnostic")

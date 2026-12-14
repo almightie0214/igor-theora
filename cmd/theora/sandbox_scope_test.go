@@ -204,7 +204,8 @@ func waitBoxes(t *testing.T, home string, want int) {
 	}
 }
 
-// A missing fork must leave the session usable and the original installation alone.
+// Without the runtime, conversations still work and startup still removes
+// abandoned Task workspaces. Only the test command's search path changes.
 func TestConversationWithoutSandboxRuntime(t *testing.T) {
 	c := actionConsole(t, nil, func(repo string) {
 		dirs := slices.DeleteFunc(filepath.SplitList(os.Getenv("PATH")), func(dir string) bool {

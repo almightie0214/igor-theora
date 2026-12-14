@@ -12,6 +12,7 @@ import (
 
 // Linux srt keeps no persistent write grants.
 func CheckGrants(*testing.T, []string) {}
+func CheckKeptRepo(*testing.T, string) {}
 
 // SRT serializes callers sharing the same test directory base.
 func SRT(t *testing.T) {

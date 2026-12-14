@@ -105,7 +105,7 @@ if (!([Test.Terminal]::AttachConsole(%d) -and [Test.Terminal]::SetConsoleCtrlHan
 	return nil
 }
 
-func watcherActivity(proc *os.Process) string {
+func processActivity(proc *os.Process) string {
 	var io windows.IO_COUNTERS
 	query := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetProcessIoCounters")
 	proc.WithHandle(func(h uintptr) { query.Call(h, uintptr(unsafe.Pointer(&io))) })

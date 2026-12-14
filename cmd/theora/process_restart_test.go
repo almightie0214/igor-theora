@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -19,8 +20,9 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-// Behavior 99: restarting the console clears the old session's folders and write grants, and reports a locked file while remaining available.
-// A console that ends normally clears them itself, and ending its sessions is no cleanup failure.
+// The console cleans on normal shutdown, its watcher after a crash, and
+// the next console if both died. The address works throughout startup
+// cleanup. Shell calls wait, can be stopped, and failures stay visible.
 func TestSRTProcessConsoleCleanup(t *testing.T) {
 	t.Parallel()
 	t.Run("finished Task", func(t *testing.T) {
@@ -44,8 +46,10 @@ func TestSRTProcessConsoleCleanup(t *testing.T) {
 	t.Run("startup during cleanup", processCleanupOverlap)
 	t.Run("stop before first request", processStopPreparing)
 	t.Run("unavailable cleanup lock", processBlockedCleanup)
-	t.Run("shell during cleanup", processShellDuringCleanup)
-	t.Run("previous session", func(t *testing.T) { t.Parallel(); processRestartSession(t, false) })
+	t.Run("previous session", func(t *testing.T) {
+		t.Run("watcher cleans", func(t *testing.T) { processRestartSession(t, false) })
+		t.Run("both stopped, shell during cleanup", processShellDuringCleanup)
+	})
 	t.Run("ended console", func(t *testing.T) { t.Parallel(); processEndedSession(t, "quit") })
 	if runtime.GOOS == "linux" {
 		t.Run("SIGTERM", func(t *testing.T) { processEndedSession(t, "term") })
@@ -76,7 +80,7 @@ func processWatcherLoss(t *testing.T) {
 	home, profile := testdir.Home(t)
 	old := startConsole(t, home, profile, "")
 	old.waitCleanup()
-	_, release := blockSweep(t, home)
+	left, release := blockSweep(t, home)
 	defer release()
 	old.kill()
 	lines := make(chan string, 16)
@@ -94,8 +98,11 @@ func processWatcherLoss(t *testing.T) {
 		t.Fatal("lost cleanup order")
 	}
 	release()
-	next.waitCleanup()
 	old.stop()
+	next.waitCleanup()
+	if _, err := os.Stat(left); !os.IsNotExist(err) {
+		t.Fatal("snapshot left after watcher loss", err)
+	}
 }
 
 func processCleanupOverlap(t *testing.T) {
@@ -151,6 +158,39 @@ func processCleanupOverlap(t *testing.T) {
 	}
 	if _, err := os.Stat(left); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("snapshot left after cleanup", err)
+	}
+
+	// Repeat the restart without any other session in the home. Both
+	// consoles exit while the first cleanup is blocked.
+	t.Run("console exits before ready", processQueuedWatcher)
+}
+
+func processQueuedWatcher(t *testing.T) {
+	home, profile := testdir.Home(t)
+	first := startConsole(t, home, profile, "")
+	first.waitCleanup()
+	left, release := blockSweep(t, home)
+	defer release()
+	first.kill()
+	queued := startConsole(t, home, profile, "")
+	var status struct{ Cleaning bool }
+	queued.get("/api/health", &status)
+	if !status.Cleaning || queued.guard == nil || first.guard == nil {
+		t.Fatal("missing queued watcher")
+	}
+	queued.kill()
+	// Only the second watcher can remove the file once the lock is released.
+	if err := first.guard.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	first.stop()
+	if _, err := os.Stat(left); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	queued.stop()
+	if _, err := os.Stat(left); !os.IsNotExist(err) {
+		t.Fatal("queued watcher left snapshot", err)
 	}
 }
 
@@ -229,9 +269,52 @@ func processBlockedCleanup(t *testing.T) {
 	}
 }
 
+func leaveInterruptedSession(t *testing.T, home, profile string) (string, []string, []string) {
+	t.Helper()
+	oldRepo := projectRepo(t)
+	lines := make(chan string, 32)
+	old, _, box, worker := processSessionFolders(t, home, profile, oldRepo, lines)
+	// The outer Windows test job denies breakaway. The watcher must
+	// still run in that job until explicitly killed.
+	if runtime.GOOS == "windows" {
+		watcherDiagnostic(t, lines, "작업 개체 전체")
+	}
+	if old.guard == nil {
+		t.Fatal("no watcher after startup")
+	}
+	if err := old.guard.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	watcherDiagnostic(t, lines, "정리 프로세스 사용 불가")
+	var health struct {
+		OK    bool
+		Error string `json:"cleanup_error"`
+	}
+	old.get("/api/health", &health)
+	if !health.OK || health.Error != "" {
+		t.Fatalf("console after watcher exit: %+v", health)
+	}
+	old.stop()
+	records, err := filepath.Glob(filepath.Join(home, "data", "sandbox-records", "*.json"))
+	if err != nil || len(records) == 0 {
+		t.Fatal("no interrupted records", err)
+	}
+	roots, err := filepath.Glob(filepath.Join(home, "sandbox", "theora-sandbox-*"))
+	if err != nil || len(roots) == 0 {
+		t.Fatal("no interrupted sandbox", err)
+	}
+	if _, err := os.Stat(box); err != nil {
+		t.Fatal(err)
+	}
+	testdir.CheckKeptRepo(t, oldRepo)
+	return oldRepo, roots, append(records, box, worker)
+}
+
 func processShellDuringCleanup(t *testing.T) {
 	testdir.SRT(t)
 	home, profile := configuredHome(t)
+	oldRepo, roots, oldFiles := leaveInterruptedSession(t, home, profile)
+	// The next command uses a different repository and fresh records.
 	repo := projectRepo(t)
 	left, release := blockSweep(t, home)
 	defer release()
@@ -249,7 +332,9 @@ func processShellDuringCleanup(t *testing.T) {
 	waitConsole(t, events, "sandbox pending", func() bool { return c.view(path).SandboxPending })
 	var rows []conversation.ListEntry
 	c.get("/api/conversations", &rows)
-	if len(rows) != 1 || !rows[0].SandboxPending || rows[0].Status != "working" {
+	if !slices.ContainsFunc(rows, func(row conversation.ListEntry) bool {
+		return row.ID == filepath.Base(path) && row.SandboxPending && row.Status == "working"
+	}) {
 		t.Fatal(rows)
 	}
 	if _, err := os.Stat(filepath.Join(repo, "ready.txt")); !errors.Is(err, os.ErrNotExist) {
@@ -257,16 +342,23 @@ func processShellDuringCleanup(t *testing.T) {
 	}
 	release()
 	for status.Cleaning {
-		if receive(t, events, nil, "cleanup completion").Kind == "settings" {
+		event, ok, err := waitProcessEvent(c.process, events)
+		if !ok || err != nil {
+			t.Fatal("cleanup notification", err)
+		}
+		if event.Kind == "settings" {
 			c.get("/api/health", &status)
 		}
 	}
+	for _, path := range slices.Concat(roots, oldFiles, []string{left}) {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("left after startup: %s: %v", path, err)
+		}
+	}
+	testdir.CheckGrants(t, append(roots, oldRepo))
 	result := receive(t, provider, events, "shell output")
 	if out := testdir.ToolOutput(result.input, command.CallID); !strings.Contains(out, "exit_code=0") {
 		t.Fatal(out)
-	}
-	if _, err := os.Stat(left); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("stale snapshot", err)
 	}
 	if data, err := os.ReadFile(filepath.Join(repo, "ready.txt")); err != nil || strings.TrimSpace(string(data)) != "ready" || c.view(path).SandboxPending {
 		t.Fatal(string(data), err)
@@ -300,7 +392,7 @@ func processRestartSession(t *testing.T, locked bool) {
 	if !locked {
 		checkKilledConsole(t, home, repo, worker, box)
 	}
-	temp := filepath.Join(home, "config", ".fileio-"+strconv.Itoa(c.pid)+"-12345")
+	temp := filepath.Join(home, "config", ".fileio-"+strconv.Itoa(c.process.Pid)+"-12345")
 	testdir.Write(t, temp, "unfinished settings")
 	reportTemp := filepath.Join(home, "data", filepath.Base(temp))
 	testdir.Write(t, reportTemp, "unfinished cleanup diagnostic")
@@ -315,7 +407,7 @@ func processRestartSession(t *testing.T, locked bool) {
 	testdir.Write(t, filepath.Join(logins, "moved.json"), `{"url":"https://b.example/mcp","token":{"access_token":"moved-token"}}`)
 	testdir.Write(t, filepath.Join(logins, "kept.json"), `{"url":"https://k.example/mcp","token":{"access_token":"kept-token"}}`)
 	testdir.Write(t, filepath.Join(logins, "broken.json"), `{"url":"https://c.example/mcp"}`)
-	secretTemps := []string{filepath.Join(secrets, ".fileio-"+strconv.Itoa(c.pid)+"-1"), filepath.Join(logins, ".fileio-"+strconv.Itoa(c.pid)+"-2")}
+	secretTemps := []string{filepath.Join(secrets, ".fileio-"+strconv.Itoa(c.process.Pid)+"-1"), filepath.Join(logins, ".fileio-"+strconv.Itoa(c.process.Pid)+"-2")}
 	for _, temp := range secretTemps {
 		testdir.Write(t, temp, `{"access_token":"half written"}`)
 	}
