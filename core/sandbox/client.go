@@ -107,10 +107,6 @@ func (w *Worker) Run(ctx context.Context, c Command) (Result, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return Result{}, false, err
 	}
-	if c.Background {
-		id, err := w.StartBackground(c, nil)
-		return Result{BackgroundID: id}, false, err
-	}
 	id := w.next.Add(1)
 	ch, err := w.send(request{ID: id, Op: "run", Command: c})
 	if err != nil {
@@ -141,7 +137,9 @@ func (w *Worker) OnOutput(f func(id uint64, data []byte)) {
 
 // StartBackground starts c. started, when set, receives the command's id before the request
 // goes out, so an owner that records commands has it before the worker can report its end.
-func (w *Worker) StartBackground(c Command, started func(id uint64)) (uint64, error) {
+func (w *Worker) StartBackground(c Command, started func(id uint64)) (uint64, string, error) {
+	note := w.Note
+	w.Note = ""
 	id := w.next.Add(1)
 	if started != nil {
 		started(id)
@@ -150,7 +148,7 @@ func (w *Worker) StartBackground(c Command, started func(id uint64)) (uint64, er
 	if err == nil {
 		_, err = w.reply(ch)
 	}
-	return id, err
+	return id, note, err
 }
 
 // Output consumes new output. The final read releases the command ID.

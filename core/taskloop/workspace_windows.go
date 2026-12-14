@@ -61,3 +61,8 @@ func (w commandWorker) Run(ctx context.Context, c sandbox.Command) (sandbox.Resu
 	w.record(c.Line)
 	return w.Worker.Run(ctx, c)
 }
+
+func (w commandWorker) StartBackground(c sandbox.Command, started func(uint64)) (uint64, string, error) {
+	w.record(c.Line)
+	return w.Worker.StartBackground(c, started)
+}

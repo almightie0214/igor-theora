@@ -75,10 +75,8 @@ func (s *conversation) shell(ctx context.Context, a arguments) (string, *Report)
 	c := sandbox.Command{Line: a.text["command"], Dir: a.text["dir"], Env: a.env, Timeout: a.timeout, Stall: s.Tools.Stall}
 	fact := &WorkFact{Action: "shell", Command: c.Line}
 	s.work = fact
-	c.Background = a.background
-	res, done, err := s.Tools.Executor.Run(ctx, c)
 	if a.background {
-		id, note := res.BackgroundID, res.Note
+		id, note, err := s.Tools.Executor.StartBackground(c, nil)
 		if note != "" {
 			note = "\n" + note
 		}
@@ -97,6 +95,7 @@ func (s *conversation) shell(ctx context.Context, a arguments) (string, *Report)
 		fact.Background = public
 		return fmt.Sprintf("id=%d%s", public, note), nil
 	}
+	res, done, err := s.Tools.Executor.Run(ctx, c)
 	fact.finish(res, done, err)
 	return shellResult(res, done, err), nil
 }

@@ -70,30 +70,45 @@ func TestSRTWritePermissionNotice(t *testing.T) {
 	checkBlockedChildren(t)
 	checkCleanupPermission(t, filepath.Join(base, "shared"))
 	checkGrantScope(t, c)
-	t.Run("older fork", checkOldRuntime)
+	t.Run("older fork", func(t *testing.T) { checkRuntimeFailure(t, "0.0.83-theora.3", "", true) })
+	t.Run("unrelated failure on older fork", func(t *testing.T) { checkRuntimeFailure(t, "0.0.83-theora.3", "작업 폴더 접근 거부", false) })
+	t.Run("newer fork", func(t *testing.T) { checkRuntimeFailure(t, "0.0.83-theora.999", "", false) })
 }
 
 // The launcher must explain an old package's missing API without
 // recognizing the spelling of any JavaScript exception.
-func checkOldRuntime(t *testing.T) {
+func checkRuntimeFailure(t *testing.T, version, problem string, prompt bool) {
 	bin := testdir.New(t)
 	pkg := filepath.Join(bin, "node_modules", "@almightie0214", "sandbox-runtime")
 	testdir.Write(t, filepath.Join(bin, "theora-srt.cmd"), "@exit /b 1")
-	testdir.Write(t, filepath.Join(pkg, "package.json"), `{"type":"module","version":"0.0.83-theora.3"}`)
-	testdir.Write(t, filepath.Join(pkg, "dist", "index.js"), `
+	testdir.WriteJSON(t, filepath.Join(pkg, "package.json"), map[string]string{"type": "module", "version": version})
+	testdir.Write(t, filepath.Join(pkg, "dist", "index.js"), fmt.Sprintf(`
 export const SandboxRuntimeConfigSchema={parse:cfg=>cfg}
-export const SandboxManager={initialize(){},wrapWithSandboxArgv(){return {}},reset(){}}
-`)
+export const SandboxManager={initialize(){if (%q) throw new Error(%q)},wrapWithSandboxArgv(){return {}},cleanupAfterCommand(){},reset(){}}
+`, problem, problem))
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	c := sandboxConsole(t)
 	c.mode = "auto"
 	c.sandboxOpen()
 	c.sandboxSend("Start", testdir.CallReply("shell", "command", "echo forbidden"))
 	got := c.sandboxResult("Start")
+	supported, err := os.ReadFile("../../core/sandbox/srt-version.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, item := range c.view(c.path).Items {
-		if item.Kind == "notice" && strings.Contains(item.Text, "0.0.83-theora.3") && strings.Contains(item.Text, "0.0.83-theora.6") && strings.Contains(got, "설치하세요") {
-			return
+		if item.Kind != "notice" || !strings.Contains(item.Text, "샌드박스를 띄우지 못함") {
+			continue
 		}
+		for _, msg := range []string{got, item.Text} {
+			if !strings.Contains(msg, problem) || strings.Contains(msg, "설치하세요") != prompt {
+				t.Fatal(msg)
+			}
+			if prompt && (!strings.Contains(msg, version) || !strings.Contains(msg, strings.TrimSpace(string(supported)))) {
+				t.Fatal(msg)
+			}
+		}
+		return
 	}
 	t.Fatal(got)
 }
@@ -446,9 +461,26 @@ func checkBlockedChildren(t *testing.T) {
 
 func approveRestored(t *testing.T, c *sandboxChat, ticket, path string, restore func()) {
 	t.Helper()
-	// Restore the user's WRITE_DAC as an external administrator would.
-	// No sandbox capability has been propagated to the child yet.
+	// Regain access to the private test object without elevating. For
+	// the directory, run the actual post-approval command as its owner
+	// and check the OS result before submitting the console request.
 	restore()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.IsDir() {
+		user, err := windows.GetCurrentProcessToken().GetTokenUser()
+		if err != nil {
+			t.Fatal(err)
+		}
+		sid := user.User.Sid.String()
+		before := grantSecurity(t, path)
+		if out, err := childCLI(t, c.home, c.profile, "", "grant-folder-dac", "tree", path, grantFileID(t, path), sid).CombinedOutput(); err != nil {
+			t.Fatalf("post-approval grant: %v %s", err, out)
+		}
+		checkAddedDAC(t, path, before, sid, "OICI")
+	}
 	h, err := windows.CreateFile(windows.StringToUTF16Ptr(path), windows.WRITE_DAC|windows.FILE_READ_ATTRIBUTES, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
 	if err != nil {
 		t.Fatal(err)

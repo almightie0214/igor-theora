@@ -290,13 +290,7 @@ func (x *executor) Run(ctx context.Context, c sandbox.Command) (sandbox.Result, 
 		return sandbox.Result{}, false, err
 	}
 	defer release()
-	var res sandbox.Result
-	var done bool
-	if c.Background {
-		res.BackgroundID, err = x.background(w, c)
-	} else {
-		res, done, err = w.Run(ctx, c)
-	}
+	res, done, err := w.Run(ctx, c)
 	if done && res.Stopped != "" {
 		x.l.leftover(err)
 		if res.Note != "" {
@@ -310,14 +304,24 @@ func (x *executor) Run(ctx context.Context, c sandbox.Command) (sandbox.Result, 
 	return res, done, err
 }
 
-func (x *executor) background(w *sandbox.Worker, c sandbox.Command) (uint64, error) {
+func (x *executor) StartBackground(c sandbox.Command, started func(uint64)) (uint64, string, error) {
+	w, release, err := x.command(x.callCtx, &c)
+	if err != nil {
+		return 0, "", err
+	}
+	defer release()
 	n := x.l.jobSeq.Add(1)
-	id, err := w.StartBackground(c, func(id uint64) { x.startJob(w, id, n, c.Line) })
+	id, note, err := w.StartBackground(c, func(id uint64) {
+		x.startJob(w, id, n, c.Line)
+		if started != nil {
+			started(n)
+		}
+	})
 	if err != nil {
 		x.dropJob(w, id)
-		return 0, err
+		return 0, note, err
 	}
-	return n, nil
+	return n, note, nil
 }
 
 func (x *executor) job(n uint64) (*Job, error) {
