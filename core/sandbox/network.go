@@ -158,8 +158,6 @@ func (s *launcherMessages) message(raw []byte) {
 		} else if q.Failure != "" {
 			s.failure = errors.New(q.Failure)
 			switch q.Code {
-			case "missing_write_warnings":
-				s.failure = fmt.Errorf("%w: %s", errWarningProtocol, q.Failure)
 			case "acl_write_dac_denied":
 				s.failure = s.targets.accessError(q.Denials, q.Problems, s.failure)
 			case "wfp_loopback_mismatch":

@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -156,9 +155,6 @@ func Start(ctx context.Context, executable, dir string, policy Policy, env Env) 
 		}
 	}
 	w, err := startPlatform(ctx, executable, dir, policy, env, index, secrets)
-	if err != nil && ctx.Err() == nil {
-		return nil, runtimeFailure(runtimeDir, err)
-	}
 	if err == nil && root != nil {
 		if check := VerifyStatePath(root); check != nil {
 			return nil, errors.Join(check, w.Close())
@@ -172,30 +168,6 @@ func Start(ctx context.Context, executable, dir string, policy Policy, env Env) 
 
 //go:embed srt-version.txt
 var supportedRuntime string
-
-var errWarningProtocol = errors.New("샌드박스 포크의 쓰기 제한 안내 형식이 맞지 않습니다")
-
-// Only an actual protocol mismatch can prompt an upgrade. Never gate
-// startup or cleanup on metadata or replace an unrelated failure.
-func runtimeFailure(dir string, cause error) error {
-	if !errors.Is(cause, errWarningProtocol) {
-		return cause
-	}
-	supported := strings.TrimSpace(supportedRuntime)
-	var pkg struct{ Version string }
-	data, err := os.ReadFile(filepath.Join(dir, "package.json"))
-	if err != nil || json.Unmarshal(data, &pkg) != nil {
-		return cause
-	}
-	prefix, rev, ok := strings.Cut(supported, "-theora.")
-	got, match := strings.CutPrefix(pkg.Version, prefix+"-theora.")
-	installed, e1 := strconv.ParseUint(got, 10, 64)
-	required, e2 := strconv.ParseUint(rev, 10, 64)
-	if !ok || !match || e1 != nil || e2 != nil || installed >= required {
-		return cause
-	}
-	return fmt.Errorf("설치된 Theora용 샌드박스 포크 %s에서는 쓰기 제한 안내를 받을 수 없습니다. 이 엔진에 맞는 %s를 설치하세요. 원래 오류: %w", pkg.Version, supported, cause)
-}
 
 func start(ctx context.Context, executable, dir string, policy Policy, env Env, index string, secrets []string, config map[string]any) (*Worker, error) {
 	input, err := requestPipe(env.State, true)
@@ -211,7 +183,7 @@ func start(ctx context.Context, executable, dir string, policy Policy, env Env, 
 	}
 	config["network"] = map[string]any{"allowedDomains": []string{}, "deniedDomains": []string{}, "allowLocalBinding": true}
 	prefix := "THEORA-" + rand.Text() + " "
-	settings, err := json.Marshal(map[string]any{"config": config, "prefix": prefix})
+	settings, err := json.Marshal(map[string]any{"config": config, "prefix": prefix, "runtimeVersion": strings.TrimSpace(supportedRuntime)})
 	if err != nil {
 		input.Close()
 		return nil, err
@@ -320,9 +292,6 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 	if err != nil || ready != "ready" {
 		reader.Close()
 		if closeErr := w.Close(); closeErr != nil {
-			if errors.Is(err, errWarningProtocol) {
-				return nil, errors.Join(err, closeErr, ctx.Err())
-			}
 			return nil, errors.Join(closeErr, ctx.Err())
 		}
 		return nil, errors.Join(fmt.Errorf("worker handshake %q", ready), err, ctx.Err())
@@ -341,9 +310,6 @@ func (w *Worker) readWarnings(decoder *json.Decoder, targets grantTargets) error
 		Denial  *deniedPath
 	}
 	if err := decoder.Decode(&warnings); err != nil {
-		if _, mismatch := errors.AsType[*json.UnmarshalTypeError](err); mismatch {
-			return fmt.Errorf("%w: %w", errWarningProtocol, err)
-		}
 		return err
 	}
 	var issues []error

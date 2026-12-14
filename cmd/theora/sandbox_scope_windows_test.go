@@ -72,12 +72,12 @@ func TestSRTWritePermissionNotice(t *testing.T) {
 	checkGrantScope(t, c)
 	t.Run("older fork", func(t *testing.T) { checkRuntimeFailure(t, "0.0.83-theora.3", "", true) })
 	t.Run("unrelated failure on older fork", func(t *testing.T) { checkRuntimeFailure(t, "0.0.83-theora.3", "작업 폴더 접근 거부", false) })
-	t.Run("newer fork", func(t *testing.T) { checkRuntimeFailure(t, "0.0.83-theora.999", "", false) })
+	t.Run("newer fork", func(t *testing.T) { checkRuntimeFailure(t, "0.0.83-theora.999", "", true) })
 }
 
 // The launcher must explain an old package's missing API without
 // recognizing the spelling of any JavaScript exception.
-func checkRuntimeFailure(t *testing.T, version, problem string, prompt bool) {
+func checkRuntimeFailure(t *testing.T, version, problem string, showVersions bool) {
 	bin := testdir.New(t)
 	pkg := filepath.Join(bin, "node_modules", "@almightie0214", "sandbox-runtime")
 	testdir.Write(t, filepath.Join(bin, "theora-srt.cmd"), "@exit /b 1")
@@ -101,10 +101,10 @@ export const SandboxManager={initialize(){if (%q) throw new Error(%q)},wrapWithS
 			continue
 		}
 		for _, msg := range []string{got, item.Text} {
-			if !strings.Contains(msg, problem) || strings.Contains(msg, "설치하세요") != prompt {
+			if !strings.Contains(msg, problem) || strings.Contains(msg, "설치하세요") || strings.Contains(msg, "엔진 지원 판") != showVersions {
 				t.Fatal(msg)
 			}
-			if prompt && (!strings.Contains(msg, version) || !strings.Contains(msg, strings.TrimSpace(string(supported)))) {
+			if showVersions && (!strings.Contains(msg, version) || !strings.Contains(msg, strings.TrimSpace(string(supported)))) {
 				t.Fatal(msg)
 			}
 		}
