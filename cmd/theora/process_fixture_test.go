@@ -211,17 +211,17 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 	drained := make(chan struct{})
 	go scanConsole(pipe, first, diagnostics, stopping, drained)
 	c := &testConsole{t: t, process: cmd.Process, terminate: cmd.Process.Kill}
-	graceful := false
+	requireSuccess := false
 	kill := sync.OnceFunc(func() {
 		close(stopping)
-		if !graceful {
+		if c.terminate != nil {
 			if err := c.terminate(); err != nil && !errors.Is(err, os.ErrProcessDone) {
 				t.Error(err)
 			}
 		}
 		<-drained
 		if err := cmd.Wait(); err != nil {
-			if _, ok := errors.AsType[*exec.ExitError](err); !ok || graceful {
+			if _, ok := errors.AsType[*exec.ExitError](err); !ok || requireSuccess {
 				t.Error(err)
 			}
 		}
@@ -247,7 +247,7 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 		if shutdown != nil {
 			if _, err := shutdown.Write([]byte{1}); err == nil {
 				<-drained
-				graceful = true
+				c.terminate, requireSuccess = nil, true
 			}
 			shutdown.Close()
 		}
@@ -274,7 +274,8 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 		if _, _, err := waitProcessEvent(cmd.Process, drained); err != nil {
 			t.Fatalf("console close: %v", err)
 		}
-		graceful = true
+		// Windows can end the console before its window-close handler returns.
+		c.terminate, requireSuccess = nil, term || runtime.GOOS != "windows"
 		stop()
 	}
 	resp, err := c.client.Get(login)
