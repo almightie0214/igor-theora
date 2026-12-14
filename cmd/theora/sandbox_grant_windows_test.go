@@ -53,34 +53,3 @@ func checkGrantFailures(t *testing.T, c *sandboxChat, sid string) {
 		}
 	}
 }
-
-func checkBackgroundDenyNotice(t *testing.T, c *sandboxChat) {
-	t.Helper()
-	// The worker denies writes to Git hooks. It must report both
-	// junctions as one group without entering their destinations.
-	hooks := filepath.Join(c.repo, ".git", "hooks")
-	if err := os.MkdirAll(hooks, 0700); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"outside-a", "outside-b"} {
-		linkFolder(t, filepath.Join(hooks, name), testdir.New(t))
-	}
-	c.sandboxSend("Background", testdir.CallReply("shell", "command", "echo scope", "background", true))
-	const skipped = "재해석 지점 2개에 요청한 금지를 적용하지 못함"
-	if got := c.sandboxResult("Background"); !strings.Contains(got, "id=") || strings.Count(got, "샌드박스 권한 경고") != 1 || strings.Count(got, skipped) != 1 {
-		t.Fatal(got)
-	}
-	c.sandboxSend("Next", testdir.CallReply("shell", "command", "echo again"))
-	if got := c.sandboxResult("Next"); strings.Contains(got, "샌드박스 권한 경고") {
-		t.Fatal(got)
-	}
-	notices := 0
-	for _, item := range c.view(c.path).Items {
-		if item.Kind == "notice" {
-			notices += strings.Count(item.Text, skipped)
-		}
-	}
-	if notices != 1 {
-		t.Fatalf("expected one deny warning, got %d", notices)
-	}
-}

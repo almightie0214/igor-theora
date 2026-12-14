@@ -139,7 +139,7 @@ func (x *executor) launch(ctx context.Context, p shellPlan, scope writeScope, po
 	next.worker.WriteWarning = nil
 	tickets := x.l.access.update(x.l.c.ID, warning, false)
 	if warning != nil {
-		line := "샌드박스 권한 경고 · " + warning.Error()
+		line := "샌드박스 쓰기 제한 · " + warning.Error()
 		x.l.sandboxNotice(line, tickets...)
 		next.worker.Note = strings.TrimSpace(next.worker.Note + "\n" + line)
 	}
