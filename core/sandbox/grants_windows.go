@@ -136,17 +136,34 @@ func forgetRoots(ctx context.Context, stall time.Duration, exe string, roots []s
 		mid := len(roots) / 2
 		return errors.Join(forgetRoots(ctx, stall, exe, roots[:mid]), forgetRoots(ctx, stall, exe, roots[mid:]))
 	}
-	if err != nil {
-		return accessError(stderr, fmt.Errorf("srt-win acl forget %q: %w: %s%s", roots, err, stderr, out))
-	}
-	var results []struct{ Path, Status string }
-	if err := json.Unmarshal(out, &results); err != nil || len(results) < len(roots) {
+	var results []forgetResult
+	if parse := json.Unmarshal(out, &results); parse != nil || len(results) < len(roots) {
+		if err != nil {
+			return fmt.Errorf("srt-win acl forget %q: %w: %s%s", roots, err, stderr, out)
+		}
 		return fmt.Errorf("invalid srt-win acl forget results for %q: %s%s", roots, stderr, out)
 	}
+	return forgetFailures(roots, results, stderr, err)
+}
+
+type forgetResult struct {
+	Path, Status, Reason string
+	Denials              []deniedPath
+	Problems             []string
+}
+
+func forgetFailures(roots []string, results []forgetResult, stderr string, failure error) error {
+	var problems []error
 	for _, result := range results {
-		if result.Status != "removed" && result.Status != "absent" && slices.Contains(roots, result.Path) {
-			err = errors.Join(err, fmt.Errorf("srt-win acl forget %q: %s", result.Path, result.Status))
+		if !slices.Contains(roots, result.Path) || result.Status == "removed" || result.Status == "absent" {
+			continue
 		}
+		fallback := fmt.Errorf("srt-win acl forget %q: %s %s", result.Path, result.Status, result.Reason)
+		targets := grantTargets{normalizedRoot(result.Path): {scope: "cleanup"}}
+		problems = append(problems, targets.accessError(result.Denials, result.Problems, fallback))
 	}
-	return err
+	if len(problems) == 0 && failure != nil {
+		return fmt.Errorf("srt-win acl forget %q: %w: %s", roots, failure, stderr)
+	}
+	return errors.Join(problems...)
 }

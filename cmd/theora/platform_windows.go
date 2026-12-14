@@ -5,8 +5,17 @@ import (
 	"os/exec"
 	"syscall"
 
+	"github.com/almightie0214/igor-theora/core/sandbox"
 	"golang.org/x/sys/windows"
 )
+
+func main() {
+	// The elevated call must never open a home or start the console.
+	if len(os.Args) > 1 && os.Args[1] == sandbox.GrantFolderCommand {
+		os.Exit(sandbox.GrantExit(os.Args[2:]))
+	}
+	runCLI()
+}
 
 const workerName = "theora-worker.exe"
 

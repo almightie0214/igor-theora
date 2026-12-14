@@ -71,15 +71,19 @@ func (x *executor) openBox(life context.Context, scope writeScope, policy sandbo
 	if err != nil {
 		return nil, err
 	}
+	if err = l.retainRepos(record.Write, x.stall); err != nil {
+		return nil, errors.Join(err, worker.Close())
+	}
 	for _, root := range record.paths() {
 		l.boxes[root]++
 	}
 	for repo, marks := range record.Marks {
 		l.marks[repo] = marks
 	}
-	l.activeRecords[name] = true
+	box := &shellBox{worker: worker, record: record, name: name, scope: scope}
+	l.activeRecords[name] = box
 	x.watchJobs(worker)
-	return &shellBox{worker: worker, record: record, name: name, scope: scope}, nil
+	return box, nil
 }
 
 type startError struct{ start, cleanup error }
@@ -254,7 +258,9 @@ func (e *Engine) cleanupBox(ctx context.Context, name string, r boxRecord, faile
 	var marks []string
 	for _, root := range r.paths() {
 		if e.boxes[root] == 0 {
-			roots = append(roots, root)
+			if !e.keepsRepo(root) {
+				roots = append(roots, root)
+			}
 			marks = append(marks, r.Marks[root]...)
 		}
 	}

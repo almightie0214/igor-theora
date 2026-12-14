@@ -98,6 +98,7 @@ type response struct {
 }
 
 type Worker struct {
+	WriteWarning            error // startup warning for the conversation that initiated this grant
 	ready, closing, aborted chan struct{}
 	abortErr                error
 	transferred             atomic.Uint64
@@ -165,6 +166,9 @@ func Start(ctx context.Context, executable, dir string, policy Policy, env Env) 
 	return w, err
 }
 
+//go:embed srt-version.txt
+var supportedRuntime string
+
 func start(ctx context.Context, executable, dir string, policy Policy, env Env, index string, secrets []string, config map[string]any) (*Worker, error) {
 	input, err := requestPipe(env.State, true)
 	if err != nil {
@@ -179,7 +183,7 @@ func start(ctx context.Context, executable, dir string, policy Policy, env Env, 
 	}
 	config["network"] = map[string]any{"allowedDomains": []string{}, "deniedDomains": []string{}, "allowLocalBinding": true}
 	prefix := "THEORA-" + rand.Text() + " "
-	settings, err := json.Marshal(map[string]any{"config": config, "prefix": prefix})
+	settings, err := json.Marshal(map[string]any{"config": config, "prefix": prefix, "runtimeVersion": strings.TrimSpace(supportedRuntime)})
 	if err != nil {
 		input.Close()
 		return nil, err
@@ -188,10 +192,28 @@ func start(ctx context.Context, executable, dir string, policy Policy, env Env, 
 
 	cmd.Env = launcherEnv()
 	cmd.Dir = filepath.Dir(cmd.Path) // keep the host runtime out of the worktree
-	return launchWorker(ctx, input, cmd, request{Op: "init", Command: Command{Dir: dir, Stall: policy.Stall}, Folders: env, Secrets: secrets, Private: policy.Private}, settings, prefix, policy.Network)
+	return launchWorker(ctx, input, cmd, request{Op: "init", Command: Command{Dir: dir, Stall: policy.Stall}, Folders: env, Secrets: secrets, Private: policy.Private}, settings, prefix, policy)
 }
 
-func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, init request, settings []byte, prefix string, policy networkPolicy) (*Worker, error) {
+func loopbackError(err error) error {
+	return fmt.Errorf("%w\nsrt-win을 --allow-loopback으로 다시 설치해야 함 (관리자 승인 한 번): theora-srt windows-install --allow-loopback --force", err)
+}
+
+func launcherError(err error, stderr string) error {
+	failure := fmt.Errorf("srt: %w: %s", err, strings.TrimSpace(stderr))
+	// srt-win exec can fail after initialization, before it starts the worker.
+	if exit, ok := errors.AsType[exitStatus](err); ok && exit == 19 {
+		for line := range strings.SplitSeq(stderr, "\n") {
+			var detail struct{ Code string }
+			if json.Unmarshal([]byte(line), &detail) == nil && detail.Code == "wfp_loopback_mismatch" {
+				return loopbackError(failure)
+			}
+		}
+	}
+	return failure
+}
+
+func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, init request, settings []byte, prefix string, policy Policy) (*Worker, error) {
 	reader, writer, err := os.Pipe()
 	if err != nil {
 		input.Close()
@@ -215,7 +237,10 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 			return nil, err
 		}
 		cmd.Stdin = launcherIn
-		messages = &launcherMessages{prefix: prefix, answer: func(q networkQuery) { callbacks.Go(func() { w.answerNetwork(life, q, policy, replies) }) }}
+		messages = &launcherMessages{
+			prefix: prefix, targets: requestedTargets(policy),
+			answer: func(q networkQuery) { callbacks.Go(func() { w.answerNetwork(life, q, policy.Network, replies) }) },
+		}
 		cmd.Stderr = messages
 		go func() {
 			if _, err := replies.Write(append(settings, '\n')); err != nil {
@@ -244,10 +269,7 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 				if messages.failure != nil {
 					err = messages.failure
 				} else {
-					err = fmt.Errorf("srt: %w: %s", err, strings.TrimSpace(stderr.String()))
-				}
-				if strings.Contains(stderr.String(), "wfp_loopback_mismatch") {
-					err = fmt.Errorf("%w\nsrt-win을 --allow-loopback으로 다시 설치해야 함 (관리자 승인 한 번): theora-srt windows-install --allow-loopback --force", err)
+					err = launcherError(err, stderr.String())
 				}
 			}
 		} else if err != nil {
@@ -261,7 +283,13 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 	// The worker announces that it opened the pipe before our first write. A start
 	// cut short by ctx says so: the worker's own exit then carries no error.
 	var ready string
-	if err := decoder.Decode(&ready); err != nil || ready != "ready" {
+	if settings != nil {
+		err = w.readWarnings(decoder, messages.targets)
+	}
+	if err == nil {
+		err = decoder.Decode(&ready)
+	}
+	if err != nil || ready != "ready" {
 		reader.Close()
 		if closeErr := w.Close(); closeErr != nil {
 			return nil, errors.Join(closeErr, ctx.Err())
@@ -274,6 +302,26 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 	}
 	close(w.ready)
 	return w, nil
+}
+
+func (w *Worker) readWarnings(decoder *json.Decoder, targets grantTargets) error {
+	var warnings []struct {
+		Message string
+		Denial  *deniedPath
+	}
+	if err := decoder.Decode(&warnings); err != nil {
+		return err
+	}
+	var issues []error
+	for _, warning := range warnings {
+		if warning.Denial != nil {
+			issues = append(issues, targets.failure(*warning.Denial))
+		} else {
+			issues = append(issues, errors.New(warning.Message))
+		}
+	}
+	w.WriteWarning = errors.Join(issues...)
+	return nil
 }
 
 func (policy Policy) secretPaths(executable, dir, home string) ([]string, error) {

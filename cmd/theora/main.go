@@ -19,7 +19,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/taskloop"
 )
 
-func main() {
+func runCLI() {
 	flag.Usage = func() {
 		fmt.Fprintln(flag.CommandLine.Output(), "usage: theora console [--addr IP:PORT] | task add <file> [T-번호] | run <task-id> | status [task-id] | tell <task-id> <내용…> | login <provider> | logout <계정> | models [provider]")
 	}

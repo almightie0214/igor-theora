@@ -81,6 +81,8 @@ func (w *Worker) commandResult(id uint64, result *Result, done bool) {
 
 type networkQuery struct {
 	Failure, Code string
+	Denials       []deniedPath
+	Problems      []string
 	ID            uint64 `json:"id"`
 	Host          string `json:"host"`
 	Port          int    `json:"port"`
@@ -88,6 +90,7 @@ type networkQuery struct {
 
 // The launcher prefixes its own questions with a random value from the settings pipe.
 type launcherMessages struct {
+	targets    grantTargets
 	diagnostic bytes.Buffer
 	failure    error
 	prefix     string
@@ -154,8 +157,11 @@ func (s *launcherMessages) message(raw []byte) {
 			s.answer(q)
 		} else if q.Failure != "" {
 			s.failure = errors.New(q.Failure)
-			if q.Code == "acl_write_dac_denied" {
-				s.failure = accessError(q.Failure, s.failure)
+			switch q.Code {
+			case "acl_write_dac_denied":
+				s.failure = s.targets.accessError(q.Denials, q.Problems, s.failure)
+			case "wfp_loopback_mismatch":
+				s.failure = loopbackError(s.failure)
 			}
 		}
 	}

@@ -85,5 +85,8 @@ func stateParentID(f *os.File) (string, error) {
 	if err := windows.GetFileInformationByHandle(handle, &id); err != nil {
 		return "", err
 	}
+	if id.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0 || id.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+		return "", windows.ERROR_DIRECTORY
+	}
 	return fmt.Sprintf("%d:%d", id.VolumeSerialNumber, uint64(id.FileIndexHigh)<<32|uint64(id.FileIndexLow)), nil
 }

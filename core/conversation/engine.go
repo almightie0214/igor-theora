@@ -4,6 +4,7 @@ package conversation
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -53,6 +54,7 @@ type Engine struct {
 	cancel                  context.CancelFunc
 	mu                      sync.Mutex
 	active                  map[string]*live
+	archiving               map[string]bool // under mu; true means a wake arrived during the archive
 	wg                      sync.WaitGroup
 	settings                sync.Mutex
 	rules                   *permission.Rules
@@ -69,7 +71,8 @@ type Engine struct {
 	staleTasks     *taskloop.StaleWorkspaces
 	folderMu       sync.Mutex
 	staleFolders   map[string]bool // true while a live session uses the directory
-	activeRecords  map[string]bool
+	activeRecords  map[string]*shellBox
+	retained       map[string]*repoGrants // by conversation, under boxMu
 	// canvasLocks holds a *sync.Mutex per conversation id that orders reads and changes of its canvas board.
 	// ponytail: entries stay for the engine's life, a few bytes per conversation opened.
 	canvasLocks sync.Map
@@ -163,7 +166,9 @@ func New(ctx context.Context, options Options) (*Engine, error) {
 	e := &Engine{Options: options, ctx: ctx, cancel: cancel, active: make(map[string]*live), heads: make(map[string]string), boxes: make(map[string]int), marks: make(map[string][]string),
 		terms: terminals{tabs: map[string][]*TerminalTab{}, last: map[string]int{}, run: rand.Text()}}
 	e.pendingCleanup = make(map[string]error)
-	e.activeRecords = make(map[string]bool)
+	e.activeRecords = make(map[string]*shellBox)
+	e.retained = make(map[string]*repoGrants)
+	e.archiving = make(map[string]bool)
 	e.staleFolders = make(map[string]bool)
 	e.idleSeconds.Store(seconds)
 	return e, nil
@@ -177,6 +182,13 @@ func (e *Engine) Close() {
 	// OpenTerminal checks the engine's end under the lock CloseTerminals takes.
 	e.CloseTerminals("")
 	e.wg.Wait()
+	e.boxMu.Lock()
+	for id := range e.retained {
+		if err := e.releaseReposLocked(id); err != nil {
+			fmt.Fprintln(os.Stderr, "저장소 쓰기 권한 회수 실패:", err)
+		}
+	}
+	e.boxMu.Unlock()
 	e.access.clear()
 }
 
@@ -276,6 +288,11 @@ func (e *Engine) Wake(id string) error {
 		return err
 	}
 	c, err := e.Store.Conversation(id)
+	// The watcher may have selected this notice before the conversation
+	// was archived or deleted.
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
 	if err == nil {
 		e.wakeLocked(c)
 	}
@@ -284,6 +301,10 @@ func (e *Engine) Wake(id string) error {
 
 // wakeLocked lets the conversation's session pick up a word or notice that may go now.
 func (e *Engine) wakeLocked(c store.Conversation) {
+	if _, busy := e.archiving[c.ID]; busy {
+		e.archiving[c.ID] = true
+		return
+	}
 	l := e.active[c.ID]
 	if l == nil {
 		e.startLocked(c, "")
@@ -318,7 +339,7 @@ func (e *Engine) startLocked(c store.Conversation, branch string) {
 		// A word sent to a session that then ended is answered by a new one.
 		if words, err := e.Store.PendingWords(c.ID, true); err != nil || len(words) > 0 {
 			c.Mode, c.Model = l.mode, l.model
-			e.startLocked(c, "")
+			e.wakeLocked(c)
 		}
 	})
 }

@@ -1,18 +1,15 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 
 const [runtime, command] = process.argv.slice(1);
 const { SandboxManager, SandboxRuntimeConfigSchema, VENDORED_SRT_WIN_EXE } =
   await import(pathToFileURL(runtime));
-// A runtime must honor structured network denials.
-if (SandboxManager.askCallbackDenyReason !== true) {
-  throw new Error('사용 중인 srt는 사유가 있는 네트워크 거부를 지원하지 않습니다.');
-}
 const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
 const input = lines[Symbol.asyncIterator]();
-const {config: raw, prefix} = JSON.parse((await input.next()).value);
+const {config: raw, prefix, runtimeVersion} = JSON.parse((await input.next()).value);
 const config = SandboxRuntimeConfigSchema.parse(raw);
 const pending = new Map();
 let sequence = 0;
@@ -51,14 +48,38 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
     child?.kill(signal);
   });
 }
-try {
+// Versions are diagnostic context only. Neither startup nor cleanup
+// depends on metadata, and unrelated failures retain their own cause.
+async function writeWarnings() {
+  try {
+    const warnings = SandboxManager.getWindowsWriteWarnings();
+    if (!Array.isArray(warnings) || warnings.some(w => typeof w?.message !== 'string')) {
+      throw new Error('쓰기 제한 안내 형식이 맞지 않습니다.');
+    }
+    return warnings;
+  } catch (error) {
+    const pkg = new URL('../package.json', pathToFileURL(runtime));
+    const version = await readFile(pkg, 'utf8').then(JSON.parse).then(p => p.version).catch(() => null);
+    const info = version ? '설치된 포크 ' + version + ' · 엔진 지원 판 ' + runtimeVersion + ' · ' : '';
+    throw new Error('쓰기 제한 안내를 받지 못했습니다. ' + info + error.message);
+  }
+}
+
+async function prepare() {
   try {
     await SandboxManager.initialize(config, network);
+    const launch = await SandboxManager.wrapWithSandboxArgv(command);
+    // Publish the complete warning list before the worker can write "ready".
+    const warnings = windows ? await writeWarnings() : [];
+    await new Promise((resolve, reject) => process.stdout.write(JSON.stringify(warnings) + '\n', err => err ? reject(err) : resolve()));
+    return launch;
   } catch (error) {
-    process.stderr.write(prefix + JSON.stringify({failure: error.message, code: error.code}) + '\n');
+    process.stderr.write(prefix + JSON.stringify({failure: error.message, code: error.code, denials: error.denials, problems: error.problems}) + '\n');
     throw error;
   }
-  const { argv, env } = await SandboxManager.wrapWithSandboxArgv(command);
+}
+try {
+  const { argv, env } = await prepare();
   if (interrupted) throw new Error(interrupted);
   child = spawn(argv[0], argv.slice(1), { shell: false, stdio: [windows ? 'ignore' : 3, 1, 2], env });
   const [code] = await once(child, 'exit');

@@ -1597,20 +1597,34 @@ it('스킬 설정은 설치된 스킬과 플러그인을 보이고, 플러그인
   await element('.krow', 'Notes.')
 })
 
-it('폴더 권한 알림에서 관리자 승인을 기다리고 결과를 표시한다', async () => {
+it('폴더 권한 알림에서 승인과 처리 중 상태를 보이고 하위 실패 뒤 다시 시도한다', async () => {
   let finish!: (r: Response) => void
   const pending = new Promise<Response>(resolve => {finish = resolve})
   reply('/api/sandbox/grants/folder', () => pending)
-  await open(conversation({items:[{id: 1, kind: 'notice', text: '권한 변경 권리가 없음', recorded_at: stamp, grant: 'folder'}]}))
-  ;(await button('권한 변경 권리 주기')).click()
-  await element('.notice', 'PC 화면에서 관리자 승인을 기다림')
+  await open(conversation({items:[{id: 1, kind: 'notice', text: '권한 변경 권리가 없음', recorded_at: stamp, grants: [{ticket:'folder', path:'X:\\shared', tree:false},{ticket:'repo', path:'X:\\repo', tree:true}]}]}))
+  await visible('.notice code', 'X:\\repo')
+  await button('X:\\repo 이 폴더와 권한을 상속받는 하위 항목에 권한 변경 권리 주기')
+  ;(await button('X:\\shared 이 폴더 하나에만 권한 변경 권리 주기')).click()
+  await element('.notice', '권한을 바꾸는 중 · PC에서 관리자 승인이 필요합니다')
   finish(Response.json({ok: true}))
   await element('.notice', '권리를 줌')
+  setWidth(400)
+  const problem = 'X:\\repo 하위 일부에 권리를 주지 못했습니다. 셸 명령을 다시 실행하면 남은 항목을 알립니다.'
+  const tree = 'X:\\repo 이 폴더와 권한을 상속받는 하위 항목에 권한 변경 권리 주기'
+  reply('/api/sandbox/grants/repo', () => Response.json({error:problem}, {status:400}))
+  ;(await button(tree)).click()
+  await visible('.notice [role=alert]', problem)
+  reply('/api/sandbox/grants/repo', {ok:true})
+  ;(await button(tree)).click()
+  await vi.waitFor(() => {
+    expect(document.querySelector('.notice [role=alert]')).toBeNull()
+    expect(document.querySelectorAll('.notice .grant-action')).toHaveLength(0)
+  })
 })
 
 it('시작 정리에서 실패한 폴더마다 승인 단추를 보이고 처리한 요청은 다시 표시하지 않는다', async () => {
-  const first = {path:'/projects/first', ticket:'one'}
-  const second = {path:'/projects/second', ticket:'two'}
+  const first = {path:'/projects/first', ticket:'one', tree:false}
+  const second = {path:'/projects/second', ticket:'two', tree:true}
   const path = conversation()
   reply('/api/health', {cleanup_error:'권한 변경 필요', grants:[first, second]})
   const grant = vi.fn(() => {
@@ -1619,13 +1633,13 @@ it('시작 정리에서 실패한 폴더마다 승인 단추를 보이고 처리
   })
   reply('/api/sandbox/grants/two', grant)
   await open(path)
-  await button(first.path+' 권한 변경 권리 주기')
-  ;(await button(second.path+' 권한 변경 권리 주기')).click()
+  await button(first.path+' 이 폴더 하나에만 권한 변경 권리 주기')
+  ;(await button(second.path+' 이 폴더와 권한을 상속받는 하위 항목에 권한 변경 권리 주기')).click()
   await vi.waitFor(() => expect(grant).toHaveBeenCalledOnce())
   sendEvent('settings',{})
   await vi.waitFor(() => expect(document.querySelectorAll('.cleanup-grant')).toHaveLength(1))
   await open(path)
-  await button(first.path+' 권한 변경 권리 주기')
+  await button(first.path+' 이 폴더 하나에만 권한 변경 권리 주기')
   expect(document.querySelectorAll('.cleanup-grant')).toHaveLength(1)
   reply('/api/health', {ok:true})
   sendEvent('settings',{})

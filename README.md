@@ -14,7 +14,35 @@ Windows와 Linux에서 도는 LLM 코딩 에이전트 하네스다. 지금 코�
 
 ## 빌드와 검사
 
-Go와 Node.js가 필요하다. 샌드박스는 Theora용 srt 포크를 쓴다. `npm install -g https://github.com/almightie0214/sandbox-runtime/releases/download/v0.0.83-theora.2/almightie0214-sandbox-runtime-0.0.83-theora.2.tgz`로 설치한다. Windows에서는 설치 뒤 `theora-srt windows-install --allow-loopback`을 한 번 실행한다(관리자 승인 필요). Linux에서는 bubblewrap 0.5.0 이상과 socat이 필요하다.
+Go와 Node.js가 필요하다.
+
+### 샌드박스 설치
+
+Theora용 srt 포크를 쓴다. 저장소 맨 위에서 운영체제에 맞는 명령을 실행한다. [지원 판 번호](core/sandbox/srt-version.txt)를 읽어 [배포 파일](https://github.com/almightie0214/sandbox-runtime/releases)을 먼저 내려받고 그 파일로 설치한다.
+
+**Windows PowerShell**
+
+```powershell
+$version = (Get-Content -Raw core/sandbox/srt-version.txt).Trim()
+$file = "almightie0214-sandbox-runtime-$version.tgz"
+$archive = Join-Path $env:TEMP $file
+Invoke-WebRequest -Uri "https://github.com/almightie0214/sandbox-runtime/releases/download/v$version/$file" -OutFile $archive -ErrorAction Stop
+npm.cmd install -g $archive
+```
+
+**Linux**
+
+```sh
+version=$(cat core/sandbox/srt-version.txt)
+file="almightie0214-sandbox-runtime-$version.tgz"
+archive=$(mktemp -d)/"$file"
+curl -fLsS "https://github.com/almightie0214/sandbox-runtime/releases/download/v$version/$file" -o "$archive" &&
+  npm install -g "$archive"
+```
+
+Windows에서는 설치 뒤 `theora-srt windows-install --allow-loopback`을 한 번 실행한다(관리자 승인 필요). Linux에서는 bubblewrap 0.5.0 이상과 socat이 필요하다.
+
+Windows에서는 엔진을 교체하기 전에 포크를 먼저 설치한다. 권한 변경 버튼을 누르면 현재 콘솔과 같은 경로의 `theora.exe`가 관리자 승인을 요청한다. 서명 없는 빌드는 게시자를 알 수 없다고 표시될 수 있다. 승인 전에 실행 파일 위치와 대상 경로를 확인한다. 실행 인자와 권리 범위는 [권한 변경 설명](docs/재설계-코어-인터페이스.md#대화-권한과-턴-되돌리기)에 있다. 다른 프로그램이 바꿀 수 없는 위치의 신뢰할 수 있는 실행 파일을 사용한다. 드라이브 맨 위에는 권한 변경 버튼이 없다. 새 폴더가 필요하면 그 폴더 자체를 작업 폴더(`dir`)로 지정해 다시 실행한다. 쓰기 요청을 허락하면 Theora가 그 폴더를 만든다.
 
 Linux에서는 `ripgrep`도 설치한다. Ubuntu 24.04 이상은 AppArmor가 비특권 user namespace를 막고, bwrap 프로필(`bwrap-userns-restrict`)이 샌드박스 안의 권한을 빼서 srt가 시작하지 못한다. 다음 두 가지를 풀어야 한다(CI도 같게 한다).
 

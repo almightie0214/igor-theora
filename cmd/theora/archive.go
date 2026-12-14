@@ -285,8 +285,21 @@ func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, au
 			return errActive
 		}
 		defer func() { err = errors.Join(err, release()) }()
-	} else if !a.conversations.PrepareArchive(p.id, automatic) {
-		return errActive
+	} else {
+		finish := a.conversations.PrepareArchive(p.id, automatic)
+		if finish == nil {
+			return errActive
+		}
+		defer func() {
+			// A failed wake cannot undo an already published archive.
+			if wakeErr := finish(); wakeErr != nil {
+				if err != nil {
+					err = errors.Join(err, wakeErr)
+				} else {
+					fmt.Fprintf(os.Stderr, "%s 보관 후 미뤄 둔 Task 결과 보고 시작 실패: %v\n", p.id, wakeErr)
+				}
+			}
+		}()
 	}
 	if item.ArchivedAt != "" {
 		return fmt.Errorf("%s 이미 보관됨", p.id)

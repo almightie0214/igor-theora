@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/sandbox"
@@ -33,6 +34,7 @@ type executor struct {
 }
 
 type shellBox struct {
+	refresh   atomic.Bool // the next command needs a fresh grant after an approval
 	cancel    context.CancelFunc
 	worker    *sandbox.Worker
 	record    boxRecord
@@ -62,7 +64,7 @@ func (x *executor) acquire(ctx context.Context, p shellPlan) (*sandbox.Worker, f
 	l.mu.Lock()
 	b := x.current
 	scope, changed := x.nextScopeLocked(p)
-	if b == nil || changed {
+	if b == nil || changed || b.refresh.Load() {
 		l.mu.Unlock()
 		next, err := x.launch(ctx, p, scope, sandbox.Policy{Network: x.decideNetwork})
 		if err != nil {
@@ -133,7 +135,14 @@ func (x *executor) launch(ctx context.Context, p shellPlan, scope writeScope, po
 		return nil, context.Canceled
 	}
 	x.lastFailure = ""
-	x.l.access.update(x.l.c.ID, nil, false)
+	warning := next.worker.WriteWarning
+	next.worker.WriteWarning = nil
+	tickets := x.l.access.update(x.l.c.ID, warning, false)
+	if warning != nil {
+		line := "샌드박스 쓰기 제한 · " + warning.Error()
+		x.l.sandboxNotice(line, tickets...)
+		next.worker.Note = strings.TrimSpace(next.worker.Note + "\n" + line)
+	}
 	return next, nil
 }
 
@@ -285,33 +294,34 @@ func (x *executor) Run(ctx context.Context, c sandbox.Command) (sandbox.Result, 
 	if done && res.Stopped != "" {
 		x.l.leftover(err)
 		if res.Note != "" {
-			x.l.sandboxNotice(res.Note, "")
+			x.l.sandboxNotice(res.Note)
 		}
 	}
-	addBoxNote(w, &res)
-	return res, done, err
-}
-
-func addBoxNote(w *sandbox.Worker, res *sandbox.Result) {
 	if w.Note != "" {
 		res.Note = strings.TrimSpace(res.Note + "\n" + w.Note)
 		w.Note = ""
 	}
+	return res, done, err
 }
 
-func (x *executor) Background(c sandbox.Command) (uint64, error) {
+func (x *executor) StartBackground(c sandbox.Command, started func(uint64)) (uint64, string, error) {
 	w, release, err := x.command(x.callCtx, &c)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	defer release()
 	n := x.l.jobSeq.Add(1)
-	id, err := w.StartBackground(c, func(id uint64) { x.startJob(w, id, n, c.Line) })
+	id, note, err := w.StartBackground(c, func(id uint64) {
+		x.startJob(w, id, n, c.Line)
+		if started != nil {
+			started(n)
+		}
+	})
 	if err != nil {
 		x.dropJob(w, id)
-		return 0, err
+		return 0, note, err
 	}
-	return n, nil
+	return n, note, nil
 }
 
 func (x *executor) job(n uint64) (*Job, error) {
@@ -329,9 +339,7 @@ func (x *executor) Output(n uint64) (sandbox.Result, bool, error) {
 	if err != nil {
 		return sandbox.Result{}, false, err
 	}
-	res, done, err := j.result(true)
-	addBoxNote(j.worker, &res)
-	return res, done, err
+	return j.result(true)
 }
 
 func (x *executor) Stop(n uint64) error {
@@ -370,25 +378,25 @@ func (x *executor) Status(n uint64) (sandbox.Result, bool, error) {
 }
 
 func (x *executor) startFailed(err error) error {
-	cause, _, _ := strings.Cut(err.Error(), "\n")
-	if denied, ok := errors.AsType[*sandbox.AccessDenied](err); ok {
-		cause = denied.Error()
-	}
+	start := err
+	var cleanup error
 	if failed, ok := err.(*startError); ok {
-		cause, _, _ = strings.Cut(failed.start.Error(), "\n")
-		cause += " · 정리 실패: " + failed.cleanup.Error()
+		start, cleanup = failed.start, failed.cleanup
+	}
+	cause, _, _ := strings.Cut(start.Error(), "\n")
+	if _, ok := errors.AsType[*sandbox.AccessDenied](start); ok {
+		cause = start.Error()
+	}
+	if cleanup != nil {
+		cause += " · 정리 실패: " + cleanup.Error()
 	}
 	if cause != x.lastFailure {
 		x.lastFailure = cause
-		start := err
-		if failed, ok := err.(*startError); ok {
-			start = failed.start
+		tickets := x.l.access.update(x.l.c.ID, start, false)
+		if cleanup != nil {
+			tickets = append(tickets, x.l.access.cleanupTickets(cleanup)...)
 		}
-		ticket := x.l.access.update(x.l.c.ID, start, false)
-		if ticket == "" {
-			ticket = x.l.access.cleanupTicket(err)
-		}
-		x.l.sandboxNotice("샌드박스를 띄우지 못함: "+cause, ticket)
+		x.l.sandboxNotice("샌드박스를 띄우지 못함: "+cause, tickets...)
 	}
 	return fmt.Errorf("샌드박스를 띄우지 못함: %w", err)
 }

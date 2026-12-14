@@ -10,7 +10,6 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/sandbox"
-	"github.com/almightie0214/igor-theora/core/taskloop"
 )
 
 var serial atomic.Uint64
@@ -63,7 +62,7 @@ func ToolOutput(q codex.Request, callID string) string {
 	return ""
 }
 
-func HostWorker(ctx context.Context, exe, dir string, policy sandbox.Policy, env sandbox.Env) (taskloop.Worker, error) {
+func HostWorker(ctx context.Context, exe, dir string, policy sandbox.Policy, env sandbox.Env) (*sandbox.Worker, error) {
 	return sandbox.StartHost(ctx, exe, dir, env.State, policy.Stall)
 }
 

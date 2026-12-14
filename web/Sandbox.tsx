@@ -1,19 +1,25 @@
 import { useState } from 'react'
 import { conversationEndpoint, errorText, request } from './api'
+import type { GrantRequest } from './conversation'
 
-export function GrantAccess({ticket, path}: {ticket: string; path?: string}) {
-  const [state, setState] = useState('')
-  const pending = state === 'PC 화면에서 관리자 승인을 기다림'
-  if (state === '권리를 줌') return <span role="status">{state}</span>
+export function GrantAccess({ticket, path, tree}: GrantRequest) {
+  const label = tree ? '이 폴더와 권한을 상속받는 하위 항목에 권한 변경 권리 주기' : '이 폴더 하나에만 권한 변경 권리 주기'
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  const [granted, setGranted] = useState(false)
+  if (granted) return <span role="status">권리를 줌</span>
   return <span className="grant-action">
-    {!pending && <button className="btn" aria-label={path && path + ' 권한 변경 권리 주기'} onClick={async () => {
-      setState('PC 화면에서 관리자 승인을 기다림')
+    {!pending && <button className="btn" aria-label={path + ' ' + label} onClick={async () => {
+      setPending(true)
+      setError('')
       try {
         await request('/api/sandbox/grants/' + encodeURIComponent(ticket), {})
-        setState('권리를 줌')
-      } catch (e) { setState(errorText(e)) }
-    }}>권한 변경 권리 주기</button>}
-    {state && <span role="status">{state}</span>}
+        setGranted(true)
+      } catch (e) { setError(errorText(e)) }
+      finally { setPending(false) }
+    }}>{label}</button>}
+    {pending && <span role="status">권한을 바꾸는 중 · PC에서 관리자 승인이 필요합니다</span>}
+    {error && <span role="alert">{error}</span>}
   </span>
 }
 

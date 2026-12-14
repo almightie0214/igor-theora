@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 
@@ -15,7 +17,7 @@ import (
 )
 
 type Item struct {
-	Grant       string            `json:"grant,omitempty"`
+	Grants      []GrantRequest    `json:"grants,omitempty"`
 	Restorable  bool              `json:"restorable,omitzero"`
 	FileRestore bool              `json:"file_restore,omitzero"`
 	ID          int64             `json:"id"`
@@ -71,26 +73,47 @@ func (e *Engine) held(c store.Conversation) func(store.HumanWord) bool {
 	return func(w store.HumanWord) bool { return turn || stopped && w.Delivery == "later" }
 }
 
-// PrepareArchive ends an idle session only for a manual archive. Scheduled
-// cleanup skips open sessions, including long-running background jobs.
-func (e *Engine) PrepareArchive(id string, automatic bool) bool {
+// PrepareArchive reserves this conversation through publication and cleanup.
+// Task notices bypass the HTTP item lock. Defer their wake, not the watcher
+// which also delivers events for unrelated conversations.
+func (e *Engine) PrepareArchive(id string, automatic bool) (finish func() error) {
 	e.mu.Lock()
-	l := e.active[id]
-	if l == nil {
+	if _, busy := e.archiving[id]; busy {
 		e.mu.Unlock()
-		return true
+		return nil
 	}
-	l.mu.Lock()
-	idle := !automatic && l.idle && l.pending == nil
-	if idle {
+	l := e.active[id]
+	if l != nil {
+		l.mu.Lock()
+		if automatic || !l.idle || l.pending != nil {
+			l.mu.Unlock()
+			e.mu.Unlock()
+			return nil
+		}
 		l.cancel(errSessionEnd)
+		l.mu.Unlock()
 	}
-	l.mu.Unlock()
+	e.archiving[id] = false
 	e.mu.Unlock()
-	if idle {
+	if l != nil {
 		<-l.done
 	}
-	return idle
+	if err := e.releaseRepos(id); err != nil {
+		// cleanupResult retains the error and actions in the live console.
+		fmt.Fprintln(os.Stderr, "보관 중 저장소 쓰기 권한 회수 실패:", err)
+	}
+	return func() error {
+		e.mu.Lock()
+		pending := e.archiving[id]
+		delete(e.archiving, id)
+		e.mu.Unlock()
+		if pending && e.ctx.Err() == nil {
+			// Wake re-reads the live row. A failed archive must not lose
+			// a notice already consumed by the watcher's cursor.
+			return e.Wake(id)
+		}
+		return nil
+	}
 }
 
 func (e *Engine) snapshot(c *store.Conversation) (*Pending, string) {
@@ -280,7 +303,7 @@ func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Eve
 		Seq       int
 		Task      string
 		Text      string
-		Grant     string
+		Grants    []string
 		MessageID int64 `json:"message_id"`
 	}
 	if err := json.Unmarshal(event.Data, &data); err != nil {
@@ -316,9 +339,7 @@ func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Eve
 		it.Task = data.Task
 	case "notice":
 		it.Text = data.Text
-		if e.access.active(data.Grant) {
-			it.Grant = data.Grant
-		}
+		it.Grants = e.access.active(data.Grants)
 	case "tool":
 		it.Kind = "tools"
 		return it, it.addCall(event)

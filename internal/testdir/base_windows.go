@@ -2,7 +2,11 @@ package testdir
 
 import (
 	"errors"
+	"fmt"
+	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"unsafe"
 
@@ -64,3 +68,50 @@ func endChildrenWithProcess() error {
 // Windows refuses to remove a directory another process holds, and the console fixture
 // already waits for the console's whole process tree through a job object.
 func waitHomeProcesses(*testing.T, string) {}
+
+// Map only the reserved "drive" child. Its name survives a killed process
+// until the owner lock is acquired by the next test sweep.
+func Drive(t *testing.T, base string) string {
+	t.Helper()
+	dir := filepath.Join(base, "drive")
+	for letter := 'Z'; letter >= 'D'; letter-- {
+		name := string(letter) + ":"
+		if exec.Command("subst.exe", name, dir).Run() == nil {
+			return name + `\`
+		}
+	}
+	t.Fatalf("cannot map a temporary drive for %s", dir)
+	return ""
+}
+
+func releaseDrive(base string) error {
+	dir := filepath.Join(base, "drive")
+	if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	target := `\??\` + dir
+	drives, err := windows.GetLogicalDrives()
+	if err != nil {
+		return err
+	}
+	var buf [32768]uint16
+	for letter := 'D'; letter <= 'Z'; letter++ {
+		if drives&(1<<(letter-'A')) == 0 {
+			continue
+		}
+		name := windows.StringToUTF16Ptr(string(letter) + ":")
+		if _, err = windows.QueryDosDevice(name, &buf[0], uint32(len(buf))); err != nil {
+			if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
+				continue
+			}
+			return fmt.Errorf("query %c: for %s: %w", letter, base, err)
+		}
+		if actual := windows.UTF16ToString(buf[:]); strings.EqualFold(actual, target) {
+			const flags = windows.DDD_REMOVE_DEFINITION | windows.DDD_EXACT_MATCH_ON_REMOVE | windows.DDD_RAW_TARGET_PATH
+			if err := windows.DefineDosDevice(flags, name, windows.StringToUTF16Ptr(actual)); err != nil {
+				return fmt.Errorf("release %c: %s: %w", letter, base, err)
+			}
+		}
+	}
+	return nil
+}

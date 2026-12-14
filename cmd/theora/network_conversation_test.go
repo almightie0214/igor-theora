@@ -105,6 +105,11 @@ func TestSRTConversationInstall(t *testing.T) {
 			t.Errorf("unexpected upstream %s", r.URL)
 			return
 		}
+		if r.URL.Path == "/sample-package" {
+			w.Header().Set("Content-Type", "application/json")
+			io.WriteString(w, `{"name":"sample-package","dist-tags":{"latest":"1.0.0"},"versions":{"1.0.0":{"name":"sample-package","version":"1.0.0","dist":{"tarball":"http://registry.npmjs.org/sample.tgz"}}}}`)
+			return
+		}
 		hits.Add(1)
 		w.Write(archive.Bytes())
 	})
@@ -112,7 +117,7 @@ func TestSRTConversationInstall(t *testing.T) {
 	c.mode = "auto"
 	testdir.Write(t, filepath.Join(c.repo, "package.json"), `{"name":"project","version":"1.0.0","private":true}`)
 	c.sandboxOpen()
-	c.sandboxSend("Install dependency", testdir.CallReply("shell", "command", "npm install --registry=http://registry.npmjs.org --replace-registry-host=never --no-audit --no-fund --ignore-scripts --fetch-retries=0 http://registry.npmjs.org/sample.tgz"))
+	c.sandboxSend("Install dependency", testdir.CallReply("shell", "command", "npm install --registry=http://registry.npmjs.org --replace-registry-host=never --no-audit --no-fund --ignore-scripts --fetch-retries=0 sample-package@1.0.0"))
 	if out := c.sandboxResult("Install dependency"); !strings.Contains(out, "exit_code=0") {
 		t.Fatal(out)
 	}

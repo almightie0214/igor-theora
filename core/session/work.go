@@ -76,10 +76,13 @@ func (s *conversation) shell(ctx context.Context, a arguments) (string, *Report)
 	fact := &WorkFact{Action: "shell", Command: c.Line}
 	s.work = fact
 	if a.background {
-		id, err := s.Tools.Executor.Background(c)
+		id, note, err := s.Tools.Executor.StartBackground(c, nil)
+		if note != "" {
+			note = "\n" + note
+		}
 		if err != nil {
 			fact.Error = err.Error()
-			return "error: " + err.Error(), nil
+			return "error: " + err.Error() + note, nil
 		}
 		public := uint64(len(s.backgroundIDs) + 1)
 		for {
@@ -90,7 +93,7 @@ func (s *conversation) shell(ctx context.Context, a arguments) (string, *Report)
 		}
 		s.backgroundIDs[public] = id
 		fact.Background = public
-		return fmt.Sprintf("id=%d", public), nil
+		return fmt.Sprintf("id=%d%s", public, note), nil
 	}
 	res, done, err := s.Tools.Executor.Run(ctx, c)
 	fact.finish(res, done, err)

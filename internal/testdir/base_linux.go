@@ -76,3 +76,5 @@ func homeProcesses(marker []byte) (running []unix.PollFd, commands []string) {
 	}
 	return running, commands
 }
+
+func releaseDrive(string) error { return nil }

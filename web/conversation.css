@@ -71,6 +71,7 @@
 .md-table table{width:auto;table-layout:auto}
 .md-table td,.md-table th{white-space:normal}
 .tool-call,.notice{font-size:13px;color:var(--soft);margin-bottom:8px;overflow-wrap:anywhere}
+.notice{white-space:pre-wrap}
 .notice>summary{cursor:pointer}
 .tool-call{padding-left:20px}
 .input-error,[role=alert].input-error{color:var(--err)}

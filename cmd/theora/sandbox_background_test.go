@@ -119,13 +119,15 @@ const timer = setInterval(() => {
 	}
 	waitConsole(t, c.eventsCh, "old preview stopped", func() bool { return !previewGraphJob(c).EndedAt.IsZero() })
 	waitBoxes(t, c.home, 0)
-	testdir.CheckGrants(t, []string{c.repo, other})
 	if end == "exit" {
 		checkFinalOutput(t, c)
 	}
 	if end == "full" {
 		checkClosedResult(t, c)
+	} else {
+		c.call("POST", c.path+"/archive", nil, 200)
 	}
+	testdir.CheckGrants(t, []string{c.repo, other})
 }
 
 func previewGraphJob(c *sandboxChat) conversation.Job {
