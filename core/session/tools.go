@@ -19,7 +19,6 @@ import (
 type Executor interface {
 	Spawn([]string, map[string]string, string, func([]byte)) (io.ReadWriteCloser, string, error)
 	FormatOutput([]byte) ([]byte, error)
-	Background(sandbox.Command) (uint64, string, error)
 	Output(uint64) (sandbox.Result, bool, error)
 	Stop(uint64) error
 	Run(context.Context, sandbox.Command) (sandbox.Result, bool, error)

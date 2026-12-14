@@ -71,10 +71,7 @@ func roots(dirs []string) ([]string, error) {
 		if !filepath.IsAbs(dir) {
 			return nil, fmt.Errorf("expected an absolute cleanup directory: %q", dir)
 		}
-		// Match the final name recorded by the fork. Deleted paths still
-		// use their recorded spelling.
-		final, _ := requestedObject(dir)
-		bases = append(bases, normalizedRoot(final))
+		bases = append(bases, normalizedRoot(dir))
 	}
 	return bases, nil
 }

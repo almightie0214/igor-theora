@@ -14,7 +14,7 @@ Windows와 Linux에서 도는 LLM 코딩 에이전트 하네스다. 지금 코�
 
 ## 빌드와 검사
 
-Go와 Node.js가 필요하다. 샌드박스는 Theora용 srt 포크를 쓴다. [배포 파일](https://github.com/almightie0214/sandbox-runtime/releases/download/v0.0.83-theora.5/almightie0214-sandbox-runtime-0.0.83-theora.5.tgz)을 먼저 내려받고 그 폴더에서 `npm install -g ./almightie0214-sandbox-runtime-0.0.83-theora.5.tgz`를 실행한다. Windows에서는 설치 뒤 `theora-srt windows-install --allow-loopback`을 한 번 실행한다(관리자 승인 필요). Linux에서는 bubblewrap 0.5.0 이상과 socat이 필요하다.
+Go와 Node.js가 필요하다. 샌드박스는 Theora용 srt 포크를 쓴다. [배포 파일](https://github.com/almightie0214/sandbox-runtime/releases/download/v0.0.83-theora.6/almightie0214-sandbox-runtime-0.0.83-theora.6.tgz)을 먼저 내려받고 그 폴더에서 `npm install -g ./almightie0214-sandbox-runtime-0.0.83-theora.6.tgz`를 실행한다. Windows에서는 설치 뒤 `theora-srt windows-install --allow-loopback`을 한 번 실행한다(관리자 승인 필요). Linux에서는 bubblewrap 0.5.0 이상과 socat이 필요하다.
 
 Windows에서는 엔진을 교체하기 전에 포크를 먼저 설치한다. 권한 변경 버튼을 누르면 현재 콘솔과 같은 경로의 `theora.exe`가 관리자 승인을 요청한다. 서명 없는 빌드는 게시자를 알 수 없다고 표시될 수 있다. 승인 전에 실행 파일 위치와 대상 경로를 확인한다. 실행 인자와 권리 범위는 [권한 변경 설명](docs/재설계-코어-인터페이스.md#대화-권한과-턴-되돌리기)에 있다. 다른 프로그램이 바꿀 수 없는 위치의 신뢰할 수 있는 실행 파일을 사용한다. 드라이브 맨 위에는 권한 변경 버튼이 없다. 새 폴더가 필요하면 그 폴더 자체를 작업 폴더(`dir`)로 지정해 다시 실행한다. 쓰기 요청을 허락하면 Theora가 그 폴더를 만든다.
 

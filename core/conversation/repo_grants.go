@@ -55,7 +55,7 @@ func (l *live) retainRepos(roots []string, stall time.Duration) error {
 	}
 	g.roots = next
 	l.retained[l.c.ID] = g
-	l.activeRecords[g.name] = true
+	l.activeRecords[g.name] = nil // retained record, not a live worker
 	return nil
 }
 

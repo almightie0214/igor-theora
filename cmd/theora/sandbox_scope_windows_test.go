@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/internal/testdir"
@@ -69,6 +70,32 @@ func TestSRTWritePermissionNotice(t *testing.T) {
 	checkBlockedChildren(t)
 	checkCleanupPermission(t, filepath.Join(base, "shared"))
 	checkGrantScope(t, c)
+	t.Run("older fork", checkOldRuntime)
+}
+
+// The launcher must explain an old package's missing API without
+// recognizing the spelling of any JavaScript exception.
+func checkOldRuntime(t *testing.T) {
+	bin := testdir.New(t)
+	pkg := filepath.Join(bin, "node_modules", "@almightie0214", "sandbox-runtime")
+	testdir.Write(t, filepath.Join(bin, "theora-srt.cmd"), "@exit /b 1")
+	testdir.Write(t, filepath.Join(pkg, "package.json"), `{"type":"module","version":"0.0.83-theora.3"}`)
+	testdir.Write(t, filepath.Join(pkg, "dist", "index.js"), `
+export const SandboxRuntimeConfigSchema={parse:cfg=>cfg}
+export const SandboxManager={initialize(){},wrapWithSandboxArgv(){return {}},reset(){}}
+`)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	c := sandboxConsole(t)
+	c.mode = "auto"
+	c.sandboxOpen()
+	c.sandboxSend("Start", testdir.CallReply("shell", "command", "echo forbidden"))
+	got := c.sandboxResult("Start")
+	for _, item := range c.view(c.path).Items {
+		if item.Kind == "notice" && strings.Contains(item.Text, "0.0.83-theora.3") && strings.Contains(item.Text, "0.0.83-theora.6") && strings.Contains(got, "설치하세요") {
+			return
+		}
+	}
+	t.Fatal(got)
 }
 
 // A crash leaves inherited entries to remove. Losing WRITE_DAC before
@@ -316,11 +343,6 @@ func checkVolumeRoot(t *testing.T, c *sandboxChat, root, dir string) {
 	t.Helper()
 	before := grantSecurity(t, dir)
 	c.sandboxSend("Root", testdir.CallReply("shell", "dir", root, "command", `mkdir new-work && echo hello > new-work\hello.txt`))
-	p := c.sandboxPending()
-	if !strings.Contains(strings.ToLower(p.Scope), strings.ToLower(root)) || strings.Contains(p.Scope, "권한 변경") {
-		t.Fatal(p)
-	}
-	c.sandboxAnswer(p, "allow_once")
 	const hint = "만들 새 폴더 자체를 작업 폴더(dir)로 지정"
 	if got := c.sandboxResult("Root"); !strings.Contains(got, hint) {
 		t.Fatal(got)
@@ -346,7 +368,9 @@ func checkVolumeRoot(t *testing.T, c *sandboxChat, root, dir string) {
 			t.Fatal(mode)
 		}
 	}
-	c.sandboxSend("Create here", testdir.CallReply("shell", "dir", filepath.Join(root, "new-work"), "command", "echo scope > hello.txt"))
+	// The test-only drive letter is not visible to another logon session.
+	// Request the same folder by the physical name available to both.
+	c.sandboxSend("Create here", testdir.CallReply("shell", "dir", filepath.Join(dir, "new-work"), "command", "echo scope > hello.txt"))
 	c.sandboxAnswer(c.sandboxPending(), "allow_once")
 	if got := c.sandboxResult("Create here"); !strings.Contains(got, "exit_code=0") {
 		t.Fatal(got)
@@ -363,16 +387,22 @@ func checkBlockedChildren(t *testing.T) {
 	locked, protected := filepath.Join(c.repo, "locked"), filepath.Join(c.repo, "protected")
 	file, linked := filepath.Join(c.repo, "blocked.txt"), filepath.Join(c.repo, "linked.txt")
 	outside := filepath.Join(testdir.New(t), "outside.txt")
-	for _, name := range []string{filepath.Join(locked, "old"), filepath.Join(protected, "old"), file, linked, filepath.Join(c.repo, "sibling.txt")} {
+	// Give the external name a different inheritable ACL. A native
+	// propagation through the link on cleanup would change this file.
+	defer temporaryDACL(t, filepath.Dir(outside), "D:PAIAR(A;OICI;FA;;;OW)(A;OICI;FA;;;SY)")()
+	for _, name := range []string{filepath.Join(locked, "old"), filepath.Join(protected, "old"), file, outside, filepath.Join(c.repo, "sibling.txt")} {
 		testdir.Write(t, name, "existing")
 	}
-	if err := os.Link(linked, outside); err != nil {
+	if err := os.Link(outside, linked); err != nil {
 		t.Fatal(err)
 	}
 	defer denyPermissionChange(t, protected)()
-	for _, name := range []string{locked, file} {
-		defer temporaryDACL(t, name, "D:(A;;0x1301bf;;;OW)(A;;FA;;;SY)")()
-	}
+	const noChange = "D:(A;;0x1301bf;;;OW)(A;;FA;;;SY)"
+	restoreFile := sync.OnceFunc(temporaryDACL(t, file, noChange))
+	defer restoreFile()
+	restore := sync.OnceFunc(temporaryDACL(t, locked, noChange))
+	defer restore()
+	linkFolder(t, filepath.Join(c.repo, "outside-folder"), testdir.New(t))
 	saved := grantSecurity(t, outside)
 	c.mode = "auto"
 	c.sandboxOpen()
@@ -385,11 +415,18 @@ func checkBlockedChildren(t *testing.T) {
 	if grantSecurity(t, outside) != saved {
 		t.Fatal("write grant reached hard link")
 	}
-	checkLimitNotice(t, c, result, locked)
+	ticket := checkLimitNotice(t, c, result, locked)
 	c.sandboxSend("Blocked", testdir.CallReply("shell", "command", `echo blocked > protected\blocked.txt`))
 	if got := c.sandboxResult("Blocked"); strings.Contains(got, "샌드박스 쓰기 제한") || strings.Contains(got, "exit_code=0") {
 		t.Fatal(got)
 	}
+	approveRestored(t, c, ticket, locked, restore)
+	c.sandboxSend("Retry immediately", testdir.CallReply("shell", "command", `echo scope > locked\old`))
+	if got := c.sandboxResult("Retry immediately"); !strings.Contains(got, "exit_code=0") {
+		t.Fatal(got)
+	}
+	checkScopeFile(t, locked, "old")
+	checkFileApproval(t, c, file, restoreFile)
 	c.call("PUT", c.path+"/mode", map[string]string{"mode": "full"}, 200)
 	c.call("PUT", c.path+"/mode", map[string]string{"mode": "auto"}, 200)
 	c.sandboxSend("Background", testdir.CallReply("shell", "command", "echo scope", "background", true))
@@ -402,9 +439,54 @@ func checkBlockedChildren(t *testing.T) {
 	}
 	c.call("POST", c.path+"/archive", nil, 200)
 	testdir.CheckGrants(t, []string{c.repo})
+	if grantSecurity(t, outside) != saved {
+		t.Fatal("cleanup reached hard link")
+	}
 }
 
-func checkLimitNotice(t *testing.T, c *sandboxChat, result, locked string) {
+func approveRestored(t *testing.T, c *sandboxChat, ticket, path string, restore func()) {
+	t.Helper()
+	// Restore the user's WRITE_DAC as an external administrator would.
+	// No sandbox capability has been propagated to the child yet.
+	restore()
+	h, err := windows.CreateFile(windows.StringToUTF16Ptr(path), windows.WRITE_DAC|windows.FILE_READ_ATTRIBUTES, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(h)
+	c.call("POST", "/api/sandbox/grants/"+ticket, nil, 200)
+}
+
+func checkFileApproval(t *testing.T, c *sandboxChat, file string, restore func()) {
+	t.Helper()
+	var ticket string
+	for _, item := range c.view(c.path).Items {
+		for _, g := range item.Grants {
+			if strings.EqualFold(g.Path, c.repo) && g.Tree {
+				ticket = g.Ticket
+			}
+		}
+	}
+	if ticket == "" {
+		t.Fatal("missing parent folder action")
+	}
+	approveRestored(t, c, ticket, file, restore)
+	c.sandboxSend("Retry file", testdir.CallReply("shell", "command", "echo scope > blocked.txt"))
+	if got := c.sandboxResult("Retry file"); !strings.Contains(got, "exit_code=0") || !strings.Contains(got, "하드 링크 파일") {
+		t.Fatal(got)
+	}
+	checkScopeFile(t, c.repo, "blocked.txt")
+	c.call("PUT", "/api/sandbox/settings", map[string]int{"idle_seconds": 1}, 200)
+	waitBoxes(t, c.home, 0)
+	testdir.CheckKeptRepo(t, c.repo)
+	c.sandboxSend("After idle", testdir.CallReply("shell", "command", "echo scope > sibling.txt"))
+	if got := c.sandboxResult("After idle"); !strings.Contains(got, "exit_code=0") || strings.Contains(got, "샌드박스 쓰기 제한") {
+		t.Fatal(got)
+	}
+}
+
+func checkLimitNotice(t *testing.T, c *sandboxChat, result, locked string) string {
+	var ticket string
 	t.Helper()
 	const warning = "샌드박스 쓰기 제한"
 	count := 0
@@ -413,18 +495,27 @@ func checkLimitNotice(t *testing.T, c *sandboxChat, result, locked string) {
 			continue
 		}
 		count++
-		for _, name := range []string{"locked", "protected", "blocked.txt", "linked.txt", "이름이 여럿", "상속받지 않음"} {
+		for _, name := range []string{"locked", "protected", "blocked.txt", "linked.txt", "하드 링크 파일", "상속 차단", "재해석 지점", "outside-folder"} {
 			if !strings.Contains(item.Text, name) || !strings.Contains(result, name) {
 				t.Fatalf("missing %q: %s / %s", name, item.Text, result)
 			}
 		}
-		if len(item.Grants) != 1 || !item.Grants[0].Tree || item.Grants[0].Ticket == "" || !strings.EqualFold(item.Grants[0].Path, locked) {
+		byPath := map[string]string{}
+		for _, grant := range item.Grants {
+			if !grant.Tree {
+				t.Fatal(item)
+			}
+			byPath[strings.ToLower(grant.Path)] = grant.Ticket
+		}
+		ticket = byPath[strings.ToLower(locked)]
+		if len(item.Grants) != 2 || ticket == "" || byPath[strings.ToLower(c.repo)] == "" {
 			t.Fatal(item)
 		}
 	}
 	if count != 1 || strings.Count(result, warning) != 1 {
 		t.Fatalf("%d notices: %s", count, result)
 	}
+	return ticket
 }
 
 func prepareGrantDirectory(t *testing.T, path string) string {

@@ -80,9 +80,10 @@ func (x *executor) openBox(life context.Context, scope writeScope, policy sandbo
 	for repo, marks := range record.Marks {
 		l.marks[repo] = marks
 	}
-	l.activeRecords[name] = true
+	box := &shellBox{worker: worker, record: record, name: name, scope: scope}
+	l.activeRecords[name] = box
 	x.watchJobs(worker)
-	return &shellBox{worker: worker, record: record, name: name, scope: scope}, nil
+	return box, nil
 }
 
 type startError struct{ start, cleanup error }

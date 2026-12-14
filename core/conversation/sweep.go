@@ -80,7 +80,7 @@ func (e *Engine) scanBoxes(ctx context.Context, stall time.Duration) {
 			continue
 		}
 		name := filepath.Join(parent, entry.Name())
-		if !e.activeRecords[name] {
+		if _, active := e.activeRecords[name]; !active {
 			e.sweepBox(ctx, name, stall)
 		}
 	}

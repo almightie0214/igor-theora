@@ -15,7 +15,7 @@ type deniedPath struct {
 }
 
 type grantTarget struct {
-	scope, requested, id string
+	scope, id string
 }
 
 type grantTargets map[string]grantTarget
@@ -24,39 +24,34 @@ func volumeRoot(path string) bool {
 	return filepath.IsAbs(path) && filepath.Dir(path) == path
 }
 
+func volumeGuidance(path string) error {
+	return fmt.Errorf("%s 드라이브 맨 위에는 권한 변경 권리를 주지 않음 · 만들 새 폴더 자체를 작업 폴더(dir)로 지정해 다시 실행하세요.", path)
+}
+
 // A response can name a descendant only within an approved, unmasked write tree.
-func (targets grantTargets) admits(path string, p deniedPath) (string, bool) {
+func (targets grantTargets) admits(path string, p deniedPath) bool {
 	if p.Scope != "allowWrite" && p.Scope != "allowCreate" {
-		return "", false
+		return false
 	}
 	key := normalizedRoot(path)
-	var matched string
+	allowed := false
 	for root, target := range targets {
 		if !underRoot(key, root) {
 			continue
 		}
 		switch target.scope {
 		case "deny":
-			return "", false
+			return false
 		case "cleanup":
-			if key == root {
-				matched = path
-			}
+			allowed = allowed || key == root
 		case p.Scope:
-			if target.id == "" {
-				continue
+			if key == root && (target.id == "" || target.id != p.TargetID) {
+				return false
 			}
-			if key == root {
-				if target.id != p.TargetID {
-					return "", false
-				}
-				matched = target.requested
-			} else if p.Scope == "allowWrite" && matched == "" {
-				matched = path
-			}
+			allowed = allowed || target.id != "" && (key == root || p.Scope == "allowWrite")
 		}
 	}
-	return matched, matched != ""
+	return allowed
 }
 
 func (targets grantTargets) accessError(paths []deniedPath, problems []string, fallback error) error {
@@ -78,12 +73,11 @@ func (targets grantTargets) failure(p deniedPath) error {
 	if unc, ok := strings.CutPrefix(p.Path, `\\?\UNC\`); ok {
 		path = `\\` + unc
 	}
-	requested, ok := targets.admits(path, p)
-	if !filepath.IsAbs(path) || filepath.Clean(path) != path || !ok {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path || !targets.admits(path, p) {
 		return fmt.Errorf("권한 변경이 거부됐지만 요청 범위와 일치하지 않음 · %s · %s", p.Scope, p.Path)
 	}
-	if volumeRoot(requested) || volumeRoot(path) {
-		return fmt.Errorf("%s 드라이브 맨 위에는 권한 변경 권리를 주지 않음 · 만들 새 폴더 자체를 작업 폴더(dir)로 지정해 다시 실행하세요.", requested)
+	if volumeRoot(path) {
+		return volumeGuidance(path)
 	}
 	if p.TargetID == "" {
 		return fmt.Errorf("권한 변경 대상의 식별자를 확인할 수 없음 · %s", path)
@@ -96,6 +90,15 @@ func (targets grantTargets) failure(p deniedPath) error {
 		return fmt.Errorf("%s · 권한 변경 대상을 확인할 수 없음: %w", path, err)
 	}
 	if file {
+		parent := filepath.Dir(path)
+		if !volumeRoot(parent) && p.Scope == "allowWrite" {
+			id, err := directoryID(parent)
+			if err == nil && targets.admits(parent, deniedPath{Scope: p.Scope, TargetID: id}) {
+				if _, err = verifyGrantTarget(parent, id); err == nil {
+					return &AccessDenied{path: parent, id: id, tree: true, file: path, fileID: p.TargetID, owner: p.owner()}
+				}
+			}
+		}
 		return fmt.Errorf("%s · 파일 권한 목록을 바꿀 권리가 없어 쓸 수 없음 · 소유자: %s", path, p.owner())
 	}
 	return &AccessDenied{path: path, owner: p.owner(), id: p.TargetID, tree: p.Scope == "allowWrite"}
@@ -114,15 +117,19 @@ func (p deniedPath) owner() string {
 // AccessDenied carries the identity checked by both the fork and the console.
 type AccessDenied struct {
 	path, owner, id string
+	file, fileID    string
 	tree            bool
 }
 
 func (d *AccessDenied) SameTarget(other *AccessDenied) bool {
-	return d.id == other.id && d.tree == other.tree
+	return d.id == other.id && d.tree == other.tree && d.fileID == other.fileID
 }
 func (d *AccessDenied) Path() string { return d.path }
 func (d *AccessDenied) Tree() bool   { return d.tree }
 func (d *AccessDenied) Error() string {
+	if d.file != "" {
+		return fmt.Sprintf("%s · 파일 권한 목록을 바꿀 권리가 없어 쓸 수 없음 · 소유자: %s · 관리자 승인 시 이 파일을 담은 폴더 %s와 권한을 상속받는 하위 항목에 이 계정의 권한 변경 권리를 줌", d.file, d.owner, d.path)
+	}
 	scope := "이 폴더 하나에만"
 	if d.tree {
 		scope = "이 폴더와 권한을 상속받는 하위 폴더·파일에"

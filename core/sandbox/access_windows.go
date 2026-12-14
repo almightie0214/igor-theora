@@ -22,14 +22,17 @@ type shellExecuteInfo struct {
 	icon, process                     windows.Handle
 }
 
-// Snapshot the identity before launching the fork. Windows can report a
-// different spelling for a drive alias, including a drive root.
+// Snapshot only the requested spelling and identity. Never redirect a
+// command, an approval or a cleanup to a different path.
 func requestedTargets(p Policy) grantTargets {
 	targets := grantTargets{}
 	add := func(paths []string, scope string) {
 		for _, path := range paths {
-			final, id := requestedObject(path)
-			targets[normalizedRoot(final)] = grantTarget{scope: scope, requested: path, id: id}
+			var id string
+			if scope != "deny" {
+				id, _ = directoryID(path)
+			}
+			targets[normalizedRoot(path)] = grantTarget{scope: scope, id: id}
 		}
 	}
 	add(p.AllowCreate, "allowCreate")
@@ -39,29 +42,34 @@ func requestedTargets(p Policy) grantTargets {
 	return targets
 }
 
-func requestedObject(path string) (string, string) {
-	name, err := windows.UTF16PtrFromString(path)
+func directoryID(path string) (string, error) {
+	h, err := openGrantHandle(path, 0)
 	if err != nil {
-		return path, ""
-	}
-	h, err := windows.CreateFile(name, windows.FILE_READ_ATTRIBUTES, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
-	if err != nil {
-		return path, ""
+		return "", err
 	}
 	defer windows.CloseHandle(h)
 	var info windows.ByHandleFileInformation
-	if windows.GetFileInformationByHandle(h, &info) != nil || info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-		return path, ""
+	if err = windows.GetFileInformationByHandle(h, &info); err != nil {
+		return "", err
 	}
-	id, err := grantID(h)
+	if info.FileAttributes&(windows.FILE_ATTRIBUTE_DIRECTORY|windows.FILE_ATTRIBUTE_REPARSE_POINT) != windows.FILE_ATTRIBUTE_DIRECTORY {
+		return "", errTargetChanged
+	}
+	return grantID(h)
+}
+
+func CheckVolumeWrite(path string) error {
+	if !volumeRoot(path) {
+		return nil
+	}
+	h, err := openGrantHandle(path, windows.WRITE_DAC)
+	if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		return volumeGuidance(path)
+	}
 	if err != nil {
-		return path, ""
+		return err
 	}
-	final, err := grantName(h)
-	if err != nil {
-		return path, ""
-	}
-	return final, id
+	return windows.CloseHandle(h)
 }
 
 func grantID(h windows.Handle) (string, error) {
@@ -121,14 +129,16 @@ func grantName(h windows.Handle) (string, error) {
 	return windows.UTF16ToString(name[:n]), nil
 }
 
-func openGrantTarget(path, expected string, access uint32) (windows.Handle, bool, error) {
+func openGrantHandle(path string, access uint32) (windows.Handle, error) {
 	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
-		return 0, false, err
+		return 0, err
 	}
-	h, err := windows.CreateFile(name, access|windows.FILE_READ_ATTRIBUTES,
-		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING,
-		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	return windows.CreateFile(name, access|windows.FILE_READ_ATTRIBUTES, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+}
+
+func openGrantTarget(path, expected string, access uint32) (windows.Handle, bool, error) {
+	h, err := openGrantHandle(path, access)
 	if err != nil {
 		return 0, false, err
 	}
@@ -149,11 +159,25 @@ func verifyGrantTarget(path, id string) (bool, error) {
 }
 
 func (d *AccessDenied) Grant() error {
-	h, _, err := openGrantTarget(d.path, d.id, 0)
-	if err != nil {
+	// A person may already have repaired the denied object outside the
+	// console. Verify its identity and avoid an unnecessary elevation.
+	path, id := d.path, d.id
+	if d.file != "" {
+		path, id = d.file, d.fileID
+		if _, err := verifyGrantTarget(d.path, d.id); err != nil {
+			return err
+		}
+	}
+	h, _, err := openGrantTarget(path, id, windows.WRITE_DAC)
+	if err == nil {
+		return windows.CloseHandle(h)
+	}
+	if !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
 		return err
 	}
-	defer windows.CloseHandle(h)
+	if _, err = verifyGrantTarget(path, id); err != nil {
+		return err
+	}
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		return err

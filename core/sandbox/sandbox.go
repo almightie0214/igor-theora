@@ -37,6 +37,7 @@ type Env struct {
 }
 
 type Command struct {
+	Background            bool `json:"-"`
 	Line, Dir, OutputFile string
 	Env                   map[string]string
 	Timeout, Stall        time.Duration
@@ -68,6 +69,7 @@ func Outcome(exit int, stopped string) string {
 }
 
 type Result struct {
+	BackgroundID   uint64 `json:"-"`
 	Stdout, Stderr []byte
 	Truncated      bool
 	Exit           int
@@ -98,7 +100,6 @@ type response struct {
 }
 
 type Worker struct {
-	targets                 grantTargets
 	WriteWarning            error // startup warning for the conversation that initiated this grant
 	ready, closing, aborted chan struct{}
 	abortErr                error
@@ -156,6 +157,9 @@ func Start(ctx context.Context, executable, dir string, policy Policy, env Env) 
 		}
 	}
 	w, err := startPlatform(ctx, executable, dir, policy, env, index, secrets)
+	if err != nil && ctx.Err() == nil {
+		return nil, runtimeFailure(runtimeDir, err)
+	}
 	if err == nil && root != nil {
 		if check := VerifyStatePath(root); check != nil {
 			return nil, errors.Join(check, w.Close())
@@ -165,6 +169,18 @@ func Start(ctx context.Context, executable, dir string, policy Policy, env Env) 
 		w.Note = note
 	}
 	return w, err
+}
+
+// Only diagnose an unsuccessful launch. Never gate startup or cleanup on
+// a release number, and preserve the original error and its structured data.
+func runtimeFailure(dir string, cause error) error {
+	const supported = "0.0.83-theora.6"
+	var pkg struct{ Version string }
+	data, err := os.ReadFile(filepath.Join(dir, "package.json"))
+	if err != nil || json.Unmarshal(data, &pkg) != nil || pkg.Version == "" || pkg.Version == supported {
+		return cause
+	}
+	return fmt.Errorf("설치된 Theora용 샌드박스 포크는 %s입니다. 이 엔진에 맞는 %s를 설치하세요. 원래 오류: %w", pkg.Version, supported, cause)
 }
 
 func start(ctx context.Context, executable, dir string, policy Policy, env Env, index string, secrets []string, config map[string]any) (*Worker, error) {
@@ -235,9 +251,8 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 			return nil, err
 		}
 		cmd.Stdin = launcherIn
-		w.targets = requestedTargets(policy)
 		messages = &launcherMessages{
-			prefix: prefix, targets: w.targets,
+			prefix: prefix, targets: requestedTargets(policy),
 			answer: func(q networkQuery) { callbacks.Go(func() { w.answerNetwork(life, q, policy.Network, replies) }) },
 		}
 		cmd.Stderr = messages
@@ -283,7 +298,7 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 	// cut short by ctx says so: the worker's own exit then carries no error.
 	var ready string
 	if settings != nil {
-		err = w.readWarnings(decoder)
+		err = w.readWarnings(decoder, messages.targets)
 	}
 	if err == nil {
 		err = decoder.Decode(&ready)
@@ -303,7 +318,7 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 	return w, nil
 }
 
-func (w *Worker) readWarnings(decoder *json.Decoder) error {
+func (w *Worker) readWarnings(decoder *json.Decoder, targets grantTargets) error {
 	var warnings []struct {
 		Message string
 		Denial  *deniedPath
@@ -314,7 +329,7 @@ func (w *Worker) readWarnings(decoder *json.Decoder) error {
 	var issues []error
 	for _, warning := range warnings {
 		if warning.Denial != nil {
-			issues = append(issues, w.targets.failure(*warning.Denial))
+			issues = append(issues, targets.failure(*warning.Denial))
 		} else {
 			issues = append(issues, errors.New(warning.Message))
 		}

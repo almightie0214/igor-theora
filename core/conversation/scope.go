@@ -10,6 +10,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/permission"
+	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
 type writeScope struct {
@@ -108,6 +109,11 @@ func (l *live) permitShell(ctx context.Context, p Pending) (string, error) {
 		l.judgeDenials++
 		l.judgeChanged = true
 		return "error: 도구 호출 막힘: 셸 — " + p.Reason, nil
+	}
+	if mode != "full" && plan.root != "" {
+		if err := sandbox.CheckVolumeWrite(plan.root); err != nil {
+			return "error: " + l.exec.startFailed(err).Error(), nil
+		}
 	}
 	if effect == "ask" || judged {
 		if out, err := l.confirmShell(ctx, p, plan, d, effect); out != "" || err != nil {

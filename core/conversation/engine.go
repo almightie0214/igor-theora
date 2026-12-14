@@ -71,7 +71,7 @@ type Engine struct {
 	staleTasks     *taskloop.StaleWorkspaces
 	folderMu       sync.Mutex
 	staleFolders   map[string]bool // true while a live session uses the directory
-	activeRecords  map[string]bool
+	activeRecords  map[string]*shellBox
 	retained       map[string]*repoGrants // by conversation, under boxMu
 	// canvasLocks holds a *sync.Mutex per conversation id that orders reads and changes of its canvas board.
 	// ponytail: entries stay for the engine's life, a few bytes per conversation opened.
@@ -166,7 +166,7 @@ func New(ctx context.Context, options Options) (*Engine, error) {
 	e := &Engine{Options: options, ctx: ctx, cancel: cancel, active: make(map[string]*live), heads: make(map[string]string), boxes: make(map[string]int), marks: make(map[string][]string),
 		terms: terminals{tabs: map[string][]*TerminalTab{}, last: map[string]int{}, run: rand.Text()}}
 	e.pendingCleanup = make(map[string]error)
-	e.activeRecords = make(map[string]bool)
+	e.activeRecords = make(map[string]*shellBox)
 	e.retained = make(map[string]*repoGrants)
 	e.archiving = make(map[string]bool)
 	e.staleFolders = make(map[string]bool)

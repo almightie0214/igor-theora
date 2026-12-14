@@ -152,6 +152,9 @@ func (e *Engine) GrantAccess(ticket string) error {
 	a.mu.Unlock()
 	if err == nil {
 		e.boxMu.Lock()
+		if item.denied.Tree() {
+			e.refreshWorkers(item.denied.Path())
+		}
 		e.retryCleanup(e.ctx, 0)
 		e.boxMu.Unlock()
 	}
@@ -172,4 +175,22 @@ func (a *accessRequests) cleanupTickets(err error) []string {
 		}
 	}
 	return tickets
+}
+
+// The caller holds boxMu. Retire only for new commands. An occupied
+// worker stays alive until its last background job has finished.
+func (e *Engine) refreshWorkers(path string) {
+	// openBox publishes under this lock, including workers that
+	// have not yet been installed as their executor's current one.
+	for _, box := range e.activeRecords {
+		if box == nil {
+			continue
+		}
+		for _, root := range box.scope.Write {
+			if inside(root, path) {
+				box.refresh.Store(true)
+				break
+			}
+		}
+	}
 }

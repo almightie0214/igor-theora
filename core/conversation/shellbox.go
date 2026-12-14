@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/sandbox"
@@ -33,6 +34,7 @@ type executor struct {
 }
 
 type shellBox struct {
+	refresh   atomic.Bool // the next command needs a fresh grant after an approval
 	cancel    context.CancelFunc
 	worker    *sandbox.Worker
 	record    boxRecord
@@ -62,7 +64,7 @@ func (x *executor) acquire(ctx context.Context, p shellPlan) (*sandbox.Worker, f
 	l.mu.Lock()
 	b := x.current
 	scope, changed := x.nextScopeLocked(p)
-	if b == nil || changed {
+	if b == nil || changed || b.refresh.Load() {
 		l.mu.Unlock()
 		next, err := x.launch(ctx, p, scope, sandbox.Policy{Network: x.decideNetwork})
 		if err != nil {
@@ -288,7 +290,13 @@ func (x *executor) Run(ctx context.Context, c sandbox.Command) (sandbox.Result, 
 		return sandbox.Result{}, false, err
 	}
 	defer release()
-	res, done, err := w.Run(ctx, c)
+	var res sandbox.Result
+	var done bool
+	if c.Background {
+		res.BackgroundID, err = x.background(w, c)
+	} else {
+		res, done, err = w.Run(ctx, c)
+	}
 	if done && res.Stopped != "" {
 		x.l.leftover(err)
 		if res.Note != "" {
@@ -302,21 +310,14 @@ func (x *executor) Run(ctx context.Context, c sandbox.Command) (sandbox.Result, 
 	return res, done, err
 }
 
-func (x *executor) Background(c sandbox.Command) (uint64, string, error) {
-	w, release, err := x.command(x.callCtx, &c)
-	if err != nil {
-		return 0, "", err
-	}
-	defer release()
-	note := w.Note
-	w.Note = ""
+func (x *executor) background(w *sandbox.Worker, c sandbox.Command) (uint64, error) {
 	n := x.l.jobSeq.Add(1)
 	id, err := w.StartBackground(c, func(id uint64) { x.startJob(w, id, n, c.Line) })
 	if err != nil {
 		x.dropJob(w, id)
-		return 0, note, err
+		return 0, err
 	}
-	return n, note, nil
+	return n, nil
 }
 
 func (x *executor) job(n uint64) (*Job, error) {
