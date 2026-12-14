@@ -80,22 +80,24 @@ func (w *Worker) commandResult(id uint64, result *Result, done bool) {
 }
 
 type networkQuery struct {
-	Failure, Code string
-	Denials       []deniedPath
-	Problems      []string
-	ID            uint64 `json:"id"`
-	Host          string `json:"host"`
-	Port          int    `json:"port"`
+	Failure, CloseFailure, Code string
+	Denials                     []deniedPath
+	Problems                    []string
+	ID                          uint64 `json:"id"`
+	Host                        string `json:"host"`
+	Port                        int    `json:"port"`
 }
 
 // The launcher prefixes its own questions with a random value from the settings pipe.
 type launcherMessages struct {
-	targets    grantTargets
-	diagnostic bytes.Buffer
-	failure    error
-	prefix     string
-	partial    []byte
-	answer     func(networkQuery)
+	targets        grantTargets
+	diagnostic     bytes.Buffer
+	startFailure   error
+	closeFailure   error
+	releaseFailure error
+	prefix         string
+	partial        []byte
+	answer         func(networkQuery)
 }
 
 func (s *launcherMessages) Write(p []byte) (int, error) {
@@ -155,14 +157,22 @@ func (s *launcherMessages) message(raw []byte) {
 	if json.Unmarshal(raw, &q) == nil {
 		if q.ID != 0 {
 			s.answer(q)
+		} else if q.CloseFailure != "" {
+			switch q.Code {
+			case "acl_release_failed", "srt_win_timeout":
+				s.releaseFailure = errors.New(q.CloseFailure)
+			default:
+				s.closeFailure = errors.New(q.CloseFailure)
+			}
 		} else if q.Failure != "" {
-			s.failure = errors.New(q.Failure)
+			failure := errors.New(q.Failure)
 			switch q.Code {
 			case "acl_write_dac_denied":
-				s.failure = s.targets.accessError(q.Denials, q.Problems, s.failure)
-			case "wfp_loopback_mismatch":
-				s.failure = loopbackError(s.failure)
+				failure = s.targets.accessError(q.Denials, q.Problems, failure)
+			case "wfp_loopback_mismatch", "reinstall_required":
+				failure = reinstallError(failure)
 			}
+			s.startFailure = failure
 		}
 	}
 }

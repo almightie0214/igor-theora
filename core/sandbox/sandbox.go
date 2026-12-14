@@ -3,6 +3,7 @@ package sandbox
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	_ "embed"
@@ -108,7 +109,7 @@ type Worker struct {
 	input                   *os.File
 	cancel                  context.CancelFunc
 	done                    chan struct{}
-	err                     error // published by closing done
+	err, releaseErr         error // published by closing done
 	writeMu                 sync.Mutex
 	next                    atomic.Uint64
 	mu                      sync.Mutex
@@ -183,7 +184,10 @@ func start(ctx context.Context, executable, dir string, policy Policy, env Env, 
 	}
 	config["network"] = map[string]any{"allowedDomains": []string{}, "deniedDomains": []string{}, "allowLocalBinding": true}
 	prefix := "THEORA-" + rand.Text() + " "
-	settings, err := json.Marshal(map[string]any{"config": config, "prefix": prefix, "runtimeVersion": strings.TrimSpace(supportedRuntime)})
+	settings, err := json.Marshal(map[string]any{
+		"config": config, "prefix": prefix, "runtimeVersion": strings.TrimSpace(supportedRuntime),
+		"permissionIdleTimeoutMs": cmp.Or(policy.Stall, DefaultStall).Milliseconds(),
+	})
 	if err != nil {
 		input.Close()
 		return nil, err
@@ -195,8 +199,8 @@ func start(ctx context.Context, executable, dir string, policy Policy, env Env, 
 	return launchWorker(ctx, input, cmd, request{Op: "init", Command: Command{Dir: dir, Stall: policy.Stall}, Folders: env, Secrets: secrets, Private: policy.Private}, settings, prefix, policy)
 }
 
-func loopbackError(err error) error {
-	return fmt.Errorf("%w\nsrt-win을 --allow-loopback으로 다시 설치해야 함 (관리자 승인 한 번): theora-srt windows-install --allow-loopback --force", err)
+func reinstallError(err error) error {
+	return fmt.Errorf("%w\nTheora에서 사용할 샌드박스를 다시 설치하세요(관리자 승인 필요). theora-srt windows-install --allow-loopback --force", err)
 }
 
 func launcherError(err error, stderr string) error {
@@ -206,7 +210,7 @@ func launcherError(err error, stderr string) error {
 		for line := range strings.SplitSeq(stderr, "\n") {
 			var detail struct{ Code string }
 			if json.Unmarshal([]byte(line), &detail) == nil && detail.Code == "wfp_loopback_mismatch" {
-				return loopbackError(failure)
+				return reinstallError(failure)
 			}
 		}
 	}
@@ -263,15 +267,13 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 			callbacks.Wait()
 			stderr.Write(messages.diagnostic.Bytes())
 			stderr.Write(messages.partial)
-		}
-		if init.Op == "init" {
-			if err != nil {
-				if messages.failure != nil {
-					err = messages.failure
-				} else {
-					err = launcherError(err, stderr.String())
-				}
+			if messages.startFailure != nil {
+				err = messages.startFailure
+			} else if err != nil {
+				err = launcherError(err, stderr.String())
 			}
+			err = errors.Join(err, messages.closeFailure)
+			w.releaseErr = messages.releaseFailure
 		} else if err != nil {
 			err = fmt.Errorf("대화 워커: %w: %s", err, strings.TrimSpace(stderr.String()))
 		}
@@ -357,14 +359,18 @@ func (policy Policy) secretPaths(executable, dir, home string) ([]string, error)
 // BeginClose includes the final background output transfer in shutdown monitoring.
 func (w *Worker) BeginClose() { w.closingOnce.Do(func() { close(w.closing) }) }
 
-func (w *Worker) Close() error {
+func (w *Worker) Close() error { return errors.Join(w.CloseAndRelease()) }
+
+// CloseAndRelease separates a reported permission release failure from
+// worker errors, even if the owner canceled or the worker also failed.
+func (w *Worker) CloseAndRelease() (workerErr, releaseErr error) {
 	w.BeginClose()
 	w.input.Close()
 	defer w.cancel()
 	select {
 	case <-w.done:
-		return w.err
+		return w.err, w.releaseErr
 	case <-w.aborted:
-		return w.abortErr
+		return w.abortErr, nil
 	}
 }

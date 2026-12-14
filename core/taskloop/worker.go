@@ -41,7 +41,28 @@ func (r *run) workerWithDeny(ctx context.Context, dir, cache, state string, read
 	if err != nil {
 		return nil, err
 	}
-	return r.observeWorker(w), nil
+	return taskWorker{Worker: w, run: r}, nil
+}
+
+type taskWorker struct {
+	*sandbox.Worker
+	run *run
+}
+
+func (w taskWorker) Close() error {
+	err, release := w.Worker.CloseAndRelease()
+	if release != nil {
+		err = errors.Join(err, w.run.recordCleanupFailure("샌드박스 권한 회수", release))
+	}
+	return err
+}
+
+func (r *run) recordCleanupFailure(operation string, err error) error {
+	r.mu.Lock()
+	d := r.newDecision("decision", "harness", operation, operation+" 실패", err.Error())
+	r.mu.Unlock()
+	r.notifyDecision(d)
+	return r.opts.Store.Decision(r.task.ID, store.Decision(d))
 }
 
 // An implementer shares the build cache, but each session owns its shell output and MCP logs.

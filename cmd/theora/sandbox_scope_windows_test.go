@@ -15,6 +15,9 @@ import (
 
 func TestSRTWritePermissionNotice(t *testing.T) {
 	testdir.SRT(t)
+	t.Run("conversation release", checkConversationRelease)
+	t.Run("task release", checkTaskRelease)
+	t.Run("runtime notices", checkRuntimeNotices)
 	base := testdir.New(t)
 	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.ToSlash(base))
 	c := actionConsole(t, testdir.Fixed(scoreReply("read_only", 0.01)))
@@ -72,47 +75,84 @@ func TestSRTWritePermissionNotice(t *testing.T) {
 	checkCleanupPermission(t, filepath.Join(base, "shared"))
 	checkWorkspaceRevocation(t)
 	checkGrantScope(t, c)
+}
+
+func checkRuntimeNotices(t *testing.T) {
 	t.Run("older fork", func(t *testing.T) { checkRuntimeFailure(t, "0.0.83-theora.3", "", true) })
 	t.Run("unrelated failure on older fork", func(t *testing.T) { checkRuntimeFailure(t, "0.0.83-theora.3", "작업 폴더 접근 거부", false) })
 	t.Run("newer fork", func(t *testing.T) { checkRuntimeFailure(t, "0.0.83-theora.999", "", true) })
+	for _, tc := range []struct{ code, message string }{
+		{"reinstall_required", "The Windows sandbox was set up by a different release (setup version 3; this release needs 4). Re-run the install.\n  npx @almightie0214/sandbox-runtime windows-install"},
+		{"wfp_loopback_mismatch", "WFP filters do not match network.allowLocalBinding.\nSandbox cleanup also failed: access denied"},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			fakeRuntime(t, "0.0.83-theora.8", fmt.Sprintf(`initialize(){throw Object.assign(new Error(%q), {code:%q})}`, tc.message, tc.code))
+			for _, msg := range runtimeStartFailure(t) {
+				if !strings.Contains(msg, tc.message) || !strings.Contains(msg, "theora-srt windows-install --allow-loopback --force") {
+					t.Fatal(msg)
+				}
+			}
+		})
+	}
+	t.Run("startup and release", func(t *testing.T) {
+		const releaseProblem = `srt-win acl revoke failed: C:\project\notes: access denied`
+		fakeRuntime(t, "0.0.83-theora.8", fmt.Sprintf(`
+initialize(){throw new Error("작업 폴더 접근 거부")},
+reset(){throw Object.assign(new Error(%q), {code:'acl_release_failed'})}`, releaseProblem))
+		for _, msg := range runtimeStartFailure(t) {
+			if !strings.Contains(msg, "작업 폴더 접근 거부") || !strings.Contains(msg, releaseProblem) || strings.Contains(msg, "    at ") {
+				t.Fatal(msg)
+			}
+		}
+	})
+}
+
+func fakeRuntime(t *testing.T, version, manager string) {
+	t.Helper()
+	bin := testdir.New(t)
+	pkg := filepath.Join(bin, "node_modules", "@almightie0214", "sandbox-runtime")
+	testdir.Write(t, filepath.Join(bin, "theora-srt.cmd"), "@exit /b 1")
+	testdir.WriteJSON(t, filepath.Join(pkg, "package.json"), map[string]string{"type": "module", "version": version})
+	testdir.Write(t, filepath.Join(pkg, "dist", "index.js"), `
+export const SandboxRuntimeConfigSchema={parse:cfg=>cfg}
+export const SandboxManager={cleanupAfterCommand(){},reset(){},`+manager+`}
+`)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 // The launcher must explain an old package's missing API without
 // recognizing the spelling of any JavaScript exception.
 func checkRuntimeFailure(t *testing.T, version, problem string, showVersions bool) {
-	bin := testdir.New(t)
-	pkg := filepath.Join(bin, "node_modules", "@almightie0214", "sandbox-runtime")
-	testdir.Write(t, filepath.Join(bin, "theora-srt.cmd"), "@exit /b 1")
-	testdir.WriteJSON(t, filepath.Join(pkg, "package.json"), map[string]string{"type": "module", "version": version})
-	testdir.Write(t, filepath.Join(pkg, "dist", "index.js"), fmt.Sprintf(`
-export const SandboxRuntimeConfigSchema={parse:cfg=>cfg}
-export const SandboxManager={initialize(){if (%q) throw new Error(%q)},wrapWithSandboxArgv(){return {}},cleanupAfterCommand(){},reset(){}}
-`, problem, problem))
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	fakeRuntime(t, version, fmt.Sprintf(`initialize(){if (%q) throw new Error(%q)},wrapWithSandboxArgv(){return {}}`, problem, problem))
+	supported, err := os.ReadFile("../../core/sandbox/srt-version.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, msg := range runtimeStartFailure(t) {
+		if !strings.Contains(msg, problem) || strings.Contains(msg, "설치하세요") || strings.Contains(msg, "엔진 지원 판") != showVersions {
+			t.Fatal(msg)
+		}
+		if showVersions && (!strings.Contains(msg, version) || !strings.Contains(msg, strings.TrimSpace(string(supported)))) {
+			t.Fatal(msg)
+		}
+	}
+}
+
+func runtimeStartFailure(t *testing.T) []string {
+	t.Helper()
 	c := sandboxConsole(t)
 	c.mode = "auto"
 	c.sandboxOpen()
 	c.sandboxSend("Start", testdir.CallReply("shell", "command", "echo forbidden"))
 	got := c.sandboxResult("Start")
-	supported, err := os.ReadFile("../../core/sandbox/srt-version.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, item := range c.view(c.path).Items {
 		if item.Kind != "notice" || !strings.Contains(item.Text, "샌드박스를 띄우지 못함") {
 			continue
 		}
-		for _, msg := range []string{got, item.Text} {
-			if !strings.Contains(msg, problem) || strings.Contains(msg, "설치하세요") || strings.Contains(msg, "엔진 지원 판") != showVersions {
-				t.Fatal(msg)
-			}
-			if showVersions && (!strings.Contains(msg, version) || !strings.Contains(msg, strings.TrimSpace(string(supported)))) {
-				t.Fatal(msg)
-			}
-		}
-		return
+		return []string{got, item.Text}
 	}
 	t.Fatal(got)
+	return nil
 }
 
 // A crash leaves inherited entries to remove. Losing WRITE_DAC before
