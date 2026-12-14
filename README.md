@@ -41,7 +41,7 @@ curl -fLsS "https://github.com/almightie0214/sandbox-runtime/releases/download/v
 ```
 
 Windows에서는 설치 뒤 `theora-srt windows-install --allow-loopback`을 한 번 실행한다(관리자 승인 필요).
-설치 기록 번호가 바뀐 판으로 포크를 올렸다면 Windows에서 `theora-srt windows-install --allow-loopback`을 다시 한 번 실행한다.
+Windows에서 포크를 올린 뒤 샌드박스를 시작할 때 다시 설치하라는 안내가 나오면 `theora-srt windows-install --allow-loopback --force`를 실행한다.
 
 Linux에서는 bubblewrap 0.5.0 이상과 socat이 필요하다.
 

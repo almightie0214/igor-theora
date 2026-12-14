@@ -2,12 +2,9 @@ package main_test
 
 import (
 	"encoding/binary"
-	"encoding/json"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +15,9 @@ import (
 
 func TestSRTWritePermissionNotice(t *testing.T) {
 	testdir.SRT(t)
+	t.Run("conversation release", checkConversationRelease)
+	t.Run("task release", checkTaskRelease)
+	t.Run("runtime notices", checkRuntimeNotices)
 	base := testdir.New(t)
 	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.ToSlash(base))
 	c := actionConsole(t, testdir.Fixed(scoreReply("read_only", 0.01)))
@@ -77,25 +77,25 @@ func TestSRTWritePermissionNotice(t *testing.T) {
 	checkGrantScope(t, c)
 }
 
-const releaseProblem = `srt-win acl revoke failed: C:\project\notes: access denied`
-
-func TestSandboxRuntimeNotices(t *testing.T) {
+func checkRuntimeNotices(t *testing.T) {
 	t.Run("older fork", func(t *testing.T) { checkRuntimeFailure(t, "0.0.83-theora.3", "", true) })
 	t.Run("unrelated failure on older fork", func(t *testing.T) { checkRuntimeFailure(t, "0.0.83-theora.3", "작업 폴더 접근 거부", false) })
 	t.Run("newer fork", func(t *testing.T) { checkRuntimeFailure(t, "0.0.83-theora.999", "", true) })
-	t.Run("old installation", func(t *testing.T) {
-		const reason = "The Windows sandbox on this machine was set up by a different release (setup version 3; this release needs 4)"
-		const message = reason + ". Re-run the install to upgrade it in place (one UAC prompt):\n" +
-			"  npx @almightie0214/sandbox-runtime windows-install\n  — or call installWindowsSandbox(), or run `srt-win.exe install` directly.\nNothing is granted or run until then."
-		fakeRuntime(t, "0.0.83-theora.8", fmt.Sprintf(`initialize(){throw Object.assign(new Error(%q), {code:'reinstall_required'})}`, message))
-		for _, msg := range runtimeStartFailure(t) {
-			if !strings.Contains(msg, reason) || !strings.Contains(msg, "theora-srt windows-install --allow-loopback") ||
-				strings.Count(msg, "windows-install") != 1 || strings.Contains(msg, "--force") || strings.Contains(msg, "srt-win.exe") || strings.Contains(msg, "installWindowsSandbox") {
-				t.Fatal(msg)
+	for _, tc := range []struct{ code, message string }{
+		{"reinstall_required", "The Windows sandbox was set up by a different release (setup version 3; this release needs 4). Re-run the install.\n  npx @almightie0214/sandbox-runtime windows-install"},
+		{"wfp_loopback_mismatch", "WFP filters do not match network.allowLocalBinding.\nSandbox cleanup also failed: access denied"},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			fakeRuntime(t, "0.0.83-theora.8", fmt.Sprintf(`initialize(){throw Object.assign(new Error(%q), {code:%q})}`, tc.message, tc.code))
+			for _, msg := range runtimeStartFailure(t) {
+				if !strings.Contains(msg, tc.message) || !strings.Contains(msg, "theora-srt windows-install --allow-loopback --force") {
+					t.Fatal(msg)
+				}
 			}
-		}
-	})
+		})
+	}
 	t.Run("startup and release", func(t *testing.T) {
+		const releaseProblem = `srt-win acl revoke failed: C:\project\notes: access denied`
 		fakeRuntime(t, "0.0.83-theora.8", fmt.Sprintf(`
 initialize(){throw new Error("작업 폴더 접근 거부")},
 reset(){throw Object.assign(new Error(%q), {code:'acl_release_failed'})}`, releaseProblem))
@@ -105,7 +105,6 @@ reset(){throw Object.assign(new Error(%q), {code:'acl_release_failed'})}`, relea
 			}
 		}
 	})
-	t.Run("release after successful command", checkRuntimeClose)
 }
 
 func fakeRuntime(t *testing.T, version, manager string) {
@@ -118,14 +117,6 @@ func fakeRuntime(t *testing.T, version, manager string) {
 export const SandboxRuntimeConfigSchema={parse:cfg=>cfg}
 export const SandboxManager={cleanupAfterCommand(){},reset(){},`+manager+`}
 `)
-	arch := map[string]string{"amd64": "x64", "arm64": "arm64"}[runtime.GOARCH]
-	dir := filepath.Join(pkg, "vendor", "srt-win", arch)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := copyExecutable(os.Args[0], filepath.Join(dir, "srt-win.exe")); err != nil {
-		t.Fatal(err)
-	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
@@ -162,78 +153,6 @@ func runtimeStartFailure(t *testing.T) []string {
 	}
 	t.Fatal(got)
 	return nil
-}
-
-func checkRuntimeClose(t *testing.T) {
-	// The fake runtime starts the real worker as the test user. Restrict
-	// access to the fixture's secrets only from launch until the shell runs.
-	launch, running := make(chan struct{}), make(chan struct{})
-	proceed := make(chan struct{})
-	defer close(proceed)
-	url := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
-		arrive := launch
-		if r.URL.Path == "/run" {
-			arrive = running
-		}
-		select {
-		case arrive <- struct{}{}:
-			<-proceed
-			fmt.Fprintln(w, "completed")
-		case <-r.Context().Done():
-		}
-	})
-	fakeRuntime(t, "0.0.83-theora.8", fmt.Sprintf(`
-async initialize(){await fetch(%q)},
-getWindowsWriteWarnings(){return []},
-wrapWithSandboxArgv(command){
-  const [,exe,pipe]=command.match(/^"([^"]+)" (.+)$/)
-  return {argv:[exe,pipe]}
-},
-reset(){throw Object.assign(new Error(%q), {code:'acl_release_failed'})}`, url, releaseProblem))
-	c := sandboxConsole(t)
-	c.mode = "auto"
-	c.sandboxOpen()
-	c.sandboxSend("Run", testdir.CallReply("shell", "command", `curl.exe -sS --noproxy "*" `+url+"/run"))
-	receive(t, launch, c.eventsCh, "sandbox launch")
-	func() {
-		for _, p := range []string{
-			filepath.Join(c.home, "data", "sandbox-records"), filepath.Join(c.home, "archive"), filepath.Join(c.home, "config", "console-token"),
-			filepath.Join(c.profile, ".theora"), filepath.Join(c.profile, ".theora", "secrets"), filepath.Join(c.profile, ".codex"), filepath.Join(c.profile, ".claude"),
-		} {
-			defer temporaryDACL(t, p, "D:P(D;;0x1;;;WD)(A;;FA;;;OW)(A;;FA;;;SY)")()
-		}
-		proceed <- struct{}{}
-		receive(t, running, c.eventsCh, "shell command")
-	}()
-	proceed <- struct{}{}
-	got := c.sandboxResult("Run")
-	if !strings.Contains(got, "exit_code=0") || !strings.Contains(got, "completed") || strings.Contains(got, releaseProblem) {
-		t.Fatal(got)
-	}
-	c.quit()
-	next := startConsole(t, c.home, c.profile, "")
-	checkSavedRelease(t, next, c.path)
-}
-
-func checkSavedRelease(t *testing.T, next *testConsole, path string) {
-	t.Helper()
-	var notice string
-	var calls []json.RawMessage
-	for _, item := range next.view(path).Items {
-		calls = append(calls, item.Calls...)
-		if item.Kind == "notice" && strings.Contains(item.Text, "세션 정리 실패") {
-			notice = item.Text
-		}
-	}
-	if !strings.Contains(notice, releaseProblem) || strings.Contains(notice, "    at ") || strings.Contains(notice, "exit status") {
-		t.Fatalf("release notice: %q", notice)
-	}
-	var call struct {
-		Exit *int `json:"exit_code"`
-	}
-	if len(calls) != 1 || json.Unmarshal(calls[0], &call) != nil || call.Exit == nil || *call.Exit != 0 {
-		t.Fatalf("recorded commands: %s", calls)
-	}
 }
 
 // A crash leaves inherited entries to remove. Losing WRITE_DAC before

@@ -65,8 +65,8 @@ async function writeWarnings() {
   }
 }
 
-function reportFailure(error) {
-  process.stderr.write(prefix + JSON.stringify({failure: error.message, code: error.code, denials: error.denials, problems: error.problems}) + '\n');
+function reportFailure(details) {
+  process.stderr.write(prefix + JSON.stringify(details) + '\n');
 }
 
 try {
@@ -80,7 +80,8 @@ try {
   const [code] = await once(child, 'exit');
   process.exitCode = code ?? 1;
 } catch (error) {
-  reportFailure(error);
+  reportFailure({failure: error.message, code: error.code, denials: error.denials, problems: error.problems});
+  throw error;
 } finally {
   try { SandboxManager.cleanupAfterCommand(); }
   finally {
@@ -88,6 +89,6 @@ try {
     process.stdin.destroy();
     await answers;
     try { await SandboxManager.reset(); }
-    catch (error) { reportFailure(error); }
+    catch (error) { reportFailure({closeFailure: error.message, code: error.code}); }
   }
 }

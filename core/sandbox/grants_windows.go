@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -129,7 +130,12 @@ func runSRTWin(ctx context.Context, stall time.Duration, exe string, args ...str
 }
 
 func forgetRoots(ctx context.Context, stall time.Duration, exe string, roots []string) error {
-	args := append([]string{"acl", "forget", "--json"}, roots...)
+	args := []string{"acl", "forget", "--json"}
+	// The helper's default is the same 20 minutes as DefaultStall.
+	if stall != 0 && stall != DefaultStall {
+		args = append(args, "--idle-timeout-ms", strconv.FormatInt(stall.Milliseconds(), 10))
+	}
+	args = append(args, roots...)
 	out, stderr, err := runSRTWin(ctx, stall, exe, args...)
 	// A long-running Task can accumulate more paths than fit on one Windows command line.
 	if errors.Is(err, windows.ERROR_FILENAME_EXCED_RANGE) && len(roots) > 1 {

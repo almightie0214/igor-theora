@@ -34,9 +34,6 @@ var packageEnv []string
 // TestMain runs the copied binary as the model-injected CLI and owns the shared test installation.
 func TestMain(m *testing.M) {
 	switch strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") {
-	case "srt-win":
-		fmt.Println(`{"user":{"persistent_grants":{"roots":[]}}}`)
-		return
 	case "explorer", "xdg-open":
 		resp, err := http.Post(os.Getenv("THEORA_TEST_REVEAL"), "text/plain", strings.NewReader(strings.Join(os.Args[1:], "\n")))
 		if err != nil {
