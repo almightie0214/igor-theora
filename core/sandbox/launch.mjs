@@ -53,10 +53,13 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 }
 async function prepare() {
   try {
+    if (windows && SandboxManager.structuredWriteDac !== true) {
+      throw new Error('권한 변경 안내를 사용하려면 Theora용 srt 포크 0.0.83-theora.3 이상을 설치해야 합니다.');
+    }
     await SandboxManager.initialize(config, network);
     return await SandboxManager.wrapWithSandboxArgv(command);
   } catch (error) {
-    process.stderr.write(prefix + JSON.stringify({failure: error.message, code: error.code, denials: error.denials}) + '\n');
+    process.stderr.write(prefix + JSON.stringify({failure: error.message, code: error.code, denials: error.denials, problems: error.problems}) + '\n');
     throw error;
   }
 }

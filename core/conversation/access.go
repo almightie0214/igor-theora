@@ -15,6 +15,7 @@ type GrantRequest struct {
 	Ticket string `json:"ticket"`
 	Path   string `json:"path"`
 	Tree   bool   `json:"tree"`
+	File   bool   `json:"file,omitempty"`
 }
 
 type grantEntry struct {
@@ -74,7 +75,7 @@ func (a *accessRequests) update(source string, err error, cleanup bool) []string
 			continue
 		}
 		key := fileio.NormalizedPath(item.denied.Path())
-		if d := paths[key]; d == nil || d.Tree() != item.denied.Tree() {
+		if d := paths[key]; d == nil || !d.SameTarget(item.denied) {
 			delete(a.tickets, ticket)
 			continue
 		}
@@ -90,7 +91,7 @@ func (a *accessRequests) update(source string, err error, cleanup bool) []string
 }
 
 func (item *grantEntry) request(ticket string) GrantRequest {
-	return GrantRequest{ticket, item.denied.Path(), item.denied.Tree()}
+	return GrantRequest{ticket, item.denied.Path(), item.denied.Tree(), item.denied.File()}
 }
 
 func (a *accessRequests) active(tickets []string) []GrantRequest {
@@ -166,7 +167,7 @@ func (a *accessRequests) cleanupTickets(err error) []string {
 	var tickets []string
 	for ticket, item := range a.tickets {
 		key := fileio.NormalizedPath(item.denied.Path())
-		if d := paths[key]; d != nil && a.cleanup[item.source] != nil && d.Tree() == item.denied.Tree() {
+		if d := paths[key]; d != nil && a.cleanup[item.source] != nil && d.SameTarget(item.denied) {
 			tickets = append(tickets, ticket)
 			delete(paths, key)
 		}

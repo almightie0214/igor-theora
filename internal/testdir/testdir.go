@@ -157,6 +157,10 @@ func removeOwner(root, other string, entries []os.DirEntry) error {
 	for _, e := range entries {
 		if o, ok := ownerOf(e.Name()); ok && o == other && strings.HasPrefix(e.Name(), other+"-") {
 			dirs = append(dirs, filepath.Join(root, e.Name()))
+			if err := releaseDrive(dirs[len(dirs)-1]); err != nil {
+				errs = append(errs, err)
+				continue
+			}
 			errs = append(errs, fileio.RemoveAll(dirs[len(dirs)-1]))
 		}
 	}
@@ -203,6 +207,10 @@ func cleanupDirs(t *testing.T) {
 
 	CheckGrants(t, dirs)
 	for _, dir := range slices.Backward(dirs) {
+		if err := releaseDrive(dir); err != nil {
+			t.Error(err)
+			continue
+		}
 		if err := fileio.RemoveAll(dir); err != nil {
 			t.Error(err)
 		}

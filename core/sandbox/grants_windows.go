@@ -92,7 +92,8 @@ func forgetWhere(ctx context.Context, stall time.Duration, match func(path strin
 	}
 	var status struct {
 		User struct {
-			Grants struct{ Roots []string } `json:"persistent_grants"`
+			Capabilities []string
+			Grants       struct{ Roots []string } `json:"persistent_grants"`
 		}
 	}
 	if err := json.Unmarshal(out, &status); err != nil || status.User.Grants.Roots == nil {
@@ -106,6 +107,9 @@ func forgetWhere(ctx context.Context, stall time.Duration, match func(path strin
 	}
 	if len(roots) == 0 {
 		return nil
+	}
+	if !slices.Contains(status.User.Capabilities, "structured-write-dac") {
+		return errors.New("권한 회수에는 Theora용 srt 포크 0.0.83-theora.3 이상을 설치해야 합니다")
 	}
 	return forgetRoots(ctx, stall, exe, roots)
 }
@@ -136,28 +140,58 @@ func forgetRoots(ctx context.Context, stall time.Duration, exe string, roots []s
 		mid := len(roots) / 2
 		return errors.Join(forgetRoots(ctx, stall, exe, roots[:mid]), forgetRoots(ctx, stall, exe, roots[mid:]))
 	}
-	if err != nil {
-		failure := fmt.Errorf("srt-win acl forget %q: %w: %s%s", roots, err, stderr, out)
-		if exit, ok := errors.AsType[exitStatus](err); ok && exit == 27 {
-			line := strings.TrimSpace(stderr)
-			var report struct {
-				Code    string
-				Denials []deniedPath
-			}
-			if json.Unmarshal([]byte(line[strings.LastIndexByte(line, '\n')+1:]), &report) == nil && report.Code == "acl_write_dac_denied" {
-				return accessError(report.Denials, failure)
-			}
+	var results []forgetResult
+	if parse := json.Unmarshal(out, &results); parse != nil || len(results) < len(roots) {
+		if err != nil {
+			return fmt.Errorf("srt-win acl forget %q: %w: %s%s", roots, err, stderr, out)
 		}
-		return failure
-	}
-	var results []struct{ Path, Status string }
-	if err := json.Unmarshal(out, &results); err != nil || len(results) < len(roots) {
 		return fmt.Errorf("invalid srt-win acl forget results for %q: %s%s", roots, stderr, out)
 	}
+	return forgetFailures(roots, results, stderr, err)
+}
+
+type forgetResult struct{ Path, Status, Reason string }
+
+func forgetFailures(roots []string, results []forgetResult, stderr string, failure error) error {
+	targets := grantTargets{}
 	for _, result := range results {
-		if result.Status != "removed" && result.Status != "absent" && slices.Contains(roots, result.Path) {
-			err = errors.Join(err, fmt.Errorf("srt-win acl forget %q: %s", result.Path, result.Status))
+		if result.Status == "failed" && slices.Contains(roots, result.Path) {
+			targets[normalizedRoot(result.Path)] = "cleanup"
 		}
+	}
+	err := targets.forgetDenials(stderr, failure)
+	for _, result := range results {
+		if !slices.Contains(roots, result.Path) || result.Status == "removed" || result.Status == "absent" {
+			continue
+		}
+		if result.Status == "failed" && targets[normalizedRoot(result.Path)] == "" {
+			continue
+		}
+		err = errors.Join(err, fmt.Errorf("srt-win acl forget %q: %s %s", result.Path, result.Status, result.Reason))
+	}
+	if err == nil && failure != nil {
+		return fmt.Errorf("srt-win acl forget %q: %w: %s", roots, failure, stderr)
+	}
+	return err
+}
+
+func (targets grantTargets) forgetDenials(stderr string, failure error) error {
+	exit, ok := errors.AsType[exitStatus](failure)
+	if !ok || exit != 27 {
+		return nil
+	}
+	line := strings.TrimSpace(stderr)
+	var report struct {
+		Code     string
+		Denials  []deniedPath
+		Problems []string
+	}
+	if json.Unmarshal([]byte(line[strings.LastIndexByte(line, '\n')+1:]), &report) != nil || report.Code != "acl_write_dac_denied" {
+		return nil
+	}
+	err := targets.accessError(report.Denials, report.Problems, nil)
+	for _, d := range report.Denials {
+		delete(targets, normalizedRoot(d.Path))
 	}
 	return err
 }

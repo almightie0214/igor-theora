@@ -1,9 +1,9 @@
 package main_test
 
 import (
+	"encoding/binary"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -39,7 +39,7 @@ func TestSRTWritePermissionNotice(t *testing.T) {
 		}
 	}
 	checkPermissionNotice(t, c, c.repo, false)
-	root := temporaryDrive(t, driveDir)
+	root := testdir.Drive(t, base)
 	c.call("PUT", c.path+"/mode", map[string]string{"mode": "default"}, 200)
 	for _, tc := range []struct {
 		word, dir, command, scope, path string
@@ -50,7 +50,7 @@ func TestSRTWritePermissionNotice(t *testing.T) {
 	} {
 		c.sandboxSend(tc.word, testdir.CallReply("shell", "dir", tc.dir, "command", tc.command))
 		p := c.sandboxPending()
-		if !strings.Contains(strings.ToLower(p.Scope), strings.ToLower(tc.dir)) || !strings.Contains(p.Scope, tc.scope) {
+		if !strings.Contains(strings.ToLower(p.Scope), strings.ToLower(tc.dir)) || strings.Contains(p.Scope, "권한 변경") {
 			t.Fatal(p)
 		}
 		c.sandboxAnswer(p, "allow_once")
@@ -69,13 +69,14 @@ func TestSRTWritePermissionNotice(t *testing.T) {
 	if health.Error != "" {
 		t.Fatal(health.Error)
 	}
-	checkCleanupPermission(t)
-	checkSingleFolderGrant(t, c)
+	checkBlockedChildren(t)
+	checkCleanupPermission(t, filepath.Join(base, "shared"))
+	checkGrantScope(t, c)
 }
 
 // A crash leaves inherited entries to remove. Losing WRITE_DAC before
 // restart should produce the same action as a failed session start.
-func checkCleanupPermission(t *testing.T) {
+func checkCleanupPermission(t *testing.T, shared string) {
 	t.Helper()
 	c := sandboxConsole(t)
 	c.mode = "auto"
@@ -84,30 +85,54 @@ func checkCleanupPermission(t *testing.T) {
 	if out := c.sandboxResult("Before crash"); !strings.Contains(out, "exit_code=0") {
 		t.Fatal(out)
 	}
+	if err := os.Mkdir(shared, 0700); err != nil {
+		t.Fatal(err)
+	}
+	c.sandboxSend("Share", testdir.CallReply("shell", "command", "echo shared > shared.txt", "dir", shared))
+	c.sandboxAnswer(c.sandboxPending(), "allow_once")
+	if out := c.sandboxResult("Share"); !strings.Contains(out, "exit_code=0") {
+		t.Fatal(out)
+	}
+	// Keep the creation grant live in a different console. The first
+	// console's cleanup must show this failure as well as the DAC denial.
+	other := sandboxConsole(t)
+	other.repo, other.mode = shared, "auto"
+	other.sandboxOpen()
+	other.sandboxSend("Hold", testdir.CallReply("shell", "command", "echo holding > held.txt"))
+	if out := other.sandboxResult("Hold"); !strings.Contains(out, "exit_code=0") {
+		t.Fatal(out)
+	}
 	c.stop()
 	func() {
+		defer other.stop()
 		defer denyPermissionChange(t, c.repo)()
 		next := startConsole(t, c.home, c.profile, "")
 		defer next.stop()
 		var health struct {
+			Error  string `json:"cleanup_error"`
 			Grants []struct {
 				Path, Ticket string
 				Tree         bool
 			}
 		}
 		next.get("/api/health", &health)
+		if !strings.Contains(health.Error, "still has a holder") || !strings.Contains(strings.ToLower(health.Error), strings.ToLower(shared)) {
+			t.Fatalf("mixed cleanup: %s", health.Error)
+		}
 		if len(health.Grants) != 1 || !strings.EqualFold(health.Grants[0].Path, c.repo) || !health.Grants[0].Tree || health.Grants[0].Ticket == "" {
 			t.Fatalf("cleanup grants: %+v", health.Grants)
 		}
 	}()
-	var health struct {
-		Error string `json:"cleanup_error"`
+	for _, prior := range []*sandboxChat{other, c} {
+		var health struct {
+			Error string `json:"cleanup_error"`
+		}
+		startConsole(t, prior.home, prior.profile, "").get("/api/health", &health)
+		if health.Error != "" {
+			t.Fatal(health.Error)
+		}
 	}
-	startConsole(t, c.home, c.profile, "").get("/api/health", &health)
-	if health.Error != "" {
-		t.Fatal(health.Error)
-	}
-	testdir.CheckGrants(t, []string{c.repo})
+	testdir.CheckGrants(t, []string{c.repo, shared})
 }
 
 func denyPermissionChange(t *testing.T, path string) func() {
@@ -140,28 +165,6 @@ func denyPermissionChange(t *testing.T, path string) func() {
 	}
 }
 
-func temporaryDrive(t *testing.T, driveDir string) string {
-	t.Helper()
-	// Use a free drive letter. The helper resolves it back to its final name.
-	var drive string
-	for letter := 'Z'; letter >= 'D'; letter-- {
-		name := string(letter) + ":"
-		if exec.Command("subst.exe", name, driveDir).Run() == nil {
-			drive = name
-			break
-		}
-	}
-	if drive == "" {
-		t.Fatal("cannot map a temporary drive")
-	}
-	t.Cleanup(func() {
-		if out, err := exec.Command("subst.exe", drive, "/d").CombinedOutput(); err != nil {
-			t.Errorf("release %s: %v: %s", drive, err, out)
-		}
-	})
-	return drive + `\`
-}
-
 func checkPermissionNotice(t *testing.T, c *sandboxChat, path string, tree bool) {
 	t.Helper()
 	count := 0
@@ -185,9 +188,10 @@ func checkPermissionNotice(t *testing.T, c *sandboxChat, path string, tree bool)
 
 // Exercise the exact command used after approval on a folder owned by
 // this test. No elevation is requested. Compare the OS access lists.
-func checkSingleFolderGrant(t *testing.T, c *sandboxChat) {
+func checkGrantScope(t *testing.T, c *sandboxChat) {
 	t.Helper()
 	path := testdir.New(t)
+	sid := prepareGrantDirectory(t, path)
 	old, next := filepath.Join(path, "old"), filepath.Join(path, "next")
 	testdir.Write(t, old, "old")
 	security := func(name string) string {
@@ -203,21 +207,84 @@ func checkSingleFolderGrant(t *testing.T, c *sandboxChat) {
 		t.Fatal(err)
 	}
 	defer folder.Close()
-	var info windows.ByHandleFileInformation
-	if err := windows.GetFileInformationByHandle(windows.Handle(folder.Fd()), &info); err != nil {
+	var info [24]byte
+	if err := windows.GetFileInformationByHandleEx(windows.Handle(folder.Fd()), windows.FileIdInfo, &info[0], uint32(len(info))); err != nil {
 		t.Fatal(err)
 	}
-	id := fmt.Sprintf("%d:%d", info.VolumeSerialNumber, uint64(info.FileIndexHigh)<<32|uint64(info.FileIndexLow))
-	user, err := windows.GetCurrentProcessToken().GetTokenUser()
-	if err != nil {
-		t.Fatal(err)
-	}
-	sid := user.User.Sid.String()
-	if out, err := childCLI(t, c.home, c.profile, "", "grant-folder-dac", path, id, sid).CombinedOutput(); err != nil {
+	id := fmt.Sprintf("%016x:%x", binary.LittleEndian.Uint64(info[:8]), info[8:])
+	if out, err := childCLI(t, c.home, c.profile, "", "grant-folder-dac", "single", path, id, sid).CombinedOutput(); err != nil {
 		t.Fatalf("grant: %v %s", err, out)
 	}
 	testdir.Write(t, next, "new")
 	if got := security(path); !strings.Contains(got, "(A;;WD;;;"+sid+")") || before != security(old) || before != security(next) {
 		t.Fatalf("folder %s, before %s, old %s, next %s", got, before, security(old), security(next))
 	}
+	if out, err := childCLI(t, c.home, c.profile, "", "grant-folder-dac", "tree", path, id, sid).CombinedOutput(); err != nil {
+		t.Fatalf("tree grant: %v %s", err, out)
+	}
+	if got := security(old); got == before || !strings.Contains(got, ";WD;;;"+sid+")") {
+		t.Fatalf("missing inherited right: %s", got)
+	}
+	replacement := testdir.New(t)
+	prior := security(replacement)
+	for _, scope := range []string{"single", "tree"} {
+		if err := childCLI(t, c.home, c.profile, "", "grant-folder-dac", scope, replacement, id, sid).Run(); err == nil || security(replacement) != prior {
+			t.Fatalf("%s: granted to replacement", scope)
+		}
+	}
+}
+
+func checkBlockedChildren(t *testing.T) {
+	t.Helper()
+	c := sandboxConsole(t)
+	c.mode = "auto"
+	c.sandboxOpen()
+	locked := filepath.Join(c.repo, "locked")
+	file := filepath.Join(c.repo, "blocked.txt")
+	testdir.Write(t, filepath.Join(locked, "old.txt"), "old")
+	testdir.Write(t, file, "old")
+	defer denyPermissionChange(t, locked)()
+	defer denyPermissionChange(t, file)()
+	c.sandboxSend("Existing files", testdir.CallReply("shell", "command", `echo changed > locked\old.txt`))
+	result := c.sandboxResult("Existing files")
+	if !strings.Contains(result, "blocked.txt") || !strings.Contains(result, "locked") {
+		t.Fatal(result)
+	}
+	for _, item := range c.view(c.path).Items {
+		if item.Kind != "notice" || len(item.Grants) != 2 {
+			continue
+		}
+		seen := map[string]bool{}
+		for _, g := range item.Grants {
+			if g.Ticket != "" && g.Tree != g.File {
+				seen[strings.ToLower(g.Path)] = g.Tree
+			}
+		}
+		if tree, ok := seen[strings.ToLower(file)]; ok && !tree && seen[strings.ToLower(locked)] {
+			return
+		}
+	}
+	t.Fatal("missing directory and file actions")
+}
+
+func prepareGrantDirectory(t *testing.T, path string) string {
+	t.Helper()
+	// The workspace itself may already inherit the user's WRITE_DAC.
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sid := user.User.Sid.String()
+	sd, err := windows.SecurityDescriptorFromString("D:P(A;OICI;0x1301bf;;;AU)(A;OICI;FA;;;SY)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	acl, _, err := sd.DACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil); err != nil {
+		t.Fatal(err)
+	}
+	return sid
 }

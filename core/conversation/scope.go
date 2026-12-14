@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
@@ -159,24 +158,17 @@ func (l *live) confirmShell(ctx context.Context, p Pending, plan shellPlan, d pe
 }
 
 func (plan shellPlan) description(expand bool) string {
-	rights := ""
-	if expand && runtime.GOOS == "windows" {
-		rights = " · 권한 변경 권리는 이 폴더 하나에만 별도 승인"
-		if plan.repo {
-			rights = " · 권한 변경 권리는 저장소와 권한을 상속받는 하위 항목에 별도 승인"
-		}
-	}
 	switch {
 	case plan.missing && (expand || plan.mode == "full"):
 		label := plan.dir + "를 만들고 쓰기 허락"
 		if plan.repo {
 			label += " · 저장소 전체 " + plan.root
 		}
-		return label + rights
+		return label
 	case expand && plan.repo:
-		return "저장소 전체 쓰기 허락 · " + plan.root + rights
+		return "저장소 전체 쓰기 허락 · " + plan.root
 	case expand:
-		return "바로 아래 새 항목과 그 안에 쓰기 허락 · " + plan.root + rights
+		return "바로 아래 새 항목과 그 안에 쓰기 허락 · " + plan.root
 	}
 	return ""
 }

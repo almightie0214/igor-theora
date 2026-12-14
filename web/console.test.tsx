@@ -1601,7 +1601,8 @@ it('폴더 권한 알림에서 관리자 승인을 기다리고 결과를 표시
   let finish!: (r: Response) => void
   const pending = new Promise<Response>(resolve => {finish = resolve})
   reply('/api/sandbox/grants/folder', () => pending)
-  await open(conversation({items:[{id: 1, kind: 'notice', text: '권한 변경 권리가 없음', recorded_at: stamp, grants: [{ticket:'folder', path:'X:\\', tree:false},{ticket:'repo', path:'X:\\repo', tree:true}]}]}))
+  await open(conversation({items:[{id: 1, kind: 'notice', text: '권한 변경 권리가 없음', recorded_at: stamp, grants: [{ticket:'folder', path:'X:\\', tree:false},{ticket:'repo', path:'X:\\repo', tree:true},{ticket:'file', path:'X:\\repo\\old', tree:false, file:true}]}]}))
+  await button('X:\\repo\\old 이 파일 하나에만 권한 변경 권리 주기')
   await button('X:\\repo 이 폴더와 권한을 상속받는 하위 항목에 권한 변경 권리 주기')
   ;(await button('X:\\ 이 폴더 하나에만 권한 변경 권리 주기')).click()
   await element('.notice', 'PC 화면에서 관리자 승인을 기다림')

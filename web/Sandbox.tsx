@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { conversationEndpoint, errorText, request } from './api'
 import type { GrantRequest } from './conversation'
 
-export function GrantAccess({ticket, path, tree}: GrantRequest) {
-  const label = tree ? '이 폴더와 권한을 상속받는 하위 항목에 권한 변경 권리 주기' : '이 폴더 하나에만 권한 변경 권리 주기'
+export function GrantAccess({ticket, path, tree, file}: GrantRequest) {
+  const label = file ? '이 파일 하나에만 권한 변경 권리 주기' : tree ? '이 폴더와 권한을 상속받는 하위 항목에 권한 변경 권리 주기' : '이 폴더 하나에만 권한 변경 권리 주기'
   const [state, setState] = useState('')
   const pending = state === 'PC 화면에서 관리자 승인을 기다림'
   if (state === '권리를 줌') return <span role="status">{state}</span>

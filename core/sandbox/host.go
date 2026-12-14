@@ -23,5 +23,5 @@ func StartHost(ctx context.Context, executable, dir, state string, stall time.Du
 	}
 	cmd := exec.Command(executable, input.name)
 	cmd.Dir = dir
-	return launchWorker(ctx, input, cmd, request{Op: "init-host", Command: Command{Dir: dir, Stall: stall}, Folders: Env{State: state}}, nil, "", nil)
+	return launchWorker(ctx, input, cmd, request{Op: "init-host", Command: Command{Dir: dir, Stall: stall}, Folders: Env{State: state}}, nil, "", Policy{})
 }

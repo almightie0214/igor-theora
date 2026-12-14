@@ -16,6 +16,8 @@ Windows와 Linux에서 도는 LLM 코딩 에이전트 하네스다. 지금 코�
 
 Go와 Node.js가 필요하다. 샌드박스는 Theora용 srt 포크를 쓴다. [배포 파일](https://github.com/almightie0214/sandbox-runtime/releases/download/v0.0.83-theora.3/almightie0214-sandbox-runtime-0.0.83-theora.3.tgz)을 먼저 내려받고 그 폴더에서 `npm install -g ./almightie0214-sandbox-runtime-0.0.83-theora.3.tgz`를 실행한다. Windows에서는 설치 뒤 `theora-srt windows-install --allow-loopback`을 한 번 실행한다(관리자 승인 필요). Linux에서는 bubblewrap 0.5.0 이상과 socat이 필요하다.
 
+Windows에서는 엔진을 교체하기 전에 포크를 먼저 설치한다. 권한 변경 버튼을 누르면 현재 콘솔과 같은 경로의 `theora.exe`가 관리자 승인을 요청한다. 서명 없는 빌드는 게시자를 알 수 없다고 표시될 수 있다. 승인 전에 실행 파일 위치와 대상 경로를 확인한다. 실행 인자와 권리 범위는 [권한 변경 설명](docs/재설계-코어-인터페이스.md#대화-권한과-턴-되돌리기)에 있다. 드라이브 맨 위에 권리를 주면 세션이 끝난 뒤에도 그 계정이 드라이브의 권한 목록과 하위 상속 규칙을 바꿀 수 있다.
+
 Linux에서는 `ripgrep`도 설치한다. Ubuntu 24.04 이상은 AppArmor가 비특권 user namespace를 막고, bwrap 프로필(`bwrap-userns-restrict`)이 샌드박스 안의 권한을 빼서 srt가 시작하지 못한다. 다음 두 가지를 풀어야 한다(CI도 같게 한다).
 
 ```sh

@@ -188,7 +188,7 @@ func start(ctx context.Context, executable, dir string, policy Policy, env Env, 
 
 	cmd.Env = launcherEnv()
 	cmd.Dir = filepath.Dir(cmd.Path) // keep the host runtime out of the worktree
-	return launchWorker(ctx, input, cmd, request{Op: "init", Command: Command{Dir: dir, Stall: policy.Stall}, Folders: env, Secrets: secrets, Private: policy.Private}, settings, prefix, policy.Network)
+	return launchWorker(ctx, input, cmd, request{Op: "init", Command: Command{Dir: dir, Stall: policy.Stall}, Folders: env, Secrets: secrets, Private: policy.Private}, settings, prefix, policy)
 }
 
 func loopbackError(err error) error {
@@ -209,7 +209,7 @@ func launcherError(err error, stderr string) error {
 	return failure
 }
 
-func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, init request, settings []byte, prefix string, policy networkPolicy) (*Worker, error) {
+func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, init request, settings []byte, prefix string, policy Policy) (*Worker, error) {
 	reader, writer, err := os.Pipe()
 	if err != nil {
 		input.Close()
@@ -233,7 +233,7 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 			return nil, err
 		}
 		cmd.Stdin = launcherIn
-		messages = &launcherMessages{prefix: prefix, answer: func(q networkQuery) { callbacks.Go(func() { w.answerNetwork(life, q, policy, replies) }) }}
+		messages = &launcherMessages{prefix: prefix, targets: requestedTargets(policy), answer: func(q networkQuery) { callbacks.Go(func() { w.answerNetwork(life, q, policy.Network, replies) }) }}
 		cmd.Stderr = messages
 		go func() {
 			if _, err := replies.Write(append(settings, '\n')); err != nil {

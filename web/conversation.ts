@@ -44,7 +44,7 @@ export interface Pending {
 export interface Answer {id: string; decision: string; reason?: string; answers?: Record<string,string[]>; seq?: number}
 /** visual: a show_visual call's drawing, which the chat draws below the calls. */
 export interface ToolCall {name: string; summary: string; exit_code: number | null; paths: string[]; visual?: Visual}
-export interface GrantRequest {ticket: string; path: string; tree: boolean}
+export interface GrantRequest {ticket: string; path: string; tree: boolean; file?: boolean}
 export interface Item {
   restorable?: boolean; file_restore?: boolean
   id: number; kind: string; text?: string; seq?: number; images?: string[]; files?: {name: string; url: string}[]; task?: string; recorded_at: string

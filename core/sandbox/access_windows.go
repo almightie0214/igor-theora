@@ -1,11 +1,13 @@
 package sandbox
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -22,35 +24,100 @@ type shellExecuteInfo struct {
 	icon, process                     windows.Handle
 }
 
-func openGrantFolder(path string, access uint32) (*os.File, string, error) {
-	h, err := windows.CreateFile(windows.StringToUTF16Ptr(path), access|windows.FILE_READ_ATTRIBUTES,
+// Snapshot the requested names before starting the fork. A substituted
+// drive is a DOS-device alias; directory links are never roots by alias.
+func requestedTargets(p Policy) grantTargets {
+	targets := grantTargets{}
+	add := func(paths []string, scope string) {
+		for _, path := range paths {
+			targets[requestedName(path)] = scope
+		}
+	}
+	add(p.AllowCreate, "allowCreate")
+	add(p.AllowWrite, "allowWrite")
+	add(p.DenyWrite, "deny")
+	add(p.DenyRead, "deny")
+	return targets
+}
+
+func requestedName(path string) string {
+	path = normalizedRoot(path)
+	volume := filepath.VolumeName(path)
+	if len(volume) == 2 {
+		var buf [32768]uint16
+		if _, err := windows.QueryDosDevice(windows.StringToUTF16Ptr(volume), &buf[0], uint32(len(buf))); err == nil {
+			if base, ok := strings.CutPrefix(windows.UTF16ToString(buf[:]), `\??\`); ok && filepath.IsAbs(base) {
+				return normalizedRoot(filepath.Join(base, path[2:]))
+			}
+		}
+	}
+	return path
+}
+
+var errTargetChanged = errors.New("알림 뒤 대상이 바뀌어 권한을 주지 않음")
+
+// Compare the full FILE_ID_INFO and final path on the very handle we use.
+// No write to a link, a hard-linked file, or a redirected ancestor.
+func checkGrantHandle(h windows.Handle, path, expected string) (bool, error) {
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &info); err != nil {
+		return false, err
+	}
+	file := info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0
+	if info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 || file && info.NumberOfLinks != 1 {
+		return false, errTargetChanged
+	}
+	var id [24]byte
+	if err := windows.GetFileInformationByHandleEx(h, windows.FileIdInfo, &id[0], uint32(len(id))); err != nil {
+		return false, err
+	}
+	if fmt.Sprintf("%016x:%x", binary.LittleEndian.Uint64(id[:8]), id[8:]) != expected {
+		return false, errTargetChanged
+	}
+	var name [32768]uint16
+	n, err := windows.GetFinalPathNameByHandle(h, &name[0], uint32(len(name)), 0)
+	if err != nil {
+		return false, err
+	}
+	if n >= uint32(len(name)) || normalizedRoot(windows.UTF16ToString(name[:n])) != normalizedRoot(path) {
+		return false, errTargetChanged
+	}
+	return file, nil
+}
+
+func openGrantTarget(path, expected string, access uint32) (windows.Handle, bool, error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return 0, false, err
+	}
+	h, err := windows.CreateFile(name, access|windows.FILE_READ_ATTRIBUTES,
 		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING,
 		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
 	if err != nil {
-		return nil, "", err
+		return 0, false, err
 	}
-	f := os.NewFile(uintptr(h), path)
-	id, err := folderID(h)
+	file, err := checkGrantHandle(h, path, expected)
 	if err != nil {
-		f.Close()
-		return nil, "", err
+		windows.CloseHandle(h)
+		return 0, false, err
 	}
-	return f, id, nil
+	return h, file, nil
+}
+
+func verifyGrantTarget(path, id string) (bool, error) {
+	h, file, err := openGrantTarget(path, id, 0)
+	if err != nil {
+		return false, err
+	}
+	return file, windows.CloseHandle(h)
 }
 
 func (d *AccessDenied) Grant() error {
-	folder, id, err := openGrantFolder(d.path, 0)
+	h, _, err := openGrantTarget(d.path, d.id, 0)
 	if err != nil {
 		return err
 	}
-	defer folder.Close()
-	info, err := folder.Stat()
-	if err != nil {
-		return err
-	}
-	if !os.SameFile(d.folder, info) {
-		return errors.New("알림 뒤 폴더가 바뀌어 권한을 주지 않음")
-	}
+	defer windows.CloseHandle(h)
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		return err
@@ -60,15 +127,15 @@ func (d *AccessDenied) Grant() error {
 		return err
 	}
 	sid := user.User.Sid.String()
-	program := filepath.Join(system, "icacls.exe")
-	args := []string{d.path, "/grant", "*" + sid + ":(OI)(CI)(WDAC)"}
-	if !d.tree {
-		program, err = os.Executable()
-		if err != nil {
-			return err
-		}
-		args = []string{GrantFolderCommand, d.path, id, sid}
+	program, err := os.Executable()
+	if err != nil {
+		return err
 	}
+	mode := "single"
+	if d.tree {
+		mode = "tree"
+	}
+	args := []string{GrantFolderCommand, mode, d.path, d.id, sid}
 	return runGrant(program, args, system, d.path)
 }
 
@@ -93,33 +160,61 @@ func runGrant(program string, args []string, system, path string) error {
 	if err = windows.GetExitCodeProcess(s.process, &exit); err != nil {
 		return err
 	}
-	if exit != 0 {
-		if args[0] == GrantFolderCommand {
-			return fmt.Errorf("%s 권한 변경 실패: %w", path, windows.Errno(exit))
-		}
-		return fmt.Errorf("%s 권한 변경 실패 · icacls 종료 코드 %d", path, exit)
+	switch {
+	case exit == 0:
+		return nil
+	case exit == changedExit:
+		return errTargetChanged
+	case exit&0xffff0000 == windowsExit:
+		return fmt.Errorf("%s 권한 변경 실패: %w", path, windows.Errno(exit&0xffff))
+	default:
+		return fmt.Errorf("%s 권한 변경 도중 Theora가 종료됨 · 종료 코드 %d", path, exit)
 	}
-	return nil
 }
 
-const GrantFolderCommand = "grant-folder-dac"
+const (
+	GrantFolderCommand = "grant-folder-dac"
+	changedExit        = 0x20010000
+	windowsExit        = 0x20020000
+)
 
-// GrantFolder changes only the opened directory. Even without inheritance,
-// icacls walks the descendants. Do not fall back to a propagating write.
-func GrantFolder(path, expected, user string) error {
+// Only tagged codes carry a Windows error. Process failures (e.g. a Go
+// panic) must never be mistaken for file-system diagnostics.
+func GrantExit(mode, path, expected, user string) int {
+	err := grantAccess(mode, path, expected, user)
+	if err == nil {
+		return 0
+	}
+	if errors.Is(err, errTargetChanged) {
+		return changedExit
+	}
+	if code, ok := errors.AsType[windows.Errno](err); ok && code <= 0xffff {
+		return windowsExit | int(code)
+	}
+	fmt.Fprintln(os.Stderr, err)
+	return 1
+}
+
+func grantAccess(mode, path, expected, user string) error {
+	if mode != "tree" && mode != "single" || !filepath.IsAbs(path) || filepath.Clean(path) != path || mode == "tree" && filepath.Dir(path) == path {
+		return windows.ERROR_INVALID_PARAMETER
+	}
 	sid, err := windows.StringToSid(user)
 	if err != nil {
 		return err
 	}
-	folder, id, err := openGrantFolder(path, windows.READ_CONTROL|windows.WRITE_DAC)
+	h, file, err := openGrantTarget(path, expected, windows.READ_CONTROL|windows.WRITE_DAC)
 	if err != nil {
 		return err
 	}
-	defer folder.Close()
-	h := windows.Handle(folder.Fd())
-	if id != expected {
-		return windows.ERROR_FILE_INVALID
+	defer windows.CloseHandle(h)
+	if file && mode == "tree" {
+		return windows.ERROR_DIRECTORY
 	}
+	return addWriteDAC(h, sid, mode == "tree")
+}
+
+func addWriteDAC(h windows.Handle, sid *windows.SID, tree bool) error {
 	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
 		return err
@@ -137,6 +232,15 @@ func GrantFolder(path, expected, user string) error {
 	defer pin.Unpin()
 	entry := windows.EXPLICIT_ACCESS{AccessPermissions: windows.WRITE_DAC, AccessMode: windows.GRANT_ACCESS,
 		Trustee: windows.TRUSTEE{TrusteeForm: windows.TRUSTEE_IS_SID, TrusteeType: windows.TRUSTEE_IS_USER, TrusteeValue: windows.TrusteeValueFromSID(sid)}}
+	if tree {
+		entry.Inheritance = windows.SUB_CONTAINERS_AND_OBJECTS_INHERIT
+		updated, err := windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{entry}, acl)
+		if err != nil {
+			return err
+		}
+		return windows.SetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION, nil, nil, updated, nil)
+	}
+	// Do not propagate or enumerate descendants for a single object.
 	next, err := windows.BuildSecurityDescriptor(nil, nil, []windows.EXPLICIT_ACCESS{entry}, nil, sd)
 	if err != nil {
 		return err

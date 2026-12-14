@@ -3,52 +3,74 @@ package sandbox
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 )
 
 type deniedPath struct {
-	Path, Scope, OwnerSID string
-	OwnerMapped           *bool
+	Path, Scope, OwnerSID, TargetID string
+	OwnerMapped                     *bool
 }
 
-func accessError(paths []deniedPath, fallback error) error {
+// A response can name a descendant only within an approved, unmasked write tree.
+type grantTargets map[string]string
+
+func (targets grantTargets) admits(path, scope string) bool {
+	if scope != "allowWrite" && scope != "allowCreate" {
+		return false
+	}
+	key := normalizedRoot(path)
+	allowed := false
+	for root, kind := range targets {
+		if !underRoot(key, root) {
+			continue
+		}
+		switch kind {
+		case "deny":
+			return false
+		case "cleanup":
+			allowed = allowed || key == root
+		default:
+			allowed = allowed || kind == scope && (key == root || scope == "allowWrite")
+		}
+	}
+	return allowed
+}
+
+func (targets grantTargets) accessError(paths []deniedPath, problems []string, fallback error) error {
 	if len(paths) == 0 {
 		return fallback
 	}
-	var denials []error
+	var failures []error
 	for _, p := range paths {
-		denials = append(denials, p.failure())
+		failures = append(failures, targets.failure(p))
 	}
-	return errors.Join(denials...)
+	for _, problem := range problems {
+		failures = append(failures, errors.New(problem))
+	}
+	return errors.Join(failures...)
 }
 
-func (p deniedPath) failure() error {
+func (targets grantTargets) failure(p deniedPath) error {
 	path := strings.TrimPrefix(p.Path, `\\?\`)
 	if unc, ok := strings.CutPrefix(p.Path, `\\?\UNC\`); ok {
 		path = `\\` + unc
 	}
-	if !filepath.IsAbs(path) || filepath.Clean(path) != path || (p.Scope != "allowCreate" && p.Scope != "allowWrite") {
-		return fmt.Errorf("권한 변경 대상이 올바르지 않음 · %s · %s", p.Scope, p.Path)
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path || !targets.admits(path, p.Scope) {
+		return fmt.Errorf("권한 변경이 거부됐지만 요청 범위와 일치하지 않음 · %s · %s", p.Scope, p.Path)
 	}
-	tree := p.Scope == "allowWrite"
-	if tree && filepath.Dir(path) == path {
-		return fmt.Errorf("드라이브 전체에 권한 변경 권리를 줄 수 없음 · %s · 소유자: %s · 하위 폴더를 저장소로 사용하세요", path, p.owner())
+	if p.TargetID == "" {
+		return fmt.Errorf("권한 변경 대상의 식별자를 확인할 수 없음 · %s", path)
 	}
-	file, err := os.Open(path)
+	file, err := verifyGrantTarget(path, p.TargetID)
 	if err != nil {
-		return err
+		return fmt.Errorf("%s · 권한 변경 대상을 확인할 수 없음: %w", path, err)
 	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return err
+	tree := !file && p.Scope == "allowWrite"
+	if file && p.Scope != "allowWrite" || tree && filepath.Dir(path) == path {
+		return fmt.Errorf("권한 변경 범위를 적용할 수 없음 · %s · 소유자: %s", path, p.owner())
 	}
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("권한 변경 대상이 폴더가 아님 · %s", path)
-	}
-	return &AccessDenied{path, p.owner(), info, tree}
+	return &AccessDenied{path: path, owner: p.owner(), id: p.TargetID, tree: tree, file: file}
 }
 
 func (p deniedPath) owner() string {
@@ -61,19 +83,29 @@ func (p deniedPath) owner() string {
 	return p.OwnerSID
 }
 
-// AccessDenied is issued only for the fork's write-DAC diagnostic.
+// AccessDenied carries the identity checked by both the fork and the console.
 type AccessDenied struct {
-	path, owner string
-	folder      os.FileInfo
-	tree        bool
+	path, owner, id string
+	tree, file      bool
 }
 
+func (d *AccessDenied) File() bool { return d.file }
+func (d *AccessDenied) SameTarget(other *AccessDenied) bool {
+	return d.id == other.id && d.tree == other.tree && d.file == other.file
+}
 func (d *AccessDenied) Path() string { return d.path }
 func (d *AccessDenied) Tree() bool   { return d.tree }
 func (d *AccessDenied) Error() string {
-	scope := "이 폴더 하나에만"
+	kind, scope := "폴더", "이 폴더 하나에만"
 	if d.tree {
 		scope = "이 폴더와 권한을 상속받는 하위 폴더·파일에"
 	}
-	return fmt.Sprintf("이 폴더의 권한 목록을 바꿀 권리(권한 변경)가 없어 샌드박스가 쓸 수 없음: %s · 소유자: %s · 관리자가 승인하면 %s 이 계정의 권한 변경을 허용함", d.path, d.owner, scope)
+	if d.file {
+		kind, scope = "파일", "이 파일 하나에만"
+	}
+	note := ""
+	if filepath.Dir(d.path) == d.path {
+		note = fmt.Sprintf(" · 이 계정은 세션이 끝나도 %s의 권한 목록을 바꿀 수 있고 이후 하위 항목에 상속될 권리도 설정할 수 있음", d.path)
+	}
+	return fmt.Sprintf("이 %s의 권한 목록을 바꿀 권리(권한 변경)가 없어 샌드박스가 쓸 수 없음: %s · 소유자: %s · 관리자 승인 시 %s 이 계정에 권한 변경 권리를 줌%s", kind, d.path, d.owner, scope, note)
 }
