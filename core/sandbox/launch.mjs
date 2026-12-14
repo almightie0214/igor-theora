@@ -53,11 +53,16 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 }
 async function prepare() {
   try {
-    if (windows && SandboxManager.structuredWriteDac !== true) {
-      throw new Error('권한 변경 안내를 사용하려면 Theora용 srt 포크 0.0.83-theora.3 이상을 설치해야 합니다.');
+    if (windows && (SandboxManager.structuredWriteDac !== true || typeof SandboxManager.getWindowsWriteWarnings !== 'function')) {
+      throw new Error('Windows 샌드박스를 쓰려면 Theora용 srt 포크 0.0.83-theora.3 이상을 설치해야 합니다.');
     }
     await SandboxManager.initialize(config, network);
-    return await SandboxManager.wrapWithSandboxArgv(command);
+    const launch = await SandboxManager.wrapWithSandboxArgv(command);
+    if (windows) {
+      const warnings = SandboxManager.getWindowsWriteWarnings();
+      if (warnings.length) process.stderr.write(prefix + JSON.stringify({warnings}) + '\n');
+    }
+    return launch;
   } catch (error) {
     process.stderr.write(prefix + JSON.stringify({failure: error.message, code: error.code, denials: error.denials, problems: error.problems}) + '\n');
     throw error;

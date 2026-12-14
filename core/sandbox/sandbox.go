@@ -26,6 +26,7 @@ import (
 type Policy struct {
 	Stall                                                  time.Duration
 	Network                                                networkPolicy
+	Warn                                                   func(string)
 	AllowWrite, AllowCreate, ReadOnly, DenyRead, DenyWrite []string
 	Private                                                []string // Required protected paths verified at startup.
 }
@@ -233,7 +234,10 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 			return nil, err
 		}
 		cmd.Stdin = launcherIn
-		messages = &launcherMessages{prefix: prefix, targets: requestedTargets(policy), answer: func(q networkQuery) { callbacks.Go(func() { w.answerNetwork(life, q, policy.Network, replies) }) }}
+		messages = &launcherMessages{
+			prefix: prefix, warn: policy.Warn, targets: requestedTargets(policy),
+			answer: func(q networkQuery) { callbacks.Go(func() { w.answerNetwork(life, q, policy.Network, replies) }) },
+		}
 		cmd.Stderr = messages
 		go func() {
 			if _, err := replies.Write(append(settings, '\n')); err != nil {

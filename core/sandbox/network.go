@@ -83,6 +83,7 @@ type networkQuery struct {
 	Failure, Code string
 	Denials       []deniedPath
 	Problems      []string
+	Warnings      []string
 	ID            uint64 `json:"id"`
 	Host          string `json:"host"`
 	Port          int    `json:"port"`
@@ -96,6 +97,7 @@ type launcherMessages struct {
 	prefix     string
 	partial    []byte
 	answer     func(networkQuery)
+	warn       func(string)
 }
 
 func (s *launcherMessages) Write(p []byte) (int, error) {
@@ -155,6 +157,8 @@ func (s *launcherMessages) message(raw []byte) {
 	if json.Unmarshal(raw, &q) == nil {
 		if q.ID != 0 {
 			s.answer(q)
+		} else if len(q.Warnings) > 0 && s.warn != nil {
+			s.warn("샌드박스 쓰기 제한 · " + strings.Join(q.Warnings, "\n"))
 		} else if q.Failure != "" {
 			s.failure = errors.New(q.Failure)
 			switch q.Code {

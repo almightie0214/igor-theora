@@ -70,6 +70,7 @@ func TestSRTWritePermissionNotice(t *testing.T) {
 		t.Fatal(health.Error)
 	}
 	checkBlockedChildren(t)
+	checkWriteWarnings(t)
 	checkCleanupPermission(t, filepath.Join(base, "shared"))
 	checkGrantScope(t, c)
 }
@@ -139,7 +140,12 @@ func denyPermissionChange(t *testing.T, path string) func() {
 	t.Helper()
 	// OWNER RIGHTS suppresses implicit WRITE_DAC. Keep a handle for
 	// restoration and change this object alone, leaving children intact.
-	sd, err := windows.SecurityDescriptorFromString("D:P(A;;0x1301bf;;;OW)(A;;FA;;;SY)")
+	return temporaryDACL(t, path, "D:P(A;;0x1301bf;;;OW)(A;;FA;;;SY)")
+}
+
+func temporaryDACL(t *testing.T, path, descriptor string) func() {
+	t.Helper()
+	sd, err := windows.SecurityDescriptorFromString(descriptor)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,4 +293,40 @@ func prepareGrantDirectory(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return sid
+}
+
+// An unreadable ACL and an inheritance boundary limit only their own
+// subtrees. Other writes must run, with one actionable diagnostic.
+func checkWriteWarnings(t *testing.T) {
+	t.Helper()
+	c := sandboxConsole(t)
+	protected := filepath.Join(c.repo, "private-data")
+	unreadable := filepath.Join(c.repo, "unreadable")
+	for _, path := range []string{protected, unreadable} {
+		testdir.Write(t, filepath.Join(path, "original.txt"), "original")
+	}
+	defer temporaryDACL(t, protected, "D:P(A;;FA;;;OW)(A;;FA;;;SY)")()
+	defer temporaryDACL(t, unreadable, "D:P(D;;RC;;;OW)(A;;0x1301bf;;;OW)(A;;FA;;;SY)")()
+	c.mode = "auto"
+	c.sandboxOpen()
+	c.sandboxSend("Other files", testdir.CallReply("shell", "command", "echo scope > sibling.txt"))
+	if got := c.sandboxResult("Other files"); !strings.Contains(got, "exit_code=0") {
+		t.Fatal(got)
+	}
+	checkScopeFile(t, c.repo, "sibling.txt")
+	count := 0
+	for _, item := range c.view(c.path).Items {
+		if item.Kind != "notice" || !strings.Contains(item.Text, "샌드박스 쓰기 제한") {
+			continue
+		}
+		if len(item.Grants) != 0 || !strings.Contains(item.Text, "private-data") || !strings.Contains(item.Text, "unreadable") {
+			t.Fatal(item)
+		}
+		count++
+	}
+	if count != 1 {
+		t.Fatalf("write warnings: %d", count)
+	}
+	c.call("POST", c.path+"/archive", nil, 200)
+	testdir.CheckGrants(t, []string{c.repo})
 }
