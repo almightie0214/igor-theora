@@ -69,26 +69,20 @@ func (e *Engine) keepsRepo(root string) bool {
 	return false
 }
 
-func (e *Engine) releaseRepos(id string) {
+func (e *Engine) releaseRepos(id string) error {
 	e.boxMu.Lock()
 	defer e.boxMu.Unlock()
-	e.releaseReposLocked(id)
+	return e.releaseReposLocked(id)
 }
 
-func (e *Engine) releaseReposLocked(id string) {
+func (e *Engine) releaseReposLocked(id string) error {
 	g := e.retained[id]
 	if g == nil {
-		return
+		return nil
 	}
 	delete(e.retained, id)
 	delete(e.activeRecords, g.name)
-	if err := e.forgetRepos(context.WithoutCancel(e.ctx), g.name, g.roots, g.stall); err != nil {
-		line := "저장소 쓰기 권한 회수 실패: " + err.Error()
-		e.recordSandboxNotice(id, line, e.access.cleanupTickets(err)...)
-		if e.ctx.Err() != nil {
-			fmt.Fprintln(os.Stderr, line)
-		}
-	}
+	return e.forgetRepos(context.WithoutCancel(e.ctx), g.name, g.roots, g.stall)
 }
 
 func (e *Engine) forgetRepos(ctx context.Context, name string, roots []string, stall time.Duration) error {
@@ -97,6 +91,9 @@ func (e *Engine) forgetRepos(ctx context.Context, name string, roots []string, s
 		if e.boxes[root] == 0 && !e.keepsRepo(root) {
 			unused = append(unused, root)
 		}
+	}
+	if e.ctx.Err() != nil && len(unused) > 0 {
+		fmt.Fprintln(os.Stderr, "저장소 쓰기 권한 회수 중 · "+strings.Join(unused, " · "))
 	}
 	err := sandbox.Forget(ctx, stall, unused...)
 	if err == nil {

@@ -51,7 +51,7 @@ func processRestartSession(t *testing.T, locked bool) {
 	repo := projectRepo(t)
 	testdir.SRT(t)
 	configureModel(t, home, profile)
-	c, _, box, worker := processSessionFolders(t, home, profile, repo)
+	c, _, box, worker := processSessionFolders(t, home, profile, repo, nil)
 	marker := filepath.Join(box, "unfinished-note.txt")
 	if locked {
 		file, err := os.OpenFile(marker, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
@@ -124,8 +124,18 @@ func processEndedSession(t *testing.T) {
 	repo := projectRepo(t)
 	testdir.SRT(t)
 	configureModel(t, home, profile)
-	c, path, box, worker := processSessionFolders(t, home, profile, repo)
+	lines := make(chan string, 32)
+	c, path, box, worker := processSessionFolders(t, home, profile, repo, lines)
 	c.quit()
+	var progress bool
+	for line := range lines {
+		if strings.Contains(line, "저장소 쓰기 권한 회수 중") && strings.Contains(strings.ToLower(line), strings.ToLower(repo)) {
+			progress = true
+		}
+	}
+	if runtime.GOOS == "windows" && !progress {
+		t.Fatal("missing repository path on shutdown")
+	}
 	for _, dir := range []string{worker, box} {
 		if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("session folder after the console ended: %s: %v", dir, err)
@@ -139,7 +149,7 @@ func processEndedSession(t *testing.T) {
 	}
 }
 
-func processSessionFolders(t *testing.T, home, profile, repo string) (*testConsole, string, string, string) {
+func processSessionFolders(t *testing.T, home, profile, repo string, diagnostics chan<- string) (*testConsole, string, string, string) {
 	t.Helper()
 	// The host worker publishes a link to long output. The sandbox shell reports
 	// its temporary folder. Neither path has to be inferred from the home layout.
@@ -152,7 +162,7 @@ func processSessionFolders(t *testing.T, home, profile, repo string) (*testConso
 	host, sandbox := testdir.Call("shell", "command", read), testdir.Call("shell", "command", boxed)
 	provider := make(chatProvider)
 	model := testdir.ModelServer(t, provider.chatServe)
-	c := startConsole(t, home, profile, model)
+	c := launchConsole(t, home, profile, model, diagnostics)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	events := c.events(ctx, "")

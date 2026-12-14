@@ -285,8 +285,12 @@ func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, au
 			return errActive
 		}
 		defer func() { err = errors.Join(err, release()) }()
-	} else if !a.conversations.PrepareArchive(p.id, automatic) {
-		return errActive
+	} else {
+		finish := a.conversations.PrepareArchive(p.id, automatic)
+		if finish == nil {
+			return errActive
+		}
+		defer func() { err = errors.Join(err, finish()) }()
 	}
 	if item.ArchivedAt != "" {
 		return fmt.Errorf("%s 이미 보관됨", p.id)

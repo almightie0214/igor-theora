@@ -92,7 +92,16 @@ func (w *Worker) commandResult(id uint64, result *Result, done bool) {
 	defer w.mu.Unlock()
 	if c := w.commands[id]; c != nil {
 		if done && result.Exit != 0 && result.Stopped == "" && len(w.writeWarnings) > 0 {
-			result.Note = joinNotes(result.Note, []string{WriteLimit + " · " + strings.Join(w.writeWarnings, "\n")})
+			// Keep the full list in the conversation or Task. Only the
+			// first failing command on this worker needs a reminder.
+			warnings := w.writeWarnings
+			w.writeWarnings = nil
+			summary := WriteLimit
+			if len(warnings) > 3 {
+				summary = fmt.Sprintf("%s %d건 중 3건", WriteLimit, len(warnings))
+				warnings = warnings[:3]
+			}
+			result.Note = joinNotes(result.Note, []string{summary + " · " + strings.Join(warnings, "\n")})
 		}
 		result.Note = joinNotes(result.Note, c.denied)
 		c.denied = nil

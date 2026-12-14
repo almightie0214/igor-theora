@@ -41,7 +41,9 @@ func (e *Engine) SetMode(id, mode string) error {
 		x.closeBoxes(boxes)
 	}
 	if err == nil && mode == "full" {
-		e.releaseRepos(id)
+		if cleanup := e.releaseRepos(id); cleanup != nil {
+			e.recordSandboxNotice(id, "저장소 쓰기 권한 회수 실패: "+cleanup.Error(), e.access.cleanupTickets(cleanup)...)
+		}
 	}
 	return err
 }

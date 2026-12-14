@@ -365,21 +365,30 @@ func TestSRTTaskWriteLimit(t *testing.T) {
 		if err != nil || len(work) != 1 {
 			return fmt.Errorf("work: %v: %v", work, err)
 		}
-		return fileio.EnsurePrivateDirectory(filepath.Join(work[0], "restricted-output"))
+		for i := range 4 {
+			if err := fileio.EnsurePrivateDirectory(filepath.Join(work[0], fmt.Sprintf("restricted-output-%d", i))); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
 	responses := j.answers()
 	responses["chat"] = testdir.Fixed(testdir.Text("Ready to discuss."))
-	blocked := testdir.Call("shell", "command", `echo blocked > restricted-output\log.txt`)
+	blocked := testdir.Call("shell", "command", `echo blocked > restricted-output-3\log.txt`)
+	other := testdir.Call("shell", "command", "exit 7")
 	responses["author"] = testdir.Steps(
-		testdir.Check(testdir.Reply(blocked), func(q codex.Request) {
+		testdir.Check(testdir.Reply(blocked, other), func(q codex.Request) {
 			if !testdir.ContainsText(q, "restricted-output") {
 				t.Error("missing warning in implementer brief")
 			}
 		}),
 		testdir.Check(j.workReply(), func(q codex.Request) {
 			out := testdir.ToolOutput(q, blocked.CallID)
-			if !strings.Contains(out, "샌드박스 쓰기 제한") || !strings.Contains(out, "restricted-output") || strings.Contains(out, "exit_code=0") {
+			if !strings.Contains(out, "샌드박스 쓰기 제한 4건 중 3건") || strings.Count(out, "restricted-output") != 3 || strings.Contains(out, "exit_code=0") {
 				t.Errorf("shell result: %s", out)
+			}
+			if again := testdir.ToolOutput(q, other.CallID); !strings.Contains(again, "exit_code=7") || strings.Contains(again, "샌드박스 쓰기 제한") {
+				t.Errorf("second failure: %s", again)
 			}
 		}))
 	c := startConsole(t, j.home, j.profile, testdir.ModelServer(t, testdir.ByModel(responses)))
@@ -406,12 +415,12 @@ func TestSRTTaskWriteLimit(t *testing.T) {
 	}
 	var decisions, notices int
 	for _, d := range detail.Decisions {
-		if strings.Contains(d.Choice, "샌드박스 쓰기 제한") && strings.Contains(d.Reason, "restricted-output") {
+		if strings.Contains(d.Choice, "샌드박스 쓰기 제한") && strings.Count(d.Reason, "restricted-output") == 4 {
 			decisions++
 		}
 	}
 	for _, item := range c.view(path).Items {
-		if item.Kind == "notice" && strings.Contains(item.Text, j.id+" 샌드박스 쓰기 제한") && strings.Contains(item.Text, "restricted-output") {
+		if item.Kind == "notice" && strings.Contains(item.Text, j.id+" 샌드박스 쓰기 제한") && strings.Count(item.Text, "restricted-output") == 4 {
 			notices++
 		}
 	}
@@ -444,6 +453,7 @@ func TestSRTIdleRepositoryLifetime(t *testing.T) {
 	testdir.CheckKeptRepo(t, c.repo)
 	c.call("PUT", second+"/mode", map[string]string{"mode": "full"}, 200)
 	testdir.CheckGrants(t, []string{c.repo})
+	checkArchiveCleanupFailure(t, c, open())
 	open()
 	c.quit()
 	testdir.CheckGrants(t, []string{c.repo})
@@ -462,4 +472,23 @@ func TestSRTIdleRepositoryLifetime(t *testing.T) {
 		t.Fatal(health.Error)
 	}
 	testdir.CheckGrants(t, []string{c.repo, c.home})
+}
+
+func checkArchiveCleanupFailure(t *testing.T, c *sandboxChat, path string) {
+	t.Helper()
+	defer denyPermissionChange(t, c.repo)()
+	c.call("POST", path+"/archive", nil, 200)
+	var health struct {
+		Error  string `json:"cleanup_error"`
+		Grants []struct{ Path, Ticket string }
+	}
+	c.get("/api/health", &health)
+	if !strings.Contains(strings.ToLower(health.Error), strings.ToLower(c.repo)) || len(health.Grants) != 1 || !strings.EqualFold(health.Grants[0].Path, c.repo) || health.Grants[0].Ticket == "" {
+		t.Fatalf("archive cleanup: %+v", health)
+	}
+	for _, item := range c.view(path).Items {
+		if item.Kind == "notice" && strings.Contains(item.Text, "저장소 쓰기 권한 회수 실패") {
+			t.Fatal(item)
+		}
+	}
 }
