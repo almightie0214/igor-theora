@@ -58,10 +58,9 @@ async function prepare() {
     }
     await SandboxManager.initialize(config, network);
     const launch = await SandboxManager.wrapWithSandboxArgv(command);
-    if (windows) {
-      const warnings = SandboxManager.getWindowsWriteWarnings();
-      if (warnings.length) process.stderr.write(prefix + JSON.stringify({warnings}) + '\n');
-    }
+    // Publish the complete warning list before the worker can write "ready".
+    const warnings = windows ? SandboxManager.getWindowsWriteWarnings() : [];
+    await new Promise((resolve, reject) => process.stdout.write(JSON.stringify(warnings) + '\n', err => err ? reject(err) : resolve()));
     return launch;
   } catch (error) {
     process.stderr.write(prefix + JSON.stringify({failure: error.message, code: error.code, denials: error.denials, problems: error.problems}) + '\n');

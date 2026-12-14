@@ -70,6 +70,7 @@ type Engine struct {
 	folderMu       sync.Mutex
 	staleFolders   map[string]bool // true while a live session uses the directory
 	activeRecords  map[string]bool
+	retained       map[string]*repoGrants // by conversation, under boxMu
 	// canvasLocks holds a *sync.Mutex per conversation id that orders reads and changes of its canvas board.
 	// ponytail: entries stay for the engine's life, a few bytes per conversation opened.
 	canvasLocks sync.Map
@@ -164,6 +165,7 @@ func New(ctx context.Context, options Options) (*Engine, error) {
 		terms: terminals{tabs: map[string][]*TerminalTab{}, last: map[string]int{}, run: rand.Text()}}
 	e.pendingCleanup = make(map[string]error)
 	e.activeRecords = make(map[string]bool)
+	e.retained = make(map[string]*repoGrants)
 	e.staleFolders = make(map[string]bool)
 	e.idleSeconds.Store(seconds)
 	return e, nil
@@ -177,6 +179,11 @@ func (e *Engine) Close() {
 	// OpenTerminal checks the engine's end under the lock CloseTerminals takes.
 	e.CloseTerminals("")
 	e.wg.Wait()
+	e.boxMu.Lock()
+	for id := range e.retained {
+		e.releaseReposLocked(id)
+	}
+	e.boxMu.Unlock()
 	e.access.clear()
 }
 

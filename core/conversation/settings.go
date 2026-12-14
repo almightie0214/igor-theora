@@ -40,6 +40,9 @@ func (e *Engine) SetMode(id, mode string) error {
 	if x != nil {
 		x.closeBoxes(boxes)
 	}
+	if err == nil && mode == "full" {
+		e.releaseRepos(id)
+	}
 	return err
 }
 

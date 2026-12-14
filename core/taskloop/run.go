@@ -31,7 +31,7 @@ type Options struct {
 	Progress        io.Writer
 	// StartWorker is the only test seam: it keeps srt out of most Task tests; the TestSRT tests run the real one.
 	// Remove it when Tasks can run with the sandbox off; tests then use that setting.
-	StartWorker func(context.Context, string, string, sandbox.Policy, sandbox.Env) (Worker, error)
+	StartWorker func(context.Context, string, string, sandbox.Policy, sandbox.Env) (*sandbox.Worker, error)
 	// Filled by configure from theora.json.
 	roles   provider.Roles
 	stall   time.Duration
@@ -85,6 +85,7 @@ type run struct {
 	ctx                            context.Context
 	cancel                         context.CancelFunc
 	workerFailure                  error
+	writeWarnings                  map[string][]string
 	workers                        sync.WaitGroup
 	workspaceState
 	mu             sync.Mutex // Protects piece state, pending events and handoff facts.
@@ -289,9 +290,7 @@ func stopReason(ctx context.Context, err error) string {
 
 func newRun(task Task, opts Options, previous *store.TaskRun) (*run, error) {
 	if opts.StartWorker == nil {
-		opts.StartWorker = func(ctx context.Context, exe, dir string, p sandbox.Policy, env sandbox.Env) (Worker, error) {
-			return sandbox.Start(ctx, exe, dir, p, env)
-		}
+		opts.StartWorker = sandbox.Start
 	}
 	private, err := PrepareHome(opts.Home)
 	if err != nil {

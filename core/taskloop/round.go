@@ -76,6 +76,10 @@ func (r *run) nextRound() error {
 func (r *run) decide(kind, actor, situation, choice, reason string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.decideLocked(kind, actor, situation, choice, reason)
+}
+
+func (r *run) decideLocked(kind, actor, situation, choice, reason string) error {
 	d := r.newDecision(kind, actor, situation, choice, reason)
 	if err := r.opts.Store.Decision(r.task.ID, store.Decision(d)); err != nil {
 		return err

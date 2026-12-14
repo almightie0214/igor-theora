@@ -83,16 +83,23 @@ func srtStatus() ([]byte, error) {
 	return out, nil
 }
 
-// Check all of this test's directories in one status snapshot, including deleted roots.
-func CheckGrants(t *testing.T, dirs []string) {
+// CheckKeptRepo verifies the OS-side grant after the worker is gone.
+func CheckKeptRepo(t *testing.T, repo string) {
 	t.Helper()
-	if srtAvailability() != nil {
-		return
+	for _, root := range grantRoots(t) {
+		if strings.EqualFold(strings.TrimPrefix(root, `\\?\`), repo) {
+			return
+		}
 	}
+	t.Fatalf("missing retained srt grant for %s", repo)
+}
+
+func grantRoots(t *testing.T) []string {
+	t.Helper()
 	out, err := srtStatus()
 	if err != nil {
 		t.Error(err)
-		return
+		return nil
 	}
 	var status struct {
 		User struct {
@@ -101,10 +108,19 @@ func CheckGrants(t *testing.T, dirs []string) {
 	}
 	if err := json.Unmarshal(out, &status); err != nil || status.User.Grants.Roots == nil {
 		t.Errorf("invalid srt-win status (expected user.persistent_grants.roots): %s", out)
+		return nil
+	}
+	return status.User.Grants.Roots
+}
+
+// Check all of this test's directories in one status snapshot, including deleted roots.
+func CheckGrants(t *testing.T, dirs []string) {
+	t.Helper()
+	if srtAvailability() != nil {
 		return
 	}
 	var roots []string
-	for _, root := range status.User.Grants.Roots {
+	for _, root := range grantRoots(t) {
 		root = strings.TrimPrefix(root, `\\?\`)
 		for _, dir := range dirs {
 			if rel, err := filepath.Rel(dir, root); err == nil && filepath.IsLocal(rel) {

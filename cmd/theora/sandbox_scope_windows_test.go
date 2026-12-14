@@ -1,13 +1,18 @@
 package main_test
 
 import (
+	"context"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 	"golang.org/x/sys/windows"
 )
@@ -314,6 +319,25 @@ func checkWriteWarnings(t *testing.T) {
 		t.Fatal(got)
 	}
 	checkScopeFile(t, c.repo, "sibling.txt")
+	c.call("PUT", "/api/sandbox/settings", map[string]int{"idle_seconds": 1}, 200)
+	waitBoxes(t, c.home, 0)
+	checkGitPlaceholder(t, c.repo, false)
+	// A fresh propagation would now find a denied file and refuse to start.
+	later := filepath.Join(c.repo, "later.txt")
+	testdir.Write(t, later, "existing")
+	restore := denyPermissionChange(t, later)
+	c.sandboxSend("After idle", testdir.CallReply("shell", "command", "echo scope > after.txt"))
+	got := c.sandboxResult("After idle")
+	restore()
+	if !strings.Contains(got, "exit_code=0") {
+		t.Fatal(got)
+	}
+	checkScopeFile(t, c.repo, "after.txt")
+	c.sandboxSend("Blocked", testdir.CallReply("shell", "command", `echo blocked > private-data\blocked.txt`))
+	if got := c.sandboxResult("Blocked"); !strings.Contains(got, "샌드박스 쓰기 제한") || !strings.Contains(got, "private-data") || strings.Contains(got, "exit_code=0") {
+		t.Fatal(got)
+	}
+	waitBoxes(t, c.home, 0)
 	count := 0
 	for _, item := range c.view(c.path).Items {
 		if item.Kind != "notice" || !strings.Contains(item.Text, "샌드박스 쓰기 제한") {
@@ -329,4 +353,113 @@ func checkWriteWarnings(t *testing.T) {
 	}
 	c.call("POST", c.path+"/archive", nil, 200)
 	testdir.CheckGrants(t, []string{c.repo})
+}
+
+// A console-launched Task has no visible stderr. Check the two user
+// surfaces and the actual requests to the implementer.
+func TestSRTTaskWriteLimit(t *testing.T) {
+	testdir.SRT(t)
+	j := consoleNewJob(t)
+	j.onPlan = func(context.Context) error {
+		work, err := filepath.Glob(filepath.Join(j.home, "theora-work", "*", "work"))
+		if err != nil || len(work) != 1 {
+			return fmt.Errorf("work: %v: %v", work, err)
+		}
+		return fileio.EnsurePrivateDirectory(filepath.Join(work[0], "restricted-output"))
+	}
+	responses := j.answers()
+	responses["chat"] = testdir.Fixed(testdir.Text("Ready to discuss."))
+	blocked := testdir.Call("shell", "command", `echo blocked > restricted-output\log.txt`)
+	responses["author"] = testdir.Steps(
+		testdir.Check(testdir.Reply(blocked), func(q codex.Request) {
+			if !testdir.ContainsText(q, "restricted-output") {
+				t.Error("missing warning in implementer brief")
+			}
+		}),
+		testdir.Check(j.workReply(), func(q codex.Request) {
+			out := testdir.ToolOutput(q, blocked.CallID)
+			if !strings.Contains(out, "샌드박스 쓰기 제한") || !strings.Contains(out, "restricted-output") || strings.Contains(out, "exit_code=0") {
+				t.Errorf("shell result: %s", out)
+			}
+		}))
+	c := startConsole(t, j.home, j.profile, testdir.ModelServer(t, testdir.ByModel(responses)))
+	events := c.events(t.Context(), "")
+	var chat struct{ ID string }
+	data := c.call("POST", "/api/conversations", map[string]string{"repo": j.repo, "task": j.id, "text": "Discuss the Task."}, 200)
+	if err := json.Unmarshal(data, &chat); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/conversations/" + chat.ID
+	c.waitReply(events, path, "Ready to discuss.")
+	endpoint := "/api/tasks/" + j.id
+	c.call("POST", endpoint+"/run", nil, 200)
+	var detail struct {
+		Summary   store.TaskSummary
+		Decisions []struct{ Choice, Reason string }
+	}
+	waitConsole(t, events, "Task completion", func() bool {
+		c.get(endpoint, &detail)
+		return detail.Summary.Reason != ""
+	})
+	if detail.Summary.Reason != "passed" {
+		t.Fatalf("Task stopped: %+v", detail)
+	}
+	var decisions, notices int
+	for _, d := range detail.Decisions {
+		if strings.Contains(d.Choice, "샌드박스 쓰기 제한") && strings.Contains(d.Reason, "restricted-output") {
+			decisions++
+		}
+	}
+	for _, item := range c.view(path).Items {
+		if item.Kind == "notice" && strings.Contains(item.Text, j.id+" 샌드박스 쓰기 제한") && strings.Contains(item.Text, "restricted-output") {
+			notices++
+		}
+	}
+	if decisions != 1 || notices != 1 {
+		t.Fatalf("decisions %d, notices %d", decisions, notices)
+	}
+}
+
+// A repository is kept by conversations, independently of which worker
+// last used it. Test every release point with no running worker.
+func TestSRTIdleRepositoryLifetime(t *testing.T) {
+	testdir.SRT(t)
+	c := sandboxConsole(t)
+	c.mode = "auto"
+	c.call("PUT", "/api/sandbox/settings", map[string]int{"idle_seconds": 1}, 200)
+	open := func() string {
+		t.Helper()
+		c.sandboxOpen()
+		c.sandboxSend("Write", testdir.CallReply("shell", "command", "echo scope > note.txt"))
+		if out := c.sandboxResult("Write"); !strings.Contains(out, "exit_code=0") {
+			t.Fatal(out)
+		}
+		waitBoxes(t, c.home, 0)
+		testdir.CheckKeptRepo(t, c.repo)
+		testdir.CheckGrants(t, []string{c.home})
+		return c.path
+	}
+	first, second := open(), open()
+	c.call("POST", first+"/archive", nil, 200)
+	testdir.CheckKeptRepo(t, c.repo)
+	c.call("PUT", second+"/mode", map[string]string{"mode": "full"}, 200)
+	testdir.CheckGrants(t, []string{c.repo})
+	open()
+	c.quit()
+	testdir.CheckGrants(t, []string{c.repo})
+	c = sandboxConsole(t)
+	c.mode = "auto"
+	c.call("PUT", "/api/sandbox/settings", map[string]int{"idle_seconds": 1}, 200)
+	open()
+	c.stop()
+	testdir.CheckKeptRepo(t, c.repo)
+	restarted := startConsole(t, c.home, c.profile, "")
+	var health struct {
+		Error string `json:"cleanup_error"`
+	}
+	restarted.get("/api/health", &health)
+	if health.Error != "" {
+		t.Fatal(health.Error)
+	}
+	testdir.CheckGrants(t, []string{c.repo, c.home})
 }

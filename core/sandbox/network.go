@@ -67,10 +67,33 @@ func joinNotes(note string, denied []string) string {
 	return strings.Join(slices.DeleteFunc(append(slices.Clone(denied), note), func(s string) bool { return s == "" }), "\n")
 }
 
+// MergeWriteWarnings runs before the first command. A reused grant can
+// carry warnings from its first propagation, even with a fresh worker.
+func (w *Worker) MergeWriteWarnings(previous []string) (all, fresh []string) {
+	all = slices.Clip(previous)
+	if len(w.writeWarnings) != 0 {
+		seen := make(map[string]bool, len(previous))
+		for _, line := range previous {
+			seen[line] = true
+		}
+		for _, line := range w.writeWarnings {
+			if !seen[line] {
+				seen[line] = true
+				all = append(all, line)
+			}
+		}
+	}
+	w.writeWarnings = all
+	return all, all[len(previous):]
+}
+
 func (w *Worker) commandResult(id uint64, result *Result, done bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if c := w.commands[id]; c != nil {
+		if done && result.Exit != 0 && result.Stopped == "" && len(w.writeWarnings) > 0 {
+			result.Note = joinNotes(result.Note, []string{WriteLimit + " · " + strings.Join(w.writeWarnings, "\n")})
+		}
 		result.Note = joinNotes(result.Note, c.denied)
 		c.denied = nil
 		if done {
@@ -83,7 +106,6 @@ type networkQuery struct {
 	Failure, Code string
 	Denials       []deniedPath
 	Problems      []string
-	Warnings      []string
 	ID            uint64 `json:"id"`
 	Host          string `json:"host"`
 	Port          int    `json:"port"`
@@ -97,7 +119,6 @@ type launcherMessages struct {
 	prefix     string
 	partial    []byte
 	answer     func(networkQuery)
-	warn       func(string)
 }
 
 func (s *launcherMessages) Write(p []byte) (int, error) {
@@ -157,8 +178,6 @@ func (s *launcherMessages) message(raw []byte) {
 	if json.Unmarshal(raw, &q) == nil {
 		if q.ID != 0 {
 			s.answer(q)
-		} else if len(q.Warnings) > 0 && s.warn != nil {
-			s.warn("샌드박스 쓰기 제한 · " + strings.Join(q.Warnings, "\n"))
 		} else if q.Failure != "" {
 			s.failure = errors.New(q.Failure)
 			switch q.Code {

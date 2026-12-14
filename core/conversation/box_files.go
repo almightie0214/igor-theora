@@ -67,11 +67,14 @@ func (x *executor) openBox(life context.Context, scope writeScope, policy sandbo
 	policy.AllowWrite = append(slices.Clip(record.Write), env.State, env.Cache)
 	policy.AllowCreate = record.Create
 	policy.Stall = x.stall
-	policy.Warn = func(line string) { l.sandboxNotice(line) }
 	worker, err := sandbox.Start(life, l.Worker, l.c.Repo, policy, env)
 	if err != nil {
 		return nil, err
 	}
+	if err = l.retainRepos(record.Write, x.stall); err != nil {
+		return nil, errors.Join(err, worker.Close())
+	}
+	l.reportWarnings(worker, record.Write)
 	for _, root := range record.paths() {
 		l.boxes[root]++
 	}
@@ -255,7 +258,9 @@ func (e *Engine) cleanupBox(ctx context.Context, name string, r boxRecord, faile
 	var marks []string
 	for _, root := range r.paths() {
 		if e.boxes[root] == 0 {
-			roots = append(roots, root)
+			if !e.keepsRepo(root) {
+				roots = append(roots, root)
+			}
 			marks = append(marks, r.Marks[root]...)
 		}
 	}

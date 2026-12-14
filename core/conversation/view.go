@@ -78,6 +78,7 @@ func (e *Engine) PrepareArchive(id string, automatic bool) bool {
 	l := e.active[id]
 	if l == nil {
 		e.mu.Unlock()
+		e.releaseRepos(id)
 		return true
 	}
 	l.mu.Lock()
@@ -89,6 +90,7 @@ func (e *Engine) PrepareArchive(id string, automatic bool) bool {
 	e.mu.Unlock()
 	if idle {
 		<-l.done
+		e.releaseRepos(id)
 	}
 	return idle
 }

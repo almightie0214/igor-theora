@@ -271,7 +271,7 @@ func TestSRTSandboxHomeProtection(t *testing.T) {
 			if got := c.sandboxResult("First session"); !strings.Contains(got, "exit_code=0") {
 				t.Fatal(got)
 			}
-			records, err := filepath.Glob(filepath.Join(home, "data", "sandbox-records", "*.json"))
+			records, err := filepath.Glob(filepath.Join(home, "data", "sandbox-records", "theora-sandbox-*.json"))
 			if err != nil || len(records) != 1 {
 				t.Fatalf("records: %v %v", records, err)
 			}

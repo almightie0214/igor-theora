@@ -29,7 +29,11 @@ func (l *live) leftover(err error) {
 }
 
 func (l *live) sandboxNotice(line string, tickets ...string) {
-	if record := l.Store.ConversationEvent(l.c.ID, "notice", "turn", line, map[string]any{"text": line, "grants": tickets}); record != nil {
+	l.recordSandboxNotice(l.c.ID, line, tickets...)
+}
+
+func (e *Engine) recordSandboxNotice(id, line string, tickets ...string) {
+	if record := e.Store.ConversationEvent(id, "notice", "turn", line, map[string]any{"text": line, "grants": tickets}); record != nil {
 		fmt.Fprintln(os.Stderr, line, record)
 	}
 }
@@ -122,6 +126,18 @@ func (e *Engine) cleanupResult(name string, err error) error {
 
 func (e *Engine) sweepBox(ctx context.Context, name string, stall time.Duration) {
 	data, err := fileio.ReadFile(name)
+	if strings.HasPrefix(filepath.Base(name), retainedPrefix) {
+		var roots []string
+		if err == nil {
+			err = json.Unmarshal(data, &roots)
+		}
+		if err != nil {
+			e.cleanupResult(name, fmt.Errorf("%s: %w", name, err))
+			return
+		}
+		e.forgetRepos(ctx, name, roots, stall)
+		return
+	}
 	var r boxRecord
 	if err == nil {
 		err = json.Unmarshal(data, &r)

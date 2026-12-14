@@ -26,7 +26,6 @@ import (
 type Policy struct {
 	Stall                                                  time.Duration
 	Network                                                networkPolicy
-	Warn                                                   func(string)
 	AllowWrite, AllowCreate, ReadOnly, DenyRead, DenyWrite []string
 	Private                                                []string // Required protected paths verified at startup.
 }
@@ -98,7 +97,10 @@ type response struct {
 	Done  bool
 }
 
+const WriteLimit = "샌드박스 쓰기 제한"
+
 type Worker struct {
+	writeWarnings           []string // populated at startup, before the first command
 	ready, closing, aborted chan struct{}
 	abortErr                error
 	transferred             atomic.Uint64
@@ -235,7 +237,7 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 		}
 		cmd.Stdin = launcherIn
 		messages = &launcherMessages{
-			prefix: prefix, warn: policy.Warn, targets: requestedTargets(policy),
+			prefix: prefix, targets: requestedTargets(policy),
 			answer: func(q networkQuery) { callbacks.Go(func() { w.answerNetwork(life, q, policy.Network, replies) }) },
 		}
 		cmd.Stderr = messages
@@ -280,7 +282,13 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 	// The worker announces that it opened the pipe before our first write. A start
 	// cut short by ctx says so: the worker's own exit then carries no error.
 	var ready string
-	if err := decoder.Decode(&ready); err != nil || ready != "ready" {
+	if settings != nil {
+		err = decoder.Decode(&w.writeWarnings)
+	}
+	if err == nil {
+		err = decoder.Decode(&ready)
+	}
+	if err != nil || ready != "ready" {
 		reader.Close()
 		if closeErr := w.Close(); closeErr != nil {
 			return nil, errors.Join(closeErr, ctx.Err())
