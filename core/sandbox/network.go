@@ -156,13 +156,14 @@ func (s *launcherMessages) message(raw []byte) {
 		if q.ID != 0 {
 			s.answer(q)
 		} else if q.Failure != "" {
-			s.failure = errors.New(q.Failure)
+			failure := errors.New(q.Failure)
 			switch q.Code {
 			case "acl_write_dac_denied":
-				s.failure = s.targets.accessError(q.Denials, q.Problems, s.failure)
-			case "wfp_loopback_mismatch":
-				s.failure = loopbackError(s.failure)
+				failure = s.targets.accessError(q.Denials, q.Problems, failure)
+			case "wfp_loopback_mismatch", "reinstall_required":
+				failure = reinstallError(q.Code, q.Failure)
 			}
+			s.failure = errors.Join(s.failure, failure)
 		}
 	}
 }

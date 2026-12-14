@@ -3,6 +3,7 @@ package sandbox
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	_ "embed"
@@ -183,7 +184,10 @@ func start(ctx context.Context, executable, dir string, policy Policy, env Env, 
 	}
 	config["network"] = map[string]any{"allowedDomains": []string{}, "deniedDomains": []string{}, "allowLocalBinding": true}
 	prefix := "THEORA-" + rand.Text() + " "
-	settings, err := json.Marshal(map[string]any{"config": config, "prefix": prefix, "runtimeVersion": strings.TrimSpace(supportedRuntime)})
+	settings, err := json.Marshal(map[string]any{
+		"config": config, "prefix": prefix, "runtimeVersion": strings.TrimSpace(supportedRuntime),
+		"permissionIdleTimeoutMs": cmp.Or(policy.Stall, DefaultStall).Milliseconds(),
+	})
 	if err != nil {
 		input.Close()
 		return nil, err
@@ -195,22 +199,31 @@ func start(ctx context.Context, executable, dir string, policy Policy, env Env, 
 	return launchWorker(ctx, input, cmd, request{Op: "init", Command: Command{Dir: dir, Stall: policy.Stall}, Folders: env, Secrets: secrets, Private: policy.Private}, settings, prefix, policy)
 }
 
-func loopbackError(err error) error {
-	return fmt.Errorf("%w\nsrt-win을 --allow-loopback으로 다시 설치해야 함 (관리자 승인 한 번): theora-srt windows-install --allow-loopback --force", err)
+func reinstallError(code, message string) error {
+	// The first sentence names both setup versions. The fork requests
+	// --force only for replacing a newer install or changing loopback.
+	reason, _, _ := strings.Cut(message, ". ")
+	command := "theora-srt windows-install --allow-loopback"
+	if code == "wfp_loopback_mismatch" {
+		reason = "설치된 샌드박스의 루프백 설정이 Theora에 필요한 설정과 다릅니다."
+	}
+	if code == "wfp_loopback_mismatch" || strings.Contains(message, "--force") {
+		command += " --force"
+	}
+	return fmt.Errorf("%s\n관리자 승인을 받아 샌드박스를 다시 설치하세요. %s", reason, command)
 }
 
 func launcherError(err error, stderr string) error {
-	failure := fmt.Errorf("srt: %w: %s", err, strings.TrimSpace(stderr))
 	// srt-win exec can fail after initialization, before it starts the worker.
 	if exit, ok := errors.AsType[exitStatus](err); ok && exit == 19 {
 		for line := range strings.SplitSeq(stderr, "\n") {
 			var detail struct{ Code string }
 			if json.Unmarshal([]byte(line), &detail) == nil && detail.Code == "wfp_loopback_mismatch" {
-				return loopbackError(failure)
+				return fmt.Errorf("srt: %w: %w", err, reinstallError(detail.Code, ""))
 			}
 		}
 	}
-	return failure
+	return fmt.Errorf("srt: %w: %s", err, strings.TrimSpace(stderr))
 }
 
 func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, init request, settings []byte, prefix string, policy Policy) (*Worker, error) {
@@ -263,15 +276,11 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 			callbacks.Wait()
 			stderr.Write(messages.diagnostic.Bytes())
 			stderr.Write(messages.partial)
-		}
-		if init.Op == "init" {
 			if err != nil {
-				if messages.failure != nil {
-					err = messages.failure
-				} else {
-					err = launcherError(err, stderr.String())
-				}
+				err = launcherError(err, stderr.String())
 			}
+			// A reported failure survives a successful worker exit or owner cancellation.
+			err = errors.Join(err, messages.failure)
 		} else if err != nil {
 			err = fmt.Errorf("대화 워커: %w: %s", err, strings.TrimSpace(stderr.String()))
 		}

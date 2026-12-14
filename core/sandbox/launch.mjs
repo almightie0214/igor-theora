@@ -9,7 +9,7 @@ const { SandboxManager, SandboxRuntimeConfigSchema, VENDORED_SRT_WIN_EXE } =
   await import(pathToFileURL(runtime));
 const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
 const input = lines[Symbol.asyncIterator]();
-const {config: raw, prefix, runtimeVersion} = JSON.parse((await input.next()).value);
+const {config: raw, prefix, runtimeVersion, permissionIdleTimeoutMs} = JSON.parse((await input.next()).value);
 const config = SandboxRuntimeConfigSchema.parse(raw);
 const pending = new Map();
 let sequence = 0;
@@ -34,7 +34,7 @@ async function readAnswers() {
 const answers = readAnswers();
 const windows = process.platform === 'win32';
 if (windows) {
-  config.windows = { ...config.windows, srtWin: { path: VENDORED_SRT_WIN_EXE } };
+  config.windows = { ...config.windows, srtWin: { path: VENDORED_SRT_WIN_EXE, permissionIdleTimeoutMs } };
 } else {
   for (const key of ['allowRead', 'denyRead', 'allowWrite', 'denyWrite']) {
     config.filesystem[key] = config.filesystem[key].map(path => ({ path, literal: true }));
@@ -65,26 +65,29 @@ async function writeWarnings() {
   }
 }
 
-async function prepare() {
-  try {
-    await SandboxManager.initialize(config, network);
-    const launch = await SandboxManager.wrapWithSandboxArgv(command);
-    // Publish the complete warning list before the worker can write "ready".
-    const warnings = windows ? await writeWarnings() : [];
-    await new Promise((resolve, reject) => process.stdout.write(JSON.stringify(warnings) + '\n', err => err ? reject(err) : resolve()));
-    return launch;
-  } catch (error) {
-    process.stderr.write(prefix + JSON.stringify({failure: error.message, code: error.code, denials: error.denials, problems: error.problems}) + '\n');
-    throw error;
-  }
+function reportFailure(error) {
+  process.stderr.write(prefix + JSON.stringify({failure: error.message, code: error.code, denials: error.denials, problems: error.problems}) + '\n');
 }
+
 try {
-  const { argv, env } = await prepare();
+  await SandboxManager.initialize(config, network);
+  const { argv, env } = await SandboxManager.wrapWithSandboxArgv(command);
+  // Publish the complete warning list before the worker can write "ready".
+  const warnings = windows ? await writeWarnings() : [];
+  await new Promise((resolve, reject) => process.stdout.write(JSON.stringify(warnings) + '\n', err => err ? reject(err) : resolve()));
   if (interrupted) throw new Error(interrupted);
   child = spawn(argv[0], argv.slice(1), { shell: false, stdio: [windows ? 'ignore' : 3, 1, 2], env });
   const [code] = await once(child, 'exit');
   process.exitCode = code ?? 1;
+} catch (error) {
+  reportFailure(error);
 } finally {
   try { SandboxManager.cleanupAfterCommand(); }
-  finally { lines.close(); process.stdin.destroy(); await answers; await SandboxManager.reset(); }
+  finally {
+    lines.close();
+    process.stdin.destroy();
+    await answers;
+    try { await SandboxManager.reset(); }
+    catch (error) { reportFailure(error); }
+  }
 }

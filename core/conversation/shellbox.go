@@ -413,10 +413,7 @@ func (x *executor) startFailed(err error) error {
 	if failed, ok := err.(*startError); ok {
 		start, cleanup = failed.start, failed.cleanup
 	}
-	cause, _, _ := strings.Cut(start.Error(), "\n")
-	if _, ok := errors.AsType[*sandbox.AccessDenied](start); ok {
-		cause = start.Error()
-	}
+	cause := start.Error()
 	if cleanup != nil {
 		cause += " · 정리 실패: " + cleanup.Error()
 	}
