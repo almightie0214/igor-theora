@@ -44,6 +44,7 @@ func TestSRTProcessConsoleCleanup(t *testing.T) {
 	})
 	t.Run("watcher lost before ready", processWatcherLoss)
 	t.Run("startup during cleanup", processCleanupOverlap)
+	t.Run("restart after chat during cleanup", processRestartAfterChat)
 	t.Run("stop before first request", processStopPreparing)
 	t.Run("unavailable cleanup lock", processBlockedCleanup)
 	t.Run("previous session", func(t *testing.T) {
@@ -102,6 +103,54 @@ func processWatcherLoss(t *testing.T) {
 	next.waitCleanup()
 	if _, err := os.Stat(left); !os.IsNotExist(err) {
 		t.Fatal("snapshot left after watcher loss", err)
+	}
+}
+
+// Kill the console that wrote the conversation while its predecessor
+// was cleaning. A successful third startup must not mask a failed watcher.
+func processRestartAfterChat(t *testing.T) {
+	home, profile := configuredHome(t)
+	repo := projectRepo(t)
+	model := testdir.ModelServer(t, testdir.Turns(testdir.Text("Ready."), testdir.Text("Saved.")))
+	first := startConsole(t, home, profile, model)
+	first.waitCleanup()
+	_, release := blockSweep(t, home)
+	defer release()
+	first.kill()
+
+	secondLog := make(chan string, 32)
+	second := launchConsole(t, home, profile, model, secondLog)
+	events := second.events(t.Context(), "")
+	path := second.createConversation(repo, "Read the notes.")
+	second.waitReply(events, path, "Ready.")
+	second.sendMessage(path, "Save the answer.")
+	second.waitReply(events, path, "Saved.")
+	release()
+	first.stop()
+	second.waitCleanup()
+
+	left, unlock := blockSweep(t, home)
+	defer unlock()
+	second.kill()
+	thirdLog := make(chan string, 32)
+	third := launchConsole(t, home, profile, model, thirdLog)
+	unlock()
+	second.stop()
+	third.waitCleanup()
+	view := third.view(path)
+	if !slices.ContainsFunc(view.Items, func(i conversation.Item) bool { return i.Kind == "assistant" && i.Text == "Saved." }) {
+		t.Fatal("lost the last answer")
+	}
+	if _, err := os.Stat(left); !os.IsNotExist(err) {
+		t.Fatal("unfinished cleanup", err)
+	}
+	third.quit()
+	for _, log := range []chan string{secondLog, thirdLog} {
+		for line := range log {
+			if strings.Contains(line, "정리 실패") || strings.Contains(line, "정리 프로세스 사용 불가") {
+				t.Error(line)
+			}
+		}
 	}
 }
 

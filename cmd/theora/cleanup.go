@@ -183,31 +183,37 @@ func (a *consoleAPI) supervise(ctx context.Context, p *cleanupProcess, stderr io
 
 func watchConsole(home, profile string) error {
 	prepareWatcher()
-	lock, err := cleanupLock(home)
+	// Join the WAL while the console still has it open, even if we must
+	// queue behind another sweep. On a forced Windows exit the last
+	// shared-memory lock can disappear before the file mapping does.
+	db, err := store.OpenExisting(home)
+	if err == nil && db == nil {
+		err = fmt.Errorf("정리할 데이터베이스를 찾을 수 없음: %s", home)
+	}
 	if err != nil {
 		fmt.Fprint(os.Stdout, err)
 		return err
+	}
+	lock, err := cleanupLock(home)
+	if err != nil {
+		fmt.Fprint(os.Stdout, err)
+		return errors.Join(err, db.Close())
 	}
 	defer lock.Close()
 	// Even a broken ready pipe must lead to the EOF recovery below.
 	os.Stdout.Write([]byte{1})
 	var b [1]byte
 	if _, err := io.ReadFull(os.Stdin, b[:]); err == nil && b[0] == 1 {
-		return nil
+		return db.Close()
 	}
-	if err := recoverConsole(home, profile); err != nil {
+	if err := errors.Join(recoverConsole(home, profile, db), db.Close()); err != nil {
 		path := filepath.Join(home, "data", "cleanup-error.txt")
 		return errors.Join(err, fileio.WriteFile(path, []byte(err.Error()), 0600))
 	}
 	return nil
 }
 
-func recoverConsole(home, profile string) (err error) {
-	db, err := store.OpenExisting(home)
-	if err != nil || db == nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, db.Close()) }()
+func recoverConsole(home, profile string, db *store.Store) error {
 	ctx := context.Background()
 	e, err := conversation.New(ctx, conversation.Options{Home: home, Profile: profile, Store: db})
 	if err != nil {
