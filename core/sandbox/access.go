@@ -7,6 +7,8 @@ import (
 	"strings"
 )
 
+var errMultipleLinks = errors.New("이름이 여럿인 파일이라 권한을 바꾸지 않음")
+
 type deniedPath struct {
 	Path, Scope, OwnerSID, TargetID string
 	OwnerMapped                     *bool
@@ -63,6 +65,9 @@ func (targets grantTargets) failure(p deniedPath) error {
 		return fmt.Errorf("권한 변경 대상의 식별자를 확인할 수 없음 · %s", path)
 	}
 	file, err := verifyGrantTarget(path, p.TargetID)
+	if errors.Is(err, errMultipleLinks) {
+		return err
+	}
 	if err != nil {
 		return fmt.Errorf("%s · 권한 변경 대상을 확인할 수 없음: %w", path, err)
 	}

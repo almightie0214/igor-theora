@@ -1597,7 +1597,7 @@ it('스킬 설정은 설치된 스킬과 플러그인을 보이고, 플러그인
   await element('.krow', 'Notes.')
 })
 
-it('폴더 권한 알림에서 관리자 승인을 기다리고 결과를 표시한다', async () => {
+it('폴더 권한 알림에서 승인과 처리 중 상태를 보이고 하위 실패 뒤 다시 시도한다', async () => {
   let finish!: (r: Response) => void
   const pending = new Promise<Response>(resolve => {finish = resolve})
   reply('/api/sandbox/grants/folder', () => pending)
@@ -1605,9 +1605,21 @@ it('폴더 권한 알림에서 관리자 승인을 기다리고 결과를 표시
   await button('X:\\repo\\old 이 파일 하나에만 권한 변경 권리 주기')
   await button('X:\\repo 이 폴더와 권한을 상속받는 하위 항목에 권한 변경 권리 주기')
   ;(await button('X:\\ 이 폴더 하나에만 권한 변경 권리 주기')).click()
-  await element('.notice', 'PC 화면에서 관리자 승인을 기다림')
+  await element('.notice', '권한을 바꾸는 중 · PC에서 관리자 승인이 필요합니다')
   finish(Response.json({ok: true}))
   await element('.notice', '권리를 줌')
+  setWidth(400)
+  const problem = '하위 항목 2곳의 권한 변경 실패\nX:\\repo\\a.txt · Access is denied.\nX:\\repo\\b.txt · Access is denied.'
+  const tree = 'X:\\repo 이 폴더와 권한을 상속받는 하위 항목에 권한 변경 권리 주기'
+  reply('/api/sandbox/grants/repo', () => Response.json({error:problem}, {status:400}))
+  ;(await button(tree)).click()
+  await visible('.notice [role=alert]', problem)
+  reply('/api/sandbox/grants/repo', {ok:true})
+  ;(await button(tree)).click()
+  await vi.waitFor(() => {
+    expect(document.querySelector('.notice [role=alert]')).toBeNull()
+    expect(document.querySelectorAll('.notice .grant-action')).toHaveLength(1)
+  })
 })
 
 it('시작 정리에서 실패한 폴더마다 승인 단추를 보이고 처리한 요청은 다시 표시하지 않는다', async () => {

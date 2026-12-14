@@ -207,12 +207,12 @@ func checkPermissionNotice(t *testing.T, c *sandboxChat, path string, tree bool)
 // Compare the stored descriptor, not inheritance inferred by the file provider.
 func grantSecurity(t *testing.T, path string) string {
 	t.Helper()
-	f, err := os.Open(path)
+	h, err := windows.CreateFile(windows.StringToUTF16Ptr(path), windows.READ_CONTROL, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
-	sd, err := windows.GetSecurityInfo(windows.Handle(f.Fd()), windows.SE_KERNEL_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.OWNER_SECURITY_INFORMATION)
+	defer windows.CloseHandle(h)
+	sd, err := windows.GetSecurityInfo(h, windows.SE_KERNEL_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.OWNER_SECURITY_INFORMATION)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,6 +230,9 @@ func checkAddedDAC(t *testing.T, path, before, sid, flags string) {
 	got := grantSecurity(t, path)
 	if strings.Count(got, entry) != 1 || strings.Replace(got, entry, "", 1) != before {
 		t.Fatalf("%s: want only %s added to %s, got %s", path, entry, before, got)
+	}
+	if strings.Contains(flags, "ID") && got != before+entry {
+		t.Fatalf("%s: inherited allow must follow existing entries: %s", path, got)
 	}
 }
 
@@ -250,6 +253,7 @@ func checkGrantScope(t *testing.T, c *sandboxChat) {
 	for _, path := range []string{legacy, inherit, base} {
 		checkGrantedFolder(t, c, path, sid)
 	}
+	checkGrantFailures(t, c, sid)
 }
 
 func checkGrantedFolder(t *testing.T, c *sandboxChat, path, sid string) {
@@ -257,16 +261,7 @@ func checkGrantedFolder(t *testing.T, c *sandboxChat, path, sid string) {
 	old, next := filepath.Join(path, "old"), filepath.Join(path, "next")
 	testdir.Write(t, old, "old")
 	childBefore, before := grantSecurity(t, old), grantSecurity(t, path)
-	folder, err := os.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer folder.Close()
-	var info [24]byte
-	if err := windows.GetFileInformationByHandleEx(windows.Handle(folder.Fd()), windows.FileIdInfo, &info[0], uint32(len(info))); err != nil {
-		t.Fatal(err)
-	}
-	id := fmt.Sprintf("%016x:%x", binary.LittleEndian.Uint64(info[:8]), info[8:])
+	id := grantFileID(t, path)
 	grant := func(mode string) {
 		t.Helper()
 		if out, err := childCLI(t, c.home, c.profile, "", "grant-folder-dac", mode, path, id, sid).CombinedOutput(); err != nil {
@@ -301,6 +296,20 @@ func checkGrantedFolder(t *testing.T, c *sandboxChat, path, sid string) {
 	checkGrantReplacement(t, c, id, sid)
 }
 
+func grantFileID(t *testing.T, path string) string {
+	t.Helper()
+	folder, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer folder.Close()
+	var info [24]byte
+	if err := windows.GetFileInformationByHandleEx(windows.Handle(folder.Fd()), windows.FileIdInfo, &info[0], uint32(len(info))); err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprintf("%016x:%x", binary.LittleEndian.Uint64(info[:8]), info[8:])
+}
+
 func checkGrantReplacement(t *testing.T, c *sandboxChat, id, sid string) {
 	t.Helper()
 	replacement := testdir.New(t)
@@ -323,9 +332,15 @@ func checkBlockedChildren(t *testing.T) {
 	testdir.Write(t, file, "old")
 	defer denyPermissionChange(t, locked)()
 	defer denyPermissionChange(t, file)()
+	linked := filepath.Join(c.repo, "linked.txt")
+	testdir.Write(t, linked, "existing")
+	if err := os.Link(linked, filepath.Join(testdir.New(t), "outside.txt")); err != nil {
+		t.Fatal(err)
+	}
+	defer denyPermissionChange(t, linked)()
 	c.sandboxSend("Existing files", testdir.CallReply("shell", "command", `echo changed > locked\old.txt`))
 	result := c.sandboxResult("Existing files")
-	if !strings.Contains(result, "blocked.txt") || !strings.Contains(result, "locked") {
+	if !strings.Contains(result, "blocked.txt") || !strings.Contains(result, "locked") || !strings.Contains(strings.ToLower(result), strings.ToLower("이름이 여럿인 파일이라 권한을 바꾸지 않음 · "+linked)) {
 		t.Fatal(result)
 	}
 	for _, item := range c.view(c.path).Items {

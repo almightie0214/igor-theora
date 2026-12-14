@@ -109,7 +109,7 @@ func forgetWhere(ctx context.Context, stall time.Duration, match func(path strin
 		return nil
 	}
 	if !slices.Contains(status.User.Capabilities, "structured-write-dac") {
-		return errors.New("권한 회수에는 Theora용 srt 포크 0.0.83-theora.3 이상을 설치해야 합니다")
+		return errors.New("권한 회수에는 Theora용 srt 포크 0.0.83-theora.4 이상을 설치해야 합니다")
 	}
 	return forgetRoots(ctx, stall, exe, roots)
 }

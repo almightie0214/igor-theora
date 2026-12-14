@@ -54,7 +54,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 async function prepare() {
   try {
     if (windows && (SandboxManager.structuredWriteDac !== true || typeof SandboxManager.getWindowsWriteWarnings !== 'function')) {
-      throw new Error('Windows 샌드박스를 쓰려면 Theora용 srt 포크 0.0.83-theora.3 이상을 설치해야 합니다.');
+      throw new Error('Windows 샌드박스를 쓰려면 Theora용 srt 포크 0.0.83-theora.4 이상을 설치해야 합니다.');
     }
     await SandboxManager.initialize(config, network);
     const launch = await SandboxManager.wrapWithSandboxArgv(command);

@@ -63,7 +63,13 @@ func checkGrantHandle(h windows.Handle, path, expected string) (bool, error) {
 		return false, err
 	}
 	file := info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0
-	if info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 || file && info.NumberOfLinks != 1 {
+	if info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+		return false, errTargetChanged
+	}
+	if file && info.NumberOfLinks > 1 {
+		return false, fmt.Errorf("%w · %s", errMultipleLinks, path)
+	}
+	if file && info.NumberOfLinks == 0 {
 		return false, errTargetChanged
 	}
 	var id [24]byte
@@ -135,10 +141,20 @@ func (d *AccessDenied) Grant() error {
 		mode = "tree"
 	}
 	args := []string{GrantFolderCommand, mode, d.path, d.id, sid}
-	return runGrant(program, args, system, d.path)
+	var report windows.Handle
+	if d.tree {
+		var key string
+		report, key, err = grantReportPipe()
+		if err != nil {
+			return fmt.Errorf("권한 변경 결과 수신 준비 실패: %w", err)
+		}
+		defer windows.CloseHandle(report)
+		args = append(args, key)
+	}
+	return runGrant(program, args, system, d.path, report)
 }
 
-func runGrant(program string, args []string, system, path string) error {
+func runGrant(program string, args []string, system, path string, report windows.Handle) error {
 	// SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI.
 	s := shellExecuteInfo{mask: 0x40 | 0x100 | 0x400, verb: windows.StringToUTF16Ptr("runas"),
 		file: windows.StringToUTF16Ptr(program), parameters: windows.StringToUTF16Ptr(windows.ComposeCommandLine(args)), directory: windows.StringToUTF16Ptr(system)}
@@ -162,6 +178,10 @@ func runGrant(program string, args []string, system, path string) error {
 	switch {
 	case exit == 0:
 		return nil
+	case exit == linkedExit:
+		return fmt.Errorf("%w · %s", errMultipleLinks, path)
+	case exit == partialExit:
+		return readGrantReport(report, s.process, path)
 	case exit == changedExit:
 		return errTargetChanged
 	case exit&0xffff0000 == windowsExit:
@@ -175,14 +195,32 @@ const (
 	GrantFolderCommand = "grant-folder-dac"
 	changedExit        = 0x20010000
 	windowsExit        = 0x20020000
+	partialExit        = 0x20030000
+	linkedExit         = 0x20040000
 )
 
 // Only tagged codes carry a Windows error. Process failures (e.g. a Go
 // panic) must never be mistaken for file-system diagnostics.
-func GrantExit(mode, path, expected, user string) int {
-	err := grantAccess(mode, path, expected, user)
+func GrantExit(args []string) int {
+	if len(args) != 4 && (len(args) != 5 || args[0] != "tree" || !validReportKey(args[4])) {
+		return windowsExit | int(windows.ERROR_INVALID_PARAMETER)
+	}
+	err := grantAccess(args[0], args[1], args[2], args[3])
 	if err == nil {
 		return 0
+	}
+	if failures, ok := errors.AsType[*grantFailures](err); ok {
+		if len(args) == 5 {
+			if e := sendGrantReport(args[4], failures.Error()); e != nil {
+				fmt.Fprintln(os.Stderr, "권한 변경 결과 전달 실패:", e)
+			}
+		}
+		fmt.Fprintln(os.Stderr, failures)
+		return partialExit
+	}
+	if errors.Is(err, errMultipleLinks) {
+		fmt.Fprintln(os.Stderr, err)
+		return linkedExit
 	}
 	if errors.Is(err, errTargetChanged) {
 		return changedExit
@@ -219,5 +257,12 @@ func grantAccess(mode, path, expected, user string) error {
 	if mode == "tree" {
 		flags = windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE
 	}
-	return addWriteDAC(target, sid, flags)
+	var failures grantFailures
+	if err := failures.addWriteDAC(target, sid, flags); err != nil {
+		return err
+	}
+	if failures.count != 0 {
+		return &failures
+	}
+	return nil
 }

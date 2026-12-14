@@ -30,8 +30,8 @@ jobs:
           # step cannot open the nested user namespace it needs.
           ls /etc/apparmor.d | grep -i bwrap || true
           for p in /etc/apparmor.d/*bwrap*; do [ -f "$p" ] && sudo apparmor_parser -R "$p" || true; done
-          curl -fLsS "https://github.com/almightie0214/sandbox-runtime/releases/download/v0.0.83-theora.3/almightie0214-sandbox-runtime-0.0.83-theora.3.tgz" -o "$RUNNER_TEMP/almightie0214-sandbox-runtime-0.0.83-theora.3.tgz"
-          npm install -g "$RUNNER_TEMP/almightie0214-sandbox-runtime-0.0.83-theora.3.tgz"
+          curl -fLsS "https://github.com/almightie0214/sandbox-runtime/releases/download/v0.0.83-theora.4/almightie0214-sandbox-runtime-0.0.83-theora.4.tgz" -o "$RUNNER_TEMP/almightie0214-sandbox-runtime-0.0.83-theora.4.tgz"
+          npm install -g "$RUNNER_TEMP/almightie0214-sandbox-runtime-0.0.83-theora.4.tgz"
       - run: go build ./...
       - run: go vet ./...
       - run: go run ./cmd/structurecheck -root .
@@ -64,8 +64,8 @@ jobs:
           go-version-file: go.mod
       - name: Install srt
         run: |
-          $archive = Join-Path $env:RUNNER_TEMP 'almightie0214-sandbox-runtime-0.0.83-theora.3.tgz'
-          Invoke-WebRequest -Uri 'https://github.com/almightie0214/sandbox-runtime/releases/download/v0.0.83-theora.3/almightie0214-sandbox-runtime-0.0.83-theora.3.tgz' -OutFile $archive
+          $archive = Join-Path $env:RUNNER_TEMP 'almightie0214-sandbox-runtime-0.0.83-theora.4.tgz'
+          Invoke-WebRequest -Uri 'https://github.com/almightie0214/sandbox-runtime/releases/download/v0.0.83-theora.4/almightie0214-sandbox-runtime-0.0.83-theora.4.tgz' -OutFile $archive
           npm.cmd install -g $archive
       - name: Set up the Windows sandbox
         run: |
