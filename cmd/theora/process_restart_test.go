@@ -4,14 +4,18 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -51,12 +55,14 @@ func TestSRTProcessConsoleCleanup(t *testing.T) {
 		t.Run("watcher cleans", func(t *testing.T) { processRestartSession(t, false) })
 		t.Run("both stopped, shell during cleanup", processShellDuringCleanup)
 	})
-	t.Run("ended console", func(t *testing.T) { t.Parallel(); processEndedSession(t, "quit") })
+	t.Run("ended console", func(t *testing.T) { t.Parallel(); processEndedSession(t, "quit", "") })
 	if runtime.GOOS == "linux" {
-		t.Run("SIGTERM", func(t *testing.T) { processEndedSession(t, "term") })
+		t.Run("SIGTERM", func(t *testing.T) { processEndedSession(t, "term", "") })
 	}
-	t.Run("window close", func(t *testing.T) { processEndedSession(t, "window") })
+	t.Run("window close", func(t *testing.T) { processEndedSession(t, "window", "") })
 	if runtime.GOOS == "windows" {
+		t.Run("window close during session release", func(t *testing.T) { processEndedSession(t, "window", "session") })
+		t.Run("window close during repository release", func(t *testing.T) { processEndedSession(t, "window", "repo") })
 		t.Run("locked file", func(t *testing.T) { t.Parallel(); processRestartSession(t, true) })
 	}
 }
@@ -520,7 +526,98 @@ func checkSessionCleanup(t *testing.T, home, repo, worker, box string) {
 	testdir.CheckGrants(t, []string{repo, home})
 }
 
-func processEndedSession(t *testing.T, how string) {
+// The console launches this stand-in in its usual job. Once signalled,
+// it must still be alive to forward the request to the installed helper.
+func runPermissionHelper() {
+	repo := os.Getenv("THEORA_TEST_REPO")
+	if os.Args[1] == "acl" && os.Args[2] == "forget" && (repo == "" || targetsRepo(repo, os.Args[3:])) {
+		resp, err := http.Get(os.Getenv("THEORA_TEST_RELEASE"))
+		if err != nil {
+			panic(err)
+		}
+		resp.Body.Close()
+	}
+	cmd := exec.Command(os.Getenv("THEORA_TEST_SRT_WIN"), os.Args[1:]...)
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+// Compare directory identities across drive, UNC and extended path spellings.
+func targetsRepo(repo string, args []string) bool {
+	want, err := os.Stat(repo)
+	if err != nil {
+		panic(err)
+	}
+	for _, arg := range args {
+		if filepath.IsAbs(arg) {
+			if info, err := os.Stat(filepath.Clean(arg)); err == nil && os.SameFile(want, info) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Let the real sandbox start before interposing on the console's direct
+// permission commands. Hold the selected forget until the console closes HTTP.
+func holdForget(t *testing.T, repo string) ([]string, func(*testConsole, string)) {
+	shim, err := exec.LookPath("theora-srt.cmd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := testdir.New(t)
+	arch := map[string]string{"amd64": "x64", "arm64": "arm64"}[runtime.GOARCH]
+	helper := filepath.Join("node_modules", "@almightie0214", "sandbox-runtime", "vendor", "srt-win", arch, "srt-win.exe")
+	entered, resume := make(chan error, 1), make(chan struct{})
+	release := sync.OnceFunc(func() { close(resume) })
+	var first sync.Once
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		first.Do(func() { entered <- nil })
+		<-resume
+	}))
+	t.Cleanup(server.Close)
+	env := []string{
+		"THEORA_TEST_REPO=" + repo,
+		"PATH=" + bin + ";" + os.Getenv("PATH"),
+		"THEORA_TEST_RELEASE=" + server.URL,
+		"THEORA_TEST_SRT_WIN=" + filepath.Join(filepath.Dir(shim), helper),
+	}
+	return env, func(c *testConsole, path string) {
+		t.Cleanup(release)
+		exe := filepath.Join(bin, helper)
+		if err := os.MkdirAll(filepath.Dir(exe), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := copyExecutable(os.Args[0], exe); err != nil {
+			t.Fatal(err)
+		}
+		testdir.Write(t, filepath.Join(bin, "theora-srt.cmd"), "@exit /b 1")
+		req, err := http.NewRequestWithContext(t.Context(), "PUT", c.base+path+"/mode", strings.NewReader(`{"mode":"full"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Origin", c.base)
+		req.Header.Set("Content-Type", "application/json")
+		go func() {
+			resp, err := c.client.Do(req)
+			if resp != nil {
+				resp.Body.Close()
+			}
+			first.Do(func() { entered <- fmt.Errorf("mode change ended before acl forget: %v", err) })
+			release()
+		}()
+		if startErr, _, idle := waitProcessEvent(c.process, entered); idle != nil {
+			t.Fatal(idle)
+		} else if startErr != nil {
+			t.Fatal(startErr)
+		}
+	}
+}
+
+func processEndedSession(t *testing.T, how, hold string) {
 	home, profile := testdir.Home(t)
 	repo := projectRepo(t)
 	testdir.SRT(t)
@@ -529,11 +626,22 @@ func processEndedSession(t *testing.T, how string) {
 	if how == "quit" && runtime.GOOS == "windows" {
 		lines = make(chan string, 32)
 	}
-	c, path, box, worker := processSessionFolders(t, home, profile, repo, lines)
+	var env []string
+	var duringRelease func(*testConsole, string)
+	switch hold {
+	case "session":
+		env, duringRelease = holdForget(t, "")
+	case "repo":
+		env, duringRelease = holdForget(t, repo)
+	}
+	c, path, box, worker := processSessionFolders(t, home, profile, repo, lines, env...)
 	testdir.CheckKeptRepo(t, repo)
 	if how == "quit" {
 		c.quit()
 	} else {
+		if duringRelease != nil {
+			duringRelease(c, path)
+		}
 		c.closeSignal(how == "term")
 	}
 	if lines != nil {
@@ -569,7 +677,7 @@ func processEndedSession(t *testing.T, how string) {
 	checkCleanupLog(t, restartLog)
 }
 
-func processSessionFolders(t *testing.T, home, profile, repo string, diagnostics chan<- string) (*testConsole, string, string, string) {
+func processSessionFolders(t *testing.T, home, profile, repo string, diagnostics chan<- string, env ...string) (*testConsole, string, string, string) {
 	t.Helper()
 	// The host worker publishes a link to long output. The sandbox shell reports
 	// its temporary folder. Neither path has to be inferred from the home layout.
@@ -582,7 +690,7 @@ func processSessionFolders(t *testing.T, home, profile, repo string, diagnostics
 	host, sandbox := testdir.Call("shell", "command", read), testdir.Call("shell", "command", boxed)
 	provider := make(chatProvider)
 	model := testdir.ModelServer(t, provider.chatServe)
-	c := launchConsole(t, home, profile, model, diagnostics)
+	c := launchConsole(t, home, profile, model, diagnostics, env...)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	events := c.events(ctx, "")

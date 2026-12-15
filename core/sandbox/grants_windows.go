@@ -116,7 +116,7 @@ func runSRTWin(ctx context.Context, stall time.Duration, exe string, args ...str
 	cmd := exec.Command(exe, args...)
 	var size atomic.Uint64
 	cmd.Stdout, cmd.Stderr = countedStream{&out, &size}, countedStream{&stderr, &size}
-	job, err := startJob(cmd, false)
+	job, err := startJob(cmd, true)
 	if err != nil {
 		return nil, "", err
 	}
