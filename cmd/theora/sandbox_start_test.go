@@ -12,13 +12,15 @@ import (
 )
 
 func TestSRTCancelSandboxStartup(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
 	for _, action := range []string{"switch", "stall"} {
 		t.Run(action, func(t *testing.T) {
-			connect := blockStartup(t)
+			t.Parallel()
+			env, connect := blockStartup(t)
 			home, profile := configuredHome(t)
 			provider := make(chatProvider)
-			api := startConsole(t, home, profile, testdir.ModelServer(t, provider.chatServe))
+			api := startConsole(t, home, profile, testdir.ModelServer(t, provider.chatServe), env)
 			c := &sandboxChat{testConsole: api, home: home, profile: profile, repo: projectRepo(t), mode: "auto", eventsCh: api.events(t.Context(), ""), provider: provider}
 			// The session, not the already running console, reads this limit.
 			testdir.WriteJSON(t, filepath.Join(home, "config", "theora.json"), map[string]any{
@@ -83,14 +85,16 @@ func startupWriter(t *testing.T, connect func() (*os.File, error), events <-chan
 }
 
 func TestSRTTaskStartupStall(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
 	j := consoleNewJob(t)
-	connect := blockStartup(t)
+	env, connect := blockStartup(t)
 	testdir.WriteJSON(t, filepath.Join(j.home, "config", "theora.json"), map[string]any{
 		"roles": allRoles(modelTarget("codex", "chat")), "no_progress_minutes": 0.025,
 	})
 	model := testdir.ModelServer(t, j.answer())
 	cmd := childCLI(t, j.home, j.profile, model, "run", j.id)
+	cmd.Env = append(cmd.Env, env)
 	result := make(chan string, 1)
 	go func() { out, _ := cmd.CombinedOutput(); result <- string(out) }()
 	writer := startupWriter(t, connect, nil)

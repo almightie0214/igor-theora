@@ -33,10 +33,10 @@ type networkAudit struct {
 	log          string
 }
 
-func networkJob(t *testing.T) (*consoleJob, *networkAudit) {
+func networkJob(t *testing.T) (*consoleJob, *networkAudit, []string) {
 	t.Helper()
 	n := &networkAudit{hits: map[string]int{}, judged: map[string]int{}}
-	testdir.Upstream(t, func(w http.ResponseWriter, r *http.Request) {
+	proxy := testdir.Upstream(t, func(w http.ResponseWriter, r *http.Request) {
 		n.mu.Lock()
 		n.hits[r.URL.Hostname()]++
 		n.mu.Unlock()
@@ -57,7 +57,7 @@ func networkJob(t *testing.T) (*consoleJob, *networkAudit) {
 	spec := filepath.Join(testdir.New(t), "task.json")
 	testdir.WriteJSON(t, spec, map[string]any{"repo": repo, "base": "main", "title": "Edition note", "outcome": networkOutcome,
 		"constraints": []string{networkConstraint}, "criteria": []map[string]string{{"text": "The note is ready", "verify": "review"}}})
-	return &consoleJob{t: t, home: home, profile: profile, repo: repo, id: addTaskCLI(t, home, profile, spec)}, n
+	return &consoleJob{t: t, home: home, profile: profile, repo: repo, id: addTaskCLI(t, home, profile, spec)}, n, proxy
 }
 func (n *networkAudit) scores(t *testing.T) testdir.Answer {
 	score := func(host string, needed, carries float64) testdir.Answer {

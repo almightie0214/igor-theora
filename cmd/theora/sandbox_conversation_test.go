@@ -18,9 +18,9 @@ type sandboxChat struct {
 	provider                  chatProvider
 }
 
-func sandboxConsole(t *testing.T) *sandboxChat {
+func sandboxConsole(t *testing.T, env ...string) *sandboxChat {
 	t.Helper()
-	return actionConsole(t, nil)
+	return actionConsole(t, nil, env...)
 }
 
 func (c *sandboxChat) sandboxOpen() {

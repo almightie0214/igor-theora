@@ -53,10 +53,14 @@ func TestSRTProcessConsoleCleanup(t *testing.T) {
 	t.Run("stop before first request", processStopPreparing)
 	t.Run("unavailable cleanup lock", processBlockedCleanup)
 	t.Run("previous session", func(t *testing.T) {
-		t.Run("watcher cleans", func(t *testing.T) { processRestartSession(t, false) })
+		t.Parallel()
+		t.Run("watcher cleans", func(t *testing.T) {
+			t.Parallel()
+			processRestartSession(t, false)
+		})
 		t.Run("both stopped, shell during cleanup", processShellDuringCleanup)
 	})
-	t.Run("ended console", func(t *testing.T) { t.Parallel(); processEndedSession(t, "quit", "") })
+	t.Run("ended console", func(t *testing.T) { processEndedSession(t, "quit", "") })
 	if runtime.GOOS == "linux" {
 		t.Run("SIGTERM", func(t *testing.T) { processEndedSession(t, "term", "") })
 	}
@@ -85,6 +89,7 @@ func watcherDiagnostic(t *testing.T, lines <-chan string, want string) {
 }
 
 func processWatcherLoss(t *testing.T) {
+	t.Parallel()
 	home, profile := testdir.Home(t)
 	old := startConsole(t, home, profile, "")
 	old.waitCleanup()
@@ -116,6 +121,7 @@ func processWatcherLoss(t *testing.T) {
 // Kill the console that wrote the conversation while its predecessor
 // was cleaning. A successful third startup must not mask a failed watcher.
 func processRestartAfterChat(t *testing.T) {
+	t.Parallel()
 	home, profile := configuredHome(t)
 	repo := projectRepo(t)
 	model := testdir.ModelServer(t, testdir.Turns(testdir.Text("Ready."), testdir.Text("Saved.")))
@@ -166,6 +172,7 @@ func checkCleanupLog(t *testing.T, lines <-chan string) {
 }
 
 func processCleanupOverlap(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
 	home, profile := configuredHome(t)
 	repo := projectRepo(t)
@@ -232,6 +239,7 @@ func processCleanupOverlap(t *testing.T) {
 }
 
 func processQueuedWatcher(t *testing.T) {
+	t.Parallel()
 	home, profile := testdir.Home(t)
 	first := startConsole(t, home, profile, "")
 	first.waitCleanup()
@@ -273,6 +281,7 @@ func checkSettingsDuringCleanup(t *testing.T, c *testConsole) {
 }
 
 func processStopPreparing(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
 	home, profile := configuredHome(t)
 	repo := projectRepo(t)
@@ -304,6 +313,7 @@ func processStopPreparing(t *testing.T) {
 }
 
 func processBlockedCleanup(t *testing.T) {
+	t.Parallel()
 	home, profile := configuredHome(t)
 	lock := filepath.Join(home, "data", "cleanup.lock")
 	if err := os.Mkdir(lock, 0700); err != nil {
@@ -383,6 +393,7 @@ func leaveInterruptedSession(t *testing.T, home, profile string) (string, []stri
 }
 
 func processShellDuringCleanup(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
 	home, profile := configuredHome(t)
 	oldRepo, roots, oldFiles := leaveInterruptedSession(t, home, profile)
@@ -631,6 +642,7 @@ func holdForget(t *testing.T, repo string) ([]string, func(*testConsole, string)
 }
 
 func processEndedSession(t *testing.T, how, hold string) {
+	t.Parallel()
 	home, profile := testdir.Home(t)
 	repo := projectRepo(t)
 	testdir.SRT(t)

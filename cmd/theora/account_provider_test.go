@@ -101,6 +101,7 @@ func TestSRTAccountProviderToolReply(t *testing.T) {
 		{"vertex", "service-account", "aiplatform.googleapis.com/v1/projects/library/locations/global/publishers/google/models/chat:streamGenerateContent"},
 	} {
 		t.Run(tc.provider+"/"+tc.auth, func(t *testing.T) {
+			t.Parallel()
 			home, profile := testdir.Home(t)
 			writeSettings(t, home, allRoles(modelTarget(tc.provider, "chat")))
 			if tc.auth == "ChatGPT" || tc.auth == "OAuth" {

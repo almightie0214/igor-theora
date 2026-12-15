@@ -13,7 +13,7 @@ import (
 )
 
 // The test job outside this one remains responsible for all descendants.
-func consoleJobObject(t *testing.T, flags uint32) windows.Handle {
+func consoleJobObject(t *testing.T, flags uint32) (windows.Handle, string) {
 	t.Helper()
 	name := "Local\\theora-console-test-" + rand.Text()
 	job, err := windows.CreateJobObject(nil, windows.StringToUTF16Ptr(name))
@@ -31,17 +31,17 @@ func consoleJobObject(t *testing.T, flags uint32) windows.Handle {
 	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits))); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("THEORA_TEST_CONSOLE_JOB", name)
-	return job
+	return job, "THEORA_TEST_CONSOLE_JOB=" + name
 }
 
 func TestConsoleWithoutChildren(t *testing.T) {
-	consoleJobObject(t, windows.JOB_OBJECT_LIMIT_ACTIVE_PROCESS)
+	t.Parallel()
+	_, env := consoleJobObject(t, windows.JOB_OBJECT_LIMIT_ACTIVE_PROCESS)
 	home, profile := testdir.Home(t)
 	left := filepath.Join(home, "mcp-test", "interrupted")
 	testdir.Write(t, left, "old")
 	lines := make(chan string, 16)
-	c := launchConsole(t, home, profile, testdir.ModelServer(t, testdir.Fixed(testdir.Text("OK"))), lines)
+	c := launchConsole(t, home, profile, testdir.ModelServer(t, testdir.Fixed(testdir.Text("OK"))), lines, env)
 	c.waitCleanup()
 	var status struct {
 		OK    bool
@@ -58,11 +58,12 @@ func TestConsoleWithoutChildren(t *testing.T) {
 }
 
 func TestSRTConsoleJobExit(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
-	job := consoleJobObject(t, windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK)
+	job, env := consoleJobObject(t, windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK)
 	home, profile := configuredHome(t)
 	repo := projectRepo(t)
-	c, _, box, worker := processSessionFolders(t, home, profile, repo, nil)
+	c, _, box, worker := processSessionFolders(t, home, profile, repo, nil, env)
 	testdir.CheckKeptRepo(t, repo)
 	c.terminate = func() error { return windows.TerminateJobObject(job, 1) }
 	c.stop()

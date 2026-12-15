@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os/exec"
 	"path/filepath"
@@ -14,7 +13,6 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/sandbox"
-	"golang.org/x/sys/windows"
 )
 
 // A process that cannot start srt-win (even if theora-srt.cmd is on PATH) cannot
@@ -24,45 +22,12 @@ var srtAvailability = sync.OnceValue(func() error {
 	return err
 })
 
-// SRT checks availability and serializes callers in this user's Windows session.
+// SRT checks whether this process can launch the sandbox.
 func SRT(t *testing.T) {
 	t.Helper()
 	if err := srtAvailability(); err != nil {
 		t.Fatalf("이 환경에서는 srt를 띄울 수 없다(srt 샌드박스 안 등): %v", err)
 	}
-	// A named kernel mutex disappears when the last process closes its handle.
-	user, err := windows.GetCurrentProcessToken().GetTokenUser()
-	if err != nil {
-		t.Fatal(err)
-	}
-	name, err := windows.UTF16PtrFromString(`Local\Theora-SRT-tests-` + user.User.Sid.String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	mutex, err := windows.CreateMutex(nil, false, name)
-	if err != nil && !errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := windows.CloseHandle(mutex); err != nil {
-			t.Error(err)
-		}
-	})
-	// Win32 mutex ownership follows the thread that waited on it.
-	runtime.LockOSThread()
-	t.Cleanup(runtime.UnlockOSThread)
-	state, err := windows.WaitForSingleObject(mutex, windows.INFINITE)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if state != windows.WAIT_OBJECT_0 && state != windows.WAIT_ABANDONED {
-		t.Fatalf("srt mutex: %d", state)
-	}
-	t.Cleanup(func() {
-		if err := windows.ReleaseMutex(mutex); err != nil {
-			t.Error(err)
-		}
-	})
 }
 
 // srtStatus reads the real sandbox status and includes its diagnostic on failure.

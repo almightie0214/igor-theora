@@ -24,6 +24,7 @@ import (
 // would, running the hooks that configuration names. A ref the project hides from fetches
 // stays.
 func TestSRTConversationRestoreTurn(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
 	outside := filepath.Join(testdir.New(t), "outside")
 	c, marker := hookedOtherOwnerConsole(t)
@@ -85,20 +86,19 @@ try {fs.writeFileSync(%s,'changed')} catch(e) { console.log('outside: '+e.code) 
 func hookedOtherOwnerConsole(t *testing.T) (*sandboxChat, string) {
 	t.Helper()
 	marker := filepath.Join(testdir.New(t), "ref-updates")
-	c := actionConsole(t, nil, func(repo string) {
-		config := trustedOnlyGlobally(t, repo, "Global Author <global@localhost>")
-		hooks := testdir.New(t)
-		hook := "#!/bin/sh\n[ \"$1\" = committed ] && echo \"$1\" >> '" + filepath.ToSlash(marker) + "'\nexit 0\n"
-		if err := os.WriteFile(filepath.Join(hooks, "reference-transaction"), []byte(hook), 0700); err != nil {
+	repo := projectRepo(t)
+	config, env := trustedOnlyGlobally(t, repo, "Global Author <global@localhost>")
+	hooks := testdir.New(t)
+	hook := "#!/bin/sh\n[ \"$1\" = committed ] && echo \"$1\" >> '" + filepath.ToSlash(marker) + "'\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(hooks, "reference-transaction"), []byte(hook), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"config", "--file", config, "core.hooksPath", filepath.ToSlash(hooks)}, {"config", "uploadpack.hideRefs", "refs/hidden"}} {
+		if _, err := testdir.Git(repo, args...); err != nil {
 			t.Fatal(err)
 		}
-		for _, args := range [][]string{{"config", "--file", config, "core.hooksPath", filepath.ToSlash(hooks)}, {"config", "uploadpack.hideRefs", "refs/hidden"}} {
-			if _, err := testdir.Git(repo, args...); err != nil {
-				t.Fatal(err)
-			}
-		}
-	})
-	return c, marker
+	}
+	return actionConsoleForRepo(t, repo, nil, env...), marker
 }
 
 func checkRefs(t *testing.T, repo, want string, refs ...string) {

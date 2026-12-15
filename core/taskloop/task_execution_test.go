@@ -118,6 +118,7 @@ func TestTaskPieceModelFailure(t *testing.T) {
 }
 
 func checkRegistryPieceFailure(t *testing.T) {
+	t.Parallel()
 	f := newTask(t)
 	// The planner uses a key, but this model is only available by subscription.
 	for _, suffix := range []string{"-2", "-3"} {

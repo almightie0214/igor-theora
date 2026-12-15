@@ -23,12 +23,13 @@ import (
 type taskProject struct {
 	t                         *testing.T
 	home, profile, repo, path string
+	env                       []string
 }
 
 func taskSetup(t *testing.T) taskProject {
 	t.Helper()
 	home, profile := configuredHome(t)
-	p := taskProject{t, home, profile, projectRepo(t), filepath.Join(testdir.New(t), "task.json")}
+	p := taskProject{t: t, home: home, profile: profile, repo: projectRepo(t), path: filepath.Join(testdir.New(t), "task.json")}
 	p.spec("The index is complete", "review")
 	return p
 }
@@ -47,11 +48,13 @@ func (p taskProject) spec(criterion, verify string, design ...string) {
 
 func (p taskProject) add() string {
 	p.t.Helper()
-	return addTaskCLI(p.t, p.home, p.profile, p.path)
+	return addTaskCLI(p.t, p.home, p.profile, p.path, p.env...)
 }
 
 func (p taskProject) command(args ...string) (string, error) {
-	b, err := childCLI(p.t, p.home, p.profile, "", args...).CombinedOutput()
+	cmd := childCLI(p.t, p.home, p.profile, "", args...)
+	cmd.Env = append(cmd.Env, p.env...)
+	b, err := cmd.CombinedOutput()
 	return string(b), err
 }
 
@@ -353,9 +356,8 @@ func TestTaskWithdrawInstruction(t *testing.T) {
 
 // trustedOnlyGlobally makes repo another owner's repository that only the user's
 // global Git configuration trusts, leaves the author to that configuration and
-// returns that configuration file. The caller must not be parallel: the variables
-// reach every command it starts.
-func trustedOnlyGlobally(t *testing.T, repo, ident string) string {
+// returns the configuration file and the environment for the child process.
+func trustedOnlyGlobally(t *testing.T, repo, ident string) (string, []string) {
 	t.Helper()
 	for _, key := range []string{"user.name", "user.email"} {
 		if _, err := testdir.Git(repo, "config", "--unset", key); err != nil {
@@ -365,18 +367,17 @@ func trustedOnlyGlobally(t *testing.T, repo, ident string) string {
 	name, email, _ := strings.Cut(strings.TrimSuffix(ident, ">"), " <")
 	config := filepath.Join(testdir.New(t), "gitconfig")
 	testdir.Write(t, config, fmt.Sprintf("[user]\n\tname = %s\n\temail = %s\n[safe]\n\tdirectory = %s\n", name, email, filepath.ToSlash(repo)))
-	t.Setenv("GIT_CONFIG_GLOBAL", config)
-	t.Setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
-	return config
+	return config, []string{"GIT_CONFIG_GLOBAL=" + config, "GIT_TEST_ASSUME_DIFFERENT_OWNER=1"}
 }
 
 // Behavior 102: all four roles receive the complete design saved at registration, and an unreadable design path prevents registration.
 // The landing commit of a project trusted only by the user's global Git configuration carries the author that configuration gives.
 func TestSRTTaskRegisteredDesign(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
 	p := taskSetup(t)
 	const ident = "Global Author <global@localhost>"
-	trustedOnlyGlobally(t, p.repo, ident)
+	_, p.env = trustedOnlyGlobally(t, p.repo, ident)
 	const design = "Index requirements\n\nEvery chapter appears.\nKeep the page numbers.\n"
 	const file = "index-design.md"
 	p.spec("The index is complete", "review", file)
@@ -403,7 +404,7 @@ func TestSRTTaskRegisteredDesign(t *testing.T) {
 	answers["author"] = checkDesign("implementer", answers["author"])
 	review := answers["review"]
 	answers["review"] = testdir.Steps(checkDesign("piece reviewer", review), checkDesign("final reviewer", review))
-	if err := runTaskCLI(t, p.home, p.profile, id, testdir.ByModel(answers)); err != nil {
+	if err := runTaskCLI(t, p.home, p.profile, id, testdir.ByModel(answers), p.env...); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := testdir.Git(p.repo, "log", "-1", "--format=%an <%ae>|%cn <%ce>", "main"); err != nil || got != ident+"|"+ident {
@@ -415,7 +416,7 @@ func TestSRTTaskRegisteredDesign(t *testing.T) {
 		}
 	}
 	// Behavior H6: every review session appears with its actual target in the Task detail.
-	c := startConsole(t, p.home, p.profile, "")
+	c := startConsole(t, p.home, p.profile, "", p.env...)
 	var detail struct {
 		Sessions []struct{ Role, Piece string }
 	}

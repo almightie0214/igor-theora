@@ -99,7 +99,10 @@ func (j *consoleJob) session(c *testConsole, role string) string {
 func TestConsoleTaskListStates(t *testing.T) {
 	t.Parallel()
 	for _, reason := range []string{"passed", "canceled"} {
-		t.Run(reason, func(t *testing.T) { checkConsoleTaskStates(t, reason) })
+		t.Run(reason, func(t *testing.T) {
+			t.Parallel()
+			checkConsoleTaskStates(t, reason)
+		})
 	}
 }
 
@@ -188,8 +191,9 @@ func waitTaskStatus(t *testing.T, ctx context.Context, events <-chan consoleEven
 
 // Behaviors 69 and F4: the piece transcript shows command outcomes including denied network connections.
 func TestSRTTaskNetwork(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
-	j, network := networkJob(t)
+	j, network, proxy := networkJob(t)
 	c := startConsole(t, j.home, j.profile, "")
 	const note = "Edition note\nPreserve the author's spelling."
 	slow := "sleep 30"
@@ -243,6 +247,7 @@ func TestSRTTaskNetwork(t *testing.T) {
 	answers["review"] = testdir.Check(testdir.NoFindings(), func(q codex.Request) { network.review(t, j, q) })
 	model := testdir.ModelServer(t, testdir.ByModel(answers))
 	run := childCLI(t, j.home, j.profile, model, "run", j.id)
+	run.Env = append(run.Env, proxy...)
 	var diagnostic strings.Builder
 	run.Stderr = &diagnostic
 	if err := run.Start(); err != nil {
@@ -256,7 +261,9 @@ func TestSRTTaskNetwork(t *testing.T) {
 	waitChildren()
 	c.call("POST", "/api/permissions", map[string]string{"action": "web", "effect": "deny", "target": "registry.npmjs.org"}, 200)
 	c.call("POST", "/api/permissions", map[string]string{"action": "web", "effect": "deny", "target": "unneeded.test"}, 200)
-	if out, err := childCLI(t, j.home, j.profile, model, "run", j.id).CombinedOutput(); err != nil {
+	run = childCLI(t, j.home, j.profile, model, "run", j.id)
+	run.Env = append(run.Env, proxy...)
+	if out, err := run.CombinedOutput(); err != nil {
 		t.Fatalf("run: %v\n%s", err, out)
 	}
 	network.check(t)

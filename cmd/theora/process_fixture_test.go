@@ -26,11 +26,6 @@ import (
 
 var fixtureDir string
 
-// packageEnv is the environment the package started with. Shared fixtures that a
-// test may first ask for use it, so a variable one test sets (t.Setenv) never
-// reaches them and, through their cached result, the other tests.
-var packageEnv []string
-
 // TestMain runs the copied binary as the model-injected CLI and owns the shared test installation.
 func TestMain(m *testing.M) {
 	switch strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") {
@@ -80,7 +75,6 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	packageEnv = os.Environ()
 	code := 1
 	if err = seedProject(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -105,7 +99,7 @@ func binaryPath(name string) string {
 // prepareBinaries builds the product commands and installs one model-injected CLI beside the worker.
 var prepareBinaries = sync.OnceValue(func() error {
 	cmd := exec.Command("go", "build", "-o", fixtureDir+string(os.PathSeparator), "./cmd/theora", "./cmd/theora-worker")
-	cmd.Dir, cmd.Env = filepath.Join("..", ".."), packageEnv
+	cmd.Dir = filepath.Join("..", "..")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("build: %w: %s", err, out)
 	}
@@ -134,20 +128,18 @@ func childCLI(t *testing.T, home, profile, modelURL string, args ...string) *exe
 	endWithTest(cmd)
 	// A missing working directory may be under a plain test folder.
 	// Never let Git discovery cross the test root into the source checkout.
-	if os.Getenv("GIT_CEILING_DIRECTORIES") == "" {
-		cmd.Env = append(os.Environ(), "GIT_CEILING_DIRECTORIES="+filepath.ToSlash(filepath.Dir(fixtureDir)))
-	} else {
-		cmd.Env = os.Environ()
-	}
+	cmd.Env = append(os.Environ(), "GIT_CEILING_DIRECTORIES="+filepath.ToSlash(filepath.Dir(fixtureDir)))
 	cmd.Env = append(cmd.Env, "THEORA_HOME="+home, "USERPROFILE="+profile, "HOME="+profile, "THEORA_TEST_CLI_MODEL="+modelURL)
 	return cmd
 }
 
 // runTaskCLI runs the command with an isolated model endpoint and real worker.
-func runTaskCLI(t *testing.T, home, profile, id string, answer testdir.Answer) error {
+func runTaskCLI(t *testing.T, home, profile, id string, answer testdir.Answer, env ...string) error {
 	t.Helper()
 	model := testdir.ModelServer(t, answer)
-	out, err := childCLI(t, home, profile, model, "run", id).CombinedOutput()
+	cmd := childCLI(t, home, profile, model, "run", id)
+	cmd.Env = append(cmd.Env, env...)
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("%w: %s", err, out)
 	}
@@ -155,9 +147,11 @@ func runTaskCLI(t *testing.T, home, profile, id string, answer testdir.Answer) e
 }
 
 // addTaskCLI registers a specification file and returns the task number printed to the terminal.
-func addTaskCLI(t *testing.T, home, profile, path string) string {
+func addTaskCLI(t *testing.T, home, profile, path string, env ...string) string {
 	t.Helper()
-	out, err := childCLI(t, home, profile, "", "task", "add", path).CombinedOutput()
+	cmd := childCLI(t, home, profile, "", "task", "add", path)
+	cmd.Env = append(cmd.Env, env...)
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("task add: %s: %v", out, err)
 	}
@@ -183,9 +177,9 @@ type testConsole struct {
 }
 
 // startConsole opens a real loopback console, authenticates with its printed URL, and reaps the process at cleanup.
-func startConsole(t *testing.T, home, profile, model string) *testConsole {
+func startConsole(t *testing.T, home, profile, model string, env ...string) *testConsole {
 	t.Helper()
-	return launchConsole(t, home, profile, model, nil)
+	return launchConsole(t, home, profile, model, nil, env...)
 }
 
 func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<- string, env ...string) *testConsole {

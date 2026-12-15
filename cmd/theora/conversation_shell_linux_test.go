@@ -44,12 +44,13 @@ func TestConversationShellLeavesChild(t *testing.T) {
 // runs. The turn drops the file backups it already saved, says once that it cannot be restored,
 // and offers no restore.
 func TestConversationWriteWithoutFileBackup(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Fatal("root can read a write-only file, so this test cannot make the previous contents unreadable; run it as another user")
 	}
 	home, profile := configuredHome(t)
 	base := testdir.New(t)
-	t.Setenv("GIT_CEILING_DIRECTORIES", base+string(os.PathListSeparator)+filepath.Dir(home))
+	ceiling := "GIT_CEILING_DIRECTORIES=" + base + string(os.PathListSeparator) + filepath.Dir(home)
 	repo := filepath.Join(base, "plain-folder")
 	kept, locked := filepath.Join(repo, "kept.txt"), filepath.Join(repo, "locked.txt")
 	testdir.Write(t, kept, "kept before")
@@ -58,7 +59,7 @@ func TestConversationWriteWithoutFileBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	provider := make(chatProvider)
-	console := startConsole(t, home, profile, testdir.ModelServer(t, testdir.ByModel(map[string]testdir.Answer{"chat": provider.chatServe})))
+	console := startConsole(t, home, profile, testdir.ModelServer(t, testdir.ByModel(map[string]testdir.Answer{"chat": provider.chatServe})), ceiling)
 	c := &sandboxChat{testConsole: console, home: home, profile: profile, repo: repo, mode: "full", eventsCh: console.events(t.Context(), ""), provider: provider}
 	c.sandboxOpen()
 	const word, lost = "Update both files", "이 턴은 되돌릴 수 없음 · 턴 백업 실패: "
@@ -108,6 +109,7 @@ func checkWritten(t *testing.T, locked string, want map[string]string) {
 // A failed revoke or removal leaves its record for the next launch, even
 // when other sessions are still using their own records.
 func TestSRTRetrySandboxCleanup(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
 	home, profile := configuredHome(t)
 	past := filepath.Join(home, "projects", "old", "conversations", "C-previous")

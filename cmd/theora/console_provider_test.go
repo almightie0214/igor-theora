@@ -55,6 +55,7 @@ func checkRejection(t *testing.T, j *consoleJob, c *testConsole, reason string) 
 // next account serves requests, and replacing the rejected key lets that account
 // complete a Task and removes its saved rejection.
 func TestSRTConsoleProviderNewCredential(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
 	j := consoleNewJob(t)
 	const reason = "expired credential"
@@ -105,6 +106,7 @@ func TestSRTConsoleProviderNewCredential(t *testing.T) {
 }
 
 func checkRegistryFallback(t *testing.T) {
+	t.Parallel()
 	j := consoleNewJob(t)
 	dir := filepath.Join(j.profile, ".theora", "secrets")
 	for _, suffix := range []string{"", "-2"} {
@@ -157,6 +159,7 @@ func checkRegistryFallback(t *testing.T) {
 }
 
 func checkUnlistedModel(t *testing.T) {
+	t.Parallel()
 	j := consoleNewJob(t)
 	testdir.WriteJSON(t, filepath.Join(j.profile, ".theora", "secrets", "codex-auth.json"), accountOAuth("codex"))
 	roles := allRoles(modelTarget("codex", "chat"))

@@ -28,9 +28,9 @@ type chatSession struct {
 	path   string
 }
 
-func chatConnect(t *testing.T, home, profile, repo string, answer testdir.Answer) *chatSession {
+func chatConnect(t *testing.T, home, profile, repo string, answer testdir.Answer, env ...string) *chatSession {
 	t.Helper()
-	c := startConsole(t, home, profile, testdir.ModelServer(t, answer))
+	c := startConsole(t, home, profile, testdir.ModelServer(t, answer), env...)
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 	s := &chatSession{testConsole: c, events: c.events(ctx, "")}
@@ -38,9 +38,9 @@ func chatConnect(t *testing.T, home, profile, repo string, answer testdir.Answer
 	return s
 }
 
-func chatOpen(t *testing.T, home, profile, repo string, answer testdir.Answer) *chatSession {
+func chatOpen(t *testing.T, home, profile, repo string, answer testdir.Answer, env ...string) *chatSession {
 	t.Helper()
-	s := chatConnect(t, home, profile, repo, answer)
+	s := chatConnect(t, home, profile, repo, answer, env...)
 	s.chatFinish("Hello")
 	return s
 }

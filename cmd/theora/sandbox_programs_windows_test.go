@@ -15,6 +15,7 @@ import (
 
 // Behavior F14: the sandbox can run a profile PATH executable, uv Python and log a different checkout.
 func TestSRTProfilePrograms(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
 	home, profile := configuredHome(t)
 	py := installFixturePython(t, profile)
@@ -31,14 +32,14 @@ func TestSRTProfilePrograms(t *testing.T) {
 		t.Fatal(err)
 	}
 	testdir.Write(t, filepath.Join(bin, "locate-fixture.exe"), string(data))
-	t.Setenv("PATH", strings.Join([]string{bin, filepath.Join(profile, ".theora"), os.Getenv("PATH")}, string(os.PathListSeparator)))
+	searchPath := "PATH=" + strings.Join([]string{bin, filepath.Join(profile, ".theora"), os.Getenv("PATH")}, string(os.PathListSeparator))
 	repo, other := projectRepo(t), projectRepo(t)
 	line := fmt.Sprintf(`locate-fixture.exe locate-fixture.exe && "%s" -S -c "print('python in fixture')" && git -C "%s" log -1 --format=%%s`, py, other)
 	provider := make(chatProvider)
 	model := testdir.ModelServer(t, provider.chatServe)
 	calls := []codex.Item{testdir.Call("shell", "command", line), testdir.Call("shell", "command", "echo second-result"),
 		testdir.Call("shell", "command", "echo background", "background", true), testdir.Call("shell_output", "id", 1)}
-	api := startConsole(t, home, profile, model)
+	api := startConsole(t, home, profile, model, searchPath)
 	c := &sandboxChat{testConsole: api, home: home, profile: profile, repo: repo, eventsCh: api.events(t.Context(), ""), provider: provider}
 	defer c.stop()
 	c.path = c.createConversationWithMode(repo, "Programs", "auto")

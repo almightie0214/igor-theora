@@ -14,13 +14,14 @@ import (
 )
 
 func TestSRTWritePermissionNotice(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
 	t.Run("conversation release", checkConversationRelease)
 	t.Run("task release", checkTaskRelease)
 	t.Run("runtime notices", checkRuntimeNotices)
 	base := testdir.New(t)
-	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.ToSlash(base))
-	c := actionConsole(t, testdir.Fixed(scoreReply("read_only", 0.01)))
+	ceiling := "GIT_CEILING_DIRECTORIES=" + filepath.ToSlash(base)
+	c := actionConsole(t, testdir.Fixed(scoreReply("read_only", 0.01)), ceiling)
 	repo := c.repo
 	driveDir := filepath.Join(base, "drive")
 	c.repo = filepath.Join(base, "no-change-permissions")
@@ -62,7 +63,7 @@ func TestSRTWritePermissionNotice(t *testing.T) {
 	c.call("PUT", c.path+"/mode", map[string]string{"mode": "full"}, 200)
 	testdir.CheckGrants(t, []string{c.repo, driveDir, repo})
 	c.stop()
-	restarted := startConsole(t, c.home, c.profile, "")
+	restarted := startConsole(t, c.home, c.profile, "", ceiling)
 	var health struct {
 		Error string `json:"cleanup_error"`
 	}
@@ -78,16 +79,27 @@ func TestSRTWritePermissionNotice(t *testing.T) {
 }
 
 func checkRuntimeNotices(t *testing.T) {
-	t.Run("older fork", func(t *testing.T) { checkRuntimeFailure(t, "0.0.83-theora.3", "", true) })
-	t.Run("unrelated failure on older fork", func(t *testing.T) { checkRuntimeFailure(t, "0.0.83-theora.3", "작업 폴더 접근 거부", false) })
-	t.Run("newer fork", func(t *testing.T) { checkRuntimeFailure(t, "0.0.83-theora.999", "", true) })
+	t.Parallel()
+	t.Run("older fork", func(t *testing.T) {
+		t.Parallel()
+		checkRuntimeFailure(t, "0.0.83-theora.3", "", true)
+	})
+	t.Run("unrelated failure on older fork", func(t *testing.T) {
+		t.Parallel()
+		checkRuntimeFailure(t, "0.0.83-theora.3", "작업 폴더 접근 거부", false)
+	})
+	t.Run("newer fork", func(t *testing.T) {
+		t.Parallel()
+		checkRuntimeFailure(t, "0.0.83-theora.999", "", true)
+	})
 	for _, tc := range []struct{ code, message string }{
 		{"reinstall_required", "The Windows sandbox was set up by a different release (setup version 3; this release needs 4). Re-run the install.\n  npx @almightie0214/sandbox-runtime windows-install"},
 		{"wfp_loopback_mismatch", "WFP filters do not match network.allowLocalBinding.\nSandbox cleanup also failed: access denied"},
 	} {
 		t.Run(tc.code, func(t *testing.T) {
-			fakeRuntime(t, "0.0.83-theora.8", fmt.Sprintf(`initialize(){throw Object.assign(new Error(%q), {code:%q})}`, tc.message, tc.code))
-			for _, msg := range runtimeStartFailure(t) {
+			t.Parallel()
+			path := fakeRuntime(t, "0.0.83-theora.8", fmt.Sprintf(`initialize(){throw Object.assign(new Error(%q), {code:%q})}`, tc.message, tc.code))
+			for _, msg := range runtimeStartFailure(t, path) {
 				if !strings.Contains(msg, tc.message) || !strings.Contains(msg, "theora-srt windows-install --allow-loopback --force") {
 					t.Fatal(msg)
 				}
@@ -95,11 +107,12 @@ func checkRuntimeNotices(t *testing.T) {
 		})
 	}
 	t.Run("startup and release", func(t *testing.T) {
+		t.Parallel()
 		const releaseProblem = `srt-win acl revoke failed: C:\project\notes: access denied`
-		fakeRuntime(t, "0.0.83-theora.8", fmt.Sprintf(`
+		path := fakeRuntime(t, "0.0.83-theora.8", fmt.Sprintf(`
 initialize(){throw new Error("작업 폴더 접근 거부")},
 reset(){throw Object.assign(new Error(%q), {code:'acl_release_failed'})}`, releaseProblem))
-		for _, msg := range runtimeStartFailure(t) {
+		for _, msg := range runtimeStartFailure(t, path) {
 			if !strings.Contains(msg, "작업 폴더 접근 거부") || !strings.Contains(msg, releaseProblem) || strings.Contains(msg, "    at ") {
 				t.Fatal(msg)
 			}
@@ -107,7 +120,7 @@ reset(){throw Object.assign(new Error(%q), {code:'acl_release_failed'})}`, relea
 	})
 }
 
-func fakeRuntime(t *testing.T, version, manager string) {
+func fakeRuntime(t *testing.T, version, manager string) string {
 	t.Helper()
 	bin := testdir.New(t)
 	pkg := filepath.Join(bin, "node_modules", "@almightie0214", "sandbox-runtime")
@@ -117,18 +130,18 @@ func fakeRuntime(t *testing.T, version, manager string) {
 export const SandboxRuntimeConfigSchema={parse:cfg=>cfg}
 export const SandboxManager={cleanupAfterCommand(){},reset(){},`+manager+`}
 `)
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return "PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH")
 }
 
 // The launcher must explain an old package's missing API without
 // recognizing the spelling of any JavaScript exception.
 func checkRuntimeFailure(t *testing.T, version, problem string, showVersions bool) {
-	fakeRuntime(t, version, fmt.Sprintf(`initialize(){if (%q) throw new Error(%q)},wrapWithSandboxArgv(){return {}}`, problem, problem))
+	path := fakeRuntime(t, version, fmt.Sprintf(`initialize(){if (%q) throw new Error(%q)},wrapWithSandboxArgv(){return {}}`, problem, problem))
 	supported, err := os.ReadFile("../../core/sandbox/srt-version.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, msg := range runtimeStartFailure(t) {
+	for _, msg := range runtimeStartFailure(t, path) {
 		if !strings.Contains(msg, problem) || strings.Contains(msg, "설치하세요") || strings.Contains(msg, "엔진 지원 판") != showVersions {
 			t.Fatal(msg)
 		}
@@ -138,9 +151,9 @@ func checkRuntimeFailure(t *testing.T, version, problem string, showVersions boo
 	}
 }
 
-func runtimeStartFailure(t *testing.T) []string {
+func runtimeStartFailure(t *testing.T, path string) []string {
 	t.Helper()
-	c := sandboxConsole(t)
+	c := sandboxConsole(t, path)
 	c.mode = "auto"
 	c.sandboxOpen()
 	c.sandboxSend("Start", testdir.CallReply("shell", "command", "echo forbidden"))
@@ -620,6 +633,7 @@ func prepareGrantDirectory(t *testing.T, path string) string {
 // A repository is kept by conversations, independently of which worker
 // last used it. Test every release point with no running worker.
 func TestSRTIdleRepositoryLifetime(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
 	c := sandboxConsole(t)
 	c.mode = "auto"

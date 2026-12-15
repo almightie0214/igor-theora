@@ -12,6 +12,7 @@ import (
 // Behavior 101: finishing a Task removes its workspace and write grants, and reports a failed grant cleanup separately from landing.
 func TestSRTProcessTaskCleanup(t *testing.T) {
 	t.Run("workspace and grants", func(t *testing.T) {
+		t.Parallel()
 		f := newTask(t)
 		testdir.SRT(t)
 		f.opts.StartWorker = nil

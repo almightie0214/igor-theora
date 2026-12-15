@@ -76,9 +76,16 @@ func pauseArchive(t *testing.T, c *testConsole, path, file string, want int, tex
 }
 
 func TestSRTTaskNoticeDuringArchive(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
-	t.Run("archive conflict", func(t *testing.T) { checkNoticeDuringArchive(t, false) })
-	t.Run("wake error after publication", func(t *testing.T) { checkNoticeDuringArchive(t, true) })
+	t.Run("archive conflict", func(t *testing.T) {
+		t.Parallel()
+		checkNoticeDuringArchive(t, false)
+	})
+	t.Run("wake error after publication", func(t *testing.T) {
+		t.Parallel()
+		checkNoticeDuringArchive(t, true)
+	})
 }
 
 func checkNoticeDuringArchive(t *testing.T, publish bool) {

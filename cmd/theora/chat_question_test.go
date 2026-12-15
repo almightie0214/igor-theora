@@ -152,6 +152,7 @@ func TestSRTChatImmediateWordsCloseCard(t *testing.T) {
 	testdir.SRT(t)
 	for _, tool := range []string{"ask_human", "shell", "search"} {
 		t.Run(tool, func(t *testing.T) {
+			t.Parallel()
 			repo := projectRepo(t)
 			provider := make(chatProvider)
 			s := chatControlled(t, repo, provider)

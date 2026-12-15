@@ -17,6 +17,7 @@ import (
 )
 
 func TestSRTConversationWriteScope(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
 	other, untouched := projectRepo(t), projectRepo(t)
 	c := actionConsole(t, testdir.Steps(
@@ -98,8 +99,8 @@ func plainFolderChat(t *testing.T) *sandboxChat {
 	t.Helper()
 	testdir.SRT(t)
 	base := testdir.New(t)
-	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.ToSlash(base))
-	c := actionConsole(t, testdir.Fixed(scoreReply("read_only", 0.99)))
+	ceiling := "GIT_CEILING_DIRECTORIES=" + filepath.ToSlash(base)
+	c := actionConsole(t, testdir.Fixed(scoreReply("read_only", 0.99)), ceiling)
 	c.repo = filepath.Join(base, "projects")
 	for _, name := range []string{"child", "second"} {
 		dir := filepath.Join(c.repo, name)
@@ -119,6 +120,7 @@ func plainFolderChat(t *testing.T) *sandboxChat {
 }
 
 func TestSRTCreateUnderPlainFolder(t *testing.T) {
+	t.Parallel()
 	c := plainFolderChat(t)
 	c.sandboxSend("Create", testdir.CallReply("shell", "command", "mkdir new && echo scope > new/a.txt"))
 	if got := c.sandboxResult("Create"); !strings.Contains(got, "exit_code=0") {
@@ -157,6 +159,7 @@ func TestSRTCreateUnderPlainFolder(t *testing.T) {
 // Adding write access to an existing repository must preserve the parent's
 // create-only access and leave its other existing children protected.
 func TestSRTWriteRepositoryUnderPlainFolder(t *testing.T) {
+	t.Parallel()
 	c := plainFolderChat(t)
 	child := filepath.Join(c.repo, "child")
 	c.sandboxSend("Create in parent", testdir.CallReply("shell", "command", "echo scope > parent.txt"))
@@ -207,21 +210,21 @@ func waitBoxes(t *testing.T, home string, want int) {
 // Without the runtime, conversations still work and startup still removes
 // abandoned Task workspaces. Only the test command's search path changes.
 func TestConversationWithoutSandboxRuntime(t *testing.T) {
-	c := actionConsole(t, nil, func(repo string) {
-		dirs := slices.DeleteFunc(filepath.SplitList(os.Getenv("PATH")), func(dir string) bool {
-			for _, name := range []string{"theora-srt", "theora-srt.cmd"} {
-				if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
-					return true
-				}
+	t.Parallel()
+	dirs := slices.DeleteFunc(filepath.SplitList(os.Getenv("PATH")), func(dir string) bool {
+		for _, name := range []string{"theora-srt", "theora-srt.cmd"} {
+			if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+				return true
 			}
-			return false
-		})
-		t.Setenv("PATH", strings.Join(dirs, string(os.PathListSeparator)))
+		}
+		return false
 	})
+	path := "PATH=" + strings.Join(dirs, string(os.PathListSeparator))
+	c := actionConsole(t, nil, path)
 	other, profile := testdir.Home(t)
 	stale := filepath.Join(other, "theora-work", "abandoned")
 	testdir.Write(t, filepath.Join(stale, "left"), "old")
-	next := startConsole(t, other, profile, "")
+	next := startConsole(t, other, profile, "", path)
 	next.waitCleanup()
 	if _, err := os.Stat(stale); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("missing runtime left an abandoned workspace", err)
@@ -266,9 +269,11 @@ func TestConversationWithoutSandboxRuntime(t *testing.T) {
 
 // Both an ordinary starting folder and a Git checkout can contain the console home.
 func TestSRTSandboxHomeProtection(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
 	for _, kind := range []string{"plain", "git"} {
 		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
 			repo := testdir.New(t)
 			if kind == "git" {
 				repo = projectRepo(t)
@@ -313,7 +318,7 @@ func TestSRTSandboxHomeProtection(t *testing.T) {
 	}
 }
 
-func homeConsole(t *testing.T, repo string) *sandboxChat {
+func homeConsole(t *testing.T, repo string, env ...string) *sandboxChat {
 	t.Helper()
 	home := filepath.Join(repo, ".theora")
 	if _, err := taskloop.PrepareHome(home); err != nil {
@@ -331,7 +336,7 @@ func homeConsole(t *testing.T, repo string) *sandboxChat {
 		}
 	})
 	server := testdir.ModelServer(t, testdir.ByModel(map[string]testdir.Answer{"chat": provider.chatServe, "judge": judge}))
-	api := startConsole(t, home, profile, server)
+	api := startConsole(t, home, profile, server, env...)
 	c := &sandboxChat{testConsole: api, home: home, profile: profile, repo: projectRepo(t), mode: "auto", eventsCh: api.events(t.Context(), ""), provider: provider}
 	return c
 }
@@ -356,14 +361,12 @@ func checkDeniedHomeWrite(t *testing.T, c *sandboxChat) {
 
 // Start again with the protected identity intact but the OS temp tree cleared.
 func TestSRTRecreateWorkerHomeParent(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
 	temp := testdir.New(t)
-	t.Setenv("TMPDIR", temp)
-	t.Setenv("TEMP", temp)
-	t.Setenv("TMP", temp)
 	repo := projectRepo(t)
 	for _, step := range []string{"initial", "after cleanup", "reuse"} {
-		c := homeConsole(t, repo)
+		c := homeConsole(t, repo, "TMPDIR="+temp, "TEMP="+temp, "TMP="+temp)
 		c.repo = repo
 		c.sandboxOpen()
 		if step == "after cleanup" {

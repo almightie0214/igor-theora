@@ -20,6 +20,7 @@ import (
 // configuration through commondir, while Git keeps working inside and outside it; nothing of that
 // protection stays in the repository once the sandbox closes.
 func TestSRTSandboxConversationShell(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
 	command := "printf '(%s)' \"$EXAMPLE\""
 	read := "cat "
