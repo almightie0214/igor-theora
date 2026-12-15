@@ -106,7 +106,6 @@ func TestSRTConsoleProviderNewCredential(t *testing.T) {
 }
 
 func checkRegistryFallback(t *testing.T) {
-	t.Parallel()
 	j := consoleNewJob(t)
 	dir := filepath.Join(j.profile, ".theora", "secrets")
 	for _, suffix := range []string{"", "-2"} {
@@ -159,7 +158,6 @@ func checkRegistryFallback(t *testing.T) {
 }
 
 func checkUnlistedModel(t *testing.T) {
-	t.Parallel()
 	j := consoleNewJob(t)
 	testdir.WriteJSON(t, filepath.Join(j.profile, ".theora", "secrets", "codex-auth.json"), accountOAuth("codex"))
 	roles := allRoles(modelTarget("codex", "chat"))
@@ -208,6 +206,8 @@ func checkUnlistedModel(t *testing.T) {
 // Task detail says why for each.
 func TestConsoleProviderSwitch(t *testing.T) {
 	t.Parallel()
+	// Both runs use the process-wide client version cache. Exercise the
+	// failed lookup before a successful lookup fills it.
 	t.Run("registry failure switches provider", checkRegistryFallback)
 	t.Run("unlisted model across roles", checkUnlistedModel)
 	j := consoleNewJob(t)
