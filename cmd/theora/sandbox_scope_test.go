@@ -219,12 +219,12 @@ func TestConversationWithoutSandboxRuntime(t *testing.T) {
 		}
 		return false
 	})
-	path := "PATH=" + strings.Join(dirs, string(os.PathListSeparator))
-	c := actionConsole(t, nil, path)
+	searchPath := "PATH=" + strings.Join(dirs, string(os.PathListSeparator))
+	c := actionConsole(t, nil, searchPath)
 	other, profile := testdir.Home(t)
 	stale := filepath.Join(other, "theora-work", "abandoned")
 	testdir.Write(t, filepath.Join(stale, "left"), "old")
-	next := startConsole(t, other, profile, "", path)
+	next := startConsole(t, other, profile, "", searchPath)
 	next.waitCleanup()
 	if _, err := os.Stat(stale); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("missing runtime left an abandoned workspace", err)
@@ -278,7 +278,7 @@ func TestSRTSandboxHomeProtection(t *testing.T) {
 			if kind == "git" {
 				repo = projectRepo(t)
 			}
-			c := homeConsole(t, repo)
+			c := homeConsole(t, repo, testdir.New(t))
 			home := c.home
 			c.sandboxOpen()
 			c.sandboxSend("First session", testdir.CallReply("shell", "command", "echo scope > note.txt"))
@@ -318,7 +318,7 @@ func TestSRTSandboxHomeProtection(t *testing.T) {
 	}
 }
 
-func homeConsole(t *testing.T, repo string, env ...string) *sandboxChat {
+func homeConsole(t *testing.T, repo, temp string) *sandboxChat {
 	t.Helper()
 	home := filepath.Join(repo, ".theora")
 	if _, err := taskloop.PrepareHome(home); err != nil {
@@ -336,7 +336,7 @@ func homeConsole(t *testing.T, repo string, env ...string) *sandboxChat {
 		}
 	})
 	server := testdir.ModelServer(t, testdir.ByModel(map[string]testdir.Answer{"chat": provider.chatServe, "judge": judge}))
-	api := startConsole(t, home, profile, server, env...)
+	api := startConsole(t, home, profile, server, "TMPDIR="+temp, "TEMP="+temp, "TMP="+temp)
 	c := &sandboxChat{testConsole: api, home: home, profile: profile, repo: projectRepo(t), mode: "auto", eventsCh: api.events(t.Context(), ""), provider: provider}
 	return c
 }
@@ -366,7 +366,7 @@ func TestSRTRecreateWorkerHomeParent(t *testing.T) {
 	temp := testdir.New(t)
 	repo := projectRepo(t)
 	for _, step := range []string{"initial", "after cleanup", "reuse"} {
-		c := homeConsole(t, repo, "TMPDIR="+temp, "TEMP="+temp, "TMP="+temp)
+		c := homeConsole(t, repo, temp)
 		c.repo = repo
 		c.sandboxOpen()
 		if step == "after cleanup" {

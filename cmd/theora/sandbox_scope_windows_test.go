@@ -98,8 +98,8 @@ func checkRuntimeNotices(t *testing.T) {
 	} {
 		t.Run(tc.code, func(t *testing.T) {
 			t.Parallel()
-			path := fakeRuntime(t, "0.0.83-theora.8", fmt.Sprintf(`initialize(){throw Object.assign(new Error(%q), {code:%q})}`, tc.message, tc.code))
-			for _, msg := range runtimeStartFailure(t, path) {
+			searchPath := fakeRuntime(t, "0.0.83-theora.8", fmt.Sprintf(`initialize(){throw Object.assign(new Error(%q), {code:%q})}`, tc.message, tc.code))
+			for _, msg := range runtimeStartFailure(t, searchPath) {
 				if !strings.Contains(msg, tc.message) || !strings.Contains(msg, "theora-srt windows-install --allow-loopback --force") {
 					t.Fatal(msg)
 				}
@@ -109,10 +109,10 @@ func checkRuntimeNotices(t *testing.T) {
 	t.Run("startup and release", func(t *testing.T) {
 		t.Parallel()
 		const releaseProblem = `srt-win acl revoke failed: C:\project\notes: access denied`
-		path := fakeRuntime(t, "0.0.83-theora.8", fmt.Sprintf(`
+		searchPath := fakeRuntime(t, "0.0.83-theora.8", fmt.Sprintf(`
 initialize(){throw new Error("작업 폴더 접근 거부")},
 reset(){throw Object.assign(new Error(%q), {code:'acl_release_failed'})}`, releaseProblem))
-		for _, msg := range runtimeStartFailure(t, path) {
+		for _, msg := range runtimeStartFailure(t, searchPath) {
 			if !strings.Contains(msg, "작업 폴더 접근 거부") || !strings.Contains(msg, releaseProblem) || strings.Contains(msg, "    at ") {
 				t.Fatal(msg)
 			}
@@ -136,12 +136,12 @@ export const SandboxManager={cleanupAfterCommand(){},reset(){},`+manager+`}
 // The launcher must explain an old package's missing API without
 // recognizing the spelling of any JavaScript exception.
 func checkRuntimeFailure(t *testing.T, version, problem string, showVersions bool) {
-	path := fakeRuntime(t, version, fmt.Sprintf(`initialize(){if (%q) throw new Error(%q)},wrapWithSandboxArgv(){return {}}`, problem, problem))
+	searchPath := fakeRuntime(t, version, fmt.Sprintf(`initialize(){if (%q) throw new Error(%q)},wrapWithSandboxArgv(){return {}}`, problem, problem))
 	supported, err := os.ReadFile("../../core/sandbox/srt-version.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, msg := range runtimeStartFailure(t, path) {
+	for _, msg := range runtimeStartFailure(t, searchPath) {
 		if !strings.Contains(msg, problem) || strings.Contains(msg, "설치하세요") || strings.Contains(msg, "엔진 지원 판") != showVersions {
 			t.Fatal(msg)
 		}
@@ -151,9 +151,9 @@ func checkRuntimeFailure(t *testing.T, version, problem string, showVersions boo
 	}
 }
 
-func runtimeStartFailure(t *testing.T, path string) []string {
+func runtimeStartFailure(t *testing.T, searchPath string) []string {
 	t.Helper()
-	c := sandboxConsole(t, path)
+	c := sandboxConsole(t, searchPath)
 	c.mode = "auto"
 	c.sandboxOpen()
 	c.sandboxSend("Start", testdir.CallReply("shell", "command", "echo forbidden"))

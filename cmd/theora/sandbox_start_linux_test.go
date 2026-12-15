@@ -59,12 +59,11 @@ func TestSRTTemporaryWorkerHome(t *testing.T) {
 			if kind == "git" {
 				temp = projectRepo(t)
 			}
-
 			repo := projectRepo(t)
 			if kind == "both" {
 				repo = temp
 			}
-			c := homeConsole(t, repo, "TMPDIR="+temp)
+			c := homeConsole(t, repo, temp)
 			c.repo = temp
 			c.sandboxOpen()
 			c.sandboxSend("Cover temp", testdir.CallReply("shell", "command", "echo scope > note.txt"))
@@ -119,9 +118,8 @@ func TestSRTReplacedWorkerHomeParent(t *testing.T) {
 	if err := os.MkdirAll(tmp, 0700); err != nil {
 		t.Fatal(err)
 	}
-
 	repo := projectRepo(t)
-	c := homeConsole(t, repo, "TMPDIR="+tmp)
+	c := homeConsole(t, repo, tmp)
 	c.repo = outer
 	c.sandboxOpen()
 	c.sandboxSend("Open outer repository", testdir.CallReply("shell", "command", "echo scope > note.txt"))
