@@ -5,12 +5,14 @@ import (
 	"testing"
 )
 
-// Windows srt serializes permission commands per user. On a 16-core host,
-// eight concurrent tests per binary finished faster than four or sixteen.
+// Windows srt queues permission commands per user across test binaries.
+// The default 16 passed, but at 32, srt-win status checks hit the fork's
+// 15 s timeout. Cap each binary at 8, faster here than 4 or 16.
 var srtSlots = make(chan struct{}, 8)
 
 // SRT checks availability and, on Windows, reserves a slot until test cleanup.
-// Call it once per sandbox test, after Parallel and before creating fixtures.
+// Call once after Parallel (if used) and before creating fixtures.
+// Subtests must not reserve another slot while their parent holds one.
 func SRT(t *testing.T) {
 	t.Helper()
 	if err := srtAvailability(); err != nil {

@@ -74,7 +74,7 @@ func checkLongStatus(t *testing.T, out, long string) {
 }
 
 // Behavior 53: a command continues while I/O advances and reports a stall when both output and I/O stop.
-// Run serially on Windows because the 1.5 s stall limit also applies to permission cleanup.
+// Run serially in this binary on Windows to keep permission cleanup within the 1.5 s stall limit.
 func TestSandboxCommandProgress(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Parallel()

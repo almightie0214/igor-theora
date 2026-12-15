@@ -99,8 +99,7 @@ func plainFolderChat(t *testing.T) *sandboxChat {
 	t.Helper()
 	testdir.SRT(t)
 	base := testdir.New(t)
-	ceiling := "GIT_CEILING_DIRECTORIES=" + filepath.ToSlash(base)
-	c := actionConsole(t, testdir.Fixed(scoreReply("read_only", 0.99)), ceiling)
+	c := actionConsole(t, testdir.Fixed(scoreReply("read_only", 0.99)))
 	c.repo = filepath.Join(base, "projects")
 	for _, name := range []string{"child", "second"} {
 		dir := filepath.Join(c.repo, name)

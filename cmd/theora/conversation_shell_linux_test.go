@@ -50,7 +50,6 @@ func TestConversationWriteWithoutFileBackup(t *testing.T) {
 	}
 	home, profile := configuredHome(t)
 	base := testdir.New(t)
-	ceiling := "GIT_CEILING_DIRECTORIES=" + base + string(os.PathListSeparator) + filepath.Dir(home)
 	repo := filepath.Join(base, "plain-folder")
 	kept, locked := filepath.Join(repo, "kept.txt"), filepath.Join(repo, "locked.txt")
 	testdir.Write(t, kept, "kept before")
@@ -59,7 +58,7 @@ func TestConversationWriteWithoutFileBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	provider := make(chatProvider)
-	console := startConsole(t, home, profile, testdir.ModelServer(t, testdir.ByModel(map[string]testdir.Answer{"chat": provider.chatServe})), ceiling)
+	console := startConsole(t, home, profile, testdir.ModelServer(t, testdir.ByModel(map[string]testdir.Answer{"chat": provider.chatServe})))
 	c := &sandboxChat{testConsole: console, home: home, profile: profile, repo: repo, mode: "full", eventsCh: console.events(t.Context(), ""), provider: provider}
 	c.sandboxOpen()
 	const word, lost = "Update both files", "이 턴은 되돌릴 수 없음 · 턴 백업 실패: "

@@ -12,7 +12,7 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-// Run serially on Windows because the 1.5 s stall limit also applies to permission cleanup.
+// Run serially in this binary on Windows to keep permission cleanup within the 1.5 s stall limit.
 func TestSRTCancelSandboxStartup(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Parallel()
@@ -52,28 +52,34 @@ func TestSRTCancelSandboxStartup(t *testing.T) {
 			if !strings.Contains(got, "error:") {
 				t.Fatal(got)
 			}
-			var notice string
 			for _, it := range c.view(c.path).Items {
-				if it.Kind != "notice" {
-					continue
-				}
-				t.Log(it.Text)
-				if strings.Contains(it.Text, "샌드박스를 띄우지 못함") {
-					notice = it.Text
+				if it.Kind == "notice" {
+					t.Log(it.Text)
 				}
 			}
 			waitBoxes(t, home, 0)
-			if action == "switch" && notice != "" {
-				t.Fatal(notice)
-			}
-			if action == "stall" {
-				// The launcher uses the registered project path, folded on Windows.
-				want := "theora-srt · 작업 폴더 " + fileio.NormalizedPath(c.repo) + " · 상태 "
-				if !strings.Contains(notice, want) || !strings.Contains(notice, "1.5s 동안 출력·입출력 진전 없음") {
-					t.Fatalf("expected stall for %q after input stopped, notice %q, result %s", want, notice, got)
-				}
-			}
+			checkStartupNotice(t, c, action, got)
 		})
+	}
+}
+
+func checkStartupNotice(t *testing.T, c *sandboxChat, action, got string) {
+	t.Helper()
+	var notice string
+	for _, it := range c.view(c.path).Items {
+		if it.Kind == "notice" && strings.Contains(it.Text, "샌드박스를 띄우지 못함") {
+			notice = it.Text
+		}
+	}
+	if action == "switch" && notice != "" {
+		t.Fatal(notice)
+	}
+	if action == "stall" {
+		// The launcher uses the registered project path, folded on Windows.
+		want := "theora-srt · 작업 폴더 " + fileio.NormalizedPath(c.repo) + " · 상태 "
+		if !strings.Contains(notice, want) || !strings.Contains(notice, "1.5s 동안 출력·입출력 진전 없음") {
+			t.Fatalf("expected stall for %q after input stopped, notice %q, result %s", want, notice, got)
+		}
 	}
 }
 
@@ -94,7 +100,7 @@ func startupWriter(t *testing.T, connect func() (*os.File, error), events <-chan
 	return writer
 }
 
-// Run serially on Windows because the 1.5 s stall limit also applies to permission cleanup.
+// Run serially in this binary on Windows to keep permission cleanup within the 1.5 s stall limit.
 func TestSRTTaskStartupStall(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Parallel()

@@ -25,8 +25,7 @@ func checkFolderPermissions(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	base := testdir.New(t)
-	ceiling := "GIT_CEILING_DIRECTORIES=" + filepath.ToSlash(base)
-	c := actionConsole(t, testdir.Fixed(scoreReply("read_only", 0.01)), ceiling)
+	c := actionConsole(t, testdir.Fixed(scoreReply("read_only", 0.01)))
 	repo := c.repo
 	driveDir := filepath.Join(base, "drive")
 	c.repo = filepath.Join(base, "no-change-permissions")
@@ -68,7 +67,7 @@ func checkFolderPermissions(t *testing.T) {
 	c.call("PUT", c.path+"/mode", map[string]string{"mode": "full"}, 200)
 	testdir.CheckGrants(t, []string{c.repo, driveDir, repo})
 	c.stop()
-	restarted := startConsole(t, c.home, c.profile, "", ceiling)
+	restarted := startConsole(t, c.home, c.profile, "")
 	var health struct {
 		Error string `json:"cleanup_error"`
 	}
