@@ -237,6 +237,8 @@ func (a *consoleAPI) startCleanup(ctx context.Context, stderr io.Writer) {
 	sweepSession(ctx, a.conversations, err)
 	if failure, _ := a.conversations.CleanupStatus(); failure != nil {
 		fmt.Fprintln(stderr, "지난 세션 정리 실패:", failure)
+	} else {
+		fmt.Fprintln(stderr, "지난 세션의 샌드박스 정리 끝")
 	}
 	a.settingsChanged()
 }

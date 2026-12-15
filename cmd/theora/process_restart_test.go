@@ -484,6 +484,10 @@ func processRestartSession(t *testing.T, locked bool) {
 	// testdir checks persistent grants after the consoles exit, before removing the project.
 	if locked {
 		checkLockedCleanup(t, restarted, lines, marker)
+		return
+	}
+	// The terminal's last startup line must not keep saying the sweep is running.
+	for !strings.Contains(receive(t, lines, nil, "cleanup finished line"), "지난 세션의 샌드박스 정리 끝") {
 	}
 }
 
