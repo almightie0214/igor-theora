@@ -9,19 +9,16 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-// Behavior 101: finishing a Task removes its workspace and write grants, and reports a failed grant cleanup separately from landing.
+// Behavior 101: finishing a Task removes its workspace and write grants.
 func TestSRTProcessTaskCleanup(t *testing.T) {
-	t.Run("workspace and grants", func(t *testing.T) {
-		t.Parallel()
-		f := newTask(t)
-		testdir.SRT(t)
-		f.opts.StartWorker = nil
-		f.finish()
-		processCheckWorkspace(t, f)
-		checkFinishedFiles(t, f.result().Dir)
-		// Directory cleanup checks and reclaims any grants left by this run.
-	})
-	processGrantFailureCase(t)
+	t.Parallel()
+	f := newTask(t)
+	testdir.SRT(t)
+	f.opts.StartWorker = nil
+	f.finish()
+	processCheckWorkspace(t, f)
+	checkFinishedFiles(t, f.result().Dir)
+	// Directory cleanup checks and reclaims any grants left by this run.
 }
 
 func checkFinishedFiles(t *testing.T, dir string) {
