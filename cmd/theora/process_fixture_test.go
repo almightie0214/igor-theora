@@ -282,14 +282,19 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 	}
 	resp.Body.Close()
 	// Registered last, so it runs while the console and the fixture provider still answer.
-	t.Cleanup(c.stopTasks)
+	t.Cleanup(func() { c.stopTasks(stopping) })
 	return c
 }
 
 // stopTasks stops the Tasks still running when the test ends. Their runs are detached, so
-// they would outlive the console and the fixture provider. A test that stopped its console
-// itself has no one to ask.
-func (c *testConsole) stopTasks() {
+// they would outlive the console and the fixture provider. Once stopped, the
+// console's address may already belong to another server.
+func (c *testConsole) stopTasks(stopping <-chan struct{}) {
+	select {
+	case <-stopping:
+		return
+	default:
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	request := func(method, path string) (*http.Response, error) {
