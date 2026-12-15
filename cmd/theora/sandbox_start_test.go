@@ -3,6 +3,7 @@ package main_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -11,10 +12,16 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-// Run serially because the 1.5 s stall limit also applies to permission cleanup.
+// Run serially on Windows because the 1.5 s stall limit also applies to permission cleanup.
 func TestSRTCancelSandboxStartup(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Parallel()
+	}
 	for _, action := range []string{"switch", "stall"} {
 		t.Run(action, func(t *testing.T) {
+			if runtime.GOOS != "windows" {
+				t.Parallel()
+			}
 			testdir.SRT(t)
 			env, connect := blockStartup(t)
 			home, profile := configuredHome(t)
@@ -87,8 +94,11 @@ func startupWriter(t *testing.T, connect func() (*os.File, error), events <-chan
 	return writer
 }
 
-// Run serially because the 1.5 s stall limit also applies to permission cleanup.
+// Run serially on Windows because the 1.5 s stall limit also applies to permission cleanup.
 func TestSRTTaskStartupStall(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Parallel()
+	}
 	testdir.SRT(t)
 	j := consoleNewJob(t)
 	env, connect := blockStartup(t)
