@@ -48,7 +48,7 @@ func taskStopApprovedRun(t *testing.T, c *testConsole, id string, events <-chan 
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusConflict {
-		t.Errorf("stop %s: %s", id, resp.Status)
+		t.Errorf("stop %s: %s", id, responseDetail(resp))
 	}
 }
 

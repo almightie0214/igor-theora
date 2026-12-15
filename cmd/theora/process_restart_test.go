@@ -627,10 +627,16 @@ func holdForget(t *testing.T, repo string) ([]string, func(*testConsole, string)
 		req.Header.Set("Content-Type", "application/json")
 		go func() {
 			resp, err := c.client.Do(req)
-			if resp != nil {
-				resp.Body.Close()
+			if err == nil {
+				defer resp.Body.Close()
 			}
-			first.Do(func() { entered <- fmt.Errorf("mode change ended before acl forget: %v", err) })
+			first.Do(func() {
+				if err == nil {
+					entered <- fmt.Errorf("mode change ended before acl forget: %s", responseDetail(resp))
+					return
+				}
+				entered <- fmt.Errorf("mode change ended before acl forget: %w", err)
+			})
 			release()
 		}()
 		if startErr, _, idle := waitProcessEvent(c.process, entered); idle != nil {

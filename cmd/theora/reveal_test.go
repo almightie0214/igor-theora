@@ -110,7 +110,7 @@ func checkRemoteReveal(t *testing.T, c *testConsole, path string) {
 		}
 		t.Cleanup(func() { resp.Body.Close() })
 		if resp.StatusCode != want {
-			t.Fatalf("remote %s %s: %s", method, url, resp.Status)
+			t.Fatalf("remote %s %s: %s", method, url, responseDetail(resp))
 		}
 		return resp
 	}

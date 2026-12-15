@@ -304,10 +304,15 @@ func (c *testConsole) stopTasks() {
 	if err != nil {
 		return
 	}
+	if resp.StatusCode != http.StatusOK {
+		c.t.Errorf("list Tasks to stop: %s", responseDetail(resp))
+		resp.Body.Close()
+		return
+	}
 	var tasks []store.TaskSummary
 	err = json.NewDecoder(resp.Body).Decode(&tasks)
 	resp.Body.Close()
-	if err != nil || resp.StatusCode != http.StatusOK {
+	if err != nil {
 		c.t.Errorf("list Tasks to stop: %s: %v", resp.Status, err)
 		return
 	}
@@ -320,11 +325,10 @@ func (c *testConsole) stopTasks() {
 			c.t.Errorf("stop %s: %v", task.ID, err)
 			continue
 		}
-		body, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
 		if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusConflict {
-			c.t.Errorf("stop %s: %s: %s", task.ID, resp.Status, body)
+			c.t.Errorf("stop %s: %s", task.ID, responseDetail(resp))
 		}
+		resp.Body.Close()
 	}
 }
 

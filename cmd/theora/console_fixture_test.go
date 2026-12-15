@@ -5,13 +5,25 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 )
+
+// responseDetail reads a bounded diagnostic before the caller closes the body.
+func responseDetail(resp *http.Response) string {
+	if resp.Body == nil {
+		return resp.Status
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if err != nil {
+		return fmt.Sprintf("%s: %s (reading response: %v)", resp.Status, data, err)
+	}
+	return fmt.Sprintf("%s: %s", resp.Status, data)
+}
 
 // call sends an authenticated console request and returns its response body.
 func (c *testConsole) call(method, path string, body any, want int) []byte {
@@ -33,12 +45,12 @@ func (c *testConsole) call(method, path string, body any, want int) []byte {
 		c.t.Fatal(err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != want {
+		c.t.Fatalf("%s %s: %s", method, path, responseDetail(resp))
+	}
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
 		c.t.Fatal(err)
-	}
-	if resp.StatusCode != want {
-		c.t.Fatalf("%s %s: %d: %.4096s", method, path, resp.StatusCode, data)
 	}
 	return data
 }
@@ -68,8 +80,8 @@ func (c *testConsole) events(ctx context.Context, lastID string) <-chan consoleE
 		c.t.Fatal(err)
 	}
 	if resp.StatusCode != 200 {
-		resp.Body.Close()
-		c.t.Fatal(resp.Status)
+		defer resp.Body.Close()
+		c.t.Fatalf("GET /api/events: %s", responseDetail(resp))
 	}
 	stream := make(chan consoleEvent)
 	go func() {
