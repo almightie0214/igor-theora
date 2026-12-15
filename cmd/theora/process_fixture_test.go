@@ -126,10 +126,7 @@ func childCLI(t *testing.T, home, profile, modelURL string, args ...string) *exe
 	}
 	cmd := exec.CommandContext(t.Context(), binaryPath(name), args...)
 	endWithTest(cmd)
-	// A missing working directory may be under a plain test folder.
-	// Never let Git discovery cross the test root into the source checkout.
-	cmd.Env = append(os.Environ(), "GIT_CEILING_DIRECTORIES="+filepath.ToSlash(filepath.Dir(fixtureDir)))
-	cmd.Env = append(cmd.Env, "THEORA_HOME="+home, "USERPROFILE="+profile, "HOME="+profile, "THEORA_TEST_CLI_MODEL="+modelURL)
+	cmd.Env = append(os.Environ(), "THEORA_HOME="+home, "USERPROFILE="+profile, "HOME="+profile, "THEORA_TEST_CLI_MODEL="+modelURL)
 	return cmd
 }
 
