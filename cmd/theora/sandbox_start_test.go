@@ -46,13 +46,17 @@ func TestSRTCancelSandboxStartup(t *testing.T) {
 			if !strings.Contains(got, "error:") {
 				t.Fatal(got)
 			}
-			waitBoxes(t, home, 0)
 			var notice string
 			for _, it := range c.view(c.path).Items {
-				if it.Kind == "notice" && strings.Contains(it.Text, "샌드박스를 띄우지 못함") {
+				if it.Kind != "notice" {
+					continue
+				}
+				t.Log(it.Text)
+				if strings.Contains(it.Text, "샌드박스를 띄우지 못함") {
 					notice = it.Text
 				}
 			}
+			waitBoxes(t, home, 0)
 			if action == "switch" && notice != "" {
 				t.Fatal(notice)
 			}
