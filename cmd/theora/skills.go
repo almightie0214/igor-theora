@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
@@ -43,9 +42,9 @@ func (a *consoleAPI) listSkills(*http.Request) (any, error) {
 }
 
 type installed struct {
-	Kind    string   `json:"kind"`
-	Name    string   `json:"name"`
-	Skipped []string `json:"skipped,omitempty"`
+	Kind    config.ItemKind `json:"kind"`
+	Name    string          `json:"name"`
+	Skipped []string        `json:"skipped,omitempty"`
 }
 
 // installSkill copies a skill or plugin from a folder on this computer or from a Git address into the home.
@@ -98,12 +97,13 @@ func (a *consoleAPI) installFrom(ctx context.Context, stage, source, sub string)
 	}
 	a.skillsMu.Lock()
 	defer a.skillsMu.Unlock()
-	parent := config.SkillsDir(a.home)
-	if kind == "plugin" {
-		parent = config.PluginsDir(a.home)
-	}
-	if err := taken(parent, name); err != nil {
+	parent := kind.Dir(a.home)
+	entries, err := config.ReadOptionalDir(parent)
+	if err != nil {
 		return installed{}, err
+	}
+	if existing := taken(entries, name); existing != "" {
+		return installed{}, &apiError{409, "이미 설치됨 · " + existing}
 	}
 	if err := os.MkdirAll(parent, 0700); err != nil {
 		return installed{}, err
@@ -111,7 +111,7 @@ func (a *consoleAPI) installFrom(ctx context.Context, stage, source, sub string)
 	if err := fileio.Rename(copied, filepath.Join(parent, name)); err != nil {
 		return installed{}, err
 	}
-	return installed{Kind: kind, Name: name, Skipped: skipped}, nil
+	return installed{Kind: kind, Name: name, Skipped: skipped}, clientError(config.SetTurnedOff(a.home, kind, name, false))
 }
 
 // resolveSource finds the folder to install: a local folder as it is, otherwise a shallow clone of the Git address.
@@ -171,7 +171,7 @@ func prefixed(profile string, names []string) []string {
 }
 
 // readSource tells a skill from a plugin and finds the name it installs under.
-func readSource(src, fallback string) (kind, name string, err error) {
+func readSource(src, fallback string) (kind config.ItemKind, name string, err error) {
 	if info, err := os.Stat(src); err != nil || !info.IsDir() {
 		return "", "", fmt.Errorf("폴더가 아님: %s", src)
 	}
@@ -180,7 +180,7 @@ func readSource(src, fallback string) (kind, name string, err error) {
 		if err != nil {
 			return "", "", err
 		}
-		return "skill", cmp.Or(s.Name, fallback), config.ValidItemName(cmp.Or(s.Name, fallback))
+		return config.SkillKind, cmp.Or(s.Name, fallback), config.ValidItemName(cmp.Or(s.Name, fallback))
 	}
 	if !config.IsPlugin(src) {
 		return "", "", errors.New("SKILL.md도 플러그인(plugin.json이나 skills/)도 없음")
@@ -189,21 +189,17 @@ func readSource(src, fallback string) (kind, name string, err error) {
 	if !p.Usable() {
 		return "", "", err
 	}
-	return "plugin", cmp.Or(p.Name, fallback), config.ValidItemName(cmp.Or(p.Name, fallback))
+	return config.PluginKind, cmp.Or(p.Name, fallback), config.ValidItemName(cmp.Or(p.Name, fallback))
 }
 
-// taken refuses a name that a folder already has, ignoring case because Windows does.
-func taken(parent, name string) error {
-	entries, err := os.ReadDir(parent)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
+// taken returns the conflicting name, ignoring case because Windows does.
+func taken(entries []os.DirEntry, name string) string {
 	for _, e := range entries {
 		if strings.EqualFold(e.Name(), name) {
-			return &apiError{409, "이미 설치됨 · " + e.Name()}
+			return e.Name()
 		}
 	}
-	return nil
+	return ""
 }
 
 // copyTree copies regular files and folders. Links are not followed and Git folders are left out;
@@ -247,66 +243,56 @@ func copyFile(src, dst string) error {
 	return errors.Join(err, out.Close())
 }
 
-func (a *consoleAPI) deleteSkill(r *http.Request) (any, error) {
-	return a.removeItem(config.SkillsDir(a.home), r.PathValue("name"), false)
-}
-
-func (a *consoleAPI) deletePlugin(r *http.Request) (any, error) {
-	return a.removeItem(config.PluginsDir(a.home), r.PathValue("name"), true)
-}
-
-func (a *consoleAPI) removeItem(parent, name string, plugin bool) (any, error) {
+// itemFolder validates the requested name and checks its folder under skillsMu.
+func (a *consoleAPI) itemFolder(kind config.ItemKind, name string) (string, error) {
 	if err := config.ValidItemName(name); err != nil {
-		return nil, &apiError{400, err.Error()}
+		return "", &apiError{400, err.Error()}
 	}
-	a.skillsMu.Lock()
-	defer a.skillsMu.Unlock()
-	dir := filepath.Join(parent, name)
+	dir := filepath.Join(kind.Dir(a.home), name)
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-		return nil, &apiError{404, "설치되지 않음 · " + name}
+		return "", &apiError{404, "설치되지 않음 · " + name}
 	}
-	if err := fileio.RemoveAll(dir); err != nil {
-		return nil, fmt.Errorf("지우지 못함 (%s): %w", dir, err)
-	}
-	var err error
-	if plugin {
-		err = a.switchOff(name, false)
-	}
-	a.settingsChanged()
-	return okResult(err)
+	return dir, nil
 }
 
-// switchPlugin turns an installed plugin on or off for conversations started afterwards.
-func (a *consoleAPI) switchPlugin(r *http.Request) (any, error) {
-	var body struct {
-		On bool `json:"on"`
+// deleteItem removes the folder before clearing its switch.
+func (a *consoleAPI) deleteItem(kind config.ItemKind) endpoint {
+	return func(r *http.Request) (any, error) {
+		name := r.PathValue("name")
+		a.skillsMu.Lock()
+		defer a.skillsMu.Unlock()
+		dir, err := a.itemFolder(kind, name)
+		if err != nil {
+			return nil, err
+		}
+		if err := fileio.RemoveAll(dir); err != nil {
+			return nil, fmt.Errorf("지우지 못함 (%s): %w", dir, err)
+		}
+		err = config.SetTurnedOff(a.home, kind, name, false)
+		a.settingsChanged()
+		return okResult(err)
 	}
-	if err := decode(r, &body, 1<<10); err != nil {
-		return nil, err
-	}
-	name := r.PathValue("name")
-	if err := config.ValidItemName(name); err != nil {
-		return nil, &apiError{400, err.Error()}
-	}
-	a.skillsMu.Lock()
-	defer a.skillsMu.Unlock()
-	if info, err := os.Stat(filepath.Join(config.PluginsDir(a.home), name)); err != nil || !info.IsDir() {
-		return nil, &apiError{404, "설치되지 않음 · " + name}
-	}
-	err := a.switchOff(name, !body.On)
-	a.settingsChanged()
-	return okResult(err)
 }
 
-// switchOff adds or removes the plugin in the list of plugins turned off. The caller holds skillsMu.
-func (a *consoleAPI) switchOff(name string, off bool) error {
-	list, err := config.PluginsOff(a.home)
-	if err != nil {
-		return err
+// toggleItem changes an installed item for conversations started afterwards.
+func (a *consoleAPI) toggleItem(kind config.ItemKind) endpoint {
+	return func(r *http.Request) (any, error) {
+		var body struct {
+			On bool `json:"on"`
+		}
+		if err := decode(r, &body, 1<<10); err != nil {
+			return nil, err
+		}
+		name := r.PathValue("name")
+		a.skillsMu.Lock()
+		defer a.skillsMu.Unlock()
+		if _, err := a.itemFolder(kind, name); err != nil {
+			return nil, err
+		}
+		if err := config.SetTurnedOff(a.home, kind, name, !body.On); err != nil {
+			return okResult(err)
+		}
+		a.settingsChanged()
+		return okResult(nil)
 	}
-	list = slices.DeleteFunc(list, func(n string) bool { return n == name })
-	if off {
-		list = append(list, name)
-	}
-	return config.SavePluginsOff(a.home, list)
 }

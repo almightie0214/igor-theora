@@ -1,6 +1,6 @@
 import { readPreference } from './layout'
 
-export const sections = {accounts:'계정', models:'모델', permissions:'권한', mcp:'MCP', skills:'스킬', usage:'사용량', general:'일반'} as const
+export const sections = {accounts:'계정', models:'모델', permissions:'권한', mcp:'MCP', skills:'스킬/플러그인', usage:'사용량', general:'일반'} as const
 export type Section = keyof typeof sections
 export const isSection = (s: string | null): s is Section => !!s && Object.hasOwn(sections,s)
 /** A conversation view the panel shows instead of a Task. */

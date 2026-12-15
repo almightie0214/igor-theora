@@ -20,21 +20,23 @@ import (
 type harness struct {
 	name            string
 	skills, plugins []string
+	// records reads the tool's plugin installation records and returns the installed plugin directories.
+	records func(string) ([]string, error)
 }
 
 var harnesses = []harness{
-	{name: "Claude Code", skills: []string{".claude/skills"}},
+	{name: "Claude Code", skills: []string{".claude/skills"}, records: claudePlugins},
 	{name: "Codex", skills: []string{".agents/skills", ".codex/skills"}},
 	{name: "Antigravity", skills: []string{".gemini/config/skills", ".gemini/skills", ".gemini/antigravity-cli/skills"}, plugins: []string{".gemini/config/plugins"}},
 }
 
 type externalItem struct {
-	Harness     string `json:"harness"`
-	Kind        string `json:"kind"`
-	Name        string `json:"name"`
-	Description string `json:"description,omitempty"`
-	Path        string `json:"path"`
-	// Problem is why the item cannot be copied, such as a name already installed.
+	Harness     string          `json:"harness"`
+	Kind        config.ItemKind `json:"kind"`
+	Name        string          `json:"name"`
+	Description string          `json:"description,omitempty"`
+	Path        string          `json:"path"`
+	// Problem is why the item cannot be copied.
 	Problem string `json:"problem,omitempty"`
 }
 
@@ -43,65 +45,70 @@ type externalItem struct {
 func (a *consoleAPI) externalSkills(*http.Request) (any, error) {
 	items := []externalItem{}
 	var problems []error
+	entries := map[config.ItemKind][]os.DirEntry{}
+	for _, kind := range []config.ItemKind{config.SkillKind, config.PluginKind} {
+		names, err := config.ReadOptionalDir(kind.Dir(a.home))
+		entries[kind] = names
+		problems = append(problems, err)
+	}
 	seen := map[string]bool{}
-	add := func(h, dir string) {
-		real, err := filepath.EvalSymlinks(dir)
-		if err != nil || seen[real] {
-			return
+	// Collect results from either a plugin record or a profile directory in discovery order.
+	add := func(h string, kind config.ItemKind, dirs []string, err error) {
+		problems = append(problems, err)
+		for _, dir := range dirs {
+			real, err := filepath.EvalSymlinks(dir)
+			if err != nil || seen[real] {
+				continue
+			}
+			seen[real] = true
+			item := externalItemAt(h, dir, kind)
+			if taken(entries[item.Kind], item.Name) == "" {
+				items = append(items, item)
+			}
 		}
-		seen[real] = true
-		items = append(items, a.externalItem(h, dir))
+	}
+	// Scan the tool's profile directories in their declared order.
+	scan := func(h string, kind config.ItemKind, roots []string) {
+		for _, root := range roots {
+			dirs, err := subfolders(filepath.Join(a.profile, filepath.FromSlash(root)))
+			add(h, kind, dirs, err)
+		}
 	}
 	for _, h := range harnesses {
-		for _, root := range h.skills {
-			dirs, err := subfolders(filepath.Join(a.profile, filepath.FromSlash(root)))
-			problems = append(problems, err)
-			for _, dir := range dirs {
-				add(h.name, dir)
-			}
+		if h.records != nil {
+			dirs, err := h.records(a.profile)
+			add(h.name, config.PluginKind, dirs, err)
 		}
-		for _, root := range h.plugins {
-			dirs, err := subfolders(filepath.Join(a.profile, filepath.FromSlash(root)))
-			problems = append(problems, err)
-			for _, dir := range dirs {
-				add(h.name, dir)
-			}
-		}
-	}
-	dirs, err := claudePlugins(a.profile)
-	for _, dir := range dirs {
-		add("Claude Code", dir)
+		scan(h.name, config.SkillKind, h.skills)
+		scan(h.name, config.PluginKind, h.plugins)
 	}
 	list := map[string]any{"items": items}
-	if err := errors.Join(append(problems, err)...); err != nil {
+	if err := errors.Join(problems...); err != nil {
 		list["error"] = err.Error()
 	}
 	return list, nil
 }
 
-func (a *consoleAPI) externalItem(h, dir string) externalItem {
-	item := externalItem{Harness: h, Path: dir, Kind: "skill", Name: filepath.Base(dir)}
+// externalItemAt describes the source independently of installed items.
+func externalItemAt(h, dir string, kind config.ItemKind) externalItem {
+	item := externalItem{Harness: h, Path: dir, Kind: kind, Name: filepath.Base(dir)}
 	if _, err := os.Stat(filepath.Join(dir, "SKILL.md")); err == nil {
+		item.Kind = config.SkillKind
 		s, err := config.ReadSkill(dir)
 		item.Name, item.Description = cmp.Or(s.Name, item.Name), s.Description
 		item.Problem = errorText(err)
 	} else {
 		p, err := config.ReadPlugin(dir)
-		item.Kind, item.Name, item.Description = "plugin", cmp.Or(p.Name, item.Name), p.Description
+		if config.IsPlugin(dir) {
+			item.Kind = config.PluginKind
+		}
+		item.Name, item.Description = cmp.Or(p.Name, item.Name), p.Description
 		if !p.Usable() {
 			item.Problem = errorText(err)
 		}
 	}
-	parent := config.SkillsDir(a.home)
-	if item.Kind == "plugin" {
-		parent = config.PluginsDir(a.home)
-	}
 	if item.Problem == "" {
-		if err := config.ValidItemName(item.Name); err != nil {
-			item.Problem = err.Error()
-		} else if err := taken(parent, item.Name); err != nil {
-			item.Problem = "이미 설치됨"
-		}
+		item.Problem = errorText(config.ValidItemName(item.Name))
 	}
 	return item
 }
@@ -116,10 +123,7 @@ func errorText(err error) string {
 // subfolders lists the folders, or links to folders, directly in dir. Dot folders hold a tool's own
 // built-in items, such as Codex's .system.
 func subfolders(dir string) ([]string, error) {
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
+	entries, err := config.ReadOptionalDir(dir)
 	var dirs []string
 	for _, e := range entries {
 		path := filepath.Join(dir, e.Name())

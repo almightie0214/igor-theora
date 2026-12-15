@@ -25,6 +25,7 @@ type Skill struct {
 // InstalledSkill is a folder under the home's skills; Err says why it cannot be used.
 type InstalledSkill struct {
 	Skill
+	On  bool   `json:"on"` // On makes the skill available to new conversations.
 	Err string `json:"error,omitempty"`
 }
 
@@ -44,11 +45,18 @@ type Plugin struct {
 	Err    string   `json:"error,omitempty"`
 }
 
-func SkillsDir(home string) string  { return filepath.Join(home, "skills") }
-func PluginsDir(home string) string { return filepath.Join(home, "plugins") }
+// ItemKind identifies the installation directory and the corresponding off list.
+type ItemKind string
 
-// PluginsFile lists the plugins the person turned off; every other installed plugin is on.
-func PluginsFile(home string) string { return filepath.Join(home, "config", "plugins.json") }
+const (
+	SkillKind  ItemKind = "skill"
+	PluginKind ItemKind = "plugin"
+)
+
+// Dir returns the home directory for installations of this kind.
+func (kind ItemKind) Dir(home string) string {
+	return filepath.Join(home, string(kind)+"s")
+}
 
 var itemName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
@@ -63,19 +71,19 @@ func ValidItemName(name string) error {
 // LoadSkills reads the installed skills and plugins. A broken entry carries its problem
 // and the rest stay usable; err is only for a list that cannot be read at all.
 func LoadSkills(home string) ([]InstalledSkill, []Plugin, error) {
-	off, err := PluginsOff(home)
+	off, err := readTurnedOff(home)
 	var skills []InstalledSkill
-	names, listErr := folders(SkillsDir(home))
+	names, listErr := folders(SkillKind.Dir(home))
 	for _, name := range names {
-		s, err := ReadSkill(filepath.Join(SkillsDir(home), name))
+		s, err := ReadSkill(filepath.Join(SkillKind.Dir(home), name))
 		s.Name = name
-		skills = append(skills, InstalledSkill{Skill: s, Err: errorText(err)})
+		skills = append(skills, InstalledSkill{Skill: s, On: offIndex(off.Skills, name) < 0, Err: errorText(err)})
 	}
 	var plugins []Plugin
-	names, pluginErr := folders(PluginsDir(home))
+	names, pluginErr := folders(PluginKind.Dir(home))
 	for _, name := range names {
-		p, err := ReadPlugin(filepath.Join(PluginsDir(home), name))
-		p.Name, p.On, p.Err = name, !slices.Contains(off, name), errorText(err)
+		p, err := ReadPlugin(filepath.Join(PluginKind.Dir(home), name))
+		p.Name, p.On, p.Err = name, offIndex(off.Plugins, name) < 0, errorText(err)
 		plugins = append(plugins, p)
 	}
 	return skills, plugins, errors.Join(err, listErr, pluginErr)
@@ -88,11 +96,17 @@ func errorText(err error) string {
 	return err.Error()
 }
 
-func folders(dir string) ([]string, error) {
+// ReadOptionalDir lists skills or plugins, treating a missing directory as empty.
+func ReadOptionalDir(dir string) ([]os.DirEntry, error) {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
+	return entries, err
+}
+
+func folders(dir string) ([]string, error) {
+	entries, err := ReadOptionalDir(dir)
 	var names []string
 	for _, e := range entries {
 		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
@@ -102,26 +116,56 @@ func folders(dir string) ([]string, error) {
 	return names, err
 }
 
-// PluginsOff reads the names of the plugins turned off.
-func PluginsOff(home string) ([]string, error) {
-	var file struct {
-		Off []string `json:"off"`
-	}
-	_, err := fileio.ReadJSON(PluginsFile(home), &file, true)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	return file.Off, err
+// turnedOff keeps independent switches for skills and plugins with the same name.
+type turnedOff struct {
+	Skills  []string `json:"skills"`  // Disabled standalone skills.
+	Plugins []string `json:"plugins"` // Disabled plugins, including their bundled skills.
 }
 
-// SavePluginsOff writes the plugins turned off; with none left it removes the file.
-func SavePluginsOff(home string, off []string) error {
-	path := PluginsFile(home)
-	if len(off) == 0 {
+// turnedOffFile lists exceptions to the default of installing items switched on.
+func turnedOffFile(home string) string { return filepath.Join(home, "config", "turned-off.json") }
+
+// readTurnedOff reads both lists, treating a missing file as two empty lists.
+func readTurnedOff(home string) (turnedOff, error) {
+	off := turnedOff{Skills: []string{}, Plugins: []string{}}
+	_, err := fileio.ReadJSON(turnedOffFile(home), &off, true)
+	if errors.Is(err, os.ErrNotExist) {
+		err = nil
+	}
+	return off, err
+}
+
+// offIndex matches the case-insensitive installation name.
+func offIndex(names []string, name string) int {
+	return slices.IndexFunc(names, func(n string) bool { return strings.EqualFold(n, name) })
+}
+
+// SetTurnedOff changes one switch under the caller's installation lock.
+// When both lists become empty it removes the file.
+func SetTurnedOff(home string, kind ItemKind, name string, off bool) error {
+	lists, err := readTurnedOff(home)
+	if err != nil {
+		return err
+	}
+	names := &lists.Skills
+	if kind == PluginKind {
+		names = &lists.Plugins
+	}
+	i := offIndex(*names, name)
+	if (i >= 0) == off {
+		return nil
+	}
+	if off {
+		*names = append(*names, name)
+		slices.Sort(*names)
+	} else {
+		*names = slices.Delete(*names, i, i+1)
+	}
+	path := turnedOffFile(home)
+	if len(lists.Skills)+len(lists.Plugins) == 0 {
 		return fileio.RemoveAll(path)
 	}
-	slices.Sort(off)
-	data, err := json.MarshalIndent(map[string][]string{"off": slices.Compact(off)}, "", "  ")
+	data, err := json.MarshalIndent(lists, "", "  ")
 	if err != nil {
 		return err
 	}

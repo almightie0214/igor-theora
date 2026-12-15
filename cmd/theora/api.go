@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -137,9 +138,10 @@ func (a *consoleAPI) routes() http.Handler {
 		"GET /api/skills":                a.listSkills,
 		"POST /api/skills":               a.whenReady(a.installSkill),
 		"GET /api/skills/external":       a.externalSkills,
-		"DELETE /api/skills/{name}":      a.deleteSkill,
-		"PUT /api/plugins/{name}":        a.switchPlugin,
-		"DELETE /api/plugins/{name}":     a.deletePlugin,
+		"DELETE /api/skills/{name}":      a.deleteItem(config.SkillKind),
+		"PUT /api/skills/{name}":         a.toggleItem(config.SkillKind),
+		"PUT /api/plugins/{name}":        a.toggleItem(config.PluginKind),
+		"DELETE /api/plugins/{name}":     a.deleteItem(config.PluginKind),
 	}
 	for path, fn := range routes {
 		mux.HandleFunc(path, jsonHandler(fn))

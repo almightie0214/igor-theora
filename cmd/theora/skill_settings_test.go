@@ -17,6 +17,7 @@ import (
 type skillList struct {
 	Skills []struct {
 		Name, Description, Path, Error string
+		On                             bool // Switch state reported for a standalone skill.
 	}
 	Plugins []struct {
 		Name, Description, Error string
@@ -37,7 +38,7 @@ func (c *testConsole) skillList() skillList {
 func (l skillList) summary() string {
 	var rows []string
 	for _, s := range l.Skills {
-		rows = append(rows, strings.TrimSpace(s.Name+" "+s.Error))
+		rows = append(rows, strings.TrimSpace(fmt.Sprintf("%s on=%v %s", s.Name, s.On, s.Error)))
 	}
 	for _, p := range l.Plugins {
 		var skills []string
@@ -91,6 +92,7 @@ func makeSkillSources(t *testing.T, profile string) skillSources {
 	cached := filepath.Join(profile, ".claude", "plugins", "cache", "market", "cc-kit", "1.0.0")
 	testdir.Write(t, filepath.Join(cached, ".claude-plugin", "plugin.json"), `{"name":"cc-kit"}`)
 	writeSkill(t, filepath.Join(cached, "skills", "lint"), "description: Lint code.", "")
+	writeSkill(t, filepath.Join(profile, ".gemini", "config", "plugins", "CC-KIT", "skills", "other"), "description: Other.", "")
 	testdir.WriteJSON(t, filepath.Join(profile, ".claude", "plugins", "installed_plugins.json"),
 		map[string]any{"version": 2, "plugins": map[string]any{"cc-kit@market": []any{map[string]any{"scope": "user", "installPath": cached}}}})
 	return s
@@ -113,11 +115,17 @@ func pluginRulesOnce(t *testing.T, home string) func(codex.Request) {
 	}
 }
 
-// skillModel expects the installed skills in the first input, reads the pdf skill, then answers two turns.
+// skillModel checks that "Check skills" includes notes and omits the disabled pdf skill.
+// Once pdf is enabled again, the model reads it in a new conversation and answers two turns.
 func skillModel(t *testing.T, home string) string {
 	skillPath := filepath.Join(home, "skills", "pdf", "SKILL.md")
 	once := pluginRulesOnce(t, home)
 	return testdir.ModelServer(t, testdir.Steps(
+		testdir.Check(testdir.Text("Ready."), func(q codex.Request) {
+			if testdir.ContainsText(q, "- pdf:") || !testdir.ContainsText(q, "- notes: Keep meeting notes.") {
+				t.Error("new conversation should include notes and omit disabled pdf")
+			}
+		}),
 		testdir.Check(testdir.CallReply("read", "path", skillPath), func(q codex.Request) {
 			for _, want := range []string{"- pdf: Fill and merge PDF forms. (" + skillPath + ")", "- notes: Keep meeting notes.", "- claude-notes: Claude Code notes.", "- cc-kit:lint: Lint code.",
 				"## guard 규칙 AGENTS.md\n---\ntrigger: always_on\n---\nNever force-push.", "## guard 규칙 tests.md\n---\ntrigger: always_on\n---\nRun the tests.", "## guard 시작 훅\nGuard on\n", "## guard 시작 훅\nGuard root " + filepath.Join(home, "plugins", "guard") + "\n"} {
@@ -179,7 +187,7 @@ func (c *testConsole) installSources(s skillSources, profile string) {
 
 type externalItem struct{ Harness, Kind, Name, Path, Problem string }
 
-// importExternal copies every item the other tools offer and checks they are then offered as installed.
+// importExternal checks that only installed names disappear across tools.
 func (c *testConsole) importExternal() {
 	c.t.Helper()
 	var external struct {
@@ -190,18 +198,20 @@ func (c *testConsole) importExternal() {
 	var found []string
 	for _, i := range external.Items {
 		found = append(found, strings.TrimSpace(i.Harness+"/"+i.Kind+"/"+i.Name+" "+i.Problem))
-		if i.Problem == "" {
-			c.call("POST", "/api/skills", map[string]string{"source": i.Path}, 200)
-		}
 	}
-	slices.Sort(found)
-	if fmt.Sprint(found) != "[Claude Code/plugin/cc-kit Claude Code/skill/claude-notes Codex/skill/codex-one]" || external.Error != "" {
+	if fmt.Sprint(found) != "[Claude Code/plugin/cc-kit Claude Code/skill/claude-notes Codex/skill/codex-one Antigravity/plugin/CC-KIT]" || external.Error != "" {
 		c.t.Fatalf("external items: %v %q", found, external.Error)
 	}
-	c.get("/api/skills/external", &external)
-	if slices.ContainsFunc(external.Items, func(i externalItem) bool { return i.Problem != "이미 설치됨" }) {
-		c.t.Fatalf("imported items still offered: %+v", external.Items)
+	// Import both Claude Code items and leave the Codex skill available.
+	for _, i := range external.Items[:2] {
+		c.call("POST", "/api/skills", map[string]string{"source": i.Path}, 200)
 	}
+	codexSkill := external.Items[2]
+	c.get("/api/skills/external", &external)
+	if !slices.Equal(external.Items, []externalItem{codexSkill}) || external.Error != "" {
+		c.t.Fatalf("after Claude Code import: %+v", external)
+	}
+	c.call("POST", "/api/skills", map[string]string{"source": codexSkill.Path}, 200)
 }
 
 func checkStartHookFailures(t *testing.T, repo string, items []conversation.Item) {
@@ -225,9 +235,9 @@ func checkStartHookFailures(t *testing.T, repo string, items []conversation.Item
 	}
 }
 
-// Behavior: the skill settings install skills and plugins from a folder, a Git address and the other
-// agent tools on this computer, turn plugins on and off and remove them; a new conversation lists
-// the installed skills and the assistant reads one from the path it was given.
+// Behavior: people install skills and plugins from folders, Git addresses and other agent tools,
+// turn them on or off and remove them. A new conversation lists only enabled skills, and the
+// assistant reads one from the path it was given.
 func TestSRTConsoleSkillSettings(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
@@ -239,12 +249,11 @@ func TestSRTConsoleSkillSettings(t *testing.T) {
 	c.importExternal()
 	// The copies are Theora's own: the other tool's change does not reach them.
 	writeSkill(t, filepath.Join(profile, ".claude", "skills", "claude-notes"), "description: Changed.", "")
-	c.call("DELETE", "/api/skills/codex-one", nil, 200)
-	c.call("DELETE", "/api/skills/codex-one", nil, 404)
-	if _, err := os.Stat(filepath.Join(profile, ".agents", "skills", "codex-one", "SKILL.md")); err != nil {
-		t.Fatalf("removing the copy touched the source: %v", err)
-	}
-	want := "claude-notes; notes; pdf; cc-kit on=true [lint] unused=[]; guard on=true [] unused=[규칙 style.md(model_decision) 훅 PostToolUse]; review-kit on=false [review] unused=[]"
+	offPath := filepath.Join(home, "config", "turned-off.json")
+	off := map[string]bool{"on": false}
+	codexSource := c.checkSkillReinstall(home, profile, offPath)
+	c.call("PUT", "/api/skills/pdf", off, 200)
+	want := "claude-notes on=true; notes on=true; pdf on=false; cc-kit on=true [lint] unused=[]; guard on=true [] unused=[규칙 style.md(model_decision) 훅 PostToolUse]; review-kit on=false [review] unused=[]"
 	if got := c.skillList().summary(); got != want {
 		t.Fatalf("list = %s\nwant %s", got, want)
 	}
@@ -257,6 +266,9 @@ func TestSRTConsoleSkillSettings(t *testing.T) {
 
 	s := &chatSession{testConsole: c, events: c.events(t.Context(), "")}
 	repo := projectRepo(t)
+	s.path = c.createConversationWithMode(repo, "Check skills", "full")
+	s.chatFinish("Check skills")
+	c.call("PUT", "/api/skills/pdf", map[string]bool{"on": true}, 200)
 	s.path = c.createConversationWithMode(repo, "Fill the form", "full")
 	v := s.chatFinish("Fill the form")
 	checkStartHookFailures(t, repo, v.Items)
@@ -281,10 +293,63 @@ func TestSRTConsoleSkillSettings(t *testing.T) {
 	}
 
 	c.call("DELETE", "/api/plugins/review-kit", nil, 200)
-	if _, err := os.Stat(filepath.Join(home, "config", "plugins.json")); !os.IsNotExist(err) {
-		t.Fatalf("plugins.json after removing the only plugin turned off: %v", err)
+	if _, err := os.Stat(offPath); !os.IsNotExist(err) {
+		t.Fatalf("turned-off.json after removing the only plugin turned off: %v", err)
 	}
+	c.checkBrokenSwitches(home, offPath, codexSource)
 	if entries, err := os.ReadDir(filepath.Join(home, "skill-install")); (err != nil && !os.IsNotExist(err)) || len(entries) != 0 {
 		t.Fatalf("install leftovers: %v %v", entries, err)
 	}
+}
+
+// checkBrokenSwitches verifies folder changes and the error returned for each request.
+func (c *testConsole) checkBrokenSwitches(home, offPath string, codexSource map[string]string) {
+	t := c.t
+	t.Helper()
+	testdir.Write(t, offPath, "{")
+	for _, step := range []struct {
+		method, path string // Console operation under test.
+		body         any    // Only installation needs a source.
+		exists       bool   // Expected folder state despite the switch file error.
+	}{
+		{"POST", "/api/skills", codexSource, true},
+		{"DELETE", "/api/skills/codex-one", nil, false},
+	} {
+		var result struct {
+			Error string // The response must identify the broken switch file.
+		}
+		if err := json.Unmarshal(c.call(step.method, step.path, step.body, 400), &result); err != nil || !strings.Contains(result.Error, offPath) {
+			t.Fatalf("%s: %+v %v", step.method, result, err)
+		}
+		if _, err := os.Stat(filepath.Join(home, "skills", "codex-one")); (step.exists && err != nil) || (!step.exists && !os.IsNotExist(err)) {
+			t.Fatalf("folder after %s: %v", step.method, err)
+		}
+	}
+}
+
+// checkSkillReinstall covers removal outside the console and deletion through settings.
+func (c *testConsole) checkSkillReinstall(home, profile, offPath string) map[string]string {
+	t := c.t
+	t.Helper()
+	off := map[string]bool{"on": false}
+	c.call("PUT", "/api/skills/missing", off, 404)
+	c.call("PUT", "/api/skills/codex-one", off, 200)
+	if err := os.RemoveAll(filepath.Join(home, "skills", "codex-one")); err != nil {
+		t.Fatal(err)
+	}
+	codexSource := map[string]string{"source": filepath.Join(profile, ".agents", "skills", "codex-one")}
+	c.call("POST", "/api/skills", codexSource, 200)
+	if !strings.Contains(c.skillList().summary(), "codex-one on=true") {
+		t.Fatal("reinstalled skill is off")
+	}
+	c.call("PUT", "/api/skills/codex-one", off, 200)
+	c.call("DELETE", "/api/skills/codex-one", nil, 200)
+	if data, err := os.ReadFile(offPath); err != nil || strings.Contains(string(data), "codex-one") {
+		t.Fatalf("after skill removal: %s %v", data, err)
+	}
+	c.call("DELETE", "/api/skills/codex-one", nil, 404)
+	if _, err := os.Stat(filepath.Join(profile, ".agents", "skills", "codex-one", "SKILL.md")); err != nil {
+		t.Fatalf("removing the copy touched the source: %v", err)
+	}
+	return codexSource
 }
