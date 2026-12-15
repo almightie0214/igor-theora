@@ -1595,15 +1595,15 @@ it('MCP 호출을 한 번 허용하고 권한 설정과 서버 연결 시험에�
   }
 })
 
-it('스킬 설정은 설치된 스킬과 플러그인을 보이고, 플러그인을 끄며, 다른 도구의 스킬을 골라 복사해 온다', async () => {
-  let list = {skills: [{name: 'pdf', description: 'Fill PDF forms.', path: '/home/skills/pdf/SKILL.md'}],
+it('스킬 설정은 설치된 스킬과 플러그인을 보이고, 둘 다 끄며, 다른 도구의 스킬을 골라 복사해 온다', async () => {
+  let list = {skills: [{name: 'pdf', on: true, description: 'Fill PDF forms.', path: '/home/skills/pdf/SKILL.md'}],
     plugins: [{name: 'kit', description: 'Review helpers', dir: '/home/plugins/kit', on: true, skills: [{name: 'review', description: 'Review.', path: ''}], rules: ['/home/plugins/kit/rules/a.md'], start_hooks: ['echo hi'], unused: ['훅 PostToolUse']}]}
   const writes: {path: string; method?: string; body?: unknown}[] = []
   reply('/api/skills', (req: RequestInit) => {
     if (req.method === 'POST') {
       const body = JSON.parse(String(req.body))
       writes.push({path: '/api/skills', method: 'POST', body})
-      list = {...list, skills: [...list.skills, {name: 'notes', description: 'Notes.', path: ''}]}
+      list = {...list, skills: [...list.skills, {name: 'notes', on: true, description: 'Notes.', path: ''}]}
       return Response.json({kind: 'skill', name: 'notes', skipped: ['link']})
     }
     return Response.json(list)
@@ -1613,21 +1613,39 @@ it('스킬 설정은 설치된 스킬과 플러그인을 보이고, 플러그인
     list = {...list, plugins: list.plugins.map(p => ({...p, on: false}))}
     return Response.json({ok: true})
   })
+  reply('/api/skills/pdf', (req: RequestInit) => {
+    writes.push({path: '/api/skills/pdf', method: req.method, body: JSON.parse(String(req.body))})
+    return Response.json({ok: true})
+  })
   reply('/api/skills/external', {items: [
     {harness: 'Claude Code', kind: 'skill', name: 'notes', path: '/p/.claude/skills/notes', description: 'Notes.'},
-    {harness: 'Codex', kind: 'skill', name: 'pdf', path: '/p/.agents/skills/pdf', problem: '이미 설치됨'}]})
+    {harness: 'Codex', kind: 'skill', name: 'NOTES', path: '/p/.agents/skills/notes'},
+    {harness: 'Codex', kind: 'skill', name: 'review', path: '/p/.agents/skills/review'}]})
   await open('/')
-  await openSection('스킬')
-  await element('.krow', 'Review helpers · 스킬 1 · 규칙 1 · 시작 훅 1 · Theora가 쓰지 않음: 훅 PostToolUse')
+  await openSection('스킬/플러그인')
+  await element('#skills-heading', '스킬/플러그인')
+  await element('.kparts', '스킬 1: review · 규칙 1 · 시작 훅 1 · Theora가 쓰지 않음: 훅 PostToolUse')
+  expect(document.querySelector('section[aria-labelledby="skills-heading"] p')).toBeNull()
   ;(await button('kit 끄기')).click()
   await vi.waitFor(() => expect(writes).toEqual([{path: '/api/plugins/kit', method: 'PUT', body: {on: false}}]))
   await button('kit 켜기')
+  ;(await button('pdf 끄기')).click()
+  await vi.waitFor(() => expect(writes[1]).toEqual({path: '/api/skills/pdf', method: 'PUT', body: {on: false}}))
   ;(await button('가져오기')).click()
-  await element('.ck.off', '이미 설치됨')
-  expect((document.querySelector('.ck.off input') as HTMLInputElement).disabled).toBe(true)
-  ;(await button('가져오기 1')).click()
-  await vi.waitFor(() => expect(writes[1]).toEqual({path: '/api/skills', method: 'POST', body: {source: '/p/.claude/skills/notes'}}))
+  await element('.skill-choice', 'NOTES')
+  const boxes = [...document.querySelectorAll<HTMLInputElement>('.import-list input')]
+  expect(boxes.map(b => b.checked)).toEqual(Array(5).fill(false))
+  const [, first, codex, second, other] = boxes
+  codex.click()
+  await vi.waitFor(() => expect([codex.checked, second.checked, other.checked]).toEqual([true, true, true]))
+  codex.click()
+  await vi.waitFor(() => expect(boxes.every(b => !b.checked)).toBe(true))
+  second.click()
+  const importButton = await button('가져오기 1')
+  expect([first.checked, second.checked, codex.indeterminate]).toEqual([true, true, true])
+  importButton.click()
   await element('.banner', 'notes: 링크는 복사하지 않음 · link')
+  expect(writes.slice(2)).toEqual([{path: '/api/skills', method: 'POST', body: {source: '/p/.claude/skills/notes'}}])
   await element('.krow', 'Notes.')
 })
 
