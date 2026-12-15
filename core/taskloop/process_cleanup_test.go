@@ -12,8 +12,8 @@ import (
 // Behavior 101: finishing a Task removes its workspace and write grants.
 func TestSRTProcessTaskCleanup(t *testing.T) {
 	t.Parallel()
-	f := newTask(t)
 	testdir.SRT(t)
+	f := newTask(t)
 	f.opts.StartWorker = nil
 	f.finish()
 	processCheckWorkspace(t, f)

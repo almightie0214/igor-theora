@@ -73,8 +73,8 @@ func checkLongStatus(t *testing.T, out, long string) {
 }
 
 // Behavior 53: a command continues while I/O advances and reports a stall when both output and I/O stop.
+// Run serially because the 1.5 s stall limit also applies to permission cleanup.
 func TestSandboxCommandProgress(t *testing.T) {
-	t.Parallel()
 	f := newTask(t)
 	testdir.Write(t, filepath.Join(f.opts.Home, "config", "theora.json"), strings.Replace(settings, `"no_progress_minutes":3`, `"no_progress_minutes":0.025`, 1))
 	testdir.Write(t, filepath.Join(f.task.Repo, "progress.cjs"), `const fs = require("node:fs");

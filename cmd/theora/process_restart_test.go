@@ -49,6 +49,7 @@ func TestSRTProcessConsoleCleanup(t *testing.T) {
 	})
 	t.Run("watcher lost before ready", processWatcherLoss)
 	t.Run("startup during cleanup", processCleanupOverlap)
+	t.Run("console exits before ready", processQueuedWatcher)
 	t.Run("restart after chat during cleanup", processRestartAfterChat)
 	t.Run("stop before first request", processStopPreparing)
 	t.Run("unavailable cleanup lock", processBlockedCleanup)
@@ -232,12 +233,9 @@ func processCleanupOverlap(t *testing.T) {
 	if _, err := os.Stat(left); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("snapshot left after cleanup", err)
 	}
-
-	// Repeat the restart without any other session in the home. Both
-	// consoles exit while the first cleanup is blocked.
-	t.Run("console exits before ready", processQueuedWatcher)
 }
 
+// Both consoles exit while the first cleanup is blocked.
 func processQueuedWatcher(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
@@ -451,9 +449,9 @@ func processShellDuringCleanup(t *testing.T) {
 
 func processRestartSession(t *testing.T, locked bool) {
 	t.Helper()
+	testdir.SRT(t)
 	home, profile := testdir.Home(t)
 	repo := projectRepo(t)
-	testdir.SRT(t)
 	configureModel(t, home, profile)
 	c, _, box, worker := processSessionFolders(t, home, profile, repo, nil)
 	marker := filepath.Join(box, "unfinished-note.txt")
@@ -649,9 +647,9 @@ func holdForget(t *testing.T, repo string) ([]string, func(*testConsole, string)
 
 func processEndedSession(t *testing.T, how, hold string) {
 	t.Parallel()
+	testdir.SRT(t)
 	home, profile := testdir.Home(t)
 	repo := projectRepo(t)
-	testdir.SRT(t)
 	configureModel(t, home, profile)
 	var lines chan string
 	if how == "quit" && runtime.GOOS == "windows" {

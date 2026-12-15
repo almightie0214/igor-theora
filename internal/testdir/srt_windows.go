@@ -22,14 +22,6 @@ var srtAvailability = sync.OnceValue(func() error {
 	return err
 })
 
-// SRT checks whether this process can launch the sandbox.
-func SRT(t *testing.T) {
-	t.Helper()
-	if err := srtAvailability(); err != nil {
-		t.Fatalf("이 환경에서는 srt를 띄울 수 없다(srt 샌드박스 안 등): %v", err)
-	}
-}
-
 // srtStatus reads the real sandbox status and includes its diagnostic on failure.
 func srtStatus() ([]byte, error) {
 	shim, err := exec.LookPath("theora-srt.cmd")

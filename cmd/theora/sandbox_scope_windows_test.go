@@ -15,10 +15,15 @@ import (
 
 func TestSRTWritePermissionNotice(t *testing.T) {
 	t.Parallel()
-	testdir.SRT(t)
 	t.Run("conversation release", checkConversationRelease)
 	t.Run("task release", checkTaskRelease)
 	t.Run("runtime notices", checkRuntimeNotices)
+	t.Run("folder permissions", checkFolderPermissions)
+}
+
+func checkFolderPermissions(t *testing.T) {
+	t.Parallel()
+	testdir.SRT(t)
 	base := testdir.New(t)
 	ceiling := "GIT_CEILING_DIRECTORIES=" + filepath.ToSlash(base)
 	c := actionConsole(t, testdir.Fixed(scoreReply("read_only", 0.01)), ceiling)

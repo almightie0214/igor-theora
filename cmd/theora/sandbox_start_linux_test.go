@@ -51,10 +51,10 @@ func blockStartup(t *testing.T) (string, func() (*os.File, error)) {
 
 func TestSRTTemporaryWorkerHome(t *testing.T) {
 	t.Parallel()
-	testdir.SRT(t)
 	for _, kind := range []string{"plain", "git", "both"} {
 		t.Run(kind, func(t *testing.T) {
 			t.Parallel()
+			testdir.SRT(t)
 			temp := testdir.New(t)
 			if kind == "git" {
 				temp = projectRepo(t)

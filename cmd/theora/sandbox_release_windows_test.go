@@ -58,6 +58,7 @@ func releaseReported(text, path string) bool {
 
 func checkConversationRelease(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	c := sandboxConsole(t)
 	path := filepath.Join(c.profile, ".theora", "secrets")
 	before := permissionEntries(t, path)
@@ -93,6 +94,7 @@ func checkConversationRelease(t *testing.T) {
 
 func checkTaskRelease(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	home, profile := configuredHome(t)
 	repo := projectRepo(t)
 	id := registerTask(t, home, profile, repo, "Publish the index", "The index is ready")

@@ -270,10 +270,10 @@ func TestConversationWithoutSandboxRuntime(t *testing.T) {
 // Both an ordinary starting folder and a Git checkout can contain the console home.
 func TestSRTSandboxHomeProtection(t *testing.T) {
 	t.Parallel()
-	testdir.SRT(t)
 	for _, kind := range []string{"plain", "git"} {
 		t.Run(kind, func(t *testing.T) {
 			t.Parallel()
+			testdir.SRT(t)
 			repo := testdir.New(t)
 			if kind == "git" {
 				repo = projectRepo(t)

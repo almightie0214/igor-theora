@@ -59,10 +59,10 @@ func hostBackground(t *testing.T) (*sandboxChat, int, chan struct{}) {
 // Behavior 54: asking for a running background job's progress returns its output.
 func TestSRTSandboxBackgroundOutput(t *testing.T) {
 	t.Parallel()
-	testdir.SRT(t)
 	for _, end := range []string{"exit", "stop", "full"} {
 		t.Run(end, func(t *testing.T) {
 			t.Parallel()
+			testdir.SRT(t)
 			checkRetiredPreview(t, end)
 		})
 	}

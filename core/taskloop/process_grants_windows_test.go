@@ -14,8 +14,8 @@ import (
 // A failed grant cleanup is reported separately from landing. The run looks
 // up srt in this process, so only this test needs a process-wide PATH.
 func TestSRTProcessGrantCleanupFailure(t *testing.T) {
-	f := newTask(t)
 	testdir.SRT(t)
+	f := newTask(t)
 	f.opts.StartWorker = nil
 	t.Cleanup(func() {
 		if err := sandbox.ForgetUnder(context.Background(), sandbox.DefaultStall, f.opts.Home); err != nil {
