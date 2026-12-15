@@ -96,6 +96,12 @@ func checkNoticeDuringArchive(t *testing.T, publish bool) {
 	c := launchConsole(t, j.home, j.profile, testdir.ModelServer(t, provider.chatServe), lines)
 	events := c.events(t.Context(), "")
 	first, second := openArchiveChats(t, j, c, provider, events)
+	// An ACL restore can open the file and break the oplock before the
+	// archive reaches it. Let the worker exit with the repository grant
+	// still held, so the archive itself triggers the break.
+	c.call("PUT", "/api/sandbox/settings", map[string]int{"idle_seconds": 1}, 200)
+	waitBoxes(t, j.home, 0)
+	testdir.CheckKeptRepo(t, j.repo)
 	id := filepath.Base(first)
 	dir := oneArchivePath(t, j.home, "projects", "*", "conversations", id)
 	attachment := filepath.Join(dir, "files", "page.txt")
