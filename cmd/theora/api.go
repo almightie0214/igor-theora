@@ -43,7 +43,7 @@ func jsonHandler(fn endpoint) http.HandlerFunc {
 
 var tailHost = regexp.MustCompile(`(?i)^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+ts\.net$`)
 
-func (a *consoleAPI) settingsReady(r *http.Request) error {
+func (a *consoleAPI) checkCleanup(r *http.Request) error {
 	if a.conversations.Cleaning() {
 		return &apiError{http.StatusConflict, "샌드박스 정리 중입니다. 잠시 뒤에 다시 시도하세요."}
 	}
@@ -53,7 +53,7 @@ func (a *consoleAPI) settingsReady(r *http.Request) error {
 
 func (a *consoleAPI) whenReady(fn endpoint) endpoint {
 	return func(r *http.Request) (any, error) {
-		if err := a.settingsReady(r); err != nil {
+		if err := a.checkCleanup(r); err != nil {
 			return nil, err
 		}
 		return fn(r)
@@ -95,8 +95,8 @@ func (a *consoleAPI) routes() http.Handler {
 		"GET /api/projects":                             func(*http.Request) (any, error) { return a.db.Projects() },
 		"GET /api/tasks":                                a.listTasks,
 		"GET /api/tasks/{id}":                           a.open(func(r *http.Request) (any, error) { return a.db.ConsoleDetail(r.Context(), r.PathValue("id")) }),
-		"POST /api/tasks/{id}/archive":                  a.archiveRequest,
-		"POST /api/conversations/{id}/archive":          a.archiveRequest,
+		"POST /api/tasks/{id}/archive":                  a.whenReady(a.archiveRequest),
+		"POST /api/conversations/{id}/archive":          a.whenReady(a.archiveRequest),
 		"GET /api/archives":                             a.archives,
 		"PUT /api/archives/settings":                    a.archiveSettings,
 		"POST /api/archives/delete":                     a.deleteArchives,

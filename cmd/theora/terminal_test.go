@@ -216,6 +216,7 @@ func TestConsoleTerminal(t *testing.T) {
 	waitProcessesEnd(t, started)
 
 	console := startConsole(t, c.home, c.profile, "")
+	console.waitCleanup()
 	again := openTerminal(console, c.path, 200)
 	if end := dialTerminal(t, console, c.path, run, again).waitEnd(); !strings.Contains(end, "콘솔이 다시 켜져") {
 		t.Fatalf("tab of the console before the restart: %q", end)

@@ -239,6 +239,8 @@ func (a *consoleAPI) startCleanup(ctx context.Context, stderr io.Writer) {
 		fmt.Fprintln(stderr, "지난 세션 정리 실패:", failure)
 	}
 	a.settingsChanged()
+	// Startup no longer holds Task locks that automatic archiving treats as active runs.
+	a.wg.Go(func() { a.daily(ctx) })
 }
 
 func sweepSession(ctx context.Context, e *conversation.Engine, other error) {

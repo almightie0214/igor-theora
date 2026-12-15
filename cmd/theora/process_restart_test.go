@@ -3,6 +3,7 @@ package main_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -204,6 +205,12 @@ func processCleanupOverlap(t *testing.T) {
 	next.sendMessage(path, "Just reply.")
 	receive(t, provider, events, "reply during previous cleanup").reply <- testdir.Text("OK.")
 	waitConsole(t, events, "model-only turn", func() bool { return next.view(path).Status == "idle" })
+	next.client.Timeout = 10 * time.Second
+	data := next.call("POST", path+"/archive", nil, 409)
+	next.client.Timeout = 0
+	if !strings.Contains(string(data), "샌드박스 정리 중입니다. 잠시 뒤에 다시 시도하세요.") {
+		t.Fatalf("archive during cleanup: %s", data)
+	}
 	release()
 	old.stop()
 	next.waitCleanup()
@@ -315,6 +322,12 @@ func processBlockedCleanup(t *testing.T) {
 	}
 	events := c.events(t.Context(), "")
 	repo := projectRepo(t)
+	id := registerTask(t, home, profile, repo, "Edition note", "The note is ready")
+	data := c.call("POST", "/api/tasks/"+id+"/archive", nil, 500)
+	var failure struct{ Error string }
+	if err := json.Unmarshal(data, &failure); err != nil || failure.Error != health.Error {
+		t.Fatalf("archive after cleanup lock failure: %s, want %s", data, health.Error)
+	}
 	path := c.createConversationWithMode(repo, "Run the command", "auto")
 	receive(t, provider, events, "shell request").reply <- testdir.CallReply("shell", "command", "echo unexpected > unexpected.txt")
 	q := receive(t, provider, events, "lock error")

@@ -23,7 +23,7 @@ func (s *Store) StartTask(id string) (func() error, error) {
 		return nil, err
 	}
 	if !acquired {
-		return nil, fmt.Errorf("Task %s 이미 도는 중", id)
+		return nil, fmt.Errorf("Task %s 잠금을 이미 사용 중입니다(실행, 보관 또는 정리)", id)
 	}
 	// Clear stale requests before this run opens its stop event.
 	if _, err := s.exec("UPDATE tasks SET stop_request=NULL WHERE id=? AND stop_request IS NOT NULL", id); err != nil {

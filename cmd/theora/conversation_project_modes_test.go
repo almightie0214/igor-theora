@@ -69,6 +69,7 @@ func TestConversationInheritsLatestMode(t *testing.T) {
 
 	c.stop()
 	c = startConsole(t, home, profile, model)
+	c.waitCleanup()
 	c.get(settings, &sandbox)
 	if sandbox.Seconds != 35 {
 		t.Fatal(sandbox)

@@ -311,7 +311,7 @@ func (a *consoleAPI) probeMCP(r *http.Request, name string, s config.MCPServer) 
 	if s.URL != "" {
 		return session.ProbeMCP(r.Context(), name, s, nil, settings.Stall), nil
 	}
-	if err := a.settingsReady(r); err != nil {
+	if err := a.checkCleanup(r); err != nil {
 		return session.MCPProbe{}, err
 	}
 	state := filepath.Join(a.home, mcpTestDir, rand.Text())

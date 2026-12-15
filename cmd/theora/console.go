@@ -84,8 +84,7 @@ func console(ctx context.Context, home, profile string, args []string, client *h
 	defer cancel()
 	guard := startWatcher(exe)
 	defer guard.stop()
-	serving := make(chan struct{})
-	api, token, closeAPI, err := consoleHandler(ctx, db, home, profile, actual, exe, client, serving)
+	api, token, closeAPI, err := consoleHandler(ctx, db, home, profile, actual, exe, client)
 	if err != nil {
 		return err
 	}
@@ -95,7 +94,6 @@ func console(ctx context.Context, home, profile string, args []string, client *h
 	wg.Go(func() { err = server.Serve(listener); cancel() })
 	fmt.Fprintf(stderr, "console: http://%s/login?token=%s\nTailscale serve 주소 뒤에 /login?token=%s을 붙여 여세요\n콘솔 토큰이 곧 이 PC 셸 권한입니다(패널 터미널)\n", actual, token, token)
 	fmt.Fprintln(stderr, "지난 세션의 샌드박스 정리 중")
-	close(serving)
 	wg.Go(func() { api.supervise(ctx, guard, stderr) })
 	wg.Wait()
 	closeAPI()
@@ -109,7 +107,7 @@ func console(ctx context.Context, home, profile string, args []string, client *h
 }
 
 // consoleHandler binds the API to one home, user profile and listener. Close it before its store.
-func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, executable string, client *http.Client, serving <-chan struct{}) (*consoleAPI, string, func(), error) {
+func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, executable string, client *http.Client) (*consoleAPI, string, func(), error) {
 	token, err := consoleToken(home)
 	if err != nil {
 		return nil, "", nil, err
@@ -132,13 +130,6 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 	api.retaining = make(map[string]*itemLock)
 	api.catalogJobs = make(map[string]*catalogJob)
 	api.mcpTests, api.mcpLogging, api.mcpStates = map[string]mcpTest{}, map[string]*mcpLoginWait{}, map[string]*mcpLoginWait{}
-	api.wg.Go(func() {
-		select {
-		case <-serving:
-			api.daily(ctx)
-		case <-ctx.Done():
-		}
-	})
 	api.wg.Go(func() { api.watch(ctx, cursor) })
 	return api, token, func() {
 		api.catalogMu.Lock()
