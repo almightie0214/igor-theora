@@ -105,13 +105,8 @@ func (r *run) conflictSessions(ctx context.Context, dir, cache string, paths, de
 }
 
 func (r *run) conflictSession(ctx context.Context, dir, cache string, p session.Provider, paths, deny []string) (res session.Result, err error) {
-	w, err := r.workerWithDeny(ctx, dir, cache, filepath.Join(cache, "state"), false, deny)
-	if err != nil {
-		return res, err
-	}
-	defer func() { err = errors.Join(err, w.Close()) }()
-	s := session.Session{Role: "implementer", Provider: p, Contract: implementerContract, AgentsMD: r.agents, ClaudeMD: r.claude, Brief: "사람의 작업과 착륙한 변경을 모두 살려 충돌 표시를 없애라. 충돌 파일: " + strings.Join(paths, ", "), Tools: session.Tools{Executor: w}}
-	return r.session(ctx, "", s, nil, store.Checkpoint{})
+	s := session.Session{Role: "implementer", Provider: p, Contract: implementerContract, AgentsMD: r.agents, ClaudeMD: r.claude, Brief: "사람의 작업과 착륙한 변경을 모두 살려 충돌 표시를 없애라. 충돌 파일: " + strings.Join(paths, ", ")}
+	return r.runImplementer(ctx, "", s, nil, store.Checkpoint{}, dir, cache, filepath.Join(cache, "state"), deny)
 }
 func checkConflictFiles(dir string, paths []string) error {
 	root, err := os.OpenRoot(dir)

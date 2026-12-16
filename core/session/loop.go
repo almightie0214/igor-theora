@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -105,7 +106,7 @@ func (s Session) validateInput() error {
 	if s.Role == "reader" && (s.Resume || s.AgentsMD != "" || s.ClaudeMD != "" || s.BeforeReceive != nil || s.Inbox != nil) {
 		return errors.New("reader는 격리된 새 세션에서만 실행 가능")
 	}
-	return nil
+	return s.Tools.validateRole(s.Role)
 }
 
 // Run starts a session or continues its transcript.
@@ -117,6 +118,21 @@ func Run(ctx context.Context, spec Session) (Result, error) {
 	s.Compact = cmp.Or(s.Compact, config.DefaultCompact)
 	ctx, s.cancel = context.WithCancelCause(ctx)
 	defer s.cancel(nil)
+	s.ensureExecutor = sync.OnceValue(func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		var err error
+		s.executor, err = s.Tools.OpenExecutor()
+		return err
+	})
+	// The assistant already owns a permission-aware executor for its read hook.
+	// Local MCP servers need a worker before their concurrent handshakes.
+	if s.Role == "assistant" || hasLocalServer(s.Tools.MCP) {
+		if err := s.ensureExecutor(); err != nil {
+			return failed(ctx, err)
+		}
+	}
 	var warnings string
 	if len(s.Tools.MCP) > 0 {
 		if _, err := s.Tools.forRole(s.Role); err != nil {

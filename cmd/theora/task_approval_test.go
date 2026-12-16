@@ -84,7 +84,7 @@ func TestSRTTaskApproveSpec(t *testing.T) {
 	answers := taskAnswers()
 	author, review := answers["author"], answers["review"]
 	answers["author"] = func(r *http.Request, q codex.Request) (codex.Response, error) {
-		// The implementer asks for work after its sandbox has started.
+		// The first request shows that the implementer has started.
 		working.Store(true)
 		return author(r, q)
 	}

@@ -76,7 +76,7 @@ func (s *conversation) shell(ctx context.Context, a arguments) (string, *Report)
 	fact := &WorkFact{Action: "shell", Command: c.Line}
 	s.work = fact
 	if a.background {
-		id, note, err := s.Tools.Executor.StartBackground(c, nil)
+		id, note, err := s.executor.StartBackground(c, nil)
 		if note != "" {
 			note = "\n" + note
 		}
@@ -95,7 +95,7 @@ func (s *conversation) shell(ctx context.Context, a arguments) (string, *Report)
 		fact.Background = public
 		return fmt.Sprintf("id=%d%s", public, note), nil
 	}
-	res, done, err := s.Tools.Executor.Run(ctx, c)
+	res, done, err := s.executor.Run(ctx, c)
 	fact.finish(res, done, err)
 	return shellResult(res, done, err), nil
 }
@@ -105,7 +105,7 @@ func (s *conversation) shellOutput(id uint64) string {
 	if err != nil {
 		return "error: " + err.Error()
 	}
-	res, done, err := s.Tools.Executor.Output(workerID)
+	res, done, err := s.executor.Output(workerID)
 	if fact, ok := s.background[id]; ok {
 		if done || err != nil {
 			fact.finish(res, done, err)
@@ -127,11 +127,11 @@ func (s *conversation) stopBackground(id uint64) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := s.Tools.Executor.Stop(workerID); err != nil {
+	if err := s.executor.Stop(workerID); err != nil {
 		return "", err
 	}
 	// Stop waits for process exit. Leave its output available to shell_output.
-	res, done, err := s.Tools.Executor.Status(workerID)
+	res, done, err := s.executor.Status(workerID)
 	fact, tracked := s.background[id]
 	if !tracked {
 		return res.Note, err
@@ -170,7 +170,7 @@ func (s *conversation) backgroundFacts() []WorkFact {
 		if fact.ended() {
 			continue
 		}
-		res, done, err := s.Tools.Executor.Status(s.backgroundIDs[id])
+		res, done, err := s.executor.Status(s.backgroundIDs[id])
 		if done || err != nil {
 			fact.finish(res, done, err)
 			original := message(fmt.Sprintf("background %d: %s", id, shellResult(res, done, err)))

@@ -24,7 +24,10 @@ func (c *mcpServer) harness(s *conversation, name string, spec codex.ToolSpec) (
 			if out, err := permit(ctx, args); err != nil || out != "" {
 				return ToolResult{Text: out}, err
 			}
-			formatted, err := s.Tools.Executor.FormatOutput([]byte(c.call(ctx, s, name, args)))
+			if err := s.ensureExecutor(); err != nil {
+				return ToolResult{Text: "error: " + err.Error()}, err
+			}
+			formatted, err := s.executor.FormatOutput([]byte(c.call(ctx, s, name, args)))
 			if err != nil {
 				return ToolResult{Text: "error: " + err.Error()}, nil
 			}

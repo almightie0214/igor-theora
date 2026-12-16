@@ -55,6 +55,15 @@ type mcpServer struct {
 	err      error
 }
 
+func hasLocalServer(servers map[string]config.MCPServer) bool {
+	for _, server := range servers {
+		if server.URL == "" {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *conversation) startMCP(ctx context.Context) (string, func()) {
 	var group sync.WaitGroup
 
@@ -108,7 +117,7 @@ func (c *mcpServer) close() error {
 }
 
 func (c *mcpServer) connect(s *conversation, server config.MCPServer) error {
-	return c.open(server, s.Tools.Executor, func() error { return c.listTools(s, server.Tools) })
+	return c.open(server, s.executor, func() error { return c.listTools(s, server.Tools) })
 }
 
 // open starts the server, completes the handshake and runs list while the stall watch is armed.

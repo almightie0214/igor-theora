@@ -72,11 +72,19 @@ func (r *run) implementerSession(piece string, s session.Session, report *pieceR
 		return res, err
 	}
 	defer func() { err = errors.Join(err, fileio.RemoveAll(state)) }()
-	w, err := r.workerWithDeny(r.ctx, r.work, r.cache, state, false, nil)
-	if err != nil {
-		return res, err
+	return r.runImplementer(r.ctx, piece, s, report, checkpoint, r.work, r.cache, state, nil)
+}
+
+func (r *run) runImplementer(ctx context.Context, piece string, s session.Session, report *pieceReport, checkpoint store.Checkpoint, dir, cache, state string, deny []string) (session.Result, error) {
+	var w Worker
+	s.Tools.OpenExecutor = func() (session.Executor, error) {
+		var err error
+		w, err = r.workerWithDeny(ctx, dir, cache, state, false, deny)
+		return w, err
 	}
-	defer func() { err = errors.Join(err, w.Close()) }()
-	s.Tools.Executor = w
-	return r.session(r.ctx, piece, s, report, checkpoint)
+	res, err := r.session(ctx, piece, s, report, checkpoint)
+	if w != nil {
+		err = errors.Join(err, w.Close())
+	}
+	return res, err
 }

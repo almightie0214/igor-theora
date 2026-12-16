@@ -14,7 +14,7 @@ import (
 
 type Tools struct {
 	ExternalMCP   func(ctx context.Context, question, output string) (string, error)
-	Executor      Executor
+	OpenExecutor  func() (Executor, error)
 	MCP           map[string]config.MCPServer
 	MCPProgress   func(string) // May be called concurrently by starting servers.
 	Acceptance    bool
@@ -75,9 +75,6 @@ func (tools Tools) forRole(role string) ([]tool, error) {
 	default:
 		return nil, fmt.Errorf("unknown session role %q", role)
 	}
-	if err := tools.validateRole(role); err != nil {
-		return nil, err
-	}
 	return builtins, tools.validateNames(role)
 }
 
@@ -88,7 +85,7 @@ func (tools Tools) validateRole(role string) error {
 	if tools.ExternalMCP != nil && role != "assistant" {
 		return fmt.Errorf("외부 MCP 경유는 assistant 역할에서만 사용 가능")
 	}
-	if (role == "orchestrator" || role == "reader") != (tools.Executor == nil) {
+	if (role == "orchestrator" || role == "reader") != (tools.OpenExecutor == nil) {
 		return fmt.Errorf("invalid executor for role %q", role)
 	}
 	return nil
@@ -159,7 +156,20 @@ func (s *conversation) execute(ctx context.Context, call codex.Item) (ToolResult
 			return output, nil, err
 		}
 	}
-	output, r := s.builtin(ctx, call)
+	return s.executeBuiltin(ctx, call)
+}
+
+func (s *conversation) executeBuiltin(ctx context.Context, call codex.Item) (ToolResult, *Report, error) {
+	a, err := s.builtinArgs(call)
+	if err != nil {
+		return ToolResult{Text: "error: " + err.Error()}, nil, nil
+	}
+	if call.Name != "report" && call.Name != "recall" {
+		if err := s.ensureExecutor(); err != nil {
+			return ToolResult{Text: "error: " + err.Error()}, nil, err
+		}
+	}
+	output, r := s.builtin(ctx, call, a)
 	if r != nil {
 		return ToolResult{Text: output, End: Reported}, r, nil
 	}

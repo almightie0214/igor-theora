@@ -104,10 +104,6 @@ func (r *run) inspectPiece(ctx context.Context, p *piece, report *pieceReport, t
 	if err != nil {
 		return res, err
 	}
-	w, err := r.reviewWorker(p)
-	if err != nil {
-		return res, err
-	}
 	contract := pieceReviewContract
 	if p.Acceptance {
 		contract += "\n" + acceptanceReviewContract
@@ -119,7 +115,7 @@ func (r *run) inspectPiece(ctx context.Context, p *piece, report *pieceReport, t
 	if tools.CauseFindings == nil {
 		turn += "/" + report.End
 	}
-	tools.Executor = w
+	tools.OpenExecutor = func() (session.Executor, error) { return r.reviewWorker(p) }
 	s := session.Session{Role: "reviewer", Provider: r.opts.roles.Reviewer, Contract: contract,
 		TaskBrief: r.task.brief(), AgentsMD: r.agents, ClaudeMD: r.claude, Brief: "# Piece " + p.ID + "\n" + p.Description,
 		ReviewTurn:   turn,

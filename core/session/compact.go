@@ -14,6 +14,8 @@ const memoPercent = 75
 
 type conversation struct {
 	Session
+	executor             Executor
+	ensureExecutor       func() error
 	lastReviewTurn       string
 	reviewStart          int // Transcript id of the evidence for the current review.
 	replayedReview       *Report

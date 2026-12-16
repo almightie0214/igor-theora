@@ -169,12 +169,9 @@ func (s *conversation) builtinArgs(call codex.Item) (arguments, error) {
 	return a, err
 }
 
-func (s *conversation) builtin(ctx context.Context, call codex.Item) (string, *Report) {
-	a, err := s.builtinArgs(call)
-	if err != nil {
-		return "error: " + err.Error(), nil
-	}
-	e := s.Tools.Executor
+func (s *conversation) builtin(ctx context.Context, call codex.Item, a arguments) (string, *Report) {
+	var err error
+	e := s.executor
 	var result string
 	switch call.Name {
 	case "shell":

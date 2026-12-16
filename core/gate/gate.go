@@ -233,18 +233,16 @@ func (a Acceptance) changed(ctx context.Context, repo *snapshot.Repo, candidate 
 	return flags, nil
 }
 
-func (d Deps) withWorker(ctx context.Context, dir string, readOnly bool, run func(Worker, string) error) (err error) {
+func (d Deps) startWorker(ctx context.Context, dir string, readOnly bool) (Worker, string, error) {
 	cache, err := os.MkdirTemp(d.Workspace, "cache-")
 	if err != nil {
-		return err
+		return nil, "", err
 	}
-	defer func() { err = errors.Join(err, fileio.RemoveAll(cache)) }()
 	w, err := d.Start(ctx, dir, cache, readOnly)
 	if err != nil {
-		return err
+		return nil, "", errors.Join(err, fileio.RemoveAll(cache))
 	}
-	defer func() { err = errors.Join(err, w.Close()) }()
-	return run(w, cache)
+	return w, cache, nil
 }
 
 type checkPurpose int
@@ -255,33 +253,39 @@ const (
 	verifyBase
 )
 
-func (d Deps) check(ctx context.Context, dir string, checks []CheckResult, purpose checkPurpose, v *Verdict) error {
-	return d.withWorker(ctx, dir, false, func(w Worker, cache string) error {
-		for _, check := range checks {
-			c, err := d.command(ctx, w, cache, check, purpose == judgeCandidate)
-			if err != nil {
-				return err
+func (d Deps) check(ctx context.Context, dir string, checks []CheckResult, purpose checkPurpose, v *Verdict) (err error) {
+	if len(checks) == 0 {
+		return nil
+	}
+	w, cache, err := d.startWorker(ctx, dir, false)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, w.Close(), fileio.RemoveAll(cache)) }()
+	for _, check := range checks {
+		c, err := d.command(ctx, w, cache, check, purpose == judgeCandidate)
+		if err != nil {
+			return err
+		}
+		switch purpose {
+		case judgeCandidate:
+			if len(c.Keys) > 0 {
+				v.Reason = cmp.Or(v.Reason, fmt.Sprintf("%s failed: %s (%s)", c.Stage, c.Command, sandbox.Outcome(c.Exit, c.Stopped)))
 			}
-			switch purpose {
-			case judgeCandidate:
-				if len(c.Keys) > 0 {
-					v.Reason = cmp.Or(v.Reason, fmt.Sprintf("%s failed: %s (%s)", c.Stage, c.Command, sandbox.Outcome(c.Exit, c.Stopped)))
-				}
-			case beforePin:
-				v.Reason = c.pinFailure()
-			case verifyBase:
-				if v.Reason == "" && (c.Exit != 0 || c.Stopped != "") {
-					v.Reason = fmt.Sprintf("검사 정의 확인 실패: %s (%s)\n%s", c.Command, sandbox.Outcome(c.Exit, c.Stopped), c.Tail)
-				}
-			}
-			if err := d.RecordCheck(c); err != nil {
-				return err
-			}
-			v.Checks = append(v.Checks, c)
-			if v.Reason != "" && c.Stage == "prepare" {
-				break
+		case beforePin:
+			v.Reason = c.pinFailure()
+		case verifyBase:
+			if v.Reason == "" && (c.Exit != 0 || c.Stopped != "") {
+				v.Reason = fmt.Sprintf("검사 정의 확인 실패: %s (%s)\n%s", c.Command, sandbox.Outcome(c.Exit, c.Stopped), c.Tail)
 			}
 		}
-		return nil
-	})
+		if err := d.RecordCheck(c); err != nil {
+			return err
+		}
+		v.Checks = append(v.Checks, c)
+		if v.Reason != "" && c.Stage == "prepare" {
+			break
+		}
+	}
+	return nil
 }

@@ -23,7 +23,7 @@ func (s *conversation) read(path string) (text string, failed bool) {
 	if format != "" {
 		limit = maxImageBytes
 	}
-	data, err := s.Tools.Executor.ReadFile(path, limit)
+	data, err := s.executor.ReadFile(path, limit)
 	if err != nil {
 		return "error: " + err.Error(), true
 	}

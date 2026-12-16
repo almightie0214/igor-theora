@@ -435,7 +435,8 @@ func (l *live) configure(ctx context.Context, branch string, worker *executor, s
 	for name, msg := range warnings {
 		s.Brief += "\nMCP " + name + ": " + msg
 	}
-	s.Tools.Executor, s.Tools.Harness, s.Tools.MCP, s.Tools.Stall = worker, l.tools(), servers, settings.Stall
+	s.Tools.OpenExecutor = func() (session.Executor, error) { return worker, nil }
+	s.Tools.Harness, s.Tools.MCP, s.Tools.Stall = l.tools(), servers, settings.Stall
 	return nil
 }
 func (l *live) take(all bool) ([]session.Message, error) {

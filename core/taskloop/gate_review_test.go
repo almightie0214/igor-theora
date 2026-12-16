@@ -2,7 +2,8 @@ package taskloop_test
 
 import (
 	"encoding/json"
-	"github.com/almightie0214/igor-theora/internal/testdir"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/session"
+	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
 // Behavior 44: final review returns unmet criteria to the owning piece, continues the same review conversation, and compares check times with the project's last pass.
@@ -51,4 +53,40 @@ func TestGateContinuesFinalReview(t *testing.T) {
 		}
 	}
 	t.Fatal("review of the corrected diff lost the reviewer's earlier finding")
+}
+
+// A failed first read must reach the coordinator, even if the model also
+// submitted a passing report. A subsequent review needs no worker for a report.
+func TestGateReviewStartupFailure(t *testing.T) {
+	t.Parallel()
+	f := newTask(t)
+	exe := filepath.Join(f.root, filepath.Base(workerPath))
+	data, err := os.ReadFile(workerPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := testdir.WriteProgram(exe, data); err != nil {
+		t.Fatal(err)
+	}
+	f.opts.WorkerExe = exe
+	proposal := call("propose_done", "reason", "document ready")
+	f.coord = testdir.Steps(testdir.Fixed(gatePropose(false, proposal)),
+		testdir.Check(respond(call("propose_done", "reason", "retry review")), func(q codex.Request) {
+			got := testdir.ToolOutput(q, proposal.CallID)
+			if !strings.Contains(got, "최종 검토 샌드박스 시작 실패") || !strings.Contains(got, filepath.Base(exe)) {
+				t.Errorf("missing review startup error: %s", got)
+			}
+			if err := testdir.WriteProgram(exe, data); err != nil {
+				t.Error(err)
+			}
+		}))
+	removeWorker := func(codex.Request) {
+		if err := os.Remove(exe); err != nil {
+			t.Error(err)
+		}
+	}
+	f.review = testdir.Steps(
+		testdir.Check(respond(call("read", "path", "document.txt"), call("report", "findings", []session.Finding{})), removeWorker),
+		testdir.Check(testdir.NoFindings(), removeWorker))
+	f.finish()
 }
