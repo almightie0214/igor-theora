@@ -88,6 +88,22 @@ func TestProcessBrokenSettings(t *testing.T) {
 	if err := json.Unmarshal(c.call("GET", "/api/accounts", nil, 500), &result); err != nil || !strings.Contains(result.Error, want) {
 		t.Fatalf("console: %q (%v)", result.Error, err)
 	}
+	response := c.desktopRequest("POST", "shutdown")
+	decoder := json.NewDecoder(response.Body)
+	var final struct {
+		Done    bool
+		Failure string
+	}
+	for !final.Done {
+		if err := decoder.Decode(&final); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.terminate = nil
+	c.stop()
+	if !strings.Contains(final.Failure, want) {
+		t.Fatalf("missing final cleanup error: %q", final.Failure)
+	}
 }
 
 // Behavior 92: starting a console prints a reachable address and a second start reports the existing address.
@@ -122,6 +138,7 @@ func TestProcessConsoleLogin(t *testing.T) {
 	home, profile := testdir.Home(t)
 	c := startConsole(t, home, profile, "")
 	c.get("/api/tasks", new([]any))
+	checkLoginCodes(t, c)
 	// The page body comes from the web build, which a Go build does not produce, so a signed-in
 	// page is checked only for getting past the login; the frame policy is set either way.
 	for _, page := range []struct {
@@ -151,5 +168,81 @@ func TestProcessConsoleLogin(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusForbidden {
 		t.Errorf("cross-origin change: %s", responseDetail(resp))
+	}
+	checkUnusedLogin(t, c, profile)
+}
+
+// Exercise issuance without a browser cookie and race independent browsers
+// for the same link. Never print either the code or the file secret.
+func checkLoginCodes(t *testing.T, c *testConsole) {
+	t.Helper()
+	token, err := os.ReadFile(filepath.Join(c.home, "config", "console-token"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(c.login, c.base+"/login?code=") || strings.Contains(c.login, string(token)) {
+		t.Fatal("console printed the permanent credential")
+	}
+	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	redeem := func(link string) int {
+		req, err := http.NewRequestWithContext(t.Context(), "GET", link, nil)
+		if err != nil {
+			return 0
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return 0
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode == http.StatusSeeOther && len(resp.Cookies()) != 1 {
+			return 0
+		}
+		return resp.StatusCode
+	}
+	if redeem(c.login) != 401 || redeem(c.base+"/login?token="+string(token)) != 401 {
+		t.Fatal("a used link or permanent token logged in")
+	}
+	c.call("POST", "/api/desktop/login", nil, 403)
+	resp := c.desktopRequest("POST", "login")
+	var path string
+	if json.NewDecoder(resp.Body).Decode(&path) != nil || !strings.HasPrefix(path, "/login?code=") || strings.Contains(path, string(token)) {
+		t.Fatal("no one-time login code")
+	}
+	results := make(chan int, 8)
+	for range cap(results) {
+		go func() { results <- redeem(c.base + path) }()
+	}
+	accepted := 0
+	for range cap(results) {
+		switch <-results {
+		case 303:
+			accepted++
+		case 401:
+		default:
+			t.Fatal("unexpected redemption response")
+		}
+	}
+	if accepted != 1 {
+		t.Fatalf("accepted %d logins for one code", accepted)
+	}
+}
+
+func checkUnusedLogin(t *testing.T, c *testConsole, profile string) {
+	t.Helper()
+	resp := c.desktopRequest("POST", "login")
+	var unused string
+	if err := json.NewDecoder(resp.Body).Decode(&unused); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	c.stop()
+	next := startConsole(t, c.home, profile, "")
+	response, err := http.Get(next.base + unused)
+	if err != nil {
+		t.Fatal("cannot reach restarted console")
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusUnauthorized {
+		t.Fatal("restarted server accepted a code from an earlier process")
 	}
 }

@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
@@ -17,15 +18,41 @@ import (
 	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
-// Hold a shared lock through the final stop record and cleanup. A desktop
-// shutdown takes exclusive ownership before it closes the console.
-func (s *Store) StartTask(id string) (func() error, error) {
+// ReserveRun covers both the launcher's pre-Start interval and the
+// worker through its final database write. Check admission AFTER joining
+// the active set so a concurrent shutdown cannot miss the new member.
+func (s *Store) ReserveRun() (func() error, error) {
 	leave, ok, err := fileio.TrySharedLockFile(filepath.Join(s.home, "data", "runs.lock"))
 	if err != nil {
 		return nil, err
 	}
 	if !ok {
-		return nil, errors.New("앱을 끝내는 중입니다")
+		return nil, ErrStopping
+	}
+	release, open, err := fileio.TrySharedLockFile(s.stopGate())
+	if open {
+		err = release()
+	} else if err == nil {
+		err = ErrStopping
+	}
+	if err != nil {
+		return nil, errors.Join(err, leave())
+	}
+	return leave, nil
+}
+
+var ErrStopping = errors.New("앱을 끝내는 중입니다")
+
+func (s *Store) stopGate() string { return filepath.Join(s.home, "data", "stopping.lock") }
+
+func (s *Store) BlockRuns(ctx context.Context) (func() error, error) {
+	return fileio.LockFile(ctx, s.stopGate(), true)
+}
+
+func (s *Store) StartTask(id string) (func() error, error) {
+	leave, err := s.ReserveRun()
+	if err != nil {
+		return nil, err
 	}
 	release, err := s.startTask(id)
 	if err != nil {

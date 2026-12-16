@@ -1744,3 +1744,23 @@ it('시작 정리에서 실패한 폴더마다 승인 단추를 보이고 처리
   sendEvent('settings',{})
   await vi.waitFor(() => expect(document.querySelector('.cleanup-grant')).toBeNull())
 })
+
+it('앱 안내는 진행과 성공을 상태로, 실패만 경고로 표시한다', async () => {
+  await open(conversation({items:[]}))
+  const show = (level:'progress'|'success'|'error', text:string) => {
+    window.theoraDesktop = {quit:false, startup:false, busy:false, helper:'', exe:'', registration:'', lines:[{level,text}]}
+    window.dispatchEvent(new Event('theora-desktop'))
+  }
+  try {
+    show('progress', '권한을 회수하는 중')
+    await visible('.banner[role="status"]', '권한을 회수하는 중')
+    setWidth(400)
+    show('success', '샌드박스 설정을 적용했습니다.')
+    await visible('.banner[role="status"]', '샌드박스 설정을 적용했습니다.')
+    show('error', '회수하지 못했습니다.')
+    await visible('.banner.err[role="alert"]', '회수하지 못했습니다.')
+  } finally {
+    delete window.theoraDesktop
+    window.dispatchEvent(new Event('theora-desktop'))
+  }
+})

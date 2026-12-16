@@ -12,7 +12,7 @@ import (
 // HandleElevation must run before opening a home or starting the UI.
 func HandleElevation() {
 	if len(os.Args) > 1 && os.Args[1] == sandbox.GrantFolderCommand {
-		os.Exit(sandbox.GrantExit(os.Args[2:]))
+		os.Exit(sandbox.GrantExit(os.Args[2:], os.Stderr))
 	}
 }
 

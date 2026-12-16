@@ -295,7 +295,7 @@ func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, au
 				if err != nil {
 					err = errors.Join(err, wakeErr)
 				} else {
-					fmt.Fprintf(a.output, "%s 보관 후 미뤄 둔 Task 결과 보고 시작 실패: %v\n", p.id, wakeErr)
+					a.output.report(p.id+" 보관 후 미뤄 둔 Task 결과 보고 시작 실패", wakeErr)
 				}
 			}
 		}()

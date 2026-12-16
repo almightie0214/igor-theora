@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
@@ -72,11 +73,45 @@ func (a *consoleAPI) allowed(r *http.Request) bool {
 	return len(sites) == 1 && sites[0] == "same-origin"
 }
 
+// The stable secret never travels in a URL. Codes live only in this server.
+type loginCodes struct {
+	mu      sync.Mutex
+	pending map[string]struct{}
+}
+
+func (c *loginCodes) issue() string {
+	code := rand.Text()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.pending == nil {
+		c.pending = make(map[string]struct{})
+	}
+	c.pending[code] = struct{}{}
+	return "/login?code=" + code
+}
+
+func (c *loginCodes) consume(code string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, ok := c.pending[code]
+	delete(c.pending, code)
+	return ok
+}
+
 func (a *consoleAPI) authorize(token string, next http.Handler) http.Handler {
 	matches := func(value string) bool { return subtle.ConstantTimeCompare([]byte(value), []byte(token)) == 1 }
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !a.allowed(r) {
 			respond(w, nil, &apiError{403, "허용되지 않은 요청 출처"})
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/desktop/") {
+			secret, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+			if r.Host != a.addr || !ok || !matches(secret) {
+				respond(w, nil, &apiError{403, "앱 인증이 필요합니다"})
+				return
+			}
+			next.ServeHTTP(w, r)
 			return
 		}
 		if r.URL.Path == mcpCallback && r.Method == http.MethodGet {
@@ -86,7 +121,7 @@ func (a *consoleAPI) authorize(token string, next http.Handler) http.Handler {
 		} else if r.URL.Path == "/login" && r.Method == http.MethodGet {
 			w.Header().Set("Referrer-Policy", "no-referrer")
 			w.Header().Set("Cache-Control", "no-store")
-			if matches(r.URL.Query().Get("token")) {
+			if a.codes.consume(r.URL.Query().Get("code")) {
 				http.SetCookie(w, &http.Cookie{Name: "theora_console", Value: token, Path: "/", HttpOnly: true,
 					Secure: strings.HasPrefix(consoleOrigin(r), "https://"), SameSite: http.SameSiteStrictMode, Expires: time.Now().AddDate(1, 0, 0)})
 				http.Redirect(w, r, "/", http.StatusSeeOther)

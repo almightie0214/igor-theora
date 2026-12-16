@@ -15,6 +15,8 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/internal/theora"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -23,6 +25,14 @@ import (
 
 func main() {
 	theora.HandleElevation()
+	home, err := config.InstalledHome()
+	if err == nil {
+		err = os.Setenv("THEORA_HOME", home)
+	}
+	if err != nil {
+		dialog("theora-app.exe를 홈의 bin 폴더에 두세요.\n"+err.Error(), windows.MB_ICONERROR)
+		os.Exit(1)
+	}
 	args := os.Args[1:]
 	if len(args) > 0 && (args[0] == "watch-console" || args[0] == "run") {
 		home, profile, err := theora.Locate(args)
@@ -78,7 +88,13 @@ type desktop struct {
 	session                            *theora.DesktopSession
 	window                             *application.WebviewWindow
 	settings                           preferences
-	lines                              []string
+	lines                              []theora.DesktopLine
+	notices                            chan<- theora.DesktopEvent
+	redraw                             chan struct{}
+	inbox                              inbox
+	failure                            *application.WebviewWindow
+	retry                              func()
+	children                           map[application.Window]bool
 	target                             string
 	busy                               bool
 	finished                           atomic.Bool
@@ -93,7 +109,7 @@ var measuring bool
 
 func run(args []string) error {
 	flags := flag.NewFlagSet("theora-app", flag.ContinueOnError)
-	d := &desktop{actions: make(chan func(), 64)}
+	d := &desktop{actions: make(chan func(), 64), redraw: make(chan struct{}, 1), children: map[application.Window]bool{}}
 	flags.StringVar(&d.addr, "addr", "127.0.0.1:7317", "콘솔 주소")
 	interval := flags.Duration("observe", 0, "열린 창과 서버의 메모리 측정 간격")
 	flags.IntVar(&d.cycles, "measure", 0, "창 열기와 닫기 반복 횟수")
@@ -120,9 +136,16 @@ func run(args []string) error {
 	d.home, d.profile = home, profile
 	digest := sha256.Sum256([]byte(strings.ToLower(home)))
 	d.id = fmt.Sprintf("Theora.Desktop.%x", digest[:8])
+	secrets, err := config.SecretsDir(profile)
+	if err != nil {
+		return err
+	}
+	if err = fileio.EnsurePrivateDirectory(secrets); err != nil {
+		return err
+	}
 	d.app = application.New(application.Options{
 		Name:              d.id,
-		Windows:           application.WindowsOptions{DisableQuitOnLastWindowClosed: true, WebviewUserDataPath: filepath.Join(home, "data", "webview2")},
+		Windows:           application.WindowsOptions{DisableQuitOnLastWindowClosed: true, WebviewUserDataPath: filepath.Join(secrets, "webview2", d.id)},
 		SingleInstance:    &application.SingleInstanceOptions{UniqueID: d.id, OnSecondInstanceLaunch: func(application.SecondInstanceData) { d.post(d.open) }},
 		RawMessageHandler: d.receive,
 		ShouldQuit: func() bool {
@@ -147,14 +170,17 @@ func run(args []string) error {
 	d.tray = d.app.SystemTray.New().SetMenu(menu).OnClick(func() { d.post(d.open) })
 	d.tray.SetTooltip("Theora")
 	notify, finish := d.notifications()
+	d.notices = notify
 
 	d.app.Event.OnApplicationEvent(events.Windows.ApplicationStarted, func(*application.ApplicationEvent) {
-		d.connect(notify)
+		d.connect()
 		if *interval > 0 {
 			go d.observe(*interval)
 		}
 		for {
 			select {
+			case <-d.redraw:
+				d.flush()
 			case action := <-d.actions:
 				action()
 			case <-d.app.Context().Done():
@@ -174,67 +200,21 @@ func (d *desktop) post(f func()) {
 	}
 }
 
-func (d *desktop) connect(notify chan<- theora.DesktopEvent) {
-	for {
-		session, err := theora.Connect(d.app.Context(), d.home, d.profile, d.addr)
-		if err == nil {
-			d.session = session
-			if err := d.load(); err != nil {
-				d.report(err.Error())
-			}
-			d.open()
-			go d.listen(session, notify)
-			if measuring {
-				go d.measure()
-			}
-			return
-		}
-		if measuring {
-			d.failed = err
-			d.exit()
-			return
-		}
-		if dialog("콘솔을 시작할 수 없습니다.\n"+err.Error()+"\n원인을 해결한 뒤 다시 시도하세요.", windows.MB_RETRYCANCEL|windows.MB_ICONERROR) != 4 {
-			d.exit()
-			return
-		}
+func (d *desktop) connect() {
+	session, err := theora.Connect(d.app.Context(), d.home, d.profile, d.addr)
+	if err != nil {
+		d.problem("콘솔을 시작할 수 없습니다", err, d.connect)
+		return
 	}
-}
-
-func (d *desktop) listen(session *theora.DesktopSession, notify chan<- theora.DesktopEvent) {
-	err := session.Listen(func(e theora.DesktopEvent) {
-		if e.Executable != "" {
-			d.post(func() { d.serverExe = e.Executable; d.render() })
-		} else if e.Line != "" {
-			d.post(func() { d.report(e.Line) })
-		} else if notify != nil {
-			select {
-			case notify <- e:
-			case <-d.app.Context().Done():
-			}
-		}
-	})
-	d.post(func() {
-		if d.closing.Load() {
-			return
-		}
-		d.session = nil
-		if d.window != nil {
-			w := d.window
-			d.window = nil
-			w.Close()
-		}
-		if measuring {
-			d.failed = err
-			d.quit()
-			return
-		}
-		if dialog("콘솔 연결이 끊겼습니다. 서버가 종료되었거나 연결을 닫았습니다.\n"+err.Error()+"\n다시 시도하면 이 홈의 콘솔을 연결하거나 시작합니다.", windows.MB_RETRYCANCEL|windows.MB_ICONWARNING) == 4 {
-			d.connect(notify)
-		} else {
-			d.quit()
-		}
-	})
+	d.session = session
+	if err := d.load(); err != nil {
+		d.report(err.Error())
+	}
+	go d.listen(session)
+	d.open()
+	if measuring && d.window != nil {
+		go d.measure()
+	}
 }
 
 func (d *desktop) exit() {
@@ -273,19 +253,21 @@ func (d *desktop) quit() {
 		}
 	}
 	progress("실행 중인 Task 확인 중")
-	for {
-		err := theora.StopHome(d.home, d.session, progress)
-		if err == nil {
-			break
-		}
+	err := theora.StopHome(d.home, d.session, progress)
+	if err != nil {
 		if measuring {
 			d.failed = errors.Join(d.failed, err)
-			break
-		}
-		if dialog("종료 실패 · "+err.Error(), windows.MB_RETRYCANCEL|windows.MB_ICONERROR) != 4 {
-			d.closing.Store(false)
+			d.exit()
 			return
 		}
+		d.closing.Store(false)
+		if d.session != nil && d.session.Closed() {
+			d.session = nil
+			d.problem("콘솔 종료 후 정리 결과", err, nil)
+			return
+		}
+		d.problem("종료 중 문제가 발생했습니다", err, d.quit)
+		return
 	}
 	d.exit()
 }

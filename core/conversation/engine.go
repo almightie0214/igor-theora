@@ -28,6 +28,7 @@ import (
 var contract string
 
 type Options struct {
+	Report         func(string, error)
 	Home, Worker   string
 	Profile        string // the user profile: its secrets stay out of reach, ~ in paths names it
 	Store          *store.Store
@@ -185,7 +186,7 @@ func (e *Engine) Close() {
 	e.boxMu.Lock()
 	for id := range e.retained {
 		if err := e.releaseReposLocked(id); err != nil {
-			fmt.Fprintln(os.Stderr, "저장소 쓰기 권한 회수 실패:", err)
+			e.Report("저장소 쓰기 권한 회수 실패", err)
 		}
 	}
 	e.boxMu.Unlock()

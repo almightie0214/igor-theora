@@ -22,10 +22,10 @@ import (
 )
 
 type consoleAPI struct {
-	shutdownMu             sync.Mutex
-	releaseRuns            func() error
+	inApp                  bool
+	codes                  loginCodes
+	stop                   shutdown
 	output                 *consoleOutput
-	shutdown               context.CancelFunc
 	ctx                    context.Context
 	loginMu                sync.Mutex
 	login                  *accountLogin
@@ -71,13 +71,17 @@ func console(ctx context.Context, home, profile string, args []string, client *h
 	if err != nil {
 		return err
 	}
-	defer db.Close()
+	defer func() {
+		if db != nil {
+			result = errors.Join(result, db.Close())
+		}
+	}()
 	path := filepath.Join(home, "data", "console.lock")
 	listener, release, err := listenConsole(path, endpoint.String())
 	if err != nil {
 		return err
 	}
-	defer release()
+	defer func() { result = errors.Join(result, release()) }()
 	defer listener.Close()
 	actual := listener.Addr().String()
 	exe, err := os.Executable()
@@ -87,34 +91,56 @@ func console(ctx context.Context, home, profile string, args []string, client *h
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	guard := startWatcher(exe)
-	output := &consoleOutput{terminal: stderr, executable: exe, clients: make(map[chan DesktopEvent]bool)}
-	defer guard.stop(output)
+	output := &consoleOutput{terminal: stderr, executable: exe, clients: make(map[chan DesktopEvent]bool), progress: make(chan string, 32)}
+
 	api, token, closeAPI, err := consoleHandler(ctx, db, home, profile, actual, exe, client, output)
 	if err != nil {
-		return err
+		return errors.Join(err, guard.abortStartup())
 	}
-	api.shutdown = cancel
-	defer func() { result = errors.Join(result, api.allowRuns()) }()
+	api.inApp = ready != nil
+	api.stop = newShutdown()
 	server := http.Server{Handler: noFrameNavigation(api.authorize(token, api.routes())), ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
 	var wg sync.WaitGroup
-	wg.Go(func() { <-ctx.Done(); server.Close() })
 	wg.Go(func() { err = server.Serve(listener); cancel() })
 	if ready == nil {
-		fmt.Fprintf(stderr, "console: http://%s/login?token=%s\nTailscale serve 주소 뒤에 /login?token=%s을 붙여 여세요\n콘솔 토큰이 곧 이 PC 셸 권한입니다(패널 터미널)\n", actual, token, token)
+		fmt.Fprintf(stderr, "console: http://%s%s\nTailscale serve 주소 뒤에 %s을 붙여 여세요\n로그인 주소는 한 번만 쓸 수 있으며 이 PC의 셸 권한을 줍니다(패널 터미널)\n", actual, api.codes.issue(), api.codes.issue())
 	} else {
 		ready <- actual
 	}
-	fmt.Fprintln(output, "지난 세션의 샌드박스 정리 중")
+	output.line("progress", "지난 세션의 샌드박스 정리 중")
 	wg.Go(func() { api.supervise(ctx, guard, output) })
+	select {
+	case <-ctx.Done():
+		output.startClosing()
+	case <-api.stop.committed:
+		output.startClosing()
+		cancel()
+	}
+	var committed bool
+	select {
+	case <-api.stop.committed:
+		committed = true
+	default:
+	}
+	drained := make(chan error, 1)
+	go func() {
+		if committed {
+			drained <- server.Shutdown(context.Background())
+		} else {
+			drained <- server.Close()
+		}
+	}()
 	wg.Wait()
 	closeAPI()
-	if failure, _ := api.conversations.CleanupStatus(); failure == nil && !api.conversations.Cleaning() {
-		guard.clean = true
-	}
+	failure, _ := api.conversations.CleanupStatus()
+	guard.clean = failure == nil && !api.conversations.Cleaning()
 	if errors.Is(err, http.ErrServerClosed) {
-		return nil
+		err = nil
 	}
-	return err
+	result = errors.Join(err, guard.stop(home, committed), output.closeError(), db.Close())
+	db = nil
+	result = api.stop.finish(result)
+	return errors.Join(result, <-drained)
 }
 
 // consoleHandler binds the API to one home, user profile and listener. Close it before its store.
@@ -245,12 +271,12 @@ func (a *consoleAPI) watch(ctx context.Context, cursor store.PushCursor) {
 func (a *consoleAPI) reportTasks(after int64) int64 {
 	ids, next, err := a.db.UnansweredTaskNotices(after)
 	if err != nil {
-		fmt.Fprintf(a.output, "Task 결과 보고 확인 실패: %v\n", err)
+		a.output.report("Task 결과 보고 확인 실패", err)
 		return after
 	}
 	for _, id := range ids {
 		if err := a.conversations.Wake(id); err != nil && a.ctx.Err() == nil {
-			fmt.Fprintf(a.output, "%s: Task 결과 보고 시작 실패: %v\n", id, err)
+			a.output.report(id+": Task 결과 보고 시작 실패", err)
 		}
 	}
 	return next

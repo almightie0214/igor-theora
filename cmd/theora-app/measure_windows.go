@@ -180,9 +180,9 @@ func (d *desktop) cycle(i int) error {
 }
 
 func (d *desktop) checkLinks(w *application.WebviewWindow) error {
-	w.ExecJSNow(`(()=>{const blank=open('about:blank');blank.location.href='https://example.invalid/auth'
+	w.ExecJSNow(`(()=>{open('/api/health','_blank');const blank=open('about:blank');blank.location.href='https://example.invalid/auth'
  const a=document.createElement('a');a.target='_blank';a.href='https://example.invalid/link';document.body.append(a);a.click();a.remove()})()`)
-	want := map[string]bool{"open https://example.invalid/auth": true, "open https://example.invalid/link": true}
+	want := map[string]bool{"linked": true, "open https://example.invalid/auth": true, "open https://example.invalid/link": true}
 	for len(want) > 0 {
 		select {
 		case msg := <-d.ready:
@@ -190,6 +190,13 @@ func (d *desktop) checkLinks(w *application.WebviewWindow) error {
 				return errors.New("예상하지 않은 새 창 요청")
 			}
 			delete(want, msg)
+			if msg == "linked" {
+				d.post(func() {
+					for child := range d.children {
+						child.Close()
+					}
+				})
+			}
 		case <-time.After(10 * time.Second):
 			return errors.New("새 창 요청이 전달되지 않았습니다")
 		}

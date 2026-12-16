@@ -1,27 +1,39 @@
 package main_test
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
 func (c *testConsole) desktopRequest(method, path string) *http.Response {
 	c.t.Helper()
-	req, err := http.NewRequestWithContext(c.t.Context(), method, c.base+"/api/desktop/"+path, nil)
+	return c.desktopClient(c.t.Context(), method, path)
+}
+func (c *testConsole) desktopClient(ctx context.Context, method, path string) *http.Response {
+	c.t.Helper()
+	req, err := http.NewRequestWithContext(ctx, method, c.base+"/api/desktop/"+path, nil)
 	if err != nil {
 		c.t.Fatal(err)
 	}
-	_, token, _ := strings.Cut(c.login, "?token=")
+	token, err := os.ReadFile(filepath.Join(c.home, "config", "console-token"))
+	if err != nil {
+		c.t.Fatal(err)
+	}
 	req.Header.Set("Origin", c.base)
-	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := c.client.Do(req)
+	req.Header.Set("Authorization", "Bearer "+string(token))
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		c.t.Fatal(err)
 	}
@@ -111,4 +123,96 @@ func TestDesktopQuestion(t *testing.T) {
 	if got := receive(t, messages, nil, "desktop question"); got != "question "+strings.TrimPrefix(path, "/api/conversations/") {
 		t.Fatal(got)
 	}
+}
+
+// A shared run lock models the interval after Start and before the stop
+// event is available. The real launch paths must reject further admissions.
+func TestSRTDesktopStopAdmission(t *testing.T) {
+	t.Parallel()
+	testdir.SRT(t)
+	home, profile := configuredHome(t)
+	id := registerTask(t, home, profile, projectRepo(t), "Finish", "Done")
+	c := startConsole(t, home, profile, testdir.ModelServer(t, testdir.Turns()))
+	c.waitCleanup()
+	release, ok, err := fileio.TrySharedLockFile(filepath.Join(home, "data", "runs.lock"))
+	if err != nil || !ok {
+		t.Fatal(err)
+	}
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	first := c.desktopClient(ctx, "POST", "shutdown")
+	var state struct{ Waiting string }
+	if json.NewDecoder(first.Body).Decode(&state) != nil || !strings.Contains(state.Waiting, "Task") {
+		t.Fatalf("not waiting for a launcher: %+v", state)
+	}
+	if body := c.call("POST", "/api/tasks/"+id+"/run", nil, 409); !strings.Contains(string(body), "끝내는 중") {
+		t.Fatal(string(body))
+	}
+	out, err := childCLI(t, home, profile, "", "run", id).CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "끝내는 중") {
+		t.Fatalf("terminal run: %s, %v", out, err)
+	}
+	cancel()
+	first.Body.Close()
+	// No watcher left on the disconnected request. The gate reopens.
+	wait, cancelWait := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancelWait()
+	unlock, err := fileio.LockFile(wait, filepath.Join(home, "data", "stopping.lock"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = unlock(); err != nil {
+		t.Fatal(err)
+	}
+	c.get("/api/tasks", new([]any))
+	checkShutdownWaiters(t, c, func() error { err := release(); release = nil; return err })
+}
+
+func checkShutdownWaiters(t *testing.T, c *testConsole, release func() error) {
+	t.Helper()
+	var state struct{ Waiting string }
+	again := c.desktopRequest("POST", "shutdown")
+	if json.NewDecoder(again.Body).Decode(&state) != nil {
+		t.Fatal("no shutdown progress on retry")
+	}
+	follower := c.desktopRequest("POST", "shutdown")
+	firstLine := json.NewDecoder(follower.Body)
+	if firstLine.Decode(&state) != nil || !strings.Contains(state.Waiting, "이미 요청한 종료") {
+		t.Fatal("second caller did not join shutdown")
+	}
+	if err := release(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := io.ReadAll(again.Body)
+	if err != nil || !strings.Contains(string(data), `"Done":true`) {
+		t.Fatalf("shutdown did not finish: %s %v", data, err)
+	}
+	var step struct {
+		Done    bool
+		Failure string
+	}
+	for !step.Done {
+		if err := firstLine.Decode(&step); err != nil || step.Failure != "" {
+			t.Fatalf("second shutdown result: %v %+v", err, step)
+		}
+	}
+	c.terminate = nil
+	c.stop()
+}
+
+func checkDesktopRelease(t *testing.T, c *testConsole) {
+	t.Helper()
+	resp := c.desktopRequest("POST", "shutdown")
+	body, err := io.ReadAll(resp.Body)
+	if err != nil || !strings.Contains(string(body), "저장소 쓰기 권한 회수 중") || !strings.Contains(string(body), `"Done":true`) {
+		t.Fatalf("desktop cleanup: %s %v", body, err)
+	}
+	c.terminate = nil
+	c.stop()
+
 }

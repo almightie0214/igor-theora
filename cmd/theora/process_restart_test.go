@@ -67,6 +67,7 @@ func TestSRTProcessConsoleCleanup(t *testing.T) {
 	}
 	t.Run("window close", func(t *testing.T) { processEndedSession(t, "window", "") })
 	if runtime.GOOS == "windows" {
+		t.Run("desktop shutdown", func(t *testing.T) { processEndedSession(t, "desktop", "") })
 		t.Run("window close during session release", func(t *testing.T) { processEndedSession(t, "window", "session") })
 		t.Run("window close during repository release", func(t *testing.T) { processEndedSession(t, "window", "repo") })
 		t.Run("locked file", func(t *testing.T) { t.Parallel(); processRestartSession(t, true) })
@@ -669,7 +670,9 @@ func processEndedSession(t *testing.T, how, hold string) {
 	}
 	c, path, box, worker := processSessionFolders(t, home, profile, repo, lines, env...)
 	testdir.CheckKeptRepo(t, repo)
-	if how == "quit" {
+	if how == "desktop" {
+		checkDesktopRelease(t, c)
+	} else if how == "quit" {
 		c.quit()
 	} else {
 		if duringRelease != nil {
@@ -678,15 +681,7 @@ func processEndedSession(t *testing.T, how, hold string) {
 		c.closeSignal(how == "term")
 	}
 	if lines != nil {
-		var progress bool
-		for line := range lines {
-			if strings.Contains(line, "저장소 쓰기 권한 회수 중") && strings.Contains(strings.ToLower(line), strings.ToLower(repo)) {
-				progress = true
-			}
-		}
-		if !progress {
-			t.Fatal("missing repository path on shutdown")
-		}
+		checkReleaseProgress(t, lines, repo)
 	}
 	// Check before a new console can finish any missed work.
 	checkSessionCleanup(t, home, repo, worker, box)
@@ -708,6 +703,19 @@ func processEndedSession(t *testing.T, how, hold string) {
 	}
 	restarted.quit()
 	checkCleanupLog(t, restartLog)
+}
+
+func checkReleaseProgress(t *testing.T, lines <-chan string, repo string) {
+	t.Helper()
+	var progress bool
+	for line := range lines {
+		if strings.Contains(line, "저장소 쓰기 권한 회수 중") && strings.Contains(strings.ToLower(line), strings.ToLower(repo)) {
+			progress = true
+		}
+	}
+	if !progress {
+		t.Fatal("missing repository path on shutdown")
+	}
 }
 
 func processSessionFolders(t *testing.T, home, profile, repo string, diagnostics chan<- string, env ...string) (*testConsole, string, string, string) {

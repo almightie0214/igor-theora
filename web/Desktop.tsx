@@ -3,7 +3,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 interface Desktop {
   quit: boolean
   startup: boolean
-  lines: string[] | null
+  lines: {level:'success'|'progress'|'error'; text:string}[] | null
   helper: string
   helperError?: string
   error?: string
@@ -35,9 +35,10 @@ function send(message: string) {
 export function DesktopStatus() {
   const line = useDesktop()?.lines?.at(-1)
   const [hidden, dismiss] = useState('')
-  if (!line || line === hidden || line.startsWith('지난 세션의 샌드박스 정리 ')) return null
-  return <div className="banner err" role="alert"><span>{line}</span>
-    <button className="s-text" onClick={() => dismiss(line)}>닫기</button></div>
+  if (!line || line.text === hidden) return null
+  const failed = line.level === 'error'
+  return <div className={failed ? 'banner err' : 'banner'} role={failed ? 'alert' : 'status'}><span>{line.text}</span>
+    <button className="s-text" onClick={() => dismiss(line.text)}>닫기</button></div>
 }
 
 function PhoneLogin() {
@@ -69,7 +70,7 @@ export function DesktopSettings() {
       <div className="s-row"><button className="s-text" onClick={() => send('browser')}>브라우저로 열기</button>
         <button className="s-text" aria-expanded={phone} onClick={() => showPhone(!phone)}>{phone ? 'QR 코드 닫기' : '폰 접속 QR 코드'}</button></div>
       {phone && <PhoneLogin/>}
-      <details><summary>콘솔 안내와 오류</summary>{app.lines?.map((line,i) => <p className="s-note" key={i}>{line}</p>)}</details>
+      <details><summary>콘솔 안내와 오류</summary>{app.lines?.map((line,i) => <p className="s-note" key={i}>{line.level === 'error' && '오류 · '}{line.text}</p>)}</details>
     </section>
     <section className="s-group desktop-repair"><h3>Windows 샌드박스</h3>
       {app.registration && <p role="alert">{app.registration}</p>}
@@ -80,7 +81,7 @@ export function DesktopSettings() {
         <p className="s-note">프로필에 설치한 명령을 읽지 못하면 읽기 권한을 줄 수 있습니다. 쓰기와 자격 증명 저장소는 제외하지만 패키지 저장소 토큰이 든 설정 파일은 읽힐 수 있습니다. 관리자 승인 없이 진행하며 처음에는 몇 분 걸립니다.</p>
         <button className="s-text" disabled={app.busy} onClick={() => send('profile')}>프로필 읽기 허용</button>
       </>}
-      <p role="status">{app.busy ? '샌드박스 설정을 적용하는 중…' : app.lines?.at(-1)}</p>
+      {app.busy && <p role="status">샌드박스 설정을 적용하는 중…</p>}
     </section>
   </>
 }

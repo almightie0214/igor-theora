@@ -15,6 +15,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/sandbox"
+	"github.com/almightie0214/igor-theora/internal/theora"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 	"golang.org/x/sys/windows"
@@ -91,8 +92,8 @@ func (d *desktop) startup(change *bool) (bool, error) {
 	return false, err
 }
 
-func (d *desktop) options() application.WebviewWindowOptions {
-	o := application.WebviewWindowOptions{Name: "console", Title: "Theora", URL: d.session.Login(), Width: 1100, Height: 760}
+func (d *desktop) options(login string) application.WebviewWindowOptions {
+	o := application.WebviewWindowOptions{Name: "console", Title: "Theora", URL: login, Width: 1100, Height: 760}
 	p := d.settings
 	if p.Maximised {
 		o.StartState = application.WindowStateMaximised
@@ -125,6 +126,10 @@ func (d *desktop) remember(w *application.WebviewWindow) {
 }
 
 func (d *desktop) open() {
+	if d.failure != nil {
+		d.failure.Show().Focus()
+		return
+	}
 	if d.session == nil || d.closing.Load() {
 		return
 	}
@@ -136,7 +141,12 @@ func (d *desktop) open() {
 		d.navigate()
 		return
 	}
-	w := application.NewWindow(d.options())
+	login, err := d.session.Login()
+	if err != nil {
+		d.problem("창 로그인 실패", err, d.open)
+		return
+	}
+	w := application.NewWindow(d.options(login))
 	d.window = w
 	d.loaded = false
 	var allow atomic.Bool
@@ -181,8 +191,7 @@ func (d *desktop) open() {
 }
 
 func (d *desktop) origin() string {
-	base, _, _ := strings.Cut(d.session.Login(), "/login?")
-	return base
+	return d.session.Origin()
 }
 
 func (d *desktop) script(code string) {
@@ -200,15 +209,19 @@ func (d *desktop) navigate() {
 	d.target = ""
 }
 
-func (d *desktop) report(line string) {
+func (d *desktop) report(text string) {
+	d.appendLine(theora.DesktopLine{Level: "error", Text: text})
+	d.render()
+}
+
+func (d *desktop) appendLine(line theora.DesktopLine) {
 	if measuring {
-		log.Print(line)
+		log.Print(line.Text)
 	}
 	if len(d.lines) == 32 {
 		d.lines = slices.Delete(d.lines, 0, 1)
 	}
 	d.lines = append(d.lines, line)
-	d.render()
 }
 
 func (d *desktop) render() {
@@ -230,7 +243,12 @@ func (d *desktop) render() {
 
 func (d *desktop) browser() {
 	if d.session != nil {
-		d.external(d.session.Login())
+		href, err := d.session.Login()
+		if err != nil {
+			d.problem("브라우저 로그인 실패", err, d.browser)
+			return
+		}
+		d.external(href)
 	}
 }
 
@@ -239,14 +257,18 @@ func (d *desktop) external(href string) {
 	if err != nil || u.Hostname() == "" || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") {
 		return
 	}
-	if err := d.app.Browser.OpenURL(href); err != nil {
+	if err := theora.OpenBrowser(href); err != nil {
 		d.report("기본 브라우저를 열 수 없습니다.")
 	}
 }
 
 func (d *desktop) receive(w application.Window, msg string, info *application.OriginInfo) {
 	d.post(func() {
-		if d.window != w || info == nil || d.session == nil {
+		if w == d.failure && d.failure != nil {
+			d.problemAction(msg)
+			return
+		}
+		if (d.window != w && !d.children[w]) || info == nil || d.session == nil {
 			return
 		}
 		prefix := d.origin() + "/"
@@ -254,15 +276,41 @@ func (d *desktop) receive(w application.Window, msg string, info *application.Or
 			return
 		}
 		if href, ok := strings.CutPrefix(msg, "open "); ok {
-			if measuring {
+			if strings.HasPrefix(href, prefix) {
+				d.openDocument(href)
+			} else if measuring {
 				d.ready <- msg
 			} else {
 				d.external(href)
 			}
 			return
 		}
-		d.command(msg)
+		if w == d.window {
+			d.command(msg)
+		} else if measuring && msg == "linked" {
+			d.ready <- msg
+		}
 	})
+}
+
+func (d *desktop) openDocument(href string) {
+	w := application.NewWindow(application.WebviewWindowOptions{Title: "Theora", URL: href, Width: 920, Height: 700})
+	d.children[w] = true
+	w.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) { d.post(func() { delete(d.children, w) }) })
+	w.OnWindowEvent(events.Windows.WebViewNavigationCompleted, func(*application.WindowEvent) {
+		d.post(func() {
+			if d.session == nil || !d.children[w] {
+				return
+			}
+			code := links
+			if measuring {
+				code += ";if (JSON.parse(document.body.innerText).ok) chrome.webview.postMessage('linked')"
+			}
+			w.ExecJSNow(fmt.Sprintf("if(location.origin===%q){%s}", d.origin(), code))
+		})
+	})
+	d.app.Window.Add(w)
+	w.Run()
 }
 
 func (d *desktop) command(msg string) {

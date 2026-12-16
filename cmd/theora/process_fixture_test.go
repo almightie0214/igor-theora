@@ -162,11 +162,11 @@ func addTaskCLI(t *testing.T, home, profile, path string, env ...string) string 
 }
 
 type testConsole struct {
-	t           *testing.T
-	base, login string
-	client      *http.Client
-	process     *os.Process
-	guard       *os.Process
+	t                 *testing.T
+	base, login, home string
+	client            *http.Client
+	process           *os.Process
+	guard             *os.Process
 	// quit ends a console started with a model as a person does; stop and kill end it at once.
 	stop, kill, quit func()
 	closeSignal      func(bool)
@@ -224,7 +224,7 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 	t.Cleanup(kill)
 	line := receive(t, first, nil, "console startup")
 	login, ok := strings.CutPrefix(line, "console: ")
-	base, _, valid := strings.Cut(login, "/login?token=")
+	base, _, valid := strings.Cut(login, "/login?code=")
 	if !ok || !valid || !strings.HasPrefix(base, "http://127.0.0.1:") {
 		t.Fatalf("console startup: %s", line)
 	}
@@ -253,7 +253,7 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.base, c.login, c.client = base, login, &http.Client{Jar: jar}
+	c.base, c.login, c.home, c.client = base, login, home, &http.Client{Jar: jar}
 	c.stop, c.kill, c.quit, c.guard = stop, kill, quit, guard
 	c.closeSignal = func(term bool) {
 		t.Helper()

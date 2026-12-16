@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"unsafe"
@@ -246,7 +247,7 @@ const (
 
 // Only tagged codes carry a Windows error. Process failures (e.g. a Go
 // panic) must never be mistaken for file-system diagnostics.
-func GrantExit(args []string) int {
+func GrantExit(args []string, diagnostics io.Writer) int {
 	if len(args) != 4 {
 		return windowsExit | int(windows.ERROR_INVALID_PARAMETER)
 	}
@@ -258,7 +259,7 @@ func GrantExit(args []string) int {
 		return partialExit
 	}
 	if errors.Is(err, errMultipleLinks) {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintln(diagnostics, err)
 		return linkedExit
 	}
 	if errors.Is(err, errTargetChanged) {
@@ -267,7 +268,7 @@ func GrantExit(args []string) int {
 	if code, ok := errors.AsType[windows.Errno](err); ok && code <= 0xffff {
 		return windowsExit | int(code)
 	}
-	fmt.Fprintln(os.Stderr, err)
+	fmt.Fprintln(diagnostics, err)
 	return 1
 }
 

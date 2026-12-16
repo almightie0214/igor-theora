@@ -67,19 +67,21 @@ go test -count=1 -timeout=0 ./...
 
 ## Windows 데스크톱 앱
 
-64비트 Windows에서 WebView2 런타임과 위의 샌드박스를 준비한다. WebView2가 없다면 [Microsoft 설치 페이지](https://developer.microsoft.com/microsoft-edge/webview2/)에서 Evergreen Runtime을 설치한다. PowerShell에서 저장소 맨 위를 기준으로 실행한다. 폴더를 바꾸려면 `$env:THEORA_HOME`에 원하는 홈의 절대 경로를 지정한다.
+64비트 Windows에서 WebView2 런타임과 위의 샌드박스를 준비한다. WebView2가 없다면 [Microsoft 설치 페이지](https://developer.microsoft.com/microsoft-edge/webview2/)에서 Evergreen Runtime을 설치한다. PowerShell에서 저장소 맨 위를 기준으로 실행한다. 앱은 항상 실행 파일을 넣은 `bin`의 상위 폴더를 홈으로 쓴다. Windows 로그인과 알림 클릭으로 열 때도 같은 홈을 사용하도록 `THEORA_HOME`을 무시한다.
 
 ```powershell
 npm --prefix web ci
 npm --prefix web run build
 $env:CGO_ENABLED = '0'
-$env:THEORA_HOME = Join-Path $PWD '.theora\desktop'
-go build -o "$env:THEORA_HOME\bin\theora-worker.exe" ./cmd/theora-worker
-go build -ldflags '-H=windowsgui' -o "$env:THEORA_HOME\bin\theora-app.exe" ./cmd/theora-app
-& "$env:THEORA_HOME\bin\theora-app.exe"
+$appHome = Join-Path $PWD '.theora\desktop'
+go build -o "$appHome\bin\theora-worker.exe" ./cmd/theora-worker
+go build -ldflags '-H=windowsgui' -o "$appHome\bin\theora-app.exe" ./cmd/theora-app
+& "$appHome\bin\theora-app.exe"
 ```
 
 앱이 직접 콘솔을 시작한다. 기본 주소는 `127.0.0.1:7317`이다. 다른 홈이 이 포트를 쓰면 `--addr 127.0.0.1:0`으로 빈 포트를 배정받거나 원하는 포트를 지정한다. 같은 홈의 터미널 서버가 먼저 떠 있다면 그 주소에 붙는다. 앱 설치본에는 터미널용 `theora.exe`가 필요 없다. Windows 로그인 때 자동 실행은 기본으로 꺼져 있다. 자동 실행은 `bin` 아래의 실행 파일 경로를 사용한다.
+
+로그인 주소에는 한 번만 쓸 수 있는 코드가 들어 있다. 다시 열려면 앱에서 브라우저 열기나 폰 접속을 다시 선택한다. 터미널에서 출력한 PC용 코드와 폰용 코드는 서로 다르다. 로그인 쿠키가 있는 앱의 자료는 사용자 프로필의 `.theora/secrets/webview2` 아래 홈별 폴더에 둔다. 같은 콘솔의 파일 링크는 앱 안에서 열고 바깥 링크는 기본 브라우저에서 연다.
 
 창을 닫으면 화면만 사라진다. 알림 영역에서 다시 열거나 기본 브라우저로 접속할 수 있다. **끝내기**를 고르면 같은 홈의 터미널에서 시작한 Task도 멈추고 서버가 종료된다. 설정의 일반 탭에서 창을 닫을 때도 끝내도록 정할 수 있다. 멈춘 Task는 다시 켠 뒤 Task 목록에서 직접 실행한다.
 
@@ -89,22 +91,24 @@ go build -ldflags '-H=windowsgui' -o "$env:THEORA_HOME\bin\theora-app.exe" ./cmd
 
 ### Windows 앱 측정
 
-반복 측정은 끝날 때 앱도 정상 종료한다. **실제 홈과 사용자 프로필을 쓰지 않는다.** 시험용 폴더와 포트를 따로 정한다. 창을 계속 열어 두는 측정은 아래 인자에서 `--measure 1000`을 `--observe 1m`으로 바꾸고, 측정을 마칠 때 알림 영역에서 끝낸다. 측정 기록에 로그인 주소를 적지 않는다.
+동작 확인은 아래 예처럼 3회만 실행한다. 1,000회 반복 측정은 사용 중 누수가 의심될 때만 한다. 반복 측정은 끝날 때 앱도 정상 종료한다. **실제 홈과 사용자 프로필을 쓰지 않는다.** 시험용 폴더와 포트를 따로 정한다. 창을 계속 열어 두는 측정은 아래 인자에서 `--measure 3`을 `--observe 1m`으로 바꾸고, 측정을 마칠 때 알림 영역에서 끝낸다. 측정 기록에 로그인 주소를 적지 않는다.
 
 ```powershell
 $root = Join-Path $PWD '.theora\window-check'
-$program = "$env:THEORA_HOME\bin\theora-app.exe"
-$env:THEORA_HOME = Join-Path $root 'home'
+$bin = Join-Path $root 'home\bin'
+$program = Join-Path $bin 'theora-app.exe'
+New-Item -ItemType Directory -Force $bin | Out-Null
+Copy-Item "$appHome\bin\theora-app.exe","$appHome\bin\theora-worker.exe" $bin
 $env:USERPROFILE = $env:HOME = Join-Path $root 'profile'
 New-Item -ItemType Directory -Force $env:USERPROFILE | Out-Null
-Start-Process -FilePath $program -ArgumentList '--addr 127.0.0.1:0 --measure 1000' -Wait -RedirectStandardError "$root\measure.log"
+Start-Process -FilePath $program -ArgumentList '--addr 127.0.0.1:0 --measure 3' -Wait -RedirectStandardError "$root\measure.log"
 ```
 
 `load`는 회차, 준비까지 걸린 밀리초, WebView2 프로세스 수와 전용 메모리 합계(바이트)다. `zero`는 회차와 창 및 WebView2 프로세스가 모두 사라질 때까지 걸린 밀리초다. `sample`은 회차, 앱 전용 메모리(바이트), 핸들 수, 고루틴 수, 가비지 수집 뒤 Go 힙(바이트)이다. `observe`는 앱 전용 메모리와 자바스크립트 사용량(바이트), 문서·노드·이벤트 처리기 수다. 여러 구간을 비교해 증가 폭이 줄고 일정 범위에 머무는지 확인한다. 끝나면 [저장 자료와 수명](docs/재설계-코어-인터페이스.md#저장-자료와-수명)에 따라 시험용 홈에 해당하는 등록만 지우고 측정 자료와 임시 폴더를 정리한다.
 
 ## 명령
 
-홈은 `THEORA_HOME` 또는 실행 파일이 든 `<홈>\bin\`의 상위 폴더다. secrets는 `~/.theora/secrets`에 둔다.
+터미널 명령의 홈은 `THEORA_HOME` 또는 실행 파일이 든 `<홈>\bin\`의 상위 폴더다. secrets는 `~/.theora/secrets`에 둔다.
 
 ```text
 theora console [--addr IP:PORT] | task add <file> [T-번호] | run <task-id> | status [task-id] | tell <task-id> <내용…> | login <provider> | models [provider]

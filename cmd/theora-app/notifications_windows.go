@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"golang.org/x/sys/windows/registry"
 	"net/url"
 	"runtime"
 	"strings"
@@ -30,6 +31,15 @@ func (d *desktop) notifications() (chan<- theora.DesktopEvent, func()) {
 	if err := n.ServiceStartup(d.app.Context(), application.ServiceOptions{}); err != nil {
 		d.report("Windows 알림 준비 실패 · " + err.Error())
 		return nil, func() {}
+	}
+	// Wails registers the unique ID as both key and label. Keep the key
+	// home-specific while giving Windows a human-readable display name.
+	key, err := registry.OpenKey(registry.CURRENT_USER, notifications.ToastRegistryPath+d.id, registry.SET_VALUE)
+	if err == nil {
+		err = errors.Join(key.SetStringValue("DisplayName", "Theora"), key.Close())
+	}
+	if err != nil {
+		d.report("알림 표시 이름 설정 실패 · " + err.Error())
 	}
 	ctx, cancel := context.WithCancel(d.app.Context())
 	queue := make(chan theora.DesktopEvent, 16)

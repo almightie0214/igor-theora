@@ -10,14 +10,15 @@ import (
 	"os/exec"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/internal/theora"
 	"github.com/skip2/go-qrcode"
 	"golang.org/x/sys/windows"
 )
 
 func (d *desktop) phone() {
-	w, login := d.window, d.session.Login()
+	w, session := d.window, d.session
 	go func() {
-		image, err := phoneCode(d.app.Context(), login)
+		image, err := phoneCode(d.app.Context(), session)
 		d.post(func() {
 			if d.window != w {
 				return
@@ -45,7 +46,7 @@ func tailscale(ctx context.Context, dst any, args ...string) error {
 	return nil
 }
 
-func phoneCode(ctx context.Context, login string) (string, error) {
+func phoneCode(ctx context.Context, session *theora.DesktopSession) (string, error) {
 	var status struct{ Self struct{ DNSName string } }
 	if err := tailscale(ctx, &status, "status", "--json"); err != nil {
 		return "", err
@@ -65,11 +66,16 @@ func phoneCode(ctx context.Context, login string) (string, error) {
 		return "", err
 	}
 	key := name + ":443"
-	dest, _ := url.Parse(login)
+	dest, _ := url.Parse(session.Origin())
 	proxy, err := url.Parse(serve.Web[key].Handlers["/"].Proxy)
 	if err != nil || proxy.Scheme != "http" || proxy.Port() != dest.Port() || strings.Trim(proxy.Path, "/") != "" || !localTarget(proxy.Hostname()) || serve.AllowFunnel[key] || !serve.TCP["443"].HTTPS {
 		return "", fmt.Errorf("Tailscale Serve에서 https://%s/ 를 http://%s 로 연결하세요. 공개 연결은 사용할 수 없습니다.", name, dest.Host)
 	}
+	login, err := session.Login()
+	if err != nil {
+		return "", err
+	}
+	dest, _ = url.Parse(login)
 	dest.Scheme, dest.Host = "https", name
 	data, err := qrcode.Encode(dest.String(), qrcode.Medium, 320)
 	if err != nil {

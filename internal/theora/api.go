@@ -68,6 +68,7 @@ func (a *consoleAPI) routes() http.Handler {
 	mux.HandleFunc("GET /api/desktop/events", a.output.stream)
 	mux.HandleFunc("POST /api/desktop/shutdown", a.shutdownConsole)
 	routes := map[string]endpoint{
+		"POST /api/desktop/login": func(*http.Request) (any, error) { return a.codes.issue(), nil },
 		"POST /api/sandbox/grants/{ticket}": func(r *http.Request) (any, error) {
 			err := a.conversations.GrantAccess(r.PathValue("ticket"))
 			if err == nil {

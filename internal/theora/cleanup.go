@@ -71,22 +71,40 @@ func (p *cleanupProcess) wait(ctx context.Context) error {
 	return err
 }
 
-func (p *cleanupProcess) stop(output io.Writer) {
+func (p *cleanupProcess) abortStartup() error {
 	if p.life == nil {
-		return // No watcher was started, or it has already exited.
+		return nil
 	}
+	return errors.Join(p.life.Close(), p.cmd.Wait())
+}
+
+func (p *cleanupProcess) stop(home string, wait bool) error {
+	if p.life == nil {
+		return nil
+	}
+	var failure error
 	if p.clean {
 		if _, err := p.life.Write([]byte{1}); err != nil {
-			fmt.Fprintln(output, "정리 프로세스에 종료 알림 실패:", err)
+			failure = fmt.Errorf("정리 프로세스에 종료 알림 실패: %w", err)
 		}
 	}
-	p.life.Close()
-	if p.clean {
+	failure = errors.Join(failure, p.life.Close())
+	if p.clean || wait {
 		<-p.exited
 		if p.exitErr != nil {
-			fmt.Fprintln(output, "정리 프로세스 종료 실패:", p.exitErr)
+			failure = errors.Join(failure, fmt.Errorf("정리 프로세스 종료 실패: %w", p.exitErr))
+			if !p.clean {
+				path := filepath.Join(home, "data", "cleanup-error.txt")
+				data, readErr := fileio.ReadFile(path)
+				if readErr != nil {
+					failure = errors.Join(failure, readErr)
+				} else {
+					failure = errors.Join(failure, fmt.Errorf("%s: %s", path, data))
+				}
+			}
 		}
 	}
+	return failure
 }
 
 // The same barrier is held by the watcher or, without one, the console.
@@ -127,15 +145,15 @@ func waitCleanupLock(ctx context.Context, home string) (*os.File, error) {
 	}
 }
 
-func watcherWarning(stderr io.Writer, err error) {
-	fmt.Fprintln(stderr, strings.Join(strings.Fields(err.Error()), " "))
+func watcherWarning(output *consoleOutput, err error) {
+	output.line("error", strings.Join(strings.Fields(err.Error()), " "))
 }
 
 // Read the handshake before Wait closes the pipes. After readiness the
 // console lock alone excludes a successor if this watcher dies.
-func (a *consoleAPI) supervise(ctx context.Context, p *cleanupProcess, stderr io.Writer) {
+func (a *consoleAPI) supervise(ctx context.Context, p *cleanupProcess, output *consoleOutput) {
 	if p.warning != nil {
-		watcherWarning(stderr, p.warning)
+		watcherWarning(output, p.warning)
 	}
 	if p.cmd != nil {
 		err := p.wait(ctx)
@@ -146,7 +164,7 @@ func (a *consoleAPI) supervise(ctx context.Context, p *cleanupProcess, stderr io
 				if cause == nil {
 					cause = errors.New("준비 후 예기치 않게 종료됨")
 				}
-				watcherWarning(stderr, withoutWatcher(cause))
+				watcherWarning(output, withoutWatcher(cause))
 			}
 			close(p.exited)
 		}()
@@ -154,7 +172,7 @@ func (a *consoleAPI) supervise(ctx context.Context, p *cleanupProcess, stderr io
 			return
 		}
 		if err == nil {
-			a.startCleanup(ctx, stderr)
+			a.startCleanup(ctx, output)
 			select {
 			case <-ctx.Done():
 			case <-p.exited:
@@ -164,20 +182,20 @@ func (a *consoleAPI) supervise(ctx context.Context, p *cleanupProcess, stderr io
 		}
 		<-p.exited
 		p.life = nil
-		watcherWarning(stderr, withoutWatcher(fmt.Errorf("준비 통보 실패: %w", errors.Join(err, p.exitErr))))
+		watcherWarning(output, withoutWatcher(fmt.Errorf("준비 통보 실패: %w", errors.Join(err, p.exitErr))))
 	}
 	lock, err := waitCleanupLock(ctx, a.home)
 	if err != nil {
 		if ctx.Err() == nil {
 			err = fmt.Errorf("샌드박스 정리 잠금 실패: %w", err)
-			fmt.Fprintln(stderr, err)
+			output.line("error", err.Error())
 			a.conversations.CleanupBlocked(err)
 			a.settingsChanged()
 		}
 		return
 	}
 	defer lock.Close()
-	a.startCleanup(ctx, stderr)
+	a.startCleanup(ctx, output)
 	<-ctx.Done()
 }
 
@@ -215,30 +233,31 @@ func watchConsole(home, profile string) error {
 
 func recoverConsole(home, profile string, db *store.Store) error {
 	ctx := context.Background()
-	e, err := conversation.New(ctx, conversation.Options{Home: home, Profile: profile, Store: db})
+	output := &consoleOutput{terminal: io.Discard, closing: true}
+	e, err := conversation.New(ctx, conversation.Options{Home: home, Profile: profile, Store: db, Report: output.report})
 	if err != nil {
 		return err
 	}
-	defer e.Close()
 	sweepSession(ctx, e, nil)
+	e.Close()
 	err, _ = e.CleanupStatus()
-	return err
+	return errors.Join(err, output.closeError())
 }
 
-func (a *consoleAPI) startCleanup(ctx context.Context, stderr io.Writer) {
+func (a *consoleAPI) startCleanup(ctx context.Context, output *consoleOutput) {
 	path := filepath.Join(a.home, "data", "cleanup-error.txt")
 	data, err := fileio.ReadFile(path)
 	if err == nil {
-		fmt.Fprintf(stderr, "이전 콘솔 종료 후 정리 실패: %s\n", data)
+		output.line("error", "이전 콘솔 종료 후 정리 실패: "+string(data))
 		err = os.Remove(path)
 	} else if errors.Is(err, os.ErrNotExist) {
 		err = nil
 	}
 	sweepSession(ctx, a.conversations, err)
 	if failure, _ := a.conversations.CleanupStatus(); failure != nil {
-		fmt.Fprintln(stderr, "지난 세션 정리 실패:", failure)
+		output.report("지난 세션 정리 실패", failure)
 	} else {
-		fmt.Fprintln(stderr, "지난 세션의 샌드박스 정리 끝")
+		output.line("success", "지난 세션의 샌드박스 정리 끝")
 	}
 	a.settingsChanged()
 	// Startup no longer holds Task locks that automatic archiving treats as active runs.

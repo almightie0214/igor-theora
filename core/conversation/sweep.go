@@ -35,7 +35,7 @@ func (l *live) sandboxNotice(line string, tickets ...string) {
 
 func (e *Engine) recordSandboxNotice(id, line string, tickets ...string) {
 	if record := e.Store.ConversationEvent(id, "notice", "turn", line, map[string]any{"text": line, "grants": tickets}); record != nil {
-		fmt.Fprintln(os.Stderr, line, record)
+		e.Report(line, record)
 	}
 }
 

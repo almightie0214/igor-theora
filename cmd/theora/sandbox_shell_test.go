@@ -49,7 +49,7 @@ func TestSRTSandboxConversationShell(t *testing.T) {
 	c := actionConsole(t, testdir.Steps(readOnly(readCommand, 0.95), readOnly(writeCommand, 0.45), risk))
 	testdir.Write(t, filepath.Join(c.repo, "notes dir", "first.txt"), "error: ordinary file text")
 	testdir.Write(t, filepath.Join(c.repo, "notes dir", "second.txt"), "second note")
-	secret := filepath.Join(c.profile, ".theora", "secrets", "locked.txt")
+	secret := filepath.Join(c.profile, ".theora", "secrets", "webview2", "Theora.Desktop.fixture", "EBWebView", "Default", "History")
 	testdir.Write(t, secret, "secret fixture")
 	readSecret := read + `"` + secret + `" && ` + read + "CLAUDE.md"
 	// A linked worktree, and a remote branch whose name makes refs/remotes/origin hold
