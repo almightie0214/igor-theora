@@ -26,9 +26,10 @@ paths의 경로는 base에 실제로 있어야 한다.
 검사를 직접 돌려 확인하지 않아도 된다. 등록하면 써라가 깨끗한 사본에서 준비 명령과 검사 명령을 모두 돌려 확인하고, 통과하지 않으면 까닭을 알린다.`
 
 type Registration struct {
-	ContractName string
-	Contract     gitops.Object
-	GateText     string
+	ContractName           string
+	Contract               gitops.Object
+	repo, location, commit string
+	gate                   gitops.Object
 }
 
 // Resolve the branch once per preview or approval. Read the gate and the
@@ -50,9 +51,10 @@ func (g Task) ReadRegistration(ctx context.Context, preview int, contracts ...st
 		if len(asked) == 1 {
 			return asked[0].ID + ":" + gate.Filename, -1
 		}
-		n := len(asked) - 2
+		files := asked[2:]
+		n := len(files)
 		if n > 0 {
-			if file := asked[n+1]; file.Mode == "100644" || file.Mode == "100755" {
+			if file := files[n-1]; file.Mode == "100644" || file.Mode == "100755" {
 				reg.ContractName, reg.Contract = contracts[n-1], file
 				return "", 0
 			}
@@ -68,37 +70,35 @@ func (g Task) ReadRegistration(ctx context.Context, preview int, contracts ...st
 	if found[0].ID == "" {
 		return reg, fmt.Errorf("%s 확인 실패: 브랜치가 없음", location)
 	}
-	if len(contracts) > 0 && reg.ContractName == "" {
-		return reg, nil
-	}
-	reg.GateText, err = g.checkGate(ctx, found[0].ID, found[1])
-	return reg, err
+	reg.repo, reg.location, reg.commit, reg.gate = g.Repo, location, found[0].ID, found[1]
+	return reg, nil
 }
 
-func (g Task) checkGate(ctx context.Context, commit string, file gitops.Object) (string, error) {
-	location := "base " + g.Base
-	if file.Mode != "100644" && file.Mode != "100755" {
-		return "", missingGateInstructions(location, "base에 커밋한 뒤")
+// Check paths only after the caller has accepted the contract. A changed
+// contract invalidates the approval before any gate diagnostic applies.
+func (r Registration) GateText(ctx context.Context) (string, error) {
+	if r.gate.Mode != "100644" && r.gate.Mode != "100755" {
+		return "", missingGateInstructions(r.location, "base에 커밋한 뒤")
 	}
-	data := file.Data
+	data := r.gate.Data
 	paths, err := registrationGatePaths(data)
 	if err != nil {
 		return "", err
 	}
 	if len(paths) > 0 {
-		cmd, err := gitops.ProjectCommand(ctx, g.Repo, "ls-tree", "-rtz", "--full-tree", "--name-only", commit)
+		cmd, err := gitops.ProjectCommand(ctx, r.repo, "ls-tree", "-rtz", "--full-tree", "--name-only", r.commit)
 		if err != nil {
 			return "", err
 		}
 		out, err := cmd.Output()
 		if err != nil {
-			return "", fmt.Errorf("%s의 검사 경로 조회 실패: %w", location, err)
+			return "", fmt.Errorf("%s의 검사 경로 조회 실패: %w", r.location, err)
 		}
 		for path := range strings.SplitSeq(string(out), "\x00") {
 			delete(paths, path)
 		}
 		if len(paths) != 0 {
-			return "", fmt.Errorf("%s에 검사 경로 %q 없음 (%s의 paths)", location, slices.Sorted(maps.Keys(paths))[0], gate.Filename)
+			return "", fmt.Errorf("%s에 검사 경로 %q 없음 (%s의 paths)", r.location, slices.Sorted(maps.Keys(paths))[0], gate.Filename)
 		}
 	}
 	return string(data), nil

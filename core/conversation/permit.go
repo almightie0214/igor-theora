@@ -265,31 +265,34 @@ func (l *live) previewTask(ctx context.Context, p *Pending, a *taskArgs) error {
 }
 
 func (p *Pending) loadRegistration(ctx context.Context, a taskloop.Task) error {
-	var err error
+	location, action := "base "+a.Base, "AGENTS.md로 base에 커밋한 뒤"
 	if p.RepoInit != nil {
+		location, action = "폴더 루트", "AGENTS.md로 폴더 루트에 작성한 뒤"
+		var err error
 		p.ContractName, p.ContractText, p.contractID, err = localContract(a.Repo)
-		if err == nil && p.ContractName != "" {
+		if err != nil {
+			return err
+		}
+		if p.ContractName != "" {
 			p.GateText, err = a.ReadFolderGate()
+			return err
 		}
 	} else {
 		reg, err := a.ReadRegistration(ctx, contractLimit+1, contractNames...)
 		if err != nil {
 			return err
 		}
-		p.ContractName, p.contractID, p.GateText = reg.ContractName, reg.Contract.ID, reg.GateText
-		p.ContractText, err = readContractPreview(bytes.NewReader(reg.Contract.Data))
-		if err != nil {
+		if reg.ContractName != "" {
+			p.ContractName, p.contractID = reg.ContractName, reg.Contract.ID
+			p.ContractText, err = readContractPreview(bytes.NewReader(reg.Contract.Data))
+			if err != nil {
+				return err
+			}
+			p.GateText, err = reg.GateText(ctx)
 			return err
 		}
 	}
-	if err == nil && p.ContractName == "" {
-		location, action := "base "+a.Base, "AGENTS.md로 base에 커밋한 뒤"
-		if p.RepoInit != nil {
-			location, action = "폴더 루트", "AGENTS.md로 폴더 루트에 작성한 뒤"
-		}
-		err = fmt.Errorf("%s에 프로젝트 계약(AGENTS.md 또는 CLAUDE.md)이 없음. 사람과 계약(언어, 구조, 빌드·검사 명령, 코드 스타일, 관례)을 정해 %s 다시 등록", location, action)
-	}
-	return err
+	return fmt.Errorf("%s에 프로젝트 계약(AGENTS.md 또는 CLAUDE.md)이 없음. 사람과 계약(언어, 구조, 빌드·검사 명령, 코드 스타일, 관례)을 정해 %s 다시 등록", location, action)
 }
 
 func (p Pending) confirmTaskDefinition(text string, err error) error {
@@ -326,16 +329,23 @@ func (l *live) confirmTaskContract(ctx context.Context, p Pending, a taskloop.Ta
 			return err
 		}
 		reg, err := a.ReadRegistration(ctx, 0, p.ContractName)
-		if err == nil && reg.ContractName == "" {
+		if err != nil {
+			return err
+		}
+		if reg.ContractName == "" {
 			return fmt.Errorf("첫 커밋에 프로젝트 계약 파일이 없음 (%s). Git 제외 규칙을 확인하고 계약을 커밋한 뒤 다시 등록", p.ContractName)
 		}
+		_, err = reg.GateText(ctx)
 		return err
 	}
 	reg, err := a.ReadRegistration(ctx, 0, contractNames...)
-	if err == nil && (reg.ContractName != p.ContractName || reg.Contract.ID != p.contractID) {
+	if err != nil {
+		return err
+	}
+	if reg.ContractName != p.ContractName || reg.Contract.ID != p.contractID {
 		return errors.New("승인 대기 중 base의 프로젝트 계약이 바뀜. 확인한 뒤 다시 등록")
 	}
-	return p.confirmTaskDefinition(reg.GateText, err)
+	return p.confirmTaskDefinition(reg.GateText(ctx))
 }
 
 func (l *live) readDesign(ctx context.Context, path string) ([]byte, error) {
