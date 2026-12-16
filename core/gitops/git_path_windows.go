@@ -7,10 +7,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"golang.org/x/sys/windows/registry"
 )
+
+func hideWindow(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true} }
 
 func installedGitPaths() []string {
 	var paths []string
@@ -39,6 +43,9 @@ func installedGitPaths() []string {
 }
 
 func executablePath() (string, error) {
+	if config.Tools.Git != "" {
+		return config.Tools.Git, nil
+	}
 	path, err := exec.LookPath("git")
 	if errors.Is(err, exec.ErrNotFound) {
 		if refreshErr := refreshPath(installedGitPaths()); refreshErr != nil {

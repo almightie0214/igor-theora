@@ -17,7 +17,28 @@ import (
 	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
+// Hold a shared lock through the final stop record and cleanup. A desktop
+// shutdown takes exclusive ownership before it closes the console.
 func (s *Store) StartTask(id string) (func() error, error) {
+	leave, ok, err := fileio.TrySharedLockFile(filepath.Join(s.home, "data", "runs.lock"))
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, errors.New("앱을 끝내는 중입니다")
+	}
+	release, err := s.startTask(id)
+	if err != nil {
+		return nil, errors.Join(err, leave())
+	}
+	return func() error { return errors.Join(release(), leave()) }, nil
+}
+
+func (s *Store) TaskIDs() ([]string, error) {
+	return readRows(s.db, "SELECT id FROM tasks ORDER BY id", func(r *sql.Rows, id *string) error { return r.Scan(id) })
+}
+
+func (s *Store) startTask(id string) (func() error, error) {
 	release, acquired, err := s.TryLockTask(id)
 	if err != nil {
 		return nil, err

@@ -14,6 +14,11 @@ func TryLockFile(path string) (release func() error, acquired bool, err error) {
 	return tryPathLock(path, true)
 }
 
+// TrySharedLockFile joins other readers unless an exclusive owner is active.
+func TrySharedLockFile(path string) (func() error, bool, error) {
+	return tryPathLock(path, false)
+}
+
 // LockFile waits for a shared or exclusive lock until ctx ends.
 func LockFile(ctx context.Context, path string, exclusive bool) (func() error, error) {
 	for {

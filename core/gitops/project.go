@@ -13,6 +13,13 @@ import (
 	"strings"
 )
 
+// Command keeps Git's console hidden when launched by a GUI process.
+func Command(ctx context.Context, exe string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, exe, args...)
+	hideWindow(cmd)
+	return cmd
+}
+
 // ProjectCommand runs Git in a user's repository as the user's own Git would:
 // with the user's environment, global, included and repository configuration
 // and safe.directory list. Only variables that would point Git at another
@@ -27,7 +34,7 @@ func ProjectCommand(ctx context.Context, repo string, args ...string) (*exec.Cmd
 		return nil, err
 	}
 	// Some calls write the project's files into Task folders deeper than the project.
-	cmd := exec.CommandContext(ctx, exe, append([]string{"-c", LongPaths, "-c", "submodule.recurse=false"}, args...)...)
+	cmd := Command(ctx, exe, append([]string{"-c", LongPaths, "-c", "submodule.recurse=false"}, args...)...)
 	cmd.Dir = repo
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(s string) bool {
 		key, _, _ := strings.Cut(strings.ToUpper(s), "=")

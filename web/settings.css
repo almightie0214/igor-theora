@@ -37,3 +37,5 @@
   .archive-row { grid-template-columns:20px minmax(0,1fr) 56px; }
   .archive-when { grid-column:2 / -1; text-align:left }
 }
+
+.desktop-repair { overflow-wrap:anywhere }

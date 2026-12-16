@@ -48,7 +48,7 @@ func (g localGit) command(ctx context.Context, dir string, args ...string) *exec
 		"-c", "core.excludesFile=" + g.empty, "-c", "core.fsmonitor=false", "-c", "core.autocrlf=false",
 		"-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", gitops.LongPaths,
 		"--no-optional-locks", "--no-replace-objects"}
-	cmd := exec.CommandContext(ctx, g.exe, append(flags, args...)...)
+	cmd := gitops.Command(ctx, g.exe, append(flags, args...)...)
 	cmd.Dir, cmd.Env = dir, g.env
 	return cmd
 }

@@ -1663,6 +1663,8 @@ it('폴더 권한 알림에서 승인과 처리 중 상태를 보이고 하위 �
   reply('/api/sandbox/grants/folder', () => pending)
   await open(conversation({items:[{id: 1, kind: 'notice', text: '권한 변경 권리가 없음', recorded_at: stamp, grants: [{ticket:'folder', path:'X:\\shared', tree:false},{ticket:'repo', path:'X:\\repo', tree:true}]}]}))
   await visible('.notice code', 'X:\\repo')
+  await visible('.notice', '권한 목록을 바꿀 권리를 줍니다.')
+  await visible('.notice', '관리자 승인이 필요합니다.')
   await button('X:\\repo 이 폴더와 권한을 상속받는 하위 항목에 권한 변경 권리 주기')
   ;(await button('X:\\shared 이 폴더 하나에만 권한 변경 권리 주기')).click()
   await element('.notice', '권한을 바꾸는 중 · PC에서 관리자 승인이 필요합니다')

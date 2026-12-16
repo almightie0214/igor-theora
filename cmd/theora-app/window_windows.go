@@ -1,0 +1,334 @@
+package main
+
+import (
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/sandbox"
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
+)
+
+//go:embed links.js
+var links string
+
+type preferences struct {
+	X, Y, Width, Height    int
+	Maximised, QuitOnClose bool
+}
+
+const runKey = `Software\Microsoft\Windows\CurrentVersion\Run`
+
+func (d *desktop) configPath() string { return filepath.Join(d.home, "config", "desktop.json") }
+func (d *desktop) load() error {
+	var p preferences
+	if _, err := fileio.ReadJSON(d.configPath(), &p, true); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	d.settings = p
+	return nil
+}
+func (d *desktop) save(p preferences) {
+	if p == d.settings {
+		return
+	}
+	data, err := json.Marshal(p)
+	if err == nil {
+		err = fileio.WriteFile(d.configPath(), data, 0600)
+	}
+	if err != nil {
+		d.report("앱 설정 저장 실패 · " + err.Error())
+		return
+	}
+	d.settings = p
+}
+
+func (d *desktop) startup(change *bool) (bool, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return false, err
+	}
+	value := `"` + exe + `"`
+	if change == nil {
+		key, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.QUERY_VALUE)
+		if errors.Is(err, registry.ErrNotExist) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		defer key.Close()
+		v, _, err := key.GetStringValue(d.id)
+		if errors.Is(err, registry.ErrNotExist) {
+			return false, nil
+		}
+		return strings.EqualFold(v, value), err
+	}
+	key, _, err := registry.CreateKey(registry.CURRENT_USER, runKey, registry.SET_VALUE)
+	if err != nil {
+		return false, err
+	}
+	defer key.Close()
+	if *change {
+		return true, key.SetStringValue(d.id, value)
+	}
+	err = key.DeleteValue(d.id)
+	if errors.Is(err, registry.ErrNotExist) {
+		err = nil
+	}
+	return false, err
+}
+
+func (d *desktop) options() application.WebviewWindowOptions {
+	o := application.WebviewWindowOptions{Name: "console", Title: "Theora", URL: d.session.Login(), Width: 1100, Height: 760}
+	p := d.settings
+	if p.Maximised {
+		o.StartState = application.WindowStateMaximised
+	}
+	if p.Width > 0 && p.Height > 0 {
+		for _, screen := range d.app.Screen.GetAll() {
+			b := screen.WorkArea
+			if p.X+64 < b.X || p.X > b.X+b.Width-64 || p.Y < b.Y || p.Y > b.Y+b.Height-48 {
+				continue
+			}
+			o.X, o.Y, o.Width, o.Height = p.X, p.Y, min(p.Width, b.Width), min(p.Height, b.Height)
+			o.InitialPosition = application.WindowXY
+			break
+		}
+	}
+	return o
+}
+
+func (d *desktop) remember(w *application.WebviewWindow) {
+	if w.IsMinimised() {
+		return
+	}
+	p := d.settings
+	p.Maximised = w.IsMaximised()
+	if !p.Maximised {
+		p.X, p.Y = w.Position()
+		p.Width, p.Height = w.Size()
+	}
+	d.save(p)
+}
+
+func (d *desktop) open() {
+	if d.session == nil || d.closing.Load() {
+		return
+	}
+	if w := d.window; w != nil {
+		if w.IsMinimised() {
+			w.Restore()
+		}
+		w.Show().Focus()
+		d.navigate()
+		return
+	}
+	w := application.NewWindow(d.options())
+	d.window = w
+	d.loaded = false
+	var allow atomic.Bool
+	w.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		if allow.Load() || d.closing.Load() {
+			return
+		}
+		// Capture geometry before Wails destroys the native handle.
+		e.Cancel()
+		d.post(func() {
+			if d.window != w {
+				allow.Store(true)
+				w.Close()
+				return
+			}
+			if d.settings.QuitOnClose && !measuring {
+				d.quit()
+				return
+			}
+			d.remember(w)
+			d.window = nil
+			allow.Store(true)
+			w.Close()
+		})
+	})
+	w.OnWindowEvent(events.Windows.WebViewNavigationCompleted, func(*application.WindowEvent) {
+		d.post(func() {
+			if d.window != w {
+				return
+			}
+			d.loaded = true
+			d.script(links)
+			d.render()
+			d.navigate()
+			if measuring {
+				d.script(probe)
+			}
+		})
+	})
+	d.app.Window.Add(w)
+	w.Run()
+}
+
+func (d *desktop) origin() string {
+	base, _, _ := strings.Cut(d.session.Login(), "/login?")
+	return base
+}
+
+func (d *desktop) script(code string) {
+	if d.window != nil && d.session != nil {
+		d.window.ExecJSNow(fmt.Sprintf("if (location.origin===%q && window===top) {%s}", d.origin(), code))
+	}
+}
+
+func (d *desktop) navigate() {
+	if d.target == "" || !d.loaded {
+		return
+	}
+	path, _ := json.Marshal(d.target)
+	d.script(fmt.Sprintf("history.pushState({},'',%s);dispatchEvent(new PopStateEvent('popstate'))", path))
+	d.target = ""
+}
+
+func (d *desktop) report(line string) {
+	if measuring {
+		log.Print(line)
+	}
+	if len(d.lines) == 32 {
+		d.lines = slices.Delete(d.lines, 0, 1)
+	}
+	d.lines = append(d.lines, line)
+	d.render()
+}
+
+func (d *desktop) render() {
+	if d.window == nil || d.session == nil {
+		return
+	}
+	auto, err := d.startup(nil)
+	helper, problem := sandbox.SRTWindowsHelper()
+	state := map[string]any{"quit": d.settings.QuitOnClose, "startup": auto, "lines": d.lines, "helper": helper, "exe": d.serverExe, "busy": d.busy, "registration": d.registration}
+	if err != nil {
+		state["error"] = err.Error()
+	}
+	if problem != nil {
+		state["helperError"] = problem.Error()
+	}
+	data, _ := json.Marshal(state)
+	d.script(fmt.Sprintf("window.theoraDesktop=%s;dispatchEvent(new Event('theora-desktop'))", data))
+}
+
+func (d *desktop) browser() {
+	if d.session != nil {
+		d.external(d.session.Login())
+	}
+}
+
+func (d *desktop) external(href string) {
+	u, err := url.Parse(href)
+	if err != nil || u.Hostname() == "" || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") {
+		return
+	}
+	if err := d.app.Browser.OpenURL(href); err != nil {
+		d.report("기본 브라우저를 열 수 없습니다.")
+	}
+}
+
+func (d *desktop) receive(w application.Window, msg string, info *application.OriginInfo) {
+	d.post(func() {
+		if d.window != w || info == nil || d.session == nil {
+			return
+		}
+		prefix := d.origin() + "/"
+		if !strings.HasPrefix(info.Origin, prefix) || !strings.HasPrefix(info.TopOrigin, prefix) {
+			return
+		}
+		if href, ok := strings.CutPrefix(msg, "open "); ok {
+			if measuring {
+				d.ready <- msg
+			} else {
+				d.external(href)
+			}
+			return
+		}
+		d.command(msg)
+	})
+}
+
+func (d *desktop) command(msg string) {
+	switch msg {
+	case "ready":
+		if measuring {
+			d.ready <- msg
+		}
+	case "quit-on", "quit-off":
+		p := d.settings
+		p.QuitOnClose = msg == "quit-on"
+		d.save(p)
+		d.render()
+	case "startup-on", "startup-off":
+		on := msg == "startup-on"
+		if _, err := d.startup(&on); err != nil {
+			d.report(err.Error())
+		}
+		d.render()
+	case "browser":
+		d.browser()
+	case "phone":
+		d.phone()
+	case "sandbox-status":
+		d.checkRegistration()
+	case "register", "profile":
+		d.repair(msg == "profile")
+	}
+}
+
+func (d *desktop) checkRegistration() {
+	go func() {
+		err := sandbox.CheckRegistration(d.app.Context())
+		d.post(func() {
+			d.registration = ""
+			if err != nil {
+				d.registration = err.Error()
+			}
+			d.render()
+		})
+	}()
+}
+
+func (d *desktop) repair(profile bool) {
+	if d.busy {
+		return
+	}
+	text := "샌드박스 전용 계정과 그룹, 암호화된 비밀번호와 네트워크 필터를 다시 등록합니다. PC 전체 설정을 바꾸므로 관리자 승인이 필요합니다."
+	if profile {
+		text = "샌드박스 명령이 프로필의 도구와 설정을 읽게 합니다. 인증 저장소는 제외하지만 패키지 저장소 토큰이 든 파일은 읽힐 수 있습니다."
+	}
+	if dialog(text+"\n계속하시겠습니까?", windows.MB_OKCANCEL|windows.MB_ICONWARNING) != 1 {
+		return
+	}
+	d.busy = true
+	d.render()
+	go func() {
+		err := sandbox.RepairRegistration(d.app.Context(), profile)
+		d.post(func() {
+			d.busy = false
+			d.checkRegistration()
+			if err != nil {
+				d.report(err.Error())
+			} else {
+				d.report("샌드박스 설정을 적용했습니다.")
+			}
+		})
+	}()
+}

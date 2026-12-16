@@ -19,9 +19,9 @@ import (
 	"testing"
 	"time"
 
-	cli "github.com/almightie0214/igor-theora/cmd/theora"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
+	cli "github.com/almightie0214/igor-theora/internal/theora"
 )
 
 var fixtureDir string

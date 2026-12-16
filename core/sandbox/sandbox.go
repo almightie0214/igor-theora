@@ -192,7 +192,7 @@ func start(ctx context.Context, executable, dir string, policy Policy, env Env, 
 		input.Close()
 		return nil, err
 	}
-	cmd := exec.Command("node", "--input-type=module", "--eval", launcher, "--", index, workerCommand(executable, input.name))
+	cmd := exec.Command(nodePath(), "--input-type=module", "--eval", launcher, "--", index, workerCommand(executable, input.name))
 
 	cmd.Env = launcherEnv()
 	cmd.Dir = filepath.Dir(cmd.Path) // keep the host runtime out of the worktree
