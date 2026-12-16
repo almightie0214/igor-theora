@@ -109,6 +109,11 @@ while (!(Get-NetTCPConnection -State Listen -LocalAddress 127.0.0.1 -OwningProce
     Start-Sleep -Milliseconds 200
 }
 Invoke-Wizard $setup '' reinstall
+foreach ($text in '설치 위치', '먼저 앱과 서버를 끝내고', '앱과 서버의 종료 응답 대기') {
+    if (!(Select-String -Quiet -SimpleMatch -LiteralPath "$env:RUNNER_TEMP\reinstall.log" -Pattern $text)) {
+        throw "Missing Korean wizard text: $text"
+    }
+}
 if (!$live.HasExited) { throw 'Reinstall did not stop the running app' }
 Assert-Installed $true
 if ((Get-FileHash "$root\config\console-token").Hash -ne $token) { throw 'Reinstall replaced settings' }

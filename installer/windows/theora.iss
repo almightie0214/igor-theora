@@ -54,6 +54,8 @@ begin
   Result := Pos(' ' + Item + ' ', ' ' + Plan + ' ') > 0;
 end;
 
+// Go writes UTF-8. Inno decodes both Exec output streams (including --quit)
+// as UTF-8. Only raw file bytes need explicit decoding.
 function Invoke(Args: String): String;
 var
   Code, I: Integer;
@@ -104,7 +106,7 @@ var
   I, Count: Integer;
 begin
   if not LoadStringFromFile(ProtectedDir + '\download.txt', Data) then exit;
-  Line := String(Data);
+  Line := UTF8Decode(Data);
   I := Pos(' ', Line);
   if I = 0 then exit;
   Name := Copy(Line, 1, I-1);
@@ -228,7 +230,10 @@ begin
   Plan := Invoke('plan');
   NeedWeb := not (WebInstalled(HKLM32) or WebInstalled(HKCU));
   Page := CreateOutputMsgMemoPage(wpInfoBefore, '이 PC에서 진행할 작업',
-    '설치 전에 변경할 항목과 권한을 확인하세요.', '', Explanation);
+    '설치 전에 변경할 항목과 권한을 확인하세요.', '', '');
+  // The constructor takes ANSI/RTF bytes. Text accepts Unicode directly.
+  Page.RichEditViewer.Text := Explanation;
+  Log(Page.RichEditViewer.Text);
   Profile := TNewCheckBox.Create(Page);
   Profile.Parent := Page.Surface;
   Profile.Visible := Has('profile');
