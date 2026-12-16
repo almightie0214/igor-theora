@@ -57,30 +57,31 @@ func dialog(text string, style uint32) int32 {
 }
 
 type desktop struct {
-	connectionError                    string
-	app                                *application.App
-	tray                               *application.SystemTray
-	id, home, profile, addr, serverExe string
-	registration                       string
-	loaded                             bool
-	session                            *theora.DesktopSession
-	window                             *application.WebviewWindow
-	settings                           preferences
-	lines                              []theora.DesktopLine
-	notices                            chan<- theora.DesktopEvent
-	redraw                             chan struct{}
-	inbox                              inbox
-	failure                            *application.WebviewWindow
-	retry                              func()
-	children                           map[application.Window]bool
-	target                             string
-	busy                               bool
-	finished                           atomic.Bool
-	closing                            atomic.Bool
-	actions                            chan func()
-	ready                              chan struct{}
-	cycles                             int
-	failed                             error
+	connectionError              string
+	app                          *application.App
+	tray                         *application.SystemTray
+	id, home, profile, serverExe string
+	port                         uint16
+	registration                 string
+	loaded                       bool
+	session                      *theora.DesktopSession
+	window                       *application.WebviewWindow
+	settings                     preferences
+	lines                        []theora.DesktopLine
+	notices                      chan<- theora.DesktopEvent
+	redraw                       chan struct{}
+	inbox                        inbox
+	failure                      *application.WebviewWindow
+	retry                        func()
+	children                     map[application.Window]bool
+	target                       string
+	busy                         bool
+	finished                     atomic.Bool
+	closing                      atomic.Bool
+	actions                      chan func()
+	ready                        chan struct{}
+	cycles                       int
+	failed                       error
 }
 
 var measuring bool
@@ -88,7 +89,7 @@ var measuring bool
 func run(args []string) error {
 	flags := flag.NewFlagSet("theora-app", flag.ContinueOnError)
 	d := &desktop{actions: make(chan func(), 64), redraw: make(chan struct{}, 1), children: map[application.Window]bool{}}
-	flags.StringVar(&d.addr, "addr", "127.0.0.1:7317", "측정·시험 전용 콘솔 주소")
+	theora.ConsolePortFlag(flags, &d.port)
 	interval := flags.Duration("observe", 0, "열린 창과 서버의 메모리 측정 간격")
 	flags.IntVar(&d.cycles, "measure", 0, "창 열기와 닫기 반복 횟수")
 	if len(args) == 1 && strings.EqualFold(args[0], "-Embedding") {
@@ -98,7 +99,7 @@ func run(args []string) error {
 		return err
 	}
 	if flags.NArg() != 0 || d.cycles < 0 || *interval < 0 || d.cycles > 0 && *interval > 0 {
-		return errors.New("theora-app [--addr IP:PORT] [--measure N | --observe 1m]")
+		return errors.New("theora-app [--port N] [--measure N | --observe 1m]")
 	}
 	measuring = d.cycles > 0
 	if measuring {
@@ -179,7 +180,7 @@ func (d *desktop) post(f func()) {
 }
 
 func (d *desktop) connect() {
-	session, err := theora.Connect(d.app.Context(), d.home, d.profile, d.addr)
+	session, err := theora.Connect(d.app.Context(), d.home, d.profile, d.port)
 	if err != nil {
 		d.problem("콘솔을 시작할 수 없습니다", err, d.connect)
 		return

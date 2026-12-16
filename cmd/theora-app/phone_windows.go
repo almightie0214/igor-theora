@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"net"
 	"net/url"
 	"os/exec"
 	"strings"
@@ -68,7 +67,7 @@ func phoneCode(ctx context.Context, session *theora.DesktopSession) (string, err
 	key := name + ":443"
 	dest, _ := url.Parse(session.Origin())
 	proxy, err := url.Parse(serve.Web[key].Handlers["/"].Proxy)
-	if err != nil || proxy.Scheme != "http" || proxy.Port() != dest.Port() || strings.Trim(proxy.Path, "/") != "" || !localTarget(proxy.Hostname()) || serve.AllowFunnel[key] || !serve.TCP["443"].HTTPS {
+	if err != nil || proxy.Scheme != "http" || proxy.Host != dest.Host || strings.Trim(proxy.Path, "/") != "" || serve.AllowFunnel[key] || !serve.TCP["443"].HTTPS {
 		return "", fmt.Errorf("Tailscale Serve에서 https://%s/ 를 http://%s 로 연결하세요. 공개 연결은 사용할 수 없습니다.", name, dest.Host)
 	}
 	login, err := session.Login()
@@ -83,5 +82,3 @@ func phoneCode(ctx context.Context, session *theora.DesktopSession) (string, err
 	}
 	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(data), nil
 }
-
-func localTarget(host string) bool { return host == "localhost" || net.ParseIP(host).IsLoopback() }

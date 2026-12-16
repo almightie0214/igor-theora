@@ -178,7 +178,7 @@ func startConsole(t *testing.T, home, profile, model string, env ...string) *tes
 
 func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<- string, env ...string) *testConsole {
 	t.Helper()
-	cmd := childCLI(t, home, profile, model, "console", "--addr", "127.0.0.1:0")
+	cmd := childCLI(t, home, profile, model, "console", "--port", "0")
 	cmd.Env = append(cmd.Env, env...)
 	privateConsole(cmd)
 	cmd.Cancel = nil

@@ -79,19 +79,19 @@ go build -ldflags '-H=windowsgui' -o "$appHome\bin\theora-app.exe" ./cmd/theora-
 & "$appHome\bin\theora-app.exe"
 ```
 
-설치한 앱은 직접 실행하거나 Windows 로그인·알림으로 켜도 `127.0.0.1:7317`에서 콘솔을 시작한다. 다른 프로그램이 이 포트를 이미 사용 중이면 시작할 수 없는 원인을 앱에 표시한다. 같은 홈의 터미널 서버가 먼저 떠 있다면 그 주소에 붙는다. 앱 설치본에는 터미널용 `theora.exe`가 필요 없다. Windows 로그인 때 자동 실행은 기본으로 꺼져 있다. 자동 실행은 `bin` 아래의 실행 파일 경로를 사용한다.
+설치한 앱은 직접 실행하거나 Windows 로그인·알림으로 켜도 `127.0.0.1:7317`에서 콘솔을 시작한다. 다른 프로그램이 이 포트를 이미 사용 중이면 시작할 수 없는 원인을 앱에 표시한다. 같은 홈의 터미널 서버가 먼저 떠 있다면 그 서버가 사용 중인 포트로 연결한다. 앱 설치본에는 터미널용 `theora.exe`가 필요 없다. Windows 로그인 때 자동 실행은 기본으로 꺼져 있다. 자동 실행은 `bin` 아래의 실행 파일 경로를 사용한다.
 
 로그인 주소에는 한 번만 쓸 수 있는 코드가 들어 있다. 다시 열려면 앱에서 브라우저 열기나 폰 접속을 다시 선택한다. 터미널에서 출력한 PC용 코드와 폰용 코드는 서로 다르다. 이미 사용한 주소를 다시 열 수 없으면 콘솔을 계속 켜 둔 채 같은 홈의 다른 터미널에서 `theora console link`를 실행한다. 첫 줄에 새 PC용 주소, 별도 줄에 Tailscale Serve 주소 뒤에 붙일 폰용 경로가 나온다. 로그인 쿠키가 있는 앱의 자료는 사용자 프로필의 `.theora/secrets/webview2` 아래 홈별 폴더에 둔다. 같은 콘솔의 파일 링크는 앱 안에서 열고 바깥 링크는 기본 브라우저에서 연다. Windows에서는 기본 브라우저와 탐색기 열기를 바탕 화면 셸에 맡기므로 앱을 끝내도 이 프로그램들은 계속 실행된다. 셸을 사용할 수 없으면 탐색기를 시작한 뒤 다시 시도한다.
 
 창을 닫으면 화면만 사라진다. 알림 영역에서 다시 열거나 기본 브라우저로 접속할 수 있다. **끝내기**를 고르면 같은 홈의 터미널에서 시작한 Task도 멈추고 서버가 종료된다. 설정의 일반 탭에서 창을 닫을 때도 끝내도록 정할 수 있다. 멈춘 Task는 다시 켠 뒤 Task 목록에서 직접 실행한다.
 
-일반 탭에 콘솔 안내와 오류, 샌드박스 재등록과 프로필 읽기 허용이 있다. 폰에서 접속하려면 Tailscale Serve의 기본 HTTPS 주소가 실제 콘솔 주소로 연결되게 설정한 뒤 앱에서 **폰 접속 QR 코드**를 누른다. 코드를 가진 사람은 이 PC에서 명령을 실행할 수 있다. 스캔한 뒤 닫는다. 브라우저에서 웹 알림도 켜면 같은 사건에 대해 앱과 브라우저가 각각 알림을 보낼 수 있다.
+일반 탭에 콘솔 안내와 오류, 샌드박스 재등록과 프로필 읽기 허용이 있다. 폰에서 접속하려면 Tailscale Serve의 기본 HTTPS 주소가 `http://127.0.0.1:<콘솔 포트>`로 연결되게 설정한 뒤 앱에서 **폰 접속 QR 코드**를 누른다. 코드를 가진 사람은 이 PC에서 명령을 실행할 수 있다. 스캔한 뒤 닫는다. 브라우저에서 웹 알림도 켜면 같은 사건에 대해 앱과 브라우저가 각각 알림을 보낼 수 있다.
 
 실행 파일 아이콘은 `web/public/icon-*.png`를 묶은 리소스다. 그림을 바꿀 때만 GNU Binutils의 `windres`를 준비하고 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File cmd/theora-app/icon.ps1`을 실행한다. 스크립트가 `.theora/icon`에서 `windres -F pe-x86-64 -O coff -i theora.rc -o …\icon_windows_amd64.syso`를 실행한다. 다시 만든 리소스도 함께 커밋한다.
 
 ### Windows 앱 측정
 
-앱의 `--addr`는 측정·시험 전용이다. 이 인자는 Windows의 자동 시작이나 알림 클릭으로 실행할 때 저장하거나 전달하지 않는다. 동작 확인은 아래 예처럼 3회만 실행한다. 1,000회 반복 측정은 사용 중 누수가 의심될 때만 한다. 반복 측정은 끝날 때 앱도 정상 종료한다. **실제 홈과 사용자 프로필을 쓰지 않는다.** 시험용 폴더와 포트를 따로 정한다. 창을 계속 열어 두는 측정은 아래 인자에서 `--measure 3`을 `--observe 1m`으로 바꾸고, 측정을 마칠 때 알림 영역에서 끝낸다. 측정 기록에 로그인 주소를 적지 않는다. 측정은 창을 열고 닫으며 자원 사용량만 기록한다. 링크 확인은 따로 한다. 앱에서 첨부 파일을 눌러 로그인된 보조 창이 뜨는지, 바깥 링크와 MCP 로그인 최종 주소가 기본 브라우저로 가는지 확인한다.
+앱의 `--port N`은 측정·시험 전용이다. `--port 0`을 주면 운영체제가 빈 포트를 배정한다. 이 인자는 Windows의 자동 시작이나 알림 클릭으로 실행할 때 저장하거나 전달하지 않는다. 동작 확인은 아래 예처럼 3회만 실행한다. 1,000회 반복 측정은 사용 중 누수가 의심될 때만 한다. 반복 측정은 끝날 때 앱도 정상 종료한다. **실제 홈과 사용자 프로필을 쓰지 않는다.** 시험용 폴더와 포트를 따로 정한다. 창을 계속 열어 두는 측정은 아래 인자에서 `--measure 3`을 `--observe 1m`으로 바꾸고, 측정을 마칠 때 알림 영역에서 끝낸다. 측정 기록에 로그인 주소를 적지 않는다. 측정은 창을 열고 닫으며 자원 사용량만 기록한다. 링크 확인은 따로 한다. 앱에서 첨부 파일을 눌러 로그인된 보조 창이 뜨는지, 바깥 링크와 MCP 로그인 최종 주소가 기본 브라우저로 가는지 확인한다.
 
 ```powershell
 $root = Join-Path $PWD '.theora\window-check'
@@ -101,7 +101,7 @@ New-Item -ItemType Directory -Force $bin | Out-Null
 Copy-Item "$appHome\bin\theora-app.exe","$appHome\bin\theora-worker.exe" $bin
 $env:USERPROFILE = $env:HOME = Join-Path $root 'profile'
 New-Item -ItemType Directory -Force $env:USERPROFILE | Out-Null
-Start-Process -FilePath $program -ArgumentList '--addr 127.0.0.1:0 --measure 3' -Wait -RedirectStandardError "$root\measure.log"
+Start-Process -FilePath $program -ArgumentList '--port 0 --measure 3' -Wait -RedirectStandardError "$root\measure.log"
 ```
 
 `load`는 회차, 준비까지 걸린 밀리초, WebView2 프로세스 수와 전용 메모리 합계(바이트)다. `zero`는 회차와 창 및 WebView2 프로세스가 모두 사라질 때까지 걸린 밀리초다. `sample`은 회차, 앱 전용 메모리(바이트), 핸들 수, 고루틴 수, 가비지 수집 뒤 Go 힙(바이트)이다. `observe`는 앱 전용 메모리와 자바스크립트 사용량(바이트), 문서·노드·이벤트 처리기 수다. 여러 구간을 비교해 증가 폭이 줄고 일정 범위에 머무는지 확인한다. 끝나면 [저장 자료와 수명](docs/재설계-코어-인터페이스.md#저장-자료와-수명)에 따라 시험용 홈에 해당하는 등록만 지우고 측정 자료와 임시 폴더를 정리한다.
@@ -111,8 +111,10 @@ Start-Process -FilePath $program -ArgumentList '--addr 127.0.0.1:0 --measure 3' 
 터미널 명령의 홈은 `THEORA_HOME` 또는 실행 파일이 든 `<홈>\bin\`의 상위 폴더다. secrets는 `~/.theora/secrets`에 둔다.
 
 ```text
-theora console [--addr IP:PORT] | console link | task add <file> [T-번호] | run <task-id> | status [task-id] | tell <task-id> <내용…> | login <provider> | models [provider]
+theora console [--port N] | console link | task add <file> [T-번호] | run <task-id> | status [task-id] | tell <task-id> <내용…> | login <provider> | models [provider]
 ```
+
+콘솔은 이 PC의 `127.0.0.1`에서만 접속을 받는다. 기본 포트는 7317이다. 터미널에서 `theora console --port N`으로 포트를 지정할 수 있다. `N`은 0부터 65535까지의 십진수이며 0이면 빈 포트를 배정받는다.
 
 `theora console`이 출력한 주소는 지난 세션을 정리하는 동안에도 열 수 있다. 머리줄에 ‘샌드박스 정리 중’이 보이는 동안 새 샌드박스가 필요한 명령은 기다린다. 콘솔 창에는 정리를 시작할 때 ‘지난 세션의 샌드박스 정리 중’을, 남은 것 없이 끝나면 ‘지난 세션의 샌드박스 정리 끝’을, 실패가 남으면 ‘지난 세션 정리 실패’와 원인을 출력한다.
 

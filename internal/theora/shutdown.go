@@ -13,9 +13,11 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-type existingServer string
+type existingServer uint16
 
-func (s existingServer) Error() string { return "콘솔이 이미 떠 있음: http://" + string(s) }
+func (s existingServer) Error() string {
+	return "콘솔이 이미 떠 있음: http://" + consoleAddress(uint16(s))
+}
 
 // Before commit, the HTTP caller owns its wait. After commit, the server
 // owns cleanup and all callers may wait for the same result.

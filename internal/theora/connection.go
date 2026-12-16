@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/netip"
 	"path/filepath"
 	"strings"
 
@@ -16,25 +15,21 @@ import (
 
 type consoleConnection struct{ origin, token, lock string }
 
-func consoleCredentials(home, addr string) (consoleConnection, error) {
-	endpoint, err := netip.ParseAddrPort(addr)
-	if err != nil || !endpoint.Addr().IsLoopback() {
-		return consoleConnection{}, errors.New("홈에 기록된 콘솔 주소가 올바르지 않습니다")
-	}
+func consoleCredentials(home string, port uint16) (consoleConnection, error) {
 	data, err := fileio.ReadFile(filepath.Join(home, "config", "console-token"))
 	if err != nil {
 		return consoleConnection{}, err
 	}
 	token, err := validateToken(data)
-	return consoleConnection{origin: "http://" + addr, token: token, lock: filepath.Join(home, "data", "console.lock")}, err
+	return consoleConnection{origin: "http://" + consoleAddress(port), token: token, lock: filepath.Join(home, "data", "console.lock")}, err
 }
 
 func printLogin(ctx context.Context, home string, out io.Writer) error {
-	addr, err := readAddress(filepath.Join(home, "data", "console.lock"))
+	port, err := readPort(filepath.Join(home, "data", "console.lock"))
 	if err != nil {
 		return fmt.Errorf("이 홈의 콘솔을 먼저 시작하세요 · %w", err)
 	}
-	c, err := consoleCredentials(home, addr)
+	c, err := consoleCredentials(home, port)
 	if err != nil {
 		return err
 	}
@@ -80,11 +75,11 @@ func (s *consoleConnection) alive() (bool, error) {
 	if free {
 		return false, release()
 	}
-	other, addrErr := readAddress(s.lock)
-	if addrErr != nil {
-		return false, fmt.Errorf("%s 주소를 읽지 못했습니다: %w", s.lock, addrErr)
+	other, err := readPort(s.lock)
+	if err != nil {
+		return false, err
 	}
-	return "http://"+string(other) == s.origin, nil
+	return "http://"+consoleAddress(other) == s.origin, nil
 }
 
 func (s *consoleConnection) request(ctx context.Context, method, path string) (*http.Response, error) {

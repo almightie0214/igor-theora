@@ -39,7 +39,7 @@ func Main(window func([]string) error) error {
 	}
 
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "usage: theora console [--addr IP:PORT] | console link | task add <file> [T-번호] | run <task-id> | status [task-id] | tell <task-id> <내용…> | login <provider> | logout <계정> | models [provider]")
+		fmt.Fprintln(flag.CommandLine.Output(), "usage: theora console [--port N] | console link | task add <file> [T-번호] | run <task-id> | status [task-id] | tell <task-id> <내용…> | login <provider> | logout <계정> | models [provider]")
 	}
 	flag.Parse()
 	args = flag.Args()
@@ -91,7 +91,7 @@ func Command(ctx context.Context, args []string, home, profile string, client *h
 		return err
 	}
 	if args[0] == "console" {
-		return console(ctx, home, profile, args[1:], client, os.Stderr, nil)
+		return consoleCommand(ctx, home, profile, args[1:], client)
 	}
 	return databaseCommand(ctx, args, home, profile, client, out)
 }

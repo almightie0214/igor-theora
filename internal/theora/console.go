@@ -8,9 +8,9 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/netip"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -55,17 +55,35 @@ type consoleAPI struct {
 	lastPushFailure        *pushFailure
 }
 
-func console(ctx context.Context, home, profile string, args []string, client *http.Client, stderr io.Writer, ready chan<- string) (result error) {
+// ConsolePortFlag keeps the app and terminal on the same decimal port syntax.
+func ConsolePortFlag(flags *flag.FlagSet, port *uint16) {
+	*port = 7317
+	flags.Func("port", fmt.Sprintf("콘솔 포트 번호 `N` (기본 %d, 0이면 빈 포트 자동 배정)", *port), func(raw string) error {
+		n, err := strconv.ParseUint(raw, 10, 16)
+		if err != nil {
+			return errors.New("포트는 0부터 65535까지의 십진수로 지정하세요")
+		}
+		*port = uint16(n)
+		return nil
+	})
+}
+
+func consoleAddress(port uint16) string { return "127.0.0.1:" + strconv.Itoa(int(port)) }
+
+func consoleCommand(ctx context.Context, home, profile string, args []string, client *http.Client) error {
 	flags := flag.NewFlagSet("console", flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	addr := flags.String("addr", "127.0.0.1:7317", "루프백 IP와 포트")
+	var port uint16
+	ConsolePortFlag(flags, &port)
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	endpoint, err := netip.ParseAddrPort(*addr)
-	if err != nil || !endpoint.Addr().IsLoopback() || flags.NArg() != 0 {
-		return errors.New("콘솔 주소에는 루프백 IP와 포트를 지정하세요")
+	if flags.NArg() != 0 {
+		return errors.New("사용법: theora console [--port N]")
 	}
+	return console(ctx, home, profile, port, client, os.Stderr, nil)
+}
+
+func console(ctx context.Context, home, profile string, port uint16, client *http.Client, stderr io.Writer, ready chan<- uint16) (result error) {
 	db, err := store.Open(home)
 	if err != nil {
 		return err
@@ -76,7 +94,7 @@ func console(ctx context.Context, home, profile string, args []string, client *h
 		}
 	}()
 	path := filepath.Join(home, "data", "console.lock")
-	listener, release, err := listenConsole(path, endpoint.String())
+	listener, release, err := listenConsole(path, port)
 	if err != nil {
 		return err
 	}
@@ -105,7 +123,7 @@ func console(ctx context.Context, home, profile string, args []string, client *h
 		fmt.Fprint(stderr, "console: ")
 		writeLoginAddresses(stderr, "http://"+actual+api.codes.issue(), api.codes.issue())
 	} else {
-		ready <- actual
+		ready <- boundPort(listener)
 	}
 	output.line("progress", "지난 세션의 샌드박스 정리 중")
 	wg.Go(func() { api.supervise(ctx, guard, output) })
@@ -178,8 +196,12 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 	}, nil
 }
 
-// Serialize address publication with competing startups. This byte is beyond the address.
-func listenConsole(path, addr string) (net.Listener, func() error, error) {
+func boundPort(listener net.Listener) uint16 {
+	return listener.Addr().(*net.TCPAddr).AddrPort().Port()
+}
+
+// Serialize competing startups until the actual port is published.
+func listenConsole(path string, port uint16) (net.Listener, func() error, error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return nil, nil, err
@@ -188,7 +210,7 @@ func listenConsole(path, addr string) (net.Listener, func() error, error) {
 	if err := lockBarrier(f); err != nil {
 		return nil, nil, err
 	}
-	// Closing f releases the publication lock after the address is written.
+	// Closing f releases the publication lock after the port is written.
 	info, err := f.Stat()
 	if err != nil {
 		return nil, nil, err
@@ -203,18 +225,18 @@ func listenConsole(path, addr string) (net.Listener, func() error, error) {
 		return nil, nil, err
 	}
 	if !held {
-		addr, err := readAddress(path)
+		published, err := readPort(path)
 		if err != nil {
 			return nil, nil, err
 		}
-		return nil, nil, existingServer(addr)
+		return nil, nil, existingServer(published)
 	}
-	listener, err := net.Listen("tcp", addr)
+	listener, err := net.Listen("tcp4", consoleAddress(port))
 	if err != nil {
 		release()
 		return nil, nil, err
 	}
-	if err := publishAddress(f, listener.Addr().String()); err != nil {
+	if err := publishPort(f, boundPort(listener)); err != nil {
 		listener.Close()
 		release()
 		return nil, nil, err
@@ -222,24 +244,28 @@ func listenConsole(path, addr string) (net.Listener, func() error, error) {
 	return listener, release, nil
 }
 
-func readAddress(path string) (string, error) {
+// Byte zero is reserved for the live server's exclusive lock.
+func readPort(path string) (uint16, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return "", err
+		return 0, err
 	}
 	defer f.Close()
-	if _, err = f.Seek(1, io.SeekStart); err != nil {
-		return "", err
+	// One extra byte detects trailing data beyond the longest valid record.
+	var data [len("65535\n") + 1]byte
+	n, err := f.ReadAt(data[:], 1)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return 0, err
 	}
-	data, err := io.ReadAll(io.LimitReader(f, 256))
-	if err != nil {
-		return "", err
+	port, err := strconv.ParseUint(strings.TrimSuffix(string(data[:n]), "\n"), 10, 16)
+	if err != nil || port == 0 || n == len(data) {
+		return 0, fmt.Errorf("%s: 콘솔 포트 번호가 올바르지 않습니다", path)
 	}
-	return strings.TrimSpace(string(data)), nil
+	return uint16(port), nil
 }
 
-func publishAddress(f *os.File, addr string) error {
-	data := []byte(addr + "\n")
+func publishPort(f *os.File, port uint16) error {
+	data := []byte(strconv.Itoa(int(port)) + "\n")
 	if _, err := f.WriteAt(data, 1); err != nil {
 		return err
 	}

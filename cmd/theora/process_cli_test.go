@@ -5,11 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -25,7 +27,7 @@ func TestProcessHelp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("help: %v: %s", err, out)
 	}
-	for _, form := range []string{"console [--addr", "task add <file>", "run <task-id>", "status [task-id]", "tell <task-id>", "login <provider>", "logout <", "models [provider]"} {
+	for _, form := range []string{"console [--port N]", "task add <file>", "run <task-id>", "status [task-id]", "tell <task-id>", "login <provider>", "logout <", "models [provider]"} {
 		if !strings.Contains(string(out), form) {
 			t.Errorf("missing %q in help: %s", form, out)
 		}
@@ -127,7 +129,8 @@ func TestProcessConsoleAddress(t *testing.T) {
 	if !health.OK {
 		t.Fatal("console unavailable at the printed address")
 	}
-	child := childCLI(t, home, profile, "", "console", "--addr", "127.0.0.1:0")
+	checkConsolePort(t, c, profile)
+	child := childCLI(t, home, profile, "", "console", "--port", "0")
 	activity := make(testdir.OutputActivity, 1)
 	ctx, cancel := testdir.IdleContext(t.Context(), activity, 10*time.Second)
 	defer cancel()
@@ -139,6 +142,52 @@ func TestProcessConsoleAddress(t *testing.T) {
 	err := second.Run()
 	if ctx.Err() != nil || !slices.Contains(strings.Fields(out.String()), c.base) {
 		t.Fatalf("second console: %v (%v): %s", err, context.Cause(ctx), &out)
+	}
+}
+
+// The lock's first byte is inaccessible to other processes on Windows.
+func checkConsolePort(t *testing.T, c *testConsole, profile string) {
+	t.Helper()
+	f, err := os.Open(filepath.Join(c.home, "data", "console.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.NewSectionReader(f, 1, 64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.TrimSuffix(string(data), "\n")
+	port, err := strconv.ParseUint(text, 10, 16)
+	if err != nil || port == 0 || c.base != "http://127.0.0.1:"+text {
+		t.Fatalf("published port %q, console %q", text, c.base)
+	}
+	for _, invalid := range []string{"-1", "65536", "127.0.0.1:0", "0x2000"} {
+		out, err := childCLI(t, c.home, profile, "", "console", "--port", invalid).CombinedOutput()
+		if err == nil || !bytes.Contains(out, []byte("65535")) {
+			t.Fatalf("expected a port error for %q, got %s", invalid, out)
+		}
+	}
+}
+
+// An occupied, explicitly selected port must fail without silently
+// starting on a different port.
+func TestProcessConsolePortBusy(t *testing.T) {
+	t.Parallel()
+	home, profile := testdir.Home(t)
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	addr := listener.Addr().String()
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := childCLI(t, home, profile, "", "console", "--port", port)
+	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), addr) {
+		t.Fatalf("expected a bind error for %s, got %v", addr, err)
 	}
 }
 

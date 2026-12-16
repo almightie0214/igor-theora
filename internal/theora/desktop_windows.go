@@ -30,19 +30,19 @@ func (s *DesktopSession) Origin() string { return s.origin }
 
 func (s *DesktopSession) Login() (string, error) { return s.login(s.ctx) }
 
-func Connect(ctx context.Context, home, profile, addr string) (*DesktopSession, error) {
+func Connect(ctx context.Context, home, profile string, port uint16) (*DesktopSession, error) {
 	if _, err := taskloop.PrepareHome(home); err != nil {
 		return nil, err
 	}
-	ready := make(chan string, 1)
+	ready := make(chan uint16, 1)
 	done := make(chan struct{})
 	ctx, cancel := context.WithCancel(ctx)
 	s := &DesktopSession{ctx: ctx, cancel: cancel}
 	go func() {
-		s.serverErr = console(ctx, home, profile, []string{"--addr", addr}, nil, io.Discard, ready)
+		s.serverErr = console(ctx, home, profile, port, nil, io.Discard, ready)
 		close(done)
 	}()
-	var actual string
+	var actual uint16
 	select {
 	case actual = <-ready:
 		s.done = done
@@ -56,7 +56,7 @@ func Connect(ctx context.Context, home, profile, addr string) (*DesktopSession, 
 			}
 			return nil, err
 		}
-		actual = string(other)
+		actual = uint16(other)
 	}
 	connection, err := consoleCredentials(home, actual)
 	s.consoleConnection = connection
