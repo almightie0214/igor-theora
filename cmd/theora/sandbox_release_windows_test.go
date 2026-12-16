@@ -134,7 +134,7 @@ func runWithBlockedRelease(t *testing.T, home, profile, id, path, before string)
 	answers := map[string]testdir.Answer{
 		"planner": testdir.Steps(testdir.Fixed(plan), model.chatServe),
 		"author":  testdir.Steps(testdir.Fixed(work), model.chatServe),
-		"review":  testdir.Steps(model.chatServe),
+		"review":  testdir.Steps(testdir.Fixed(testdir.CallReply("read", "path", "index.txt")), model.chatServe),
 	}
 	cmd := childCLI(t, home, profile, testdir.ModelServer(t, testdir.ByModel(answers)), "run", id)
 	var output bytes.Buffer
@@ -175,6 +175,9 @@ func runWithBlockedRelease(t *testing.T, home, profile, id, path, before string)
 	}()
 	planner.reply <- testdir.CallReply("propose_done", "reason", "index ready")
 	review := request("review")
+	if got := testdir.ToolOutput(review.input, ""); !strings.Contains(got, "Contents") {
+		t.Fatal(got)
+	}
 	defer blockRelease(t, path, before)()
 	review.reply <- testdir.NoFindings()
 	select {
