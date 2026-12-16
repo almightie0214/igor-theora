@@ -234,3 +234,21 @@ func TestMissingBaseBranch(t *testing.T) {
 		t.Fatalf("LFS base: %v\n%s", err, f.log.String())
 	}
 }
+
+// A failed update of the local branch must undo the checkout and index.
+func TestLandingRejectedLocalUpdate(t *testing.T) {
+	t.Parallel()
+	f := newTask(t)
+	hooks := testdir.New(t)
+	if err := testdir.WriteProgram(filepath.Join(hooks, "reference-transaction"), []byte("#!/bin/sh\nif test \"$1\" = prepared && grep -q ' refs/heads/main$'; then exit 1; fi\nexit 0\n")); err != nil {
+		t.Fatal(err)
+	}
+	f.git("config", "core.hooksPath", hooks)
+	before := f.git("rev-parse", "HEAD")
+	if err := f.run(); err == nil {
+		t.Fatal("local update unexpectedly succeeded")
+	}
+	if head, status := f.git("rev-parse", "HEAD"), f.git("status", "--porcelain"); head != before || status != "" {
+		t.Fatalf("checkout after failed update: %s, %s", head, status)
+	}
+}

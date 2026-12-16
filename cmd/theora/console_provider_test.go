@@ -143,7 +143,7 @@ func checkRegistryFallback(t *testing.T) {
 	if queries.Load() != 1 || len(d.Switches) != 1 || d.Switches[0].Summary != "codex/unlisted · 클라이언트 버전 조회 실패 → coral/author" {
 		t.Fatalf("registry requests %d, switches %+v", queries.Load(), d.Switches)
 	}
-	for e := range c.events(t.Context(), "0") {
+	for e := range c.events(t.Context(), "0").stream {
 		if e.Kind == "ready" {
 			break
 		}
@@ -242,7 +242,7 @@ func TestConsoleProviderSwitch(t *testing.T) {
 	if len(d.Switches) != 2 || !strings.Contains(d.Switches[0].Summary, "계정 한도") || d.Switches[1].Summary != skip {
 		t.Fatalf("account switch and skipped target in progress: %+v", d.Switches)
 	}
-	for e := range c.events(t.Context(), "0") {
+	for e := range c.events(t.Context(), "0").stream {
 		if e.Kind == "ready" {
 			break
 		}

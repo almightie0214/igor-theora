@@ -117,7 +117,7 @@ func (c *testConsole) sendMessage(path, text string) {
 	c.call("POST", path+"/messages", map[string]string{"text": text}, 200)
 }
 
-func (c *testConsole) waitReply(events <-chan consoleEvent, path, answer string) {
+func (c *testConsole) waitReply(events consoleEvents, path, answer string) {
 	c.t.Helper()
 	waitConsole(c.t, events, answer, func() bool {
 		view := c.view(path)

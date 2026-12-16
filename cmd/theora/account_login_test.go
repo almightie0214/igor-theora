@@ -15,7 +15,7 @@ import (
 )
 
 // The console also notifies for its own background work, so wait for the state, not for one event.
-func accountsAfterSettings(t *testing.T, c *testConsole, events <-chan consoleEvent, want func(string) bool) {
+func accountsAfterSettings(t *testing.T, c *testConsole, events consoleEvents, want func(string) bool) {
 	t.Helper()
 	for {
 		nextEvent(t, events, "settings", "")
@@ -112,7 +112,7 @@ func checkClaudeVersions(t *testing.T, c *testConsole, dir string, releases *ato
 	}
 }
 
-func checkFailedLoginReason(t *testing.T, c *testConsole, events <-chan consoleEvent) {
+func checkFailedLoginReason(t *testing.T, c *testConsole, events consoleEvents) {
 	t.Helper()
 	denied := startClaudeLogin(t, c)
 	query := denied.Query()

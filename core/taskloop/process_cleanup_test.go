@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -15,6 +16,17 @@ func TestSRTProcessTaskCleanup(t *testing.T) {
 	testdir.SRT(t)
 	f := newTask(t)
 	f.opts.StartWorker = nil
+	read := call("read", "path", "document.txt")
+	write := call("shell", "command", "echo changed > document.txt")
+	f.review = testdir.Steps(testdir.Fixed(respond(read, write)),
+		testdir.Check(testdir.NoFindings(), func(q codex.Request) {
+			if got := testdir.ToolOutput(q, read.CallID); !strings.Contains(got, "ready") {
+				t.Errorf("review read: %s", got)
+			}
+			if got := testdir.ToolOutput(q, write.CallID); !strings.Contains(got, "exit_code=") || strings.Contains(got, "exit_code=0") {
+				t.Errorf("review write was not refused: %s", got)
+			}
+		}))
 	f.finish()
 	processCheckWorkspace(t, f)
 	checkFinishedFiles(t, f.result().Dir)

@@ -157,7 +157,17 @@ func addTaskCLI(t *testing.T, home, profile, path string, env ...string) string 
 	return ""
 }
 
+type processIO func() (uint64, error)
+
+// A standalone Task does work in the root process too.
+func trackRun(t *testing.T, run *os.Process) (processIO, func()) {
+	t.Helper()
+	tree, wait := trackProcessTree(t, run)
+	return tree.activity, wait
+}
+
 type testConsole struct {
+	activity          processIO
 	recentLines       []string // Read only after stderr is drained.
 	t                 *testing.T
 	base, login, home string
@@ -219,10 +229,11 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 		}
 	})
 	t.Cleanup(kill)
-	base, login := consoleAddress(t, receive(t, first, nil, "console startup"))
+	tree, waitChildren := trackProcessTree(t, cmd.Process)
+	base, login := consoleAddress(t, receive(t, first, consoleEvents{activity: tree.activity}, "console startup"))
 	// No conversation or Task can start before the fixture sends its first request.
 	guard := pinChild(t, cmd.Process.Pid, cmd.Path, 0)
-	waitChildren := trackConsole(t, cmd.Process)
+	c.activity = tree.consoleActivity(t, cmd.Process, guard)
 	stop := sync.OnceFunc(func() {
 		kill()
 		waitChildren()
@@ -258,7 +269,7 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := waitProcessEvent(cmd.Process, drained); err != nil {
+		if _, _, err := waitProcessEvent(c.activity, drained, 30*time.Second); err != nil {
 			t.Fatalf("console close: %v", err)
 		}
 		// Windows can end the console before its window-close handler returns.
@@ -284,51 +295,58 @@ func (c *testConsole) stopTasks(stopping <-chan struct{}) {
 		return
 	default:
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	request := func(method, path string) (*http.Response, error) {
-		req, err := http.NewRequestWithContext(ctx, method, c.base+path, nil)
-		if err != nil {
-			return nil, err
-		}
-		req.Header.Set("Origin", c.base)
-		return c.client.Do(req)
-	}
-	resp, err := request("GET", "/api/tasks")
+	tasks, err := c.stopRequest(context.Background(), "")
 	if err != nil {
-		return
-	}
-	if resp.StatusCode != http.StatusOK {
-		c.t.Errorf("list Tasks to stop: %s", responseDetail(resp))
-		resp.Body.Close()
-		return
-	}
-	var tasks []store.TaskSummary
-	err = json.NewDecoder(resp.Body).Decode(&tasks)
-	resp.Body.Close()
-	if err != nil {
-		c.t.Errorf("list Tasks to stop: %s: %v", resp.Status, err)
+		c.t.Errorf("list Tasks to stop: %v", err)
 		return
 	}
 	for _, task := range tasks {
 		if task.Display != "running" && task.Display != "landing" {
 			continue
 		}
-		resp, err := request("POST", "/api/tasks/"+task.ID+"/stop")
-		if err != nil {
+		if _, err := c.stopRequest(context.Background(), task.ID); err != nil {
 			c.t.Errorf("stop %s: %v", task.ID, err)
-			continue
 		}
-		if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusConflict {
-			c.t.Errorf("stop %s: %s", task.ID, responseDetail(resp))
-		}
-		resp.Body.Close()
 	}
 }
 
-func receive[T any](t *testing.T, ch <-chan T, events <-chan consoleEvent, what string) T {
+// Cleanup runs after t.Context is canceled. Each request has its own idle
+// budget, including while the console streams a large task list.
+func (c *testConsole) stopRequest(parent context.Context, id string) ([]store.TaskSummary, error) {
+	activity := make(testdir.OutputActivity, 1)
+	ctx, cancel := testdir.IdleContext(parent, activity, 30*time.Second, c.activity)
+	defer cancel()
+	method, path := "GET", "/api/tasks"
+	if id != "" {
+		method, path = "POST", path+"/"+id+"/stop"
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Origin", c.base)
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if id != "" && resp.StatusCode == http.StatusConflict {
+		return nil, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, errors.New(responseDetail(resp))
+	}
+	if id != "" {
+		return nil, nil
+	}
+	var tasks []store.TaskSummary
+	err = json.NewDecoder(io.TeeReader(resp.Body, activity)).Decode(&tasks)
+	return tasks, err
+}
+
+func receive[T any](t *testing.T, ch <-chan T, events consoleEvents, what string) T {
 	t.Helper()
-	value, ok := waitEvent(t, ch, events, what)
+	value, ok := waitEvent(t, ch, events.stream, events.activity, what)
 	if !ok {
 		t.Fatalf("stream closed while waiting for %s", what)
 	}
@@ -336,9 +354,9 @@ func receive[T any](t *testing.T, ch <-chan T, events <-chan consoleEvent, what 
 }
 
 // A closed result channel signals process exit; a data stream expects a value.
-func waitEvent[T, P any](t *testing.T, result <-chan T, progress <-chan P, what string) (T, bool) {
+func waitEvent[T, P any](t *testing.T, result <-chan T, progress <-chan P, activity processIO, what string) (T, bool) {
 	t.Helper()
-	ctx, cancel := testdir.IdleContext(t.Context(), progress, 30*time.Second)
+	ctx, cancel := testdir.IdleContext(t.Context(), progress, 30*time.Second, activity)
 	defer cancel()
 	select {
 	case value, ok := <-result:
@@ -366,7 +384,7 @@ func (c *testConsole) waitResult(what string, ready func() bool) {
 	defer cancel()
 	events := c.events(ctx, "")
 	for !ready() {
-		if _, ok, err := waitProcessEvent(c.process, events); err != nil || !ok {
+		if _, ok, err := waitProcessEvent(c.activity, events.stream, 30*time.Second); err != nil || !ok {
 			c.t.Fatalf("waiting for %s: stream open=%t, %v", what, ok, err)
 		}
 	}
@@ -402,7 +420,7 @@ func waitWatcher(t *testing.T, p *os.Process) {
 		err := p.WithHandle(func(h uintptr) { waitErr = waitHandle(h) })
 		done <- errors.Join(err, waitErr)
 	}()
-	err, _, idle := waitProcessEvent(p, done)
+	err, _, idle := waitProcessEvent(processActivity(p), done, 30*time.Second)
 	if idle != nil {
 		err = errors.Join(idle, p.Kill())
 	}
@@ -411,38 +429,33 @@ func waitWatcher(t *testing.T, p *os.Process) {
 	}
 }
 
-// Sample I/O only after a full quiet interval. Each advance extends the wait.
-func waitProcessEvent[T any](p *os.Process, events <-chan T) (T, bool, error) {
-	const idle = 30 * time.Second
-	previous := processActivity(p)
-	timer := time.NewTimer(idle)
-	defer timer.Stop()
-	for {
-		select {
-		case value, ok := <-events:
-			return value, ok, nil
-		case <-timer.C:
-			now := processActivity(p)
-			if now == previous {
-				var zero T
-				return zero, false, fmt.Errorf("process %d made no progress for %s", p.Pid, idle)
-			}
-			previous = now
-			timer.Reset(idle)
-		}
+func waitProcessEvent[T any](activity processIO, events <-chan T, idle time.Duration) (T, bool, error) {
+	select {
+	case value, ok := <-events:
+		return value, ok, nil
+	default:
+	}
+	ctx, cancel := testdir.IdleContext[struct{}](context.Background(), nil, idle, activity)
+	defer cancel()
+	select {
+	case value, ok := <-events:
+		return value, ok, nil
+	case <-ctx.Done():
+		var zero T
+		return zero, false, context.Cause(ctx)
 	}
 }
 
 // watchRun pins the detached child for exit notification and reaps it on test failure.
-func watchRun(t *testing.T, c *testConsole) func() <-chan struct{} {
+func watchRun(t *testing.T, c *testConsole) func() (<-chan struct{}, processIO) {
 	t.Helper()
 	var child *os.Process
 	var waitErr error
 	exited := make(chan struct{})
-	attach := func() <-chan struct{} {
+	attach := func() (<-chan struct{}, processIO) {
 		t.Helper()
 		if child != nil {
-			return exited
+			return exited, runActivity(c, child)
 		}
 		skip := 0
 		if c.guard != nil {
@@ -450,7 +463,7 @@ func watchRun(t *testing.T, c *testConsole) func() <-chan struct{} {
 		}
 		proc := pinChild(t, c.process.Pid, binaryPath("model-theora"), skip)
 		if proc == nil {
-			return nil
+			return nil, nil
 		}
 		child = proc
 		go func() {
@@ -459,10 +472,10 @@ func watchRun(t *testing.T, c *testConsole) func() <-chan struct{} {
 			waitErr = errors.Join(err, pollErr)
 			close(exited)
 		}()
-		return exited
+		return exited, runActivity(c, child)
 	}
 	t.Cleanup(func() {
-		if attach() == nil {
+		if ch, _ := attach(); ch == nil {
 			return
 		}
 		select {

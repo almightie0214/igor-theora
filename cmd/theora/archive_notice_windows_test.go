@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/internal/testdir"
 	"golang.org/x/sys/windows"
@@ -61,12 +62,19 @@ func pauseArchive(t *testing.T, c *testConsole, path, file string, want int, tex
 		}
 		done <- err
 	}()
-	if state, err := windows.WaitForSingleObject(event, 30000); err != nil || state != windows.WAIT_OBJECT_0 {
-		t.Fatalf("waiting for archive read: %v %v", state, err)
+	err = waitWindowsEvent(c.activity, func(ms uint32) (bool, error) {
+		state, err := windows.WaitForSingleObject(event, ms)
+		if state == uint32(windows.WAIT_TIMEOUT) {
+			return false, windows.WAIT_TIMEOUT
+		}
+		return state == windows.WAIT_OBJECT_0, err
+	})
+	if err != nil {
+		t.Fatalf("waiting for archive read: %v", err)
 	}
 	return resume, func() {
 		t.Helper()
-		if err, _, idle := waitProcessEvent(c.process, done); idle != nil {
+		if err, _, idle := waitProcessEvent(c.activity, done, 30*time.Second); idle != nil {
 			t.Fatal(idle)
 		} else if err != nil {
 			t.Fatal(err)
@@ -141,7 +149,7 @@ func checkNoticeDuringArchive(t *testing.T, publish bool) {
 	testdir.CheckGrants(t, []string{j.repo})
 }
 
-func openArchiveChats(t *testing.T, j *consoleJob, c *testConsole, provider chatProvider, events <-chan consoleEvent) (string, string) {
+func openArchiveChats(t *testing.T, j *consoleJob, c *testConsole, provider chatProvider, events consoleEvents) (string, string) {
 	t.Helper()
 	link := func(title string) string {
 		t.Helper()
@@ -162,7 +170,7 @@ func openArchiveChats(t *testing.T, j *consoleJob, c *testConsole, provider chat
 	return first, second
 }
 
-func checkArchiveWrite(t *testing.T, c *testConsole, path, repo string, provider chatProvider, events <-chan consoleEvent) {
+func checkArchiveWrite(t *testing.T, c *testConsole, path, repo string, provider chatProvider, events consoleEvents) {
 	t.Helper()
 	reply := receive(t, provider, events, "shell reply")
 	if out := testdir.ToolOutput(reply.input, ""); !strings.Contains(out, "exit_code=0") {
@@ -175,7 +183,7 @@ func checkArchiveWrite(t *testing.T, c *testConsole, path, repo string, provider
 
 // The archive reads the tables directly. Only the deferred lookup of the
 // live conversation needs the list view. Use this test's private database.
-func checkDeferredWakeError(t *testing.T, home, id string, lines <-chan string, resume, checkResult func(), events <-chan consoleEvent) {
+func checkDeferredWakeError(t *testing.T, home, id string, lines <-chan string, resume, checkResult func(), events consoleEvents) {
 	t.Helper()
 	db := policyDB(t, home)
 	var view string

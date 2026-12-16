@@ -190,19 +190,54 @@ func TestSRTWriteRepositoryUnderPlainFolder(t *testing.T) {
 
 func waitBoxes(t *testing.T, home string, want int) {
 	t.Helper()
-	until := time.Now().Add(30 * time.Second)
-	for {
-		entries, err := os.ReadDir(filepath.Join(home, "sandbox"))
+	dir := filepath.Join(home, "sandbox")
+	waitDirectory(t, dir, fmt.Sprintf("%d sandboxes", want), func() int {
+		entries, err := os.ReadDir(dir)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			t.Fatal(err)
 		}
-		if len(entries) == want {
+		count := 0
+		for _, entry := range entries {
+			if entry.IsDir() {
+				count++
+			}
+		}
+		return max(count-want, want-count)
+	})
+}
+
+// A notification only prompts a read. Renew the idle budget when the
+// distance to the expected result reaches a new low, never for churn.
+func waitDirectory(t *testing.T, dir, what string, remaining func() int, removing ...string) {
+	t.Helper()
+	next, closeWatch, err := watchDirectory(dir, removing)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) && remaining() == 0 {
 			return
 		}
-		if time.Now().After(until) {
-			t.Fatalf("expected %d sandboxes, found %v", want, entries)
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := closeWatch(); err != nil {
+			t.Error(err)
 		}
-		time.Sleep(50 * time.Millisecond)
+	}()
+	const idle = 30 * time.Second
+	best := remaining()
+	deadline := time.Now().Add(idle)
+	for best > 0 {
+		left := time.Until(deadline)
+		if left <= 0 {
+			t.Fatalf("no progress for %s waiting for %s in %s", idle, what, dir)
+		}
+		err := next(left)
+		if err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Fatalf("waiting for %s in %s: %v", what, dir, err)
+		}
+		if n := remaining(); n < best {
+			best = n
+			deadline = time.Now().Add(idle)
+		}
 	}
 }
 

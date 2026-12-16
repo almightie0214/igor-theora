@@ -6,9 +6,19 @@ import (
 	"time"
 )
 
-// IdleContext cancels the operation when its event stream has been quiet for idle.
-func IdleContext[T any](parent context.Context, events <-chan T, idle time.Duration) (context.Context, context.CancelFunc) {
+// IdleContext cancels after a quiet interval with no process I/O.
+// Sample once on entry and only at the idle deadline thereafter.
+func IdleContext[T any](parent context.Context, events <-chan T, idle time.Duration, activity func() (uint64, error)) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancelCause(parent)
+	var previous uint64
+	if activity != nil {
+		n, err := activity()
+		if err != nil {
+			cancel(err)
+			return ctx, func() {}
+		}
+		previous = n
+	}
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
@@ -25,6 +35,18 @@ func IdleContext[T any](parent context.Context, events <-chan T, idle time.Durat
 					events = nil
 				}
 			case <-timer.C:
+				if activity != nil {
+					n, err := activity()
+					if err != nil {
+						cancel(err)
+						return
+					}
+					if n != previous {
+						previous = n
+						timer.Reset(idle)
+						continue
+					}
+				}
 				cancel(fmt.Errorf("no progress for %s", idle))
 				return
 			}

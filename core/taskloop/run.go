@@ -250,7 +250,9 @@ func (r *run) execute(ctx context.Context) (result Result, err error) {
 			err = errors.Join(err, r.closeReviewer(p))
 		}
 		if r.workerFailure != nil {
-			err = errors.Join(err, r.workerFailure)
+			if !errors.Is(err, r.workerFailure) {
+				err = errors.Join(r.workerFailure, err)
+			}
 			result.Reason = stopReason(context.Background(), r.workerFailure)
 		}
 		result.Round = r.round

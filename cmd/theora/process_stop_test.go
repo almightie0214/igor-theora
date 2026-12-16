@@ -50,7 +50,7 @@ func TestSRTProcessConsoleStop(t *testing.T) {
 		attach := watchRun(t, c)
 		c.call("POST", path+"/run", nil, 200)
 		receive(t, started, events, "running Task's provider request")
-		exited := attach()
+		exited, runIO := attach()
 		if exited == nil {
 			t.Fatal("no running harness")
 		}
@@ -77,15 +77,76 @@ func TestSRTProcessConsoleStop(t *testing.T) {
 			}
 			c.call("POST", ask, map[string]string{"decision": "allow_once"}, 200)
 		}
-		waitCtx, stopWait := context.WithTimeout(ctx, 30*time.Second)
-		waitTaskStatus(t, waitCtx, events, id, "canceled")
-		stopWait()
+		if err := c.waitCanceled(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		waitEvent[struct{}, consoleEvent](t, exited, nil, runIO, "stopped harness to exit")
 		c.get(path, &detail)
 		if detail.Summary.Display != "stopped" || detail.Summary.Reason != "canceled" {
 			t.Fatalf("stopped task: %+v", detail.Summary)
 		}
-		waitEvent(t, exited, events, "stopped harness to exit")
 		checkStop(t, detail)
+	}
+}
+
+// Subscribe before reading the list. A reset may hide a transition, but
+// neither the reset itself nor repeated events for the same state buy time.
+func (c *testConsole) waitCanceled(parent context.Context, id string) error {
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	const idle = 30 * time.Second
+	timer := time.AfterFunc(idle, cancel)
+	defer timer.Stop()
+	events := c.events(ctx, "")
+	var status string
+	for {
+		tasks, err := c.stopRequest(ctx, "")
+		if err != nil {
+			return err
+		}
+		for _, task := range tasks {
+			if task.ID != id {
+				continue
+			}
+			if task.Status == "stopped" {
+				if task.Reason != "canceled" {
+					return fmt.Errorf("%s stopped with %q, expected canceled", id, task.Reason)
+				}
+				return nil
+			}
+			if task.Status != status {
+				status = task.Status
+				timer.Reset(idle)
+			}
+		}
+		if err := waitTaskChange(ctx, events, id); err != nil {
+			return err
+		}
+	}
+}
+
+func waitTaskChange(ctx context.Context, events consoleEvents, id string) error {
+	for {
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("waiting for %s to be canceled: %w", id, ctx.Err())
+		case event, ok := <-events.stream:
+			if !ok {
+				return fmt.Errorf("event stream closed before %s was canceled", id)
+			}
+			if event.Kind == "reset" {
+				return nil
+			}
+			if event.Kind == "task_status" {
+				var row store.Event
+				if err := json.Unmarshal([]byte(event.Data), &row); err != nil {
+					return err
+				}
+				if row.Task == id {
+					return nil
+				}
+			}
+		}
 	}
 }
 

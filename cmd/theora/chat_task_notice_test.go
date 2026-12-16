@@ -26,7 +26,7 @@ func (s *chatSession) chatAskPath(tool string) string {
 func (s *chatSession) chatStopEvent() string {
 	s.t.Helper()
 	for {
-		e := receive(s.t, s.events, nil, "the stop notice")
+		e := s.events.next(s.t, "the stop notice")
 		if e.Kind != "turn" {
 			continue
 		}
@@ -114,7 +114,7 @@ func commissionStoppingTask(t *testing.T) commissioned {
 }
 
 // report checks that the notice alone opens a turn and that its answer follows the notice.
-func (c commissioned) report(t *testing.T, s *testConsole, events <-chan consoleEvent) {
+func (c commissioned) report(t *testing.T, s *testConsole, events consoleEvents) {
 	t.Helper()
 	request := receive(t, c.provider, events, "report request")
 	items := request.input.Items

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+	"time"
 	"unsafe"
 
 	"github.com/almightie0214/igor-theora/core/sandbox"
@@ -107,11 +108,92 @@ if (!([Test.Terminal]::AttachConsole(%d) -and [Test.Terminal]::SetConsoleCtrlHan
 	return nil
 }
 
-func processActivity(proc *os.Process) string {
-	var io windows.IO_COUNTERS
+// Match the sandbox monitor: transfers and other I/O (including ACL
+// changes) count, not processor time or the number of live processes.
+func transfers(io windows.IO_COUNTERS) uint64 {
+	return io.ReadTransferCount + io.WriteTransferCount + io.OtherTransferCount + io.OtherOperationCount
+}
+
+func processActivity(proc *os.Process) processIO {
 	query := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetProcessIoCounters")
-	proc.WithHandle(func(h uintptr) { query.Call(h, uintptr(unsafe.Pointer(&io))) })
-	return fmt.Sprint(io)
+	return func() (uint64, error) {
+		var io windows.IO_COUNTERS
+		var queryErr error
+		err := proc.WithHandle(func(h uintptr) {
+			if ok, _, e := query.Call(h, uintptr(unsafe.Pointer(&io))); ok == 0 {
+				queryErr = e
+			}
+		})
+		if errors.Is(err, os.ErrProcessDone) {
+			return 0, nil
+		}
+		return transfers(io), errors.Join(err, queryErr)
+	}
+}
+
+// The console job retains the detached run even after its parent exits.
+func runActivity(c *testConsole, _ *os.Process) processIO { return c.activity }
+
+type processTree struct {
+	job      windows.Handle
+	activity processIO
+}
+
+// Hold independent handles: a detached Task can outlive cmd.Wait.
+// The console and its private Windows console host both do I/O while idle.
+func (tree processTree) consoleActivity(t *testing.T, console, _ *os.Process) processIO {
+	t.Helper()
+	root, err := os.FindProcess(console.Pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { root.Release() })
+	ignore := []processIO{processActivity(root)}
+	if host := pinChild(t, console.Pid, "conhost.exe", 0); host != nil {
+		t.Cleanup(func() { host.Release() })
+		// A host started before job assignment is not in the total.
+		var member int32
+		var queryErr error
+		err := host.WithHandle(func(h uintptr) {
+			ok, _, e := windows.NewLazySystemDLL("kernel32.dll").NewProc("IsProcessInJob").Call(h, uintptr(tree.job), uintptr(unsafe.Pointer(&member)))
+			if ok == 0 {
+				queryErr = e
+			}
+		})
+		if err := errors.Join(err, queryErr); err != nil {
+			t.Fatal(err)
+		}
+		if member != 0 {
+			ignore = append(ignore, processActivity(host))
+		}
+	}
+	return func() (uint64, error) {
+		total, err := tree.activity()
+		if err != nil {
+			return 0, err
+		}
+		for _, sample := range ignore {
+			n, err := sample()
+			if err != nil {
+				return 0, err
+			}
+			total -= n
+		}
+		return total, nil
+	}
+}
+
+func jobActivity(job windows.Handle) processIO {
+	return func() (uint64, error) {
+		var accounting struct {
+			user, kernel, periodUser, periodKernel int64
+			faults, processes, active, terminated  uint32
+			io                                     windows.IO_COUNTERS
+		}
+		err := windows.QueryInformationJobObject(job, windows.JobObjectBasicAndIoAccountingInformation,
+			uintptr(unsafe.Pointer(&accounting)), uint32(unsafe.Sizeof(accounting)), nil)
+		return transfers(accounting.io), err
+	}
 }
 
 func waitHandle(handle uintptr) error {
@@ -129,7 +211,7 @@ func processForgetLockedGrants(home, repo string) error {
 // endWithTest has nothing to add: the job the test process is in (testdir) ends the child.
 func endWithTest(*exec.Cmd) {}
 
-func trackConsole(t *testing.T, console *os.Process) func() {
+func trackProcessTree(t *testing.T, console *os.Process) (processTree, func()) {
 	t.Helper()
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
@@ -161,20 +243,44 @@ func trackConsole(t *testing.T, console *os.Process) func() {
 	if err := errors.Join(err, assignErr); err != nil {
 		t.Fatal(err)
 	}
-	return func() {
+	activity := jobActivity(job)
+	return processTree{job, activity}, func() {
 		t.Helper()
 		const activeProcessZero = 4 // JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO
-		for {
+		err := waitWindowsEvent(activity, func(ms uint32) (bool, error) {
 			var msg uint32
 			var key uintptr
 			var pid *windows.Overlapped
-			if err := windows.GetQueuedCompletionStatus(port, &msg, &key, &pid, 30000); err != nil {
-				t.Errorf("waiting for console %d and its children to exit: %v", console.Pid, err)
-				return
+			err := windows.GetQueuedCompletionStatus(port, &msg, &key, &pid, ms)
+			return msg == activeProcessZero, err
+		})
+		if err != nil {
+			t.Errorf("waiting for console %d and its children to exit: %v", console.Pid, err)
+		}
+	}
+}
+
+// Native waits already supply a timeout. Inspect the same job only when
+// that timeout expires, without leaving a goroutine on a closing handle.
+func waitWindowsEvent(activity processIO, wait func(uint32) (bool, error)) error {
+	previous, err := activity()
+	if err != nil {
+		return err
+	}
+	for {
+		done, err := wait(uint32((30 * time.Second).Milliseconds()))
+		if errors.Is(err, windows.WAIT_TIMEOUT) {
+			now, sampleErr := activity()
+			if sampleErr != nil {
+				return sampleErr
 			}
-			if msg == activeProcessZero {
-				return
+			if now != previous {
+				previous = now
+				continue
 			}
+		}
+		if err != nil || done {
+			return err
 		}
 	}
 }

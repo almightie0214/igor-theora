@@ -69,7 +69,7 @@ func TestSRTProcessDetachedTask(t *testing.T) {
 		return detail.Stage != nil && detail.Stage.Name == "검사 정의 확인"
 	})
 	releaseDefinition()
-	waitEvent(t, started, events, "detached Task to start planning")
+	waitEvent(t, started, events.stream, events.activity, "detached Task to start planning")
 	releaseLanding()
 	view := c.view(path)
 	if len(view.Tasks) != 1 {
@@ -79,7 +79,7 @@ func TestSRTProcessDetachedTask(t *testing.T) {
 	defer stopReplay()
 	waitDefinitionChecks(t, c.events(replay, "0"), view.Tasks[0].ID)
 	stopReplay()
-	exited := attach()
+	exited, runIO := attach()
 	if exited == nil {
 		t.Fatal("no run process belonging to the console")
 	}
@@ -88,7 +88,7 @@ func TestSRTProcessDetachedTask(t *testing.T) {
 	boxes := openBoxes(t, home)
 	c.kill() // This Task must finish after its console dies.
 	finishModel()
-	waitEvent(t, exited, progress, "detached Task to exit")
+	waitEvent(t, exited, progress, runIO, "detached Task to exit")
 	reportAfterKill(t, home, profile, repo, path, boxes)
 	data, err := os.ReadFile(filepath.Join(repo, "note.txt"))
 	if err != nil || string(data) != "Finished after closing the console." {
@@ -189,7 +189,7 @@ func waitReport(t *testing.T, c *testConsole, path, notice, answer string) {
 
 // registrationCard lets the sandboxed shell that registers the submodule run and
 // returns the Task registration that follows it.
-func registrationCard(t *testing.T, c *testConsole, events <-chan consoleEvent, path string) string {
+func registrationCard(t *testing.T, c *testConsole, events consoleEvents, path string) string {
 	t.Helper()
 	var card string
 	waitConsole(t, events, "Task registration approval", func() bool {
@@ -221,11 +221,11 @@ func holdTaskLock(t *testing.T, path string) func() {
 	return release
 }
 
-func waitDefinitionChecks(t *testing.T, events <-chan consoleEvent, task string) {
+func waitDefinitionChecks(t *testing.T, events consoleEvents, task string) {
 	t.Helper()
 	var checks []string
 	for {
-		event := receive(t, events, nil, "Task definition before its first model request")
+		event := events.next(t, "Task definition before its first model request")
 		if event.Kind != "check" && event.Kind != "model_request" {
 			continue
 		}

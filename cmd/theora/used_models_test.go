@@ -31,10 +31,10 @@ type usedChoices struct {
 	Problems map[string]string
 }
 
-func (c *testConsole) waitUsedModels(events <-chan consoleEvent, description string, ready func(usedChoices) bool) {
+func (c *testConsole) waitUsedModels(events consoleEvents, description string, ready func(usedChoices) bool) {
 	c.t.Helper()
 	for {
-		if receive(c.t, events, nil, description).Kind == "settings" {
+		if events.next(c.t, description).Kind == "settings" {
 			var choices usedChoices
 			c.get(usedModelsPath, &choices)
 			if ready(choices) {
@@ -81,7 +81,7 @@ func checkInterruptedLookup(t *testing.T, heldPath string) {
 	c := startConsole(t, home, profile, server)
 	events := c.events(t.Context(), "")
 	first := c.createConversation(repo, "Stop this turn")
-	receive(t, started, nil, heldPath)
+	receive(t, started, consoleEvents{activity: c.activity}, heldPath)
 	second := c.createConversation(repo, "Keep this turn")
 	// The console reports the start of a model request, not entry into the shared wait.
 	waitConsole(t, events, "second conversation working", func() bool { return c.view(second).Status == "working" })
@@ -350,7 +350,7 @@ func TestUsedModelsSelection(t *testing.T) {
 	if len(first.Models) != 0 {
 		t.Fatalf("before the first lookup: %+v", first)
 	}
-	receive(t, hold, nil, "first codex lookup")
+	receive(t, hold, consoleEvents{activity: c.activity}, "first codex lookup")
 	c.call("GET", usedModelsPath, nil, 200)
 	c.call("GET", usedModelsPath, nil, 200)
 	finish()

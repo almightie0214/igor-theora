@@ -38,13 +38,14 @@ var (
 
 // terminalSocket is a page's WebSocket to a terminal tab: what it typed and what it saw.
 type terminalSocket struct {
-	t       *testing.T
-	conn    *websocket.Conn
-	mu      sync.Mutex
-	out     strings.Builder
-	end     string // the console's {"end"} message
-	closed  bool
-	changed chan struct{}
+	activity processIO
+	t        *testing.T
+	conn     *websocket.Conn
+	mu       sync.Mutex
+	out      strings.Builder
+	end      string // the console's {"end"} message
+	closed   bool
+	changed  chan struct{}
 }
 
 func dialTerminal(t *testing.T, c *testConsole, path, run string, n int) *terminalSocket {
@@ -63,7 +64,7 @@ func dialScreen(t *testing.T, c *testConsole, url string) *terminalSocket {
 		t.Fatal(err)
 	}
 	conn.SetReadLimit(1 << 20)
-	s := &terminalSocket{t: t, conn: conn, changed: make(chan struct{}, 1)}
+	s := &terminalSocket{activity: c.activity, t: t, conn: conn, changed: make(chan struct{}, 1)}
 	t.Cleanup(func() { conn.CloseNow() })
 	go func() {
 		defer func() {
@@ -126,10 +127,8 @@ func (s *terminalSocket) wait(pattern *regexp.Regexp) []string {
 		if closed {
 			s.t.Fatalf("terminal closed before %s: %q", pattern, s.screen())
 		}
-		select {
-		case <-s.changed:
-		case <-time.After(30 * time.Second):
-			s.t.Fatalf("no output for %s: %q", pattern, s.screen())
+		if _, _, err := waitProcessEvent(s.activity, s.changed, 30*time.Second); err != nil {
+			s.t.Fatalf("no output for %s: %q: %v", pattern, s.screen(), err)
 		}
 	}
 }
@@ -144,10 +143,8 @@ func (s *terminalSocket) waitEnd() string {
 		if closed {
 			return end
 		}
-		select {
-		case <-s.changed:
-		case <-time.After(30 * time.Second):
-			s.t.Fatalf("terminal still open: %q", s.screen())
+		if _, _, err := waitProcessEvent(s.activity, s.changed, 30*time.Second); err != nil {
+			s.t.Fatalf("terminal still open: %q: %v", s.screen(), err)
 		}
 	}
 }

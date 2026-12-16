@@ -21,6 +21,17 @@ func taskRunner(t *testing.T, home, profile, id string, answer testdir.Answer) f
 
 func taskRunnerWithClient(t *testing.T, home, profile, id string, client *http.Client) func(context.Context) error {
 	t.Helper()
+	opts := taskOptions(t, home, profile, client)
+	return func(ctx context.Context) error {
+		if err := taskloop.Run(ctx, id, opts); err != nil {
+			return fmt.Errorf("%w\n%s", err, opts.Progress)
+		}
+		return nil
+	}
+}
+
+func taskOptions(t *testing.T, home, profile string, client *http.Client) taskloop.Options {
+	t.Helper()
 	db, err := store.OpenExisting(home)
 	if err != nil {
 		t.Fatal(err)
@@ -31,14 +42,8 @@ func taskRunnerWithClient(t *testing.T, home, profile, id string, client *http.C
 		}
 	})
 	var log bytes.Buffer
-	opts := taskloop.Options{Home: home, Profile: profile, Store: db, Client: client, WorkerExe: binaryPath("theora-worker"), Progress: &log,
+	return taskloop.Options{Home: home, Profile: profile, Store: db, Client: client, WorkerExe: binaryPath("theora-worker"), Progress: &log,
 		StartWorker: testdir.HostWorker}
-	return func(ctx context.Context) error {
-		if err := taskloop.Run(ctx, id, opts); err != nil {
-			return fmt.Errorf("%w\n%s", err, &log)
-		}
-		return nil
-	}
 }
 
 func (p taskProject) run(ctx context.Context, id string, answer testdir.Answer) error {

@@ -65,8 +65,19 @@ func (c *testConsole) get(path string, dst any) {
 
 type consoleEvent struct{ ID, Kind, Data string }
 
+// Keep the event stream paired with the process tree that produces it.
+type consoleEvents struct {
+	stream   <-chan consoleEvent
+	activity processIO
+}
+
+func (events consoleEvents) next(t *testing.T, what string) consoleEvent {
+	t.Helper()
+	return receive(t, events.stream, consoleEvents{activity: events.activity}, what)
+}
+
 // events subscribes with an optional replay cursor and yields complete SSE events until cancellation.
-func (c *testConsole) events(ctx context.Context, lastID string) <-chan consoleEvent {
+func (c *testConsole) events(ctx context.Context, lastID string) consoleEvents {
 	c.t.Helper()
 	req, err := http.NewRequestWithContext(ctx, "GET", c.base+"/api/events", nil)
 	if err != nil {
@@ -114,22 +125,22 @@ func (c *testConsole) events(ctx context.Context, lastID string) <-chan consoleE
 			}
 		}
 	}()
-	return stream
+	return consoleEvents{stream: stream, activity: c.activity}
 }
 
 // waitConsole checks the public view immediately and on each event until the expected result appears.
-func waitConsole(t *testing.T, events <-chan consoleEvent, description string, check func() bool) {
+func waitConsole(t *testing.T, events consoleEvents, description string, check func() bool) {
 	t.Helper()
 	for !check() {
-		select {
-		case _, ok := <-events:
-			if !ok {
-				t.Fatalf("event stream closed while waiting for %s", description)
-			}
-		case <-time.After(15 * time.Second):
+		_, ok, err := waitProcessEvent(events.activity, events.stream, 15*time.Second)
+		if err != nil {
 			if !check() {
-				t.Fatalf("no progress waiting for %s", description)
+				t.Fatalf("waiting for %s: %v", description, err)
 			}
+			return
+		}
+		if !ok {
+			t.Fatalf("event stream closed while waiting for %s", description)
 		}
 	}
 }

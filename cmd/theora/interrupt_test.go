@@ -42,13 +42,13 @@ func TestSRTInterruptRunningCommand(t *testing.T) {
 	var diagnostic bytes.Buffer
 	activity := make(testdir.OutputActivity, 1)
 	run.Stderr = io.MultiWriter(&diagnostic, activity)
-	ctx, cancel := testdir.IdleContext(t.Context(), activity, 30*time.Second)
-	defer cancel()
 	if err := run.Start(); err != nil {
 		t.Fatal(err)
 	}
 	defer run.Process.Kill()
-	waitTree := trackConsole(t, run.Process)
+	runIO, waitTree := trackRun(t, run.Process)
+	ctx, cancel := testdir.IdleContext(t.Context(), activity, 30*time.Second, runIO)
+	defer cancel()
 	exited := make(chan error, 1)
 	go func() { exited <- run.Wait() }()
 	select {
@@ -61,7 +61,8 @@ func TestSRTInterruptRunningCommand(t *testing.T) {
 	if err := interruptRun(t, run.Process.Pid); err != nil {
 		t.Fatal(err)
 	}
-	waitEvent(t, exited, activity, "interrupted run")
+	cancel()
+	waitEvent(t, exited, activity, runIO, "interrupted run")
 	waitTree()
 	c := startConsole(t, home, profile, "")
 	var detail store.ConsoleDetail

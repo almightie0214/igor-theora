@@ -2,15 +2,14 @@ package main_test
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
+	"slices"
 	"strconv"
-	"strings"
 	"syscall"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/internal/testdir"
 	"golang.org/x/sys/unix"
 )
 
@@ -18,33 +17,24 @@ func hasDesktopShell() bool { return true }
 
 func childPID(t *testing.T, parent int, exe string, skip int) int {
 	t.Helper()
-	lists, err := filepath.Glob(fmt.Sprintf("/proc/%d/task/*/children", parent))
+	children, err := testdir.ChildPIDs(strconv.Itoa(parent))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, list := range lists {
-		children, err := os.ReadFile(list)
+	for _, child := range children {
+		path, err := os.Readlink("/proc/" + child + "/exe")
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
 		if err != nil {
 			t.Fatal(err)
 		}
-		for child := range strings.FieldsSeq(string(children)) {
-			path, err := os.Readlink("/proc/" + child + "/exe")
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
+		if path == exe && child != strconv.Itoa(skip) {
+			pid, err := strconv.Atoi(child)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if path == exe && child != strconv.Itoa(skip) {
-				pid, err := strconv.Atoi(child)
-				if err != nil {
-					t.Fatal(err)
-				}
-				return pid
-			}
+			return pid
 		}
 	}
 	return 0
@@ -63,10 +53,12 @@ func prepareCLIProcess() {}
 
 func interruptRun(_ *testing.T, pid int) error { return unix.Kill(pid, unix.SIGINT) }
 
-func processActivity(proc *os.Process) string {
-	data, _ := os.ReadFile(fmt.Sprintf("/proc/%d/io", proc.Pid))
-	return string(data)
+func processActivity(proc *os.Process) processIO {
+	return func() (uint64, error) { return testdir.ProcessTreeIO(strconv.Itoa(proc.Pid)) }
 }
+
+// A detached run is reparented when the console dies.
+func runActivity(_ *testConsole, child *os.Process) processIO { return processActivity(child) }
 
 func waitHandle(handle uintptr) error {
 	for {
@@ -82,7 +74,26 @@ func processForgetLockedGrants(home, repo string) error { return nil }
 
 // Linux can remove a directory that a terminating process still holds. Processes that
 // outlive the console are waited for when the test home is removed (testdir.Home).
-func trackConsole(*testing.T, *os.Process) func() { return func() {} }
+func trackProcessTree(_ *testing.T, console *os.Process) (processTree, func()) {
+	return processTree{processActivity(console)}, func() {}
+}
+
+type processTree struct{ activity processIO }
+
+// The watcher is idle until the console exits. Its own recovery is
+// monitored separately by waitWatcher.
+func (processTree) consoleActivity(_ *testing.T, console, guard *os.Process) processIO {
+	return func() (uint64, error) {
+		children, err := testdir.ChildPIDs(strconv.Itoa(console.Pid))
+		if err != nil {
+			return 0, err
+		}
+		if guard != nil {
+			children = slices.DeleteFunc(children, func(pid string) bool { return pid == strconv.Itoa(guard.Pid) })
+		}
+		return testdir.ProcessTreeIO(children...)
+	}
+}
 
 // waitProcessEnd fails the test if process pid has not ended within 30 seconds.
 func waitProcessEnd(t *testing.T, pid int) {
