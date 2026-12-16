@@ -318,7 +318,7 @@ func runSRTWin(ctx context.Context, stall time.Duration, exe string, args ...str
 	}
 	defer job.close()
 	exited := job.exit()
-	err = job.watch(ctx, exited, nil, stall, &size, "srt-win "+strings.Join(args, " "), nil)
+	err = job.watch(ctx, exited, nil, stall, &size, "srt-win "+strings.Join(args, " "))
 	if err != nil {
 		return nil, "", err
 	}

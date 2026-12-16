@@ -34,10 +34,9 @@ func (j *runningJob) waitSuccess() error {
 type progress struct{ io, output, otherOps, otherBytes uint64 }
 
 type activity struct {
-	last    progress
-	since   time.Time
-	limit   time.Duration
-	advance func()
+	last  progress
+	since time.Time
+	limit time.Duration
 }
 
 func (a *activity) stalled(job processGroup, output uint64) (bool, error) {
@@ -48,9 +47,6 @@ func (a *activity) stalled(job processGroup, output uint64) (bool, error) {
 	if now != a.last {
 		a.last = now
 		a.since = time.Now()
-		if a.advance != nil {
-			a.advance()
-		}
 	}
 	return time.Since(a.since) >= a.limit, nil
 }
@@ -83,8 +79,8 @@ func (j *runningJob) exit() *jobExit {
 
 // Watch only the operation holding up startup or teardown. Between them
 // an idle worker or a quiet background command may run indefinitely.
-func (j *runningJob) watch(ctx context.Context, exited *jobExit, ready <-chan struct{}, limit time.Duration, out *atomic.Uint64, operation string, advance func()) error {
-	a := activity{since: time.Now(), limit: cmp.Or(limit, DefaultStall), advance: advance}
+func (j *runningJob) watch(ctx context.Context, exited *jobExit, ready <-chan struct{}, limit time.Duration, out *atomic.Uint64, operation string) error {
+	a := activity{since: time.Now(), limit: cmp.Or(limit, DefaultStall)}
 	tick := time.NewTicker(a.interval())
 	defer tick.Stop()
 	for {
@@ -115,7 +111,7 @@ func (j *runningJob) watch(ctx context.Context, exited *jobExit, ready <-chan st
 	}
 }
 
-func (w *Worker) runJob(ctx context.Context, cmd *exec.Cmd, init request, reader io.Closer, advance func()) error {
+func (w *Worker) runJob(ctx context.Context, cmd *exec.Cmd, init request, reader io.Closer) error {
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -130,7 +126,7 @@ func (w *Worker) runJob(ctx context.Context, cmd *exec.Cmd, init request, reader
 		name = "theora-srt"
 	}
 	path := fmt.Sprintf("%s · 작업 폴더 %s · 상태 %s", name, init.Dir, init.Folders.State)
-	err = job.watch(ctx, exited, w.ready, init.Stall, &w.transferred, path+" 시작", advance)
+	err = job.watch(ctx, exited, w.ready, init.Stall, &w.transferred, path+" 시작")
 	if err == nil {
 		select {
 		case <-exited.done:
@@ -142,7 +138,7 @@ func (w *Worker) runJob(ctx context.Context, cmd *exec.Cmd, init request, reader
 			w.input.Close()
 		case <-w.closing:
 		}
-		err = job.watch(context.Background(), exited, nil, init.Stall, &w.transferred, path+" 종료", advance)
+		err = job.watch(context.Background(), exited, nil, init.Stall, &w.transferred, path+" 종료")
 		if err == nil {
 			if ctx.Err() != nil {
 				return nil

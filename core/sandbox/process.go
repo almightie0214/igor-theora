@@ -82,7 +82,7 @@ func startShell(ctx context.Context, req request, defaults map[string]string, st
 	return p, nil
 }
 
-func (p *process) wait(advance func()) {
+func (p *process) wait() {
 	defer close(p.done)
 	defer p.stdout.finish()
 	defer p.stderr.finish()
@@ -96,7 +96,7 @@ func (p *process) wait(advance func()) {
 		exit, err := p.job.wait()
 		exited <- shellExit{exit, err}
 	}()
-	a := activity{since: time.Now(), limit: p.stall, advance: advance}
+	a := activity{since: time.Now(), limit: p.stall}
 	var tick <-chan time.Time
 	if !p.background {
 		tick = time.Tick(a.interval())

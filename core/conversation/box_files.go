@@ -232,8 +232,6 @@ func (x *executor) closeWorkers(boxes ...*shellBox) {
 		}
 	}
 	wg.Wait()
-	// The worker is gone. Windows may still need to release grants.
-	x.sandboxChanged()
 	for i, b := range boxes {
 		errs[i] = errors.Join(errs[i], x.l.dropBox(context.WithoutCancel(x.life), b, x.stall))
 	}

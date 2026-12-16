@@ -39,10 +39,6 @@ func TestSRTCancelSandboxStartup(t *testing.T) {
 			if action == "switch" {
 				c.call("PUT", c.path+"/mode", map[string]string{"mode": "full"}, 200)
 			} else {
-				// Subscribe after the launcher has connected: its initial
-				// "starting" notification cannot satisfy this check.
-				events := c.events(t.Context(), "")
-				progress := false
 				// Keep transferring bytes for longer than the configured 1.5 s.
 				until := time.Now().Add(2300 * time.Millisecond)
 				for time.Now().Before(until) {
@@ -50,16 +46,6 @@ func TestSRTCancelSandboxStartup(t *testing.T) {
 						t.Fatalf("stopped while progressing: %v", err)
 					}
 					time.Sleep(100 * time.Millisecond)
-					select {
-					case event := <-events:
-						if event.Kind == "sandbox" && strings.Contains(event.Data, filepath.Base(c.path)) {
-							progress = true
-						}
-					default:
-					}
-				}
-				if !progress || !c.view(c.path).SandboxPending {
-					t.Fatal("no live sandbox progress during startup")
 				}
 			}
 			got := c.sandboxResult(action)

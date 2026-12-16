@@ -107,10 +107,6 @@ func (x *executor) setStarting(cancel context.CancelFunc) {
 	x.l.mu.Lock()
 	x.starting = cancel
 	x.l.mu.Unlock()
-	x.sandboxChanged()
-}
-
-func (x *executor) sandboxChanged() {
 	if x.l.SandboxChanged != nil {
 		x.l.SandboxChanged(x.l.c.ID)
 	}
@@ -124,7 +120,6 @@ func (x *executor) launch(ctx context.Context, p shellPlan, scope writeScope, po
 	}
 	life, cancel := context.WithCancel(context.WithoutCancel(x.life))
 	x.setStarting(cancel)
-	policy.Progress = x.sandboxChanged
 	stop := context.AfterFunc(ctx, cancel)
 	end := context.AfterFunc(x.life, cancel)
 	next, err := x.openBox(life, scope, policy)
