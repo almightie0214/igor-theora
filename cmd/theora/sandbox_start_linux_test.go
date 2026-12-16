@@ -18,7 +18,7 @@ import (
 
 // In a private installation, opening the entry module blocks until the
 // writer supplies EOF. A connected writer proves Node reached the import.
-func blockStartup(t *testing.T) func() (*os.File, error) {
+func blockStartup(t *testing.T) (string, func() (*os.File, error)) {
 	t.Helper()
 	shim, err := exec.LookPath("theora-srt")
 	if err != nil {
@@ -42,27 +42,28 @@ func blockStartup(t *testing.T) func() (*os.File, error) {
 	if err := unix.Mkfifo(path, 0600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", root+":"+os.Getenv("PATH"))
-	return func() (*os.File, error) {
+	env := "PATH=" + root + ":" + os.Getenv("PATH")
+	return env, func() (*os.File, error) {
 		// The kernel completes this open only when a reader opens the FIFO.
 		return os.OpenFile(path, os.O_WRONLY, 0)
 	}
 }
 
 func TestSRTTemporaryWorkerHome(t *testing.T) {
-	testdir.SRT(t)
+	t.Parallel()
 	for _, kind := range []string{"plain", "git", "both"} {
 		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			testdir.SRT(t)
 			temp := testdir.New(t)
 			if kind == "git" {
 				temp = projectRepo(t)
 			}
-			t.Setenv("TMPDIR", temp)
 			repo := projectRepo(t)
 			if kind == "both" {
 				repo = temp
 			}
-			c := homeConsole(t, repo)
+			c := homeConsole(t, repo, temp)
 			c.repo = temp
 			c.sandboxOpen()
 			c.sandboxSend("Cover temp", testdir.CallReply("shell", "command", "echo scope > note.txt"))
@@ -110,15 +111,15 @@ func checkExternalState(t *testing.T, c *sandboxChat, repo string) {
 }
 
 func TestSRTReplacedWorkerHomeParent(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
 	outer := projectRepo(t)
 	tmp := filepath.Join(outer, "outer", "tmp")
 	if err := os.MkdirAll(tmp, 0700); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("TMPDIR", tmp)
 	repo := projectRepo(t)
-	c := homeConsole(t, repo)
+	c := homeConsole(t, repo, tmp)
 	c.repo = outer
 	c.sandboxOpen()
 	c.sandboxSend("Open outer repository", testdir.CallReply("shell", "command", "echo scope > note.txt"))
@@ -158,6 +159,7 @@ func TestSRTReplacedWorkerHomeParent(t *testing.T) {
 }
 
 func TestSRTStartHookLeavesChild(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
 	home, profile := configuredHome(t)
 	testdir.Write(t, filepath.Join(home, "plugins", "example", "hooks", "hooks.json"), `{"hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"sleep 10 & echo hook-ready"}]}]}}`)
@@ -176,9 +178,10 @@ func TestSRTStartHookLeavesChild(t *testing.T) {
 // The first hook leaves a child. Its request is released only when the
 // second hook has reached the proxy, and the second waits for its result.
 func TestSRTLateHookNetwork(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
 	next, done := make(chan struct{}), make(chan struct{})
-	testdir.Upstream(t, func(w http.ResponseWriter, r *http.Request) {
+	proxy := testdir.Upstream(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Hostname() {
 		case "wait.example.test":
 			select {
@@ -200,7 +203,7 @@ func TestSRTLateHookNetwork(t *testing.T) {
 		}
 		fmt.Fprint(w, "ok")
 	})
-	c := sandboxConsole(t)
+	c := sandboxConsole(t, proxy...)
 	for _, host := range []string{"wait.example.test", "next.example.test", "done.example.test"} {
 		c.call("POST", "/api/permissions", permission.Rule{Action: "web", Effect: "allow", Target: host}, 200)
 	}
@@ -237,6 +240,7 @@ func TestSRTLateHookNetwork(t *testing.T) {
 
 // An escaped writer must not hold either a panel stop or a model stop open.
 func TestSRTStopWithDetachedWriter(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
 	c := sandboxConsole(t)
 	c.mode = "auto"

@@ -18,6 +18,7 @@ import (
 )
 
 func TestRevealConversationFile(t *testing.T) {
+	t.Parallel()
 	home, profile := configuredHome(t)
 	repo, bin := projectRepo(t), testdir.New(t)
 	const file = "docs/first draft.txt"
@@ -30,11 +31,11 @@ func TestRevealConversationFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := make(chan struct{})
-	selected := fileManager(t, done)
+	selected, reveal := fileManager(t, done)
 	defer close(done)
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	searchPath := "PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH")
 	model := testdir.ModelServer(t, func(*http.Request, codex.Request) (codex.Response, error) { return testdir.Text("Ready."), nil })
-	c := startConsole(t, home, profile, model)
+	c := startConsole(t, home, profile, model, searchPath, reveal)
 	path := c.createConversationWithMode(repo, "Hello", "full")
 	var view struct {
 		Repo      string
@@ -71,7 +72,7 @@ func checkCopiedPath(t *testing.T, c *testConsole, endpoint, file, repo string) 
 	}
 }
 
-func fileManager(t *testing.T, done <-chan struct{}) <-chan string {
+func fileManager(t *testing.T, done <-chan struct{}) (<-chan string, string) {
 	t.Helper()
 	selected := make(chan string, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -85,9 +86,8 @@ func fileManager(t *testing.T, done <-chan struct{}) <-chan string {
 		}
 		<-done
 	}))
-	t.Setenv("THEORA_TEST_REVEAL", server.URL)
 	t.Cleanup(server.Close)
-	return selected
+	return selected, "THEORA_TEST_REVEAL=" + server.URL
 }
 
 func checkRemoteReveal(t *testing.T, c *testConsole, path string) {
@@ -110,7 +110,7 @@ func checkRemoteReveal(t *testing.T, c *testConsole, path string) {
 		}
 		t.Cleanup(func() { resp.Body.Close() })
 		if resp.StatusCode != want {
-			t.Fatalf("remote %s %s: %s", method, url, resp.Status)
+			t.Fatalf("remote %s %s: %s", method, url, responseDetail(resp))
 		}
 		return resp
 	}

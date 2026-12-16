@@ -55,8 +55,11 @@ func dialTerminal(t *testing.T, c *testConsole, path, run string, n int) *termin
 
 func dialScreen(t *testing.T, c *testConsole, url string) *terminalSocket {
 	t.Helper()
-	conn, _, err := websocket.Dial(t.Context(), url, &websocket.DialOptions{HTTPClient: c.client, HTTPHeader: http.Header{"Origin": {c.base}}})
+	conn, resp, err := websocket.Dial(t.Context(), url, &websocket.DialOptions{HTTPClient: c.client, HTTPHeader: http.Header{"Origin": {c.base}}})
 	if err != nil {
+		if resp != nil {
+			t.Fatalf("terminal: %v: %s", err, responseDetail(resp))
+		}
 		t.Fatal(err)
 	}
 	conn.SetReadLimit(1 << 20)
@@ -206,7 +209,10 @@ func TestConsoleTerminal(t *testing.T) {
 	url := "ws" + strings.TrimPrefix(c.base, "http") + c.path + "/terminals/" + strconv.Itoa(n) + "/ws?run=" + run
 	for _, origin := range []string{"http://evil.example", strings.Replace(c.base, "http:", "https:", 1)} {
 		if _, resp, err := websocket.Dial(t.Context(), url, &websocket.DialOptions{HTTPClient: c.client, HTTPHeader: http.Header{"Origin": {origin}}}); err == nil || resp == nil || resp.StatusCode != http.StatusForbidden {
-			t.Fatalf("terminal from origin %s: %v %v", origin, resp, err)
+			if resp == nil {
+				t.Fatalf("terminal from origin %s: %v", origin, err)
+			}
+			t.Fatalf("terminal from origin %s: %v: %s", origin, err, responseDetail(resp))
 		}
 	}
 	tabsEnd(c.testConsole, c.path, run)

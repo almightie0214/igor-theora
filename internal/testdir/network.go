@@ -6,13 +6,11 @@ import (
 	"testing"
 )
 
-// Upstream installs a local parent proxy for real srt sessions in this test.
-func Upstream(t *testing.T, handler http.HandlerFunc) {
+// Upstream returns the environment for a local parent proxy for real srt sessions in this test.
+func Upstream(t *testing.T, handler http.HandlerFunc) []string {
 	t.Helper()
 	url := Server(t, handler)
-	t.Setenv("HTTP_PROXY", url)
-	t.Setenv("HTTPS_PROXY", url)
-	t.Setenv("NO_PROXY", "localhost,127.0.0.1")
+	return []string{"HTTP_PROXY=" + url, "HTTPS_PROXY=" + url, "NO_PROXY=localhost,127.0.0.1"}
 }
 
 // FetchHosts returns a Node program which requests /sample concurrently within each host group through srt.

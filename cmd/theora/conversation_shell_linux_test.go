@@ -44,12 +44,12 @@ func TestConversationShellLeavesChild(t *testing.T) {
 // runs. The turn drops the file backups it already saved, says once that it cannot be restored,
 // and offers no restore.
 func TestConversationWriteWithoutFileBackup(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Fatal("root can read a write-only file, so this test cannot make the previous contents unreadable; run it as another user")
 	}
 	home, profile := configuredHome(t)
 	base := testdir.New(t)
-	t.Setenv("GIT_CEILING_DIRECTORIES", base+string(os.PathListSeparator)+filepath.Dir(home))
 	repo := filepath.Join(base, "plain-folder")
 	kept, locked := filepath.Join(repo, "kept.txt"), filepath.Join(repo, "locked.txt")
 	testdir.Write(t, kept, "kept before")
@@ -108,6 +108,7 @@ func checkWritten(t *testing.T, locked string, want map[string]string) {
 // A failed revoke or removal leaves its record for the next launch, even
 // when other sessions are still using their own records.
 func TestSRTRetrySandboxCleanup(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
 	home, profile := configuredHome(t)
 	past := filepath.Join(home, "projects", "old", "conversations", "C-previous")

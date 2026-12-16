@@ -89,7 +89,6 @@ const accountNote = "Plant basil in May."
 // A text file attached to the next words reaches each of them as words, a PDF whole in the provider's request form.
 func TestSRTAccountProviderToolReply(t *testing.T) {
 	t.Parallel()
-	testdir.SRT(t)
 	for _, tc := range []struct{ provider, auth, endpoint string }{
 		{"codex", "ChatGPT", "chatgpt.com/backend-api/codex/responses"},
 		{"codex", "API-key", "api.openai.com/v1/responses"},
@@ -101,6 +100,8 @@ func TestSRTAccountProviderToolReply(t *testing.T) {
 		{"vertex", "service-account", "aiplatform.googleapis.com/v1/projects/library/locations/global/publishers/google/models/chat:streamGenerateContent"},
 	} {
 		t.Run(tc.provider+"/"+tc.auth, func(t *testing.T) {
+			t.Parallel()
+			testdir.SRT(t)
 			home, profile := testdir.Home(t)
 			writeSettings(t, home, allRoles(modelTarget(tc.provider, "chat")))
 			if tc.auth == "ChatGPT" || tc.auth == "OAuth" {

@@ -18,9 +18,19 @@ func IsolateTools() error {
 			}
 		}
 	}
+	// Keep Git in both the test process and its children from discovering
+	// the source checkout above a plain test directory.
+	root, err := baseDir()
+	if err != nil {
+		return err
+	}
 	for key, value := range map[string]string{
-		"GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_ALLOW_PROTOCOL": "file",
-		"GOPROXY": "off", "GOTOOLCHAIN": "local",
+		"GIT_CEILING_DIRECTORIES": filepath.ToSlash(root),
+		"GIT_CONFIG_GLOBAL":       os.DevNull,
+		"GIT_CONFIG_NOSYSTEM":     "1",
+		"GIT_ALLOW_PROTOCOL":      "file",
+		"GOPROXY":                 "off",
+		"GOTOOLCHAIN":             "local",
 	} {
 		if err := os.Setenv(key, value); err != nil {
 			return err

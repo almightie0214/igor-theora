@@ -14,7 +14,7 @@ import (
 
 // Node opens the local pipe before loading the runtime. No global package,
 // sandbox account or runtime file is changed to hold startup at the barrier.
-func blockStartup(t *testing.T) func() (*os.File, error) {
+func blockStartup(t *testing.T) (string, func() (*os.File, error)) {
 	t.Helper()
 	path := `\\.\pipe\theora-start-` + rand.Text()
 	h, err := windows.CreateNamedPipe(windows.StringToUTF16Ptr(path),
@@ -32,8 +32,8 @@ const buffer = Buffer.alloc(128)
 while (fs.readSync(fd, buffer, 0, buffer.length, null)) {}
 fs.closeSync(fd)
 `, path))
-	t.Setenv("NODE_OPTIONS", `--require="`+filepath.ToSlash(preload)+`"`)
-	return func() (*os.File, error) {
+	env := "NODE_OPTIONS=" + `--require="` + filepath.ToSlash(preload) + `"`
+	return env, func() (*os.File, error) {
 		err := windows.ConnectNamedPipe(h, nil)
 		if errors.Is(err, windows.ERROR_PIPE_CONNECTED) {
 			err = nil

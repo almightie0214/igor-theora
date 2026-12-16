@@ -133,10 +133,10 @@ func TestProcessConsoleLogin(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		resp.Body.Close()
 		if (resp.StatusCode == http.StatusUnauthorized) == page.signedIn || resp.Header.Get("Content-Security-Policy") != "frame-src 'none'" {
-			t.Errorf("%s: %s, Content-Security-Policy %q", page.path, resp.Status, resp.Header.Get("Content-Security-Policy"))
+			t.Errorf("%s: %s, Content-Security-Policy %q", page.path, responseDetail(resp), resp.Header.Get("Content-Security-Policy"))
 		}
+		resp.Body.Close()
 	}
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, c.base+"/api/conversations", strings.NewReader(`{"mode":"auto"}`))
 	if err != nil {
@@ -150,6 +150,6 @@ func TestProcessConsoleLogin(t *testing.T) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusForbidden {
-		t.Errorf("cross-origin change: %s", resp.Status)
+		t.Errorf("cross-origin change: %s", responseDetail(resp))
 	}
 }

@@ -55,6 +55,7 @@ func checkRejection(t *testing.T, j *consoleJob, c *testConsole, reason string) 
 // next account serves requests, and replacing the rejected key lets that account
 // complete a Task and removes its saved rejection.
 func TestSRTConsoleProviderNewCredential(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
 	j := consoleNewJob(t)
 	const reason = "expired credential"
@@ -205,6 +206,8 @@ func checkUnlistedModel(t *testing.T) {
 // Task detail says why for each.
 func TestConsoleProviderSwitch(t *testing.T) {
 	t.Parallel()
+	// Both runs use the process-wide client version cache. Exercise the
+	// failed lookup before a successful lookup fills it.
 	t.Run("registry failure switches provider", checkRegistryFallback)
 	t.Run("unlisted model across roles", checkUnlistedModel)
 	j := consoleNewJob(t)

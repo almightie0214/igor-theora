@@ -3,6 +3,7 @@ package main_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -11,14 +12,21 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
+// Run serially in this binary on Windows to keep permission cleanup within the 1.5 s stall limit.
 func TestSRTCancelSandboxStartup(t *testing.T) {
-	testdir.SRT(t)
+	if runtime.GOOS != "windows" {
+		t.Parallel()
+	}
 	for _, action := range []string{"switch", "stall"} {
 		t.Run(action, func(t *testing.T) {
-			connect := blockStartup(t)
+			if runtime.GOOS != "windows" {
+				t.Parallel()
+			}
+			testdir.SRT(t)
+			env, connect := blockStartup(t)
 			home, profile := configuredHome(t)
 			provider := make(chatProvider)
-			api := startConsole(t, home, profile, testdir.ModelServer(t, provider.chatServe))
+			api := startConsole(t, home, profile, testdir.ModelServer(t, provider.chatServe), env)
 			c := &sandboxChat{testConsole: api, home: home, profile: profile, repo: projectRepo(t), mode: "auto", eventsCh: api.events(t.Context(), ""), provider: provider}
 			// The session, not the already running console, reads this limit.
 			testdir.WriteJSON(t, filepath.Join(home, "config", "theora.json"), map[string]any{
@@ -44,24 +52,34 @@ func TestSRTCancelSandboxStartup(t *testing.T) {
 			if !strings.Contains(got, "error:") {
 				t.Fatal(got)
 			}
-			waitBoxes(t, home, 0)
-			var notice string
 			for _, it := range c.view(c.path).Items {
-				if it.Kind == "notice" && strings.Contains(it.Text, "샌드박스를 띄우지 못함") {
-					notice = it.Text
+				if it.Kind == "notice" {
+					t.Log(it.Text)
 				}
 			}
-			if action == "switch" && notice != "" {
-				t.Fatal(notice)
-			}
-			if action == "stall" {
-				// The launcher uses the registered project path, folded on Windows.
-				want := "theora-srt · 작업 폴더 " + fileio.NormalizedPath(c.repo) + " · 상태 "
-				if !strings.Contains(notice, want) || !strings.Contains(notice, "1.5s 동안 출력·입출력 진전 없음") {
-					t.Fatalf("expected stall for %q after input stopped, notice %q, result %s", want, notice, got)
-				}
-			}
+			waitBoxes(t, home, 0)
+			checkStartupNotice(t, c, action, got)
 		})
+	}
+}
+
+func checkStartupNotice(t *testing.T, c *sandboxChat, action, got string) {
+	t.Helper()
+	var notice string
+	for _, it := range c.view(c.path).Items {
+		if it.Kind == "notice" && strings.Contains(it.Text, "샌드박스를 띄우지 못함") {
+			notice = it.Text
+		}
+	}
+	if action == "switch" && notice != "" {
+		t.Fatal(notice)
+	}
+	if action == "stall" {
+		// The launcher uses the registered project path, folded on Windows.
+		want := "theora-srt · 작업 폴더 " + fileio.NormalizedPath(c.repo) + " · 상태 "
+		if !strings.Contains(notice, want) || !strings.Contains(notice, "1.5s 동안 출력·입출력 진전 없음") {
+			t.Fatalf("expected stall for %q after input stopped, notice %q, result %s", want, notice, got)
+		}
 	}
 }
 
@@ -82,15 +100,20 @@ func startupWriter(t *testing.T, connect func() (*os.File, error), events <-chan
 	return writer
 }
 
+// Run serially in this binary on Windows to keep permission cleanup within the 1.5 s stall limit.
 func TestSRTTaskStartupStall(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Parallel()
+	}
 	testdir.SRT(t)
 	j := consoleNewJob(t)
-	connect := blockStartup(t)
+	env, connect := blockStartup(t)
 	testdir.WriteJSON(t, filepath.Join(j.home, "config", "theora.json"), map[string]any{
 		"roles": allRoles(modelTarget("codex", "chat")), "no_progress_minutes": 0.025,
 	})
 	model := testdir.ModelServer(t, j.answer())
 	cmd := childCLI(t, j.home, j.profile, model, "run", j.id)
+	cmd.Env = append(cmd.Env, env)
 	result := make(chan string, 1)
 	go func() { out, _ := cmd.CombinedOutput(); result <- string(out) }()
 	writer := startupWriter(t, connect, nil)

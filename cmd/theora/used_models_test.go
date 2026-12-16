@@ -101,6 +101,7 @@ func checkInterruptedLookup(t *testing.T, heldPath string) {
 func TestUsedModelsRegistryFailure(t *testing.T) {
 	t.Parallel()
 	t.Run("interrupt registry initiator", func(t *testing.T) {
+		t.Parallel()
 		checkInterruptedLookup(t, "/@openai/codex/latest")
 	})
 	home, profile := testdir.Home(t)
@@ -187,6 +188,7 @@ func checkRegistryRecovery(t *testing.T, c *testConsole, repo string, online *at
 func TestUsedModelsDiscoverCatalog(t *testing.T) {
 	t.Parallel()
 	t.Run("interrupt catalog initiator", func(t *testing.T) {
+		t.Parallel()
 		checkInterruptedLookup(t, "/backend-api/codex/models")
 	})
 	t.Run("conversation before model picker", checkDiscoveryAfterChat)
@@ -250,6 +252,7 @@ func TestUsedModelsDiscoverCatalog(t *testing.T) {
 }
 
 func checkDiscoveryAfterChat(t *testing.T) {
+	t.Parallel()
 	home, profile := testdir.Home(t)
 	roles := allRoles(config.Target{Provider: "codex", Model: "chat", Effort: "low"})
 	roles.Orchestrator, roles.Implementer, roles.Reviewer = roles.Assistant, roles.Assistant, roles.Assistant

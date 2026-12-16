@@ -15,11 +15,12 @@ import (
 // Send Ctrl-C to a directly launched Task while its shell command is running.
 // Windows also observes the entire job exiting. Linux checks the recorded stop.
 func TestSRTInterruptRunningCommand(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
 	home, profile := configuredHome(t)
 	repo := projectRepo(t)
 	started := make(chan struct{}, 1)
-	testdir.Upstream(t, func(w http.ResponseWriter, r *http.Request) {
+	proxy := testdir.Upstream(t, func(w http.ResponseWriter, r *http.Request) {
 		started <- struct{}{}
 		select {
 		case <-r.Context().Done():
@@ -36,6 +37,7 @@ func TestSRTInterruptRunningCommand(t *testing.T) {
 	answers := taskAnswers()
 	answers["author"] = testdir.Fixed(testdir.CallReply("shell", "command", "node hold.cjs"))
 	run := childCLI(t, home, profile, testdir.ModelServer(t, testdir.ByModel(answers)), "run", id)
+	run.Env = append(run.Env, proxy...)
 	privateConsole(run)
 	var diagnostic bytes.Buffer
 	activity := make(testdir.OutputActivity, 1)

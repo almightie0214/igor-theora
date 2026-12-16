@@ -59,9 +59,12 @@ func hostBackground(t *testing.T) (*sandboxChat, int, chan struct{}) {
 // Behavior 54: asking for a running background job's progress returns its output.
 func TestSRTSandboxBackgroundOutput(t *testing.T) {
 	t.Parallel()
-	testdir.SRT(t)
 	for _, end := range []string{"exit", "stop", "full"} {
-		t.Run(end, func(t *testing.T) { checkRetiredPreview(t, end) })
+		t.Run(end, func(t *testing.T) {
+			t.Parallel()
+			testdir.SRT(t)
+			checkRetiredPreview(t, end)
+		})
 	}
 }
 
@@ -141,6 +144,7 @@ func previewGraphJob(c *sandboxChat) conversation.Job {
 }
 
 func TestBackgroundExit(t *testing.T) {
+	t.Parallel()
 	c, _, finish := hostBackground(t)
 	close(finish)
 	nextEvent(t, c.eventsCh, "background", path.Base(c.path))
@@ -151,6 +155,7 @@ func TestBackgroundExit(t *testing.T) {
 
 // Behavior 55: asking to stop a background job terminates the requested OS process.
 func TestStopBackground(t *testing.T) {
+	t.Parallel()
 	for _, via := range []string{"model", "panel", "archive"} {
 		t.Run(via, func(t *testing.T) {
 			t.Parallel()

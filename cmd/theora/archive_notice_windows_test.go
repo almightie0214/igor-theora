@@ -76,9 +76,17 @@ func pauseArchive(t *testing.T, c *testConsole, path, file string, want int, tex
 }
 
 func TestSRTTaskNoticeDuringArchive(t *testing.T) {
-	testdir.SRT(t)
-	t.Run("archive conflict", func(t *testing.T) { checkNoticeDuringArchive(t, false) })
-	t.Run("wake error after publication", func(t *testing.T) { checkNoticeDuringArchive(t, true) })
+	t.Parallel()
+	t.Run("archive conflict", func(t *testing.T) {
+		t.Parallel()
+		testdir.SRT(t)
+		checkNoticeDuringArchive(t, false)
+	})
+	t.Run("wake error after publication", func(t *testing.T) {
+		t.Parallel()
+		testdir.SRT(t)
+		checkNoticeDuringArchive(t, true)
+	})
 }
 
 func checkNoticeDuringArchive(t *testing.T, publish bool) {
@@ -89,6 +97,12 @@ func checkNoticeDuringArchive(t *testing.T, publish bool) {
 	c := launchConsole(t, j.home, j.profile, testdir.ModelServer(t, provider.chatServe), lines)
 	events := c.events(t.Context(), "")
 	first, second := openArchiveChats(t, j, c, provider, events)
+	// An ACL restore can open the file and break the oplock before the
+	// archive reaches it. Let the worker exit with the repository grant
+	// still held, so the archive itself triggers the break.
+	c.call("PUT", "/api/sandbox/settings", map[string]int{"idle_seconds": 1}, 200)
+	waitBoxes(t, j.home, 0)
+	testdir.CheckKeptRepo(t, j.repo)
 	id := filepath.Base(first)
 	dir := oneArchivePath(t, j.home, "projects", "*", "conversations", id)
 	attachment := filepath.Join(dir, "files", "page.txt")

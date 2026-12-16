@@ -49,14 +49,19 @@ func TestSRTProcessConsoleCleanup(t *testing.T) {
 	})
 	t.Run("watcher lost before ready", processWatcherLoss)
 	t.Run("startup during cleanup", processCleanupOverlap)
+	t.Run("console exits before ready", processQueuedWatcher)
 	t.Run("restart after chat during cleanup", processRestartAfterChat)
 	t.Run("stop before first request", processStopPreparing)
 	t.Run("unavailable cleanup lock", processBlockedCleanup)
 	t.Run("previous session", func(t *testing.T) {
-		t.Run("watcher cleans", func(t *testing.T) { processRestartSession(t, false) })
+		t.Parallel()
+		t.Run("watcher cleans", func(t *testing.T) {
+			t.Parallel()
+			processRestartSession(t, false)
+		})
 		t.Run("both stopped, shell during cleanup", processShellDuringCleanup)
 	})
-	t.Run("ended console", func(t *testing.T) { t.Parallel(); processEndedSession(t, "quit", "") })
+	t.Run("ended console", func(t *testing.T) { processEndedSession(t, "quit", "") })
 	if runtime.GOOS == "linux" {
 		t.Run("SIGTERM", func(t *testing.T) { processEndedSession(t, "term", "") })
 	}
@@ -85,6 +90,7 @@ func watcherDiagnostic(t *testing.T, lines <-chan string, want string) {
 }
 
 func processWatcherLoss(t *testing.T) {
+	t.Parallel()
 	home, profile := testdir.Home(t)
 	old := startConsole(t, home, profile, "")
 	old.waitCleanup()
@@ -116,6 +122,7 @@ func processWatcherLoss(t *testing.T) {
 // Kill the console that wrote the conversation while its predecessor
 // was cleaning. A successful third startup must not mask a failed watcher.
 func processRestartAfterChat(t *testing.T) {
+	t.Parallel()
 	home, profile := configuredHome(t)
 	repo := projectRepo(t)
 	model := testdir.ModelServer(t, testdir.Turns(testdir.Text("Ready."), testdir.Text("Saved.")))
@@ -166,6 +173,7 @@ func checkCleanupLog(t *testing.T, lines <-chan string) {
 }
 
 func processCleanupOverlap(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
 	home, profile := configuredHome(t)
 	repo := projectRepo(t)
@@ -225,13 +233,11 @@ func processCleanupOverlap(t *testing.T) {
 	if _, err := os.Stat(left); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("snapshot left after cleanup", err)
 	}
-
-	// Repeat the restart without any other session in the home. Both
-	// consoles exit while the first cleanup is blocked.
-	t.Run("console exits before ready", processQueuedWatcher)
 }
 
+// Both consoles exit while the first cleanup is blocked.
 func processQueuedWatcher(t *testing.T) {
+	t.Parallel()
 	home, profile := testdir.Home(t)
 	first := startConsole(t, home, profile, "")
 	first.waitCleanup()
@@ -273,6 +279,7 @@ func checkSettingsDuringCleanup(t *testing.T, c *testConsole) {
 }
 
 func processStopPreparing(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
 	home, profile := configuredHome(t)
 	repo := projectRepo(t)
@@ -304,6 +311,7 @@ func processStopPreparing(t *testing.T) {
 }
 
 func processBlockedCleanup(t *testing.T) {
+	t.Parallel()
 	home, profile := configuredHome(t)
 	lock := filepath.Join(home, "data", "cleanup.lock")
 	if err := os.Mkdir(lock, 0700); err != nil {
@@ -383,6 +391,7 @@ func leaveInterruptedSession(t *testing.T, home, profile string) (string, []stri
 }
 
 func processShellDuringCleanup(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
 	home, profile := configuredHome(t)
 	oldRepo, roots, oldFiles := leaveInterruptedSession(t, home, profile)
@@ -440,9 +449,9 @@ func processShellDuringCleanup(t *testing.T) {
 
 func processRestartSession(t *testing.T, locked bool) {
 	t.Helper()
+	testdir.SRT(t)
 	home, profile := testdir.Home(t)
 	repo := projectRepo(t)
-	testdir.SRT(t)
 	configureModel(t, home, profile)
 	c, _, box, worker := processSessionFolders(t, home, profile, repo, nil)
 	marker := filepath.Join(box, "unfinished-note.txt")
@@ -620,10 +629,16 @@ func holdForget(t *testing.T, repo string) ([]string, func(*testConsole, string)
 		req.Header.Set("Content-Type", "application/json")
 		go func() {
 			resp, err := c.client.Do(req)
-			if resp != nil {
-				resp.Body.Close()
+			if err == nil {
+				defer resp.Body.Close()
 			}
-			first.Do(func() { entered <- fmt.Errorf("mode change ended before acl forget: %v", err) })
+			first.Do(func() {
+				if err == nil {
+					entered <- fmt.Errorf("mode change ended before acl forget: %s", responseDetail(resp))
+					return
+				}
+				entered <- fmt.Errorf("mode change ended before acl forget: %w", err)
+			})
 			release()
 		}()
 		if startErr, _, idle := waitProcessEvent(c.process, entered); idle != nil {
@@ -635,9 +650,10 @@ func holdForget(t *testing.T, repo string) ([]string, func(*testConsole, string)
 }
 
 func processEndedSession(t *testing.T, how, hold string) {
+	t.Parallel()
+	testdir.SRT(t)
 	home, profile := testdir.Home(t)
 	repo := projectRepo(t)
-	testdir.SRT(t)
 	configureModel(t, home, profile)
 	var lines chan string
 	if how == "quit" && runtime.GOOS == "windows" {

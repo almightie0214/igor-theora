@@ -88,6 +88,7 @@ func TestConsoleOpenArchive(t *testing.T) {
 	}
 }
 func checkArchivedResume(t *testing.T) {
+	t.Parallel()
 	j := deepHomeJob(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

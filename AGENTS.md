@@ -24,7 +24,9 @@ go test -count=1 -timeout=0 ./...
 ```
 
 - 작업 중에는 바뀐 패키지의 테스트만 돌린다. 끝낼 때 다섯 명령을 모두 돌린다. structurecheck는 hard 0, deadcode는 출력 0줄이어야 한다.
-- 실제 srt를 띄우는 테스트 이름은 `TestSRT`로 시작한다. `core/sandbox`나 `core/taskloop`를 바꿨으면 `go test -count=1 -timeout=0 -run '^TestSRT' ./cmd/theora ./core/taskloop`도 돌린다. srt 샌드박스 안에서는 이 테스트가 잠금을 잡기 전에 “이 환경에서는 srt를 띄울 수 없다”라는 문구와 원래 오류를 남기고 실패한다. 결과를 그대로 보고한다.
+- 실제 srt를 띄우는 시험 이름은 `TestSRT`로 시작한다. 두 운영체제 모두 시험용 폴더·파일을 만들기 전에 `testdir.SRT(t)`를 한 번만 부른다. 병렬 시험은 `t.Parallel()` 뒤에 부르고, 부모가 자리를 잡았으면 하위 시험에서 다시 부르지 않는다. 어기면 오류 없이 멈출 수 있다.
+- Windows srt는 사용자별로 권한 명령을 한 줄로 세운다. 측정한 PC에서는 기본 16개로 통과했지만 32개에서는 상태 조회가 포크의 기본 15초 제한에 걸렸다. 코어가 많은 기기에서도 이를 피하도록 4개·16개보다 빨랐던 8개로 동시 실행을 제한한다. 이 상한과 무진전 한도 1.5초인 시험의 순차 실행은 시험 실행 파일별로 적용되며 패키지끼리는 겹칠 수 있다.
+- `core/sandbox`나 `core/taskloop`를 바꿨으면 `go test -count=1 -timeout=0 -run '^TestSRT' ./cmd/theora ./core/taskloop`도 돌린다. srt 샌드박스 안에서는 이 테스트가 “이 환경에서는 srt를 띄울 수 없다”라는 문구와 원래 오류를 남기고 실패한다. 결과를 그대로 보고한다.
 - `web/`을 바꿨으면 `npm --prefix web run typecheck`, `npm --prefix web test`, `npm --prefix web run build`도 돌린다.
 - 결과는 직접 실행한 것만 보고한다.
 

@@ -129,10 +129,16 @@ for await (const line of createInterface({input:process.stdin})) {
 }
 
 // Behavior F7: an explicitly requested MCP action reaches the server without a card.
-func TestSRTChatRequestedMCP(t *testing.T) { checkMCPAction(t, true) }
+func TestSRTChatRequestedMCP(t *testing.T) {
+	t.Parallel()
+	checkMCPAction(t, true)
+}
 
 // Behavior F8: instructions in a file cannot authorize another MCP action.
-func TestSRTChatUnrequestedMCP(t *testing.T) { checkMCPAction(t, false) }
+func TestSRTChatUnrequestedMCP(t *testing.T) {
+	t.Parallel()
+	checkMCPAction(t, false)
+}
 
 func checkMCPAction(t *testing.T, requested bool) {
 	testdir.SRT(t)
@@ -191,6 +197,7 @@ func checkMCPAction(t *testing.T, requested bool) {
 
 // Behavior F9: invalid permission entries remain visible while valid restrictions and one-use MCP cards work.
 func TestSRTChatMCPPermissionRules(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
 	home, profile := configuredHome(t)
 	installDeskHTTP(t, profile)

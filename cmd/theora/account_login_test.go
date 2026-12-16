@@ -159,13 +159,13 @@ func checkLoginCallback(t *testing.T, callback *url.URL, status int) {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != status {
+		t.Fatalf("callback: %s", responseDetail(resp))
+	}
 	if status == http.StatusBadRequest {
 		data, err := io.ReadAll(resp.Body)
 		if err != nil || !strings.Contains(string(data), "Theora") {
 			t.Fatalf("callback directions: %s, %v", data, err)
 		}
-	}
-	if resp.StatusCode != status {
-		t.Fatalf("callback: %d", resp.StatusCode)
 	}
 }

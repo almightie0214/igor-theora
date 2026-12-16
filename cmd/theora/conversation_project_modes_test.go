@@ -79,13 +79,12 @@ func TestConversationInheritsLatestMode(t *testing.T) {
 }
 
 func TestSRTConversationRestoresFilesWithoutGit(t *testing.T) {
+	t.Parallel()
 	// The registered Task runs its checks in srt.
 	testdir.SRT(t)
 	home, profile := configuredHome(t)
 	base := testdir.New(t)
-	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.ToSlash(base)+string(os.PathListSeparator)+filepath.ToSlash(filepath.Dir(home)))
 	config := filepath.Join(base, "git-config")
-	t.Setenv("GIT_CONFIG_GLOBAL", config)
 	testdir.Write(t, config, repoInitIdentity)
 	repo := filepath.Join(base, "plain-folder")
 	const contract = "Use the project draft.\r\nKeep the index ordered."
@@ -104,7 +103,7 @@ func TestSRTConversationRestoresFilesWithoutGit(t *testing.T) {
 			return codex.Response{}, &testdir.HTTPError{Status: http.StatusBadRequest, Body: "fixture stops after Task registration"}
 		},
 	}))
-	c := startConsole(t, home, profile, model)
+	c := startConsole(t, home, profile, model, "GIT_CONFIG_GLOBAL="+config)
 	var project struct{ Branch string }
 	c.get("/api/projects/branch?repo="+url.QueryEscape(repo), &project)
 	if project.Branch != "" {

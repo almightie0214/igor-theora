@@ -109,6 +109,7 @@ func checkStop(t *testing.T, detail store.ConsoleDetail, want store.StopRequest)
 func TestConsoleRunStartupFailure(t *testing.T) {
 	t.Parallel()
 	t.Run("missing definition at run", func(t *testing.T) {
+		t.Parallel()
 		j := consoleNewJob(t)
 		for _, args := range [][]string{{"rm", "theora.gate.json"}, {"commit", "-m", "Remove the definition after registration"}} {
 			if _, err := testdir.Git(j.repo, args...); err != nil {

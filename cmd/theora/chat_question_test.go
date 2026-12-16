@@ -149,9 +149,10 @@ func TestSRTChatInvalidQuestion(t *testing.T) {
 // Behavior D5: immediate words answer questions, deny commands and end a search at its first file prompt.
 func TestSRTChatImmediateWordsCloseCard(t *testing.T) {
 	t.Parallel()
-	testdir.SRT(t)
 	for _, tool := range []string{"ask_human", "shell", "search"} {
 		t.Run(tool, func(t *testing.T) {
+			t.Parallel()
+			testdir.SRT(t)
 			repo := projectRepo(t)
 			provider := make(chatProvider)
 			s := chatControlled(t, repo, provider)
