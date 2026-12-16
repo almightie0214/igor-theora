@@ -200,7 +200,7 @@ func start(ctx context.Context, executable, dir string, policy Policy, env Env, 
 }
 
 func reinstallError(err error) error {
-	return fmt.Errorf("%w\nTheora에서 사용할 샌드박스를 다시 설치하세요(관리자 승인 필요). theora-srt windows-install --allow-loopback --force", err)
+	return fmt.Errorf("%w\n현재 등록보다 낮은 판으로 바꾸지 마세요. 최신 Theora 설치 프로그램을 실행하거나 일반 설정에서 다시 등록하세요(관리자 승인 필요).", err)
 }
 
 func launcherError(err error, stderr string) error {

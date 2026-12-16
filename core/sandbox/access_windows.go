@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"unsafe"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"golang.org/x/sys/windows"
 )
 
@@ -188,7 +189,7 @@ func (d *AccessDenied) Grant() error {
 		return err
 	}
 	sid := user.User.Sid.String()
-	program, err := os.Executable()
+	program, err := config.AdminProgram("theora-admin.exe")
 	if err != nil {
 		return err
 	}

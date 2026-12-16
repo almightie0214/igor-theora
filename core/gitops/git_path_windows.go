@@ -43,6 +43,9 @@ func installedGitPaths() []string {
 }
 
 func executablePath() (string, error) {
+	if config.Tools.GitError != "" {
+		return "", errors.New(config.Tools.GitError)
+	}
 	if config.Tools.Git != "" {
 		return config.Tools.Git, nil
 	}

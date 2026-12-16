@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/taskloop"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 	"github.com/almightie0214/igor-theora/internal/theora"
@@ -18,7 +19,12 @@ import (
 func TestSRTDesktopTools(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
-	home, profile := configuredHome(t)
+	_, profile := testdir.Home(t)
+	home := filepath.Join(profile, "AppData", "Local", "Programs", "Theora")
+	if _, err := taskloop.PrepareHome(home); err != nil {
+		t.Fatal(err)
+	}
+	configureModel(t, home, profile)
 	broken := testdir.New(t)
 	paths := map[string]string{}
 	for name, file := range map[string]string{"node": "node.exe", "git": "git.exe", "srt": "theora-srt.cmd"} {
@@ -29,6 +35,7 @@ func TestSRTDesktopTools(t *testing.T) {
 		paths[name] = path
 		testdir.Write(t, filepath.Join(broken, file), "invalid program")
 	}
+	paths["git"] = privateGit(t, home)
 	testdir.WriteJSON(t, filepath.Join(home, "config", "tools.json"), paths)
 	env := "PATH=" + broken + ";" + os.Getenv("PATH")
 	repo := projectRepo(t)
@@ -36,14 +43,48 @@ func TestSRTDesktopTools(t *testing.T) {
 	c := startConsole(t, home, profile, testdir.ModelServer(t, provider.chatServe), env)
 	events := c.events(t.Context(), "")
 	c.createConversationWithMode(repo, "Check tools", "auto")
-	call := testdir.Call("shell", "command", "git --version && node --version && where theora-srt.cmd")
+	call := testdir.Call("shell", "command", "where git.exe && git --version && node --version && where theora-srt.cmd")
 	receive(t, provider, events, "tool request").reply <- testdir.Reply(call)
 	answer := receive(t, provider, events, "tool versions")
 	out := testdir.ToolOutput(answer.input, call.CallID)
 	answer.reply <- testdir.Text("Done.")
-	if !strings.Contains(out, "git version") || !strings.Contains(out, "exit_code=0") || !strings.Contains(strings.ToLower(out), strings.ToLower(paths["srt"])) {
+	if !strings.Contains(out, "git version") || !strings.Contains(out, "exit_code=0") || !strings.Contains(strings.ToLower(out), strings.ToLower(paths["git"])) || !strings.Contains(strings.ToLower(out), strings.ToLower(paths["srt"])) {
 		t.Fatal(out)
 	}
+}
+
+// The real Git launcher needs its sibling runtime outside cmd. The temporary
+// profile has no inherited sandbox read grant.
+func privateGit(t *testing.T, home string) string {
+	t.Helper()
+	out, err := exec.Command("git", "--exec-path").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix := filepath.Dir(filepath.Dir(filepath.Clean(strings.TrimSpace(string(out)))))
+	src, arch := filepath.Dir(prefix), filepath.Base(prefix)
+	dest := filepath.Join(home, "git")
+	if err := fileio.EnsurePrivateDirectory(dest); err != nil {
+		t.Fatal(err)
+	}
+	for _, pattern := range []string{"cmd/git.exe", arch + "/bin/git.exe", arch + "/bin/*.dll", "usr/bin/sh.exe", "usr/bin/msys-*.dll"} {
+		files, err := filepath.Glob(filepath.Join(src, pattern))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range files {
+			rel, err := filepath.Rel(src, file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			testdir.Write(t, filepath.Join(dest, rel), string(data))
+		}
+	}
+	return filepath.Join(dest, "cmd", "git.exe")
 }
 
 // Start the installed GUI executable exactly as the desktop server does.

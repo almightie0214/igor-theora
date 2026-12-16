@@ -21,14 +21,7 @@ function Get-Payload($Name, $Url, $Hash) {
 }
 
 $srt = (Get-Content -Raw core/sandbox/srt-version.txt).Trim()
-$node = '97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc'
-$git = 'e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28'
-Get-Payload node.zip 'https://nodejs.org/dist/v24.24.0/node-v24.24.0-win-x64.zip' $node
-Get-Payload git.zip 'https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip' $git
-Get-Payload webview.exe 'https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/43207df9-e138-4c66-b6d4-73b5f82d6702/MicrosoftEdgeWebView2RuntimeInstallerX64.exe' '00e9d4b9a1fc262393234092f4aa5ec565479caed2801d2df01634a7429674eb'
-Get-Payload webview-license.json 'https://developer.microsoft.com/microsoft-edge/api/eula/webview2?locale=ko-kr' '93562a6bbfdf76370d388ebd8ed3772e9f538f8d0079bfaa6675436bfe88dac5'
 Get-Payload srt.tgz "https://github.com/almightie0214/sandbox-runtime/releases/download/v$srt/almightie0214-sandbox-runtime-$srt.tgz" '5f2f2f355cc017a93bd550626f65ea02643d2dd66f177777da709d5aeac4dbc2'
-Get-Payload git-source.tar.gz 'https://codeload.github.com/git-for-windows/git/tar.gz/refs/tags/v2.56.1.windows.2' '853eb9e041031c896d72939c1c5ebac5afb90d2a935214a9f19c962d13c1cbd6'
 Get-Payload inno.zip 'https://api.nuget.org/v3-flatcontainer/tools.innosetup/6.7.3/tools.innosetup.6.7.3.nupkg' 'f780898e402ff80612cc8d9fcb8c6e02932bd1cb4c900ffdaa31f9341cfb49f4'
 
 $tar = "$env:SystemRoot\System32\tar.exe"
@@ -53,20 +46,36 @@ try {
 
 $licenses = "$stage\licenses"
 New-Item -Type Directory $licenses | Out-Null
-$terms = (Get-Content -Encoding UTF8 -Raw "$out\webview-license.json" | ConvertFrom-Json).evergreenHtml
-$plain = [Net.WebUtility]::HtmlDecode(($terms -replace '<[^>]*>', ''))
-[IO.File]::WriteAllText("$licenses\WebView2.txt", ($plain -replace '(?m)^[ \t]+','' -replace '\r?\n',"`r`n"), [Text.UTF8Encoding]::new($true))
-Invoke-BuildStep $tar @('-xf',"$out\node.zip",'-C',$licenses,'node-v24.24.0-win-x64/LICENSE')
-Invoke-BuildStep $tar @('-xf',"$out\git.zip",'-C',$licenses,'LICENSE.txt','ucrt64/share/licenses','usr/share/licenses','etc/package-versions.txt')
+Copy-Item LICENSE "$licenses\Theora.txt"
+Copy-Item "$(go env GOROOT)\LICENSE" "$licenses\Go.txt"
+$modules = go list -deps -f '{{with .Module}}{{if not .Main}}{{.Dir}}{{end}}{{end}}' ./cmd/theora-app ./cmd/theora-worker ./installer/windows
+if ($LASTEXITCODE) { throw 'go list failed' }
+$cache = go env GOMODCACHE
+foreach ($module in ($modules | Where-Object { $_ } | Sort-Object -Unique)) {
+    $label = $module.Substring($cache.Length + 1) -replace '[\\/]', '-'
+    Get-ChildItem -LiteralPath $module -File | Where-Object { $_.Name -match '^(LICENSE|NOTICE|COPYING)' } | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination "$licenses\$label-$($_.Name)"
+    }
+}
+$web = node.exe -p "Object.entries(require('./web/package-lock.json').packages).filter(([p,v])=>p&&!v.dev).map(([p])=>p).join('\n')"
+if ($LASTEXITCODE) { throw 'web dependency list failed' }
+foreach ($module in $web) {
+    $label = $module -replace 'node_modules/','' -replace '/', '-'
+    Get-ChildItem -LiteralPath "web\$module" -File | Where-Object { $_.Name -match '^(LICENSE|NOTICE|COPYING)' } | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination "$licenses\$label-$($_.Name)"
+    }
+}
 Copy-Item "$pkg\LICENSE" "$licenses\srt-LICENSE.txt"
 Get-ChildItem "$pkg\node_modules" -File -Recurse -Filter 'LICENSE*' | ForEach-Object {
     Copy-Item -LiteralPath $_.FullName -Destination "$licenses\$($_.Directory.Name)-$($_.Name)"
 }
-$bundle = (Get-FileHash "$out\offline.tgz").Hash
-$helper = (Get-FileHash "$out\srt-win.exe").Hash
-$flags = "-s -w -X main.nodeHash=$node -X main.gitHash=$git -X main.bundleHash=$bundle -X main.helperHash=$helper -X main.version=$srt"
+$flags = "-s -w -X main.version=$srt"
 Invoke-BuildStep go @('build','-ldflags',$flags,'-o',"$out\theora-setup.exe",'./installer/windows')
 Invoke-BuildStep go @('build','-ldflags','-s -w -H=windowsgui','-o',"$out\theora-app.exe",'./cmd/theora-app')
 Invoke-BuildStep go @('build','-ldflags','-s -w','-o',"$out\theora-worker.exe",'./cmd/theora-worker')
-Invoke-BuildStep "$stage\tools\ISCC.exe" @('/Q',"/DVersion=$Version","/DPayload=$out","$PSScriptRoot\theora.iss")
+$helper = (Get-FileHash "$out\srt-win.exe").Hash
+$admin = (Get-FileHash "$out\theora-setup.exe").Hash
+$source = [IO.File]::ReadAllText("$PSScriptRoot\bootstrap.ps1").Replace('@SRT@',$helper).Replace('@ADMIN@',$admin)
+$bootstrap = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($source))
+Invoke-BuildStep "$stage\tools\ISCC.exe" @('/Q',"/DBootstrap=$bootstrap","/DAdminHash=$admin","/DHelperHash=$helper","/DVersion=$Version","/DPayload=$out","$PSScriptRoot\theora.iss")
 Get-FileHash "$out\Theora-$Version-x64.exe"

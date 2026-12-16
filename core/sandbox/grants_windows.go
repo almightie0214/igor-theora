@@ -22,6 +22,9 @@ import (
 )
 
 func srtRuntimeDir() (string, error) {
+	if config.Tools.SandboxError != "" {
+		return "", errors.New(config.Tools.SandboxError)
+	}
 	shim := config.Tools.SRT
 	var err error
 	if shim == "" {
@@ -137,13 +140,34 @@ func (s Registration) Current() bool {
 	return u.Credentials && u.SID != "" && u.SID == u.User.SID && u.User.Group && u.Installed == u.Required && s.WFP.Loopback
 }
 
+func (s Registration) CheckVersion() error {
+	if s.User.Required == 0 {
+		return errors.New("샌드박스 등록 판을 확인할 수 없습니다")
+	}
+	if s.User.Installed > s.User.Required {
+		return fmt.Errorf("PC의 샌드박스 등록 판 %d가 지원 판 %d보다 높습니다. 새 Theora 설치 프로그램을 사용하세요", s.User.Installed, s.User.Required)
+	}
+	return nil
+}
+
 func CheckRegistration(ctx context.Context) error {
+	err := checkSandbox(ctx)
+	if config.Tools.GitError != "" {
+		err = errors.Join(err, errors.New(config.Tools.GitError))
+	}
+	return err
+}
+
+func checkSandbox(ctx context.Context) error {
 	exe, err := SRTWindowsHelper()
 	if err != nil {
 		return err
 	}
 	status, err := ReadRegistration(ctx, exe)
 	if err != nil {
+		return err
+	}
+	if err = status.CheckVersion(); err != nil {
 		return err
 	}
 	switch {
@@ -170,20 +194,34 @@ func ProfileGrantArgs(home string) []string {
 
 // RepairRegistration keeps the profile choice separate from elevation.
 func RepairRegistration(ctx context.Context, home string, profile bool) error {
-	exe, err := SRTWindowsHelper()
+	exe, err := config.AdminProgram("srt-win.exe")
 	if err != nil {
 		return err
 	}
-	var cmd *exec.Cmd
-	if profile {
-		cmd = exec.CommandContext(ctx, exe, ProfileGrantArgs(home)...)
-	} else {
-		pkg, err := srtRuntimeDir()
-		if err != nil {
-			return err
-		}
-		cmd = exec.CommandContext(ctx, nodePath(), filepath.Join(pkg, "dist", "cli.js"), "windows-install", "--allow-loopback", "--force", "--skip-profile-grant")
+	if !profile {
+		return RegisterWindows(ctx, exe)
 	}
+	return runRegistration(ctx, exe, ProfileGrantArgs(home))
+}
+
+// The native public install command does only the machine-wide part.
+func RegisterWindows(ctx context.Context, exe string) error {
+	s, err := ReadRegistration(ctx, exe)
+	if err != nil {
+		return err
+	}
+	if err = s.CheckVersion(); err != nil {
+		return err
+	}
+	args := []string{"install", "--allow-loopback"}
+	if s.User.Installed != 0 && !s.WFP.Loopback {
+		args = append(args, "--force")
+	}
+	return runRegistration(ctx, exe, args)
+}
+
+func runRegistration(ctx context.Context, exe string, args []string) error {
+	cmd := exec.CommandContext(ctx, exe, args...)
 	cmd.Dir = filepath.Dir(exe)
 	cmd.SysProcAttr = &windows.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
 	if out, err := cmd.CombinedOutput(); err != nil {

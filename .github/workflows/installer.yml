@@ -4,14 +4,6 @@ on:
   push:
     tags: ['v*']
   pull_request:
-    paths:
-      - 'installer/windows/**'
-      - '.github/workflows/installer.yml'
-      - 'cmd/theora-app/**'
-      - 'core/config/tools_windows.go'
-      - 'core/sandbox/srt-version.txt'
-      - 'core/sandbox/grants_windows.go'
-      - 'internal/theora/desktop_windows.go'
   workflow_dispatch:
 
 permissions:
@@ -50,9 +42,7 @@ jobs:
           include-hidden-files: true
           retention-days: 1
           if-no-files-found: error
-          path: |
-            .theora/setup/Theora-*-x64.exe
-            .theora/setup/git-source.tar.gz
+          path: .theora/setup/Theora-*-x64.exe
 
   release:
     if: github.event_name == 'push' && github.ref_type == 'tag'
@@ -64,9 +54,9 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: windows
-      - name: 검사한 설치 파일과 Git 소스 공개
+      - name: 검사한 설치 파일 공개
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --generate-notes --title "Theora $GITHUB_REF_NAME" Theora-*-x64.exe git-source.tar.gz
+            --generate-notes --title "Theora $GITHUB_REF_NAME" Theora-*-x64.exe

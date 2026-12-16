@@ -22,7 +22,7 @@ import (
 
 func main() {
 	if err := theora.Main(run); err != nil {
-		if measuring {
+		if measuring || len(os.Args) == 2 && os.Args[1] == "--quit" {
 			log.Print(err)
 		} else {
 			dialog(err.Error(), windows.MB_ICONERROR)
@@ -101,10 +101,13 @@ func run(args []string) error {
 	if flags.NArg() != 0 || d.cycles < 0 || *interval < 0 || d.cycles > 0 && *interval > 0 {
 		return errors.New("theora-app [--port N] [--measure N | --observe 1m]")
 	}
-	return d.start(*quit, *interval)
+	if *quit {
+		return quitInstalled()
+	}
+	return d.start(*interval)
 }
 
-func (d *desktop) start(quit bool, interval time.Duration) error {
+func (d *desktop) start(interval time.Duration) error {
 	measuring = d.cycles > 0
 	if measuring {
 		d.ready = make(chan struct{}, 1)
@@ -122,15 +125,13 @@ func (d *desktop) start(quit bool, interval time.Duration) error {
 	if err != nil {
 		return err
 	}
-	if !quit {
-		if err = fileio.EnsurePrivateDirectory(secrets); err != nil {
-			return err
-		}
+	if err = fileio.EnsurePrivateDirectory(secrets); err != nil {
+		return err
 	}
 	d.app = application.New(application.Options{
 		Name:              d.id,
 		Windows:           application.WindowsOptions{DisableQuitOnLastWindowClosed: true, WebviewUserDataPath: filepath.Join(secrets, "webview2", d.id)},
-		SingleInstance:    &application.SingleInstanceOptions{UniqueID: d.id, OnSecondInstanceLaunch: d.secondInstance},
+		SingleInstance:    &application.SingleInstanceOptions{UniqueID: d.id, OnSecondInstanceLaunch: func(application.SecondInstanceData) { d.post(d.open) }},
 		RawMessageHandler: d.receive,
 		ShouldQuit: func() bool {
 			if d.finished.Load() {
@@ -147,8 +148,8 @@ func (d *desktop) start(quit bool, interval time.Duration) error {
 			}
 		},
 	})
-	if quit {
-		return theora.StopInstalledHome(home, func(s string) { log.Print(s) })
+	if err = d.serveQuit(); err != nil {
+		return err
 	}
 	menu := d.app.Menu.New()
 	menu.Add("열기").OnClick(func(*application.Context) { d.post(d.open) })
@@ -180,14 +181,6 @@ func (d *desktop) start(quit bool, interval time.Duration) error {
 	return errors.Join(err, d.failed)
 }
 
-func (d *desktop) secondInstance(data application.SecondInstanceData) {
-	if len(data.Args) == 2 && data.Args[1] == "--quit" {
-		d.post(d.quit)
-		return
-	}
-	d.post(d.open)
-}
-
 func (d *desktop) post(f func()) {
 	select {
 	case d.actions <- f:
@@ -217,7 +210,9 @@ func (d *desktop) exit() {
 	d.app.Quit()
 }
 
-func (d *desktop) quit() {
+func (d *desktop) quit() { d.shutdown(nil) }
+
+func (d *desktop) shutdown(reply *os.File) {
 	if !d.closing.CompareAndSwap(false, true) {
 		return
 	}
@@ -236,6 +231,9 @@ func (d *desktop) quit() {
 			return
 		}
 		last = line
+		if reply != nil {
+			fmt.Fprintln(reply, line)
+		}
 		if slow != nil {
 			slow.Stop()
 		}
@@ -249,6 +247,13 @@ func (d *desktop) quit() {
 	}
 	progress("실행 중인 Task 확인 중")
 	err := theora.StopHome(d.home, d.session, progress)
+	if reply != nil {
+		if err != nil {
+			fmt.Fprintln(reply, "!"+err.Error())
+		} else {
+			fmt.Fprintln(reply, ".")
+		}
+	}
 	if err != nil {
 		if measuring {
 			d.failed = errors.Join(d.failed, err)

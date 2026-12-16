@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/internal/theora"
@@ -235,7 +236,7 @@ func (d *desktop) render() {
 		return
 	}
 	auto, err := d.startup(nil)
-	helper, problem := sandbox.SRTWindowsHelper()
+	helper, problem := config.AdminProgram("srt-win.exe")
 	state := map[string]any{"connectionError": d.connectionError, "quit": d.settings.QuitOnClose, "startup": auto, "lines": d.lines, "helper": helper, "exe": d.serverExe, "busy": d.busy, "registration": d.registration}
 	if err != nil {
 		state["error"] = err.Error()

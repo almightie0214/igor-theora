@@ -11,6 +11,8 @@ import (
 
 func handleElevation() {}
 
+func grantProgram() string { return "" }
+
 const workerName = "theora-worker"
 
 func detach(cmd *exec.Cmd) {

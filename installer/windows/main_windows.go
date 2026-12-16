@@ -25,7 +25,6 @@ type installation struct {
 	MachineSID string   `json:"machine_sid,omitempty"`
 	ProfileSID string   `json:"profile_sid,omitempty"`
 	Private    []string `json:"private,omitempty"`
-	Shared     []string `json:"shared,omitempty"`
 }
 
 type plan struct {
@@ -37,9 +36,6 @@ type plan struct {
 func main() {
 	if err := dispatch(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		if len(os.Args) > 1 && os.Args[1] == "admin" && !slices.Contains(os.Args, "silent") {
-			windows.MessageBox(0, windows.StringToUTF16Ptr(strings.ReplaceAll(err.Error(), "\x00", " ")), windows.StringToUTF16Ptr("Theora"), windows.MB_ICONERROR)
-		}
 		os.Exit(1)
 	}
 }
@@ -58,6 +54,9 @@ func dispatch() error {
 	if len(os.Args) < 2 {
 		return os.ErrInvalid
 	}
+	if os.Args[1] == sandbox.GrantFolderCommand {
+		os.Exit(sandbox.GrantExit(os.Args[2:]))
+	}
 	if os.Args[1] == "admin" {
 		return machine(os.Args[2:])
 	}
@@ -68,18 +67,22 @@ func dispatch() error {
 	home = filepath.Join(local, "Programs", "Theora")
 	record = filepath.Join(home, "setup", "installed.json")
 	switch os.Args[1] {
+	case "identity":
+		dir, err := config.AdminDir()
+		if err == nil {
+			fmt.Println(strings.TrimPrefix(filepath.Base(dir), "Theora-"))
+		}
+		return err
+	case "webview":
+		return webview()
 	case "plan":
 		return inspect()
 	case "apply":
-		return apply(slices.Contains(os.Args, "grant"), slices.Contains(os.Args, "approved"))
+		return apply(slices.Contains(os.Args, "grant"), slices.Contains(os.Args, "attempted"))
 	case "remove-plan":
 		return removalPlan()
-	case "forget":
-		return forget()
-	case "clean":
-		return clean(slices.Contains(os.Args, "data"))
-	case "stop":
-		return stop()
+	case "remove":
+		return remove(slices.Contains(os.Args, "data"), slices.Contains(os.Args, "registration"))
 	}
 	return os.ErrInvalid
 }
@@ -137,7 +140,7 @@ func supported(path string, major, minor int) bool {
 }
 
 func gitPaths() []string {
-	paths := []string{filepath.Join(programs, "Git", "cmd", "git.exe"), filepath.Join(programs, "MinGit", "cmd", "git.exe"), filepath.Join(filepath.Dir(home), "Git", "cmd", "git.exe")}
+	paths := []string{filepath.Join(programs, "Git", "cmd", "git.exe"), filepath.Join(filepath.Dir(home), "Git", "cmd", "git.exe")}
 	for _, root := range []registry.Key{registry.CURRENT_USER, registry.LOCAL_MACHINE} {
 		k, err := registry.OpenKey(root, `SOFTWARE\GitForWindows`, registry.QUERY_VALUE)
 		if err == nil {
@@ -172,9 +175,11 @@ func inspect() error {
 	if err != nil {
 		return err
 	}
+	// An unreadable registration is never treated as absent. Recheck it
+	// during apply and report failure without blocking unrelated tools.
 	before, err := status()
 	if err != nil {
-		return err
+		fmt.Fprintln(os.Stderr, err)
 	}
 	p := plan{Installation: i, Before: before}
 	p.Tools.Node = find("node.exe", filepath.Join(programs, "nodejs", "node.exe"), filepath.Join(filepath.Dir(home), "nodejs", "node.exe"))
@@ -189,7 +194,7 @@ func inspect() error {
 	}
 	if p.Tools.Git == "" {
 		flags = append(flags, "git")
-		p.Tools.Git = filepath.Join(programs, "MinGit", "cmd", "git.exe")
+		p.Tools.Git = filepath.Join(programs, "Git", "cmd", "git.exe")
 	} else if !supported(p.Tools.Git, 2, 31) {
 		p.Tools.Git = ""
 		flags = append(flags, "private-git")
@@ -200,7 +205,7 @@ func inspect() error {
 	if p.Tools.SRT == "" {
 		flags = append(flags, "npm")
 	}
-	if !before.Current() {
+	if !before.Current() && before.CheckVersion() == nil {
 		flags = append(flags, "register")
 	}
 	if before.User.SID != "" || before.User.User.SID != "" {
@@ -216,126 +221,152 @@ func inspect() error {
 	return nil
 }
 
-func (p *plan) remember(approved bool) error {
-	for _, name := range []string{"node", "git", "webview"} {
-		if slices.Contains(os.Args, name) && !slices.Contains(p.Installation.Shared, name) {
-			p.Installation.Shared = append(p.Installation.Shared, name)
-		}
+func machineFailure() error {
+	dir, err := config.AdminDir()
+	if err != nil {
+		return err
 	}
-	if approved && !p.Before.Current() {
-		after, err := status()
-		if err != nil {
-			return err
-		}
-		if !after.Current() {
-			return errors.New("srt-win status · Windows 등록을 확인할 수 없습니다")
-		}
-		u := p.Before.User
-		if u.SID == "" && u.User.SID == "" && !u.User.Group {
-			p.Installation.MachineSID = after.User.SID
-		}
+	path := filepath.Join(dir, "failure.txt")
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
 	}
-	return write(record, p.Installation)
+	if err != nil {
+		return err
+	}
+	return errors.Join(errors.New(string(data)), removeFile(path))
 }
 
-func apply(grant, approved bool) error {
+func (p *plan) newAccount() bool {
+	u := p.Before.User
+	return p.Before.CheckVersion() == nil && u.SID == "" && u.User.SID == "" && !u.User.Group
+}
+
+func apply(grant, attempted bool) error {
 	var p plan
 	if _, err := fileio.ReadJSON(filepath.Join(payload, "plan.json"), &p, true); err != nil {
 		return err
 	}
-	if err := p.remember(approved); err != nil {
-		return err
-	}
-	if err := p.configure(); err != nil {
-		return err
-	}
-	if !grant || !approved || p.Before.User.Profile.State != "none" {
-		return nil
+	var errs []error
+	if attempted {
+		errs = append(errs, machineFailure())
 	}
 	current, err := status()
-	if err != nil || !current.Current() || current.User.Profile.State != "none" {
-		return err
+	if err == nil {
+		err = current.CheckVersion()
 	}
+	errs = append(errs, err)
+	if err == nil && current.Current() && attempted && p.newAccount() {
+		p.Installation.MachineSID = current.User.SID
+	}
+	errs = append(errs, write(record, p.Installation))
+	for _, dir := range config.PrivateDirs(home) {
+		errs = append(errs, fileio.EnsurePrivateDirectory(dir))
+	}
+	errs = append(errs, p.configure())
+	if grant && err == nil && current.Current() && current.User.Profile.State == "none" {
+		errs = append(errs, p.grant(current.User.SID))
+	}
+	return errors.Join(errs...)
+}
+
+func (p *plan) grant(sid string) error {
 	grantErr := run(payload, helper, sandbox.ProfileGrantArgs(home)...)
 	after, err := status()
 	if err != nil {
 		return errors.Join(grantErr, err)
 	}
 	if after.User.Profile.State == "present" {
-		p.Installation.ProfileSID = current.User.SID
+		p.Installation.ProfileSID = sid
 		return errors.Join(grantErr, write(record, p.Installation))
 	}
 	return errors.Join(grantErr, fmt.Errorf("%s · 프로필 읽기 허용을 확인할 수 없습니다", helper))
 }
 
 func (p *plan) configure() error {
-	for _, dir := range config.PrivateDirs(home) {
-		if err := fileio.EnsurePrivateDirectory(dir); err != nil {
-			return err
+	gitErr := p.tool("git", &p.Tools.Git, gitZip, filepath.Join("cmd", "git.exe"), gitSetup)
+	if gitErr != nil {
+		p.Tools.GitError = "Git을 사용할 수 없습니다. 설치 프로그램을 다시 실행하세요 · " + gitErr.Error()
+	}
+	nodeErr := p.tool("node", &p.Tools.Node, nodeZip, "node.exe", nodeMSI)
+	if nodeErr == nil {
+		if p.Tools.SRT == "" {
+			nodeErr = p.installSRT()
+		} else {
+			nodeErr = p.discard("npm")
 		}
 	}
-	if err := removePrivate(p.Installation); err != nil {
-		return err
+	if nodeErr != nil {
+		p.Tools.SRT = ""
+		p.Tools.SandboxError = "샌드박스를 사용할 수 없습니다. 설치 프로그램을 다시 실행하세요 · " + nodeErr.Error()
 	}
-	p.Installation.Private = nil
-	if !exists(p.Tools.Node) {
-		dir, err := p.reserve("node")
-		if err != nil {
-			return err
-		}
-		if err = extract(filepath.Join(payload, "node.zip"), dir, true); err != nil {
-			return err
-		}
-		p.Tools.Node = filepath.Join(dir, "node.exe")
-	}
-	if !exists(p.Tools.Git) {
-		dir, err := p.reserve("git")
-		if err != nil {
-			return err
-		}
-		if err = extract(filepath.Join(payload, "git.zip"), dir, false); err != nil {
-			return err
-		}
-		p.Tools.Git = filepath.Join(dir, "cmd", "git.exe")
-	}
-	if p.Tools.SRT == "" {
-		if err := p.installSRT(); err != nil {
-			return err
-		}
-	}
-	if err := write(record, p.Installation); err != nil {
-		return err
-	}
-	return write(filepath.Join(home, "config", "tools.json"), p.Tools)
+	return errors.Join(gitErr, nodeErr, write(record, p.Installation), write(filepath.Join(home, "config", "tools.json"), p.Tools))
 }
 
-func exists(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular()
+func (p *plan) discard(name string) error {
+	i := slices.Index(p.Installation.Private, name)
+	if i < 0 {
+		return nil
+	}
+	if err := os.RemoveAll(filepath.Join(home, name)); err != nil {
+		return err
+	}
+	p.Installation.Private = slices.Delete(p.Installation.Private, i, i+1)
+	return nil
+}
+
+// Only replace an existing private copy once a verified replacement is available.
+func (p *plan) tool(name string, target *string, url, rel, official string) error {
+	if *target != "" {
+		if _, err := os.Stat(*target); err != nil {
+			*target = ""
+			return fmt.Errorf("%s · %w", official, err)
+		}
+		return p.discard(name)
+	}
+	path := filepath.Join(home, name, rel)
+	if slices.Contains(p.Installation.Private, name) && ((name == "git" && supported(path, 2, 31)) || (name == "node" && supported(path, 22, 12))) {
+		*target = path
+		return nil
+	}
+	return download(payload, url, name+".zip", func(archive string) error {
+		dir, err := p.reserve(name)
+		if err != nil {
+			return err
+		}
+		if err = extract(archive, dir, name == "node"); err != nil {
+			return err
+		}
+		if _, err = os.Stat(path); err != nil {
+			return err
+		}
+		*target = path
+		return nil
+	})
 }
 
 func (p *plan) reserve(name string) (string, error) {
+	if err := p.discard(name); err != nil {
+		return "", err
+	}
 	dir := filepath.Join(home, name)
-	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
-		return "", fmt.Errorf("%s · 기존 폴더를 덮어쓸 수 없습니다 · %v", dir, err)
+	if _, err := os.Lstat(dir); err == nil {
+		return "", fmt.Errorf("%s · 기존 폴더를 덮어쓸 수 없습니다", dir)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
 	}
 	p.Installation.Private = append(p.Installation.Private, name)
 	return dir, write(record, p.Installation)
 }
 
 func (p *plan) installSRT() error {
+	npm := filepath.Join(filepath.Dir(p.Tools.Node), "node_modules", "npm", "bin", "npm-cli.js")
+	if _, err := os.Stat(npm); err != nil {
+		return fmt.Errorf("npm이 포함된 Node.js가 필요합니다 · %s · %w", nodeMSI, err)
+	}
 	dir, err := p.reserve("npm")
 	if err != nil {
 		return err
-	}
-	cli := filepath.Join("node_modules", "npm", "bin", "npm-cli.js")
-	npm := filepath.Join(filepath.Dir(p.Tools.Node), cli)
-	if _, err = os.Stat(npm); err != nil {
-		temp := filepath.Join(payload, "node")
-		if err = extract(filepath.Join(payload, "node.zip"), temp, true); err != nil {
-			return err
-		}
-		npm = filepath.Join(temp, cli)
 	}
 	err = run(payload, p.Tools.Node, npm, "install", "-g", "--prefix", dir, "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--no-update-notifier", "--bin-links", "--cache", filepath.Join(payload, "cache"), filepath.Join(payload, "offline.tgz"))
 	if err != nil {

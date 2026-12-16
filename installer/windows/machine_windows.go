@@ -1,22 +1,43 @@
 package main
 
 import (
+	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
+	"unsafe"
 
+	"github.com/almightie0214/igor-theora/core/sandbox"
 	"golang.org/x/sys/windows"
-	"golang.org/x/sys/windows/registry"
 )
 
-// Set by the builder after checking the upstream archives.
-var nodeHash, gitHash, bundleHash, helperHash, version string
+var version string
+
+const (
+	nodeURL  = "https://nodejs.org/dist/v24.24.0/node-v24.24.0-"
+	gitURL   = "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/"
+	nodeMSI  = nodeURL + "x64.msi"
+	gitSetup = gitURL + "Git-2.56.1.2-64-bit.exe"
+	nodeZip  = nodeURL + "win-x64.zip"
+	gitZip   = gitURL + "MinGit-2.56.1.2-64-bit.zip"
+	webSetup = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
+)
+
+var hashes = map[string]string{
+	nodeMSI:  "50f26ad6f4edf20c2e85800d344addc9c8173b174c2920cb926d4514282622c6",
+	gitSetup: "4666c08263a3d9e2b2631cc27a4b4b4fac67ce9815470b8fe10219dc09bd8b1f",
+	nodeZip:  "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc",
+	gitZip:   "e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28",
+}
 
 func run(dir, program string, args ...string) error {
 	cmd := exec.Command(program, args...)
@@ -28,28 +49,100 @@ func run(dir, program string, args ...string) error {
 	return nil
 }
 
-// Copy into a fresh protected directory before checking. Never run a host
-// Node, a user npm package or a script from PATH with the elevated token.
-func verified(dir, name, hash string) (string, error) {
-	path := filepath.Join(dir, name)
-	src, err := os.Open(filepath.Join(payload, name))
+// Keep all downloads and adjacent files in one fresh directory. Elevated
+// callers use Program Files, never the invoking user's temporary directory.
+func download(parent, url, name string, use func(string) error) (err error) {
+	dir, err := os.MkdirTemp(parent, "TheoraSetup-")
 	if err != nil {
-		return "", err
+		return fmt.Errorf("%s · %w", url, err)
 	}
-	defer src.Close()
-	dst, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	defer func() {
+		err = errors.Join(err, os.RemoveAll(dir))
+		if err != nil {
+			err = fmt.Errorf("%s · %w", url, err)
+		}
+	}()
+	path := filepath.Join(dir, name)
+	if err = fetch(url, path); err != nil {
+		return err
+	}
+	return use(path)
+}
+
+func fetch(url, path string) error {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return "", err
+		return err
+	}
+	idle := time.AfterFunc(time.Minute, cancel)
+	defer idle.Stop()
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return errors.New(resp.Status)
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
 	}
 	h := sha256.New()
-	_, err = io.Copy(io.MultiWriter(dst, h), src)
-	if err = errors.Join(err, dst.Close()); err != nil {
-		return "", err
+	out := io.MultiWriter(h, file)
+	buf := make([]byte, 64<<10)
+	for {
+		n, e := resp.Body.Read(buf)
+		if n > 0 {
+			idle.Reset(time.Minute)
+			if _, err = out.Write(buf[:n]); err != nil {
+				break
+			}
+		}
+		if e != nil {
+			if !errors.Is(e, io.EOF) {
+				err = e
+			}
+			break
+		}
 	}
-	if !strings.EqualFold(fmt.Sprintf("%x", h.Sum(nil)), hash) {
-		return "", fmt.Errorf("%s · SHA-256 불일치", path)
+	if ctx.Err() != nil {
+		err = errors.New("1분 동안 내려받기 진행이 없습니다")
 	}
-	return path, nil
+	if err = errors.Join(err, file.Close()); err != nil {
+		return err
+	}
+	if url == webSetup {
+		return verifyMicrosoft(path)
+	}
+	if fmt.Sprintf("%x", h.Sum(nil)) != hashes[url] {
+		return fmt.Errorf("%s · SHA-256 불일치", path)
+	}
+	return nil
+}
+
+func verifyMicrosoft(path string) error {
+	sys, err := windows.GetSystemDirectory()
+	if err != nil {
+		return err
+	}
+	const check = `$ErrorActionPreference='Stop'
+ $s=Get-AuthenticodeSignature -LiteralPath $env:THEORA_WEBVIEW
+ if ($s.Status -ne 'Valid' -or $s.SignerCertificate.GetNameInfo('SimpleName',$false) -cne 'Microsoft Corporation') { throw "Invalid Microsoft signature: $($s.Status) $($s.SignerCertificate.Subject)" }`
+	cmd := exec.Command(filepath.Join(sys, "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile", "-NonInteractive", "-Command", check)
+	cmd.Env = append(os.Environ(), "THEORA_WEBVIEW="+path)
+	if out, e := cmd.CombinedOutput(); e != nil {
+		return fmt.Errorf("%s · %w · %s", path, e, out)
+	}
+	return nil
+}
+
+func webview() error {
+	return download(payload, webSetup, "MicrosoftEdgeWebview2Setup.exe", func(path string) error {
+		return run(filepath.Dir(path), path, "/silent", "/install")
+	})
 }
 
 func extract(archive, dest string, strip bool) error {
@@ -67,65 +160,33 @@ func extract(archive, dest string, strip bool) error {
 	return run(dest, filepath.Join(sys, "tar.exe"), args...)
 }
 
-func publish(dir, dest, sub string) (err error) {
-	if _, e := os.Lstat(dest); !errors.Is(e, os.ErrNotExist) {
-		return fmt.Errorf("%s · 기존 폴더를 덮어쓸 수 없습니다 · %v", dest, e)
-	}
-	const key = `SYSTEM\CurrentControlSet\Control\Session Manager\Environment`
-	k, err := registry.OpenKey(registry.LOCAL_MACHINE, key, registry.QUERY_VALUE|registry.SET_VALUE)
-	if err != nil {
-		return err
-	}
-	defer k.Close()
-	path, kind, err := k.GetStringValue("Path")
-	if err != nil {
-		return err
-	}
-	if err = os.Rename(dir, dest); err != nil {
-		return err
-	}
-	newPath := filepath.Join(dest, sub)
-	if slices.ContainsFunc(filepath.SplitList(path), func(s string) bool { return strings.EqualFold(s, newPath) }) {
-		return nil
-	}
-	path = strings.TrimRight(path, ";") + ";" + newPath
-	if kind == registry.EXPAND_SZ {
-		err = k.SetExpandStringValue("Path", path)
-	} else {
-		err = k.SetStringValue("Path", path)
-	}
-	if err != nil {
-		return errors.Join(fmt.Errorf("HKLM\\%s\\Path · %w", key, err), os.RemoveAll(dest))
-	}
-	return nil
-}
-
-func unpack(dir, name, hash string, strip bool) (string, error) {
-	path, err := verified(dir, name, hash)
-	if err != nil {
-		return "", err
-	}
-	dest := strings.TrimSuffix(path, filepath.Ext(path))
-	return dest, extract(path, dest, strip)
-}
-
-func machine(actions []string) (err error) {
-	if !windows.GetCurrentProcessToken().IsElevated() {
-		return errors.New("관리자 승인이 필요합니다")
+func machine(actions []string) error {
+	if !windows.GetCurrentProcessToken().IsElevated() || !strings.EqualFold(filepath.Dir(payload), programs) {
+		return errors.New("Program Files의 관리자 사본으로 실행하세요")
 	}
 	sys, err := windows.GetSystemDirectory()
 	if err != nil {
 		return err
 	}
-	dir, err := os.MkdirTemp(programs, "TheoraSetup-")
+	dir := filepath.Join(programs, "TheoraSetup-"+rand.Text())
+	sd, err := windows.SecurityDescriptorFromString("O:BAD:P(A;OICI;RC;;;OW)(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)")
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
-	if err = machineEnvironment(sys, dir); err != nil {
-		return err
+	sa := windows.SecurityAttributes{SecurityDescriptor: sd}
+	sa.Length = uint32(unsafe.Sizeof(sa))
+	if err = windows.CreateDirectory(windows.StringToUTF16Ptr(dir), &sa); err != nil {
+		return fmt.Errorf("%s · %w", dir, err)
 	}
-	return installMachine(dir, actions)
+	err = machineEnvironment(sys, dir)
+	if err == nil {
+		err = installMachine(sys, dir, actions)
+	}
+	err = errors.Join(err, os.RemoveAll(dir))
+	if err != nil {
+		return errors.Join(err, os.WriteFile(filepath.Join(payload, "failure.txt"), []byte(err.Error()), 0600))
+	}
+	return nil
 }
 
 func machineEnvironment(sys, dir string) error {
@@ -135,7 +196,7 @@ func machineEnvironment(sys, dir string) error {
 		"ProgramFiles": programs, "PATHEXT": ".COM;.EXE;.BAT;.CMD",
 	}
 	for key, folder := range map[string]*windows.KNOWNFOLDERID{
-		"LOCALAPPDATA": windows.FOLDERID_LocalAppData, "ProgramData": windows.FOLDERID_ProgramData,
+		"APPDATA": windows.FOLDERID_RoamingAppData, "LOCALAPPDATA": windows.FOLDERID_LocalAppData, "ProgramData": windows.FOLDERID_ProgramData,
 		"USERPROFILE": windows.FOLDERID_Profile, "PUBLIC": windows.FOLDERID_Public,
 	} {
 		path, err := windows.KnownFolderPath(folder, 0)
@@ -153,45 +214,24 @@ func machineEnvironment(sys, dir string) error {
 	return nil
 }
 
-func installMachine(dir string, actions []string) error {
-	if slices.Contains(actions, "remove") {
-		exe, e := verified(dir, "srt-win.exe", helperHash)
-		if e != nil {
-			return e
-		}
-		// Plain uninstall also forgets grants belonging to the approving user.
-		return run(dir, exe, "uninstall", "--elevated-step")
+func installMachine(sys, dir string, actions []string) error {
+	var errs []error
+	if slices.Contains(actions, "node") {
+		errs = append(errs, download(dir, nodeMSI, "node.msi", func(path string) error {
+			err := run(dir, filepath.Join(sys, "msiexec.exe"), "/i", path, "/qn", "/norestart", "ALLUSERS=1")
+			if e, ok := errors.AsType[*exec.ExitError](err); ok && e.ExitCode() == 3010 {
+				return nil
+			}
+			return err
+		}))
 	}
 	if slices.Contains(actions, "git") {
-		git, e := unpack(dir, "git.zip", gitHash, false)
-		if e != nil {
-			return e
-		}
-		if e = publish(git, filepath.Join(programs, "MinGit"), "cmd"); e != nil {
-			return e
-		}
+		errs = append(errs, download(dir, gitSetup, "git.exe", func(path string) error {
+			return run(dir, path, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/ALLUSERS", "/NOCANCEL", "/SP-")
+		}))
 	}
-	register := slices.Contains(actions, "register")
-	if !register && !slices.Contains(actions, "node") {
-		return nil
+	if slices.Contains(actions, "register") {
+		errs = append(errs, sandbox.RegisterWindows(context.Background(), helper))
 	}
-	node, err := unpack(dir, "node.zip", nodeHash, true)
-	if err != nil {
-		return err
-	}
-	if slices.Contains(actions, "node") {
-		dest := filepath.Join(programs, "nodejs")
-		if err = publish(node, dest, ""); err != nil {
-			return err
-		}
-		node = dest
-	}
-	if !register {
-		return nil
-	}
-	pkg, err := unpack(dir, "offline.tgz", bundleHash, true)
-	if err != nil {
-		return err
-	}
-	return run(dir, filepath.Join(node, "node.exe"), "--no-global-search-paths", filepath.Join(pkg, "dist", "cli.js"), "windows-install", "--allow-loopback", "--force", "--skip-profile-grant")
+	return errors.Join(errs...)
 }

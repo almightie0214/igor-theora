@@ -12,7 +12,10 @@ foreach ($p in $root,$secrets,$machine,$shortcut) {
 $setup = (Get-Item '.theora\setup\Theora-*-x64.exe').FullName
 $app = "$root\bin\theora-app.exe"
 $record = "$root\setup\installed.json"
+$admin = Join-Path $env:ProgramFiles ("Theora-" + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+if (Test-Path -LiteralPath $admin) { throw "Existing admin copy: $admin" }
 $probe = (Resolve-Path '.theora\setup\srt-win.exe').Path
+$srtHash = (Get-FileHash $probe).Hash
 $hash = [Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($root.ToLowerInvariant()))
 $id = 'Theora.Desktop.' + [Convert]::ToHexString($hash,0,8).ToLowerInvariant()
 $classes = 'HKCU:\Software\Classes'
@@ -23,11 +26,11 @@ $tray = 'HKCU:\Control Panel\NotifyIconSettings'
 function Assert-Path($Path, $Exists = $true) {
     if ((Test-Path -LiteralPath $Path) -ne $Exists) { throw "Expected exists=$Exists for $Path" }
 }
-function Invoke-Wizard($Program, $Options, $Log) {
+function Invoke-Wizard($Program, $Options, $Log, [switch]$ExpectFailure) {
     $path = "$env:RUNNER_TEMP\$Log.log"
     $argsLine = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=""$path"" $Options"
     $proc = Start-Process -WindowStyle Hidden -FilePath $Program -ArgumentList $argsLine -Wait -PassThru
-    if ($proc.ExitCode) {
+    if (($proc.ExitCode -ne 0) -ne [bool]$ExpectFailure) {
         Get-Content $path -Tail 60
         throw "$Program failed: $($proc.ExitCode)"
     }
@@ -37,15 +40,30 @@ function Get-SandboxStatus {
     if ($LASTEXITCODE -or !$state.user.setup_version) { throw 'Cannot query sandbox' }
     return $state
 }
-function Assert-Installed($Profile) {
+function Assert-Installed($Profile, $ExpectedGit = (Get-Command git.exe).Source) {
     foreach ($path in $app,"$root\bin\theora-worker.exe",$shortcut,$record,"$root\licenses\NOTICE.txt",$machine) {
         Assert-Path $path
     }
     Assert-Path "$root\bin\theora.exe" $false
     $tools = Get-Content "$root\config\tools.json" -Raw | ConvertFrom-Json
     foreach ($path in $tools.node,$tools.git,$tools.srt) { Assert-Path $path }
-    if ($tools.node -ne (Get-Command node.exe).Source -or $tools.git -ne (Get-Command git.exe).Source) {
-        throw 'Existing Node or Git was replaced'
+    if ($tools.node -ne (Get-Command node.exe).Source -or $tools.git -ne $ExpectedGit) {
+        throw 'Unexpected Node or Git selection'
+    }
+    foreach ($pair in @(@('theora-admin.exe','theora-setup.exe'),@('srt-win.exe','srt-win.exe'))) {
+        $file = Join-Path $admin $pair[0]
+        if ((Get-FileHash $file).Hash -ne (Get-FileHash ".theora\setup\$($pair[1])").Hash) {
+            throw "Wrong protected copy: $file"
+        }
+    }
+    foreach ($path in $admin,"$admin\theora-admin.exe","$admin\srt-win.exe") {
+        $rules = (Get-Acl -LiteralPath $path).GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])
+        foreach ($rule in $rules) {
+            if ($rule.IdentityReference.Value -notin 'S-1-5-18','S-1-5-32-544' -and
+                $rule.AccessControlType -eq 'Allow' -and ([int]$rule.FileSystemRights -band 0xC0156)) {
+                throw "Unprotected administrator file: $path"
+            }
+        }
     }
     $env:Path = "$(Split-Path $tools.node);$env:Path"
     $version = (Get-Content core/sandbox/srt-version.txt -Raw).Trim()
@@ -85,11 +103,14 @@ while (!(Get-NetTCPConnection -State Listen -LocalAddress 127.0.0.1 -OwningProce
     if ($live.HasExited -or $idle.Elapsed.TotalSeconds -gt 60) { throw 'No desktop server before reinstall' }
     Start-Sleep -Milliseconds 200
 }
+$port = (Get-NetTCPConnection -State Listen -LocalAddress 127.0.0.1 -OwningProcess $live.Id).LocalPort
+& "$PSScriptRoot\panel.ps1" -AppRoot $root -Port $port -Project "$env:RUNNER_TEMP\panel"
 Invoke-Wizard $setup '' reinstall
 if (!$live.HasExited) { throw 'Reinstall did not stop the running app' }
 Assert-Installed $true
 if ((Get-FileHash "$root\config\console-token").Hash -ne $token) { throw 'Reinstall replaced settings' }
 Invoke-Wizard (Get-Item "$root\setup\unins*.exe").FullName '' keep
+Assert-Path $admin $false
 foreach ($path in $secret,$database,"$secrets\webview2\$id","$root\config\console-token") { Assert-Path $path }
 foreach ($path in "$root\bin","$root\npm","$root\setup","$root\config\tools.json",$shortcut,$registration,$class,
     "HKCU:\Software\$id\NotificationCategories","$windows\Notifications\Settings\$id","$windows\PushNotifications\Backup\$id") {
@@ -114,16 +135,51 @@ function Assert-Unregistered {
         $state.wfp.allow_loopback -or $state.user.profile_grant.state -ne 'none') { throw 'Sandbox remnants' }
 }
 Assert-Unregistered
-Invoke-Wizard $setup '/PROFILE=0' restricted
-Assert-Installed $false
-Invoke-Wizard (Get-Item "$root\setup\unins*.exe").FullName '/DELETEDATA=1' delete
+$originalPath = $env:Path
+$originalProxy = $env:HTTPS_PROXY
+$old = New-Item -Type Directory "$env:RUNNER_TEMP\unsupported"
+Copy-Item "$env:SystemRoot\System32\where.exe" "$old\git.exe"
+try {
+    # An unusable Git and an unreachable download must not block npm or registration.
+    $env:Path = "$old;$originalPath"
+    $env:HTTPS_PROXY = 'http://127.0.0.1:1'
+    Invoke-Wizard $setup '/PROFILE=0' offline
+    $tools = Get-Content "$root\config\tools.json" -Raw | ConvertFrom-Json
+    Assert-Path $app
+    Assert-Path $tools.srt
+    if ($tools.git_error -notmatch 'MinGit-' -or !(Get-SandboxStatus).user.cred_present) { throw 'Failed to isolate Git error' }
+    $env:HTTPS_PROXY = $originalProxy
+    Invoke-Wizard $setup '/PROFILE=0' restricted
+    Assert-Installed $false "$root\git\cmd\git.exe"
+    # Keep the host fixture's npm command outside the ungranted real profile.
+    Copy-Item -LiteralPath "$root\npm" -Destination ".theora\ci-npm" -Recurse
+    $env:Path = "$root\git\cmd;$PWD\.theora\ci-npm;$originalPath"
+    go test -count=1 -timeout=0 -run '^TestSRTDesktopTools$' ./cmd/theora
+    if ($LASTEXITCODE) { throw 'Private Git failed inside conversation shell' }
+} finally {
+    $env:Path = $originalPath
+    $env:HTTPS_PROXY = $originalProxy
+}
+$uninstall = (Get-Item "$root\setup\unins*.exe").FullName
+$future = New-Item -Type Directory "$root\future-data"
+$lock = [IO.File]::Open("$future\locked",'Create','ReadWrite','None')
+try {
+    Invoke-Wizard $uninstall '/DELETEDATA=1' partial -ExpectFailure
+    foreach ($p in $record,$uninstall,"$root\setup\theora-setup.exe") { Assert-Path $p }
+    foreach ($p in $app,$secrets,"$root\git","$root\npm") { Assert-Path $p $false }
+} finally { $lock.Dispose() }
+Invoke-Wizard $uninstall '/DELETEDATA=1' delete
 Assert-Unregistered
-foreach ($path in $secrets,$shortcut,"$root\bin","$root\setup","$root\config","$root\data","$root\npm","$root\licenses") {
+foreach ($path in $secrets,$shortcut,$admin,$future,"$root\bin","$root\setup","$root\config","$root\data","$root\npm","$root\licenses") {
     Assert-Path $path $false
 }
 
 # A registration provided by another program must survive removal.
-& $probe install --allow-loopback
+$fixture = New-Item -Type Directory "$env:ProgramFiles\TheoraFixture-$([guid]::NewGuid())"
+$external = Join-Path $fixture.FullName 'srt-win.exe'
+Copy-Item -LiteralPath $probe -Destination $external
+if ((Get-FileHash $external).Hash -ne $srtHash) { throw 'Unexpected external sandbox helper' }
+& $external install --allow-loopback
 if ($LASTEXITCODE) { throw 'Cannot prepare existing registration' }
 try {
     $sid = (Get-SandboxStatus).user.marker_user_sid
@@ -133,7 +189,9 @@ try {
     Invoke-Wizard (Get-Item "$root\setup\unins*.exe").FullName '/DELETEDATA=1' preserve
     if ((Get-SandboxStatus).user.marker_user_sid -ne $sid) { throw 'Existing registration removed' }
 } finally {
-    & $probe uninstall
+    & $external uninstall
     if ($LASTEXITCODE) { throw 'Fixture removal failed' }
+    Remove-Item -LiteralPath $external
+    Remove-Item -LiteralPath $fixture.FullName
 }
 Assert-Unregistered

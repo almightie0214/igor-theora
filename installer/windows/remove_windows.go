@@ -10,74 +10,69 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/sandbox"
 	"golang.org/x/sys/windows"
 )
 
 //go:embed registry.ps1
 var registryScript string
 
-func stop() error {
-	app := filepath.Join(home, "bin", "theora-app.exe")
-	if _, err := os.Stat(app); errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err := run(home, app, "--quit"); err != nil {
-		return err
-	}
-	// The second instance returns when the request is delivered. Wait for
-	// the actual window, cleanup and worker processes to release their images.
-	for _, path := range []string{app, filepath.Join(home, "bin", "theora-worker.exe")} {
-		if err := waitForExit(path); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func waitForExit(path string) error {
-	deadline := time.Now().Add(30 * time.Second)
-	for {
-		h, err := windows.CreateFile(windows.StringToUTF16Ptr(path), windows.GENERIC_WRITE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, 0, 0)
-		if err == nil {
-			return windows.CloseHandle(h)
-		}
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("%s · 종료를 기다리는 중입니다. 앱의 진행 상황을 확인한 뒤 다시 시도하세요 · %w", path, err)
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
-}
-
 func removalPlan() error {
 	i, err := load()
 	if err != nil {
 		return err
 	}
-	flags := "ok"
-	for _, name := range []string{"node", "git", "webview"} {
-		if slices.Contains(i.Shared, name) {
-			flags += " " + name
+	if i.MachineSID != "" {
+		s, e := status()
+		if e != nil {
+			return e
+		}
+		if owns(i, s) {
+			fmt.Println("remove")
+			return nil
 		}
 	}
-	if i.MachineSID != "" || i.ProfileSID != "" {
-		s, err := status()
-		if err != nil {
+	fmt.Println("ok")
+	return nil
+}
+
+func owns(i installation, s sandbox.Registration) bool {
+	return i.MachineSID != "" && i.MachineSID == s.User.SID && i.MachineSID == s.User.User.SID
+}
+
+func (i installation) revoke(explained bool) error {
+	if i.MachineSID == "" && i.ProfileSID == "" {
+		return nil
+	}
+	s, err := status()
+	if err != nil {
+		return err
+	}
+	if owns(i, s) {
+		if !explained {
+			return errors.New("샌드박스 등록 상태가 달라졌습니다. 제거를 다시 실행하세요")
+		}
+		if err = s.CheckVersion(); err != nil {
 			return err
 		}
-		if i.MachineSID != "" && i.MachineSID == s.User.SID && i.MachineSID == s.User.User.SID {
-			flags += " remove"
+		exe, e := config.AdminProgram("srt-win.exe")
+		if e != nil {
+			return e
 		}
-		if i.ProfileSID != "" && i.ProfileSID == s.User.SID && s.User.Profile.State != "none" {
-			flags += " forget"
-		}
+		// The public entry point checks for live sessions, elevates only the
+		// machine step and revokes both kinds of grants as the original user.
+		return run(filepath.Dir(exe), exe, "uninstall")
 	}
-	fmt.Println(flags)
+	if i.MachineSID != "" && s.User.SID == "" {
+		// The public uninstall may already have removed the account before
+		// failing to reach a volume. Retry only the user's pending revocations.
+		return errors.Join(run(payload, helper, "acl", "forget", "--all"), forget())
+	}
+	if i.ProfileSID != "" && i.ProfileSID == s.User.SID && s.User.Profile.State != "none" {
+		return forget()
+	}
 	return nil
 }
 
@@ -100,46 +95,76 @@ func forget() error {
 	return nil
 }
 
-func removePrivate(i installation) error {
-	var errs []error
-	for _, name := range i.Private {
-		if !slices.Contains([]string{"node", "git", "npm"}, name) {
-			return fmt.Errorf("%s · 잘못된 폴더 %q", record, name)
-		}
-		errs = append(errs, os.RemoveAll(filepath.Join(home, name)))
+func remove(data, explained bool) error {
+	i, readErr := load()
+	var revokeErr error
+	if readErr == nil {
+		revokeErr = i.revoke(explained)
 	}
-	return errors.Join(errs...)
-}
-
-func clean(data bool) error {
-	i, err := load()
+	err := errors.Join(readErr, revokeErr, clearRegistry(), clean(data, i))
 	if err != nil {
+		if readErr == nil && revokeErr == nil {
+			i.MachineSID, i.ProfileSID = "", ""
+			err = errors.Join(err, write(record, i))
+		}
 		return err
 	}
-	err = errors.Join(clearRegistry(), removePrivate(i), os.RemoveAll(filepath.Join(home, "bin")))
-	if data {
-		profile, e := config.Profile()
-		if e != nil {
-			return errors.Join(err, e)
-		}
-		secrets, e := config.SecretsDir(profile)
-		if e != nil {
-			return errors.Join(err, e)
-		}
-		err = errors.Join(err, os.RemoveAll(secrets))
-		for _, path := range config.PrivateDirs(home) {
-			err = errors.Join(err, os.RemoveAll(path))
-		}
-		for _, dir := range []string{"sandbox", "skills", "plugins", "skill-install", "mcp-test", "memory"} {
-			err = errors.Join(err, os.RemoveAll(filepath.Join(home, dir)))
-		}
-	} else {
-		err = errors.Join(err, removeFile(filepath.Join(home, "config", "tools.json")))
-	}
-	if err != nil {
+	if err = removeAdmin(); err != nil {
 		return err
 	}
 	return removeFile(record)
+}
+
+func removeAdmin() error {
+	dir, err := config.AdminDir()
+	if err != nil {
+		return err
+	}
+	// The installer grants DELETE but no writes or child creation.
+	for _, name := range []string{"failure.txt", "theora-admin.exe", "srt-win.exe"} {
+		err = errors.Join(err, removeFile(filepath.Join(dir, name)))
+	}
+	return errors.Join(err, removeFile(dir))
+}
+
+func clean(data bool, i installation) error {
+	if data {
+		return deleteData()
+	}
+	err := errors.Join(os.RemoveAll(filepath.Join(home, "bin")), removeFile(filepath.Join(home, "config", "tools.json")))
+	for _, name := range i.Private {
+		if !slices.Contains([]string{"node", "git", "npm"}, name) {
+			err = errors.Join(err, fmt.Errorf("%s · 잘못된 폴더 %q", record, name))
+			continue
+		}
+		err = errors.Join(err, os.RemoveAll(filepath.Join(home, name)))
+	}
+	return err
+}
+
+func deleteData() error {
+	info, err := os.Lstat(home)
+	if err != nil {
+		return err
+	}
+	if info.Mode().Type() != os.ModeDir {
+		return fmt.Errorf("%s · 실제 설치 폴더가 아닙니다", home)
+	}
+	entries, err := os.ReadDir(home)
+	for _, e := range entries {
+		if !strings.EqualFold(e.Name(), "setup") {
+			err = errors.Join(err, os.RemoveAll(filepath.Join(home, e.Name())))
+		}
+	}
+	profile, e := config.Profile()
+	if e != nil {
+		return errors.Join(err, e)
+	}
+	secrets, e := config.SecretsDir(profile)
+	if e != nil {
+		return errors.Join(err, e)
+	}
+	return errors.Join(err, os.RemoveAll(secrets))
 }
 
 func removeFile(path string) error {
