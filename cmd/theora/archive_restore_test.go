@@ -42,6 +42,7 @@ func TestConsoleOpenArchive(t *testing.T) {
 	original := read()
 	c.stop()
 	c = startConsole(t, j.home, j.profile, model)
+	c.waitCleanup()
 	c.call("POST", path+"/archive", nil, 200)
 	c.call("POST", task+"/archive", nil, 200)
 	chatPack := oneArchivePath(t, j.home, "archive", "*", filepath.Base(path)+".tar.gz")
@@ -95,6 +96,7 @@ func checkArchivedResume(t *testing.T) {
 		t.Fatalf("interrupt run: %v", err)
 	}
 	c := startConsole(t, j.home, j.profile, "")
+	c.waitCleanup()
 	path := "/api/tasks/" + j.id
 	c.call("POST", path+"/archive", nil, 200)
 	c.call("GET", path, nil, 200)

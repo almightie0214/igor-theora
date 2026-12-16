@@ -238,6 +238,7 @@ func TestTaskLinkedConversation(t *testing.T) {
 	cancel()
 	c.stop()
 	c = startConsole(t, p.home, p.profile, model)
+	c.waitCleanup()
 	c.call("POST", path+"/archive", nil, 200)
 	var listed []struct {
 		ID, Task string

@@ -208,6 +208,7 @@ func TestSRTConversationTurnBackups(t *testing.T) {
 	}
 	c.stop()
 	console := startConsole(t, c.home, c.profile, "")
+	console.waitCleanup()
 	id := filepath.Base(c.path)
 	backup := oneArchivePath(t, c.home, "projects", "*", "conversations", id, "turns.git")
 	console.call("POST", c.path+"/archive", nil, 200)

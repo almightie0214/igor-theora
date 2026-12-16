@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 
 	"path/filepath"
@@ -106,7 +107,21 @@ func TestSRTConsoleArchivesInactiveItems(t *testing.T) {
 	if _, err := testdir.Git(repo, "config", "--file", filepath.Join(repo, "snapshot-empty-config"), "trace2.eventTarget", filepath.ToSlash(trace)); err != nil {
 		t.Fatal(err)
 	}
-	c = restartDuringArchive(t, j, model, repo, other, recent)
+	// Reconciliation clears the interrupted archive before trying the Task
+	// lock. Startup has a larger abandoned run to clear under that same lock.
+	run := oneArchivePath(t, j.home, "projects", "*", "runs", j.id+"-*")
+	stage := filepath.Join(j.home, "archive", filepath.Base(filepath.Dir(repo)), "."+j.id+".tmp")
+	for dir, count := range map[string]int{stage: 512, run: 4096} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		for i := range count {
+			if err := os.WriteFile(filepath.Join(dir, "index-copy-"+strconv.Itoa(i)), nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	c = restartDuringArchive(t, j, model, repo, other, recent, run, oneArchivePath(t, j.home, "projects", "*", "runs", second.id+"-*"))
 	c.waitResult("automatic archive and Git cleanup", func() bool {
 		var state struct{ Items []struct{ ID string } }
 		c.get("/api/archives", &state)
@@ -114,11 +129,14 @@ func TestSRTConsoleArchivesInactiveItems(t *testing.T) {
 		for _, item := range state.Items {
 			archived = append(archived, item.ID)
 		}
-		if !slices.Contains(archived, j.id) || !slices.Contains(archived, second.id) || !slices.Contains(archived, chat) {
+		if !slices.Contains(archived, second.id) || !slices.Contains(archived, chat) {
 			return false
 		}
 		// The batch marker is removed only after Git finishes pruning.
 		_, err := os.Stat(filepath.Join(repo, "theora-prune-pending"))
+		if os.IsNotExist(err) && !slices.Contains(archived, j.id) {
+			t.Fatalf("automatic archive missed completed Task %s, archived %v", j.id, archived)
+		}
 		return os.IsNotExist(err)
 	})
 	for _, id := range []string{j.id, second.id} {
@@ -153,7 +171,7 @@ func taskRefs(t *testing.T, repo, id string) string {
 }
 
 // Hold the project's snapshot lock across startup and unrelated detail and message requests.
-func restartDuringArchive(t *testing.T, j *consoleJob, model, repo, chat, task string) *testConsole {
+func restartDuringArchive(t *testing.T, j *consoleJob, model, repo, chat, task, firstRun, secondRun string) *testConsole {
 	t.Helper()
 	release, err := fileio.LockFile(t.Context(), filepath.Join(filepath.Dir(repo), "objects.lock"), false)
 	if err != nil {
@@ -165,6 +183,27 @@ func restartDuringArchive(t *testing.T, j *consoleJob, model, repo, chat, task s
 		}
 	}()
 	c := startConsole(t, j.home, j.profile, model)
+	// Publication removes the run just before deleting refs under the exclusive
+	// snapshot lock. Either Task can reach this point if the other was skipped.
+	c.waitCleanup()
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	deadline := time.After(30 * time.Second)
+	for {
+		_, first := os.Stat(firstRun)
+		_, second := os.Stat(secondRun)
+		if os.IsNotExist(first) || os.IsNotExist(second) {
+			break
+		}
+		if err := errors.Join(first, second); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-tick.C:
+		case <-deadline:
+			t.Fatal("neither completed Task reached Git cleanup")
+		}
+	}
 	c.client.Timeout = 10 * time.Second
 	c.call("GET", "/api/tasks/"+task, nil, 200)
 	c.call("GET", chat, nil, 200)
@@ -266,6 +305,7 @@ func TestConsoleArchiveExpiry(t *testing.T) {
 		ids = append(ids, registerTask(t, home, profile, repo, "Edition note", "The note is ready"))
 	}
 	c := startConsole(t, home, profile, "")
+	c.waitCleanup()
 	db := policyDB(t, home)
 	for _, id := range ids {
 		c.call("POST", "/api/tasks/"+id+"/archive", nil, 200)

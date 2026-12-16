@@ -126,6 +126,7 @@ func TestSRTProcessDetachedTask(t *testing.T) {
 // the link and the conversation still counts it among its Tasks.
 func checkArchivedTaskLink(t *testing.T, c *testConsole, path, task string) {
 	t.Helper()
+	c.waitCleanup()
 	c.call("POST", "/api/tasks/"+task+"/archive", nil, 200)
 	type row struct {
 		ID       string

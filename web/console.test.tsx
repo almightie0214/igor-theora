@@ -1173,13 +1173,21 @@ it('사이드바는 대화 아래에 그 대화의 Task를 묶어 보이고, 대
 it('대화와 Task를 바로 보관하고 세션이나 Task가 실행 중이면 보관 단추를 숨긴다', async () => {
   const chat = conversation()
   const alone = taskDetails({summary: {...task, origin_conversation: 'spring'}})
+  const warning = '샌드박스 정리 중입니다. 잠시 뒤에 다시 시도하세요.'
+  const cleaning = () => Response.json({error: warning}, {status: 409})
+  reply('/api/conversations/spring/archive', cleaning)
+  reply('/api/tasks/' + task.id + '/archive', cleaning)
+  await open(chat + alone)
+  ;(await button('대화 보관')).click()
+  await visible('main [role=alert]', warning)
+  ;(await button('Task 보관')).click()
+  await visible('aside [role=alert]', warning)
   reply('/api/conversations/spring/archive', () => {
     reply('/api/conversations', [{id: 'spring', title: 'Spring planting', repo: task.repo, archived: true}])
     return Response.json({ok: true})
   })
   const selected = () => [...document.querySelectorAll('nav .srow.cur')].map(row => (row.querySelector('.task-id') || row.querySelector('.t'))!.textContent)
   // The sidebar selects only the page the main area shows: a Task opened inside its conversation leaves the conversation selected.
-  await open(chat + alone)
   await element('aside [role="tablist"]')
   expect(selected()).toEqual(['Spring planting'])
   ;(await button('대화 보관')).click()

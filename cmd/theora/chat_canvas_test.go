@@ -198,6 +198,7 @@ func canvasLifetime(t *testing.T, c *testConsole, home, profile, model, path, di
 	t.Helper()
 	c.stop()
 	c = startConsole(t, home, profile, model)
+	c.waitCleanup()
 	c.call("POST", path+"/archive", nil, 200)
 	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("canvas folder after archiving: %v", err)
