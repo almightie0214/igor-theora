@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/rand"
@@ -15,7 +16,6 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/taskloop"
@@ -254,10 +254,7 @@ func (l *live) previewTask(ctx context.Context, p *Pending, a *taskArgs) error {
 	if err := a.Prepare(ctx, func(path string) ([]byte, error) { return l.readDesign(ctx, path) }, p.RepoInit != nil); err != nil {
 		return err
 	}
-	if err := p.loadTaskContract(ctx, a.Task); err != nil {
-		return err
-	}
-	if err := p.loadTaskDefinition(ctx, a.Task); err != nil {
+	if err := p.loadRegistration(ctx, a.Task); err != nil {
 		return err
 	}
 	if err := l.reviewDesign(ctx, a); err != nil {
@@ -267,14 +264,22 @@ func (l *live) previewTask(ctx context.Context, p *Pending, a *taskArgs) error {
 	return nil
 }
 
-func (p *Pending) loadTaskContract(ctx context.Context, a taskloop.Task) error {
+func (p *Pending) loadRegistration(ctx context.Context, a taskloop.Task) error {
 	var err error
 	if p.RepoInit != nil {
 		p.ContractName, p.ContractText, p.contractID, err = localContract(a.Repo)
-	} else {
-		p.ContractName, p.contractID, err = gitops.RegularTreeFile(ctx, a.Repo, "refs/heads/"+a.Base, contractNames...)
 		if err == nil && p.ContractName != "" {
-			p.ContractText, err = contractPreview(ctx, a.Repo, p.contractID)
+			p.GateText, err = a.ReadFolderGate()
+		}
+	} else {
+		reg, err := a.ReadRegistration(ctx, contractLimit+1, contractNames...)
+		if err != nil {
+			return err
+		}
+		p.ContractName, p.contractID, p.GateText = reg.ContractName, reg.Contract.ID, reg.GateText
+		p.ContractText, err = readContractPreview(bytes.NewReader(reg.Contract.Data))
+		if err != nil {
+			return err
 		}
 	}
 	if err == nil && p.ContractName == "" {
@@ -287,14 +292,7 @@ func (p *Pending) loadTaskContract(ctx context.Context, a taskloop.Task) error {
 	return err
 }
 
-func (p *Pending) loadTaskDefinition(ctx context.Context, a taskloop.Task) error {
-	var err error
-	p.GateText, err = a.ReadGateDefinition(ctx, p.RepoInit != nil)
-	return err
-}
-
-func (p Pending) confirmTaskDefinition(ctx context.Context, a taskloop.Task) error {
-	text, err := a.ReadGateDefinition(ctx, p.RepoInit != nil)
+func (p Pending) confirmTaskDefinition(text string, err error) error {
 	if err != nil || text != p.GateText {
 		const message = "승인 대기 중 검사 정의가 바뀜. 확인한 뒤 다시 등록"
 		if err != nil {
@@ -314,7 +312,7 @@ func (l *live) confirmTaskContract(ctx context.Context, p Pending, a taskloop.Ta
 		if name != p.ContractName || id != p.contractID {
 			return errors.New("승인 대기 중 폴더의 프로젝트 계약이 바뀜. 확인한 뒤 다시 등록")
 		}
-		if err := p.confirmTaskDefinition(ctx, a); err != nil {
+		if err := p.confirmTaskDefinition(a.ReadFolderGate()); err != nil {
 			return err
 		}
 		if a.Repo == l.c.Repo {
@@ -327,24 +325,17 @@ func (l *live) confirmTaskContract(ctx context.Context, p Pending, a taskloop.Ta
 		if err := p.RepoInit.Create(ctx); err != nil {
 			return err
 		}
-		name, _, err = gitops.RegularTreeFile(ctx, a.Repo, "refs/heads/"+a.Base, p.ContractName)
-		if err == nil && name == "" {
+		reg, err := a.ReadRegistration(ctx, 0, p.ContractName)
+		if err == nil && reg.ContractName == "" {
 			return fmt.Errorf("첫 커밋에 프로젝트 계약 파일이 없음 (%s). Git 제외 규칙을 확인하고 계약을 커밋한 뒤 다시 등록", p.ContractName)
 		}
-		if err != nil {
-			return err
-		}
-		_, err = a.ReadGateDefinition(ctx, false)
 		return err
 	}
-	name, id, err := gitops.RegularTreeFile(ctx, a.Repo, "refs/heads/"+a.Base, contractNames...)
-	if err != nil {
-		return err
-	}
-	if name != p.ContractName || id != p.contractID {
+	reg, err := a.ReadRegistration(ctx, 0, contractNames...)
+	if err == nil && (reg.ContractName != p.ContractName || reg.Contract.ID != p.contractID) {
 		return errors.New("승인 대기 중 base의 프로젝트 계약이 바뀜. 확인한 뒤 다시 등록")
 	}
-	return p.confirmTaskDefinition(ctx, a)
+	return p.confirmTaskDefinition(reg.GateText, err)
 }
 
 func (l *live) readDesign(ctx context.Context, path string) ([]byte, error) {

@@ -77,7 +77,7 @@ func Add(ctx context.Context, g *Task, db *store.Store) (string, error) {
 	if err := g.Prepare(ctx, fileio.ReadFile, false); err != nil {
 		return "", err
 	}
-	if _, err := g.ReadGateDefinition(ctx, false); err != nil {
+	if _, err := g.ReadRegistration(ctx, 0); err != nil {
 		return "", err
 	}
 	repo := fileio.NormalizedPath(g.Repo)

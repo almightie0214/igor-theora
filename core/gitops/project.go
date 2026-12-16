@@ -44,25 +44,6 @@ func ProjectCommand(ctx context.Context, repo string, args ...string) (*exec.Cmd
 	return cmd, nil
 }
 
-func RegularTreeFile(ctx context.Context, repo, ref string, names ...string) (name, blob string, err error) {
-	cmd, err := ProjectCommand(ctx, repo, append([]string{"ls-tree", "--full-tree", ref, "--"}, names...)...)
-	if err != nil {
-		return "", "", err
-	}
-	data, err := cmd.Output()
-	if err != nil {
-		return "", "", fmt.Errorf("%s의 파일 조회 실패: %w", ref, err)
-	}
-	// Git tree order puts AGENTS.md before CLAUDE.md.
-	for line := range strings.SplitSeq(string(data), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) == 4 && (fields[0] == "100644" || fields[0] == "100755") {
-			return fields[3], fields[2], nil
-		}
-	}
-	return "", "", nil
-}
-
 // BatchFormat makes cat-file --batch also print the tree mode of an object
 // named by path.
 const BatchFormat = "--batch=%(objectname) %(objecttype) %(objectsize) %(objectmode)"
@@ -74,8 +55,9 @@ type Object struct {
 }
 
 // ReadObjects asks one `cat-file BatchFormat` process (cmd) for objects in
-// turn: next returns the name to ask after the answers so far, or false to stop.
-func ReadObjects(cmd *exec.Cmd, next func([]Object) (string, bool)) ([]Object, error) {
+// turn. next gives the name (empty to stop) and bytes to keep (-1 for all).
+// Drain the rest even when only the ID or a preview is needed.
+func ReadObjects(cmd *exec.Cmd, next func([]Object) (string, int)) ([]Object, error) {
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -92,13 +74,13 @@ func ReadObjects(cmd *exec.Cmd, next func([]Object) (string, bool)) ([]Object, e
 	var objects []Object
 	read := bufio.NewReader(out)
 	for err == nil {
-		name, ok := next(objects)
-		if !ok {
+		name, limit := next(objects)
+		if name == "" {
 			break
 		}
 		var object Object
 		if _, err = fmt.Fprintln(in, name); err == nil {
-			object, err = readObject(read)
+			object, err = readObject(read, limit)
 			objects = append(objects, object)
 		}
 	}
@@ -110,7 +92,7 @@ func ReadObjects(cmd *exec.Cmd, next func([]Object) (string, bool)) ([]Object, e
 	return objects, err
 }
 
-func readObject(r *bufio.Reader) (Object, error) {
+func readObject(r *bufio.Reader, limit int) (Object, error) {
 	header, err := r.ReadString('\n')
 	if err != nil {
 		return Object{}, err
@@ -127,9 +109,15 @@ func readObject(r *bufio.Reader) (Object, error) {
 	if err != nil {
 		return Object{}, fmt.Errorf("git cat-file: unexpected answer %q", header)
 	}
-	data := make([]byte, size+1) // the content and a newline
+	if limit < 0 || limit > size {
+		limit = size
+	}
+	data := make([]byte, limit)
 	if _, err := io.ReadFull(r, data); err != nil {
 		return Object{}, err
 	}
-	return Object{ID: fields[0], Type: fields[1], Mode: fields[3], Data: data[:size]}, nil
+	if _, err := io.CopyN(io.Discard, r, int64(size-limit)+1); err != nil {
+		return Object{}, err
+	}
+	return Object{ID: fields[0], Type: fields[1], Mode: fields[3], Data: data}, nil
 }

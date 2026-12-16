@@ -25,33 +25,62 @@ gate는 바뀐 곳만 검사한다. paths가 없는 검사는 판정마다 늘 �
 paths의 경로는 base에 실제로 있어야 한다.
 검사를 직접 돌려 확인하지 않아도 된다. 등록하면 써라가 깨끗한 사본에서 준비 명령과 검사 명령을 모두 돌려 확인하고, 통과하지 않으면 까닭을 알린다.`
 
-func (g Task) ReadGateDefinition(ctx context.Context, newRepo bool) (string, error) {
-	if newRepo {
-		return g.readFolderGate()
-	}
+type Registration struct {
+	ContractName string
+	Contract     gitops.Object
+	GateText     string
+}
+
+// Resolve the branch once per preview or approval. Read the gate and the
+// first regular contract in the requested order from that exact commit.
+func (g Task) ReadRegistration(ctx context.Context, preview int, contracts ...string) (Registration, error) {
+	var reg Registration
 	location := "base " + g.Base
 	cmd, err := gitops.ProjectCommand(ctx, g.Repo, "cat-file", gitops.BatchFormat)
 	if err != nil {
-		return "", err
+		return reg, err
 	}
-	// The branch's commit first, then the definition in that same commit.
-	found, err := gitops.ReadObjects(cmd, func(asked []gitops.Object) (string, bool) {
+	found, err := gitops.ReadObjects(cmd, func(asked []gitops.Object) (string, int) {
 		if len(asked) == 0 {
-			return "refs/heads/" + g.Base + "^{commit}", true
+			return "refs/heads/" + g.Base + "^{commit}", 0
 		}
-		return asked[0].ID + ":" + gate.Filename, len(asked) == 1 && asked[0].ID != ""
+		if asked[0].ID == "" {
+			return "", 0
+		}
+		if len(asked) == 1 {
+			return asked[0].ID + ":" + gate.Filename, -1
+		}
+		n := len(asked) - 2
+		if n > 0 {
+			if file := asked[n+1]; file.Mode == "100644" || file.Mode == "100755" {
+				reg.ContractName, reg.Contract = contracts[n-1], file
+				return "", 0
+			}
+		}
+		if n == len(contracts) {
+			return "", 0
+		}
+		return asked[0].ID + ":" + contracts[n], preview
 	})
 	if err != nil {
-		return "", fmt.Errorf("%s 확인 실패: %w", location, err)
+		return reg, fmt.Errorf("%s 확인 실패: %w", location, err)
 	}
 	if found[0].ID == "" {
-		return "", fmt.Errorf("%s 확인 실패: 브랜치가 없음", location)
+		return reg, fmt.Errorf("%s 확인 실패: 브랜치가 없음", location)
 	}
-	commit := found[0].ID
-	if file := found[1]; file.Mode != "100644" && file.Mode != "100755" {
+	if len(contracts) > 0 && reg.ContractName == "" {
+		return reg, nil
+	}
+	reg.GateText, err = g.checkGate(ctx, found[0].ID, found[1])
+	return reg, err
+}
+
+func (g Task) checkGate(ctx context.Context, commit string, file gitops.Object) (string, error) {
+	location := "base " + g.Base
+	if file.Mode != "100644" && file.Mode != "100755" {
 		return "", missingGateInstructions(location, "base에 커밋한 뒤")
 	}
-	data := found[1].Data
+	data := file.Data
 	paths, err := registrationGatePaths(data)
 	if err != nil {
 		return "", err
@@ -75,7 +104,7 @@ func (g Task) ReadGateDefinition(ctx context.Context, newRepo bool) (string, err
 	return string(data), nil
 }
 
-func (g Task) readFolderGate() (string, error) {
+func (g Task) ReadFolderGate() (string, error) {
 	root, err := os.OpenRoot(g.Repo)
 	if err != nil {
 		return "", err

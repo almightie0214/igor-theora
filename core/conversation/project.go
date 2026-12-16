@@ -102,31 +102,15 @@ func localContract(repo string) (name, text, digest string, err error) {
 	return "", "", "", nil
 }
 
-func contractPreview(ctx context.Context, repo, blob string) (string, error) {
-	cmd, err := gitops.ProjectCommand(ctx, repo, "cat-file", "blob", blob)
-	if err != nil {
-		return "", err
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return "", err
-	}
-	if err := cmd.Start(); err != nil {
-		return "", err
-	}
-	text, err := readContractPreview(stdout)
-	_, drainErr := io.Copy(io.Discard, stdout)
-	return text, errors.Join(err, drainErr, cmd.Wait())
-}
+const contractLimit = 16 << 10
 
 func readContractPreview(r io.Reader) (string, error) {
-	const limit = 16 << 10
-	data, err := io.ReadAll(io.LimitReader(r, limit+1))
+	data, err := io.ReadAll(io.LimitReader(r, contractLimit+1))
 	if err != nil {
 		return "", err
 	}
-	if len(data) > limit {
-		return strings.ToValidUTF8(string(data[:limit]), "") + "\n… (앞부분만 표시)", nil
+	if len(data) > contractLimit {
+		return strings.ToValidUTF8(string(data[:contractLimit]), "") + "\n… (앞부분만 표시)", nil
 	}
 	return string(data), nil
 }

@@ -25,22 +25,27 @@ type Turn struct {
 // HEAD can be unreachable from those refs, so fetch it explicitly too.
 func (r *Repo) CaptureTurn(ctx context.Context, seq int) (Turn, error) {
 	t := Turn{Work: r.work}
-	out, err := readWorktreeGit(ctx, r.work, nil, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-object-format")
-	if err != nil {
+	out, err := readWorktreeGit(ctx, r.work, nil, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-object-format", "--verify", "--quiet", "HEAD")
+	// With an unborn branch Git still prints all three repository fields.
+	if err != nil && !isMissingRef(err) {
 		return t, err
 	}
 	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	if len(lines) != 3 {
+	if err == nil && len(lines) == 4 {
+		t.Head = lines[3]
+	} else if err == nil || len(lines) != 3 {
 		return t, errors.New("Git 작업 폴더 형식 오류")
 	}
 	t.GitDir, t.CommonDir, t.Format = lines[0], lines[1], lines[2]
-	head, err := os.ReadFile(filepath.Join(t.GitDir, "HEAD"))
-	if err != nil {
-		return t, err
+	head, readErr := os.ReadFile(filepath.Join(t.GitDir, "HEAD"))
+	if readErr != nil {
+		return t, readErr
 	}
 	ref := strings.TrimSpace(string(head))
 	if target, ok := strings.CutPrefix(ref, "ref: "); ok {
 		t.Branch = target
+	} else if err != nil {
+		return t, err
 	}
 	store, err := r.refStore(ctx, t.Format)
 	if err != nil {
@@ -48,12 +53,8 @@ func (r *Repo) CaptureTurn(ctx context.Context, seq int) (Turn, error) {
 	}
 	prefix := strconv.Itoa(seq)
 	args := []string{"fetch", "--quiet", r.uploadPack(), "--atomic", "--no-tags", "--prune", "--no-recurse-submodules", "--no-write-fetch-head", "--", r.work, "+refs/*:refs/turns/" + prefix + "/*"}
-	out, err = readWorktreeGit(ctx, r.work, nil, "rev-parse", "--verify", "--quiet", "HEAD")
-	if err == nil {
-		t.Head = strings.TrimSpace(string(out))
+	if t.Head != "" {
 		args = append(args, "+HEAD:refs/turn-heads/"+prefix)
-	} else if t.Branch == "" || !isMissingRef(err) {
-		return t, err
 	}
 	if _, err = store.output(ctx, args...); err != nil {
 		return t, err
