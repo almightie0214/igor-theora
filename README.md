@@ -49,7 +49,11 @@ Windows 설정의 **앱 → 설치된 앱 → Theora → 제거**를 쓴다. 기
 
 Windows에서 아래 웹 빌드까지 마친 뒤 저장소 맨 위에서 `./installer/windows/build.ps1 -Version 0.1.0`을 실행한다. [빌드 스크립트](installer/windows/build.ps1)가 필요한 파일을 내려받아 SHA-256으로 검증하고 [설치 스크립트](installer/windows/theora.iss)를 컴파일한다. 출력은 `.theora\setup\Theora-0.1.0-x64.exe`다. srt 판을 바꿀 때는 배포 파일 확인값과 [실행 모듈 목록](installer/windows/srt-lock.json)을 함께 갱신한다.
 
-[설치·배포 자동 검사](.github/workflows/installer.yml)는 `vX.Y.Z` 태그에서 실행한다. 각 자리는 앞에 0을 붙이지 않은 0~65535의 정수다. 예를 들어 `v0.1.0`은 앱 판 0.1.0과 Windows 파일 판 0.1.0.0을 만든다. 새 Windows 실행기에서 [설치 동작 시험](installer/windows/test.ps1)을 통과한 설치 파일만 같은 태그의 GitHub Release에 올린다. 변경 요청과 수동 실행에서도 같은 빌드와 시험을 하되 공개하지 않는다. 변경 파일이 문서 폴더, 최상위 마크다운 문서, Linux 전용 Go 코드나 시험뿐인 변경 요청은 건너뛴다. 같은 변경 요청의 이전 실행은 취소한다. 이 시험은 실제로 PC 설정과 계정 자료를 변경하므로 개인 PC에서는 실행하지 않는다.
+[설치·배포 자동 검사](.github/workflows/installer.yml)는 `vX.Y.Z` 태그에서 실행한다. 각 자리는 앞에 0을 붙이지 않은 0~65535의 정수다. 예를 들어 `v0.1.0`은 앱 판 0.1.0과 Windows 파일 판 0.1.0.0을 만든다. 새 Windows 실행기에서 [설치 동작 시험](installer/windows/test.ps1)을 통과한 설치 파일만 같은 태그의 GitHub Release에 올린다.
+
+공개 배포 없이 설치 파일을 받으려면 GitHub Actions에서 **Windows 설치와 배포**를 수동으로 실행한다. 시험에 통과하면 실행 결과의 `windows`에서 하루 동안 내려받을 수 있다. 브랜치에서 만들면 판 번호는 `0.0.0`이다.
+
+변경 요청에서는 [설치 프로그램 폴더](installer/windows/) 안의 파일이나 설치 작업 정의([installer.yml](.github/workflows/installer.yml), [build-installer.yml](.github/workflows/build-installer.yml))가 바뀔 때만 설치 파일을 만들고 설치·재설치·제거를 확인한다. [경로 판정 기준](.github/ci.py)에 따라 제품 Go 코드, 웹, Windows 앱이나 최상위 `LICENSE`만 바뀌면 설치 시험을 건너뛴다. 같은 변경 요청의 이전 실행은 취소한다. 이 시험은 실제로 PC 설정과 계정 자료를 변경하므로 개인 PC에서는 실행하지 않는다.
 
 ## 빌드와 검사
 

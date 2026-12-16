@@ -1,4 +1,7 @@
 name: CI
+# Record the provisional merge commit so a main push can verify its parents and tree.
+run-name: >-
+  ${{ github.event_name == 'pull_request' && format('PR #{0} · {1}', github.event.number, github.sha) || format('main · {0}', github.sha) }}
 
 on:
   push:
@@ -12,8 +15,37 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  DEADCODE: golang.org/x/tools/cmd/deadcode@v0.54.0
+
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      checks: ${{ steps.select.outputs.checks }}
+      packages: ${{ steps.select.outputs.packages }}
+      srt: ${{ steps.select.outputs.srt }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: select
+        env:
+          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/ci.py
+
+  installer:
+    needs: changes
+    if: github.event_name == 'pull_request' && contains(fromJSON(needs.changes.outputs.checks), 'installer')
+    uses: ./.github/workflows/build-installer.yml
+
   linux:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.checks), 'linux')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -21,6 +53,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Install srt
+        if: needs.changes.outputs.srt == 'true'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq bubblewrap socat ripgrep
@@ -34,18 +67,22 @@ jobs:
           file="almightie0214-sandbox-runtime-$version.tgz"
           curl -fLsS "https://github.com/almightie0214/sandbox-runtime/releases/download/v$version/$file" -o "$RUNNER_TEMP/$file"
           npm install -g "$RUNNER_TEMP/$file"
-      - run: go build ./...
-      - run: go vet ./...
+      - run: go build ${{ needs.changes.outputs.packages }}
+        if: contains(fromJSON(needs.changes.outputs.checks), 'build')
+      - run: go vet ${{ needs.changes.outputs.packages }}
       - run: go run ./cmd/structurecheck -root .
       - name: Unreachable code
+        if: contains(fromJSON(needs.changes.outputs.checks), 'build')
         run: |
-          out="$(go run golang.org/x/tools/cmd/deadcode@latest ./cmd/theora ./cmd/theora-worker ./cmd/structurecheck)"
+          out="$(go run "$DEADCODE" ./cmd/theora ./cmd/theora-worker ./cmd/structurecheck)"
           echo "$out"
           test -z "$out"
       - name: Go tests
-        run: go test -count=1 -timeout=0 ./...
+        run: go test -count=1 -timeout=0 ${{ needs.changes.outputs.packages }}
 
   web:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.checks), 'web')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -56,8 +93,11 @@ jobs:
       - run: npm --prefix web run typecheck
       - run: npm --prefix web test
       - run: npm --prefix web run build
+        if: contains(fromJSON(needs.changes.outputs.checks), 'bundle')
 
   windows:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.checks), 'windows')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -65,6 +105,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Install srt
+        if: needs.changes.outputs.srt == 'true'
         run: |
           $version = (Get-Content -Raw core/sandbox/srt-version.txt).Trim()
           $file = "almightie0214-sandbox-runtime-$version.tgz"
@@ -72,20 +113,26 @@ jobs:
           Invoke-WebRequest -Uri "https://github.com/almightie0214/sandbox-runtime/releases/download/v$version/$file" -OutFile $archive
           npm.cmd install -g $archive
       - name: Set up the Windows sandbox
+        if: needs.changes.outputs.srt == 'true'
         run: |
           $npmPrefix = npm.cmd prefix -g
           $npmPrefix >> $env:GITHUB_PATH
           & (Join-Path $npmPrefix 'theora-srt.cmd') windows-install --allow-loopback
       # The sandbox runs uv-managed Python from the user profile; tests copy a real one.
       - uses: astral-sh/setup-uv@v10.4.2
+        if: needs.changes.outputs.srt == 'true'
       - name: Install uv Python
+        if: needs.changes.outputs.srt == 'true'
         run: uv python install 3.13
-      - run: go build ./...
-      - run: go vet ./...
+      - run: go build ${{ needs.changes.outputs.packages }}
+        if: contains(fromJSON(needs.changes.outputs.checks), 'build')
+      - run: go vet ${{ needs.changes.outputs.packages }}
       - run: go run ./cmd/structurecheck -root .
+        if: ${{ !contains(fromJSON(needs.changes.outputs.checks), 'linux') }}
       - name: Unreachable code
+        if: contains(fromJSON(needs.changes.outputs.checks), 'build')
         run: |
-          $out = go run golang.org/x/tools/cmd/deadcode@latest ./cmd/theora ./cmd/theora-app ./cmd/theora-worker ./cmd/structurecheck ./installer/windows
+          $out = go run $env:DEADCODE ./cmd/theora ./cmd/theora-app ./cmd/theora-worker ./cmd/structurecheck ./installer/windows
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $out
           if ($out) { exit 1 }
@@ -93,4 +140,4 @@ jobs:
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
-        run: go test -count=1 -timeout=0 ./...
+        run: go test -count=1 -timeout=0 ${{ needs.changes.outputs.packages }}

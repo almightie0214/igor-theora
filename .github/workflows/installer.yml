@@ -3,12 +3,6 @@ name: Windows 설치와 배포
 on:
   push:
     tags: ['v*']
-  pull_request:
-    paths-ignore:
-      - 'docs/**'
-      - '*.md'
-      - '**/*_linux.go'
-      - '**/*_linux_test.go'
   workflow_dispatch:
 
 concurrency:
@@ -20,38 +14,7 @@ permissions:
 
 jobs:
   installer:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24.24.0'
-      - run: npm.cmd --prefix web ci
-      - run: npm.cmd --prefix web run build
-      - name: 설치 파일 만들기
-        run: |
-          $version = '0.0.0'
-          if ($env:GITHUB_REF_TYPE -eq 'tag') {
-            if (!$env:GITHUB_REF_NAME.StartsWith('v')) { throw 'Expected vX.Y.Z' }
-            $version = $env:GITHUB_REF_NAME.Substring(1)
-          }
-          ./installer/windows/build.ps1 -Version $version
-      - name: 새 Windows에서 설치와 제거 확인
-        run: ./installer/windows/test.ps1
-      - uses: actions/upload-artifact@v7
-        if: github.event_name == 'push' && github.ref_type == 'tag'
-        with:
-          name: windows
-          compression-level: 0
-          include-hidden-files: true
-          retention-days: 1
-          if-no-files-found: error
-          path: .theora/setup/Theora-*-x64.exe
+    uses: ./.github/workflows/build-installer.yml
 
   release:
     if: github.event_name == 'push' && github.ref_type == 'tag'
