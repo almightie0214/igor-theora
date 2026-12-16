@@ -1773,3 +1773,11 @@ it('앱 안내 띠에는 오류만 보이고 설정에서는 진행과 성공도
     window.dispatchEvent(new Event('theora-desktop'))
   }
 })
+
+it('접속이 만료되면 서버가 보낸 기기별 로그인 안내를 표시한다', async () => {
+  await open(conversation({items:[]}))
+  const message = '시험 콘솔의 새 주소를 받으세요. 폰용 코드도 새로 발급됩니다.'
+  reply('/api/health', () => Response.json({error:message}, {status:401}))
+  sendEvent('settings', {})
+  await visible('.login-required [role="alert"]', message)
+})

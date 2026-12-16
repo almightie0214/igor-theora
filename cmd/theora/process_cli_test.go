@@ -101,6 +101,10 @@ func TestProcessBrokenSettings(t *testing.T) {
 	}
 	c.terminate = nil
 	c.stop()
+	tail := strings.Join(c.recentLines, "\n")
+	if !strings.Contains(tail, "정리 프로세스 종료 실패") || !strings.Contains(tail, want) || strings.Contains(tail, "/login?") {
+		t.Errorf("incomplete or unsafe diagnostic tail: %d lines", strings.Count(tail, "\n")+1)
+	}
 	if !strings.Contains(final.Failure, want) {
 		t.Fatalf("missing final cleanup error: %q", final.Failure)
 	}
@@ -256,7 +260,7 @@ func checkAdditionalLogin(t *testing.T, c *testConsole, profile string) {
 	}
 	body, err := io.ReadAll(res.Body)
 	res.Body.Close()
-	if err != nil || res.StatusCode != 401 || !bytes.Contains(body, []byte("theora console link")) {
+	if err != nil || res.StatusCode != 401 || !bytes.Contains(body, []byte("개발용")) || !bytes.Contains(body, []byte("theora console link")) {
 		t.Errorf("missing login instructions: %s", body)
 	}
 	out, err := childCLI(t, c.home, profile, "", "console", "link").Output()

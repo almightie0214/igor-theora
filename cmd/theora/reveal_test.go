@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -31,11 +32,11 @@ func TestRevealConversationFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := make(chan struct{})
-	selected, reveal := fileManager(t, done)
+	selected := fileManager(t, bin, done)
 	defer close(done)
 	searchPath := "PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH")
 	model := testdir.ModelServer(t, func(*http.Request, codex.Request) (codex.Response, error) { return testdir.Text("Ready."), nil })
-	c := startConsole(t, home, profile, model, searchPath, reveal)
+	c := startConsole(t, home, profile, model, searchPath)
 	path := c.createConversationWithMode(repo, "Hello", "full")
 	var view struct {
 		Repo      string
@@ -52,13 +53,24 @@ func TestRevealConversationFile(t *testing.T) {
 	c.call("POST", path+"/reveal", map[string]string{"path": "docs"}, 400)
 	// Keep the file manager open through the next exclusive conversation read.
 	c.client.Timeout = 10 * time.Second
+	if !hasDesktopShell() {
+		body := c.call("POST", path+"/reveal", map[string]string{"path": file}, 400)
+		if !strings.Contains(string(body), "Windows 바탕 화면 셸") {
+			t.Fatal(string(body))
+		}
+		return
+	}
 	c.call("POST", path+"/reveal", map[string]string{"path": file}, 200)
 	want := filepath.Dir(full)
 	if runtime.GOOS == "windows" {
 		want = "/select," + full
 	}
-	if got := receive(t, selected, nil, "file manager"); got != want {
-		t.Fatalf("file manager received %q, want %q", got, want)
+	got := receive(t, selected, nil, "file manager")
+	if got.args != want {
+		t.Fatalf("file manager received %q, want %q", got.args, want)
+	}
+	if runtime.GOOS == "windows" && (got.parent == 0 || got.parent == c.process.Pid) {
+		t.Fatalf("file manager launched inside console: parent %d", got.parent)
 	}
 	c.get(path, &view)
 }
@@ -72,22 +84,51 @@ func checkCopiedPath(t *testing.T, c *testConsole, endpoint, file, repo string) 
 	}
 }
 
-func fileManager(t *testing.T, done <-chan struct{}) (<-chan string, string) {
+type revealLaunch struct {
+	args   string
+	parent int
+}
+
+// The desktop shell does not inherit the console's environment.
+func runFileManager() {
+	exe, err := os.Executable()
+	if err != nil {
+		os.Exit(2)
+	}
+	address, err := os.ReadFile(filepath.Join(filepath.Dir(exe), "receiver"))
+	if err != nil {
+		os.Exit(2)
+	}
+	req, err := http.NewRequest("POST", string(address), strings.NewReader(strings.Join(os.Args[1:], "\n")))
+	if err != nil {
+		os.Exit(2)
+	}
+	req.Header.Set("X-Parent", strconv.Itoa(os.Getppid()))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		os.Exit(2)
+	}
+	resp.Body.Close()
+}
+
+func fileManager(t *testing.T, bin string, done <-chan struct{}) <-chan revealLaunch {
 	t.Helper()
-	selected := make(chan string, 1)
+	selected := make(chan revealLaunch, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		args, err := io.ReadAll(r.Body)
 		if err != nil {
 			t.Error(err)
 		}
+		parent, _ := strconv.Atoi(r.Header.Get("X-Parent"))
 		select {
-		case selected <- string(args):
+		case selected <- revealLaunch{string(args), parent}:
 		case <-done:
 		}
 		<-done
 	}))
 	t.Cleanup(server.Close)
-	return selected, "THEORA_TEST_REVEAL=" + server.URL
+	testdir.Write(t, filepath.Join(bin, "receiver"), server.URL)
+	return selected
 }
 
 func checkRemoteReveal(t *testing.T, c *testConsole, path string) {

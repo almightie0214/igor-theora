@@ -82,16 +82,15 @@ export function dismissAccountLogin(failedProvider?:string) {
   return request('/api/accounts/login'+query,undefined,undefined,'DELETE')
 }
 
-export const loginMessage = '다시 로그인하려면 Theora 앱의 알림 영역 메뉴에서 ‘브라우저로 열기’를 선택하거나, 같은 홈의 터미널에서 theora console link를 실행해 새 주소를 받으세요. 앱 창은 닫았다가 다시 열어 주세요.'
-let loginRequired = false
-export const needsLogin = () => loginRequired
+let loginMessage = ''
+export const loginNotice = () => loginMessage
 export function onLoginRequired(listener: () => void) {
   window.addEventListener('theora-login-required', listener)
   return () => window.removeEventListener('theora-login-required', listener)
 }
 
 export async function request<T>(path: string, body?: unknown, signal?: AbortSignal, method = body === undefined ? 'GET' : 'POST'): Promise<T> {
-  if (loginRequired) throw new Error(loginMessage)
+  if (loginMessage) throw new Error(loginMessage)
   const response = await fetch(path, {
     cache: 'no-store', signal, method,
     ...(body === undefined ? {} : {
@@ -99,8 +98,11 @@ export async function request<T>(path: string, body?: unknown, signal?: AbortSig
     }),
   })
   if (response.status === 401) {
-    loginRequired = true
-    window.dispatchEvent(new Event('theora-login-required'))
+    const data = await response.json().catch(() => null)
+    if (!loginMessage) {
+      loginMessage = typeof data?.error === 'string' && data.error ? data.error : '콘솔에 다시 로그인해 주세요.'
+      window.dispatchEvent(new Event('theora-login-required'))
+    }
     throw new Error(loginMessage)
   }
   if (!response.ok) {

@@ -26,7 +26,7 @@ import { ConversationChanges } from './Changes'
 import { commentKey, type PanelComment } from './Code'
 import { writes, type Conversation, type View } from './conversation'
 import { readRoute, screenKey, type Section } from './route'
-import { errorText, loginMessage, needsLogin, onLoginRequired, type AccountList, type Project, type Task, conversationEndpoint, conversationPath, panelPath, request, taskPath, isRunning, taskEndpoint } from './api'
+import { errorText, loginNotice, onLoginRequired, type AccountList, type Project, type Task, conversationEndpoint, conversationPath, panelPath, request, taskPath, isRunning, taskEndpoint } from './api'
 import { theme, type Mode } from './theme'
 import { connectEvents, streamText } from './events'
 import { Sidebar } from './Sidebar'
@@ -481,8 +481,8 @@ function App() {
   </Theme></InternationalizationProvider>
 }
 function Console() {
-  const blocked = useSyncExternalStore(onLoginRequired, needsLogin)
-  if (blocked) return <main className="login-required"><div className="banner" role="alert"><b>연결</b><span>{loginMessage}</span></div></main>
+  const loginMessage = useSyncExternalStore(onLoginRequired, loginNotice)
+  if (loginMessage) return <main className="login-required"><div className="banner" role="alert"><b>연결</b><span>{loginMessage}</span></div></main>
   return <App/>
 }
 createRoot(document.getElementById('root')!).render(<Console/>)

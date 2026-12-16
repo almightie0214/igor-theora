@@ -9,8 +9,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// HandleElevation must run before opening a home or starting the UI.
-func HandleElevation() {
+// handleElevation must run before opening a home or starting the UI.
+func handleElevation() {
 	if len(os.Args) > 1 && os.Args[1] == sandbox.GrantFolderCommand {
 		os.Exit(sandbox.GrantExit(os.Args[2:]))
 	}

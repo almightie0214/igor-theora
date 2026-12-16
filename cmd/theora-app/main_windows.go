@@ -1,12 +1,10 @@
 package main
 
 import (
-	"context"
 	"crypto/sha256"
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -24,28 +22,7 @@ import (
 )
 
 func main() {
-	theora.HandleElevation()
-	home, err := config.InstalledHome()
-	if err == nil {
-		err = os.Setenv("THEORA_HOME", home)
-	}
-	if err != nil {
-		dialog("theora-app.exe를 홈의 bin 폴더에 두세요.\n"+err.Error(), windows.MB_ICONERROR)
-		os.Exit(1)
-	}
-	args := os.Args[1:]
-	if len(args) > 0 && (args[0] == "watch-console" || args[0] == "run") {
-		home, profile, err := theora.Locate(args)
-		if err == nil {
-			err = theora.Command(context.Background(), args, home, profile, nil, io.Discard)
-		}
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		return
-	}
-	if err := run(args); err != nil {
+	if err := theora.Main(run); err != nil {
 		if measuring {
 			log.Print(err)
 		} else {

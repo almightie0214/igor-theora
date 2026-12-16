@@ -5,11 +5,11 @@ import (
 	"path/filepath"
 )
 
-func (a *consoleAPI) openFileManager(path string) (error, error) {
+func openFileManager(path string) error {
 	cmd := exec.Command("xdg-open", filepath.Dir(path))
 	if err := cmd.Start(); err != nil {
-		return nil, err
+		return err
 	}
 	go cmd.Wait()
-	return nil, nil
+	return nil
 }

@@ -30,11 +30,7 @@ var fixtureDir string
 func TestMain(m *testing.M) {
 	switch strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") {
 	case "explorer", "xdg-open":
-		resp, err := http.Post(os.Getenv("THEORA_TEST_REVEAL"), "text/plain", strings.NewReader(strings.Join(os.Args[1:], "\n")))
-		if err != nil {
-			os.Exit(2)
-		}
-		resp.Body.Close()
+		runFileManager()
 		return
 	case "srt-win":
 		runPermissionHelper()
@@ -162,7 +158,7 @@ func addTaskCLI(t *testing.T, home, profile, path string, env ...string) string 
 }
 
 type testConsole struct {
-	lastLine          string // Read only after stderr is drained.
+	recentLines       []string // Read only after stderr is drained.
 	t                 *testing.T
 	base, login, home string
 	client            *http.Client
@@ -206,7 +202,7 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 	stopping := make(chan struct{})
 	drained := make(chan struct{})
 	c := &testConsole{t: t, process: cmd.Process, terminate: cmd.Process.Kill}
-	go scanConsole(pipe, first, diagnostics, stopping, drained, &c.lastLine)
+	go scanConsole(pipe, first, diagnostics, stopping, drained, &c.recentLines)
 	requireSuccess := false
 	kill := sync.OnceFunc(func() {
 		close(stopping)
@@ -218,17 +214,12 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 		<-drained
 		if err := cmd.Wait(); err != nil {
 			if _, ok := errors.AsType[*exec.ExitError](err); !ok || requireSuccess {
-				t.Errorf("console: %v · %s", err, c.lastLine)
+				t.Errorf("console: %v · %s", err, strings.Join(c.recentLines, "\n"))
 			}
 		}
 	})
 	t.Cleanup(kill)
-	line := receive(t, first, nil, "console startup")
-	login, ok := strings.CutPrefix(line, "console: ")
-	base, _, valid := strings.Cut(login, "/login?code=")
-	if !ok || !valid || !strings.HasPrefix(base, "http://127.0.0.1:") {
-		t.Fatalf("console startup: %s", line)
-	}
+	base, login := consoleAddress(t, receive(t, first, nil, "console startup"))
 	// No conversation or Task can start before the fixture sends its first request.
 	guard := pinChild(t, cmd.Process.Pid, cmd.Path, 0)
 	waitChildren := trackConsole(t, cmd.Process)
@@ -492,7 +483,20 @@ func watchRun(t *testing.T, c *testConsole) func() <-chan struct{} {
 	return attach
 }
 
-func scanConsole(pipe io.Reader, first chan<- string, diagnostics chan<- string, stopping <-chan struct{}, drained chan<- struct{}, last *string) {
+func consoleAddress(t *testing.T, line string) (string, string) {
+	t.Helper()
+	login, ok := strings.CutPrefix(line, "console: ")
+	base, _, valid := strings.Cut(login, "/login?code=")
+	if !ok || !valid || !strings.HasPrefix(base, "http://127.0.0.1:") {
+		if strings.Contains(line, "/login?") {
+			t.Fatal("unexpected console login address")
+		}
+		t.Fatalf("console startup: %s", line)
+	}
+	return base, login
+}
+
+func scanConsole(pipe io.Reader, first chan<- string, diagnostics chan<- string, stopping <-chan struct{}, drained chan<- struct{}, recent *[]string) {
 	defer close(drained)
 	if diagnostics != nil {
 		defer close(diagnostics)
@@ -503,9 +507,14 @@ func scanConsole(pipe io.Reader, first chan<- string, diagnostics chan<- string,
 		first <- s.Text()
 	}
 	for s.Scan() {
-		if !strings.Contains(s.Text(), "/login?") {
-			*last = s.Text()
+		if strings.Contains(s.Text(), "/login?") {
+			continue
 		}
+		const keep = 8
+		if len(*recent) == keep {
+			*recent = (*recent)[1:]
+		}
+		*recent = append(*recent, s.Text())
 		if diagnostics == nil {
 			continue
 		}

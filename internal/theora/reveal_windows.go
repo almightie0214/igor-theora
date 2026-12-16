@@ -1,38 +1,101 @@
 package theora
 
 import (
+	"errors"
+	"fmt"
 	"os/exec"
-	"syscall"
+	"runtime"
+
+	"github.com/go-ole/go-ole"
+	"github.com/go-ole/go-ole/oleutil"
+	"golang.org/x/sys/windows"
 )
 
-func (a *consoleAPI) openFileManager(path string) (error, error) {
-	return openForUser(a.inApp, func() *exec.Cmd {
-		cmd := exec.Command("explorer.exe")
-		// Explorer requires the quotes around the path only, after the comma.
-		cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `explorer.exe /select,"` + path + `"`}
-		return cmd
-	})
+func openFileManager(path string) error {
+	exe, err := exec.LookPath("explorer.exe")
+	if err != nil {
+		return err
+	}
+	// Explorer expects only the path, after the comma, to be quoted.
+	return shellOpen(exe, `/select,"`+path+`"`)
 }
 
-func OpenBrowser(href string) (warning, err error) {
-	return openForUser(true, func() *exec.Cmd { return exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", href) })
+func OpenBrowser(href string) error { return shellOpen(href, "") }
+
+// Shell.Application created in this process would still launch children
+// in our job. Ask the running desktop's own Application to do the launch.
+func shellOpen(target, args string) error {
+	if windows.GetShellWindow() == 0 {
+		return errors.New("Windows 바탕 화면 셸을 찾을 수 없습니다. 탐색기를 시작한 뒤 다시 시도하세요.")
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if err := ole.CoInitializeEx(0, ole.COINIT_APARTMENTTHREADED); err != nil {
+		// S_FALSE still increments the initialization count. An existing
+		// apartment with a different model belongs to the caller.
+		switch e, ok := errors.AsType[*ole.OleError](err); {
+		case ok && e.Code() == 1:
+			defer ole.CoUninitialize()
+		case ok && e.Code() == uintptr(windows.RPC_E_CHANGED_MODE):
+		default:
+			return fmt.Errorf("Windows 셸 연결 준비 실패: %w", err)
+		}
+	} else {
+		defer ole.CoUninitialize()
+	}
+	return launchFromDesktop(target, args)
 }
 
-func openForUser(inApp bool, command func() *exec.Cmd) (warning, err error) {
-	start := func(flags uint32) error {
-		cmd := command()
-		if cmd.SysProcAttr == nil {
-			cmd.SysProcAttr = &syscall.SysProcAttr{}
-		}
-		cmd.SysProcAttr.CreationFlags |= flags
-		if err := cmd.Start(); err != nil {
-			return err
-		}
-		go cmd.Wait()
-		return nil
+func launchFromDesktop(target, args string) error {
+	manager, err := oleutil.CreateObject("Shell.Application")
+	if err != nil {
+		return fmt.Errorf("Windows 셸 연결 실패: %w", err)
 	}
-	if !inApp {
-		return nil, start(0)
+	defer manager.Release()
+	shell, err := manager.QueryInterface(ole.IID_IDispatch)
+	if err != nil {
+		return err
 	}
-	return startOutsideJob(start)
+	defer shell.Release()
+	collection, err := oleutil.CallMethod(shell, "Windows")
+	if err != nil {
+		return err
+	}
+	defer collection.Clear()
+	if collection.ToIDispatch() == nil {
+		return errors.New("Windows 셸 창 목록을 읽을 수 없습니다")
+	}
+	const desktopClass, needDispatch = 8, 1 // SWC_DESKTOP, SWFO_NEEDDISPATCH
+	location := ole.NewVariant(ole.VT_I4, 0)
+	var root ole.VARIANT
+	var hwnd int32
+	desk, err := oleutil.CallMethod(collection.ToIDispatch(), "FindWindowSW", &location, &root, desktopClass, &hwnd, needDispatch)
+	if err != nil {
+		return fmt.Errorf("Windows 바탕 화면 조회 실패: %w", err)
+	}
+	defer desk.Clear()
+	if desk.ToIDispatch() == nil {
+		return errors.New("Windows 바탕 화면이 열려 있지 않습니다")
+	}
+	doc, err := oleutil.GetProperty(desk.ToIDispatch(), "Document")
+	if err != nil {
+		return err
+	}
+	defer doc.Clear()
+	if doc.ToIDispatch() == nil {
+		return errors.New("Windows 바탕 화면 문서를 찾을 수 없습니다")
+	}
+	app, err := oleutil.GetProperty(doc.ToIDispatch(), "Application")
+	if err != nil {
+		return err
+	}
+	defer app.Clear()
+	if app.ToIDispatch() == nil {
+		return errors.New("탐색기에 실행을 요청할 수 없습니다")
+	}
+	result, err := oleutil.CallMethod(app.ToIDispatch(), "ShellExecute", target, args, "", "open", 1)
+	if result != nil {
+		result.Clear()
+	}
+	return err
 }

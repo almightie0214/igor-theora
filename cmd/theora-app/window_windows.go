@@ -263,11 +263,8 @@ func (d *desktop) external(href string) {
 	if err != nil || u.Hostname() == "" || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") {
 		return
 	}
-	warning, err := theora.OpenBrowser(href)
-	if err != nil {
+	if err := theora.OpenBrowser(href); err != nil {
 		d.report("error", "기본 브라우저 열기 실패 · "+err.Error())
-	} else if warning != nil {
-		d.report("error", "기본 브라우저 · "+warning.Error())
 	}
 }
 

@@ -35,9 +35,5 @@ func (a *consoleAPI) revealFile(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	warning, err := a.openFileManager(path)
-	if warning != nil {
-		a.output.report("탐색기", warning)
-	}
-	return okResult(err)
+	return okResult(openFileManager(path))
 }

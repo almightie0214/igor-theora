@@ -9,7 +9,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func HandleElevation() {}
+func handleElevation() {}
 
 const workerName = "theora-worker"
 

@@ -20,13 +20,29 @@ import (
 	"github.com/almightie0214/igor-theora/core/taskloop"
 )
 
-func RunCLI() {
-	HandleElevation()
+// Main dispatches both executables before starting the window system.
+// A child always inherits the same stdin, stdout and stderr wiring.
+func Main(window func([]string) error) error {
+	handleElevation()
+	if window != nil {
+		home, err := config.InstalledHome()
+		if err != nil {
+			return fmt.Errorf("theora-app.exe를 홈의 bin 폴더에 두세요.\n%w", err)
+		}
+		if err = os.Setenv("THEORA_HOME", home); err != nil {
+			return err
+		}
+	}
+	args := os.Args[1:]
+	if window != nil && (len(args) == 0 || args[0] != "run" && args[0] != cleanupCommand) {
+		return window(args)
+	}
+
 	flag.Usage = func() {
 		fmt.Fprintln(flag.CommandLine.Output(), "usage: theora console [--addr IP:PORT] | console link | task add <file> [T-번호] | run <task-id> | status [task-id] | tell <task-id> <내용…> | login <provider> | logout <계정> | models [provider]")
 	}
 	flag.Parse()
-	args := flag.Args()
+	args = flag.Args()
 	home, profile, err := Locate(args)
 	if err == nil {
 		err = Command(context.Background(), args, home, profile, nil, os.Stdout)
@@ -39,6 +55,7 @@ func RunCLI() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	return nil
 }
 
 // Locate finds, once per process, the Theora home and the user profile a command line

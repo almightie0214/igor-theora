@@ -2,4 +2,4 @@ package main
 
 import "github.com/almightie0214/igor-theora/internal/theora"
 
-func main() { theora.RunCLI() }
+func main() { theora.Main(nil) }

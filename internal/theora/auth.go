@@ -16,7 +16,12 @@ import (
 	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
-const tokenMessage = "다시 로그인하려면 Theora 앱의 알림 영역 메뉴에서 ‘브라우저로 열기’를 선택하거나, 같은 홈의 터미널에서 theora console link를 실행해 새 주소를 받으세요. 앱 창은 닫았다가 다시 열어 주세요."
+func (a *consoleAPI) loginHelp() string {
+	if a.inApp {
+		return "PC에서는 알림 영역의 Theora 메뉴에서 ‘브라우저로 열기’를 선택하세요. 폰에서는 PC 앱의 설정 → 일반 → ‘폰 접속 QR 코드’를 다시 열어 스캔하세요. 앱 창은 닫았다가 다시 열어 주세요."
+	}
+	return "개발용 터미널에서 같은 홈으로 theora console link를 실행하세요. PC에서는 새 주소를 열고, 폰에서는 Tailscale Serve 주소 뒤에 새 폰용 경로를 붙이세요."
+}
 
 func consoleToken(home string) (string, error) {
 	dir := filepath.Join(home, "config")
@@ -133,11 +138,11 @@ func (a *consoleAPI) authorize(token string, next http.Handler) http.Handler {
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		if strings.HasPrefix(r.URL.Path, "/api/") {
-			respond(w, nil, &apiError{401, tokenMessage})
+			respond(w, nil, &apiError{401, a.loginHelp()})
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusUnauthorized)
-		io.WriteString(w, `<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>콘솔 연결</title><main><h1>연결</h1><p>`+tokenMessage+`</p></main></html>`)
+		io.WriteString(w, `<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>콘솔 연결</title><main><h1>연결</h1><p>`+a.loginHelp()+`</p></main></html>`)
 	})
 }
