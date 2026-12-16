@@ -71,7 +71,7 @@ func firstLines(prefix, chunk string) string {
 	return text
 }
 
-func (s *conversation) shell(ctx context.Context, a arguments) (string, *Report) {
+func (s *conversation) shell(ctx context.Context, a arguments) string {
 	c := sandbox.Command{Line: a.text["command"], Dir: a.text["dir"], Env: a.env, Timeout: a.timeout, Stall: s.Tools.Stall}
 	fact := &WorkFact{Action: "shell", Command: c.Line}
 	s.work = fact
@@ -82,7 +82,7 @@ func (s *conversation) shell(ctx context.Context, a arguments) (string, *Report)
 		}
 		if err != nil {
 			fact.Error = err.Error()
-			return "error: " + err.Error() + note, nil
+			return "error: " + err.Error() + note
 		}
 		public := uint64(len(s.backgroundIDs) + 1)
 		for {
@@ -93,11 +93,11 @@ func (s *conversation) shell(ctx context.Context, a arguments) (string, *Report)
 		}
 		s.backgroundIDs[public] = id
 		fact.Background = public
-		return fmt.Sprintf("id=%d%s", public, note), nil
+		return fmt.Sprintf("id=%d%s", public, note)
 	}
 	res, done, err := s.executor.Run(ctx, c)
 	fact.finish(res, done, err)
-	return shellResult(res, done, err), nil
+	return shellResult(res, done, err)
 }
 
 func (s *conversation) shellOutput(id uint64) string {

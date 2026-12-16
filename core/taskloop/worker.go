@@ -3,6 +3,7 @@ package taskloop
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -72,19 +73,15 @@ func (r *run) implementerSession(piece string, s session.Session, report *pieceR
 		return res, err
 	}
 	defer func() { err = errors.Join(err, fileio.RemoveAll(state)) }()
-	return r.runImplementer(r.ctx, piece, s, report, checkpoint, r.work, r.cache, state, nil)
+	w, err := r.workerWithDeny(r.ctx, r.work, r.cache, state, false, nil)
+	if err != nil {
+		return res, fmt.Errorf("구현 샌드박스 시작 실패: %w", err)
+	}
+	return r.runImplementer(r.ctx, piece, s, report, checkpoint, w)
 }
 
-func (r *run) runImplementer(ctx context.Context, piece string, s session.Session, report *pieceReport, checkpoint store.Checkpoint, dir, cache, state string, deny []string) (session.Result, error) {
-	var w Worker
-	s.Tools.OpenExecutor = func() (session.Executor, error) {
-		var err error
-		w, err = r.workerWithDeny(ctx, dir, cache, state, false, deny)
-		return w, err
-	}
-	res, err := r.session(ctx, piece, s, report, checkpoint)
-	if w != nil {
-		err = errors.Join(err, w.Close())
-	}
-	return res, err
+func (r *run) runImplementer(ctx context.Context, piece string, s session.Session, report *pieceReport, checkpoint store.Checkpoint, w Worker) (res session.Result, err error) {
+	defer func() { err = errors.Join(err, w.Close()) }()
+	s.Tools.OpenExecutor = func() (session.Executor, error) { return w, nil }
+	return r.session(ctx, piece, s, report, checkpoint)
 }

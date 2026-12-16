@@ -67,31 +67,16 @@ func TestGateContinuesFinalReview(t *testing.T) {
 func TestGateReviewStartupFailure(t *testing.T) {
 	t.Parallel()
 	f := newTask(t)
-	exe := filepath.Join(f.root, filepath.Base(workerPath))
-	data, err := os.ReadFile(workerPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := testdir.WriteProgram(exe, data); err != nil {
-		t.Fatal(err)
-	}
-	f.opts.WorkerExe = exe
+	removeWorker, restoreWorker := f.privateWorker()
 	proposal := call("propose_done", "reason", "document ready")
 	f.coord = testdir.Steps(testdir.Fixed(gatePropose(false, proposal)),
 		testdir.Check(respond(call("propose_done", "reason", "retry review")), func(q codex.Request) {
 			got := testdir.ToolOutput(q, proposal.CallID)
-			if !strings.Contains(got, "최종 검토 샌드박스 시작 실패") || !strings.Contains(got, filepath.Base(exe)) {
+			if !strings.Contains(got, "최종 검토 샌드박스 시작 실패") || !strings.Contains(got, filepath.Base(f.opts.WorkerExe)) {
 				t.Errorf("missing review startup error: %s", got)
 			}
-			if err := testdir.WriteProgram(exe, data); err != nil {
-				t.Error(err)
-			}
+			restoreWorker()
 		}))
-	removeWorker := func(codex.Request) {
-		if err := os.Remove(exe); err != nil {
-			t.Error(err)
-		}
-	}
 	read, pass := call("read", "path", "document.txt"), call("report", "findings", []session.Finding{})
 	f.review = testdir.Steps(
 		testdir.Check(respond(read, pass), removeWorker),
@@ -99,7 +84,7 @@ func TestGateReviewStartupFailure(t *testing.T) {
 			removeWorker(q)
 			for _, id := range []string{read.CallID, pass.CallID} {
 				got := testdir.ToolOutput(q, id)
-				if !strings.Contains(got, "샌드박스 시작 실패") || !strings.Contains(got, filepath.Base(exe)) || strings.Contains(got, "다시 시작되어") {
+				if !strings.Contains(got, "샌드박스 시작 실패") || !strings.Contains(got, filepath.Base(f.opts.WorkerExe)) || strings.Contains(got, "다시 시작되어") {
 					t.Errorf("review after startup failure: %s", got)
 				}
 			}

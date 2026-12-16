@@ -5,13 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/almightie0214/igor-theora/core/fileio"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -83,7 +83,13 @@ func (r *run) conflictSessions(ctx context.Context, dir, cache string, paths, de
 				return fmt.Errorf("다음 순위 구현자 없음: %w", last)
 			}
 		}
-		res, err := r.conflictSession(ctx, dir, cache, p, paths, deny)
+		w, err := r.workerWithDeny(ctx, dir, cache, filepath.Join(cache, "state"), false, deny)
+		if err != nil {
+			return fmt.Errorf("충돌 해결 샌드박스 시작 실패: %w", err)
+		}
+		s := session.Session{Role: "implementer", Provider: p, Contract: implementerContract, AgentsMD: r.agents, ClaudeMD: r.claude,
+			Brief: "사람의 작업과 착륙한 변경을 모두 살려 충돌 표시를 없애라. 충돌 파일: " + strings.Join(paths, ", ")}
+		res, err := r.runImplementer(ctx, "", s, nil, store.Checkpoint{}, w)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -104,10 +110,6 @@ func (r *run) conflictSessions(ctx context.Context, dir, cache string, paths, de
 	return fmt.Errorf("실제 폴더 충돌 %s: %w", strings.Join(paths, ", "), last)
 }
 
-func (r *run) conflictSession(ctx context.Context, dir, cache string, p session.Provider, paths, deny []string) (res session.Result, err error) {
-	s := session.Session{Role: "implementer", Provider: p, Contract: implementerContract, AgentsMD: r.agents, ClaudeMD: r.claude, Brief: "사람의 작업과 착륙한 변경을 모두 살려 충돌 표시를 없애라. 충돌 파일: " + strings.Join(paths, ", ")}
-	return r.runImplementer(ctx, "", s, nil, store.Checkpoint{}, dir, cache, filepath.Join(cache, "state"), deny)
-}
 func checkConflictFiles(dir string, paths []string) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {

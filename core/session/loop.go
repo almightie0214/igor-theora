@@ -126,9 +126,8 @@ func Run(ctx context.Context, spec Session) (Result, error) {
 		s.executor, err = s.Tools.OpenExecutor()
 		return err
 	})
-	// The assistant already owns a permission-aware executor for its read hook.
-	// Local MCP servers need a worker before their concurrent handshakes.
-	if s.Role == "assistant" || hasLocalServer(s.Tools.MCP) {
+	// Both roles bring an existing executor, also used by MCP connections.
+	if s.Role == "assistant" || s.Role == "implementer" {
 		if err := s.ensureExecutor(); err != nil {
 			return failed(ctx, err)
 		}

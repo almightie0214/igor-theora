@@ -55,15 +55,6 @@ type mcpServer struct {
 	err      error
 }
 
-func hasLocalServer(servers map[string]config.MCPServer) bool {
-	for _, server := range servers {
-		if server.URL == "" {
-			return true
-		}
-	}
-	return false
-}
-
 func (s *conversation) startMCP(ctx context.Context) (string, func()) {
 	var group sync.WaitGroup
 

@@ -158,20 +158,3 @@ func (s *conversation) execute(ctx context.Context, call codex.Item) (ToolResult
 	}
 	return s.executeBuiltin(ctx, call)
 }
-
-func (s *conversation) executeBuiltin(ctx context.Context, call codex.Item) (ToolResult, *Report, error) {
-	a, err := s.builtinArgs(call)
-	if err != nil {
-		return ToolResult{Text: "error: " + err.Error()}, nil, nil
-	}
-	if call.Name != "report" && call.Name != "recall" {
-		if err := s.ensureExecutor(); err != nil {
-			return ToolResult{Text: "error: " + err.Error()}, nil, err
-		}
-	}
-	output, r := s.builtin(ctx, call, a)
-	if r != nil {
-		return ToolResult{Text: output, End: Reported}, r, nil
-	}
-	return ToolResult{Text: output}, nil, nil
-}

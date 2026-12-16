@@ -115,7 +115,13 @@ func (r *run) inspectPiece(ctx context.Context, p *piece, report *pieceReport, t
 	if tools.CauseFindings == nil {
 		turn += "/" + report.End
 	}
-	tools.OpenExecutor = func() (session.Executor, error) { return r.reviewWorker(p) }
+	tools.OpenExecutor = func() (session.Executor, error) {
+		w, err := r.reviewWorker(p)
+		if err != nil {
+			return nil, fmt.Errorf("조각 검토 샌드박스 시작 실패: %w", err)
+		}
+		return w, nil
+	}
 	s := session.Session{Role: "reviewer", Provider: r.opts.roles.Reviewer, Contract: contract,
 		TaskBrief: r.task.brief(), AgentsMD: r.agents, ClaudeMD: r.claude, Brief: "# Piece " + p.ID + "\n" + p.Description,
 		ReviewTurn:   turn,

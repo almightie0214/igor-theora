@@ -252,3 +252,33 @@ func TestLandingRejectedLocalUpdate(t *testing.T) {
 		t.Fatalf("checkout after failed update: %s, %s", head, status)
 	}
 }
+
+// Losing the executable must not spend an author request or trigger a
+// model switch, either for a piece or when preserving the user's draft.
+func TestImplementerStartupFailure(t *testing.T) {
+	t.Parallel()
+	f := newTask(t)
+	remove, restore := f.privateWorker()
+	testdir.Write(t, filepath.Join(f.task.Repo, "base.txt"), "draft\n")
+	wait := call("wait")
+	f.coord = testdir.Steps(
+		testdir.Check(respond(call("spawn", "description", "edit the document"), wait), remove),
+		testdir.Check(gatePropose(false, call("propose_done", "reason", "ready")), func(q codex.Request) {
+			got := testdir.ToolOutput(q, wait.CallID)
+			if !strings.Contains(got, "구현 샌드박스 시작 실패") || !strings.Contains(got, filepath.Base(f.opts.WorkerExe)) {
+				t.Errorf("missing piece startup error: %s", got)
+			}
+			restore()
+		}))
+	f.impl = turns(respond(write("base.txt", "published\n"), done()))
+	authors := gateRecord(&f.impl)
+	f.review = testdir.Check(testdir.NoFindings(), remove)
+	err := f.run()
+	if err == nil || !strings.Contains(err.Error(), "충돌 해결 샌드박스 시작 실패") ||
+		!strings.Contains(err.Error(), filepath.Base(f.opts.WorkerExe)) || strings.Contains(err.Error(), "다음 순위") {
+		t.Fatalf("conflict startup failure: %v", err)
+	}
+	if got := len(authors()); got != 1 || f.file("base.txt") != "draft\n" {
+		t.Fatalf("expected one author request and an untouched draft, got %d requests", got)
+	}
+}
