@@ -70,12 +70,11 @@ function Assert-Installed($Profile, $ExpectedGit = (Get-Command git.exe).Source)
     $actual = & $tools.srt --version
     if ($LASTEXITCODE -or $actual -ne $version) { throw "Unexpected sandbox version $actual" }
     $state = Get-SandboxStatus
-    $i = Get-Content $record -Raw | ConvertFrom-Json
+    $owner = (Get-ItemProperty $machine).TheoraDesktopSid
     if (!$state.user.cred_present -or !$state.wfp.allow_loopback -or
         $state.user.setup_version -ne $state.user.marker_version -or
-        $state.user.marker_user_sid -ne $i.machine_sid -or !$i.machine_sid -or
-        ($state.user.profile_grant.state -eq 'present') -ne $Profile -or
-        [bool]$i.profile_sid -ne $Profile) { throw "Registration mismatch: $($state.user.marker_version)" }
+        $state.user.marker_user_sid -ne $owner -or !$owner -or
+        ($state.user.profile_grant.state -eq 'present') -ne $Profile) { throw "Registration mismatch: $($state.user.marker_version)" }
 }
 
 Invoke-Wizard $setup '' install
@@ -103,14 +102,23 @@ while (!(Get-NetTCPConnection -State Listen -LocalAddress 127.0.0.1 -OwningProce
     if ($live.HasExited -or $idle.Elapsed.TotalSeconds -gt 60) { throw 'No desktop server before reinstall' }
     Start-Sleep -Milliseconds 200
 }
-$port = (Get-NetTCPConnection -State Listen -LocalAddress 127.0.0.1 -OwningProcess $live.Id).LocalPort
-& "$PSScriptRoot\panel.ps1" -AppRoot $root -Port $port -Project "$env:RUNNER_TEMP\panel"
 Invoke-Wizard $setup '' reinstall
 if (!$live.HasExited) { throw 'Reinstall did not stop the running app' }
 Assert-Installed $true
 if ((Get-FileHash "$root\config\console-token").Hash -ne $token) { throw 'Reinstall replaced settings' }
-Invoke-Wizard (Get-Item "$root\setup\unins*.exe").FullName '' keep
+$peer = New-Item -Type Directory "$env:ProgramFiles\Theora-S-1-5-21-11025-11026-11027-11028"
+$sharedSid = (Get-SandboxStatus).user.marker_user_sid
+try {
+    Invoke-Wizard (Get-Item "$root\setup\unins*.exe").FullName '' keep
+    $state = Get-SandboxStatus
+    if ($state.user.marker_user_sid -ne $sharedSid -or $state.user.profile_grant.state -ne 'none') {
+        throw 'Shared registration or grant removal mismatch'
+    }
+} finally { Remove-Item -LiteralPath $peer.FullName }
 Assert-Path $admin $false
+Invoke-Wizard $setup '/PROFILE=0' restore
+Invoke-Wizard (Get-Item "$root\setup\unins*.exe").FullName '/KEEPREGISTRATION=1' decline
+if ((Get-SandboxStatus).user.marker_user_sid -ne $sharedSid) { throw 'Opt-out removed registration' }
 foreach ($path in $secret,$database,"$secrets\webview2\$id","$root\config\console-token") { Assert-Path $path }
 foreach ($path in "$root\bin","$root\npm","$root\setup","$root\config\tools.json",$shortcut,$registration,$class,
     "HKCU:\Software\$id\NotificationCategories","$windows\Notifications\Settings\$id","$windows\PushNotifications\Backup\$id") {
@@ -134,7 +142,6 @@ function Assert-Unregistered {
     if ($state.user.cred_present -or $state.user.user.exists -or $state.user.user.group_exists -or
         $state.wfp.allow_loopback -or $state.user.profile_grant.state -ne 'none') { throw 'Sandbox remnants' }
 }
-Assert-Unregistered
 $originalPath = $env:Path
 $originalProxy = $env:HTTPS_PROXY
 $old = New-Item -Type Directory "$env:RUNNER_TEMP\unsupported"
@@ -150,6 +157,12 @@ try {
     if ($tools.git_error -notmatch 'MinGit-' -or !(Get-SandboxStatus).user.cred_present) { throw 'Failed to isolate Git error' }
     $env:HTTPS_PROXY = $originalProxy
     Invoke-Wizard $setup '/PROFILE=0' restricted
+    Assert-Installed $false "$root\git\cmd\git.exe"
+    # Re-create the account through the same protected command the app uses.
+    & "$admin\srt-win.exe" uninstall
+    if ($LASTEXITCODE) { throw 'Cannot prepare a missing account' }
+    & "$admin\theora-admin.exe" admin register
+    if ($LASTEXITCODE -or (Get-SandboxStatus).user.marker_user_sid -eq $sharedSid) { throw 'Account was not re-created' }
     Assert-Installed $false "$root\git\cmd\git.exe"
     # Keep the host fixture's npm command outside the ungranted real profile.
     Copy-Item -LiteralPath "$root\npm" -Destination ".theora\ci-npm" -Recurse
@@ -184,10 +197,18 @@ if ($LASTEXITCODE) { throw 'Cannot prepare existing registration' }
 try {
     $sid = (Get-SandboxStatus).user.marker_user_sid
     Invoke-Wizard $setup '/PROFILE=0' existing
-    $i = Get-Content $record -Raw | ConvertFrom-Json
-    if (!$sid -or $i.machine_sid -or $i.profile_sid) { throw 'Claimed existing registration' }
+    if (!$sid -or (Get-ItemProperty $machine).TheoraDesktopSid) { throw 'Claimed existing registration' }
+    # Grant after setup: uninstall still owns the current user's cleanup.
+    $project = New-Item -Type Directory "$PWD\.theora\keep-project"
+    @{read=@();write=@($project.FullName)} | ConvertTo-Json -Compress |
+        & $external acl grant --persistent --holder-pid $PID --sandbox-user-sid $sid
+    if ($LASTEXITCODE) { throw 'Cannot prepare persistent access' }
+    & $external acl revoke --holder-pid $PID --sandbox-user-sid $sid
+    if ($LASTEXITCODE -or !(Get-SandboxStatus).user.persistent_grants.roots.Count) { throw 'Missing retained grant' }
     Invoke-Wizard (Get-Item "$root\setup\unins*.exe").FullName '/DELETEDATA=1' preserve
-    if ((Get-SandboxStatus).user.marker_user_sid -ne $sid) { throw 'Existing registration removed' }
+    $state = Get-SandboxStatus
+    if ($state.user.marker_user_sid -ne $sid -or $state.user.persistent_grants.roots.Count) { throw 'External registration or retained grant mismatch' }
+    Remove-Item -LiteralPath $project.FullName
 } finally {
     & $external uninstall
     if ($LASTEXITCODE) { throw 'Fixture removal failed' }

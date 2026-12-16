@@ -14,9 +14,8 @@ import (
 )
 
 type DesktopEvent struct {
-	Sequence   uint64 `json:",omitempty"`
-	Line       *DesktopLine
-	Executable string
+	Sequence uint64 `json:",omitempty"`
+	Line     *DesktopLine
 	store.PushNotice
 }
 
@@ -109,7 +108,6 @@ func (o *consoleOutput) stream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.Header().Set("Cache-Control", "no-store")
 	ch := make(chan DesktopEvent, 64)
-	ch <- DesktopEvent{Executable: grantProgram()}
 	o.mu.Lock()
 	for _, line := range o.lines {
 		if line.Sequence > after {

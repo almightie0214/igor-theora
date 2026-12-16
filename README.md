@@ -27,13 +27,13 @@ Windows와 Linux에서 도는 LLM 코딩 에이전트 하네스다. 지금 코�
 | [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) | 앱 창을 표시하는 런타임이다. 없으면 Microsoft 설치 도우미로 최신 판을 설치한다. |
 | [Theora용 샌드박스](core/sandbox/srt-version.txt) | 지원 판이 이미 있으면 사용한다. 없거나 판이 다르면 선택한 Node.js의 npm으로 동봉한 파일을 전용 폴더에 설치한다. |
 
-[내려받기 코드](installer/windows/machine_windows.go)에서 Node.js와 Git은 고정한 SHA-256 확인값, WebView2 설치 도우미는 Windows의 서명 검증 결과와 Microsoft Corporation 서명자를 확인한다. WebView2를 설치할 수 없으면 설치를 멈춘다. 나머지 도구를 받지 못해도 앱을 설치한다. 해당 기능의 오류와 받을 곳을 확인하고 인터넷 연결 등을 복구한 뒤 설치 파일을 다시 실행한다. 설치 파일에 포함한 코드의 [사용 조건과 고지](installer/windows/NOTICE.txt)는 설치 폴더의 `licenses`에도 있다.
+[내려받기 코드](installer/windows/download_windows.go)는 HTTPS 프록시 환경 변수가 있으면 이를 우선하고, 없으면 Windows의 시스템·사용자 프록시 설정을 따른다. 관리자 단계에서 Node.js와 Git을 받을 때는 받은 양을 표시한다. 두 프로그램은 SHA-256 확인값을 검사한다. [WebView2 검사](installer/windows/verify-webview.ps1)는 Windows 서명, 서명자, Microsoft 루트 인증서와 설치 대상 제품을 모두 확인한다. WebView2를 설치할 수 없으면 설치를 멈춘다. 나머지 도구를 받지 못해도 앱을 설치한다. 해당 기능의 오류와 받을 곳을 확인하고 인터넷 연결 등을 복구한 뒤 설치 파일을 다시 실행한다. 설치 파일에 포함한 코드의 [사용 조건과 고지](installer/windows/NOTICE.txt)는 설치 폴더의 `licenses`에도 있다.
 
 ### 설치 때 고르는 권한
 
 마법사가 이 PC에서 할 일과 관리자 승인이 필요한 이유를 먼저 보인다. Windows PowerShell이 설치기에 포함된 명령으로 검증한 보조 프로그램을 `%ProgramFiles%\Theora-<사용자 식별자>`에 둔다. 이 위치에는 관리자와 시스템만 쓸 수 있다. PC 전체용 Node.js와 Git이 필요하면 공식 설치 프로그램을 사용한다. 샌드박스 전용 계정과 그룹, 암호화한 비밀번호, 이 계정에만 적용되는 네트워크 필터도 필요할 때 준비한다. 샌드박스에서 인터넷은 Theora를 거치고 이 PC의 로컬 서버에는 직접 연결할 수 있다.
 
-승인을 취소해도 앱은 설치된다. 관리자 사본이 없다면 설치 파일을 다시 실행해 승인한다. 그 뒤에는 **설정 → 일반 → Windows 샌드박스**에서 다시 등록할 수 있다. 설치 때는 Windows PowerShell, 다시 등록하거나 제거할 때는 보호된 `srt-win.exe`, 폴더 권한 변경 때는 같은 위치의 `theora-admin.exe`가 승인을 요청한다. 마법사나 앱이 안내한 이름과 경로가 다르면 취소한다.
+승인을 취소해도 앱은 설치된다. 관리자 사본이 없거나 앱의 샌드박스 실행 파일과 판이 다르면 설치 파일을 다시 실행해 승인한다. 그 뒤에는 **설정 → 일반 → Windows 샌드박스**에서 다시 등록할 수 있다. 설치 때는 Windows PowerShell, 다시 등록하거나 폴더 권한을 바꿀 때는 보호된 `theora-admin.exe`, PC 전체 등록을 제거할 때는 같은 위치의 `srt-win.exe`가 승인을 요청한다. 마법사나 앱이 안내한 이름과 경로가 다르면 취소한다.
 
 **프로필 읽기 허용**은 처음에 선택돼 있다. 관리자 단계가 끝난 뒤 현재 사용자의 개발 도구와 일부 설정을 읽고 실행하도록 허용한다. 쓰기와 자격 증명 저장소는 제외한다. 다른 사용자의 샌드박스에서도 패키지 저장소 토큰이 든 설정 파일 등을 읽을 수 있으므로 **공유 PC에서는 끈다**. 처음 허용하거나 거둘 때 몇 분 걸릴 수 있다. 끄면 일부 명령이 실패할 수 있으며 나중에 일반 설정에서 허용할 수 있다. [포크의 허용 범위와 예외](https://github.com/almightie0214/sandbox-runtime/blob/v0.0.83-theora.8/README.md#reading-your-user-profile)를 참고한다.
 
@@ -41,13 +41,15 @@ Windows와 Linux에서 도는 LLM 코딩 에이전트 하네스다. 지금 코�
 
 Windows 설정의 **앱 → 설치된 앱 → Theora → 제거**를 쓴다. 기본은 자료 보존이다. 자료 삭제를 고르면 **설치 폴더 전체**와 다른 Theora 홈도 공유하는 `%USERPROFILE%\.theora\secrets` 전체가 지워진다. 계정 인증과 WebView2의 로그인 자료도 포함한다. 설치 폴더에 직접 넣은 파일은 먼저 옮긴다.
 
-설치기가 새로 만든 샌드박스 등록은 설명과 승인 뒤 푼다. 이때 현재 사용자가 나중에 직접 준 프로필 읽기와 유지 중인 쓰기 권한도 함께 거둔다. 다른 사용자도 이 PC에서 샌드박스를 다시 등록해야 한다. 기존 등록을 썼다면 설치기가 새로 허용한 프로필 읽기만 거둔다. PC 전체용 Node.js·Git과 공유 WebView2는 유지한다. 일부 정리가 실패하면 원인을 해결한 뒤 같은 제거 프로그램으로 다시 시도한다.
+**PC 전체 샌드박스 등록과 앱은 따로 제거한다.** 다른 Windows 사용자의 Theora 관리자 폴더가 있거나 더 새 판이 등록돼 있으면 등록을 남긴다. 데스크톱 앱이 만든 등록임을 확인할 수 없을 때도 남긴다. 그 외에는 등록도 지울지 묻는다. 아니요를 선택하거나 관리자 승인을 취소해도 앱은 제거한다. 나중에 다른 사용자가 쓰지 않는지 확인한 뒤 해당 판의 [Theora용 샌드박스 도구](#샌드박스-설치)에서 `theora-srt windows-uninstall`을 실행하면 관리자 승인을 받아 등록을 지울 수 있다.
+
+**어느 쪽이든 현재 Windows 계정에 허용한 프로필 읽기와 유지 중인 쓰기 권한은 모두 거둔다.** 같은 계정의 개발용 콘솔에도 적용되므로 먼저 그 계정의 다른 Theora 세션을 닫는다. 다음 사용 때 프로젝트 쓰기는 다시 요청하며 프로필 읽기가 필요하면 다시 허용한다. 다른 Windows 계정의 개별 권한, PC 전체용 Node.js·Git과 공유 WebView2는 유지한다. 사용자 권한 회수나 파일 정리가 실패하면 원인을 해결한 뒤 제거를 다시 실행한다.
 
 ### 설치 파일 빌드와 배포
 
 Windows에서 아래 웹 빌드까지 마친 뒤 저장소 맨 위에서 `./installer/windows/build.ps1 -Version 0.1.0`을 실행한다. [빌드 스크립트](installer/windows/build.ps1)가 필요한 파일을 내려받아 SHA-256으로 검증하고 [설치 스크립트](installer/windows/theora.iss)를 컴파일한다. 출력은 `.theora\setup\Theora-0.1.0-x64.exe`다. srt 판을 바꿀 때는 배포 파일 확인값과 [실행 모듈 목록](installer/windows/srt-lock.json)을 함께 갱신한다.
 
-[설치·배포 자동 검사](.github/workflows/installer.yml)는 `vX.Y.Z` 태그에서 실행한다. 각 자리는 앞에 0을 붙이지 않은 0~65535의 정수다. 예를 들어 `v0.1.0`은 앱 판 0.1.0과 Windows 파일 판 0.1.0.0을 만든다. 새 Windows 실행기에서 [설치 동작 시험](installer/windows/test.ps1)을 통과한 설치 파일만 같은 태그의 GitHub Release에 올린다. 변경 요청마다 그리고 수동 실행 때도 같은 빌드와 시험을 하되 공개하지 않는다. 이 시험은 실제로 PC 설정과 계정 자료를 변경하므로 개인 PC에서는 실행하지 않는다.
+[설치·배포 자동 검사](.github/workflows/installer.yml)는 `vX.Y.Z` 태그에서 실행한다. 각 자리는 앞에 0을 붙이지 않은 0~65535의 정수다. 예를 들어 `v0.1.0`은 앱 판 0.1.0과 Windows 파일 판 0.1.0.0을 만든다. 새 Windows 실행기에서 [설치 동작 시험](installer/windows/test.ps1)을 통과한 설치 파일만 같은 태그의 GitHub Release에 올린다. 변경 요청과 수동 실행에서도 같은 빌드와 시험을 하되 공개하지 않는다. 변경 파일이 문서 폴더, 최상위 마크다운 문서, Linux 전용 Go 코드나 시험뿐인 변경 요청은 건너뛴다. 같은 변경 요청의 이전 실행은 취소한다. 이 시험은 실제로 PC 설정과 계정 자료를 변경하므로 개인 PC에서는 실행하지 않는다.
 
 ## 빌드와 검사
 

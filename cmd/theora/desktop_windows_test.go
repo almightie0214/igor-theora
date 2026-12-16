@@ -63,7 +63,7 @@ func privateGit(t *testing.T, home string) string {
 	}
 	prefix := filepath.Dir(filepath.Dir(filepath.Clean(strings.TrimSpace(string(out)))))
 	src, arch := filepath.Dir(prefix), filepath.Base(prefix)
-	dest := filepath.Join(home, "git")
+	dest := filepath.Join(home, "PortableGit")
 	if err := fileio.EnsurePrivateDirectory(dest); err != nil {
 		t.Fatal(err)
 	}

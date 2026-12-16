@@ -4,7 +4,16 @@ on:
   push:
     tags: ['v*']
   pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
+      - '**/*_linux.go'
+      - '**/*_linux_test.go'
   workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref_type != 'tag' }}
 
 permissions:
   contents: read

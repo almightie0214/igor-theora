@@ -13,8 +13,13 @@ $acl = [Security.AccessControl.DirectorySecurity]::new()
 $acl.SetSecurityDescriptorSddlForm("O:BAD:P(A;OICI;RC;;;OW)(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1300a9;;;$user)")
 $folder = [IO.Directory]::CreateDirectory($dest, $acl)
 if ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw $dest }
-$sections = [Security.AccessControl.AccessControlSections]'Owner,Access'
-if ($folder.GetAccessControl().GetSecurityDescriptorSddlForm($sections) -ne $acl.GetSecurityDescriptorSddlForm($sections)) {
+# NTFS may add the auto-inherited control flag without changing any ACE.
+$actual = $folder.GetAccessControl()
+$type = [Security.Principal.SecurityIdentifier]
+$fields = 'IdentityReference','FileSystemRights','AccessControlType','InheritanceFlags','PropagationFlags','IsInherited'
+if (!$actual.AreAccessRulesProtected -or
+    !$actual.GetOwner($type).Equals($acl.GetOwner($type)) -or
+    (Compare-Object @($acl.GetAccessRules($true,$true,$type)) @($actual.GetAccessRules($true,$true,$type)) -Property $fields)) {
     throw "Unexpected permissions: $dest"
 }
 
@@ -30,7 +35,7 @@ function Publish-Verified([string]$Name,[string]$To,[string]$Expected) {
 Publish-Verified 'srt-win.exe' 'srt-win.exe' '@SRT@'
 Publish-Verified 'theora-setup.exe' 'theora-admin.exe' '@ADMIN@'
 [IO.File]::Delete([IO.Path]::Combine($dest,'failure.txt'))
-if (!$Actions.Trim()) { exit 0 }
+if ([string]::IsNullOrWhiteSpace($Actions)) { exit 0 }
 $exe = [IO.Path]::Combine($dest,'theora-admin.exe')
 $process = [Diagnostics.Process]::Start($exe, "admin $Actions")
 $process.WaitForExit()

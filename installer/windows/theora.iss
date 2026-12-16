@@ -14,7 +14,6 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17763
 CloseApplications=no
 RestartApplications=no
-ChangesEnvironment=yes
 UninstallDisplayIcon={app}\bin\theora-app.exe
 UninstallFilesDir={app}\setup
 OutputDir={#Payload}
@@ -93,16 +92,49 @@ begin
   Problems := Problems + NL + S;
 end;
 
+function SetTimer(Wnd, Id: Cardinal; Interval: Cardinal; Callback: Cardinal): Cardinal;
+  external 'SetTimer@user32.dll stdcall';
+function KillTimer(Wnd, Id: Cardinal): Boolean;
+  external 'KillTimer@user32.dll stdcall';
+
+procedure DownloadProgress(Wnd: Cardinal; Msg: Cardinal; Id: Cardinal; Tick: Cardinal);
+var
+  Data: AnsiString;
+  Name, Line: String;
+  I, Count: Integer;
+begin
+  if not LoadStringFromFile(ProtectedDir + '\download.txt', Data) then exit;
+  Line := String(Data);
+  I := Pos(' ', Line);
+  if I = 0 then exit;
+  Name := Copy(Line, 1, I-1);
+  Count := StrToIntDef(Copy(Line, I+1, Length(Line)), -2);
+  if Count >= 0 then
+    Line := Name + ' 내려받는 중 · ' + IntToStr(Count div 1024) + ' KiB 받음'
+  else if Count = -1 then Line := Name + ' 검증 완료 · 설치 중'
+  else exit;
+  WizardForm.StatusLabel.Caption := Line;
+  WizardForm.StatusLabel.Update;
+end;
+
 function Elevated: Boolean;
 var
   Code: Integer;
   Source, Params: String;
+  Timer: Cardinal;
 begin
   Source := ExpandConstant('{tmp}');
   StringChangeEx(Source, '''', '''''', True);
   Params := '-NoProfile -NonInteractive -Command "& ([scriptblock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(''{#Bootstrap}'')))) ''' +
     Source + ''' ''' + Sid + ''' ''' + AdminArgs + '''"';
-  Result := ShellExec('runas', PowerShell, Params, ExpandConstant('{win}'), SW_HIDE, ewWaitUntilTerminated, Code);
+  Timer := 0;
+  if Has('node') or Has('git') then
+    Timer := SetTimer(0, 0, 250, CreateCallback(@DownloadProgress));
+  try
+    Result := ShellExec('runas', PowerShell, Params, ExpandConstant('{win}'), SW_HIDE, ewWaitUntilTerminated, Code);
+  finally
+    if Timer <> 0 then KillTimer(0, Timer);
+  end;
   if not Result then
     Problem(PowerShell + ' · ' + SysErrorMessage(Code))
   else if Code <> 0 then
@@ -253,7 +285,7 @@ end;
 
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 var
-  Args, Details: String;
+  Args, Details, Kept: String;
   DeleteData: Boolean;
 begin
   if Step <> usUninstall then exit;
@@ -262,27 +294,33 @@ begin
   Args := 'remove';
   DeleteData := ExpandConstant('{param:DELETEDATA|0}') = '1';
   if not UninstallSilent then
-    DeleteData := MsgBox('설치 폴더 전체와 모든 Theora 홈이 공유하는 로그인 정보 및 WebView2 자료도 영구 삭제할까요?' + NL +
+    DeleteData := MsgBox('이 계정의 프로필 읽기와 유지 중인 쓰기 허용은 모두 거둡니다. 같은 Windows 계정의 다른 Theora 홈에도 적용됩니다.' + NL + NL + '설치 폴더 전체와 모든 Theora 홈이 공유하는 로그인 정보 및 WebView2 자료도 영구 삭제할까요?' + NL +
       ExpandConstant('{app}') + NL + ExpandConstant('{%USERPROFILE}\.theora\secrets') + NL +
       '아니요를 선택하면 대화와 작업 자료가 남습니다. 공용 Node.js, Git, WebView2는 유지합니다.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
   if DeleteData then Args := Args + ' data';
   try
     Plan := Invoke('remove-plan');
-    if Has('remove') then begin
+    if Has('remove') and (ExpandConstant('{param:KEEPREGISTRATION|0}') <> '1') then begin
       Sid := Invoke('identity');
       Details := '이 PC에 등록한 샌드박스 계정과 그룹, 암호화한 비밀번호 기록과 네트워크 필터를 지웁니다. PC 전체 설정이므로 관리자 승인이 필요하며 다른 사용자도 이 샌드박스를 쓸 수 없게 됩니다.' + NL +
         '등록을 지운 뒤 현재 사용자의 프로필 읽기와 유지 중인 쓰기 권한도 모두 거둡니다. 몇 분 걸릴 수 있습니다.' + NL +
         '서명하지 않은 판은 알 수 없는 게시자로 표시됩니다. 승인 창에서 다음 실행 경로를 확인하세요.' + NL +
         ExpandConstant('{commonpf64}\Theora-') + Sid + '\srt-win.exe';
-      SuppressibleMsgBox(Details, mbInformation, MB_OK, IDOK);
-      Args := Args + ' registration';
+      if SuppressibleMsgBox(Details + NL + NL + 'PC 전체 등록도 지울까요? 아니요를 고르면 등록을 남기고 앱만 제거합니다.', mbConfirmation, MB_YESNO, IDYES) = IDYES then
+        Args := Args + ' registration';
     end;
   except
-    Problem(GetExceptionMessage);
+    Log(GetExceptionMessage);
   end;
   UninstallProgressForm.StatusLabel.Caption := '등록과 사용 권한, 프로그램 파일을 정리하고 있습니다.';
   try
-    Invoke(Args);
+    Kept := Invoke(Args);
+    if Kept <> '' then begin
+      Details := 'PC 전체 샌드박스 등록을 남겼습니다. ' + Kept + NL +
+        '다른 사용자가 쓰지 않는지 확인한 뒤 등록 판에 맞는 Theora용 샌드박스 도구로 theora-srt windows-uninstall을 실행하세요. 관리자 승인이 필요합니다.';
+      Log(Details);
+      SuppressibleMsgBox(Details, mbInformation, MB_OK, IDOK);
+    end;
   except
     Problem(GetExceptionMessage);
   end;

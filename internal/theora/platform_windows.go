@@ -5,7 +5,6 @@ import (
 	"os/exec"
 	"syscall"
 
-	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"golang.org/x/sys/windows"
 )
@@ -18,14 +17,6 @@ func handleElevation() {
 }
 
 const workerName = "theora-worker.exe"
-
-func grantProgram() string {
-	program, err := config.AdminProgram("theora-admin.exe")
-	if err != nil {
-		return err.Error()
-	}
-	return program
-}
 
 func detach(cmd *exec.Cmd) {
 	// The independent run and its CLI tools share a hidden console.

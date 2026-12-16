@@ -20,10 +20,9 @@ func DesktopID(home string) string {
 // Set once at process entry, before starting workers or resolving Git.
 var Tools ToolPaths
 
-// MinGit's cmd launcher reads its sibling bin, libexec, etc and usr trees.
+// Git for Windows launchers read bin, libexec, etc and usr beside cmd.
 func ToolReadDir(dir string) string {
-	if strings.EqualFold(filepath.Join(dir, "git.exe"), Tools.Git) &&
-		strings.EqualFold(filepath.Base(dir), "cmd") && strings.EqualFold(filepath.Base(filepath.Dir(dir)), "git") {
+	if strings.EqualFold(filepath.Join(dir, "git.exe"), Tools.Git) && strings.EqualFold(filepath.Base(dir), "cmd") {
 		return filepath.Dir(dir)
 	}
 	return dir

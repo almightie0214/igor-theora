@@ -3,21 +3,18 @@ package main
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
+	_ "embed"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 	"unsafe"
 
-	"github.com/almightie0214/igor-theora/core/sandbox"
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 var version string
@@ -69,69 +66,15 @@ func download(parent, url, name string, use func(string) error) (err error) {
 	return use(path)
 }
 
-func fetch(url, path string) error {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return err
-	}
-	idle := time.AfterFunc(time.Minute, cancel)
-	defer idle.Stop()
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return errors.New(resp.Status)
-	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	h := sha256.New()
-	out := io.MultiWriter(h, file)
-	buf := make([]byte, 64<<10)
-	for {
-		n, e := resp.Body.Read(buf)
-		if n > 0 {
-			idle.Reset(time.Minute)
-			if _, err = out.Write(buf[:n]); err != nil {
-				break
-			}
-		}
-		if e != nil {
-			if !errors.Is(e, io.EOF) {
-				err = e
-			}
-			break
-		}
-	}
-	if ctx.Err() != nil {
-		err = errors.New("1분 동안 내려받기 진행이 없습니다")
-	}
-	if err = errors.Join(err, file.Close()); err != nil {
-		return err
-	}
-	if url == webSetup {
-		return verifyMicrosoft(path)
-	}
-	if fmt.Sprintf("%x", h.Sum(nil)) != hashes[url] {
-		return fmt.Errorf("%s · SHA-256 불일치", path)
-	}
-	return nil
-}
+//go:embed verify-webview.ps1
+var checkMicrosoft string
 
 func verifyMicrosoft(path string) error {
 	sys, err := windows.GetSystemDirectory()
 	if err != nil {
 		return err
 	}
-	const check = `$ErrorActionPreference='Stop'
- $s=Get-AuthenticodeSignature -LiteralPath $env:THEORA_WEBVIEW
- if ($s.Status -ne 'Valid' -or $s.SignerCertificate.GetNameInfo('SimpleName',$false) -cne 'Microsoft Corporation') { throw "Invalid Microsoft signature: $($s.Status) $($s.SignerCertificate.Subject)" }`
-	cmd := exec.Command(filepath.Join(sys, "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile", "-NonInteractive", "-Command", check)
+	cmd := exec.Command(filepath.Join(sys, "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile", "-NonInteractive", "-Command", checkMicrosoft)
 	cmd.Env = append(os.Environ(), "THEORA_WEBVIEW="+path)
 	if out, e := cmd.CombinedOutput(); e != nil {
 		return fmt.Errorf("%s · %w · %s", path, e, out)
@@ -141,6 +84,14 @@ func verifyMicrosoft(path string) error {
 
 func webview() error {
 	return download(payload, webSetup, "MicrosoftEdgeWebview2Setup.exe", func(path string) error {
+		h, err := windows.CreateFile(windows.StringToUTF16Ptr(path), windows.GENERIC_READ, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING, 0, 0)
+		if err != nil {
+			return err
+		}
+		defer windows.CloseHandle(h)
+		if err = verifyMicrosoft(path); err != nil {
+			return err
+		}
 		return run(filepath.Dir(path), path, "/silent", "/install")
 	})
 }
@@ -182,6 +133,7 @@ func machine(actions []string) error {
 	if err == nil {
 		err = installMachine(sys, dir, actions)
 	}
+	err = errors.Join(err, removeFile(filepath.Join(payload, "download.txt")))
 	err = errors.Join(err, os.RemoveAll(dir))
 	if err != nil {
 		return errors.Join(err, os.WriteFile(filepath.Join(payload, "failure.txt"), []byte(err.Error()), 0600))
@@ -204,6 +156,11 @@ func machineEnvironment(sys, dir string) error {
 			return err
 		}
 		env[key] = path
+	}
+	for _, key := range []string{"HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"} {
+		if value, ok := os.LookupEnv(key); ok {
+			env[key] = value
+		}
 	}
 	os.Clearenv()
 	for k, v := range env {
@@ -231,7 +188,38 @@ func installMachine(sys, dir string, actions []string) error {
 		}))
 	}
 	if slices.Contains(actions, "register") {
-		errs = append(errs, sandbox.RegisterWindows(context.Background(), helper))
+		errs = append(errs, register())
 	}
 	return errors.Join(errs...)
+}
+
+const machineKey = `SOFTWARE\theora-sandbox`
+const desktopAccount = "TheoraDesktopSid"
+
+// Written by both setup and desktop repair. The identity belongs to the
+// machine registration, not to the profile that performed the first install.
+func register() error {
+	before, err := status()
+	if err != nil {
+		return err
+	}
+	if err = before.RegisterWindows(context.Background(), helper); err != nil {
+		return err
+	}
+	after, err := status()
+	if err != nil {
+		return err
+	}
+	if !after.Current() {
+		return errors.New("Windows 샌드박스 등록을 확인하지 못했습니다")
+	}
+	if before.User.User.SID == after.User.SID {
+		return nil
+	}
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, machineKey, registry.SET_VALUE)
+	if err != nil {
+		return err
+	}
+	defer key.Close()
+	return key.SetStringValue(desktopAccount, after.User.SID)
 }

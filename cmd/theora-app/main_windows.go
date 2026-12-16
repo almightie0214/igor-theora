@@ -56,31 +56,32 @@ func dialog(text string, style uint32) int32 {
 }
 
 type desktop struct {
-	connectionError              string
-	app                          *application.App
-	tray                         *application.SystemTray
-	id, home, profile, serverExe string
-	port                         uint16
-	registration                 string
-	loaded                       bool
-	session                      *theora.DesktopSession
-	window                       *application.WebviewWindow
-	settings                     preferences
-	lines                        []theora.DesktopLine
-	notices                      chan<- theora.DesktopEvent
-	redraw                       chan struct{}
-	inbox                        inbox
-	failure                      *application.WebviewWindow
-	retry                        func()
-	children                     map[application.Window]bool
-	target                       string
-	busy                         bool
-	finished                     atomic.Bool
-	closing                      atomic.Bool
-	actions                      chan func()
-	ready                        chan struct{}
-	cycles                       int
-	failed                       error
+	connectionError   string
+	app               *application.App
+	tray              *application.SystemTray
+	id, home, profile string
+	port              uint16
+	registration      string
+	loaded            bool
+	session           *theora.DesktopSession
+	window            *application.WebviewWindow
+	settings          preferences
+	lines             []theora.DesktopLine
+	notices           chan<- theora.DesktopEvent
+	redraw            chan struct{}
+	inbox             inbox
+	failure           *application.WebviewWindow
+	retry             func()
+	children          map[application.Window]bool
+	target            string
+	busy              bool
+	finished          atomic.Bool
+	closing           atomic.Bool
+	quitting          quitStatus
+	actions           chan func()
+	ready             chan struct{}
+	cycles            int
+	failed            error
 }
 
 var measuring bool
@@ -210,9 +211,7 @@ func (d *desktop) exit() {
 	d.app.Quit()
 }
 
-func (d *desktop) quit() { d.shutdown(nil) }
-
-func (d *desktop) shutdown(reply *os.File) {
+func (d *desktop) quit() {
 	if !d.closing.CompareAndSwap(false, true) {
 		return
 	}
@@ -231,9 +230,7 @@ func (d *desktop) shutdown(reply *os.File) {
 			return
 		}
 		last = line
-		if reply != nil {
-			fmt.Fprintln(reply, line)
-		}
+		d.quitting.publish(line)
 		if slow != nil {
 			slow.Stop()
 		}
@@ -247,12 +244,10 @@ func (d *desktop) shutdown(reply *os.File) {
 	}
 	progress("실행 중인 Task 확인 중")
 	err := theora.StopHome(d.home, d.session, progress)
-	if reply != nil {
-		if err != nil {
-			fmt.Fprintln(reply, "!"+err.Error())
-		} else {
-			fmt.Fprintln(reply, ".")
-		}
+	if err != nil {
+		d.quitting.publish("!" + err.Error())
+	} else {
+		d.quitting.publish(".")
 	}
 	if err != nil {
 		if measuring {

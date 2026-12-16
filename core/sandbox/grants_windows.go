@@ -3,6 +3,7 @@ package sandbox
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -163,6 +164,9 @@ func checkSandbox(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if _, err = MatchingAdminHelper(exe); err != nil {
+		return err
+	}
 	status, err := ReadRegistration(ctx, exe)
 	if err != nil {
 		return err
@@ -194,23 +198,71 @@ func ProfileGrantArgs(home string) []string {
 
 // RepairRegistration keeps the profile choice separate from elevation.
 func RepairRegistration(ctx context.Context, home string, profile bool) error {
-	exe, err := config.AdminProgram("srt-win.exe")
+	runtime, err := SRTWindowsHelper()
 	if err != nil {
 		return err
 	}
-	if !profile {
-		return RegisterWindows(ctx, exe)
+	exe, err := MatchingAdminHelper(runtime)
+	if err != nil {
+		return err
 	}
-	return runRegistration(ctx, exe, ProfileGrantArgs(home))
+	if profile {
+		return runRegistration(ctx, exe, ProfileGrantArgs(home))
+	}
+	admin, err := config.AdminProgram("theora-admin.exe")
+	if err != nil {
+		return err
+	}
+	code, err := runElevated(admin, []string{"admin", "register"}, filepath.Dir(admin))
+	if err != nil {
+		return err
+	}
+	if code != 0 {
+		return errors.Join(fmt.Errorf("%s 등록 실패 · 종료 코드 %d", admin, code), AdminFailure())
+	}
+	return nil
+}
+
+// Different fork releases can share the same Windows setup marker.
+func MatchingAdminHelper(runtime string) (string, error) {
+	admin, err := config.AdminProgram("srt-win.exe")
+	if err != nil {
+		return "", err
+	}
+	a, err := os.ReadFile(runtime)
+	if err != nil {
+		return "", err
+	}
+	b, err := os.ReadFile(admin)
+	if err != nil {
+		return "", err
+	}
+	if sha256.Sum256(a) != sha256.Sum256(b) {
+		return "", fmt.Errorf("관리자 사본(%s)과 앱의 샌드박스 실행 파일(%s)의 판이 다릅니다. 설치 프로그램을 다시 실행하고 관리자 단계를 승인하세요.", admin, runtime)
+	}
+	return admin, nil
+}
+
+// Admin commands cannot inherit the invoking process's standard error.
+func AdminFailure() error {
+	dir, err := config.AdminDir()
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(dir, "failure.txt")
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return errors.Join(errors.New(string(data)), os.Remove(path))
 }
 
 // The native public install command does only the machine-wide part.
-func RegisterWindows(ctx context.Context, exe string) error {
-	s, err := ReadRegistration(ctx, exe)
-	if err != nil {
-		return err
-	}
-	if err = s.CheckVersion(); err != nil {
+func (s Registration) RegisterWindows(ctx context.Context, exe string) error {
+	if err := s.CheckVersion(); err != nil {
 		return err
 	}
 	args := []string{"install", "--allow-loopback"}

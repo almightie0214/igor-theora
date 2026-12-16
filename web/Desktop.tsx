@@ -10,7 +10,6 @@ interface Desktop {
   error?: string
   registration: string
   busy: boolean
-  exe: string
 }
 
 declare global {

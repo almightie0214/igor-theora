@@ -2,53 +2,259 @@ package main
 
 import (
 	"bufio"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 	"unsafe"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/internal/theora"
 	"golang.org/x/sys/windows"
 )
 
-func quitPipe(id string) *uint16 { return windows.StringToUTF16Ptr(`\\.\pipe\` + id + ".quit") }
+const waitAccess = windows.SYNCHRONIZE | windows.PROCESS_QUERY_LIMITED_INFORMATION
 
-// Only the desktop owner can request shutdown. The pipe lifetime is the
-// application's, including when the window is closed to the tray.
+// Every caller observes the same shutdown. A stalled or disconnected reader
+// only holds its own pipe instance, never the window thread or the listener.
+type quitStatus struct {
+	sync.Mutex
+	line    string
+	changed chan struct{}
+}
+
+func (q *quitStatus) publish(line string) {
+	q.Lock()
+	defer q.Unlock()
+	q.line = line
+	if q.changed != nil {
+		close(q.changed)
+	}
+	q.changed = make(chan struct{})
+}
+
+func (d *desktop) replyQuit(pipe windows.Handle) {
+	f := os.NewFile(uintptr(pipe), "quit")
+	defer f.Close()
+	q := &d.quitting
+	q.Lock()
+	if !d.closing.Load() {
+		q.line = ""
+	}
+	if q.changed == nil {
+		q.changed = make(chan struct{})
+	}
+	q.Unlock()
+	if !d.closing.Load() {
+		d.post(d.quit)
+	}
+	for {
+		q.Lock()
+		line, changed := q.line, q.changed
+		q.Unlock()
+		if line != "" {
+			if _, err := fmt.Fprintln(f, line); err != nil {
+				return
+			}
+			if line == "." || strings.HasPrefix(line, "!") {
+				windows.FlushFileBuffers(pipe)
+				return
+			}
+		}
+		<-changed
+	}
+}
+
+// A standard token of the same user can wait on an elevated desktop and
+// inspect its exit code, without receiving any control over the process.
+func allowWait(sid *windows.SID) error {
+	proc := windows.CurrentProcess()
+	sd, err := windows.GetSecurityInfo(proc, windows.SE_KERNEL_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return err
+	}
+	old, _, err := sd.DACL()
+	if err != nil {
+		return err
+	}
+	acl, err := windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{{AccessPermissions: waitAccess, AccessMode: windows.GRANT_ACCESS,
+		Trustee: windows.TRUSTEE{TrusteeForm: windows.TRUSTEE_IS_SID, TrusteeType: windows.TRUSTEE_IS_USER, TrusteeValue: windows.TrusteeValueFromSID(sid)}}}, old)
+	if err != nil {
+		return err
+	}
+	return windows.SetSecurityInfo(proc, windows.SE_KERNEL_OBJECT, windows.DACL_SECURITY_INFORMATION, nil, nil, acl, nil)
+}
+
+func pipeName(sid, nonce string) *uint16 {
+	return windows.StringToUTF16Ptr(`\\.\pipe\Theora.quit.` + sid + "." + nonce)
+}
+
 func (d *desktop) serveQuit() error {
-	sd, err := windows.SecurityDescriptorFromString("D:P(A;;GA;;;OW)")
+	token := windows.GetCurrentProcessToken()
+	user, err := token.GetTokenUser()
+	if err != nil {
+		return err
+	}
+	if token.IsElevated() {
+		if err = allowWait(user.User.Sid); err != nil {
+			return err
+		}
+	}
+	sid := user.User.Sid.String()
+	sd, err := windows.SecurityDescriptorFromString("O:" + sid + "D:P(A;;GA;;;" + sid + ")")
 	if err != nil {
 		return err
 	}
 	sa := windows.SecurityAttributes{SecurityDescriptor: sd}
 	sa.Length = uint32(unsafe.Sizeof(sa))
-	pipe, err := windows.CreateNamedPipe(quitPipe(d.id), windows.PIPE_ACCESS_OUTBOUND|windows.FILE_FLAG_FIRST_PIPE_INSTANCE, windows.PIPE_REJECT_REMOTE_CLIENTS, 1, 65536, 0, 0, &sa)
+	nonce := rand.Text()
+	name := pipeName(sid, nonce)
+	listen := func(flags uint32) (windows.Handle, error) {
+		return windows.CreateNamedPipe(name, windows.PIPE_ACCESS_OUTBOUND|flags, windows.PIPE_REJECT_REMOTE_CLIENTS, windows.PIPE_UNLIMITED_INSTANCES, 65536, 0, 0, &sa)
+	}
+	pipe, err := listen(windows.FILE_FLAG_FIRST_PIPE_INSTANCE)
 	if err != nil {
 		return err
 	}
+	if err = publishQuit(d.home, nonce, sa); err != nil {
+		windows.CloseHandle(pipe)
+		return err
+	}
 	go func() {
-		f := os.NewFile(uintptr(pipe), "quit")
-		defer f.Close()
 		for {
-			if err := windows.ConnectNamedPipe(pipe, nil); err != nil && !errors.Is(err, windows.ERROR_PIPE_CONNECTED) {
+			if e := windows.ConnectNamedPipe(pipe, nil); e != nil && !errors.Is(e, windows.ERROR_PIPE_CONNECTED) {
+				windows.CloseHandle(pipe)
+				if errors.Is(e, windows.ERROR_NO_DATA) {
+					pipe, e = listen(0)
+					if e == nil {
+						continue
+					}
+				}
+				d.post(func() { d.report("error", e.Error()) })
 				return
 			}
-			done := make(chan struct{})
-			d.post(func() { defer close(done); d.shutdown(f) })
-			<-done
-			windows.FlushFileBuffers(pipe)
-			if d.finished.Load() {
+			go d.replyQuit(pipe)
+			next, e := listen(0)
+			if e != nil {
+				d.post(func() { d.report("error", e.Error()) })
 				return
 			}
-			if windows.DisconnectNamedPipe(pipe) != nil {
-				return
-			}
+			pipe = next
 		}
 	}()
 	return nil
+}
+
+// Publish only after reserving a fresh pipe. The kernel closes the
+// non-inheritable file and deletes the endpoint even on process failure.
+func publishQuit(home, nonce string, sa windows.SecurityAttributes) error {
+	dir := filepath.Join(home, "data")
+	if err := fileio.EnsurePrivateDirectory(dir); err != nil {
+		return err
+	}
+	path := filepath.Join(dir, "desktop.quit")
+	h, err := windows.CreateFile(windows.StringToUTF16Ptr(path), windows.GENERIC_WRITE|windows.DELETE,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_DELETE, &sa, windows.CREATE_NEW, windows.FILE_FLAG_DELETE_ON_CLOSE, 0)
+	if err != nil {
+		return fmt.Errorf("%s · %w", path, err)
+	}
+	var n uint32
+	return windows.WriteFile(h, []byte(fmt.Sprintf("%d %s", os.Getpid(), nonce)), &n, nil)
+}
+
+func requestQuit(home string, report func(string)) error {
+	name := windows.StringToUTF16Ptr(filepath.Join(home, "data", "desktop.quit"))
+	h, err := windows.CreateFile(name, windows.GENERIC_READ, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, 0, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return theora.StopInstalledHome(home, report)
+	}
+	if err != nil {
+		return err
+	}
+	f := os.NewFile(uintptr(h), "desktop.quit")
+	var pid uint32
+	var nonce string
+	_, err = fmt.Fscan(f, &pid, &nonce)
+	f.Close()
+	if err != nil {
+		return err
+	}
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return err
+	}
+	process, err := windows.OpenProcess(waitAccess, false, pid)
+	if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
+		return theora.StopInstalledHome(home, report)
+	}
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(process)
+	pipe := pipeName(user.User.Sid.String(), nonce)
+	if err = connectQuit(pipe, pid, report); err != nil {
+		return err
+	}
+	report("앱 프로세스 종료 대기")
+	if _, err = windows.WaitForSingleObject(process, windows.INFINITE); err != nil {
+		return err
+	}
+	var code uint32
+	if err = windows.GetExitCodeProcess(process, &code); err != nil {
+		return err
+	}
+	if code != 0 {
+		return fmt.Errorf("앱 종료 코드 %d", code)
+	}
+	return nil
+}
+
+func connectQuit(pipe *uint16, pid uint32, report func(string)) error {
+	for {
+		handle, e := windows.CreateFile(pipe, windows.GENERIC_READ, 0, nil, windows.OPEN_EXISTING, windows.SECURITY_SQOS_PRESENT|windows.SECURITY_ANONYMOUS, 0)
+		if errors.Is(e, windows.ERROR_PIPE_BUSY) {
+			time.Sleep(20 * time.Millisecond)
+			continue
+		}
+		if e == nil {
+			e = readReply(handle, pid, report)
+		}
+		// The app may have finished a tray-initiated shutdown before the
+		// request arrived. Only the process handle determines success.
+		if errors.Is(e, os.ErrNotExist) || errors.Is(e, windows.ERROR_BROKEN_PIPE) || errors.Is(e, windows.ERROR_PIPE_NOT_CONNECTED) || errors.Is(e, windows.ERROR_NO_DATA) {
+			return nil
+		}
+		return e
+	}
+}
+
+func readReply(pipe windows.Handle, expected uint32, report func(string)) error {
+	f := os.NewFile(uintptr(pipe), "quit")
+	defer f.Close()
+	var pid uint32
+	if err := windows.GetNamedPipeServerProcessId(pipe, &pid); err != nil {
+		return err
+	}
+	if expected != pid {
+		return errors.New("종료 응답을 보낸 프로그램이 실행 중인 앱과 다릅니다")
+	}
+	lines := bufio.NewScanner(f)
+	for lines.Scan() {
+		line := lines.Text()
+		if why, ok := strings.CutPrefix(line, "!"); ok {
+			return errors.New(why)
+		}
+		if line == "." {
+			return nil
+		}
+		report(line)
+	}
+	return lines.Err()
 }
 
 func quitInstalled() error {
@@ -58,18 +264,7 @@ func quitInstalled() error {
 	}
 	steps := make(chan string)
 	done := make(chan error, 1)
-	go func() {
-		report := func(s string) { steps <- s }
-		pipe, e := windows.CreateFile(quitPipe(config.DesktopID(home)), windows.GENERIC_READ, 0, nil, windows.OPEN_EXISTING, windows.SECURITY_SQOS_PRESENT|windows.SECURITY_ANONYMOUS, 0)
-		switch {
-		case errors.Is(e, windows.ERROR_FILE_NOT_FOUND):
-			done <- theora.StopInstalledHome(home, report)
-		case e != nil:
-			done <- e
-		default:
-			done <- waitDesktop(pipe, report)
-		}
-	}()
+	go func() { done <- requestQuit(home, func(s string) { steps <- s }) }()
 	last := "앱과 서버의 종료 응답 대기"
 	idle := time.NewTimer(time.Minute)
 	defer idle.Stop()
@@ -88,41 +283,4 @@ func quitInstalled() error {
 			return fmt.Errorf("%s · 1분 동안 진행 단계가 바뀌지 않았습니다. 앱에서 종료 상태를 확인하세요", last)
 		}
 	}
-}
-
-func waitDesktop(pipe windows.Handle, report func(string)) error {
-	f := os.NewFile(uintptr(pipe), "quit")
-	defer f.Close()
-	var pid uint32
-	if err := windows.GetNamedPipeServerProcessId(pipe, &pid); err != nil {
-		return err
-	}
-	process, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
-	if err != nil {
-		return err
-	}
-	defer windows.CloseHandle(process)
-	lines := bufio.NewScanner(f)
-	for lines.Scan() {
-		line := lines.Text()
-		if why, ok := strings.CutPrefix(line, "!"); ok {
-			return errors.New(why)
-		}
-		if line == "." {
-			report("앱 프로세스 종료 대기")
-			if _, err = windows.WaitForSingleObject(process, windows.INFINITE); err != nil {
-				return err
-			}
-			var code uint32
-			if err = windows.GetExitCodeProcess(process, &code); err != nil {
-				return err
-			}
-			if code != 0 {
-				return fmt.Errorf("앱 종료 코드 %d", code)
-			}
-			return nil
-		}
-		report(line)
-	}
-	return errors.Join(errors.New("앱에서 종료 결과를 받지 못했습니다"), lines.Err())
 }

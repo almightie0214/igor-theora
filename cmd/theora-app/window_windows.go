@@ -236,8 +236,8 @@ func (d *desktop) render() {
 		return
 	}
 	auto, err := d.startup(nil)
-	helper, problem := config.AdminProgram("srt-win.exe")
-	state := map[string]any{"connectionError": d.connectionError, "quit": d.settings.QuitOnClose, "startup": auto, "lines": d.lines, "helper": helper, "exe": d.serverExe, "busy": d.busy, "registration": d.registration}
+	helper, problem := config.AdminProgram("theora-admin.exe")
+	state := map[string]any{"connectionError": d.connectionError, "quit": d.settings.QuitOnClose, "startup": auto, "lines": d.lines, "helper": helper, "busy": d.busy, "registration": d.registration}
 	if err != nil {
 		state["error"] = err.Error()
 	}

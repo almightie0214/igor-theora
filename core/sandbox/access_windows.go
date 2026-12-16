@@ -209,24 +209,8 @@ func runGrant(program string, args []string, system, path string) error {
 	}
 	defer windows.CloseHandle(pipe)
 	args = append(args, nonce)
-	// SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI.
-	s := shellExecuteInfo{mask: 0x40 | 0x100 | 0x400, verb: windows.StringToUTF16Ptr("runas"),
-		file: windows.StringToUTF16Ptr(program), parameters: windows.StringToUTF16Ptr(windows.ComposeCommandLine(args)), directory: windows.StringToUTF16Ptr(system)}
-	s.size = uint32(unsafe.Sizeof(s))
-	proc := windows.NewLazySystemDLL("shell32.dll").NewProc("ShellExecuteExW")
-	ok, _, err := proc.Call(uintptr(unsafe.Pointer(&s)))
-	if ok == 0 {
-		if errors.Is(err, windows.ERROR_CANCELLED) {
-			return errors.New("관리자 승인을 취소함")
-		}
-		return fmt.Errorf("권한 변경 실행 실패: %w", err)
-	}
-	defer windows.CloseHandle(s.process)
-	if _, err = windows.WaitForSingleObject(s.process, windows.INFINITE); err != nil {
-		return err
-	}
-	var exit uint32
-	if err = windows.GetExitCodeProcess(s.process, &exit); err != nil {
+	exit, err := runElevated(program, args, system)
+	if err != nil {
 		return err
 	}
 	if exit == 0 {
@@ -244,6 +228,30 @@ func runGrant(program string, args []string, system, path string) error {
 		return fmt.Errorf("%s 권한 변경 결과를 전달하지 못했습니다", path)
 	}
 	return fmt.Errorf("%s 권한 변경 도중 Theora가 종료됨 · 종료 코드 %d", path, exit)
+}
+
+func runElevated(program string, args []string, system string) (uint32, error) {
+	// SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI.
+	s := shellExecuteInfo{mask: 0x40 | 0x100 | 0x400, verb: windows.StringToUTF16Ptr("runas"),
+		file: windows.StringToUTF16Ptr(program), parameters: windows.StringToUTF16Ptr(windows.ComposeCommandLine(args)), directory: windows.StringToUTF16Ptr(system)}
+	s.size = uint32(unsafe.Sizeof(s))
+	proc := windows.NewLazySystemDLL("shell32.dll").NewProc("ShellExecuteExW")
+	ok, _, err := proc.Call(uintptr(unsafe.Pointer(&s)))
+	if ok == 0 {
+		if errors.Is(err, windows.ERROR_CANCELLED) {
+			return 0, errors.New("관리자 승인을 취소함")
+		}
+		return 0, fmt.Errorf("%s 관리자 실행 실패 · %w", program, err)
+	}
+	defer windows.CloseHandle(s.process)
+	if _, err = windows.WaitForSingleObject(s.process, windows.INFINITE); err != nil {
+		return 0, err
+	}
+	var exit uint32
+	if err = windows.GetExitCodeProcess(s.process, &exit); err != nil {
+		return 0, err
+	}
+	return exit, nil
 }
 
 const (

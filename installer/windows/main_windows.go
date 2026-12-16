@@ -22,15 +22,12 @@ import (
 var payload, programs, home, helper, record string
 
 type installation struct {
-	MachineSID string   `json:"machine_sid,omitempty"`
-	ProfileSID string   `json:"profile_sid,omitempty"`
-	Private    []string `json:"private,omitempty"`
+	Private []string `json:"private,omitempty"`
 }
 
 type plan struct {
 	Tools        config.ToolPaths
 	Installation installation
-	Before       sandbox.Registration
 }
 
 func main() {
@@ -181,7 +178,7 @@ func inspect() error {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 	}
-	p := plan{Installation: i, Before: before}
+	p := plan{Installation: i}
 	p.Tools.Node = find("node.exe", filepath.Join(programs, "nodejs", "node.exe"), filepath.Join(filepath.Dir(home), "nodejs", "node.exe"))
 	p.Tools.Git = find("git.exe", gitPaths()...)
 	var flags []string
@@ -221,27 +218,6 @@ func inspect() error {
 	return nil
 }
 
-func machineFailure() error {
-	dir, err := config.AdminDir()
-	if err != nil {
-		return err
-	}
-	path := filepath.Join(dir, "failure.txt")
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	return errors.Join(errors.New(string(data)), removeFile(path))
-}
-
-func (p *plan) newAccount() bool {
-	u := p.Before.User
-	return p.Before.CheckVersion() == nil && u.SID == "" && u.User.SID == "" && !u.User.Group
-}
-
 func apply(grant, attempted bool) error {
 	var p plan
 	if _, err := fileio.ReadJSON(filepath.Join(payload, "plan.json"), &p, true); err != nil {
@@ -249,38 +225,22 @@ func apply(grant, attempted bool) error {
 	}
 	var errs []error
 	if attempted {
-		errs = append(errs, machineFailure())
+		errs = append(errs, sandbox.AdminFailure())
 	}
 	current, err := status()
 	if err == nil {
 		err = current.CheckVersion()
 	}
 	errs = append(errs, err)
-	if err == nil && current.Current() && attempted && p.newAccount() {
-		p.Installation.MachineSID = current.User.SID
-	}
-	errs = append(errs, write(record, p.Installation))
+
 	for _, dir := range config.PrivateDirs(home) {
 		errs = append(errs, fileio.EnsurePrivateDirectory(dir))
 	}
 	errs = append(errs, p.configure())
 	if grant && err == nil && current.Current() && current.User.Profile.State == "none" {
-		errs = append(errs, p.grant(current.User.SID))
+		errs = append(errs, run(payload, helper, sandbox.ProfileGrantArgs(home)...))
 	}
 	return errors.Join(errs...)
-}
-
-func (p *plan) grant(sid string) error {
-	grantErr := run(payload, helper, sandbox.ProfileGrantArgs(home)...)
-	after, err := status()
-	if err != nil {
-		return errors.Join(grantErr, err)
-	}
-	if after.User.Profile.State == "present" {
-		p.Installation.ProfileSID = sid
-		return errors.Join(grantErr, write(record, p.Installation))
-	}
-	return errors.Join(grantErr, fmt.Errorf("%s · 프로필 읽기 허용을 확인할 수 없습니다", helper))
 }
 
 func (p *plan) configure() error {
