@@ -191,22 +191,28 @@ func TestSRTWriteRepositoryUnderPlainFolder(t *testing.T) {
 func waitBoxes(t *testing.T, home string, want int) {
 	t.Helper()
 	dir := filepath.Join(home, "sandbox")
-	waitDirectory(t, dir, func() bool {
+	waitDirectory(t, dir, fmt.Sprintf("%d sandboxes", want), func() int {
 		entries, err := os.ReadDir(dir)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			t.Fatal(err)
 		}
-		return len(entries) == want
-	}, fmt.Sprintf("%d sandboxes", want))
+		count := 0
+		for _, entry := range entries {
+			if entry.IsDir() {
+				count++
+			}
+		}
+		return max(count-want, want-count)
+	})
 }
 
-// Both idle worker removal and archive cleanup can finish without a console
-// event. Subscribe before reading, and recheck after each filesystem change.
-func waitDirectory(t *testing.T, dir string, ready func() bool, what string) {
+// A notification only prompts a read. Renew the idle budget when the
+// distance to the expected result reaches a new low, never for churn.
+func waitDirectory(t *testing.T, dir, what string, remaining func() int, removing ...string) {
 	t.Helper()
-	next, closeWatch, err := watchDirectory(dir)
+	next, closeWatch, err := watchDirectory(dir, removing)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) && ready() {
+		if errors.Is(err, os.ErrNotExist) && remaining() == 0 {
 			return
 		}
 		t.Fatal(err)
@@ -216,12 +222,21 @@ func waitDirectory(t *testing.T, dir string, ready func() bool, what string) {
 			t.Error(err)
 		}
 	}()
-	for !ready() {
-		if err := next(30 * time.Second); err != nil {
-			if !ready() {
-				t.Fatalf("waiting for %s in %s: %v", what, dir, err)
-			}
-			return
+	const idle = 30 * time.Second
+	best := remaining()
+	deadline := time.Now().Add(idle)
+	for best > 0 {
+		left := time.Until(deadline)
+		if left <= 0 {
+			t.Fatalf("no progress for %s waiting for %s in %s", idle, what, dir)
+		}
+		err := next(left)
+		if err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Fatalf("waiting for %s in %s: %v", what, dir, err)
+		}
+		if n := remaining(); n < best {
+			best = n
+			deadline = time.Now().Add(idle)
 		}
 	}
 }

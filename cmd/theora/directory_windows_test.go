@@ -7,8 +7,12 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func watchDirectory(dir string) (func(time.Duration) error, func() error, error) {
-	h, err := windows.FindFirstChangeNotification(dir, true, windows.FILE_NOTIFY_CHANGE_DIR_NAME|windows.FILE_NOTIFY_CHANGE_FILE_NAME)
+func watchDirectory(dir string, removing []string) (func(time.Duration) error, func() error, error) {
+	filter := uint32(windows.FILE_NOTIFY_CHANGE_DIR_NAME)
+	if len(removing) > 0 {
+		filter |= windows.FILE_NOTIFY_CHANGE_FILE_NAME
+	}
+	h, err := windows.FindFirstChangeNotification(dir, len(removing) > 0, filter)
 	if err != nil {
 		return nil, nil, err
 	}

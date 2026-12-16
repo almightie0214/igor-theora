@@ -3,13 +3,12 @@ package main_test
 import (
 	"errors"
 	"os"
-	"path/filepath"
 	"time"
 
 	"golang.org/x/sys/unix"
 )
 
-func watchDirectory(dir string) (func(time.Duration) error, func() error, error) {
+func watchDirectory(dir string, removing []string) (func(time.Duration) error, func() error, error) {
 	fd, err := unix.InotifyInit1(unix.IN_CLOEXEC | unix.IN_NONBLOCK)
 	if err != nil {
 		return nil, nil, err
@@ -19,17 +18,10 @@ func watchDirectory(dir string) (func(time.Duration) error, func() error, error)
 	if err != nil {
 		return nil, nil, errors.Join(err, f.Close())
 	}
-	// Deleting a large run can make progress long before the directory goes away.
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, nil, errors.Join(err, f.Close())
-	}
-	for _, entry := range entries {
-		if entry.IsDir() {
-			_, err = unix.InotifyAddWatch(fd, filepath.Join(dir, entry.Name()), unix.IN_DELETE|unix.IN_MOVED_FROM)
-			if err != nil && !errors.Is(err, os.ErrNotExist) {
-				return nil, nil, errors.Join(err, f.Close())
-			}
+	for _, run := range removing {
+		_, err = unix.InotifyAddWatch(fd, run, unix.IN_DELETE|unix.IN_MOVED_FROM)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, nil, errors.Join(err, f.Close())
 		}
 	}
 	next := func(idle time.Duration) error {
