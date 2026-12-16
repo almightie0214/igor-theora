@@ -94,7 +94,8 @@ func (d *desktop) startup(change *bool) (bool, error) {
 }
 
 func (d *desktop) options(login string) application.WebviewWindowOptions {
-	o := application.WebviewWindowOptions{Name: "console", Title: "Theora", URL: login, Width: 1100, Height: 760}
+	o := application.WebviewWindowOptions{Name: "console", Title: "Theora", URL: login, Width: 1100, Height: 760, MinWidth: 320,
+		Frameless: true, Windows: application.WindowsWindow{WebView2CompositionHosting: true}}
 	p := d.settings
 	if p.Maximised {
 		o.StartState = application.WindowStateMaximised
@@ -171,11 +172,23 @@ func (d *desktop) open() {
 			d.closeWindow(w)
 		})
 	})
+	var maximised bool
+	update := func(*application.WindowEvent) {
+		d.post(func() {
+			if d.window == w && d.loaded && maximised != w.IsMaximised() {
+				maximised = w.IsMaximised()
+				d.render()
+			}
+		})
+	}
+	w.OnWindowEvent(events.Windows.WindowMaximise, update)
+	w.OnWindowEvent(events.Windows.WindowRestore, update)
 	w.OnWindowEvent(events.Windows.WebViewNavigationCompleted, func(*application.WindowEvent) {
 		d.post(func() {
 			if d.window != w {
 				return
 			}
+			maximised = w.IsMaximised()
 			d.loaded = true
 			d.script(links)
 			d.render()
@@ -205,6 +218,11 @@ func (d *desktop) script(code string) {
 	if d.window != nil && d.session != nil {
 		d.window.ExecJSNow(fmt.Sprintf("if (location.origin===%q && window===top) {%s}", d.origin(), code))
 	}
+}
+
+func (d *desktop) showShutdown(line string) {
+	data, _ := json.Marshal(line)
+	d.script(fmt.Sprintf("window.theoraDesktop={...window.theoraDesktop,stopping:%s};dispatchEvent(new Event('theora-desktop'))", data))
 }
 
 func (d *desktop) navigate() {
@@ -237,7 +255,7 @@ func (d *desktop) render() {
 	}
 	auto, err := d.startup(nil)
 	helper, problem := config.AdminProgram("theora-admin.exe")
-	state := map[string]any{"connectionError": d.connectionError, "quit": d.settings.QuitOnClose, "startup": auto, "lines": d.lines, "helper": helper, "busy": d.busy, "registration": d.registration}
+	state := map[string]any{"maximised": d.window.IsMaximised(), "connectionError": d.connectionError, "quit": d.settings.QuitOnClose, "startup": auto, "lines": d.lines, "helper": helper, "busy": d.busy, "registration": d.registration}
 	if err != nil {
 		state["error"] = err.Error()
 	}
@@ -314,6 +332,12 @@ func (d *desktop) openDocument(href string) {
 
 func (d *desktop) command(msg string) {
 	switch msg {
+	case "minimize":
+		d.window.Minimise()
+	case "maximize":
+		d.window.ToggleMaximise()
+	case "close":
+		d.window.Close()
 	case "ready":
 		if measuring {
 			select {

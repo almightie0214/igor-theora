@@ -1,6 +1,8 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 
 interface Desktop {
+  maximised?: boolean
+  stopping?: string
   connectionError: string
   quit: boolean
   startup: boolean
@@ -28,7 +30,7 @@ export function useDesktop() {
   return useSyncExternalStore(subscribe, () => window.theoraDesktop)
 }
 
-function send(message: string) {
+export function send(message: string) {
   window.chrome?.webview?.postMessage(message)
 }
 

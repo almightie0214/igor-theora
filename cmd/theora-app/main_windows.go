@@ -238,13 +238,12 @@ func (d *desktop) quit() {
 			d.tray.SetTooltip("15초 동안 대기 단계 변화 없음 · " + line)
 		})
 		d.tray.SetTooltip("Theora · " + line)
-		if d.window != nil {
-			d.window.SetTitle("Theora · " + line)
-		}
+		d.showShutdown(line)
 	}
 	progress("실행 중인 Task 확인 중")
 	err := theora.StopHome(d.home, d.session, progress)
 	if err != nil {
+		d.showShutdown("")
 		d.publishQuit("!" + err.Error())
 		if measuring {
 			d.failed = errors.Join(d.failed, err)

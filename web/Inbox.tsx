@@ -118,7 +118,7 @@ interface InboxProps {
   navigate: (path: string) => void;
   connectionError: string;
   refresh: () => void;
-  openSidebar: () => void;
+  openSidebar?: () => void;
 }
 
 interface Page {
@@ -223,7 +223,7 @@ function ProjectInbox({ project, version, resetVersion, unread, navigate, connec
 
   return <main className="main inbox-screen">
     <header className="head">
-      <span className="inbox-sidebar-open"><IconButton name="side" label="옆 막대 열기" onClick={openSidebar} /></span>
+      {openSidebar && <span className="inbox-sidebar-open"><IconButton name="side" label="옆 막대 열기" onClick={openSidebar} /></span>}
       <h1>받은편지함</h1>
       <div className="meta">
         {loading && !page.depth && <span role="status">불러오는 중</span>}

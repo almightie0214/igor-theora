@@ -82,7 +82,7 @@ interface PanelProps {
   route: { conversation:string; tab: string; piece: string; session: string | null }
   version: number
   navigate: (path: string) => void
-  close: () => void
+  close?: () => void
   connectionError: string
   refresh: () => void
   archive: () => Promise<void>
@@ -153,7 +153,7 @@ export function Panel({ detail, route, version, navigate, close, connectionError
         catch (e) { setActionError({stage:'보관', text:errorText(e)}) }
         finally { setArchiving(false) }
       }}/>}
-      <IconButton name="close" label="패널 닫기" onClick={close} /></div>
+      {close && <IconButton name="close" label="패널 닫기" onClick={close} />}</div>
     <PanelTabs selected={selected} choose={choose}>
       {(task.round > 0 || elapsed || used) && <div className="meta task-meta">
         {(task.round > 0 || elapsed) && <span>{task.round > 0 && <>회차 {task.round}</>}{task.round > 0 && elapsed && ' · '}{elapsed}</span>}

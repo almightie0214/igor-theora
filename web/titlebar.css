@@ -1,0 +1,41 @@
+.titlebar {
+  position: fixed; inset: 0 0 auto; display:flex; align-items:center;
+  height: 36px; padding-left:8px; background:var(--recess); color:var(--soft);
+  box-shadow: inset 0 -1px var(--line); user-select:none; font-size:14px;
+}
+.titlebar + .frame .ptop .meta { margin-left:auto }
+.titlebar + .frame .ptop .crumb { padding-left:8px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.titlebar + .frame, .titlebar + .login-required, .titlebar + .frame .panel.sheet { top:36px }
+.titlebar button {
+  display:grid; place-items:center; flex:none; padding:0; border:0; color:inherit;
+  background:transparent; box-shadow:none; width:40px; height:100%; border-radius:0;
+}
+.titlebar .ib { width:32px; min-width:32px; height:32px; min-height:32px; border-radius:6px }
+.titlebar button:enabled:hover { background:var(--hover); color:var(--ink) }
+.titlebar button:enabled:active { background:var(--press) }
+.titlebar button:disabled { opacity:.4 }
+.titlebar button:focus-visible { outline:2px solid var(--accent-fg); outline-offset:-2px }
+.titlebar [data-region=minimize] { margin-left:8px }
+.titlebar [data-region=close]:enabled:hover { background:#c42b30; color:white }
+.titlebar [data-region=caption] {
+  height:100%; min-width:0; flex:1; display:flex; align-items:center; justify-content:center;
+  gap:10px; overflow:hidden; white-space:nowrap;
+}
+.titlebar strong { min-width:0; text-overflow:ellipsis; overflow:hidden; font-weight:600; color:var(--ink) }
+.window-status { display:flex; align-items:center; gap:6px; color:var(--soft); font-size:12px }
+@media (min-width:560px) {
+  /* Balance the extra width of the window buttons without taking space from the drag target. */
+  .titlebar [data-region=caption] { padding-left:56px }
+  .titlebar[data-panel] [data-region=caption] { padding-left:88px }
+}
+@media (max-width:439px) {
+  .titlebar .ib { width:28px; min-width:28px; height:28px; min-height:28px }
+  .titlebar button[data-region] { width:32px }
+  .window-status span { position:absolute; clip-path:inset(50%) }
+}
+
+/* Keep even fullscreen dialogs below the window controls. */
+body:has(.titlebar) dialog:modal { top:36px; max-height:calc(100dvh - 36px) }
+@media (max-width:759.98px) {
+  body:has(.titlebar) .set-dlg .ib.set-close { top:44px }
+}
