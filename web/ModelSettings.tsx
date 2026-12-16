@@ -57,8 +57,7 @@ function useRoleSettings(version: number, refresh: () => void) {
   return {result,displayed,save,errors}
 }
 
-function InlineSelect({name, value, options, save}: {name: string; value: string; options?: string[] | null; save: (s: string) => void}) {
-  if (!options?.length) return value ? <span className="model-fixed">{value}</span> : null
+function InlineSelect({name, value, options, save}: {name: string; value: string; options: string[]; save: (s: string) => void}) {
   return <select className="s-quiet" aria-label={name} value={value} onChange={e => save(e.target.value)}>
     {!options.includes(value) && <option value={value}>{value || '고르기'}</option>}
     {options.map(v => <option key={v} value={v}>{v || '기본'}</option>)}

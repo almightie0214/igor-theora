@@ -77,7 +77,6 @@
 .input-error,[role=alert].input-error{color:var(--err)}
 .permit-fields input:not([type=checkbox]){font:inherit;color:var(--soft);border:1px solid var(--line);border-radius:6px;background:var(--raised);min-width:0}
 .cbox select{height:28px;font-size:12px;color:var(--soft);min-width:0}
-/* sits in the select's box so its baseline lines up with the model name */
 .thumbs,.thumbs>span{display:flex;align-items:center;gap:4px}
 .thumbs{flex-wrap:wrap}
 .msg .thumbs{margin-top:4px}
