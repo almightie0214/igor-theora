@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -64,6 +65,7 @@ type replay struct {
 	taskBrief string       // Latest registered specification recorded in this transcript.
 	remaining []codex.Item // Items in the response envelope still awaiting numbered rows.
 	calls     []codex.Item
+	cutReason string // The first interrupted tool in this reply, including a prior recovery.
 	nudge     bool
 	response  codex.Response
 }
@@ -253,6 +255,7 @@ func (r *replay) beginResponse(row transcriptRow) error {
 		return nil
 	}
 	r.response = resp
+	r.cutReason = ""
 	if row.Error != "" {
 		return nil
 	}
@@ -341,6 +344,9 @@ func (r *replay) readOutput(row transcriptRow, item *codex.Item) error {
 	}
 	call := r.calls[i]
 	item.Name = call.Name
+	if row.Cut && r.cutReason == "" {
+		r.cutReason = strings.TrimPrefix(item.Output, "error: ")
+	}
 	if item.Output == "ok" {
 		if _, err := r.recoverReview(call); err != nil {
 			return err
@@ -358,6 +364,11 @@ func (r *replay) readOutput(row transcriptRow, item *codex.Item) error {
 // calls in this transcript were made against different assigned findings.
 func (r *replay) recoverReview(call codex.Item) (bool, error) {
 	if r.replayedReview != nil || r.ReviewTurn == "" || r.lastReviewTurn != r.ReviewTurn || call.Name != "report" {
+		return false, nil
+	}
+	// Calls run in order. A report is safe to replay only if all earlier
+	// calls returned, even if recovery itself stopped between output rows.
+	if r.cutReason != "" || call.CallID != r.calls[0].CallID {
 		return false, nil
 	}
 	args, err := r.builtinArgs(call)
@@ -387,7 +398,9 @@ func (r *replay) finish() {
 	for _, call := range r.calls {
 		out := codex.Item{Kind: "function_call_output", Name: call.Name, CallID: call.CallID,
 			Output: "error: 하네스가 다시 시작되어 이 호출의 결과를 알 수 없다. 필요하면 다시 부른다."}
-		if r.response.Status == "completed" {
+		if r.cutReason != "" {
+			out.Output = "error: 앞선 호출이 중단되어 실행하지 못함 · " + r.cutReason
+		} else if r.response.Status == "completed" {
 			// A complete provider reply can precede its tool-output row on disk.
 			// A pure report has no external effects to repeat.
 			if ok, err := r.recoverReview(call); ok && err == nil {
@@ -396,7 +409,7 @@ func (r *replay) finish() {
 				out.Output = "error: " + err.Error()
 			}
 		}
-		id := r.log.writeEntry(entry[any]{Source: "tool_output", Item: out, Cut: call.Name == "shell"})
+		id := r.log.writeEntry(entry[any]{Source: "tool_output", Item: out, Cut: out.Output != "ok"})
 		r.appendTail(id, out, "")
 		r.record(Event{Item: &out})
 	}

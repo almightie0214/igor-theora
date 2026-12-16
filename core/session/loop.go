@@ -568,7 +568,7 @@ func (s *conversation) finishCall(ctx context.Context, call codex.Item, incomple
 		return nil, Canceled, nil
 	}
 	out := codex.Item{Kind: "function_call_output", Name: call.Name, CallID: call.CallID, Output: result.Text}
-	row := entry[any]{Source: "tool_output", Item: out, Work: s.work, Usage: line, Instruction: result.InstructionFrom}
+	row := entry[any]{Source: "tool_output", Item: out, Work: s.work, Usage: line, Instruction: result.InstructionFrom, Cut: err != nil}
 	if s.toolImage != nil {
 		row.Image = s.toolImage
 		s.images = append(s.images, *s.toolImage)

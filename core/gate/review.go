@@ -64,14 +64,17 @@ func (d Deps) review(ctx context.Context, dir string, in Input, patch []byte, v 
 	var startErr error
 	s.Tools.OpenExecutor = func() (session.Executor, error) {
 		w, cache, startErr = d.startWorker(ctx, dir, true)
-		return w, startErr
+		if startErr != nil {
+			return nil, fmt.Errorf("최종 검토 샌드박스 시작 실패: %w", startErr)
+		}
+		return w, nil
 	}
 	res, err := d.Session(ctx, s)
 	if w != nil {
 		err = errors.Join(err, w.Close(), fileio.RemoveAll(cache))
 	}
-	if startErr != nil && ctx.Err() == nil {
-		return ReviewResult{Reason: fmt.Sprintf("최종 검토 샌드박스 시작 실패: %v", err)}, nil
+	if startErr != nil && err != nil && ctx.Err() == nil {
+		return ReviewResult{Reason: err.Error()}, nil
 	}
 	if err != nil {
 		return ReviewResult{}, err
