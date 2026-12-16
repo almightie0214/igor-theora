@@ -31,7 +31,6 @@ type consoleAPI struct {
 	login                  *accountLogin
 	conversations          *conversation.Engine
 	streams                map[chan string]bool
-	starting               map[string]bool
 	db                     *store.Store
 	addr, home, executable string
 	profile                string
@@ -103,7 +102,8 @@ func console(ctx context.Context, home, profile string, args []string, client *h
 	var wg sync.WaitGroup
 	wg.Go(func() { err = server.Serve(listener); cancel() })
 	if ready == nil {
-		fmt.Fprintf(stderr, "console: http://%s%s\nTailscale serve 주소 뒤에 %s을 붙여 여세요\n로그인 주소는 한 번만 쓸 수 있으며 이 PC의 셸 권한을 줍니다(패널 터미널)\n", actual, api.codes.issue(), api.codes.issue())
+		fmt.Fprint(stderr, "console: ")
+		writeLoginAddresses(stderr, "http://"+actual+api.codes.issue(), api.codes.issue())
 	} else {
 		ready <- actual
 	}
@@ -157,7 +157,7 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 	if client != nil {
 		pushClient.Transport = client.Transport
 	}
-	api := &consoleAPI{output: output, db: db, home: home, executable: executable, profile: profile, addr: addr, changed: make(chan struct{}), streams: map[chan string]bool{}, client: &pushClient, providerClient: client, starting: make(map[string]bool)}
+	api := &consoleAPI{output: output, db: db, home: home, executable: executable, profile: profile, addr: addr, changed: make(chan struct{}), streams: map[chan string]bool{}, client: &pushClient, providerClient: client}
 	ctx, cancel := context.WithCancel(ctx)
 	api.ctx = ctx
 	if err := api.openConversations(ctx); err != nil {
@@ -203,7 +203,11 @@ func listenConsole(path, addr string) (net.Listener, func() error, error) {
 		return nil, nil, err
 	}
 	if !held {
-		return nil, nil, existingConsole(path)
+		addr, err := readAddress(path)
+		if err != nil {
+			return nil, nil, err
+		}
+		return nil, nil, existingServer(addr)
 	}
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -218,20 +222,20 @@ func listenConsole(path, addr string) (net.Listener, func() error, error) {
 	return listener, release, nil
 }
 
-func existingConsole(path string) error {
+func readAddress(path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer f.Close()
 	if _, err = f.Seek(1, io.SeekStart); err != nil {
-		return err
+		return "", err
 	}
 	data, err := io.ReadAll(io.LimitReader(f, 256))
 	if err != nil {
-		return err
+		return "", err
 	}
-	return existingServer(strings.TrimSpace(string(data)))
+	return strings.TrimSpace(string(data)), nil
 }
 
 func publishAddress(f *os.File, addr string) error {

@@ -100,7 +100,7 @@ type desktop struct {
 	finished                           atomic.Bool
 	closing                            atomic.Bool
 	actions                            chan func()
-	ready                              chan string
+	ready                              chan struct{}
 	cycles                             int
 	failed                             error
 }
@@ -124,7 +124,7 @@ func run(args []string) error {
 	}
 	measuring = d.cycles > 0
 	if measuring {
-		d.ready = make(chan string, 8)
+		d.ready = make(chan struct{}, 1)
 	}
 	if err := joinJob(); err != nil {
 		return fmt.Errorf("하위 프로그램을 함께 끝낼 수 없음 · %w", err)
@@ -208,7 +208,7 @@ func (d *desktop) connect() {
 	}
 	d.session = session
 	if err := d.load(); err != nil {
-		d.report(err.Error())
+		d.report("error", err.Error())
 	}
 	go d.listen(session)
 	d.open()

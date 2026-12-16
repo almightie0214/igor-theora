@@ -2,7 +2,6 @@ package theora
 
 import (
 	"net/http"
-	"os/exec"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 )
@@ -36,17 +35,9 @@ func (a *consoleAPI) revealFile(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return okResult(openForUser(revealCommand(path), a.inApp))
-}
-
-// User applications outlive the console, unlike workers and their tools.
-func openForUser(cmd *exec.Cmd, inApp bool) error {
-	if inApp {
-		detachUserProgram(cmd)
+	warning, err := a.openFileManager(path)
+	if warning != nil {
+		a.output.report("탐색기", warning)
 	}
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	go cmd.Wait()
-	return nil
+	return okResult(err)
 }

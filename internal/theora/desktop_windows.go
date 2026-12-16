@@ -7,9 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/netip"
-	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
@@ -19,74 +16,19 @@ import (
 
 // DesktopSession owns either a local server or an authenticated attachment.
 type DesktopSession struct {
-	origin, token, lock string
-	ctx                 context.Context
-	cancel              context.CancelFunc
-	stream              io.ReadCloser
-	done                <-chan struct{}
-	serverErr           error
+	consoleConnection
+	ctx       context.Context
+	cancel    context.CancelFunc
+	stream    io.ReadCloser
+	done      <-chan struct{}
+	serverErr error
 }
 
 func (s *DesktopSession) Closed() bool { return s.ctx.Err() != nil }
 
 func (s *DesktopSession) Origin() string { return s.origin }
 
-func (s *DesktopSession) Login() (string, error) {
-	resp, err := s.request(s.ctx, "POST", "login")
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	var path string
-	if err = json.NewDecoder(resp.Body).Decode(&path); err != nil {
-		return "", err
-	}
-	if !strings.HasPrefix(path, "/login?code=") {
-		return "", errors.New("로그인 주소를 받지 못했습니다")
-	}
-	return s.origin + path, nil
-}
-
-// The event stream can disappear while the server is still running.
-// Never send a secret to a stale address on reconnect.
-func (s *DesktopSession) alive() (bool, error) {
-	release, free, err := fileio.TryLockFile(s.lock)
-	if err != nil {
-		return false, err
-	}
-	if free {
-		return false, release()
-	}
-	addrErr := existingConsole(s.lock)
-	other, ok := errors.AsType[existingServer](addrErr)
-	if !ok {
-		return false, fmt.Errorf("%s 주소를 읽지 못했습니다: %w", s.lock, addrErr)
-	}
-	return "http://"+string(other) == s.origin, nil
-}
-
-func (s *DesktopSession) request(ctx context.Context, method, path string) (*http.Response, error) {
-	alive, err := s.alive()
-	if err != nil {
-		return nil, err
-	}
-	if !alive {
-		return nil, errors.New("콘솔 서버가 종료되었습니다")
-	}
-	req, err := http.NewRequestWithContext(ctx, method, s.origin+"/api/desktop/"+path, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Origin", s.origin)
-	req.Header.Set("Authorization", "Bearer "+s.token)
-	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, err := client.Do(req)
-	if err == nil && resp.StatusCode/100 != 2 {
-		resp.Body.Close()
-		return nil, fmt.Errorf("콘솔 %s: %s", path, resp.Status)
-	}
-	return resp, err
-}
+func (s *DesktopSession) Login() (string, error) { return s.login(s.ctx) }
 
 func Connect(ctx context.Context, home, profile, addr string) (*DesktopSession, error) {
 	if _, err := taskloop.PrepareHome(home); err != nil {
@@ -95,7 +37,7 @@ func Connect(ctx context.Context, home, profile, addr string) (*DesktopSession, 
 	ready := make(chan string, 1)
 	done := make(chan struct{})
 	ctx, cancel := context.WithCancel(ctx)
-	s := &DesktopSession{ctx: ctx, cancel: cancel, lock: filepath.Join(home, "data", "console.lock")}
+	s := &DesktopSession{ctx: ctx, cancel: cancel}
 	go func() {
 		s.serverErr = console(ctx, home, profile, []string{"--addr", addr}, nil, io.Discard, ready)
 		close(done)
@@ -116,22 +58,13 @@ func Connect(ctx context.Context, home, profile, addr string) (*DesktopSession, 
 		}
 		actual = string(other)
 	}
-	endpoint, err := netip.ParseAddrPort(actual)
-	if err != nil || !endpoint.Addr().IsLoopback() {
-		cancel()
-		return nil, errors.New("홈에 기록된 콘솔 주소가 올바르지 않습니다")
-	}
-	s.origin = "http://" + actual
-	data, err := fileio.ReadFile(filepath.Join(home, "config", "console-token"))
-	if err == nil {
-		s.token, err = validateToken(data)
-	}
+	connection, err := consoleCredentials(home, actual)
+	s.consoleConnection = connection
 	if err == nil {
 		var resp *http.Response
 		resp, err = s.request(ctx, "GET", "events")
 		if err == nil {
 			s.stream = resp.Body
-			s.cancel = cancel
 			return s, nil
 		}
 	}

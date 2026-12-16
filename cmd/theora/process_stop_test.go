@@ -2,9 +2,12 @@ package main_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -108,6 +111,29 @@ func checkStop(t *testing.T, detail store.ConsoleDetail, want store.StopRequest)
 
 func TestConsoleRunStartupFailure(t *testing.T) {
 	t.Parallel()
+	t.Run("task locked before registration", func(t *testing.T) {
+		j := consoleNewJob(t)
+		provider := make(chatProvider)
+		c := startConsole(t, j.home, j.profile, testdir.ModelServer(t, provider.chatServe))
+		c.waitCleanup()
+		release := holdTaskLock(t, filepath.Join(j.home, "data", "task-locks", fmt.Sprintf("%x.lock", sha256.Sum256([]byte(j.id)))))
+		defer release()
+		reason := string(c.call("POST", "/api/tasks/"+j.id+"/run", nil, 409))
+		if !strings.Contains(reason, "잠금을 이미 사용 중") || strings.Contains(reason, "exit status") {
+			t.Fatal(reason)
+		}
+		c.call("POST", "/api/tasks/T-9999/run", nil, 404)
+		s := &chatSession{testConsole: c, events: c.events(t.Context(), ""), path: c.createConversation(j.repo, "Try again")}
+		call := testdir.Call("task_run", "id", j.id)
+		receive(t, provider, s.events, "run request").reply <- testdir.Reply(call)
+		c.call("POST", s.chatAskPath("task_run"), map[string]string{"decision": "allow_once"}, 200)
+		next := receive(t, provider, s.events, "start refusal")
+		output := testdir.ToolOutput(next.input, call.CallID)
+		next.reply <- testdir.Text("Locked.")
+		if !strings.Contains(output, "잠금을 이미 사용 중") || strings.Contains(output, "exit status") {
+			t.Fatal(output)
+		}
+	})
 	t.Run("missing definition at run", func(t *testing.T) {
 		t.Parallel()
 		j := consoleNewJob(t)

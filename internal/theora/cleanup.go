@@ -200,7 +200,7 @@ func (a *consoleAPI) supervise(ctx context.Context, p *cleanupProcess, output *c
 }
 
 func watchConsole(home, profile string) error {
-	prepareWatcher()
+	ignoreBrokenPipe()
 	// Join the WAL while the console still has it open, even if we must
 	// queue behind another sweep. On a forced Windows exit the last
 	// shared-memory lock can disappear before the file mapping does.

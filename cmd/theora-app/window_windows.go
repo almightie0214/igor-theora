@@ -50,7 +50,7 @@ func (d *desktop) save(p preferences) {
 		err = fileio.WriteFile(d.configPath(), data, 0600)
 	}
 	if err != nil {
-		d.report("앱 설정 저장 실패 · " + err.Error())
+		d.report("error", "앱 설정 저장 실패 · "+err.Error())
 		return
 	}
 	d.settings = p
@@ -162,14 +162,12 @@ func (d *desktop) open() {
 				w.Close()
 				return
 			}
-			if d.settings.QuitOnClose && !measuring {
+			if d.settings.QuitOnClose {
 				d.quit()
 				return
 			}
-			d.remember(w)
-			d.window = nil
 			allow.Store(true)
-			w.Close()
+			d.closeWindow(w)
 		})
 	})
 	w.OnWindowEvent(events.Windows.WebViewNavigationCompleted, func(*application.WindowEvent) {
@@ -188,6 +186,14 @@ func (d *desktop) open() {
 	})
 	d.app.Window.Add(w)
 	w.Run()
+}
+
+func (d *desktop) closeWindow(w *application.WebviewWindow) {
+	if d.window == w {
+		d.remember(w)
+		d.window = nil
+		w.Close()
+	}
 }
 
 func (d *desktop) origin() string {
@@ -209,8 +215,8 @@ func (d *desktop) navigate() {
 	d.target = ""
 }
 
-func (d *desktop) report(text string) {
-	d.appendLine(theora.DesktopLine{Level: "error", Text: text})
+func (d *desktop) report(level, text string) {
+	d.appendLine(theora.DesktopLine{Level: level, Text: text})
 	d.render()
 }
 
@@ -257,8 +263,11 @@ func (d *desktop) external(href string) {
 	if err != nil || u.Hostname() == "" || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") {
 		return
 	}
-	if err := theora.OpenBrowser(href); err != nil {
-		d.report("기본 브라우저를 열 수 없습니다.")
+	warning, err := theora.OpenBrowser(href)
+	if err != nil {
+		d.report("error", "기본 브라우저 열기 실패 · "+err.Error())
+	} else if warning != nil {
+		d.report("error", "기본 브라우저 · "+warning.Error())
 	}
 }
 
@@ -278,8 +287,6 @@ func (d *desktop) receive(w application.Window, msg string, info *application.Or
 		if href, ok := strings.CutPrefix(msg, "open "); ok {
 			if strings.HasPrefix(href, prefix) {
 				d.openDocument(href)
-			} else if measuring {
-				d.ready <- msg
 			} else {
 				d.external(href)
 			}
@@ -287,8 +294,6 @@ func (d *desktop) receive(w application.Window, msg string, info *application.Or
 		}
 		if w == d.window {
 			d.command(msg)
-		} else if measuring && msg == "linked" {
-			d.ready <- msg
 		}
 	})
 }
@@ -302,11 +307,7 @@ func (d *desktop) openDocument(href string) {
 			if d.session == nil || !d.children[w] {
 				return
 			}
-			code := links
-			if measuring {
-				code += ";if (JSON.parse(document.body.innerText).ok) chrome.webview.postMessage('linked')"
-			}
-			w.ExecJSNow(fmt.Sprintf("if(location.origin===%q){%s}", d.origin(), code))
+			w.ExecJSNow(fmt.Sprintf("if(location.origin===%q){%s}", d.origin(), links))
 		})
 	})
 	d.app.Window.Add(w)
@@ -317,7 +318,10 @@ func (d *desktop) command(msg string) {
 	switch msg {
 	case "ready":
 		if measuring {
-			d.ready <- msg
+			select {
+			case d.ready <- struct{}{}:
+			default:
+			}
 		}
 	case "quit-on", "quit-off":
 		p := d.settings
@@ -327,7 +331,7 @@ func (d *desktop) command(msg string) {
 	case "startup-on", "startup-off":
 		on := msg == "startup-on"
 		if _, err := d.startup(&on); err != nil {
-			d.report(err.Error())
+			d.report("error", err.Error())
 		}
 		d.render()
 	case "browser":
@@ -373,9 +377,9 @@ func (d *desktop) repair(profile bool) {
 			d.busy = false
 			d.checkRegistration()
 			if err != nil {
-				d.report(err.Error())
+				d.report("error", err.Error())
 			} else {
-				d.report("샌드박스 설정을 적용했습니다.")
+				d.report("success", "샌드박스 설정을 적용했습니다.")
 			}
 		})
 	}()

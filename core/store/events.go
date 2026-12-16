@@ -3,7 +3,6 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"strings"
 )
 
@@ -69,18 +68,6 @@ func (s *Store) LastEventID() (int64, error) {
 	var id int64
 	err := s.db.QueryRow("SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name='events'),0)").Scan(&id)
 	return id, err
-}
-
-// RunTransition returns the latest start or finish recorded after the caller requested a run.
-func (s *Store) RunTransition(task string, after int64) (status, reason string, err error) {
-	err = s.db.QueryRow(`SELECT e.summary,coalesce((SELECT reason FROM decisions
- WHERE task_id=t.id AND kind='stop' ORDER BY rowid DESC LIMIT 1),'')
- FROM events e JOIN tasks t ON t.id=e.task_id WHERE t.id=? AND e.id>? AND e.kind='task_status'
- AND (e.summary='running' OR e.summary=t.end_reason) ORDER BY e.id DESC LIMIT 1`, task, after).Scan(&status, &reason)
-	if errors.Is(err, sql.ErrNoRows) {
-		err = nil
-	}
-	return
 }
 
 func (s *Store) LastAssistantOffset(id string) (int64, error) {

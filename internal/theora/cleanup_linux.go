@@ -12,5 +12,5 @@ func launchWatcher(exe string) (*cleanupProcess, error) {
 	return startCleanupProcess(cmd)
 }
 
-// A queued watcher can outlive the reader of its ready pipe.
-func prepareWatcher() { signal.Ignore(syscall.SIGPIPE) }
+// A watcher or detached run can outlive the console reading its pipe.
+func ignoreBrokenPipe() { signal.Ignore(syscall.SIGPIPE) }

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"golang.org/x/sys/windows/registry"
 	"net/url"
 	"runtime"
 	"strings"
@@ -15,10 +14,11 @@ import (
 
 func (d *desktop) notifications() (chan<- theora.DesktopEvent, func()) {
 	n := notifications.New()
+	n.SetDisplayName("Theora")
 	n.OnNotificationResponse(func(result notifications.NotificationResult) {
 		d.post(func() {
 			if result.Error != nil {
-				d.report(result.Error.Error())
+				d.report("error", result.Error.Error())
 				return
 			}
 			path := result.Response.ID
@@ -29,17 +29,8 @@ func (d *desktop) notifications() (chan<- theora.DesktopEvent, func()) {
 		})
 	})
 	if err := n.ServiceStartup(d.app.Context(), application.ServiceOptions{}); err != nil {
-		d.report("Windows 알림 준비 실패 · " + err.Error())
+		d.report("error", "Windows 알림 준비 실패 · "+err.Error())
 		return nil, func() {}
-	}
-	// Wails registers the unique ID as both key and label. Keep the key
-	// home-specific while giving Windows a human-readable display name.
-	key, err := registry.OpenKey(registry.CURRENT_USER, notifications.ToastRegistryPath+d.id, registry.SET_VALUE)
-	if err == nil {
-		err = errors.Join(key.SetStringValue("DisplayName", "Theora"), key.Close())
-	}
-	if err != nil {
-		d.report("알림 표시 이름 설정 실패 · " + err.Error())
 	}
 	ctx, cancel := context.WithCancel(d.app.Context())
 	queue := make(chan theora.DesktopEvent, 16)
@@ -58,7 +49,7 @@ func (d *desktop) notifications() (chan<- theora.DesktopEvent, func()) {
 				}
 				body := map[string]string{"permission": "허락 기다림", "question": "답 기다림", "landing": e.Task + " 착륙", "stop": e.Task + " 멈춤"}[e.Kind]
 				if err := n.SendNotification(notifications.NotificationOptions{ID: path, Title: "Theora", Body: body}); err != nil {
-					d.post(func() { d.report("Windows 알림 전송 실패 · " + err.Error()) })
+					d.post(func() { d.report("error", "Windows 알림 전송 실패 · "+err.Error()) })
 				}
 			}
 		}

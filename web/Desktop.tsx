@@ -33,11 +33,10 @@ function send(message: string) {
 }
 
 export function DesktopStatus() {
-  const line = useDesktop()?.lines?.at(-1)
+  const line = useDesktop()?.lines?.findLast(item => item.level === 'error')
   const [hidden, dismiss] = useState('')
   if (!line || line.text === hidden) return null
-  const failed = line.level === 'error'
-  return <div className={failed ? 'banner err' : 'banner'} role={failed ? 'alert' : 'status'}><span>{line.text}</span>
+  return <div className="banner err" role="alert"><span>{line.text}</span>
     <button className="s-text" onClick={() => dismiss(line.text)}>닫기</button></div>
 }
 

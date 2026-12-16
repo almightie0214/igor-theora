@@ -29,6 +29,7 @@ type Options struct {
 	Store           *store.Store
 	Client          *http.Client
 	Progress        io.Writer
+	Started         func() // Called once after durable registration and workspace preparation.
 	// StartWorker is the only test seam: it keeps srt out of most Task tests; the TestSRT tests run the real one.
 	// Remove it when Tasks can run with the sandbox off; tests then use that setting.
 	StartWorker func(context.Context, string, string, sandbox.Policy, sandbox.Env) (*sandbox.Worker, error)
@@ -141,6 +142,9 @@ func Run(ctx context.Context, id string, opts Options) (err error) {
 		cause := context.Cause(ctx)
 		closeStop()
 		return errors.Join(err, opts.Store.StopTask(id, reason, err.Error(), "", cause))
+	}
+	if opts.Started != nil {
+		opts.Started()
 	}
 	task := r.task
 	var result Result

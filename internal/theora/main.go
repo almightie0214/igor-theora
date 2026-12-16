@@ -23,7 +23,7 @@ import (
 func RunCLI() {
 	HandleElevation()
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "usage: theora console [--addr IP:PORT] | task add <file> [T-번호] | run <task-id> | status [task-id] | tell <task-id> <내용…> | login <provider> | logout <계정> | models [provider]")
+		fmt.Fprintln(flag.CommandLine.Output(), "usage: theora console [--addr IP:PORT] | console link | task add <file> [T-번호] | run <task-id> | status [task-id] | tell <task-id> <내용…> | login <provider> | logout <계정> | models [provider]")
 	}
 	flag.Parse()
 	args := flag.Args()
@@ -70,12 +70,19 @@ func Command(ctx context.Context, args []string, home, profile string, client *h
 	if args[0] == "login" {
 		return login(ctx, profile, args[1])
 	}
+	if linkCommand(args) {
+		return printLogin(ctx, home, out)
+	}
 	if _, err := taskloop.PrepareHome(home); err != nil {
 		return err
 	}
 	if args[0] == "console" {
 		return console(ctx, home, profile, args[1:], client, os.Stderr, nil)
 	}
+	return databaseCommand(ctx, args, home, profile, client, out)
+}
+
+func databaseCommand(ctx context.Context, args []string, home, profile string, client *http.Client, out io.Writer) error {
 	open := store.OpenExisting
 	if args[0] == "task" || args[0] == "models" {
 		open = store.Open
@@ -127,7 +134,14 @@ func commandContext(ctx context.Context, command string) (context.Context, func(
 	}
 }
 
+func linkCommand(args []string) bool {
+	return len(args) == 2 && args[0] == "console" && args[1] == "link"
+}
+
 func checkArgs(args []string) error {
+	if reportsStart(args) {
+		return nil
+	}
 	if len(args) == 0 {
 		return flag.ErrHelp
 	}
@@ -135,7 +149,7 @@ func checkArgs(args []string) error {
 	case "console", cleanupCommand:
 		return nil
 	case "task":
-		if (len(args) == 3 || len(args) == 4 && validTaskNumber(args[3])) && args[1] == "add" {
+		if taskAddCommand(args) {
 			return nil
 		}
 	case "run", "login", "logout":
@@ -153,6 +167,10 @@ func checkArgs(args []string) error {
 		return fmt.Errorf("tell 내용을 입력하세요")
 	}
 	return flag.ErrHelp
+}
+
+func taskAddCommand(args []string) bool {
+	return (len(args) == 3 || len(args) == 4 && validTaskNumber(args[3])) && args[1] == "add"
 }
 
 func validTaskNumber(id string) bool {
@@ -192,7 +210,11 @@ func execute(ctx context.Context, args []string, home, profile string, db *store
 		if err != nil {
 			return err
 		}
-		return taskloop.Run(ctx, args[1], taskloop.Options{Home: home, Profile: profile, WorkerExe: filepath.Join(filepath.Dir(exe), workerName), Store: db, Client: client, Progress: os.Stderr})
+		opts := taskloop.Options{Home: home, Profile: profile, WorkerExe: filepath.Join(filepath.Dir(exe), workerName), Store: db, Client: client, Progress: os.Stderr}
+		if reportsStart(args) {
+			return runReportingStart(ctx, args[1], opts, out)
+		}
+		return taskloop.Run(ctx, args[1], opts)
 	default:
 		filter := ""
 		if len(args) == 2 {

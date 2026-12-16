@@ -84,9 +84,13 @@ func blockSweep(t *testing.T, home string) (string, func()) {
 	return left, release
 }
 
-func watcherDiagnostic(t *testing.T, lines <-chan string, want string) {
+func watcherDiagnostic(t *testing.T, lines <-chan string, want string) string {
 	t.Helper()
-	for !strings.Contains(receive(t, lines, nil, want), want) {
+	for {
+		line := receive(t, lines, nil, want)
+		if strings.Contains(line, want) {
+			return line
+		}
 	}
 }
 
@@ -358,7 +362,10 @@ func leaveInterruptedSession(t *testing.T, home, profile string) (string, []stri
 	// The outer Windows test job denies breakaway. The watcher must
 	// still run in that job until explicitly killed.
 	if runtime.GOOS == "windows" {
-		watcherDiagnostic(t, lines, "작업 개체 전체")
+		line := watcherDiagnostic(t, lines, "작업 개체 전체")
+		if !strings.Contains(line, "분리하지 못했습니다") || !strings.Contains(line, "다음에 켤 때 정리합니다") {
+			t.Fatal(line)
+		}
 	}
 	if old.guard == nil {
 		t.Fatal("no watcher after startup")

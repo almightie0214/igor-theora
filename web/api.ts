@@ -82,7 +82,7 @@ export function dismissAccountLogin(failedProvider?:string) {
   return request('/api/accounts/login'+query,undefined,undefined,'DELETE')
 }
 
-export const loginMessage = '콘솔 토큰이 없습니다 · theora console이 출력한 주소로 다시 여세요'
+export const loginMessage = '다시 로그인하려면 Theora 앱의 알림 영역 메뉴에서 ‘브라우저로 열기’를 선택하거나, 같은 홈의 터미널에서 theora console link를 실행해 새 주소를 받으세요. 앱 창은 닫았다가 다시 열어 주세요.'
 let loginRequired = false
 export const needsLogin = () => loginRequired
 export function onLoginRequired(listener: () => void) {

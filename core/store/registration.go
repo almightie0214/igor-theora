@@ -18,10 +18,9 @@ import (
 	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
-// ReserveRun covers both the launcher's pre-Start interval and the
-// worker through its final database write. Check admission AFTER joining
-// the active set so a concurrent shutdown cannot miss the new member.
-func (s *Store) ReserveRun() (func() error, error) {
+// TrackRun only joins the set shutdown waits for. Admission belongs to
+// StartTask in the worker, including for runs started from a terminal.
+func (s *Store) TrackRun() (func() error, error) {
 	leave, ok, err := fileio.TrySharedLockFile(filepath.Join(s.home, "data", "runs.lock"))
 	if err != nil {
 		return nil, err
@@ -29,17 +28,10 @@ func (s *Store) ReserveRun() (func() error, error) {
 	if !ok {
 		return nil, ErrStopping
 	}
-	release, open, err := fileio.TrySharedLockFile(s.stopGate())
-	if open {
-		err = release()
-	} else if err == nil {
-		err = ErrStopping
-	}
-	if err != nil {
-		return nil, errors.Join(err, leave())
-	}
 	return leave, nil
 }
+
+var ErrTaskMissing = errors.New("없는 Task")
 
 var ErrStopping = errors.New("앱을 끝내는 중입니다")
 
@@ -50,9 +42,18 @@ func (s *Store) BlockRuns(ctx context.Context) (func() error, error) {
 }
 
 func (s *Store) StartTask(id string) (func() error, error) {
-	leave, err := s.ReserveRun()
+	leave, err := s.TrackRun()
 	if err != nil {
 		return nil, err
+	}
+	gate, open, err := fileio.TrySharedLockFile(s.stopGate())
+	if open {
+		err = gate()
+	} else if err == nil {
+		err = ErrStopping
+	}
+	if err != nil {
+		return nil, errors.Join(err, leave())
 	}
 	release, err := s.startTask(id)
 	if err != nil {
@@ -93,7 +94,7 @@ func (s *Store) TryLockTask(id string) (func() error, bool, error) {
 		return nil, false, err
 	}
 	if !exists {
-		return nil, false, fmt.Errorf("없는 Task: %s", id)
+		return nil, false, fmt.Errorf("%w: %s", ErrTaskMissing, id)
 	}
 	release, ok, err := fileio.TryLockFile(s.taskLockPath(id))
 	if !ok {

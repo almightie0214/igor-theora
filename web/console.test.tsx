@@ -1745,20 +1745,29 @@ it('시작 정리에서 실패한 폴더마다 승인 단추를 보이고 처리
   await vi.waitFor(() => expect(document.querySelector('.cleanup-grant')).toBeNull())
 })
 
-it('앱 안내는 진행과 성공을 상태로, 실패만 경고로 표시한다', async () => {
+it('앱 안내 띠에는 오류만 보이고 설정에서는 진행과 성공도 볼 수 있다', async () => {
   await open(conversation({items:[]}))
+  const lines: {level:'progress'|'success'|'error'; text:string}[] = []
   const show = (level:'progress'|'success'|'error', text:string) => {
-    window.theoraDesktop = {quit:false, startup:false, busy:false, helper:'', exe:'', registration:'', lines:[{level,text}]}
+    lines.push({level,text})
+    window.theoraDesktop = {quit:false, startup:false, busy:false, helper:'', exe:'', registration:'', lines:[...lines]}
     window.dispatchEvent(new Event('theora-desktop'))
   }
   try {
-    show('progress', '권한을 회수하는 중')
-    await visible('.banner[role="status"]', '권한을 회수하는 중')
+    show('progress', '지난 세션의 샌드박스 정리 중')
+    show('success', '지난 세션의 샌드박스 정리 끝')
+    await openSection('일반')
+    const summary = await element('summary','콘솔 안내와 오류')
+    summary.click()
+    await element('details','지난 세션의 샌드박스 정리 중')
+    await element('details','지난 세션의 샌드박스 정리 끝')
+    expect(document.querySelector('main .banner')).toBeNull()
     setWidth(400)
-    show('success', '샌드박스 설정을 적용했습니다.')
-    await visible('.banner[role="status"]', '샌드박스 설정을 적용했습니다.')
     show('error', '회수하지 못했습니다.')
-    await visible('.banner.err[role="alert"]', '회수하지 못했습니다.')
+    await element('.banner.err[role="alert"]', '회수하지 못했습니다.')
+    show('success', '샌드박스 설정을 적용했습니다.')
+    await element('details','샌드박스 설정을 적용했습니다.')
+    expect(document.querySelector('main .banner')?.textContent).toContain('회수하지 못했습니다.')
   } finally {
     delete window.theoraDesktop
     window.dispatchEvent(new Event('theora-desktop'))

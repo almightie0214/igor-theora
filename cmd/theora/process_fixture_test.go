@@ -162,6 +162,7 @@ func addTaskCLI(t *testing.T, home, profile, path string, env ...string) string 
 }
 
 type testConsole struct {
+	lastLine          string // Read only after stderr is drained.
 	t                 *testing.T
 	base, login, home string
 	client            *http.Client
@@ -204,8 +205,8 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 	first := make(chan string, 1)
 	stopping := make(chan struct{})
 	drained := make(chan struct{})
-	go scanConsole(pipe, first, diagnostics, stopping, drained)
 	c := &testConsole{t: t, process: cmd.Process, terminate: cmd.Process.Kill}
+	go scanConsole(pipe, first, diagnostics, stopping, drained, &c.lastLine)
 	requireSuccess := false
 	kill := sync.OnceFunc(func() {
 		close(stopping)
@@ -217,7 +218,7 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 		<-drained
 		if err := cmd.Wait(); err != nil {
 			if _, ok := errors.AsType[*exec.ExitError](err); !ok || requireSuccess {
-				t.Error(err)
+				t.Errorf("console: %v · %s", err, c.lastLine)
 			}
 		}
 	})
@@ -491,7 +492,7 @@ func watchRun(t *testing.T, c *testConsole) func() <-chan struct{} {
 	return attach
 }
 
-func scanConsole(pipe io.Reader, first chan<- string, diagnostics chan<- string, stopping <-chan struct{}, drained chan<- struct{}) {
+func scanConsole(pipe io.Reader, first chan<- string, diagnostics chan<- string, stopping <-chan struct{}, drained chan<- struct{}, last *string) {
 	defer close(drained)
 	if diagnostics != nil {
 		defer close(diagnostics)
@@ -502,6 +503,9 @@ func scanConsole(pipe io.Reader, first chan<- string, diagnostics chan<- string,
 		first <- s.Text()
 	}
 	for s.Scan() {
+		if !strings.Contains(s.Text(), "/login?") {
+			*last = s.Text()
+		}
 		if diagnostics == nil {
 			continue
 		}

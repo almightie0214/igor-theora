@@ -139,6 +139,7 @@ func TestProcessConsoleLogin(t *testing.T) {
 	c := startConsole(t, home, profile, "")
 	c.get("/api/tasks", new([]any))
 	checkLoginCodes(t, c)
+	checkAdditionalLogin(t, c, profile)
 	// The page body comes from the web build, which a Go build does not produce, so a signed-in
 	// page is checked only for getting past the login; the frame policy is set either way.
 	for _, page := range []struct {
@@ -244,5 +245,50 @@ func checkUnusedLogin(t *testing.T, c *testConsole, profile string) {
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusUnauthorized {
 		t.Fatal("restarted server accepted a code from an earlier process")
+	}
+}
+
+func checkAdditionalLogin(t *testing.T, c *testConsole, profile string) {
+	t.Helper()
+	res, err := http.Get(c.login)
+	if err != nil {
+		t.Fatal("cannot open used address")
+	}
+	body, err := io.ReadAll(res.Body)
+	res.Body.Close()
+	if err != nil || res.StatusCode != 401 || !bytes.Contains(body, []byte("theora console link")) {
+		t.Errorf("missing login instructions: %s", body)
+	}
+	out, err := childCLI(t, c.home, profile, "", "console", "link").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	line, rest, _ := strings.Cut(string(out), "\n")
+	if !strings.HasPrefix(line, c.base+"/login?code=") || line == c.login {
+		t.Fatal("no new console address")
+	}
+	checkNewAddress(t, line)
+	for _, part := range strings.Fields(rest) {
+		if strings.HasPrefix(part, "/login?code=") {
+			checkNewAddress(t, c.base+part)
+			c.get("/api/health", new(map[string]any))
+			return
+		}
+	}
+	t.Fatal("phone login missing")
+}
+
+func checkNewAddress(t *testing.T, line string) {
+	t.Helper()
+	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	for _, want := range []int{303, 401} {
+		r, e := client.Get(line)
+		if e != nil {
+			t.Fatal("login failed")
+		}
+		r.Body.Close()
+		if r.StatusCode != want {
+			t.Fatalf("new login %s", r.Status)
+		}
 	}
 }

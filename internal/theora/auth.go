@@ -16,7 +16,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
-const tokenMessage = "콘솔 토큰 없음: theora console이 출력한 주소로 다시 여세요"
+const tokenMessage = "다시 로그인하려면 Theora 앱의 알림 영역 메뉴에서 ‘브라우저로 열기’를 선택하거나, 같은 홈의 터미널에서 theora console link를 실행해 새 주소를 받으세요. 앱 창은 닫았다가 다시 열어 주세요."
 
 func consoleToken(home string) (string, error) {
 	dir := filepath.Join(home, "config")

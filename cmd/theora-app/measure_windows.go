@@ -136,10 +136,7 @@ func (d *desktop) cycle(i int) error {
 	d.post(func() { d.open(); window <- d.window })
 	w := <-window
 	select {
-	case msg := <-d.ready:
-		if msg != "ready" {
-			return fmt.Errorf("unexpected %q", msg)
-		}
+	case <-d.ready:
 	case <-time.After(20 * time.Second):
 		return errors.New("화면 준비 신호가 없습니다")
 	}
@@ -152,13 +149,8 @@ func (d *desktop) cycle(i int) error {
 		return errors.New("WebView2 프로세스를 찾지 못했습니다")
 	}
 	log.Printf("load %d %d %d %d", i, time.Since(start).Milliseconds(), n, total)
-	if i == 1 {
-		if err := d.checkLinks(w); err != nil {
-			return err
-		}
-	}
 	start = time.Now()
-	w.Close()
+	d.post(func() { d.closeWindow(w) })
 	for {
 		time.Sleep(40 * time.Millisecond)
 		n, _, err = webviews(family)
@@ -175,31 +167,6 @@ func (d *desktop) cycle(i int) error {
 	log.Printf("zero %d %d", i, time.Since(start).Milliseconds())
 	if i%10 == 0 || i == d.cycles {
 		return sample(i)
-	}
-	return nil
-}
-
-func (d *desktop) checkLinks(w *application.WebviewWindow) error {
-	w.ExecJSNow(`(()=>{open('/api/health','_blank');const blank=open('about:blank');blank.location.href='https://example.invalid/auth'
- const a=document.createElement('a');a.target='_blank';a.href='https://example.invalid/link';document.body.append(a);a.click();a.remove()})()`)
-	want := map[string]bool{"linked": true, "open https://example.invalid/auth": true, "open https://example.invalid/link": true}
-	for len(want) > 0 {
-		select {
-		case msg := <-d.ready:
-			if !want[msg] {
-				return errors.New("예상하지 않은 새 창 요청")
-			}
-			delete(want, msg)
-			if msg == "linked" {
-				d.post(func() {
-					for child := range d.children {
-						child.Close()
-					}
-				})
-			}
-		case <-time.After(10 * time.Second):
-			return errors.New("새 창 요청이 전달되지 않았습니다")
-		}
 	}
 	return nil
 }
