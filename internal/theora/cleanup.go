@@ -268,7 +268,7 @@ func (a *consoleAPI) startCleanup(ctx context.Context, output *consoleOutput) {
 	if failure, _ := a.conversations.CleanupStatus(); failure != nil {
 		output.line("error", "지난 세션 정리 실패: "+failure.Error())
 	} else {
-		output.line("success", "지난 세션의 샌드박스 정리 끝")
+		output.line("info", "지난 세션의 샌드박스 정리 끝")
 	}
 	a.settingsChanged()
 	// Startup no longer holds Task locks that automatic archiving treats as active runs.

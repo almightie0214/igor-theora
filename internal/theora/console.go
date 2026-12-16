@@ -125,7 +125,7 @@ func console(ctx context.Context, home, profile string, port uint16, client *htt
 	} else {
 		ready <- boundPort(listener)
 	}
-	output.line("progress", "지난 세션의 샌드박스 정리 중")
+	output.line("info", "지난 세션의 샌드박스 정리 중")
 	wg.Go(func() { api.supervise(ctx, guard, output) })
 	select {
 	case <-ctx.Done():

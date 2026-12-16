@@ -44,7 +44,6 @@ export interface Task {
 
 export interface Decision {
   origin_conversation?: string
-  provider_detail?: string | null
   task_title?: string
   id: number
   task: string
@@ -68,9 +67,8 @@ export interface Account {
   email?: string
   plan?: string
   credits?: string
-  credit_state?: string
   rejection?: { reason: string; status?: number }
-  windows?: { label: string; remaining_percent: number | null; resets_at: string | null; severity?: string }[]
+  windows?: { label: string; remaining_percent: number | null; resets_at: string | null }[]
 }
 
 export interface AccountProvider { id: string; name: string; login: boolean; key: boolean; service_account: boolean; judge_only: boolean }

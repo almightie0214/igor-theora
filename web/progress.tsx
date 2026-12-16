@@ -1,9 +1,8 @@
 import { TokenUsage } from './TokenUsage'
-import { commandResult, matches, type ShellCommand } from './transcript'
 import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { Findings } from './Reviews'
 import { CopyButton, Icon, IconButton } from './icons'
-import { endReason, errorText, isRunning, isStopped, request, taskEndpoint, type Decision } from './api'
+import { endReason, isRunning, isStopped, type Decision } from './api'
 import { byteSize, Elapsed, duration, failureName, stageNames, timeOf, type Check, type Detail, type Landing, type Piece, type Round, type Verdict } from './detail'
 
 const signals: Record<string, string> = {
@@ -44,7 +43,8 @@ function LandingStatus({ landing }: { landing: Landing }) {
 export function DecisionReason({ decision }: { decision: Decision }) {
   if (!decision.reason) return null
   const [summary, ...rest] = decision.reason.split(/\r?\n/)
-  const more = [...rest, ...(decision.provider_detail ? [decision.provider_detail] : [])].join('\n')
+  if (decision.kind === 'stop' && decision.actor === 'provider' && decision.situation) rest.push(decision.situation)
+  const more = rest.join('\n')
   return more ? <details className="provider-detail"><summary>{summary}</summary>
     <pre className="tail">{more}</pre></details> : <span className="r">{summary}</span>
 }
@@ -60,8 +60,6 @@ function Now({ detail, openContext }: { detail: Detail; openContext: (id: number
   const activeSignals = stage && stage === verdict?.intervention_stage ? verdict?.signals ?? [] : []
   const signalText = activeSignals.map(signal => signals[signal] ?? signal).join(' · ')
   const stop = task.display_status === 'stopped' && decisions.findLast(decision => decision.kind === 'stop')
-  const stages = ['feedback', stage === 'piece_fix' ? 'piece_fix' : 'new_session', 'split', 'stop']
-  const stageIndex = stages.indexOf(stage ?? '')
   if (!isRunning(task) && !stopped) return null
   const stageLine = current && <>
     <span>{current.name}</span> · <time dateTime={current.started_at}><Elapsed start={current.started_at} end={null}/></time>
@@ -73,18 +71,12 @@ function Now({ detail, openContext }: { detail: Detail; openContext: (id: number
     {stopped && <div className="nowrow"><Pill tone="err">{endReason(task.end_reason) || task.display_status}</Pill>
       {task.ended_at && <time className="dim" dateTime={task.ended_at}>{timeOf(task.ended_at)}</time>}</div>}
     {stopped && stop && stop.reason && <div className="nowrow source-text"><DecisionReason decision={stop}/></div>}
-    <div className={'nowrow ' + (stopped ? '' : 'now-desktop')}><span className="lbl">개입 단계</span>
-      <div className={'steps' + (!stage ? ' no-signal' : '')}>{stages.map(key =>
-        <span key={key} className={stage === key ? 'here' : ''}>
-          {stage === key && <i className={'dot ' + (key === 'stop' ? 'err' : 'warn')} />}{stageNames[key]}</span>)}</div>
-</div>
+    {stage && <div className="nowrow"><span className="lbl">개입 단계</span>
+      <Pill tone={stage === 'stop' ? 'err' : 'warn'}>{stageNames[stage]}</Pill>
+      {signalText && <span>무진전 · {signalText}</span>}
+      {signalText && latest && latest.number > 1 && <span className="dim">회차 {latest.number - 1}→{latest.number}</span>}</div>}
     {!stopped && <>
-      {signalText && <div className="nowrow now-desktop">
-        <Pill tone="warn">무진전 · {signalText}</Pill>
-        {latest && latest.number > 1 && <span className="dim">회차 {latest.number - 1}→{latest.number}</span>}</div>}
-      <div className="now-phone"><div><span>{stageIndex >= 0 && <><i className="dot warn" /> 개입 {stageIndex + 1}/{stages.length} {stageNames[stages[stageIndex]]}</>}</span>
-        <span className="dim">회차 {task.round} {currentRound && <TokenUsage usage={currentRound.usage}/>}</span></div>
-        {signalText && <div className="dim compact-facts" title={signalText}>무진전 신호 · {signalText}</div>}</div>
+      <div className="now-phone dim">회차 {task.round} {currentRound && <TokenUsage usage={currentRound.usage}/>}</div>
       {current && (current.session_id == null ? <div className="stage-line">{stageLine}</div> :
         <button className="stage-line" onClick={() => openContext(current.session_id!)}>{stageLine}</button>)}
     </>}
@@ -96,37 +88,8 @@ export function OutputPath({ path, bytes }: { path: string; bytes?: number }) {
     <CopyButton text={path} label="원문 경로 복사" /></div>
 }
 
-function LastFailure({ task, sessions }: { task: string; sessions: string }) {
-  const [command, setCommand] = useState<ShellCommand>()
-  const [error, setError] = useState('')
-  useEffect(() => {
-    const abort = new AbortController()
-    async function load() {
-      // An implementer can cross sessions. Stop reading at the newest failed command.
-      for (const id of sessions.split(',')) {
-        const transcript = await request<{ commands: ShellCommand[] }>(
-          taskEndpoint(task) + '/sessions/' + id + '/transcript', undefined, abort.signal)
-        const failed = transcript.commands.findLast(c => matches('실패', c))
-        if (failed) {
-          if (!abort.signal.aborted) setCommand(failed)
-          return
-        }
-      }
-    }
-    setCommand(undefined)
-    setError('')
-    load().catch(e => { if (!abort.signal.aborted) setError(errorText(e)) })
-    return () => abort.abort()
-  }, [task, sessions])
-  if (error) return <div className="interp">출력 기록 · {error}</div>
-  if (!command) return null
-  return <><pre className="tail">{'$ ' + command.command + '   '}<span className="e">{commandResult(command)}</span>
-    {command.output_tail.length > 0 && '\n' + command.output_tail.join('\n')}</pre>
-    {command.output_files?.map((file, index) => <OutputPath key={index} path={file.path} bytes={file.bytes} />)}</>
-}
-
 type PieceNavigation = { path: string; navigate: (path: string) => void; returnPiece?: string }
-function Pieces({ detail, pieces, round, live, navigate, path: taskURL }: { detail: Detail; pieces: Piece[]; round: number; live: boolean } & PieceNavigation) {
+function Pieces({ pieces, round, live, navigate, path: taskURL }: { pieces: Piece[]; round: number; live: boolean } & PieceNavigation) {
   if (!pieces.length) return null
   return <table className="piece-table"><colgroup><col className="c-dot" /><col className="c-id" /><col /><col className="c-num" /><col className="c-ctx" /></colgroup>
     <thead><tr><th aria-label="상태" /><th>조각</th><th>설명 · 마지막 명령</th><th className="num">시간</th><th title="컨텍스트 · 사용량">컨텍스트</th></tr></thead>
@@ -138,8 +101,6 @@ function Pieces({ detail, pieces, round, live, navigate, path: taskURL }: { deta
       const tone = !last ? 'ring neu' : failed ? 'err' : piece.status === 'done' ? 'ring ok' : piece.status === 'running' && live ? 'run pulse' : piece.status === 'asking' ? 'warn' : 'ring neu'
       const elapsed = last && piece.started_at && (piece.ended_at || live) && <Elapsed start={piece.started_at} end={piece.ended_at} />
       const command = last && (piece.last_command?.summary || piece.commands?.at(-1)?.command)
-      const sessions = failed ? detail.sessions.filter(s => s.role === 'implementer' && s.piece === piece.id)
-        .map(s => s.id).reverse().join(',') : ''
       const path = taskURL + '/piece/' + encodeURIComponent(piece.id)
       return <Fragment key={piece.id}><tr className="piece-row" onClick={() => navigate(path)}><td className="c-dot"><i className={'dot ' + tone} title={label} /></td>
         <td className="id" title={piece.id}><a className="piece-link" id={last ? 'piece-' + piece.id : undefined} href={path} aria-label={piece.id + ' 조각 상세 열기'}
@@ -148,10 +109,9 @@ function Pieces({ detail, pieces, round, live, navigate, path: taskURL }: { deta
           <div className="piece-command mono" title={[label, command].filter(Boolean).join(' · ')}>{label}{last && !!piece.report?.reviews?.length && ' · 리뷰 ' + piece.report.reviews.length + '회'}{command && ' · ' + command}</div></td>
         <td className="num">{elapsed}</td><td className="piece-context">{last && <Meter ratio={piece.context_usage} />}{usage && <TokenUsage usage={usage}/>}</td>
       </tr>
-      {failed && (piece.report?.summary || piece.report?.detail || sessions) && <tr className="piece-explanation"><td colSpan={5} className="expand">
-        {(piece.report?.summary || piece.report?.detail) && <div className="interp"><b>구현자</b> {piece.report.summary}
-          {piece.report.detail && (piece.report.summary ? '\n' : '') + piece.report.detail}</div>}
-        {sessions && <LastFailure task={detail.summary.id} sessions={sessions} />}
+      {failed && (piece.report?.summary || piece.report?.detail) && <tr className="piece-explanation"><td colSpan={5} className="expand">
+        <div className="interp"><b>구현자</b> {piece.report.summary}
+          {piece.report.detail && (piece.report.summary ? '\n' : '') + piece.report.detail}</div>
       </td></tr>}</Fragment>
     })}</tbody></table>
 }
@@ -187,9 +147,9 @@ function Gate({ verdict }: { verdict: Verdict }) {
     {!!checks.length && <table><colgroup><col className="c-dot" /><col /><col className="c-num" /><col className="c-num" /></colgroup>
       <thead><tr><th aria-label="상태" /><th>검사</th><th className="num">결과</th><th className="num">시간</th></tr></thead>
       <tbody>{checks.map((check, index) => <CheckRow key={index} check={check} />)}</tbody></table>}
-    <div className="sect">Flag <Pill tone={flags.length ? 'warn' : 'neu'}>{flags.length}</Pill></div>
-    {!!flags.length && <div className="chips">{flags.map((flag, index) =>
-      <span className="chip" key={index} title={flag.Detail + ' · ' + flag.Path}>{flagNames[flag.Kind] ?? flag.Kind} · <span className="mono">{flag.Path}</span></span>)}</div>}
+    {!!flags.length && <><div className="sect">Flag <Pill tone="warn">{flags.length}</Pill></div>
+      <div className="chips">{flags.map((flag, index) =>
+        <span className="chip" key={index} title={flag.Detail + ' · ' + flag.Path}>{flagNames[flag.Kind] ?? flag.Kind} · <span className="mono">{flag.Path}</span></span>)}</div></>}
     {review.findings && <><div className="sect">리뷰 <Pill tone={review.findings.length ? 'err' : 'ok'}>
       {review.findings.length ? '지적 ' + review.findings.length + '건' : '통과'}</Pill></div>
       {!!review.findings.length && <Findings findings={review.findings}/>}</>}
@@ -212,7 +172,7 @@ function RoundCard({ detail, round, pieces, live, stopReason, navigate, returnPi
       <span className="round-count dim">조각 {pieces.length}{running && ' · 도는 것 ' + pieces.filter(p => p.status === 'running' && p.rounds.at(-1) === round.number).length}</span>
       <TokenUsage usage={round.usage}/>
       {!running && cause && <span className="round-phone-reason dim" title={cause}>{cause.split('\n')[0]}</span>}</summary>
-    {open && <div className="wbody"><Pieces round={round.number} path={path} detail={detail} pieces={pieces} live={running} navigate={navigate} />{v && <Gate verdict={v} />}</div>}</details>
+    {open && <div className="wbody"><Pieces round={round.number} path={path} pieces={pieces} live={running} navigate={navigate} />{v && <Gate verdict={v} />}</div>}</details>
     {v && !v.Pass && cause && <div className="cause" title={cause}>{cause.split('\n')[0]}</div>}</>
 }
 

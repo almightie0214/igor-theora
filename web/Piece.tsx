@@ -39,7 +39,7 @@ export function PieceView({ detail, piece, selected, sessions, current, back, ch
       <PanelTabs selected={selected} piece choose={choose}>{piece.start_snapshot && <div className="meta">
         <span className="mono" title={piece.start_snapshot}>{piece.start_snapshot.slice(0, 7)} → <span title={piece.end_snapshot || ''}>{piece.end_snapshot?.slice(0, 7)}</span></span></div>}</PanelTabs>
       <div className="pbody" key={selected} id="panel-body" role="tabpanel" aria-labelledby={'tab-' + selected}>
-        {selected === 'log' && <Commands task={detail.summary.id} sessions={sessions.filter(s => s.role === 'implementer')} version={version} round={piece.rounds.at(-1)!} piece/>}
+        {selected === 'log' && <Commands task={detail.summary.id} sessions={sessions.filter(s => s.role === 'implementer')} version={version} piece/>}
         {selected === 'changes' && <Changes task={detail.summary.id} piece={piece.id} version={[piece.start_snapshot,piece.end_snapshot].join(':')}/>}
         {(selected === 'context' || selected === 'report') && <>{sessions.length > 1 && <SessionPicker sessions={sessions} selected={current} choose={chooseSession}/>}
           {current && (selected === 'context' ? <Context key={current.id} task={detail.summary.id} s={current} version={version}/> :

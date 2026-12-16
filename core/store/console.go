@@ -26,8 +26,7 @@ func (s *Store) Projects() ([]Project, error) {
 
 const decisionJSON = `json_patch(json_object('id',d.rowid,'kind',d.kind,'task',d.task_id,'round',d.round,
  'choice',d.choice,'recorded_at',d.recorded_at,'read',json(iif(d.notified,'true','false'))),
- iif(d.kind='stop' AND d.choice='canceled','{}',json_object('actor',d.actor,'situation',d.situation,'reason',d.reason,
- 'provider_detail',iif(d.actor='provider' AND d.kind='stop',d.situation,NULL))))`
+ iif(d.kind='stop' AND d.choice='canceled','{}',json_object('actor',d.actor,'situation',d.situation,'reason',d.reason)))`
 
 const taskDecisions = "SELECT " + decisionJSON + " FROM decisions d WHERE task_id=? ORDER BY rowid"
 const inboxKind = "kind IN ('intervention','landing','stop')"
@@ -60,7 +59,7 @@ const pieceFields = `'id',p.id,'rounds',` + pieceRounds + `,'description',descri
 
 const consolePieces = `SELECT json_object(` + pieceFields + `,'start_snapshot',start_snapshot,'end_snapshot',end_snapshot,'report',json(report),'commands',json(commands),
  'started_at',s.started_at,'ended_at',s.ended_at,'context_usage',` + contextRatio + `,
- 'last_command',(SELECT json_object('summary',summary,'recorded_at',recorded_at)` + sessionEvents + `
+ 'last_command',(SELECT json_object('summary',summary)` + sessionEvents + `
  AND e.kind='function_call_output' AND
  (SELECT substr(call.summary,1,instr(call.summary||' ',' ')-1) FROM events call WHERE call.task_id=e.task_id AND
  call.transcript_path=e.transcript_path AND call.kind='function_call' AND call.id<e.id ORDER BY call.id DESC LIMIT 1)='shell'
@@ -69,7 +68,7 @@ const consolePieces = `SELECT json_object(` + pieceFields + `,'start_snapshot',s
  WHERE p.task_id=? ORDER BY p.rowid`
 
 const consoleStage = `SELECT json_object('name',t.stage_name,'started_at',t.stage_started_at,'session_id',s.id,'check_name',t.stage_check,'context_usage',` + contextRatio + `,
- 'last_tool',(SELECT json_object('name',substr(summary,1,instr(summary||' ',' ')-1),'recorded_at',recorded_at)` + sessionEvents + `
+ 'last_tool',(SELECT json_object('name',substr(summary,1,instr(summary||' ',' ')-1))` + sessionEvents + `
  AND kind='function_call' ORDER BY id DESC LIMIT 1))
  FROM tasks t LEFT JOIN sessions s ON s.id=t.stage_session_id WHERE t.id=? AND t.stage_name IS NOT NULL`
 

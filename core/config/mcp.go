@@ -109,7 +109,7 @@ func LoadMCP(profile string) (map[string]MCPServer, map[string]string) {
 		return nil, map[string]string{"mcp.json": "mcp.json을 읽을 수 없음: " + err.Error()}
 	}
 	if err != nil || file == nil {
-		return nil, map[string]string{"mcp.json": fileio.JSONLocation(path, data, 0, err) + ": JSON을 읽을 수 없음"}
+		return nil, map[string]string{"mcp.json": fileio.JSONLocation(path, data, err) + ": JSON을 읽을 수 없음"}
 	}
 	order := serverOrder(data)
 	for _, name := range slices.Sorted(maps.Keys(file.Servers)) {

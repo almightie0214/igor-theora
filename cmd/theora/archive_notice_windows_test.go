@@ -11,7 +11,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 	"golang.org/x/sys/windows"
 )
@@ -128,13 +127,6 @@ func checkNoticeDuringArchive(t *testing.T, publish bool) {
 		checkDeferredWakeError(t, j.home, id, lines, resume, checkResult, events)
 		testdir.CheckGrants(t, []string{j.repo})
 		return
-	}
-	var rows []store.Conversation
-	c.get("/api/conversations", &rows)
-	for _, row := range rows {
-		if row.ID == id && row.SessionActive {
-			t.Fatal("session restarted while being archived")
-		}
 	}
 	resume()
 	checkResult()

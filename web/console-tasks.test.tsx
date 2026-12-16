@@ -26,7 +26,7 @@ it('provider 때문에 멈추면 멈춤 기록에서 뜻과 할 일을 읽고 �
   const reason = '인증 만료 · 다시 로그인 필요'
   const path = taskDetails({summary: {...task, status: 'stopped', display_status: 'stopped', end_reason: 'error'},
     decisions: [{id: 1, task: task.id, round: 1, kind: 'stop', actor: 'provider', choice: 'error',
-      reason: reason + '\n로그인 후 이어서 실행하세요.', provider_detail: raw, recorded_at: stamp, situation: '', read: false}]})
+      reason: reason + '\n로그인 후 이어서 실행하세요.', situation: raw, recorded_at: stamp, read: false}]})
   await open(path)
   const now = await element('.now summary', reason)
   expect(now.textContent).toBe(reason)

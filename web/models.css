@@ -11,8 +11,7 @@
 .model-pick b { font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .model-pick span { color:var(--muted); font-size:12px; white-space:nowrap }
 .model-window { margin-left:auto; color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; white-space:nowrap }
-.model-window.is-set, .model-fixed { color:var(--soft) }
-.model-fixed { font-size:13px; padding:0 6px }
+.model-window.is-set { color:var(--soft) }
 .model-options { margin:0 0 8px }
 .model-options-head { display:flex; align-items:center; justify-content:space-between; min-height:28px }
 .model-options-head h3 { margin:0; color:var(--muted); font-size:12px; font-weight:600 }

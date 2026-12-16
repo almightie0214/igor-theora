@@ -376,7 +376,7 @@ func (d *desktop) repair(profile bool) {
 			if err != nil {
 				d.report("error", err.Error())
 			} else {
-				d.report("success", "샌드박스 설정을 적용했습니다.")
+				d.report("info", "샌드박스 설정을 적용했습니다.")
 			}
 		})
 	}()

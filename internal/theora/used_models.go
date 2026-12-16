@@ -5,7 +5,6 @@ import (
 	"maps"
 	"net/http"
 	"slices"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -19,15 +18,12 @@ type usedModel struct {
 	Efforts []string `json:"efforts"`
 	Used    bool     `json:"used"`
 	Roles   []string `json:"roles,omitempty"`
-	New     bool     `json:"new,omitzero"`
 }
 
 type usedCatalog struct {
 	Default  *config.Target    `json:"default"`
 	Models   []usedModel       `json:"models"`
 	Problems map[string]string `json:"problems"`
-	// QueriedAt is the oldest lookup among the providers in this console run.
-	QueriedAt *time.Time `json:"queried_at"`
 	// EffortCandidates are what a conversation offers for a model whose efforts nobody knows yet;
 	// its first request measures them.
 	EffortCandidates []string `json:"effort_candidates"`
@@ -146,7 +142,7 @@ func (a *consoleAPI) usedProviders(ctx context.Context, c *usedCatalog, mode loo
 		if err != nil {
 			return nil, err
 		}
-		a.note(c, id, snapshot)
+		c.note(id, snapshot)
 		if mode == staleLookup && snapshot.Stale {
 			jobs = append(jobs, a.startCatalog(dir, p, false))
 		}
@@ -154,12 +150,9 @@ func (a *consoleAPI) usedProviders(ctx context.Context, c *usedCatalog, mode loo
 	return jobs, nil
 }
 
-func (a *consoleAPI) note(c *usedCatalog, id string, snapshot provider.CatalogSnapshot) {
+func (c *usedCatalog) note(id string, snapshot provider.CatalogSnapshot) {
 	if snapshot.Problem != nil {
 		c.Problems[id] = snapshot.Problem.Error()
-	}
-	if at := snapshot.At; !at.IsZero() && (c.QueriedAt == nil || at.Before(*c.QueriedAt)) {
-		c.QueriedAt = &at
 	}
 	for _, model := range slices.Sorted(maps.Keys(snapshot.Models)) {
 		info := snapshot.Models[model]
@@ -169,7 +162,7 @@ func (a *consoleAPI) note(c *usedCatalog, id string, snapshot provider.CatalogSn
 		name := config.ModelName{Provider: id, Model: model}
 		roles := c.usedBy[name]
 		used := c.isDefault(name) || len(roles) > 0 || !slices.Contains(c.unused, name)
-		c.Models = append(c.Models, usedModel{name, info.Window, info.Efforts, used, roles, a.db.IsNewModel(name)})
+		c.Models = append(c.Models, usedModel{name, info.Window, info.Efforts, used, roles})
 	}
 }
 

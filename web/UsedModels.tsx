@@ -1,6 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { errorText, request, roleName, type AccountProvider } from './api'
-import { relative } from './detail'
 import { readPreference, savePreference } from './layout'
 import { Icon, IconButton } from './icons'
 import { useRead } from './useRead'
@@ -8,9 +7,9 @@ import { shortWindow, type Target } from './ModelPicker'
 
 export type UsedModel = {
   // efforts: null when the provider's list does not say, [] when the model takes none.
-  provider: string; model: string; context_window?: number; efforts: string[] | null; used: boolean; roles?: string[]; new?: boolean
+  provider: string; model: string; context_window?: number; efforts: string[] | null; used: boolean; roles?: string[]
 }
-export type UsedModelList = {default: Target | null; models: UsedModel[]; problems: Record<string,string>; queried_at: string | null; effort_candidates: string[]}
+export type UsedModelList = {default: Target | null; models: UsedModel[]; problems: Record<string,string>; effort_candidates: string[]}
 
 const path = '/api/models/used'
 // Providers folded in the used-model dropdown, one id per line.
@@ -50,11 +49,10 @@ export function UsedModels({list, providers, refresh}: {list?: {data?: UsedModel
     setRefreshError('')
     try {await request(path + '/refresh', {})} catch (e) {setRefreshError(errorText(e))} finally {setRefreshing(false); refresh()}
   }
-  const queried = data?.queried_at ? relative(data.queried_at) : ''
   return <>
     <div className="s-head"><h2>사용 모델</h2><small>대화와 역할이 고를 수 있는 모델</small>
       <div className="s-end"><IconButton name="refresh" label="모델 목록 다시 조회" disabled={refreshing}
-        title={'모델 목록 다시 조회' + (queried ? ' · 마지막 조회 ' + queried + (queried === '방금' ? '' : ' 전') : '')} onClick={() => void lookUp()}/></div></div>
+        onClick={() => void lookUp()}/></div></div>
     {list?.error && <p className="model-error" role="alert">{list.error}</p>}
     {refreshError && <p className="model-error" role="alert">{refreshError}</p>}
     {data && Object.entries(data.problems).map(([id, reason]) => <p key={id} className="model-error" role="alert">{name(id)}: {reason}</p>)}
@@ -156,7 +154,7 @@ function Picker({data, name, refresh}: {data: UsedModelList; name: (id: string) 
           return <label key={key(m)} className={'um-item' + (fixed(m) ? ' fixed' : '')}
             title={isDefault(m) ? '새 대화의 기본 모델' : users ? users + '가 씀 · 역할에서 빼야 끌 수 있음' : undefined}>
             <input type="checkbox" checked={used(m)} disabled={fixed(m) || key(m) in pending} onChange={e => void save(m, e.target.checked)}/>
-            <span><Marked text={m.model} query={needle}/>{isDefault(m) && <span className="tag">기본</span>}{m.new && <span className="tag">새</span>}
+            <span><Marked text={m.model} query={needle}/>{isDefault(m) && <span className="tag">기본</span>}
               {users && <span className="tag used">{users}</span>}</span>
             <small className="num">{shortWindow(m.context_window) || '—'}</small><small>{effortRange(m.efforts)}</small>
           </label>

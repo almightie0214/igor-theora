@@ -39,7 +39,7 @@ func (s *conversation) open(mcpWarnings string) error {
 	if s.Resume {
 		err = s.restore()
 		if err == nil && mcpWarnings != "" {
-			s.appendItem("harness", message(mcpWarnings), nil)
+			s.appendItem("harness", message(mcpWarnings))
 			err = s.log.err
 		}
 	} else {
@@ -381,7 +381,7 @@ func (r *replay) finish() {
 		delete(r.background, bg)
 	}
 	for _, item := range r.remaining {
-		r.appendItem("model", item, nil)
+		r.appendItem("model", item)
 		r.publishText(r.ids[len(r.ids)-1], item)
 	}
 	for _, call := range r.calls {
@@ -401,11 +401,11 @@ func (r *replay) finish() {
 		r.record(Event{Item: &out})
 	}
 	for _, item := range r.images {
-		r.appendItem("harness", item, nil)
+		r.appendItem("harness", item)
 	}
 	r.images = nil
 	if r.nudge {
-		r.appendItem("harness", message(continuePrompt), nil)
+		r.appendItem("harness", message(continuePrompt))
 	}
 }
 

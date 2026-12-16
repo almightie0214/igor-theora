@@ -101,7 +101,7 @@ func checkStop(t *testing.T, detail store.ConsoleDetail) {
 	if stop["kind"] != "stop" || stop["choice"] != "canceled" {
 		t.Fatal(stop)
 	}
-	for _, key := range []string{"actor", "situation", "reason", "provider_detail"} {
+	for _, key := range []string{"actor", "situation", "reason"} {
 		if _, exists := stop[key]; exists {
 			t.Fatalf("stop recorded %s: %v", key, stop)
 		}

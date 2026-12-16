@@ -9,25 +9,12 @@ import (
 )
 
 type Quota struct {
-	Plan        string        `json:"plan"`
-	Credits     string        `json:"credits"`
-	CreditState string        `json:"credit_state"`
-	Windows     []QuotaWindow `json:"windows"`
+	Plan    string        `json:"plan"`
+	Credits string        `json:"credits"`
+	Windows []QuotaWindow `json:"windows"`
 }
 
-// Nil pointers mean the source did not state it.
-func creditState(unlimited, has *bool) string {
-	switch {
-	case (unlimited != nil && *unlimited) || (has != nil && *has):
-		return "usable"
-	case has != nil:
-		return "none"
-	default:
-		return ""
-	}
-}
-
-// Replaces plan, credits, and credit state only when q states them.
+// MergeQuota keeps the previous plan and balance when omitted.
 func MergeQuota(into *Quota, q Quota) *Quota {
 	if into == nil {
 		into = &Quota{}
@@ -43,13 +30,11 @@ func MergeQuota(into *Quota, q Quota) *Quota {
 			into.Windows = append(into.Windows, next)
 		}
 	}
-	for _, field := range []struct {
-		to   *string
-		from string
-	}{{&into.Plan, q.Plan}, {&into.Credits, q.Credits}, {&into.CreditState, q.CreditState}} {
-		if field.from != "" {
-			*field.to = field.from
-		}
+	if q.Plan != "" {
+		into.Plan = q.Plan
+	}
+	if q.Credits != "" {
+		into.Credits = q.Credits
 	}
 	return into
 }
@@ -58,7 +43,6 @@ type QuotaWindow struct {
 	Label       string    `json:"label"`
 	UsedPercent float64   `json:"used_percent"`
 	ResetsAt    time.Time `json:"resets_at"`
-	Severity    string    `json:"severity"`
 }
 
 var ErrQuotaUnsupported = errors.New("provider quota unsupported")
@@ -95,16 +79,15 @@ func codexQuota(data []byte) (Quota, error) {
 			Secondary *window `json:"secondary_window"`
 		} `json:"rate_limit"`
 		Credits struct {
-			Unlimited *bool  `json:"unlimited"`
-			Has       *bool  `json:"has_credits"`
+			Unlimited bool   `json:"unlimited"`
 			Balance   string `json:"balance"`
 		} `json:"credits"`
 	}
 	if json.Unmarshal(data, &body) != nil || body.Rate == nil {
 		return Quota{}, ErrQuotaFormat
 	}
-	q := Quota{Plan: body.Plan, Windows: []QuotaWindow{}, CreditState: creditState(body.Credits.Unlimited, body.Credits.Has)}
-	if body.Credits.Unlimited == nil || !*body.Credits.Unlimited {
+	q := Quota{Plan: body.Plan, Windows: []QuotaWindow{}}
+	if !body.Credits.Unlimited {
 		q.Credits = body.Credits.Balance
 	}
 	for _, w := range []*window{body.Rate.Primary, body.Rate.Secondary} {
@@ -129,11 +112,7 @@ func coralQuota(data []byte) (Quota, error) {
 	if json.Unmarshal(data, &body) != nil || body.Balance == nil {
 		return Quota{}, ErrQuotaFormat
 	}
-	q := Quota{Credits: "$" + strconv.FormatFloat(*body.Balance, 'f', 2, 64), CreditState: "none"}
-	if *body.Balance > 0 {
-		q.CreditState = "usable"
-	}
-	return q, nil
+	return Quota{Credits: "$" + strconv.FormatFloat(*body.Balance, 'f', 2, 64)}, nil
 }
 
 func xaiQuota(data []byte) (Quota, error) {
@@ -144,9 +123,6 @@ func xaiQuota(data []byte) (Quota, error) {
 				Type string    `json:"type"`
 				End  time.Time `json:"end"`
 			} `json:"currentPeriod"`
-			Prepaid *billingValue `json:"prepaidBalance"`
-			Cap     *billingValue `json:"onDemandCap"`
-			Used    *billingValue `json:"onDemandUsed"`
 		} `json:"config"`
 	}
 	if json.Unmarshal(data, &body) != nil || body.Config == nil {
@@ -161,12 +137,6 @@ func xaiQuota(data []byte) (Quota, error) {
 		cfg.Percent = new(float64)
 	}
 	q := Quota{Windows: []QuotaWindow{}}
-	if cfg.Prepaid != nil || cfg.Cap != nil || cfg.Used != nil {
-		q.CreditState = "none"
-		if cfg.Prepaid.amount() > 0 || cfg.Used.amount() < cfg.Cap.amount() {
-			q.CreditState = "usable"
-		}
-	}
 	if *cfg.Percent < 0 {
 		return q, nil
 	}
@@ -176,24 +146,4 @@ func xaiQuota(data []byte) (Quota, error) {
 	}
 	q.Windows = append(q.Windows, QuotaWindow{Label: label, UsedPercent: *cfg.Percent, ResetsAt: cfg.Period.End})
 	return q, nil
-}
-
-// xAI may send val as a decimal string.
-type billingValue struct {
-	Val json.RawMessage `json:"val"`
-}
-
-func (v *billingValue) amount() float64 {
-	if v == nil {
-		return 0
-	}
-	var n float64
-	if json.Unmarshal(v.Val, &n) == nil {
-		return n
-	}
-	var text string
-	if json.Unmarshal(v.Val, &text) == nil {
-		n, _ = strconv.ParseFloat(text, 64)
-	}
-	return n
 }

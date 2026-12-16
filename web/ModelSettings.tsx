@@ -57,8 +57,7 @@ function useRoleSettings(version: number, refresh: () => void) {
   return {result,displayed,save,errors}
 }
 
-function InlineSelect({name, value, options, save}: {name: string; value: string; options?: string[] | null; save: (s: string) => void}) {
-  if (!options?.length) return value ? <span className="model-fixed">{value}</span> : null
+function InlineSelect({name, value, options, save}: {name: string; value: string; options: string[]; save: (s: string) => void}) {
   return <select className="s-quiet" aria-label={name} value={value} onChange={e => save(e.target.value)}>
     {!options.includes(value) && <option value={value}>{value || '고르기'}</option>}
     {options.map(v => <option key={v} value={v}>{v || '기본'}</option>)}
@@ -165,8 +164,7 @@ function ModelGroup({role, targets, providers, models, used, usedFailure, proble
         <button className="model-pick" title="모델 바꾸기" aria-haspopup={judge ? undefined : 'menu'} onClick={e => pick(e,t)}><b>{t.model}</b><span>{provider?.name || t.provider}</span></button>
         <div className="model-details"><button className="model-provider" aria-label={t.provider+' 모델 바꾸기'} onClick={e => pick(e,t)}>{provider?.name || t.provider}</button>
         {!provider?.judge_only && (!model?.efforts ? <EffortField name={prefix+'effort'} value={t.effort} save={effort => update({effort})}/> :
-          model.efforts.length ? <InlineSelect name={prefix+'effort'} value={t.effort} options={model.efforts} save={effort => update({effort})}/> :
-          <span className="model-fixed" aria-label={prefix+'effort 없음'}>—</span>)}
+          !!model.efforts.length && <InlineSelect name={prefix+'effort'} value={t.effort} options={model.efforts} save={effort => update({effort})}/>)}
         {t.provider === 'codex' && !!model?.service_tiers?.length && <InlineSelect name={prefix+'서비스 등급'} value={t.service_tier === 'default' ? '' : t.service_tier || ''}
           options={['',...(model?.service_tiers || []).filter(v => v && v !== 'default')]} save={tier => update({service_tier:tier || undefined})}/>}
         <span className={'model-window'+(t.context_window ? ' is-set' : '')}

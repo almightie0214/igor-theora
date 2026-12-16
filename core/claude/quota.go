@@ -31,15 +31,9 @@ func quotaFromHeaders(h http.Header, model string) (codex.Quota, bool) {
 		if n, err := strconv.ParseInt(h.Get(prefix+"-reset"), 10, 64); err == nil {
 			reset = time.Unix(n, 0).UTC()
 		}
-		q.Windows = append(q.Windows, codex.QuotaWindow{Label: label, UsedPercent: used, ResetsAt: reset, Severity: severity(h.Get(prefix + "-status"))})
+		q.Windows = append(q.Windows, codex.QuotaWindow{Label: label, UsedPercent: used, ResetsAt: reset})
 	}
-	switch h.Get(unifiedPrefix + "overage-status") {
-	case "allowed", "allowed_warning":
-		q.CreditState = "usable"
-	case "rejected":
-		q.CreditState = "none"
-	}
-	return q, len(q.Windows) > 0 || q.CreditState != ""
+	return q, len(q.Windows) > 0
 }
 
 // 7d_oi keeps the oauth/usage label of the same window.
@@ -80,23 +74,11 @@ func unifiedKeys(h http.Header) []string {
 	return append(keys, unknown...)
 }
 
-func severity(status string) string {
-	switch status {
-	case "allowed":
-		return "normal"
-	case "allowed_warning":
-		return "warning"
-	default:
-		return status
-	}
-}
-
 func claudeQuota(data []byte) (codex.Quota, error) {
 	var body struct {
 		Limits []struct {
 			Kind     string    `json:"kind"`
 			Percent  *float64  `json:"percent"`
-			Severity string    `json:"severity"`
 			ResetsAt time.Time `json:"resets_at"`
 			Scope    struct {
 				Model struct {
@@ -104,20 +86,11 @@ func claudeQuota(data []byte) (codex.Quota, error) {
 				} `json:"model"`
 			} `json:"scope"`
 		} `json:"limits"`
-		Extra struct {
-			Enabled *bool `json:"is_enabled"`
-		} `json:"extra_usage"`
 	}
 	if json.Unmarshal(data, &body) != nil || body.Limits == nil {
 		return codex.Quota{}, codex.ErrQuotaFormat
 	}
 	q := codex.Quota{Windows: []codex.QuotaWindow{}}
-	if body.Extra.Enabled != nil {
-		q.CreditState = "none"
-		if *body.Extra.Enabled {
-			q.CreditState = "usable"
-		}
-	}
 	for _, w := range body.Limits {
 		if w.Percent == nil || w.Kind == "" {
 			return codex.Quota{}, codex.ErrQuotaFormat
@@ -138,7 +111,7 @@ func claudeQuota(data []byte) (codex.Quota, error) {
 			}
 			label = "1주 · " + name
 		}
-		q.Windows = append(q.Windows, codex.QuotaWindow{Label: label, UsedPercent: *w.Percent, ResetsAt: w.ResetsAt, Severity: w.Severity})
+		q.Windows = append(q.Windows, codex.QuotaWindow{Label: label, UsedPercent: *w.Percent, ResetsAt: w.ResetsAt})
 	}
 	return q, nil
 }

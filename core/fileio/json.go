@@ -48,13 +48,13 @@ func DecodeJSON(name string, data []byte, dst any, strict bool) error {
 		err = json.Unmarshal(data, dst)
 	}
 	if err != nil {
-		return fmt.Errorf("%s: %w", JSONLocation(name, data, 0, err), err)
+		return fmt.Errorf("%s: %w", JSONLocation(name, data, err), err)
 	}
 	return nil
 }
 
 // JSONLocation lets readers of secrets report a position with a fixed diagnostic.
-func JSONLocation(name string, data []byte, start int64, err error) string {
+func JSONLocation(name string, data []byte, err error) string {
 	var offset int64
 	if syntax, ok := errors.AsType[*json.SyntaxError](err); ok {
 		offset = syntax.Offset
@@ -63,7 +63,7 @@ func JSONLocation(name string, data []byte, start int64, err error) string {
 	} else {
 		return name
 	}
-	before := data[:max(0, min(start+offset-1, int64(len(data))))]
+	before := data[:max(0, min(offset-1, int64(len(data))))]
 	line := bytes.Count(before, []byte{'\n'}) + 1
 	column := utf8.RuneCount(before[bytes.LastIndexByte(before, '\n')+1:]) + 1
 	return fmt.Sprintf("%s:%d:%d", name, line, column)

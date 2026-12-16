@@ -38,21 +38,25 @@ type consoleOutput struct {
 }
 
 func (o *consoleOutput) report(text string, err error) {
-	if err == nil {
-		o.line("progress", text)
-		return
-	}
-	// The command and the shutdown response already deliver the final
-	// error. Do not also print or stream it as a diagnostic.
-	failure := fmt.Errorf("%s: %w", text, err)
 	o.mu.Lock()
-	if o.closing {
-		o.failure = errors.Join(o.failure, failure)
+	if o.closing && err != nil {
+		// The command and shutdown response already deliver the final error.
+		o.failure = errors.Join(o.failure, fmt.Errorf("%s: %w", text, err))
 		o.mu.Unlock()
 		return
 	}
+	if o.closing {
+		select {
+		case o.progress <- text:
+		default:
+		}
+	}
 	o.mu.Unlock()
-	o.line("error", failure.Error())
+	if err != nil {
+		o.line("error", text+": "+err.Error())
+		return
+	}
+	o.line("info", text)
 }
 
 func (o *consoleOutput) line(level, text string) {
@@ -78,12 +82,6 @@ func (o *consoleOutput) publish(e DesktopEvent) {
 	if e.Line != nil {
 		o.sequence++
 		e.Sequence = o.sequence
-		if o.closing && e.Line.Level == "progress" {
-			select {
-			case o.progress <- e.Line.Text:
-			default:
-			}
-		}
 		if len(o.lines) == 32 {
 			o.lines = slices.Delete(o.lines, 0, 1)
 		}

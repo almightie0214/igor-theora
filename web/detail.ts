@@ -74,7 +74,7 @@ export interface Piece {
   started_at: string | null
   ended_at: string | null
   context_usage: number | null
-  last_command: { summary: string; recorded_at: string } | null
+  last_command: { summary: string } | null
 }
 
 export interface Landing {
@@ -107,7 +107,7 @@ export interface Detail {
   origin: {conversation_id: string; words: {seq:number; body:string; recorded_at:string; images:string[]; files:WordFile[]}[]} | null
   messages: { id: number; conversation_id: string | null; conversation_title: string | null; body: string; recorded_at: string; delivered_at: string | null }[]
   stage: { name: string; started_at: string; session_id: number | null; check_name: string | null
-    context_usage: number | null; last_tool: { name: string; recorded_at: string } | null } | null
+    context_usage: number | null; last_tool: { name: string } | null } | null
   acceptance: { snapshot: string; command: string; pinned_at: string } | null
   landing: Landing | null
   provider_switches: { id: number; recorded_at: string; summary: string }[]

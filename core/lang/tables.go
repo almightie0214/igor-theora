@@ -7,7 +7,7 @@ import (
 	"io/fs"
 )
 
-//go:embed */*.json
+//go:embed */text.json
 var tables embed.FS
 
 // Korean is the source language, so it has no table.
@@ -19,33 +19,20 @@ func valid(code string) bool {
 	return err == nil
 }
 
-func table(code string) map[string]string {
-	result := map[string]string{}
-	if !valid(code) {
-		return result
-	}
-	names, err := fs.Glob(tables, code+"/*.json")
-	if err != nil {
-		panic(err)
-	}
-	for _, name := range names {
-		data, err := fs.ReadFile(tables, name)
-		if err != nil {
-			panic(err)
-		}
-		var area map[string]string
-		if err := json.Unmarshal(data, &area); err != nil {
-			panic(fmt.Errorf("language table %s: %w", name, err))
-		}
-		for id, text := range area {
-			result[id] = text
-		}
-	}
-	return result
-}
-
 func Text(code, id string) string {
-	if text, ok := table(code)[id]; ok {
+	if code == "ko" {
+		return id
+	}
+	name := code + "/text.json"
+	data, err := tables.ReadFile(name)
+	if err != nil {
+		return id
+	}
+	var texts map[string]string
+	if err := json.Unmarshal(data, &texts); err != nil {
+		panic(fmt.Errorf("language table %s: %w", name, err))
+	}
+	if text, ok := texts[id]; ok {
 		return text
 	}
 	return id

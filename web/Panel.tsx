@@ -167,7 +167,7 @@ export function Panel({ detail, route, version, navigate, close, connectionError
       {selected === 'progress' && <>
         {connectionError && <ErrorBand stage="연결" text={connectionError} />}
         <Progress detail={detail} path={path} navigate={navigate} returnPiece={previousPiece.current} openContext={id => chooseSession(id, 'context')}/></>}
-      {selected === 'log' && <Commands task={task.id} sessions={sessions.filter(s => s.role === 'implementer')} version={version} round={task.round}/>}
+      {selected === 'log' && <Commands task={task.id} sessions={sessions.filter(s => s.role === 'implementer')} version={version}/>}
       {(selected === 'context' || selected === 'report') && <><SessionPicker sessions={sessions} selected={current} choose={chooseSession}/>
         {current && (selected === 'context' ? <Context key={current.id} task={task.id} s={current} version={version}/> :
           <Reports task={task.id} s={current} version={version}/>)}</>}

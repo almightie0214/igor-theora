@@ -162,6 +162,15 @@ func TestSRTAccountProviderToolReply(t *testing.T) {
 			events := c.events(t.Context(), "")
 			path := c.createConversation(repo, "Read title.txt and tell me the title.")
 			c.waitReply(events, path, accountTitle)
+			if tc.auth == "ChatGPT" {
+				var list struct {
+					Accounts []struct{ Account, Plan, Credits string }
+				}
+				c.get("/api/accounts", &list)
+				if len(list.Accounts) == 0 || list.Accounts[0].Account != "codex" || list.Accounts[0].Plan != "plus" || list.Accounts[0].Credits != "12.50" {
+					t.Fatalf("plan and balance after the reply: %+v", list.Accounts)
+				}
+			}
 			// The fixture catalog reports no efforts: five candidate levels and one request without effort.
 			if n := probes.Load(); n != 6 {
 				t.Errorf("effort measurement sent %d requests", n)
@@ -226,6 +235,9 @@ func accountRoute(t *testing.T, w http.ResponseWriter, r *http.Request, step str
 	}
 	if step == "call" {
 		w.Header().Set(header, token)
+		w.Header().Set("x-codex-plan-type", "plus")
+	} else if step == "answer" {
+		w.Header().Set("x-codex-credits-balance", "12.50")
 	}
 }
 

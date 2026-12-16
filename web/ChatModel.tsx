@@ -29,7 +29,6 @@ export function ChatModel({value, models, disabled, save}: {value?: Target; mode
   if (!current) visible.push({...value, efforts:[value.effort], used:false})
   const providers = [...new Set(visible.map(m => m.provider))]
   const known = current?.efforts ?? []
-  const none = current?.efforts?.length === 0
   const efforts = known.includes(value.effort) ? known : [...known, value.effort]
   return <>
     <select className="model" aria-label="대화 모델" value={key(value)} disabled={disabled} title={key(value)} onFocus={checkUsedModels} onChange={e => {
@@ -37,8 +36,7 @@ export function ChatModel({value, models, disabled, save}: {value?: Target; mode
       save({provider: m.provider, model: m.model, effort: effortFor(m.efforts ?? [], value.effort)})
     }}>{providers.map(p => <optgroup key={p} label={p}>{visible.filter(m => m.provider === p).map(m =>
       <option key={key(m)} value={key(m)}>{m.model}</option>)}</optgroup>)}</select>
-    {none && <span className="effort-none" aria-label="effort 없음">—</span>}
-    {!none && efforts.length > 1 && <select aria-label="effort" value={value.effort} disabled={disabled}
+    {efforts.length > 1 && <select aria-label="effort" value={value.effort} disabled={disabled}
       onChange={e => save({...value, effort: e.target.value})}>{efforts.map(v => <option key={v}>{v}</option>)}</select>}
   </>
 }
