@@ -120,27 +120,20 @@ func Run(ctx context.Context, spec Session) (Result, error) {
 	s.Compact = cmp.Or(s.Compact, config.DefaultCompact)
 	ctx, s.cancel = context.WithCancelCause(ctx)
 	defer s.cancel(nil)
-	s.ensureExecutor = sync.OnceValue(func() error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		var err error
-		s.executor, err = s.Tools.OpenExecutor()
-		return err
-	})
-	// Both roles bring an existing executor, also used by MCP connections.
-	if s.Role == "assistant" || s.Role == "implementer" {
-		if err := s.ensureExecutor(); err != nil {
-			return failed(ctx, err)
-		}
+	if s.Tools.OpenExecutor != nil {
+		s.Tools.OpenExecutor = sync.OnceValues(s.Tools.OpenExecutor)
 	}
 	var warnings string
 	if len(s.Tools.MCP) > 0 {
 		if _, err := s.Tools.forRole(s.Role); err != nil {
 			return Result{Reason: Failed}, err
 		}
+		executor, err := s.Tools.OpenExecutor()
+		if err != nil {
+			return failed(ctx, err)
+		}
 		var stop func()
-		warnings, stop = s.startMCP(ctx)
+		warnings, stop = s.startMCP(ctx, executor)
 		defer stop()
 	}
 	if err := s.open(warnings); err != nil {

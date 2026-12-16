@@ -55,18 +55,20 @@ type mcpServer struct {
 	err      error
 }
 
-func (s *conversation) startMCP(ctx context.Context) (string, func()) {
+func (s *conversation) startMCP(ctx context.Context, e Executor) (string, func()) {
 	var group sync.WaitGroup
 
 	for _, name := range slices.Sorted(maps.Keys(s.Tools.MCP)) {
 		life, cancel := context.WithCancelCause(ctx)
 		c := &mcpServer{name: name, ctx: life, watch: mcpWatch{stall: cmp.Or(s.Tools.Stall, sandbox.DefaultStall), cancel: cancel}}
-		external := s.Tools.MCP[name].External
-		c.external = s.Role == "assistant" && (external == nil || *external)
+		server := s.Tools.MCP[name]
+		c.external = s.Role == "assistant" && (server.External == nil || *server.External)
 		c.stderr.prefix = "[mcp " + name + "] "
 		c.stderr.progress = s.Tools.MCPProgress
 		s.mcpServers = append(s.mcpServers, c)
-		group.Go(func() { c.err = c.connect(s, s.Tools.MCP[name]) })
+		group.Go(func() {
+			c.err = c.open(server, e, func() error { return c.listTools(s, e, server.Tools) })
+		})
 	}
 	group.Wait()
 	var tools []HarnessTool
@@ -105,10 +107,6 @@ func (c *mcpServer) close() error {
 	}
 	c.watch.cancel(nil)
 	return err
-}
-
-func (c *mcpServer) connect(s *conversation, server config.MCPServer) error {
-	return c.open(server, s.executor, func() error { return c.listTools(s, server.Tools) })
 }
 
 // open starts the server, completes the handshake and runs list while the stall watch is armed.
@@ -168,7 +166,7 @@ func ProbeMCP(ctx context.Context, name string, server config.MCPServer, e Execu
 	return p
 }
 
-func (c *mcpServer) listTools(s *conversation, allowed []string) error {
+func (c *mcpServer) listTools(s *conversation, e Executor, allowed []string) error {
 	seen := map[string]bool{}
 	for t, err := range c.client.Tools(c.ctx, nil) {
 		if err != nil {
@@ -187,7 +185,7 @@ func (c *mcpServer) listTools(s *conversation, allowed []string) error {
 			return err
 		}
 		spec := codex.ToolSpec{Name: name, Description: t.Description, Parameters: schema}
-		h, err := c.harness(s, t.Name, spec)
+		h, err := c.harness(s, e, t.Name, spec)
 		if err != nil {
 			return err
 		}

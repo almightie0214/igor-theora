@@ -17,13 +17,13 @@ import (
 
 var imageFormats = map[string]string{".jpg": "jpeg", ".jpeg": "jpeg", ".png": "png", ".gif": "gif", ".webp": "webp"}
 
-func (s *conversation) read(path string) (text string, failed bool) {
+func (s *conversation) read(e Executor, path string) (text string, failed bool) {
 	format := imageFormats[strings.ToLower(filepath.Ext(path))]
 	var limit int64
 	if format != "" {
 		limit = maxImageBytes
 	}
-	data, err := s.executor.ReadFile(path, limit)
+	data, err := e.ReadFile(path, limit)
 	if err != nil {
 		return "error: " + err.Error(), true
 	}

@@ -176,16 +176,6 @@ func (s *conversation) executeBuiltin(ctx context.Context, call codex.Item) (Too
 	}
 	result := "ok"
 	switch call.Name {
-	case "read", "shell":
-		// These are the only worker operations available to a reviewer.
-		if err := s.ensureExecutor(); err != nil {
-			return ToolResult{Text: "error: " + err.Error()}, nil, err
-		}
-		if call.Name == "shell" {
-			return ToolResult{Text: s.shell(ctx, a)}, nil, nil
-		}
-		text, _ := s.read(a.text["path"])
-		return ToolResult{Text: text}, nil, nil
 	case "shell_output":
 		return ToolResult{Text: s.shellOutput(a.id)}, nil, nil
 	case "shell_stop":
@@ -193,15 +183,26 @@ func (s *conversation) executeBuiltin(ctx context.Context, call codex.Item) (Too
 		result = cmp.Or(result, "ok")
 	case "recall":
 		result, err = s.log.recall(a)
-	case "write":
-		err = s.executor.WriteFile(a.text["path"], []byte(a.text["content"]))
-	case "edit":
-		err = s.executor.Edit(a.text["path"], a.text["old"], a.text["new"])
 	case "report":
 		var report *Report
 		report, err = a.report(s.Tools)
 		if err == nil {
 			return ToolResult{Text: "ok", End: Reported}, report, nil
+		}
+	default:
+		e, openErr := s.Tools.OpenExecutor()
+		if openErr != nil {
+			return ToolResult{Text: "error: " + openErr.Error()}, nil, openErr
+		}
+		switch call.Name {
+		case "shell":
+			result = s.shell(ctx, e, a)
+		case "read":
+			result, _ = s.read(e, a.text["path"])
+		case "write":
+			err = e.WriteFile(a.text["path"], []byte(a.text["content"]))
+		case "edit":
+			err = e.Edit(a.text["path"], a.text["old"], a.text["new"])
 		}
 	}
 	if err != nil {

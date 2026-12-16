@@ -135,7 +135,11 @@ func (s *conversation) execute(ctx context.Context, call codex.Item) (ToolResult
 				if _, err := s.builtinArgs(call); err != nil {
 					return ToolResult{Text: "error: " + err.Error()}, nil, nil
 				}
-				read = s.read
+				e, err := s.Tools.OpenExecutor()
+				if err != nil {
+					return ToolResult{}, nil, err
+				}
+				read = func(path string) (string, bool) { return s.read(e, path) }
 			}
 			out, err := s.Permit(ctx, call, read)
 			if out != "" || err != nil {
