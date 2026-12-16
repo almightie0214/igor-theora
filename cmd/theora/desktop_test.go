@@ -72,9 +72,10 @@ func TestSRTDesktopShutdown(t *testing.T) {
 	if err := terminal.Start(); err != nil {
 		t.Fatal(err)
 	}
+	terminalIO, waitTree := trackConsole(t, terminal.Process)
 	exited := make(chan error, 1)
 	go func() { exited <- terminal.Wait() }()
-	receive(t, started, events, "terminal Task")
+	receive(t, started, consoleEvents{stream: events.stream, activity: terminalIO}, "terminal Task")
 	resp := c.desktopRequest("POST", "shutdown")
 	var progress strings.Builder
 	if _, err := io.Copy(&progress, resp.Body); err != nil {
@@ -85,7 +86,8 @@ func TestSRTDesktopShutdown(t *testing.T) {
 			t.Fatal(progress.String())
 		}
 	}
-	waitEvent(t, exited, events, "terminal run to exit")
+	waitEvent(t, exited, events.stream, terminalIO, "terminal run to exit")
+	waitTree()
 	c.terminate = nil
 	c.stop()
 	select {
@@ -190,7 +192,7 @@ func TestDesktopQuestion(t *testing.T) {
 			}
 		}
 	}()
-	if got := receive(t, messages, nil, "desktop question"); got != "question "+strings.TrimPrefix(path, "/api/conversations/") {
+	if got := receive(t, messages, consoleEvents{activity: c.activity}, "desktop question"); got != "question "+strings.TrimPrefix(path, "/api/conversations/") {
 		t.Fatal(got)
 	}
 }

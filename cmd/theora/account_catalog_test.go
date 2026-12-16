@@ -70,14 +70,14 @@ func TestConsoleModelCatalogAccounts(t *testing.T) {
 	refuse.Store(false)
 	done := make(chan []byte, 1)
 	go func() { done <- refresh() }()
-	receive(t, started, nil, "catalog request")
+	receive(t, started, consoleEvents{activity: c.activity}, "catalog request")
 	register("third")
 	c.call("PUT", "/api/accounts/order", map[string]any{"provider": "coral", "accounts": []string{"coral-3", "coral-2", "coral"}}, 200)
 	for _, key := range []string{"coral-3", "coral-2", "coral"} {
 		c.call("DELETE", "/api/accounts/"+key, nil, 200)
 	}
 	finish()
-	if got := string(receive(t, done, nil, "catalog after logout")); !strings.Contains(got, `"error"`) {
+	if got := string(receive(t, done, consoleEvents{activity: c.activity}, "catalog after logout")); !strings.Contains(got, `"error"`) {
 		t.Fatalf("lookup of removed account: %s", got)
 	}
 	if got := string(c.call("GET", "/api/models", nil, 200)); strings.Contains(got, `"provider":"coral"`) {

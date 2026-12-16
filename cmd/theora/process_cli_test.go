@@ -130,16 +130,19 @@ func TestProcessConsoleAddress(t *testing.T) {
 		t.Fatal("console unavailable at the printed address")
 	}
 	checkConsolePort(t, c, profile)
-	child := childCLI(t, home, profile, "", "console", "--port", "0")
+	second := childCLI(t, home, profile, "", "console", "--port", "0")
 	activity := make(testdir.OutputActivity, 1)
-	ctx, cancel := testdir.IdleContext(t.Context(), activity, 10*time.Second)
-	defer cancel()
-	second := exec.CommandContext(ctx, child.Path, child.Args[1:]...)
-	second.Env, second.SysProcAttr = child.Env, child.SysProcAttr
 	var out bytes.Buffer
 	output := io.MultiWriter(&out, activity)
 	second.Stdout, second.Stderr = output, output
-	err := second.Run()
+	if err := second.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := testdir.IdleContext(t.Context(), activity, 10*time.Second, processActivity(second.Process))
+	defer cancel()
+	stop := context.AfterFunc(ctx, func() { second.Process.Kill() })
+	err := second.Wait()
+	stop()
 	if ctx.Err() != nil || !slices.Contains(strings.Fields(out.String()), c.base) {
 		t.Fatalf("second console: %v (%v): %s", err, context.Cause(ctx), &out)
 	}

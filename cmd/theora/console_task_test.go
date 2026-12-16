@@ -135,7 +135,7 @@ func checkConsoleTaskStates(t *testing.T, reason string) {
 	}
 	run := taskRunner(j.t, j.home, j.profile, j.id, j.answer())
 	events := c.events(t.Context(), "")
-	ctx, cancel := testdir.IdleContext(t.Context(), events, 30*time.Second)
+	ctx, cancel := testdir.IdleContext(t.Context(), events.stream, 30*time.Second, events.activity)
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	defer cancel()
@@ -165,13 +165,13 @@ func checkConsoleTaskStates(t *testing.T, reason string) {
 	}
 }
 
-func waitTaskStatus(t *testing.T, ctx context.Context, events <-chan consoleEvent, task, status string) {
+func waitTaskStatus(t *testing.T, ctx context.Context, events consoleEvents, task, status string) {
 	t.Helper()
 	for {
 		select {
 		case <-ctx.Done():
 			t.Fatalf("waiting for %s %s: %v", task, status, ctx.Err())
-		case event, ok := <-events:
+		case event, ok := <-events.stream:
 			if !ok {
 				t.Fatalf("stream closed before %s %s", task, status)
 			}
@@ -253,7 +253,7 @@ func TestSRTTaskNetwork(t *testing.T) {
 	if err := run.Start(); err != nil {
 		t.Fatal(err)
 	}
-	waitChildren := trackConsole(t, run.Process)
+	_, waitChildren := trackConsole(t, run.Process)
 	firstRun <- run.Process
 	if err := run.Wait(); err == nil || len(firstRun) != 0 {
 		t.Fatalf("expected interruption after first command: %v\n%s", err, diagnostic.String())

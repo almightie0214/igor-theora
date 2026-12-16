@@ -17,6 +17,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/taskloop"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -276,16 +277,20 @@ func holdPolicyTask(t *testing.T, j *consoleJob) {
 		<-req.Done()
 		return req.Err()
 	}
-	run := taskRunner(t, j.home, j.profile, j.id, j.answer())
-	go func() { done <- run(ctx) }()
+	opts := taskOptions(t, j.home, j.profile, testdir.Model(t, j.answer()))
+	activity := make(testdir.OutputActivity, 1)
+	opts.Progress = activity
+	go func() { done <- taskloop.Run(ctx, j.id, opts) }()
+	wait, cancelWait := testdir.IdleContext(t.Context(), activity, 30*time.Second, nil)
+	defer cancelWait()
 	select {
 	case <-entered:
 	case err := <-done:
 		cancel()
 		t.Fatalf("Task stopped before planning: %v", err)
-	case <-time.After(30 * time.Second):
+	case <-wait.Done():
 		cancel()
-		t.Fatal("Task did not start planning")
+		t.Fatalf("Task did not start planning: %v", context.Cause(wait))
 	}
 	t.Cleanup(func() {
 		cancel()

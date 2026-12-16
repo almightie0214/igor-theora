@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -19,20 +18,13 @@ type agentGraph struct {
 	Background []conversation.Job
 }
 
-// nextEvent returns the next event of kind whose data contains want; it fails only when no event arrives for 30 s.
-func nextEvent(t *testing.T, events <-chan consoleEvent, kind, want string) consoleEvent {
+// nextEvent returns the next event of kind whose data contains want.
+func nextEvent(t *testing.T, events consoleEvents, kind, want string) consoleEvent {
 	t.Helper()
 	for {
-		select {
-		case e, ok := <-events:
-			if !ok {
-				t.Fatalf("event stream closed waiting for %s %s", kind, want)
-			}
-			if e.Kind == kind && strings.Contains(e.Data, want) {
-				return e
-			}
-		case <-time.After(30 * time.Second):
-			t.Fatalf("no event while waiting for %s %s", kind, want)
+		e := events.next(t, kind+" "+want)
+		if e.Kind == kind && strings.Contains(e.Data, want) {
+			return e
 		}
 	}
 }

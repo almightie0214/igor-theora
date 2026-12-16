@@ -226,14 +226,14 @@ func TestAccountRefreshQuotas(t *testing.T) {
 	accountWantQuota(t, c, "codex-2", 90, "30.00")
 	done := make(chan []byte, 1)
 	go func() { done <- c.call("POST", usedModelsPath+"/refresh", nil, 200) }()
-	receive(t, started, nil, "version refresh")
+	receive(t, started, consoleEvents{activity: c.activity}, "version refresh")
 	unavailable.Store(true)
 	if failures := refresh(); len(failures) != 1 || failures["codex"] == "" {
 		t.Fatalf("account errors: %v", failures)
 	}
 	accountWantQuota(t, c, "codex-2", 60, "21.00")
 	finish()
-	receive(t, done, nil, "catalog refresh")
+	receive(t, done, consoleEvents{activity: c.activity}, "catalog refresh")
 	if requests.Load() != 2 {
 		t.Fatalf("registry requests: %d", requests.Load())
 	}

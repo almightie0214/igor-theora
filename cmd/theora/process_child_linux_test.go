@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/internal/testdir"
 	"golang.org/x/sys/unix"
 )
 
@@ -63,10 +64,12 @@ func prepareCLIProcess() {}
 
 func interruptRun(_ *testing.T, pid int) error { return unix.Kill(pid, unix.SIGINT) }
 
-func processActivity(proc *os.Process) string {
-	data, _ := os.ReadFile(fmt.Sprintf("/proc/%d/io", proc.Pid))
-	return string(data)
+func processActivity(proc *os.Process) processIO {
+	return func() (uint64, error) { return testdir.ProcessTreeIO(strconv.Itoa(proc.Pid)) }
 }
+
+// A detached run is reparented when the console dies.
+func runActivity(_ *testConsole, child *os.Process) processIO { return processActivity(child) }
 
 func waitHandle(handle uintptr) error {
 	for {
@@ -82,7 +85,9 @@ func processForgetLockedGrants(home, repo string) error { return nil }
 
 // Linux can remove a directory that a terminating process still holds. Processes that
 // outlive the console are waited for when the test home is removed (testdir.Home).
-func trackConsole(*testing.T, *os.Process) func() { return func() {} }
+func trackConsole(_ *testing.T, console *os.Process) (processIO, func()) {
+	return processActivity(console), func() {}
+}
 
 // waitProcessEnd fails the test if process pid has not ended within 30 seconds.
 func waitProcessEnd(t *testing.T, pid int) {

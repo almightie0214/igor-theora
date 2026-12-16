@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/taskloop"
@@ -142,6 +143,7 @@ func TestSRTDesktopRunStart(t *testing.T) {
 			cmd.Wait()
 		}
 	}()
+	activity, waitTree := trackConsole(t, cmd.Process)
 	reply := make(chan int, 1)
 	go func() {
 		if start, err := theora.ReadRunStart(pipe); err == nil {
@@ -149,11 +151,12 @@ func TestSRTDesktopRunStart(t *testing.T) {
 		}
 		close(reply)
 	}()
-	code, ok, err := waitProcessEvent(cmd.Process, reply)
+	code, ok, err := waitProcessEvent(activity, reply, 30*time.Second)
 	if err != nil || !ok || code != 200 {
 		t.Fatalf("no startup reply during run: %d, %v", code, err)
 	}
 	checkRejected(j.id, 409)
 	c.call("POST", "/api/tasks/"+j.id+"/stop", nil, 200)
 	cmd.Wait()
+	waitTree()
 }

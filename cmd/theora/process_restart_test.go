@@ -84,10 +84,10 @@ func blockSweep(t *testing.T, home string) (string, func()) {
 	return left, release
 }
 
-func watcherDiagnostic(t *testing.T, lines <-chan string, want string) string {
+func watcherDiagnostic(t *testing.T, c *testConsole, lines <-chan string, want string) string {
 	t.Helper()
 	for {
-		line := receive(t, lines, nil, want)
+		line := receive(t, lines, consoleEvents{activity: c.activity}, want)
 		if strings.Contains(line, want) {
 			return line
 		}
@@ -110,7 +110,7 @@ func processWatcherLoss(t *testing.T) {
 	if err := next.guard.Kill(); err != nil {
 		t.Fatal(err)
 	}
-	watcherDiagnostic(t, lines, "준비 통보 실패")
+	watcherDiagnostic(t, next, lines, "준비 통보 실패")
 	var status struct{ Cleaning bool }
 	next.get("/api/health", &status)
 	if !status.Cleaning {
@@ -362,7 +362,7 @@ func leaveInterruptedSession(t *testing.T, home, profile string) (string, []stri
 	// The outer Windows test job denies breakaway. The watcher must
 	// still run in that job until explicitly killed.
 	if runtime.GOOS == "windows" {
-		line := watcherDiagnostic(t, lines, "작업 개체 전체")
+		line := watcherDiagnostic(t, old, lines, "작업 개체 전체")
 		if !strings.Contains(line, "분리하지 못했습니다") || !strings.Contains(line, "다음에 켤 때 정리합니다") {
 			t.Fatal(line)
 		}
@@ -373,7 +373,7 @@ func leaveInterruptedSession(t *testing.T, home, profile string) (string, []stri
 	if err := old.guard.Kill(); err != nil {
 		t.Fatal(err)
 	}
-	watcherDiagnostic(t, lines, "정리 프로세스 사용 불가")
+	watcherDiagnostic(t, old, lines, "정리 프로세스 사용 불가")
 	var health struct {
 		OK    bool
 		Error string `json:"cleanup_error"`
@@ -431,7 +431,7 @@ func processShellDuringCleanup(t *testing.T) {
 	}
 	release()
 	for status.Cleaning {
-		event, ok, err := waitProcessEvent(c.process, events)
+		event, ok, err := waitProcessEvent(c.activity, events.stream, 30*time.Second)
 		if !ok || err != nil {
 			t.Fatal("cleanup notification", err)
 		}
@@ -523,7 +523,7 @@ func processRestartSession(t *testing.T, locked bool) {
 		return
 	}
 	// The terminal's last startup line must not keep saying the sweep is running.
-	for !strings.Contains(receive(t, lines, nil, "cleanup finished line"), "지난 세션의 샌드박스 정리 끝") {
+	for !strings.Contains(receive(t, lines, consoleEvents{activity: restarted.activity}, "cleanup finished line"), "지난 세션의 샌드박스 정리 끝") {
 	}
 }
 
@@ -538,7 +538,7 @@ func checkLockedCleanup(t *testing.T, restarted *testConsole, lines <-chan strin
 	}
 	for _, phase := range []string{"이전 콘솔 종료 후 정리 실패", "지난 세션 정리 실패"} {
 		for {
-			line := receive(t, lines, nil, "locked file diagnostic")
+			line := receive(t, lines, consoleEvents{activity: restarted.activity}, "locked file diagnostic")
 			if strings.Contains(line, filepath.Base(marker)) && strings.Contains(line, phase) {
 				break
 			}
@@ -649,7 +649,7 @@ func holdForget(t *testing.T, repo string) ([]string, func(*testConsole, string)
 			})
 			release()
 		}()
-		if startErr, _, idle := waitProcessEvent(c.process, entered); idle != nil {
+		if startErr, _, idle := waitProcessEvent(c.activity, entered, 30*time.Second); idle != nil {
 			t.Fatal(idle)
 		} else if startErr != nil {
 			t.Fatal(startErr)
@@ -822,7 +822,7 @@ func TestSRTProcessRestartQuestion(t *testing.T) {
 	c := startConsole(t, home, profile, model)
 	events := c.events(t.Context(), cursor)
 	for {
-		ev := receive(t, events, nil, "startup idle status")
+		ev := events.next(t, "startup idle status")
 		if ev.Kind == "status" && strings.Contains(ev.Data, `"role":"idle"`) {
 			break
 		}

@@ -54,7 +54,7 @@ func TestConsoleWithoutChildren(t *testing.T) {
 	if _, err := os.Stat(left); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("console did not clean", err)
 	}
-	watcherDiagnostic(t, lines, "정리 프로세스 사용 불가")
+	watcherDiagnostic(t, c, lines, "정리 프로세스 사용 불가")
 }
 
 func TestSRTConsoleJobExit(t *testing.T) {

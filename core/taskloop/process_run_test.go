@@ -37,7 +37,7 @@ func TestProcessDuplicateRun(t *testing.T) {
 	}
 	activity := make(testdir.OutputActivity, 1)
 	f.opts.Progress = activity
-	ctx, cancel := testdir.IdleContext(t.Context(), activity, 20*time.Second)
+	ctx, cancel := testdir.IdleContext(t.Context(), activity, 20*time.Second, nil)
 	finished := make(chan struct{})
 	var firstErr error
 	go func() { defer close(finished); firstErr = taskloop.Run(ctx, f.task.ID, f.opts) }()

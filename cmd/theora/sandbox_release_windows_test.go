@@ -145,9 +145,10 @@ func runWithBlockedRelease(t *testing.T, home, profile, id, path, before string)
 		t.Fatal(err)
 	}
 	defer cmd.Process.Kill()
+	runIO, waitTree := trackConsole(t, cmd.Process)
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
-	ctx, cancel := testdir.IdleContext(t.Context(), activity, 30*time.Second)
+	ctx, cancel := testdir.IdleContext(t.Context(), activity, 30*time.Second, runIO)
 	defer cancel()
 	request := func(role string) chatRequest {
 		t.Helper()
@@ -188,5 +189,6 @@ func runWithBlockedRelease(t *testing.T, home, profile, id, path, before string)
 	case <-ctx.Done():
 		t.Fatal(context.Cause(ctx))
 	}
+	waitTree()
 	return output.String()
 }

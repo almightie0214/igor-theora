@@ -50,7 +50,7 @@ func TestSRTProcessConsoleStop(t *testing.T) {
 		attach := watchRun(t, c)
 		c.call("POST", path+"/run", nil, 200)
 		receive(t, started, events, "running Task's provider request")
-		exited := attach()
+		exited, runIO := attach()
 		if exited == nil {
 			t.Fatal("no running harness")
 		}
@@ -80,7 +80,7 @@ func TestSRTProcessConsoleStop(t *testing.T) {
 		if err := c.waitCanceled(ctx, id); err != nil {
 			t.Fatal(err)
 		}
-		waitEvent[struct{}, consoleEvent](t, exited, nil, "stopped harness to exit")
+		waitEvent[struct{}, consoleEvent](t, exited, nil, runIO, "stopped harness to exit")
 		c.get(path, &detail)
 		if detail.Summary.Display != "stopped" || detail.Summary.Reason != "canceled" {
 			t.Fatalf("stopped task: %+v", detail.Summary)
@@ -125,12 +125,12 @@ func (c *testConsole) waitCanceled(parent context.Context, id string) error {
 	}
 }
 
-func waitTaskChange(ctx context.Context, events <-chan consoleEvent, id string) error {
+func waitTaskChange(ctx context.Context, events consoleEvents, id string) error {
 	for {
 		select {
 		case <-ctx.Done():
 			return fmt.Errorf("waiting for %s to be canceled: %w", id, ctx.Err())
-		case event, ok := <-events:
+		case event, ok := <-events.stream:
 			if !ok {
 				return fmt.Errorf("event stream closed before %s was canceled", id)
 			}

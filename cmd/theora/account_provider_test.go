@@ -181,7 +181,7 @@ func TestSRTAccountProviderToolReply(t *testing.T) {
 }
 
 // accountFiles sends a text file and a PDF as the next words and checks the request the provider received.
-func accountFiles(t *testing.T, c *testConsole, events <-chan consoleEvent, path, provider string, attached *atomic.Pointer[[]byte]) {
+func accountFiles(t *testing.T, c *testConsole, events consoleEvents, path, provider string, attached *atomic.Pointer[[]byte]) {
 	t.Helper()
 	const ask = "What do these say?"
 	plan := codex.File{Name: "plan.pdf", Data: []byte("%PDF-1.4\n%%EOF\n")}

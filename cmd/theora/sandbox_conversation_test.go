@@ -1,6 +1,7 @@
 package main_test
 
 import (
+	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -14,7 +15,7 @@ type sandboxChat struct {
 	*testConsole
 	home, profile, repo, path string
 	mode                      string
-	eventsCh                  <-chan consoleEvent
+	eventsCh                  consoleEvents
 	provider                  chatProvider
 }
 
@@ -50,19 +51,23 @@ func (c *sandboxChat) sandboxResult(word string) string {
 		if p := c.view(c.path).Pending; p != nil {
 			c.t.Fatalf("%s needs permission: %s %s", word, p.Target, p.Reason)
 		}
+		ctx, cancel := testdir.IdleContext[struct{}](c.t.Context(), nil, 30*time.Second, c.activity)
 		select {
 		case req := <-c.provider:
+			cancel()
 			out := testdir.ToolOutput(req.input, "")
 			req.reply <- testdir.Text(word + " finished.")
 			s := chatSession{testConsole: c.testConsole, events: c.eventsCh, path: c.path}
 			s.chatFinish(word)
 			return out
-		case _, ok := <-c.eventsCh:
+		case _, ok := <-c.eventsCh.stream:
+			cancel()
 			if !ok {
 				c.t.Fatalf("event stream closed while waiting for tool result for %s", word)
 			}
-		case <-time.After(30 * time.Second):
-			c.t.Fatalf("no progress waiting for tool result for %s", word)
+		case <-ctx.Done():
+			cancel()
+			c.t.Fatalf("waiting for tool result for %s: %v", word, context.Cause(ctx))
 		}
 	}
 }

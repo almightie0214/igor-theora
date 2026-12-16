@@ -14,7 +14,7 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-func taskApprovalCard(c *testConsole, events <-chan consoleEvent, path, contract string) string {
+func taskApprovalCard(c *testConsole, events consoleEvents, path, contract string) string {
 	c.t.Helper()
 	var id string
 	waitConsole(c.t, events, "registration card for "+contract, func() bool {
@@ -31,9 +31,9 @@ func taskApprovalCard(c *testConsole, events <-chan consoleEvent, path, contract
 	return path + "/asks/" + id
 }
 
-func taskStopApprovedRun(t *testing.T, c *testConsole, id string, events <-chan consoleEvent) {
+func taskStopApprovedRun(t *testing.T, c *testConsole, id string, events consoleEvents) {
 	t.Helper()
-	ctx, cancel := testdir.IdleContext(t.Context(), events, 15*time.Second)
+	ctx, cancel := testdir.IdleContext(t.Context(), events.stream, 15*time.Second, events.activity)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "POST", c.base+"/api/tasks/"+id+"/stop", nil)
 	if err != nil {
@@ -114,12 +114,12 @@ func TestSRTTaskApproveSpec(t *testing.T) {
 	attach := watchRun(t, c)
 	var runID string
 	defer func() {
-		exited := attach()
+		exited, runIO := attach()
 		if runID != "" {
 			taskStopApprovedRun(t, c, runID, events)
 		}
 		if exited != nil {
-			waitEvent(t, exited, events, "detached run to exit after stop")
+			waitEvent(t, exited, events.stream, runIO, "detached run to exit after stop")
 		}
 	}()
 	c.call("POST", first, approve, http.StatusOK)
@@ -156,7 +156,7 @@ func TestSRTTaskApproveSpec(t *testing.T) {
 	})
 }
 
-func checkTaskGateRegistration(t *testing.T, c *testConsole, events <-chan consoleEvent, repo string) (string, func(string)) {
+func checkTaskGateRegistration(t *testing.T, c *testConsole, events consoleEvents, repo string) (string, func(string)) {
 	t.Helper()
 	gatePath := filepath.Join(repo, "theora.gate.json")
 	git := func(args ...string) {
@@ -187,7 +187,7 @@ func checkTaskGateRegistration(t *testing.T, c *testConsole, events <-chan conso
 	return path, setDefinition
 }
 
-func checkRejectedTask(t *testing.T, c *testConsole, events <-chan consoleEvent, path, reply string) {
+func checkRejectedTask(t *testing.T, c *testConsole, events consoleEvents, path, reply string) {
 	t.Helper()
 	waitConsole(t, events, reply, func() bool {
 		v := c.view(path)
