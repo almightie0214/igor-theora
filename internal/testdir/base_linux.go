@@ -137,19 +137,30 @@ func ProcessTreeIO(roots ...string) (uint64, error) {
 				total += n
 			}
 		}
-		lists, err := filepath.Glob(dir + "/task/*/children")
+		children, err := ChildPIDs(pid)
 		if err != nil {
 			return 0, err
 		}
-		for _, list := range lists {
-			children, err := procFile(list)
-			if err != nil {
-				return 0, err
-			}
-			queue = append(queue, strings.Fields(children)...)
-		}
+		queue = append(queue, children...)
 	}
 	return total, nil
+}
+
+// ChildPIDs includes children created by any thread in the process.
+func ChildPIDs(pid string) ([]string, error) {
+	lists, err := filepath.Glob("/proc/" + pid + "/task/*/children")
+	if err != nil {
+		return nil, err
+	}
+	var pids []string
+	for _, list := range lists {
+		children, err := procFile(list)
+		if err != nil {
+			return nil, err
+		}
+		pids = append(pids, strings.Fields(children)...)
+	}
+	return pids, nil
 }
 
 // Processes may exit or temporarily lose access to their I/O data at exec.

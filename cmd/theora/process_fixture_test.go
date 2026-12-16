@@ -159,6 +159,13 @@ func addTaskCLI(t *testing.T, home, profile, path string, env ...string) string 
 
 type processIO func() (uint64, error)
 
+// A standalone Task does work in the root process too.
+func trackRun(t *testing.T, run *os.Process) (processIO, func()) {
+	t.Helper()
+	tree, wait := trackProcessTree(t, run)
+	return tree.activity, wait
+}
+
 type testConsole struct {
 	activity          processIO
 	recentLines       []string // Read only after stderr is drained.
@@ -222,11 +229,11 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 		}
 	})
 	t.Cleanup(kill)
-	activity, waitChildren := trackConsole(t, cmd.Process)
-	c.activity = activity
-	base, login := consoleAddress(t, receive(t, first, consoleEvents{activity: activity}, "console startup"))
+	tree, waitChildren := trackProcessTree(t, cmd.Process)
+	base, login := consoleAddress(t, receive(t, first, consoleEvents{activity: tree.activity}, "console startup"))
 	// No conversation or Task can start before the fixture sends its first request.
 	guard := pinChild(t, cmd.Process.Pid, cmd.Path, 0)
+	c.activity = tree.consoleActivity(t, cmd.Process, guard)
 	stop := sync.OnceFunc(func() {
 		kill()
 		waitChildren()

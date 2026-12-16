@@ -46,7 +46,7 @@ func TestSRTInterruptRunningCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer run.Process.Kill()
-	runIO, waitTree := trackConsole(t, run.Process)
+	runIO, waitTree := trackRun(t, run.Process)
 	ctx, cancel := testdir.IdleContext(t.Context(), activity, 30*time.Second, runIO)
 	defer cancel()
 	exited := make(chan error, 1)

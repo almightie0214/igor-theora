@@ -134,6 +134,55 @@ func processActivity(proc *os.Process) processIO {
 // The console job retains the detached run even after its parent exits.
 func runActivity(c *testConsole, _ *os.Process) processIO { return c.activity }
 
+type processTree struct {
+	job      windows.Handle
+	activity processIO
+}
+
+// Hold independent handles: a detached Task can outlive cmd.Wait.
+// The console and its private Windows console host both do I/O while idle.
+func (tree processTree) consoleActivity(t *testing.T, console, _ *os.Process) processIO {
+	t.Helper()
+	root, err := os.FindProcess(console.Pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { root.Release() })
+	ignore := []processIO{processActivity(root)}
+	if host := pinChild(t, console.Pid, "conhost.exe", 0); host != nil {
+		t.Cleanup(func() { host.Release() })
+		// A host started before job assignment is not in the total.
+		var member int32
+		var queryErr error
+		err := host.WithHandle(func(h uintptr) {
+			ok, _, e := windows.NewLazySystemDLL("kernel32.dll").NewProc("IsProcessInJob").Call(h, uintptr(tree.job), uintptr(unsafe.Pointer(&member)))
+			if ok == 0 {
+				queryErr = e
+			}
+		})
+		if err := errors.Join(err, queryErr); err != nil {
+			t.Fatal(err)
+		}
+		if member != 0 {
+			ignore = append(ignore, processActivity(host))
+		}
+	}
+	return func() (uint64, error) {
+		total, err := tree.activity()
+		if err != nil {
+			return 0, err
+		}
+		for _, sample := range ignore {
+			n, err := sample()
+			if err != nil {
+				return 0, err
+			}
+			total -= n
+		}
+		return total, nil
+	}
+}
+
 func jobActivity(job windows.Handle) processIO {
 	return func() (uint64, error) {
 		var accounting struct {
@@ -162,7 +211,7 @@ func processForgetLockedGrants(home, repo string) error {
 // endWithTest has nothing to add: the job the test process is in (testdir) ends the child.
 func endWithTest(*exec.Cmd) {}
 
-func trackConsole(t *testing.T, console *os.Process) (processIO, func()) {
+func trackProcessTree(t *testing.T, console *os.Process) (processTree, func()) {
 	t.Helper()
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
@@ -195,7 +244,7 @@ func trackConsole(t *testing.T, console *os.Process) (processIO, func()) {
 		t.Fatal(err)
 	}
 	activity := jobActivity(job)
-	return activity, func() {
+	return processTree{job, activity}, func() {
 		t.Helper()
 		const activeProcessZero = 4 // JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO
 		err := waitWindowsEvent(activity, func(ms uint32) (bool, error) {

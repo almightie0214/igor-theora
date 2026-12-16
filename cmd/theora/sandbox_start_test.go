@@ -121,7 +121,7 @@ func TestSRTTaskStartupStall(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	activity, waitTree := trackConsole(t, cmd.Process)
+	activity, waitTree := trackRun(t, cmd.Process)
 	go func() { _ = cmd.Wait(); result <- out.String() }()
 	writer := startupWriter(t, connect, consoleEvents{activity: activity})
 	defer writer.Close()

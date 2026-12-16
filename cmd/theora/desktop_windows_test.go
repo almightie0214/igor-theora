@@ -143,7 +143,7 @@ func TestSRTDesktopRunStart(t *testing.T) {
 			cmd.Wait()
 		}
 	}()
-	activity, waitTree := trackConsole(t, cmd.Process)
+	activity, waitTree := trackRun(t, cmd.Process)
 	reply := make(chan int, 1)
 	go func() {
 		if start, err := theora.ReadRunStart(pipe); err == nil {

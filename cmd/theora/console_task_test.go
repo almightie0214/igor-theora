@@ -253,7 +253,7 @@ func TestSRTTaskNetwork(t *testing.T) {
 	if err := run.Start(); err != nil {
 		t.Fatal(err)
 	}
-	_, waitChildren := trackConsole(t, run.Process)
+	_, waitChildren := trackRun(t, run.Process)
 	firstRun <- run.Process
 	if err := run.Wait(); err == nil || len(firstRun) != 0 {
 		t.Fatalf("expected interruption after first command: %v\n%s", err, diagnostic.String())

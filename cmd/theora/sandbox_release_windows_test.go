@@ -145,7 +145,7 @@ func runWithBlockedRelease(t *testing.T, home, profile, id, path, before string)
 		t.Fatal(err)
 	}
 	defer cmd.Process.Kill()
-	runIO, waitTree := trackConsole(t, cmd.Process)
+	runIO, waitTree := trackRun(t, cmd.Process)
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
 	ctx, cancel := testdir.IdleContext(t.Context(), activity, 30*time.Second, runIO)

@@ -72,7 +72,7 @@ func TestSRTDesktopShutdown(t *testing.T) {
 	if err := terminal.Start(); err != nil {
 		t.Fatal(err)
 	}
-	terminalIO, waitTree := trackConsole(t, terminal.Process)
+	terminalIO, waitTree := trackRun(t, terminal.Process)
 	exited := make(chan error, 1)
 	go func() { exited <- terminal.Wait() }()
 	receive(t, started, consoleEvents{stream: events.stream, activity: terminalIO}, "terminal Task")
