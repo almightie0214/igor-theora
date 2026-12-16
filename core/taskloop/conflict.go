@@ -26,7 +26,7 @@ func (r *run) resolveWorktree(ctx context.Context, actual, tree string, paths []
 	defer func() { err = errors.Join(err, fileio.RemoveAll(dir)) }()
 	cache, err := os.MkdirTemp(root, "conflict-cache-")
 	if err != nil {
-		return "", err
+		return "", r.startFailure(ctx, err)
 	}
 	defer func() { err = errors.Join(err, fileio.RemoveAll(cache)) }()
 	index := filepath.Join(r.dir, "conflict-index")
@@ -85,7 +85,7 @@ func (r *run) conflictSessions(ctx context.Context, dir, cache string, paths, de
 		}
 		w, err := r.workerWithDeny(ctx, dir, cache, filepath.Join(cache, "state"), false, deny)
 		if err != nil {
-			return fmt.Errorf("충돌 해결 샌드박스 시작 실패: %w", err)
+			return err
 		}
 		s := session.Session{Role: "implementer", Provider: p, Contract: implementerContract, AgentsMD: r.agents, ClaudeMD: r.claude,
 			Brief: "사람의 작업과 착륙한 변경을 모두 살려 충돌 표시를 없애라. 충돌 파일: " + strings.Join(paths, ", ")}

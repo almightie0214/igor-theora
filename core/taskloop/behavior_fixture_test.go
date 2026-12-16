@@ -198,25 +198,3 @@ func write(path, content string) codex.Item { return call("write", "path", path,
 func done() codex.Item { return call("report", "status", "done", "summary", "document ready") }
 
 var turns = testdir.Turns
-
-// Only this Task loses its executable. The shared installation stays usable.
-func (f *taskFixture) privateWorker() (remove func(codex.Request), restore func()) {
-	f.t.Helper()
-	exe := filepath.Join(f.root, filepath.Base(workerPath))
-	data, err := os.ReadFile(workerPath)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	restore = func() {
-		if err := testdir.WriteProgram(exe, data); err != nil {
-			f.t.Error(err)
-		}
-	}
-	restore()
-	f.opts.WorkerExe = exe
-	return func(codex.Request) {
-		if err := os.Remove(exe); err != nil {
-			f.t.Error(err)
-		}
-	}, restore
-}

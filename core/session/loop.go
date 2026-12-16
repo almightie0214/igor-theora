@@ -96,6 +96,8 @@ type Result struct {
 	Usage       codex.Usage
 }
 
+var ErrSandboxStart = errors.New("샌드박스 시작 실패")
+
 const noProgressLimit = 3
 const continuePrompt = "사용할 수 있는 도구로 작업을 이어가세요."
 
@@ -483,7 +485,7 @@ func (s *conversation) applyResponse(ctx context.Context, resp codex.Response, i
 		}
 		report, reason, err := s.finishCall(ctx, call, resp.Status == "incomplete", i == lastCall)
 		if err != nil {
-			return nil, Failed, err
+			return nil, Failed, s.skipCalls(resp.Items[i+1:], err)
 		}
 		if ctx.Err() != nil {
 			return nil, Canceled, ctx.Err()
@@ -563,17 +565,22 @@ func (s *conversation) finishCall(ctx context.Context, call codex.Item, incomple
 			s.background[s.work.Background] = *s.work
 		}
 	}
-	if ctx.Err() != nil {
+	// A failed launch cancels the owning Task. Keep the cause for the
+	// transcript even when that cancellation has already reached us.
+	if ctx.Err() != nil && !errors.Is(err, ErrSandboxStart) {
 		return nil, Canceled, nil
 	}
 	out := codex.Item{Kind: "function_call_output", Name: call.Name, CallID: call.CallID, Output: result.Text}
-	row := entry[any]{Source: "tool_output", Item: out, Work: s.work, Usage: line, Instruction: result.InstructionFrom, Cut: err != nil}
+	row := exchangeRow[any]{entry: entry[any]{Source: "tool_output", Item: out, Work: s.work, Usage: line, Instruction: result.InstructionFrom}}
+	if err != nil {
+		row.Error = err.Error()
+	}
 	if s.toolImage != nil {
 		row.Image = s.toolImage
 		s.images = append(s.images, *s.toolImage)
 		s.toolImage = nil
 	}
-	id := s.log.writeEntry(row)
+	id := s.log.write(row)
 	if s.log.err != nil {
 		return nil, Failed, s.log.err
 	}

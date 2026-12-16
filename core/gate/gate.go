@@ -59,7 +59,7 @@ type Deps struct {
 	Repo              *snapshot.Repo
 	Workspace, RunDir string
 	Stall             time.Duration
-	Start             func(ctx context.Context, dir, cache string, readOnly bool) (Worker, error)
+	Start             func(ctx context.Context, dir string, readOnly bool) (Worker, string, error)
 	RecordCheck       func(CheckResult) error
 	EnterCheck        func(command string) func()
 	Session           func(context.Context, session.Session) (session.Result, error)
@@ -233,18 +233,6 @@ func (a Acceptance) changed(ctx context.Context, repo *snapshot.Repo, candidate 
 	return flags, nil
 }
 
-func (d Deps) startWorker(ctx context.Context, dir string, readOnly bool) (Worker, string, error) {
-	cache, err := os.MkdirTemp(d.Workspace, "cache-")
-	if err != nil {
-		return nil, "", err
-	}
-	w, err := d.Start(ctx, dir, cache, readOnly)
-	if err != nil {
-		return nil, "", errors.Join(err, fileio.RemoveAll(cache))
-	}
-	return w, cache, nil
-}
-
 type checkPurpose int
 
 const (
@@ -257,7 +245,7 @@ func (d Deps) check(ctx context.Context, dir string, checks []CheckResult, purpo
 	if len(checks) == 0 {
 		return nil
 	}
-	w, cache, err := d.startWorker(ctx, dir, false)
+	w, cache, err := d.Start(ctx, dir, false)
 	if err != nil {
 		return err
 	}

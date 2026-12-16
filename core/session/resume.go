@@ -344,7 +344,9 @@ func (r *replay) readOutput(row transcriptRow, item *codex.Item) error {
 	}
 	call := r.calls[i]
 	item.Name = call.Name
-	if row.Cut && r.cutReason == "" {
+	if row.Error != "" {
+		r.cutReason = row.Error
+	} else if row.Cut && r.cutReason == "" {
 		r.cutReason = strings.TrimPrefix(item.Output, "error: ")
 	}
 	if item.Output == "ok" {
@@ -383,6 +385,22 @@ func (r *replay) recoverReview(call codex.Item) (bool, error) {
 	return true, nil
 }
 
+// Record later calls before the session closes so the console need not
+// wait for a restart to distinguish skipped commands from lost results.
+func (s *conversation) skipCalls(items []codex.Item, cause error) error {
+	for _, call := range items {
+		if call.Kind == "function_call" {
+			s.log.add("tool_output", skippedCall(call, cause.Error()), nil)
+		}
+	}
+	return cause
+}
+
+func skippedCall(call codex.Item, cause string) codex.Item {
+	return codex.Item{Kind: "function_call_output", Name: call.Name, CallID: call.CallID,
+		Output: "error: 앞선 호출이 중단되어 실행하지 못함 · " + cause}
+}
+
 func (r *replay) finish() {
 	// The replacement worker cannot recover jobs still pending in the previous worker.
 	for bg, fact := range r.background {
@@ -396,20 +414,8 @@ func (r *replay) finish() {
 		r.publishText(r.ids[len(r.ids)-1], item)
 	}
 	for _, call := range r.calls {
-		out := codex.Item{Kind: "function_call_output", Name: call.Name, CallID: call.CallID,
-			Output: "error: 하네스가 다시 시작되어 이 호출의 결과를 알 수 없다. 필요하면 다시 부른다."}
-		if r.cutReason != "" {
-			out.Output = "error: 앞선 호출이 중단되어 실행하지 못함 · " + r.cutReason
-		} else if r.response.Status == "completed" {
-			// A complete provider reply can precede its tool-output row on disk.
-			// A pure report has no external effects to repeat.
-			if ok, err := r.recoverReview(call); ok && err == nil {
-				out.Output = "ok"
-			} else if err != nil {
-				out.Output = "error: " + err.Error()
-			}
-		}
-		id := r.log.writeEntry(entry[any]{Source: "tool_output", Item: out, Cut: out.Output != "ok"})
+		out, cut := r.missingOutput(call)
+		id := r.log.writeEntry(entry[any]{Source: "tool_output", Item: out, Cut: cut})
 		r.appendTail(id, out, "")
 		r.record(Event{Item: &out})
 	}
@@ -420,6 +426,26 @@ func (r *replay) finish() {
 	if r.nudge {
 		r.appendItem("harness", message(continuePrompt))
 	}
+}
+
+// Only the first pending call could have run before interruption.
+func (r *replay) missingOutput(call codex.Item) (codex.Item, bool) {
+	if r.cutReason != "" {
+		return skippedCall(call, r.cutReason), false
+	}
+	out := codex.Item{Kind: "function_call_output", Name: call.Name, CallID: call.CallID}
+	if r.response.Status == "completed" {
+		if ok, err := r.recoverReview(call); ok {
+			out.Output = "ok"
+			return out, false
+		} else if err != nil {
+			out.Output = "error: " + err.Error()
+			return out, false
+		}
+	}
+	r.cutReason = "하네스가 다시 시작되어 이 호출의 결과를 알 수 없다. 필요하면 다시 부른다."
+	out.Output = "error: " + r.cutReason
+	return out, true
 }
 
 func (s *conversation) setWindow(size int) {

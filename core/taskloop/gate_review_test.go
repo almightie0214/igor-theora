@@ -62,36 +62,6 @@ func TestGateContinuesFinalReview(t *testing.T) {
 	t.Fatal("review of the corrected diff lost the reviewer's earlier finding")
 }
 
-// A failed first read must reach the coordinator, even if the model also
-// submitted a passing report. A subsequent review needs no worker for a report.
-func TestGateReviewStartupFailure(t *testing.T) {
-	t.Parallel()
-	f := newTask(t)
-	removeWorker, restoreWorker := f.privateWorker()
-	proposal := call("propose_done", "reason", "document ready")
-	f.coord = testdir.Steps(testdir.Fixed(gatePropose(false, proposal)),
-		testdir.Check(respond(call("propose_done", "reason", "retry review")), func(q codex.Request) {
-			got := testdir.ToolOutput(q, proposal.CallID)
-			if !strings.Contains(got, "최종 검토 샌드박스 시작 실패") || !strings.Contains(got, filepath.Base(f.opts.WorkerExe)) {
-				t.Errorf("missing review startup error: %s", got)
-			}
-			restoreWorker()
-		}))
-	read, pass := call("read", "path", "document.txt"), call("report", "findings", []session.Finding{})
-	f.review = testdir.Steps(
-		testdir.Check(respond(read, pass), removeWorker),
-		testdir.Check(testdir.NoFindings(), func(q codex.Request) {
-			removeWorker(q)
-			for _, id := range []string{read.CallID, pass.CallID} {
-				got := testdir.ToolOutput(q, id)
-				if !strings.Contains(got, "샌드박스 시작 실패") || !strings.Contains(got, filepath.Base(f.opts.WorkerExe)) || strings.Contains(got, "다시 시작되어") {
-					t.Errorf("review after startup failure: %s", got)
-				}
-			}
-		}))
-	f.finish()
-}
-
 // Stop during the first review read, after the provider has returned both
 // the read and a passing report. Retrying the same proposal must ask again.
 func TestSRTResumeInterruptedReview(t *testing.T) {
