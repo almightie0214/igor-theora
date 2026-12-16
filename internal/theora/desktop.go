@@ -38,11 +38,21 @@ type consoleOutput struct {
 }
 
 func (o *consoleOutput) report(text string, err error) {
-	if err != nil {
-		o.line("error", text+": "+err.Error())
+	if err == nil {
+		o.line("progress", text)
 		return
 	}
-	o.line("progress", text)
+	// The command and the shutdown response already deliver the final
+	// error. Do not also print or stream it as a diagnostic.
+	failure := fmt.Errorf("%s: %w", text, err)
+	o.mu.Lock()
+	if o.closing {
+		o.failure = errors.Join(o.failure, failure)
+		o.mu.Unlock()
+		return
+	}
+	o.mu.Unlock()
+	o.line("error", failure.Error())
 }
 
 func (o *consoleOutput) line(level, text string) {
@@ -68,10 +78,7 @@ func (o *consoleOutput) publish(e DesktopEvent) {
 	if e.Line != nil {
 		o.sequence++
 		e.Sequence = o.sequence
-		if o.closing {
-			if e.Line.Level == "error" {
-				o.failure = errors.Join(o.failure, errors.New(e.Line.Text))
-			}
+		if o.closing && e.Line.Level == "progress" {
 			select {
 			case o.progress <- e.Line.Text:
 			default:

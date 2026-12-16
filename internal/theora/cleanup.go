@@ -262,8 +262,11 @@ func (a *consoleAPI) startCleanup(ctx context.Context, output *consoleOutput) {
 		output.line("error", "이전 콘솔 종료 후 정리 실패: "+message)
 	}
 	sweepSession(ctx, a.conversations, err)
+	if a.conversations.Cleaning() {
+		return
+	}
 	if failure, _ := a.conversations.CleanupStatus(); failure != nil {
-		output.report("지난 세션 정리 실패", failure)
+		output.line("error", "지난 세션 정리 실패: "+failure.Error())
 	} else {
 		output.line("success", "지난 세션의 샌드박스 정리 끝")
 	}
