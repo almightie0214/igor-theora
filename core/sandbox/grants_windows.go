@@ -117,6 +117,10 @@ type Registration struct {
 			Group bool `json:"group_exists"`
 		}
 		Profile struct{ State string } `json:"profile_grant"`
+		Grants  struct {
+			State          string
+			Roots, Pending []string
+		} `json:"persistent_grants"`
 	}
 	WFP struct {
 		Loopback bool `json:"allow_loopback"`
@@ -164,9 +168,6 @@ func checkSandbox(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, err = MatchingAdminHelper(exe); err != nil {
-		return err
-	}
 	status, err := ReadRegistration(ctx, exe)
 	if err != nil {
 		return err
@@ -202,15 +203,14 @@ func RepairRegistration(ctx context.Context, home string, profile bool) error {
 	if err != nil {
 		return err
 	}
-	exe, err := MatchingAdminHelper(runtime)
-	if err != nil {
-		return err
-	}
 	if profile {
-		return runRegistration(ctx, exe, ProfileGrantArgs(home))
+		return runRegistration(ctx, runtime, ProfileGrantArgs(home))
 	}
 	admin, err := config.AdminProgram("theora-admin.exe")
 	if err != nil {
+		return err
+	}
+	if _, err = MatchingAdminHelper(runtime); err != nil {
 		return err
 	}
 	code, err := runElevated(admin, []string{"admin", "register"}, filepath.Dir(admin))
@@ -291,11 +291,7 @@ func forgetWhere(ctx context.Context, stall time.Duration, match func(path strin
 	if err != nil {
 		return fmt.Errorf("srt-win status: %w: %s%s", err, stderr, out)
 	}
-	var status struct {
-		User struct {
-			Grants struct{ Roots []string } `json:"persistent_grants"`
-		}
-	}
+	var status Registration
 	if err := json.Unmarshal(out, &status); err != nil || status.User.Grants.Roots == nil {
 		return fmt.Errorf("invalid srt-win status (expected user.persistent_grants.roots): %s%s", stderr, out)
 	}

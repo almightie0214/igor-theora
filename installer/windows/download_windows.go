@@ -1,24 +1,20 @@
 package main
 
 import (
-	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
-	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
 
-// Explicit proxy settings, including NO_PROXY and authentication, belong
-// to net/http. Otherwise let Windows resolve its own proxy and PAC settings.
-func fetch(url, path string) (err error) {
+func fetch(url, path string) error {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return err
@@ -34,11 +30,7 @@ func fetch(url, path string) (err error) {
 		}
 	}
 	progress(url, 0)
-	if os.Getenv("HTTPS_PROXY") != "" {
-		err = proxyDownload(url, out, report)
-	} else {
-		err = windowsDownload(url, out, report)
-	}
+	err = windowsDownload(url, out, report)
 	if err = errors.Join(err, file.Close()); err != nil {
 		return err
 	}
@@ -69,51 +61,12 @@ func progress(url string, n int64) {
 	}
 }
 
-func proxyDownload(url string, out io.Writer, report func(int)) error {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return err
-	}
-	idle := time.AfterFunc(time.Minute, cancel)
-	defer idle.Stop()
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return errors.New(resp.Status)
-	}
-	buf := make([]byte, 64<<10)
-	for {
-		n, e := resp.Body.Read(buf)
-		if n > 0 {
-			idle.Reset(time.Minute)
-			if _, err = out.Write(buf[:n]); err != nil {
-				return err
-			}
-			report(n)
-		}
-		if ctx.Err() != nil {
-			return errors.New("1분 동안 내려받기 진행이 없습니다")
-		}
-		if errors.Is(e, io.EOF) {
-			return nil
-		}
-		if e != nil {
-			return e
-		}
-	}
-}
-
 var winhttp = windows.NewLazySystemDLL("winhttp.dll")
 var closeHTTP = winhttp.NewProc("WinHttpCloseHandle")
 var readHTTP = winhttp.NewProc("WinHttpReadData")
 
-func windowsDownload(url string, out io.Writer, report func(int)) error {
-	req, err := http.NewRequest(http.MethodGet, url, nil)
+func windowsDownload(address string, out io.Writer, report func(int)) error {
+	target, err := url.Parse(address)
 	if err != nil {
 		return err
 	}
@@ -126,7 +79,7 @@ func windowsDownload(url string, out io.Writer, report func(int)) error {
 	if ok, _, e := winhttp.NewProc("WinHttpSetTimeouts").Call(session, 60000, 60000, 60000, 60000); ok == 0 {
 		return e
 	}
-	host := windows.StringToUTF16Ptr(req.URL.Hostname())
+	host := windows.StringToUTF16Ptr(target.Hostname())
 	conn, _, err := winhttp.NewProc("WinHttpConnect").Call(session, uintptr(unsafe.Pointer(host)), 443, 0)
 	runtime.KeepAlive(host)
 	if conn == 0 {
@@ -134,7 +87,7 @@ func windowsDownload(url string, out io.Writer, report func(int)) error {
 	}
 	defer closeHTTP.Call(conn)
 	const secure = 0x00800000
-	path := windows.StringToUTF16Ptr(req.URL.RequestURI())
+	path := windows.StringToUTF16Ptr(target.RequestURI())
 	request, _, err := winhttp.NewProc("WinHttpOpenRequest").Call(conn, 0, uintptr(unsafe.Pointer(path)), 0, 0, 0, secure)
 	runtime.KeepAlive(path)
 	if request == 0 {
@@ -153,8 +106,8 @@ func windowsDownload(url string, out io.Writer, report func(int)) error {
 	if ok, _, e := winhttp.NewProc("WinHttpQueryHeaders").Call(request, statusNumber, 0, uintptr(unsafe.Pointer(&status)), uintptr(unsafe.Pointer(&size)), 0); ok == 0 {
 		return e
 	}
-	if status != http.StatusOK {
-		return fmt.Errorf("HTTP %d · %s", status, http.StatusText(int(status)))
+	if status != 200 {
+		return fmt.Errorf("HTTP %d", status)
 	}
 	return readResponse(request, out, report)
 }

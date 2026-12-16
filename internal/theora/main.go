@@ -23,7 +23,6 @@ import (
 // Main dispatches both executables before starting the window system.
 // A child always inherits the same stdin, stdout and stderr wiring.
 func Main(window func([]string) error) error {
-	handleElevation()
 	if window != nil {
 		home, err := config.InstalledHome()
 		if err != nil {

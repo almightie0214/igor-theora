@@ -1,6 +1,7 @@
 $ErrorActionPreference = 'Stop'
+$env:PSModulePath = [IO.Path]::Combine($PSHOME,'Modules')
 $path = $env:THEORA_WEBVIEW
-$s = Get-AuthenticodeSignature -LiteralPath $path
+$s = Microsoft.PowerShell.Security\Get-AuthenticodeSignature -LiteralPath $path
 if ($s.Status -ne 'Valid' -or $s.SignatureType -ne 'Authenticode' -or
     $s.SignerCertificate.GetNameInfo('SimpleName',$false) -cne 'Microsoft Corporation') {
     throw "Invalid Microsoft signature: $($s.Status)"

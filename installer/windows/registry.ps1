@@ -1,4 +1,5 @@
 $ErrorActionPreference = 'Stop'
+$PSModuleAutoLoadingPreference = 'None'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $id = $env:THEORA_DESKTOP_ID
 $exe = $env:THEORA_DESKTOP_EXE
@@ -22,8 +23,8 @@ if ($hk.OpenSubKey($app)) {
         $server = [Microsoft.Win32.Registry]::GetValue("HKEY_CURRENT_USER\$cls\LocalServer32",'','')
         if ($server -eq ('"' + $exe + '"')) {
             $icon = [Microsoft.Win32.Registry]::GetValue("HKEY_CURRENT_USER\$app",'IconUri','')
-            if ($icon -eq (Join-Path $env:TEMP "$id$guid.png") -and (Test-Path -LiteralPath $icon)) {
-                try { Remove-Item -LiteralPath $icon -Force } catch { $failures.Add("$icon - $_") }
+            if ($icon -eq [IO.Path]::Combine([IO.Path]::GetTempPath(), "$id$guid.png")) {
+                try { [IO.File]::Delete($icon) } catch { $failures.Add("$icon - $_") }
             }
             Remove-DesktopKey $cls
         }
@@ -42,7 +43,7 @@ $icons = $hk.OpenSubKey($tray)
 if ($icons) {
     foreach ($name in $icons.GetSubKeyNames()) {
         $path = [Microsoft.Win32.Registry]::GetValue("HKEY_CURRENT_USER\$tray\$name",'ExecutablePath','')
-        $path = $path -replace '^\{F1B32785-6FBA-4FCF-9D55-7B8E7F157091\}', $env:LOCALAPPDATA
+        $path = $path -replace '^\{F1B32785-6FBA-4FCF-9D55-7B8E7F157091\}', [Environment]::GetFolderPath('LocalApplicationData')
         if ($path -eq $exe) { Remove-DesktopKey "$tray\$name" }
     }
 }

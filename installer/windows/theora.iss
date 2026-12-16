@@ -299,15 +299,17 @@ begin
       '아니요를 선택하면 대화와 작업 자료가 남습니다. 공용 Node.js, Git, WebView2는 유지합니다.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
   if DeleteData then Args := Args + ' data';
   try
-    Plan := Invoke('remove-plan');
-    if Has('remove') and (ExpandConstant('{param:KEEPREGISTRATION|0}') <> '1') then begin
-      Sid := Invoke('identity');
-      Details := '이 PC에 등록한 샌드박스 계정과 그룹, 암호화한 비밀번호 기록과 네트워크 필터를 지웁니다. PC 전체 설정이므로 관리자 승인이 필요하며 다른 사용자도 이 샌드박스를 쓸 수 없게 됩니다.' + NL +
-        '등록을 지운 뒤 현재 사용자의 프로필 읽기와 유지 중인 쓰기 권한도 모두 거둡니다. 몇 분 걸릴 수 있습니다.' + NL +
-        '서명하지 않은 판은 알 수 없는 게시자로 표시됩니다. 승인 창에서 다음 실행 경로를 확인하세요.' + NL +
-        ExpandConstant('{commonpf64}\Theora-') + Sid + '\srt-win.exe';
-      if SuppressibleMsgBox(Details + NL + NL + 'PC 전체 등록도 지울까요? 아니요를 고르면 등록을 남기고 앱만 제거합니다.', mbConfirmation, MB_YESNO, IDYES) = IDYES then
-        Args := Args + ' registration';
+    if not UninstallSilent then begin
+      Plan := Invoke('remove-plan');
+      if Has('remove') then begin
+        Sid := Invoke('identity');
+        Details := '이 PC에 등록한 샌드박스 계정과 그룹, 암호화한 비밀번호 기록과 네트워크 필터를 지웁니다. PC 전체 설정이므로 관리자 승인이 필요하며 다른 사용자도 이 샌드박스를 쓸 수 없게 됩니다.' + NL +
+          '등록을 지운 뒤 현재 사용자의 프로필 읽기와 유지 중인 쓰기 권한도 모두 거둡니다. 몇 분 걸릴 수 있습니다.' + NL +
+          '서명하지 않은 판은 알 수 없는 게시자로 표시됩니다. 승인 창에서 다음 실행 경로를 확인하세요.' + NL +
+          ExpandConstant('{commonpf64}\Theora-') + Sid + '\srt-win.exe';
+        if MsgBox(Details + NL + NL + 'PC 전체 등록도 지울까요? 아니요를 고르면 등록을 남기고 앱만 제거합니다.', mbConfirmation, MB_YESNO) = IDYES then
+          Args := Args + ' registration';
+      end;
     end;
   except
     Log(GetExceptionMessage);

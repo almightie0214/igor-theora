@@ -22,8 +22,11 @@ import (
 var registryScript string
 
 func removalPlan() error {
-	exe, _ := removableRegistration()
-	if exe != "" {
+	s, err := status()
+	if err != nil {
+		return err
+	}
+	if allowed, _ := removableRegistration(s); allowed {
 		fmt.Println("remove")
 	}
 	return nil
@@ -31,38 +34,30 @@ func removalPlan() error {
 
 // Inspect both when explaining removal and immediately before requesting it.
 // An inaccessible or unrecognized registration must never be removed.
-func removableRegistration() (string, string) {
-	s, err := status()
-	if err != nil {
-		return "", err.Error()
-	}
+func removableRegistration(s sandbox.Registration) (bool, string) {
 	if s.User.SID == "" && s.User.User.SID == "" && !s.User.User.Group {
-		return "", ""
+		return false, ""
 	}
-	if err = s.CheckVersion(); err != nil {
-		return "", err.Error()
+	if err := s.CheckVersion(); err != nil {
+		return false, err.Error()
 	}
 	other, err := otherDesktop()
 	if err != nil {
-		return "", err.Error()
+		return false, err.Error()
 	}
 	if other {
-		return "", "다른 Windows 사용자의 Theora가 있습니다."
+		return false, "다른 Windows 사용자의 Theora가 있습니다."
 	}
 	key, err := registry.OpenKey(registry.LOCAL_MACHINE, machineKey, registry.QUERY_VALUE)
 	if err != nil {
-		return "", err.Error()
+		return false, err.Error()
 	}
 	defer key.Close()
 	sid, _, err := key.GetStringValue(desktopAccount)
 	if err != nil || sid == "" || sid != s.User.SID || sid != s.User.User.SID {
-		return "", "현재 등록은 이 데스크톱 설치가 만든 것으로 확인되지 않습니다."
+		return false, "현재 등록은 이 데스크톱 설치가 만든 것으로 확인되지 않습니다."
 	}
-	exe, err := sandbox.MatchingAdminHelper(helper)
-	if err != nil {
-		return "", err.Error()
-	}
-	return exe, ""
+	return true, ""
 }
 
 func otherDesktop() (bool, error) {
@@ -83,31 +78,55 @@ func otherDesktop() (bool, error) {
 }
 
 func revoke(requested bool) error {
-	exe, reason := removableRegistration()
-	if exe != "" {
-		if requested {
-			if err := run(filepath.Dir(exe), exe, "uninstall"); err == nil {
-				return nil
-			} else {
-				reason = err.Error()
-				if s, e := status(); e == nil && s.User.SID == "" && s.User.User.SID == "" {
-					reason = ""
-				}
-			}
-		} else {
-			reason = "PC 전체 등록을 제거하지 않았습니다."
+	s, err := status()
+	if err != nil {
+		return err
+	}
+	allowed, reason := removableRegistration(s)
+	if allowed && requested {
+		exe, err := sandbox.MatchingAdminHelper(helper)
+		if err == nil {
+			err = run(filepath.Dir(exe), exe, "uninstall")
 		}
+		if err == nil {
+			return nil
+		}
+		reason = err.Error()
+		// Uninstall may already have removed the account and some grants.
+		s, err = status()
+		if err != nil {
+			return err
+		}
+		if s.User.SID == "" && s.User.User.SID == "" {
+			reason = ""
+		}
+	} else if allowed {
+		reason = "PC 전체 등록을 제거하지 않았습니다."
 	}
 	if reason != "" {
 		fmt.Println(strings.Join(strings.Fields(reason), " "))
 	}
-	// Grants belong to the calling Windows user, across all of their homes.
-	// Do not pull permissions out from under a live session of another home.
-	err := errors.Join(run(payload, helper, "acl", "forget", "--all", "--unless-held-by-others", strconv.Itoa(os.Getpid())), forget())
-	if err != nil {
-		return fmt.Errorf("같은 Windows 계정에서 실행 중인 다른 Theora 세션을 닫고 권한 회수를 다시 시도하세요 · %w", err)
+	return revokeUser(s)
+}
+
+func revokeUser(s sandbox.Registration) error {
+	// Even a no-op forget takes the init lock and creates a session store.
+	// Pending roots on disconnected volumes can have state "none".
+	var writeErr, profileErr error
+	g := s.User.Grants
+	if g.State != "none" || len(g.Roots) != 0 || len(g.Pending) != 0 {
+		writeErr = run(payload, helper, "acl", "forget", "--all", "--unless-held-by-others", strconv.Itoa(os.Getpid()))
 	}
-	return nil
+	if s.User.Profile.State != "none" {
+		profileErr = forget()
+	}
+	err := errors.Join(writeErr, profileErr)
+	for _, cause := range []error{writeErr, profileErr} {
+		if exit, ok := errors.AsType[*exec.ExitError](cause); ok && exit.ExitCode() == 22 {
+			return fmt.Errorf("같은 Windows 계정에서 실행 중인 다른 Theora 세션을 닫고 권한 회수를 다시 시도하세요 · %w", err)
+		}
+	}
+	return err
 }
 
 func forget() error {

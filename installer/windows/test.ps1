@@ -77,6 +77,12 @@ function Assert-Installed($Profile, $ExpectedGit = (Get-Command git.exe).Source)
         ($state.user.profile_grant.state -eq 'present') -ne $Profile) { throw "Registration mismatch: $($state.user.marker_version)" }
 }
 
+# This runner starts without a registration. Cleanup must stay read-only for srt.
+$store = "$env:LOCALAPPDATA\theora-sandbox"
+Assert-Path $store $false
+& (Join-Path $PWD '.theora\setup\theora-setup.exe') remove
+if ($LASTEXITCODE) { throw 'Cleanup on an unregistered machine failed' }
+Assert-Path $store $false
 Invoke-Wizard $setup '' install
 Assert-Installed $true
 $log = "$env:RUNNER_TEMP\measure.log"
@@ -109,6 +115,7 @@ if ((Get-FileHash "$root\config\console-token").Hash -ne $token) { throw 'Reinst
 $peer = New-Item -Type Directory "$env:ProgramFiles\Theora-S-1-5-21-11025-11026-11027-11028"
 $sharedSid = (Get-SandboxStatus).user.marker_user_sid
 try {
+    if ((& "$root\setup\theora-setup.exe" remove-plan) -eq 'remove') { throw 'Removal offered while a peer is installed' }
     Invoke-Wizard (Get-Item "$root\setup\unins*.exe").FullName '' keep
     $state = Get-SandboxStatus
     if ($state.user.marker_user_sid -ne $sharedSid -or $state.user.profile_grant.state -ne 'none') {
@@ -117,8 +124,8 @@ try {
 } finally { Remove-Item -LiteralPath $peer.FullName }
 Assert-Path $admin $false
 Invoke-Wizard $setup '/PROFILE=0' restore
-Invoke-Wizard (Get-Item "$root\setup\unins*.exe").FullName '/KEEPREGISTRATION=1' decline
-if ((Get-SandboxStatus).user.marker_user_sid -ne $sharedSid) { throw 'Opt-out removed registration' }
+Invoke-Wizard (Get-Item "$root\setup\unins*.exe").FullName '' silent
+if ((Get-SandboxStatus).user.marker_user_sid -ne $sharedSid) { throw 'Silent uninstall removed registration' }
 foreach ($path in $secret,$database,"$secrets\webview2\$id","$root\config\console-token") { Assert-Path $path }
 foreach ($path in "$root\bin","$root\npm","$root\setup","$root\config\tools.json",$shortcut,$registration,$class,
     "HKCU:\Software\$id\NotificationCategories","$windows\Notifications\Settings\$id","$windows\PushNotifications\Backup\$id") {
@@ -143,19 +150,26 @@ function Assert-Unregistered {
         $state.wfp.allow_loopback -or $state.user.profile_grant.state -ne 'none') { throw 'Sandbox remnants' }
 }
 $originalPath = $env:Path
-$originalProxy = $env:HTTPS_PROXY
 $old = New-Item -Type Directory "$env:RUNNER_TEMP\unsupported"
 Copy-Item "$env:SystemRoot\System32\where.exe" "$old\git.exe"
 try {
     # An unusable Git and an unreachable download must not block npm or registration.
     $env:Path = "$old;$originalPath"
-    $env:HTTPS_PROXY = 'http://127.0.0.1:1'
-    Invoke-Wizard $setup '/PROFILE=0' offline
+    # Only on this disposable runner, fail resolution of the Git release host.
+    $hostsFile = "$env:SystemRoot\System32\drivers\etc\hosts"
+    $original = [IO.File]::ReadAllBytes($hostsFile)
+    try {
+        [IO.File]::AppendAllText($hostsFile,"`r`n127.0.0.1 github.com`r`n::1 github.com`r`n")
+        Clear-DnsClientCache
+        Invoke-Wizard $setup '/PROFILE=0' offline
+    } finally {
+        [IO.File]::WriteAllBytes($hostsFile,$original)
+        Clear-DnsClientCache
+    }
     $tools = Get-Content "$root\config\tools.json" -Raw | ConvertFrom-Json
     Assert-Path $app
     Assert-Path $tools.srt
     if ($tools.git_error -notmatch 'MinGit-' -or !(Get-SandboxStatus).user.cred_present) { throw 'Failed to isolate Git error' }
-    $env:HTTPS_PROXY = $originalProxy
     Invoke-Wizard $setup '/PROFILE=0' restricted
     Assert-Installed $false "$root\git\cmd\git.exe"
     # Re-create the account through the same protected command the app uses.
@@ -171,7 +185,6 @@ try {
     if ($LASTEXITCODE) { throw 'Private Git failed inside conversation shell' }
 } finally {
     $env:Path = $originalPath
-    $env:HTTPS_PROXY = $originalProxy
 }
 $uninstall = (Get-Item "$root\setup\unins*.exe").FullName
 $future = New-Item -Type Directory "$root\future-data"
@@ -182,10 +195,22 @@ try {
     foreach ($p in $app,$secrets,"$root\git","$root\npm") { Assert-Path $p $false }
 } finally { $lock.Dispose() }
 Invoke-Wizard $uninstall '/DELETEDATA=1' delete
-Assert-Unregistered
+if (!(Get-SandboxStatus).user.cred_present) { throw 'Silent data removal removed registration' }
 foreach ($path in $secrets,$shortcut,$admin,$future,"$root\bin","$root\setup","$root\config","$root\data","$root\npm","$root\licenses") {
     Assert-Path $path $false
 }
+
+# Exercise the very command issued after a positive answer, without a UAC dialog.
+Invoke-Wizard $setup '/PROFILE=0' final-owner
+$cleanup = "$root\setup\theora-setup.exe"
+if ((& $cleanup remove-plan) -ne 'remove') { throw 'Last owner cannot remove registration' }
+if (!([Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    throw 'This test requires an already elevated hosted runner'
+}
+& $cleanup remove registration data
+if ($LASTEXITCODE) { throw 'Confirmed removal failed' }
+Assert-Unregistered
+Invoke-Wizard (Get-Item "$root\setup\unins*.exe").FullName '/DELETEDATA=1' finish
 
 # A registration provided by another program must survive removal.
 $fixture = New-Item -Type Directory "$env:ProgramFiles\TheoraFixture-$([guid]::NewGuid())"
@@ -203,7 +228,14 @@ try {
     @{read=@();write=@($project.FullName)} | ConvertTo-Json -Compress |
         & $external acl grant --persistent --holder-pid $PID --sandbox-user-sid $sid
     if ($LASTEXITCODE) { throw 'Cannot prepare persistent access' }
-    & $external acl revoke --holder-pid $PID --sandbox-user-sid $sid
+    try {
+        Invoke-Wizard (Get-Item "$root\setup\unins*.exe").FullName '/DELETEDATA=1' held -ExpectFailure
+        if (!(Select-String -Quiet -LiteralPath "$env:RUNNER_TEMP\held.log" -Pattern 'exit status 22')) {
+            throw 'Expected a live holder refusal'
+        }
+    } finally {
+        & $external acl revoke --holder-pid $PID --sandbox-user-sid $sid
+    }
     if ($LASTEXITCODE -or !(Get-SandboxStatus).user.persistent_grants.roots.Count) { throw 'Missing retained grant' }
     Invoke-Wizard (Get-Item "$root\setup\unins*.exe").FullName '/DELETEDATA=1' preserve
     $state = Get-SandboxStatus

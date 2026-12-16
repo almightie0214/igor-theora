@@ -1783,6 +1783,11 @@ it('정리 기록은 설정에만 남고 현재 정리 문제와 사건 연결 �
     await vi.waitFor(() => expect(document.querySelector('main [role="alert"]')).toBeNull())
     setWidth(1440)
     await openSection('일반')
+    window.theoraDesktop = {...window.theoraDesktop!, helperError:'설치 프로그램을 다시 실행하세요'}
+    window.dispatchEvent(new Event('theora-desktop'))
+    await visible('.desktop-repair [role=alert]', '설치 프로그램을 다시 실행하세요')
+    expect((await button('프로필 읽기 허용')).disabled).toBe(false)
+    expect(document.querySelector('.desktop-repair')?.textContent).not.toContain('샌드박스 다시 등록')
     ;(await element('summary','콘솔 안내와 오류')).click()
     await element('details',cause)
   } finally {

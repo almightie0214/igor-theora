@@ -230,7 +230,7 @@ func (d *desktop) quit() {
 			return
 		}
 		last = line
-		d.quitting.publish(line)
+		d.publishQuit(line)
 		if slow != nil {
 			slow.Stop()
 		}
@@ -245,17 +245,12 @@ func (d *desktop) quit() {
 	progress("실행 중인 Task 확인 중")
 	err := theora.StopHome(d.home, d.session, progress)
 	if err != nil {
-		d.quitting.publish("!" + err.Error())
-	} else {
-		d.quitting.publish(".")
-	}
-	if err != nil {
+		d.publishQuit("!" + err.Error())
 		if measuring {
 			d.failed = errors.Join(d.failed, err)
 			d.exit()
 			return
 		}
-		d.closing.Store(false)
 		if d.session != nil && d.session.Closed() {
 			d.session = nil
 			d.problem("콘솔 종료 후 정리 결과", err, nil)
@@ -264,5 +259,6 @@ func (d *desktop) quit() {
 		d.problem("종료 중 문제가 발생했습니다", err, d.quit)
 		return
 	}
+	d.publishQuit(".")
 	d.exit()
 }

@@ -24,18 +24,36 @@ const waitAccess = windows.SYNCHRONIZE | windows.PROCESS_QUERY_LIMITED_INFORMATI
 // only holds its own pipe instance, never the window thread or the listener.
 type quitStatus struct {
 	sync.Mutex
+	current *quitAttempt
+}
+
+type quitAttempt struct {
 	line    string
 	changed chan struct{}
 }
 
-func (q *quitStatus) publish(line string) {
+// Called with the status locked. A caller stays with the attempt it joined
+// even if a retry starts before it has read the previous failure.
+func (q *quitStatus) attempt() *quitAttempt {
+	if q.current == nil {
+		q.current = &quitAttempt{changed: make(chan struct{})}
+	}
+	return q.current
+}
+
+func (d *desktop) publishQuit(line string) {
+	q := &d.quitting
 	q.Lock()
 	defer q.Unlock()
-	q.line = line
-	if q.changed != nil {
-		close(q.changed)
+	a := q.attempt()
+	a.line = line
+	close(a.changed)
+	if strings.HasPrefix(line, "!") {
+		q.current = nil
+		d.closing.Store(false)
+	} else if line != "." {
+		a.changed = make(chan struct{})
 	}
-	q.changed = make(chan struct{})
 }
 
 func (d *desktop) replyQuit(pipe windows.Handle) {
@@ -43,19 +61,22 @@ func (d *desktop) replyQuit(pipe windows.Handle) {
 	defer f.Close()
 	q := &d.quitting
 	q.Lock()
-	if !d.closing.Load() {
-		q.line = ""
-	}
-	if q.changed == nil {
-		q.changed = make(chan struct{})
-	}
+	start := q.current == nil && !d.closing.Load()
+	attempt := q.attempt()
 	q.Unlock()
-	if !d.closing.Load() {
-		d.post(d.quit)
+	if start {
+		d.post(func() {
+			q.Lock()
+			current := q.current == attempt
+			q.Unlock()
+			if current {
+				d.quit()
+			}
+		})
 	}
 	for {
 		q.Lock()
-		line, changed := q.line, q.changed
+		line, changed := attempt.line, attempt.changed
 		q.Unlock()
 		if line != "" {
 			if _, err := fmt.Fprintln(f, line); err != nil {

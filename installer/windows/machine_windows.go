@@ -157,11 +157,6 @@ func machineEnvironment(sys, dir string) error {
 		}
 		env[key] = path
 	}
-	for _, key := range []string{"HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"} {
-		if value, ok := os.LookupEnv(key); ok {
-			env[key] = value
-		}
-	}
 	os.Clearenv()
 	for k, v := range env {
 		if err := os.Setenv(k, v); err != nil {
