@@ -284,45 +284,111 @@ func (c *testConsole) stopTasks(stopping <-chan struct{}) {
 		return
 	default:
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	request := func(method, path string) (*http.Response, error) {
-		req, err := http.NewRequestWithContext(ctx, method, c.base+path, nil)
-		if err != nil {
-			return nil, err
-		}
-		req.Header.Set("Origin", c.base)
-		return c.client.Do(req)
-	}
-	resp, err := request("GET", "/api/tasks")
+	tasks, err := c.stopRequest(context.Background(), "")
 	if err != nil {
+		c.t.Errorf("list Tasks to stop: %v", err)
 		return
 	}
-	if resp.StatusCode != http.StatusOK {
-		c.t.Errorf("list Tasks to stop: %s", responseDetail(resp))
-		resp.Body.Close()
-		return
-	}
-	var tasks []store.TaskSummary
-	err = json.NewDecoder(resp.Body).Decode(&tasks)
-	resp.Body.Close()
-	if err != nil {
-		c.t.Errorf("list Tasks to stop: %s: %v", resp.Status, err)
-		return
-	}
+	var requested []string
 	for _, task := range tasks {
 		if task.Display != "running" && task.Display != "landing" {
 			continue
 		}
-		resp, err := request("POST", "/api/tasks/"+task.ID+"/stop")
-		if err != nil {
+		if _, err := c.stopRequest(context.Background(), task.ID); err != nil {
 			c.t.Errorf("stop %s: %v", task.ID, err)
 			continue
 		}
-		if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusConflict {
-			c.t.Errorf("stop %s: %s", task.ID, responseDetail(resp))
+		requested = append(requested, task.ID)
+	}
+	for _, id := range requested {
+		if err := c.waitStopped(context.Background(), id); err != nil {
+			c.t.Errorf("stop %s: %v", id, err)
 		}
-		resp.Body.Close()
+	}
+}
+
+// Cleanup runs after t.Context is canceled. Each request has its own idle
+// budget, including while the console streams a large task list.
+func (c *testConsole) stopRequest(parent context.Context, id string) ([]store.TaskSummary, error) {
+	activity := make(testdir.OutputActivity, 1)
+	ctx, cancel := testdir.IdleContext(parent, activity, 30*time.Second)
+	defer cancel()
+	method, path := "GET", "/api/tasks"
+	if id != "" {
+		method, path = "POST", path+"/"+id+"/stop"
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Origin", c.base)
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if id != "" && resp.StatusCode == http.StatusConflict {
+		return nil, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, errors.New(responseDetail(resp))
+	}
+	if id != "" {
+		return nil, nil
+	}
+	var tasks []store.TaskSummary
+	err = json.NewDecoder(io.TeeReader(resp.Body, activity)).Decode(&tasks)
+	return tasks, err
+}
+
+// Subscribe before the first read. Only progress on this Task renews the
+// wait. A reset means the stream skipped events, so read the list again.
+func (c *testConsole) waitStopped(parent context.Context, id string) error {
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	connect := time.AfterFunc(30*time.Second, cancel)
+	events := c.events(ctx, "")
+	connect.Stop()
+	for {
+		tasks, err := c.stopRequest(ctx, "")
+		if err != nil {
+			return err
+		}
+		for _, task := range tasks {
+			if task.ID == id && (task.Status == "stopped" || task.Display != "running" && task.Display != "landing") {
+				return nil
+			}
+		}
+		if err := waitTaskChange(ctx, events, id); err != nil {
+			return err
+		}
+	}
+}
+
+func waitTaskChange(ctx context.Context, events <-chan consoleEvent, id string) error {
+	idle := time.NewTimer(30 * time.Second)
+	defer idle.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-idle.C:
+			return fmt.Errorf("no progress waiting for %s to stop", id)
+		case event, ok := <-events:
+			if !ok {
+				return errors.New("event stream closed before Task stopped")
+			}
+			if event.Kind == "reset" {
+				return nil
+			}
+			var row store.Event
+			if json.Unmarshal([]byte(event.Data), &row) == nil && row.Task == id {
+				if event.Kind == "task_status" {
+					return nil
+				}
+				idle.Reset(30 * time.Second)
+			}
+		}
 	}
 }
 

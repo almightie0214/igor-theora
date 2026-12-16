@@ -190,19 +190,39 @@ func TestSRTWriteRepositoryUnderPlainFolder(t *testing.T) {
 
 func waitBoxes(t *testing.T, home string, want int) {
 	t.Helper()
-	until := time.Now().Add(30 * time.Second)
-	for {
-		entries, err := os.ReadDir(filepath.Join(home, "sandbox"))
+	dir := filepath.Join(home, "sandbox")
+	waitDirectory(t, dir, func() bool {
+		entries, err := os.ReadDir(dir)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			t.Fatal(err)
 		}
-		if len(entries) == want {
+		return len(entries) == want
+	}, fmt.Sprintf("%d sandboxes", want))
+}
+
+// Both idle worker removal and archive cleanup can finish without a console
+// event. Subscribe before reading, and recheck after each filesystem change.
+func waitDirectory(t *testing.T, dir string, ready func() bool, what string) {
+	t.Helper()
+	next, closeWatch, err := watchDirectory(dir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) && ready() {
 			return
 		}
-		if time.Now().After(until) {
-			t.Fatalf("expected %d sandboxes, found %v", want, entries)
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := closeWatch(); err != nil {
+			t.Error(err)
 		}
-		time.Sleep(50 * time.Millisecond)
+	}()
+	for !ready() {
+		if err := next(30 * time.Second); err != nil {
+			if !ready() {
+				t.Fatalf("waiting for %s in %s: %v", what, dir, err)
+			}
+			return
+		}
 	}
 }
 

@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/conversation"
@@ -77,14 +76,14 @@ func TestSRTProcessConsoleStop(t *testing.T) {
 			}
 			c.call("POST", ask, map[string]string{"decision": "allow_once"}, 200)
 		}
-		waitCtx, stopWait := context.WithTimeout(ctx, 30*time.Second)
-		waitTaskStatus(t, waitCtx, events, id, "canceled")
-		stopWait()
+		if err := c.waitStopped(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		waitEvent(t, exited, events, "stopped harness to exit")
 		c.get(path, &detail)
 		if detail.Summary.Display != "stopped" || detail.Summary.Reason != "canceled" {
 			t.Fatalf("stopped task: %+v", detail.Summary)
 		}
-		waitEvent(t, exited, events, "stopped harness to exit")
 		checkStop(t, detail)
 	}
 }

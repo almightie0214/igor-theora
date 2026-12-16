@@ -186,24 +186,17 @@ func restartDuringArchive(t *testing.T, j *consoleJob, model, repo, chat, task, 
 	// Publication removes the run just before deleting refs under the exclusive
 	// snapshot lock. Either Task can reach this point if the other was skipped.
 	c.waitCleanup()
-	tick := time.NewTicker(10 * time.Millisecond)
-	defer tick.Stop()
-	deadline := time.After(30 * time.Second)
-	for {
+	waitDirectory(t, filepath.Dir(firstRun), func() bool {
 		_, first := os.Stat(firstRun)
 		_, second := os.Stat(secondRun)
 		if os.IsNotExist(first) || os.IsNotExist(second) {
-			break
+			return true
 		}
 		if err := errors.Join(first, second); err != nil {
 			t.Fatal(err)
 		}
-		select {
-		case <-tick.C:
-		case <-deadline:
-			t.Fatal("neither completed Task reached Git cleanup")
-		}
-	}
+		return false
+	}, "either completed Task to reach Git cleanup")
 	c.client.Timeout = 10 * time.Second
 	c.call("GET", "/api/tasks/"+task, nil, 200)
 	c.call("GET", chat, nil, 200)
