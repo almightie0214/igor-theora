@@ -52,8 +52,7 @@ const Find = lazy(() => import('./Find'))
 // While the panel slides shut it keeps showing what it showed when it was last open.
 const Keep = memo(({children}: {open: boolean; children: ReactNode}) => children, (_, next) => !next.open)
 
-function App() {
-  const desktop = !!useDesktop()
+function App({desktop}: {desktop: boolean}) {
   const [route, setRoute] = useState(() => readRoute())
   const settingsPage = route.settings
   // Settings open over the screen shown last, here or on the next visit.
@@ -167,7 +166,7 @@ function App() {
   const repos = [...new Set([...allTasks.map(t => t.repo), ...(allConversations?.data || convList).map(c => c.repo)])].sort()
   const projects = useRead<Project[]>('/api/projects', JSON.stringify([resetVersion, repos]))
   const accounts = useRead<AccountList>('/api/accounts', version)
-  const health = useRead<{cleaning: boolean; cleanup_error?: string; grants?: GrantRequest[]}>('/api/health', resetVersion+archiveVersion)
+  const health = useRead<{cleaning: boolean; cleanup_error?: string; port_error?: string; grants?: GrantRequest[]}>('/api/health', resetVersion+archiveVersion)
   const listedState = allTasks.find(t => t.id === openTask)?.display_status
   const detail = useRead<Detail>(openTask ? taskEndpoint(openTask) : '', JSON.stringify([detailVersion, listedState]), undefined, true)
   const lastDetail = useRef<Detail | undefined>(undefined)
@@ -380,6 +379,10 @@ function App() {
     finally { setChatArchiving(false) }
   }
   const cleanupError = health?.data?.cleanup_error && <div><ErrorBand stage="자료 정리" text={health.data.cleanup_error}/>{health.data.grants?.map(g => <div key={g.ticket} className="cleanup-grant source-text"><code>{g.path}</code><GrantAccess {...g}/></div>)}</div>
+  const notices = <>
+    <DesktopStatus/>
+    {health?.data?.port_error && <ErrorBand stage="콘솔 포트" text={health.data.port_error}/>}
+  </>
   const closePanel = !desktop && <IconButton name="close" label="패널 닫기" onClick={togglePanel}/>
   const choices = panelChoices(!!conv, !!view?.turns.length, !!view?.canvas.frames, !!view?.todos.length, chatTasks, opened[conv] || [], visuals[conv] || [])
   const picker = (current: PanelChoice) => <ViewPicker current={current} groups={choices} choose={chooseView}/>
@@ -444,7 +447,7 @@ function App() {
             {view && !['working','preparing','asking'].includes(view.status) && <IconButton name="inbox" label="대화 보관" disabled={chatArchiving} onClick={() => archiveChat(view.id)}/>}
             {!desktop && (phone || route.id || route.conversation) && <IconButton name="panel" label={panelOpen ? '패널 닫기' : '패널 열기'} aria-expanded={panelOpen} onClick={togglePanel}/>}</div>
         </header>
-        <DesktopStatus/>
+        {!(phone && panelOpen) && notices}
         {cleanupError}
         {archiveError.id === route.conversation && archiveError.text && <ErrorBand stage="보관" text={archiveError.text}/>}
         {canvasError && <ErrorBand stage="캔버스에 넣기" text={canvasError}/>}
@@ -457,12 +460,14 @@ function App() {
           comments={chatComments} setComments={setChatComments} openComment={openComment}
           projects={projects?.data || []} project={repo} selectRepo={chosen => {chooseRepo(chosen); if (project) setProject(chosen)}} navigate={navigate} refresh={refreshAll}/>}
       </main> : <div className="main" inert={overlaySide && drawer}>
+        {notices}
         {cleanupError}
         {error && <div className="banner err" role="alert">{error}</div>}
         <Inbox project={project} version={version} resetVersion={resetVersion} unread={unread} navigate={navigate} connectionError={connectionError} refresh={refresh} openSidebar={desktop ? undefined : openSidebar}/>
       </div>}
       {!route.inbox && <aside className={phone ? 'panel sheet' : 'panel'} aria-label="패널" inert={!panelOpen || overlaySide && drawer}>
         <div className="grab"/>
+        {phone && panelOpen && notices}
         {panelOpen && !phone && <div className="grip" role="separator" aria-label="패널 폭 (끌거나 ←/→)" aria-orientation="vertical"
           aria-valuemin={panelMin} aria-valuemax={panelWidth(760, viewWidth, sidebarWidth)} aria-valuenow={width} tabIndex={0}
           title="끌어서 패널 폭 바꾸기 · 두 번 누르면 500" onDoubleClick={() => { setPreferred(500); savePreference('theora.panel.width', '500') }}
@@ -491,7 +496,9 @@ function App() {
 }
 function Console() {
   const loginMessage = useSyncExternalStore(onLoginRequired, loginNotice)
-  if (loginMessage) return <><TitleBar/><main className="login-required"><div className="banner" role="alert"><b>연결</b><span>{loginMessage}</span></div></main></>
-  return <App/>
+  // WebView2 exposes its bridge before the page runs. App settings arrive after navigation.
+  const desktop = !!useDesktop() || (window === window.top && location.hostname === '127.0.0.1' && !!window.chrome?.webview)
+  if (loginMessage) return <>{desktop && <TitleBar/>}<main className="login-required"><div className="banner" role="alert"><b>연결</b><span>{loginMessage}</span></div></main></>
+  return <App desktop={desktop}/>
 }
 createRoot(document.getElementById('root')!).render(<Console/>)

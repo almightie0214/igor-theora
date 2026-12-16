@@ -164,6 +164,9 @@ func (a *consoleAPI) health(*http.Request) (any, error) {
 		err = first
 	}
 	data := map[string]any{"ok": err == nil}
+	if a.portErr != nil {
+		data["port_error"] = a.portErr.Error()
+	}
 	a.mu.Lock()
 	data["cleaning"] = a.conversations.Cleaning()
 	data["last_push_failure"] = a.lastPushFailure

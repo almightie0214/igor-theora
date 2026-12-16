@@ -3,6 +3,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 interface Desktop {
   maximised?: boolean
   stopping?: string
+  portNotice?: string
   connectionError: string
   quit: boolean
   startup: boolean
@@ -36,12 +37,10 @@ export function send(message: string) {
 
 export function DesktopStatus() {
   const app = useDesktop()
-  const notice = app?.lines?.findLast(line => line.level === 'port')?.text
-  const [dismissed, dismiss] = useState('')
   return <>
     {app?.connectionError && <div className="banner err" role="alert"><span>{app.connectionError}</span></div>}
-    {notice && notice !== dismissed && <div className="banner" role="status"><span className="bt">{notice}</span>
-      <button className="s-text" onClick={() => dismiss(notice)}>확인</button></div>}
+    {app?.portNotice && <div className="banner" role="status"><span className="bt">{app.portNotice}</span>
+      <button className="s-text" onClick={() => send('dismiss-port')}>확인</button></div>}
   </>
 }
 

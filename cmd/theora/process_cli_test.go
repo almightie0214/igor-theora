@@ -68,7 +68,8 @@ func TestProcessInstalledStatus(t *testing.T) {
 
 // Behavior H1: status and the console's initial account read locate the malformed settings.
 func TestProcessBrokenSettings(t *testing.T) {
-	t.Parallel()
+	// The default-port launch runs outside the parallel tests. Only use
+	// the address printed by our child, even when 7317 is already occupied.
 	home, profile := testdir.Home(t)
 	path := filepath.Join(home, "config", "theora.json")
 	testdir.Write(t, path, "{\n  !\n}")
@@ -77,12 +78,16 @@ func TestProcessBrokenSettings(t *testing.T) {
 	if err == nil || !strings.Contains(string(out), want) {
 		t.Errorf("status: %s (%v)", out, err)
 	}
-	c := startConsole(t, home, profile, "")
+	c := runConsole(t, home, "", childCLI(t, home, profile, "", "console"), nil)
 	var health struct {
-		Error string `json:"cleanup_error"`
+		Error     string `json:"cleanup_error"`
+		PortError string `json:"port_error"`
 	}
 	c.waitCleanup()
 	c.get("/api/health", &health)
+	if !strings.Contains(health.PortError, want) {
+		t.Fatalf("missing port setting error: %q", health.PortError)
+	}
 	if !strings.Contains(health.Error, want) {
 		t.Fatalf("startup cleanup: %q", health.Error)
 	}
@@ -90,6 +95,31 @@ func TestProcessBrokenSettings(t *testing.T) {
 	if err := json.Unmarshal(c.call("GET", "/api/accounts", nil, 500), &result); err != nil || !strings.Contains(result.Error, want) {
 		t.Fatalf("console: %q (%v)", result.Error, err)
 	}
+	checkBrokenSettingsShutdown(t, c, want)
+	if original, err := os.ReadFile(path); err != nil || string(original) != "{\n  !\n}" {
+		t.Fatalf("broken settings changed: %q (%v)", original, err)
+	}
+	// An explicit test port must bypass even an unreadable port setting.
+	const invalidPort = `{"console_port":"invalid"}`
+	testdir.Write(t, path, invalidPort)
+	restarted := startConsole(t, home, profile, testdir.ModelServer(t, testdir.Turns()))
+	restarted.waitCleanup()
+	health.PortError = ""
+	restarted.get("/api/health", &health)
+	if health.PortError != "" {
+		t.Fatalf("explicit port read the home setting: %s", health.PortError)
+	}
+	restarted.quit()
+	if original, err := os.ReadFile(path); err != nil || string(original) != invalidPort {
+		t.Fatalf("explicit port changed settings: %q (%v)", original, err)
+	}
+	if strings.Contains(strings.Join(restarted.recentLines, "\n"), want) {
+		t.Fatal("the next startup repeated the failure returned by shutdown")
+	}
+}
+
+func checkBrokenSettingsShutdown(t *testing.T, c *testConsole, want string) {
+	t.Helper()
 	response := c.desktopRequest("POST", "shutdown")
 	decoder := json.NewDecoder(response.Body)
 	var final struct {
@@ -109,13 +139,6 @@ func TestProcessBrokenSettings(t *testing.T) {
 	}
 	if !strings.Contains(final.Failure, want) {
 		t.Fatalf("missing final cleanup error: %q", final.Failure)
-	}
-	testdir.Write(t, path, "{}")
-	restarted := startConsole(t, home, profile, testdir.ModelServer(t, testdir.Turns()))
-	restarted.waitCleanup()
-	restarted.quit()
-	if strings.Contains(strings.Join(restarted.recentLines, "\n"), want) {
-		t.Fatal("the next startup repeated the failure returned by shutdown")
 	}
 }
 

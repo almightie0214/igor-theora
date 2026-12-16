@@ -81,9 +81,8 @@ export function TitleBar({controls}: {controls?: Controls}) {
   const bar = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
     if (bar.current) return observeRegions(bar.current)
-  }, [!!app])
-  if (!app) return null
-  const restore = app.maximised
+  }, [])
+  const restore = app?.maximised
   const maximizeLabel = restore ? '이전 크기로 복원' : '최대화'
   return <header className="titlebar" ref={bar} data-panel={controls?.togglePanel ? true : undefined}>
     {controls && <>
@@ -91,8 +90,8 @@ export function TitleBar({controls}: {controls?: Controls}) {
       <IconButton name="back" label="뒤로" disabled={!window.navigation?.canGoBack} onClick={() => history.back()}/>
       <IconButton name="arrow" label="앞으로" disabled={!window.navigation?.canGoForward} onClick={() => history.forward()}/>
     </>}
-    <div data-region="caption" role="status">
-      {app.stopping ? <strong>{app.stopping}</strong> : controls && <Current {...controls}/>}
+    <div data-region="caption">
+      {app?.stopping ? <strong role="status">{app.stopping}</strong> : controls && <Current {...controls}/>}
     </div>
     {controls && <>
       <IconButton name="search" label="찾기" title="찾기 (Ctrl+K)" onClick={controls.find}/>

@@ -159,9 +159,11 @@ Start-Process -FilePath $program -ArgumentList '--port 0 --measure 3' -Wait -Red
 theora console [--port N] | console link | task add <file> [T-번호] | run <task-id> | status [task-id] | tell <task-id> <내용…> | login <provider> | models [provider]
 ```
 
-콘솔은 이 PC의 `127.0.0.1`에서만 접속을 받는다. 앱과 `theora console`은 처음에 7317부터 번호를 하나씩 올려 빈 포트를 잡고, 홈의 `config/theora.json`에 `console_port`로 기억한다. 다음부터는 기억한 포트를 먼저 쓴다. 그 포트를 쓸 수 없으면 7317부터 다시 찾아 새 번호를 저장한다.
+콘솔은 이 PC의 `127.0.0.1`에서만 접속을 받는다. 앱과 `theora console`은 처음에 7317부터 번호를 하나씩 올려 빈 포트를 잡고, 홈의 `config/theora.json`에 `console_port`로 기억한다. 다음부터는 기억한 포트를 먼저 쓴다. 그 포트를 쓸 수 없으면 7317부터 다시 찾아 새 번호를 저장한다. 설정을 읽지 못하면 원본을 그대로 두고 7317부터 찾는다. 읽거나 저장하지 못해도 콘솔은 열리며 화면과 터미널에 오류가 나온다.
 
 폰 접속에는 이 PC의 Tailscale Serve가 필요하다. 포트가 바뀌면 앱과 터미널에 이유와 새 번호를 넣은 명령이 나온다. 예를 들어 새 포트가 7318이면 이 PC에서 `tailscale serve --bg http://127.0.0.1:7318`을 실행한다. Theora는 Serve 설정을 직접 바꾸지 않는다.
+
+웹 개발 서버(`npm --prefix web run dev`)는 `THEORA_HOME`을 지정하면 그 홈에서, 생략하면 저장소의 `.theora`에서 `data/console.lock`에 기록된 실제 포트를 읽는다. 같은 홈의 콘솔을 먼저 켠다.
 
 앱과 터미널의 `--port N`은 측정·시험 전용이다. 지정하면 기억한 포트를 읽거나 바꾸지 않는다. 십진수 0이면 운영체제가 빈 포트를 배정하고, 1~65535이면 그 포트만 시도한다.
 

@@ -240,6 +240,9 @@ func (d *desktop) report(level, text string) {
 }
 
 func (d *desktop) appendLine(line theora.DesktopLine) {
+	if line.Level == "port" {
+		d.portNotice = line.Text
+	}
 	if measuring {
 		log.Print(line.Text)
 	}
@@ -256,6 +259,7 @@ func (d *desktop) render() {
 	auto, err := d.startup(nil)
 	helper, problem := config.AdminProgram("theora-admin.exe")
 	state := map[string]any{"maximised": d.window.IsMaximised(), "connectionError": d.connectionError, "quit": d.settings.QuitOnClose, "startup": auto, "lines": d.lines, "helper": helper, "busy": d.busy, "registration": d.registration}
+	state["portNotice"] = d.portNotice
 	if err != nil {
 		state["error"] = err.Error()
 	}
@@ -332,6 +336,9 @@ func (d *desktop) openDocument(href string) {
 
 func (d *desktop) command(msg string) {
 	switch msg {
+	case "dismiss-port":
+		d.portNotice = ""
+		d.render()
 	case "minimize":
 		d.window.Minimise()
 	case "maximize":

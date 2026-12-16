@@ -44,6 +44,7 @@ type consoleAPI struct {
 	retaining              map[string]*itemLock
 	archivePolicyMu        sync.Mutex
 	retentionErr           error
+	portErr                error
 	rolesMu                sync.Mutex
 	wg                     sync.WaitGroup
 	catalogMu              sync.Mutex
@@ -62,6 +63,7 @@ const firstConsolePort = 7317
 type ConsolePort struct {
 	number   uint16
 	explicit bool
+	readErr  error
 }
 
 func ConsolePortFlag(flags *flag.FlagSet, port *ConsolePort) {
@@ -100,7 +102,7 @@ func console(ctx context.Context, home, profile string, port ConsolePort, client
 			result = errors.Join(result, db.Close())
 		}
 	}()
-	listener, release, previous, err := listenConsole(home, port)
+	listener, release, err := listenConsole(home, &port)
 	if err != nil {
 		return err
 	}
@@ -121,18 +123,13 @@ func console(ctx context.Context, home, profile string, port ConsolePort, client
 	if err != nil {
 		return errors.Join(err, guard.abortStartup())
 	}
-	if !port.explicit && previous != number {
-		if err := config.SaveConsolePort(home, number); err != nil {
-			closeAPI()
-			return errors.Join(err, guard.abortStartup())
-		}
-	}
+	api.portErr = port.remember(home, number)
 	api.inApp = ready != nil
 	api.stop = newShutdown()
 	server := http.Server{Handler: noFrameNavigation(api.authorize(token, api.routes())), ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
 	var wg sync.WaitGroup
 	wg.Go(func() { err = server.Serve(listener); cancel() })
-	api.announceConsole(ready, number, previous)
+	api.announceConsole(ready, number, port.number)
 	wg.Go(func() { api.supervise(ctx, guard, output) })
 	select {
 	case <-ctx.Done():
@@ -174,6 +171,9 @@ func (a *consoleAPI) announceConsole(ready chan<- uint16, number, previous uint1
 		writeLoginAddresses(a.output.terminal, "http://"+a.addr+a.codes.issue(), a.codes.issue())
 	} else {
 		ready <- number
+	}
+	if a.portErr != nil {
+		a.output.line("error", a.portErr.Error())
 	}
 	if previous != 0 && previous != number {
 		a.output.line("port", fmt.Sprintf("기억한 포트(%d)가 사용 중이거나 예약되어 폰 연결 포트가 바뀌었습니다. 새 포트(%d)로 연결하려면 이 PC에서 다음 명령을 실행하세요.\ntailscale serve --bg http://%s", previous, number, a.addr))
@@ -220,78 +220,90 @@ func boundPort(listener net.Listener) uint16 {
 	return listener.Addr().(*net.TCPAddr).AddrPort().Port()
 }
 
+// Never overwrite settings we could not read. Persistence is optional for serving.
+func (port ConsolePort) remember(home string, number uint16) error {
+	if port.readErr != nil {
+		return fmt.Errorf("기억한 콘솔 포트를 읽지 못해 임시로 %d번을 사용합니다 · %w", number, port.readErr)
+	}
+	if !port.explicit && number != port.number {
+		if err := config.SaveConsolePort(home, number); err != nil {
+			return fmt.Errorf("콘솔 포트 %d번을 저장하지 못했습니다 · %w", number, err)
+		}
+	}
+	return nil
+}
+
 // The successful bind is the serving socket. Never probe and reopen a port.
-func bindConsole(home string, port ConsolePort) (net.Listener, uint16, error) {
+func (port *ConsolePort) bind(home string) (net.Listener, error) {
 	listen := func(n uint16) (net.Listener, error) {
 		return net.Listen("tcp4", consoleAddress(n))
 	}
 	if port.explicit {
+		return listen(port.number)
+	}
+	port.number, port.readErr = config.ReadConsolePort(home)
+	if port.readErr != nil {
+		port.number = 0
+	}
+	if port.number != 0 {
 		l, err := listen(port.number)
-		return l, 0, err
-	}
-	previous, err := config.ReadConsolePort(home)
-	if err != nil {
-		return nil, 0, err
-	}
-	if previous != 0 {
-		l, err := listen(previous)
 		if err == nil || !portUnavailable(err) {
-			return l, previous, err
+			return l, err
 		}
 	}
 	for n := firstConsolePort; n <= 65535; n++ {
-		if uint16(n) == previous {
+		if uint16(n) == port.number {
 			continue
 		}
 		l, err := listen(uint16(n))
 		if err == nil || !portUnavailable(err) {
-			return l, previous, err
+			return l, err
 		}
 	}
-	return nil, 0, fmt.Errorf("%d부터 65535까지 사용할 수 있는 콘솔 포트가 없습니다", firstConsolePort)
+	return nil, fmt.Errorf("%d부터 65535까지 사용할 수 있는 콘솔 포트가 없습니다", firstConsolePort)
 }
 
 // Serialize competing startups until the actual port is published.
-func listenConsole(home string, port ConsolePort) (net.Listener, func() error, uint16, error) {
+func listenConsole(home string, port *ConsolePort) (net.Listener, func() error, error) {
 	path := filepath.Join(home, "data", "console.lock")
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
-		return nil, nil, 0, err
+		return nil, nil, err
 	}
 	defer f.Close()
 	if err := lockBarrier(f); err != nil {
-		return nil, nil, 0, err
+		return nil, nil, err
 	}
 	// Closing f releases the publication lock after the port is written.
 	info, err := f.Stat()
 	if err != nil {
-		return nil, nil, 0, err
+		return nil, nil, err
 	}
 	if info.Size() == 0 {
 		if _, err := f.WriteAt([]byte("\n"), 0); err != nil {
-			return nil, nil, 0, err
+			return nil, nil, err
 		}
 	}
 	release, held, err := fileio.TryLockFile(path)
 	if err != nil {
-		return nil, nil, 0, err
+		return nil, nil, err
 	}
 	if !held {
 		published, err := readPort(path)
 		if err != nil {
-			return nil, nil, 0, err
+			return nil, nil, err
 		}
-		return nil, nil, 0, existingServer(published)
+		return nil, nil, existingServer(published)
 	}
-	listener, previous, err := bindConsole(home, port)
+	listener, err := port.bind(home)
 	if err != nil {
-		return nil, nil, 0, errors.Join(err, release())
+		return nil, nil, errors.Join(err, release())
 	}
 	if err := publishPort(f, boundPort(listener)); err != nil {
 		listener.Close()
-		return nil, nil, 0, errors.Join(err, release())
+		return nil, nil, errors.Join(err, release())
 	}
-	return listener, release, previous, nil
+	return listener, release, nil
 }
 
 // Byte zero is reserved for the live server's exclusive lock.

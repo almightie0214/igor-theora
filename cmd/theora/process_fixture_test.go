@@ -180,6 +180,11 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 	t.Helper()
 	cmd := childCLI(t, home, profile, model, "console", "--port", "0")
 	cmd.Env = append(cmd.Env, env...)
+	return runConsole(t, home, model, cmd, diagnostics)
+}
+
+func runConsole(t *testing.T, home, model string, cmd *exec.Cmd, diagnostics chan<- string) *testConsole {
+	t.Helper()
 	privateConsole(cmd)
 	cmd.Cancel = nil
 	var shutdown io.WriteCloser

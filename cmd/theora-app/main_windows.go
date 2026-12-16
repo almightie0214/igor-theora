@@ -57,6 +57,7 @@ func dialog(text string, style uint32) int32 {
 
 type desktop struct {
 	connectionError   string
+	portNotice        string
 	app               *application.App
 	tray              *application.SystemTray
 	id, home, profile string
@@ -196,6 +197,7 @@ func (d *desktop) connect() {
 		return
 	}
 	d.session = session
+	d.portNotice = ""
 	if err := d.load(); err != nil {
 		d.report("error", err.Error())
 	}
