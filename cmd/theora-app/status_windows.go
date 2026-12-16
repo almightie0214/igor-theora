@@ -119,7 +119,7 @@ func (d *desktop) problem(title string, err error, retry func()) {
 	}
 	page := fmt.Sprintf(`<!doctype html><html lang="ko"><meta charset="utf-8">
  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
- <style>:root{color-scheme:light dark;font:15px/1.6 system-ui}main{margin:28px}h1{font-size:20px}p{white-space:pre-wrap;overflow-wrap:anywhere}button{font:inherit;padding:.4em 1em;border-radius:6px;border:1px solid #888;background:transparent;color:inherit;margin-right:8px}button:first-of-type{background:#365bc5;color:white;border-color:#365bc5}</style>
+ <style>:root{color-scheme:light dark;background:Canvas;color:CanvasText;font:15px/1.6 system-ui}main{margin:28px}h1{font-size:20px}p{white-space:pre-wrap;overflow-wrap:anywhere}button{font:inherit;padding:.4em 1em;border-radius:6px;border:1px solid #888;background:transparent;color:inherit;margin-right:8px}button:first-of-type{background:#365bc5;color:white;border-color:#365bc5}</style>
  <main><h1>%s</h1><p>%s</p>
  %s
  <button onclick="chrome.webview.postMessage('exit')">끝내기</button></main></html>`, html.EscapeString(title), html.EscapeString(err.Error()), retryButton)
