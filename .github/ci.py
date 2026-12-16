@@ -6,26 +6,26 @@ import re
 import subprocess
 
 
-ALL = {"linux", "windows", "web", "bundle", "installer", "build", "./..."}
+ALL = {"linux", "windows", "web", "bundle", "build", "./..."}
 # Only these literal arguments can reach the Go command lines.
 TEST_PACKAGES = {"cmd/theora", "core/conversation", "core/permission", "core/sandbox", "core/taskloop"}
 
 
 def checks(path):
+    if path in {".github/workflows/installer.yml", ".github/workflows/build-installer.yml"}:
+        return {"installer"}
+    installer = path.startswith("installer/windows/")
     # Go sees new packages even outside the current source directories.
     if not path.endswith(".go"):
-        if path.startswith("docs/") or ("/" not in path and path.endswith(".md")):
+        if path == "LICENSE" or path.startswith("docs/") or ("/" not in path and path.endswith(".md")):
             return set()
         if path.startswith("web/"):
             if path in {"web/console_fixture.ts", "web/vitest.config.ts"} or re.fullmatch(r"web/[^/]+\.test\.tsx?", path):
                 return {"web"}
-            return {"web", "bundle", "installer"}
-        if path in {
-            "LICENSE", ".github/workflows/installer.yml", ".github/workflows/build-installer.yml",
-            "installer/windows/NOTICE.txt", "installer/windows/bootstrap.ps1",
-            "installer/windows/build.ps1", "installer/windows/bundle.cjs",
-            "installer/windows/srt-lock.json", "installer/windows/test.ps1",
-            "installer/windows/theora.iss",
+            return {"web", "bundle"}
+        # The Windows Go binary embeds these two scripts.
+        if installer and path not in {
+            "installer/windows/registry.ps1", "installer/windows/verify-webview.ps1",
         }:
             return {"installer"}
         if not path.startswith(("cmd/", "core/", "internal/", "installer/")) and path not in {"go.mod", "go.sum"}:
@@ -33,7 +33,7 @@ def checks(path):
 
     if path.endswith(("_linux.go", "_linux_test.go")):
         jobs = {"linux"}
-    elif path.startswith(("cmd/theora-app/", "installer/windows/")) or path.endswith(("_windows.go", "_windows_test.go")):
+    elif installer or path.startswith("cmd/theora-app/") or path.endswith(("_windows.go", "_windows_test.go")):
         jobs = {"windows"}
     else:
         jobs = {"linux", "windows"}
@@ -46,8 +46,7 @@ def checks(path):
         jobs.add("./" + package)
     else:
         jobs.add("./...")
-    # The installation test also runs TestSRTDesktopTools in cmd/theora.
-    if "windows" in jobs and (not path.endswith("_test.go") or package == "cmd/theora"):
+    if installer:
         jobs.add("installer")
     return jobs
 

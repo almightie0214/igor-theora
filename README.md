@@ -53,7 +53,7 @@ Windows에서 아래 웹 빌드까지 마친 뒤 저장소 맨 위에서 `./inst
 
 공개 배포 없이 설치 파일을 받으려면 GitHub Actions에서 **Windows 설치와 배포**를 수동으로 실행한다. 시험에 통과하면 실행 결과의 `windows`에서 하루 동안 내려받을 수 있다. 브랜치에서 만들면 판 번호는 `0.0.0`이다.
 
-변경 요청에서는 [바뀐 경로](.github/ci.py)에 따라 Windows 설치 파일이나 설치 시험에 영향을 주는 변경에만 [같은 빌드와 시험](.github/workflows/build-installer.yml)을 실행한다. 문서 폴더의 설명 자료, 최상위 마크다운 문서, Linux 전용 Go 파일이나 웹 시험만 바뀌면 설치 시험을 건너뛴다. 같은 변경 요청의 이전 실행은 취소한다. 이 시험은 실제로 PC 설정과 계정 자료를 변경하므로 개인 PC에서는 실행하지 않는다.
+변경 요청에서는 [설치 프로그램 폴더](installer/windows/) 안의 파일이나 설치 작업 정의([installer.yml](.github/workflows/installer.yml), [build-installer.yml](.github/workflows/build-installer.yml))가 바뀔 때만 설치 파일을 만들고 설치·재설치·제거를 확인한다. [경로 판정 기준](.github/ci.py)에 따라 제품 Go 코드, 웹, Windows 앱이나 최상위 `LICENSE`만 바뀌면 설치 시험을 건너뛴다. 같은 변경 요청의 이전 실행은 취소한다. 이 시험은 실제로 PC 설정과 계정 자료를 변경하므로 개인 PC에서는 실행하지 않는다.
 
 ## 빌드와 검사
 
