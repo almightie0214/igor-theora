@@ -129,11 +129,11 @@ func (s *conversation) finishInterrupted() {
 			continue
 		}
 		out := codex.Item{Kind: "function_call_output", Name: call.Name, CallID: call.CallID, Output: "error: 사람이 멈춤"}
-		s.appendItem("tool_output", out, nil)
+		s.appendItem("tool_output", out)
 		s.record(Event{Item: &out})
 	}
 	for _, img := range s.images {
-		s.appendItem("harness", img, nil)
+		s.appendItem("harness", img)
 	}
 	s.images = nil
 	s.log.add("turn_end", interrupted.Error(), nil)

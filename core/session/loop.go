@@ -343,8 +343,8 @@ func (s *conversation) briefOnly() bool {
 	return len(s.memory) == 0 && !slices.ContainsFunc(s.tail, func(i codex.Item) bool { return i.Kind != "message" || i.Role != "user" })
 }
 
-func (s *conversation) appendItem(source string, item codex.Item, work *WorkFact) {
-	id := s.log.add(source, item, work)
+func (s *conversation) appendItem(source string, item codex.Item) {
+	id := s.log.add(source, item, nil)
 	s.appendTail(id, item, "")
 }
 
@@ -478,14 +478,14 @@ func (s *conversation) applyResponse(ctx context.Context, resp codex.Response, i
 		}
 	}
 	for _, item := range s.images {
-		s.appendItem("harness", item, nil)
+		s.appendItem("harness", item)
 	}
 	s.images = nil
 	if s.idle >= noProgressLimit {
 		return nil, NoProgress, nil
 	}
 	if s.idle > 0 {
-		s.appendItem("harness", message(continuePrompt), nil)
+		s.appendItem("harness", message(continuePrompt))
 	}
 	return nil, "", nil
 }

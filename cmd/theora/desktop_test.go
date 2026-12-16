@@ -152,7 +152,7 @@ func TestDesktopQuestion(t *testing.T) {
 	var after uint64
 	for {
 		var e struct {
-			Line     *struct{ Level string }
+			Line     *struct{ Text string }
 			Sequence uint64
 		}
 		if err := decoder.Decode(&e); err != nil {
@@ -160,7 +160,7 @@ func TestDesktopQuestion(t *testing.T) {
 		}
 		if e.Line != nil {
 			after = e.Sequence
-			if e.Line.Level == "success" {
+			if e.Line.Text == "지난 세션의 샌드박스 정리 끝" {
 				break
 			}
 		}

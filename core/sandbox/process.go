@@ -160,8 +160,8 @@ func (p *process) status() (response, error) {
 func (p *process) output() (response, error) {
 	r, err := p.status()
 	var a, b bool
-	r.Stdout, a = p.stdout.drain().excerpt("")
-	r.Stderr, b = p.stderr.drain().excerpt("")
+	r.Stdout, a = p.stdout.drain().excerpt()
+	r.Stderr, b = p.stderr.drain().excerpt()
 	r.Truncated = a || b
 	return r, err
 }

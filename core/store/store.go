@@ -26,11 +26,10 @@ import (
 var schema string
 
 type Store struct {
-	db        *sql.DB
-	home      string
-	signal    changeSignal
-	catalogs  sync.Map // provider ID to *provider.Catalog
-	newModels sync.Map // config.ModelName first listed during this run
+	db       *sql.DB
+	home     string
+	signal   changeSignal
+	catalogs sync.Map // provider ID to *provider.Catalog
 }
 
 func (s *Store) Catalog(id string) *provider.Catalog {

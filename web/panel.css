@@ -1,5 +1,5 @@
 .now-phone, .round-phone-reason { display: none; }
-.steps.no-signal { opacity: .6; }
+@media (min-width: 760px) { .pbody .now:has(> .now-phone:only-child) { display: none; } }
 .stage-line { display: flex; align-items: center; gap: .5ch; white-space: nowrap; min-width: 0; min-height: 28px; }
 button.stage-line { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 button.stage-line:hover > span:first-child { text-decoration: underline; }
@@ -66,7 +66,6 @@ button.stage-line:hover > span:first-child { text-decoration: underline; }
   .panel .ptab { min-width: 44px; }
 }
 @media (max-width: 759px) {
-  .compact-facts { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pbody .round:not(.active-round) > summary { flex-wrap: wrap; padding: 8px 12px; row-gap: 2px; }
   .round:not(.active-round) :is(.chev,.round-inline-reason), .round:not(.active-round) + .cause { display: none; }
   .round-phone-reason { display: block; flex-basis: 100%; text-overflow: ellipsis; overflow: hidden; }
@@ -76,9 +75,7 @@ button.stage-line:hover > span:first-child { text-decoration: underline; }
   .pbody .active-round[open] { border: 0; margin: 0; }
   .pbody .active-round[open] > summary { display: none; }
   .pbody .active-round .wbody { padding: 0; }
-  .now-desktop { display: none; }
-  .now-phone { display: grid; gap: 4px; font-size: 13px; }
-  .now-phone > div:first-child { display: flex; justify-content: space-between; align-items: baseline; }
+  .now-phone { display: flex; gap: 6px; align-items: baseline; font-size: 13px; }
   .panel .piece-table, .panel .piece-table tbody { display: block; }
   .piece-table colgroup, .piece-table thead { display: none; }
   .piece-table .piece-row {

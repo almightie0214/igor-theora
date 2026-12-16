@@ -21,17 +21,8 @@ func headerReset(value string) time.Time {
 	return time.Unix(n, 0).UTC()
 }
 
-func headerBool(value string) *bool {
-	b := strings.EqualFold(value, "true")
-	if b || strings.EqualFold(value, "false") {
-		return &b
-	}
-	return nil
-}
-
 func codexQuotaHeaders(h http.Header, _ string) (Quota, bool) {
 	q := Quota{Plan: h.Get("x-codex-plan-type")}
-	q.CreditState = creditState(headerBool(h.Get("x-codex-credits-unlimited")), headerBool(h.Get("x-codex-credits-has-credits")))
 	if !strings.EqualFold(h.Get("x-codex-credits-unlimited"), "True") {
 		q.Credits = h.Get("x-codex-credits-balance")
 	}
@@ -44,7 +35,7 @@ func codexQuotaHeaders(h http.Header, _ string) (Quota, bool) {
 		}
 		q.Windows = append(q.Windows, QuotaWindow{Label: quotaLabel(minutes * 60), UsedPercent: used, ResetsAt: headerReset(h.Get(prefix + "-reset-at"))})
 	}
-	return q, len(q.Windows) > 0 || q.CreditState != ""
+	return q, len(q.Windows) > 0 || q.Plan != "" || q.Credits != ""
 }
 
 func xaiQuotaHeaders(h http.Header, _ string) (Quota, bool) {

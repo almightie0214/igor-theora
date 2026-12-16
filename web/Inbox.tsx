@@ -237,9 +237,7 @@ function ProjectInbox({ project, version, resetVersion, unread, navigate, connec
         type="button" aria-pressed={filter === id} onClick={() => { setFilter(id); setExpanded(null); }}>
         {categories[id].dot && <span className={'dot ' + categories[id].dot} />}
         {categories[id].label}
-        <span className="n" title={page.more && id !== 'unread' ? '불러온 알림 기준' : undefined}>
-          {counts[id]}
-        </span>
+        {counts[id] > 0 && <span className="n" title={page.more && id !== 'unread' ? '불러온 알림 기준' : undefined}>{counts[id]}</span>}
       </button>)}
     </div>
     <div className="col">

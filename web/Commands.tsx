@@ -45,8 +45,8 @@ function CommandRow({c, piece}: {c: ShellCommand; piece?: string | null}) {
     {open && <tr><td colSpan={3} className="expand"><Output c={c}/></td></tr>}</>
 }
 
-export function Commands({ task, sessions, version, piece = false, round }: {
-  task: string; sessions: Session[]; version: number; piece?: boolean; round: number
+export function Commands({ task, sessions, version, piece = false }: {
+  task: string; sessions: Session[]; version: number; piece?: boolean
 }) {
   const [filter, setFilter] = useState<Filter>('전체')
   const [limit, setLimit] = useState(5)
@@ -66,8 +66,7 @@ export function Commands({ task, sessions, version, piece = false, round }: {
   const more = Math.min(5, sessions.length - visible.length)
   return <>{!piece && <div className="filters">{filters.map(f => <button className={'fchip' + (f === filter ? ' cur' : '')}
     aria-pressed={f === filter} key={f} onClick={() => setFilter(f)}>
-    {f} <span className="n">{rows.filter(({c}) => matches(f, c)).length}</span></button>)}
-    <span className="dim filter-note">회차 {round}</span></div>}{reads}
+    {f} <span className="n">{rows.filter(({c}) => matches(f, c)).length}</span></button>)}</div>}{reads}
     {!!rows.length && <table className="command-table"><colgroup><col className="command-time"/><col/><col className="command-status"/></colgroup>
       <thead><tr><th>시각</th><th>명령</th><th>결과</th></tr></thead><tbody>{groups}</tbody></table>}
     {more > 0 && <button className="fchip" onClick={() => setLimit(limit + more)}>이전 세션 {more}개 더 읽기</button>}</>

@@ -37,22 +37,6 @@ func nextEvent(t *testing.T, events <-chan consoleEvent, kind, want string) cons
 	}
 }
 
-// checkSessionEvents waits until each session change the graph shows reached the console's events.
-func checkSessionEvents(t *testing.T, events <-chan consoleEvent, task store.AgentTask) {
-	t.Helper()
-	missing := map[string]bool{}
-	for _, s := range task.Sessions {
-		missing[s.Role+" 시작"], missing[s.Role+" 모델 "+s.Model], missing[s.Role+" 끝 "+*s.EndReason] = true, true, true
-	}
-	for len(missing) > 0 {
-		var e store.Event
-		if err := json.Unmarshal([]byte(nextEvent(t, events, "session", `"task":"`+task.ID+`"`).Data), &e); err != nil {
-			t.Fatal(err)
-		}
-		delete(missing, e.Summary)
-	}
-}
-
 // Behavior 103: after a conversation's Task runs its pieces, the agent graph names each
 // role and session with the model that answered for it.
 func TestConversationAgentGraph(t *testing.T) {
@@ -75,6 +59,7 @@ func TestConversationAgentGraph(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	nextEvent(t, events, "session", `"task":"`+id+`"`)
 	var g agentGraph
 	c.get(path+"/agents", &g)
 	if g.Background == nil || len(g.Background) != 0 {
@@ -93,11 +78,10 @@ func TestConversationAgentGraph(t *testing.T) {
 	// Each session with its piece, the model of its last answer, and whether it ended.
 	var sessions []string
 	for _, s := range task.Sessions {
-		sessions = append(sessions, fmt.Sprintf("%s %s %s/%s ended=%t", s.Role, *cmp.Or(s.Piece, new("-")), s.Provider, s.Model, s.EndedAt != nil))
+		sessions = append(sessions, fmt.Sprintf("%s %s %s ended=%t", s.Role, *cmp.Or(s.Piece, new("-")), s.Model, s.EndedAt != nil))
 	}
-	want := []string{"orchestrator - codex/planner ended=true", "implementer p1 codex/author ended=true", "reviewer - codex/review ended=true"}
+	want := []string{"orchestrator - planner ended=true", "implementer p1 author ended=true", "reviewer - review ended=true"}
 	if !slices.Equal(sessions, want) {
 		t.Fatalf("sessions %q, want %q", sessions, want)
 	}
-	checkSessionEvents(t, events, task)
 }

@@ -340,7 +340,7 @@ func (e *Engine) startLocked(c store.Conversation, branch string) {
 			return
 		}
 		// A word sent to a session that then ended is answered by a new one.
-		if words, err := e.Store.PendingWords(c.ID, true); err != nil || len(words) > 0 {
+		if words, err := e.Store.PendingWords(c.ID); err != nil || len(words) > 0 {
 			c.Mode, c.Model = l.mode, l.model
 			e.wakeLocked(c)
 		}

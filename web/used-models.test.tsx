@@ -9,7 +9,7 @@ const choices = [
   {provider:'claude',model:'quiet',used:true,context_window:200000,efforts:[]},
 ]
 const candidates = ['low','medium','high','xhigh','max']
-const list = (models: unknown[]) => ({default:null,models,problems:{},queried_at:null,effort_candidates:candidates})
+const list = (models: unknown[]) => ({default:null,models,problems:{},effort_candidates:candidates})
 
 it('대화에서는 컨텍스트를 아는 사용 모델과 현재 모델의 모든 effort를 보이고, effort를 아직 모르는 모델은 후보를 보인다', async () => {
   reply('/api/models/used',list(choices))
@@ -29,7 +29,6 @@ it('대화에서는 컨텍스트를 아는 사용 모델과 현재 모델의 모
   sendEvent('settings',{})
   await vi.waitFor(() => expect(fresh.value).toBe('claude/quiet'))
   expect(Array.from(fresh.options,o => o.value)).toEqual(['claude/quiet'])
-  await element('[aria-label="effort 없음"]','—')
   expect(document.querySelector('select[aria-label="effort"]')).toBeNull()
   reply('/api/models/used',list(choices))
   await open(conversation({model:{provider:'hive',model:'winter',effort:'high'}}))
@@ -46,14 +45,13 @@ it('사용 모델 드롭다운에서 찾아 바로 켜고 끄며, Esc는 드롭�
   const models = [
     {provider:'claude',model:'spring',used:true,context_window:200000,efforts:['low','max']},
     {provider:'codex',model:'fixture',used:false,context_window:100000,efforts:['low','high']},
-    {provider:'codex',model:'autumn',used:true,new:true,efforts:[]},
+    {provider:'codex',model:'autumn',used:true,efforts:[]},
     {provider:'codex',model:'planner',used:true,context_window:100000,efforts:['low'],roles:['orchestrator','implementer']},
   ]
   let problems: Record<string,string> = {coral:'목록 조회 실패'}
-  const queried = new Date(Date.now() - 3*3600e3).toISOString()
   reply('/api/models/used',(req: RequestInit) => {
     if (req.method === 'PUT') return save(req)
-    return Response.json({default:{provider:'claude',model:'spring',effort:'low'},models,problems,queried_at:queried})
+    return Response.json({default:{provider:'claude',model:'spring',effort:'low'},models,problems})
   })
   reply('/api/accounts',{providers:[{id:'claude',name:'Claude'},{id:'codex',name:'Codex'},{id:'coral',name:'Coral'}],accounts:[]})
   reply('/api/models',[])
@@ -70,7 +68,6 @@ it('사용 모델 드롭다운에서 찾아 바로 켜고 끄며, Esc는 드롭�
   await open('/settings/models')
   await element('.model-settings > [role="alert"]','Coral: 목록 조회 실패')
   const again = await button('모델 목록 다시 조회')
-  expect(again.title).toBe('모델 목록 다시 조회 · 마지막 조회 3시간 전')
   const pick = await element('button.um-pick') as HTMLButtonElement
   expect(pick.title).toBe('spring, autumn, planner')
   expect(pick.querySelector('.um-count')?.textContent).toBe('3 / 4')
@@ -78,7 +75,7 @@ it('사용 모델 드롭다운에서 찾아 바로 켜고 끄며, Esc는 드롭�
   const search = await element('input[aria-label="모델 찾기"]') as HTMLInputElement
   await vi.waitFor(() => expect(document.activeElement).toBe(search))
   const rows = () => Array.from(document.querySelectorAll('.um-item'),row => row.querySelector('span')!.textContent)
-  expect(rows()).toEqual(['spring기본','autumn새','planner조율자·구현자','fixture'])
+  expect(rows()).toEqual(['spring기본','autumn','planner조율자·구현자','fixture'])
   const fixed = Array.from(document.querySelectorAll<HTMLLabelElement>('.um-item.fixed'))
   expect(fixed.map(row => [row.title,row.querySelector('input')!.checked && row.querySelector('input')!.disabled])).toEqual([
     ['새 대화의 기본 모델',true],['조율자·구현자가 씀 · 역할에서 빼야 끌 수 있음',true]])
@@ -91,7 +88,7 @@ it('사용 모델 드롭다운에서 찾아 바로 켜고 끄며, Esc는 드롭�
   expect(document.activeElement).toBe(codex)
   expect(localStorage.getItem('theora.usedModels.folded')).toBe('codex')
   type(search,'autu')
-  await vi.waitFor(() => expect(rows()).toEqual(['autumn새']))
+  await vi.waitFor(() => expect(rows()).toEqual(['autumn']))
   codex.click()
   expect(codex.getAttribute('aria-expanded')).toBe('true')
   type(search,'')
@@ -102,7 +99,7 @@ it('사용 모델 드롭다운에서 찾아 바로 켜고 끄며, Esc는 드롭�
   type(search,'zzz')
   await element('.um-empty','맞는 모델 없음')
   type(search,'codex')
-  await vi.waitFor(() => expect(rows()).toEqual(['autumn새','planner조율자·구현자','fixture']))
+  await vi.waitFor(() => expect(rows()).toEqual(['autumn','planner조율자·구현자','fixture']))
   type(search,'TUR')
   await vi.waitFor(() => expect(rows()).toEqual(['fixture']))
   expect(document.querySelector('.um-item mark')?.textContent).toBe('tur')

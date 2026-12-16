@@ -28,7 +28,6 @@ type catalogLookup struct {
 // CatalogSnapshot pairs a provider's stored models with their lookup status.
 type CatalogSnapshot struct {
 	Models  map[string]codex.Model
-	At      time.Time
 	Problem error
 	Stale   bool
 }
@@ -42,20 +41,20 @@ func ReadCatalog(ctx context.Context, states StateStore, id string, accounts []A
 	if err != nil {
 		return CatalogSnapshot{}, err
 	}
-	at, problem, stale := c.status(accounts)
-	return CatalogSnapshot{models, at, problem, stale}, nil
+	problem, stale := c.status(accounts)
+	return CatalogSnapshot{models, problem, stale}, nil
 }
 
 // A token rotation only warrants a retry if the previous lookup failed.
-func (c *Catalog) status(accounts []AccountInfo) (time.Time, error, bool) {
+func (c *Catalog) status(accounts []AccountInfo) (error, bool) {
 	same := func(a, b AccountInfo) bool {
 		return a.Key == b.Key && a.Kind == b.Kind && a.Email == b.Email && (c.problem == nil || a.Revision == b.Revision)
 	}
 	if !slices.EqualFunc(c.accounts, accounts, same) {
-		return time.Time{}, nil, true
+		return nil, true
 	}
 	// Show a release-service failure, but don't let it suppress the next lookup.
-	return c.at, c.problem, errors.Is(c.problem, codex.ErrClientVersion) || time.Since(c.at) >= 6*time.Hour
+	return c.problem, errors.Is(c.problem, codex.ErrClientVersion) || time.Since(c.at) >= 6*time.Hour
 }
 
 func (c *Catalog) refresh(ctx context.Context, accounts []AccountInfo, force bool, query func(context.Context, bool) (error, error)) (error, error) {
@@ -64,7 +63,7 @@ func (c *Catalog) refresh(ctx context.Context, accounts []AccountInfo, force boo
 			return nil, err
 		}
 		c.mu.Lock()
-		_, problem, stale := c.status(accounts)
+		problem, stale := c.status(accounts)
 		if !force && !stale {
 			c.mu.Unlock()
 			return problem, nil

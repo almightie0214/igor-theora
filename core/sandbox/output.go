@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 )
 
-// Match the model's excerpt budget, including the marker and any hint.
+// Match the model's excerpt budget, including the truncation marker.
 const shellOutputLimit = 8 << 10
 const shellLogLimit = 1 << 20
 
@@ -118,13 +118,12 @@ func (b *shellOutput) drain() outputWindow {
 	return w
 }
 
-func (w outputWindow) excerpt(suffix string) ([]byte, bool) {
-	budget := shellOutputLimit - len(suffix)
-	if w.size <= uint64(budget) {
-		return append(w.data, suffix...), false
+func (w outputWindow) excerpt() ([]byte, bool) {
+	if w.size <= shellOutputLimit {
+		return w.data, false
 	}
 	marker := w.marker()
-	room := budget - len(marker)
+	room := shellOutputLimit - len(marker)
 	head := room / 2
 	tail := len(w.data) - (room - head)
 	for end := max(0, head-utf8.UTFMax+1); head > end && !utf8.RuneStart(w.data[head]); {
@@ -137,7 +136,7 @@ func (w outputWindow) excerpt(suffix string) ([]byte, bool) {
 	out = append(out, w.data[:head]...)
 	out = append(out, marker...)
 	out = append(out, w.data[tail:]...)
-	return append(out, suffix...), true
+	return out, true
 }
 
 func (w outputWindow) marker() string {
@@ -145,9 +144,6 @@ func (w outputWindow) marker() string {
 	const end = " ...]\n"
 	if w.err != nil {
 		return prefix + "full output not saved: " + w.err.Error() + end
-	}
-	if w.path == "" {
-		return prefix + "full output not saved: output fit before network hint" + end
 	}
 	if w.limited {
 		return prefix + "head and tail in " + w.path + end

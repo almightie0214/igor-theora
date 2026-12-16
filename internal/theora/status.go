@@ -87,8 +87,6 @@ func detailText(d store.TaskDetail) (string, int64) {
 	if l := d.Landing; l != nil {
 		done := map[bool]string{true: "끝남", false: "끝나지 않음"}[l.Complete]
 		fmt.Fprintf(&b, "착륙  %s  (%s)\n", oneLine(l.Summary()), done)
-	} else {
-		fmt.Fprintln(&b, "착륙 기록 없음")
 	}
 	if totals := usageText(d.Usage); totals != "" {
 		fmt.Fprintln(&b, "Task"+totals)

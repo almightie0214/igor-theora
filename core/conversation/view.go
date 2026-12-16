@@ -118,7 +118,6 @@ func (e *Engine) snapshot(c *store.Conversation) (*Pending, string) {
 	e.mu.Lock()
 	l := e.active[c.ID]
 	e.mu.Unlock()
-	c.SessionActive = l != nil
 	if l == nil {
 		return nil, ""
 	}
@@ -194,7 +193,7 @@ func (e *Engine) View(ctx context.Context, id string, before int64, limit int) (
 	if v.Canvas, err = canvasState(c.Dir); err != nil {
 		return v, err
 	}
-	words, err := e.Store.PendingWords(id, true)
+	words, err := e.Store.PendingWords(id)
 	if err != nil {
 		return v, err
 	}

@@ -25,11 +25,10 @@ type usedChoices struct {
 	Models []struct {
 		Provider, Model string
 		Efforts         []string
-		Used, New       bool
+		Used            bool
 		Roles           []string
 	}
-	Problems  map[string]string
-	QueriedAt *time.Time `json:"queried_at"`
+	Problems map[string]string
 }
 
 func (c *testConsole) waitUsedModels(events <-chan consoleEvent, description string, ready func(usedChoices) bool) {
@@ -302,18 +301,18 @@ func checkDiscoveryAfterChat(t *testing.T) {
 	}
 	c.call("GET", usedModelsPath, nil, 200)
 	c.waitUsedModels(events, "new model after chat", func(choices usedChoices) bool {
-		return len(choices.Models) == 2 && choices.Models[1].Model == "fresh" && choices.Models[1].New && !choices.Models[0].New
+		return len(choices.Models) == 2 && choices.Models[1].Model == "fresh" && choices.Models[1].Used
 	})
 	path = c.createConversation(repo, "Retry me")
 	c.waitReply(events, path, "New window")
 	var choices usedChoices
 	c.get(usedModelsPath, &choices)
-	if len(choices.Models) != 3 || !choices.Models[1].New || choices.Models[2].Model != "later" || !choices.Models[2].New {
+	if len(choices.Models) != 3 || choices.Models[2].Model != "later" || !choices.Models[2].Used {
 		t.Fatalf("new models after forced window refresh: %+v", choices)
 	}
 }
 
-// Models a provider adds come in used and marked new; a person turns off the rest,
+// Models a provider adds are enabled by default. A person can turn them off,
 // except the models the new-conversation default and the roles use.
 func TestUsedModelsSelection(t *testing.T) {
 	t.Parallel()
@@ -348,7 +347,7 @@ func TestUsedModelsSelection(t *testing.T) {
 	events := c.events(t.Context(), "")
 	var first usedChoices
 	c.get(usedModelsPath, &first)
-	if len(first.Models) != 0 || first.QueriedAt != nil {
+	if len(first.Models) != 0 {
 		t.Fatalf("before the first lookup: %+v", first)
 	}
 	receive(t, hold, nil, "first codex lookup")
@@ -367,9 +366,6 @@ func TestUsedModelsSelection(t *testing.T) {
 			if !m.Used {
 				mark = "-" + mark
 			}
-			if m.New {
-				mark += "*"
-			}
 			if len(m.Roles) > 0 {
 				mark += "(" + strings.Join(m.Roles, ",") + ")"
 			}
@@ -384,17 +380,13 @@ func TestUsedModelsSelection(t *testing.T) {
 		c.get(usedModelsPath, &choices)
 		return choices
 	}
-	choices := read()
-	check(choices, "chat planner(orchestrator) spare")
-	if choices.QueriedAt == nil {
-		t.Fatal("no lookup time after the lookup")
-	}
+	check(read(), "chat planner(orchestrator) spare")
 	added.Store(true)
-	choices = usedChoices{}
+	var choices usedChoices
 	if err := json.Unmarshal(c.call("POST", usedModelsPath+"/refresh", nil, 200), &choices); err != nil {
 		t.Fatal(err)
 	}
-	check(choices, "chat fresh* planner(orchestrator) spare")
+	check(choices, "chat fresh planner(orchestrator) spare")
 	save := func(model string, used bool, status int) []byte {
 		t.Helper()
 		return c.call("PUT", usedModelsPath, map[string]any{"provider": "codex", "model": model, "used": used}, status)
@@ -407,7 +399,7 @@ func TestUsedModelsSelection(t *testing.T) {
 		t.Fatalf("turning off a role model: %s", got)
 	}
 	save("missing", false, 400)
-	check(read(), "chat fresh* planner(orchestrator) -spare")
+	check(read(), "chat fresh planner(orchestrator) -spare")
 	c.stop()
 	c = startConsole(t, home, profile, server)
 	check(read(), "chat fresh planner(orchestrator) -spare")

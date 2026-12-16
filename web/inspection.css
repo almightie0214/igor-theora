@@ -17,7 +17,6 @@ details.blk{border:1px solid var(--line);border-radius:10px;margin:6px 0;backgro
 .blkbody .sect:first-child { margin-top: 2px }
 .blk summary b, .piece-title, .card-title { font-weight: 600 }
 .piece-title, .card-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.filter-note { margin-left: auto; align-self: center }
 .dfile > button:first-child { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; text-align: left; height: 100%; cursor: pointer; background: transparent; border: none; padding: 0 }
 .dfile:hover, .piece-row:hover, .piece-back:hover { background: var(--hover); cursor: pointer }
 .diff-summary { margin-bottom: 6px }

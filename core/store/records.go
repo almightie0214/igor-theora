@@ -83,7 +83,7 @@ func (s *Store) Usage(task string, round int, piece, role string, sessionID int6
 		if err := tx.QueryRow("SELECT count(*) FROM (SELECT 1 FROM usage WHERE session_id=? LIMIT 2)", sessionID).Scan(&rows); err != nil || rows > 1 {
 			return err
 		}
-		return sessionEvent(tx, sessionID, "모델 "+model)
+		return sessionEvent(tx, sessionID)
 	})
 }
 

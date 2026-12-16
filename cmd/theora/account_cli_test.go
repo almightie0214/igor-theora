@@ -193,7 +193,7 @@ func TestAccountRefreshQuotas(t *testing.T) {
 			http.Error(w, "unknown account", http.StatusForbidden)
 			return
 		}
-		fmt.Fprintf(w, `{"rate_limit":{"primary_window":{"used_percent":%d,"limit_window_seconds":18000}},"credits":{"has_credits":true,"balance":%q}}`, used, balance)
+		fmt.Fprintf(w, `{"rate_limit":{"primary_window":{"used_percent":%d,"limit_window_seconds":18000}},"credits":{"balance":%q}}`, used, balance)
 	})
 	started, release := make(chan struct{}, 1), make(chan struct{})
 	finish := sync.OnceFunc(func() { close(release) })

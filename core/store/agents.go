@@ -32,14 +32,10 @@ type AgentTask struct {
 
 // AgentSession carries the model of the session's last usage row; empty before its first answer.
 type AgentSession struct {
-	ID        int64   `json:"id"`
-	Role      string  `json:"role"`
-	Piece     *string `json:"piece"`
-	StartedAt string  `json:"started_at"`
-	EndedAt   *string `json:"ended_at"`
-	EndReason *string `json:"end_reason"`
-	Provider  string  `json:"provider"`
-	Model     string  `json:"model"`
+	Role    string  `json:"role"`
+	Piece   *string `json:"piece"`
+	EndedAt *string `json:"ended_at"`
+	Model   string  `json:"model"`
 }
 
 type AgentPiece struct {
@@ -83,11 +79,11 @@ func (s *Store) ConversationAgents(id string) (ConversationAgents, error) {
 	if err != nil {
 		return a, err
 	}
-	sessions, err := readRows(s.db, `SELECT s.task_id,s.id,s.role,s.piece_id,s.started_at,s.ended_at,s.end_reason,coalesce(u.provider,''),coalesce(u.model,'')
+	sessions, err := readRows(s.db, `SELECT s.task_id,s.role,s.piece_id,s.ended_at,coalesce(u.model,'')
  FROM sessions s LEFT JOIN usage u ON u.rowid=(SELECT max(rowid) FROM usage WHERE session_id=s.id)
  WHERE s.task_id IN (SELECT value FROM json_each(?)) ORDER BY s.id`, func(r *sql.Rows, o *owned[AgentSession]) error {
 		v := &o.v
-		return r.Scan(&o.task, &v.ID, &v.Role, &v.Piece, &v.StartedAt, &v.EndedAt, &v.EndReason, &v.Provider, &v.Model)
+		return r.Scan(&o.task, &v.Role, &v.Piece, &v.EndedAt, &v.Model)
 	}, string(list))
 	if err != nil {
 		return a, err

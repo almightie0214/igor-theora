@@ -181,7 +181,7 @@ func (s *Store) ReopenSession(id int64) error {
 		if err := changedOne(tx.Exec("UPDATE sessions SET ended_at=NULL,end_reason=NULL WHERE id=?", id)); err != nil {
 			return err
 		}
-		return sessionEvent(tx, id, "다시 엶")
+		return sessionEvent(tx, id)
 	})
 }
 

@@ -1,5 +1,5 @@
 import { JobControls, type Job } from './Sandbox'
-import { Fragment, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { Fragment, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { conversationEndpoint, endReason, isRunning, isStopped, panelPath, roleName, taskPath, type Task } from './api'
 import { modes, type View } from './conversation'
 import { Elapsed, timeOf } from './detail'
@@ -9,20 +9,18 @@ import { useRead } from './useRead'
 import './agents.css'
 
 interface RoleModel { role: string; provider: string; model: string; calls: number; last_at: string; call: number | null }
-interface AgentSession { id: number; role: string; piece: string | null; started_at: string; ended_at: string | null; provider: string; model: string }
+interface AgentSession { role: string; piece: string | null; ended_at: string | null; model: string }
 interface AgentTask extends Task { sessions: AgentSession[]; pieces: {id: string; status: string; reviews: number}[] }
 /** GET /api/conversations/{id}/agents */
 export interface Agents { run: string; roles: RoleModel[]; tasks: AgentTask[]; background: Job[] }
 
 type State = 'run' | 'done' | 'fail' | ''
 interface Node {
-  key: string; mark: [string, string]; name: string; sub: ReactNode; state: State; word: string
+  key: string; mark: string; name: string; sub: ReactNode; state: State; word: string
   job?: Job; go?: () => void; hint?: string; kids: Node[]; fold?: boolean // fold: a Task, its sessions behind +/−
 }
 
-const brands: [string, string, string][] = [['opus', 'O', '#c96442'], ['sonnet', 'S', '#a8573c'], ['haiku', 'H', '#b8664a'], ['gpt', 'G', '#10a37f']]
-const mark = (model: string): [string, string] =>
-  brands.find(([k]) => model.toLowerCase().includes(k))?.slice(1) as [string, string] ?? [(model[0] || '?').toUpperCase(), '#55555e']
+const mark = (model: string) => (model[0] || '?').toUpperCase()
 const words: Record<State, string> = {run: '도는 중', done: '끝남', fail: '멈춤', '': ''}
 const roleNames: Record<string, string> = {reader: '읽는 모델'}
 const readerOrder = ['reader', 'judge', 'design-review']
@@ -32,10 +30,10 @@ function tree(view: View, data: Agents, open: (id: string) => boolean, chat: (ca
   const assistant = data.roles.find(r => r.role === 'assistant')?.model || view.model.model
   const busy = ['working', 'preparing', 'asking'].includes(view.status)
   const node = (n: Partial<Node> & Pick<Node, 'key' | 'name' | 'sub'>): Node =>
-    ({mark: ['?', '#55555e'], state: '', word: words[n.state || ''], kids: [], ...n})
+    ({mark: '?', state: '', word: words[n.state || ''], kids: [], ...n})
   const jobs = data.background.map(j => {
     const state: State = !j.ended_at ? 'run' : j.exit_code || j.stopped ? 'fail' : 'done'
-    return node({key: 'bg' + j.n, job: j, mark: ['>_', '#55555e'], name: j.command, sub: <Elapsed start={j.started_at} end={j.ended_at ?? null}/>, state,
+    return node({key: 'bg' + j.n, job: j, mark: '>_', name: j.command, sub: <Elapsed start={j.started_at} end={j.ended_at ?? null}/>, state,
       word: state === 'fail' && !j.stopped ? 'exit ' + j.exit_code : words[state],
       go: () => go(panelPath(view.id, 'terminal', {job: j.n})), hint: '누르면 출력 보기 (터미널)'})
   })
@@ -52,14 +50,14 @@ function tree(view: View, data: Agents, open: (id: string) => boolean, chat: (ca
     const pieces = t.pieces.map(p => {
       const implementer = last('implementer', p.id), reviewer = last('reviewer', p.id)
       const state: State = p.status === 'running' || p.status === 'asking' ? (live ? 'run' : 'fail') : p.status === 'done' ? 'done' : 'fail'
-      return node({key: t.id + '/' + p.id, mark: mark(implementer?.model || ''), name: p.id + ' · 구현자', sub: [implementer?.model, '리뷰 ' + p.reviews].filter(Boolean).join(' · '),
+      return node({key: t.id + '/' + p.id, mark: mark(implementer?.model || ''), name: p.id + ' · 구현자', sub: [implementer?.model, p.reviews > 0 && '리뷰 ' + p.reviews].filter(Boolean).join(' · '),
         state, go: () => go(piecePath(p.id)), hint: '누르면 조각 상세',
         kids: reviewer ? [node({key: t.id + '/' + p.id + '/r', mark: mark(reviewer.model), name: p.id + ' · 리뷰어', sub: reviewer.model,
           state: session(reviewer), go: () => go(piecePath(p.id)), hint: '누르면 조각 상세'})] : []})
     })
     const final = last('reviewer', null)
     const state: State = live ? 'run' : t.end_reason === 'passed' ? 'done' : isStopped(t) ? 'fail' : ''
-    return node({key: t.id, mark: ['T', 'var(--accent)'], name: t.id + ' ' + t.title, fold: true,
+    return node({key: t.id, mark: 'T', name: t.id + ' ' + t.title, fold: true,
       sub: [t.ended_at && endReason(t.end_reason), t.round > 0 && '회차 ' + t.round].filter(Boolean).join(' · ') || '기다림', state,
       go: () => go(path), hint: '누르면 Task 보기',
       kids: !orchestrator || !open(t.id) ? [] : [node({key: t.id + '/o', mark: mark(orchestrator.model), name: roleName('orchestrator'),
@@ -110,7 +108,7 @@ export function AgentGraph({view, data, compact, chat, go}: {view: View; data: A
         <div className={'gnode ' + n.state + (n.job ? ' bg-job' : '') + (n.fold ? ' tk' : '')} style={{left: x, top: y, width: W, height: H}} title={n.hint}
           {...n.go && {role: 'button', tabIndex: 0, onClick: n.go, 'aria-label': [n.name, typeof n.sub === 'string' && n.sub, n.word, n.hint].filter(Boolean).join(' · '),
             onKeyDown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); n.go!() } }}}>
-          <span className="mi" style={{'--k': n.mark[1]} as CSSProperties}>{n.mark[0]}</span>
+          <span className="mi">{n.mark}</span>
           <span className="tx"><b>{n.name}</b><span>{n.sub}</span></span>
           <span className="st">{stat}{n.word}</span></div>
         {n.job && (!n.job.ended_at || n.job.problem) && <div className="job-stop" style={{left: x, top: y + H + 3, width: W, height: H + 6}}>

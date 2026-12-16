@@ -30,7 +30,7 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   reply('/api/models', [...models,{provider:'coral',model:'manual',configured:true,manual_only:true,context_window:4000,efforts:null},
     {provider:'coral',model:'open',configured:false,efforts:null,service_tiers:null},
     {provider:'codex',model:'quiet',configured:false,context_window:100000,efforts:[],service_tiers:[]}])
-  reply('/api/models/used', {default:base, problems:{}, queried_at:null, models:[
+  reply('/api/models/used', {default:base, problems:{}, models:[
     {provider:'codex',model:'orchard',used:true,context_window:100000,efforts:['low','high'],roles:['implementer','reviewer','orchestrator']},
     {provider:'codex',model:'spring',used:true,context_window:100000,efforts:['low','high']},
     {provider:'codex',model:'quiet',used:true,context_window:100000,efforts:[]},
@@ -72,14 +72,14 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   await element('section[aria-labelledby="role-reader"] .model-error',readerProblem)
   ;(await element('[role="menu"][aria-label="읽기 모델"] [role="menuitem"]','quiet')).click()
   await vi.waitFor(() => expect(writes[4]?.reader).toEqual([{provider:'codex',model:'quiet',effort:''}]))
-  await element('[aria-label="읽기 1번째 effort 없음"]','—')
+  await element('section[aria-labelledby="role-reader"] .model-pick','quiet')
   expect(catalogs).not.toHaveBeenCalled()
   writes.splice(0)
   const priority = {...target,service_tier:'priority'}
   roles = {...roles,implementer:[base,priority],reader:[]}
   const before = roles
   sendEvent('settings',{})
-  await vi.waitFor(() => expect(document.querySelector('[aria-label="읽기 1번째 effort 없음"]')).toBeNull())
+  await vi.waitFor(() => expect(document.querySelector('section[aria-labelledby="role-reader"] .model-pick')).toBeNull())
   ;(await button('orchard 컨텍스트 크기 지정')).click()
   const size = await element('dialog input[inputmode="numeric"]') as HTMLInputElement
   expect(size.closest('dialog')?.textContent).toContain('100,000')
@@ -229,11 +229,12 @@ it('할 일 손잡이에 초점을 둔 채 같은 항목을 연달아 옮긴다'
 })
 
 it('behavior K4: the inbox offers all, intervention, landing, stop and unread filters', async () => {
-  reply('/api/inbox', [])
+  reply('/api/inbox', [{id: 1, task: task.id, kind: 'stop', choice: 'canceled', read: true, recorded_at: stamp}])
   await open('/inbox')
+  await element('.irow', task.id)
   const filters = await element('[role="group"][aria-label="알림 거르기"]')
   expect(Array.from(filters.querySelectorAll('button'), b => b.textContent?.trim())).toEqual(
-    ['전체0', '개입0', '착륙0', '멈춤0', '안 읽음0'])
+    ['전체1', '개입', '착륙', '멈춤1', '안 읽음'])
 })
 
 it('behavior 79: the selected theme is visible when the console reopens', async () => {
@@ -569,8 +570,8 @@ it('답에 나온 파일:줄을 패널에서 열고, 변경 줄에 단 댓글을
 it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·Task·조각을 카드로 잇고, 카드를 누르면 그 자리로 간다', async () => {
   const running = {...task, status: 'running', display_status: 'running', round: 2, started_at: stamp}
   const landed = {...task, id: 'T-11', title: 'Shell output', status: 'stopped', display_status: 'stopped', end_reason: 'passed', round: 1, started_at: stamp, ended_at: stamp}
-  const session = (id: number, role: string, piece: string | null, model: string, ended_at: string | null = null) =>
-    ({id, role, piece, started_at: stamp, ended_at, provider: 'claude', model})
+  const session = (role: string, piece: string | null, model: string, ended_at: string | null = null) =>
+    ({role, piece, ended_at, model})
   const path = conversation({tasks: [running, landed], items: [
     {id: 1, kind: 'human', seq: 1, text: 'Read the page.', recorded_at: stamp},
     {id: 5, kind: 'tools', recorded_at: stamp, calls: [{name: 'web_read', summary: 'web_read https://example.test', exit_code: null, paths: []}]},
@@ -579,9 +580,9 @@ it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·T
     roles: [{role: 'assistant', provider: 'claude', model: 'claude-opus-5-5', calls: 3, last_at: stamp, call: null},
       {role: 'reader', provider: 'claude', model: 'claude-haiku-5', calls: 9, last_at: stamp, call: 5}],
     run: 'r1', background: [{n: 7, command: 'npm run dev', started_at: stamp, exit_code: 0, retiring: true, scope: ['/orchard']}],
-    tasks: [{...running, sessions: [session(1, 'orchestrator', null, 'claude-opus-5-5'), session(2, 'implementer', 'p1', 'gpt-6.2-astra')],
+    tasks: [{...running, sessions: [session('orchestrator', null, 'claude-opus-5-5'), session('implementer', 'p1', 'gpt-6.2-astra')],
       pieces: [{id: 'p1', status: 'running', reviews: 0}]},
-    {...landed, sessions: [session(3, 'orchestrator', null, 'claude-opus-5-5', stamp)], pieces: []}]}
+    {...landed, sessions: [session('orchestrator', null, 'claude-opus-5-5', stamp)], pieces: []}]}
   const agents = vi.fn(() => Response.json(graph))
   reply('/api/conversations/spring/agents', agents)
   const taskList = vi.fn(() => Response.json([]))
@@ -592,7 +593,7 @@ it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·T
   // The ended Task starts folded; the running one shows its coordinator and piece.
   expect(names()).toEqual(['대화 도우미', 'npm run dev', '읽는 모델', 'T-12 Harvest report', '조율자', 'p1 · 구현자', 'T-11 Shell output'])
   expect((await element('.gnode', '대화 도우미')).textContent).toContain('claude-opus-5-5 · 묻기')
-  expect((await element('.gnode', 'p1 · 구현자')).textContent).toContain('gpt-6.2-astra · 리뷰 0')
+  expect((await element('.gnode', 'p1 · 구현자')).textContent).toContain('gpt-6.2-astra')
   // The graph reads again for its own Tasks' sessions and its own background commands, not for another Task.
   await element('.job-stop', '이 명령이 끝나야 닫힘 · 쓰기 범위 /orchard')
   const stop = vi.fn(() => Response.json({error: '종료 실패'}, {status: 500}))
@@ -1087,7 +1088,7 @@ it('Behavior H4: 지금 단계를 누르면 그 세션의 컨텍스트가 열린
   const summary = {...task, status: 'running', display_status: 'running'}
   const path = taskDetails({summary, sessions: [planner, worker],
     stage: {name: '조각 진행', started_at: new Date(Date.now()-3000).toISOString(), session_id: planner.id,
-      check_name: null, last_tool: {name: 'read', recorded_at: stamp}, context_usage: 0.25}})
+      check_name: null, last_tool: {name: 'read'}, context_usage: 0.25}})
   reply(sessionAPI + '11/transcript', {head: {contract_bytes: 1, tool_bytes: 0, input_bytes: 1},
     context_tokens: 250, context_window: 1000, memo_bytes: 0, tail_bytes: 0, compact_limit: 800, compacted_at: null, commands: []})
   for (const width of [1440, 390]) {
@@ -1198,7 +1199,7 @@ it('대화와 Task를 바로 보관하고 세션이나 Task가 실행 중이면 
   await element('aside [role="tablist"]')
   expect(location.pathname).toBe(alone)
   expect(selected()).toEqual([task.id])
-  await open(conversation({session_active: true, status:'working'}))
+  await open(conversation({status:'working'}))
   await element('main h1', 'Spring planting')
   expect(document.querySelector('[aria-label="대화 보관"]')).toBeNull()
 
@@ -1496,7 +1497,7 @@ it('미리보기가 있는 질문은 가리킨 선택지의 미리보기를 패�
 
 it('새 대화에서 전체 권한을 고르면 그 대화를 만들 때 적용한다', async () => {
   const model = {provider:'codex', model:'fixture', effort:'medium'}
-  reply('/api/models/used', {models:[], default:model, problems:{}, queried_at:null})
+  reply('/api/models/used', {models:[], default:model, problems:{}})
   reply('/api/conversations/next-mode', {mode:'auto'})
   reply('/api/projects/branch', {branch:''})
   reply('/api/folders', {path:'/', parent:'', folders:[{name:'notes', path:'/notes'}]})

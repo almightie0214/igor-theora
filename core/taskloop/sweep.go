@@ -107,7 +107,7 @@ func readRunDirectory(home, dir string) ([]os.DirEntry, error) {
 	return os.ReadDir(dir)
 }
 
-func cleanRunFiles(dir string, finished bool) error {
+func cleanRunFiles(dir string) error {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -115,7 +115,7 @@ func cleanRunFiles(dir string, finished bool) error {
 	if err != nil {
 		return err
 	}
-	return removeRunFiles(dir, entries, finished)
+	return removeRunFiles(dir, entries, true)
 }
 
 func removeRunFiles(dir string, entries []os.DirEntry, finished bool) (err error) {

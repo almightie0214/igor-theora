@@ -245,7 +245,7 @@ func (s *conversation) checkMCP() {
 			if c.external {
 				failure = "연결 종료"
 			}
-			s.appendItem("harness", message("MCP "+c.name+": "+failure), nil)
+			s.appendItem("harness", message("MCP "+c.name+": "+failure))
 		}
 	}
 }

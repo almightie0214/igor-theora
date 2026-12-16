@@ -164,7 +164,7 @@ func Run(ctx context.Context, id string, opts Options) (err error) {
 				result.CleanupError = errors.Join(errors.New(result.CleanupError), clean).Error()
 			}
 			if result.Reason == "passed" || result.Reason == "no_progress" {
-				if clean := cleanRunFiles(result.Dir, true); clean != nil {
+				if clean := cleanRunFiles(result.Dir); clean != nil {
 					if result.CleanupError != "" {
 						clean = errors.Join(errors.New(result.CleanupError), clean)
 					}

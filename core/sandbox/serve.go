@@ -110,7 +110,7 @@ func (s *server) dispatch(ctx context.Context, req request) error {
 	case "format-output":
 		output := shellOutput{state: s.state, stem: fmt.Sprintf("%d-mcp", req.ID)}
 		output.Write(req.Data)
-		res.Data, _ = output.drain().excerpt("")
+		res.Data, _ = output.drain().excerpt()
 		return s.respond(res, nil)
 	case "run", "background":
 		p, err := startShell(ctx, req, s.env, s.state, s.printer(req))

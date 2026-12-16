@@ -17,7 +17,6 @@ import (
 
 type Conversation struct {
 	SandboxPending bool   `json:"sandbox_pending,omitzero"`
-	SessionActive  bool   `json:"session_active,omitzero"`
 	Archived       bool   `json:"archived,omitzero"`
 	OpenedAt       string `json:"opened_at"`
 	ID             string `json:"id"`
@@ -237,9 +236,8 @@ func readWord(r *sql.Rows, w *HumanWord) error {
 const pendingWords = wordColumns + "WHERE conversation_id=? AND (delivery='now' OR ? AND delivery='later') ORDER BY seq"
 
 // PendingWords lists words the assistant has not received, in the order they were sent.
-// Words held for the end of the turn are included only when all is set.
-func (s *Store) PendingWords(id string, all bool) ([]HumanWord, error) {
-	return readRows(s.db, pendingWords, readWord, id, all)
+func (s *Store) PendingWords(id string) ([]HumanWord, error) {
+	return readRows(s.db, pendingWords, readWord, id, true)
 }
 
 // TakeWords marks pending words delivered and places them in the conversation at this

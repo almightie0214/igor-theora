@@ -4,7 +4,7 @@ interface Desktop {
   connectionError: string
   quit: boolean
   startup: boolean
-  lines: {level:'success'|'progress'|'error'; text:string}[] | null
+  lines: {level:'info'|'error'; text:string}[] | null
   helper: string
   helperError?: string
   error?: string

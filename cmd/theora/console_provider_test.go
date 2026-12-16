@@ -66,14 +66,11 @@ func TestSRTConsoleProviderNewCredential(t *testing.T) {
 	}
 	c := startConsole(t, j.home, j.profile, "")
 	checkRejection(t, j, c, reason)
-	type decision struct {
-		Kind, Reason string
-		Raw          string `json:"provider_detail"`
-	}
+	type decision struct{ Kind, Actor, Reason, Situation string }
 	var d struct{ Decisions []decision }
 	c.get("/api/tasks/"+j.id, &d)
 	if !slices.ContainsFunc(d.Decisions, func(choice decision) bool {
-		return choice.Kind == "stop" && strings.Contains(choice.Reason, "다시 로그인") && choice.Raw == reason
+		return choice.Kind == "stop" && strings.Contains(choice.Reason, "다시 로그인") && choice.Actor == "provider" && choice.Situation == reason
 	}) {
 		t.Fatalf("missing stop explanation: %+v", d.Decisions)
 	}
