@@ -41,6 +41,9 @@ func TestMain(m *testing.M) {
 		}
 		resp.Body.Close()
 		return
+	case "srt-win":
+		runPermissionHelper()
+		return
 	case "model-theora":
 		prepareCLIProcess()
 		ctx, stop := context.WithCancel(context.Background())
@@ -185,9 +188,10 @@ func startConsole(t *testing.T, home, profile, model string) *testConsole {
 	return launchConsole(t, home, profile, model, nil)
 }
 
-func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<- string) *testConsole {
+func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<- string, env ...string) *testConsole {
 	t.Helper()
 	cmd := childCLI(t, home, profile, model, "console", "--addr", "127.0.0.1:0")
+	cmd.Env = append(cmd.Env, env...)
 	privateConsole(cmd)
 	cmd.Cancel = nil
 	var shutdown io.WriteCloser

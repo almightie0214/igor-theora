@@ -14,7 +14,7 @@ import (
 
 // os/exec does not expose PROC_THREAD_ATTRIBUTE_JOB_LIST. Pass both the job
 // and the precise set of inheritable stdio handles in the creation attributes.
-func launchInJob(cmd *exec.Cmd, job windows.Handle, pid *int, launchingWorker bool) (func() (int, error), error) {
+func launchInJob(cmd *exec.Cmd, job windows.Handle, pid *int, isolateConsole bool) (func() (int, error), error) {
 	if cmd.Err != nil {
 		return nil, cmd.Err
 	}
@@ -37,8 +37,8 @@ func launchInJob(cmd *exec.Cmd, job windows.Handle, pid *int, launchingWorker bo
 		defer windows.CloseHandle(handles[i])
 	}
 	var flags uint32
-	if launchingWorker {
-		// Only the harness receives its console's close and Ctrl-C events.
+	if isolateConsole {
+		// Keep workers and permission helpers off the harness console.
 		// A worker's shell and MCP children share the worker's console.
 		flags = windows.CREATE_NO_WINDOW
 	}

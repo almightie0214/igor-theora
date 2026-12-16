@@ -11,13 +11,13 @@ import (
 )
 
 // Job membership is installed by CreateProcess, even if the launcher dies during startup.
-func startPlatformJob(cmd *exec.Cmd, launchingWorker bool) (*runningJob, error) {
+func startPlatformJob(cmd *exec.Cmd, isolateConsole bool) (*runningJob, error) {
 	job, err := killingJob()
 	if err != nil {
 		return nil, err
 	}
 	var pid int
-	wait, err := launchInJob(cmd, job, &pid, launchingWorker)
+	wait, err := launchInJob(cmd, job, &pid, isolateConsole)
 	if err != nil {
 		windows.CloseHandle(job)
 		return nil, err
