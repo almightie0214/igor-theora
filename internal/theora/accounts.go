@@ -1,0 +1,193 @@
+package theora
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/provider"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+type consoleAccount struct {
+	AuthError string `json:"auth_error,omitempty"`
+	store.AccountSnapshot
+	Kind      string              `json:"kind,omitempty"`
+	Email     string              `json:"email,omitempty"`
+	LoggedIn  bool                `json:"logged_in"`
+	Rejection *provider.Rejection `json:"rejection,omitempty"`
+}
+
+type accountProvider struct {
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Login          bool   `json:"login"`
+	Key            bool   `json:"key"`
+	ServiceAccount bool   `json:"service_account"`
+	JudgeOnly      bool   `json:"judge_only"`
+}
+
+type accountList struct {
+	Providers  []accountProvider `json:"providers"`
+	Login      *loginView        `json:"login,omitempty"`
+	Accounts   []consoleAccount  `json:"accounts"`
+	OrderError string            `json:"order_error,omitempty"`
+}
+
+func consoleAccounts(home, profile string, db *store.Store) (*accountList, error) {
+	dir, err := config.SecretsDir(profile)
+	if err != nil {
+		return nil, err
+	}
+	roles, err := configuredRoles(home)
+	if err != nil {
+		return nil, err
+	}
+	var saved []store.AccountSnapshot
+	if db != nil {
+		saved, err = db.Accounts()
+		if err != nil {
+			return nil, err
+		}
+	}
+	accounts, orderError, err := provider.Accounts(dir)
+	if err != nil {
+		return nil, err
+	}
+	snapshots := make(map[[2]string]store.AccountSnapshot, len(saved))
+	for _, s := range saved {
+		snapshots[[2]string{s.Provider, s.Account}] = s
+	}
+	seen := map[string]bool{}
+	rows := []consoleAccount{}
+	for _, info := range accounts {
+		s := snapshots[[2]string{info.Provider, info.Key}]
+		s.Provider, s.Account = info.Provider, info.Key
+		if s.Windows == nil {
+			s.Windows = []store.AccountWindow{}
+		}
+		rejected, err := s.State.CurrentRejection(db, info.Provider, info.Key, info.Revision)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, consoleAccount{AccountSnapshot: s, AuthError: info.AuthError, Kind: info.Kind, Email: info.Email, LoggedIn: info.AuthError == "", Rejection: rejected})
+		seen[info.Provider] = true
+	}
+	for _, targets := range roles.All() {
+		for _, t := range targets {
+			if !seen[t.Provider] {
+				rows = append(rows, consoleAccount{AccountSnapshot: store.AccountSnapshot{Provider: t.Provider, Windows: []store.AccountWindow{}}})
+				seen[t.Provider] = true
+			}
+		}
+	}
+	list := &accountList{Accounts: rows, OrderError: orderError}
+	for _, p := range codex.Providers {
+		list.Providers = append(list.Providers, accountProvider{p.ID, p.Name, !p.KeyOnly, p.Key && !p.ServiceAccount, p.ServiceAccount, p.JudgeOnly})
+	}
+	return list, nil
+}
+
+func accountStatus(home, profile string, db *store.Store, out io.Writer) error {
+	list, err := consoleAccounts(home, profile, db)
+	if err != nil {
+		return err
+	}
+	if list.OrderError != "" {
+		if _, err := fmt.Fprintln(out, list.OrderError); err != nil {
+			return err
+		}
+	}
+	for _, a := range list.Accounts {
+		if _, err := fmt.Fprintln(out, a.statusLine()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (a consoleAccount) statusLine() string {
+	if a.AuthError != "" {
+		return a.Account + " · " + a.AuthError
+	}
+	if !a.LoggedIn {
+		return fmt.Sprintf("%s: 로그인 없음 · theora login %s", a.Provider, a.Provider)
+	}
+	parts := []string{a.Account}
+	if a.Email != "" {
+		parts = append(parts, a.Email)
+	}
+	for _, w := range a.Windows {
+		value := "모름"
+		if w.RemainingPercent != nil {
+			value = strconv.FormatFloat(*w.RemainingPercent, 'f', -1, 64) + "%"
+		}
+		parts = append(parts, strings.TrimSpace(w.Label+" "+value))
+	}
+	if a.Credits != "" {
+		parts = append(parts, "잔액 "+a.Credits)
+	}
+	if r := a.Rejection; r != nil {
+		label := "거부됨"
+		if r.Status > 0 {
+			label += " " + strconv.Itoa(r.Status)
+		}
+		parts = append(parts, label)
+		if r.Reason != "" {
+			parts = append(parts, oneLine(r.Reason))
+		}
+		parts = append(parts, "다시 로그인 필요", "theora login "+a.Provider)
+	}
+	return strings.Join(parts, " · ")
+}
+
+func logoutAccount(ctx context.Context, profile string, db *store.Store, key string) (string, error) {
+	dir, err := config.SecretsDir(profile)
+	if err != nil {
+		return "", err
+	}
+	if db == nil {
+		return provider.Logout(ctx, dir, key, nil)
+	}
+	return provider.Logout(ctx, dir, key, db)
+}
+
+func logoutCommand(ctx context.Context, profile string, db *store.Store, key string, out io.Writer) error {
+	id, err := logoutAccount(ctx, profile, db, key)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(out, "%s 로그아웃함 · 다시 쓰려면 theora login %s\n", key, id)
+	return err
+}
+
+func (a *consoleAPI) logout(r *http.Request) (any, error) {
+	a.accountsMu.Lock()
+	defer a.accountsMu.Unlock()
+	id, err := logoutAccount(r.Context(), a.profile, a.db, r.PathValue("account"))
+	if errors.Is(err, provider.ErrNoAccount) {
+		return nil, &apiError{404, err.Error()}
+	}
+	if err == nil {
+		a.settingsChanged()
+	}
+	return map[string]string{"provider": id}, err
+}
+
+func (a *consoleAPI) refreshAccounts(r *http.Request) (any, error) {
+	dir, err := config.SecretsDir(a.profile)
+	if err != nil {
+		return nil, err
+	}
+	a.accountsMu.Lock()
+	defer a.accountsMu.Unlock()
+	failures, err := provider.RefreshQuotas(r.Context(), dir, a.providerClient, a.db)
+	a.settingsChanged()
+	return map[string]any{"errors": failures}, err
+}

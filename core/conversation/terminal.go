@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -236,9 +235,9 @@ func (e *Engine) CloseTerminals(id string) {
 	wg.Wait()
 	for c, errs := range failed {
 		line := "터미널 셸 정리 실패: " + errors.Join(errs...).Error()
-		fmt.Fprintln(os.Stderr, c, line)
+		e.Report(c+" 터미널 셸 정리 실패", errors.Join(errs...))
 		if record := e.Store.ConversationEvent(c, "notice", "turn", line, map[string]string{"text": line}); record != nil {
-			fmt.Fprintln(os.Stderr, c, line, record)
+			e.Report(c+" "+line, record)
 		}
 	}
 }

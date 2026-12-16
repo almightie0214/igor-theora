@@ -1,13 +1,15 @@
 package main_test
 
 import (
+	"crypto/rand"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"unsafe"
 
 	"github.com/almightie0214/igor-theora/internal/testdir"
+	"golang.org/x/sys/windows"
 )
 
 // A blocked child must not stop a later sibling or redirect a grant.
@@ -38,13 +40,13 @@ func checkGrantFailures(t *testing.T, c *sandboxChat, sid string) {
 	}
 	defer temporaryDACL(t, allowed, "D:AIAR(D;;WD;;;BG)(A;;FA;;;"+sid+")(D;ID;WD;;;BG)")()
 	prior := grantSecurity(t, allowed)
-	cmd := childCLI(t, c.home, c.profile, "", "grant-folder-dac", "tree", path, grantFileID(t, path), sid)
-	if e, ok := cmd.Run().(*exec.ExitError); !ok || e.ExitCode() != 0x20030000 {
-		t.Fatalf("partial grant: %v", e)
+	msg, err := runGrantChild(t, c, "tree", path, grantFileID(t, path), sid)
+	if err == nil || !strings.Contains(msg, "하위 일부") || (!strings.Contains(msg, one) && !strings.Contains(msg, two)) {
+		t.Fatalf("partial grant: %v %s", err, msg)
 	}
 	checkAddedDAC(t, allowed, prior, sid, "OICIID")
-	out, err := childCLI(t, c.home, c.profile, "", "grant-folder-dac", "single", link, grantFileID(t, link), sid).CombinedOutput()
-	if err == nil || !strings.Contains(string(out), "이름이 여럿인 파일이라 권한을 바꾸지 않음 · "+link) {
+	out, err := runGrantChild(t, c, "single", link, grantFileID(t, link), sid)
+	if err == nil || !strings.Contains(out, "이름이 여럿인 파일이라 권한을 바꾸지 않음 · "+link) {
 		t.Fatalf("hard link: %v %s", err, out)
 	}
 	for _, name := range external {
@@ -52,4 +54,32 @@ func checkGrantFailures(t *testing.T, c *sandboxChat, sid string) {
 			t.Fatalf("changed %s: %s -> %s", name, before[name], got)
 		}
 	}
+}
+
+// Exercise the real command's OS reply channel without an elevation prompt.
+// Neither standard output nor standard error is connected.
+func runGrantChild(t *testing.T, c *sandboxChat, mode, path, id, sid string) (string, error) {
+	t.Helper()
+	nonce := rand.Text()
+	sd, err := windows.SecurityDescriptorFromString("D:P(A;;GA;;;OW)(A;;GW;;;BA)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sa := windows.SecurityAttributes{SecurityDescriptor: sd}
+	sa.Length = uint32(unsafe.Sizeof(sa))
+	pipe, err := windows.CreateNamedPipe(windows.StringToUTF16Ptr(`\\.\pipe\theora-grant-`+nonce), windows.PIPE_ACCESS_INBOUND|windows.FILE_FLAG_FIRST_PIPE_INSTANCE, windows.PIPE_REJECT_REMOTE_CLIENTS|windows.PIPE_NOWAIT, 1, 0, 65536, 0, &sa)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(pipe)
+	err = childCLI(t, c.home, c.profile, "", "grant-folder-dac", mode, path, id, sid, nonce).Run()
+	if err == nil {
+		return "", nil
+	}
+	var buf [65536]byte
+	var n uint32
+	if readErr := windows.ReadFile(pipe, buf[:], &n, nil); readErr != nil || n == 0 {
+		t.Fatalf("missing grant result: %v, %v", err, readErr)
+	}
+	return string(buf[:n]), err
 }

@@ -16,6 +16,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+func hasDesktopShell() bool { return windows.GetShellWindow() != 0 }
+
 func childPID(t *testing.T, parent int, exe string, skip int) int {
 	t.Helper()
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)

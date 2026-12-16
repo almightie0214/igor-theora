@@ -7,10 +7,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/almightie0214/igor-theora/core/lang"
 	"golang.org/x/sys/windows/registry"
 )
+
+func hideWindow(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true} }
 
 func installedGitPaths() []string {
 	var paths []string

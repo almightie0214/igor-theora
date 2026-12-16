@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
-const dist = new URL('../cmd/theora/console/dist/', import.meta.url)
+const dist = new URL('../internal/theora/console/dist/', import.meta.url)
 const target = 'http://127.0.0.1:7317'
 
 export default defineConfig({

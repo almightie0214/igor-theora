@@ -5,9 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/url"
-	"os"
 	"path/filepath"
 	"slices"
 
@@ -100,7 +98,7 @@ func (e *Engine) PrepareArchive(id string, automatic bool) (finish func() error)
 	}
 	if err := e.releaseRepos(id); err != nil {
 		// cleanupResult retains the error and actions in the live console.
-		fmt.Fprintln(os.Stderr, "보관 중 저장소 쓰기 권한 회수 실패:", err)
+		e.Report("보관 중 저장소 쓰기 권한 회수 실패", err)
 	}
 	return func() error {
 		e.mu.Lock()

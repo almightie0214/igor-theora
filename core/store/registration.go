@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
@@ -17,17 +18,61 @@ import (
 	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
+// TrackRun only joins the set shutdown waits for. Admission belongs to
+// StartTask in the worker, including for runs started from a terminal.
+func (s *Store) TrackRun() (func() error, error) {
+	leave, ok, err := fileio.TrySharedLockFile(filepath.Join(s.home, "data", "runs.lock"))
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, ErrStopping
+	}
+	return leave, nil
+}
+
+var ErrTaskMissing = errors.New("없는 Task")
+
+var ErrStopping = errors.New("앱을 끝내는 중입니다")
+
+func (s *Store) stopGate() string { return filepath.Join(s.home, "data", "stopping.lock") }
+
+func (s *Store) BlockRuns(ctx context.Context) (func() error, error) {
+	return fileio.LockFile(ctx, s.stopGate(), true)
+}
+
 func (s *Store) StartTask(id string) (func() error, error) {
+	leave, err := s.TrackRun()
+	if err != nil {
+		return nil, err
+	}
+	gate, open, err := fileio.TrySharedLockFile(s.stopGate())
+	if open {
+		err = gate()
+	} else if err == nil {
+		err = ErrStopping
+	}
+	if err != nil {
+		return nil, errors.Join(err, leave())
+	}
+	release, err := s.startTask(id)
+	if err != nil {
+		return nil, errors.Join(err, leave())
+	}
+	return func() error { return errors.Join(release(), leave()) }, nil
+}
+
+func (s *Store) TaskIDs() ([]string, error) {
+	return readRows(s.db, "SELECT id FROM tasks ORDER BY id", func(r *sql.Rows, id *string) error { return r.Scan(id) })
+}
+
+func (s *Store) startTask(id string) (func() error, error) {
 	release, acquired, err := s.TryLockTask(id)
 	if err != nil {
 		return nil, err
 	}
 	if !acquired {
 		return nil, fmt.Errorf("Task %s 잠금을 이미 사용 중입니다(실행, 보관 또는 정리)", id)
-	}
-	// Clear stale requests before this run opens its stop event.
-	if _, err := s.exec("UPDATE tasks SET stop_request=NULL WHERE id=? AND stop_request IS NOT NULL", id); err != nil {
-		return nil, errors.Join(err, release())
 	}
 	return release, nil
 }
@@ -45,7 +90,7 @@ func (s *Store) TryLockTask(id string) (func() error, bool, error) {
 		return nil, false, err
 	}
 	if !exists {
-		return nil, false, fmt.Errorf("없는 Task: %s", id)
+		return nil, false, fmt.Errorf("%w: %s", ErrTaskMissing, id)
 	}
 	release, ok, err := fileio.TryLockFile(s.taskLockPath(id))
 	if !ok {

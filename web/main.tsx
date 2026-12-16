@@ -26,7 +26,7 @@ import { ConversationChanges } from './Changes'
 import { commentKey, type PanelComment } from './Code'
 import { writes, type Conversation, type View } from './conversation'
 import { readRoute, screenKey, type Section } from './route'
-import { errorText, loginMessage, needsLogin, onLoginRequired, type AccountList, type Project, type Task, conversationEndpoint, conversationPath, panelPath, request, taskPath, isRunning, taskEndpoint } from './api'
+import { errorText, loginNotice, onLoginRequired, type AccountList, type Project, type Task, conversationEndpoint, conversationPath, panelPath, request, taskPath, isRunning, taskEndpoint } from './api'
 import { theme, type Mode } from './theme'
 import { connectEvents, streamText } from './events'
 import { Sidebar } from './Sidebar'
@@ -35,6 +35,7 @@ import { PermissionSettings } from './PermissionSettings'
 import { ModelSettings } from './ModelSettings'
 import { Accounts } from './Accounts'
 import { Usage } from './Usage'
+import { DesktopStatus } from './Desktop'
 import { GeneralSettings } from './GeneralSettings'
 import { SettingsModal } from './Settings'
 import { McpSettings } from './McpSettings'
@@ -434,6 +435,7 @@ function App() {
             {view && !['working','preparing','asking'].includes(view.status) && <IconButton name="inbox" label="대화 보관" disabled={chatArchiving} onClick={() => archiveChat(view.id)}/>}
             {(phone || route.id || route.conversation) && <IconButton name="panel" label={panelOpen ? '패널 닫기' : '패널 열기'} aria-expanded={panelOpen} onClick={togglePanel}/>}</div>
         </header>
+        <DesktopStatus/>
         {cleanupError}
         {archiveError.id === route.conversation && archiveError.text && <ErrorBand stage="보관" text={archiveError.text}/>}
         {canvasError && <ErrorBand stage="캔버스에 넣기" text={canvasError}/>}
@@ -479,8 +481,8 @@ function App() {
   </Theme></InternationalizationProvider>
 }
 function Console() {
-  const blocked = useSyncExternalStore(onLoginRequired, needsLogin)
-  if (blocked) return <main className="login-required"><div className="banner" role="alert"><b>연결</b><span>{loginMessage}</span></div></main>
+  const loginMessage = useSyncExternalStore(onLoginRequired, loginNotice)
+  if (loginMessage) return <main className="login-required"><div className="banner" role="alert"><b>연결</b><span>{loginMessage}</span></div></main>
   return <App/>
 }
 createRoot(document.getElementById('root')!).render(<Console/>)

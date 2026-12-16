@@ -29,8 +29,8 @@ func parseTask(raw json.RawMessage) (taskArgs, error) {
 }
 
 type toolArgs struct {
-	ID, Reason, Text, Pattern, Path, Glob string
-	Items                                 []store.Todo
+	ID, Text, Pattern, Path, Glob string
+	Items                         []store.Todo
 }
 type toolFunc func(context.Context, toolArgs) (string, error)
 
@@ -89,11 +89,8 @@ func (l *live) tools() []session.HarnessTool {
 		{"task_status", "Task 진행 상태를 본다.", withID, []string{}, func(ctx context.Context, a toolArgs) (string, error) { return l.TaskStatus(ctx, a.ID) }},
 		{"task_record", "Task 결정, 판정, 조각, 사람 원문과 전달 기록을 읽는다.", withID, []string{"id"}, l.taskRecord},
 		{"tell", "Task 조율자에게 말을 보낸다.", map[string]any{"id": str, "text": str}, []string{"id", "text"}, l.tell},
-		{"task_stop", "실행 중인 Task를 멈춘다.", map[string]any{"id": str, "reason": map[string]string{"type": "string", "description": "왜 멈추는지 사람 말 그대로 적는다."}}, []string{"id", "reason"}, func(_ context.Context, a toolArgs) (string, error) {
-			if strings.TrimSpace(a.Reason) == "" {
-				return "", errors.New("멈추는 이유를 적어 주세요.")
-			}
-			return "멈춤 신호를 보냄", l.StopTask(a.ID, a.Reason)
+		{"task_stop", "실행 중인 Task를 멈춘다.", withID, []string{"id"}, func(_ context.Context, a toolArgs) (string, error) {
+			return "멈춤 요청", l.StopTask(a.ID)
 		}},
 		{"task_run", "멈춘 Task를 다시 실행한다.", withID, []string{"id"}, func(ctx context.Context, a toolArgs) (string, error) { return "실행 시작", l.RunTask(ctx, a.ID) }},
 	} {

@@ -359,7 +359,7 @@ func checkGrantedFolder(t *testing.T, c *sandboxChat, path, sid string) {
 	id := grantFileID(t, path)
 	grant := func(mode string) {
 		t.Helper()
-		if out, err := childCLI(t, c.home, c.profile, "", "grant-folder-dac", mode, path, id, sid).CombinedOutput(); err != nil {
+		if out, err := runGrantChild(t, c, mode, path, id, sid); err != nil {
 			t.Fatalf("%s: %v %s", mode, err, out)
 		}
 	}
@@ -410,7 +410,7 @@ func checkGrantReplacement(t *testing.T, c *sandboxChat, id, sid string) {
 	replacement := testdir.New(t)
 	prior := grantSecurity(t, replacement)
 	for _, scope := range []string{"single", "tree"} {
-		if err := childCLI(t, c.home, c.profile, "", "grant-folder-dac", scope, replacement, id, sid).Run(); err == nil || grantSecurity(t, replacement) != prior {
+		if _, err := runGrantChild(t, c, scope, replacement, id, sid); err == nil || grantSecurity(t, replacement) != prior {
 			t.Fatalf("%s: granted to replacement", scope)
 		}
 	}
@@ -441,7 +441,7 @@ func checkVolumeRoot(t *testing.T, c *sandboxChat, root, dir string) {
 		t.Fatal(err)
 	}
 	for _, mode := range []string{"single", "tree"} {
-		if err := childCLI(t, c.home, c.profile, "", "grant-folder-dac", mode, root, grantFileID(t, dir), user.User.Sid.String()).Run(); err == nil {
+		if _, err := runGrantChild(t, c, mode, root, grantFileID(t, dir), user.User.Sid.String()); err == nil {
 			t.Fatal(mode)
 		}
 	}
@@ -538,7 +538,7 @@ func approveRestored(t *testing.T, c *sandboxChat, ticket, path string, restore 
 		}
 		sid := user.User.Sid.String()
 		before := grantSecurity(t, path)
-		if out, err := childCLI(t, c.home, c.profile, "", "grant-folder-dac", "tree", path, grantFileID(t, path), sid).CombinedOutput(); err != nil {
+		if out, err := runGrantChild(t, c, "tree", path, grantFileID(t, path), sid); err != nil {
 			t.Fatalf("post-approval grant: %v %s", err, out)
 		}
 		checkAddedDAC(t, path, before, sid, "OICI")

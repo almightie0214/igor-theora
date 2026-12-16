@@ -1,6 +1,6 @@
 /.theora/
-/cmd/theora/console/dist/*
-!/cmd/theora/console/dist/.keep
+/internal/theora/console/dist/*
+!/internal/theora/console/dist/.keep
 /web/node_modules/
 /web/.vite/
 /web/.vite-temp/

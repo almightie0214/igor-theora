@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"crypto/rand"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -200,6 +201,13 @@ func (d *AccessDenied) Grant() error {
 }
 
 func runGrant(program string, args []string, system, path string) error {
+	nonce := rand.Text()
+	pipe, err := newGrantPipe(nonce)
+	if err != nil {
+		return fmt.Errorf("권한 변경 결과 통로 준비 실패: %w", err)
+	}
+	defer windows.CloseHandle(pipe)
+	args = append(args, nonce)
 	// SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI.
 	s := shellExecuteInfo{mask: 0x40 | 0x100 | 0x400, verb: windows.StringToUTF16Ptr("runas"),
 		file: windows.StringToUTF16Ptr(program), parameters: windows.StringToUTF16Ptr(windows.ComposeCommandLine(args)), directory: windows.StringToUTF16Ptr(system)}
@@ -220,55 +228,72 @@ func runGrant(program string, args []string, system, path string) error {
 	if err = windows.GetExitCodeProcess(s.process, &exit); err != nil {
 		return err
 	}
-	switch {
-	case exit == 0:
+	if exit == 0 {
 		return nil
-	case exit == linkedExit:
-		return fmt.Errorf("%w · %s", errMultipleLinks, path)
-	case exit == partialExit:
-		return fmt.Errorf("%s 하위 일부에 권리를 주지 못했습니다. 셸 명령을 다시 실행하면 남은 항목을 알립니다.", path)
-	case exit == changedExit:
-		return errTargetChanged
-	case exit&0xffff0000 == windowsExit:
-		return fmt.Errorf("%s 권한 변경 실패: %w", path, windows.Errno(exit&0xffff))
-	default:
-		return fmt.Errorf("%s 권한 변경 도중 Theora가 종료됨 · 종료 코드 %d", path, exit)
 	}
+	if exit == grantFailed {
+		var buf [grantBuffer]byte
+		var n uint32
+		if err := windows.ReadFile(pipe, buf[:], &n, nil); err != nil {
+			return fmt.Errorf("%s 권한 변경 결과 읽기 실패: %w", path, err)
+		}
+		return fmt.Errorf("%s 권한 변경 실패 · %s", path, buf[:n])
+	}
+	if exit == grantReplyFailed {
+		return fmt.Errorf("%s 권한 변경 결과를 전달하지 못했습니다", path)
+	}
+	return fmt.Errorf("%s 권한 변경 도중 Theora가 종료됨 · 종료 코드 %d", path, exit)
 }
 
 const (
 	GrantFolderCommand = "grant-folder-dac"
-	changedExit        = 0x20010000
-	windowsExit        = 0x20020000
-	partialExit        = 0x20030000
-	linkedExit         = 0x20040000
+	grantFailed        = 0x20010000
+	grantReplyFailed   = 0x20020000
+	grantBuffer        = 65536
+	grantPrefix        = `\\.\pipe\theora-grant-`
 )
 
-// Only tagged codes carry a Windows error. Process failures (e.g. a Go
-// panic) must never be mistaken for file-system diagnostics.
-func GrantExit(args []string) int {
-	if len(args) != 4 {
-		return windowsExit | int(windows.ERROR_INVALID_PARAMETER)
+// ShellExecuteEx cannot inherit a redirected stderr. The parent owns the
+// only inbound instance. Reserve the whole reply so the child can exit
+// before the parent reads it. A canceled launch never starts a read.
+func newGrantPipe(nonce string) (windows.Handle, error) {
+	sd, err := windows.SecurityDescriptorFromString("D:P(A;;GA;;;OW)(A;;GW;;;BA)")
+	if err != nil {
+		return 0, err
 	}
-	err := grantAccess(args[0], args[1], args[2], args[3])
-	if err == nil {
+	sa := windows.SecurityAttributes{SecurityDescriptor: sd}
+	sa.Length = uint32(unsafe.Sizeof(sa))
+	return windows.CreateNamedPipe(windows.StringToUTF16Ptr(grantPrefix+nonce), windows.PIPE_ACCESS_INBOUND|windows.FILE_FLAG_FIRST_PIPE_INSTANCE, windows.PIPE_REJECT_REMOTE_CLIENTS|windows.PIPE_NOWAIT, 1, 0, grantBuffer, 0, &sa)
+}
+
+// Never accept an output path or allow the pipe server to impersonate
+// the elevated client. The reply is diagnostic only, never authorization.
+func GrantExit(args []string) int {
+	if len(args) != 5 || len(args[4]) < 26 || len(args[4]) > 64 {
+		return grantReplyFailed
+	}
+	for _, ch := range args[4] {
+		if !(ch >= 'A' && ch <= 'Z' || ch >= '2' && ch <= '7') {
+			return grantReplyFailed
+		}
+	}
+	pipe, err := windows.CreateFile(windows.StringToUTF16Ptr(grantPrefix+args[4]), windows.GENERIC_WRITE, 0, nil, windows.OPEN_EXISTING, windows.SECURITY_SQOS_PRESENT|windows.SECURITY_ANONYMOUS, 0)
+	if err != nil {
+		return grantReplyFailed
+	}
+	defer windows.CloseHandle(pipe)
+	if err = grantAccess(args[0], args[1], args[2], args[3]); err == nil {
 		return 0
 	}
-	if errors.Is(err, errPartialGrant) {
-		return partialExit
+	msg := []byte(err.Error())
+	if len(msg) > grantBuffer {
+		msg = append(msg[:grantBuffer-3], "..."...)
 	}
-	if errors.Is(err, errMultipleLinks) {
-		fmt.Fprintln(os.Stderr, err)
-		return linkedExit
+	var n uint32
+	if err := windows.WriteFile(pipe, msg, &n, nil); err != nil || int(n) != len(msg) {
+		return grantReplyFailed
 	}
-	if errors.Is(err, errTargetChanged) {
-		return changedExit
-	}
-	if code, ok := errors.AsType[windows.Errno](err); ok && code <= 0xffff {
-		return windowsExit | int(code)
-	}
-	fmt.Fprintln(os.Stderr, err)
-	return 1
+	return grantFailed
 }
 
 func grantAccess(mode, path, expected, user string) error {
@@ -300,8 +325,8 @@ func grantAccess(mode, path, expected, user string) error {
 	if err := failures.addWriteDAC(target, sid, flags); err != nil {
 		return err
 	}
-	if failures.partial {
-		return errPartialGrant
+	if failures.first != nil {
+		return fmt.Errorf("%w · %w", errPartialGrant, failures.first)
 	}
 	return nil
 }

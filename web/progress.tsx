@@ -41,11 +41,9 @@ function LandingStatus({ landing }: { landing: Landing }) {
   </>
 }
 
-export function DecisionReason({ decision, origin = false }: { decision: Decision; origin?: boolean }) {
-  const [first, ...rest] = decision.reason.split(/\r?\n/)
-  const actor = decision.actor === 'person' ? '사람' : decision.actor === 'conversation' ? '대화 도우미' : ''
-  const source = decision.situation === actor ? actor : actor + ' · ' + decision.situation
-  const summary = origin && actor ? source + ' — ' + first : first
+export function DecisionReason({ decision }: { decision: Decision }) {
+  if (!decision.reason) return null
+  const [summary, ...rest] = decision.reason.split(/\r?\n/)
   const more = [...rest, ...(decision.provider_detail ? [decision.provider_detail] : [])].join('\n')
   return more ? <details className="provider-detail"><summary>{summary}</summary>
     <pre className="tail">{more}</pre></details> : <span className="r">{summary}</span>
@@ -74,7 +72,7 @@ function Now({ detail, openContext }: { detail: Detail; openContext: (id: number
   return <div className="card now">
     {stopped && <div className="nowrow"><Pill tone="err">{endReason(task.end_reason) || task.display_status}</Pill>
       {task.ended_at && <time className="dim" dateTime={task.ended_at}>{timeOf(task.ended_at)}</time>}</div>}
-    {stopped && stop && <div className="nowrow source-text"><DecisionReason decision={stop} origin/></div>}
+    {stopped && stop && stop.reason && <div className="nowrow source-text"><DecisionReason decision={stop}/></div>}
     <div className={'nowrow ' + (stopped ? '' : 'now-desktop')}><span className="lbl">개입 단계</span>
       <div className={'steps' + (!stage ? ' no-signal' : '')}>{stages.map(key =>
         <span key={key} className={stage === key ? 'here' : ''}>
@@ -221,7 +219,7 @@ function RoundCard({ detail, round, pieces, live, stopReason, navigate, returnPi
 export function Progress({ detail, navigate, returnPiece, path, openContext }: { detail: Detail; openContext: (id: number) => void } & PieceNavigation) {
   const { rounds, acceptance, landing, summary: task } = detail
   const stopReason = task.display_status === '끊김' ? task.display_status :
-    detail.decisions.findLast(d => d.kind === 'stop')?.reason.split('\n')[0] || endReason(task.end_reason)
+    detail.decisions.findLast(d => d.kind === 'stop')?.reason?.split('\n')[0] || endReason(task.end_reason)
   const pinnedPiece = acceptance && detail.pieces.find(p => p.acceptance && p.end_snapshot === acceptance.snapshot)
   useEffect(() => {
     if (returnPiece) document.getElementById('piece-' + returnPiece)?.focus()

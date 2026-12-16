@@ -1663,6 +1663,8 @@ it('폴더 권한 알림에서 승인과 처리 중 상태를 보이고 하위 �
   reply('/api/sandbox/grants/folder', () => pending)
   await open(conversation({items:[{id: 1, kind: 'notice', text: '권한 변경 권리가 없음', recorded_at: stamp, grants: [{ticket:'folder', path:'X:\\shared', tree:false},{ticket:'repo', path:'X:\\repo', tree:true}]}]}))
   await visible('.notice code', 'X:\\repo')
+  await visible('.notice', '권한 목록을 바꿀 권리를 줍니다.')
+  await visible('.notice', '관리자 승인이 필요합니다.')
   await button('X:\\repo 이 폴더와 권한을 상속받는 하위 항목에 권한 변경 권리 주기')
   ;(await button('X:\\shared 이 폴더 하나에만 권한 변경 권리 주기')).click()
   await element('.notice', '권한을 바꾸는 중 · PC에서 관리자 승인이 필요합니다')
@@ -1741,4 +1743,44 @@ it('시작 정리에서 실패한 폴더마다 승인 단추를 보이고 처리
   reply('/api/health', {ok:true})
   sendEvent('settings',{})
   await vi.waitFor(() => expect(document.querySelector('.cleanup-grant')).toBeNull())
+})
+
+it('정리 기록은 설정에만 남고 현재 정리 문제와 사건 연결 상태만 본문에 보인다', async () => {
+  const cause = '권한을 회수하지 못했습니다.'
+  const reconnect = '콘솔 사건을 다시 연결하는 중'
+  const lines = [{level:'error' as const,text:'지난 세션 정리 실패: '+cause}]
+  const show = (connectionError: string) => {
+    window.theoraDesktop = {quit:false, startup:false, busy:false, helper:'', exe:'', registration:'', lines, connectionError}
+    window.dispatchEvent(new Event('theora-desktop'))
+  }
+  try {
+    show('')
+    reply('/api/health', {cleanup_error:cause})
+    await open(conversation({items:[]}))
+    await visible('main [role="alert"]',cause)
+    expect(document.querySelectorAll('main [role="alert"]')).toHaveLength(1)
+    reply('/api/health', {ok:true})
+    sendEvent('settings',{})
+    await vi.waitFor(() => expect(document.querySelector('main [role="alert"]')).toBeNull())
+    show(reconnect)
+    await visible('main [role="alert"]',reconnect)
+    setWidth(400)
+    show('')
+    await vi.waitFor(() => expect(document.querySelector('main [role="alert"]')).toBeNull())
+    setWidth(1440)
+    await openSection('일반')
+    ;(await element('summary','콘솔 안내와 오류')).click()
+    await element('details',cause)
+  } finally {
+    delete window.theoraDesktop
+    window.dispatchEvent(new Event('theora-desktop'))
+  }
+})
+
+it('접속이 만료되면 서버가 보낸 기기별 로그인 안내를 표시한다', async () => {
+  await open(conversation({items:[]}))
+  const message = '시험 콘솔의 새 주소를 받으세요. 폰용 코드도 새로 발급됩니다.'
+  reply('/api/health', () => Response.json({error:message}, {status:401}))
+  sendEvent('settings', {})
+  await visible('.login-required [role="alert"]', message)
 })

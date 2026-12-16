@@ -40,7 +40,9 @@ func (d Decision) insert(tx *sql.Tx, task string) error {
 		return err
 	}
 	summary := d.Situation + " → " + d.Choice
-	if d.Actor == "provider" {
+	if d.Kind == "stop" && d.Choice == "canceled" {
+		summary = "멈춤"
+	} else if d.Actor == "provider" {
 		summary = d.Reason + " → " + d.Choice
 	}
 	if err := harnessEvent(tx, task, d.Round, "", "decision", summary); err != nil {

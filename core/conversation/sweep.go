@@ -35,29 +35,37 @@ func (l *live) sandboxNotice(line string, tickets ...string) {
 
 func (e *Engine) recordSandboxNotice(id, line string, tickets ...string) {
 	if record := e.Store.ConversationEvent(id, "notice", "turn", line, map[string]any{"text": line, "grants": tickets}); record != nil {
-		fmt.Fprintln(os.Stderr, line, record)
+		e.Report(line, record)
 	}
 }
 
 // Sweep runs once under the home cleanup lock. Once the shared folders
 // are clear, host workers can serve the model while grants are reclaimed.
 func (e *Engine) Sweep(ctx context.Context, other error) {
-	defer close(e.swept)
 	projects := filepath.Join(e.Home, "projects")
 	folders := e.sweepWorkers(projects)
 	close(e.foldersReady)
 	stale, err := taskloop.Sweep(e.Home, e.Store)
-	e.access.update("startup", errors.Join(other, folders, err, snapshot.Sweep(ctx, projects)), true)
+	startup := errors.Join(other, folders, err, snapshot.Sweep(ctx, projects))
+	if ctx.Err() != nil {
+		return
+	}
+	e.access.update("startup", startup, true)
 	e.boxMu.Lock()
 	defer e.boxMu.Unlock()
 	e.staleTasks = stale
 	settings, err := config.ReadSettings(e.Home, sandbox.DefaultStall)
 	if err != nil {
 		e.cleanupResult(e.records(), err)
-		return
+	} else {
+		e.releaseTaskGrants(ctx, settings.Stall)
+		e.scanBoxes(ctx, settings.Stall)
 	}
-	e.releaseTaskGrants(ctx, settings.Stall)
-	e.scanBoxes(ctx, settings.Stall)
+	// Only a finished sweep admits new sandboxes. On shutdown, waiters
+	// are canceled and the watcher must still recover unfinished work.
+	if ctx.Err() == nil {
+		close(e.swept)
+	}
 }
 
 // A lock failure must not expose another session's files to new workers.

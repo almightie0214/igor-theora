@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"unsafe"
@@ -11,8 +12,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// The fork identifies specific omissions on the next propagation.
-type grantFailures struct{ partial bool }
+// Keep the first failure while continuing through the remaining siblings.
+type grantFailures struct{ first error }
 
 // The file provider can infer protection and inheritance on older ACLs.
 // Read the stored descriptor and write only that object. Recomputing the
@@ -46,16 +47,20 @@ func (failures *grantFailures) addWriteDAC(target *os.File, sid *windows.SID, fl
 	if flags&windows.CONTAINER_INHERIT_ACE == 0 {
 		return nil
 	}
+	failures.propagate(target, sid)
+	return nil
+}
+
+func (failures *grantFailures) propagate(target *os.File, sid *windows.SID) {
 	children, err := target.ReadDir(-1)
-	if err != nil {
-		failures.partial = true
+	if err != nil && failures.first == nil {
+		failures.first = err
 	}
 	for _, child := range children {
-		if err := failures.grantChild(target, child, sid); err != nil {
-			failures.partial = true
+		if err := failures.grantChild(target, child, sid); err != nil && failures.first == nil {
+			failures.first = fmt.Errorf("%s: %w", filepath.Join(target.Name(), child.Name()), err)
 		}
 	}
-	return nil
 }
 
 // Keep the original revision, order and bytes, including other grants to

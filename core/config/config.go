@@ -19,6 +19,11 @@ func HomeDir() (string, error) {
 		}
 		return filepath.Clean(home), nil
 	}
+	return InstalledHome()
+}
+
+// InstalledHome binds an installed program to its own bin directory.
+func InstalledHome() (string, error) {
 	exe, err := os.Executable()
 	if err == nil && strings.EqualFold(filepath.Base(filepath.Dir(exe)), "bin") {
 		return filepath.Dir(filepath.Dir(exe)), nil

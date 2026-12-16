@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 )
 
+func hideWindow(*exec.Cmd) {}
+
 func executablePath() (string, error) { return exec.LookPath("git") }
 
 func physicalPath(path string) (string, error) {

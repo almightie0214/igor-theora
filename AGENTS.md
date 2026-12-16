@@ -19,10 +19,12 @@
 go build ./...
 go vet ./...
 go run ./cmd/structurecheck -root .
-deadcode ./cmd/theora ./cmd/theora-worker ./cmd/structurecheck
+deadcode ./cmd/theora ./cmd/theora-app ./cmd/theora-worker ./cmd/structurecheck
 go test -count=1 -timeout=0 ./...
 ```
 
+- 위 deadcode 명령은 Windows용이다. Linux에서는 Windows 전용인 `./cmd/theora-app`을 뺀다.
+- Windows 앱 동작은 [Windows 앱 측정](README.md#Windows-앱-측정)에 따라 몇 회만 실행해 확인한다. 1,000회 반복 측정은 사용 중 누수가 의심될 때만 한다. 완료 검사나 CI에 넣지 않는다. 시험용 홈의 `bin`에 실행 파일을 두고 별도 사용자 프로필을 사용한다. 콘솔과 앱 시험은 `--port 0`으로 `127.0.0.1`의 빈 포트를 배정받는다. 시험 뒤 알림 등록·기록과 알림 영역 설정을 정리한다.
 - 작업 중에는 바뀐 패키지의 테스트만 돌린다. 끝낼 때 다섯 명령을 모두 돌린다. structurecheck는 hard 0, deadcode는 출력 0줄이어야 한다.
 - 실제 srt를 띄우는 시험 이름은 `TestSRT`로 시작한다. 두 운영체제 모두 시험용 폴더·파일을 만들기 전에 `testdir.SRT(t)`를 한 번만 부른다. 병렬 시험은 `t.Parallel()` 뒤에 부르고, 부모가 자리를 잡았으면 하위 시험에서 다시 부르지 않는다. 어기면 오류 없이 멈출 수 있다.
 - Windows srt는 사용자별로 권한 명령을 한 줄로 세운다. 측정한 PC에서는 기본 16개로 통과했지만 32개에서는 상태 조회가 포크의 기본 15초 제한에 걸렸다. 코어가 많은 기기에서도 이를 피하도록 4개·16개보다 빨랐던 8개로 동시 실행을 제한한다. 이 상한과 무진전 한도 1.5초인 시험의 순차 실행은 시험 실행 파일별로 적용되며 패키지끼리는 겹칠 수 있다.
@@ -33,14 +35,14 @@ go test -count=1 -timeout=0 ./...
 ## 코드
 
 - 호환 코드를 두지 않는다. 활성화 표식, 호환 분기, 옛 형식 읽기, DB 이관 코드가 모두 해당한다. 바꿀 때는 한 번에 바꾼다.
-- 쓰지 않는 확장점과 구현이 하나뿐인 추상을 만들지 않는다. `cmd/theora`, `cmd/theora-worker`, `cmd/structurecheck`에서 닿지 않는 코드는 지운다(위 deadcode 명령. 없으면 `go install golang.org/x/tools/cmd/deadcode@latest`).
+- 쓰지 않는 확장점과 구현이 하나뿐인 추상을 만들지 않는다. `cmd/theora`, `cmd/theora-app`, `cmd/theora-worker`, `cmd/structurecheck`에서 닿지 않는 코드는 지운다(위 deadcode 명령. 없으면 `go install golang.org/x/tools/cmd/deadcode@latest`).
 - 의존 방향은 인터페이스 문서를 따른다. 예를 들어 store는 loop, conversation, theora만 쓰고, session·gate·sandbox·snapshot·permission은 DB를 모른다.
 - 코드 주석은 영어로 쓴다.
 
 ## 테스트
 
 - 동작 전체만 테스트한다. 동작은 사람이 Theora로 하는 일 하나, 또는 사람이 보는 결과 하나다. 예: 대화에 말을 보내면 답이 온다, 대화 셸 명령은 srt 샌드박스에서 돈다, 권한을 물으면 답에 따라 진행한다, Task가 검사를 통과해 착륙하고 push한다, 콘솔을 다시 켜면 지난 세션이 남긴 것이 없다, 계정 로그인과 로그아웃.
-- 테스트는 사람이 쓰는 접점으로 들어가 접점에서 결과를 본다. 접점은 콘솔 HTTP API(SSE 포함), `theora` 명령, 모델 제공자와 주고받는 HTTP 형식, OS 쪽 결과(srt·git·파일)다. 대화 엔진 함수는 접점이 아니다(콘솔 API로 들어간다).
+- 테스트는 사람이 쓰는 접점으로 들어가 접점에서 결과를 본다. 접점은 콘솔 HTTP API(SSE 포함), `theora` 명령과 Windows 앱, 모델 제공자와 주고받는 HTTP 형식, OS 쪽 결과(srt·git·파일)다. 대화 엔진 함수는 접점이 아니다(콘솔 API로 들어간다).
 - 동작 안의 단계나 패키지 함수가 내놓는 중간 결과는 테스트하지 않는다. 외부 테스트 패키지(`package foo_test`)에서 부른다고 경계가 되지 않는다. 모듈 사이의 약속(docs/재설계-코어-인터페이스.md)은 설계의 경계이고 테스트의 경계가 아니다.
 - 가짜는 접점 바깥에만 둔다. 모델은 가짜 HTTP 서버로, 실패는 폴더·파일·프로세스·git 상태를 미리 만들어 일으킨다. 충돌, 강제 종료, 모델 오류, 네트워크 실패 같은 드문 상황도 동작 테스트 안에서 일부러 만들어 확인한다. 테스트만 값을 넣는 공개 필드·인자·분기를 만들지 않는다.
 - 예외는 입력 모양이 수십 가지인 판정 표 셋이다. 경로 권한 판정과 대화 셸 읽기 훅은 각각 실제 입구로 넣는 표 하나를 둔다. Windows Defender 탐지 해석에도 표 하나를 둔다.

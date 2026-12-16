@@ -14,6 +14,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+func hasDesktopShell() bool { return true }
+
 func childPID(t *testing.T, parent int, exe string, skip int) int {
 	t.Helper()
 	lists, err := filepath.Glob(fmt.Sprintf("/proc/%d/task/*/children", parent))

@@ -34,12 +34,19 @@ func (s *Store) PushTip() (PushCursor, error) {
 	return c, err
 }
 
-func (s *Store) PushAfter(after PushCursor) (PushCursor, bool, error) {
-	var c PushCursor
-	var send bool
-	err := s.db.QueryRow(`SELECT d,e,
-        EXISTS(SELECT 1 FROM decisions WHERE rowid>?1 AND kind IN ('landing','stop')) OR
-        EXISTS(SELECT 1 FROM events WHERE id>?2 AND kind IN ('permission','question') AND role='ask' AND conversation_id IS NOT NULL)
-        FROM (SELECT coalesce(max(seq),0) d FROM sqlite_sequence WHERE name='decisions'), (SELECT coalesce(max(seq),0) e FROM sqlite_sequence WHERE name='events')`, after.decision, after.event).Scan(&c.decision, &c.event, &send)
-	return c, send, err
+type PushNotice struct{ Kind, Conversation, Task string }
+
+func (s *Store) PushAfter(after PushCursor) (PushCursor, []PushNotice, error) {
+	c, err := s.PushTip()
+	if err != nil || c == after {
+		return c, nil, err
+	}
+	notices, err := readRows(s.db, `SELECT kind,conversation_id,'' FROM events
+ WHERE id>? AND id<=? AND kind IN ('permission','question') AND role='ask' AND conversation_id IS NOT NULL
+ UNION ALL
+ SELECT d.kind,coalesce(t.origin_conversation,''),d.task_id FROM decisions d JOIN tasks t ON t.id=d.task_id
+ WHERE d.rowid>? AND d.rowid<=? AND d.kind IN ('landing','stop')`, func(r *sql.Rows, n *PushNotice) error {
+		return r.Scan(&n.Kind, &n.Conversation, &n.Task)
+	}, after.event, c.event, after.decision, c.decision)
+	return c, notices, err
 }

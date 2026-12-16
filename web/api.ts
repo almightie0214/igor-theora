@@ -50,10 +50,10 @@ export interface Decision {
   task: string
   round: number | null
   kind: 'decision' | 'intervention' | 'landing' | 'stop'
-  actor: string
-  situation: string
+  actor?: string
+  situation?: string
   choice: string
-  reason: string
+  reason?: string
   recorded_at: string
   read: boolean
 }
@@ -82,16 +82,15 @@ export function dismissAccountLogin(failedProvider?:string) {
   return request('/api/accounts/login'+query,undefined,undefined,'DELETE')
 }
 
-export const loginMessage = '콘솔 토큰이 없습니다 · theora console이 출력한 주소로 다시 여세요'
-let loginRequired = false
-export const needsLogin = () => loginRequired
+let loginMessage = ''
+export const loginNotice = () => loginMessage
 export function onLoginRequired(listener: () => void) {
   window.addEventListener('theora-login-required', listener)
   return () => window.removeEventListener('theora-login-required', listener)
 }
 
 export async function request<T>(path: string, body?: unknown, signal?: AbortSignal, method = body === undefined ? 'GET' : 'POST'): Promise<T> {
-  if (loginRequired) throw new Error(loginMessage)
+  if (loginMessage) throw new Error(loginMessage)
   const response = await fetch(path, {
     cache: 'no-store', signal, method,
     ...(body === undefined ? {} : {
@@ -99,8 +98,11 @@ export async function request<T>(path: string, body?: unknown, signal?: AbortSig
     }),
   })
   if (response.status === 401) {
-    loginRequired = true
-    window.dispatchEvent(new Event('theora-login-required'))
+    const data = await response.json().catch(() => null)
+    if (!loginMessage) {
+      loginMessage = typeof data?.error === 'string' && data.error ? data.error : '콘솔에 다시 로그인해 주세요.'
+      window.dispatchEvent(new Event('theora-login-required'))
+    }
     throw new Error(loginMessage)
   }
   if (!response.ok) {
@@ -112,7 +114,7 @@ export async function request<T>(path: string, body?: unknown, signal?: AbortSig
   return response.json()
 }
 
-const endReasons: Record<string, string> = {canceled: '요청으로 멈춤', error: '오류로 멈춤', passed: '착륙', no_progress: '진전이 없어 멈춤', all_blocked: '사용할 계정이 없어 멈춤', landing_failed: '착륙 실패'}
+const endReasons: Record<string, string> = {canceled: '멈춤', error: '오류로 멈춤', passed: '착륙', no_progress: '진전이 없어 멈춤', all_blocked: '사용할 계정이 없어 멈춤', landing_failed: '착륙 실패'}
 export const errorText = (e: unknown) => e instanceof Error ? e.message : String(e)
 export const endReason = (code: string) => endReasons[code] || code
 export const isRunning = (task: Task) => ['running', 'landing'].includes(task.display_status)

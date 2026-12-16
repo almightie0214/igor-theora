@@ -77,16 +77,83 @@ func roots(dirs []string) ([]string, error) {
 	return bases, nil
 }
 
-func forgetWhere(ctx context.Context, stall time.Duration, match func(path string) bool) error {
+func SRTWindowsHelper() (string, error) {
 	pkg, err := srtRuntimeDir()
 	if err != nil {
-		return err
+		return "", err
 	}
 	arch := map[string]string{"amd64": "x64", "arm64": "arm64"}[runtime.GOARCH]
 	if arch == "" {
-		return fmt.Errorf("unsupported srt-win architecture: %s", runtime.GOARCH)
+		return "", fmt.Errorf("unsupported srt-win architecture: %s", runtime.GOARCH)
 	}
-	exe := filepath.Join(pkg, "vendor", "srt-win", arch, "srt-win.exe")
+	return filepath.Join(pkg, "vendor", "srt-win", arch, "srt-win.exe"), nil
+}
+
+// CheckRegistration only reads status. In particular, an unelevated user
+// may not be able to inspect all of the network filters.
+func CheckRegistration(ctx context.Context) error {
+	exe, err := SRTWindowsHelper()
+	if err != nil {
+		return err
+	}
+	data, stderr, err := runSRTWin(ctx, DefaultStall, exe, "status")
+	if err != nil {
+		return fmt.Errorf("%s status · %w · %s", exe, err, stderr)
+	}
+	var status struct {
+		User struct {
+			Credentials bool                   `json:"cred_present"`
+			Installed   int                    `json:"marker_version"`
+			Required    int                    `json:"setup_version"`
+			Profile     struct{ State string } `json:"profile_grant"`
+		}
+		WFP struct {
+			Loopback bool `json:"allow_loopback"`
+		}
+	}
+	if err := json.Unmarshal(data, &status); err != nil {
+		return fmt.Errorf("%s status · %w", exe, err)
+	}
+	switch {
+	case !status.User.Credentials:
+		return errors.New("샌드박스 계정이 등록되지 않았습니다. 셸과 Task를 쓰려면 다시 등록하세요.")
+	case status.User.Installed != status.User.Required || !status.WFP.Loopback:
+		return errors.New("현재 srt와 Windows 등록 설정이 다릅니다. 셸과 Task를 쓰려면 다시 등록하세요.")
+	case status.User.Profile.State != "present":
+		return errors.New("프로필 읽기 허용을 확인하지 못했습니다. 프로필에 설치한 명령은 실행되지 않을 수 있습니다.")
+	}
+	return nil
+}
+
+// RepairRegistration keeps the profile choice separate from elevation.
+func RepairRegistration(ctx context.Context, profile bool) error {
+	exe, err := SRTWindowsHelper()
+	if err != nil {
+		return err
+	}
+	var cmd *exec.Cmd
+	if profile {
+		cmd = exec.CommandContext(ctx, exe, "profile", "grant", "--json")
+	} else {
+		pkg, err := srtRuntimeDir()
+		if err != nil {
+			return err
+		}
+		cmd = exec.CommandContext(ctx, "node", filepath.Join(pkg, "dist", "cli.js"), "windows-install", "--allow-loopback", "--force", "--skip-profile-grant")
+	}
+	cmd.Dir = filepath.Dir(exe)
+	cmd.SysProcAttr = &windows.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("%s: %w · %s", exe, err, out)
+	}
+	return nil
+}
+
+func forgetWhere(ctx context.Context, stall time.Duration, match func(path string) bool) error {
+	exe, err := SRTWindowsHelper()
+	if err != nil {
+		return err
+	}
 	out, stderr, err := runSRTWin(ctx, stall, exe, "status")
 	if err != nil {
 		return fmt.Errorf("srt-win status: %w: %s%s", err, stderr, out)

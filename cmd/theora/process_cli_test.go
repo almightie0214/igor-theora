@@ -5,11 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -25,7 +27,7 @@ func TestProcessHelp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("help: %v: %s", err, out)
 	}
-	for _, form := range []string{"console [--addr", "task add <file>", "run <task-id>", "status [task-id]", "tell <task-id>", "login <provider>", "logout <", "models [provider]"} {
+	for _, form := range []string{"console [--port N]", "task add <file>", "run <task-id>", "status [task-id]", "tell <task-id>", "login <provider>", "logout <", "models [provider]"} {
 		if !strings.Contains(string(out), form) {
 			t.Errorf("missing %q in help: %s", form, out)
 		}
@@ -88,6 +90,33 @@ func TestProcessBrokenSettings(t *testing.T) {
 	if err := json.Unmarshal(c.call("GET", "/api/accounts", nil, 500), &result); err != nil || !strings.Contains(result.Error, want) {
 		t.Fatalf("console: %q (%v)", result.Error, err)
 	}
+	response := c.desktopRequest("POST", "shutdown")
+	decoder := json.NewDecoder(response.Body)
+	var final struct {
+		Done    bool
+		Failure string
+	}
+	for !final.Done {
+		if err := decoder.Decode(&final); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.terminate = nil
+	c.stop()
+	tail := strings.Join(c.recentLines, "\n")
+	if !strings.Contains(tail, "정리 프로세스 종료 실패") || !strings.Contains(tail, want) || strings.Contains(tail, "/login?") {
+		t.Errorf("incomplete or unsafe diagnostic tail: %d lines", strings.Count(tail, "\n")+1)
+	}
+	if !strings.Contains(final.Failure, want) {
+		t.Fatalf("missing final cleanup error: %q", final.Failure)
+	}
+	testdir.Write(t, path, "{}")
+	restarted := startConsole(t, home, profile, testdir.ModelServer(t, testdir.Turns()))
+	restarted.waitCleanup()
+	restarted.quit()
+	if strings.Contains(strings.Join(restarted.recentLines, "\n"), want) {
+		t.Fatal("the next startup repeated the failure returned by shutdown")
+	}
 }
 
 // Behavior 92: starting a console prints a reachable address and a second start reports the existing address.
@@ -100,7 +129,8 @@ func TestProcessConsoleAddress(t *testing.T) {
 	if !health.OK {
 		t.Fatal("console unavailable at the printed address")
 	}
-	child := childCLI(t, home, profile, "", "console", "--addr", "127.0.0.1:0")
+	checkConsolePort(t, c, profile)
+	child := childCLI(t, home, profile, "", "console", "--port", "0")
 	activity := make(testdir.OutputActivity, 1)
 	ctx, cancel := testdir.IdleContext(t.Context(), activity, 10*time.Second)
 	defer cancel()
@@ -115,6 +145,52 @@ func TestProcessConsoleAddress(t *testing.T) {
 	}
 }
 
+// The lock's first byte is inaccessible to other processes on Windows.
+func checkConsolePort(t *testing.T, c *testConsole, profile string) {
+	t.Helper()
+	f, err := os.Open(filepath.Join(c.home, "data", "console.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.NewSectionReader(f, 1, 64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.TrimSuffix(string(data), "\n")
+	port, err := strconv.ParseUint(text, 10, 16)
+	if err != nil || port == 0 || c.base != "http://127.0.0.1:"+text {
+		t.Fatalf("published port %q, console %q", text, c.base)
+	}
+	for _, invalid := range []string{"-1", "65536", "127.0.0.1:0", "0x2000"} {
+		out, err := childCLI(t, c.home, profile, "", "console", "--port", invalid).CombinedOutput()
+		if err == nil || !bytes.Contains(out, []byte("65535")) {
+			t.Fatalf("expected a port error for %q, got %s", invalid, out)
+		}
+	}
+}
+
+// An occupied, explicitly selected port must fail without silently
+// starting on a different port.
+func TestProcessConsolePortBusy(t *testing.T) {
+	t.Parallel()
+	home, profile := testdir.Home(t)
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	addr := listener.Addr().String()
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := childCLI(t, home, profile, "", "console", "--port", port)
+	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), addr) {
+		t.Fatalf("expected a bind error for %s, got %v", addr, err)
+	}
+}
+
 // Behavior 93: the login link authenticates a client and the console rejects a change requested from another origin.
 // No console page lets a frame load a URL, so a drawing (a srcdoc frame) cannot move itself to another site.
 func TestProcessConsoleLogin(t *testing.T) {
@@ -122,6 +198,8 @@ func TestProcessConsoleLogin(t *testing.T) {
 	home, profile := testdir.Home(t)
 	c := startConsole(t, home, profile, "")
 	c.get("/api/tasks", new([]any))
+	checkLoginCodes(t, c)
+	checkAdditionalLogin(t, c, profile)
 	// The page body comes from the web build, which a Go build does not produce, so a signed-in
 	// page is checked only for getting past the login; the frame policy is set either way.
 	for _, page := range []struct {
@@ -151,5 +229,126 @@ func TestProcessConsoleLogin(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusForbidden {
 		t.Errorf("cross-origin change: %s", responseDetail(resp))
+	}
+	checkUnusedLogin(t, c, profile)
+}
+
+// Exercise issuance without a browser cookie and race independent browsers
+// for the same link. Never print either the code or the file secret.
+func checkLoginCodes(t *testing.T, c *testConsole) {
+	t.Helper()
+	token, err := os.ReadFile(filepath.Join(c.home, "config", "console-token"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(c.login, c.base+"/login?code=") || strings.Contains(c.login, string(token)) {
+		t.Fatal("console printed the permanent credential")
+	}
+	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	redeem := func(link string) int {
+		req, err := http.NewRequestWithContext(t.Context(), "GET", link, nil)
+		if err != nil {
+			return 0
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return 0
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode == http.StatusSeeOther && len(resp.Cookies()) != 1 {
+			return 0
+		}
+		return resp.StatusCode
+	}
+	if redeem(c.login) != 401 || redeem(c.base+"/login?token="+string(token)) != 401 {
+		t.Fatal("a used link or permanent token logged in")
+	}
+	c.call("POST", "/api/desktop/login", nil, 403)
+	resp := c.desktopRequest("POST", "login")
+	var path string
+	if json.NewDecoder(resp.Body).Decode(&path) != nil || !strings.HasPrefix(path, "/login?code=") || strings.Contains(path, string(token)) {
+		t.Fatal("no one-time login code")
+	}
+	results := make(chan int, 8)
+	for range cap(results) {
+		go func() { results <- redeem(c.base + path) }()
+	}
+	accepted := 0
+	for range cap(results) {
+		switch <-results {
+		case 303:
+			accepted++
+		case 401:
+		default:
+			t.Fatal("unexpected redemption response")
+		}
+	}
+	if accepted != 1 {
+		t.Fatalf("accepted %d logins for one code", accepted)
+	}
+}
+
+func checkUnusedLogin(t *testing.T, c *testConsole, profile string) {
+	t.Helper()
+	resp := c.desktopRequest("POST", "login")
+	var unused string
+	if err := json.NewDecoder(resp.Body).Decode(&unused); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	c.stop()
+	next := startConsole(t, c.home, profile, "")
+	response, err := http.Get(next.base + unused)
+	if err != nil {
+		t.Fatal("cannot reach restarted console")
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusUnauthorized {
+		t.Fatal("restarted server accepted a code from an earlier process")
+	}
+}
+
+func checkAdditionalLogin(t *testing.T, c *testConsole, profile string) {
+	t.Helper()
+	res, err := http.Get(c.login)
+	if err != nil {
+		t.Fatal("cannot open used address")
+	}
+	body, err := io.ReadAll(res.Body)
+	res.Body.Close()
+	if err != nil || res.StatusCode != 401 || !bytes.Contains(body, []byte("개발용")) || !bytes.Contains(body, []byte("theora console link")) {
+		t.Errorf("missing login instructions: %s", body)
+	}
+	out, err := childCLI(t, c.home, profile, "", "console", "link").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	line, rest, _ := strings.Cut(string(out), "\n")
+	if !strings.HasPrefix(line, c.base+"/login?code=") || line == c.login {
+		t.Fatal("no new console address")
+	}
+	checkNewAddress(t, line)
+	for _, part := range strings.Fields(rest) {
+		if strings.HasPrefix(part, "/login?code=") {
+			checkNewAddress(t, c.base+part)
+			c.get("/api/health", new(map[string]any))
+			return
+		}
+	}
+	t.Fatal("phone login missing")
+}
+
+func checkNewAddress(t *testing.T, line string) {
+	t.Helper()
+	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	for _, want := range []int{303, 401} {
+		r, e := client.Get(line)
+		if e != nil {
+			t.Fatal("login failed")
+		}
+		r.Body.Close()
+		if r.StatusCode != want {
+			t.Fatalf("new login %s", r.Status)
+		}
 	}
 }

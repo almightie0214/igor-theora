@@ -43,3 +43,17 @@ it('shows the waiting question or permission with the conversation title and ask
     ['답 기다림','인쇄 · 표지 · 인쇄','C-0/a0'], ['허락 기다림','인쇄 · 셸 sort','C-1/a1'],
   ])
 })
+
+it('Task 멈춤 알림에는 상태만 표시한다', async () => {
+  const notices: string[] = []
+  const self = Object.assign(new EventTarget(), {registration:{showNotification(title:string, data:{body:string}) {
+    notices.push(title + data.body)
+  }}})
+  const fetch = async (path:string) => Response.json(path === '/api/conversations' ? [] :
+    [{task:'T-7',kind:'stop',choice:'canceled'}])
+  runInNewContext(readFileSync(new URL('./public/sw.js',import.meta.url),'utf8'),{self,fetch,URLSearchParams})
+  let work: Promise<void> | undefined
+  self.dispatchEvent(Object.assign(new Event('push'),{waitUntil(p:Promise<void>){work=p}}))
+  await work
+  expect(notices).toEqual(['T-7 멈춤'])
+})

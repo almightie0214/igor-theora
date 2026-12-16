@@ -5,6 +5,7 @@ import { byteSize } from './detail'
 import type { Mode } from './theme'
 import { useRead } from './useRead'
 import './settings.css'
+import { DesktopSettings } from './Desktop'
 
 interface ArchiveItem {
   id: string; title: string; project: string; kind: 'task' | 'conversation'; size: number; archived_at: string
@@ -63,6 +64,7 @@ export function GeneralSettings({mode, setMode, version, refresh}: {mode: Mode; 
         {(['light', 'dark', 'system'] as const).map((value, i) => <button key={value} aria-pressed={mode === value}
           onClick={() => setMode(value)}>{['라이트', '다크', '시스템'][i]}</button>)}</div></div>
     </section>
+    <DesktopSettings/>
     <section className="s-group"><h3>대화 샌드박스</h3>
       {sandbox?.error && <p role="alert" className="banner err">{sandbox.error}</p>}
       {sandbox?.data && <SandboxIdle key={sandbox.data.idle_seconds} seconds={sandbox.data.idle_seconds} refresh={refresh}/>}

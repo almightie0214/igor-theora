@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { button, element, open, reply, sendEvent, setWidth, stamp, task, taskDetails } from './console_fixture'
 
-it('사용자 멈춤과 계정 전환을 진행 화면에서 오류 띠 없이 읽는다', async () => {
+it('Task 멈춤과 계정 전환을 진행 화면에서 오류 띠 없이 읽는다', async () => {
   const switched = '계정 A → 계정 B · 계정 한도에 도달함'
   const path = taskDetails({summary: {...task, status: 'running', display_status: 'running'},
     provider_switches: [{id: 21, recorded_at: stamp, summary: switched}]})
@@ -9,10 +9,15 @@ it('사용자 멈춤과 계정 전환을 진행 화면에서 오류 띠 없이 �
   await element('[role="tabpanel"]', switched)
   expect(document.querySelector('aside [role="alert"]')).toBeNull()
   taskDetails({summary: {...task, status: 'stopped', display_status: 'stopped', end_reason: 'canceled'},
-    decisions: [{id: 22, task: task.id, round: 1, kind: 'stop', actor: 'person', choice: 'canceled',
-      reason: '사람이 멈춤', recorded_at: stamp, situation: '콘솔 멈춤 단추', read: false}]})
+    decisions: [{id: 22, task: task.id, round: 1, kind: 'stop', choice: 'canceled',
+      recorded_at: stamp, read: false}]})
   await open(path)
-  await element('.now', '사람 · 콘솔 멈춤 단추 — 사람이 멈춤')
+  await element('.now', '멈춤')
+  expect(document.querySelector('.now .source-text')).toBeNull()
+  await open(path+'/record')
+  const row = await element('.ev','멈춤')
+  expect(row.querySelector('.who')?.textContent).toBe('멈춤')
+  expect(row.querySelector('.txt')?.textContent).toBe('')
   expect(document.querySelector('aside [role="alert"]')).toBeNull()
 })
 

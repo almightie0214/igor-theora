@@ -152,11 +152,10 @@ func (d Decision) recordTaskNotice(tx *sql.Tx, conversation, task string) error 
 	if d.Kind == "stop" {
 		kind = "멈춤"
 	}
-	body := d.Choice + " · " + d.Reason
-	if d.Kind == "stop" && d.Choice == "canceled" {
-		body = d.Situation + " — " + d.Reason
+	text := task + " " + kind
+	if d.Choice != "canceled" {
+		text = strings.Join(strings.Fields(text+": "+d.Choice+" · "+d.Reason), " ")
 	}
-	text := strings.Join(strings.Fields(task+" "+kind+": "+body), " ")
 	return conversationEvent(tx, conversation, "notice", "turn", text, stamp(), map[string]string{"text": text, "task": task})
 }
 
@@ -190,9 +189,9 @@ func (s *Store) UnansweredTaskNotices(after int64) ([]string, int64, error) {
 
 // A conversation opened after the Task ended includes its earlier notices from the start.
 func recordPriorTaskNotices(tx *sql.Tx, conversation, task string) error {
-	decisions, err := readRows(tx, `SELECT kind,situation,choice,reason FROM decisions
+	decisions, err := readRows(tx, `SELECT kind,choice,reason FROM decisions
  WHERE task_id=? AND kind IN ('landing','stop') ORDER BY rowid`, func(r *sql.Rows, d *Decision) error {
-		return r.Scan(&d.Kind, &d.Situation, &d.Choice, &d.Reason)
+		return r.Scan(&d.Kind, &d.Choice, &d.Reason)
 	}, task)
 	if err != nil {
 		return err
