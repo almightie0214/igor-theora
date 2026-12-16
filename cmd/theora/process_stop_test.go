@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/conversation"
@@ -76,15 +77,76 @@ func TestSRTProcessConsoleStop(t *testing.T) {
 			}
 			c.call("POST", ask, map[string]string{"decision": "allow_once"}, 200)
 		}
-		if err := c.waitStopped(ctx, id); err != nil {
+		if err := c.waitCanceled(ctx, id); err != nil {
 			t.Fatal(err)
 		}
-		waitEvent(t, exited, events, "stopped harness to exit")
+		waitEvent[struct{}, consoleEvent](t, exited, nil, "stopped harness to exit")
 		c.get(path, &detail)
 		if detail.Summary.Display != "stopped" || detail.Summary.Reason != "canceled" {
 			t.Fatalf("stopped task: %+v", detail.Summary)
 		}
 		checkStop(t, detail)
+	}
+}
+
+// Subscribe before reading the list. A reset may hide a transition, but
+// neither the reset itself nor repeated events for the same state buy time.
+func (c *testConsole) waitCanceled(parent context.Context, id string) error {
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	const idle = 30 * time.Second
+	timer := time.AfterFunc(idle, cancel)
+	defer timer.Stop()
+	events := c.events(ctx, "")
+	var status string
+	for {
+		tasks, err := c.stopRequest(ctx, "")
+		if err != nil {
+			return err
+		}
+		for _, task := range tasks {
+			if task.ID != id {
+				continue
+			}
+			if task.Status == "stopped" {
+				if task.Reason != "canceled" {
+					return fmt.Errorf("%s stopped with %q, expected canceled", id, task.Reason)
+				}
+				return nil
+			}
+			if task.Status != status {
+				status = task.Status
+				timer.Reset(idle)
+			}
+		}
+		if err := waitTaskChange(ctx, events, id); err != nil {
+			return err
+		}
+	}
+}
+
+func waitTaskChange(ctx context.Context, events <-chan consoleEvent, id string) error {
+	for {
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("waiting for %s to be canceled: %w", id, ctx.Err())
+		case event, ok := <-events:
+			if !ok {
+				return fmt.Errorf("event stream closed before %s was canceled", id)
+			}
+			if event.Kind == "reset" {
+				return nil
+			}
+			if event.Kind == "task_status" {
+				var row store.Event
+				if err := json.Unmarshal([]byte(event.Data), &row); err != nil {
+					return err
+				}
+				if row.Task == id {
+					return nil
+				}
+			}
+		}
 	}
 }
 

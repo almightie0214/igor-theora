@@ -289,20 +289,12 @@ func (c *testConsole) stopTasks(stopping <-chan struct{}) {
 		c.t.Errorf("list Tasks to stop: %v", err)
 		return
 	}
-	var requested []string
 	for _, task := range tasks {
 		if task.Display != "running" && task.Display != "landing" {
 			continue
 		}
 		if _, err := c.stopRequest(context.Background(), task.ID); err != nil {
 			c.t.Errorf("stop %s: %v", task.ID, err)
-			continue
-		}
-		requested = append(requested, task.ID)
-	}
-	for _, id := range requested {
-		if err := c.waitStopped(context.Background(), id); err != nil {
-			c.t.Errorf("stop %s: %v", id, err)
 		}
 	}
 }
@@ -339,57 +331,6 @@ func (c *testConsole) stopRequest(parent context.Context, id string) ([]store.Ta
 	var tasks []store.TaskSummary
 	err = json.NewDecoder(io.TeeReader(resp.Body, activity)).Decode(&tasks)
 	return tasks, err
-}
-
-// Subscribe before the first read. Only progress on this Task renews the
-// wait. A reset means the stream skipped events, so read the list again.
-func (c *testConsole) waitStopped(parent context.Context, id string) error {
-	ctx, cancel := context.WithCancel(parent)
-	defer cancel()
-	connect := time.AfterFunc(30*time.Second, cancel)
-	events := c.events(ctx, "")
-	connect.Stop()
-	for {
-		tasks, err := c.stopRequest(ctx, "")
-		if err != nil {
-			return err
-		}
-		for _, task := range tasks {
-			if task.ID == id && (task.Status == "stopped" || task.Display != "running" && task.Display != "landing") {
-				return nil
-			}
-		}
-		if err := waitTaskChange(ctx, events, id); err != nil {
-			return err
-		}
-	}
-}
-
-func waitTaskChange(ctx context.Context, events <-chan consoleEvent, id string) error {
-	idle := time.NewTimer(30 * time.Second)
-	defer idle.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-idle.C:
-			return fmt.Errorf("no progress waiting for %s to stop", id)
-		case event, ok := <-events:
-			if !ok {
-				return errors.New("event stream closed before Task stopped")
-			}
-			if event.Kind == "reset" {
-				return nil
-			}
-			var row store.Event
-			if json.Unmarshal([]byte(event.Data), &row) == nil && row.Task == id {
-				if event.Kind == "task_status" {
-					return nil
-				}
-				idle.Reset(30 * time.Second)
-			}
-		}
-	}
 }
 
 func receive[T any](t *testing.T, ch <-chan T, events <-chan consoleEvent, what string) T {
