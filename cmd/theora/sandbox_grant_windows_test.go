@@ -2,9 +2,12 @@ package main_test
 
 import (
 	"crypto/rand"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"unsafe"
 
@@ -56,6 +59,15 @@ func checkGrantFailures(t *testing.T, c *sandboxChat, sid string) {
 	}
 }
 
+var buildGrantHelper = sync.OnceValue(func() error {
+	cmd := exec.Command("go", "build", "-o", binaryPath("theora-admin"), "./installer/windows")
+	cmd.Dir = filepath.Join("..", "..")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("build grant helper: %w: %s", err, out)
+	}
+	return nil
+})
+
 // Exercise the real command's OS reply channel without an elevation prompt.
 // Neither standard output nor standard error is connected.
 func runGrantChild(t *testing.T, c *sandboxChat, mode, path, id, sid string) (string, error) {
@@ -72,7 +84,12 @@ func runGrantChild(t *testing.T, c *sandboxChat, mode, path, id, sid string) (st
 		t.Fatal(err)
 	}
 	defer windows.CloseHandle(pipe)
-	err = childCLI(t, c.home, c.profile, "", "grant-folder-dac", mode, path, id, sid, nonce).Run()
+	if err := buildGrantHelper(); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), binaryPath("theora-admin"), "grant-folder-dac", mode, path, id, sid, nonce)
+	cmd.Env = append(os.Environ(), "THEORA_HOME="+c.home, "USERPROFILE="+c.profile, "HOME="+c.profile)
+	err = cmd.Run()
 	if err == nil {
 		return "", nil
 	}

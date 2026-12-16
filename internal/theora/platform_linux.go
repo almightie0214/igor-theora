@@ -9,8 +9,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func handleElevation() {}
-
 const workerName = "theora-worker"
 
 func detach(cmd *exec.Cmd) {

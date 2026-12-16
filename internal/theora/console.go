@@ -108,7 +108,7 @@ func console(ctx context.Context, home, profile string, port uint16, client *htt
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	guard := startWatcher(exe)
-	output := &consoleOutput{terminal: stderr, executable: exe, clients: make(map[chan DesktopEvent]bool), progress: make(chan string, 32)}
+	output := &consoleOutput{terminal: stderr, clients: make(map[chan DesktopEvent]bool), progress: make(chan string, 32)}
 
 	api, token, closeAPI, err := consoleHandler(ctx, db, home, profile, actual, exe, client, output)
 	if err != nil {

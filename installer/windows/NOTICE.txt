@@ -1,0 +1,9 @@
+﻿Theora에 포함된 프로그램과 사용 조건
+
+아래 프로그램은 각 저작권자의 조건에 따라 배포됩니다. 설치 후 licenses 폴더에서 원문과 구성 요소별 고지를 볼 수 있습니다. Theora 설치 파일에는 코드 서명이 없습니다.
+
+Theora Sandbox Runtime · Anthropic PBC 및 포크 기여자 · Apache License 2.0
+https://github.com/almightie0214/sandbox-runtime/releases
+이 포크는 이름과 Windows 권한 처리, 배포 방식을 변경했습니다. Theora 설치용 압축본은 설치 스크립트를 제외하고 실행에 필요한 모듈을 묶어 다시 만들었습니다. Apache 사용 조건은 srt-LICENSE.txt에 있습니다. socks5-server, commander, zod에는 MIT, node-forge에는 BSD 3-Clause 조건을 적용합니다.
+
+Theora 앱과 워커, 설치 보조 명령에 들어 있는 외부 코드의 고지는 licenses 폴더에 있습니다.

@@ -14,9 +14,8 @@ import (
 )
 
 type DesktopEvent struct {
-	Sequence   uint64 `json:",omitempty"`
-	Line       *DesktopLine
-	Executable string
+	Sequence uint64 `json:",omitempty"`
+	Line     *DesktopLine
 	store.PushNotice
 }
 
@@ -26,15 +25,14 @@ type DesktopLine struct {
 }
 
 type consoleOutput struct {
-	sequence   uint64
-	closing    bool
-	failure    error
-	progress   chan string
-	terminal   io.Writer
-	executable string
-	mu         sync.Mutex
-	lines      []DesktopEvent
-	clients    map[chan DesktopEvent]bool
+	sequence uint64
+	closing  bool
+	failure  error
+	progress chan string
+	terminal io.Writer
+	mu       sync.Mutex
+	lines    []DesktopEvent
+	clients  map[chan DesktopEvent]bool
 }
 
 func (o *consoleOutput) report(text string, err error) {
@@ -110,7 +108,6 @@ func (o *consoleOutput) stream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.Header().Set("Cache-Control", "no-store")
 	ch := make(chan DesktopEvent, 64)
-	ch <- DesktopEvent{Executable: o.executable}
 	o.mu.Lock()
 	for _, line := range o.lines {
 		if line.Sequence > after {

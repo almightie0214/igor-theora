@@ -1666,6 +1666,19 @@ it('폴더 권한 알림에서 승인과 처리 중 상태를 보이고 하위 �
   await visible('.notice code', 'X:\\repo')
   await visible('.notice', '권한 목록을 바꿀 권리를 줍니다.')
   await visible('.notice', '관리자 승인이 필요합니다.')
+  const desktop = {quit:false, startup:false, busy:false, registration:'', lines:null, connectionError:'', helper:''}
+  try {
+    window.theoraDesktop = {...desktop, helperError:'설치 프로그램을 다시 실행하세요'}
+    window.dispatchEvent(new Event('theora-desktop'))
+    await visible('.notice [role=alert]', '설치 프로그램을 다시 실행하세요')
+    expect(document.querySelector('.notice')?.textContent).not.toContain('승인 창에서')
+    window.theoraDesktop = {...desktop, helper:'C:\\Program Files\\Theora\\theora-admin.exe'}
+    window.dispatchEvent(new Event('theora-desktop'))
+    await visible('.notice', '승인 창에서 C:\\Program Files\\Theora\\theora-admin.exe')
+  } finally {
+    delete window.theoraDesktop
+    window.dispatchEvent(new Event('theora-desktop'))
+  }
   await button('X:\\repo 이 폴더와 권한을 상속받는 하위 항목에 권한 변경 권리 주기')
   ;(await button('X:\\shared 이 폴더 하나에만 권한 변경 권리 주기')).click()
   await element('.notice', '권한을 바꾸는 중 · PC에서 관리자 승인이 필요합니다')
@@ -1751,7 +1764,7 @@ it('정리 기록은 설정에만 남고 현재 정리 문제와 사건 연결 �
   const reconnect = '콘솔 사건을 다시 연결하는 중'
   const lines = [{level:'error' as const,text:'지난 세션 정리 실패: '+cause}]
   const show = (connectionError: string) => {
-    window.theoraDesktop = {quit:false, startup:false, busy:false, helper:'', exe:'', registration:'', lines, connectionError}
+    window.theoraDesktop = {quit:false, startup:false, busy:false, helper:'', registration:'', lines, connectionError}
     window.dispatchEvent(new Event('theora-desktop'))
   }
   try {
@@ -1770,6 +1783,11 @@ it('정리 기록은 설정에만 남고 현재 정리 문제와 사건 연결 �
     await vi.waitFor(() => expect(document.querySelector('main [role="alert"]')).toBeNull())
     setWidth(1440)
     await openSection('일반')
+    window.theoraDesktop = {...window.theoraDesktop!, helperError:'설치 프로그램을 다시 실행하세요'}
+    window.dispatchEvent(new Event('theora-desktop'))
+    await visible('.desktop-repair [role=alert]', '설치 프로그램을 다시 실행하세요')
+    expect((await button('프로필 읽기 허용')).disabled).toBe(false)
+    expect(document.querySelector('.desktop-repair')?.textContent).not.toContain('샌드박스 다시 등록')
     ;(await element('summary','콘솔 안내와 오류')).click()
     await element('details',cause)
   } finally {

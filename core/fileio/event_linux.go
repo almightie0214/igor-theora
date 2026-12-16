@@ -17,7 +17,10 @@ func NormalizedPath(path string) string { return filepath.Clean(path) }
 
 // Event is a FIFO in the protected data directory. The kernel discards queued
 // bytes once the last user closes it, even when that process crashes.
-type Event struct{ f *os.File }
+type Event struct {
+	f         *os.File
+	exclusive bool
+}
 
 func eventPath(home, purpose, task string) string {
 	key := sha256.Sum256([]byte(purpose + "\x00" + task))
@@ -68,10 +71,17 @@ func openFIFO(path string, flags int, exclusive bool) (*Event, error) {
 		f.Close()
 		return nil, err
 	}
-	return &Event{f}, nil
+	return &Event{f: f, exclusive: exclusive}, nil
 }
 
-func (e *Event) Close() error { return e.f.Close() }
+func (e *Event) Close() error {
+	// A concurrent fork can hold a copy until exec, even with O_CLOEXEC.
+	// Release our flock now so the next run need not wait for the last copy.
+	if e.exclusive {
+		return errors.Join(unlockFile(e.f), e.f.Close())
+	}
+	return e.f.Close()
+}
 
 func (e *Event) Signal() error {
 	// A full pipe already has a pending wakeup. Never block a DB writer.

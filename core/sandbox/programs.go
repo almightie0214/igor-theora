@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/core/config"
 )
 
 const ShellAdvice = "셸은 기본으로 샌드박스에서 실행한다. 네트워크는 웹 규칙과 판정을 거치며 프록시를 거치지 않는 SSH·직접 TCP 연결은 막힌다. Windows 샌드박스에서는 Python 임시 폴더 만들기가 거부되며 Schannel 기반 HTTPS를 사용할 수 없다."
@@ -28,7 +30,7 @@ func (p *Policy) profilePrograms(profile string, secrets []string) (string, erro
 	}
 	var skipped []string
 	for _, path := range programPaths(profile) {
-		real, err := filepath.EvalSymlinks(path)
+		real, err := filepath.EvalSymlinks(config.ToolReadDir(path))
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}

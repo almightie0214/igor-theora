@@ -85,7 +85,7 @@ jobs:
       - run: go run ./cmd/structurecheck -root .
       - name: Unreachable code
         run: |
-          $out = go run golang.org/x/tools/cmd/deadcode@latest ./cmd/theora ./cmd/theora-app ./cmd/theora-worker ./cmd/structurecheck
+          $out = go run golang.org/x/tools/cmd/deadcode@latest ./cmd/theora ./cmd/theora-app ./cmd/theora-worker ./cmd/structurecheck ./installer/windows
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $out
           if ($out) { exit 1 }

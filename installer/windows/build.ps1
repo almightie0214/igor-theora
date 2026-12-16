@@ -1,0 +1,81 @@
+param([Parameter(Mandatory)][string]$Version)
+$ErrorActionPreference = 'Stop'
+if ($Version -cnotmatch '^(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})$' -or
+    ($Version.Split('.') | Where-Object { [int]$_ -gt 65535 })) { throw "Invalid version: $Version" }
+Set-Location "$PSScriptRoot\..\.."
+$out = Join-Path $PWD '.theora\setup'
+New-Item -Type Directory -Force $out | Out-Null
+$env:CGO_ENABLED = '0'
+function Invoke-BuildStep($Program, [string[]]$Arguments) {
+    & $Program @Arguments
+    if ($LASTEXITCODE) { throw "$Program failed: $LASTEXITCODE" }
+}
+function Get-Payload($Name, $Url, $Hash) {
+    $path = Join-Path $out $Name
+    if (!(Test-Path -LiteralPath $path)) {
+        Invoke-BuildStep curl.exe @('-fsSL','--retry','3','-o',"$path.part",$Url)
+        Move-Item -LiteralPath "$path.part" -Destination $path
+    }
+    if ((Get-FileHash -LiteralPath $path).Hash -ne $Hash) { throw "SHA-256 mismatch: $path" }
+    Write-Host $Name (Get-Item $path).Length $Hash
+}
+
+$srt = (Get-Content -Raw core/sandbox/srt-version.txt).Trim()
+Get-Payload srt.tgz "https://github.com/almightie0214/sandbox-runtime/releases/download/v$srt/almightie0214-sandbox-runtime-$srt.tgz" '5f2f2f355cc017a93bd550626f65ea02643d2dd66f177777da709d5aeac4dbc2'
+Get-Payload inno.zip 'https://api.nuget.org/v3-flatcontainer/tools.innosetup/6.7.3/tools.innosetup.6.7.3.nupkg' 'f780898e402ff80612cc8d9fcb8c6e02932bd1cb4c900ffdaa31f9341cfb49f4'
+
+$tar = "$env:SystemRoot\System32\tar.exe"
+$stage = Join-Path $out 'stage'
+if (Test-Path $stage) {
+    if ((Resolve-Path -LiteralPath $stage).Path -ne "$PWD\.theora\setup\stage") { throw "Unexpected stage: $stage" }
+    Remove-Item -LiteralPath $stage -Recurse -Force
+}
+New-Item -Type Directory $stage | Out-Null
+Invoke-BuildStep $tar @('-xf',"$out\inno.zip",'-C',$stage)
+Invoke-BuildStep $tar @('-xf',"$out\srt.tgz",'-C',$stage)
+$pkg = "$stage\package"
+Copy-Item "$PSScriptRoot\srt-lock.json" "$pkg\package-lock.json"
+Push-Location $pkg
+try {
+    Invoke-BuildStep node.exe @("$PSScriptRoot\bundle.cjs",$srt)
+    Invoke-BuildStep npm.cmd @('ci','--omit=dev','--ignore-scripts','--no-audit','--no-fund')
+    Invoke-BuildStep npm.cmd @('pack','--ignore-scripts','--offline','--silent')
+    Copy-Item "almightie0214-sandbox-runtime-$srt.tgz" "$out\offline.tgz" -Force
+    Copy-Item 'vendor\srt-win\x64\srt-win.exe' "$out\srt-win.exe" -Force
+} finally { Pop-Location }
+
+$licenses = "$stage\licenses"
+New-Item -Type Directory $licenses | Out-Null
+Copy-Item LICENSE "$licenses\Theora.txt"
+Copy-Item "$(go env GOROOT)\LICENSE" "$licenses\Go.txt"
+$modules = go list -deps -f '{{with .Module}}{{if not .Main}}{{.Dir}}{{end}}{{end}}' ./cmd/theora-app ./cmd/theora-worker ./installer/windows
+if ($LASTEXITCODE) { throw 'go list failed' }
+$cache = go env GOMODCACHE
+foreach ($module in ($modules | Where-Object { $_ } | Sort-Object -Unique)) {
+    $label = $module.Substring($cache.Length + 1) -replace '[\\/]', '-'
+    Get-ChildItem -LiteralPath $module -File | Where-Object { $_.Name -match '^(LICENSE|NOTICE|COPYING)' } | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination "$licenses\$label-$($_.Name)"
+    }
+}
+$web = node.exe -p "Object.entries(require('./web/package-lock.json').packages).filter(([p,v])=>p&&!v.dev).map(([p])=>p).join('\n')"
+if ($LASTEXITCODE) { throw 'web dependency list failed' }
+foreach ($module in $web) {
+    $label = $module -replace 'node_modules/','' -replace '/', '-'
+    Get-ChildItem -LiteralPath "web\$module" -File | Where-Object { $_.Name -match '^(LICENSE|NOTICE|COPYING)' } | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination "$licenses\$label-$($_.Name)"
+    }
+}
+Copy-Item "$pkg\LICENSE" "$licenses\srt-LICENSE.txt"
+Get-ChildItem "$pkg\node_modules" -File -Recurse -Filter 'LICENSE*' | ForEach-Object {
+    Copy-Item -LiteralPath $_.FullName -Destination "$licenses\$($_.Directory.Name)-$($_.Name)"
+}
+$flags = "-s -w -X main.version=$srt"
+Invoke-BuildStep go @('build','-ldflags',$flags,'-o',"$out\theora-setup.exe",'./installer/windows')
+Invoke-BuildStep go @('build','-ldflags','-s -w -H=windowsgui','-o',"$out\theora-app.exe",'./cmd/theora-app')
+Invoke-BuildStep go @('build','-ldflags','-s -w','-o',"$out\theora-worker.exe",'./cmd/theora-worker')
+$helper = (Get-FileHash "$out\srt-win.exe").Hash
+$admin = (Get-FileHash "$out\theora-setup.exe").Hash
+$source = [IO.File]::ReadAllText("$PSScriptRoot\bootstrap.ps1").Replace('@SRT@',$helper).Replace('@ADMIN@',$admin)
+$bootstrap = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($source))
+Invoke-BuildStep "$stage\tools\ISCC.exe" @('/Q',"/DBootstrap=$bootstrap","/DAdminHash=$admin","/DHelperHash=$helper","/DVersion=$Version","/DPayload=$out","$PSScriptRoot\theora.iss")
+Get-FileHash "$out\Theora-$Version-x64.exe"

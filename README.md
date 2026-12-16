@@ -12,6 +12,45 @@ Windows와 Linux에서 도는 LLM 코딩 에이전트 하네스다. 지금 코�
 - 옛 기능이 어디로 가는지: [docs/재설계-기능-목록.md](docs/재설계-기능-목록.md)
 - 저장소 규칙: [AGENTS.md](AGENTS.md)
 
+## Windows 설치와 제거
+
+1. 64비트 Windows에서 [GitHub 배포 페이지](https://github.com/almightie0214/igor-theora/releases)의 `Theora-판번호-x64.exe`를 받는다. 앱, 워커, 설치 보조 프로그램과 Theora용 샌드박스(srt) 및 실행 모듈이 들어 있다. 아래 표에서 새로 받아야 하는 도구가 있으면 인터넷 연결이 필요하다.
+2. 코드 서명이 없어 Windows SmartScreen이 실행을 경고하거나 ‘알 수 없는 게시자’로 나올 수 있다. 내려받은 곳과 파일 이름을 확인한다. 설치 파일은 일반 권한으로 시작한다.
+3. 현재 사용자의 `%LOCALAPPDATA%\Programs\Theora`에 설치한다. 시작 메뉴에서 **Theora**를 연다. 다시 설치하면 진행 중인 Task와 샌드박스 정리 상태를 보여 주며 앱과 서버가 끝날 때까지 기다린다. 대화와 설정은 남는다. 멈춘 Task는 목록에서 직접 다시 실행한다.
+
+### 필요한 프로그램
+
+| 도구 | 설치 방법 |
+|---|---|
+| [Node.js](https://nodejs.org/dist/v24.24.0/) | 22.12.0 이상을 사용한다. 없으면 24.24.0 공식 Windows 설치 파일을 받는다. 더 낮은 판이 있으면 같은 판의 압축본을 받아 Theora 안에만 둔다. |
+| [Git for Windows](https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.2) | [절대 경로 출력이 지원되는 2.31](https://github.com/git/git/blob/master/Documentation/RelNotes/2.31.0.adoc) 이상을 사용한다. 없으면 2.56.1.windows.2 공식 설치 파일을 받는다. 더 낮은 판이 있으면 명령용 MinGit 압축본을 받아 Theora 안에만 둔다. |
+| [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) | 앱 창을 표시하는 런타임이다. 없으면 Microsoft 설치 도우미로 최신 판을 설치한다. |
+| [Theora용 샌드박스](core/sandbox/srt-version.txt) | 지원 판이 이미 있으면 사용한다. 없거나 판이 다르면 선택한 Node.js의 npm으로 동봉한 파일을 전용 폴더에 설치한다. |
+
+[내려받기 코드](installer/windows/download_windows.go)는 Windows의 WinHTTP를 통해 시스템·사용자 프록시 설정을 따른다. 관리자 단계에서 Node.js와 Git을 받을 때는 받은 양을 표시한다. 두 프로그램은 SHA-256 확인값을 검사한다. [WebView2 검사](installer/windows/verify-webview.ps1)는 Windows 서명, 서명자, Microsoft 루트 인증서와 설치 대상 제품을 모두 확인한다. WebView2를 설치할 수 없으면 설치를 멈춘다. 나머지 도구를 받지 못해도 앱을 설치한다. 해당 기능의 오류와 받을 곳을 확인하고 인터넷 연결 등을 복구한 뒤 설치 파일을 다시 실행한다. 설치 파일에 포함한 코드의 [사용 조건과 고지](installer/windows/NOTICE.txt)는 설치 폴더의 `licenses`에도 있다.
+
+### 설치 때 고르는 권한
+
+마법사가 이 PC에서 할 일과 관리자 승인이 필요한 이유를 먼저 보인다. Windows PowerShell이 설치기에 포함된 명령으로 검증한 보조 프로그램을 `%ProgramFiles%\Theora-<사용자 식별자>`에 둔다. 이 위치에는 관리자와 시스템만 쓸 수 있다. PC 전체용 Node.js와 Git이 필요하면 공식 설치 프로그램을 사용한다. 샌드박스 전용 계정과 그룹, 암호화한 비밀번호, 이 계정에만 적용되는 네트워크 필터도 필요할 때 준비한다. 샌드박스에서 인터넷은 Theora를 거치고 이 PC의 로컬 서버에는 직접 연결할 수 있다.
+
+승인을 취소해도 앱은 설치된다. 관리자 사본이 없거나 앱의 샌드박스 실행 파일과 판이 다르면 설치 파일을 다시 실행해 승인한다. 그 뒤에는 **설정 → 일반 → Windows 샌드박스**에서 다시 등록할 수 있다. 설치 때는 Windows PowerShell, 다시 등록하거나 폴더 권한을 바꿀 때는 보호된 `theora-admin.exe`, PC 전체 등록을 제거할 때는 같은 위치의 `srt-win.exe`가 승인을 요청한다. 마법사나 앱이 안내한 이름과 경로가 다르면 취소한다.
+
+**프로필 읽기 허용**은 처음에 선택돼 있다. 관리자 단계가 끝난 뒤 현재 사용자의 개발 도구와 일부 설정을 읽고 실행하도록 허용한다. 쓰기와 자격 증명 저장소는 제외한다. 다른 사용자의 샌드박스에서도 패키지 저장소 토큰이 든 설정 파일 등을 읽을 수 있으므로 **공유 PC에서는 끈다**. 처음 허용하거나 거둘 때 몇 분 걸릴 수 있다. 끄면 일부 명령이 실패할 수 있으며 나중에 일반 설정에서 허용할 수 있다. [포크의 허용 범위와 예외](https://github.com/almightie0214/sandbox-runtime/blob/v0.0.83-theora.8/README.md#reading-your-user-profile)를 참고한다.
+
+### 제거
+
+Windows 설정의 **앱 → 설치된 앱 → Theora → 제거**를 쓴다. 기본은 자료 보존이다. 자료 삭제를 고르면 **설치 폴더 전체**와 다른 Theora 홈도 공유하는 `%USERPROFILE%\.theora\secrets` 전체가 지워진다. 계정 인증과 WebView2의 로그인 자료도 포함한다. 설치 폴더에 직접 넣은 파일은 먼저 옮긴다.
+
+**PC 전체 샌드박스 등록과 앱은 따로 제거한다.** 다른 Windows 사용자의 Theora 관리자 폴더가 있거나 더 새 판이 등록돼 있으면 등록을 남긴다. 데스크톱 앱이 만든 등록임을 확인할 수 없을 때도 남긴다. 화면 없이 제거할 때는 관리자 승인 창을 띄우지 않고 등록을 남긴다. 그 외에 등록을 지울 수 있으면 제거 화면에서 선택한다. 아니요를 선택하거나 관리자 승인을 취소해도 앱은 제거한다. 나중에 다른 사용자가 쓰지 않는지 확인한 뒤 해당 판의 [Theora용 샌드박스 도구](#샌드박스-설치)에서 `theora-srt windows-uninstall`을 실행하면 관리자 승인을 받아 등록을 지울 수 있다.
+
+**어느 쪽이든 현재 Windows 계정에 허용한 프로필 읽기와 유지 중인 쓰기 권한은 모두 거둔다.** 같은 계정의 개발용 콘솔에도 적용되므로 먼저 그 계정의 다른 Theora 세션을 닫는다. 다음 사용 때 프로젝트 쓰기는 다시 요청하며 프로필 읽기가 필요하면 다시 허용한다. 다른 Windows 계정의 개별 권한, PC 전체용 Node.js·Git과 공유 WebView2는 유지한다. 사용자 권한 회수나 파일 정리가 실패하면 원인을 해결한 뒤 제거를 다시 실행한다.
+
+### 설치 파일 빌드와 배포
+
+Windows에서 아래 웹 빌드까지 마친 뒤 저장소 맨 위에서 `./installer/windows/build.ps1 -Version 0.1.0`을 실행한다. [빌드 스크립트](installer/windows/build.ps1)가 필요한 파일을 내려받아 SHA-256으로 검증하고 [설치 스크립트](installer/windows/theora.iss)를 컴파일한다. 출력은 `.theora\setup\Theora-0.1.0-x64.exe`다. srt 판을 바꿀 때는 배포 파일 확인값과 [실행 모듈 목록](installer/windows/srt-lock.json)을 함께 갱신한다.
+
+[설치·배포 자동 검사](.github/workflows/installer.yml)는 `vX.Y.Z` 태그에서 실행한다. 각 자리는 앞에 0을 붙이지 않은 0~65535의 정수다. 예를 들어 `v0.1.0`은 앱 판 0.1.0과 Windows 파일 판 0.1.0.0을 만든다. 새 Windows 실행기에서 [설치 동작 시험](installer/windows/test.ps1)을 통과한 설치 파일만 같은 태그의 GitHub Release에 올린다. 변경 요청과 수동 실행에서도 같은 빌드와 시험을 하되 공개하지 않는다. 변경 파일이 문서 폴더, 최상위 마크다운 문서, Linux 전용 Go 코드나 시험뿐인 변경 요청은 건너뛴다. 같은 변경 요청의 이전 실행은 취소한다. 이 시험은 실제로 PC 설정과 계정 자료를 변경하므로 개인 PC에서는 실행하지 않는다.
+
 ## 빌드와 검사
 
 Go와 Node.js가 필요하다.
@@ -41,11 +80,13 @@ curl -fLsS "https://github.com/almightie0214/sandbox-runtime/releases/download/v
 ```
 
 Windows에서는 설치 뒤 `theora-srt windows-install --allow-loopback`을 한 번 실행한다(관리자 승인 필요).
-Windows에서 포크를 올린 뒤 샌드박스를 시작할 때 다시 설치하라는 안내가 나오면 `theora-srt windows-install --allow-loopback --force`를 실행한다.
+PC의 등록 판이 더 높으면 낮추지 않는다. 사용 중인 등록을 지원하는 새 설치 파일을 사용한다.
 
 Linux에서는 bubblewrap 0.5.0 이상과 socat이 필요하다.
 
-Windows에서는 엔진을 교체하기 전에 포크를 먼저 설치한다. 권한 변경 버튼을 누르면 서버를 실행한 `theora.exe` 또는 `theora-app.exe`가 관리자 승인을 요청한다. 서명 없는 빌드는 게시자를 알 수 없다고 표시될 수 있다. 승인 전에 실행 파일 위치와 대상 경로를 확인한다. 실행 인자와 권리 범위는 [권한 변경 설명](docs/재설계-코어-인터페이스.md#대화-권한과-턴-되돌리기)에 있다. 다른 프로그램이 바꿀 수 없는 위치의 신뢰할 수 있는 실행 파일을 사용한다. 드라이브 맨 위에는 권한 변경 버튼이 없다. 새 폴더가 필요하면 그 폴더 자체를 작업 폴더(`dir`)로 지정해 다시 실행한다. 쓰기 요청을 허락하면 Theora가 그 폴더를 만든다.
+폴더 권한 변경과 샌드박스 재등록에는 설치본을 한 번 설치해 승인한 관리자 사본이 필요하다. 상태 조회와 프로필 읽기 허용은 현재 선택한 샌드박스 프로그램으로 처리한다.
+
+Windows에서는 엔진을 교체하기 전에 포크를 먼저 설치한다. 권한 변경 버튼을 누르면 설치 프로그램이 Program Files에 둔 `theora-admin.exe`가 관리자 승인을 요청한다. 서명 없는 빌드는 게시자를 알 수 없다고 표시될 수 있다. 승인 전에 실행 파일 위치와 대상 경로를 확인한다. 실행 인자와 권리 범위는 [권한 변경 설명](docs/재설계-코어-인터페이스.md#대화-권한과-턴-되돌리기)에 있다. 다른 프로그램이 바꿀 수 없는 위치의 신뢰할 수 있는 실행 파일을 사용한다. 드라이브 맨 위에는 권한 변경 버튼이 없다. 새 폴더가 필요하면 그 폴더 자체를 작업 폴더(`dir`)로 지정해 다시 실행한다. 쓰기 요청을 허락하면 Theora가 그 폴더를 만든다.
 
 Linux에서는 `ripgrep`도 설치한다. Ubuntu 24.04 이상은 AppArmor가 비특권 user namespace를 막고, bwrap 프로필(`bwrap-userns-restrict`)이 샌드박스 안의 권한을 빼서 srt가 시작하지 못한다. 다음 두 가지를 풀어야 한다(CI도 같게 한다).
 

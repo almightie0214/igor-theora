@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/sha256"
 	"errors"
 	"flag"
 	"fmt"
@@ -23,7 +22,7 @@ import (
 
 func main() {
 	if err := theora.Main(run); err != nil {
-		if measuring {
+		if measuring || len(os.Args) == 2 && os.Args[1] == "--quit" {
 			log.Print(err)
 		} else {
 			dialog(err.Error(), windows.MB_ICONERROR)
@@ -57,37 +56,39 @@ func dialog(text string, style uint32) int32 {
 }
 
 type desktop struct {
-	connectionError              string
-	app                          *application.App
-	tray                         *application.SystemTray
-	id, home, profile, serverExe string
-	port                         uint16
-	registration                 string
-	loaded                       bool
-	session                      *theora.DesktopSession
-	window                       *application.WebviewWindow
-	settings                     preferences
-	lines                        []theora.DesktopLine
-	notices                      chan<- theora.DesktopEvent
-	redraw                       chan struct{}
-	inbox                        inbox
-	failure                      *application.WebviewWindow
-	retry                        func()
-	children                     map[application.Window]bool
-	target                       string
-	busy                         bool
-	finished                     atomic.Bool
-	closing                      atomic.Bool
-	actions                      chan func()
-	ready                        chan struct{}
-	cycles                       int
-	failed                       error
+	connectionError   string
+	app               *application.App
+	tray              *application.SystemTray
+	id, home, profile string
+	port              uint16
+	registration      string
+	loaded            bool
+	session           *theora.DesktopSession
+	window            *application.WebviewWindow
+	settings          preferences
+	lines             []theora.DesktopLine
+	notices           chan<- theora.DesktopEvent
+	redraw            chan struct{}
+	inbox             inbox
+	failure           *application.WebviewWindow
+	retry             func()
+	children          map[application.Window]bool
+	target            string
+	busy              bool
+	finished          atomic.Bool
+	closing           atomic.Bool
+	quitting          quitStatus
+	actions           chan func()
+	ready             chan struct{}
+	cycles            int
+	failed            error
 }
 
 var measuring bool
 
 func run(args []string) error {
 	flags := flag.NewFlagSet("theora-app", flag.ContinueOnError)
+	quit := flags.Bool("quit", false, "이 홈의 앱과 서버 끝내기")
 	d := &desktop{actions: make(chan func(), 64), redraw: make(chan struct{}, 1), children: map[application.Window]bool{}}
 	theora.ConsolePortFlag(flags, &d.port)
 	interval := flags.Duration("observe", 0, "열린 창과 서버의 메모리 측정 간격")
@@ -101,6 +102,13 @@ func run(args []string) error {
 	if flags.NArg() != 0 || d.cycles < 0 || *interval < 0 || d.cycles > 0 && *interval > 0 {
 		return errors.New("theora-app [--port N] [--measure N | --observe 1m]")
 	}
+	if *quit {
+		return quitInstalled()
+	}
+	return d.start(*interval)
+}
+
+func (d *desktop) start(interval time.Duration) error {
 	measuring = d.cycles > 0
 	if measuring {
 		d.ready = make(chan struct{}, 1)
@@ -113,8 +121,7 @@ func run(args []string) error {
 		return err
 	}
 	d.home, d.profile = home, profile
-	digest := sha256.Sum256([]byte(strings.ToLower(home)))
-	d.id = fmt.Sprintf("Theora.Desktop.%x", digest[:8])
+	d.id = config.DesktopID(home)
 	secrets, err := config.SecretsDir(profile)
 	if err != nil {
 		return err
@@ -142,6 +149,9 @@ func run(args []string) error {
 			}
 		},
 	})
+	if err = d.serveQuit(); err != nil {
+		return err
+	}
 	menu := d.app.Menu.New()
 	menu.Add("열기").OnClick(func(*application.Context) { d.post(d.open) })
 	menu.Add("브라우저로 열기").OnClick(func(*application.Context) { d.post(d.browser) })
@@ -153,8 +163,8 @@ func run(args []string) error {
 
 	d.app.Event.OnApplicationEvent(events.Windows.ApplicationStarted, func(*application.ApplicationEvent) {
 		d.connect()
-		if *interval > 0 {
-			go d.observe(*interval)
+		if interval > 0 {
+			go d.observe(interval)
 		}
 		for {
 			select {
@@ -220,6 +230,7 @@ func (d *desktop) quit() {
 			return
 		}
 		last = line
+		d.publishQuit(line)
 		if slow != nil {
 			slow.Stop()
 		}
@@ -234,12 +245,12 @@ func (d *desktop) quit() {
 	progress("실행 중인 Task 확인 중")
 	err := theora.StopHome(d.home, d.session, progress)
 	if err != nil {
+		d.publishQuit("!" + err.Error())
 		if measuring {
 			d.failed = errors.Join(d.failed, err)
 			d.exit()
 			return
 		}
-		d.closing.Store(false)
 		if d.session != nil && d.session.Closed() {
 			d.session = nil
 			d.problem("콘솔 종료 후 정리 결과", err, nil)
@@ -248,5 +259,6 @@ func (d *desktop) quit() {
 		d.problem("종료 중 문제가 발생했습니다", err, d.quit)
 		return
 	}
+	d.publishQuit(".")
 	d.exit()
 }

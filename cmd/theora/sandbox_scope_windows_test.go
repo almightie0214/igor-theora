@@ -96,20 +96,6 @@ func checkRuntimeNotices(t *testing.T) {
 		t.Parallel()
 		checkRuntimeFailure(t, "0.0.83-theora.999", "", true)
 	})
-	for _, tc := range []struct{ code, message string }{
-		{"reinstall_required", "The Windows sandbox was set up by a different release (setup version 3; this release needs 4). Re-run the install.\n  npx @almightie0214/sandbox-runtime windows-install"},
-		{"wfp_loopback_mismatch", "WFP filters do not match network.allowLocalBinding.\nSandbox cleanup also failed: access denied"},
-	} {
-		t.Run(tc.code, func(t *testing.T) {
-			t.Parallel()
-			searchPath := fakeRuntime(t, "0.0.83-theora.8", fmt.Sprintf(`initialize(){throw Object.assign(new Error(%q), {code:%q})}`, tc.message, tc.code))
-			for _, msg := range runtimeStartFailure(t, searchPath) {
-				if !strings.Contains(msg, tc.message) || !strings.Contains(msg, "theora-srt windows-install --allow-loopback --force") {
-					t.Fatal(msg)
-				}
-			}
-		})
-	}
 	t.Run("startup and release", func(t *testing.T) {
 		t.Parallel()
 		const releaseProblem = `srt-win acl revoke failed: C:\project\notes: access denied`

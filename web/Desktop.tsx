@@ -10,7 +10,6 @@ interface Desktop {
   error?: string
   registration: string
   busy: boolean
-  exe: string
 }
 
 declare global {
@@ -75,9 +74,9 @@ export function DesktopSettings() {
       {app.helperError ? <p role="alert">{app.helperError}</p> : <>
         <p className="s-note">승인 창에서 실행 경로를 확인하세요. 서명하지 않은 판은 ‘알 수 없는 게시자’로 표시됩니다.<br/>{app.helper}</p>
         <button className="s-text" disabled={app.busy} onClick={() => send('register')}>샌드박스 다시 등록</button>
-        <p className="s-note">프로필에 설치한 명령을 읽지 못하면 읽기 권한을 줄 수 있습니다. 쓰기와 자격 증명 저장소는 제외하지만 패키지 저장소 토큰이 든 설정 파일은 읽힐 수 있습니다. 관리자 승인 없이 진행하며 처음에는 몇 분 걸립니다.</p>
-        <button className="s-text" disabled={app.busy} onClick={() => send('profile')}>프로필 읽기 허용</button>
       </>}
+      <p className="s-note">프로필에 설치한 명령을 읽지 못하면 읽기 권한을 줄 수 있습니다. 쓰기와 자격 증명 저장소는 제외하지만 패키지 저장소 토큰이 든 설정 파일은 읽힐 수 있습니다. 관리자 승인 없이 진행하며 처음에는 몇 분 걸립니다.</p>
+      <button className="s-text" disabled={app.busy} onClick={() => send('profile')}>프로필 읽기 허용</button>
       {app.busy && <p role="status">샌드박스 설정을 적용하는 중…</p>}
     </section>
   </>

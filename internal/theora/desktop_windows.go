@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path/filepath"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
@@ -131,6 +132,32 @@ func readDesktop(stream io.ReadCloser, receive func(DesktopEvent)) error {
 		}
 		receive(e)
 	}
+}
+
+// No window owns the home. A terminal server or standalone tasks may still run.
+func StopInstalledHome(home string, progress func(string)) error {
+	if err := fileio.EnsurePrivateDirectory(filepath.Join(home, "data")); err != nil {
+		return err
+	}
+	lock := filepath.Join(home, "data", "console.lock")
+	release, free, err := fileio.TryLockFile(lock)
+	if err != nil {
+		return err
+	}
+	if free {
+		return errors.Join(stopOffline(home, progress), release())
+	}
+	port, err := readPort(lock)
+	if err != nil {
+		return err
+	}
+	conn, err := consoleCredentials(home, port)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	return StopHome(home, &DesktopSession{consoleConnection: conn, ctx: ctx, cancel: cancel}, progress)
 }
 
 // StopHome waits for the cleanup response and the owning process to release

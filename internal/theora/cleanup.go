@@ -20,8 +20,8 @@ const cleanupCommand = "watch-console"
 
 type cleanupProcess struct {
 	cmd     *exec.Cmd
-	life    io.WriteCloser
-	ready   io.ReadCloser
+	life    *os.File
+	ready   *os.File
 	exited  chan struct{}
 	exitErr error
 	warning error
@@ -41,27 +41,32 @@ func withoutWatcher(err error) error {
 }
 
 func startCleanupProcess(cmd *exec.Cmd) (*cleanupProcess, error) {
-	life, err := cmd.StdinPipe()
+	// Wait runs concurrently with the final write. Give the console sole
+	// ownership of the parent ends, including cancellation of the handshake.
+	input, life, err := os.Pipe()
 	if err != nil {
 		return nil, err
 	}
-	ready, err := cmd.StdoutPipe()
+	defer input.Close()
+	ready, output, err := os.Pipe()
 	if err != nil {
-		life.Close()
-		return nil, err
+		return nil, errors.Join(err, life.Close())
 	}
-	p := &cleanupProcess{cmd: cmd, life: life, ready: ready, exited: make(chan struct{})}
+	defer output.Close()
+	cmd.Stdin, cmd.Stdout = input, output
 	if err := cmd.Start(); err != nil {
-		life.Close()
-		ready.Close()
-		return nil, err
+		return nil, errors.Join(err, life.Close(), ready.Close())
 	}
-	return p, nil
+	return &cleanupProcess{cmd: cmd, life: life, ready: ready, exited: make(chan struct{})}, nil
 }
 
 func (p *cleanupProcess) wait(ctx context.Context) error {
 	stop := context.AfterFunc(ctx, func() { p.ready.Close() })
-	defer stop()
+	defer func() {
+		if stop() {
+			p.ready.Close()
+		}
+	}()
 	var b [1]byte
 	_, err := io.ReadFull(p.ready, b[:])
 	if err == nil && b[0] != 1 {
@@ -75,7 +80,7 @@ func (p *cleanupProcess) abortStartup() error {
 	if p.life == nil {
 		return nil
 	}
-	return errors.Join(p.life.Close(), p.cmd.Wait())
+	return errors.Join(p.ready.Close(), p.life.Close(), p.cmd.Wait())
 }
 
 func (p *cleanupProcess) stop(home string, wait bool) error {
@@ -147,8 +152,7 @@ func watcherWarning(output *consoleOutput, err error) {
 	output.line("error", strings.Join(strings.Fields(err.Error()), " "))
 }
 
-// Read the handshake before Wait closes the pipes. After readiness the
-// console lock alone excludes a successor if this watcher dies.
+// After readiness the console lock alone excludes a successor if this watcher dies.
 func (a *consoleAPI) supervise(ctx context.Context, p *cleanupProcess, output *consoleOutput) {
 	if p.warning != nil {
 		watcherWarning(output, p.warning)
@@ -174,11 +178,15 @@ func (a *consoleAPI) supervise(ctx context.Context, p *cleanupProcess, output *c
 			select {
 			case <-ctx.Done():
 			case <-p.exited:
+				if err := p.life.Close(); err != nil {
+					watcherWarning(output, err)
+				}
 				p.life = nil
 			}
 			return
 		}
 		<-p.exited
+		err = errors.Join(err, p.life.Close())
 		p.life = nil
 		watcherWarning(output, withoutWatcher(fmt.Errorf("준비 통보 실패: %w", errors.Join(err, p.exitErr))))
 	}

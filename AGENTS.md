@@ -19,11 +19,11 @@
 go build ./...
 go vet ./...
 go run ./cmd/structurecheck -root .
-deadcode ./cmd/theora ./cmd/theora-app ./cmd/theora-worker ./cmd/structurecheck
+deadcode ./cmd/theora ./cmd/theora-app ./cmd/theora-worker ./cmd/structurecheck ./installer/windows
 go test -count=1 -timeout=0 ./...
 ```
 
-- 위 deadcode 명령은 Windows용이다. Linux에서는 Windows 전용인 `./cmd/theora-app`을 뺀다.
+- 위 deadcode 명령은 Windows용이다. Linux에서는 Windows 전용인 `./cmd/theora-app`과 `./installer/windows`를 뺀다.
 - Windows 앱 동작은 [Windows 앱 측정](README.md#Windows-앱-측정)에 따라 몇 회만 실행해 확인한다. 1,000회 반복 측정은 사용 중 누수가 의심될 때만 한다. 완료 검사나 CI에 넣지 않는다. 시험용 홈의 `bin`에 실행 파일을 두고 별도 사용자 프로필을 사용한다. 콘솔과 앱 시험은 `--port 0`으로 `127.0.0.1`의 빈 포트를 배정받는다. 시험 뒤 알림 등록·기록과 알림 영역 설정을 정리한다.
 - 작업 중에는 바뀐 패키지의 테스트만 돌린다. 끝낼 때 다섯 명령을 모두 돌린다. structurecheck는 hard 0, deadcode는 출력 0줄이어야 한다.
 - 실제 srt를 띄우는 시험 이름은 `TestSRT`로 시작한다. 두 운영체제 모두 시험용 폴더·파일을 만들기 전에 `testdir.SRT(t)`를 한 번만 부른다. 병렬 시험은 `t.Parallel()` 뒤에 부르고, 부모가 자리를 잡았으면 하위 시험에서 다시 부르지 않는다. 어기면 오류 없이 멈출 수 있다.
@@ -35,7 +35,7 @@ go test -count=1 -timeout=0 ./...
 ## 코드
 
 - 호환 코드를 두지 않는다. 활성화 표식, 호환 분기, 옛 형식 읽기, DB 이관 코드가 모두 해당한다. 바꿀 때는 한 번에 바꾼다.
-- 쓰지 않는 확장점과 구현이 하나뿐인 추상을 만들지 않는다. `cmd/theora`, `cmd/theora-app`, `cmd/theora-worker`, `cmd/structurecheck`에서 닿지 않는 코드는 지운다(위 deadcode 명령. 없으면 `go install golang.org/x/tools/cmd/deadcode@latest`).
+- 쓰지 않는 확장점과 구현이 하나뿐인 추상을 만들지 않는다. `cmd/theora`, `cmd/theora-app`, `cmd/theora-worker`, `cmd/structurecheck`, `installer/windows`에서 닿지 않는 코드는 지운다(위 deadcode 명령. 없으면 `go install golang.org/x/tools/cmd/deadcode@latest`).
 - 의존 방향은 인터페이스 문서를 따른다. 예를 들어 store는 loop, conversation, theora만 쓰고, session·gate·sandbox·snapshot·permission은 DB를 모른다.
 - 코드 주석은 영어로 쓴다.
 

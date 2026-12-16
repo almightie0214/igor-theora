@@ -17,7 +17,6 @@ import (
 type inbox struct {
 	connectionError string
 	mu              sync.Mutex
-	exe             string
 	lines           []theora.DesktopLine
 }
 
@@ -39,9 +38,6 @@ func (d *desktop) listen(s *theora.DesktopSession) {
 		}
 		i := &d.inbox
 		i.mu.Lock()
-		if e.Executable != "" {
-			i.exe = e.Executable
-		}
 		if e.Line != nil {
 			if len(i.lines) == 32 {
 				i.lines = slices.Delete(i.lines, 0, 1)
@@ -92,11 +88,10 @@ func (d *desktop) refreshInbox() {
 func (d *desktop) flush() {
 	i := &d.inbox
 	i.mu.Lock()
-	lines, exe := i.lines, i.exe
+	lines := i.lines
 	d.connectionError = i.connectionError
 	i.lines = nil
 	i.mu.Unlock()
-	d.serverExe = exe
 	for _, line := range lines {
 		d.appendLine(line)
 	}
