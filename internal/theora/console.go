@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/judge"
@@ -55,15 +56,21 @@ type consoleAPI struct {
 	lastPushFailure        *pushFailure
 }
 
-// ConsolePortFlag keeps the app and terminal on the same decimal port syntax.
-func ConsolePortFlag(flags *flag.FlagSet, port *uint16) {
-	*port = 7317
-	flags.Func("port", fmt.Sprintf("콘솔 포트 번호 `N` (기본 %d, 0이면 빈 포트 자동 배정)", *port), func(raw string) error {
+const firstConsolePort = 7317
+
+// An explicit zero requests an ephemeral port, distinct from the home default.
+type ConsolePort struct {
+	number   uint16
+	explicit bool
+}
+
+func ConsolePortFlag(flags *flag.FlagSet, port *ConsolePort) {
+	flags.Func("port", fmt.Sprintf("측정·시험용 포트 `N` (0은 자동 배정). 생략하면 홈에 기억한 포트 또는 %d부터 빈 포트를 찾아 저장합니다. 지정하면 저장값을 읽거나 바꾸지 않습니다.", firstConsolePort), func(raw string) error {
 		n, err := strconv.ParseUint(raw, 10, 16)
 		if err != nil {
 			return errors.New("포트는 0부터 65535까지의 십진수로 지정하세요")
 		}
-		*port = uint16(n)
+		*port = ConsolePort{number: uint16(n), explicit: true}
 		return nil
 	})
 }
@@ -72,7 +79,7 @@ func consoleAddress(port uint16) string { return "127.0.0.1:" + strconv.Itoa(int
 
 func consoleCommand(ctx context.Context, home, profile string, args []string, client *http.Client) error {
 	flags := flag.NewFlagSet("console", flag.ContinueOnError)
-	var port uint16
+	var port ConsolePort
 	ConsolePortFlag(flags, &port)
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -83,7 +90,7 @@ func consoleCommand(ctx context.Context, home, profile string, args []string, cl
 	return console(ctx, home, profile, port, client, os.Stderr, nil)
 }
 
-func console(ctx context.Context, home, profile string, port uint16, client *http.Client, stderr io.Writer, ready chan<- uint16) (result error) {
+func console(ctx context.Context, home, profile string, port ConsolePort, client *http.Client, stderr io.Writer, ready chan<- uint16) (result error) {
 	db, err := store.Open(home)
 	if err != nil {
 		return err
@@ -93,14 +100,14 @@ func console(ctx context.Context, home, profile string, port uint16, client *htt
 			result = errors.Join(result, db.Close())
 		}
 	}()
-	path := filepath.Join(home, "data", "console.lock")
-	listener, release, err := listenConsole(path, port)
+	listener, release, previous, err := listenConsole(home, port)
 	if err != nil {
 		return err
 	}
 	defer func() { result = errors.Join(result, release()) }()
 	defer listener.Close()
 	actual := listener.Addr().String()
+	number := boundPort(listener)
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -114,18 +121,18 @@ func console(ctx context.Context, home, profile string, port uint16, client *htt
 	if err != nil {
 		return errors.Join(err, guard.abortStartup())
 	}
+	if !port.explicit && previous != number {
+		if err := config.SaveConsolePort(home, number); err != nil {
+			closeAPI()
+			return errors.Join(err, guard.abortStartup())
+		}
+	}
 	api.inApp = ready != nil
 	api.stop = newShutdown()
 	server := http.Server{Handler: noFrameNavigation(api.authorize(token, api.routes())), ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
 	var wg sync.WaitGroup
 	wg.Go(func() { err = server.Serve(listener); cancel() })
-	if ready == nil {
-		fmt.Fprint(stderr, "console: ")
-		writeLoginAddresses(stderr, "http://"+actual+api.codes.issue(), api.codes.issue())
-	} else {
-		ready <- boundPort(listener)
-	}
-	output.line("info", "지난 세션의 샌드박스 정리 중")
+	api.announceConsole(ready, number, previous)
 	wg.Go(func() { api.supervise(ctx, guard, output) })
 	select {
 	case <-ctx.Done():
@@ -159,6 +166,19 @@ func console(ctx context.Context, home, profile string, port uint16, client *htt
 	db = nil
 	result = api.stop.finish(result)
 	return errors.Join(result, <-drained)
+}
+
+func (a *consoleAPI) announceConsole(ready chan<- uint16, number, previous uint16) {
+	if ready == nil {
+		fmt.Fprint(a.output.terminal, "console: ")
+		writeLoginAddresses(a.output.terminal, "http://"+a.addr+a.codes.issue(), a.codes.issue())
+	} else {
+		ready <- number
+	}
+	if previous != 0 && previous != number {
+		a.output.line("port", fmt.Sprintf("기억한 포트(%d)가 사용 중이거나 예약되어 폰 연결 포트가 바뀌었습니다. 새 포트(%d)로 연결하려면 이 PC에서 다음 명령을 실행하세요.\ntailscale serve --bg http://%s", previous, number, a.addr))
+	}
+	a.output.line("info", "지난 세션의 샌드박스 정리 중")
 }
 
 // consoleHandler binds the API to one home, user profile and listener. Close it before its store.
@@ -200,48 +220,78 @@ func boundPort(listener net.Listener) uint16 {
 	return listener.Addr().(*net.TCPAddr).AddrPort().Port()
 }
 
+// The successful bind is the serving socket. Never probe and reopen a port.
+func bindConsole(home string, port ConsolePort) (net.Listener, uint16, error) {
+	listen := func(n uint16) (net.Listener, error) {
+		return net.Listen("tcp4", consoleAddress(n))
+	}
+	if port.explicit {
+		l, err := listen(port.number)
+		return l, 0, err
+	}
+	previous, err := config.ReadConsolePort(home)
+	if err != nil {
+		return nil, 0, err
+	}
+	if previous != 0 {
+		l, err := listen(previous)
+		if err == nil || !portUnavailable(err) {
+			return l, previous, err
+		}
+	}
+	for n := firstConsolePort; n <= 65535; n++ {
+		if uint16(n) == previous {
+			continue
+		}
+		l, err := listen(uint16(n))
+		if err == nil || !portUnavailable(err) {
+			return l, previous, err
+		}
+	}
+	return nil, 0, fmt.Errorf("%d부터 65535까지 사용할 수 있는 콘솔 포트가 없습니다", firstConsolePort)
+}
+
 // Serialize competing startups until the actual port is published.
-func listenConsole(path string, port uint16) (net.Listener, func() error, error) {
+func listenConsole(home string, port ConsolePort) (net.Listener, func() error, uint16, error) {
+	path := filepath.Join(home, "data", "console.lock")
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, 0, err
 	}
 	defer f.Close()
 	if err := lockBarrier(f); err != nil {
-		return nil, nil, err
+		return nil, nil, 0, err
 	}
 	// Closing f releases the publication lock after the port is written.
 	info, err := f.Stat()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, 0, err
 	}
 	if info.Size() == 0 {
 		if _, err := f.WriteAt([]byte("\n"), 0); err != nil {
-			return nil, nil, err
+			return nil, nil, 0, err
 		}
 	}
 	release, held, err := fileio.TryLockFile(path)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, 0, err
 	}
 	if !held {
 		published, err := readPort(path)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, 0, err
 		}
-		return nil, nil, existingServer(published)
+		return nil, nil, 0, existingServer(published)
 	}
-	listener, err := net.Listen("tcp4", consoleAddress(port))
+	listener, previous, err := bindConsole(home, port)
 	if err != nil {
-		release()
-		return nil, nil, err
+		return nil, nil, 0, errors.Join(err, release())
 	}
 	if err := publishPort(f, boundPort(listener)); err != nil {
 		listener.Close()
-		release()
-		return nil, nil, err
+		return nil, nil, 0, errors.Join(err, release())
 	}
-	return listener, release, nil
+	return listener, release, previous, nil
 }
 
 // Byte zero is reserved for the live server's exclusive lock.

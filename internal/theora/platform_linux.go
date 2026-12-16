@@ -43,3 +43,7 @@ func lockBarrier(f *os.File) error {
 		}
 	}
 }
+
+func portUnavailable(err error) bool {
+	return errors.Is(err, unix.EADDRINUSE)
+}

@@ -4,7 +4,7 @@ interface Desktop {
   connectionError: string
   quit: boolean
   startup: boolean
-  lines: {level:'info'|'error'; text:string}[] | null
+  lines: {level:'info'|'error'|'port'; text:string}[] | null
   helper: string
   helperError?: string
   error?: string
@@ -33,8 +33,14 @@ function send(message: string) {
 }
 
 export function DesktopStatus() {
-  const error = useDesktop()?.connectionError
-  return error ? <div className="banner err" role="alert"><span>{error}</span></div> : null
+  const app = useDesktop()
+  const notice = app?.lines?.findLast(line => line.level === 'port')?.text
+  const [dismissed, dismiss] = useState('')
+  return <>
+    {app?.connectionError && <div className="banner err" role="alert"><span>{app.connectionError}</span></div>}
+    {notice && notice !== dismissed && <div className="banner" role="status"><span className="bt">{notice}</span>
+      <button className="s-text" onClick={() => dismiss(notice)}>확인</button></div>}
+  </>
 }
 
 function PhoneLogin() {
