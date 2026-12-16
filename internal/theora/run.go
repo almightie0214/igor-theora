@@ -1,6 +1,7 @@
 package theora
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -32,11 +33,23 @@ type RunStart struct {
 func runReportingStart(ctx context.Context, id string, opts taskloop.Options, out io.Writer) error {
 	ignoreBrokenPipe()
 	opts.Progress = io.Discard
+	// A slow or closed console must not block the worker's stall monitor.
+	progress := make(chan struct{}, 1)
+	done := make(chan struct{})
+	defer close(done)
+	opts.SandboxProgress = func() {
+		select {
+		case progress <- struct{}{}:
+		default:
+		}
+	}
 	started := false
 	send := json.NewEncoder(out)
 	opts.Started = func() {
 		started = true
-		send.Encode(RunStart{Status: http.StatusOK})
+		if send.Encode(RunStart{Status: http.StatusOK}) == nil {
+			go forwardSandboxProgress(out, progress, done)
+		}
 	}
 	err := taskloop.Run(ctx, id, opts)
 	if !started && err != nil {
@@ -47,6 +60,21 @@ func runReportingStart(ctx context.Context, id string, opts taskloop.Options, ou
 		send.Encode(RunStart{status, err.Error()})
 	}
 	return err
+}
+
+// The first line is the startup reply. Subsequent empty lines signal
+// worker activity without forwarding commands, output or credentials.
+func forwardSandboxProgress(out io.Writer, progress, done <-chan struct{}) {
+	for {
+		select {
+		case <-done:
+			return
+		case <-progress:
+			if _, err := io.WriteString(out, "\n"); err != nil {
+				return
+			}
+		}
+	}
 }
 
 // RunCommand and ReadRunStart define both ends of the child launch protocol.
@@ -60,7 +88,10 @@ func RunCommand(executable, home, id string) *exec.Cmd {
 
 func ReadRunStart(pipe io.Reader) (RunStart, error) {
 	var reply RunStart
-	err := json.NewDecoder(pipe).Decode(&reply)
+	line, err := bufio.NewReader(pipe).ReadBytes('\n')
+	if err == nil {
+		err = json.Unmarshal(line, &reply)
+	}
 	return reply, err
 }
 
@@ -88,9 +119,22 @@ func (a *consoleAPI) startDetached(ctx context.Context, id string) error {
 	}
 	result := make(chan error, 1)
 	go func() {
-		start, decodeErr := ReadRunStart(pipe)
+		stream := bufio.NewReader(pipe)
+		start, decodeErr := ReadRunStart(stream)
 		if decodeErr == nil && start.Status == http.StatusOK {
 			result <- nil
+			data, _ := json.Marshal(map[string]string{"task": id})
+			frame := "event: sandbox\ndata: " + string(data) + "\n\n"
+			var buf [128]byte
+			for {
+				n, err := stream.Read(buf[:])
+				if n > 0 {
+					a.publish(frame)
+				}
+				if err != nil {
+					break
+				}
+			}
 			cmd.Wait() // The Task's stop record carries post-start failures.
 			if err := leave(); err != nil {
 				a.output.report("Task "+id+" 실행 잠금 해제 실패", err)

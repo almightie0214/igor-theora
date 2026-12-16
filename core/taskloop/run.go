@@ -30,6 +30,7 @@ type Options struct {
 	Client          *http.Client
 	Progress        io.Writer
 	Started         func() // Called once after durable registration and workspace preparation.
+	SandboxProgress func() // Live worker I/O, separate from durable Task events.
 	// StartWorker is the only test seam: it keeps srt out of most Task tests; the TestSRT tests run the real one.
 	// Remove it when Tasks can run with the sandbox off; tests then use that setting.
 	StartWorker func(context.Context, string, string, sandbox.Policy, sandbox.Env) (*sandbox.Worker, error)

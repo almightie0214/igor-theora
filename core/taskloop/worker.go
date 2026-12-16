@@ -57,6 +57,7 @@ func (r *run) workerWithDeny(ctx context.Context, dir, cache, state string, read
 	policy.Private = r.private
 	policy.Stall = r.opts.stall
 	policy.Network = r.decideNetwork
+	policy.Progress = r.opts.SandboxProgress
 	w, err := r.opts.StartWorker(ctx, r.opts.WorkerExe, dir, policy, sandbox.Env{Home: r.opts.Home, State: state, Cache: cache, Profile: r.opts.Profile})
 	if err != nil {
 		return nil, r.startFailure(ctx, err)

@@ -119,7 +119,8 @@ func (s *server) dispatch(ctx context.Context, req request) error {
 		}
 		s.jobs.Store(req.ID, p)
 		s.wg.Go(func() {
-			p.wait()
+			// Progress is independent of the one reply that completes the call.
+			p.wait(func() { s.respond(response{Progress: true}, nil) })
 			if req.Op == "run" {
 				s.jobs.Delete(req.ID)
 				res, err := p.output()

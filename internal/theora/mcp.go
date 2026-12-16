@@ -315,7 +315,7 @@ func (a *consoleAPI) probeMCP(r *http.Request, name string, s config.MCPServer) 
 		return session.MCPProbe{}, err
 	}
 	state := filepath.Join(a.home, mcpTestDir, rand.Text())
-	worker, err := sandbox.StartHost(r.Context(), filepath.Join(filepath.Dir(a.executable), workerName), a.home, state, settings.Stall)
+	worker, err := sandbox.StartHost(r.Context(), filepath.Join(filepath.Dir(a.executable), workerName), a.home, state, settings.Stall, nil)
 	if err != nil {
 		return session.MCPProbe{}, errors.Join(err, fileio.RemoveAll(state))
 	}

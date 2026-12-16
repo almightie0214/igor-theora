@@ -27,6 +27,7 @@ import (
 type Policy struct {
 	Stall                                                  time.Duration
 	Network                                                networkPolicy
+	Progress                                               func() // I/O advanced during startup, a foreground command or shutdown.
 	AllowWrite, AllowCreate, ReadOnly, DenyRead, DenyWrite []string
 	Private                                                []string // Required protected paths verified at startup.
 }
@@ -88,6 +89,7 @@ type request struct {
 }
 
 type response struct {
+	Progress bool   `json:",omitzero"`
 	Finished uint64 `json:",omitzero"`
 	Printed  uint64 `json:",omitzero"` // the background command whose output Data carries
 	ID       uint64
@@ -256,7 +258,7 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 	cmd.Stderr = countedStream{cmd.Stderr, &w.transferred}
 	decoder := json.NewDecoder(io.TeeReader(reader, countedStream{io.Discard, &w.transferred}))
 	go func() {
-		err := w.runJob(life, cmd, init, reader)
+		err := w.runJob(life, cmd, init, reader, policy.Progress)
 		if ctx.Err() == nil { // a failure that ended the worker from here, not its owner
 			err = errors.Join(err, context.Cause(life))
 		}
@@ -298,7 +300,7 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 		}
 		return nil, errors.Join(fmt.Errorf("worker handshake %q", ready), err, ctx.Err())
 	}
-	go w.receive(decoder, reader)
+	go w.receive(decoder, reader, policy.Progress)
 	if _, err := w.call(init); err != nil {
 		return nil, errors.Join(w.Close(), err, ctx.Err())
 	}

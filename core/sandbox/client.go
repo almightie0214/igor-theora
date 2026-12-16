@@ -9,11 +9,17 @@ import (
 	"strings"
 )
 
-func (w *Worker) receive(dec *json.Decoder, reader *os.File) {
+func (w *Worker) receive(dec *json.Decoder, reader *os.File, advance func()) {
 	defer reader.Close()
 	for {
 		var res response
 		err := dec.Decode(&res)
+		if err == nil && res.Progress {
+			if advance != nil {
+				advance()
+			}
+			continue
+		}
 		w.mu.Lock()
 		if err != nil {
 			w.broken = fmt.Errorf("worker connection: %w", err)
