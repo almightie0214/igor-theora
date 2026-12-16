@@ -3,6 +3,7 @@ package main_test
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -19,8 +20,17 @@ func watchDirectory(dir string, removing []string) (func(time.Duration) error, f
 		return nil, nil, errors.Join(err, f.Close())
 	}
 	for _, run := range removing {
-		_, err = unix.InotifyAddWatch(fd, run, unix.IN_DELETE|unix.IN_MOVED_FROM)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
+		// Inotify watches one level. The completed runs are only shrinking.
+		err = filepath.WalkDir(run, func(path string, entry os.DirEntry, err error) error {
+			if err == nil && entry.IsDir() {
+				_, err = unix.InotifyAddWatch(fd, path, unix.IN_DELETE|unix.IN_MOVED_FROM|unix.IN_DONT_FOLLOW)
+			}
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			return err
+		})
+		if err != nil {
 			return nil, nil, errors.Join(err, f.Close())
 		}
 	}

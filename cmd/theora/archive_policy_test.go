@@ -111,7 +111,7 @@ func TestSRTConsoleArchivesInactiveItems(t *testing.T) {
 	// lock. Startup has a larger abandoned run to clear under that same lock.
 	run := oneArchivePath(t, j.home, "projects", "*", "runs", j.id+"-*")
 	stage := filepath.Join(j.home, "archive", filepath.Base(filepath.Dir(repo)), "."+j.id+".tmp")
-	for dir, count := range map[string]int{stage: 512, run: 4096} {
+	for dir, count := range map[string]int{stage: 512, run: 2048, filepath.Join(run, "index-copy-old", "a", "b"): 2048} {
 		if err := os.MkdirAll(dir, 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -192,20 +192,15 @@ func restartDuringArchive(t *testing.T, j *consoleJob, model, repo, chat, task, 
 	}
 	defer runs.Close()
 	waitDirectory(t, runs.Name(), "either completed Task to reach Git cleanup", func() int {
-		// The run directories themselves count until one actually disappears.
-		left := 2
-		for _, run := range []string{firstRun, secondRun} {
-			// Unlike os.ReadDir on Windows, this shares deletion with the console.
-			entries, err := fileio.ReadLocalDir(runs, filepath.Base(run))
-			if err != nil {
-				if _, statErr := os.Stat(run); os.IsNotExist(statErr) {
-					return 0
-				}
-				t.Fatal(err)
-			}
-			left += len(entries)
+		first := remainingRunEntries(t, runs, filepath.Base(firstRun))
+		if first == 0 {
+			return 0
 		}
-		return left
+		second := remainingRunEntries(t, runs, filepath.Base(secondRun))
+		if second == 0 {
+			return 0
+		}
+		return first + second
 	}, firstRun, secondRun)
 	c.client.Timeout = 10 * time.Second
 	c.call("GET", "/api/tasks/"+task, nil, 200)
@@ -213,6 +208,28 @@ func restartDuringArchive(t *testing.T, j *consoleJob, model, repo, chat, task, 
 	c.sendMessage(chat, "Continue while archiving")
 	c.client.Timeout = 0
 	return c
+}
+
+// Count the directory itself until it disappears. ReadLocalDir lets the
+// console delete it while we count, even on Windows. Never follow links.
+func remainingRunEntries(t *testing.T, runs *os.File, dir string) int {
+	t.Helper()
+	entries, err := fileio.ReadLocalDir(runs, dir)
+	if err != nil {
+		if _, statErr := os.Stat(filepath.Join(runs.Name(), dir)); os.IsNotExist(statErr) {
+			return 0
+		}
+		t.Fatal(err)
+	}
+	left := 1
+	for _, entry := range entries {
+		if entry.IsDir() {
+			left += remainingRunEntries(t, runs, filepath.Join(dir, entry.Name()))
+		} else {
+			left++
+		}
+	}
+	return left
 }
 
 func checkArchiveGitCalls(t *testing.T, trace string, tasks int) {
