@@ -68,6 +68,9 @@ func Locate(args []string) (home, profile string, err error) {
 		return "", profile, err
 	}
 	home, err = config.HomeDir()
+	if err == nil {
+		err = config.ConfigureTools(home)
+	}
 	return home, profile, err
 }
 

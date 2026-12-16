@@ -12,6 +12,41 @@ Windows와 Linux에서 도는 LLM 코딩 에이전트 하네스다. 지금 코�
 - 옛 기능이 어디로 가는지: [docs/재설계-기능-목록.md](docs/재설계-기능-목록.md)
 - 저장소 규칙: [AGENTS.md](AGENTS.md)
 
+## Windows 설치와 제거
+
+1. 64비트 Windows에서 [GitHub 배포 페이지](https://github.com/almightie0214/igor-theora/releases)의 `Theora-판번호-x64.exe`를 받는다. 설치 파일 하나로 오프라인 설치가 된다. 앱에서 외부 모델을 쓰려면 인터넷 연결이 필요하다.
+2. 코드 서명이 없어 Windows SmartScreen이 실행을 경고하거나 관리자 승인 창에 ‘알 수 없는 게시자’가 나올 수 있다. 내려받은 곳과 파일 이름을 확인한다. 마법사에서 안내한 `theora-setup.exe` 경로와 승인 창의 경로가 다르면 취소한다. 설치 파일을 관리자 권한으로 직접 시작할 필요는 없다.
+3. 현재 사용자의 `%LOCALAPPDATA%\Programs\Theora`에 설치한다. 시작 메뉴에서 **Theora**를 연다. 같은 폴더에 다시 설치하면 앱과 서버를 끝내고 진행 중인 Task를 멈춘 뒤 프로그램과 전용 도구를 교체한다. 대화와 설정은 남는다. 멈춘 Task는 목록에서 직접 다시 실행한다.
+
+### 설치 때 고르는 권한
+
+마법사가 이 PC에 필요한 작업과 이유를 먼저 보여 준다. PC 전체에 적용되는 작업은 한 번에 승인한다. Node.js와 Git이 없으면 각각 `%ProgramFiles%\nodejs`와 `%ProgramFiles%\MinGit`에 풀고 PC의 명령 검색 경로에 추가한다. 전용 Windows 계정과 그룹, 암호화한 비밀번호, 이 계정에만 적용되는 네트워크 필터가 없거나 등록이 맞지 않으면 준비한다. 샌드박스에서 인터넷은 Theora를 거치고 이 PC의 로컬 서버에는 직접 연결할 수 있다. 승인을 취소해도 앱은 설치된다. 없는 도구는 전용 사본을 쓴다. 등록이 안 된 경우 셸과 Task를 쓰려면 **설정 → 일반 → Windows 샌드박스**에서 원인을 확인하고 다시 등록한다.
+
+**프로필 읽기 허용**은 처음에 선택돼 있다. 관리자 단계가 끝난 뒤 현재 사용자의 개발 도구와 일부 설정을 읽고 실행하도록 허용한다. 쓰기와 자격 증명 저장소는 제외한다. 다른 Windows 사용자가 실행한 샌드박스에서도 패키지 저장소 토큰이 든 설정 파일 등을 읽을 수 있으므로 **공유 PC에서는 끈다**. 처음 허용하거나 거둘 때 몇 분 걸릴 수 있다. 끄면 프로필에 설치한 명령이 실패할 수 있으며 나중에 일반 설정에서 허용할 수 있다. 기존에 준 권한은 설치 프로그램이 바꾸지 않는다. [포크의 허용 범위와 예외](https://github.com/almightie0214/sandbox-runtime/blob/v0.0.83-theora.8/README.md#reading-your-user-profile)를 참고한다.
+
+### 제거
+
+Windows 설정의 **앱 → 설치된 앱 → Theora → 제거**를 쓴다. 기본은 데이터 보존이다. 자료 삭제를 고르면 대화, 프로젝트별 작업 기록, 설정과 함께 **다른 Theora 홈도 공유하는** `%USERPROFILE%\.theora\secrets` 전체가 지워진다. 계정 인증과 WebView2의 로그인 자료도 포함한다.
+
+앱, 바로가기, 전용 사본과 앱의 Windows 등록은 항상 지운다. 설치 때 새로 준 프로필 읽기 권한은 거두고, 설치 때 만든 샌드박스 등록은 설명 후 관리자 승인을 받아 푼다. 등록을 풀면 다른 사용자도 이 PC에서 샌드박스를 다시 등록해야 한다. 승인을 거절하면 등록이 남는다. PC 전체용 Node.js와 Git, 공유 WebView2는 남긴다.
+
+### 포함된 프로그램과 재배포
+
+| 프로그램 | 선택 기준과 배포 조건 |
+|---|---|
+| [Node.js 24.24.0](https://nodejs.org/dist/v24.24.0/) | 기존 22.12.0 이상을 사용하고 낮으면 전용 사본을 둔다. MIT와 각 구성 요소의 고지를 포함한다. |
+| [Git for Windows 2.56.1.windows.2](https://github.com/git-for-windows/git/tree/v2.56.1.windows.2) | 명령용 배포본 MinGit을 쓴다. 기존 Git은 [절대 경로 출력이 지원되는 2.31](https://github.com/git/git/blob/master/Documentation/RelNotes/2.31.0.adoc) 이상이면 사용하고 낮으면 전용 사본을 둔다. [GNU GPL 버전 2](https://www.gnu.org/licenses/old-licenses/gpl-2.0.html)에 따라 해당 Git 소스를 같은 배포 페이지의 `git-source.tar.gz`로 제공한다. |
+| [Microsoft Edge WebView2 Evergreen 159.0.4402.55](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution) | 설치된 런타임이 없을 때만 Microsoft 독립 실행형 설치 파일을 변경 없이 실행한다. Microsoft 사용 조건이 적용되며 설치 후 런타임은 자동 갱신될 수 있다. |
+| [Theora용 샌드박스 srt](core/sandbox/srt-version.txt) | 지원 판이 있으면 사용한다. 없거나 판이 다르면 선택한 Node.js로 전용 폴더에 설치한다. Apache-2.0 원문과 함께 실행 모듈을 묶어 배포한다. |
+
+설치 마법사에서 Microsoft 사용 조건을 확인하고 동의한다. WebView2에는 Microsoft Defender SmartScreen이 포함되며 사용자 정보를 수집해 Microsoft에 전송한다. [Microsoft 개인정보처리방침](https://aka.ms/privacy)과 [Edge 개인정보 보호 백서](https://learn.microsoft.com/en-us/microsoft-edge/privacy-whitepaper#smartscreen)에 자세한 설명이 있다. 구성 요소의 원문과 [배포 고지](installer/windows/NOTICE.txt)는 설치 폴더의 `licenses`에 있다. 설치 마법사는 [Inno Setup](https://jrsoftware.org/)으로 만든다.
+
+### 설치 파일 빌드와 배포
+
+Windows에서 아래 웹 빌드까지 마친 뒤 저장소 맨 위에서 `./installer/windows/build.ps1 -Version 0.1.0`을 실행한다. [빌드 스크립트](installer/windows/build.ps1)가 필요한 파일을 내려받아 SHA-256으로 검증하고 [설치 스크립트](installer/windows/theora.iss)를 컴파일한다. 출력은 `.theora\setup\Theora-0.1.0-x64.exe`다. srt 판을 바꿀 때는 배포 파일 확인값과 [실행 모듈 목록](installer/windows/srt-lock.json)을 함께 갱신한다.
+
+[설치·배포 자동 검사](.github/workflows/installer.yml)는 `vX.Y.Z` 태그에서 실행한다. 각 자리는 앞에 0을 붙이지 않은 0~65535의 정수다. 예를 들어 `v0.1.0`은 앱 판 0.1.0과 Windows 파일 판 0.1.0.0을 만든다. 새 Windows 실행기에서 [설치 동작 시험](installer/windows/test.ps1)을 통과한 파일과 Git 소스만 같은 태그의 GitHub Release에 올린다. 수동 실행과 설치·앱·도구 선택·등록 관련 변경 요청에서도 같은 빌드와 시험을 하되 공개하지 않는다. 대용량 다운로드와 프로필 권한 처리 시간이 들어 일반 변경 요청 전체에는 넣지 않는다. 이 시험은 실제로 PC 설정과 계정 자료를 변경하므로 개인 PC에서는 실행하지 않는다.
+
 ## 빌드와 검사
 
 Go와 Node.js가 필요하다.

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/sha256"
 	"errors"
 	"flag"
 	"fmt"
@@ -88,6 +87,7 @@ var measuring bool
 
 func run(args []string) error {
 	flags := flag.NewFlagSet("theora-app", flag.ContinueOnError)
+	quit := flags.Bool("quit", false, "이 홈의 앱과 서버 끝내기")
 	d := &desktop{actions: make(chan func(), 64), redraw: make(chan struct{}, 1), children: map[application.Window]bool{}}
 	theora.ConsolePortFlag(flags, &d.port)
 	interval := flags.Duration("observe", 0, "열린 창과 서버의 메모리 측정 간격")
@@ -101,6 +101,10 @@ func run(args []string) error {
 	if flags.NArg() != 0 || d.cycles < 0 || *interval < 0 || d.cycles > 0 && *interval > 0 {
 		return errors.New("theora-app [--port N] [--measure N | --observe 1m]")
 	}
+	return d.start(*quit, *interval)
+}
+
+func (d *desktop) start(quit bool, interval time.Duration) error {
 	measuring = d.cycles > 0
 	if measuring {
 		d.ready = make(chan struct{}, 1)
@@ -113,19 +117,20 @@ func run(args []string) error {
 		return err
 	}
 	d.home, d.profile = home, profile
-	digest := sha256.Sum256([]byte(strings.ToLower(home)))
-	d.id = fmt.Sprintf("Theora.Desktop.%x", digest[:8])
+	d.id = config.DesktopID(home)
 	secrets, err := config.SecretsDir(profile)
 	if err != nil {
 		return err
 	}
-	if err = fileio.EnsurePrivateDirectory(secrets); err != nil {
-		return err
+	if !quit {
+		if err = fileio.EnsurePrivateDirectory(secrets); err != nil {
+			return err
+		}
 	}
 	d.app = application.New(application.Options{
 		Name:              d.id,
 		Windows:           application.WindowsOptions{DisableQuitOnLastWindowClosed: true, WebviewUserDataPath: filepath.Join(secrets, "webview2", d.id)},
-		SingleInstance:    &application.SingleInstanceOptions{UniqueID: d.id, OnSecondInstanceLaunch: func(application.SecondInstanceData) { d.post(d.open) }},
+		SingleInstance:    &application.SingleInstanceOptions{UniqueID: d.id, OnSecondInstanceLaunch: d.secondInstance},
 		RawMessageHandler: d.receive,
 		ShouldQuit: func() bool {
 			if d.finished.Load() {
@@ -142,6 +147,9 @@ func run(args []string) error {
 			}
 		},
 	})
+	if quit {
+		return theora.StopInstalledHome(home, func(s string) { log.Print(s) })
+	}
 	menu := d.app.Menu.New()
 	menu.Add("열기").OnClick(func(*application.Context) { d.post(d.open) })
 	menu.Add("브라우저로 열기").OnClick(func(*application.Context) { d.post(d.browser) })
@@ -153,8 +161,8 @@ func run(args []string) error {
 
 	d.app.Event.OnApplicationEvent(events.Windows.ApplicationStarted, func(*application.ApplicationEvent) {
 		d.connect()
-		if *interval > 0 {
-			go d.observe(*interval)
+		if interval > 0 {
+			go d.observe(interval)
 		}
 		for {
 			select {
@@ -170,6 +178,14 @@ func run(args []string) error {
 	err = d.app.Run()
 	finish()
 	return errors.Join(err, d.failed)
+}
+
+func (d *desktop) secondInstance(data application.SecondInstanceData) {
+	if len(data.Args) == 2 && data.Args[1] == "--quit" {
+		d.post(d.quit)
+		return
+	}
+	d.post(d.open)
 }
 
 func (d *desktop) post(f func()) {

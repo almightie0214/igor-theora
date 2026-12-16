@@ -31,6 +31,11 @@ func InstalledHome() (string, error) {
 	return "", errors.New("set THEORA_HOME or place the executable in <home>\\bin\\")
 }
 
+// The worker must never inherit read access to these stores from Programs.
+func PrivateDirs(home string) []string {
+	return []string{filepath.Join(home, "config"), filepath.Join(home, "data"), filepath.Join(home, "projects"), filepath.Join(home, "archive")}
+}
+
 // Profile is the user profile folder. Only a program's entry point calls it, once;
 // everything below takes the folder it found.
 func Profile() (string, error) {

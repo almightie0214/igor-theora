@@ -369,7 +369,7 @@ func (d *desktop) repair(profile bool) {
 	d.busy = true
 	d.render()
 	go func() {
-		err := sandbox.RepairRegistration(d.app.Context(), profile)
+		err := sandbox.RepairRegistration(d.app.Context(), d.home, profile)
 		d.post(func() {
 			d.busy = false
 			d.checkRegistration()

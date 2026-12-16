@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -15,12 +16,17 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"golang.org/x/sys/windows"
 )
 
 func srtRuntimeDir() (string, error) {
-	shim, err := exec.LookPath("theora-srt.cmd")
+	shim := config.Tools.SRT
+	var err error
+	if shim == "" {
+		shim, err = exec.LookPath("theora-srt.cmd")
+	}
 	if err != nil {
 		return "", err
 	}
@@ -77,6 +83,13 @@ func roots(dirs []string) ([]string, error) {
 	return bases, nil
 }
 
+func nodePath() string {
+	if config.Tools.Node != "" {
+		return config.Tools.Node
+	}
+	return "node"
+}
+
 func SRTWindowsHelper() (string, error) {
 	pkg, err := srtRuntimeDir()
 	if err != nil {
@@ -89,35 +102,54 @@ func SRTWindowsHelper() (string, error) {
 	return filepath.Join(pkg, "vendor", "srt-win", arch, "srt-win.exe"), nil
 }
 
-// CheckRegistration only reads status. In particular, an unelevated user
-// may not be able to inspect all of the network filters.
+type Registration struct {
+	User struct {
+		Credentials bool   `json:"cred_present"`
+		Installed   int    `json:"marker_version"`
+		Required    int    `json:"setup_version"`
+		SID         string `json:"marker_user_sid"`
+		User        struct {
+			SID   string
+			Group bool `json:"group_exists"`
+		}
+		Profile struct{ State string } `json:"profile_grant"`
+	}
+	WFP struct {
+		Loopback bool `json:"allow_loopback"`
+	}
+}
+
+// An unelevated user may not be able to inspect all of the network filters.
+func ReadRegistration(ctx context.Context, exe string) (Registration, error) {
+	var status Registration
+	data, stderr, err := runSRTWin(ctx, DefaultStall, exe, "status")
+	if err != nil {
+		return status, fmt.Errorf("%s status · %w · %s", exe, err, stderr)
+	}
+	if err := json.Unmarshal(data, &status); err != nil {
+		return status, fmt.Errorf("%s status · %w", exe, err)
+	}
+	return status, nil
+}
+
+func (s Registration) Current() bool {
+	u := s.User
+	return u.Credentials && u.SID != "" && u.SID == u.User.SID && u.User.Group && u.Installed == u.Required && s.WFP.Loopback
+}
+
 func CheckRegistration(ctx context.Context) error {
 	exe, err := SRTWindowsHelper()
 	if err != nil {
 		return err
 	}
-	data, stderr, err := runSRTWin(ctx, DefaultStall, exe, "status")
+	status, err := ReadRegistration(ctx, exe)
 	if err != nil {
-		return fmt.Errorf("%s status · %w · %s", exe, err, stderr)
-	}
-	var status struct {
-		User struct {
-			Credentials bool                   `json:"cred_present"`
-			Installed   int                    `json:"marker_version"`
-			Required    int                    `json:"setup_version"`
-			Profile     struct{ State string } `json:"profile_grant"`
-		}
-		WFP struct {
-			Loopback bool `json:"allow_loopback"`
-		}
-	}
-	if err := json.Unmarshal(data, &status); err != nil {
-		return fmt.Errorf("%s status · %w", exe, err)
+		return err
 	}
 	switch {
 	case !status.User.Credentials:
 		return errors.New("샌드박스 계정이 등록되지 않았습니다. 셸과 Task를 쓰려면 다시 등록하세요.")
-	case status.User.Installed != status.User.Required || !status.WFP.Loopback:
+	case !status.Current():
 		return errors.New("현재 srt와 Windows 등록 설정이 다릅니다. 셸과 Task를 쓰려면 다시 등록하세요.")
 	case status.User.Profile.State != "present":
 		return errors.New("프로필 읽기 허용을 확인하지 못했습니다. 프로필에 설치한 명령은 실행되지 않을 수 있습니다.")
@@ -125,21 +157,32 @@ func CheckRegistration(ctx context.Context) error {
 	return nil
 }
 
+func ProfileGrantArgs(home string) []string {
+	args := []string{"profile", "grant", "--json"}
+	// Programs is on srt's grant list. Never grant the console token or stores.
+	if underRoot(normalizedRoot(home), normalizedRoot(filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs"))) {
+		for _, path := range config.PrivateDirs(home) {
+			args = append(args, "--exclude", path)
+		}
+	}
+	return args
+}
+
 // RepairRegistration keeps the profile choice separate from elevation.
-func RepairRegistration(ctx context.Context, profile bool) error {
+func RepairRegistration(ctx context.Context, home string, profile bool) error {
 	exe, err := SRTWindowsHelper()
 	if err != nil {
 		return err
 	}
 	var cmd *exec.Cmd
 	if profile {
-		cmd = exec.CommandContext(ctx, exe, "profile", "grant", "--json")
+		cmd = exec.CommandContext(ctx, exe, ProfileGrantArgs(home)...)
 	} else {
 		pkg, err := srtRuntimeDir()
 		if err != nil {
 			return err
 		}
-		cmd = exec.CommandContext(ctx, "node", filepath.Join(pkg, "dist", "cli.js"), "windows-install", "--allow-loopback", "--force", "--skip-profile-grant")
+		cmd = exec.CommandContext(ctx, nodePath(), filepath.Join(pkg, "dist", "cli.js"), "windows-install", "--allow-loopback", "--force", "--skip-profile-grant")
 	}
 	cmd.Dir = filepath.Dir(exe)
 	cmd.SysProcAttr = &windows.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
