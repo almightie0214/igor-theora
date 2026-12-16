@@ -186,15 +186,21 @@ func restartDuringArchive(t *testing.T, j *consoleJob, model, repo, chat, task, 
 	// Publication removes the run just before deleting refs under the exclusive
 	// snapshot lock. Either Task can reach this point if the other was skipped.
 	c.waitCleanup()
-	waitDirectory(t, filepath.Dir(firstRun), "either completed Task to reach Git cleanup", func() int {
+	runs, err := os.Open(filepath.Dir(firstRun))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runs.Close()
+	waitDirectory(t, runs.Name(), "either completed Task to reach Git cleanup", func() int {
 		// The run directories themselves count until one actually disappears.
 		left := 2
 		for _, run := range []string{firstRun, secondRun} {
-			entries, err := os.ReadDir(run)
-			if os.IsNotExist(err) {
-				return 0
-			}
+			// Unlike os.ReadDir on Windows, this shares deletion with the console.
+			entries, err := fileio.ReadLocalDir(runs, filepath.Base(run))
 			if err != nil {
+				if _, statErr := os.Stat(run); os.IsNotExist(statErr) {
+					return 0
+				}
 				t.Fatal(err)
 			}
 			left += len(entries)
