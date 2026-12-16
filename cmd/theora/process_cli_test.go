@@ -108,6 +108,13 @@ func TestProcessBrokenSettings(t *testing.T) {
 	if !strings.Contains(final.Failure, want) {
 		t.Fatalf("missing final cleanup error: %q", final.Failure)
 	}
+	testdir.Write(t, path, "{}")
+	restarted := startConsole(t, home, profile, testdir.ModelServer(t, testdir.Turns()))
+	restarted.waitCleanup()
+	restarted.quit()
+	if strings.Contains(strings.Join(restarted.recentLines, "\n"), want) {
+		t.Fatal("the next startup repeated the failure returned by shutdown")
+	}
 }
 
 // Behavior 92: starting a console prints a reachable address and a second start reports the existing address.

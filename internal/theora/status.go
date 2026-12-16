@@ -53,6 +53,9 @@ func status(ctx context.Context, args []string, db *store.Store, out io.Writer) 
 
 // stateText names why an ended Task ended. The store keeps "stopped" and the reason apart.
 func stateText(state, reason string) string {
+	if state == "stopped" && reason == "canceled" {
+		return "멈춤"
+	}
 	if state == "stopped" {
 		return "끝남: " + oneLine(reason)
 	}
@@ -75,17 +78,11 @@ func detailText(d store.TaskDetail) (string, int64) {
 			mark = " [새]"
 			through = v.ID
 		}
-		actor, choice := v.Actor, v.Choice
-		if choice == "canceled" {
-			choice = "멈춤"
-			switch actor {
-			case "person":
-				actor = "사람"
-			case "conversation":
-				actor = "대화 도우미"
-			}
+		if v.Kind == "stop" && v.Choice == "canceled" {
+			fmt.Fprintf(&b, "결정%s  %s  회차 %d  멈춤\n", mark, v.RecordedAt, v.Round)
+			continue
 		}
-		fmt.Fprintf(&b, "결정%s  %s  회차 %d  %s  %s → %s  이유 %s\n", mark, v.RecordedAt, v.Round, oneLine(actor), oneLine(v.Situation), oneLine(choice), oneLine(v.Reason))
+		fmt.Fprintf(&b, "결정%s  %s  회차 %d  %s  %s → %s  이유 %s\n", mark, v.RecordedAt, v.Round, oneLine(v.Actor), oneLine(v.Situation), oneLine(v.Choice), oneLine(v.Reason))
 	}
 	if l := d.Landing; l != nil {
 		done := map[bool]string{true: "끝남", false: "끝나지 않음"}[l.Complete]

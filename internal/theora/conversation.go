@@ -29,10 +29,8 @@ func (a *consoleAPI) openConversations(ctx context.Context) error {
 		return err
 	}
 	opts := conversation.Options{Report: a.output.report, Home: a.home, Profile: a.profile, Store: a.db, Worker: filepath.Join(filepath.Dir(a.executable), workerName), Delta: a.publishDelta, SandboxChanged: a.publishSandbox, JobsChanged: a.publishJobs, TerminalsChanged: a.publishTerminals, CleanupChanged: a.settingsChanged,
-		RunTask: a.startDetached,
-		StopTask: func(id, reason string) error {
-			return a.signalStop(id, store.StopRequest{By: "conversation", Where: "대화 도우미", Why: reason})
-		},
+		RunTask:  a.startDetached,
+		StopTask: a.signalStop,
 		TaskStatus: func(ctx context.Context, id string) (string, error) {
 			var args []string
 			if id != "" {

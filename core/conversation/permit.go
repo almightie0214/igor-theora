@@ -118,7 +118,7 @@ var askTools = map[string]string{
 // order the card lists them.
 var askLabels = []struct{ key, label string }{
 	{"path", "경로"}, {"url", "주소"}, {"query", "검색어"}, {"question", "질문"},
-	{"pattern", "찾을 정규식"}, {"glob", "파일 범위"}, {"reason", "이유"}, {"text", "전할 말"},
+	{"pattern", "찾을 정규식"}, {"glob", "파일 범위"}, {"text", "전할 말"},
 	{"old", "바꿀 부분"}, {"new", "바꿀 내용"}, {"content", "내용"}, {"items", "할 일"},
 	{"name", "캔버스 화면 이름"},
 }

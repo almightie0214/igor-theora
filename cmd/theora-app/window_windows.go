@@ -236,7 +236,7 @@ func (d *desktop) render() {
 	}
 	auto, err := d.startup(nil)
 	helper, problem := sandbox.SRTWindowsHelper()
-	state := map[string]any{"quit": d.settings.QuitOnClose, "startup": auto, "lines": d.lines, "helper": helper, "exe": d.serverExe, "busy": d.busy, "registration": d.registration}
+	state := map[string]any{"connectionError": d.connectionError, "quit": d.settings.QuitOnClose, "startup": auto, "lines": d.lines, "helper": helper, "exe": d.serverExe, "busy": d.busy, "registration": d.registration}
 	if err != nil {
 		state["error"] = err.Error()
 	}

@@ -22,7 +22,7 @@ func reportsStart(args []string) bool {
 	return len(args) == 3 && args[0] == "run" && args[2] == reportStart
 }
 
-type runStart struct {
+type RunStart struct {
 	Status int
 	Reason string
 }
@@ -36,7 +36,7 @@ func runReportingStart(ctx context.Context, id string, opts taskloop.Options, ou
 	send := json.NewEncoder(out)
 	opts.Started = func() {
 		started = true
-		send.Encode(runStart{Status: http.StatusOK})
+		send.Encode(RunStart{Status: http.StatusOK})
 	}
 	err := taskloop.Run(ctx, id, opts)
 	if !started && err != nil {
@@ -44,9 +44,24 @@ func runReportingStart(ctx context.Context, id string, opts taskloop.Options, ou
 		if errors.Is(err, store.ErrTaskMissing) {
 			status = http.StatusNotFound
 		}
-		send.Encode(runStart{status, err.Error()})
+		send.Encode(RunStart{status, err.Error()})
 	}
 	return err
+}
+
+// RunCommand and ReadRunStart define both ends of the child launch protocol.
+// The run outlives the request and may outlive the console itself.
+func RunCommand(executable, home, id string) *exec.Cmd {
+	cmd := exec.Command(executable, "run", id, reportStart)
+	cmd.Env = append(os.Environ(), "THEORA_HOME="+home)
+	detach(cmd)
+	return cmd
+}
+
+func ReadRunStart(pipe io.Reader) (RunStart, error) {
+	var reply RunStart
+	err := json.NewDecoder(pipe).Decode(&reply)
+	return reply, err
 }
 
 func (a *consoleAPI) startDetached(ctx context.Context, id string) error {
@@ -60,9 +75,7 @@ func (a *consoleAPI) startDetached(ctx context.Context, id string) error {
 	if err := a.ctx.Err(); err != nil {
 		return errors.Join(err, leave())
 	}
-	cmd := exec.Command(a.executable, "run", id, reportStart)
-	cmd.Env = append(os.Environ(), "THEORA_HOME="+a.home)
-	detach(cmd)
+	cmd := RunCommand(a.executable, a.home, id)
 	// CLI errors can precede opening the store or even parsing the settings.
 	var diagnostic bytes.Buffer
 	cmd.Stderr = &diagnostic
@@ -75,8 +88,7 @@ func (a *consoleAPI) startDetached(ctx context.Context, id string) error {
 	}
 	result := make(chan error, 1)
 	go func() {
-		var start runStart
-		decodeErr := json.NewDecoder(pipe).Decode(&start)
+		start, decodeErr := ReadRunStart(pipe)
 		if decodeErr == nil && start.Status == http.StatusOK {
 			result <- nil
 			cmd.Wait() // The Task's stop record carries post-start failures.

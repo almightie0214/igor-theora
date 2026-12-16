@@ -28,9 +28,9 @@ func TestSRTProcessConsoleStop(t *testing.T) {
 	id := registerTask(t, home, profile, repo, "Publish the note", "The note is ready")
 	configureModel(t, home, profile)
 	started := make(chan struct{}, 1)
-	const why = "표지를 먼저 확인하려고 멈춰 주세요."
+	const word = "멈춰 주세요."
 	model := testdir.ModelServer(t, testdir.ByModel(map[string]testdir.Answer{
-		"chat": testdir.Turns(testdir.CallReply("task_stop", "id", id, "reason", why), testdir.Text("멈췄습니다.")),
+		"chat": testdir.Turns(testdir.CallReply("task_stop", "id", id), testdir.Text("멈췄습니다.")),
 		"planner": func(r *http.Request, _ codex.Request) (codex.Response, error) {
 			select {
 			case started <- struct{}{}:
@@ -45,11 +45,8 @@ func TestSRTProcessConsoleStop(t *testing.T) {
 	defer cancel()
 	events := c.events(ctx, "")
 	path := "/api/tasks/" + id
-	for _, want := range []store.StopRequest{
-		{By: "person", Where: "콘솔 멈춤 단추", Why: "사람이 멈춤"},
-		{By: "conversation", Where: "대화 도우미", Why: why},
-	} {
-		t.Log(want.Where)
+	for _, via := range []string{"console", "tool"} {
+		t.Log(via)
 		attach := watchRun(t, c)
 		c.call("POST", path+"/run", nil, 200)
 		receive(t, started, events, "running Task's provider request")
@@ -63,14 +60,14 @@ func TestSRTProcessConsoleStop(t *testing.T) {
 		if detail.Summary.Display != "running" {
 			t.Fatalf("live task: %+v", detail.Summary)
 		}
-		if want.By == "person" {
+		if via == "console" {
 			c.call("POST", path+"/stop", nil, 200)
 		} else {
-			s := &chatSession{testConsole: c, events: c.events(ctx, ""), path: c.createConversation(repo, why)}
+			s := &chatSession{testConsole: c, events: c.events(ctx, ""), path: c.createConversation(repo, word)}
 			ask := s.chatAskPath("task_stop")
-			// The card and the conversation list say in words which Task stops and why, not the call's JSON.
+			// The card and the conversation list say in words which Task stops.
 			name := "Task 멈춤 · " + id + " Edition note"
-			if p := s.view(s.path).Pending; p.Name != name || p.Summary != "이유: "+why {
+			if p := s.view(s.path).Pending; p.Name != name || p.Summary != "" {
 				t.Fatalf("stop card: %q, %q", p.Name, p.Summary)
 			}
 			var rows []conversation.ListEntry
@@ -88,24 +85,26 @@ func TestSRTProcessConsoleStop(t *testing.T) {
 			t.Fatalf("stopped task: %+v", detail.Summary)
 		}
 		waitEvent(t, exited, events, "stopped harness to exit")
-		checkStop(t, detail, want)
+		checkStop(t, detail)
 	}
 }
 
-func checkStop(t *testing.T, detail store.ConsoleDetail, want store.StopRequest) {
+func checkStop(t *testing.T, detail store.ConsoleDetail) {
 	t.Helper()
-	var stop struct {
-		Kind, Actor, Situation, Reason, Choice string
-		ProviderDetail                         string `json:"provider_detail"`
+	if len(detail.Decisions) == 0 || detail.Summary.Stop != nil {
+		t.Fatal("missing stop status or unexpected explanation")
 	}
-	if len(detail.Decisions) == 0 {
-		t.Fatal("no stop record")
-	}
+	var stop map[string]any
 	if err := json.Unmarshal(detail.Decisions[len(detail.Decisions)-1], &stop); err != nil {
 		t.Fatal(err)
 	}
-	if stop.Kind != "stop" || stop.Actor != want.By || stop.Situation != want.Where || stop.Reason != want.Why || stop.Choice != "canceled" || stop.ProviderDetail != "" {
-		t.Fatalf("user stop recorded as provider failure: %+v", stop)
+	if stop["kind"] != "stop" || stop["choice"] != "canceled" {
+		t.Fatal(stop)
+	}
+	for _, key := range []string{"actor", "situation", "reason", "provider_detail"} {
+		if _, exists := stop[key]; exists {
+			t.Fatalf("stop recorded %s: %v", key, stop)
+		}
 	}
 }
 

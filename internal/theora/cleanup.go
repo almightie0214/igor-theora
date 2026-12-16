@@ -94,12 +94,10 @@ func (p *cleanupProcess) stop(home string, wait bool) error {
 		if p.exitErr != nil {
 			failure = errors.Join(failure, fmt.Errorf("정리 프로세스 종료 실패: %w", p.exitErr))
 			if !p.clean {
-				path := filepath.Join(home, "data", "cleanup-error.txt")
-				data, readErr := fileio.ReadFile(path)
-				if readErr != nil {
-					failure = errors.Join(failure, readErr)
-				} else {
-					failure = errors.Join(failure, fmt.Errorf("%s: %s", path, data))
+				message, err := takeCleanupFailure(home)
+				failure = errors.Join(failure, err)
+				if message != "" {
+					failure = errors.Join(failure, errors.New(message))
 				}
 			}
 		}
@@ -244,14 +242,24 @@ func recoverConsole(home, profile string, db *store.Store) error {
 	return errors.Join(err, output.closeError())
 }
 
-func (a *consoleAPI) startCleanup(ctx context.Context, output *consoleOutput) {
-	path := filepath.Join(a.home, "data", "cleanup-error.txt")
+// The watcher leaves a report for the first receiver. A live console
+// collecting the shutdown result and the next startup share this read.
+func takeCleanupFailure(home string) (string, error) {
+	path := filepath.Join(home, "data", "cleanup-error.txt")
 	data, err := fileio.ReadFile(path)
-	if err == nil {
-		output.line("error", "이전 콘솔 종료 후 정리 실패: "+string(data))
-		err = os.Remove(path)
-	} else if errors.Is(err, os.ErrNotExist) {
-		err = nil
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return path + ": " + string(data), os.Remove(path)
+}
+
+func (a *consoleAPI) startCleanup(ctx context.Context, output *consoleOutput) {
+	message, err := takeCleanupFailure(a.home)
+	if message != "" {
+		output.line("error", "이전 콘솔 종료 후 정리 실패: "+message)
 	}
 	sweepSession(ctx, a.conversations, err)
 	if failure, _ := a.conversations.CleanupStatus(); failure != nil {

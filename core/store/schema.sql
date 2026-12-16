@@ -37,7 +37,6 @@ CREATE TABLE IF NOT EXISTS tasks (
     run_dir TEXT,
     snapshot_ref TEXT,
     checkout TEXT,
-    stop_request TEXT,
     spec_notice TEXT NOT NULL DEFAULT '',
     workspace TEXT,
     stage_name TEXT,

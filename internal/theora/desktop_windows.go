@@ -76,10 +76,18 @@ func Connect(ctx context.Context, home, profile, addr string) (*DesktopSession, 
 	return nil, err
 }
 
-func (s *DesktopSession) Listen(receive func(DesktopEvent)) error {
+func (s *DesktopSession) Listen(receive func(DesktopEvent), connection func(error)) error {
+	var after uint64
+	deliver := func(e DesktopEvent) {
+		if e.Line != nil {
+			after = e.Sequence
+		}
+		receive(e)
+	}
 	stream := s.stream
+	connection(nil)
 	for {
-		err := readDesktop(stream, receive)
+		err := readDesktop(stream, deliver)
 		if s.ctx.Err() != nil {
 			return s.ctx.Err()
 		}
@@ -96,15 +104,16 @@ func (s *DesktopSession) Listen(receive func(DesktopEvent)) error {
 			if check != nil {
 				err = check
 			}
-			receive(DesktopEvent{Line: &DesktopLine{"error", "콘솔 사건을 다시 연결하는 중 · " + err.Error()}})
+			connection(err)
 			select {
 			case <-s.ctx.Done():
 				return s.ctx.Err()
 			case <-time.After(time.Second):
 			}
-			resp, retry := s.request(s.ctx, "GET", "events")
+			resp, retry := s.request(s.ctx, "GET", fmt.Sprintf("events?after=%d", after))
 			if retry == nil {
 				stream = resp.Body
+				connection(nil)
 				break
 			}
 			err = retry

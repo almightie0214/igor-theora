@@ -40,7 +40,7 @@ type Options struct {
 	CleanupChanged   func()
 	TaskStatus       func(context.Context, string) (string, error)
 	RunTask          func(context.Context, string) error
-	StopTask         func(id, reason string) error
+	StopTask         func(id string) error
 }
 
 type Engine struct {

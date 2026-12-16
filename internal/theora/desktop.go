@@ -7,12 +7,14 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strconv"
 	"sync"
 
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
 type DesktopEvent struct {
+	Sequence   uint64 `json:",omitempty"`
 	Line       *DesktopLine
 	Executable string
 	store.PushNotice
@@ -24,6 +26,7 @@ type DesktopLine struct {
 }
 
 type consoleOutput struct {
+	sequence   uint64
 	closing    bool
 	failure    error
 	progress   chan string
@@ -63,6 +66,8 @@ func (o *consoleOutput) publish(e DesktopEvent) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if e.Line != nil {
+		o.sequence++
+		e.Sequence = o.sequence
 		if o.closing {
 			if e.Line.Level == "error" {
 				o.failure = errors.Join(o.failure, errors.New(e.Line.Text))
@@ -88,13 +93,24 @@ func (o *consoleOutput) publish(e DesktopEvent) {
 }
 
 func (o *consoleOutput) stream(w http.ResponseWriter, r *http.Request) {
+	var after uint64
+	if raw := r.URL.Query().Get("after"); raw != "" {
+		cursor, err := strconv.ParseUint(raw, 10, 64)
+		if err != nil {
+			http.Error(w, "안내 순번이 올바르지 않습니다", http.StatusBadRequest)
+			return
+		}
+		after = cursor
+	}
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.Header().Set("Cache-Control", "no-store")
 	ch := make(chan DesktopEvent, 64)
 	ch <- DesktopEvent{Executable: o.executable}
 	o.mu.Lock()
 	for _, line := range o.lines {
-		ch <- line
+		if line.Sequence > after {
+			ch <- line
+		}
 	}
 	o.clients[ch] = true
 	o.mu.Unlock()

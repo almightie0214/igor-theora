@@ -119,7 +119,7 @@ func Run(ctx context.Context, id string, opts Options) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, release()) }()
-	ctx, closeStop, err := stopContext(ctx, opts.Home, id, opts.Store)
+	ctx, closeStop, err := stopContext(ctx, opts.Home, id)
 	if err != nil {
 		return err
 	}
@@ -139,9 +139,8 @@ func Run(ctx context.Context, id string, opts Options) (err error) {
 	r, err := prepareRun(ctx, id, opts, previous)
 	if err != nil {
 		reason := stopReason(ctx, err)
-		cause := context.Cause(ctx)
 		closeStop()
-		return errors.Join(err, opts.Store.StopTask(id, reason, err.Error(), "", cause))
+		return errors.Join(err, opts.Store.StopTask(id, reason, err.Error(), ""))
 	}
 	if opts.Started != nil {
 		opts.Started()
@@ -152,20 +151,11 @@ func Run(ctx context.Context, id string, opts Options) (err error) {
 		if result.Reason == "" {
 			result.Reason = stopReason(ctx, err)
 		}
-		if result.Detail == "" && err != nil {
-			result.Detail = err.Error()
-		}
-		cause := context.Cause(ctx)
-		detail, raw := result.Detail, ""
-		if failure, ok := errors.AsType[*codex.ResponseFailure](err); ok && result.Reason != "canceled" {
-			detail, raw = failure.Meaning, failure.Raw
-		}
+		detail, raw := result.stopDetails(err)
 		closeStop()
-		if stopErr := opts.Store.StopTask(task.ID, result.Reason, detail, raw, cause); stopErr != nil {
+		if stopErr := opts.Store.StopTask(task.ID, result.Reason, detail, raw); stopErr != nil {
 			result.Reason = "error"
 			err = errors.Join(err, stopErr)
-		}
-		if err != nil {
 			result.Detail = err.Error()
 		}
 		if result.Dir != "" {
@@ -185,10 +175,34 @@ func Run(ctx context.Context, id string, opts Options) (err error) {
 			}
 			err = errors.Join(err, jsonFile(filepath.Join(result.Dir, "result.json"), result))
 		}
-		fmt.Fprintf(opts.Progress, "%s (%s)\n", result.Reason, result.Dir)
+		if result.Reason == "canceled" {
+			fmt.Fprintln(opts.Progress, "멈춤")
+		} else {
+			fmt.Fprintf(opts.Progress, "%s (%s)\n", result.Reason, result.Dir)
+		}
 	}()
 	result, err = r.execute(ctx)
 	return err
+}
+
+// A requested stop has no diagnostic. For other outcomes the result
+// file keeps the full error and the decision can carry a provider summary.
+func (result *Result) stopDetails(err error) (string, string) {
+	if result.Reason == "canceled" {
+		result.Detail = ""
+		return "", ""
+	}
+	detail := result.Detail
+	if err != nil {
+		result.Detail = err.Error()
+		if detail == "" {
+			detail = result.Detail
+		}
+	}
+	if failure, ok := errors.AsType[*codex.ResponseFailure](err); ok {
+		return failure.Meaning, failure.Raw
+	}
+	return detail, ""
 }
 
 func prepareRun(ctx context.Context, id string, opts Options, previous *store.TaskRun) (*run, error) {

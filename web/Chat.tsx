@@ -97,7 +97,7 @@ function Calls({calls}: {calls: DisplayCall[]}) {
 }
 function taskStatus(t: Task) {
   if (t.archived) return '보관됨'
-  if (isStopped(t)) return ['멈춤',t.stop_reason || endReason(t.end_reason),'회차 '+t.round].filter(Boolean).join(' · ')
+  if (isStopped(t)) return [endReason(t.end_reason) || t.display_status, t.stop_reason, '회차 '+t.round].filter(Boolean).join(' · ')
   if (t.end_reason === 'passed') return '착륙 · 회차 '+t.round
   if (!isRunning(t)) return '대기'
   return ['진행 중','회차 '+t.round, stageNames[t.intervention_stage || ''] || t.intervention_stage].filter(Boolean).join(' · ')

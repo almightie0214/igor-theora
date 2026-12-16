@@ -69,5 +69,5 @@ func TestSRTInterruptRunningCommand(t *testing.T) {
 	if detail.Summary.Reason != "canceled" || detail.Summary.Display != "stopped" {
 		t.Fatalf("%+v: %s", detail.Summary, &diagnostic)
 	}
-	checkStop(t, detail, store.StopRequest{By: "person", Where: "theora run 터미널 Ctrl-C", Why: "사람이 멈춤"})
+	checkStop(t, detail)
 }

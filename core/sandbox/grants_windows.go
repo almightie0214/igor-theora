@@ -15,17 +15,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"golang.org/x/sys/windows"
 )
 
 func srtRuntimeDir() (string, error) {
-	shim := config.Tools.SRT
-	var err error
-	if shim == "" {
-		shim, err = exec.LookPath("theora-srt.cmd")
-	}
+	shim, err := exec.LookPath("theora-srt.cmd")
 	if err != nil {
 		return "", err
 	}
@@ -80,13 +75,6 @@ func roots(dirs []string) ([]string, error) {
 		bases = append(bases, normalizedRoot(dir))
 	}
 	return bases, nil
-}
-
-func nodePath() string {
-	if config.Tools.Node != "" {
-		return config.Tools.Node
-	}
-	return "node"
 }
 
 func SRTWindowsHelper() (string, error) {
@@ -151,7 +139,7 @@ func RepairRegistration(ctx context.Context, profile bool) error {
 		if err != nil {
 			return err
 		}
-		cmd = exec.CommandContext(ctx, nodePath(), filepath.Join(pkg, "dist", "cli.js"), "windows-install", "--allow-loopback", "--force", "--skip-profile-grant")
+		cmd = exec.CommandContext(ctx, "node", filepath.Join(pkg, "dist", "cli.js"), "windows-install", "--allow-loopback", "--force", "--skip-profile-grant")
 	}
 	cmd.Dir = filepath.Dir(exe)
 	cmd.SysProcAttr = &windows.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}

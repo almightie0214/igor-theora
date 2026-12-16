@@ -57,6 +57,7 @@ func dialog(text string, style uint32) int32 {
 }
 
 type desktop struct {
+	connectionError                    string
 	app                                *application.App
 	tray                               *application.SystemTray
 	id, home, profile, addr, serverExe string
@@ -87,7 +88,7 @@ var measuring bool
 func run(args []string) error {
 	flags := flag.NewFlagSet("theora-app", flag.ContinueOnError)
 	d := &desktop{actions: make(chan func(), 64), redraw: make(chan struct{}, 1), children: map[application.Window]bool{}}
-	flags.StringVar(&d.addr, "addr", "127.0.0.1:7317", "콘솔 주소")
+	flags.StringVar(&d.addr, "addr", "127.0.0.1:7317", "측정·시험 전용 콘솔 주소")
 	interval := flags.Duration("observe", 0, "열린 창과 서버의 메모리 측정 간격")
 	flags.IntVar(&d.cycles, "measure", 0, "창 열기와 닫기 반복 횟수")
 	if len(args) == 1 && strings.EqualFold(args[0], "-Embedding") {

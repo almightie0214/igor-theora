@@ -43,7 +43,7 @@ func (s *Store) summaries(db queryer, clause string, args ...any) ([]TaskSummary
  (SELECT started_at FROM rounds WHERE task_id=t.id ORDER BY number LIMIT 1),
  (SELECT recorded_at FROM events WHERE task_id=t.id AND kind='task_status' AND summary=t.end_reason ORDER BY id DESC LIMIT 1),
  (SELECT recorded_at FROM events WHERE task_id=t.id ORDER BY sequence DESC LIMIT 1),
- (SELECT reason FROM decisions WHERE task_id=t.id AND kind='stop' AND t.status='stopped' ORDER BY rowid DESC LIMIT 1)
+ (SELECT reason FROM decisions WHERE task_id=t.id AND kind='stop' AND t.status='stopped' AND t.end_reason!='canceled' ORDER BY rowid DESC LIMIT 1)
 ,t.created_at,t.opened_at,t.archived FROM task_list t `+clause, func(r *sql.Rows, t *TaskSummary) error {
 		return r.Scan(&t.ID, &t.Origin, &t.Status, &t.Reason, &t.Repo, &t.Base, &t.Dir, &t.Round, &t.Usage, &t.Unseen, &t.Title, &t.Stage, &t.Registered, &t.Started, &t.Ended, &t.LastEvent, &t.Stop, &t.CreatedAt, &t.OpenedAt, &t.Archived)
 	}, args...)

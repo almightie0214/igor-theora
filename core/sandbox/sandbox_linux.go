@@ -30,8 +30,6 @@ func startPlatform(ctx context.Context, executable, dir string, policy Policy, e
 	return start(ctx, executable, dir, policy, env, index, secrets, map[string]any{"linux": map[string][]string{"allowEnv": {"LD_LIBRARY_PATH"}}})
 }
 
-func nodePath() string { return "node" }
-
 func srtRuntimeDir() (string, error) {
 	shim, err := exec.LookPath("theora-srt")
 	if err != nil {

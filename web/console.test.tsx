@@ -1745,29 +1745,32 @@ it('시작 정리에서 실패한 폴더마다 승인 단추를 보이고 처리
   await vi.waitFor(() => expect(document.querySelector('.cleanup-grant')).toBeNull())
 })
 
-it('앱 안내 띠에는 오류만 보이고 설정에서는 진행과 성공도 볼 수 있다', async () => {
-  await open(conversation({items:[]}))
-  const lines: {level:'progress'|'success'|'error'; text:string}[] = []
-  const show = (level:'progress'|'success'|'error', text:string) => {
-    lines.push({level,text})
-    window.theoraDesktop = {quit:false, startup:false, busy:false, helper:'', exe:'', registration:'', lines:[...lines]}
+it('정리 기록은 설정에만 남고 현재 정리 문제와 사건 연결 상태만 본문에 보인다', async () => {
+  const cause = '권한을 회수하지 못했습니다.'
+  const reconnect = '콘솔 사건을 다시 연결하는 중'
+  const lines = [{level:'error' as const,text:'지난 세션 정리 실패: '+cause}]
+  const show = (connectionError: string) => {
+    window.theoraDesktop = {quit:false, startup:false, busy:false, helper:'', exe:'', registration:'', lines, connectionError}
     window.dispatchEvent(new Event('theora-desktop'))
   }
   try {
-    show('progress', '지난 세션의 샌드박스 정리 중')
-    show('success', '지난 세션의 샌드박스 정리 끝')
-    await openSection('일반')
-    const summary = await element('summary','콘솔 안내와 오류')
-    summary.click()
-    await element('details','지난 세션의 샌드박스 정리 중')
-    await element('details','지난 세션의 샌드박스 정리 끝')
-    expect(document.querySelector('main .banner')).toBeNull()
+    show('')
+    reply('/api/health', {cleanup_error:cause})
+    await open(conversation({items:[]}))
+    await visible('main [role="alert"]',cause)
+    expect(document.querySelectorAll('main [role="alert"]')).toHaveLength(1)
+    reply('/api/health', {ok:true})
+    sendEvent('settings',{})
+    await vi.waitFor(() => expect(document.querySelector('main [role="alert"]')).toBeNull())
+    show(reconnect)
+    await visible('main [role="alert"]',reconnect)
     setWidth(400)
-    show('error', '회수하지 못했습니다.')
-    await element('.banner.err[role="alert"]', '회수하지 못했습니다.')
-    show('success', '샌드박스 설정을 적용했습니다.')
-    await element('details','샌드박스 설정을 적용했습니다.')
-    expect(document.querySelector('main .banner')?.textContent).toContain('회수하지 못했습니다.')
+    show('')
+    await vi.waitFor(() => expect(document.querySelector('main [role="alert"]')).toBeNull())
+    setWidth(1440)
+    await openSection('일반')
+    ;(await element('summary','콘솔 안내와 오류')).click()
+    await element('details',cause)
   } finally {
     delete window.theoraDesktop
     window.dispatchEvent(new Event('theora-desktop'))

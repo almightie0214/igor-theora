@@ -50,10 +50,10 @@ export interface Decision {
   task: string
   round: number | null
   kind: 'decision' | 'intervention' | 'landing' | 'stop'
-  actor: string
-  situation: string
+  actor?: string
+  situation?: string
   choice: string
-  reason: string
+  reason?: string
   recorded_at: string
   read: boolean
 }
@@ -114,7 +114,7 @@ export async function request<T>(path: string, body?: unknown, signal?: AbortSig
   return response.json()
 }
 
-const endReasons: Record<string, string> = {canceled: '요청으로 멈춤', error: '오류로 멈춤', passed: '착륙', no_progress: '진전이 없어 멈춤', all_blocked: '사용할 계정이 없어 멈춤', landing_failed: '착륙 실패'}
+const endReasons: Record<string, string> = {canceled: '멈춤', error: '오류로 멈춤', passed: '착륙', no_progress: '진전이 없어 멈춤', all_blocked: '사용할 계정이 없어 멈춤', landing_failed: '착륙 실패'}
 export const errorText = (e: unknown) => e instanceof Error ? e.message : String(e)
 export const endReason = (code: string) => endReasons[code] || code
 export const isRunning = (task: Task) => ['running', 'landing'].includes(task.display_status)

@@ -24,9 +24,10 @@ func (s *Store) Projects() ([]Project, error) {
 	})
 }
 
-const decisionJSON = `json_object('id',d.rowid,'kind',d.kind,'task',d.task_id,'round',d.round,'actor',d.actor,'situation',d.situation,
- 'choice',d.choice,'reason',d.reason,'provider_detail',iif(d.actor='provider' AND d.kind='stop',d.situation,NULL),
- 'recorded_at',d.recorded_at,'read',json(iif(d.notified,'true','false')))`
+const decisionJSON = `json_patch(json_object('id',d.rowid,'kind',d.kind,'task',d.task_id,'round',d.round,
+ 'choice',d.choice,'recorded_at',d.recorded_at,'read',json(iif(d.notified,'true','false'))),
+ iif(d.kind='stop' AND d.choice='canceled','{}',json_object('actor',d.actor,'situation',d.situation,'reason',d.reason,
+ 'provider_detail',iif(d.actor='provider' AND d.kind='stop',d.situation,NULL))))`
 
 const taskDecisions = "SELECT " + decisionJSON + " FROM decisions d WHERE task_id=? ORDER BY rowid"
 const inboxKind = "kind IN ('intervention','landing','stop')"

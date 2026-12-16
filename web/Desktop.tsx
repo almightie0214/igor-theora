@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 
 interface Desktop {
+  connectionError: string
   quit: boolean
   startup: boolean
   lines: {level:'success'|'progress'|'error'; text:string}[] | null
@@ -33,11 +34,8 @@ function send(message: string) {
 }
 
 export function DesktopStatus() {
-  const line = useDesktop()?.lines?.findLast(item => item.level === 'error')
-  const [hidden, dismiss] = useState('')
-  if (!line || line.text === hidden) return null
-  return <div className="banner err" role="alert"><span>{line.text}</span>
-    <button className="s-text" onClick={() => dismiss(line.text)}>닫기</button></div>
+  const error = useDesktop()?.connectionError
+  return error ? <div className="banner err" role="alert"><span>{error}</span></div> : null
 }
 
 function PhoneLogin() {

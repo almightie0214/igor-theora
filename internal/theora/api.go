@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
-	"github.com/almightie0214/igor-theora/core/store"
 )
 
 type apiError struct {
@@ -114,7 +113,7 @@ func (a *consoleAPI) routes() http.Handler {
 			return map[string]bool{"ok": true}, a.startDetached(r.Context(), r.PathValue("id"))
 		},
 		"POST /api/tasks/{id}/stop": func(r *http.Request) (any, error) {
-			return map[string]bool{"ok": true}, a.signalStop(r.PathValue("id"), store.StopRequest{By: "person", Where: "콘솔 멈춤 단추", Why: "사람이 멈춤"})
+			return map[string]bool{"ok": true}, a.signalStop(r.PathValue("id"))
 		},
 		"GET /api/settings/roles":        a.roleSettings,
 		"PUT /api/settings/roles":        a.saveRoles,

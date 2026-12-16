@@ -68,9 +68,6 @@ func Locate(args []string) (home, profile string, err error) {
 		return "", profile, err
 	}
 	home, err = config.HomeDir()
-	if err == nil {
-		err = config.ConfigureTools(home)
-	}
 	return home, profile, err
 }
 
@@ -127,28 +124,10 @@ func databaseCommand(ctx context.Context, args []string, home, profile string, c
 }
 
 func commandContext(ctx context.Context, command string) (context.Context, func()) {
-	ctx, cancel := context.WithCancelCause(ctx)
-	interrupt := make(chan os.Signal, 1)
 	if command == "console" {
-		signal.Notify(interrupt, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	} else {
-		signal.Notify(interrupt, os.Interrupt)
+		return signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	}
-	go func() {
-		select {
-		case <-interrupt:
-			if command == "run" {
-				cancel(store.StopRequest{By: "person", Where: "theora run 터미널 Ctrl-C", Why: "사람이 멈춤"})
-			} else {
-				cancel(context.Canceled)
-			}
-		case <-ctx.Done():
-		}
-	}()
-	return ctx, func() {
-		signal.Stop(interrupt)
-		cancel(nil)
-	}
+	return signal.NotifyContext(ctx, os.Interrupt)
 }
 
 func linkCommand(args []string) bool {

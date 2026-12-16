@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -48,19 +49,20 @@ func TestSRTDesktopShutdown(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	home, profile := configuredHome(t)
-	first := registerTask(t, home, profile, projectRepo(t), "First", "First complete")
+	repo := projectRepo(t)
+	first := registerTask(t, home, profile, repo, "First", "First complete")
 	second := registerTask(t, home, profile, projectRepo(t), "Second", "Second complete")
 	started := make(chan struct{}, 2)
-	model := testdir.ModelServer(t, func(r *http.Request, _ codex.Request) (codex.Response, error) {
-		select {
-		case started <- struct{}{}:
-		case <-r.Context().Done():
-		}
-		<-r.Context().Done()
-		return codex.Response{}, r.Context().Err()
-	})
+	model, pushed := shutdownModel(t, first, started)
 	c := startConsole(t, home, profile, model)
 	c.waitCleanup()
+	c.call("POST", "/api/push/subscribe", map[string]string{"endpoint": "https://push.example.test/phone"}, 200)
+	var chat struct{ ID string }
+	if err := json.Unmarshal(c.call("POST", "/api/conversations", map[string]string{"repo": repo, "task": first, "text": "Follow"}, 200), &chat); err != nil {
+		t.Fatal(err)
+	}
+	chatPath := "/api/conversations/" + chat.ID
+	c.waitReply(c.events(t.Context(), ""), chatPath, "Ready.")
 	c.call("POST", "/api/desktop/shutdown", nil, 403)
 	c.call("GET", "/api/desktop/events", nil, 403)
 	events := c.events(t.Context(), "")
@@ -86,16 +88,57 @@ func TestSRTDesktopShutdown(t *testing.T) {
 	waitEvent(t, exited, events, "terminal run to exit")
 	c.terminate = nil
 	c.stop()
+	select {
+	case <-pushed:
+	default:
+		t.Fatal("no phone notification on stop")
+	}
 	restarted := startConsole(t, home, profile, model)
 	restarted.waitCleanup()
+	restarted.waitReply(restarted.events(t.Context(), ""), chatPath, "Stopped.")
 	for _, id := range []string{first, second} {
 		var detail store.ConsoleDetail
 		restarted.get("/api/tasks/"+id, &detail)
 		if detail.Summary.Display != "stopped" || detail.Summary.Reason != "canceled" {
 			t.Fatalf("%s: %+v", id, detail.Summary)
 		}
-		checkStop(t, detail, store.StopRequest{By: "person", Where: "앱 끝내기", Why: "사람이 멈춤"})
+		checkStop(t, detail)
 	}
+}
+
+func shutdownModel(t *testing.T, first string, started chan<- struct{}) (string, <-chan struct{}) {
+	t.Helper()
+	pushed := make(chan struct{}, 2)
+	model := testdir.ModelHandler(t, testdir.ByModel(map[string]testdir.Answer{
+		"chat": func(_ *http.Request, q codex.Request) (codex.Response, error) {
+			for _, item := range q.Items {
+				if item.Role == "user" && strings.Contains(item.Text, first+" 멈춤") {
+					if item.Text != first+" 멈춤" {
+						t.Errorf("unexpected stop information: %q", item.Text)
+					}
+					return testdir.Text("Stopped."), nil
+				}
+			}
+			return testdir.Text("Ready."), nil
+		},
+		"planner": func(r *http.Request, _ codex.Request) (codex.Response, error) {
+			select {
+			case started <- struct{}{}:
+			case <-r.Context().Done():
+			}
+			<-r.Context().Done()
+			return codex.Response{}, r.Context().Err()
+		},
+	}))
+	endpoint := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/phone" {
+			pushed <- struct{}{}
+			w.WriteHeader(http.StatusCreated)
+			return
+		}
+		model(w, r)
+	})
+	return endpoint, pushed
 }
 
 func TestDesktopQuestion(t *testing.T) {
@@ -103,15 +146,42 @@ func TestDesktopQuestion(t *testing.T) {
 	home, profile := configuredHome(t)
 	model := testdir.ModelServer(t, testdir.Turns(testdir.CallReply("ask_human", "questions", cardQuestions())))
 	c := startConsole(t, home, profile, model)
-	resp := c.desktopRequest("GET", "events")
+	c.waitCleanup()
+	first := c.desktopRequest("GET", "events")
+	decoder := json.NewDecoder(first.Body)
+	var after uint64
+	for {
+		var e struct {
+			Line     *struct{ Level string }
+			Sequence uint64
+		}
+		if err := decoder.Decode(&e); err != nil {
+			t.Fatal(err)
+		}
+		if e.Line != nil {
+			after = e.Sequence
+			if e.Line.Level == "success" {
+				break
+			}
+		}
+	}
+	first.Body.Close()
+	resp := c.desktopRequest("GET", "events?after="+strconv.FormatUint(after, 10))
 	path := c.createConversation(projectRepo(t), "Ask first")
 	input := json.NewDecoder(resp.Body)
 	messages := make(chan string, 1)
 	go func() {
 		defer close(messages)
 		for {
-			var event struct{ Kind, Conversation string }
+			var event struct {
+				Kind, Conversation string
+				Line               *struct{ Text string }
+			}
 			if input.Decode(&event) != nil {
+				return
+			}
+			if event.Line != nil {
+				messages <- "replayed " + event.Line.Text
 				return
 			}
 			if event.Kind != "" {

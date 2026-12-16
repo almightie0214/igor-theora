@@ -186,7 +186,7 @@ func signalRuns(db *store.Store, ids []string, sent map[string]bool) ([]string, 
 			continue
 		}
 		if !sent[id] {
-			sent[id], err = db.RequestStop(id, store.StopRequest{By: "person", Where: "앱 끝내기", Why: "사람이 멈춤"})
+			sent[id], err = db.RequestStop(id)
 			if err != nil {
 				return nil, err
 			}

@@ -1,7 +1,6 @@
 package store
 
 import (
-	"cmp"
 	"database/sql"
 	"database/sql/driver"
 	"encoding/json"
@@ -41,50 +40,18 @@ func (s *Store) RegisterRun(id, dir, ref, workspace string) error {
 	return s.updateStatus(id, "", "running", "UPDATE tasks SET run_dir=?,snapshot_ref=?,workspace=?,status='running',end_reason=NULL WHERE id=? AND run_dir IS NULL", dir, ref, workspace, id)
 }
 
-type StopRequest struct {
-	By    string `json:"by"`
-	Where string `json:"where"`
-	Why   string `json:"why"`
-	At    string `json:"at"`
-}
-
-func (r StopRequest) Error() string { return r.Where + " — " + r.Why }
-
-func (s *Store) RequestStop(id string, req StopRequest) (bool, error) {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return false, err
-	}
-	defer tx.Rollback()
+// The live run owns the signal. There is no durable request to carry
+// over to a later run of the same Task.
+func (s *Store) RequestStop(id string) (bool, error) {
 	event, err := fileio.OpenEventSender(s.home, "stop", id)
 	if err != nil || event == nil {
 		return false, err
 	}
-	defer event.Close()
-	req.At = stamp()
-	if err := changedOne(tx.Exec("UPDATE tasks SET stop_request=coalesce(stop_request,?) WHERE id=?", jsonText{req}, id)); err != nil {
-		return false, err
-	}
-	if err := s.commit(tx); err != nil {
-		return false, err
-	}
-	err = event.Signal()
+	err = errors.Join(event.Signal(), event.Close())
 	return err == nil, err
 }
 
-func (s *Store) StopCause(id string) error {
-	var data []byte
-	if err := s.db.QueryRow("SELECT stop_request FROM tasks WHERE id=?", id).Scan(&data); err != nil {
-		return err
-	}
-	var req StopRequest
-	if err := json.Unmarshal(data, &req); err != nil {
-		return err
-	}
-	return req
-}
-
-func (s *Store) StopTask(id, reason, detail, providerDetail string, cause error) error {
+func (s *Store) StopTask(id, reason, detail, providerDetail string) error {
 	var roundErr error
 	err := s.write(func(tx *sql.Tx) error {
 		_, roundErr = tx.Exec("UPDATE rounds SET ended_at=? WHERE task_id=? AND ended_at IS NULL", stamp(), id)
@@ -92,19 +59,16 @@ func (s *Store) StopTask(id, reason, detail, providerDetail string, cause error)
 			reason = "error"
 			detail = errors.Join(errors.New(detail), roundErr).Error()
 		}
-		if err := changedOne(tx.Exec("UPDATE tasks SET "+clearStage+",status='stopped',stop_request=NULL,end_reason=? WHERE id=?", reason, id)); err != nil {
+		if err := changedOne(tx.Exec("UPDATE tasks SET "+clearStage+",status='stopped',end_reason=? WHERE id=?", reason, id)); err != nil {
 			return err
 		}
 		if reason != "passed" {
-			d := Decision{Kind: "stop", Actor: "harness", Situation: "Task 끝남", Choice: reason, Reason: detail, RecordedAt: stamp()}
-			if reason == "canceled" && cause != nil {
-				d.Reason = cause.Error()
-				if req, ok := errors.AsType[StopRequest](cause); ok {
-					d.Actor, d.Situation, d.Reason = req.By, req.Where, req.Why
-					d.RecordedAt = cmp.Or(req.At, d.RecordedAt)
+			d := Decision{Kind: "stop", Choice: reason, RecordedAt: stamp()}
+			if reason != "canceled" {
+				d.Actor, d.Situation, d.Reason = "harness", "Task 끝남", detail
+				if providerDetail != "" {
+					d.Actor, d.Situation = "provider", providerDetail
 				}
-			} else if providerDetail != "" {
-				d.Actor, d.Situation = "provider", providerDetail
 			}
 			if err := tx.QueryRow("SELECT coalesce(max(number),0) FROM rounds WHERE task_id=?", id).Scan(&d.Round); err != nil {
 				return err

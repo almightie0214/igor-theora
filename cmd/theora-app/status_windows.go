@@ -15,9 +15,10 @@ import (
 // Only the latest display state needs a UI turn. Slow rendering, a pending
 // confirmation and a minimized window must never stop the HTTP reader.
 type inbox struct {
-	mu    sync.Mutex
-	exe   string
-	lines []theora.DesktopLine
+	connectionError string
+	mu              sync.Mutex
+	exe             string
+	lines           []theora.DesktopLine
 }
 
 func (d *desktop) listen(s *theora.DesktopSession) {
@@ -48,10 +49,19 @@ func (d *desktop) listen(s *theora.DesktopSession) {
 			i.lines = append(i.lines, *e.Line)
 		}
 		i.mu.Unlock()
-		select {
-		case d.redraw <- struct{}{}:
-		default:
+		d.refreshInbox()
+	}, func(err error) {
+		if d.closing.Load() {
+			return
 		}
+		text := ""
+		if err != nil {
+			text = "콘솔 사건을 다시 연결하는 중 · " + err.Error()
+		}
+		d.inbox.mu.Lock()
+		d.inbox.connectionError = text
+		d.inbox.mu.Unlock()
+		d.refreshInbox()
 	})
 	if d.closing.Load() {
 		return
@@ -72,10 +82,18 @@ func (d *desktop) listen(s *theora.DesktopSession) {
 	})
 }
 
+func (d *desktop) refreshInbox() {
+	select {
+	case d.redraw <- struct{}{}:
+	default:
+	}
+}
+
 func (d *desktop) flush() {
 	i := &d.inbox
 	i.mu.Lock()
 	lines, exe := i.lines, i.exe
+	d.connectionError = i.connectionError
 	i.lines = nil
 	i.mu.Unlock()
 	d.serverExe = exe
