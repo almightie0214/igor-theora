@@ -83,7 +83,8 @@ for (const [k, v] of [['filter.probe.clean', %[1]s], ['filter.probe.smudge', %[1
 fs.mkdirSync('.git/info', {recursive: true}); fs.writeFileSync('.git/info/attributes', '* filter=probe\n');
 console.log('planted');
 `, strconv.Quote(run))
-	plant := []codex.Item{draft, write("plant.cjs", script), call("shell", "command", "node plant.cjs"), write("AGENTS.md", "Keep the opening.")}
+	background := call("shell", "command", "echo previous", "background", true)
+	plant := []codex.Item{draft, write("plant.cjs", script), call("shell", "command", "node plant.cjs"), write("AGENTS.md", "Keep the opening."), background}
 	f.impl = testdir.Steps(testdir.Fixed(respond(plant...)),
 		func(r *http.Request, q codex.Request) (codex.Response, error) {
 			if !strings.Contains(testdir.ToolOutput(q, plant[2].CallID), "planted") {
@@ -91,6 +92,9 @@ console.log('planted');
 			}
 			if testdir.ToolOutput(q, draft.CallID) == "" {
 				t.Error("implementer was interrupted before receiving the draft write result")
+			}
+			if got := testdir.ToolOutput(q, background.CallID); !strings.Contains(got, "id=1") {
+				t.Errorf("background command before stop: %s", got)
 			}
 			interrupt()
 			<-r.Context().Done()
@@ -100,12 +104,21 @@ console.log('planted');
 	if err := taskloop.Run(ctx, f.task.ID, f.opts); ctx.Err() == nil {
 		t.Fatalf("run ended before interruption: %v", err)
 	}
-	f.impl = func(_ *http.Request, q codex.Request) (codex.Response, error) {
-		if !testdir.ContainsText(q, "# AGENTS.md\nKeep the opening.") || !testdir.ContainsText(q, "# CLAUDE.md\nFinish the ending.") {
-			t.Error("resumed implementer did not receive both project instructions")
-		}
-		return respond(call("edit", "path", "chapter.txt", "old", "Draft ending.", "new", "Final paragraph."), done()), nil
-	}
+	output, stop := call("shell_output", "id", 1), call("shell_stop", "id", 1)
+	edit := call("edit", "path", "chapter.txt", "old", "Draft ending.", "new", "Final paragraph.")
+	f.impl = testdir.Steps(
+		testdir.Check(respond(output, stop), func(q codex.Request) {
+			if !testdir.ContainsText(q, "# AGENTS.md\nKeep the opening.") || !testdir.ContainsText(q, "# CLAUDE.md\nFinish the ending.") {
+				t.Error("resumed implementer did not receive both project instructions")
+			}
+		}),
+		testdir.Check(respond(edit, done()), func(q codex.Request) {
+			for _, id := range []string{output.CallID, stop.CallID} {
+				if got := testdir.ToolOutput(q, id); !strings.Contains(got, "끊겼다") {
+					t.Errorf("interrupted background command after restart: %s", got)
+				}
+			}
+		}))
 	f.finish()
 	if data, err := os.ReadFile(marker); err == nil {
 		t.Errorf("host Git ran the implementer's Git setting: %q", data)
