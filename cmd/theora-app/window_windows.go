@@ -184,6 +184,14 @@ func (d *desktop) open() {
 	}
 	w.OnWindowEvent(events.Windows.WindowMaximise, update)
 	w.OnWindowEvent(events.Windows.WindowRestore, update)
+	// A monitor change can leave the CSS viewport dimensions unchanged.
+	w.OnWindowEvent(events.Windows.WindowDPIChanged, func(*application.WindowEvent) {
+		d.post(func() {
+			if d.window == w && d.loaded {
+				d.script("requestAnimationFrame(() => dispatchEvent(new Event('theora-dpi')))")
+			}
+		})
+	})
 	w.OnWindowEvent(events.Windows.WebViewNavigationCompleted, func(*application.WindowEvent) {
 		d.post(func() {
 			if d.window != w {

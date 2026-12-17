@@ -16,8 +16,6 @@ const shapes = {
   dl: <path d="M8 2.5v8M4.5 7L8 10.5 11.5 7M3 13.5h10"/>,
   canvas: <><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="7" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="11" width="5" height="3" rx="1"/></>,
   tocanvas: <><rect x="2" y="2" width="12" height="12" rx="1.5"/><path d="M8 5.5v5M5.5 8h5"/></>,
-  maximize: <rect x="3" y="3" width="10" height="10" rx="1"/>,
-  restore: <><path d="M5.5 5.5V3h8v8H11"/><rect x="2.5" y="5.5" width="8" height="8" rx=".5"/></>,
   minus: <path d="M3 8h10"/>,
   fit: <path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/>,
   comment: <path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/>,
