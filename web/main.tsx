@@ -441,7 +441,8 @@ function App({desktop}: {desktop: boolean}) {
         onPointerDown={e => startDrag('side', e)}/>}
       {!route.inbox ? <main className="main" inert={overlaySide && drawer || phone && panelOpen}>
         <header className={phone ? 'ptop' : 'head'}>{!desktop && !sideVisible && <IconButton name="side" label="옆 막대 열기" onClick={openSidebar}/>}
-          {(!phone || desktop) && repoName && <span className="crumb">{repoName}</span>}<h1 className="ttl" hidden={desktop && !!(titleTask ?? view)?.title}>{chatTitle}</h1>
+          {(!phone || desktop) && repoName && <span className="crumb">{repoName}</span>}
+          <h1 className={desktop && (titleTask ?? view)?.title ? 'visually-hidden' : 'ttl'}>{chatTitle}</h1>
           {health?.data?.cleaning && <span className="cleaning" role="status"><i className="dot run pulse"/>샌드박스 정리 중</span>}
           <div className="meta">{view && !phone && <>{chatTasks.length > 0 && <span>Task {chatTasks.length}개</span>}<TokenUsage usage={view.usage}/></>}
             {view && !['working','preparing','asking'].includes(view.status) && <IconButton name="inbox" label="대화 보관" disabled={chatArchiving} onClick={() => archiveChat(view.id)}/>}
@@ -494,10 +495,17 @@ function App({desktop}: {desktop: boolean}) {
     </div>
   </Theme></InternationalizationProvider>
 }
+// Only the main window's login carries this fragment. Keep it in that top-level
+// browsing context across reloads, never in shared storage or subsequent links.
+const consoleWindow = 'theora-console'
+if (window === window.top && window.chrome?.webview && location.hash === '#' + consoleWindow) {
+  window.name = consoleWindow
+  history.replaceState(history.state, '', location.pathname + location.search)
+}
+
 function Console() {
   const loginMessage = useSyncExternalStore(onLoginRequired, loginNotice)
-  // WebView2 exposes its bridge before the page runs. App settings arrive after navigation.
-  const desktop = !!useDesktop() || (window === window.top && location.hostname === '127.0.0.1' && !!window.chrome?.webview)
+  const desktop = !!useDesktop() || (window === window.top && window.name === consoleWindow && !!window.chrome?.webview)
   if (loginMessage) return <>{desktop && <TitleBar/>}<main className="login-required"><div className="banner" role="alert"><b>연결</b><span>{loginMessage}</span></div></main></>
   return <App desktop={desktop}/>
 }

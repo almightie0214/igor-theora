@@ -68,8 +68,7 @@ func TestProcessInstalledStatus(t *testing.T) {
 
 // Behavior H1: status and the console's initial account read locate the malformed settings.
 func TestProcessBrokenSettings(t *testing.T) {
-	// The default-port launch runs outside the parallel tests. Only use
-	// the address printed by our child, even when 7317 is already occupied.
+	t.Parallel()
 	home, profile := testdir.Home(t)
 	path := filepath.Join(home, "config", "theora.json")
 	testdir.Write(t, path, "{\n  !\n}")
@@ -146,7 +145,8 @@ func checkBrokenSettingsShutdown(t *testing.T, c *testConsole, want string) {
 func TestProcessConsoleAddress(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
-	c := startConsole(t, home, profile, "")
+	c := runConsole(t, home, "", childCLI(t, home, profile, "", "console"), nil)
+	checkSavedPort(t, c)
 	var health struct{ OK bool }
 	c.get("/api/health", &health)
 	if !health.OK {
@@ -193,8 +193,21 @@ func checkConsolePort(t *testing.T, c *testConsole, profile string) {
 	}
 }
 
-// An occupied, explicitly selected port must fail without silently
-// starting on a different port.
+func checkSavedPort(t *testing.T, c *testConsole) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(c.home, "config", "theora.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings struct {
+		Port uint16 `json:"console_port"`
+	}
+	if err := json.Unmarshal(data, &settings); err != nil || c.base != "http://127.0.0.1:"+strconv.Itoa(int(settings.Port)) {
+		t.Fatalf("saved port %d, printed address %s: %v", settings.Port, c.base, err)
+	}
+}
+
+// Only a remembered port can be replaced when busy. Explicit ports must fail.
 func TestProcessConsolePortBusy(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
@@ -204,14 +217,33 @@ func TestProcessConsolePortBusy(t *testing.T) {
 	}
 	defer listener.Close()
 	addr := listener.Addr().String()
-	_, port, err := net.SplitHostPort(addr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := childCLI(t, home, profile, "", "console", "--port", port)
+	port := listener.Addr().(*net.TCPAddr).Port
+	cmd := childCLI(t, home, profile, "", "console", "--port", strconv.Itoa(port))
 	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), addr) {
 		t.Fatalf("expected a bind error for %s, got %v", addr, err)
 	}
+	path := filepath.Join(home, "config", "theora.json")
+	testdir.WriteJSON(t, path, map[string]int{"console_port": port})
+	lines := make(chan string, 16)
+	moved := runConsole(t, home, "", childCLI(t, home, profile, "", "console"), lines)
+	if moved.base == "http://"+addr {
+		t.Fatal("console reported the occupied port")
+	}
+	checkSavedPort(t, moved)
+	watcherDiagnostic(t, lines, "폰 연결 포트가 바뀌었습니다")
+	watcherDiagnostic(t, lines, "tailscale serve --bg "+moved.base)
+	moved.stop()
+
+	// A remembered high port must win over the lower port we just freed.
+	testdir.WriteJSON(t, path, map[string]int{"console_port": port})
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	restarted := runConsole(t, home, "", childCLI(t, home, profile, "", "console"), nil)
+	if restarted.base != "http://"+addr {
+		t.Fatalf("expected remembered port %d, got %s", port, restarted.base)
+	}
+	checkSavedPort(t, restarted)
 }
 
 // Behavior 93: the login link authenticates a client and the console rejects a change requested from another origin.

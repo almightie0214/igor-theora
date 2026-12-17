@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import { closeSync, openSync, readSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -7,11 +8,38 @@ import { defineConfig } from 'vite'
 const dist = new URL('../internal/theora/console/dist/', import.meta.url)
 const home = process.env.THEORA_HOME ?? fileURLToPath(new URL('../.theora/', import.meta.url))
 
+function consoleLocked(fd: number) {
+  if (process.platform === 'win32') {
+    // LockFileEx prevents other processes from reading byte zero.
+    try {
+      readSync(fd, Buffer.alloc(1), 0, 1, 0)
+      return false
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'EBUSY') return true
+      throw err
+    }
+  }
+  // Linux flock is advisory. Probe the same open file via inherited descriptor 3.
+  const probe = spawnSync('flock', ['--shared', '--nonblock', '--conflict-exit-code', '42', '3'],
+    {stdio:['ignore', 'ignore', 'pipe', fd], encoding:'utf8'})
+  if (probe.error) throw probe.error
+  if (probe.status === 42) return true
+  if (probe.status === 0) return false
+  throw new Error('콘솔 잠금 확인 실패 · ' + (probe.stderr || probe.signal || probe.status))
+}
+
 function consoleTarget() {
   const path = join(home, 'data', 'console.lock')
-  const fd = openSync(path, 'r')
+  const stopped = new Error('이 홈의 콘솔이 실행 중이지 않습니다. 먼저 콘솔을 켜세요 · ' + path)
+  let fd: number
   try {
-    // Byte zero is exclusively locked on Windows. Read only the published port.
+    fd = openSync(path, 'r')
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw stopped
+    throw err
+  }
+  try {
+    if (!consoleLocked(fd)) throw stopped
     const data = Buffer.alloc(7)
     const size = readSync(fd, data, 0, data.length, 1)
     const port = data.toString('latin1', 0, size)
@@ -24,7 +52,7 @@ function consoleTarget() {
   }
 }
 
-export default defineConfig({
+export default defineConfig(({command}) => ({
   plugins: [react(), {
     name: 'keep-embed-directory',
     apply: 'build',
@@ -36,10 +64,9 @@ export default defineConfig({
     host: '127.0.0.1',
     proxy: {
       '/api/': {
+        target: command === 'serve' ? consoleTarget() : undefined,
         changeOrigin: true, ws: true,
-        configure(proxy, options) {
-          // Resolve on each request, including WebSocket upgrades after a console restart.
-          options.bypass = () => { options.target = consoleTarget() }
+        configure(proxy) {
           // The console checks a terminal WebSocket's Origin as it does a write's.
           proxy.on('proxyReqWs', (outgoing, incoming) => {
             if (incoming.headers.origin === 'http://' + incoming.headers.host) outgoing.setHeader('Origin', 'http://' + outgoing.getHeader('host'))
@@ -59,4 +86,4 @@ export default defineConfig({
       },
     },
   },
-})
+}))

@@ -163,7 +163,7 @@ theora console [--port N] | console link | task add <file> [T-번호] | run <tas
 
 폰 접속에는 이 PC의 Tailscale Serve가 필요하다. 포트가 바뀌면 앱과 터미널에 이유와 새 번호를 넣은 명령이 나온다. 예를 들어 새 포트가 7318이면 이 PC에서 `tailscale serve --bg http://127.0.0.1:7318`을 실행한다. Theora는 Serve 설정을 직접 바꾸지 않는다.
 
-웹 개발 서버(`npm --prefix web run dev`)는 `THEORA_HOME`을 지정하면 그 홈에서, 생략하면 저장소의 `.theora`에서 `data/console.lock`에 기록된 실제 포트를 읽는다. 같은 홈의 콘솔을 먼저 켠다.
+웹 개발 서버(`npm --prefix web run dev`)를 켜기 전에 같은 홈의 콘솔을 먼저 켠다. 개발 서버는 시작할 때 `THEORA_HOME`을 지정하면 그 홈에서, 생략하면 저장소의 `.theora`에서 잠긴 `data/console.lock`의 포트를 한 번 읽는다. Linux에서는 잠금을 확인할 때 util-linux의 `flock` 명령을 쓴다. 콘솔을 다시 켜서 포트가 바뀌면 웹 개발 서버도 다시 켠다.
 
 앱과 터미널의 `--port N`은 측정·시험 전용이다. 지정하면 기억한 포트를 읽거나 바꾸지 않는다. 십진수 0이면 운영체제가 빈 포트를 배정하고, 1~65535이면 그 포트만 시도한다.
 

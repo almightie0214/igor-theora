@@ -148,7 +148,8 @@ func (d *desktop) open() {
 		d.problem("창 로그인 실패", err, d.open)
 		return
 	}
-	w := application.NewWindow(d.options(login))
+	// The login redirect preserves this fragment without sending it to the server.
+	w := application.NewWindow(d.options(login + "#theora-console"))
 	d.window = w
 	d.loaded = false
 	var allow atomic.Bool

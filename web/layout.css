@@ -52,6 +52,7 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 .cleaning { display: inline-flex; flex: none; gap: 6px; align-items: center; white-space: nowrap; color: var(--muted); font-size: 12px }
 .head:has(.cleaning) .crumb { flex-shrink: 1 }
 .head .crumb { overflow: hidden; max-width: 35%; text-overflow: ellipsis }
+.visually-hidden { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
 .panel-load { flex: 1; min-width: 0; overflow-wrap: anywhere }
 .grip { touch-action: none }
 .grab { display: none }
