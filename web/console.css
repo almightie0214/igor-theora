@@ -54,10 +54,12 @@ svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .sfoot{margin-top:auto;border-top:1px solid var(--line);padding-top:6px}
 .quota-menu{position:relative}
 .srow.quota[aria-expanded=true]{background:var(--sel)}
+.srow svg.i.quota-alert{color:var(--err)}
 .menu-pop{position:absolute;left:0;bottom:calc(100% + 6px);display:flex;gap:6px;align-items:flex-end;max-height:calc(100dvh - 108px - env(safe-area-inset-top) - env(safe-area-inset-bottom));z-index:5}
 .menu-pop > *{background:var(--raised);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgb(0 0 0/.13);padding:6px}
 .menu-pop [role=menu]{flex:none;width:164px}
-.quota-panel{flex:none;width:308px;max-height:inherit;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+.quota-panel{flex:none;width:max-content;max-width:308px;max-height:inherit;overflow:auto;overscroll-behavior:contain}
+.quota-panel .quota-grid{grid-template-columns:150px max-content}
 .quota-panel h3{position:sticky;top:-6px;z-index:1;background:var(--raised);margin:-6px 0 0;padding:12px 8px 8px;font-size:13px;border-bottom:1px solid var(--line)}
 .quota-panel h4{margin:12px 8px 4px;font-size:12px;font-weight:600;color:var(--muted)}
 .quota-panel .acct{padding:2px 8px 6px}

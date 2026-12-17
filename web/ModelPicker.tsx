@@ -11,6 +11,16 @@ export type Model = {
 export const sameModel = (a: Pick<Target,'provider'|'model'>, b: Pick<Target,'provider'|'model'>) =>
   a.provider === b.provider && a.model === b.model
 export const providerWindow = (m?: Model) => m?.provider_context_window
+// A model reads as family and version: claude-opus-5-5 under claude is "opus 5.5". The provider shows
+// beside it, so an organization path and a leading provider name are dropped; the full id stays in titles.
+export function modelLabel(model: string, provider: string) {
+  let words = model.slice(model.lastIndexOf('/')+1).split('-')
+  if (words.length > 1 && words[0].toLowerCase() === provider.toLowerCase()) words = words.slice(1)
+  return words.reduce((out,w,i) => out + (i === 0 ? '' : /^\d+$/.test(w) && /^\d+$/.test(words[i-1]) ? '.' : ' ') + w, '')
+}
+/** A search finds a model by its full id or by the name shown. */
+export const matches = (m: Pick<Target,'provider'|'model'>, query: string) =>
+  [m.model,modelLabel(m.model,m.provider)].some(s => s.toLowerCase().includes(query.trim().toLowerCase()))
 export const shortWindow = (n?: number) => !n ? '' : n >= 1e6 ? n/1e6+'M' : n >= 1000 ? Math.round(n/1000)+'k' : String(n)
 
 function Options({label, values, value, set}: {label: string; values: string[]; value: string; set: (s: string) => void}) {
@@ -87,23 +97,23 @@ export function ModelPicker({title, original, providers, models, targets, change
     <label className="s-field"><input aria-label="모델 찾기" placeholder="모델 찾기" data-autofocus value={query} onChange={e => setQuery(e.target.value)}/></label>
     {!providers.length && <p className="s-note">로그인된 provider가 없습니다.</p>}
     {catalogs.map(p => {
-      const filtered = p.items.filter(m => m.model.toLowerCase().includes(needle.toLowerCase()))
+      const filtered = p.items.filter(m => matches(m,needle))
       if (!filtered.length && !p.loading && !p.error) return null
       const option = (name: string, label: string, size?: number) => {
         const id = {provider:p.id,model:name}
         return <button key={name} role="option" className="model-option" disabled={duplicate(id)}
-          aria-selected={!!choice && sameModel(choice,id)} onClick={() => choose(p,name)}>{label}<span>{shortWindow(size)}</span></button>
+          aria-selected={!!choice && sameModel(choice,id)} title={name} onClick={() => choose(p,name)}>{label}<span>{shortWindow(size)}</span></button>
       }
       return <section className="model-options" key={p.id} aria-label={p.name}>
         <div className="model-options-head"><h3>{p.name}</h3>
           <IconButton name="refresh" label={p.name+' 모델 다시 조회'} disabled={p.loading} onClick={() => void load(p.id)}/></div>
         {p.error && <p role="alert" className="model-error">{p.error}</p>}
         {p.loading && <p role="status" className="s-note">모델 목록을 읽는 중…</p>}
-        <div role="listbox" aria-label={p.name+' 모델'}>{filtered.map(m => option(m.model,m.model,m.context_window))}</div>
+        <div role="listbox" aria-label={p.name+' 모델'}>{filtered.map(m => option(m.model,modelLabel(m.model,p.id),m.context_window))}</div>
       </section>
     })}
     {needle && catalogs.length > 0 && catalogs.every(p => !p.loading && !p.error &&
-      !p.items.some(m => m.model.toLowerCase().includes(needle.toLowerCase()))) && <p className="s-note">맞는 모델이 없습니다.</p>}
+      !p.items.some(m => matches(m,needle))) && <p className="s-note">맞는 모델이 없습니다.</p>}
     {choice && provider && !provider.judge_only && (selected?.efforts ?
       !!selected.efforts.length && <Options label="effort" values={selected.efforts} value={choice.effort} set={effort => setChoice({...choice,effort})}/> :
       selected && <label className="s-field">effort<input value={choice.effort} onChange={e => setChoice({...choice,effort:e.target.value})}/></label>)}
@@ -121,7 +131,7 @@ export function ContextDialog({target, model, close, save}: {
   const digits = value.replace(/[,\s_]/g,'')
   const size = Number(digits)
   const valid = /^\d+$/.test(digits) && Number.isSafeInteger(size) && size > 0
-  return <SettingsDialog title={target.model+' 컨텍스트 크기'} close={close} footer={<>
+  return <SettingsDialog title={modelLabel(target.model,target.provider)+' 컨텍스트 크기'} close={close} footer={<>
     <button className="s-text" onClick={() => save()}>provider 값으로</button>
     <button className="s-text" onClick={close}>취소</button>
     <button className="s-text primary" disabled={!valid} onClick={() => save(size)}>저장</button>

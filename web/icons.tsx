@@ -6,9 +6,9 @@ import {
   Eye, EyeOff, Code, Expand, Download, LayoutDashboard, SquarePlus, Minus, Scan,
   MessageSquare, Save, ArrowUp, SquarePen, ArrowRight, Undo2, Paperclip, Square,
   Play, ChevronRight, ChevronLeft, ChevronDown, ChevronUp, RefreshCw, Copy, PanelRight,
-  PanelLeft, X, Search, LogIn, Lock, Trash2, Settings, Gauge,
+  PanelLeft, X, Search, LogIn, Lock, Trash2, Settings,
   User, Box, Shield, Plug, Book, ChartColumn, SlidersHorizontal, Inbox,
-  ArrowLeft, SquareTerminal, Layers, Diff, Activity, Check, Clock, Hourglass,
+  ArrowLeft, SquareTerminal, Layers, Diff, Activity, Check, Clock, Hourglass, Zap, CircleAlert,
 } from 'lucide-react'
 
 const shapes = {
@@ -19,11 +19,11 @@ const shapes = {
   arrow: ArrowRight, undo: Undo2, clip: Paperclip, stop: Square, play: Play,
   chev: ChevronRight, left: ChevronLeft, down: ChevronDown, up: ChevronUp, refresh: RefreshCw,
   copy: Copy, panel: PanelRight, side: PanelLeft, close: X, search: Search,
-  login: LogIn, lock: Lock, trash: Trash2, gear: Settings, gauge: Gauge,
+  login: LogIn, lock: Lock, trash: Trash2, gear: Settings,
   user: User, cube: Box, shield: Shield, plug: Plug, book: Book,
   chart: ChartColumn, sliders: SlidersHorizontal, inbox: Inbox, back: ArrowLeft, log: SquareTerminal,
   context: Layers, changes: Diff, progress: Activity, check: Check, record: Clock,
-  later: Hourglass,
+  later: Hourglass, fast: Zap, alert: CircleAlert,
 }
 
 export function Icon({name, className = ''}: {name: keyof typeof shapes; className?: string}) {

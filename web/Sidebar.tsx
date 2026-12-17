@@ -38,15 +38,12 @@ function QuotaMenu({accounts, providers, navigate}: {accounts: Account[]; provid
   })
   const names = Object.fromEntries(providers.map(p => [p.id, p.name]))
   const groups = [...new Set(limited.map(q => q.a.provider))]
-  const warnings = limited.filter(q => q.left <= 20).map(q => (names[q.a.provider] || q.a.provider)+' · '+accountName(q.a)+' '+Math.round(q.left)+'% 남음')
-  for (const a of accounts) {
-    if (a.auth_error) warnings.push(accountName(a)+' 인증 파일 오류')
-    else if (!a.logged_in) warnings.push((names[a.provider] || a.provider)+' 로그인 없음')
-  }
+  // The button marks only what a person must fix; a spent limit needs nothing, as roles move to their next model.
+  const problems = accounts.flatMap(a => a.auth_error ? [accountName(a)+' 인증 파일 오류'] : !a.logged_in ? [(names[a.provider] || a.provider)+' 로그인 없음'] : [])
   return <div className="quota-menu">
-    <button ref={button} className="srow quota" aria-haspopup="menu" aria-expanded={open} title={warnings.join(' · ') || '설정'} onClick={() => setOpen(!open)}>
-      <Icon name="gauge"/>설정
-      {!!warnings.length && <i className={'dot '+(accounts.some(a => a.auth_error) ? 'err' : 'warn')} aria-hidden="true"/>}
+    <button ref={button} className="srow quota" aria-haspopup="menu" aria-expanded={open} title={problems.join(' · ') || '설정'} onClick={() => setOpen(!open)}>
+      <Icon name="gear"/>설정
+      {!!problems.length && <Icon name="alert" className="quota-alert"/>}
     </button>
     {open && <div ref={menu} className="menu-pop">
       <div role="menu" aria-label="설정">

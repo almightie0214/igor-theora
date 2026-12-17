@@ -3,7 +3,7 @@ import { errorText, request, roleName, type AccountProvider } from './api'
 import { readPreference, savePreference } from './layout'
 import { Icon, IconButton } from './icons'
 import { useRead } from './useRead'
-import { shortWindow } from './ModelPicker'
+import { matches, modelLabel, shortWindow } from './ModelPicker'
 
 export type UsedModel = {
   // efforts: null when the provider's list does not say, [] when the model takes none.
@@ -126,7 +126,7 @@ function Picker({data, name, refresh}: {data: UsedModelList; name: (id: string) 
   const ids = [...new Set(data.models.map(m => m.provider))]
   const groups = ids.map(id => {
     const all = data.models.filter(m => m.provider === id)
-    const rows = all.filter(m => !needle || m.model.toLowerCase().includes(needle) || name(id).toLowerCase().includes(needle))
+    const rows = all.filter(m => !needle || matches(m, needle) || name(id).toLowerCase().includes(needle))
       .toSorted((a, b) => rank.current.get(key(a))! - rank.current.get(key(b))!)
     return {id, all, rows, count:all.filter(used).length}
   }).filter(g => g.rows.length)
@@ -150,7 +150,7 @@ function Picker({data, name, refresh}: {data: UsedModelList; name: (id: string) 
           return <label key={key(m)} className={'um-item' + (fixed(m) ? ' fixed' : '')}
             title={users ? users + '가 씀 · 역할에서 빼야 끌 수 있음' : undefined}>
             <input type="checkbox" checked={used(m)} disabled={fixed(m) || key(m) in pending} onChange={e => void save([m], e.target.checked)}/>
-            <span><Marked text={m.model} query={needle}/>
+            <span title={m.model}><Marked text={modelLabel(m.model, m.provider)} query={needle}/>
               {users && <span className="tag used">{users}</span>}</span>
             <small className="num">{shortWindow(m.context_window) || '—'}</small><small>{effortRange(m.efforts)}</small>
           </label>
