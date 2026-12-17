@@ -2,10 +2,10 @@
 .rules-table { width:100%; border-collapse:collapse; table-layout:fixed }
 .rules-table td { border-bottom:1px solid var(--line); padding:0 8px 0 0; vertical-align:middle }
 .rule-effect { width:68px; white-space:nowrap }
-.rule-action { width:84px; color:var(--soft); white-space:nowrap }
+.rule-action { width:84px; white-space:nowrap }
 .rules-table td.rule-target { white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
-.rule-target code { font-family:var(--mono); color:var(--ink); white-space:nowrap }
-.rule-scope { width:120px; max-width:120px; color:var(--muted); text-align:right; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.rule-target code { font-family:var(--mono); white-space:nowrap }
+.rule-scope { width:120px; max-width:120px; text-align:right; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 .rules-table td.rule-end { width:28px; padding:0 }
 .rules-table .s-hide { opacity:0 }
 .rules-table tr:hover .s-hide, .rules-table tr:focus-within .s-hide { opacity:1 }
@@ -13,7 +13,7 @@
 .rules-invalid { margin:0; padding-left:18px }
 .rules-invalid code { white-space:normal; overflow-wrap:anywhere; font-family:var(--mono) }
 .s-field .s-seg { margin:0 }
-.s-field .rule-input { height:32px; padding:0 8px; background:var(--hover); border:0; border-radius:6px; color:var(--ink) }
+.s-field .rule-input { height:32px; padding:0 8px; background:var(--hover); border:0; border-radius:6px}
 .s-field input.rule-input { font-family:var(--mono) }
 @media (hover:none) {
   .rules-table .s-hide { opacity:1 }

@@ -162,7 +162,7 @@ func removeCredential(ctx context.Context, dir, base, id, key string) (err error
 }
 
 func removeAccount(dir, base, provider, key string) error {
-	order, _, err := readOrder(dir)
+	order, err := readOrderForUpdate(dir)
 	if err != nil {
 		return err
 	}

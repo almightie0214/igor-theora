@@ -123,11 +123,12 @@ func (a consoleAccount) statusLine() string {
 	}
 	parts := []string{cmp.Or(a.Name, a.Account)}
 	if a.Email != "" {
-		local, domain, ok := strings.Cut(a.Email, "@")
-		if ok {
-			letters := []rune(local)
-			parts = append(parts, string(letters[:min(2, len(letters))])+"••••@"+domain)
+		masked := "••••"
+		if at := strings.LastIndexByte(a.Email, '@'); at >= 0 {
+			letters := []rune(a.Email[:at])
+			masked = string(letters[:min(2, len(letters))]) + masked + a.Email[at:]
 		}
+		parts = append(parts, masked)
 	}
 	for _, w := range a.Windows {
 		value := "모름"

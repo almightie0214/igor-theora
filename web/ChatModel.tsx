@@ -9,6 +9,10 @@ const effortFor = (efforts: string[], wanted: string) => efforts.includes(wanted
 // A conversation needs the model's context size, from its list or a role.
 const offered = (m: UsedModel) => m.used && !!m.context_window
 
+export function availableModel(models: UsedModel[] | undefined, target?: Target | null) {
+  return target && models?.some(m => offered(m) && key(m) === key(target)) ? target : undefined
+}
+
 /** The used models a conversation can pick. */
 export function useChatModels(version: number) {
   const result = useUsedModels(version)

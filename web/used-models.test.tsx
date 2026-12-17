@@ -21,11 +21,13 @@ it('대화에서는 컨텍스트를 아는 사용 모델과 현재 모델의 모
   const effort = await element('select[aria-label="effort"]') as HTMLSelectElement
   expect(Array.from(effort.options,o => o.value)).toEqual(['low','medium','high'])
   expect(effort.value).toBe('medium')
+  reply('/api/conversations/defaults',{mode:'auto',model:{provider:'codex',model:'fixture',effort:'medium'}})
   reply('/api/models/used',list([choices[1],choices[0],choices[2]]))
   await open('/')
   const fresh = await element('select[aria-label="대화 모델"]','spring') as HTMLSelectElement
   expect(Array.from(fresh.options,o => o.value)).toEqual(['','claude/spring'])
   expect(fresh.value).toBe('')
+  expect((await element('select[aria-label="권한 모드"]') as HTMLSelectElement).value).toBe('auto')
   expect((await button('보내기')).getAttribute('aria-disabled')).toBe('true')
   reply('/api/models/used',list([choices[1],choices[2],choices[4]]))
   sendEvent('settings',{})
@@ -35,6 +37,10 @@ it('대화에서는 컨텍스트를 아는 사용 모델과 현재 모델의 모
   fresh.value = 'claude/quiet'
   fresh.dispatchEvent(new Event('change',{bubbles:true}))
   await vi.waitFor(async () => expect((await button('보내기')).getAttribute('aria-disabled')).not.toBe('true'))
+  reply('/api/models/used',list([choices[0]]))
+  sendEvent('settings',{})
+  await vi.waitFor(() => expect(fresh.value).toBe(''))
+  expect((await button('보내기')).getAttribute('aria-disabled')).toBe('true')
   reply('/api/models/used',list(choices))
   await open(conversation({model:{provider:'hive',model:'winter',effort:'high'}}))
   const unknown = await element('select[aria-label="effort"]') as HTMLSelectElement

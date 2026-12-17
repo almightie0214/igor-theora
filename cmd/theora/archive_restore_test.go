@@ -152,6 +152,7 @@ func archiveChat(t *testing.T, c *testConsole, repo string) (string, []string) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	events := c.events(ctx, "")
+	c.listChatModels("codex")
 	data := c.call("POST", "/api/conversations", map[string]any{"model": modelTarget("codex", "chat"), "repo": repo, "text": "Read the attached edition", "images": []codex.Image{{Mime: "image/png", Data: png}},
 		"files": []codex.File{{Name: "edition.txt", Data: []byte("First edition\n")}}}, 200)
 	if err = json.Unmarshal(data, &created); err != nil {

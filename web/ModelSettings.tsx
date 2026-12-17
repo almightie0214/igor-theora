@@ -51,7 +51,7 @@ function useRoleSettings(version: number, refresh: () => void) {
         refresh()
       } catch (e) {
         const failed = e instanceof Error && 'role' in e && roles.find(r => r === e.role)
-        setErrors({[failed || role]:failed ? roleName(failed)+' · '+errorText(e) : errorText(e)})
+        setErrors({[failed || role]:errorText(e)})
       }
     })
   }

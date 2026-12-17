@@ -43,45 +43,65 @@ type orderDoc struct {
 	names map[string]string
 }
 
+// A broken order can still be displayed numerically, but cannot be used as the basis for a write.
 func readOrder(dir string) (orderDoc, string, error) {
-	path := filepath.Join(dir, "accounts.json")
-	var raw map[string]json.RawMessage
-	_, err := fileio.ReadJSON(path, &raw, false)
-	empty := orderDoc{keys: map[string][]string{}}
-	if errors.Is(err, os.ErrNotExist) {
-		return empty, "", nil
+	order, err := readOrderForUpdate(dir)
+	if err == nil {
+		return order, "", nil
 	}
 	if _, ok := errors.AsType[*os.PathError](err); ok {
 		return orderDoc{}, "", err
 	}
-	if err != nil {
-		return empty, err.Error(), nil
+	return orderDoc{}, err.Error(), nil
+}
+
+func readOrderForUpdate(dir string) (orderDoc, error) {
+	path := filepath.Join(dir, "accounts.json")
+	var raw map[string]json.RawMessage
+	_, err := fileio.ReadJSON(path, &raw, false)
+	if errors.Is(err, os.ErrNotExist) {
+		return orderDoc{keys: map[string][]string{}}, nil
 	}
+	if err == nil {
+		var doc orderDoc
+		doc, err = parseOrder(raw)
+		if err == nil {
+			return doc, nil
+		}
+		err = fmt.Errorf("%s: %w", path, err)
+	}
+	return orderDoc{}, fmt.Errorf("%w · 계정 순서와 이름을 보존하려면 accounts.json 파일을 고치세요. 초기화하려면 파일을 지우세요", err)
+}
+
+func parseOrder(raw map[string]json.RawMessage) (orderDoc, error) {
 	if raw == nil {
-		return empty, path + ": expected an account order object", nil
+		return orderDoc{}, errors.New("계정 순서와 이름을 담은 객체가 필요합니다")
 	}
 	doc := orderDoc{keys: map[string][]string{}}
 	for provider, data := range raw {
 		if provider == "display_names" {
 			if err := json.Unmarshal(data, &doc.names); err != nil {
-				return empty, path + ": " + err.Error(), nil
+				return orderDoc{}, fmt.Errorf("계정 이름을 읽지 못했습니다: %w", err)
+			}
+			if doc.names == nil {
+				return orderDoc{}, errors.New("display_names에 계정 이름 목록이 필요합니다")
 			}
 			continue
 		}
 		var keys []string
 		if json.Unmarshal(data, &keys) != nil || keys == nil {
-			return empty, fmt.Sprintf("%s: expected an account list for %q", path, provider), nil
+			return orderDoc{}, fmt.Errorf("%q의 계정 키 목록이 필요합니다", provider)
 		}
 		seen := map[string]bool{}
 		for _, key := range keys {
 			if _, ok := number(provider, key); !ok || seen[key] {
-				return empty, fmt.Sprintf("%s: invalid or duplicate account %q for %q", path, key, provider), nil
+				return orderDoc{}, fmt.Errorf("%q의 계정 키 %q가 올바르지 않거나 중복됩니다", provider, key)
 			}
 			seen[key] = true
 		}
 		doc.keys[provider] = keys
 	}
-	return doc, "", nil
+	return doc, nil
 }
 
 func writeOrder(dir string, order orderDoc) error {
@@ -151,12 +171,9 @@ func editAccounts(ctx context.Context, dir, provider string, edit func(*orderDoc
 		return err
 	}
 	defer func() { err = errors.Join(err, release()) }()
-	order, warning, err := readOrder(dir)
+	order, err := readOrderForUpdate(dir)
 	if err != nil {
 		return err
-	}
-	if warning != "" {
-		return errors.New(warning)
 	}
 	files, _, err := accountFiles(dir, provider, order)
 	if err != nil {
@@ -194,6 +211,7 @@ func SetAccountOrder(ctx context.Context, dir, provider string, keys []string) e
 	})
 }
 
+var ErrReservedName = errors.New("제공자 이름과 계정 키 형식은 계정 이름으로 쓸 수 없습니다")
 var ErrDuplicateName = errors.New("같은 제공자의 다른 계정이 이미 쓰는 이름입니다")
 
 func RenameAccount(ctx context.Context, dir, provider, key, name string) error {
@@ -206,12 +224,15 @@ func RenameAccount(ctx context.Context, dir, provider, key, name string) error {
 			return ErrNoAccount
 		}
 
+		if _, reserved := number(provider, name); reserved {
+			return ErrReservedName
+		}
 		for _, f := range files {
-			if f.key != key && (f.key == name || cmp.Or(f.name, f.key) == cmp.Or(name, key)) {
+			if name != "" && f.key != key && f.name == name {
 				return ErrDuplicateName
 			}
 		}
-		if name == "" || name == key {
+		if name == "" {
 			delete(order.names, key)
 		} else {
 			if order.names == nil {

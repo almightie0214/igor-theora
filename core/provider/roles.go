@@ -284,7 +284,10 @@ func effortProblem(t config.Target, info codex.Model) string {
 // SettingError identifies the role that needs correction.
 type SettingError struct{ Role, Reason string }
 
-func (e *SettingError) Error() string { return e.Reason }
+func (e *SettingError) Error() string {
+	label := map[string]string{"orchestrator": "조율자", "implementer": "구현자", "reviewer": "리뷰어", "reader": "읽기", "judge": "판정"}
+	return label[e.Role] + " · " + e.Reason
+}
 
 // TargetProblem is a target the setting rule turns away; calls skip it to the role's next target.
 type TargetProblem struct {

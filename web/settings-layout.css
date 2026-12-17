@@ -26,8 +26,7 @@
   .set-pane > .s-head:first-child, .set-pane > :first-child > .s-head:first-child {padding-right:0}
 }
 .s-head{display:flex;align-items:center;gap:8px;min-height:32px}
-.s-head h2{margin:0;flex:none;color:var(--ink);font-size:13px;font-weight:700}
-.s-head small,.s-note{color:var(--muted);font-size:12px}
+.s-head h2{margin:0;flex:none}
 .s-note{margin:0 0 12px}
 .s-end{margin-left:auto;display:flex;align-items:center;gap:2px}
 .s-text:hover{background:var(--hover)}
@@ -43,7 +42,7 @@
 .s-grip{cursor:grab;color:var(--muted);width:20px;height:28px;display:grid;place-items:center}
 /* accounts */
 .s-account{line-height:15px}
-.account-who{width:200px;flex:none;min-width:0} .account-who b{font-weight:500;font-size:13px;display:block} .account-who small{color:var(--muted);font-size:12px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.account-who{width:200px;flex:none;min-width:0} .account-who b{display:block}
 .account-use{flex:1;min-width:0;display:grid;gap:4px}
 .account-state{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
 
@@ -58,14 +57,12 @@
 .s-grip-space {width:20px;flex:none}
 .s-grip:active {cursor:grabbing;background:var(--press)}
 .s-text:disabled,.s-grip:disabled {opacity:.5;cursor:default}
-.s-row small {color:var(--muted);font-size:12px}
 .s-dialog.astryx-dialog {width:min(440px,calc(100vw - 32px));max-height:calc(100dvh - 64px);padding:0;border-radius:10px;background:var(--raised);color:var(--ink);border:1px solid var(--line);box-shadow:0 12px 40px rgb(0 0 0/.18);font:13px/1.5 var(--sans)}
 .s-dialog::backdrop {background:rgb(0 0 0/.32)}
-.s-dialog header {padding:14px 16px 6px;font-weight:600}
+.s-dialog header {padding:14px 16px 6px}
 .s-dialog-body {padding:0 16px;overflow:auto;max-height:calc(100dvh - 170px)}
 .s-dialog footer {display:flex;justify-content:flex-end;gap:6px;padding:12px 16px}
 .s-dialog .s-row {border:0}
-.s-dialog .s-row b {font-weight:500;font-size:13px}
 .s-field {display:grid;gap:4px;margin:8px 0;font-size:12px;color:var(--muted)}
 .s-field input,.s-field textarea {height:32px;padding:0 8px;background:var(--raised);border:1px solid var(--line-strong);border-radius:6px;font-size:13px;color:var(--ink)}
 .s-field textarea {height:120px;padding:8px;font:12px var(--mono)}
@@ -76,7 +73,7 @@
 select.s-quiet {appearance:none;border:0;background:none;height:28px;padding:0 6px;border-radius:6px;font-size:13px;color:var(--soft);cursor:pointer}
 select.s-quiet:hover {background:var(--hover)}
 .s-dialog.astryx-dialog {--astryx-dialog-padding-inline:0px;--astryx-dialog-padding-block-start:0px;--astryx-dialog-padding-block-end:0px}
-.set-pane {font:13px/1.5 var(--sans)}
+.set-pane,.mdlg.astryx-dialog {font:13px/1.5 var(--sans)}
 .set-pane :is(button,input,select,textarea,code,table),.s-dialog :is(button,input,select,textarea),.mdlg :is(button,input,select,textarea) {font-size:13px}
 .s-head small,.s-row small,.s-dialog-body code {overflow-wrap:anywhere}
 .s-row .s-end {flex-shrink:0}
@@ -86,24 +83,32 @@ select.s-quiet:hover {background:var(--hover)}
 .s-row input::-webkit-inner-spin-button {appearance:none}
 .s-row:has(.archive-name),.kmain,.mrow {line-height:15px}
 .set-pane :is(.rules-table,.usage-table) td {height:32px}
-.set-pane :is(.usage-tiles small,.usage-tiles div > span,.usage-name small,.rule-scope,.model-order,.model-pick span,.model-window,.model-option span,.um-item .tag,.kdesc,.kparts,.mt,.mst,.mtools,.s-muted,.dim),
-.set-pane small,.s-dialog small,.mdlg small {font-size:12px;color:var(--muted)}
-.set-pane :is(.model-error,.kerr,.merr),.s-dialog .model-error {font-size:12px}
-.set-pane :is(.role-menu h5,.um-list h5),.mdlg header h2,.model-options-head h3,.tgroup {font-size:13px;font-weight:700;color:var(--ink)}
+/* Typography belongs here, independent of the order the screens load. */
+.s-head h2,.s-dialog header,.mdlg header h2,.model-options-head h3,.tgroup,
+.set-pane :is(.role-menu h5,.um-list h5,.usage-table th) {font-size:13px;font-weight:700;color:var(--ink)}
+.set-pane,.mdlg.astryx-dialog,.s-dialog.astryx-dialog,
+.set-pane :is(.s-row,.model-pick,.um-pick,.um-search input,.account-name,.account-who b,.model-pick b,.rule-action,.rule-target code,.usage-name b,.archive-name b,.mn,.kname,.role-menu button),
+.s-dialog :is(.s-row b,.model-option),.mdlg :is(.kname,.swrow,.ck b,.ck code) {font-size:13px;font-weight:400;color:var(--ink)}
+.s-head small,.s-note,.s-row small,.s-dialog small,.mdlg small,.model-option span,
+.set-pane :is(small,.usage-tiles div > span,.rule-scope,.model-order,.model-pick span,.model-window,.um-item .tag,.kdesc,.kparts,.mt,.mst,.mtools,.s-muted,.dim),
+.mdlg :is(.kdesc,.plugin-tag,.same,.mt,.pst,.dim) {font-size:12px;font-weight:400;color:var(--muted)}
+.set-pane :is(.usage-tiles b,.usage-table tr.total td) {font-weight:600}
+.set-pane :is(.model-error,.kerr,.merr),.s-dialog .model-error,.mdlg .kerr {font-size:12px}
+.mdlg .skill-choice.off .kname,.set-pane .role-menu button:disabled {color:var(--muted)}
 .set-pane :is(.um-item,.role-menu button,.um-group),.model-option {min-height:32px}
 .set-pane .um-group {font:inherit;color:inherit}
+.set-pane .um-search,.set-pane .um-empty,.set-pane .usage-table td.unk {color:var(--muted)}
+.set-pane .model-effort::placeholder {color:var(--muted)}
 .set-pane .s-head .s-end {flex-shrink:0}
 .set-pane .s-head > small,.set-pane .s-note {line-height:1.35;word-break:keep-all}
 .set-pane .s-row > small[role=alert] {color:var(--err)}
-.set-pane .kname,.set-pane .mn {font-weight:500}
-.set-pane .usage-table th {font-size:13px;color:var(--ink);font-weight:700}
 .stop-dialog footer {align-items:center}
 .stop-dialog footer small {margin-right:auto;color:var(--muted);font-size:12px}
 .set-pane .quota-grid {grid-template-columns:repeat(2,minmax(0,1fr) auto);gap:2px 6px}
 .set-pane .quota-grid time {white-space:nowrap}
 .set-pane .account-who {width:clamp(160px,34%,250px);overflow-wrap:anywhere}
 .account-name,.account-edit,.email-toggle {display:block;border:0;border-radius:4px;background:none;color:inherit;cursor:pointer;padding:0;text-align:left}
-.account-name,.account-edit {max-width:100%;font-weight:500;line-height:15px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.account-name,.account-edit {max-width:100%;line-height:15px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .account-edit {width:100%;background:var(--hover);cursor:text}
 .account-name:hover,.email-toggle:hover {background:var(--hover)}
 .set-pane .account-who small {display:flex;align-items:center;gap:3px;overflow:visible;white-space:normal}

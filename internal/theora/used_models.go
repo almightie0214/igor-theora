@@ -91,6 +91,38 @@ func rolesUsing(roles config.Roles) map[config.ModelName][]string {
 	return usedBy
 }
 
+// All new selections, including defaults, must be offered by the conversation picker.
+// Reading the catalog here must not start a network request or replace a working conversation's model.
+func (a *consoleAPI) checkChatModel(ctx context.Context, t config.Target) error {
+	if t.Provider == "" || t.Model == "" {
+		return &apiError{400, "대화 모델을 고르세요"}
+	}
+	catalog, err := a.readUsedModels(ctx, noLookup)
+	if err != nil {
+		return err
+	}
+	for _, m := range catalog.Models {
+		if m.Provider != t.Provider || m.Model != t.Model {
+			continue
+		}
+		if !m.Used {
+			return &apiError{400, "사용 모델에서 뺀 모델은 대화에 쓸 수 없습니다. 설정에서 다시 선택하세요"}
+		}
+		if m.ContextWindow <= 0 {
+			return &apiError{400, "컨텍스트 크기를 모르는 모델은 대화에 쓸 수 없습니다"}
+		}
+		if m.Efforts != nil && len(m.Efforts) == 0 {
+			if t.Effort != "" {
+				return &apiError{400, "선택한 모델은 추론 수준을 받지 않습니다"}
+			}
+		} else if t.Effort == "" {
+			return &apiError{400, "대화 모델의 추론 수준을 고르세요"}
+		}
+		return nil
+	}
+	return &apiError{400, "사용 모델 목록에 없어 대화에 쓸 수 없습니다. 제공자 로그인과 모델 목록을 확인하세요"}
+}
+
 func (c *usedCatalog) listed(name config.ModelName) bool {
 	return slices.ContainsFunc(c.Models, func(m usedModel) bool { return m.ModelName == name })
 }

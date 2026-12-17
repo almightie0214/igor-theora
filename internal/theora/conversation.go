@@ -150,6 +150,9 @@ func (a *consoleAPI) createConversation(r *http.Request) (any, error) {
 	if err := decode(r, &b, 80<<20); err != nil {
 		return nil, err
 	}
+	if err := a.checkChatModel(r.Context(), b.Model); err != nil {
+		return nil, err
+	}
 	b.Model.ContextWindow = 0
 	b.Model.Thresholds = nil
 	c, err := a.conversations.Create(r.Context(), b.Repo, b.Task, b.Mode, b.Model, b.Text, b.Images, b.Files)
@@ -277,8 +280,16 @@ func (a *consoleAPI) changeMode(r *http.Request) (any, error) {
 	a.settingsChanged()
 	return okResult(nil)
 }
-func (a *consoleAPI) conversationDefaults(*http.Request) (any, error) {
+func (a *consoleAPI) conversationDefaults(r *http.Request) (any, error) {
 	mode, model, err := a.db.ConversationDefaults()
+	if err == nil && model != nil {
+		if problem := a.checkChatModel(r.Context(), *model); problem != nil {
+			if _, unavailable := problem.(*apiError); !unavailable {
+				return nil, problem
+			}
+			model = nil
+		}
+	}
 	return map[string]any{"mode": mode, "model": model}, err
 }
 func (a *consoleAPI) folders(r *http.Request) (any, error) {
@@ -288,6 +299,9 @@ func (a *consoleAPI) folders(r *http.Request) (any, error) {
 func (a *consoleAPI) changeModel(r *http.Request) (any, error) {
 	var b config.Target
 	if err := decode(r, &b, 1024); err != nil {
+		return nil, err
+	}
+	if err := a.checkChatModel(r.Context(), b); err != nil {
 		return nil, err
 	}
 	b.ContextWindow = 0

@@ -1,9 +1,9 @@
 /* usage: four totals, one grouping, a table of right-aligned figures */
 .usage-tiles { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin:8px 0 16px }
 .usage-tiles > div { background:var(--raised); border:1px solid var(--line); border-radius:8px; padding:8px 10px; min-width:0 }
-.usage-tiles small { display:block; color:var(--muted) }
-.usage-tiles b {  font-weight:600; font-variant-numeric:tabular-nums }
-.usage-tiles div > span {  color:var(--muted); margin-left:4px; font-variant-numeric:tabular-nums }
+.usage-tiles small { display:block}
+.usage-tiles b {  font-variant-numeric:tabular-nums }
+.usage-tiles div > span {  margin-left:4px; font-variant-numeric:tabular-nums }
 .usage-scroll { overflow-x:auto }
 .usage-table { width:100%; border-collapse:collapse }
 .usage-table th { text-align:right; padding:0 0 4px 10px; white-space:nowrap; border-bottom:1px solid var(--line); vertical-align:bottom }
@@ -11,10 +11,9 @@
 .usage-table abbr { text-decoration:none; border-bottom:1px dotted var(--line-strong); cursor:help }
 .usage-table td { border-bottom:1px solid var(--line); text-align:right; padding-left:10px; font-variant-numeric:tabular-nums; white-space:nowrap }
 .usage-table td:first-child { text-align:left; padding-left:0; white-space:normal }
-.usage-name b { font-weight:500; overflow-wrap:anywhere }
-.usage-name small { color:var(--muted); margin-left:6px }
-.usage-table td.unk { color:var(--muted) }
-.usage-table tr.total td { font-weight:600; border-bottom:1px solid var(--line-strong) }
+.usage-name b { overflow-wrap:anywhere }
+.usage-name small { margin-left:6px }
+.usage-table tr.total td { border-bottom:1px solid var(--line-strong) }
 .share { display:block; height:3px; border-radius:2px; background:var(--bar-track); margin-top:3px; max-width:180px }
 .share i { display:block; height:100%; border-radius:2px; background:var(--bar) }
 @container settings-pane (width < 560px) {
@@ -31,8 +30,8 @@
 .archive-row input {grid-column:-2;grid-row:1}
 .archive-row { display:grid; grid-template-columns:minmax(0,1fr) 64px 96px 20px; gap:8px; cursor:pointer }
 .archive-name { min-width:0 }
-.archive-name :is(b,small) { font-weight:500; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.archive-row .archive-size { text-align:right; color:var(--soft); font-variant-numeric:tabular-nums }
+.archive-name :is(b,small) { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.archive-row .archive-size { text-align:right; font-variant-numeric:tabular-nums }
 .archive-when { text-align:right }
 @container settings-pane (width < 480px) {
   .archive-row { grid-template-columns:minmax(0,1fr) 48px auto 16px;gap:4px }

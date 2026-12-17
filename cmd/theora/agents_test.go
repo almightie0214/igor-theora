@@ -41,6 +41,7 @@ func TestConversationAgentGraph(t *testing.T) {
 	events := c.events(t.Context(), "")
 	var created struct{ ID string }
 	// Full mode opens no srt sandbox; this test does not hold the srt lock.
+	c.listChatModels("codex")
 	data := c.call("POST", "/api/conversations", map[string]any{"model": modelTarget("codex", "chat"), "repo": p.repo, "task": id, "text": "Discuss the index.", "mode": "full"}, 200)
 	if err := json.Unmarshal(data, &created); err != nil {
 		t.Fatal(err)

@@ -150,6 +150,32 @@ func TestAccountOrderError(t *testing.T) {
 	if err != nil || !strings.Contains(string(out), broken) || !strings.Contains(string(out), list.Error) || !strings.Contains(string(out), "codex-2") {
 		t.Fatalf("status: %v: %s", err, out)
 	}
+	checkBrokenAccounts(t, c, path, broken, list.Error)
+}
+
+func checkBrokenAccounts(t *testing.T, c *testConsole, path, broken, warning string) {
+	t.Helper()
+	for _, op := range []struct {
+		method, path string
+		body         any
+	}{
+		{"PUT", "/order", map[string]any{"provider": "codex", "accounts": []string{"codex", "codex-2", "codex-3"}}},
+		{"PUT", "/codex/name", map[string]string{"provider": "codex", "name": "작업"}},
+		{"POST", "", map[string]string{"provider": "codex", "key": "new-key"}},
+		{"DELETE", "/codex-3", nil},
+	} {
+		var problem struct{ Error string }
+		data := c.call(op.method, "/api/accounts"+op.path, op.body, 500)
+		if json.Unmarshal(data, &problem) != nil || problem.Error != warning || !strings.Contains(problem.Error, "고치") || !strings.Contains(problem.Error, "지우") {
+			t.Fatal(string(data))
+		}
+		if raw, err := os.ReadFile(path); err != nil || string(raw) != "{\n !" {
+			t.Fatalf("order changed: %q %v", raw, err)
+		}
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
 	c.call("DELETE", "/api/accounts/codex-3", nil, 200)
 	if _, err := os.Stat(broken); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("unreadable account was not removed: %v", err)
@@ -421,17 +447,21 @@ func TestAccountLogout(t *testing.T) {
 	home, profile := testdir.Home(t)
 	for _, suffix := range []string{"", "-2"} {
 		account := accountOAuth("codex")
-		account["email"] = "reader" + suffix + "@example.invalid"
+		account["email"] = map[string]string{"": "missing-domain", "-2": "reader@team@example.invalid"}[suffix]
 		account["account_id"] = "reader" + suffix
 		account["access_token"] = "credential" + suffix
 		testdir.WriteJSON(t, filepath.Join(profile, ".theora", "secrets", "codex-auth"+suffix+".json"), account)
 	}
 	checkAccountNames(t, home, profile)
+	before, err := childCLI(t, home, profile, "", "status").CombinedOutput()
+	if err != nil || !bytes.Contains(before, []byte("작업용 · ••••")) || bytes.Contains(before, []byte("missing-domain")) {
+		t.Fatalf("masked email: %v: %s", err, before)
+	}
 	if out, err := childCLI(t, home, profile, "", "logout", "codex").CombinedOutput(); err != nil || !bytes.Contains(out, []byte("작업용 로그아웃함")) {
 		t.Fatalf("logout: %v: %s", err, out)
 	}
 	out, err := childCLI(t, home, profile, "", "status").CombinedOutput()
-	if err != nil || strings.Contains(string(out), "작업용") || strings.Contains(string(out), "reader-2@example.invalid") || !strings.Contains(string(out), "보조 · re••••@example.invalid") {
+	if err != nil || strings.Contains(string(out), "작업용") || strings.Contains(string(out), "@team") || !strings.Contains(string(out), "보조 · re••••@example.invalid") {
 		t.Fatalf("status after logout: %v: %s", err, out)
 	}
 	doc, err := os.ReadFile(filepath.Join(profile, ".theora", "secrets", "accounts.json"))
@@ -449,8 +479,10 @@ func checkAccountNames(t *testing.T, home, profile string) {
 		return string(c.call("PUT", "/api/accounts/"+key+"/name", map[string]string{"provider": "codex", "name": name}, status))
 	}
 	rename("codex", "codex-2", 400)
-	rename("codex", "codex-3", 200)
-	c.call("POST", "/api/accounts", map[string]string{"provider": "codex", "key": "another-fixture"}, 400)
+	rename("codex-2", "codex", 400)
+	rename("codex", "codex-3", 400)
+	c.call("POST", "/api/accounts", map[string]string{"provider": "codex", "key": "another-fixture"}, 200)
+	c.call("DELETE", "/api/accounts/codex-3", nil, 200)
 	rename("codex", "작업용", 200)
 	if got := rename("codex-2", " 작업용 ", 400); !strings.Contains(got, "이미") {
 		t.Fatal(got)

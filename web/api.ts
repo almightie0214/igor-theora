@@ -1,5 +1,5 @@
 const roleNames: Record<string, string> = {
-  orchestrator: '조율자', implementer: '구현자', reviewer: '리뷰어', reader: '읽기',
+  orchestrator: '조율자', implementer: '구현자', reviewer: '리뷰어', assistant: '대화', reader: '읽기',
   judge: '판정', 'design-review': '설계 판정',
 }
 

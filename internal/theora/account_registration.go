@@ -39,7 +39,7 @@ func (a *consoleAPI) registerAccount(r *http.Request) (any, error) {
 		return nil, err
 	}
 	err = provider.RegisterKey(r.Context(), dir, body.Provider, body.Key, body.Service)
-	if errors.Is(err, provider.ErrEmptyKey) || errors.Is(err, provider.ErrDuplicateName) {
+	if errors.Is(err, provider.ErrEmptyKey) {
 		return nil, &apiError{400, err.Error()}
 	}
 	if errors.Is(err, codex.ErrAuthFileInvalid) {
@@ -70,7 +70,7 @@ func (a *consoleAPI) renameAccount(r *http.Request) (any, error) {
 	if errors.Is(err, provider.ErrNoAccount) {
 		return nil, &apiError{404, err.Error()}
 	}
-	if errors.Is(err, provider.ErrDuplicateName) {
+	if errors.Is(err, provider.ErrDuplicateName) || errors.Is(err, provider.ErrReservedName) {
 		return nil, &apiError{400, err.Error()}
 	}
 	if err == nil {

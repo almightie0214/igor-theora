@@ -59,7 +59,7 @@ func (w HumanWord) empty() bool {
 }
 
 // Conversation numbers increase on creation, even if the wall clock changes.
-const latestConversation = " FROM conversations ORDER BY length(id) DESC,id DESC LIMIT 1"
+const latestConversation = " FROM conversations JOIN item_lifetimes USING(id) WHERE archived_at IS NULL ORDER BY length(id) DESC,id DESC LIMIT 1"
 
 func (s *Store) ConversationDefaults() (string, *config.Target, error) {
 	var mode string

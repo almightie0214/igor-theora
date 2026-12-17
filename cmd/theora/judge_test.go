@@ -42,10 +42,6 @@ func newJudgeConsole(t *testing.T) *judgeConsole {
 		"classifier": func(_ *http.Request, req codex.Request) (codex.Response, error) { return j.classify(t, req) },
 	}))
 	url := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			http.NotFound(w, r)
-			return
-		}
 		switch r.Host {
 		case "api.typesafe.ai":
 			j.jevReply(t, w, r)

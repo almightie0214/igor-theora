@@ -70,6 +70,17 @@ func (c *testConsole) createConversationWithMode(repo, text, mode string) string
 
 func (c *testConsole) createWithModel(repo, text, mode string, target config.Target) string {
 	c.t.Helper()
+	c.listChatModels(target.Provider)
+	return c.createListedConversation(repo, text, mode, target)
+}
+
+func (c *testConsole) listChatModels(provider string) {
+	c.t.Helper()
+	c.call("POST", "/api/models/refresh", map[string]string{"provider": provider}, 200)
+}
+
+func (c *testConsole) createListedConversation(repo, text, mode string, target config.Target) string {
+	c.t.Helper()
 	var created struct{ ID string }
 	word := map[string]any{"repo": repo, "text": text, "model": target}
 	if mode != "" {
@@ -91,7 +102,6 @@ func writeSettings(t *testing.T, home string, roles config.Roles) {
 	testdir.WriteJSON(t, filepath.Join(home, "config", "theora.json"), map[string]any{"roles": roles})
 }
 
-// The fixture API has no catalog. Share the chat model window via a reviewer fallback.
 func allRoles(target config.Target) config.Roles {
 	planner, author, review := target, target, target
 	planner.Model, author.Model, review.Model = "planner", "author", "review"

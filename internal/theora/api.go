@@ -29,11 +29,12 @@ func respond(w http.ResponseWriter, data any, err error) {
 		} else if errors.Is(err, sql.ErrNoRows) || errors.Is(err, os.ErrNotExist) {
 			status = http.StatusNotFound
 		}
-		data = map[string]string{"error": err.Error()}
+		body := map[string]string{"error": err.Error()}
 		if problem, ok := errors.AsType[*provider.SettingError](err); ok {
 			status = http.StatusBadRequest
-			data = map[string]string{"role": problem.Role, "error": problem.Reason}
+			body["role"] = problem.Role
 		}
+		data = body
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)

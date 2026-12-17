@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { conversationEndpoint, conversationPath, errorText, request, taskPath, type Project, type Task } from './api'
 import { modeHelp, modes, type Mode, type Conversation, type View, type Waiting } from './conversation'
-import { ChatModel, useChatModels, type Target } from './ChatModel'
+import { availableModel, ChatModel, useChatModels, type Target } from './ChatModel'
 import { FolderPick } from './FolderPick'
 import { IconButton } from './icons'
 import { FileChips } from './FileChips'
@@ -86,7 +86,7 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh,
   const mode = view?.mode || chosen || defaults?.data?.mode || 'default'
   const models = useChatModels(version)
   const [pick,setPick] = useState<Target>()
-  const model = view ? view.model : pick ?? defaults?.data?.model ?? undefined
+  const model = view ? view.model : availableModel(models?.data?.models,pick ?? defaults?.data?.model)
   const needsModel = !view && !model
   const input = useRef<HTMLInputElement>(null)
   const alive = useRef(true)

@@ -108,10 +108,11 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   ;(await button('추가')).click()
   await vi.waitFor(() => expect(writes.at(-1)?.judge).toEqual([{provider:'typesafe',model:'jev-latest',effort:''}]))
   reply('/api/settings/roles',(req:RequestInit) => req.method === 'PUT'
-    ? Response.json({role:'reviewer',error:'중복 대상'},{status:400}) : Response.json({roles}))
+    ? Response.json({role:'reviewer',error:'리뷰어 · 중복 대상'},{status:400}) : Response.json({roles}))
   ;(await button('조율자 모델 추가')).click()
   ;(await element('[role="menuitem"]','spring')).click()
-  await element('[aria-labelledby="role-reviewer"] [role="alert"]','리뷰어 · 중복 대상')
+  const problem = await element('[aria-labelledby="role-reviewer"] [role="alert"]','리뷰어 · 중복 대상')
+  expect(problem.textContent).toBe('리뷰어 · 중복 대상')
   expect(document.querySelector('[aria-labelledby="role-orchestrator"] [role="alert"]')).toBeNull()
 })
 
@@ -172,8 +173,8 @@ it('좌하단 메뉴에서 남은 비율을 보고 계정 구역을 열어 순�
 })
 
 it('계정 이름을 바로 고쳐 사용량에서 보고, 같은 이름은 그 행에서 거부하며 비우면 원래 이름으로 돌아간다',async () => {
-  const account = {provider:'codex',account:'codex',name:'',email:'reader@example.org',logged_in:true,kind:'subscription',windows:[{label:'주간',remaining_percent:20,resets_at:null}]}
-  reply('/api/accounts',() => Response.json({providers:[{id:'codex',name:'Codex'}],accounts:[account,{...account,account:'codex-2',name:'보조',windows:[]}]}))
+  const account = {provider:'codex',account:'codex',name:'',email:'reader@team@example.org',logged_in:true,kind:'subscription',windows:[{label:'주간',remaining_percent:20,resets_at:null}]}
+  reply('/api/accounts',() => Response.json({providers:[{id:'codex',name:'Codex'}],accounts:[account,{...account,account:'codex-2',name:'보조',email:'missing-domain',windows:[]}]}))
   const save = vi.fn((req:RequestInit) => {
     const {name} = JSON.parse(String(req.body))
     if (name === '보조') return Response.json({error:'같은 이름입니다'},{status:400})
@@ -197,8 +198,8 @@ it('계정 이름을 바로 고쳐 사용량에서 보고, 같은 이름은 그 
   await change('codex','작업용','')
   await button('작업용')
   ;(await button('이메일 보이기')).click()
-  await element('.s-account','reader@example.org')
-  expect(document.querySelectorAll('.s-account .account-email')[1].textContent).toBe('re••••@example.org')
+  await element('.s-account','reader@team@example.org')
+  expect(document.querySelectorAll('.s-account .account-email')[1].textContent).toBe('••••')
   ;(await button('설정 닫기')).click()
   const quota = await element('button.quota')
   await vi.waitFor(() => expect(quota.title).toContain('작업용 20% 남음'))
@@ -207,7 +208,8 @@ it('계정 이름을 바로 고쳐 사용량에서 보고, 같은 이름은 그 
   await element('.quota-panel .acct-name','작업용')
   ;(await element('[role=menuitem]','계정')).click()
   await button('작업용')
-  expect(document.body.textContent).not.toContain('reader@example.org')
+  expect(document.body.textContent).not.toContain('reader@team@example.org')
+  await element('.account-email','re••••@example.org')
   await change('작업용','','Enter')
   await button('codex')
   expect(save).toHaveBeenCalledTimes(3)
@@ -1358,6 +1360,7 @@ it('토큰 분석에서 기준마다 묶어 보고, 캐시 적중·쓰기를 보
   reply('/api/usage', (_: RequestInit, url: URL) => {
     const by = url.searchParams.get('by')
     asked.push(url.searchParams)
+    if (by === 'role') return Response.json({total:codex,rows:[{key:'assistant',usage:codex}]})
     return Response.json({total: {...totals(3500, 2100, 100, 130, 2, 3, 1), cache_percent: 70}, rows: [
       {key: by === 'account' ? 'codex' : 'gpt', provider: 'codex', usage: codex},
       {key: by === 'account' ? 'claude-6' : 'opus', provider: 'claude', usage: claude},
@@ -1378,7 +1381,9 @@ it('토큰 분석에서 기준마다 묶어 보고, 캐시 적중·쓰기를 보
   expect(document.querySelector('.set-dlg tbody tr:nth-child(2)')?.textContent).toContain('codexCodex · API 키')
   expect(document.querySelector('.set-dlg tbody tr:nth-child(3)')?.textContent).toContain('연구용Claude · 구독')
   expect(document.querySelector('.set-dlg table a')).toBeNull()
-  expect([...new Set(asked.map(q => q.get('by')))]).toEqual(['model', 'account'])
+  ;(await element('[aria-label="묶는 기준"] button','역할')).click()
+  await element('.usage-name b','대화')
+  expect([...new Set(asked.map(q => q.get('by')))]).toEqual(['model', 'account','role'])
   expect(asked.every(q => q.get('since'))).toBe(true)
 })
 
@@ -1562,7 +1567,7 @@ it('미리보기가 있는 질문은 가리킨 선택지의 미리보기를 패�
 
 it('새 대화에서 전체 권한을 고르면 그 대화를 만들 때 적용한다', async () => {
   const model = {provider:'codex', model:'fixture', effort:'medium',service_tier:'priority'}
-  reply('/api/models/used', {models:[], problems:{}})
+  reply('/api/models/used', {models:[{...model,used:true,context_window:100000,efforts:['medium']}], problems:{}})
   reply('/api/conversations/defaults', {mode:'auto',model})
   reply('/api/projects/branch', {branch:''})
   reply('/api/folders', {path:'/', parent:'', folders:[{name:'notes', path:'/notes'}]})

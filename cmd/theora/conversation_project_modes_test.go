@@ -79,6 +79,17 @@ func TestConversationInheritsLatestDefaults(t *testing.T) {
 	tiered := config.Target{Provider: "codex", Model: "review", Effort: "high", ServiceTier: "priority"}
 	c.call("PUT", last+"/model", tiered, 200)
 	defaults("auto", &tiered)
+	other := config.Target{Provider: "codex", Model: "other", Effort: "low"}
+	c.call("PUT", last+"/model", other, 200)
+	defaults("auto", &other)
+	toggle := func(used bool) {
+		c.call("PUT", usedModelsPath, map[string]any{"models": []config.ModelName{{Provider: other.Provider, Model: other.Model}}, "used": used}, 200)
+	}
+	toggle(false)
+	defaults("auto", nil)
+	checkUnavailableChat(t, c, last, otherRepo, other)
+	toggle(true)
+	defaults("auto", &other)
 
 	c.stop()
 	c = startConsole(t, home, profile, model)
@@ -89,6 +100,24 @@ func TestConversationInheritsLatestDefaults(t *testing.T) {
 	}
 	c.call("POST", last+"/archive", nil, 200)
 	defaults("full", &chat)
+	c.call("DELETE", "/api/accounts/codex", nil, 200)
+	defaults("full", nil)
+	checkUnavailableChat(t, c, first, firstRepo, chat)
+}
+
+func checkUnavailableChat(t *testing.T, c *testConsole, path, repo string, target config.Target) {
+	t.Helper()
+	for _, reason := range [][]byte{
+		c.call("POST", "/api/conversations", map[string]any{"repo": repo, "model": target, "text": "Hello"}, 400),
+		c.call("PUT", path+"/model", target, 400),
+	} {
+		if !strings.Contains(string(reason), "대화에 쓸 수 없습니다") {
+			t.Fatal(string(reason))
+		}
+	}
+	if got := c.view(path).Model; got != target {
+		t.Fatalf("current model %v, want %v", got, target)
+	}
 }
 
 func TestSRTConversationRestoresFilesWithoutGit(t *testing.T) {
