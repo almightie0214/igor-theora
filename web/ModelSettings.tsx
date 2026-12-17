@@ -5,7 +5,7 @@ import { useMenu } from './menu'
 import { useRead } from './useRead'
 import { OrderHandle, reordered } from './SettingsControls'
 import { checkUsedModels, UsedModels, useUsedModels, type UsedModel } from './UsedModels'
-import { ContextDialog, ModelPicker, providerWindow, sameModel, shortWindow, type Model, type Target } from './ModelPicker'
+import { ContextDialog, ModelPicker, modelLabel, providerWindow, sameModel, shortWindow, type Model, type Target } from './ModelPicker'
 import './models.css'
 
 const roles = ['orchestrator','implementer','reviewer','reader','judge'] as const
@@ -95,7 +95,7 @@ function RoleMenu({label, used, failure, providers, taken, original, choose}: {
     <h5>{providers.find(p => p.id === id)?.name || id}</h5>
     {used.filter(m => m.provider === id).map(m => <button key={m.model} role="menuitem" aria-current={!!original && sameModel(original,m) || undefined}
       disabled={taken.some(t => sameModel(t,m) && !(original && sameModel(t,original)))} onClick={() => choose(m)}>
-      <span>{m.model}</span><small>{shortWindow(m.context_window)}</small></button>)}</Fragment>)}</div>
+      <span title={m.model}>{modelLabel(m.model,m.provider)}</span><small>{shortWindow(m.context_window)}</small></button>)}</Fragment>)}</div>
 }
 
 function ModelGroup({role, targets, providers, models, used, usedFailure, problems, skipped, error, edit, place, change}: {
@@ -156,16 +156,21 @@ function ModelGroup({role, targets, providers, models, used, usedFailure, proble
       function update(patch: Partial<Target>) {
         change(list => list.map(other => sameModel(other,t) ? {...other,...patch} : other))
       }
+      const fast = !!t.service_tier && t.service_tier !== 'default'
+      const sizeLabel = modelLabel(t.model,t.provider)+' 컨텍스트 크기 지정'
+      // Every row has the same cells, empty where a model takes no such setting, so the columns line up.
       return <Fragment key={JSON.stringify([t.provider,t.model])}><div className="s-row model-row" data-order-row>
         <OrderHandle label={prefix+'순서 변경'} index={i} count={targets.length} move={move}/><span className="model-order">{i+1}</span>
-        <button className="model-pick" title={(provider?.name || t.provider)+' · '+t.model+' 모델 바꾸기'} aria-haspopup={judge ? undefined : 'menu'} onClick={e => pick(e,t)}><b>{t.model}</b><span>{provider?.name || t.provider}</span></button>
-        {!provider?.judge_only && (!model?.efforts ? <EffortField name={prefix+'effort'} value={t.effort} save={effort => update({effort})}/> :
-          !!model.efforts.length && <InlineSelect name={prefix+'effort'} value={t.effort} options={model.efforts} save={effort => update({effort})}/>)}
-        {t.provider === 'codex' && !!model?.service_tiers?.length && <InlineSelect name={prefix+'서비스 등급'} value={t.service_tier === 'default' ? '' : t.service_tier || ''}
-          options={['',...(model?.service_tiers || []).filter(v => v && v !== 'default')]} save={tier => update({service_tier:tier || undefined})}/>}
-        <span className={'model-window'+(t.context_window ? ' is-set' : '')}
-          title={'컨텍스트 '+(size ? size.toLocaleString()+' 토큰' : '모름')+(t.context_window ? ' (지정한 값)' : ' (provider 값)')}>{shortWindow(size)}</span>
-        {(!provider?.judge_only || !!size) && <IconButton name="pencil" className="s-hide" label={t.model+' 컨텍스트 크기 지정'} onClick={() => edit('context',t)}/>}
+        <button className="model-pick" title={(provider?.name || t.provider)+' · '+t.model+' 모델 바꾸기'} aria-haspopup={judge ? undefined : 'menu'} onClick={e => pick(e,t)}>
+          <b>{modelLabel(t.model,t.provider)}</b><span>{provider?.name || t.provider}</span></button>
+        {fast || model?.service_tiers?.includes('priority') ? <IconButton name="fast" className={fast ? 'model-fast' : 's-hide'} aria-pressed={fast}
+          label={prefix+'우선 처리'} title={fast ? '우선 처리 · 누르면 기본' : '기본 · 누르면 우선 처리'}
+          onClick={() => update({service_tier:fast ? undefined : 'priority'})}/> : <span/>}
+        <span className="model-effort-cell">{!provider?.judge_only && (!model?.efforts ? <EffortField name={prefix+'effort'} value={t.effort} save={effort => update({effort})}/> :
+          !!model.efforts.length && <InlineSelect name={prefix+'effort'} value={t.effort} options={model.efforts} save={effort => update({effort})}/>)}</span>
+        {size ? <button className={'model-window'+(t.context_window ? ' is-set' : '')} aria-label={sizeLabel} onClick={() => edit('context',t)}
+          title={'컨텍스트 '+size.toLocaleString()+' 토큰'+(t.context_window ? ' (지정한 값)' : ' (provider 값)')+' · 누르면 바꾸기'}>{shortWindow(size)}</button> :
+          provider?.judge_only ? <span/> : <IconButton name="pencil" className="s-hide" label={sizeLabel} title="컨텍스트 크기 모름 · 누르면 지정" onClick={() => edit('context',t)}/>}
         <IconButton name="trash" className="s-hide" label={prefix+'지우기'} onClick={() => change(list => list.filter(other => !sameModel(other,t)))}/>
         {menu(t)}
       </div>{problem && <p className="model-error">{problem}</p>}</Fragment>

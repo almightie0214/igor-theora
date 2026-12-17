@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { modelLabel } from './ModelPicker'
 import { checkUsedModels, useUsedModels, type UsedModel } from './UsedModels'
 
 export interface Target {provider: string; model: string; effort: string; service_tier?: string}
@@ -38,7 +39,7 @@ export function ChatModel({value, models, disabled, save}: {value?: Target; mode
       const m = visible.find(m => key(m) === e.target.value)!
       save({provider: m.provider, model: m.model, effort: effortFor(m.efforts ?? [], value?.effort ?? 'medium')})
     }}>{!value && <option value="" disabled>모델 고르기</option>}{providers.map(p => <optgroup key={p} label={p}>{visible.filter(m => m.provider === p).map(m =>
-      <option key={key(m)} value={key(m)}>{m.model}</option>)}</optgroup>)}</select>
+      <option key={key(m)} value={key(m)}>{modelLabel(m.model, m.provider)}</option>)}</optgroup>)}</select>
     {value && efforts.length > 1 && <select aria-label="effort" value={value.effort} disabled={disabled}
       onChange={e => save({...value, effort: e.target.value})}>{efforts.map(v => <option key={v}>{v}</option>)}</select>}
   </>

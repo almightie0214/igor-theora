@@ -1,4 +1,6 @@
-.model-order { flex:0 0 14px; text-align:right }
+/* handle · order · name and provider · priority · effort · context size · delete, the same columns in every row */
+.model-row { display:grid; grid-template-columns:20px 14px minmax(0,1fr) 28px 72px 48px 28px; gap:4px }
+.model-order { text-align:right }
 .model-pick {
   display:inline-flex; align-items:center; gap:6px; min-width:0; height:28px; padding:0 6px;
   background:transparent; border:none; border-radius:6px; cursor:pointer
@@ -6,8 +8,17 @@
 .model-pick:hover, .model-option:hover:not(:disabled) { background:var(--hover) }
 .model-pick b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .model-pick span { white-space:nowrap }
-.model-row .model-pick {margin-right:auto }
-.model-window { font-variant-numeric:tabular-nums; white-space:nowrap }
+.model-row .model-pick { justify-self:start; max-width:100% }
+.model-effort-cell { display:flex; min-width:0 }
+.model-effort-cell > * { max-width:100% }
+.model-window {
+  height:28px; padding:0 6px; border:0; border-radius:6px; background:none; color:inherit; cursor:pointer;
+  font-variant-numeric:tabular-nums; white-space:nowrap; text-align:right
+}
+.model-window:hover { background:var(--hover) }
+/* Astryx sets the icon button's colour with one class, so the row raises this rule above it. */
+.model-row .model-fast { color:var(--accent-fg) }
+.model-row .model-fast svg { fill:currentColor }
 .model-options { margin:0 0 8px }
 .model-options-head { display:flex; align-items:center; justify-content:space-between; min-height:28px }
 .model-options-head h3 { margin:0 }
@@ -78,11 +89,11 @@ input.s-quiet.model-effort:hover, input.s-quiet.model-effort:focus { background:
   .role-menu { width:min(300px, calc(100vw - 48px)) }
 }
 @container settings-pane (width < 640px) {
-  .model-row {gap:2px }
-  .model-row .s-quiet {padding:0 2px;max-width:68px }
-  .model-pick {padding:0 2px }
-  .model-pick span,.model-order {display:none }
-  .model-window {white-space:nowrap }
+  .model-row { grid-template-columns:20px 0 minmax(0,1fr) 28px 60px 40px 28px; gap:2px }
+  .model-row :is(.s-quiet, input.s-quiet.model-effort), .model-window { padding:0 2px }
+  .model-pick { padding:0 2px }
+  .model-pick span { display:none }
+  .model-order { visibility:hidden }
 }
 @media (hover:none) {
   .model-options-head .ib {opacity:1 }
