@@ -370,15 +370,6 @@ function App({desktop}: {desktop: boolean}) {
     if ((kind === 'task' ? current.id : current.conversation) === id) navigate('/')
     refreshArchives()
   }
-  const [chatArchiving, setChatArchiving] = useState(false)
-  const [archiveError, setArchiveError] = useState({id:'', text:''})
-  async function archiveChat(id: string) {
-    setChatArchiving(true)
-    setArchiveError({id, text:''})
-    try { await archive('conversation', id) }
-    catch (e) { setArchiveError({id, text:errorText(e)}) }
-    finally { setChatArchiving(false) }
-  }
   const cleanupError = health?.data?.cleanup_error && <div><ErrorBand stage="자료 정리" text={health.data.cleanup_error}/>{health.data.grants?.map(g => <div key={g.ticket} className="cleanup-grant source-text"><code>{g.path}</code><GrantAccess {...g}/></div>)}</div>
   const notices = <>
     <DesktopStatus/>
@@ -430,7 +421,7 @@ function App({desktop}: {desktop: boolean}) {
       onDragStart={e => e.dataTransfer.setData(pageDragType, '')}>
       {overlaySide && drawer && <div className="drawer-shade" onClick={() => setDrawer(false)}/>}
       <div className="side-wrap" inert={!sideVisible}>
-        <Sidebar conversations={convList} conversation={route.conversation} inbox={route.inbox} project={project} projects={projects?.data || []} tasks={allTasks}
+        <Sidebar archive={id => archive('conversation', id)} conversations={convList} conversation={route.conversation} inbox={route.inbox} project={project} projects={projects?.data || []} tasks={allTasks}
           accounts={accounts?.data?.accounts || []} providers={accounts?.data?.providers || []} current={route.id} unread={unread}
           selectProject={repo => { setProject(repo); if (repo) chooseRepo(repo); if (repo && repo !== (view?.repo || selected?.repo) && !route.inbox) navigate('/') }}
           navigate={navigate} collapse={desktop ? undefined : collapse} find={desktop ? undefined : find} />
@@ -446,12 +437,10 @@ function App({desktop}: {desktop: boolean}) {
           <h1 className={desktop && (titleTask ?? view)?.title ? 'visually-hidden' : 'ttl'}>{chatTitle}</h1>
           {health?.data?.cleaning && <span className="cleaning" role="status"><i className="dot run pulse"/>샌드박스 정리 중</span>}
           <div className="meta">{view && !phone && <>{chatTasks.length > 0 && <span>Task {chatTasks.length}개</span>}<TokenUsage usage={view.usage}/></>}
-            {view && !['working','preparing','asking'].includes(view.status) && <IconButton name="inbox" label="대화 보관" disabled={chatArchiving} onClick={() => archiveChat(view.id)}/>}
             {!desktop && (phone || route.id || route.conversation) && <IconButton name="panel" label={panelOpen ? '패널 닫기' : '패널 열기'} aria-expanded={panelOpen} onClick={togglePanel}/>}</div>
         </header>
         {!(phone && panelOpen) && notices}
         {cleanupError}
-        {archiveError.id === route.conversation && archiveError.text && <ErrorBand stage="보관" text={archiveError.text}/>}
         {canvasError && <ErrorBand stage="캔버스에 넣기" text={canvasError}/>}
         {(error || detail?.error || seenError) && <div className="banner err" role="alert">{error || detail?.error || seenError}</div>}
         {view && <Chat key={'chat-'+view.id} view={view} tasks={chatTasks} current={panelOpen && !cardOpen ? route.id : ''} openFile={conv ? openFile : undefined} visual={conv ? visualActions : undefined} open={chooseTask}

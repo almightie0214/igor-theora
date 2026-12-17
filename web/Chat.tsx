@@ -2,7 +2,8 @@ import { GrantAccess } from './Sandbox'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { conversationEndpoint, endReason, errorText, isRunning, isStopped, request, taskEndpoint, type Task } from './api'
 import { taskDot, toolName, type Answer, type Item, type Pending, type ToolCall, type View } from './conversation'
-import { dayLabel, failureName, stageNames, timeOf, type Detail } from './detail'
+import { useNow } from './Quota'
+import { dayLabel, failureName, relative, stageNames, timeOf, type Detail } from './detail'
 import { Icon } from './icons'
 import { FileChips } from './FileChips'
 import { ImageViewer } from './ImageViewer'
@@ -125,6 +126,11 @@ export type CardPanelProps = {setCard: (content?: CardContent) => void; openCard
 /** What a drawing in the chat can do: open big in the panel, or go on the canvas. */
 export interface VisualActions { open: (v: Visual) => void; toCanvas: (v: Visual) => void }
 
+function Elapsed({at}: {at: string}) {
+  const age = relative(at, useNow())
+  return <span>{age === '방금' ? age : age + ' 전'}</span>
+}
+
 export function Chat({view,tasks,current,open,openFile,visual,stream,refresh,anchor,jump=0,setCard,openCard}: CardPanelProps & {
   openFile?: (path: string, line?: number) => void; visual?: VisualActions; view: View; tasks: Task[]; current: string; open: (id:string) => void; stream: string; refresh: () => void; anchor: string; jump?: number
 }) {
@@ -207,14 +213,18 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,refresh,anc
       ? <QuestionCard key={p.id} p={p} conversation={view.id} refresh={refresh} setCard={setCard} openCard={openCard}/>
       : <Permission key={p.id} p={p} conversation={view.id} repo={view.repo} mode={view.mode} refresh={refresh} setCard={setCard} openCard={openCard}/>
   }
+  const latest = view.sent.at(-1) ?? shown.findLast(it => it.kind === 'human' || it.kind === 'assistant')
+  function messageTime(it: DisplayItem) {
+    return <time dateTime={it.recorded_at}>{timeOf(it.recorded_at)}{it === latest && <Elapsed at={it.recorded_at}/>}</time>
+  }
   function content(it: DisplayItem, sent = false) {
     const t = tasks.find(t => t.id === it.task)
     switch (it.kind) {
-      case 'human': return <div className="msg me" id={'word-'+it.seq}>{sent && <i className="dot neu s6 ring" title="전달 전"/>}<time dateTime={it.recorded_at}>{timeOf(it.recorded_at)}</time><div>{it.text}
+      case 'human': return <div className="msg me" id={'word-'+it.seq}>{sent && <i className="dot neu s6 ring" title="전달 전"/>}{messageTime(it)}<div>{it.text}
         {!!it.images?.length && <ImageViewer images={it.images.map((url,i) => ({url,name:'붙인 이미지 '+(i+1)}))}/>}
         {!!it.files?.length && <FileChips files={it.files}/>}
         {it.restorable && <RestoreTurn conversation={view.id} seq={it.seq!} files={it.file_restore} refresh={refresh}/>}</div></div>
-      case 'assistant': return <div className="msg"><Markdown text={it.text || ''}/></div>
+      case 'assistant': return <div className="msg"><Markdown text={it.text || ''}/>{messageTime(it)}</div>
       case 'work': {
         const first = it.work![0], target = callParts(first).target, open = opened.includes(it.turn!)
         return <button className="toolsum" aria-expanded={open} onClick={() => setOpened(open ? opened.filter(id => id !== it.turn) : [...opened, it.turn!])}>

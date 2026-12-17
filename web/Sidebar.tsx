@@ -1,7 +1,9 @@
-import { Fragment, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Account, AccountProvider, Project, Task } from './api'
 import { taskDot, type Conversation } from './conversation'
-import { accountName, isRunning, isStopped, taskPath, conversationPath } from './api'
+import { accountName, errorText, isRunning, isStopped, taskPath, conversationPath } from './api'
+import { useContextMenu } from './menu'
+import { ErrorBand } from './Panel'
 import { relative } from './detail'
 import { ProjectTaskActions } from './ProjectTaskActions'
 import { Icon, IconButton } from './icons'
@@ -9,6 +11,7 @@ import { sections, type Section } from './route'
 import { QuotaBars, useNow } from './Quota'
 
 interface Props {
+  archive: (id: string) => Promise<void>
   conversations: Conversation[]; conversation: string; inbox: boolean
   project: string; projects: Project[]; selectProject: (project: string) => void
   tasks: Task[]; accounts: Account[]; providers: AccountProvider[]; current: string; unread: number
@@ -69,7 +72,7 @@ const taskNumber = (t: Task) => Number(t.id.slice(2))
 export function conversationState(c: Conversation, stopped = false, running: Task[] = []) {
   return c.sandbox_pending ? ['run pulse','샌드박스 준비 중'] : c.status === 'working' ? ['run pulse','답하는 중'] : c.status === 'preparing' ? ['run pulse','준비 중'] : c.status === 'asking' ? ['warn',c.ask_kind === 'question' ? '답 기다림' : '허락 기다림'] :
     c.status === 'error' ? ['err','오류'] : c.unread ? ['ok','새 답'] : stopped ? ['ring err','Task 멈춤'] :
-    running.length ? [taskDot(running[0]),running.length > 1 ? 'Task ' + running.length + '개 진행 중' : '회차 ' + running[0].round] : ['ring neu',relative(c.active_at)]
+    running.length ? [taskDot(running[0]),running.length > 1 ? 'Task ' + running.length + '개 진행 중' : '회차 ' + running[0].round] : ['','']
 }
 
 export function taskState(t: Task) {
@@ -85,6 +88,37 @@ function TaskRow({task: t, current, sub, open}: {task: Task; current: string; su
   </button>
 }
 
+function ConversationRow({c, current, dot, label, navigate, archive, children}: Pick<Props, 'navigate' | 'archive'> & {
+  c: Conversation; current: boolean; dot: string; label: string; children: ReactNode
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const available = !c.archived && !['working','preparing','asking'].includes(c.status)
+  const {show, box, trigger, onKeyDown, choose} = useContextMenu<HTMLDivElement>(() => navigate(conversationPath(c.id)), available && !busy)
+  const status = c.archived ? '보관됨' : busy ? '보관 중' : label
+  async function archiveChat() {
+    setBusy(true)
+    setError('')
+    try { await archive(c.id) }
+    catch (e) { setError(errorText(e)) }
+    finally { setBusy(false) }
+  }
+  return <>
+    <div className="conv" ref={box} onKeyDown={onKeyDown}>
+      {children}
+      <button className={'srow ' + (current ? 'cur' : '')} aria-current={current ? 'page' : undefined} {...trigger}>
+        <span className="t">{c.title || c.id}</span>
+        {status && <span className="r">{status}</span>}
+        {dot && <span className={'dot ' + dot}/>}
+      </button>
+      {show && <span className="menu on card archive-menu" role="menu" aria-label={c.title || c.id}>
+        <button role="menuitem" onClick={() => choose(archiveChat)}>대화 보관</button>
+      </span>}
+    </div>
+    {error && <ErrorBand stage="보관" text={error}/>}
+  </>
+}
+
 /** One list: each conversation with the Tasks registered from it or linked to it underneath, and above it the Tasks no listed conversation holds. */
 export function Sidebar(props: Props) {
   const {tasks, project, current, navigate} = props
@@ -97,8 +131,8 @@ export function Sidebar(props: Props) {
   const landed = alone.filter(t => t.display_status === 'stopped' && t.end_reason === 'passed')
     .sort((a,b) => (b.ended_at || '').localeCompare(a.ended_at || '')).slice(0, 5)
   const loose = [...alone.filter(isStopped), ...alone.filter(isRunning), ...alone.filter(isWaiting), ...landed, ...alone.filter(t => t.archived)]
-  // Past the newest twenty, a conversation stays listed while one of its Tasks is stopped, running or waiting.
-  const shown = rows.filter((r, i) => i < 20 || r.kids.some(needsLook))
+  // Keep the open conversation reachable for archiving even past the newest twenty.
+  const shown = rows.filter((r, i) => i < 20 || r.c.id === props.conversation || r.kids.some(needsLook))
   const actions = project && <ProjectTaskActions key={project} tasks={scoped}/>
   // One row is selected: the page the main area shows. A Task opened inside its conversation sits in the panel, so the conversation's row stands for both.
   const page = shown.some(r => r.c.id === props.conversation) ? '' : current
@@ -124,11 +158,11 @@ export function Sidebar(props: Props) {
         const running = open ? [] : kids.filter(isRunning)
         // A folded conversation with nothing of its own to say shows what its Tasks are doing.
         const [dot, label] = conversationState(c, stopped, running)
-        return <Fragment key={c.id}><div className="conv">
-          {kids.length > 0 && <button className="fold" aria-expanded={open} aria-label={name + ' Task ' + (open ? '접기' : '펴기')}
-            onClick={() => setFolds({...folds, [c.id]: !open})}><Icon name={open ? 'down' : 'chev'}/></button>}
-          <button className={'srow ' + (props.conversation === c.id ? 'cur' : '')} aria-current={props.conversation === c.id ? 'page' : undefined} onClick={() => navigate(conversationPath(c.id))}>
-            <span className="t">{name}</span><span className="r">{c.archived ? '보관됨' : label}</span><span className={'dot ' + dot}/></button></div>
+        return <Fragment key={c.id}>
+          <ConversationRow c={c} current={props.conversation === c.id} dot={dot} label={label} navigate={navigate} archive={props.archive}>
+            {kids.length > 0 && <button className="fold" aria-expanded={open} aria-label={name + ' Task ' + (open ? '접기' : '펴기')}
+              onClick={() => setFolds({...folds, [c.id]: !open})}><Icon name={open ? 'down' : 'chev'}/></button>}
+          </ConversationRow>
           {/* Opening a Task inside its conversation restores an archived conversation, so under one the Task opens alone. */}
           {open && kids.map(t => <TaskRow key={t.id} task={t} current={page} sub open={() => navigate(taskPath(t.id,c.archived ? undefined : c.id))}/>)}
         </Fragment>
