@@ -6,7 +6,6 @@
 .ttab > button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; height: 100%; display: inline-flex; align-items: center; gap: 6px; padding: 0 4px 0 10px; border-radius: 6px; }
 .ttab > button.x { width: 22px; padding: 0; justify-content: center; color: var(--muted); }
 .ttab > button.x:hover { color: var(--ink); background: var(--press); }
-.ttab > button.x svg.i { width: 12px; height: 12px; }
 .ttab.ro > button { padding-right: 10px; }
 /* A command can be long; its whole line is in the tab's title. */
 .ttab .tn { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }

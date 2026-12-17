@@ -51,14 +51,10 @@ func (a *consoleAPI) openConversations(ctx context.Context) error {
 
 func (a *consoleAPI) loadConversationRoles() error {
 	roles, err := provider.Load(a.home, a.profile, io.Discard, a.providerClient, a.db)
-	missing := errors.Is(err, os.ErrNotExist)
-	if missing {
-		err = nil
-	}
 	// Typed nil roles must stay nil interfaces.
 	var reader, design session.Provider
 	var chat func(config.Target) session.Provider
-	if err == nil && !missing {
+	if err == nil {
 		chat = func(t config.Target) session.Provider { return roles.Chat(t) }
 	}
 	if roles.Reader != nil {
@@ -74,7 +70,7 @@ func (a *consoleAPI) loadConversationRoles() error {
 func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 	for route, fn := range map[string]endpoint{
 		"GET /api/projects/branch":              a.projectBranch,
-		"GET /api/conversations/next-mode":      a.nextMode,
+		"GET /api/conversations/defaults":       a.conversationDefaults,
 		"GET /api/conversations":                a.listConversations,
 		"PUT /api/conversations/{id}/model":     a.changeModel,
 		"GET /api/folders":                      a.folders,
@@ -154,11 +150,12 @@ func (a *consoleAPI) createConversation(r *http.Request) (any, error) {
 	if err := decode(r, &b, 80<<20); err != nil {
 		return nil, err
 	}
-	model, err := a.chatTarget(b.Model)
-	if err != nil {
+	if err := a.checkChatModel(r.Context(), b.Model); err != nil {
 		return nil, err
 	}
-	c, err := a.conversations.Create(r.Context(), b.Repo, b.Task, b.Mode, model, b.Text, b.Images, b.Files)
+	b.Model.ContextWindow = 0
+	b.Model.Thresholds = nil
+	c, err := a.conversations.Create(r.Context(), b.Repo, b.Task, b.Mode, b.Model, b.Text, b.Images, b.Files)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, &apiError{400, err.Error()}
 	}
@@ -283,9 +280,17 @@ func (a *consoleAPI) changeMode(r *http.Request) (any, error) {
 	a.settingsChanged()
 	return okResult(nil)
 }
-func (a *consoleAPI) nextMode(*http.Request) (any, error) {
-	mode, err := a.db.NextConversationMode()
-	return map[string]string{"mode": mode}, err
+func (a *consoleAPI) conversationDefaults(r *http.Request) (any, error) {
+	mode, model, err := a.db.ConversationDefaults()
+	if err == nil && model != nil {
+		if problem := a.checkChatModel(r.Context(), *model); problem != nil {
+			if _, unavailable := problem.(*apiError); !unavailable {
+				return nil, problem
+			}
+			model = nil
+		}
+	}
+	return map[string]any{"mode": mode, "model": model}, err
 }
 func (a *consoleAPI) folders(r *http.Request) (any, error) {
 	list, err := a.conversations.Folders(r.URL.Query().Get("path"))
@@ -296,27 +301,12 @@ func (a *consoleAPI) changeModel(r *http.Request) (any, error) {
 	if err := decode(r, &b, 1024); err != nil {
 		return nil, err
 	}
-	model, err := a.chatTarget(b)
-	if err != nil {
+	if err := a.checkChatModel(r.Context(), b); err != nil {
 		return nil, err
 	}
-	return okResult(a.conversations.SetModel(r.PathValue("id"), model))
-}
-
-// chatTarget fills an unchosen model from roles.assistant. The assistant's own model keeps its service tier.
-func (a *consoleAPI) chatTarget(t config.Target) (config.Target, error) {
-	roles, err := configuredRoles(a.home)
-	if err != nil || len(roles.Assistant) == 0 {
-		return t, err
-	}
-	d := roles.Assistant[0]
-	if t.Provider == "" && t.Model == "" {
-		t = d
-	} else if t.Provider == d.Provider && t.Model == d.Model {
-		t.ServiceTier = d.ServiceTier
-	}
-	t.ContextWindow = 0
-	return t, nil
+	b.ContextWindow = 0
+	b.Thresholds = nil
+	return okResult(a.conversations.SetModel(r.PathValue("id"), b))
 }
 
 func (a *consoleAPI) changeTodos(r *http.Request) (any, error) {

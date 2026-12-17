@@ -18,7 +18,7 @@ func (d *desktop) notifications() (chan<- theora.DesktopEvent, func()) {
 	n.OnNotificationResponse(func(result notifications.NotificationResult) {
 		d.post(func() {
 			if result.Error != nil {
-				d.report("error", result.Error.Error())
+				d.report(result.Error.Error())
 				return
 			}
 			path := result.Response.ID
@@ -29,7 +29,7 @@ func (d *desktop) notifications() (chan<- theora.DesktopEvent, func()) {
 		})
 	})
 	if err := n.ServiceStartup(d.app.Context(), application.ServiceOptions{}); err != nil {
-		d.report("error", "Windows 알림 준비 실패 · "+err.Error())
+		d.report("Windows 알림 준비 실패 · " + err.Error())
 		return nil, func() {}
 	}
 	ctx, cancel := context.WithCancel(d.app.Context())
@@ -49,7 +49,7 @@ func (d *desktop) notifications() (chan<- theora.DesktopEvent, func()) {
 				}
 				body := map[string]string{"permission": "허락 기다림", "question": "답 기다림", "landing": e.Task + " 착륙", "stop": e.Task + " 멈춤"}[e.Kind]
 				if err := n.SendNotification(notifications.NotificationOptions{ID: path, Title: "Theora", Body: body}); err != nil {
-					d.post(func() { d.report("error", "Windows 알림 전송 실패 · "+err.Error()) })
+					d.post(func() { d.report("Windows 알림 전송 실패 · " + err.Error()) })
 				}
 			}
 		}

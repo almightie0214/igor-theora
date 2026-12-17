@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { Account, AccountProvider, Project, Task } from './api'
 import { taskDot, type Conversation } from './conversation'
-import { isRunning, isStopped, taskPath, conversationPath } from './api'
+import { accountName, isRunning, isStopped, taskPath, conversationPath } from './api'
 import { relative } from './detail'
 import { ProjectTaskActions } from './ProjectTaskActions'
 import { Icon, IconButton } from './icons'
@@ -15,9 +15,9 @@ interface Props {
   navigate: (path: string) => void; collapse?: () => void; find?: () => void
 }
 
-const sectionIcons: Record<Section, Parameters<typeof Icon>[0]['name']> = {accounts:'user', models:'cube', permissions:'shield', mcp:'plug', skills:'book', usage:'chart', general:'sliders'}
+const sectionIcons: Record<Section, Parameters<typeof Icon>[0]['name']> = {accounts:'user', models:'cube', permissions:'shield', mcp:'plug', skills:'book', tokens:'chart', general:'sliders'}
 
-/** The footer: each account's lowest remaining share; it opens, in place, the quota bars and the settings sections. */
+/** The quota panel shares the settings menu's lifetime but scrolls independently. */
 function QuotaMenu({accounts, providers, navigate}: {accounts: Account[]; providers: AccountProvider[]; navigate: (path: string) => void}) {
   const [open, setOpen] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
@@ -34,28 +34,33 @@ function QuotaMenu({accounts, providers, navigate}: {accounts: Account[]; provid
   }, [open])
   const limited = accounts.flatMap(a => {
     const windows = a.logged_in && !a.auth_error ? (a.windows || []).filter(w => w.remaining_percent !== null) : []
-    return windows.length ? [{a, windows, left: Math.round(Math.min(...windows.map(w => w.remaining_percent!)))}] : []
+    return windows.length ? [{a, windows, left: Math.min(...windows.map(w => w.remaining_percent!))}] : []
   })
-  const problems = accounts.flatMap(a => a.auth_error ? [{a, text: a.account + ' 인증 파일 오류'}] : !a.logged_in ? [{a, text: a.provider + ' 로그인 없음'}] : [])
-  const summary = [limited.map(q => q.a.account + ' ' + q.left + '%').join(' · ') + (limited.length ? ' 남음' : ''), ...problems.map(p => p.text)].filter(Boolean).join(' · ')
   const names = Object.fromEntries(providers.map(p => [p.id, p.name]))
   const groups = [...new Set(limited.map(q => q.a.provider))]
+  const warnings = limited.filter(q => q.left <= 20).map(q => (names[q.a.provider] || q.a.provider)+' · '+accountName(q.a)+' '+Math.round(q.left)+'% 남음')
+  for (const a of accounts) {
+    if (a.auth_error) warnings.push(accountName(a)+' 인증 파일 오류')
+    else if (!a.logged_in) warnings.push((names[a.provider] || a.provider)+' 로그인 없음')
+  }
   return <div className="quota-menu">
-    <button ref={button} className="srow quota" aria-haspopup="menu" aria-expanded={open} title={summary || '설정'} onClick={() => setOpen(!open)}>
-      <Icon name="gauge"/><span className="quota-summary">{summary ? <>
-        {limited.map((q, i) => <Fragment key={q.a.account}>{i > 0 && ' · '}{q.a.account} <b>{q.left}%</b></Fragment>)}{limited.length > 0 && ' 남음'}
-        {problems.map(({a, text}, i) => <Fragment key={a.account || a.provider}>{(limited.length || i) > 0 && ' · '}<span><i className={'dot ' + (a.auth_error ? 'err' : 'warn')}/>{text}</span></Fragment>)}
-      </> : '설정'}</span>
+    <button ref={button} className="srow quota" aria-haspopup="menu" aria-expanded={open} title={warnings.join(' · ') || '설정'} onClick={() => setOpen(!open)}>
+      <Icon name="gauge"/>설정
+      {!!warnings.length && <i className={'dot '+(accounts.some(a => a.auth_error) ? 'err' : 'warn')} aria-hidden="true"/>}
     </button>
-    {open && <div ref={menu} className="menu-pop" role="menu" aria-label="계정 한도와 설정">
-      {groups.map(p => <Fragment key={p}><h4>{names[p] || p}</h4>{limited.filter(q => q.a.provider === p).map(q =>
-        <div className="acct" key={q.a.account}><div className="acct-name">{q.a.account}</div><QuotaBars windows={q.windows} now={now} short/></div>)}</Fragment>)}
-      {groups.length > 0 && <hr/>}
-      {Object.entries(sections).map(([id, label]) => <button key={id} className="item" role="menuitem" onClick={() => {
-        setOpen(false)
-        button.current?.focus()
-        navigate('/settings/' + id)
-      }}><Icon name={sectionIcons[id as Section]}/>{label}</button>)}
+    {open && <div ref={menu} className="menu-pop">
+      <div role="menu" aria-label="설정">
+        {Object.entries(sections).map(([id, label]) => <button key={id} className="item" role="menuitem" onClick={() => {
+          setOpen(false)
+          button.current?.focus()
+          navigate('/settings/' + id)
+        }}><Icon name={sectionIcons[id as Section]}/>{label}</button>)}
+      </div>
+      {!!groups.length && <section className="quota-panel" aria-label="사용량" tabIndex={0}>
+        <h3>사용량</h3>
+        {groups.map(p => <Fragment key={p}><h4>{names[p] || p}</h4>{limited.filter(q => q.a.provider === p).map(q =>
+          <div className="acct" key={q.a.account}><div className="acct-name">{accountName(q.a)}</div><QuotaBars windows={q.windows} now={now} short/></div>)}</Fragment>)}
+      </section>}
     </div>}
   </div>
 }

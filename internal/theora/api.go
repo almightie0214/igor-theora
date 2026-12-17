@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/provider"
 )
 
 type apiError struct {
@@ -28,7 +29,12 @@ func respond(w http.ResponseWriter, data any, err error) {
 		} else if errors.Is(err, sql.ErrNoRows) || errors.Is(err, os.ErrNotExist) {
 			status = http.StatusNotFound
 		}
-		data = map[string]string{"error": err.Error()}
+		body := map[string]string{"error": err.Error()}
+		if problem, ok := errors.AsType[*provider.SettingError](err); ok {
+			status = http.StatusBadRequest
+			body["role"] = problem.Role
+		}
+		data = body
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
@@ -115,6 +121,8 @@ func (a *consoleAPI) routes() http.Handler {
 		"POST /api/tasks/{id}/stop": func(r *http.Request) (any, error) {
 			return map[string]bool{"ok": true}, a.signalStop(r.PathValue("id"))
 		},
+		"PUT /api/accounts/{account}/name": a.renameAccount,
+
 		"GET /api/settings/roles":        a.roleSettings,
 		"PUT /api/settings/roles":        a.saveRoles,
 		"GET /api/accounts":              a.listAccounts,
@@ -128,7 +136,7 @@ func (a *consoleAPI) routes() http.Handler {
 		"GET /api/models":                a.models,
 		"POST /api/models/refresh":       a.refreshModels,
 		"GET /api/models/used":           a.usedModels,
-		"PUT /api/models/used":           a.saveUsedModel,
+		"PUT /api/models/used":           a.saveUsedModels,
 		"POST /api/models/used/refresh":  a.refreshUsedModels,
 		"GET /api/mcp":                   a.listMCP,
 		"PUT /api/mcp/{name}":            a.whenReady(a.saveMCP),

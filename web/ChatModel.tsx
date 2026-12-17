@@ -5,11 +5,15 @@ export interface Target {provider: string; model: string; effort: string; servic
 
 const key = (t: {provider: string; model: string}) => t.provider + '/' + t.model
 // A model keeps the effort it can take; otherwise medium, as the apps start. A model that names none takes none.
-export const effortFor = (efforts: string[], wanted: string) => efforts.includes(wanted) ? wanted : efforts.includes('medium') ? 'medium' : efforts[0] ?? ''
+const effortFor = (efforts: string[], wanted: string) => efforts.includes(wanted) ? wanted : efforts.includes('medium') ? 'medium' : efforts[0] ?? ''
 // A conversation needs the model's context size, from its list or a role.
 const offered = (m: UsedModel) => m.used && !!m.context_window
 
-/** The used models a conversation can pick, and the default from roles.assistant. */
+export function availableModel(models: UsedModel[] | undefined, target?: Target | null) {
+  return target && models?.some(m => offered(m) && key(m) === key(target)) ? target : undefined
+}
+
+/** The used models a conversation can pick. */
 export function useChatModels(version: number) {
   const result = useUsedModels(version)
   const data = result?.data
@@ -23,20 +27,19 @@ export function useChatModels(version: number) {
 
 /** Model and effort beside the composer. Each change goes to save; the next model call uses it. */
 export function ChatModel({value, models, disabled, save}: {value?: Target; models: UsedModel[]; disabled?: boolean; save: (t: Target) => void}) {
-  if (!value) return null
-  const current = models.find(m => key(m) === key(value))
+  const current = value && models.find(m => key(m) === key(value))
   const visible = models.filter(m => offered(m) || m === current)
-  if (!current) visible.push({...value, efforts:[value.effort], used:false})
+  if (value && !current) visible.push({...value, efforts:[value.effort], used:false})
   const providers = [...new Set(visible.map(m => m.provider))]
   const known = current?.efforts ?? []
-  const efforts = known.includes(value.effort) ? known : [...known, value.effort]
+  const efforts = !value ? [] : known.includes(value.effort) ? known : [...known, value.effort]
   return <>
-    <select className="model" aria-label="대화 모델" value={key(value)} disabled={disabled} title={key(value)} onFocus={checkUsedModels} onChange={e => {
+    <select className="model" aria-label="대화 모델" value={value ? key(value) : ''} disabled={disabled} title={value && key(value)} onFocus={checkUsedModels} onChange={e => {
       const m = visible.find(m => key(m) === e.target.value)!
-      save({provider: m.provider, model: m.model, effort: effortFor(m.efforts ?? [], value.effort)})
-    }}>{providers.map(p => <optgroup key={p} label={p}>{visible.filter(m => m.provider === p).map(m =>
+      save({provider: m.provider, model: m.model, effort: effortFor(m.efforts ?? [], value?.effort ?? 'medium')})
+    }}>{!value && <option value="" disabled>모델 고르기</option>}{providers.map(p => <optgroup key={p} label={p}>{visible.filter(m => m.provider === p).map(m =>
       <option key={key(m)} value={key(m)}>{m.model}</option>)}</optgroup>)}</select>
-    {efforts.length > 1 && <select aria-label="effort" value={value.effort} disabled={disabled}
+    {value && efforts.length > 1 && <select aria-label="effort" value={value.effort} disabled={disabled}
       onChange={e => save({...value, effort: e.target.value})}>{efforts.map(v => <option key={v}>{v}</option>)}</select>}
   </>
 }

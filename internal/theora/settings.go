@@ -94,7 +94,7 @@ func (a *consoleAPI) saveRoles(r *http.Request) (any, error) {
 		return nil, err
 	}
 	if err := provider.CheckRoles(body.Roles); err != nil {
-		return nil, &apiError{400, err.Error()}
+		return nil, err
 	}
 	a.rolesMu.Lock()
 	defer a.rolesMu.Unlock()
@@ -102,9 +102,7 @@ func (a *consoleAPI) saveRoles(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := provider.CheckNewSettings(r.Context(), body.Roles, saved, a.db.LoadModels); errors.As(err, new(*provider.SettingError)) {
-		return nil, &apiError{400, err.Error()}
-	} else if err != nil {
+	if err := provider.CheckNewSettings(r.Context(), body.Roles, saved, a.db.LoadModels); err != nil {
 		return nil, err
 	}
 	if err := config.SaveRoles(a.home, body.Roles); err != nil {

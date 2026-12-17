@@ -17,8 +17,8 @@ import (
 )
 
 type accountFile struct {
-	key, path string
-	number    int
+	key, path, name string
+	number          int
 }
 
 func suffix(n int) string {
@@ -37,41 +37,82 @@ func number(base, name string) (int, bool) {
 	return n, ok && err == nil && n >= 2 && digits == strconv.Itoa(n)
 }
 
-type orderDoc map[string][]string
+// Provider arrays keep their order. Display names are keyed by immutable account ID.
+type orderDoc struct {
+	keys  map[string][]string
+	names map[string]string
+}
 
+// A broken order can still be displayed numerically, but cannot be used as the basis for a write.
 func readOrder(dir string) (orderDoc, string, error) {
-	path := filepath.Join(dir, "accounts.json")
-	var doc orderDoc
-	_, err := fileio.ReadJSON(path, &doc, false)
-	if errors.Is(err, os.ErrNotExist) {
-		return orderDoc{}, "", nil
+	order, err := readOrderForUpdate(dir)
+	if err == nil {
+		return order, "", nil
 	}
 	if _, ok := errors.AsType[*os.PathError](err); ok {
-		return nil, "", err
+		return orderDoc{}, "", err
 	}
-	if err != nil {
-		return orderDoc{}, err.Error(), nil
+	return orderDoc{}, err.Error(), nil
+}
+
+func readOrderForUpdate(dir string) (orderDoc, error) {
+	path := filepath.Join(dir, "accounts.json")
+	var raw map[string]json.RawMessage
+	_, err := fileio.ReadJSON(path, &raw, false)
+	if errors.Is(err, os.ErrNotExist) {
+		return orderDoc{keys: map[string][]string{}}, nil
 	}
-	if doc == nil {
-		return orderDoc{}, path + ": expected an account order object", nil
+	if err == nil {
+		var doc orderDoc
+		doc, err = parseOrder(raw)
+		if err == nil {
+			return doc, nil
+		}
+		err = fmt.Errorf("%s: %w", path, err)
 	}
-	for provider, keys := range doc {
-		if keys == nil {
-			return orderDoc{}, fmt.Sprintf("%s: expected an account list for %q", path, provider), nil
+	return orderDoc{}, fmt.Errorf("%w · 계정 순서와 이름을 보존하려면 accounts.json 파일을 고치세요. 초기화하려면 파일을 지우세요", err)
+}
+
+func parseOrder(raw map[string]json.RawMessage) (orderDoc, error) {
+	if raw == nil {
+		return orderDoc{}, errors.New("계정 순서와 이름을 담은 객체가 필요합니다")
+	}
+	doc := orderDoc{keys: map[string][]string{}}
+	for provider, data := range raw {
+		if provider == "display_names" {
+			if err := json.Unmarshal(data, &doc.names); err != nil {
+				return orderDoc{}, fmt.Errorf("계정 이름을 읽지 못했습니다: %w", err)
+			}
+			if doc.names == nil {
+				return orderDoc{}, errors.New("display_names에 계정 이름 목록이 필요합니다")
+			}
+			continue
+		}
+		var keys []string
+		if json.Unmarshal(data, &keys) != nil || keys == nil {
+			return orderDoc{}, fmt.Errorf("%q의 계정 키 목록이 필요합니다", provider)
 		}
 		seen := map[string]bool{}
 		for _, key := range keys {
 			if _, ok := number(provider, key); !ok || seen[key] {
-				return orderDoc{}, fmt.Sprintf("%s: invalid or duplicate account %q for %q", path, key, provider), nil
+				return orderDoc{}, fmt.Errorf("%q의 계정 키 %q가 올바르지 않거나 중복됩니다", provider, key)
 			}
 			seen[key] = true
 		}
+		doc.keys[provider] = keys
 	}
-	return doc, "", nil
+	return doc, nil
 }
 
 func writeOrder(dir string, order orderDoc) error {
-	data, err := json.Marshal(order)
+	doc := map[string]any{}
+	for id, keys := range order.keys {
+		doc[id] = keys
+	}
+	if len(order.names) > 0 {
+		doc["display_names"] = order.names
+	}
+	data, err := json.Marshal(doc)
 	if err != nil {
 		return err
 	}
@@ -101,35 +142,36 @@ func accountFiles(dir, provider string, order orderDoc) ([]accountFile, int, err
 		}
 		highest = max(highest, n)
 		if ext == ".json" {
-			files = append(files, accountFile{provider + suffix(n), filepath.Join(dir, name), n})
+			key := provider + suffix(n)
+			files = append(files, accountFile{key: key, path: filepath.Join(dir, name), name: order.names[key], number: n})
 		}
 	}
 	ranks := map[string]int{}
-	for i, key := range order[provider] {
+	for i, key := range order.keys[provider] {
 		ranks[key] = i + 1
 	}
 	slices.SortFunc(files, func(a, b accountFile) int {
-		end := len(order[provider]) + 1
+		end := len(order.keys[provider]) + 1
 		return cmp.Or(cmp.Compare(cmp.Or(ranks[a.key], end), cmp.Or(ranks[b.key], end)), cmp.Compare(a.number, b.number))
 	})
 	return files, highest, nil
 }
 
+// AccountName is for diagnostics outside a list. A broken order file must not hide the original error.
+func AccountName(dir, key string) string {
+	order, _, _ := readOrder(dir)
+	return cmp.Or(order.names[key], key)
+}
+
 var ErrInvalidOrder = errors.New("이 provider의 현재 계정을 중복 없이 모두 지정하세요")
 
-func SetAccountOrder(ctx context.Context, dir, provider string, keys []string) (err error) {
-	if _, ok := codex.ProviderByID(provider); !ok || keys == nil {
-		return ErrInvalidOrder
-	}
-	if err := fileio.EnsurePrivateDirectory(dir); err != nil {
-		return err
-	}
+func editAccounts(ctx context.Context, dir, provider string, edit func(*orderDoc, []accountFile) error) (err error) {
 	release, err := codex.LockFile(ctx, filepath.Join(dir, "accounts.lock"))
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, release()) }()
-	order, _, err := readOrder(dir)
+	order, err := readOrderForUpdate(dir)
 	if err != nil {
 		return err
 	}
@@ -137,19 +179,67 @@ func SetAccountOrder(ctx context.Context, dir, provider string, keys []string) (
 	if err != nil {
 		return err
 	}
-	remaining := make(map[string]bool, len(files))
-	for _, file := range files {
-		remaining[file.key] = true
+	if err := edit(&order, files); err != nil {
+		return err
 	}
-	for _, key := range keys {
-		if !remaining[key] {
-			return ErrInvalidOrder
-		}
-		delete(remaining, key)
-	}
-	if len(remaining) != 0 {
+	return writeOrder(dir, order)
+}
+
+func SetAccountOrder(ctx context.Context, dir, provider string, keys []string) error {
+	if _, ok := codex.ProviderByID(provider); !ok || keys == nil {
 		return ErrInvalidOrder
 	}
-	order[provider] = keys
-	return writeOrder(dir, order)
+	if err := fileio.EnsurePrivateDirectory(dir); err != nil {
+		return err
+	}
+	return editAccounts(ctx, dir, provider, func(order *orderDoc, files []accountFile) error {
+		remaining := make(map[string]bool, len(files))
+		for _, file := range files {
+			remaining[file.key] = true
+		}
+		for _, key := range keys {
+			if !remaining[key] {
+				return ErrInvalidOrder
+			}
+			delete(remaining, key)
+		}
+		if len(remaining) != 0 {
+			return ErrInvalidOrder
+		}
+		order.keys[provider] = keys
+		return nil
+	})
+}
+
+var ErrReservedName = errors.New("제공자 이름과 계정 키 형식은 계정 이름으로 쓸 수 없습니다")
+var ErrDuplicateName = errors.New("같은 제공자의 다른 계정이 이미 쓰는 이름입니다")
+
+func RenameAccount(ctx context.Context, dir, provider, key, name string) error {
+	if _, ok := codex.ProviderByID(provider); !ok {
+		return ErrNoAccount
+	}
+	name = strings.TrimSpace(name)
+	return editAccounts(ctx, dir, provider, func(order *orderDoc, files []accountFile) error {
+		if !slices.ContainsFunc(files, func(f accountFile) bool { return f.key == key }) {
+			return ErrNoAccount
+		}
+
+		if _, reserved := number(provider, name); reserved {
+			return ErrReservedName
+		}
+		for _, f := range files {
+			if name != "" && f.key != key && f.name == name {
+				return ErrDuplicateName
+			}
+		}
+		if name == "" {
+			delete(order.names, key)
+		} else {
+			if order.names == nil {
+				order.names = map[string]string{}
+			}
+			order.names[key] = name
+		}
+		return nil
+	})
 }

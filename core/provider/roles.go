@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -23,12 +24,12 @@ type Role struct {
 }
 
 type Roles struct {
-	Orchestrator, Implementer, Reviewer, Assistant, Reader *Role
-	judge                                                  *Role
-	pool                                                   *accounts
+	Orchestrator, Implementer, Reviewer, Reader *Role
+	judge                                       *Role
+	pool                                        *accounts
 }
 
-// Chat binds the model a conversation chose. Like roles.assistant it has one target and no fallback.
+// Chat binds the model a conversation chose.
 func (roles Roles) Chat(t config.Target) *Role {
 	return roles.Target("assistant", t)
 }
@@ -42,7 +43,7 @@ func Load(home, profile string, progress io.Writer, client *http.Client, states 
 		return Roles{}, fmt.Errorf("provider account state store is required")
 	}
 	configured, err := ReadCheckedRoles(home)
-	if err != nil {
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return Roles{}, err
 	}
 	if client == nil {
@@ -75,7 +76,7 @@ func Load(home, profile string, progress io.Writer, client *http.Client, states 
 	}
 	return Roles{
 		Orchestrator: bind("orchestrator", configured.Orchestrator), Implementer: bind("implementer", configured.Implementer),
-		Reviewer: bind("reviewer", configured.Reviewer), Assistant: bind("assistant", configured.Assistant), Reader: bind("reader", configured.Reader),
+		Reviewer: bind("reviewer", configured.Reviewer), Reader: bind("reader", configured.Reader),
 		judge: bind("judge", configured.Judge), pool: pool,
 	}, nil
 }
@@ -94,19 +95,12 @@ func ReadCheckedRoles(home string) (config.Roles, error) {
 func CheckRoles(roles config.Roles) error {
 	windows := map[[2]string]int{}
 	for name, targets := range roles.All() {
-		if len(targets) == 0 && name != "assistant" && name != "reader" && name != "judge" {
-			return fmt.Errorf("roles.%s: 첫 번째 대상이 필요합니다", name)
-		}
-		// The assistant answers a person directly, so it never falls back to another model.
-		if name == "assistant" && len(targets) > 1 {
-			return fmt.Errorf("roles.assistant: 대화 도우미는 대상 하나만 둡니다. 대상 %d개 중 쓸 하나만 남기세요", len(targets))
-		}
 		seen := map[[2]string]bool{}
 		for i, t := range targets {
 			key := [2]string{t.Provider, t.Model}
 			reason := targetProblem(name, t, seen[key], windows[key])
 			if reason != "" {
-				return fmt.Errorf("roles.%s: %d번째 대상: %s", name, i+1, reason)
+				return &SettingError{name, fmt.Sprintf("%d번째 대상: %s", i+1, reason)}
 			}
 			seen[key] = true
 			if t.ContextWindow > 0 {
@@ -154,7 +148,7 @@ func validThresholds(role string, th *config.Thresholds) bool {
 }
 
 func (roles Roles) targets(yield func(*Role, config.Target) bool) {
-	for _, r := range []*Role{roles.Implementer, roles.Reviewer, roles.Orchestrator, roles.Assistant, roles.Reader, roles.judge} {
+	for _, r := range []*Role{roles.Implementer, roles.Reviewer, roles.Orchestrator, roles.Reader, roles.judge} {
 		if r == nil {
 			continue
 		}
@@ -287,10 +281,13 @@ func effortProblem(t config.Target, info codex.Model) string {
 	return ""
 }
 
-// SettingError is a target whose effort or service tier breaks the rule; the person who set it fixes it.
-type SettingError struct{ Reason string }
+// SettingError identifies the role that needs correction.
+type SettingError struct{ Role, Reason string }
 
-func (e *SettingError) Error() string { return e.Reason }
+func (e *SettingError) Error() string {
+	label := map[string]string{"orchestrator": "조율자", "implementer": "구현자", "reviewer": "리뷰어", "reader": "읽기", "judge": "판정"}
+	return label[e.Role] + " · " + e.Reason
+}
 
 // TargetProblem is a target the setting rule turns away; calls skip it to the role's next target.
 type TargetProblem struct {
@@ -341,7 +338,7 @@ func CheckNewSettings(ctx context.Context, roles, saved config.Roles, load func(
 	}
 	for _, p := range problems {
 		if !held[key(p.Role, p.Target)] {
-			return &SettingError{fmt.Sprintf("roles.%s: %d번째 대상 %s/%s: %s", p.Role, p.Index+1, p.Target.Provider, p.Target.Model, p.Reason)}
+			return &SettingError{p.Role, fmt.Sprintf("%d번째 대상 %s/%s: %s", p.Index+1, p.Target.Provider, p.Target.Model, p.Reason)}
 		}
 	}
 	return nil

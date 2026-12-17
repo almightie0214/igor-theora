@@ -51,7 +51,7 @@ func TestSRTAccountLogin(t *testing.T) {
 	repo := projectRepo(t)
 	c := startConsole(t, home, profile, model)
 	events := c.events(t.Context(), "")
-	path := c.createConversation(repo, "Can I send messages?")
+	path := c.createWithModel(repo, "Can I send messages?", "", modelTarget("coral", "chat"))
 	c.waitReply(events, path, "First account replied.")
 	checkConsoleRegistration(t, c, second)
 	order := func(keys []string, status int) {
@@ -61,7 +61,7 @@ func TestSRTAccountLogin(t *testing.T) {
 	for _, wrong := range [][]string{{"coral"}, {"coral-2", "coral-2"}, {"coral", "codex"}} {
 		order(wrong, 400)
 	}
-	next := c.createConversation(repo, "Which account starts this conversation?")
+	next := c.createWithModel(repo, "Which account starts this conversation?", "", modelTarget("coral", "chat"))
 	c.waitReply(events, next, "Second account replied.")
 	c.call("DELETE", "/api/accounts/coral-2", nil, 200)
 	if _, err := os.Stat(filepath.Join(profile, ".theora", "secrets", "coral-auth-2.json")); !errors.Is(err, os.ErrNotExist) {
@@ -149,6 +149,32 @@ func TestAccountOrderError(t *testing.T) {
 	out, err := childCLI(t, home, profile, "", "status").CombinedOutput()
 	if err != nil || !strings.Contains(string(out), broken) || !strings.Contains(string(out), list.Error) || !strings.Contains(string(out), "codex-2") {
 		t.Fatalf("status: %v: %s", err, out)
+	}
+	checkBrokenAccounts(t, c, path, broken, list.Error)
+}
+
+func checkBrokenAccounts(t *testing.T, c *testConsole, path, broken, warning string) {
+	t.Helper()
+	for _, op := range []struct {
+		method, path string
+		body         any
+	}{
+		{"PUT", "/order", map[string]any{"provider": "codex", "accounts": []string{"codex", "codex-2", "codex-3"}}},
+		{"PUT", "/codex/name", map[string]string{"provider": "codex", "name": "작업"}},
+		{"POST", "", map[string]string{"provider": "codex", "key": "new-key"}},
+		{"DELETE", "/codex-3", nil},
+	} {
+		var problem struct{ Error string }
+		data := c.call(op.method, "/api/accounts"+op.path, op.body, 500)
+		if json.Unmarshal(data, &problem) != nil || problem.Error != warning || !strings.Contains(problem.Error, "고치") || !strings.Contains(problem.Error, "지우") {
+			t.Fatal(string(data))
+		}
+		if raw, err := os.ReadFile(path); err != nil || string(raw) != "{\n !" {
+			t.Fatalf("order changed: %q %v", raw, err)
+		}
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
 	}
 	c.call("DELETE", "/api/accounts/codex-3", nil, 200)
 	if _, err := os.Stat(broken); !errors.Is(err, os.ErrNotExist) {
@@ -266,9 +292,9 @@ func accountWantQuota(t *testing.T, c *testConsole, account string, remaining fl
 func TestAccountRefreshModels(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
-	roles := allRoles(modelTarget("codex", "chat"))
 	// The catalog refresh deduplicates a target shared by the required roles.
-	roles.Orchestrator, roles.Implementer, roles.Reviewer = roles.Assistant, roles.Assistant, roles.Assistant
+	chat := []config.Target{modelTarget("codex", "chat")}
+	roles := config.Roles{Orchestrator: chat, Implementer: chat, Reviewer: chat}
 	roles.Reader = []config.Target{{Provider: "codex", Model: "second", Effort: "low"}}
 	writeSettings(t, home, roles)
 	testdir.WriteJSON(t, filepath.Join(profile, ".theora", "secrets", "codex-auth.json"), accountOAuth("codex"))
@@ -421,16 +447,61 @@ func TestAccountLogout(t *testing.T) {
 	home, profile := testdir.Home(t)
 	for _, suffix := range []string{"", "-2"} {
 		account := accountOAuth("codex")
-		account["email"] = "reader" + suffix + "@example.invalid"
+		account["email"] = map[string]string{"": "missing-domain", "-2": "reader@team@example.invalid"}[suffix]
 		account["account_id"] = "reader" + suffix
 		account["access_token"] = "credential" + suffix
 		testdir.WriteJSON(t, filepath.Join(profile, ".theora", "secrets", "codex-auth"+suffix+".json"), account)
 	}
-	if out, err := childCLI(t, home, profile, "", "logout", "codex").CombinedOutput(); err != nil {
+	checkAccountNames(t, home, profile)
+	before, err := childCLI(t, home, profile, "", "status").CombinedOutput()
+	if err != nil || !bytes.Contains(before, []byte("작업용 · ••••")) || bytes.Contains(before, []byte("missing-domain")) {
+		t.Fatalf("masked email: %v: %s", err, before)
+	}
+	if out, err := childCLI(t, home, profile, "", "logout", "codex").CombinedOutput(); err != nil || !bytes.Contains(out, []byte("작업용 로그아웃함")) {
 		t.Fatalf("logout: %v: %s", err, out)
 	}
 	out, err := childCLI(t, home, profile, "", "status").CombinedOutput()
-	if err != nil || strings.Contains(string(out), "reader@example.invalid") || !strings.Contains(string(out), "reader-2@example.invalid") {
+	if err != nil || strings.Contains(string(out), "작업용") || strings.Contains(string(out), "@team") || !strings.Contains(string(out), "보조 · re••••@example.invalid") {
 		t.Fatalf("status after logout: %v: %s", err, out)
 	}
+	doc, err := os.ReadFile(filepath.Join(profile, ".theora", "secrets", "accounts.json"))
+	if err != nil || bytes.Contains(doc, []byte("작업용")) || !bytes.Contains(doc, []byte("보조")) {
+		t.Fatalf("names after logout: %s %v", doc, err)
+	}
+}
+
+// Names survive reordering and reopening the console without changing the credential keys.
+func checkAccountNames(t *testing.T, home, profile string) {
+	t.Helper()
+	c := startConsole(t, home, profile, "")
+	rename := func(key, name string, status int) string {
+		t.Helper()
+		return string(c.call("PUT", "/api/accounts/"+key+"/name", map[string]string{"provider": "codex", "name": name}, status))
+	}
+	rename("codex", "codex-2", 400)
+	rename("codex-2", "codex", 400)
+	rename("codex", "codex-3", 400)
+	c.call("POST", "/api/accounts", map[string]string{"provider": "codex", "key": "another-fixture"}, 200)
+	c.call("DELETE", "/api/accounts/codex-3", nil, 200)
+	rename("codex", "작업용", 200)
+	if got := rename("codex-2", " 작업용 ", 400); !strings.Contains(got, "이미") {
+		t.Fatal(got)
+	}
+	rename("codex-2", "보조", 200)
+	c.call("PUT", "/api/accounts/order", map[string]any{"provider": "codex", "accounts": []string{"codex-2", "codex"}}, 200)
+	c.stop()
+	c = startConsole(t, home, profile, "")
+	var list struct {
+		Accounts []struct{ Account, Name string }
+	}
+	c.get("/api/accounts", &list)
+	if len(list.Accounts) < 2 || list.Accounts[0].Account != "codex-2" || list.Accounts[0].Name != "보조" || list.Accounts[1].Name != "작업용" {
+		t.Fatal(list)
+	}
+	rename("codex-2", "", 200)
+	if got := string(c.call("GET", "/api/accounts", nil, 200)); strings.Contains(got, "보조") {
+		t.Fatal(got)
+	}
+	rename("codex-2", "보조", 200)
+	c.stop()
 }

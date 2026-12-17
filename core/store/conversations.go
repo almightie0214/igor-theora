@@ -59,12 +59,23 @@ func (w HumanWord) empty() bool {
 }
 
 // Conversation numbers increase on creation, even if the wall clock changes.
-const nextConversationMode = "SELECT coalesce((SELECT mode FROM conversations ORDER BY length(id) DESC,id DESC LIMIT 1),'default')"
+const latestConversation = " FROM conversations JOIN item_lifetimes USING(id) WHERE archived_at IS NULL ORDER BY length(id) DESC,id DESC LIMIT 1"
 
-func (s *Store) NextConversationMode() (string, error) {
+func (s *Store) ConversationDefaults() (string, *config.Target, error) {
 	var mode string
-	err := s.db.QueryRow(nextConversationMode).Scan(&mode)
-	return mode, err
+	var raw []byte
+	err := s.db.QueryRow("SELECT mode,model"+latestConversation).Scan(&mode, &raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "default", nil, nil
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	var model config.Target
+	if err = json.Unmarshal(raw, &model); err != nil {
+		return "", nil, err
+	}
+	return mode, &model, nil
 }
 
 func (s *Store) CreateConversation(repo, task, parentDir, mode string, model config.Target, first HumanWord, prepare func(dir string) error) (Conversation, error) {
@@ -83,7 +94,7 @@ func (s *Store) CreateConversation(repo, task, parentDir, mode string, model con
 	c.Title = string(runes[:min(40, len(runes))])
 	err = s.write(func(tx *sql.Tx) error {
 		if mode == "" {
-			if err := tx.QueryRow(nextConversationMode).Scan(&c.Mode); err != nil {
+			if err := tx.QueryRow("SELECT coalesce((SELECT mode" + latestConversation + "),'default')").Scan(&c.Mode); err != nil {
 				return err
 			}
 		}

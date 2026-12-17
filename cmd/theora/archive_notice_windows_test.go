@@ -154,7 +154,8 @@ func openArchiveChats(t *testing.T, j *consoleJob, c *testConsole, provider chat
 	link := func(title string) string {
 		t.Helper()
 		var created struct{ ID string }
-		data := c.call("POST", "/api/conversations", map[string]string{"repo": j.repo, "task": j.id, "text": title, "mode": "auto"}, 200)
+		c.listChatModels("codex")
+		data := c.call("POST", "/api/conversations", map[string]any{"model": modelTarget("codex", "chat"), "repo": j.repo, "task": j.id, "text": title, "mode": "auto"}, 200)
 		if err := json.Unmarshal(data, &created); err != nil {
 			t.Fatal(err)
 		}

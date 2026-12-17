@@ -21,7 +21,6 @@
 .gnode .ck{color:var(--ok);font-weight:700}
 .gexp{position:absolute;width:20px;height:20px;border-radius:10px;border:0;padding:0;background:var(--bg);color:var(--soft);cursor:pointer;display:grid;place-items:center;box-shadow:0 0 0 1px var(--line-strong);z-index:1}
 .gexp:hover{background:var(--hover);color:var(--ink)}
-.gexp svg.i{width:12px;height:12px;stroke-width:2}
 /* A chat row the graph jumped to. */
 .jump{background:var(--sel);border-radius:8px;transition:background-color var(--t-slow)}
 

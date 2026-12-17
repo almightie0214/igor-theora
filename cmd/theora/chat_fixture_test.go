@@ -31,7 +31,7 @@ func linkFolder(t *testing.T, link, target string) {
 	})
 }
 
-// configureModel gives the test profile a fixture API key and configures the assistant and required task roles.
+// configureModel gives the test profile a fixture API key and configures task roles.
 func configureModel(t *testing.T, home, profile string) {
 	t.Helper()
 	writeSettings(t, home, allRoles(modelTarget("codex", "chat")))
@@ -65,8 +65,24 @@ func (c *testConsole) createConversation(repo, text string) string {
 
 func (c *testConsole) createConversationWithMode(repo, text, mode string) string {
 	c.t.Helper()
+	return c.createWithModel(repo, text, mode, modelTarget("codex", "chat"))
+}
+
+func (c *testConsole) createWithModel(repo, text, mode string, target config.Target) string {
+	c.t.Helper()
+	c.listChatModels(target.Provider)
+	return c.createListedConversation(repo, text, mode, target)
+}
+
+func (c *testConsole) listChatModels(provider string) {
+	c.t.Helper()
+	c.call("POST", "/api/models/refresh", map[string]string{"provider": provider}, 200)
+}
+
+func (c *testConsole) createListedConversation(repo, text, mode string, target config.Target) string {
+	c.t.Helper()
 	var created struct{ ID string }
-	word := map[string]string{"repo": repo, "text": text}
+	word := map[string]any{"repo": repo, "text": text, "model": target}
 	if mode != "" {
 		word["mode"] = mode
 	}
@@ -91,7 +107,7 @@ func allRoles(target config.Target) config.Roles {
 	planner.Model, author.Model, review.Model = "planner", "author", "review"
 	return config.Roles{
 		Orchestrator: []config.Target{planner}, Implementer: []config.Target{author},
-		Reviewer: []config.Target{review}, Assistant: []config.Target{target},
+		Reviewer: []config.Target{review, target},
 	}
 }
 

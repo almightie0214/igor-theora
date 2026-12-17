@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { roleName, type Account, type AccountProvider, type UsageTotals } from './api'
+import { accountName, roleName, type Account, type AccountProvider, type UsageTotals } from './api'
 import { useNow } from './Quota'
 import { compact } from './detail'
 import { hitRate, reported } from './TokenUsage'
@@ -56,8 +56,9 @@ export function Usage({project, version, providers, accounts}: {project: string;
       case 'provider': return [providerName(r.key), '']
       case 'model': return [r.key, providerName(r.provider)]
       case 'account': {
-        const kind = accounts.find(a => a.account === r.key && a.provider === r.provider)?.kind
-        return [r.key, [providerName(r.provider), kind && kinds[kind]].filter(Boolean).join(' · ')]
+        const account = accounts.find(a => a.account === r.key && a.provider === r.provider)
+        const kind = account?.kind
+        return [account ? accountName(account) : r.key, [providerName(r.provider), kind && kinds[kind]].filter(Boolean).join(' · ')]
       }
       case 'role': return [roleName(r.key), '']
       case 'owner': return [r.kind === 'task' ? [r.key, r.title].filter(Boolean).join(' ') : r.title || r.key, project ? '' : (r.repo || '').split(/[\\/]/).pop() || '']
@@ -66,7 +67,7 @@ export function Usage({project, version, providers, accounts}: {project: string;
   }
   const total = report?.total
   return <>
-    <div className="s-head"><h2>사용량</h2><div className="s-end">
+    <div className="s-head"><div className="s-end">
       <select className="s-quiet" aria-label="기간" value={days} onChange={e => setDays(Number(e.target.value))}>
         {periods.map(([label, value]) => <option key={value} value={value}>{label}</option>)}
       </select></div></div>
@@ -79,7 +80,7 @@ export function Usage({project, version, providers, accounts}: {project: string;
     </div>}
     <div className="s-head"><div className="s-seg" role="group" aria-label="묶는 기준">{Object.entries(groupings).map(([id, label]) =>
       <button key={id} aria-pressed={by === id} onClick={() => setBy(id as Grouping)}>{label}</button>)}</div></div>
-    {report && total && <div className="usage-scroll"><table className="usage-table" aria-label={groupings[by] + '별 사용량'}><thead><tr>
+    {report && total && <div className="usage-scroll"><table className="usage-table" aria-label={groupings[by] + '별 토큰 분석'}><thead><tr>
       <th scope="col">{groupings[by]}</th>
       <th scope="col"><abbr title="새 입력 + 캐시 적중 + 캐시 쓰기">입력</abbr></th>
       <th scope="col"><abbr title="캐시를 쓰지 않은 입력">새 입력</abbr></th>
@@ -98,6 +99,6 @@ export function Usage({project, version, providers, accounts}: {project: string;
           <Cache u={r.usage}/><td><Count n={r.usage.output}/></td><Rate u={r.usage}/></tr>
       })}
     </tbody></table></div>}
-    {!report && !result?.error && <p role="status">사용량을 읽는 중…</p>}
+    {!report && !result?.error && <p role="status">토큰 분석을 읽는 중…</p>}
   </>
 }

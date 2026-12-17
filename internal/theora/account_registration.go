@@ -51,6 +51,34 @@ func (a *consoleAPI) registerAccount(r *http.Request) (any, error) {
 	return map[string]bool{"ok": true}, err
 }
 
+func (a *consoleAPI) renameAccount(r *http.Request) (any, error) {
+	var body struct {
+		Provider string
+		Name     *string
+	}
+	if err := decode(r, &body, 64<<10); err != nil {
+		return nil, err
+	}
+	if body.Name == nil {
+		return nil, &apiError{400, "계정 이름을 입력하세요"}
+	}
+	dir, err := config.SecretsDir(a.profile)
+	if err != nil {
+		return nil, err
+	}
+	err = provider.RenameAccount(r.Context(), dir, body.Provider, r.PathValue("account"), *body.Name)
+	if errors.Is(err, provider.ErrNoAccount) {
+		return nil, &apiError{404, err.Error()}
+	}
+	if errors.Is(err, provider.ErrDuplicateName) || errors.Is(err, provider.ErrReservedName) {
+		return nil, &apiError{400, err.Error()}
+	}
+	if err == nil {
+		a.settingsChanged()
+	}
+	return map[string]bool{"ok": true}, err
+}
+
 func (a *consoleAPI) orderAccounts(r *http.Request) (any, error) {
 	var body struct {
 		Provider string

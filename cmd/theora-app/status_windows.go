@@ -17,7 +17,8 @@ import (
 type inbox struct {
 	connectionError string
 	mu              sync.Mutex
-	lines           []theora.DesktopLine
+	errors          []string
+	portNotice      string
 }
 
 func (d *desktop) listen(s *theora.DesktopSession) {
@@ -33,16 +34,19 @@ func (d *desktop) listen(s *theora.DesktopSession) {
 			case d.notices <- e:
 				return
 			default:
-				e.Line = &theora.DesktopLine{Level: "error", Text: "Windows 알림 전송이 밀려 알림을 보내지 못했습니다."}
+				e.Error = "Windows 알림 전송이 밀려 알림을 보내지 못했습니다."
 			}
 		}
 		i := &d.inbox
 		i.mu.Lock()
-		if e.Line != nil {
-			if len(i.lines) == 32 {
-				i.lines = slices.Delete(i.lines, 0, 1)
+		if e.PortNotice != "" {
+			i.portNotice = e.PortNotice
+		}
+		if e.Error != "" {
+			if len(i.errors) == 32 {
+				i.errors = slices.Delete(i.errors, 0, 1)
 			}
-			i.lines = append(i.lines, *e.Line)
+			i.errors = append(i.errors, e.Error)
 		}
 		i.mu.Unlock()
 		d.refreshInbox()
@@ -88,12 +92,16 @@ func (d *desktop) refreshInbox() {
 func (d *desktop) flush() {
 	i := &d.inbox
 	i.mu.Lock()
-	lines := i.lines
+	messages := i.errors
+	if i.portNotice != "" {
+		d.portNotice = i.portNotice
+		i.portNotice = ""
+	}
 	d.connectionError = i.connectionError
-	i.lines = nil
+	i.errors = nil
 	i.mu.Unlock()
-	for _, line := range lines {
-		d.appendLine(line)
+	for _, message := range messages {
+		d.addError(message)
 	}
 	d.render()
 }

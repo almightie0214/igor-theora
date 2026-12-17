@@ -34,7 +34,6 @@ type Roles struct {
 	Orchestrator []Target `json:"orchestrator"`
 	Implementer  []Target `json:"implementer"`
 	Reviewer     []Target `json:"reviewer"`
-	Assistant    []Target `json:"assistant"`
 	Reader       []Target `json:"reader"`
 	Judge        []Target `json:"judge"`
 }
@@ -42,7 +41,7 @@ type Roles struct {
 func (r Roles) All() iter.Seq2[string, []Target] {
 	return func(yield func(string, []Target) bool) {
 		if yield("orchestrator", r.Orchestrator) && yield("implementer", r.Implementer) &&
-			yield("reviewer", r.Reviewer) && yield("assistant", r.Assistant) && yield("reader", r.Reader) {
+			yield("reviewer", r.Reviewer) && yield("reader", r.Reader) {
 			yield("judge", r.Judge)
 		}
 	}

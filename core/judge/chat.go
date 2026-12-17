@@ -37,7 +37,7 @@ func (c Checker) score(ctx context.Context, t config.Target, state any, q map[st
 	resp, err := c.Roles.Target("judge", t).Complete(ctx, req)
 	if c.Usage != nil && (resp.Model != "" || len(resp.Tried) > 0) {
 		if e := c.Usage(resp); e != nil {
-			return nil, fmt.Errorf("사용량 기록 실패: %w", e)
+			return nil, fmt.Errorf("토큰 수 기록 실패: %w", e)
 		}
 	}
 	if err != nil {

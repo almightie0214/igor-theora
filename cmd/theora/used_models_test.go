@@ -44,15 +44,19 @@ func (c *testConsole) waitUsedModels(events consoleEvents, description string, r
 	}
 }
 
-func checkInterruptedLookup(t *testing.T, heldPath string) {
+func checkInterruptedLookup(t *testing.T) {
+	const heldPath = "/@openai/codex/latest"
 	t.Helper()
 	home, profile := testdir.Home(t)
 	target := modelTarget("codex", "chat")
-	if heldPath == "/backend-api/codex/models" {
-		target.ContextWindow = 0
-	}
-	writeSettings(t, home, allRoles(target))
+	writeSettings(t, home, config.Roles{Reviewer: []config.Target{target}})
 	testdir.WriteJSON(t, filepath.Join(profile, ".theora", "secrets", "codex-auth.json"), accountOAuth("codex"))
+	seed := codexServer(t, func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"models":[{"slug":"chat","context_window":100000,"supported_reasoning_levels":[{"effort":"low"}]}]}`)
+	})
+	if out, err := childCLI(t, home, profile, seed, "models", "codex").CombinedOutput(); err != nil {
+		t.Fatalf("seed catalog: %v: %s", err, out)
+	}
 	started, release := make(chan struct{}, 1), make(chan struct{})
 	finish := sync.OnceFunc(func() { close(release) })
 	defer finish()
@@ -80,9 +84,9 @@ func checkInterruptedLookup(t *testing.T, heldPath string) {
 	repo := projectRepo(t)
 	c := startConsole(t, home, profile, server)
 	events := c.events(t.Context(), "")
-	first := c.createConversation(repo, "Stop this turn")
+	first := c.createListedConversation(repo, "Stop this turn", "", modelTarget("codex", "chat"))
 	receive(t, started, consoleEvents{activity: c.activity}, heldPath)
-	second := c.createConversation(repo, "Keep this turn")
+	second := c.createListedConversation(repo, "Keep this turn", "", modelTarget("codex", "chat"))
 	// The console reports the start of a model request, not entry into the shared wait.
 	waitConsole(t, events, "second conversation working", func() bool { return c.view(second).Status == "working" })
 	c.call("POST", first+"/interrupt", nil, 200)
@@ -101,7 +105,7 @@ func TestUsedModelsRegistryFailure(t *testing.T) {
 	t.Parallel()
 	t.Run("interrupt registry initiator", func(t *testing.T) {
 		t.Parallel()
-		checkInterruptedLookup(t, "/@openai/codex/latest")
+		checkInterruptedLookup(t)
 	})
 	home, profile := testdir.Home(t)
 	writeSettings(t, home, allRoles(modelTarget("codex", "chat")))
@@ -163,33 +167,21 @@ func TestUsedModelsRegistryFailure(t *testing.T) {
 func checkRegistryRecovery(t *testing.T, c *testConsole, repo string, online *atomic.Bool, queries *atomic.Int32) {
 	t.Helper()
 	events := c.events(t.Context(), "")
-	path := c.createConversation(repo, "Try while offline")
-	var view struct{ Status, Error string }
-	waitConsole(t, events, "version failure", func() bool {
-		c.get(path, &view)
-		return view.Status == "error"
-	})
-	if queries.Load() != 2 || !strings.Contains(view.Error, "registry.npmjs.org") || !strings.Contains(view.Error, "503") {
-		t.Fatalf("registry requests %d, conversation %+v", queries.Load(), view)
-	}
+	c.call("POST", "/api/conversations", map[string]any{"repo": repo, "text": "Try while offline", "model": modelTarget("codex", "chat")}, 400)
 	online.Store(true)
 	c.call("GET", usedModelsPath, nil, 200)
 	c.waitUsedModels(events, "automatic registry recovery", func(choices usedChoices) bool {
 		return len(choices.Problems) == 0 && len(choices.Models) == 2
 	})
-	path = c.createConversation(repo, "Try again")
+	path := c.createListedConversation(repo, "Try again", "", modelTarget("codex", "chat"))
 	c.waitReply(events, path, "Recovered")
-	if queries.Load() != 3 {
+	if queries.Load() != 2 {
 		t.Fatalf("registry requests after recovery: %d", queries.Load())
 	}
 }
 
 func TestUsedModelsDiscoverCatalog(t *testing.T) {
 	t.Parallel()
-	t.Run("interrupt catalog initiator", func(t *testing.T) {
-		t.Parallel()
-		checkInterruptedLookup(t, "/backend-api/codex/models")
-	})
 	t.Run("conversation before model picker", checkDiscoveryAfterChat)
 	home, profile := testdir.Home(t)
 	writeSettings(t, home, allRoles(modelTarget("codex", "chat")))
@@ -253,8 +245,8 @@ func TestUsedModelsDiscoverCatalog(t *testing.T) {
 func checkDiscoveryAfterChat(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
-	roles := allRoles(config.Target{Provider: "codex", Model: "chat", Effort: "low"})
-	roles.Orchestrator, roles.Implementer, roles.Reviewer = roles.Assistant, roles.Assistant, roles.Assistant
+	chat := []config.Target{{Provider: "codex", Model: "chat", Effort: "low"}}
+	roles := config.Roles{Orchestrator: chat, Implementer: chat, Reviewer: chat}
 	writeSettings(t, home, roles)
 	testdir.WriteJSON(t, filepath.Join(profile, ".theora", "secrets", "codex-auth.json"), accountOAuth("codex"))
 	var queries atomic.Int32
@@ -294,7 +286,7 @@ func checkDiscoveryAfterChat(t *testing.T) {
 	repo := projectRepo(t)
 	c := startConsole(t, home, profile, server)
 	events := c.events(t.Context(), "")
-	path := c.createConversation(repo, "Hello")
+	path := c.createListedConversation(repo, "Hello", "", modelTarget("codex", "chat"))
 	c.waitReply(events, path, "Known model")
 	if n := queries.Load(); n != 1 {
 		t.Fatalf("known model caused a catalog request: %d", n)
@@ -303,7 +295,7 @@ func checkDiscoveryAfterChat(t *testing.T) {
 	c.waitUsedModels(events, "new model after chat", func(choices usedChoices) bool {
 		return len(choices.Models) == 2 && choices.Models[1].Model == "fresh" && choices.Models[1].Used
 	})
-	path = c.createConversation(repo, "Retry me")
+	path = c.createListedConversation(repo, "Retry me", "", modelTarget("codex", "chat"))
 	c.waitReply(events, path, "New window")
 	var choices usedChoices
 	c.get(usedModelsPath, &choices)
@@ -313,11 +305,12 @@ func checkDiscoveryAfterChat(t *testing.T) {
 }
 
 // Models a provider adds are enabled by default. A person can turn them off,
-// except the models the new-conversation default and the roles use.
+// except the models the roles use.
 func TestUsedModelsSelection(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
-	writeSettings(t, home, allRoles(modelTarget("codex", "chat")))
+	roles := config.Roles{Orchestrator: []config.Target{modelTarget("codex", "planner")}}
+	writeSettings(t, home, roles)
 	testdir.WriteJSON(t, filepath.Join(profile, ".theora", "secrets", "codex-auth.json"), accountOAuth("codex"))
 	var added atomic.Bool
 	var queries atomic.Int32
@@ -389,21 +382,20 @@ func TestUsedModelsSelection(t *testing.T) {
 	check(choices, "chat fresh planner(orchestrator) spare")
 	save := func(model string, used bool, status int) []byte {
 		t.Helper()
-		return c.call("PUT", usedModelsPath, map[string]any{"provider": "codex", "model": model, "used": used}, status)
+		return c.call("PUT", usedModelsPath, map[string]any{"models": []config.ModelName{{Provider: "codex", Model: model}}, "used": used}, status)
 	}
-	save("spare", false, 200)
-	if got := string(save("chat", false, 400)); !strings.Contains(got, "기본 모델") {
-		t.Fatalf("turning off the default: %s", got)
-	}
+	batch := map[string]any{"models": []config.ModelName{{Provider: "codex", Model: "chat"}, {Provider: "codex", Model: "spare"}}, "used": false}
+	c.call("PUT", usedModelsPath, batch, 200)
 	if got := string(save("planner", false, 400)); !strings.Contains(got, "역할에서 빼야") {
 		t.Fatalf("turning off a role model: %s", got)
 	}
 	save("missing", false, 400)
-	check(read(), "chat fresh planner(orchestrator) -spare")
+	check(read(), "-chat fresh planner(orchestrator) -spare")
 	c.stop()
 	c = startConsole(t, home, profile, server)
-	check(read(), "chat fresh planner(orchestrator) -spare")
-	save("spare", true, 200)
+	check(read(), "-chat fresh planner(orchestrator) -spare")
+	batch["used"] = true
+	c.call("PUT", usedModelsPath, batch, 200)
 	check(read(), "chat fresh planner(orchestrator) spare")
 }
 
@@ -465,7 +457,7 @@ func TestUsedModelsEffort(t *testing.T) {
 		t.Fatalf("role with a model without effort: %v: %s", err, out)
 	}
 	events := c.events(t.Context(), "")
-	path := c.createConversation(repo, "Hello")
+	path := c.createListedConversation(repo, "Hello", "", modelTarget("codex", "chat"))
 	c.waitReply(events, path, "Hello from chat")
 	c.call("PUT", path+"/model", config.Target{Provider: "codex", Model: "plain", Effort: "low"}, 400)
 	c.call("PUT", path+"/model", config.Target{Provider: "codex", Model: "vague"}, 400)
@@ -510,7 +502,7 @@ func checkHandWrittenEfforts(t *testing.T, c *testConsole, home, profile, server
 	}
 	added := roles
 	added.Reviewer = []config.Target{{Provider: "codex", Model: "chat"}}
-	if got := string(c.call("PUT", "/api/settings/roles", map[string]any{"roles": added}, 400)); !strings.Contains(got, "roles.reviewer: 1번째 대상 codex/chat: effort") {
+	if got := string(c.call("PUT", "/api/settings/roles", map[string]any{"roles": added}, 400)); !strings.Contains(got, "1번째 대상 codex/chat: effort") {
 		t.Fatalf("a new target the list refuses: %s", got)
 	}
 	retiered := roles

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -369,5 +370,21 @@ func (opts *Options) configure() error {
 	}
 	opts.stall, opts.compact = settings.Stall, settings.Compact
 	opts.roles, err = provider.Load(opts.Home, opts.Profile, opts.Progress, opts.Client, opts.Store)
-	return err
+	if err != nil {
+		return err
+	}
+	var missing []string
+	if opts.roles.Orchestrator == nil {
+		missing = append(missing, "조율자")
+	}
+	if opts.roles.Implementer == nil {
+		missing = append(missing, "구현자")
+	}
+	if opts.roles.Reviewer == nil {
+		missing = append(missing, "리뷰어")
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("%s 모델이 없어 Task를 시작할 수 없습니다", strings.Join(missing, "·"))
+	}
+	return nil
 }

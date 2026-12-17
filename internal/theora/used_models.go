@@ -21,7 +21,6 @@ type usedModel struct {
 }
 
 type usedCatalog struct {
-	Default  *config.Target    `json:"default"`
 	Models   []usedModel       `json:"models"`
 	Problems map[string]string `json:"problems"`
 	// EffortCandidates are what a conversation offers for a model whose efforts nobody knows yet;
@@ -68,11 +67,6 @@ func (a *consoleAPI) readUsedModels(ctx context.Context, mode lookup) (*usedCata
 		return nil, err
 	}
 	c := &usedCatalog{Models: []usedModel{}, Problems: map[string]string{}, EffortCandidates: provider.EffortCandidates, unused: unused}
-	if len(roles.Assistant) > 0 {
-		target := roles.Assistant[0]
-		target.ContextWindow = 0
-		c.Default = &target
-	}
 	c.usedBy = rolesUsing(roles)
 	if _, err := a.usedProviders(ctx, c, mode); err != nil {
 		return nil, err
@@ -80,12 +74,11 @@ func (a *consoleAPI) readUsedModels(ctx context.Context, mode lookup) (*usedCata
 	return c, nil
 }
 
-// rolesUsing names the roles that keep each model in use. The default model stands for
-// the assistant; the judge picks outside this list.
+// The judge picks outside this list.
 func rolesUsing(roles config.Roles) map[config.ModelName][]string {
 	usedBy := map[config.ModelName][]string{}
 	for role, targets := range roles.All() {
-		if role == "assistant" || role == "judge" {
+		if role == "judge" {
 			continue
 		}
 		for _, t := range targets {
@@ -98,8 +91,36 @@ func rolesUsing(roles config.Roles) map[config.ModelName][]string {
 	return usedBy
 }
 
-func (c *usedCatalog) isDefault(name config.ModelName) bool {
-	return c.Default != nil && c.Default.Provider == name.Provider && c.Default.Model == name.Model
+// All new selections, including defaults, must be offered by the conversation picker.
+// Reading the catalog here must not start a network request or replace a working conversation's model.
+func (a *consoleAPI) checkChatModel(ctx context.Context, t config.Target) error {
+	if t.Provider == "" || t.Model == "" {
+		return &apiError{400, "대화 모델을 고르세요"}
+	}
+	catalog, err := a.readUsedModels(ctx, noLookup)
+	if err != nil {
+		return err
+	}
+	for _, m := range catalog.Models {
+		if m.Provider != t.Provider || m.Model != t.Model {
+			continue
+		}
+		if !m.Used {
+			return &apiError{400, "사용 모델에서 뺀 모델은 대화에 쓸 수 없습니다. 설정에서 다시 선택하세요"}
+		}
+		if m.ContextWindow <= 0 {
+			return &apiError{400, "컨텍스트 크기를 모르는 모델은 대화에 쓸 수 없습니다"}
+		}
+		if m.Efforts != nil && len(m.Efforts) == 0 {
+			if t.Effort != "" {
+				return &apiError{400, "선택한 모델은 추론 수준을 받지 않습니다"}
+			}
+		} else if t.Effort == "" {
+			return &apiError{400, "대화 모델의 추론 수준을 고르세요"}
+		}
+		return nil
+	}
+	return &apiError{400, "사용 모델 목록에 없어 대화에 쓸 수 없습니다. 제공자 로그인과 모델 목록을 확인하세요"}
 }
 
 func (c *usedCatalog) listed(name config.ModelName) bool {
@@ -161,21 +182,21 @@ func (c *usedCatalog) note(id string, snapshot provider.CatalogSnapshot) {
 		}
 		name := config.ModelName{Provider: id, Model: model}
 		roles := c.usedBy[name]
-		used := c.isDefault(name) || len(roles) > 0 || !slices.Contains(c.unused, name)
+		used := len(roles) > 0 || !slices.Contains(c.unused, name)
 		c.Models = append(c.Models, usedModel{name, info.Window, info.Efforts, used, roles})
 	}
 }
 
-func (a *consoleAPI) saveUsedModel(r *http.Request) (any, error) {
+func (a *consoleAPI) saveUsedModels(r *http.Request) (any, error) {
 	var body struct {
-		config.ModelName
-		Used *bool `json:"used"`
+		Models []config.ModelName `json:"models"`
+		Used   *bool              `json:"used"`
 	}
-	if err := decode(r, &body, 4096); err != nil {
+	if err := decode(r, &body, 1<<20); err != nil {
 		return nil, err
 	}
-	if body.Used == nil {
-		return nil, &apiError{400, "used에 켜기 여부가 필요합니다"}
+	if len(body.Models) == 0 || body.Used == nil {
+		return nil, &apiError{400, "모델 목록과 사용 여부가 필요합니다"}
 	}
 	a.rolesMu.Lock()
 	defer a.rolesMu.Unlock()
@@ -183,18 +204,21 @@ func (a *consoleAPI) saveUsedModel(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	i := slices.IndexFunc(c.Models, func(m usedModel) bool { return m.ModelName == body.ModelName })
-	switch {
-	case i < 0:
-		return nil, &apiError{400, "사용 모델 후보가 아닙니다"}
-	case !*body.Used && c.isDefault(body.ModelName):
-		return nil, &apiError{400, "새 대화의 기본 모델이라 끌 수 없습니다"}
-	case !*body.Used && len(c.Models[i].Roles) > 0:
-		return nil, &apiError{400, "역할이 쓰는 모델이라 끌 수 없습니다. 역할에서 빼야 끌 수 있습니다"}
+	changed := []config.ModelName{}
+	for _, name := range body.Models {
+		if !c.listed(name) {
+			return nil, &apiError{400, "사용 모델 후보가 아닙니다"}
+		}
+		if !*body.Used && len(c.usedBy[name]) > 0 {
+			return nil, &apiError{400, "역할이 쓰는 모델이라 끌 수 없습니다. 역할에서 빼야 끌 수 있습니다"}
+		}
+		if !slices.Contains(changed, name) {
+			changed = append(changed, name)
+		}
 	}
-	unused := c.keptUnused(body.ModelName)
+	unused := c.keptUnused(changed)
 	if !*body.Used {
-		unused = append(unused, body.ModelName)
+		unused = append(unused, changed...)
 	}
 	if err := config.SaveUnusedModels(a.home, unused); err != nil {
 		return nil, err
@@ -205,11 +229,11 @@ func (a *consoleAPI) saveUsedModel(r *http.Request) (any, error) {
 
 // keptUnused is the off list without changed. An entry goes only when its provider
 // lists models without it; a provider signed out, unreadable or not yet listed keeps its entries.
-func (c *usedCatalog) keptUnused(changed config.ModelName) []config.ModelName {
+func (c *usedCatalog) keptUnused(changed []config.ModelName) []config.ModelName {
 	unused := []config.ModelName{}
 	for _, name := range c.unused {
 		listing := slices.ContainsFunc(c.Models, func(m usedModel) bool { return m.Provider == name.Provider })
-		if name != changed && (c.listed(name) || !listing) {
+		if !slices.Contains(changed, name) && (c.listed(name) || !listing) {
 			unused = append(unused, name)
 		}
 	}

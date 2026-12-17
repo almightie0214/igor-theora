@@ -118,7 +118,8 @@ func (s *Store) ConsoleDetail(ctx context.Context, id string) (ConsoleDetail, er
  'intervention_stage',intervention_stage,'verdict',json(verdict)) FROM rounds r WHERE task_id=? ORDER BY number`},
 		{&d.Pieces, consolePieces}, {&d.Sessions, consoleSessions}, {&d.Decisions, taskDecisions},
 		{&d.Messages, taskMessages},
-		{&d.ProviderSwitches, `SELECT json_object('id',id,'summary',summary,'recorded_at',recorded_at)
+		{&d.ProviderSwitches, `SELECT json_object('id',id,'summary',summary,'recorded_at',recorded_at,
+ 'attempt_accounts',(SELECT json_group_array(value->>'account') FROM json_each(data,'$.tried')))
  FROM events WHERE task_id=? AND kind IN ('model_response','memo_model_response')
  AND data->>'status' IN ('completed','incomplete') AND json_array_length(data,'$.tried')>0 ORDER BY id`},
 	} {

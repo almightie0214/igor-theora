@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { errorText, request, type Account, type AccountList, type AccountProvider } from './api'
+import { accountName, errorText, request, type Account, type AccountList, type AccountProvider } from './api'
 import { AccountDialog, type AddStep } from './AccountDialog'
 import { Icon, IconButton } from './icons'
 import { OrderHandle, reordered, SettingsDialog } from './SettingsControls'
@@ -27,6 +27,53 @@ function accountStep(p:AccountProvider,a:Account):AddStep {
   if (a.logged_in) return {provider:p.id,page:a.kind === 'subscription' ? 'login' : a.kind === 'service_account' ? 'service' : 'key'}
   if (p.login && p.key) return {page:'providers',provider:p.id}
   return {provider:p.id,page:p.service_account ? 'service' : p.login ? 'login' : 'key'}
+}
+
+function AccountIdentity({account:a, judgeOnly, refresh}: {account:Account; judgeOnly?:boolean; refresh:()=>void}) {
+  const [editing,setEditing] = useState(false)
+  const [saving,setSaving] = useState(false)
+  const [error,setError] = useState('')
+  const [visible,setVisible] = useState(false)
+  const label = accountName(a)
+  const kind = a.kind === 'subscription' ? '구독' : a.kind === 'service_account' ? '서비스 계정' : 'API 키'
+  const info = [kind,a.kind === 'subscription' && a.plan,judgeOnly && '판정 전용'].filter(Boolean).join(' · ')
+  async function save(value:string) {
+    setEditing(false)
+    const name = value.trim()
+    if ((name || a.account) === label) return
+    setSaving(true)
+    try {
+      await request('/api/accounts/'+encodeURIComponent(a.account)+'/name',{provider:a.provider,name},undefined,'PUT')
+      refresh()
+    } catch (e) {setError(errorText(e))}
+    finally {setSaving(false)}
+  }
+  const toggle = visible ? '이메일 가리기' : '이메일 보이기'
+  return <div className="account-who">
+    {editing ? <input className="account-edit" aria-label="계정 이름" autoFocus defaultValue={label} onFocus={e => e.target.select()}
+      onBlur={e => void save(e.target.value)}
+      onKeyDown={e => {
+        if (e.nativeEvent.isComposing) return
+        if (e.key === 'Enter') {e.preventDefault(); e.currentTarget.blur()}
+        if (e.key === 'Escape') {
+          e.preventDefault(); e.stopPropagation()
+          e.currentTarget.value = label
+          e.currentTarget.blur()
+        }
+      }}/> : a.account ? <button className="account-name" title={label+' 이름 바꾸기'} disabled={saving}
+        onClick={() => {setError(''); setEditing(true)}}>{label}</button> : <b>{label}</b>}
+    {a.logged_in && <small><span>{info}{a.email && ' · '}</span>
+      {a.email && <><span className="account-email">{visible ? a.email : maskEmail(a.email)}</span>
+        <button className="email-toggle" aria-label={toggle} title={toggle}
+          onClick={() => setVisible(!visible)}><Icon name={visible ? 'eyeOff' : 'eye'}/></button></>}
+    </small>}
+    {error && <div role="alert">{error}</div>}
+  </div>
+}
+
+function maskEmail(email:string) {
+  const at = email.lastIndexOf('@')
+  return at < 0 ? '••••' : Array.from(email.slice(0,at)).slice(0,2).join('')+'••••'+email.slice(at)
 }
 
 export function Accounts({data,error,refresh,version}: {data?:AccountList; error?:string; version:number; refresh:()=>void}) {
@@ -75,7 +122,7 @@ export function Accounts({data,error,refresh,version}: {data?:AccountList; error
   }
   const providers = data?.providers ?? []
   const add = () => setStep(data?.login && !data.login.error ? {page:'login',provider:data.login.provider} : {page:'providers'})
-  return <section aria-labelledby="accounts-heading"><div className="s-head"><h2 id="accounts-heading">계정</h2><div className="s-end">
+  return <section aria-label="계정"><div className="s-head"><div className="s-end">
     <IconButton name="refresh" label="한도·잔액 다시 조회" disabled={busy} onClick={quotas}/>
     <button className="s-text" disabled={!data} onClick={add}><Icon name="plus"/>계정 추가</button></div></div>
     {(error || data?.order_error || failure) && <div className="banner err" role="alert">{error || data?.order_error || failure}</div>}
@@ -87,19 +134,18 @@ export function Accounts({data,error,refresh,version}: {data?:AccountList; error
         const rank = new Map(orders[p.id].map((account,i) => [account,i]))
         rows.sort((a,b) => (rank.get(a.account) ?? rows.length) - (rank.get(b.account) ?? rows.length))
       }
-      return <section className="s-group" key={p.id}><h3>{p.name}</h3>{rows.map((a,i) =>
+      return <section className="s-group" key={p.id}><div className="s-head"><h2>{p.name}</h2></div>{rows.map((a,i) =>
         <div className="s-row s-account" data-order-row key={a.account || p.id}>
-          {a.account ? <OrderHandle label={a.account+' 순서 변경'} index={i} count={rows.length} move={(from,to) => order(p.id,rows,from,to)}/> : <span className="s-grip-space"/>}
-          <div className="account-who"><b>{a.account || p.id}</b>{a.logged_in && <small>{[a.kind==='subscription' ? '구독' : a.kind==='service_account' ? '서비스 계정' : 'API 키',
-            a.kind==='subscription' ? a.plan : '',p.judge_only ? '판정 전용' : '',a.email].filter(Boolean).join(' · ')}</small>}</div>
+          {a.account ? <OrderHandle label={accountName(a)+' 순서 변경'} index={i} count={rows.length} move={(from,to) => order(p.id,rows,from,to)}/> : <span className="s-grip-space"/>}
+          <AccountIdentity account={a} judgeOnly={p.judge_only} refresh={refresh}/>
           <div className="account-use"><AccountUsage a={a} now={now} add={() => setStep(accountStep(p,a))}/>
             {!a.auth_error && failures[a.account] && <p className="banner err" role="alert">{failures[a.account]}</p>}</div>
-          {a.account && <IconButton name="trash" className="s-hide" label={a.account+' 제거'} onClick={() => setRemove(a)}/>}
+          {a.account && <IconButton name="trash" className="s-hide" label={accountName(a)+' 제거'} onClick={() => setRemove(a)}/>}
         </div>)}</section>
     })}
     {step && <AccountDialog version={version} initial={step} providers={providers} login={data?.login} close={() => setStep(undefined)} refresh={refresh}
       registered={() => {setStep(undefined); refresh(); void quotas()}}/>}
-    {remove && <SettingsDialog title={remove.account+' 계정을 제거할까요?'} close={() => {if (!busy) setRemove(undefined)}} footer={<>
+    {remove && <SettingsDialog title={accountName(remove)+' 계정을 제거할까요?'} close={() => {if (!busy) setRemove(undefined)}} footer={<>
       <button className="s-text" onClick={() => setRemove(undefined)} disabled={busy}>취소</button>
       <button className="s-text danger" onClick={logout} disabled={busy}>제거</button></>}>
       <p className="s-note">이 계정의 인증 파일과 저장된 한도·잔액을 지웁니다.</p>{failure && <p role="alert">{failure}</p>}</SettingsDialog>}

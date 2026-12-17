@@ -30,14 +30,17 @@ type Answer func(*http.Request, codex.Request) (codex.Response, error)
 // Model returns a client connected to a local streaming Responses provider for this test.
 func Model(t *testing.T, answer Answer) *http.Client {
 	t.Helper()
-	client, err := ModelClient(ModelServer(t, answer))
+	// Task fixtures use configured windows and exercise an unavailable catalog.
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /", ModelHandler(t, answer))
+	client, err := ModelClient(Server(t, mux.ServeHTTP))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return client
 }
 
-// ModelServer exposes the same provider to a child CLI process.
+// ModelServer exposes a catalog and streaming responses to a child CLI process.
 func ModelServer(t *testing.T, answer Answer) string {
 	t.Helper()
 	return Server(t, ModelHandler(t, answer))
@@ -47,6 +50,10 @@ func ModelServer(t *testing.T, answer Answer) string {
 func ModelHandler(t *testing.T, answer Answer) http.HandlerFunc {
 	t.Helper()
 	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/models" {
+			io.WriteString(w, `{"data":[{"id":"chat","context_window":100000},{"id":"review","context_window":100000},{"id":"other","context_window":100000}]}`)
+			return
+		}
 		if r.Method != http.MethodPost {
 			http.NotFound(w, r)
 			return

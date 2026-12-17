@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AlertDialog } from '@astryxdesign/core/AlertDialog'
+import { ConfirmAction } from './Modal'
 import { Dialog } from '@astryxdesign/core/Dialog'
 import { errorText, request } from './api'
 import { Icon, IconButton } from './icons'
@@ -158,10 +158,10 @@ export function SkillSettings({version}: {version: number}) {
     ...data.plugins.map(p => ({...p, kind: 'plugin' as const})),
   ] : []
   rows.sort((a, b) => a.name.localeCompare(b.name, 'en', {sensitivity: 'base'}))
-  return <section aria-labelledby="skills-heading">
-    <div className="s-head"><h2 id="skills-heading">스킬/플러그인</h2><span className="s-end">
+  return <section aria-label="스킬/플러그인">
+    <div className="s-head"><span className="s-end">
       <button className="s-text" onClick={() => setDialog('import')}><Icon name="dl"/>가져오기</button>
-      <button className="s-text primary" onClick={() => setDialog('add')}><Icon name="plus"/>추가</button></span></div>
+      <button className="s-text" onClick={() => setDialog('add')}><Icon name="plus"/>추가</button></span></div>
     {error && <div className="banner err" role="alert">{error}</div>}
     {notes.map(n => <div className="banner" role="status" key={n}><span className="bt">{n}</span></div>)}
     {data && !data.skills.length && !data.plugins.length && <p className="dim">설치된 스킬과 플러그인이 없습니다.</p>}
@@ -179,9 +179,7 @@ export function SkillSettings({version}: {version: number}) {
     </div>)}
     {dialog === 'add' && <AddDialog close={() => setDialog(undefined)} done={r => { setDialog(undefined); setNotes(r.skipped?.length ? [skippedText(r)] : []); reload() }}/>}
     {dialog === 'import' && <ImportDialog close={() => setDialog(undefined)} done={n => { setDialog(undefined); setNotes(n); reload() }}/>}
-    <AlertDialog className="stop-dialog mcp-del" width={420} isOpen={!!remove} onOpenChange={open => { if (!open) setRemove(undefined) }}
-      title={remove?.name + '를 지울까요?'} description={(remove?.kind === 'plugin' ? '플러그인' : '스킬') + ' 폴더를 Theora 홈에서 지웁니다. 다른 도구에서 가져온 원본은 그대로입니다.'}
-      cancelLabel="취소" actionLabel="지우기" onAction={del}
-      onKeyDownCapture={event => { if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); setRemove(undefined) } }}/>
+    {remove && <ConfirmAction action="지우기" close={() => setRemove(undefined)} confirm={del}
+      title={remove?.name + '를 지울까요?'} description={(remove?.kind === 'plugin' ? '플러그인' : '스킬') + ' 폴더를 Theora 홈에서 지웁니다. 다른 도구에서 가져온 원본은 그대로입니다.'}/>}
   </section>
 }

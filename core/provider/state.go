@@ -45,6 +45,6 @@ func (a *account) saved(err error) {
 	if err != nil {
 		a.pool.mu.Lock()
 		defer a.pool.mu.Unlock()
-		fmt.Fprintf(a.pool.progress, "%s/%s 계정 상태 저장 실패: %q\n", a.provider, a.key, err.Error())
+		fmt.Fprintf(a.pool.progress, "%s/%s 계정 상태 저장 실패: %q\n", a.provider, AccountName(a.pool.dir, a.key), err.Error())
 	}
 }

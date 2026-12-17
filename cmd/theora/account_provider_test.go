@@ -160,7 +160,7 @@ func TestSRTAccountProviderToolReply(t *testing.T) {
 				c.call("POST", "/api/accounts", accountVertexCredential(t), 200)
 			}
 			events := c.events(t.Context(), "")
-			path := c.createConversation(repo, "Read title.txt and tell me the title.")
+			path := c.createWithModel(repo, "Read title.txt and tell me the title.", "", modelTarget(tc.provider, "chat"))
 			c.waitReply(events, path, accountTitle)
 			if tc.auth == "ChatGPT" {
 				var list struct {

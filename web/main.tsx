@@ -174,11 +174,12 @@ function App({desktop}: {desktop: boolean}) {
   const panelDetail = detail?.error ? undefined : detail?.data || (lastDetail.current?.summary.id === route.id ? lastDetail.current : undefined)
   const selected = detail?.data?.summary || allTasks.find(t => t.id === route.id)
   const scoped = project ? allTasks.filter(t => t.repo === project) : allTasks
-  const unread = scoped.reduce((n, t) => n + (t.unread || 0), 0)
+  const appUnread = useDesktop()?.errors?.filter(e => !e.read).length ?? 0
+  const unread = appUnread + scoped.reduce((n, t) => n + (t.unread || 0), 0)
   useEffect(() => {
-    const count = allTasks.reduce((n, t) => n + (t.unread || 0), 0)
+    const count = appUnread + allTasks.reduce((n, t) => n + (t.unread || 0), 0)
     document.title = [(allConversations?.data || convList).some(c => c.status === 'asking') && '!', allTasks.some(isRunning) && '●', count > 0 && '(' + count + ')', 'Theora'].filter(Boolean).join(' ')
-  }, [tasks?.data,conversations?.data,allConversations?.data])
+  }, [appUnread,tasks?.data,conversations?.data,allConversations?.data])
   const phone = viewWidth < 760
   const chatTasks = view ? view.tasks.map(t => allTasks.find(row => row.id === t.id) || t) : selected ? [selected] : []
   // An archived Task opens only when the person picks it: opening restores it.
@@ -415,7 +416,7 @@ function App({desktop}: {desktop: boolean}) {
         choose={turn => navigate(panelPath(conv,'changes',{turn:turn === 'all' ? '' : turn}))} openFile={openFile} commented={commented} add={addComment}/></> :
     route.view === 'todos' || !route.id ? <>{head(viewChoice('todos'))}
       <Todos key={view?.id} id={view?.id || ''} items={view?.todos || []} refresh={refreshAll} jump={seq => navigate(conversationPath(route.conversation)+'#word-'+seq,{panel:false})}/></> :
-    panelDetail ? <Panel key={route.id} picker={picker(taskChoice(panelDetail.summary))} detail={panelDetail} route={route} version={detailVersion}
+    panelDetail ? <Panel accounts={accounts?.data?.accounts || []} key={route.id} picker={picker(taskChoice(panelDetail.summary))} detail={panelDetail} route={route} version={detailVersion}
       navigate={navigate} archive={() => archive('task',route.id)} close={desktop ? undefined : togglePanel} connectionError={connectionError} refresh={refreshAll}/> :
     <header className="phead"><span className="panel-load" role="status">{detail?.error || 'Task를 읽는 중…'}</span>{closePanel}</header>
   return <InternationalizationProvider locale="ko-KR" messages={{'ko-KR': koKR}}><Theme theme={theme} mode={mode}>
@@ -485,7 +486,7 @@ function App({desktop}: {desktop: boolean}) {
       {settingsPage && <SettingsModal section={settingsPage} choose={(s: Section) => navigate('/settings/'+s)} close={() => navigate(readPreference(screenKey) || '/')}>
         {settingsPage === 'accounts' ? <Accounts version={version} data={accounts?.data} error={accounts?.error} refresh={refresh}/> :
           settingsPage === 'models' ? <ModelSettings version={version} accounts={accounts?.data} refresh={refresh}/> :
-          settingsPage === 'usage' ? <Usage project={project} version={version+listVersion} providers={accounts?.data?.providers || []} accounts={accounts?.data?.accounts || []}/> :
+          settingsPage === 'tokens' ? <Usage project={project} version={version+listVersion} providers={accounts?.data?.providers || []} accounts={accounts?.data?.accounts || []}/> :
           settingsPage === 'permissions' ? <PermissionSettings projects={projects?.data || []}/> :
           settingsPage === 'mcp' ? <McpSettings version={settingsVersion}/> :
           settingsPage === 'skills' ? <SkillSettings version={settingsVersion}/> :

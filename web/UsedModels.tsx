@@ -3,13 +3,13 @@ import { errorText, request, roleName, type AccountProvider } from './api'
 import { readPreference, savePreference } from './layout'
 import { Icon, IconButton } from './icons'
 import { useRead } from './useRead'
-import { shortWindow, type Target } from './ModelPicker'
+import { shortWindow } from './ModelPicker'
 
 export type UsedModel = {
   // efforts: null when the provider's list does not say, [] when the model takes none.
   provider: string; model: string; context_window?: number; efforts: string[] | null; used: boolean; roles?: string[]
 }
-export type UsedModelList = {default: Target | null; models: UsedModel[]; problems: Record<string,string>; effort_candidates: string[]}
+export type UsedModelList = {models: UsedModel[]; problems: Record<string,string>; effort_candidates: string[]}
 
 const path = '/api/models/used'
 // Providers folded in the used-model dropdown, one id per line.
@@ -51,12 +51,11 @@ export function UsedModels({list, providers, refresh}: {list?: {data?: UsedModel
   }
   return <>
     <div className="s-head"><h2>사용 모델</h2><small>대화와 역할이 고를 수 있는 모델</small>
-      <div className="s-end"><IconButton name="refresh" label="모델 목록 다시 조회" disabled={refreshing}
+      <div className="s-end">{data && <Picker data={data} name={name} refresh={refresh}/>}<IconButton name="refresh" label="모델 목록 다시 조회" disabled={refreshing}
         onClick={() => void lookUp()}/></div></div>
     {list?.error && <p className="model-error" role="alert">{list.error}</p>}
     {refreshError && <p className="model-error" role="alert">{refreshError}</p>}
     {data && Object.entries(data.problems).map(([id, reason]) => <p key={id} className="model-error" role="alert">{name(id)}: {reason}</p>)}
-    {data && !!data.models.length && <Picker data={data} name={name} refresh={refresh}/>}
   </>
 }
 
@@ -81,9 +80,8 @@ function Picker({data, name, refresh}: {data: UsedModelList; name: (id: string) 
     document.addEventListener('pointerdown', outside)
     return () => document.removeEventListener('pointerdown', outside)
   }, [open])
-  const isDefault = (m: UsedModel) => !!data.default && key(data.default) === key(m)
   const roles = (m: UsedModel) => (m.roles || []).map(r => roleName(r)).join('·')
-  const fixed = (m: UsedModel) => isDefault(m) || !!m.roles?.length
+  const fixed = (m: UsedModel) => !!m.roles?.length
   const used = (m: UsedModel) => fixed(m) || (pending[key(m)]?.used ?? m.used)
   const on = data.models.filter(used)
   function toggle() {
@@ -96,20 +94,15 @@ function Picker({data, name, refresh}: {data: UsedModelList; name: (id: string) 
   }
   for (const m of data.models.toSorted((a, b) => Number(used(b)) - Number(used(a))))
     if (!rank.current.has(key(m))) rank.current.set(key(m), rank.current.size)
-  async function save(m: UsedModel, value: boolean) {
-    const edit = {data, used: value}
-    setPending(old => ({...old, [key(m)]: edit}))
+  async function save(models: UsedModel[], value: boolean) {
+    const edit = {data, used:value}
+    setPending(old => ({...old,...Object.fromEntries(models.map(m => [key(m),edit]))}))
     setFailure('')
     try {
-      await request(path, {provider: m.provider, model: m.model, used: value}, undefined, 'PUT')
+      await request(path, {models:models.map(({provider,model}) => ({provider,model})), used:value}, undefined, 'PUT')
     } catch (e) {
-      setFailure(m.model + ': ' + errorText(e))
-      setPending(old => {
-        if (old[key(m)] !== edit) return old
-        const next = {...old}
-        delete next[key(m)]
-        return next
-      })
+      setFailure((models.length === 1 ? models[0].model : name(models[0].provider)) + ': ' + errorText(e))
+      setPending(old => Object.fromEntries(Object.entries(old).filter(([,v]) => v !== edit)))
     } finally {
       refresh()
       search.current?.focus()
@@ -135,11 +128,10 @@ function Picker({data, name, refresh}: {data: UsedModelList; name: (id: string) 
     const all = data.models.filter(m => m.provider === id)
     const rows = all.filter(m => !needle || m.model.toLowerCase().includes(needle) || name(id).toLowerCase().includes(needle))
       .toSorted((a, b) => rank.current.get(key(a))! - rank.current.get(key(b))!)
-    return {id, all, rows}
+    return {id, all, rows, count:all.filter(used).length}
   }).filter(g => g.rows.length)
   return <div className="um" ref={box} onKeyDown={onKeyDown}>
-    <button ref={pick} className="um-pick" aria-haspopup="true" aria-expanded={open} title={on.map(m => m.model).join(', ')} onClick={toggle}>
-      <span className="names">{on.map((m, i) => <Fragment key={key(m)}>{i > 0 && <span className="sep">·</span>}{m.model}</Fragment>)}</span>
+    <button aria-label="사용 모델 선택" ref={pick} className="um-pick" aria-haspopup="true" aria-expanded={open} onClick={toggle}>
       <span className="um-count">{on.length} / {data.models.length}</span>
     </button>
     {open && <div className="um-pop">
@@ -147,14 +139,18 @@ function Picker({data, name, refresh}: {data: UsedModelList; name: (id: string) 
         value={query} onChange={e => setQuery(e.target.value)}/></label>
       {failure && <p className="model-error um-failure" role="alert">{failure}</p>}
       <div className="um-list" role="group" aria-label="사용 모델">{groups.length ? groups.map(g => <Fragment key={g.id}>
-        <h5><button className="um-group" aria-expanded={!!needle || !folded.has(g.id)} onClick={() => fold(g.id)}>
-          <Icon name="down"/>{name(g.id)}<small>{g.all.filter(used).length} / {g.all.length}</small></button></h5>
+        <h5><input type="checkbox" aria-label={name(g.id)+' 모델 전체 선택'} checked={g.count === g.all.length}
+          ref={box => {if (box) box.indeterminate = g.count > 0 && g.count < g.all.length}}
+          disabled={g.all.every(fixed) || g.all.some(m => key(m) in pending)}
+          onChange={e => void save(g.all.filter(m => !fixed(m)),e.target.checked)}/>
+          <button className="um-group" aria-expanded={!!needle || !folded.has(g.id)} onClick={() => fold(g.id)}>
+          <Icon name="down"/>{name(g.id)}<small>{g.count} / {g.all.length}</small></button></h5>
         {(needle || !folded.has(g.id)) && g.rows.map(m => {
           const users = roles(m)
           return <label key={key(m)} className={'um-item' + (fixed(m) ? ' fixed' : '')}
-            title={isDefault(m) ? '새 대화의 기본 모델' : users ? users + '가 씀 · 역할에서 빼야 끌 수 있음' : undefined}>
-            <input type="checkbox" checked={used(m)} disabled={fixed(m) || key(m) in pending} onChange={e => void save(m, e.target.checked)}/>
-            <span><Marked text={m.model} query={needle}/>{isDefault(m) && <span className="tag">기본</span>}
+            title={users ? users + '가 씀 · 역할에서 빼야 끌 수 있음' : undefined}>
+            <input type="checkbox" checked={used(m)} disabled={fixed(m) || key(m) in pending} onChange={e => void save([m], e.target.checked)}/>
+            <span><Marked text={m.model} query={needle}/>
               {users && <span className="tag used">{users}</span>}</span>
             <small className="num">{shortWindow(m.context_window) || '—'}</small><small>{effortRange(m.efforts)}</small>
           </label>

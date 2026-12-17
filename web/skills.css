@@ -1,14 +1,16 @@
 /* Skill rows reuse the settings row actions. */
-.s-row.krow{align-items:flex-start;padding:6px 0}
-.kmain{flex:1;min-width:0;padding-top:4px}
-.kname{font-weight:600;font-size:13px;overflow-wrap:anywhere}
-.kdesc{font-size:12px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.kparts{font-size:12px;color:var(--soft);margin-top:2px}
-.kparts .ks{font-family:var(--mono);color:var(--muted)}
-.kerr{font-size:12px;color:var(--err);margin-top:2px;display:flex;align-items:center;gap:6px}
+.kmain{flex:1;min-width:0}
+.kname{overflow-wrap:anywhere}
+.kdesc{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.krow .kname {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.krow .kmain:has(.kparts) {display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:8px}
+.krow .kparts,.krow .kerr {grid-column:1 / -1}
+.kparts {overflow:auto;white-space:nowrap}
+.kparts .ks{font-family:var(--mono)}
+.kerr{color:var(--err);margin-top:2px;display:flex;align-items:center;gap:6px}
 .kside{display:flex;align-items:center;gap:4px;flex:none}
 /* Keep each tool above its own rows while scrolling. */
-.tgroup{position:sticky;top:0;z-index:1;background:color-mix(in oklab,var(--ink) 6%,var(--raised));display:flex;align-items:center;gap:8px;height:30px;margin:0 -16px;padding:0 16px;font-size:12px;font-weight:600;color:var(--muted)}
+.tgroup{position:sticky;top:0;z-index:1;background:color-mix(in oklab,var(--ink) 6%,var(--raised));display:flex;align-items:center;gap:8px;height:30px;margin:0 -16px;padding:0 16px}
 .import-list > [role=group]+[role=group]{margin-top:8px}
 .tgroup input,.skill-choice input{margin:0;accent-color:var(--accent);flex:none}
 .skill-choice{display:flex;align-items:flex-start;gap:8px;padding:7px 0 7px 22px;border-bottom:1px solid var(--line);cursor:pointer}
@@ -16,6 +18,4 @@
 .skill-choice input{margin-top:3px}
 .skill-choice .kmain{padding-top:0}
 .skill-choice.off{cursor:default}
-.skill-choice .kname .plugin-tag{font-weight:400;font-size:11px;color:var(--muted);margin-left:6px}
-.skill-choice .same{font-size:12px;color:var(--muted)}
-.skill-choice.off .kname{color:var(--muted)}
+.skill-choice .kname .plugin-tag{margin-left:6px}

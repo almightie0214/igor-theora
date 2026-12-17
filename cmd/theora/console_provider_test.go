@@ -235,11 +235,14 @@ func TestConsoleProviderSwitch(t *testing.T) {
 	}
 	c := startConsole(t, j.home, j.profile, "")
 	var d struct {
-		Switches []struct{ Summary string } `json:"provider_switches"`
+		Switches []struct {
+			Summary  string
+			Accounts []string `json:"attempt_accounts"`
+		} `json:"provider_switches"`
 	}
 	c.get("/api/tasks/"+j.id, &d)
 	skip := "codex/unwritten · 건너뜀 · roles.implementer: 목록이 effort를 알려 주지 않아 effort를 적어야 합니다 → codex/unlisted · 건너뜀 · roles.implementer: 목록 조회 실패 → codex/author"
-	if len(d.Switches) != 2 || !strings.Contains(d.Switches[0].Summary, "계정 한도") || d.Switches[1].Summary != skip {
+	if len(d.Switches) != 2 || strings.Join(d.Switches[0].Accounts, ",") != "codex" || strings.Join(d.Switches[1].Accounts, ",") != "," || !strings.Contains(d.Switches[0].Summary, "계정 한도") || d.Switches[1].Summary != skip {
 		t.Fatalf("account switch and skipped target in progress: %+v", d.Switches)
 	}
 	for e := range c.events(t.Context(), "0").stream {

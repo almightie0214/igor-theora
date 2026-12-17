@@ -52,7 +52,7 @@ func (c Checker) decision(ctx context.Context, target config.Target, state any, 
 			values, usage, err = decisionScores(target.Provider, data, q, ids)
 			if c.Usage != nil && usage != (codex.Usage{}) {
 				if e := c.Usage(codex.Response{Provider: target.Provider, Model: target.Model, Account: account, Usage: usage}); e != nil {
-					return nil, fmt.Errorf("사용량 기록 실패: %w", e)
+					return nil, fmt.Errorf("토큰 수 기록 실패: %w", e)
 				}
 			}
 			if err == nil {

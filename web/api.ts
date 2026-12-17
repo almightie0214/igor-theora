@@ -61,6 +61,7 @@ export interface Project { repo: string; name: string }
 export interface Account {
   provider: string
   account: string
+  name?: string
   kind?: 'subscription' | 'key' | 'service_account'
   auth_error?: string
   logged_in: boolean
@@ -70,6 +71,8 @@ export interface Account {
   rejection?: { reason: string; status?: number }
   windows?: { label: string; remaining_percent: number | null; resets_at: string | null }[]
 }
+
+export const accountName = (a: Account) => a.name || a.account || a.provider
 
 export interface AccountProvider { id: string; name: string; login: boolean; key: boolean; service_account: boolean; judge_only: boolean }
 export interface AccountLogin { provider: string; url?: string; code?: string; error?: string }
@@ -105,9 +108,9 @@ export async function request<T>(path: string, body?: unknown, signal?: AbortSig
   }
   if (!response.ok) {
     const error = await response.text()
-    let reason = error
-    try { reason = JSON.parse(error).error || error } catch { /* Plain HTTP error. */ }
-    throw new Error(reason || String(response.status))
+    let problem
+    try { problem = JSON.parse(error) } catch { /* Plain HTTP error. */ }
+    throw Object.assign(new Error(problem?.error || error || String(response.status)), {role:problem?.role})
   }
   return response.json()
 }

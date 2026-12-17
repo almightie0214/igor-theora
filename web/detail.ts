@@ -110,7 +110,7 @@ export interface Detail {
     context_usage: number | null; last_tool: { name: string } | null } | null
   acceptance: { snapshot: string; command: string; pinned_at: string } | null
   landing: Landing | null
-  provider_switches: { id: number; recorded_at: string; summary: string }[]
+  provider_switches: { id: number; recorded_at: string; summary: string; attempt_accounts: string[] }[]
 }
 
 const compactNumber = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })

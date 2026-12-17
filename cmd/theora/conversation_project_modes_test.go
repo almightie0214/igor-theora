@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strconv"
@@ -14,13 +15,14 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-func TestConversationInheritsLatestMode(t *testing.T) {
+func TestConversationInheritsLatestDefaults(t *testing.T) {
 	t.Parallel()
 	home, profile := configuredHome(t)
 	model := testdir.ModelServer(t, func(*http.Request, codex.Request) (codex.Response, error) {
@@ -28,10 +30,16 @@ func TestConversationInheritsLatestMode(t *testing.T) {
 	})
 	c := startConsole(t, home, profile, model)
 	events := c.events(t.Context(), "")
-	nextMode := func(want string) {
+	defaults := func(want string, target *config.Target) {
 		t.Helper()
-		var next struct{ Mode string }
-		c.get("/api/conversations/next-mode", &next)
+		var next struct {
+			Mode  string
+			Model *config.Target
+		}
+		c.get("/api/conversations/defaults", &next)
+		if !reflect.DeepEqual(next.Model, target) {
+			t.Fatalf("unexpected defaults: %+v", next.Model)
+		}
 		if next.Mode != want {
 			t.Fatalf("next mode = %q, want %q", next.Mode, want)
 		}
@@ -46,7 +54,7 @@ func TestConversationInheritsLatestMode(t *testing.T) {
 		return path
 	}
 
-	nextMode("default")
+	defaults("default", nil)
 	const settings = "/api/sandbox/settings"
 	var sandbox struct {
 		Seconds int `json:"idle_seconds"`
@@ -58,14 +66,30 @@ func TestConversationInheritsLatestMode(t *testing.T) {
 	c.call("PUT", settings, map[string]int{"idle_seconds": 0}, 400)
 	c.call("PUT", settings, map[string]int{"idle_seconds": 35}, 200)
 	firstRepo, otherRepo := projectRepo(t), projectRepo(t)
+	c.call("POST", "/api/conversations", map[string]string{"repo": firstRepo, "text": "Hello"}, 400)
 	first := open(firstRepo, "", "default")
+	c.call("PUT", first+"/model", map[string]string{}, 400)
+	chat := config.Target{Provider: "codex", Model: "chat", Effort: "low"}
 	open(firstRepo, "full", "full")
 	c.call("PUT", first+"/mode", map[string]string{"mode": "edit"}, 400)
 	c.call("PUT", first+"/mode", map[string]string{"mode": "auto"}, 200)
-	nextMode("full")
+	defaults("full", &chat)
 	last := open(otherRepo, "", "full")
 	c.call("PUT", last+"/mode", map[string]string{"mode": "auto"}, 200)
-	nextMode("auto")
+	tiered := config.Target{Provider: "codex", Model: "review", Effort: "high", ServiceTier: "priority"}
+	c.call("PUT", last+"/model", tiered, 200)
+	defaults("auto", &tiered)
+	other := config.Target{Provider: "codex", Model: "other", Effort: "low"}
+	c.call("PUT", last+"/model", other, 200)
+	defaults("auto", &other)
+	toggle := func(used bool) {
+		c.call("PUT", usedModelsPath, map[string]any{"models": []config.ModelName{{Provider: other.Provider, Model: other.Model}}, "used": used}, 200)
+	}
+	toggle(false)
+	defaults("auto", nil)
+	checkUnavailableChat(t, c, last, otherRepo, other)
+	toggle(true)
+	defaults("auto", &other)
 
 	c.stop()
 	c = startConsole(t, home, profile, model)
@@ -75,7 +99,25 @@ func TestConversationInheritsLatestMode(t *testing.T) {
 		t.Fatal(sandbox)
 	}
 	c.call("POST", last+"/archive", nil, 200)
-	nextMode("full")
+	defaults("full", &chat)
+	c.call("DELETE", "/api/accounts/codex", nil, 200)
+	defaults("full", nil)
+	checkUnavailableChat(t, c, first, firstRepo, chat)
+}
+
+func checkUnavailableChat(t *testing.T, c *testConsole, path, repo string, target config.Target) {
+	t.Helper()
+	for _, reason := range [][]byte{
+		c.call("POST", "/api/conversations", map[string]any{"repo": repo, "model": target, "text": "Hello"}, 400),
+		c.call("PUT", path+"/model", target, 400),
+	} {
+		if !strings.Contains(string(reason), "대화에 쓸 수 없습니다") {
+			t.Fatal(string(reason))
+		}
+	}
+	if got := c.view(path).Model; got != target {
+		t.Fatalf("current model %v, want %v", got, target)
+	}
 }
 
 func TestSRTConversationRestoresFilesWithoutGit(t *testing.T) {

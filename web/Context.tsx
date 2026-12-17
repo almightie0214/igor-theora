@@ -37,7 +37,7 @@ function Breakdown({view}: {view: Transcript}) {
   const pct = (tokens: number) => Math.round(100 * tokens / window)
   return <div className="context-summary">
     <div>{input.toLocaleString()} / {window.toLocaleString()} ({pct(input)}%)</div>
-    <progress aria-label="컨텍스트 사용량" value={input} max={window}/>
+    <progress aria-label="컨텍스트 토큰 수" value={input} max={window}/>
     <ul>{rows.map(([name, tokens, estimate], i) => <li key={name}>
       <i className={'context-color color-' + i}/><span>{name}</span>
       <span>{estimate && '약 '}{tokens.toLocaleString()}</span><span>{pct(tokens)}%</span></li>)}</ul>

@@ -173,12 +173,13 @@ func (a *consoleAPI) announceConsole(ready chan<- uint16, number, previous uint1
 		ready <- number
 	}
 	if a.portErr != nil {
-		a.output.line("error", a.portErr.Error())
+		a.output.failureNotice(a.portErr.Error())
 	}
 	if previous != 0 && previous != number {
-		a.output.line("port", fmt.Sprintf("기억한 포트(%d)가 사용 중이거나 예약되어 폰 연결 포트가 바뀌었습니다. 새 포트(%d)로 연결하려면 이 PC에서 다음 명령을 실행하세요.\ntailscale serve --bg http://%s", previous, number, a.addr))
+		notice := fmt.Sprintf("기억한 포트(%d)가 사용 중이거나 예약되어 폰 연결 포트가 바뀌었습니다. 새 포트(%d)로 연결하려면 이 PC에서 다음 명령을 실행하세요.\ntailscale serve --bg http://%s", previous, number, a.addr)
+		fmt.Fprintln(a.output.terminal, notice)
+		a.output.publish(DesktopEvent{PortNotice: notice})
 	}
-	a.output.line("info", "지난 세션의 샌드박스 정리 중")
 }
 
 // consoleHandler binds the API to one home, user profile and listener. Close it before its store.

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { conversationEndpoint, conversationPath, errorText, request, taskPath, type Project, type Task } from './api'
 import { modeHelp, modes, type Mode, type Conversation, type View, type Waiting } from './conversation'
-import { ChatModel, effortFor, useChatModels, type Target } from './ChatModel'
+import { availableModel, ChatModel, useChatModels, type Target } from './ChatModel'
 import { FolderPick } from './FolderPick'
 import { IconButton } from './icons'
 import { FileChips } from './FileChips'
@@ -81,13 +81,13 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh,
   const repo = cli?.repo || project
   const branch = useRead<{branch:string}>(!view && repo ? '/api/projects/branch?repo='+encodeURIComponent(repo) : '',0)
   const [modeBusy,setModeBusy] = useState(false)
-  const nextMode = useRead<{mode:Mode}>(view ? '' : '/api/conversations/next-mode',version+listVersion)
+  const defaults = useRead<{mode:Mode;model:Target|null}>(view ? '' : '/api/conversations/defaults',version+listVersion)
   const [chosen,setChosen] = useState<Mode>()
-  const mode = view?.mode || chosen || nextMode?.data?.mode || 'default'
+  const mode = view?.mode || chosen || defaults?.data?.mode || 'default'
   const models = useChatModels(version)
   const [pick,setPick] = useState<Target>()
-  const first = models?.data?.models[0]
-  const model = view ? view.model : pick || models?.data?.default || (first && {provider:first.provider,model:first.model,effort:effortFor(first.efforts ?? [],'medium')})
+  const model = view ? view.model : availableModel(models?.data?.models,pick ?? defaults?.data?.model)
+  const needsModel = !view && !model
   const input = useRef<HTMLInputElement>(null)
   const alive = useRef(true)
   useEffect(() => { alive.current = true; return () => {alive.current = false} },[])
@@ -104,7 +104,7 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh,
     setFiles(prev => [...prev,...added.filter((a): a is FileAttachment => 'data' in a)])
   }
   async function send(later = false) {
-    if (busy || modeBusy || !view && !chosen && !nextMode?.data || reading || !text.trim() && !images.length && !files.length && !comments.length) return
+    if (needsModel || busy || modeBusy || !view && !chosen && !defaults?.data || reading || !text.trim() && !images.length && !files.length && !comments.length) return
     setBusy(true); setError('')
     const word = {text,images:images.map(i => ({mime:i.mime,data:i.url.slice(i.url.indexOf(',')+1)})),...files.length ? {files} : {}}
     try {
@@ -157,7 +157,7 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh,
       <IconButton name="clip" className="attach" label="파일 붙이기" title="파일 붙이기 · 이미지, PDF, 텍스트" onClick={() => {if (!busy) input.current?.click()}}/>
       {(working || view?.status === 'preparing') && <IconButton name="stop" label="응답 멈춤" onClick={() => request(conversationEndpoint(view!.id)+'/interrupt',{}).then(refresh).catch(err => setError(errorText(err)))}/>}
       {working && filled && <IconButton name="later" label="끝나면 전달" title={touch ? undefined : '끝나면 전달 · '+(/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl')+'+Enter'} onClick={() => void send(true)}/>}
-      {(!working || filled) && <IconButton name="send" className="send" label={sendLabel}
+      {(!working || filled) && <IconButton name="send" className="send" disabled={needsModel} label={sendLabel}
         title={touch ? undefined : sendLabel+(working ? ' · Enter' : ' · Enter · Shift+Enter 줄바꿈')} onClick={() => void send()}/>}
     </div></div></>
   const projectLine = <><button className="ctx" aria-haspopup="dialog" disabled={!!cli} onClick={() => setChoosing(true)}>
@@ -167,6 +167,6 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh,
       <FolderPick repo={repo} pick={select}/></div></Modal>}</>
   return <div className={view ? 'ccol' : 'empty'}><div>{!view && <><h2>{cli ? cli.id+'에 대해 물어보세요' : '무엇을 할까요?'}</h2>
     {cli && <p className="lead">이 Task는 CLI로 등록해서 붙은 대화가 없습니다. 여기서 말하면 이 Task에 붙은 대화가 시작됩니다.</p>}</>}
-    {box}{!view && projectLine}{!chosen && nextMode?.error && <div role="alert">{nextMode.error}</div>}{error && <div role="alert" className="input-error">{error}</div>}
+    {box}{!view && projectLine}{models?.error && <div role="alert">{models.error}</div>}{!chosen && defaults?.error && <div role="alert">{defaults.error}</div>}{error && <div role="alert" className="input-error">{error}</div>}
   </div></div>
 }

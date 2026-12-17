@@ -67,7 +67,8 @@ type desktop struct {
 	session           *theora.DesktopSession
 	window            *application.WebviewWindow
 	settings          preferences
-	lines             []theora.DesktopLine
+	errors            []appError
+	errorID           int
 	notices           chan<- theora.DesktopEvent
 	redraw            chan struct{}
 	inbox             inbox
@@ -75,7 +76,7 @@ type desktop struct {
 	retry             func()
 	children          map[application.Window]bool
 	target            string
-	busy              bool
+	repairing         string
 	finished          atomic.Bool
 	closing           atomic.Bool
 	quitting          quitStatus
@@ -199,7 +200,7 @@ func (d *desktop) connect() {
 	d.session = session
 	d.portNotice = ""
 	if err := d.load(); err != nil {
-		d.report("error", err.Error())
+		d.report(err.Error())
 	}
 	go d.listen(session)
 	d.open()

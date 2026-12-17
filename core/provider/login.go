@@ -99,7 +99,7 @@ func register(ctx context.Context, dir string, auth *codex.Auth) (err error) {
 	}
 	defer func() { err = errors.Join(err, release()) }()
 	provider := auth.Provider
-	order, _, err := readOrder(dir)
+	order, err := readOrderForUpdate(dir)
 	if err != nil {
 		return err
 	}
@@ -127,7 +127,7 @@ func register(ctx context.Context, dir string, auth *codex.Auth) (err error) {
 	if err := auth.Save(dest); err != nil {
 		return err
 	}
-	order[provider] = append(keys, provider+ending)
+	order.keys[provider] = append(keys, provider+ending)
 	if err := writeOrder(dir, order); err != nil {
 		return errors.Join(err, os.Remove(dest))
 	}

@@ -1,20 +1,19 @@
 /* usage: four totals, one grouping, a table of right-aligned figures */
 .usage-tiles { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin:8px 0 16px }
 .usage-tiles > div { background:var(--raised); border:1px solid var(--line); border-radius:8px; padding:8px 10px; min-width:0 }
-.usage-tiles small { display:block; color:var(--muted); font-size:12px }
-.usage-tiles b { font-size:18px; font-weight:600; font-variant-numeric:tabular-nums }
-.usage-tiles div > span { font-size:12px; color:var(--muted); margin-left:4px; font-variant-numeric:tabular-nums }
+.usage-tiles small { display:block}
+.usage-tiles b {  font-variant-numeric:tabular-nums }
+.usage-tiles div > span {  margin-left:4px; font-variant-numeric:tabular-nums }
 .usage-scroll { overflow-x:auto }
-.usage-table { width:100%; border-collapse:collapse; font-size:13px }
-.usage-table th { font-size:12px; font-weight:500; color:var(--muted); text-align:right; padding:0 0 4px 10px; white-space:nowrap; border-bottom:1px solid var(--line); vertical-align:bottom }
+.usage-table { width:100%; border-collapse:collapse }
+.usage-table th { text-align:right; padding:0 0 4px 10px; white-space:nowrap; border-bottom:1px solid var(--line); vertical-align:bottom }
 .usage-table th:first-child { text-align:left; padding-left:0; width:34% }
 .usage-table abbr { text-decoration:none; border-bottom:1px dotted var(--line-strong); cursor:help }
-.usage-table td { height:34px; border-bottom:1px solid var(--line); text-align:right; padding-left:10px; font-variant-numeric:tabular-nums; white-space:nowrap }
+.usage-table td { border-bottom:1px solid var(--line); text-align:right; padding-left:10px; font-variant-numeric:tabular-nums; white-space:nowrap }
 .usage-table td:first-child { text-align:left; padding-left:0; white-space:normal }
-.usage-name b { font-weight:500; overflow-wrap:anywhere }
-.usage-name small { color:var(--muted); font-size:12px; margin-left:6px }
-.usage-table td.unk { color:var(--muted) }
-.usage-table tr.total td { font-weight:600; border-bottom:1px solid var(--line-strong) }
+.usage-name b { overflow-wrap:anywhere }
+.usage-name small { margin-left:6px }
+.usage-table tr.total td { border-bottom:1px solid var(--line-strong) }
 .share { display:block; height:3px; border-radius:2px; background:var(--bar-track); margin-top:3px; max-width:180px }
 .share i { display:block; height:100%; border-radius:2px; background:var(--bar) }
 @container settings-pane (width < 560px) {
@@ -23,19 +22,19 @@
 }
 
 /* general: archives listed with when each goes */
-.archive-days { gap:12px; font-size:13px; flex-wrap:wrap }
+.archive-days { gap:12px; flex-wrap:wrap }
 .archive-days label { display:inline-flex; align-items:center; gap:6px }
 .archive-days input[type=checkbox], .archive-row input { margin:0 }
-.archive-days input[type=number] { width:52px; height:26px; border:0; background:var(--hover); border-radius:6px; text-align:center; font:13px var(--sans); color:var(--ink); font-variant-numeric:tabular-nums }
-.archive-row { display:grid; grid-template-columns:20px minmax(0,1fr) 64px 96px; gap:8px; cursor:pointer }
+.archive-days input[type=number] { width:52px }
+.archive-auto {flex:1;justify-content:space-between}
+.archive-row input {grid-column:-2;grid-row:1}
+.archive-row { display:grid; grid-template-columns:minmax(0,1fr) 64px 96px 20px; gap:8px; cursor:pointer }
 .archive-name { min-width:0 }
-.archive-name b { font-weight:500; font-size:13px; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.archive-row .archive-size { text-align:right; color:var(--soft); font-variant-numeric:tabular-nums }
+.archive-name :is(b,small) { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.archive-row .archive-size { text-align:right; font-variant-numeric:tabular-nums }
 .archive-when { text-align:right }
-.s-group > h3 .s-end { margin-left:auto }
 @container settings-pane (width < 480px) {
-  .archive-row { grid-template-columns:20px minmax(0,1fr) 56px; }
-  .archive-when { grid-column:2 / -1; text-align:left }
+  .archive-row { grid-template-columns:minmax(0,1fr) 48px auto 16px;gap:4px }
 }
 
 .desktop-repair { overflow-wrap:anywhere }
