@@ -161,11 +161,11 @@ function ModelGroup({role, targets, providers, models, used, usedFailure, proble
       // Every row has the same cells, empty where a model takes no such setting, so the columns line up.
       return <Fragment key={JSON.stringify([t.provider,t.model])}><div className="s-row model-row" data-order-row>
         <OrderHandle label={prefix+'순서 변경'} index={i} count={targets.length} move={move}/><span className="model-order">{i+1}</span>
-        <button className="model-pick" title={(provider?.name || t.provider)+' · '+t.model+' 모델 바꾸기'} aria-haspopup={judge ? undefined : 'menu'} onClick={e => pick(e,t)}>
-          <b>{modelLabel(t.model,t.provider)}</b><span>{provider?.name || t.provider}</span></button>
-        {fast || model?.service_tiers?.includes('priority') ? <IconButton name="fast" className={fast ? 'model-fast' : 's-hide'} aria-pressed={fast}
+        {fast || model?.service_tiers?.includes('priority') ? <IconButton name="fast" className={fast ? 'model-fast' : undefined} aria-pressed={fast}
           label={prefix+'우선 처리'} title={fast ? '우선 처리 · 누르면 기본' : '기본 · 누르면 우선 처리'}
           onClick={() => update({service_tier:fast ? undefined : 'priority'})}/> : <span/>}
+        <button className="model-pick" title={(provider?.name || t.provider)+' · '+t.model+' 모델 바꾸기'} aria-haspopup={judge ? undefined : 'menu'} onClick={e => pick(e,t)}>
+          <b>{modelLabel(t.model,t.provider)}</b><span>{provider?.name || t.provider}</span></button>
         <span className="model-effort-cell">{!provider?.judge_only && (!model?.efforts ? <EffortField name={prefix+'effort'} value={t.effort} save={effort => update({effort})}/> :
           !!model.efforts.length && <InlineSelect name={prefix+'effort'} value={t.effort} options={model.efforts} save={effort => update({effort})}/>)}</span>
         {size ? <button className={'model-window'+(t.context_window ? ' is-set' : '')} aria-label={sizeLabel} onClick={() => edit('context',t)}
@@ -215,12 +215,10 @@ export function ModelSettings({version, refresh, accounts}: {version: number; re
     {result?.error && <p className="banner err" role="alert">{result.error}</p>}
     {catalog?.error && <p className="banner err" role="alert">{catalog.error}</p>}
     {!settings || !displayed ? !result?.error && <p role="status">모델 설정을 읽는 중…</p> : <>
-      <div className="s-head"><h2>역할</h2><small>역할마다 위에서부터 씁니다. 한도에 닿거나 거부되면 다음으로 넘어갑니다.</small></div>
       {roles.map(role => <ModelGroup key={role} role={role} targets={displayed[role]} providers={providers} models={models}
         used={used?.data?.models.filter(m => m.used)} usedFailure={used?.error} place={(next,original) => place(role,next,original)}
         problems={settings.judge_problems} skipped={settings.target_problems?.[role]} error={errors[role]} edit={(kind,original) => setEditing({kind,role,original})}
         change={fn => save(role,all => ({...all,[role]:fn(all[role])}))}/>)}
-      <p className="s-note">다음 Task부터 적용 · 판정은 다음 호출부터</p>
       {editing?.kind === 'model' && <ModelPicker title={roleName(editing.role)+' 모델'} original={editing.original}
         providers={providers.filter(p => (!p.judge_only || editing.role === 'judge') && accounts?.accounts.some(a => a.provider === p.id && a.logged_in))}
         targets={displayed[editing.role]} models={catalog?.data} changed={refresh} close={close} commit={replace}/>}

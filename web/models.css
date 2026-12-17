@@ -1,5 +1,5 @@
-/* handle · order · name and provider · priority · effort · context size · delete, the same columns in every row */
-.model-row { display:grid; grid-template-columns:20px 14px minmax(0,1fr) 28px 72px 48px 28px; gap:4px }
+/* handle · order · priority · name and provider · effort · context size · delete, the same columns in every row */
+.model-row { display:grid; grid-template-columns:20px 14px 28px minmax(0,1fr) 72px 48px 28px; gap:4px }
 .model-order { text-align:right }
 .model-pick {
   display:inline-flex; align-items:center; gap:6px; min-width:0; height:28px; padding:0 6px;
@@ -17,6 +17,7 @@
 }
 .model-window:hover { background:var(--hover) }
 /* Astryx sets the icon button's colour with one class, so the row raises this rule above it. */
+.model-row .ib[aria-pressed=false] { color:var(--muted) }
 .model-row .model-fast { color:var(--accent-fg) }
 .model-row .model-fast svg { fill:currentColor }
 .model-options { margin:0 0 8px }
@@ -34,6 +35,8 @@
 .model-error { margin:2px 0 4px; color:var(--err); overflow-wrap:anywhere }
 /* used models: one dropdown for every provider; a search box filters its options */
 .um { position:relative }
+/* The count sits under its heading, its text in line with the heading's. */
+.um-bar { display:flex; align-items:center; gap:2px; margin:-12px 0 16px -8px }
 .um-pick {
   display:flex; align-items:center; gap:8px; height:28px; padding:0 8px; text-align:left;
   background:none; border:0; border-radius:6px; cursor:pointer
@@ -43,7 +46,7 @@
 .um-pop, .role-menu {
   position:absolute; z-index:4; background:var(--raised); border:1px solid var(--line); border-radius:10px; box-shadow:0 12px 32px rgb(0 0 0/.16)
 }
-.um-pop { width:min(480px, calc(100cqw - 34px)); right:0; top:calc(100% + 4px); display:flex; flex-direction:column; max-height:400px }
+.um-pop { width:min(480px, calc(100cqw - 34px)); left:0; top:calc(100% + 4px); display:flex; flex-direction:column; max-height:400px }
 .um-search { display:flex; align-items:center; gap:6px; padding:6px 10px; border-bottom:1px solid var(--line) }
 .um-search input { flex:1; min-width:0; height:28px; border:0; background:none; outline:none }
 .um-failure { padding:4px 12px 0 }
@@ -89,7 +92,7 @@ input.s-quiet.model-effort:hover, input.s-quiet.model-effort:focus { background:
   .role-menu { width:min(300px, calc(100vw - 48px)) }
 }
 @container settings-pane (width < 640px) {
-  .model-row { grid-template-columns:20px 0 minmax(0,1fr) 28px 60px 40px 28px; gap:2px }
+  .model-row { grid-template-columns:20px 0 28px minmax(0,1fr) 60px 40px 28px; gap:2px }
   .model-row :is(.s-quiet, input.s-quiet.model-effort), .model-window { padding:0 2px }
   .model-pick { padding:0 2px }
   .model-pick span { display:none }
