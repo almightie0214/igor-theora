@@ -501,7 +501,7 @@ func (s *conversation) applyResponse(ctx context.Context, resp codex.Response, i
 }
 
 func (s *conversation) instructions() string {
-	return s.Contract + "\n\n하네스는 턴마다 마지막 도구 출력 끝에 사용량 줄(`usage:` 입력 토큰/창 크기, 압축 한도 대비 %, 세션 누적 토큰과 캐시 비중, 경과 시간)을 붙인다. 원문 그대로 반환하는 도구 출력에는 이 줄이 없다."
+	return s.Contract + "\n\n하네스는 턴마다 마지막 도구 출력 끝에 토큰 통계 줄(`usage:` 입력 토큰/창 크기, 압축 한도 대비 %, 세션 누적 토큰과 캐시 비중, 경과 시간)을 붙인다. 원문 그대로 반환하는 도구 출력에는 이 줄이 없다."
 }
 
 func (s *conversation) writeHead() {

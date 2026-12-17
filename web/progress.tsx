@@ -2,7 +2,7 @@ import { TokenUsage } from './TokenUsage'
 import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { Findings } from './Reviews'
 import { CopyButton, Icon, IconButton } from './icons'
-import { endReason, isRunning, isStopped, type Decision } from './api'
+import { endReason, isRunning, isStopped, type Account, type Decision } from './api'
 import { byteSize, Elapsed, duration, failureName, stageNames, timeOf, type Check, type Detail, type Landing, type Piece, type Round, type Verdict } from './detail'
 
 const signals: Record<string, string> = {
@@ -92,7 +92,7 @@ type PieceNavigation = { path: string; navigate: (path: string) => void; returnP
 function Pieces({ pieces, round, live, navigate, path: taskURL }: { pieces: Piece[]; round: number; live: boolean } & PieceNavigation) {
   if (!pieces.length) return null
   return <table className="piece-table"><colgroup><col className="c-dot" /><col className="c-id" /><col /><col className="c-num" /><col className="c-ctx" /></colgroup>
-    <thead><tr><th aria-label="상태" /><th>조각</th><th>설명 · 마지막 명령</th><th className="num">시간</th><th title="컨텍스트 · 사용량">컨텍스트</th></tr></thead>
+    <thead><tr><th aria-label="상태" /><th>조각</th><th>설명 · 마지막 명령</th><th className="num">시간</th><th title="컨텍스트 · 토큰 수">컨텍스트</th></tr></thead>
     <tbody>{pieces.map(piece => {
       const last = piece.rounds.at(-1) === round
       const label = last ? pieceLabels[piece.status] ?? piece.status : '다음 회차로 이어짐'
@@ -176,7 +176,16 @@ function RoundCard({ detail, round, pieces, live, stopReason, navigate, returnPi
     {v && !v.Pass && cause && <div className="cause" title={cause}>{cause.split('\n')[0]}</div>}</>
 }
 
-export function Progress({ detail, navigate, returnPiece, path, openContext }: { detail: Detail; openContext: (id: number) => void } & PieceNavigation) {
+// A skipped model has a provider in place of an account. Only the final answer always has an account.
+function switchSummary(event:Detail['provider_switches'][number], accounts:Account[]) {
+  return event.summary.split(' → ').map((step,i) => {
+    const key = i === event.attempt_accounts.length ? step.split('/',1)[0] : event.attempt_accounts[i]
+    const name = key && accounts.find(a => a.account === key)?.name
+    return name && step.startsWith(key+'/') ? name + step.slice(key.length) : step
+  }).join(' → ')
+}
+
+export function Progress({ accounts, detail, navigate, returnPiece, path, openContext }: { accounts: Account[]; detail: Detail; openContext: (id: number) => void } & PieceNavigation) {
   const { rounds, acceptance, landing, summary: task } = detail
   const stopReason = task.display_status === '끊김' ? task.display_status :
     detail.decisions.findLast(d => d.kind === 'stop')?.reason?.split('\n')[0] || endReason(task.end_reason)
@@ -187,7 +196,7 @@ export function Progress({ detail, navigate, returnPiece, path, openContext }: {
   return <><Now detail={detail} openContext={openContext}/>
     {detail.provider_switches.map(event => <div className="ev" key={event.id}>
       <time className="tm" dateTime={event.recorded_at}>{timeOf(event.recorded_at)}</time>
-      <span className="source-text">{event.summary}</span></div>)}
+      <span className="source-text">{switchSummary(event,accounts)}</span></div>)}
     {rounds.toReversed().map(round => <RoundCard path={path} key={round.number + ':' + (round.ended_at ?? task.display_status)} detail={detail} round={round} navigate={navigate} returnPiece={returnPiece} live={isRunning(task)}
       stopReason={round.number === task.round && isStopped(task) ? stopReason : ''} pieces={detail.pieces.filter(p => p.rounds.includes(round.number))} />)}
     {acceptance && <div className="land"><i className="dot ring neu" />인수 테스트 고정{pinnedPiece && ' · ' + pinnedPiece.id}

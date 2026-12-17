@@ -100,18 +100,33 @@ select.s-quiet:hover {background:var(--hover)}
 .stop-dialog footer {align-items:center}
 .stop-dialog footer small {margin-right:auto;color:var(--muted);font-size:12px}
 .set-pane .quota-grid {grid-template-columns:repeat(2,minmax(0,1fr) auto);gap:2px 6px}
-.set-pane .quota-grid time:empty {display:none}
-.set-pane .quota-grid:has(time:empty) {grid-template-columns:repeat(2,minmax(0,1fr))}
-.set-pane .account-who {width:clamp(80px,28%,180px)}
+.set-pane .quota-grid time {white-space:nowrap}
+.set-pane .account-who {width:clamp(160px,34%,250px);overflow-wrap:anywhere}
+.account-name,.account-edit,.email-toggle {display:block;border:0;border-radius:4px;background:none;color:inherit;cursor:pointer;padding:0;text-align:left}
+.account-name,.account-edit {max-width:100%;font-weight:500;line-height:15px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.account-edit {width:100%;background:var(--hover);cursor:text}
+.account-name:hover,.email-toggle:hover {background:var(--hover)}
+.set-pane .account-who small {display:flex;align-items:center;gap:3px;overflow:visible;white-space:normal}
+.account-email {min-width:0;overflow-wrap:anywhere}
+.email-toggle {display:grid;place-items:center;flex:none;width:20px;height:16px}
+.account-who small > span:first-child {flex:none}
+@container settings-pane (width < 540px) {
+  .set-pane .s-account {display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:0 6px}
+  .set-pane .account-who {width:auto}
+  .set-pane .s-account .account-use {grid-column:2 / -1;grid-row:2}
+  .set-pane .s-account > .s-hide {grid-column:3;grid-row:1}
+}
 .set-pane .account-use {padding:0}
 .set-pane .account-who :is(b,small) {line-height:15px}
-.set-pane .s-account {gap:5px}
-.set-pane .quota-grid time {overflow:hidden;text-overflow:ellipsis;max-width:8em}
+.set-pane .s-account {column-gap:5px}
 .set-pane .account-state {justify-content:flex-end}
+@container settings-pane (width < 640px) {
+  .set-pane .quota-grid {grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto auto;grid-auto-flow:column;grid-auto-columns:minmax(118px,1fr);overflow:auto}
+  .set-pane .quota-grid time {max-width:none}
+  .set-pane .account-use {padding:3px 0}
+  .set-pane .account-use:empty {display:none}
+}
 @container settings-pane (width < 540px) {
-  .set-pane .quota-grid {display:flex;overflow:auto}
-  .set-pane .qbar {min-width:100px}
-  .set-pane .quota-grid time:not(:empty) {flex:none}
   .s-row:has(>small + .s-end) {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 8px;line-height:15px}
   .s-row > small + .s-end {grid-column:2;grid-row:1 / 3;justify-self:end}
   .s-row:has(>small + .s-end) small {line-height:15px}

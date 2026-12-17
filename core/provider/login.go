@@ -115,6 +115,11 @@ func register(ctx context.Context, dir string, auth *codex.Auth) (err error) {
 		return errors.New("account numbers exhausted")
 	}
 	ending := suffix(highest + 1)
+	for _, file := range files {
+		if file.name == provider+ending {
+			return fmt.Errorf("%w. 기존 계정의 이름 %q을 바꾼 뒤 다시 시도하세요", ErrDuplicateName, provider+ending)
+		}
+	}
 	base := filepath.Join(dir, provider+"-auth"+ending)
 	marker, err := os.OpenFile(base+".used", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
@@ -127,7 +132,7 @@ func register(ctx context.Context, dir string, auth *codex.Auth) (err error) {
 	if err := auth.Save(dest); err != nil {
 		return err
 	}
-	order[provider] = append(keys, provider+ending)
+	order.keys[provider] = append(keys, provider+ending)
 	if err := writeOrder(dir, order); err != nil {
 		return errors.Join(err, os.Remove(dest))
 	}

@@ -416,7 +416,7 @@ function App({desktop}: {desktop: boolean}) {
         choose={turn => navigate(panelPath(conv,'changes',{turn:turn === 'all' ? '' : turn}))} openFile={openFile} commented={commented} add={addComment}/></> :
     route.view === 'todos' || !route.id ? <>{head(viewChoice('todos'))}
       <Todos key={view?.id} id={view?.id || ''} items={view?.todos || []} refresh={refreshAll} jump={seq => navigate(conversationPath(route.conversation)+'#word-'+seq,{panel:false})}/></> :
-    panelDetail ? <Panel key={route.id} picker={picker(taskChoice(panelDetail.summary))} detail={panelDetail} route={route} version={detailVersion}
+    panelDetail ? <Panel accounts={accounts?.data?.accounts || []} key={route.id} picker={picker(taskChoice(panelDetail.summary))} detail={panelDetail} route={route} version={detailVersion}
       navigate={navigate} archive={() => archive('task',route.id)} close={desktop ? undefined : togglePanel} connectionError={connectionError} refresh={refreshAll}/> :
     <header className="phead"><span className="panel-load" role="status">{detail?.error || 'Task를 읽는 중…'}</span>{closePanel}</header>
   return <InternationalizationProvider locale="ko-KR" messages={{'ko-KR': koKR}}><Theme theme={theme} mode={mode}>
@@ -486,7 +486,7 @@ function App({desktop}: {desktop: boolean}) {
       {settingsPage && <SettingsModal section={settingsPage} choose={(s: Section) => navigate('/settings/'+s)} close={() => navigate(readPreference(screenKey) || '/')}>
         {settingsPage === 'accounts' ? <Accounts version={version} data={accounts?.data} error={accounts?.error} refresh={refresh}/> :
           settingsPage === 'models' ? <ModelSettings version={version} accounts={accounts?.data} refresh={refresh}/> :
-          settingsPage === 'usage' ? <Usage project={project} version={version+listVersion} providers={accounts?.data?.providers || []} accounts={accounts?.data?.accounts || []}/> :
+          settingsPage === 'tokens' ? <Usage project={project} version={version+listVersion} providers={accounts?.data?.providers || []} accounts={accounts?.data?.accounts || []}/> :
           settingsPage === 'permissions' ? <PermissionSettings projects={projects?.data || []}/> :
           settingsPage === 'mcp' ? <McpSettings version={settingsVersion}/> :
           settingsPage === 'skills' ? <SkillSettings version={settingsVersion}/> :

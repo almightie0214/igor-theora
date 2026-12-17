@@ -61,6 +61,7 @@ export interface Project { repo: string; name: string }
 export interface Account {
   provider: string
   account: string
+  name?: string
   kind?: 'subscription' | 'key' | 'service_account'
   auth_error?: string
   logged_in: boolean
@@ -70,6 +71,8 @@ export interface Account {
   rejection?: { reason: string; status?: number }
   windows?: { label: string; remaining_percent: number | null; resets_at: string | null }[]
 }
+
+export const accountName = (a: Account) => a.name || a.account || a.provider
 
 export interface AccountProvider { id: string; name: string; login: boolean; key: boolean; service_account: boolean; judge_only: boolean }
 export interface AccountLogin { provider: string; url?: string; code?: string; error?: string }

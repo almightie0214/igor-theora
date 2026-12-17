@@ -120,6 +120,8 @@ func (a *consoleAPI) routes() http.Handler {
 		"POST /api/tasks/{id}/stop": func(r *http.Request) (any, error) {
 			return map[string]bool{"ok": true}, a.signalStop(r.PathValue("id"))
 		},
+		"PUT /api/accounts/{account}/name": a.renameAccount,
+
 		"GET /api/settings/roles":        a.roleSettings,
 		"PUT /api/settings/roles":        a.saveRoles,
 		"GET /api/accounts":              a.listAccounts,

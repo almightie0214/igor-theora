@@ -15,6 +15,7 @@ import (
 )
 
 type AccountInfo struct {
+	Name      string `json:"name,omitempty"`
 	AuthError string `json:"auth_error,omitempty"`
 	Provider  string `json:"provider"`
 	Kind      string `json:"kind"`
@@ -53,7 +54,7 @@ func Accounts(dir string) ([]AccountInfo, string, error) {
 }
 
 func (file accountFile) info(provider string) (AccountInfo, bool) {
-	info := AccountInfo{Provider: provider, Key: file.key}
+	info := AccountInfo{Provider: provider, Key: file.key, Name: file.name}
 	auth, err := file.auth(provider)
 	if errors.Is(err, codex.ErrNotLoggedIn) {
 		return info, false
@@ -121,7 +122,7 @@ func Logout(ctx context.Context, dir, key string, states StateStore) (id string,
 		return "", err
 	}
 	if states != nil {
-		remaining, _, err := accountFiles(dir, id, nil)
+		remaining, _, err := accountFiles(dir, id, orderDoc{})
 		if err != nil {
 			return "", err
 		}
@@ -172,17 +173,26 @@ func removeAccount(dir, base, provider, key string) error {
 	if err := marker.Close(); err != nil {
 		return err
 	}
-	prior := order[provider]
+	prior := order.keys[provider]
 	idx := slices.Index(prior, key)
-	if idx < 0 {
+	name, named := order.names[key]
+	if idx < 0 && !named {
 		return os.Remove(base + ".json")
 	}
-	order[provider] = slices.Delete(slices.Clone(prior), idx, idx+1)
+	if idx >= 0 {
+		order.keys[provider] = slices.Delete(slices.Clone(prior), idx, idx+1)
+	}
+	delete(order.names, key)
 	if err := writeOrder(dir, order); err != nil {
 		return err
 	}
 	if err := os.Remove(base + ".json"); err != nil {
-		order[provider] = prior
+		if idx >= 0 {
+			order.keys[provider] = prior
+		}
+		if named {
+			order.names[key] = name
+		}
 		return errors.Join(err, writeOrder(dir, order))
 	}
 	return nil

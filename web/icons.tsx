@@ -3,7 +3,7 @@ import { IconButton as AstryxIconButton } from '@astryxdesign/core/IconButton'
 
 import {
   Plus, Terminal, Network, Folder, File, ListChecks, Pencil, GripVertical,
-  Eye, Code, Expand, Download, LayoutDashboard, SquarePlus, Minus, Scan,
+  Eye, EyeOff, Code, Expand, Download, LayoutDashboard, SquarePlus, Minus, Scan,
   MessageSquare, Save, ArrowUp, SquarePen, ArrowRight, Undo2, Paperclip, Square,
   Play, ChevronRight, ChevronLeft, ChevronDown, ChevronUp, RefreshCw, Copy, PanelRight,
   PanelLeft, X, Search, LogIn, Lock, Trash2, Settings, Gauge,
@@ -13,7 +13,7 @@ import {
 
 const shapes = {
   plus: Plus, term: Terminal, graph: Network, folder: Folder, file: File,
-  todo: ListChecks, pencil: Pencil, grip: GripVertical, eye: Eye, code: Code,
+  todo: ListChecks, pencil: Pencil, grip: GripVertical, eye: Eye, eyeOff: EyeOff, code: Code,
   expand: Expand, dl: Download, canvas: LayoutDashboard, tocanvas: SquarePlus, minus: Minus,
   fit: Scan, comment: MessageSquare, save: Save, send: ArrowUp, newc: SquarePen,
   arrow: ArrowRight, undo: Undo2, clip: Paperclip, stop: Square, play: Play,

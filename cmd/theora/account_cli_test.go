@@ -426,11 +426,50 @@ func TestAccountLogout(t *testing.T) {
 		account["access_token"] = "credential" + suffix
 		testdir.WriteJSON(t, filepath.Join(profile, ".theora", "secrets", "codex-auth"+suffix+".json"), account)
 	}
-	if out, err := childCLI(t, home, profile, "", "logout", "codex").CombinedOutput(); err != nil {
+	checkAccountNames(t, home, profile)
+	if out, err := childCLI(t, home, profile, "", "logout", "codex").CombinedOutput(); err != nil || !bytes.Contains(out, []byte("작업용 로그아웃함")) {
 		t.Fatalf("logout: %v: %s", err, out)
 	}
 	out, err := childCLI(t, home, profile, "", "status").CombinedOutput()
-	if err != nil || strings.Contains(string(out), "reader@example.invalid") || !strings.Contains(string(out), "reader-2@example.invalid") {
+	if err != nil || strings.Contains(string(out), "작업용") || strings.Contains(string(out), "reader-2@example.invalid") || !strings.Contains(string(out), "보조 · re••••@example.invalid") {
 		t.Fatalf("status after logout: %v: %s", err, out)
 	}
+	doc, err := os.ReadFile(filepath.Join(profile, ".theora", "secrets", "accounts.json"))
+	if err != nil || bytes.Contains(doc, []byte("작업용")) || !bytes.Contains(doc, []byte("보조")) {
+		t.Fatalf("names after logout: %s %v", doc, err)
+	}
+}
+
+// Names survive reordering and reopening the console without changing the credential keys.
+func checkAccountNames(t *testing.T, home, profile string) {
+	t.Helper()
+	c := startConsole(t, home, profile, "")
+	rename := func(key, name string, status int) string {
+		t.Helper()
+		return string(c.call("PUT", "/api/accounts/"+key+"/name", map[string]string{"provider": "codex", "name": name}, status))
+	}
+	rename("codex", "codex-2", 400)
+	rename("codex", "codex-3", 200)
+	c.call("POST", "/api/accounts", map[string]string{"provider": "codex", "key": "another-fixture"}, 400)
+	rename("codex", "작업용", 200)
+	if got := rename("codex-2", " 작업용 ", 400); !strings.Contains(got, "이미") {
+		t.Fatal(got)
+	}
+	rename("codex-2", "보조", 200)
+	c.call("PUT", "/api/accounts/order", map[string]any{"provider": "codex", "accounts": []string{"codex-2", "codex"}}, 200)
+	c.stop()
+	c = startConsole(t, home, profile, "")
+	var list struct {
+		Accounts []struct{ Account, Name string }
+	}
+	c.get("/api/accounts", &list)
+	if len(list.Accounts) < 2 || list.Accounts[0].Account != "codex-2" || list.Accounts[0].Name != "보조" || list.Accounts[1].Name != "작업용" {
+		t.Fatal(list)
+	}
+	rename("codex-2", "", 200)
+	if got := string(c.call("GET", "/api/accounts", nil, 200)); strings.Contains(got, "보조") {
+		t.Fatal(got)
+	}
+	rename("codex-2", "보조", 200)
+	c.stop()
 }

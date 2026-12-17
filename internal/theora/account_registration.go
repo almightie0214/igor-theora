@@ -39,11 +39,39 @@ func (a *consoleAPI) registerAccount(r *http.Request) (any, error) {
 		return nil, err
 	}
 	err = provider.RegisterKey(r.Context(), dir, body.Provider, body.Key, body.Service)
-	if errors.Is(err, provider.ErrEmptyKey) {
+	if errors.Is(err, provider.ErrEmptyKey) || errors.Is(err, provider.ErrDuplicateName) {
 		return nil, &apiError{400, err.Error()}
 	}
 	if errors.Is(err, codex.ErrAuthFileInvalid) {
 		return nil, &apiError{400, "provider와 등록할 자격 정보를 확인하세요"}
+	}
+	if err == nil {
+		a.settingsChanged()
+	}
+	return map[string]bool{"ok": true}, err
+}
+
+func (a *consoleAPI) renameAccount(r *http.Request) (any, error) {
+	var body struct {
+		Provider string
+		Name     *string
+	}
+	if err := decode(r, &body, 64<<10); err != nil {
+		return nil, err
+	}
+	if body.Name == nil {
+		return nil, &apiError{400, "계정 이름을 입력하세요"}
+	}
+	dir, err := config.SecretsDir(a.profile)
+	if err != nil {
+		return nil, err
+	}
+	err = provider.RenameAccount(r.Context(), dir, body.Provider, r.PathValue("account"), *body.Name)
+	if errors.Is(err, provider.ErrNoAccount) {
+		return nil, &apiError{404, err.Error()}
+	}
+	if errors.Is(err, provider.ErrDuplicateName) {
+		return nil, &apiError{400, err.Error()}
 	}
 	if err == nil {
 		a.settingsChanged()

@@ -1,6 +1,7 @@
 package theora
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 )
 
 type consoleAccount struct {
+	Name      string `json:"name,omitempty"`
 	AuthError string `json:"auth_error,omitempty"`
 	store.AccountSnapshot
 	Kind      string              `json:"kind,omitempty"`
@@ -76,7 +78,7 @@ func consoleAccounts(home, profile string, db *store.Store) (*accountList, error
 		if err != nil {
 			return nil, err
 		}
-		rows = append(rows, consoleAccount{AccountSnapshot: s, AuthError: info.AuthError, Kind: info.Kind, Email: info.Email, LoggedIn: info.AuthError == "", Rejection: rejected})
+		rows = append(rows, consoleAccount{AccountSnapshot: s, Name: info.Name, AuthError: info.AuthError, Kind: info.Kind, Email: info.Email, LoggedIn: info.AuthError == "", Rejection: rejected})
 		seen[info.Provider] = true
 	}
 	for _, targets := range roles.All() {
@@ -114,14 +116,18 @@ func accountStatus(home, profile string, db *store.Store, out io.Writer) error {
 
 func (a consoleAccount) statusLine() string {
 	if a.AuthError != "" {
-		return a.Account + " · " + a.AuthError
+		return cmp.Or(a.Name, a.Account) + " · " + a.AuthError
 	}
 	if !a.LoggedIn {
 		return fmt.Sprintf("%s: 로그인 없음 · theora login %s", a.Provider, a.Provider)
 	}
-	parts := []string{a.Account}
+	parts := []string{cmp.Or(a.Name, a.Account)}
 	if a.Email != "" {
-		parts = append(parts, a.Email)
+		local, domain, ok := strings.Cut(a.Email, "@")
+		if ok {
+			letters := []rune(local)
+			parts = append(parts, string(letters[:min(2, len(letters))])+"••••@"+domain)
+		}
 	}
 	for _, w := range a.Windows {
 		value := "모름"
@@ -159,11 +165,16 @@ func logoutAccount(ctx context.Context, profile string, db *store.Store, key str
 }
 
 func logoutCommand(ctx context.Context, profile string, db *store.Store, key string, out io.Writer) error {
+	dir, err := config.SecretsDir(profile)
+	if err != nil {
+		return err
+	}
+	name := provider.AccountName(dir, key)
 	id, err := logoutAccount(ctx, profile, db, key)
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(out, "%s 로그아웃함 · 다시 쓰려면 theora login %s\n", key, id)
+	_, err = fmt.Fprintf(out, "%s 로그아웃함 · 다시 쓰려면 theora login %s\n", name, id)
 	return err
 }
 

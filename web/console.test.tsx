@@ -135,16 +135,20 @@ it('좌하단 메뉴에서 남은 비율을 보고 계정 구역을 열어 순�
   const quotas = vi.fn(() => Response.json({errors:{}}))
   reply('/api/accounts/refresh',quotas)
   await open('/')
-  const quota = await element('nav button.quota','codex 29% 남음')
+  const quota = await element('nav button.quota','설정')
+  expect(quota.textContent).toBe('설정')
+  expect(quota.querySelector('.dot')).toBeNull()
   quota.click()
-  await element('[role="menu"] [role="img"][aria-label="5시간 29% 남음"]')
+  await element('.quota-panel [role="img"][aria-label="5시간 29% 남음"]')
+  expect(document.querySelectorAll('[role="menuitem"]')).toHaveLength(7)
+  await element('[role="menuitem"]','토큰 분석')
   expect(location.pathname).toBe('/')
   ;(await element('[role="menu"] [role="menuitem"]','계정')).click()
   await element('.set-dlg [role="img"][aria-label="5시간 29% 남음"]')
   expect(location.pathname).toBe('/settings/accounts')
   expect(document.querySelector('[role="menu"]')).toBeNull()
   expect(document.querySelector('.set-dlg [aria-current="page"]')?.textContent).toBe('계정')
-  moveDownAndBack(await button('codex 순서 변경'),row => row.querySelector('.account-who b')!.textContent!)
+  moveDownAndBack(await button('codex 순서 변경'),row => row.querySelector('.account-name')!.textContent!)
   await vi.waitFor(() => expect(order).toHaveBeenCalledTimes(4))
   expect(order.mock.calls.map(([req]) => JSON.parse(String(req.body)).accounts.indexOf('codex'))).toEqual([1,2,1,0])
   expect(order.mock.calls[0][0].method).toBe('PUT')
@@ -167,6 +171,48 @@ it('좌하단 메뉴에서 남은 비율을 보고 계정 구역을 열어 순�
   expect(document.activeElement).toBe(quota)
 })
 
+it('계정 이름을 바로 고쳐 사용량에서 보고, 같은 이름은 그 행에서 거부하며 비우면 원래 이름으로 돌아간다',async () => {
+  const account = {provider:'codex',account:'codex',name:'',email:'reader@example.org',logged_in:true,kind:'subscription',windows:[{label:'주간',remaining_percent:20,resets_at:null}]}
+  reply('/api/accounts',() => Response.json({providers:[{id:'codex',name:'Codex'}],accounts:[account,{...account,account:'codex-2',name:'보조',windows:[]}]}))
+  const save = vi.fn((req:RequestInit) => {
+    const {name} = JSON.parse(String(req.body))
+    if (name === '보조') return Response.json({error:'같은 이름입니다'},{status:400})
+    account.name = name
+    return Response.json({ok:true})
+  })
+  reply('/api/accounts/codex/name',save)
+  await open('/settings/accounts')
+  async function change(label:string,value:string,key:string) {
+    ;(await button(label)).click()
+    const input = await element('input[aria-label="계정 이름"]') as HTMLInputElement
+    input.value = value
+    if (key) input.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}))
+    else input.blur()
+  }
+  await change('codex','취소','Escape')
+  await button('codex')
+  expect(save).not.toHaveBeenCalled()
+  await change('codex','보조','Enter')
+  await element('.s-account [role="alert"]','같은 이름')
+  await change('codex','작업용','')
+  await button('작업용')
+  ;(await button('이메일 보이기')).click()
+  await element('.s-account','reader@example.org')
+  expect(document.querySelectorAll('.s-account .account-email')[1].textContent).toBe('re••••@example.org')
+  ;(await button('설정 닫기')).click()
+  const quota = await element('button.quota')
+  await vi.waitFor(() => expect(quota.title).toContain('작업용 20% 남음'))
+  expect(quota.querySelector('.dot.warn')).toBeTruthy()
+  quota.click()
+  await element('.quota-panel .acct-name','작업용')
+  ;(await element('[role=menuitem]','계정')).click()
+  await button('작업용')
+  expect(document.body.textContent).not.toContain('reader@example.org')
+  await change('작업용','','Enter')
+  await button('codex')
+  expect(save).toHaveBeenCalledTimes(3)
+})
+
 it('읽을 수 없는 인증 파일의 경로를 보고 해당 계정을 제거한다', async () => {
   const path = '/test/profile/.theora/secrets/codex-auth-2.json'
   const remove = vi.fn(() => Response.json({provider:'codex'}))
@@ -178,6 +224,8 @@ it('읽을 수 없는 인증 파일의 경로를 보고 해당 계정을 제거�
   await open('/settings/look')
   await open('/settings/accounts')
   const row = await element('.set-dlg .s-account',path)
+  expect(document.querySelector('button.quota')?.getAttribute('title')).toContain('codex-2 인증 파일 오류')
+  expect(document.querySelector('button.quota .dot.err')).toBeTruthy()
   expect(document.querySelector('main h1')?.textContent).toBe('Spring planting')
   expect(row.textContent).not.toMatch(/API 키|계정 없음/)
   ;(await button('codex-2 제거')).click()
@@ -186,6 +234,12 @@ it('읽을 수 없는 인증 파일의 경로를 보고 해당 계정을 제거�
   ;(await button('설정 닫기')).click()
   await vi.waitFor(() => expect(document.querySelector('.set-dlg')).toBeNull())
   expect(location.pathname).toBe('/c/spring')
+  ;(await element('nav button.quota')).click()
+  await element('[role="menuitem"]','계정')
+  expect(document.querySelector('.quota-panel')).toBeNull()
+  reply('/api/accounts',{providers:[{id:'codex',name:'Codex'}],accounts:[{provider:'codex',account:'',logged_in:false}]})
+  sendEvent('settings',{})
+  await element('button.quota[title="Codex 로그인 없음"] .dot.warn')
 })
 
 it('구독 창에서 코드를 보고 로그인 완료 사건이 오면 등록된 계정으로 돌아간다', async () => {
@@ -211,7 +265,12 @@ it('구독 창에서 코드를 보고 로그인 완료 사건이 오면 등록�
     if (finish) {
       complete = true; active = false
       sendEvent('settings',{})
+      await element('.set-dlg .s-account','te••••@example.invalid')
+      expect(document.body.textContent).not.toContain('tester@example.invalid')
+      ;(await button('이메일 보이기')).click()
       await element('.set-dlg .s-account','tester@example.invalid')
+      ;(await button('이메일 가리기')).click()
+      await element('.set-dlg .s-account','te••••@example.invalid')
     } else {
       ;(await button('취소')).click()
       await vi.waitFor(() => expect(start.mock.calls.map(([req]) => req.method)).toEqual(['POST','DELETE']))
@@ -1120,7 +1179,7 @@ it('Behavior H4: 지금 단계를 누르면 그 세션의 컨텍스트가 열린
   expect(document.querySelector('.now button')).toBeNull()
 })
 
-it('컨텍스트에서 사용량과 항목별 토큰 추정치를 읽는다', async () => {
+it('컨텍스트에서 토큰 수와 항목별 토큰 추정치를 읽는다', async () => {
   const path = taskDetails({sessions: [worker]})
   reply(sessionAPI + '4/transcript', {head: {contract_bytes: 20, tool_bytes: 10, input_bytes: 30},
     context_tokens: 400, context_window: 1000, memo_bytes: 20, tail_bytes: 20, compact_limit: 800, compacted_at: stamp, commands: []})
@@ -1130,7 +1189,7 @@ it('컨텍스트에서 사용량과 항목별 토큰 추정치를 읽는다', as
     expect(panel.textContent).toContain(text)
   }
   expect(panel.textContent).toMatch(/약\s*120/)
-  expect(panel.querySelector('progress[aria-label="컨텍스트 사용량"]')).toBeTruthy()
+  expect(panel.querySelector('progress[aria-label="컨텍스트 토큰 수"]')).toBeTruthy()
   expect(panel.textContent).not.toMatch(/고정 머리|압축 구간|원문 꼬리/)
   expect(panel.querySelector('details')).toBeNull()
 })
@@ -1287,7 +1346,7 @@ it('일반에서 보관본과 지울 날을 보고, 골라 지우거나 모두 �
   expect((await element('input[aria-label="보관 일수"]') as HTMLInputElement).value).toBe('30')
 })
 
-it('사용량을 기준마다 묶어 보고, 캐시 적중·쓰기를 보고하지 않은 호출은 모름으로 보인다', async () => {
+it('토큰 분석에서 기준마다 묶어 보고, 캐시 적중·쓰기를 보고하지 않은 호출은 모름으로 보인다', async () => {
   const totals = (input: number, hit: number, write: number, out: number, unknown = 0, calls = 1, hitUnknown = 0) =>
     ({...usage, calls, input, new_input: input - hit - write, cached_input: hit, cache_write: write, output: out,
       cache_percent: input ? hit / input * 100 : null, cache_write_unknown: unknown, cache_unknown: hitUnknown})
@@ -1295,7 +1354,7 @@ it('사용량을 기준마다 묶어 보고, 캐시 적중·쓰기를 보고하�
   const jev = {...totals(500, 0, 0, 10, 1, 1, 1), cache_percent: null}
   const asked: URLSearchParams[] = []
   reply('/api/accounts', {providers:[{id:'claude',name:'Claude'},{id:'codex',name:'Codex'}],
-    accounts:[{provider:'claude',account:'claude-6',logged_in:true,kind:'subscription'},{provider:'codex',account:'codex',logged_in:true,kind:'key'}]})
+    accounts:[{provider:'claude',account:'claude-6',name:'연구용',logged_in:true,kind:'subscription'},{provider:'codex',account:'codex',logged_in:true,kind:'key'}]})
   reply('/api/usage', (_: RequestInit, url: URL) => {
     const by = url.searchParams.get('by')
     asked.push(url.searchParams)
@@ -1304,7 +1363,7 @@ it('사용량을 기준마다 묶어 보고, 캐시 적중·쓰기를 보고하�
       {key: by === 'account' ? 'claude-6' : 'opus', provider: 'claude', usage: claude},
       {key: by === 'account' ? 'typesafe' : 'jev', provider: 'typesafe', usage: jev}]})
   })
-  await open('/settings/usage')
+  await open('/settings/tokens')
   const table = await element('.set-dlg table', 'gpt')
   expect(table.querySelector('th')?.textContent).toBe('모델')
   expect(Array.from(table.querySelectorAll('tr.total td'), td => td.textContent)).toEqual(['합계', '3.5k', '1.3k', '2.1k+', '100+', '130', '70%'])
@@ -1314,10 +1373,10 @@ it('사용량을 기준마다 묶어 보고, 캐시 적중·쓰기를 보고하�
   expect(rows[2]).toEqual(['jevtypesafe', '500', '500', '—', '—', '10', '—'])
   expect(document.querySelector('.usage-tiles')?.textContent).toContain('70%2.1k+')
   ;(await element('[aria-label="묶는 기준"] button', '계정')).click()
-  await element('.set-dlg table', 'claude-6')
+  await element('.set-dlg table', '연구용')
   expect(document.querySelector('.set-dlg table th')?.textContent).toBe('계정')
   expect(document.querySelector('.set-dlg tbody tr:nth-child(2)')?.textContent).toContain('codexCodex · API 키')
-  expect(document.querySelector('.set-dlg tbody tr:nth-child(3)')?.textContent).toContain('claude-6Claude · 구독')
+  expect(document.querySelector('.set-dlg tbody tr:nth-child(3)')?.textContent).toContain('연구용Claude · 구독')
   expect(document.querySelector('.set-dlg table a')).toBeNull()
   expect([...new Set(asked.map(q => q.get('by')))]).toEqual(['model', 'account'])
   expect(asked.every(q => q.get('since'))).toBe(true)

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ConfirmAction } from './Modal'
-import { canStart, endReason, errorText, isRunning, request, roleName, taskEndpoint, taskPath, type Decision } from './api'
+import { canStart, endReason, errorText, isRunning, request, roleName, taskEndpoint, taskPath, type Account, type Decision } from './api'
 import { hasTokens, TokenUsage } from './TokenUsage'
 import { Clock, Elapsed, timeOf, type Detail } from './detail'
 import { Withdraw } from './Chat'
@@ -77,6 +77,7 @@ function RecordTab({ detail, refresh }: { detail: Detail; refresh: () => void })
 }
 
 interface PanelProps {
+  accounts: Account[]
   detail: Detail
   picker: ReactNode
   route: { conversation:string; tab: string; piece: string; session: string | null }
@@ -88,7 +89,7 @@ interface PanelProps {
   archive: () => Promise<void>
 }
 
-export function Panel({ detail, route, version, navigate, close, connectionError, refresh, picker, archive }: PanelProps) {
+export function Panel({ accounts, detail, route, version, navigate, close, connectionError, refresh, picker, archive }: PanelProps) {
   const task = detail.summary
   const path = taskPath(task.id,route.conversation)
   const active = isRunning(task)
@@ -157,7 +158,7 @@ export function Panel({ detail, route, version, navigate, close, connectionError
     <PanelTabs selected={selected} choose={choose}>
       {(task.round > 0 || elapsed || used) && <div className="meta task-meta">
         {(task.round > 0 || elapsed) && <span>{task.round > 0 && <>회차 {task.round}</>}{task.round > 0 && elapsed && ' · '}{elapsed}</span>}
-        {used && <details className="role-usage"><summary aria-label="역할별 사용량"><TokenUsage usage={task.usage}/></summary>
+        {used && <details className="role-usage"><summary aria-label="역할별 토큰 수"><TokenUsage usage={task.usage}/></summary>
           <div>{detail.roles.filter(r => hasTokens(r.usage)).map(r => <div key={r.role}>
             <span>{roleName(r.role)}</span>
             <TokenUsage usage={r.usage}/></div>)}</div></details>}</div>}</PanelTabs>
@@ -166,7 +167,7 @@ export function Panel({ detail, route, version, navigate, close, connectionError
       {selected === 'record' && <RecordTab detail={detail} refresh={refresh} />}
       {selected === 'progress' && <>
         {connectionError && <ErrorBand stage="연결" text={connectionError} />}
-        <Progress detail={detail} path={path} navigate={navigate} returnPiece={previousPiece.current} openContext={id => chooseSession(id, 'context')}/></>}
+        <Progress accounts={accounts} detail={detail} path={path} navigate={navigate} returnPiece={previousPiece.current} openContext={id => chooseSession(id, 'context')}/></>}
       {selected === 'log' && <Commands task={task.id} sessions={sessions.filter(s => s.role === 'implementer')} version={version}/>}
       {(selected === 'context' || selected === 'report') && <><SessionPicker sessions={sessions} selected={current} choose={chooseSession}/>
         {current && (selected === 'context' ? <Context key={current.id} task={task.id} s={current} version={version}/> :
