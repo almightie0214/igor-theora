@@ -233,8 +233,8 @@ func TestProcessConsolePortBusy(t *testing.T) {
 		t.Fatal("console reported the occupied port")
 	}
 	checkSavedPort(t, moved)
-	watcherDiagnostic(t, lines, "폰 연결 포트가 바뀌었습니다")
-	watcherDiagnostic(t, lines, "tailscale serve --bg "+moved.base)
+	watcherDiagnostic(t, moved, lines, "폰 연결 포트가 바뀌었습니다")
+	watcherDiagnostic(t, moved, lines, "tailscale serve --bg "+moved.base)
 	moved.stop()
 
 	// A remembered high port must win over the lower port we just freed.
