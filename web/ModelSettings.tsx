@@ -215,7 +215,7 @@ export function ModelSettings({version, refresh, accounts}: {version: number; re
         used={used?.data?.models.filter(m => m.used)} usedFailure={used?.error} place={(next,original) => place(role,next,original)}
         problems={settings.judge_problems} skipped={settings.target_problems?.[role]} error={errors[role]} edit={(kind,original) => setEditing({kind,role,original})}
         change={fn => save(role,all => ({...all,[role]:fn(all[role])}))}/>)}
-      <p className="s-note">다음 Task부터 적용 · 대화는 다음 턴부터 · 판정은 다음 호출부터</p>
+      <p className="s-note">다음 Task부터 적용 · 판정은 다음 호출부터</p>
       {editing?.kind === 'model' && <ModelPicker title={roleName(editing.role)+' 모델'} original={editing.original}
         providers={providers.filter(p => (!p.judge_only || editing.role === 'judge') && accounts?.accounts.some(a => a.provider === p.id && a.logged_in))}
         targets={displayed[editing.role]} models={catalog?.data} changed={refresh} close={close} commit={replace}/>}

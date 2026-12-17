@@ -43,6 +43,7 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   reply('/api/models/refresh', catalogs)
   await open('/settings/models')
   await element('.set-dlg', '역할마다')
+  expect(document.querySelector('.model-settings > .s-note')?.textContent).toBe('다음 Task부터 적용 · 판정은 다음 호출부터')
   expect(document.querySelector('.set-dlg form, .set-dlg datalist, button[aria-label="대화 모델 추가"]')).toBeNull()
   expect(document.querySelector('[aria-label="구현자 1번째 서비스 등급"]')).toBeNull()
   ;(await button('구현자 모델 추가')).click()
@@ -119,7 +120,8 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
 it('좌하단 메뉴에서 남은 비율을 보고 계정 구역을 열어 순서를 바꾸고 API 키를 등록한 뒤 Esc로 닫는다', async () => {
   const providers = [{id:'codex',name:'Codex',login:true,key:true},{id:'google',name:'Google (Gemini decision)',judge_only:true,key:true}]
   const rows = [{provider:'codex',account:'codex',logged_in:true,kind:'subscription',windows:[
-    {label:'5시간',remaining_percent:29,resets_at:null},{label:'주간',remaining_percent:null,resets_at:null}]},
+    {label:'5시간',remaining_percent:29,resets_at:new Date(0).toISOString()},
+    {label:'주간',remaining_percent:65,resets_at:new Date(Date.now()+48*3600000).toISOString()}]},
     {provider:'codex',account:'codex-2',logged_in:true,kind:'key',windows:[]},
     {provider:'codex',account:'codex-3',logged_in:true,kind:'key',windows:[]}]
   const registered = vi.fn()
@@ -141,11 +143,13 @@ it('좌하단 메뉴에서 남은 비율을 보고 계정 구역을 열어 순�
   expect(quota.querySelector('.dot')).toBeNull()
   quota.click()
   await element('.quota-panel [role="img"][aria-label="5시간 29% 남음"]')
+  expect(Array.from(document.querySelectorAll('.quota-panel time'),t => t.textContent)).toEqual(['지금','2일 0시간'])
   expect(document.querySelectorAll('[role="menuitem"]')).toHaveLength(7)
   await element('[role="menuitem"]','토큰 분석')
   expect(location.pathname).toBe('/')
   ;(await element('[role="menu"] [role="menuitem"]','계정')).click()
   await element('.set-dlg [role="img"][aria-label="5시간 29% 남음"]')
+  expect(Array.from(document.querySelectorAll('.s-account time'),t => t.textContent)).toEqual(['지금 초기화','2일 0시간 뒤 초기화'])
   expect(location.pathname).toBe('/settings/accounts')
   expect(document.querySelector('[role="menu"]')).toBeNull()
   expect(document.querySelector('.set-dlg [aria-current="page"]')?.textContent).toBe('계정')
@@ -174,7 +178,8 @@ it('좌하단 메뉴에서 남은 비율을 보고 계정 구역을 열어 순�
 
 it('계정 이름을 바로 고쳐 사용량에서 보고, 같은 이름은 그 행에서 거부하며 비우면 원래 이름으로 돌아간다',async () => {
   const account = {provider:'codex',account:'codex',name:'',email:'reader@team@example.org',logged_in:true,kind:'subscription',windows:[{label:'주간',remaining_percent:20,resets_at:null}]}
-  reply('/api/accounts',() => Response.json({providers:[{id:'codex',name:'Codex'}],accounts:[account,{...account,account:'codex-2',name:'보조',email:'missing-domain',windows:[]}]}))
+  reply('/api/accounts',() => Response.json({providers:[{id:'codex',name:'Codex'}],accounts:[account,{...account,account:'codex-2',name:'보조',email:'missing-domain',
+    windows:[{label:'주간',remaining_percent:0,resets_at:new Date(Date.now()+48*3600000).toISOString()}]}]}))
   const save = vi.fn((req:RequestInit) => {
     const {name} = JSON.parse(String(req.body))
     if (name === '보조') return Response.json({error:'같은 이름입니다'},{status:400})
@@ -183,6 +188,7 @@ it('계정 이름을 바로 고쳐 사용량에서 보고, 같은 이름은 그 
   })
   reply('/api/accounts/codex/name',save)
   await open('/settings/accounts')
+  await element('.s-account time','2일 0시간 뒤까지 건너뜀')
   async function change(label:string,value:string,key:string) {
     ;(await button(label)).click()
     const input = await element('input[aria-label="계정 이름"]') as HTMLInputElement

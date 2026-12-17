@@ -59,7 +59,7 @@ function QuotaMenu({accounts, providers, navigate}: {accounts: Account[]; provid
       {!!groups.length && <section className="quota-panel" aria-label="사용량" tabIndex={0}>
         <h3>사용량</h3>
         {groups.map(p => <Fragment key={p}><h4>{names[p] || p}</h4>{limited.filter(q => q.a.provider === p).map(q =>
-          <div className="acct" key={q.a.account}><div className="acct-name">{accountName(q.a)}</div><QuotaBars windows={q.windows} now={now}/></div>)}</Fragment>)}
+          <div className="acct" key={q.a.account}><div className="acct-name">{accountName(q.a)}</div><QuotaBars windows={q.windows} now={now} short/></div>)}</Fragment>)}
       </section>}
     </div>}
   </div>
