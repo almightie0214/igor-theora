@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
@@ -32,6 +33,9 @@ func TestGatePinsReviewedAcceptance(t *testing.T) {
 	f := newTask(t)
 	f.task.Criteria[0].Verify = "auto"
 	f.task.Criteria[0].Text = "document.txt contains exactly ready"
+	const setup = "echo environment-ready > prepared.local"
+	gateBase(f, gate.Definition{Prepare: []string{setup}, Checks: []gate.Check{{Run: "git hash-object prepared.local"}}}, nil)
+	read := call("read", "path", "prepared.local")
 	const command = "go test -count=1 -run TestDocument document_test.go"
 	const file = "document_test.go"
 	broken := strings.Replace(gateDocumentTest, "os.ReadFile", "os.ReadDocumnt", 1)
@@ -39,6 +43,7 @@ func TestGatePinsReviewedAcceptance(t *testing.T) {
 	partial := strings.Replace(gateDocumentTest, `string(data) != "ready"`, "len(data) != 5", 1)
 	f.coord = turns(gatePropose(true, call("propose_done", "reason", "document ready")))
 	f.impl = turns(
+		respond(read),
 		respond(write(file, broken), call("report", "status", "done", "summary", "check exact text", "command", command)),
 		respond(write(file, weak), gateFixed("corrected the reader", command, 1)),
 		respond(write(file, partial), gateFixed("checked the required size", command, 7)),
@@ -51,6 +56,14 @@ func TestGatePinsReviewedAcceptance(t *testing.T) {
 	)
 	authors, reviewer := gateRecord(&f.impl), gateRecord(&f.review)
 	f.finish()
+	if !gateMessageContains(authors()[:1], setup) {
+		t.Fatal("acceptance author did not receive the setup commands")
+	}
+	if !slices.ContainsFunc(authors(), func(q codex.Request) bool {
+		return strings.Contains(testdir.ToolOutput(q, read.CallID), "environment-ready")
+	}) {
+		t.Fatal("acceptance author could not read the prepared file")
+	}
 	if !gateMessageContains(authors(), "ReadDocumnt", "테스트 단위 실패", "명령 단위", command) ||
 		!gateMessageContains(reviewer(), "--- FAIL: TestDocument", "document.txt", "고정 전 실행") {
 		t.Fatal("missing compile diagnostic for the acceptance author or base test failure for the reviewer")

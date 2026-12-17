@@ -46,6 +46,10 @@ export function IconButton({name, label, title = label, disabled, className = ''
 
 export function CopyButton({text, label}: {text: string; label: string}) {
   const [failed, setFailed] = useState(false)
-  return <><IconButton name="copy" label={label} onClick={() => navigator.clipboard.writeText(text).then(() => setFailed(false), () => setFailed(true))}/>
+  async function copy() {
+    try { await navigator.clipboard.writeText(text); setFailed(false) }
+    catch { setFailed(true) }
+  }
+  return <><IconButton name="copy" label={label} disabled={!text} onClick={copy}/>
     {failed && <span role="status" className="dim">클립보드에 복사할 수 없음</span>}</>
 }

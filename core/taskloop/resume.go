@@ -41,15 +41,19 @@ func (r *run) register() error {
 }
 
 func (r *run) startRounds() error {
-	if r.previous == nil {
-		return r.nextRound()
+	var active []*piece
+	var err error
+	if r.previous != nil {
+		active, err = r.restoreHistory()
+		if err != nil || r.pendingPass() {
+			return err
+		}
 	}
-	active, err := r.restoreHistory()
-	if err != nil {
+	if err := r.prepareWorkspace(); err != nil {
 		return err
 	}
-	if r.pendingPass() {
-		return nil
+	if r.previous == nil {
+		return r.nextRound()
 	}
 	r.coordinator, err = r.checkpoint("", "orchestrator")
 	if err != nil {

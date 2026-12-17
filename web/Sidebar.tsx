@@ -93,9 +93,9 @@ function ConversationRow({c, current, dot, label, navigate, archive, children}: 
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const available = !c.archived && !['working','preparing','asking'].includes(c.status)
+  const available = !['working','preparing','asking'].includes(c.status)
   const {show, box, trigger, onKeyDown, choose} = useContextMenu<HTMLDivElement>(() => navigate(conversationPath(c.id)), available && !busy)
-  const status = c.archived ? '보관됨' : busy ? '보관 중' : label
+  const status = busy ? '보관 중' : label
   async function archiveChat() {
     setBusy(true)
     setError('')
@@ -125,7 +125,7 @@ export function Sidebar(props: Props) {
   const [folds, setFolds] = useState<Record<string, boolean>>({})
   const scoped = project ? tasks.filter(t => t.repo === project) : tasks
   // The same link the conversation's own Task list uses, so a Task for another project still sits under the conversation that registered it.
-  const rows = props.conversations.map(c => ({c, kids: tasks.filter(t => t.origin_conversation === c.id || t.id === c.task).sort((a,b) => taskNumber(a) - taskNumber(b))}))
+  const rows = props.conversations.filter(c => !c.archived).map(c => ({c, kids: tasks.filter(t => t.origin_conversation === c.id || t.id === c.task).sort((a,b) => taskNumber(a) - taskNumber(b))}))
   const held = new Set(rows.flatMap(r => r.kids.map(t => t.id)))
   const alone = scoped.filter(t => !held.has(t.id))
   const landed = alone.filter(t => t.display_status === 'stopped' && t.end_reason === 'passed')
@@ -149,7 +149,7 @@ export function Sidebar(props: Props) {
     <div className="task-scroll" style={{'--task-id-width': idWidth + 'ch'} as CSSProperties}>
       {/* The project's actions stay on the first title, whichever it is, so an open confirmation survives a Task arriving or leaving. */}
       {(loose.length > 0 || shown.length > 0) && <div className="shead section">{loose.length ? '대화 없는 Task' : '대화'}{actions}</div>}
-      {loose.map(t => <TaskRow key={t.id} task={t} current={page} open={() => navigate(taskPath(t.id,t.origin_conversation))}/>)}
+      {loose.map(t => <TaskRow key={t.id} task={t} current={page} open={() => navigate(taskPath(t.id))}/>)}
       {loose.length > 0 && shown.length > 0 && <div className="shead section">대화</div>}
       {shown.map(({c, kids}) => {
         const name = c.title || c.id
@@ -163,8 +163,7 @@ export function Sidebar(props: Props) {
             {kids.length > 0 && <button className="fold" aria-expanded={open} aria-label={name + ' Task ' + (open ? '접기' : '펴기')}
               onClick={() => setFolds({...folds, [c.id]: !open})}><Icon name={open ? 'down' : 'chev'}/></button>}
           </ConversationRow>
-          {/* Opening a Task inside its conversation restores an archived conversation, so under one the Task opens alone. */}
-          {open && kids.map(t => <TaskRow key={t.id} task={t} current={page} sub open={() => navigate(taskPath(t.id,c.archived ? undefined : c.id))}/>)}
+          {open && kids.map(t => <TaskRow key={t.id} task={t} current={page} sub open={() => navigate(taskPath(t.id,c.id))}/>)}
         </Fragment>
       })}
     </div>

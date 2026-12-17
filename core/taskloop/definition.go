@@ -31,6 +31,31 @@ func (r *run) gateDeps(checkLabel, stageName string) gate.Deps {
 
 const definitionStage = "검사 정의 확인"
 
+func (r *run) prepareWorkspace() error {
+	if len(r.definition.Prepare) == 0 {
+		return nil
+	}
+	const stage = "작업 환경 준비"
+	defer r.enterStage(stage, 0, "")()
+	state := filepath.Join(r.cache, "prepare-state")
+	w, err := r.workerWithDeny(r.ctx, r.work, r.cache, state, false, nil)
+	if err != nil {
+		return err
+	}
+	d := r.gateDeps(stage, stage)
+	err = d.PrepareWorkspace(r.ctx, w, r.cache, r.definition)
+	if err = errors.Join(err, w.Close(), fileio.RemoveAll(state)); err != nil {
+		return err
+	}
+	// Keep ignored dependencies and the build cache, but never publish
+	// setup edits or generated files as the implementer's changes.
+	if err := r.store.Restore(r.ctx, r.current); err != nil {
+		return err
+	}
+	r.preparation = "\n\n# 작업 환경\n작업 시작 시 이 폴더에서 다음 준비 명령이 성공했습니다. 준비된 의존성과 캐시를 사용하세요.\n" + strings.Join(r.definition.Prepare, "\n")
+	return nil
+}
+
 func (r *run) loadDefinition(ctx context.Context, parent string, conflict bool) (string, error) {
 	cmd := r.git.command(ctx, r.exportDir(), "cat-file", gitops.BatchFormat)
 	found, err := gitops.ReadObjects(cmd, func(asked []gitops.Object) (string, int) {
