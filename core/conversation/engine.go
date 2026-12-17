@@ -24,6 +24,9 @@ import (
 	"github.com/almightie0214/igor-theora/core/taskloop"
 )
 
+// The speech guidelines in assistant.md come from considerate-speech 0.2.0:
+// skills/considerate-speech/SKILL.md and skills/considerate-speech/references/ko.md.
+//
 //go:embed assistant.md
 var contract string
 
