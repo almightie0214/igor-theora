@@ -50,9 +50,9 @@ export function UsedModels({list, providers, refresh}: {list?: {data?: UsedModel
     try {await request(path + '/refresh', {})} catch (e) {setRefreshError(errorText(e))} finally {setRefreshing(false); refresh()}
   }
   return <>
-    <div className="s-head"><h2>사용 모델</h2><small>대화와 역할이 고를 수 있는 모델</small>
-      <div className="s-end">{data && <Picker data={data} name={name} refresh={refresh}/>}<IconButton name="refresh" label="모델 목록 다시 조회" disabled={refreshing}
-        onClick={() => void lookUp()}/></div></div>
+    <div className="s-head"><h2>사용 모델</h2><small>대화와 역할이 고를 수 있는 모델</small></div>
+    <div className="um-bar">{data && <Picker data={data} name={name} refresh={refresh}/>}<IconButton name="refresh" label="모델 목록 다시 조회" disabled={refreshing}
+      onClick={() => void lookUp()}/></div>
     {list?.error && <p className="model-error" role="alert">{list.error}</p>}
     {refreshError && <p className="model-error" role="alert">{refreshError}</p>}
     {data && Object.entries(data.problems).map(([id, reason]) => <p key={id} className="model-error" role="alert">{name(id)}: {reason}</p>)}
