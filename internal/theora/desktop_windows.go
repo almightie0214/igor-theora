@@ -31,7 +31,7 @@ func (s *DesktopSession) Origin() string { return s.origin }
 
 func (s *DesktopSession) Login() (string, error) { return s.login(s.ctx) }
 
-func Connect(ctx context.Context, home, profile string, port uint16) (*DesktopSession, error) {
+func Connect(ctx context.Context, home, profile string, port ConsolePort) (*DesktopSession, error) {
 	if _, err := taskloop.PrepareHome(home); err != nil {
 		return nil, err
 	}

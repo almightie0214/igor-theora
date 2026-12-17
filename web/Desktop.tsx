@@ -1,10 +1,13 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 
 interface Desktop {
+  maximised?: boolean
+  stopping?: string
+  portNotice?: string
   connectionError: string
   quit: boolean
   startup: boolean
-  lines: {level:'info'|'error'; text:string}[] | null
+  lines: {level:'info'|'error'|'port'; text:string}[] | null
   helper: string
   helperError?: string
   error?: string
@@ -28,13 +31,17 @@ export function useDesktop() {
   return useSyncExternalStore(subscribe, () => window.theoraDesktop)
 }
 
-function send(message: string) {
+export function send(message: string) {
   window.chrome?.webview?.postMessage(message)
 }
 
 export function DesktopStatus() {
-  const error = useDesktop()?.connectionError
-  return error ? <div className="banner err" role="alert"><span>{error}</span></div> : null
+  const app = useDesktop()
+  return <>
+    {app?.connectionError && <div className="banner err" role="alert"><span>{app.connectionError}</span></div>}
+    {app?.portNotice && <div className="banner" role="status"><span className="bt">{app.portNotice}</span>
+      <button className="s-text" onClick={() => send('dismiss-port')}>확인</button></div>}
+  </>
 }
 
 function PhoneLogin() {

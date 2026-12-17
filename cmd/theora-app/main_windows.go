@@ -57,10 +57,11 @@ func dialog(text string, style uint32) int32 {
 
 type desktop struct {
 	connectionError   string
+	portNotice        string
 	app               *application.App
 	tray              *application.SystemTray
 	id, home, profile string
-	port              uint16
+	port              theora.ConsolePort
 	registration      string
 	loaded            bool
 	session           *theora.DesktopSession
@@ -196,6 +197,7 @@ func (d *desktop) connect() {
 		return
 	}
 	d.session = session
+	d.portNotice = ""
 	if err := d.load(); err != nil {
 		d.report("error", err.Error())
 	}
@@ -238,13 +240,12 @@ func (d *desktop) quit() {
 			d.tray.SetTooltip("15초 동안 대기 단계 변화 없음 · " + line)
 		})
 		d.tray.SetTooltip("Theora · " + line)
-		if d.window != nil {
-			d.window.SetTitle("Theora · " + line)
-		}
+		d.showShutdown(line)
 	}
 	progress("실행 중인 Task 확인 중")
 	err := theora.StopHome(d.home, d.session, progress)
 	if err != nil {
+		d.showShutdown("")
 		d.publishQuit("!" + err.Error())
 		if measuring {
 			d.failed = errors.Join(d.failed, err)

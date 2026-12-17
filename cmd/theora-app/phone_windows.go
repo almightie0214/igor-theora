@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os/exec"
@@ -36,6 +37,9 @@ func tailscale(ctx context.Context, dst any, args ...string) error {
 	cmd := exec.CommandContext(ctx, "tailscale", args...)
 	cmd.SysProcAttr = &windows.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
 	data, err := cmd.Output()
+	if errors.Is(err, exec.ErrNotFound) {
+		return errors.New("이 PC에서 Tailscale을 찾지 못해 폰으로 접속할 수 없습니다. Tailscale을 설치하고 로그인하세요.")
+	}
 	if err != nil {
 		return fmt.Errorf("Tailscale %s 실행 실패 · %w · 설치와 로그인 상태를 확인하세요", strings.Join(args, " "), err)
 	}

@@ -103,3 +103,18 @@ func ReadSettings(home string, stall time.Duration) (Settings, error) {
 	}
 	return s, nil
 }
+
+func ReadConsolePort(home string) (uint16, error) {
+	var settings struct {
+		Port uint16 `json:"console_port"`
+	}
+	_, err := fileio.ReadJSON(filepath.Join(home, "config", "theora.json"), &settings, false)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+	return settings.Port, err
+}
+
+func SaveConsolePort(home string, port uint16) error {
+	return saveSetting(home, "console_port", port)
+}

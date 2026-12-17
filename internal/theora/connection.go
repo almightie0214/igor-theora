@@ -45,7 +45,7 @@ func printLogin(ctx context.Context, home string, out io.Writer) error {
 }
 
 func writeLoginAddresses(out io.Writer, pc, phone string) error {
-	_, err := fmt.Fprintf(out, "%s\n폰은 Tailscale Serve 주소 뒤에 다음 경로를 붙이세요.\n%s\n각 주소는 한 번만 쓸 수 있고 이 PC의 셸 권한을 줍니다. 새 주소는 같은 홈에서 theora console link로 받으세요.\n", pc, phone)
+	_, err := fmt.Fprintf(out, "%s\n이 PC에 Tailscale이 없으면 폰에서 접속할 수 없습니다. Tailscale Serve 주소 뒤에 다음 경로를 붙이세요.\n%s\n각 주소는 한 번만 쓸 수 있고 이 PC의 셸 권한을 줍니다. 새 주소는 같은 홈에서 theora console link로 받으세요.\n", pc, phone)
 	return err
 }
 

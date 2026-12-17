@@ -38,4 +38,4 @@ require (
 	modernc.org/memory v1.12.1 // indirect
 )
 
-replace github.com/wailsapp/wails/v3 => github.com/almightie0214/wails/v3 v3.1.0-theora.3
+replace github.com/wailsapp/wails/v3 => github.com/almightie0214/wails/v3 v3.1.0-theora.4

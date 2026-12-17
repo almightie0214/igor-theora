@@ -77,12 +77,16 @@ func TestProcessBrokenSettings(t *testing.T) {
 	if err == nil || !strings.Contains(string(out), want) {
 		t.Errorf("status: %s (%v)", out, err)
 	}
-	c := startConsole(t, home, profile, "")
+	c := runConsole(t, home, "", childCLI(t, home, profile, "", "console"), nil)
 	var health struct {
-		Error string `json:"cleanup_error"`
+		Error     string `json:"cleanup_error"`
+		PortError string `json:"port_error"`
 	}
 	c.waitCleanup()
 	c.get("/api/health", &health)
+	if !strings.Contains(health.PortError, want) {
+		t.Fatalf("missing port setting error: %q", health.PortError)
+	}
 	if !strings.Contains(health.Error, want) {
 		t.Fatalf("startup cleanup: %q", health.Error)
 	}
@@ -90,6 +94,31 @@ func TestProcessBrokenSettings(t *testing.T) {
 	if err := json.Unmarshal(c.call("GET", "/api/accounts", nil, 500), &result); err != nil || !strings.Contains(result.Error, want) {
 		t.Fatalf("console: %q (%v)", result.Error, err)
 	}
+	checkBrokenSettingsShutdown(t, c, want)
+	if original, err := os.ReadFile(path); err != nil || string(original) != "{\n  !\n}" {
+		t.Fatalf("broken settings changed: %q (%v)", original, err)
+	}
+	// An explicit test port must bypass even an unreadable port setting.
+	const invalidPort = `{"console_port":"invalid"}`
+	testdir.Write(t, path, invalidPort)
+	restarted := startConsole(t, home, profile, testdir.ModelServer(t, testdir.Turns()))
+	restarted.waitCleanup()
+	health.PortError = ""
+	restarted.get("/api/health", &health)
+	if health.PortError != "" {
+		t.Fatalf("explicit port read the home setting: %s", health.PortError)
+	}
+	restarted.quit()
+	if original, err := os.ReadFile(path); err != nil || string(original) != invalidPort {
+		t.Fatalf("explicit port changed settings: %q (%v)", original, err)
+	}
+	if strings.Contains(strings.Join(restarted.recentLines, "\n"), want) {
+		t.Fatal("the next startup repeated the failure returned by shutdown")
+	}
+}
+
+func checkBrokenSettingsShutdown(t *testing.T, c *testConsole, want string) {
+	t.Helper()
 	response := c.desktopRequest("POST", "shutdown")
 	decoder := json.NewDecoder(response.Body)
 	var final struct {
@@ -110,20 +139,14 @@ func TestProcessBrokenSettings(t *testing.T) {
 	if !strings.Contains(final.Failure, want) {
 		t.Fatalf("missing final cleanup error: %q", final.Failure)
 	}
-	testdir.Write(t, path, "{}")
-	restarted := startConsole(t, home, profile, testdir.ModelServer(t, testdir.Turns()))
-	restarted.waitCleanup()
-	restarted.quit()
-	if strings.Contains(strings.Join(restarted.recentLines, "\n"), want) {
-		t.Fatal("the next startup repeated the failure returned by shutdown")
-	}
 }
 
 // Behavior 92: starting a console prints a reachable address and a second start reports the existing address.
 func TestProcessConsoleAddress(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
-	c := startConsole(t, home, profile, "")
+	c := runConsole(t, home, "", childCLI(t, home, profile, "", "console"), nil)
+	checkSavedPort(t, c)
 	var health struct{ OK bool }
 	c.get("/api/health", &health)
 	if !health.OK {
@@ -173,8 +196,21 @@ func checkConsolePort(t *testing.T, c *testConsole, profile string) {
 	}
 }
 
-// An occupied, explicitly selected port must fail without silently
-// starting on a different port.
+func checkSavedPort(t *testing.T, c *testConsole) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(c.home, "config", "theora.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings struct {
+		Port uint16 `json:"console_port"`
+	}
+	if err := json.Unmarshal(data, &settings); err != nil || c.base != "http://127.0.0.1:"+strconv.Itoa(int(settings.Port)) {
+		t.Fatalf("saved port %d, printed address %s: %v", settings.Port, c.base, err)
+	}
+}
+
+// Only a remembered port can be replaced when busy. Explicit ports must fail.
 func TestProcessConsolePortBusy(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
@@ -184,14 +220,33 @@ func TestProcessConsolePortBusy(t *testing.T) {
 	}
 	defer listener.Close()
 	addr := listener.Addr().String()
-	_, port, err := net.SplitHostPort(addr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := childCLI(t, home, profile, "", "console", "--port", port)
+	port := listener.Addr().(*net.TCPAddr).Port
+	cmd := childCLI(t, home, profile, "", "console", "--port", strconv.Itoa(port))
 	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), addr) {
 		t.Fatalf("expected a bind error for %s, got %v", addr, err)
 	}
+	path := filepath.Join(home, "config", "theora.json")
+	testdir.WriteJSON(t, path, map[string]int{"console_port": port})
+	lines := make(chan string, 16)
+	moved := runConsole(t, home, "", childCLI(t, home, profile, "", "console"), lines)
+	if moved.base == "http://"+addr {
+		t.Fatal("console reported the occupied port")
+	}
+	checkSavedPort(t, moved)
+	watcherDiagnostic(t, moved, lines, "폰 연결 포트가 바뀌었습니다")
+	watcherDiagnostic(t, moved, lines, "tailscale serve --bg "+moved.base)
+	moved.stop()
+
+	// A remembered high port must win over the lower port we just freed.
+	testdir.WriteJSON(t, path, map[string]int{"console_port": port})
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	restarted := runConsole(t, home, "", childCLI(t, home, profile, "", "console"), nil)
+	if restarted.base != "http://"+addr {
+		t.Fatalf("expected remembered port %d, got %s", port, restarted.base)
+	}
+	checkSavedPort(t, restarted)
 }
 
 // Behavior 93: the login link authenticates a client and the console rejects a change requested from another origin.

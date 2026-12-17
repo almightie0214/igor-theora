@@ -1,6 +1,7 @@
 package theora
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"syscall"
@@ -31,4 +32,9 @@ func hideInput(stdin *os.File) (func(), error) {
 func lockBarrier(f *os.File) error {
 	region := windows.Overlapped{Offset: 512}
 	return windows.LockFileEx(windows.Handle(f.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &region)
+}
+
+// Windows also reports exclusive binds and reserved ranges as access denied.
+func portUnavailable(err error) bool {
+	return errors.Is(err, windows.WSAEADDRINUSE) || errors.Is(err, windows.WSAEACCES)
 }
