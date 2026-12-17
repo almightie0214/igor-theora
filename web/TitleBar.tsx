@@ -78,7 +78,7 @@ function Current({task, conversation}: Controls) {
   const item = task ?? conversation
   if (!item?.title) return null
   const [dot, status] = 'display_status' in item ? [taskDot(item), taskState(item)] : conversationState(item)
-  return <><strong>{item.title}</strong><span className="window-status"><i className={'dot ' + dot}/><span>{status}</span></span></>
+  return <><strong>{item.title}</strong>{status && <span className="window-status"><i className={'dot ' + dot}/><span>{status}</span></span>}</>
 }
 
 function TitleButton({label, title = label, ...props}: ComponentPropsWithRef<'button'> & {label: string}) {

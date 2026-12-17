@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 
 /** A drop-down menu: opens on its button, focuses the current item, moves with arrows,
  * Home and End, and closes on Escape (back to the button) or a press outside. */
@@ -24,4 +24,103 @@ export function useMenu<T extends HTMLElement = HTMLDivElement>() {
     }
   }
   return {show, setShow, box, onKeyDown}
+}
+
+function useLongPress(open: (button: HTMLButtonElement, x: number, y: number) => void) {
+  const press = useRef<{timer: number; x: number; y: number} | null>(null)
+  const suppressClick = useRef(false)
+  function cancel() {
+    if (press.current) window.clearTimeout(press.current.timer)
+    press.current = null
+  }
+  useEffect(() => cancel, [])
+  function start(e: ReactPointerEvent<HTMLButtonElement>) {
+    cancel()
+    suppressClick.current = false
+    if (e.pointerType !== 'touch') return
+    const {currentTarget, clientX: x, clientY: y} = e
+    const timer = window.setTimeout(() => {
+      press.current = null
+      suppressClick.current = true
+      open(currentTarget, x, y)
+    }, 500)
+    press.current = {timer, x, y}
+  }
+  function move(e: ReactPointerEvent) {
+    const p = press.current
+    if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 8) {
+      cancel()
+      suppressClick.current = true
+    }
+  }
+  function contextMenu(e: MouseEvent<HTMLButtonElement>) {
+    e.preventDefault()
+    const touching = press.current !== null
+    cancel()
+    if (suppressClick.current) return
+    suppressClick.current = touching
+    open(e.currentTarget, e.clientX, e.clientY)
+  }
+  return {suppressClick, cancel, start, move, contextMenu}
+}
+
+/** A button with a secondary menu opened by right click, long press or keyboard. */
+export function useContextMenu<T extends HTMLElement = HTMLSpanElement>(open: () => void, enabled = true) {
+  const {show, setShow, box, onKeyDown} = useMenu<T>()
+  const [point, setPoint] = useState({x: 0, y: 0})
+  const touch = useLongPress(menu)
+  useLayoutEffect(() => {
+    if (!show) return
+    if (!enabled) { setShow(false); return }
+    const menu = box.current?.querySelector<HTMLElement>('[role=menu]')
+    if (!menu) return
+    menu.style.left = Math.max(4, Math.min(point.x, innerWidth - menu.offsetWidth - 4)) + 'px'
+    menu.style.top = Math.max(4, Math.min(point.y, innerHeight - menu.offsetHeight - 4)) + 'px'
+    const scroller = box.current?.closest('.chat, .task-scroll')
+    const close = () => setShow(false)
+    const focus = (e: FocusEvent) => { if (!box.current?.contains(e.target as Node)) close() }
+    scroller?.addEventListener('scroll', close)
+    window.addEventListener('resize', close)
+    document.addEventListener('focusin', focus)
+    return () => {
+      scroller?.removeEventListener('scroll', close)
+      window.removeEventListener('resize', close)
+      document.removeEventListener('focusin', focus)
+    }
+  }, [show, enabled, point, box, setShow])
+  function menu(button: HTMLButtonElement, x?: number, y?: number) {
+    if (!enabled) return
+    const rect = button.getBoundingClientRect()
+    setPoint({x: x ?? rect.left, y: y ?? rect.bottom})
+    setShow(true)
+  }
+  function choose(action: () => void) {
+    touch.suppressClick.current = false
+    setShow(false)
+    box.current?.querySelector<HTMLElement>('[aria-haspopup=menu]')?.focus({preventScroll: true})
+    action()
+  }
+  const trigger = {
+    'aria-haspopup': enabled ? 'menu' as const : undefined,
+    'aria-expanded': enabled ? show : undefined,
+    onPointerDown: touch.start, onPointerMove: touch.move, onPointerUp: touch.cancel, onPointerCancel: touch.cancel,
+    onClick(e: MouseEvent<HTMLButtonElement>) {
+      if (touch.suppressClick.current) {e.preventDefault(); touch.suppressClick.current = false; return}
+      setShow(false)
+      open()
+    },
+    onContextMenu: touch.contextMenu,
+    onKeyDown(e: KeyboardEvent<HTMLButtonElement>) {
+      touch.suppressClick.current = false
+      if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+        e.preventDefault()
+        menu(e.currentTarget)
+      }
+    },
+  }
+  return {show: show && enabled, box, trigger, choose, onKeyDown(e: KeyboardEvent) {
+    if (!show) return
+    if (e.key === 'Escape') e.stopPropagation()
+    onKeyDown(e)
+  }}
 }

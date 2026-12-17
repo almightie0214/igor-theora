@@ -1246,7 +1246,55 @@ it('사이드바는 대화 아래에 그 대화의 Task를 묶어 보이고, 대
   ])
 })
 
-it('대화와 Task를 바로 보관하고 세션이나 Task가 실행 중이면 보관 단추를 숨긴다', async () => {
+it('쉬는 대화는 제목만 보이고 본문에는 말과 답의 시각, 마지막 메시지에는 경과 시간을 보인다', async () => {
+  const now = Date.now()
+  const sent = new Date(now - 46 * 60000).toISOString()
+  const answered = new Date(now - 43 * 60000).toISOString()
+  await open(conversation({active_at:answered, items:[
+    {id:1,kind:'human',seq:1,text:'Check seeds',recorded_at:sent},
+    {id:2,kind:'assistant',text:'Done',recorded_at:answered},
+  ]}))
+  const row = await element('nav .conv .srow', 'Spring planting')
+  expect(row.textContent).toBe('Spring planting')
+  expect(row.querySelector('.dot')).toBeNull()
+  const times = [...document.querySelectorAll('.chat .msg time')]
+  expect(times.map(t => t.getAttribute('datetime'))).toEqual([sent, answered])
+  expect(times[0].textContent).toMatch(/^\d{2}:\d{2}$/)
+  expect(times[1].textContent).toMatch(/^\d{2}:\d{2}.*43분 전$/)
+})
+
+async function rightClickChat(name: string) {
+  const row = await element('nav .conv .srow', name)
+  const event = new MouseEvent('contextmenu', {bubbles: true, cancelable: true, button: 2})
+  row.dispatchEvent(event)
+  expect(event.defaultPrevented).toBe(true)
+  return row
+}
+
+it('읽던 화면을 유지하면서 목록에서 우클릭한 다른 대화만 보관한다', async () => {
+  const chat = conversation()
+  conversation({id:'winter', title:'Winter'})
+  reply('/api/conversations/winter/archive', () => {
+    conversation({id:'winter', title:'Winter', archived:true})
+    return Response.json({ok:true})
+  })
+  await open(chat)
+  expect(document.querySelector('header [aria-label="대화 보관"]')).toBeNull()
+  const row = await rightClickChat('Winter')
+  const item = await element('nav [role=menuitem]', '대화 보관')
+  item.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true}))
+  await vi.waitFor(() => expect(document.activeElement).toBe(row))
+  expect(document.querySelector('nav [role=menu]')).toBeNull()
+  await rightClickChat('Winter')
+  ;(await element('nav [role=menuitem]', '대화 보관')).click()
+  await element('nav button','Winter보관됨')
+  expect(location.pathname).toBe(chat)
+  await element('nav .srow.cur','Spring planting')
+  await rightClickChat('Winter')
+  expect(document.querySelector('nav [role=menu]')).toBeNull()
+})
+
+it('목록에서 대화를 보관하고 패널에서 Task를 보관하며 실행 중에는 보관을 숨긴다', async () => {
   const chat = conversation()
   const alone = taskDetails({summary: {...task, origin_conversation: 'spring'}})
   const warning = '샌드박스 정리 중입니다. 잠시 뒤에 다시 시도하세요.'
@@ -1254,8 +1302,9 @@ it('대화와 Task를 바로 보관하고 세션이나 Task가 실행 중이면 
   reply('/api/conversations/spring/archive', cleaning)
   reply('/api/tasks/' + task.id + '/archive', cleaning)
   await open(chat + alone)
-  ;(await button('대화 보관')).click()
-  await visible('main [role=alert]', warning)
+  await rightClickChat('Spring planting')
+  ;(await element('nav [role=menuitem]', '대화 보관')).click()
+  await visible('nav [role=alert]', warning)
   ;(await button('Task 보관')).click()
   await visible('aside [role=alert]', warning)
   reply('/api/conversations/spring/archive', () => {
@@ -1266,7 +1315,8 @@ it('대화와 Task를 바로 보관하고 세션이나 Task가 실행 중이면 
   // The sidebar selects only the page the main area shows: a Task opened inside its conversation leaves the conversation selected.
   await element('aside [role="tablist"]')
   expect(selected()).toEqual(['Spring planting'])
-  ;(await button('대화 보관')).click()
+  await rightClickChat('Spring planting')
+  ;(await element('nav [role=menuitem]', '대화 보관')).click()
   await element('nav button', 'Spring planting보관됨')
   expect(location.pathname).toBe('/')
   // Under an archived conversation a Task opens alone: opening it inside the conversation would restore the conversation.
@@ -1276,7 +1326,8 @@ it('대화와 Task를 바로 보관하고 세션이나 Task가 실행 중이면 
   expect(selected()).toEqual([task.id])
   await open(conversation({status:'working'}))
   await element('main h1', 'Spring planting')
-  expect(document.querySelector('[aria-label="대화 보관"]')).toBeNull()
+  await rightClickChat('Spring planting')
+  expect(document.querySelector('nav [role=menu]')).toBeNull()
 
   const path = taskDetails()
   reply('/api/tasks/' + task.id + '/archive', () => {
@@ -1798,7 +1849,8 @@ it('머리줄에서 정리 중 표시가 사라져도 샌드박스가 열릴 때
   await element('.srow.cur .r','샌드박스 준비 중')
   await visible('.gnode .st','샌드박스 준비 중')
   ;(await button('패널 닫기')).click()
-  expect(document.querySelector('[aria-label="대화 보관"]')).toBeNull()
+  await rightClickChat('Spring planting')
+  expect(document.querySelector('nav [role=menu]')).toBeNull()
   await button('응답 멈춤')
   setWidth(360)
   await element('.ptop [role=status]', '샌드박스 정리 중')

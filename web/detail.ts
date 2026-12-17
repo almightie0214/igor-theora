@@ -133,9 +133,9 @@ export function duration(milliseconds: number) {
 }
 
 const shortTime = new Intl.DateTimeFormat('ko-KR', { hourCycle: 'h23', hour: '2-digit', minute: '2-digit' })
-export function relative(at: string | null) {
+export function relative(at: string | null, now = Date.now()) {
   if (!at) return ''
-  const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(at)) / 60000))
+  const minutes = Math.max(0, Math.floor((now - Date.parse(at)) / 60000))
   if (!minutes) return '방금'
   if (minutes < 60) return minutes + '분'
   if (minutes < 1440) return Math.floor(minutes / 60) + '시간'
