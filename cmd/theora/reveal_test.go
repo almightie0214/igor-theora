@@ -65,7 +65,7 @@ func TestRevealConversationFile(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		want = "/select," + full
 	}
-	got := receive(t, selected, nil, "file manager")
+	got := receive(t, selected, consoleEvents{activity: c.activity}, "file manager")
 	if got.args != want {
 		t.Fatalf("file manager received %q, want %q", got.args, want)
 	}

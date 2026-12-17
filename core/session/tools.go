@@ -169,47 +169,49 @@ func (s *conversation) builtinArgs(call codex.Item) (arguments, error) {
 	return a, err
 }
 
-func (s *conversation) builtin(ctx context.Context, call codex.Item) (string, *Report) {
+func (s *conversation) executeBuiltin(ctx context.Context, call codex.Item) (ToolResult, *Report, error) {
 	a, err := s.builtinArgs(call)
 	if err != nil {
-		return "error: " + err.Error(), nil
+		return ToolResult{Text: "error: " + err.Error()}, nil, nil
 	}
-	e := s.Tools.Executor
-	var result string
+	result := "ok"
 	switch call.Name {
-	case "shell":
-		return s.shell(ctx, a)
 	case "shell_output":
-		return s.shellOutput(a.id), nil
+		return ToolResult{Text: s.shellOutput(a.id)}, nil, nil
 	case "shell_stop":
 		result, err = s.stopBackground(a.id)
+		result = cmp.Or(result, "ok")
 	case "recall":
-		text, err := s.log.recall(a)
-		if err != nil {
-			return "error: " + err.Error(), nil
-		}
-		return text, nil
-	case "read":
-		text, _ := s.read(a.text["path"])
-		return text, nil
-	case "write":
-		err = e.WriteFile(a.text["path"], []byte(a.text["content"]))
-	case "edit":
-		err = e.Edit(a.text["path"], a.text["old"], a.text["new"])
+		result, err = s.log.recall(a)
 	case "report":
-		report, err := a.report(s.Tools)
-		if err != nil {
-			return "error: " + err.Error(), nil
+		var report *Report
+		report, err = a.report(s.Tools)
+		if err == nil {
+			return ToolResult{Text: "ok", End: Reported}, report, nil
 		}
-		return "ok", report
+	default:
+		e, openErr := s.Tools.OpenExecutor()
+		if openErr != nil {
+			return ToolResult{Text: "error: " + openErr.Error()}, nil, openErr
+		}
+		switch call.Name {
+		case "shell":
+			result = s.shell(ctx, e, a)
+		case "read":
+			result, _ = s.read(e, a.text["path"])
+		case "write":
+			err = e.WriteFile(a.text["path"], []byte(a.text["content"]))
+		case "edit":
+			err = e.Edit(a.text["path"], a.text["old"], a.text["new"])
+		}
 	}
 	if err != nil {
-		return "error: " + err.Error(), nil
+		return ToolResult{Text: "error: " + err.Error()}, nil, nil
 	}
 	if call.Name == "write" || call.Name == "edit" {
 		s.recordChange(a.text["path"])
 	}
-	return cmp.Or(result, "ok"), nil
+	return ToolResult{Text: result}, nil, nil
 }
 
 func (s *conversation) recordChange(path string) {

@@ -135,10 +135,15 @@ func (r *run) copyIndexSnapshot(ctx context.Context, oid string) (id string, err
 	return s.Snapshot(ctx)
 }
 
-func (r *run) syncFolder(ctx context.Context, dir, old string) (bool, string, error) {
-	// The commit, then the branch name; a detached HEAD names itself.
+// A detached HEAD names itself instead of a branch.
+func checkoutHead(ctx context.Context, dir string) (string, string, error) {
 	out, err := userValue(ctx, dir, "rev-parse", "HEAD", "--symbolic-full-name", "HEAD")
-	actual, head, _ := strings.Cut(out, "\n")
+	commit, branch, _ := strings.Cut(out, "\n")
+	return commit, branch, err
+}
+
+func (r *run) syncFolder(ctx context.Context, dir, old string) (bool, string, error) {
+	actual, head, err := checkoutHead(ctx, dir)
 	if err != nil || head != "refs/heads/"+r.task.Base {
 		return false, "", errors.Join(err, errors.New("checkout된 base 변경됨"))
 	}
@@ -193,11 +198,12 @@ func (r *run) reapply(ctx context.Context, dir, old string, b folderBackup, dirt
 	work := old
 	target := r.landing.Commit
 	action := "갱신"
-	plan.NewIndex, err = userValue(ctx, dir, "rev-parse", target+"^{tree}")
-	if err != nil {
-		return false, "", err
-	}
-	if dirty {
+	if !dirty {
+		plan.NewIndex, err = userValue(ctx, dir, "rev-parse", target+"^{tree}")
+		if err != nil {
+			return false, "", err
+		}
+	} else {
 		work, err = r.treeInCopy(ctx, dir, shadow, filepath.Join(tmp, "build-index"), b.index)
 		if err != nil {
 			return false, "", err

@@ -33,7 +33,12 @@ const definitionStage = "검사 정의 확인"
 
 func (r *run) loadDefinition(ctx context.Context, parent string, conflict bool) (string, error) {
 	cmd := r.git.command(ctx, r.exportDir(), "cat-file", gitops.BatchFormat)
-	found, err := gitops.ReadObjects(cmd, func(asked []gitops.Object) (string, bool) { return parent + ":" + gate.Filename, len(asked) == 0 })
+	found, err := gitops.ReadObjects(cmd, func(asked []gitops.Object) (string, int) {
+		if len(asked) != 0 {
+			return "", 0
+		}
+		return parent + ":" + gate.Filename, -1
+	})
 	if err != nil {
 		return "", err
 	}

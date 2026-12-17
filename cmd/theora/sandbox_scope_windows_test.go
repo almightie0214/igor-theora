@@ -23,6 +23,14 @@ func TestSRTWritePermissionNotice(t *testing.T) {
 
 func checkFolderPermissions(t *testing.T) {
 	t.Parallel()
+	t.Run("permission changes and approval", checkPermissionChanges)
+	t.Run("blocked children", checkBlockedChildren)
+	t.Run("shared folder after crash", checkCleanupPermission)
+	t.Run("abandoned workspace", checkWorkspaceRevocation)
+}
+
+func checkPermissionChanges(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
 	base := testdir.New(t)
 	c := actionConsole(t, testdir.Fixed(scoreReply("read_only", 0.01)))
@@ -76,9 +84,6 @@ func checkFolderPermissions(t *testing.T) {
 	if health.Error != "" {
 		t.Fatal(health.Error)
 	}
-	checkBlockedChildren(t)
-	checkCleanupPermission(t, filepath.Join(base, "shared"))
-	checkWorkspaceRevocation(t)
 	checkGrantScope(t, c)
 }
 
@@ -160,8 +165,10 @@ func runtimeStartFailure(t *testing.T, searchPath string) []string {
 
 // A crash leaves inherited entries to remove. Losing WRITE_DAC before
 // restart should produce the same action as a failed session start.
-func checkCleanupPermission(t *testing.T, shared string) {
-	t.Helper()
+func checkCleanupPermission(t *testing.T) {
+	t.Parallel()
+	testdir.SRT(t)
+	shared := filepath.Join(testdir.New(t), "shared")
 	c := sandboxConsole(t)
 	c.mode = "auto"
 	c.sandboxOpen()
@@ -445,7 +452,8 @@ func checkVolumeRoot(t *testing.T, c *sandboxChat, root, dir string) {
 }
 
 func checkBlockedChildren(t *testing.T) {
-	t.Helper()
+	t.Parallel()
+	testdir.SRT(t)
 	c := sandboxConsole(t)
 	locked, protected := filepath.Join(c.repo, "locked"), filepath.Join(c.repo, "protected")
 	file, linked := filepath.Join(c.repo, "blocked.txt"), filepath.Join(c.repo, "linked.txt")
@@ -679,7 +687,8 @@ func checkArchiveCleanupFailure(t *testing.T, c *sandboxChat, path string) {
 // Build a real persistent grant under an abandoned workspace. Its denial
 // must not strand a sibling that has no grants left.
 func checkWorkspaceRevocation(t *testing.T) {
-	t.Helper()
+	t.Parallel()
+	testdir.SRT(t)
 	home, profile := testdir.Home(t)
 	c := sandboxConsole(t)
 	parent := filepath.Join(home, "theora-work")

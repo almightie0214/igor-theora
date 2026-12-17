@@ -333,3 +333,53 @@ func countText(items []codex.Item, text string) int {
 	}
 	return n
 }
+
+// Restore both sides of the first commit, including a commit only HEAD names.
+func TestSRTConversationRestoreHead(t *testing.T) {
+	t.Parallel()
+	testdir.SRT(t)
+	c := sandboxConsole(t)
+	c.mode = "auto"
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := testdir.Git(c.repo, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	git("symbolic-ref", "HEAD", "refs/heads/new")
+	c.sandboxOpen()
+	restore := func(word string, change func()) {
+		t.Helper()
+		c.sandboxSend(word, testdir.CallReply("write", "path", "note", "content", word))
+		c.sandboxResult(word)
+		seq := restorableWord(t, c, word)
+		change()
+		c.call("POST", fmt.Sprintf("%s/turns/%d/restore", c.path, seq), nil, 200)
+	}
+	restore("Before first commit", func() {
+		git("add", "note")
+		git("commit", "-m", "first")
+	})
+	if got := git("symbolic-ref", "HEAD"); got != "refs/heads/new" {
+		t.Fatal(got)
+	}
+	if _, err := testdir.Git(c.repo, "rev-parse", "--verify", "HEAD"); err == nil {
+		t.Fatal("first commit survived restore")
+	}
+	git("checkout", "--force", "--detach", "main")
+	git("commit", "--allow-empty", "-m", "detached")
+	head := git("rev-parse", "HEAD")
+	restore("Detached commit", func() {
+		git("checkout", "main")
+		git("branch", "later")
+	})
+	checkRefs(t, c.repo, head, "HEAD")
+	if got := git("rev-parse", "--abbrev-ref", "HEAD"); got != "HEAD" {
+		t.Fatal(got)
+	}
+	if git("branch", "--list", "later") != "" {
+		t.Fatal("branch created during the turn survived restore")
+	}
+}

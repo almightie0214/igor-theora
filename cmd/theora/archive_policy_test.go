@@ -17,6 +17,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/taskloop"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -111,7 +112,7 @@ func TestSRTConsoleArchivesInactiveItems(t *testing.T) {
 	// lock. Startup has a larger abandoned run to clear under that same lock.
 	run := oneArchivePath(t, j.home, "projects", "*", "runs", j.id+"-*")
 	stage := filepath.Join(j.home, "archive", filepath.Base(filepath.Dir(repo)), "."+j.id+".tmp")
-	for dir, count := range map[string]int{stage: 512, run: 4096} {
+	for dir, count := range map[string]int{stage: 512, run: 2048, filepath.Join(run, "index-copy-old", "a", "b"): 2048} {
 		if err := os.MkdirAll(dir, 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -186,30 +187,50 @@ func restartDuringArchive(t *testing.T, j *consoleJob, model, repo, chat, task, 
 	// Publication removes the run just before deleting refs under the exclusive
 	// snapshot lock. Either Task can reach this point if the other was skipped.
 	c.waitCleanup()
-	tick := time.NewTicker(10 * time.Millisecond)
-	defer tick.Stop()
-	deadline := time.After(30 * time.Second)
-	for {
-		_, first := os.Stat(firstRun)
-		_, second := os.Stat(secondRun)
-		if os.IsNotExist(first) || os.IsNotExist(second) {
-			break
-		}
-		if err := errors.Join(first, second); err != nil {
-			t.Fatal(err)
-		}
-		select {
-		case <-tick.C:
-		case <-deadline:
-			t.Fatal("neither completed Task reached Git cleanup")
-		}
+	runs, err := os.Open(filepath.Dir(firstRun))
+	if err != nil {
+		t.Fatal(err)
 	}
+	defer runs.Close()
+	waitDirectory(t, runs.Name(), "either completed Task to reach Git cleanup", func() int {
+		first := remainingRunEntries(t, runs, filepath.Base(firstRun))
+		if first == 0 {
+			return 0
+		}
+		second := remainingRunEntries(t, runs, filepath.Base(secondRun))
+		if second == 0 {
+			return 0
+		}
+		return first + second
+	}, firstRun, secondRun)
 	c.client.Timeout = 10 * time.Second
 	c.call("GET", "/api/tasks/"+task, nil, 200)
 	c.call("GET", chat, nil, 200)
 	c.sendMessage(chat, "Continue while archiving")
 	c.client.Timeout = 0
 	return c
+}
+
+// Count the directory itself until it disappears. ReadLocalDir lets the
+// console delete it while we count, even on Windows. Never follow links.
+func remainingRunEntries(t *testing.T, runs *os.File, dir string) int {
+	t.Helper()
+	entries, err := fileio.ReadLocalDir(runs, dir)
+	if err != nil {
+		if _, statErr := os.Stat(filepath.Join(runs.Name(), dir)); os.IsNotExist(statErr) {
+			return 0
+		}
+		t.Fatal(err)
+	}
+	left := 1
+	for _, entry := range entries {
+		if entry.IsDir() {
+			left += remainingRunEntries(t, runs, filepath.Join(dir, entry.Name()))
+		} else {
+			left++
+		}
+	}
+	return left
 }
 
 func checkArchiveGitCalls(t *testing.T, trace string, tasks int) {
@@ -256,16 +277,20 @@ func holdPolicyTask(t *testing.T, j *consoleJob) {
 		<-req.Done()
 		return req.Err()
 	}
-	run := taskRunner(t, j.home, j.profile, j.id, j.answer())
-	go func() { done <- run(ctx) }()
+	opts := taskOptions(t, j.home, j.profile, testdir.Model(t, j.answer()))
+	activity := make(testdir.OutputActivity, 1)
+	opts.Progress = activity
+	go func() { done <- taskloop.Run(ctx, j.id, opts) }()
+	wait, cancelWait := testdir.IdleContext(t.Context(), activity, 30*time.Second, nil)
+	defer cancelWait()
 	select {
 	case <-entered:
 	case err := <-done:
 		cancel()
 		t.Fatalf("Task stopped before planning: %v", err)
-	case <-time.After(30 * time.Second):
+	case <-wait.Done():
 		cancel()
-		t.Fatal("Task did not start planning")
+		t.Fatalf("Task did not start planning: %v", context.Cause(wait))
 	}
 	t.Cleanup(func() {
 		cancel()

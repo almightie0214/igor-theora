@@ -134,7 +134,7 @@ func runWithBlockedRelease(t *testing.T, home, profile, id, path, before string)
 	answers := map[string]testdir.Answer{
 		"planner": testdir.Steps(testdir.Fixed(plan), model.chatServe),
 		"author":  testdir.Steps(testdir.Fixed(work), model.chatServe),
-		"review":  testdir.Steps(model.chatServe),
+		"review":  testdir.Steps(testdir.Fixed(testdir.CallReply("read", "path", "index.txt")), model.chatServe),
 	}
 	cmd := childCLI(t, home, profile, testdir.ModelServer(t, testdir.ByModel(answers)), "run", id)
 	var output bytes.Buffer
@@ -145,9 +145,10 @@ func runWithBlockedRelease(t *testing.T, home, profile, id, path, before string)
 		t.Fatal(err)
 	}
 	defer cmd.Process.Kill()
+	runIO, waitTree := trackRun(t, cmd.Process)
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
-	ctx, cancel := testdir.IdleContext(t.Context(), activity, 30*time.Second)
+	ctx, cancel := testdir.IdleContext(t.Context(), activity, 30*time.Second, runIO)
 	defer cancel()
 	request := func(role string) chatRequest {
 		t.Helper()
@@ -175,6 +176,9 @@ func runWithBlockedRelease(t *testing.T, home, profile, id, path, before string)
 	}()
 	planner.reply <- testdir.CallReply("propose_done", "reason", "index ready")
 	review := request("review")
+	if got := testdir.ToolOutput(review.input, ""); !strings.Contains(got, "Contents") {
+		t.Fatal(got)
+	}
 	defer blockRelease(t, path, before)()
 	review.reply <- testdir.NoFindings()
 	select {
@@ -185,5 +189,6 @@ func runWithBlockedRelease(t *testing.T, home, profile, id, path, before string)
 	case <-ctx.Done():
 		t.Fatal(context.Cause(ctx))
 	}
+	waitTree()
 	return output.String()
 }

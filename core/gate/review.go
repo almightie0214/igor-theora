@@ -3,10 +3,12 @@ package gate
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
 
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/session"
 )
 
@@ -57,13 +59,17 @@ func (d Deps) review(ctx context.Context, dir string, in Input, patch []byte, v 
 	s := session.Session{Contract: reviewContract + "\n최종 리뷰의 reraises는 previous_findings의 번호를 가리킨다.", TaskBrief: in.TaskBrief,
 		ReviewTurn: in.Base + "/" + in.Candidate, ReviewPrompt: "# Task and gate evidence\n" + string(facts) + "\n\n# Base to candidate diff\n" + string(patch),
 		Tools: session.Tools{Review: true, Findings: in.PreviousFindings}}
-	var res session.Result
-	err = d.withWorker(ctx, dir, true, func(w Worker, _ string) error {
-		s.Tools.Executor = w
+	var w Worker
+	var cache string
+	s.Tools.OpenExecutor = func() (session.Executor, error) {
 		var err error
-		res, err = d.Session(ctx, s)
-		return err
-	})
+		w, cache, err = d.Start(ctx, dir, true)
+		return w, err
+	}
+	res, err := d.Session(ctx, s)
+	if w != nil {
+		err = errors.Join(err, w.Close(), fileio.RemoveAll(cache))
+	}
 	if err != nil {
 		return ReviewResult{}, err
 	}

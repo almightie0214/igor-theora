@@ -1,6 +1,7 @@
 package main_test
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -83,7 +84,7 @@ func checkStartupNotice(t *testing.T, c *sandboxChat, action, got string) {
 	}
 }
 
-func startupWriter(t *testing.T, connect func() (*os.File, error), events <-chan consoleEvent) *os.File {
+func startupWriter(t *testing.T, connect func() (*os.File, error), events consoleEvents) *os.File {
 	t.Helper()
 	type connection struct {
 		writer *os.File
@@ -115,10 +116,17 @@ func TestSRTTaskStartupStall(t *testing.T) {
 	cmd := childCLI(t, j.home, j.profile, model, "run", j.id)
 	cmd.Env = append(cmd.Env, env)
 	result := make(chan string, 1)
-	go func() { out, _ := cmd.CombinedOutput(); result <- string(out) }()
-	writer := startupWriter(t, connect, nil)
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	activity, waitTree := trackRun(t, cmd.Process)
+	go func() { _ = cmd.Wait(); result <- out.String() }()
+	writer := startupWriter(t, connect, consoleEvents{activity: activity})
 	defer writer.Close()
-	got := receive(t, result, nil, "stalled Task launcher")
+	got := receive(t, result, consoleEvents{activity: activity}, "stalled Task launcher")
+	waitTree()
 	if !strings.Contains(got, "진전 없음") || !strings.Contains(got, "theora-srt") || !strings.Contains(got, "1.5s") {
 		t.Fatalf("Task did not report its configured stall limit: %s", got)
 	}

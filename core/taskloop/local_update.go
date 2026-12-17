@@ -141,16 +141,12 @@ func (r *run) recoverLocal(ctx context.Context) error {
 	if err = json.Unmarshal(data, &p); err != nil {
 		return err
 	}
-	branch, err := userValue(ctx, p.Dir, "symbolic-ref", "--quiet", "HEAD")
+	head, branch, err := checkoutHead(ctx, p.Dir)
 	if err != nil {
 		return err
 	}
 	if branch != "refs/heads/"+r.task.Base {
 		return errors.New("복구할 worktree의 브랜치가 변경됨")
-	}
-	head, err := userValue(ctx, p.Dir, "rev-parse", branch)
-	if err != nil {
-		return err
 	}
 	if head == p.Base {
 		s, err := snapshot.Open(ctx, p.Dir, r.storeDir(), r.ref+"-checkout", p.Excludes)

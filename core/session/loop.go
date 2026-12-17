@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -95,6 +96,8 @@ type Result struct {
 	Usage       codex.Usage
 }
 
+var ErrSandboxStart = errors.New("샌드박스 시작 실패")
+
 const noProgressLimit = 3
 const continuePrompt = "사용할 수 있는 도구로 작업을 이어가세요."
 
@@ -105,7 +108,7 @@ func (s Session) validateInput() error {
 	if s.Role == "reader" && (s.Resume || s.AgentsMD != "" || s.ClaudeMD != "" || s.BeforeReceive != nil || s.Inbox != nil) {
 		return errors.New("reader는 격리된 새 세션에서만 실행 가능")
 	}
-	return nil
+	return s.Tools.validateRole(s.Role)
 }
 
 // Run starts a session or continues its transcript.
@@ -117,13 +120,20 @@ func Run(ctx context.Context, spec Session) (Result, error) {
 	s.Compact = cmp.Or(s.Compact, config.DefaultCompact)
 	ctx, s.cancel = context.WithCancelCause(ctx)
 	defer s.cancel(nil)
+	if s.Tools.OpenExecutor != nil {
+		s.Tools.OpenExecutor = sync.OnceValues(s.Tools.OpenExecutor)
+	}
 	var warnings string
 	if len(s.Tools.MCP) > 0 {
 		if _, err := s.Tools.forRole(s.Role); err != nil {
 			return Result{Reason: Failed}, err
 		}
+		executor, err := s.Tools.OpenExecutor()
+		if err != nil {
+			return failed(ctx, err)
+		}
 		var stop func()
-		warnings, stop = s.startMCP(ctx)
+		warnings, stop = s.startMCP(ctx, executor)
 		defer stop()
 	}
 	if err := s.open(warnings); err != nil {
@@ -468,7 +478,7 @@ func (s *conversation) applyResponse(ctx context.Context, resp codex.Response, i
 		}
 		report, reason, err := s.finishCall(ctx, call, resp.Status == "incomplete", i == lastCall)
 		if err != nil {
-			return nil, Failed, err
+			return nil, Failed, s.skipCalls(resp.Items[i+1:], err)
 		}
 		if ctx.Err() != nil {
 			return nil, Canceled, ctx.Err()
@@ -548,17 +558,22 @@ func (s *conversation) finishCall(ctx context.Context, call codex.Item, incomple
 			s.background[s.work.Background] = *s.work
 		}
 	}
-	if ctx.Err() != nil {
+	// A failed launch cancels the owning Task. Keep the cause for the
+	// transcript even when that cancellation has already reached us.
+	if ctx.Err() != nil && !errors.Is(err, ErrSandboxStart) {
 		return nil, Canceled, nil
 	}
 	out := codex.Item{Kind: "function_call_output", Name: call.Name, CallID: call.CallID, Output: result.Text}
-	row := entry[any]{Source: "tool_output", Item: out, Work: s.work, Usage: line, Instruction: result.InstructionFrom}
+	row := exchangeRow[any]{entry: entry[any]{Source: "tool_output", Item: out, Work: s.work, Usage: line, Instruction: result.InstructionFrom}}
+	if err != nil {
+		row.Error = err.Error()
+	}
 	if s.toolImage != nil {
 		row.Image = s.toolImage
 		s.images = append(s.images, *s.toolImage)
 		s.toolImage = nil
 	}
-	id := s.log.writeEntry(row)
+	id := s.log.write(row)
 	if s.log.err != nil {
 		return nil, Failed, s.log.err
 	}

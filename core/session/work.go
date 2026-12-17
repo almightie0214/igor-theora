@@ -71,18 +71,18 @@ func firstLines(prefix, chunk string) string {
 	return text
 }
 
-func (s *conversation) shell(ctx context.Context, a arguments) (string, *Report) {
+func (s *conversation) shell(ctx context.Context, e Executor, a arguments) string {
 	c := sandbox.Command{Line: a.text["command"], Dir: a.text["dir"], Env: a.env, Timeout: a.timeout, Stall: s.Tools.Stall}
 	fact := &WorkFact{Action: "shell", Command: c.Line}
 	s.work = fact
 	if a.background {
-		id, note, err := s.Tools.Executor.StartBackground(c, nil)
+		id, note, err := e.StartBackground(c, nil)
 		if note != "" {
 			note = "\n" + note
 		}
 		if err != nil {
 			fact.Error = err.Error()
-			return "error: " + err.Error() + note, nil
+			return "error: " + err.Error() + note
 		}
 		public := uint64(len(s.backgroundIDs) + 1)
 		for {
@@ -93,19 +93,19 @@ func (s *conversation) shell(ctx context.Context, a arguments) (string, *Report)
 		}
 		s.backgroundIDs[public] = id
 		fact.Background = public
-		return fmt.Sprintf("id=%d%s", public, note), nil
+		return fmt.Sprintf("id=%d%s", public, note)
 	}
-	res, done, err := s.Tools.Executor.Run(ctx, c)
+	res, done, err := e.Run(ctx, c)
 	fact.finish(res, done, err)
-	return shellResult(res, done, err), nil
+	return shellResult(res, done, err)
 }
 
 func (s *conversation) shellOutput(id uint64) string {
-	workerID, err := s.backgroundID(id)
+	e, workerID, err := s.backgroundWorker(id)
 	if err != nil {
 		return "error: " + err.Error()
 	}
-	res, done, err := s.Tools.Executor.Output(workerID)
+	res, done, err := e.Output(workerID)
 	if fact, ok := s.background[id]; ok {
 		if done || err != nil {
 			fact.finish(res, done, err)
@@ -123,15 +123,15 @@ func (s *conversation) shellOutput(id uint64) string {
 // stopBackground returns how a tracked command ended, in the same words as
 // its other results, once its end is known.
 func (s *conversation) stopBackground(id uint64) (string, error) {
-	workerID, err := s.backgroundID(id)
+	e, workerID, err := s.backgroundWorker(id)
 	if err != nil {
 		return "", err
 	}
-	if err := s.Tools.Executor.Stop(workerID); err != nil {
+	if err := e.Stop(workerID); err != nil {
 		return "", err
 	}
 	// Stop waits for process exit. Leave its output available to shell_output.
-	res, done, err := s.Tools.Executor.Status(workerID)
+	res, done, err := e.Status(workerID)
 	fact, tracked := s.background[id]
 	if !tracked {
 		return res.Note, err
@@ -170,7 +170,12 @@ func (s *conversation) backgroundFacts() []WorkFact {
 		if fact.ended() {
 			continue
 		}
-		res, done, err := s.Tools.Executor.Status(s.backgroundIDs[id])
+		e, workerID, err := s.backgroundWorker(id)
+		var res sandbox.Result
+		var done bool
+		if err == nil {
+			res, done, err = e.Status(workerID)
+		}
 		if done || err != nil {
 			fact.finish(res, done, err)
 			original := message(fmt.Sprintf("background %d: %s", id, shellResult(res, done, err)))
@@ -185,13 +190,13 @@ func (s *conversation) backgroundFacts() []WorkFact {
 	return facts
 }
 
-func (s *conversation) backgroundID(id uint64) (uint64, error) {
+func (s *conversation) backgroundWorker(id uint64) (Executor, uint64, error) {
 	workerID, ok := s.backgroundIDs[id]
 	if !ok {
-		return id, nil
+		workerID = id
+	} else if workerID == 0 {
+		return nil, 0, fmt.Errorf("백그라운드 명령 %d은 하네스가 다시 시작되어 끊겼다", id)
 	}
-	if workerID == 0 {
-		return 0, fmt.Errorf("백그라운드 명령 %d은 하네스가 다시 시작되어 끊겼다", id)
-	}
-	return workerID, nil
+	e, err := s.Tools.OpenExecutor()
+	return e, workerID, err
 }

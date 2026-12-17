@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"os"
-	"path/filepath"
 	"slices"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
@@ -104,10 +102,6 @@ func (r *run) inspectPiece(ctx context.Context, p *piece, report *pieceReport, t
 	if err != nil {
 		return res, err
 	}
-	w, err := r.reviewWorker(p)
-	if err != nil {
-		return res, err
-	}
 	contract := pieceReviewContract
 	if p.Acceptance {
 		contract += "\n" + acceptanceReviewContract
@@ -119,7 +113,7 @@ func (r *run) inspectPiece(ctx context.Context, p *piece, report *pieceReport, t
 	if tools.CauseFindings == nil {
 		turn += "/" + report.End
 	}
-	tools.Executor = w
+	tools.OpenExecutor = func() (session.Executor, error) { return r.reviewWorker(p) }
 	s := session.Session{Role: "reviewer", Provider: r.opts.roles.Reviewer, Contract: contract,
 		TaskBrief: r.task.brief(), AgentsMD: r.agents, ClaudeMD: r.claude, Brief: "# Piece " + p.ID + "\n" + p.Description,
 		ReviewTurn:   turn,
@@ -135,13 +129,9 @@ func (r *run) reviewWorker(p *piece) (Worker, error) {
 	if p.reviewer != nil {
 		return p.reviewer, nil
 	}
-	cache, err := os.MkdirTemp(filepath.Dir(r.work), "review-cache-")
+	w, cache, err := r.startWorker(r.ctx, r.work, true)
 	if err != nil {
 		return nil, err
-	}
-	w, err := r.startWorker(r.ctx, r.work, cache, true)
-	if err != nil {
-		return nil, errors.Join(err, fileio.RemoveAll(cache))
 	}
 	p.reviewer = &reviewWorker{Worker: w, cache: cache}
 	return p.reviewer, nil

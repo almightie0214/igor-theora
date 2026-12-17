@@ -12,7 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func (c *mcpServer) harness(s *conversation, name string, spec codex.ToolSpec) (HarnessTool, error) {
+func (c *mcpServer) harness(s *conversation, e Executor, name string, spec codex.ToolSpec) (HarnessTool, error) {
 	permit := func(ctx context.Context, args json.RawMessage) (string, error) {
 		if s.Role != "assistant" {
 			return "", nil
@@ -24,7 +24,7 @@ func (c *mcpServer) harness(s *conversation, name string, spec codex.ToolSpec) (
 			if out, err := permit(ctx, args); err != nil || out != "" {
 				return ToolResult{Text: out}, err
 			}
-			formatted, err := s.Tools.Executor.FormatOutput([]byte(c.call(ctx, s, name, args)))
+			formatted, err := e.FormatOutput([]byte(c.call(ctx, s, name, args)))
 			if err != nil {
 				return ToolResult{Text: "error: " + err.Error()}, nil
 			}

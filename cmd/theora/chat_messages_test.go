@@ -24,7 +24,7 @@ import (
 
 type chatSession struct {
 	*testConsole
-	events <-chan consoleEvent
+	events consoleEvents
 	path   string
 }
 
