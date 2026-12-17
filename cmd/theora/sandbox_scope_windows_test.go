@@ -104,7 +104,7 @@ func checkRuntimeNotices(t *testing.T) {
 	t.Run("startup and release", func(t *testing.T) {
 		t.Parallel()
 		const releaseProblem = `srt-win acl revoke failed: C:\project\notes: access denied`
-		searchPath := fakeRuntime(t, "0.0.83-theora.8", fmt.Sprintf(`
+		searchPath := fakeRuntime(t, supportedRuntime(t), fmt.Sprintf(`
 initialize(){throw new Error("작업 폴더 접근 거부")},
 reset(){throw Object.assign(new Error(%q), {code:'acl_release_failed'})}`, releaseProblem))
 		for _, msg := range runtimeStartFailure(t, searchPath) {
@@ -128,19 +128,25 @@ export const SandboxManager={cleanupAfterCommand(){},reset(){},`+manager+`}
 	return "PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH")
 }
 
-// The launcher must explain an old package's missing API without
-// recognizing the spelling of any JavaScript exception.
-func checkRuntimeFailure(t *testing.T, version, problem string, showVersions bool) {
-	searchPath := fakeRuntime(t, version, fmt.Sprintf(`initialize(){if (%q) throw new Error(%q)},wrapWithSandboxArgv(){return {}}`, problem, problem))
+func supportedRuntime(t *testing.T) string {
+	t.Helper()
 	supported, err := os.ReadFile("../../core/sandbox/srt-version.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
+	return strings.TrimSpace(string(supported))
+}
+
+// The launcher must explain an old package's missing API without
+// recognizing the spelling of any JavaScript exception.
+func checkRuntimeFailure(t *testing.T, version, problem string, showVersions bool) {
+	searchPath := fakeRuntime(t, version, fmt.Sprintf(`initialize(){if (%q) throw new Error(%q)},wrapWithSandboxArgv(){return {}}`, problem, problem))
+	supported := supportedRuntime(t)
 	for _, msg := range runtimeStartFailure(t, searchPath) {
 		if !strings.Contains(msg, problem) || strings.Contains(msg, "설치하세요") || strings.Contains(msg, "엔진 지원 판") != showVersions {
 			t.Fatal(msg)
 		}
-		if showVersions && (!strings.Contains(msg, version) || !strings.Contains(msg, strings.TrimSpace(string(supported)))) {
+		if showVersions && (!strings.Contains(msg, version) || !strings.Contains(msg, supported)) {
 			t.Fatal(msg)
 		}
 	}
