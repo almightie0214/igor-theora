@@ -1,5 +1,5 @@
 const roleNames: Record<string, string> = {
-  orchestrator: '조율자', implementer: '구현자', reviewer: '리뷰어', assistant: '대화', reader: '읽기',
+  orchestrator: '조율자', implementer: '구현자', reviewer: '리뷰어', reader: '읽기',
   judge: '판정', 'design-review': '설계 판정',
 }
 
@@ -105,9 +105,9 @@ export async function request<T>(path: string, body?: unknown, signal?: AbortSig
   }
   if (!response.ok) {
     const error = await response.text()
-    let reason = error
-    try { reason = JSON.parse(error).error || error } catch { /* Plain HTTP error. */ }
-    throw new Error(reason || String(response.status))
+    let problem
+    try { problem = JSON.parse(error) } catch { /* Plain HTTP error. */ }
+    throw Object.assign(new Error(problem?.error || error || String(response.status)), {role:problem?.role})
   }
   return response.json()
 }

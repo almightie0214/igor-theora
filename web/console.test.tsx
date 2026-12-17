@@ -14,7 +14,7 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   const base = {provider:'codex', model:'orchard', effort:'low'}
   const target = {provider:'codex', model:'spring', effort:'high'}
   const reviewers = [base,{...base,model:'apple'},{...base,model:'pear'}]
-  let roles = {assistant:[base], implementer:[base], reviewer:reviewers, orchestrator:[base], reader:[], judge:[]}
+  let roles = {implementer:[base], reviewer:reviewers, orchestrator:[base], reader:[], judge:[]}
   const writes: typeof roles[] = []
   let readerProblem = ''
   reply('/api/settings/roles', (req: RequestInit) => {
@@ -30,7 +30,7 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   reply('/api/models', [...models,{provider:'coral',model:'manual',configured:true,manual_only:true,context_window:4000,efforts:null},
     {provider:'coral',model:'open',configured:false,efforts:null,service_tiers:null},
     {provider:'codex',model:'quiet',configured:false,context_window:100000,efforts:[],service_tiers:[]}])
-  reply('/api/models/used', {default:base, problems:{}, models:[
+  reply('/api/models/used', {problems:{}, models:[
     {provider:'codex',model:'orchard',used:true,context_window:100000,efforts:['low','high'],roles:['implementer','reviewer','orchestrator']},
     {provider:'codex',model:'spring',used:true,context_window:100000,efforts:['low','high']},
     {provider:'codex',model:'quiet',used:true,context_window:100000,efforts:[]},
@@ -42,7 +42,7 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   const catalogs = vi.fn((req: RequestInit) => JSON.parse(String(req.body)).provider === 'typesafe' ? pendingJudge : Response.json({models}))
   reply('/api/models/refresh', catalogs)
   await open('/settings/models')
-  await element('.set-dlg', '새 대화의 기본값')
+  await element('.set-dlg', '역할마다')
   expect(document.querySelector('.set-dlg form, .set-dlg datalist, button[aria-label="대화 모델 추가"]')).toBeNull()
   expect(document.querySelector('[aria-label="구현자 1번째 서비스 등급"]')).toBeNull()
   ;(await button('구현자 모델 추가')).click()
@@ -88,7 +88,7 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   ;(await button('저장')).click()
   const assigned = {...base,context_window:904000}
   await vi.waitFor(() => expect(writes[0]).toEqual({
-    assistant:[assigned], implementer:[assigned,priority], reviewer:[assigned,...reviewers.slice(1)], orchestrator:[assigned], reader:[], judge:[],
+    implementer:[assigned,priority], reviewer:[assigned,...reviewers.slice(1)], orchestrator:[assigned], reader:[], judge:[],
   }))
   await element('.set-dlg [title*="904,000"]','904k')
   ;(await button('orchard 컨텍스트 크기 지정')).click()
@@ -96,9 +96,9 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   await vi.waitFor(() => expect(writes[1]).toEqual(before))
   moveDownAndBack(await button('리뷰어 1번째 순서 변경'), row => row.querySelector('.model-pick b')!.textContent!)
   await vi.waitFor(() => expect(writes.slice(2).map(v => v.reviewer.findIndex(t => t.model === 'orchard'))).toEqual([1,2,1,0]))
-  roles = {...roles,assistant:[]}
+  roles = {...roles,orchestrator:[]}
   sendEvent('settings',{})
-  await element('.model-group','없으면 대화를 쓸 수 없음')
+  await element('.model-group','없으면 Task를 돌릴 수 없음')
   expect(document.body.textContent).not.toContain('새 대화의 기본값')
   ;(await button('판정 모델 추가')).click()
   await element('dialog [aria-label="TypeSafe (Jev)"] [role="status"]','모델 목록을 읽는 중…')
@@ -107,6 +107,12 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   ;(await element('dialog [role="option"]','jev-latest')).click()
   ;(await button('추가')).click()
   await vi.waitFor(() => expect(writes.at(-1)?.judge).toEqual([{provider:'typesafe',model:'jev-latest',effort:''}]))
+  reply('/api/settings/roles',(req:RequestInit) => req.method === 'PUT'
+    ? Response.json({role:'reviewer',error:'중복 대상'},{status:400}) : Response.json({roles}))
+  ;(await button('조율자 모델 추가')).click()
+  ;(await element('[role="menuitem"]','spring')).click()
+  await element('[aria-labelledby="role-reviewer"] [role="alert"]','리뷰어 · 중복 대상')
+  expect(document.querySelector('[aria-labelledby="role-orchestrator"] [role="alert"]')).toBeNull()
 })
 
 it('좌하단 메뉴에서 남은 비율을 보고 계정 구역을 열어 순서를 바꾸고 API 키를 등록한 뒤 Esc로 닫는다', async () => {
@@ -1496,9 +1502,9 @@ it('미리보기가 있는 질문은 가리킨 선택지의 미리보기를 패�
 })
 
 it('새 대화에서 전체 권한을 고르면 그 대화를 만들 때 적용한다', async () => {
-  const model = {provider:'codex', model:'fixture', effort:'medium'}
-  reply('/api/models/used', {models:[], default:model, problems:{}})
-  reply('/api/conversations/next-mode', {mode:'auto'})
+  const model = {provider:'codex', model:'fixture', effort:'medium',service_tier:'priority'}
+  reply('/api/models/used', {models:[], problems:{}})
+  reply('/api/conversations/defaults', {mode:'auto',model})
   reply('/api/projects/branch', {branch:''})
   reply('/api/folders', {path:'/', parent:'', folders:[{name:'notes', path:'/notes'}]})
   const create = vi.fn((req:RequestInit) => {
@@ -1632,9 +1638,9 @@ it('스킬 설정은 설치된 스킬과 플러그인을 보이고, 둘 다 끄�
     {harness: 'Codex', kind: 'skill', name: 'review', path: '/p/.agents/skills/review'}]})
   await open('/')
   await openSection('스킬/플러그인')
-  await element('#skills-heading', '스킬/플러그인')
+  await element('.set-nav [aria-current]', '스킬/플러그인')
   await element('.kparts', '스킬 1: review · 규칙 1 · 시작 훅 1 · Theora가 쓰지 않음: 훅 PostToolUse')
-  expect(document.querySelector('section[aria-labelledby="skills-heading"] p')).toBeNull()
+  expect(document.querySelector('section[aria-label="스킬/플러그인"] p')).toBeNull()
   ;(await button('kit 끄기')).click()
   await vi.waitFor(() => expect(writes).toEqual([{path: '/api/plugins/kit', method: 'PUT', body: {on: false}}]))
   await button('kit 켜기')
@@ -1666,7 +1672,7 @@ it('폴더 권한 알림에서 승인과 처리 중 상태를 보이고 하위 �
   await visible('.notice code', 'X:\\repo')
   await visible('.notice', '권한 목록을 바꿀 권리를 줍니다.')
   await visible('.notice', '관리자 승인이 필요합니다.')
-  const desktop = {quit:false, startup:false, busy:false, registration:'', lines:null, connectionError:'', helper:''}
+  const desktop = {quit:false, startup:false, repairing:'', registration:'', connectionError:'', helper:''}
   try {
     window.theoraDesktop = {...desktop, helperError:'설치 프로그램을 다시 실행하세요'}
     window.dispatchEvent(new Event('theora-desktop'))
@@ -1759,12 +1765,12 @@ it('시작 정리에서 실패한 폴더마다 승인 단추를 보이고 처리
   await vi.waitFor(() => expect(document.querySelector('.cleanup-grant')).toBeNull())
 })
 
-it('정리 기록은 설정에만 남고 현재 정리 문제와 사건 연결 상태만 본문에 보인다', async () => {
+it('정리 오류는 받은편지함에 남고 현재 정리 문제와 사건 연결 상태만 본문에 보인다', async () => {
   const cause = '권한을 회수하지 못했습니다.'
   const reconnect = '콘솔 사건을 다시 연결하는 중'
-  const lines = [{level:'error' as const,text:'지난 세션 정리 실패: '+cause}]
+  const errors = [{id:-1,read:false,recorded_at:stamp,text:'지난 세션 정리 실패: '+cause}]
   const show = (connectionError: string) => {
-    window.theoraDesktop = {quit:false, startup:false, busy:false, helper:'', registration:'', lines, connectionError}
+    window.theoraDesktop = {quit:false, startup:false, repairing:'', helper:'', registration:'', errors, connectionError}
     window.dispatchEvent(new Event('theora-desktop'))
   }
   try {
@@ -1786,10 +1792,12 @@ it('정리 기록은 설정에만 남고 현재 정리 문제와 사건 연결 �
     window.theoraDesktop = {...window.theoraDesktop!, helperError:'설치 프로그램을 다시 실행하세요'}
     window.dispatchEvent(new Event('theora-desktop'))
     await visible('.desktop-repair [role=alert]', '설치 프로그램을 다시 실행하세요')
-    expect((await button('프로필 읽기 허용')).disabled).toBe(false)
-    expect(document.querySelector('.desktop-repair')?.textContent).not.toContain('샌드박스 다시 등록')
-    ;(await element('summary','콘솔 안내와 오류')).click()
-    await element('details',cause)
+    ;(await button('허용')).click()
+    await element('.s-dialog','토큰이 든 설정 파일')
+    ;(await button('취소')).click()
+    ;(await button('설정 닫기')).click()
+    ;(await element('button.srow','받은편지함')).click()
+    await element('.irow',cause)
   } finally {
     delete window.theoraDesktop
     window.dispatchEvent(new Event('theora-desktop'))

@@ -1,23 +1,23 @@
 .s-text,.s-grip,.s-seg button {background:none;border:0;border-radius:6px;cursor:pointer;color:inherit}
 .s-text {text-decoration:none}
 /* settings: one fixed-size modal over the current screen; switching sections never resizes it, only the section scrolls */
-.set-dlg.astryx-dialog {width:min(920px,calc(100vw - 48px));height:min(720px,calc(100dvh - 48px));max-width:none;max-height:none;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--raised);color:var(--ink);box-shadow:0 16px 48px rgb(0 0 0/.22);overflow:hidden;font:14px/1.5 var(--sans)}
+.set-dlg.astryx-dialog {width:min(920px,calc(100vw - 48px));height:min(720px,calc(100dvh - 48px));max-width:none;max-height:none;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--raised);color:var(--ink);box-shadow:0 16px 48px rgb(0 0 0/.22);overflow:hidden;font:13px/1.5 var(--sans)}
 .set-dlg > div {display:grid;grid-template-columns:184px minmax(0,1fr);height:100%;min-height:0}
 .set-dlg::backdrop {background:rgb(0 0 0/.32)}
 .set-side {background:var(--bg);border-right:1px solid var(--line);padding:12px 8px;display:flex;flex-direction:column;gap:2px;min-height:0}
-.set-side h1 {margin:2px 8px 10px;font-size:15px;font-weight:600}
+.set-side h1 {margin:2px 8px 10px;font-size:13px;font-weight:700}
 .set-nav {display:flex;flex-direction:column;gap:2px}
 .set-nav button {height:32px;padding:0 8px;text-align:left;color:var(--soft);font-size:13px;background:none;border:0;border-radius:6px;cursor:pointer}
 .set-nav button:hover {background:var(--hover)} .set-nav button[aria-current] {background:var(--sel);color:var(--ink)}
 .set-main {position:relative;min-width:0;min-height:0;overflow:auto;scrollbar-gutter:stable;padding:16px 24px 24px;container:settings-pane / inline-size}
-.set-dlg .ib {width:28px;min-width:28px;height:28px;min-height:28px}
+.set-dlg.astryx-dialog .ib {width:28px;min-width:28px;height:28px;min-height:28px}
 .set-dlg .ib.set-close {position:absolute;top:10px;right:10px;z-index:1}
 .set-pane {min-width:0;max-width:720px}
 .set-pane > .s-head:first-child, .set-pane > :first-child > .s-head:first-child {padding-right:32px}
 @media (max-width:759.98px) {
   .set-dlg.astryx-dialog {width:100vw;height:100dvh;border-radius:0;border:0}
   .set-dlg > div {grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
-  .set-side {flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line);padding:8px;padding-right:48px}
+  .set-side {flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line);padding:8px;margin-right:48px}
   .set-side h1 {display:none}
   .set-nav {flex-direction:row}
   .set-nav button {white-space:nowrap;flex:none}
@@ -25,8 +25,8 @@
   .set-main {padding:12px 16px 24px}
   .set-pane > .s-head:first-child, .set-pane > :first-child > .s-head:first-child {padding-right:0}
 }
-.s-head{display:flex;align-items:center;gap:8px;min-height:32px;margin-bottom:4px}
-.s-head h2{margin:0;font-size:15px;font-weight:600}
+.s-head{display:flex;align-items:center;gap:8px;min-height:32px}
+.s-head h2{margin:0;flex:none;color:var(--ink);font-size:13px;font-weight:700}
 .s-head small,.s-note{color:var(--muted);font-size:12px}
 .s-note{margin:0 0 12px}
 .s-end{margin-left:auto;display:flex;align-items:center;gap:2px}
@@ -34,9 +34,7 @@
 .s-text.primary:hover{background:var(--accent);filter:brightness(1.08)} .s-text:active{background:var(--press)}
 .s-text{height:28px;padding:0 8px;display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--soft)}
 .s-text.primary{background:var(--accent);color:var(--on-accent)} .s-text.danger{color:var(--err)}
-.s-group{margin:0 0 20px}
-.s-group>h3{margin:12px 0 2px;font-size:12px;font-weight:600;color:var(--muted);display:flex;align-items:center;gap:8px;min-height:28px}
-.s-group>h3 small{font-weight:400;font-variant-numeric:tabular-nums}
+.s-group,.model-settings > .s-head{margin:0 0 16px}
 .s-muted{color:var(--muted)}
 
 /* rows: 32 high, nothing bordered, actions show on hover or focus */
@@ -44,10 +42,10 @@
 .s-row .s-hide{opacity:0} .s-row:hover .s-hide,.s-row:focus-within .s-hide{opacity:1}
 .s-grip{cursor:grab;color:var(--muted);width:20px;height:28px;display:grid;place-items:center}
 /* accounts */
-.s-account{align-items:flex-start;padding:6px 0}
-.account-who{width:200px;flex:none;min-width:0} .account-who b{font-weight:600;font-size:13px;display:block} .account-who small{color:var(--muted);font-size:12px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.account-use{flex:1;min-width:0;display:grid;gap:4px;padding-top:2px}
-.account-state{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--soft)}
+.s-account{line-height:15px}
+.account-who{width:200px;flex:none;min-width:0} .account-who b{font-weight:500;font-size:13px;display:block} .account-who small{color:var(--muted);font-size:12px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.account-use{flex:1;min-width:0;display:grid;gap:4px}
+.account-state{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
 
 
 [data-order-row][data-dragging] {opacity:.4}
@@ -61,7 +59,7 @@
 .s-grip:active {cursor:grabbing;background:var(--press)}
 .s-text:disabled,.s-grip:disabled {opacity:.5;cursor:default}
 .s-row small {color:var(--muted);font-size:12px}
-.s-dialog.astryx-dialog {width:min(440px,calc(100vw - 32px));max-height:calc(100dvh - 64px);padding:0;border-radius:10px;background:var(--raised);color:var(--ink);border:1px solid var(--line);box-shadow:0 12px 40px rgb(0 0 0/.18);font:14px/1.5 var(--sans)}
+.s-dialog.astryx-dialog {width:min(440px,calc(100vw - 32px));max-height:calc(100dvh - 64px);padding:0;border-radius:10px;background:var(--raised);color:var(--ink);border:1px solid var(--line);box-shadow:0 12px 40px rgb(0 0 0/.18);font:13px/1.5 var(--sans)}
 .s-dialog::backdrop {background:rgb(0 0 0/.32)}
 .s-dialog header {padding:14px 16px 6px;font-weight:600}
 .s-dialog-body {padding:0 16px;overflow:auto;max-height:calc(100dvh - 170px)}
@@ -71,18 +69,51 @@
 .s-field {display:grid;gap:4px;margin:8px 0;font-size:12px;color:var(--muted)}
 .s-field input,.s-field textarea {height:32px;padding:0 8px;background:var(--raised);border:1px solid var(--line-strong);border-radius:6px;font-size:13px;color:var(--ink)}
 .s-field textarea {height:120px;padding:8px;font:12px var(--mono)}
-.s-seg {display:flex;flex-wrap:wrap;gap:2px;margin:4px 0 8px}
+.s-seg {display:flex;flex-wrap:wrap;gap:2px}
 .s-seg button {height:28px;padding:0 10px;font-size:13px;color:var(--soft);white-space:nowrap}
 .s-seg button:hover {background:var(--hover)}
 .s-seg button[aria-pressed=true] {background:var(--sel);color:var(--ink)}
 select.s-quiet {appearance:none;border:0;background:none;height:28px;padding:0 6px;border-radius:6px;font-size:13px;color:var(--soft);cursor:pointer}
 select.s-quiet:hover {background:var(--hover)}
 .s-dialog.astryx-dialog {--astryx-dialog-padding-inline:0px;--astryx-dialog-padding-block-start:0px;--astryx-dialog-padding-block-end:0px}
-@container settings-pane (width < 640px) {
-  .s-account {display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:2px 8px;align-items:center}
-  .account-who {width:auto;grid-row:1;grid-column:2}
-  .s-account > .s-hide {grid-row:1;grid-column:3}
-  .account-use {grid-row:2;grid-column:2 / -1;overflow-wrap:anywhere}
-  .account-use:empty {display:none}
-  .account-state {flex-wrap:wrap}
+.set-pane {font:13px/1.5 var(--sans)}
+.set-pane :is(button,input,select,textarea,code,table),.s-dialog :is(button,input,select,textarea),.mdlg :is(button,input,select,textarea) {font-size:13px}
+.s-head small,.s-row small,.s-dialog-body code {overflow-wrap:anywhere}
+.s-row .s-end {flex-shrink:0}
+.s-row input[type=checkbox] {margin-block:0; margin-right:0}
+.s-row input[type=number] {appearance:textfield;height:28px;border:0;border-radius:6px;background:none;color:var(--ink);text-align:center;font-variant-numeric:tabular-nums}
+.s-row input[type=number]:is(:hover,:focus) {background:var(--hover)}
+.s-row input::-webkit-inner-spin-button {appearance:none}
+.s-row:has(.archive-name),.kmain,.mrow {line-height:15px}
+.set-pane :is(.rules-table,.usage-table) td {height:32px}
+.set-pane :is(.usage-tiles small,.usage-tiles div > span,.usage-name small,.rule-scope,.model-order,.model-pick span,.model-window,.model-option span,.um-item .tag,.kdesc,.kparts,.mt,.mst,.mtools,.s-muted,.dim),
+.set-pane small,.s-dialog small,.mdlg small {font-size:12px;color:var(--muted)}
+.set-pane :is(.model-error,.kerr,.merr),.s-dialog .model-error {font-size:12px}
+.set-pane :is(.role-menu h5,.um-list h5),.mdlg header h2,.model-options-head h3,.tgroup {font-size:13px;font-weight:700;color:var(--ink)}
+.set-pane :is(.um-item,.role-menu button,.um-group),.model-option {min-height:32px}
+.set-pane .um-group {font:inherit;color:inherit}
+.set-pane .s-head .s-end {flex-shrink:0}
+.set-pane .s-head > small,.set-pane .s-note {line-height:1.35;word-break:keep-all}
+.set-pane .s-row > small[role=alert] {color:var(--err)}
+.set-pane .kname,.set-pane .mn {font-weight:500}
+.set-pane .usage-table th {font-size:13px;color:var(--ink);font-weight:700}
+.stop-dialog footer {align-items:center}
+.stop-dialog footer small {margin-right:auto;color:var(--muted);font-size:12px}
+.set-pane .quota-grid {grid-template-columns:repeat(2,minmax(0,1fr) auto);gap:2px 6px}
+.set-pane .quota-grid time:empty {display:none}
+.set-pane .quota-grid:has(time:empty) {grid-template-columns:repeat(2,minmax(0,1fr))}
+.set-pane .account-who {width:clamp(80px,28%,180px)}
+.set-pane .account-use {padding:0}
+.set-pane .account-who :is(b,small) {line-height:15px}
+.set-pane .s-account {gap:5px}
+.set-pane .quota-grid time {overflow:hidden;text-overflow:ellipsis;max-width:8em}
+.set-pane .account-state {justify-content:flex-end}
+@container settings-pane (width < 540px) {
+  .set-pane .quota-grid {display:flex;overflow:auto}
+  .set-pane .qbar {min-width:100px}
+  .set-pane .quota-grid time:not(:empty) {flex:none}
+  .s-row:has(>small + .s-end) {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 8px;line-height:15px}
+  .s-row > small + .s-end {grid-column:2;grid-row:1 / 3;justify-self:end}
+  .s-row:has(>small + .s-end) small {line-height:15px}
+  .s-row:has(>small + .s-end) > small {grid-column:1}
 }

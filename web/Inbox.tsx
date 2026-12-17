@@ -5,6 +5,7 @@ import { Switch } from '@astryxdesign/core/Switch';
 import { endReason, errorText, request, taskPath, type Decision } from './api';
 import { dayLabel } from './detail';
 import { CopyButton, Icon, IconButton } from './icons';
+import { send, useDesktop } from './Desktop';
 import './inbox.css';
 
 const categories = {
@@ -12,6 +13,7 @@ const categories = {
   intervention: { label: '개입', dot: 'warn' },
   landing: { label: '착륙', dot: 'ok' },
   stop: { label: '멈춤', dot: 'err' },
+  error: {label:'앱 오류',dot:'err'},
   unread: { label: '안 읽음', dot: '' },
 } as const;
 type Filter = keyof typeof categories;
@@ -196,6 +198,8 @@ function ProjectInbox({ project, version, resetVersion, unread, navigate, connec
   useEffect(() => { loadPage.current(version, depth); }, [project, version, depth, resetVersion, readVersion]);
 
   async function mark(id?: number) {
+    if (id === undefined && errors.length) send('read-error 0')
+    if (id !== undefined && id < 0) return send('read-error '+id)
     if (id === undefined) setMarkingAll(true);
     try {
       await request('/api/inbox/read', id === undefined ? { all: true, project } : { ids: [id] });
@@ -209,10 +213,13 @@ function ProjectInbox({ project, version, resetVersion, unread, navigate, connec
     }
   }
 
-  const counts = { all: page.rows.length, intervention: 0, landing: 0, stop: 0, unread };
-  for (const row of page.rows) counts[row.kind]++;
-  const groups = new Map<string, InboxNotice[]>();
-  for (const row of page.rows) {
+  const errors = useDesktop()?.errors ?? []
+  const notices = [...page.rows, ...errors.map(e => ({...e,kind:'error' as const,choice:e.text,reason:e.text}))]
+    .sort((a,b) => Date.parse(b.recorded_at)-Date.parse(a.recorded_at))
+  const counts = { all: notices.length, error:0, intervention: 0, landing: 0, stop: 0, unread };
+  for (const row of notices) counts[row.kind]++;
+  const groups = new Map<string, typeof notices>();
+  for (const row of notices) {
     const matches = filter === 'all' || filter === row.kind ||
       (filter === 'unread' && (!row.read || expanded === row.id));
     if (!matches) continue;
@@ -233,7 +240,7 @@ function ProjectInbox({ project, version, resetVersion, unread, navigate, connec
       </div>
     </header>
     <div className="filters" role="group" aria-label="알림 거르기">
-      {filters.map(id => <button key={id} className={'fchip' + (filter === id ? ' cur' : '')}
+      {filters.filter(id => id !== 'error' || errors.length).map(id => <button key={id} className={'fchip' + (filter === id ? ' cur' : '')}
         type="button" aria-pressed={filter === id} onClick={() => { setFilter(id); setExpanded(null); }}>
         {categories[id].dot && <span className={'dot ' + categories[id].dot} />}
         {categories[id].label}
@@ -251,7 +258,7 @@ function ProjectInbox({ project, version, resetVersion, unread, navigate, connec
         {rows.map(row => {
           const kind = categories[row.kind];
           const isOpen = expanded === row.id;
-          const path = taskPath(row.task,row.origin_conversation);
+          const path = row.kind === 'error' ? undefined : taskPath(row.task,row.origin_conversation);
           return <div key={row.id}>
             <button className={'irow' + (row.read ? ' read' : '')} type="button" aria-expanded={isOpen}
               onClick={() => {
@@ -260,16 +267,16 @@ function ProjectInbox({ project, version, resetVersion, unread, navigate, connec
               }}>
               {row.read ? <span /> : <span className="u" role="img" aria-label="안 읽음" />}
               <span className="k"><span className={'dot ' + kind.dot} />{kind.label}</span>
-              <span className="g" title={[row.task, row.task_title].filter(Boolean).join(' ')}><span className="id">{row.task}</span> {row.task_title}</span><span className="s">{row.kind === 'stop' ? [row.choice !== 'canceled' && endReason(row.choice), row.reason?.split('\n')[0]].filter(Boolean).join(' · ') : row.choice}</span>
+               {row.kind === 'error' ? <span className="g">Windows 앱</span> : <span className="g" title={[row.task, row.task_title].filter(Boolean).join(' ')}><span className="id">{row.task}</span> {row.task_title}</span>}<span className="s">{row.kind === 'stop' ? [row.choice !== 'canceled' && endReason(row.choice), row.reason?.split('\n')[0]].filter(Boolean).join(' · ') : row.choice}</span>
               <time className="w" dateTime={row.recorded_at}>{time.format(new Date(row.recorded_at))}</time>
             </button>
             {isOpen && <div className="iopen">
               <div>{row.reason}</div>
-              <a href={path} onClick={event => {
+              {path && row.kind !== 'error' && <a href={path} onClick={event => {
                 if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
                 event.preventDefault();
                 navigate(path);
-              }}>{row.task} 보기 →</a>
+              }}>{row.task} 보기 →</a>}
             </div>}
           </div>;
         })}

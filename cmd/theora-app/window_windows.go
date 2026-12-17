@@ -10,8 +10,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
@@ -19,7 +21,6 @@ import (
 	"github.com/almightie0214/igor-theora/internal/theora"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
-	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -51,7 +52,7 @@ func (d *desktop) save(p preferences) {
 		err = fileio.WriteFile(d.configPath(), data, 0600)
 	}
 	if err != nil {
-		d.report("error", "앱 설정 저장 실패 · "+err.Error())
+		d.report("앱 설정 저장 실패 · " + err.Error())
 		return
 	}
 	d.settings = p
@@ -243,22 +244,28 @@ func (d *desktop) navigate() {
 	d.target = ""
 }
 
-func (d *desktop) report(level, text string) {
-	d.appendLine(theora.DesktopLine{Level: level, Text: text})
+type appError struct {
+	ID         int       `json:"id"`
+	Text       string    `json:"text"`
+	RecordedAt time.Time `json:"recorded_at"`
+	Read       bool      `json:"read"`
+}
+
+func (d *desktop) report(text string) {
+	d.addError(text)
 	d.render()
 }
 
-func (d *desktop) appendLine(line theora.DesktopLine) {
-	if line.Level == "port" {
-		d.portNotice = line.Text
-	}
+func (d *desktop) addError(text string) {
 	if measuring {
-		log.Print(line.Text)
+		log.Print(text)
 	}
-	if len(d.lines) == 32 {
-		d.lines = slices.Delete(d.lines, 0, 1)
+	if len(d.errors) == 32 {
+		d.errors = slices.Delete(d.errors, 0, 1)
 	}
-	d.lines = append(d.lines, line)
+	// Task decision IDs are positive.
+	d.errorID--
+	d.errors = append(d.errors, appError{ID: d.errorID, Text: text, RecordedAt: time.Now()})
 }
 
 func (d *desktop) render() {
@@ -267,7 +274,7 @@ func (d *desktop) render() {
 	}
 	auto, err := d.startup(nil)
 	helper, problem := config.AdminProgram("theora-admin.exe")
-	state := map[string]any{"maximised": d.window.IsMaximised(), "connectionError": d.connectionError, "quit": d.settings.QuitOnClose, "startup": auto, "lines": d.lines, "helper": helper, "busy": d.busy, "registration": d.registration}
+	state := map[string]any{"maximised": d.window.IsMaximised(), "connectionError": d.connectionError, "quit": d.settings.QuitOnClose, "startup": auto, "errors": d.errors, "helper": helper, "repairing": d.repairing, "registration": d.registration}
 	state["portNotice"] = d.portNotice
 	if err != nil {
 		state["error"] = err.Error()
@@ -296,7 +303,7 @@ func (d *desktop) external(href string) {
 		return
 	}
 	if err := theora.OpenBrowser(href); err != nil {
-		d.report("error", "기본 브라우저 열기 실패 · "+err.Error())
+		d.report("기본 브라우저 열기 실패 · " + err.Error())
 	}
 }
 
@@ -369,7 +376,7 @@ func (d *desktop) command(msg string) {
 	case "startup-on", "startup-off":
 		on := msg == "startup-on"
 		if _, err := d.startup(&on); err != nil {
-			d.report("error", err.Error())
+			d.report(err.Error())
 		}
 		d.render()
 	case "browser":
@@ -379,7 +386,24 @@ func (d *desktop) command(msg string) {
 	case "sandbox-status":
 		d.checkRegistration()
 	case "register", "profile":
-		d.repair(msg == "profile")
+		d.repair(msg)
+	default:
+		d.readError(msg)
+	}
+}
+
+func (d *desktop) readError(msg string) {
+	if raw, ok := strings.CutPrefix(msg, "read-error "); ok {
+		id, err := strconv.Atoi(raw)
+		if err != nil {
+			return
+		}
+		for i, e := range d.errors {
+			if id == 0 || e.ID == id {
+				d.errors[i].Read = true
+			}
+		}
+		d.render()
 	}
 }
 
@@ -396,29 +420,21 @@ func (d *desktop) checkRegistration() {
 	}()
 }
 
-func (d *desktop) repair(profile bool) {
-	if d.busy {
+func (d *desktop) repair(action string) {
+	if d.repairing != "" {
 		return
 	}
-	text := "샌드박스 전용 계정과 그룹, 암호화된 비밀번호와 네트워크 필터를 다시 등록합니다. PC 전체 설정을 바꾸므로 관리자 승인이 필요합니다."
-	if profile {
-		text = "샌드박스 명령이 프로필의 도구와 설정을 읽게 합니다. 인증 저장소는 제외하지만 패키지 저장소 토큰이 든 파일은 읽힐 수 있습니다."
-	}
-	if dialog(text+"\n계속하시겠습니까?", windows.MB_OKCANCEL|windows.MB_ICONWARNING) != 1 {
-		return
-	}
-	d.busy = true
+	d.repairing = action
 	d.render()
 	go func() {
-		err := sandbox.RepairRegistration(d.app.Context(), d.home, profile)
+		err := sandbox.RepairRegistration(d.app.Context(), d.home, action == "profile")
 		d.post(func() {
-			d.busy = false
+			d.repairing = ""
 			d.checkRegistration()
 			if err != nil {
-				d.report("error", err.Error())
-			} else {
-				d.report("info", "샌드박스 설정을 적용했습니다.")
+				d.addError(err.Error())
 			}
+			d.render()
 		})
 	}()
 }

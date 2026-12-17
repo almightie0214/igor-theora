@@ -51,7 +51,7 @@ func TestSRTAccountLogin(t *testing.T) {
 	repo := projectRepo(t)
 	c := startConsole(t, home, profile, model)
 	events := c.events(t.Context(), "")
-	path := c.createConversation(repo, "Can I send messages?")
+	path := c.createWithModel(repo, "Can I send messages?", "", modelTarget("coral", "chat"))
 	c.waitReply(events, path, "First account replied.")
 	checkConsoleRegistration(t, c, second)
 	order := func(keys []string, status int) {
@@ -61,7 +61,7 @@ func TestSRTAccountLogin(t *testing.T) {
 	for _, wrong := range [][]string{{"coral"}, {"coral-2", "coral-2"}, {"coral", "codex"}} {
 		order(wrong, 400)
 	}
-	next := c.createConversation(repo, "Which account starts this conversation?")
+	next := c.createWithModel(repo, "Which account starts this conversation?", "", modelTarget("coral", "chat"))
 	c.waitReply(events, next, "Second account replied.")
 	c.call("DELETE", "/api/accounts/coral-2", nil, 200)
 	if _, err := os.Stat(filepath.Join(profile, ".theora", "secrets", "coral-auth-2.json")); !errors.Is(err, os.ErrNotExist) {
@@ -266,9 +266,9 @@ func accountWantQuota(t *testing.T, c *testConsole, account string, remaining fl
 func TestAccountRefreshModels(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
-	roles := allRoles(modelTarget("codex", "chat"))
 	// The catalog refresh deduplicates a target shared by the required roles.
-	roles.Orchestrator, roles.Implementer, roles.Reviewer = roles.Assistant, roles.Assistant, roles.Assistant
+	chat := []config.Target{modelTarget("codex", "chat")}
+	roles := config.Roles{Orchestrator: chat, Implementer: chat, Reviewer: chat}
 	roles.Reader = []config.Target{{Provider: "codex", Model: "second", Effort: "low"}}
 	writeSettings(t, home, roles)
 	testdir.WriteJSON(t, filepath.Join(profile, ".theora", "secrets", "codex-auth.json"), accountOAuth("codex"))

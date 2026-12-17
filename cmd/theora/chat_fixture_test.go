@@ -31,7 +31,7 @@ func linkFolder(t *testing.T, link, target string) {
 	})
 }
 
-// configureModel gives the test profile a fixture API key and configures the assistant and required task roles.
+// configureModel gives the test profile a fixture API key and configures task roles.
 func configureModel(t *testing.T, home, profile string) {
 	t.Helper()
 	writeSettings(t, home, allRoles(modelTarget("codex", "chat")))
@@ -65,8 +65,13 @@ func (c *testConsole) createConversation(repo, text string) string {
 
 func (c *testConsole) createConversationWithMode(repo, text, mode string) string {
 	c.t.Helper()
+	return c.createWithModel(repo, text, mode, modelTarget("codex", "chat"))
+}
+
+func (c *testConsole) createWithModel(repo, text, mode string, target config.Target) string {
+	c.t.Helper()
 	var created struct{ ID string }
-	word := map[string]string{"repo": repo, "text": text}
+	word := map[string]any{"repo": repo, "text": text, "model": target}
 	if mode != "" {
 		word["mode"] = mode
 	}
@@ -86,12 +91,13 @@ func writeSettings(t *testing.T, home string, roles config.Roles) {
 	testdir.WriteJSON(t, filepath.Join(home, "config", "theora.json"), map[string]any{"roles": roles})
 }
 
+// The fixture API has no catalog. Share the chat model window via a reviewer fallback.
 func allRoles(target config.Target) config.Roles {
 	planner, author, review := target, target, target
 	planner.Model, author.Model, review.Model = "planner", "author", "review"
 	return config.Roles{
 		Orchestrator: []config.Target{planner}, Implementer: []config.Target{author},
-		Reviewer: []config.Target{review}, Assistant: []config.Target{target},
+		Reviewer: []config.Target{review, target},
 	}
 }
 

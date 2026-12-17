@@ -75,7 +75,7 @@ export function Accounts({data,error,refresh,version}: {data?:AccountList; error
   }
   const providers = data?.providers ?? []
   const add = () => setStep(data?.login && !data.login.error ? {page:'login',provider:data.login.provider} : {page:'providers'})
-  return <section aria-labelledby="accounts-heading"><div className="s-head"><h2 id="accounts-heading">계정</h2><div className="s-end">
+  return <section aria-label="계정"><div className="s-head"><div className="s-end">
     <IconButton name="refresh" label="한도·잔액 다시 조회" disabled={busy} onClick={quotas}/>
     <button className="s-text" disabled={!data} onClick={add}><Icon name="plus"/>계정 추가</button></div></div>
     {(error || data?.order_error || failure) && <div className="banner err" role="alert">{error || data?.order_error || failure}</div>}
@@ -87,7 +87,7 @@ export function Accounts({data,error,refresh,version}: {data?:AccountList; error
         const rank = new Map(orders[p.id].map((account,i) => [account,i]))
         rows.sort((a,b) => (rank.get(a.account) ?? rows.length) - (rank.get(b.account) ?? rows.length))
       }
-      return <section className="s-group" key={p.id}><h3>{p.name}</h3>{rows.map((a,i) =>
+      return <section className="s-group" key={p.id}><div className="s-head"><h2>{p.name}</h2></div>{rows.map((a,i) =>
         <div className="s-row s-account" data-order-row key={a.account || p.id}>
           {a.account ? <OrderHandle label={a.account+' 순서 변경'} index={i} count={rows.length} move={(from,to) => order(p.id,rows,from,to)}/> : <span className="s-grip-space"/>}
           <div className="account-who"><b>{a.account || p.id}</b>{a.logged_in && <small>{[a.kind==='subscription' ? '구독' : a.kind==='service_account' ? '서비스 계정' : 'API 키',

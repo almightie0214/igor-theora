@@ -34,7 +34,7 @@ func newJudgeConsole(t *testing.T) *judgeConsole {
 	home, profile := configuredHome(t)
 	repo := projectRepo(t)
 	roles := allRoles(modelTarget("codex", "chat"))
-	testdir.WriteJSON(t, filepath.Join(home, "config", "theora.json"), map[string]any{"roles": map[string][]config.Target{"orchestrator": roles.Orchestrator, "implementer": roles.Implementer, "reviewer": roles.Reviewer, "assistant": roles.Assistant}})
+	testdir.WriteJSON(t, filepath.Join(home, "config", "theora.json"), map[string]any{"roles": map[string][]config.Target{"orchestrator": roles.Orchestrator, "implementer": roles.Implementer, "reviewer": roles.Reviewer}})
 	installDeskHTTP(t, profile)
 	j := &judgeConsole{assistant: make(chatProvider)}
 	codexModel := testdir.ModelHandler(t, testdir.ByModel(map[string]testdir.Answer{

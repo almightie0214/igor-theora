@@ -149,7 +149,7 @@ func waitCleanupLock(ctx context.Context, home string) (*os.File, error) {
 }
 
 func watcherWarning(output *consoleOutput, err error) {
-	output.line("error", strings.Join(strings.Fields(err.Error()), " "))
+	output.failureNotice(strings.Join(strings.Fields(err.Error()), " "))
 }
 
 // After readiness the console lock alone excludes a successor if this watcher dies.
@@ -194,7 +194,7 @@ func (a *consoleAPI) supervise(ctx context.Context, p *cleanupProcess, output *c
 	if err != nil {
 		if ctx.Err() == nil {
 			err = fmt.Errorf("샌드박스 정리 잠금 실패: %w", err)
-			output.line("error", err.Error())
+			output.failureNotice(err.Error())
 			a.conversations.CleanupBlocked(err)
 			a.settingsChanged()
 		}
@@ -267,16 +267,14 @@ func takeCleanupFailure(home string) (string, error) {
 func (a *consoleAPI) startCleanup(ctx context.Context, output *consoleOutput) {
 	message, err := takeCleanupFailure(a.home)
 	if message != "" {
-		output.line("error", "이전 콘솔 종료 후 정리 실패: "+message)
+		output.failureNotice("이전 콘솔 종료 후 정리 실패: " + message)
 	}
 	sweepSession(ctx, a.conversations, err)
 	if a.conversations.Cleaning() {
 		return
 	}
 	if failure, _ := a.conversations.CleanupStatus(); failure != nil {
-		output.line("error", "지난 세션 정리 실패: "+failure.Error())
-	} else {
-		output.line("info", "지난 세션의 샌드박스 정리 끝")
+		output.failureNotice("지난 세션 정리 실패: " + failure.Error())
 	}
 	a.settingsChanged()
 	// Startup no longer holds Task locks that automatic archiving treats as active runs.

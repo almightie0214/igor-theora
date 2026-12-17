@@ -13,7 +13,7 @@
   background:transparent; box-shadow:none; width:var(--window-button-width); height:100%; border-radius:0;
 }
 .titlebar .ib { width:var(--tool-button-size); height:var(--tool-button-size); border-radius:6px }
-.titlebar svg { fill:none; stroke:currentColor; stroke-width:1; pointer-events:none }
+.titlebar svg { pointer-events:none }
 .titlebar button:enabled:hover { background:var(--hover); color:var(--ink) }
 .titlebar button:enabled:active { background:var(--press) }
 .titlebar button:disabled { opacity:.4 }

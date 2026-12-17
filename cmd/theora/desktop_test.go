@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -58,7 +57,7 @@ func TestSRTDesktopShutdown(t *testing.T) {
 	c.waitCleanup()
 	c.call("POST", "/api/push/subscribe", map[string]string{"endpoint": "https://push.example.test/phone"}, 200)
 	var chat struct{ ID string }
-	if err := json.Unmarshal(c.call("POST", "/api/conversations", map[string]string{"repo": repo, "task": first, "text": "Follow"}, 200), &chat); err != nil {
+	if err := json.Unmarshal(c.call("POST", "/api/conversations", map[string]any{"model": modelTarget("codex", "chat"), "repo": repo, "task": first, "text": "Follow"}, 200), &chat); err != nil {
 		t.Fatal(err)
 	}
 	chatPath := "/api/conversations/" + chat.ID
@@ -149,26 +148,7 @@ func TestDesktopQuestion(t *testing.T) {
 	model := testdir.ModelServer(t, testdir.Turns(testdir.CallReply("ask_human", "questions", cardQuestions())))
 	c := startConsole(t, home, profile, model)
 	c.waitCleanup()
-	first := c.desktopRequest("GET", "events")
-	decoder := json.NewDecoder(first.Body)
-	var after uint64
-	for {
-		var e struct {
-			Line     *struct{ Text string }
-			Sequence uint64
-		}
-		if err := decoder.Decode(&e); err != nil {
-			t.Fatal(err)
-		}
-		if e.Line != nil {
-			after = e.Sequence
-			if e.Line.Text == "지난 세션의 샌드박스 정리 끝" {
-				break
-			}
-		}
-	}
-	first.Body.Close()
-	resp := c.desktopRequest("GET", "events?after="+strconv.FormatUint(after, 10))
+	resp := c.desktopRequest("GET", "events")
 	path := c.createConversation(projectRepo(t), "Ask first")
 	input := json.NewDecoder(resp.Body)
 	messages := make(chan string, 1)
@@ -177,13 +157,8 @@ func TestDesktopQuestion(t *testing.T) {
 		for {
 			var event struct {
 				Kind, Conversation string
-				Line               *struct{ Text string }
 			}
 			if input.Decode(&event) != nil {
-				return
-			}
-			if event.Line != nil {
-				messages <- "replayed " + event.Line.Text
 				return
 			}
 			if event.Kind != "" {

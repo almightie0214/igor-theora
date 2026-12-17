@@ -1,24 +1,14 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ComponentPropsWithRef, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref } from 'react'
+import { useLayoutEffect, useRef, type ComponentPropsWithRef, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref } from 'react'
 import { send, useDesktop } from './Desktop'
 import { conversationState, taskState } from './Sidebar'
 import { taskDot, type Conversation } from './conversation'
 import type { Task } from './api'
 import './titlebar.css'
 
-// The SVG may start between device pixels when centered in the button.
-// Move its coordinate origin so the drawing starts on a pixel boundary.
-function alignIcon(svg: SVGSVGElement | null) {
-  if (!svg) return
-  const scale = window.devicePixelRatio
-  const {left, top, width, height} = svg.getBoundingClientRect()
-  const size = Math.round(Number(svg.dataset.size) * scale)
-  const origin = (pos: number, length: number) => pos*scale - Math.round((pos + length/2)*scale - size/2)
-  const box = [origin(left, width), origin(top, height), width*scale, height*scale].join(' ')
-  if (svg.getAttribute('viewBox') !== box) svg.setAttribute('viewBox', box)
-}
+import { Icon } from './icons'
 
 // Only the flexible caption and the three native buttons participate in hit testing.
-function observeRegions(bar: HTMLElement, setScale: (scale: number) => void) {
+function observeRegions(bar: HTMLElement) {
   const targets = Array.from(bar.querySelectorAll<HTMLElement>('[data-region]'))
   let previous = ''
   let bounds: DOMRect[] = []
@@ -31,9 +21,7 @@ function observeRegions(bar: HTMLElement, setScale: (scale: number) => void) {
       resolution?.removeEventListener('change', publish)
       resolution = matchMedia('(resolution: ' + scale + 'dppx)')
       resolution.addEventListener('change', publish)
-      setScale(scale)
     }
-    bar.querySelectorAll('svg').forEach(alignIcon)
     bounds = targets.map(el => el.getBoundingClientRect())
     const regions = targets.map((el, i) => {
       const {left, top, right, bottom} = bounds[i]
@@ -93,55 +81,6 @@ function Current({task, conversation}: Controls) {
   return <><strong>{item.title}</strong><span className="window-status"><i className={'dot ' + dot}/><span>{status}</span></span></>
 }
 
-// One SVG unit is one device pixel. Put straight strokes on half-integer
-// centers so both edges land on pixel boundaries at every display scale.
-function titleIcons(scale: number) {
-  const px = (length: number) => Math.round(length * scale)
-  const draw = (cssSize: number, shape: ReactNode) =>
-    <svg ref={alignIcon} aria-hidden="true" width="16" height="16" data-size={cssSize}>{shape}</svg>
-
-  const windowSize = 10
-  const toolSize = 13
-  const size = px(windowSize)
-  const end = size - .5
-  const mid = Math.floor(size / 2) + .5
-  const shift = Math.max(2, px(2.25))
-  const corner = Math.min(shift - 1, px(1))
-  const inset = shift + .5
-  const front = end - shift
-  const panel = px(toolSize)
-  const height = px(11)
-  const top = Math.floor((panel - height) / 2) + .5
-  const divider = Math.round((panel - 1) / 3) + .5
-  const pane = (x: number) => draw(toolSize, <>
-    <rect x=".5" y={top} width={panel-1} height={height-1} rx={px(1.5)}/>
-    <path d={`M${x} ${top}v${height-1}`}/>
-  </>)
-  const y = Math.floor(panel / 2) + .5
-  const head = px(4)
-  const tip = px(1) + .5
-  const arrow = (back: boolean) => draw(toolSize, <path transform={back ? `translate(${panel} 0) scale(-1 1)` : undefined}
-    d={`M${tip} ${y}H${panel-tip} M${panel-tip-head} ${y-head}l${head} ${head} ${-head} ${head}`}/>)
-  const handle = size/2 + (size-1)/2 * Math.SQRT1_2
-  return {
-    side: pane(divider), panel: pane(panel-divider),
-    back: arrow(true), forward: arrow(false),
-    search: draw(toolSize, <>
-      <circle cx={size/2} cy={size/2} r={(size-1)/2}/>
-      <path d={`M${handle} ${handle}L${panel-.5} ${panel-.5}`}/>
-    </>),
-    minimize: draw(windowSize, <path d={`M0 ${mid}H${size}`}/>),
-    maximize: draw(windowSize, <rect x=".5" y=".5" width={size-1} height={size-1} rx={corner}/>),
-    restore: draw(windowSize, <>
-      <path d={`M${inset} ${inset}V${.5+corner}q0 ${-corner} ${corner} ${-corner}
-        H${end-corner}q${corner} 0 ${corner} ${corner}
-        V${front-corner}q0 ${corner} ${-corner} ${corner}H${front}`}/>
-      <rect x=".5" y={inset} width={front-.5} height={front-.5} rx={corner}/>
-    </>),
-    close: draw(windowSize, <path d={`M.5 .5L${end} ${end} M.5 ${end}L${end} .5`}/>),
-  }
-}
-
 function TitleButton({label, title = label, ...props}: ComponentPropsWithRef<'button'> & {label: string}) {
   return <button className="ib" aria-label={label} title={title} {...props}/>
 }
@@ -163,29 +102,27 @@ function WindowButton({action, label, children}: {action: 'minimize' | 'maximize
 export function TitleBar({controls}: {controls?: Controls}) {
   const app = useDesktop()
   const bar = useRef<HTMLElement>(null)
-  const [scale, setScale] = useState(window.devicePixelRatio)
-  const icons = useMemo(() => titleIcons(scale), [scale])
   useLayoutEffect(() => {
-    if (bar.current) return observeRegions(bar.current, setScale)
+    if (bar.current) return observeRegions(bar.current)
   }, [])
   const restore = app?.maximised
   const maximizeLabel = restore ? '이전 크기로 복원' : '최대화'
   return <header className="titlebar" ref={bar} data-panel={controls?.togglePanel ? true : undefined}>
     {controls && <>
-      <TitleButton label={controls.sideVisible ? '옆 막대 접기' : '옆 막대 열기'} aria-expanded={controls.sideVisible} onClick={controls.toggleSide}>{icons.side}</TitleButton>
-      <TitleButton label="뒤로" disabled={!window.navigation?.canGoBack} onClick={() => history.back()}>{icons.back}</TitleButton>
-      <TitleButton label="앞으로" disabled={!window.navigation?.canGoForward} onClick={() => history.forward()}>{icons.forward}</TitleButton>
+      <TitleButton label={controls.sideVisible ? '옆 막대 접기' : '옆 막대 열기'} aria-expanded={controls.sideVisible} onClick={controls.toggleSide}><Icon name="side"/></TitleButton>
+      <TitleButton label="뒤로" disabled={!window.navigation?.canGoBack} onClick={() => history.back()}><Icon name="back"/></TitleButton>
+      <TitleButton label="앞으로" disabled={!window.navigation?.canGoForward} onClick={() => history.forward()}><Icon name="arrow"/></TitleButton>
     </>}
     <div data-region="caption">
       {app?.stopping ? <strong role="status">{app.stopping}</strong> : controls && <Current {...controls}/>}
     </div>
     {controls && <>
-      <TitleButton label="찾기" title="찾기 (Ctrl+K)" onClick={controls.find}>{icons.search}</TitleButton>
+      <TitleButton label="찾기" title="찾기 (Ctrl+K)" onClick={controls.find}><Icon name="search"/></TitleButton>
       {controls.togglePanel && <TitleButton ref={controls.panelButton} label={controls.panelOpen ? '패널 닫기' : '패널 열기'}
-        aria-expanded={controls.panelOpen} onClick={controls.togglePanel}>{icons.panel}</TitleButton>}
+        aria-expanded={controls.panelOpen} onClick={controls.togglePanel}><Icon name="panel"/></TitleButton>}
     </>}
-    <WindowButton action="minimize" label="최소화">{icons.minimize}</WindowButton>
-    <WindowButton action="maximize" label={maximizeLabel}>{restore ? icons.restore : icons.maximize}</WindowButton>
-    <WindowButton action="close" label="창 닫기">{icons.close}</WindowButton>
+    <WindowButton action="minimize" label="최소화"><Icon name="minus"/></WindowButton>
+    <WindowButton action="maximize" label={maximizeLabel}><Icon name={restore ? 'copy' : 'stop'}/></WindowButton>
+    <WindowButton action="close" label="창 닫기"><Icon name="close"/></WindowButton>
   </header>
 }

@@ -156,13 +156,13 @@ func (d *desktop) serveQuit() error {
 						continue
 					}
 				}
-				d.post(func() { d.report("error", e.Error()) })
+				d.post(func() { d.report(e.Error()) })
 				return
 			}
 			go d.replyQuit(pipe)
 			next, e := listen(0)
 			if e != nil {
-				d.post(func() { d.report("error", e.Error()) })
+				d.post(func() { d.report(e.Error()) })
 				return
 			}
 			pipe = next

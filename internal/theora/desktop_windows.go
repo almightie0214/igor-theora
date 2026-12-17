@@ -80,7 +80,7 @@ func Connect(ctx context.Context, home, profile string, port ConsolePort) (*Desk
 func (s *DesktopSession) Listen(receive func(DesktopEvent), connection func(error)) error {
 	var after uint64
 	deliver := func(e DesktopEvent) {
-		if e.Line != nil {
+		if e.Sequence != 0 {
 			after = e.Sequence
 		}
 		receive(e)

@@ -174,11 +174,12 @@ function App({desktop}: {desktop: boolean}) {
   const panelDetail = detail?.error ? undefined : detail?.data || (lastDetail.current?.summary.id === route.id ? lastDetail.current : undefined)
   const selected = detail?.data?.summary || allTasks.find(t => t.id === route.id)
   const scoped = project ? allTasks.filter(t => t.repo === project) : allTasks
-  const unread = scoped.reduce((n, t) => n + (t.unread || 0), 0)
+  const appUnread = useDesktop()?.errors?.filter(e => !e.read).length ?? 0
+  const unread = appUnread + scoped.reduce((n, t) => n + (t.unread || 0), 0)
   useEffect(() => {
-    const count = allTasks.reduce((n, t) => n + (t.unread || 0), 0)
+    const count = appUnread + allTasks.reduce((n, t) => n + (t.unread || 0), 0)
     document.title = [(allConversations?.data || convList).some(c => c.status === 'asking') && '!', allTasks.some(isRunning) && '●', count > 0 && '(' + count + ')', 'Theora'].filter(Boolean).join(' ')
-  }, [tasks?.data,conversations?.data,allConversations?.data])
+  }, [appUnread,tasks?.data,conversations?.data,allConversations?.data])
   const phone = viewWidth < 760
   const chatTasks = view ? view.tasks.map(t => allTasks.find(row => row.id === t.id) || t) : selected ? [selected] : []
   // An archived Task opens only when the person picks it: opening restores it.

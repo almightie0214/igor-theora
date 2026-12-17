@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { AlertDialog } from '@astryxdesign/core/AlertDialog'
+import { ConfirmAction } from './Modal'
 import { canStart, endReason, errorText, isRunning, request, roleName, taskEndpoint, taskPath, type Decision } from './api'
 import { hasTokens, TokenUsage } from './TokenUsage'
 import { Clock, Elapsed, timeOf, type Detail } from './detail'
@@ -175,12 +175,8 @@ export function Panel({ detail, route, version, navigate, close, connectionError
         detail.rounds.map(r => r.candidate_snapshot), detail.pieces.map(p => p.end_snapshot)])}/>}
 
     </div>
-    <AlertDialog className="stop-dialog" width={420} isOpen={confirm} onOpenChange={setConfirm}
-      title={task.id + '를 멈출까요?'} description="도는 조각과 조율자 세션을 끝냅니다. 마지막 스냅샷과 기록은 남고, 다시 시작하면 이어 갑니다."
-      cancelLabel="취소" actionLabel="멈춤" onAction={() => changeRun('stop')}
-      onKeyDownCapture={event => {
-        if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); setConfirm(false) }
-      }} />
+    {confirm && <ConfirmAction action="멈춤" close={() => setConfirm(false)} confirm={() => changeRun('stop')}
+      title={task.id + '를 멈출까요?'} description="도는 조각과 조율자 세션을 끝냅니다. 마지막 스냅샷과 기록은 남고, 다시 시작하면 이어 갑니다."/>}
   </VisibleClock>
 }
 

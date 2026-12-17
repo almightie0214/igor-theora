@@ -253,8 +253,8 @@ func TestUsedModelsDiscoverCatalog(t *testing.T) {
 func checkDiscoveryAfterChat(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
-	roles := allRoles(config.Target{Provider: "codex", Model: "chat", Effort: "low"})
-	roles.Orchestrator, roles.Implementer, roles.Reviewer = roles.Assistant, roles.Assistant, roles.Assistant
+	chat := []config.Target{{Provider: "codex", Model: "chat", Effort: "low"}}
+	roles := config.Roles{Orchestrator: chat, Implementer: chat, Reviewer: chat}
 	writeSettings(t, home, roles)
 	testdir.WriteJSON(t, filepath.Join(profile, ".theora", "secrets", "codex-auth.json"), accountOAuth("codex"))
 	var queries atomic.Int32
@@ -317,7 +317,8 @@ func checkDiscoveryAfterChat(t *testing.T) {
 func TestUsedModelsSelection(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
-	writeSettings(t, home, allRoles(modelTarget("codex", "chat")))
+	roles := config.Roles{Orchestrator: []config.Target{modelTarget("codex", "planner")}}
+	writeSettings(t, home, roles)
 	testdir.WriteJSON(t, filepath.Join(profile, ".theora", "secrets", "codex-auth.json"), accountOAuth("codex"))
 	var added atomic.Bool
 	var queries atomic.Int32
@@ -389,21 +390,20 @@ func TestUsedModelsSelection(t *testing.T) {
 	check(choices, "chat fresh planner(orchestrator) spare")
 	save := func(model string, used bool, status int) []byte {
 		t.Helper()
-		return c.call("PUT", usedModelsPath, map[string]any{"provider": "codex", "model": model, "used": used}, status)
+		return c.call("PUT", usedModelsPath, map[string]any{"models": []config.ModelName{{Provider: "codex", Model: model}}, "used": used}, status)
 	}
-	save("spare", false, 200)
-	if got := string(save("chat", false, 400)); !strings.Contains(got, "기본 모델") {
-		t.Fatalf("turning off the default: %s", got)
-	}
+	batch := map[string]any{"models": []config.ModelName{{Provider: "codex", Model: "chat"}, {Provider: "codex", Model: "spare"}}, "used": false}
+	c.call("PUT", usedModelsPath, batch, 200)
 	if got := string(save("planner", false, 400)); !strings.Contains(got, "역할에서 빼야") {
 		t.Fatalf("turning off a role model: %s", got)
 	}
 	save("missing", false, 400)
-	check(read(), "chat fresh planner(orchestrator) -spare")
+	check(read(), "-chat fresh planner(orchestrator) -spare")
 	c.stop()
 	c = startConsole(t, home, profile, server)
-	check(read(), "chat fresh planner(orchestrator) -spare")
-	save("spare", true, 200)
+	check(read(), "-chat fresh planner(orchestrator) -spare")
+	batch["used"] = true
+	c.call("PUT", usedModelsPath, batch, 200)
 	check(read(), "chat fresh planner(orchestrator) spare")
 }
 
@@ -510,7 +510,7 @@ func checkHandWrittenEfforts(t *testing.T, c *testConsole, home, profile, server
 	}
 	added := roles
 	added.Reviewer = []config.Target{{Provider: "codex", Model: "chat"}}
-	if got := string(c.call("PUT", "/api/settings/roles", map[string]any{"roles": added}, 400)); !strings.Contains(got, "roles.reviewer: 1번째 대상 codex/chat: effort") {
+	if got := string(c.call("PUT", "/api/settings/roles", map[string]any{"roles": added}, 400)); !strings.Contains(got, "1번째 대상 codex/chat: effort") {
 		t.Fatalf("a new target the list refuses: %s", got)
 	}
 	retiered := roles

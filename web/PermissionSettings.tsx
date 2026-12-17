@@ -72,7 +72,7 @@ export function PermissionSettings({projects}: {projects: Project[]}) {
   }
   const entries = data?.rules.map((rule,index) => ({rule,index})) || []
   return <>
-    <div className="s-head"><h2>권한</h2><div className="s-end">
+    <div className="s-head"><div className="s-end">
       <button className="s-text" disabled={!data} onClick={() => setAdding(true)}><Icon name="plus"/>규칙 추가</button></div></div>
     {result?.error && <p className="banner err" role="alert">{result.error}</p>}
     {error && <p className="banner err" role="alert">{error}</p>}
@@ -80,7 +80,7 @@ export function PermissionSettings({projects}: {projects: Project[]}) {
       {groups.map(group => {
         const rows = entries.filter(({rule}) => groupOf(rule) === group)
         if (!rows.length) return null
-        return <section className="s-group" key={group} aria-label={group+' 규칙'}><h3>{group === '잠금' && <Icon name="lock"/>}{group}<small>{rows.length}</small></h3>
+        return <section className="s-group" key={group} aria-label={group+' 규칙'}><div className="s-head"><h2>{group === '잠금' && <Icon name="lock"/>}{group}</h2><small>{rows.length}</small></div>
           <table className="rules-table"><tbody>{rows.map(({rule,index}) => <tr key={index}>
             <td className="rule-effect"><span className="rule-mark"><i className={'dot '+effects[rule.effect][1]}/>{effects[rule.effect][0]}</span></td>
             <td className="rule-action">{actions[rule.action][0]}</td>
@@ -89,7 +89,7 @@ export function PermissionSettings({projects}: {projects: Project[]}) {
             <td className="rule-end">{!rule.locked && <IconButton name="trash" className="s-hide" label={rule.target+' 규칙 지우기'} onClick={() => setRemove({rule,index})}/>}</td>
           </tr>)}</tbody></table></section>
       })}
-      {!!data.invalid?.length && <section className="s-group"><h3>쓰지 않는 규칙</h3><ul className="rules-invalid">{data.invalid.map(row =>
+      {!!data.invalid?.length && <section className="s-group"><div className="s-head"><h2>쓰지 않는 규칙</h2></div><ul className="rules-invalid">{data.invalid.map(row =>
         <li key={row.entry}><code>{JSON.stringify(row.raw)}</code> · {row.reason}</li>
       )}</ul></section>}
       {adding && <AddRule projects={projects} close={() => setAdding(false)} saved={() => {setAdding(false); setRevision(v => v+1)}}/>}

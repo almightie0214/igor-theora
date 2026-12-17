@@ -8,7 +8,7 @@ import { checkUsedModels, UsedModels, useUsedModels, type UsedModel } from './Us
 import { ContextDialog, ModelPicker, providerWindow, sameModel, shortWindow, type Model, type Target } from './ModelPicker'
 import './models.css'
 
-const roles = ['orchestrator','implementer','reviewer','assistant','reader','judge'] as const
+const roles = ['orchestrator','implementer','reviewer','reader','judge'] as const
 type Role = typeof roles[number]
 type Targets = Record<Role,Target[]>
 // target_problems: per role, the targets a call skips for their effort, by provider/model.
@@ -16,7 +16,7 @@ type Settings = {roles: Targets; judge_problems?: Record<string,string>; target_
 type Editing = {kind: 'model'|'context'; role: Role; original?: Target}
 const endpoint = '/api/settings/roles'
 const emptyHint: Partial<Record<Role,string>> = {
-  assistant:'없으면 대화를 쓸 수 없음', reader:'없으면 웹 읽기 없음', judge:"없으면 목록 밖 접속과 '자동'의 MCP 호출을 거부",
+  reader:'없으면 웹 읽기 없음', judge:"없으면 목록 밖 접속과 '자동'의 MCP 호출을 거부",
 }
 
 function useRoleSettings(version: number, refresh: () => void) {
@@ -50,7 +50,8 @@ function useRoleSettings(version: number, refresh: () => void) {
         setErrors({})
         refresh()
       } catch (e) {
-        setErrors(old => ({...old,[role]:errorText(e)}))
+        const failed = e instanceof Error && 'role' in e && roles.find(r => r === e.role)
+        setErrors({[failed || role]:failed ? roleName(failed)+' · '+errorText(e) : errorText(e)})
       }
     })
   }
@@ -103,7 +104,6 @@ function ModelGroup({role, targets, providers, models, used, usedFailure, proble
   place: (next: Target, original?: Target) => void; change: (fn: (list: Target[]) => Target[]) => void
 }) {
   const label = roleName(role)
-  const single = role === 'assistant'
   const judge = role === 'judge'
   const {show, setShow, box, onKeyDown} = useMenu<HTMLElement>()
   const [replacing,setReplacing] = useState<Target>()
@@ -141,9 +141,8 @@ function ModelGroup({role, targets, providers, models, used, usedFailure, proble
     <RoleMenu label={label+' 모델'} used={used || []} failure={usedFailure} providers={providers} taken={targets} original={original} choose={m => choose(m,original)}/>
   return <section className="s-group model-group" aria-labelledby={'role-'+role} ref={box} onKeyDown={keys}>
     <div className="s-head"><h2 id={'role-'+role}>{label}</h2>
-      {single && !!targets.length && <small>새 대화의 기본값</small>}
-      {!targets.length && emptyHint[role] && <small>{emptyHint[role]}</small>}
-      {(!single || !targets.length) && (judge || used?.length !== 0 || usedFailure) && <div className="s-end"><IconButton name="plus" label={label+' 모델 추가'} aria-haspopup={judge ? undefined : 'menu'}
+      {!targets.length && <small>{emptyHint[role] ?? '없으면 Task를 돌릴 수 없음'}</small>}
+      {(judge || used?.length !== 0 || usedFailure) && <div className="s-end"><IconButton name="plus" label={label+' 모델 추가'} aria-haspopup={judge ? undefined : 'menu'}
         aria-expanded={judge ? undefined : show && !replacing} onClick={e => pick(e)}/>{menu()}</div>}
     </div>
     {error && <div className="banner err" role="alert"><span>{error}</span>
@@ -158,19 +157,16 @@ function ModelGroup({role, targets, providers, models, used, usedFailure, proble
         change(list => list.map(other => sameModel(other,t) ? {...other,...patch} : other))
       }
       return <Fragment key={JSON.stringify([t.provider,t.model])}><div className="s-row model-row" data-order-row>
-        {single ? <span className="model-indent"/> : <>
-          <OrderHandle label={prefix+'순서 변경'} index={i} count={targets.length} move={move}/><span className="model-order">{i+1}</span>
-        </>}
-        <button className="model-pick" title="모델 바꾸기" aria-haspopup={judge ? undefined : 'menu'} onClick={e => pick(e,t)}><b>{t.model}</b><span>{provider?.name || t.provider}</span></button>
-        <div className="model-details"><button className="model-provider" aria-label={t.provider+' 모델 바꾸기'} onClick={e => pick(e,t)}>{provider?.name || t.provider}</button>
+        <OrderHandle label={prefix+'순서 변경'} index={i} count={targets.length} move={move}/><span className="model-order">{i+1}</span>
+        <button className="model-pick" title={(provider?.name || t.provider)+' · '+t.model+' 모델 바꾸기'} aria-haspopup={judge ? undefined : 'menu'} onClick={e => pick(e,t)}><b>{t.model}</b><span>{provider?.name || t.provider}</span></button>
         {!provider?.judge_only && (!model?.efforts ? <EffortField name={prefix+'effort'} value={t.effort} save={effort => update({effort})}/> :
           !!model.efforts.length && <InlineSelect name={prefix+'effort'} value={t.effort} options={model.efforts} save={effort => update({effort})}/>)}
         {t.provider === 'codex' && !!model?.service_tiers?.length && <InlineSelect name={prefix+'서비스 등급'} value={t.service_tier === 'default' ? '' : t.service_tier || ''}
           options={['',...(model?.service_tiers || []).filter(v => v && v !== 'default')]} save={tier => update({service_tier:tier || undefined})}/>}
         <span className={'model-window'+(t.context_window ? ' is-set' : '')}
           title={'컨텍스트 '+(size ? size.toLocaleString()+' 토큰' : '모름')+(t.context_window ? ' (지정한 값)' : ' (provider 값)')}>{shortWindow(size)}</span>
-        {(!provider?.judge_only || !!size) && <IconButton name="pencil" className="s-hide" label={t.model+' 컨텍스트 크기 지정'} onClick={() => edit('context',t)}/>}</div>
-        {!single && <IconButton name="trash" className="s-hide" label={prefix+'지우기'} onClick={() => change(list => list.filter(other => !sameModel(other,t)))}/>}
+        {(!provider?.judge_only || !!size) && <IconButton name="pencil" className="s-hide" label={t.model+' 컨텍스트 크기 지정'} onClick={() => edit('context',t)}/>}
+        <IconButton name="trash" className="s-hide" label={prefix+'지우기'} onClick={() => change(list => list.filter(other => !sameModel(other,t)))}/>
         {menu(t)}
       </div>{problem && <p className="model-error">{problem}</p>}</Fragment>
     })}</div>
@@ -211,11 +207,10 @@ export function ModelSettings({version, refresh, accounts}: {version: number; re
   }
   return <div className="model-settings">
     <UsedModels list={used} providers={providers} refresh={refresh}/>
-    <div className="s-head roles-head"><h2>역할</h2></div>
     {result?.error && <p className="banner err" role="alert">{result.error}</p>}
     {catalog?.error && <p className="banner err" role="alert">{catalog.error}</p>}
     {!settings || !displayed ? !result?.error && <p role="status">모델 설정을 읽는 중…</p> : <>
-      <p className="s-note">역할마다 위에서부터 씁니다. 한도에 닿거나 거부되면 다음으로 넘어갑니다.</p>
+      <div className="s-head"><h2>역할</h2><small>역할마다 위에서부터 씁니다. 한도에 닿거나 거부되면 다음으로 넘어갑니다.</small></div>
       {roles.map(role => <ModelGroup key={role} role={role} targets={displayed[role]} providers={providers} models={models}
         used={used?.data?.models.filter(m => m.used)} usedFailure={used?.error} place={(next,original) => place(role,next,original)}
         problems={settings.judge_problems} skipped={settings.target_problems?.[role]} error={errors[role]} edit={(kind,original) => setEditing({kind,role,original})}

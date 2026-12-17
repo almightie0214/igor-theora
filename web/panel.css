@@ -32,37 +32,10 @@ button.stage-line:hover > span:first-child { text-decoration: underline; }
 .provider-detail summary { cursor: pointer; list-style: none; }
 .provider-detail summary::-webkit-details-marker { display: none; }
 .tpick { min-width: 0; }
-.stop-dialog.astryx-dialog {
-  background: var(--raised); color: var(--ink); border: 1px solid var(--line);
-  border-radius: 12px; box-shadow: 0 12px 32px rgb(0 0 0 / .18); max-width: calc(100vw - 24px);
-}
-.stop-dialog.astryx-dialog::backdrop { background: color-mix(in oklab, var(--recess) 60%, transparent); }
-.stop-dialog .astryx-layout { padding: 16px 18px 14px; gap: 0; }
-.stop-dialog .astryx-layout-content, .stop-dialog .astryx-layout-footer { padding: 0; border: 0; }
-.stop-dialog h2 { margin: 0 0 6px; font: 600 15px/1.5 var(--sans); }
-.stop-dialog p, .stop-dialog .astryx-text { margin: 0 0 12px; font: 13px/1.5 var(--sans); color: var(--soft); }
-.stop-dialog .astryx-stack { flex-direction: row; align-items: center; justify-content: flex-end; }
-.stop-dialog .astryx-stack::before {
-  content: "Enter = 취소 · Esc = 닫기"; margin-inline-end: auto; font: 12px var(--sans); color: var(--muted);
-}
-.stop-dialog button.astryx-button {
-  width: auto; height: 32px; min-height: 32px; padding: 0 10px; border: 1px solid var(--line);
-  border-radius: 6px; font: 13px var(--sans); background: transparent; color: var(--soft);
-}
-.stop-dialog button[data-autofocus] { order: 0; }
-.stop-dialog button[data-variant=destructive] {
-  order: 1; color: var(--ink); font-weight: 500; border-color: color-mix(in oklab, var(--err) 60%, transparent);
-  background: color-mix(in oklab, var(--err) var(--tint), transparent);
-}
-.stop-dialog button:focus { outline: 2px solid var(--accent-fg); outline-offset: 2px; }
-.stop-dialog button[data-variant=destructive]::before {
-  content: ""; width: 16px; height: 16px; background: currentColor;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5'%3E%3Crect x='4' y='4' width='8' height='8' rx='1.5'/%3E%3C/svg%3E") center / contain no-repeat;
-}
 @media (pointer: coarse) {
   .panel .phead, .panel .ptabs { min-height: 48px; }
   .panel .tpick, .panel .ptab, .pbody details.round > summary, .pbody .check-toggle,
-  .stop-dialog button.astryx-button { min-height: 44px; }
+  .stop-dialog button.s-text { min-height: 44px; }
   .panel .ptab { min-width: 44px; }
 }
 @media (max-width: 759px) {
@@ -145,7 +118,6 @@ summary:has(.token-usage) .round-count { min-width: 0; overflow: hidden; text-ov
 .code .l .n { color: var(--muted); text-align: right; padding-right: 8px; user-select: none; }
 .code .l.a .n, .code .l.d .n { color: var(--soft); }
 .code .cadd { width: 18px; height: 18px; margin: 1px 0 1px 3px; padding: 0; border: 0; border-radius: 4px; background: var(--accent); color: var(--on-accent); cursor: pointer; opacity: 0; display: grid; place-items: center; }
-.code .cadd svg.i { width: 12px; height: 12px; stroke-width: 2; }
 .code .l:hover .cadd, .code .cadd:focus-visible { opacity: 1; }
 .code .a { background: color-mix(in oklab, var(--ok) var(--tint), transparent); }
 .code .d { background: color-mix(in oklab, var(--err) var(--tint), transparent); }

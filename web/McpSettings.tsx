@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AlertDialog } from '@astryxdesign/core/AlertDialog'
+import { ConfirmAction } from './Modal'
 import { Dialog } from '@astryxdesign/core/Dialog'
 import { errorText, request } from './api'
 import { Icon, IconButton } from './icons'
@@ -194,8 +194,8 @@ export function McpSettings({version}: {version: number}) {
     setRemove(undefined); reload()
   }
   const error = list?.error || list?.data?.error || failure
-  return <section aria-labelledby="mcp-heading">
-    <div className="s-head"><h2 id="mcp-heading">MCP</h2><span className="s-end"><button className="s-text primary" onClick={() => setForm(blank())}><Icon name="plus"/>추가</button></span></div>
+  return <section aria-label="MCP">
+    <div className="s-head"><span className="s-end"><button className="s-text" onClick={() => setForm(blank())}><Icon name="plus"/>추가</button></span></div>
     {error && <div className="banner err" role="alert">{error}</div>}
     {list?.data?.servers.map(r => {
       const state = testing.has(r.name) ? 'test' : r.state
@@ -212,9 +212,7 @@ export function McpSettings({version}: {version: number}) {
         {r.detail && (r.state === 'err' || r.state === 'fail') && <div className="merr">{r.detail}</div>}</div>
     })}
     {form && <ServerDialog initial={form} close={() => setForm(undefined)} saved={() => { setForm(undefined); reload() }}/>}
-    <AlertDialog className="stop-dialog mcp-del" width={420} isOpen={!!remove} onOpenChange={open => { if (!open) setRemove(undefined) }}
-      title={remove + '를 지울까요?'} description="mcp.json에서 이 항목을 뺍니다. 로그인 토큰이 있으면 함께 지웁니다."
-      cancelLabel="취소" actionLabel="지우기" onAction={del}
-      onKeyDownCapture={event => { if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); setRemove(undefined) } }}/>
+    {remove && <ConfirmAction action="지우기" close={() => setRemove(undefined)} confirm={del}
+      title={remove + '를 지울까요?'} description="mcp.json에서 이 항목을 뺍니다. 로그인 토큰이 있으면 함께 지웁니다."/>}
   </section>
 }

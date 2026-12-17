@@ -14,14 +14,10 @@ import (
 )
 
 type DesktopEvent struct {
-	Sequence uint64 `json:",omitempty"`
-	Line     *DesktopLine
+	Sequence   uint64 `json:",omitempty"`
+	Error      string `json:",omitempty"`
+	PortNotice string `json:",omitempty"`
 	store.PushNotice
-}
-
-type DesktopLine struct {
-	Level string `json:"level"`
-	Text  string `json:"text"`
 }
 
 type consoleOutput struct {
@@ -31,7 +27,7 @@ type consoleOutput struct {
 	progress chan string
 	terminal io.Writer
 	mu       sync.Mutex
-	lines    []DesktopEvent
+	history  []DesktopEvent
 	clients  map[chan DesktopEvent]bool
 }
 
@@ -51,15 +47,15 @@ func (o *consoleOutput) report(text string, err error) {
 	}
 	o.mu.Unlock()
 	if err != nil {
-		o.line("error", text+": "+err.Error())
+		o.failureNotice(text + ": " + err.Error())
 		return
 	}
-	o.line("info", text)
+	fmt.Fprintln(o.terminal, text)
 }
 
-func (o *consoleOutput) line(level, text string) {
+func (o *consoleOutput) failureNotice(text string) {
 	fmt.Fprintln(o.terminal, text)
-	o.publish(DesktopEvent{Line: &DesktopLine{level, text}})
+	o.publish(DesktopEvent{Error: text})
 }
 
 func (o *consoleOutput) startClosing() {
@@ -77,13 +73,13 @@ func (o *consoleOutput) closeError() error {
 func (o *consoleOutput) publish(e DesktopEvent) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if e.Line != nil {
+	if e.Error != "" || e.PortNotice != "" {
 		o.sequence++
 		e.Sequence = o.sequence
-		if len(o.lines) == 32 {
-			o.lines = slices.Delete(o.lines, 0, 1)
+		if len(o.history) == 32 {
+			o.history = slices.Delete(o.history, 0, 1)
 		}
-		o.lines = append(o.lines, e)
+		o.history = append(o.history, e)
 	}
 	for ch := range o.clients {
 		select {
@@ -109,7 +105,7 @@ func (o *consoleOutput) stream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	ch := make(chan DesktopEvent, 64)
 	o.mu.Lock()
-	for _, line := range o.lines {
+	for _, line := range o.history {
 		if line.Sequence > after {
 			ch <- line
 		}

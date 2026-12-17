@@ -225,7 +225,7 @@ func TestTaskLinkedConversation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	events := c.events(ctx, "")
-	data := c.call("POST", "/api/conversations", map[string]string{"repo": p.repo, "task": id, "text": "Discuss the index."}, 200)
+	data := c.call("POST", "/api/conversations", map[string]any{"model": modelTarget("codex", "chat"), "repo": p.repo, "task": id, "text": "Discuss the index."}, 200)
 	var created struct{ ID string }
 	if err := json.Unmarshal(data, &created); err != nil {
 		t.Fatal(err)
