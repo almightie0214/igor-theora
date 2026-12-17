@@ -379,7 +379,7 @@ it('대화 말풍선과 Task 기록에서 같은 원문의 이미지를 열고 �
   const bubble = await element('#word-1','인쇄 원고')
   expect(bubble.querySelector('time')?.getAttribute('datetime')).toBe(stamp)
   expect(bubble.querySelector('a[target="_blank"]')).toBeNull()
-  const first = bubble.querySelector('button')!
+  const first = bubble.querySelector<HTMLButtonElement>('button.thumbnail')!
   first.click()
   const viewer = await element('dialog[aria-label="이미지 보기"]')
   expect(viewer.querySelector('img')?.getAttribute('src')).toBe(images[0])
@@ -1246,13 +1246,14 @@ it('사이드바는 대화 아래에 그 대화의 Task를 묶어 보이고, 대
   ])
 })
 
-it('쉬는 대화는 제목만 보이고 본문에는 말과 답의 시각, 마지막 메시지에는 경과 시간을 보인다', async () => {
+it('쉬는 대화는 제목만 보이고 메시지 시각 옆에서 말과 답의 원문을 복사한다', async () => {
+  const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
   const now = Date.now()
   const sent = new Date(now - 46 * 60000).toISOString()
   const answered = new Date(now - 43 * 60000).toISOString()
   await open(conversation({active_at:answered, items:[
     {id:1,kind:'human',seq:1,text:'Check seeds',recorded_at:sent},
-    {id:2,kind:'assistant',text:'Done',recorded_at:answered},
+    {id:2,kind:'assistant',text:'**Done**\nNext steps',recorded_at:answered},
   ]}))
   const row = await element('nav .conv .srow', 'Spring planting')
   expect(row.textContent).toBe('Spring planting')
@@ -1261,6 +1262,9 @@ it('쉬는 대화는 제목만 보이고 본문에는 말과 답의 시각, 마�
   expect(times.map(t => t.getAttribute('datetime'))).toEqual([sent, answered])
   expect(times[0].textContent).toMatch(/^\d{2}:\d{2}$/)
   expect(times[1].textContent).toMatch(/^\d{2}:\d{2}.*43분 전$/)
+  ;(await visible('.msg.me .message-meta button[aria-label="내 메시지 복사"]')).click()
+  ;(await visible('.msg:not(.me) .message-meta button[aria-label="답변 복사"]')).click()
+  expect(copy.mock.calls).toEqual([['Check seeds'], ['**Done**\nNext steps']])
 })
 
 async function rightClickChat(name: string) {
@@ -1287,11 +1291,11 @@ it('읽던 화면을 유지하면서 목록에서 우클릭한 다른 대화만 
   expect(document.querySelector('nav [role=menu]')).toBeNull()
   await rightClickChat('Winter')
   ;(await element('nav [role=menuitem]', '대화 보관')).click()
-  await element('nav button','Winter보관됨')
+  await vi.waitFor(() => expect(document.querySelector('nav')?.textContent).not.toContain('Winter'))
   expect(location.pathname).toBe(chat)
   await element('nav .srow.cur','Spring planting')
-  await rightClickChat('Winter')
-  expect(document.querySelector('nav [role=menu]')).toBeNull()
+  ;(await element('nav button','찾기')).click()
+  await element('.find-item','Winter대화 · 보관됨')
 })
 
 it('목록에서 대화를 보관하고 패널에서 Task를 보관하며 실행 중에는 보관을 숨긴다', async () => {
@@ -1317,9 +1321,9 @@ it('목록에서 대화를 보관하고 패널에서 Task를 보관하며 실행
   expect(selected()).toEqual(['Spring planting'])
   await rightClickChat('Spring planting')
   ;(await element('nav [role=menuitem]', '대화 보관')).click()
-  await element('nav button', 'Spring planting보관됨')
+  await vi.waitFor(() => expect(document.querySelector('nav')?.textContent).not.toContain('Spring planting'))
   expect(location.pathname).toBe('/')
-  // Under an archived conversation a Task opens alone: opening it inside the conversation would restore the conversation.
+  // A Task must remain reachable without restoring its archived conversation.
   ;(await element('nav button', task.id)).click()
   await element('aside [role="tablist"]')
   expect(location.pathname).toBe(alone)

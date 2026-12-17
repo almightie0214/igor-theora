@@ -77,6 +77,7 @@ type run struct {
 	ident                          []string // author and committer of the landing commit
 	store                          *snapshot.Repo
 	definition                     gate.Definition
+	preparation                    string
 	localFiles                     []string
 	parent, base, current          string
 	startBase                      string // the base branch's commit when this process started the run

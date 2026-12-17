@@ -4,7 +4,7 @@ import { conversationEndpoint, endReason, errorText, isRunning, isStopped, reque
 import { taskDot, toolName, type Answer, type Item, type Pending, type ToolCall, type View } from './conversation'
 import { useNow } from './Quota'
 import { dayLabel, failureName, relative, stageNames, timeOf, type Detail } from './detail'
-import { Icon } from './icons'
+import { CopyButton, Icon } from './icons'
 import { FileChips } from './FileChips'
 import { ImageViewer } from './ImageViewer'
 import { Markdown } from './Markdown'
@@ -214,17 +214,20 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,refresh,anc
       : <Permission key={p.id} p={p} conversation={view.id} repo={view.repo} mode={view.mode} refresh={refresh} setCard={setCard} openCard={openCard}/>
   }
   const latest = view.sent.at(-1) ?? shown.findLast(it => it.kind === 'human' || it.kind === 'assistant')
-  function messageTime(it: DisplayItem) {
-    return <time dateTime={it.recorded_at}>{timeOf(it.recorded_at)}{it === latest && <Elapsed at={it.recorded_at}/>}</time>
+  function messageMeta(it: DisplayItem) {
+    return <span className="message-meta">
+      <time dateTime={it.recorded_at}>{timeOf(it.recorded_at)}{it === latest && <Elapsed at={it.recorded_at}/>}</time>
+      <CopyButton text={it.text || ''} label={it.kind === 'human' ? '내 메시지 복사' : '답변 복사'}/>
+    </span>
   }
   function content(it: DisplayItem, sent = false) {
     const t = tasks.find(t => t.id === it.task)
     switch (it.kind) {
-      case 'human': return <div className="msg me" id={'word-'+it.seq}>{sent && <i className="dot neu s6 ring" title="전달 전"/>}{messageTime(it)}<div>{it.text}
+      case 'human': return <div className="msg me" id={'word-'+it.seq}>{sent && <i className="dot neu s6 ring" title="전달 전"/>}{messageMeta(it)}<div>{it.text}
         {!!it.images?.length && <ImageViewer images={it.images.map((url,i) => ({url,name:'붙인 이미지 '+(i+1)}))}/>}
         {!!it.files?.length && <FileChips files={it.files}/>}
         {it.restorable && <RestoreTurn conversation={view.id} seq={it.seq!} files={it.file_restore} refresh={refresh}/>}</div></div>
-      case 'assistant': return <div className="msg"><Markdown text={it.text || ''}/>{messageTime(it)}</div>
+      case 'assistant': return <div className="msg"><Markdown text={it.text || ''}/>{messageMeta(it)}</div>
       case 'work': {
         const first = it.work![0], target = callParts(first).target, open = opened.includes(it.turn!)
         return <button className="toolsum" aria-expanded={open} onClick={() => setOpened(open ? opened.filter(id => id !== it.turn) : [...opened, it.turn!])}>
@@ -266,7 +269,7 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,refresh,anc
     <div>{error && <button className="btn" onClick={previous}>{error} · 다시 읽기</button>}
     {shown.map((it,i) => <div key={it.work ? 'work-'+it.id : it.id} id={'item-'+(it.work ? 'work-' : '')+it.id}>{(!i || dayLabel(it.recorded_at) !== dayLabel(shown[i-1].recorded_at)) && <div className="dayl">{dayLabel(it.recorded_at)}</div>}{content(it)}</div>)}
     {view.sent.map(it => <div key={'sent-'+it.seq}>{content(it,true)}</div>)}
-    {stream && !view.sandbox_pending ? <div className="msg"><Markdown text={stream}/></div> : (view.status === 'working' || view.status === 'preparing') && <div className="working"><i className="dot run pulse"/>{view.sandbox_pending ? '샌드박스 준비 중' : view.status === 'preparing' ? '준비 중' : '작업 중'}</div>}
+    {stream && !view.sandbox_pending ? <div className="msg"><Markdown text={stream}/><span className="message-meta"><CopyButton text={stream} label="답변 복사"/></span></div> : (view.status === 'working' || view.status === 'preparing') && <div className="working"><i className="dot run pulse"/>{view.sandbox_pending ? '샌드박스 준비 중' : view.status === 'preparing' ? '준비 중' : '작업 중'}</div>}
     {view.pending && !asks.has(view.pending.id) && pendingCard(view.pending)}
     </div></div></OpenFile.Provider>
 }

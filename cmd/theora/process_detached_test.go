@@ -108,8 +108,8 @@ func TestSRTProcessDetachedTask(t *testing.T) {
 		}
 		return string(out)
 	}
-	if out := runAgain(); strings.Contains(out, "검사 정의 확인") {
-		t.Fatalf("repeated the same definition:\n%s", out)
+	if out := runAgain(); strings.Contains(out, "검사 정의 확인") || strings.Count(out, "작업 환경 준비 echo prepared-base") != 1 {
+		t.Fatalf("expected only the new workspace to be prepared before planning:\n%s", out)
 	}
 	setGate(strings.Replace(definition, "prepared-base", "prepared-new", 1))
 	out := strings.ReplaceAll(runAgain(), "\r\n", "\n")

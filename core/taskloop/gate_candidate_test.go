@@ -19,7 +19,7 @@ import (
 func TestGateCandidateChecks(t *testing.T) {
 	t.Parallel()
 	f := newTask(t)
-	const prepare = "git grep -q enabled HEAD -- prepare.txt && echo prepared > receipt"
+	const prepare = "git show HEAD:prepare.txt && git grep -q enabled HEAD -- prepare.txt && echo prepared > receipt"
 	const docs = "git hash-object receipt && git show HEAD:docs/guide.txt"
 	const other = "git show HEAD:other.txt"
 	gateBase(f, gate.Definition{Prepare: []string{prepare}, Checks: []gate.Check{
@@ -47,6 +47,19 @@ func TestGateCandidateChecks(t *testing.T) {
 	if landed != "published guide" || check.Exit != 0 || !strings.Contains(check.Tail, landed) || !slices.Contains(e.Skipped, other) ||
 		slices.ContainsFunc(e.Checks, func(c gate.CheckResult) bool { return c.Command == other }) {
 		t.Fatalf("candidate checks: %v, skipped %v", e.Checks, e.Skipped)
+	}
+	if f.git("ls-tree", "--name-only", "main", "--", "receipt") != "" {
+		t.Fatal("workspace preparation leaked into the published result")
+	}
+
+	// The same definition passed earlier, but a new Task still needs a working environment.
+	f.task.ID = ""
+	testdir.Write(t, filepath.Join(f.task.Repo, "prepare.txt"), "disabled")
+	f.git("commit", "-am", "Break workspace preparation")
+	before := len(coordinator())
+	if err := f.run(); err == nil || !strings.Contains(err.Error(), "작업 환경 준비 실패") ||
+		!strings.Contains(err.Error(), prepare) || !strings.Contains(err.Error(), "disabled") || len(coordinator()) != before {
+		t.Fatalf("expected the preparation error before planning, got %v", err)
 	}
 }
 

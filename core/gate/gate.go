@@ -241,6 +241,29 @@ const (
 	verifyBase
 )
 
+// PrepareWorkspace runs only the setup commands. The caller owns the worker
+// and the Task's writable cache, which must survive for the implementers.
+func (d Deps) PrepareWorkspace(ctx context.Context, w Worker, cache string, def Definition) error {
+	for _, check := range def.preparePlan() {
+		c, err := d.runCheck(ctx, w, cache, check, false)
+		if err != nil {
+			return err
+		}
+		if c.Exit != 0 || c.Stopped != "" {
+			return fmt.Errorf("작업 환경 준비 실패: %s (%s)\n%s", c.Command, sandbox.Outcome(c.Exit, c.Stopped), c.Tail)
+		}
+	}
+	return nil
+}
+
+func (d Deps) runCheck(ctx context.Context, w Worker, cache string, check CheckResult, keepOutput bool) (CheckResult, error) {
+	c, err := d.command(ctx, w, cache, check, keepOutput)
+	if err != nil {
+		return c, err
+	}
+	return c, d.RecordCheck(c)
+}
+
 func (d Deps) check(ctx context.Context, dir string, checks []CheckResult, purpose checkPurpose, v *Verdict) (err error) {
 	if len(checks) == 0 {
 		return nil
@@ -251,7 +274,7 @@ func (d Deps) check(ctx context.Context, dir string, checks []CheckResult, purpo
 	}
 	defer func() { err = errors.Join(err, w.Close(), fileio.RemoveAll(cache)) }()
 	for _, check := range checks {
-		c, err := d.command(ctx, w, cache, check, purpose == judgeCandidate)
+		c, err := d.runCheck(ctx, w, cache, check, purpose == judgeCandidate)
 		if err != nil {
 			return err
 		}
@@ -266,9 +289,6 @@ func (d Deps) check(ctx context.Context, dir string, checks []CheckResult, purpo
 			if v.Reason == "" && (c.Exit != 0 || c.Stopped != "") {
 				v.Reason = fmt.Sprintf("검사 정의 확인 실패: %s (%s)\n%s", c.Command, sandbox.Outcome(c.Exit, c.Stopped), c.Tail)
 			}
-		}
-		if err := d.RecordCheck(c); err != nil {
-			return err
 		}
 		v.Checks = append(v.Checks, c)
 		if v.Reason != "" && c.Stage == "prepare" {
