@@ -4,7 +4,6 @@ const roleNames: Record<string, string> = {
 }
 
 export function roleName(role: string, piece?: string | null) {
-  if (role === 'reviewer' && piece !== undefined) return piece ? '리뷰 · 조각 ' + piece : '최종 리뷰'
   if (role === 'implementer' && piece) return piece
   return Object.hasOwn(roleNames, role) ? roleNames[role] : '기타 역할'
 }

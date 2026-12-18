@@ -416,7 +416,7 @@ func TestSRTTaskRegisteredDesign(t *testing.T) {
 			t.Errorf("design never reached %s", role)
 		}
 	}
-	// Behavior H6: every review session appears with its actual target in the Task detail.
+	// Behavior H6: piece and final review appear as one Task session.
 	c := startConsole(t, p.home, p.profile, "", p.env...)
 	var detail struct {
 		Sessions []struct{ Role, Piece string }
@@ -428,7 +428,7 @@ func TestSRTTaskRegisteredDesign(t *testing.T) {
 			reviews = append(reviews, s.Piece)
 		}
 	}
-	if !slices.Equal(reviews, []string{"p1", ""}) {
+	if !slices.Equal(reviews, []string{""}) {
 		t.Fatalf("review sessions by piece: %+v", detail.Sessions)
 	}
 }

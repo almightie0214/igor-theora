@@ -80,8 +80,11 @@ func (r *run) firstSubmission(p *piece, report *pieceReport) (session.Result, er
 func (r *run) checkCauses(p *piece, report *pieceReport) error {
 	review := report.latest()
 	fixed := review.fixed()
-	prompt := "# 원인 확인\n각 fixed의 원인이 맞는지, 찾기 기준으로 작업 영역 전체를 검색했는지, 찾은 자리가 모두 처리됐는지, 바뀐 동작마다 확인이 붙었는지 설계서의 해당 항목과 diff를 대조하고, 번호별 closed와 근거를 checks로 보고한다.\n" + jsonText(fixed)
-	res, err := r.inspectPiece(r.ctx, p, report, session.Tools{PieceReview: true, CauseFindings: fixed}, "checks", prompt)
+	prompt := `# 원인 확인
+아래 fixed 번호만 확인한다. 처리 보고와 실제 변경을 대조해 원인이 맞는지, 같은 원인을 작업 영역 전체에서 찾았는지, 찾은 곳과 바뀐 동작을 모두 처리·검증했는지 판단한다.
+checks에 각 number를 한 번씩 적는다. closed가 true면 reason에 해결을 확인한 근거를, false면 남은 위치와 재현 조건 또는 부족한 확인을 적는다. 새 검토 항목을 끼워 넣지 않는다.
+` + jsonText(fixed)
+	res, err := r.inspectPiece(r.ctx, p, report, session.Tools{CauseFindings: fixed}, "checks", prompt)
 	if err != nil {
 		return err
 	}

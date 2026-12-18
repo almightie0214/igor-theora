@@ -59,9 +59,11 @@ func toolSpecs(tools []tool) []codex.ToolSpec {
 				properties[key] = map[string]any{"type": "object", "additionalProperties": map[string]string{"type": "string"}}
 			case "timeout_seconds":
 				properties[key] = map[string]any{"type": "integer", "minimum": 0, "maximum": maxTimeoutSeconds}
-			case "background":
+			case "background", "verify":
 				properties[key] = map[string]string{"type": "boolean"}
-			case "id", "section":
+			case "edits":
+				properties[key] = editSchema.Schema()
+			case "id", "section", "start_line", "end_line":
 				properties[key] = map[string]any{"type": "integer", "minimum": 1}
 			case "status":
 				properties[key] = map[string]any{"type": "string", "enum": []string{"done", "blocked"}}
@@ -79,13 +81,16 @@ func toolSpecs(tools []tool) []codex.ToolSpec {
 }
 
 type arguments struct {
-	reportRows Report
-	background bool
-	id         uint64
-	section    uint64
-	text       map[string]string
-	env        map[string]string
-	timeout    time.Duration
+	reportRows  Report
+	background  bool
+	verify      bool
+	first, last int
+	edits       []sandbox.Edit
+	id          uint64
+	section     uint64
+	text        map[string]string
+	env         map[string]string
+	timeout     time.Duration
 }
 
 func (t tool) parse(input string) (arguments, error) {
@@ -115,8 +120,10 @@ func (a *arguments) set(key string, value json.RawMessage) error {
 		return a.reportRows.decodeRows(key, value)
 	}
 	switch key {
-	case "background":
-		return a.setBackground(value)
+	case "background", "verify":
+		return a.setFlag(key, value)
+	case "start_line", "end_line", "edits":
+		return a.sourceOption(key, value)
 	case "id":
 		if json.Unmarshal(value, &a.id) != nil || a.id == 0 {
 			return errors.New("id must be a positive integer")
@@ -139,12 +146,16 @@ func (a *arguments) set(key string, value json.RawMessage) error {
 	return nil
 }
 
-func (a *arguments) setBackground(value json.RawMessage) error {
+func (a *arguments) setFlag(key string, value json.RawMessage) error {
 	var flag *bool
 	if json.Unmarshal(value, &flag) != nil || flag == nil {
-		return fmt.Errorf("background must be a boolean")
+		return fmt.Errorf("%s must be a boolean", key)
 	}
-	a.background = *flag
+	if key == "background" {
+		a.background = *flag
+	} else {
+		a.verify = *flag
+	}
 	return nil
 }
 
@@ -177,7 +188,7 @@ func (s *conversation) executeBuiltin(ctx context.Context, call codex.Item) (Too
 	result := "ok"
 	switch call.Name {
 	case "shell_output":
-		return ToolResult{Text: s.shellOutput(a.id)}, nil, nil
+		return ToolResult{Text: s.shellOutput(ctx, a.id)}, nil, nil
 	case "shell_stop":
 		result, err = s.stopBackground(a.id)
 		result = cmp.Or(result, "ok")
@@ -194,16 +205,7 @@ func (s *conversation) executeBuiltin(ctx context.Context, call codex.Item) (Too
 		if openErr != nil {
 			return ToolResult{Text: "error: " + openErr.Error()}, nil, openErr
 		}
-		switch call.Name {
-		case "shell":
-			result = s.shell(ctx, e, a)
-		case "read":
-			result, _ = s.read(e, a.text["path"])
-		case "write":
-			err = e.WriteFile(a.text["path"], []byte(a.text["content"]))
-		case "edit":
-			err = e.Edit(a.text["path"], a.text["old"], a.text["new"])
-		}
+		result, err = s.workerTool(ctx, e, call.Name, a)
 	}
 	if err != nil {
 		return ToolResult{Text: "error: " + err.Error()}, nil, nil

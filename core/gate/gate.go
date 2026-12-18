@@ -19,7 +19,7 @@ import (
 )
 
 type Worker interface {
-	session.Executor
+	session.TaskExecutor
 	Close() error
 }
 
@@ -61,6 +61,7 @@ type Deps struct {
 	Stall             time.Duration
 	Start             func(ctx context.Context, dir string, readOnly bool) (Worker, string, error)
 	RecordCheck       func(CheckResult) error
+	KeepBuild         func(string)
 	EnterCheck        func(command string) func()
 	Session           func(context.Context, session.Session) (session.Result, error)
 }
@@ -272,7 +273,13 @@ func (d Deps) check(ctx context.Context, dir string, checks []CheckResult, purpo
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, w.Close(), fileio.RemoveAll(cache)) }()
+	defer func() {
+		err = errors.Join(err, w.Close())
+		if purpose == verifyBase && err == nil && v.Reason == "" && ctx.Err() == nil {
+			d.KeepBuild(cache)
+		}
+		err = errors.Join(err, fileio.RemoveAll(cache))
+	}()
 	for _, check := range checks {
 		c, err := d.runCheck(ctx, w, cache, check, purpose == judgeCandidate)
 		if err != nil {

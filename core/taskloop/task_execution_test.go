@@ -306,3 +306,65 @@ func TestTaskRecordingFailureStops(t *testing.T) {
 		t.Fatal("the coordinator continued after the recording failure")
 	}
 }
+
+// A decision and a checked source path reach the next owner and the reviewer
+// even when the coordinator waits for the first piece in the answer itself.
+func TestTaskSharesVerifiedWork(t *testing.T) {
+	t.Parallel()
+	f := newTask(t)
+	const path = "book/cover.txt"
+	const reason = "Only the title is public."
+	const summary = "Use book/cover.txt for the printed title."
+	const check = "git hash-object book/cover.txt"
+	answer := call("answer", "piece", "p1", "text", "Print the title.", "reason", reason, "wait", true)
+	f.coord = testdir.Steps(
+		testdir.Fixed(respond(call("spawn", "description", "prepare title"), call("wait"), answer)),
+		testdir.Check(respond(call("review", "piece", "p1", "focus", "title only"), call("spawn", "description", "publish the book"), call("wait"), call("propose_done", "reason", "ready")), func(q codex.Request) {
+			if !strings.Contains(testdir.ToolOutput(q, answer.CallID), summary) {
+				t.Error("answer did not deliver the next completion")
+			}
+		}),
+	)
+	search := call("search", "pattern", "^Cover:", "glob", "*.txt")
+	read := call("read", "path", path, "start_line", 2, "end_line", 2)
+	bad := call("edit", "path", path, "edits", []map[string]string{{"old": "Draft", "new": "Broken"}, {"old": "missing", "new": "!"}})
+	good := call("edit", "path", path, "edits", []map[string]string{{"old": "Draft", "new": "Final"}, {"old": "Blue", "new": "Green"}})
+	shared := func(q codex.Request) {
+		for _, text := range []string{summary, reason, check, "\"exit_code\":0"} {
+			if !testdir.ContainsText(q, text) {
+				t.Errorf("missing evidence %q", text)
+			}
+		}
+	}
+	f.impl = testdir.Steps(
+		testdir.Fixed(respond(write(path, "Draft\nCover: Blue\n"), call("ask", "question", "What should we publish?"))),
+		testdir.Fixed(respond(bad, search, read)),
+		testdir.Check(respond(good, call("shell", "command", check, "verify", true), call("report", "status", "done", "summary", summary)), func(q codex.Request) {
+			if !strings.HasPrefix(testdir.ToolOutput(q, bad.CallID), "error:") || !strings.Contains(testdir.ToolOutput(q, search.CallID), path+":2:Cover: Blue") {
+				t.Error("failed batch or missing search result")
+			}
+			if got := testdir.ToolOutput(q, read.CallID); !strings.Contains(got, "2:Cover: Blue") || strings.Contains(got, "Draft") {
+				t.Errorf("range %q", got)
+			}
+		}),
+		testdir.Check(respond(write("document.txt", "Ready"), done()), shared),
+	)
+	f.review = testdir.Check(testdir.NoFindings(), shared)
+	f.finish()
+	if got := f.file(path); got != "Final\nCover: Green\n" {
+		t.Fatalf("published cover: %q", got)
+	}
+}
+
+func TestTaskWaitForNewOutput(t *testing.T) {
+	t.Parallel()
+	f := newTask(t)
+	start := call("shell", "command", `node -e "setTimeout(()=>console.log('ready to publish'),350)"`, "background", true)
+	output := call("shell_output", "id", 1)
+	f.impl = testdir.Steps(testdir.Fixed(respond(start, output)), testdir.Check(respond(write("document.txt", "Published."), done()), func(q codex.Request) {
+		if got := testdir.ToolOutput(q, output.CallID); !strings.Contains(got, "ready to publish") {
+			t.Errorf("early empty poll: %s", got)
+		}
+	}))
+	f.finish()
+}

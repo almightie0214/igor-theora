@@ -9,7 +9,7 @@ import { useRead } from './useRead'
 import './agents.css'
 
 interface RoleModel { role: string; provider: string; model: string; calls: number; last_at: string; call: number | null }
-interface AgentSession { role: string; piece: string | null; ended_at: string | null; model: string }
+interface AgentSession { prior_piece?: string; role: string; piece: string | null; ended_at: string | null; model: string }
 interface AgentTask extends Task { sessions: AgentSession[]; pieces: {id: string; status: string; reviews: number}[] }
 /** GET /api/conversations/{id}/agents */
 export interface Agents { run: string; roles: RoleModel[]; tasks: AgentTask[]; background: Job[] }
@@ -45,25 +45,23 @@ function tree(view: View, data: Agents, open: (id: string) => boolean, chat: (ca
     // A session or piece left open by a Task that no longer runs was cut off.
     const session = (s?: AgentSession): State => !s ? '' : s.ended_at ? 'done' : live ? 'run' : 'fail'
     const piecePath = (id: string) => path + '/piece/' + encodeURIComponent(id)
-    const last = (role: string, piece: string | null) => t.sessions.findLast(s => s.role === role && s.piece === piece)
+    const last = (role: string, piece: string | null) => t.sessions.findLast(s => s.role === role && (s.piece === piece || s.prior_piece === piece))
     const orchestrators = t.sessions.filter(s => s.role === 'orchestrator'), orchestrator = orchestrators.at(-1)
     const pieces = t.pieces.map(p => {
-      const implementer = last('implementer', p.id), reviewer = last('reviewer', p.id)
+      const implementer = last('implementer', p.id)
       const state: State = p.status === 'running' || p.status === 'asking' ? (live ? 'run' : 'fail') : p.status === 'done' ? 'done' : 'fail'
       return node({key: t.id + '/' + p.id, mark: mark(implementer?.model || ''), name: p.id + ' · 구현자', sub: [implementer?.model, p.reviews > 0 && '리뷰 ' + p.reviews].filter(Boolean).join(' · '),
-        state, go: () => go(piecePath(p.id)), hint: '누르면 조각 상세',
-        kids: reviewer ? [node({key: t.id + '/' + p.id + '/r', mark: mark(reviewer.model), name: p.id + ' · 리뷰어', sub: reviewer.model,
-          state: session(reviewer), go: () => go(piecePath(p.id)), hint: '누르면 조각 상세'})] : []})
+        state, go: () => go(piecePath(p.id)), hint: '누르면 조각 상세'})
     })
-    const final = last('reviewer', null)
+    const reviewer = last('reviewer', null)
     const state: State = live ? 'run' : t.end_reason === 'passed' ? 'done' : isStopped(t) ? 'fail' : ''
     return node({key: t.id, mark: 'T', name: t.id + ' ' + t.title, fold: true,
       sub: [t.ended_at && endReason(t.end_reason), t.round > 0 && '회차 ' + t.round].filter(Boolean).join(' · ') || '기다림', state,
       go: () => go(path), hint: '누르면 Task 보기',
       kids: !orchestrator || !open(t.id) ? [] : [node({key: t.id + '/o', mark: mark(orchestrator.model), name: roleName('orchestrator'),
         sub: [orchestrator.model, '세션 ' + orchestrators.length].filter(Boolean).join(' · '), state: session(orchestrator), go: () => go(path), hint: '누르면 Task 진행 탭',
-        kids: [...pieces, ...final ? [node({key: t.id + '/final', mark: mark(final.model), name: roleName('reviewer', null), sub: final.model,
-          state: session(final), go: () => go(path), hint: '누르면 Task 진행 탭'})] : []]})],
+        kids: [...pieces, ...reviewer ? [node({key: t.id + '/reviewer', mark: mark(reviewer.model), name: roleName('reviewer'), sub: reviewer.model,
+          state: session(reviewer), go: () => go(path), hint: '누르면 Task 진행 탭'})] : []]})],
     })
   })
   return node({key: 'root', mark: mark(assistant), name: '대화 도우미', sub: assistant + ' · ' + modes[view.mode],

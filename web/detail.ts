@@ -89,6 +89,7 @@ export interface Landing {
 }
 
 export interface Session {
+  prior_piece?: string | null
   id: number
   role: string
   piece: string | null

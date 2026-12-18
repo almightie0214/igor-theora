@@ -18,8 +18,8 @@ type PieceSpan struct {
 func (s *Store) PieceSpans(task, piece string, through int64) ([]PieceSpan, error) {
 	return readRows(s.db, `SELECT p.start_snapshot,p.end_snapshot,
  (SELECT min(recorded_at) FROM events WHERE task_id=p.task_id AND piece_id=p.id AND kind='piece' AND summary='running'),max(e.recorded_at),
-	(SELECT json_group_array(s.checkpoint_path) FROM sessions s WHERE s.task_id=p.task_id AND s.piece_id=p.id AND s.role='implementer'
- AND EXISTS (SELECT 1 FROM events WHERE task_id=s.task_id AND transcript_path=s.checkpoint_path AND kind='model_request'))
+	(SELECT json_group_array(s.checkpoint_path) FROM sessions s WHERE s.task_id=p.task_id AND s.role='implementer'
+ AND EXISTS (SELECT 1 FROM events WHERE task_id=s.task_id AND transcript_path=s.checkpoint_path AND piece_id=p.id AND kind='model_request'))
 	FROM pieces p JOIN events e ON `+pieceEndEvent+`
 	WHERE p.task_id=?1 AND (?2='' OR p.id=?2) AND e.id<=?3 GROUP BY p.id ORDER BY max(e.id)`,
 		func(r *sql.Rows, v *PieceSpan) error {

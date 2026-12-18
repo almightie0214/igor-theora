@@ -104,7 +104,8 @@ func readWaitReports(c store.Checkpoint, received map[string]int) error {
 
 func collectWaitReport(source string, item codex.Item, waits map[string]bool, received map[string]int) {
 	if source == "model" && item.Kind == "function_call" {
-		waits[item.CallID] = item.Name == "wait"
+		// A combined answer can deliver the same piece event as wait.
+		waits[item.CallID] = item.Name == "wait" || item.Name == "answer"
 	}
 	if source == "tool_output" && item.Kind == "function_call_output" && waits[item.CallID] {
 		var p piece

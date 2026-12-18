@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/sandbox"
@@ -20,7 +21,11 @@ const errorOutputBytes = 8 << 10 // Match the worker stream budget even across b
 type WorkFact struct {
 	stdoutPrefix, stderrPrefix string
 	Item                       int    `json:"item"`
+	Verify                     bool   `json:"verify,omitempty"`
+	Dir                        string `json:"dir,omitempty"`
 	Action                     string `json:"action"`
+	FirstLine                  int    `json:"first_line,omitempty"`
+	LastLine                   int    `json:"last_line,omitempty"`
 	Path                       string `json:"path,omitempty"`
 	Command                    string `json:"command,omitempty"`
 	Background                 uint64 `json:"background_id,omitzero"`
@@ -73,7 +78,7 @@ func firstLines(prefix, chunk string) string {
 
 func (s *conversation) shell(ctx context.Context, e Executor, a arguments) string {
 	c := sandbox.Command{Line: a.text["command"], Dir: a.text["dir"], Env: a.env, Timeout: a.timeout, Stall: s.Tools.Stall}
-	fact := &WorkFact{Action: "shell", Command: c.Line}
+	fact := &WorkFact{Action: "shell", Command: c.Line, Verify: a.verify, Dir: c.Dir}
 	s.work = fact
 	if a.background {
 		id, note, err := e.StartBackground(c, nil)
@@ -100,12 +105,23 @@ func (s *conversation) shell(ctx context.Context, e Executor, a arguments) strin
 	return shellResult(res, done, err)
 }
 
-func (s *conversation) shellOutput(id uint64) string {
+func (s *conversation) shellOutput(ctx context.Context, id uint64) string {
 	e, workerID, err := s.backgroundWorker(id)
 	if err != nil {
 		return "error: " + err.Error()
 	}
 	res, done, err := e.Output(workerID)
+	if s.Role == "implementer" {
+		deadline := time.Now().Add(10 * time.Second)
+		for err == nil && !done && len(res.Stdout)+len(res.Stderr) == 0 && res.Note == "" && time.Now().Before(deadline) {
+			select {
+			case <-ctx.Done():
+				return "error: " + ctx.Err().Error()
+			case <-time.After(100 * time.Millisecond):
+				res, done, err = e.Output(workerID)
+			}
+		}
+	}
 	if fact, ok := s.background[id]; ok {
 		if done || err != nil {
 			fact.finish(res, done, err)

@@ -78,6 +78,7 @@ type run struct {
 	store                          *snapshot.Repo
 	definition                     gate.Definition
 	preparation                    string
+	buildSeed                      *buildSeed
 	localFiles                     []string
 	parent, base, current          string
 	startBase                      string // the base branch's commit when this process started the run
@@ -91,6 +92,8 @@ type run struct {
 	workers                        sync.WaitGroup
 	workspaceState
 	mu             sync.Mutex // Protects piece state, pending events and handoff facts.
+	reviewMu       sync.Mutex // Serializes access to the Task reviewer and its transcript.
+	reviewer       *reviewWorker
 	pieces         []*piece
 	pending        []pieceEvent
 	changed        chan struct{}
@@ -248,9 +251,7 @@ func (r *run) execute(ctx context.Context) (result Result, err error) {
 	defer func() {
 		r.cancel()
 		r.workers.Wait()
-		for _, p := range r.pieces {
-			err = errors.Join(err, r.closeReviewer(p))
-		}
+		err = errors.Join(err, r.closeReviewer())
 		if r.workerFailure != nil {
 			if !errors.Is(err, r.workerFailure) {
 				err = errors.Join(r.workerFailure, err)

@@ -117,11 +117,15 @@ func (s *Store) updateStatus(task, piece, status, query string, args ...any) err
 		if piece == "" {
 			return harnessEvent(tx, task, 0, "", "task_status", status)
 		}
-		if status == "running" {
-			if _, err := tx.Exec(insertPieceRound, task, piece, nil); err != nil {
-				return err
-			}
-		}
-		return harnessEvent(tx, task, 0, piece, "piece", status)
+		return pieceStatusEvent(tx, task, piece, status)
 	})
+}
+
+func pieceStatusEvent(tx *sql.Tx, task, piece, status string) error {
+	if status == "running" {
+		if _, err := tx.Exec(insertPieceRound, task, piece, nil); err != nil {
+			return err
+		}
+	}
+	return harnessEvent(tx, task, 0, piece, "piece", status)
 }

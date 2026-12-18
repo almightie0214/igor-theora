@@ -61,6 +61,8 @@ func (s *conversation) open(mcpWarnings string) error {
 type transcriptRow = exchangeRow[json.RawMessage]
 
 type replay struct {
+	switchToImplementation bool
+	briefIndex             int
 	*conversation
 	taskBrief string       // Latest registered specification recorded in this transcript.
 	remaining []codex.Item // Items in the response envelope still awaiting numbered rows.
@@ -71,7 +73,7 @@ type replay struct {
 }
 
 func (s *conversation) restore() error {
-	r := replay{conversation: s}
+	r := replay{conversation: s, briefIndex: -1}
 	reader := bufio.NewReader(s.log.file)
 	var end int64
 	for {
@@ -109,6 +111,11 @@ func (s *conversation) restore() error {
 			return fmt.Errorf("transcript line %d: %w", row.ID, err)
 		}
 	}
+	return r.completeRestore()
+}
+
+func (r *replay) completeRestore() error {
+	s := r.conversation
 	if s.head.RunID == "" {
 		return errors.New("transcript has no complete session header")
 	}
@@ -119,6 +126,11 @@ func (s *conversation) restore() error {
 		return err
 	}
 	r.finish()
+	if r.switchToImplementation {
+		if err := r.beginImplementation(); err != nil {
+			return err
+		}
+	}
 	r.restoreTaskBrief()
 	return s.log.err
 }
@@ -147,10 +159,21 @@ func (r *replay) rememberBackground(row transcriptRow) {
 }
 
 func (r *replay) read(row transcriptRow) error {
+	if row.Implementation != nil {
+		if err := r.applyImplementation(row.Implementation); err != nil {
+			return err
+		}
+	}
 	r.rememberBackground(row)
+	return r.readRecord(row)
+}
+
+func (r *replay) readRecord(row transcriptRow) error {
 	switch row.Source {
 	case "instructions":
 		return json.Unmarshal(row.Item, &r.head.Instructions)
+	case "head", "task_brief", "project_instructions":
+		return r.readHead(row)
 	case "tool":
 		var tool codex.ToolSpec
 		if err := json.Unmarshal(row.Item, &tool); err != nil {
@@ -208,9 +231,10 @@ func (r *replay) bind(data json.RawMessage) error {
 	if h.Role != r.Role {
 		return fmt.Errorf("transcript role %q differs from session role %q", h.Role, r.Role)
 	}
-	r.head.RunID, r.Tools.Acceptance = h.RunID, h.Acceptance
+	r.head.RunID = h.RunID
+	r.switchToImplementation = h.Acceptance && !r.Tools.Acceptance
 	r.started = h.Started
-	if r.Role == "assistant" {
+	if r.Role == "assistant" || r.Role == "reviewer" {
 		var err error
 		r.builtins, err = r.Tools.forRole(r.Role)
 		if err != nil {
@@ -287,12 +311,6 @@ func (r *replay) readItem(row transcriptRow) error {
 		return err
 	}
 	switch row.Source {
-	case "task_brief":
-		r.taskBrief = item.Text
-		return nil
-	case "head", "project_instructions":
-		r.head.Items = append(r.head.Items, item)
-		return nil
 	case "memory":
 		r.replaced = true
 		return r.installMemory(item, row.Segment)
@@ -328,9 +346,11 @@ func (r *replay) readItem(row transcriptRow) error {
 }
 
 func (r *replay) restoreReviewTurn(turn string, id int, evidence string) {
-	r.lastReviewTurn, r.reviewStart, r.replayedReview = turn, id, nil
+	// A different piece may have been reviewed before this report was saved.
+	r.lastReviewTurn, r.reviewStart = turn, id
 	r.idle = 0
 	if turn == r.ReviewTurn {
+		r.replayedReview = nil
 		// Rerunning gate checks during recovery can change durations and tails.
 		// Preserve exactly the evidence delivered to the pending reviewer.
 		r.ReviewPrompt = evidence
@@ -453,4 +473,20 @@ func (s *conversation) setWindow(size int) {
 		s.log.add("window", size, nil)
 		s.window = size
 	}
+}
+
+func (r *replay) readHead(row transcriptRow) error {
+	var item codex.Item
+	if err := json.Unmarshal(row.Item, &item); err != nil {
+		return err
+	}
+	if row.Source == "task_brief" {
+		r.taskBrief = item.Text
+		return nil
+	}
+	if row.Source == "head" {
+		r.briefIndex = len(r.head.Items)
+	}
+	r.head.Items = append(r.head.Items, item)
+	return nil
 }

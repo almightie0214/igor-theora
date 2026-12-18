@@ -137,9 +137,22 @@ func (s *Store) FinishRound(task string, round int, result RoundResult) error {
 	return s.commit(tx)
 }
 
-func (s *Store) StartPiece(task, id, description string, acceptance bool, start string) error {
-	return s.updateStatus(task, id, "running", `INSERT INTO pieces(task_id, id, description, acceptance, start_snapshot, status)
-		VALUES(?, ?, ?, ?, ?, 'running')`, task, id, description, acceptance, start)
+// Bind the existing session in the piece creation transaction. After a crash
+// the same owner can resume even if no implementation request was sent yet.
+func (s *Store) StartPiece(task, id, description string, acceptance bool, start string, author int64) error {
+	return s.write(func(tx *sql.Tx) error {
+		if err := changedOne(tx.Exec(`INSERT INTO pieces(task_id,id,description,acceptance,start_snapshot,status)
+			VALUES(?,?,?,?,?,'running')`, task, id, description, acceptance, start)); err != nil {
+			return err
+		}
+		if author != 0 {
+			if err := changedOne(tx.Exec(`UPDATE sessions SET piece_id=? WHERE id=? AND task_id=? AND role='implementer'
+				AND ended_at IS NOT NULL AND piece_id IN (SELECT id FROM pieces WHERE task_id=? AND acceptance=1 AND status='done')`, id, author, task, task)); err != nil {
+				return err
+			}
+		}
+		return pieceStatusEvent(tx, task, id, "running")
+	})
 }
 
 func (s *Store) PieceStatus(task, id, status string) error {

@@ -51,13 +51,12 @@ func TestGateContinuesFinalReview(t *testing.T) {
 		t.Fatalf("previous pass %v, comparison %s, current %v", previous, e.Times.Previous, e.Times.Current)
 	}
 	// The reviewer's own tool call distinguishes conversation history from a summary of its finding.
-	for _, q := range requests {
-		if gateMessageContains([]codex.Request{q}, "+Release on 2 May") &&
-			slices.ContainsFunc(q.Items, func(item codex.Item) bool {
-				return item.Kind == "function_call" && item.Name == "report" && strings.Contains(item.Arguments, observation)
-			}) {
-			return
-		}
+	last := requests[len(requests)-1]
+	if gateMessageContains([]codex.Request{last}, "+Release on 2 May") &&
+		slices.ContainsFunc(last.Items, func(item codex.Item) bool {
+			return item.Kind == "function_call" && item.Name == "report" && strings.Contains(item.Arguments, observation)
+		}) {
+		return
 	}
 	t.Fatal("review of the corrected diff lost the reviewer's earlier finding")
 }

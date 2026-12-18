@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/almightie0214/igor-theora/core/gate"
@@ -16,7 +17,14 @@ import (
 //go:embed contract.md
 var implementerContract string
 
-const acceptanceContract = `완료 기준을 읽고 특히 verify가 auto인 기준을 검증할 인수 테스트만 작성한다. 각 테스트는 사용자가 하는 일 하나 또는 보는 결과 하나를 그 입구(명령, HTTP API, 화면, 파일·프로세스 같은 바깥 결과)에서 확인한다. 완료 기준과 설계가 바꾸는 기존 동작을 찾고, 그 동작을 확인하는 기존 테스트도 고치거나 지운다. 그 파일도 함께 고정된다. 기능 구현은 다른 조각이 맡는다. base에서 각 auto 기준이 기능 부재 때문에 실패해야 한다. done을 보고할 때 report의 command에는 이 조각이 추가·수정한 인수 테스트만 실행하는 명령을 적는다. 테스트 이름이나 파일로 범위를 좁힌다. 선택한 파일에 다른 테스트도 있으면 이름으로 좁힌다. 기존 테스트 묶음 전체를 실행하지 않는다.`
+const acceptanceContract = `## 이번 조각은 인수 테스트만 작성한다
+기존 사용 경로에서 각 auto 기준의 기능 부재가 드러나는 최소 사례를 작성한다. 가능하면 실제 요청에서 관찰한 결과 한 가지로 여러 내부 단계를 함께 확인한다. 같은 증상을 계층마다 다시 검사하지 않는다. 보존할 경계 동작은 기존 검사나 일회성 명령으로 base에서 확인하고 결과를 요약한다. 추가 호환성 테스트는 일반 조각에 맡긴다. 아직 없는 인터페이스를 직접 호출해야 하는 추가 검증은 ask로 조율자에게 구현 단계 담당을 정하게 한다. 기존 진입점에서 각 auto 기준의 기능 부재는 반드시 확인한다. 기능 구현은 일반 조각에 맡긴다. 요구가 바뀐 기존 테스트는 고치거나 지우되 무관한 검증은 보존한다. 바꾼 파일 전체가 고정된다.
+command는 이 조각에서 추가·수정한 테스트를 모두 포함하고 무관한 기존 테스트는 제외한다. 이미 통과하는 호환성 사례도 이 조각에서 추가·수정했다면 같은 명령에 포함한다. 각 auto 기준마다 기능 부재로 실패하는 사례가 있어야 하며 호환성 사례의 통과는 허용한다. 테스트 미발견, 컴파일·환경·명령 오류는 근거가 될 수 없다.
+의도한 실패를 확인하면 구현이나 전체 검사로 넘어가지 말고 report에 status=done, command에 해당 명령, summary에 기준별 기대와 관찰한 실패를 적는다. 하네스가 base에서 다시 확인한다.`
+
+const implementationContract = `## 이번 조각은 기능을 구현한다
+맡은 동작을 실제 사용 경로에서 구현한다. 고정한 인수 테스트가 있으면 파일과 명령을 보존하고 삭제된 경로도 되살리지 않는다. 고정 상태를 훼손했다면 원래대로 복원한다. 실패하면 실제 구현에서 원인을 찾는다.
+인수 테스트에서 찾은 경로와 실행 결과부터 활용한다. 변경과 직접 관련된 검사부터 실행한다. 입력을 엄격하게 하거나 기본값·형식을 바꾸면 기존에 허용하던 경계값과 새로 거부할 비슷한 값을 짝지어 검사한다. 보존할 동작과 오류 종류까지 비교하고 추가 회귀 검증은 고정된 파일 밖에 둔다. 다른 조각이 맡은 미완성 동작은 구분해 보고한다. 맡은 기준과 영향받는 기존 동작을 확인했으면 탐색을 마치고 report에 status=done을 낸다. 전체 후보의 판정은 하네스와 리뷰어에게 맡긴다.`
 
 type piece struct {
 	ID          string       `json:"piece"`
@@ -29,7 +37,6 @@ type piece struct {
 	Report      *pieceReport `json:"report,omitempty"`
 	prior       pieceReport
 	reply       chan string
-	reviewer    *reviewWorker
 }
 
 func (p *piece) addRound(round int) {
@@ -44,20 +51,23 @@ type acceptanceSubmission struct {
 }
 
 type pieceReport struct {
-	Submitted *acceptanceSubmission `json:"submitted,omitempty"`
-	Pinned    *gate.Acceptance      `json:"pinned,omitempty"`
-	Reviews   []pieceReview         `json:"reviews,omitempty"`
-	Status    string                `json:"status"`
-	Start     string                `json:"start_snapshot"`
-	End       string                `json:"end_snapshot"`
-	Changes   changeSummary         `json:"changes"`
-	Commands  []commandFact         `json:"commands"`
-	Tokens    int                   `json:"tokens"`
-	Summary   string                `json:"summary,omitempty"`
-	Detail    string                `json:"detail,omitempty"`
+	Submitted  *acceptanceSubmission `json:"submitted,omitempty"`
+	Pinned     *gate.Acceptance      `json:"pinned,omitempty"`
+	Reviews    []pieceReview         `json:"reviews,omitempty"`
+	Status     string                `json:"status"`
+	Start      string                `json:"start_snapshot"`
+	End        string                `json:"end_snapshot"`
+	Changes    changeSummary         `json:"changes"`
+	ReadRanges []sourceRange         `json:"read_ranges,omitempty"`
+	Commands   []commandFact         `json:"commands"`
+	Tokens     int                   `json:"tokens"`
+	Summary    string                `json:"summary,omitempty"`
+	Detail     string                `json:"detail,omitempty"`
 }
 type commandFact struct {
 	Command string `json:"command"`
+	Verify  bool   `json:"verify,omitempty"`
+	Dir     string `json:"dir,omitempty"`
 	Exit    *int   `json:"exit_code"`
 	Stopped string `json:"stopped,omitempty"`
 	Error   string `json:"error,omitempty"` // why the worker could not fully report the command
@@ -83,7 +93,25 @@ func (r *run) mustPinAloneLocked(acceptance bool) bool {
 
 const unpinnedPiece = "an acceptance piece must run alone to pin its tests"
 
-func (r *run) spawn(ctx context.Context, desc string, acceptance bool) toolResult {
+// Only the first implementation may take the pinned author's conversation.
+// The piece lock spans the choice and its durable assignment.
+func (r *run) authorSession() (int64, error) {
+	for _, p := range slices.Backward(r.pieces) {
+		if !p.Acceptance {
+			break
+		}
+		if p.Report != nil && p.Report.Pinned != nil {
+			c, err := r.checkpoint(p.ID, "implementer")
+			if err != nil || c.Reason != string(session.Reported) {
+				return 0, err
+			}
+			return c.ID, nil
+		}
+	}
+	return 0, nil
+}
+
+func (r *run) spawn(ctx context.Context, desc string, acceptance, fresh bool) toolResult {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	switch {
@@ -99,7 +127,14 @@ func (r *run) spawn(ctx context.Context, desc string, acceptance bool) toolResul
 		return output("", err)
 	}
 	p := &piece{ID: fmt.Sprintf("p%d", len(r.pieces)+1), Rounds: []int{r.round}, Description: desc, Acceptance: acceptance, Status: "running", Start: start}
-	if err := r.opts.Store.StartPiece(r.task.ID, p.ID, desc, acceptance, start); err != nil {
+	var author int64
+	if !acceptance && !fresh && r.acceptance != nil {
+		author, err = r.authorSession()
+		if err != nil {
+			return output("", err)
+		}
+	}
+	if err := r.opts.Store.StartPiece(r.task.ID, p.ID, desc, acceptance, start, author); err != nil {
 		return output("", err)
 	}
 	r.pieces = append(r.pieces, p)
@@ -116,10 +151,6 @@ func (r *run) implement(p *piece) {
 	report.Start = p.Start
 	report.Status, report.Summary, report.Detail = "", "", ""
 	result, err := r.revisePiece(p, &report)
-	// Only a done piece waits for the orchestrator's review; an acceptance piece was reviewed here.
-	if err != nil || result.Report == nil || result.Report.Status != "done" || p.Acceptance {
-		err = errors.Join(err, r.closeReviewer(p))
-	}
 	if errors.Is(err, provider.ErrAllBlocked) {
 		r.abort(err)
 	}
@@ -140,12 +171,21 @@ func (r *run) implement(p *piece) {
 }
 
 func (r *run) workPiece(p *piece, report *pieceReport, findings []session.Finding, notice session.Message) (res session.Result, err error) {
-	contract := implementerContract
+	assignment := implementationContract
 	if p.Acceptance {
-		contract += "\n\n" + acceptanceContract
+		assignment = acceptanceContract
 	}
+	contract := implementerContract + "\n" + assignment
 	ask := harnessTool("ask", "Ask the orchestrator and wait for an answer.", []string{"question"}, nil, func(ctx context.Context, a toolArgs) toolResult { return r.ask(ctx, p, a.values["question"]) })
 	brief := "# Piece " + p.ID + "\n" + p.Description + r.preparation + r.mcpWarnings
+	if notice.Text != "" {
+		notice.Text += r.sharedEvidence(p.ID)
+	} else {
+		brief += r.sharedEvidence(p.ID)
+	}
+	if a := r.acceptance; !p.Acceptance && a != nil {
+		brief += "\n\n# 고정한 인수 테스트\n명령\n" + a.Command + "\n고정 경로\n" + jsonText(slices.Sorted(maps.Keys(a.FileHashes)))
+	}
 	s := session.Session{Role: "implementer", WorkDir: r.work, Provider: r.opts.roles.Implementer, Contract: contract, TaskBrief: r.task.brief(), AgentsMD: r.agents, ClaudeMD: r.claude, Brief: brief,
 		Tools: session.Tools{Findings: findings, MCPProgress: r.mcpProgress, Acceptance: p.Acceptance, Harness: []session.HarnessTool{ask}}}
 	checkpoint, err := r.pieceSession(p.ID, report, notice, &s)

@@ -77,9 +77,11 @@ type Result struct {
 }
 
 type request struct {
-	ID, Target         uint64
-	Limit              int64
-	Op, Path, Old, New string
+	ID, Target              uint64
+	Limit                   int64
+	Op, Path, Pattern, Glob string
+	First, Last             int
+	Edits                   []Edit
 	Command
 	Folders          Env
 	Data             []byte

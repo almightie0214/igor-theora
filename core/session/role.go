@@ -10,6 +10,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
 type Tools struct {
@@ -18,7 +19,6 @@ type Tools struct {
 	MCP           map[string]config.MCPServer
 	MCPProgress   func(string) // May be called concurrently by starting servers.
 	Acceptance    bool
-	PieceReview   bool // Piece review and cause checks share a single reporting tool.
 	Review        bool
 	Findings      []Finding // Assigned to the implementer, or supplied as the reviewer's previous findings.
 	CauseFindings []Finding // Fixed findings the cause checker must verify.
@@ -39,7 +39,7 @@ type HarnessTool struct {
 	Run func(context.Context, json.RawMessage) (ToolResult, error)
 }
 
-var implementerTools = []tool{shell, shellOutput, shellStop, readFile, writeFile, editFile, recall}
+var assistantTools = []tool{shell, shellOutput, shellStop, readFile, writeFile, editFile, recall}
 
 func (tools Tools) forRole(role string) ([]tool, error) {
 	var builtins []tool
@@ -48,7 +48,7 @@ func (tools Tools) forRole(role string) ([]tool, error) {
 		if tools.Acceptance {
 			return nil, fmt.Errorf("인수 테스트는 구현자 세션에서만 사용 가능")
 		}
-		builtins = slices.Clone(implementerTools)
+		builtins = slices.Clone(assistantTools)
 		builtins[0].description += " 격리 모드의 셸은 작업 폴더(dir)가 속한 git 저장소 전체, 저장소 밖이면 그 폴더 바로 아래 새로 만드는 것과 그 안에만 쓸 수 있다. 다른 곳에 쓰려면 그곳을 dir로 준다."
 	case "implementer":
 		reporting := report
@@ -56,18 +56,20 @@ func (tools Tools) forRole(role string) ([]tool, error) {
 		if tools.Acceptance {
 			reporting.optional = append(reporting.optional, "command")
 		}
-		builtins = append(slices.Clip(implementerTools), reporting)
+		run := shell
+		run.optional = append(slices.Clip(run.optional), "verify")
+		run.description += " Set timeout_seconds for short diagnostic commands. Set verify=true for reproducible checks to share command, directory and exit with later pieces and the reviewer. Omit for secrets."
+		poll := shellOutput
+		poll.description = "Wait for new output or exit for up to 10 seconds."
+		write := writeFile
+		write.description += " Missing parent directories are created."
+		builtins = []tool{run, poll, shellStop, sourceRead, searchSource, write, sourceEdit, recall, reporting}
 	case "reviewer":
 		foreground := shell
+		foreground.description = "Run a foreground " + sandbox.ShellName + " command in the read-only review workspace. Set timeout_seconds for short diagnostic commands."
 		foreground.optional = []string{"dir", "env", "timeout_seconds"}
-		reporting := report
-		switch {
-		case tools.PieceReview:
-			reporting = tool{"report", "Report findings or cause checks as requested in the current review turn.", nil, []string{"findings", "checks"}}
-		case tools.Review:
-			reporting = tool{"report", "Report numbered findings. An empty array passes the review.", []string{"findings"}, nil}
-		}
-		builtins = []tool{foreground, readFile, recall, reporting}
+		reporting := tool{"report", "Report findings or cause checks as requested in the current review turn.", nil, []string{"findings", "checks"}}
+		builtins = []tool{foreground, sourceRead, searchSource, recall, reporting}
 	case "reader":
 		// All reader capabilities come from the harness.
 	case "orchestrator":
@@ -92,8 +94,8 @@ func (tools Tools) validateRole(role string) error {
 }
 
 func (tools Tools) validateNames(role string) error {
-	names := map[string]bool{report.name: true}
-	for _, t := range implementerTools {
+	names := map[string]bool{report.name: true, searchSource.name: role == "implementer" || role == "reviewer"}
+	for _, t := range assistantTools {
 		names[t.name] = true
 	}
 	for _, h := range tools.Harness {

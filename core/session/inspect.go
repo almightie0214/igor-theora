@@ -28,12 +28,14 @@ type itemSize struct{ id, bytes int }
 
 type inspection struct {
 	Transcript
-	briefBytes, compact int
-	tail                []itemSize
-	instructions        map[int]int
-	requested           map[string]int
-	background          map[uint64]int
-	polls               map[string]uint64
+	briefBytes, compact                         int
+	assignmentBytes, contractBytes, reportBytes int
+	acceptance                                  bool
+	tail                                        []itemSize
+	instructions                                map[int]int
+	requested                                   map[string]int
+	background                                  map[uint64]int
+	polls                                       map[string]uint64
 }
 
 type inspectionRow struct {
@@ -86,7 +88,24 @@ func ReadTranscript(ctx context.Context, path string, ended bool) (Transcript, e
 }
 
 func (s *inspection) consume(row inspectionRow) error {
+	if stage := row.Implementation; stage != nil {
+		spec, err := json.Marshal(stage.Report)
+		if err != nil {
+			return err
+		}
+		s.Head.ContractBytes += len(stage.Contract) - s.contractBytes
+		s.Head.ToolBytes += len(spec) - s.reportBytes
+		s.Head.InputBytes += len(stage.Brief) - s.assignmentBytes
+		s.acceptance = false
+	}
 	switch row.Source {
+	case "session":
+		var header sessionHeader
+		if err := json.Unmarshal(row.Item, &header); err != nil {
+			return err
+		}
+		s.acceptance = header.Acceptance
+		return nil
 	case "model_response":
 		if !row.Memo && row.Error == "" {
 			u := row.Exchange.Usage
@@ -103,16 +122,8 @@ func (s *inspection) consume(row inspectionRow) error {
 		return nil
 	case "window", "overflow_window":
 		return json.Unmarshal(row.Item, &s.ContextWindow)
-	case "instructions":
-		var text string
-		if err := json.Unmarshal(row.Item, &text); err != nil {
-			return err
-		}
-		s.Head.ContractBytes += len(text)
-		return nil
-	case "tool":
-		s.Head.ToolBytes += len(row.Item)
-		return nil
+	case "instructions", "tool":
+		return s.headerSize(row)
 	case "task_brief", "project_instructions", "head", "model", "tool_output", "harness", "human", "status", "memory":
 	default:
 		return nil
@@ -132,6 +143,7 @@ func (s *inspection) consumeItem(row inspectionRow) error {
 	case "project_instructions":
 		s.Head.ContractBytes += len(item.Text)
 	case "head":
+		s.assignmentBytes = len(item.Text)
 		s.Head.InputBytes += len(item.Text)
 	case "memory":
 		if row.Segment == nil {
@@ -153,6 +165,27 @@ func (s *inspection) consumeItem(row inspectionRow) error {
 				s.instructions[row.ID] = len(item.Text) + len(item.Output)
 			}
 		}
+	}
+	return nil
+}
+
+func (s *inspection) headerSize(row inspectionRow) error {
+	switch row.Source {
+	case "instructions":
+		var text string
+		if err := json.Unmarshal(row.Item, &text); err != nil {
+			return err
+		}
+		s.contractBytes = len(text)
+		s.Head.ContractBytes += len(text)
+		return nil
+	case "tool":
+		var tool struct{ Name string }
+		if json.Unmarshal(row.Item, &tool) == nil && tool.Name == "report" {
+			s.reportBytes = len(row.Item)
+		}
+		s.Head.ToolBytes += len(row.Item)
+		return nil
 	}
 	return nil
 }

@@ -59,11 +59,11 @@ export function SessionPicker({ sessions, selected, choose }: { sessions: Sessio
   if (!selected) return null
   const counts = new Map<string, number>()
   for (const s of sessions) {
-    const name = roleName(s.role, s.piece)
+    const name = s.prior_piece ? s.prior_piece + ' → ' + s.piece : roleName(s.role, s.piece)
     counts.set(name, (counts.get(name) ?? 0) + 1)
   }
   const label = (s: Session) => {
-    const name = roleName(s.role, s.piece)
+    const name = s.prior_piece ? s.prior_piece + ' → ' + s.piece : roleName(s.role, s.piece)
     return counts.get(name)! > 1 ? name + ' · 세션 ' + s.id : name
   }
   if (sessions.length === 1) return <div className="filters">{label(selected)}</div>

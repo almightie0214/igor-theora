@@ -29,7 +29,7 @@ func (r *run) startFailure(ctx context.Context, cause error) error {
 }
 
 func (r *run) startWorker(ctx context.Context, dir string, readOnly bool) (Worker, string, error) {
-	cache, err := os.MkdirTemp(filepath.Dir(r.work), "cache-")
+	cache, err := r.checkCache(ctx, readOnly)
 	if err != nil {
 		return nil, "", r.startFailure(ctx, err)
 	}

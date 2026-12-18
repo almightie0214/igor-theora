@@ -2,6 +2,7 @@ package taskloop_test
 
 import (
 	"encoding/json"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -41,7 +42,7 @@ func TestTaskPieceReviewHistory(t *testing.T) {
 		checkHistory(first, respond(call("report", "findings", []session.Finding{finding}))),
 		checkHistory("# 원인 확인", respond(call("report", "checks", []session.CauseCheck{check})), issue),
 		checkHistory(again, testdir.NoFindings(), issue, evidence),
-		testdir.Fixed(testdir.NoFindings()),
+		checkHistory("# Task and gate evidence", testdir.NoFindings(), issue, evidence),
 	)
 	f.finish()
 	taskCheckReviewRecord(t, f, "Write the opening chapter", finding, fix)
@@ -76,4 +77,58 @@ func taskCheckReviewRecord(t *testing.T, f *taskFixture, description string, fin
 		}
 	}
 	t.Fatalf("piece review has no recorded fix for %q", finding.Observation)
+}
+
+// Two pieces can finish repairs in either order. Each must get its own
+// verdict, and the final review must retain both checks in the same history.
+func TestTaskSharedReviewAfterParallelRepairs(t *testing.T) {
+	t.Parallel()
+	f := newTask(t)
+	f.coord = turns(
+		respond(call("spawn", "description", "write chapter one"), call("spawn", "description", "write chapter two"),
+			call("wait"), call("wait"), call("propose_done", "reason", "chapters written")),
+		respond(call("fix", "piece", "p1", "findings", []int{1}), call("fix", "piece", "p2", "findings", []int{2}),
+			call("wait"), call("wait"), call("propose_done", "reason", "headings added")),
+	)
+	f.impl = func(_ *http.Request, q codex.Request) (codex.Response, error) {
+		file, title, number := "one.txt", "One", 1
+		if testdir.ContainsText(q, "# Piece p2") {
+			file, title, number = "two.txt", "Two", 2
+		}
+		if testdir.ContainsText(q, "# 지적") {
+			return respond(write(file, "# "+title), gateFixed("added heading to "+file, "", number)), nil
+		}
+		return respond(write(file, title), done()), nil
+	}
+	findings := []session.Finding{
+		{Number: 1, Location: "one.txt", Observation: "first heading missing", Expected: "# One"},
+		{Number: 2, Location: "two.txt", Observation: "second heading missing", Expected: "# Two"},
+	}
+	check := func(_ *http.Request, q codex.Request) (codex.Response, error) {
+		if strings.Contains(q.Items[len(q.Items)-1].Text, "# Piece p2") {
+			return gateClosed(true, 2), nil
+		}
+		return gateClosed(true, 1), nil
+	}
+	f.review = testdir.Steps(testdir.Fixed(respond(call("report", "findings", findings))), check, check,
+		testdir.Check(testdir.NoFindings(), func(q codex.Request) {
+			var checked []int
+			for _, item := range q.Items {
+				if item.Name != "report" {
+					continue
+				}
+				var report session.Report
+				if json.Unmarshal([]byte(item.Arguments), &report) == nil && len(report.Checks) == 1 {
+					checked = append(checked, report.Checks[0].Number)
+				}
+			}
+			slices.Sort(checked)
+			if !slices.Equal(checked, []int{1, 2}) {
+				t.Errorf("cause checks retained at final review: %v", checked)
+			}
+		}))
+	f.finish()
+	if f.git("show", "main:one.txt") != "# One" || f.git("show", "main:two.txt") != "# Two" {
+		t.Fatal("parallel repairs did not land together")
+	}
 }

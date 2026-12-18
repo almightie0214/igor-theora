@@ -30,19 +30,25 @@ func (j *runningJob) waitSuccess() error {
 	return err
 }
 
-// Progress counts transferred bytes, never CPU time.
+// Commands must transfer bytes. Worker startup and permission cleanup can
+// also make progress through Windows security descriptor operations.
 type progress struct{ io, output, otherOps, otherBytes uint64 }
 
 type activity struct {
-	last  progress
-	since time.Time
-	limit time.Duration
+	command bool
+	last    progress
+	since   time.Time
+	limit   time.Duration
 }
 
 func (a *activity) stalled(job processGroup, output uint64) (bool, error) {
 	now, err := job.sample(output)
 	if err != nil {
 		return false, fmt.Errorf("job accounting: %w", err)
+	}
+	if a.command {
+		// A path lookup loop can increase OtherOperationCount indefinitely.
+		now.otherOps = 0
 	}
 	if now != a.last {
 		a.last = now
