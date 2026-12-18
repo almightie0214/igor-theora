@@ -85,7 +85,7 @@ func TestSRTSandboxConversationShell(t *testing.T) {
 	c.sandboxResult("Write")
 	c.sandboxNote("")
 
-	boxes := filepath.Join(c.home, "sandbox")
+	boxes := boxParent(t, c.home, c.profile)
 	if entries, err := os.ReadDir(boxes); err != nil || len(entries) != 1 {
 		t.Fatalf("expected an open sandbox: %v %v", entries, err)
 	}

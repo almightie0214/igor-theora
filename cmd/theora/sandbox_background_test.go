@@ -107,7 +107,7 @@ const timer = setInterval(() => {
 	}
 	testdir.Write(t, filepath.Join(c.repo, "expanded"), "yes")
 	c.call("PUT", "/api/sandbox/settings", map[string]int{"idle_seconds": 1}, 200)
-	waitBoxes(t, c.home, 1)
+	waitBoxes(t, c.home, c.profile, 1)
 	c.sandboxSend(question, testdir.CallReply("shell_output", "id", previewJob))
 	if got := c.sandboxResult(question); !strings.Contains(got, "Preview ready") || !strings.Contains(got, "New output") || !strings.Contains(got, "running") {
 		t.Fatalf("preview output: %s", got)
@@ -121,7 +121,7 @@ const timer = setInterval(() => {
 		c.call("POST", c.path+"/background/1/stop", nil, 200)
 	}
 	waitConsole(t, c.eventsCh, "old preview stopped", func() bool { return !previewGraphJob(c).EndedAt.IsZero() })
-	waitBoxes(t, c.home, 0)
+	waitBoxes(t, c.home, c.profile, 0)
 	if end == "exit" {
 		checkFinalOutput(t, c)
 	}

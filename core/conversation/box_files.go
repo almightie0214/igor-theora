@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sync"
 	"time"
@@ -43,12 +44,16 @@ func (x *executor) openBox(life context.Context, scope writeScope, policy sandbo
 	if err = fileio.EnsurePrivateDirectory(filepath.Join(l.Home, "archive")); err != nil {
 		return nil, err
 	}
-	record, err := l.boxPolicy(scope, &policy)
+	home, err := gitops.PhysicalPath(l.Home)
+	if err != nil {
+		return nil, err
+	}
+	record, err := l.boxPolicy(home, scope, &policy)
 	if err != nil {
 		return nil, err
 	}
 	name := filepath.Join(l.records(), filepath.Base(record.Dir)+".json")
-	parent, err := record.openParent(l.Home, len(policy.DenyWrite) > 0)
+	parent, err := record.openParent(home)
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +71,8 @@ func (x *executor) openBox(life context.Context, scope writeScope, policy sandbo
 	if err = record.protect(&policy, l); err != nil {
 		return nil, err
 	}
-	env := sandbox.Env{Home: l.Home, State: filepath.Join(record.Dir, "state"), Cache: filepath.Join(record.Dir, "cache"), Profile: l.Profile}
+	env := record.folders()
+	env.Home, env.Profile = l.Home, l.Profile
 	policy.AllowWrite = append(slices.Clip(record.Write), env.State, env.Cache)
 	policy.AllowCreate = record.Create
 	policy.Stall = x.stall
@@ -96,13 +102,8 @@ func (e *startError) Error() string {
 }
 func (e *startError) Unwrap() []error { return []error{e.start, e.cleanup} }
 
-func (l *live) boxPolicy(scope writeScope, policy *sandbox.Policy) (boxRecord, error) {
+func (l *live) boxPolicy(home string, scope writeScope, policy *sandbox.Policy) (boxRecord, error) {
 	var record boxRecord
-	home, err := gitops.PhysicalPath(l.Home)
-	if err != nil {
-		return record, err
-	}
-
 	for _, root := range scope.paths() {
 		actual, err := gitops.PhysicalPath(root)
 		if err != nil {
@@ -139,9 +140,9 @@ func (l *live) boxPolicy(scope writeScope, policy *sandbox.Policy) (boxRecord, e
 	return record, nil
 }
 
-func (r boxRecord) openParent(home string, external bool) (*os.Root, error) {
+func (r boxRecord) openParent(home string) (*os.Root, error) {
 	path := filepath.Dir(r.Dir)
-	if external {
+	if !sameDirectory(path, filepath.Join(home, "sandbox")) {
 		return sandbox.OpenStateParent(home, path, true)
 	}
 	return os.OpenRoot(path)
@@ -162,7 +163,7 @@ func (r boxRecord) prepare(name string, parent *os.Root) error {
 	if err = parent.Mkdir(folder, 0700); err != nil {
 		return errors.Join(err, os.Remove(name))
 	}
-	if err = makeFolders(parent, folder); err != nil {
+	if err = r.makeFolders(parent); err != nil {
 		if drop := parent.RemoveAll(folder); drop != nil {
 			return errors.Join(err, drop)
 		}
@@ -171,14 +172,22 @@ func (r boxRecord) prepare(name string, parent *os.Root) error {
 	return nil
 }
 
-func makeFolders(parent *os.Root, folder string) error {
-	worker, err := parent.OpenRoot(folder)
+func (r boxRecord) folders() sandbox.Env {
+	env := sandbox.Env{State: filepath.Join(r.Dir, "state"), Cache: filepath.Join(r.Dir, "cache")}
+	if runtime.GOOS == "windows" {
+		env.Temp = filepath.Join(r.Dir, "temp")
+	}
+	return env
+}
+
+func (r boxRecord) makeFolders(parent *os.Root) error {
+	worker, err := parent.OpenRoot(filepath.Base(r.Dir))
 	if err != nil {
 		return err
 	}
 	defer worker.Close()
-	for _, child := range []string{"state", "cache"} {
-		if err = worker.Mkdir(child, 0700); err != nil {
+	for _, child := range r.folders().Roots() {
+		if err = worker.Mkdir(filepath.Base(child), 0700); err != nil {
 			return err
 		}
 	}
@@ -257,7 +266,7 @@ func (e *Engine) cleanupBox(ctx context.Context, name string, r boxRecord, faile
 	if err := e.verifyCleanupParent(r.Dir); err != nil {
 		return e.cleanupResult(name, err)
 	}
-	roots := []string{filepath.Join(r.Dir, "state"), filepath.Join(r.Dir, "cache")}
+	roots := r.folders().Roots()
 	var marks []string
 	for _, root := range r.paths() {
 		if e.boxes[root] == 0 {
@@ -284,21 +293,22 @@ func (e *Engine) cleanupBox(ctx context.Context, name string, r boxRecord, faile
 }
 
 func (scope writeScope) stateParent(home string, external bool) (string, error) {
-	parent := filepath.Join(home, "sandbox")
-	var err error
-	if external {
-		parent, err = fileio.SandboxStateParent()
+	// A later conversation may grant a repository containing the home.
+	// Windows rejects overlaps even with another live session's private temp.
+	if external || runtime.GOOS == "windows" {
+		parent, err := fileio.SandboxStateParent()
 		if err != nil {
 			return "", err
 		}
-		if inside(home, parent) || slices.ContainsFunc(scope.paths(), func(root string) bool { return inside(root, parent) }) {
+		if !inside(home, parent) && !slices.ContainsFunc(scope.paths(), func(root string) bool { return inside(root, parent) }) {
+			return parent, nil
+		}
+		if external {
 			return "", fmt.Errorf("쓰기 범위가 Theora 홈과 워커 상태 폴더에 함께 겹쳐 격리할 수 없음: %s · %s", home, parent)
 		}
-	} else if err = os.MkdirAll(parent, 0700); err != nil {
-		return "", err
 	}
-
-	return parent, nil
+	parent := filepath.Join(home, "sandbox")
+	return parent, os.MkdirAll(parent, 0700)
 }
 
 // A stale record may be replayed after the temp tree changed. Never

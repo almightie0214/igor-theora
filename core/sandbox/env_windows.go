@@ -18,7 +18,6 @@ const ShellName = "cmd.exe"
 
 var statePaths = map[string]string{
 	"USERPROFILE": ".", "HOME": ".", "APPDATA": filepath.Join("AppData", "Roaming"), "LOCALAPPDATA": filepath.Join("AppData", "Local"),
-	"TEMP": "temp", "TMP": "temp",
 }
 
 func systemShell() (string, error) {

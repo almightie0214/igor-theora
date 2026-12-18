@@ -160,16 +160,18 @@ func removeOwner(root, other string, entries []os.DirEntry) error {
 	for _, e := range entries {
 		if o, ok := ownerOf(e.Name()); ok && o == other && strings.HasPrefix(e.Name(), other+"-") {
 			dirs = append(dirs, filepath.Join(root, e.Name()))
-			if err := releaseDrive(dirs[len(dirs)-1]); err != nil {
-				errs = append(errs, err)
-				continue
-			}
-			errs = append(errs, fileio.RemoveAll(dirs[len(dirs)-1]))
 		}
 	}
-	// A machine without srt holds no grants.
-	if err := sandbox.ForgetUnder(context.Background(), sandbox.DefaultStall, dirs...); !errors.Is(err, exec.ErrNotFound) {
-		errs = append(errs, err)
+	// Recover private temp contents before attempting host-side deletion.
+	if err := sandbox.ForgetUnder(context.Background(), sandbox.DefaultStall, dirs...); err != nil && !errors.Is(err, exec.ErrNotFound) {
+		return errors.Join(err, release())
+	}
+	for _, dir := range dirs {
+		if err := releaseDrive(dir); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		errs = append(errs, fileio.RemoveAll(dir))
 	}
 	// Windows removes a file only once nobody holds it open.
 	errs = append(errs, release(), os.Remove(lock))

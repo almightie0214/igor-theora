@@ -3,10 +3,12 @@ package taskloop_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -16,14 +18,27 @@ func TestSRTProcessTaskCleanup(t *testing.T) {
 	testdir.SRT(t)
 	f := newTask(t)
 	f.opts.StartWorker = nil
+	reviewWrite := "echo changed > document.txt"
+	if runtime.GOOS == "windows" {
+		py := testdir.PrivateTempCommand(t, f.opts.Profile, f.task.Repo)
+		testdir.WriteJSON(t, filepath.Join(f.task.Repo, gate.Filename), gate.Definition{Prepare: []string{}, Checks: []gate.Check{{Run: py}}})
+		f.git("add", "private_temp.py", gate.Filename)
+		f.git("commit", "-m", "Check private temp in the gate")
+		f.impl = turns(respond(call("shell", "command", py+" && echo ready > document.txt"), done()))
+		reviewWrite = py + " && " + reviewWrite
+	}
 	read := call("read", "path", "document.txt")
-	write := call("shell", "command", "echo changed > document.txt")
+	write := call("shell", "command", reviewWrite)
 	f.review = testdir.Steps(testdir.Fixed(respond(read, write)),
 		testdir.Check(testdir.NoFindings(), func(q codex.Request) {
 			if got := testdir.ToolOutput(q, read.CallID); !strings.Contains(got, "ready") {
 				t.Errorf("review read: %s", got)
 			}
-			if got := testdir.ToolOutput(q, write.CallID); !strings.Contains(got, "exit_code=") || strings.Contains(got, "exit_code=0") {
+			got := testdir.ToolOutput(q, write.CallID)
+			if runtime.GOOS == "windows" && !strings.Contains(got, "private temp ready") {
+				t.Errorf("review private temp: %s", got)
+			}
+			if !strings.Contains(got, "exit_code=") || strings.Contains(got, "exit_code=0") {
 				t.Errorf("review write was not refused: %s", got)
 			}
 		}))

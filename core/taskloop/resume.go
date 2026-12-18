@@ -1,10 +1,10 @@
 package taskloop
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/almightie0214/igor-theora/core/fileio"
 	"path/filepath"
 
 	"github.com/almightie0214/igor-theora/core/gate"
@@ -12,7 +12,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func (r *run) register() error {
+func (r *run) register(ctx context.Context) error {
 	g, db := r.task, r.opts.Store
 	workspace := filepath.Base(filepath.Dir(r.work))
 	if r.previous == nil {
@@ -21,7 +21,9 @@ func (r *run) register() error {
 	if !filepath.IsLocal(r.previous.Workspace) || filepath.Base(r.previous.Workspace) != r.previous.Workspace || r.previous.Workspace == "." {
 		return errors.New("invalid saved workspace")
 	}
-	r.oldCleanup = fileio.RemoveAll(filepath.Join(r.opts.Home, "theora-work", r.previous.Workspace))
+	old := filepath.Join(r.opts.Home, "theora-work", r.previous.Workspace)
+	stale := StaleWorkspaces{dirs: []string{old}}
+	r.oldCleanup = stale.Remove(ctx, r.opts.stall)
 	var err error
 	r.saved, err = db.History(g.ID)
 	if err != nil {

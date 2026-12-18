@@ -230,7 +230,7 @@ func prepareRun(ctx context.Context, id string, opts Options, previous *store.Ta
 		return nil, err
 	}
 	r.startBase = start
-	if err := r.register(); err != nil {
+	if err := r.register(ctx); err != nil {
 		return nil, errors.Join(err, r.oldCleanup)
 	}
 	// Both directory names are now durable. An interrupted creation can be

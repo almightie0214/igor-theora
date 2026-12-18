@@ -189,6 +189,9 @@ func startConsole(t *testing.T, home, profile, model string, env ...string) *tes
 func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<- string, env ...string) *testConsole {
 	t.Helper()
 	cmd := childCLI(t, home, profile, model, "console", "--port", "0")
+	if runtime.GOOS == "windows" {
+		cmd.Env = append(cmd.Env, "TMP="+profile, "TEMP="+profile)
+	}
 	cmd.Env = append(cmd.Env, env...)
 	return runConsole(t, home, model, cmd, diagnostics)
 }

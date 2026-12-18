@@ -62,7 +62,7 @@ func (w *StaleWorkspaces) Remove(ctx context.Context, stall time.Duration) error
 	for _, dir := range w.dirs {
 		failure := sandbox.ForgetUnder(ctx, stall, dir)
 		if failure == nil || errors.Is(failure, exec.ErrNotFound) {
-			failure = fileio.RemoveAll(dir)
+			failure = removeWorkspace(dir, failure)
 		}
 		if failure != nil {
 			remaining = append(remaining, dir)
@@ -71,6 +71,22 @@ func (w *StaleWorkspaces) Remove(ctx context.Context, stall time.Duration) error
 	}
 	w.dirs = remaining
 	return err
+}
+
+// Never walk private contents as the host if the helper could not release them.
+func removeWorkspace(dir string, grantErr error) error {
+	if grantErr != nil {
+		entries, err := os.ReadDir(dir)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		for _, entry := range entries {
+			if strings.HasPrefix(entry.Name(), "temp-") {
+				return fmt.Errorf("%s: %w", filepath.Join(dir, entry.Name()), grantErr)
+			}
+		}
+	}
+	return fileio.RemoveAll(dir)
 }
 
 func sweepTask(home string, task store.RunFolders) error {

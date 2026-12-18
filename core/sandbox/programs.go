@@ -14,7 +14,7 @@ import (
 
 const ShellAdvice = "셸은 기본으로 샌드박스에서 실행한다. 네트워크는 웹 규칙과 판정을 거치며 프록시를 거치지 않는 SSH·직접 TCP 연결은 막힌다. " + WindowsShellAdvice
 
-const WindowsShellAdvice = "Windows 샌드박스에서는 Schannel 기반 HTTPS를 사용할 수 없다. Python의 임시 폴더 생성이 멈추거나 거부되면 쓰기 가능한 작업 폴더에서도 os.mkdir(..., 0o700)이 실패하는지 짧게 확인한다. 권한 문제라면 같은 검사를 반복하거나 보호 규칙을 완화하지 말고 실패 원인과 검증하지 못한 범위를 보고한다."
+const WindowsShellAdvice = "Windows 샌드박스에서는 Schannel 기반 HTTPS를 사용할 수 없다. Python의 tempfile.TemporaryDirectory()는 워커 전용 TEMP를 사용한다. os.mkdir(..., 0o700)은 저장소 안에서 거부되므로 TEMP 아래에 만든다. 전용 폴더의 최상위 목록은 볼 수 없다."
 
 func (p *Policy) profilePrograms(profile string, secrets []string) (string, error) {
 	protected := slices.Concat(secrets, p.Private, []string{filepath.Join(profile, ".theora")})

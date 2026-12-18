@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -37,7 +38,8 @@ func resolvedRoots(paths []string) ([]string, error) {
 	}
 	return roots, nil
 }
-func (env Env) validate(p Policy) error {
+
+func (env Env) validate(p Policy, executable string) error {
 	writable, err := resolvedRoots(p.AllowWrite)
 	if err != nil {
 		return err
@@ -68,11 +70,50 @@ func (env Env) validate(p Policy) error {
 			return fmt.Errorf("state or cache outside AllowWrite: %s", dir)
 		}
 	}
+	if runtime.GOOS == "windows" {
+		return env.validateTemp(p, executable)
+	}
+	return nil
+}
+
+func (env Env) validateTemp(p Policy, executable string) error {
+	if !filepath.IsAbs(env.Temp) || strings.ContainsAny(env.Temp, "*?") {
+		return fmt.Errorf("expected a literal absolute private temp path: %q", env.Temp)
+	}
+	if normalizedRoot(filepath.Dir(env.Temp)) != normalizedRoot(filepath.Dir(env.Cache)) {
+		return fmt.Errorf("private temp %q must be a sibling of cache %q", env.Temp, env.Cache)
+	}
+	path, err := filepath.EvalSymlinks(env.Temp)
+	if err != nil {
+		return err
+	}
+	root := normalizedRoot(path)
+	if root != normalizedRoot(env.Temp) {
+		return fmt.Errorf("private temp path redirected: %s → %s", env.Temp, path)
+	}
+	for _, other := range slices.Concat(p.AllowWrite, p.AllowCreate, p.ReadOnly, p.DenyRead, p.DenyWrite, []string{executable}) {
+		actual, err := resolved(other)
+		if err != nil {
+			return err
+		}
+		if overlapsRoot(root, []string{normalizedRoot(other), normalizedRoot(actual)}) {
+			return fmt.Errorf("private temp %q overlaps policy path %q", env.Temp, other)
+		}
+	}
 	return nil
 }
 
 func (env Env) prepare() (map[string]string, error) {
 	vars := map[string]string{}
+	if runtime.GOOS == "windows" {
+		for _, key := range []string{"TEMP", "TMP"} {
+			if !strings.EqualFold(os.Getenv(key), env.Temp) {
+				return nil, fmt.Errorf("sandbox did not set %s to %q", key, env.Temp)
+			}
+			vars[key] = env.Temp
+		}
+		vars["TMPDIR"] = env.Temp
+	}
 	if err := preparePaths(env.State, vars, statePaths); err != nil {
 		return nil, err
 	}
@@ -136,8 +177,16 @@ func verifyEnv(vars map[string]string) error {
 	return nil
 }
 
-// Apply the same exclusion to conversation and Task policies. The two
-// private directories of the worker itself are the only allowed exceptions.
+// Roots lists worker directories for creation and cleanup, not the write policy.
+func (env Env) Roots() []string {
+	paths := []string{env.State, env.Cache}
+	if env.Temp != "" {
+		paths = append(paths, env.Temp)
+	}
+	return paths
+}
+
+// Only the worker's own directories may be granted under the reserved parent.
 func (p *Policy) protectState(env Env) (*os.Root, error) {
 	parent, err := fileio.SandboxStateParent()
 	if err != nil {
@@ -145,7 +194,11 @@ func (p *Policy) protectState(env Env) (*os.Root, error) {
 	}
 	reserved := normalizedRoot(parent)
 	cover, external := false, false
-	for _, root := range slices.Concat(p.AllowWrite, p.AllowCreate) {
+	paths := slices.Concat(p.AllowWrite, p.AllowCreate)
+	if env.Temp != "" {
+		paths = append(paths, env.Temp)
+	}
+	for _, root := range paths {
 		path, err := resolved(root)
 		if err != nil {
 			return nil, err
@@ -159,7 +212,7 @@ func (p *Policy) protectState(env Env) (*os.Root, error) {
 				return nil, fmt.Errorf("워커 상태 부모 %s · 기록 %s: 경로가 바뀜 %s → %s", parent, filepath.Join(env.Home, "data", "sandbox-parent.id"), root, path)
 			}
 			external = true
-			if root != env.State && root != env.Cache {
+			if !slices.Contains(env.Roots(), root) {
 				return nil, fmt.Errorf("워커 전용 상태 폴더에 쓰기 권한을 줄 수 없음: %s", root)
 			}
 		}

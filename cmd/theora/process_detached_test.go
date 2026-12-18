@@ -85,7 +85,7 @@ func TestSRTProcessDetachedTask(t *testing.T) {
 	}
 	cancel()
 	checkGitPlaceholder(t, repo, true)
-	boxes := openBoxes(t, home)
+	boxes := openBoxes(t, home, profile)
 	c.kill() // This Task must finish after its console dies.
 	finishModel()
 	waitEvent(t, exited, progress, runIO, "detached Task to exit")
@@ -151,9 +151,9 @@ func checkArchivedTaskLink(t *testing.T, c *testConsole, path, task string) {
 	}
 }
 
-func openBoxes(t *testing.T, home string) []string {
+func openBoxes(t *testing.T, home, profile string) []string {
 	t.Helper()
-	boxes, err := filepath.Glob(filepath.Join(home, "sandbox", "*"))
+	boxes, err := filepath.Glob(filepath.Join(boxParent(t, home, profile), "theora-sandbox-*"))
 	if err != nil || len(boxes) == 0 {
 		t.Fatalf("no open conversation sandbox: %v", err)
 	}

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { readFile } from 'node:fs/promises';
+import { readFile, rmdir } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 
@@ -88,7 +88,9 @@ try {
     lines.close();
     process.stdin.destroy();
     await answers;
-    try { await SandboxManager.reset(); }
-    catch (error) { reportFailure({closeFailure: error.message, code: error.code}); }
+    try {
+      await SandboxManager.reset();
+      if (windows) await rmdir(config.filesystem.allowPrivateTemp[0]);
+    } catch (error) { reportFailure({closeFailure: error.message, code: error.code}); }
   }
 }
