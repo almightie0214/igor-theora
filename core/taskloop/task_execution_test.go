@@ -89,6 +89,27 @@ func TestTaskCoordinatorHandoff(t *testing.T) {
 	}
 }
 
+// A failed proposal starts a new round even within the replacement session.
+func TestTaskCoordinatorNoProgressStops(t *testing.T) {
+	t.Parallel()
+	f := newTask(t)
+	idle := testdir.Text("I cannot proceed.")
+	f.coord = turns(idle, idle, idle, gatePropose(false, call("propose_done", "reason", "document ready")),
+		idle, idle, idle, idle, idle, idle)
+	f.review = turns(respond(call("report", "findings", []session.Finding{{
+		Number: 1, Location: "document.txt", Observation: "draft only", Expected: "publish the full document",
+	}})))
+	received := gateRecord(&f.coord)
+	f.finish()
+	got := f.result()
+	log := f.log.String()
+	if got.Reason != "no_progress" || got.Round != 2 || !strings.Contains(got.Detail, "조율자") ||
+		!strings.Contains(got.Detail, "propose_done") || !strings.Contains(log, got.Detail) ||
+		strings.Count(log, "harness: 조율자 세션 교체") != 2 || len(received()) != 10 {
+		t.Fatalf("expected one replacement per round, then a stop: %+v\n%s", got, log)
+	}
+}
+
 // Behavior 30: persistent model failures identify the affected piece and the reason it failed.
 func TestTaskPieceModelFailure(t *testing.T) {
 	t.Parallel()
@@ -259,7 +280,7 @@ func TestTaskRepeatedFailureStops(t *testing.T) {
 	f.impl = turns(respond(write("bibliography.txt", "draft"), done()))
 	received := gateRecord(&f.coord)
 	f.finish()
-	if got := f.result(); got.Reason != "no_progress" {
+	if got := f.result(); got.Reason != "no_progress" || !strings.Contains(got.Detail, "분할") {
 		t.Fatalf("termination: %s %s", got.Reason, got.Detail)
 	}
 	if !slices.ContainsFunc(received(), func(q codex.Request) bool { return testdir.ContainsText(q, `"same_failure"`) }) {

@@ -20,18 +20,19 @@ var orchestratorContract string
 
 type roundVerdict struct {
 	intervention
-	base, tree  string
-	FailureKeys []string           `json:"failure_keys,omitempty"`
-	Findings    []session.Finding  `json:"findings,omitempty"`
-	Round       int                `json:"round"`
-	Snapshot    string             `json:"snapshot"`
-	Proposal    string             `json:"proposal"`
-	Pass        bool               `json:"pass"`
-	Reason      string             `json:"reason"`
-	Failed      []gate.CheckResult `json:"failed_checks,omitempty"`
-	Review      gate.ReviewResult  `json:"review"`
-	Flags       []gate.Flag        `json:"flags"`
-	Changes     changeSummary      `json:"changes"`
+	base, tree    string
+	FailureKeys   []string           `json:"failure_keys,omitempty"`
+	Findings      []session.Finding  `json:"findings,omitempty"`
+	Round         int                `json:"round"`
+	Snapshot      string             `json:"snapshot"`
+	Proposal      string             `json:"proposal"`
+	CheckConflict string             `json:"check_conflict,omitempty"`
+	Pass          bool               `json:"pass"`
+	Reason        string             `json:"reason"`
+	Failed        []gate.CheckResult `json:"failed_checks,omitempty"`
+	Review        gate.ReviewResult  `json:"review"`
+	Flags         []gate.Flag        `json:"flags"`
+	Changes       changeSummary      `json:"changes"`
 }
 
 // passTimes is the stored row for the next pass to compare against.
@@ -97,19 +98,23 @@ func (r *run) notifyDecision(d gate.Decision) {
 	fmt.Fprintf(r.opts.Progress, "%s: %s (%s)\n", d.Actor, d.Choice, d.Reason)
 }
 
-func (r *run) coordinate() (string, error) {
-	var brief string
+func (r *run) originBrief() (string, error) {
 	origin, err := r.opts.Store.Origin(r.task.ID)
-	if err != nil {
+	if err != nil || origin == nil {
 		return "", err
 	}
-	if origin != nil {
-		var b strings.Builder
-		b.WriteString("\n\n# 사람 원문(참고, 완료 기준은 명세가 정본)")
-		for _, word := range origin.Words {
-			fmt.Fprintf(&b, "\n\n[%d · %s]\n%s", word.Seq, word.RecordedAt, word.Body)
-		}
-		brief += b.String()
+	var b strings.Builder
+	b.WriteString("\n\n# 사람 원문(참고, 완료 기준은 명세가 정본)")
+	for _, word := range origin.Words {
+		fmt.Fprintf(&b, "\n\n[%d · %s]\n%s", word.Seq, word.RecordedAt, word.Body)
+	}
+	return b.String(), nil
+}
+
+func (r *run) coordinate() (string, error) {
+	brief, err := r.originBrief()
+	if err != nil {
+		return "", err
 	}
 	s := session.Session{Role: "orchestrator", Provider: r.opts.roles.Orchestrator, Contract: orchestratorContract + "\n" + changeRestrictions, TaskBrief: r.task.brief(), Tools: session.Tools{Harness: r.tools()}}
 	checkpoint := r.coordinator
@@ -122,6 +127,7 @@ func (r *run) coordinate() (string, error) {
 	}
 	close(inbox)
 	s.Inbox = inbox
+	var replacedRound int
 	for {
 		r.mu.Lock()
 		s.Brief = brief + "\n\n# Handoff\n" + r.handoffTextLocked()
@@ -139,7 +145,18 @@ func (r *run) coordinate() (string, error) {
 			return "no_progress", nil
 		case "round_handoff":
 			continue
-		case session.NoProgress, session.ContextFull:
+		case session.NoProgress:
+			// A proposal can advance the round without ending the session.
+			if replacedRound == r.round {
+				r.noProgressDetail = fmt.Sprintf("%d회차에서 조율자 세션을 한 번 교체한 뒤에도 propose_done 판정 없이 무진전이 반복되어 Task를 멈춤", r.round)
+				if err := r.decide("decision", "harness", string(res.Reason), "조율자 무진전으로 종료", r.noProgressDetail); err != nil {
+					return "", err
+				}
+				return "no_progress", nil
+			}
+			replacedRound = r.round
+			fallthrough
+		case session.ContextFull:
 			if err := r.decide("decision", "harness", string(res.Reason), "조율자 세션 교체", "진행 중인 조각을 유지하고 Task와 핸드오프로 다시 시작함"); err != nil {
 				return "", err
 			}
@@ -148,7 +165,12 @@ func (r *run) coordinate() (string, error) {
 		}
 	}
 }
-func (r *run) propose(ctx context.Context, reason, retry string) toolResult {
+
+type proposal struct {
+	reason, retry, conflict string
+}
+
+func (r *run) propose(ctx context.Context, p proposal) toolResult {
 	r.mu.Lock()
 	active := r.activeLocked()
 	acceptance := r.acceptance
@@ -159,18 +181,18 @@ func (r *run) propose(ctx context.Context, reason, retry string) toolResult {
 	if r.task.needsAcceptance() && acceptance == nil {
 		return reject("acceptance tests have not been pinned")
 	}
-	return r.proposalLoop(ctx, reason, retry, false)
+	return r.proposalLoop(ctx, p, false)
 }
 
-func (r *run) judge(ctx context.Context, reason, retry string) toolResult {
-	result := r.evaluate(ctx, reason, retry)
+func (r *run) judge(ctx context.Context, p proposal) toolResult {
+	result := r.evaluate(ctx, p)
 	if result.err == nil && (result.end == "" || result.end == "round_handoff") {
 		result.err = r.nextRound()
 	}
 	return result
 }
 
-func (r *run) evaluate(ctx context.Context, reason, retry string) toolResult {
+func (r *run) evaluate(ctx context.Context, p proposal) toolResult {
 	candidate, err := r.store.Snapshot(ctx)
 	if err != nil {
 		return output("", err)
@@ -179,20 +201,20 @@ func (r *run) evaluate(ctx context.Context, reason, retry string) toolResult {
 	if err != nil {
 		return output("", err)
 	}
-	h := roundVerdict{Round: r.round, Snapshot: candidate, base: r.base, tree: trees[0], Proposal: reason}
+	h := roundVerdict{Round: r.round, Snapshot: candidate, base: r.base, tree: trees[0], Proposal: p.reason, CheckConflict: p.conflict}
 	r.mu.Lock()
 	previous := h.previousFailure(r.verdicts)
 	r.mu.Unlock()
 	if previous != nil {
-		if retry == "" {
+		if p.retry == "" {
 			v := h.reuseFailure(previous)
 			return r.recordVerdict(h, v)
 		}
-		if err := r.decide("decision", "orchestrator", fmt.Sprintf("%d회차와 같은 작업본", previous.Round), "검사 재실행", retry); err != nil {
+		if err := r.decide("decision", "orchestrator", fmt.Sprintf("%d회차와 같은 작업본", previous.Round), "검사 재실행", p.retry); err != nil {
 			return output("", err)
 		}
 	}
-	v, err := r.runGate(ctx, candidate)
+	v, err := r.runGate(ctx, candidate, p.conflict)
 	if err != nil {
 		return output("", err)
 	}
@@ -225,16 +247,23 @@ func previousReview(history []roundVerdict) roundVerdict {
 	return roundVerdict{}
 }
 
-func (r *run) runGate(ctx context.Context, candidate string) (gate.Verdict, error) {
+func (r *run) runGate(ctx context.Context, candidate, conflict string) (gate.Verdict, error) {
 	r.mu.Lock()
 	decisions := slices.Clone(r.decisions)
 	previous := previousReview(r.verdicts)
 	evidence := r.gateEvidenceLocked(previous.Round)
 	r.mu.Unlock()
 	in := gate.Input{
-		TaskBrief: r.task.brief(),
-		Base:      r.base, Candidate: candidate, Definition: r.definition,
+		TaskBrief: r.task.brief(), CheckConflict: conflict,
+		Base: r.base, Candidate: candidate, Definition: r.definition,
 		Decisions: decisions, Acceptance: r.acceptance, PreviousFindings: previous.Review.Findings, PieceReports: jsonText(evidence),
+	}
+	if conflict != "" {
+		origin, err := r.originBrief()
+		if err != nil {
+			return gate.Verdict{}, err
+		}
+		in.TaskBrief += origin
 	}
 	data, err := r.opts.Store.LatestCheckTimes(filepath.Base(r.project))
 	if err != nil {
@@ -312,12 +341,28 @@ func (r *run) recordVerdict(h roundVerdict, v gate.Verdict) toolResult {
 
 func (h *roundVerdict) addFindings(v gate.Verdict) {
 	h.Findings = slices.Clone(v.Review.Findings)
+	// Review numbers need not be contiguous. Keep them stable for reraises.
+	reserved := make(map[int]bool, len(h.Findings))
+	for _, f := range h.Findings {
+		reserved[f.Number] = true
+	}
+	number := 0
+	nextNumber := func() int {
+		number++
+		for reserved[number] {
+			number++
+		}
+		return number
+	}
 	seen := map[string]bool{}
 	for _, c := range v.Checks {
 		if len(c.Keys) == 0 {
 			continue
 		}
 		h.Failed = append(h.Failed, c)
+		if v.Pass {
+			continue
+		}
 		for _, key := range c.Keys {
 			if seen[key] {
 				continue
@@ -325,7 +370,7 @@ func (h *roundVerdict) addFindings(v gate.Verdict) {
 			seen[key] = true
 			h.FailureKeys = append(h.FailureKeys, key)
 			h.Findings = append(h.Findings, session.Finding{
-				Number: len(h.Findings) + 1, FailureKey: key, Location: c.Command,
+				Number: nextNumber(), FailureKey: key, Location: c.Command,
 				Observation: fmt.Sprintf("%s (%s, exit %d)\n%s", key, c.Stage, c.Exit, c.Tail),
 				Expected:    checkExpectation(c),
 			})
@@ -335,7 +380,7 @@ func (h *roundVerdict) addFindings(v gate.Verdict) {
 		if flag.Kind == "acceptance" {
 			h.FailureKeys = append(h.FailureKeys, "acceptance:"+flag.Path)
 			h.Findings = append(h.Findings, session.Finding{
-				Number: len(h.Findings) + 1, FailureKey: "acceptance:" + flag.Path, Location: flag.Path,
+				Number: nextNumber(), FailureKey: "acceptance:" + flag.Path, Location: flag.Path,
 				Observation: flag.Detail, Expected: "담당 구현 조각에서 파일을 고정된 상태로 복원한다.",
 			})
 		}

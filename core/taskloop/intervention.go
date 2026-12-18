@@ -16,13 +16,14 @@ type intervention struct {
 	Stage              string   `json:"intervention_stage,omitempty"`
 }
 
-const noProgressDetail = "분할 뒤에도 무진전이 이어져 Task를 멈춤"
-
 // The base is deliberately process-local. Resume, base changes, preparation
 // errors and interrupted commands always get fresh checks.
 func (h roundVerdict) previousFailure(history []roundVerdict) *roundVerdict {
 	for i, w := range slices.Backward(history) {
 		if w.base != h.base || w.tree != h.tree || w.Pass || w.PreviousCheckRound != 0 || w.Review.Reason != "" {
+			continue
+		}
+		if h.CheckConflict != "" && w.Review.Findings == nil && gate.OnlyCheckFailures(w.Failed, w.Flags) {
 			continue
 		}
 		if !slices.ContainsFunc(w.Failed, func(c gate.CheckResult) bool {
@@ -47,10 +48,12 @@ const changeRestrictions = "Task 원문·제약·제외 범위에 명시된 파�
 
 const checkConflict = "기존 필수 검사와 변경 금지 조건을 함께 지킬 수 있는지 확인한다. 양립할 수 없으면 검사를 빼거나 금지된 변경과 복원을 반복하지 말고 충돌하는 조건, 검사 위치와 재현 근거를 기록해 보고한다."
 
+const conflictReview = "구현·보존 동작·준비와 고정 인수 테스트를 모두 확인하고 checks 실패가 전부 명시적 변경 금지와 새 요구의 직접 충돌일 때만 조율자가 propose_done의 check_conflict로 최종 리뷰를 요청한다. 변경 금지가 명시되지 않은 일반 검사 실패에는 사용하지 않는다."
+
 func checkExpectation(c gate.CheckResult) string {
 	switch c.Stage {
 	case "checks":
-		return changeRestrictions + " " + checkConflict + " 보존할 동작이 깨졌다면 구현을 고친다. 변경이 허용된 고정 밖의 기대값 중 명시적으로 바뀐 요구와 충돌하는 부분만 갱신한다."
+		return changeRestrictions + " " + checkConflict + " 보존할 동작이 깨졌다면 구현을 고친다. 변경이 허용된 고정 밖의 기대값 중 명시적으로 바뀐 요구와 충돌하는 부분만 갱신한다. " + conflictReview
 	case "acceptance":
 		return changeRestrictions + " " + checkConflict + " 고정 파일과 명령을 유지하고 구현을 확인한다. 정상 결과까지 거부한다면 그 근거를 보고한다."
 	default:
@@ -150,7 +153,8 @@ func (r *run) interveneLocked(h, match roundVerdict) (toolResult, *gate.Decision
 		reason = "새 세션에서도 무진전이 이어져 다른 분할을 지시함"
 	case "stop":
 		end = "round_no_progress"
-		reason = noProgressDetail
+		reason = "분할 뒤에도 무진전이 이어져 Task를 멈춤"
+		r.noProgressDetail = reason
 	}
 	if h.PreviousCheckRound != 0 && end == "" {
 		summary.Instruction = strings.TrimSpace(summary.Instruction + " 이전 판정의 지적을 확인하고 변경 금지 조건을 지켜라. 변경 없이 재실행할 새 근거가 있으면 retry_reason에 적어라.")
@@ -163,11 +167,27 @@ func (r *run) interveneLocked(h, match roundVerdict) (toolResult, *gate.Decision
 		end = "passed"
 	}
 	result := toolResult{text: jsonText(summary), end: end}
+	if h.Pass && len(h.Failed) > 0 {
+		return result, r.conflictPassDecision(h, reason)
+	}
 	if choice == "" {
 		return result, nil
 	}
 	situation := fmt.Sprintf("signals=[%s], repeat_count=%d", strings.Join(h.Signals, ", "), h.Count)
 	return result, new(r.newDecision("intervention", "harness", situation, choice, reason))
+}
+
+func (r *run) conflictPassDecision(h roundVerdict, reset string) *gate.Decision {
+	var failed []string
+	for _, c := range h.Failed {
+		failed = append(failed, fmt.Sprintf("%s (exit %d, %s)", c.Command, c.Exit, strings.Join(c.Keys, ", ")))
+	}
+	const approval = "최종 리뷰에서 변경 금지 충돌 확인 후 통과"
+	reason := h.CheckConflict + " · 실패한 checks: " + strings.Join(failed, " · ")
+	if reset != "" {
+		return new(r.newDecision("intervention", "harness", approval, "reset", reset+" · "+reason))
+	}
+	return new(r.newDecision("decision", "harness", "기존 검사와 Task 요구의 충돌", approval, reason))
 }
 
 // Route the session replacement to the piece only when this verdict reaches

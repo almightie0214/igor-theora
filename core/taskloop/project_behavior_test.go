@@ -238,7 +238,9 @@ func TestMissingBaseBranch(t *testing.T) {
 // A failed update of the local branch must undo the checkout and index.
 func TestLandingRejectedLocalUpdate(t *testing.T) {
 	t.Parallel()
-	f := newTask(t)
+	f := conflictTask(t, write("document.txt", "ready"))
+	f.coord = turns(gatePropose(true, call("propose_done", "reason", "published", "check_conflict", conflictClaim)))
+	review := gateRecord(&f.review)
 	hooks := testdir.New(t)
 	if err := testdir.WriteProgram(filepath.Join(hooks, "reference-transaction"), []byte("#!/bin/sh\nif test \"$1\" = prepared && grep -q ' refs/heads/main$'; then exit 1; fi\nexit 0\n")); err != nil {
 		t.Fatal(err)
@@ -250,5 +252,16 @@ func TestLandingRejectedLocalUpdate(t *testing.T) {
 	}
 	if head, status := f.git("rev-parse", "HEAD"), f.git("status", "--porcelain"); head != before || status != "" {
 		t.Fatalf("checkout after failed update: %s, %s", head, status)
+	}
+	// A new base while landing is pending requires a fresh conflict review.
+	f.git("config", "--unset", "core.hooksPath")
+	testdir.Write(t, filepath.Join(f.task.Repo, "peer.txt"), "peer")
+	f.git("add", "peer.txt")
+	f.git("commit", "-m", "Advance the base before resuming")
+	f.finish()
+	requests := review()
+	if len(requests) != 3 || gateEvidenceFor(t, requests[2:]).CheckConflict != conflictClaim ||
+		f.result().Round != 2 || f.git("show", "main:document.txt") != "ready" || f.git("show", "main:peer.txt") != "peer" {
+		t.Fatalf("expected a new review and landing on the advanced base:\n%s", f.log.String())
 	}
 }

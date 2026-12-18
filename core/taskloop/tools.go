@@ -103,8 +103,8 @@ func (r *run) tools() []session.HarnessTool {
 			return output("ok", r.decide("decision", "orchestrator", a.values["situation"], a.values["choice"], a.values["reason"]))
 		}),
 		harnessTool("rollback", "Restore a workspace snapshot.", []string{"snapshot"}, nil, func(ctx context.Context, a toolArgs) toolResult { return r.rollback(ctx, a.values["snapshot"]) }),
-		harnessTool("propose_done", "Submit a candidate. To rerun checks and review on any previously rejected candidate, give new evidence in retry_reason.", []string{"reason"}, []string{"retry_reason"}, func(ctx context.Context, a toolArgs) toolResult {
-			return r.propose(ctx, a.values["reason"], a.values["retry_reason"])
+		harnessTool("propose_done", "Submit a candidate. Use check_conflict only to identify the explicit Task prohibition directly conflicting with each otherwise unavoidable checks failure. For a repeat review give new evidence in retry_reason.", []string{"reason"}, []string{"retry_reason", "check_conflict"}, func(ctx context.Context, a toolArgs) toolResult {
+			return r.propose(ctx, proposal{reason: a.values["reason"], retry: a.values["retry_reason"], conflict: a.values["check_conflict"]})
 		}),
 		harnessTool("handoff", "Update interpretation and return the current handoff.", []string{"interpretation"}, nil, func(_ context.Context, a toolArgs) toolResult {
 			r.mu.Lock()

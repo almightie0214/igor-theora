@@ -84,6 +84,7 @@ type run struct {
 	heads                          baseHeads
 	landing                        store.Landing
 	landingErr                     error
+	noProgressDetail               string
 	agents, claude                 string
 	ctx                            context.Context
 	cancel                         context.CancelFunc
@@ -280,7 +281,7 @@ func (r *run) execute(ctx context.Context) (result Result, err error) {
 	}
 	result.Reason, err = r.driveWorkspace(workspace)
 	if result.Reason == "no_progress" {
-		result.Detail = noProgressDetail
+		result.Detail = r.noProgressDetail
 	}
 	result.Landing = r.landing
 	return result, errors.Join(err, r.landingErr)

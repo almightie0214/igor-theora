@@ -151,6 +151,100 @@ func TestTaskUpdatesOldExpectationWithoutRepinning(t *testing.T) {
 	}
 }
 
+const (
+	conflictSetup      = "git show HEAD:base.txt"
+	conflictCheck      = "node project.cjs"
+	conflictAcceptance = "node acceptance.cjs"
+	conflictClaim      = "Task forbids changing project.cjs, which expects draft instead of the required ready"
+)
+
+func conflictTask(t *testing.T, changes ...codex.Item) *taskFixture {
+	t.Helper()
+	f := newTask(t)
+	f.task.Criteria[0] = gate.Criterion{Text: "Publish ready instead of draft and preserve base.txt", Verify: "auto"}
+	f.task.Constraints = []string{"Do not change the expectation in project.cjs"}
+	const pinned = "require('assert').strictEqual(require('fs').readFileSync('document.txt','utf8'),'ready')"
+	gateBase(f, gate.Definition{Prepare: []string{conflictSetup}, Checks: []gate.Check{
+		{Run: conflictCheck}, {Run: "git grep -q base HEAD -- base.txt"},
+	}}, map[string]string{"document.txt": "draft", "project.cjs": strings.Replace(pinned, "'ready'", "'draft'", 1)})
+	f.impl = turns(
+		respond(write("acceptance.cjs", pinned), call("report", "status", "done", "summary", "require ready", "command", conflictAcceptance)),
+		respond(append(changes, done())...),
+	)
+	return f
+}
+
+func TestGateReviewsCheckConflictAndLands(t *testing.T) {
+	t.Parallel()
+	f := conflictTask(t, write("document.txt", "ready"))
+	first := call("propose_done", "reason", "published")
+	f.coord = turns(gatePropose(true, first), respond(call("propose_done", "reason", "published", "check_conflict", conflictClaim)))
+	read := call("read", "path", "project.cjs")
+	f.review = turns(testdir.NoFindings(), respond(read), testdir.NoFindings())
+	coord, review := gateRecord(&f.coord), gateRecord(&f.review)
+	f.finish()
+	v := gateRejected(t, coord(), first.CallID)
+	if v.Review.Findings != nil || len(v.Failed) != 1 || v.Failed[0].Command != conflictCheck {
+		t.Fatalf("first submission should stop before final review: %+v", v)
+	}
+	checkConflictEvidence(t, review(), read, f.task.Constraints[0])
+	log := f.log.String()
+	if got := f.result(); got.Reason != "passed" || got.Round != 2 || f.git("show", "main:document.txt") != "ready" ||
+		!strings.Contains(f.file("project.cjs"), "'draft'") || !strings.Contains(log, "harness: 최종 리뷰에서 변경 금지 충돌 확인 후 통과 ("+conflictClaim+" · 실패한 checks: "+conflictCheck) {
+		t.Fatalf("expected reviewed landing with the original test: %+v\n%s", got, log)
+	}
+}
+
+func checkConflictEvidence(t *testing.T, requests []codex.Request, read codex.Item, restriction string) {
+	t.Helper()
+	e := gateEvidenceFor(t, requests)
+	if len(requests) != 3 || e.CheckConflict != conflictClaim || !testdir.ContainsText(requests[1], restriction) ||
+		!strings.Contains(testdir.ToolOutput(requests[2], read.CallID), "'draft'") ||
+		gateCheck(t, e.Checks, conflictSetup).Exit != 0 || gateCheck(t, e.Checks, conflictAcceptance).Exit != 0 ||
+		gateCheck(t, e.Checks, conflictCheck).Exit == 0 {
+		t.Fatalf("missing independent comparison: %+v", e)
+	}
+}
+
+func TestGateRejectsCheckConflict(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, expected string
+		changes        []codex.Item
+	}{
+		{"regression", "최종 리뷰 지적", []codex.Item{write("document.txt", "ready"), write("base.txt", "lost")}},
+		{"failed acceptance", "cmd:" + conflictAcceptance, []codex.Item{write("document.txt", "incomplete")}},
+		{"changed pin", "acceptance:acceptance.cjs", []codex.Item{write("document.txt", "ready"), write("acceptance.cjs", "// bypass")}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := conflictTask(t, tc.changes...)
+			first := call("propose_done", "reason", "published", "check_conflict", conflictClaim)
+			again := call("propose_done", "reason", "unchanged", "check_conflict", conflictClaim)
+			idle := testdir.Text("blocked")
+			f.coord = turns(gatePropose(true, first), respond(again), idle, idle, idle, idle, idle, idle)
+			finding := session.Finding{Number: 2, Location: "base.txt", Observation: "original text lost", Expected: "preserve base"}
+			f.review = turns(testdir.NoFindings(), respond(call("report", "findings", []session.Finding{finding})))
+			coord, review := gateRecord(&f.coord), gateRecord(&f.review)
+			f.finish()
+			v := gateRejected(t, coord(), first.CallID)
+			replay := gateRejected(t, coord(), again.CallID)
+			if replay.PreviousCheckRound != 1 || !reflect.DeepEqual(replay.Review, v.Review) ||
+				!slices.Contains(v.FailureKeys, "cmd:"+conflictCheck) || f.git("show", "main:document.txt") != "draft" {
+				t.Fatalf("expected unchanged rejection without landing: %+v then %+v", v, replay)
+			}
+			if tc.name == "regression" {
+				if len(review()) != 2 || !strings.Contains(v.Reason, tc.expected) || !slices.Equal(v.Review.Findings, []session.Finding{finding}) ||
+					len(v.Failed) != 2 || gateEvidenceFor(t, review()).CheckConflict != conflictClaim {
+					t.Fatalf("missing review rejection for mixed failures: %+v", v)
+				}
+			} else if len(review()) != 1 || v.Review.Findings != nil || !slices.Contains(v.FailureKeys, tc.expected) {
+				t.Fatalf("acceptance failure must prevent final review: %+v", v)
+			}
+		})
+	}
+}
+
 func checkExpectationGuidance(t *testing.T, restriction, expected string, coord, author, review []codex.Request) {
 	t.Helper()
 	const priority = "변경 금지는 일반 테스트 갱신 지침과 조율자 결정보다 항상 우선"

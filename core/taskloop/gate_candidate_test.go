@@ -28,7 +28,7 @@ func TestGateCandidateChecks(t *testing.T) {
 	}}, map[string]string{
 		"prepare.txt": "enabled", "docs/guide.txt": "old guide", "other.txt": "unchanged",
 	})
-	proposal := call("propose_done", "reason", "document ready")
+	proposal := call("propose_done", "reason", "document ready", "check_conflict", "claimed conflict despite failed preparation")
 	retry := call("propose_done", "reason", "retry preparation")
 	f.coord = turns(gatePropose(false, proposal), respond(retry), gateRepair("p1", 1))
 	f.impl = turns(
@@ -147,6 +147,13 @@ func gateRejected(t *testing.T, requests []codex.Request, callID string) gateCan
 	for _, q := range requests {
 		var v gateCandidateVerdict
 		if json.NewDecoder(strings.NewReader(testdir.ToolOutput(q, callID))).Decode(&v) == nil && v.Pass != nil && !*v.Pass && v.Reason != "" {
+			numbers := map[int]bool{}
+			for _, item := range v.Findings {
+				if numbers[item.Number] {
+					t.Fatalf("duplicate finding number in %+v", v.Findings)
+				}
+				numbers[item.Number] = true
+			}
 			return v
 		}
 	}
@@ -155,6 +162,7 @@ func gateRejected(t *testing.T, requests []codex.Request, callID string) gateCan
 }
 
 type gateReviewEvidence struct {
+	CheckConflict    string            `json:"check_conflict"`
 	PreviousFindings []session.Finding `json:"previous_findings"`
 	PieceReports     json.RawMessage   `json:"piece_reports"`
 	Checks           []gate.CheckResult
