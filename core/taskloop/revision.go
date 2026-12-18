@@ -81,8 +81,8 @@ func (r *run) checkCauses(p *piece, report *pieceReport) error {
 	review := report.latest()
 	fixed := review.fixed()
 	prompt := `# 원인 확인
-아래 fixed 번호만 확인한다. 처리 보고와 실제 변경을 대조해 원인이 맞는지, 같은 원인을 작업 영역 전체에서 찾았는지, 찾은 곳과 바뀐 동작을 모두 처리·검증했는지 판단한다.
-checks에 각 number를 한 번씩 적는다. closed가 true면 reason에 해결을 확인한 근거를, false면 남은 위치와 재현 조건 또는 부족한 확인을 적는다. 새 검토 항목을 끼워 넣지 않는다.
+아래 fixed 번호마다 원인, 영향 범위, 수정과 검증 근거를 대조한다. 해당 원인이 해결됐는지 확인하고 별개의 지적을 추가하지 않는다.
+checks에 각 number를 한 번씩 적는다. closed가 true면 reason에 해결 근거를, false면 남은 문제나 부족한 근거를 적는다.
 ` + jsonText(fixed)
 	res, err := r.inspectPiece(r.ctx, p, report, session.Tools{CauseFindings: fixed}, "checks", prompt)
 	if err != nil {

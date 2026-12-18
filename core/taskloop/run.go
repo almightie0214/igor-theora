@@ -78,7 +78,6 @@ type run struct {
 	store                          *snapshot.Repo
 	definition                     gate.Definition
 	preparation                    string
-	buildSeed                      *buildSeed
 	localFiles                     []string
 	parent, base, current          string
 	startBase                      string // the base branch's commit when this process started the run
