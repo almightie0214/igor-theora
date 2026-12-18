@@ -29,7 +29,8 @@ func TestGateCandidateChecks(t *testing.T) {
 		"prepare.txt": "enabled", "docs/guide.txt": "old guide", "other.txt": "unchanged",
 	})
 	proposal := call("propose_done", "reason", "document ready")
-	f.coord = turns(gatePropose(false, proposal), gateRepair("p1", 1))
+	retry := call("propose_done", "reason", "retry preparation")
+	f.coord = turns(gatePropose(false, proposal), respond(retry), gateRepair("p1", 1))
 	f.impl = turns(
 		respond(write("docs/guide.txt", "published guide"), write("prepare.txt", "disabled"), done()),
 		respond(write("prepare.txt", "enabled"), gateFixed("restored the preparation setting", "", 1)),
@@ -40,6 +41,9 @@ func TestGateCandidateChecks(t *testing.T) {
 	v := gateRejected(t, coordinator(), proposal.CallID)
 	if !slices.Equal(v.FailureKeys, []string{"cmd:" + prepare}) || !strings.HasPrefix(v.Reason, "prepare failed: "+prepare+" (") {
 		t.Fatalf("preparation verdict: %s, failure keys %v", v.Reason, v.FailureKeys)
+	}
+	if again := gateRejected(t, coordinator(), retry.CallID); again.PreviousCheckRound != 0 {
+		t.Fatalf("reused a preparation failure: %+v", again)
 	}
 	e := gateEvidenceFor(t, reviewer())
 	check := gateCheck(t, e.Checks, docs)
@@ -123,6 +127,15 @@ func gateClosed(closed bool, numbers ...int) codex.Response {
 }
 
 type gateCandidateVerdict struct {
+	PreviousCheckRound int `json:"previous_check_round"`
+	Signals            []string
+	Count              int `json:"repeat_count"`
+	Review             gate.ReviewResult
+	Failed             []gate.CheckResult `json:"failed_checks"`
+	Attempts           []struct {
+		Round  int
+		Pieces []string
+	}
 	FailureKeys []string `json:"failure_keys"`
 	Pass        *bool
 	Reason      string
@@ -142,9 +155,11 @@ func gateRejected(t *testing.T, requests []codex.Request, callID string) gateCan
 }
 
 type gateReviewEvidence struct {
-	Checks     []gate.CheckResult
-	Skipped    []string `json:"skipped_checks"`
-	Acceptance struct {
+	PreviousFindings []session.Finding `json:"previous_findings"`
+	PieceReports     json.RawMessage   `json:"piece_reports"`
+	Checks           []gate.CheckResult
+	Skipped          []string `json:"skipped_checks"`
+	Acceptance       struct {
 		Command string
 		Files   []string
 	}

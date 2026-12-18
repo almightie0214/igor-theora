@@ -111,7 +111,7 @@ func (r *run) coordinate() (string, error) {
 		}
 		brief += b.String()
 	}
-	s := session.Session{Role: "orchestrator", Provider: r.opts.roles.Orchestrator, Contract: orchestratorContract, TaskBrief: r.task.brief(), Tools: session.Tools{Harness: r.tools()}}
+	s := session.Session{Role: "orchestrator", Provider: r.opts.roles.Orchestrator, Contract: orchestratorContract + "\n" + changeRestrictions, TaskBrief: r.task.brief(), Tools: session.Tools{Harness: r.tools()}}
 	checkpoint := r.coordinator
 	inbox := make(chan session.Message, 2)
 	if r.notice != "" {
@@ -181,21 +181,18 @@ func (r *run) evaluate(ctx context.Context, reason, retry string) toolResult {
 	}
 	h := roundVerdict{Round: r.round, Snapshot: candidate, base: r.base, tree: trees[0], Proposal: reason}
 	r.mu.Lock()
-	var previous roundVerdict
-	if len(r.verdicts) > 0 {
-		previous = r.verdicts[len(r.verdicts)-1]
-	}
+	previous := h.previousFailure(r.verdicts)
 	r.mu.Unlock()
-	if previous.blocksUnchanged(h) {
+	if previous != nil {
 		if retry == "" {
-			h.reuseFailure(previous)
-			return r.recordVerdict(h, gate.Verdict{Snapshot: candidate, Reason: h.Reason})
+			v := h.reuseFailure(previous)
+			return r.recordVerdict(h, v)
 		}
-		if err := r.decide("decision", "orchestrator", "같은 작업본의 검사 실패", "검사 재실행", retry); err != nil {
+		if err := r.decide("decision", "orchestrator", fmt.Sprintf("%d회차와 같은 작업본", previous.Round), "검사 재실행", retry); err != nil {
 			return output("", err)
 		}
 	}
-	v, err := r.runGate(ctx, candidate, previous.Findings)
+	v, err := r.runGate(ctx, candidate)
 	if err != nil {
 		return output("", err)
 	}
@@ -218,15 +215,26 @@ func (r *run) evaluate(ctx context.Context, reason, retry string) toolResult {
 	return r.recordVerdict(h, v)
 }
 
-func (r *run) runGate(ctx context.Context, candidate string, previous []session.Finding) (gate.Verdict, error) {
+// Only a completed final review defines a new namespace for finding numbers.
+func previousReview(history []roundVerdict) roundVerdict {
+	for _, w := range slices.Backward(history) {
+		if w.PreviousCheckRound == 0 && w.Review.Findings != nil {
+			return w
+		}
+	}
+	return roundVerdict{}
+}
+
+func (r *run) runGate(ctx context.Context, candidate string) (gate.Verdict, error) {
 	r.mu.Lock()
 	decisions := slices.Clone(r.decisions)
-	evidence := r.gateEvidenceLocked()
+	previous := previousReview(r.verdicts)
+	evidence := r.gateEvidenceLocked(previous.Round)
 	r.mu.Unlock()
 	in := gate.Input{
 		TaskBrief: r.task.brief(),
 		Base:      r.base, Candidate: candidate, Definition: r.definition,
-		Decisions: decisions, Acceptance: r.acceptance, PreviousFindings: previous, PieceReports: jsonText(evidence),
+		Decisions: decisions, Acceptance: r.acceptance, PreviousFindings: previous.Review.Findings, PieceReports: jsonText(evidence),
 	}
 	data, err := r.opts.Store.LatestCheckTimes(filepath.Base(r.project))
 	if err != nil {
@@ -242,9 +250,9 @@ func (r *run) runGate(ctx context.Context, candidate string, previous []session.
 	return gate.Run(ctx, in, r.gateDeps("후보 판정", "검사"))
 }
 
-// Retain every batch assigned from the preceding gate and the latest local
+// Retain batches from the preceding gate and final review and the latest local
 // findings per implementation piece. Pre-pin reviews stay with the acceptance piece.
-func (r *run) gateEvidenceLocked() map[string][]pieceReview {
+func (r *run) gateEvidenceLocked(reviewRound int) map[string][]pieceReview {
 	evidence := map[string][]pieceReview{}
 	for _, p := range r.pieces {
 		if p.Acceptance || p.Report == nil {
@@ -257,7 +265,7 @@ func (r *run) gateEvidenceLocked() map[string][]pieceReview {
 			}
 			if rev.GateRound == 0 && !local {
 				local = true
-			} else if rev.GateRound == 0 || rev.GateRound != r.round-1 {
+			} else if rev.GateRound == 0 || (rev.GateRound != r.round-1 && rev.GateRound != reviewRound) {
 				continue
 			}
 			evidence[p.ID] = append(evidence[p.ID], rev)
@@ -270,12 +278,12 @@ func (r *run) gateEvidenceLocked() map[string][]pieceReview {
 func (r *run) recordVerdict(h roundVerdict, v gate.Verdict) toolResult {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	h.compare(r.verdicts, r.repeats)
+	match := h.compare(r.verdicts, r.repeats)
 	if h.Stage == "new_session" && r.pieceRetryDueLocked(h) {
 		h.Stage = "piece_fix"
 	}
 	r.verdicts = append(r.verdicts, h)
-	result, decision := r.interveneLocked(h)
+	result, decision := r.interveneLocked(h, match)
 	r.repeats = h.Count
 	record := store.RoundResult{Snapshot: v.Snapshot, Stage: h.Stage, Verdict: struct {
 		gate.Verdict

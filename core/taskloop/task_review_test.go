@@ -2,12 +2,14 @@ package taskloop_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
@@ -130,6 +132,62 @@ func TestTaskSharedReviewAfterParallelRepairs(t *testing.T) {
 	f.finish()
 	if f.git("show", "main:one.txt") != "# One" || f.git("show", "main:two.txt") != "# Two" {
 		t.Fatal("parallel repairs did not land together")
+	}
+}
+
+// The check failure has its own finding 1. It must not replace the reviewer's
+// list or break the two unsuccessful repairs assigned to the same piece.
+func TestTaskRepeatedReviewStops(t *testing.T) {
+	t.Parallel()
+	f := newTask(t)
+	gateBase(f, gate.Definition{Prepare: []string{}, Checks: []gate.Check{{Run: "git grep -q ready HEAD -- status.txt"}}}, map[string]string{"status.txt": "ready"})
+	proposals := []codex.Response{gatePropose(false, call("propose_done", "reason", "ready"))}
+	edits := []codex.Response{respond(write("document.txt", "untitled"), done())}
+	var reviews []codex.Response
+	for _, n := range []int{5, 1, 6, 7, 8, 9} {
+		if n != 1 {
+			issue := session.Finding{Number: n, Location: "document.txt", Observation: "missing heading", Expected: "add heading"}
+			if n != 5 {
+				issue.Reraises = n - 1
+			}
+			reviews = append(reviews, respond(call("report", "findings", []session.Finding{issue})))
+		}
+		if n == 9 {
+			break
+		}
+		proposals = append(proposals, gateRepair("p1", n))
+		if n == 1 {
+			edits = append(edits, respond(write("status.txt", "ready"), gateFixed("fixed status", "", 1)))
+			reviews = append(reviews, gateClosed(true, 1))
+			continue
+		}
+		disposition := session.Disposition{Number: n, Action: "rejected", Reason: fmt.Sprintf("dispute heading %d", n)}
+		items := []codex.Item{write("notes.txt", disposition.Reason)}
+		if n == 5 {
+			items = append(items, write("status.txt", "draft"))
+		}
+		edits = append(edits, respond(append(items, call("report", "status", "done", "summary", "updated notes", "dispositions", []session.Disposition{disposition}))...))
+	}
+	f.coord, f.impl, f.review = turns(proposals...), turns(edits...), turns(reviews...)
+	reviewer, author := gateRecord(&f.review), gateRecord(&f.impl)
+	f.finish()
+	if result := f.result(); result.Reason != "no_progress" || result.Round != 6 {
+		t.Fatalf("repeated reviews: %+v", result)
+	}
+	e := gateEvidenceFor(t, reviewer()[2:3])
+	if len(e.PreviousFindings) != 1 || e.PreviousFindings[0].Number != 5 || !strings.Contains(string(e.PieceReports), "dispute heading 5") {
+		t.Fatalf("lost review across failed check: %+v", e)
+	}
+	if !gateMessageContains(author(), "# 앞 시도 요약", "dispute heading 6") {
+		t.Fatal("replacement author did not receive the previous repair")
+	}
+	log := f.log.String()
+	for _, stage := range []string{"feedback", "piece_fix", "split", "stop"} {
+		var found bool
+		_, log, found = strings.Cut(log, "harness: "+stage+" (")
+		if !found {
+			t.Fatalf("missing %s in %s", stage, f.log.String())
+		}
 	}
 }
 

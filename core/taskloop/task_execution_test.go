@@ -13,6 +13,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/taskloop"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
@@ -275,6 +276,64 @@ func TestTaskRepeatedFailureStops(t *testing.T) {
 	checkFinishedFiles(t, f.result().Dir)
 	if err := f.run(); err == nil || !strings.Contains(err.Error(), "무진전으로 끝난") {
 		t.Fatalf("run after giving up: %v", err)
+	}
+}
+
+// Alternate a failed check with a rejected review, then repeat both on new trees.
+func TestTaskAlternatingFailuresStop(t *testing.T) {
+	t.Parallel()
+	f := newTask(t)
+	runs := filepath.Join(f.root, "runs.txt")
+	path, err := json.Marshal(runs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gateBase(f, gate.Definition{Prepare: []string{}, Checks: []gate.Check{{Run: "node check.cjs"}}}, map[string]string{
+		"document.txt": "base",
+		"check.cjs":    "const fs = require('fs'), text = fs.readFileSync('document.txt','utf8'); fs.appendFileSync(" + string(path) + ", text+' '); if (text === 'draft') process.exit(1)",
+	})
+	var proposals []codex.Response
+	var calls []codex.Item
+	var edits []codex.Response
+	for i, text := range []string{"draft", "ready", "draft", "ready", "draft", "ready"} {
+		proposal := call("propose_done", "reason", text)
+		calls = append(calls, proposal)
+		proposals = append(proposals, gatePropose(false, proposal))
+		files := []codex.Item{write("document.txt", text)}
+		if i >= 4 {
+			files = append(files, write("unrelated.txt", "new"))
+		}
+		edits = append(edits, respond(append(files, done())...))
+	}
+	f.coord, f.impl = turns(proposals...), turns(edits...)
+	issue := session.Finding{Number: 7, Location: "document.txt", Observation: "missing title", Expected: "include title"}
+	repeated := issue
+	repeated.Number, repeated.Reraises = 9, 7
+	f.review = turns(respond(call("report", "findings", []session.Finding{issue})), respond(call("report", "findings", []session.Finding{repeated})))
+	coord, reviews := gateRecord(&f.coord), gateRecord(&f.review)
+	f.finish()
+	if result := f.result(); result.Reason != "no_progress" || result.Round != 6 {
+		t.Fatalf("alternating failures: %+v", result)
+	}
+	data, err := os.ReadFile(runs)
+	if err != nil || string(data) != "base draft ready draft ready " || len(reviews()) != 2 {
+		t.Fatalf("unexpected executions: checks %q (%v), reviews %d", data, err, len(reviews()))
+	}
+	checkAlternatingVerdicts(t, coord(), calls)
+}
+
+func checkAlternatingVerdicts(t *testing.T, requests []codex.Request, calls []codex.Item) {
+	t.Helper()
+	back := gateRejected(t, requests, calls[2].CallID)
+	if back.PreviousCheckRound != 1 || back.Count != 1 || len(back.Failed) != 1 || !slices.Contains(back.Signals, "returned_to_tree") || !slices.Contains(back.Signals, "same_failure") {
+		t.Fatalf("return to failed checks: %+v", back)
+	}
+	if len(back.Attempts) != 2 || back.Attempts[0].Round != 1 || !slices.Contains(back.Attempts[0].Pieces, "p1") {
+		t.Fatalf("feedback lost the matching attempt: %+v", back.Attempts)
+	}
+	changed := gateRejected(t, requests, calls[4].CallID)
+	if changed.PreviousCheckRound != 0 || changed.Count != 3 || !slices.Equal(changed.Signals, []string{"same_failure"}) {
+		t.Fatalf("recurring checks on new tree: %+v", changed)
 	}
 }
 

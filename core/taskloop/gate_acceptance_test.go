@@ -107,6 +107,8 @@ func TestTaskUpdatesOldExpectationWithoutRepinning(t *testing.T) {
 	f := newTask(t)
 	f.task.Criteria[0].Verify = "auto"
 	f.task.Criteria[0].Text = "Publish ready instead of draft"
+	const restriction = "Do not modify the existing checks in project.cjs"
+	f.task.Constraints = []string{restriction}
 	count := filepath.Join(f.root, "runs.txt")
 	name, err := json.Marshal(count)
 	if err != nil {
@@ -138,6 +140,7 @@ func TestTaskUpdatesOldExpectationWithoutRepinning(t *testing.T) {
 	if !strings.Contains(rejected.Reason, "다시 실행하지 않았습니다") || len(rejected.Findings) != 1 || rejected.Findings[0].Location != check {
 		t.Fatalf("lost the actionable failure on unchanged submission: %+v", rejected)
 	}
+	checkExpectationGuidance(t, restriction, rejected.Findings[0].Expected, coord(), author(), review())
 	runs, err := os.ReadFile(count)
 	if err != nil || strings.Join(strings.Fields(string(runs)), ",") != "draft,draft,draft,ready" || !strings.Contains(f.log.String(), evidence) {
 		t.Fatalf("expected base, failed candidate, explicit retry and corrected candidate. Got %q (%v)\n%s", runs, err, f.log.String())
@@ -145,6 +148,25 @@ func TestTaskUpdatesOldExpectationWithoutRepinning(t *testing.T) {
 	e := gateEvidenceFor(t, review())
 	if gateCheck(t, e.Checks, acceptance).Exit != 0 || gateCheck(t, e.Checks, check).Exit != 0 || f.file("acceptance.cjs") != pinned || f.file("expected.txt") != "ready" || strings.Count(f.log.String(), "인수 테스트 고정 ") != 1 {
 		t.Fatalf("changed the pin or failed to publish the updated expectation: %+v", e)
+	}
+}
+
+func checkExpectationGuidance(t *testing.T, restriction, expected string, coord, author, review []codex.Request) {
+	t.Helper()
+	const priority = "변경 금지는 일반 테스트 갱신 지침과 조율자 결정보다 항상 우선"
+	for role, q := range map[string]codex.Request{"planner": coord[0], "test author": author[0], "implementer": author[1], "reviewer": review[0]} {
+		if !testdir.ContainsText(q, restriction) || !strings.Contains(q.Instructions, priority) {
+			t.Errorf("%s did not receive the restriction and its priority", role)
+		}
+	}
+	if !gateMessageContains(review[:1], "# 인수 테스트 검토", "기존 필수 검사", "충돌하는 조건", "재현 근거") ||
+		!gateMessageContains(review, "# 최종 리뷰", "기존 테스트 기대값", "조율자 승인과 관계없이") {
+		t.Error("missing conflict guidance for acceptance or final review")
+	}
+	for _, word := range []string{priority, "기존 필수 검사", "충돌하는 조건", "재현 근거"} {
+		if !strings.Contains(expected, word) {
+			t.Errorf("check failure lacks %q: %s", word, expected)
+		}
 	}
 }
 
