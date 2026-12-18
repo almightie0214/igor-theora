@@ -81,6 +81,7 @@ type request struct {
 	Limit                   int64
 	Op, Path, Pattern, Glob string
 	First, Last             int
+	ContextLines            int
 	Edits                   []Edit
 	Command
 	Folders          Env
@@ -90,8 +91,9 @@ type request struct {
 }
 
 type response struct {
-	Finished uint64 `json:",omitzero"`
-	Printed  uint64 `json:",omitzero"` // the background command whose output Data carries
+	Search   *SearchResult `json:",omitempty"`
+	Finished uint64        `json:",omitzero"`
+	Printed  uint64        `json:",omitzero"` // the background command whose output Data carries
 	ID       uint64
 	Result
 	Data  []byte

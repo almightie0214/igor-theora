@@ -158,8 +158,17 @@ Start-Process -FilePath $program -ArgumentList '--port 0 --measure 3' -Wait -Red
 터미널 명령의 홈은 `THEORA_HOME` 또는 실행 파일이 든 `<홈>\bin\`의 상위 폴더다. secrets는 `~/.theora/secrets`에 둔다.
 
 ```text
-theora console [--port N] | console link | task add <file> [T-번호] | run <task-id> | status [task-id] | tell <task-id> <내용…> | login <provider> | models [provider]
+theora console [--port N] | console link | task add <file> [T-번호] | run <task-id> | status [task-id] | measure <transcript.jsonl> | tell <task-id> <내용…> | login <provider> | models [provider]
 ```
+
+일반 대화와 Task에서 긴 명령을 백그라운드로 실행하면 다음 모델 요청에 종료 결과와 남은 출력이 한 번 전달된다. 완료 알림만으로 새 요청을 보내지는 않는다. 검색은 필요할 때 앞뒤 문맥도 가져오며, 화면에 나온 줄은 다시 읽지 않고 바로 편집할 수 있다. 편집 전에 해당 줄이 달라졌으면 파일을 바꾸지 않는다.
+
+일반 대화나 Task 세션의 실행 시간을 확인하려면 `theora measure <원문 기록 경로>`를 실행한다. 대화는 홈 아래 `projects/<프로젝트>/conversations/<대화>/transcript.jsonl`, Task는 실행 폴더의 `transcript-*.jsonl` 중 한 파일을 지정한다. 명령은 원문을 변경하지 않으며, 입력 문구·코드·도구 인자와 결과 본문을 제외한 JSON 배열을 출력한다.
+
+- 모델 요청마다 시작과 종료, 첫 출력과 첫 도구 호출이 완성된 시각을 확인한다. 시각은 UTC이며 `duration_us`는 마이크로초다. 응답 대기에는 통신과 재시도도 포함된다.
+- 입력·재사용 입력·출력과 제공자가 보고한 추론 토큰을 구분한다. 추론 토큰은 출력에 포함되므로 다시 더하지 않는다. 제공되지 않은 측정값은 `null`이거나 생략된다.
+- 한 세션 안에서 같은 경로를 읽거나 편집한 기록은 같은 `file_id`로 표시한다. 파일 경로 자체는 내보내지 않는다. 줄 범위 읽기는 실제 반환한 첫 줄과 끝 줄을 `first_line`과 `last_line`으로 표시한다. 한 응답에 여러 호출이 들어갈 수 있으므로 응답 수와 도구 호출 수를 구분한다.
+- 메시지와 도구 인자·결과의 텍스트 길이는 UTF-8 바이트다. 편집은 보낸 원문과 새 내용의 크기, 줄 교체 구간 수도 표시한다. 병렬 조회나 백그라운드 작업은 시간이 겹칠 수 있다. 도구별 시간은 승인 뒤의 호출 구간이며 백그라운드 명령은 시작 요청과 출력 조회를 따로 센다.
 
 콘솔은 이 PC의 `127.0.0.1`에서만 접속을 받는다. 앱과 `theora console`은 처음에 7317부터 번호를 하나씩 올려 빈 포트를 잡고, 홈의 `config/theora.json`에 `console_port`로 기억한다. 다음부터는 기억한 포트를 먼저 쓴다. 그 포트를 쓸 수 없으면 7317부터 다시 찾아 새 번호를 저장한다. 설정을 읽지 못하면 원본을 그대로 두고 7317부터 찾는다. 읽거나 저장하지 못해도 콘솔은 열리며 화면과 터미널에 오류가 나온다.
 

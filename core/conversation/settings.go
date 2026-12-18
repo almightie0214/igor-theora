@@ -69,6 +69,7 @@ func (m chatModel) Complete(ctx context.Context, req codex.Request) (codex.Respo
 	p, t, err := m.bind()
 	if err == nil {
 		var res codex.Response
+		req.DeveloperContract = true
 		if res, err = p.Complete(ctx, req); err == nil || ctx.Err() != nil {
 			return res, err
 		}

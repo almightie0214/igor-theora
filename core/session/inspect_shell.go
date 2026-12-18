@@ -111,7 +111,7 @@ func (s *inspection) shellCall(id int, at string, item codex.Item) {
 func (c *shellCommand) collectOutput(item codex.Item, row entry[json.RawMessage]) {
 	f := row.Work
 	result := item.Output
-	if result == "" && row.Source == "status" {
+	if result == "" && (row.Source == "status" || isCompletion(row.Work)) {
 		result = item.Text
 	}
 	head, out, ok := strings.Cut(result, "\nstdout:\n")

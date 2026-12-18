@@ -56,8 +56,9 @@ func (d Deps) review(ctx context.Context, dir string, in Input, patch []byte, v 
 		return ReviewResult{}, err
 	}
 	s := session.Session{TaskBrief: in.TaskBrief,
-		ReviewTurn: in.Base + "/" + in.Candidate, ReviewPrompt: finalReviewPrompt + "\n\n# Task and gate evidence\n" + string(facts) + "\n\n# Base to candidate diff\n" + string(patch),
-		Tools: session.Tools{Findings: in.PreviousFindings}}
+		ReviewTurn: in.Base + "/" + in.Candidate, ReviewPatchBytes: len(patch),
+		ReviewPrompt: finalReviewPrompt + "\n\n# Task and gate evidence\n" + string(facts) + "\n\n# Base to candidate diff\n" + string(patch),
+		Tools:        session.Tools{Findings: in.PreviousFindings}}
 	var w Worker
 	var cache string
 	s.Tools.OpenExecutor = func() (session.Executor, error) {

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 )
 
 type Tried struct {
@@ -56,6 +57,8 @@ type Request struct {
 	// Once reports a transient failure instead of retrying it, for a request whose
 	// failure only leaves something unknown.
 	Once bool
+	// Use a stable developer message for role contracts on subscription requests.
+	DeveloperContract bool `json:"-"`
 }
 
 type Item struct {
@@ -121,8 +124,18 @@ type UsageKnown struct {
 	Input, CachedInput, Output, CacheWrite5m, CacheWrite1h, CacheWrite bool
 }
 
+// ResponseTiming uses the local clock, including time spent retrying the request.
+// A missing stream milestone is unknown, never a zero-duration measurement.
+type ResponseTiming struct {
+	Start       time.Time `json:"start,omitzero"`
+	FirstOutput time.Time `json:"first_output,omitzero"`
+	FirstTool   time.Time `json:"first_tool,omitzero"`
+	End         time.Time `json:"end,omitzero"`
+}
 type Response struct {
-	AuthRevision             string `json:"-"`
+	Timing                   ResponseTiming `json:"timing,omitzero"`
+	ReasoningTokens          *int           `json:"reasoning_tokens,omitempty"`
+	AuthRevision             string         `json:"-"`
 	Provider, Model, Account string
 	Tried                    []Tried
 	Quota                    *Quota

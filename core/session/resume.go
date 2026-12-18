@@ -37,6 +37,7 @@ func (s *conversation) open(mcpWarnings string) error {
 	s.log = transcript{file: f, compact: s.Compact, ends: []int64{0}}
 	s.background = make(map[uint64]WorkFact)
 	s.backgroundIDs = make(map[uint64]uint64)
+	s.completed = make(map[uint64]string)
 	if s.Resume {
 		err = s.restore()
 		if err == nil && mcpWarnings != "" {
@@ -62,7 +63,6 @@ type transcriptRow = exchangeRow[json.RawMessage]
 
 type replay struct {
 	switchToImplementation bool
-	briefIndex             int
 	*conversation
 	taskBrief string       // Latest registered specification recorded in this transcript.
 	remaining []codex.Item // Items in the response envelope still awaiting numbered rows.
@@ -73,7 +73,7 @@ type replay struct {
 }
 
 func (s *conversation) restore() error {
-	r := replay{conversation: s, briefIndex: -1}
+	r := replay{conversation: s}
 	reader := bufio.NewReader(s.log.file)
 	var end int64
 	for {
@@ -159,11 +159,6 @@ func (r *replay) rememberBackground(row transcriptRow) {
 }
 
 func (r *replay) read(row transcriptRow) error {
-	if row.Implementation != nil {
-		if err := r.applyImplementation(row.Implementation); err != nil {
-			return err
-		}
-	}
 	r.rememberBackground(row)
 	return r.readRecord(row)
 }
@@ -325,8 +320,11 @@ func (r *replay) readItem(row transcriptRow) error {
 			return err
 		}
 	case "harness":
-		if row.ReviewTurn != "" {
-			r.restoreReviewTurn(row.ReviewTurn, row.ID, item.Text)
+		if isCompletion(row.Work) {
+			item = backgroundExcerpt(row.ID, item)
+		}
+		if err := r.restoreAssignment(row, item); err != nil {
+			return err
 		}
 		r.log.lastNotice = max(r.log.lastNotice, row.Seq)
 		r.nudge = false
@@ -484,9 +482,21 @@ func (r *replay) readHead(row transcriptRow) error {
 		r.taskBrief = item.Text
 		return nil
 	}
-	if row.Source == "head" {
-		r.briefIndex = len(r.head.Items)
-	}
 	r.head.Items = append(r.head.Items, item)
+	return nil
+}
+
+func (r *replay) restoreAssignment(row transcriptRow, item codex.Item) error {
+	if row.Implementation {
+		if !r.switchToImplementation {
+			return errors.New("unexpected implementation assignment")
+		}
+		r.startImplementation(row.ID, item)
+	}
+	if row.ReviewTurn != "" {
+		r.trackReviewPatch(row.ID, row.ReviewTurn, row.ReviewPatchBytes)
+		r.restoreReviewTurn(row.ReviewTurn, row.ID, item.Text)
+	}
+
 	return nil
 }

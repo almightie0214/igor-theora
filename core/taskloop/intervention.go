@@ -10,12 +10,52 @@ import (
 )
 
 type intervention struct {
-	Signals []string `json:"signals,omitempty"`
-	Count   int      `json:"repeat_count"`
-	Stage   string   `json:"intervention_stage,omitempty"`
+	PreviousCheckRound int      `json:"previous_check_round,omitempty"`
+	Signals            []string `json:"signals,omitempty"`
+	Count              int      `json:"repeat_count"`
+	Stage              string   `json:"intervention_stage,omitempty"`
 }
 
 const noProgressDetail = "분할 뒤에도 무진전이 이어져 Task를 멈춤"
+
+// The base is deliberately process-local. Resume, base changes, preparation
+// errors and interrupted commands always get fresh checks.
+func (prev roundVerdict) blocksUnchanged(h roundVerdict) bool {
+	if prev.Pass || prev.base != h.base || prev.tree != h.tree {
+		return false
+	}
+	if prev.PreviousCheckRound != 0 {
+		return true
+	}
+	for _, c := range prev.Failed {
+		if c.Stopped != "" || (c.Stage != "checks" && c.Stage != "acceptance") {
+			return false
+		}
+	}
+	return len(prev.Failed) > 0
+}
+
+func (h *roundVerdict) reuseFailure(prev roundVerdict) {
+	h.PreviousCheckRound = prev.PreviousCheckRound
+	if h.PreviousCheckRound == 0 {
+		h.PreviousCheckRound = prev.Round
+	}
+	h.Reason = fmt.Sprintf("%d회차에서 검사에 실패한 작업본이 그대로여서 검사를 다시 실행하지 않았습니다.", h.PreviousCheckRound)
+	h.Changes = prev.Changes
+	h.FailureKeys = slices.Clone(prev.FailureKeys)
+	h.Findings = prev.Findings
+}
+
+func checkExpectation(c gate.CheckResult) string {
+	switch c.Stage {
+	case "checks":
+		return "실패한 기존 검사를 확인한다. 명시적으로 바뀐 요구와 충돌하는 고정 밖의 기대값만 갱신하고, 보존할 동작이 깨졌다면 구현을 고친다."
+	case "acceptance":
+		return "고정 파일과 명령을 유지하고 구현을 확인한다. 정상 결과까지 거부한다면 그 근거를 보고한다."
+	default:
+		return "같은 검사를 다시 실행하면 이 실패가 해소된다."
+	}
+}
 
 func (h *roundVerdict) compare(history []roundVerdict, repeats int) {
 	slices.Sort(h.FailureKeys)
@@ -45,14 +85,14 @@ type attempt struct {
 	Snapshot    string            `json:"snapshot"`
 	FailureKeys []string          `json:"failure_keys"`
 	Review      gate.ReviewResult `json:"review"`
-	Pieces      []*piece          `json:"pieces"`
+	Pieces      []string          `json:"pieces"`
 }
 
 func (r *run) attemptsLocked(history []roundVerdict) []attempt {
-	pieces := make(map[int][]*piece)
+	pieces := make(map[int][]string)
 	for _, p := range r.pieces {
 		for _, n := range p.Rounds {
-			pieces[n] = append(pieces[n], p)
+			pieces[n] = append(pieces[n], p.ID)
 		}
 	}
 	attempts := make([]attempt, 0, len(history))
@@ -73,7 +113,7 @@ func (r *run) interveneLocked(h roundVerdict) (toolResult, *gate.Decision) {
 	switch h.Stage {
 	case "feedback":
 		summary.Attempts = r.attemptsLocked(r.verdicts[len(r.verdicts)-2:])
-		reason = "후보와 실패 근거, 조각 결과를 함께 돌려주어 이전 시도를 다시 검토하게 함"
+		reason = "후보와 실패 근거, 담당 조각 번호를 함께 돌려주어 이전 시도를 다시 검토하게 함"
 	case "piece_fix":
 		summary.Instruction = "계속된 지적은 담당 조각에 fix로 돌려보내라."
 		reason = "직전 gate 지적을 맡은 조각이 처리 보고를 냈지만 같은 지적이 이어져 담당 조각에서 수정을 계속함"
@@ -87,6 +127,9 @@ func (r *run) interveneLocked(h roundVerdict) (toolResult, *gate.Decision) {
 	case "stop":
 		end = "round_no_progress"
 		reason = noProgressDetail
+	}
+	if h.PreviousCheckRound != 0 && end == "" {
+		summary.Instruction = strings.TrimSpace(summary.Instruction + " 이전 검사 지적을 근거로 원인을 고쳐라. 변경 없이 재실행할 새 근거가 있으면 retry_reason에 적어라.")
 	}
 	choice := h.Stage
 	if h.Count == 0 && r.repeats > 0 {

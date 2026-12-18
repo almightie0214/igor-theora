@@ -102,6 +102,9 @@ func (a arguments) report(tools Tools) (*Report, error) {
 	if strings.TrimSpace(r.Summary) == "" {
 		return nil, errors.New("summary must contain a brief interpretation")
 	}
+	if _, supplied := a.text["command"]; supplied && !tools.Acceptance {
+		return nil, errors.New("command is only allowed for acceptance tests")
+	}
 	if tools.Acceptance && r.Status == "done" && strings.TrimSpace(r.Command) == "" {
 		return nil, errors.New("command is required to finish an acceptance test piece")
 	}

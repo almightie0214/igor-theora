@@ -132,3 +132,26 @@ func TestTaskSharedReviewAfterParallelRepairs(t *testing.T) {
 		t.Fatal("parallel repairs did not land together")
 	}
 }
+
+// When the earlier review falls out of context the candidate must be legible on its own.
+func TestTaskReviewRestoresPatchAfterCompaction(t *testing.T) {
+	t.Parallel()
+	f := newTask(t)
+	f.coord = turns(respond(call("spawn", "description", "write document"), call("wait"), call("review", "piece", "p1", "focus", "check content"), call("propose_done", "reason", "published")))
+	f.review = testdir.Steps(
+		testdir.Fixed(testdir.NoFindings()),
+		func(_ *http.Request, q codex.Request) (codex.Response, error) {
+			if !strings.Contains(q.Items[len(q.Items)-1].Text, "와 동일] diff --git a/document.txt") || !testdir.ContainsText(q, "+ready") {
+				t.Error("missing reference to active patch")
+			}
+			return codex.Response{}, &testdir.HTTPError{Status: 400, Body: `{"error":{"code":"context_length_exceeded","message":"context window full"}}`}
+		},
+		testdir.Fixed(respond(codex.Item{Kind: "message", Role: "assistant", Text: `{"plan":"","remaining":[],"findings":[],"blockers":[],"discarded":[],"decisions":[],"title":"Review","decision":"Reviewed","history":"Checked document","instructions":[]}`})),
+		testdir.Check(testdir.NoFindings(), func(q codex.Request) {
+			latest := q.Items[len(q.Items)-1].Text
+			if !strings.Contains(latest, "# Task and gate evidence") || !strings.Contains(latest, "+ready") || strings.Contains(latest, "와 동일]") {
+				t.Error("compacted review is missing the complete candidate patch")
+			}
+		}))
+	f.finish()
+}

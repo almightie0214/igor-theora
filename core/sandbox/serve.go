@@ -166,9 +166,23 @@ func (s *server) dispatch(ctx context.Context, req request) error {
 		out.ID = req.ID
 		return s.respond(out, err)
 	default:
+		return s.dispatchFile(req)
+	}
+}
+
+func (s *server) dispatchFile(req request) error {
+	run := func() error {
+		res := response{ID: req.ID}
 		err := fileRequest(req, &res)
 		return s.respond(res, err)
 	}
+	switch req.Op {
+	case "read", "lines", "search":
+		// The session bounds file queries and drains them before any write.
+		s.wg.Go(func() { run() })
+		return nil
+	}
+	return run()
 }
 
 func readFile(path string, limit int64) ([]byte, error) {
@@ -202,8 +216,12 @@ func fileRequest(req request, res *response) error {
 		return writeWorkerFile(req.Path, req.Data)
 	case "edit":
 		return applyEdits(req.Path, req.Edits)
-	case "search", "lines":
-		data, err := readSource(req)
+	case "search":
+		var err error
+		res.Search, err = searchSource(req)
+		return err
+	case "lines":
+		data, err := readLines(req)
 		res.Data = []byte(data)
 		return err
 	default:

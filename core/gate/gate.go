@@ -19,7 +19,7 @@ import (
 )
 
 type Worker interface {
-	session.TaskExecutor
+	session.Executor
 	Close() error
 }
 

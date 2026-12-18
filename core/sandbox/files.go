@@ -3,6 +3,7 @@ package sandbox
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -14,6 +15,12 @@ import (
 )
 
 type Edit struct {
+	Replacement
+	// Line is set only by the harness after resolving a numbered read.
+	Line int
+}
+
+type Replacement struct {
 	Old string `json:"old"`
 	New string `json:"new"`
 }
@@ -23,6 +30,13 @@ func applyEdits(path string, edits []Edit) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
+	}
+	if len(edits) > 0 && edits[0].Line != 0 {
+		result, err := replaceLines(data, edits)
+		if err != nil {
+			return err
+		}
+		return writeWorkerFile(path, result)
 	}
 	for n, edit := range edits {
 		old := []byte(edit.Old)
@@ -35,34 +49,102 @@ func applyEdits(path string, edits []Edit) error {
 	return writeWorkerFile(path, data)
 }
 
-const sourceLimit = 32 << 10
-
-type sourceResult struct {
-	strings.Builder
-	matches int
-	skipped int
+// Numbered patches refer to the original lines, not the partially edited buffer.
+// Append untouched spans verbatim and validate every target before writing.
+func replaceLines(data []byte, edits []Edit) ([]byte, error) {
+	var out bytes.Buffer
+	next := 1
+	for _, edit := range edits {
+		if edit.Line < next {
+			return nil, errors.New("patch ranges must be ordered and disjoint")
+		}
+		for next < edit.Line {
+			line, rest, ok := bytes.Cut(data, []byte("\n"))
+			if !ok {
+				return nil, errors.New("file changed; read the lines again")
+			}
+			out.Write(line)
+			out.WriteByte('\n')
+			data = rest
+			next++
+		}
+		var last, sep string
+		for want := range strings.SplitSeq(edit.Old, "\n") {
+			line, rest, lf := bytes.Cut(data, []byte("\n"))
+			last = ""
+			if lf {
+				last = "\n"
+				if bytes.HasSuffix(line, []byte("\r")) {
+					last = "\r\n"
+					line = line[:len(line)-1]
+				}
+				if sep == "" {
+					sep = last
+				}
+			}
+			if len(data) == 0 || string(line) != want {
+				return nil, fmt.Errorf("line %d changed; read the lines again", next)
+			}
+			next++
+			data = rest
+		}
+		if edit.New != "" {
+			if sep == "" {
+				sep = "\n"
+			}
+			text := strings.ReplaceAll(edit.New, "\r\n", "\n")
+			out.WriteString(strings.ReplaceAll(strings.TrimSuffix(text, "\n"), "\n", sep))
+			out.WriteString(last)
+		}
+	}
+	out.Write(data)
+	return out.Bytes(), nil
 }
 
-// Scan inside the worker so a query has exactly the Task's filesystem access.
-func readSource(req request) (string, error) {
-	var out sourceResult
-	if req.Op == "lines" {
-		err := out.scan(req.Path, nil, req.First, req.Last)
-		return out.result(err)
-	}
-	if req.Pattern == "" {
-		return "", errors.New("search needs a nonempty pattern")
-	}
-	re, err := regexp.Compile(req.Pattern)
+const sourceLimit = 32 << 10
+
+func readLines(req request) (string, error) {
+	file, err := os.Open(req.Path)
 	if err != nil {
 		return "", err
 	}
+	defer file.Close()
+	var out strings.Builder
+	scan := bufio.NewScanner(file)
+	scan.Buffer(nil, 4<<20)
+	for n := 1; (req.Last == 0 || n <= req.Last) && scan.Scan(); n++ {
+		if n < req.First {
+			continue
+		}
+		line := scan.Bytes()
+		if !utf8.Valid(line) || bytes.IndexByte(line, 0) >= 0 {
+			return "", errors.New("line range requires UTF-8 text")
+		}
+		if n-req.First >= 200 || out.Len()+len(line)+len(req.Path)+24 > sourceLimit {
+			out.WriteString("[output limit reached; narrow the query]\n")
+			break
+		}
+		fmt.Fprintf(&out, "%d:%s\n", n, line)
+	}
+	return out.String(), scan.Err()
+}
+
+// Search inside the worker so each query uses the Task's filesystem access.
+func searchSource(req request) (*SearchResult, error) {
+	var out SearchResult
+	if req.Pattern == "" {
+		return nil, errors.New("search needs a nonempty pattern")
+	}
+	re, err := regexp.Compile(req.Pattern)
+	if err != nil {
+		return nil, err
+	}
 	if _, err = filepath.Match(req.Glob, ""); err != nil {
-		return "", err
+		return nil, err
 	}
 	root := filepath.Clean(req.Path)
 	if !filepath.IsLocal(root) {
-		return "", errors.New("search path must be relative to the workspace")
+		return nil, errors.New("search path must be relative to the workspace")
 	}
 	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -88,56 +170,13 @@ func readSource(req request) (string, error) {
 			return err
 		}
 		if info.Size() > 4<<20 {
-			out.skipped++
+			out.Skipped++
 			return nil
 		}
-		return out.scan(path, re, 1, 0)
+		return out.Scan(context.Background(), path, filepath.ToSlash(path), re, req.ContextLines)
 	})
-	return out.result(err)
-}
-
-func (out *sourceResult) result(err error) (string, error) {
 	if err == fs.SkipAll {
-		out.WriteString("[output limit reached; narrow the query]\n")
 		err = nil
 	}
-	if out.skipped > 0 {
-		fmt.Fprintf(out, "[%d binary, oversized or long-line files skipped]\n", out.skipped)
-	}
-	return out.String(), err
-}
-
-func (out *sourceResult) scan(path string, pattern *regexp.Regexp, first, last int) error {
-	file, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-	scan := bufio.NewScanner(file)
-	scan.Buffer(nil, 4<<20)
-	for n := 1; (last == 0 || n <= last) && scan.Scan(); n++ {
-		if n < first {
-			continue
-		}
-		line := scan.Bytes()
-		if !utf8.Valid(line) || bytes.IndexByte(line, 0) >= 0 {
-			if pattern == nil {
-				return errors.New("line range requires UTF-8 text")
-			}
-			out.skipped++
-			return nil
-		}
-		if pattern != nil && !pattern.Match(line) {
-			continue
-		}
-		if out.matches >= 200 || out.Len()+len(line)+len(path)+24 > sourceLimit {
-			return fs.SkipAll
-		}
-		if pattern != nil {
-			fmt.Fprintf(out, "%s:", filepath.ToSlash(path))
-		}
-		fmt.Fprintf(out, "%d:%s\n", n, line)
-		out.matches++
-	}
-	return scan.Err()
+	return &out, err
 }

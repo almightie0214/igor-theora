@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"io"
 	"path/filepath"
@@ -67,4 +68,20 @@ func (x *executor) FormatOutput(data []byte) ([]byte, error) {
 		return nil, err
 	}
 	return x.host.FormatOutput(data)
+}
+
+func (x *executor) ReadLines(path string, first, last int) (string, error) {
+	if err := x.ensureHost(x.callCtx); err != nil {
+		return "", err
+	}
+	return x.host.ReadLines(path, first, last)
+}
+
+func (x *executor) Search(path, pattern, glob string, around int) (*sandbox.SearchResult, error) {
+	l, ctx := x.l, x.callCtx
+	return search(ctx, l.c.Repo, l.Profile, pattern, path, glob, around, func(path string) (bool, error) {
+		p := Pending{ID: rand.Text(), Action: "read", Tool: "search", Target: path, Summary: path}
+		out, err := l.authorize(ctx, p)
+		return out == "", err
+	})
 }

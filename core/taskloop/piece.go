@@ -17,13 +17,16 @@ import (
 //go:embed contract.md
 var implementerContract string
 
-const acceptanceContract = `## 이번 조각은 인수 테스트만 작성한다
-각 auto 기준에 대해 기존 사용 경로에서 기능 부재를 드러내는 최소 사례를 만든다. 요구가 바뀐 기존 테스트도 정리하되 무관한 검증은 보존한다. 기능 구현과 추가 회귀 검사는 일반 조각이 맡는다. 구현 뒤에만 가능한 검증은 조율자와 담당을 정한다.
+const acceptanceContract = `## 인수 테스트 작성 단계
+각 auto 기준에 해당하는 실제 사용 경로와 그 동작을 다루는 기존 테스트부터 확인한다. 앞선 검증이 실패해 뒤의 동작까지 실행해 볼 수 없으면 비슷한 테스트에서 필요한 준비를 확인한다. 입력과 기대 결과, 실행 방법이 분명해지면 바로 최소 사례를 작성한다. 실패 원인이 모호하거나 필요한 맥락이 빠졌을 때 조사 범위를 넓힌다.
+기능 구현과 추가 회귀 검사는 일반 조각이 맡는다. 구현 뒤에만 가능한 검증은 조율자와 담당을 정한다. 변경 전 동작을 기대하는 기존 검사를 찾아 새 요구와 충돌하는 부분은 기존 사례에서 갱신한다. 보존할 동작과 실패 조건은 그대로 검증한다. 기존 검사를 함께 실행할 수 없다면 일반 조각이 갱신할 위치와 이유를 보고한다.
+완료 기준이 요구하는 값과 효과를 검증한다. 정상 결과도 거부할 수 있는 비교는 고정 전에 확인한다. 객체의 내부 상태나 호출 인자 전체는 그 자체가 명시된 계약일 때만 비교한다.
 고정할 command는 이 조각에서 추가·수정한 테스트를 모두 실행하고 무관한 검사는 제외한다. 각 auto 기준마다 base에서 기능 부재로 실패하는 사례가 필요하다. 함께 실행한 호환성 사례는 통과해도 된다. 테스트 미발견이나 환경·컴파일·명령 오류는 기능 부재의 근거가 아니다.
 기대했던 실패를 확인하면 report에 status=done, command에 실행 명령, summary에 기준별 기대와 관찰 결과를 적는다. 하네스가 base에서 다시 확인하며 변경 파일 전체가 고정된다.`
 
-const implementationContract = `## 이번 조각은 기능을 구현한다
-앞서 확인한 사용 경로와 테스트를 바탕으로 맡은 동작을 구현한다. 고정한 명령과 파일은 삭제 상태까지 보존하고 훼손했다면 복원한다. 고정 검사가 실패하면 구현에서 원인을 찾는다.
+const implementationContract = `## 기능 구현 단계
+앞서 확인한 사용 경로와 테스트를 바탕으로 맡은 동작을 구현한다. 고정한 명령과 파일은 삭제 상태까지 보존하고 훼손했다면 복원한다. 고정 검사가 실패하면 구현을 먼저 확인하고, 올바른 결과도 거부한다면 재현 근거와 함께 보고한다. 검사를 속이는 구현을 만들지 않는다.
+고정되지 않은 기존 테스트가 명시적으로 바뀐 요구와 충돌하면 그 기대값도 새 요구에 맞추고 관련 검사를 실행한다. 그 밖의 검증은 보존하고 테스트 삭제·건너뛰기·완화로 통과시키지 않는다.
 변경한 동작이 요구를 충족하는지, 유지해야 할 동작이 기준 코드와 일치하는지 확인한다. 추가 검사는 고정 파일 밖에 둔다. 다른 조각의 미완성 작업은 구분해 보고하고 맡은 범위의 검증이 끝나면 report에 status=done을 낸다.`
 
 type piece struct {
@@ -171,13 +174,16 @@ func (r *run) implement(p *piece) {
 }
 
 func (r *run) workPiece(p *piece, report *pieceReport, findings []session.Finding, notice session.Message) (res session.Result, err error) {
-	assignment := implementationContract
+	phase := "기능 구현"
 	if p.Acceptance {
-		assignment = acceptanceContract
+		phase = "인수 테스트 작성"
 	}
-	contract := implementerContract + "\n" + assignment
+	contract := implementerContract + "\n" + acceptanceContract + "\n\n" + implementationContract
 	ask := harnessTool("ask", "Ask the orchestrator and wait for an answer.", []string{"question"}, nil, func(ctx context.Context, a toolArgs) toolResult { return r.ask(ctx, p, a.values["question"]) })
-	brief := "# Piece " + p.ID + "\n" + p.Description + r.preparation + r.mcpWarnings
+	brief := "# Piece " + p.ID + "\n현재 단계: " + phase + "\n" + p.Description + r.preparation + r.mcpWarnings
+	if p.Acceptance {
+		brief += r.projectChecks()
+	}
 	if notice.Text != "" {
 		notice.Text += r.sharedEvidence(p.ID)
 	} else {

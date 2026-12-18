@@ -299,11 +299,11 @@ func (x *executor) WriteFile(path string, data []byte) error {
 	}
 	return x.writeTurnFile(path, true, func(dest string) error { return x.host.WriteFile(dest, data) })
 }
-func (x *executor) Edit(path, old, replacement string) error {
+func (x *executor) EditMany(path string, edits []sandbox.Edit) error {
 	if err := x.ensureHost(x.callCtx); err != nil {
 		return err
 	}
-	return x.writeTurnFile(path, false, func(dest string) error { return x.host.Edit(dest, old, replacement) })
+	return x.writeTurnFile(path, false, func(dest string) error { return x.host.EditMany(dest, edits) })
 }
 
 func (x *executor) command(ctx context.Context, c *sandbox.Command) (*sandbox.Worker, func(), error) {

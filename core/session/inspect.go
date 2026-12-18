@@ -28,14 +28,13 @@ type itemSize struct{ id, bytes int }
 
 type inspection struct {
 	Transcript
-	briefBytes, compact                         int
-	assignmentBytes, contractBytes, reportBytes int
-	acceptance                                  bool
-	tail                                        []itemSize
-	instructions                                map[int]int
-	requested                                   map[string]int
-	background                                  map[uint64]int
-	polls                                       map[string]uint64
+	briefBytes, compact int
+	acceptance          bool
+	tail                []itemSize
+	instructions        map[int]int
+	requested           map[string]int
+	background          map[uint64]int
+	polls               map[string]uint64
 }
 
 type inspectionRow struct {
@@ -88,14 +87,7 @@ func ReadTranscript(ctx context.Context, path string, ended bool) (Transcript, e
 }
 
 func (s *inspection) consume(row inspectionRow) error {
-	if stage := row.Implementation; stage != nil {
-		spec, err := json.Marshal(stage.Report)
-		if err != nil {
-			return err
-		}
-		s.Head.ContractBytes += len(stage.Contract) - s.contractBytes
-		s.Head.ToolBytes += len(spec) - s.reportBytes
-		s.Head.InputBytes += len(stage.Brief) - s.assignmentBytes
+	if row.Implementation {
 		s.acceptance = false
 	}
 	switch row.Source {
@@ -143,7 +135,6 @@ func (s *inspection) consumeItem(row inspectionRow) error {
 	case "project_instructions":
 		s.Head.ContractBytes += len(item.Text)
 	case "head":
-		s.assignmentBytes = len(item.Text)
 		s.Head.InputBytes += len(item.Text)
 	case "memory":
 		if row.Segment == nil {
@@ -176,14 +167,9 @@ func (s *inspection) headerSize(row inspectionRow) error {
 		if err := json.Unmarshal(row.Item, &text); err != nil {
 			return err
 		}
-		s.contractBytes = len(text)
 		s.Head.ContractBytes += len(text)
 		return nil
 	case "tool":
-		var tool struct{ Name string }
-		if json.Unmarshal(row.Item, &tool) == nil && tool.Name == "report" {
-			s.reportBytes = len(row.Item)
-		}
 		s.Head.ToolBytes += len(row.Item)
 		return nil
 	}

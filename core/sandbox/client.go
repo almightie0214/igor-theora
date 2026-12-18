@@ -190,18 +190,14 @@ func (w *Worker) WriteFile(path string, data []byte) error {
 	return err
 }
 
-func (w *Worker) Edit(path, old, replacement string) error {
-	return w.EditMany(path, []Edit{{Old: old, New: replacement}})
-}
-
 func (w *Worker) EditMany(path string, edits []Edit) error {
 	_, err := w.call(request{Op: "edit", Path: path, Edits: edits})
 	return err
 }
 
-func (w *Worker) Search(path, pattern, glob string) (string, error) {
-	res, err := w.call(request{Op: "search", Path: path, Pattern: pattern, Glob: glob})
-	return string(res.Data), err
+func (w *Worker) Search(path, pattern, glob string, around int) (*SearchResult, error) {
+	res, err := w.call(request{Op: "search", Path: path, Pattern: pattern, Glob: glob, ContextLines: around})
+	return res.Search, err
 }
 
 func (w *Worker) ReadLines(path string, first, last int) (string, error) {

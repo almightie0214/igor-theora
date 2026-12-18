@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -52,6 +53,8 @@ func (r *run) reviewSession(ctx context.Context, piece string, s session.Session
 	return r.session(ctx, piece, s, nil, checkpoint)
 }
 
+const taskGuidance = "사고 토큰을 최소화 하고 필요한 만큼만 추론하라. 올바른 아이디어를 재평가 하거나 긴 이론적 논의를 생성하지 말라. 행동과 검증으로 끝없는 숙고를 대체하고 사고와 최종응답을 간결히 하라."
+
 func (r *run) session(ctx context.Context, piece string, s session.Session, report *pieceReport, checkpoint store.Checkpoint) (session.Result, error) {
 	var err error
 	if checkpoint.ID == 0 {
@@ -71,6 +74,10 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 	}
 	if name := sessionStage(s, piece); name != "" {
 		defer r.enterStage(name, checkpoint.ID, "")()
+	}
+	s.Contract = strings.TrimSpace(s.Contract) + "\n\n" + taskGuidance
+	if runtime.GOOS == "windows" && (s.Role == "implementer" || s.Role == "reviewer") {
+		s.Contract += "\n" + sandbox.WindowsShellAdvice
 	}
 	s.Compact, s.Tools.Stall = r.opts.compact, r.opts.stall
 	var finishDelivery func(bool) error
@@ -207,6 +214,7 @@ func (p usageProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 		p.run.abort(err)
 		return codex.Response{}, err
 	}
+	req.DeveloperContract = true
 	resp, err := p.Provider.Complete(ctx, req)
 	if writeErr := p.record(round, resp, err); writeErr != nil {
 		p.run.abort(writeErr)

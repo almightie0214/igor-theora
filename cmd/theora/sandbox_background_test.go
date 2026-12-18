@@ -192,11 +192,21 @@ func TestStopBackground(t *testing.T) {
 
 func checkFinalOutput(t *testing.T, c *sandboxChat) {
 	t.Helper()
-	c.sandboxSend("Read the last output", testdir.CallReply("shell_output", "id", previewJob))
-	got := c.sandboxResult("Read the last output")
-	if !strings.Contains(got, "final line") || !strings.Contains(got, "build failed") || !strings.Contains(got, "exit_code=7") || strings.Contains(got, "Preview ready") {
-		t.Fatal(got)
+	const word = "Read the last output"
+	c.sendMessage(c.path, word)
+	next := receive(c.t, c.provider, c.eventsCh, "automatic background result")
+	var got string
+	for _, item := range next.input.Items {
+		if item.Role == "user" && strings.Contains(item.Text, "[background 1 완료") {
+			got += item.Text
+		}
 	}
+	if strings.Count(got, "final line") != 1 || !strings.Contains(got, "build failed") || !strings.Contains(got, "exit_code=7") || strings.Contains(got, "Preview ready") {
+		c.t.Errorf("automatic result: %s", got)
+	}
+	next.reply <- testdir.Text("The command failed.")
+	session := chatSession{testConsole: c.testConsole, events: c.eventsCh, path: c.path}
+	session.chatFinish(word)
 	c.sandboxSend("Recheck result", testdir.CallReply("shell_output", "id", previewJob))
 	status := c.sandboxResult("Recheck result")
 	if !strings.Contains(status, "exit_code=7") || strings.Contains(status, "build failed") || strings.Contains(status, "final line") || strings.Contains(status, "error:") {
@@ -244,5 +254,41 @@ const timer=setInterval(()=>{
 	got = c.sandboxResult("Quiet")
 	if !strings.Contains(got, "exit_code=0") || !strings.Contains(got, "before-quiet") || !strings.Contains(got, "출력을 쥔 자식") || strings.Contains(got, "too late") {
 		t.Fatal(got)
+	}
+}
+
+// An idle conversation must not create a turn on completion. The next request
+// carries a bounded excerpt; recall can retrieve the retained middle.
+func TestChatBackgroundDelivery(t *testing.T) {
+	t.Parallel()
+	c := actionConsole(t, testdir.Fixed(riskScores(0.1, 0.1, 0.1)))
+	c.mode = "full"
+	testdir.Write(t, filepath.Join(c.repo, "preview.cjs"), `console.log("prefix"+"한".repeat(600)+"MIDDLE"+"글".repeat(600)+"suffix");process.exitCode=7;`)
+	c.sandboxOpen()
+	c.sandboxSend("Build", testdir.CallReply("shell", "command", "node preview.cjs", "background", true))
+	if !strings.Contains(c.sandboxResult("Build"), "id=1") {
+		t.Fatal("background start failed")
+	}
+	waitConsole(t, c.eventsCh, "background ended", func() bool { return !previewGraphJob(c).EndedAt.IsZero() })
+	const word = "Check the build."
+	c.sendMessage(c.path, word)
+	next := receive(t, c.provider, c.eventsCh, "next user turn")
+	var text string
+	for _, item := range next.input.Items {
+		if item.Role == "user" && strings.Contains(item.Text, "[background 1 완료") {
+			text += item.Text
+		}
+	}
+	if strings.Count(text, "prefix") != 1 || !strings.Contains(text, "exit_code=7") || !strings.Contains(text, "suffix") || strings.Contains(text, "MIDDLE") || strings.Contains(text, "�") {
+		t.Fatalf("unexpected background excerpt %.120s", text)
+	}
+	_, ref, _ := strings.Cut(text, "recall(id=")
+	var id int
+	if _, err := fmt.Sscanf(ref, "%d", &id); err != nil {
+		t.Fatalf("missing completion reference: %v", err)
+	}
+	next.reply <- testdir.CallReply("recall", "id", id)
+	if got := c.sandboxResult(word); !strings.Contains(got, "MIDDLE") {
+		t.Fatal("missing recalled output")
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 )
 
 var ErrStreamBroken = fmt.Errorf("stream broken: %w", ErrProviderUnavailable)
@@ -54,7 +55,11 @@ func applyEvent(result *Response, name, data string, stream Stream) (bool, error
 	}
 	name = eventName(name, data)
 	switch name {
+	case "response.function_call_arguments.delta":
+		result.markOutput(false)
+		return false, nil
 	case "response.output_text.delta":
+		result.markOutput(false)
 		var part struct{ Delta string }
 		if stream != nil && json.Unmarshal([]byte(data), &part) == nil {
 			stream.Text(part.Delta)
@@ -69,8 +74,11 @@ func applyEvent(result *Response, name, data string, stream Stream) (bool, error
 		Response struct {
 			Error struct{ Code, Message string } `json:"error"`
 			Usage struct {
-				Input   *int `json:"input_tokens"`
-				Output  *int `json:"output_tokens"`
+				Input         *int `json:"input_tokens"`
+				Output        *int `json:"output_tokens"`
+				OutputDetails struct {
+					Reasoning *int `json:"reasoning_tokens"`
+				} `json:"output_tokens_details"`
 				Details struct {
 					Written *int `json:"cache_write_tokens"`
 					Cached  *int `json:"cached_tokens"`
@@ -82,6 +90,9 @@ func applyEvent(result *Response, name, data string, stream Stream) (bool, error
 		return false, fmt.Errorf("invalid stream event JSON: %w", ErrProviderUnavailable)
 	}
 	usage := event.Response.Usage
+	if usage.OutputDetails.Reasoning != nil {
+		result.ReasoningTokens = usage.OutputDetails.Reasoning
+	}
 	if usage.Details.Written != nil {
 		result.Usage.CacheWrite = *usage.Details.Written
 		result.Usage.Known.CacheWrite = true
@@ -91,17 +102,33 @@ func applyEvent(result *Response, name, data string, stream Stream) (bool, error
 		return false, nil
 	}
 	if name == "response.output_item.done" {
-		var item Item
-		if err := json.Unmarshal(event.Item, &item); err != nil {
-			return false, fmt.Errorf("invalid output item: %w", ErrProviderUnavailable)
-		}
-		result.Items = append(result.Items, item)
-		return false, nil
+		return false, result.appendOutput(event.Item)
 	}
 	result.Status = strings.TrimPrefix(name, "response.")
 	result.Error = event.Response.Error.Message
 	result.ErrorCode = event.Response.Error.Code
 	return true, nil
+}
+
+func (r *Response) appendOutput(raw json.RawMessage) error {
+	var item Item
+	if err := json.Unmarshal(raw, &item); err != nil {
+		return fmt.Errorf("invalid output item: %w", ErrProviderUnavailable)
+	}
+	if item.Kind == "function_call" || item.Kind == "message" {
+		r.markOutput(item.Kind == "function_call")
+	}
+	r.Items = append(r.Items, item)
+	return nil
+}
+
+func (r *Response) markOutput(tool bool) {
+	if r.Timing.FirstOutput.IsZero() {
+		r.Timing.FirstOutput = time.Now().UTC()
+	}
+	if tool && r.Timing.FirstTool.IsZero() {
+		r.Timing.FirstTool = time.Now().UTC()
+	}
 }
 
 func decodeResponses(r io.Reader, stream Stream) (Response, error) {

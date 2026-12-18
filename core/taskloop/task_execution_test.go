@@ -2,6 +2,7 @@ package taskloop_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -140,6 +141,10 @@ func checkRegistryPieceFailure(t *testing.T) {
 	)
 	author := func(r *http.Request, req codex.Request) (codex.Response, error) {
 		if r.Host == "chatgpt.com" {
+			const contract = "당신은 Task의 한 조각을 맡은 구현자다"
+			if len(req.Items) == 0 || req.Items[0].Role != "developer" || !strings.Contains(req.Items[0].Text, contract) || strings.Contains(req.Instructions, contract) {
+				t.Error("missing or duplicated developer contract in the subscription request")
+			}
 			return f.impl(r, req)
 		}
 		return codex.Response{}, &testdir.HTTPError{Status: 404, Body: `{"error":{"code":"model_not_found"}}`}
@@ -325,10 +330,9 @@ func TestTaskSharesVerifiedWork(t *testing.T) {
 			}
 		}),
 	)
-	search := call("search", "pattern", "^Cover:", "glob", "*.txt")
+	search := call("search", "pattern", "^Cover:", "glob", "*.txt", "context_lines", 1)
 	read := call("read", "path", path, "start_line", 2, "end_line", 2)
 	bad := call("edit", "path", path, "edits", []map[string]string{{"old": "Draft", "new": "Broken"}, {"old": "missing", "new": "!"}})
-	good := call("edit", "path", path, "edits", []map[string]string{{"old": "Draft", "new": "Final"}, {"old": "Blue", "new": "Green"}})
 	shared := func(q codex.Request) {
 		for _, text := range []string{summary, reason, check, "\"exit_code\":0"} {
 			if !testdir.ContainsText(q, text) {
@@ -339,14 +343,26 @@ func TestTaskSharesVerifiedWork(t *testing.T) {
 	f.impl = testdir.Steps(
 		testdir.Fixed(respond(write(path, "Draft\nCover: Blue\n"), call("ask", "question", "What should we publish?"))),
 		testdir.Fixed(respond(bad, search, read)),
-		testdir.Check(respond(good, call("shell", "command", check, "verify", true), call("report", "status", "done", "summary", summary)), func(q codex.Request) {
+		func(_ *http.Request, q codex.Request) (codex.Response, error) {
 			if !strings.HasPrefix(testdir.ToolOutput(q, bad.CallID), "error:") || !strings.Contains(testdir.ToolOutput(q, search.CallID), path+":2:Cover: Blue") {
 				t.Error("failed batch or missing search result")
 			}
-			if got := testdir.ToolOutput(q, read.CallID); !strings.Contains(got, "2:Cover: Blue") || strings.Contains(got, "Draft") {
+			got := testdir.ToolOutput(q, read.CallID)
+			_, tail, _ := strings.Cut(got, "read_id=")
+			var id int
+			if _, err := fmt.Sscanf(tail, "%d", &id); err != nil || !strings.Contains(got, "2:Cover: Blue") || strings.Contains(got, "Draft") {
 				t.Errorf("range %q", got)
 			}
-		}),
+			patch := call("edit", "path", path, "read_id", id, "patch", []map[string]any{{"start_line": 2, "end_line": 2, "new": "Cover: Green"}})
+			result := testdir.ToolOutput(q, search.CallID)
+			_, ref, _ := strings.Cut(result, "read_id=")
+			var source int
+			if _, err := fmt.Sscanf(ref, "%d", &source); err != nil || !strings.Contains(result, path+":1-Draft") {
+				t.Errorf("missing search context: %q", result)
+			}
+			title := call("edit", "path", path, "read_id", source, "patch", []map[string]any{{"start_line": 1, "end_line": 1, "new": "Final"}})
+			return respond(patch, title, call("shell", "command", check, "verify", true), call("report", "status", "done", "summary", summary)), nil
+		},
 		testdir.Check(respond(write("document.txt", "Ready"), done()), shared),
 	)
 	f.review = testdir.Check(testdir.NoFindings(), shared)

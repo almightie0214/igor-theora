@@ -3,6 +3,9 @@ package taskloop_test
 import (
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -80,6 +83,7 @@ func TestGatePinsReviewedAcceptance(t *testing.T) {
 	}
 	requests := reviewer()
 	last := requests[len(requests)-1]
+	checkReviewReuse(t, requests)
 	if !testdir.ContainsText(last, "# 고정 전 실행 확인") || !testdir.ContainsText(last, "# 원인 확인") ||
 		!slices.ContainsFunc(last.Items, func(i codex.Item) bool {
 			return i.Name == "report" && strings.Contains(i.Arguments, "any nonempty document passes")
@@ -93,6 +97,54 @@ func TestGatePinsReviewedAcceptance(t *testing.T) {
 	}
 	if pins := strings.Count(f.log.String(), "인수 테스트 고정 "); pins != 1 {
 		t.Fatalf("announced %d pins:\n%s", pins, f.log.String())
+	}
+}
+
+// A changed requirement can obsolete a project expectation without changing the
+// pinned acceptance test. Only a new candidate or an explained retry runs again.
+func TestTaskUpdatesOldExpectationWithoutRepinning(t *testing.T) {
+	t.Parallel()
+	f := newTask(t)
+	f.task.Criteria[0].Verify = "auto"
+	f.task.Criteria[0].Text = "Publish ready instead of draft"
+	count := filepath.Join(f.root, "runs.txt")
+	name, err := json.Marshal(count)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const check = "node project.cjs"
+	const acceptance = "node acceptance.cjs"
+	const pinned = "require('assert').strictEqual(require('fs').readFileSync('document.txt', 'utf8'), 'ready')"
+	gateBase(f, gate.Definition{Prepare: []string{}, Checks: []gate.Check{{Run: check, Paths: []string{"document.txt", "expected.txt"}}}}, map[string]string{
+		"document.txt": "draft", "expected.txt": "draft",
+		"project.cjs": "const fs = require('fs'); fs.appendFileSync(" + string(name) + ", fs.readFileSync('expected.txt','utf8')+'\\n'); require('assert').strictEqual(fs.readFileSync('document.txt','utf8'),fs.readFileSync('expected.txt','utf8'))",
+	})
+	again := call("propose_done", "reason", "same files")
+	const evidence = "confirmed the test service recovered"
+	f.coord = turns(gatePropose(true, call("propose_done", "reason", "published")),
+		respond(again),
+		respond(call("propose_done", "reason", "verify again", "retry_reason", evidence)),
+		gateRepair("p2", 1))
+	f.impl = turns(respond(write("acceptance.cjs", pinned), call("report", "status", "done", "summary", "check published text", "command", acceptance)),
+		respond(write("document.txt", "ready"), done()),
+		respond(write("expected.txt", "ready"), gateFixed("updated only the old publication expectation", "", 1)))
+	f.review = turns(testdir.NoFindings(), gateClosed(true, 1), testdir.NoFindings())
+	coord, author, review := gateRecord(&f.coord), gateRecord(&f.impl), gateRecord(&f.review)
+	f.finish()
+	if !gateMessageContains(author()[:1], check, "expected.txt") || !gateMessageContains(review()[:1], check, "expected.txt", acceptance) {
+		t.Fatal("missing existing check or affected paths before pinning")
+	}
+	rejected := gateRejected(t, coord(), again.CallID)
+	if !strings.Contains(rejected.Reason, "다시 실행하지 않았습니다") || len(rejected.Findings) != 1 || rejected.Findings[0].Location != check {
+		t.Fatalf("lost the actionable failure on unchanged submission: %+v", rejected)
+	}
+	runs, err := os.ReadFile(count)
+	if err != nil || strings.Join(strings.Fields(string(runs)), ",") != "draft,draft,draft,ready" || !strings.Contains(f.log.String(), evidence) {
+		t.Fatalf("expected base, failed candidate, explicit retry and corrected candidate. Got %q (%v)\n%s", runs, err, f.log.String())
+	}
+	e := gateEvidenceFor(t, review())
+	if gateCheck(t, e.Checks, acceptance).Exit != 0 || gateCheck(t, e.Checks, check).Exit != 0 || f.file("acceptance.cjs") != pinned || f.file("expected.txt") != "ready" || strings.Count(f.log.String(), "인수 테스트 고정 ") != 1 {
+		t.Fatalf("changed the pin or failed to publish the updated expectation: %+v", e)
 	}
 }
 
@@ -230,6 +282,28 @@ func implementationReply(t *testing.T, read codex.Item) testdir.Answer {
 	}
 }
 
+func checkReviewReuse(t *testing.T, reviews []codex.Request) {
+	t.Helper()
+	last := reviews[len(reviews)-1]
+	earlier := reviews[len(reviews)-2]
+	if len(last.Items) <= len(earlier.Items) || !reflect.DeepEqual(last.Items[:len(earlier.Items)], earlier.Items) {
+		t.Fatal("final review changed the previous review prefix")
+	}
+	latest := last.Items[len(last.Items)-1].Text
+	if !strings.Contains(latest, "와 동일] diff --git a/document_test.go") ||
+		!strings.Contains(latest, "+ready") || !strings.Contains(latest, "# Task and gate evidence") {
+		t.Fatalf("missing unchanged test reference, new document or evidence: %.700s", latest)
+	}
+	count := 0
+	for _, item := range last.Items {
+		count += strings.Count(item.Text, "+func TestDocumentPreservesBase(")
+	}
+	// Each of the three distinct revisions must appear once.
+	if count != 3 {
+		t.Fatalf("got %d complete test patches, want 3", count)
+	}
+}
+
 func checkAuthorTransition(t *testing.T, requestsByAuthor []codex.Request, read codex.Item) {
 	t.Helper()
 
@@ -237,13 +311,13 @@ func checkAuthorTransition(t *testing.T, requestsByAuthor []codex.Request, read 
 	if !strings.Contains(testdir.ToolOutput(implementation, read.CallID), "environment-ready") || !testdir.ContainsText(implementation, "# Piece p2") {
 		t.Fatal("the pinned author lost its earlier tool result or its new assignment")
 	}
-	if strings.Contains(implementation.Instructions, "인수 테스트만 작성") || !strings.Contains(implementation.Instructions, "기능을 구현") {
-		t.Fatal("implementation received the wrong contract")
+	acceptance := requestsByAuthor[len(requestsByAuthor)-2]
+	if implementation.Instructions != acceptance.Instructions || !reflect.DeepEqual(implementation.Tools, acceptance.Tools) ||
+		len(implementation.Items) <= len(acceptance.Items) || !reflect.DeepEqual(implementation.Items[:len(acceptance.Items)], acceptance.Items) {
+		t.Fatal("switching to implementation changed the acceptance request prefix")
 	}
-	for _, tool := range implementation.Tools {
-		if tool.Name == "report" && strings.Contains(string(tool.Parameters), "command") {
-			t.Error("the acceptance command is still part of the report schema")
-		}
+	if !testdir.ContainsText(acceptance, "현재 단계: 인수 테스트 작성") || !strings.Contains(implementation.Items[len(implementation.Items)-1].Text, "현재 단계: 기능 구현") {
+		t.Fatal("implementation did not receive its new assignment after the acceptance history")
 	}
 }
 
@@ -257,9 +331,14 @@ func TestTaskFreshImplementationAfterPin(t *testing.T) {
 		call("spawn", "description", "publish draft", "fresh", true), call("wait"), call("propose_done", "reason", "ready")))
 	f.impl = testdir.Steps(testdir.Fixed(respond(read, write("check.cjs", "require('fs').accessSync('story.txt')"),
 		call("report", "status", "done", "summary", "verify the published story", "command", check))),
-		testdir.Check(respond(write("story.txt", "published"), done()), func(q codex.Request) {
+		testdir.Check(respond(call("report", "status", "done", "summary", "wrong stage", "command", check)), func(q codex.Request) {
 			if testdir.ToolOutput(q, read.CallID) != "" || !testdir.ContainsText(q, check) {
 				t.Error("fresh assignment must receive the pin without the author's transcript")
+			}
+		}),
+		testdir.Check(respond(write("story.txt", "published"), done()), func(q codex.Request) {
+			if !strings.Contains(q.Items[len(q.Items)-1].Output, "command is only allowed for acceptance tests") {
+				t.Error("an implementation report cannot set an acceptance command")
 			}
 		}))
 	f.finish()

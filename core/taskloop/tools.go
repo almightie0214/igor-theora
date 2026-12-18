@@ -103,7 +103,9 @@ func (r *run) tools() []session.HarnessTool {
 			return output("ok", r.decide("decision", "orchestrator", a.values["situation"], a.values["choice"], a.values["reason"]))
 		}),
 		harnessTool("rollback", "Restore a workspace snapshot.", []string{"snapshot"}, nil, func(ctx context.Context, a toolArgs) toolResult { return r.rollback(ctx, a.values["snapshot"]) }),
-		harnessTool("propose_done", "Submit a candidate to the gate.", []string{"reason"}, nil, func(ctx context.Context, a toolArgs) toolResult { return r.propose(ctx, a.values["reason"]) }),
+		harnessTool("propose_done", "Submit a candidate. For an unchanged candidate with failed checks, give new evidence for rerunning in retry_reason.", []string{"reason"}, []string{"retry_reason"}, func(ctx context.Context, a toolArgs) toolResult {
+			return r.propose(ctx, a.values["reason"], a.values["retry_reason"])
+		}),
 		harnessTool("handoff", "Update interpretation and return the current handoff.", []string{"interpretation"}, nil, func(_ context.Context, a toolArgs) toolResult {
 			r.mu.Lock()
 			defer r.mu.Unlock()
