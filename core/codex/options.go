@@ -31,7 +31,7 @@ func CodexOptions(auth *Auth) Options {
 		Quota:            codexQuota,
 		QuotaFromHeaders: codexQuotaHeaders,
 		Limit:            codexBodyLimit,
-		Encode:           func(req Request) ([]byte, error) { return responsesBody(req, "chatgpt") },
+		Encode:           subscriptionBody,
 		Decode:           decodeResponses,
 		RouteHeader:      "x-codex-turn-state",
 		Headers: func(run string) map[string]string {
@@ -41,6 +41,16 @@ func CodexOptions(auth *Auth) Options {
 			}
 		},
 	}
+}
+
+func subscriptionBody(req Request) ([]byte, error) {
+	if req.DeveloperContract && req.Instructions != "" {
+		// The subscription endpoint does not reuse the instructions field.
+		contract := Item{Kind: "message", Role: "developer", Text: req.Instructions}
+		req.Items = append([]Item{contract}, req.Items...)
+		req.Instructions = "Follow the developer message."
+	}
+	return responsesBody(req, "chatgpt")
 }
 
 func CoralOptions() Options {

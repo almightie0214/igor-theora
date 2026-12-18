@@ -1,39 +1,35 @@
 package conversation
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/permission"
+	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
-const searchLimit = 200
-
-func search(ctx context.Context, project, profile, pattern, path, glob string, canRead func(string) (bool, error)) (string, error) {
+func search(ctx context.Context, project, profile, pattern, path, glob string, around int, canRead func(string) (bool, error)) (*sandbox.SearchResult, error) {
 	re, err := regexp.Compile(pattern)
 	if err != nil {
-		return "", fmt.Errorf("검색 정규식 오류: %w", err)
+		return nil, fmt.Errorf("검색 정규식 오류: %w", err)
 	}
 	if _, err := filepath.Match(glob, ""); err != nil {
-		return "", fmt.Errorf("검색 파일 패턴 오류: %w", err)
+		return nil, fmt.Errorf("검색 파일 패턴 오류: %w", err)
 	}
 	root := permission.Absolute(project, profile, path)
 	info, err := os.Stat(root)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	var hits []string
+	var hits sandbox.SearchResult
 	visit := func(name string) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -56,15 +52,11 @@ func search(ctx context.Context, project, profile, pattern, path, glob string, c
 		if err != nil {
 			display = name
 		}
-		lines, err := searchFile(ctx, name, filepath.ToSlash(display), re, searchLimit-len(hits))
-		if err != nil {
-			return err
+		err = hits.Scan(ctx, name, filepath.ToSlash(display), re, around)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
 		}
-		hits = append(hits, lines...)
-		if len(hits) == searchLimit {
-			return fs.SkipAll
-		}
-		return nil
+		return err
 	}
 	if info.IsDir() {
 		err = searchFiles(ctx, root, visit)
@@ -72,9 +64,9 @@ func search(ctx context.Context, project, profile, pattern, path, glob string, c
 		err = visit(root)
 	}
 	if err != nil && !errors.Is(err, fs.SkipAll) {
-		return "", err
+		return nil, err
 	}
-	return strings.Join(hits, "\n"), nil
+	return &hits, nil
 }
 
 func searchGlob(glob, name, rel string) bool {
@@ -157,53 +149,4 @@ func searchGitFiles(ctx context.Context, root string, visit func(string) error) 
 		}
 	}
 	return nil
-}
-
-func searchFile(ctx context.Context, name, display string, re *regexp.Regexp, remaining int) ([]string, error) {
-	f, err := os.Open(name)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() {
-		return nil, err
-	}
-	reader := bufio.NewReader(f)
-	prefix, err := reader.Peek(reader.Size())
-	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, err
-	}
-	if bytes.IndexByte(prefix, 0) >= 0 {
-		return nil, nil
-	}
-	return searchLines(ctx, reader, display, re, remaining)
-}
-
-func searchLines(ctx context.Context, reader *bufio.Reader, display string, re *regexp.Regexp, remaining int) ([]string, error) {
-	var hits []string
-	for line := 1; ; line++ {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		data, err := reader.ReadBytes('\n')
-		if bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) {
-			return nil, nil
-		}
-		if len(data) > 0 && len(hits) < remaining {
-			data = bytes.TrimSuffix(bytes.TrimSuffix(data, []byte("\n")), []byte("\r"))
-			if re.Match(data) {
-				hits = append(hits, fmt.Sprintf("%s:%d:%s", display, line, data))
-			}
-		}
-		if errors.Is(err, io.EOF) {
-			return hits, nil
-		}
-		if err != nil {
-			return nil, err
-		}
-	}
 }

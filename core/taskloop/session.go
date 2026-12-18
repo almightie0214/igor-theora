@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -18,40 +19,50 @@ func (r *run) event(piece, role, kind, summary, path string) error {
 	return r.opts.Store.Event(r.task.ID, r.round, piece, role, kind, strings.Join(strings.Fields(summary), " "), path, nil)
 }
 func (r *run) gateSession(ctx context.Context, s session.Session) (session.Result, error) {
-	s.Role, s.Provider = "reviewer", r.opts.roles.Reviewer
-	s.ReviewTurn = fmt.Sprintf("%d/%s", r.round, s.ReviewTurn)
-	return r.readSession(ctx, "", s)
+	s.ReviewTurn = fmt.Sprintf("final/%d/%s", r.round, s.ReviewTurn)
+	s.ReviewPrompt = r.sharedEvidence("") + "\n" + s.ReviewPrompt
+	return r.reviewSession(ctx, "", s)
 }
 
-func (r *run) readSession(ctx context.Context, piece string, s session.Session) (session.Result, error) {
-	if s.ReviewTurn != "" {
-		checkpoint, err := r.checkpoint(piece, s.Role)
-		if err != nil {
+// Parallel pieces may request a review at the same time. Hold the lock from
+// checkpoint lookup through the last transcript write, never while implementing.
+func (r *run) reviewSession(ctx context.Context, piece string, s session.Session) (session.Result, error) {
+	r.reviewMu.Lock()
+	defer r.reviewMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return session.Result{}, err
+	}
+	if piece == "" {
+		// Final review can only use the independently checked candidate.
+		if err := r.closeReviewer(); err != nil {
 			return session.Result{}, err
 		}
-		// A changed specification can require a different judgement
-		// for the same snapshot and round after restarting a stopped Task.
-		s.ReviewTurn = fmt.Sprintf("%x/%s", sha256.Sum256([]byte(s.TaskBrief)), s.ReviewTurn)
-		inbox := make(chan session.Message, 1)
-		inbox <- session.Message{From: "harness", Text: s.ReviewPrompt}
-		s.Inbox = inbox
-		return r.session(ctx, piece, s, nil, checkpoint)
 	}
-	brief := s.Brief
-	for {
-		res, err := r.session(ctx, piece, s, nil, store.Checkpoint{})
-		if err != nil || res.Reason != session.ContextFull {
-			return res, err
-		}
-		r.mu.Lock()
-		s.Brief = brief + "\n\n# Handoff\n" + r.handoffTextLocked()
-		r.mu.Unlock()
+	s.Role, s.Provider, s.Contract = "reviewer", r.opts.roles.Reviewer, reviewerContract
+	s.AgentsMD, s.ClaudeMD = r.agents, r.claude
+	s.Tools.Review = true
+	checkpoint, err := r.checkpoint("", s.Role)
+	if err != nil {
+		return session.Result{}, err
 	}
+	// A changed specification may require a new verdict on the same snapshot.
+	s.ReviewTurn = fmt.Sprintf("%x/%s", sha256.Sum256([]byte(s.TaskBrief)), s.ReviewTurn)
+	inbox := make(chan session.Message, 1)
+	inbox <- session.Message{From: "harness", Text: s.ReviewPrompt}
+	s.Inbox = inbox
+	return r.session(ctx, piece, s, nil, checkpoint)
 }
+
+const taskGuidance = "사고 토큰을 최소화 하고 필요한 만큼만 추론하라. 올바른 아이디어를 재평가 하거나 긴 이론적 논의를 생성하지 말라. 행동과 검증으로 끝없는 숙고를 대체하고 사고와 최종응답을 간결히 하라."
+
 func (r *run) session(ctx context.Context, piece string, s session.Session, report *pieceReport, checkpoint store.Checkpoint) (session.Result, error) {
 	var err error
 	if checkpoint.ID == 0 {
-		checkpoint, err = r.opts.Store.StartSession(r.task.ID, piece, s.Role, r.dir)
+		owner := piece
+		if s.Role == "reviewer" {
+			owner = "" // Events and usage retain the reviewed piece.
+		}
+		checkpoint, err = r.opts.Store.StartSession(r.task.ID, owner, s.Role, r.dir)
 	} else {
 		s.Resume = true
 		err = r.opts.Store.ReopenSession(checkpoint.ID)
@@ -63,6 +74,10 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 	}
 	if name := sessionStage(s, piece); name != "" {
 		defer r.enterStage(name, checkpoint.ID, "")()
+	}
+	s.Contract = strings.TrimSpace(s.Contract) + "\n\n" + taskGuidance
+	if runtime.GOOS == "windows" && (s.Role == "implementer" || s.Role == "reviewer") {
+		s.Contract += "\n" + sandbox.WindowsShellAdvice
 	}
 	s.Compact, s.Tools.Stall = r.opts.compact, r.opts.stall
 	var finishDelivery func(bool) error
@@ -104,9 +119,8 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 				return
 			}
 		}
-		if report != nil && e.Work != nil && e.Work.Command != "" {
-			report.command(e.Work, backgrounds)
-			recordErr = r.opts.Store.PieceCommands(r.task.ID, piece, report.Commands)
+		if report != nil && e.Work != nil {
+			recordErr = r.recordWork(piece, report, e.Work, backgrounds)
 			if recordErr != nil {
 				r.abort(recordErr)
 			}
@@ -151,7 +165,7 @@ func (r *run) specReceived() error {
 }
 
 func (p *pieceReport) command(w *session.WorkFact, backgrounds map[uint64]int) {
-	f := commandFact{Command: w.Command, Exit: w.Exit, Stopped: w.Stopped, Error: w.Fault()}
+	f := commandFact{Command: w.Command, Verify: w.Verify, Dir: w.Dir, Exit: w.Exit, Stopped: w.Stopped, Error: w.Fault()}
 	if w.Background != 0 {
 		if i, ok := backgrounds[w.Background]; ok {
 			p.Commands[i] = f
@@ -200,6 +214,7 @@ func (p usageProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 		p.run.abort(err)
 		return codex.Response{}, err
 	}
+	req.DeveloperContract = true
 	resp, err := p.Provider.Complete(ctx, req)
 	if writeErr := p.record(round, resp, err); writeErr != nil {
 		p.run.abort(writeErr)
@@ -278,4 +293,15 @@ func (r *run) stalled(who, command, stopped string) error {
 	}
 	return r.decide("decision", "harness", who+" 명령이 진전 없음", "명령을 멈춤: "+command,
 		fmt.Sprintf("%s · %s %s 동안 출력과 입출력이 늘지 않음", who, sandbox.StopText(stopped), cmp.Or(r.opts.stall, sandbox.DefaultStall)))
+}
+
+func (r *run) recordWork(piece string, report *pieceReport, work *session.WorkFact, backgrounds map[uint64]int) error {
+	if work.FirstLine > 0 {
+		report.noteRange(work.Path, work.FirstLine, work.LastLine)
+	}
+	if work.Command == "" {
+		return nil
+	}
+	report.command(work, backgrounds)
+	return r.opts.Store.PieceCommands(r.task.ID, piece, report.Commands)
 }

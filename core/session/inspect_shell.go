@@ -13,6 +13,7 @@ import (
 )
 
 type shellCommand struct {
+	Acceptance  bool         `json:"acceptance,omitempty"`
 	Network     []string     `json:"network,omitempty"`
 	At          string       `json:"at"`
 	NotRun      string       `json:"not_run,omitempty"`
@@ -97,7 +98,7 @@ func (s *inspection) shellCall(id int, at string, item codex.Item) {
 			command = "shell"
 		}
 		s.requested[item.CallID] = len(s.Commands)
-		s.Commands = append(s.Commands, shellCommand{At: at, Tail: []string{}, ID: id, Command: command})
+		s.Commands = append(s.Commands, shellCommand{Acceptance: s.acceptance, At: at, Tail: []string{}, ID: id, Command: command})
 		return
 	}
 	if item.Name == "shell_output" {
@@ -110,7 +111,7 @@ func (s *inspection) shellCall(id int, at string, item codex.Item) {
 func (c *shellCommand) collectOutput(item codex.Item, row entry[json.RawMessage]) {
 	f := row.Work
 	result := item.Output
-	if result == "" && row.Source == "status" {
+	if result == "" && (row.Source == "status" || isCompletion(row.Work)) {
 		result = item.Text
 	}
 	head, out, ok := strings.Cut(result, "\nstdout:\n")

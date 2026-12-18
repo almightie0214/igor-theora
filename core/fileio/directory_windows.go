@@ -9,20 +9,40 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+func SandboxUserSID() (*windows.SID, error) {
+	computer, err := os.Hostname()
+	if err != nil {
+		return nil, err
+	}
+	sid, _, _, err := windows.LookupSID("", computer+`\theora-sandbox`)
+	return sid, err
+}
+
 // Protect new directories from inherited grants. Pin the owner to the
 // user even if the token's default owner is a group.
-func privateDirectorySecurity() (*windows.SECURITY_DESCRIPTOR, error) {
+func privateDirectorySecurity(workspace bool) (*windows.SECURITY_DESCRIPTOR, error) {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		return nil, err
 	}
 	sid := user.User.Sid.String()
-	return windows.SecurityDescriptorFromString("O:" + sid + "D:P(A;OICI;FA;;;" + sid + ")(A;OICI;FA;;;SY)")
+	sddl := "O:" + sid + "D:P(A;OICI;FA;;;" + sid + ")(A;OICI;FA;;;SY)"
+	if workspace {
+		// Build tools open each ancestor for generic read. Never propagate
+		// this permission to the worktree, caches or private temp folders.
+		reader, err := SandboxUserSID()
+		if err == nil {
+			sddl += "(A;;GRGX;;;" + reader.String() + ")"
+		} else if !errors.Is(err, windows.ERROR_NONE_MAPPED) {
+			return nil, err
+		}
+	}
+	return windows.SecurityDescriptorFromString(sddl)
 }
 
 // createPrivateDirectory installs a protected DACL before the directory becomes visible.
-func createPrivateDirectory(dir string) error {
-	sd, err := privateDirectorySecurity()
+func createPrivateDirectory(dir string, workspace bool) error {
+	sd, err := privateDirectorySecurity(workspace)
 	if err != nil {
 		return &os.PathError{Op: "directory security", Path: dir, Err: err}
 	}
@@ -54,7 +74,7 @@ func CreatePrivateDirectoryAt(parent *os.Root, name string) error {
 	if err != nil {
 		return err
 	}
-	sd, err := privateDirectorySecurity()
+	sd, err := privateDirectorySecurity(false)
 	if err != nil {
 		return err
 	}

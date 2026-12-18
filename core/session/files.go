@@ -1,0 +1,95 @@
+package session
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/almightie0214/igor-theora/core/sandbox"
+)
+
+var (
+	sourceRead   = tool{"read", "Read text or view a PNG, JPEG, GIF or WebP image. For numbered lines use inclusive start_line and/or end_line (1-based, up to 200 lines).", []string{"path"}, []string{"start_line", "end_line"}}
+	searchSource = tool{"search", "Search workspace text using a Go regular expression. Optional path and filename glob. context_lines adds 0-20 lines on each side. Matches path:line:text, context path:line-text. Up to 200 lines, 32 KiB.", []string{"pattern"}, []string{"path", "glob", "context_lines"}}
+	sourceEdit   = tool{"edit", "Use old/new or edits [{old,new}] for unique text. For whole lines use read_id from read or search and patch [{start_line,end_line,new}] in ascending, non-overlapping original line order (inclusive). Stay in one file and only edit lines shown. Supply only replacement text; empty deletes lines. Stale targets abort the entire edit.", []string{"path"}, []string{"old", "new", "edits", "read_id", "patch"}}
+	editSchema   = reportSchema[sandbox.Replacement]()
+	patchSchema  = reportSchema[lineChange]()
+)
+
+func (a *arguments) sourceOption(key string, data json.RawMessage) error {
+	if key == "edits" {
+		var rows any
+		if json.Unmarshal(data, &rows) != nil || editSchema.Validate(rows) != nil || json.Unmarshal(data, &a.edits) != nil || len(a.edits) == 0 {
+			return errors.New("edits must be a nonempty array of old/new string pairs")
+		}
+		return nil
+	}
+	if key == "patch" {
+		var rows any
+		if json.Unmarshal(data, &rows) != nil || patchSchema.Validate(rows) != nil || json.Unmarshal(data, &a.patch) != nil || len(a.patch) == 0 {
+			return errors.New("patch must contain start_line, end_line and new for each change")
+		}
+		return nil
+	}
+	var n int
+	if json.Unmarshal(data, &n) != nil || n <= 0 {
+		return fmt.Errorf("%s must be a positive integer", key)
+	}
+	if key == "read_id" {
+		a.readID = n
+	} else if key == "start_line" {
+		a.first = n
+	} else {
+		a.last = n
+	}
+	return nil
+}
+
+func (s *conversation) workerTool(ctx context.Context, e Executor, name string, a arguments) (string, error) {
+	path := a.text["path"]
+	switch name {
+	case "shell":
+		return s.shell(ctx, e, a), nil
+	case "write":
+		return "ok", e.WriteFile(path, []byte(a.text["content"]))
+	case "read":
+		if a.first == 0 && a.last == 0 {
+			text, _ := s.read(e, path)
+			return text, nil
+		}
+		return s.readRange(e, path, a)
+	case "edit":
+		edits, err := s.resolveEdits(path, a)
+		if err != nil {
+			return "", err
+		}
+		return "ok", e.EditMany(path, edits)
+	case "search":
+		hits, err := e.Search(path, a.text["pattern"], a.text["glob"], a.around)
+		if err != nil {
+			return "", err
+		}
+		return s.searchOutput(hits), nil
+	}
+	return "", fmt.Errorf("unknown worker tool %q", name)
+}
+
+func (s *conversation) readRange(e Executor, path string, a arguments) (string, error) {
+	if a.last > 0 && a.last < a.first {
+		return "", errors.New("end_line precedes start_line")
+	}
+	text, err := e.ReadLines(path, max(1, a.first), a.last)
+	if err == nil && text != "" {
+		lines := strings.Count(text, "\n")
+		if strings.HasSuffix(text, "[output limit reached; narrow the query]\n") {
+			lines--
+		}
+		first := max(1, a.first)
+		if lines > 0 {
+			s.work = &WorkFact{Action: "read", Path: path, FirstLine: first, LastLine: first + lines - 1}
+		}
+	}
+	return text, err
+}

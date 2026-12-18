@@ -12,7 +12,9 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 )
 
-const ShellAdvice = "셸은 기본으로 샌드박스에서 실행한다. 네트워크는 웹 규칙과 판정을 거치며 프록시를 거치지 않는 SSH·직접 TCP 연결은 막힌다. Windows 샌드박스에서는 Python 임시 폴더 만들기가 거부되며 Schannel 기반 HTTPS를 사용할 수 없다."
+const ShellAdvice = "셸은 기본으로 샌드박스에서 실행한다. 네트워크는 웹 규칙과 판정을 거치며 프록시를 거치지 않는 SSH·직접 TCP 연결은 막힌다. " + WindowsShellAdvice
+
+const WindowsShellAdvice = "Windows 샌드박스에서는 Schannel 기반 HTTPS를 사용할 수 없다. Python의 tempfile.TemporaryDirectory()는 워커 전용 TEMP를 사용한다. 저장소 안에서는 환경에 따라 os.mkdir(..., 0o700)이 거부될 수 있으므로 TEMP 아래에 만든다. 전용 폴더의 최상위 목록은 볼 수 없다."
 
 func (p *Policy) profilePrograms(profile string, secrets []string) (string, error) {
 	protected := slices.Concat(secrets, p.Private, []string{filepath.Join(profile, ".theora")})

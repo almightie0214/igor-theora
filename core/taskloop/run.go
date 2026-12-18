@@ -84,6 +84,7 @@ type run struct {
 	heads                          baseHeads
 	landing                        store.Landing
 	landingErr                     error
+	noProgressDetail               string
 	agents, claude                 string
 	ctx                            context.Context
 	cancel                         context.CancelFunc
@@ -91,6 +92,8 @@ type run struct {
 	workers                        sync.WaitGroup
 	workspaceState
 	mu             sync.Mutex // Protects piece state, pending events and handoff facts.
+	reviewMu       sync.Mutex // Serializes access to the Task reviewer and its transcript.
+	reviewer       *reviewWorker
 	pieces         []*piece
 	pending        []pieceEvent
 	changed        chan struct{}
@@ -227,7 +230,7 @@ func prepareRun(ctx context.Context, id string, opts Options, previous *store.Ta
 		return nil, err
 	}
 	r.startBase = start
-	if err := r.register(); err != nil {
+	if err := r.register(ctx); err != nil {
 		return nil, errors.Join(err, r.oldCleanup)
 	}
 	// Both directory names are now durable. An interrupted creation can be
@@ -241,16 +244,14 @@ func prepareRun(ctx context.Context, id string, opts Options, previous *store.Ta
 func (r *run) execute(ctx context.Context) (result Result, err error) {
 	result.Dir = r.dir
 	workspace := filepath.Dir(r.work)
-	if err := os.Mkdir(workspace, 0700); err != nil {
+	if err := fileio.CreateWorkspaceDirectory(workspace); err != nil {
 		return result, err
 	}
 	r.ctx, r.cancel = context.WithCancel(ctx)
 	defer func() {
 		r.cancel()
 		r.workers.Wait()
-		for _, p := range r.pieces {
-			err = errors.Join(err, r.closeReviewer(p))
-		}
+		err = errors.Join(err, r.closeReviewer())
 		if r.workerFailure != nil {
 			if !errors.Is(err, r.workerFailure) {
 				err = errors.Join(r.workerFailure, err)
@@ -280,7 +281,7 @@ func (r *run) execute(ctx context.Context) (result Result, err error) {
 	}
 	result.Reason, err = r.driveWorkspace(workspace)
 	if result.Reason == "no_progress" {
-		result.Detail = noProgressDetail
+		result.Detail = r.noProgressDetail
 	}
 	result.Landing = r.landing
 	return result, errors.Join(err, r.landingErr)

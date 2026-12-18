@@ -3,7 +3,6 @@ package conversation
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,8 +28,8 @@ func parseTask(raw json.RawMessage) (taskArgs, error) {
 }
 
 type toolArgs struct {
-	ID, Text, Pattern, Path, Glob string
-	Items                         []store.Todo
+	ID, Text string
+	Items    []store.Todo
 }
 type toolFunc func(context.Context, toolArgs) (string, error)
 
@@ -84,7 +83,6 @@ func (l *live) tools() []session.HarnessTool {
 		required          []string
 		run               toolFunc
 	}{
-		{"search", "파일에서 정규식을 검색한다.", map[string]any{"pattern": str, "path": str, "glob": str}, []string{"pattern"}, l.searchFiles},
 		{"todo", "할 일 목록 전체를 바꾼다.", map[string]any{"items": array(todo)}, []string{"items"}, l.todo},
 		{"task_status", "Task 진행 상태를 본다.", withID, []string{}, func(ctx context.Context, a toolArgs) (string, error) { return l.TaskStatus(ctx, a.ID) }},
 		{"task_record", "Task 결정, 판정, 조각, 사람 원문과 전달 기록을 읽는다.", withID, []string{"id"}, l.taskRecord},
@@ -164,13 +162,6 @@ func (l *live) visualTools() []session.HarnessTool {
 }
 func (l *live) todo(_ context.Context, a toolArgs) (string, error) {
 	return "할 일 목록을 저장함", l.Store.SetTodos(l.c.ID, a.Items, false)
-}
-func (l *live) searchFiles(ctx context.Context, a toolArgs) (string, error) {
-	return search(ctx, l.c.Repo, l.Profile, a.Pattern, a.Path, a.Glob, func(path string) (bool, error) {
-		p := Pending{ID: rand.Text(), Action: "read", Tool: "search", Target: path, Summary: path}
-		out, err := l.authorize(ctx, p)
-		return out == "", err
-	})
 }
 func (l *live) addTask(ctx context.Context, _ json.RawMessage) (string, error) {
 	a := l.approvedTask

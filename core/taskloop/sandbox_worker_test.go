@@ -89,8 +89,13 @@ console.log("Finished reading");`)
 	f.git("commit", "-m", "Add a reader")
 	active := call("shell", "command", "node progress.cjs")
 	idle := call("shell", "command", `node -e "setInterval(() => {}, 60000)"`, "timeout_seconds", 15)
-	f.impl = testdir.Steps(testdir.Fixed(respond(active, idle)),
+	// On Windows this increases OtherOperationCount without transferring bytes.
+	probe := call("shell", "command", `node -e "const fs=require('node:fs'),end=Date.now()+4000;while(Date.now()<end)fs.existsSync('missing-progress-probe.txt')"`, "timeout_seconds", 15)
+	f.impl = testdir.Steps(testdir.Fixed(respond(active, idle, probe)),
 		testdir.Check(respond(write("document.txt", "Progress checked."), done()), func(q codex.Request) {
+			if got := testdir.ToolOutput(q, probe.CallID); !strings.Contains(got, "stopped=stalled") {
+				t.Errorf("metadata loop should stall: %s", got)
+			}
 			running := testdir.ToolOutput(q, active.CallID)
 			stopped := testdir.ToolOutput(q, idle.CallID)
 			if !strings.Contains(running, "Finished reading") || !strings.Contains(running, "exit_code=0") || !strings.Contains(stopped, "stopped=stalled") {

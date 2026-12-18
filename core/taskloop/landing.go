@@ -24,7 +24,7 @@ func (r *run) drive() (string, error) {
 		if err != nil {
 			return "", err
 		}
-		res := r.proposalLoop(r.ctx, h.Proposal, true)
+		res := r.proposalLoop(r.ctx, proposal{reason: h.Proposal, conflict: h.CheckConflict}, true)
 		if res.err != nil {
 			return "", res.err
 		}
@@ -38,10 +38,10 @@ func (r *run) drive() (string, error) {
 	}
 	return r.coordinate()
 }
-func (r *run) proposalLoop(ctx context.Context, reason string, passed bool) toolResult {
+func (r *run) proposalLoop(ctx context.Context, p proposal, passed bool) toolResult {
 	for {
 		if !passed {
-			res := r.catchAndJudge(ctx, reason)
+			res := r.catchAndJudge(ctx, p)
 			if res.end != "passed" || res.err != nil {
 				return res
 			}
@@ -73,7 +73,7 @@ func (r *run) proposalLoop(ctx context.Context, reason string, passed bool) tool
 		r.landing = store.Landing{}
 	}
 }
-func (r *run) catchAndJudge(ctx context.Context, reason string) toolResult {
+func (r *run) catchAndJudge(ctx context.Context, p proposal) toolResult {
 	t, err := r.target(ctx)
 	if err != nil {
 		return output("", err)
@@ -107,7 +107,7 @@ func (r *run) catchAndJudge(ctx context.Context, reason string) toolResult {
 			return output("", err)
 		}
 	}
-	return r.judge(ctx, reason)
+	return r.judge(ctx, p)
 }
 
 func (r *run) landLocked(ctx context.Context) (again bool, err error) {

@@ -10,34 +10,101 @@ import (
 )
 
 type intervention struct {
-	Signals []string `json:"signals,omitempty"`
-	Count   int      `json:"repeat_count"`
-	Stage   string   `json:"intervention_stage,omitempty"`
+	PreviousCheckRound int      `json:"previous_check_round,omitempty"`
+	Signals            []string `json:"signals,omitempty"`
+	Count              int      `json:"repeat_count"`
+	Stage              string   `json:"intervention_stage,omitempty"`
 }
 
-const noProgressDetail = "분할 뒤에도 무진전이 이어져 Task를 멈춤"
+// The base is deliberately process-local. Resume, base changes, preparation
+// errors and interrupted commands always get fresh checks.
+func (h roundVerdict) previousFailure(history []roundVerdict) *roundVerdict {
+	for i, w := range slices.Backward(history) {
+		if w.base != h.base || w.tree != h.tree || w.Pass || w.PreviousCheckRound != 0 || w.Review.Reason != "" {
+			continue
+		}
+		if h.CheckConflict != "" && w.Review.Findings == nil && gate.OnlyCheckFailures(w.Failed, w.Flags) {
+			continue
+		}
+		if !slices.ContainsFunc(w.Failed, func(c gate.CheckResult) bool {
+			return c.Stage == "prepare" || c.Stopped != ""
+		}) {
+			return &history[i]
+		}
+	}
+	return nil
+}
 
-func (h *roundVerdict) compare(history []roundVerdict, repeats int) {
+func (h *roundVerdict) reuseFailure(prev *roundVerdict) gate.Verdict {
+	h.PreviousCheckRound = prev.Round
+	h.Reason = fmt.Sprintf("%d회차와 같은 작업본이어서 검사와 리뷰를 다시 실행하지 않았습니다. 당시 미달 사유는 %s입니다.", prev.Round, prev.Reason)
+	h.Changes, h.Flags, h.Review = prev.Changes, prev.Flags, prev.Review
+	h.Failed, h.Findings = prev.Failed, prev.Findings
+	h.FailureKeys = slices.Clone(prev.FailureKeys)
+	return gate.Verdict{Snapshot: h.Snapshot, Reason: h.Reason, Checks: h.Failed, Flags: h.Flags, Review: h.Review}
+}
+
+const changeRestrictions = "Task 원문·제약·제외 범위에 명시된 파일과 기존 테스트 기대값의 변경 금지는 일반 테스트 갱신 지침과 조율자 결정보다 항상 우선한다."
+
+const checkConflict = "기존 필수 검사와 변경 금지 조건을 함께 지킬 수 있는지 확인한다. 양립할 수 없으면 검사를 빼거나 금지된 변경과 복원을 반복하지 말고 충돌하는 조건, 검사 위치와 재현 근거를 기록해 보고한다."
+
+const conflictReview = "구현·보존 동작·준비와 고정 인수 테스트를 모두 확인하고 checks 실패가 전부 명시적 변경 금지와 새 요구의 직접 충돌일 때만 조율자가 propose_done의 check_conflict로 최종 리뷰를 요청한다. 변경 금지가 명시되지 않은 일반 검사 실패에는 사용하지 않는다."
+
+func checkExpectation(c gate.CheckResult) string {
+	switch c.Stage {
+	case "checks":
+		return changeRestrictions + " " + checkConflict + " 보존할 동작이 깨졌다면 구현을 고친다. 변경이 허용된 고정 밖의 기대값 중 명시적으로 바뀐 요구와 충돌하는 부분만 갱신한다. " + conflictReview
+	case "acceptance":
+		return changeRestrictions + " " + checkConflict + " 고정 파일과 명령을 유지하고 구현을 확인한다. 정상 결과까지 거부한다면 그 근거를 보고한다."
+	default:
+		return "준비 명령의 실패 원인과 실행 환경을 확인한다."
+	}
+}
+
+// Return the earlier attempt that triggered feedback, even across other failures.
+func (h *roundVerdict) compare(history []roundVerdict, repeats int) roundVerdict {
 	slices.Sort(h.FailureKeys)
 	h.FailureKeys = slices.Compact(h.FailureKeys)
 	if h.Pass || len(history) == 0 {
-		return
+		return roundVerdict{}
 	}
 	last := len(history) - 1
-	prev := history[last]
-	if len(h.FailureKeys) > 0 && slices.Equal(h.FailureKeys, prev.FailureKeys) {
-		h.Signals = append(h.Signals, "same_failure")
+	match := history[last]
+	if len(h.FailureKeys) > 0 {
+		for _, w := range slices.Backward(history) {
+			if !w.Pass && slices.Equal(h.FailureKeys, w.FailureKeys) {
+				match = w
+				h.Signals = append(h.Signals, "same_failure")
+				break
+			}
+		}
 	}
-	if h.tree == prev.tree {
+	// The session validates reraises against the supplied final review.
+	// A replay retains the original links but makes no new review claims.
+	if h.PreviousCheckRound == 0 && slices.ContainsFunc(h.Review.Findings, func(f session.Finding) bool {
+		return f.FailureKey == "" && f.Reraises != 0
+	}) {
+		match = previousReview(history)
+		h.Signals = append(h.Signals, "최종 리뷰에서 같은 지적이 반복됨")
+	}
+	if h.tree == history[last].tree {
 		h.Signals = append(h.Signals, "no_diff")
 	}
-	if slices.ContainsFunc(history[:last], func(w roundVerdict) bool { return w.tree == h.tree }) {
-		h.Signals = append(h.Signals, "returned_to_tree")
+	for _, w := range slices.Backward(history[:last]) {
+		if w.tree == h.tree {
+			if match.tree != h.tree {
+				match = w
+			}
+			h.Signals = append(h.Signals, "returned_to_tree")
+			break
+		}
 	}
 	if len(h.Signals) > 0 {
-		h.Count = repeats + 1
-		h.Stage = [...]string{"feedback", "new_session", "split", "stop"}[h.Count-1]
+		stages := [...]string{"feedback", "new_session", "split", "stop"}
+		h.Count = min(repeats, len(stages)-1) + 1
+		h.Stage = stages[h.Count-1]
 	}
+	return match
 }
 
 type attempt struct {
@@ -45,14 +112,14 @@ type attempt struct {
 	Snapshot    string            `json:"snapshot"`
 	FailureKeys []string          `json:"failure_keys"`
 	Review      gate.ReviewResult `json:"review"`
-	Pieces      []*piece          `json:"pieces"`
+	Pieces      []string          `json:"pieces"`
 }
 
 func (r *run) attemptsLocked(history []roundVerdict) []attempt {
-	pieces := make(map[int][]*piece)
+	pieces := make(map[int][]string)
 	for _, p := range r.pieces {
 		for _, n := range p.Rounds {
-			pieces[n] = append(pieces[n], p)
+			pieces[n] = append(pieces[n], p.ID)
 		}
 	}
 	attempts := make([]attempt, 0, len(history))
@@ -62,7 +129,7 @@ func (r *run) attemptsLocked(history []roundVerdict) []attempt {
 	return attempts
 }
 
-func (r *run) interveneLocked(h roundVerdict) (toolResult, *gate.Decision) {
+func (r *run) interveneLocked(h, match roundVerdict) (toolResult, *gate.Decision) {
 	summary := struct {
 		roundVerdict
 		Attempts    []attempt `json:"attempts,omitempty"`
@@ -72,11 +139,11 @@ func (r *run) interveneLocked(h roundVerdict) (toolResult, *gate.Decision) {
 	var reason string
 	switch h.Stage {
 	case "feedback":
-		summary.Attempts = r.attemptsLocked(r.verdicts[len(r.verdicts)-2:])
-		reason = "후보와 실패 근거, 조각 결과를 함께 돌려주어 이전 시도를 다시 검토하게 함"
+		summary.Attempts = r.attemptsLocked([]roundVerdict{match, h})
+		reason = "후보와 실패 근거, 담당 조각 번호를 함께 돌려주어 이전 시도를 다시 검토하게 함"
 	case "piece_fix":
 		summary.Instruction = "계속된 지적은 담당 조각에 fix로 돌려보내라."
-		reason = "직전 gate 지적을 맡은 조각이 처리 보고를 냈지만 같은 지적이 이어져 담당 조각에서 수정을 계속함"
+		reason = "담당 조각이 처리 보고를 냈지만 같은 지적이 이어져 해당 조각에서 수정을 계속함"
 	case "new_session":
 		end = "round_handoff"
 		reason = "피드백 강화 뒤에도 무진전이 이어져 Task와 핸드오프로 새 세션을 엶"
@@ -86,7 +153,11 @@ func (r *run) interveneLocked(h roundVerdict) (toolResult, *gate.Decision) {
 		reason = "새 세션에서도 무진전이 이어져 다른 분할을 지시함"
 	case "stop":
 		end = "round_no_progress"
-		reason = noProgressDetail
+		reason = "분할 뒤에도 무진전이 이어져 Task를 멈춤"
+		r.noProgressDetail = reason
+	}
+	if h.PreviousCheckRound != 0 && end == "" {
+		summary.Instruction = strings.TrimSpace(summary.Instruction + " 이전 판정의 지적을 확인하고 변경 금지 조건을 지켜라. 변경 없이 재실행할 새 근거가 있으면 retry_reason에 적어라.")
 	}
 	choice := h.Stage
 	if h.Count == 0 && r.repeats > 0 {
@@ -96,6 +167,9 @@ func (r *run) interveneLocked(h roundVerdict) (toolResult, *gate.Decision) {
 		end = "passed"
 	}
 	result := toolResult{text: jsonText(summary), end: end}
+	if h.Pass && len(h.Failed) > 0 {
+		return result, r.conflictPassDecision(h, reason)
+	}
 	if choice == "" {
 		return result, nil
 	}
@@ -103,10 +177,24 @@ func (r *run) interveneLocked(h roundVerdict) (toolResult, *gate.Decision) {
 	return result, new(r.newDecision("intervention", "harness", situation, choice, reason))
 }
 
+func (r *run) conflictPassDecision(h roundVerdict, reset string) *gate.Decision {
+	var failed []string
+	for _, c := range h.Failed {
+		failed = append(failed, fmt.Sprintf("%s (exit %d, %s)", c.Command, c.Exit, strings.Join(c.Keys, ", ")))
+	}
+	const approval = "최종 리뷰에서 변경 금지 충돌 확인 후 통과"
+	reason := h.CheckConflict + " · 실패한 checks: " + strings.Join(failed, " · ")
+	if reset != "" {
+		return new(r.newDecision("intervention", "harness", approval, "reset", reset+" · "+reason))
+	}
+	return new(r.newDecision("decision", "harness", "기존 검사와 Task 요구의 충돌", approval, reason))
+}
+
 // Route the session replacement to the piece only when this verdict reaches
 // its two-attempt threshold. The round still records every no-progress signal.
 func (r *run) pieceRetryDueLocked(h roundVerdict) bool {
-	review := pieceReview{GateRound: h.Round, reviewEvidence: reviewEvidence{Findings: h.Findings}}
+	review := h.pieceReview(r.verdicts)
+	review.Findings = h.Findings
 	for _, p := range r.pieces {
 		if p.Report == nil {
 			continue

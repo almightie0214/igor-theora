@@ -108,7 +108,7 @@ func checkNoticeDuringArchive(t *testing.T, publish bool) {
 	// archive reaches it. Let the worker exit with the repository grant
 	// still held, so the archive itself triggers the break.
 	c.call("PUT", "/api/sandbox/settings", map[string]int{"idle_seconds": 1}, 200)
-	waitBoxes(t, j.home, 0)
+	waitBoxes(t, j.home, j.profile, 0)
 	testdir.CheckKeptRepo(t, j.repo)
 	id := filepath.Base(first)
 	dir := oneArchivePath(t, j.home, "projects", "*", "conversations", id)

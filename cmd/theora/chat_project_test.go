@@ -1,6 +1,7 @@
 package main_test
 
 import (
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -75,6 +76,49 @@ func TestChatEditFile(t *testing.T) {
 	result.reply <- testdir.Text("The edit failed.")
 	s.chatAnswer(second, "failed")
 	checkFile("hand-painted cover")
+
+	const third = "Update both the title and the credit."
+	testdir.Write(t, path, "draft\nblue cover\nby the author\nend")
+	s.sendMessage(s.path, third)
+	next := receive(t, provider, s.events, "conversation request")
+	for _, name := range []string{"search", "read", "edit", "write", "shell", "shell_output", "shell_stop", "recall"} {
+		if !testdir.HasTool(next.input, name) {
+			t.Errorf("missing conversation tool %s", name)
+		}
+	}
+	find := testdir.Call("search", "pattern", "blue cover", "glob", "cover.txt")
+	lines := testdir.Call("read", "path", name, "start_line", 2, "end_line", 3)
+	next.reply <- testdir.Reply(find, lines)
+	next = receive(t, provider, s.events, "search and lines")
+	if !strings.Contains(testdir.ToolOutput(next.input, find.CallID), "cover.txt:2:") {
+		t.Error("search did not locate the matching line")
+	}
+	if out := testdir.ToolOutput(next.input, lines.CallID); !strings.HasPrefix(out, "2:blue cover\n3:by the author\n") || strings.Contains(out, "4:end") {
+		t.Errorf("unexpected line selection: %q", out)
+	}
+	batch := func(credit string) codex.Response {
+		return testdir.CallReply("edit", "path", name, "edits", []map[string]string{
+			{"old": "blue", "new": "green"}, {"old": credit, "new": "the editor"},
+		})
+	}
+	next.reply <- batch("wrong name")
+	next = receive(t, provider, s.events, "failed batch")
+	if !strings.Contains(testdir.ToolOutput(next.input, ""), "error:") {
+		t.Error("missing failed edit result")
+	}
+	checkFile("draft\nblue cover\nby the author\nend")
+	next.reply <- batch("the author")
+	receive(t, provider, s.events, "successful batch").reply <- testdir.Text("Updated.")
+	view := s.chatFinish(third)
+	checkFile("draft\ngreen cover\nby the editor\nend")
+	for _, item := range view.Items {
+		if item.Kind == "human" && item.Text == third && item.Restorable {
+			s.call("POST", fmt.Sprintf("%s/turns/%d/restore", s.path, item.Seq), nil, 200)
+			checkFile("draft\nblue cover\nby the author\nend")
+			return
+		}
+	}
+	t.Fatal("missing restore action for the batch edit")
 }
 
 // Behavior 13: after a long conversation is compacted, an answer still follows the earlier instruction.

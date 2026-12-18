@@ -20,18 +20,19 @@ var orchestratorContract string
 
 type roundVerdict struct {
 	intervention
-	tree        string
-	FailureKeys []string           `json:"failure_keys,omitempty"`
-	Findings    []session.Finding  `json:"findings,omitempty"`
-	Round       int                `json:"round"`
-	Snapshot    string             `json:"snapshot"`
-	Proposal    string             `json:"proposal"`
-	Pass        bool               `json:"pass"`
-	Reason      string             `json:"reason"`
-	Failed      []gate.CheckResult `json:"failed_checks,omitempty"`
-	Review      gate.ReviewResult  `json:"review"`
-	Flags       []gate.Flag        `json:"flags"`
-	Changes     changeSummary      `json:"changes"`
+	base, tree    string
+	FailureKeys   []string           `json:"failure_keys,omitempty"`
+	Findings      []session.Finding  `json:"findings,omitempty"`
+	Round         int                `json:"round"`
+	Snapshot      string             `json:"snapshot"`
+	Proposal      string             `json:"proposal"`
+	CheckConflict string             `json:"check_conflict,omitempty"`
+	Pass          bool               `json:"pass"`
+	Reason        string             `json:"reason"`
+	Failed        []gate.CheckResult `json:"failed_checks,omitempty"`
+	Review        gate.ReviewResult  `json:"review"`
+	Flags         []gate.Flag        `json:"flags"`
+	Changes       changeSummary      `json:"changes"`
 }
 
 // passTimes is the stored row for the next pass to compare against.
@@ -76,6 +77,10 @@ func (r *run) nextRound() error {
 func (r *run) decide(kind, actor, situation, choice, reason string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.decideLocked(kind, actor, situation, choice, reason)
+}
+
+func (r *run) decideLocked(kind, actor, situation, choice, reason string) error {
 	d := r.newDecision(kind, actor, situation, choice, reason)
 	if err := r.opts.Store.Decision(r.task.ID, store.Decision(d)); err != nil {
 		return err
@@ -93,21 +98,25 @@ func (r *run) notifyDecision(d gate.Decision) {
 	fmt.Fprintf(r.opts.Progress, "%s: %s (%s)\n", d.Actor, d.Choice, d.Reason)
 }
 
-func (r *run) coordinate() (string, error) {
-	var brief string
+func (r *run) originBrief() (string, error) {
 	origin, err := r.opts.Store.Origin(r.task.ID)
+	if err != nil || origin == nil {
+		return "", err
+	}
+	var b strings.Builder
+	b.WriteString("\n\n# 사람 원문(참고, 완료 기준은 명세가 정본)")
+	for _, word := range origin.Words {
+		fmt.Fprintf(&b, "\n\n[%d · %s]\n%s", word.Seq, word.RecordedAt, word.Body)
+	}
+	return b.String(), nil
+}
+
+func (r *run) coordinate() (string, error) {
+	brief, err := r.originBrief()
 	if err != nil {
 		return "", err
 	}
-	if origin != nil {
-		var b strings.Builder
-		b.WriteString("\n\n# 사람 원문(참고, 완료 기준은 명세가 정본)")
-		for _, word := range origin.Words {
-			fmt.Fprintf(&b, "\n\n[%d · %s]\n%s", word.Seq, word.RecordedAt, word.Body)
-		}
-		brief += b.String()
-	}
-	s := session.Session{Role: "orchestrator", Provider: r.opts.roles.Orchestrator, Contract: orchestratorContract, TaskBrief: r.task.brief(), Tools: session.Tools{Harness: r.tools()}}
+	s := session.Session{Role: "orchestrator", Provider: r.opts.roles.Orchestrator, Contract: orchestratorContract + "\n" + changeRestrictions, TaskBrief: r.task.brief(), Tools: session.Tools{Harness: r.tools()}}
 	checkpoint := r.coordinator
 	inbox := make(chan session.Message, 2)
 	if r.notice != "" {
@@ -118,6 +127,7 @@ func (r *run) coordinate() (string, error) {
 	}
 	close(inbox)
 	s.Inbox = inbox
+	var replacedRound int
 	for {
 		r.mu.Lock()
 		s.Brief = brief + "\n\n# Handoff\n" + r.handoffTextLocked()
@@ -135,7 +145,18 @@ func (r *run) coordinate() (string, error) {
 			return "no_progress", nil
 		case "round_handoff":
 			continue
-		case session.NoProgress, session.ContextFull:
+		case session.NoProgress:
+			// A proposal can advance the round without ending the session.
+			if replacedRound == r.round {
+				r.noProgressDetail = fmt.Sprintf("%d회차에서 조율자 세션을 한 번 교체한 뒤에도 propose_done 판정 없이 무진전이 반복되어 Task를 멈춤", r.round)
+				if err := r.decide("decision", "harness", string(res.Reason), "조율자 무진전으로 종료", r.noProgressDetail); err != nil {
+					return "", err
+				}
+				return "no_progress", nil
+			}
+			replacedRound = r.round
+			fallthrough
+		case session.ContextFull:
 			if err := r.decide("decision", "harness", string(res.Reason), "조율자 세션 교체", "진행 중인 조각을 유지하고 Task와 핸드오프로 다시 시작함"); err != nil {
 				return "", err
 			}
@@ -144,7 +165,12 @@ func (r *run) coordinate() (string, error) {
 		}
 	}
 }
-func (r *run) propose(ctx context.Context, reason string) toolResult {
+
+type proposal struct {
+	reason, retry, conflict string
+}
+
+func (r *run) propose(ctx context.Context, p proposal) toolResult {
 	r.mu.Lock()
 	active := r.activeLocked()
 	acceptance := r.acceptance
@@ -155,53 +181,107 @@ func (r *run) propose(ctx context.Context, reason string) toolResult {
 	if r.task.needsAcceptance() && acceptance == nil {
 		return reject("acceptance tests have not been pinned")
 	}
-	return r.proposalLoop(ctx, reason, false)
+	return r.proposalLoop(ctx, p, false)
 }
 
-func (r *run) judge(ctx context.Context, reason string) toolResult {
-	acceptance := r.acceptance
-	candidate, err := r.store.Snapshot(ctx)
-	if err != nil {
-		return output("", err)
-	}
-	r.mu.Lock()
-	decisions := slices.Clone(r.decisions)
-	var previous []session.Finding
-	if len(r.verdicts) > 0 {
-		previous = r.verdicts[len(r.verdicts)-1].Findings
-	}
-	evidence := r.gateEvidenceLocked()
-	r.mu.Unlock()
-	in := gate.Input{
-		TaskBrief: r.task.brief(),
-		Base:      r.base, Candidate: candidate, Definition: r.definition,
-		Decisions: decisions, Acceptance: acceptance, PreviousFindings: previous, PieceReports: jsonText(evidence),
-	}
-	data, err := r.opts.Store.LatestCheckTimes(filepath.Base(r.project))
-	if err != nil {
-		return output("", err)
-	}
-	if data != nil {
-		var previous passTimes
-		if err := json.Unmarshal(data, &previous); err != nil {
-			return output("", err)
-		}
-		in.PreviousTimes = &previous.Times
-	}
-	v, err := gate.Run(ctx, in, r.gateDeps("후보 판정", "검사"))
-	if err != nil {
-		return output("", err)
-	}
-	result := r.recordVerdict(ctx, reason, v)
+func (r *run) judge(ctx context.Context, p proposal) toolResult {
+	result := r.evaluate(ctx, p)
 	if result.err == nil && (result.end == "" || result.end == "round_handoff") {
 		result.err = r.nextRound()
 	}
 	return result
 }
 
-// Retain every batch assigned from the preceding gate and the latest local
+func (r *run) evaluate(ctx context.Context, p proposal) toolResult {
+	candidate, err := r.store.Snapshot(ctx)
+	if err != nil {
+		return output("", err)
+	}
+	trees, err := r.store.TreeIDs(ctx, candidate)
+	if err != nil {
+		return output("", err)
+	}
+	h := roundVerdict{Round: r.round, Snapshot: candidate, base: r.base, tree: trees[0], Proposal: p.reason, CheckConflict: p.conflict}
+	r.mu.Lock()
+	previous := h.previousFailure(r.verdicts)
+	r.mu.Unlock()
+	if previous != nil {
+		if p.retry == "" {
+			v := h.reuseFailure(previous)
+			return r.recordVerdict(h, v)
+		}
+		if err := r.decide("decision", "orchestrator", fmt.Sprintf("%d회차와 같은 작업본", previous.Round), "검사 재실행", p.retry); err != nil {
+			return output("", err)
+		}
+	}
+	v, err := r.runGate(ctx, candidate, p.conflict)
+	if err != nil {
+		return output("", err)
+	}
+	// The gate can restart on a different snapshot if the workspace changed.
+	if v.Snapshot != candidate {
+		trees, err := r.store.TreeIDs(ctx, v.Snapshot)
+		if err != nil {
+			return output("", err)
+		}
+		h.Snapshot, h.tree = v.Snapshot, trees[0]
+	}
+	diff, err := r.store.Diff(ctx, r.base, v.Snapshot, 0)
+	if err != nil {
+		return output("", err)
+	}
+	h.Pass, h.Reason = v.Pass, v.Reason
+	h.Review, h.Flags = v.Review, v.Flags
+	h.Changes = summarize(diff.Changes)
+	h.addFindings(v)
+	return r.recordVerdict(h, v)
+}
+
+// Only a completed final review defines a new namespace for finding numbers.
+func previousReview(history []roundVerdict) roundVerdict {
+	for _, w := range slices.Backward(history) {
+		if w.PreviousCheckRound == 0 && w.Review.Findings != nil {
+			return w
+		}
+	}
+	return roundVerdict{}
+}
+
+func (r *run) runGate(ctx context.Context, candidate, conflict string) (gate.Verdict, error) {
+	r.mu.Lock()
+	decisions := slices.Clone(r.decisions)
+	previous := previousReview(r.verdicts)
+	evidence := r.gateEvidenceLocked(previous.Round)
+	r.mu.Unlock()
+	in := gate.Input{
+		TaskBrief: r.task.brief(), CheckConflict: conflict,
+		Base: r.base, Candidate: candidate, Definition: r.definition,
+		Decisions: decisions, Acceptance: r.acceptance, PreviousFindings: previous.Review.Findings, PieceReports: jsonText(evidence),
+	}
+	if conflict != "" {
+		origin, err := r.originBrief()
+		if err != nil {
+			return gate.Verdict{}, err
+		}
+		in.TaskBrief += origin
+	}
+	data, err := r.opts.Store.LatestCheckTimes(filepath.Base(r.project))
+	if err != nil {
+		return gate.Verdict{}, err
+	}
+	if data != nil {
+		var times passTimes
+		if err := json.Unmarshal(data, &times); err != nil {
+			return gate.Verdict{}, err
+		}
+		in.PreviousTimes = &times.Times
+	}
+	return gate.Run(ctx, in, r.gateDeps("후보 판정", "검사"))
+}
+
+// Retain batches from the preceding gate and final review and the latest local
 // findings per implementation piece. Pre-pin reviews stay with the acceptance piece.
-func (r *run) gateEvidenceLocked() map[string][]pieceReview {
+func (r *run) gateEvidenceLocked(reviewRound int) map[string][]pieceReview {
 	evidence := map[string][]pieceReview{}
 	for _, p := range r.pieces {
 		if p.Acceptance || p.Report == nil {
@@ -214,7 +294,7 @@ func (r *run) gateEvidenceLocked() map[string][]pieceReview {
 			}
 			if rev.GateRound == 0 && !local {
 				local = true
-			} else if rev.GateRound == 0 || rev.GateRound != r.round-1 {
+			} else if rev.GateRound == 0 || (rev.GateRound != r.round-1 && rev.GateRound != reviewRound) {
 				continue
 			}
 			evidence[p.ID] = append(evidence[p.ID], rev)
@@ -224,28 +304,15 @@ func (r *run) gateEvidenceLocked() map[string][]pieceReview {
 	return evidence
 }
 
-func (r *run) recordVerdict(ctx context.Context, reason string, v gate.Verdict) toolResult {
-	diff, err := r.store.Diff(ctx, r.base, v.Snapshot, 0)
-	if err != nil {
-		return output("", err)
-	}
-	trees, err := r.store.TreeIDs(ctx, v.Snapshot)
-	if err != nil {
-		return output("", err)
-	}
-	h := roundVerdict{
-		Round: r.round, Snapshot: v.Snapshot, tree: trees[0], Proposal: reason,
-		Pass: v.Pass, Reason: v.Reason, Review: v.Review, Flags: v.Flags, Changes: summarize(diff.Changes),
-	}
-	h.addFindings(v)
+func (r *run) recordVerdict(h roundVerdict, v gate.Verdict) toolResult {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	h.compare(r.verdicts, r.repeats)
+	match := h.compare(r.verdicts, r.repeats)
 	if h.Stage == "new_session" && r.pieceRetryDueLocked(h) {
 		h.Stage = "piece_fix"
 	}
 	r.verdicts = append(r.verdicts, h)
-	result, decision := r.interveneLocked(h)
+	result, decision := r.interveneLocked(h, match)
 	r.repeats = h.Count
 	record := store.RoundResult{Snapshot: v.Snapshot, Stage: h.Stage, Verdict: struct {
 		gate.Verdict
@@ -274,12 +341,28 @@ func (r *run) recordVerdict(ctx context.Context, reason string, v gate.Verdict) 
 
 func (h *roundVerdict) addFindings(v gate.Verdict) {
 	h.Findings = slices.Clone(v.Review.Findings)
+	// Review numbers need not be contiguous. Keep them stable for reraises.
+	reserved := make(map[int]bool, len(h.Findings))
+	for _, f := range h.Findings {
+		reserved[f.Number] = true
+	}
+	number := 0
+	nextNumber := func() int {
+		number++
+		for reserved[number] {
+			number++
+		}
+		return number
+	}
 	seen := map[string]bool{}
 	for _, c := range v.Checks {
 		if len(c.Keys) == 0 {
 			continue
 		}
 		h.Failed = append(h.Failed, c)
+		if v.Pass {
+			continue
+		}
 		for _, key := range c.Keys {
 			if seen[key] {
 				continue
@@ -287,9 +370,9 @@ func (h *roundVerdict) addFindings(v gate.Verdict) {
 			seen[key] = true
 			h.FailureKeys = append(h.FailureKeys, key)
 			h.Findings = append(h.Findings, session.Finding{
-				Number: len(h.Findings) + 1, FailureKey: key, Location: c.Command,
+				Number: nextNumber(), FailureKey: key, Location: c.Command,
 				Observation: fmt.Sprintf("%s (%s, exit %d)\n%s", key, c.Stage, c.Exit, c.Tail),
-				Expected:    "같은 검사를 다시 실행하면 이 실패가 해소된다.",
+				Expected:    checkExpectation(c),
 			})
 		}
 	}
@@ -297,7 +380,7 @@ func (h *roundVerdict) addFindings(v gate.Verdict) {
 		if flag.Kind == "acceptance" {
 			h.FailureKeys = append(h.FailureKeys, "acceptance:"+flag.Path)
 			h.Findings = append(h.Findings, session.Finding{
-				Number: len(h.Findings) + 1, FailureKey: "acceptance:" + flag.Path, Location: flag.Path,
+				Number: nextNumber(), FailureKey: "acceptance:" + flag.Path, Location: flag.Path,
 				Observation: flag.Detail, Expected: "담당 구현 조각에서 파일을 고정된 상태로 복원한다.",
 			})
 		}

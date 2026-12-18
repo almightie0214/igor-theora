@@ -655,7 +655,7 @@ it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·T
     roles: [{role: 'assistant', provider: 'claude', model: 'claude-opus-5-5', calls: 3, last_at: stamp, call: null},
       {role: 'reader', provider: 'claude', model: 'claude-haiku-5', calls: 9, last_at: stamp, call: 5}],
     run: 'r1', background: [{n: 7, command: 'npm run dev', started_at: stamp, exit_code: 0, retiring: true, scope: ['/orchard']}],
-    tasks: [{...running, sessions: [session('orchestrator', null, 'claude-opus-5-5'), session('implementer', 'p1', 'gpt-6.2-astra')],
+    tasks: [{...running, sessions: [session('orchestrator', null, 'claude-opus-5-5'), session('implementer', 'p1', 'gpt-6.2-astra'), session('reviewer', null, 'gpt-6.2-astra')],
       pieces: [{id: 'p1', status: 'running', reviews: 0}]},
     {...landed, sessions: [session('orchestrator', null, 'claude-opus-5-5', stamp)], pieces: []}]}
   const agents = vi.fn(() => Response.json(graph))
@@ -666,7 +666,7 @@ it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·T
   const names = () => [...document.querySelectorAll('.gnode .tx b')].map(b => b.textContent)
   await element('.gnode', 'p1 · 구현자')
   // The ended Task starts folded; the running one shows its coordinator and piece.
-  expect(names()).toEqual(['대화 도우미', 'npm run dev', '읽는 모델', 'T-12 Harvest report', '조율자', 'p1 · 구현자', 'T-11 Shell output'])
+  expect(names()).toEqual(['대화 도우미', 'npm run dev', '읽는 모델', 'T-12 Harvest report', '조율자', 'p1 · 구현자', '리뷰어', 'T-11 Shell output'])
   expect((await element('.gnode', '대화 도우미')).textContent).toContain('claude-opus-5-5 · 묻기')
   expect((await element('.gnode', 'p1 · 구현자')).textContent).toContain('gpt-6.2-astra')
   // The graph reads again for its own Tasks' sessions and its own background commands, not for another Task.
@@ -1038,6 +1038,23 @@ const worker = {id: 4, role: 'implementer', piece: 'sorting', started_at: stamp,
   usage}
 const sessionAPI = '/api/tasks/' + task.id + '/sessions/'
 
+it('인수 테스트 작성 세션을 이어 써도 각 조각의 명령만 보인다', async () => {
+  const path = taskDetails({sessions: [{...worker, prior_piece:'tests'}],
+    pieces: ['tests','sorting'].map(id => ({id, description:id, usage, rounds:[1], usage_by_round:{1:usage},
+      acceptance:id==='tests', status:'done', start_snapshot:null, end_snapshot:null, report:null,
+      commands:null, started_at:stamp, ended_at:stamp, context_usage:null, last_command:null}))})
+  const commands = ['verify original','verify change'].map((command,i) => ({command, acceptance:i===0,
+    at:stamp, id:i+1, exit_code:0, stopped:'', output_tail:[]}))
+  reply(sessionAPI + '4/transcript', {commands})
+  await open(path + '/piece/tests')
+  await element('.command-table tr', 'verify original')
+  expect(document.querySelector('.command-table')?.textContent).not.toContain('verify change')
+  await element('.dim', '같은 세션')
+  await open(path + '/piece/sorting')
+  await element('.command-table tr', 'verify change')
+  expect(document.querySelector('.command-table')?.textContent).not.toContain('verify original')
+})
+
 it('명령 결과 한 칸에 상태를 표시하고 실패한 호출의 이유를 펼친다', async () => {
   const path = taskDetails({sessions: [worker, {...worker, id: 5, ended_at: null}]})
   const reason = '작업 폴더에 접근할 수 없음'
@@ -1135,7 +1152,7 @@ it('behavior 88: a hidden tab pauses updates and shows current work upon return'
 
 it('Behavior H6: 세션을 역할과 조각으로 골라 보고와 컨텍스트를 읽는다', async () => {
   const path = taskDetails({sessions: [worker, {...worker, id: 5, role: 'reviewer', piece: null},
-    {...worker, id: 7, role: 'reviewer', piece: 'A2'}, {...worker, id: 9, role: 'orchestrator', piece: null}]})
+    {...worker, id: 7, role: 'implementer', piece: 'A2'}, {...worker, id: 9, role: 'orchestrator', piece: null}]})
   reply(sessionAPI + '4/reports', [{at: stamp, text: 'Sorting pages', final: false},
     {at: '2026-12-01T12:01:00Z', text: 'Index complete', final: true}])
   reply(sessionAPI + '5/reports', [{at: '', text: 'Binding edition', final: false}])
@@ -1145,15 +1162,15 @@ it('Behavior H6: 세션을 역할과 조각으로 골라 보고와 컨텍스트�
   expect(Array.from(panel.querySelectorAll('time'), t => t.dateTime)).toEqual([stamp, '2026-12-01T12:01:00Z'])
   await element('[role="tabpanel"] strong, [role="tabpanel"] b', 'Index complete')
   ;(await button('세션 고르기')).click()
-  const picker = await element('dialog', '최종 리뷰')
-  for (const label of ['리뷰 · 조각 A2', '조율자', worker.piece]) {
+  const picker = await element('dialog', '리뷰어')
+  for (const label of ['A2', '조율자', worker.piece]) {
     expect(picker.textContent).toContain(label)
   }
-  ;(await button('최종 리뷰')).click()
+  ;(await button('리뷰어')).click()
   await element('[role="tabpanel"]', 'Binding edition')
   expect(panel.textContent).not.toContain('Sorting pages')
   ;(await button('컨텍스트')).click()
-  await element('[role="tabpanel"] button', '최종 리뷰')
+  await element('[role="tabpanel"] button', '리뷰어')
   ;(await button('보고')).click()
   await element('[role="tabpanel"]', 'Binding edition')
 })

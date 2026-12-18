@@ -180,6 +180,8 @@ func (s *conversation) historyText(cut int, n *memo, background []WorkFact) (str
 }
 
 func writeFact(b *strings.Builder, f WorkFact) {
+	// Search references are resolved from the original entry by recall id.
+	f.Search = nil
 	data, _ := json.Marshal(f)
 	fmt.Fprintf(b, "#%d %s\n", f.Item, data)
 }

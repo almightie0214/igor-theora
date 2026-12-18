@@ -12,6 +12,28 @@ Windows와 Linux에서 도는 LLM 코딩 에이전트 하네스다. 지금 코�
 - 옛 기능이 어디로 가는지: [docs/재설계-기능-목록.md](docs/재설계-기능-목록.md)
 - 저장소 규칙: [AGENTS.md](AGENTS.md)
 
+## 성능 비교
+
+실제 오픈소스 저장소 수정 과제를 모은 SWE-bench Pro V2에서 무작위로 뽑은 미공개 3개 과제(Ansible Python 3.12, Flipt Go, Element Web TypeScript)를 대상으로 같은 조건에서 측정한 결과다. 2026-12-18(KST) 기준 동일 모델(`gpt-6.3-astra`, 높은 추론 수준), Windows 로컬 샌드박스 실행, 과제당 50분 제한, Linux Docker 공식 이미지 채점 조건으로 비교했다.
+
+| 실행 방식 | 과제 통과 | 공식 테스트 통과 | 총 소요 시간 | 총 입력 토큰(캐시 포함) | 출력 토큰 |
+|---|---:|---:|---:|---:|---:|
+| Theora 일반 대화(자동 승인) | 3 / 3 | 140 / 140 | 18분 6초 | 2,474,873 | 42,188 |
+| Codex CLI | 2 / 3 | 138 / 140 | 18분 38초 | 3,810,660 | 36,400 |
+| Theora Task | 2 / 3 | 138 / 140 | 48분 21초 | 9,676,812 | 95,909 |
+
+### 과제별 결과
+
+| 과제(언어) | Theora 일반 대화 | Codex CLI | Theora Task |
+|---|---|---|---|
+| Ansible `mount_facts`(Python) | 48/48 · 8분 5초 · 입력 529,906 | 46/48 · 7분 37초 · 입력 1,062,008 | 46/48 · 19분 32초 · 입력 3,233,211 |
+| Flipt `CacheControl`(Go) | 10/10 · 4분 34초 · 입력 746,417 | 10/10 · 5분 12초 · 입력 1,313,947 | 10/10 · 18분 6초 · 입력 3,424,018 |
+| Element Web 다중 세션 로그아웃(TypeScript) | 82/82 · 5분 27초 · 입력 1,198,550 | 82/82 · 5분 50초 · 입력 1,434,705 | 82/82 · 10분 43초 · 입력 3,019,583 |
+
+- **일반 대화 모드**는 빠른 단일 작업에 맞춘 모드다. Codex CLI와 비슷한 소요 시간(18분 6초 대 18분 38초)에 총 입력 토큰을 35.1% 덜 쓰면서 3개 과제를 모두 통과했다. 줄 범위 읽기, 검색 문맥 기반 직접 편집, 독립 도구 호출 묶기, 백그라운드 명령 완료 통보, 세션별 Windows 전용 임시 폴더 지원이 함께 작동한다.
+- **Task 모드**는 인수 테스트 고정, 조율·구현, 읽기 전용 독립 리뷰, 자동 검증과 반영까지 거쳐야 하는 복잡하고 긴 작업을 위한 모드다. 단일 대화보다 시간과 토큰을 더 쓰지만 3개 과제 모두 시간 초과 없이 자동 반영을 마쳤고, 반영 전 독립 리뷰에서 Ansible의 경계 파싱 오류 2건과 Flipt의 기본 네임스페이스 캐시 키 누락을 적발해 수정하게 했다.
+- 위 수치는 무작위 3개 과제 표본의 실측값이며, 과제 성격·모델·저장소 규모에 따라 달라질 수 있다. 개별 세션의 모델 응답 시간과 토큰 사용량은 `theora measure <원문 기록 경로>`로 직접 확인할 수 있다.
+
 ## Windows 설치와 제거
 
 1. 64비트 Windows에서 [GitHub 배포 페이지](https://github.com/almightie0214/igor-theora/releases)의 `Theora-판번호-x64.exe`를 받는다. 앱, 워커, 설치 보조 프로그램과 Theora용 샌드박스(srt) 및 실행 모듈이 들어 있다. 아래 표에서 새로 받아야 하는 도구가 있으면 인터넷 연결이 필요하다.
@@ -35,9 +57,9 @@ Windows와 Linux에서 도는 LLM 코딩 에이전트 하네스다. 지금 코�
 
 승인을 취소해도 앱은 설치된다. 관리자 사본이 없거나 앱의 샌드박스 실행 파일과 판이 다르면 설치 파일을 다시 실행해 승인한다. 그 뒤에는 **설정 → 일반 → Windows 샌드박스**에서 다시 등록할 수 있다. 설치 때는 Windows PowerShell, 다시 등록하거나 폴더 권한을 바꿀 때는 보호된 `theora-admin.exe`, PC 전체 등록을 제거할 때는 같은 위치의 `srt-win.exe`가 승인을 요청한다. 마법사나 앱이 안내한 이름과 경로가 다르면 취소한다.
 
-**프로필 읽기 허용**은 처음에 선택돼 있다. 관리자 단계가 끝난 뒤 현재 사용자의 개발 도구와 일부 설정을 읽고 실행하도록 허용한다. 쓰기와 자격 증명 저장소는 제외한다. 다른 사용자의 샌드박스에서도 패키지 저장소 토큰이 든 설정 파일 등을 읽을 수 있으므로 **공유 PC에서는 끈다**. 처음 허용하거나 거둘 때 몇 분 걸릴 수 있다. 끄면 일부 명령이 실패할 수 있으며 나중에 일반 설정에서 허용할 수 있다. [포크의 허용 범위와 예외](https://github.com/almightie0214/sandbox-runtime/blob/v0.0.83-theora.10/README.md#reading-your-user-profile)를 참고한다.
+**프로필 읽기 허용**은 처음에 선택돼 있다. 관리자 단계가 끝난 뒤 현재 사용자의 개발 도구와 일부 설정을 읽고 실행하도록 허용한다. 쓰기와 자격 증명 저장소는 제외한다. 다른 사용자의 샌드박스에서도 패키지 저장소 토큰이 든 설정 파일 등을 읽을 수 있으므로 **공유 PC에서는 끈다**. 처음 허용하거나 거둘 때 몇 분 걸릴 수 있다. 끄면 일부 명령이 실패할 수 있으며 나중에 일반 설정에서 허용할 수 있다. [포크의 허용 범위와 예외](https://github.com/almightie0214/sandbox-runtime/blob/v0.0.83-theora.11/README.md#reading-your-user-profile)를 참고한다.
 
-srt 0.0.83-theora.10부터 사용자별 권한 기록(장부)이 `%LOCALAPPDATA%\theora-sandbox`에서 `%USERPROFILE%\.theora-sandbox`로 옮겨졌다. 그 전 판을 쓰던 PC에서 다시 설치할 때는 먼저 [포크의 업그레이드 절차](https://github.com/almightie0214/sandbox-runtime/blob/v0.0.83-theora.10/README.md#upgrading-to-0083-theora10-on-windows)대로 옛 판으로 남은 권한을 정리하고, 설치한 뒤 옛 폴더를 지우고 프로필 읽기를 다시 허용한다.
+srt 0.0.83-theora.10부터 사용자별 권한 기록(장부)이 `%LOCALAPPDATA%\theora-sandbox`에서 `%USERPROFILE%\.theora-sandbox`로 옮겨졌다. 그 전 판을 쓰던 PC에서 다시 설치할 때는 먼저 [포크의 업그레이드 절차](https://github.com/almightie0214/sandbox-runtime/blob/v0.0.83-theora.11/README.md#upgrading-to-0083-theora10-on-windows)대로 옛 판으로 남은 권한을 정리하고, 설치한 뒤 옛 폴더를 지우고 프로필 읽기를 다시 허용한다.
 
 ### 제거
 
@@ -158,8 +180,17 @@ Start-Process -FilePath $program -ArgumentList '--port 0 --measure 3' -Wait -Red
 터미널 명령의 홈은 `THEORA_HOME` 또는 실행 파일이 든 `<홈>\bin\`의 상위 폴더다. secrets는 `~/.theora/secrets`에 둔다.
 
 ```text
-theora console [--port N] | console link | task add <file> [T-번호] | run <task-id> | status [task-id] | tell <task-id> <내용…> | login <provider> | models [provider]
+theora console [--port N] | console link | task add <file> [T-번호] | run <task-id> | status [task-id] | measure <transcript.jsonl> | tell <task-id> <내용…> | login <provider> | models [provider]
 ```
+
+일반 대화와 Task에서 긴 명령을 백그라운드로 실행하면 다음 모델 요청에 종료 결과와 남은 출력이 한 번 전달된다. 완료 알림만으로 새 요청을 보내지는 않는다. 검색은 필요할 때 앞뒤 문맥도 가져오며, 화면에 나온 줄은 다시 읽지 않고 바로 편집할 수 있다. 편집 전에 해당 줄이 달라졌으면 파일을 바꾸지 않는다.
+
+일반 대화나 Task 세션의 실행 시간을 확인하려면 `theora measure <원문 기록 경로>`를 실행한다. 대화는 홈 아래 `projects/<프로젝트>/conversations/<대화>/transcript.jsonl`, Task는 실행 폴더의 `transcript-*.jsonl` 중 한 파일을 지정한다. 명령은 원문을 변경하지 않으며, 입력 문구·코드·도구 인자와 결과 본문을 제외한 JSON 배열을 출력한다.
+
+- 모델 요청마다 시작과 종료, 첫 출력과 첫 도구 호출이 완성된 시각을 확인한다. 시각은 UTC이며 `duration_us`는 마이크로초다. 응답 대기에는 통신과 재시도도 포함된다.
+- 입력·재사용 입력·출력과 제공자가 보고한 추론 토큰을 구분한다. 추론 토큰은 출력에 포함되므로 다시 더하지 않는다. 제공되지 않은 측정값은 `null`이거나 생략된다.
+- 한 세션 안에서 같은 경로를 읽거나 편집한 기록은 같은 `file_id`로 표시한다. 파일 경로 자체는 내보내지 않는다. 줄 범위 읽기는 실제 반환한 첫 줄과 끝 줄을 `first_line`과 `last_line`으로 표시한다. 한 응답에 여러 호출이 들어갈 수 있으므로 응답 수와 도구 호출 수를 구분한다.
+- 메시지와 도구 인자·결과의 텍스트 길이는 UTF-8 바이트다. 편집은 보낸 원문과 새 내용의 크기, 줄 교체 구간 수도 표시한다. 병렬 조회나 백그라운드 작업은 시간이 겹칠 수 있다. 도구별 시간은 승인 뒤의 호출 구간이며 백그라운드 명령은 시작 요청과 출력 조회를 따로 센다.
 
 콘솔은 이 PC의 `127.0.0.1`에서만 접속을 받는다. 앱과 `theora console`은 처음에 7317부터 번호를 하나씩 올려 빈 포트를 잡고, 홈의 `config/theora.json`에 `console_port`로 기억한다. 다음부터는 기억한 포트를 먼저 쓴다. 그 포트를 쓸 수 없으면 7317부터 다시 찾아 새 번호를 저장한다. 설정을 읽지 못하면 원본을 그대로 두고 7317부터 찾는다. 읽거나 저장하지 못해도 콘솔은 열리며 화면과 터미널에 오류가 나온다.
 

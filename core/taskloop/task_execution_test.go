@@ -2,6 +2,7 @@ package taskloop_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/taskloop"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
@@ -87,6 +89,27 @@ func TestTaskCoordinatorHandoff(t *testing.T) {
 	}
 }
 
+// A failed proposal starts a new round even within the replacement session.
+func TestTaskCoordinatorNoProgressStops(t *testing.T) {
+	t.Parallel()
+	f := newTask(t)
+	idle := testdir.Text("I cannot proceed.")
+	f.coord = turns(idle, idle, idle, gatePropose(false, call("propose_done", "reason", "document ready")),
+		idle, idle, idle, idle, idle, idle)
+	f.review = turns(respond(call("report", "findings", []session.Finding{{
+		Number: 1, Location: "document.txt", Observation: "draft only", Expected: "publish the full document",
+	}})))
+	received := gateRecord(&f.coord)
+	f.finish()
+	got := f.result()
+	log := f.log.String()
+	if got.Reason != "no_progress" || got.Round != 2 || !strings.Contains(got.Detail, "조율자") ||
+		!strings.Contains(got.Detail, "propose_done") || !strings.Contains(log, got.Detail) ||
+		strings.Count(log, "harness: 조율자 세션 교체") != 2 || len(received()) != 10 {
+		t.Fatalf("expected one replacement per round, then a stop: %+v\n%s", got, log)
+	}
+}
+
 // Behavior 30: persistent model failures identify the affected piece and the reason it failed.
 func TestTaskPieceModelFailure(t *testing.T) {
 	t.Parallel()
@@ -140,6 +163,10 @@ func checkRegistryPieceFailure(t *testing.T) {
 	)
 	author := func(r *http.Request, req codex.Request) (codex.Response, error) {
 		if r.Host == "chatgpt.com" {
+			const contract = "당신은 Task의 한 조각을 맡은 구현자다"
+			if len(req.Items) == 0 || req.Items[0].Role != "developer" || !strings.Contains(req.Items[0].Text, contract) || strings.Contains(req.Instructions, contract) {
+				t.Error("missing or duplicated developer contract in the subscription request")
+			}
 			return f.impl(r, req)
 		}
 		return codex.Response{}, &testdir.HTTPError{Status: 404, Body: `{"error":{"code":"model_not_found"}}`}
@@ -253,7 +280,7 @@ func TestTaskRepeatedFailureStops(t *testing.T) {
 	f.impl = turns(respond(write("bibliography.txt", "draft"), done()))
 	received := gateRecord(&f.coord)
 	f.finish()
-	if got := f.result(); got.Reason != "no_progress" {
+	if got := f.result(); got.Reason != "no_progress" || !strings.Contains(got.Detail, "분할") {
 		t.Fatalf("termination: %s %s", got.Reason, got.Detail)
 	}
 	if !slices.ContainsFunc(received(), func(q codex.Request) bool { return testdir.ContainsText(q, `"same_failure"`) }) {
@@ -270,6 +297,64 @@ func TestTaskRepeatedFailureStops(t *testing.T) {
 	checkFinishedFiles(t, f.result().Dir)
 	if err := f.run(); err == nil || !strings.Contains(err.Error(), "무진전으로 끝난") {
 		t.Fatalf("run after giving up: %v", err)
+	}
+}
+
+// Alternate a failed check with a rejected review, then repeat both on new trees.
+func TestTaskAlternatingFailuresStop(t *testing.T) {
+	t.Parallel()
+	f := newTask(t)
+	runs := filepath.Join(f.root, "runs.txt")
+	path, err := json.Marshal(runs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gateBase(f, gate.Definition{Prepare: []string{}, Checks: []gate.Check{{Run: "node check.cjs"}}}, map[string]string{
+		"document.txt": "base",
+		"check.cjs":    "const fs = require('fs'), text = fs.readFileSync('document.txt','utf8'); fs.appendFileSync(" + string(path) + ", text+' '); if (text === 'draft') process.exit(1)",
+	})
+	var proposals []codex.Response
+	var calls []codex.Item
+	var edits []codex.Response
+	for i, text := range []string{"draft", "ready", "draft", "ready", "draft", "ready"} {
+		proposal := call("propose_done", "reason", text)
+		calls = append(calls, proposal)
+		proposals = append(proposals, gatePropose(false, proposal))
+		files := []codex.Item{write("document.txt", text)}
+		if i >= 4 {
+			files = append(files, write("unrelated.txt", "new"))
+		}
+		edits = append(edits, respond(append(files, done())...))
+	}
+	f.coord, f.impl = turns(proposals...), turns(edits...)
+	issue := session.Finding{Number: 7, Location: "document.txt", Observation: "missing title", Expected: "include title"}
+	repeated := issue
+	repeated.Number, repeated.Reraises = 9, 7
+	f.review = turns(respond(call("report", "findings", []session.Finding{issue})), respond(call("report", "findings", []session.Finding{repeated})))
+	coord, reviews := gateRecord(&f.coord), gateRecord(&f.review)
+	f.finish()
+	if result := f.result(); result.Reason != "no_progress" || result.Round != 6 {
+		t.Fatalf("alternating failures: %+v", result)
+	}
+	data, err := os.ReadFile(runs)
+	if err != nil || string(data) != "base draft ready draft ready " || len(reviews()) != 2 {
+		t.Fatalf("unexpected executions: checks %q (%v), reviews %d", data, err, len(reviews()))
+	}
+	checkAlternatingVerdicts(t, coord(), calls)
+}
+
+func checkAlternatingVerdicts(t *testing.T, requests []codex.Request, calls []codex.Item) {
+	t.Helper()
+	back := gateRejected(t, requests, calls[2].CallID)
+	if back.PreviousCheckRound != 1 || back.Count != 1 || len(back.Failed) != 1 || !slices.Contains(back.Signals, "returned_to_tree") || !slices.Contains(back.Signals, "same_failure") {
+		t.Fatalf("return to failed checks: %+v", back)
+	}
+	if len(back.Attempts) != 2 || back.Attempts[0].Round != 1 || !slices.Contains(back.Attempts[0].Pieces, "p1") {
+		t.Fatalf("feedback lost the matching attempt: %+v", back.Attempts)
+	}
+	changed := gateRejected(t, requests, calls[4].CallID)
+	if changed.PreviousCheckRound != 0 || changed.Count != 3 || !slices.Equal(changed.Signals, []string{"same_failure"}) {
+		t.Fatalf("recurring checks on new tree: %+v", changed)
 	}
 }
 
@@ -305,4 +390,77 @@ func TestTaskRecordingFailureStops(t *testing.T) {
 	if strings.Contains(f.log.String(), next) {
 		t.Fatal("the coordinator continued after the recording failure")
 	}
+}
+
+// A decision and a checked source path reach the next owner and the reviewer
+// even when the coordinator waits for the first piece in the answer itself.
+func TestTaskSharesVerifiedWork(t *testing.T) {
+	t.Parallel()
+	f := newTask(t)
+	const path = "book/cover.txt"
+	const reason = "Only the title is public."
+	const summary = "Use book/cover.txt for the printed title."
+	const check = "git hash-object book/cover.txt"
+	answer := call("answer", "piece", "p1", "text", "Print the title.", "reason", reason, "wait", true)
+	f.coord = testdir.Steps(
+		testdir.Fixed(respond(call("spawn", "description", "prepare title"), call("wait"), answer)),
+		testdir.Check(respond(call("review", "piece", "p1", "focus", "title only"), call("spawn", "description", "publish the book"), call("wait"), call("propose_done", "reason", "ready")), func(q codex.Request) {
+			if !strings.Contains(testdir.ToolOutput(q, answer.CallID), summary) {
+				t.Error("answer did not deliver the next completion")
+			}
+		}),
+	)
+	search := call("search", "pattern", "^Cover:", "glob", "*.txt", "context_lines", 1)
+	read := call("read", "path", path, "start_line", 2, "end_line", 2)
+	bad := call("edit", "path", path, "edits", []map[string]string{{"old": "Draft", "new": "Broken"}, {"old": "missing", "new": "!"}})
+	shared := func(q codex.Request) {
+		for _, text := range []string{summary, reason, check, "\"exit_code\":0"} {
+			if !testdir.ContainsText(q, text) {
+				t.Errorf("missing evidence %q", text)
+			}
+		}
+	}
+	f.impl = testdir.Steps(
+		testdir.Fixed(respond(write(path, "Draft\nCover: Blue\n"), call("ask", "question", "What should we publish?"))),
+		testdir.Fixed(respond(bad, search, read)),
+		func(_ *http.Request, q codex.Request) (codex.Response, error) {
+			if !strings.HasPrefix(testdir.ToolOutput(q, bad.CallID), "error:") || !strings.Contains(testdir.ToolOutput(q, search.CallID), path+":2:Cover: Blue") {
+				t.Error("failed batch or missing search result")
+			}
+			got := testdir.ToolOutput(q, read.CallID)
+			_, tail, _ := strings.Cut(got, "read_id=")
+			var id int
+			if _, err := fmt.Sscanf(tail, "%d", &id); err != nil || !strings.Contains(got, "2:Cover: Blue") || strings.Contains(got, "Draft") {
+				t.Errorf("range %q", got)
+			}
+			patch := call("edit", "path", path, "read_id", id, "patch", []map[string]any{{"start_line": 2, "end_line": 2, "new": "Cover: Green"}})
+			result := testdir.ToolOutput(q, search.CallID)
+			_, ref, _ := strings.Cut(result, "read_id=")
+			var source int
+			if _, err := fmt.Sscanf(ref, "%d", &source); err != nil || !strings.Contains(result, path+":1-Draft") {
+				t.Errorf("missing search context: %q", result)
+			}
+			title := call("edit", "path", path, "read_id", source, "patch", []map[string]any{{"start_line": 1, "end_line": 1, "new": "Final"}})
+			return respond(patch, title, call("shell", "command", check, "verify", true), call("report", "status", "done", "summary", summary)), nil
+		},
+		testdir.Check(respond(write("document.txt", "Ready"), done()), shared),
+	)
+	f.review = testdir.Check(testdir.NoFindings(), shared)
+	f.finish()
+	if got := f.file(path); got != "Final\nCover: Green\n" {
+		t.Fatalf("published cover: %q", got)
+	}
+}
+
+func TestTaskWaitForNewOutput(t *testing.T) {
+	t.Parallel()
+	f := newTask(t)
+	start := call("shell", "command", `node -e "setTimeout(()=>console.log('ready to publish'),350)"`, "background", true)
+	output := call("shell_output", "id", 1)
+	f.impl = testdir.Steps(testdir.Fixed(respond(start, output)), testdir.Check(respond(write("document.txt", "Published."), done()), func(q codex.Request) {
+		if got := testdir.ToolOutput(q, output.CallID); !strings.Contains(got, "ready to publish") {
+			t.Errorf("early empty poll: %s", got)
+		}
+	}))
+	f.finish()
 }

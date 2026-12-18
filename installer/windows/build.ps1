@@ -21,7 +21,7 @@ function Get-Payload($Name, $Url, $Hash) {
 }
 
 $srt = (Get-Content -Raw core/sandbox/srt-version.txt).Trim()
-Get-Payload srt.tgz "https://github.com/almightie0214/sandbox-runtime/releases/download/v$srt/almightie0214-sandbox-runtime-$srt.tgz" 'e016b95310fd1b1bb940de3bc80b231b4c397aa20f0f27d43b68758fabb58592'
+Get-Payload srt.tgz "https://github.com/almightie0214/sandbox-runtime/releases/download/v$srt/almightie0214-sandbox-runtime-$srt.tgz" 'af1c5e4c420ead4063fc0029c8bb6a08a3d5ca30ccdc25a6ee045fda5ed4c482'
 Get-Payload inno.zip 'https://api.nuget.org/v3-flatcontainer/tools.innosetup/6.7.3/tools.innosetup.6.7.3.nupkg' 'f780898e402ff80612cc8d9fcb8c6e02932bd1cb4c900ffdaa31f9341cfb49f4'
 
 $tar = "$env:SystemRoot\System32\tar.exe"

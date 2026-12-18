@@ -1,13 +1,13 @@
 package sandbox
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sync"
 )
 
@@ -166,9 +166,23 @@ func (s *server) dispatch(ctx context.Context, req request) error {
 		out.ID = req.ID
 		return s.respond(out, err)
 	default:
+		return s.dispatchFile(req)
+	}
+}
+
+func (s *server) dispatchFile(req request) error {
+	run := func() error {
+		res := response{ID: req.ID}
 		err := fileRequest(req, &res)
 		return s.respond(res, err)
 	}
+	switch req.Op {
+	case "read", "lines", "search":
+		// The session bounds file queries and drains them before any write.
+		s.wg.Go(func() { run() })
+		return nil
+	}
+	return run()
 }
 
 func readFile(path string, limit int64) ([]byte, error) {
@@ -196,18 +210,20 @@ func fileRequest(req request, res *response) error {
 	case "mkdir":
 		return os.MkdirAll(req.Path, 0755)
 	case "write":
-		return writeWorkerFile(req.Path, req.Data)
-	case "edit":
-		data, err := os.ReadFile(req.Path)
-		if err != nil {
+		if err := os.MkdirAll(filepath.Dir(req.Path), 0755); err != nil {
 			return err
 		}
-		old := []byte(req.Old)
-		i := bytes.Index(data, old)
-		if len(old) == 0 || i < 0 || bytes.Contains(data[i+1:], old) {
-			return fmt.Errorf("edit %q: expected exactly one occurrence", req.Path)
-		}
-		return writeWorkerFile(req.Path, bytes.Replace(data, old, []byte(req.New), 1))
+		return writeWorkerFile(req.Path, req.Data)
+	case "edit":
+		return applyEdits(req.Path, req.Edits)
+	case "search":
+		var err error
+		res.Search, err = searchSource(req)
+		return err
+	case "lines":
+		data, err := readLines(req)
+		res.Data = []byte(data)
+		return err
 	default:
 		return fmt.Errorf("unknown operation %q", req.Op)
 	}

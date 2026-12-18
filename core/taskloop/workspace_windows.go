@@ -3,10 +3,8 @@ package taskloop
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"sync"
 
-	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
@@ -25,18 +23,11 @@ func (r *run) cleanupWorkspace(ctx context.Context, workspace string) error {
 	if r.stopDefender != nil {
 		r.stopDefender()
 	}
-	return errors.Join(r.forgetWorkspaceGrants(ctx, workspace), fileio.RemoveAll(workspace))
-}
-
-func (r *run) forgetWorkspaceGrants(ctx context.Context, workspace string) error {
-	dirs := []string{workspace}
-	if r.previous != nil {
-		dirs = append(dirs, filepath.Join(r.opts.Home, "theora-work", r.previous.Workspace))
+	err := sandbox.ForgetUnder(ctx, r.opts.stall, workspace)
+	if err != nil {
+		err = errors.Join(err, r.recordCleanupFailure("srt 기록 정리", err))
 	}
-	if err := sandbox.ForgetUnder(ctx, r.opts.stall, dirs...); err != nil {
-		return errors.Join(err, r.recordCleanupFailure("srt 기록 정리", err))
-	}
-	return nil
+	return errors.Join(err, removeWorkspace(workspace, err))
 }
 
 func (w taskWorker) record(line string) {

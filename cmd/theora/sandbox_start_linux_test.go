@@ -271,9 +271,31 @@ setInterval(()=>console.log("still writing"),50)`)
 				t.Fatal(got)
 			}
 		}
-		c.sandboxSend("Read "+via, testdir.CallReply("shell_output", "id", id))
-		if got := c.sandboxResult("Read " + via); !check(got) || !strings.Contains(got, "stopped=canceled") || !strings.Contains(got, "still writing") {
-			t.Fatal(got)
+		word := "Read " + via
+		c.sendMessage(c.path, word)
+		next := receive(t, c.provider, c.eventsCh, word)
+		var delivered string
+		for _, item := range next.input.Items {
+			if item.Role == "user" && strings.Contains(item.Text, fmt.Sprintf("[background %d 완료", id)) {
+				delivered += item.Text
+			}
+		}
+		next.reply <- testdir.CallReply("shell_output", "id", id)
+		status := c.sandboxResult(word)
+		if !strings.Contains(status, "stopped=canceled") {
+			t.Fatal(status)
+		}
+		// Panel stops deliver unread output on the next request. A model
+		// stop reports status directly and leaves the output for shell_output.
+		got := status
+		if via == "panel" {
+			got = delivered
+			if strings.Contains(status, "still writing") || check(status) {
+				t.Fatalf("replayed consumed output: %s", status)
+			}
+		}
+		if !check(got) || !strings.Contains(got, "stopped=canceled") || !strings.Contains(got, "still writing") {
+			t.Fatalf("%s stop: %s", via, got)
 		}
 		waitConsole(t, c.eventsCh, "detached writer notice", func() bool {
 			for _, it := range c.view(c.path).Items {

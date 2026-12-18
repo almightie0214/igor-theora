@@ -33,6 +33,7 @@ type Policy struct {
 
 type Env struct {
 	State, Cache string
+	Temp         string // Fresh, empty Windows session directory outside all policy roots.
 	// Profile is the user profile whose secrets the worker must not read. It stays on the host.
 	Home, Profile string `json:"-"`
 }
@@ -77,9 +78,12 @@ type Result struct {
 }
 
 type request struct {
-	ID, Target         uint64
-	Limit              int64
-	Op, Path, Old, New string
+	ID, Target              uint64
+	Limit                   int64
+	Op, Path, Pattern, Glob string
+	First, Last             int
+	ContextLines            int
+	Edits                   []Edit
 	Command
 	Folders          Env
 	Data             []byte
@@ -88,8 +92,9 @@ type request struct {
 }
 
 type response struct {
-	Finished uint64 `json:",omitzero"`
-	Printed  uint64 `json:",omitzero"` // the background command whose output Data carries
+	Search   *SearchResult `json:",omitempty"`
+	Finished uint64        `json:",omitzero"`
+	Printed  uint64        `json:",omitzero"` // the background command whose output Data carries
 	ID       uint64
 	Result
 	Data  []byte
@@ -142,7 +147,7 @@ func Start(ctx context.Context, executable, dir string, policy Policy, env Env) 
 	if err != nil {
 		return nil, err
 	}
-	if err := env.validate(policy); err != nil {
+	if err := env.validate(policy, executable); err != nil {
 		return nil, err
 	}
 	runtimeDir, err := srtRuntimeDir()
@@ -177,11 +182,15 @@ func start(ctx context.Context, executable, dir string, policy Policy, env Env, 
 	}
 	// The worker usually lives under the user's home, which the sandbox account
 	// cannot read. Grant read on that one file only, never its directory.
-	config["filesystem"] = map[string][]string{
+	fs := map[string][]string{
 		"allowWrite": append([]string{}, policy.AllowWrite...), "denyRead": append([]string{}, policy.DenyRead...),
 		"allowCreate": append([]string{}, policy.AllowCreate...),
 		"allowRead":   append([]string{executable}, policy.ReadOnly...), "denyWrite": append([]string{}, policy.DenyWrite...),
 	}
+	if env.Temp != "" {
+		fs["allowPrivateTemp"] = []string{env.Temp}
+	}
+	config["filesystem"] = fs
 	config["network"] = map[string]any{"allowedDomains": []string{}, "deniedDomains": []string{}, "allowLocalBinding": true}
 	prefix := "THEORA-" + rand.Text() + " "
 	settings, err := json.Marshal(map[string]any{

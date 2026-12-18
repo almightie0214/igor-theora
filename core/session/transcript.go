@@ -23,19 +23,22 @@ type transcript struct {
 	err        error
 }
 type entry[T any] struct {
-	At          string      `json:"at"`
-	ID          int         `json:"id"`
-	Source      string      `json:"source"`
-	Cut         bool        `json:"cut,omitzero"`
-	Seq         int         `json:"seq,omitzero"`
-	ReviewTurn  string      `json:"review_turn,omitempty"`
-	Instruction string      `json:"instruction,omitempty"`
-	Usage       string      `json:"usage,omitempty"`
-	Item        T           `json:"item,omitempty"`
-	Image       *codex.Item `json:"image,omitempty"`
-	Segment     *segment    `json:"segment,omitempty"`
-	Refusal     *refusal    `json:"refusal,omitempty"`
-	Work        *WorkFact   `json:"work,omitempty"`
+	At               string      `json:"at"`
+	ID               int         `json:"id"`
+	Source           string      `json:"source"`
+	Cut              bool        `json:"cut,omitzero"`
+	Seq              int         `json:"seq,omitzero"`
+	Implementation   bool        `json:"implementation,omitempty"`
+	ReviewPatchBytes int         `json:"review_patch_bytes,omitzero"`
+	ReviewTurn       string      `json:"review_turn,omitempty"`
+	Instruction      string      `json:"instruction,omitempty"`
+	Usage            string      `json:"usage,omitempty"`
+	Item             T           `json:"item,omitempty"`
+	Image            *codex.Item `json:"image,omitempty"`
+	Segment          *segment    `json:"segment,omitempty"`
+	Refusal          *refusal    `json:"refusal,omitempty"`
+	Timing           *toolTiming `json:"timing,omitempty"`
+	Work             *WorkFact   `json:"work,omitempty"`
 }
 
 func (t *transcript) add(source string, item any, work *WorkFact) int {

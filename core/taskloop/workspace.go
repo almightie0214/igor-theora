@@ -2,25 +2,15 @@ package taskloop
 
 import (
 	"crypto/rand"
-	"errors"
-	"fmt"
-	"os"
 	"path/filepath"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
 func workspaceDir(home string) (string, error) {
 	parent := filepath.Join(home, "theora-work")
-	if err := os.Mkdir(parent, 0700); err != nil {
-		if !errors.Is(err, os.ErrExist) {
-			return "", err
-		}
-		info, err := os.Lstat(parent)
-		if err != nil {
-			return "", err
-		}
-		if info.Mode().Type() != os.ModeDir {
-			return "", fmt.Errorf("workspace parent %s must be a directory", parent)
-		}
+	if err := fileio.EnsureWorkspaceParent(parent); err != nil {
+		return "", err
 	}
 	// Record the name under the Task lock before creating this directory.
 	return filepath.Join(parent, rand.Text()), nil

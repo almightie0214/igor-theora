@@ -145,9 +145,13 @@ func WriteModelResponse(t *testing.T, w http.ResponseWriter, res codex.Response)
 	if u.Known.CachedInput || u.Known == (codex.UsageKnown{}) {
 		details["cached_tokens"] = u.CachedInput
 	}
+	usage := map[string]any{"input_tokens": u.Input, "output_tokens": u.Output, "input_tokens_details": details}
+	if res.ReasoningTokens != nil {
+		usage["output_tokens_details"] = map[string]any{"reasoning_tokens": *res.ReasoningTokens}
+	}
 	send(map[string]any{"type": "response." + status, "response": map[string]any{
 		"error": map[string]string{"code": res.ErrorCode, "message": res.Error},
-		"usage": map[string]any{"input_tokens": u.Input, "output_tokens": u.Output, "input_tokens_details": details},
+		"usage": usage,
 	}})
 }
 

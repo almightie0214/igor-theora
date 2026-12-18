@@ -58,7 +58,7 @@ func TestSRTCancelSandboxStartup(t *testing.T) {
 					t.Log(it.Text)
 				}
 			}
-			waitBoxes(t, home, 0)
+			waitBoxes(t, home, profile, 0)
 			checkStartupNotice(t, c, action, got)
 		})
 	}

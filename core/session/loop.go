@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -39,6 +40,7 @@ type Session struct {
 	AgentsMD, ClaudeMD, Brief string
 	TaskBrief                 string // Registered specification, including the captured design documents.
 	Compact                   int
+	ReviewPatchBytes          int    // Length of the Git patch at the end of ReviewPrompt.
 	ReviewTurn, ReviewPrompt  string // Durable review identity and the evidence for this turn.
 	Transcript                string
 	Resume                    bool
@@ -272,6 +274,8 @@ func (s *conversation) publishText(id int, item codex.Item) {
 }
 
 func (s *conversation) nextRequest(ctx context.Context) (codex.Request, error) {
+	// A completion joins the next ordinary request; never start a turn for it.
+	s.deliverBackground(ctx)
 	if err := s.prepare(ctx); err != nil {
 		return codex.Request{}, err
 	}
@@ -319,7 +323,9 @@ func (s *conversation) call(ctx context.Context, req codex.Request) (codex.Respo
 	if err := ctx.Err(); err != nil {
 		return codex.Response{}, err
 	}
+	start := time.Now().UTC()
 	resp, err := s.Provider.Complete(ctx, req)
+	resp.Timing.Start, resp.Timing.End = start, time.Now().UTC()
 	if errors.Is(err, provider.ErrAllBlocked) {
 		s.cancel(err)
 	}
@@ -333,6 +339,9 @@ func (s *conversation) request() codex.Request {
 	req := s.head
 	req.Preferred, req.Route = s.pin, s.route
 	req.Items = slices.Concat(s.head.Items, s.memory, s.tail)
+	if len(s.reviewPatches) > 0 {
+		s.referencePatches(req.Items[len(req.Items)-len(s.tail):])
+	}
 	if len(s.head.Items) > 0 {
 		req.LongCache = []int{len(s.head.Items) - 1}
 	}
@@ -403,6 +412,8 @@ func (s *conversation) appendMessage(m Message) {
 	item.Images, item.Files = m.Images, m.Files
 	row := entry[any]{Source: m.From, Seq: m.Seq, Item: item, ReviewTurn: s.ReviewTurn}
 	if row.ReviewTurn != "" {
+		row.ReviewPatchBytes = s.ReviewPatchBytes
+		s.trackReviewPatch(len(s.log.ends), row.ReviewTurn, row.ReviewPatchBytes)
 		s.lastReviewTurn = row.ReviewTurn
 		s.reviewStart = len(s.log.ends)
 		s.idle = 0
@@ -464,28 +475,8 @@ func (s *conversation) applyResponse(ctx context.Context, resp codex.Response, i
 		return nil, turnEnd, nil
 	}
 	s.idle++
-	for i, call := range resp.Items {
-		if call.Kind == "web_search_call" {
-			s.idle = 0
-		}
-		if call.Kind != "function_call" {
-			continue
-		}
-		s.idle = 0
-		s.record(Event{Item: &call, Offset: s.log.ends[ids[i]-1]})
-		if ctx.Err() != nil {
-			return nil, Canceled, ctx.Err()
-		}
-		report, reason, err := s.finishCall(ctx, call, resp.Status == "incomplete", i == lastCall)
-		if err != nil {
-			return nil, Failed, s.skipCalls(resp.Items[i+1:], err)
-		}
-		if ctx.Err() != nil {
-			return nil, Canceled, ctx.Err()
-		}
-		if reason != "" {
-			return report, reason, nil
-		}
+	if report, reason, err := s.runTools(ctx, resp, ids, lastCall); reason != "" || err != nil {
+		return report, reason, err
 	}
 	for _, item := range s.images {
 		s.appendItem("harness", item)
@@ -501,7 +492,14 @@ func (s *conversation) applyResponse(ctx context.Context, resp codex.Response, i
 }
 
 func (s *conversation) instructions() string {
-	return s.Contract + "\n\n하네스는 턴마다 마지막 도구 출력 끝에 토큰 통계 줄(`usage:` 입력 토큰/창 크기, 압축 한도 대비 %, 세션 누적 토큰과 캐시 비중, 경과 시간)을 붙인다. 원문 그대로 반환하는 도구 출력에는 이 줄이 없다."
+	contract := s.Contract
+	switch s.Role {
+	case "assistant", "implementer":
+		contract += "\n\n" + workGuidance
+	case "reviewer":
+		contract += "\n\n" + queryGuidance
+	}
+	return contract + "\n\n하네스는 턴마다 마지막 도구 출력 끝에 토큰 통계 줄(`usage:` 입력 토큰/창 크기, 압축 한도 대비 %, 세션 누적 토큰과 캐시 비중, 경과 시간)을 붙인다. 원문 그대로 반환하는 도구 출력에는 이 줄이 없다."
 }
 
 func (s *conversation) writeHead() {
@@ -541,19 +539,18 @@ func (s *conversation) observe(resp codex.Response, err error, memo bool) {
 	s.usage.observe(resp, err != nil)
 }
 
-func (s *conversation) finishCall(ctx context.Context, call codex.Item, incomplete, last bool) (*Report, Reason, error) {
-	var report *Report
-	var err error
-	result := ToolResult{Text: "error: model output was truncated; retry the tool call"}
-	if !incomplete {
-		result, report, err = s.execute(ctx, call)
-	}
+func (s *conversation) finishCall(ctx context.Context, call codex.Item, completed *toolRun, last bool) (*Report, Reason, error) {
+	result, report, err := completed.result, completed.report, completed.err
+	s.work, s.toolImage = completed.work, completed.image
 	var line string
 	if last && !slices.ContainsFunc(s.Tools.Harness, func(h HarnessTool) bool { return h.Name == call.Name && h.Verbatim }) {
 		line = s.usageLine()
 	}
 	if s.work != nil {
 		s.work.Item = len(s.log.ends)
+		if s.Role != "reviewer" {
+			result.Text += s.work.readReference()
+		}
 		if s.work.Background != 0 && !s.work.ended() {
 			s.background[s.work.Background] = *s.work
 		}
@@ -564,7 +561,7 @@ func (s *conversation) finishCall(ctx context.Context, call codex.Item, incomple
 		return nil, Canceled, nil
 	}
 	out := codex.Item{Kind: "function_call_output", Name: call.Name, CallID: call.CallID, Output: result.Text}
-	row := exchangeRow[any]{entry: entry[any]{Source: "tool_output", Item: out, Work: s.work, Usage: line, Instruction: result.InstructionFrom}}
+	row := exchangeRow[any]{entry: entry[any]{Source: "tool_output", Item: out, Work: s.work, Usage: line, Instruction: result.InstructionFrom, Timing: completed.timing}}
 	if err != nil {
 		row.Error = err.Error()
 	}

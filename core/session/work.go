@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/sandbox"
@@ -18,9 +19,14 @@ const errorOutputBytes = 8 << 10 // Match the worker stream budget even across b
 // WorkFact describes an observed worker operation. A running background
 // command has no exit code until the worker reports its completion.
 type WorkFact struct {
+	Search                     []searchSpan `json:"search,omitempty"`
 	stdoutPrefix, stderrPrefix string
 	Item                       int    `json:"item"`
+	Verify                     bool   `json:"verify,omitempty"`
+	Dir                        string `json:"dir,omitempty"`
 	Action                     string `json:"action"`
+	FirstLine                  int    `json:"first_line,omitempty"`
+	LastLine                   int    `json:"last_line,omitempty"`
 	Path                       string `json:"path,omitempty"`
 	Command                    string `json:"command,omitempty"`
 	Background                 uint64 `json:"background_id,omitzero"`
@@ -73,7 +79,7 @@ func firstLines(prefix, chunk string) string {
 
 func (s *conversation) shell(ctx context.Context, e Executor, a arguments) string {
 	c := sandbox.Command{Line: a.text["command"], Dir: a.text["dir"], Env: a.env, Timeout: a.timeout, Stall: s.Tools.Stall}
-	fact := &WorkFact{Action: "shell", Command: c.Line}
+	fact := &WorkFact{Action: "shell", Command: c.Line, Verify: a.verify, Dir: c.Dir}
 	s.work = fact
 	if a.background {
 		id, note, err := e.StartBackground(c, nil)
@@ -100,12 +106,25 @@ func (s *conversation) shell(ctx context.Context, e Executor, a arguments) strin
 	return shellResult(res, done, err)
 }
 
-func (s *conversation) shellOutput(id uint64) string {
+func (s *conversation) shellOutput(ctx context.Context, id uint64) string {
+	if status, ok := s.completed[id]; ok {
+		return status
+	}
 	e, workerID, err := s.backgroundWorker(id)
 	if err != nil {
 		return "error: " + err.Error()
 	}
 	res, done, err := e.Output(workerID)
+
+	deadline := time.Now().Add(10 * time.Second)
+	for err == nil && !done && len(res.Stdout)+len(res.Stderr) == 0 && res.Note == "" && time.Now().Before(deadline) {
+		select {
+		case <-ctx.Done():
+			return "error: " + ctx.Err().Error()
+		case <-time.After(100 * time.Millisecond):
+			res, done, err = e.Output(workerID)
+		}
+	}
 	if fact, ok := s.background[id]; ok {
 		if done || err != nil {
 			fact.finish(res, done, err)
@@ -123,6 +142,9 @@ func (s *conversation) shellOutput(id uint64) string {
 // stopBackground returns how a tracked command ended, in the same words as
 // its other results, once its end is known.
 func (s *conversation) stopBackground(id uint64) (string, error) {
+	if status, ok := s.completed[id]; ok {
+		return status, nil
+	}
 	e, workerID, err := s.backgroundWorker(id)
 	if err != nil {
 		return "", err
@@ -163,27 +185,9 @@ func (s *conversation) finishBackground() error {
 	return errors.Join(errs...)
 }
 
-// Status does not consume pending stdout or stderr.
 func (s *conversation) backgroundFacts() []WorkFact {
-	var facts []WorkFact
-	for id, fact := range s.background {
-		if fact.ended() {
-			continue
-		}
-		e, workerID, err := s.backgroundWorker(id)
-		var res sandbox.Result
-		var done bool
-		if err == nil {
-			res, done, err = e.Status(workerID)
-		}
-		if done || err != nil {
-			fact.finish(res, done, err)
-			original := message(fmt.Sprintf("background %d: %s", id, shellResult(res, done, err)))
-			fact.Item = len(s.log.ends)
-			s.log.add("status", original, &fact)
-			s.record(Event{Item: &original, Work: &fact})
-			s.background[id] = fact
-		}
+	facts := make([]WorkFact, 0, len(s.background))
+	for _, fact := range s.background {
 		facts = append(facts, fact)
 	}
 	slices.SortFunc(facts, func(a, b WorkFact) int { return cmp.Compare(a.Background, b.Background) })

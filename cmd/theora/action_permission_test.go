@@ -239,7 +239,7 @@ func TestConversationFullUsesHostAndReviewsOutsideWrite(t *testing.T) {
 	if data, err := os.ReadFile(dest); err != nil || string(data) != "before" {
 		t.Fatalf("denied write changed file: %q %v", data, err)
 	}
-	entries, err := os.ReadDir(filepath.Join(c.home, "sandbox"))
+	entries, err := os.ReadDir(boxParent(t, c.home, c.profile))
 	if !errors.Is(err, os.ErrNotExist) && (err != nil || len(entries) != 0) {
 		t.Fatalf("full mode sandbox folders = %v, %v", entries, err)
 	}

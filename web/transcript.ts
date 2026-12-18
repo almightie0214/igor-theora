@@ -2,6 +2,7 @@ import { taskEndpoint } from './api'
 import type { Session } from './detail'
 
 export interface ShellCommand {
+  acceptance?: boolean
   id: number
   at: string
   command: string

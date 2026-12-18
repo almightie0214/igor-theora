@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/user"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -50,7 +52,7 @@ func TestSRTConversationWriteScope(t *testing.T) {
 		}
 		checkScopeFile(t, dir, "note.txt")
 	}
-	waitBoxes(t, c.home, 1)
+	waitBoxes(t, c.home, c.profile, 1)
 	blocked := filepath.Join(untouched, "unapproved")
 	c.sandboxSend("No access", testdir.CallReply("shell", "command", fmt.Sprintf("echo bad > %q", filepath.ToSlash(blocked))))
 	if got := c.sandboxResult("No access"); strings.Contains(got, "exit_code=0") {
@@ -136,7 +138,7 @@ func TestSRTCreateUnderPlainFolder(t *testing.T) {
 		}
 	}
 	c.call("PUT", "/api/sandbox/settings", map[string]int{"idle_seconds": 1}, 200)
-	waitBoxes(t, c.home, 0)
+	waitBoxes(t, c.home, c.profile, 0)
 	testdir.CheckGrants(t, []string{c.repo})
 	checkScopeFile(t, c.repo, "new/a.txt")
 	c.call("PUT", c.path+"/mode", map[string]string{"mode": "default"}, 200)
@@ -188,9 +190,21 @@ func TestSRTWriteRepositoryUnderPlainFolder(t *testing.T) {
 	checkScopeFile(t, child, "note.txt")
 }
 
-func waitBoxes(t *testing.T, home string, want int) {
+func boxParent(t *testing.T, home, profile string) string {
 	t.Helper()
-	dir := filepath.Join(home, "sandbox")
+	if runtime.GOOS != "windows" {
+		return filepath.Join(home, "sandbox")
+	}
+	account, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(profile, "theora-sandbox-state-"+account.Uid)
+}
+
+func waitBoxes(t *testing.T, home, profile string, want int) {
+	t.Helper()
+	dir := boxParent(t, home, profile)
 	waitDirectory(t, dir, fmt.Sprintf("%d sandboxes", want), func() int {
 		entries, err := os.ReadDir(dir)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -265,7 +279,7 @@ func TestConversationWithoutSandboxRuntime(t *testing.T) {
 	}
 	c.mode = "auto"
 	c.sandboxOpen()
-	boxes := filepath.Join(c.home, "sandbox")
+	boxes := boxParent(t, c.home, c.profile)
 	if _, err := os.Stat(boxes); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("unexpected eager startup: %v", err)
 	}
@@ -287,7 +301,7 @@ func TestConversationWithoutSandboxRuntime(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(c.repo, "escaped.txt")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
-	waitBoxes(t, c.home, 0)
+	waitBoxes(t, c.home, c.profile, 0)
 	checkGitPlaceholder(t, c.repo, false)
 	count := 0
 	for _, it := range c.view(c.path).Items {

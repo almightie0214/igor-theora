@@ -26,7 +26,9 @@ type Executor interface {
 	Status(uint64) (sandbox.Result, bool, error)
 	ReadFile(path string, limit int64) ([]byte, error)
 	WriteFile(path string, data []byte) error
-	Edit(path, old, replacement string) error
+	Search(path, pattern, glob string, around int) (*sandbox.SearchResult, error)
+	ReadLines(path string, first, last int) (string, error)
+	EditMany(path string, edits []sandbox.Edit) error
 }
 
 var _ Executor = (*sandbox.Worker)(nil)
@@ -37,12 +39,10 @@ type tool struct {
 }
 
 var (
-	shell       = tool{"shell", "Run a " + sandbox.ShellName + " command. For continuing child output, run the program directly with background=true instead of using & and read it with shell_output.", []string{"command"}, []string{"dir", "env", "timeout_seconds", "background"}}
-	shellOutput = tool{"shell_output", "Read new background output.", []string{"id"}, nil}
+	shell       = tool{"shell", "Run a " + sandbox.ShellName + " command. Set timeout_seconds for short diagnostic commands. Run long independent commands directly with background=true. Completed jobs are reported on the next request. Use shell_output for progress or to wait.", []string{"command"}, []string{"dir", "env", "timeout_seconds", "background"}}
+	shellOutput = tool{"shell_output", "Wait for new background output or exit for up to 10 seconds.", []string{"id"}, nil}
 	shellStop   = tool{"shell_stop", "Stop a background command.", []string{"id"}, nil}
-	readFile    = tool{"read", "Read text or view a PNG, JPEG, GIF or WebP image.", []string{"path"}, nil}
-	writeFile   = tool{"write", "Write text to a file.", []string{"path", "content"}, nil}
-	editFile    = tool{"edit", "Replace one occurrence of old with new.", []string{"path", "old", "new"}, nil}
+	writeFile   = tool{"write", "Write text to a file, creating missing parent directories.", []string{"path", "content"}, nil}
 	recall      = tool{"recall", "Retrieve a transcript item by id, search excerpts by word, or read a history section by its index entry number.", nil, []string{"id", "word", "section"}}
 	report      = tool{"report", "Finish the session with a status and brief interpretation.", []string{"status", "summary"}, nil}
 )
@@ -57,11 +57,17 @@ func toolSpecs(tools []tool) []codex.ToolSpec {
 			switch key {
 			case "env":
 				properties[key] = map[string]any{"type": "object", "additionalProperties": map[string]string{"type": "string"}}
+			case "context_lines":
+				properties[key] = map[string]any{"type": "integer", "minimum": 0, "maximum": 20}
 			case "timeout_seconds":
 				properties[key] = map[string]any{"type": "integer", "minimum": 0, "maximum": maxTimeoutSeconds}
-			case "background":
+			case "background", "verify":
 				properties[key] = map[string]string{"type": "boolean"}
-			case "id", "section":
+			case "edits":
+				properties[key] = editSchema.Schema()
+			case "patch":
+				properties[key] = patchSchema.Schema()
+			case "id", "section", "start_line", "end_line", "read_id":
 				properties[key] = map[string]any{"type": "integer", "minimum": 1}
 			case "status":
 				properties[key] = map[string]any{"type": "string", "enum": []string{"done", "blocked"}}
@@ -79,13 +85,19 @@ func toolSpecs(tools []tool) []codex.ToolSpec {
 }
 
 type arguments struct {
-	reportRows Report
-	background bool
-	id         uint64
-	section    uint64
-	text       map[string]string
-	env        map[string]string
-	timeout    time.Duration
+	around      int
+	reportRows  Report
+	background  bool
+	verify      bool
+	first, last int
+	edits       []sandbox.Replacement
+	readID      int
+	patch       []lineChange
+	id          uint64
+	section     uint64
+	text        map[string]string
+	env         map[string]string
+	timeout     time.Duration
 }
 
 func (t tool) parse(input string) (arguments, error) {
@@ -115,16 +127,14 @@ func (a *arguments) set(key string, value json.RawMessage) error {
 		return a.reportRows.decodeRows(key, value)
 	}
 	switch key {
-	case "background":
-		return a.setBackground(value)
-	case "id":
-		if json.Unmarshal(value, &a.id) != nil || a.id == 0 {
-			return errors.New("id must be a positive integer")
-		}
-	case "section":
-		if json.Unmarshal(value, &a.section) != nil || a.section == 0 {
-			return errors.New("section must be a positive integer")
-		}
+	case "background", "verify":
+		return a.setFlag(key, value)
+	case "context_lines":
+		return a.setContextLines(value)
+	case "start_line", "end_line", "edits", "read_id", "patch":
+		return a.sourceOption(key, value)
+	case "id", "section":
+		return a.setIndex(key, value)
 	case "env":
 		return a.setEnv(value)
 	case "timeout_seconds":
@@ -139,12 +149,16 @@ func (a *arguments) set(key string, value json.RawMessage) error {
 	return nil
 }
 
-func (a *arguments) setBackground(value json.RawMessage) error {
+func (a *arguments) setFlag(key string, value json.RawMessage) error {
 	var flag *bool
 	if json.Unmarshal(value, &flag) != nil || flag == nil {
-		return fmt.Errorf("background must be a boolean")
+		return fmt.Errorf("%s must be a boolean", key)
 	}
-	a.background = *flag
+	if key == "background" {
+		a.background = *flag
+	} else {
+		a.verify = *flag
+	}
 	return nil
 }
 
@@ -177,7 +191,7 @@ func (s *conversation) executeBuiltin(ctx context.Context, call codex.Item) (Too
 	result := "ok"
 	switch call.Name {
 	case "shell_output":
-		return ToolResult{Text: s.shellOutput(a.id)}, nil, nil
+		return ToolResult{Text: s.shellOutput(ctx, a.id)}, nil, nil
 	case "shell_stop":
 		result, err = s.stopBackground(a.id)
 		result = cmp.Or(result, "ok")
@@ -194,16 +208,7 @@ func (s *conversation) executeBuiltin(ctx context.Context, call codex.Item) (Too
 		if openErr != nil {
 			return ToolResult{Text: "error: " + openErr.Error()}, nil, openErr
 		}
-		switch call.Name {
-		case "shell":
-			result = s.shell(ctx, e, a)
-		case "read":
-			result, _ = s.read(e, a.text["path"])
-		case "write":
-			err = e.WriteFile(a.text["path"], []byte(a.text["content"]))
-		case "edit":
-			err = e.Edit(a.text["path"], a.text["old"], a.text["new"])
-		}
+		result, err = s.workerTool(ctx, e, call.Name, a)
 	}
 	if err != nil {
 		return ToolResult{Text: "error: " + err.Error()}, nil, nil
@@ -261,5 +266,25 @@ func (a *arguments) setEnv(value json.RawMessage) error {
 		}
 		a.env[name] = *val
 	}
+	return nil
+}
+
+func (a *arguments) setIndex(key string, value json.RawMessage) error {
+	dst := &a.id
+	if key == "section" {
+		dst = &a.section
+	}
+	if json.Unmarshal(value, dst) != nil || *dst == 0 {
+		return fmt.Errorf("%s must be a positive integer", key)
+	}
+	return nil
+}
+
+func (a *arguments) setContextLines(value json.RawMessage) error {
+	var n *int
+	if json.Unmarshal(value, &n) != nil || n == nil || *n < 0 || *n > 20 {
+		return errors.New("context_lines must be an integer from 0 to 20")
+	}
+	a.around = *n
 	return nil
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/provider"
+	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/core/taskloop"
 )
@@ -38,7 +39,7 @@ func Main(window func([]string) error) error {
 	}
 
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "usage: theora console [--port N] | console link | task add <file> [T-번호] | run <task-id> | status [task-id] | tell <task-id> <내용…> | login <provider> | logout <계정> | models [provider]")
+		fmt.Fprintln(flag.CommandLine.Output(), "usage: theora console [--port N] | console link | task add <file> [T-번호] | run <task-id> | status [task-id] | measure <transcript.jsonl> | tell <task-id> <내용…> | login <provider> | logout <계정> | models [provider]")
 	}
 	flag.Parse()
 	args = flag.Args()
@@ -63,6 +64,9 @@ func Locate(args []string) (home, profile string, err error) {
 	if err := checkArgs(args); err != nil {
 		return "", "", err
 	}
+	if args[0] == "measure" {
+		return "", "", nil
+	}
 	if profile, err = config.Profile(); err != nil || args[0] == "login" {
 		return "", profile, err
 	}
@@ -77,6 +81,9 @@ func Locate(args []string) (home, profile string, err error) {
 func Command(ctx context.Context, args []string, home, profile string, client *http.Client, out io.Writer) error {
 	if err := checkArgs(args); err != nil {
 		return err
+	}
+	if args[0] == "measure" {
+		return session.Measure(ctx, args[1], out)
 	}
 	if args[0] == cleanupCommand {
 		return watchConsole(home, profile)
@@ -150,7 +157,7 @@ func checkArgs(args []string) error {
 		if taskAddCommand(args) {
 			return nil
 		}
-	case "run", "login", "logout":
+	case "run", "login", "logout", "measure":
 		if len(args) == 2 {
 			return nil
 		}

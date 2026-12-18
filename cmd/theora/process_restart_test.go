@@ -387,10 +387,7 @@ func leaveInterruptedSession(t *testing.T, home, profile string) (string, []stri
 	if err != nil || len(records) == 0 {
 		t.Fatal("no interrupted records", err)
 	}
-	roots, err := filepath.Glob(filepath.Join(home, "sandbox", "theora-sandbox-*"))
-	if err != nil || len(roots) == 0 {
-		t.Fatal("no interrupted sandbox", err)
-	}
+	roots := openBoxes(t, home, profile)
 	if _, err := os.Stat(box); err != nil {
 		t.Fatal(err)
 	}
@@ -463,15 +460,19 @@ func processRestartSession(t *testing.T, locked bool) {
 	configureModel(t, home, profile)
 	c, _, box, worker := processSessionFolders(t, home, profile, repo, nil)
 	marker := filepath.Join(box, "unfinished-note.txt")
+	var unlock func()
 	if locked {
 		file, err := os.OpenFile(marker, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() {
+		unlock = sync.OnceFunc(func() {
 			if err := file.Close(); err != nil {
 				t.Error(err)
 			}
+		})
+		t.Cleanup(func() {
+			unlock()
 			if err := processForgetLockedGrants(home, repo); err != nil {
 				t.Error(err)
 			}
@@ -500,7 +501,7 @@ func processRestartSession(t *testing.T, locked bool) {
 	for _, temp := range secretTemps {
 		testdir.Write(t, temp, `{"access_token":"half written"}`)
 	}
-	lines := make(chan string)
+	lines := make(chan string, 32)
 	restarted := launchConsole(t, home, profile, "", lines)
 	restarted.waitCleanup()
 	restarted.get("/api/tasks", new([]any))
@@ -510,7 +511,8 @@ func processRestartSession(t *testing.T, locked bool) {
 		}
 	}
 	for _, dir := range append([]string{worker, box, work, temp, reportTemp, filepath.Join(logins, "moved.json")}, secretTemps...) {
-		if locked && dir == box {
+		// A failed private temp release keeps the whole worker for retry.
+		if locked && (dir == box || dir == worker) {
 			continue
 		}
 		if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
@@ -520,9 +522,12 @@ func processRestartSession(t *testing.T, locked bool) {
 	// testdir checks persistent grants after the consoles exit, before removing the project.
 	if locked {
 		checkLockedCleanup(t, restarted, lines, marker)
-		return
+		unlock()
+		restarted.quit()
+		retry := startConsole(t, home, profile, "")
+		retry.waitCleanup()
+		checkSessionCleanup(t, home, repo, worker, box)
 	}
-
 }
 
 func checkLockedCleanup(t *testing.T, restarted *testConsole, lines <-chan string, marker string) {
@@ -555,7 +560,7 @@ func checkSessionCleanup(t *testing.T, home, repo, worker, box string) {
 	if err != nil || len(records) != 0 {
 		t.Fatalf("sandbox records after shutdown: %v: %v", records, err)
 	}
-	testdir.CheckGrants(t, []string{repo, home})
+	testdir.CheckGrants(t, []string{repo, home, box, worker})
 }
 
 // The console launches this stand-in in its usual job. Once signalled,
@@ -781,7 +786,7 @@ func processSessionFolders(t *testing.T, home, profile, repo string, diagnostics
 	}
 	box, worker := strings.TrimSpace(string(data)), filepath.Dir(hostPath)
 	for _, dir := range []string{box, worker} {
-		rel, err := filepath.Rel(home, dir)
+		rel, err := filepath.Rel(boxParent(t, home, profile), dir)
 		if err != nil || !filepath.IsLocal(rel) || rel == "." {
 			t.Fatalf("unexpected session folder: %q", dir)
 		}

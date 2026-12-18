@@ -10,6 +10,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
 type Tools struct {
@@ -18,7 +19,6 @@ type Tools struct {
 	MCP           map[string]config.MCPServer
 	MCPProgress   func(string) // May be called concurrently by starting servers.
 	Acceptance    bool
-	PieceReview   bool // Piece review and cause checks share a single reporting tool.
 	Review        bool
 	Findings      []Finding // Assigned to the implementer, or supplied as the reviewer's previous findings.
 	CauseFindings []Finding // Fixed findings the cause checker must verify.
@@ -39,7 +39,18 @@ type HarnessTool struct {
 	Run func(context.Context, json.RawMessage) (ToolResult, error)
 }
 
-var implementerTools = []tool{shell, shellOutput, shellStop, readFile, writeFile, editFile, recall}
+// Keep work planning consistent across direct chat and Task sessions.
+const queryGuidance = `## 파일 조사
+- 확인할 동작과 가장 가까운 코드와 테스트부터 찾는다. 이미 얻은 근거를 재사용하고 변경됐거나 판단에 부족한 부분만 다시 확인한다.
+- 큰 파일은 search로 위치를 찾는다. 앞뒤 줄이 필요하면 context_lines를 지정한다. 결과로 충분하면 다시 읽지 않는다. 인접 구간은 합치고 독립적인 read와 search는 한 응답에서 연달아 요청한다.`
+
+const workGuidance = queryGuidance + `
+## 편집과 검증
+- 앞선 결과가 없어도 결정할 수 있는 작업은 도구 종류나 파일이 달라도 한 응답에 묶는다. 서로 독립적인 편집이나 검사가 여럿이면 함께 요청한다. 결과에 따라 내용이나 실행 여부가 달라지는 작업은 기다린다.
+- 같은 파일의 짧고 고유한 교체는 edit의 edits로 묶는다. 긴 원문을 바꿀 때는 read나 search로 확인한 한 파일의 범위 안에서 read_id와 patch로 바뀔 줄만 보낸다. 짧은 교체를 위해 줄 번호만 다시 얻을 필요는 없다.
+- 오래 걸릴 검사와 독립적인 일이 있으면 background로 시작하고 그 일을 진행한다. 종료 결과는 다음 요청에 자동으로 온다. 진행 상황을 보거나 결과를 기다려야 할 때만 shell_output을 쓴다. 검사 중인 파일을 바꾸기 전에는 종료를 확인한다.`
+
+var workspaceTools = []tool{shell, shellOutput, shellStop, sourceRead, searchSource, writeFile, sourceEdit, recall}
 
 func (tools Tools) forRole(role string) ([]tool, error) {
 	var builtins []tool
@@ -48,26 +59,21 @@ func (tools Tools) forRole(role string) ([]tool, error) {
 		if tools.Acceptance {
 			return nil, fmt.Errorf("인수 테스트는 구현자 세션에서만 사용 가능")
 		}
-		builtins = slices.Clone(implementerTools)
+		builtins = slices.Clone(workspaceTools)
 		builtins[0].description += " 격리 모드의 셸은 작업 폴더(dir)가 속한 git 저장소 전체, 저장소 밖이면 그 폴더 바로 아래 새로 만드는 것과 그 안에만 쓸 수 있다. 다른 곳에 쓰려면 그곳을 dir로 준다."
 	case "implementer":
 		reporting := report
-		reporting.optional = []string{"dispositions"}
-		if tools.Acceptance {
-			reporting.optional = append(reporting.optional, "command")
-		}
-		builtins = append(slices.Clip(implementerTools), reporting)
+		reporting.optional = []string{"dispositions", "command"}
+		reporting.description += " Supply command only when completing an acceptance test assignment."
+		builtins = append(slices.Clip(workspaceTools), reporting)
+		builtins[0].optional = append(slices.Clip(shell.optional), "verify")
+		builtins[0].description += " Set verify=true for reproducible checks to share command, directory and exit with later pieces and the reviewer. Omit for secrets."
 	case "reviewer":
 		foreground := shell
+		foreground.description = "Run a foreground " + sandbox.ShellName + " command in the read-only review workspace. Set timeout_seconds for short diagnostic commands."
 		foreground.optional = []string{"dir", "env", "timeout_seconds"}
-		reporting := report
-		switch {
-		case tools.PieceReview:
-			reporting = tool{"report", "Report findings or cause checks as requested in the current review turn.", nil, []string{"findings", "checks"}}
-		case tools.Review:
-			reporting = tool{"report", "Report numbered findings. An empty array passes the review.", []string{"findings"}, nil}
-		}
-		builtins = []tool{foreground, readFile, recall, reporting}
+		reporting := tool{"report", "Report findings or cause checks as requested in the current review turn.", nil, []string{"findings", "checks"}}
+		builtins = []tool{foreground, sourceRead, searchSource, recall, reporting}
 	case "reader":
 		// All reader capabilities come from the harness.
 	case "orchestrator":
@@ -93,7 +99,7 @@ func (tools Tools) validateRole(role string) error {
 
 func (tools Tools) validateNames(role string) error {
 	names := map[string]bool{report.name: true}
-	for _, t := range implementerTools {
+	for _, t := range workspaceTools {
 		names[t.name] = true
 	}
 	for _, h := range tools.Harness {
@@ -123,33 +129,34 @@ func (s *conversation) toolSpecs() []codex.ToolSpec {
 	return specs
 }
 
-func (s *conversation) execute(ctx context.Context, call codex.Item) (ToolResult, *Report, error) {
+func (s *conversation) permitTool(ctx context.Context, call codex.Item) (string, error) {
 	if s.Role == "assistant" {
 		if s.Permit == nil {
-			return ToolResult{Text: "error: 대화 권한 판정이 설정되지 않음"}, nil, nil
+			return "error: 대화 권한 판정이 설정되지 않음", nil
 		}
 		// MCP checks the arguments delivered to the server after extracting the reader question.
 		if !strings.HasPrefix(call.Name, "mcp__") {
 			var read func(string) (string, bool)
 			if call.Name == "shell" {
 				if _, err := s.builtinArgs(call); err != nil {
-					return ToolResult{Text: "error: " + err.Error()}, nil, nil
+					return "error: " + err.Error(), nil
 				}
 				e, err := s.Tools.OpenExecutor()
 				if err != nil {
-					return ToolResult{}, nil, err
+					return "", err
 				}
 				read = func(path string) (string, bool) { return s.read(e, path) }
 			}
 			out, err := s.Permit(ctx, call, read)
 			if out != "" || err != nil {
-				return ToolResult{Text: out}, nil, err
+				return out, err
 			}
 		}
-		if err := ctx.Err(); err != nil {
-			return ToolResult{}, nil, err
-		}
 	}
+	return "", ctx.Err()
+}
+
+func (s *conversation) execute(ctx context.Context, call codex.Item) (ToolResult, *Report, error) {
 	for _, h := range s.Tools.Harness {
 		if h.Run != nil && h.Name == call.Name {
 			args := json.RawMessage(call.Arguments)

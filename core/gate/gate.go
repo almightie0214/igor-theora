@@ -27,6 +27,7 @@ type Input struct {
 	Base, Candidate  string
 	Definition       Definition
 	TaskBrief        string
+	CheckConflict    string
 	Acceptance       *Acceptance
 	Decisions        []Decision
 	PreviousTimes    *CheckTimes
@@ -193,7 +194,7 @@ func (d Deps) verifyCandidate(ctx context.Context, dir string, in Input, v *Verd
 			v.Reason = cmp.Or(v.Reason, f.Path+" · "+f.Detail)
 		}
 	}
-	if v.Reason != "" {
+	if v.Reason != "" && (in.CheckConflict == "" || !OnlyCheckFailures(v.Checks, v.Flags)) {
 		return nil
 	}
 	review, err := d.review(ctx, dir, in, diff.Patch, *v)
@@ -206,6 +207,23 @@ func (d Deps) verifyCandidate(ctx context.Context, dir string, in Input, v *Verd
 		v.Reason = fmt.Sprintf("최종 리뷰 지적 %d건", len(review.Findings))
 	}
 	return nil
+}
+
+// OnlyCheckFailures applies to both a fresh verdict and its saved failures.
+func OnlyCheckFailures(checks []CheckResult, flags []Flag) bool {
+	failed := false
+	for _, c := range checks {
+		if c.Stopped != "" {
+			return false
+		}
+		if c.Exit != 0 {
+			if c.Stage != "checks" {
+				return false
+			}
+			failed = true
+		}
+	}
+	return failed && !slices.ContainsFunc(flags, func(f Flag) bool { return f.Kind == "acceptance" })
 }
 
 func (a Acceptance) changed(ctx context.Context, repo *snapshot.Repo, candidate string) ([]Flag, error) {

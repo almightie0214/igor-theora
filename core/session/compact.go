@@ -14,6 +14,8 @@ const memoPercent = 75
 
 type conversation struct {
 	Session
+	reviewPatches        []reviewPatch
+	implementationStart  int
 	lastReviewTurn       string
 	reviewStart          int // Transcript id of the evidence for the current review.
 	replayedReview       *Report
@@ -31,6 +33,7 @@ type conversation struct {
 	log                  transcript
 	work                 *WorkFact
 	background           map[uint64]WorkFact
+	completed            map[uint64]string // Terminal status only, after automatic delivery.
 	backgroundIDs        map[uint64]uint64 // Transcript ID to worker ID; zero means a previous worker.
 	toolImage            *codex.Item
 	replaced, prepared   bool // Work already committed before an interrupted request.
@@ -202,6 +205,7 @@ func (s *conversation) installMemory(item codex.Item, seg *segment) error {
 	}
 	cut := last + 1
 	s.tail, s.ids = slices.Clone(s.tail[cut:]), slices.Clone(s.ids[cut:])
+	s.reviewPatches = slices.DeleteFunc(s.reviewPatches, func(p reviewPatch) bool { return p.id <= seg.Last })
 	s.recent = max(0, s.recent-cut)
 	s.incoming = slices.DeleteFunc(s.incoming, func(d instruction) bool { return d.ID <= seg.Last })
 	s.compacted, s.memory = *seg, []codex.Item{item}
@@ -211,6 +215,10 @@ func (s *conversation) installMemory(item codex.Item, seg *segment) error {
 
 // Replay needs the original texts and images only for the final checkpoint.
 func (s *conversation) loadActiveInstructions() error {
+	// The assignment supersedes the acceptance brief even after compaction.
+	if s.implementationStart != 0 && s.implementationStart <= s.compacted.Last {
+		s.memory = append(s.memory, message(s.Brief))
+	}
 	if s.ReviewTurn != "" && s.ReviewTurn == s.lastReviewTurn && s.reviewStart <= s.compacted.Last {
 		// Keep this turn's evidence available even when its early tool calls
 		// have been compacted. Completed turns remain in history and recall.

@@ -24,6 +24,8 @@ func output(text string, err error) toolResult { return toolResult{text: text, e
 type toolArgs struct {
 	values     map[string]string
 	acceptance bool
+	fresh      bool
+	wait       bool
 	findings   []int
 }
 
@@ -33,7 +35,7 @@ func harnessTool(name, description string, required, optional []string, fn func(
 		switch k {
 		case "findings":
 			props[k] = map[string]any{"type": "array", "items": map[string]any{"type": "integer", "minimum": 1}, "minItems": 1, "uniqueItems": true}
-		case "acceptance":
+		case "acceptance", "wait", "fresh":
 			props[k] = map[string]string{"type": "boolean"}
 		default:
 			props[k] = map[string]string{"type": "string"}
@@ -65,8 +67,9 @@ func parseArgs(raw json.RawMessage, props map[string]any, required []string) (to
 				return a, fmt.Errorf("findings must be a nonempty list of gate finding numbers")
 			}
 			continue
-		case "acceptance":
-			if string(v) == "null" || json.Unmarshal(v, &a.acceptance) != nil {
+		case "acceptance", "wait", "fresh":
+			flag := map[string]*bool{"acceptance": &a.acceptance, "wait": &a.wait, "fresh": &a.fresh}[k]
+			if string(v) == "null" || json.Unmarshal(v, flag) != nil {
 				return a, fmt.Errorf("%s must be a boolean", k)
 			}
 			continue
@@ -87,11 +90,11 @@ func parseArgs(raw json.RawMessage, props map[string]any, required []string) (to
 
 func (r *run) tools() []session.HarnessTool {
 	return []session.HarnessTool{
-		harnessTool("spawn", "Start a piece and return its id.", []string{"description"}, []string{"acceptance"}, func(ctx context.Context, a toolArgs) toolResult {
-			return r.spawn(ctx, a.values["description"], a.acceptance)
+		harnessTool("spawn", "Start a piece. The first regular piece continues the pinned test author by default. Set fresh=true only if its work is unrelated. Other pieces run independently.", []string{"description"}, []string{"acceptance", "fresh"}, func(ctx context.Context, a toolArgs) toolResult {
+			return r.spawn(ctx, a.values["description"], a.acceptance, a.fresh)
 		}),
 		harnessTool("wait", "Receive the oldest pending completion or question.", nil, []string{"piece"}, func(ctx context.Context, a toolArgs) toolResult { return r.wait(ctx, a.values["piece"]) }),
-		harnessTool("answer", "Answer a waiting implementer.", []string{"piece", "text"}, nil, func(_ context.Context, a toolArgs) toolResult { return r.answer(a.values["piece"], a.values["text"]) }),
+		harnessTool("answer", "Answer a waiting implementer. Supply reason to record the question and answer as a decision. With wait=true return the next pending question or completion from any piece.", []string{"piece", "text"}, []string{"reason", "wait"}, r.answer),
 		harnessTool("review", "Continue the read-only review of a finished piece with the requested focus.", []string{"piece", "focus"}, nil, func(ctx context.Context, a toolArgs) toolResult {
 			return r.review(ctx, a.values["piece"], a.values["focus"])
 		}),
@@ -100,7 +103,9 @@ func (r *run) tools() []session.HarnessTool {
 			return output("ok", r.decide("decision", "orchestrator", a.values["situation"], a.values["choice"], a.values["reason"]))
 		}),
 		harnessTool("rollback", "Restore a workspace snapshot.", []string{"snapshot"}, nil, func(ctx context.Context, a toolArgs) toolResult { return r.rollback(ctx, a.values["snapshot"]) }),
-		harnessTool("propose_done", "Submit a candidate to the gate.", []string{"reason"}, nil, func(ctx context.Context, a toolArgs) toolResult { return r.propose(ctx, a.values["reason"]) }),
+		harnessTool("propose_done", "Submit a candidate. Use check_conflict only to identify the explicit Task prohibition directly conflicting with each otherwise unavoidable checks failure. For a repeat review give new evidence in retry_reason.", []string{"reason"}, []string{"retry_reason", "check_conflict"}, func(ctx context.Context, a toolArgs) toolResult {
+			return r.propose(ctx, proposal{reason: a.values["reason"], retry: a.values["retry_reason"], conflict: a.values["check_conflict"]})
+		}),
 		harnessTool("handoff", "Update interpretation and return the current handoff.", []string{"interpretation"}, nil, func(_ context.Context, a toolArgs) toolResult {
 			r.mu.Lock()
 			defer r.mu.Unlock()

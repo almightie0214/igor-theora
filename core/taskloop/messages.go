@@ -62,12 +62,25 @@ func (r *run) ask(ctx context.Context, p *piece, question string) toolResult {
 		return output("", ctx.Err())
 	}
 }
-func (r *run) answer(id, text string) toolResult {
+func (r *run) answer(ctx context.Context, a toolArgs) toolResult {
+	res := r.deliverAnswer(a.values["piece"], a.values["text"], a.values["reason"])
+	if res.err == nil && res.text == "ok" && a.wait {
+		return r.wait(ctx, "")
+	}
+	return res
+}
+
+func (r *run) deliverAnswer(id, text, reason string) toolResult {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	p := r.findLocked(id)
 	if p == nil || p.Status != "asking" {
 		return reject("piece is not waiting for an answer")
+	}
+	if reason != "" {
+		if err := r.decideLocked("decision", "orchestrator", p.Question, text, reason); err != nil {
+			return output("", err)
+		}
 	}
 	if err := r.opts.Store.PieceStatus(r.task.ID, id, "running"); err != nil {
 		return output("", err)
@@ -76,6 +89,9 @@ func (r *run) answer(id, text string) toolResult {
 	p.Status, p.Question, p.reply = "running", "", nil
 	if err := r.saveLocked(); err != nil {
 		return output("", err)
+	}
+	if reason != "" {
+		text += "\n근거: " + reason
 	}
 	ch <- text
 	return output("ok", nil)
