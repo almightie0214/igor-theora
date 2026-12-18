@@ -36,26 +36,15 @@ type requestChannel struct {
 func (c *requestChannel) attach(_ *exec.Cmd)  {}
 func (c *requestChannel) Close() error        { return c.writer.Close() }
 func openInput(name string) (*os.File, error) { return os.Open(name) }
-func sandboxPipeACL() (string, error) {
-	computer, err := os.Hostname()
-	if err != nil {
-		return "", err
-	}
-	sid, _, _, err := windows.LookupSID("", computer+`\theora-sandbox`)
-	if err != nil {
-		return "", err
-	}
-	return "(A;;GR;;;" + sid.String() + ")", nil
-}
 
 func requestPipe(_ string, sandboxed bool) (*requestChannel, error) {
 	acl := "D:P(A;;GA;;;OW)"
 	if sandboxed {
-		extra, err := sandboxPipeACL()
+		sid, err := fileio.SandboxUserSID()
 		if err != nil {
 			return nil, err
 		}
-		acl += extra
+		acl += "(A;;GR;;;" + sid.String() + ")"
 	}
 	sd, err := windows.SecurityDescriptorFromString(acl)
 	if err != nil {

@@ -33,7 +33,15 @@ func TestSRTProfilePrograms(t *testing.T) {
 	}
 	testdir.Write(t, filepath.Join(bin, "locate-fixture.exe"), string(data))
 	searchPath := "PATH=" + strings.Join([]string{bin, filepath.Join(profile, ".theora"), os.Getenv("PATH")}, string(os.PathListSeparator))
-	repo, other := projectRepo(t), projectRepo(t)
+	// Block inherited CREATOR OWNER grants only in the writable checkout.
+	repo := filepath.Join(testdir.New(t), "project")
+	if err := fileio.EnsurePrivateDirectory(repo); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.CopyFS(repo, os.DirFS(filepath.Join(fixtureDir, "seed"))); err != nil {
+		t.Fatal(err)
+	}
+	other := projectRepo(t)
 	py := testdir.PrivateTempCommand(t, profile, repo)
 	line := fmt.Sprintf(`locate-fixture.exe locate-fixture.exe && %s && git -C "%s" log -1 --format=%%s`, py, other)
 	provider := make(chatProvider)

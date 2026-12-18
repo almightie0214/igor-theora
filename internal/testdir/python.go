@@ -34,7 +34,16 @@ else:
         assert e.winerror == 5
     else:
         _winapi.CloseHandle(handle)
-        raise AssertionError('repository owner obtained WRITE_DAC')
+        try:
+            import subprocess
+            icacls = os.path.join(os.environ['SystemRoot'], 'System32', 'icacls.exe')
+            acl = '\n'.join(subprocess.run([icacls, path], stdout=subprocess.PIPE,
+                                          stderr=subprocess.STDOUT, encoding='oem',
+                                          errors='replace', timeout=5).stdout
+                            for path in ('.', probe))
+        except Exception as e:
+            acl = f'icacls failed: {e}'
+        raise AssertionError(f'repository owner obtained WRITE_DAC\n{acl}')
     finally:
         os.rmdir(probe)
 try:
