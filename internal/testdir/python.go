@@ -11,6 +11,7 @@ import (
 )
 
 const privateTempScript = `import os, sys, tempfile
+import _winapi
 from pathlib import Path
 root = os.environ['TEMP']
 assert root == os.environ['TMP'] == tempfile.gettempdir()
@@ -18,12 +19,24 @@ with tempfile.TemporaryDirectory() as d:
     assert os.path.dirname(d) == root
     Path(d, 'note').write_text('temporary')
 assert not os.path.exists(d)
+probe = 'repo_owner_check'
 try:
-    os.mkdir('repo_priv', 0o700)
+    os.mkdir(probe)
 except PermissionError as e:
     assert e.winerror == 5
 else:
-    raise AssertionError('repository owner restriction missing')
+    WRITE_DAC = 0x40000
+    FILE_FLAG_BACKUP_SEMANTICS = 0x02000000  # Open a directory handle.
+    try:
+        handle = _winapi.CreateFile(probe, WRITE_DAC, 7, 0, _winapi.OPEN_EXISTING,
+                                    FILE_FLAG_BACKUP_SEMANTICS, 0)
+    except PermissionError as e:
+        assert e.winerror == 5
+    else:
+        _winapi.CloseHandle(handle)
+        raise AssertionError('repository owner obtained WRITE_DAC')
+    finally:
+        os.rmdir(probe)
 try:
     os.listdir(root)
 except PermissionError as e:
