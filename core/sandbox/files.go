@@ -101,7 +101,11 @@ func replaceLines(data []byte, edits []Edit) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-const sourceLimit = 32 << 10
+const (
+	sourceLimit   = 32 << 10
+	readLineLimit = 600
+	readByteLimit = 48 << 10
+)
 
 func readLines(req request) (string, error) {
 	file, err := os.Open(req.Path)
@@ -120,7 +124,7 @@ func readLines(req request) (string, error) {
 		if !utf8.Valid(line) || bytes.IndexByte(line, 0) >= 0 {
 			return "", errors.New("line range requires UTF-8 text")
 		}
-		if n-req.First >= 200 || out.Len()+len(line)+len(req.Path)+24 > sourceLimit {
+		if n-req.First >= readLineLimit || out.Len()+len(line)+len(req.Path)+24 > readByteLimit {
 			out.WriteString("[output limit reached; narrow the query]\n")
 			break
 		}

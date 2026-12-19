@@ -160,6 +160,8 @@ func (l *live) firstInput(branch string) (brief, agents, claude string, err erro
 		}
 		if body != "" {
 			fmt.Fprintf(&b, "# %s\n%s\n", p.title, body)
+		} else {
+			fmt.Fprintf(&b, "(%s 파일 없음; 읽을 필요 없음)\n", p.title)
 		}
 	}
 	b.WriteString(skillInput(home))

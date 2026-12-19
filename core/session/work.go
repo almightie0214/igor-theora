@@ -78,7 +78,7 @@ func firstLines(prefix, chunk string) string {
 }
 
 func (s *conversation) shell(ctx context.Context, e Executor, a arguments) string {
-	c := sandbox.Command{Line: a.text["command"], Dir: a.text["dir"], Env: a.env, Timeout: a.timeout, Stall: s.Tools.Stall}
+	c := sandbox.Command{Line: a.text["command"], Dir: a.text["dir"], Stdin: a.text["stdin"], Env: a.env, Timeout: a.timeout, Stall: s.Tools.Stall}
 	fact := &WorkFact{Action: "shell", Command: c.Line, Verify: a.verify, Dir: c.Dir}
 	s.work = fact
 	if a.background {
@@ -116,7 +116,7 @@ func (s *conversation) shellOutput(ctx context.Context, id uint64) string {
 	}
 	res, done, err := e.Output(workerID)
 
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for err == nil && !done && len(res.Stdout)+len(res.Stderr) == 0 && res.Note == "" && time.Now().Before(deadline) {
 		select {
 		case <-ctx.Done():
