@@ -39,9 +39,9 @@ type Env struct {
 }
 
 type Command struct {
-	Line, Dir, OutputFile string
-	Env                   map[string]string
-	Timeout, Stall        time.Duration
+	Line, Dir, OutputFile, Stdin string
+	Env                          map[string]string
+	Timeout, Stall               time.Duration
 }
 
 const DefaultStall = 20 * time.Minute

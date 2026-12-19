@@ -11,7 +11,7 @@ import (
 )
 
 var (
-	sourceRead   = tool{"read", "Read text or view a PNG, JPEG, GIF or WebP image. For numbered lines use inclusive start_line and/or end_line (1-based, up to 200 lines).", []string{"path"}, []string{"start_line", "end_line"}}
+	sourceRead   = tool{"read", "Read text or view a PNG, JPEG, GIF or WebP image. For numbered lines use inclusive start_line and/or end_line (1-based, up to 600 lines, 48 KiB).", []string{"path"}, []string{"start_line", "end_line"}}
 	searchSource = tool{"search", "Search workspace text using a Go regular expression. Optional path and filename glob. context_lines adds 0-20 lines on each side. Matches path:line:text, context path:line-text. Up to 200 lines, 32 KiB.", []string{"pattern"}, []string{"path", "glob", "context_lines"}}
 	sourceEdit   = tool{"edit", "Use old/new or edits [{old,new}] for unique text. For whole lines use read_id from read or search and patch [{start_line,end_line,new}] in ascending, non-overlapping original line order (inclusive). Stay in one file and only edit lines shown. Supply only replacement text; empty deletes lines. Stale targets abort the entire edit.", []string{"path"}, []string{"old", "new", "edits", "read_id", "patch"}}
 	editSchema   = reportSchema[sandbox.Replacement]()

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -457,9 +458,19 @@ func TestTaskWaitForNewOutput(t *testing.T) {
 	f := newTask(t)
 	start := call("shell", "command", `node -e "setTimeout(()=>console.log('ready to publish'),350)"`, "background", true)
 	output := call("shell_output", "id", 1)
-	f.impl = testdir.Steps(testdir.Fixed(respond(start, output)), testdir.Check(respond(write("document.txt", "Published."), done()), func(q codex.Request) {
+	pipe := call("shell", "command", `node -e "process.stdin.pipe(process.stdout)"`, "stdin", "line1\nline2\n")
+	multi := call("shell", "command", "echo one\necho two")
+	f.impl = testdir.Steps(testdir.Fixed(respond(start, output, pipe, multi)), testdir.Check(respond(write("document.txt", "Published."), done()), func(q codex.Request) {
 		if got := testdir.ToolOutput(q, output.CallID); !strings.Contains(got, "ready to publish") {
 			t.Errorf("early empty poll: %s", got)
+		}
+		if got := testdir.ToolOutput(q, pipe.CallID); !strings.Contains(got, "line1") || !strings.Contains(got, "line2") {
+			t.Errorf("stdin pipe output: %s", got)
+		}
+		if runtime.GOOS == "windows" {
+			if bad := testdir.ToolOutput(q, multi.CallID); !strings.Contains(bad, "stdin") {
+				t.Errorf("expected single-line cmd.exe hint: %s", bad)
+			}
 		}
 	}))
 	f.finish()

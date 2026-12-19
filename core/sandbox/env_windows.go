@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -49,6 +50,9 @@ func childVariables(vars map[string]string) (map[string]string, error) {
 }
 
 func shellCommand(line string) (*exec.Cmd, error) {
+	if strings.ContainsAny(line, "\r\n") {
+		return nil, errors.New("cmd.exe command must be a single line; pass multi-line scripts via stdin (e.g. command \"python -\" with stdin)")
+	}
 	shell, err := systemShell()
 	if err != nil {
 		return nil, err
