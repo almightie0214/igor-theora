@@ -18,7 +18,6 @@ type Tools struct {
 	OpenExecutor  func() (Executor, error)
 	MCP           map[string]config.MCPServer
 	MCPProgress   func(string) // May be called concurrently by starting servers.
-	Acceptance    bool
 	Review        bool
 	Findings      []Finding // Assigned to the implementer, or supplied as the reviewer's previous findings.
 	CauseFindings []Finding // Fixed findings the cause checker must verify.
@@ -56,15 +55,11 @@ func (tools Tools) forRole(role string) ([]tool, error) {
 	var builtins []tool
 	switch role {
 	case "assistant":
-		if tools.Acceptance {
-			return nil, fmt.Errorf("인수 테스트는 구현자 세션에서만 사용 가능")
-		}
 		builtins = slices.Clone(workspaceTools)
 		builtins[0].description += " 격리 모드의 셸은 작업 폴더(dir)가 속한 git 저장소 전체, 저장소 밖이면 그 폴더 바로 아래 새로 만드는 것과 그 안에만 쓸 수 있다. 다른 곳에 쓰려면 그곳을 dir로 준다."
 	case "implementer":
 		reporting := report
-		reporting.optional = []string{"dispositions", "command"}
-		reporting.description += " Supply command only when completing an acceptance test assignment."
+		reporting.optional = []string{"dispositions"}
 		builtins = append(slices.Clip(workspaceTools), reporting)
 		builtins[0].optional = append(slices.Clip(shell.optional), "verify")
 		builtins[0].description += " Set verify=true for reproducible checks to share command, directory and exit with later pieces and the reviewer. Omit for secrets."
@@ -85,8 +80,8 @@ func (tools Tools) forRole(role string) ([]tool, error) {
 }
 
 func (tools Tools) validateRole(role string) error {
-	if (tools.Acceptance || len(tools.MCP) > 0) && role != "implementer" && role != "assistant" {
-		return fmt.Errorf("acceptance tools or MCP require an implementer or assistant session")
+	if len(tools.MCP) > 0 && role != "implementer" && role != "assistant" {
+		return fmt.Errorf("MCP requires an implementer or assistant session")
 	}
 	if tools.ExternalMCP != nil && role != "assistant" {
 		return fmt.Errorf("외부 MCP 경유는 assistant 역할에서만 사용 가능")

@@ -50,9 +50,6 @@ func briefExcerpt(s string, limit int) string {
 
 func (report *pieceReport) evidence(id string) string {
 	summary := report.Summary
-	if report.Submitted != nil {
-		summary = report.Submitted.Summary
-	}
 	if rev := report.latest(); rev != nil && rev.Summary != "" {
 		summary = rev.Summary
 	}

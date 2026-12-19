@@ -107,7 +107,7 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 				return
 			}
 		}
-		recordErr = r.recordEvent(piece, s.Role, checkpoint.Path, e)
+		recordErr = r.recordEvent(piece, s.Role, checkpoint.Path, report, e)
 		if recordErr != nil {
 			r.abort(recordErr)
 			return
@@ -176,11 +176,14 @@ func (p *pieceReport) command(w *session.WorkFact, backgrounds map[uint64]int) {
 	p.Commands = append(p.Commands, f)
 }
 
-func (r *run) recordEvent(piece, role, path string, e session.Event) error {
+func (r *run) recordEvent(piece, role, path string, report *pieceReport, e session.Event) error {
 	if e.MCP != nil {
 		return r.recordMCP(piece, role, path, *e.MCP)
 	}
 	if e.Response != nil {
+		if role == "implementer" && report != nil && !e.Memo && e.Response.Usage.Input > 0 {
+			report.LastInput = e.Response.Usage.Input
+		}
 		return r.recordResponse(piece, role, path, e)
 	}
 	kind, summary := eventSummary(e)

@@ -19,7 +19,7 @@ func (r *run) restorePieces() (active []*piece, err error) {
 		}
 	}
 	for _, row := range r.saved.Pieces {
-		p := &piece{ID: row.ID, Rounds: row.Rounds, Description: row.Description, Acceptance: row.Acceptance, Start: row.Start, Status: row.Status}
+		p := &piece{ID: row.ID, Rounds: row.Rounds, Description: row.Description, Start: row.Start, Status: row.Status}
 		r.pieces = append(r.pieces, p)
 		switch p.Status {
 		case "running", "asking", "canceled":
@@ -104,8 +104,8 @@ func readWaitReports(c store.Checkpoint, received map[string]int) error {
 
 func collectWaitReport(source string, item codex.Item, waits map[string]bool, received map[string]int) {
 	if source == "model" && item.Kind == "function_call" {
-		// A combined answer can deliver the same piece event as wait.
-		waits[item.CallID] = item.Name == "wait" || item.Name == "answer"
+		// Tools with wait=true can deliver the same piece event as wait.
+		waits[item.CallID] = item.Name == "wait" || item.Name == "answer" || item.Name == "spawn" || item.Name == "fix"
 	}
 	if source == "tool_output" && item.Kind == "function_call_output" && waits[item.CallID] {
 		var p piece

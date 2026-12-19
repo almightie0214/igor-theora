@@ -21,15 +21,8 @@ func (r *run) revisePiece(p *piece, report *pieceReport) (session.Result, error)
 			rev.Findings = latest.openFindings()
 		}
 		if len(rev.Findings) == 0 {
-			if !p.Acceptance {
-				return result, nil
-			}
-			rev, err = r.inspectAcceptance(p, report, result.Report.Command)
-			if err != nil || len(rev.Findings) == 0 {
-				return result, err
-			}
+			return result, nil
 		}
-		report.Submitted = nil
 		if err := r.appendReview(p, report, rev); err != nil {
 			return result, err
 		}
@@ -42,7 +35,7 @@ func (r *run) revisePiece(p *piece, report *pieceReport) (session.Result, error)
 func (r *run) submission(p *piece, report *pieceReport) (session.Result, error) {
 	review := report.latest()
 	if review == nil || len(review.Findings) == 0 {
-		return r.firstSubmission(p, report)
+		return r.workPiece(p, report, nil, session.Message{})
 	}
 	if review.Dispositions == nil {
 		res, err := r.workPiece(p, report, review.Findings, report.notice())
@@ -50,31 +43,17 @@ func (r *run) submission(p *piece, report *pieceReport) (session.Result, error) 
 			return res, err
 		}
 		review.Dispositions = res.Report.Dispositions
-		review.Status, review.Summary, review.Command = res.Report.Status, res.Report.Summary, res.Report.Command
+		review.Status, review.Summary = res.Report.Status, res.Report.Summary
 		if err := r.saveSubmission(p, report); err != nil {
 			return res, err
 		}
 	}
-	if review.Status == "done" && !review.Preflight && review.Checks == nil && len(review.fixed()) > 0 {
+	if review.Status == "done" && review.Checks == nil && len(review.fixed()) > 0 {
 		if err := r.checkCauses(p, report); err != nil {
 			return session.Result{}, err
 		}
 	}
-	return session.Result{Reason: session.Reported, Report: &session.Report{Status: review.Status, Summary: review.Summary, Command: review.Command}}, nil
-}
-
-// Persist the first acceptance submission before asking a reviewer. If the
-// harness stops after the reply, it can recover the same review turn.
-func (r *run) firstSubmission(p *piece, report *pieceReport) (session.Result, error) {
-	if sub := report.Submitted; sub != nil {
-		return session.Result{Reason: session.Reported, Report: &session.Report{Status: "done", Summary: sub.Summary, Command: sub.Command}}, nil
-	}
-	res, err := r.workPiece(p, report, nil, session.Message{})
-	if err == nil && p.Acceptance && res.Report != nil && res.Report.Status == "done" {
-		report.Submitted = &acceptanceSubmission{Command: res.Report.Command, Summary: res.Report.Summary}
-		err = r.saveSubmission(p, report)
-	}
-	return res, err
+	return session.Result{Reason: session.Reported, Report: &session.Report{Status: review.Status, Summary: review.Summary}}, nil
 }
 
 func (r *run) checkCauses(p *piece, report *pieceReport) error {
@@ -141,6 +120,8 @@ func (report *pieceReport) notice() session.Message {
 	if rev.ReplaceSession != 0 {
 		prior := rev.repeatedParent(report.Reviews[:n-1])
 		m.Text += "\n\n# 앞 시도 요약\n" + jsonText(report.Reviews[prior].reviewEvidence) + "\n바뀐 파일 요약\n" + jsonText(report.Changes)
+	} else if rev.TrimSession != 0 {
+		m.Text += "\n\n# 직전 구현 보고 (참고 자료)\n" + briefExcerpt(report.Summary, 1200) + "\n바뀐 파일 요약\n" + jsonText(report.Changes)
 	}
 	return m
 }
@@ -150,7 +131,7 @@ func (r *run) pieceSession(id string, report *pieceReport, notice session.Messag
 	if err != nil {
 		return checkpoint, err
 	}
-	if rev := report.latest(); rev != nil && rev.ReplaceSession != 0 && checkpoint.ID == rev.ReplaceSession {
+	if rev := report.latest(); rev != nil && checkpoint.ID != 0 && (checkpoint.ID == rev.ReplaceSession || checkpoint.ID == rev.TrimSession) {
 		checkpoint = store.Checkpoint{}
 	}
 	if notice.Text != "" {

@@ -173,13 +173,9 @@ type proposal struct {
 func (r *run) propose(ctx context.Context, p proposal) toolResult {
 	r.mu.Lock()
 	active := r.activeLocked()
-	acceptance := r.acceptance
 	r.mu.Unlock()
 	if active {
 		return reject("pieces are still running or waiting for answers")
-	}
-	if r.task.needsAcceptance() && acceptance == nil {
-		return reject("acceptance tests have not been pinned")
 	}
 	return r.proposalLoop(ctx, p, false)
 }
@@ -256,7 +252,7 @@ func (r *run) runGate(ctx context.Context, candidate, conflict string) (gate.Ver
 	in := gate.Input{
 		TaskBrief: r.task.brief(), CheckConflict: conflict,
 		Base: r.base, Candidate: candidate, Definition: r.definition,
-		Decisions: decisions, Acceptance: r.acceptance, PreviousFindings: previous.Review.Findings, PieceReports: jsonText(evidence),
+		Decisions: decisions, PreviousFindings: previous.Review.Findings, PieceReports: jsonText(evidence),
 	}
 	if conflict != "" {
 		origin, err := r.originBrief()
@@ -280,11 +276,11 @@ func (r *run) runGate(ctx context.Context, candidate, conflict string) (gate.Ver
 }
 
 // Retain batches from the preceding gate and final review and the latest local
-// findings per implementation piece. Pre-pin reviews stay with the acceptance piece.
+// findings per implementation piece.
 func (r *run) gateEvidenceLocked(reviewRound int) map[string][]pieceReview {
 	evidence := map[string][]pieceReview{}
 	for _, p := range r.pieces {
-		if p.Acceptance || p.Report == nil {
+		if p.Report == nil {
 			continue
 		}
 		var local bool
@@ -373,15 +369,6 @@ func (h *roundVerdict) addFindings(v gate.Verdict) {
 				Number: nextNumber(), FailureKey: key, Location: c.Command,
 				Observation: fmt.Sprintf("%s (%s, exit %d)\n%s", key, c.Stage, c.Exit, c.Tail),
 				Expected:    checkExpectation(c),
-			})
-		}
-	}
-	for _, flag := range v.Flags {
-		if flag.Kind == "acceptance" {
-			h.FailureKeys = append(h.FailureKeys, "acceptance:"+flag.Path)
-			h.Findings = append(h.Findings, session.Finding{
-				Number: nextNumber(), FailureKey: "acceptance:" + flag.Path, Location: flag.Path,
-				Observation: flag.Detail, Expected: "담당 구현 조각에서 파일을 고정된 상태로 복원한다.",
 			})
 		}
 	}

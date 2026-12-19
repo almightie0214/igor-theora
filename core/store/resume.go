@@ -86,14 +86,11 @@ type History struct {
 	Decisions      []Decision
 	Pieces         []SavedPiece
 	Orchestrators  []Checkpoint
-	Command        string
-	Hashes         json.RawMessage
 }
 
 type SavedPiece struct {
 	ID, Description, Status, Start string
 	Rounds                         []int
-	Acceptance                     bool
 	Report, Commands               []byte
 	Tokens                         int
 }
@@ -104,16 +101,12 @@ func (s *Store) History(task string) (History, error) {
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return h, err
 	}
-	var facts, hashes []byte
+	var facts []byte
 	err = s.db.QueryRow(`SELECT facts,interpretation FROM handoffs WHERE task_id=?`, task).Scan(&facts, &h.Interpretation)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return h, err
 	}
-	err = s.db.QueryRow("SELECT command,file_hashes FROM acceptance WHERE task_id=?", task).Scan(&h.Command, &hashes)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return h, err
-	}
-	h.Facts, h.Hashes = facts, hashes
+	h.Facts = facts
 	h.Decisions, err = readRows(s.db, `SELECT kind,coalesce(round,0),recorded_at,actor,situation,choice,reason FROM decisions WHERE task_id=? ORDER BY rowid`, func(row *sql.Rows, d *Decision) error {
 		return row.Scan(&d.Kind, &d.Round, &d.RecordedAt, &d.Actor, &d.Situation, &d.Choice, &d.Reason)
 	}, task)
@@ -126,11 +119,11 @@ func (s *Store) History(task string) (History, error) {
 	if err != nil {
 		return h, err
 	}
-	h.Pieces, err = readRows(s.db, `SELECT id,`+pieceRounds+`,description,acceptance,status,start_snapshot,report,commands,
+	h.Pieces, err = readRows(s.db, `SELECT id,`+pieceRounds+`,description,status,start_snapshot,report,commands,
 		(SELECT coalesce(sum(input+output),0) FROM usage u WHERE u.task_id=p.task_id AND u.piece_id=p.id AND u.role='implementer')
 		FROM pieces p WHERE task_id=? ORDER BY rowid`, func(row *sql.Rows, p *SavedPiece) error {
 		var rounds []byte
-		if err := row.Scan(&p.ID, &rounds, &p.Description, &p.Acceptance, &p.Status, &p.Start, &p.Report, &p.Commands, &p.Tokens); err != nil {
+		if err := row.Scan(&p.ID, &rounds, &p.Description, &p.Status, &p.Start, &p.Report, &p.Commands, &p.Tokens); err != nil {
 			return err
 		}
 		return json.Unmarshal(rounds, &p.Rounds)

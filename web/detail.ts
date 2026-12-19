@@ -13,7 +13,7 @@ export interface Check {
   output_file: string
 }
 
-export const failureName = (key: string) => key.replace(/^(cmd|go|acceptance):/, '')
+export const failureName = (key: string) => key.replace(/^(cmd|go):/, '')
 
 export interface Verdict {
   Snapshot: string
@@ -65,7 +65,6 @@ export interface Piece {
   rounds: number[]
   usage_by_round: Record<number, UsageTotals>
   description: string
-  acceptance: boolean
   status: string
   start_snapshot: string | null
   end_snapshot: string | null
@@ -89,7 +88,6 @@ export interface Landing {
 }
 
 export interface Session {
-  prior_piece?: string | null
   id: number
   role: string
   piece: string | null
@@ -109,7 +107,6 @@ export interface Detail {
   messages: { id: number; conversation_id: string | null; conversation_title: string | null; body: string; recorded_at: string; delivered_at: string | null }[]
   stage: { name: string; started_at: string; session_id: number | null; check_name: string | null
     context_usage: number | null; last_tool: { name: string } | null } | null
-  acceptance: { snapshot: string; command: string; pinned_at: string } | null
   landing: Landing | null
   provider_switches: { id: number; recorded_at: string; summary: string; attempt_accounts: string[] }[]
 }

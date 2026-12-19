@@ -98,7 +98,6 @@ type run struct {
 	pending        []pieceEvent
 	changed        chan struct{}
 	decisions      []gate.Decision
-	acceptance     *gate.Acceptance
 	verdicts       []roundVerdict
 	interpretation string
 	round          int

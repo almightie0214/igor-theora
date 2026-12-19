@@ -30,10 +30,10 @@ func TestGateCandidateChecks(t *testing.T) {
 	})
 	proposal := call("propose_done", "reason", "document ready", "check_conflict", "claimed conflict despite failed preparation")
 	retry := call("propose_done", "reason", "retry preparation")
-	f.coord = turns(gatePropose(false, proposal), respond(retry), gateRepair("p1", 1))
+	f.coord = turns(gatePropose(proposal), respond(retry), gateRepair("p1", 1))
 	f.impl = turns(
 		respond(write("docs/guide.txt", "published guide"), write("prepare.txt", "disabled"), done()),
-		respond(write("prepare.txt", "enabled"), gateFixed("restored the preparation setting", "", 1)),
+		respond(write("prepare.txt", "enabled"), gateFixed("restored the preparation setting", 1)),
 	)
 	f.review = turns(gateClosed(true, 1), testdir.NoFindings())
 	coordinator, reviewer := gateRecord(&f.coord), gateRecord(&f.review)
@@ -94,28 +94,20 @@ func gateRecord(role *testdir.Answer) func() []codex.Request {
 	}
 }
 
-func gatePropose(acceptance bool, proposal codex.Item) codex.Response {
-	var jobs []codex.Item
-	if acceptance {
-		jobs = append(jobs, call("spawn", "description", "verify the published document", "acceptance", true), call("wait"))
-	}
-	return respond(append(jobs, call("spawn", "description", "publish the document"), call("wait"), proposal)...)
+func gatePropose(proposal codex.Item) codex.Response {
+	return respond(call("spawn", "description", "publish the document", "wait", true), proposal)
 }
 
 func gateRepair(piece string, numbers ...int) codex.Response {
-	return respond(call("fix", "piece", piece, "findings", numbers), call("wait"), call("propose_done", "reason", "findings addressed"))
+	return respond(call("fix", "piece", piece, "findings", numbers, "wait", true), call("propose_done", "reason", "findings addressed"))
 }
 
-func gateFixed(cause, command string, numbers ...int) codex.Item {
+func gateFixed(cause string, numbers ...int) codex.Item {
 	var fixes []session.Disposition
 	for _, n := range numbers {
 		fixes = append(fixes, session.Disposition{Number: n, Action: "fixed", Cause: cause, Reason: "updated the affected file"})
 	}
-	args := []any{"status", "done", "summary", cause, "dispositions", fixes}
-	if command != "" {
-		args = append(args, "command", command)
-	}
-	return call("report", args...)
+	return call("report", "status", "done", "summary", cause, "dispositions", fixes)
 }
 
 func gateClosed(closed bool, numbers ...int) codex.Response {
@@ -167,11 +159,7 @@ type gateReviewEvidence struct {
 	PieceReports     json.RawMessage   `json:"piece_reports"`
 	Checks           []gate.CheckResult
 	Skipped          []string `json:"skipped_checks"`
-	Acceptance       struct {
-		Command string
-		Files   []string
-	}
-	Times struct {
+	Times            struct {
 		Current  gate.CheckTimes `json:"current_check_times"`
 		Previous json.RawMessage `json:"previous_pass_check_times"`
 	} `json:"check_times"`

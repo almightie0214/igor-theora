@@ -31,7 +31,7 @@ export function PieceView({ detail, piece, selected, sessions, current, back, ch
     <button ref={button} className="piece-back" title={label + '으로 돌아가기'} aria-label={label + '으로 돌아가기'} onClick={back}><Icon name="back"/>{label}</button>
     {piece && <><span className="mono">{piece.id}</span><strong className="piece-title" title={piece.description}>{piece.description}</strong>
     <span className={'pill ' + tone}><i className={'dot' + (status === 'running' ? ' pulse' : '')}/>{pieceLabels[status] || status}</span></>}</div>
-    {piece ? <>{hasTokens(piece.usage) && <div className="usage">조각 전체 <TokenUsage usage={piece.usage}/></div>}{current?.prior_piece && <div className="dim">{current.prior_piece} 인수 테스트 → {current.piece} 구현 · 같은 세션</div>}<Usage s={current}/>
+    {piece ? <>{hasTokens(piece.usage) && <div className="usage">조각 전체 <TokenUsage usage={piece.usage}/></div>}<Usage s={current}/>
       {(piece.report?.summary || piece.report?.detail || !!piece.report?.reviews?.length) && <div className="piece-report interp">
         {[piece.report.summary, piece.report.detail].filter(Boolean).join('\n')}
         {piece.report.reviews && <ReviewHistory reviews={piece.report.reviews}/>}

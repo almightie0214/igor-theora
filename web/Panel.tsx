@@ -132,7 +132,7 @@ export function Panel({ accounts, detail, route, version, navigate, close, conne
     previousPiece.current = route.piece
   }, [route.piece])
   const piece = detail.pieces.find(p => p.id === route.piece)
-  const sessions = detail.sessions.filter(s => !route.piece || s.piece === route.piece || s.prior_piece === route.piece).reverse()
+  const sessions = detail.sessions.filter(s => !route.piece || s.piece === route.piece).reverse()
   const current = sessions.find(s => String(s.id) === route.session) ||
     sessions.find(s => s.id === detail.stage?.session_id) || sessions[0]
   const base = path + (route.piece ? '/piece/' + encodeURIComponent(route.piece) : '')

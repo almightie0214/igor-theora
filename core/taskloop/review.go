@@ -13,16 +13,17 @@ import (
 	"github.com/almightie0214/igor-theora/core/session"
 )
 
+const fixTrimInputThreshold = 100_000
+
 // A gate round identifies the verdict whose finding numbers were assigned.
 type pieceReview struct {
 	reviewEvidence
-	Preflight           bool   `json:"preflight,omitzero"`
 	GateRound           int    `json:"gate_round,omitzero"`
 	PreviousReviewRound int    `json:"previous_review_round,omitzero"`
 	ReplaceSession      int64  `json:"replace_session,omitzero"`
+	TrimSession         int64  `json:"trim_session,omitzero"`
 	Status              string `json:"status,omitempty"`
 	Summary             string `json:"summary,omitempty"`
-	Command             string `json:"command,omitempty"`
 }
 
 type reviewEvidence struct {
@@ -51,17 +52,9 @@ func (report *pieceReport) generation() int {
 func (r *run) review(ctx context.Context, id, focus string) toolResult {
 	r.mu.Lock()
 	p := r.findLocked(id)
-	if p != nil && p.Acceptance {
-		r.mu.Unlock()
-		return reject(acceptanceReviewOwned)
-	}
 	if p == nil || p.Report == nil {
 		r.mu.Unlock()
 		return reject("review requires a finished piece")
-	}
-	if r.mustPinAloneLocked(p.Acceptance) {
-		r.mu.Unlock()
-		return reject(unpinnedPiece)
 	}
 	report := p.Report
 	r.mu.Unlock()
@@ -78,19 +71,13 @@ func (r *run) review(ctx context.Context, id, focus string) toolResult {
 	return result
 }
 
-const acceptanceReviewOwned = "인수 조각의 실행 확인과 리뷰는 하네스가 맡습니다. wait로 결과를 받고, 고정 뒤에는 구현을 맡은 일반 조각에 수정을 배정하세요."
-
 func (r *run) pieceReviewer(ctx context.Context, p *piece, report *pieceReport, focus string) (session.Result, error) {
 	var previous []session.Finding
 	if rev := report.latest(); rev != nil {
 		previous = rev.Findings
 	}
-	turn := "acceptance"
-	prompt := "# 인수 테스트 검토\n" + acceptanceReviewContract
-	if !p.Acceptance {
-		turn = fmt.Sprintf("findings/%x", sha256.Sum256([]byte(focus)))
-		prompt = "# 조각 검토\n요청한 위험을 완료 기준과 실제 동작에 비춰 확인한다. 다른 조각의 동시 변경과 구분한다."
-	}
+	turn := fmt.Sprintf("findings/%x", sha256.Sum256([]byte(focus)))
+	prompt := "# 조각 검토\n요청한 위험을 완료 기준과 실제 동작에 비춰 확인한다. 다른 조각의 동시 변경과 구분한다."
 	return r.inspectPiece(ctx, p, report, session.Tools{Findings: previous}, turn, prompt+"\nfindings로 보고한다. reraises는 이 조각의 직전 지적 번호만 사용한다.\n"+focus)
 }
 
@@ -150,9 +137,6 @@ func (r *run) closeReviewer() error {
 }
 
 func (r *run) applyReviewLocked(p *piece, rev pieceReview) toolResult {
-	if len(rev.Findings) > 0 && r.mustPinAloneLocked(false) {
-		return reject(unpinnedPiece)
-	}
 	report := *p.Report
 	if err := r.appendReview(p, &report, rev); err != nil {
 		return output("", err)
@@ -176,12 +160,17 @@ func (r *run) applyReviewLocked(p *piece, rev pieceReview) toolResult {
 }
 
 func (r *run) appendReview(p *piece, report *pieceReport, rev pieceReview) error {
-	if rev.repeatedParent(report.Reviews) >= 0 {
+	replace := rev.repeatedParent(report.Reviews) >= 0
+	if replace || (rev.GateRound != 0 && report.LastInput >= fixTrimInputThreshold) {
 		last, err := r.opts.Store.LastSession(r.task.ID, p.ID, "implementer")
 		if err != nil {
 			return err
 		}
-		rev.ReplaceSession = last.ID
+		if replace {
+			rev.ReplaceSession = last.ID
+		} else {
+			rev.TrimSession = last.ID
+		}
 	}
 	report.Reviews = append(slices.Clip(report.Reviews), rev)
 	return nil
@@ -244,9 +233,6 @@ func (r *run) fix(id string, numbers []int) toolResult {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	p := r.findLocked(id)
-	if p != nil && p.Acceptance {
-		return reject(acceptanceReviewOwned)
-	}
 	if p == nil || p.Report == nil {
 		return reject("fix requires a finished piece")
 	}

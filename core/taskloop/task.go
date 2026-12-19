@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -157,10 +156,6 @@ func (g Task) validate() error {
 	}
 	return nil
 }
-func (g Task) needsAcceptance() bool {
-	return slices.ContainsFunc(g.Criteria, func(c gate.Criterion) bool { return c.Verify == "auto" })
-}
-
 func (g Task) brief() string {
 	return g.designBrief() + "# Task\n" + jsonText(map[string]any{"title": g.Title, "outcome": g.Outcome, "criteria": g.Criteria, "out_of_scope": g.OutOfScope, "constraints": g.Constraints})
 }

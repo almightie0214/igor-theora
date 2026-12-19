@@ -29,7 +29,6 @@ type itemSize struct{ id, bytes int }
 type inspection struct {
 	Transcript
 	briefBytes, compact int
-	acceptance          bool
 	tail                []itemSize
 	instructions        map[int]int
 	requested           map[string]int
@@ -87,17 +86,7 @@ func ReadTranscript(ctx context.Context, path string, ended bool) (Transcript, e
 }
 
 func (s *inspection) consume(row inspectionRow) error {
-	if row.Implementation {
-		s.acceptance = false
-	}
 	switch row.Source {
-	case "session":
-		var header sessionHeader
-		if err := json.Unmarshal(row.Item, &header); err != nil {
-			return err
-		}
-		s.acceptance = header.Acceptance
-		return nil
 	case "model_response":
 		if !row.Memo && row.Error == "" {
 			u := row.Exchange.Usage

@@ -9,7 +9,7 @@ import { useRead } from './useRead'
 import './agents.css'
 
 interface RoleModel { role: string; provider: string; model: string; calls: number; last_at: string; call: number | null }
-interface AgentSession { prior_piece?: string; role: string; piece: string | null; ended_at: string | null; model: string }
+interface AgentSession { role: string; piece: string | null; ended_at: string | null; model: string }
 interface AgentTask extends Task { sessions: AgentSession[]; pieces: {id: string; status: string; reviews: number}[] }
 /** GET /api/conversations/{id}/agents */
 export interface Agents { run: string; roles: RoleModel[]; tasks: AgentTask[]; background: Job[] }
@@ -45,7 +45,7 @@ function tree(view: View, data: Agents, open: (id: string) => boolean, chat: (ca
     // A session or piece left open by a Task that no longer runs was cut off.
     const session = (s?: AgentSession): State => !s ? '' : s.ended_at ? 'done' : live ? 'run' : 'fail'
     const piecePath = (id: string) => path + '/piece/' + encodeURIComponent(id)
-    const last = (role: string, piece: string | null) => t.sessions.findLast(s => s.role === role && (s.piece === piece || s.prior_piece === piece))
+    const last = (role: string, piece: string | null) => t.sessions.findLast(s => s.role === role && s.piece === piece)
     const orchestrators = t.sessions.filter(s => s.role === 'orchestrator'), orchestrator = orchestrators.at(-1)
     const pieces = t.pieces.map(p => {
       const implementer = last('implementer', p.id)

@@ -16,7 +16,6 @@ import (
 
 type sessionHeader struct {
 	RunID, Role string
-	Acceptance  bool
 	Started     time.Time
 }
 
@@ -50,7 +49,7 @@ func (s *conversation) open(mcpWarnings string) error {
 		}
 		s.started = time.Now()
 		s.writeHead()
-		s.log.add("session", sessionHeader{s.head.RunID, s.Role, s.Tools.Acceptance, s.started}, nil)
+		s.log.add("session", sessionHeader{s.head.RunID, s.Role, s.started}, nil)
 		err = s.log.err
 	}
 	if err != nil {
@@ -62,7 +61,6 @@ func (s *conversation) open(mcpWarnings string) error {
 type transcriptRow = exchangeRow[json.RawMessage]
 
 type replay struct {
-	switchToImplementation bool
 	*conversation
 	taskBrief string       // Latest registered specification recorded in this transcript.
 	remaining []codex.Item // Items in the response envelope still awaiting numbered rows.
@@ -126,11 +124,6 @@ func (r *replay) completeRestore() error {
 		return err
 	}
 	r.finish()
-	if r.switchToImplementation {
-		if err := r.beginImplementation(); err != nil {
-			return err
-		}
-	}
 	r.restoreTaskBrief()
 	return s.log.err
 }
@@ -227,7 +220,6 @@ func (r *replay) bind(data json.RawMessage) error {
 		return fmt.Errorf("transcript role %q differs from session role %q", h.Role, r.Role)
 	}
 	r.head.RunID = h.RunID
-	r.switchToImplementation = h.Acceptance && !r.Tools.Acceptance
 	r.started = h.Started
 	if r.Role == "assistant" || r.Role == "reviewer" {
 		var err error
@@ -323,8 +315,9 @@ func (r *replay) readItem(row transcriptRow) error {
 		if isCompletion(row.Work) {
 			item = backgroundExcerpt(row.ID, item)
 		}
-		if err := r.restoreAssignment(row, item); err != nil {
-			return err
+		if row.ReviewTurn != "" {
+			r.trackReviewPatch(row.ID, row.ReviewTurn, row.ReviewPatchBytes)
+			r.restoreReviewTurn(row.ReviewTurn, row.ID, item.Text)
 		}
 		r.log.lastNotice = max(r.log.lastNotice, row.Seq)
 		r.nudge = false
@@ -483,20 +476,5 @@ func (r *replay) readHead(row transcriptRow) error {
 		return nil
 	}
 	r.head.Items = append(r.head.Items, item)
-	return nil
-}
-
-func (r *replay) restoreAssignment(row transcriptRow, item codex.Item) error {
-	if row.Implementation {
-		if !r.switchToImplementation {
-			return errors.New("unexpected implementation assignment")
-		}
-		r.startImplementation(row.ID, item)
-	}
-	if row.ReviewTurn != "" {
-		r.trackReviewPatch(row.ID, row.ReviewTurn, row.ReviewPatchBytes)
-		r.restoreReviewTurn(row.ReviewTurn, row.ID, item.Text)
-	}
-
 	return nil
 }

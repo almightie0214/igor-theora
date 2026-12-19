@@ -59,11 +59,10 @@ export function Commands({ task, sessions, version, piece }: {
   }), [])
   const visible = piece ? sessions : sessions.slice(0, limit)
   const reads = visible.map(s => <SessionRead key={s.id} {...{task, s, version, receive}}/>)
-  const rows = visible.flatMap(s => (logs[s.id] || []).toReversed().map(c =>
-    ({s, c, owner: c.acceptance && s.prior_piece ? s.prior_piece : s.piece}))).filter(row => !piece || row.owner === piece)
+  const rows = visible.flatMap(s => (logs[s.id] || []).toReversed().map(c => ({s, c})))
   rows.sort((a, b) => (Date.parse(b.c.at) || 0) - (Date.parse(a.c.at) || 0))
-  const groups = rows.filter(({c}) => matches(filter, c)).map(({s,c,owner}) =>
-    <CommandRow key={s.id + ':' + c.id} c={c} piece={piece ? null : owner}/>)
+  const groups = rows.filter(({c}) => matches(filter, c)).map(({s,c}) =>
+    <CommandRow key={s.id + ':' + c.id} c={c} piece={piece ? null : s.piece}/>)
   const more = Math.min(5, sessions.length - visible.length)
   return <>{!piece && <div className="filters">{filters.map(f => <button className={'fchip' + (f === filter ? ' cur' : '')}
     aria-pressed={f === filter} key={f} onClick={() => setFilter(f)}>

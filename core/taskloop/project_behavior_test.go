@@ -239,7 +239,7 @@ func TestMissingBaseBranch(t *testing.T) {
 func TestLandingRejectedLocalUpdate(t *testing.T) {
 	t.Parallel()
 	f := conflictTask(t, write("document.txt", "ready"))
-	f.coord = turns(gatePropose(true, call("propose_done", "reason", "published", "check_conflict", conflictClaim)))
+	f.coord = turns(gatePropose(call("propose_done", "reason", "published", "check_conflict", conflictClaim)))
 	review := gateRecord(&f.review)
 	hooks := testdir.New(t)
 	if err := testdir.WriteProgram(filepath.Join(hooks, "reference-transaction"), []byte("#!/bin/sh\nif test \"$1\" = prepared && grep -q ' refs/heads/main$'; then exit 1; fi\nexit 0\n")); err != nil {
@@ -260,7 +260,7 @@ func TestLandingRejectedLocalUpdate(t *testing.T) {
 	f.git("commit", "-m", "Advance the base before resuming")
 	f.finish()
 	requests := review()
-	if len(requests) != 3 || gateEvidenceFor(t, requests[2:]).CheckConflict != conflictClaim ||
+	if len(requests) != 2 || gateEvidenceFor(t, requests[1:]).CheckConflict != conflictClaim ||
 		f.result().Round != 2 || f.git("show", "main:document.txt") != "ready" || f.git("show", "main:peer.txt") != "peer" {
 		t.Fatalf("expected a new review and landing on the advanced base:\n%s", f.log.String())
 	}

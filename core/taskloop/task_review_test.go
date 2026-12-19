@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -98,7 +99,7 @@ func TestTaskSharedReviewAfterParallelRepairs(t *testing.T) {
 			file, title, number = "two.txt", "Two", 2
 		}
 		if testdir.ContainsText(q, "# 지적") {
-			return respond(write(file, "# "+title), gateFixed("added heading to "+file, "", number)), nil
+			return respond(write(file, "# "+title), gateFixed("added heading to "+file, number)), nil
 		}
 		return respond(write(file, title), done()), nil
 	}
@@ -140,8 +141,9 @@ func TestTaskSharedReviewAfterParallelRepairs(t *testing.T) {
 func TestTaskRepeatedReviewStops(t *testing.T) {
 	t.Parallel()
 	f := newTask(t)
+	testdir.Write(t, filepath.Join(f.opts.Home, "config", "theora.json"), strings.ReplaceAll(settings, `"context_window":1000`, `"context_window":300000`))
 	gateBase(f, gate.Definition{Prepare: []string{}, Checks: []gate.Check{{Run: "git grep -q ready HEAD -- status.txt"}}}, map[string]string{"status.txt": "ready"})
-	proposals := []codex.Response{gatePropose(false, call("propose_done", "reason", "ready"))}
+	proposals := []codex.Response{gatePropose(call("propose_done", "reason", "ready"))}
 	edits := []codex.Response{respond(write("document.txt", "untitled"), done())}
 	var reviews []codex.Response
 	for _, n := range []int{5, 1, 6, 7, 8, 9} {
@@ -157,7 +159,7 @@ func TestTaskRepeatedReviewStops(t *testing.T) {
 		}
 		proposals = append(proposals, gateRepair("p1", n))
 		if n == 1 {
-			edits = append(edits, respond(write("status.txt", "ready"), gateFixed("fixed status", "", 1)))
+			edits = append(edits, respond(write("status.txt", "ready"), gateFixed("fixed status", 1)))
 			reviews = append(reviews, gateClosed(true, 1))
 			continue
 		}
@@ -168,6 +170,10 @@ func TestTaskRepeatedReviewStops(t *testing.T) {
 		}
 		edits = append(edits, respond(append(items, call("report", "status", "done", "summary", "updated notes", "dispositions", []session.Disposition{disposition}))...))
 	}
+	// Total input crosses 100K before a single request does. Trim between
+	// linked findings 5 and 6 without resetting the replacement due at 7.
+	edits[0].Usage.Input, edits[1].Usage.Input, edits[2].Usage.Input = 60_000, 99_999, 100_000
+	edits[3].Usage.Input = 110_000
 	f.coord, f.impl, f.review = turns(proposals...), turns(edits...), turns(reviews...)
 	reviewer, author := gateRecord(&f.review), gateRecord(&f.impl)
 	f.finish()
@@ -178,9 +184,7 @@ func TestTaskRepeatedReviewStops(t *testing.T) {
 	if len(e.PreviousFindings) != 1 || e.PreviousFindings[0].Number != 5 || !strings.Contains(string(e.PieceReports), "dispute heading 5") {
 		t.Fatalf("lost review across failed check: %+v", e)
 	}
-	if !gateMessageContains(author(), "# 앞 시도 요약", "dispute heading 6") {
-		t.Fatal("replacement author did not receive the previous repair")
-	}
+	checkRepairHistory(t, author(), edits)
 	log := f.log.String()
 	for _, stage := range []string{"feedback", "piece_fix", "split", "stop"} {
 		var found bool
@@ -188,6 +192,19 @@ func TestTaskRepeatedReviewStops(t *testing.T) {
 		if !found {
 			t.Fatalf("missing %s in %s", stage, f.log.String())
 		}
+	}
+}
+
+func checkRepairHistory(t *testing.T, attempts []codex.Request, edits []codex.Response) {
+	t.Helper()
+	if testdir.ToolOutput(attempts[2], edits[0].Items[0].CallID) == "" {
+		t.Error("trimmed on cumulative input despite a 99,999-token last call")
+	}
+	if testdir.ToolOutput(attempts[3], edits[2].Items[0].CallID) != "" || !testdir.ContainsText(attempts[3], "fixed status") {
+		t.Error("large repair did not get a fresh session with the last summary")
+	}
+	if testdir.ToolOutput(attempts[4], edits[3].Items[0].CallID) != "" || !testdir.ContainsText(attempts[4], "dispute heading 6") {
+		t.Error("trimming interfered with replacement after two failed repairs")
 	}
 }
 

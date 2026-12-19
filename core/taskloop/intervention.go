@@ -23,7 +23,7 @@ func (h roundVerdict) previousFailure(history []roundVerdict) *roundVerdict {
 		if w.base != h.base || w.tree != h.tree || w.Pass || w.PreviousCheckRound != 0 || w.Review.Reason != "" {
 			continue
 		}
-		if h.CheckConflict != "" && w.Review.Findings == nil && gate.OnlyCheckFailures(w.Failed, w.Flags) {
+		if h.CheckConflict != "" && w.Review.Findings == nil && gate.OnlyCheckFailures(w.Failed) {
 			continue
 		}
 		if !slices.ContainsFunc(w.Failed, func(c gate.CheckResult) bool {
@@ -48,14 +48,12 @@ const changeRestrictions = "Task 원문·제약·제외 범위에 명시된 파�
 
 const checkConflict = "기존 필수 검사와 변경 금지 조건을 함께 지킬 수 있는지 확인한다. 양립할 수 없으면 검사를 빼거나 금지된 변경과 복원을 반복하지 말고 충돌하는 조건, 검사 위치와 재현 근거를 기록해 보고한다."
 
-const conflictReview = "구현·보존 동작·준비와 고정 인수 테스트를 모두 확인하고 checks 실패가 전부 명시적 변경 금지와 새 요구의 직접 충돌일 때만 조율자가 propose_done의 check_conflict로 최종 리뷰를 요청한다. 변경 금지가 명시되지 않은 일반 검사 실패에는 사용하지 않는다."
+const conflictReview = "prepare가 통과하고 구현·보존 동작과 각 auto 기준의 회귀 테스트 통과를 확인했으며 checks 실패가 전부 명시적 변경 금지와 새 요구의 직접 충돌일 때만 조율자가 propose_done의 check_conflict로 최종 리뷰를 요청한다. 변경 금지가 명시되지 않은 일반 검사 실패에는 사용하지 않는다."
 
 func checkExpectation(c gate.CheckResult) string {
 	switch c.Stage {
 	case "checks":
-		return changeRestrictions + " " + checkConflict + " 보존할 동작이 깨졌다면 구현을 고친다. 변경이 허용된 고정 밖의 기대값 중 명시적으로 바뀐 요구와 충돌하는 부분만 갱신한다. " + conflictReview
-	case "acceptance":
-		return changeRestrictions + " " + checkConflict + " 고정 파일과 명령을 유지하고 구현을 확인한다. 정상 결과까지 거부한다면 그 근거를 보고한다."
+		return changeRestrictions + " " + checkConflict + " 보존할 동작이 깨졌다면 구현을 고친다. 변경이 허용된 기대값 중 명시적으로 바뀐 요구와 충돌하는 부분만 갱신한다. " + conflictReview
 	default:
 		return "준비 명령의 실패 원인과 실행 환경을 확인한다."
 	}

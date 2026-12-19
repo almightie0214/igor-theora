@@ -49,31 +49,23 @@ const contextRatio = `(SELECT 1.0*u.input/nullif(m.context_window,0) FROM usage 
  WHERE u.session_id=s.id ORDER BY u.rowid DESC LIMIT 1)`
 const sessionEvents = ` FROM events e WHERE e.task_id=s.task_id AND e.transcript_path=s.checkpoint_path`
 
-// A pinned author can move once. The earliest request still identifies its
-// acceptance piece after the live session has been assigned to implementation.
-const priorPiece = `CASE WHEN s.role='implementer' THEN
- (SELECT e.piece_id` + sessionEvents + `
- AND e.kind='model_request' AND e.piece_id<>s.piece_id ORDER BY e.id LIMIT 1) END`
-
-const consoleSessions = `SELECT json_object('id',s.id,'role',s.role,'piece',s.piece_id,'prior_piece',` + priorPiece + `,'started_at',started_at,'ended_at',ended_at,
+const consoleSessions = `SELECT json_object('id',s.id,'role',s.role,'piece',s.piece_id,'started_at',started_at,'ended_at',ended_at,
  'usage',` + sessionTotals + `) FROM sessions s WHERE s.task_id=? ORDER BY s.id`
 
 const pieceRounds = `(SELECT json_group_array(round ORDER BY round) FROM piece_rounds WHERE task_id=p.task_id AND piece_id=p.id)`
 
-const pieceFields = `'id',p.id,'rounds',` + pieceRounds + `,'description',description,'acceptance',json(iif(acceptance,'true','false')),
+const pieceFields = `'id',p.id,'rounds',` + pieceRounds + `,'description',description,
  'usage',` + pieceTotals + `, 'usage_by_round',(SELECT json_group_object(round,json(total)) FROM
    (SELECT round,` + usageTotals + ` AS total FROM usage WHERE task_id=p.task_id AND piece_id=p.id GROUP BY round)), 'status',status`
 
 const consolePieces = `SELECT json_object(` + pieceFields + `,'start_snapshot',start_snapshot,'end_snapshot',end_snapshot,'report',json(report),'commands',json(commands),
- 'started_at',CASE WHEN (` + priorPiece + `) IS NOT NULL THEN
- (SELECT min(recorded_at) FROM events WHERE task_id=p.task_id AND piece_id=p.id AND kind='piece' AND summary='running') ELSE s.started_at END,
- 'ended_at',CASE WHEN p.id<>s.piece_id THEN (SELECT max(recorded_at) FROM events WHERE task_id=p.task_id AND piece_id=p.id AND kind='piece') ELSE s.ended_at END,'context_usage',` + contextRatio + `,
+ 'started_at',s.started_at,'ended_at',s.ended_at,'context_usage',` + contextRatio + `,
  'last_command',(SELECT json_object('summary',summary)` + sessionEvents + `
  AND e.piece_id=p.id AND e.kind='function_call_output' AND
  (SELECT substr(call.summary,1,instr(call.summary||' ',' ')-1) FROM events call WHERE call.task_id=e.task_id AND
  call.transcript_path=e.transcript_path AND call.kind='function_call' AND call.id<e.id ORDER BY call.id DESC LIMIT 1)='shell'
  ORDER BY e.id DESC LIMIT 1))
- FROM pieces p LEFT JOIN sessions s ON s.id=(SELECT max(id) FROM sessions s WHERE s.task_id=p.task_id AND s.role='implementer' AND (s.piece_id=p.id OR (p.acceptance AND p.id=(` + priorPiece + `))))
+ FROM pieces p LEFT JOIN sessions s ON s.id=(SELECT max(id) FROM sessions s WHERE s.task_id=p.task_id AND s.role='implementer' AND s.piece_id=p.id)
  WHERE p.task_id=? ORDER BY p.rowid`
 
 const consoleStage = `SELECT json_object('name',t.stage_name,'started_at',t.stage_started_at,'session_id',s.id,'check_name',t.stage_check,'context_usage',` + contextRatio + `,
@@ -91,7 +83,6 @@ type ConsoleDetail struct {
 	Decisions        []json.RawMessage `json:"decisions"`
 	Messages         []json.RawMessage `json:"messages"`
 	Stage            json.RawMessage   `json:"stage"`
-	Acceptance       json.RawMessage   `json:"acceptance"`
 	Landing          json.RawMessage   `json:"landing"`
 	ProviderSwitches []json.RawMessage `json:"provider_switches"`
 }
@@ -142,7 +133,6 @@ func (s *Store) ConsoleDetail(ctx context.Context, id string) (ConsoleDetail, er
 		query string
 	}{
 		{&d.Stage, consoleStage},
-		{&d.Acceptance, `SELECT json_object('command',command,'snapshot',snapshot,'pinned_at',pinned_at) FROM acceptance WHERE task_id=?`},
 		{&d.Landing, `SELECT json_object('round',round,'complete',json(iif(complete,'true','false')),'base_branch',base_branch,
  'commit_hash',commit_hash,'push_result',push_result,'worktree_action',worktree_action,'backup_snapshot',backup_snapshot,'recorded_at',recorded_at) FROM landings WHERE task_id=?`},
 	} {

@@ -101,7 +101,6 @@ CREATE TABLE IF NOT EXISTS pieces (
     task_id TEXT NOT NULL REFERENCES tasks(id),
     id TEXT NOT NULL,
     description TEXT NOT NULL,
-    acceptance INTEGER NOT NULL,
     status TEXT NOT NULL,
     start_snapshot TEXT,
     end_snapshot TEXT,
@@ -211,14 +210,6 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 
 CREATE INDEX IF NOT EXISTS pending_messages ON messages(task_id) WHERE delivered_at IS NULL;
-
-CREATE TABLE IF NOT EXISTS acceptance (
-    task_id TEXT PRIMARY KEY NOT NULL REFERENCES tasks(id),
-    command TEXT NOT NULL,
-    file_hashes TEXT NOT NULL,
-    snapshot TEXT NOT NULL,
-    pinned_at TEXT NOT NULL
-);
 
 CREATE TABLE IF NOT EXISTS landings (
     task_id TEXT PRIMARY KEY NOT NULL REFERENCES tasks(id),

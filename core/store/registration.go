@@ -172,7 +172,7 @@ func (s *Store) UpdateTask(id, repo, base string, spec any) (string, error) {
 	}
 	var notice string
 	if old.Status != "waiting" {
-		change := Decision{Kind: "decision", Actor: "harness", Situation: "Task 명세 변경", Choice: diffs, Reason: "새 명세를 적용하고 인수 테스트 고정을 풀었음", RecordedAt: stamp()}
+		change := Decision{Kind: "decision", Actor: "harness", Situation: "Task 명세 변경", Choice: diffs, Reason: "새 명세를 적용함", RecordedAt: stamp()}
 		if err := recordSpecChange(tx, id, change); err != nil {
 			return "", err
 		}
@@ -215,9 +215,6 @@ func addTask(tx *sql.Tx, repo, base string, spec any, conversation string, words
 
 func recordSpecChange(tx *sql.Tx, id string, change Decision) error {
 	if err := tx.QueryRow("SELECT coalesce(max(number),0) FROM rounds WHERE task_id=?", id).Scan(&change.Round); err != nil {
-		return err
-	}
-	if _, err := tx.Exec("DELETE FROM acceptance WHERE task_id=?", id); err != nil {
 		return err
 	}
 	return change.insert(tx, id)
