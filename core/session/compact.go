@@ -15,7 +15,6 @@ const memoPercent = 75
 type conversation struct {
 	Session
 	reviewPatches        []reviewPatch
-	implementationStart  int
 	lastReviewTurn       string
 	reviewStart          int // Transcript id of the evidence for the current review.
 	replayedReview       *Report
@@ -215,10 +214,6 @@ func (s *conversation) installMemory(item codex.Item, seg *segment) error {
 
 // Replay needs the original texts and images only for the final checkpoint.
 func (s *conversation) loadActiveInstructions() error {
-	// The assignment supersedes the acceptance brief even after compaction.
-	if s.implementationStart != 0 && s.implementationStart <= s.compacted.Last {
-		s.memory = append(s.memory, message(s.Brief))
-	}
 	if s.ReviewTurn != "" && s.ReviewTurn == s.lastReviewTurn && s.reviewStart <= s.compacted.Last {
 		// Keep this turn's evidence available even when its early tool calls
 		// have been compacted. Completed turns remain in history and recall.

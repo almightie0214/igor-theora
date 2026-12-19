@@ -12,7 +12,7 @@ const signals: Record<string, string> = {
 }
 const flagNames: Record<string, string> = {
   test_reduction: '테스트 감소', secret: '자격 증명 패턴', dependency: '의존성', build: '빌드',
-  gate: 'gate 정의·명령·테스트 헬퍼', acceptance: '인수 테스트', unchecked: '검사 경로 밖',
+  gate: 'gate 정의·명령·테스트 헬퍼', unchecked: '검사 경로 밖',
 }
 export const pieceLabels: Record<string, string> = {
   running: '진행 중', done: '완료', blocked: '막힘', error: '오류', canceled: '취소', asking: '질문 중',
@@ -105,7 +105,7 @@ function Pieces({ pieces, round, live, navigate, path: taskURL }: { pieces: Piec
       return <Fragment key={piece.id}><tr className="piece-row" onClick={() => navigate(path)}><td className="c-dot"><i className={'dot ' + tone} title={label} /></td>
         <td className="id" title={piece.id}><a className="piece-link" id={last ? 'piece-' + piece.id : undefined} href={path} aria-label={piece.id + ' 조각 상세 열기'}
           onClick={e => { e.preventDefault(); e.stopPropagation(); navigate(path) }}>{piece.id}</a></td>
-        <td className="piece-desc"><div title={piece.description}>{piece.description}{piece.acceptance && <span className="tag">인수</span>}</div>
+        <td className="piece-desc"><div title={piece.description}>{piece.description}</div>
           <div className="piece-command mono" title={[label, command].filter(Boolean).join(' · ')}>{label}{last && !!piece.report?.reviews?.length && ' · 리뷰 ' + piece.report.reviews.length + '회'}{command && ' · ' + command}</div></td>
         <td className="num">{elapsed}</td><td className="piece-context">{last && <Meter ratio={piece.context_usage} />}{usage && <TokenUsage usage={usage}/>}</td>
       </tr>
@@ -120,7 +120,7 @@ function CheckRow({ check }: { check: Check }) {
   const failed = !!check.stopped || check.exit !== 0
   const [open, setOpen] = useState(failed)
   const label = check.stopped || (failed ? '실패' : '통과')
-  const stage = check.stage === 'checks' ? '' : (check.stage === 'acceptance' ? '인수' : check.stage) + ' · '
+  const stage = check.stage === 'checks' ? '' : check.stage + ' · '
   return <>
     <tr className={open ? 'open' : ''}><td><i className={'dot ' + (failed ? 'err' : 'ring ok')} /></td>
       <td className="cmd"><button className="check-toggle" title={label + ' · ' + check.command} aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -186,10 +186,9 @@ function switchSummary(event:Detail['provider_switches'][number], accounts:Accou
 }
 
 export function Progress({ accounts, detail, navigate, returnPiece, path, openContext }: { accounts: Account[]; detail: Detail; openContext: (id: number) => void } & PieceNavigation) {
-  const { rounds, acceptance, landing, summary: task } = detail
+  const { rounds, landing, summary: task } = detail
   const stopReason = task.display_status === '끊김' ? task.display_status :
     detail.decisions.findLast(d => d.kind === 'stop')?.reason?.split('\n')[0] || endReason(task.end_reason)
-  const pinnedPiece = acceptance && detail.pieces.find(p => p.acceptance && p.end_snapshot === acceptance.snapshot)
   useEffect(() => {
     if (returnPiece) document.getElementById('piece-' + returnPiece)?.focus()
   }, [returnPiece])
@@ -199,9 +198,6 @@ export function Progress({ accounts, detail, navigate, returnPiece, path, openCo
       <span className="source-text">{switchSummary(event,accounts)}</span></div>)}
     {rounds.toReversed().map(round => <RoundCard path={path} key={round.number + ':' + (round.ended_at ?? task.display_status)} detail={detail} round={round} navigate={navigate} returnPiece={returnPiece} live={isRunning(task)}
       stopReason={round.number === task.round && isStopped(task) ? stopReason : ''} pieces={detail.pieces.filter(p => p.rounds.includes(round.number))} />)}
-    {acceptance && <div className="land"><i className="dot ring neu" />인수 테스트 고정{pinnedPiece && ' · ' + pinnedPiece.id}
-      {' · ' + timeOf(acceptance.pinned_at)} · <span className="mono" title={acceptance.snapshot}>{acceptance.snapshot.slice(0, 9)}</span>
-      <span className="mono">{acceptance.command}</span></div>}
     {landing && <div className="land"><i className={'dot ' + (landing.complete ? 'ok' : 'warn')} />
       {landing.complete ? '착륙' : '착륙 기록'} · 회차 {landing.round} · {timeOf(landing.recorded_at)}
       {landing.complete ? <span className="mono" title={landing.commit_hash}>{landing.commit_hash.slice(0, 7)}</span> : <LandingStatus landing={landing} />}</div>}

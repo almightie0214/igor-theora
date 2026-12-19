@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/session"
@@ -20,20 +18,13 @@ const finalReviewPrompt = `# 최종 리뷰
 독립된 후보 사본에서 base부터 후보까지의 전체 변경을 Task와 설계서의 각 항목에 대조한다. 조각 간 연결, 의도한 변경과 보존할 동작, 범위 밖의 변경을 확인한다.
 Task 원문·제약·제외 범위가 변경을 금지한 파일이나 기존 테스트 기대값을 바꿨다면 일반 갱신 지침이나 조율자 승인과 관계없이 지적한다. 필수 검사 누락이나 완화도 지적한다.
 이번 판정에 check_conflict가 있으면 조율자의 주장을 그대로 믿지 말고 실패한 checks의 모든 명령과 그 안의 실패 항목 하나하나를 실제 테스트 파일을 열어 Task 원문·제약·제외 범위와 직접 대조한다. 명령 단위로만 실패가 표시된 경우에도 모든 원인을 확인한다. 단 하나라도 구현 결함, 의도치 않은 회귀, 환경 오류, 변경 금지가 명시되지 않은 일반 테스트의 미갱신이거나 근거가 부족해 확인할 수 없으면 반드시 findings로 거부한다. 모든 실패가 명시적으로 변경이 금지된 기존 검사와 새 요구 사이의 직접 충돌이고 다른 결함이나 범위 위반도 없을 때만 빈 findings를 낸다.
-auto 기준은 실제 실행한 테스트와 결과로, review 기준은 구현과 관찰 근거로 확인한다. 고정한 인수 테스트를 우회하지 않았는지, 구현 단계에 맡긴 검증을 마쳤는지 확인한다. 이전 지적은 처리 보고와 원인 확인 결과를 대조해 해결 여부와 거절 근거를 판단한다.
+각 auto 기준마다 구현자가 추가·갱신한 실행 가능한 자동 테스트가 실제 사용 경로의 입력과 관찰 가능한 결과를 검증하는지 확인한다. checks에서 실행되지 않은 대상 테스트는 깨끗한 후보 사본에서 직접 실행해 실제 통과를 확인한다. 누락·미실행·실패, 약해진 검증, 테스트 전용 우회나 내부 단계만 확인하는 검사는 지적한다.
+review 기준은 직접 검토하고 모든 기준에서 구현의 경계 사례와 보존 동작을 확인한다. 이전 지적은 처리 보고와 원인 확인 결과를 대조해 해결 여부와 거절 근거를 판단한다.
 하네스가 제공한 검사 결과와 변경 표시를 살핀다. 생략한 검사(skipped_checks)를 통과로 간주하지 않는다. 검사 경로 밖의 변경(unchecked)이 충분히 검증됐는지 확인한다. 검사 시간 증가는 조사 단서로만 사용한다.
 의존성·빌드 스크립트 변경과 외부 접속은 Task나 결정 기록의 근거를 확인한다. 근거 없는 변경과 접속, 데이터 유출·악성 동작을 지적한다.
 findings로 보고한다. 중간에 검사만 실패한 회차가 있어도 같은 미해결 지적은 reraises로 직전 최종 리뷰 목록(previous_findings)의 번호에 연결한다.`
 
 func (d Deps) reviewFacts(in Input, v Verdict) ([]byte, error) {
-	type acceptanceTest struct {
-		Command string   `json:"command"`
-		Files   []string `json:"files"`
-	}
-	var acceptance *acceptanceTest
-	if in.Acceptance != nil {
-		acceptance = &acceptanceTest{in.Acceptance.Command, slices.Sorted(maps.Keys(in.Acceptance.FileHashes))}
-	}
 	times := struct {
 		Current  CheckTimes `json:"current_check_times"`
 		Previous any        `json:"previous_pass_check_times"`
@@ -42,9 +33,8 @@ func (d Deps) reviewFacts(in Input, v Verdict) ([]byte, error) {
 		times.Previous = in.PreviousTimes
 	}
 	return json.Marshal(struct {
-		Acceptance    *acceptanceTest `json:"acceptance,omitempty"`
-		CheckConflict string          `json:"check_conflict,omitempty"`
-		Decisions     []Decision      `json:"decisions"`
+		CheckConflict string     `json:"check_conflict,omitempty"`
+		Decisions     []Decision `json:"decisions"`
 		Checks        []CheckResult
 		Skipped       []string `json:"skipped_checks"`
 		Flags         []Flag
@@ -53,7 +43,7 @@ func (d Deps) reviewFacts(in Input, v Verdict) ([]byte, error) {
 		Network       json.RawMessage   `json:"network,omitempty"`
 		PieceReports  json.RawMessage   `json:"piece_reports,omitempty"`
 	}{
-		Network: d.Network(), Acceptance: acceptance, Decisions: in.Decisions, Checks: v.Checks, Skipped: v.Skipped, Flags: v.Flags, CheckTimes: times,
+		Network: d.Network(), Decisions: in.Decisions, Checks: v.Checks, Skipped: v.Skipped, Flags: v.Flags, CheckTimes: times,
 		CheckConflict: in.CheckConflict, PriorFindings: in.PreviousFindings, PieceReports: json.RawMessage(in.PieceReports),
 	})
 }

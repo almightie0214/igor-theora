@@ -60,16 +60,16 @@ func TestTaskCoordinatorHandoff(t *testing.T) {
 	t.Parallel()
 	f := newTask(t)
 	f.task.Outcome = "Publish the indigo edition."
-	wait := call("wait")
+	spawn := call("spawn", "description", "Write the edition label", "wait", true)
 	f.coord = testdir.Steps(
-		testdir.Fixed(respond(call("spawn", "description", "Write the edition label"), wait)),
+		testdir.Fixed(respond(spawn)),
 		func(_ *http.Request, q codex.Request) (codex.Response, error) {
-			if testdir.ToolOutput(q, wait.CallID) == "" {
-				t.Error("missing first wait result")
+			if !strings.Contains(testdir.ToolOutput(q, spawn.CallID), "Which edition") {
+				t.Error("spawn lost the pending question")
 			}
 			return codex.Response{}, &testdir.HTTPError{Status: 400, Body: "{\"error\":{\"code\":\"context_length_exceeded\",\"message\":\"context window full\"}}"}
 		},
-		testdir.Check(respond(call("answer", "piece", "p1", "text", "Finish in indigo."), call("wait"), call("propose_done", "reason", "edition ready")), func(q codex.Request) {
+		testdir.Check(respond(call("answer", "piece", "p1", "text", "Finish in indigo.", "wait", true), call("propose_done", "reason", "edition ready")), func(q codex.Request) {
 			if !testdir.ContainsText(q, "Which edition") || !testdir.ContainsText(q, f.task.Outcome) {
 				t.Error("replacement coordinator did not receive the pending question and original outcome")
 			}
@@ -94,7 +94,7 @@ func TestTaskCoordinatorNoProgressStops(t *testing.T) {
 	t.Parallel()
 	f := newTask(t)
 	idle := testdir.Text("I cannot proceed.")
-	f.coord = turns(idle, idle, idle, gatePropose(false, call("propose_done", "reason", "document ready")),
+	f.coord = turns(idle, idle, idle, gatePropose(call("propose_done", "reason", "document ready")),
 		idle, idle, idle, idle, idle, idle)
 	f.review = turns(respond(call("report", "findings", []session.Finding{{
 		Number: 1, Location: "document.txt", Observation: "draft only", Expected: "publish the full document",
@@ -319,7 +319,7 @@ func TestTaskAlternatingFailuresStop(t *testing.T) {
 	for i, text := range []string{"draft", "ready", "draft", "ready", "draft", "ready"} {
 		proposal := call("propose_done", "reason", text)
 		calls = append(calls, proposal)
-		proposals = append(proposals, gatePropose(false, proposal))
+		proposals = append(proposals, gatePropose(proposal))
 		files := []codex.Item{write("document.txt", text)}
 		if i >= 4 {
 			files = append(files, write("unrelated.txt", "new"))

@@ -37,7 +37,7 @@ export function conversation(fields: Partial<View> = {}) {
 // Serve a Task in both the sidebar and its detail panel, and return its browser address.
 export function taskDetails(fields: Partial<Detail> = {}) {
   const detail: Detail = {summary: task, roles: [], rounds: [], pieces: [], sessions: [], decisions: [], origin: null,
-    messages: [], stage: null, acceptance: null, landing: null, provider_switches: [], ...fields}
+    messages: [], stage: null, landing: null, provider_switches: [], ...fields}
   replies.set('/api/tasks', [detail.summary])
   replies.set('/api/tasks/' + detail.summary.id, detail)
   return '/task/' + detail.summary.id

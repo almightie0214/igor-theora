@@ -18,15 +18,14 @@ import (
 )
 
 type CheckResult struct {
-	Stage           string        `json:"stage"`
-	Command         string        `json:"command"`
-	Exit            int           `json:"exit"`
-	Stopped         string        `json:"stopped,omitempty"`
-	Elapsed         time.Duration `json:"elapsed_ns"`
-	Tail            string        `json:"tail"`
-	Keys            []string      `json:"failure_keys,omitempty"`
-	Output          string        `json:"output_file,omitempty"`
-	goPackageResult bool
+	Stage   string        `json:"stage"`
+	Command string        `json:"command"`
+	Exit    int           `json:"exit"`
+	Stopped string        `json:"stopped,omitempty"`
+	Elapsed time.Duration `json:"elapsed_ns"`
+	Tail    string        `json:"tail"`
+	Keys    []string      `json:"failure_keys,omitempty"`
+	Output  string        `json:"output_file,omitempty"`
 }
 
 type CommandTime struct {
@@ -34,37 +33,16 @@ type CommandTime struct {
 	Elapsed time.Duration `json:"elapsed_ns"`
 }
 
-func (c CheckResult) pinFailure() string {
-	switch {
-	case c.Stage == "prepare":
-		if c.Exit != 0 || c.Stopped != "" {
-			return "인수 테스트 실행 환경의 prepare가 실패했습니다."
-		}
-	case c.Stopped != "":
-		return "인수 테스트 명령이 끝까지 실행되지 않았습니다: " + c.Stopped
-	case c.Exit == 0:
-		return "기능이 없는 base에서 인수 테스트가 이미 통과했습니다."
-	case c.goPackageResult && slices.Contains(c.Keys, "cmd:"+c.Command):
-		return "Go 패키지 결과에 테스트 단위 실패가 없고 명령 단위로 실패했습니다."
-	}
-	return ""
-}
-
 type CheckTimes struct {
-	Checks     []CommandTime `json:"checks"`
-	Total      time.Duration `json:"checks_total_ns"`
-	Acceptance *CommandTime  `json:"acceptance,omitempty"`
+	Checks []CommandTime `json:"checks"`
+	Total  time.Duration `json:"checks_total_ns"`
 }
 
 func checkTimes(results []CheckResult) (times CheckTimes) {
 	for _, c := range results {
-		command := CommandTime{c.Command, c.Elapsed}
-		switch c.Stage {
-		case "checks":
-			times.Checks = append(times.Checks, command)
+		if c.Stage == "checks" {
+			times.Checks = append(times.Checks, CommandTime{c.Command, c.Elapsed})
 			times.Total += c.Elapsed
-		case "acceptance":
-			times.Acceptance = &command
 		}
 	}
 	return times
@@ -126,7 +104,7 @@ func (c *CheckResult) readEvidence(log *os.File, size int64) error {
 	}
 	c.Tail = string(tail)
 	if c.Exit != 0 || c.Stopped != "" {
-		c.Keys, c.goPackageResult, err = failureKeys(c.Command, io.NewSectionReader(log, 0, size))
+		c.Keys, err = failureKeys(c.Command, io.NewSectionReader(log, 0, size))
 	}
 	return err
 }
@@ -134,19 +112,14 @@ func (c *CheckResult) readEvidence(log *os.File, size int64) error {
 var testFailure = regexp.MustCompile(`^\s*--- FAIL: (\S+)`)
 var packageResult = regexp.MustCompile(`^(FAIL|ok)\s+(\S+)`)
 
-// go test separates the package with a tab. Other runners also print FAIL
-// followed by spaces and a file name, which does not identify a Go result.
-var goPackageLine = regexp.MustCompile(`^(?:ok *|FAIL)\t\S+(?:[ \t]+(?:\[(?:build|setup) failed\]|\(cached\)|[0-9.]+s)(?:[ \t].*)?)?\s*$`)
-
-func failureKeys(command string, output io.Reader) ([]string, bool, error) {
+func failureKeys(command string, output io.Reader) ([]string, error) {
 	keys := make(map[string]bool)
 	var pending []string
-	var recognized bool
 	reader := bufio.NewReader(output)
 	for {
 		line, err := reader.ReadString('\n')
 		if err != nil && !errors.Is(err, io.EOF) {
-			return nil, false, err
+			return nil, err
 		}
 		if len(line) == 0 {
 			break
@@ -156,7 +129,6 @@ func failureKeys(command string, output io.Reader) ([]string, bool, error) {
 			continue
 		}
 		if m := packageResult.FindStringSubmatch(line); m != nil {
-			recognized = recognized || goPackageLine.MatchString(line)
 			if m[1] == "FAIL" {
 				for _, test := range pending {
 					keys["go:"+m[2]+"/"+test] = true
@@ -169,7 +141,7 @@ func failureKeys(command string, output io.Reader) ([]string, bool, error) {
 		keys["go:"+test] = true
 	}
 	if len(keys) == 0 {
-		return []string{"cmd:" + command}, recognized, nil
+		return []string{"cmd:" + command}, nil
 	}
-	return slices.Sorted(maps.Keys(keys)), recognized, nil
+	return slices.Sorted(maps.Keys(keys)), nil
 }

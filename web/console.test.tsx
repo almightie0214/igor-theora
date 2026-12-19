@@ -1038,23 +1038,6 @@ const worker = {id: 4, role: 'implementer', piece: 'sorting', started_at: stamp,
   usage}
 const sessionAPI = '/api/tasks/' + task.id + '/sessions/'
 
-it('인수 테스트 작성 세션을 이어 써도 각 조각의 명령만 보인다', async () => {
-  const path = taskDetails({sessions: [{...worker, prior_piece:'tests'}],
-    pieces: ['tests','sorting'].map(id => ({id, description:id, usage, rounds:[1], usage_by_round:{1:usage},
-      acceptance:id==='tests', status:'done', start_snapshot:null, end_snapshot:null, report:null,
-      commands:null, started_at:stamp, ended_at:stamp, context_usage:null, last_command:null}))})
-  const commands = ['verify original','verify change'].map((command,i) => ({command, acceptance:i===0,
-    at:stamp, id:i+1, exit_code:0, stopped:'', output_tail:[]}))
-  reply(sessionAPI + '4/transcript', {commands})
-  await open(path + '/piece/tests')
-  await element('.command-table tr', 'verify original')
-  expect(document.querySelector('.command-table')?.textContent).not.toContain('verify change')
-  await element('.dim', '같은 세션')
-  await open(path + '/piece/sorting')
-  await element('.command-table tr', 'verify change')
-  expect(document.querySelector('.command-table')?.textContent).not.toContain('verify original')
-})
-
 it('명령 결과 한 칸에 상태를 표시하고 실패한 호출의 이유를 펼친다', async () => {
   const path = taskDetails({sessions: [worker, {...worker, id: 5, ended_at: null}]})
   const reason = '작업 폴더에 접근할 수 없음'
@@ -1103,7 +1086,7 @@ it('behavior 87: opening and reopening a piece URL selects that piece and its re
   const path = taskDetails({summary: {...task, round: 2, status: 'running', display_status: 'running'},
     rounds: [{...round, number: 1, ended_at: stamp}, {...round, number: 2}],
     pieces: [{id: 'labels', description: 'Garden labels', usage, rounds: [1, 2],
-    usage_by_round: {1: {...usage, input: 80}, 2: {...usage, input: 180}}, acceptance: false, status: 'running',
+    usage_by_round: {1: {...usage, input: 80}, 2: {...usage, input: 180}}, status: 'running',
     start_snapshot: null, end_snapshot: null, report: null, commands: null, started_at: stamp, ended_at: stamp,
     context_usage: null, last_command: null}]})
   const address = path + '/piece/labels/changes'

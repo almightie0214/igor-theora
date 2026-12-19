@@ -120,11 +120,5 @@ func (r *run) restoreHistory() ([]*piece, error) {
 	for i, tree := range trees {
 		r.verdicts[i].tree = tree
 	}
-	if r.saved.Hashes != nil {
-		r.acceptance = &gate.Acceptance{Command: r.saved.Command}
-		if err := json.Unmarshal(r.saved.Hashes, &r.acceptance.FileHashes); err != nil {
-			return nil, err
-		}
-	}
 	return r.restorePieces()
 }

@@ -395,19 +395,6 @@ func (r *Repo) TreeIDs(ctx context.Context, ids ...string) ([]string, error) {
 	return trees, nil
 }
 
-// FileHashes returns a blob ID for each requested path, or an empty string for an absent file.
-func (r *Repo) FileHashes(ctx context.Context, id string, paths []string) (map[string]string, error) {
-	files, err := r.tree(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	hashes := make(map[string]string, len(paths))
-	for _, name := range paths {
-		hashes[name] = files[name].oid
-	}
-	return hashes, nil
-}
-
 func (r *Repo) tree(ctx context.Context, id string) (map[string]entry, error) {
 	if files, ok := r.known.tree(id); ok {
 		return files, nil

@@ -137,19 +137,11 @@ func (s *Store) FinishRound(task string, round int, result RoundResult) error {
 	return s.commit(tx)
 }
 
-// Bind the existing session in the piece creation transaction. After a crash
-// the same owner can resume even if no implementation request was sent yet.
-func (s *Store) StartPiece(task, id, description string, acceptance bool, start string, author int64) error {
+func (s *Store) StartPiece(task, id, description, start string) error {
 	return s.write(func(tx *sql.Tx) error {
-		if err := changedOne(tx.Exec(`INSERT INTO pieces(task_id,id,description,acceptance,start_snapshot,status)
-			VALUES(?,?,?,?,?,'running')`, task, id, description, acceptance, start)); err != nil {
+		if err := changedOne(tx.Exec(`INSERT INTO pieces(task_id,id,description,start_snapshot,status)
+			VALUES(?,?,?,?,'running')`, task, id, description, start)); err != nil {
 			return err
-		}
-		if author != 0 {
-			if err := changedOne(tx.Exec(`UPDATE sessions SET piece_id=? WHERE id=? AND task_id=? AND role='implementer'
-				AND ended_at IS NOT NULL AND piece_id IN (SELECT id FROM pieces WHERE task_id=? AND acceptance=1 AND status='done')`, id, author, task, task)); err != nil {
-				return err
-			}
 		}
 		return pieceStatusEvent(tx, task, id, "running")
 	})
@@ -159,30 +151,12 @@ func (s *Store) PieceStatus(task, id, status string) error {
 	return s.updateStatus(task, id, status, `UPDATE pieces SET status=? WHERE task_id=? AND id=?`, status, task, id)
 }
 
-type Pin struct {
-	Command  string
-	Hashes   map[string]string
-	Decision Decision
-}
-
-func (pin *Pin) save(tx *sql.Tx, task, end string) error {
-	return changedOne(tx.Exec("INSERT INTO acceptance(task_id,command,file_hashes,snapshot,pinned_at) VALUES(?,?,?,?,?)", task, pin.Command, jsonText{pin.Hashes}, end, stamp()))
-}
-
-func (s *Store) FinishPiece(task, id, status, end string, report any, pin *Pin) error {
+func (s *Store) FinishPiece(task, id, status, end string, report any) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if pin != nil {
-		if err := pin.save(tx, task, end); err != nil {
-			return err
-		}
-		if err := pin.Decision.insert(tx, task); err != nil {
-			return err
-		}
-	}
 	if err := changedOne(tx.Exec(`UPDATE pieces SET status=?, end_snapshot=?, report=? WHERE task_id=? AND id=?`, status, end, jsonText{report}, task, id)); err != nil {
 		return err
 	}

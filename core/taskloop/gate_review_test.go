@@ -34,10 +34,10 @@ func TestGateContinuesFinalReview(t *testing.T) {
 	f.task.Criteria[0].Text = "The document announces the release date"
 	again := call("propose_done", "reason", "same document")
 	const evidence = "the release calendar is now available"
-	f.coord = turns(gatePropose(false, call("propose_done", "reason", "document ready")),
+	f.coord = turns(gatePropose(call("propose_done", "reason", "document ready")),
 		respond(again), respond(call("propose_done", "reason", "check calendar", "retry_reason", evidence)), gateRepair("p1", 8))
 	f.impl = turns(respond(write("document.txt", "Release pending"), done()),
-		respond(write("document.txt", "Release on 2 May"), gateFixed("included the release date", "", 8)))
+		respond(write("document.txt", "Release on 2 May"), gateFixed("included the release date", 8)))
 	const observation = "the release date is missing"
 	finding := session.Finding{Number: 8, Location: "document.txt", Observation: observation, Expected: "state the release date"}
 	f.review = turns(respond(call("report", "findings", []session.Finding{finding})),
@@ -102,7 +102,7 @@ func TestSRTResumeInterruptedReview(t *testing.T) {
 	defer server.Close()
 	testdir.Write(t, filepath.Join(pkg, "package.json"), `{"type":"module"}`)
 	testdir.Write(t, filepath.Join(pkg, "dist", "index.js"), fmt.Sprintf("await fetch(%q)", server.URL))
-	f.coord = turns(gatePropose(false, call("propose_done", "reason", "ready")), respond(call("propose_done", "reason", "same candidate")))
+	f.coord = turns(gatePropose(call("propose_done", "reason", "ready")), respond(call("propose_done", "reason", "same candidate")))
 	read := call("read", "path", "document.txt")
 	retry := call("read", "path", "document.txt")
 	f.review = testdir.Steps(testdir.Check(respond(read, call("report", "findings", []session.Finding{})), func(codex.Request) {

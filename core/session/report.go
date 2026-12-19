@@ -33,10 +33,10 @@ type CauseCheck struct {
 }
 
 type Report struct {
-	Status, Summary, Command string
-	Findings                 []Finding
-	Dispositions             []Disposition
-	Checks                   []CauseCheck
+	Status, Summary string
+	Findings        []Finding
+	Dispositions    []Disposition
+	Checks          []CauseCheck
 }
 
 var reportSchemas = map[string]*jsonschema.Resolved{
@@ -95,18 +95,12 @@ func (a arguments) report(tools Tools) (*Report, error) {
 	if tools.Review {
 		return r, r.validateFindings(tools.Findings)
 	}
-	r.Status, r.Summary, r.Command = a.text["status"], a.text["summary"], a.text["command"]
+	r.Status, r.Summary = a.text["status"], a.text["summary"]
 	if r.Status != "done" && r.Status != "blocked" {
 		return nil, errors.New("status must be done or blocked")
 	}
 	if strings.TrimSpace(r.Summary) == "" {
 		return nil, errors.New("summary must contain a brief interpretation")
-	}
-	if _, supplied := a.text["command"]; supplied && !tools.Acceptance {
-		return nil, errors.New("command is only allowed for acceptance tests")
-	}
-	if tools.Acceptance && r.Status == "done" && strings.TrimSpace(r.Command) == "" {
-		return nil, errors.New("command is required to finish an acceptance test piece")
 	}
 	return r, r.validateDispositions(tools.Findings)
 }

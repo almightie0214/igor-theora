@@ -138,7 +138,7 @@ func writePieceStatus(b *strings.Builder, pieces []store.PieceStatus) {
 		for _, n := range p.Rounds {
 			rounds = append(rounds, strconv.Itoa(n))
 		}
-		fmt.Fprintf(b, "조각 %s  회차 %s  %s  acceptance %t  %s%s\n", p.ID, strings.Join(rounds, ", "), p.Status, p.Acceptance, oneLine(first), usageText(p.Usage))
+		fmt.Fprintf(b, "조각 %s  회차 %s  %s  %s%s\n", p.ID, strings.Join(rounds, ", "), p.Status, oneLine(first), usageText(p.Usage))
 		if len(p.Rounds) > 1 {
 			for _, n := range p.Rounds {
 				fmt.Fprintf(b, "  회차 %d%s\n", n, usageText(p.UsageByRound[n]))

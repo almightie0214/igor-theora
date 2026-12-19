@@ -94,7 +94,6 @@ type PieceStatus struct {
 	ID, Status, Description string
 	Rounds                  []int
 	UsageByRound            map[int]UsageTotals `json:"usage_by_round"`
-	Acceptance              bool
 }
 type DecisionStatus struct {
 	Decision

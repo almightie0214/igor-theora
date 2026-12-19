@@ -24,42 +24,6 @@ func (r *Repo) CheckoutExport(ctx context.Context, id, dir string) (err error) {
 	return r.checkoutTree(ctx, tree, dir)
 }
 
-// CheckoutChanges overlays only the piece's changed export files onto base.
-func (r *Repo) CheckoutChanges(ctx context.Context, base, start, end, dir string) (err error) {
-	release, err := r.HoldObjects(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, release()) }()
-	if base == start {
-		return r.CheckoutExport(ctx, end, dir)
-	}
-	files, err := r.exportFiles(ctx, base)
-	if err != nil {
-		return err
-	}
-	before, err := r.exportFiles(ctx, start)
-	if err != nil {
-		return err
-	}
-	changes, err := r.exportFiles(ctx, end)
-	if err != nil {
-		return err
-	}
-	for name, old := range before {
-		if current, exists := changes[name]; !exists {
-			delete(files, name)
-		} else if current == old {
-			delete(changes, name)
-		}
-	}
-	tree, err := r.writeTree(ctx, files, changes)
-	if err != nil {
-		return err
-	}
-	return r.checkoutTree(ctx, tree, dir)
-}
-
 func (r *Repo) checkoutTree(ctx context.Context, tree, dir string) error {
 	gitDir := filepath.Join(dir, ".git")
 	local := func(args ...string) ([]byte, error) {
