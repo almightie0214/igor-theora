@@ -14,33 +14,54 @@ An LLM coding-agent harness for Windows and Linux. The core is being rebuilt; th
 
 ## Performance (`v0.1.4`)
 
-Measured on 2026-12-19 (KST) against Codex CLI using the same model (`gpt-6.3-astra`, high reasoning effort), Windows local sandbox execution, and local official test suites. Input tokens include cache, and counts in parentheses are model requests.
+Measured on 2026-12-19 (KST) against Codex CLI using the same model (`gpt-6.3-astra`, high reasoning effort), Windows local sandbox execution, and local official test suites. Input tokens include cache.
 
-### 1. Element Web voice-broadcast constraints (SWE-bench Pro V2 · existing test expectations locked)
+### 1. Element Web voice-broadcast constraints (SWE-bench Pro V2)
 
-| Harness | Official Tests | Summary | Total Input Tokens (Calls) | Wall Time |
-|---|---:|---|---:|---:|
-| **Theora Task** | **61 / 61** | Locked expectations 100% preserved · 1 send-failure sequence bug fixed | 1,781,743 (45) | 10m 07s |
-| Codex CLI | 61 / 61 | Passed official tests | 1,729,478 | 6m 24s |
+Implement voice-broadcast `last_chunk_sequence` reporting and start pre-condition checks while honoring an explicit constraint not to edit existing test expectations.
+
+| Harness | Official Tests | Calls | Total Input Tokens | Wall Time |
+|---|---:|---:|---:|---:|
+| **Theora Task** | **61 / 61** | 45 | 1,781,743 | 10m 07s |
+| Codex CLI | 61 / 61 | — | 1,729,478 | 6m 24s |
+
+- **Beyond official tests**: Both harnesses passed all 61 official tests and preserved the locked test expectations. However, Codex CLI incremented `++this.lastChunkSequence` *before* sending a chunk and did not serialize overlapping chunk uploads. Acting on its independent reviewer's finding, **Theora Task** updated the sequence only after `sendMessage` succeeds and serialized overlapping uploads so `stop()` waits for pending sends.
+- **Why it matters**: Official Jest mocks only exercise a single happy-path send, so they miss this bug. On a real network failure or overlapping upload, Codex CLI's implementation reports an unsent chunk number as `last_chunk_sequence` in the broadcast state event, violating the Matrix voice-broadcast sequence invariant.
 
 ### 2. Sphinx C-domain (FeatureBench · 8 files · 457 LOC)
 
-| Harness | Official Tests (F2P · P2P) | Edge-Case Audit | Summary | Total Input Tokens (Calls) | Wall Time |
-|---|---:|---:|---|---:|---:|
-| **Theora Task** | **35/35 · 81/81** | **3 / 3** | Independent reviewer caught & fixed 6 parser/symbol bugs | 10,564,558 (134) | 23m 59s |
-| Theora Chat | 35/35 · 81/81 | 1 / 3 | Passed official tests · 1 extra edge case passed | 4,213,354 (48) | 9m 58s |
-| Codex CLI | 35/35 · 81/81 | 0 / 3 | Passed official tests · 0 extra edge cases passed | 2,864,362 | 7m 14s |
+Implement Sphinx C-domain AST, parser, and symbol-tree interfaces. Official tests consist of 35 fail-to-pass (F2P) and 81 pass-to-pass (P2P) tests.
+
+| Harness | Official Tests | Extra Audit | Calls | Total Input Tokens | Wall Time |
+|---|---:|---:|---:|---:|---:|
+| **Theora Task** | **35/35 · 81/81** | **3 / 3** | 134 | 10,564,558 | 23m 59s |
+| Theora Chat | 35/35 · 81/81 | 1 / 3 | 48 | 4,213,354 | 9m 58s |
+| Codex CLI | 35/35 · 81/81 | 0 / 3 | — | 2,864,362 | 7m 14s |
+
+- **Beyond official tests**: All three passed every official test (`35/35 · 81/81`), but diverged on 3 edge-case invariants outside the official suite:
+  1. Trailing semicolon and leftover token handling (`Handle; extra`) — failed on Codex CLI & Theora Chat, **passed on Theora Task**
+  2. Rejecting unbalanced parentheses/brackets (`Red = ( ;`, `int x = ) ;`, `int[)]`) — failed on Codex CLI & Theora Chat, **passed on Theora Task**
+  3. Preserving child symbols owned by other documents in `Symbol.clear_doc` — failed on Codex CLI, **passed on Theora Chat & Theora Task**
+  - Theora Task's independent reviewer also caught and fixed pointer-signature whitespace mismatches (`int *const p` vs. `int *const`), cross-document `Symbol.merge_with` ID collisions, and `sizeof(1)` parsing failures.
+- **Why it matters**: These are core C-grammar and Sphinx incremental-build invariants, not synthetic checks. If clearing `types` wipes out `Point.x` declared in `members`, cross-document symbol lookups break during incremental rebuilds; accepting malformed brackets lets invalid C declarations render silently.
 
 ### 3. SymPy `DomainMatrix.nullspace` (FeatureBench · 18 files · 2,684 LOC)
 
-| Harness | Official Tests (F2P · P2P) | Edge-Case Audit | Summary | Total Input Tokens (Calls) | Wall Time |
-|---|---:|---:|---|---:|---:|
-| **Theora Chat** | **70/70 · 16/16** | 1 / 8 | 29.1% fewer input tokens & 12.8% faster than Codex CLI | **2,717,354** (32) | **9m 19s** |
-| Codex CLI | 70/70 · 16/16 | 1 / 8 | Passed official tests | 3,834,370 | 10m 40s |
+Implement SymPy `DomainMatrix.nullspace` across 18 files. Official tests consist of 70 F2P and 16 P2P tests.
 
-- **Chat mode** targets fast single-session work with line-range reads, direct edits from search context, batched independent tool calls, background command completion delivery, and per-session Windows private temp directories.
-- **Task mode** targets higher-risk work with single-implementer-by-default execution (feature + automated regression tests together), clean-copy automated checks, independent read-only final review with direct test execution, and safe landing.
-- Results are from small task samples and vary by task, model, and repository. FeatureBench `Official Tests (F2P · P2P)` lists fail-to-pass and pass-to-pass counts. Use `theora measure <transcript.jsonl>` to inspect per-session latency and token usage.
+| Harness | Official Tests | Extra Audit | Calls | Total Input Tokens | Wall Time |
+|---|---:|---:|---:|---:|---:|
+| **Theora Chat** | **70/70 · 16/16** | 1 / 8 | 32 | **2,717,354** | **9m 19s** |
+| Codex CLI | 70/70 · 16/16 | 1 / 8 | — | 3,834,370 | 10m 40s |
+
+- **Beyond official tests**: At identical official (`70/70 · 16/16`) and extra-audit (`1/8`) scores, **Theora Chat** used **29.1% fewer total input tokens** and finished **12.8% faster** than Codex CLI.
+- **Why it matters**: This isolates pure harness efficiency at equal output quality under the same model and grading harness—driven by line-range reads, direct edits from search context, batched independent tool calls, and background command completion delivery.
+
+### Modes summary
+
+- **Chat mode**: Built for fast single-session work, reducing exploration tokens and latency on wide multi-file repositories like SymPy.
+- **Task mode**: Runs single-implementer-by-default execution, clean-copy automated checks, direct test execution by an independent read-only final reviewer, and safe landing—suited for higher-risk tasks where protocol and edge-case bugs missed by official tests matter.
+- Results are from small task samples and vary by task, model, and repository. Use `theora measure <transcript.jsonl>` to inspect per-session latency and token usage.
 
 ## Build and check
 
