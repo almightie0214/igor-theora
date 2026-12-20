@@ -5,11 +5,27 @@
 Theora lets you work with AI models to read, edit, and test code in a local project. Use the Windows app or open the console in a browser on Windows or Linux.
 
 - **Chat** lets you ask questions, request edits, and inspect the results as you go.
-- **Task** takes a goal and acceptance criteria. An orchestrator splits up the work, implementers edit the code, and an independent reviewer checks the result. After checks and review pass on a separate copy, Theora **automatically updates the target branch and pushes to `origin` if configured**.
+- **Task** takes a goal and acceptance criteria. By default, one implementer handles both the code and regression tests. The orchestrator splits the work into large pieces only when needed. All implementers on a Task share one working copy.
+
+Theora pins a candidate snapshot, selects files for export, and runs setup and checks on a clean, separate copy. A reviewer evaluates the execution evidence and **the diff from the base for files selected for export** against the acceptance criteria. Once verification passes, Theora **automatically lands the change on the target branch**. If `origin` is configured, Theora **pushes there first**, then attempts to update the local branch.
+
+<details>
+<summary>What Task checks and what it can access</summary>
+
+- **Check selection** · In `theora.gate.json`, `paths` matches changed files at or below the listed paths, including both names of a renamed file. It does not trace module dependencies. Pair fast path-specific checks with core build and integration checks that omit `paths` so they run on every candidate.
+- **Excluded paths** · Keep Git-tracked files and their parent directories out of the Task’s `exclude` list. A file omitted from both sides of the review diff can be deleted in the resulting commit without the deletion appearing in review.
+- **Conflicting checks** · If setup succeeds, no command is interrupted, and failures occur only in `checks`, the program allows final review when `check_conflict` contains a nonempty string. An explicit empty list of findings passes review if the candidate is unchanged and no other rejection reason remains.
+- **Model judgment** · The orchestrator and reviewer are instructed to accept an exception only when every failure stems directly from a new requirement contradicting an existing test the Task explicitly forbids changing. The reviewer should check each failure and reject defects or insufficient evidence. The program does not independently verify the prohibition or the evidence. A reviewer oversight can allow automatic landing with failing checks.
+- **Environment** · Each verification starts with a fresh directory and cache. Results can vary across machines because the operating system and tool versions are not pinned as they would be in a fully specified container.
+- **Access and side effects** · Sandboxed commands can reach local servers on this computer via loopback. Blocking a change after failed verification cannot undo network requests or changes already made to external services. Pushes run outside the sandbox with your Git settings and credentials and may include unpushed local commits on the target branch.
+
+</details>
 
 ## Performance
 
 Theora `v0.1.6` · FeatureBench · Windows · `high` reasoning effort · December 20, 2026 (Korea Standard Time)
+
+These results cover **two FeatureBench tasks on Windows, Sphinx and SymPy**. They do not establish a full benchmark score or predict performance on other repositories. Task, including its separate verification step, took longer and used more input tokens overall than Chat. Task had fewer failures on the extra checks with Astra and the same number with Opus. All three extra Sphinx checks overlap with examples in that release’s review instructions. The [re-evaluation plan](docs/성능-재검증-계획.md) (in Korean) explains this limitation and how to select fresh tasks.
 
 The official suite checks whether previously failing tests now pass (**feature tests**) and previously passing tests still pass (**regression tests**).
 
@@ -115,5 +131,7 @@ theora measure <transcript.jsonl>
 ## Development
 
 [Module contracts](docs/재설계-코어-인터페이스.md) · [Feature migration](docs/재설계-기능-목록.md) · [Repository checks](AGENTS.md#검사) · [MIT license](LICENSE)
+
+The [Task controls proposal](docs/운영-통제-설계.md) (in Korean) describes features awaiting implementation.
 
 [![CI](https://github.com/almightie0214/igor-theora/actions/workflows/ci.yml/badge.svg)](https://github.com/almightie0214/igor-theora/actions/workflows/ci.yml)
