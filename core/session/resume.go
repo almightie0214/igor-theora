@@ -436,10 +436,7 @@ func (r *replay) finish() {
 		r.appendTail(id, out, "")
 		r.record(Event{Item: &out})
 	}
-	for _, item := range r.images {
-		r.appendItem("harness", item)
-	}
-	r.images = nil
+	r.appendImages()
 	if r.nudge {
 		r.appendItem("harness", message(continuePrompt))
 	}

@@ -26,7 +26,18 @@ func (p Provider) Transport() string {
 	return "direct"
 }
 
-func IsCLI(id string) bool { return id == "agy" || id == "grok-cli" || strings.HasPrefix(id, "acp:") }
+func IsCLI(id string) bool {
+	return id == "claude-cli" || id == "agy" || id == "grok-cli" || strings.HasPrefix(id, "acp:")
+}
+
+func (p Provider) MultiAccount() bool { return p.Command == "" || p.ID == "claude-cli" }
+
+func (p Provider) Isolation() string {
+	if p.Command != "" && p.ID != "claude-cli" {
+		return "agent"
+	}
+	return "theora-srt"
+}
 
 // EndpointKey binds credentials and conversations to a custom provider's actual
 // destination. Built-in providers have a fixed destination per ID.
@@ -51,6 +62,7 @@ func (p Provider) CatalogKey() string {
 }
 
 var Providers = []Provider{
+	{ID: "claude-cli", Name: "Claude Code", Command: "claude", Models: []string{"sonnet", "opus", "haiku"}},
 	{ID: "agy", Name: "Antigravity", Command: "agy", Args: []string{"acp", "--disable-telemetry"}},
 	{ID: "grok-cli", Name: "Grok CLI", Command: "grok", Args: []string{"agent", "--no-leader", "stdio"}},
 	{ID: "openai", Name: "OpenAI", Key: true, KeyOnly: true},

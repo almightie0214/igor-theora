@@ -14,14 +14,26 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-func (s *conversation) hostTools() []codex.ToolSpec {
+// CLICleanupError excludes model output, which can include external reader data.
+func (e Event) CLICleanupError() error {
+	if failure, ok := errors.AsType[*agentcli.CleanupError](e.Err); ok {
+		return failure
+	}
+	return nil
+}
+
+func (s *conversation) hostTools(hostOnly bool) []codex.ToolSpec {
 	var tools []codex.ToolSpec
 	for _, t := range s.head.Tools {
 		switch t.Name {
-		case "", "shell", "shell_output", "shell_stop", "read", "search", "edit", "write":
+		case "":
 			continue
+		case "shell", "shell_output", "shell_stop", "read", "search", "edit", "write":
+			if !hostOnly {
+				continue
+			}
 		}
-		if s.Role == "reader" && t.Name != "result" && t.Name != "fetch" {
+		if !hostOnly && s.Role == "reader" && t.Name != "result" && t.Name != "fetch" {
 			continue
 		}
 		tools = append(tools, t)
@@ -31,9 +43,10 @@ func (s *conversation) hostTools() []codex.ToolSpec {
 
 type agentTurn struct {
 	*conversation
-	ctx   context.Context
-	dir   string
-	tools []codex.ToolSpec
+	ctx      context.Context
+	dir      string
+	tools    []codex.ToolSpec
+	hostOnly bool
 	// A reviewer report is not authoritative until the candidate is checked.
 	verdict *codex.Item
 	err     error
@@ -44,18 +57,17 @@ func (s *conversation) runCLI(ctx context.Context, cmd agentcli.Command, req *co
 	if err != nil {
 		return resp, err
 	}
-	a := agentTurn{conversation: s, ctx: ctx, dir: dir, tools: s.hostTools()}
+	hostOnly := cmd.Provider.Isolation() == "theora-srt"
+	a := agentTurn{conversation: s, ctx: ctx, dir: dir, tools: s.hostTools(hostOnly), hostOnly: hostOnly}
 	start := len(s.tail)
-	turn := agentcli.Turn{Request: *req, Dir: dir, Worker: s.Worker, Stall: s.Tools.Stall, Tools: a.tools, Invoke: a.invoke, Permit: a.permission, Observe: a.observeNative}
-	if req.Destination == s.pin && s.external != "" && cmd.Revision == s.externalRevision && start > s.externalTail {
-		turn.Resume = s.external
-		turn.NewItems = start - s.externalTail
-	}
-	s.external = ""
-	turn.Request.Instructions += "\nTheora 역할: " + s.Role + ". 고유 도구는 theora MCP로 호출하세요. 내장 도구는 에이전트 자체 격리와 권한 승인을 따릅니다."
+	turn := a.turn(cmd, *req)
 	resp, err = cmd.Run(ctx, turn)
-	if e := finish(); e != nil {
-		return resp, fmt.Errorf("CLI 작업 폴더 검증·정리 실패: %s: %w", dir, e)
+	finished := finish()
+	if failure, ok := errors.AsType[*agentcli.CleanupError](err); ok {
+		return resp, errors.Join(failure, finished, a.err)
+	}
+	if finished != nil {
+		return resp, fmt.Errorf("CLI 작업 폴더 검증·정리 실패: %s: %w", dir, finished)
 	}
 	if a.err != nil {
 		return resp, a.err
@@ -76,6 +88,23 @@ func (s *conversation) runCLI(ctx context.Context, cmd agentcli.Command, req *co
 	}
 	return resp, err
 }
+
+func (a *agentTurn) turn(cmd agentcli.Command, req codex.Request) agentcli.Turn {
+	turn := agentcli.Turn{Request: req, Dir: a.dir, Worker: a.Worker, Stall: a.Tools.Stall, Tools: a.tools, Invoke: a.invoke, Permit: a.permission, Observe: a.observeNative}
+	if req.Destination == a.pin && a.external != "" && cmd.Revision == a.externalRevision && len(a.tail) > a.externalTail {
+		turn.Resume = a.external
+		turn.NewItems = len(a.tail) - a.externalTail
+	}
+	a.external = ""
+	turn.Request.Instructions += "\nTheora 역할: " + a.Role
+	if a.hostOnly {
+		turn.Request.Instructions += ". 내장 도구는 꺼져 있습니다. 모든 도구를 theora MCP로 호출하세요."
+	} else {
+		turn.Request.Instructions += ". 고유 도구는 theora MCP로 호출하세요. 내장 도구는 에이전트 자체 격리와 권한 승인을 따릅니다."
+	}
+	return turn
+}
+
 func (a *agentTurn) start(call codex.Item) {
 	a.idle = 0
 	a.appendItem("agent_call", call)
@@ -83,25 +112,33 @@ func (a *agentTurn) start(call codex.Item) {
 		a.record(Event{Item: &call, Offset: a.log.ends[a.ids[len(a.ids)-1]-1]})
 	}
 }
-func (a *agentTurn) invoke(name, args string) (string, error) {
+func (a *agentTurn) invoke(name, args string) (agentcli.ToolResult, error) {
 	if a.cliEnd.Reason != "" || a.err != nil || a.verdict != nil {
-		return "error: 종료된 세션", nil
+		return agentcli.ToolResult{Text: "error: 종료된 세션"}, nil
 	}
 	call := codex.Item{Kind: "function_call", CallID: "call_" + rand.Text(), Name: name, Arguments: args}
 	if name == "report" && a.Role == "reviewer" {
 		result, _, err := a.execute(a.ctx, call)
 		if result.End == Reported {
 			a.verdict = &call
-			return result.Text, err
+			return agentcli.ToolResult{Text: result.Text}, err
 		}
 	}
 	a.start(call)
 	if a.log.err != nil {
-		return "", a.log.err
+		return agentcli.ToolResult{}, a.log.err
 	}
 	batch := a.nextBatch(a.ctx, []codex.Item{call}, false)
 	a.cliEnd.Report, a.cliEnd.Reason, a.err = a.finishCall(a.ctx, call, &batch[0], false)
-	return batch[0].result.Text, a.err
+	out := agentcli.ToolResult{Text: batch[0].result.Text}
+	if img := batch[0].image; img != nil && a.err == nil && a.ctx.Err() == nil {
+		// MCP replies immediately, not at the next direct API tool batch.
+		// Persist the same images now for resume and cross-provider handoff.
+		out.Images = img.Images
+		a.appendImages()
+		a.err = a.log.err
+	}
+	return out, a.err
 }
 func (a *agentTurn) observeNative(t agentcli.ToolCall, output string) error {
 	if a.ctx.Err() != nil {
@@ -137,10 +174,13 @@ func toolPath(t agentcli.ToolCall) string {
 	}
 	return path
 }
+
 func (a *agentTurn) permission(t agentcli.ToolCall) (bool, error) {
-	if a.cliEnd.Reason != "" || a.err != nil || a.verdict != nil || a.Role == "reader" {
+	if a.cliEnd.Reason != "" || a.err != nil || a.verdict != nil || a.Role == "reader" && !a.hostOnly {
 		return false, nil
 	}
+	// Permit dispatch to the authenticated MCP. nextBatch applies the role's
+	// file and shell rules to the actual input exactly once before execution.
 	if t.Kind == "other" || t.Kind == "mcp" {
 		for _, tool := range a.tools {
 			if t.Title == "mcp__theora__"+tool.Name || t.Title == "theora/"+tool.Name {
@@ -148,7 +188,7 @@ func (a *agentTurn) permission(t agentcli.ToolCall) (bool, error) {
 			}
 		}
 	}
-	if a.Role == "orchestrator" {
+	if a.hostOnly || a.Role == "orchestrator" {
 		return false, nil
 	}
 	return a.nativePermission(t)

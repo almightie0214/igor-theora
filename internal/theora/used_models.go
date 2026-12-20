@@ -15,6 +15,7 @@ import (
 type usedModel struct {
 	config.ModelName
 	Transport     string `json:"transport"`
+	Isolation     string `json:"isolation"`
 	ContextWindow int    `json:"context_window,omitzero"`
 	Endpoint      string `json:"endpoint,omitempty"`
 	// Efforts is null when neither the list nor a measurement says; [] when the model takes none.
@@ -183,7 +184,7 @@ func (a *consoleAPI) usedProviders(ctx context.Context, c *usedCatalog, mode loo
 		if err != nil {
 			return nil, err
 		}
-		c.note(id, p.EndpointKey(), snapshot)
+		c.note(p, snapshot)
 		if mode == staleLookup && snapshot.Stale {
 			jobs = append(jobs, a.startCatalog(dir, p, false))
 		}
@@ -191,13 +192,10 @@ func (a *consoleAPI) usedProviders(ctx context.Context, c *usedCatalog, mode loo
 	return jobs, nil
 }
 
-func (c *usedCatalog) note(id, endpoint string, snapshot provider.CatalogSnapshot) {
+func (c *usedCatalog) note(p codex.Provider, snapshot provider.CatalogSnapshot) {
+	id, endpoint := p.ID, p.EndpointKey()
 	if snapshot.Problem != nil {
 		c.Problems[id] = snapshot.Problem.Error()
-	}
-	transport := "direct"
-	if codex.IsCLI(id) {
-		transport = "cli"
 	}
 	for _, model := range slices.Sorted(maps.Keys(snapshot.Models)) {
 		info := snapshot.Models[model]
@@ -207,7 +205,7 @@ func (c *usedCatalog) note(id, endpoint string, snapshot provider.CatalogSnapsho
 		name := config.ModelName{Provider: id, Model: model}
 		roles := c.usedBy[name]
 		used := len(roles) > 0 || !slices.Contains(c.unused, name)
-		c.Models = append(c.Models, usedModel{name, transport, info.Window, endpoint, info.Efforts, used, roles})
+		c.Models = append(c.Models, usedModel{name, p.Transport(), p.Isolation(), info.Window, endpoint, info.Efforts, used, roles})
 	}
 }
 

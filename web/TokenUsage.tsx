@@ -1,6 +1,12 @@
 import type { UsageTotals } from './api'
 import { compact } from './detail'
 
+export function usageStatus(u:UsageTotals) {
+  const isolation = u.host_cli ? (u.host_cli === u.cli ? '격리 모드에서 theora-srt' : '격리 모드에서 theora-srt + 에이전트 자체 격리') : '에이전트 자체 격리'
+  const connection = u.cli ? (u.cli < u.calls ? 'API + CLI' : 'CLI') + ' · ' + isolation : 'API'
+  return connection + (u.subscriptions ? ' · 구독 한도' : '') + (u.unknown ? ` · 확인 불가 ${u.unknown}건` : ' · 보고됨')
+}
+
 export const hasTokens = (u: UsageTotals) => u.input !== 0 || u.output !== 0 || !!u.unknown || !!u.cli
 
 /** A figure some calls may not have reported: — when none did, a trailing + when only some did. */
@@ -15,8 +21,7 @@ export const hitRate = (u: UsageTotals) => u.cache_percent === null ? '—' : Ma
 /** Input with cache, output and cache hit rate; the parts of input and what was not reported are in the title. */
 export function TokenUsage({usage: u}: {usage: UsageTotals}) {
   if (!hasTokens(u)) return null
-  const connection = u.cli ? (u.cli < u.calls ? 'API + CLI' : 'CLI') + ' · 에이전트 자체 격리' : 'API'
-  const status = connection + (u.subscriptions ? ' · 구독 한도' : '') + (u.unknown ? ` · 확인 불가 ${u.unknown}건` : ' · 보고됨')
+  const status = usageStatus(u)
   if (u.unknown === u.calls && u.calls) return <span className="token-usage">{status}</span>
   const facts = ['입력 ' + u.input.toLocaleString(), '새 입력 ' + u.new_input.toLocaleString(),
     '캐시 적중 ' + reported(u.cached_input, u.cache_unknown, u.calls).exact,

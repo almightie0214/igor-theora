@@ -146,7 +146,9 @@ func writeOrder(dir string, order orderDoc) error {
 // Only the matching endpoint's credentials can be used or managed in this home.
 func accountFiles(dir string, p codex.Provider, order orderDoc) ([]accountFile, int, error) {
 	if p.Transport() == "cli" {
-		return cliAccounts(dir, p)
+		files, highest, err := cliAccounts(dir, p, order)
+		order.sort(p.ID, files)
+		return files, highest, err
 	}
 	provider, endpoint := p.ID, p.EndpointKey()
 	entries, err := os.ReadDir(dir)
@@ -178,6 +180,11 @@ func accountFiles(dir string, p codex.Provider, order orderDoc) ([]accountFile, 
 			files = append(files, accountFile{key: key, path: filepath.Join(dir, name), name: order.names[key], number: n})
 		}
 	}
+	order.sort(provider, files)
+	return files, highest, nil
+}
+
+func (order orderDoc) sort(provider string, files []accountFile) {
 	ranks := map[string]int{}
 	for i, key := range order.keys[provider] {
 		ranks[key] = i + 1
@@ -186,7 +193,6 @@ func accountFiles(dir string, p codex.Provider, order orderDoc) ([]accountFile, 
 		end := len(order.keys[provider]) + 1
 		return cmp.Or(cmp.Compare(cmp.Or(ranks[a.key], end), cmp.Or(ranks[b.key], end)), cmp.Compare(a.number, b.number))
 	})
-	return files, highest, nil
 }
 
 // AccountName is for diagnostics outside a list. A broken order file must not hide the original error.
@@ -219,7 +225,7 @@ func editAccounts(ctx context.Context, dir string, p codex.Provider, edit func(*
 
 func (list Registry) SetAccountOrder(ctx context.Context, dir, provider string, keys []string) error {
 	p, ok := list.Find(provider)
-	if !ok || keys == nil || p.Transport() == "cli" {
+	if !ok || keys == nil || !p.MultiAccount() {
 		return ErrInvalidOrder
 	}
 	if err := fileio.EnsurePrivateDirectory(dir); err != nil {
@@ -261,7 +267,7 @@ var ErrDuplicateName = errors.New("같은 제공자의 다른 계정이 이미 �
 
 func (list Registry) RenameAccount(ctx context.Context, dir, provider, key, name string) error {
 	p, ok := list.Find(provider)
-	if !ok || p.Transport() == "cli" {
+	if !ok || !p.MultiAccount() {
 		return ErrNoAccount
 	}
 	name = strings.TrimSpace(name)

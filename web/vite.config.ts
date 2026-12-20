@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { closeSync, openSync, readSync, writeFileSync } from 'node:fs'
+import { closeSync, openSync, readdirSync, readSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
@@ -56,10 +56,15 @@ export default defineConfig(({command}) => ({
   plugins: [react(), {
     name: 'keep-embed-directory',
     apply: 'build',
-    closeBundle() { writeFileSync(new URL('.keep', dist), '') },
+    // Go embed and concurrent snapshots always need the tracked placeholder.
+    buildStart() {
+      for (const entry of readdirSync(dist)) {
+        if (entry !== '.keep') rmSync(join(fileURLToPath(dist), entry), {recursive:true})
+      }
+    },
   }],
   cacheDir: '.vite',
-  build: { outDir: fileURLToPath(dist), emptyOutDir: true },
+  build: { outDir: fileURLToPath(dist), emptyOutDir: false },
   server: {
     host: '127.0.0.1',
     proxy: {

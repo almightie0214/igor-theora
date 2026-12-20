@@ -28,6 +28,19 @@ type Command struct {
 func (c Command) command(dir string, args ...string) *exec.Cmd {
 	cmd := exec.Command(c.Provider.Command, args...)
 	cmd.Dir = dir
+	if c.Provider.ID == "claude-cli" {
+		// Inherited API credentials would take precedence over this subscription.
+		env := []string{"CLAUDE_CONFIG_DIR=" + c.Home}
+		for _, entry := range cmd.Environ() {
+			key, _, _ := strings.Cut(entry, "=")
+			switch strings.ToUpper(key) {
+			case "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY":
+				continue
+			}
+			env = append(env, entry)
+		}
+		cmd.Env = env
+	}
 	if c.Provider.ID == "grok-cli" {
 		cmd.Env = append(cmd.Environ(), "GROK_HOME="+c.Home)
 	}
@@ -113,7 +126,12 @@ func (c *client) watch(stop context.CancelFunc, finished <-chan struct{}) {
 	stop()
 }
 
-func (cmd Command) connect(ctx context.Context, dir string, stall time.Duration, fn func(*client) error) (err error) {
+func (cmd Command) connect(ctx context.Context, dir string, stall time.Duration, fn func(*client) error) error {
+	return (&client{ctx: ctx}).connect(cmd, dir, stall, fn)
+}
+
+func (c *client) connect(cmd Command, dir string, stall time.Duration, fn func(*client) error) (err error) {
+	ctx := c.ctx
 	if err = ctx.Err(); err != nil {
 		return err
 	}
@@ -131,7 +149,7 @@ func (cmd Command) connect(ctx context.Context, dir string, stall time.Duration,
 	defer output.Close()
 	proc.Stdin = r
 	proc.Stdout = w
-	c := &client{ctx: ctx, writer: json.NewEncoder(input), reader: bufio.NewScanner(output), pending: map[string]ToolCall{}}
+	c.writer, c.reader, c.pending = json.NewEncoder(input), bufio.NewScanner(output), map[string]ToolCall{}
 	c.reader.Buffer(nil, 32<<20)
 	life, stop := context.WithCancel(context.WithoutCancel(ctx))
 	defer stop()

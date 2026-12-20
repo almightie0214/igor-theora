@@ -132,10 +132,7 @@ func (s *conversation) finishInterrupted() {
 		s.appendItem("tool_output", out)
 		s.record(Event{Item: &out})
 	}
-	for _, img := range s.images {
-		s.appendItem("harness", img)
-	}
-	s.images = nil
+	s.appendImages()
 	s.log.add("turn_end", interrupted.Error(), nil)
 }
 

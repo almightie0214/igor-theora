@@ -1,4 +1,4 @@
-// Package agentcli connects an external ACP agent to a role-scoped Theora host.
+// Package agentcli connects external agents to a role-scoped Theora host.
 package agentcli
 
 import (
@@ -24,6 +24,19 @@ import (
 
 type object = map[string]any
 
+type ToolResult struct {
+	Text   string
+	Images []codex.Image
+}
+
+func (r ToolResult) mcp() object {
+	content := []object{{"type": "text", "text": r.Text}}
+	for _, img := range r.Images {
+		content = append(content, object{"type": "image", "mimeType": img.Mime, "data": img.Data})
+	}
+	return object{"content": content, "isError": strings.HasPrefix(r.Text, "error:")}
+}
+
 type host struct {
 	server                 *http.Server
 	address, authorization string
@@ -32,15 +45,25 @@ type host struct {
 	active                 sync.WaitGroup
 	closed                 bool
 	tools                  []codex.ToolSpec
-	invoke                 func(string, string) (string, error)
+	invoke                 func(string, string) (ToolResult, error)
 }
 
-func listen(tools []codex.ToolSpec, invoke func(string, string) (string, error)) (*host, error) {
+func (c *client) host(call func(string, string) (ToolResult, error)) (*host, error) {
+	invoke := func(name, args string) (ToolResult, error) {
+		c.callbacks.Lock()
+		defer c.callbacks.Unlock()
+		if !c.active || c.ctx.Err() != nil {
+			return ToolResult{Text: "error: 실행 중인 턴 없음"}, nil
+		}
+		c.busy.Store(true)
+		defer c.busy.Store(false)
+		return call(name, args)
+	}
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
 	}
-	h := &host{tools: tools, invoke: invoke, address: "http://" + ln.Addr().String() + "/mcp", authorization: "Bearer " + rand.Text(), done: make(chan error, 1)}
+	h := &host{tools: c.turn.Tools, invoke: invoke, address: "http://" + ln.Addr().String() + "/mcp", authorization: "Bearer " + rand.Text(), done: make(chan error, 1)}
 	h.server = &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
 	go func() { h.done <- h.server.Serve(ln) }()
 	return h, nil
@@ -135,11 +158,11 @@ func (h *host) dispatch(req packet) (any, int) {
 				if len(p.Arguments) == 0 {
 					p.Arguments = json.RawMessage(`{}`)
 				}
-				text, err := h.invoke(t.Name, string(p.Arguments))
+				result, err := h.invoke(t.Name, string(p.Arguments))
 				if err != nil {
-					text = "error: 도구 실행 중단"
+					result = ToolResult{Text: "error: 도구 실행 중단"}
 				}
-				return object{"content": []object{{"type": "text", "text": text}}, "isError": strings.HasPrefix(text, "error:")}, 0
+				return result.mcp(), 0
 			}
 		}
 		return "허용되지 않은 도구", -32602
