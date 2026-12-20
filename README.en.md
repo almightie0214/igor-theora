@@ -34,7 +34,7 @@ Tasks default to automatic landing, including reviewer-accepted check conflicts,
 }
 ```
 
-In the file passed to `theora task add`, use `"controls": {"landing_mode":"review","max_tokens":500000}` to review every passing candidate and set a token limit. Omitted fields inherit the defaults at registration. Zero removes a limit. You can also choose these values on the registration card.
+In the file passed to `theora task add`, use `"controls": {"landing_mode":"review","max_tokens":500000}` to review every passing candidate and set a limit of 500,000 **uncached tokens**. `max_tokens` counts input tokens minus cached input tokens plus output tokens. Omitted fields inherit the defaults at registration. Zero removes a limit. You can also choose these values on the registration card.
 
 Only active execution time counts. Requests already in flight may exceed a limit. Increase cumulative limits before resuming. A cost cap uses fixed USD prices per million tokens, with up to six decimal places. Set `task_prices` for every provider/model pair, including fallbacks, using `{"codex/planner":{"date":"2026-12-20","input":"1","cached_input":"0.5","cache_write":"1","output":"3"}}` as an example. These are illustrative rates. Estimated cost can differ from billing.
 
@@ -112,6 +112,46 @@ The comparison tools were Codex CLI on `gpt-6.3-astra` and Claude Code `2.1.353`
 |  | Time (mm:ss) | 31:36 | **28:20** | 34:31 |
 |  | Model calls | 96 | 89 | 94 |
 |  | Input tokens per call | 141,375 | 122,062 | 147,034 |
+
+</details>
+
+### Terminal-Bench 2.1 (10 tasks · Astra 6.3)
+
+We selected **10 Windows-compatible tasks** from the [89 tasks at `12b75656`](https://github.com/harbor-framework/terminal-bench-2-1/tree/12b7565679ce5006230b820666353673a133db93/tasks). Each method had one scored run per task with `gpt-6.3-astra` at `high` reasoning effort. We ran the tasks on Windows and graded each submission in a fresh Linux container with networking disabled. A pass required all official tests to pass. The results apply only to this sample.
+
+For the first five tasks, we used Codex CLI runs from December 20, 2026 and Theora runs from just before the merge. All 32 files changed in `88a50a39` matched their recorded pre-merge versions. On December 21 (Korea Standard Time), we ran all three methods on five more tasks using the merged commit. We selected the new tasks in advance and kept all 15 results.
+
+| Method | Passed | Total tokens | Cached input | New input | Output | Uncached total | Est. cost (USD) | Median time (s) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Codex CLI | 10/10 | 2,508,229 | 2,279,247 | 192,722 | 36,260 | 228,982 | 3.9039 | 73.750 |
+| Theora Chat | 10/10 | 1,094,233 | 895,908 | 150,284 | 48,041 | 198,325 | 3.4823 | 64.755 |
+| Theora Task | 9/10 | 4,224,595 | 3,776,811 | 362,700 | 85,084 | 447,784 | 7.8157 | 137.640 |
+
+New input excludes cached input. The uncached total adds output, including reasoning, to new input. We estimated costs at USD 8 per million new input tokens, USD 0.40 per million cached input tokens and USD 40 per million output tokens. These estimates do not represent subscription charges. Times exclude grading.
+
+Chat and Codex CLI both passed all 10 tasks. Chat used 13.4% fewer uncached tokens and cost an estimated 10.8% less. Chat had a shorter median run time, but its 10 runs took longer in total (1,838.00 seconds versus 1,251.52 for Codex CLI).
+
+Theora Task passed nine of ten and used 138,230 uncached tokens for review alone. On the interpreter task, repeated reviews and revisions ran into the 2,400-second limit before Task could apply the required file to the target branch. That run accounted for 52.7% of Task’s estimated cost.
+
+<details>
+<summary>Results by task and measurement conditions</summary>
+
+Each cell shows **tests passed / tests run · uncached tokens · seconds**. The last five rows are the new tasks.
+
+| Task | Codex CLI | Theora Chat | Theora Task |
+|---|---:|---:|---:|
+| `cancel-async-tasks` | 6/6 · 12,814 · 60.17 | 6/6 · 8,875 · 49.58 | 6/6 · 29,562 · 172.33 |
+| `regex-log` | 1/1 · 11,537 · 65.70 | 1/1 · 10,217 · 58.73 | 1/1 · 16,870 · 81.38 |
+| `log-summary-date-ranges` | 2/2 · 11,037 · 50.03 | 2/2 · 9,133 · 42.44 | 2/2 · 27,459 · 141.19 |
+| `polyglot-c-py` | 1/1 · 20,951 · 85.50 | 1/1 · 9,928 · 70.78 | 1/1 · 15,988 · 96.33 |
+| `regex-chess` | 4/4 · 39,060 · 256.94 | 4/4 · 36,678 · 301.12 | 4/4 · 54,617 · 344.09 |
+| `constraints-scheduling` | 3/3 · 21,309 · 52.70 | 3/3 · 9,874 · 42.66 | 3/3 · 21,758 · 87.66 |
+| `sqlite-db-truncate` | 1/1 · 10,858 · 44.91 | 1/1 · 8,107 · 36.64 | 1/1 · 16,007 · 68.81 |
+| `llm-inference-batching-scheduler` | 6/6 · 21,469 · 81.80 | 6/6 · 23,103 · 105.67 | 6/6 · 34,113 · 134.09 |
+| `circuit-fibsqrt` | 3/3 · 26,470 · 126.58 | 3/3 · 27,444 · 174.66 | 3/3 · 34,728 · 235.31 |
+| `schemelike-metacircular-eval` | 1/1 · 53,477 · 427.19 | 1/1 · 54,966 · 955.72 | **0/1 · 196,682 · 2400.42** |
+
+We treated `/app` as the Windows project root and ran the official `tests/test_outputs.py` with dependencies preinstalled. We capped Task at 200,000 uncached tokens and graded the files it applied to the target branch. Codex CLI and Chat had no such token limit. The first five tasks had a 900-second limit except for Theora on `regex-chess` (3,600 seconds). The new tasks used their published limits of 900–3,600 seconds. Up to two new runs overlapped, which may affect timings.
 
 </details>
 
