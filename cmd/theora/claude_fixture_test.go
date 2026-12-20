@@ -197,7 +197,7 @@ func (a *fixtureAgent) claudeAssistant(key, prompt string) string {
 		time.Sleep(time.Minute)
 	case strings.Contains(prompt, "srt-probe"):
 		file := filepath.ToSlash(filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "fixture-login"))
-		out := a.invoke("shell", wire{"command": `if [ -r "` + file + `" ]; then echo exposed; else echo isolated; fi`})
+		out := a.invoke("shell", wire{"command": `if cat "` + file + `" >/dev/null 2>&1; then echo exposed; else echo isolated; fi`})
 		insist(strings.Contains(out, "isolated") && !strings.Contains(out, "exposed"), out)
 		return "isolated"
 	case strings.Contains(prompt, "ask-card"):
