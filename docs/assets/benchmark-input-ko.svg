@@ -1,0 +1,199 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="430" viewBox="0 0 1040 430" role="img" aria-labelledby="title desc">
+  <title id="title">성능비교</title>
+  <desc id="desc">공식 새 기능 검사와 기존 동작 검사는 모두 통과했다. Astra에서 추가 검사 11개 중 Codex CLI와 일반 대화는 각각 1개, Task는 10개를 통과했다. Opus에서는 모두 1개를 통과했다.</desc>
+  <style>
+    text { font-family: "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; font-size: 15px; fill: #192c40; font-variant-numeric: tabular-nums }
+    .panel { fill: #fff; stroke: #d5dfe7 }
+    .pass { color: #087658 }
+    .fail { color: #b44535 }
+    .grid { stroke: #dfe7ee }
+    .sub { fill: #566779; font-size: 13px }
+    .chat { fill: #008678 }
+    .task { fill: #5863cf }
+    .yes { fill: #087658 }
+    .no { fill: #b44535 }
+    .ref { fill: #64758b }
+    .bold { font-weight: 700 }
+    @media (prefers-color-scheme: dark) {
+      text { fill: #edf2fb }
+      .panel { fill: #101821; stroke: #384653 }
+      .sub { fill: #b4c5d4 }
+      .pass { color: #58d7b0 }
+      .fail { color: #ff9987 }
+      .grid { stroke: #303e4c }
+      .yes { fill: #58d7b0 }
+      .no { fill: #ff9987 }
+      .ref { fill: #afc0d3 }
+      .chat { fill: #45cbb8 }
+      .task { fill: #a3aaff }
+    }
+  </style>
+  <rect class="panel" x="0.5" y="0.5" width="1039" height="429" rx="12"/>
+  <g transform="translate(0 -52)">
+  <text x="21" y="78" class="bold" text-anchor="start">모델 · 과제</text>
+  <text x="127" y="78" class="bold" text-anchor="start">실행 방식</text>
+  <text x="268" y="78" class="bold" text-anchor="start">새 기능</text>
+  <text x="353" y="78" class="bold" text-anchor="start">기존 동작</text>
+  <text x="459" y="78" class="bold" text-anchor="start">추가 검사</text>
+  <text x="606" y="78" class="bold" text-anchor="start">총 입력 토큰 수</text>
+  <text x="874" y="78" class="bold" text-anchor="end">기준 대비</text>
+  <text x="954" y="78" class="bold" text-anchor="end">분:초</text>
+  <text x="1018" y="78" class="bold" text-anchor="end">호출 수</text>
+  <path class="grid" d="M21 92 L1019 92"/>
+  <text x="21" y="133" class="bold" text-anchor="start">Astra</text>
+  <text x="21" y="155" class="" text-anchor="start">Sphinx</text>
+  <text x="127" y="118" class="ref bold" text-anchor="start">Codex CLI</text>
+  <path transform="translate(273 113)" d="M-5 0 L-1 4 L6 -5" fill="none" stroke="currentColor" class="pass" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="287" y="118" class="" text-anchor="start">35/35</text>
+  <path transform="translate(358 113)" d="M-5 0 L-1 4 L6 -5" fill="none" stroke="currentColor" class="pass" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="372" y="118" class="" text-anchor="start">81/81</text>
+  <text x="459" y="118" class="sub" text-anchor="start">통과 0</text>
+  <text x="530" y="118" class="no bold" text-anchor="start">실패 3</text>
+  <rect class="ref" x="606" y="107" width="21.483" height="12" rx="2"/>
+  <text x="802" y="118" class="ref bold" text-anchor="end">2,864,362</text>
+  <text x="874" y="118" class="ref" text-anchor="end">100%</text>
+  <text x="954" y="118" class="" text-anchor="end">07:14</text>
+  <text x="1018" y="118" class="" text-anchor="end">—</text>
+  <text x="127" y="144" class="chat bold" text-anchor="start">Theora 일반 대화</text>
+  <path transform="translate(273 139)" d="M-5 0 L-1 4 L6 -5" fill="none" stroke="currentColor" class="pass" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="287" y="144" class="" text-anchor="start">35/35</text>
+  <path transform="translate(358 139)" d="M-5 0 L-1 4 L6 -5" fill="none" stroke="currentColor" class="pass" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="372" y="144" class="" text-anchor="start">81/81</text>
+  <text x="459" y="144" class="sub" text-anchor="start">통과 0</text>
+  <text x="530" y="144" class="no bold" text-anchor="start">실패 3</text>
+  <rect class="chat" x="606" y="133" width="15.618" height="12" rx="2"/>
+  <text x="802" y="144" class="chat bold" text-anchor="end">2,082,417</text>
+  <text x="874" y="144" class="bold" text-anchor="end">72.7%</text>
+  <text x="954" y="144" class="" text-anchor="end">07:39</text>
+  <text x="1018" y="144" class="" text-anchor="end">26</text>
+  <text x="127" y="170" class="task bold" text-anchor="start">Theora Task</text>
+  <path transform="translate(273 165)" d="M-5 0 L-1 4 L6 -5" fill="none" stroke="currentColor" class="pass" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="287" y="170" class="" text-anchor="start">35/35</text>
+  <path transform="translate(358 165)" d="M-5 0 L-1 4 L6 -5" fill="none" stroke="currentColor" class="pass" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="372" y="170" class="" text-anchor="start">81/81</text>
+  <text x="459" y="170" class="yes bold" text-anchor="start">통과 3</text>
+  <text x="530" y="170" class="sub" text-anchor="start">실패 0</text>
+  <rect class="task" x="606" y="159" width="48.325" height="12" rx="2"/>
+  <text x="802" y="170" class="task bold" text-anchor="end">6,443,290</text>
+  <text x="874" y="170" class="bold" text-anchor="end">224.9%</text>
+  <text x="954" y="170" class="" text-anchor="end">23:27</text>
+  <text x="1018" y="170" class="" text-anchor="end">85</text>
+  <text x="21" y="227" class="bold" text-anchor="start">Astra</text>
+  <text x="21" y="249" class="" text-anchor="start">SymPy</text>
+  <path class="grid" d="M21 186 L1019 186"/>
+  <text x="127" y="212" class="ref bold" text-anchor="start">Codex CLI</text>
+  <path transform="translate(273 207)" d="M-5 0 L-1 4 L6 -5" fill="none" stroke="currentColor" class="pass" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="287" y="212" class="" text-anchor="start">70/70</text>
+  <path transform="translate(358 207)" d="M-5 0 L-1 4 L6 -5" fill="none" stroke="currentColor" class="pass" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="372" y="212" class="" text-anchor="start">16/16</text>
+  <text x="459" y="212" class="yes bold" text-anchor="start">통과 1</text>
+  <text x="530" y="212" class="no bold" text-anchor="start">실패 7</text>
+  <rect class="ref" x="606" y="201" width="28.758" height="12" rx="2"/>
+  <text x="802" y="212" class="ref bold" text-anchor="end">3,834,370</text>
+  <text x="874" y="212" class="ref" text-anchor="end">100%</text>
+  <text x="954" y="212" class="" text-anchor="end">10:40</text>
+  <text x="1018" y="212" class="" text-anchor="end">—</text>
+  <text x="127" y="238" class="chat bold" text-anchor="start">Theora 일반 대화</text>
+  <path transform="translate(273 233)" d="M-5 0 L-1 4 L6 -5" fill="none" stroke="currentColor" class="pass" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="287" y="238" class="" text-anchor="start">70/70</text>
+  <path transform="translate(358 233)" d="M-5 0 L-1 4 L6 -5" fill="none" stroke="currentColor" class="pass" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="372" y="238" class="" text-anchor="start">16/16</text>
+  <text x="459" y="238" class="yes bold" text-anchor="start">통과 1</text>
+  <text x="530" y="238" class="no bold" text-anchor="start">실패 7</text>
+  <rect class="chat" x="606" y="227" width="17.810" height="12" rx="2"/>
+  <text x="802" y="238" class="chat bold" text-anchor="end">2,374,632</text>
+  <text x="874" y="238" class="bold" text-anchor="end">61.9%</text>
+  <text x="954" y="238" class="" text-anchor="end">08:33</text>
+  <text x="1018" y="238" class="" text-anchor="end">24</text>
+  <text x="127" y="264" class="task bold" text-anchor="start">Theora Task</text>
+  <path transform="translate(273 259)" d="M-5 0 L-1 4 L6 -5" fill="none" stroke="currentColor" class="pass" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="287" y="264" class="" text-anchor="start">70/70</text>
+  <path transform="translate(358 259)" d="M-5 0 L-1 4 L6 -5" fill="none" stroke="currentColor" class="pass" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="372" y="264" class="" text-anchor="start">16/16</text>
+  <text x="459" y="264" class="yes bold" text-anchor="start">통과 7</text>
+  <text x="530" y="264" class="no bold" text-anchor="start">실패 1</text>
+  <rect class="task" x="606" y="253" width="37.531" height="12" rx="2"/>
+  <text x="802" y="264" class="task bold" text-anchor="end">5,004,069</text>
+  <text x="874" y="264" class="bold" text-anchor="end">130.5%</text>
+  <text x="954" y="264" class="" text-anchor="end">20:35</text>
+  <text x="1018" y="264" class="" text-anchor="end">67</text>
+  <text x="21" y="321" class="bold" text-anchor="start">Opus</text>
+  <text x="21" y="343" class="" text-anchor="start">Sphinx</text>
+  <path class="grid" d="M21 280 L1019 280"/>
+  <text x="127" y="306" class="ref bold" text-anchor="start">Claude Code</text>
+  <path transform="translate(273 301)" d="M-5 0 L-1 4 L6 -5" fill="none" stroke="currentColor" class="pass" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="287" y="306" class="" text-anchor="start">35/35</text>
+  <path transform="translate(358 301)" d="M-5 0 L-1 4 L6 -5" fill="none" stroke="currentColor" class="pass" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="372" y="306" class="" text-anchor="start">81/81</text>
+  <text x="459" y="306" class="sub" text-anchor="start">통과 0</text>
+  <text x="530" y="306" class="no bold" text-anchor="start">실패 3</text>
+  <rect class="ref" x="606" y="295" width="35.565" height="12" rx="2"/>
+  <text x="802" y="306" class="ref bold" text-anchor="end">4,742,060</text>
+  <text x="874" y="306" class="ref" text-anchor="end">100%</text>
+  <text x="954" y="306" class="" text-anchor="end">10:25</text>
+  <text x="1018" y="306" class="" text-anchor="end">52</text>
+  <text x="127" y="332" class="chat bold" text-anchor="start">Theora 일반 대화</text>
+  <path transform="translate(273 327)" d="M-5 0 L-1 4 L6 -5" fill="none" stroke="currentColor" class="pass" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="287" y="332" class="" text-anchor="start">35/35</text>
+  <path transform="translate(358 327)" d="M-5 0 L-1 4 L6 -5" fill="none" stroke="currentColor" class="pass" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="372" y="332" class="" text-anchor="start">81/81</text>
+  <text x="459" y="332" class="sub" text-anchor="start">통과 0</text>
+  <text x="530" y="332" class="no bold" text-anchor="start">실패 3</text>
+  <rect class="chat" x="606" y="321" width="33.164" height="12" rx="2"/>
+  <text x="802" y="332" class="chat bold" text-anchor="end">4,421,891</text>
+  <text x="874" y="332" class="bold" text-anchor="end">93.2%</text>
+  <text x="954" y="332" class="" text-anchor="end">09:56</text>
+  <text x="1018" y="332" class="" text-anchor="end">52</text>
+  <text x="127" y="358" class="task bold" text-anchor="start">Theora Task</text>
+  <path transform="translate(273 353)" d="M-5 0 L-1 4 L6 -5" fill="none" stroke="currentColor" class="pass" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="287" y="358" class="" text-anchor="start">35/35</text>
+  <path transform="translate(358 353)" d="M-5 0 L-1 4 L6 -5" fill="none" stroke="currentColor" class="pass" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="372" y="358" class="" text-anchor="start">81/81</text>
+  <text x="459" y="358" class="sub" text-anchor="start">통과 0</text>
+  <text x="530" y="358" class="no bold" text-anchor="start">실패 3</text>
+  <rect class="task" x="606" y="347" width="36.760" height="12" rx="2"/>
+  <text x="802" y="358" class="task bold" text-anchor="end">4,901,316</text>
+  <text x="874" y="358" class="bold" text-anchor="end">103.4%</text>
+  <text x="954" y="358" class="" text-anchor="end">10:13</text>
+  <text x="1018" y="358" class="" text-anchor="end">57</text>
+  <text x="21" y="415" class="bold" text-anchor="start">Opus</text>
+  <text x="21" y="437" class="" text-anchor="start">SymPy</text>
+  <path class="grid" d="M21 374 L1019 374"/>
+  <text x="127" y="400" class="ref bold" text-anchor="start">Claude Code</text>
+  <path transform="translate(273 395)" d="M-5 0 L-1 4 L6 -5" fill="none" stroke="currentColor" class="pass" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="287" y="400" class="" text-anchor="start">70/70</text>
+  <path transform="translate(358 395)" d="M-5 0 L-1 4 L6 -5" fill="none" stroke="currentColor" class="pass" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="372" y="400" class="" text-anchor="start">16/16</text>
+  <text x="459" y="400" class="yes bold" text-anchor="start">통과 1</text>
+  <text x="530" y="400" class="no bold" text-anchor="start">실패 7</text>
+  <rect class="ref" x="606" y="389" width="101.790" height="12" rx="2"/>
+  <text x="802" y="400" class="ref bold" text-anchor="end">13,572,008</text>
+  <text x="874" y="400" class="ref" text-anchor="end">100%</text>
+  <text x="954" y="400" class="" text-anchor="end">31:36</text>
+  <text x="1018" y="400" class="" text-anchor="end">96</text>
+  <text x="127" y="426" class="chat bold" text-anchor="start">Theora 일반 대화</text>
+  <path transform="translate(273 421)" d="M-5 0 L-1 4 L6 -5" fill="none" stroke="currentColor" class="pass" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="287" y="426" class="" text-anchor="start">70/70</text>
+  <path transform="translate(358 421)" d="M-5 0 L-1 4 L6 -5" fill="none" stroke="currentColor" class="pass" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="372" y="426" class="" text-anchor="start">16/16</text>
+  <text x="459" y="426" class="yes bold" text-anchor="start">통과 1</text>
+  <text x="530" y="426" class="no bold" text-anchor="start">실패 7</text>
+  <rect class="chat" x="606" y="415" width="81.477" height="12" rx="2"/>
+  <text x="802" y="426" class="chat bold" text-anchor="end">10,863,542</text>
+  <text x="874" y="426" class="bold" text-anchor="end">80.0%</text>
+  <text x="954" y="426" class="" text-anchor="end">28:20</text>
+  <text x="1018" y="426" class="" text-anchor="end">89</text>
+  <text x="127" y="452" class="task bold" text-anchor="start">Theora Task</text>
+  <path transform="translate(273 447)" d="M-5 0 L-1 4 L6 -5" fill="none" stroke="currentColor" class="pass" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="287" y="452" class="" text-anchor="start">70/70</text>
+  <path transform="translate(358 447)" d="M-5 0 L-1 4 L6 -5" fill="none" stroke="currentColor" class="pass" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="372" y="452" class="" text-anchor="start">16/16</text>
+  <text x="459" y="452" class="yes bold" text-anchor="start">통과 1</text>
+  <text x="530" y="452" class="no bold" text-anchor="start">실패 7</text>
+  <rect class="task" x="606" y="441" width="103.659" height="12" rx="2"/>
+  <text x="802" y="452" class="task bold" text-anchor="end">13,821,177</text>
+  <text x="874" y="452" class="bold" text-anchor="end">101.8%</text>
+  <text x="954" y="452" class="" text-anchor="end">34:31</text>
+  <text x="1018" y="452" class="" text-anchor="end">94</text>
+  </g>
+</svg>

@@ -1,114 +1,119 @@
 # Igor Theora
 
-[![CI](https://github.com/almightie0214/igor-theora/actions/workflows/ci.yml/badge.svg)](https://github.com/almightie0214/igor-theora/actions/workflows/ci.yml)
+[한국어](README.md) · English · [Performance](#performance) · [Download for Windows](https://github.com/almightie0214/igor-theora/releases) · [Build from source](#build-from-source)
 
-English · [한국어](README.md)
+Theora lets you work with AI models to read, edit, and test code in a local project. Use the Windows app or open the console in a browser on Windows or Linux.
 
-An LLM coding-agent harness for Windows and Linux. The core is being rebuilt; this page stays short until then.
+- **Chat** lets you ask questions, request edits, and inspect the results as you go.
+- **Task** takes a goal and acceptance criteria. An orchestrator splits up the work, implementers edit the code, and an independent reviewer checks the result. After checks and review pass on a separate copy, Theora **automatically updates the target branch and pushes to `origin` if configured**.
 
-## Source of truth
+## Performance
 
-- Module contracts: [docs/재설계-코어-인터페이스.md](docs/재설계-코어-인터페이스.md)
-- Where old features go: [docs/재설계-기능-목록.md](docs/재설계-기능-목록.md)
-- Repository rules: [AGENTS.md](AGENTS.md)
+Theora `v0.1.6` · FeatureBench · Windows · `high` reasoning effort · December 20, 2026 (Korea Standard Time)
 
-## Performance (`v0.1.6`)
+The official suite checks whether previously failing tests now pass (**feature tests**) and previously passing tests still pass (**regression tests**).
 
-Measured on 2026-12-20 (KST) under Windows local sandbox execution and local official test suites, comparing against **Codex CLI** and **Claude Code (`2.1.353`, `--safe-mode`)** using identical models and `high` reasoning effort. Input tokens include cache.
+**Extra checks** evaluate the finished code on cases outside the official suite. Each method faced the same checks for a given task.
 
-### A. `gpt-6.3-astra` vs. Codex CLI (`v0.1.6`)
+- **Sphinx (3 checks)** · Separate trailing text from a C declaration, reject mismatched brackets, and preserve entries defined in other documents when clearing one document.
+- **SymPy (8 checks)** · Examples include checking that storing zeros explicitly in a sparse matrix gives correct results and that matrix identities still hold when entries are polynomials.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/benchmark-astra-en-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="docs/assets/benchmark-astra-en-light.svg">
-  <img alt="gpt-6.3-astra (high) — Theora vs. Codex CLI benchmark" src="docs/assets/benchmark-astra-en-light.svg" width="880">
-</picture>
+![All methods passed the official tests. With Astra, Codex CLI and Chat each passed one of 11 extra checks and Task passed ten. With Opus, each method passed one.](docs/assets/benchmark-input-en.svg)
 
-#### 1. Sphinx C-domain (FeatureBench · 8 files · 457 LOC)
+<details>
+<summary>Pass criteria and results by method</summary>
 
-Implement Sphinx C-domain AST, parser, and symbol-tree interfaces. Official tests consist of 35 fail-to-pass (F2P) and 81 pass-to-pass (P2P) tests.
+- **Sphinx** · The parser must keep `extra` separate from the declaration in `Handle; extra` and reject `int[)]`. Clearing one document must preserve child symbols defined in other documents.
+- **SymPy** · When the rows of `N` form a basis for the nullspace of `A`, they must satisfy `A * N.T == 0`. Only aggregate results are available for the eight extra checks.
 
-| Harness | Official Tests | Extra Audit | Calls | Total Input Tokens | Wall Time |
-|---|---:|---:|---:|---:|---:|
-| **Theora Task** | **35/35 · 81/81** | **3 / 3** | 85 | 6,443,290 | 23m 27s |
-| **Theora Chat** | **35/35 · 81/81** | 0 / 3 | **26** | **2,082,417** | 7m 39s |
-| Codex CLI | 35/35 · 81/81 | 0 / 3 | — | 2,864,362 | **7m 14s** |
+The comparison tools were Codex CLI on `gpt-6.3-astra` and Claude Code `2.1.353` (`--safe-mode`) on `claude-opus-5-5`. Each tool’s input token count on the same task sets the 100% baseline. Counts include cached input. A dash indicates a missing call count.
 
-- **Beyond official tests**: All three passed every official test (`35/35 · 81/81`). **Theora Chat** used **27.3% fewer total input tokens** than Codex CLI, while **Theora Task** passed all 3 edge-case invariants outside the official suite:
-  1. Trailing semicolon and leftover token handling (`Handle; extra`) — failed on Codex CLI & Theora Chat, **passed on Theora Task**
-  2. Rejecting unbalanced parentheses/brackets (`Red = ( ;`, `int x = ) ;`, `int[)]`) — failed on Codex CLI & Theora Chat, **passed on Theora Task**
-  3. Preserving child symbols owned by other documents in `Symbol.clear_doc` — failed on Codex CLI & Theora Chat, **passed on Theora Task**
-  - Theora Task's independent reviewer caught and fixed **9** parser and symbol-tree defects in total, including callback parameter signature collisions, cross-document merge/lookup leaks, stale symbols left after duplicate-parameter errors, and malformed operator expressions.
-- **Why it matters**: These are core C-grammar and Sphinx incremental-build invariants, not synthetic checks.
+| Model · Task | Check or metric | Comparison tool | Theora Chat | Theora Task |
+|:---|:---|---:|---:|---:|
+| **Astra · Sphinx** | New functionality | Pass 35/35 | Pass 35/35 | Pass 35/35 |
+|  | Existing behavior | Pass 81/81 | Pass 81/81 | Pass 81/81 |
+|  | Separate trailing text from a declaration | Fail | Fail | **Pass** |
+|  | Reject mismatched brackets | Fail | Fail | **Pass** |
+|  | Preserve child symbols in other documents | Fail | Fail | **Pass** |
+|  | Extra checks | 0 passed · 3 failed | 0 passed · 3 failed | 3 passed · 0 failed |
+|  | Input tokens | 2,864,362 (100%) | **2,082,417** (72.7%) | 6,443,290 (224.9%) |
+|  | Time (mm:ss) | **07:14** | 07:39 | 23:27 |
+|  | Model calls | — | 26 | 85 |
+|  | Input tokens per call | — | 80,093 | 75,803 |
+| **Astra · SymPy** | New functionality | Pass 70/70 | Pass 70/70 | Pass 70/70 |
+|  | Existing behavior | Pass 16/16 | Pass 16/16 | Pass 16/16 |
+|  | Extra checks | 1 passed · 7 failed | 1 passed · 7 failed | 7 passed · 1 failed |
+|  | Input tokens | 3,834,370 (100%) | **2,374,632** (61.9%) | 5,004,069 (130.5%) |
+|  | Time (mm:ss) | 10:40 | **08:33** | 20:35 |
+|  | Model calls | — | 24 | 67 |
+|  | Input tokens per call | — | 98,943 | 74,688 |
+| **Opus · Sphinx** | New functionality | Pass 35/35 | Pass 35/35 | Pass 35/35 |
+|  | Existing behavior | Pass 81/81 | Pass 81/81 | Pass 81/81 |
+|  | Separate trailing text from a declaration | Fail | Fail | Fail |
+|  | Reject mismatched brackets | Fail | Fail | Fail |
+|  | Preserve child symbols in other documents | Fail | Fail | Fail |
+|  | Extra checks | 0 passed · 3 failed | 0 passed · 3 failed | 0 passed · 3 failed |
+|  | Input tokens | 4,742,060 (100%) | **4,421,891** (93.2%) | 4,901,316 (103.4%) |
+|  | Time (mm:ss) | 10:25 | **09:56** | 10:13 |
+|  | Model calls | 52 | 52 | 57 |
+|  | Input tokens per call | 91,193 | 85,036 | 85,988 |
+| **Opus · SymPy** | New functionality | Pass 70/70 | Pass 70/70 | Pass 70/70 |
+|  | Existing behavior | Pass 16/16 | Pass 16/16 | Pass 16/16 |
+|  | Extra checks | 1 passed · 7 failed | 1 passed · 7 failed | 1 passed · 7 failed |
+|  | Input tokens | 13,572,008 (100%) | **10,863,542** (80.0%) | 13,821,177 (101.8%) |
+|  | Time (mm:ss) | 31:36 | **28:20** | 34:31 |
+|  | Model calls | 96 | 89 | 94 |
+|  | Input tokens per call | 141,375 | 122,062 | 147,034 |
 
-#### 2. SymPy `DomainMatrix.nullspace` (FeatureBench · 18 files · 2,684 LOC)
+</details>
 
-Implement SymPy `DomainMatrix.nullspace` across 18 files. Official tests consist of 70 F2P and 16 P2P tests.
+## Get started
 
-| Harness | Official Tests | Extra Audit | Calls | Total Input Tokens | Wall Time |
-|---|---:|---:|---:|---:|---:|
-| **Theora Task** | **70/70 · 16/16** | **7 / 8** | 67 | 5,004,069 | 20m 35s |
-| **Theora Chat** | **70/70 · 16/16** | 1 / 8 | **24** | **2,374,632** | **8m 33s** |
-| Codex CLI | 70/70 · 16/16 | 1 / 8 | — | 3,834,370 | 10m 40s |
+On Linux, [build from source](#build-from-source), open the console, and continue from step 3.
 
-- **Beyond official tests**: All three passed every official test (`70/70 · 16/16`). At equal quality (`1/8`), **Theora Chat** used **38.1% fewer total input tokens** and finished **2m 07s faster** than Codex CLI. At only **1.3x** Codex CLI's input tokens, **Theora Task**'s independent reviewer caught and fixed **8** mathematical edge-case defects (unordered quotient-ring `nullspace`, explicit sparse zeros, `EX` domain `c * P == A`, non-GCD zero-matrix errors, order-independent `QQ[x]` `content`), raising the extra-audit score from **`1/8` to `7/8`**.
-- **Why it matters**: Official tests mostly cover well-behaved `ZZ`/`QQ` matrices, whereas SymPy's domain system requires `A * N.T == 0` and `c * P == A` to hold across quotient rings, `EX`, sparse zeros, and polynomial domains.
+1. On 64-bit Windows, download `Theora-<version>-x64.exe` from [Releases](https://github.com/almightie0214/igor-theora/releases). Verify the source before running the unsigned installer.
+2. Start the installer as a regular user. Sandbox registration requires administrator approval. **On shared PCs, turn off profile reading (`프로필 읽기 허용`)** to keep other users’ sandboxes from reading credentials in your configuration files. Open **Theora** from the Start menu.
+3. In **Settings → Accounts → Add account** (`설정 → 계정 → 계정 추가`), connect your model provider.
+4. Enable a model under **Settings → Models** (`설정 → 모델`). For Task, also assign models to the orchestrator, implementer, and reviewer.
+5. Start a **new chat** (`새 대화`), select your project folder and model, and ask “How do I run this project and its tests? Show me the files that document the commands without changing anything.”
 
----
+See the [Windows installation and removal notes](README.md#windows-설치와-제거) in Korean before uninstalling. Deleting data also removes credentials shared by other Theora installations.
 
-### B. `claude-opus-5-5` vs. Claude Code (`v0.1.6`)
+## Build from source
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/benchmark-opus-en-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="docs/assets/benchmark-opus-en-light.svg">
-  <img alt="claude-opus-5-5 (high) — Theora vs. Claude Code benchmark" src="docs/assets/benchmark-opus-en-light.svg" width="880">
-</picture>
+Install [Go 1.26.0 or later](go.mod), [Node.js 24 or later](web/package.json), and Git. From the repository root, install the [supported sandbox version](core/sandbox/srt-version.txt) using the [Windows or Linux commands](README.md#샌드박스-설치). Linux also needs bubblewrap 0.5.0 or later, socat, and ripgrep.
 
-#### 1. Sphinx C-domain (FeatureBench · 8 files · 457 LOC)
+Build the web interface before compiling the console and worker. Run these commands in PowerShell or a Linux shell.
 
-| Harness | Official Tests | Extra Audit | Calls | Total Input Tokens | Wall Time |
-|---|---:|---:|---:|---:|---:|
-| **Theora Chat** | **35/35 · 81/81** | 0 / 3 | **52** | **4,421,891** | **9m 56s** |
-| **Theora Task** | **35/35 · 81/81** | 0 / 3 | 57 | 4,901,316 | 10m 13s |
-| Claude Code | 35/35 · 81/81 | 0 / 3 | 52 | 4,742,060 | 10m 25s |
-
-- **Beyond official tests**: All three matched on official (`35/35 · 81/81`) and extra-audit (`0/3`) scores. **Theora Chat** used **6.8% fewer total input tokens** and finished **29s faster** than Claude Code, and **Theora Task** also finished **12s faster** than Claude Code even with its independent review stage.
-- **Why it matters**: Like-for-like efficiency comparison across single-session and multi-agent execution under identical model and grading conditions.
-
-#### 2. SymPy `DomainMatrix.nullspace` (FeatureBench · 18 files · 2,684 LOC)
-
-| Harness | Official Tests | Extra Audit | Calls | Total Input Tokens | Wall Time |
-|---|---:|---:|---:|---:|---:|
-| **Theora Chat** | **70/70 · 16/16** | 1 / 8 | **89** | **10,863,542** | **28m 20s** |
-| **Theora Task** | **70/70 · 16/16** | 1 / 8 | 94 | 13,821,177 | 34m 31s |
-| Claude Code | 70/70 · 16/16 | 1 / 8 | 96 | 13,572,008 | 31m 36s |
-
-- **Beyond official tests**: All three matched on official (`70/70 · 16/16`) and extra-audit (`1/8`) scores. **Theora Chat** used **20.0% fewer total input tokens (-2.71M)** and finished **3m 16s faster** than Claude Code. Including its orchestrator and independent reviewer, **Theora Task** used fewer calls than Claude Code (`94` vs. `96`) with comparable total input tokens.
-- **Why it matters**: Like-for-like efficiency comparison at identical quality on an 18-file feature implementation.
-
-### Modes summary
-
-- **Chat mode**: Built for fast single-session work, focusing on lower token usage and faster turnaround than Codex CLI and Claude Code on the same model.
-- **Task mode**: Runs clean-copy automated checks, adversarial probing by an independent read-only final reviewer, and safe landing to catch specification and edge-case bugs missed by official tests.
-- Results are from small task samples and vary by task, model, and repository. Use `theora measure <transcript.jsonl>` to inspect per-session latency and token usage.
-
-## Build and check
-
-Requires Go and Node.js. The sandbox uses Windows-native srt.
-
-```powershell
+```sh
 npm --prefix web ci
 npm --prefix web run build
-go build ./...
-go vet ./...
-go run ./cmd/structurecheck -root .
-go test -count=1 -timeout=0 ./...
+go build -o .theora/bin/ ./cmd/theora ./cmd/theora-worker
+./.theora/bin/theora console
 ```
+
+Open the one-time URL printed by the console. Keep it private as it grants access to run commands on your computer. Press Ctrl+C to stop the server.
 
 ## Commands
 
-The home is `THEORA_HOME`, or the parent of `<home>\bin\` holding the executable. Secrets live in `~/.theora/secrets`.
+Use `./.theora/bin/theora` for `theora` below. The command line uses the absolute path in `THEORA_HOME` or the parent of the executable’s `bin` directory. Credentials live in `~/.theora/secrets`.
 
 ```text
-theora console [--port N] | console link | task add <file> [T-number] | run <task-id> | status [task-id] | tell <task-id> <text…> | login <provider> | models [provider]
+theora console [--port N]
+theora console link
+theora login <provider>
+theora logout <account>
+theora models [provider]
+
+theora task add <file> [T-number]
+theora run <task-id>
+theora status [task-id]
+theora tell <task-id> <message…>
+theora measure <transcript.jsonl>
 ```
+
+## Development
+
+[Module contracts](docs/재설계-코어-인터페이스.md) · [Feature migration](docs/재설계-기능-목록.md) · [Repository checks](AGENTS.md#검사) · [MIT license](LICENSE)
+
+[![CI](https://github.com/almightie0214/igor-theora/actions/workflows/ci.yml/badge.svg)](https://github.com/almightie0214/igor-theora/actions/workflows/ci.yml)
