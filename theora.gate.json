@@ -1,0 +1,24 @@
+{
+  "prepare": [],
+  "checks": [
+    {
+      "run": "go build ./..."
+    },
+    {
+      "run": "go vet ./..."
+    },
+    {
+      "run": "go run ./cmd/structurecheck -root ."
+    },
+    {
+      "run": "powershell -NoProfile -Command \"$o = deadcode ./cmd/theora ./cmd/theora-app ./cmd/theora-worker ./cmd/structurecheck ./installer/windows; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; if ($o) { $o; exit 1 }\""
+    },
+    {
+      "run": "go test -count=1 -timeout=0 -skip \"^TestSRT\" ./..."
+    },
+    {
+      "run": "npm --prefix web ci && npm --prefix web run typecheck && npm --prefix web test && npm --prefix web run build",
+      "paths": ["web"]
+    }
+  ]
+}
