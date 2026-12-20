@@ -8,14 +8,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"unicode/utf16"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"golang.org/x/sys/windows"
 )
 
 // ShellName is the interpreter used for worker commands.
-const ShellName = "cmd.exe"
+const ShellName = "bash"
 
 var statePaths = map[string]string{
 	"USERPROFILE": ".", "HOME": ".", "APPDATA": filepath.Join("AppData", "Roaming"), "LOCALAPPDATA": filepath.Join("AppData", "Local"),
@@ -23,7 +23,46 @@ var statePaths = map[string]string{
 
 func systemShell() (string, error) {
 	dir, err := windows.GetSystemDirectory()
-	return filepath.Join(dir, ShellName), err
+	return filepath.Join(dir, "cmd.exe"), err
+}
+
+func bashBesideGit(git string) string {
+	for dir := filepath.Dir(git); ; {
+		for _, rel := range []string{filepath.Join("bin", "bash.exe"), filepath.Join("usr", "bin", "bash.exe")} {
+			candidate := filepath.Join(dir, rel)
+			if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+				return candidate
+			}
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return ""
+		}
+		dir = parent
+	}
+}
+
+func findBash() (string, error) {
+	if config.Tools.Git != "" {
+		if bash := bashBesideGit(config.Tools.Git); bash != "" {
+			return bash, nil
+		}
+	}
+	if git, err := exec.LookPath("git"); err == nil {
+		if bash := bashBesideGit(git); bash != "" {
+			return bash, nil
+		}
+	}
+	if root, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0); err == nil {
+		if bash := bashBesideGit(filepath.Join(root, "Git", "cmd", "git.exe")); bash != "" {
+			return bash, nil
+		}
+	}
+	sysDir, _ := windows.GetSystemDirectory()
+	if bash, err := exec.LookPath("bash.exe"); err == nil && (sysDir == "" || !strings.EqualFold(filepath.Dir(bash), sysDir)) {
+		return bash, nil
+	}
+	return "", errors.New("Git Bash(bash.exe)를 찾지 못함")
 }
 
 func childVariables(vars map[string]string) (map[string]string, error) {
@@ -50,17 +89,11 @@ func childVariables(vars map[string]string) (map[string]string, error) {
 }
 
 func shellCommand(line string) (*exec.Cmd, error) {
-	if strings.ContainsAny(line, "\r\n") {
-		return nil, errors.New("cmd.exe command must be a single line; pass multi-line scripts via stdin (e.g. command \"python -\" with stdin)")
-	}
-	shell, err := systemShell()
+	bash, err := findBash()
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(shell)
-	// /s strips the outer pair; MSVCRT quoting would change the shell source.
-	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `cmd.exe /d /v:off /s /c "` + line + `"`}
-	return cmd, nil
+	return exec.Command(bash, "-c", line), nil
 }
 
 func envKey(key string) string { return strings.ToUpper(key) }

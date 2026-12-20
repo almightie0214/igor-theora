@@ -1,6 +1,7 @@
 package session
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -79,6 +80,9 @@ func firstLines(prefix, chunk string) string {
 
 func (s *conversation) shell(ctx context.Context, e Executor, a arguments) string {
 	c := sandbox.Command{Line: a.text["command"], Dir: a.text["dir"], Stdin: a.text["stdin"], Env: a.env, Timeout: a.timeout, Stall: s.Tools.Stall}
+	if s.Role == "reviewer" && !a.background && !a.timeoutSet {
+		c.Timeout = 3 * time.Minute
+	}
 	fact := &WorkFact{Action: "shell", Command: c.Line, Verify: a.verify, Dir: c.Dir}
 	s.work = fact
 	if a.background {
@@ -117,12 +121,17 @@ func (s *conversation) shellOutput(ctx context.Context, id uint64) string {
 	res, done, err := e.Output(workerID)
 
 	deadline := time.Now().Add(30 * time.Second)
-	for err == nil && !done && len(res.Stdout)+len(res.Stderr) == 0 && res.Note == "" && time.Now().Before(deadline) {
+	for err == nil && !done && !backgroundOutputReady(res) && time.Now().Before(deadline) {
 		select {
 		case <-ctx.Done():
 			return "error: " + ctx.Err().Error()
 		case <-time.After(100 * time.Millisecond):
-			res, done, err = e.Output(workerID)
+			var next sandbox.Result
+			next, done, err = e.Output(workerID)
+			next.Stdout = append(res.Stdout, next.Stdout...)
+			next.Stderr = append(res.Stderr, next.Stderr...)
+			next.Truncated = next.Truncated || res.Truncated
+			res = next
 		}
 	}
 	if fact, ok := s.background[id]; ok {
@@ -137,6 +146,13 @@ func (s *conversation) shellOutput(ctx context.Context, id uint64) string {
 		}
 	}
 	return shellResult(res, done, err)
+}
+
+// Return complete lines promptly (including server readiness), but collect
+// partial progress writes until exit, the byte budget, or the polling deadline.
+func backgroundOutputReady(res sandbox.Result) bool {
+	return res.Note != "" || len(res.Stdout)+len(res.Stderr) >= errorOutputBytes ||
+		bytes.ContainsAny(res.Stdout, "\n") || bytes.ContainsAny(res.Stderr, "\n")
 }
 
 // stopBackground returns how a tracked command ended, in the same words as

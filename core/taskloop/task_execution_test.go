@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -456,21 +455,19 @@ func TestTaskSharesVerifiedWork(t *testing.T) {
 func TestTaskWaitForNewOutput(t *testing.T) {
 	t.Parallel()
 	f := newTask(t)
-	start := call("shell", "command", `node -e "setTimeout(()=>console.log('ready to publish'),350)"`, "background", true)
+	start := call("shell", "command", `node -e "let n=0;const timer=setInterval(()=>{process.stdout.write('.');process.stderr.write('!');if(++n===3){clearInterval(timer);console.log('ready to publish')}},350)"`, "background", true)
 	output := call("shell_output", "id", 1)
 	pipe := call("shell", "command", `node -e "process.stdin.pipe(process.stdout)"`, "stdin", "line1\nline2\n")
 	multi := call("shell", "command", "echo one\necho two")
 	f.impl = testdir.Steps(testdir.Fixed(respond(start, output, pipe, multi)), testdir.Check(respond(write("document.txt", "Published."), done()), func(q codex.Request) {
-		if got := testdir.ToolOutput(q, output.CallID); !strings.Contains(got, "ready to publish") {
+		if got := testdir.ToolOutput(q, output.CallID); !strings.Contains(got, "...ready to publish") || !strings.Contains(got, "!!!") {
 			t.Errorf("early empty poll: %s", got)
 		}
 		if got := testdir.ToolOutput(q, pipe.CallID); !strings.Contains(got, "line1") || !strings.Contains(got, "line2") {
 			t.Errorf("stdin pipe output: %s", got)
 		}
-		if runtime.GOOS == "windows" {
-			if bad := testdir.ToolOutput(q, multi.CallID); !strings.Contains(bad, "stdin") {
-				t.Errorf("expected single-line cmd.exe hint: %s", bad)
-			}
+		if got := testdir.ToolOutput(q, multi.CallID); !strings.Contains(got, "one") || !strings.Contains(got, "two") {
+			t.Errorf("multi-line shell output: %s", got)
 		}
 	}))
 	f.finish()

@@ -73,7 +73,7 @@ func encodeRequest(req codex.Request, identity bool) ([]byte, error) {
 	body := map[string]any{
 		"model": req.Model, "max_tokens": 64000, "stream": true,
 		"messages": messages, "tools": tools,
-		"thinking": map[string]any{"type": "adaptive", "display": "summarized",
+		"thinking": map[string]any{"type": "adaptive", "display": "omitted",
 			"block_binding": map[string]string{"prefix_mismatch_behavior": "drop_block"}},
 	}
 	if len(system) > 0 {
