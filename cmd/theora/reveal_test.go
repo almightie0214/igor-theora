@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/internal/testdir"
@@ -52,7 +51,6 @@ func TestRevealConversationFile(t *testing.T) {
 	c.call("POST", path+"/reveal", map[string]string{"path": "missing.txt"}, 404)
 	c.call("POST", path+"/reveal", map[string]string{"path": "docs"}, 400)
 	// Keep the file manager open through the next exclusive conversation read.
-	c.client.Timeout = 10 * time.Second
 	if !hasDesktopShell() {
 		body := c.call("POST", path+"/reveal", map[string]string{"path": file}, 400)
 		if !strings.Contains(string(body), "Windows 바탕 화면 셸") {

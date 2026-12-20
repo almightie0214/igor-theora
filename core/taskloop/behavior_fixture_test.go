@@ -16,15 +16,15 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
-	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/core/taskloop"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-var template, workerPath string
+var template, workerPath, cliPath string
 
-// TestMain builds the host worker and commits a reusable project before starting the package tests.
+// TestMain builds the CLI and host worker and commits a reusable project before starting the package tests.
 func TestMain(m *testing.M) {
+	testdir.TaskMain()
 	dir, err := testdir.Temp()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -36,17 +36,19 @@ func TestMain(m *testing.M) {
 			return 1
 		}
 		template = filepath.Join(dir, "template")
+		cliPath = filepath.Join(dir, "theora")
 		workerPath = filepath.Join(dir, "theora-worker")
 		if runtime.GOOS == "windows" {
+			cliPath += ".exe"
 			workerPath += ".exe"
 		}
 		if err := testdir.Seed(template, map[string]string{"base.txt": "base\n", ".gitignore": "*.local\n", "theora.gate.json": `{"prepare":[],"checks":[{"run":"echo ready"}]}`}); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
-		build := exec.Command("go", "build", "-o", workerPath, "../../cmd/theora-worker")
+		build := exec.Command("go", "build", "-o", dir+string(os.PathSeparator), "../../cmd/theora", "../../cmd/theora-worker")
 		if out, err := build.CombinedOutput(); err != nil {
-			fmt.Fprintf(os.Stderr, "worker: %v: %s", err, out)
+			fmt.Fprintf(os.Stderr, "build: %v: %s", err, out)
 			return 1
 		}
 		return m.Run()
@@ -60,7 +62,7 @@ func TestMain(m *testing.M) {
 
 type taskFixture struct {
 	t                   *testing.T
-	root                string
+	root, server        string
 	task                taskloop.Task
 	opts                taskloop.Options
 	log                 bytes.Buffer
@@ -74,28 +76,19 @@ func newTask(t *testing.T) *taskFixture {
 	t.Helper()
 	f := &taskFixture{t: t, root: testdir.New(t)}
 	home, profile := testdir.Home(t)
-	db, err := store.Open(home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := db.Close(); err != nil {
-			t.Error(err)
-		}
-	})
 	f.task = taskloop.Task{Repo: filepath.Join(f.root, "project"), Base: "main", Title: "Publish the document", Outcome: "Publish the requested document", Criteria: []gate.Criterion{{Text: "The requested document is present", Verify: "review"}}}
 	f.gitAt(f.root, "clone", "--local", template, f.task.Repo)
 	f.git("remote", "remove", "origin")
 	f.git("config", "user.name", "Fixture")
 	f.git("config", "user.email", "fixture@localhost")
-	f.opts = taskloop.Options{Home: home, Profile: profile, Store: db, WorkerExe: workerPath, Progress: &f.log,
+	f.opts = taskloop.Options{Home: home, Profile: profile, WorkerExe: workerPath, Progress: &f.log,
 		StartWorker: testdir.HostWorker}
 	testdir.Write(t, filepath.Join(home, "config", "theora.json"), settings)
 	testdir.Write(t, filepath.Join(profile, ".theora", "secrets", "codex-auth.json"), `{"provider":"codex","api_key":"sk-fictional-test-account"}`)
 	f.coord = turns(respond(call("spawn", "description", "write the document"), call("wait"), call("propose_done", "reason", "document ready")))
 	f.impl = turns(respond(write("document.txt", "ready"), done()))
 	f.review = testdir.Fixed(testdir.NoFindings())
-	f.opts.Client = testdir.Model(t, testdir.ByModel(map[string]testdir.Answer{
+	f.server = testdir.TaskModel(t, testdir.ByModel(map[string]testdir.Answer{
 		"planner": func(r *http.Request, q codex.Request) (codex.Response, error) { return f.coord(r, q) },
 		"author":  func(r *http.Request, q codex.Request) (codex.Response, error) { return f.impl(r, q) },
 		"review":  func(r *http.Request, q codex.Request) (codex.Response, error) { return f.review(r, q) },
@@ -126,20 +119,22 @@ func (f *taskFixture) file(name string) string {
 	return string(b)
 }
 
-// register adds the specification through the same entry point as the task add command.
+// register submits the specification in a separate CLI invocation.
 func (f *taskFixture) register() {
 	f.t.Helper()
-	if _, err := taskloop.Add(f.t.Context(), &f.task, f.opts.Store); err != nil {
-		f.t.Fatal(err)
-	}
+	path := filepath.Join(f.root, "task.json")
+	testdir.WriteJSON(f.t, path, f.task)
+	cmd := exec.CommandContext(f.t.Context(), cliPath, "task", "add", path)
+	cmd.Env = append(os.Environ(), "THEORA_HOME="+f.opts.Home, "HOME="+f.opts.Profile, "USERPROFILE="+f.opts.Profile)
+	f.task.ID = testdir.AddTask(f.t, cmd)
 }
 
-// run starts or resumes this Task through the CLI run entry point.
+// run starts or resumes this Task in a fresh process.
 func (f *taskFixture) run() error {
 	if f.task.ID == "" {
 		f.register()
 	}
-	return taskloop.Run(f.t.Context(), f.task.ID, f.opts)
+	return testdir.RunTask(f.t.Context(), f.task.ID, f.server, f.opts)
 }
 
 // finish runs the Task and reports its progress if it fails.
@@ -148,6 +143,12 @@ func (f *taskFixture) finish() {
 	if err := f.run(); err != nil {
 		f.t.Fatalf("run: %v\n%s", err, f.log.String())
 	}
+}
+
+// Read the saved report through a new console after the Task exits.
+func (f *taskFixture) pieces() []json.RawMessage {
+	f.t.Helper()
+	return testdir.TaskPieces(f.t, cliPath, f.opts.Home, f.opts.Profile, f.task.ID)
 }
 
 // result reads result.json from the directory printed by the run command.

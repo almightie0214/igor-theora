@@ -33,7 +33,7 @@ func (c *testConsole) desktopClient(ctx context.Context, method, path string) *h
 	}
 	req.Header.Set("Origin", c.base)
 	req.Header.Set("Authorization", "Bearer "+string(token))
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := (&http.Client{Transport: c}).Do(req)
 	if err != nil {
 		c.t.Fatal(err)
 	}
@@ -208,7 +208,7 @@ func TestSRTDesktopStopAdmission(t *testing.T) {
 	cancel()
 	first.Body.Close()
 	// No watcher left on the disconnected request. The gate reopens.
-	wait, cancelWait := context.WithTimeout(t.Context(), 10*time.Second)
+	wait, cancelWait := testdir.IdleContext[struct{}](t.Context(), nil, 30*time.Second, c.activity)
 	defer cancelWait()
 	unlock, err := fileio.LockFile(wait, filepath.Join(home, "data", "stopping.lock"), false)
 	if err != nil {

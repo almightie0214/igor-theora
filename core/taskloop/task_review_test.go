@@ -53,11 +53,8 @@ func TestTaskPieceReviewHistory(t *testing.T) {
 
 func taskCheckReviewRecord(t *testing.T, f *taskFixture, description string, finding session.Finding, fix session.Disposition) {
 	t.Helper()
-	d, err := f.opts.Store.ConsoleDetail(t.Context(), f.task.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, raw := range d.Pieces {
+	pieces := f.pieces()
+	for _, raw := range pieces {
 		var p struct {
 			Description string
 			Report      struct {

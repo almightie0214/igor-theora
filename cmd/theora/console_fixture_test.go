@@ -11,7 +11,67 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/almightie0214/igor-theora/internal/testdir"
 )
+
+// RoundTrip monitors each exchange, including redirects and error bodies.
+// Event streams and upgraded sockets have their own waits after the handshake.
+func (c *testConsole) RoundTrip(req *http.Request) (*http.Response, error) {
+	ctx, cancel := context.WithCancelCause(req.Context())
+	progress := make(testdir.OutputActivity, 1)
+	what := req.Method + " " + req.URL.Path + " "
+	watch := func(phase string) func() {
+		return testdir.WatchIdle(ctx, progress, 30*time.Second, c.activity, func(err error) {
+			cancel(c.failure(what+phase, err))
+		})
+	}
+	stop := watch("response headers")
+	req = req.WithContext(ctx)
+	if req.Body != nil && req.Body != http.NoBody {
+		req.Body = struct {
+			io.Reader
+			io.Closer
+		}{io.TeeReader(req.Body, progress), req.Body}
+	}
+	resp, err := http.DefaultTransport.RoundTrip(req)
+	if err != nil {
+		stop()
+		cancel(err)
+		return nil, context.Cause(ctx)
+	}
+	stop()
+	if resp.StatusCode == http.StatusSwitchingProtocols || (resp.StatusCode == http.StatusOK && (req.URL.Path == "/api/events" || req.URL.Path == "/api/desktop/events")) {
+		return resp, nil
+	}
+	stop = watch("response body")
+	resp.Body = &consoleBody{ReadCloser: resp.Body, ctx: ctx, progress: progress, stop: func() { stop(); cancel(nil) }}
+	return resp, nil
+}
+
+type consoleBody struct {
+	io.ReadCloser
+	ctx      context.Context
+	progress testdir.OutputActivity
+	stop     func()
+}
+
+func (b *consoleBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	b.progress.Write(p[:n])
+	if err != nil {
+		if cause := context.Cause(b.ctx); cause != nil && err != io.EOF {
+			err = cause
+		}
+		b.stop()
+	}
+	return n, err
+}
+
+func (b *consoleBody) Close() error {
+	b.stop()
+	return b.ReadCloser.Close()
+}
 
 // responseDetail reads a bounded diagnostic before the caller closes the body.
 func responseDetail(resp *http.Response) string {
@@ -28,31 +88,35 @@ func responseDetail(resp *http.Response) string {
 // call sends an authenticated console request and returns its response body.
 func (c *testConsole) call(method, path string, body any, want int) []byte {
 	c.t.Helper()
+	data, err := c.request(method, path, body, want)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	return data
+}
+
+func (c *testConsole) request(method, path string, body any, want int) ([]byte, error) {
 	var buf bytes.Buffer
 	if body != nil {
 		if err := json.NewEncoder(&buf).Encode(body); err != nil {
-			c.t.Fatal(err)
+			return nil, err
 		}
 	}
 	req, err := http.NewRequestWithContext(c.t.Context(), method, c.base+path, &buf)
 	if err != nil {
-		c.t.Fatal(err)
+		return nil, err
 	}
 	req.Header.Set("Origin", c.base)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.client.Do(req)
 	if err != nil {
-		c.t.Fatal(err)
+		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != want {
-		c.t.Fatalf("%s %s: %s", method, path, responseDetail(resp))
+		return nil, fmt.Errorf("%s %s: %s", method, path, responseDetail(resp))
 	}
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		c.t.Fatal(err)
-	}
-	return data
+	return io.ReadAll(resp.Body)
 }
 
 // get decodes the JSON served by a console read endpoint.

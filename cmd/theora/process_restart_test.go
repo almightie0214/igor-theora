@@ -218,9 +218,7 @@ func processCleanupOverlap(t *testing.T) {
 	next.sendMessage(path, "Just reply.")
 	receive(t, provider, events, "reply during previous cleanup").reply <- testdir.Text("OK.")
 	waitConsole(t, events, "model-only turn", func() bool { return next.view(path).Status == "idle" })
-	next.client.Timeout = 10 * time.Second
 	data := next.call("POST", path+"/archive", nil, 409)
-	next.client.Timeout = 0
 	if !strings.Contains(string(data), "샌드박스 정리 중입니다. 잠시 뒤에 다시 시도하세요.") {
 		t.Fatalf("archive during cleanup: %s", data)
 	}

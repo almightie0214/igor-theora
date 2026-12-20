@@ -185,20 +185,26 @@ func (tree processTree) consoleActivity(t *testing.T, console, _ *os.Process) pr
 
 func jobActivity(job windows.Handle) processIO {
 	return func() (uint64, error) {
-		var accounting struct {
-			user, kernel, periodUser, periodKernel int64
-			faults, processes, active, terminated  uint32
-			io                                     windows.IO_COUNTERS
-		}
-		err := windows.QueryInformationJobObject(job, windows.JobObjectBasicAndIoAccountingInformation,
-			uintptr(unsafe.Pointer(&accounting)), uint32(unsafe.Sizeof(accounting)), nil)
-		return transfers(accounting.io), err
+		n, _, err := testdir.JobIO(job)
+		return n, err
 	}
 }
 
-func waitHandle(handle uintptr) error {
-	_, err := windows.WaitForSingleObject(windows.Handle(handle), windows.INFINITE)
-	return err
+func waitPID(ctx context.Context, pid int) (err error) {
+	p, err := os.FindProcess(pid)
+	if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, p.Release()) }()
+	return waitExit(ctx, p)
+}
+
+func pollHandle(handle uintptr, ms int) (bool, error) {
+	state, err := windows.WaitForSingleObject(windows.Handle(handle), uint32(ms))
+	return state == windows.WAIT_OBJECT_0, err
 }
 
 func processForgetLockedGrants(home, repo string) error {
@@ -256,6 +262,9 @@ func trackProcessTree(t *testing.T, console *os.Process) (processTree, func()) {
 		})
 		if err != nil {
 			t.Errorf("waiting for console %d and its children to exit: %v", console.Pid, err)
+			if err := windows.TerminateJobObject(job, 1); err != nil {
+				t.Errorf("terminate remaining children of PID %d: %v", console.Pid, err)
+			}
 		}
 	}
 }
@@ -268,6 +277,7 @@ func waitWindowsEvent(activity processIO, wait func(uint32) (bool, error)) error
 		return err
 	}
 	for {
+		last := time.Now()
 		done, err := wait(uint32((30 * time.Second).Milliseconds()))
 		if errors.Is(err, windows.WAIT_TIMEOUT) {
 			now, sampleErr := activity()
@@ -278,25 +288,10 @@ func waitWindowsEvent(activity processIO, wait func(uint32) (bool, error)) error
 				previous = now
 				continue
 			}
+			return fmt.Errorf("no progress since %s: %w", last.Format(time.RFC3339Nano), err)
 		}
 		if err != nil || done {
 			return err
 		}
-	}
-}
-
-// waitProcessEnd fails the test if process pid has not ended within 30 seconds.
-func waitProcessEnd(t *testing.T, pid int) {
-	t.Helper()
-	h, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid))
-	if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
-		return // it has ended and its handles are closed
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer windows.CloseHandle(h)
-	if event, err := windows.WaitForSingleObject(h, 30000); err != nil || event != windows.WAIT_OBJECT_0 {
-		t.Fatalf("process %d still runs: %d %v", pid, event, err)
 	}
 }

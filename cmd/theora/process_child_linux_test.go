@@ -1,6 +1,7 @@
 package main_test
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -8,6 +9,7 @@ import (
 	"strconv"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/internal/testdir"
 	"golang.org/x/sys/unix"
@@ -60,13 +62,34 @@ func processActivity(proc *os.Process) processIO {
 // A detached run is reparented when the console dies.
 func runActivity(_ *testConsole, child *os.Process) processIO { return processActivity(child) }
 
-func waitHandle(handle uintptr) error {
-	for {
-		_, err := unix.Poll([]unix.PollFd{{Fd: int32(handle), Events: unix.POLLIN}}, -1)
-		if !errors.Is(err, unix.EINTR) {
-			return err
-		}
+// FindProcess can return a handle-less Process both for ESRCH and for
+// unavailable pidfds. Only ESRCH proves that this PID is already gone.
+func waitPID(parent context.Context, pid int) (err error) {
+	fd, err := unix.PidfdOpen(pid, 0)
+	if errors.Is(err, unix.ESRCH) {
+		return nil
 	}
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, unix.Close(fd)) }()
+	ctx, cancel := testdir.IdleContext[struct{}](parent, nil, 30*time.Second, func() (uint64, error) {
+		return testdir.ProcessTreeIO(strconv.Itoa(pid))
+	})
+	defer cancel()
+	return waitHandle(ctx, uintptr(fd))
+}
+
+func pollHandle(handle uintptr, ms int) (bool, error) {
+	fds := []unix.PollFd{{Fd: int32(handle), Events: unix.POLLIN}}
+	n, err := unix.Poll(fds, ms)
+	if errors.Is(err, unix.EINTR) {
+		return false, nil
+	}
+	if n > 0 && fds[0].Revents&unix.POLLIN == 0 {
+		return false, unix.EBADF
+	}
+	return n > 0, err
 }
 
 // Linux can unlink an open file and has no persistent grants.
@@ -92,28 +115,5 @@ func (processTree) consoleActivity(_ *testing.T, console, guard *os.Process) pro
 			children = slices.DeleteFunc(children, func(pid string) bool { return pid == strconv.Itoa(guard.Pid) })
 		}
 		return testdir.ProcessTreeIO(children...)
-	}
-}
-
-// waitProcessEnd fails the test if process pid has not ended within 30 seconds.
-func waitProcessEnd(t *testing.T, pid int) {
-	t.Helper()
-	fd, err := unix.PidfdOpen(pid, 0)
-	if errors.Is(err, unix.ESRCH) {
-		return
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer unix.Close(fd)
-	for {
-		n, err := unix.Poll([]unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}, 30000)
-		if errors.Is(err, unix.EINTR) {
-			continue
-		}
-		if err != nil || n == 0 {
-			t.Fatalf("process %d still runs: %v", pid, err)
-		}
-		return
 	}
 }

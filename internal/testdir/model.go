@@ -27,17 +27,13 @@ func (e *HTTPError) Error() string { return fmt.Sprintf("HTTP %d %s", e.Status, 
 
 type Answer func(*http.Request, codex.Request) (codex.Response, error)
 
-// Model returns a client connected to a local streaming Responses provider for this test.
-func Model(t *testing.T, answer Answer) *http.Client {
+// TaskModel serves a local streaming provider without a model catalog.
+func TaskModel(t *testing.T, answer Answer) string {
 	t.Helper()
 	// Task fixtures use configured windows and exercise an unavailable catalog.
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /", ModelHandler(t, answer))
-	client, err := ModelClient(Server(t, mux.ServeHTTP))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return client
+	return Server(t, mux.ServeHTTP)
 }
 
 // ModelServer exposes a catalog and streaming responses to a child CLI process.

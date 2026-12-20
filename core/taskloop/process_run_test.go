@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/taskloop"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -40,7 +39,7 @@ func TestProcessDuplicateRun(t *testing.T) {
 	ctx, cancel := testdir.IdleContext(t.Context(), activity, 20*time.Second, nil)
 	finished := make(chan struct{})
 	var firstErr error
-	go func() { defer close(finished); firstErr = taskloop.Run(ctx, f.task.ID, f.opts) }()
+	go func() { defer close(finished); firstErr = testdir.RunTask(ctx, f.task.ID, f.server, f.opts) }()
 	defer func() { cancel(); <-finished }()
 	select {
 	case <-active:
@@ -50,7 +49,7 @@ func TestProcessDuplicateRun(t *testing.T) {
 		t.Fatalf("first run did not reach the provider: %v", context.Cause(ctx))
 	}
 	// The original is parked at the provider while the second run checks the lock.
-	err := taskloop.Run(ctx, f.task.ID, f.opts)
+	err := testdir.RunTask(ctx, f.task.ID, f.server, f.opts)
 	close(release)
 	if err == nil || !strings.Contains(err.Error(), "이미") || !strings.Contains(err.Error(), f.task.ID) {
 		t.Errorf("second run: %v", err)
@@ -101,7 +100,7 @@ console.log('planted');
 			return codex.Response{}, r.Context().Err()
 		},
 	)
-	if err := taskloop.Run(ctx, f.task.ID, f.opts); ctx.Err() == nil {
+	if err := testdir.RunTask(ctx, f.task.ID, f.server, f.opts); ctx.Err() == nil {
 		t.Fatalf("run ended before interruption: %v", err)
 	}
 	output, stop := call("shell_output", "id", 1), call("shell_stop", "id", 1)

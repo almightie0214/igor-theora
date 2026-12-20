@@ -28,6 +28,7 @@ var fixtureDir string
 
 // TestMain runs the copied binary as the model-injected CLI and owns the shared test installation.
 func TestMain(m *testing.M) {
+	testdir.TaskMain()
 	switch strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") {
 	case "explorer", "xdg-open":
 		runFileManager()
@@ -144,17 +145,7 @@ func addTaskCLI(t *testing.T, home, profile, path string, env ...string) string 
 	t.Helper()
 	cmd := childCLI(t, home, profile, "", "task", "add", path)
 	cmd.Env = append(cmd.Env, env...)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("task add: %s: %v", out, err)
-	}
-	for word := range strings.FieldsSeq(string(out)) {
-		if strings.HasPrefix(word, "T-") {
-			return word
-		}
-	}
-	t.Fatalf("no task number in %q", out)
-	return ""
+	return testdir.AddTask(t, cmd)
 }
 
 type processIO func() (uint64, error)
@@ -168,7 +159,9 @@ func trackRun(t *testing.T, run *os.Process) (processIO, func()) {
 
 type testConsole struct {
 	activity          processIO
-	recentLines       []string // Read only after stderr is drained.
+	outputMu          sync.Mutex
+	recentLines       []string
+	outputBytes       uint64
 	t                 *testing.T
 	base, login, home string
 	client            *http.Client
@@ -220,28 +213,35 @@ func runConsole(t *testing.T, home, model string, cmd *exec.Cmd, diagnostics cha
 	stopping := make(chan struct{})
 	drained := make(chan struct{})
 	c := &testConsole{t: t, process: cmd.Process, terminate: cmd.Process.Kill}
-	go scanConsole(pipe, first, diagnostics, stopping, drained, &c.recentLines)
+	go c.scanConsole(pipe, first, diagnostics, stopping, drained)
 	requireSuccess := false
 	kill := sync.OnceFunc(func() {
 		close(stopping)
+		stage := "graceful shutdown"
 		if c.terminate != nil {
-			if err := c.terminate(); err != nil && !errors.Is(err, os.ErrProcessDone) {
-				t.Error(err)
-			}
+			stage = "forced shutdown"
+			c.endProcess(c.terminate)
 		}
-		<-drained
-		if err := cmd.Wait(); err != nil {
-			if _, ok := errors.AsType[*exec.ExitError](err); !ok || requireSuccess {
-				t.Errorf("console: %v · %s", err, strings.Join(c.recentLines, "\n"))
-			}
-		}
+		c.reap(cmd, pipe, drained, stage, requireSuccess)
 	})
-	t.Cleanup(kill)
+	// Keep a fallback for failures while attaching the process tree.
+	defer func() {
+		if c.stop == nil {
+			kill()
+		}
+	}()
 	tree, waitChildren := trackProcessTree(t, cmd.Process)
-	base, login := consoleAddress(t, receive(t, first, consoleEvents{activity: tree.activity}, "console startup"))
+	c.activity = tree.activity
+	base, login := testdir.ConsoleAddress(t, receive(t, first, consoleEvents{activity: c.activity}, "console startup"))
 	// No conversation or Task can start before the fixture sends its first request.
 	guard := pinChild(t, cmd.Process.Pid, cmd.Path, 0)
-	c.activity = tree.consoleActivity(t, cmd.Process, guard)
+	children := tree.consoleActivity(t, cmd.Process, guard)
+	c.activity = func() (uint64, error) {
+		n, err := children()
+		c.outputMu.Lock()
+		defer c.outputMu.Unlock()
+		return n + c.outputBytes, err
+	}
 	stop := sync.OnceFunc(func() {
 		kill()
 		waitChildren()
@@ -249,23 +249,24 @@ func runConsole(t *testing.T, home, model string, cmd *exec.Cmd, diagnostics cha
 			waitWatcher(t, guard)
 		}
 	})
-	quit := sync.OnceFunc(func() {
+	c.stop, c.kill, c.guard = stop, kill, guard
+	c.quit = sync.OnceFunc(func() {
+		defer stop()
+		select {
+		case <-stopping:
+			return
+		default:
+		}
 		if shutdown != nil {
-			if _, err := shutdown.Write([]byte{1}); err == nil {
-				<-drained
+			if _, err := shutdown.Write([]byte{1}); err != nil {
+				t.Error(c.failure("request shutdown", err))
+			} else {
 				c.terminate, requireSuccess = nil, true
 			}
 			shutdown.Close()
 		}
-		stop()
 	})
-	t.Cleanup(quit)
-	jar, err := cookiejar.New(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.base, c.login, c.home, c.client = base, login, home, &http.Client{Jar: jar}
-	c.stop, c.kill, c.quit, c.guard = stop, kill, quit, guard
+	t.Cleanup(c.quit)
 	c.closeSignal = func(term bool) {
 		t.Helper()
 		var err error
@@ -277,21 +278,28 @@ func runConsole(t *testing.T, home, model string, cmd *exec.Cmd, diagnostics cha
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := waitProcessEvent(c.activity, drained, 30*time.Second); err != nil {
-			t.Fatalf("console close: %v", err)
-		}
 		// Windows can end the console before its window-close handler returns.
 		c.terminate, requireSuccess = nil, term || runtime.GOOS != "windows"
 		stop()
 	}
-	resp, err := c.client.Get(login)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
+	c.signIn(base, login, home)
 	// Registered last, so it runs while the console and the fixture provider still answer.
 	t.Cleanup(func() { c.stopTasks(stopping) })
 	return c
+}
+
+func (c *testConsole) signIn(base, login, home string) {
+	c.t.Helper()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	c.base, c.login, c.home, c.client = base, login, home, &http.Client{Jar: jar, Transport: c}
+	resp, err := c.client.Get(login)
+	if err != nil {
+		c.t.Fatal(errors.Unwrap(err))
+	}
+	resp.Body.Close()
 }
 
 // stopTasks stops the Tasks still running when the test ends. Their runs are detached, so
@@ -321,14 +329,11 @@ func (c *testConsole) stopTasks(stopping <-chan struct{}) {
 // Cleanup runs after t.Context is canceled. Each request has its own idle
 // budget, including while the console streams a large task list.
 func (c *testConsole) stopRequest(parent context.Context, id string) ([]store.TaskSummary, error) {
-	activity := make(testdir.OutputActivity, 1)
-	ctx, cancel := testdir.IdleContext(parent, activity, 30*time.Second, c.activity)
-	defer cancel()
 	method, path := "GET", "/api/tasks"
 	if id != "" {
 		method, path = "POST", path+"/"+id+"/stop"
 	}
-	req, err := http.NewRequestWithContext(ctx, method, c.base+path, nil)
+	req, err := http.NewRequestWithContext(parent, method, c.base+path, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -348,7 +353,7 @@ func (c *testConsole) stopRequest(parent context.Context, id string) ([]store.Ta
 		return nil, nil
 	}
 	var tasks []store.TaskSummary
-	err = json.NewDecoder(io.TeeReader(resp.Body, activity)).Decode(&tasks)
+	err = json.NewDecoder(resp.Body).Decode(&tasks)
 	return tasks, err
 }
 
@@ -419,22 +424,42 @@ func pinChild(t *testing.T, parent int, exe string, skip int) *os.Process {
 	return proc
 }
 
+func waitProcessEnd(t *testing.T, pid int) {
+	t.Helper()
+	if err := waitPID(t.Context(), pid); err != nil {
+		t.Fatalf("process %d: %v", pid, err)
+	}
+}
+
 func waitWatcher(t *testing.T, p *os.Process) {
 	t.Helper()
 	defer p.Release()
-	done := make(chan error, 1)
-	go func() {
-		var waitErr error
-		err := p.WithHandle(func(h uintptr) { waitErr = waitHandle(h) })
-		done <- errors.Join(err, waitErr)
-	}()
-	err, _, idle := waitProcessEvent(processActivity(p), done, 30*time.Second)
-	if idle != nil {
-		err = errors.Join(idle, p.Kill())
+	if err := waitExit(context.Background(), p); err != nil {
+		t.Errorf("cleanup process %d: %v", p.Pid, errors.Join(err, p.Kill()))
 	}
-	if err != nil {
-		t.Errorf("cleanup process %d: %v", p.Pid, err)
+}
+
+func waitExit(parent context.Context, p *os.Process) error {
+	ctx, cancel := testdir.IdleContext[struct{}](parent, nil, 30*time.Second, processActivity(p))
+	defer cancel()
+	return waitPinned(ctx, p)
+}
+
+func waitPinned(ctx context.Context, p *os.Process) error {
+	var waitErr error
+	err := p.WithHandle(func(h uintptr) { waitErr = waitHandle(ctx, h) })
+	return errors.Join(err, waitErr)
+}
+
+// A short native wait bounds cancellation latency, not process lifetime.
+func waitHandle(ctx context.Context, handle uintptr) error {
+	for ctx.Err() == nil {
+		done, err := pollHandle(handle, 150)
+		if done || err != nil {
+			return err
+		}
 	}
+	return context.Cause(ctx)
 }
 
 func waitProcessEvent[T any](activity processIO, events <-chan T, idle time.Duration) (T, bool, error) {
@@ -459,6 +484,7 @@ func watchRun(t *testing.T, c *testConsole) func() (<-chan struct{}, processIO) 
 	t.Helper()
 	var child *os.Process
 	var waitErr error
+	ctx, cancel := context.WithCancel(context.Background())
 	exited := make(chan struct{})
 	attach := func() (<-chan struct{}, processIO) {
 		t.Helper()
@@ -475,49 +501,88 @@ func watchRun(t *testing.T, c *testConsole) func() (<-chan struct{}, processIO) 
 		}
 		child = proc
 		go func() {
-			var pollErr error
-			err := proc.WithHandle(func(h uintptr) { pollErr = waitHandle(h) })
-			waitErr = errors.Join(err, pollErr)
+			waitErr = waitPinned(ctx, proc)
 			close(exited)
 		}()
 		return exited, runActivity(c, child)
 	}
 	t.Cleanup(func() {
+		defer cancel()
 		if ch, _ := attach(); ch == nil {
 			return
 		}
+		defer func() {
+			if err := child.Release(); err != nil {
+				t.Error(err)
+			}
+		}()
 		select {
 		case <-exited:
 		default:
 			if err := child.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
 				t.Error(err)
 			}
-			<-exited
+			if _, _, err := waitProcessEvent(processActivity(child), exited, 30*time.Second); err != nil {
+				cancel()
+				<-exited
+				t.Errorf("reaping detached Task PID %d: %v", child.Pid, err)
+				return
+			}
 		}
 		if waitErr != nil {
 			t.Error(waitErr)
-		}
-		if err := child.Release(); err != nil {
-			t.Error(err)
 		}
 	})
 	return attach
 }
 
-func consoleAddress(t *testing.T, line string) (string, string) {
-	t.Helper()
-	login, ok := strings.CutPrefix(line, "console: ")
-	base, _, valid := strings.Cut(login, "/login?code=")
-	if !ok || !valid || !strings.HasPrefix(base, "http://127.0.0.1:") {
-		if strings.Contains(line, "/login?") {
-			t.Fatal("unexpected console login address")
-		}
-		t.Fatalf("console startup: %s", line)
+func (c *testConsole) endProcess(terminate func() error) {
+	if err := terminate(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		c.t.Error(c.failure("terminate", err))
 	}
-	return base, login
 }
 
-func scanConsole(pipe io.Reader, first chan<- string, diagnostics chan<- string, stopping <-chan struct{}, drained chan<- struct{}, recent *[]string) {
+// StderrPipe must finish reading before Wait. A child may inherit the writer,
+// and closing stderr alone does not guarantee that the console has exited.
+func (c *testConsole) reap(cmd *exec.Cmd, pipe io.Closer, drained <-chan struct{}, stage string, requireSuccess bool) {
+	_, _, drainErr := waitProcessEvent(c.activity, drained, 30*time.Second)
+	if drainErr != nil {
+		c.t.Error(c.failure(stage+" draining stderr", drainErr))
+		c.endProcess(c.process.Kill)
+	}
+	done := make(chan error, 1)
+	go func() {
+		var closeErr error
+		if drainErr != nil {
+			closeErr = pipe.Close()
+		}
+		done <- errors.Join(closeErr, cmd.Wait())
+	}()
+	err, _, idle := waitProcessEvent(c.activity, done, 30*time.Second)
+	if idle != nil {
+		c.t.Error(c.failure(stage+" waiting for exit", idle))
+		c.endProcess(c.process.Kill)
+		if _, _, err := waitProcessEvent(c.activity, done, 30*time.Second); err != nil {
+			c.t.Error(c.failure("reap after kill", err))
+		}
+		return
+	}
+	if _, killed := errors.AsType[*exec.ExitError](err); err != nil && (!killed || requireSuccess || drainErr != nil) {
+		c.t.Error(c.failure(stage, err))
+	}
+}
+
+func (c *testConsole) failure(stage string, err error) error {
+	return fmt.Errorf("console PID %d %s: %w\nstderr tail: %s", c.process.Pid, stage, err, c.tail())
+}
+
+func (c *testConsole) tail() string {
+	c.outputMu.Lock()
+	defer c.outputMu.Unlock()
+	return strings.Join(c.recentLines, "\n")
+}
+
+func (c *testConsole) scanConsole(pipe io.Reader, first chan<- string, diagnostics chan<- string, stopping <-chan struct{}, drained chan<- struct{}) {
 	defer close(drained)
 	if diagnostics != nil {
 		defer close(diagnostics)
@@ -532,16 +597,24 @@ func scanConsole(pipe io.Reader, first chan<- string, diagnostics chan<- string,
 			continue
 		}
 		const keep = 8
-		if len(*recent) == keep {
-			*recent = (*recent)[1:]
+		c.outputMu.Lock()
+		c.outputBytes += uint64(len(s.Bytes()) + 1)
+		if len(c.recentLines) == keep {
+			c.recentLines = c.recentLines[1:]
 		}
-		*recent = append(*recent, s.Text())
+		c.recentLines = append(c.recentLines, s.Text())
+		c.outputMu.Unlock()
 		if diagnostics == nil {
 			continue
 		}
+		// Preserve buffered shutdown diagnostics without blocking cleanup.
 		select {
 		case diagnostics <- s.Text():
-		case <-stopping:
+		default:
+			select {
+			case diagnostics <- s.Text():
+			case <-stopping:
+			}
 		}
 	}
 }
