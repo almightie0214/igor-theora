@@ -95,8 +95,22 @@ func commitTree(local func(...string) (string, error), base, message string, par
 	if _, err := local("read-tree", base); err != nil {
 		return "", err
 	}
+	links, err := local("ls-files", "--stage", "-z")
+	if err != nil {
+		return "", err
+	}
 	if _, err := local("add", "-f", "-A", "--", "."); err != nil {
 		return "", err
+	}
+	// A gitlink has no snapshot files. Keep its exact index entry even
+	// when the exported directory contains no submodule checkout.
+	for record := range strings.SplitSeq(links, "\x00") {
+		if strings.HasPrefix(record, "160000 ") {
+			head, name, _ := strings.Cut(record, "\t")
+			if _, err = local("update-index", "--add", "--cacheinfo", "160000", strings.Fields(head)[1], name); err != nil {
+				return "", err
+			}
+		}
 	}
 	tree, err := local("write-tree")
 	if err != nil {

@@ -112,3 +112,9 @@ FROM grouped GROUP BY key,provider,kind ORDER BY ` + order + ` LIMIT 500`
 	}, project, start)
 	return report, err
 }
+
+func (s *Store) TaskUsage(id string) ([]UsageRow, error) {
+	return readRows(s.db, "SELECT provider,model,"+usageTotals+" FROM usage WHERE task_id=? GROUP BY provider,model", func(row *sql.Rows, u *UsageRow) error {
+		return row.Scan(&u.Provider, &u.Key, &u.Usage)
+	}, id)
+}

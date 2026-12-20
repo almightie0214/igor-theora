@@ -3,6 +3,8 @@ package taskloop
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
@@ -29,12 +31,15 @@ func (r *run) drive() (string, error) {
 			return "", res.err
 		}
 		switch res.end {
-		case "passed", "landing_failed":
+		case "passed", "review_ready", "review_stale", "landing_failed":
 			return string(res.end), nil
 		case "round_no_progress":
 			return "no_progress", nil
 		}
 		r.notice += "\n" + res.text
+	}
+	if r.opts.Approval != "" || r.recovering() {
+		return "", errors.New("복구할 통과 판정이 없습니다")
 	}
 	return r.coordinate()
 }
@@ -46,19 +51,23 @@ func (r *run) proposalLoop(ctx context.Context, p proposal, passed bool) toolRes
 				return res
 			}
 		}
-		if err := r.opts.Store.TaskStatus(r.task.ID, "landing"); err != nil {
-			return output("", err)
-		}
+
 		again, err := r.landLocked(ctx)
 		if err != nil {
 			if ctx.Err() != nil {
 				return output("", ctx.Err())
 			}
 			r.landingErr = err
+			if errors.Is(err, errStale) {
+				return toolResult{text: err.Error(), end: "review_stale"}
+			}
 			if logErr := r.decide("landing", "harness", "착륙 실패", "landing_failed "+jsonText(r.landing), err.Error()); logErr != nil {
 				return output("", logErr)
 			}
 			return toolResult{text: err.Error(), end: "landing_failed"}
+		}
+		if r.ready {
+			return toolResult{text: "검토 후 반영 또는 폐기", end: "review_ready"}
 		}
 		if !again {
 			return toolResult{text: jsonText(r.landing), end: "passed"}
@@ -123,106 +132,171 @@ func (r *run) saveLanding() error {
 	return r.opts.Store.SaveLanding(r.task.ID, fileio.NormalizedPath(r.task.Repo), r.task.Base, r.round, r.landing, nil)
 }
 func (r *run) land(ctx context.Context) (bool, error) {
+	if r.landing.Complete {
+		return false, nil
+	}
+	if r.recovering() {
+		if r.landing.Push == "prepared" {
+			return false, r.rejectLanding(errors.New("전송 시작 전 중단됨. 다시 시도하세요"))
+		}
+		t, err := r.recoveryTarget(ctx)
+		if err != nil {
+			return false, err
+		}
+		return false, r.recoverLanding(ctx, t)
+	}
+	if err := r.opts.budget.allowed(); err != nil {
+		return false, err
+	}
 	t, err := r.target(ctx)
 	if err != nil {
 		return false, err
 	}
-	if err = r.recoverLocal(ctx); err != nil {
-		return false, err
+	return r.landAt(ctx, t)
+}
+func (r *run) landAt(ctx context.Context, t targetBase) (bool, error) {
+	binding := t.binding(r.task.Base)
+	if r.landing.Commit != "" && binding.AddressHash != r.landing.Target.AddressHash {
+		return false, errDestination
 	}
-	if r.landing.Complete {
-		return false, nil
+	if r.candidateReview.ID != "" && binding.AddressHash != r.candidateReview.Target.AddressHash {
+		return false, errDestination
 	}
-	pushed, localDone, err := r.landedAt(ctx, t)
-	if err != nil {
-		return false, err
+	if r.opts.Approval != "" && binding != r.candidateReview.Target {
+		return false, r.invalidate()
 	}
-	if !pushed && !localDone && t.heads != r.heads {
+	if r.heads != t.heads || r.candidateReview.Stale && r.candidateReview.Verdict.Round == r.round {
 		return true, nil
 	}
-	if r.landing.Commit == "" {
-		if err = r.makeLanding(ctx); err != nil {
-			return false, err
-		}
+	var err error
+	r.ready, err = r.preflight(ctx, t)
+	if err != nil || r.ready {
+		return false, err
 	}
-	retry, err := r.pushLanding(ctx, t, pushed)
-	if retry || err != nil {
-		return retry, err
-	}
-	return r.finishAtBase(ctx, t, localDone)
+	return r.publish(ctx, t)
 }
 
-func (r *run) finishAtBase(ctx context.Context, t targetBase, localDone bool) (bool, error) {
-	err := r.finishLanding(ctx, t, localDone)
-	if err != nil && !t.origin && ctx.Err() == nil {
-		latest, readErr := userValue(ctx, r.task.Repo, "rev-parse", "--verify", "refs/heads/"+r.task.Base)
-		if readErr == nil && latest != t.local {
-			return true, nil
+func (r *run) recoverLanding(ctx context.Context, t targetBase) error {
+	l := r.landing
+
+	if t.origin {
+		pushed, err := userAncestor(ctx, r.task.Repo, l.Commit, t.remote)
+		if err != nil {
+			return err
+		}
+		if !pushed {
+			return fmt.Errorf("원격 반영 결과 미확정. 원격 전송 기록에서 미반영을 확인한 경우에만 theora task confirm-unpushed %s %s %s 를 사용하세요", r.task.ID, l.Commit, t.remote)
+		}
+		r.landing.Push = "pushed"
+	}
+	if err := r.recoverLocal(ctx); err != nil {
+		return err
+	}
+	done, err := userAncestor(ctx, r.task.Repo, l.Commit, t.local)
+	if err != nil {
+		return err
+	}
+	if !done && t.local != l.Target.Local {
+		return errors.New("로컬 기준이 바뀌어 갱신을 보류합니다")
+	}
+	return r.finishLanding(ctx, t, done)
+}
+
+func (r *run) rejectLanding(cause error) error {
+	r.landing.Push = "rejected"
+	r.landing.Worktree = "미갱신"
+	return errors.Join(cause, r.saveLanding())
+}
+
+func (r *run) publish(ctx context.Context, t targetBase) (bool, error) {
+	latest, err := r.target(ctx)
+	if err != nil {
+		return false, r.rejectLanding(err)
+	}
+	if latest.binding(r.task.Base) != r.landing.Target {
+		if err = r.rejectLanding(nil); err != nil {
+			return false, err
+		}
+		if latest.address != t.address {
+			return false, errDestination
+		}
+		return r.moved()
+	}
+	if err = r.opts.budget.allowed(); err != nil {
+		return false, r.rejectLanding(err)
+	}
+	if t.origin {
+		if err = r.sendCommit(ctx, t); err != nil {
+			if r.landing.Push == "rejected" && errors.Is(err, errStale) {
+				return r.moved()
+			}
+			return false, err
+		}
+	} else {
+		r.landing.Push = "no_origin"
+	}
+	if err = r.saveLanding(); err != nil {
+		return false, err
+	}
+	return r.finishPublished(ctx, t)
+}
+func (r *run) finishPublished(ctx context.Context, t targetBase) (bool, error) {
+	err := r.finishLanding(context.WithoutCancel(ctx), t, false)
+	if !t.origin && err != nil && r.landing.Push == "rejected" {
+		head, e := userValue(ctx, r.task.Repo, "rev-parse", r.landing.Target.Ref)
+		if e == nil && head != t.local {
+			return r.moved()
 		}
 	}
 	return false, err
 }
-func (r *run) landedAt(ctx context.Context, t targetBase) (pushed, localDone bool, err error) {
-	pushed = r.landing.Push == "pushed"
 
-	if r.landing.Commit != "" {
-		localDone, err = userAncestor(ctx, r.task.Repo, r.landing.Commit, t.local)
-		if err != nil {
-			return false, false, err
-		}
-		if t.remote != "" && !pushed {
-			pushed, err = userAncestor(ctx, r.task.Repo, r.landing.Commit, t.remote)
-			if err != nil {
-				return false, false, err
-			}
-		}
+func (r *run) moved() (bool, error) {
+	if r.opts.Approval != "" {
+		return false, r.invalidate()
 	}
-	return pushed, localDone, nil
-}
-func (r *run) pushLanding(ctx context.Context, t targetBase, pushed bool) (bool, error) {
-	if t.origin && !pushed {
-		out, err := userGit(ctx, r.task.Repo, nil, nil, "-c", "remote.origin.mirror=false", "push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no", "origin", r.landing.Commit+":refs/heads/"+r.task.Base)
-		if err != nil {
-			if r.pushRace(ctx, t, string(out)) {
-				return true, nil
-			}
-			r.landing.Worktree = "push 실패로 미갱신"
-			r.landing.Push = err.Error()
-			return false, errors.Join(err, r.saveLanding())
-		}
-	}
-	if t.origin {
-		r.landing.Push = "pushed"
-	} else {
-		r.landing.Push = "no_origin"
-	}
-	if err := r.saveLanding(); err != nil {
-		return false, err
-	}
-	return false, nil
+	return true, nil
 }
 
-// A concurrent receive after advertisement is reported as a remote ref
-// transaction failure. Confirm that the remote actually moved before retrying.
-func (r *run) pushRace(ctx context.Context, before targetBase, porcelain string) bool {
-	for line := range strings.SplitSeq(porcelain, "\n") {
-		fields := strings.Split(line, "\t")
-		if len(fields) != 3 || fields[0] != "!" {
-			continue
-		}
-		switch strings.TrimSpace(fields[2]) {
-		case "[rejected] (non-fast-forward)", "[rejected] (fetch first)":
-			return true
-		case "[remote rejected] (failed to update ref)", "[remote rejected] (incorrect old value provided)":
-			after, err := r.target(ctx)
-			return err == nil && after.remote != "" && after.remote != before.remote
-		}
+func (r *run) sendCommit(ctx context.Context, t targetBase) error {
+	l := &r.landing
+	ok, err := userAncestor(ctx, r.task.Repo, t.remote, l.Commit)
+	if err != nil || !ok {
+		return r.rejectLanding(errors.New("원격 이력을 보존할 수 없습니다"))
 	}
-	return false
+	if err = r.opts.budget.allowed(); err != nil {
+		return r.rejectLanding(err)
+	}
+	l.Push = "sending"
+	if err = r.saveLanding(); err != nil {
+		return err
+	}
+	sent, rejected := r.pushOnce(context.WithoutCancel(ctx), t)
+	if sent {
+		l.Push = "pushed"
+		return nil
+	}
+	if rejected {
+		if e := r.rejectLanding(nil); e != nil {
+			return e
+		}
+		after, e := r.target(ctx)
+		if e == nil && after.remote != t.remote {
+			return errStale
+		}
+		return errors.New("원격 전송 전 실패했거나 전송이 거절되었습니다. 원인을 해결한 뒤 다시 시도하세요")
+	}
+	return errors.New("원격 전송 결과 미확정. 다시 실행해 반영 여부를 확인하세요")
 }
+
 func (r *run) finishLanding(ctx context.Context, t targetBase, localDone bool) error {
 	var err error
-	if localDone {
+	if !localDone && !r.recovering() {
+		err = r.opts.budget.allowed()
+	}
+	if err != nil {
+		r.landing.Worktree = "상한 도달로 로컬 갱신 보류"
+	} else if localDone {
 		if r.landing.Worktree == "" {
 			r.landing.Worktree = "이미 갱신됨"
 		}
@@ -232,14 +306,22 @@ func (r *run) finishLanding(ctx context.Context, t targetBase, localDone bool) e
 			r.landing.Worktree = "로컬 갱신 보류: " + err.Error()
 		}
 	}
-	r.landing.Complete = t.origin || err == nil
+	if _, e := os.Stat(r.journal()); !errors.Is(e, os.ErrNotExist) {
+		return errors.Join(err, e, errors.New("로컬 갱신 일지 복구가 필요합니다"))
+	}
+	if !t.origin && err != nil {
+		return r.rejectLanding(err)
+	}
+	complete := r.landing
+	complete.Complete = true
 	note := r.landing.Summary()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	d := r.newDecision("landing", "harness", "착륙", note, "착륙 단계별 처리 결과")
-	if recordErr := r.opts.Store.SaveLanding(r.task.ID, fileio.NormalizedPath(r.task.Repo), r.task.Base, r.round, r.landing, new(store.Decision(d))); recordErr != nil {
+	if recordErr := r.opts.Store.SaveLanding(r.task.ID, fileio.NormalizedPath(r.task.Repo), r.task.Base, r.round, complete, new(store.Decision(d))); recordErr != nil {
 		return errors.Join(err, recordErr)
 	}
+	r.landing = complete
 	r.decisions = append(r.decisions, d)
 	r.notifyDecision(d)
 	if t.origin {
@@ -248,15 +330,29 @@ func (r *run) finishLanding(ctx context.Context, t targetBase, localDone bool) e
 	return err
 }
 
-func (r *run) makeLanding(ctx context.Context) error {
-	oid, err := r.store.Land(ctx, r.current, r.parent, "Theora: "+r.task.ID, r.ident, r.heads.parents()...)
-	if err != nil {
+func (r *run) makeLanding(ctx context.Context, a approval) error {
+	oid := r.landing.Commit
+	if oid == "" || r.landing.Target != a.Target {
+		var err error
+		oid, err = r.store.Land(ctx, r.current, r.parent, "Theora: "+r.task.ID, r.ident, r.heads.parents()...)
+		if err != nil {
+			return err
+		}
+	}
+	if err := r.verifyCommit(ctx, a, oid); err != nil {
 		return err
 	}
-	// The user's Git brings the commit in; its source is Theora's own copy.
-	if _, err = userGit(ctx, r.task.Repo, nil, nil, "fetch", "--quiet", gitops.UploadPack(r.git.exe), "--no-write-fetch-head", "--no-tags", "--no-recurse-submodules", "--", r.exportDir(), oid); err != nil {
+	if err := r.opts.budget.allowed(); err != nil {
 		return err
 	}
-	r.landing.Commit = oid
-	return r.saveLanding()
+	r.landing = store.Landing{Target: a.Target, Commit: oid, Push: "prepared"}
+	if err := r.saveLanding(); err != nil {
+		return err
+	}
+	if _, err := userGit(ctx, r.task.Repo, nil, nil, "fetch", "--quiet", gitops.UploadPack(r.git.exe), "--no-write-fetch-head", "--no-tags", "--no-recurse-submodules", "--", r.exportDir(), oid); err != nil {
+		return r.rejectLanding(err)
+	}
+	return nil
 }
+
+func (r *run) recovering() bool { return r.previous != nil && r.previous.Pending }

@@ -74,8 +74,11 @@ func (s *Store) Event(task string, round int, piece, role, kind, summary, transc
 }
 
 // Usage records a Task session's answer. The session's first answer names its model, so it is also an event.
-func (s *Store) Usage(task string, round int, piece, role string, sessionID int64, provider, model, account string, usage codex.Usage) error {
+func (s *Store) Usage(task string, round int, piece, role string, sessionID int64, provider, model, account string, usage codex.Usage, meter any) error {
 	return s.write(func(tx *sql.Tx) error {
+		if err := changedOne(tx.Exec("UPDATE tasks SET meter=? WHERE id=?", jsonText{meter}, task)); err != nil {
+			return err
+		}
 		if err := changedOne(insertUsage(tx.Exec, task, "", &round, piece, role, sessionID, provider, model, account, usage)); err != nil || sessionID == 0 {
 			return err
 		}
@@ -99,4 +102,24 @@ func insertUsage(exec func(string, ...any) (sql.Result, error), task, conversati
 	return exec(`INSERT INTO usage(task_id,conversation_id,round,piece_id,role,session_id,provider,model,account,input,cached_input,cache_write,output,recorded_at)
 		VALUES(NULLIF(?,''), NULLIF(?,''), ?, NULLIF(?,''), ?, NULLIF(?,0), ?, ?, ?, ?, ?, ?, ?, ?)`,
 		task, conversation, round, piece, role, sessionID, provider, model, account, u.Input, cached, written, u.Output, stamp())
+}
+
+func (s *Store) SaveMeter(id string, meter any) error {
+	return changedOne(s.exec("UPDATE tasks SET meter=? WHERE id=?", jsonText{meter}, id))
+}
+
+func (s *Store) ChangeLimits(id string, spec, meter any, reason string) error {
+	return s.write(func(tx *sql.Tx) error {
+		if err := changedOne(tx.Exec("UPDATE tasks SET spec=?,meter=? WHERE id=?", jsonText{spec}, jsonText{meter}, id)); err != nil {
+			return err
+		}
+		d := Decision{Kind: "decision", Actor: "user", Situation: "Task 상한 변경", Choice: reason, Reason: "누적 사용량 유지", RecordedAt: stamp()}
+		return d.insert(tx, id)
+	})
+}
+
+// Terminal usage loss and removal of the unresolved call must survive together,
+// even if the process dies before the normal stop notification.
+func (s *Store) UnknownUsage(id string, meter any) error {
+	return changedOne(s.exec("UPDATE tasks SET meter=?,end_reason='usage_unknown',status='stopped' WHERE id=?", jsonText{meter}, id))
 }

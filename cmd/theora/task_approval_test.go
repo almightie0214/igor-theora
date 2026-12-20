@@ -2,6 +2,8 @@ package main_test
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -146,7 +148,7 @@ func TestSRTTaskApproveSpec(t *testing.T) {
 	if p := c.view(path).Pending; p == nil || !strings.Contains(p.GateText, "echo revised") {
 		t.Fatalf("registration card did not show the revised definition: %+v", p)
 	}
-	c.call("POST", last, approve, http.StatusOK)
+	approveWhileReading(t, c, path, last)
 	waitConsole(t, events, "the linked Task to execute the approved specification", func() bool {
 		for _, task := range c.view(path).Tasks {
 			runID = task.ID
@@ -154,6 +156,15 @@ func TestSRTTaskApproveSpec(t *testing.T) {
 		}
 		return false
 	})
+	var detail struct {
+		Controls struct {
+			Tokens int `json:"max_tokens"`
+		}
+	}
+	c.get("/api/tasks/"+runID, &detail)
+	if detail.Controls.Tokens != 100000 {
+		t.Fatal(detail)
+	}
 }
 
 func checkTaskGateRegistration(t *testing.T, c *testConsole, events consoleEvents, repo string) (string, func(string)) {
@@ -201,4 +212,38 @@ func checkRejectedTask(t *testing.T, c *testConsole, events consoleEvents, path,
 		}
 		return false
 	})
+}
+
+func approveWhileReading(t *testing.T, c *testConsole, path, last string) {
+	// A response may still be encoding the pending specification when
+	// the person's overrides arrive.
+	reads := make(chan error, 8)
+	for range cap(reads) {
+		go func() {
+			resp, err := c.client.Get(c.base + path)
+			if err == nil {
+				var v struct {
+					Pending *struct {
+						Spec struct {
+							Controls struct {
+								Tokens int `json:"max_tokens"`
+							} `json:"controls"`
+						}
+					}
+				}
+				err = json.NewDecoder(resp.Body).Decode(&v)
+				resp.Body.Close()
+				if v.Pending != nil && v.Pending.Spec.Controls.Tokens != 0 {
+					err = errors.New("공개한 등록 명세가 바뀌었습니다")
+				}
+			}
+			reads <- err
+		}()
+	}
+	c.call("POST", last, map[string]any{"decision": "allow_once", "controls": map[string]int{"max_tokens": 100000}}, http.StatusOK)
+	for range cap(reads) {
+		if err := <-reads; err != nil {
+			t.Error(err)
+		}
+	}
 }

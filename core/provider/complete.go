@@ -298,6 +298,7 @@ func (r *Role) attempt(ctx context.Context, req codex.Request, t config.Target, 
 
 // issuedTo keeps only what the destination itself issued: its encrypted reasoning and its routing token.
 func issuedTo(req codex.Request, to codex.Destination) codex.Request {
+	req.Destination = to
 	req.Items = reasoningFor(req.Items, to.Account)
 	if req.Route.Destination != to {
 		req.Route = codex.Route{}

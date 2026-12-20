@@ -9,27 +9,29 @@ import (
 )
 
 type TaskSummary struct {
-	Archived   bool        `json:"archived,omitzero"`
-	OpenedAt   string      `json:"opened_at"`
-	CreatedAt  string      `json:"created_at"`
-	Origin     string      `json:"origin_conversation,omitempty"`
-	ID         string      `json:"id"`
-	Status     string      `json:"status"`
-	Display    string      `json:"display_status"`
-	Reason     string      `json:"end_reason"`
-	Repo       string      `json:"repo"`
-	Base       string      `json:"base"`
-	Dir        string      `json:"-"`
-	Title      string      `json:"title"`
-	Round      int         `json:"round"`
-	Stage      *string     `json:"intervention_stage"`
-	Usage      UsageTotals `json:"usage"`
-	Unseen     int         `json:"unread"`
-	Registered *string     `json:"registered_at"`
-	Started    *string     `json:"started_at"`
-	Ended      *string     `json:"ended_at"`
-	LastEvent  *string     `json:"last_event_at"`
-	Stop       *string     `json:"stop_reason"`
+	Pending       bool        `json:"landing_pending,omitempty"`
+	NeedsApproval bool        `json:"needs_approval,omitempty"`
+	Archived      bool        `json:"archived,omitzero"`
+	OpenedAt      string      `json:"opened_at"`
+	CreatedAt     string      `json:"created_at"`
+	Origin        string      `json:"origin_conversation,omitempty"`
+	ID            string      `json:"id"`
+	Status        string      `json:"status"`
+	Display       string      `json:"display_status"`
+	Reason        string      `json:"end_reason"`
+	Repo          string      `json:"repo"`
+	Base          string      `json:"base"`
+	Dir           string      `json:"-"`
+	Title         string      `json:"title"`
+	Round         int         `json:"round"`
+	Stage         *string     `json:"intervention_stage"`
+	Usage         UsageTotals `json:"usage"`
+	Unseen        int         `json:"unread"`
+	Registered    *string     `json:"registered_at"`
+	Started       *string     `json:"started_at"`
+	Ended         *string     `json:"ended_at"`
+	LastEvent     *string     `json:"last_event_at"`
+	Stop          *string     `json:"stop_reason"`
 }
 
 func (s *Store) summaries(db queryer, clause string, args ...any) ([]TaskSummary, error) {
@@ -44,8 +46,10 @@ func (s *Store) summaries(db queryer, clause string, args ...any) ([]TaskSummary
  (SELECT recorded_at FROM events WHERE task_id=t.id AND kind='task_status' AND summary=t.end_reason ORDER BY id DESC LIMIT 1),
  (SELECT recorded_at FROM events WHERE task_id=t.id ORDER BY sequence DESC LIMIT 1),
  (SELECT reason FROM decisions WHERE task_id=t.id AND kind='stop' AND t.status='stopped' AND t.end_reason!='canceled' ORDER BY rowid DESC LIMIT 1)
-,t.created_at,t.opened_at,t.archived FROM task_list t `+clause, func(r *sql.Rows, t *TaskSummary) error {
-		return r.Scan(&t.ID, &t.Origin, &t.Status, &t.Reason, &t.Repo, &t.Base, &t.Dir, &t.Round, &t.Usage, &t.Unseen, &t.Title, &t.Stage, &t.Registered, &t.Started, &t.Ended, &t.LastEvent, &t.Stop, &t.CreatedAt, &t.OpenedAt, &t.Archived)
+,t.created_at,t.opened_at,t.archived,(SELECT landing_pending FROM item_lifetimes WHERE id=t.id),
+ EXISTS(SELECT 1 FROM tasks WHERE id=t.id AND review->>'id' IS NOT NULL AND review->>'stale'=0)
+ FROM task_list t `+clause, func(r *sql.Rows, t *TaskSummary) error {
+		return r.Scan(&t.ID, &t.Origin, &t.Status, &t.Reason, &t.Repo, &t.Base, &t.Dir, &t.Round, &t.Usage, &t.Unseen, &t.Title, &t.Stage, &t.Registered, &t.Started, &t.Ended, &t.LastEvent, &t.Stop, &t.CreatedAt, &t.OpenedAt, &t.Archived, &t.Pending, &t.NeedsApproval)
 	}, args...)
 	if err != nil {
 		return nil, err

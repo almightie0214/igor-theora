@@ -30,13 +30,16 @@ func (r *run) comparison(ctx context.Context, h baseHeads) (string, []string, er
 		}
 	}
 	if h.Remote == "" {
-		return h.Local, nil, nil
+		return h.Local, nil, r.checkParents(ctx, h.Local)
 	}
 	tree, paths, err := r.git.mergeTree(ctx, dir, "", h.Local, h.Remote)
 	if err != nil {
 		return "", nil, err
 	}
 	oid, err := r.git.commitTree(ctx, dir, tree, "Theora: base 비교", h.parents()...)
+	if err == nil {
+		err = r.checkParents(ctx, h.Local, h.Remote, oid)
+	}
 	return oid, paths, err
 }
 

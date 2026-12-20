@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/almightie0214/igor-theora/core/snapshot"
 	"os/exec"
 	"slices"
 	"strings"
@@ -35,7 +36,22 @@ func validateBase(ctx context.Context, g Task) (string, error) {
 		return "", fmt.Errorf("로컬 base 브랜치 %q: %w", g.Base, err)
 	}
 	oid, _, _ := strings.Cut(string(out), " ")
+	if err := g.checkExclusions(ctx, oid); err != nil {
+		return "", err
+	}
 	return oid, nil
+}
+func (g Task) checkExclusions(ctx context.Context, oid string) error {
+	if len(g.Exclude) > 0 {
+		paths, err := userGit(ctx, g.Repo, nil, nil, "ls-tree", "-rz", "--name-only", oid)
+		if err != nil {
+			return err
+		}
+		if err = checkTracked(paths, g.Exclude); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // userGit runs Git in the user's repository or worktree as the user's Git
@@ -60,7 +76,7 @@ func userValue(ctx context.Context, dir string, args ...string) (string, error) 
 }
 
 func userAncestor(ctx context.Context, dir, from, to string) (bool, error) {
-	_, err := userGit(ctx, dir, nil, nil, "merge-base", "--is-ancestor", from, to)
+	_, err := userGit(ctx, dir, nil, nil, "--no-replace-objects", "merge-base", "--is-ancestor", from, to)
 	if e, ok := errors.AsType[*exec.ExitError](err); ok && e.ExitCode() == 1 {
 		return false, nil
 	}
@@ -116,6 +132,7 @@ type targetBase struct {
 	heads         baseHeads
 	local, remote string
 	origin        bool
+	address       string
 }
 
 func (r *run) target(ctx context.Context) (targetBase, error) {
@@ -138,9 +155,12 @@ func (r *run) target(ctx context.Context) (targetBase, error) {
 	remoteRef := "refs/remotes/origin/" + r.task.Base
 	_, err = userGit(ctx, repo, nil, nil, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--refmap=", "origin", "+refs/heads/"+r.task.Base+":"+remoteRef)
 	if err != nil {
-		return t, ctx.Err()
+		return t, errors.New("origin의 대상 브랜치를 가져올 수 없습니다")
 	}
 	t.remote, err = userValue(ctx, repo, "rev-parse", "--verify", remoteRef)
+	if err == nil {
+		t.address, err = r.destination(ctx, t.remote)
+	}
 	if err != nil || t.local == t.remote {
 		return t, err
 	}
@@ -185,4 +205,28 @@ func (g localGit) commitTree(ctx context.Context, dir, tree, message string, par
 		args = append(args, "-p", p)
 	}
 	return g.value(ctx, dir, args...)
+}
+
+func checkTracked(paths []byte, excludes []string) error {
+	for path := range strings.SplitSeq(string(paths), "\x00") {
+		if path != "" && !snapshot.Covers(excludes, path) {
+			return fmt.Errorf("Git이 추적하는 %q 파일이나 상위 폴더는 exclude로 제외할 수 없습니다", path)
+		}
+	}
+	return nil
+}
+func (r *run) checkParents(ctx context.Context, commits ...string) error {
+	if len(r.task.Exclude) == 0 {
+		return nil
+	}
+	for _, oid := range commits {
+		paths, err := r.git.run(ctx, r.exportDir(), nil, "ls-tree", "-rz", "--name-only", oid)
+		if err != nil {
+			return err
+		}
+		if err = checkTracked(paths, r.task.Exclude); err != nil {
+			return err
+		}
+	}
+	return nil
 }

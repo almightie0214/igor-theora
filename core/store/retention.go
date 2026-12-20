@@ -6,6 +6,7 @@ import (
 )
 
 type ArchiveItem struct {
+	LandingPending                                           bool
 	ID, Repo, Title, Status, CreatedAt, OpenedAt, ArchivedAt string
 	PackHash, Dir                                            string
 }
@@ -20,13 +21,13 @@ func nextItem(tx *sql.Tx, prefix, at string) (string, error) {
 	return id, err
 }
 
-const retentionSQL = `SELECT i.id,coalesce(i.repo,t.repo,c.repo),coalesce(i.title,t.spec->>'title',c.title,''),
+const retentionSQL = `SELECT i.landing_pending,i.id,coalesce(i.repo,t.repo,c.repo),coalesce(i.title,t.spec->>'title',c.title,''),
  coalesce(i.status,t.status,(SELECT role FROM events WHERE conversation_id=c.id AND kind='status' ORDER BY id DESC LIMIT 1),'idle'),
  i.created_at,i.opened_at,coalesce(i.archived_at,''),coalesce(i.pack_hash,''),coalesce(t.run_dir,c.dir,'')
  FROM item_lifetimes i LEFT JOIN tasks t ON t.id=i.id LEFT JOIN conversations c ON c.id=i.id`
 
 func scanItem(row interface{ Scan(...any) error }, item *ArchiveItem) error {
-	return row.Scan(&item.ID, &item.Repo, &item.Title, &item.Status, &item.CreatedAt, &item.OpenedAt, &item.ArchivedAt, &item.PackHash, &item.Dir)
+	return row.Scan(&item.LandingPending, &item.ID, &item.Repo, &item.Title, &item.Status, &item.CreatedAt, &item.OpenedAt, &item.ArchivedAt, &item.PackHash, &item.Dir)
 }
 
 func (s *Store) RetentionItems() ([]ArchiveItem, error) {
@@ -48,7 +49,7 @@ func (s *Store) DeleteArchived(id string) error {
 		if err := s.removeArchivedTaskLock(tx, id); err != nil {
 			return err
 		}
-		return changedOne(tx.Exec("DELETE FROM item_lifetimes WHERE id=? AND archived_at IS NOT NULL", id))
+		return changedOne(tx.Exec("DELETE FROM item_lifetimes WHERE id=? AND landing_pending=0 AND archived_at IS NOT NULL", id))
 	})
 }
 

@@ -11,6 +11,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 	"github.com/almightie0214/igor-theora/core/store"
+	"github.com/almightie0214/igor-theora/core/taskloop"
 )
 
 func (a *consoleAPI) sessionPath(r *http.Request) (string, bool, error) {
@@ -50,6 +51,9 @@ type datedFile struct {
 func (a *consoleAPI) diff(r *http.Request) (any, error) {
 	query := r.URL.Query()
 	task, piece := r.PathValue("id"), query.Get("piece")
+	if query.Has("review") {
+		return a.look(a.reviewDiff)(r)
+	}
 	if query.Has("piece") && piece == "" {
 		return nil, &apiError{404, "없는 조각"}
 	}
@@ -148,4 +152,12 @@ func piecePaths(ctx context.Context, dir string, overall store.DiffRange, spans 
 		ranges[i] = snapshot.Range{From: p.Base, To: p.End}
 	}
 	return snapshot.ChangedPaths(ctx, dir, ranges)
+}
+
+func (a *consoleAPI) reviewDiff(r *http.Request) (any, error) {
+	view, err := taskloop.ReviewDiff(r.Context(), a.db, r.PathValue("id"))
+	if err != nil {
+		return controlled(err)
+	}
+	return view, nil
 }

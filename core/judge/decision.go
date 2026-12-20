@@ -45,7 +45,7 @@ func (c Checker) decision(ctx context.Context, target config.Target, state any, 
 		if err != nil {
 			return nil, errors.New("판정 입력 오류")
 		}
-		data, account, err := c.Roles.Decision(ctx, target, body)
+		data, account, err := c.Roles.Decision(ctx, target, body, func(data []byte) codex.Usage { _, u, _ := decisionScores(target.Provider, data, q, ids); return u })
 		if err == nil {
 			var values scores
 			var usage codex.Usage

@@ -519,3 +519,143 @@ func checkPieceRoundUsage(t *testing.T, p store.PieceStatus, id, status string, 
 		t.Fatalf("round activity for %s: %+v", id, p)
 	}
 }
+
+func TestConsoleReviewArchive(t *testing.T) {
+	t.Parallel()
+	home, profile := configuredHome(t)
+	testdir.WriteJSON(t, filepath.Join(home, "config", "theora.json"), map[string]any{"roles": allRoles(modelTarget("codex", "chat")), "task_defaults": map[string]string{"landing_mode": "review"}})
+	j := consoleAddJob(t, home, profile, projectRepo(t))
+	j.finish()
+	c := startConsole(t, home, profile, "")
+	c.waitCleanup()
+	path := "/api/tasks/" + j.id
+	var view struct {
+		Review  struct{ ID string }
+		Summary store.TaskSummary
+	}
+	c.get(path, &view)
+	id := view.Review.ID
+	if id == "" || view.Summary.Reason != "review_ready" {
+		t.Fatal(view)
+	}
+	c.call("POST", path+"/archive", nil, 200)
+	c.call("GET", path+"/diff?review=1", nil, 409)
+	c.get(path, &view)
+	if view.Review.ID != id {
+		t.Fatal("changed review number")
+	}
+	for _, bad := range []any{map[string]int{"max_tokens": -1}, map[string]string{"max_seconds": "one"}, map[string]int{"unexpected": 1}} {
+		c.call("POST", path+"/limits", bad, 400)
+	}
+	c.call("GET", "/api/tasks/T-900001/diff?review=1", nil, 404)
+	c.call("POST", "/api/tasks/T-900001/limits", map[string]int{"max_seconds": 1}, 404)
+	c.call("POST", path+"/apply", map[string]string{"review_id": "old"}, 409)
+	c.call("POST", path+"/limits", map[string]int{"max_seconds": 300}, 200)
+	// The review must remain readable without access to the user repository.
+	hidden := j.repo + "-hidden"
+	if err := os.Rename(j.repo, hidden); err != nil {
+		t.Fatal(err)
+	}
+	var change struct{ Diffs []struct{ Patch string } }
+	c.get(path+"/diff?review=1", &change)
+	if err := os.Rename(hidden, j.repo); err != nil {
+		t.Fatal(err)
+	}
+	if len(change.Diffs) != 1 || !strings.Contains(change.Diffs[0].Patch, "First edition") {
+		t.Fatal(change)
+	}
+	c.call("POST", path+"/apply", map[string]string{"review_id": id}, 200)
+	c.get(path, &view)
+	if view.Summary.Reason != "passed" {
+		t.Fatal(view)
+	}
+	c.call("POST", path+"/discard", map[string]string{"review_id": id}, 409)
+}
+
+func TestSRTConsoleInterruptedPush(t *testing.T) {
+	t.Parallel()
+	testdir.SRT(t)
+	for _, hook := range []string{"pre-receive", "post-receive"} {
+		t.Run(hook, func(t *testing.T) { checkInterruptedPush(t, hook) })
+	}
+}
+func checkInterruptedPush(t *testing.T, hook string) {
+	j := consoleNewJob(t)
+	git := func(repo string, args ...string) string {
+		out, err := testdir.Git(repo, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	origin := filepath.Join(testdir.New(t), "remote.git")
+	git(j.repo, "clone", "--bare", j.repo, origin)
+	git(j.repo, "remote", "add", "origin", origin)
+	old := git(j.repo, "rev-parse", "main")
+	process := make(chan *os.Process, 1)
+	var receives atomic.Int32
+	url := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
+		if receives.Add(1) == 1 {
+			if err := (<-process).Kill(); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	script := "#!/bin/sh\nnode -e \"fetch('" + url + "')\"\n"
+	if hook == "pre-receive" {
+		script += "exit 1\n"
+	}
+	if err := testdir.WriteProgram(filepath.Join(origin, "hooks", hook), []byte(script)); err != nil {
+		t.Fatal(err)
+	}
+	command := childCLI(t, j.home, j.profile, testdir.ModelServer(t, j.answer()), "run", j.id)
+	var log strings.Builder
+	command.Stderr = &log
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	_, wait := trackRun(t, command.Process)
+	process <- command.Process
+	err := command.Wait()
+	wait()
+	if err == nil || receives.Load() != 1 || git(j.repo, "rev-parse", "main") != old {
+		t.Fatal(err, log.String())
+	}
+	c := startConsole(t, j.home, j.profile, "")
+	c.waitCleanup()
+	path := "/api/tasks/" + j.id
+	c.call("POST", path+"/archive", nil, 409)
+	var view store.ConsoleDetail
+	c.get(path, &view)
+	if !view.Pending {
+		t.Fatal("missing landing protection")
+	}
+	var landing struct {
+		Commit string `json:"commit_hash"`
+	}
+	if err := json.Unmarshal(view.Landing, &landing); err != nil {
+		t.Fatal(err)
+	}
+	confirm := func(head string) error {
+		return childCLI(t, j.home, j.profile, "", "task", "confirm-unpushed", j.id, landing.Commit, head).Run()
+	}
+	if confirm(landing.Commit) == nil {
+		t.Fatal("cleared without evidence")
+	}
+	c.call("POST", path+"/archive", nil, 409)
+	if hook == "pre-receive" {
+		if git(origin, "rev-parse", "main") != old {
+			t.Fatal("unexpected remote change")
+		}
+		if err := confirm(old); err != nil {
+			t.Fatal(err)
+		}
+		c.call("POST", path+"/archive", nil, 200)
+		return
+	}
+	j.finish()
+	if receives.Load() != 1 || git(j.repo, "rev-parse", "main") != git(origin, "rev-parse", "main") {
+		t.Fatal("interrupted push not recovered")
+	}
+	c.call("POST", path+"/archive", nil, 200)
+}

@@ -14,7 +14,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/judge"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/sandbox"
@@ -124,9 +123,13 @@ func (r *run) decideNetwork(ctx context.Context, raw string, port int, commands 
 			row.Allow, row.Reason, row.Rule = rules.Network(r.task.Repo, host)
 			if !row.Rule {
 				row.Allow, row.Reason = r.network.memory.Decide(ctx, host, port, func() (bool, string) {
-					checker := judge.Checker{Home: r.opts.Home, Roles: r.opts.roles, Usage: r.networkUsage}
+					checker := judge.Checker{Home: r.opts.Home, Roles: r.opts.roles}
 					work := jsonText(map[string]any{"outcome": r.task.Outcome, "criteria": r.task.Criteria, "out_of_scope": r.task.OutOfScope, "constraints": r.task.Constraints})
-					return checker.Network(ctx, work, commands, host, port)
+					r.mu.Lock()
+					round := r.round
+					r.mu.Unlock()
+					p := usageProvider{run: r, role: "judge"}
+					return checker.Network(p.metered(ctx, round), work, commands, host, port)
 				})
 			}
 		}
@@ -136,12 +139,4 @@ func (r *run) decideNetwork(ctx context.Context, raw string, port int, commands 
 		return false, err.Error()
 	}
 	return row.Allow, row.Reason
-}
-
-func (r *run) networkUsage(resp codex.Response) error {
-	r.mu.Lock()
-	round := r.round
-	r.mu.Unlock()
-	p := usageProvider{run: r, role: "judge"}
-	return p.record(round, resp, nil)
 }

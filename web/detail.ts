@@ -97,6 +97,11 @@ export interface Session {
 }
 
 export interface Detail {
+  controls?: import('./api').Controls
+  meter?: {sampled_at?:string;elapsed_ns?: number; cost_usd?: string; tokens?: number; unpriced?: boolean; estimated?: boolean; limits?: string[]}
+  landing_pending?: boolean
+  review?: {id?: string; stale: boolean; target: {ref:string; local:string; expected:string};
+    Verdict: {proposal:string; check_conflict?:string; conflict_accepted:boolean; failed_checks?:Check[]}}
   summary: Task
   roles: {role: string; usage: UsageTotals}[]
   rounds: Round[]

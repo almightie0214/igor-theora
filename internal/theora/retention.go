@@ -102,6 +102,9 @@ func (a *consoleAPI) archiveRequest(r *http.Request) (any, error) {
 	}
 	err = a.archiveItem(r.Context(), item, false)
 	a.settingsChanged()
+	if _, ok := errors.AsType[*apiError](err); ok {
+		return nil, err
+	}
 	if errors.Is(err, errActive) {
 		return nil, &apiError{409, err.Error()}
 	}
@@ -232,6 +235,9 @@ func (a *consoleAPI) deleteArchive(ctx context.Context, selected store.ArchiveIt
 	if item.ArchivedAt != selected.ArchivedAt {
 		return nil
 	}
+	if err = checkPending(a.db, item.ID); err != nil {
+		return err
+	}
 	p, err := itemPaths(a.home, item)
 	if err != nil {
 		return err
@@ -285,6 +291,12 @@ func (a *consoleAPI) sweepOne(ctx context.Context, id string, sweep bool) error 
 	if err != nil {
 		return err
 	}
+	if item.LandingPending {
+		return checkPending(a.db, item.ID)
+	}
+	return a.retain(ctx, p, item, sweep)
+}
+func (a *consoleAPI) retain(ctx context.Context, p archivePaths, item store.ArchiveItem, sweep bool) (err error) {
 	if sweep || item.ArchivedAt != "" {
 		if err = p.reconcile(ctx, item, sweep); err != nil {
 			return err

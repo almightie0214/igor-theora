@@ -33,7 +33,15 @@ func Sweep(home string, db *store.Store) (*StaleWorkspaces, error) {
 			err = errors.Join(err, lockErr)
 			continue
 		}
-		err = errors.Join(err, sweepTask(home, task), release())
+		state, e := db.TaskRun(task.ID)
+		if e == nil && state != nil {
+			e = recordInterruption(db, task.ID, state)
+		}
+		if e == nil && state != nil && !state.Pending {
+			task.Reason = state.EndReason
+			e = sweepTask(home, task)
+		}
+		err = errors.Join(err, e, release())
 	}
 	var stale []string
 	for _, entry := range entries {
@@ -101,7 +109,7 @@ func sweepTask(home string, task store.RunFolders) error {
 	if err != nil {
 		return err
 	}
-	return removeRunFiles(task.Run, entries, task.Reason == "passed" || task.Reason == "no_progress")
+	return removeRunFiles(task.Run, entries, finishedRun(task.Reason))
 }
 
 func readRunDirectory(home, dir string) ([]os.DirEntry, error) {
@@ -156,4 +164,8 @@ func temporaryRunFile(name string) bool {
 		}
 	}
 	return name == "conflict-index"
+}
+
+func finishedRun(reason string) bool {
+	return reason == "passed" || reason == "no_progress" || reason == "discarded" || reason == "usage_unknown"
 }

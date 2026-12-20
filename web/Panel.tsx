@@ -1,3 +1,4 @@
+import { TaskControls } from './Controls'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ConfirmAction } from './Modal'
 import { canStart, endReason, errorText, isRunning, request, roleName, taskEndpoint, taskPath, type Account, type Decision } from './api'
@@ -145,10 +146,10 @@ export function Panel({ accounts, detail, route, version, navigate, close, conne
     back={() => navigate(path)}/></VisibleClock>
   return <VisibleClock active={active}>
     <div className="phead">{picker}
-      {(sending || active || canStart(task)) && <IconButton name={sending ? 'later' : active ? 'stop' : 'play'}
+      {(sending || active || (canStart(task) && (!detail.review?.id || detail.review.stale || detail.landing_pending))) && <IconButton name={sending ? 'later' : active ? 'stop' : 'play'}
         label={sending ? (sending.action === 'run' ? '시작 중' : '멈추는 중') : active ? '멈춤…' : '시작'}
         disabled={!!sending || archiving} onClick={() => active ? setConfirm(true) : changeRun('run')}/>}
-      {!active && !sending && <IconButton name="inbox" label="Task 보관" disabled={archiving} onClick={async () => {
+      {!active && !sending && !detail.landing_pending && <IconButton name="inbox" label="Task 보관" disabled={archiving} onClick={async () => {
         setArchiving(true)
         try { await archive() }
         catch (e) { setActionError({stage:'보관', text:errorText(e)}) }
@@ -167,6 +168,7 @@ export function Panel({ accounts, detail, route, version, navigate, close, conne
       {selected === 'record' && <RecordTab detail={detail} refresh={refresh} />}
       {selected === 'progress' && <>
         {connectionError && <ErrorBand stage="연결" text={connectionError} />}
+        {detail.controls && <TaskControls key={task.id + detail.review?.id + JSON.stringify(detail.controls)} detail={detail} refresh={refresh}/>}
         <Progress accounts={accounts} detail={detail} path={path} navigate={navigate} returnPiece={previousPiece.current} openContext={id => chooseSession(id, 'context')}/></>}
       {selected === 'log' && <Commands task={task.id} sessions={sessions.filter(s => s.role === 'implementer')} version={version}/>}
       {(selected === 'context' || selected === 'report') && <><SessionPicker sessions={sessions} selected={current} choose={chooseSession}/>

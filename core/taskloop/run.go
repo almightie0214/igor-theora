@@ -25,6 +25,8 @@ import (
 )
 
 type Options struct {
+	budget          *budget
+	Approval        string
 	Home, WorkerExe string
 	Profile         string // the user profile whose secrets the workers must not read
 	Store           *store.Store
@@ -41,6 +43,7 @@ type Options struct {
 }
 
 type Result struct {
+	Meter        meter  `json:"meter"`
 	Dir          string `json:"dir"`
 	CleanupError string `json:"cleanup_error,omitempty"`
 	Round        int    `json:"round"`
@@ -61,6 +64,8 @@ func (p *progressWriter) Write(data []byte) (int, error) {
 }
 
 type run struct {
+	candidateReview                approval
+	ready                          bool
 	stages                         taskStages
 	network                        taskNetwork
 	mcp                            map[string]config.MCPServer // replaced, never mutated: sessions keep the map they started with
@@ -136,25 +141,47 @@ func Run(ctx context.Context, id string, opts Options) (err error) {
 	if previous == nil {
 		return fmt.Errorf("없는 Task: %s", id)
 	}
-	if err := previous.Finished(id); err != nil {
+	if err := previous.Finished(id); err != nil && !previous.Pending {
+		return err
+	}
+	a, err := checkApproval(previous, opts.Approval)
+	if err != nil {
 		return err
 	}
 	opts.Progress = &progressWriter{w: opts.Progress}
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	opts.budget = &budget{db: opts.Store, id: id, cancel: cancel}
+	err = opts.budget.open(ctx, opts, previous)
+	if previous.Landed && !opts.budget.start.IsZero() {
+		return finishAccounting(opts, previous, err)
+	}
+	if err != nil {
+		return stopEarly(opts, previous, err)
+	}
 	r, err := prepareRun(ctx, id, opts, previous)
 	if err != nil {
-		reason := stopReason(ctx, err)
 		closeStop()
-		return errors.Join(err, opts.Store.StopTask(id, reason, err.Error(), ""))
+		return stopEarly(opts, previous, err)
 	}
+	r.candidateReview = a
 	if opts.Started != nil {
 		opts.Started()
 	}
 	task := r.task
 	var result Result
 	defer func() {
+		if result.Landing.Complete {
+			result.Reason = "passed"
+		}
 		if result.Reason == "" {
 			result.Reason = stopReason(ctx, err)
 		}
+		meterErr := opts.budget.close(&result)
+		if opts.budget.reason != "" && opts.budget.failure == nil {
+			err = nil
+		}
+		err = errors.Join(err, meterErr)
 		detail, raw := result.stopDetails(err)
 		closeStop()
 		if stopErr := opts.Store.StopTask(task.ID, result.Reason, detail, raw); stopErr != nil {
@@ -167,7 +194,9 @@ func Run(ctx context.Context, id string, opts Options) (err error) {
 				err = errors.Join(err, clean)
 				result.CleanupError = errors.Join(errors.New(result.CleanupError), clean).Error()
 			}
-			if result.Reason == "passed" || result.Reason == "no_progress" {
+			item, e := opts.Store.ArchiveItem(id)
+			err = errors.Join(err, e)
+			if e == nil && !item.LandingPending && finishedRun(result.Reason) {
 				if clean := cleanRunFiles(result.Dir); clean != nil {
 					if result.CleanupError != "" {
 						clean = errors.Join(errors.New(result.CleanupError), clean)
@@ -214,7 +243,13 @@ func prepareRun(ctx context.Context, id string, opts Options, previous *store.Ta
 	if err := task.restoreSpec(previous.Spec); err != nil {
 		return nil, err
 	}
-	start, err := validateBase(ctx, task)
+	// The old checkout is authoritative for approval and recovery. New
+	// tracked paths are checked on the subsequent catch-up before use.
+	baseTask := task
+	if opts.Approval != "" || previous.Pending {
+		baseTask.Exclude = nil
+	}
+	start, err := validateBase(ctx, baseTask)
 	if err != nil {
 		return nil, err
 	}
@@ -388,4 +423,63 @@ func (opts *Options) configure() error {
 		return fmt.Errorf("%s 모델이 없어 Task를 시작할 수 없습니다", strings.Join(missing, "·"))
 	}
 	return nil
+}
+
+func stopEarly(opts Options, state *store.TaskRun, cause error) error {
+	b := opts.budget
+	result := Result{Reason: "error", Dir: state.Dir, Detail: cause.Error()}
+	if errors.Is(cause, context.Canceled) {
+		result.Reason = "canceled"
+	}
+	if b.start.IsZero() {
+		return cause
+	}
+	err := b.close(&result)
+	err = errors.Join(err, opts.Store.StopTask(b.id, result.Reason, result.Detail, ""))
+	if b.reason != "" && state.Dir != "" {
+		if !state.Pending && finishedRun(result.Reason) {
+			err = errors.Join(err, cleanRunFiles(state.Dir))
+		}
+		err = errors.Join(err, jsonFile(filepath.Join(state.Dir, "result.json"), result))
+	}
+	if result.Detail == cause.Error() {
+		return errors.Join(cause, err)
+	}
+	return errors.Join(cause, err, errors.New(result.Detail))
+}
+
+// A published result may still owe usage for a local conflict session.
+// No workspace, gate, Git operation or new model request is needed here.
+func finishAccounting(opts Options, state *store.TaskRun, cause error) error {
+	b := opts.budget
+	if opts.Started != nil && cause == nil {
+		opts.Started()
+	}
+	var result Result
+	path := filepath.Join(state.Dir, "result.json")
+	if _, err := fileio.ReadJSON(path, &result, false); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return errors.Join(err, b.close(&result))
+	}
+	result.Dir, result.Reason, result.Detail = state.Dir, "passed", ""
+	if cause != nil {
+		result.Reason = "usage_pending"
+		result.Detail = cause.Error()
+	}
+	var err error
+	result.Landing, err = b.db.CompletedLanding(b.id)
+	if err != nil {
+		return errors.Join(err, b.close(&result))
+	}
+	if err = b.close(&result); err != nil {
+		return err
+	}
+	if err = b.db.StopTask(b.id, result.Reason, result.Detail, ""); err != nil {
+		return err
+	}
+	fmt.Fprintf(opts.Progress, "%s (%s)\n", result.Reason, state.Dir)
+	err = errors.Join(cause, jsonFile(path, result))
+	if finishedRun(result.Reason) {
+		err = errors.Join(err, cleanRunFiles(state.Dir))
+	}
+	return err
 }

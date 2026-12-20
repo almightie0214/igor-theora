@@ -63,14 +63,15 @@ type ReviewResult struct {
 	Reason   string            `json:"reason,omitempty"`
 }
 type Verdict struct {
-	Snapshot string
-	Checks   []CheckResult
-	Skipped  []string // checks whose paths no changed file is under
-	Flags    []Flag
-	Review   ReviewResult
-	Times    CheckTimes `json:"current_check_times"`
-	Pass     bool
-	Reason   string
+	Snapshot         string
+	Checks           []CheckResult
+	Skipped          []string // checks whose paths no changed file is under
+	Flags            []Flag
+	Review           ReviewResult
+	Times            CheckTimes `json:"current_check_times"`
+	Pass             bool
+	ConflictAccepted bool
+	Reason           string
 }
 
 func Run(ctx context.Context, in Input, deps Deps) (Verdict, error) {
@@ -88,6 +89,7 @@ func Run(ctx context.Context, in Input, deps Deps) (Verdict, error) {
 		}
 		if current == in.Candidate {
 			v.Pass = v.Reason == "" && v.Review.Findings != nil && len(v.Review.Findings) == 0
+			v.ConflictAccepted = v.Pass && in.CheckConflict != "" && OnlyCheckFailures(v.Checks)
 			return v, nil
 		}
 		in.Candidate = current

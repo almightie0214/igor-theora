@@ -153,6 +153,7 @@ func (a *consoleAPI) routes() http.Handler {
 		"PUT /api/plugins/{name}":        a.toggleItem(config.PluginKind),
 		"DELETE /api/plugins/{name}":     a.deleteItem(config.PluginKind),
 	}
+	a.controlRoutes(mux)
 	for path, fn := range routes {
 		mux.HandleFunc(path, jsonHandler(fn))
 	}

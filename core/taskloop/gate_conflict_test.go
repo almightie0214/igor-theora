@@ -92,7 +92,15 @@ func conflictTask(t *testing.T, changes ...codex.Item) *taskFixture {
 
 func TestGateReviewsCheckConflictAndLands(t *testing.T) {
 	t.Parallel()
+	for _, review := range []bool{false, true} {
+		t.Run(map[bool]string{true: "review", false: "auto"}[review], func(t *testing.T) { checkConflictLanding(t, review) })
+	}
+}
+func checkConflictLanding(t *testing.T, manual bool) {
 	f := conflictTask(t, write("document.txt", "ready"))
+	if manual {
+		f.task.Controls = json.RawMessage(`{"on_check_conflict":"review"}`)
+	}
 	first := call("propose_done", "reason", "published")
 	f.coord = turns(gatePropose(first), respond(call("propose_done", "reason", "published", "check_conflict", conflictClaim)))
 	read := call("read", "path", "project.cjs")
@@ -105,6 +113,17 @@ func TestGateReviewsCheckConflictAndLands(t *testing.T) {
 		t.Fatalf("first submission should stop before final review: %+v", v)
 	}
 	checkConflictEvidence(t, review(), read, run, f.task.Constraints[0])
+	if manual {
+		if f.result().Reason != "review_ready" || f.file("document.txt") != "draft" {
+			t.Fatal(f.log.String())
+		}
+		number, _ := f.candidate()
+		status := f.command(true, "status", f.task.ID)
+		if !strings.Contains(status, conflictClaim) || !strings.Contains(status, "conflict_accepted") {
+			t.Fatal(status)
+		}
+		f.command(true, "task", "apply", f.task.ID, number)
+	}
 	log := f.log.String()
 	if got := f.result(); got.Reason != "passed" || got.Round != 2 || f.git("show", "main:document.txt") != "ready" ||
 		!strings.Contains(f.file("project.cjs"), "'draft'") || !strings.Contains(log, "harness: 최종 리뷰에서 변경 금지 충돌 확인 후 통과 ("+conflictClaim+" · 실패한 checks: "+conflictCheck) {

@@ -124,7 +124,15 @@ func (e *Engine) snapshot(c *store.Conversation) (*Pending, string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	c.SandboxPending = l.pending == nil && l.exec != nil && l.exec.starting != nil
-	return l.pending, l.stream.String()
+	pending := l.pending
+	if pending != nil && pending.Spec != nil {
+		// Approval replaces the controls on the live specification. Readers
+		// keep an independent struct and the immutable values from this instant.
+		pending = new(*pending)
+		pending.Spec = new(*pending.Spec)
+		pending.Spec.Controls = slices.Clone(pending.Spec.Controls)
+	}
+	return pending, l.stream.String()
 }
 
 type ListEntry struct {

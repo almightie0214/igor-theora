@@ -62,6 +62,11 @@ func (s *Store) StopTask(id, reason, detail, providerDetail string) error {
 		if err := changedOne(tx.Exec("UPDATE tasks SET "+clearStage+",status='stopped',end_reason=? WHERE id=?", reason, id)); err != nil {
 			return err
 		}
+		if reason == "discarded" {
+			if err := changedOne(tx.Exec("UPDATE tasks SET review='{}' WHERE id=?", id)); err != nil {
+				return err
+			}
+		}
 		if reason != "passed" {
 			d := Decision{Kind: "stop", Choice: reason, RecordedAt: stamp()}
 			if reason != "canceled" {

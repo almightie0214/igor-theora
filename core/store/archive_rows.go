@@ -150,7 +150,7 @@ func (s *Store) ArchiveRows(item ArchiveItem, save func(io.WriterTo) (string, er
 				return err
 			}
 		}
-		return changedOne(tx.Exec("UPDATE item_lifetimes SET archived_at=?,pack_hash=?,repo=?,title=?,status=? WHERE id=?", stamp(), packHash, item.Repo, item.Title, item.Status, item.ID))
+		return changedOne(tx.Exec("UPDATE item_lifetimes SET archived_at=?,pack_hash=?,repo=?,title=?,status=? WHERE landing_pending=0 AND id=?", stamp(), packHash, item.Repo, item.Title, item.Status, item.ID))
 	})
 }
 

@@ -75,7 +75,7 @@ func (p archivePaths) save(ctx context.Context, db *store.Store, item store.Arch
 		if e != nil {
 			return e
 		}
-		resumable = run != nil && run.EndReason != "passed" && run.EndReason != "no_progress"
+		resumable = run != nil && run.Finished(p.id) == nil
 		if err = snapshot.BundleTask(ctx, filepath.Join(p.project, "internal.git"), p.id, filepath.Join(p.stage, "refs.bundle")); err != nil {
 			return err
 		}
@@ -258,6 +258,9 @@ func restoreExport(ctx context.Context, dir string) error {
 }
 
 func (p archivePaths) discard(db *store.Store) error {
+	if err := checkPending(db, p.id); err != nil {
+		return err
+	}
 	dead := p.pack + ".delete"
 	if err := fileio.Rename(p.pack, dead); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -300,6 +303,9 @@ func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, au
 			}
 		}()
 	}
+	if err = checkPending(a.db, p.id); err != nil {
+		return err
+	}
 	if item.ArchivedAt != "" {
 		return fmt.Errorf("%s 이미 보관됨", p.id)
 	}
@@ -320,4 +326,12 @@ func archiveKind(id string) string {
 		return "conversation"
 	}
 	return "task"
+}
+
+func checkPending(db *store.Store, id string) error {
+	item, err := db.ArchiveItem(id)
+	if err == nil && item.LandingPending {
+		return &apiError{409, fmt.Sprintf("%s 반영 결과가 미확정이라 보관하거나 삭제할 수 없습니다", id)}
+	}
+	return err
 }

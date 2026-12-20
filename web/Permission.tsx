@@ -1,3 +1,4 @@
+import { ControlFields } from './Controls'
 import { createElement, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CardPanelProps } from './Chat'
 import { conversationEndpoint, errorText, request } from './api'
@@ -52,6 +53,7 @@ function Specification({p, repo, mode}: {p: Pending; repo: string; mode: Mode}) 
   </div>
 }
 export function Permission({p, conversation, repo, mode, refresh, setCard, openCard}: CardPanelProps & {p: Pending; conversation: string; repo: string; mode: Mode; refresh: () => void}) {
+  const [controls,setControls] = useState(p.spec?.controls)
   const [form,setForm] = useState('')
   const [target,setTarget] = useState(() => ruleTarget(p))
   const [local,setLocal] = useState(true)
@@ -68,7 +70,7 @@ export function Permission({p, conversation, repo, mode, refresh, setCard, openC
   async function reply(decision: string) {
     setBusy(true); setError('')
     try {
-      await request(conversationEndpoint(conversation)+'/asks/'+encodeURIComponent(p.id), {decision,
+      await request(conversationEndpoint(conversation)+'/asks/'+encodeURIComponent(p.id), {decision, ...(decision === 'allow_once' && controls ? {controls} : {}),
         ...(decision === 'deny' ? {reason} : {}), ...(decision === 'rule' ? {rule:{action:p.action,target,effect:'allow',project:local ? repo : ''}} : {})})
       refresh()
     } catch (err) { setError(errorText(err)); setBusy(false) }
@@ -80,6 +82,7 @@ export function Permission({p, conversation, repo, mode, refresh, setCard, openC
       {/* The name shortens a long command; the card shows it whole. */}
       {p.action === 'shell' ? <pre>{p.target}</pre> : p.summary && (p.summary.length > 90 ? <details><summary>인자 요약</summary><pre>{p.summary}</pre></details> : <pre>{p.summary}</pre>)}
     </>}
+    {controls && <ControlFields value={controls} update={setControls} policies/>}
     <fieldset disabled={busy}><div className="permit-actions">
       <button className="btn" onClick={() => reply('allow_once')}>{p.repo_init ? '저장소 만들고 등록' : p.tool === 'task_add' ? '등록' : '이번만 허용'}</button>
       <button className="btn" onClick={() => setForm('deny')}>거부…</button>

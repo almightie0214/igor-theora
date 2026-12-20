@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -34,6 +35,7 @@ type Pending struct {
 	arguments string
 }
 type Answer struct {
+	Controls json.RawMessage     `json:"controls,omitempty"`
 	Answers  map[string][]string `json:"answers,omitempty"`
 	Decision string              `json:"decision"`
 	Reason   string              `json:"reason,omitempty"`
@@ -157,6 +159,9 @@ func (l *live) answerPermission(p *Pending, a Answer) error {
 	var output string
 	switch a.Decision {
 	case "allow_once":
+		if err := p.approveTask(a); err != nil {
+			return err
+		}
 	case "deny":
 		output = "error: 사람이 거부함"
 		if a.Reason != "" {
@@ -178,4 +183,13 @@ func (l *live) answerPermission(p *Pending, a Answer) error {
 		return errors.New("알 수 없는 권한 답")
 	}
 	return l.finishAsk(a.Decision, map[string]any{"reason": a.Reason, "rule": a.Rule}, askResult{text: output})
+}
+
+func (p *Pending) approveTask(a Answer) error {
+	if p.Spec != nil && a.Controls != nil {
+		if err := p.Spec.SetControls(a.Controls); err != nil {
+			return err
+		}
+	}
+	return nil
 }

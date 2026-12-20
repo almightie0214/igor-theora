@@ -218,12 +218,12 @@ func (p usageProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 		return codex.Response{}, err
 	}
 	req.DeveloperContract = true
-	resp, err := p.Provider.Complete(ctx, req)
-	if writeErr := p.record(round, resp, err); writeErr != nil {
-		p.run.abort(writeErr)
-		return resp, errors.Join(err, writeErr)
-	}
-	return resp, err
+	return p.Provider.Complete(p.metered(ctx, round), req)
+}
+func (p usageProvider) metered(ctx context.Context, round int) context.Context {
+	return codex.WithMeter(ctx, errLimit, func(d codex.Destination) (func(*codex.Response) error, error) {
+		return p.run.opts.budget.begin(invocation{Destination: d, Round: round, Piece: p.piece, Role: p.role, Session: p.sessionID})
+	})
 }
 
 func (r *run) callRound(id string) (int, error) {
@@ -239,24 +239,6 @@ func (r *run) callRound(id string) (int, error) {
 		}
 	}
 	return r.round, nil
-}
-
-func (p usageProvider) record(round int, resp codex.Response, err error) error {
-	write := func(provider, model, account string, u codex.Usage) error {
-		return p.run.opts.Store.Usage(p.run.task.ID, round, p.piece, p.role, p.sessionID, provider, model, account, u)
-	}
-	for _, t := range resp.Tried {
-		if t.Usage == nil {
-			continue
-		}
-		if err := write(t.Provider, t.Model, t.Account, *t.Usage); err != nil {
-			return err
-		}
-	}
-	if err != nil && resp.Status == "" && len(resp.Items) == 0 && resp.Usage == (codex.Usage{}) {
-		return nil
-	}
-	return write(resp.Provider, resp.Model, resp.Account, resp.Usage)
 }
 
 func eventSummary(e session.Event) (kind, summary string) {

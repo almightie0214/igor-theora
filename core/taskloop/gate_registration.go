@@ -71,7 +71,7 @@ func (g Task) ReadRegistration(ctx context.Context, preview int, contracts ...st
 		return reg, fmt.Errorf("%s 확인 실패: 브랜치가 없음", location)
 	}
 	reg.repo, reg.location, reg.commit, reg.gate = g.Repo, location, found[0].ID, found[1]
-	return reg, nil
+	return reg, g.checkExclusions(ctx, reg.commit)
 }
 
 // Check paths only after the caller has accepted the contract. A changed

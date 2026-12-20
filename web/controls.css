@@ -1,0 +1,17 @@
+.task-control { overflow-wrap:anywhere; min-width:0; margin-bottom:12px; padding:14px; font-size:13px; line-height:1.6; }
+.task-control pre { overflow:auto; max-height:44vh; padding:10px; background:var(--bg); }
+.task-control summary { cursor:pointer; padding-block:6px; }
+.task-control [role=alert] { color:var(--err); }
+.task-control .btn { margin:4px 6px 4px 0; white-space:normal; }
+.control-fields { display:grid; gap:8px; margin-block:12px; grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr)); }
+.control-fields label { display:grid; gap:4px; min-width:0; }
+.control-fields p { grid-column:1/-1; margin:0; color:var(--soft); }
+.control-fields :is(input,select) { min-width:0; width:100%; padding:5px; font:inherit; color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:5px; }
+
+.control-totals { display:grid; gap:4px; margin-block:10px; font-variant-numeric:tabular-nums; }
+.control-totals div { display:flex; gap:12px; justify-content:space-between; flex-wrap:wrap; }
+.control-totals dt { color:var(--soft); }
+.control-totals dd { margin:0; }
+.task-control p { margin-block:8px; }
+.task-control .btn.accept { background:var(--ink); color:var(--raised); height:auto; padding-block:6px; }
+.task-control .btn.accept:hover { opacity:.86; }

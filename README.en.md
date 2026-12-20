@@ -7,19 +7,51 @@ Theora lets you work with AI models to read, edit, and test code in a local proj
 - **Chat** lets you ask questions, request edits, and inspect the results as you go.
 - **Task** takes a goal and acceptance criteria. By default, one implementer handles both the code and regression tests. The orchestrator splits the work into large pieces only when needed. All implementers on a Task share one working copy.
 
-Theora pins a candidate snapshot, selects files for export, and runs setup and checks on a clean, separate copy. A reviewer evaluates the execution evidence and **the diff from the base for files selected for export** against the acceptance criteria. Once verification passes, Theora **automatically lands the change on the target branch**. If `origin` is configured, Theora **pushes there first**, then attempts to update the local branch.
+Theora pins a candidate snapshot, selects files for export, and runs setup and checks on a clean, separate copy. A reviewer evaluates the execution evidence and **the diff from the base for files selected for export** against the acceptance criteria. By default, once verification passes, Theora **automatically lands the change on the target branch**. If `origin` is configured, Theora **pushes there first**, then attempts to update the local branch.
 
 <details>
 <summary>What Task checks and what it can access</summary>
 
 - **Check selection** · In `theora.gate.json`, `paths` matches changed files at or below the listed paths, including both names of a renamed file. It does not trace module dependencies. Pair fast path-specific checks with core build and integration checks that omit `paths` so they run on every candidate.
-- **Excluded paths** · Keep Git-tracked files and their parent directories out of the Task’s `exclude` list. A file omitted from both sides of the review diff can be deleted in the resulting commit without the deletion appearing in review.
+- **Excluded paths** · Theora rejects a Git-tracked file or its parent directory in `exclude` at registration and when checking the base. Landing stops if the actual commit would differ from the reviewed changes.
 - **Conflicting checks** · If setup succeeds, no command is interrupted, and failures occur only in `checks`, the program allows final review when `check_conflict` contains a nonempty string. An explicit empty list of findings passes review if the candidate is unchanged and no other rejection reason remains.
 - **Model judgment** · The orchestrator and reviewer are instructed to accept an exception only when every failure stems directly from a new requirement contradicting an existing test the Task explicitly forbids changing. The reviewer should check each failure and reject defects or insufficient evidence. The program does not independently verify the prohibition or the evidence. A reviewer oversight can allow automatic landing with failing checks.
 - **Environment** · Each verification starts with a fresh directory and cache. Results can vary across machines because the operating system and tool versions are not pinned as they would be in a fully specified container.
 - **Access and side effects** · Sandboxed commands can reach local servers on this computer via loopback. Blocking a change after failed verification cannot undo network requests or changes already made to external services. Pushes run outside the sandbox with your Git settings and credentials and may include unpushed local commits on the target branch.
 
 </details>
+
+## Optional Task controls
+
+Tasks default to automatic landing, including reviewer-accepted check conflicts, with no token, cost or time limit. Put defaults in `config/theora.json` under the Theora home. For example, this configuration requests review only for accepted conflicts.
+
+```json
+{
+  "task_defaults": {
+    "landing_mode": "auto", "on_check_conflict": "review",
+    "max_tokens": 0, "max_cost_usd": "0", "max_seconds": 0
+  }
+}
+```
+
+In the file passed to `theora task add`, use `"controls": {"landing_mode":"review","max_tokens":500000}` to review every passing candidate and set a token limit. Omitted fields inherit the defaults at registration. Zero removes a limit. You can also choose these values on the registration card.
+
+Only active execution time counts. Requests already in flight may exceed a limit. Increase cumulative limits before resuming. A cost cap uses fixed USD prices per million tokens, with up to six decimal places. Set `task_prices` for every provider/model pair, including fallbacks, using `{"codex/planner":{"date":"2026-12-20","input":"1","cached_input":"0.5","cache_write":"1","output":"3"}}` as an example. These are illustrative rates. Estimated cost can differ from billing.
+
+Inspect the private candidate, destination and local commits before approving. Approval pushes to the single verified `origin` destination, if configured, then updates the local branch. A moved base requires another run and a fresh approval. Discard is final. Uncertain landing results block archival and deletion until recovery.
+
+```text
+theora status T-1
+theora task diff T-1
+theora task apply T-1 <review-id>
+theora task discard T-1 <review-id>
+theora task limits T-1 --max-tokens 800000 --max-seconds 7200
+theora run T-1
+```
+
+Review reads the saved candidate and destination. Approval rechecks the branch and address. Non-UTF-8 patches carry a warning and the original bytes in `patch_base64`. The console returns HTTP 400 for invalid input, 404 for a missing Task and 409 for a state conflict.
+
+After an interrupted push, run `theora run T-1` to check the remote history. **Only after server logs confirm that the push did not land**, use `theora task confirm-unpushed T-1 <result-commit> <observed-remote-commit>` to release protection. This command never retries a push. If usage is pending after landing, `run` settles usage without publishing again.
 
 ## Performance
 
@@ -132,6 +164,6 @@ theora measure <transcript.jsonl>
 
 [Module contracts](docs/재설계-코어-인터페이스.md) · [Feature migration](docs/재설계-기능-목록.md) · [Repository checks](AGENTS.md#검사) · [MIT license](LICENSE)
 
-The [Task controls proposal](docs/운영-통제-설계.md) (in Korean) describes features awaiting implementation.
+The [Task controls design](docs/운영-통제-설계.md) describes the policies and recovery procedure in Korean.
 
 [![CI](https://github.com/almightie0214/igor-theora/actions/workflows/ci.yml/badge.svg)](https://github.com/almightie0214/igor-theora/actions/workflows/ci.yml)

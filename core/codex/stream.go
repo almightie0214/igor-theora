@@ -47,10 +47,14 @@ func Frames(r io.Reader, fn func(event, data string) (terminal bool, err error))
 func applyEvent(result *Response, name, data string, stream Stream) (bool, error) {
 	var reported struct {
 		Response struct {
+			ID    string
 			Model string `json:"model"`
 		} `json:"response"`
 	}
 	if json.Unmarshal([]byte(data), &reported) == nil {
+		if reported.Response.ID != "" {
+			result.ResponseID = reported.Response.ID
+		}
 		result.recordServed(reported.Response.Model)
 	}
 	name = eventName(name, data)
