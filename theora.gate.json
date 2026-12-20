@@ -2,7 +2,7 @@
   "prepare": [],
   "checks": [
     {
-      "run": "set GOFLAGS=-buildvcs=false && go build ./..."
+      "run": "python -c \"import os, subprocess, sys; env=dict(os.environ, GOFLAGS='-buildvcs=false'); sys.exit(subprocess.call(['go', 'build', './...'], env=env))\""
     },
     {
       "run": "go vet ./..."
@@ -14,7 +14,7 @@
       "run": "python -c \"import subprocess, sys; p = subprocess.run(['deadcode', './cmd/theora', './cmd/theora-app', './cmd/theora-worker', './cmd/structurecheck', './installer/windows'], capture_output=True, text=True); sys.stdout.write(p.stdout); sys.stderr.write(p.stderr); sys.exit(p.returncode or (1 if p.stdout.strip() else 0))\""
     },
     {
-      "run": "set GOFLAGS=-buildvcs=false && go test -count=1 -timeout=0 -skip \"^TestSRT\" ./..."
+      "run": "python -c \"import os, subprocess, sys; env=dict(os.environ, GOFLAGS='-buildvcs=false'); sys.exit(subprocess.call(['go', 'test', '-count=1', '-timeout=0', '-skip', '^TestSRT', './...'], env=env))\""
     },
     {
       "run": "npm --prefix web ci && npm --prefix web run typecheck && npm --prefix web test && npm --prefix web run build",
