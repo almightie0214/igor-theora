@@ -21,7 +21,7 @@ func TestAccountTaskQuotaFallback(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newTask(t)
-			testdir.Write(t, filepath.Join(f.opts.Profile, ".theora", "secrets", "codex-auth-2.json"), `{"provider":"codex","api_key":"second-fixture"}`)
+			testdir.Write(t, filepath.Join(f.opts.Profile, ".theora", "secrets", "openai-auth-2.json"), `{"provider":"openai","api_key":"second-fixture"}`)
 			read := call("read", "path", "base.txt")
 			quota := func(want string) testdir.Answer {
 				return func(r *http.Request, q codex.Request) (codex.Response, error) {

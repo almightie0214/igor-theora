@@ -8,92 +8,49 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
-func Login(ctx context.Context, dir, name string, in io.Reader, out io.Writer) error {
-	p, ok := codex.ProviderByID(name)
-	if !ok {
-		return errors.New("알 수 없는 provider")
-	}
-	if !p.KeyOnly {
-		return LoginSubscription(ctx, dir, name, nil, func(url, code string) error {
-			_, err := fmt.Fprintln(out, url)
-			if err == nil && code != "" {
-				_, err = fmt.Fprintln(out, code)
-			}
-			return err
-		})
-	}
+func Login(ctx context.Context, dir string, p codex.Provider, in io.Reader, out io.Writer) error {
+	code := lang.Current()
 	if p.ServiceAccount {
-		fmt.Fprintln(out, "Enter Vertex service account JSON:")
+		fmt.Fprintln(out, lang.Text(code, "Vertex 서비스 계정 JSON을 입력하세요:"))
 		var service json.RawMessage
 		if json.NewDecoder(in).Decode(&service) != nil {
 			return codex.ErrAuthFileInvalid
 		}
-		return RegisterKey(ctx, dir, name, "", service)
+		return RegisterKey(ctx, dir, p, "", service)
 	}
-	fmt.Fprintf(out, "Enter %s API key:\n", p.Name)
+	fmt.Fprintln(out, p.Name, lang.Text(code, "API 키를 입력하세요:"))
 	key, err := bufio.NewReader(in).ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
 		return err
 	}
-	return RegisterKey(ctx, dir, name, key, nil)
+	return RegisterKey(ctx, dir, p, key, nil)
 }
 
 var ErrEmptyKey = errors.New("API 키가 비어 있습니다")
 
-func RegisterKey(ctx context.Context, dir, name, key string, service json.RawMessage) error {
+func RegisterKey(ctx context.Context, dir string, p codex.Provider, key string, service json.RawMessage) (err error) {
 	key = strings.TrimSpace(key)
-	if key == "" && len(service) == 0 {
+	if p.KeyOnly && key == "" && len(service) == 0 {
 		return ErrEmptyKey
 	}
-	auth := &codex.Auth{Provider: name, APIKey: key, ServiceAccount: service}
-	return register(ctx, dir, auth)
-}
-
-func LoginSubscription(ctx context.Context, dir, name string, client *http.Client, show func(url, code string) error) error {
-	p, ok := codex.ProviderByID(name)
-	if !ok || p.KeyOnly {
-		return errors.New("구독 로그인을 지원하지 않는 provider")
-	}
-	var auth *codex.Auth
-	var err error
-	if name == "xai" {
-		if client == nil {
-			client = codex.NewHTTPClient(30 * time.Second)
-			defer client.CloseIdleConnections()
-		}
-		auth, err = codex.LoginDevice(ctx, client, show)
-	} else {
-		config := codex.CodexLoginConfig()
-		if name == "claude" {
-			config = codex.ClaudeLoginConfig()
-		}
-		auth, err = codex.Login(ctx, codex.LoginOptions{Config: config, Client: client, Show: show})
-	}
-	if err != nil {
-		return err
-	}
-	return register(ctx, dir, auth)
-}
-
-func register(ctx context.Context, dir string, auth *codex.Auth) (err error) {
-	if err := auth.Validate(); err != nil {
+	auth := &codex.Auth{Provider: p.ID, APIKey: key, ServiceAccount: service, BaseURL: p.BaseURL, Format: p.Format}
+	if err := auth.Validate(p); err != nil {
 		return err
 	}
 	// Keep credentials outside sandbox profile read grants.
 	if err := fileio.EnsurePrivateDirectory(dir); err != nil {
 		return err
 	}
-	release, err := codex.LockFile(ctx, filepath.Join(dir, "accounts.lock"))
+	release, err := fileio.LockFile(ctx, filepath.Join(dir, "accounts.lock"), true)
 	if err != nil {
 		return err
 	}
@@ -103,19 +60,18 @@ func register(ctx context.Context, dir string, auth *codex.Auth) (err error) {
 	if err != nil {
 		return err
 	}
-	files, highest, err := accountFiles(dir, provider, order)
+	files, highest, err := accountFiles(dir, p, order)
 	if err != nil {
 		return err
 	}
-	keys, same := existingAccounts(files, provider, auth)
+	keys, same := existingAccounts(files, p, auth)
 	if same != nil {
-		return replace(ctx, same.path, auth)
+		return auth.Save(same.path)
 	}
 	if highest == math.MaxInt {
 		return errors.New("account numbers exhausted")
 	}
-	ending := suffix(highest + 1)
-	base := filepath.Join(dir, provider+"-auth"+ending)
+	base := credentialBase(dir, p, highest+1)
 	marker, err := os.OpenFile(base+".used", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return err
@@ -127,7 +83,7 @@ func register(ctx context.Context, dir string, auth *codex.Auth) (err error) {
 	if err := auth.Save(dest); err != nil {
 		return err
 	}
-	order.keys[provider] = append(keys, provider+ending)
+	order.setOrder(p, append(keys, accountKey(provider, highest+1)))
 	if err := writeOrder(dir, order); err != nil {
 		return errors.Join(err, os.Remove(dest))
 	}
@@ -136,28 +92,13 @@ func register(ctx context.Context, dir string, auth *codex.Auth) (err error) {
 
 // existingAccounts returns the registered keys, or the file already holding
 // this account so that a new login replaces its credential in place.
-func existingAccounts(files []accountFile, provider string, auth *codex.Auth) ([]string, *accountFile) {
+func existingAccounts(files []accountFile, p codex.Provider, auth *codex.Auth) ([]string, *accountFile) {
 	var keys []string
 	for _, f := range files {
-		other, err := codex.LoadAuth(f.path)
-		if err == nil && other.Provider == provider {
-			if auth.IsAPIKey() && other.IsAPIKey() && auth.KeyIdentity() == other.KeyIdentity() ||
-				auth.AccountID != "" && auth.AccountID == other.AccountID || auth.Email != "" && auth.Email == other.Email {
-				return nil, &f
-			}
+		if other, err := codex.LoadAuth(f.path, p); err == nil && auth.KeyIdentity() == other.KeyIdentity() {
+			return nil, &f
 		}
 		keys = append(keys, f.key)
 	}
 	return keys, nil
-}
-
-// replace keeps the account's number and order. It holds the refresh lock so
-// an in-flight token exchange adopts the new login instead of overwriting it.
-func replace(ctx context.Context, path string, auth *codex.Auth) (err error) {
-	release, err := codex.LockFile(ctx, path+".lock")
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, release()) }()
-	return auth.Save(path)
 }

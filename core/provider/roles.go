@@ -30,8 +30,12 @@ type Roles struct {
 }
 
 // Chat binds the model a conversation chose.
-func (roles Roles) Chat(t config.Target) *Role {
-	return roles.Target("assistant", t)
+func (roles Roles) Chat(t config.ChatTarget) (*Role, error) {
+	p, ok := roles.pool.providers.Find(t.Provider)
+	if !ok || p.EndpointKey() != t.Endpoint {
+		return nil, fmt.Errorf("%s 제공자가 사라졌거나 주소 또는 규격이 바뀌었습니다. 대화 모델을 다시 고르세요", t.Provider)
+	}
+	return roles.Target("assistant", t.Target), nil
 }
 
 func (roles Roles) Target(name string, t config.Target) *Role {
@@ -42,7 +46,11 @@ func Load(home, profile string, progress io.Writer, client *http.Client, states 
 	if states == nil {
 		return Roles{}, fmt.Errorf("provider account state store is required")
 	}
-	configured, err := ReadCheckedRoles(home)
+	registry, err := Providers(home)
+	if err != nil {
+		return Roles{}, err
+	}
+	configured, err := registry.readCheckedRoles(home)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return Roles{}, err
 	}
@@ -56,7 +64,7 @@ func Load(home, profile string, progress io.Writer, client *http.Client, states 
 	if err != nil {
 		return Roles{}, err
 	}
-	signedIn, _, err := Accounts(dir)
+	signedIn, _, err := registry.Accounts(dir)
 	if err != nil {
 		return Roles{}, err
 	}
@@ -64,10 +72,10 @@ func Load(home, profile string, progress io.Writer, client *http.Client, states 
 	for _, a := range signedIn {
 		providers = append(providers, a.Provider)
 	}
-	if err := states.ApplyModelWindows(context.Background(), providers); err != nil {
+	if err := states.ApplyModelWindows(context.Background(), registry, providers); err != nil {
 		return Roles{}, err
 	}
-	pool := &accounts{dir: dir, http: client, files: make(map[string]*account), states: states, progress: progress}
+	pool := &accounts{providers: registry, dir: dir, http: client, files: make(map[string]*account), states: states, progress: progress}
 	bind := func(name string, targets []config.Target) *Role {
 		if len(targets) == 0 {
 			return nil
@@ -82,23 +90,31 @@ func Load(home, profile string, progress io.Writer, client *http.Client, states 
 }
 
 func ReadCheckedRoles(home string) (config.Roles, error) {
+	list, err := Providers(home)
+	if err != nil {
+		return config.Roles{}, err
+	}
+	return list.readCheckedRoles(home)
+}
+
+func (list Registry) readCheckedRoles(home string) (config.Roles, error) {
 	roles, err := config.ReadRoles(home)
 	if err != nil {
 		return roles, err
 	}
-	if err := CheckRoles(roles); err != nil {
+	if err := list.CheckRoles(roles); err != nil {
 		return roles, fmt.Errorf("%s: %w", filepath.Join(home, "config", "theora.json"), err)
 	}
 	return roles, nil
 }
 
-func CheckRoles(roles config.Roles) error {
+func (list Registry) CheckRoles(roles config.Roles) error {
 	windows := map[[2]string]int{}
 	for name, targets := range roles.All() {
 		seen := map[[2]string]bool{}
 		for i, t := range targets {
 			key := [2]string{t.Provider, t.Model}
-			reason := targetProblem(name, t, seen[key], windows[key])
+			reason := list.targetProblem(name, t, seen[key], windows[key])
 			if reason != "" {
 				return &SettingError{name, fmt.Sprintf("%d번째 대상: %s", i+1, reason)}
 			}
@@ -112,8 +128,8 @@ func CheckRoles(roles config.Roles) error {
 }
 
 // targetProblem checks one target; window is the context_window another role gave the same model.
-func targetProblem(role string, t config.Target, duplicate bool, window int) string {
-	p, known := codex.ProviderByID(t.Provider)
+func (list Registry) targetProblem(role string, t config.Target, duplicate bool, window int) string {
+	p, known := list.Find(t.Provider)
 	switch {
 	case !validThresholds(role, t.Thresholds):
 		return "thresholds는 판정 대상에 0에서 1 사이로 설정해야 합니다"
@@ -123,8 +139,8 @@ func targetProblem(role string, t config.Target, duplicate bool, window int) str
 		return p.Name + "은 판정 역할에서만 사용할 수 있습니다"
 	case strings.TrimSpace(t.Model) == "":
 		return "model이 필요합니다"
-	case t.ServiceTier != "" && t.Provider != "codex":
-		return "service_tier는 codex만 설정할 수 있습니다"
+	case t.ServiceTier != "" && t.Provider != "openai":
+		return "service_tier는 openai만 설정할 수 있습니다"
 	case duplicate:
 		return fmt.Sprintf("중복 대상 %s/%s", t.Provider, t.Model)
 	case t.ContextWindow < 0:
@@ -251,7 +267,7 @@ func checkModel(t config.Target, role string, info codex.Model) error {
 //     list says nothing (nil, including a model the list lacks) a written effort. A model
 //     whose list says nothing but was measured reads the measurement as its list, except
 //     that a level the measurement could not decide stays unknown and passes. Judge-only
-//     providers take none.
+//     providers take none. Compatible servers with unknown levels can omit effort.
 //   - service tier: a listed set takes its values; an unknown list, empty and "default" pass.
 //
 // The reason leaves out the target, which every place that shows it already names.
@@ -271,6 +287,7 @@ func effortProblem(t config.Target, info codex.Model) string {
 	p, _ := codex.ProviderByID(t.Provider)
 	switch {
 	case p.JudgeOnly:
+	case efforts == nil && t.Effort == "" && strings.HasPrefix(t.Provider, "custom:"):
 	case info.MeasuredEfforts != nil && t.Effort != "" && !slices.ContainsFunc(info.MeasuredEfforts, func(m codex.MeasuredEffort) bool { return m.Effort == t.Effort }):
 		// A level the measurement could not decide is unknown, and an unknown level passes.
 	case efforts == nil && strings.TrimSpace(t.Effort) == "":
@@ -298,7 +315,7 @@ type TargetProblem struct {
 }
 
 // SettingProblems applies the setting rule to every target with the stored model lists.
-func SettingProblems(ctx context.Context, roles config.Roles, load func(context.Context, string) (map[string]codex.Model, error)) ([]TargetProblem, error) {
+func (registry Registry) SettingProblems(ctx context.Context, roles config.Roles, states StateStore) ([]TargetProblem, error) {
 	lists := map[string]map[string]codex.Model{}
 	var problems []TargetProblem
 	for name, targets := range roles.All() {
@@ -306,7 +323,8 @@ func SettingProblems(ctx context.Context, roles config.Roles, load func(context.
 			models, ok := lists[t.Provider]
 			if !ok {
 				var err error
-				if models, err = load(ctx, t.Provider); err != nil {
+				p, _ := registry.Find(t.Provider)
+				if models, err = states.LoadModels(ctx, p); err != nil {
 					return nil, err
 				}
 				lists[t.Provider] = models
@@ -322,7 +340,7 @@ func SettingProblems(ctx context.Context, roles config.Roles, load func(context.
 // CheckNewSettings refuses roles a person is saving when a target the save adds or changes
 // breaks the setting rule. A target the settings already hold with the same effort and
 // service tier passes: the role row shows why and calls skip it, so it cannot block fixing another.
-func CheckNewSettings(ctx context.Context, roles, saved config.Roles, load func(context.Context, string) (map[string]codex.Model, error)) error {
+func (registry Registry) CheckNewSettings(ctx context.Context, roles, saved config.Roles, states StateStore) error {
 	key := func(role string, t config.Target) [5]string {
 		return [5]string{role, t.Provider, t.Model, t.Effort, t.ServiceTier}
 	}
@@ -332,7 +350,7 @@ func CheckNewSettings(ctx context.Context, roles, saved config.Roles, load func(
 			held[key(name, t)] = true
 		}
 	}
-	problems, err := SettingProblems(ctx, roles, load)
+	problems, err := registry.SettingProblems(ctx, roles, states)
 	if err != nil {
 		return err
 	}
@@ -350,6 +368,10 @@ func featureList(values []string) string {
 	}
 	if len(values) == 0 {
 		return "없음"
+	}
+	if i := slices.Index(values, ""); i >= 0 {
+		values = slices.Clone(values)
+		values[i] = "기본"
 	}
 	return strings.Join(values, ", ")
 }

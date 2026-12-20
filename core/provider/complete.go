@@ -20,6 +20,7 @@ import (
 var ErrAllBlocked = errors.New("all provider accounts blocked")
 
 type accounts struct {
+	providers    Registry
 	measureLocks sync.Map // [provider, model] to *sync.Mutex
 	measured     sync.Map // [provider, model, account] measured in this process
 	reported     sync.Map // target check failures already written to progress
@@ -61,12 +62,16 @@ func (a *account) available(t config.Target, file accountFile, transport *http.C
 	q, state, _ := a.pool.states.Load(a.provider, a.key)
 	a.quota = q
 	if a.client == nil || !info.ModTime().Equal(a.stamp) || state != (State{}) {
-		auth, err := file.auth(t.Provider)
+		p, ok := a.pool.providers.Find(t.Provider)
+		if !ok {
+			return nil, codex.ErrAuthFileInvalid
+		}
+		auth, err := file.auth(p)
 		if err != nil {
 			return nil, err
 		}
 		a.auth, a.stamp = auth, info.ModTime()
-		a.client = codex.NewClient(auth, providerPresets[t.Provider](auth), transport)
+		a.client = codex.NewClient(auth, options(p), transport)
 	}
 	rejected, err := state.CurrentRejection(a.pool.states, a.provider, a.key, a.auth.Revision())
 	if err != nil {
@@ -164,7 +169,6 @@ func (r *Role) Complete(ctx context.Context, req codex.Request) (result codex.Re
 	var last, blocked error
 	var attempted bool
 	skipped := map[string]bool{}
-	failedProviders := map[string]bool{}
 	// A target its model's list refuses is skipped once, for every account, and shown as an attempt.
 	refused := map[[2]string]bool{}
 	list, err := r.candidates(order, req)
@@ -178,15 +182,10 @@ func (r *Role) Complete(ctx context.Context, req codex.Request) (result codex.Re
 			return codex.Response{Tried: tried}, err
 		}
 		target := [2]string{t.Provider, t.Model}
-		if failedProviders[t.Provider] || skipped[f.key] || refused[target] {
+		if skipped[f.key] || refused[target] {
 			continue
 		}
 		res, err, advance := r.attempt(ctx, req, t, f, skipped, attempted)
-		if errors.Is(err, codex.ErrClientVersion) {
-			failedProviders[t.Provider] = true
-			res = codex.Response{Provider: t.Provider, Model: t.Model}
-			advance = true
-		}
 		attempted = attempted || res.Account != ""
 		if !advance {
 			res.Tried = tried
@@ -208,7 +207,7 @@ func accountBlocked(err error) bool {
 	_, quota := errors.AsType[*codex.ErrQuotaReached](err)
 	_, rejected := errors.AsType[*codex.ErrProviderRejected](err)
 	_, credit := errors.AsType[*codex.ErrCreditExhausted](err)
-	return quota || rejected || credit || errors.Is(err, codex.ErrAuthFileInvalid) || errors.Is(err, codex.ErrAccountIDMissing)
+	return quota || rejected || credit || errors.Is(err, codex.ErrAuthFileInvalid)
 }
 
 // A catalog lookup has already tried the provider's available accounts.
@@ -266,7 +265,8 @@ func (r *Role) attempt(ctx context.Context, req codex.Request, t config.Target, 
 	if err != nil {
 		return codex.Response{}, err, true
 	}
-	req = issuedTo(req, codex.Destination{Provider: t.Provider, Model: t.Model, Account: f.key})
+	req.Destination = codex.Destination{Provider: t.Provider, Model: t.Model, Account: f.key}
+	req.Items = reasoningFor(req.Items, f.key)
 	if restart && req.Stream != nil {
 		req.Stream(codex.StreamEvent{Restart: true})
 	}
@@ -294,16 +294,6 @@ func (r *Role) attempt(ctx context.Context, req codex.Request, t config.Target, 
 		a.mu.Unlock()
 	}
 	return res, err, advance
-}
-
-// issuedTo keeps only what the destination itself issued: its encrypted reasoning and its routing token.
-func issuedTo(req codex.Request, to codex.Destination) codex.Request {
-	req.Destination = to
-	req.Items = reasoningFor(req.Items, to.Account)
-	if req.Route.Destination != to {
-		req.Route = codex.Route{}
-	}
-	return req
 }
 
 // Provider-specific encrypted reasoning and signatures belong to the issuing account.

@@ -33,7 +33,7 @@ func checkRejection(t *testing.T, j *consoleJob, c *testConsole, reason string) 
 		t.Fatalf("status: %v: %s", err, out)
 	}
 	for _, a := range result.Accounts {
-		if a.Account != "codex" {
+		if a.Account != "openai" {
 			continue
 		}
 		if a.State != nil {
@@ -43,7 +43,7 @@ func checkRejection(t *testing.T, j *consoleJob, c *testConsole, reason string) 
 			if a.Rejection != nil || strings.Contains(string(out), "거부됨") {
 				t.Fatalf("stale rejection: %+v, %s", a.Rejection, out)
 			}
-		} else if a.Rejection == nil || a.Rejection.Status != 401 || a.Rejection.Reason != reason || !strings.Contains(string(out), reason) || !strings.Contains(string(out), "theora login codex") {
+		} else if a.Rejection == nil || a.Rejection.Status != 401 || a.Rejection.Reason != reason || !strings.Contains(string(out), reason) || !strings.Contains(string(out), "theora login openai") {
 			t.Fatalf("missing current rejection: %+v, %s", a.Rejection, out)
 		}
 		return
@@ -89,87 +89,32 @@ func TestSRTConsoleProviderNewCredential(t *testing.T) {
 			t.Fatalf("%s: used %v, error %v", key, used.Load(), err)
 		}
 	}
-	testdir.Write(t, filepath.Join(j.profile, ".theora", "secrets", "codex-auth-2.json"), `{"provider":"codex","api_key":"second-key"}`)
+	testdir.Write(t, filepath.Join(j.profile, ".theora", "secrets", "openai-auth-2.json"), `{"provider":"openai","api_key":"second-key"}`)
 	runWith("second-key")
 	checkRejection(t, j, c, reason)
-	path := filepath.Join(j.profile, ".theora", "secrets", "codex-auth.json")
-	testdir.Write(t, path, `{"provider":"codex","api_key":"updated-key"}`)
+	path := filepath.Join(j.profile, ".theora", "secrets", "openai-auth.json")
+	testdir.Write(t, path, `{"provider":"openai","api_key":"updated-key"}`)
 	runWith("updated-key")
 	// Returning to the original revision exposes any rejection that was merely hidden.
-	testdir.Write(t, path, `{"provider":"codex","api_key":"fixture"}`)
+	testdir.Write(t, path, `{"provider":"openai","api_key":"fixture"}`)
 	checkRejection(t, j, c, "")
-	testdir.Write(t, path, `{"provider":"codex","api_key":"updated-key"}`)
+	testdir.Write(t, path, `{"provider":"openai","api_key":"updated-key"}`)
 	checkRejection(t, j, c, "")
-}
-
-func checkRegistryFallback(t *testing.T) {
-	t.Parallel()
-	j := consoleNewJob(t)
-	dir := filepath.Join(j.profile, ".theora", "secrets")
-	for _, suffix := range []string{"", "-2"} {
-		testdir.WriteJSON(t, filepath.Join(dir, "codex-auth"+suffix+".json"), accountOAuth("codex"))
-	}
-	testdir.Write(t, filepath.Join(dir, "coral-auth.json"), `{"provider":"coral","api_key":"working-key"}`)
-	roles := allRoles(modelTarget("coral", "chat"))
-	roles.Implementer = append([]config.Target{
-		{Provider: "codex", Model: "unlisted", Effort: "low"},
-		modelTarget("codex", "second"),
-	}, roles.Implementer...)
-	writeSettings(t, j.home, roles)
-	var queries atomic.Int32
-	reply := testdir.ModelHandler(t, j.answer())
-	server := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Host == "registry.npmjs.org" && r.URL.Path == "/@openai/codex/latest" {
-			queries.Add(1)
-			http.Error(w, "offline", 503)
-			return
-		}
-		if r.Host != "inference.coralbricks.ai" {
-			t.Errorf("unexpected provider %s", r.Host)
-		}
-		reply(w, r)
-	})
-	if err := taskRunnerWithServer(t, j.home, j.profile, j.id, server)(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	c := startConsole(t, j.home, j.profile, "")
-	var d struct {
-		Switches []struct{ Summary string } `json:"provider_switches"`
-	}
-	c.get("/api/tasks/"+j.id, &d)
-	if queries.Load() != 1 || len(d.Switches) != 1 || d.Switches[0].Summary != "codex/unlisted · 클라이언트 버전 조회 실패 → coral/author" {
-		t.Fatalf("registry requests %d, switches %+v", queries.Load(), d.Switches)
-	}
-	events := c.events(t.Context(), "0")
-	for {
-		e := events.next(t, "provider response")
-		if e.Kind == "ready" {
-			break
-		}
-		if e.Kind == "model_response" && strings.Contains(e.Data, "registry.npmjs.org") && strings.Contains(e.Data, "503") {
-			return
-		}
-	}
-	t.Fatal("missing registry error on the successful response")
 }
 
 func checkUnlistedModel(t *testing.T) {
 	t.Parallel()
 	j := consoleNewJob(t)
-	testdir.WriteJSON(t, filepath.Join(j.profile, ".theora", "secrets", "codex-auth.json"), accountOAuth("codex"))
-	roles := allRoles(modelTarget("codex", "chat"))
-	unlisted := config.Target{Provider: "codex", Model: "unlisted", Effort: "low"}
+	roles := allRoles(modelTarget("openai", "chat"))
+	unlisted := config.Target{Provider: "openai", Model: "unlisted", Effort: "low"}
 	roles.Implementer = append([]config.Target{unlisted}, roles.Implementer...)
 	roles.Reviewer = append([]config.Target{unlisted}, roles.Reviewer...)
 	writeSettings(t, j.home, roles)
-	var registry, catalog atomic.Int32
+	var catalog atomic.Int32
 	reply := testdir.ModelHandler(t, j.answer())
 	server := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.Host + r.URL.Path {
-		case "registry.npmjs.org/@openai/codex/latest":
-			registry.Add(1)
-			io.WriteString(w, `{"version":"1.8.42"}`)
-		case "chatgpt.com/backend-api/codex/models":
+		case "api.openai.com/v1/models":
 			catalog.Add(1)
 			io.WriteString(w, `{"models":[{"slug":"chat","context_window":100000}]}`)
 		default:
@@ -179,8 +124,8 @@ func checkUnlistedModel(t *testing.T) {
 	if err := taskRunnerWithServer(t, j.home, j.profile, j.id, server)(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if registry.Load() != 1 || catalog.Load() != 1 {
-		t.Fatalf("registry %d, catalog %d", registry.Load(), catalog.Load())
+	if catalog.Load() != 1 {
+		t.Fatalf("catalog %d", catalog.Load())
 	}
 	c := startConsole(t, j.home, j.profile, "")
 	var d struct {
@@ -188,7 +133,7 @@ func checkUnlistedModel(t *testing.T) {
 	}
 	c.get("/api/tasks/"+j.id, &d)
 	for _, role := range []string{"implementer", "reviewer"} {
-		want := "codex/unlisted · 건너뜀 · roles." + role + ": 목록에 없음 → codex/"
+		want := "openai/unlisted · 건너뜀 · roles." + role + ": 목록에 없음 → openai/"
 		if !slices.ContainsFunc(d.Switches, func(s struct{ Summary string }) bool { return strings.Contains(s.Summary, want) }) {
 			t.Fatalf("missing %s in %+v", want, d.Switches)
 		}
@@ -199,15 +144,14 @@ func checkUnlistedModel(t *testing.T) {
 // Task detail says why for each.
 func TestConsoleProviderSwitch(t *testing.T) {
 	t.Parallel()
-	t.Run("registry failure switches provider", checkRegistryFallback)
 	t.Run("unlisted model across roles", checkUnlistedModel)
 	j := consoleNewJob(t)
-	testdir.Write(t, filepath.Join(j.profile, ".theora", "secrets", "codex-auth-2.json"), `{"provider":"codex","api_key":"second-key"}`)
+	testdir.Write(t, filepath.Join(j.profile, ".theora", "secrets", "openai-auth-2.json"), `{"provider":"openai","api_key":"second-key"}`)
 	// A settings file written by hand: the list says nothing about this model's effort, so it needs one.
-	roles := allRoles(modelTarget("codex", "chat"))
+	roles := allRoles(modelTarget("openai", "chat"))
 	roles.Implementer = append([]config.Target{
-		{Provider: "codex", Model: "unwritten", ContextWindow: 100000},
-		{Provider: "codex", Model: "unlisted", Effort: "low"},
+		{Provider: "openai", Model: "unwritten", ContextWindow: 100000},
+		{Provider: "openai", Model: "unlisted", Effort: "low"},
 	}, roles.Implementer...)
 	writeSettings(t, j.home, roles)
 	answers := j.answers()
@@ -235,8 +179,8 @@ func TestConsoleProviderSwitch(t *testing.T) {
 		} `json:"provider_switches"`
 	}
 	c.get("/api/tasks/"+j.id, &d)
-	skip := "codex/unwritten · 건너뜀 · roles.implementer: 목록이 effort를 알려 주지 않아 effort를 적어야 합니다 → codex/unlisted · 건너뜀 · roles.implementer: 목록 조회 실패 → codex/author"
-	if len(d.Switches) != 2 || strings.Join(d.Switches[0].Accounts, ",") != "codex" || strings.Join(d.Switches[1].Accounts, ",") != "," || !strings.Contains(d.Switches[0].Summary, "계정 한도") || d.Switches[1].Summary != skip {
+	skip := "openai/unwritten · 건너뜀 · roles.implementer: 목록이 effort를 알려 주지 않아 effort를 적어야 합니다 → openai/unlisted · 건너뜀 · roles.implementer: 목록 조회 실패 → openai/author"
+	if len(d.Switches) != 2 || strings.Join(d.Switches[0].Accounts, ",") != "openai" || strings.Join(d.Switches[1].Accounts, ",") != "," || !strings.Contains(d.Switches[0].Summary, "계정 한도") || d.Switches[1].Summary != skip {
 		t.Fatalf("account switch and skipped target in progress: %+v", d.Switches)
 	}
 	events := c.events(t.Context(), "0")

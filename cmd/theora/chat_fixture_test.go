@@ -34,8 +34,13 @@ func linkFolder(t *testing.T, link, target string) {
 // configureModel gives the test profile a fixture API key and configures task roles.
 func configureModel(t *testing.T, home, profile string) {
 	t.Helper()
-	writeSettings(t, home, allRoles(modelTarget("codex", "chat")))
-	testdir.Write(t, filepath.Join(profile, ".theora", "secrets", "codex-auth.json"), `{"provider":"codex","api_key":"fixture"}`)
+	writeSettings(t, home, allRoles(modelTarget("openai", "chat")))
+	writeOpenAIKey(t, profile, "fixture")
+}
+
+func writeOpenAIKey(t *testing.T, profile, key string) {
+	t.Helper()
+	testdir.WriteJSON(t, filepath.Join(profile, ".theora", "secrets", "openai-auth.json"), map[string]string{"provider": "openai", "api_key": key})
 }
 
 // seedProject commits the shared project contract before any test runs, so no
@@ -65,7 +70,7 @@ func (c *testConsole) createConversation(repo, text string) string {
 
 func (c *testConsole) createConversationWithMode(repo, text, mode string) string {
 	c.t.Helper()
-	return c.createWithModel(repo, text, mode, modelTarget("codex", "chat"))
+	return c.createWithModel(repo, text, mode, modelTarget("openai", "chat"))
 }
 
 func (c *testConsole) createWithModel(repo, text, mode string, target config.Target) string {

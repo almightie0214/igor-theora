@@ -45,7 +45,9 @@ func (s *Store) ReadInbox(ids []int64, all bool, project string) error {
 	return err
 }
 
-const contextRatio = `(SELECT 1.0*u.input/nullif(m.context_window,0) FROM usage u LEFT JOIN provider_models m USING(provider,model)
+// Usage records public IDs; only the current definition's catalog survives reconciliation.
+const contextRatio = `(SELECT 1.0*u.input/nullif(m.context_window,0) FROM usage u LEFT JOIN provider_models m
+ ON m.model=u.model AND (m.provider=u.provider OR (u.provider GLOB 'custom:*' AND m.provider GLOB u.provider||'@*'))
  WHERE u.session_id=s.id ORDER BY u.rowid DESC LIMIT 1)`
 const sessionEvents = ` FROM events e WHERE e.task_id=s.task_id AND e.transcript_path=s.checkpoint_path`
 

@@ -27,8 +27,8 @@ func TestSRTAccountRoleModelOrder(t *testing.T) {
 	repo := projectRepo(t)
 	c := startConsole(t, home, profile, model)
 	events := c.events(t.Context(), "")
-	roles := allRoles(modelTarget("codex", "chat"))
-	a, b := modelTarget("codex", "reader-a"), modelTarget("codex", "reader-b")
+	roles := allRoles(modelTarget("openai", "chat"))
+	a, b := modelTarget("openai", "reader-a"), modelTarget("openai", "reader-b")
 	for _, order := range [][]config.Target{{a, b}, {b, a}} {
 		roles.Reader = order
 		c.call("PUT", "/api/settings/roles", map[string]any{"roles": roles}, 200)
@@ -47,7 +47,7 @@ func TestTaskMissingRolesLeavesChatAvailable(t *testing.T) {
 	c.waitCleanup()
 	events := c.events(t.Context(), "")
 
-	only := config.Roles{Orchestrator: []config.Target{modelTarget("codex", "chat")}}
+	only := config.Roles{Orchestrator: []config.Target{modelTarget("openai", "chat")}}
 	c.call("PUT", "/api/settings/roles", map[string]any{"roles": only}, 200)
 	got := string(c.call("POST", "/api/tasks/"+id+"/run", nil, 409))
 	if !strings.Contains(got, "구현자·리뷰어") || strings.Contains(got, "조율자") {
@@ -73,8 +73,8 @@ func TestSRTAccountConversationModel(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	home, profile := configuredHome(t)
-	roles := allRoles(modelTarget("codex", "chat"))
-	roles.Implementer = []config.Target{modelTarget("codex", "other")}
+	roles := allRoles(modelTarget("openai", "chat"))
+	roles.Implementer = []config.Target{modelTarget("openai", "other")}
 	writeSettings(t, home, roles)
 	const question = "Which model received this message?"
 	model := testdir.ModelServer(t, testdir.ByModel(map[string]testdir.Answer{
@@ -90,7 +90,7 @@ func TestSRTAccountConversationModel(t *testing.T) {
 	events := c.events(t.Context(), "")
 	path := c.createConversation(repo, "Hello")
 	c.waitReply(events, path, "Hello from chat")
-	c.call("PUT", path+"/model", config.Target{Provider: "codex", Model: "other", Effort: "low"}, 200)
+	c.call("PUT", path+"/model", config.Target{Provider: "openai", Model: "other", Effort: "low"}, 200)
 	c.sendMessage(path, question)
 	c.waitReply(events, path, "Received by other")
 }

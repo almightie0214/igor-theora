@@ -404,7 +404,7 @@ func saveLimits(db *store.Store, id string, task Task, m meter, cost int64) erro
 	return db.ChangeLimits(id, task.StoredSpec(), m, string(task.Controls))
 }
 
-// Chat Completions, Gemini and Codex do not request separate cache creation. A missing
+// Chat Completions, Gemini and OpenAI do not request separate cache creation. A missing
 // hit count is priceable only when a hit and a fresh input cost the same.
 func validCounts(u codex.Usage, provider string, p config.Price) (bool, bool) {
 	counts := u.Known.Input && u.Known.Output && u.Input >= 0 && u.Output >= 0
@@ -417,7 +417,7 @@ func validCounts(u codex.Usage, provider string, p config.Price) (bool, bool) {
 		hit, _ := config.Micros(p.Cached)
 		read = input == hit
 	}
-	writes := u.Known.CacheWrite || provider == "codex" || provider == "hive" || provider == "vertex"
+	writes := u.Known.CacheWrite || implicitCacheWrites(provider)
 	return counts, read && writes && u.CachedInput >= 0 && u.CacheWrite >= 0 && u.CachedInput <= u.Input-u.CacheWrite
 }
 
@@ -477,7 +477,7 @@ func (m *meter) recount(db *store.Store, id string, prices config.Prices) error 
 }
 
 func (b *budget) unreported(id string, call invocation, resp *codex.Response, lookup bool, next meter) error {
-	if !lookup && resp.ResponseID != "" && call.Provider == "codex" {
+	if !lookup && resp.ResponseID != "" && call.Provider == "openai" {
 		call.ResponseID = resp.ResponseID
 		next.Calls[id] = call
 		if err := b.persist(next); err != nil {
@@ -491,10 +491,17 @@ func (b *budget) unreported(id string, call invocation, resp *codex.Response, lo
 	return b.unknown(next)
 }
 
-func pricedProtocol(provider string) bool {
+// Compatible APIs use the same accounting as their native protocols. The
+// Messages decoder already requires cache creation counts for known input.
+func implicitCacheWrites(provider string) bool {
 	switch provider {
-	case "codex", "claude", "xai", "coral", "tokenharbor", "hive", "vertex", "google", "typesafe":
+	case "openai", "hive", "vertex", "gemini":
 		return true
 	}
-	return false
+	return strings.HasPrefix(provider, "custom:")
+}
+
+func pricedProtocol(provider string) bool {
+	_, known := codex.ProviderByID(provider)
+	return known || strings.HasPrefix(provider, "custom:")
 }

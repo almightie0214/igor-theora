@@ -523,7 +523,7 @@ func checkPieceRoundUsage(t *testing.T, p store.PieceStatus, id, status string, 
 func TestConsoleReviewArchive(t *testing.T) {
 	t.Parallel()
 	home, profile := configuredHome(t)
-	testdir.WriteJSON(t, filepath.Join(home, "config", "theora.json"), map[string]any{"roles": allRoles(modelTarget("codex", "chat")), "task_defaults": map[string]string{"landing_mode": "review"}})
+	testdir.WriteJSON(t, filepath.Join(home, "config", "theora.json"), map[string]any{"roles": allRoles(modelTarget("openai", "chat")), "task_defaults": map[string]string{"landing_mode": "review"}})
 	j := consoleAddJob(t, home, profile, projectRepo(t))
 	j.finish()
 	c := startConsole(t, home, profile, "")

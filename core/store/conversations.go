@@ -28,12 +28,12 @@ type Conversation struct {
 	SeenAt         string `json:"seen_at"`
 	Mode           string `json:"mode"`
 	// Model answers this conversation; the console changes it per conversation.
-	Model  config.Target `json:"model"`
-	Dir    string        `json:"-"`
-	Status string        `json:"status"`
-	Error  string        `json:"error,omitempty"`
-	Unread bool          `json:"unread"`
-	Usage  UsageTotals   `json:"usage"`
+	Model  config.ChatTarget `json:"model"`
+	Dir    string            `json:"-"`
+	Status string            `json:"status"`
+	Error  string            `json:"error,omitempty"`
+	Unread bool              `json:"unread"`
+	Usage  UsageTotals       `json:"usage"`
 }
 
 // HumanWord.Delivery is now or later while the word waits for the assistant's next model
@@ -61,7 +61,7 @@ func (w HumanWord) empty() bool {
 // Conversation numbers increase on creation, even if the wall clock changes.
 const latestConversation = " FROM conversations JOIN item_lifetimes USING(id) WHERE archived_at IS NULL ORDER BY length(id) DESC,id DESC LIMIT 1"
 
-func (s *Store) ConversationDefaults() (string, *config.Target, error) {
+func (s *Store) ConversationDefaults() (string, *config.ChatTarget, error) {
 	var mode string
 	var raw []byte
 	err := s.db.QueryRow("SELECT mode,model"+latestConversation).Scan(&mode, &raw)
@@ -71,14 +71,14 @@ func (s *Store) ConversationDefaults() (string, *config.Target, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	var model config.Target
+	var model config.ChatTarget
 	if err = json.Unmarshal(raw, &model); err != nil {
 		return "", nil, err
 	}
 	return mode, &model, nil
 }
 
-func (s *Store) CreateConversation(repo, task, parentDir, mode string, model config.Target, first HumanWord, prepare func(dir string) error) (Conversation, error) {
+func (s *Store) CreateConversation(repo, task, parentDir, mode string, model config.ChatTarget, first HumanWord, prepare func(dir string) error) (Conversation, error) {
 	var c Conversation
 	if first.empty() {
 		return c, errors.New("첫 말이 비어 있음")
@@ -201,7 +201,7 @@ func (s *Store) SeeConversation(id string) error {
 func (s *Store) SetConversationMode(id, mode string) error {
 	return changedOne(s.exec("UPDATE conversations SET mode=? WHERE id=?", mode, id))
 }
-func (s *Store) SetConversationModel(id string, model config.Target) error {
+func (s *Store) SetConversationModel(id string, model config.ChatTarget) error {
 	return changedOne(s.exec("UPDATE conversations SET model=? WHERE id=?", jsonText{model}, id))
 }
 

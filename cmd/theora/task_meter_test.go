@@ -17,21 +17,29 @@ import (
 )
 
 func TestTaskProviderCost(t *testing.T) {
-	for _, provider := range []string{"hive", "vertex"} {
+	for _, provider := range []string{"hive", "vertex", "gemini", "custom:local"} {
 		t.Run(provider, func(t *testing.T) {
 			t.Parallel()
 			home, profile := configuredHome(t)
-			key := filepath.Join(profile, ".theora", "secrets", provider+"-auth.json")
-			if provider == "vertex" {
-				testdir.WriteJSON(t, key, accountVertexCredential(t))
-			} else {
-				testdir.WriteJSON(t, key, map[string]string{"provider": provider, "api_key": "fake-key"})
-			}
-			testdir.WriteJSON(t, filepath.Join(home, "config", "theora.json"), map[string]any{
+			settings := map[string]any{
 				"roles":         allRoles(modelTarget(provider, "chat")),
 				"task_defaults": map[string]string{"max_cost_usd": "0.000010"},
 				"task_prices":   map[string]any{provider + "/planner": map[string]string{"date": "2026-12-20", "input": "1", "cached_input": "0.5", "cache_write": "3", "output": "2"}},
-			})
+			}
+			testdir.WriteJSON(t, filepath.Join(home, "config", "theora.json"), settings)
+			if provider == "custom:local" {
+				c := startConsole(t, home, profile, "")
+				c.call("PUT", settingsProviders, config.ProviderSettings{Custom: []config.CustomProvider{{ID: provider, BaseURL: "http://localhost:8080/v1", Format: "chat_completions"}}}, 200)
+				c.call("POST", "/api/accounts", map[string]string{"provider": provider}, 200)
+				c.stop()
+			} else {
+				key := filepath.Join(profile, ".theora", "secrets", provider+"-auth.json")
+				if provider == "vertex" {
+					testdir.WriteJSON(t, key, accountVertexCredential(t))
+				} else {
+					testdir.WriteJSON(t, key, map[string]string{"provider": provider, "api_key": "fake-key"})
+				}
+			}
 			j := consoleAddJob(t, home, profile, projectRepo(t))
 			server := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
 				if r.Host == "oauth2.googleapis.com" {
@@ -43,7 +51,10 @@ func TestTaskProviderCost(t *testing.T) {
 					return
 				}
 				w.Header().Set("Content-Type", "text/event-stream")
-				if provider == "hive" {
+				if provider == "custom:local" && (r.Host+r.URL.Path != "localhost:8080/v1/chat/completions" || r.Header.Get("Authorization") != "") {
+					t.Error("wrong custom role endpoint or auth")
+				}
+				if provider == "hive" || provider == "custom:local" {
 					io.WriteString(w, "data: "+`{"choices":[{"index":0,"delta":{"content":"OK"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":3,"prompt_tokens_details":{"cached_tokens":4}}}`+"\n\ndata: [DONE]\n\n")
 				} else {
 					io.WriteString(w, "data: "+`{"candidates":[{"content":{"role":"model","parts":[{"text":"OK"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":2,"thoughtsTokenCount":1,"cachedContentTokenCount":4}}`+"\n\n")
@@ -135,7 +146,7 @@ func TestTaskMissingUsageInterruptedStop(t *testing.T) {
 			w.WriteHeader(404)
 			return
 		}
-		if accountProbe(t, w, r, "codex") {
+		if accountProbe(t, w, r, "openai") {
 			return
 		}
 		calls.Add(1)
@@ -171,7 +182,7 @@ func TestSRTNetworkUsageAfterLimit(t *testing.T) {
 
 func checkDecisionAfterLimit(t *testing.T, target config.Target) {
 	j, _, proxy := networkJob(t)
-	roles := allRoles(modelTarget("codex", "chat"))
+	roles := allRoles(modelTarget("openai", "chat"))
 	roles.Judge = []config.Target{target}
 	writeSettings(t, j.home, roles)
 	testdir.WriteJSON(t, filepath.Join(j.profile, ".theora", "secrets", target.Provider+"-auth.json"), map[string]string{"provider": target.Provider, "api_key": "fixture"})

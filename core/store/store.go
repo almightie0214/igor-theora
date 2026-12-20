@@ -29,11 +29,11 @@ type Store struct {
 	db       *sql.DB
 	home     string
 	signal   changeSignal
-	catalogs sync.Map // provider ID to *provider.Catalog
+	catalogs sync.Map // provider catalog key to *provider.Catalog
 }
 
-func (s *Store) Catalog(id string) *provider.Catalog {
-	catalog, _ := s.catalogs.LoadOrStore(id, &provider.Catalog{})
+func (s *Store) Catalog(key string) *provider.Catalog {
+	catalog, _ := s.catalogs.LoadOrStore(key, &provider.Catalog{})
 	return catalog.(*provider.Catalog)
 }
 

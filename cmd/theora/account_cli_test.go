@@ -56,7 +56,7 @@ func TestSRTAccountLogin(t *testing.T) {
 		c.call("PUT", "/api/accounts/order", map[string]any{"provider": "coral", "accounts": keys}, status)
 	}
 	order([]string{"coral-2", "coral"}, 200)
-	for _, wrong := range [][]string{{"coral"}, {"coral-2", "coral-2"}, {"coral", "codex"}} {
+	for _, wrong := range [][]string{{"coral"}, {"coral-2", "coral-2"}, {"coral", "openai"}} {
 		order(wrong, 400)
 	}
 	next := c.createWithModel(repo, "Which account starts this conversation?", "", modelTarget("coral", "chat"))
@@ -71,7 +71,7 @@ func checkConsoleRegistration(t *testing.T, c *testConsole, second string) {
 	t.Helper()
 	body := map[string]string{"provider": "coral", "key": second}
 	for _, invalid := range []map[string]string{
-		{"provider": "unknown", "key": second}, {"provider": "xai", "key": second},
+		{"provider": "unknown", "key": second}, {"provider": "xai", "key": ""},
 		{"provider": "coral", "key": " "}, {"provider": "vertex", "key": second},
 		{"provider": "coral", second: "unknown field"}, {"provider": "coral", "key": strings.Repeat(second, 8192)},
 	} {
@@ -122,8 +122,8 @@ func TestAccountOrderError(t *testing.T) {
 	t.Parallel()
 	home, profile := configuredHome(t)
 	dir := filepath.Join(profile, ".theora", "secrets")
-	testdir.Write(t, filepath.Join(dir, "codex-auth-2.json"), `{"provider":"codex","api_key":"second"}`)
-	broken := filepath.Join(dir, "codex-auth-3.json")
+	testdir.Write(t, filepath.Join(dir, "openai-auth-2.json"), `{"provider":"openai","api_key":"second"}`)
+	broken := filepath.Join(dir, "openai-auth-3.json")
 	testdir.Write(t, broken, `{"api_key":"synthetic-invalid-key"}`)
 	path := filepath.Join(dir, "accounts.json")
 	testdir.Write(t, path, "{\n !")
@@ -137,15 +137,15 @@ func TestAccountOrderError(t *testing.T) {
 		Error string `json:"order_error"`
 	}
 	c.get("/api/accounts", &list)
-	if len(list.Accounts) < 3 || list.Accounts[0].Account != "codex" || list.Accounts[1].Account != "codex-2" || !strings.Contains(list.Error, path+":2:2:") {
+	if len(list.Accounts) < 3 || list.Accounts[0].Account != "openai" || list.Accounts[1].Account != "openai-2" || !strings.Contains(list.Error, path+":2:2:") {
 		t.Fatalf("accounts: %+v", list)
 	}
 	row := list.Accounts[2]
-	if row.Account != "codex-3" || row.LoggedIn || row.Kind != "" || !strings.Contains(row.AuthError, broken) || strings.Contains(row.AuthError, "synthetic-invalid-key") {
+	if row.Account != "openai-3" || row.LoggedIn || row.Kind != "" || !strings.Contains(row.AuthError, broken) || strings.Contains(row.AuthError, "synthetic-invalid-key") {
 		t.Fatalf("unreadable account: %+v", row)
 	}
 	out, err := childCLI(t, home, profile, "", "status").CombinedOutput()
-	if err != nil || !strings.Contains(string(out), broken) || !strings.Contains(string(out), list.Error) || !strings.Contains(string(out), "codex-2") {
+	if err != nil || !strings.Contains(string(out), broken) || !strings.Contains(string(out), list.Error) || !strings.Contains(string(out), "openai-2") {
 		t.Fatalf("status: %v: %s", err, out)
 	}
 	checkBrokenAccounts(t, c, path, broken, list.Error)
@@ -157,10 +157,10 @@ func checkBrokenAccounts(t *testing.T, c *testConsole, path, broken, warning str
 		method, path string
 		body         any
 	}{
-		{"PUT", "/order", map[string]any{"provider": "codex", "accounts": []string{"codex", "codex-2", "codex-3"}}},
-		{"PUT", "/codex/name", map[string]string{"provider": "codex", "name": "작업"}},
-		{"POST", "", map[string]string{"provider": "codex", "key": "new-key"}},
-		{"DELETE", "/codex-3", nil},
+		{"PUT", "/order", map[string]any{"provider": "openai", "accounts": []string{"openai", "openai-2", "openai-3"}}},
+		{"PUT", "/openai/name", map[string]string{"provider": "openai", "name": "작업"}},
+		{"POST", "", map[string]string{"provider": "openai", "key": "new-key"}},
+		{"DELETE", "/openai-3", nil},
 	} {
 		var problem struct{ Error string }
 		data := c.call(op.method, "/api/accounts"+op.path, op.body, 500)
@@ -174,7 +174,7 @@ func checkBrokenAccounts(t *testing.T, c *testConsole, path, broken, warning str
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	c.call("DELETE", "/api/accounts/codex-3", nil, 200)
+	c.call("DELETE", "/api/accounts/openai-3", nil, 200)
 	if _, err := os.Stat(broken); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("unreadable account was not removed: %v", err)
 	}
@@ -186,22 +186,23 @@ func TestAccountRefreshQuotas(t *testing.T) {
 	home, profile := testdir.Home(t)
 	secrets := filepath.Join(profile, ".theora", "secrets")
 	for _, suffix := range []string{"", "-2"} {
-		credential := accountOAuth("codex")
-		credential["account_id"] = "member" + suffix
-		credential["access_token"] = "token" + suffix
-		testdir.WriteJSON(t, filepath.Join(secrets, "codex-auth"+suffix+".json"), credential)
+		testdir.WriteJSON(t, filepath.Join(secrets, "coral-auth"+suffix+".json"), map[string]string{"provider": "coral", "api_key": "token" + suffix})
 	}
 	var unavailable atomic.Bool
-	handler := codexHandler(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/backend-api/codex/models" {
+	started, release := make(chan struct{}, 1), make(chan struct{})
+	model := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/models" {
+			if !holdProvider(t, r, started, release) {
+				return
+			}
 			fmt.Fprint(w, `{"models":[]}`)
 			return
 		}
-		if r.URL.Path != "/backend-api/wham/usage" {
+		if r.Host+r.URL.Path != "inference.coralbricks.ai/v1/quota" {
 			http.NotFound(w, r)
 			return
 		}
-		used, balance := 27, "19.50"
+		balance := "19.50"
 		switch r.Header.Get("Authorization") {
 		case "Bearer token":
 			if unavailable.Load() {
@@ -209,25 +210,15 @@ func TestAccountRefreshQuotas(t *testing.T) {
 				return
 			}
 		case "Bearer token-2":
-			used, balance = 10, "30.00"
+			balance = "30.00"
 			if unavailable.Load() {
-				used, balance = 40, "21.00"
+				balance = "21.00"
 			}
 		default:
 			http.Error(w, "unknown account", http.StatusForbidden)
 			return
 		}
-		fmt.Fprintf(w, `{"rate_limit":{"primary_window":{"used_percent":%d,"limit_window_seconds":18000}},"credits":{"balance":%q}}`, used, balance)
-	})
-	started, release := make(chan struct{}, 1), make(chan struct{})
-	var requests atomic.Int32
-	model := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Host == "registry.npmjs.org" && requests.Add(1) == 2 {
-			if !holdProvider(t, r, started, release) {
-				return
-			}
-		}
-		handler(w, r)
+		fmt.Fprintf(w, `{"balance":%s}`, balance)
 	})
 	c := startConsole(t, home, profile, model)
 	refresh := func() map[string]string {
@@ -241,41 +232,31 @@ func TestAccountRefreshQuotas(t *testing.T) {
 	if failures := refresh(); len(failures) != 0 {
 		t.Fatalf("refresh: %v", failures)
 	}
-	accountWantQuota(t, c, "codex", 73, "19.50")
-	accountWantQuota(t, c, "codex-2", 90, "30.00")
+	accountWantQuota(t, c, "coral", "$19.50")
+	accountWantQuota(t, c, "coral-2", "$30.00")
 	c.heldRefresh(usedModelsPath+"/refresh", nil, started, release, func() {
 		unavailable.Store(true)
-		if failures := refresh(); len(failures) != 1 || failures["codex"] == "" {
+		if failures := refresh(); len(failures) != 1 || failures["coral"] == "" {
 			t.Fatalf("account errors: %v", failures)
 		}
-		accountWantQuota(t, c, "codex-2", 60, "21.00")
+		accountWantQuota(t, c, "coral-2", "$21.00")
 	})
-	if requests.Load() != 2 {
-		t.Fatalf("registry requests: %d", requests.Load())
-	}
 }
 
-func accountWantQuota(t *testing.T, c *testConsole, account string, remaining float64, credits string) {
+func accountWantQuota(t *testing.T, c *testConsole, account, credits string) {
 	t.Helper()
 	var list struct {
 		Accounts []struct {
 			Account, Credits string
-			Windows          []struct {
-				Remaining float64 `json:"remaining_percent"`
-			}
 		}
 	}
 	c.get("/api/accounts", &list)
 	for _, a := range list.Accounts {
 		if a.Account == account && a.Credits == credits {
-			for _, w := range a.Windows {
-				if w.Remaining == remaining {
-					return
-				}
-			}
+			return
 		}
 	}
-	t.Fatalf("expected %g%% and %s credits for %s, got %+v", remaining, credits, account, list.Accounts)
+	t.Fatalf("expected %s credits for %s, got %+v", credits, account, list.Accounts)
 }
 
 // Behavior 60: refreshing configured models shows available options and identifies a model that dropped its configured effort.
@@ -283,15 +264,15 @@ func TestAccountRefreshModels(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
 	// The catalog refresh deduplicates a target shared by the required roles.
-	chat := []config.Target{modelTarget("codex", "chat")}
+	chat := []config.Target{modelTarget("openai", "chat")}
 	roles := config.Roles{Orchestrator: chat, Implementer: chat, Reviewer: chat}
-	roles.Reader = []config.Target{{Provider: "codex", Model: "second", Effort: "low"}}
+	roles.Reader = []config.Target{{Provider: "openai", Model: "second", Effort: "low"}}
 	writeSettings(t, home, roles)
-	testdir.WriteJSON(t, filepath.Join(profile, ".theora", "secrets", "codex-auth.json"), accountOAuth("codex"))
+	writeOpenAIKey(t, profile, "fixture")
 	var dropped, unavailable atomic.Bool
 	var queries atomic.Int32
-	model := codexServer(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/backend-api/codex/models" {
+	model := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Host+r.URL.Path != "api.openai.com/v1/models" {
 			http.NotFound(w, r)
 			return
 		}
@@ -309,11 +290,11 @@ func TestAccountRefreshModels(t *testing.T) {
 		fmt.Fprintf(w, `{"models":[{"slug":"second","context_window":%d,"supported_reasoning_levels":[{"effort":"low"}]},{"slug":"unconfigured","supported_reasoning_levels":[{"effort":"low"}]},{"slug":"chat","context_window":100000,"supported_reasoning_levels":[%s],"service_tiers":[{"id":"priority"}]}]}`, second, efforts)
 	})
 	models := func() (string, error) {
-		out, err := childCLI(t, home, profile, model, "models", "codex").CombinedOutput()
+		out, err := childCLI(t, home, profile, model, "models", "openai").CombinedOutput()
 		return string(out), err
 	}
 	out, err := models()
-	if err != nil || !strings.Contains(out, "codex/chat") || !strings.Contains(out, "low") || !strings.Contains(out, "high") || !strings.Contains(out, "priority") {
+	if err != nil || !strings.Contains(out, "openai/chat") || !strings.Contains(out, "low") || !strings.Contains(out, "high") || !strings.Contains(out, "priority") {
 		t.Fatalf("model options: %v: %s", err, out)
 	}
 	c := startConsole(t, home, profile, model)
@@ -325,10 +306,10 @@ func TestAccountRefreshModels(t *testing.T) {
 	dropped.Store(true)
 	oldQueries := queries.Load()
 	out, err = models()
-	if err == nil || !strings.Contains(out, "codex/chat") || !strings.Contains(out, "지원하지") || !strings.Contains(out, "low") || !strings.Contains(out, "high") {
+	if err == nil || !strings.Contains(out, "openai/chat") || !strings.Contains(out, "지원하지") || !strings.Contains(out, "low") || !strings.Contains(out, "high") {
 		t.Fatalf("unsupported effort: %v: %s", err, out)
 	}
-	if queries.Load() != oldQueries+1 || !strings.Contains(out, "codex/second 200000 → 310000") {
+	if queries.Load() != oldQueries+1 || !strings.Contains(out, "openai/second 200000 → 310000") {
 		t.Fatalf("CLI before-and-after per provider: %s", out)
 	}
 	checkCatalogLogout(t, c)
@@ -342,7 +323,7 @@ func TestAccountRefreshModels(t *testing.T) {
 func checkManualModelFallback(t *testing.T, c *testConsole, models func() (string, error), reason string) {
 	t.Helper()
 	out, err := models()
-	if err == nil || !strings.Contains(out, "codex/second ") || !strings.Contains(out, "→ 실패") || !strings.Contains(out, "→ 100000") || !strings.Contains(out, "목록 조회 실패") {
+	if err == nil || !strings.Contains(out, "openai/second ") || !strings.Contains(out, "→ 실패") || !strings.Contains(out, "→ 100000") || !strings.Contains(out, "목록 조회 실패") {
 		t.Fatalf("mixed manual and provider windows: %v: %s", err, out)
 	}
 	var lists struct{ Roles config.Roles }
@@ -382,7 +363,7 @@ func checkUnknownWindow(t *testing.T, c *testConsole) {
 		}
 	}
 	check(0)
-	tgt := modelTarget("codex", "unconfigured")
+	tgt := modelTarget("openai", "unconfigured")
 	lists.Roles.Reader = append(lists.Roles.Reader, tgt)
 	c.call("PUT", "/api/settings/roles", lists, 200)
 	check(tgt.ContextWindow)
@@ -393,8 +374,8 @@ func checkUnknownWindow(t *testing.T, c *testConsole) {
 
 func checkCatalogLogout(t *testing.T, c *testConsole) {
 	t.Helper()
-	c.call("POST", "/api/accounts", map[string]string{"provider": "codex", "key": "extra-catalog-account"}, 200)
-	for i, key := range []string{"codex", "codex-2"} {
+	c.call("POST", "/api/accounts", map[string]string{"provider": "openai", "key": "extra-catalog-account"}, 200)
+	for i, key := range []string{"openai", "openai-2"} {
 		c.call("DELETE", "/api/accounts/"+key, nil, 200)
 		var listed []json.RawMessage
 		c.get("/api/models", &listed)
@@ -419,7 +400,7 @@ func checkConsoleCatalog(t *testing.T, c *testConsole) {
 		Models []map[string]any
 		Error  string
 	}
-	if data := c.call("POST", "/api/models/refresh", map[string]string{"provider": "codex"}, 200); json.Unmarshal(data, &refreshed) != nil || refreshed.Error != "" || len(refreshed.Models) != 3 {
+	if data := c.call("POST", "/api/models/refresh", map[string]string{"provider": "openai"}, 200); json.Unmarshal(data, &refreshed) != nil || refreshed.Error != "" || len(refreshed.Models) != 3 {
 		t.Fatalf("catalog refresh: %s", data)
 	}
 	if data := c.call("POST", "/api/models/refresh", map[string]string{"provider": "coral"}, 200); json.Unmarshal(data, &refreshed) != nil || refreshed.Error == "" {
@@ -436,18 +417,16 @@ func TestAccountLogout(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
 	for _, suffix := range []string{"", "-2"} {
-		account := accountOAuth("codex")
-		account["email"] = map[string]string{"": "missing-domain", "-2": "reader@team@example.invalid"}[suffix]
-		account["account_id"] = "reader" + suffix
-		account["access_token"] = "credential" + suffix
-		testdir.WriteJSON(t, filepath.Join(profile, ".theora", "secrets", "codex-auth"+suffix+".json"), account)
+		account := accountVertexCredential(t).(map[string]any)
+		account["service_account"].(map[string]string)["client_email"] = map[string]string{"": "missing-domain", "-2": "reader@team@example.invalid"}[suffix]
+		testdir.WriteJSON(t, filepath.Join(profile, ".theora", "secrets", "vertex-auth"+suffix+".json"), account)
 	}
 	checkAccountNames(t, home, profile)
 	before, err := childCLI(t, home, profile, "", "status").CombinedOutput()
 	if err != nil || !bytes.Contains(before, []byte("작업용 · ••••")) || bytes.Contains(before, []byte("missing-domain")) {
 		t.Fatalf("masked email: %v: %s", err, before)
 	}
-	if out, err := childCLI(t, home, profile, "", "logout", "codex").CombinedOutput(); err != nil || !bytes.Contains(out, []byte("작업용 로그아웃함")) {
+	if out, err := childCLI(t, home, profile, "", "logout", "vertex").CombinedOutput(); err != nil || !bytes.Contains(out, []byte("작업용 로그아웃함")) {
 		t.Fatalf("logout: %v: %s", err, out)
 	}
 	out, err := childCLI(t, home, profile, "", "status").CombinedOutput()
@@ -466,32 +445,32 @@ func checkAccountNames(t *testing.T, home, profile string) {
 	c := startConsole(t, home, profile, "")
 	rename := func(key, name string, status int) string {
 		t.Helper()
-		return string(c.call("PUT", "/api/accounts/"+key+"/name", map[string]string{"provider": "codex", "name": name}, status))
+		return string(c.call("PUT", "/api/accounts/"+key+"/name", map[string]string{"provider": "vertex", "name": name}, status))
 	}
-	rename("codex", "codex-2", 400)
-	rename("codex-2", "codex", 400)
-	rename("codex", "codex-3", 400)
-	c.call("POST", "/api/accounts", map[string]string{"provider": "codex", "key": "another-fixture"}, 200)
-	c.call("DELETE", "/api/accounts/codex-3", nil, 200)
-	rename("codex", "작업용", 200)
-	if got := rename("codex-2", " 작업용 ", 400); !strings.Contains(got, "이미") {
+	rename("vertex", "vertex-2", 400)
+	rename("vertex-2", "vertex", 400)
+	rename("vertex", "vertex-3", 400)
+	c.call("POST", "/api/accounts", accountVertexCredential(t), 200)
+	c.call("DELETE", "/api/accounts/vertex-3", nil, 200)
+	rename("vertex", "작업용", 200)
+	if got := rename("vertex-2", " 작업용 ", 400); !strings.Contains(got, "이미") {
 		t.Fatal(got)
 	}
-	rename("codex-2", "보조", 200)
-	c.call("PUT", "/api/accounts/order", map[string]any{"provider": "codex", "accounts": []string{"codex-2", "codex"}}, 200)
+	rename("vertex-2", "보조", 200)
+	c.call("PUT", "/api/accounts/order", map[string]any{"provider": "vertex", "accounts": []string{"vertex-2", "vertex"}}, 200)
 	c.stop()
 	c = startConsole(t, home, profile, "")
 	var list struct {
 		Accounts []struct{ Account, Name string }
 	}
 	c.get("/api/accounts", &list)
-	if len(list.Accounts) < 2 || list.Accounts[0].Account != "codex-2" || list.Accounts[0].Name != "보조" || list.Accounts[1].Name != "작업용" {
+	if len(list.Accounts) < 2 || list.Accounts[0].Account != "vertex-2" || list.Accounts[0].Name != "보조" || list.Accounts[1].Name != "작업용" {
 		t.Fatal(list)
 	}
-	rename("codex-2", "", 200)
+	rename("vertex-2", "", 200)
 	if got := string(c.call("GET", "/api/accounts", nil, 200)); strings.Contains(got, "보조") {
 		t.Fatal(got)
 	}
-	rename("codex-2", "보조", 200)
+	rename("vertex-2", "보조", 200)
 	c.stop()
 }

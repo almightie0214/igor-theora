@@ -34,13 +34,13 @@ func (a *consoleAPI) roleSettings(r *http.Request) (any, error) {
 		}
 		lists[name] = list
 	}
-	var providers []string
-	for _, p := range codex.Providers {
-		providers = append(providers, p.ID)
-	}
 	accounts, err := consoleAccounts(a.home, a.profile, a.db)
 	if err != nil {
 		return nil, err
+	}
+	var providers []string
+	for _, p := range accounts.Providers {
+		providers = append(providers, p.ID)
 	}
 	problems := map[string]string{}
 	for _, account := range accounts.Accounts {
@@ -72,7 +72,11 @@ func (a *consoleAPI) roleSettings(r *http.Request) (any, error) {
 // skippedTargets names, per role and provider/model, the targets a settings file gives an
 // effort or service tier their model's list refuses; each call skips them, and the role row says why.
 func (a *consoleAPI) skippedTargets(ctx context.Context, roles config.Roles) (map[string]map[string]string, error) {
-	problems, err := provider.SettingProblems(ctx, roles, a.db.LoadModels)
+	registry, err := provider.Providers(a.home)
+	if err != nil {
+		return nil, err
+	}
+	problems, err := registry.SettingProblems(ctx, roles, a.db)
 	if err != nil {
 		return nil, err
 	}
@@ -93,16 +97,20 @@ func (a *consoleAPI) saveRoles(r *http.Request) (any, error) {
 	if err := decode(r, &body, 1<<20); err != nil {
 		return nil, err
 	}
-	if err := provider.CheckRoles(body.Roles); err != nil {
-		return nil, err
-	}
 	a.rolesMu.Lock()
 	defer a.rolesMu.Unlock()
+	registry, err := provider.Providers(a.home)
+	if err != nil {
+		return nil, err
+	}
+	if err := registry.CheckRoles(body.Roles); err != nil {
+		return nil, err
+	}
 	saved, err := configuredRoles(a.home)
 	if err != nil {
 		return nil, err
 	}
-	if err := provider.CheckNewSettings(r.Context(), body.Roles, saved, a.db.LoadModels); err != nil {
+	if err := registry.CheckNewSettings(r.Context(), body.Roles, saved, a.db); err != nil {
 		return nil, err
 	}
 	if err := config.SaveRoles(a.home, body.Roles); err != nil {

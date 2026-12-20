@@ -4,13 +4,13 @@ import (
 	"database/sql"
 	"encoding/json"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/provider"
 )
 
 type AccountSnapshot struct {
 	Provider string          `json:"provider"`
 	Account  string          `json:"account"`
-	Plan     string          `json:"plan"`
 	Credits  string          `json:"credits"`
 	State    provider.State  `json:"-"`
 	Windows  []AccountWindow `json:"windows"`
@@ -23,12 +23,12 @@ type AccountWindow struct {
 }
 
 func (s *Store) Accounts() ([]AccountSnapshot, error) {
-	return readRows(s.db, `SELECT provider,account,state,coalesce(quota->>'plan',''),coalesce(quota->>'credits',''),
+	return readRows(s.db, `SELECT provider,account,state,coalesce(quota->>'credits',''),
  (SELECT json_group_array(json_object('label',value->>'label','remaining_percent',100-(value->>'used_percent'),
  'resets_at',nullif(value->>'resets_at','0001-01-01T00:00:00Z'))) FROM json_each(quota,'$.windows') WHERE type='object')
  FROM accounts ORDER BY provider,account`, func(r *sql.Rows, account *AccountSnapshot) error {
 		var state, windows []byte
-		if err := r.Scan(&account.Provider, &account.Account, &state, &account.Plan, &account.Credits, &windows); err != nil {
+		if err := r.Scan(&account.Provider, &account.Account, &state, &account.Credits, &windows); err != nil {
 			return err
 		}
 		if err := json.Unmarshal(state, &account.State); err != nil {
@@ -38,14 +38,14 @@ func (s *Store) Accounts() ([]AccountSnapshot, error) {
 	})
 }
 
-func (s *Store) DeleteAccount(provider, account string, last bool) error {
+func (s *Store) DeleteAccount(p codex.Provider, account string, last bool) error {
 	return s.write(func(tx *sql.Tx) error {
 		if last {
-			if _, err := tx.Exec("DELETE FROM provider_models WHERE provider=?", provider); err != nil {
+			if _, err := tx.Exec("DELETE FROM provider_models WHERE provider=?", p.CatalogKey()); err != nil {
 				return err
 			}
 		}
-		_, err := tx.Exec("DELETE FROM accounts WHERE provider=? AND account=?", provider, account)
+		_, err := tx.Exec("DELETE FROM accounts WHERE provider=? AND account=?", p.ID, account)
 		return err
 	})
 }

@@ -28,8 +28,6 @@ type consoleAPI struct {
 	stop                   shutdown
 	output                 *consoleOutput
 	ctx                    context.Context
-	loginMu                sync.Mutex
-	login                  *accountLogin
 	conversations          *conversation.Engine
 	streams                map[chan string]bool
 	db                     *store.Store
@@ -211,7 +209,6 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 		api.catalogMu.Lock()
 		cancel()
 		api.catalogMu.Unlock()
-		api.stopLogin()
 		api.conversations.Close()
 		api.wg.Wait()
 	}, nil

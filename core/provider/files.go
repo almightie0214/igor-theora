@@ -28,11 +28,34 @@ func suffix(n int) string {
 	return "-" + strconv.Itoa(n)
 }
 
+// Colons introduce alternate streams on Windows. Account suffixes must
+// also be distinguishable from an ID ending in a number.
+func authBase(id string) string { return strings.Replace(id, ":", "-", 1) + "-auth" }
+
+func credentialBase(dir string, p codex.Provider, n int) string {
+	name := authBase(p.ID) + suffix(n)
+	if endpoint := p.EndpointKey(); endpoint != "" {
+		name += "." + endpoint
+	}
+	return filepath.Join(dir, name)
+}
+
+func accountKey(id string, n int) string {
+	if n > 1 && strings.HasPrefix(id, "custom:") {
+		return id + "~" + strconv.Itoa(n)
+	}
+	return id + suffix(n)
+}
+
 func number(base, name string) (int, bool) {
 	if base == name {
 		return 1, true
 	}
-	digits, ok := strings.CutPrefix(name, base+"-")
+	sep := "-"
+	if strings.HasPrefix(base, "custom:") {
+		sep = "~"
+	}
+	digits, ok := strings.CutPrefix(name, base+sep)
 	n, err := strconv.Atoi(digits)
 	return n, ok && err == nil && n >= 2 && digits == strconv.Itoa(n)
 }
@@ -119,8 +142,10 @@ func writeOrder(dir string, order orderDoc) error {
 	return fileio.WriteFile(filepath.Join(dir, "accounts.json"), append(data, '\n'), 0600)
 }
 
-// A used marker reserves its number even if the credential has been removed.
-func accountFiles(dir, provider string, order orderDoc) ([]accountFile, int, error) {
+// Numbers stay unique across endpoints of the same ID, including after logout.
+// Only the matching endpoint's credentials can be used or managed in this home.
+func accountFiles(dir string, p codex.Provider, order orderDoc) ([]accountFile, int, error) {
+	provider, endpoint := p.ID, p.EndpointKey()
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, 0, nil
@@ -136,13 +161,17 @@ func accountFiles(dir, provider string, order orderDoc) ([]accountFile, int, err
 		if entry.IsDir() || (ext != ".json" && ext != ".used") {
 			continue
 		}
-		n, ok := number(provider+"-auth", strings.TrimSuffix(name, ext))
+		stem, owner := strings.TrimSuffix(name, ext), ""
+		if endpoint != "" {
+			stem, owner, _ = strings.Cut(stem, ".")
+		}
+		n, ok := number(authBase(provider), stem)
 		if !ok {
 			continue
 		}
 		highest = max(highest, n)
-		if ext == ".json" {
-			key := provider + suffix(n)
+		if ext == ".json" && endpoint == owner {
+			key := accountKey(provider, n)
 			files = append(files, accountFile{key: key, path: filepath.Join(dir, name), name: order.names[key], number: n})
 		}
 	}
@@ -165,8 +194,8 @@ func AccountName(dir, key string) string {
 
 var ErrInvalidOrder = errors.New("이 provider의 현재 계정을 중복 없이 모두 지정하세요")
 
-func editAccounts(ctx context.Context, dir, provider string, edit func(*orderDoc, []accountFile) error) (err error) {
-	release, err := codex.LockFile(ctx, filepath.Join(dir, "accounts.lock"))
+func editAccounts(ctx context.Context, dir string, p codex.Provider, edit func(*orderDoc, []accountFile) error) (err error) {
+	release, err := fileio.LockFile(ctx, filepath.Join(dir, "accounts.lock"), true)
 	if err != nil {
 		return err
 	}
@@ -175,7 +204,7 @@ func editAccounts(ctx context.Context, dir, provider string, edit func(*orderDoc
 	if err != nil {
 		return err
 	}
-	files, _, err := accountFiles(dir, provider, order)
+	files, _, err := accountFiles(dir, p, order)
 	if err != nil {
 		return err
 	}
@@ -185,14 +214,15 @@ func editAccounts(ctx context.Context, dir, provider string, edit func(*orderDoc
 	return writeOrder(dir, order)
 }
 
-func SetAccountOrder(ctx context.Context, dir, provider string, keys []string) error {
-	if _, ok := codex.ProviderByID(provider); !ok || keys == nil {
+func (list Registry) SetAccountOrder(ctx context.Context, dir, provider string, keys []string) error {
+	p, ok := list.Find(provider)
+	if !ok || keys == nil {
 		return ErrInvalidOrder
 	}
 	if err := fileio.EnsurePrivateDirectory(dir); err != nil {
 		return err
 	}
-	return editAccounts(ctx, dir, provider, func(order *orderDoc, files []accountFile) error {
+	return editAccounts(ctx, dir, p, func(order *orderDoc, files []accountFile) error {
 		remaining := make(map[string]bool, len(files))
 		for _, file := range files {
 			remaining[file.key] = true
@@ -206,20 +236,33 @@ func SetAccountOrder(ctx context.Context, dir, provider string, keys []string) e
 		if len(remaining) != 0 {
 			return ErrInvalidOrder
 		}
-		order.keys[provider] = keys
+		order.setOrder(p, keys)
 		return nil
 	})
+}
+
+// Other homes may share the same profile and ID but not the same endpoint.
+func (order orderDoc) setOrder(p codex.Provider, keys []string) {
+	if p.Format != "" {
+		for _, prior := range order.keys[p.ID] {
+			if !slices.Contains(keys, prior) {
+				keys = append(keys, prior)
+			}
+		}
+	}
+	order.keys[p.ID] = keys
 }
 
 var ErrReservedName = errors.New("제공자 이름과 계정 키 형식은 계정 이름으로 쓸 수 없습니다")
 var ErrDuplicateName = errors.New("같은 제공자의 다른 계정이 이미 쓰는 이름입니다")
 
-func RenameAccount(ctx context.Context, dir, provider, key, name string) error {
-	if _, ok := codex.ProviderByID(provider); !ok {
+func (list Registry) RenameAccount(ctx context.Context, dir, provider, key, name string) error {
+	p, ok := list.Find(provider)
+	if !ok {
 		return ErrNoAccount
 	}
 	name = strings.TrimSpace(name)
-	return editAccounts(ctx, dir, provider, func(order *orderDoc, files []accountFile) error {
+	return editAccounts(ctx, dir, p, func(order *orderDoc, files []accountFile) error {
 		if !slices.ContainsFunc(files, func(f accountFile) bool { return f.key == key }) {
 			return ErrNoAccount
 		}

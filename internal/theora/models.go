@@ -22,27 +22,31 @@ type listedModel struct {
 	Tiers          []string `json:"service_tiers"`
 }
 
-func (a *consoleAPI) listedModels(ctx context.Context, ids []string) ([]listedModel, error) {
+func (a *consoleAPI) listedModels(ctx context.Context, providers []codex.Provider) ([]listedModel, error) {
 	rows := []listedModel{}
-	for _, id := range ids {
-		catalog, err := a.db.LoadModels(ctx, id)
+	for _, p := range providers {
+		catalog, err := a.db.LoadModels(ctx, p)
 		if err != nil {
 			return nil, err
 		}
 		for _, name := range slices.Sorted(maps.Keys(catalog)) {
 			info := catalog[name]
-			rows = append(rows, listedModel{id, name, info.Window, info.ProviderWindow, info.Configured, info.ManualOnly, info.Efforts, info.ServiceTiers})
+			rows = append(rows, listedModel{p.ID, name, info.Window, info.ProviderWindow, info.Configured, info.ManualOnly, info.Efforts, info.ServiceTiers})
 		}
 	}
 	return rows, nil
 }
 
 func (a *consoleAPI) models(r *http.Request) (any, error) {
-	ids, err := a.db.ModelProviders()
+	registry, err := provider.Providers(a.home)
 	if err != nil {
 		return nil, err
 	}
-	return a.listedModels(r.Context(), ids)
+	providers, err := a.db.ModelProviders(registry)
+	if err != nil {
+		return nil, err
+	}
+	return a.listedModels(r.Context(), providers)
 }
 
 func (a *consoleAPI) refreshModels(r *http.Request) (any, error) {
@@ -50,7 +54,11 @@ func (a *consoleAPI) refreshModels(r *http.Request) (any, error) {
 	if err := decode(r, &body, 1024); err != nil {
 		return nil, err
 	}
-	p, ok := codex.ProviderByID(body.Provider)
+	registry, err := provider.Providers(a.home)
+	if err != nil {
+		return nil, err
+	}
+	p, ok := registry.Find(body.Provider)
 	if !ok {
 		return nil, &apiError{400, "알 수 없는 provider"}
 	}
@@ -66,7 +74,7 @@ func (a *consoleAPI) refreshModels(r *http.Request) (any, error) {
 	case <-r.Context().Done():
 		return nil, r.Context().Err()
 	}
-	rows, err := a.listedModels(r.Context(), []string{body.Provider})
+	rows, err := a.listedModels(r.Context(), []codex.Provider{p})
 	if err != nil {
 		return nil, err
 	}
@@ -84,7 +92,8 @@ type catalogJob struct {
 
 // The caller holds catalogMu. Both the picker and automatic discovery share the result.
 func (a *consoleAPI) startCatalog(dir string, p codex.Provider, force bool) *catalogJob {
-	if job := a.catalogJobs[p.ID]; job != nil {
+	key := p.CatalogKey()
+	if job := a.catalogJobs[key]; job != nil {
 		return job
 	}
 	job := &catalogJob{done: make(chan struct{})}
@@ -92,11 +101,11 @@ func (a *consoleAPI) startCatalog(dir string, p codex.Provider, force bool) *cat
 		close(job.done)
 		return job
 	}
-	a.catalogJobs[p.ID] = job
+	a.catalogJobs[key] = job
 	a.wg.Go(func() {
 		job.err = provider.RefreshCatalog(a.ctx, dir, p, a.providerClient, a.db, force)
 		a.catalogMu.Lock()
-		delete(a.catalogJobs, p.ID)
+		delete(a.catalogJobs, key)
 		close(job.done)
 		a.catalogMu.Unlock()
 		a.settingsChanged()

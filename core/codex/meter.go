@@ -42,7 +42,6 @@ func (c *Client) LookupUsage(ctx context.Context, id string) (Usage, bool, error
 		return Usage{}, false, err
 	}
 	sent := c.auth.credentials()
-	c.setHeaders(req, "")
 	resp, err := c.authorized(ctx, req, &sent)
 	if err != nil {
 		return Usage{}, false, err

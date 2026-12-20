@@ -50,14 +50,14 @@ func TestSRTConsoleUsageScope(t *testing.T) {
 	repo, other := projectRepo(t), projectRepo(t)
 	home, profile := configuredHome(t)
 	c := startConsole(t, home, profile, usageModelServer(t))
-	c.call("POST", "/api/accounts", map[string]string{"provider": "claude", "key": "fixture-key"}, 200)
-	earlier := usageReply(c, repo, "codex", "Earlier edition")
+	c.call("POST", "/api/accounts", map[string]string{"provider": "anthropic", "key": "fixture-key"}, 200)
+	earlier := usageReply(c, repo, "openai", "Earlier edition")
 	if _, err := policyDB(t, home).Exec("UPDATE usage SET recorded_at=? WHERE conversation_id=?", time.Now().UTC().Add(-48*time.Hour).Format(time.RFC3339Nano), earlier); err != nil {
 		t.Fatal(err)
 	}
 	since := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)
-	usageReply(c, other, "claude", "Another project")
-	current := usageReply(c, repo, "claude", "Current edition")
+	usageReply(c, other, "anthropic", "Another project")
+	current := usageReply(c, repo, "anthropic", "Current edition")
 	stored := c.view("/api/conversations/" + current).Repo
 	claude := store.UsageTotals{Input: 92, NewInput: 50, CachedInput: 30, CacheWrite: 12, Output: 7}
 	codexUse := store.UsageTotals{Input: 93, NewInput: 73, CachedInput: 20, Output: 11, CacheWriteUnknown: 1}
@@ -70,9 +70,9 @@ func TestSRTConsoleUsageScope(t *testing.T) {
 		query url.Values
 		want  string
 	}{
-		{"provider", url.Values{}, both + " | claude " + twice + " | codex " + once},
-		{"model", url.Values{}, both + " | chat claude " + twice + " | chat codex " + once},
-		{"account", url.Values{}, both + " | claude " + twice + " | codex " + once},
+		{"provider", url.Values{}, both + " | anthropic " + twice + " | openai " + once},
+		{"model", url.Values{}, both + " | chat anthropic " + twice + " | chat openai " + once},
+		{"account", url.Values{}, both + " | anthropic " + twice + " | openai " + once},
 		{"role", url.Values{}, both + " | assistant " + both},
 		{"date", url.Values{}, both + " | " + today + " " + twice + " | " + before + " " + once},
 		{"owner", project, usageFigures(claude, codexUse) + " | " + earlier + " conversation Earlier edition " + once + " | " + current + " conversation Current edition " + usageFigures(claude)},

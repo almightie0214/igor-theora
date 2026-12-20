@@ -7,7 +7,7 @@ import { matches, modelLabel, shortWindow } from './ModelPicker'
 
 export type UsedModel = {
   // efforts: null when the provider's list does not say, [] when the model takes none.
-  provider: string; model: string; context_window?: number; efforts: string[] | null; used: boolean; roles?: string[]
+  provider: string; model: string; endpoint?: string; context_window?: number; efforts: string[] | null; used: boolean; roles?: string[]
 }
 export type UsedModelList = {models: UsedModel[]; problems: Record<string,string>; effort_candidates: string[]}
 
@@ -21,7 +21,11 @@ export function useUsedModels(version: number) {
   return useRead<UsedModelList>(path, version)
 }
 
-export const effortRange = (efforts: string[] | null) => !efforts?.length ? '—' : efforts.length > 1 ? efforts[0] + '–' + efforts.at(-1) : efforts[0]
+export function effortRange(efforts: string[] | null) {
+  const levels = efforts?.filter(Boolean) ?? []
+  const range = levels.length > 1 ? levels[0] + '–' + levels.at(-1) : levels[0]
+  return efforts?.includes('') ? range ? '기본, ' + range : '기본' : range || '—'
+}
 
 /** Opening a picker reads the list, which looks a provider up again once its list is old; a new list arrives as a settings event. */
 export function checkUsedModels() {

@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -29,7 +28,7 @@ type consoleAccount struct {
 type accountProvider struct {
 	ID             string `json:"id"`
 	Name           string `json:"name"`
-	Login          bool   `json:"login"`
+	OptionalKey    bool   `json:"optional_key,omitempty"`
 	Key            bool   `json:"key"`
 	ServiceAccount bool   `json:"service_account"`
 	JudgeOnly      bool   `json:"judge_only"`
@@ -37,7 +36,6 @@ type accountProvider struct {
 
 type accountList struct {
 	Providers  []accountProvider `json:"providers"`
-	Login      *loginView        `json:"login,omitempty"`
 	Accounts   []consoleAccount  `json:"accounts"`
 	OrderError string            `json:"order_error,omitempty"`
 }
@@ -58,10 +56,26 @@ func consoleAccounts(home, profile string, db *store.Store) (*accountList, error
 			return nil, err
 		}
 	}
-	accounts, orderError, err := provider.Accounts(dir)
+	registry, err := provider.Providers(home)
 	if err != nil {
 		return nil, err
 	}
+	accounts, orderError, err := registry.Accounts(dir)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := accountRows(db, roles, accounts, saved)
+	if err != nil {
+		return nil, err
+	}
+	list := &accountList{Accounts: rows, OrderError: orderError}
+	for _, p := range registry {
+		list.Providers = append(list.Providers, accountProvider{ID: p.ID, Name: p.Name, OptionalKey: !p.KeyOnly, Key: p.Key && !p.ServiceAccount, ServiceAccount: p.ServiceAccount, JudgeOnly: p.JudgeOnly})
+	}
+	return list, nil
+}
+
+func accountRows(db *store.Store, roles config.Roles, accounts []provider.AccountInfo, saved []store.AccountSnapshot) ([]consoleAccount, error) {
 	snapshots := make(map[[2]string]store.AccountSnapshot, len(saved))
 	for _, s := range saved {
 		snapshots[[2]string{s.Provider, s.Account}] = s
@@ -89,11 +103,7 @@ func consoleAccounts(home, profile string, db *store.Store) (*accountList, error
 			}
 		}
 	}
-	list := &accountList{Accounts: rows, OrderError: orderError}
-	for _, p := range codex.Providers {
-		list.Providers = append(list.Providers, accountProvider{p.ID, p.Name, !p.KeyOnly, p.Key && !p.ServiceAccount, p.ServiceAccount, p.JudgeOnly})
-	}
-	return list, nil
+	return rows, nil
 }
 
 func accountStatus(home, profile string, db *store.Store, out io.Writer) error {
@@ -154,24 +164,28 @@ func (a consoleAccount) statusLine() string {
 	return strings.Join(parts, " · ")
 }
 
-func logoutAccount(ctx context.Context, profile string, db *store.Store, key string) (string, error) {
+func logoutAccount(ctx context.Context, home, profile string, db *store.Store, key string) (string, error) {
 	dir, err := config.SecretsDir(profile)
 	if err != nil {
 		return "", err
 	}
-	if db == nil {
-		return provider.Logout(ctx, dir, key, nil)
+	registry, err := provider.Providers(home)
+	if err != nil {
+		return "", err
 	}
-	return provider.Logout(ctx, dir, key, db)
+	if db == nil {
+		return registry.Logout(ctx, dir, key, nil)
+	}
+	return registry.Logout(ctx, dir, key, db)
 }
 
-func logoutCommand(ctx context.Context, profile string, db *store.Store, key string, out io.Writer) error {
+func logoutCommand(ctx context.Context, home, profile string, db *store.Store, key string, out io.Writer) error {
 	dir, err := config.SecretsDir(profile)
 	if err != nil {
 		return err
 	}
 	name := provider.AccountName(dir, key)
-	id, err := logoutAccount(ctx, profile, db, key)
+	id, err := logoutAccount(ctx, home, profile, db, key)
 	if err != nil {
 		return err
 	}
@@ -182,7 +196,7 @@ func logoutCommand(ctx context.Context, profile string, db *store.Store, key str
 func (a *consoleAPI) logout(r *http.Request) (any, error) {
 	a.accountsMu.Lock()
 	defer a.accountsMu.Unlock()
-	id, err := logoutAccount(r.Context(), a.profile, a.db, r.PathValue("account"))
+	id, err := logoutAccount(r.Context(), a.home, a.profile, a.db, r.PathValue("account"))
 	if errors.Is(err, provider.ErrNoAccount) {
 		return nil, &apiError{404, err.Error()}
 	}
@@ -199,7 +213,11 @@ func (a *consoleAPI) refreshAccounts(r *http.Request) (any, error) {
 	}
 	a.accountsMu.Lock()
 	defer a.accountsMu.Unlock()
-	failures, err := provider.RefreshQuotas(r.Context(), dir, a.providerClient, a.db)
+	registry, err := provider.Providers(a.home)
+	if err != nil {
+		return nil, err
+	}
+	failures, err := registry.RefreshQuotas(r.Context(), dir, a.providerClient, a.db)
 	a.settingsChanged()
 	return map[string]any{"errors": failures}, err
 }

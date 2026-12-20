@@ -43,8 +43,8 @@ func networkJob(t *testing.T) (*consoleJob, *networkAudit, []string) {
 		io.WriteString(w, "package fixture")
 	})
 	home, profile := configuredHome(t)
-	roles := allRoles(modelTarget("codex", "chat"))
-	roles.Judge = []config.Target{modelTarget("codex", "classifier")}
+	roles := allRoles(modelTarget("openai", "chat"))
+	roles.Judge = []config.Target{modelTarget("openai", "classifier")}
 	writeSettings(t, home, roles)
 	repo := projectRepo(t)
 	testdir.Write(t, filepath.Join(repo, "packages.cjs"), testdir.FetchHosts([]string{"node-dist.test", "node-dist.test"}, []string{"unneeded.test"}, []string{"registry.npmjs.org", "registry.npmjs.org"}))

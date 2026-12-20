@@ -33,7 +33,7 @@ func newJudgeConsole(t *testing.T) *judgeConsole {
 	testdir.SRT(t)
 	home, profile := configuredHome(t)
 	repo := projectRepo(t)
-	roles := allRoles(modelTarget("codex", "chat"))
+	roles := allRoles(modelTarget("openai", "chat"))
 	testdir.WriteJSON(t, filepath.Join(home, "config", "theora.json"), map[string]any{"roles": map[string][]config.Target{"orchestrator": roles.Orchestrator, "implementer": roles.Implementer, "reviewer": roles.Reviewer}})
 	installDeskHTTP(t, profile)
 	j := &judgeConsole{assistant: make(chatProvider)}
@@ -220,7 +220,7 @@ var jevTarget = config.Target{Provider: "typesafe", Model: "jev-preview"}
 func TestSRTJudgeTargetFailures(t *testing.T) {
 	t.Parallel()
 	j := newJudgeConsole(t)
-	j.setTargets(jevTarget, modelTarget("codex", "classifier"))
+	j.setTargets(jevTarget, modelTarget("openai", "classifier"))
 	j.check("Lookup missing key", "", []string{"typesafe 키 없음", "0.12, classifier"}, "classifier")
 	j.call("POST", "/api/accounts", map[string]string{"provider": "typesafe", "key": "fixture-rejected-key"}, 200)
 	j.scriptJev(http.StatusUnauthorized)
@@ -247,8 +247,8 @@ func TestSRTJudgeTargetFailures(t *testing.T) {
 	j.scriptJev(http.StatusInternalServerError, http.StatusOK)
 	j.check("Lookup retry", "", []string{"0.12, jev-preview"}, "jev-preview", "jev-latest")
 	j.scriptJev(http.StatusInternalServerError, http.StatusInternalServerError)
-	j.check("Lookup all unavailable", "unavailable", []string{"판정 실패: typesafe HTTP 500 · codex HTTP 500"}, "jev-preview", "jev-latest", "classifier", "classifier", "classifier", "classifier", "classifier", "classifier")
-	j.setTargets(modelTarget("codex", "classifier"))
+	j.check("Lookup all unavailable", "unavailable", []string{"판정 실패: typesafe HTTP 500 · openai HTTP 500"}, "jev-preview", "jev-latest", "classifier", "classifier", "classifier", "classifier", "classifier", "classifier")
+	j.setTargets(modelTarget("openai", "classifier"))
 	j.check("Lookup with text only", "text", []string{"판정 도구 호출 없음"}, "classifier")
 	j.check("Lookup with bad score", "bad score", []string{"판정 응답 형식 오류"}, "classifier")
 }
@@ -300,12 +300,12 @@ func TestSRTJudgeOrderAndUsage(t *testing.T) {
 	j := newJudgeConsole(t)
 	var defaults struct{ Roles config.Roles }
 	j.get("/api/settings/roles", &defaults)
-	if got := defaults.Roles.Judge; len(got) != 2 || got[0] != jevTarget || got[1] != (config.Target{Provider: "claude", Model: "claude-sonnet-5-5", Effort: "low"}) {
+	if got := defaults.Roles.Judge; len(got) != 2 || got[0] != jevTarget || got[1] != (config.Target{Provider: "anthropic", Model: "claude-sonnet-5-5", Effort: "low"}) {
 		t.Fatalf("default judges = %+v", got)
 	}
 	j.call("POST", "/api/accounts", map[string]string{"provider": "typesafe", "key": "fixture-rejected-key"}, 200)
 	j.call("POST", "/api/accounts", map[string]string{"provider": "typesafe", "key": "fixture-jev-key"}, 200)
-	chat := modelTarget("codex", "classifier")
+	chat := modelTarget("openai", "classifier")
 	j.setTargets(jevTarget, chat)
 	j.scriptJev(http.StatusUnauthorized, http.StatusOK)
 	j.check("Lookup with Jev first", "", []string{"0.12, jev-preview"}, "jev-preview", "jev-preview")
@@ -326,7 +326,7 @@ func TestSRTJudgeOrderAndUsage(t *testing.T) {
 			seen[by+" "+r.Key] = fmt.Sprintf("%s %d/%d", r.Provider, r.Usage.NewInput, r.Usage.Output)
 		}
 	}
-	if seen["model jev-preview"] != "typesafe 23/3" || seen["account typesafe-2"] != "typesafe 23/3" || seen["model classifier"] != "codex 17/2" {
+	if seen["model jev-preview"] != "typesafe 23/3" || seen["account typesafe-2"] != "typesafe 23/3" || seen["model classifier"] != "openai 17/2" {
 		t.Fatalf("judge usage = %v", seen)
 	}
 }

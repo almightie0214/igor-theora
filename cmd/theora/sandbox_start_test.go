@@ -31,7 +31,7 @@ func TestSRTCancelSandboxStartup(t *testing.T) {
 			c := &sandboxChat{testConsole: api, home: home, profile: profile, repo: projectRepo(t), mode: "auto", eventsCh: api.events(t.Context(), ""), provider: provider}
 			// The session, not the already running console, reads this limit.
 			testdir.WriteJSON(t, filepath.Join(home, "config", "theora.json"), map[string]any{
-				"roles": allRoles(modelTarget("codex", "chat")), "no_progress_minutes": 0.025,
+				"roles": allRoles(modelTarget("openai", "chat")), "no_progress_minutes": 0.025,
 			})
 			c.sandboxOpen()
 			c.sandboxSend(action, testdir.CallReply("shell", "command", "echo interrupted"))
@@ -110,7 +110,7 @@ func TestSRTTaskStartupStall(t *testing.T) {
 	j := consoleNewJob(t)
 	env, connect := blockStartup(t)
 	testdir.WriteJSON(t, filepath.Join(j.home, "config", "theora.json"), map[string]any{
-		"roles": allRoles(modelTarget("codex", "chat")), "no_progress_minutes": 0.025,
+		"roles": allRoles(modelTarget("openai", "chat")), "no_progress_minutes": 0.025,
 	})
 	model := testdir.ModelServer(t, j.answer())
 	cmd := childCLI(t, j.home, j.profile, model, "run", j.id)

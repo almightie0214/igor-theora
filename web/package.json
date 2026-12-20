@@ -7,7 +7,7 @@
   },
   "scripts": {
     "dev": "vite --configLoader native",
-    "build": "vite build --configLoader native",
+    "build": "vite build --configLoader native && node --test console-bundle.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --configLoader native"
   },

@@ -47,10 +47,6 @@ func (r *Role) checkTarget(ctx context.Context, client *codex.Client, a *account
 		if len(untestedEfforts(t, info)) == 0 {
 			return checkModel(t, r.name, info)
 		}
-		client, err = client.WithVersion(ctx)
-		if err != nil {
-			return err
-		}
 		// A failed measurement leaves the levels unknown; the request still goes out with the configured effort.
 		err := r.measureEfforts(ctx, client, a, t, f)
 		if ctx.Err() == nil {
@@ -71,7 +67,7 @@ func (r *Role) checkTarget(ctx context.Context, client *codex.Client, a *account
 
 // A configured window can create a model row before any catalog lookup.
 func (r *Role) effortCatalog(ctx context.Context, t config.Target, info codex.Model) (codex.Model, error) {
-	p, ok := codex.ProviderByID(t.Provider)
+	p, ok := r.accounts.providers.Find(t.Provider)
 	if !ok || p.JudgeOnly || p.Models != nil || info.ProviderWindow != 0 || info.Efforts != nil || info.MeasuredEfforts != nil {
 		return info, nil
 	}
@@ -91,7 +87,8 @@ func (r *Role) measureEfforts(ctx context.Context, client *codex.Client, a *acco
 	lock := value.(*sync.Mutex)
 	lock.Lock()
 	defer lock.Unlock()
-	known, err := r.accounts.states.LoadModels(ctx, t.Provider)
+	p, _ := r.accounts.providers.Find(t.Provider)
+	known, err := r.accounts.states.LoadModels(ctx, p)
 	if err != nil {
 		return err
 	}
@@ -107,21 +104,9 @@ func (r *Role) measureEfforts(ctx context.Context, client *codex.Client, a *acco
 	if !slices.ContainsFunc(results, func(p probeResult) bool { return p.err == nil }) {
 		return fmt.Errorf("%s/%s effort 실측 실패: 모든 시험 요청이 실패함: %w", t.Provider, t.Model, results[len(results)-1].err)
 	}
-	measured := slices.Clone(info.MeasuredEfforts)
-	var unclear []string
-	for _, p := range results[:len(levels)] {
-		// Only an HTTP 4xx answer to this level counts against it; a failed stream or 5xx does not.
-		e, ok := errors.AsType[*codex.ErrRequestRejected](p.err)
-		rejected := ok && e.Status >= 400 && e.Status < 500
-		switch {
-		case p.err == nil || rejected:
-			measured = append(measured, codex.MeasuredEffort{Effort: p.effort, Supported: p.err == nil})
-		default:
-			unclear = append(unclear, fmt.Sprintf("%s(%s)", p.effort, strings.Join(strings.Fields(p.err.Error()), " ")))
-		}
-	}
+	measured, unclear := evaluateProbes(t, info, results)
 	err = r.accounts.withRegisteredAccount(ctx, []accountFile{f}, func() error {
-		return r.accounts.states.SaveMeasuredEfforts(ctx, t.Provider, t.Model, measured)
+		return r.accounts.states.SaveMeasuredEfforts(ctx, p, t.Model, measured)
 	})
 	if err != nil {
 		return err
@@ -137,6 +122,27 @@ func (r *Role) measureEfforts(ctx context.Context, client *codex.Client, a *acco
 		return fmt.Errorf("%s/%s effort 실측 중 판정하지 못한 수준: %s", t.Provider, t.Model, strings.Join(unclear, ", "))
 	}
 	return nil
+}
+
+// For built-ins the empty probe is only a control. Compatible servers may
+// also support omission alongside named levels, so keep the result once.
+func evaluateProbes(t config.Target, info codex.Model, results []probeResult) ([]codex.MeasuredEffort, []string) {
+	measured := slices.Clone(info.MeasuredEfforts)
+	if !strings.HasPrefix(t.Provider, "custom:") || slices.ContainsFunc(measured, func(m codex.MeasuredEffort) bool { return m.Effort == "" }) {
+		results = results[:len(results)-1]
+	}
+	var unclear []string
+	for _, p := range results {
+		// Only an HTTP 4xx answer to this level counts against it; a failed stream or 5xx does not.
+		e, ok := errors.AsType[*codex.ErrRequestRejected](p.err)
+		rejected := ok && e.Status >= 400 && e.Status < 500
+		if p.err == nil || rejected {
+			measured = append(measured, codex.MeasuredEffort{Effort: p.effort, Supported: p.err == nil})
+		} else {
+			unclear = append(unclear, fmt.Sprintf("%s(%s)", p.effort, strings.Join(strings.Fields(p.err.Error()), " ")))
+		}
+	}
+	return measured, unclear
 }
 
 func probeEfforts(ctx context.Context, client *codex.Client, a *account, t config.Target, f accountFile, efforts []string) []probeResult {

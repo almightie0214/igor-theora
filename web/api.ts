@@ -70,11 +70,10 @@ export interface Account {
   provider: string
   account: string
   name?: string
-  kind?: 'subscription' | 'key' | 'service_account'
+  kind?: 'no_key' | 'key' | 'service_account'
   auth_error?: string
   logged_in: boolean
   email?: string
-  plan?: string
   credits?: string
   rejection?: { reason: string; status?: number }
   windows?: { label: string; remaining_percent: number | null; resets_at: string | null }[]
@@ -82,14 +81,8 @@ export interface Account {
 
 export const accountName = (a: Account) => a.name || a.account || a.provider
 
-export interface AccountProvider { id: string; name: string; login: boolean; key: boolean; service_account: boolean; judge_only: boolean }
-export interface AccountLogin { provider: string; url?: string; code?: string; error?: string }
-export interface AccountList { accounts: Account[]; providers: AccountProvider[]; order_error?: string; login?: AccountLogin }
-
-export function dismissAccountLogin(failedProvider?:string) {
-  const query = failedProvider ? '?failed='+encodeURIComponent(failedProvider) : ''
-  return request('/api/accounts/login'+query,undefined,undefined,'DELETE')
-}
+export interface AccountProvider { id: string; name: string; optional_key?: boolean; key: boolean; service_account: boolean; judge_only: boolean }
+export interface AccountList { accounts: Account[]; providers: AccountProvider[]; order_error?: string }
 
 let loginMessage = ''
 export const loginNotice = () => loginMessage

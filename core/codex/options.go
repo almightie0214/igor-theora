@@ -7,50 +7,28 @@ import (
 	"slices"
 )
 
-// Account credentials are read on every request so a refresh is visible to the next call.
-func CodexOptions(auth *Auth) Options {
-	if auth.IsAPIKey() {
-		return Options{
-			URL:       "https://api.openai.com/v1/responses",
-			ModelsURL: "https://api.openai.com/v1/models",
-			Encode:    func(req Request) ([]byte, error) { return responsesBody(req, "openai") },
-			Decode:    decodeResponses,
-			Limit:     codexBodyLimit,
-			Reject: func(status int, raw []byte, message string) error {
-				if status == http.StatusNotFound && responseErrorCode(raw) == "model_not_found" {
-					return &ErrModelUnsupported{Status: status, Body: message}
-				}
-				return nil
-			},
-		}
-	}
+func OpenAIOptions() Options {
 	return Options{
-		URL:              "https://chatgpt.com/backend-api/codex/responses",
-		ModelsURL:        "https://chatgpt.com/backend-api/codex/models",
-		QuotaURL:         "https://chatgpt.com/backend-api/wham/usage",
-		Quota:            codexQuota,
-		QuotaFromHeaders: codexQuotaHeaders,
-		Limit:            codexBodyLimit,
-		Encode:           subscriptionBody,
-		Decode:           decodeResponses,
-		RouteHeader:      "x-codex-turn-state",
-		Headers: func(run string) map[string]string {
-			return map[string]string{
-				"ChatGPT-Account-ID": auth.credentials().account, "OpenAI-Beta": "responses=experimental",
-				"Originator": "codex_cli_rs", "session_id": run,
+		URL:       "https://api.openai.com/v1/responses",
+		ModelsURL: "https://api.openai.com/v1/models",
+		Encode:    func(req Request) ([]byte, error) { return responsesBody(req, "openai") },
+		Decode:    decodeResponses,
+		Limit:     codexBodyLimit,
+		Reject: func(status int, raw []byte, message string) error {
+			if status == http.StatusNotFound && responseErrorCode(raw) == "model_not_found" {
+				return &ErrModelUnsupported{Status: status, Body: message}
 			}
+			return nil
 		},
 	}
 }
 
-func subscriptionBody(req Request) ([]byte, error) {
-	if req.DeveloperContract && req.Instructions != "" {
-		// The subscription endpoint does not reuse the instructions field.
-		contract := Item{Kind: "message", Role: "developer", Text: req.Instructions}
-		req.Items = append([]Item{contract}, req.Items...)
-		req.Instructions = "Follow the developer message."
-	}
-	return responsesBody(req, "chatgpt")
+func GeminiOptions(base string) Options {
+	return Options{URL: base + "/models/{model}:streamGenerateContent?alt=sse", ModelsURL: base + "/models", Encode: geminiBody, Decode: decodeGemini}
+}
+
+func ChatOptions(base string) Options {
+	return Options{URL: base + "/chat/completions", ModelsURL: base + "/models", Encode: completionsBody, Decode: decodeCompletions, Limit: codexBodyLimit}
 }
 
 func CoralOptions() Options {
@@ -88,7 +66,7 @@ func TokenHarborOptions() Options {
 		ModelsURL: "https://tokenharbor.ai/v1/models",
 		Encode:    func(req Request) ([]byte, error) { return responsesBody(req, "tokenharbor") },
 		Decode:    decodeWithoutReasoning,
-		Headers:   func(string) map[string]string { return map[string]string{"x-th-confirm-spend": "true"} },
+		Headers:   map[string]string{"x-th-confirm-spend": "true"},
 		Reject: func(status int, _ []byte, message string) error {
 			if status == http.StatusUnauthorized || status == http.StatusForbidden {
 				return nil
@@ -144,9 +122,7 @@ func XAIOptions() Options {
 	return Options{
 		URL:              "https://api.x.ai/v1/responses",
 		ModelsURL:        "https://api.x.ai/v1/language-models",
-		QuotaURL:         "https://cli-chat-proxy.grok.com/v1/billing?format=credits",
-		Quota:            xaiQuota,
-		Headers:          func(run string) map[string]string { return map[string]string{"x-grok-conv-id": run} },
+		Limit:            codexBodyLimit,
 		QuotaFromHeaders: xaiQuotaHeaders,
 		Encode:           func(req Request) ([]byte, error) { return responsesBody(req, "xai") },
 		Decode:           decodeResponses,

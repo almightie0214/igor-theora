@@ -69,7 +69,7 @@ type taskFixture struct {
 	coord, impl, review testdir.Answer
 }
 
-const settings = `{"no_progress_minutes":3,"roles":{"orchestrator":[{"provider":"codex","model":"planner","effort":"low","context_window":1000}],"implementer":[{"provider":"codex","model":"author","effort":"low","context_window":1000}],"reviewer":[{"provider":"codex","model":"review","effort":"low","context_window":1000}]}}`
+const settings = `{"no_progress_minutes":3,"roles":{"orchestrator":[{"provider":"openai","model":"planner","effort":"low","context_window":1000}],"implementer":[{"provider":"openai","model":"author","effort":"low","context_window":1000}],"reviewer":[{"provider":"openai","model":"review","effort":"low","context_window":1000}]}}`
 
 // newTask prepares an isolated project, home, user profile, host worker and HTTP model for a Task.
 func newTask(t *testing.T) *taskFixture {
@@ -84,7 +84,7 @@ func newTask(t *testing.T) *taskFixture {
 	f.opts = taskloop.Options{Home: home, Profile: profile, WorkerExe: workerPath, Progress: &f.log,
 		StartWorker: testdir.HostWorker}
 	testdir.Write(t, filepath.Join(home, "config", "theora.json"), settings)
-	testdir.Write(t, filepath.Join(profile, ".theora", "secrets", "codex-auth.json"), `{"provider":"codex","api_key":"sk-fictional-test-account"}`)
+	testdir.Write(t, filepath.Join(profile, ".theora", "secrets", "openai-auth.json"), `{"provider":"openai","api_key":"sk-fictional-test-account"}`)
 	f.coord = turns(respond(call("spawn", "description", "write the document"), call("wait"), call("propose_done", "reason", "document ready")))
 	f.impl = turns(respond(write("document.txt", "ready"), done()))
 	f.review = testdir.Fixed(testdir.NoFindings())

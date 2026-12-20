@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"sync"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -22,7 +21,8 @@ func (r *Role) Window(ctx context.Context, provider, model string) (int, error) 
 }
 
 func (r *Role) RefreshWindow(ctx context.Context, provider, model string) (int, int, error) {
-	before, err := r.accounts.states.LoadModels(ctx, provider)
+	p, _ := r.accounts.providers.Find(provider)
+	before, err := r.accounts.states.LoadModels(ctx, p)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -38,7 +38,8 @@ func usableModel(provider, model string, info codex.Model) (codex.Model, error) 
 }
 
 func (r *Role) modelInfo(ctx context.Context, id, model string) (codex.Model, error) {
-	known, err := r.accounts.states.LoadModels(ctx, id)
+	p, _ := r.accounts.providers.Find(id)
+	known, err := r.accounts.states.LoadModels(ctx, p)
 	if err != nil || known[model].Window > 0 {
 		return known[model], err
 	}
@@ -46,7 +47,7 @@ func (r *Role) modelInfo(ctx context.Context, id, model string) (codex.Model, er
 }
 
 func (r *Role) lookupModel(ctx context.Context, id, model string, force bool) (codex.Model, error) {
-	p, ok := codex.ProviderByID(id)
+	p, ok := r.accounts.providers.Find(id)
 	if !ok || p.JudgeOnly {
 		return codex.Model{}, fmt.Errorf("일반 모델 목록을 지원하지 않는 provider %q", id)
 	}
@@ -54,10 +55,7 @@ func (r *Role) lookupModel(ctx context.Context, id, model string, force bool) (c
 	if err != nil {
 		return codex.Model{}, err
 	}
-	if errors.Is(lookupErr, codex.ErrClientVersion) {
-		return codex.Model{}, fmt.Errorf("%s/%s: %w", id, model, lookupErr)
-	}
-	known, err := r.accounts.states.LoadModels(ctx, id)
+	known, err := r.accounts.states.LoadModels(ctx, p)
 	if err != nil {
 		return codex.Model{}, err
 	}
@@ -87,15 +85,15 @@ type modelRefresh struct {
 }
 
 func (pool *accounts) refreshSnapshot(ctx context.Context, id string) (result modelRefresh) {
-	result.before, result.err = pool.states.LoadModels(ctx, id)
+	p, _ := pool.providers.Find(id)
+	result.before, result.err = pool.states.LoadModels(ctx, p)
 	if result.err != nil {
 		return
 	}
-	p, _ := codex.ProviderByID(id)
 	if result.lookupErr, result.err = pool.refreshCatalog(ctx, p, "", true); result.err != nil {
 		return
 	}
-	result.after, result.err = pool.states.LoadModels(ctx, id)
+	result.after, result.err = pool.states.LoadModels(ctx, p)
 	return
 }
 
@@ -105,7 +103,7 @@ func RefreshCatalog(ctx context.Context, dir string, p codex.Provider, client *h
 		client = codex.NewHTTPClient(120 * time.Second)
 		defer client.CloseIdleConnections()
 	}
-	pool := &accounts{dir: dir, http: client, states: states, files: map[string]*account{}, progress: io.Discard}
+	pool := &accounts{providers: Registry{p}, dir: dir, http: client, states: states, files: map[string]*account{}, progress: io.Discard}
 	lookupErr, err := pool.refreshCatalog(ctx, p, "", force)
 	return errors.Join(lookupErr, err)
 }
@@ -116,29 +114,29 @@ func (pool *accounts) refreshCatalog(ctx context.Context, p codex.Provider, mode
 	if err != nil {
 		return nil, err
 	}
-	files, _, err := accountFiles(pool.dir, p.ID, order)
+	files, _, err := accountFiles(pool.dir, p, order)
 	if err != nil {
 		return nil, err
 	}
 	var accounts []AccountInfo
 	for _, file := range files {
-		if info, ok := file.info(p.ID); ok {
+		if info, ok := file.info(p); ok {
 			accounts = append(accounts, info)
 		}
 	}
-	catalog := pool.states.Catalog(p.ID)
-	return catalog.refresh(ctx, accounts, force, func(shared context.Context, refreshVersion bool) (error, error) {
-		return pool.queryCatalog(shared, catalog, p, model, files, refreshVersion)
+	catalog := pool.states.Catalog(p.CatalogKey())
+	return catalog.refresh(ctx, accounts, force, func(shared context.Context) (error, error) {
+		return pool.queryCatalog(shared, catalog, p, model, files)
 	})
 }
 
-func (pool *accounts) queryCatalog(ctx context.Context, catalog *Catalog, p codex.Provider, model string, files []accountFile, refreshVersion bool) (lookupErr, err error) {
+func (pool *accounts) queryCatalog(ctx context.Context, catalog *Catalog, p codex.Provider, model string, files []accountFile) (lookupErr, err error) {
 	if len(files) == 0 {
 		return catalog.publish(ErrNoAccount, nil)
 	}
 	save := func(from []accountFile, listed map[string]codex.Model, problem error) (error, error) {
 		return catalog.publish(problem, func() error {
-			return pool.withRegisteredAccount(ctx, from, func() error { return pool.states.SaveModels(ctx, p.ID, listed) })
+			return pool.withRegisteredAccount(ctx, from, func() error { return pool.states.SaveModels(ctx, p, listed) })
 		})
 	}
 	if p.Models != nil {
@@ -147,7 +145,7 @@ func (pool *accounts) queryCatalog(ctx context.Context, catalog *Catalog, p code
 			listed[name] = codex.Model{}
 		}
 		for _, f := range files {
-			if _, authErr := f.auth(p.ID); authErr != nil {
+			if _, authErr := f.auth(p); authErr != nil {
 				lookupErr = authErr
 				continue
 			}
@@ -156,20 +154,13 @@ func (pool *accounts) queryCatalog(ctx context.Context, catalog *Catalog, p code
 		return nil, lookupErr
 	}
 	t := config.Target{Provider: p.ID, Model: model}
-	var refresh *sync.Once
-	if refreshVersion {
-		refresh = new(sync.Once)
-	}
 	for _, f := range files {
-		listed, failure, err := pool.queryAccountModels(ctx, t, f, refresh)
+		listed, failure, err := pool.queryAccountModels(ctx, t, f)
 		if err != nil {
 			return nil, err
 		}
 		if failure != nil {
 			lookupErr = failure
-			if errors.Is(failure, codex.ErrClientVersion) {
-				break
-			}
 			continue
 		}
 		_, err = save([]accountFile{f}, listed, nil)
@@ -205,7 +196,7 @@ func (pool *accounts) withRegisteredAccount(ctx context.Context, files []account
 	return ErrNoAccount
 }
 
-func (pool *accounts) queryAccountModels(ctx context.Context, t config.Target, f accountFile, refreshVersion *sync.Once) (models map[string]codex.Model, lookupErr, err error) {
+func (pool *accounts) queryAccountModels(ctx context.Context, t config.Target, f accountFile) (models map[string]codex.Model, lookupErr, err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
@@ -214,7 +205,7 @@ func (pool *accounts) queryAccountModels(ctx context.Context, t config.Target, f
 	if err != nil {
 		return nil, err, nil
 	}
-	listed, lookupErr := client.Models(ctx, t.Model, refreshVersion)
+	listed, lookupErr := client.Models(ctx, t.Model)
 	if lookupErr == nil {
 		return listed, nil, nil
 	}

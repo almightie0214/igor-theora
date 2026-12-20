@@ -11,8 +11,8 @@ async function openSection(name: string) {
 }
 
 it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 역할의 컨텍스트를 지정한다', async () => {
-  const base = {provider:'codex', model:'orchard', effort:'low'}
-  const target = {provider:'codex', model:'spring', effort:'high'}
+  const base = {provider:'openai', model:'orchard', effort:'low'}
+  const target = {provider:'openai', model:'spring', effort:'high'}
   const reviewers = [base,{...base,model:'apple'},{...base,model:'pear'}]
   let roles = {implementer:[base], reviewer:reviewers, orchestrator:[base], reader:[], judge:[]}
   const writes: typeof roles[] = []
@@ -24,17 +24,17 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
     }
     return Response.json({roles, target_problems:{reader:{'coral/open':readerProblem}}})
   })
-  reply('/api/accounts', {providers:[{id:'codex',name:'Codex'},{id:'coral',name:'Coral'},{id:'typesafe',name:'TypeSafe (Jev)',judge_only:true}],
-    accounts:[{provider:'codex',logged_in:true,account:'codex'},{provider:'typesafe',logged_in:true,account:'typesafe'},{provider:'coral',logged_in:true,account:'coral'}]})
-  const models = ['spring','orchard'].map(model => ({provider:'codex',model,context_window:100000,provider_context_window:100000,efforts:['low','high'],service_tiers:model === 'spring' ? ['priority'] : []}))
+  reply('/api/accounts', {providers:[{id:'openai',name:'OpenAI'},{id:'custom:local',name:'custom:local',optional_key:true},{id:'coral',name:'Coral'},{id:'typesafe',name:'TypeSafe (Jev)',judge_only:true}],
+    accounts:[{provider:'openai',logged_in:true,account:'openai'},{provider:'custom:local',logged_in:true,account:'custom:local'},{provider:'typesafe',logged_in:true,account:'typesafe'},{provider:'coral',logged_in:true,account:'coral'}]})
+  const models = ['spring','orchard'].map(model => ({provider:'openai',model,context_window:100000,provider_context_window:100000,efforts:['low','high'],service_tiers:model === 'spring' ? ['priority'] : []}))
   reply('/api/models', [...models,{provider:'coral',model:'manual',configured:true,manual_only:true,context_window:4000,efforts:null},
     {provider:'coral',model:'open',configured:false,efforts:null,service_tiers:null},
-    {provider:'codex',model:'quiet',configured:false,context_window:100000,efforts:[],service_tiers:[]}])
-  reply('/api/models/used', {problems:{}, models:[
-    {provider:'codex',model:'orchard',used:true,context_window:100000,efforts:['low','high'],roles:['implementer','reviewer','orchestrator']},
-    {provider:'codex',model:'spring',used:true,context_window:100000,efforts:['low','high']},
-    {provider:'codex',model:'quiet',used:true,context_window:100000,efforts:[]},
-    {provider:'codex',model:'winter',used:false,context_window:100000,efforts:['low']},
+    {provider:'custom:local',model:'quiet',configured:false,context_window:100000,efforts:null,service_tiers:[]}])
+  reply('/api/models/used', {problems:{}, effort_candidates:['low','medium','high','xhigh','max'], models:[
+    {provider:'openai',model:'orchard',used:true,context_window:100000,efforts:['low','high'],roles:['implementer','reviewer','orchestrator']},
+    {provider:'openai',model:'spring',used:true,context_window:100000,efforts:['low','high']},
+    {provider:'custom:local',model:'quiet',used:true,context_window:100000,efforts:null},
+    {provider:'openai',model:'winter',used:false,context_window:100000,efforts:['low']},
     {provider:'coral',model:'open',used:true,efforts:null},
   ]})
   let finishLookup!: (result:Response) => void
@@ -47,7 +47,7 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   expect(document.querySelector('[aria-label="구현자 1번째 우선 처리"]')).toBeNull()
   ;(await button('구현자 모델 추가')).click()
   const menu = await element('[role="menu"][aria-label="구현자 모델"]')
-  expect(Array.from(menu.querySelectorAll('h5'),h => h.textContent)).toEqual(['Codex','Coral'])
+  expect(Array.from(menu.querySelectorAll('h5'),h => h.textContent)).toEqual(['OpenAI','custom:local','Coral'])
   expect(Array.from(menu.querySelectorAll('[role="menuitem"]'),b => b.firstChild!.textContent)).toEqual(['orchard','spring','quiet','open'])
   expect((await element('[role="menuitem"]','orchard') as HTMLButtonElement).disabled).toBe(true)
   ;(await element('[role="menuitem"]','spring')).click()
@@ -72,7 +72,7 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   sendEvent('settings',{})
   await element('section[aria-labelledby="role-reader"] .model-error',readerProblem)
   ;(await element('[role="menu"][aria-label="읽기 모델"] [role="menuitem"]','quiet')).click()
-  await vi.waitFor(() => expect(writes[4]?.reader).toEqual([{provider:'codex',model:'quiet',effort:''}]))
+  await vi.waitFor(() => expect(writes[4]?.reader).toEqual([{provider:'custom:local',model:'quiet',effort:''}]))
   await element('section[aria-labelledby="role-reader"] .model-pick','quiet')
   expect(catalogs).not.toHaveBeenCalled()
   writes.splice(0)
@@ -119,12 +119,12 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
 })
 
 it('좌하단 메뉴에서 남은 비율을 보고 계정 구역을 열어 순서를 바꾸고 API 키를 등록한 뒤 Esc로 닫는다', async () => {
-  const providers = [{id:'codex',name:'Codex',login:true,key:true},{id:'google',name:'Google (Gemini decision)',judge_only:true,key:true}]
-  const rows = [{provider:'codex',account:'codex',logged_in:true,kind:'subscription',windows:[
+  const providers = [{id:'anthropic',name:'Anthropic',key:true},{id:'google',name:'Google (Gemini decision)',judge_only:true,key:true}]
+  const rows = [{provider:'anthropic',account:'anthropic',logged_in:true,kind:'key',windows:[
     {label:'5시간',remaining_percent:29,resets_at:new Date(0).toISOString()},
     {label:'주간',remaining_percent:65,resets_at:new Date(Date.now()+48*3600000).toISOString()}]},
-    {provider:'codex',account:'codex-2',logged_in:true,kind:'key',windows:[]},
-    {provider:'codex',account:'codex-3',logged_in:true,kind:'key',windows:[]}]
+    {provider:'anthropic',account:'anthropic-2',logged_in:true,kind:'key',windows:[]},
+    {provider:'anthropic',account:'anthropic-3',logged_in:true,kind:'key',windows:[]}]
   const registered = vi.fn()
   reply('/api/accounts',(req:RequestInit) => {
     if (req.method === 'POST') {registered(JSON.parse(String(req.body))); return Response.json({ok:true})}
@@ -154,11 +154,11 @@ it('좌하단 메뉴에서 남은 비율을 보고 계정 구역을 열어 순�
   expect(location.pathname).toBe('/settings/accounts')
   expect(document.querySelector('[role="menu"]')).toBeNull()
   expect(document.querySelector('.set-dlg [aria-current="page"]')?.textContent).toBe('계정')
-  moveDownAndBack(await button('codex 순서 변경'),row => row.querySelector('.account-name')!.textContent!)
+  moveDownAndBack(await button('anthropic 순서 변경'),row => row.querySelector('.account-name')!.textContent!)
   await vi.waitFor(() => expect(order).toHaveBeenCalledTimes(4))
-  expect(order.mock.calls.map(([req]) => JSON.parse(String(req.body)).accounts.indexOf('codex'))).toEqual([1,2,1,0])
+  expect(order.mock.calls.map(([req]) => JSON.parse(String(req.body)).accounts.indexOf('anthropic'))).toEqual([1,2,1,0])
   expect(order.mock.calls[0][0].method).toBe('PUT')
-  expect(JSON.parse(String(order.mock.calls[0][0].body))).toEqual({provider:'codex',accounts:['codex-2','codex','codex-3']})
+  expect(JSON.parse(String(order.mock.calls[0][0].body))).toEqual({provider:'anthropic',accounts:['anthropic-2','anthropic','anthropic-3']})
   ;(await button('계정 추가')).click()
   await element('dialog','판정 전용')
   ;(await button('Google (Gemini decision) API 키')).click()
@@ -178,8 +178,8 @@ it('좌하단 메뉴에서 남은 비율을 보고 계정 구역을 열어 순�
 })
 
 it('계정 이름을 바로 고쳐 사용량에서 보고, 같은 이름은 그 행에서 거부하며 비우면 원래 이름으로 돌아간다',async () => {
-  const account = {provider:'codex',account:'codex',name:'',email:'reader@team@example.org',logged_in:true,kind:'subscription',windows:[{label:'주간',remaining_percent:20,resets_at:null}]}
-  reply('/api/accounts',() => Response.json({providers:[{id:'codex',name:'Codex'}],accounts:[account,{...account,account:'codex-2',name:'보조',email:'missing-domain',
+  const account = {provider:'vertex',account:'vertex',name:'',email:'reader@team@example.org',logged_in:true,kind:'service_account',windows:[{label:'주간',remaining_percent:20,resets_at:null}]}
+  reply('/api/accounts',() => Response.json({providers:[{id:'vertex',name:'Vertex AI'}],accounts:[account,{...account,account:'vertex-2',name:'보조',email:'missing-domain',
     windows:[{label:'주간',remaining_percent:0,resets_at:new Date(Date.now()+48*3600000).toISOString()}]}]}))
   const save = vi.fn((req:RequestInit) => {
     const {name} = JSON.parse(String(req.body))
@@ -187,7 +187,7 @@ it('계정 이름을 바로 고쳐 사용량에서 보고, 같은 이름은 그 
     account.name = name
     return Response.json({ok:true})
   })
-  reply('/api/accounts/codex/name',save)
+  reply('/api/accounts/vertex/name',save)
   await open('/settings/accounts')
   await element('.s-account time','2일 0시간 뒤까지 건너뜀')
   async function change(label:string,value:string,key:string) {
@@ -197,12 +197,12 @@ it('계정 이름을 바로 고쳐 사용량에서 보고, 같은 이름은 그 
     if (key) input.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}))
     else input.blur()
   }
-  await change('codex','취소','Escape')
-  await button('codex')
+  await change('vertex','취소','Escape')
+  await button('vertex')
   expect(save).not.toHaveBeenCalled()
-  await change('codex','보조','Enter')
+  await change('vertex','보조','Enter')
   await element('.s-account [role="alert"]','같은 이름')
-  await change('codex','작업용','')
+  await change('vertex','작업용','')
   await button('작업용')
   ;(await button('이메일 보이기')).click()
   await element('.s-account','reader@team@example.org')
@@ -219,26 +219,26 @@ it('계정 이름을 바로 고쳐 사용량에서 보고, 같은 이름은 그 
   expect(document.body.textContent).not.toContain('reader@team@example.org')
   await element('.account-email','re••••@example.org')
   await change('작업용','','Enter')
-  await button('codex')
+  await button('vertex')
   expect(save).toHaveBeenCalledTimes(3)
 })
 
 it('읽을 수 없는 인증 파일의 경로를 보고 해당 계정을 제거한다', async () => {
-  const path = '/test/profile/.theora/secrets/codex-auth-2.json'
-  const remove = vi.fn(() => Response.json({provider:'codex'}))
-  reply('/api/accounts',{providers:[{id:'codex',name:'Codex'}],
-    accounts:[{provider:'codex',account:'codex-2',logged_in:false,auth_error:'인증 파일을 읽을 수 없습니다 ('+path+')'}]})
-  reply('/api/accounts/codex-2',remove)
+  const path = '/test/profile/.theora/secrets/openai-auth-2.json'
+  const remove = vi.fn(() => Response.json({provider:'openai'}))
+  reply('/api/accounts',{providers:[{id:'openai',name:'OpenAI'}],
+    accounts:[{provider:'openai',account:'openai-2',logged_in:false,auth_error:'인증 파일을 읽을 수 없습니다 ('+path+')'}]})
+  reply('/api/accounts/openai-2',remove)
   await open(conversation())
   // An address of a section that does not exist is not a screen, so settings still open over the conversation.
   await open('/settings/look')
   await open('/settings/accounts')
   const row = await element('.set-dlg .s-account',path)
-  expect(document.querySelector('button.quota')?.getAttribute('title')).toContain('codex-2 인증 파일 오류')
+  expect(document.querySelector('button.quota')?.getAttribute('title')).toContain('openai-2 인증 파일 오류')
   expect(document.querySelector('button.quota .quota-alert')).toBeTruthy()
   expect(document.querySelector('main h1')?.textContent).toBe('Spring planting')
   expect(row.textContent).not.toMatch(/API 키|계정 없음/)
-  ;(await button('codex-2 제거')).click()
+  ;(await button('openai-2 제거')).click()
   ;(await element('dialog footer button.danger')).click()
   await vi.waitFor(() => expect(remove).toHaveBeenCalledWith(expect.objectContaining({method:'DELETE'}), expect.any(URL)))
   ;(await button('설정 닫기')).click()
@@ -247,47 +247,9 @@ it('읽을 수 없는 인증 파일의 경로를 보고 해당 계정을 제거�
   ;(await element('nav button.quota')).click()
   await element('[role="menuitem"]','계정')
   expect(document.querySelector('.quota-panel')).toBeNull()
-  reply('/api/accounts',{providers:[{id:'codex',name:'Codex'}],accounts:[{provider:'codex',account:'',logged_in:false}]})
+  reply('/api/accounts',{providers:[{id:'openai',name:'OpenAI'}],accounts:[{provider:'openai',account:'',logged_in:false}]})
   sendEvent('settings',{})
-  await element('button.quota[title="Codex 로그인 없음"] .quota-alert')
-})
-
-it('구독 창에서 코드를 보고 로그인 완료 사건이 오면 등록된 계정으로 돌아간다', async () => {
-  const provider = {id:'xai',name:'xAI',login:true}
-  const login = {provider:'xai',url:'https://example.invalid/verify',code:'TEST-CODE'}
-  let active = false, complete = false, failed = true
-  const reason = '로그인 시간이 만료되었습니다'
-  reply('/api/accounts',() => Response.json({providers:[provider],login:active ? login : failed ? {provider:'xai',error:reason} : undefined,
-    accounts:complete ? [{provider:'xai',account:'xai',email:'tester@example.invalid',kind:'subscription',logged_in:true}] : []}))
-  const start = vi.fn((req:RequestInit) => {failed = false; active = req.method === 'POST'; return Response.json(active ? login : {ok:true})})
-  reply('/api/accounts/login',start)
-  await open('/settings/accounts')
-  for (const finish of [false,true]) {
-    const add = await button('계정 추가')
-    // The button waits for the providers to be read.
-    await vi.waitFor(() => expect(add.disabled).toBe(false))
-    add.click()
-    if (!finish) expect((await element('dialog .provider-choice',reason)).textContent).toContain('xAI')
-    ;(await button('xAI 구독 로그인')).click()
-    await element('dialog code','TEST-CODE')
-    expect(document.querySelector('.s-dialog')?.textContent).not.toContain(reason)
-    expect((await element('dialog a','로그인 페이지 열기')).getAttribute('href')).toBe(login.url)
-    if (finish) {
-      complete = true; active = false
-      sendEvent('settings',{})
-      await element('.set-dlg .s-account','te••••@example.invalid')
-      expect(document.body.textContent).not.toContain('tester@example.invalid')
-      ;(await button('이메일 보이기')).click()
-      await element('.set-dlg .s-account','tester@example.invalid')
-      ;(await button('이메일 가리기')).click()
-      await element('.set-dlg .s-account','te••••@example.invalid')
-    } else {
-      ;(await button('취소')).click()
-      await vi.waitFor(() => expect(start.mock.calls.map(([req]) => req.method)).toEqual(['POST','DELETE']))
-    }
-    await vi.waitFor(() => expect(document.querySelector('.s-dialog')).toBeNull())
-  }
-  expect(start.mock.calls.map(([req]) => req.method)).toEqual(['POST','DELETE','POST'])
+  await element('button.quota[title="OpenAI 로그인 없음"] .quota-alert')
 })
 
 it('할 일 손잡이에 초점을 둔 채 같은 항목을 연달아 옮긴다', async () => {
@@ -652,8 +614,8 @@ it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·T
     {id: 5, kind: 'tools', recorded_at: stamp, calls: [{name: 'web_read', summary: 'web_read https://example.test', exit_code: null, paths: []}]},
     {id: 6, kind: 'assistant', text: 'Read it.', recorded_at: stamp}]})
   const graph = {
-    roles: [{role: 'assistant', provider: 'claude', model: 'claude-opus-5-5', calls: 3, last_at: stamp, call: null},
-      {role: 'reader', provider: 'claude', model: 'claude-haiku-5', calls: 9, last_at: stamp, call: 5}],
+    roles: [{role: 'assistant', provider: 'anthropic', model: 'claude-opus-5-5', calls: 3, last_at: stamp, call: null},
+      {role: 'reader', provider: 'anthropic', model: 'claude-haiku-5', calls: 9, last_at: stamp, call: 5}],
     run: 'r1', background: [{n: 7, command: 'npm run dev', started_at: stamp, exit_code: 0, retiring: true, scope: ['/orchard']}],
     tasks: [{...running, sessions: [session('orchestrator', null, 'claude-opus-5-5'), session('implementer', 'p1', 'gpt-6.2-astra'), session('reviewer', null, 'gpt-6.2-astra')],
       pieces: [{id: 'p1', status: 'running', reviews: 0}]},
@@ -1418,15 +1380,15 @@ it('토큰 분석에서 기준마다 묶어 보고, 캐시 적중·쓰기를 보
   const claude = totals(1000, 600, 100, 40), codex = totals(2000, 1500, 0, 80, 1)
   const jev = {...totals(500, 0, 0, 10, 1, 1, 1), cache_percent: null}
   const asked: URLSearchParams[] = []
-  reply('/api/accounts', {providers:[{id:'claude',name:'Claude'},{id:'codex',name:'Codex'}],
-    accounts:[{provider:'claude',account:'claude-6',name:'연구용',logged_in:true,kind:'subscription'},{provider:'codex',account:'codex',logged_in:true,kind:'key'}]})
+  reply('/api/accounts', {providers:[{id:'anthropic',name:'Anthropic'},{id:'openai',name:'OpenAI'}],
+    accounts:[{provider:'anthropic',account:'anthropic-6',name:'연구용',logged_in:true,kind:'key'},{provider:'openai',account:'openai',logged_in:true,kind:'key'}]})
   reply('/api/usage', (_: RequestInit, url: URL) => {
     const by = url.searchParams.get('by')
     asked.push(url.searchParams)
     if (by === 'role') return Response.json({total:codex,rows:[{key:'assistant',usage:codex}]})
     return Response.json({total: {...totals(3500, 2100, 100, 130, 2, 3, 1), cache_percent: 70}, rows: [
-      {key: by === 'account' ? 'codex' : 'gpt', provider: 'codex', usage: codex},
-      {key: by === 'account' ? 'claude-6' : 'opus', provider: 'claude', usage: claude},
+      {key: by === 'account' ? 'openai' : 'gpt', provider: 'openai', usage: codex},
+      {key: by === 'account' ? 'anthropic-6' : 'opus', provider: 'anthropic', usage: claude},
       {key: by === 'account' ? 'typesafe' : 'jev', provider: 'typesafe', usage: jev}]})
   })
   await open('/settings/tokens')
@@ -1434,15 +1396,15 @@ it('토큰 분석에서 기준마다 묶어 보고, 캐시 적중·쓰기를 보
   expect(table.querySelector('th')?.textContent).toBe('모델')
   expect(Array.from(table.querySelectorAll('tr.total td'), td => td.textContent)).toEqual(['합계', '3.5k', '1.3k', '2.1k+', '100+', '130', '70%'])
   const rows = Array.from(table.querySelectorAll('tbody tr:not(.total)'), row => Array.from(row.querySelectorAll('td'), td => td.textContent))
-  expect(rows[0]).toEqual(['gptCodex', '2k', '500', '1.5k', '—', '80', '75%'])
-  expect(rows[1]).toEqual(['opusClaude', '1k', '300', '600', '100', '40', '60%'])
+  expect(rows[0]).toEqual(['gptOpenAI', '2k', '500', '1.5k', '—', '80', '75%'])
+  expect(rows[1]).toEqual(['opusAnthropic', '1k', '300', '600', '100', '40', '60%'])
   expect(rows[2]).toEqual(['jevtypesafe', '500', '500', '—', '—', '10', '—'])
   expect(document.querySelector('.usage-tiles')?.textContent).toContain('70%2.1k+')
   ;(await element('[aria-label="묶는 기준"] button', '계정')).click()
   await element('.set-dlg table', '연구용')
   expect(document.querySelector('.set-dlg table th')?.textContent).toBe('계정')
-  expect(document.querySelector('.set-dlg tbody tr:nth-child(2)')?.textContent).toContain('codexCodex · API 키')
-  expect(document.querySelector('.set-dlg tbody tr:nth-child(3)')?.textContent).toContain('연구용Claude · 구독')
+  expect(document.querySelector('.set-dlg tbody tr:nth-child(2)')?.textContent).toContain('openaiOpenAI · API 키')
+  expect(document.querySelector('.set-dlg tbody tr:nth-child(3)')?.textContent).toContain('연구용Anthropic · API 키')
   expect(document.querySelector('.set-dlg table a')).toBeNull()
   ;(await element('[aria-label="묶는 기준"] button','역할')).click()
   await element('.usage-name b','대화')
@@ -1629,7 +1591,7 @@ it('미리보기가 있는 질문은 가리킨 선택지의 미리보기를 패�
 })
 
 it('새 대화에서 전체 권한을 고르면 그 대화를 만들 때 적용한다', async () => {
-  const model = {provider:'codex', model:'fixture', effort:'medium',service_tier:'priority'}
+  const model = {provider:'openai', model:'fixture', effort:'medium',service_tier:'priority'}
   reply('/api/models/used', {models:[{...model,used:true,context_window:100000,efforts:['medium']}], problems:{}})
   reply('/api/conversations/defaults', {mode:'auto',model})
   reply('/api/projects/branch', {branch:''})

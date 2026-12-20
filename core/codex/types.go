@@ -21,13 +21,6 @@ type Tried struct {
 
 type Destination struct{ Provider, Model, Account string }
 
-// Route keeps a turn's requests on the provider machine that holds the turn's
-// prompt cache. The token is valid only at the destination that issued it.
-type Route struct {
-	Destination
-	Token string
-}
-
 type StreamEvent struct {
 	Text string
 	// Restart marks a new attempt. Discard any text from earlier attempts.
@@ -53,13 +46,9 @@ type Request struct {
 	// LongCache marks zero-based input item endings.
 	LongCache []int
 	Preferred Destination
-	// Route is the routing token the turn's earlier response carried.
-	Route Route `json:"-"`
 	// Once reports a transient failure instead of retrying it, for a request whose
 	// failure only leaves something unknown.
 	Once bool
-	// Use a stable developer message for role contracts on subscription requests.
-	DeveloperContract bool `json:"-"`
 }
 
 type Item struct {
@@ -147,8 +136,6 @@ type Response struct {
 	Served                   []string            `json:"Served,omitempty"`
 	ModelHeaders             map[string][]string `json:"ModelHeaders,omitempty"`
 	Effort, ServiceTier      string
-	// Route is the routing token this response issued for the rest of its turn.
-	Route string `json:"-"`
 }
 
 func (r *Response) recordServed(model string) {
@@ -168,12 +155,9 @@ func (r Request) cacheID() string {
 type ErrProviderRejected struct {
 	Status int
 	Body   string
-	Cause  error
 	// Internal request identity; never serialized or included in Error.
 	AuthRevision string `json:"-"`
 }
-
-func (e *ErrProviderRejected) Unwrap() error { return e.Cause }
 
 func (e *ErrProviderRejected) Error() string {
 	return fmt.Sprintf("provider_rejected (HTTP %d): %s", e.Status, e.Body)
@@ -235,7 +219,7 @@ func (r Request) CheckBuiltin(provider string) error {
 		if tool.Builtin == "" {
 			continue
 		}
-		if provider != "codex" {
+		if provider != "openai" {
 			return &ErrWebSearchUnsupported{Provider: provider}
 		}
 		if tool.Builtin != "web_search" {
@@ -388,12 +372,8 @@ func responsesInput(items []Item) []any {
 }
 
 func responsesBody(req Request, endpoint string) ([]byte, error) {
-	include := endpoint == "openai" || endpoint == "chatgpt"
-	provider := endpoint
-	if include {
-		provider = "codex"
-	}
-	if err := req.CheckBuiltin(provider); err != nil {
+	include := endpoint == "openai"
+	if err := req.CheckBuiltin(req.Destination.Provider); err != nil {
 		return nil, err
 	}
 	includes := []string{"reasoning.encrypted_content"}
@@ -416,7 +396,7 @@ func responsesBody(req Request, endpoint string) ([]byte, error) {
 	if req.Effort != "" {
 		body["reasoning"] = map[string]string{"effort": req.Effort, "summary": "auto"}
 	}
-	// Codex always sends tool_choice; xAI rejects it when no tools are supplied.
+	// OpenAI always sends tool_choice; xAI rejects it when no tools are supplied.
 	if include || len(req.Tools) > 0 {
 		body["tool_choice"] = "auto"
 	}

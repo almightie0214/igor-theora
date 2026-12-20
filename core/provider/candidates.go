@@ -14,7 +14,8 @@ func (r *Role) candidates(order orderDoc, req codex.Request) ([]candidate, error
 	var list []candidate
 	pinned := -1
 	for _, t := range r.targets {
-		files, _, err := accountFiles(r.accounts.dir, t.Provider, order)
+		p, _ := r.accounts.providers.Find(t.Provider)
+		files, _, err := accountFiles(r.accounts.dir, p, order)
 		if err != nil {
 			return nil, err
 		}
