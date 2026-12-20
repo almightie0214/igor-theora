@@ -8,7 +8,7 @@ import { checkUsedModels, UsedModels, useUsedModels, type UsedModel } from './Us
 import { ContextDialog, ModelPicker, modelLabel, providerWindow, sameModel, shortWindow, type Model, type Target } from './ModelPicker'
 import './models.css'
 
-const roles = ['orchestrator','implementer','reviewer','reader','judge'] as const
+const roles = ['orchestrator','implementer','reviewer','reader','assistant','judge'] as const
 type Role = typeof roles[number]
 type Targets = Record<Role,Target[]>
 // target_problems: per role, the targets a call skips for their effort, by provider/model.
@@ -16,7 +16,7 @@ type Settings = {roles: Targets; judge_problems?: Record<string,string>; target_
 type Editing = {kind: 'model'|'context'; role: Role; original?: Target}
 const endpoint = '/api/settings/roles'
 const emptyHint: Partial<Record<Role,string>> = {
-  reader:'없으면 웹 읽기 없음', judge:"없으면 목록 밖 접속과 '자동'의 MCP 호출을 거부",
+  assistant:'선택한 대화 모델만 사용', reader:'없으면 웹 읽기 없음', judge:"없으면 목록 밖 접속과 '자동'의 MCP 호출을 거부",
 }
 
 function useRoleSettings(version: number, refresh: () => void) {
@@ -79,7 +79,7 @@ function EffortField({name, value, save, optional}: {name: string; value: string
 // Effort for a model picked from the menu: none for a model that takes none; the one it had if the
 // new model takes it, or the list says nothing; else high as the role default.
 function effortOf(m: UsedModel, had?: string) {
-  if (!m.efforts) return m.provider.startsWith('custom:') ? '' : had || 'high'
+  if (!m.efforts) return m.transport === 'cli' || m.provider.startsWith('custom:') ? '' : had || 'high'
   if (!m.efforts.length || m.efforts.includes('') && !had) return ''
   if (had && m.efforts.includes(had)) return had
   return m.efforts.includes('high') ? 'high' : m.efforts.includes('medium') ? 'medium' : m.efforts[0]
@@ -103,7 +103,7 @@ function ModelGroup({role, targets, providers, models, used, usedFailure, proble
   problems?: Record<string,string>; skipped?: Record<string,string>; error?: string; edit: (kind: Editing['kind'], original?: Target) => void
   place: (next: Target, original?: Target) => void; change: (fn: (list: Target[]) => Target[]) => void
 }) {
-  const label = roleName(role)
+  const label = role === 'assistant' ? '대화 대체' : roleName(role)
   const judge = role === 'judge'
   const {show, setShow, box, onKeyDown} = useMenu<HTMLElement>()
   const [replacing,setReplacing] = useState<Target>()
@@ -145,6 +145,7 @@ function ModelGroup({role, targets, providers, models, used, usedFailure, proble
       {(judge || used?.length !== 0 || usedFailure) && <div className="s-end"><IconButton name="plus" label={label+' 모델 추가'} aria-haspopup={judge ? undefined : 'menu'}
         aria-expanded={judge ? undefined : show && !replacing} onClick={e => pick(e)}/>{menu()}</div>}
     </div>
+    {role === 'assistant' && <p className="s-note">대화에서 선택한 모델을 먼저 시도하고 한도 소진·인증 거부 시 아래 순서로 대화와 도구 기록을 넘깁니다.</p>}
     {error && <div className="banner err" role="alert"><span>{error}</span>
       <IconButton name="refresh" label={label+' 설정 다시 저장'} onClick={() => change(list => list)}/></div>}
     <div>{targets.map((t,i) => {
@@ -165,8 +166,8 @@ function ModelGroup({role, targets, providers, models, used, usedFailure, proble
           label={prefix+'우선 처리'} title={fast ? '우선 처리 · 누르면 기본' : '기본 · 누르면 우선 처리'}
           onClick={() => update({service_tier:fast ? undefined : 'priority'})}/> : <span/>}
         <button className="model-pick" title={(provider?.name || t.provider)+' · '+t.model+' 모델 바꾸기'} aria-haspopup={judge ? undefined : 'menu'} onClick={e => pick(e,t)}>
-          <b>{modelLabel(t.model,t.provider)}</b><span>{provider?.name || t.provider}</span></button>
-        <span className="model-effort-cell">{!provider?.judge_only && (!model?.efforts ? <EffortField optional={t.provider.startsWith('custom:')} name={prefix+'effort'} value={t.effort} save={effort => update({effort})}/> :
+          <b>{modelLabel(t.model,t.provider)}</b><span>{provider?.name || t.provider}{provider?.transport === 'cli' ? ' · CLI' : ' · API'}</span></button>
+        <span className="model-effort-cell">{!provider?.judge_only && (!model?.efforts ? <EffortField optional={provider?.transport === 'cli' || t.provider.startsWith('custom:')} name={prefix+'effort'} value={t.effort} save={effort => update({effort})}/> :
           !!model.efforts.length && <InlineSelect name={prefix+'effort'} value={t.effort} options={model.efforts} save={effort => update({effort})}/>)}</span>
         {size ? <button className={'model-window'+(t.context_window ? ' is-set' : '')} aria-label={sizeLabel} onClick={() => edit('context',t)}
           title={'컨텍스트 '+size.toLocaleString()+' 토큰'+(t.context_window ? ' (지정한 값)' : ' (provider 값)')+' · 누르면 바꾸기'}>{shortWindow(size)}</button> :
@@ -220,7 +221,7 @@ export function ModelSettings({version, refresh, accounts}: {version: number; re
         problems={settings.judge_problems} skipped={settings.target_problems?.[role]} error={errors[role]} edit={(kind,original) => setEditing({kind,role,original})}
         change={fn => save(role,all => ({...all,[role]:fn(all[role])}))}/>)}
       {editing?.kind === 'model' && <ModelPicker title={roleName(editing.role)+' 모델'} original={editing.original}
-        providers={providers.filter(p => (!p.judge_only || editing.role === 'judge') && accounts?.accounts.some(a => a.provider === p.id && a.logged_in))}
+        providers={providers.filter(p => p.transport!=='cli' && (!p.judge_only || editing.role === 'judge') && accounts?.accounts.some(a => a.provider === p.id && a.logged_in))}
         targets={displayed[editing.role]} models={catalog?.data} changed={refresh} close={close} commit={replace}/>}
       {editing?.kind === 'context' && editing.original && <ContextDialog target={editing.original}
         model={models.find(m => sameModel(m,editing.original!))} close={close} save={setWindow}/>}

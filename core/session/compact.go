@@ -14,32 +14,35 @@ const memoPercent = 75
 
 type conversation struct {
 	Session
-	reviewPatches        []reviewPatch
-	lastReviewTurn       string
-	reviewStart          int // Transcript id of the evidence for the current review.
-	replayedReview       *Report
-	mcpServers           []*mcpServer
-	cancel               context.CancelCauseFunc
-	builtins             []tool
-	head                 codex.Request
-	memory, tail, images []codex.Item
-	ids                  []int
-	recent, idle         int
-	waiting, interrupted bool
-	pin, lastReply       codex.Destination
-	input, window        int
-	log                  transcript
-	work                 *WorkFact
-	background           map[uint64]WorkFact
-	completed            map[uint64]string // Terminal status only, after automatic delivery.
-	backgroundIDs        map[uint64]uint64 // Transcript ID to worker ID; zero means a previous worker.
-	toolImage            *codex.Item
-	replaced, prepared   bool // Work already committed before an interrupted request.
-	pending              *memoJob
-	compacted            segment
-	incoming             []instruction
-	started              time.Time
-	usage, priorUsage    usageTotal
+	external, externalRevision string
+	externalTail               int
+	cliEnd                     Result
+	reviewPatches              []reviewPatch
+	lastReviewTurn             string
+	reviewStart                int // Transcript id of the evidence for the current review.
+	replayedReview             *Report
+	mcpServers                 []*mcpServer
+	cancel                     context.CancelCauseFunc
+	builtins                   []tool
+	head                       codex.Request
+	memory, tail, images       []codex.Item
+	ids                        []int
+	recent, idle               int
+	waiting, interrupted       bool
+	pin, lastReply             codex.Destination
+	input, window              int
+	log                        transcript
+	work                       *WorkFact
+	background                 map[uint64]WorkFact
+	completed                  map[uint64]string // Terminal status only, after automatic delivery.
+	backgroundIDs              map[uint64]uint64 // Transcript ID to worker ID; zero means a previous worker.
+	toolImage                  *codex.Item
+	replaced, prepared         bool // Work already committed before an interrupted request.
+	pending                    *memoJob
+	compacted                  segment
+	incoming                   []instruction
+	started                    time.Time
+	usage, priorUsage          usageTotal
 }
 
 type Compaction struct {
@@ -75,7 +78,7 @@ func (s *conversation) prepare(ctx context.Context) error {
 	if s.log.err != nil {
 		return s.log.err
 	}
-	if s.window != 0 {
+	if s.window != 0 && s.external == "" {
 		limit := s.limit()
 		if !s.prepared && !s.replaced && s.input > limit {
 			if err := s.replace(ctx); err != nil {
@@ -202,6 +205,7 @@ func (s *conversation) installMemory(item codex.Item, seg *segment) error {
 		return errors.New("memory range does not match the live tail")
 	}
 	cut := last + 1
+	s.external = ""
 	s.tail, s.ids = slices.Clone(s.tail[cut:]), slices.Clone(s.ids[cut:])
 	s.reviewPatches = slices.DeleteFunc(s.reviewPatches, func(p reviewPatch) bool { return p.id <= seg.Last })
 	s.recent = max(0, s.recent-cut)

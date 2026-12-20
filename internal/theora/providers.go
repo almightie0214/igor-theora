@@ -3,7 +3,9 @@ package theora
 import (
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/provider"
@@ -60,7 +62,7 @@ func (a *consoleAPI) checkProviderRemoval(body config.ProviderSettings) error {
 		return err
 	}
 	for _, old := range prior.Custom {
-		if slices.Contains(body.Custom, old) {
+		if slices.ContainsFunc(body.Custom, func(p config.CustomProvider) bool { return reflect.DeepEqual(p, old) }) {
 			continue
 		}
 		for _, targets := range roles.All() {
@@ -69,7 +71,7 @@ func (a *consoleAPI) checkProviderRemoval(body config.ProviderSettings) error {
 			}
 		}
 		for _, account := range accounts {
-			if account.Provider == old.ID {
+			if account.Provider == old.ID && !strings.HasPrefix(old.ID, "acp:") {
 				return &apiError{400, old.ID + ": 변경하거나 삭제하려면 먼저 이 제공자의 계정을 제거하세요"}
 			}
 		}

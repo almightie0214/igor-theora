@@ -6,10 +6,12 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"runtime"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -68,6 +70,7 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 		err = r.opts.Store.ReopenSession(checkpoint.ID)
 	}
 	s.Transcript = checkpoint.Path
+	s.Worker = r.opts.WorkerExe
 	if err != nil {
 		r.abort(err)
 		return session.Result{}, err
@@ -82,6 +85,7 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 	s.Compact, s.Tools.Stall = r.opts.compact, r.opts.stall
 	var finishDelivery func(bool) error
 	if s.Role == "orchestrator" {
+		s.WorkDir = filepath.Dir(r.work)
 		s.BeforeReceive = func() ([]session.Message, error) {
 			rows, finish, err := r.opts.Store.BeginDelivery(ctx, r.task.ID)
 			finishDelivery = finish
@@ -211,13 +215,13 @@ type usageProvider struct {
 	sessionID int64
 }
 
-func (p usageProvider) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
+func (p usageProvider) Exchange(ctx context.Context, req codex.Request, run provider.RunCLI) (codex.Response, error) {
 	round, err := p.run.callRound(p.piece)
 	if err != nil {
 		p.run.abort(err)
 		return codex.Response{}, err
 	}
-	return p.Provider.Complete(p.metered(ctx, round), req)
+	return p.Provider.Exchange(p.metered(ctx, round), req, run)
 }
 func (p usageProvider) metered(ctx context.Context, round int) context.Context {
 	return codex.WithMeter(ctx, errLimit, func(d codex.Destination) (func(*codex.Response) error, error) {

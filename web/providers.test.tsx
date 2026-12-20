@@ -55,3 +55,33 @@ it('사용자 지정 주소에 키 없는 계정과 API 키를 등록하고, 역
   await vi.waitFor(()=>expect(document.body.textContent).not.toContain(endpoint.base_url))
   expect(list).toEqual([])
 })
+
+it('ACP 명령과 인자를 별도로 등록하고 공식 CLI 로그인과 자체 격리를 표시한다',async () => {
+  let list:unknown[] = []
+  let login:unknown
+  reply('/api/settings/providers',(req:RequestInit) => {
+    if(req.method==='PUT') list=JSON.parse(String(req.body)).custom_providers
+    return Response.json({custom_providers:list})
+  })
+  reply('/api/accounts',(req:RequestInit)=>{
+    if(req.method==='POST'){login=JSON.parse(String(req.body));return Response.json({ok:true})}
+    return Response.json({providers:[{id:'agy',name:'Antigravity',transport:'cli'}],accounts:[{account:'agy',provider:'agy',kind:'cli',logged_in:true}]})
+  })
+  reply('/api/accounts/refresh',{errors:{}})
+  await open('/settings/accounts')
+  await element('.s-group','에이전트 자체 격리')
+  ;(await button('ACP 추가')).click()
+  const form=await element('dialog form') as HTMLFormElement
+  form.querySelector<HTMLInputElement>('[name=id]')!.value='local'
+  form.querySelector<HTMLInputElement>('[name=command]')!.value='opencode'
+  form.querySelector<HTMLTextAreaElement>('[name=args]')!.value='acp\nwith spaces'
+  ;(await button('저장')).click()
+  await element('.s-row','opencode acp with spaces')
+  expect(list).toEqual([{id:'acp:local',command:'opencode',args:['acp','with spaces']}])
+  ;(await button('acp:local 명령 삭제')).click()
+  await vi.waitFor(()=>expect(list).toEqual([]))
+  ;(await button('계정 추가')).click()
+  ;(await button('Antigravity CLI 로그인')).click()
+  ;(await button('공식 CLI 로그인')).click()
+  await vi.waitFor(()=>expect(login).toEqual({provider:'agy'}))
+})

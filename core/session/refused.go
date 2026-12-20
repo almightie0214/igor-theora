@@ -110,7 +110,7 @@ func (s *conversation) retryWithout(ctx context.Context, first codex.Response, f
 			continue
 		}
 		req := s.modelRequest()
-		resp, err := s.call(ctx, req)
+		resp, err := s.call(ctx, req, s.runCLI)
 		if err == nil {
 			// The row precedes the reply, so a restart reads the record as the provider took it.
 			id := s.log.writeEntry(entry[any]{Source: "refused", Refusal: &kinds})

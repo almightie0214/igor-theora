@@ -9,6 +9,9 @@ export function roleName(role: string, piece?: string | null) {
 }
 
 export interface UsageTotals {
+  unknown?: number
+  cli?: number
+  subscriptions?: number
   calls: number
   input: number
   new_input: number
@@ -70,7 +73,7 @@ export interface Account {
   provider: string
   account: string
   name?: string
-  kind?: 'no_key' | 'key' | 'service_account'
+  kind?: 'no_key' | 'key' | 'service_account' | 'cli'
   auth_error?: string
   logged_in: boolean
   email?: string
@@ -81,7 +84,7 @@ export interface Account {
 
 export const accountName = (a: Account) => a.name || a.account || a.provider
 
-export interface AccountProvider { id: string; name: string; optional_key?: boolean; key: boolean; service_account: boolean; judge_only: boolean }
+export interface AccountProvider { transport?: 'cli'|'direct'; isolation?: 'agent'|'theora-srt'; id: string; name: string; optional_key?: boolean; key: boolean; service_account: boolean; judge_only: boolean }
 export interface AccountList { accounts: Account[]; providers: AccountProvider[]; order_error?: string }
 
 let loginMessage = ''

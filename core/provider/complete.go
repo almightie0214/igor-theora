@@ -152,13 +152,13 @@ func (a *account) recheck(ctx context.Context, client *codex.Client, file accoun
 	}
 }
 
-func (r *Role) Complete(ctx context.Context, req codex.Request) (result codex.Response, failure error) {
+func (r *Role) Exchange(ctx context.Context, req codex.Request, run RunCLI) (result codex.Response, failure error) {
 	defer func() {
 		if failure != nil && ctx.Err() == nil {
 			failure = codex.DescribeFailure(failure)
 		}
 	}()
-	if err := req.CheckBuiltin(r.targets[0].Provider); err != nil {
+	if err := req.CheckBuiltin(r.targets[0].Provider); err != nil && !codex.IsCLI(r.targets[0].Provider) {
 		return codex.Response{}, err
 	}
 	order, _, err := readOrder(r.accounts.dir)
@@ -185,7 +185,16 @@ func (r *Role) Complete(ctx context.Context, req codex.Request) (result codex.Re
 		if skipped[f.key] || refused[target] {
 			continue
 		}
-		res, err, advance := r.attempt(ctx, req, t, f, skipped, attempted)
+		var res codex.Response
+		var advance bool
+		if p, _ := r.accounts.providers.Find(t.Provider); p.Transport() == "cli" {
+			if run == nil {
+				continue
+			}
+			res, err, advance = r.attemptCLI(ctx, &req, p, t, f, run, attempted)
+		} else {
+			res, err, advance = r.attempt(ctx, req, t, f, skipped, attempted)
+		}
 		attempted = attempted || res.Account != ""
 		if !advance {
 			res.Tried = tried

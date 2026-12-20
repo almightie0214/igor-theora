@@ -7,12 +7,14 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/provider"
 )
 
 type usedModel struct {
 	config.ModelName
+	Transport     string `json:"transport"`
 	ContextWindow int    `json:"context_window,omitzero"`
 	Endpoint      string `json:"endpoint,omitempty"`
 	// Efforts is null when neither the list nor a measurement says; [] when the model takes none.
@@ -113,6 +115,9 @@ func (a *consoleAPI) checkChatModel(ctx context.Context, t *config.ChatTarget) e
 		if !m.Used {
 			return &apiError{400, "사용 모델에서 뺀 모델은 대화에 쓸 수 없습니다. 설정에서 다시 선택하세요"}
 		}
+		if m.Transport == "cli" {
+			return nil
+		}
 		if m.ContextWindow <= 0 {
 			return &apiError{400, "컨텍스트 크기를 모르는 모델은 대화에 쓸 수 없습니다"}
 		}
@@ -190,6 +195,10 @@ func (c *usedCatalog) note(id, endpoint string, snapshot provider.CatalogSnapsho
 	if snapshot.Problem != nil {
 		c.Problems[id] = snapshot.Problem.Error()
 	}
+	transport := "direct"
+	if codex.IsCLI(id) {
+		transport = "cli"
+	}
 	for _, model := range slices.Sorted(maps.Keys(snapshot.Models)) {
 		info := snapshot.Models[model]
 		if info.ManualOnly {
@@ -198,7 +207,7 @@ func (c *usedCatalog) note(id, endpoint string, snapshot provider.CatalogSnapsho
 		name := config.ModelName{Provider: id, Model: model}
 		roles := c.usedBy[name]
 		used := len(roles) > 0 || !slices.Contains(c.unused, name)
-		c.Models = append(c.Models, usedModel{name, info.Window, endpoint, info.Efforts, used, roles})
+		c.Models = append(c.Models, usedModel{name, transport, info.Window, endpoint, info.Efforts, used, roles})
 	}
 }
 

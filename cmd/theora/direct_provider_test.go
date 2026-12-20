@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -93,7 +94,7 @@ func TestCustomProviderAccounts(t *testing.T) {
 	c = startConsole(t, home, profile, "")
 	var saved config.ProviderSettings
 	c.get(settingsProviders, &saved)
-	if !slices.Equal(saved.Custom, []config.CustomProvider{local}) {
+	if !reflect.DeepEqual(saved.Custom, []config.CustomProvider{local}) {
 		t.Fatal(saved)
 	}
 	c.call("POST", "/api/accounts", map[string]string{"provider": local.ID, "key": "fixture-private"}, 200)

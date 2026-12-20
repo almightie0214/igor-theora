@@ -121,7 +121,7 @@ func databaseCommand(ctx context.Context, args []string, home, profile string, c
 		if err := status(ctx, args[1:], db, out); err != nil || len(args) > 1 {
 			return err
 		}
-		return accountStatus(home, profile, db, out)
+		return accountStatus(ctx, home, profile, db, out)
 	}
 	if args[0] == "logout" {
 		return logoutCommand(ctx, home, profile, db, args[1], out)
@@ -242,7 +242,7 @@ func login(ctx context.Context, home, profile, name string) error {
 		return err
 	}
 	p, ok := codex.ProviderByID(name)
-	if strings.HasPrefix(name, "custom:") {
+	if strings.HasPrefix(name, "custom:") || strings.HasPrefix(name, "acp:") {
 		registry, err := provider.Providers(home)
 		if err != nil {
 			return err
@@ -251,6 +251,9 @@ func login(ctx context.Context, home, profile, name string) error {
 	}
 	if !ok {
 		return fmt.Errorf("알 수 없는 제공자: %s", name)
+	}
+	if p.Transport() == "cli" {
+		return provider.Login(ctx, dir, p, os.Stdin, os.Stderr)
 	}
 	restore, err := hideInput(os.Stdin)
 	if err != nil {

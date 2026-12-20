@@ -18,6 +18,9 @@ import (
 )
 
 func Login(ctx context.Context, dir string, p codex.Provider, in io.Reader, out io.Writer) error {
+	if p.Transport() == "cli" {
+		return loginCLI(ctx, dir, p, out)
+	}
 	code := lang.Current()
 	if p.ServiceAccount {
 		fmt.Fprintln(out, lang.Text(code, "Vertex 서비스 계정 JSON을 입력하세요:"))
@@ -38,6 +41,9 @@ func Login(ctx context.Context, dir string, p codex.Provider, in io.Reader, out 
 var ErrEmptyKey = errors.New("API 키가 비어 있습니다")
 
 func RegisterKey(ctx context.Context, dir string, p codex.Provider, key string, service json.RawMessage) (err error) {
+	if p.Transport() == "cli" {
+		return codex.ErrAuthFileInvalid
+	}
 	key = strings.TrimSpace(key)
 	if p.KeyOnly && key == "" && len(service) == 0 {
 		return ErrEmptyKey
@@ -55,6 +61,10 @@ func RegisterKey(ctx context.Context, dir string, p codex.Provider, key string, 
 		return err
 	}
 	defer func() { err = errors.Join(err, release()) }()
+	return saveAccount(dir, p, auth)
+}
+
+func saveAccount(dir string, p codex.Provider, auth *codex.Auth) error {
 	provider := auth.Provider
 	order, err := readOrderForUpdate(dir)
 	if err != nil {

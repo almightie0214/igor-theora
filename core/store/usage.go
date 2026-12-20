@@ -8,6 +8,9 @@ import (
 )
 
 type UsageTotals struct {
+	Unknown           int64    `json:"unknown"`
+	Subscriptions     int64    `json:"subscriptions"`
+	CLI               int64    `json:"cli"`
 	Calls             int64    `json:"calls"`
 	Input             int64    `json:"input"`
 	NewInput          int64    `json:"new_input"`
@@ -30,6 +33,9 @@ func (u *UsageTotals) Scan(value any) error {
 // input counts cache hits and cache writes; new_input is what is left of it.
 const usageTotals = `json_object(
  'calls', count(*),
+ 'unknown', count(*) FILTER (WHERE input IS NULL OR output IS NULL),
+ 'subscriptions',count(*) FILTER (WHERE provider IN ('agy','grok-cli')),
+ 'cli',count(*) FILTER (WHERE provider IN ('agy','grok-cli') OR provider LIKE 'acp:%'),
  'input', coalesce(sum(input),0),
  'new_input', coalesce(sum(input - coalesce(cached_input,0) - coalesce(cache_write,0)),0),
  'cached_input', coalesce(sum(cached_input),0),
@@ -99,12 +105,12 @@ func (s *Store) UsageReport(project string, since time.Time, by string) (UsageRe
 	if !since.IsZero() {
 		start = since.UTC().Format(stampLayout)
 	}
-	query := `WITH grouped(key,provider,kind,title,repo,input,cached_input,cache_write,output) AS (
- SELECT ` + columns + `,u.input,u.cached_input,u.cache_write,u.output
+	query := `WITH grouped(key,group_provider,kind,title,repo,provider,input,cached_input,cache_write,output) AS (
+ SELECT ` + columns + `,u.provider,u.input,u.cached_input,u.cache_write,u.output
  FROM usage u LEFT JOIN tasks t ON t.id=u.task_id LEFT JOIN conversations c ON c.id=u.conversation_id
  WHERE (?1='' OR coalesce(t.repo,c.repo)=?1) AND u.recorded_at>=?2)
-SELECT key,provider,kind,max(title),max(repo),` + usageTotals + `,(SELECT ` + usageTotals + ` FROM grouped)
-FROM grouped GROUP BY key,provider,kind ORDER BY ` + order + ` LIMIT 500`
+SELECT key,group_provider,kind,max(title),max(repo),` + usageTotals + `,(SELECT ` + usageTotals + ` FROM grouped)
+FROM grouped GROUP BY key,group_provider,kind ORDER BY ` + order + ` LIMIT 500`
 	var report UsageReport
 	var err error
 	report.Rows, err = readRows(s.db, query, func(r *sql.Rows, u *UsageRow) error {

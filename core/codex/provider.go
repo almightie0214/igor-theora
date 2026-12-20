@@ -3,10 +3,13 @@ package codex
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"strings"
 )
 
 type Provider struct {
 	ID, Name        string
+	Command         string
+	Args            []string
 	Key             bool
 	ServiceAccount  bool
 	KeyOnly         bool
@@ -16,9 +19,22 @@ type Provider struct {
 	KeyHeader       string // Empty means Authorization: Bearer.
 }
 
+func (p Provider) Transport() string {
+	if p.Command != "" {
+		return "cli"
+	}
+	return "direct"
+}
+
+func IsCLI(id string) bool { return id == "agy" || id == "grok-cli" || strings.HasPrefix(id, "acp:") }
+
 // EndpointKey binds credentials and conversations to a custom provider's actual
 // destination. Built-in providers have a fixed destination per ID.
 func (p Provider) EndpointKey() string {
+	if strings.HasPrefix(p.ID, "acp:") {
+		sum := sha256.Sum256([]byte("acp\x00" + strings.Join(append([]string{p.Command}, p.Args...), "\x00")))
+		return hex.EncodeToString(sum[:])
+	}
 	if p.Format == "" {
 		return ""
 	}
@@ -35,6 +51,8 @@ func (p Provider) CatalogKey() string {
 }
 
 var Providers = []Provider{
+	{ID: "agy", Name: "Antigravity", Command: "agy", Args: []string{"acp", "--disable-telemetry"}},
+	{ID: "grok-cli", Name: "Grok CLI", Command: "grok", Args: []string{"agent", "--no-leader", "stdio"}},
 	{ID: "openai", Name: "OpenAI", Key: true, KeyOnly: true},
 	{ID: "anthropic", Name: "Anthropic", Key: true, KeyOnly: true, KeyHeader: "x-api-key"},
 	{ID: "xai", Name: "xAI", Key: true, KeyOnly: true},

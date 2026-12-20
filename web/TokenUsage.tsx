@@ -1,7 +1,7 @@
 import type { UsageTotals } from './api'
 import { compact } from './detail'
 
-export const hasTokens = (u: UsageTotals) => u.input !== 0 || u.output !== 0
+export const hasTokens = (u: UsageTotals) => u.input !== 0 || u.output !== 0 || !!u.unknown || !!u.cli
 
 /** A figure some calls may not have reported: — when none did, a trailing + when only some did. */
 export function reported(n: number, unknown: number, calls: number) {
@@ -15,13 +15,17 @@ export const hitRate = (u: UsageTotals) => u.cache_percent === null ? '—' : Ma
 /** Input with cache, output and cache hit rate; the parts of input and what was not reported are in the title. */
 export function TokenUsage({usage: u}: {usage: UsageTotals}) {
   if (!hasTokens(u)) return null
+  const connection = u.cli ? (u.cli < u.calls ? 'API + CLI' : 'CLI') + ' · 에이전트 자체 격리' : 'API'
+  const status = connection + (u.subscriptions ? ' · 구독 한도' : '') + (u.unknown ? ` · 확인 불가 ${u.unknown}건` : ' · 보고됨')
+  if (u.unknown === u.calls && u.calls) return <span className="token-usage">{status}</span>
   const facts = ['입력 ' + u.input.toLocaleString(), '새 입력 ' + u.new_input.toLocaleString(),
     '캐시 적중 ' + reported(u.cached_input, u.cache_unknown, u.calls).exact,
     '캐시 쓰기 ' + reported(u.cache_write, u.cache_write_unknown, u.calls).exact,
     '출력 ' + u.output.toLocaleString(), '적중률 ' + (u.cache_percent === null ? '모름' : u.cache_percent.toFixed(1) + '%')]
+  if (u.cli || u.unknown) facts.push(status)
   if (u.cache_unknown) facts.push('캐시 적중 기록 없음 ' + u.cache_unknown.toLocaleString() + '건')
   if (u.cache_write_unknown) facts.push('캐시 쓰기 기록 없음 ' + u.cache_write_unknown.toLocaleString() + '건')
   return <span className="token-usage" title={facts.join(' · ')} aria-label={facts.join(' · ')}>
-    <span>{compact(u.input)}</span> · <span>{compact(u.output)}</span> · <span className="cache-percent">{hitRate(u)}</span>
+    {!!u.cli && <span>{u.subscriptions ? 'CLI · 구독 한도' : 'CLI'} </span>}<span>{compact(u.input)}</span> · <span>{compact(u.output)}</span> · <span className="cache-percent">{hitRate(u)}</span>
   </span>
 }

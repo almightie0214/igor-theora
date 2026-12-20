@@ -61,7 +61,7 @@ func (d Deps) review(ctx context.Context, dir string, in Input, patch []byte, v 
 		turn += fmt.Sprintf("/%x", sha256.Sum256(facts))
 	}
 	inline := session.InlineReviewPatch(patch)
-	s := session.Session{TaskBrief: in.TaskBrief,
+	s := session.Session{WorkDir: dir, TaskBrief: in.TaskBrief,
 		ReviewTurn: turn, ReviewPatchBytes: len(inline),
 		ReviewPrompt: finalReviewPrompt + "\n\n# Task and gate evidence\n" + string(facts) + "\n\n# Base to candidate diff\n" + inline,
 		Tools:        session.Tools{Findings: in.PreviousFindings}}

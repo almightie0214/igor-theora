@@ -87,7 +87,7 @@ func (r *run) conflictSessions(ctx context.Context, dir, cache string, paths, de
 		if err != nil {
 			return err
 		}
-		s := session.Session{Role: "implementer", Provider: p, Contract: implementerContract, AgentsMD: r.agents, ClaudeMD: r.claude,
+		s := session.Session{Role: "implementer", WorkDir: dir, Provider: p, Contract: implementerContract, AgentsMD: r.agents, ClaudeMD: r.claude,
 			Brief: "사람의 작업과 착륙한 변경을 모두 살려 충돌 표시를 없애라. 충돌 파일: " + strings.Join(paths, ", ")}
 		res, err := r.runImplementer(ctx, "", s, nil, store.Checkpoint{}, w)
 		if ctx.Err() != nil {

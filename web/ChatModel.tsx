@@ -8,7 +8,7 @@ const key = (t: {provider: string; model: string}) => t.provider + '/' + t.model
 // A model keeps the effort it can take; otherwise medium, as the apps start. A model that names none takes none.
 const effortFor = (efforts: string[], wanted: string) => efforts.includes(wanted) ? wanted : efforts.includes('medium') ? 'medium' : efforts[0] ?? ''
 // A conversation needs the model's context size, from its list or a role.
-const offered = (m: UsedModel) => m.used && !!m.context_window
+const offered = (m: UsedModel) => m.used && (m.transport === 'cli' || !!m.context_window)
 
 export function availableModel(models: UsedModel[] | undefined, target?: Target | null) {
   return target && models?.some(m => offered(m) && key(m) === key(target) && m.endpoint === target.endpoint) ? target : undefined
@@ -20,7 +20,7 @@ export function useChatModels(version: number) {
   const data = result?.data
   // A model whose efforts nobody knows yet offers the candidates; its first request measures them.
   const ordered = useMemo(() => data && {
-    ...data, models:data.models.map(m => ({...m, efforts:m.efforts ?? (m.provider.startsWith('custom:') ? ['', ...data.effort_candidates] : data.effort_candidates)}))
+    ...data, models:data.models.map(m => ({...m, efforts:m.efforts ?? (m.transport === 'cli' ? [] : m.provider.startsWith('custom:') ? ['', ...data.effort_candidates] : data.effort_candidates)}))
       .toSorted((a,b) => Number(offered(b)) - Number(offered(a))),
   },[data])
   return result && {...result, data:ordered}
@@ -36,6 +36,7 @@ export function ChatModel({value:chosen, models, disabled, save}: {value?: Targe
   const known = current?.efforts ?? []
   const efforts = !value ? [] : known.includes(value.effort) ? known : [...known, value.effort]
   return <>
+    {current?.transport && <small title={current.transport === 'cli' ? '에이전트 자체 격리 · 제공자 보고가 없으면 사용량 확인 불가' : 'Theora 도구 · 격리 모드에서는 theora-srt'}>{current.transport === 'cli' ? 'CLI' : 'API'}</small>}
     <select className="model" aria-label="대화 모델" value={value ? key(value) : ''} disabled={disabled} title={value && key(value)} onFocus={checkUsedModels} onChange={e => {
       const m = visible.find(m => key(m) === e.target.value)!
       save({provider: m.provider, model: m.model, endpoint: m.endpoint, effort: effortFor(m.efforts ?? [], m.efforts?.includes('') ? '' : value?.effort ?? 'medium')})

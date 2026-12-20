@@ -20,7 +20,7 @@ func ReadReports(ctx context.Context, path string) ([]reportLine, error) {
 	lines := []reportLine{}
 	pending := map[string]int{}
 	err := inspectRows(ctx, path, func(row inspectionRow) error {
-		if row.Source != "model" && row.Source != "tool_output" {
+		if row.Source != "model" && row.Source != "agent_call" && row.Source != "tool_output" {
 			return nil
 		}
 		var item codex.Item

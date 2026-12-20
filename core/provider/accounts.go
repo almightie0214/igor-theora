@@ -55,6 +55,9 @@ func (registry Registry) Accounts(dir string) ([]AccountInfo, string, error) {
 }
 
 func (file accountFile) info(provider codex.Provider) (AccountInfo, bool) {
+	if provider.Transport() == "cli" {
+		return file.cliInfo(provider), true
+	}
 	info := AccountInfo{Provider: provider.ID, Key: file.key, Name: file.name}
 	auth, err := file.auth(provider)
 	if errors.Is(err, codex.ErrNotLoggedIn) {
@@ -116,7 +119,12 @@ func (registry Registry) Logout(ctx context.Context, dir, key string, states Sta
 		return "", err
 	}
 	defer func() { err = errors.Join(err, release()) }()
-	if err := removeCredential(dir, base, id, key); err != nil {
+	if selected.Transport() == "cli" {
+		err = removeCLI(ctx, dir, selected, key)
+	} else {
+		err = removeCredential(dir, base, id, key)
+	}
+	if err != nil {
 		return "", err
 	}
 	if states != nil {
@@ -208,11 +216,17 @@ func (registry Registry) RefreshQuotas(ctx context.Context, dir string, client *
 }
 
 func refreshQuota(ctx context.Context, provider codex.Provider, file accountFile, client *http.Client, states StateStore) error {
-	auth, err := file.auth(provider)
-	if err != nil {
-		return err
+	var q codex.Quota
+	var err error
+	if provider.Transport() == "cli" {
+		q, err = file.command(provider).Quota(ctx)
+	} else {
+		auth, e := file.auth(provider)
+		if e != nil {
+			return e
+		}
+		q, err = codex.NewClient(auth, options(provider), client).Quota(ctx)
 	}
-	q, err := codex.NewClient(auth, options(provider), client).Quota(ctx)
 	switch {
 	case errors.Is(err, codex.ErrQuotaUnsupported):
 		return nil

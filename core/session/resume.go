@@ -131,6 +131,7 @@ func (r *replay) completeRestore() error {
 func (r *replay) restoreTaskBrief() {
 	// A human may replace the specification between runs of the same Task.
 	if r.TaskBrief != "" && r.TaskBrief != r.taskBrief {
+		r.external = ""
 		r.taskBrief = r.TaskBrief
 		r.log.add("task_brief", message(r.taskBrief), nil)
 	}
@@ -265,6 +266,7 @@ func (r *replay) beginResponse(row transcriptRow) error {
 	if row.Memo {
 		return nil
 	}
+	r.external = ""
 	r.response = resp
 	r.cutReason = ""
 	if row.Error != "" {
@@ -301,6 +303,10 @@ func (r *replay) readItem(row transcriptRow) error {
 	case "memory":
 		r.replaced = true
 		return r.installMemory(item, row.Segment)
+	case "agent_call":
+		r.external = ""
+		r.calls = append(r.calls, item)
+		r.idle = 0
 	case "model":
 		if len(r.remaining) == 0 {
 			return nil // Items from a failed provider exchange are archived only.
@@ -445,7 +451,7 @@ func (r *replay) missingOutput(call codex.Item) (codex.Item, bool) {
 		return skippedCall(call, r.cutReason), false
 	}
 	out := codex.Item{Kind: "function_call_output", Name: call.Name, CallID: call.CallID}
-	if r.response.Status == "completed" {
+	if r.response.Status == "completed" && !codex.IsCLI(r.response.Provider) {
 		if ok, err := r.recoverReview(call); ok {
 			out.Output = "ok"
 			return out, false
