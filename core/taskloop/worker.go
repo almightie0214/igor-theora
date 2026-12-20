@@ -78,6 +78,14 @@ type taskWorker struct {
 	run *run
 }
 
+func (w taskWorker) WriteFile(path string, data []byte) error {
+	return w.run.store.UpdateFile(func() error { return w.Worker.WriteFile(path, data) })
+}
+
+func (w taskWorker) EditMany(path string, edits []sandbox.Edit) error {
+	return w.run.store.UpdateFile(func() error { return w.Worker.EditMany(path, edits) })
+}
+
 func (w taskWorker) Close() error {
 	err, release := w.Worker.CloseAndRelease()
 	if release != nil {
