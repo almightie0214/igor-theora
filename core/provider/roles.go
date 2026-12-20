@@ -25,7 +25,7 @@ type Role struct {
 
 type Roles struct {
 	Orchestrator, Implementer, Reviewer, Reader *Role
-	judge                                       *Role
+	assistant, judge                            *Role
 	pool                                        *accounts
 }
 
@@ -35,7 +35,15 @@ func (roles Roles) Chat(t config.ChatTarget) (*Role, error) {
 	if !ok || p.EndpointKey() != t.Endpoint {
 		return nil, fmt.Errorf("%s 제공자가 사라졌거나 주소 또는 규격이 바뀌었습니다. 대화 모델을 다시 고르세요", t.Provider)
 	}
-	return roles.Target("assistant", t.Target), nil
+	role := roles.Target("assistant", t.Target)
+	if roles.assistant != nil {
+		for _, next := range roles.assistant.targets {
+			if next.Provider != t.Provider || next.Model != t.Model {
+				role.targets = append(role.targets, next)
+			}
+		}
+	}
+	return role, nil
 }
 
 func (roles Roles) Target(name string, t config.Target) *Role {
@@ -85,7 +93,7 @@ func Load(home, profile string, progress io.Writer, client *http.Client, states 
 	return Roles{
 		Orchestrator: bind("orchestrator", configured.Orchestrator), Implementer: bind("implementer", configured.Implementer),
 		Reviewer: bind("reviewer", configured.Reviewer), Reader: bind("reader", configured.Reader),
-		judge: bind("judge", configured.Judge), pool: pool,
+		assistant: bind("assistant", configured.Assistant), judge: bind("judge", configured.Judge), pool: pool,
 	}, nil
 }
 
@@ -135,6 +143,8 @@ func (list Registry) targetProblem(role string, t config.Target, duplicate bool,
 		return "thresholds는 판정 대상에 0에서 1 사이로 설정해야 합니다"
 	case !known:
 		return fmt.Sprintf("알 수 없는 provider %q", t.Provider)
+	case role == "judge" && p.Transport() == "cli":
+		return "판정 역할에는 직접 API만 사용할 수 있습니다"
 	case p.JudgeOnly && role != "judge":
 		return p.Name + "은 판정 역할에서만 사용할 수 있습니다"
 	case strings.TrimSpace(t.Model) == "":
@@ -164,7 +174,7 @@ func validThresholds(role string, th *config.Thresholds) bool {
 }
 
 func (roles Roles) targets(yield func(*Role, config.Target) bool) {
-	for _, r := range []*Role{roles.Implementer, roles.Reviewer, roles.Orchestrator, roles.Reader, roles.judge} {
+	for _, r := range []*Role{roles.Implementer, roles.Reviewer, roles.Orchestrator, roles.Reader, roles.assistant, roles.judge} {
 		if r == nil {
 			continue
 		}
@@ -287,22 +297,30 @@ func effortProblem(t config.Target, info codex.Model) string {
 	p, _ := codex.ProviderByID(t.Provider)
 	switch {
 	case p.JudgeOnly:
+	case codex.IsCLI(t.Provider) && t.Effort == "":
 	case efforts == nil && t.Effort == "" && strings.HasPrefix(t.Provider, "custom:"):
 	case info.MeasuredEfforts != nil && t.Effort != "" && !slices.ContainsFunc(info.MeasuredEfforts, func(m codex.MeasuredEffort) bool { return m.Effort == t.Effort }):
 		// A level the measurement could not decide is unknown, and an unknown level passes.
 	case efforts == nil && strings.TrimSpace(t.Effort) == "":
 		return "목록이 effort를 알려 주지 않아 effort를 적어야 합니다"
-	case efforts != nil && (len(efforts) == 0 && t.Effort != "" || len(efforts) > 0 && !slices.Contains(efforts, t.Effort)):
+	case unsupportedEffort(efforts, t.Effort):
 		return fmt.Sprintf("effort %q를 지원하지 않습니다(지원: %s)", t.Effort, featureList(efforts))
 	}
 	return ""
+}
+
+func unsupportedEffort(levels []string, effort string) bool {
+	if len(levels) == 0 {
+		return levels != nil && effort != ""
+	}
+	return !slices.Contains(levels, effort)
 }
 
 // SettingError identifies the role that needs correction.
 type SettingError struct{ Role, Reason string }
 
 func (e *SettingError) Error() string {
-	label := map[string]string{"orchestrator": "조율자", "implementer": "구현자", "reviewer": "리뷰어", "reader": "읽기", "judge": "판정"}
+	label := map[string]string{"assistant": "대화", "orchestrator": "조율자", "implementer": "구현자", "reviewer": "리뷰어", "reader": "읽기", "judge": "판정"}
 	return label[e.Role] + " · " + e.Reason
 }
 

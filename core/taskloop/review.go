@@ -103,7 +103,7 @@ func (r *run) inspectPiece(ctx context.Context, p *piece, report *pieceReport, t
 	}
 	tools.OpenExecutor = r.reviewWorker
 	inline := session.InlineReviewPatch(diff.Patch)
-	s := session.Session{TaskBrief: r.task.brief(),
+	s := session.Session{WorkDir: r.work, TaskBrief: r.task.brief(),
 		ReviewTurn:       turn,
 		ReviewPatchBytes: len(inline),
 		ReviewPrompt:     prompt + "\n\n# Diff\n" + inline, Tools: tools}

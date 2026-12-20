@@ -17,8 +17,8 @@ import (
 )
 
 type accountFile struct {
-	key, path, name string
-	number          int
+	key, path, name, revision string
+	number                    int
 }
 
 func suffix(n int) string {
@@ -145,6 +145,9 @@ func writeOrder(dir string, order orderDoc) error {
 // Numbers stay unique across endpoints of the same ID, including after logout.
 // Only the matching endpoint's credentials can be used or managed in this home.
 func accountFiles(dir string, p codex.Provider, order orderDoc) ([]accountFile, int, error) {
+	if p.Transport() == "cli" {
+		return cliAccounts(dir, p)
+	}
 	provider, endpoint := p.ID, p.EndpointKey()
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -216,7 +219,7 @@ func editAccounts(ctx context.Context, dir string, p codex.Provider, edit func(*
 
 func (list Registry) SetAccountOrder(ctx context.Context, dir, provider string, keys []string) error {
 	p, ok := list.Find(provider)
-	if !ok || keys == nil {
+	if !ok || keys == nil || p.Transport() == "cli" {
 		return ErrInvalidOrder
 	}
 	if err := fileio.EnsurePrivateDirectory(dir); err != nil {
@@ -258,7 +261,7 @@ var ErrDuplicateName = errors.New("같은 제공자의 다른 계정이 이미 �
 
 func (list Registry) RenameAccount(ctx context.Context, dir, provider, key, name string) error {
 	p, ok := list.Find(provider)
-	if !ok {
+	if !ok || p.Transport() == "cli" {
 		return ErrNoAccount
 	}
 	name = strings.TrimSpace(name)

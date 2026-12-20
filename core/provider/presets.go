@@ -19,7 +19,7 @@ func Providers(home string) (Registry, error) {
 	}
 	list := Registry(slices.Clone(codex.Providers))
 	for _, c := range settings.Custom {
-		p := codex.Provider{ID: c.ID, Name: c.ID, Key: true, Format: c.Format, BaseURL: strings.TrimRight(c.BaseURL, "/")}
+		p := codex.Provider{ID: c.ID, Name: c.ID, Key: c.Command == "", Command: c.Command, Args: c.Args, Format: c.Format, BaseURL: strings.TrimRight(c.BaseURL, "/")}
 		switch c.Format {
 		case "messages":
 			p.KeyHeader = "x-api-key"

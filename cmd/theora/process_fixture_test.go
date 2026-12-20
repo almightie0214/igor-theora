@@ -30,6 +30,9 @@ var fixtureDir string
 func TestMain(m *testing.M) {
 	testdir.TaskMain()
 	switch strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") {
+	case "agy", "grok", "fixture-acp":
+		runAgentFixture()
+		return
 	case "explorer", "xdg-open":
 		runFileManager()
 		return

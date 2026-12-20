@@ -37,6 +37,7 @@ type Thresholds struct {
 }
 
 type Roles struct {
+	Assistant    []Target `json:"assistant"`
 	Orchestrator []Target `json:"orchestrator"`
 	Implementer  []Target `json:"implementer"`
 	Reviewer     []Target `json:"reviewer"`
@@ -46,7 +47,7 @@ type Roles struct {
 
 func (r Roles) All() iter.Seq2[string, []Target] {
 	return func(yield func(string, []Target) bool) {
-		if yield("orchestrator", r.Orchestrator) && yield("implementer", r.Implementer) &&
+		if yield("assistant", r.Assistant) && yield("orchestrator", r.Orchestrator) && yield("implementer", r.Implementer) &&
 			yield("reviewer", r.Reviewer) && yield("reader", r.Reader) {
 			yield("judge", r.Judge)
 		}

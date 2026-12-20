@@ -191,9 +191,9 @@ CREATE TABLE IF NOT EXISTS usage (
     model TEXT NOT NULL,
     account TEXT NOT NULL,
     session_id INTEGER REFERENCES sessions(id),
-    input INTEGER NOT NULL,
+    input INTEGER,
     cached_input INTEGER,
-    output INTEGER NOT NULL,
+    output INTEGER,
     recorded_at TEXT NOT NULL,
     cache_write INTEGER,
     CHECK ((task_id IS NULL) != (conversation_id IS NULL))

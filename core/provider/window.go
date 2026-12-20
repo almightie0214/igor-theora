@@ -16,6 +16,11 @@ import (
 )
 
 func (r *Role) Window(ctx context.Context, provider, model string) (int, error) {
+	if codex.IsCLI(provider) {
+		p, _ := r.accounts.providers.Find(provider)
+		models, err := r.accounts.states.LoadModels(ctx, p)
+		return models[model].Window, err
+	}
 	info, err := r.modelInfo(ctx, provider, model)
 	return info.Window, err
 }
@@ -31,7 +36,7 @@ func (r *Role) RefreshWindow(ctx context.Context, provider, model string) (int, 
 }
 
 func usableModel(provider, model string, info codex.Model) (codex.Model, error) {
-	if info.Window <= 0 {
+	if info.Window <= 0 && !codex.IsCLI(provider) {
 		return codex.Model{}, fmt.Errorf("%s/%s: provider 모델 목록에 컨텍스트 크기가 없습니다. 설정의 이 대상에 context_window를 적으세요", provider, model)
 	}
 	return info, nil
@@ -138,6 +143,16 @@ func (pool *accounts) queryCatalog(ctx context.Context, catalog *Catalog, p code
 		return catalog.publish(problem, func() error {
 			return pool.withRegisteredAccount(ctx, from, func() error { return pool.states.SaveModels(ctx, p, listed) })
 		})
+	}
+	if p.Transport() == "cli" {
+		models, err := files[0].command(p).Models(ctx)
+		if err != nil {
+			return catalog.publish(err, nil)
+		}
+		if files[0].path == "" {
+			return catalog.publish(nil, func() error { return pool.states.SaveModels(ctx, p, models) })
+		}
+		return save(files, models, nil)
 	}
 	if p.Models != nil {
 		listed := make(map[string]codex.Model, len(p.Models))

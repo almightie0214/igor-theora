@@ -1,0 +1,185 @@
+package agentcli
+
+import (
+	"cmp"
+	"encoding/json"
+	"strings"
+	"time"
+)
+
+type ToolCall struct {
+	ToolCallID, Title, Kind, Status string
+	RawInput, RawOutput             json.RawMessage
+	Locations                       []struct{ Path string }
+	Content                         []struct {
+		Type, Path, OldText, NewText string
+		Content                      struct{ Text string }
+	}
+}
+
+type params struct {
+	SessionID       string
+	ToolCall        ToolCall
+	Options         []struct{ OptionID, Kind string }
+	Update          json.RawMessage
+	Event, ToolName string
+	ToolInput       json.RawMessage
+}
+
+func (c *client) incoming(msg packet) error {
+	var p params
+	ok := json.Unmarshal(msg.Params, &p) == nil
+	c.callbacks.Lock()
+	defer c.callbacks.Unlock()
+	sid := c.session.Load()
+	active := ok && c.active && sid != nil && p.SessionID == *sid && c.ctx.Err() == nil
+	if len(msg.ID) == 0 {
+		// Session/load replays old updates; the local transcript already has them.
+		if active && msg.Method == "session/update" {
+			return c.update(p.Update)
+		}
+		return nil
+	}
+	reply := object{"id": msg.ID}
+	switch msg.Method {
+	case "session/request_permission":
+		// ACP permissions may carry only a patch to the announced tool call.
+		call := c.pending[p.ToolCall.ToolCallID]
+		patch := struct{ ToolCall ToolCall }{call}
+		if json.Unmarshal(msg.Params, &patch) != nil {
+			active = false
+		}
+		allow, err := c.permit(active, patch.ToolCall)
+		if err != nil {
+			return err
+		}
+		reply["result"] = p.permissionOutcome(allow)
+	case "_x.ai/hooks", "_x.ai/hooks/pre_tool_use":
+		result, err := c.hook(active, msg, p)
+		if err != nil {
+			return err
+		}
+		reply["result"] = result
+	default:
+		reply["error"] = object{"code": -32601, "message": "지원하지 않는 요청"}
+	}
+	return c.send(reply)
+}
+
+func (p params) permissionOutcome(allow bool) object {
+	outcome := object{"outcome": "cancelled"}
+	for _, o := range p.Options {
+		if allow && o.Kind == "allow_once" || !allow && o.Kind == "reject_once" {
+			outcome = object{"outcome": "selected", "optionId": o.OptionID}
+			break
+		}
+	}
+	return object{"outcome": outcome}
+}
+
+func (c *client) hook(active bool, msg packet, p params) (object, error) {
+	tool := p.ToolCall
+	if tool.Kind == "" {
+		tool.Kind = strings.ToLower(p.ToolName)
+		tool.RawInput = p.ToolInput
+	}
+	allow, err := c.permit(active && (p.Event == "pre_tool_use" || msg.Method == "_x.ai/hooks/pre_tool_use"), tool)
+	if err != nil {
+		return nil, err
+	}
+	result := object{}
+	if !allow {
+		result["decision"] = "deny"
+	}
+	return result, nil
+}
+func (c *client) permit(active bool, t ToolCall) (bool, error) {
+	if !active || c.turn.Permit == nil {
+		return false, nil
+	}
+	c.busy.Store(true)
+	defer c.busy.Store(false)
+	return c.turn.Permit(t)
+}
+func (c *client) update(data json.RawMessage) error {
+	var u struct {
+		SessionUpdate string
+		// Message chunks carry one content block; tool updates carry an array.
+		Content, Usage json.RawMessage
+	}
+	if json.Unmarshal(data, &u) != nil {
+		return nil
+	}
+	switch u.SessionUpdate {
+	case "agent_message_chunk":
+		var block struct{ Type, Text string }
+		if json.Unmarshal(u.Content, &block) == nil && block.Type == "text" && block.Text != "" {
+			if c.resp.Timing.FirstOutput.IsZero() {
+				c.resp.Timing.FirstOutput = time.Now().UTC()
+			}
+			c.text.WriteString(block.Text)
+			c.turn.Request.Stream.Text(block.Text)
+		}
+	case "usage_update":
+		c.usage(data)
+		c.usage(u.Usage)
+	case "tool_call", "tool_call_update":
+		return c.toolUpdate(data)
+	}
+	return nil
+}
+
+func (c *client) toolUpdate(data json.RawMessage) error {
+	if c.resp.Timing.FirstTool.IsZero() {
+		c.resp.Timing.FirstTool = time.Now().UTC()
+	}
+	var key struct{ ToolCallID string }
+	if json.Unmarshal(data, &key) != nil || key.ToolCallID == "" {
+		return nil
+	}
+	call := c.pending[key.ToolCallID]
+	if json.Unmarshal(data, &call) != nil {
+		return nil
+	}
+	if call.Status != "completed" && call.Status != "failed" {
+		c.pending[call.ToolCallID] = call
+		return nil
+	}
+	delete(c.pending, call.ToolCallID)
+	out := string(call.RawOutput)
+	if out == "" {
+		for _, part := range call.Content {
+			out += part.Content.Text
+			if part.Type == "diff" {
+				out += "\n" + part.Path + "\n-" + part.OldText + "\n+" + part.NewText
+			}
+		}
+	}
+	out = cmp.Or(out, call.Status)
+	if call.Status == "failed" {
+		out = "error: " + out
+	}
+	return c.turn.Observe(call, out)
+}
+
+// ACP's used/size are window occupancy, not a per-turn token receipt.
+func (c *client) usage(data json.RawMessage) {
+	var u struct{ InputTokens, OutputTokens, CachedReadTokens, CachedWriteTokens, CachedInputTokens, ThoughtTokens *int }
+	if json.Unmarshal(data, &u) != nil {
+		return
+	}
+	v := &c.resp.Usage
+	set := func(n *int, value *int, known *bool) {
+		if n != nil && *n >= 0 {
+			*value = *n
+			*known = true
+		}
+	}
+	set(u.InputTokens, &v.Input, &v.Known.Input)
+	set(u.OutputTokens, &v.Output, &v.Known.Output)
+	set(cmp.Or(u.CachedReadTokens, u.CachedInputTokens), &v.CachedInput, &v.Known.CachedInput)
+	set(u.CachedWriteTokens, &v.CacheWrite, &v.Known.CacheWrite)
+	if u.ThoughtTokens != nil {
+		c.resp.ReasoningTokens = u.ThoughtTokens
+	}
+}

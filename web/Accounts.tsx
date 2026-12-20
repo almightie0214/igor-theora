@@ -16,16 +16,17 @@ function rejectionReason(raw:string) {
 }
 
 function AccountUsage({a,now,add}: {a:Account; now:number; add:()=>void}) {
+  if (a.provider.startsWith('acp:')) return <div className="account-state">{a.auth_error || a.rejection?.reason || '명령 연결 · 인증과 한도는 에이전트에서 확인'}</div>
   if (a.auth_error) return <div className="account-state auth-error"><i className="dot err"/><span>{a.auth_error}</span></div>
-  if (!a.logged_in) return <div className="account-state">계정 없음<button className="s-text" onClick={add}>추가</button></div>
   if (a.rejection) return <div className="account-state"><i className="dot err"/>
     {['거부됨',a.rejection.status,rejectionReason(a.rejection.reason)].filter(Boolean).join(' ')}<button className="s-text" onClick={add}>다시 로그인</button></div>
+  if (!a.logged_in) return <div className="account-state">계정 없음<button className="s-text" onClick={add}>추가</button></div>
   if (a.credits) return <div className="account-state">잔액 <b>{a.credits}</b></div>
   return a.windows?.length ? <QuotaBars windows={a.windows} now={now}/> : null
 }
 
 function accountStep(p:AccountProvider):AddStep {
-  return {provider:p.id,page:p.service_account ? 'service' : 'key'}
+  return {provider:p.id,page:p.transport==='cli' ? 'cli' : p.service_account ? 'service' : 'key'}
 }
 
 function AccountIdentity({account:a, judgeOnly, refresh}: {account:Account; judgeOnly?:boolean; refresh:()=>void}) {
@@ -34,7 +35,7 @@ function AccountIdentity({account:a, judgeOnly, refresh}: {account:Account; judg
   const [error,setError] = useState('')
   const [visible,setVisible] = useState(false)
   const label = accountName(a)
-  const kind = a.kind === 'no_key' ? '키 없음' : a.kind === 'service_account' ? '서비스 계정' : 'API 키'
+  const kind = a.kind === 'cli' ? (a.provider.startsWith('acp:') ? '사용자 지정 ACP' : '구독 한도') : a.kind === 'no_key' ? '키 없음' : a.kind === 'service_account' ? '서비스 계정' : 'API 키'
   const info = [kind,judgeOnly && '판정 전용'].filter(Boolean).join(' · ')
   async function save(value:string) {
     setEditing(false)
@@ -59,7 +60,7 @@ function AccountIdentity({account:a, judgeOnly, refresh}: {account:Account; judg
           e.currentTarget.value = label
           e.currentTarget.blur()
         }
-      }}/> : a.account ? <button className="account-name" title={label+' 이름 바꾸기'} disabled={saving}
+      }}/> : a.account && a.kind !== 'cli' ? <button className="account-name" title={label+' 이름 바꾸기'} disabled={saving}
         onClick={() => {setError(''); setEditing(true)}}>{label}</button> : <b>{label}</b>}
     {a.logged_in && <small><span>{info}{a.email && ' · '}</span>
       {a.email && <><span className="account-email">{visible ? a.email : maskEmail(a.email)}</span>
@@ -134,13 +135,13 @@ export function Accounts({data,error,refresh,version}: {data?:AccountList; error
         const rank = new Map(orders[p.id].map((account,i) => [account,i]))
         rows.sort((a,b) => (rank.get(a.account) ?? rows.length) - (rank.get(b.account) ?? rows.length))
       }
-      return <section className="s-group" key={p.id}><div className="s-head"><h2>{p.name}</h2></div>{rows.map((a,i) =>
+      return <section className="s-group" key={p.id}><div className="s-head"><h2>{p.name}</h2><small>{p.transport==='cli' ? 'CLI · 에이전트 자체 격리' : 'API · 격리 모드에서 theora-srt'}</small></div>{rows.map((a,i) =>
         <div className="s-row s-account" data-order-row key={a.account || p.id}>
-          {a.account ? <OrderHandle label={accountName(a)+' 순서 변경'} index={i} count={rows.length} move={(from,to) => order(p.id,rows,from,to)}/> : <span className="s-grip-space"/>}
+          {a.account && a.kind !== 'cli' ? <OrderHandle label={accountName(a)+' 순서 변경'} index={i} count={rows.length} move={(from,to) => order(p.id,rows,from,to)}/> : <span className="s-grip-space"/>}
           <AccountIdentity account={a} judgeOnly={p.judge_only} refresh={refresh}/>
           <div className="account-use"><AccountUsage a={a} now={now} add={() => setStep(accountStep(p))}/>
             {!a.auth_error && failures[a.account] && <p className="banner err" role="alert">{failures[a.account]}</p>}</div>
-          {a.account && <IconButton name="trash" className="s-hide" label={accountName(a)+' 제거'} onClick={() => setRemove(a)}/>}
+          {a.account && !p.id.startsWith('acp:') && <IconButton name="trash" className="s-hide" label={accountName(a)+' 제거'} onClick={() => setRemove(a)}/>}
         </div>)}</section>
     })}
     {step && <AccountDialog initial={step} providers={providers} close={() => setStep(undefined)}

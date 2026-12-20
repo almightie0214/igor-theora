@@ -34,7 +34,7 @@ func (a *consoleAPI) roleSettings(r *http.Request) (any, error) {
 		}
 		lists[name] = list
 	}
-	accounts, err := consoleAccounts(a.home, a.profile, a.db)
+	accounts, err := consoleAccounts(r.Context(), a.home, a.profile, a.db)
 	if err != nil {
 		return nil, err
 	}

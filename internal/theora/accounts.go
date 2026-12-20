@@ -26,6 +26,8 @@ type consoleAccount struct {
 }
 
 type accountProvider struct {
+	Transport      string `json:"transport"`
+	Isolation      string `json:"isolation"`
 	ID             string `json:"id"`
 	Name           string `json:"name"`
 	OptionalKey    bool   `json:"optional_key,omitempty"`
@@ -40,7 +42,7 @@ type accountList struct {
 	OrderError string            `json:"order_error,omitempty"`
 }
 
-func consoleAccounts(home, profile string, db *store.Store) (*accountList, error) {
+func consoleAccounts(ctx context.Context, home, profile string, db *store.Store) (*accountList, error) {
 	dir, err := config.SecretsDir(profile)
 	if err != nil {
 		return nil, err
@@ -60,7 +62,7 @@ func consoleAccounts(home, profile string, db *store.Store) (*accountList, error
 	if err != nil {
 		return nil, err
 	}
-	accounts, orderError, err := registry.Accounts(dir)
+	accounts, orderError, err := registry.AccountStatus(ctx, dir)
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +72,11 @@ func consoleAccounts(home, profile string, db *store.Store) (*accountList, error
 	}
 	list := &accountList{Accounts: rows, OrderError: orderError}
 	for _, p := range registry {
-		list.Providers = append(list.Providers, accountProvider{ID: p.ID, Name: p.Name, OptionalKey: !p.KeyOnly, Key: p.Key && !p.ServiceAccount, ServiceAccount: p.ServiceAccount, JudgeOnly: p.JudgeOnly})
+		isolation := "theora-srt"
+		if p.Transport() == "cli" {
+			isolation = "agent"
+		}
+		list.Providers = append(list.Providers, accountProvider{Transport: p.Transport(), Isolation: isolation, ID: p.ID, Name: p.Name, OptionalKey: p.Key && !p.KeyOnly, Key: p.Key && !p.ServiceAccount, ServiceAccount: p.ServiceAccount, JudgeOnly: p.JudgeOnly})
 	}
 	return list, nil
 }
@@ -92,7 +98,7 @@ func accountRows(db *store.Store, roles config.Roles, accounts []provider.Accoun
 		if err != nil {
 			return nil, err
 		}
-		rows = append(rows, consoleAccount{AccountSnapshot: s, Name: info.Name, AuthError: info.AuthError, Kind: info.Kind, Email: info.Email, LoggedIn: info.AuthError == "", Rejection: rejected})
+		rows = append(rows, consoleAccount{AccountSnapshot: s, Name: info.Name, AuthError: info.AuthError, Kind: info.Kind, Email: info.Email, LoggedIn: info.AuthError == "" && (info.Kind != "cli" || rejected == nil), Rejection: rejected})
 		seen[info.Provider] = true
 	}
 	for _, targets := range roles.All() {
@@ -106,8 +112,8 @@ func accountRows(db *store.Store, roles config.Roles, accounts []provider.Accoun
 	return rows, nil
 }
 
-func accountStatus(home, profile string, db *store.Store, out io.Writer) error {
-	list, err := consoleAccounts(home, profile, db)
+func accountStatus(ctx context.Context, home, profile string, db *store.Store, out io.Writer) error {
+	list, err := consoleAccounts(ctx, home, profile, db)
 	if err != nil {
 		return err
 	}

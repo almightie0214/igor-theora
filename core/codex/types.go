@@ -123,6 +123,8 @@ type ResponseTiming struct {
 	End         time.Time `json:"end,omitzero"`
 }
 type Response struct {
+	ExternalRevision         string         `json:"external_revision,omitempty"`
+	ExternalSession          string         `json:"external_session,omitempty"`
 	ResponseID               string         `json:"-"`
 	Timing                   ResponseTiming `json:"timing,omitzero"`
 	ReasoningTokens          *int           `json:"reasoning_tokens,omitempty"`

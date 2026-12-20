@@ -14,7 +14,7 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   const base = {provider:'openai', model:'orchard', effort:'low'}
   const target = {provider:'openai', model:'spring', effort:'high'}
   const reviewers = [base,{...base,model:'apple'},{...base,model:'pear'}]
-  let roles = {implementer:[base], reviewer:reviewers, orchestrator:[base], reader:[], judge:[]}
+  let roles = {implementer:[base], reviewer:reviewers, orchestrator:[base], reader:[], assistant:[], judge:[]}
   const writes: typeof roles[] = []
   let readerProblem = ''
   reply('/api/settings/roles', (req: RequestInit) => {
@@ -75,6 +75,11 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   await vi.waitFor(() => expect(writes[4]?.reader).toEqual([{provider:'custom:local',model:'quiet',effort:''}]))
   await element('section[aria-labelledby="role-reader"] .model-pick','quiet')
   expect(catalogs).not.toHaveBeenCalled()
+  ;(await button('대화 대체 모델 추가')).click()
+  ;(await element('[role="menu"][aria-label="대화 대체 모델"] [role="menuitem"]','quiet')).click()
+  await vi.waitFor(() => expect(writes[5]?.assistant).toEqual([{provider:'custom:local',model:'quiet',effort:''}]))
+  ;(await button('대화 대체 1번째 지우기')).click()
+  await vi.waitFor(() => expect(writes[6]?.assistant).toEqual([]))
   writes.splice(0)
   const priority = {...target,service_tier:'priority'}
   roles = {...roles,implementer:[base,priority],reader:[]}
@@ -89,7 +94,7 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   ;(await button('저장')).click()
   const assigned = {...base,context_window:904000}
   await vi.waitFor(() => expect(writes[0]).toEqual({
-    implementer:[assigned,priority], reviewer:[assigned,...reviewers.slice(1)], orchestrator:[assigned], reader:[], judge:[],
+    implementer:[assigned,priority], reviewer:[assigned,...reviewers.slice(1)], orchestrator:[assigned], reader:[], assistant:[], judge:[],
   }))
   await element('.set-dlg [title*="904,000"]','904k')
   ;(await button('orchard 컨텍스트 크기 지정')).click()
@@ -1385,7 +1390,7 @@ it('토큰 분석에서 기준마다 묶어 보고, 캐시 적중·쓰기를 보
   reply('/api/usage', (_: RequestInit, url: URL) => {
     const by = url.searchParams.get('by')
     asked.push(url.searchParams)
-    if (by === 'role') return Response.json({total:codex,rows:[{key:'assistant',usage:codex}]})
+    if (by === 'role') return Response.json({total:codex,rows:[{key:'assistant',usage:{...codex, cli:1, subscriptions:1, unknown:1}}]})
     return Response.json({total: {...totals(3500, 2100, 100, 130, 2, 3, 1), cache_percent: 70}, rows: [
       {key: by === 'account' ? 'openai' : 'gpt', provider: 'openai', usage: codex},
       {key: by === 'account' ? 'anthropic-6' : 'opus', provider: 'anthropic', usage: claude},
@@ -1396,9 +1401,9 @@ it('토큰 분석에서 기준마다 묶어 보고, 캐시 적중·쓰기를 보
   expect(table.querySelector('th')?.textContent).toBe('모델')
   expect(Array.from(table.querySelectorAll('tr.total td'), td => td.textContent)).toEqual(['합계', '3.5k', '1.3k', '2.1k+', '100+', '130', '70%'])
   const rows = Array.from(table.querySelectorAll('tbody tr:not(.total)'), row => Array.from(row.querySelectorAll('td'), td => td.textContent))
-  expect(rows[0]).toEqual(['gptOpenAI', '2k', '500', '1.5k', '—', '80', '75%'])
-  expect(rows[1]).toEqual(['opusAnthropic', '1k', '300', '600', '100', '40', '60%'])
-  expect(rows[2]).toEqual(['jevtypesafe', '500', '500', '—', '—', '10', '—'])
+  expect(rows[0]).toEqual(['gptOpenAIAPI · 보고됨', '2k', '500', '1.5k', '—', '80', '75%'])
+  expect(rows[1]).toEqual(['opusAnthropicAPI · 보고됨', '1k', '300', '600', '100', '40', '60%'])
+  expect(rows[2]).toEqual(['jevtypesafeAPI · 보고됨', '500', '500', '—', '—', '10', '—'])
   expect(document.querySelector('.usage-tiles')?.textContent).toContain('70%2.1k+')
   ;(await element('[aria-label="묶는 기준"] button', '계정')).click()
   await element('.set-dlg table', '연구용')
@@ -1408,6 +1413,7 @@ it('토큰 분석에서 기준마다 묶어 보고, 캐시 적중·쓰기를 보
   expect(document.querySelector('.set-dlg table a')).toBeNull()
   ;(await element('[aria-label="묶는 기준"] button','역할')).click()
   await element('.usage-name b','대화')
+  expect(document.querySelector('.usage-name')?.textContent).toContain('CLI · 에이전트 자체 격리 · 구독 한도 · 확인 불가 1건')
   expect([...new Set(asked.map(q => q.get('by')))]).toEqual(['model', 'account','role'])
   expect(asked.every(q => q.get('since'))).toBe(true)
 })

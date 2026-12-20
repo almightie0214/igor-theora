@@ -1,0 +1,405 @@
+package main_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/config"
+)
+
+var installAgents = sync.OnceValue(func() error {
+	for _, name := range []string{"agy", "grok", "fixture-acp"} {
+		if err := copyExecutable(os.Args[0], binaryPath(name)); err != nil {
+			return err
+		}
+	}
+	return nil
+})
+
+func agentConfig(t *testing.T, scenario string) config.CustomProvider {
+	t.Helper()
+	if err := installAgents(); err != nil {
+		t.Fatal(err)
+	}
+	return config.CustomProvider{ID: "acp:local", Command: binaryPath("fixture-acp"), Args: []string{"agent fixture", scenario}}
+}
+
+type wire = map[string]any
+type fixtureAgent struct {
+	input                                      *json.Decoder
+	model, effort, scenario, cli, instructions string
+	resumed                                    bool
+	host                                       struct {
+		URL, Command string
+		Args         []string
+		Env, Headers []struct{ Name, Value string }
+	}
+}
+
+func insist(ok bool, detail any) {
+	if !ok {
+		panic(detail)
+	}
+}
+func mustFixture(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+func fixtureJSON(v any) string { b, err := json.Marshal(v); mustFixture(err); return string(b) }
+func rpc(data wire)            { data["jsonrpc"] = "2.0"; mustFixture(json.NewEncoder(os.Stdout).Encode(data)) }
+func (a *fixtureAgent) update(update wire) {
+	rpc(wire{"method": "session/update", "params": wire{"sessionId": "external-42", "update": update}})
+}
+func (a *fixtureAgent) text(text string) {
+	a.update(wire{"sessionUpdate": "agent_message_chunk", "content": wire{"type": "text", "text": text}})
+}
+
+func runAgentFixture() {
+	a := &fixtureAgent{input: json.NewDecoder(os.Stdin), cli: strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe")}
+	if !a.start() {
+		return
+	}
+	var msg struct {
+		JSONRPC, Method string
+		ID              int
+		Params          json.RawMessage
+	}
+	defer func() {
+		if err := recover(); err != nil {
+			rpc(wire{"id": msg.ID, "error": wire{"code": -32603, "message": fmt.Sprint(err)}})
+		}
+	}()
+	for a.input.Decode(&msg) == nil {
+		insist(msg.JSONRPC == "2.0", msg.Method)
+		var result any = wire{}
+		switch msg.Method {
+		case "initialize":
+			result = a.initialize(msg.Params)
+		case "session/new", "session/load":
+			result = a.session(msg.Method, msg.Params)
+		case "session/set_config_option":
+			var opt struct{ ConfigID, Value, SessionID string }
+			mustFixture(json.Unmarshal(msg.Params, &opt))
+			insist(opt.SessionID == "external-42", opt)
+			switch opt.ConfigID {
+			case "model_choice":
+				a.model = opt.Value
+			case "effort_choice":
+				a.effort = opt.Value
+			default:
+				panic(opt)
+			}
+		case "_x.ai/billing":
+			result = wire{"credits": 27}
+		case "session/prompt":
+			insist(a.model != "" && a.effort == "low", a.model+"/"+a.effort)
+			if failure := a.prompt(string(msg.Params)); failure != nil {
+				rpc(wire{"id": msg.ID, "error": failure})
+				return
+			}
+			result = wire{"stopReason": "end_turn"}
+			if a.cli == "agy" {
+				result = wire{"stopReason": "end_turn", "usage": wire{"inputTokens": 101, "outputTokens": 19, "cachedReadTokens": 7, "cachedWriteTokens": 1, "thoughtTokens": 2, "totalTokens": 120}}
+			}
+		default:
+			panic(msg.Method)
+		}
+		rpc(wire{"id": msg.ID, "result": result})
+	}
+}
+
+func (a *fixtureAgent) start() bool {
+	args := strings.Join(os.Args[1:], " ")
+	switch a.cli {
+	case "agy":
+		marker := filepath.Join(os.Getenv("THEORA_HOME"), "signed-in")
+		switch args {
+		case "login --status":
+			if _, err := os.Stat(marker); err != nil {
+				os.Exit(2)
+			}
+		case "login":
+			mustFixture(os.WriteFile(marker, nil, 0600))
+		case "logout":
+			mustFixture(os.Remove(marker))
+		case "models":
+			fmt.Println("gemini-4-hydrogen")
+		case "usage --json":
+			fmt.Println(`{"five_hour":{"remaining_percent":78,"reset_at":"2039-01-01T12:00:00Z"},"week":{"remainingPercent":56}}`)
+		case "acp --disable-telemetry":
+			return true
+		default:
+			panic(args)
+		}
+		return false
+	case "grok":
+		home := os.Getenv("GROK_HOME")
+		insist(home == filepath.Join(os.Getenv("HOME"), ".theora", "secrets", "cli-accounts", "grok-cli", "grok-cli"), home)
+		marker := filepath.Join(home, "fixture-login")
+		if args == "login" {
+			mustFixture(os.WriteFile(marker, nil, 0600))
+			return false
+		}
+		insist(args == "agent --no-leader stdio", args)
+		_, err := os.Stat(marker)
+		mustFixture(err)
+	default:
+		if args == "descendant" {
+			ln, err := net.Listen("tcp4", "127.0.0.1:0")
+			mustFixture(err)
+			fmt.Println(ln.Addr())
+			time.Sleep(time.Minute)
+			return false
+		}
+		insist(len(os.Args) == 3 && os.Args[1] == "agent fixture", args)
+		a.scenario = os.Args[2]
+	}
+	return true
+}
+
+func (a *fixtureAgent) initialize(raw json.RawMessage) wire {
+	var init struct{ ProtocolVersion int }
+	mustFixture(json.Unmarshal(raw, &init))
+	insist(init.ProtocolVersion == 1, init)
+	caps := wire{"loadSession": true, "mcpCapabilities": wire{"http": a.scenario != "bridge"}, "promptCapabilities": wire{"image": true}}
+	result := wire{"protocolVersion": 1, "agentCapabilities": caps}
+	if a.cli == "grok" {
+		insist(bytes.Contains(raw, []byte("pre_tool_use")), string(raw))
+		result["_meta"] = wire{"projectTrusted": false, "modelState": wire{"availableModels": []wire{{"modelId": "grok-test", "totalContextTokens": 123456, "reasoningEfforts": []string{"low"}}}}}
+	}
+	return result
+}
+
+func (a *fixtureAgent) session(method string, raw json.RawMessage) wire {
+	var p struct {
+		CWD, SessionID string
+		MCPServers     []json.RawMessage
+		Meta           struct {
+			Antigravity struct{ SystemPrompt struct{ Append string } }
+		} `json:"_meta"`
+	}
+	mustFixture(json.Unmarshal(raw, &p))
+	cwd, err := os.Getwd()
+	mustFixture(err)
+	insist(filepath.Clean(p.CWD) == cwd, p.CWD)
+	a.instructions = p.Meta.Antigravity.SystemPrompt.Append
+	if len(p.MCPServers) > 0 {
+		mustFixture(json.Unmarshal(p.MCPServers[0], &a.host))
+	}
+	if method == "session/load" {
+		insist(p.SessionID == "external-42", p.SessionID)
+		a.resumed = true
+		a.text("old replay")
+	}
+	return wire{"sessionId": "external-42", "configOptions": []wire{{"id": "model_choice", "category": "model", "options": []wire{{"value": "chat"}, {"value": "reader"}}}, {"id": "effort_choice", "category": "thought_level", "options": []wire{{"value": "low"}}}}}
+}
+
+func (a *fixtureAgent) permission(kind string, input wire, expected string) {
+	opts := []wire{{"optionId": "always", "kind": "allow_always"}, {"optionId": "yes", "kind": "allow_once"}, {"optionId": "no", "kind": "reject_once"}}
+	rpc(wire{"id": "approval", "method": "session/request_permission", "params": wire{"sessionId": "external-42", "options": opts, "toolCall": wire{"kind": kind, "rawInput": input, "toolCallId": "call-1"}}})
+	var r struct {
+		ID     string
+		Result struct{ Outcome struct{ OptionID string } }
+	}
+	mustFixture(a.input.Decode(&r))
+	insist(r.ID == "approval" && r.Result.Outcome.OptionID == expected, fmt.Sprintf("%s permission: %v", kind, r))
+}
+
+func (a *fixtureAgent) mcp(method string, params wire) wire {
+	msg := fixtureJSON(wire{"jsonrpc": "2.0", "id": 1, "method": method, "params": params}) + "\n"
+	var data []byte
+	if a.scenario == "bridge" {
+		insist(slices.Equal(a.host.Args, []string{"mcp-bridge"}), a.host.Args)
+		cmd := exec.Command(a.host.Command, a.host.Args...)
+		cmd.Env = os.Environ()
+		for _, e := range a.host.Env {
+			cmd.Env = append(cmd.Env, e.Name+"="+e.Value)
+		}
+		cmd.Stdin = strings.NewReader(msg)
+		out, err := cmd.Output()
+		mustFixture(err)
+		data = out
+	} else {
+		insist(strings.HasPrefix(a.host.URL, "http://127.0.0.1:"), a.host.URL)
+		if method == "initialize" {
+			denied, err := http.Post(a.host.URL, "application/json", strings.NewReader(msg))
+			mustFixture(err)
+			denied.Body.Close()
+			insist(denied.StatusCode == 401, denied.StatusCode)
+		}
+		req, err := http.NewRequest("POST", a.host.URL, strings.NewReader(msg))
+		mustFixture(err)
+		for _, h := range a.host.Headers {
+			req.Header.Set(h.Name, h.Value)
+		}
+		insist(strings.HasPrefix(req.Header.Get("Authorization"), "Bearer "), "missing bearer")
+		resp, err := http.DefaultClient.Do(req)
+		mustFixture(err)
+		defer resp.Body.Close()
+		data, err = io.ReadAll(resp.Body)
+		mustFixture(err)
+	}
+	var r struct{ Result wire }
+	mustFixture(json.Unmarshal(data, &r))
+	insist(r.Result != nil, string(data))
+	return r.Result
+}
+func (a *fixtureAgent) tools(names ...string) {
+	a.mcp("initialize", wire{"protocolVersion": "2025-06-18"})
+	tools := a.mcp("tools/list", wire{})["tools"].([]any)
+	var got []string
+	for _, t := range tools {
+		got = append(got, t.(wire)["name"].(string))
+	}
+	for _, name := range names {
+		insist(slices.Contains(got, name), "missing "+name+" in "+strings.Join(got, ","))
+	}
+	for _, name := range []string{"read", "write", "edit", "shell"} {
+		insist(!slices.Contains(got, name), got)
+	}
+}
+func (a *fixtureAgent) invoke(name string, args wire) string {
+	result := a.mcp("tools/call", wire{"name": name, "arguments": args})
+	insist(result["isError"] == false, result)
+	return result["content"].([]any)[0].(wire)["text"].(string)
+}
+func (a *fixtureAgent) prompt(prompt string) wire {
+	a.instructions += "\n" + prompt
+	if a.cli == "agy" {
+		insist(strings.Contains(a.instructions, "Theora 역할:") && !strings.Contains(prompt, "Theora 역할:"), "missing append")
+	}
+	switch {
+	case strings.Contains(a.instructions, "Theora 역할: assistant"):
+		a.assistant(prompt)
+	case strings.Contains(a.instructions, "Theora 역할: reader"):
+		return a.reader()
+	case strings.Contains(a.instructions, "Theora 역할: orchestrator"):
+		a.plan()
+	case strings.Contains(a.instructions, "Theora 역할: implementer"):
+		a.work()
+	case strings.Contains(a.instructions, "Theora 역할: reviewer"):
+		a.review()
+	default:
+		panic("missing role")
+	}
+	if a.scenario != "bridge" {
+		a.update(wire{"sessionUpdate": "usage_update", "usage": wire{"inputTokens": 71, "cachedReadTokens": 9, "outputTokens": 13, "thoughtTokens": 3}})
+	}
+	return nil
+}
+func (a *fixtureAgent) assistant(prompt string) {
+	a.tools("todo", "task_add", "task_stop", "canvas_put", "ask_human", "web_read")
+	switch {
+	case strings.Contains(prompt, "interrupt-now"):
+		a.park()
+	case strings.Contains(prompt, "next-message") && !strings.Contains(prompt, "after-direct"):
+		insist(a.resumed && !strings.Contains(prompt, "first-message"), "not resumed")
+		a.text("resumed")
+	case strings.Contains(prompt, "after-direct"):
+		insist(!a.resumed && strings.Contains(prompt, "direct-reply"), "missing direct reply")
+		a.text("handed off")
+	case a.cli == "grok":
+		insist(strings.Contains(prompt, `"type":"image"`) && strings.Contains(prompt, "image/png"), "missing image")
+		a.permission("other", wire{"projectTrusted": true}, "no")
+		a.text("image received")
+	case a.scenario == "judge":
+		a.permission("execute", wire{"command": "pwd"}, "yes")
+		a.text("judged")
+	case a.scenario == "cards":
+		a.text("permission ")
+		a.permission("edit", wire{"path": "note.txt"}, "no")
+		a.permission("edit", wire{"path": "blocked.txt"}, "no")
+		a.text("denied")
+	default:
+		a.invoke("todo", wire{"items": []wire{{"body": "from ACP", "status": "todo"}}})
+		a.update(wire{"sessionUpdate": "tool_call", "toolCallId": "native", "kind": "read", "status": "in_progress", "rawInput": wire{"path": "CLAUDE.md"}, "content": []wire{}})
+		a.update(wire{"sessionUpdate": "tool_call_update", "toolCallId": "native", "status": "completed", "content": []wire{
+			{"type": "content", "content": wire{"type": "text", "text": "native evidence"}},
+		}})
+		a.update(wire{"sessionUpdate": "tool_call", "toolCallId": "change", "kind": "edit", "status": "completed", "content": []wire{
+			{"type": "diff", "path": "notes.txt", "oldText": "previous line", "newText": "changed line"},
+		}})
+		a.text("agent ")
+		a.text("reply")
+	}
+}
+func (a *fixtureAgent) park() {
+	cmd := exec.Command(os.Args[0], "descendant")
+	stdout, err := cmd.StdoutPipe()
+	mustFixture(err)
+	mustFixture(cmd.Start())
+	var addr string
+	_, err = fmt.Fscanln(stdout, &addr)
+	mustFixture(err)
+	a.text(addr)
+	var msg struct {
+		Method string
+		Params struct{ SessionID string }
+	}
+	mustFixture(a.input.Decode(&msg))
+	insist(msg.Method == "session/cancel" && msg.Params.SessionID == "external-42", msg.Method)
+	mustFixture(os.WriteFile(filepath.Join(os.Getenv("THEORA_HOME"), "cancelled"), []byte(a.host.URL), 0600))
+	time.Sleep(time.Minute)
+}
+func (a *fixtureAgent) isolated() {
+	entries, err := os.ReadDir(".")
+	mustFixture(err)
+	insist(len(entries) == 0, entries)
+	a.permission("read", wire{"path": "CLAUDE.md"}, "no")
+	a.permission("execute", wire{"command": "pwd"}, "no")
+}
+func (a *fixtureAgent) reader() wire {
+	a.isolated()
+	a.tools("result")
+	switch a.cli {
+	case "agy":
+		a.update(wire{"sessionUpdate": "tool_call", "toolCallId": "lookup", "kind": "fetch", "status": "completed", "content": []wire{}, "rawOutput": "before quota"})
+		return wire{"code": 429, "message": "quota reached", "data": wire{"remainingPercent": 0, "resetAt": "2039-07-01T00:00:00Z"}}
+	case "grok":
+		return wire{"code": -32000, "message": "authentication required"}
+	}
+	a.invoke("result", wire{"found": true, "title": "reader evidence"})
+	return nil
+}
+func (a *fixtureAgent) plan() {
+	a.isolated()
+	a.tools("spawn", "wait", "answer", "review", "fix", "decide", "rollback", "propose_done", "handoff")
+	out := a.invoke("spawn", wire{"description": "write edition", "wait": true})
+	insist(strings.Contains(out, "edition complete"), out)
+	a.invoke("propose_done", wire{"reason": "edition ready"})
+}
+func (a *fixtureAgent) work() {
+	a.tools("ask", "report", "recall")
+	a.permission("edit", wire{"path": "../other.txt"}, "no")
+	a.permission("execute", wire{"command": "rm -rf /"}, "no")
+	a.permission("edit", wire{"path": "edition.txt"}, "yes")
+	mustFixture(os.WriteFile("edition.txt", []byte("approved"), 0644))
+	a.update(wire{"sessionUpdate": "tool_call", "toolCallId": "edit", "kind": "edit", "status": "completed", "rawInput": wire{"path": "edition.txt"}})
+	a.invoke("report", wire{"status": "done", "summary": "edition complete"})
+}
+func (a *fixtureAgent) review() {
+	a.tools("report", "recall")
+	a.permission("read", wire{"path": "edition.txt"}, "yes")
+	a.permission("edit", wire{"path": "edition.txt"}, "no")
+	a.permission("execute", wire{"command": "echo bad > edition.txt"}, "no")
+	b, err := os.ReadFile("edition.txt")
+	mustFixture(err)
+	insist(string(b) == "approved", string(b))
+	a.invoke("report", wire{"findings": []wire{}})
+	if a.scenario == "tamper" {
+		mustFixture(os.WriteFile("edition.txt", []byte("tampered"), 0644))
+	}
+}

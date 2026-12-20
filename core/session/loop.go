@@ -20,7 +20,7 @@ import (
 type Provider interface {
 	RefreshWindow(context.Context, string, string) (int, int, error)
 	Window(context.Context, string, string) (int, error)
-	Complete(context.Context, codex.Request) (codex.Response, error)
+	Exchange(context.Context, codex.Request, provider.RunCLI) (codex.Response, error)
 }
 
 type Message struct {
@@ -32,6 +32,8 @@ type Message struct {
 }
 type Session struct {
 	Role                      string
+	Worker                    string
+	BeforeNativeChange        func(context.Context) error
 	WorkDir                   string // Workspace used for repository-relative change records.
 	Profile                   string // the user profile ~ stands for in the assistant's paths
 	Provider                  Provider
@@ -58,7 +60,7 @@ type Session struct {
 }
 
 // Event contains one request, response, compaction, or tool item. Err accompanies
-// a provider response when Complete returned an error.
+// a provider response when Exchange returned an error.
 type Event struct {
 	Human   *Message
 	NewTurn bool
@@ -225,7 +227,10 @@ func (s *conversation) run(ctx context.Context) (Result, error) {
 
 // exchange makes one model call and archives what came back.
 func (s *conversation) exchange(ctx context.Context, req codex.Request) (codex.Response, []int, error) {
-	resp, err := s.call(ctx, req)
+	resp, err := s.call(ctx, req, s.runCLI)
+	if err != nil {
+		s.external = ""
+	}
 	s.observe(resp, err, false)
 	return resp, s.recordModel(resp, err), err
 }
@@ -301,6 +306,8 @@ func (s *conversation) acceptResponse(resp codex.Response) {
 		s.window = 0
 	}
 	s.pin = destination(resp)
+	s.external, s.externalRevision = resp.ExternalSession, resp.ExternalRevision
+	s.externalTail = len(s.tail) + len(resp.Items)
 	s.input = resp.Usage.Input
 	s.recent = len(s.tail)
 }
@@ -312,12 +319,12 @@ func failed(ctx context.Context, err error) (Result, error) {
 	return Result{Reason: Failed}, err
 }
 
-func (s *conversation) call(ctx context.Context, req codex.Request) (codex.Response, error) {
+func (s *conversation) call(ctx context.Context, req codex.Request, run provider.RunCLI) (codex.Response, error) {
 	if err := ctx.Err(); err != nil {
 		return codex.Response{}, err
 	}
 	start := time.Now().UTC()
-	resp, err := s.Provider.Complete(ctx, req)
+	resp, err := s.Provider.Exchange(ctx, req, run)
 	resp.Timing.Start, resp.Timing.End = start, time.Now().UTC()
 	if errors.Is(err, provider.ErrAllBlocked) {
 		s.cancel(err)
@@ -463,6 +470,9 @@ func (s *conversation) applyResponse(ctx context.Context, resp codex.Response, i
 			lastCall = i
 			break
 		}
+	}
+	if s.cliEnd.Reason != "" {
+		return s.cliEnd.Report, s.cliEnd.Reason, nil
 	}
 	if lastCall < 0 && s.Role == "assistant" {
 		return nil, turnEnd, nil

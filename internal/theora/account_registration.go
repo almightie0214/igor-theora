@@ -10,8 +10,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/provider"
 )
 
-func (a *consoleAPI) listAccounts(*http.Request) (any, error) {
-	return consoleAccounts(a.home, a.profile, a.db)
+func (a *consoleAPI) listAccounts(r *http.Request) (any, error) {
+	return consoleAccounts(r.Context(), a.home, a.profile, a.db)
 }
 
 func (a *consoleAPI) registerAccount(r *http.Request) (any, error) {
@@ -38,7 +38,16 @@ func (a *consoleAPI) registerAccount(r *http.Request) (any, error) {
 	if !ok {
 		return nil, &apiError{400, "알 수 없는 제공자입니다"}
 	}
-	err = provider.RegisterKey(r.Context(), dir, p, body.Key, body.Service)
+	if p.Transport() == "cli" {
+		if body.Key != "" || body.Service != nil {
+			return nil, &apiError{400, "CLI 인증 정보는 공식 명령에서만 입력하세요"}
+		}
+		if err = provider.Login(r.Context(), dir, p, nil, nil); err != nil {
+			return nil, &apiError{400, err.Error() + " · 터미널에서 theora login " + p.ID + " 실행"}
+		}
+	} else {
+		err = provider.RegisterKey(r.Context(), dir, p, body.Key, body.Service)
+	}
 	if errors.Is(err, provider.ErrEmptyKey) {
 		return nil, &apiError{400, err.Error()}
 	}

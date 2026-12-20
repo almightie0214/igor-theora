@@ -112,6 +112,7 @@ func (l *live) runIsolated(ctx context.Context, usageRole, dir string, s session
 	defer cancel(nil)
 	record := s.Record
 	s.Role, s.Transcript = "reader", path
+	s.WorkDir, s.Worker = dir, l.Worker
 	s.Record = func(e session.Event) {
 		if e.Refused != nil {
 			l.record(e) // The person reads what this model's provider would not take.

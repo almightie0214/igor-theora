@@ -92,6 +92,13 @@ func (s *Store) Usage(task string, round int, piece, role string, sessionID int6
 
 // A row belongs to a task or a conversation; the other is left empty.
 func insertUsage(exec func(string, ...any) (sql.Result, error), task, conversation string, round *int, piece, role string, sessionID int64, provider, model, account string, u codex.Usage) (sql.Result, error) {
+	input, output := &u.Input, &u.Output
+	if !u.Known.Input && u.Input == 0 {
+		input = nil
+	}
+	if !u.Known.Output && u.Output == 0 {
+		output = nil
+	}
 	var cached, written *int
 	if u.Known.CachedInput {
 		cached = &u.CachedInput
@@ -101,7 +108,7 @@ func insertUsage(exec func(string, ...any) (sql.Result, error), task, conversati
 	}
 	return exec(`INSERT INTO usage(task_id,conversation_id,round,piece_id,role,session_id,provider,model,account,input,cached_input,cache_write,output,recorded_at)
 		VALUES(NULLIF(?,''), NULLIF(?,''), ?, NULLIF(?,''), ?, NULLIF(?,0), ?, ?, ?, ?, ?, ?, ?, ?)`,
-		task, conversation, round, piece, role, sessionID, provider, model, account, u.Input, cached, written, u.Output, stamp())
+		task, conversation, round, piece, role, sessionID, provider, model, account, input, cached, written, output, stamp())
 }
 
 func (s *Store) SaveMeter(id string, meter any) error {

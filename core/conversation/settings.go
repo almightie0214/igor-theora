@@ -10,6 +10,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/permission"
+	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/session"
 )
 
@@ -65,12 +66,15 @@ func (m chatModel) bind() (session.Provider, config.ChatTarget, error) {
 	return p, m.l.model, err
 }
 
-// Complete names the chosen model in its error; the assistant never falls back to another one.
-func (m chatModel) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
+// Exchange starts with the selected model and uses only explicit assistant fallbacks.
+func (m chatModel) Exchange(ctx context.Context, req codex.Request, run provider.RunCLI) (codex.Response, error) {
 	p, t, err := m.bind()
 	if err == nil {
+		if req.Preferred.Provider != t.Provider || req.Preferred.Model != t.Model {
+			req.Preferred = codex.Destination{}
+		}
 		var res codex.Response
-		if res, err = p.Complete(ctx, req); err == nil || ctx.Err() != nil {
+		if res, err = p.Exchange(ctx, req, run); err == nil || ctx.Err() != nil {
 			return res, err
 		}
 		return res, fmt.Errorf("%s/%s: %w", t.Provider, t.Model, err)

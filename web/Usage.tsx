@@ -13,7 +13,7 @@ const groupings = {provider: '프로바이더', model: '모델', account: '계�
 type Grouping = keyof typeof groupings
 const periods = [['오늘', 1], ['7일', 7], ['30일', 30], ['전체', 0]] as const
 const day = new Intl.DateTimeFormat('ko-KR', {month: 'long', day: 'numeric'})
-const kinds: Record<string, string> = {no_key: '키 없음', key: 'API 키', service_account: '서비스 계정'}
+const kinds: Record<string, string> = {cli:'CLI', no_key: '키 없음', key: 'API 키', service_account: '서비스 계정'}
 
 function Count({n}: {n: number}) {
   return <span title={n.toLocaleString()}>{compact(n)}</span>
@@ -72,6 +72,7 @@ export function Usage({project, version, providers, accounts}: {project: string;
         {periods.map(([label, value]) => <option key={value} value={value}>{label}</option>)}
       </select></div></div>
     {result?.error && <p className="banner err" role="alert">{result.error}</p>}
+    {!!total?.unknown && <p className="s-note">사용량 확인 불가 {total.unknown}건 · 합계에는 제공자가 보고한 토큰만 포함합니다.</p>}
     {total && <div className="usage-tiles">
       <div><small>입력 (캐시 포함)</small><b><Count n={total.input}/></b></div>
       <div><small>출력</small><b><Count n={total.output}/></b></div>
@@ -94,9 +95,10 @@ export function Usage({project, version, providers, accounts}: {project: string;
       {report.rows.map(r => {
         const [title, sub] = name(r)
         return <tr key={r.provider + '/' + r.key}><td className="usage-name"><b>{title}</b>{sub && <small>{sub}</small>}
+          <small>{r.usage.cli ? (r.usage.cli < r.usage.calls ? 'API + CLI' : 'CLI') + ' · 에이전트 자체 격리' : 'API'}{r.usage.subscriptions ? ' · 구독 한도' : ''} · {r.usage.unknown ? `확인 불가 ${r.usage.unknown}건` : '보고됨'}</small>
           <span className="share" title="입력 비중"><i style={{width: (total.input ? r.usage.input / total.input * 100 : 0) + '%'}}/></span></td>
-          <td><Count n={r.usage.input}/></td><td><Count n={r.usage.new_input}/></td>
-          <Cache u={r.usage}/><td><Count n={r.usage.output}/></td><Rate u={r.usage}/></tr>
+          <Reported n={r.usage.input} unknown={r.usage.unknown ?? 0} calls={r.usage.calls}/><td><Count n={r.usage.new_input}/></td>
+          <Cache u={r.usage}/><Reported n={r.usage.output} unknown={r.usage.unknown ?? 0} calls={r.usage.calls}/><Rate u={r.usage}/></tr>
       })}
     </tbody></table></div>}
     {!report && !result?.error && <p role="status">토큰 분석을 읽는 중…</p>}

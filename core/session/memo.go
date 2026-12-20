@@ -73,7 +73,7 @@ instructions는 지시 장부의 상태 변경 배열입니다. 지시마다 원
 	go func() {
 		defer close(job.ready)
 		for {
-			resp, err := s.call(ctx, req)
+			resp, err := s.call(ctx, req, nil)
 			attempt := memoAttempt{resp: resp, err: err}
 			if errors.Is(err, codex.ErrContextOverflow) && ctx.Err() == nil {
 				attempt.refresh = new(s.windowEvent(ctx, resp, true))

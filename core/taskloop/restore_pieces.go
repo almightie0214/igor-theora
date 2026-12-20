@@ -92,7 +92,7 @@ func readWaitReports(c store.Checkpoint, received map[string]int) error {
 		switch row.Source {
 		case "model_response":
 			clear(waits)
-		case "model", "tool_output":
+		case "model", "agent_call", "tool_output":
 			var item codex.Item
 			if err := json.Unmarshal(row.Item, &item); err != nil {
 				return err
@@ -103,7 +103,7 @@ func readWaitReports(c store.Checkpoint, received map[string]int) error {
 }
 
 func collectWaitReport(source string, item codex.Item, waits map[string]bool, received map[string]int) {
-	if source == "model" && item.Kind == "function_call" {
+	if item.Kind == "function_call" && (source == "model" || source == "agent_call") {
 		// Tools with wait=true can deliver the same piece event as wait.
 		waits[item.CallID] = item.Name == "wait" || item.Name == "answer" || item.Name == "spawn" || item.Name == "fix"
 	}
