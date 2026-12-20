@@ -172,6 +172,14 @@ func (inv *inventory) scanFile(path, name string, d fs.DirEntry, restoring bool,
 	return nil
 }
 
+// UpdateFile keeps a worker's temporary file and rename out of concurrent
+// snapshots. The callback must not call back into the repository.
+func (r *Repo) UpdateFile(update func() error) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return update()
+}
+
 // Snapshot records regular files, executable bits and symlink targets. Empty
 // directories have no Git representation. Identical consecutive trees share an ID.
 // Once the export base is set, paths its ignore rules skip are not recorded,

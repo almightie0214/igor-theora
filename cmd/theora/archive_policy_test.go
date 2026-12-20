@@ -17,7 +17,6 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/fileio"
-	"github.com/almightie0214/igor-theora/core/taskloop"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -203,11 +202,9 @@ func restartDuringArchive(t *testing.T, j *consoleJob, model, repo, chat, task, 
 		}
 		return first + second
 	}, firstRun, secondRun)
-	c.client.Timeout = 10 * time.Second
 	c.call("GET", "/api/tasks/"+task, nil, 200)
 	c.call("GET", chat, nil, 200)
 	c.sendMessage(chat, "Continue while archiving")
-	c.client.Timeout = 0
 	return c
 }
 
@@ -277,27 +274,29 @@ func holdPolicyTask(t *testing.T, j *consoleJob) {
 		<-req.Done()
 		return req.Err()
 	}
-	opts := taskOptions(t, j.home, j.profile, testdir.Model(t, j.answer()))
+	opts := taskOptions(j.home, j.profile)
+	server := testdir.TaskModel(t, j.answer())
 	activity := make(testdir.OutputActivity, 1)
 	opts.Progress = activity
-	go func() { done <- taskloop.Run(ctx, j.id, opts) }()
+	go func() { done <- testdir.RunTask(ctx, j.id, server, opts) }()
+	t.Cleanup(func() {
+		cancel()
+		if done != nil {
+			if err := <-done; !errors.Is(err, context.Canceled) {
+				t.Errorf("stopped Task: %v", err)
+			}
+		}
+	})
 	wait, cancelWait := testdir.IdleContext(t.Context(), activity, 30*time.Second, nil)
 	defer cancelWait()
 	select {
 	case <-entered:
 	case err := <-done:
-		cancel()
+		done = nil
 		t.Fatalf("Task stopped before planning: %v", err)
 	case <-wait.Done():
-		cancel()
 		t.Fatalf("Task did not start planning: %v", context.Cause(wait))
 	}
-	t.Cleanup(func() {
-		cancel()
-		if err := <-done; !errors.Is(err, context.Canceled) {
-			t.Errorf("stopped Task: %v", err)
-		}
-	})
 }
 
 func checkPolicyList(t *testing.T, c *testConsole, url string, want map[string]bool) {

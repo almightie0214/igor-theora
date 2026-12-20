@@ -112,7 +112,7 @@ func TestProcessBrokenSettings(t *testing.T) {
 	if original, err := os.ReadFile(path); err != nil || string(original) != invalidPort {
 		t.Fatalf("explicit port changed settings: %q (%v)", original, err)
 	}
-	if strings.Contains(strings.Join(restarted.recentLines, "\n"), want) {
+	if strings.Contains(restarted.tail(), want) {
 		t.Fatal("the next startup repeated the failure returned by shutdown")
 	}
 }
@@ -132,7 +132,7 @@ func checkBrokenSettingsShutdown(t *testing.T, c *testConsole, want string) {
 	}
 	c.terminate = nil
 	c.stop()
-	tail := strings.Join(c.recentLines, "\n")
+	tail := c.tail()
 	if !strings.Contains(tail, "정리 프로세스 종료 실패") || !strings.Contains(tail, want) || strings.Contains(tail, "/login?") {
 		t.Errorf("incomplete or unsafe diagnostic tail: %d lines", strings.Count(tail, "\n")+1)
 	}
@@ -264,7 +264,7 @@ func TestProcessConsoleLogin(t *testing.T) {
 		client   *http.Client
 		path     string
 		signedIn bool
-	}{{c.client, "/", true}, {c.client, "/c/spring/panel/canvas", true}, {http.DefaultClient, "/", false}} {
+	}{{c.client, "/", true}, {c.client, "/c/spring/panel/canvas", true}, {&http.Client{Transport: c}, "/", false}} {
 		resp, err := page.client.Get(c.base + page.path)
 		if err != nil {
 			t.Fatal(err)
@@ -302,7 +302,7 @@ func checkLoginCodes(t *testing.T, c *testConsole) {
 	if !strings.HasPrefix(c.login, c.base+"/login?code=") || strings.Contains(c.login, string(token)) {
 		t.Fatal("console printed the permanent credential")
 	}
-	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := http.Client{Transport: c, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	redeem := func(link string) int {
 		req, err := http.NewRequestWithContext(t.Context(), "GET", link, nil)
 		if err != nil {
@@ -356,7 +356,7 @@ func checkUnusedLogin(t *testing.T, c *testConsole, profile string) {
 	resp.Body.Close()
 	c.stop()
 	next := startConsole(t, c.home, profile, "")
-	response, err := http.Get(next.base + unused)
+	response, err := (&http.Client{Transport: next}).Get(next.base + unused)
 	if err != nil {
 		t.Fatal("cannot reach restarted console")
 	}
@@ -368,7 +368,7 @@ func checkUnusedLogin(t *testing.T, c *testConsole, profile string) {
 
 func checkAdditionalLogin(t *testing.T, c *testConsole, profile string) {
 	t.Helper()
-	res, err := http.Get(c.login)
+	res, err := (&http.Client{Transport: c}).Get(c.login)
 	if err != nil {
 		t.Fatal("cannot open used address")
 	}
@@ -385,10 +385,10 @@ func checkAdditionalLogin(t *testing.T, c *testConsole, profile string) {
 	if !strings.HasPrefix(line, c.base+"/login?code=") || line == c.login {
 		t.Fatal("no new console address")
 	}
-	checkNewAddress(t, line)
+	checkNewAddress(t, c, line)
 	for _, part := range strings.Fields(rest) {
 		if strings.HasPrefix(part, "/login?code=") {
-			checkNewAddress(t, c.base+part)
+			checkNewAddress(t, c, c.base+part)
 			c.get("/api/health", new(map[string]any))
 			return
 		}
@@ -396,9 +396,9 @@ func checkAdditionalLogin(t *testing.T, c *testConsole, profile string) {
 	t.Fatal("phone login missing")
 }
 
-func checkNewAddress(t *testing.T, line string) {
+func checkNewAddress(t *testing.T, c *testConsole, line string) {
 	t.Helper()
-	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := http.Client{Transport: c, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	for _, want := range []int{303, 401} {
 		r, e := client.Get(line)
 		if e != nil {

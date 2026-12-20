@@ -33,7 +33,7 @@ func TestTaskMeasuresUnknownEfforts(t *testing.T) {
 		"backup": func(r *http.Request, q codex.Request) (codex.Response, error) { return f.impl(r, q) },
 		"review": func(r *http.Request, q codex.Request) (codex.Response, error) { return f.review(r, q) },
 	}))
-	client, err := testdir.ModelClient(testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
+	f.server = testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
 		q, err := testdir.ReadModelRequest(r)
 		if err != nil || q.Instructions != codex.ProbeInstructions {
 			work(w, r)
@@ -51,11 +51,7 @@ func TestTaskMeasuresUnknownEfforts(t *testing.T) {
 			return
 		}
 		testdir.WriteModelResponse(t, w, testdir.Text("OK"))
-	}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.opts.Client = client
+	})
 	f.finish()
 	if got := f.file("document.txt"); got != "ready" {
 		t.Fatalf("landed document: %q", got)

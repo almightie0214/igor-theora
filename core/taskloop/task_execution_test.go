@@ -121,11 +121,8 @@ func TestTaskPieceModelFailure(t *testing.T) {
 		return codex.Response{}, &testdir.HTTPError{Status: 503, Header: http.Header{"Retry-After": {"0"}}}
 	}
 	runErr := f.run()
-	details, err := f.opts.Store.ConsoleDetail(t.Context(), f.task.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, raw := range details.Pieces {
+	pieces := f.pieces()
+	for _, raw := range pieces {
 		var p struct {
 			Description string
 			Report      struct{ Detail string }
@@ -137,7 +134,7 @@ func TestTaskPieceModelFailure(t *testing.T) {
 			return
 		}
 	}
-	t.Fatalf("no retry failure for %q in %s (run: %v)", piece, details.Pieces, runErr)
+	t.Fatalf("no retry failure for %q in %s (run: %v)", piece, pieces, runErr)
 }
 
 func checkRegistryPieceFailure(t *testing.T) {
@@ -174,7 +171,7 @@ func checkRegistryPieceFailure(t *testing.T) {
 	reply := testdir.ModelHandler(t, testdir.ByModel(map[string]testdir.Answer{
 		"planner": planner, "author": author, "review": f.review,
 	}))
-	server := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
+	f.server = testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Host == "api.openai.com" && r.URL.Path == "/v1/models" {
 			w.Write([]byte(`{"data":[{"id":"planner"},{"id":"author"},{"id":"review"}]}`))
 			return
@@ -190,20 +187,12 @@ func checkRegistryPieceFailure(t *testing.T) {
 		}
 		reply(w, r)
 	})
-	client, err := testdir.ModelClient(server)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.opts.Client = client
 	f.finish()
 	if result := f.result(); result.Reason != "passed" || queries.Load() != 2 {
 		t.Fatalf("registry requests %d, Task result %+v", queries.Load(), result)
 	}
-	details, err := f.opts.Store.ConsoleDetail(t.Context(), f.task.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, raw := range details.Pieces {
+	pieces := f.pieces()
+	for _, raw := range pieces {
 		var p struct {
 			Description string
 			Report      struct{ Status, Detail string }
@@ -215,7 +204,7 @@ func checkRegistryPieceFailure(t *testing.T) {
 			return
 		}
 	}
-	t.Fatalf("missing registry failure in %s", details.Pieces)
+	t.Fatalf("missing registry failure in %s", pieces)
 }
 
 // Behavior 31: rollback restores the selected file version and is refused while another piece is active.

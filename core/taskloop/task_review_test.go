@@ -53,11 +53,8 @@ func TestTaskPieceReviewHistory(t *testing.T) {
 
 func taskCheckReviewRecord(t *testing.T, f *taskFixture, description string, finding session.Finding, fix session.Disposition) {
 	t.Helper()
-	d, err := f.opts.Store.ConsoleDetail(t.Context(), f.task.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, raw := range d.Pieces {
+	pieces := f.pieces()
+	for _, raw := range pieces {
 		var p struct {
 			Description string
 			Report      struct {
@@ -99,7 +96,12 @@ func TestTaskSharedReviewAfterParallelRepairs(t *testing.T) {
 			file, title, number = "two.txt", "Two", 2
 		}
 		if testdir.ContainsText(q, "# 지적") {
-			return respond(write(file, "# "+title), gateFixed("added heading to "+file, number)), nil
+			// Exercise both file replacement tools while the other piece saves its work.
+			fix := gateFixed("added heading to "+file, number)
+			if number == 1 {
+				return respond(call("edit", "path", file, "old", title, "new", "# "+title), fix), nil
+			}
+			return respond(write(file, "# "+title), fix), nil
 		}
 		return respond(write(file, title), done()), nil
 	}
@@ -108,10 +110,14 @@ func TestTaskSharedReviewAfterParallelRepairs(t *testing.T) {
 		{Number: 2, Location: "two.txt", Observation: "second heading missing", Expected: "# Two"},
 	}
 	check := func(_ *http.Request, q codex.Request) (codex.Response, error) {
-		if strings.Contains(q.Items[len(q.Items)-1].Text, "# Piece p2") {
-			return gateClosed(true, 2), nil
+		prompt := q.Items[len(q.Items)-1].Text
+		for _, finding := range findings {
+			if strings.HasPrefix(prompt, fmt.Sprintf("# Piece p%d\n", finding.Number)) {
+				return gateClosed(true, finding.Number), nil
+			}
 		}
-		return gateClosed(true, 1), nil
+		t.Errorf("expected a piece cause check, got %.200s", prompt)
+		return testdir.NoFindings(), nil
 	}
 	f.review = testdir.Steps(testdir.Fixed(respond(call("report", "findings", findings))), check, check,
 		testdir.Check(testdir.NoFindings(), func(q codex.Request) {

@@ -17,7 +17,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/session"
-	"github.com/almightie0214/igor-theora/core/taskloop"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -119,7 +118,7 @@ func TestSRTResumeInterruptedReview(t *testing.T) {
 		}
 	}))
 	requests := gateRecord(&f.review)
-	if err := taskloop.Run(ctx, f.task.ID, f.opts); !errors.Is(err, context.Canceled) {
+	if err := testdir.RunTask(ctx, f.task.ID, f.server, f.opts); !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected interruption during review: %v", err)
 	}
 	f.finish()

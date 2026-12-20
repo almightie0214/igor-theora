@@ -261,20 +261,23 @@ func (c *testConsole) mcpLogin(name string) string {
 	if err := json.Unmarshal(c.call("POST", "/api/mcp/"+name+"/login", map[string]any{}, 200), &login); err != nil || login.URL == "" {
 		c.t.Fatalf("login: %+v %v", login, err)
 	}
-	if status, page := callback(c.t, login.URL); status != 200 || !strings.Contains(page, "로그인됨") {
+	if status, page := c.callback(login.URL); status != 200 || !strings.Contains(page, "로그인됨") {
 		c.t.Fatalf("callback: %d %s", status, page)
 	}
 	return login.URL
 }
 
-func callback(t *testing.T, link string) (int, string) {
-	t.Helper()
-	res, err := (&http.Client{Timeout: time.Minute}).Get(link)
+func (c *testConsole) callback(link string) (int, string) {
+	c.t.Helper()
+	res, err := (&http.Client{Transport: c}).Get(link)
 	if err != nil {
-		t.Fatal(err)
+		c.t.Fatal(err)
 	}
 	defer res.Body.Close()
-	page, _ := io.ReadAll(res.Body)
+	page, err := io.ReadAll(res.Body)
+	if err != nil {
+		c.t.Fatal(err)
+	}
 	return res.StatusCode, string(page)
 }
 
@@ -301,10 +304,10 @@ func (c *testConsole) expectRowTest(name, address, want string) {
 }
 
 // expectNoLogin fails unless the callback finds no pending login for the link's state.
-func expectNoLogin(t *testing.T, link string) {
-	t.Helper()
-	if status, page := callback(t, link); status != 404 {
-		t.Fatalf("callback without a pending login: %d %s", status, page)
+func (c *testConsole) expectNoLogin(link string) {
+	c.t.Helper()
+	if status, page := c.callback(link); status != 404 {
+		c.t.Fatalf("callback without a pending login: %d %s", status, page)
 	}
 }
 
@@ -339,8 +342,8 @@ func TestConsoleMCPLogin(t *testing.T) {
 	c.expectState("desk", "logging")
 	c.call("DELETE", "/api/mcp/desk/login", nil, 200)
 	c.expectState("desk", "login")
-	expectNoLogin(t, pending.URL)
-	expectNoLogin(t, c.base+"/mcp/oauth/callback?code=code-1&state=guess")
+	c.expectNoLogin(pending.URL)
+	c.expectNoLogin(c.base + "/mcp/oauth/callback?code=code-1&state=guess")
 
 	link := c.mcpLogin("desk")
 	tokens := filepath.Join(profile, ".theora", "secrets", "mcp-oauth", "desk.json")
@@ -350,7 +353,7 @@ func TestConsoleMCPLogin(t *testing.T) {
 	if r := c.mcpRows()["desk"]; r.summary() != "in 2" {
 		t.Fatalf("row after login: %+v", r)
 	}
-	expectNoLogin(t, link)
+	c.expectNoLogin(link)
 
 	// Another process saved a newer token while this one sent the old: the newer one is used as it is.
 	desk.set(func() {
@@ -388,7 +391,7 @@ func TestConsoleMCPLogin(t *testing.T) {
 	desk.set(func() { desk.refusal, desk.accept = 0, "access-1" })
 	json.Unmarshal(c.call("POST", "/api/mcp/desk/login", map[string]any{}, 200), &pending)
 	c.call("PUT", "/api/mcp/vault", map[string]any{"from": "desk", "url": desk.url}, 200)
-	callback(t, pending.URL)
+	c.callback(pending.URL)
 	if _, err := os.Stat(tokens); !os.IsNotExist(err) {
 		t.Fatalf("a stopped login saved under the old name: %v", err)
 	}

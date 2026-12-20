@@ -11,10 +11,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -222,16 +220,11 @@ func TestAccountRefreshQuotas(t *testing.T) {
 		fmt.Fprintf(w, `{"rate_limit":{"primary_window":{"used_percent":%d,"limit_window_seconds":18000}},"credits":{"balance":%q}}`, used, balance)
 	})
 	started, release := make(chan struct{}, 1), make(chan struct{})
-	finish := sync.OnceFunc(func() { close(release) })
-	defer finish()
 	var requests atomic.Int32
 	model := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Host == "registry.npmjs.org" && requests.Add(1) == 2 {
-			started <- struct{}{}
-			select {
-			case <-release:
-			case <-time.After(10 * time.Second):
-				t.Error("quota refresh waited for a new client version")
+			if !holdProvider(t, r, started, release) {
+				return
 			}
 		}
 		handler(w, r)
@@ -250,16 +243,13 @@ func TestAccountRefreshQuotas(t *testing.T) {
 	}
 	accountWantQuota(t, c, "codex", 73, "19.50")
 	accountWantQuota(t, c, "codex-2", 90, "30.00")
-	done := make(chan []byte, 1)
-	go func() { done <- c.call("POST", usedModelsPath+"/refresh", nil, 200) }()
-	receive(t, started, consoleEvents{activity: c.activity}, "version refresh")
-	unavailable.Store(true)
-	if failures := refresh(); len(failures) != 1 || failures["codex"] == "" {
-		t.Fatalf("account errors: %v", failures)
-	}
-	accountWantQuota(t, c, "codex-2", 60, "21.00")
-	finish()
-	receive(t, done, consoleEvents{activity: c.activity}, "catalog refresh")
+	c.heldRefresh(usedModelsPath+"/refresh", nil, started, release, func() {
+		unavailable.Store(true)
+		if failures := refresh(); len(failures) != 1 || failures["codex"] == "" {
+			t.Fatalf("account errors: %v", failures)
+		}
+		accountWantQuota(t, c, "codex-2", 60, "21.00")
+	})
 	if requests.Load() != 2 {
 		t.Fatalf("registry requests: %d", requests.Load())
 	}

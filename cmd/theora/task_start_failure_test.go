@@ -38,13 +38,13 @@ func TestTaskSandboxStartupFailure(t *testing.T) {
 			answers := j.startFailureAnswers(role, remove)
 			var calls atomic.Int32
 			model := testdir.ByModel(answers)
-			client := testdir.Model(t, func(r *http.Request, q codex.Request) (codex.Response, error) {
+			server := testdir.TaskModel(t, func(r *http.Request, q codex.Request) (codex.Response, error) {
 				calls.Add(1)
 				return model(r, q)
 			})
-			opts := taskOptions(t, j.home, j.profile, client)
+			opts := taskOptions(j.home, j.profile)
 			opts.WorkerExe = exe
-			err := taskloop.Run(t.Context(), j.id, opts)
+			err := testdir.RunTask(t.Context(), j.id, server, opts)
 			if err == nil || !strings.Contains(err.Error(), "샌드박스 시작 실패") || !strings.Contains(err.Error(), filepath.Base(exe)) {
 				t.Fatalf("expected startup failure, got %v", err)
 			}
@@ -55,6 +55,11 @@ func TestTaskSandboxStartupFailure(t *testing.T) {
 			j.checkStartupFailure(c, role)
 			if role == "final review" {
 				j.retryReview(opts, remove)
+				var detail store.ConsoleDetail
+				c.get("/api/tasks/"+j.id, &detail)
+				if detail.Summary.Reason != "passed" {
+					t.Fatalf("review retry: %+v", detail.Summary)
+				}
 			}
 		})
 	}
@@ -151,7 +156,7 @@ func (j *consoleJob) retryReview(opts taskloop.Options, remove func(codex.Reques
 		t.Fatal(err)
 	}
 	var asked atomic.Bool
-	opts.Client = testdir.Model(t, testdir.ByModel(map[string]testdir.Answer{
+	server := testdir.TaskModel(t, testdir.ByModel(map[string]testdir.Answer{
 		"planner": testdir.Turns(testdir.CallReply("propose_done", "reason", "retry review")),
 		"review": testdir.Check(testdir.NoFindings(), func(q codex.Request) {
 			asked.Store(true)
@@ -165,7 +170,7 @@ func (j *consoleJob) retryReview(opts taskloop.Options, remove func(codex.Reques
 			}
 		}),
 	}))
-	if err := taskloop.Run(t.Context(), j.id, opts); err != nil || !asked.Load() {
+	if err := testdir.RunTask(t.Context(), j.id, server, opts); err != nil || !asked.Load() {
 		t.Fatalf("review after restart: asked=%t, error=%v", asked.Load(), err)
 	}
 }

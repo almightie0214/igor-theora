@@ -90,7 +90,7 @@ func TestConsoleSubscriptionLogin(t *testing.T) {
 	}
 	checkFailedLoginReason(t, c, events)
 	callback := startClaudeLogin(t, c)
-	checkLoginCallback(t, callback, http.StatusFound)
+	checkLoginCallback(t, c, callback, http.StatusFound)
 	accountsAfterSettings(t, c, events, func(raw string) bool {
 		return strings.Contains(raw, `"email":"member@example.org"`) && strings.Contains(raw, `"kind":"subscription"`) && !strings.Contains(raw, `"login":{`)
 	})
@@ -118,7 +118,7 @@ func checkFailedLoginReason(t *testing.T, c *testConsole, events consoleEvents) 
 	query := denied.Query()
 	query.Set("error", "access_denied")
 	denied.RawQuery = query.Encode()
-	checkLoginCallback(t, denied, http.StatusBadRequest)
+	checkLoginCallback(t, c, denied, http.StatusBadRequest)
 	accountsAfterSettings(t, c, events, func(raw string) bool {
 		return strings.Contains(raw, "access_denied") && !strings.Contains(raw, `"logged_in":true`)
 	})
@@ -147,9 +147,9 @@ func startClaudeLogin(t *testing.T, c *testConsole) *url.URL {
 	return callback
 }
 
-func checkLoginCallback(t *testing.T, callback *url.URL, status int) {
+func checkLoginCallback(t *testing.T, c *testConsole, callback *url.URL, status int) {
 	t.Helper()
-	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := http.Client{Transport: c, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, callback.String(), nil)
 	if err != nil {
 		t.Fatal(err)

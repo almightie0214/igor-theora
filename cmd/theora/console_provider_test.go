@@ -103,6 +103,7 @@ func TestSRTConsoleProviderNewCredential(t *testing.T) {
 }
 
 func checkRegistryFallback(t *testing.T) {
+	t.Parallel()
 	j := consoleNewJob(t)
 	dir := filepath.Join(j.profile, ".theora", "secrets")
 	for _, suffix := range []string{"", "-2"} {
@@ -128,11 +129,7 @@ func checkRegistryFallback(t *testing.T) {
 		}
 		reply(w, r)
 	})
-	client, err := testdir.ModelClient(server)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := taskRunnerWithClient(t, j.home, j.profile, j.id, client)(t.Context()); err != nil {
+	if err := taskRunnerWithServer(t, j.home, j.profile, j.id, server)(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	c := startConsole(t, j.home, j.profile, "")
@@ -143,7 +140,9 @@ func checkRegistryFallback(t *testing.T) {
 	if queries.Load() != 1 || len(d.Switches) != 1 || d.Switches[0].Summary != "codex/unlisted · 클라이언트 버전 조회 실패 → coral/author" {
 		t.Fatalf("registry requests %d, switches %+v", queries.Load(), d.Switches)
 	}
-	for e := range c.events(t.Context(), "0").stream {
+	events := c.events(t.Context(), "0")
+	for {
+		e := events.next(t, "provider response")
 		if e.Kind == "ready" {
 			break
 		}
@@ -155,6 +154,7 @@ func checkRegistryFallback(t *testing.T) {
 }
 
 func checkUnlistedModel(t *testing.T) {
+	t.Parallel()
 	j := consoleNewJob(t)
 	testdir.WriteJSON(t, filepath.Join(j.profile, ".theora", "secrets", "codex-auth.json"), accountOAuth("codex"))
 	roles := allRoles(modelTarget("codex", "chat"))
@@ -176,11 +176,7 @@ func checkUnlistedModel(t *testing.T) {
 			reply(w, r)
 		}
 	})
-	client, err := testdir.ModelClient(server)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := taskRunnerWithClient(t, j.home, j.profile, j.id, client)(t.Context()); err != nil {
+	if err := taskRunnerWithServer(t, j.home, j.profile, j.id, server)(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if registry.Load() != 1 || catalog.Load() != 1 {
@@ -203,8 +199,6 @@ func checkUnlistedModel(t *testing.T) {
 // Task detail says why for each.
 func TestConsoleProviderSwitch(t *testing.T) {
 	t.Parallel()
-	// Both runs use the process-wide client version cache. Exercise the
-	// failed lookup before a successful lookup fills it.
 	t.Run("registry failure switches provider", checkRegistryFallback)
 	t.Run("unlisted model across roles", checkUnlistedModel)
 	j := consoleNewJob(t)
@@ -245,7 +239,9 @@ func TestConsoleProviderSwitch(t *testing.T) {
 	if len(d.Switches) != 2 || strings.Join(d.Switches[0].Accounts, ",") != "codex" || strings.Join(d.Switches[1].Accounts, ",") != "," || !strings.Contains(d.Switches[0].Summary, "계정 한도") || d.Switches[1].Summary != skip {
 		t.Fatalf("account switch and skipped target in progress: %+v", d.Switches)
 	}
-	for e := range c.events(t.Context(), "0").stream {
+	events := c.events(t.Context(), "0")
+	for {
+		e := events.next(t, "provider response")
 		if e.Kind == "ready" {
 			break
 		}
