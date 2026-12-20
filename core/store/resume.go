@@ -8,6 +8,9 @@ import (
 )
 
 type TaskRun struct {
+	Landed                                             bool
+	Pending                                            bool
+	Meter, Review                                      json.RawMessage
 	Status, Dir, Ref, Workspace, EndReason, SpecNotice string
 	Spec, Checkout                                     json.RawMessage
 }
@@ -17,6 +20,8 @@ func (g *TaskRun) Finished(id string) error {
 	switch g.EndReason {
 	case "passed":
 		return fmt.Errorf("이미 착륙한 Task: %s", id)
+	case "discarded", "usage_unknown":
+		return fmt.Errorf("다시 실행할 수 없는 Task %s (%s)", id, g.EndReason)
 	case "no_progress":
 		return fmt.Errorf("무진전으로 끝난 Task: %s", id)
 	}
@@ -41,8 +46,8 @@ func (s *Store) TaskRun(id string) (*TaskRun, error) {
 func readTaskRun(tx *sql.Tx, id string) (*TaskRun, error) {
 	var g TaskRun
 	var spec, checkout []byte
-	err := tx.QueryRow(`SELECT status,coalesce(run_dir,''),coalesce(snapshot_ref,''),coalesce(workspace,''),coalesce(end_reason,''),spec,checkout,spec_notice FROM tasks WHERE id=?`, id).
-		Scan(&g.Status, &g.Dir, &g.Ref, &g.Workspace, &g.EndReason, &spec, &checkout, &g.SpecNotice)
+	err := tx.QueryRow(`SELECT tasks.status,coalesce(run_dir,''),coalesce(snapshot_ref,''),coalesce(workspace,''),coalesce(end_reason,''),spec,checkout,spec_notice,CAST(meter AS BLOB),CAST(review AS BLOB),landing_pending,EXISTS(SELECT 1 FROM landings WHERE task_id=tasks.id AND complete=1) FROM tasks JOIN item_lifetimes USING(id) WHERE id=?`, id).
+		Scan(&g.Status, &g.Dir, &g.Ref, &g.Workspace, &g.EndReason, &spec, &checkout, &g.SpecNotice, &g.Meter, &g.Review, &g.Pending, &g.Landed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -60,7 +65,7 @@ func (s *Store) ResumeTask(id, workspace string, reset Decision) error {
 		return err
 	}
 	defer tx.Rollback()
-	if err := changedOne(tx.Exec("UPDATE tasks SET "+clearStage+",status='running',end_reason=NULL,workspace=? WHERE id=?", workspace, id)); err != nil {
+	if err := changedOne(tx.Exec("UPDATE tasks SET "+clearStage+",status='running',end_reason=CASE WHEN end_reason='usage_unknown' THEN end_reason END,workspace=? WHERE id=?", workspace, id)); err != nil {
 		return err
 	}
 	if _, err := tx.Exec("UPDATE rounds SET ended_at=NULL WHERE task_id=? AND verdict IS NULL", id); err != nil {
@@ -194,3 +199,5 @@ func (s *Store) SavePieceReview(task, id, status string, report any) error {
 	return s.updateStatus(task, id, status, `UPDATE pieces SET status=?,end_snapshot=CASE WHEN ?='running' THEN NULL ELSE end_snapshot END,report=? WHERE task_id=? AND id=?`,
 		status, status, jsonText{report}, task, id)
 }
+
+func (t *TaskRun) protected() bool { return t.Pending || t.Landed || string(t.Review) != "{}" }

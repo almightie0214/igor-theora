@@ -74,6 +74,10 @@ const consoleStage = `SELECT json_object('name',t.stage_name,'started_at',t.stag
  FROM tasks t LEFT JOIN sessions s ON s.id=t.stage_session_id WHERE t.id=? AND t.stage_name IS NOT NULL`
 
 type ConsoleDetail struct {
+	Controls         json.RawMessage   `json:"controls"`
+	Review           json.RawMessage   `json:"review"`
+	Meter            json.RawMessage   `json:"meter"`
+	Pending          bool              `json:"landing_pending"`
 	Roles            []RoleUsage       `json:"roles"`
 	Origin           *TaskOrigin       `json:"origin"`
 	Summary          TaskSummary       `json:"summary"`
@@ -102,6 +106,12 @@ func (s *Store) ConsoleDetail(ctx context.Context, id string) (ConsoleDetail, er
 		return d, sql.ErrNoRows
 	}
 	d.Summary = tasks[0]
+	err = tx.QueryRow(`SELECT CAST(spec->'controls' AS BLOB),CAST(review AS BLOB),CAST(CASE WHEN ? AND meter->>'started_at' IS NOT NULL THEN
+ json_set(meter,'$.elapsed_ns',(meter->>'elapsed_ns')+max(0,cast((julianday(?3)-julianday(meter->>'started_at'))*86400000000000 AS INTEGER)),'$.sampled_at',?3)
+ ELSE meter END AS BLOB),landing_pending FROM tasks JOIN item_lifetimes USING(id) WHERE id=?2`, d.Summary.Display == "running" || d.Summary.Display == "landing", id, stamp()).Scan(&d.Controls, &d.Review, &d.Meter, &d.Pending)
+	if err != nil {
+		return d, err
+	}
 	d.Roles, err = roleUsage(tx, id)
 	if err != nil {
 		return d, err
@@ -134,7 +144,7 @@ func (s *Store) ConsoleDetail(ctx context.Context, id string) (ConsoleDetail, er
 	}{
 		{&d.Stage, consoleStage},
 		{&d.Landing, `SELECT json_object('round',round,'complete',json(iif(complete,'true','false')),'base_branch',base_branch,
- 'commit_hash',commit_hash,'push_result',push_result,'worktree_action',worktree_action,'backup_snapshot',backup_snapshot,'recorded_at',recorded_at) FROM landings WHERE task_id=?`},
+ 'targets',json(targets),'commit_hash',commit_hash,'push_result',push_result,'worktree_action',worktree_action,'backup_snapshot',backup_snapshot,'recorded_at',recorded_at) FROM landings WHERE task_id=?`},
 	} {
 		rows, err := jsonRows(tx, q.query, id)
 		if err != nil {

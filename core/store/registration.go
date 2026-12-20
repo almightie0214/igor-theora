@@ -166,6 +166,9 @@ func (s *Store) UpdateTask(id, repo, base string, spec any) (string, error) {
 	if err := old.Finished(id); err != nil {
 		return "", err
 	}
+	if old.protected() {
+		return "", errors.New("검토 또는 반영 중인 Task 명세는 변경할 수 없습니다")
+	}
 	diffs, err := specChanges(old.Spec, data)
 	if err != nil || diffs == "" {
 		return "변경 없음", err

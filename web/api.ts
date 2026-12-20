@@ -20,7 +20,16 @@ export interface UsageTotals {
   cache_write_unknown: number
 }
 
+export interface Controls {
+  max_tokens: number
+  max_cost_usd: string
+  max_seconds: number
+  landing_mode: string
+  on_check_conflict: string
+}
 export interface Task {
+  landing_pending?: boolean
+  needs_approval?: boolean
   archived?: boolean
   origin_conversation?: string
   id: string
@@ -114,13 +123,17 @@ export async function request<T>(path: string, body?: unknown, signal?: AbortSig
   return response.json()
 }
 
-const endReasons: Record<string, string> = {canceled: '멈춤', error: '오류로 멈춤', passed: '착륙', no_progress: '진전이 없어 멈춤', all_blocked: '사용할 계정이 없어 멈춤', landing_failed: '착륙 실패'}
+const endReasons: Record<string, string> = {
+  review_ready:'검토 후 반영 대기', review_stale:'기준 변경 · 재검증 필요', discarded:'후보 폐기',
+  token_limit:'토큰 상한 도달', cost_limit:'비용 상한 도달', time_limit:'실행 시간 상한 도달',
+  price_missing:'모델 단가 필요', usage_pending:'사용량 확인 대기', usage_unknown:'사용량 복구 불가',
+  canceled: '멈춤', error: '오류로 멈춤', passed: '착륙', no_progress: '진전이 없어 멈춤', all_blocked: '사용할 계정이 없어 멈춤', landing_failed: '착륙 실패'}
 export const errorText = (e: unknown) => e instanceof Error ? e.message : String(e)
 export const endReason = (code: string) => endReasons[code] || code
 export const isRunning = (task: Task) => ['running', 'landing'].includes(task.display_status)
 export const isStopped = (task: Task) => task.display_status === '끊김' ||
   (task.display_status === 'stopped' && task.end_reason !== 'passed')
-export const canStart = (task: Task) => !task.archived && task.end_reason !== 'no_progress' && (task.display_status === 'waiting' || isStopped(task))
+export const canStart = (task: Task) => !task.archived && !task.landing_pending && !task.needs_approval && !['no_progress','discarded','usage_unknown','review_ready'].includes(task.end_reason) && (task.display_status === 'waiting' || isStopped(task))
 export const conversationPath = (id: string) => '/c/' + encodeURIComponent(id)
 export const conversationEndpoint = (id: string) => '/api/conversations/' + encodeURIComponent(id)
 export const taskPath = (id: string, conversation?: string) => (conversation ? conversationPath(conversation) : '') + '/task/' + encodeURIComponent(id)

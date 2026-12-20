@@ -63,7 +63,16 @@ func (r *run) changeIndex(ctx context.Context, p localUpdate, reverse bool, excl
 }
 
 func (r *run) journal() string { return filepath.Join(r.dir, "worktree-update.json") }
+func (r *run) localAllowed() error {
+	if r.recovering() {
+		return nil
+	}
+	return r.opts.budget.allowed()
+}
 func (r *run) applyLocal(ctx context.Context, p localUpdate, s *snapshot.Repo) error {
+	if err := r.localAllowed(); err != nil {
+		return err
+	}
 	current, err := userValue(ctx, p.Dir, "write-tree")
 	if err != nil {
 		return err

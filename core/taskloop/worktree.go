@@ -44,6 +44,9 @@ func (r *run) updateLocal(ctx context.Context, old string) (string, error) {
 		return "", errors.New("로컬 base가 착륙 도중 변경됨")
 	}
 	if dir == "" {
+		if err = r.localAllowed(); err != nil {
+			return "", err
+		}
 		_, err := userGit(ctx, r.task.Repo, nil, nil, "update-ref", "refs/heads/"+r.task.Base, r.landing.Commit, old)
 		return "base ref 갱신", err
 	}

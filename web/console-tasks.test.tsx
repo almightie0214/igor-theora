@@ -132,3 +132,49 @@ it('behavior 80: the Task panel shares a desktop window and covers a narrow scre
     expect(document.querySelector('main')?.hasAttribute('inert')).toBe(width === 400)
   }
 })
+
+it.each([390, 1280])('폭 %i에서 승인할 후보와 원격 전송 대상을 확인한다', async width => {
+  setWidth(width)
+  const target = {ref:'refs/heads/main', local:'local-head', expected:'remote-head'}
+  const review = {id:'approval-number', stale:false, target, Verdict:{proposal:'표지 수정', conflict_accepted:true, check_conflict:'기존 검사 유지'}}
+  const path = taskDetails({summary:{...task, status:'stopped',display_status:'stopped',end_reason:'review_ready'},
+    review, controls:{landing_mode:'review',on_check_conflict:'auto',max_cost_usd:'0',max_tokens:0,max_seconds:0}})
+  const api = '/api/tasks/'+task.id
+  const apply = vi.fn(()=>Response.json({ok:true}))
+  reply(api+'/diff?review=1',{review,destination:'origin.git',diffs:[{base:'base',patch:'+표지'},{base:'parent',patch_base64:'//4=',warning:'UTF-8이 아닌 패치'}]})
+  reply(api+'/apply',apply)
+  await open(path)
+  const preview = await button('변경과 전송 대상 확인')
+  expect(document.querySelector('aside [aria-label="시작"]')).toBeNull()
+  await element('.task-control','기존 검사 유지')
+  preview.click()
+  await element('.task-control pre','+표지')
+  await element('.task-control','UTF-8이 아닌 패치')
+  await element('.task-control pre','//4=')
+  await element('.task-control','remote-head')
+  ;(await button('승인 · 원격 전송 후 로컬 반영')).click()
+  await vi.waitFor(()=>expect(apply).toHaveBeenCalledWith(expect.objectContaining({body:JSON.stringify({review_id:review.id})}),expect.any(URL)))
+})
+
+it('승인 뒤 중단된 반영은 재전송이나 폐기 대신 복구를 시작한다', async () => {
+  const path = taskDetails({summary:{...task, status:'landing',display_status:'끊김',end_reason:'',needs_approval:true,landing_pending:true},
+    landing_pending:true, review:{id:'already-approved',stale:false,target:{ref:'refs/heads/main', local:'local',expected:'remote'},Verdict:{proposal:'수정',conflict_accepted:false}},
+    controls:{landing_mode:'review',on_check_conflict:'auto',max_cost_usd:'0',max_tokens:0,max_seconds:0}})
+  const recover = vi.fn(()=>Response.json({ok:true}))
+  reply('/api/tasks/'+task.id+'/run', recover)
+  await open(path)
+  const control = await button('반영 결과 확인 및 로컬 복구')
+  expect(document.querySelector('aside [aria-label="시작"],aside [aria-label="Task 보관"]')).toBeNull()
+  expect(document.querySelector('.task-control')?.textContent).not.toContain('폐기')
+  control.click()
+  await vi.waitFor(()=>expect(recover).toHaveBeenCalledWith(expect.objectContaining({body:'{}'}),expect.any(URL)))
+})
+
+it('실행 중에는 누적 시간에 마지막 서버 조회 뒤의 경과 시간을 더한다', async () => {
+  const path = taskDetails({summary:{...task,status:'running',display_status:'running'},
+    meter:{elapsed_ns: 2500000000, sampled_at: new Date(Date.now()-10000).toISOString()},
+    controls:{landing_mode:'auto',on_check_conflict:'auto',max_cost_usd:'0',max_tokens:0,max_seconds:100}})
+  await open(path)
+  const elapsed = await element('.control-totals div:last-child dd','초 / 100초')
+  expect(parseFloat(elapsed.textContent!)).toBeGreaterThanOrEqual(12.5)
+})

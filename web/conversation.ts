@@ -36,7 +36,7 @@ export interface Pending {
   /** What a permission ask is for, in words; a question has none. */
   name?: string
   // Go sends an empty list as null.
-  spec?: {repo: string; title: string; outcome: string; criteria: {text: string; verify: string}[] | null; out_of_scope: string[] | null; constraints: string[] | null; base: string; design?: string[] | null}
+  spec?: {controls?: import('./api').Controls; repo: string; title: string; outcome: string; criteria: {text: string; verify: string}[] | null; out_of_scope: string[] | null; constraints: string[] | null; base: string; design?: string[] | null}
   human_words?: number[]; reason?: string; env?: Record<string,string>; dir?: string; scope?: string
   contract_name?: string; contract_text?: string; gate_text?: string
   repo_init?: {folder: string; files: number; bytes: number; steps: string[]}

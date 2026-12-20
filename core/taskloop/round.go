@@ -19,6 +19,7 @@ import (
 var orchestratorContract string
 
 type roundVerdict struct {
+	ConflictAccepted bool `json:"conflict_accepted"`
 	intervention
 	base, tree    string
 	FailureKeys   []string           `json:"failure_keys,omitempty"`
@@ -139,7 +140,7 @@ func (r *run) coordinate() (string, error) {
 			return "", err
 		}
 		switch res.Reason {
-		case "passed", "landing_failed":
+		case "passed", "review_ready", "review_stale", "landing_failed":
 			return string(res.Reason), nil
 		case "round_no_progress":
 			return "no_progress", nil
@@ -226,6 +227,7 @@ func (r *run) evaluate(ctx context.Context, p proposal) toolResult {
 	if err != nil {
 		return output("", err)
 	}
+	h.ConflictAccepted = v.ConflictAccepted
 	h.Pass, h.Reason = v.Pass, v.Reason
 	h.Review, h.Flags = v.Review, v.Flags
 	h.Changes = summarize(diff.Changes)

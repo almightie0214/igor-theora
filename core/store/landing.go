@@ -3,11 +3,19 @@ package store
 import (
 	"cmp"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 )
 
+type Target struct {
+	AddressHash string `json:"address_hash"`
+	Ref         string `json:"ref"`
+	Expected    string `json:"expected"`
+	Local       string `json:"local"`
+}
 type Landing struct {
+	Target   Target `json:"targets"`
 	Complete bool   `json:"-"`
 	Commit   string `json:"commit,omitempty"`
 	Push     string `json:"push,omitempty"`
@@ -38,7 +46,11 @@ func (s *Store) Landing(task, repo, base string, round int) (Landing, error) {
 
 func readLanding(db interface{ QueryRow(string, ...any) *sql.Row }, where string, args ...any) (Landing, error) {
 	var l Landing
-	err := db.QueryRow("SELECT complete,commit_hash,push_result,worktree_action,coalesce(backup_snapshot,'') FROM landings WHERE "+where, args...).Scan(&l.Complete, &l.Commit, &l.Push, &l.Worktree, &l.Backup)
+	var raw []byte
+	err := db.QueryRow("SELECT targets,complete,commit_hash,push_result,worktree_action,coalesce(backup_snapshot,'') FROM landings WHERE "+where, args...).Scan(&raw, &l.Complete, &l.Commit, &l.Push, &l.Worktree, &l.Backup)
+	if err == nil {
+		err = json.Unmarshal(raw, &l.Target)
+	}
 	return l, err
 }
 
@@ -48,9 +60,18 @@ func (s *Store) SaveLanding(task, repo, base string, round int, l Landing, d *De
 		return err
 	}
 	defer tx.Rollback()
-	if err = changedOne(tx.Exec(`INSERT INTO landings(task_id,repository,complete,base_branch,round,commit_hash,push_result,worktree_action,backup_snapshot,recorded_at)
- VALUES(?,?,?,?,?,?,?,?,NULLIF(?,''),?) ON CONFLICT(task_id) DO UPDATE SET repository=excluded.repository,complete=excluded.complete,round=excluded.round,base_branch=excluded.base_branch,commit_hash=excluded.commit_hash,push_result=excluded.push_result,worktree_action=excluded.worktree_action,backup_snapshot=excluded.backup_snapshot,recorded_at=excluded.recorded_at`, task, repo, l.Complete, base, round, l.Commit, l.Push, l.Worktree, l.Backup, stamp())); err != nil {
+	if err = changedOne(tx.Exec(`INSERT INTO landings(targets,task_id,repository,complete,base_branch,round,commit_hash,push_result,worktree_action,backup_snapshot,recorded_at)
+ VALUES(?,?,?,?,?,?,?,?,?,NULLIF(?,''),?) ON CONFLICT(task_id) DO UPDATE SET targets=excluded.targets,repository=excluded.repository,complete=excluded.complete,round=excluded.round,base_branch=excluded.base_branch,commit_hash=excluded.commit_hash,push_result=excluded.push_result,worktree_action=excluded.worktree_action,backup_snapshot=excluded.backup_snapshot,recorded_at=excluded.recorded_at`, jsonText{l.Target}, task, repo, l.Complete, base, round, l.Commit, l.Push, l.Worktree, l.Backup, stamp())); err != nil {
 		return err
+	}
+	pending := !l.Complete && l.Push != "rejected"
+	if err = changedOne(tx.Exec("UPDATE item_lifetimes SET landing_pending=? WHERE id=? AND archived_at IS NULL", pending, task)); err != nil {
+		return err
+	}
+	if l.Complete {
+		if err = changedOne(tx.Exec("UPDATE tasks SET review='{}',end_reason=CASE WHEN end_reason='usage_unknown' THEN end_reason WHEN EXISTS(SELECT 1 FROM json_each(meter,'$.calls')) THEN 'usage_pending' ELSE 'passed' END WHERE id=?", task)); err != nil {
+			return err
+		}
 	}
 	if d != nil {
 		if err = d.insert(tx, task); err != nil {
@@ -65,4 +86,31 @@ func (s *Store) SaveLanding(task, repo, base string, round int, l Landing, d *De
 
 func (s *Store) TaskStatus(task, status string) error {
 	return s.updateStatus(task, "", status, "UPDATE tasks SET status=? WHERE id=?", status, task)
+}
+
+func (s *Store) SaveReview(id string, v any) error {
+	return changedOne(s.exec("UPDATE tasks SET review=? WHERE id=?", jsonText{v}, id))
+}
+
+// Read only the immutable review inputs, without opening a run lock.
+func (s *Store) ReviewData(id string) (string, []byte, error) {
+	var dir string
+	var data []byte
+	var pending bool
+	err := s.db.QueryRow("SELECT coalesce(run_dir,''),review,landing_pending FROM tasks JOIN item_lifetimes USING(id) WHERE id=?", id).Scan(&dir, &data, &pending)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil, ErrTaskMissing
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	running, err := s.Running(id)
+	if running || pending {
+		return "", nil, errors.New("실행 또는 반영 중인 Task입니다")
+	}
+	return dir, data, err
+}
+
+func (s *Store) CompletedLanding(id string) (Landing, error) {
+	return readLanding(s.db, "task_id=? AND complete=1", id)
 }

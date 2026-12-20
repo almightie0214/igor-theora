@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/internal/testdir"
@@ -39,6 +41,7 @@ func TestLocalSettingsStayLocal(t *testing.T) {
 // Behavior 25: two pieces land their completed files together on the remote base branch.
 func TestPiecesFinishTogether(t *testing.T) {
 	t.Parallel()
+	t.Run("token limit", checkParallelLimit)
 	f := newTask(t)
 	origin := f.remote()
 	f.coord = turns(respond(call("spawn", "description", "write chapter one"), call("spawn", "description", "write chapter two"), call("wait"), call("wait"), call("propose_done", "reason", "both chapters ready")))
@@ -256,5 +259,30 @@ func TestLandingRejectedLocalUpdate(t *testing.T) {
 	if len(requests) != 2 || gateEvidenceFor(t, requests[1:]).CheckConflict != conflictClaim ||
 		f.result().Round != 2 || f.git("show", "main:document.txt") != "ready" || f.git("show", "main:peer.txt") != "peer" {
 		t.Fatalf("expected a new review and landing on the advanced base:\n%s", f.log.String())
+	}
+}
+
+func checkParallelLimit(t *testing.T) {
+	f := newTask(t)
+	f.task.Controls = []byte(`{"max_tokens":10}`)
+	f.coord = turns(respond(call("spawn", "description", "one"), call("spawn", "description", "two"), call("wait"), call("wait"), call("propose_done", "reason", "done")))
+	both := make(chan struct{})
+	var requests atomic.Int32
+	f.impl = func(r *http.Request, q codex.Request) (codex.Response, error) {
+		if requests.Add(1) == 2 {
+			close(both)
+		}
+		select {
+		case <-both:
+		case <-time.After(15 * time.Second):
+			t.Error("parallel implementers did not overlap")
+		}
+		res := respond(call("read", "path", "base.txt"))
+		res.Usage = codex.Usage{Input: 9, Output: 2}
+		return res, nil
+	}
+	f.finish()
+	if got := f.result(); got.Reason != "token_limit" || got.Meter.Tokens != 22 || requests.Load() != 2 || got.Commit != "" {
+		t.Fatalf("calls=%d result=%+v\n%s", requests.Load(), got, f.log.String())
 	}
 }

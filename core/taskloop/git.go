@@ -27,9 +27,7 @@ func isolatedGit(dir string) (localGit, error) {
 	if err != nil {
 		return g, err
 	}
-	if err := os.WriteFile(g.empty, nil, 0600); err != nil {
-		return g, err
-	}
+
 	for _, key := range []string{"PATH", "SystemRoot", "WINDIR"} {
 		if v, ok := os.LookupEnv(key); ok {
 			g.env = append(g.env, key+"="+v)
@@ -104,6 +102,9 @@ func (r *run) prepare(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if err = os.WriteFile(g.empty, nil, 0600); err != nil {
+		return err
+	}
 	var pinned checkout
 	if r.previous != nil && len(r.previous.Checkout) > 0 {
 		if err := json.Unmarshal(r.previous.Checkout, &pinned); err != nil {
@@ -125,6 +126,9 @@ func (r *run) prepare(ctx context.Context) error {
 	// The empty tree as the attribute source keeps attribute files in a checkout from changing bytes.
 	g.env = append(g.env, "GIT_ATTR_SOURCE="+gitops.EmptyTree(r.parent))
 	r.git = g
+	if err = r.checkParents(ctx, append(r.heads.parents(), r.parent)...); err != nil {
+		return err
+	}
 	if err := r.checkoutBase(ctx); err != nil {
 		return err
 	}

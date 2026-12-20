@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -145,6 +146,11 @@ func (r *Repo) listExport(ctx context.Context, id string) (map[string]entry, err
 		return nil, err
 	}
 	maps.DeleteFunc(files, func(name string, _ entry) bool { return matched[name] })
+	if runtime.GOOS == "windows" {
+		if err := r.exportModes(ctx, files); err != nil {
+			return nil, err
+		}
+	}
 	return files, nil
 }
 
@@ -249,6 +255,19 @@ func (r *Repo) writeTree(ctx context.Context, layers ...map[string]entry) (tree 
 	return strings.TrimSpace(string(out)), err
 }
 
+// ExportPatch compares the same projected trees as ExportDiff without rename pairing.
+func (r *Repo) ExportPatch(ctx context.Context, base, candidate string) ([]byte, error) {
+	from, err := r.exportTree(ctx, base)
+	if err != nil {
+		return nil, err
+	}
+	to, err := r.exportTree(ctx, candidate)
+	if err != nil {
+		return nil, err
+	}
+	return r.output(ctx, "diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--binary", "--full-index", from, to, "--")
+}
+
 func (r *Repo) ExportDiff(ctx context.Context, base, candidate string) (result Diff, err error) {
 	release, err := r.HoldObjects(ctx)
 	if err != nil {
@@ -264,4 +283,26 @@ func (r *Repo) ExportDiff(ctx context.Context, base, candidate string) (result D
 		return Diff{}, err
 	}
 	return r.Diff(ctx, from, to, math.MaxInt)
+}
+
+// Windows checkouts cannot represent the executable bit. Apply the same
+// base-index modes to both review trees that git add retains on landing.
+func (r *Repo) exportModes(ctx context.Context, files map[string]entry) error {
+	cmd := r.command(ctx, "--git-dir="+filepath.Join(r.ignoreDir, ".git"), "--work-tree="+r.ignoreDir, "ls-files", "--stage", "-z")
+	cmd.Dir = r.ignoreDir
+	raw, err := cmd.Output()
+	if err != nil {
+		return fmt.Errorf("기준 파일 모드 읽기 실패: %w", err)
+	}
+	for row := range strings.SplitSeq(string(raw), "\x00") {
+		if !strings.HasPrefix(row, "100755 ") {
+			continue
+		}
+		_, path, _ := strings.Cut(row, "\t")
+		if f, ok := files[path]; ok && f.mode == "100644" {
+			f.mode = "100755"
+			files[path] = f
+		}
+	}
+	return nil
 }

@@ -3,6 +3,7 @@ package theora
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"math"
@@ -42,6 +43,17 @@ func status(ctx context.Context, args []string, db *store.Store, out io.Writer) 
 		return err
 	}
 	body, through := detailText(d)
+	state, err := db.TaskRun(args[0])
+	if err != nil {
+		return err
+	}
+	if state != nil {
+		var spec struct{ Controls json.RawMessage }
+		if err = json.Unmarshal(state.Spec, &spec); err != nil {
+			return err
+		}
+		body += fmt.Sprintf("운영 설정 %s\n누적 사용량 %s\n검토 %s\n반영 결과 미확정 %t\n", spec.Controls, state.Meter, state.Review, state.Pending)
+	}
 	if _, err = io.WriteString(out, body); err != nil {
 		return err
 	}

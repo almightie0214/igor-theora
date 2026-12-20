@@ -60,7 +60,9 @@ func (c Client) Complete(ctx context.Context, req Request) (Response, error) {
 	if err != nil {
 		return Response{}, err
 	}
-	return c.complete(ctx, req, body, refreshed)
+	send, done := responseContext(ctx)
+	defer done()
+	return c.complete(send, req, body, refreshed)
 }
 
 // Accumulates quota headers of every 2xx and 429; the final result, success or error, carries that value.
@@ -71,14 +73,21 @@ func (c *Client) complete(ctx context.Context, req Request, body []byte, refresh
 		if !first && req.Stream != nil {
 			req.Stream(StreamEvent{Restart: true})
 		}
+		finish, err := BeginAttempt(ctx, req.Destination)
+		if err != nil {
+			return Response{}, err
+		}
 		resp, sent, err := c.send(ctx, req, body)
 		known = append(known, sent.secrets...)
 		if ctx.Err() != nil {
 			closeResponse(resp)
-			return Response{}, ctx.Err()
+			return Response{}, errors.Join(ctx.Err(), finish(&Response{}))
 		}
 		if err == nil && resp.StatusCode == http.StatusUnauthorized && !sent.key() && !refreshed {
 			resp.Body.Close()
+			if e := finish(nil); e != nil {
+				return Response{}, e
+			}
 			refreshed, err = c.auth.refreshIfCurrent(ctx, c, sent)
 			if err != nil {
 				return Response{}, err
@@ -88,13 +97,13 @@ func (c *Client) complete(ctx context.Context, req Request, body []byte, refresh
 		var rejected *ErrProviderRejected
 		if errors.As(err, &rejected) {
 			closeResponse(resp)
-			return Response{}, authRejection(err, sent)
+			return Response{}, errors.Join(authRejection(err, sent), finish(nil))
 		}
 		q := c.headerQuota(resp, err, req.Model)
 		if q != nil {
 			seen = MergeQuota(seen, *q)
 		}
-		again, result, done := c.finishSend(ctx, req, resp, err, known, retries, q)
+		again, result, done := c.finishSend(ctx, req, resp, err, known, retries, q, finish)
 		if !again {
 			return finishAttemptMetadata(result, done, sent, seen)
 		}
@@ -136,7 +145,10 @@ func closeResponse(resp *http.Response) {
 	}
 }
 
-func (c *Client) finishSend(ctx context.Context, req Request, resp *http.Response, sendErr error, known []string, retries int, q *Quota) (bool, Response, error) {
+func (c *Client) finishSend(ctx context.Context, req Request, resp *http.Response, sendErr error, known []string, retries int, q *Quota, finish func(*Response) error) (bool, Response, error) {
+	if err := recordRejection(resp, sendErr, finish); err != nil {
+		return false, Response{}, err
+	}
 	stop := c.quotaLimit(ctx, resp, sendErr, known, q)
 	if ctx.Err() != nil {
 		closeResponse(resp)
@@ -151,22 +163,8 @@ func (c *Client) finishSend(ctx context.Context, req Request, resp *http.Respons
 		return false, Response{}, stop
 	}
 	if sendErr == nil && resp != nil && !retryStatus(resp.StatusCode) {
-		result, err := c.readResponse(ctx, resp, known, req.Stream)
-		if errors.Is(err, ErrStreamBroken) {
-			if ctx.Err() != nil {
-				return false, Response{}, ctx.Err()
-			}
-			if retries < 5 {
-				slog.Info("model stream broken; retrying", "run", req.RunID, "try", retries+1, "cause", err.Error())
-			}
-			// The server's Retry-After on the broken response still sets the delay.
-			return c.backoff(ctx, req, resp, known, retries, fmt.Errorf("model request retry limit (stream broken): %v: %w", err, ErrProviderUnavailable))
-		}
-		// Status, items, and usage are discarded so a later observer cannot treat them as auth.
-		if code, message, ok := overloadedFailed(result, err); ok {
-			return c.backoff(ctx, req, resp, known, retries, fmt.Errorf("model request retry limit (%s): %s: %w", code, message, ErrProviderUnavailable))
-		}
-		return false, result, err
+		return c.readAttempt(ctx, req, resp, known, retries, finish)
+
 	}
 	giveUp := fmt.Errorf("model request retry limit: %w", ErrProviderUnavailable)
 	if resp != nil {
@@ -312,4 +310,42 @@ func (c *Client) retryDelay(resp *http.Response, run string, fallback time.Durat
 		return max(0, min(date.Sub(time.Now()), 120*time.Second))
 	}
 	return fallback
+}
+
+func recordRejection(resp *http.Response, sendErr error, finish func(*Response) error) error {
+	if sendErr != nil || resp == nil || resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		var missing *Response
+		if sendErr != nil || resp == nil {
+			missing = &Response{}
+		}
+		if err := finish(missing); err != nil {
+			closeResponse(resp)
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *Client) readAttempt(ctx context.Context, req Request, resp *http.Response, known []string, retries int, finish func(*Response) error) (bool, Response, error) {
+	result, err := c.readResponse(ctx, resp, known, req.Stream)
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		if e := finish(&result); e != nil {
+			return false, result, e
+		}
+	}
+	if errors.Is(err, ErrStreamBroken) {
+		if ctx.Err() != nil {
+			return false, Response{}, ctx.Err()
+		}
+		if retries < 5 {
+			slog.Info("model stream broken; retrying", "run", req.RunID, "try", retries+1, "cause", err.Error())
+		}
+		// The server's Retry-After on the broken response still sets the delay.
+		return c.backoff(ctx, req, resp, known, retries, fmt.Errorf("model request retry limit (stream broken): %v: %w", err, ErrProviderUnavailable))
+	}
+	// Status, items, and usage are discarded so a later observer cannot treat them as auth.
+	if code, message, ok := overloadedFailed(result, err); ok {
+		return c.backoff(ctx, req, resp, known, retries, fmt.Errorf("model request retry limit (%s): %s: %w", code, message, ErrProviderUnavailable))
+	}
+	return false, result, err
 }

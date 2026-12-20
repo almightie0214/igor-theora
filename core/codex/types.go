@@ -44,7 +44,8 @@ func (s Stream) Text(text string) {
 }
 
 type Request struct {
-	Stream                             Stream `json:"-"`
+	Destination                        Destination `json:"-"`
+	Stream                             Stream      `json:"-"`
 	Model, Effort, Instructions, RunID string
 	ServiceTier                        string
 	Items                              []Item
@@ -133,6 +134,7 @@ type ResponseTiming struct {
 	End         time.Time `json:"end,omitzero"`
 }
 type Response struct {
+	ResponseID               string         `json:"-"`
 	Timing                   ResponseTiming `json:"timing,omitzero"`
 	ReasoningTokens          *int           `json:"reasoning_tokens,omitempty"`
 	AuthRevision             string         `json:"-"`

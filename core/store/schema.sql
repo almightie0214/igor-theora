@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS item_lifetimes (
     repo TEXT,
     title TEXT,
     status TEXT,
+    landing_pending INTEGER NOT NULL DEFAULT 0,
     linked_item TEXT REFERENCES item_lifetimes(id) ON DELETE SET NULL
 );
 
@@ -37,6 +38,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     run_dir TEXT,
     snapshot_ref TEXT,
     checkout TEXT,
+    review TEXT NOT NULL DEFAULT '{}',
+    meter TEXT NOT NULL DEFAULT '{}',
     spec_notice TEXT NOT NULL DEFAULT '',
     workspace TEXT,
     stage_name TEXT,
@@ -217,6 +220,7 @@ CREATE TABLE IF NOT EXISTS landings (
     repository TEXT NOT NULL,
     complete INTEGER NOT NULL,
     base_branch TEXT NOT NULL,
+    targets TEXT NOT NULL,
     commit_hash TEXT NOT NULL,
     push_result TEXT NOT NULL,
     worktree_action TEXT NOT NULL,

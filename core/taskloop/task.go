@@ -9,12 +9,16 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
 type Task struct {
+	Controls    json.RawMessage `json:"controls,omitempty"`
+	policy      config.Controls
+	prices      config.Prices
 	ID          string           `json:"-"`
 	Repo        string           `json:"repo"`
 	Base        string           `json:"base"`
@@ -37,16 +41,21 @@ type designFile struct {
 // Registration accepts paths; the stored specification owns their contents.
 type savedTask struct {
 	*Task
-	Design []designFile `json:"design,omitempty"`
+	Prices config.Prices `json:"task_prices"`
+	Design []designFile  `json:"design,omitempty"`
 }
 
 func (g *Task) StoredSpec() savedTask {
-	return savedTask{Task: g, Design: g.designFiles}
+	return savedTask{Task: g, Prices: g.prices, Design: g.designFiles}
 }
 
 func (g *Task) restoreSpec(data json.RawMessage) error {
 	saved := savedTask{Task: g}
 	if err := json.Unmarshal(data, &saved); err != nil {
+		return err
+	}
+	g.prices = saved.Prices
+	if err := g.policy.Merge(g.Controls); err != nil {
 		return err
 	}
 	g.designFiles = saved.Design
@@ -72,7 +81,48 @@ func Load(path string) (Task, error) {
 	return g, err
 }
 
-func Add(ctx context.Context, g *Task, db *store.Store) (string, error) {
+func (g *Task) SetDefaults(home string) error {
+	c, p, err := config.TaskSettings(home)
+	if err != nil {
+		return err
+	}
+	g.policy, g.prices = c, p
+	return g.SetControls(g.Controls)
+}
+func (g *Task) SetControls(raw json.RawMessage) error {
+	if err := g.policy.Merge(raw); err != nil {
+		return err
+	}
+	g.Controls = json.RawMessage(jsonText(g.policy))
+	return nil
+}
+func Add(ctx context.Context, g *Task, db *store.Store, home string) (msg string, err error) {
+	if g.ID == "" {
+		if err := g.SetDefaults(home); err != nil {
+			return "", err
+		}
+	} else {
+		release, e := db.StartTask(g.ID)
+		if e != nil {
+			if running, _ := db.Running(g.ID); running {
+				return "", fmt.Errorf("Task %s 이미 도는 중", g.ID)
+			}
+			return "", e
+		}
+		defer func() { err = errors.Join(err, release()) }()
+		old, err := db.TaskRun(g.ID)
+		if err != nil {
+			return "", err
+		}
+		if old == nil {
+			return "", fmt.Errorf("없는 Task: %s", g.ID)
+		}
+		var prev Task
+		if err = prev.restoreSpec(old.Spec); err != nil {
+			return "", err
+		}
+		g.Controls, g.prices = prev.Controls, prev.prices
+	}
 	if err := g.Prepare(ctx, fileio.ReadFile, false); err != nil {
 		return "", err
 	}
@@ -147,6 +197,14 @@ func (g Task) validate() error {
 	for _, c := range g.Criteria {
 		if strings.TrimSpace(c.Text) == "" || (c.Verify != "auto" && c.Verify != "review") {
 			return errors.New("each criterion needs text and verify (auto or review)")
+		}
+	}
+	return g.validatePaths()
+}
+func (g Task) validatePaths() error {
+	for _, ex := range g.Exclude {
+		if !filepath.IsLocal(ex) || filepath.Clean(ex) == "." {
+			return fmt.Errorf("제외할 수 없는 경로 %q", ex)
 		}
 	}
 	for _, p := range g.DenyRead {

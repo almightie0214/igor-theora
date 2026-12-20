@@ -165,7 +165,7 @@ func (r *run) interveneLocked(h, match roundVerdict) (toolResult, *gate.Decision
 		end = "passed"
 	}
 	result := toolResult{text: jsonText(summary), end: end}
-	if h.Pass && len(h.Failed) > 0 {
+	if h.ConflictAccepted {
 		return result, r.conflictPassDecision(h, reason)
 	}
 	if choice == "" {

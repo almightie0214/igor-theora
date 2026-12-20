@@ -224,6 +224,12 @@ func (l *live) permitTask(ctx context.Context, p Pending, args json.RawMessage) 
 }
 
 func (l *live) previewTask(ctx context.Context, p *Pending, a *taskArgs) error {
+	if a.Controls != nil {
+		return errors.New("Task 통제 설정은 사용자만 지정할 수 있습니다")
+	}
+	if err := a.SetDefaults(l.Home); err != nil {
+		return err
+	}
 	path := cmp.Or(a.Repo, l.c.Repo)
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(l.c.Repo, path)

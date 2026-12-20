@@ -12,6 +12,8 @@ import (
 // Decision sends the protocol-specific payload to this account's fixed endpoint.
 // Neither a redirect nor a provider's error body may forward or expose the key.
 func (c *Client) Decision(ctx context.Context, body []byte) ([]byte, error) {
+	ctx, done := responseContext(ctx)
+	defer done()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.opts.URL, bytes.NewReader(body))
 	if err != nil {
 		return nil, err

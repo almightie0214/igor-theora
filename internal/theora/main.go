@@ -39,7 +39,7 @@ func Main(window func([]string) error) error {
 	}
 
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "usage: theora console [--port N] | console link | task add <file> [T-번호] | run <task-id> | status [task-id] | measure <transcript.jsonl> | tell <task-id> <내용…> | login <provider> | logout <계정> | models [provider]")
+		fmt.Fprintln(flag.CommandLine.Output(), "usage: theora console [--port N] | console link | task add <file> [T-번호] | task diff T-번호 | task confirm-unpushed T-번호 결과커밋 원격커밋 | task apply|discard T-번호 검토번호 | task limits T-번호 --max-tokens N --max-cost-usd 금액 --max-seconds N | run <task-id> | status [task-id] | measure <transcript.jsonl> | tell <task-id> <내용…> | login <provider> | logout <계정> | models [provider]")
 	}
 	flag.Parse()
 	args = flag.Args()
@@ -154,7 +154,7 @@ func checkArgs(args []string) error {
 	case "console", cleanupCommand:
 		return nil
 	case "task":
-		if taskAddCommand(args) {
+		if taskAddCommand(args) || controlCommand(args) {
 			return nil
 		}
 	case "run", "login", "logout", "measure":
@@ -186,6 +186,9 @@ func validTaskNumber(id string) bool {
 func execute(ctx context.Context, args []string, home, profile string, db *store.Store, client *http.Client, out io.Writer) error {
 	switch args[0] {
 	case "task":
+		if args[1] != "add" {
+			return controlCLI(ctx, args, home, profile, db, client, out)
+		}
 		task, err := taskloop.Load(args[2])
 		if err != nil {
 			return err
@@ -193,7 +196,7 @@ func execute(ctx context.Context, args []string, home, profile string, db *store
 		if len(args) == 4 {
 			task.ID = args[3]
 		}
-		msg, err := taskloop.Add(ctx, &task, db)
+		msg, err := taskloop.Add(ctx, &task, db, home)
 		if err != nil {
 			return err
 		}
