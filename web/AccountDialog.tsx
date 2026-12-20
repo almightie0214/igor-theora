@@ -53,7 +53,7 @@ export function AccountDialog({initial,providers,close,registered}:Props) {
         {item.key && <button className="s-text" aria-label={item.name+' API 키'} onClick={() => choose({page:'key',provider:item.id})}>API 키</button>}
         {item.service_account && <button className="s-text" aria-label={item.name+' 서비스 계정'} onClick={() => choose({page:'service',provider:item.id})}>서비스 계정</button>}
       </div></div></div>)}
-    {step.page === 'cli' && <p className="s-note">설치한 공식 명령으로 이 컴퓨터에서 로그인합니다. 브라우저가 열리지 않으면 터미널에서 theora login {p?.id} 명령을 실행하세요. 단일 계정만 지원합니다.</p>}
+    {step.page === 'cli' && <p className="s-note">설치한 공식 명령으로 이 컴퓨터에서 로그인합니다. 브라우저가 열리지 않으면 터미널에서 theora login {p?.id} 명령을 실행하세요. {p?.multi_account ? '로그인마다 별도 계정을 추가합니다. 계정 순서대로 시도합니다.' : '단일 계정만 지원합니다.'}</p>}
     {p?.optional_key && <p className="s-note">인증이 필요 없는 서버는 API 키를 비워 두고 저장하세요.</p>}
     {step.page === 'service' && <label className="s-field">서비스 계정 JSON<textarea ref={node => {secret.current=node}} spellCheck={false} autoComplete="off"/></label>}
     {step.page === 'key' && <label className="s-field">API 키<input type="password" ref={node => {secret.current=node}} autoComplete="off"/></label>}

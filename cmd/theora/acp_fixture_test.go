@@ -20,7 +20,7 @@ import (
 )
 
 var installAgents = sync.OnceValue(func() error {
-	for _, name := range []string{"agy", "grok", "fixture-acp"} {
+	for _, name := range []string{"agy", "grok", "fixture-acp", "claude"} {
 		if err := copyExecutable(os.Args[0], binaryPath(name)); err != nil {
 			return err
 		}
@@ -69,6 +69,10 @@ func (a *fixtureAgent) text(text string) {
 
 func runAgentFixture() {
 	a := &fixtureAgent{input: json.NewDecoder(os.Stdin), cli: strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe")}
+	if a.cli == "claude" {
+		runClaudeFixture()
+		return
+	}
 	if !a.start() {
 		return
 	}
@@ -219,6 +223,13 @@ func (a *fixtureAgent) permission(kind string, input wire, expected string) {
 }
 
 func (a *fixtureAgent) mcp(method string, params wire) wire {
+	if a.cli == "claude" && method == "tools/call" {
+		a.control("mcp__theora__"+params["name"].(string), params["arguments"].(wire), "allow")
+	}
+	return a.sendMCP(method, params)
+}
+
+func (a *fixtureAgent) sendMCP(method string, params wire) wire {
 	msg := fixtureJSON(wire{"jsonrpc": "2.0", "id": 1, "method": method, "params": params}) + "\n"
 	var data []byte
 	if a.scenario == "bridge" {
@@ -257,13 +268,17 @@ func (a *fixtureAgent) mcp(method string, params wire) wire {
 	insist(r.Result != nil, string(data))
 	return r.Result
 }
-func (a *fixtureAgent) tools(names ...string) {
+func (a *fixtureAgent) listedTools() []string {
 	a.mcp("initialize", wire{"protocolVersion": "2025-06-18"})
 	tools := a.mcp("tools/list", wire{})["tools"].([]any)
 	var got []string
 	for _, t := range tools {
 		got = append(got, t.(wire)["name"].(string))
 	}
+	return got
+}
+func (a *fixtureAgent) tools(names ...string) {
+	got := a.listedTools()
 	for _, name := range names {
 		insist(slices.Contains(got, name), "missing "+name+" in "+strings.Join(got, ","))
 	}

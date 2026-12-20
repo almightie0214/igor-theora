@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { accountName, roleName, type Account, type AccountProvider, type UsageTotals } from './api'
 import { useNow } from './Quota'
 import { compact } from './detail'
-import { hitRate, reported } from './TokenUsage'
+import { hitRate, reported, usageStatus } from './TokenUsage'
 import { useRead } from './useRead'
 import './settings.css'
 
@@ -95,7 +95,7 @@ export function Usage({project, version, providers, accounts}: {project: string;
       {report.rows.map(r => {
         const [title, sub] = name(r)
         return <tr key={r.provider + '/' + r.key}><td className="usage-name"><b>{title}</b>{sub && <small>{sub}</small>}
-          <small>{r.usage.cli ? (r.usage.cli < r.usage.calls ? 'API + CLI' : 'CLI') + ' · 에이전트 자체 격리' : 'API'}{r.usage.subscriptions ? ' · 구독 한도' : ''} · {r.usage.unknown ? `확인 불가 ${r.usage.unknown}건` : '보고됨'}</small>
+          <small>{usageStatus(r.usage)}</small>
           <span className="share" title="입력 비중"><i style={{width: (total.input ? r.usage.input / total.input * 100 : 0) + '%'}}/></span></td>
           <Reported n={r.usage.input} unknown={r.usage.unknown ?? 0} calls={r.usage.calls}/><td><Count n={r.usage.new_input}/></td>
           <Cache u={r.usage}/><Reported n={r.usage.output} unknown={r.usage.unknown ?? 0} calls={r.usage.calls}/><Rate u={r.usage}/></tr>

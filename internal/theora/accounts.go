@@ -27,6 +27,7 @@ type consoleAccount struct {
 
 type accountProvider struct {
 	Transport      string `json:"transport"`
+	MultiAccount   bool   `json:"multi_account"`
 	Isolation      string `json:"isolation"`
 	ID             string `json:"id"`
 	Name           string `json:"name"`
@@ -72,11 +73,7 @@ func consoleAccounts(ctx context.Context, home, profile string, db *store.Store)
 	}
 	list := &accountList{Accounts: rows, OrderError: orderError}
 	for _, p := range registry {
-		isolation := "theora-srt"
-		if p.Transport() == "cli" {
-			isolation = "agent"
-		}
-		list.Providers = append(list.Providers, accountProvider{Transport: p.Transport(), Isolation: isolation, ID: p.ID, Name: p.Name, OptionalKey: p.Key && !p.KeyOnly, Key: p.Key && !p.ServiceAccount, ServiceAccount: p.ServiceAccount, JudgeOnly: p.JudgeOnly})
+		list.Providers = append(list.Providers, accountProvider{Transport: p.Transport(), Isolation: p.Isolation(), MultiAccount: p.MultiAccount(), ID: p.ID, Name: p.Name, OptionalKey: p.Key && !p.KeyOnly, Key: p.Key && !p.ServiceAccount, ServiceAccount: p.ServiceAccount, JudgeOnly: p.JudgeOnly})
 	}
 	return list, nil
 }

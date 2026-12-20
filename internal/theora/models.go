@@ -13,6 +13,7 @@ import (
 
 type listedModel struct {
 	Transport      string   `json:"transport"`
+	Isolation      string   `json:"isolation"`
 	Provider       string   `json:"provider"`
 	Model          string   `json:"model"`
 	ContextWindow  int      `json:"context_window,omitzero"`
@@ -32,7 +33,7 @@ func (a *consoleAPI) listedModels(ctx context.Context, providers []codex.Provide
 		}
 		for _, name := range slices.Sorted(maps.Keys(catalog)) {
 			info := catalog[name]
-			rows = append(rows, listedModel{p.Transport(), p.ID, name, info.Window, info.ProviderWindow, info.Configured, info.ManualOnly, info.Efforts, info.ServiceTiers})
+			rows = append(rows, listedModel{p.Transport(), p.Isolation(), p.ID, name, info.Window, info.ProviderWindow, info.Configured, info.ManualOnly, info.Efforts, info.ServiceTiers})
 		}
 	}
 	return rows, nil

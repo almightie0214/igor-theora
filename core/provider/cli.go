@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,37 +18,51 @@ import (
 	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
-func cliHome(dir, id string) string { return filepath.Join(dir, "cli-accounts", id, id) }
-func cliAccounts(dir string, p codex.Provider) ([]accountFile, int, error) {
-	f := accountFile{key: p.ID, number: 1, revision: p.CatalogKey()}
-	if !strings.HasPrefix(p.ID, "acp:") {
-		f.path = cliHome(dir, p.ID)
-		info, err := os.Lstat(f.path)
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, 0, nil
+func cliHome(dir, id, key string) string { return filepath.Join(dir, "cli-accounts", id, key) }
+func cliAccounts(dir string, p codex.Provider, order orderDoc) ([]accountFile, int, error) {
+	if strings.HasPrefix(p.ID, "acp:") {
+		return []accountFile{{key: p.ID, number: 1, revision: p.CatalogKey()}}, 1, nil
+	}
+	entries, err := os.ReadDir(cliHome(dir, p.ID, ""))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, 0, nil
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	var files []accountFile
+	highest := 0
+	for _, entry := range entries {
+		key, marker := strings.CutSuffix(entry.Name(), ".used")
+		n, ok := number(p.ID, key)
+		if !ok || n > 1 && !p.MultiAccount() {
+			continue
 		}
-		if err != nil {
-			return nil, 0, err
+		highest = max(highest, n)
+		if marker {
+			continue
 		}
-		if !info.IsDir() {
+		f := accountFile{key: key, name: order.names[key], number: n, revision: p.CatalogKey(), path: cliHome(dir, p.ID, key)}
+		if !entry.IsDir() {
 			return nil, 0, fmt.Errorf("CLI 계정 폴더가 아님: %s", f.path)
 		}
 		generation, err := os.ReadFile(f.path + ".used")
 		if errors.Is(err, os.ErrNotExist) || err == nil && len(generation) == 0 {
-			return nil, 0, nil
+			continue
 		}
 		if err != nil {
 			return nil, 0, err
 		}
 		f.revision += "@" + string(generation)
+		files = append(files, f)
 	}
-	return []accountFile{f}, 1, nil
+	return files, highest, nil
 }
 func (f accountFile) command(p codex.Provider) agentcli.Command {
 	return agentcli.Command{Provider: p, Home: f.path, Revision: f.revision}
 }
 func (f accountFile) cliInfo(p codex.Provider) AccountInfo {
-	info := AccountInfo{Provider: p.ID, Key: f.key, Kind: "cli", Revision: f.revision}
+	info := AccountInfo{Provider: p.ID, Key: f.key, Name: f.name, Kind: "cli", Revision: f.revision}
 	if _, err := exec.LookPath(p.Command); err != nil {
 		info.AuthError = err.Error()
 	}
@@ -62,11 +77,36 @@ func (registry Registry) AccountStatus(ctx context.Context, dir string) ([]Accou
 			continue
 		}
 		p, _ := registry.Find(v.Provider)
-		if e := (agentcli.Command{Provider: p, Home: cliHome(dir, p.ID)}).Status(ctx); e != nil {
+		cmd := agentcli.Command{Provider: p, Home: cliHome(dir, p.ID, v.Key)}
+		if e := withCLIAccount(ctx, cmd, func() error { return cmd.Status(ctx) }); e != nil {
 			rows[i].AuthError = p.ID + " 로그인 상태 확인 실패: " + e.Error()
 		}
 	}
 	return rows, warning, err
+}
+
+func cliRegistration(dir string, p codex.Provider) (string, orderDoc, error) {
+	if !p.MultiAccount() {
+		return p.ID, orderDoc{}, nil
+	}
+	order, err := readOrderForUpdate(dir)
+	if err != nil {
+		return "", order, err
+	}
+	files, highest, err := accountFiles(dir, p, order)
+	if err != nil {
+		return "", order, err
+	}
+	if highest == math.MaxInt {
+		return "", order, errors.New("계정 번호가 소진되었습니다")
+	}
+	key := accountKey(p.ID, highest+1)
+	var keys []string
+	for _, f := range files {
+		keys = append(keys, f.key)
+	}
+	order.setOrder(p, append(keys, key))
+	return key, order, nil
 }
 
 func loginCLI(ctx context.Context, dir string, p codex.Provider, out io.Writer) (err error) {
@@ -81,7 +121,11 @@ func loginCLI(ctx context.Context, dir string, p codex.Provider, out io.Writer) 
 		return err
 	}
 	defer func() { err = errors.Join(err, release()) }()
-	home := cliHome(dir, p.ID)
+	key, order, err := cliRegistration(dir, p)
+	if err != nil {
+		return err
+	}
+	home := cliHome(dir, p.ID, key)
 	_, statErr := os.Lstat(home)
 	for _, path := range []string{filepath.Dir(filepath.Dir(home)), filepath.Dir(home), home} {
 		if err = fileio.EnsurePrivateDirectory(path); err != nil {
@@ -93,16 +137,19 @@ func loginCLI(ctx context.Context, dir string, p codex.Provider, out io.Writer) 
 		// Only publish a completed login. Its generation also scopes session/load.
 		err = fileio.WriteFile(home+".used", []byte(rand.Text()), 0600)
 	}
+	if err == nil && p.MultiAccount() {
+		err = writeOrder(dir, order)
+	}
 	if err != nil && errors.Is(statErr, os.ErrNotExist) {
 		err = errors.Join(err, fileio.RemoveAll(home))
 	}
 	return err
 }
 func removeCLI(ctx context.Context, dir string, p codex.Provider, key string) error {
-	if p.ID != key || strings.HasPrefix(p.ID, "acp:") {
+	if !p.MultiAccount() && p.ID != key || strings.HasPrefix(p.ID, "acp:") {
 		return ErrNoAccount
 	}
-	home := cliHome(dir, key)
+	home := cliHome(dir, p.ID, key)
 	if _, err := os.Stat(home); errors.Is(err, os.ErrNotExist) {
 		if _, err = os.Stat(home + ".used"); err != nil {
 			return ErrNoAccount
@@ -110,6 +157,20 @@ func removeCLI(ctx context.Context, dir string, p codex.Provider, key string) er
 		return nil
 	} else if err != nil {
 		return err
+	}
+	if p.MultiAccount() {
+		order, err := readOrderForUpdate(dir)
+		if err != nil {
+			return err
+		}
+		unlock, ok, err := fileio.TryLockFile(home + ".used")
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return fmt.Errorf("계정을 사용 중입니다. 실행이 끝나면 다시 제거하세요: %s", home)
+		}
+		return errors.Join(forgetAccount(dir, order, p.ID, key, func() error { return fileio.RemoveAll(home) }), unlock())
 	}
 	cmd := agentcli.Command{Provider: p, Home: home}
 	if err := cmd.Logout(ctx); err != nil {
@@ -119,6 +180,22 @@ func removeCLI(ctx context.Context, dir string, p codex.Provider, key string) er
 		return err
 	}
 	return fileio.RemoveAll(home)
+}
+
+// A shared lease prevents a concurrent logout from deleting a running CLI's
+// working data. Claude account numbers are never reassigned.
+func withCLIAccount(ctx context.Context, cmd agentcli.Command, fn func() error) error {
+	if !cmd.Provider.MultiAccount() {
+		return fn()
+	}
+	unlock, err := fileio.LockFile(ctx, cmd.Home+".used", false)
+	if err != nil {
+		return err
+	}
+	if info, e := os.Lstat(cmd.Home); e != nil || !info.IsDir() {
+		return errors.Join(codex.ErrProviderUnavailable, e, unlock())
+	}
+	return errors.Join(fn(), unlock())
 }
 
 func (a *account) cliReady(ctx context.Context, p codex.Provider, t config.Target, f accountFile, role string) error {
@@ -156,17 +233,34 @@ type RunCLI func(context.Context, agentcli.Command, *codex.Request) (codex.Respo
 func (r *Role) attemptCLI(ctx context.Context, req *codex.Request, p codex.Provider, t config.Target, f accountFile, run RunCLI, restart bool) (codex.Response, error, bool) {
 	a := r.accounts.get(t.Provider, f.key)
 	if err := a.cliReady(ctx, p, t, f, r.name); err != nil {
-		return codex.Response{Provider: t.Provider, Model: t.Model}, err, a.pool.skipTarget(err)
+		res := codex.Response{Provider: t.Provider, Model: t.Model}
+		if accountBlocked(err) {
+			res.Account = f.key
+		}
+		return res, err, a.pool.skipTarget(err)
 	}
 	req.Destination = codex.Destination{Provider: t.Provider, Model: t.Model, Account: f.key}
 	if restart && req.Stream != nil {
 		req.Stream(codex.StreamEvent{Restart: true})
 	}
+	cmd := f.command(p)
+	var res codex.Response
+	var advance bool
+	// Keep the lease through quota publication: otherwise the last response
+	// could recreate a state row just deleted by a concurrent logout.
+	err := withCLIAccount(ctx, cmd, func() (e error) {
+		res, e, advance = a.exchangeCLI(ctx, cmd, req, t, f, run)
+		return e
+	})
+	return res, err, advance || errors.Is(err, codex.ErrProviderUnavailable)
+}
+
+func (a *account) exchangeCLI(ctx context.Context, cmd agentcli.Command, req *codex.Request, t config.Target, f accountFile, run RunCLI) (codex.Response, error, bool) {
 	finish, err := codex.BeginAttempt(ctx, req.Destination)
 	if err != nil {
 		return codex.Response{}, err, false
 	}
-	res, err := run(ctx, f.command(p), req)
+	res, err := run(ctx, cmd, req)
 	res.Provider, res.Model, res.Account, res.Effort = t.Provider, t.Model, f.key, t.Effort
 	res.AuthRevision = f.revision
 	if res.ExternalSession != "" {
@@ -184,9 +278,9 @@ func (r *Role) attemptCLI(ctx context.Context, req *codex.Request, p codex.Provi
 	}
 	advance, query := a.outcome(t.Model, res, err)
 	if query {
-		if e := refreshQuota(ctx, p, f, nil, a.pool.states); e != nil {
-			fmt.Fprintln(a.pool.progress, p.ID, e)
+		if e := refreshQuota(ctx, cmd.Provider, f, nil, a.pool.states); e != nil {
+			fmt.Fprintln(a.pool.progress, cmd.Provider.ID, e)
 		}
 	}
-	return res, err, advance || errors.Is(err, codex.ErrProviderUnavailable)
+	return res, err, advance
 }

@@ -18,7 +18,7 @@ type Turn struct {
 	Request             codex.Request
 	Tools               []codex.ToolSpec
 	Stall               time.Duration
-	Invoke              func(name, args string) (string, error)
+	Invoke              func(name, args string) (ToolResult, error)
 	Permit              func(ToolCall) (bool, error)
 	Observe             func(ToolCall, string) error
 }
@@ -119,6 +119,9 @@ func (c *client) openSession(params object, resume string) (sessionInfo, bool, e
 }
 
 func (cmd Command) Run(ctx context.Context, t Turn) (resp codex.Response, err error) {
+	if cmd.Provider.ID == "claude-cli" {
+		return cmd.runClaude(ctx, t)
+	}
 	err = cmd.connect(ctx, t.Dir, t.Stall, func(c *client) (err error) {
 		c.turn = &t
 		init, err := c.initialize(cmd.Provider.ID == "grok-cli")
@@ -135,16 +138,7 @@ func (cmd Command) Run(ctx context.Context, t Turn) (resp codex.Response, err er
 		}
 		servers := []object{}
 		if len(t.Tools) > 0 {
-			h, err := listen(t.Tools, func(name, args string) (string, error) {
-				c.callbacks.Lock()
-				defer c.callbacks.Unlock()
-				if !c.active || ctx.Err() != nil {
-					return "error: 실행 중인 턴 없음", nil
-				}
-				c.busy.Store(true)
-				defer c.busy.Store(false)
-				return t.Invoke(name, args)
-			})
+			h, err := c.host(t.Invoke)
 			if err != nil {
 				return err
 			}
@@ -179,6 +173,14 @@ func (cmd Command) Run(ctx context.Context, t Turn) (resp codex.Response, err er
 	return resp, err
 }
 
+func (t Turn) input(resumed bool) []codex.Item {
+	items := t.Request.Items
+	if resumed && t.NewItems > 0 && t.NewItems <= len(items) {
+		return items[len(items)-t.NewItems:]
+	}
+	return items
+}
+
 func (t Turn) prompt(init initialization, resumed bool) ([]object, error) {
 	var blocks []object
 	text := func(v string) {
@@ -186,10 +188,7 @@ func (t Turn) prompt(init initialization, resumed bool) ([]object, error) {
 			blocks = append(blocks, object{"type": "text", "text": v})
 		}
 	}
-	items := t.Request.Items
-	if resumed && t.NewItems > 0 && t.NewItems <= len(items) {
-		items = items[len(items)-t.NewItems:]
-	}
+	items := t.input(resumed)
 	if t.Request.Destination.Provider != "agy" {
 		text(t.Request.Instructions)
 	}

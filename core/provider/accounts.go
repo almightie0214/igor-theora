@@ -174,11 +174,15 @@ func removeAccount(dir, base, provider, key string) error {
 	if err := marker.Close(); err != nil {
 		return err
 	}
+	return forgetAccount(dir, order, provider, key, func() error { return os.Remove(base + ".json") })
+}
+
+func forgetAccount(dir string, order orderDoc, provider, key string, remove func() error) error {
 	prior := order.keys[provider]
 	idx := slices.Index(prior, key)
 	name, named := order.names[key]
 	if idx < 0 && !named {
-		return os.Remove(base + ".json")
+		return remove()
 	}
 	if idx >= 0 {
 		order.keys[provider] = slices.Delete(slices.Clone(prior), idx, idx+1)
@@ -187,7 +191,7 @@ func removeAccount(dir, base, provider, key string) error {
 	if err := writeOrder(dir, order); err != nil {
 		return err
 	}
-	if err := os.Remove(base + ".json"); err != nil {
+	if err := remove(); err != nil {
 		if idx >= 0 {
 			order.keys[provider] = prior
 		}

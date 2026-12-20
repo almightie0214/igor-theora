@@ -22,7 +22,7 @@ func (cmd Command) run(ctx context.Context, out io.Writer, args ...string) error
 	p := cmd.command("", args...)
 	p.Stdout = out
 	limit := 30 * time.Second
-	if len(args) == 1 && args[0] == "login" {
+	if args[len(args)-1] == "login" {
 		limit = sandbox.DefaultStall
 		p.Stderr = out
 		if out == os.Stderr {
@@ -41,12 +41,27 @@ func (cmd Command) Login(ctx context.Context, out io.Writer) error {
 	if cmd.Provider.ID == "agy" && cmd.Status(ctx) == nil {
 		return nil
 	}
-	if err := cmd.run(ctx, out, "login"); err != nil {
+	args := []string{"login"}
+	if cmd.Provider.ID == "claude-cli" {
+		args = []string{"auth", "login"}
+	}
+	if err := cmd.run(ctx, out, args...); err != nil {
 		return fmt.Errorf("%s 로그인 실패: %w", cmd.Provider.ID, err)
 	}
 	return cmd.Status(ctx)
 }
 func (cmd Command) Status(ctx context.Context) error {
+	if cmd.Provider.ID == "claude-cli" {
+		var out bytes.Buffer
+		if err := cmd.run(ctx, &out, "auth", "status"); err != nil {
+			return err
+		}
+		var status struct{ LoggedIn *bool }
+		if json.Unmarshal(out.Bytes(), &status) == nil && status.LoggedIn != nil && !*status.LoggedIn {
+			return errors.New("Claude Code 로그인이 필요합니다")
+		}
+		return nil
+	}
 	if cmd.Provider.ID == "agy" {
 		return cmd.run(ctx, nil, "login", "--status")
 	}
@@ -104,6 +119,12 @@ var geminiID = regexp.MustCompile(`\bgemini-[a-z0-9][a-z0-9.-]*`)
 
 func (cmd Command) Models(ctx context.Context) (map[string]codex.Model, error) {
 	list := map[string]codex.Model{}
+	if cmd.Provider.ID == "claude-cli" {
+		for _, alias := range cmd.Provider.Models {
+			list[alias] = codex.Model{}
+		}
+		return list, nil
+	}
 	if cmd.Provider.ID == "agy" {
 		var b bytes.Buffer
 		if err := cmd.run(ctx, &b, "models"); err != nil {

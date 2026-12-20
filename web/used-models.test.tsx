@@ -47,13 +47,24 @@ it('대화에서는 컨텍스트를 아는 사용 모델과 현재 모델의 모
   expect([Array.from(unknown.options,o => o.value),unknown.value]).toEqual([candidates,'high'])
 })
 
-it('크기를 보고하지 않은 CLI도 고르고 에이전트 자체 격리 표시를 확인한다', async () => {
+it('크기를 보고하지 않은 CLI도 고르고 에이전트 자체 격리와 Claude Code의 theora-srt를 구분한다', async () => {
   const target = {provider:'agy',model:'gemini-4-hydrogen',effort:''}
   reply('/api/models/used',list([{...target,transport:'cli',used:true,efforts:null}]))
   await open(conversation({model:target}))
   const picker = await element('select[aria-label="대화 모델"]','gemini 4 hydrogen') as HTMLSelectElement
   expect(picker.value).toBe('agy/gemini-4-hydrogen')
   await element('small[title*="에이전트 자체 격리"]','CLI')
+  const claude = {provider:'claude-cli',model:'sonnet',effort:''}
+  const saves: unknown[] = []
+  reply('/api/conversations/spring/model',(options:RequestInit) => { saves.push(JSON.parse(String(options.body))); return Response.json({}) })
+  reply('/api/models/used',list([{...target,transport:'cli',used:true,efforts:null},{...claude,transport:'cli',isolation:'theora-srt',used:true,efforts:null}]))
+  sendEvent('settings',{})
+  await element('select[aria-label="대화 모델"]','sonnet')
+  picker.value = 'claude-cli/sonnet'
+  picker.dispatchEvent(new Event('change',{bubbles:true}))
+  await vi.waitFor(() => expect(saves).toEqual([claude]))
+  await open(conversation({model:claude}))
+  await element('small[title*="theora-srt"]','CLI')
 })
 
 it('주소가 바뀐 대화는 같은 모델을 다시 골라야 하며 실측된 기본 수준을 유지한다', async () => {

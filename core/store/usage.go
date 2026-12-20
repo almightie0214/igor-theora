@@ -11,6 +11,7 @@ type UsageTotals struct {
 	Unknown           int64    `json:"unknown"`
 	Subscriptions     int64    `json:"subscriptions"`
 	CLI               int64    `json:"cli"`
+	HostCLI           int64    `json:"host_cli"`
 	Calls             int64    `json:"calls"`
 	Input             int64    `json:"input"`
 	NewInput          int64    `json:"new_input"`
@@ -34,8 +35,9 @@ func (u *UsageTotals) Scan(value any) error {
 const usageTotals = `json_object(
  'calls', count(*),
  'unknown', count(*) FILTER (WHERE input IS NULL OR output IS NULL),
- 'subscriptions',count(*) FILTER (WHERE provider IN ('agy','grok-cli')),
- 'cli',count(*) FILTER (WHERE provider IN ('agy','grok-cli') OR provider LIKE 'acp:%'),
+ 'subscriptions',count(*) FILTER (WHERE provider IN ('agy','grok-cli','claude-cli')),
+ 'host_cli',count(*) FILTER (WHERE provider='claude-cli'),
+ 'cli',count(*) FILTER (WHERE provider IN ('agy','grok-cli','claude-cli') OR provider LIKE 'acp:%'),
  'input', coalesce(sum(input),0),
  'new_input', coalesce(sum(input - coalesce(cached_input,0) - coalesce(cache_write,0)),0),
  'cached_input', coalesce(sum(cached_input),0),

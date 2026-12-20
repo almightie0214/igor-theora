@@ -32,6 +32,7 @@ func (l *live) record(ev session.Event) {
 			l.Delta(l.c.ID, *ev.Delta)
 		}
 	case ev.Response != nil:
+		l.leftover(ev.CLICleanupError())
 		if err := l.Store.ConversationUsage(l.c.ID, "assistant", *ev.Response); err != nil {
 			l.cancel(err)
 		}

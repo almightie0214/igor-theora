@@ -12,6 +12,7 @@ export interface UsageTotals {
   unknown?: number
   cli?: number
   subscriptions?: number
+  host_cli?: number
   calls: number
   input: number
   new_input: number
@@ -84,7 +85,7 @@ export interface Account {
 
 export const accountName = (a: Account) => a.name || a.account || a.provider
 
-export interface AccountProvider { transport?: 'cli'|'direct'; isolation?: 'agent'|'theora-srt'; id: string; name: string; optional_key?: boolean; key: boolean; service_account: boolean; judge_only: boolean }
+export interface AccountProvider { multi_account?: boolean; transport?: 'cli'|'direct'; isolation?: 'agent'|'theora-srt'; id: string; name: string; optional_key?: boolean; key: boolean; service_account: boolean; judge_only: boolean }
 export interface AccountList { accounts: Account[]; providers: AccountProvider[]; order_error?: string }
 
 let loginMessage = ''

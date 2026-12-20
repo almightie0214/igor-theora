@@ -481,10 +481,7 @@ func (s *conversation) applyResponse(ctx context.Context, resp codex.Response, i
 	if report, reason, err := s.runTools(ctx, resp, ids, lastCall); reason != "" || err != nil {
 		return report, reason, err
 	}
-	for _, item := range s.images {
-		s.appendItem("harness", item)
-	}
-	s.images = nil
+	s.appendImages()
 	if s.idle >= noProgressLimit {
 		return nil, NoProgress, nil
 	}
@@ -492,6 +489,13 @@ func (s *conversation) applyResponse(ctx context.Context, resp codex.Response, i
 		s.appendItem("harness", message(continuePrompt))
 	}
 	return nil, "", nil
+}
+
+func (s *conversation) appendImages() {
+	for _, item := range s.images {
+		s.appendItem("harness", item)
+	}
+	s.images = nil
 }
 
 func (s *conversation) instructions() string {
@@ -543,7 +547,7 @@ func (s *conversation) observe(resp codex.Response, err error, memo bool) {
 }
 
 func (s *conversation) finishCall(ctx context.Context, call codex.Item, completed *toolRun, last bool) (*Report, Reason, error) {
-	result, report, err := completed.result, completed.report, completed.err
+	result, report, err := &completed.result, completed.report, completed.err
 	s.work, s.toolImage = completed.work, completed.image
 	var line string
 	if last && !slices.ContainsFunc(s.Tools.Harness, func(h HarnessTool) bool { return h.Name == call.Name && h.Verbatim }) {

@@ -9,7 +9,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-type messageUsage struct {
+// MessageUsage is shared by Messages API responses and Claude Code receipts.
+type MessageUsage struct {
 	Input         *int `json:"input_tokens"`
 	Read          *int `json:"cache_read_input_tokens"`
 	Creation      *int `json:"cache_creation_input_tokens"`
@@ -20,7 +21,7 @@ type messageUsage struct {
 	} `json:"cache_creation"`
 }
 
-func (u *messageUsage) merge(next messageUsage) {
+func (u *MessageUsage) Merge(next MessageUsage) {
 	if next.Input != nil {
 		u.Input = next.Input
 	}
@@ -41,7 +42,7 @@ func (u *messageUsage) merge(next messageUsage) {
 	}
 }
 
-func (u messageUsage) normalized() codex.Usage {
+func (u MessageUsage) Normalized() codex.Usage {
 	total := u.Creation
 	if total == nil && u.CacheCreation.FiveMinutes != nil && u.CacheCreation.OneHour != nil {
 		value := *u.CacheCreation.FiveMinutes + *u.CacheCreation.OneHour
@@ -114,7 +115,7 @@ type messageEvent struct {
 	Index   int `json:"index"`
 	Message struct {
 		Model json.RawMessage `json:"model"`
-		Usage messageUsage    `json:"usage"`
+		Usage MessageUsage    `json:"usage"`
 	} `json:"message"`
 	Block contentBlock `json:"content_block"`
 	Delta struct {
@@ -125,7 +126,7 @@ type messageEvent struct {
 		Signature  string `json:"signature"`
 		StopReason string `json:"stop_reason"`
 	} `json:"delta"`
-	Usage messageUsage `json:"usage"`
+	Usage MessageUsage `json:"usage"`
 	Error struct {
 		Type    string `json:"type"`
 		Message string `json:"message"`
@@ -135,16 +136,16 @@ type messageEvent struct {
 // Attempt boundaries come from the shared client; blocks stay request-local.
 func decodeMessages(r io.Reader, stream codex.Stream) (codex.Response, error) {
 	var result codex.Response
-	var usage messageUsage
+	var usage MessageUsage
 	blocks := make(map[int]*contentBlock)
 	err := codex.Frames(r, func(name, data string) (bool, error) {
 		return applyMessageEvent(&result, &usage, blocks, name, data, stream)
 	})
-	result.Usage = usage.normalized()
+	result.Usage = usage.Normalized()
 	return result, err
 }
 
-func applyMessageEvent(result *codex.Response, usage *messageUsage, blocks map[int]*contentBlock, name, data string, stream codex.Stream) (bool, error) {
+func applyMessageEvent(result *codex.Response, usage *MessageUsage, blocks map[int]*contentBlock, name, data string, stream codex.Stream) (bool, error) {
 	switch name {
 	case "message_start", "content_block_start", "content_block_delta", "content_block_stop", "message_delta", "message_stop", "error":
 	default:
@@ -172,7 +173,7 @@ func applyMessageEvent(result *codex.Response, usage *messageUsage, blocks map[i
 			delete(blocks, event.Index)
 		}
 	case "message_delta":
-		usage.merge(event.Usage)
+		usage.Merge(event.Usage)
 		applyStopReason(result, event.Delta.StopReason)
 	case "message_stop":
 		return true, nil
@@ -187,12 +188,12 @@ func applyMessageEvent(result *codex.Response, usage *messageUsage, blocks map[i
 	return false, nil
 }
 
-func applyMessageStart(result *codex.Response, usage *messageUsage, event messageEvent) {
+func applyMessageStart(result *codex.Response, usage *MessageUsage, event messageEvent) {
 	var model string
 	if json.Unmarshal(event.Message.Model, &model) == nil && model != "" && !slices.Contains(result.Served, model) {
 		result.Served = append(result.Served, model)
 	}
-	usage.merge(event.Message.Usage)
+	usage.Merge(event.Message.Usage)
 }
 
 func applyBlockDelta(block *contentBlock, event messageEvent, stream codex.Stream) {

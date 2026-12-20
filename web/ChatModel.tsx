@@ -36,7 +36,7 @@ export function ChatModel({value:chosen, models, disabled, save}: {value?: Targe
   const known = current?.efforts ?? []
   const efforts = !value ? [] : known.includes(value.effort) ? known : [...known, value.effort]
   return <>
-    {current?.transport && <small title={current.transport === 'cli' ? '에이전트 자체 격리 · 제공자 보고가 없으면 사용량 확인 불가' : 'Theora 도구 · 격리 모드에서는 theora-srt'}>{current.transport === 'cli' ? 'CLI' : 'API'}</small>}
+    {current?.transport && <small title={current.transport === 'cli' && current.isolation !== 'theora-srt' ? '에이전트 자체 격리 · 제공자 보고가 없으면 사용량 확인 불가' : 'Theora 도구 · 격리 모드에서는 theora-srt'}>{current.transport === 'cli' ? 'CLI' : 'API'}</small>}
     <select className="model" aria-label="대화 모델" value={value ? key(value) : ''} disabled={disabled} title={value && key(value)} onFocus={checkUsedModels} onChange={e => {
       const m = visible.find(m => key(m) === e.target.value)!
       save({provider: m.provider, model: m.model, endpoint: m.endpoint, effort: effortFor(m.efforts ?? [], m.efforts?.includes('') ? '' : value?.effort ?? 'medium')})

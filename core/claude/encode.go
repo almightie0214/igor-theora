@@ -101,8 +101,8 @@ func toolResultsFirst(blocks []map[string]any) []map[string]any {
 	return ordered
 }
 
-// userBlocks are a person's words followed by what they attached.
-func userBlocks(item codex.Item) []map[string]any {
+// UserBlocks encodes words and attachments shared by Messages and Claude Code.
+func UserBlocks(item codex.Item) []map[string]any {
 	source := func(mime string, data []byte) map[string]string {
 		return map[string]string{"type": "base64", "media_type": mime, "data": base64.StdEncoding.EncodeToString(data)}
 	}
@@ -131,7 +131,7 @@ func itemBlock(item codex.Item) (string, []map[string]any, error) {
 			return "", nil, fmt.Errorf("unsupported message role %q", item.Role)
 		}
 		if item.Role == "user" {
-			return item.Role, userBlocks(item), nil
+			return item.Role, UserBlocks(item), nil
 		}
 		return item.Role, []map[string]any{{"type": "text", "text": item.Text}}, nil
 	case "function_call":

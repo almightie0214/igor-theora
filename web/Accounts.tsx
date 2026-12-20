@@ -29,14 +29,14 @@ function accountStep(p:AccountProvider):AddStep {
   return {provider:p.id,page:p.transport==='cli' ? 'cli' : p.service_account ? 'service' : 'key'}
 }
 
-function AccountIdentity({account:a, judgeOnly, refresh}: {account:Account; judgeOnly?:boolean; refresh:()=>void}) {
+function AccountIdentity({account:a, provider, refresh}: {account:Account; provider:AccountProvider; refresh:()=>void}) {
   const [editing,setEditing] = useState(false)
   const [saving,setSaving] = useState(false)
   const [error,setError] = useState('')
   const [visible,setVisible] = useState(false)
   const label = accountName(a)
   const kind = a.kind === 'cli' ? (a.provider.startsWith('acp:') ? '사용자 지정 ACP' : '구독 한도') : a.kind === 'no_key' ? '키 없음' : a.kind === 'service_account' ? '서비스 계정' : 'API 키'
-  const info = [kind,judgeOnly && '판정 전용'].filter(Boolean).join(' · ')
+  const info = [kind,provider.judge_only && '판정 전용'].filter(Boolean).join(' · ')
   async function save(value:string) {
     setEditing(false)
     const name = value.trim()
@@ -60,7 +60,7 @@ function AccountIdentity({account:a, judgeOnly, refresh}: {account:Account; judg
           e.currentTarget.value = label
           e.currentTarget.blur()
         }
-      }}/> : a.account && a.kind !== 'cli' ? <button className="account-name" title={label+' 이름 바꾸기'} disabled={saving}
+      }}/> : a.account && (a.kind !== 'cli' || provider.multi_account) ? <button className="account-name" title={label+' 이름 바꾸기'} disabled={saving}
         onClick={() => {setError(''); setEditing(true)}}>{label}</button> : <b>{label}</b>}
     {a.logged_in && <small><span>{info}{a.email && ' · '}</span>
       {a.email && <><span className="account-email">{visible ? a.email : maskEmail(a.email)}</span>
@@ -135,10 +135,10 @@ export function Accounts({data,error,refresh,version}: {data?:AccountList; error
         const rank = new Map(orders[p.id].map((account,i) => [account,i]))
         rows.sort((a,b) => (rank.get(a.account) ?? rows.length) - (rank.get(b.account) ?? rows.length))
       }
-      return <section className="s-group" key={p.id}><div className="s-head"><h2>{p.name}</h2><small>{p.transport==='cli' ? 'CLI · 에이전트 자체 격리' : 'API · 격리 모드에서 theora-srt'}</small></div>{rows.map((a,i) =>
+      return <section className="s-group" key={p.id}><div className="s-head"><h2>{p.name}</h2><small>{p.transport==='cli' ? (p.isolation === 'theora-srt' ? 'CLI · 격리 모드에서 theora-srt · 한도는 응답 시 갱신' : 'CLI · 에이전트 자체 격리') : 'API · 격리 모드에서 theora-srt'}</small></div>{rows.map((a,i) =>
         <div className="s-row s-account" data-order-row key={a.account || p.id}>
-          {a.account && a.kind !== 'cli' ? <OrderHandle label={accountName(a)+' 순서 변경'} index={i} count={rows.length} move={(from,to) => order(p.id,rows,from,to)}/> : <span className="s-grip-space"/>}
-          <AccountIdentity account={a} judgeOnly={p.judge_only} refresh={refresh}/>
+          {a.account && (a.kind !== 'cli' || p.multi_account) ? <OrderHandle label={accountName(a)+' 순서 변경'} index={i} count={rows.length} move={(from,to) => order(p.id,rows,from,to)}/> : <span className="s-grip-space"/>}
+          <AccountIdentity account={a} provider={p} refresh={refresh}/>
           <div className="account-use"><AccountUsage a={a} now={now} add={() => setStep(accountStep(p))}/>
             {!a.auth_error && failures[a.account] && <p className="banner err" role="alert">{failures[a.account]}</p>}</div>
           {a.account && !p.id.startsWith('acp:') && <IconButton name="trash" className="s-hide" label={accountName(a)+' 제거'} onClick={() => setRemove(a)}/>}
