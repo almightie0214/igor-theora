@@ -418,7 +418,7 @@ func checkGrantReplacement(t *testing.T, c *sandboxChat, id, sid string) {
 func checkVolumeRoot(t *testing.T, c *sandboxChat, root, dir string) {
 	t.Helper()
 	before := grantSecurity(t, dir)
-	c.sandboxSend("Root", testdir.CallReply("shell", "dir", root, "command", `mkdir new-work && echo hello > new-work\hello.txt`))
+	c.sandboxSend("Root", testdir.CallReply("shell", "dir", root, "command", `mkdir new-work && echo hello > new-work/hello.txt`))
 	const hint = "만들 새 폴더 자체를 작업 폴더(dir)로 지정"
 	if got := c.sandboxResult("Root"); !strings.Contains(got, hint) {
 		t.Fatal(got)
@@ -493,12 +493,12 @@ func checkBlockedChildren(t *testing.T) {
 		t.Fatal("write grant reached hard link")
 	}
 	ticket := checkLimitNotice(t, c, result, locked)
-	c.sandboxSend("Blocked", testdir.CallReply("shell", "command", `echo blocked > protected\blocked.txt`))
+	c.sandboxSend("Blocked", testdir.CallReply("shell", "command", `echo blocked > protected/blocked.txt`))
 	if got := c.sandboxResult("Blocked"); strings.Contains(got, "샌드박스 쓰기 제한") || strings.Contains(got, "exit_code=0") {
 		t.Fatal(got)
 	}
 	approveRestored(t, c, ticket, locked, restore)
-	c.sandboxSend("Retry immediately", testdir.CallReply("shell", "command", `echo scope > locked\old`))
+	c.sandboxSend("Retry immediately", testdir.CallReply("shell", "command", `echo scope > locked/old`))
 	if got := c.sandboxResult("Retry immediately"); !strings.Contains(got, "exit_code=0") {
 		t.Fatal(got)
 	}

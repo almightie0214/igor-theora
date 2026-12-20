@@ -39,8 +39,8 @@ type tool struct {
 }
 
 var (
-	shell       = tool{"shell", "Run a " + sandbox.ShellName + " command. Pass multi-line scripts or input via stdin (e.g. command \"python -\" with stdin). Set timeout_seconds for short diagnostic commands. Run long independent commands with background=true only when you have parallel work; completed jobs arrive on the next request.", []string{"command"}, []string{"dir", "env", "timeout_seconds", "background", "stdin"}}
-	shellOutput = tool{"shell_output", "Wait for new background output or exit for up to 30 seconds.", []string{"id"}, nil}
+	shell       = tool{"shell", "Run a " + sandbox.ShellName + " command. Pass multi-line scripts or input via stdin (e.g. command \"python -\" with stdin). Use read, search, and edit for files, not shell cat/sed/grep or Python rewrites. Prefer foreground execution for tests and commands. Set timeout_seconds for short diagnostic commands. Run long independent commands with background=true only when you have parallel work; completed jobs arrive on the next request.", []string{"command"}, []string{"dir", "env", "timeout_seconds", "background", "stdin"}}
+	shellOutput = tool{"shell_output", "Wait up to 30 seconds for a complete output line or exit, accumulating partial progress output within a bounded byte budget. Server readiness lines return promptly. Do not poll repeatedly in a tight loop; prefer foreground shell unless doing independent parallel work.", []string{"id"}, nil}
 	shellStop   = tool{"shell_stop", "Stop a background command.", []string{"id"}, nil}
 	writeFile   = tool{"write", "Write text to a file, creating missing parent directories.", []string{"path", "content"}, nil}
 	recall      = tool{"recall", "Retrieve a transcript item by id, search excerpts by word, or read a history section by its index entry number.", nil, []string{"id", "word", "section"}}
@@ -98,6 +98,7 @@ type arguments struct {
 	text        map[string]string
 	env         map[string]string
 	timeout     time.Duration
+	timeoutSet  bool
 }
 
 func (t tool) parse(input string) (arguments, error) {
@@ -168,6 +169,7 @@ func (a *arguments) setTimeout(value json.RawMessage) error {
 		return fmt.Errorf("timeout_seconds must be an integer from 0 to %d", maxTimeoutSeconds)
 	}
 	a.timeout = time.Duration(*seconds) * time.Second
+	a.timeoutSet = true
 	return nil
 }
 

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -24,10 +23,6 @@ func TestSRTSandboxConversationShell(t *testing.T) {
 	testdir.SRT(t)
 	command := "printf '(%s)' \"$EXAMPLE\""
 	read := "cat "
-	if runtime.GOOS == "windows" {
-		command = "echo (%EXAMPLE%)"
-		read = "type "
-	}
 	readFiles := `cd "notes dir" && ` + read + "first.txt second.txt"
 	risk := testdir.Check(riskScores(0.1, 0.1, 0.1), func(q codex.Request) {
 		state := actionState(t, q)

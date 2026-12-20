@@ -90,5 +90,5 @@ func PrivateTempCommand(t *testing.T, profile, repo string) string {
 		}
 	}
 	Write(t, filepath.Join(repo, "private_temp.py"), privateTempScript)
-	return `"` + filepath.Join(dst, "python.exe") + `" -I -B -S private_temp.py`
+	return `"` + filepath.ToSlash(filepath.Join(dst, "python.exe")) + `" -I -B -S private_temp.py`
 }

@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -23,9 +22,6 @@ func TestLocalSettingsStayLocal(t *testing.T) {
 	f.git("config", "user.email", "author@project.test")
 	testdir.Write(t, filepath.Join(f.task.Repo, "language.local"), "welsh\n")
 	copySetting := "cat language.local > language.txt"
-	if runtime.GOOS == "windows" {
-		copySetting = "type language.local > language.txt"
-	}
 	f.impl = turns(respond(call("shell", "command", copySetting), done()))
 	f.finish()
 	if got := f.git("show", "main:language.txt"); got != "welsh" {
@@ -79,11 +75,8 @@ func checkAdvancedRemote(t *testing.T, removeDefinition bool) {
 	f.gitAt(f.root, "clone", "--local", origin, peer)
 	testdir.Write(t, filepath.Join(peer, "peer.txt"), "peer")
 	// The peer requires a fresh candidate check before accepting a second push.
-	verified := filepath.Join(f.root, "candidate-checked")
+	verified := filepath.ToSlash(filepath.Join(f.root, "candidate-checked"))
 	check := fmt.Sprintf("if test -f peer.txt && test -f document.txt; then echo checked > %q; fi", verified)
-	if runtime.GOOS == "windows" {
-		check = fmt.Sprintf("if exist peer.txt if exist document.txt echo checked > \"%s\"", verified)
-	}
 	if removeDefinition {
 		f.gitAt(peer, "rm", "theora.gate.json")
 	} else {

@@ -40,6 +40,7 @@ type HarnessTool struct {
 
 // Keep work planning consistent across direct chat and Task sessions.
 const queryGuidance = `## 파일 조사
+- 파일 읽기·검색·편집은 read·search·edit를 사용한다. shell의 cat·sed·grep이나 Python 파일 재작성으로 대신하지 않는다.
 - 확인할 동작과 가장 가까운 코드와 테스트부터 찾는다. 이미 얻은 근거를 재사용하고 변경됐거나 판단에 부족한 부분만 다시 확인한다.
 - 큰 파일은 search로 위치를 찾는다. 앞뒤 줄이 필요하면 context_lines를 지정한다. 결과로 충분하면 다시 읽지 않는다.
 - 필요한 연속 구간은 잘게 쪼개지 말고 한 번의 read(최대 600줄)로 읽는다. 서로 독립적인 read·search는 반드시 한 응답에 모두 묶어 호출한다.`
@@ -49,7 +50,7 @@ const workGuidance = queryGuidance + `
 - 앞선 결과가 없어도 결정할 수 있는 작업은 도구 종류나 파일이 달라도 한 응답에 모두 묶어 호출한다. 독립적인 파일 읽기·편집·검사를 한 응답당 하나씩 나눠 왕복하지 않는다. 결과에 따라 내용이나 실행 여부가 달라지는 작업만 기다린다.
 - 같은 파일의 짧고 고유한 교체는 edit의 edits로 묶는다. 긴 원문을 바꿀 때는 read나 search로 확인한 한 파일의 범위 안에서 read_id와 patch로 바뀔 줄만 보낸다. 짧은 교체를 위해 줄 번호만 다시 얻을 필요는 없다.
 - 여러 줄짜리 검사·조사 스크립트는 임시 파일을 썼다 지우지 말고 shell의 stdin으로 바로 실행한다(예: command "python -" + stdin).
-- 짧은 단위 테스트는 포그라운드로 실행한다. 대상 테스트와 필수 회귀 검사가 모두 통과해 충분한 근거를 얻었으면 중복 검사를 되풀이하지 않고 마무리한다. 오래 걸릴 검사와 독립적인 일이 함께 있을 때만 background로 시작하고, 완료 결과는 다음 요청에 자동 전달되므로 기다리기 위해 shell_output을 반복 호출하지 않는다. 검사 중인 파일을 바꾸기 전에는 종료를 확인한다.`
+- 테스트와 명령은 기본적으로 종료까지 기다리는 포그라운드 shell로 실행한다. 대상 테스트와 필수 회귀 검사가 모두 통과해 충분한 근거를 얻었으면 중복 검사를 되풀이하지 않고 마무리한다. 오래 걸릴 검사와 독립적인 일이 함께 있을 때만 background로 시작하고, 완료 결과는 다음 요청에 자동 전달되므로 기다리기 위해 shell_output을 반복 호출하지 않는다. 검사 중인 파일을 바꾸기 전에는 종료를 확인한다.`
 
 var workspaceTools = []tool{shell, shellOutput, shellStop, sourceRead, searchSource, writeFile, sourceEdit, recall}
 
@@ -67,7 +68,7 @@ func (tools Tools) forRole(role string) ([]tool, error) {
 		builtins[0].description += " Set verify=true for reproducible checks to share command, directory and exit with later pieces and the reviewer. Omit for secrets."
 	case "reviewer":
 		foreground := shell
-		foreground.description = "Run a foreground " + sandbox.ShellName + " command in the read-only review workspace. Pass multi-line probe scripts via stdin (e.g. command \"python -\" with stdin). Set timeout_seconds for short diagnostic commands."
+		foreground.description = "Run a foreground " + sandbox.ShellName + " command in the read-only review workspace. Pass multi-line probe scripts via stdin (e.g. command \"python -\" with stdin). Use read and search for file inspection. Run only newly added or updated targeted tests not covered by checks and short focused counterexample probes. Do not run unrelated test directories, full repository suites, or slow --doctest-modules sweeps outside checks. Commands default to a 180-second timeout; an explicit timeout_seconds overrides it (0 disables the timeout)."
 		foreground.optional = []string{"dir", "env", "timeout_seconds", "stdin"}
 		reporting := tool{"report", "Report findings or cause checks as requested in the current review turn.", nil, []string{"findings", "checks"}}
 		builtins = []tool{foreground, sourceRead, searchSource, recall, reporting}
