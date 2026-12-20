@@ -33,6 +33,7 @@ export function ChatModel({value:chosen, models, disabled, save}: {value?: Targe
   const visible = models.filter(m => offered(m) || m === current)
   if (value && !current) visible.push({...value, efforts:[value.effort], used:false})
   const providers = [...new Set(visible.map(m => m.provider))]
+  const tiers = current?.service_tiers?.filter(v => v && v !== 'default') ?? []
   const known = current?.efforts ?? []
   const efforts = !value ? [] : known.includes(value.effort) ? known : [...known, value.effort]
   return <>
@@ -44,5 +45,8 @@ export function ChatModel({value:chosen, models, disabled, save}: {value?: Targe
       <option key={key(m)} value={key(m)}>{modelLabel(m.model, m.provider)}</option>)}</optgroup>)}</select>
     {value && efforts.length > 1 && <select aria-label="effort" value={value.effort} disabled={disabled}
       onChange={e => save({...value, effort: e.target.value})}>{efforts.map(v => <option key={v} value={v}>{v || '기본'}</option>)}</select>}
+    {value && !!tiers.length && <select aria-label="서비스 등급" value={value.service_tier || ''} disabled={disabled}
+      onChange={e => save({...value, service_tier:e.target.value || undefined})}>
+      <option value="">기본</option>{tiers.map(v => <option key={v} value={v}>{v === 'priority' ? '우선 처리' : v}</option>)}</select>}
   </>
 }

@@ -21,8 +21,8 @@ function AccountUsage({a,now,add}: {a:Account; now:number; add:()=>void}) {
   if (a.rejection) return <div className="account-state"><i className="dot err"/>
     {['거부됨',a.rejection.status,rejectionReason(a.rejection.reason)].filter(Boolean).join(' ')}<button className="s-text" onClick={add}>다시 로그인</button></div>
   if (!a.logged_in) return <div className="account-state">계정 없음<button className="s-text" onClick={add}>추가</button></div>
-  if (a.credits) return <div className="account-state">잔액 <b>{a.credits}</b></div>
-  return a.windows?.length ? <QuotaBars windows={a.windows} now={now}/> : null
+  return <>{!!a.windows?.length && <QuotaBars windows={a.windows} now={now}/>}
+    {a.credits && <div className="account-state">잔액 <b>{a.credits}</b></div>}</>
 }
 
 function accountStep(p:AccountProvider):AddStep {
@@ -149,6 +149,6 @@ export function Accounts({data,error,refresh,version}: {data?:AccountList; error
     {remove && <SettingsDialog title={accountName(remove)+' 계정을 제거할까요?'} close={() => {if (!busy) setRemove(undefined)}} footer={<>
       <button className="s-text" onClick={() => setRemove(undefined)} disabled={busy}>취소</button>
       <button className="s-text danger" onClick={logout} disabled={busy}>제거</button></>}>
-      <p className="s-note">이 계정의 인증 파일과 저장된 한도·잔액을 지웁니다.</p>{failure && <p role="alert">{failure}</p>}</SettingsDialog>}
+      <p className="s-note">{remove.kind === 'cli' && providers.find(p=>p.id === remove.provider)?.multi_account ? '이 계정의 CLI 폴더 전체(로그인·설정·외부 세션 포함)와 저장된 한도·잔액을 지웁니다.' : '이 계정의 인증 파일과 저장된 한도·잔액을 지웁니다.'}</p>{failure && <p role="alert">{failure}</p>}</SettingsDialog>}
   </section>
 }

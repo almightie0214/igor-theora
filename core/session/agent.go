@@ -176,19 +176,20 @@ func toolPath(t agentcli.ToolCall) string {
 }
 
 func (a *agentTurn) permission(t agentcli.ToolCall) (bool, error) {
-	if a.cliEnd.Reason != "" || a.err != nil || a.verdict != nil || a.Role == "reader" && !a.hostOnly {
+	if a.cliEnd.Reason != "" || a.err != nil || a.verdict != nil {
 		return false, nil
 	}
 	// Permit dispatch to the authenticated MCP. nextBatch applies the role's
 	// file and shell rules to the actual input exactly once before execution.
 	if t.Kind == "other" || t.Kind == "mcp" {
 		for _, tool := range a.tools {
-			if t.Title == "mcp__theora__"+tool.Name || t.Title == "theora/"+tool.Name {
+			// The reader must never approve an ACP permission based on a display title.
+			if t.HostTool == tool.Name || a.Role != "reader" && (t.Title == "mcp__theora__"+tool.Name || t.Title == "theora/"+tool.Name) {
 				return true, nil
 			}
 		}
 	}
-	if a.hostOnly || a.Role == "orchestrator" {
+	if a.hostOnly || a.Role == "orchestrator" || a.Role == "reader" {
 		return false, nil
 	}
 	return a.nativePermission(t)

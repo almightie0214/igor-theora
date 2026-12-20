@@ -119,8 +119,11 @@ func (c *client) openSession(params object, resume string) (sessionInfo, bool, e
 }
 
 func (cmd Command) Run(ctx context.Context, t Turn) (resp codex.Response, err error) {
-	if cmd.Provider.ID == "claude-cli" {
+	switch cmd.Provider.ID {
+	case "claude-cli":
 		return cmd.runClaude(ctx, t)
+	case "codex-cli":
+		return cmd.runCodex(ctx, t)
 	}
 	err = cmd.connect(ctx, t.Dir, t.Stall, func(c *client) (err error) {
 		c.turn = &t

@@ -20,6 +20,7 @@ type usedModel struct {
 	Endpoint      string `json:"endpoint,omitempty"`
 	// Efforts is null when neither the list nor a measurement says; [] when the model takes none.
 	Efforts []string `json:"efforts"`
+	Tiers   []string `json:"service_tiers,omitempty"`
 	Used    bool     `json:"used"`
 	Roles   []string `json:"roles,omitempty"`
 }
@@ -116,8 +117,8 @@ func (a *consoleAPI) checkChatModel(ctx context.Context, t *config.ChatTarget) e
 		if !m.Used {
 			return &apiError{400, "사용 모델에서 뺀 모델은 대화에 쓸 수 없습니다. 설정에서 다시 선택하세요"}
 		}
-		if m.Transport == "cli" {
-			return nil
+		if err := m.checkTier(t.ServiceTier); err != nil || m.Transport == "cli" {
+			return err
 		}
 		if m.ContextWindow <= 0 {
 			return &apiError{400, "컨텍스트 크기를 모르는 모델은 대화에 쓸 수 없습니다"}
@@ -125,6 +126,17 @@ func (a *consoleAPI) checkChatModel(ctx context.Context, t *config.ChatTarget) e
 		return m.checkEffort(t.Effort)
 	}
 	return &apiError{400, "사용 모델 목록에 없어 대화에 쓸 수 없습니다. 제공자 로그인과 모델 목록을 확인하세요"}
+}
+
+func (m usedModel) checkTier(tier string) error {
+	if tier == "" {
+		return nil
+	}
+	p, _ := codex.ProviderByID(m.Provider)
+	if !p.SupportsServiceTier() || tier != "default" && m.Tiers != nil && !slices.Contains(m.Tiers, tier) {
+		return &apiError{400, "선택한 모델이 지원하지 않는 서비스 등급입니다"}
+	}
+	return nil
 }
 
 func (m usedModel) checkEffort(effort string) error {
@@ -205,7 +217,10 @@ func (c *usedCatalog) note(p codex.Provider, snapshot provider.CatalogSnapshot) 
 		name := config.ModelName{Provider: id, Model: model}
 		roles := c.usedBy[name]
 		used := len(roles) > 0 || !slices.Contains(c.unused, name)
-		c.Models = append(c.Models, usedModel{name, p.Transport(), p.Isolation(), info.Window, endpoint, info.Efforts, used, roles})
+		if !p.SupportsServiceTier() {
+			info.ServiceTiers = nil
+		}
+		c.Models = append(c.Models, usedModel{name, p.Transport(), p.Isolation(), info.Window, endpoint, info.Efforts, info.ServiceTiers, used, roles})
 	}
 }
 

@@ -33,6 +33,9 @@ func (a *consoleAPI) listedModels(ctx context.Context, providers []codex.Provide
 		}
 		for _, name := range slices.Sorted(maps.Keys(catalog)) {
 			info := catalog[name]
+			if !p.SupportsServiceTier() {
+				info.ServiceTiers = nil
+			}
 			rows = append(rows, listedModel{p.Transport(), p.Isolation(), p.ID, name, info.Window, info.ProviderWindow, info.Configured, info.ManualOnly, info.Efforts, info.ServiceTiers})
 		}
 	}

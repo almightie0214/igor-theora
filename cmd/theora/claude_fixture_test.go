@@ -197,7 +197,8 @@ func (a *fixtureAgent) claudeAssistant(key, prompt string) string {
 		time.Sleep(time.Minute)
 	case strings.Contains(prompt, "srt-probe"):
 		file := filepath.ToSlash(filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "fixture-login"))
-		out := a.invoke("shell", wire{"command": `if cat "` + file + `" >/dev/null 2>&1; then echo exposed; else echo isolated; fi`})
+		codexFile := filepath.ToSlash(filepath.Join(codexHome(os.Getenv("HOME"), codexID), "fixture-login"))
+		out := a.invoke("shell", wire{"command": `if cat "` + file + `" >/dev/null 2>&1 || cat "` + codexFile + `" >/dev/null 2>&1; then echo exposed; else echo isolated; fi`})
 		insist(strings.Contains(out, "isolated") && !strings.Contains(out, "exposed"), out)
 		return "isolated"
 	case strings.Contains(prompt, "ask-card"):
@@ -244,14 +245,14 @@ func (a *fixtureAgent) claudeHistory(key, prompt string) string {
 		insist(key == claudeID && a.resumed, "wrong API handoff")
 		a.invoke("todo", wire{"items": []wire{{"body": "before API", "status": "todo"}}})
 		claudeEvent(wire{"type": "assistant", "error": "authentication_failed", "message": wire{"content": []wire{}}})
-		claudeEvent(wire{"type": "result", "is_error": true, "subtype": "error_during_execution"})
+		claudeEvent(wire{"type": "result", "is_error": true, "subtype": "error_during_execution", "result": "request id req_53748c429603"})
 		return ""
 	case strings.Contains(prompt, "switch-account"):
 		if key == claudeID+"-2" {
 			insist(a.resumed && !strings.Contains(prompt, "first-message"), "failed to resume second account")
 			a.invoke("todo", wire{"items": []wire{{"body": "before quota", "status": "todo"}}})
 			claudeRate("rejected")
-			claudeEvent(wire{"type": "result", "is_error": true, "subtype": "error_during_execution"})
+			claudeEvent(wire{"type": "result", "is_error": true, "subtype": "error_during_execution", "result": "request id req_53748c401603"})
 			return ""
 		}
 		insist(!a.resumed, "session reused across accounts")
@@ -274,8 +275,17 @@ func (a *fixtureAgent) claudeFirst(key, prompt string) string {
 	insist(strings.Contains(out, "Check the project files"), out)
 	replay := a.sendMCP("tools/call", wire{"name": "read", "arguments": args})
 	insist(replay["isError"] == true, replay)
-	denied := a.mcp("tools/call", wire{"name": "read", "arguments": wire{"path": filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "fixture-login")}})
-	insist(denied["isError"] == true, denied)
+	accounts := []string{os.Getenv("CLAUDE_CONFIG_DIR")}
+	if key == claudeID {
+		accounts = append(accounts, codexHome(os.Getenv("HOME"), codexID))
+	}
+	for _, account := range accounts {
+		path := filepath.Join(account, "fixture-login")
+		_, err := os.Stat(path)
+		mustFixture(err)
+		denied := a.mcp("tools/call", wire{"name": "read", "arguments": wire{"path": path}})
+		insist(denied["isError"] == true && strings.Contains(fixtureJSON(denied), "거부"), denied)
+	}
 	if key == claudeID {
 		insist(strings.Contains(prompt, "review @../private.txt") && !strings.Contains(prompt, "private marker"), prompt)
 		a.claudeReadAndEdit()

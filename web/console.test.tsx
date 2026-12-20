@@ -1393,6 +1393,7 @@ it('토큰 분석에서 기준마다 묶어 보고, 캐시 적중·쓰기를 보
     if (by === 'role') return Response.json({total:totals(3000,2100,100,120,1,2),rows:[
       {key:'assistant',usage:{...codex, cli:1, subscriptions:1, unknown:1}},
       {key:'implementer',usage:{...claude, cli:1, host_cli:1, subscriptions:1}},
+      {key:'reviewer',usage:{...codex, calls:2, cli:1, subscriptions:1}},
     ]})
     return Response.json({total: {...totals(3500, 2100, 100, 130, 2, 3, 1), cache_percent: 70}, rows: [
       {key: by === 'account' ? 'openai' : 'gpt', provider: 'openai', usage: codex},
@@ -1404,9 +1405,9 @@ it('토큰 분석에서 기준마다 묶어 보고, 캐시 적중·쓰기를 보
   expect(table.querySelector('th')?.textContent).toBe('모델')
   expect(Array.from(table.querySelectorAll('tr.total td'), td => td.textContent)).toEqual(['합계', '3.5k', '1.3k', '2.1k+', '100+', '130', '70%'])
   const rows = Array.from(table.querySelectorAll('tbody tr:not(.total)'), row => Array.from(row.querySelectorAll('td'), td => td.textContent))
-  expect(rows[0]).toEqual(['gptOpenAIAPI · 보고됨', '2k', '500', '1.5k', '—', '80', '75%'])
-  expect(rows[1]).toEqual(['opusAnthropicAPI · 보고됨', '1k', '300', '600', '100', '40', '60%'])
-  expect(rows[2]).toEqual(['jevtypesafeAPI · 보고됨', '500', '500', '—', '—', '10', '—'])
+  expect(rows[0]).toEqual(['gptOpenAIAPI · 격리 모드에서 theora-srt · 보고됨', '2k', '500', '1.5k', '—', '80', '75%'])
+  expect(rows[1]).toEqual(['opusAnthropicAPI · 격리 모드에서 theora-srt · 보고됨', '1k', '300', '600', '100', '40', '60%'])
+  expect(rows[2]).toEqual(['jevtypesafeAPI · 격리 모드에서 theora-srt · 보고됨', '500', '500', '—', '—', '10', '—'])
   expect(document.querySelector('.usage-tiles')?.textContent).toContain('70%2.1k+')
   ;(await element('[aria-label="묶는 기준"] button', '계정')).click()
   await element('.set-dlg table', '연구용')
@@ -1418,6 +1419,7 @@ it('토큰 분석에서 기준마다 묶어 보고, 캐시 적중·쓰기를 보
   await element('.usage-name b','대화')
   expect(document.querySelector('.usage-name')?.textContent).toContain('CLI · 에이전트 자체 격리 · 구독 한도 · 확인 불가 1건')
   await element('.usage-name','CLI · 격리 모드에서 theora-srt · 구독 한도 · 보고됨')
+  await element('.usage-name','API + CLI · 격리 모드에서 theora-srt + 에이전트 자체 격리 · 구독 한도 · 보고됨')
   expect([...new Set(asked.map(q => q.get('by')))]).toEqual(['model', 'account','role'])
   expect(asked.every(q => q.get('since'))).toBe(true)
 })

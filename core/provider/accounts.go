@@ -212,7 +212,14 @@ func (registry Registry) RefreshQuotas(ctx context.Context, dir string, client *
 	}
 	failures := map[string]string{}
 	_, err := registry.eachAccount(dir, func(provider codex.Provider, file accountFile) {
-		if err := refreshQuota(ctx, provider, file, client, states); err != nil {
+		refresh := func() error { return refreshQuota(ctx, provider, file, client, states) }
+		var err error
+		if provider.Transport() == "cli" {
+			err = withCLIAccount(ctx, file.command(provider), refresh)
+		} else {
+			err = refresh()
+		}
+		if err != nil {
 			failures[file.key] = err.Error()
 		}
 	})

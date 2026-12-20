@@ -17,7 +17,7 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-func claudePath(t *testing.T) string {
+func agentPath(t *testing.T) string {
 	t.Helper()
 	if err := installAgents(); err != nil {
 		t.Fatal(err)
@@ -26,7 +26,7 @@ func claudePath(t *testing.T) string {
 }
 func claudeConsole(t *testing.T, home, profile, server string) *testConsole {
 	t.Helper()
-	return startConsole(t, home, profile, server, "PATH="+claudePath(t), "ANTHROPIC_API_KEY=foreign", "CLAUDE_CODE_OAUTH_TOKEN=foreign", "CLAUDE_CONFIG_DIR=foreign")
+	return startConsole(t, home, profile, server, "PATH="+agentPath(t), "ANTHROPIC_API_KEY=foreign", "CLAUDE_CODE_OAUTH_TOKEN=foreign", "CLAUDE_CONFIG_DIR=foreign")
 }
 func checkClaudeClean(t *testing.T, dir string) {
 	t.Helper()
@@ -46,6 +46,7 @@ func TestClaudeCLIAssistant(t *testing.T) {
 	server := usageModelServer(t)
 	c := claudeConsole(t, home, profile, server)
 	c.call("POST", "/api/accounts", wire{"provider": claudeID}, 200)
+	c.call("POST", "/api/accounts", wire{"provider": codexID}, 200)
 	dir := claudeHome(profile, claudeID)
 	testdir.Write(t, filepath.Join(dir, ".theora-turn-orphan", "mcp-host.json"), "obsolete")
 	events := c.events(t.Context(), "")
@@ -55,6 +56,7 @@ func TestClaudeCLIAssistant(t *testing.T) {
 	testdir.Write(t, filepath.Join(filepath.Dir(repo), "private.txt"), "private marker")
 	path := c.createWithModel(repo, "first-message review @../private.txt", "full", modelTarget(claudeID, "sonnet"))
 	c.waitReply(events, path, "answer from claude-cli")
+	c.call("DELETE", "/api/accounts/"+codexID, nil, 200)
 	if data, err := os.ReadFile(filepath.Join(repo, "edition.txt")); err != nil || string(data) != "finished" {
 		t.Fatal(string(data), err)
 	}
@@ -181,10 +183,7 @@ func TestClaudeCLIAccountFallback(t *testing.T) {
 	c.waitReply(events, path, "recovered")
 	c.sendMessage(path, "switch-api")
 	c.waitReply(events, path, "direct reply")
-	rows := string(c.call("GET", "/api/accounts", nil, 200))
-	if !strings.Contains(rows, `"remaining_percent":0`) || !strings.Contains(rows, `"rejection"`) {
-		t.Fatal(rows)
-	}
+	checkClaudeFallback(t, c, keys)
 	for _, key := range keys {
 		dir := claudeHome(profile, key)
 		checkClaudeClean(t, dir)
@@ -201,6 +200,28 @@ func TestClaudeCLIAccountFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func checkClaudeFallback(t *testing.T, c *testConsole, keys []string) {
+	t.Helper()
+	var rows struct {
+		Accounts []struct {
+			Account   string
+			Rejection *struct{ Status int }
+			Windows   []store.AccountWindow
+		}
+	}
+	c.get("/api/accounts", &rows)
+	if len(rows.Accounts) < 2 {
+		t.Fatal(fixtureJSON(rows))
+	}
+	limited, rejected := rows.Accounts[0], rows.Accounts[1]
+	if limited.Account != keys[0] || limited.Rejection != nil || len(limited.Windows) == 0 ||
+		limited.Windows[0].RemainingPercent == nil || *limited.Windows[0].RemainingPercent != 0 ||
+		rejected.Account != keys[1] || rejected.Rejection == nil || rejected.Rejection.Status != 401 {
+		t.Fatal(fixtureJSON(rows))
+	}
+}
+
 func TestClaudeCLIReader(t *testing.T) {
 	t.Parallel()
 	home, profile := configuredHome(t)
@@ -214,7 +235,7 @@ func TestClaudeCLIReader(t *testing.T) {
 	c.waitReply(events, path, "lookup complete")
 }
 func TestClaudeCLITask(t *testing.T) {
-	t.Setenv("PATH", claudePath(t))
+	t.Setenv("PATH", agentPath(t))
 	home, profile := testdir.Home(t)
 	repo := projectRepo(t)
 	cmd := childCLI(t, home, profile, "", "login", claudeID)
@@ -239,6 +260,7 @@ func TestSRTClaudeCLIShell(t *testing.T) {
 	home, profile := testdir.Home(t)
 	c := claudeConsole(t, home, profile, "")
 	c.call("POST", "/api/accounts", wire{"provider": claudeID}, 200)
+	c.call("POST", "/api/accounts", wire{"provider": codexID}, 200)
 	events := c.events(t.Context(), "")
 	path := c.createWithModel(projectRepo(t), "srt-probe", "default", modelTarget(claudeID, "sonnet"))
 	chat := sandboxChat{testConsole: c, path: path, eventsCh: events}

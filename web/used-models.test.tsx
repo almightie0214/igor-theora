@@ -67,6 +67,34 @@ it('크기를 보고하지 않은 CLI도 고르고 에이전트 자체 격리와
   await element('small[title*="theora-srt"]','CLI')
 })
 
+it('Codex 대화와 역할에서 CLI 모델의 서비스 등급을 선택한다', async () => {
+  const target = {provider:'codex-cli',model:'astra',effort:'high'}
+  const model = {...target,transport:'cli',isolation:'agent',used:true,efforts:['low','high'],service_tiers:['priority']}
+  reply('/api/models/used',list([model]))
+  reply('/api/models',[model])
+  reply('/api/accounts',{providers:[{id:target.provider,name:'Codex',transport:'cli',isolation:'agent'}],accounts:[]})
+  const saves:unknown[] = []
+  reply('/api/conversations/spring/model',(options:RequestInit) => {saves.push(JSON.parse(String(options.body)));return Response.json({})})
+  await open(conversation({model:target}))
+  await element('small[title*="에이전트 자체 격리"]','CLI')
+  const tier = await element('select[aria-label="서비스 등급"]','우선 처리') as HTMLSelectElement
+  tier.value='priority'
+  tier.dispatchEvent(new Event('change',{bubbles:true}))
+  const fast = {...target,service_tier:'priority'}
+  await vi.waitFor(()=>expect(saves).toEqual([fast]))
+  let roles = {assistant:[],implementer:[],orchestrator:[],reviewer:[],reader:[],judge:[]}
+  reply('/api/settings/roles',(req:RequestInit)=>{
+    if (req.method==='PUT') roles=JSON.parse(String(req.body)).roles
+    return Response.json({roles})
+  })
+  await open('/settings/models')
+  ;(await button('구현자 모델 추가')).click()
+  ;(await element('[role="menuitem"]','astra')).click()
+  await element('.model-pick','Codex · CLI')
+  ;(await button('구현자 1번째 우선 처리')).click()
+  await vi.waitFor(()=>expect(roles.implementer).toEqual([fast]))
+})
+
 it('주소가 바뀐 대화는 같은 모델을 다시 골라야 하며 실측된 기본 수준을 유지한다', async () => {
   const current = {...choices[0], endpoint:'new', efforts:['low','medium','']}
   reply('/api/models/used',list([current]))
