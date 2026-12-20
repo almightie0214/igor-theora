@@ -154,38 +154,47 @@ func (l *live) firstInput(branch string) (brief, agents, claude string, err erro
 	}
 	for _, p := range []struct{ title, path string }{{"사용자 기억", filepath.Join(home, "memory", "user.md")}, {"프로젝트 기억", filepath.Join(parent, "memory.md")}} {
 		fmt.Fprintf(&b, "%s 경로 %s\n", p.title, p.path)
-		body, err := l.optionalText(p.path)
+		body, missing, err := l.optionalText(p.path)
 		if err != nil {
 			return "", "", "", err
 		}
 		if body != "" {
 			fmt.Fprintf(&b, "# %s\n%s\n", p.title, body)
-		} else {
+		} else if missing {
 			fmt.Fprintf(&b, "(%s 파일 없음; 읽을 필요 없음)\n", p.title)
 		}
 	}
 	b.WriteString(skillInput(home))
-	agents, err = l.optionalText(filepath.Join(c.Repo, "AGENTS.md"))
-	if err != nil {
-		return "", "", "", err
+	for i, name := range contractNames {
+		body, missing, err := l.optionalText(filepath.Join(c.Repo, name))
+		if err != nil {
+			return "", "", "", err
+		}
+		if missing {
+			fmt.Fprintf(&b, "(%s 파일 없음; 읽을 필요 없음)\n", name)
+		}
+		if i == 0 {
+			agents = body
+		} else {
+			claude = body
+		}
 	}
-	claude, err = l.optionalText(filepath.Join(c.Repo, "CLAUDE.md"))
-	return b.String(), agents, claude, err
+	return b.String(), agents, claude, nil
 }
 
-func (l *live) optionalText(path string) (string, error) {
+func (l *live) optionalText(path string) (text string, missing bool, err error) {
 	l.settings.Lock()
 	rules, err := l.loadRules()
 	l.settings.Unlock()
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	if rules.Decide(l.c.Repo, l.c.Mode, "read", path).Effect != "allow" {
-		return "", nil
+		return "", false, nil
 	}
 	b, err := fileio.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
+		return "", true, nil
 	}
-	return string(b), err
+	return string(b), false, err
 }

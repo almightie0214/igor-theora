@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -34,23 +33,24 @@ func TestTaskUpdatesOldExpectation(t *testing.T) {
 	})
 	again := call("propose_done", "reason", "same files")
 	const evidence = "confirmed the test service recovered"
-	decision := call("decide", "situation", "publish", "choice", "update document and regression test", "reason", restriction)
-	spawn := call("spawn", "description", "publish and test the document", "wait", true)
+	spawn := call("spawn", "description", "publish and test the document", "reason", restriction, "wait", true)
 	fix := call("fix", "piece", "p1", "findings", []int{1}, "wait", true)
-	f.coord = turns(respond(decision, spawn),
+	f.coord = turns(respond(spawn),
 		respond(call("propose_done", "reason", "published")),
 		respond(again),
 		respond(call("propose_done", "reason", "verify again", "retry_reason", evidence)),
 		respond(fix), respond(call("propose_done", "reason", "updated expectation")))
-	f.impl = turns(respond(write("document.txt", "ready"), write("regression.cjs", regression), call("shell", "command", targeted, "verify", true), done()),
+	f.impl = turns(respond(write("document.txt", "ready"), write("regression.cjs", regression),
+		call("shell", "command", "echo diagnostic"), call("shell", "command", "git show HEAD:missing.txt"),
+		call("shell", "command", targeted, "verify", true), call("shell", "command", targeted, "verify", true), done()),
 		respond(write("expected.txt", "ready"), gateFixed("updated only the old publication expectation", 1)))
-	f.review = turns(gateClosed(true, 1), testdir.NoFindings())
 	coord, author, review := gateRecord(&f.coord), gateRecord(&f.impl), gateRecord(&f.review)
 	f.finish()
 	if len(coord()) != 6 {
 		t.Fatalf("expected staged assignment and repair reports, got %d requests", len(coord()))
 	}
 	checkPieceCompletion(t, coord()[1], spawn, "p1", "document ready")
+	checkAssignment(t, coord()[1], spawn, f.log.String(), restriction)
 	checkPieceCompletion(t, coord()[5], fix, "p1", "updated only the old publication expectation")
 	if !gateMessageContains(author()[:1], check, "expected.txt") {
 		t.Fatal("implementer did not receive the project checks and paths")
@@ -109,7 +109,7 @@ func checkConflictLanding(t *testing.T, manual bool) {
 	coord, review := gateRecord(&f.coord), gateRecord(&f.review)
 	f.finish()
 	v := gateRejected(t, coord(), first.CallID)
-	if v.Review.Findings != nil || len(v.Failed) != 1 || v.Failed[0].Command != conflictCheck {
+	if v.Reviewed || len(v.Failed) != 1 || v.Failed[0].Command != conflictCheck {
 		t.Fatalf("first submission should stop before final review: %+v", v)
 	}
 	checkConflictEvidence(t, review(), read, run, f.task.Constraints[0])
@@ -156,11 +156,11 @@ func TestGateRejectsCheckConflict(t *testing.T) {
 	f.finish()
 	v := gateRejected(t, coord(), first.CallID)
 	replay := gateRejected(t, coord(), again.CallID)
-	if replay.PreviousCheckRound != 1 || !reflect.DeepEqual(replay.Review, v.Review) ||
+	if replay.PreviousCheckRound != 1 || !replay.Reviewed || !slices.Equal(replay.Findings, v.Findings) ||
 		!slices.Contains(v.FailureKeys, "cmd:"+conflictCheck) || f.git("show", "main:document.txt") != "draft" {
 		t.Fatalf("expected unchanged rejection without landing: %+v then %+v", v, replay)
 	}
-	if len(review()) != 1 || !strings.Contains(v.Reason, "최종 리뷰 지적") || !slices.Equal(v.Review.Findings, []session.Finding{finding}) ||
+	if len(review()) != 1 || !strings.Contains(v.Reason, "최종 리뷰 지적") || !v.Reviewed || !slices.Contains(v.Findings, finding) ||
 		len(v.Failed) != 2 || gateEvidenceFor(t, review()).CheckConflict != conflictClaim {
 		t.Fatalf("missing review rejection for mixed failures: %+v", v)
 	}
@@ -205,4 +205,12 @@ func gateMessageContains(requests []codex.Request, words ...string) bool {
 		}
 	}
 	return false
+}
+
+func checkAssignment(t *testing.T, q codex.Request, spawn codex.Item, log, restriction string) {
+	t.Helper()
+	out := testdir.ToolOutput(q, spawn.CallID)
+	if !strings.Contains(out, "missing.txt") || strings.Contains(out, "diagnostic") || strings.Contains(out, "description") || strings.Count(out, targeted) != 1 || !strings.Contains(log, restriction) {
+		t.Fatalf("assignment decision or compact command evidence missing: %s", out)
+	}
 }

@@ -117,12 +117,12 @@ func TestTaskTrackedExclusion(t *testing.T) {
 func TestTaskTokenLimit(t *testing.T) {
 	t.Parallel()
 	f := newTask(t)
-	f.task.Controls = json.RawMessage(`{"max_tokens":9}`)
+	f.task.Controls = json.RawMessage(`{"max_tokens":7}`)
 	reply := respond(call("propose_done", "reason", "done"))
 	reply.Usage = codex.Usage{Input: 7, CachedInput: 4, Output: 4}
 	f.coord = turns(reply)
 	f.finish()
-	if got := f.result(); got.Reason != "token_limit" || got.Meter.Tokens != 11 || got.Commit != "" {
+	if got := f.result(); got.Reason != "token_limit" || got.Meter.Tokens != 7 || got.Commit != "" {
 		t.Fatalf("%+v %s", got, f.log.String())
 	}
 	price := `{"date":"2026-12-20","input":"1","cached_input":"0.5","cache_write":"1","output":"3"}`
@@ -131,7 +131,7 @@ func TestTaskTokenLimit(t *testing.T) {
 	f.command(true, "task", "limits", f.task.ID, "--max-tokens", "100", "--max-cost-usd", "1")
 	f.coord = turns(respond(call("propose_done", "reason", "done")))
 	f.finish()
-	if got := f.result(); got.Reason != "passed" || got.Meter.Tokens != 11 || got.Meter.Cost != "0.000017000000" {
+	if got := f.result(); got.Reason != "passed" || got.Meter.Tokens != 7 || got.Meter.Cost != "0.000017000000" {
 		t.Fatal(got)
 	}
 }

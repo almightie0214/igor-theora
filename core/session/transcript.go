@@ -130,17 +130,32 @@ func (t *transcript) recall(a arguments) (string, error) {
 		}
 		return string(e.Item), err
 	}
+	return t.searchHistory(term)
+}
+
+func (t *transcript) searchHistory(term string) (string, error) {
+	// Output rows carry only the call ID, which can be reused on a later turn.
+	recalls := map[string]bool{}
 	var hits strings.Builder
 	for id := 1; id < len(t.ends); id++ {
 		e, err := t.get(id)
 		if err != nil {
 			return "", err
 		}
-		content := string(e.Item)
-		var item codex.Item
-		if json.Unmarshal(e.Item, &item) == nil {
-			content = strings.Join([]string{item.Text, item.Output, item.Name, item.Arguments, content}, "\n")
+		if e.Source == "model_response" {
+			clear(recalls)
 		}
+		var item codex.Item
+		if e.Item == nil || json.Unmarshal(e.Item, &item) != nil {
+			continue
+		}
+		if item.Kind == "function_call" {
+			recalls[item.CallID] = item.Name == "recall"
+		}
+		if item.Name == "recall" || item.Kind == "function_call_output" && recalls[item.CallID] {
+			continue
+		}
+		content := strings.Join([]string{item.Text, item.Output, item.Name, item.Arguments}, "\n")
 		pos := strings.Index(content, term)
 		if pos < 0 {
 			continue
@@ -152,6 +167,12 @@ func (t *transcript) recall(a arguments) (string, error) {
 			end += n
 		}
 		fmt.Fprintf(&hits, "#%d %s\n", id, snippet[:end])
+	}
+	if hits.Len() == 0 {
+		if t.historyEnd == 0 {
+			return "일치하는 기록이 없습니다. 아직 압축한 대화가 없습니다.", nil
+		}
+		return "일치하는 기록이 없습니다.", nil
 	}
 	return hits.String(), nil
 }

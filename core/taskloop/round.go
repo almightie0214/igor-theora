@@ -31,7 +31,8 @@ type roundVerdict struct {
 	Pass          bool               `json:"pass"`
 	Reason        string             `json:"reason"`
 	Failed        []gate.CheckResult `json:"failed_checks,omitempty"`
-	Review        gate.ReviewResult  `json:"review"`
+	Reviewed      bool               `json:"reviewed"`
+	ReviewReason  string             `json:"review_reason,omitempty"`
 	Flags         []gate.Flag        `json:"flags"`
 	Changes       changeSummary      `json:"changes"`
 }
@@ -229,16 +230,30 @@ func (r *run) evaluate(ctx context.Context, p proposal) toolResult {
 	}
 	h.ConflictAccepted = v.ConflictAccepted
 	h.Pass, h.Reason = v.Pass, v.Reason
-	h.Review, h.Flags = v.Review, v.Flags
+	h.Reviewed, h.ReviewReason, h.Flags = v.Review.Findings != nil, v.Review.Reason, v.Flags
 	h.Changes = summarize(diff.Changes)
 	h.addFindings(v)
 	return r.recordVerdict(h, v)
 }
 
+// The combined list stores review findings first, followed by check failures.
+func (h roundVerdict) reviewResult() gate.ReviewResult {
+	result := gate.ReviewResult{Reason: h.ReviewReason}
+	if h.Reviewed {
+		result.Findings = []session.Finding{}
+		for _, f := range h.Findings {
+			if f.FailureKey == "" {
+				result.Findings = append(result.Findings, f)
+			}
+		}
+	}
+	return result
+}
+
 // Only a completed final review defines a new namespace for finding numbers.
 func previousReview(history []roundVerdict) roundVerdict {
 	for _, w := range slices.Backward(history) {
-		if w.PreviousCheckRound == 0 && w.Review.Findings != nil {
+		if w.PreviousCheckRound == 0 && w.Reviewed {
 			return w
 		}
 	}
@@ -254,7 +269,7 @@ func (r *run) runGate(ctx context.Context, candidate, conflict string) (gate.Ver
 	in := gate.Input{
 		TaskBrief: r.task.brief(), CheckConflict: conflict,
 		Base: r.base, Candidate: candidate, Definition: r.definition,
-		Decisions: decisions, PreviousFindings: previous.Review.Findings, PieceReports: jsonText(evidence),
+		Decisions: decisions, PreviousFindings: previous.reviewResult().Findings, PieceReports: jsonText(evidence),
 	}
 	if conflict != "" {
 		origin, err := r.originBrief()
@@ -294,6 +309,13 @@ func (r *run) gateEvidenceLocked(reviewRound int) map[string][]pieceReview {
 				local = true
 			} else if rev.GateRound == 0 || (rev.GateRound != r.round-1 && rev.GateRound != reviewRound) {
 				continue
+			}
+			if rev.GateRound != 0 && rev.GateRound == reviewRound {
+				// Only review findings already appear in previous_findings.
+				rev.Findings = slices.DeleteFunc(slices.Clone(rev.Findings), func(f session.Finding) bool { return f.FailureKey == "" })
+				if len(rev.Findings) == 0 {
+					rev.Findings = nil
+				}
 			}
 			evidence[p.ID] = append(evidence[p.ID], rev)
 		}

@@ -27,7 +27,7 @@ type pieceReview struct {
 }
 
 type reviewEvidence struct {
-	Findings     []session.Finding     `json:"findings"`
+	Findings     []session.Finding     `json:"findings,omitzero"`
 	Dispositions []session.Disposition `json:"dispositions,omitempty"`
 	Checks       []session.CauseCheck  `json:"checks,omitempty"`
 }
@@ -102,10 +102,11 @@ func (r *run) inspectPiece(ctx context.Context, p *piece, report *pieceReport, t
 		turn += "/" + report.End
 	}
 	tools.OpenExecutor = r.reviewWorker
+	inline := session.InlineReviewPatch(diff.Patch)
 	s := session.Session{TaskBrief: r.task.brief(),
 		ReviewTurn:       turn,
-		ReviewPatchBytes: len(diff.Patch),
-		ReviewPrompt:     prompt + "\n\n# Diff\n" + string(diff.Patch), Tools: tools}
+		ReviewPatchBytes: len(inline),
+		ReviewPrompt:     prompt + "\n\n# Diff\n" + inline, Tools: tools}
 	return r.reviewSession(ctx, p.ID, s)
 }
 
@@ -200,7 +201,7 @@ func (review pieceReview) repeatedParent(history []pieceReview) int {
 
 func (h roundVerdict) pieceReview(history []roundVerdict) pieceReview {
 	rev := pieceReview{GateRound: h.Round}
-	if h.PreviousCheckRound == 0 && len(h.Review.Findings) > 0 {
+	if h.PreviousCheckRound == 0 && len(h.reviewResult().Findings) > 0 {
 		rev.PreviousReviewRound = previousReview(history).Round
 	}
 	return rev

@@ -40,6 +40,13 @@ func (r *Role) checkTarget(ctx context.Context, client *codex.Client, a *account
 	// unknown instead of costing extra requests before every call.
 	key := [3]string{t.Provider, t.Model, f.key}
 	if _, tried := r.accounts.measured.Load(key); !tried && len(untestedEfforts(t, info)) > 0 {
+		info, err = r.effortCatalog(ctx, t, info)
+		if err != nil {
+			return err
+		}
+		if len(untestedEfforts(t, info)) == 0 {
+			return checkModel(t, r.name, info)
+		}
 		client, err = client.WithVersion(ctx)
 		if err != nil {
 			return err
@@ -60,6 +67,15 @@ func (r *Role) checkTarget(ctx context.Context, client *codex.Client, a *account
 		}
 	}
 	return checkModel(t, r.name, info)
+}
+
+// A configured window can create a model row before any catalog lookup.
+func (r *Role) effortCatalog(ctx context.Context, t config.Target, info codex.Model) (codex.Model, error) {
+	p, ok := codex.ProviderByID(t.Provider)
+	if !ok || p.JudgeOnly || p.Models != nil || info.ProviderWindow != 0 || info.Efforts != nil || info.MeasuredEfforts != nil {
+		return info, nil
+	}
+	return r.lookupModel(ctx, t.Provider, t.Model, false)
 }
 
 type probeResult struct {

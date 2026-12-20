@@ -1,10 +1,12 @@
 package taskloop_test
 
 import (
+	"io"
 	"net/http"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -68,5 +70,29 @@ func TestTaskMeasuresUnknownEfforts(t *testing.T) {
 		if !strings.Contains(f.log.String(), want) {
 			t.Errorf("progress lacks %q:\n%s", want, f.log.String())
 		}
+	}
+}
+
+func TestTaskManualWindowUsesCatalogEfforts(t *testing.T) {
+	t.Parallel()
+	f := newTask(t)
+	var catalogs, probes atomic.Int32
+	work := testdir.ModelHandler(t, testdir.ByModel(map[string]testdir.Answer{
+		"planner": f.coord, "author": f.impl, "review": f.review,
+	}))
+	f.server = testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" && r.URL.Path == "/v1/models" {
+			catalogs.Add(1)
+			io.WriteString(w, `{"data":[{"id":"planner","aliases":["author","review"],"context_window":872000,"supported_reasoning_levels":[{"effort":"low"}]}]}`)
+			return
+		}
+		if q, err := testdir.ReadModelRequest(r); err == nil && q.Instructions == codex.ProbeInstructions {
+			probes.Add(1)
+		}
+		work(w, r)
+	})
+	f.finish()
+	if catalogs.Load() != 1 || probes.Load() != 0 || f.file("document.txt") != "ready" {
+		t.Fatalf("catalogs=%d effort probes=%d", catalogs.Load(), probes.Load())
 	}
 }

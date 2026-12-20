@@ -172,9 +172,11 @@ it('승인 뒤 중단된 반영은 재전송이나 폐기 대신 복구를 시�
 
 it('실행 중에는 누적 시간에 마지막 서버 조회 뒤의 경과 시간을 더한다', async () => {
   const path = taskDetails({summary:{...task,status:'running',display_status:'running'},
-    meter:{elapsed_ns: 2500000000, sampled_at: new Date(Date.now()-10000).toISOString()},
-    controls:{landing_mode:'auto',on_check_conflict:'auto',max_cost_usd:'0',max_tokens:0,max_seconds:100}})
+    meter:{tokens: 70, elapsed_ns: 2500000000, sampled_at: new Date(Date.now()-10000).toISOString()},
+    controls:{landing_mode:'auto',on_check_conflict:'auto',max_cost_usd:'0',max_tokens:90,max_seconds:100}})
   await open(path)
+  await element('.control-totals dt','캐시 제외 토큰 수')
+  await element('.control-totals dd','70 / 90')
   const elapsed = await element('.control-totals div:last-child dd','초 / 100초')
   expect(parseFloat(elapsed.textContent!)).toBeGreaterThanOrEqual(12.5)
 })

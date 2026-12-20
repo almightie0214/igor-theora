@@ -35,7 +35,6 @@ func TestGateCandidateChecks(t *testing.T) {
 		respond(write("docs/guide.txt", "published guide"), write("prepare.txt", "disabled"), done()),
 		respond(write("prepare.txt", "enabled"), gateFixed("restored the preparation setting", 1)),
 	)
-	f.review = turns(gateClosed(true, 1), testdir.NoFindings())
 	coordinator, reviewer := gateRecord(&f.coord), gateRecord(&f.review)
 	f.finish()
 	v := gateRejected(t, coordinator(), proposal.CallID)
@@ -122,7 +121,7 @@ type gateCandidateVerdict struct {
 	PreviousCheckRound int `json:"previous_check_round"`
 	Signals            []string
 	Count              int `json:"repeat_count"`
-	Review             gate.ReviewResult
+	Reviewed           bool
 	Failed             []gate.CheckResult `json:"failed_checks"`
 	Attempts           []struct {
 		Round  int

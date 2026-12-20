@@ -20,10 +20,10 @@ type intervention struct {
 // errors and interrupted commands always get fresh checks.
 func (h roundVerdict) previousFailure(history []roundVerdict) *roundVerdict {
 	for i, w := range slices.Backward(history) {
-		if w.base != h.base || w.tree != h.tree || w.Pass || w.PreviousCheckRound != 0 || w.Review.Reason != "" {
+		if w.base != h.base || w.tree != h.tree || w.Pass || w.PreviousCheckRound != 0 || w.ReviewReason != "" {
 			continue
 		}
-		if h.CheckConflict != "" && w.Review.Findings == nil && gate.OnlyCheckFailures(w.Failed) {
+		if h.CheckConflict != "" && !w.Reviewed && gate.OnlyCheckFailures(w.Failed) {
 			continue
 		}
 		if !slices.ContainsFunc(w.Failed, func(c gate.CheckResult) bool {
@@ -38,10 +38,10 @@ func (h roundVerdict) previousFailure(history []roundVerdict) *roundVerdict {
 func (h *roundVerdict) reuseFailure(prev *roundVerdict) gate.Verdict {
 	h.PreviousCheckRound = prev.Round
 	h.Reason = fmt.Sprintf("%d회차와 같은 작업본이어서 검사와 리뷰를 다시 실행하지 않았습니다. 당시 미달 사유는 %s입니다.", prev.Round, prev.Reason)
-	h.Changes, h.Flags, h.Review = prev.Changes, prev.Flags, prev.Review
+	h.Changes, h.Flags, h.Reviewed = prev.Changes, prev.Flags, prev.Reviewed
 	h.Failed, h.Findings = prev.Failed, prev.Findings
 	h.FailureKeys = slices.Clone(prev.FailureKeys)
-	return gate.Verdict{Snapshot: h.Snapshot, Reason: h.Reason, Checks: h.Failed, Flags: h.Flags, Review: h.Review}
+	return gate.Verdict{Snapshot: h.Snapshot, Reason: h.Reason, Checks: h.Failed, Flags: h.Flags, Review: h.reviewResult()}
 }
 
 const changeRestrictions = "Task 원문·제약·제외 범위에 명시된 파일과 기존 테스트 기대값의 변경 금지는 일반 테스트 갱신 지침과 조율자 결정보다 항상 우선한다."
@@ -79,7 +79,7 @@ func (h *roundVerdict) compare(history []roundVerdict, repeats int) roundVerdict
 	}
 	// The session validates reraises against the supplied final review.
 	// A replay retains the original links but makes no new review claims.
-	if h.PreviousCheckRound == 0 && slices.ContainsFunc(h.Review.Findings, func(f session.Finding) bool {
+	if h.PreviousCheckRound == 0 && slices.ContainsFunc(h.Findings, func(f session.Finding) bool {
 		return f.FailureKey == "" && f.Reraises != 0
 	}) {
 		match = previousReview(history)
@@ -109,7 +109,7 @@ type attempt struct {
 	Round       int               `json:"round"`
 	Snapshot    string            `json:"snapshot"`
 	FailureKeys []string          `json:"failure_keys"`
-	Review      gate.ReviewResult `json:"review"`
+	Findings    []session.Finding `json:"findings,omitempty"`
 	Pieces      []string          `json:"pieces"`
 }
 
@@ -121,8 +121,13 @@ func (r *run) attemptsLocked(history []roundVerdict) []attempt {
 		}
 	}
 	attempts := make([]attempt, 0, len(history))
+	latest := history[len(history)-1]
 	for _, w := range history {
-		attempts = append(attempts, attempt{w.Round, w.Snapshot, w.FailureKeys, w.Review, pieces[w.Round]})
+		a := attempt{Round: w.Round, Snapshot: w.Snapshot, FailureKeys: w.FailureKeys, Pieces: pieces[w.Round]}
+		if w.Round != latest.Round && w.Round != latest.PreviousCheckRound && w.PreviousCheckRound == 0 {
+			a.Findings = w.reviewResult().Findings
+		}
+		attempts = append(attempts, a)
 	}
 	return attempts
 }
