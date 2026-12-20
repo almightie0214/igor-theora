@@ -11,7 +11,12 @@ test('콘솔 번들에서 모든 연결 파일과 사용자 지정 제공자 설
   for (const [, path] of links) {
     const asset = readFileSync(new URL(path, dist))
     assert.ok(asset.length && !asset.equals(index), `콘솔 파일이 잘못되었습니다: ${path}`)
-    if (path.endsWith('.js') && asset.includes('/api/settings/providers')) found = true
+    if (path.endsWith('.js') && asset.includes('/api/settings/providers')) {
+      found = true
+      for (const text of ['service_tiers','서비스 등급','에이전트 자체 격리','구독 한도','확인 불가','보고됨']) {
+        assert.ok(asset.includes(text), `콘솔 번들에 ${text} 표시가 없습니다`)
+      }
+    }
   }
   assert.ok(found, '콘솔 번들에 사용자 지정 제공자 설정이 없습니다')
 })

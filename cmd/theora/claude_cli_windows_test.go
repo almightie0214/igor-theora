@@ -29,9 +29,24 @@ func TestClaudeCLICleanupFailures(t *testing.T) {
 	home, profile := testdir.Home(t)
 	c := claudeConsole(t, home, profile, "")
 	c.call("POST", "/api/accounts", wire{"provider": claudeID}, 200)
+	c.call("POST", "/api/accounts", wire{"provider": codexID}, 200)
 	dir := claudeHome(profile, claudeID)
-	if dacl := grantSecurity(t, dir); !strings.Contains(dacl, "D:P") || strings.Count(dacl, "(A;") != 2 || !strings.Contains(dacl, ";;;SY)") {
-		t.Fatal(dacl)
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := windows.SecurityDescriptorFromString("O:" + user.User.Sid.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, account := range []string{dir, codexHome(profile, codexID)} {
+		for _, path := range []string{account, filepath.Join(account, "fixture-login")} {
+			sd := grantSecurity(t, path)
+			if path == account && !strings.Contains(sd, "D:P") || strings.Count(sd, "(A;") != 2 ||
+				!strings.Contains(sd, ";;;SY)") || !strings.Contains(sd, ";;;"+strings.TrimPrefix(owner.String(), "O:")+")") {
+				t.Fatal(path, sd)
+			}
+		}
 	}
 	events := c.events(t.Context(), "")
 	path := c.createWithModel(projectRepo(t), "interrupt-now", "full", modelTarget(claudeID, "sonnet"))

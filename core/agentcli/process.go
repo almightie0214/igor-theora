@@ -10,6 +10,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,6 +29,24 @@ type Command struct {
 
 func (c Command) command(dir string, args ...string) *exec.Cmd {
 	cmd := exec.Command(c.Provider.Command, args...)
+	if c.Provider.ID == "codex-cli" {
+		// Start all Codex commands from the installation, not the caller's
+		// project. In particular npm's Windows shim looks up node in cwd.
+		install := filepath.Dir(cmd.Path)
+		cmd = codexLauncher(cmd)
+		cmd.Dir = install
+		env := []string{"CODEX_HOME=" + c.Home}
+		for _, entry := range cmd.Environ() {
+			key, _, _ := strings.Cut(entry, "=")
+			switch strings.ToUpper(key) {
+			case "CODEX_HOME", "OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL", "CODEX_THREAD_ID", "CODEX_INTERNAL_ORIGINATOR_OVERRIDE", "CODEX_AUTH_JSON":
+				continue
+			}
+			env = append(env, entry)
+		}
+		cmd.Env = env
+		return cmd
+	}
 	cmd.Dir = dir
 	if c.Provider.ID == "claude-cli" {
 		// Inherited API credentials would take precedence over this subscription.
@@ -59,9 +79,26 @@ type failure struct {
 	Data    json.RawMessage
 }
 
-func (e failure) Error() string { return fmt.Sprintf("ACP 오류 %d: %s", e.Code, e.Message) }
+func (e failure) Error() string { return fmt.Sprintf("CLI 오류 %d: %s", e.Code, e.Message) }
+
+// Only accept a numeric status in an HTTP diagnostic or a status field.
+// Session IDs, request IDs and token counts are not status codes.
+var cliHTTPStatus = regexp.MustCompile(`(?:\b(?:http(?:/[0-9.]+)?|status(?: code)?|api error)(?:\s*:\s*|\s+)|"(?:httpstatuscode|status_?code|status|code)"\s*:\s*"?)([1-5][0-9]{2})\b`)
+
+func failureStatus(code int, lower string) int {
+	if code >= 100 && code <= 599 {
+		return code
+	}
+	if m := cliHTTPStatus.FindStringSubmatch(lower); m != nil {
+		status, _ := strconv.Atoi(m[1])
+		return status
+	}
+	return 0
+}
+
 func (e *failure) classify() error {
 	msg := strings.ToLower(e.Message + " " + string(e.Data))
+	status := failureStatus(e.Code, msg)
 	includes := func(terms ...string) bool {
 		for _, s := range terms {
 			if strings.Contains(msg, s) {
@@ -71,30 +108,36 @@ func (e *failure) classify() error {
 		return false
 	}
 	switch {
-	case e.Code == 429 || includes("quota", "rate limit", "rate_limit", "resource_exhausted", "usage limit", "usage_limit", "429"):
+	case status == 403:
+		return &codex.ErrProviderRejected{Status: 403, Body: "CLI 계정 접근이 거부되었습니다"}
+	case status == 401:
+		return &codex.ErrProviderRejected{Status: 401, Body: "CLI 로그인이 필요합니다"}
+	case status == 429 || includes("quota", "rate limit", "rate_limit", "resource_exhausted", "usage limit", "usage_limit", "usagelimitexceeded", "ratelimitexceeded", "spendlimitexceeded", "too many requests"):
 		q, _ := parseQuota(e.Data)
 		return &codex.ErrQuotaReached{Body: "CLI 구독 한도 소진", Quota: q}
-	case e.Code == -32000 || e.Code == 401 || e.Code == 403 || includes("authentication required", "unauthenticated", "unauthorized", "login required", "not logged in", "invalid token", "token expired"):
+	case e.Code == -32000 || includes("authentication required", "unauthenticated", "unauthorized", "login required", "not logged in", "invalid token", "token expired"):
 		return &codex.ErrProviderRejected{Status: 401, Body: "CLI 로그인이 필요합니다"}
-	case includes("model not found", "unsupported model", "unknown model"):
+	case includes("model not found", "unsupported model", "unknown model", "modelnotfound"):
 		return &codex.ErrModelUnsupported{Body: e.Message}
 	}
 	return e
 }
 
 type client struct {
-	ctx     context.Context
-	writer  *json.Encoder
-	reader  *bufio.Scanner
-	sendMu  sync.Mutex
-	busy    atomic.Bool
-	session atomic.Pointer[string]
-	seq     int
-	turn    *Turn
-	active  bool
-	pending map[string]ToolCall
-	resp    codex.Response
-	text    strings.Builder
+	ctx       context.Context
+	writer    *json.Encoder
+	reader    *bufio.Scanner
+	sendMu    sync.Mutex
+	busy      atomic.Bool
+	session   atomic.Pointer[string]
+	interrupt atomic.Pointer[object]
+	codex     *codexStream
+	seq       int
+	turn      *Turn
+	active    bool
+	pending   map[string]ToolCall
+	resp      codex.Response
+	text      strings.Builder
 	// Serialize callbacks from HTTP MCP and stdio on the session's transcript.
 	callbacks sync.Mutex
 }
@@ -113,10 +156,14 @@ func (c *client) watch(stop context.CancelFunc, finished <-chan struct{}) {
 		return
 	case <-c.ctx.Done():
 	}
+	cancel := c.interrupt.Load()
 	if sid := c.session.Load(); sid != nil {
+		cancel = &object{"method": "session/cancel", "params": object{"sessionId": *sid}}
+	}
+	if cancel != nil {
 		timer := time.AfterFunc(300*time.Millisecond, stop)
 		defer timer.Stop()
-		if c.send(object{"method": "session/cancel", "params": object{"sessionId": *sid}}) == nil {
+		if c.send(*cancel) == nil {
 			select {
 			case <-finished:
 			case <-time.After(250 * time.Millisecond):
@@ -182,15 +229,12 @@ func (c *client) call(method string, params object, result any) error {
 	if err := c.send(object{"id": c.seq, "method": method, "params": params}); err != nil {
 		return err
 	}
-	for c.reader.Scan() {
-		var msg packet
-		if err := json.Unmarshal(c.reader.Bytes(), &msg); err != nil || msg.JSONRPC != "2.0" {
-			return fmt.Errorf("%s: 잘못된 ACP 응답", method)
+	for {
+		msg, err := c.next()
+		if err != nil {
+			return fmt.Errorf("%s: %w", method, err)
 		}
 		if msg.Method != "" {
-			if err := c.incoming(msg); err != nil {
-				return err
-			}
 			continue
 		}
 		if string(msg.ID) != strconv.Itoa(c.seq) {
@@ -204,8 +248,27 @@ func (c *client) call(method string, params object, result any) error {
 		}
 		return json.Unmarshal(msg.Result, result)
 	}
-	if err := c.reader.Err(); err != nil {
-		return err
+}
+
+func (c *client) next() (packet, error) {
+	var msg packet
+	if !c.reader.Scan() {
+		if err := c.reader.Err(); err != nil {
+			return msg, err
+		}
+		return msg, io.EOF
 	}
-	return io.EOF
+	// Codex app-server omits the version field on its JSON-RPC packets.
+	if json.Unmarshal(c.reader.Bytes(), &msg) != nil || msg.JSONRPC != "2.0" && (c.codex == nil || msg.JSONRPC != "") {
+		return msg, errors.New("잘못된 CLI 응답")
+	}
+	if msg.Method == "" {
+		return msg, nil
+	}
+	if c.codex != nil {
+		c.callbacks.Lock()
+		defer c.callbacks.Unlock()
+		return msg, c.codex.handle(msg)
+	}
+	return msg, c.incoming(msg)
 }

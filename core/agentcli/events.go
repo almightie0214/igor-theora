@@ -9,9 +9,11 @@ import (
 
 type ToolCall struct {
 	ToolCallID, Title, Kind, Status string
-	RawInput, RawOutput             json.RawMessage
-	Locations                       []struct{ Path string }
-	Content                         []struct {
+	// Only a driver handling a Theora MCP approval can set this, not an ACP title.
+	HostTool            string `json:"-"`
+	RawInput, RawOutput json.RawMessage
+	Locations           []struct{ Path string }
+	Content             []struct {
 		Type, Path, OldText, NewText string
 		Content                      struct{ Text string }
 	}

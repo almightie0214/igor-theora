@@ -145,14 +145,22 @@ func (pool *accounts) queryCatalog(ctx context.Context, catalog *Catalog, p code
 		})
 	}
 	if p.Transport() == "cli" {
-		models, err := files[0].command(p).Models(ctx)
-		if err != nil {
-			return catalog.publish(err, nil)
+		for _, f := range files {
+			cmd := f.command(p)
+			var models map[string]codex.Model
+			lookupErr = withCLIAccount(ctx, cmd, func() (e error) {
+				models, e = cmd.Models(ctx)
+				return e
+			})
+			if lookupErr != nil {
+				continue
+			}
+			if f.path == "" {
+				return catalog.publish(nil, func() error { return pool.states.SaveModels(ctx, p, models) })
+			}
+			return save([]accountFile{f}, models, nil)
 		}
-		if files[0].path == "" {
-			return catalog.publish(nil, func() error { return pool.states.SaveModels(ctx, p, models) })
-		}
-		return save(files, models, nil)
+		return catalog.publish(lookupErr, nil)
 	}
 	if p.Models != nil {
 		listed := make(map[string]codex.Model, len(p.Models))

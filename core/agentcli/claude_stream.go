@@ -162,8 +162,9 @@ func (s *claudeStream) block(b claudeBlock, partial bool) {
 
 func (s *claudeStream) permission(p claudePacket) error {
 	req := p.Request
-	active := s.active && s.ctx.Err() == nil && req.Subtype == "can_use_tool" && strings.HasPrefix(req.ToolName, "mcp__theora__")
-	call := ToolCall{Kind: "mcp", ToolCallID: req.ToolUseID, Title: req.ToolName, RawInput: req.Input}
+	name, host := strings.CutPrefix(req.ToolName, "mcp__theora__")
+	active := s.active && s.ctx.Err() == nil && req.Subtype == "can_use_tool" && host
+	call := ToolCall{Kind: "mcp", ToolCallID: req.ToolUseID, HostTool: name, RawInput: req.Input}
 	allow, err := s.permit(active, call)
 	if err != nil {
 		return err
@@ -181,7 +182,7 @@ func (s *claudeStream) permission(p claudePacket) error {
 // approved tool and input under the shared callback lock, even for parallel calls.
 func (s *claudeStream) invoke(name, args string) (ToolResult, error) {
 	for id, call := range s.pending {
-		if call.Title == "mcp__theora__"+name && string(call.RawInput) == args {
+		if call.HostTool == name && string(call.RawInput) == args {
 			delete(s.pending, id)
 			return s.turn.Invoke(name, args)
 		}
@@ -216,10 +217,11 @@ func (s *claudeStream) rate(p claudePacket) {
 
 func (s *claudeStream) failure(msg string) error {
 	lower := strings.ToLower(msg)
+	status := failureStatus(0, lower)
 	switch {
-	case strings.Contains(lower, "authentication_failed"), strings.Contains(lower, "authentication_error"), strings.Contains(lower, "not logged in"), strings.Contains(lower, "unauthorized"), strings.Contains(lower, "invalid api key"), strings.Contains(lower, "401"):
+	case strings.Contains(lower, "authentication_failed"), strings.Contains(lower, "authentication_error"), strings.Contains(lower, "not logged in"), strings.Contains(lower, "unauthorized"), strings.Contains(lower, "invalid api key"), status == 401:
 		return &codex.ErrProviderRejected{Status: 401, Body: "Claude Code 로그인이 필요합니다"}
-	case strings.Contains(lower, "rate_limit"), strings.Contains(lower, "rate limit"), strings.Contains(lower, "429"), strings.Contains(lower, "quota"), strings.Contains(lower, "hit your limit"), strings.Contains(lower, "usage limit"):
+	case strings.Contains(lower, "rate_limit"), strings.Contains(lower, "rate limit"), status == 429, strings.Contains(lower, "too many requests"), strings.Contains(lower, "quota"), strings.Contains(lower, "hit your limit"), strings.Contains(lower, "usage limit"):
 		return &codex.ErrQuotaReached{Body: "Claude Code 구독 한도 소진"}
 	case strings.Contains(lower, "model_not_found"), strings.Contains(lower, "model not found"):
 		return &codex.ErrModelUnsupported{Body: "Claude Code 모델을 사용할 수 없습니다"}

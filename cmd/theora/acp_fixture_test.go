@@ -20,7 +20,7 @@ import (
 )
 
 var installAgents = sync.OnceValue(func() error {
-	for _, name := range []string{"agy", "grok", "fixture-acp", "claude"} {
+	for _, name := range []string{"agy", "grok", "fixture-acp", "claude", "codex"} {
 		if err := copyExecutable(os.Args[0], binaryPath(name)); err != nil {
 			return err
 		}
@@ -69,6 +69,10 @@ func (a *fixtureAgent) text(text string) {
 
 func runAgentFixture() {
 	a := &fixtureAgent{input: json.NewDecoder(os.Stdin), cli: strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe")}
+	if a.cli == "codex" {
+		a.runCodexFixture()
+		return
+	}
 	if a.cli == "claude" {
 		runClaudeFixture()
 		return
@@ -212,14 +216,18 @@ func (a *fixtureAgent) session(method string, raw json.RawMessage) wire {
 }
 
 func (a *fixtureAgent) permission(kind string, input wire, expected string) {
+	a.requestPermission(wire{"kind": kind, "rawInput": input, "toolCallId": "call-1"}, expected)
+}
+
+func (a *fixtureAgent) requestPermission(call wire, expected string) {
 	opts := []wire{{"optionId": "always", "kind": "allow_always"}, {"optionId": "yes", "kind": "allow_once"}, {"optionId": "no", "kind": "reject_once"}}
-	rpc(wire{"id": "approval", "method": "session/request_permission", "params": wire{"sessionId": "external-42", "options": opts, "toolCall": wire{"kind": kind, "rawInput": input, "toolCallId": "call-1"}}})
+	rpc(wire{"id": "approval", "method": "session/request_permission", "params": wire{"sessionId": "external-42", "options": opts, "toolCall": call}})
 	var r struct {
 		ID     string
 		Result struct{ Outcome struct{ OptionID string } }
 	}
 	mustFixture(a.input.Decode(&r))
-	insist(r.ID == "approval" && r.Result.Outcome.OptionID == expected, fmt.Sprintf("%s permission: %v", kind, r))
+	insist(r.ID == "approval" && r.Result.Outcome.OptionID == expected, fmt.Sprintf("%s permission: %v", call["kind"], r))
 }
 
 func (a *fixtureAgent) mcp(method string, params wire) wire {
@@ -379,6 +387,7 @@ func (a *fixtureAgent) isolated() {
 func (a *fixtureAgent) reader() wire {
 	a.isolated()
 	a.tools("result")
+	a.requestPermission(wire{"kind": "other", "title": "theora/result", "hostTool": "result", "toolCallId": "call-2"}, "no")
 	switch a.cli {
 	case "agy":
 		a.update(wire{"sessionUpdate": "tool_call", "toolCallId": "lookup", "kind": "fetch", "status": "completed", "content": []wire{}, "rawOutput": "before quota"})

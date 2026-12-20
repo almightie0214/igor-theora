@@ -78,7 +78,11 @@ func (registry Registry) AccountStatus(ctx context.Context, dir string) ([]Accou
 		}
 		p, _ := registry.Find(v.Provider)
 		cmd := agentcli.Command{Provider: p, Home: cliHome(dir, p.ID, v.Key)}
-		if e := withCLIAccount(ctx, cmd, func() error { return cmd.Status(ctx) }); e != nil {
+		if e := withCLIAccount(ctx, cmd, func() error {
+			var err error
+			rows[i].Email, err = cmd.Status(ctx)
+			return err
+		}); e != nil {
 			rows[i].AuthError = p.ID + " 로그인 상태 확인 실패: " + e.Error()
 		}
 	}
@@ -183,7 +187,7 @@ func removeCLI(ctx context.Context, dir string, p codex.Provider, key string) er
 }
 
 // A shared lease prevents a concurrent logout from deleting a running CLI's
-// working data. Claude account numbers are never reassigned.
+// working data. Multi-account CLI numbers are never reassigned.
 func withCLIAccount(ctx context.Context, cmd agentcli.Command, fn func() error) error {
 	if !cmd.Provider.MultiAccount() {
 		return fn()
@@ -262,6 +266,7 @@ func (a *account) exchangeCLI(ctx context.Context, cmd agentcli.Command, req *co
 	}
 	res, err := run(ctx, cmd, req)
 	res.Provider, res.Model, res.Account, res.Effort = t.Provider, t.Model, f.key, t.Effort
+	res.ServiceTier = t.ServiceTier
 	res.AuthRevision = f.revision
 	if res.ExternalSession != "" {
 		res.ExternalRevision = f.revision

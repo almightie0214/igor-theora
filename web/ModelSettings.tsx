@@ -129,7 +129,7 @@ function ModelGroup({role, targets, providers, models, used, usedFailure, proble
     const tier = original?.service_tier
     const tiers = models.find(other => sameModel(other,m))?.service_tiers
     place({provider:m.provider, model:m.model, effort:effortOf(m,original?.effort),
-      service_tier:m.provider === 'openai' && tier && tiers?.includes(tier) ? tier : undefined}, original)
+      service_tier:tier && tiers?.includes(tier) ? tier : undefined}, original)
   }
   function keys(e: KeyboardEvent) {
     if (e.key !== 'Escape' || !show) return onKeyDown(e)
@@ -157,12 +157,13 @@ function ModelGroup({role, targets, providers, models, used, usedFailure, proble
       function update(patch: Partial<Target>) {
         change(list => list.map(other => sameModel(other,t) ? {...other,...patch} : other))
       }
-      const fast = !!t.service_tier && t.service_tier !== 'default'
+      const tiers = model?.service_tiers?.filter(v => v && v !== 'default') ?? []
+      const fast = t.service_tier === 'priority'
       const sizeLabel = modelLabel(t.model,t.provider)+' 컨텍스트 크기 지정'
       // Every row has the same cells, empty where a model takes no such setting, so the columns line up.
       return <Fragment key={JSON.stringify([t.provider,t.model])}><div className="s-row model-row" data-order-row>
         <OrderHandle label={prefix+'순서 변경'} index={i} count={targets.length} move={move}/><span className="model-order">{i+1}</span>
-        {t.provider === 'openai' && (fast || model?.service_tiers?.includes('priority')) ? <IconButton name="fast" className={fast ? 'model-fast' : undefined} aria-pressed={fast}
+        {(fast || tiers.includes('priority')) && tiers.every(v => v === 'priority') ? <IconButton name="fast" className={fast ? 'model-fast' : undefined} aria-pressed={fast}
           label={prefix+'우선 처리'} title={fast ? '우선 처리 · 누르면 기본' : '기본 · 누르면 우선 처리'}
           onClick={() => update({service_tier:fast ? undefined : 'priority'})}/> : <span/>}
         <button className="model-pick" title={(provider?.name || t.provider)+' · '+t.model+' 모델 바꾸기'} aria-haspopup={judge ? undefined : 'menu'} onClick={e => pick(e,t)}>
@@ -174,7 +175,9 @@ function ModelGroup({role, targets, providers, models, used, usedFailure, proble
           provider?.judge_only ? <span/> : <IconButton name="pencil" className="s-hide" label={sizeLabel} title="컨텍스트 크기 모름 · 누르면 지정" onClick={() => edit('context',t)}/>}
         <IconButton name="trash" className="s-hide" label={prefix+'지우기'} onClick={() => change(list => list.filter(other => !sameModel(other,t)))}/>
         {menu(t)}
-      </div>{problem && <p className="model-error">{problem}</p>}</Fragment>
+      </div>{tiers.some(v => v !== 'priority') && <label className="s-note">서비스 등급 <InlineSelect name={prefix+'서비스 등급'} value={t.service_tier === 'default' ? '' : t.service_tier || ''}
+        options={['',...tiers]} save={tier => update({service_tier:tier || undefined})}/></label>}
+      {problem && <p className="model-error">{problem}</p>}</Fragment>
     })}</div>
   </section>
 }

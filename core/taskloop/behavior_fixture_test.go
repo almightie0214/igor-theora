@@ -77,7 +77,9 @@ func newTask(t *testing.T) *taskFixture {
 	f := &taskFixture{t: t, root: testdir.New(t)}
 	home, profile := testdir.Home(t)
 	f.task = taskloop.Task{Repo: filepath.Join(f.root, "project"), Base: "main", Title: "Publish the document", Outcome: "Publish the requested document", Criteria: []gate.Criterion{{Text: "The requested document is present", Verify: "review"}}}
-	f.gitAt(f.root, "clone", "--local", template, f.task.Repo)
+	// Windows cleanup clears read-only attributes. Never share template objects
+	// with parallel fixtures that may still be cloning their origin or peer.
+	f.gitAt(f.root, "clone", "--local", "--no-hardlinks", template, f.task.Repo)
 	f.git("remote", "remove", "origin")
 	f.git("config", "user.name", "Fixture")
 	f.git("config", "user.email", "fixture@localhost")

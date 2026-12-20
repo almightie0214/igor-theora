@@ -27,10 +27,15 @@ func (p Provider) Transport() string {
 }
 
 func IsCLI(id string) bool {
-	return id == "claude-cli" || id == "agy" || id == "grok-cli" || strings.HasPrefix(id, "acp:")
+	p, _ := ProviderByID(id)
+	return p.Command != "" || strings.HasPrefix(id, "acp:")
 }
 
-func (p Provider) MultiAccount() bool { return p.Command == "" || p.ID == "claude-cli" }
+func (p Provider) MultiAccount() bool {
+	return p.Command == "" || p.ID == "claude-cli" || p.ID == "codex-cli"
+}
+
+func (p Provider) SupportsServiceTier() bool { return p.ID == "openai" || p.ID == "codex-cli" }
 
 func (p Provider) Isolation() string {
 	if p.Command != "" && p.ID != "claude-cli" {
@@ -62,6 +67,7 @@ func (p Provider) CatalogKey() string {
 }
 
 var Providers = []Provider{
+	{ID: "codex-cli", Name: "Codex", Command: "codex", Args: []string{"app-server", "--stdio"}},
 	{ID: "claude-cli", Name: "Claude Code", Command: "claude", Models: []string{"sonnet", "opus", "haiku"}},
 	{ID: "agy", Name: "Antigravity", Command: "agy", Args: []string{"acp", "--disable-telemetry"}},
 	{ID: "grok-cli", Name: "Grok CLI", Command: "grok", Args: []string{"agent", "--no-leader", "stdio"}},

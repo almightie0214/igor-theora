@@ -38,8 +38,10 @@ func (cmd Command) run(ctx context.Context, out io.Writer, args ...string) error
 }
 
 func (cmd Command) Login(ctx context.Context, out io.Writer) error {
-	if cmd.Provider.ID == "agy" && cmd.Status(ctx) == nil {
-		return nil
+	if cmd.Provider.ID == "agy" {
+		if _, err := cmd.Status(ctx); err == nil {
+			return nil
+		}
 	}
 	args := []string{"login"}
 	if cmd.Provider.ID == "claude-cli" {
@@ -48,24 +50,36 @@ func (cmd Command) Login(ctx context.Context, out io.Writer) error {
 	if err := cmd.run(ctx, out, args...); err != nil {
 		return fmt.Errorf("%s 로그인 실패: %w", cmd.Provider.ID, err)
 	}
-	return cmd.Status(ctx)
+	_, err := cmd.Status(ctx)
+	return err
 }
-func (cmd Command) Status(ctx context.Context) error {
+func (cmd Command) Status(ctx context.Context) (string, error) {
+	if cmd.Provider.ID == "codex-cli" {
+		if err := cmd.run(ctx, nil, "login", "status"); err != nil {
+			return "", fmt.Errorf("codex login status: %w", err)
+		}
+		var email string
+		err := cmd.codexServer(ctx, 0, func(c *client) (err error) {
+			email, err = c.codexAccount()
+			return err
+		})
+		return email, err
+	}
 	if cmd.Provider.ID == "claude-cli" {
 		var out bytes.Buffer
 		if err := cmd.run(ctx, &out, "auth", "status"); err != nil {
-			return err
+			return "", err
 		}
 		var status struct{ LoggedIn *bool }
 		if json.Unmarshal(out.Bytes(), &status) == nil && status.LoggedIn != nil && !*status.LoggedIn {
-			return errors.New("Claude Code 로그인이 필요합니다")
+			return "", errors.New("Claude Code 로그인이 필요합니다")
 		}
-		return nil
+		return "", nil
 	}
 	if cmd.Provider.ID == "agy" {
-		return cmd.run(ctx, nil, "login", "--status")
+		return "", cmd.run(ctx, nil, "login", "--status")
 	}
-	return cmd.inspect(ctx, func(_ *client, _ initialization, _ string) error { return nil })
+	return "", cmd.inspect(ctx, func(_ *client, _ initialization, _ string) error { return nil })
 }
 func (cmd Command) Logout(ctx context.Context) error {
 	if cmd.Provider.ID == "agy" {
@@ -119,6 +133,10 @@ var geminiID = regexp.MustCompile(`\bgemini-[a-z0-9][a-z0-9.-]*`)
 
 func (cmd Command) Models(ctx context.Context) (map[string]codex.Model, error) {
 	list := map[string]codex.Model{}
+	if cmd.Provider.ID == "codex-cli" {
+		err := cmd.codexServer(ctx, 0, func(c *client) error { return c.codexModels(list) })
+		return list, err
+	}
 	if cmd.Provider.ID == "claude-cli" {
 		for _, alias := range cmd.Provider.Models {
 			list[alias] = codex.Model{}
@@ -193,6 +211,14 @@ func (cmd Command) inspect(ctx context.Context, fn func(*client, initialization,
 func (cmd Command) Quota(ctx context.Context) (codex.Quota, error) {
 	var data json.RawMessage
 	switch cmd.Provider.ID {
+	case "codex-cli":
+		var limits codexLimits
+		if err := cmd.codexServer(ctx, 0, func(c *client) error {
+			return c.call("account/rateLimits/read", object{}, &limits)
+		}); err != nil {
+			return codex.Quota{}, err
+		}
+		return limits.quota()
 	case "agy":
 		var b bytes.Buffer
 		if err := cmd.run(ctx, &b, "usage", "--json"); err != nil {

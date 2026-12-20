@@ -2,8 +2,10 @@ import type { UsageTotals } from './api'
 import { compact } from './detail'
 
 export function usageStatus(u:UsageTotals) {
-  const isolation = u.host_cli ? (u.host_cli === u.cli ? '격리 모드에서 theora-srt' : '격리 모드에서 theora-srt + 에이전트 자체 격리') : '에이전트 자체 격리'
-  const connection = u.cli ? (u.cli < u.calls ? 'API + CLI' : 'CLI') + ' · ' + isolation : 'API'
+  const cli = u.cli ?? 0
+  const native = cli - (u.host_cli ?? 0)
+  const isolation = !native ? '격리 모드에서 theora-srt' : native < u.calls ? '격리 모드에서 theora-srt + 에이전트 자체 격리' : '에이전트 자체 격리'
+  const connection = (!cli ? 'API' : cli < u.calls ? 'API + CLI' : 'CLI') + ' · ' + isolation
   return connection + (u.subscriptions ? ' · 구독 한도' : '') + (u.unknown ? ` · 확인 불가 ${u.unknown}건` : ' · 보고됨')
 }
 
@@ -27,7 +29,7 @@ export function TokenUsage({usage: u}: {usage: UsageTotals}) {
     '캐시 적중 ' + reported(u.cached_input, u.cache_unknown, u.calls).exact,
     '캐시 쓰기 ' + reported(u.cache_write, u.cache_write_unknown, u.calls).exact,
     '출력 ' + u.output.toLocaleString(), '적중률 ' + (u.cache_percent === null ? '모름' : u.cache_percent.toFixed(1) + '%')]
-  if (u.cli || u.unknown) facts.push(status)
+  facts.push(status)
   if (u.cache_unknown) facts.push('캐시 적중 기록 없음 ' + u.cache_unknown.toLocaleString() + '건')
   if (u.cache_write_unknown) facts.push('캐시 쓰기 기록 없음 ' + u.cache_write_unknown.toLocaleString() + '건')
   return <span className="token-usage" title={facts.join(' · ')} aria-label={facts.join(' · ')}>

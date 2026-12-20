@@ -7,7 +7,7 @@ import { matches, modelLabel, shortWindow } from './ModelPicker'
 
 export type UsedModel = {
   // efforts: null when the provider's list does not say, [] when the model takes none.
-  transport?: 'cli'|'direct'; isolation?: AccountProvider['isolation']; provider: string; model: string; endpoint?: string; context_window?: number; efforts: string[] | null; used: boolean; roles?: string[]
+  transport?: 'cli'|'direct'; isolation?: AccountProvider['isolation']; provider: string; model: string; endpoint?: string; context_window?: number; efforts: string[] | null; service_tiers?: string[]; used: boolean; roles?: string[]
 }
 export type UsedModelList = {models: UsedModel[]; problems: Record<string,string>; effort_candidates: string[]}
 

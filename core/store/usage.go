@@ -35,9 +35,9 @@ func (u *UsageTotals) Scan(value any) error {
 const usageTotals = `json_object(
  'calls', count(*),
  'unknown', count(*) FILTER (WHERE input IS NULL OR output IS NULL),
- 'subscriptions',count(*) FILTER (WHERE provider IN ('agy','grok-cli','claude-cli')),
+ 'subscriptions',count(*) FILTER (WHERE provider IN ('agy','grok-cli','claude-cli','codex-cli')),
  'host_cli',count(*) FILTER (WHERE provider='claude-cli'),
- 'cli',count(*) FILTER (WHERE provider IN ('agy','grok-cli','claude-cli') OR provider LIKE 'acp:%'),
+ 'cli',count(*) FILTER (WHERE provider IN ('agy','grok-cli','claude-cli','codex-cli') OR provider LIKE 'acp:%'),
  'input', coalesce(sum(input),0),
  'new_input', coalesce(sum(input - coalesce(cached_input,0) - coalesce(cache_write,0)),0),
  'cached_input', coalesce(sum(cached_input),0),

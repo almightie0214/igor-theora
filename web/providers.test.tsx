@@ -86,8 +86,10 @@ it('ACP 명령과 인자를 별도로 등록하고 공식 CLI 로그인과 자�
   await vi.waitFor(()=>expect(login).toEqual({provider:'agy'}))
 })
 
-it('Claude Code 구독을 추가하고 격리·한도·계정별 순서와 제거를 표시한다', async () => {
-  const id='claude-cli'
+it.each([
+  ['claude-cli','Claude Code','theora-srt','격리 모드에서 theora-srt'],
+  ['codex-cli','Codex','agent','에이전트 자체 격리'],
+])('%s 구독을 추가하고 격리·한도·계정별 순서와 제거를 표시한다', async (id,name,isolation,label) => {
   const accounts=[id]
   reply('/api/accounts',(req:RequestInit)=>{
     if(req.method==='POST') {
@@ -95,26 +97,28 @@ it('Claude Code 구독을 추가하고 격리·한도·계정별 순서와 제�
       accounts.push(id+'-2')
       return Response.json({ok:true})
     }
-    return Response.json({providers:[{id,name:'Claude Code',transport:'cli',isolation:'theora-srt',multi_account:true}],
-      accounts:accounts.map(account=>({account,provider:id,kind:'cli',logged_in:true,windows:[{label:'5시간',remaining_percent:35}]}))})
+    return Response.json({providers:[{id,name,transport:'cli',isolation,multi_account:true}],
+      accounts:accounts.map(account=>({account,provider:id,kind:'cli',logged_in:true,credits:'10',windows:[{label:'5시간',remaining_percent:35}]}))})
   })
   reply('/api/accounts/refresh',{errors:{}})
-  reply('/api/accounts/claude-cli-2',(req:RequestInit)=>{
+  reply('/api/accounts/'+id+'-2',(req:RequestInit)=>{
     expect(req.method).toBe('DELETE')
     accounts.pop()
     return Response.json({provider:id})
   })
   await open('/settings/accounts')
-  await element('.s-group','theora-srt')
+  await element('.s-group','CLI · '+label)
+  await element('.s-account','잔액 10')
+  await element('.s-account','구독 한도')
   await element('.qbar','35% 남음')
   ;(await button('계정 추가')).click()
-  ;(await button('Claude Code CLI 로그인')).click()
+  ;(await button(name+' CLI 로그인')).click()
   await element('dialog','별도 계정')
   ;(await button('공식 CLI 로그인')).click()
-  await element('.s-account','claude-cli-2')
-  await element('[aria-label="claude-cli-2 순서 변경"]')
-  ;(await button('claude-cli-2 제거')).click()
+  await element('.s-account',id+'-2')
+  await element(`[aria-label="${id}-2 순서 변경"]`)
+  ;(await button(id+'-2 제거')).click()
   ;(await button('제거')).click()
-  await vi.waitFor(()=>expect(document.body.textContent).not.toContain('claude-cli-2'))
+  await vi.waitFor(()=>expect(document.body.textContent).not.toContain(id+'-2'))
   expect(accounts).toEqual([id])
 })
