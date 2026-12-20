@@ -10,35 +10,12 @@ import (
 )
 
 // Window headers identify usage stops; the limit hook identifies spend stops.
-func Options(auth *codex.Auth) codex.Options {
-	key := auth.IsAPIKey()
-	opts := codex.Options{
-		ModelsURL:        "https://api.anthropic.com/v1/models?limit=100",
-		URL:              "https://api.anthropic.com/v1/messages",
-		Encode:           func(req codex.Request) ([]byte, error) { return encodeRequest(req, !key) },
-		Decode:           decodeMessages,
-		Limit:            spendLimit,
-		Quota:            claudeQuota,
-		Reject:           reject,
-		QuotaURL:         "https://api.anthropic.com/api/oauth/usage",
-		QuotaFromHeaders: quotaFromHeaders,
-		Headers: func(string) map[string]string {
-			if key {
-				return map[string]string{"anthropic-version": "2023-06-01",
-					"anthropic-beta": "thinking-binding-controls-2026-08-01", "User-Agent": ""}
-			}
-			return map[string]string{
-				"anthropic-version": "2023-06-01",
-				"anthropic-beta":    "oauth-2025-04-20,claude-code-20250219,thinking-binding-controls-2026-08-01",
-				"x-app":             "cli",
-			}
-		},
+func Options(base string) codex.Options {
+	return codex.Options{
+		ModelsURL: base + "/models?limit=100", URL: base + "/messages",
+		Encode: encodeRequest, Decode: decodeMessages, Limit: spendLimit, Reject: reject, QuotaFromHeaders: quotaFromHeaders,
+		Headers: map[string]string{"anthropic-version": "2023-06-01", "anthropic-beta": "thinking-binding-controls-2026-08-01"},
 	}
-	if key {
-		opts.QuotaURL = ""
-
-	}
-	return opts
 }
 
 func spendLimit(_ http.Header, body []byte) error {

@@ -19,36 +19,22 @@ type Options struct {
 	URL              string
 	Encode           func(Request) ([]byte, error)
 	Decode           func(io.Reader, Stream) (Response, error)
-	Headers          func(run string) map[string]string
+	Headers          map[string]string
 	Limit            func(http.Header, []byte) error
 	Quota            func([]byte) (Quota, error)
 	Reject           func(status int, raw []byte, message string) error
 	QuotaURL         string
 	QuotaFromHeaders func(http.Header, string) (Quota, bool)
-	// RouteHeader carries a turn's sticky routing token: the provider issues it
-	// on a response and reads it back on the turn's next requests.
-	RouteHeader string
 }
 
 type Client struct {
-	auth    *Auth
-	opts    Options
-	http    *http.Client
-	source  *versionSource
-	version string // Set on a request-local copy, shared by retries and token refresh.
+	auth *Auth
+	opts Options
+	http *http.Client
 }
 
 func NewClient(auth *Auth, opts Options, httpClient *http.Client) *Client {
-	c := &Client{auth: auth, opts: opts, http: httpClient}
-	if !auth.IsAPIKey() {
-		switch auth.Provider {
-		case "codex":
-			c.source = &codexVersion
-		case "claude":
-			c.source = &claudeVersion
-		}
-	}
-	return c
+	return &Client{auth: auth, opts: opts, http: httpClient}
 }
 
 func (c Client) Complete(ctx context.Context, req Request) (Response, error) {
@@ -56,17 +42,13 @@ func (c Client) Complete(ctx context.Context, req Request) (Response, error) {
 	if err != nil {
 		return Response{}, fmt.Errorf("encode model request: %w", err)
 	}
-	refreshed, err := c.prepareAuth(ctx)
-	if err != nil {
-		return Response{}, err
-	}
 	send, done := responseContext(ctx)
 	defer done()
-	return c.complete(send, req, body, refreshed)
+	return c.complete(send, req, body)
 }
 
 // Accumulates quota headers of every 2xx and 429; the final result, success or error, carries that value.
-func (c *Client) complete(ctx context.Context, req Request, body []byte, refreshed bool) (Response, error) {
+func (c *Client) complete(ctx context.Context, req Request, body []byte) (Response, error) {
 	var known []string
 	var seen *Quota
 	for retries, first := 0, true; ; first = false {
@@ -82,17 +64,6 @@ func (c *Client) complete(ctx context.Context, req Request, body []byte, refresh
 		if ctx.Err() != nil {
 			closeResponse(resp)
 			return Response{}, errors.Join(ctx.Err(), finish(&Response{}))
-		}
-		if err == nil && resp.StatusCode == http.StatusUnauthorized && !sent.key() && !refreshed {
-			resp.Body.Close()
-			if e := finish(nil); e != nil {
-				return Response{}, e
-			}
-			refreshed, err = c.auth.refreshIfCurrent(ctx, c, sent)
-			if err != nil {
-				return Response{}, err
-			}
-			continue
 		}
 		var rejected *ErrProviderRejected
 		if errors.As(err, &rejected) {
@@ -124,7 +95,7 @@ func finishAttemptMetadata(result Response, err error, sent authValues, seen *Qu
 }
 
 func (v authValues) revision() string {
-	value := v.apiKey + "\x00" + v.access + "\x00" + v.refresh
+	value := v.apiKey
 	if len(v.serviceAccount) > 0 {
 		value += "\x00" + string(v.serviceAccount)
 	}
@@ -223,10 +194,6 @@ func (c *Client) send(ctx context.Context, model Request, body []byte) (*http.Re
 	if err != nil {
 		return nil, authValues{}, fmt.Errorf("invalid model endpoint")
 	}
-	c.setHeaders(req, model.cacheID())
-	if c.opts.RouteHeader != "" && model.Route.Token != "" {
-		req.Header.Set(c.opts.RouteHeader, model.Route.Token)
-	}
 	// These transport headers are required regardless of the protocol hook.
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
@@ -250,9 +217,6 @@ func (c *Client) readResponse(ctx context.Context, resp *http.Response, secrets 
 	result, err := c.opts.Decode(resp.Body, stream)
 	if ctx.Err() != nil {
 		return Response{}, ctx.Err()
-	}
-	if c.opts.RouteHeader != "" {
-		result.Route = resp.Header.Get(c.opts.RouteHeader)
 	}
 	for key, values := range resp.Header {
 		if strings.Contains(strings.ToLower(key), "model") {
@@ -296,7 +260,7 @@ func (c *Client) retryDelay(resp *http.Response, run string, fallback time.Durat
 		attrs := []any{"run", run}
 		for key, values := range resp.Header {
 			lower := strings.ToLower(key)
-			if strings.HasPrefix(lower, "x-codex-") || strings.HasPrefix(lower, "x-ratelimit-") || strings.HasPrefix(lower, "anthropic-ratelimit-") {
+			if strings.HasPrefix(lower, "x-ratelimit-") || strings.HasPrefix(lower, "anthropic-ratelimit-") {
 				attrs = append(attrs, key, scrub(strings.Join(values, ","), secrets...))
 			}
 		}

@@ -1,20 +1,79 @@
 package provider
 
 import (
+	"slices"
+	"strings"
+
 	"github.com/almightie0214/igor-theora/core/claude"
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 )
 
-var providerPresets = map[string]func(*codex.Auth) codex.Options{
-	"codex":       codex.CodexOptions,
-	"claude":      claude.Options,
-	"xai":         func(*codex.Auth) codex.Options { return codex.XAIOptions() },
-	"coral":       func(*codex.Auth) codex.Options { return codex.CoralOptions() },
-	"hive":        func(*codex.Auth) codex.Options { return codex.HiveOptions() },
-	"tokenharbor": func(*codex.Auth) codex.Options { return codex.TokenHarborOptions() },
-	"vertex":      func(*codex.Auth) codex.Options { return codex.VertexOptions() },
-	"typesafe":    func(*codex.Auth) codex.Options { return codex.Options{URL: "https://api.typesafe.ai/v1/systemone"} },
-	"google": func(*codex.Auth) codex.Options {
+// A registry belongs to one home, never to the process or the user profile.
+type Registry []codex.Provider
+
+func Providers(home string) (Registry, error) {
+	settings, err := config.ReadProviders(home)
+	if err != nil {
+		return nil, err
+	}
+	list := Registry(slices.Clone(codex.Providers))
+	for _, c := range settings.Custom {
+		p := codex.Provider{ID: c.ID, Name: c.ID, Key: true, Format: c.Format, BaseURL: strings.TrimRight(c.BaseURL, "/")}
+		switch c.Format {
+		case "messages":
+			p.KeyHeader = "x-api-key"
+		case "gemini":
+			p.KeyHeader = "x-goog-api-key"
+		}
+		list = append(list, p)
+	}
+	return list, nil
+}
+
+func (list Registry) Find(id string) (codex.Provider, bool) {
+	for _, p := range list {
+		if p.ID == id {
+			return p, true
+		}
+	}
+	return codex.Provider{}, false
+}
+
+func options(p codex.Provider) codex.Options {
+	switch p.Format {
+	case "responses":
+		opts := codex.OpenAIOptions()
+		opts.URL, opts.ModelsURL = p.BaseURL+"/responses", p.BaseURL+"/models"
+		return opts
+	case "chat_completions":
+		return codex.ChatOptions(p.BaseURL)
+	case "messages":
+		return claude.Options(p.BaseURL)
+	case "gemini":
+		return codex.GeminiOptions(p.BaseURL)
+	}
+	switch p.ID {
+	case "openai":
+		return codex.OpenAIOptions()
+	case "anthropic":
+		return claude.Options("https://api.anthropic.com/v1")
+	case "xai":
+		return codex.XAIOptions()
+	case "gemini":
+		return codex.GeminiOptions("https://generativelanguage.googleapis.com/v1beta")
+	case "coral":
+		return codex.CoralOptions()
+	case "hive":
+		return codex.HiveOptions()
+	case "tokenharbor":
+		return codex.TokenHarborOptions()
+	case "vertex":
+		return codex.VertexOptions()
+	case "typesafe":
+		return codex.Options{URL: "https://api.typesafe.ai/v1/systemone"}
+	case "google":
 		return codex.Options{URL: "https://generativelanguage.googleapis.com/v1beta/decisions"}
-	},
+	}
+	panic("provider without API settings")
 }

@@ -2,7 +2,6 @@ package main_test
 
 import (
 	"bytes"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,27 +11,6 @@ import (
 
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
-
-// Behavior 66: when the login callback port is busy, the CLI explains how to continue in the selected language.
-// Run serially because the login callback reserves the fixed loopback port 1455.
-func TestConsoleLoginLanguage(t *testing.T) {
-	home, profile := testdir.Home(t)
-	testdir.Write(t, filepath.Join(home, "config", "language.json"), `{"language":"en"}`)
-	port, err := net.Listen("tcp4", "127.0.0.1:1455")
-	if err != nil {
-		t.Fatalf("reserve the login callback port: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := port.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	out, err := childCLI(t, home, profile, "", "login", "codex").CombinedOutput()
-	text := strings.ToLower(string(out))
-	if err == nil || !strings.Contains(text, "stop") || !strings.Contains(text, "process") || !strings.Contains(text, "1455") {
-		t.Fatalf("login guidance: %s (%v)", out, err)
-	}
-}
 
 // Behavior 67: only subscribed devices receive Task notifications, and a corrupt signing key is reported and preserved.
 func TestConsolePushSubscription(t *testing.T) {

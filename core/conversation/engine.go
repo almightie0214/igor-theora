@@ -49,7 +49,7 @@ type Options struct {
 type Engine struct {
 	Options
 	// Set only by SetProviders, under mu.
-	chatModels              func(config.Target) session.Provider // binds a conversation's chosen model
+	chatModels              func(config.ChatTarget) (session.Provider, error) // binds a conversation's chosen model
 	readerModel, judgeModel session.Provider
 	checker                 judge.Checker
 	providerErr             error
@@ -108,7 +108,7 @@ type live struct {
 	lastCallOffset  int64
 	approvedTask    *taskArgs
 	mode            string
-	model           config.Target // guarded by Engine.mu
+	model           config.ChatTarget // guarded by Engine.mu
 	posted          bool
 	noticeThrough   int64
 	// idle: the session waits for a human word. stopped: the human stopped the last turn,
@@ -120,7 +120,7 @@ type live struct {
 	exec *executor // published and retired under live.mu
 }
 
-func (e *Engine) SetProviders(chat func(config.Target) session.Provider, reader, design session.Provider, checker judge.Checker, err error) {
+func (e *Engine) SetProviders(chat func(config.ChatTarget) (session.Provider, error), reader, design session.Provider, checker judge.Checker, err error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.chatModels, e.readerModel, e.judgeModel, e.providerErr = chat, reader, design, err
@@ -196,7 +196,7 @@ func (e *Engine) Close() {
 }
 
 // Create starts a conversation in mode, or inherits the last conversation's mode.
-func (e *Engine) Create(ctx context.Context, repo, task, mode string, model config.Target, text string, images []codex.Image, files []codex.File) (store.Conversation, error) {
+func (e *Engine) Create(ctx context.Context, repo, task, mode string, model config.ChatTarget, text string, images []codex.Image, files []codex.File) (store.Conversation, error) {
 	w, err := prepareWord(text, images, files)
 	if err != nil {
 		return store.Conversation{}, err
@@ -243,6 +243,11 @@ func (e *Engine) Send(id, text string, images []codex.Image, files []codex.File,
 	c, err := e.Store.Conversation(id)
 	if err != nil {
 		return err
+	}
+	if e.chatModels != nil {
+		if _, err := e.chatModels(c.Model); err != nil {
+			return err
+		}
 	}
 	if err = saveWord(c.Dir, w, images, files); err != nil {
 		return err

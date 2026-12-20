@@ -8,12 +8,12 @@ import (
 )
 
 type StateStore interface {
-	Catalog(id string) *Catalog
-	ApplyModelWindows(ctx context.Context, signedIn []string) error
-	DeleteAccount(provider, account string, last bool) error
-	LoadModels(ctx context.Context, provider string) (map[string]codex.Model, error)
-	SaveModels(ctx context.Context, provider string, models map[string]codex.Model) error
-	SaveMeasuredEfforts(ctx context.Context, provider, model string, measured []codex.MeasuredEffort) error
+	Catalog(key string) *Catalog
+	ApplyModelWindows(ctx context.Context, registry Registry, signedIn []string) error
+	DeleteAccount(p codex.Provider, account string, last bool) error
+	LoadModels(ctx context.Context, p codex.Provider) (map[string]codex.Model, error)
+	SaveModels(ctx context.Context, p codex.Provider, models map[string]codex.Model) error
+	SaveMeasuredEfforts(ctx context.Context, p codex.Provider, model string, measured []codex.MeasuredEffort) error
 	Load(provider, account string) (codex.Quota, State, bool)
 	Save(provider, account string, q codex.Quota, rejection *State) error
 	ClearRejection(provider, account, revision string) error

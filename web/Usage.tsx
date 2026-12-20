@@ -13,7 +13,7 @@ const groupings = {provider: '프로바이더', model: '모델', account: '계�
 type Grouping = keyof typeof groupings
 const periods = [['오늘', 1], ['7일', 7], ['30일', 30], ['전체', 0]] as const
 const day = new Intl.DateTimeFormat('ko-KR', {month: 'long', day: 'numeric'})
-const kinds: Record<string, string> = {subscription: '구독', key: 'API 키', service_account: '서비스 계정'}
+const kinds: Record<string, string> = {no_key: '키 없음', key: 'API 키', service_account: '서비스 계정'}
 
 function Count({n}: {n: number}) {
   return <span title={n.toLocaleString()}>{compact(n)}</span>

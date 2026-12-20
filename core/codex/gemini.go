@@ -19,7 +19,7 @@ type geminiContent struct {
 }
 
 func geminiBody(req Request) ([]byte, error) {
-	if err := req.CheckBuiltin("vertex"); err != nil {
+	if err := req.CheckBuiltin(req.Destination.Provider); err != nil {
 		return nil, err
 	}
 	contents, err := geminiContents(req.Items)

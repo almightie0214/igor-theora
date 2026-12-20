@@ -1,7 +1,6 @@
 package claude
 
 import (
-	"encoding/json"
 	"math"
 	"net/http"
 	"slices"
@@ -36,7 +35,6 @@ func quotaFromHeaders(h http.Header, model string) (codex.Quota, bool) {
 	return q, len(q.Windows) > 0
 }
 
-// 7d_oi keeps the oauth/usage label of the same window.
 func windowLabel(key, model string) string {
 	switch key {
 	case "5h":
@@ -72,46 +70,4 @@ func unifiedKeys(h http.Header) []string {
 	}
 	slices.Sort(unknown)
 	return append(keys, unknown...)
-}
-
-func claudeQuota(data []byte) (codex.Quota, error) {
-	var body struct {
-		Limits []struct {
-			Kind     string    `json:"kind"`
-			Percent  *float64  `json:"percent"`
-			ResetsAt time.Time `json:"resets_at"`
-			Scope    struct {
-				Model struct {
-					Name string `json:"display_name"`
-				} `json:"model"`
-			} `json:"scope"`
-		} `json:"limits"`
-	}
-	if json.Unmarshal(data, &body) != nil || body.Limits == nil {
-		return codex.Quota{}, codex.ErrQuotaFormat
-	}
-	q := codex.Quota{Windows: []codex.QuotaWindow{}}
-	for _, w := range body.Limits {
-		if w.Percent == nil || w.Kind == "" {
-			return codex.Quota{}, codex.ErrQuotaFormat
-		}
-		if *w.Percent < 0 {
-			continue
-		}
-		label := w.Kind
-		switch w.Kind {
-		case "session":
-			label = "5h"
-		case "weekly_all":
-			label = "1주"
-		case "weekly_scoped":
-			name := w.Scope.Model.Name
-			if name == "" {
-				name = "모델"
-			}
-			label = "1주 · " + name
-		}
-		q.Windows = append(q.Windows, codex.QuotaWindow{Label: label, UsedPercent: *w.Percent, ResetsAt: w.ResetsAt})
-	}
-	return q, nil
 }

@@ -25,8 +25,8 @@ func actionConsoleForRepo(t *testing.T, repo string, classifier testdir.Answer, 
 	model := testdir.ModelServer(t, testdir.ByModel(map[string]testdir.Answer{"chat": assistant.chatServe, "action-judge": classifier}))
 	home, profile := configuredHome(t)
 	if classifier != nil {
-		roles := allRoles(modelTarget("codex", "chat"))
-		target := modelTarget("codex", "action-judge")
+		roles := allRoles(modelTarget("openai", "chat"))
+		target := modelTarget("openai", "action-judge")
 		target.Thresholds = &config.Thresholds{ReadOnly: new(0.75), Risk: new(0.75), Asked: new(0.85)}
 		roles.Judge = []config.Target{target}
 		writeSettings(t, home, roles)

@@ -1,15 +1,12 @@
 package codex
 
 import (
-	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,45 +16,26 @@ import (
 	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
-const oauthClientID = "app_EMoamEEZ73f0CkXaXp7hrann"
-const defaultTokenURL = "https://auth.openai.com/oauth/token"
-const defaultAuthorizeURL = "https://auth.openai.com/oauth/authorize"
-
-const lockPollInterval = 100 * time.Millisecond
-
 var (
-	ErrNotLoggedIn      = errors.New("not logged in; run theora login <provider>")
-	ErrAuthFileInvalid  = errors.New("authentication file is invalid")
-	ErrAccountIDMissing = errors.New("account_id_missing")
+	ErrNotLoggedIn     = errors.New("not logged in; run theora login <provider>")
+	ErrAuthFileInvalid = errors.New("authentication file is invalid")
 )
 
-// Once shared with a Client, exported fields must not be modified directly.
+// Static credentials are immutable. Only Vertex caches a short-lived bearer in memory.
 type Auth struct {
-	Provider        string          `json:"provider"`
-	APIKey          string          `json:"api_key,omitempty"`
-	AccessToken     string          `json:"access_token"`
-	RefreshToken    string          `json:"refresh_token"`
-	IDToken         string          `json:"id_token,omitempty"`
-	AccountID       string          `json:"account_id,omitempty"`
-	Email           string          `json:"email,omitempty"`
-	ExpiresAt       time.Time       `json:"expires_at"`
-	ServiceAccount  json.RawMessage `json:"service_account,omitempty"`
-	tokenMu         sync.Mutex
-	token, tokenFor string
-	tokenUntil      time.Time
-	path            string
-	mu              sync.Mutex
-	exchanges       uint64
+	Provider       string          `json:"provider"`
+	APIKey         string          `json:"api_key,omitempty"`
+	ServiceAccount json.RawMessage `json:"service_account,omitempty"`
+	// The profile may be shared by homes with different endpoints for the same ID.
+	BaseURL    string `json:"base_url,omitempty"`
+	Format     string `json:"format,omitempty"`
+	keyHeader  string
+	tokenMu    sync.Mutex
+	token      string
+	tokenUntil time.Time
 }
 
-// IsAPIKey reports static credentials: an API key or a service account, without login/refresh.
-func (a *Auth) IsAPIKey() bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.values().key()
-}
-
-func LoadAuth(path string) (*Auth, error) {
+func LoadAuth(path string, p Provider) (*Auth, error) {
 	data, err := fileio.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, ErrNotLoggedIn
@@ -65,308 +43,78 @@ func LoadAuth(path string) (*Auth, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read authentication file: %w", err)
 	}
-	auth := &Auth{path: path}
+	auth := &Auth{keyHeader: p.KeyHeader}
 	if json.Unmarshal(data, auth) != nil {
 		return nil, ErrAuthFileInvalid
 	}
-	if auth.Email == "" && (auth.Provider == "codex" || auth.Provider == "xai") {
-		auth.Email = emailFromJWT(auth.IDToken)
-	}
-	if err := auth.Validate(); err != nil {
+	if err := auth.Validate(p); err != nil {
 		return nil, err
 	}
 	return auth, nil
 }
 
-func (a *Auth) Validate() error {
-	provider, ok := ProviderByID(a.Provider)
-	if !ok {
+func (a *Auth) Validate(p Provider) error {
+	if p.ID == "" || a.Provider != p.ID || a.BaseURL != p.BaseURL || a.Format != p.Format {
 		return ErrAuthFileInvalid
 	}
-	if provider.ServiceAccount || len(a.ServiceAccount) > 0 {
-		return a.validateServiceAccount(provider)
+	if p.ServiceAccount || len(a.ServiceAccount) > 0 {
+		return a.validateServiceAccount(p)
 	}
-	return a.validateTokens(provider)
-}
-
-func (a *Auth) validateTokens(provider Provider) error {
-	if a.APIKey != "" {
-		if !provider.Key || a.AccessToken != "" {
-			return ErrAuthFileInvalid
-		}
-		return nil
-	}
-	if provider.KeyOnly {
-		return ErrAuthFileInvalid
-	}
-	if a.AccessToken == "" || a.RefreshToken == "" || a.ExpiresAt.IsZero() ||
-		(a.Provider == "codex" && a.AccountID == "") {
+	if !p.Key || (p.KeyOnly && strings.TrimSpace(a.APIKey) == "") || strings.ContainsAny(a.APIKey, "\r\n") {
 		return ErrAuthFileInvalid
 	}
 	return nil
-}
-
-// jwtClaims decodes the payload without verifying the signature.
-func jwtClaims(token string, v any) error {
-	parts := strings.Split(token, ".")
-	if len(parts) != 3 {
-		return errors.New("decode JWT: expected three parts")
-	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil || json.Unmarshal(payload, v) != nil {
-		return errors.New("decode JWT: invalid claims")
-	}
-	return nil
-}
-
-// emailFromJWT is display only, so a token that does not decode gives no email.
-func emailFromJWT(token string) string {
-	var claims struct {
-		Email string `json:"email"`
-	}
-	_ = jwtClaims(token, &claims)
-	return claims.Email
 }
 
 type authValues struct {
-	provider        string
-	access, account string
-	refresh         string
-	apiKey          string
-	serviceAccount  json.RawMessage
-	expires         time.Time
-	secrets         []string
-	exchanges       uint64
+	apiKey, keyHeader string
+	serviceAccount    json.RawMessage
+	secrets           []string
 }
 
 func (a *Auth) credentials() authValues {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.values()
+	return authValues{apiKey: a.APIKey, keyHeader: a.keyHeader, serviceAccount: a.ServiceAccount, secrets: a.secrets()}
 }
 
-func (a *Auth) values() authValues {
-	return authValues{provider: a.Provider, access: a.AccessToken, refresh: a.RefreshToken, account: a.AccountID, apiKey: a.APIKey, expires: a.ExpiresAt,
-		serviceAccount: append(json.RawMessage(nil), a.ServiceAccount...),
-		secrets:        a.secrets(), exchanges: a.exchanges}
-}
-
-// Revision identifies only credentials, not public profile changes.
 func (a *Auth) Revision() string { return a.credentials().revision() }
 
 func (v authValues) setHeaders(h http.Header) {
-	h.Del("x-api-key")
-	provider, _ := ProviderByID(v.provider)
-	if v.apiKey != "" && provider.KeyHeader != "" {
-		h.Del("Authorization")
-		h.Set(provider.KeyHeader, v.apiKey)
+	if v.apiKey == "" {
 		return
 	}
-	token := v.access
-	if v.apiKey != "" {
-		token = v.apiKey
+	if v.keyHeader != "" {
+		h.Set(v.keyHeader, v.apiKey)
+		return
 	}
-	h.Set("Authorization", "Bearer "+token)
+	h.Set("Authorization", "Bearer "+v.apiKey)
 }
 
 func (a *Auth) secretValues() []string {
-	a.mu.Lock()
-	secrets := a.secrets()
-	a.mu.Unlock()
 	a.tokenMu.Lock()
-	secrets = append(secrets, a.token)
-	a.tokenMu.Unlock()
-	return secrets
-}
-
-func LockFile(ctx context.Context, path string) (release func() error, err error) {
-	for {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		// A dead owner's OS lock dies with the process. The file stays on disk so owners never split between two files.
-		release, acquired, err := fileio.TryLockFile(path)
-		if err != nil || acquired {
-			return release, err
-		}
-		if err := wait(ctx, lockPollInterval); err != nil {
-			return nil, err
-		}
-	}
-}
-
-// A concurrent token exchange counts toward this request's single refresh.
-func (a *Auth) refreshIfCurrent(ctx context.Context, client *Client, sent authValues) (bool, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.exchanges != sent.exchanges {
-		return true, nil
-	}
-	if a.values().revision() != sent.revision() {
-		return false, nil
-	}
-	return true, authRejection(a.refresh(ctx, client), a.values())
-}
-
-func (a *Auth) refresh(ctx context.Context, client *Client) (err error) {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if a.values().key() {
-		return nil
-	}
-	// Every process sharing this file waits here, so a rotating refresh token is exchanged once.
-	release, err := LockFile(ctx, a.path+".lock")
-	if err != nil {
-		return fmt.Errorf("lock authentication refresh: %w", err)
-	}
-	defer func() { err = errors.Join(err, release()) }()
-	sent := a.values()
-	defer func() { err = authRejection(err, sent) }()
-	if adopted, err := a.adoptFileRefresh(sent.revision()); err != nil || adopted {
-		return err
-	}
-	next := &Auth{Provider: a.Provider, AccessToken: a.AccessToken, RefreshToken: a.RefreshToken, IDToken: a.IDToken, AccountID: a.AccountID, Email: a.Email, path: a.path}
-	endpoint, contentType, body, headers, err := next.refreshRequest(client.version)
-	if err != nil {
-		return err
-	}
-	token, err := exchangeTokens(ctx, client.http, endpoint, contentType, body, headers, 3600)
-	if err != nil {
-		return err
-	}
-	a.exchanges++
-	if token.RefreshToken == "" {
-		token.RefreshToken = next.RefreshToken
-	}
-	if token.IDToken == "" {
-		token.IDToken = next.IDToken
-	}
-	next.AccessToken, next.RefreshToken, next.IDToken = token.AccessToken, token.RefreshToken, token.IDToken
-	next.ExpiresAt = time.Now().Add(time.Duration(token.ExpiresIn) * time.Second)
-	// A login that landed during the exchange replaces its result.
-	if adopted, err := a.adoptFileRefresh(sent.revision()); err != nil || adopted {
-		return err
-	}
-	if err := next.Save(next.path); err != nil {
-		return &ErrProviderRejected{Body: "cannot persist refreshed authentication; run theora login <provider>", Cause: err}
-	}
-	return a.adopt(next)
-}
-
-// Refresh-token-only login replacements must also supersede an in-flight exchange.
-func (a *Auth) adoptFileRefresh(sent string) (bool, error) {
-	current, err := LoadAuth(a.path)
-	if err != nil {
-		return false, &ErrProviderRejected{Body: "cannot read authentication before saving refresh; run theora login <provider>", Cause: err}
-	}
-	return current.Revision() != sent, a.adopt(current)
-}
-
-func (a *Auth) refreshRequest(version string) (string, string, io.Reader, http.Header, error) {
-	clientID, endpoint := oauthClientID, defaultTokenURL
-	contentType := "application/json"
-	headers := make(http.Header)
-	switch a.Provider {
-	case "codex":
-	case "claude":
-		login := ClaudeLoginConfig()
-		clientID, endpoint = login.ClientID, login.TokenURL
-		headers.Set("User-Agent", claudeVersion.userAgent(version))
-	case "xai":
-		clientID, endpoint = xaiClientID, xaiTokenURL
-		contentType = "application/x-www-form-urlencoded"
-		headers.Set("Accept", "application/json")
-	default:
-		return "", "", nil, nil, &ErrProviderRejected{Body: "unsupported authentication provider"}
-	}
-	fields := map[string]string{"grant_type": "refresh_token", "client_id": clientID, "refresh_token": a.RefreshToken}
-	if a.Provider == "xai" {
-		form := url.Values{}
-		for key, value := range fields {
-			form.Set(key, value)
-		}
-		return endpoint, contentType, strings.NewReader(form.Encode()), headers, nil
-	}
-	body, _ := json.Marshal(fields)
-	return endpoint, contentType, bytes.NewReader(body), headers, nil
-}
-
-func (a *Auth) adopt(next *Auth) error {
-	if next.Provider != a.Provider || next.values().key() != a.values().key() {
-		return ErrAuthFileInvalid
-	}
-	a.AccessToken, a.RefreshToken, a.IDToken = next.AccessToken, next.RefreshToken, next.IDToken
-	a.AccountID, a.ExpiresAt = next.AccountID, next.ExpiresAt
-	a.Email, a.APIKey = next.Email, next.APIKey
-	a.ServiceAccount = append(json.RawMessage(nil), next.ServiceAccount...)
-	return nil
+	defer a.tokenMu.Unlock()
+	return append(a.secrets(), a.token)
 }
 
 type tokenResponse struct {
-	status  int
-	Account struct {
-		UUID  string `json:"uuid"`
-		Email string `json:"email_address"`
-	} `json:"account"`
-	AccessToken  string `json:"access_token"`
-	RefreshToken string `json:"refresh_token"`
-	IDToken      string `json:"id_token"`
-	ExpiresIn    int64  `json:"expires_in"`
+	AccessToken string `json:"access_token"`
+	ExpiresIn   int64  `json:"expires_in"`
 }
 
-type tokenRefused struct {
-	Status int
-	Code   string
-}
+type tokenRefused struct{ Status int }
 
-func (e *tokenRefused) Error() string { return "token exchange rejected" + e.Code }
+func (e *tokenRefused) Error() string { return "service account token exchange rejected" }
 
-type tokenInvalid struct {
-	Status int
-	Body   string
-}
+type tokenInvalid struct{ Status int }
 
-func (e *tokenInvalid) Error() string { return e.Body }
+func (e *tokenInvalid) Error() string { return "invalid service account token response" }
 
-// OAuth deliberately treats every exchange failure as rejected credentials.
-func exchangeTokens(ctx context.Context, client *http.Client, endpoint, contentType string, body io.Reader, headers http.Header, defaultExpiresIn int64) (tokenResponse, error) {
-	token, err := postToken(ctx, client, endpoint, contentType, body, headers, defaultExpiresIn)
-	if err == nil {
-		return token, nil
-	}
-	if ctx.Err() != nil {
-		return token, ctx.Err()
-	}
-	status, message := token.status, "token exchange failed"
-	if status >= 200 && status < 300 {
-		message = "invalid token response"
-	}
-	if status != 0 && (status < 200 || status >= 300) {
-		message = "token exchange rejected"
-	}
-	var refused *tokenRefused
-	var invalid *tokenInvalid
-	if errors.As(err, &refused) {
-		status, message = refused.Status, refused.Error()
-	}
-	if errors.As(err, &invalid) {
-		status, message = invalid.Status, invalid.Error()
-	}
-	return token, &ErrProviderRejected{Status: status, Body: message + "; run theora login <provider>"}
-}
-
-// Records transport facts without retaining an upstream body or choosing an auth policy.
-func postToken(ctx context.Context, client *http.Client, endpoint, contentType string, body io.Reader, headers http.Header, defaultExpiresIn int64) (tokenResponse, error) {
-	token := tokenResponse{ExpiresIn: defaultExpiresIn}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, body)
+func postToken(ctx context.Context, client *http.Client, body io.Reader) (tokenResponse, error) {
+	token := tokenResponse{ExpiresIn: 3600}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, serviceTokenURL, body)
 	if err != nil {
-		return token, &tokenInvalid{Body: "invalid token endpoint"}
+		return token, err
 	}
-	for key, values := range headers {
-		req.Header[key] = values
-	}
-	req.Header.Set("Content-Type", contentType)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	// A credential assertion must never follow a redirect, including 307/308.
 	transport := *client
 	transport.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -375,38 +123,17 @@ func postToken(ctx context.Context, client *http.Client, endpoint, contentType s
 		return token, err
 	}
 	defer resp.Body.Close()
-	token.status = resp.StatusCode
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return token, &tokenRefused{resp.StatusCode}
+	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
 	if err != nil {
 		return token, err
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return token, &tokenRefused{Status: resp.StatusCode, Code: oauthErrorCode(bytes.NewReader(data))}
-	}
-	if len(data) > 1<<20 || json.Unmarshal(data, &token) != nil {
-		return token, &tokenInvalid{Status: resp.StatusCode, Body: "invalid token response"}
-	}
-	if token.AccessToken == "" || token.ExpiresIn <= 0 || token.ExpiresIn > int64((1<<63-1)/time.Second) {
-		return token, &tokenInvalid{Status: resp.StatusCode, Body: "incomplete token response"}
+	if len(data) > 1<<20 || json.Unmarshal(data, &token) != nil || token.AccessToken == "" || token.ExpiresIn <= 0 || token.ExpiresIn > int64((1<<63-1)/time.Second) {
+		return token, &tokenInvalid{resp.StatusCode}
 	}
 	return token, nil
-}
-
-// Only the bounded OAuth identifier is safe to retain; descriptions may contain secrets.
-func oauthErrorCode(body io.Reader) string {
-	var response struct {
-		Error string `json:"error"`
-	}
-	data, err := io.ReadAll(io.LimitReader(body, 1<<20))
-	if err != nil || json.Unmarshal(data, &response) != nil || len(response.Error) == 0 || len(response.Error) > 64 {
-		return ""
-	}
-	for _, c := range response.Error {
-		if (c < 'a' || c > 'z') && c != '_' {
-			return ""
-		}
-	}
-	return " (" + response.Error + ")"
 }
 
 func (auth *Auth) Save(path string) error {

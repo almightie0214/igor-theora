@@ -12,7 +12,7 @@ func redactOwned(value any) any {
 	return redactValue(value, secrets)
 }
 
-var secretFields = []string{"access_token", "refresh_token", "id_token", "authorization", "code", "code_verifier", "api_key", "x-api-key", "session_key", "private_key"}
+var secretFields = []string{"access_token", "refresh_token", "id_token", "authorization", "code", "code_verifier", "api_key", "x-api-key", "x-goog-api-key", "session_key", "private_key"}
 
 func secretKey(key string) bool {
 	for _, field := range secretFields {

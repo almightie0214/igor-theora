@@ -42,26 +42,26 @@ func TestSRTChatWebSearch(t *testing.T) {
 	}
 	first, second := search(q), search(retry)
 	citation := fact + " (" + source + ")"
-	const unsupported = "검색이 없는 provider: claude"
+	const unsupported = "검색이 없는 provider: anthropic"
 	hit := codex.Item{Kind: "web_search_call", Raw: json.RawMessage("{\"type\":\"web_search_call\",\"status\":\"completed\",\"action\":{\"type\":\"search\",\"sources\":[{\"url\":\"https://press.example/editions\"}]}}")}
 	readerResult := chatQuote(fact, source)
 	readerResult.Items = append([]codex.Item{hit}, readerResult.Items...)
 	s := chatStart(t, projectRepo(t), testdir.ByModel(map[string]testdir.Answer{
 		"chat": testdir.Steps(testdir.Fixed(testdir.Text("Ready.")), testdir.Fixed(testdir.Reply(first)),
 			chatToolReply(t, first.CallID, testdir.Text(citation), fact, source), testdir.Fixed(testdir.Reply(second)),
-			chatToolReply(t, second.CallID, testdir.Text(unsupported), "검색", "없는", "claude")),
+			chatToolReply(t, second.CallID, testdir.Text(unsupported), "검색", "없는", "anthropic")),
 		"reader": testdir.Steps(testdir.Check(readerResult, func(req codex.Request) {
 			if !slices.ContainsFunc(req.Tools, func(tool codex.ToolSpec) bool { return tool.Builtin == "web_search" }) || !testdir.ContainsText(req, "print run") {
 				t.Errorf("reader did not receive the search tool and query: %+v", req)
 			}
 		})),
 	}))
-	s.chatReader("codex")
+	s.chatReader("openai")
 	s.sendMessage(s.path, q)
 	s.chatAnswer(q, fact, source)
-	s.chatReader("claude")
+	s.chatReader("anthropic")
 	s.sendMessage(s.path, retry)
-	s.chatAnswer(retry, "검색", "없는", "claude")
+	s.chatAnswer(retry, "검색", "없는", "anthropic")
 }
 
 // Behavior 11: reading a URL answers with facts and their source, while a cross-site redirect leaves the material unavailable.
@@ -98,7 +98,7 @@ func TestSRTChatReadWebPage(t *testing.T) {
 		"reader": testdir.Steps(brief(source, fetch), chatToolReply(t, fetch.CallID, chatQuote(fact, source), fact),
 			brief(moved, redirect), chatToolReply(t, redirect.CallID, testdir.CallReply("result", "found", false, "items", []string{unavailable}), "다른 사이트")),
 	}))
-	s.chatReader("codex")
+	s.chatReader("openai")
 	s.call("POST", "/api/permissions", map[string]string{"action": "web", "target": "127.0.0.1", "effect": "allow"}, 200)
 	s.sendMessage(s.path, ask(source))
 	s.chatAnswer(ask(source), fact, source)

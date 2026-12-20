@@ -16,7 +16,8 @@ func (roles Roles) Decision(ctx context.Context, target config.Target, body []by
 	if err != nil {
 		return nil, "", err
 	}
-	files, _, err := accountFiles(pool.dir, target.Provider, order)
+	p, _ := pool.providers.Find(target.Provider)
+	files, _, err := accountFiles(pool.dir, p, order)
 	if err != nil {
 		return nil, "", err
 	}
@@ -55,10 +56,11 @@ func (roles Roles) Decision(ctx context.Context, target config.Target, body []by
 }
 
 func (roles Roles) LookupUsage(ctx context.Context, d codex.Destination, id string) (codex.Usage, bool, error) {
-	if d.Provider != "codex" {
+	if d.Provider != "openai" {
 		return codex.Usage{}, false, nil
 	}
-	files, _, err := accountFiles(roles.pool.dir, d.Provider, orderDoc{})
+	p, _ := roles.pool.providers.Find(d.Provider)
+	files, _, err := accountFiles(roles.pool.dir, p, orderDoc{})
 	if err != nil {
 		return codex.Usage{}, false, err
 	}
@@ -66,11 +68,11 @@ func (roles Roles) LookupUsage(ctx context.Context, d codex.Destination, id stri
 		if file.key != d.Account {
 			continue
 		}
-		auth, e := file.auth(d.Provider)
+		auth, e := file.auth(p)
 		if e != nil {
 			return codex.Usage{}, false, e
 		}
-		return codex.NewClient(auth, codex.CodexOptions(auth), roles.pool.http).LookupUsage(ctx, id)
+		return codex.NewClient(auth, codex.OpenAIOptions(), roles.pool.http).LookupUsage(ctx, id)
 	}
 	return codex.Usage{}, false, errors.New("사용량 확인에 기존 계정이 필요합니다")
 }

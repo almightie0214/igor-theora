@@ -6,72 +6,24 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"time"
 )
 
-// WithVersion resolves the version before a group of concurrent requests starts.
-func (c Client) WithVersion(ctx context.Context) (*Client, error) {
-	if err := c.prepareVersion(ctx); err != nil {
-		return nil, err
-	}
-	return &c, nil
-}
-
-func (c *Client) prepareVersion(ctx context.Context) error {
-	if c.source == nil || c.version != "" {
-		return nil
-	}
-	var err error
-	c.version, err = c.source.load(ctx, c.http, false)
-	return err
-}
-
-func (c *Client) prepareAuth(ctx context.Context) (bool, error) {
-	if err := ctx.Err(); err != nil {
-		return false, err
-	}
-	if err := c.prepareVersion(ctx); err != nil {
-		return false, err
-	}
-	sent := c.auth.credentials()
-	if sent.key() || time.Now().Add(60*time.Second).Before(sent.expires) {
-		return false, nil
-	}
-	return c.auth.refreshIfCurrent(ctx, c, sent)
-}
-
-// Same expiry check and single 401 refresh as Complete.
-func (c Client) query(ctx context.Context, endpoint, model string, limit int64) ([]byte, error) {
-	refreshed, err := c.prepareAuth(ctx)
+func (c *Client) query(ctx context.Context, endpoint, model string, limit int64) ([]byte, error) {
+	resp, sent, err := c.get(ctx, endpoint)
 	if err != nil {
 		return nil, err
 	}
-	var known []string
-	for {
-		resp, sent, err := c.get(ctx, endpoint)
-		known = append(known, sent.secrets...)
-		if err != nil {
-			return nil, err
+	known := sent.secrets
+	if resp.StatusCode == http.StatusTooManyRequests {
+		err := c.quotaLimit(ctx, resp, nil, known, c.headerQuota(resp, nil, model))
+		resp.Body.Close()
+		if err == nil {
+			err = &ErrQuotaReached{Body: "provider query rate limited"}
 		}
-		if resp.StatusCode == http.StatusUnauthorized && !sent.key() && !refreshed {
-			resp.Body.Close()
-			refreshed, err = c.auth.refreshIfCurrent(ctx, &c, sent)
-			if err != nil {
-				return nil, err
-			}
-			continue
-		}
-		if resp.StatusCode == http.StatusTooManyRequests {
-			err := c.quotaLimit(ctx, resp, nil, known, c.headerQuota(resp, nil, model))
-			resp.Body.Close()
-			if err == nil {
-				err = &ErrQuotaReached{Body: "provider query rate limited"}
-			}
-			return nil, authRejection(err, sent)
-		}
-		data, err := c.readQuery(ctx, resp, known, limit)
-		return data, authRejection(err, sent)
+		return nil, authRejection(err, sent)
 	}
+	data, err := c.readQuery(ctx, resp, known, limit)
+	return data, authRejection(err, sent)
 }
 
 func (c *Client) get(ctx context.Context, endpoint string) (*http.Response, authValues, error) {
@@ -80,7 +32,6 @@ func (c *Client) get(ctx context.Context, endpoint string) (*http.Response, auth
 	if err != nil {
 		return nil, authValues{}, errors.New("invalid provider query endpoint")
 	}
-	c.setHeaders(req, "")
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.authorized(ctx, req, &sent)
 	if err != nil {

@@ -21,9 +21,9 @@ func TestTaskMeasuresUnknownEfforts(t *testing.T) {
 	t.Parallel()
 	f := newTask(t)
 	testdir.Write(t, filepath.Join(f.opts.Home, "config", "theora.json"), `{"no_progress_minutes":3,"roles":{
-"orchestrator":[{"provider":"codex","model":"planner","effort":"low","context_window":1000}],
-"implementer":[{"provider":"codex","model":"author","effort":"xhigh","context_window":1000},{"provider":"codex","model":"backup","effort":"medium","context_window":1000}],
-"reviewer":[{"provider":"codex","model":"review","effort":"low","context_window":1000}]}}`)
+"orchestrator":[{"provider":"openai","model":"planner","effort":"low","context_window":1000}],
+"implementer":[{"provider":"openai","model":"author","effort":"xhigh","context_window":1000},{"provider":"openai","model":"backup","effort":"medium","context_window":1000}],
+"reviewer":[{"provider":"openai","model":"review","effort":"low","context_window":1000}]}}`)
 	var mu sync.Mutex
 	probes := map[string]int{}
 	work := testdir.ModelHandler(t, testdir.ByModel(map[string]testdir.Answer{
@@ -65,8 +65,8 @@ func TestTaskMeasuresUnknownEfforts(t *testing.T) {
 			}
 		}
 	}
-	for _, want := range []string{"codex/author effort 실측: 지원 low, medium, high", "codex/backup effort 실측: 지원 low, high, xhigh, max", "codex/backup effort 실측 중 판정하지 못한 수준: medium",
-		`roles.implementer: codex/author: effort "xhigh"를 지원하지 않습니다(지원: low, medium, high)`} {
+	for _, want := range []string{"openai/author effort 실측: 지원 low, medium, high", "openai/backup effort 실측: 지원 low, high, xhigh, max", "openai/backup effort 실측 중 판정하지 못한 수준: medium",
+		`roles.implementer: openai/author: effort "xhigh"를 지원하지 않습니다(지원: low, medium, high)`} {
 		if !strings.Contains(f.log.String(), want) {
 			t.Errorf("progress lacks %q:\n%s", want, f.log.String())
 		}

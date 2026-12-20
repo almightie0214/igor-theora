@@ -51,7 +51,7 @@ func (e *Engine) SetMode(id, mode string) error {
 // chatModel reads the conversation's model at each call, so a change applies to the next call.
 type chatModel struct{ l *live }
 
-func (m chatModel) bind() (session.Provider, config.Target, error) {
+func (m chatModel) bind() (session.Provider, config.ChatTarget, error) {
 	e := m.l.Engine
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -61,7 +61,8 @@ func (m chatModel) bind() (session.Provider, config.Target, error) {
 	if e.chatModels == nil {
 		return nil, m.l.model, errors.New("provider: 역할 설정 없음")
 	}
-	return e.chatModels(m.l.model), m.l.model, nil
+	p, err := e.chatModels(m.l.model)
+	return p, m.l.model, err
 }
 
 // Complete names the chosen model in its error; the assistant never falls back to another one.
@@ -69,7 +70,6 @@ func (m chatModel) Complete(ctx context.Context, req codex.Request) (codex.Respo
 	p, t, err := m.bind()
 	if err == nil {
 		var res codex.Response
-		req.DeveloperContract = true
 		if res, err = p.Complete(ctx, req); err == nil || ctx.Err() != nil {
 			return res, err
 		}
@@ -94,7 +94,7 @@ func (m chatModel) RefreshWindow(ctx context.Context, provider, model string) (i
 
 // SetModel changes the conversation's model from its next model call. Another provider
 // cannot read the previous provider's reasoning, so the conversation says so.
-func (e *Engine) SetModel(id string, t config.Target) error {
+func (e *Engine) SetModel(id string, t config.ChatTarget) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	c, err := e.Store.Conversation(id)

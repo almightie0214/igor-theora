@@ -25,7 +25,7 @@ let inflight = 0
 // Serve a conversation, its list entry beside other served conversations and its read receipt, and return its browser address.
 export function conversation(fields: Partial<View> = {}) {
   const view: View = {id: 'spring', title: 'Spring planting', repo, status: 'idle', active_at: stamp, usage, unread: false,
-    mode: 'default', model: {provider: 'codex', model: 'fixture', effort: 'medium'}, tasks: [], items: [], todos: [], turns: [], canvas: {frames: 0, rev: 0},
+    mode: 'default', model: {provider: 'openai', model: 'fixture', effort: 'medium'}, tasks: [], items: [], todos: [], turns: [], canvas: {frames: 0, rev: 0},
     sent: [], waiting: [], stream: '', pending: null, ...fields}
   const listed = replies.get('/api/conversations')
   replies.set('/api/conversations', [view, ...(Array.isArray(listed) ? listed.filter((c: View) => c.id !== view.id) : [])])
@@ -125,7 +125,7 @@ const browser = (window as unknown as {happyDOM: {setViewport(size: {width: numb
 beforeEach(() => {
   browser.setViewport({width: 1440})
   replies = new Map<string, unknown>([
-    ['/api/tasks', []], ['/api/conversations', []], ['/api/accounts', {accounts: []}], ['/api/health', {ok:true}],
+    ['/api/settings/providers', {custom_providers:[]}], ['/api/tasks', []], ['/api/conversations', []], ['/api/accounts', {accounts: []}], ['/api/health', {ok:true}],
     ['/api/projects', [{repo, name: 'Orchard'}]], ['/api/projects/branch', {branch: 'main'}],
     ['/api/models/used', {models: [], problems: {}, effort_candidates: []}], ['/api/conversations/defaults', {mode: 'default',model:null}], ['/api/permissions', {rules: []}],
   ])

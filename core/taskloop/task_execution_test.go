@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -113,7 +112,6 @@ func TestTaskCoordinatorNoProgressStops(t *testing.T) {
 // Behavior 30: persistent model failures identify the affected piece and the reason it failed.
 func TestTaskPieceModelFailure(t *testing.T) {
 	t.Parallel()
-	t.Run("subscription registry unavailable", checkRegistryPieceFailure)
 	f := newTask(t)
 	const piece = "Write the migration notes"
 	f.coord = turns(respond(call("spawn", "description", piece), call("wait"), call("propose_done", "reason", "inspect candidate")))
@@ -135,76 +133,6 @@ func TestTaskPieceModelFailure(t *testing.T) {
 		}
 	}
 	t.Fatalf("no retry failure for %q in %s (run: %v)", piece, pieces, runErr)
-}
-
-func checkRegistryPieceFailure(t *testing.T) {
-	t.Parallel()
-	f := newTask(t)
-	// The planner uses a key, but this model is only available by subscription.
-	for _, suffix := range []string{"-2", "-3"} {
-		testdir.Write(t, filepath.Join(f.opts.Profile, ".theora", "secrets", "codex-auth"+suffix+".json"),
-			`{"provider":"codex","account_id":"member","access_token":"access","refresh_token":"refresh","expires_at":"2099-01-01T00:00:00Z"}`)
-	}
-	var online atomic.Bool
-	var queries atomic.Int32
-	const piece = "Write the migration notes"
-	wait := call("wait")
-	planner := testdir.Steps(
-		testdir.Fixed(respond(call("spawn", "description", piece), wait)),
-		testdir.Check(respond(call("spawn", "description", "Retry after recovery"), call("wait"), call("propose_done", "reason", "ready")), func(q codex.Request) {
-			if !strings.Contains(testdir.ToolOutput(q, wait.CallID), "registry.npmjs.org") || queries.Load() != 1 {
-				t.Errorf("planner missed the failure or requested the registry %d times", queries.Load())
-			}
-			online.Store(true)
-		}),
-	)
-	author := func(r *http.Request, req codex.Request) (codex.Response, error) {
-		if r.Host == "chatgpt.com" {
-			const contract = "당신은 Task의 한 조각을 맡은 구현자다"
-			if len(req.Items) == 0 || req.Items[0].Role != "developer" || !strings.Contains(req.Items[0].Text, contract) || strings.Contains(req.Instructions, contract) {
-				t.Error("missing or duplicated developer contract in the subscription request")
-			}
-			return f.impl(r, req)
-		}
-		return codex.Response{}, &testdir.HTTPError{Status: 404, Body: `{"error":{"code":"model_not_found"}}`}
-	}
-	reply := testdir.ModelHandler(t, testdir.ByModel(map[string]testdir.Answer{
-		"planner": planner, "author": author, "review": f.review,
-	}))
-	f.server = testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Host == "api.openai.com" && r.URL.Path == "/v1/models" {
-			w.Write([]byte(`{"data":[{"id":"planner"},{"id":"author"},{"id":"review"}]}`))
-			return
-		}
-		if r.Host == "registry.npmjs.org" && r.URL.Path == "/@openai/codex/latest" {
-			queries.Add(1)
-			if !online.Load() {
-				http.Error(w, "offline", 503)
-				return
-			}
-			w.Write([]byte(`{"version":"1.8.42"}`))
-			return
-		}
-		reply(w, r)
-	})
-	f.finish()
-	if result := f.result(); result.Reason != "passed" || queries.Load() != 2 {
-		t.Fatalf("registry requests %d, Task result %+v", queries.Load(), result)
-	}
-	pieces := f.pieces()
-	for _, raw := range pieces {
-		var p struct {
-			Description string
-			Report      struct{ Status, Detail string }
-		}
-		if err := json.Unmarshal(raw, &p); err != nil {
-			t.Fatal(err)
-		}
-		if p.Description == piece && p.Report.Status == "error" && strings.Contains(p.Report.Detail, "https://registry.npmjs.org/@openai/codex/latest") && strings.Contains(p.Report.Detail, "503") {
-			return
-		}
-	}
-	t.Fatalf("missing registry failure in %s", pieces)
 }
 
 // Behavior 31: rollback restores the selected file version and is refused while another piece is active.

@@ -51,19 +51,15 @@ func parseServiceAccount(raw []byte) (serviceAccount, error) {
 }
 
 func (a *Auth) validateServiceAccount(provider Provider) error {
-	if !provider.ServiceAccount || a.APIKey != "" || a.AccessToken != "" || a.RefreshToken != "" {
+	if !provider.ServiceAccount || a.APIKey != "" {
 		return ErrAuthFileInvalid
 	}
 	_, err := parseServiceAccount(a.ServiceAccount)
 	return err
 }
 
-func (v authValues) key() bool { return v.apiKey != "" || len(v.serviceAccount) > 0 }
-
 // KeyIdentity is independent of formatting and derived access tokens.
 func (a *Auth) KeyIdentity() string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
 	if len(a.ServiceAccount) > 0 {
 		sa, _ := parseServiceAccount(a.ServiceAccount)
 		return sa.ClientEmail + "\x00" + sa.PrivateKeyID
@@ -71,9 +67,8 @@ func (a *Auth) KeyIdentity() string {
 	return a.APIKey
 }
 
-// Called only while mu is held; tokenMu is deliberately independent of mu.
 func (a *Auth) secrets() []string {
-	secrets := []string{a.AccessToken, a.RefreshToken, a.IDToken, a.APIKey, string(a.ServiceAccount)}
+	secrets := []string{a.APIKey, string(a.ServiceAccount)}
 	if len(a.ServiceAccount) > 0 {
 		sa, _ := parseServiceAccount(a.ServiceAccount)
 		secrets = append(secrets, sa.PrivateKey)
@@ -84,9 +79,8 @@ func (a *Auth) secrets() []string {
 func (a *Auth) bearer(ctx context.Context, client *Client, sent authValues, stale string) (string, error) {
 	a.tokenMu.Lock()
 	defer a.tokenMu.Unlock()
-	revision := sent.revision()
 	now := time.Now()
-	if a.tokenFor == revision && now.Add(60*time.Second).Before(a.tokenUntil) && a.token != stale {
+	if now.Add(60*time.Second).Before(a.tokenUntil) && a.token != stale {
 		return a.token, nil
 	}
 	sa, err := parseServiceAccount(sent.serviceAccount)
@@ -97,13 +91,12 @@ func (a *Auth) bearer(ctx context.Context, client *Client, sent authValues, stal
 	if err != nil {
 		return "", errors.New("sign service account assertion failed")
 	}
-	endpoint := serviceTokenURL
 	form := url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:jwt-bearer"}, "assertion": {assertion}}
-	token, err := postToken(ctx, client.http, endpoint, "application/x-www-form-urlencoded", strings.NewReader(form.Encode()), nil, 3600)
+	token, err := postToken(ctx, client.http, strings.NewReader(form.Encode()))
 	if err != nil {
 		return "", serviceTokenError(err, sent)
 	}
-	a.token, a.tokenFor = token.AccessToken, revision
+	a.token = token.AccessToken
 	a.tokenUntil = now.Add(time.Duration(token.ExpiresIn) * time.Second)
 	return a.token, nil
 }
@@ -138,6 +131,9 @@ func serviceTokenError(err error, sent authValues) error {
 
 // Both model POST and query GET keep URL, bearer, redaction and rejection on one snapshot.
 func (c *Client) authorized(ctx context.Context, req *http.Request, sent *authValues) (*http.Response, error) {
+	for name, value := range c.opts.Headers {
+		req.Header.Set(name, value)
+	}
 	if len(sent.serviceAccount) == 0 {
 		sent.setHeaders(req.Header)
 		return c.http.Do(req)

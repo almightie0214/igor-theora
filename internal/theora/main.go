@@ -59,7 +59,7 @@ func Main(window func([]string) error) error {
 }
 
 // Locate finds, once per process, the Theora home and the user profile a command line
-// runs with. login needs no home.
+// runs with. Built-in providers need no home to register credentials.
 func Locate(args []string) (home, profile string, err error) {
 	if err := checkArgs(args); err != nil {
 		return "", "", err
@@ -67,7 +67,7 @@ func Locate(args []string) (home, profile string, err error) {
 	if args[0] == "measure" {
 		return "", "", nil
 	}
-	if profile, err = config.Profile(); err != nil || args[0] == "login" {
+	if profile, err = config.Profile(); err != nil || args[0] == "login" && !strings.HasPrefix(args[1], "custom:") {
 		return "", profile, err
 	}
 	home, err = config.HomeDir()
@@ -91,7 +91,7 @@ func Command(ctx context.Context, args []string, home, profile string, client *h
 	ctx, stop := commandContext(ctx, args[0])
 	defer stop()
 	if args[0] == "login" {
-		return login(ctx, profile, args[1])
+		return login(ctx, home, profile, args[1])
 	}
 	if linkCommand(args) {
 		return printLogin(ctx, home, out)
@@ -124,7 +124,7 @@ func databaseCommand(ctx context.Context, args []string, home, profile string, c
 		return accountStatus(home, profile, db, out)
 	}
 	if args[0] == "logout" {
-		return logoutCommand(ctx, profile, db, args[1], out)
+		return logoutCommand(ctx, home, profile, db, args[1], out)
 	}
 	if db == nil {
 		return fmt.Errorf("없는 Task: %s", args[1])
@@ -236,17 +236,26 @@ func execute(ctx context.Context, args []string, home, profile string, db *store
 	}
 }
 
-func login(ctx context.Context, profile, name string) error {
+func login(ctx context.Context, home, profile, name string) error {
 	dir, err := config.SecretsDir(profile)
 	if err != nil {
 		return err
 	}
-	if p, ok := codex.ProviderByID(name); ok && p.KeyOnly {
-		restore, err := hideInput(os.Stdin)
+	p, ok := codex.ProviderByID(name)
+	if strings.HasPrefix(name, "custom:") {
+		registry, err := provider.Providers(home)
 		if err != nil {
 			return err
 		}
-		defer restore()
+		p, ok = registry.Find(name)
 	}
-	return provider.Login(ctx, dir, name, os.Stdin, os.Stderr)
+	if !ok {
+		return fmt.Errorf("알 수 없는 제공자: %s", name)
+	}
+	restore, err := hideInput(os.Stdin)
+	if err != nil {
+		return err
+	}
+	defer restore()
+	return provider.Login(ctx, dir, p, os.Stdin, os.Stderr)
 }

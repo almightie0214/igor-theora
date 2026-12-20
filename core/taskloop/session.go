@@ -217,7 +217,6 @@ func (p usageProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 		p.run.abort(err)
 		return codex.Response{}, err
 	}
-	req.DeveloperContract = true
 	return p.Provider.Complete(p.metered(ctx, round), req)
 }
 func (p usageProvider) metered(ctx context.Context, round int) context.Context {

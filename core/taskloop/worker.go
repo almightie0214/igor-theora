@@ -60,13 +60,18 @@ func (r *run) workerWithDeny(ctx context.Context, dir, cache, state string, read
 	policy.Stall = r.opts.stall
 	policy.Network = r.decideNetwork
 	env := sandbox.Env{Home: r.opts.Home, State: state, Cache: cache, Profile: r.opts.Profile}
-	if runtime.GOOS == "windows" {
-		env.Temp = filepath.Join(filepath.Dir(r.work), "temp-"+rand.Text())
-		if err := os.Mkdir(env.Temp, 0700); err != nil {
-			return nil, r.startFailure(ctx, err)
+	start := r.opts.StartWorker
+	if start == nil {
+		start = sandbox.Start
+		// Only srt uses private temp folders. Their presence requires grant recovery.
+		if runtime.GOOS == "windows" {
+			env.Temp = filepath.Join(filepath.Dir(r.work), "temp-"+rand.Text())
+			if err := os.Mkdir(env.Temp, 0700); err != nil {
+				return nil, r.startFailure(ctx, err)
+			}
 		}
 	}
-	w, err := r.opts.StartWorker(ctx, r.opts.WorkerExe, dir, policy, env)
+	w, err := start(ctx, r.opts.WorkerExe, dir, policy, env)
 	if err != nil {
 		return nil, r.startFailure(ctx, err)
 	}

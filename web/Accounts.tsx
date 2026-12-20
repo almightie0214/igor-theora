@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { accountName, errorText, request, type Account, type AccountList, type AccountProvider } from './api'
 import { AccountDialog, type AddStep } from './AccountDialog'
+import { CustomProviders } from './CustomProviders'
 import { Icon, IconButton } from './icons'
 import { OrderHandle, reordered, SettingsDialog } from './SettingsControls'
 import { QuotaBars, useNow } from './Quota'
@@ -19,14 +20,12 @@ function AccountUsage({a,now,add}: {a:Account; now:number; add:()=>void}) {
   if (!a.logged_in) return <div className="account-state">계정 없음<button className="s-text" onClick={add}>추가</button></div>
   if (a.rejection) return <div className="account-state"><i className="dot err"/>
     {['거부됨',a.rejection.status,rejectionReason(a.rejection.reason)].filter(Boolean).join(' ')}<button className="s-text" onClick={add}>다시 로그인</button></div>
-  if (a.kind !== 'subscription') return a.credits ? <div className="account-state">잔액 <b>{a.credits}</b></div> : null
+  if (a.credits) return <div className="account-state">잔액 <b>{a.credits}</b></div>
   return a.windows?.length ? <QuotaBars windows={a.windows} now={now}/> : null
 }
 
-function accountStep(p:AccountProvider,a:Account):AddStep {
-  if (a.logged_in) return {provider:p.id,page:a.kind === 'subscription' ? 'login' : a.kind === 'service_account' ? 'service' : 'key'}
-  if (p.login && p.key) return {page:'providers',provider:p.id}
-  return {provider:p.id,page:p.service_account ? 'service' : p.login ? 'login' : 'key'}
+function accountStep(p:AccountProvider):AddStep {
+  return {provider:p.id,page:p.service_account ? 'service' : 'key'}
 }
 
 function AccountIdentity({account:a, judgeOnly, refresh}: {account:Account; judgeOnly?:boolean; refresh:()=>void}) {
@@ -35,8 +34,8 @@ function AccountIdentity({account:a, judgeOnly, refresh}: {account:Account; judg
   const [error,setError] = useState('')
   const [visible,setVisible] = useState(false)
   const label = accountName(a)
-  const kind = a.kind === 'subscription' ? '구독' : a.kind === 'service_account' ? '서비스 계정' : 'API 키'
-  const info = [kind,a.kind === 'subscription' && a.plan,judgeOnly && '판정 전용'].filter(Boolean).join(' · ')
+  const kind = a.kind === 'no_key' ? '키 없음' : a.kind === 'service_account' ? '서비스 계정' : 'API 키'
+  const info = [kind,judgeOnly && '판정 전용'].filter(Boolean).join(' · ')
   async function save(value:string) {
     setEditing(false)
     const name = value.trim()
@@ -121,12 +120,13 @@ export function Accounts({data,error,refresh,version}: {data?:AccountList; error
     finally {setBusy(false); refresh()}
   }
   const providers = data?.providers ?? []
-  const add = () => setStep(data?.login && !data.login.error ? {page:'login',provider:data.login.provider} : {page:'providers'})
+  const add = () => setStep({page:'providers'})
   return <section aria-label="계정"><div className="s-head"><div className="s-end">
     <IconButton name="refresh" label="한도·잔액 다시 조회" disabled={busy} onClick={quotas}/>
     <button className="s-text" disabled={!data} onClick={add}><Icon name="plus"/>계정 추가</button></div></div>
     {(error || data?.order_error || failure) && <div className="banner err" role="alert">{error || data?.order_error || failure}</div>}
     {!data && !error && <p role="status">계정을 읽는 중…</p>}
+    <CustomProviders version={version} refresh={refresh}/>
     {providers.map(p => {
       const rows = data!.accounts.filter(a => a.provider === p.id)
       if (!rows.length) return null
@@ -138,12 +138,12 @@ export function Accounts({data,error,refresh,version}: {data?:AccountList; error
         <div className="s-row s-account" data-order-row key={a.account || p.id}>
           {a.account ? <OrderHandle label={accountName(a)+' 순서 변경'} index={i} count={rows.length} move={(from,to) => order(p.id,rows,from,to)}/> : <span className="s-grip-space"/>}
           <AccountIdentity account={a} judgeOnly={p.judge_only} refresh={refresh}/>
-          <div className="account-use"><AccountUsage a={a} now={now} add={() => setStep(accountStep(p,a))}/>
+          <div className="account-use"><AccountUsage a={a} now={now} add={() => setStep(accountStep(p))}/>
             {!a.auth_error && failures[a.account] && <p className="banner err" role="alert">{failures[a.account]}</p>}</div>
           {a.account && <IconButton name="trash" className="s-hide" label={accountName(a)+' 제거'} onClick={() => setRemove(a)}/>}
         </div>)}</section>
     })}
-    {step && <AccountDialog version={version} initial={step} providers={providers} login={data?.login} close={() => setStep(undefined)} refresh={refresh}
+    {step && <AccountDialog initial={step} providers={providers} close={() => setStep(undefined)}
       registered={() => {setStep(undefined); refresh(); void quotas()}}/>}
     {remove && <SettingsDialog title={accountName(remove)+' 계정을 제거할까요?'} close={() => {if (!busy) setRemove(undefined)}} footer={<>
       <button className="s-text" onClick={() => setRemove(undefined)} disabled={busy}>취소</button>

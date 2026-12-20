@@ -374,8 +374,8 @@ func homeConsole(t *testing.T, repo, temp string) *sandboxChat {
 	}
 	_, profile := testdir.Home(t)
 	configureModel(t, home, profile)
-	roles := allRoles(modelTarget("codex", "chat"))
-	roles.Judge = []config.Target{modelTarget("codex", "judge")}
+	roles := allRoles(modelTarget("openai", "chat"))
+	roles.Judge = []config.Target{modelTarget("openai", "judge")}
 	writeSettings(t, home, roles)
 	provider := make(chatProvider)
 	judge := testdir.Check(riskScores(1, 0, 1), func(req codex.Request) {

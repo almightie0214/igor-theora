@@ -22,6 +22,12 @@ type Target struct {
 	Thresholds    *Thresholds `json:"thresholds,omitempty"`
 }
 
+// ChatTarget remembers the endpoint the person selected, even after a restart.
+type ChatTarget struct {
+	Target
+	Endpoint string `json:"endpoint,omitempty"`
+}
+
 type Thresholds struct {
 	Net      *float64 `json:"net,omitempty"`
 	MCP      *float64 `json:"mcp,omitempty"`
@@ -61,7 +67,7 @@ func ReadRoles(home string) (Roles, error) {
 	if judge := settings.Roles.Judge; judge != nil {
 		roles.Judge = *judge
 		if roles.Judge == nil {
-			roles.Judge = []Target{{Provider: "typesafe", Model: "jev-preview"}, {Provider: "claude", Model: "claude-sonnet-5-5", Effort: "low"}}
+			roles.Judge = []Target{{Provider: "typesafe", Model: "jev-preview"}, {Provider: "anthropic", Model: "claude-sonnet-5-5", Effort: "low"}}
 		}
 	}
 	return roles, err

@@ -345,9 +345,6 @@ func stopReason(ctx context.Context, err error) string {
 }
 
 func newRun(task Task, opts Options, previous *store.TaskRun) (*run, error) {
-	if opts.StartWorker == nil {
-		opts.StartWorker = sandbox.Start
-	}
 	private, err := PrepareHome(opts.Home)
 	if err != nil {
 		return nil, err

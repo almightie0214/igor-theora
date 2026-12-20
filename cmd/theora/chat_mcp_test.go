@@ -93,7 +93,7 @@ func TestSRTChatExternalMCP(t *testing.T) {
 				return codex.Response{}, &testdir.HTTPError{Status: 400, Body: "{\"error\":{\"message\":\"cannot read receipt\"}}"}
 			}),
 	}))
-	s.chatReader("codex")
+	s.chatReader("openai")
 	for _, q := range []string{lookup, reserve} {
 		s.sendMessage(s.path, q)
 		var permission string
@@ -143,8 +143,8 @@ func TestSRTChatUnrequestedMCP(t *testing.T) {
 func checkMCPAction(t *testing.T, requested bool) {
 	testdir.SRT(t)
 	home, profile := configuredHome(t)
-	roles := allRoles(modelTarget("codex", "chat"))
-	roles.Judge = []config.Target{modelTarget("codex", "judge")}
+	roles := allRoles(modelTarget("openai", "chat"))
+	roles.Judge = []config.Target{modelTarget("openai", "judge")}
 	writeSettings(t, home, roles)
 	calls := installDeskHTTP(t, profile)
 	repo := projectRepo(t)

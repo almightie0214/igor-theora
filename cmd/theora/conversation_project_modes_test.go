@@ -69,17 +69,17 @@ func TestConversationInheritsLatestDefaults(t *testing.T) {
 	c.call("POST", "/api/conversations", map[string]string{"repo": firstRepo, "text": "Hello"}, 400)
 	first := open(firstRepo, "", "default")
 	c.call("PUT", first+"/model", map[string]string{}, 400)
-	chat := config.Target{Provider: "codex", Model: "chat", Effort: "low"}
+	chat := config.Target{Provider: "openai", Model: "chat", Effort: "low"}
 	open(firstRepo, "full", "full")
 	c.call("PUT", first+"/mode", map[string]string{"mode": "edit"}, 400)
 	c.call("PUT", first+"/mode", map[string]string{"mode": "auto"}, 200)
 	defaults("full", &chat)
 	last := open(otherRepo, "", "full")
 	c.call("PUT", last+"/mode", map[string]string{"mode": "auto"}, 200)
-	tiered := config.Target{Provider: "codex", Model: "review", Effort: "high", ServiceTier: "priority"}
+	tiered := config.Target{Provider: "openai", Model: "review", Effort: "high", ServiceTier: "priority"}
 	c.call("PUT", last+"/model", tiered, 200)
 	defaults("auto", &tiered)
-	other := config.Target{Provider: "codex", Model: "other", Effort: "low"}
+	other := config.Target{Provider: "openai", Model: "other", Effort: "low"}
 	c.call("PUT", last+"/model", other, 200)
 	defaults("auto", &other)
 	toggle := func(used bool) {
@@ -100,7 +100,7 @@ func TestConversationInheritsLatestDefaults(t *testing.T) {
 	}
 	c.call("POST", last+"/archive", nil, 200)
 	defaults("full", &chat)
-	c.call("DELETE", "/api/accounts/codex", nil, 200)
+	c.call("DELETE", "/api/accounts/openai", nil, 200)
 	defaults("full", nil)
 	checkUnavailableChat(t, c, first, firstRepo, chat)
 }
@@ -115,7 +115,7 @@ func checkUnavailableChat(t *testing.T, c *testConsole, path, repo string, targe
 			t.Fatal(string(reason))
 		}
 	}
-	if got := c.view(path).Model; got != target {
+	if got := c.view(path).Model; got != (config.ChatTarget{Target: target}) {
 		t.Fatalf("current model %v, want %v", got, target)
 	}
 }

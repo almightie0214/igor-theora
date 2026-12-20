@@ -121,7 +121,7 @@ func completionToolsFirst(messages []map[string]any) []any {
 }
 
 func completionsBody(req Request) ([]byte, error) {
-	if err := req.CheckBuiltin("hive"); err != nil {
+	if err := req.CheckBuiltin(req.Destination.Provider); err != nil {
 		return nil, err
 	}
 	chat := &completionChat{}

@@ -39,9 +39,9 @@ func TestSRTConversationNetworkDenied(t *testing.T) {
 	})
 	home, profile := configuredHome(t)
 	repo := projectRepo(t)
-	roles := allRoles(modelTarget("codex", "chat"))
-	roles.Reader = []config.Target{modelTarget("codex", "reader")}
-	roles.Judge = []config.Target{modelTarget("codex", "judge")}
+	roles := allRoles(modelTarget("openai", "chat"))
+	roles.Reader = []config.Target{modelTarget("openai", "reader")}
+	roles.Judge = []config.Target{modelTarget("openai", "judge")}
 	writeSettings(t, home, roles)
 	testdir.Write(t, filepath.Join(repo, "lookup.cjs"), testdir.FetchHosts([]string{"unused.collect.test"}))
 	shell := testdir.Call("shell", "command", "node lookup.cjs")

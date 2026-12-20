@@ -63,11 +63,9 @@ func classifyFailure(err error) (kind, meaning, raw string) {
 		return "request", "모델이 요청을 거부함", e.Body
 	}
 	switch {
-	case errors.Is(err, ErrClientVersion):
-		return "client_version", ErrClientVersion.Error(), ""
 	case errors.Is(err, ErrContextOverflow):
 		return "context", "모델 창 초과", ""
-	case errors.Is(err, ErrNotLoggedIn), errors.Is(err, ErrAuthFileInvalid), errors.Is(err, ErrAccountIDMissing):
+	case errors.Is(err, ErrNotLoggedIn), errors.Is(err, ErrAuthFileInvalid):
 		return "auth", "계정 인증 필요 · 다시 로그인 필요", ""
 	case errors.Is(err, ErrProviderUnavailable):
 		return "unavailable", "모델 제공자에 연결할 수 없음", ""

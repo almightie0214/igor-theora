@@ -242,6 +242,7 @@ CREATE TABLE IF NOT EXISTS accounts (
     PRIMARY KEY (provider, account)
 );
 
+-- Both model tables use the catalog key (ID@digest for custom endpoints) as provider.
 CREATE TABLE IF NOT EXISTS provider_models (
     provider TEXT NOT NULL,
     model TEXT NOT NULL,
@@ -254,7 +255,7 @@ CREATE TABLE IF NOT EXISTS provider_models (
     PRIMARY KEY (provider, model)
 );
 
--- Effort levels measured for a model whose catalog reports none. Not tied to an account, so logout keeps it.
+-- Measured effort levels survive logout.
 CREATE TABLE IF NOT EXISTS measured_efforts (
     provider TEXT NOT NULL,
     model TEXT NOT NULL,

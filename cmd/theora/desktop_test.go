@@ -57,8 +57,8 @@ func TestSRTDesktopShutdown(t *testing.T) {
 	c.waitCleanup()
 	c.call("POST", "/api/push/subscribe", map[string]string{"endpoint": "https://push.example.test/phone"}, 200)
 	var chat struct{ ID string }
-	c.listChatModels("codex")
-	if err := json.Unmarshal(c.call("POST", "/api/conversations", map[string]any{"model": modelTarget("codex", "chat"), "repo": repo, "task": first, "text": "Follow"}, 200), &chat); err != nil {
+	c.listChatModels("openai")
+	if err := json.Unmarshal(c.call("POST", "/api/conversations", map[string]any{"model": modelTarget("openai", "chat"), "repo": repo, "task": first, "text": "Follow"}, 200), &chat); err != nil {
 		t.Fatal(err)
 	}
 	chatPath := "/api/conversations/" + chat.ID

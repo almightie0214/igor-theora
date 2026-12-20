@@ -50,8 +50,8 @@ func encodeMessages(req codex.Request) ([]message, error) {
 	return messages, nil
 }
 
-func encodeRequest(req codex.Request, identity bool) ([]byte, error) {
-	if err := req.CheckBuiltin("claude"); err != nil {
+func encodeRequest(req codex.Request) ([]byte, error) {
+	if err := req.CheckBuiltin(req.Destination.Provider); err != nil {
 		return nil, err
 	}
 	messages, err := encodeMessages(req)
@@ -64,9 +64,6 @@ func encodeRequest(req codex.Request, identity bool) ([]byte, error) {
 			"description": tool.Description, "input_schema": tool.Parameters})
 	}
 	var system []any
-	if identity {
-		system = append(system, map[string]string{"type": "text", "text": "You are Claude Code, Anthropic's official CLI for Claude."})
-	}
 	if req.Instructions != "" {
 		system = append(system, map[string]any{"type": "text", "text": req.Instructions})
 	}

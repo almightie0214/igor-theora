@@ -1,42 +1,9 @@
 package codex
 
 import (
-	"math"
 	"net/http"
 	"strconv"
-	"strings"
-	"time"
 )
-
-func headerPercent(value string) (float64, bool) {
-	n, err := strconv.ParseFloat(value, 64)
-	return n, err == nil && !math.IsNaN(n) && !math.IsInf(n, 0) && n >= 0
-}
-
-func headerReset(value string) time.Time {
-	n, err := strconv.ParseInt(value, 10, 64)
-	if err != nil {
-		return time.Time{}
-	}
-	return time.Unix(n, 0).UTC()
-}
-
-func codexQuotaHeaders(h http.Header, _ string) (Quota, bool) {
-	q := Quota{Plan: h.Get("x-codex-plan-type")}
-	if !strings.EqualFold(h.Get("x-codex-credits-unlimited"), "True") {
-		q.Credits = h.Get("x-codex-credits-balance")
-	}
-	for _, name := range []string{"primary", "secondary"} {
-		prefix := "x-codex-" + name
-		used, ok := headerPercent(h.Get(prefix + "-used-percent"))
-		minutes, err := strconv.ParseInt(h.Get(prefix+"-window-minutes"), 10, 64)
-		if !ok || err != nil || minutes <= 0 || minutes > math.MaxInt64/60 {
-			continue
-		}
-		q.Windows = append(q.Windows, QuotaWindow{Label: quotaLabel(minutes * 60), UsedPercent: used, ResetsAt: headerReset(h.Get(prefix + "-reset-at"))})
-	}
-	return q, len(q.Windows) > 0 || q.Plan != "" || q.Credits != ""
-}
 
 func xaiQuotaHeaders(h http.Header, _ string) (Quota, bool) {
 	q := Quota{}

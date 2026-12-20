@@ -11,7 +11,7 @@ export type Model = {
 export const sameModel = (a: Pick<Target,'provider'|'model'>, b: Pick<Target,'provider'|'model'>) =>
   a.provider === b.provider && a.model === b.model
 export const providerWindow = (m?: Model) => m?.provider_context_window
-// A model reads as family and version: claude-opus-5-5 under claude is "opus 5.5". The provider shows
+// A model reads as family and version: gemini-4-neon under gemini is "4 neon". The provider shows
 // beside it, so an organization path and a leading provider name are dropped; the full id stays in titles.
 export function modelLabel(model: string, provider: string) {
   let words = model.slice(model.lastIndexOf('/')+1).split('-')
@@ -84,11 +84,11 @@ export function ModelPicker({title, original, providers, models, targets, change
     const tier = choice?.service_tier || ''
     setChoice({provider:p.id,model:name,effort:p.judge_only ? '' :
       info?.efforts?.includes(effort) ? effort : info?.efforts?.length === 1 ? info.efforts[0] : '',
-      service_tier:info?.service_tiers?.includes(tier) ? tier : undefined})
+      service_tier:p.id === 'openai' && info?.service_tiers?.includes(tier) ? tier : undefined})
   }
   const ready = choice && provider && selected && !duplicate(choice) &&
-    (provider.judge_only || (selected.efforts?.length === 0 ? choice.effort === '' :
-      !!choice.effort.trim() && (!selected.efforts || selected.efforts.includes(choice.effort)))) &&
+    (provider.judge_only || (selected.efforts ? selected.efforts.length ? selected.efforts.includes(choice.effort) : choice.effort === '' :
+      provider.optional_key || !!choice.effort.trim())) &&
     (!choice.service_tier || choice.service_tier === 'default' || !selected?.service_tiers || selected.service_tiers.includes(choice.service_tier))
   return <SettingsDialog title={title} close={close} footer={<>
     <button className="s-text" onClick={close}>취소</button>
@@ -117,7 +117,7 @@ export function ModelPicker({title, original, providers, models, targets, change
     {choice && provider && !provider.judge_only && (selected?.efforts ?
       !!selected.efforts.length && <Options label="effort" values={selected.efforts} value={choice.effort} set={effort => setChoice({...choice,effort})}/> :
       selected && <label className="s-field">effort<input value={choice.effort} onChange={e => setChoice({...choice,effort:e.target.value})}/></label>)}
-    {choice?.provider === 'codex' && !!selected?.service_tiers?.length && <Options label="서비스 등급"
+    {choice?.provider === 'openai' && !!selected?.service_tiers?.length && <Options label="서비스 등급"
       values={['',...selected.service_tiers.filter(v => v && v !== 'default')]} value={choice.service_tier === 'default' ? '' : choice.service_tier || ''}
       set={tier => setChoice({...choice,service_tier:tier || undefined})}/>}
   </SettingsDialog>

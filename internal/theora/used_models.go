@@ -5,15 +5,16 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 
-	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/provider"
 )
 
 type usedModel struct {
 	config.ModelName
-	ContextWindow int `json:"context_window,omitzero"`
+	ContextWindow int    `json:"context_window,omitzero"`
+	Endpoint      string `json:"endpoint,omitempty"`
 	// Efforts is null when neither the list nor a measurement says; [] when the model takes none.
 	Efforts []string `json:"efforts"`
 	Used    bool     `json:"used"`
@@ -93,7 +94,7 @@ func rolesUsing(roles config.Roles) map[config.ModelName][]string {
 
 // All new selections, including defaults, must be offered by the conversation picker.
 // Reading the catalog here must not start a network request or replace a working conversation's model.
-func (a *consoleAPI) checkChatModel(ctx context.Context, t config.Target) error {
+func (a *consoleAPI) checkChatModel(ctx context.Context, t *config.ChatTarget) error {
 	if t.Provider == "" || t.Model == "" {
 		return &apiError{400, "대화 모델을 고르세요"}
 	}
@@ -105,24 +106,34 @@ func (a *consoleAPI) checkChatModel(ctx context.Context, t config.Target) error 
 		if m.Provider != t.Provider || m.Model != t.Model {
 			continue
 		}
+		if t.Endpoint != "" && t.Endpoint != m.Endpoint {
+			return &apiError{400, "주소 또는 규격이 바뀌었습니다. 대화 모델을 다시 고르세요"}
+		}
+		t.Endpoint = m.Endpoint
 		if !m.Used {
 			return &apiError{400, "사용 모델에서 뺀 모델은 대화에 쓸 수 없습니다. 설정에서 다시 선택하세요"}
 		}
 		if m.ContextWindow <= 0 {
 			return &apiError{400, "컨텍스트 크기를 모르는 모델은 대화에 쓸 수 없습니다"}
 		}
-		if m.Efforts != nil && len(m.Efforts) == 0 {
-			if t.Effort != "" {
-				return &apiError{400, "선택한 모델은 추론 수준을 받지 않습니다"}
-			}
-		} else if t.Effort == "" {
-			return &apiError{400, "대화 모델의 추론 수준을 고르세요"}
-		}
-		return nil
+		return m.checkEffort(t.Effort)
 	}
 	return &apiError{400, "사용 모델 목록에 없어 대화에 쓸 수 없습니다. 제공자 로그인과 모델 목록을 확인하세요"}
 }
 
+func (m usedModel) checkEffort(effort string) error {
+	if m.Efforts != nil && len(m.Efforts) == 0 {
+		if effort != "" {
+			return &apiError{400, "선택한 모델은 추론 수준을 받지 않습니다"}
+		}
+		return nil
+	}
+	optional := m.Efforts == nil && strings.HasPrefix(m.Provider, "custom:") || slices.Contains(m.Efforts, "")
+	if effort == "" && !optional {
+		return &apiError{400, "대화 모델의 추론 수준을 고르세요"}
+	}
+	return nil
+}
 func (c *usedCatalog) listed(name config.ModelName) bool {
 	return slices.ContainsFunc(c.Models, func(m usedModel) bool { return m.ModelName == name })
 }
@@ -137,7 +148,11 @@ func (a *consoleAPI) usedProviders(ctx context.Context, c *usedCatalog, mode loo
 	}
 	a.catalogMu.Lock()
 	defer a.catalogMu.Unlock()
-	accounts, _, err := provider.Accounts(dir)
+	registry, err := provider.Providers(a.home)
+	if err != nil {
+		return nil, err
+	}
+	accounts, _, err := registry.Accounts(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -151,7 +166,7 @@ func (a *consoleAPI) usedProviders(ctx context.Context, c *usedCatalog, mode loo
 		if !slices.ContainsFunc(group, func(account provider.AccountInfo) bool { return account.AuthError == "" }) {
 			continue
 		}
-		p, ok := codex.ProviderByID(id)
+		p, ok := registry.Find(id)
 		if !ok || p.JudgeOnly {
 			continue
 		}
@@ -159,11 +174,11 @@ func (a *consoleAPI) usedProviders(ctx context.Context, c *usedCatalog, mode loo
 			jobs = append(jobs, a.startCatalog(dir, p, true))
 			continue
 		}
-		snapshot, err := provider.ReadCatalog(ctx, a.db, id, group)
+		snapshot, err := provider.ReadCatalog(ctx, a.db, p, group)
 		if err != nil {
 			return nil, err
 		}
-		c.note(id, snapshot)
+		c.note(id, p.EndpointKey(), snapshot)
 		if mode == staleLookup && snapshot.Stale {
 			jobs = append(jobs, a.startCatalog(dir, p, false))
 		}
@@ -171,7 +186,7 @@ func (a *consoleAPI) usedProviders(ctx context.Context, c *usedCatalog, mode loo
 	return jobs, nil
 }
 
-func (c *usedCatalog) note(id string, snapshot provider.CatalogSnapshot) {
+func (c *usedCatalog) note(id, endpoint string, snapshot provider.CatalogSnapshot) {
 	if snapshot.Problem != nil {
 		c.Problems[id] = snapshot.Problem.Error()
 	}
@@ -183,7 +198,7 @@ func (c *usedCatalog) note(id string, snapshot provider.CatalogSnapshot) {
 		name := config.ModelName{Provider: id, Model: model}
 		roles := c.usedBy[name]
 		used := len(roles) > 0 || !slices.Contains(c.unused, name)
-		c.Models = append(c.Models, usedModel{name, info.Window, info.Efforts, used, roles})
+		c.Models = append(c.Models, usedModel{name, info.Window, endpoint, info.Efforts, used, roles})
 	}
 }
 

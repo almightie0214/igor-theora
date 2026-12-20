@@ -66,12 +66,12 @@ function InlineSelect({name, value, options, save}: {name: string; value: string
 }
 
 // A model whose list names no effort takes the one a person writes; an empty field keeps the last.
-function EffortField({name, value, save}: {name: string; value: string; save: (s: string) => void}) {
+function EffortField({name, value, save, optional}: {name: string; value: string; save: (s: string) => void; optional:boolean}) {
   return <input key={value} className="s-quiet model-effort" aria-label={name} defaultValue={value} placeholder="effort" size={Math.max(value.length,6)}
     onKeyDown={e => {if (e.key === 'Enter') e.currentTarget.blur()}}
     onBlur={e => {
       const next = e.currentTarget.value.trim()
-      if (next && next !== value) save(next)
+      if ((next || optional) && next !== value) save(next)
       else e.currentTarget.value = value
     }}/>
 }
@@ -79,8 +79,8 @@ function EffortField({name, value, save}: {name: string; value: string; save: (s
 // Effort for a model picked from the menu: none for a model that takes none; the one it had if the
 // new model takes it, or the list says nothing; else high as the role default.
 function effortOf(m: UsedModel, had?: string) {
-  if (!m.efforts) return had || 'high'
-  if (!m.efforts.length) return ''
+  if (!m.efforts) return m.provider.startsWith('custom:') ? '' : had || 'high'
+  if (!m.efforts.length || m.efforts.includes('') && !had) return ''
   if (had && m.efforts.includes(had)) return had
   return m.efforts.includes('high') ? 'high' : m.efforts.includes('medium') ? 'medium' : m.efforts[0]
 }
@@ -129,7 +129,7 @@ function ModelGroup({role, targets, providers, models, used, usedFailure, proble
     const tier = original?.service_tier
     const tiers = models.find(other => sameModel(other,m))?.service_tiers
     place({provider:m.provider, model:m.model, effort:effortOf(m,original?.effort),
-      service_tier:tier && tiers?.includes(tier) ? tier : undefined}, original)
+      service_tier:m.provider === 'openai' && tier && tiers?.includes(tier) ? tier : undefined}, original)
   }
   function keys(e: KeyboardEvent) {
     if (e.key !== 'Escape' || !show) return onKeyDown(e)
@@ -161,12 +161,12 @@ function ModelGroup({role, targets, providers, models, used, usedFailure, proble
       // Every row has the same cells, empty where a model takes no such setting, so the columns line up.
       return <Fragment key={JSON.stringify([t.provider,t.model])}><div className="s-row model-row" data-order-row>
         <OrderHandle label={prefix+'순서 변경'} index={i} count={targets.length} move={move}/><span className="model-order">{i+1}</span>
-        {fast || model?.service_tiers?.includes('priority') ? <IconButton name="fast" className={fast ? 'model-fast' : undefined} aria-pressed={fast}
+        {t.provider === 'openai' && (fast || model?.service_tiers?.includes('priority')) ? <IconButton name="fast" className={fast ? 'model-fast' : undefined} aria-pressed={fast}
           label={prefix+'우선 처리'} title={fast ? '우선 처리 · 누르면 기본' : '기본 · 누르면 우선 처리'}
           onClick={() => update({service_tier:fast ? undefined : 'priority'})}/> : <span/>}
         <button className="model-pick" title={(provider?.name || t.provider)+' · '+t.model+' 모델 바꾸기'} aria-haspopup={judge ? undefined : 'menu'} onClick={e => pick(e,t)}>
           <b>{modelLabel(t.model,t.provider)}</b><span>{provider?.name || t.provider}</span></button>
-        <span className="model-effort-cell">{!provider?.judge_only && (!model?.efforts ? <EffortField name={prefix+'effort'} value={t.effort} save={effort => update({effort})}/> :
+        <span className="model-effort-cell">{!provider?.judge_only && (!model?.efforts ? <EffortField optional={t.provider.startsWith('custom:')} name={prefix+'effort'} value={t.effort} save={effort => update({effort})}/> :
           !!model.efforts.length && <InlineSelect name={prefix+'effort'} value={t.effort} options={model.efforts} save={effort => update({effort})}/>)}</span>
         {size ? <button className={'model-window'+(t.context_window ? ' is-set' : '')} aria-label={sizeLabel} onClick={() => edit('context',t)}
           title={'컨텍스트 '+size.toLocaleString()+' 토큰'+(t.context_window ? ' (지정한 값)' : ' (provider 값)')+' · 누르면 바꾸기'}>{shortWindow(size)}</button> :

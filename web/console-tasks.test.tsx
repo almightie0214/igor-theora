@@ -2,12 +2,12 @@ import { expect, it, vi } from 'vitest'
 import { button, element, open, reply, sendEvent, setWidth, stamp, task, taskDetails } from './console_fixture'
 
 it('Task 멈춤과 계정 전환을 진행 화면에서 오류 띠 없이 읽는다', async () => {
-  const switched = 'codex/unlisted · 건너뜀 → codex/first · 계정 한도에 도달함 → codex-2/second'
-  reply('/api/accounts',{accounts:[{account:'codex',name:'계정 A',provider:'codex',logged_in:true},{account:'codex-2',name:'계정 B',provider:'codex',logged_in:true}]})
+  const switched = 'openai/unlisted · 건너뜀 → openai/first · 계정 한도에 도달함 → openai-2/second'
+  reply('/api/accounts',{accounts:[{account:'openai',name:'계정 A',provider:'openai',logged_in:true},{account:'openai-2',name:'계정 B',provider:'openai',logged_in:true}]})
   const path = taskDetails({summary: {...task, status: 'running', display_status: 'running'},
-    provider_switches: [{id: 21, recorded_at: stamp, summary: switched, attempt_accounts:['','codex']}]})
+    provider_switches: [{id: 21, recorded_at: stamp, summary: switched, attempt_accounts:['','openai']}]})
   await open(path)
-  await element('[role="tabpanel"]', 'codex/unlisted · 건너뜀 → 계정 A/first · 계정 한도에 도달함 → 계정 B/second')
+  await element('[role="tabpanel"]', 'openai/unlisted · 건너뜀 → 계정 A/first · 계정 한도에 도달함 → 계정 B/second')
   expect(document.querySelector('aside [role="alert"]')).toBeNull()
   taskDetails({summary: {...task, status: 'stopped', display_status: 'stopped', end_reason: 'canceled'},
     decisions: [{id: 22, task: task.id, round: 1, kind: 'stop', choice: 'canceled',
