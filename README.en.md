@@ -57,7 +57,7 @@ After an interrupted push, run `theora run T-1` to check the remote history. **O
 
 Theora `v0.1.6` · FeatureBench · Windows · `high` reasoning effort · December 20, 2026 (Korea Standard Time)
 
-These results cover **two FeatureBench tasks on Windows, Sphinx and SymPy**. They do not establish a full benchmark score or predict performance on other repositories. Task, including its separate verification step, took longer and used more input tokens overall than Chat. Task had fewer failures on the extra checks with Astra and the same number with Opus. All three extra Sphinx checks overlap with examples in that release’s review instructions. The [re-evaluation plan](docs/성능-재검증-계획.md) (in Korean) explains this limitation and how to select fresh tasks.
+These results cover **two FeatureBench tasks on Windows, Sphinx and SymPy**. They do not establish a full benchmark score or predict performance on other repositories. Task, including its separate verification step, took longer and used more input tokens overall than Chat. Task had fewer failures on the extra checks with Astra and the same number with Opus. All three extra Sphinx checks overlapped with examples in the `v0.1.6` final review instructions. The results below predate the change to task-independent guidance. The [re-evaluation plan](docs/성능-재검증-계획.md) (in Korean) explains this limitation and how to select fresh tasks.
 
 The official suite checks whether previously failing tests now pass (**feature tests**) and previously passing tests still pass (**regression tests**).
 
