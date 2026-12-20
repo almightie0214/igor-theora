@@ -14,9 +14,15 @@ Windows와 Linux에서 도는 LLM 코딩 에이전트 하네스다. 지금 코�
 
 ## 성능 비교 (`v0.1.6`)
 
-2026-12-20(KST) 기준 Windows 로컬 샌드박스(Git Bash) 실행과 로컬 공식 테스트 채점 조건으로, 같은 모델·같은 추론 수준(`high`)에서 **Codex CLI** 및 **Claude Code(`2.1.353`, `--safe-mode`)**와 비교했다. 입력 토큰은 캐시를 포함한 합계다.
+2026-12-20(KST) 기준 Windows 로컬 샌드박스 실행과 로컬 공식 테스트 채점 조건으로, 같은 모델·같은 추론 수준(`high`)에서 **Codex CLI** 및 **Claude Code(`2.1.353`, `--safe-mode`)**와 비교했다. 입력 토큰은 캐시를 포함한 합계다.
 
-### A. `gpt-6.3-astra` 대 Codex CLI (`v0.1.6` 실측)
+### A. `gpt-6.3-astra` 대 Codex CLI (`v0.1.6`)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/benchmark-astra-ko-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/benchmark-astra-ko-light.svg">
+  <img alt="gpt-6.3-astra (high) — Theora 대 Codex CLI 성능 비교" src="docs/assets/benchmark-astra-ko-light.svg" width="880">
+</picture>
 
 #### 1. Sphinx C 도메인 (FeatureBench · 8개 파일 · 457줄)
 
@@ -32,7 +38,7 @@ Sphinx C 도메인의 추상 구문 트리(AST), 파서, 심볼 트리를 구현
   1. 선언 뒤 세미콜론과 잔여 텍스트 분리(`Handle; extra`) — Codex CLI·Theora 일반 대화 미통과, **Theora Task 통과**
   2. 괄호 불일치 구문 거부(`Red = ( ;`, `int x = ) ;`, `int[)]`) — Codex CLI·Theora 일반 대화 미통과, **Theora Task 통과**
   3. 다중 문서 심볼 정리 시 타 문서 하위 심볼 보존(`Symbol.clear_doc`) — Codex CLI·Theora 일반 대화 미통과, **Theora Task 통과**
-  - 여기에 더해 Theora Task의 독립 리뷰어는 콜백 매개변수 서명 충돌, 다중 문서 `Symbol.merge_with`·`direct_lookup` 누수, 중복 매개변수 실패 후 잔여 심볼, 연산자 누락 표현식 등 파서·심볼 결함 총 **9건**을 적발해 수정했다.
+  - 여기에 더해 Theora Task의 독립 리뷰어는 콜백 매개변수 서명 충돌, 다중 문서 병합·조회 누수, 중복 매개변수 실패 후 잔여 심볼, 연산자 누락 표현식 등 파서·심볼 결함 총 **9건**을 적발해 수정했다.
 - **타당성**: 세 검증 모두 임의의 요구가 아니라 C 문법 파싱 정확성과 Sphinx 증분 빌드의 핵심 불변식이다.
 
 #### 2. SymPy `DomainMatrix.nullspace` (FeatureBench · 18개 파일 · 2,684줄)
@@ -50,32 +56,40 @@ Sphinx C 도메인의 추상 구문 트리(AST), 파서, 심볼 트리를 구현
 
 ---
 
-### B. `claude-opus-5-5` 대 Claude Code (`v0.1.6` 실측)
+### B. `claude-opus-5-5` 대 Claude Code (`v0.1.6`)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/benchmark-opus-ko-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/benchmark-opus-ko-light.svg">
+  <img alt="claude-opus-5-5 (high) — Theora 대 Claude Code 성능 비교" src="docs/assets/benchmark-opus-ko-light.svg" width="880">
+</picture>
 
 #### 1. Sphinx C 도메인 (FeatureBench · 8개 파일 · 457줄)
 
-| 하네스 | 공식 테스트 | 모델 호출 | 총 입력 토큰 | 소요 시간 |
-|---|---:|---:|---:|---:|
-| **Theora 일반 대화** | **35/35 · 81/81** | 52회 | **4,421,891** | **9분 56초** |
-| Claude Code | 35/35 · 81/81 | 52회 | 4,742,060 | 10분 25초 |
+| 하네스 | 공식 테스트 | 추가 검증 | 모델 호출 | 총 입력 토큰 | 소요 시간 |
+|---|---:|---:|---:|---:|---:|
+| **Theora 일반 대화** | **35/35 · 81/81** | 0 / 3 | **52회** | **4,421,891** | **9분 56초** |
+| **Theora Task** | **35/35 · 81/81** | 0 / 3 | 57회 | 4,901,316 | 10분 13초 |
+| Claude Code | 35/35 · 81/81 | 0 / 3 | 52회 | 4,742,060 | 10분 25초 |
 
-- **공식 테스트 외 차이**: 두 방식 모두 공식 테스트(35/35 · 81/81)를 통과했다. Windows Git Bash 셸과 Claude 사고 요약 생략(`thinking.display: "omitted"`)을 적용한 **Theora 일반 대화**가 Claude Code보다 총 입력 토큰을 **6.8%** 적게 쓰고 **29초** 빠르게 완료했다.
-- **타당성**: 같은 모델·같은 저장소·같은 공식 테스트 통과 기준에서 측정한 단일 세션 하네스 효율 비교다.
+- **공식 테스트 외 차이**: 세 방식 모두 공식 테스트(35/35 · 81/81)와 추가 검증(0/3) 점수가 같았다. **Theora 일반 대화**는 Claude Code보다 총 입력 토큰을 **6.8%** 적게 쓰고 **29초** 빠르게 완료했고, **Theora Task**도 독립 리뷰 단계를 거치고도 Claude Code보다 **12초** 빠르게 끝냈다.
+- **타당성**: 같은 모델·같은 저장소·같은 채점 기준에서 측정한 단일 세션 및 팀 실행 효율 비교다.
 
 #### 2. SymPy `DomainMatrix.nullspace` (FeatureBench · 18개 파일 · 2,684줄)
 
 | 하네스 | 공식 테스트 | 추가 검증 | 모델 호출 | 총 입력 토큰 | 소요 시간 |
 |---|---:|---:|---:|---:|---:|
-| **Theora Task** | **70/70 · 16/16** | 1 / 8 | **94회** | 13,821,177 | 34분 31초 |
-| Claude Code | 70/70 · 16/16 | 1 / 8 | 96회 | **13,572,008** | **31분 36초** |
+| **Theora 일반 대화** | **70/70 · 16/16** | 1 / 8 | **89회** | **10,863,542** | **28분 20초** |
+| **Theora Task** | **70/70 · 16/16** | 1 / 8 | 94회 | 13,821,177 | 34분 31초 |
+| Claude Code | 70/70 · 16/16 | 1 / 8 | 96회 | 13,572,008 | 31분 36초 |
 
-- **공식 테스트 외 차이**: 두 방식 모두 공식 테스트(70/70 · 16/16)와 추가 경계 검증(1/8) 점수가 같았다. **Theora Task**는 조율자(2회)와 독립 리뷰어(8회·3분 14초)를 포함하고도 총 호출 수가 Claude Code보다 적었고(`94회` 대 `96회`), `shell_output` 폴링 0회와 리뷰어 180초 기본 제한 시간으로 안정적으로 자동 반영까지 마쳤다.
-- **타당성**: 대형 과제 단일 실행(`n=1`)은 모델 탐색 경로 편차가 크므로, 동일 모델 기준에서 멀티 에이전트 검증 오버헤드가 단일 에이전트와 비슷한 수준으로 유지되는지 확인한 결과다.
+- **공식 테스트 외 차이**: 세 방식 모두 공식 테스트(70/70 · 16/16)와 추가 경계 검증(1/8) 점수가 같았다. **Theora 일반 대화**는 Claude Code보다 총 입력 토큰을 **20.0%**(271만 토큰) 적게 쓰고 **3분 16초** 빠르게 마쳤다. **Theora Task**는 조율자와 독립 리뷰어 검증을 포함하고도 총 호출 수가 Claude Code보다 적었고(`94회` 대 `96회`), 총 입력 토큰도 비슷한 수준으로 마쳤다.
+- **타당성**: 같은 모델·같은 18개 파일 과제에서 얻은 동일 품질 대비 실행 효율 비교다.
 
 ### 실행 모드 요약
 
-- **일반 대화 모드**: 빠른 단일 세션 작업용이다. Windows에서도 Git Bash(`bash.exe`) 샌드박스 셸을 쓰며, 최대 600줄 범위 읽기, 검색 문맥 기반 직접 편집, 독립 도구 호출 묶기, `shell`의 `stdin` 다중 줄 스크립트 실행, 진행 출력을 누적하는 백그라운드 완료 통보를 함께 사용한다.
-- **Task 모드**: 단일 구현자 기본 배정, 깨끗한 후보 사본의 자동 검증, 읽기 전용 독립 최종 리뷰어(대상 테스트·`stdin` 반례 시험, 기본 180초 명령 제한)와 안전한 자동 반영을 거친다. 공식 테스트만으로 놓치기 쉬운 규약 위반·경계 결함까지 막아야 하는 작업에 맞춘 모드다.
+- **일반 대화 모드**: 빠른 단일 세션 작업용이다. 같은 모델에서 Codex CLI·Claude Code보다 적은 토큰으로 빠르게 작업을 마무리하는 데 초점을 맞춘다.
+- **Task 모드**: 깨끗한 후보 사본에서의 자동 검증, 독립 읽기 전용 최종 리뷰어의 반례 시험, 안전한 자동 반영을 거친다. 공식 테스트만으로 놓치기 쉬운 규약 위반·경계 결함까지 막아야 하는 작업에 맞춘 모드다.
 - 위 수치는 소수 과제 표본의 실측값이며 과제 성격·모델·저장소 규모에 따라 달라질 수 있다. 개별 세션의 모델 응답 시간과 토큰 사용량은 `theora measure <원문 기록 경로>`로 확인할 수 있다.
 
 ## Windows 설치와 제거

@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="396" viewBox="0 0 880 396" role="img" aria-label="gpt-6.3-astra (high) — Theora vs. Codex CLI">
+  <rect width="880" height="396" rx="14" fill="#ffffff"/>
+  <text x="20" y="32" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="16" font-weight="700" fill="#0f172a">gpt-6.3-astra (high) — Theora vs. Codex CLI</text>
+  <text x="20" y="52" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="12" fill="#475569">All runs pass 100% official tests · Bar length = total input tokens incl. cache (lower is leaner)</text>
+  <rect x="20" y="68" width="412" height="278" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="36" y="94" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="14" font-weight="700" fill="#0f172a">Sphinx C-domain (8 files)</text>
+  <text x="36" y="112" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="11.5" fill="#64748b">Official tests 35/35 · 81/81 all passed</text>
+  <text x="36" y="144" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="12.5" font-weight="600" fill="#0f172a">Theora Chat</text>
+  <rect x="362" y="131" width="54" height="18" rx="9" fill="#ccfbf1"/>
+  <text x="389.0" y="143.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="11" font-weight="700" fill="#0f766e">-27.3%</text>
+  <text x="355" y="144" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="12.5" font-weight="700" fill="#0f172a">2.08M</text>
+  <rect x="36" y="153" width="380" height="12" rx="6" fill="#e2e8f0"/>
+  <rect x="36" y="153" width="118.1" height="12" rx="6" fill="#0d9488"/>
+  <text x="36" y="181" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="11.5" fill="#64748b">7m 39s · 26 calls</text>
+  <rect x="301" y="168" width="115" height="19" rx="9.5" fill="#e2e8f0"/>
+  <text x="358.5" y="181" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="11" font-weight="700" fill="#475569">Extra Audit 0/3</text>
+  <text x="36" y="213" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="12.5" font-weight="600" fill="#0f172a">Codex CLI</text>
+  <text x="416" y="213" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="12.5" font-weight="700" fill="#0f172a">2.86M</text>
+  <rect x="36" y="222" width="380" height="12" rx="6" fill="#e2e8f0"/>
+  <rect x="36" y="222" width="162.4" height="12" rx="6" fill="#94a3b8"/>
+  <text x="36" y="250" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="11.5" fill="#64748b">7m 14s</text>
+  <rect x="301" y="237" width="115" height="19" rx="9.5" fill="#e2e8f0"/>
+  <text x="358.5" y="250" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="11" font-weight="700" fill="#475569">Extra Audit 0/3</text>
+  <text x="36" y="282" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="12.5" font-weight="600" fill="#0f172a">Theora Task</text>
+  <text x="416" y="282" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="12.5" font-weight="700" fill="#0f172a">6.44M</text>
+  <rect x="36" y="291" width="380" height="12" rx="6" fill="#e2e8f0"/>
+  <rect x="36" y="291" width="365.4" height="12" rx="6" fill="#2563eb"/>
+  <text x="36" y="319" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="11.5" fill="#64748b">23m 27s · 85 calls</text>
+  <rect x="284" y="306" width="132" height="19" rx="9.5" fill="#dbeafe"/>
+  <text x="350.0" y="319" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="11" font-weight="700" fill="#1d4ed8">Extra Audit 3/3 ★</text>
+  <rect x="448" y="68" width="412" height="278" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="464" y="94" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="14" font-weight="700" fill="#0f172a">SymPy DomainMatrix.nullspace (18 files)</text>
+  <text x="464" y="112" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="11.5" fill="#64748b">Official tests 70/70 · 16/16 all passed</text>
+  <text x="464" y="144" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="12.5" font-weight="600" fill="#0f172a">Theora Chat</text>
+  <rect x="790" y="131" width="54" height="18" rx="9" fill="#ccfbf1"/>
+  <text x="817.0" y="143.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="11" font-weight="700" fill="#0f766e">-38.1%</text>
+  <text x="783" y="144" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="12.5" font-weight="700" fill="#0f172a">2.37M</text>
+  <rect x="464" y="153" width="380" height="12" rx="6" fill="#e2e8f0"/>
+  <rect x="464" y="153" width="173.4" height="12" rx="6" fill="#0d9488"/>
+  <text x="464" y="181" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="11.5" fill="#64748b">8m 33s (-2m 07s) · 24 calls</text>
+  <rect x="729" y="168" width="115" height="19" rx="9.5" fill="#e2e8f0"/>
+  <text x="786.5" y="181" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="11" font-weight="700" fill="#475569">Extra Audit 1/8</text>
+  <text x="464" y="213" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="12.5" font-weight="600" fill="#0f172a">Codex CLI</text>
+  <text x="844" y="213" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="12.5" font-weight="700" fill="#0f172a">3.83M</text>
+  <rect x="464" y="222" width="380" height="12" rx="6" fill="#e2e8f0"/>
+  <rect x="464" y="222" width="280.0" height="12" rx="6" fill="#94a3b8"/>
+  <text x="464" y="250" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="11.5" fill="#64748b">10m 40s</text>
+  <rect x="729" y="237" width="115" height="19" rx="9.5" fill="#e2e8f0"/>
+  <text x="786.5" y="250" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="11" font-weight="700" fill="#475569">Extra Audit 1/8</text>
+  <text x="464" y="282" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="12.5" font-weight="600" fill="#0f172a">Theora Task</text>
+  <text x="844" y="282" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="12.5" font-weight="700" fill="#0f172a">5.00M</text>
+  <rect x="464" y="291" width="380" height="12" rx="6" fill="#e2e8f0"/>
+  <rect x="464" y="291" width="365.4" height="12" rx="6" fill="#2563eb"/>
+  <text x="464" y="319" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="11.5" fill="#64748b">20m 35s · 67 calls</text>
+  <rect x="712" y="306" width="132" height="19" rx="9.5" fill="#dbeafe"/>
+  <text x="778.0" y="319" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="11" font-weight="700" fill="#1d4ed8">Extra Audit 7/8 ★</text>
+  <rect x="22" y="361" width="11" height="11" rx="3" fill="#0d9488"/>
+  <text x="38" y="371" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="11.5" fill="#475569">Theora Chat</text>
+  <rect x="129" y="361" width="11" height="11" rx="3" fill="#2563eb"/>
+  <text x="145" y="371" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="11.5" fill="#475569">Theora Task</text>
+  <rect x="236" y="361" width="11" height="11" rx="3" fill="#94a3b8"/>
+  <text x="252" y="371" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="11.5" fill="#475569">Codex CLI</text>
+  <text x="860" y="371" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Malgun Gothic&quot;, &quot;Apple SD Gothic Neo&quot;, sans-serif" font-size="11.5" fill="#64748b">Theora v0.1.6 · 2026-12-20 (KST)</text>
+</svg>
