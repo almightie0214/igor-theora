@@ -61,7 +61,7 @@ func TestTaskProviderCost(t *testing.T) {
 				}
 			}
 			c.get("/api/tasks/"+j.id, &v)
-			if v.Summary.Reason != "cost_limit" || v.Meter.Tokens == 0 || v.Meter.Tokens%13 != 0 || v.Meter.Cost != fmt.Sprintf("%.12f", float64(v.Meter.Tokens/13)*0.000014) {
+			if v.Summary.Reason != "cost_limit" || v.Meter.Tokens == 0 || v.Meter.Tokens%9 != 0 || v.Meter.Cost != fmt.Sprintf("%.12f", float64(v.Meter.Tokens/9)*0.000014) {
 				t.Fatal(v)
 			}
 		})

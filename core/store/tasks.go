@@ -142,8 +142,13 @@ func (s *Store) FinishRound(task string, round int, result RoundResult) error {
 	return s.commit(tx)
 }
 
-func (s *Store) StartPiece(task, id, description, start string) error {
+func (s *Store) StartPiece(task, id, description, start string, decision *Decision) error {
 	return s.write(func(tx *sql.Tx) error {
+		if decision != nil {
+			if err := decision.insert(tx, task); err != nil {
+				return err
+			}
+		}
 		if err := changedOne(tx.Exec(`INSERT INTO pieces(task_id,id,description,start_snapshot,status)
 			VALUES(?,?,?,?,'running')`, task, id, description, start)); err != nil {
 			return err

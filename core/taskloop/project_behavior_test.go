@@ -278,11 +278,11 @@ func checkParallelLimit(t *testing.T) {
 			t.Error("parallel implementers did not overlap")
 		}
 		res := respond(call("read", "path", "base.txt"))
-		res.Usage = codex.Usage{Input: 9, Output: 2}
+		res.Usage = codex.Usage{Input: 9, CachedInput: 1, Output: 2}
 		return res, nil
 	}
 	f.finish()
-	if got := f.result(); got.Reason != "token_limit" || got.Meter.Tokens != 22 || requests.Load() != 2 || got.Commit != "" {
+	if got := f.result(); got.Reason != "token_limit" || got.Meter.Tokens != 20 || requests.Load() != 2 || got.Commit != "" {
 		t.Fatalf("calls=%d result=%+v\n%s", requests.Load(), got, f.log.String())
 	}
 }

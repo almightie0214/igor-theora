@@ -160,13 +160,17 @@ func (b *budget) record(id string, resp *codex.Response, lookup bool) error {
 	if !counts {
 		next.Missing++
 	}
-	next.Tokens += int64(u.Input) + int64(u.Output)
+	next.Tokens += uncachedTokens(int64(u.Input), int64(u.CachedInput), int64(u.Output))
 	if priced && cache && counts {
 		next.charge(price, u)
 	} else {
 		next.Unpriced = true
 	}
 	return b.postUsage(id, call, u, next)
+}
+
+func uncachedTokens(input, cached, output int64) int64 {
+	return max(0, input-max(0, cached)) + output
 }
 
 func (b *budget) limited() bool { return b.policy.Tokens > 0 || b.costLimit() > 0 }
@@ -327,7 +331,7 @@ func (b *budget) close(result *Result) error {
 	}
 	if b.reason == "usage_unknown" || b.reason == "usage_pending" || b.reason != "" && result.Reason != "passed" {
 		result.Reason = b.reason
-		result.Detail = fmt.Sprintf("%s · 토큰 %d개 · 환산 %s달러 · 누적 %.3f초 · 미확인 %d건", b.explanation(), b.Tokens, b.Cost, b.Elapsed.Seconds(), b.Missing+len(b.Calls))
+		result.Detail = fmt.Sprintf("%s · 캐시 제외 토큰 %d개 · 환산 %s달러 · 누적 %.3f초 · 미확인 %d건", b.explanation(), b.Tokens, b.Cost, b.Elapsed.Seconds(), b.Missing+len(b.Calls))
 	}
 	result.Meter = b.meter
 	return errors.Join(b.failure, b.db.SaveMeter(b.id, b.meter))
@@ -457,7 +461,7 @@ func (m *meter) recount(db *store.Store, id string, prices config.Prices) error 
 	m.Tokens, m.Cost, m.Unpriced = 0, "0", m.Missing > 0
 	for _, row := range rows {
 		v := row.Usage
-		m.Tokens += v.Input + v.Output
+		m.Tokens += uncachedTokens(v.Input, v.CachedInput, v.Output)
 		u := codex.Usage{Input: int(v.Input), Output: int(v.Output), CachedInput: int(v.CachedInput), CacheWrite: int(v.CacheWrite)}
 		u.Known.CachedInput = v.CacheUnknown == 0
 		u.Known.CacheWrite = v.CacheWriteUnknown == 0

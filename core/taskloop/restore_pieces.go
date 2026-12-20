@@ -32,7 +32,7 @@ func (r *run) restorePieces() (active []*piece, err error) {
 				return nil, err
 			}
 			if generation, ok := received[p.ID]; !ok || generation < p.Report.generation() {
-				r.publishLocked(p.ID, jsonText(p))
+				r.publishLocked(p.ID, p.completion())
 			}
 		}
 	}
@@ -108,9 +108,9 @@ func collectWaitReport(source string, item codex.Item, waits map[string]bool, re
 		waits[item.CallID] = item.Name == "wait" || item.Name == "answer" || item.Name == "spawn" || item.Name == "fix"
 	}
 	if source == "tool_output" && item.Kind == "function_call_output" && waits[item.CallID] {
-		var p piece
-		if json.Unmarshal([]byte(item.Output), &p) == nil && p.Report != nil && p.Status != "canceled" {
-			received[p.ID] = p.Report.generation()
+		var p pieceCompletion
+		if json.Unmarshal([]byte(item.Output), &p) == nil && p.Status != "" && p.Status != "canceled" {
+			received[p.ID] = p.Report.Review
 		}
 	}
 }

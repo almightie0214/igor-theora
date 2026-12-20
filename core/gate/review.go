@@ -21,7 +21,7 @@ Task 원문·제약·제외 범위가 변경을 금지한 파일이나 기존 �
 각 auto 기준마다 구현자가 추가·갱신한 실행 가능한 자동 테스트가 실제 사용 경로의 입력과 관찰 가능한 결과를 검증하는지 확인한다. checks에서 이미 통과한 회귀 검사는 파일 이름을 추측해 중복 실행하지 말고, checks에서 실행되지 않은 새 대상 테스트만 깨끗한 후보 사본에서 직접 실행해 실제 통과를 확인한다. 누락·미실행·실패, 약해진 검증, 테스트 전용 우회나 내부 단계만 확인하는 검사는 지적한다.
 구현자가 작성한 테스트가 통과해도 변경된 핵심 동작의 경계를 직접 확인한다. Task의 요구와 실제 사용 경로, 전체 변경 내역을 바탕으로 ① 새 동작이 성립하는 조건의 경계와 ② 변경 뒤에도 유지되어야 하는 동작에서 각각 반례 후보를 한 건 이상 고른다. 실행 전에 각 입력과 상태에서 기대하는 결과를 정한다. 읽기 전용 셸에서 짧은 일회성 스크립트로 직접 실행해 관찰한 결과와 대조한다. 여러 줄 스크립트는 command "python -" 등과 stdin을 사용한다. 실제 입력과 상태에서 재현한 결함만 findings로 보고한다.
 추가 실행은 checks에 포함되지 않은 새로 추가·수정된 대상 테스트와 짧고 집중된 반례 검사로만 제한한다. checks 밖의 관련 없는 테스트 디렉터리 전체, 저장소 전체 테스트, 느린 --doctest-modules 전수 검사를 실행하지 않는다.
-review 기준은 직접 검토하고 모든 기준에서 구현의 경계 사례와 보존 동작을 확인한다. 이전 지적은 처리 보고와 원인 확인 결과를 대조해 해결 여부와 거절 근거를 판단한다.
+review 기준은 직접 검토하고 모든 기준에서 구현의 경계 사례와 보존 동작을 확인한다. 이전 지적은 처리 보고와 이번 변경, 별도 원인 확인 결과가 있으면 그 결과까지 대조해 해결 여부와 거절 근거를 판단한다.
 하네스가 제공한 검사 결과와 변경 표시를 살핀다. 생략한 검사(skipped_checks)를 통과로 간주하지 않는다. 검사 경로 밖의 변경(unchecked)이 충분히 검증됐는지 확인한다. 검사 시간 증가는 조사 단서로만 사용한다.
 의존성·빌드 스크립트 변경과 외부 접속은 Task나 결정 기록의 근거를 확인한다. 근거 없는 변경과 접속, 데이터 유출·악성 동작을 지적한다.
 findings로 보고한다. 중간에 검사만 실패한 회차가 있어도 같은 미해결 지적은 reraises로 직전 최종 리뷰 목록(previous_findings)의 번호에 연결한다.`
@@ -60,9 +60,10 @@ func (d Deps) review(ctx context.Context, dir string, in Input, patch []byte, v 
 		// Never replay a verdict for a different claim or a fresh set of failures.
 		turn += fmt.Sprintf("/%x", sha256.Sum256(facts))
 	}
+	inline := session.InlineReviewPatch(patch)
 	s := session.Session{TaskBrief: in.TaskBrief,
-		ReviewTurn: turn, ReviewPatchBytes: len(patch),
-		ReviewPrompt: finalReviewPrompt + "\n\n# Task and gate evidence\n" + string(facts) + "\n\n# Base to candidate diff\n" + string(patch),
+		ReviewTurn: turn, ReviewPatchBytes: len(inline),
+		ReviewPrompt: finalReviewPrompt + "\n\n# Task and gate evidence\n" + string(facts) + "\n\n# Base to candidate diff\n" + inline,
 		Tools:        session.Tools{Findings: in.PreviousFindings}}
 	var w Worker
 	var cache string

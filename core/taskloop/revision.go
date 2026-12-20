@@ -48,7 +48,11 @@ func (r *run) submission(p *piece, report *pieceReport) (session.Result, error) 
 			return res, err
 		}
 	}
-	if review.Status == "done" && review.Checks == nil && len(review.fixed()) > 0 {
+	// The next final review checks both closure and regressions for a single piece.
+	r.mu.Lock()
+	separate := review.GateRound == 0 || len(r.pieces) > 1
+	r.mu.Unlock()
+	if separate && review.Status == "done" && review.Checks == nil && len(review.fixed()) > 0 {
 		if err := r.checkCauses(p, report); err != nil {
 			return session.Result{}, err
 		}

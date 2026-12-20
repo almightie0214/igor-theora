@@ -166,7 +166,6 @@ func TestTaskRepeatedReviewStops(t *testing.T) {
 		proposals = append(proposals, gateRepair("p1", n))
 		if n == 1 {
 			edits = append(edits, respond(write("status.txt", "ready"), gateFixed("fixed status", 1)))
-			reviews = append(reviews, gateClosed(true, 1))
 			continue
 		}
 		disposition := session.Disposition{Number: n, Action: "rejected", Reason: fmt.Sprintf("dispute heading %d", n)}
@@ -186,10 +185,7 @@ func TestTaskRepeatedReviewStops(t *testing.T) {
 	if result := f.result(); result.Reason != "no_progress" || result.Round != 6 {
 		t.Fatalf("repeated reviews: %+v", result)
 	}
-	e := gateEvidenceFor(t, reviewer()[2:3])
-	if len(e.PreviousFindings) != 1 || e.PreviousFindings[0].Number != 5 || !strings.Contains(string(e.PieceReports), "dispute heading 5") {
-		t.Fatalf("lost review across failed check: %+v", e)
-	}
+	checkRepairEvidence(t, reviewer()[1:2])
 	checkRepairHistory(t, author(), edits)
 	log := f.log.String()
 	for _, stage := range []string{"feedback", "piece_fix", "split", "stop"} {
@@ -235,4 +231,45 @@ func TestTaskReviewRestoresPatchAfterCompaction(t *testing.T) {
 			}
 		}))
 	f.finish()
+}
+
+func TestTaskReviewBoundsInlineDiff(t *testing.T) {
+	t.Parallel()
+	f := newTask(t)
+	f.coord = turns(respond(call("spawn", "description", "publish data", "wait", true),
+		call("review", "piece", "p1", "focus", "verify data"), call("propose_done", "reason", "ready")))
+	data := strings.Repeat("generated-record\n", 1500) + "sk-" + strings.Repeat("fictional", 3)
+	files := []codex.Item{write("data.txt", data), write("document.txt", "ready")}
+	for i := range 6 {
+		files = append(files, write(fmt.Sprintf("part%d.txt", i), strings.Repeat("chapter ", 1600)))
+	}
+	f.impl = turns(respond(append(files, done())...))
+	reviews := gateRecord(&f.review)
+	f.finish()
+	requests := reviews()
+	if len(requests) != 2 || f.file("data.txt") != data {
+		t.Fatal("expected both reviews and all generated records")
+	}
+	if !strings.Contains(requests[1].Items[len(requests[1].Items)-1].Text, "added line matches a credential pattern") {
+		t.Error("gate did not analyze the omitted lines")
+	}
+	for _, q := range requests {
+		prompt := q.Items[len(q.Items)-1].Text
+		_, patch, ok := strings.Cut(prompt, "diff --git a/data.txt b/data.txt")
+		if !ok || len(patch) > 64<<10 || strings.Contains(patch, "generated-record") ||
+			!strings.Contains(patch, "바이트") || !strings.Contains(patch, "read") ||
+			!strings.Contains(patch, "diff --git a/document.txt") || !strings.Contains(patch, "diff --git a/part5.txt") {
+			t.Errorf("unexpected review patch (%d bytes): %.200s", len(patch), patch)
+		}
+	}
+}
+
+func checkRepairEvidence(t *testing.T, requests []codex.Request) {
+	t.Helper()
+	e := gateEvidenceFor(t, requests)
+	if len(e.PreviousFindings) != 1 || e.PreviousFindings[0].Number != 5 ||
+		!strings.Contains(string(e.PieceReports), "dispute heading 5") || strings.Contains(string(e.PieceReports), "missing heading") ||
+		!strings.Contains(string(e.PieceReports), "status.txt") {
+		t.Fatalf("lost review across failed check: %+v", e)
+	}
 }

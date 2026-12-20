@@ -40,14 +40,14 @@ func TestGateContinuesFinalReview(t *testing.T) {
 	const observation = "the release date is missing"
 	finding := session.Finding{Number: 8, Location: "document.txt", Observation: observation, Expected: "state the release date"}
 	f.review = turns(respond(call("report", "findings", []session.Finding{finding})),
-		respond(call("report", "findings", []session.Finding{finding})), gateClosed(true, 8), testdir.NoFindings())
+		respond(call("report", "findings", []session.Finding{finding})), testdir.NoFindings())
 	coord, authors, reviewer := gateRecord(&f.coord), gateRecord(&f.impl), gateRecord(&f.review)
 	f.finish()
 	v := gateRejected(t, coord(), again.CallID)
-	if v.PreviousCheckRound != 1 || !slices.Equal(v.Findings, []session.Finding{finding}) || !slices.Equal(v.Review.Findings, v.Findings) {
+	if v.PreviousCheckRound != 1 || !slices.Equal(v.Findings, []session.Finding{finding}) || !v.Reviewed || strings.Count(testdir.ToolOutput(coord()[2], again.CallID), observation) != 1 {
 		t.Fatalf("unchanged review rejection: %+v", v)
 	}
-	if len(reviewer()) != 4 || !gateMessageContains(reviewer()[1:2], "# Task and gate evidence", evidence) {
+	if len(reviewer()) != 3 || !gateMessageContains(reviewer()[1:2], "# Task and gate evidence", evidence) {
 		t.Fatalf("expected final review to rerun only after the recorded retry: %s", f.log.String())
 	}
 	if !gateMessageContains(authors(), "# 지적", "document.txt", observation) || f.git("show", "main:document.txt") != "Release on 2 May" {
@@ -55,11 +55,11 @@ func TestGateContinuesFinalReview(t *testing.T) {
 	}
 	requests := reviewer()
 	e := gateEvidenceFor(t, requests)
-	var prior gate.CheckTimes
-	if err := json.Unmarshal(e.Times.Previous, &prior); err != nil || previous.Total <= 0 || prior.Total != previous.Total ||
-		!slices.Equal(prior.Checks, previous.Checks) || e.Times.Current.Total <= 0 {
-		t.Fatalf("previous pass %v, comparison %s, current %v", previous, e.Times.Previous, e.Times.Current)
+	if !slices.Equal(e.PreviousFindings, []session.Finding{finding}) || strings.Contains(string(e.PieceReports), observation) ||
+		!strings.Contains(string(e.PieceReports), "included the release date") {
+		t.Fatalf("expected one finding with its disposition: %+v", e)
 	}
+	checkPreviousTimes(t, previous, e)
 	// The reviewer's own tool call distinguishes conversation history from a summary of its finding.
 	last := requests[len(requests)-1]
 	if gateMessageContains([]codex.Request{last}, "+Release on 2 May") &&
@@ -124,5 +124,14 @@ func TestSRTResumeInterruptedReview(t *testing.T) {
 	f.finish()
 	if got := len(requests()); got != 3 {
 		t.Fatalf("review requests: %d, expected the interrupted review, a retry and its read result", got)
+	}
+}
+
+func checkPreviousTimes(t *testing.T, previous gate.CheckTimes, e gateReviewEvidence) {
+	t.Helper()
+	var prior gate.CheckTimes
+	if err := json.Unmarshal(e.Times.Previous, &prior); err != nil || previous.Total <= 0 || prior.Total != previous.Total ||
+		!slices.Equal(prior.Checks, previous.Checks) || e.Times.Current.Total <= 0 {
+		t.Fatalf("previous pass %v, comparison %s, current %v", previous, e.Times.Previous, e.Times.Current)
 	}
 }

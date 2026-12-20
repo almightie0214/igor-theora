@@ -218,3 +218,30 @@ func TestSRTChatRememberPreference(t *testing.T) {
 	s.path = s.createConversation(repo, question)
 	s.chatAnswer(question, "Linen")
 }
+
+func TestChatRecallMissingWord(t *testing.T) {
+	t.Parallel()
+	missing := testdir.Call("recall", "word", "absent-wintergreen")
+	previous := testdir.Call("recall", "word", "압축한 대화가 없습니다")
+	envelope := testdir.Call("recall", "word", "function_call_output")
+	s := chatStart(t, testdir.New(t), testdir.Steps(
+		testdir.Check(testdir.Reply(missing), func(q codex.Request) {
+			for _, name := range []string{"AGENTS.md", "CLAUDE.md"} {
+				if !testdir.ContainsText(q, name+" 파일 없음; 읽을 필요 없음") {
+					t.Errorf("missing notice for %s", name)
+				}
+			}
+			if strings.Contains(q.Instructions, `config\language.json`) || !testdir.ContainsText(q, "언어 ") {
+				t.Error("expected the language in the opening request")
+			}
+		}),
+		testdir.Fixed(testdir.Reply(previous, envelope)),
+		testdir.Check(testdir.Text("Ready."), func(q codex.Request) {
+			for _, c := range []codex.Item{missing, previous, envelope} {
+				if out := testdir.ToolOutput(q, c.CallID); !strings.HasPrefix(out, "일치하는 기록이 없습니다. 아직 압축한 대화가 없습니다.") {
+					t.Errorf("recall %s: %q", c.Arguments, out)
+				}
+			}
+		})))
+	s.chatAnswer("Hello", "Ready.")
+}

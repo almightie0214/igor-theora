@@ -16,7 +16,7 @@ export function ControlFields({value,update,policies}: {value:Controls; update:(
       <p>반영할 때 origin이 있으면 원격에 먼저 전송하고 로컬 브랜치를 갱신합니다.</p>
     </>}
     <p>누적 상한 · 0은 제한 없음</p>
-    <label>토큰 수<input type="number" min="0" step="1" value={value.max_tokens} onChange={e=>update({...value,max_tokens:Number(e.target.value)})}/></label>
+    <label>캐시 제외 토큰 수<input type="number" min="0" step="1" value={value.max_tokens} onChange={e=>update({...value,max_tokens:Number(e.target.value)})}/></label>
     <label>비용(미국 달러)<input inputMode="decimal" value={value.max_cost_usd} onChange={e=>update({...value,max_cost_usd:e.target.value})}/></label>
     <label>실행 시간(초)<input type="number" min="0" step="1" value={value.max_seconds} onChange={e=>update({...value,max_seconds:Number(e.target.value)})}/></label>
   </div>
@@ -57,7 +57,7 @@ export function TaskControls({detail,refresh}: {detail:Detail;refresh:()=>void})
       <button className="btn accept" disabled={busy} onClick={()=>act('run')}>반영 결과 확인 및 로컬 복구</button>
     </>}
     <dl className="control-totals">
-      <div><dt>토큰 수</dt><dd>{(meter?.tokens??0).toLocaleString()} / {!policy.max_tokens ? '제한 없음' : policy.max_tokens.toLocaleString()}</dd></div>
+      <div><dt>캐시 제외 토큰 수</dt><dd>{(meter?.tokens??0).toLocaleString()} / {!policy.max_tokens ? '제한 없음' : policy.max_tokens.toLocaleString()}</dd></div>
       <div><dt>환산 비용</dt><dd>{meter?.unpriced?'단가 없음':Number(meter?.cost_usd??0)+'달러'} / {Number(policy.max_cost_usd)?policy.max_cost_usd+'달러':'제한 없음'}</dd></div>
       <div><dt>실행 시간{meter?.estimated?' (추정 포함)':''}</dt><dd>{((meter?.elapsed_ns??0)/1e9 + current/1000).toFixed(1)}초 / {policy.max_seconds?policy.max_seconds+'초':'제한 없음'}</dd></div>
     </dl>

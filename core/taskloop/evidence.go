@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/almightie0214/igor-theora/core/session"
 )
 
 // Only completed reports are immutable. The final gate supplies its own decisions.
@@ -91,4 +93,63 @@ func (p *pieceReport) noteRange(path string, first, last int) {
 	if len(p.ReadRanges) > 5 {
 		p.ReadRanges = p.ReadRanges[1:]
 	}
+}
+
+// The review number identifies the completion across a restart.
+type pieceCompletion struct {
+	ID     string `json:"piece"`
+	Rounds []int  `json:"rounds"`
+	Status string `json:"status"`
+	Report struct {
+		End          string                `json:"end_snapshot"`
+		Changes      changeSummary         `json:"changes"`
+		Summary      string                `json:"summary,omitempty"`
+		Detail       string                `json:"detail,omitempty"`
+		Tokens       int                   `json:"tokens"`
+		LastInput    int                   `json:"last_input,omitzero"`
+		Commands     []commandFact         `json:"commands,omitempty"`
+		Review       int                   `json:"review,omitzero"`
+		Dispositions []session.Disposition `json:"dispositions,omitempty"`
+		Checks       []session.CauseCheck  `json:"checks,omitempty"`
+	} `json:"report"`
+}
+
+func (p *piece) completion() string {
+	event := pieceCompletion{ID: p.ID, Rounds: p.Rounds, Status: p.Status}
+	src, dst := p.Report, &event.Report
+	dst.End, dst.Changes, dst.Summary, dst.Detail = src.End, src.Changes, src.Summary, src.Detail
+	dst.Tokens, dst.LastInput = src.Tokens, src.LastInput
+	dst.Commands = completionCommands(src.Commands)
+	if dst.Review = src.generation(); dst.Review > 0 {
+		rev := src.Reviews[dst.Review-1]
+		for _, d := range rev.Dispositions {
+			d.Cause, d.Reason = "", briefExcerpt(d.Reason, 300)
+			dst.Dispositions = append(dst.Dispositions, d)
+		}
+		for _, c := range rev.Checks {
+			c.Reason = briefExcerpt(c.Reason, 300)
+			dst.Checks = append(dst.Checks, c)
+		}
+	}
+	return jsonText(event)
+}
+
+func completionCommands(commands []commandFact) []commandFact {
+	seen := map[[2]string]bool{}
+	var recent []commandFact
+	for _, c := range slices.Backward(commands) {
+		key := [2]string{c.Dir, c.Command}
+		if seen[key] || !c.Verify && c.Stopped == "" && (c.Exit == nil || *c.Exit == 0) {
+			continue
+		}
+		seen[key] = true
+		c.Command, c.Dir = briefExcerpt(c.Command, 512), briefExcerpt(c.Dir, 256)
+		c.Error, c.Stopped = briefExcerpt(c.Error, 256), briefExcerpt(c.Stopped, 128)
+		recent = append(recent, c)
+		if len(recent) == 8 {
+			break
+		}
+	}
+	slices.Reverse(recent)
+	return recent
 }

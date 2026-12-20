@@ -75,7 +75,7 @@ func (r *run) activeLocked() bool {
 	return slices.ContainsFunc(r.pieces, func(p *piece) bool { return p.Report == nil })
 }
 
-func (r *run) spawn(ctx context.Context, desc string) toolResult {
+func (r *run) spawn(ctx context.Context, desc, reason string) toolResult {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	start, err := r.store.Snapshot(ctx)
@@ -83,8 +83,17 @@ func (r *run) spawn(ctx context.Context, desc string) toolResult {
 		return output("", err)
 	}
 	p := &piece{ID: fmt.Sprintf("p%d", len(r.pieces)+1), Rounds: []int{r.round}, Description: desc, Status: "running", Start: start}
-	if err := r.opts.Store.StartPiece(r.task.ID, p.ID, desc, start); err != nil {
+	var decision *store.Decision
+	if reason != "" {
+		decision = new(store.Decision(r.newDecision("decision", "orchestrator", p.ID+" 작업 범위", desc, reason)))
+	}
+	if err := r.opts.Store.StartPiece(r.task.ID, p.ID, desc, start, decision); err != nil {
 		return output("", err)
+	}
+	if decision != nil {
+		d := gate.Decision(*decision)
+		r.decisions = append(r.decisions, d)
+		r.notifyDecision(d)
 	}
 	r.pieces = append(r.pieces, p)
 	if err := r.saveLocked(); err != nil {
@@ -180,7 +189,7 @@ func (r *run) finishPiece(ctx context.Context, p *piece, report *pieceReport) er
 		return err
 	}
 	p.Status, p.Report, p.Question = status, report, ""
-	r.publishLocked(p.ID, jsonText(p))
+	r.publishLocked(p.ID, p.completion())
 	return r.saveLocked()
 }
 

@@ -43,7 +43,7 @@ var (
 	shellOutput = tool{"shell_output", "Wait up to 30 seconds for a complete output line or exit, accumulating partial progress output within a bounded byte budget. Server readiness lines return promptly. Do not poll repeatedly in a tight loop; prefer foreground shell unless doing independent parallel work.", []string{"id"}, nil}
 	shellStop   = tool{"shell_stop", "Stop a background command.", []string{"id"}, nil}
 	writeFile   = tool{"write", "Write text to a file, creating missing parent directories.", []string{"path", "content"}, nil}
-	recall      = tool{"recall", "Retrieve a transcript item by id, search excerpts by word, or read a history section by its index entry number.", nil, []string{"id", "word", "section"}}
+	recall      = tool{"recall", "Use only for earlier items removed by compaction or shortened with [... recall(id=...) ...]. Retrieve an item by id, search transcript excerpts by word, or read an indexed history section by number. Do not use for workspace files or visible conversation items.", nil, []string{"id", "word", "section"}}
 	report      = tool{"report", "Finish the session with a status and brief interpretation.", []string{"status", "summary"}, nil}
 )
 
