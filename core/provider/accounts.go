@@ -67,17 +67,20 @@ func (file accountFile) info(provider codex.Provider) (AccountInfo, bool) {
 		info.AuthError = err.Error()
 	} else {
 		info.Revision = auth.Revision()
-		info.Kind = "key"
-		if auth.APIKey == "" {
-			info.Kind = "no_key"
-		}
-		if len(auth.ServiceAccount) > 0 {
+		switch {
+		case provider.ID == "codex":
+			info.Kind, info.Email = "subscription", auth.Email
+		case len(auth.ServiceAccount) > 0:
 			info.Kind = "service_account"
 			var service struct {
 				Email string `json:"client_email"`
 			}
 			_ = json.Unmarshal(auth.ServiceAccount, &service)
 			info.Email = service.Email
+		case auth.APIKey == "":
+			info.Kind = "no_key"
+		default:
+			info.Kind = "key"
 		}
 	}
 	return info, true

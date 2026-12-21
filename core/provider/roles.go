@@ -150,7 +150,7 @@ func (list Registry) targetProblem(role string, t config.Target, duplicate bool,
 	case strings.TrimSpace(t.Model) == "":
 		return "model이 필요합니다"
 	case t.ServiceTier != "" && !p.SupportsServiceTier():
-		return "service_tier는 openai와 codex-cli만 설정할 수 있습니다"
+		return "service_tier는 openai, codex, codex-cli만 설정할 수 있습니다"
 	case duplicate:
 		return fmt.Sprintf("중복 대상 %s/%s", t.Provider, t.Model)
 	case t.ContextWindow < 0:

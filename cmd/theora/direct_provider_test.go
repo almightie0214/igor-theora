@@ -40,7 +40,11 @@ func TestDirectProviderSettings(t *testing.T) {
 		}
 		c.call("POST", "/api/accounts", map[string]string{"provider": id}, 400)
 	}
-	for _, id := range []string{"codex", "claude", "custom:missing"} {
+	if !slices.Contains(settings.Providers, "codex") {
+		t.Fatal("missing codex")
+	}
+	c.call("POST", "/api/accounts", wire{"provider": "codex", "key": "invalid"}, 400)
+	for _, id := range []string{"claude", "custom:missing"} {
 		if slices.Contains(settings.Providers, id) {
 			t.Fatalf("unexpected provider %s", id)
 		}
@@ -149,7 +153,7 @@ func TestDirectProviderFallbackAndTools(t *testing.T) {
 
 func (api directAPI) credential(t *testing.T, r *http.Request) string {
 	h := r.Header
-	if h.Get("Originator") != "" || h.Get("x-app") != "" || strings.Contains(h.Get("anthropic-beta"), "oauth") {
+	if h.Get("Originator") != "" || h.Get("x-app") != "" || strings.Contains(strings.ToLower(h.Get("anthropic-beta")+h.Get("openai-beta")), "oauth") {
 		t.Error("unexpected client identity")
 	}
 	header := "Authorization"

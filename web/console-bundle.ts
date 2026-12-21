@@ -13,7 +13,7 @@ test('콘솔 번들에서 모든 연결 파일과 사용자 지정 제공자 설
     assert.ok(asset.length && !asset.equals(index), `콘솔 파일이 잘못되었습니다: ${path}`)
     if (path.endsWith('.js') && asset.includes('/api/settings/providers')) {
       found = true
-      for (const text of ['service_tiers','서비스 등급','에이전트 자체 격리','구독 한도','확인 불가','보고됨']) {
+      for (const text of ['service_tiers','서비스 등급','에이전트 자체 격리','구독 한도','비공식 방식','기기 코드 로그인','확인 불가','보고됨']) {
         assert.ok(asset.includes(text), `콘솔 번들에 ${text} 표시가 없습니다`)
       }
     }

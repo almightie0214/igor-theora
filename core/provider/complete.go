@@ -134,7 +134,7 @@ func (a *account) outcome(model string, resp codex.Response, err error) (skip, q
 	_, request := errors.AsType[*codex.ErrRequestRejected](err)
 	_, exhausted := errors.AsType[*codex.ErrCreditExhausted](err)
 	_, unsupported := errors.AsType[*codex.ErrModelUnsupported](err)
-	return request || exhausted || unsupported, false
+	return request || exhausted || unsupported || errors.Is(err, codex.ErrClientVersion), false
 }
 
 // The client's read idle deadline ends a stalled query; no fixed limit on top.
@@ -222,7 +222,7 @@ func accountBlocked(err error) bool {
 // A catalog lookup has already tried the provider's available accounts.
 func (pool *accounts) skipTarget(err error) bool {
 	if _, setting := errors.AsType[*codex.ErrTargetSetting](err); !setting {
-		return accountBlocked(err)
+		return errors.Is(err, codex.ErrClientVersion) || accountBlocked(err)
 	}
 	if _, shown := pool.reported.LoadOrStore(err.Error(), true); !shown {
 		fmt.Fprintln(pool.progress, err)
@@ -274,8 +274,7 @@ func (r *Role) attempt(ctx context.Context, req codex.Request, t config.Target, 
 	if err != nil {
 		return codex.Response{}, err, true
 	}
-	req.Destination = codex.Destination{Provider: t.Provider, Model: t.Model, Account: f.key}
-	req.Items = reasoningFor(req.Items, f.key)
+	req = issuedTo(req, codex.Destination{Provider: t.Provider, Model: t.Model, Account: f.key})
 	if restart && req.Stream != nil {
 		req.Stream(codex.StreamEvent{Restart: true})
 	}
@@ -303,6 +302,16 @@ func (r *Role) attempt(ctx context.Context, req codex.Request, t config.Target, 
 		a.mu.Unlock()
 	}
 	return res, err, advance
+}
+
+// issuedTo keeps only what the destination itself issued: its encrypted reasoning and its routing token.
+func issuedTo(req codex.Request, to codex.Destination) codex.Request {
+	req.Destination = to
+	req.Items = reasoningFor(req.Items, to.Account)
+	if req.Route.Destination != to {
+		req.Route = codex.Route{}
+	}
+	return req
 }
 
 // Provider-specific encrypted reasoning and signatures belong to the issuing account.

@@ -141,8 +141,7 @@ func (a *fixtureAgent) codexThread(key string, msg wire) {
 		entries, err := os.ReadDir(".")
 		mustFixture(err)
 		insist(!a.resumed && len(entries) == 0, entries)
-	} else {
-		insist(strings.Contains(a.instructions, "Theora 역할: assistant"), "missing role")
+	} else if strings.Contains(a.instructions, "Theora 역할: assistant") {
 		a.tools("todo", "recall", "task_add")
 	}
 	rpc(wire{"method": "mcpServer/startupStatus/updated", "params": wire{"name": "other", "status": "failed", "error": "unrelated optional server failed"}})
@@ -168,6 +167,8 @@ func (a *fixtureAgent) codexPrompt(key string) {
 	var answer string
 	if strings.Contains(a.instructions, "Theora 역할: reader") {
 		a.codexReader(p["input"].([]any)[0].(wire)["text"].(string))
+	} else if !strings.Contains(a.instructions, "Theora 역할: assistant") {
+		a.codexTask()
 	} else {
 		answer = a.codexReply(key, prompt, turn)
 	}
@@ -183,6 +184,9 @@ func (a *fixtureAgent) codexReply(key, prompt string, turn wire) string {
 	case strings.Contains(prompt, "interrupt-now"):
 		a.codexInterrupt()
 		return ""
+	case strings.Contains(prompt, "auto-patch"):
+		a.codexPatches()
+		return "patch verified"
 	case strings.Contains(prompt, "ask-card"):
 		a.codexCards()
 		return "approved"
@@ -263,8 +267,8 @@ func (a *fixtureAgent) codexHost(tool string, args wire) string {
 	ask(a.scenario, "old", "theora", "mcp_tool_call", tool, "decline")
 	ask(a.scenario, "turn-1", "foreign", "mcp_tool_call", tool, "decline")
 	ask(a.scenario, "turn-1", "theora", "other", tool, "decline")
-	a.codexNotify("item/started", wire{"item": wire{"type": "mcpToolCall", "id": "foreign", "server": "theora", "tool": "shell", "status": "inProgress"}})
-	ask(a.scenario, "turn-1", "theora", "mcp_tool_call", "shell", "decline")
+	a.codexNotify("item/started", wire{"item": wire{"type": "mcpToolCall", "id": "foreign", "server": "theora", "tool": "write", "status": "inProgress"}})
+	ask(a.scenario, "turn-1", "theora", "mcp_tool_call", "write", "decline")
 	ask(a.scenario, "turn-1", "theora", "mcp_tool_call", tool, "accept")
 	ask(a.scenario, "turn-1", "theora", "mcp_tool_call", tool, "decline")
 	out := a.invoke(tool, args)

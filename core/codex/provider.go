@@ -35,7 +35,9 @@ func (p Provider) MultiAccount() bool {
 	return p.Command == "" || p.ID == "claude-cli" || p.ID == "codex-cli"
 }
 
-func (p Provider) SupportsServiceTier() bool { return p.ID == "openai" || p.ID == "codex-cli" }
+func (p Provider) SupportsServiceTier() bool {
+	return p.ID == "codex" || p.ID == "openai" || p.ID == "codex-cli"
+}
 
 func (p Provider) Isolation() string {
 	if p.Command != "" && p.ID != "claude-cli" {
@@ -71,6 +73,7 @@ var Providers = []Provider{
 	{ID: "claude-cli", Name: "Claude Code", Command: "claude", Models: []string{"sonnet", "opus", "haiku"}},
 	{ID: "agy", Name: "Antigravity", Command: "agy", Args: []string{"acp", "--disable-telemetry"}},
 	{ID: "grok-cli", Name: "Grok CLI", Command: "grok", Args: []string{"agent", "--no-leader", "stdio"}},
+	{ID: "codex", Name: "ChatGPT (codex)"},
 	{ID: "openai", Name: "OpenAI", Key: true, KeyOnly: true},
 	{ID: "anthropic", Name: "Anthropic", Key: true, KeyOnly: true, KeyHeader: "x-api-key"},
 	{ID: "xai", Name: "xAI", Key: true, KeyOnly: true},

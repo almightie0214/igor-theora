@@ -23,6 +23,8 @@ import (
 )
 
 type consoleAPI struct {
+	loginMu                sync.Mutex
+	login                  *accountLogin
 	inApp                  bool
 	codes                  loginCodes
 	stop                   shutdown
@@ -209,6 +211,7 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 		api.catalogMu.Lock()
 		cancel()
 		api.catalogMu.Unlock()
+		api.stopLogin()
 		api.conversations.Close()
 		api.wg.Wait()
 	}, nil

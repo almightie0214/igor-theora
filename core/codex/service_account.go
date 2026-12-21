@@ -60,6 +60,11 @@ func (a *Auth) validateServiceAccount(provider Provider) error {
 
 // KeyIdentity is independent of formatting and derived access tokens.
 func (a *Auth) KeyIdentity() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.Provider == "codex" {
+		return a.AccountID
+	}
 	if len(a.ServiceAccount) > 0 {
 		sa, _ := parseServiceAccount(a.ServiceAccount)
 		return sa.ClientEmail + "\x00" + sa.PrivateKeyID
@@ -67,8 +72,9 @@ func (a *Auth) KeyIdentity() string {
 	return a.APIKey
 }
 
+// Called only while mu is held; tokenMu is deliberately independent of mu.
 func (a *Auth) secrets() []string {
-	secrets := []string{a.APIKey, string(a.ServiceAccount)}
+	secrets := []string{a.AccessToken, a.RefreshToken, a.IDToken, a.APIKey, string(a.ServiceAccount)}
 	if len(a.ServiceAccount) > 0 {
 		sa, _ := parseServiceAccount(a.ServiceAccount)
 		secrets = append(secrets, sa.PrivateKey)
@@ -92,7 +98,7 @@ func (a *Auth) bearer(ctx context.Context, client *Client, sent authValues, stal
 		return "", errors.New("sign service account assertion failed")
 	}
 	form := url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:jwt-bearer"}, "assertion": {assertion}}
-	token, err := postToken(ctx, client.http, strings.NewReader(form.Encode()))
+	token, err := postToken(ctx, client.http, serviceTokenURL, "application/x-www-form-urlencoded", strings.NewReader(form.Encode()), 3600)
 	if err != nil {
 		return "", serviceTokenError(err, sent)
 	}

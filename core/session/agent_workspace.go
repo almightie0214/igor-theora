@@ -28,6 +28,11 @@ func localPath(root, path string) bool {
 	if path == "" {
 		return false
 	}
+	for part := range strings.SplitSeq(filepath.ToSlash(path), "/") {
+		if part == ".." {
+			return false
+		}
+	}
 	if filepath.IsAbs(path) {
 		rel, err := filepath.Rel(root, path)
 		if err != nil {
@@ -39,8 +44,8 @@ func localPath(root, path string) bool {
 		return false
 	}
 	current := root
-	for _, part := range strings.Split(filepath.ToSlash(path), "/") {
-		if part == ".." || strings.EqualFold(part, ".git") {
+	for part := range strings.SplitSeq(filepath.ToSlash(path), "/") {
+		if strings.EqualFold(strings.TrimRight(part, " ."), ".git") {
 			return false
 		}
 		current = filepath.Join(current, part)

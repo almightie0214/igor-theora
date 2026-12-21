@@ -38,6 +38,7 @@ type accountProvider struct {
 }
 
 type accountList struct {
+	Login      *loginView        `json:"login,omitempty"`
 	Providers  []accountProvider `json:"providers"`
 	Accounts   []consoleAccount  `json:"accounts"`
 	OrderError string            `json:"order_error,omitempty"`

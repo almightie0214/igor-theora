@@ -74,7 +74,7 @@ export interface Account {
   provider: string
   account: string
   name?: string
-  kind?: 'no_key' | 'key' | 'service_account' | 'cli'
+  kind?: 'subscription' | 'no_key' | 'key' | 'service_account' | 'cli'
   auth_error?: string
   logged_in: boolean
   email?: string
@@ -86,7 +86,13 @@ export interface Account {
 export const accountName = (a: Account) => a.name || a.account || a.provider
 
 export interface AccountProvider { multi_account?: boolean; transport?: 'cli'|'direct'; isolation?: 'agent'|'theora-srt'; id: string; name: string; optional_key?: boolean; key: boolean; service_account: boolean; judge_only: boolean }
-export interface AccountList { accounts: Account[]; providers: AccountProvider[]; order_error?: string }
+export interface AccountLogin { provider: string; url?: string; code?: string; error?: string }
+export interface AccountList { accounts: Account[]; providers: AccountProvider[]; order_error?: string; login?: AccountLogin }
+
+export function dismissAccountLogin(failedProvider?:string) {
+  const query = failedProvider ? '?failed='+encodeURIComponent(failedProvider) : ''
+  return request('/api/accounts/login'+query,undefined,undefined,'DELETE')
+}
 
 let loginMessage = ''
 export const loginNotice = () => loginMessage

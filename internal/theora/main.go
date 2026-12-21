@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -39,7 +40,7 @@ func Main(window func([]string) error) error {
 	}
 
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "usage: theora console [--port N] | console link | task add <file> [T-번호] | task diff T-번호 | task confirm-unpushed T-번호 결과커밋 원격커밋 | task apply|discard T-번호 검토번호 | task limits T-번호 --max-tokens N --max-cost-usd 금액 --max-seconds N | run <task-id> | status [task-id] | measure <transcript.jsonl> | tell <task-id> <내용…> | login <provider> | logout <계정> | models [provider]")
+		fmt.Fprintln(flag.CommandLine.Output(), "usage: theora console [--port N] | console link | task add <file> [T-번호] | task diff T-번호 | task confirm-unpushed T-번호 결과커밋 원격커밋 | task apply|discard T-번호 검토번호 | task limits T-번호 --max-tokens N --max-cost-usd 금액 --max-seconds N | run <task-id> | status [task-id] | measure <transcript.jsonl> | tell <task-id> <내용…> | login <provider> [--device-code] | logout <계정> | models [provider]")
 	}
 	flag.Parse()
 	args = flag.Args()
@@ -91,7 +92,7 @@ func Command(ctx context.Context, args []string, home, profile string, client *h
 	ctx, stop := commandContext(ctx, args[0])
 	defer stop()
 	if args[0] == "login" {
-		return login(ctx, home, profile, args[1])
+		return login(ctx, home, profile, args[1], len(args) == 3)
 	}
 	if linkCommand(args) {
 		return printLogin(ctx, home, out)
@@ -158,7 +159,7 @@ func checkArgs(args []string) error {
 			return nil
 		}
 	case "run", "login", "logout", "measure":
-		if len(args) == 2 {
+		if len(args) == 2 || slices.Equal(args, []string{"login", "codex", "--device-code"}) {
 			return nil
 		}
 	case "status", "models":
@@ -236,10 +237,16 @@ func execute(ctx context.Context, args []string, home, profile string, db *store
 	}
 }
 
-func login(ctx context.Context, home, profile, name string) error {
+func login(ctx context.Context, home, profile, name string, device bool) error {
 	dir, err := config.SecretsDir(profile)
 	if err != nil {
 		return err
+	}
+	if name == "codex" {
+		return provider.LoginSubscription(ctx, dir, device, nil, func(url, code string) error {
+			_, err := fmt.Fprintln(os.Stderr, strings.TrimSpace(url+" "+code))
+			return err
+		})
 	}
 	p, ok := codex.ProviderByID(name)
 	if strings.HasPrefix(name, "custom:") || strings.HasPrefix(name, "acp:") {

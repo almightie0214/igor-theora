@@ -1,5 +1,5 @@
 import {expect,it,vi} from 'vitest'
-import {button,element,open,reply} from './console_fixture'
+import {button,element,open,reply,setWidth} from './console_fixture'
 
 it('사용자 지정 주소에 키 없는 계정과 API 키를 등록하고, 역할에서 쓰는 주소는 삭제 오류를 표시한다',async () => {
   const id = 'custom:local'
@@ -121,4 +121,27 @@ it.each([
   ;(await button('제거')).click()
   await vi.waitFor(()=>expect(document.body.textContent).not.toContain(id+'-2'))
   expect(accounts).toEqual([id])
+})
+
+it.each([true,false])('ChatGPT 직접 연결의 안내와 로그인 취소를 확인한다 (기기 코드 %s)',async device => {
+  if (device) setWidth(390)
+  const providers = [{id:'codex',name:'ChatGPT (codex)'},{id:'openai',name:'OpenAI',key:true},{id:'codex-cli',name:'Codex',transport:'cli'}]
+  let login: {provider:string; url:string; code?:string} | undefined
+  reply('/api/accounts',()=>Response.json({providers,accounts:[],login}))
+  reply('/api/accounts/login',(req:RequestInit)=>{
+    if (req.method==='DELETE') {login=undefined; return Response.json({ok:true})}
+    expect(JSON.parse(String(req.body))).toEqual({provider:'codex',device})
+    login={provider:'codex',url:'https://auth.openai.com/',code:device?'123456':undefined}
+    return Response.json(login)
+  })
+  await open('/settings/accounts')
+  await element('.s-group','비공식')
+  ;(await button('ChatGPT 구독 추가')).click()
+  await element('dialog','공식 Codex CLI')
+  await element('dialog','공식 API 키')
+  ;(await button(device?'기기 코드 로그인':'브라우저 로그인')).click()
+  await element('dialog a','로그인 페이지 열기')
+  if (device) await element('dialog code','123456')
+  ;(await button('취소')).click()
+  await vi.waitFor(()=>expect(login).toBeUndefined())
 })

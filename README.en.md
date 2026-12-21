@@ -23,17 +23,18 @@ Theora pins a candidate snapshot, selects files for export, and runs setup and c
 
 ## Connect models
 
-Open **Settings → Accounts → Add account** or run `theora login openai` or `theora login codex-cli`. Direct API credentials and subscription logins are separate. Theora leaves subscription authentication and token renewal to the installed CLI. It does not impersonate the CLI over HTTP.
+Open **Settings → Accounts → Add account**. Use `openai` for an official OpenAI API key or `codex-cli` for the official Codex CLI, which manages its own login. **`codex` is an unofficial direct OAuth connection to a ChatGPT subscription.** Theora stores and refreshes its tokens in `~/.theora/secrets/`. This connection sends Codex CLI identifiers and version information and may stop working if the service changes.
 
 | Connection | Provider ID | Setup and discovery |
 |---|---|---|
 | Direct API | `openai`, `anthropic`, `xai`, `gemini`, `coral`, `hive`, `tokenharbor` | API keys; use an AI Studio key for Gemini |
 | Direct API | `vertex` / `typesafe`, `google` | Vertex service account JSON / judge-only API keys |
+| Direct ChatGPT subscription | `codex` | Run `theora login codex` for a local browser or `theora login codex --device-code` for a device code. Register multiple accounts for ordered fallback on quota or authentication errors. |
 | Codex 0.179.0 | `codex-cli` | `codex login`, `codex login status`, then `codex app-server --stdio` for accounts, models, rate limits and turns |
 | Claude Code | `claude-cli` | `claude auth login`, `claude auth status`, then `claude -p` with rate limits from the response stream |
 | Antigravity / Grok | `agy` / `grok-cli` | `agy login` / `grok login`, then `agy acp --disable-telemetry` / `grok agent --no-leader stdio`. One account each |
 
-Each Codex or Claude Code login creates a separate `CODEX_HOME` or `CLAUDE_CONFIG_DIR` under `~/.theora/secrets/cli-accounts/<provider>/<account>/`. Add multiple accounts, rename or reorder them and refresh quotas under Accounts. `theora logout codex-cli-2` removes that account's entire directory, including external sessions, leaving the `.used` marker to reserve its number. Wait until an active account is idle before removing it. Antigravity uses the OS keyring. Theora sets `GROK_HOME` but does not assume separate Grok logins are isolated.
+Each Codex CLI or Claude Code login creates a separate `CODEX_HOME` or `CLAUDE_CONFIG_DIR` under `~/.theora/secrets/cli-accounts/<provider>/<account>/`. Add multiple accounts, rename or reorder them and refresh quotas under Accounts. `theora logout codex-cli-2` removes that account's entire directory, including external sessions, leaving the `.used` marker to reserve its number. Wait until an active account is idle before removing it. Antigravity uses the OS keyring. Theora sets `GROK_HOME` but does not assume separate Grok logins are isolated.
 
 For compatible servers, add a **custom API** with its versioned base URL and format (`responses`, `chat_completions`, `messages` or `gemini`), then add the key separately. Leave it empty for servers without authentication. For **custom ACP**, register a trusted command and its arguments separately and sign in through that agent. Remove role references and registered accounts before deleting a definition. `GET` and `PUT /api/settings/providers` read and replace `custom_providers` in the Theora home's `config/theora.json`. For example:
 
@@ -41,7 +42,9 @@ For compatible servers, add a **custom API** with its versioned base URL and for
 {"custom_providers":[{"id":"custom:local","base_url":"http://127.0.0.1:11434/v1","format":"chat_completions"},{"id":"acp:local","command":"opencode","args":["acp"]}]}
 ```
 
-In **Settings → Models**, mix API and CLI targets in fallback order for chat, orchestrator, implementer, reviewer and reader. The judge uses direct APIs only. A direct API model needs a known context size for chat; set it on a role if missing. CLI models do not. Select supported reasoning levels and service tiers (`service_tier`, e.g. `priority` for `openai` and `codex-cli`) in chat and role settings. On quota exhaustion or authentication rejection, Theora passes the conversation and tool history to the next account, then the next target. Only the same account and model can resume an external session.
+Task implementers and reviewers run commands in the Theora sandbox through the authenticated `theora` MCP tools `shell`, `shell_output` and `shell_stop`. Reviewers have read-only workspace access. Orchestrators and readers have no shell tools.
+
+In **Settings → Models**, mix API and CLI targets in fallback order for chat, orchestrator, implementer, reviewer and reader. The judge uses direct APIs only. A direct API model needs a known context size for chat; set it on a role if missing. CLI models do not. Select supported reasoning levels and service tiers (`service_tier`, e.g. `priority` for `openai`, `codex` and `codex-cli`) in chat and role settings. On quota exhaustion or authentication rejection, Theora passes the conversation and tool history to the next account, then the next target. Only the same account and model can resume an external session.
 
 **Isolation and usage:** Direct APIs and Claude Code with native tools disabled use Theora tools (`theora-srt` in sandbox mode). Other CLI and ACP agents rely on their own isolation for native tools. Theora mediates approval requests it receives, serves role tools through authenticated local MCP and independently checks Task candidates. It cannot intercept every action of an external agent. Usage totals include reported tokens only; missing usage is marked unknown and official CLI calls use subscription quotas. Task checks limits around each CLI turn, not each request within that turn. If usage required for a token or cost cap is unavailable and cannot be recovered, the Task ends with `usage_unknown`.
 

@@ -9,11 +9,12 @@ import (
 )
 
 type Quota struct {
+	Plan    string        `json:"plan"`
 	Credits string        `json:"credits"`
 	Windows []QuotaWindow `json:"windows"`
 }
 
-// MergeQuota keeps the previous balance when omitted.
+// MergeQuota keeps the previous plan and balance when omitted.
 func MergeQuota(into *Quota, q Quota) *Quota {
 	if into == nil {
 		into = &Quota{}
@@ -28,6 +29,9 @@ func MergeQuota(into *Quota, q Quota) *Quota {
 		if !found {
 			into.Windows = append(into.Windows, next)
 		}
+	}
+	if q.Plan != "" {
+		into.Plan = q.Plan
 	}
 	if q.Credits != "" {
 		into.Credits = q.Credits
@@ -53,6 +57,52 @@ func (c *Client) Quota(ctx context.Context) (Quota, error) {
 		return Quota{}, err
 	}
 	return c.opts.Quota(data)
+}
+
+func quotaLabel(seconds int64) string {
+	if seconds == 604800 {
+		return "1주"
+	}
+	return strconv.FormatFloat(float64(seconds)/3600, 'f', -1, 64) + "h"
+}
+
+func codexQuota(data []byte) (Quota, error) {
+	type window struct {
+		Used    *float64 `json:"used_percent"`
+		Seconds int64    `json:"limit_window_seconds"`
+		Reset   int64    `json:"reset_at"`
+	}
+	var body struct {
+		Plan string `json:"plan_type"`
+		Rate *struct {
+			Primary   *window `json:"primary_window"`
+			Secondary *window `json:"secondary_window"`
+		} `json:"rate_limit"`
+		Credits struct {
+			Unlimited bool   `json:"unlimited"`
+			Balance   string `json:"balance"`
+		} `json:"credits"`
+	}
+	if json.Unmarshal(data, &body) != nil || body.Rate == nil {
+		return Quota{}, ErrQuotaFormat
+	}
+	q := Quota{Plan: body.Plan, Windows: []QuotaWindow{}}
+	if !body.Credits.Unlimited {
+		q.Credits = body.Credits.Balance
+	}
+	for _, w := range []*window{body.Rate.Primary, body.Rate.Secondary} {
+		if w == nil {
+			continue
+		}
+		if w.Used == nil {
+			return Quota{}, ErrQuotaFormat
+		}
+		if *w.Used < 0 {
+			continue
+		}
+		q.Windows = append(q.Windows, QuotaWindow{Label: quotaLabel(w.Seconds), UsedPercent: *w.Used, ResetsAt: time.Unix(w.Reset, 0).UTC()})
+	}
+	return q, nil
 }
 
 func coralQuota(data []byte) (Quota, error) {
