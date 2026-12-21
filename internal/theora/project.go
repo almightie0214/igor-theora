@@ -3,7 +3,26 @@ package theora
 import (
 	"net/http"
 	"path/filepath"
+	"slices"
+
+	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/store"
 )
+
+// projects leaves out the folders of conversations started without a project; they are no one's project.
+func (a *consoleAPI) projects(*http.Request) (any, error) {
+	list, err := a.db.Projects()
+	return slices.DeleteFunc(list, func(p store.Project) bool { return config.IsPlayground(a.profile, p.Repo) }), err
+}
+
+func (a *consoleAPI) projectFiles(r *http.Request) (any, error) {
+	q := r.URL.Query()
+	files, err := a.conversations.ProjectFiles(r.Context(), q.Get("repo"), q.Get("q"))
+	if err != nil {
+		return nil, &apiError{400, err.Error()}
+	}
+	return map[string]any{"files": files}, nil
+}
 
 func (a *consoleAPI) projectBranch(r *http.Request) (any, error) {
 	dir := r.URL.Query().Get("repo")

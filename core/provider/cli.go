@@ -97,7 +97,7 @@ func cliRegistration(dir string, p codex.Provider) (string, orderDoc, error) {
 	if err != nil {
 		return "", order, err
 	}
-	files, highest, err := accountFiles(dir, p, order)
+	_, highest, err := accountFiles(dir, p, order)
 	if err != nil {
 		return "", order, err
 	}
@@ -105,12 +105,7 @@ func cliRegistration(dir string, p codex.Provider) (string, orderDoc, error) {
 		return "", order, errors.New("계정 번호가 소진되었습니다")
 	}
 	key := accountKey(p.ID, highest+1)
-	var keys []string
-	for _, f := range files {
-		keys = append(keys, f.key)
-	}
-	order.setOrder(p, append(keys, key))
-	return key, order, nil
+	return key, order, appendAccount(dir, p, order, key)
 }
 
 func loginCLI(ctx context.Context, dir string, p codex.Provider, out io.Writer) (err error) {
@@ -174,7 +169,7 @@ func removeCLI(ctx context.Context, dir string, p codex.Provider, key string) er
 		if !ok {
 			return fmt.Errorf("계정을 사용 중입니다. 실행이 끝나면 다시 제거하세요: %s", home)
 		}
-		return errors.Join(forgetAccount(dir, order, p.ID, key, func() error { return fileio.RemoveAll(home) }), unlock())
+		return errors.Join(forgetAccount(dir, order, p.Group(), key, func() error { return fileio.RemoveAll(home) }), unlock())
 	}
 	cmd := agentcli.Command{Provider: p, Home: home}
 	if err := cmd.Logout(ctx); err != nil {
@@ -283,7 +278,7 @@ func (a *account) exchangeCLI(ctx context.Context, cmd agentcli.Command, req *co
 	}
 	advance, query := a.outcome(t.Model, res, err)
 	if query {
-		if e := refreshQuota(ctx, cmd.Provider, f, nil, a.pool.states); e != nil {
+		if e := refreshQuota(ctx, cmd.Provider, f, nil, a.pool.states, nil); e != nil {
 			fmt.Fprintln(a.pool.progress, cmd.Provider.ID, e)
 		}
 	}

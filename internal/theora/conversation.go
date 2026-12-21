@@ -28,7 +28,7 @@ func (a *consoleAPI) openConversations(ctx context.Context) error {
 	if err := a.db.ResetConversationStatus(); err != nil {
 		return err
 	}
-	opts := conversation.Options{Report: a.output.report, Home: a.home, Profile: a.profile, Store: a.db, Worker: filepath.Join(filepath.Dir(a.executable), workerName), Delta: a.publishDelta, SandboxChanged: a.publishSandbox, JobsChanged: a.publishJobs, TerminalsChanged: a.publishTerminals, CleanupChanged: a.settingsChanged,
+	opts := conversation.Options{Report: a.output.report, Home: a.home, Profile: a.profile, Store: a.db, Worker: filepath.Join(filepath.Dir(a.executable), workerName), Delta: a.publishDelta, ProgressChanged: a.publishSandbox, CommandOutput: a.publishCommandOutput, JobsChanged: a.publishJobs, TerminalsChanged: a.publishTerminals, CleanupChanged: a.settingsChanged,
 		RunTask:  a.startDetached,
 		StopTask: a.signalStop,
 		TaskStatus: func(ctx context.Context, id string) (string, error) {
@@ -70,6 +70,7 @@ func (a *consoleAPI) loadConversationRoles() error {
 func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 	for route, fn := range map[string]endpoint{
 		"GET /api/projects/branch":              a.projectBranch,
+		"GET /api/projects/files":               a.projectFiles,
 		"GET /api/conversations/defaults":       a.conversationDefaults,
 		"GET /api/conversations":                a.listConversations,
 		"PUT /api/conversations/{id}/model":     a.changeModel,

@@ -54,12 +54,15 @@ func RegisterKey(ctx context.Context, dir string, p codex.Provider, key string, 
 	return register(ctx, dir, p, auth)
 }
 
-func LoginSubscription(ctx context.Context, dir string, device bool, client *http.Client, show func(string, string) error) error {
+func LoginSubscription(ctx context.Context, dir, name string, device bool, client *http.Client, show func(string, string) error) error {
+	if !codex.IsSubscription(name) || device && name != "codex" {
+		return errors.New("지원하지 않는 구독 로그인 방식입니다")
+	}
 	if client == nil {
 		client = codex.NewHTTPClient(120 * time.Second)
 		defer client.CloseIdleConnections()
 	}
-	opts := codex.LoginOptions{Config: codex.CodexLoginConfig(), Client: client, Show: show}
+	opts := codex.LoginOptions{Provider: name, Client: client, Show: show}
 	login := codex.Login
 	if device {
 		login = codex.LoginDevice
@@ -68,7 +71,7 @@ func LoginSubscription(ctx context.Context, dir string, device bool, client *htt
 	if err != nil {
 		return err
 	}
-	p, _ := codex.ProviderByID("codex")
+	p, _ := codex.ProviderByID(name)
 	return register(ctx, dir, p, auth)
 }
 
@@ -98,8 +101,7 @@ func saveAccount(dir string, p codex.Provider, auth *codex.Auth) error {
 	if err != nil {
 		return err
 	}
-	keys, same := existingAccounts(files, p, auth)
-	if same != nil {
+	if same := existingAccount(files, p, auth); same != nil {
 		return auth.Save(same.path)
 	}
 	if highest == math.MaxInt {
@@ -117,22 +119,22 @@ func saveAccount(dir string, p codex.Provider, auth *codex.Auth) error {
 	if err := auth.Save(dest); err != nil {
 		return err
 	}
-	order.setOrder(p, append(keys, accountKey(provider, highest+1)))
-	if err := writeOrder(dir, order); err != nil {
+	err = appendAccount(dir, p, order, accountKey(provider, highest+1))
+	if err == nil {
+		err = writeOrder(dir, order)
+	}
+	if err != nil {
 		return errors.Join(err, os.Remove(dest))
 	}
 	return nil
 }
 
-// existingAccounts returns the registered keys, or the file already holding
-// this account so that a new login replaces its credential in place.
-func existingAccounts(files []accountFile, p codex.Provider, auth *codex.Auth) ([]string, *accountFile) {
-	var keys []string
+// existingAccount is the file already holding this account, so that a new login replaces its credential in place.
+func existingAccount(files []accountFile, p codex.Provider, auth *codex.Auth) *accountFile {
 	for _, f := range files {
 		if other, err := codex.LoadAuth(f.path, p); err == nil && auth.KeyIdentity() == other.KeyIdentity() {
-			return nil, &f
+			return &f
 		}
-		keys = append(keys, f.key)
 	}
-	return keys, nil
+	return nil
 }

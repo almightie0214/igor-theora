@@ -379,32 +379,44 @@ func (d *desktop) command(msg string) {
 			d.report(err.Error())
 		}
 		d.render()
-	case "browser":
-		d.browser()
-	case "phone":
-		d.phone()
 	case "sandbox-status":
 		d.checkRegistration()
 	case "register", "profile":
 		d.repair(msg)
 	default:
-		d.readError(msg)
+		if open, ok := d.openers()[msg]; ok {
+			open()
+		} else {
+			d.argument(msg)
+		}
 	}
 }
 
-func (d *desktop) readError(msg string) {
-	if raw, ok := strings.CutPrefix(msg, "read-error "); ok {
-		id, err := strconv.Atoi(raw)
-		if err != nil {
-			return
-		}
-		for i, e := range d.errors {
-			if id == 0 || e.ID == id {
-				d.errors[i].Read = true
-			}
-		}
-		d.render()
+// openers are the messages that open a browser or window outside the console.
+func (d *desktop) openers() map[string]func() {
+	return map[string]func(){"browser": d.browser, "phone": d.phone, "anthropic-console": d.consoleLogin}
+}
+
+// argument handles the messages that carry a value after their name.
+func (d *desktop) argument(msg string) {
+	if start, ok := strings.CutPrefix(msg, "pick-folder "); ok {
+		d.pickFolder(start)
+	} else if raw, ok := strings.CutPrefix(msg, "read-error "); ok {
+		d.readError(raw)
 	}
+}
+
+func (d *desktop) readError(raw string) {
+	id, err := strconv.Atoi(raw)
+	if err != nil {
+		return
+	}
+	for i, e := range d.errors {
+		if id == 0 || e.ID == id {
+			d.errors[i].Read = true
+		}
+	}
+	d.render()
 }
 
 func (d *desktop) checkRegistration() {

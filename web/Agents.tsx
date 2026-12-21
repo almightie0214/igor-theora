@@ -4,7 +4,8 @@ import { conversationEndpoint, endReason, isRunning, isStopped, panelPath, roleN
 import { modes, type View } from './conversation'
 import { Elapsed, timeOf } from './detail'
 import { Icon } from './icons'
-import { ErrorBand, VisibleClock } from './Panel'
+import { ErrorBand } from './Panel'
+import { VisibleClock } from './VisibleClock'
 import { useRead } from './useRead'
 import './agents.css'
 
@@ -66,7 +67,7 @@ function tree(view: View, data: Agents, open: (id: string) => boolean, chat: (ca
   })
   return node({key: 'root', mark: mark(assistant), name: '대화 도우미', sub: assistant + ' · ' + modes[view.mode],
     state: busy ? 'run' : view.status === 'error' ? 'fail' : '',
-    word: view.sandbox_pending ? '샌드박스 준비 중' : {working: '답하는 중', preparing: '준비 중', asking: '묻는 중', error: '오류'}[view.status] || '',
+    word: view.sandbox_pending ? '샌드박스 준비 중' : {working: '작업 중', preparing: '준비 중', asking: '묻는 중', error: '오류'}[view.status] || '',
     go: () => chat(), hint: '누르면 대화 맨 아래로', kids: [...jobs, ...readers, ...tasks]})
 }
 

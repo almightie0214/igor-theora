@@ -40,34 +40,18 @@ func TestDirectProviderSettings(t *testing.T) {
 		}
 		c.call("POST", "/api/accounts", map[string]string{"provider": id}, 400)
 	}
-	if !slices.Contains(settings.Providers, "codex") {
-		t.Fatal("missing codex")
-	}
-	c.call("POST", "/api/accounts", wire{"provider": "codex", "key": "invalid"}, 400)
-	for _, id := range []string{"claude", "custom:missing"} {
-		if slices.Contains(settings.Providers, id) {
-			t.Fatalf("unexpected provider %s", id)
+	for _, id := range []string{"codex", "claude"} {
+		if !slices.Contains(settings.Providers, id) {
+			t.Fatalf("missing subscription provider %s", id)
 		}
-		c.call("POST", "/api/accounts", map[string]string{"provider": id, "key": "invalid"}, 400)
-		c.call("PUT", "/api/settings/roles", map[string]any{"roles": allRoles(modelTarget(id, "chat"))}, 400)
+		c.call("POST", "/api/accounts", wire{"provider": id, "key": "invalid"}, 400)
 	}
-}
-
-func TestDirectProviderLogin(t *testing.T) {
-	t.Parallel()
-	home, profile := testdir.Home(t)
-	testdir.Write(t, filepath.Join(home, "config", "language.json"), `{"language":"en"}`)
-	for _, id := range []string{"openai", "anthropic", "xai", "gemini"} {
-		cmd := childCLI(t, home, profile, "", "login", id)
-		cmd.Stdin = strings.NewReader("fixture-secret\n")
-		if out, err := cmd.CombinedOutput(); err != nil || !bytes.Contains(out, []byte("Enter the API key:")) || bytes.Contains(out, []byte("fixture-secret")) {
-			t.Fatalf("%s key prompt: %s (%v)", id, out, err)
-		}
+	const missing = "custom:missing"
+	if slices.Contains(settings.Providers, missing) {
+		t.Fatalf("unexpected provider %s", missing)
 	}
-	c := startConsole(t, home, profile, "")
-	if rows := c.call("GET", "/api/accounts", nil, 200); bytes.Count(rows, []byte(`"kind":"key"`)) != 4 || bytes.Contains(rows, []byte("fixture-secret")) {
-		t.Fatal("CLI keys missing or exposed")
-	}
+	c.call("POST", "/api/accounts", map[string]string{"provider": missing, "key": "invalid"}, 400)
+	c.call("PUT", "/api/settings/roles", map[string]any{"roles": allRoles(modelTarget(missing, "chat"))}, 400)
 }
 
 func TestCustomProviderAccounts(t *testing.T) {
@@ -108,7 +92,7 @@ func TestCustomProviderAccounts(t *testing.T) {
 		t.Fatal("no-key account missing or credentials exposed")
 	}
 	key := local.ID + "~2"
-	c.call("PUT", "/api/accounts/order", map[string]any{"provider": local.ID, "accounts": []string{key, local.ID}}, 200)
+	c.call("PUT", "/api/accounts/order", map[string]any{"group": local.ID, "accounts": []string{key, local.ID}}, 200)
 	c.call("PUT", "/api/accounts/"+key+"/name", map[string]string{"provider": local.ID, "name": "보조"}, 200)
 	empty := config.ProviderSettings{Custom: []config.CustomProvider{}}
 	if !bytes.Contains(c.call("PUT", settingsProviders, empty, 400), []byte("계정")) {

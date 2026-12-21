@@ -245,7 +245,7 @@ func (a *consoleAPI) deleteArchive(ctx context.Context, selected store.ArchiveIt
 	if err = p.reconcile(ctx, item, false); err != nil {
 		return err
 	}
-	return p.discard(a.db)
+	return a.discard(p, item)
 }
 
 // SQLite chooses the authoritative side of an interrupted publish, restore or deletion.
@@ -308,7 +308,7 @@ func (a *consoleAPI) retain(ctx context.Context, p archivePaths, item store.Arch
 				return err
 			}
 		}
-		return a.expire(p, item.ArchivedAt)
+		return a.expire(p, item)
 	}
 	opened, err := time.Parse(time.RFC3339Nano, item.OpenedAt)
 	if err != nil {
@@ -323,7 +323,8 @@ func (a *consoleAPI) retain(ctx context.Context, p archivePaths, item store.Arch
 	}
 	return nil
 }
-func (a *consoleAPI) expire(p archivePaths, at string) error {
+func (a *consoleAPI) expire(p archivePaths, item store.ArchiveItem) error {
+	at := item.ArchivedAt
 	a.archivePolicyMu.Lock()
 	defer a.archivePolicyMu.Unlock()
 	days, err := a.db.ArchiveDays()
@@ -338,7 +339,7 @@ func (a *consoleAPI) expire(p archivePaths, at string) error {
 		return err
 	}
 	if int(time.Since(archived)/(24*time.Hour)) >= days {
-		return p.discard(a.db)
+		return a.discard(p, item)
 	}
 	return nil
 }

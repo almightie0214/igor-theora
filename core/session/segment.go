@@ -10,6 +10,9 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
+// modelSources names the transcript rows of the model's own words.
+var modelSources = map[string]string{"model": "모델", "agent_words": "모델"}
+
 type instruction struct {
 	ID             int
 	Sender, Status string
@@ -157,11 +160,7 @@ func (s *conversation) historyText(cut int, n *memo, background []WorkFact) (str
 		case e.Work != nil:
 			writeFact(&b, *e.Work)
 		case item.Kind == "message":
-			source := e.Source
-			if source == "model" {
-				source = "모델"
-			}
-			fmt.Fprintf(&b, "#%d %s\n%s\n", id, source, item.Text)
+			fmt.Fprintf(&b, "#%d %s\n%s\n", id, cmp.Or(modelSources[e.Source], e.Source), item.Text)
 		case item.Kind == "function_call":
 			fmt.Fprintf(&b, "#%d 호출 %s", id, item.Name)
 			if s.Role == "orchestrator" {

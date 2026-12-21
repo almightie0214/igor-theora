@@ -73,6 +73,10 @@ func (s *conversation) nextBatch(ctx context.Context, calls []codex.Item, incomp
 		return []toolRun{{result: ToolResult{Text: "error: model output was truncated; retry the tool call"}}}
 	}
 	n := readBatchSize(calls)
+	if s.Role == "assistant" {
+		s.record(Event{RunningTools: calls[:n]})
+		defer s.record(Event{RunningTools: []codex.Item{}})
+	}
 	batch := make([]toolRun, n)
 	for i := range batch {
 		text, err := s.permitTool(ctx, calls[i])

@@ -29,9 +29,9 @@ func (e *ErrProviderDenied) Error() string {
 }
 
 type LoginOptions struct {
-	Config PKCEConfig
-	Client *http.Client
-	Show   func(url, code string) error
+	Provider string
+	Client   *http.Client
+	Show     func(url, code string) error
 }
 
 type loginResult struct {
@@ -40,7 +40,8 @@ type loginResult struct {
 }
 
 func Login(ctx context.Context, opts LoginOptions) (*Auth, error) {
-	listener, err := listenLogin(opts.Config.Listen)
+	config := subscriptions[opts.Provider]
+	listener, err := listenLogin(config.Listen)
 	if err != nil {
 		return nil, err
 	}
@@ -51,8 +52,8 @@ func Login(ctx context.Context, opts LoginOptions) (*Auth, error) {
 	stop := context.AfterFunc(ctx, func() { listener.Close() })
 	defer stop()
 	verifier, state := randomPKCE(), randomPKCE()
-	redirect := "http://localhost:" + fmt.Sprint(listener.Addr().(*net.TCPAddr).Port) + opts.Config.CallbackPath
-	authURL, err := authorizationURL(opts, redirect, verifier, state)
+	redirect := "http://localhost:" + fmt.Sprint(listener.Addr().(*net.TCPAddr).Port) + config.CallbackPath
+	authURL, err := authorizationURL(config, redirect, verifier, state)
 	if err != nil {
 		return nil, err
 	}
@@ -63,7 +64,7 @@ func Login(ctx context.Context, opts LoginOptions) (*Auth, error) {
 	var mutex sync.Mutex
 	done := false
 	server := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != opts.Config.CallbackPath {
+		if r.URL.Path != config.CallbackPath {
 			http.NotFound(w, r)
 			return
 		}
@@ -77,6 +78,8 @@ func Login(ctx context.Context, opts LoginOptions) (*Auth, error) {
 		auth, err := finishLogin(ctx, opts, r.URL.Query(), state, verifier, redirect)
 		if err != nil {
 			http.Error(w, lang.Text(lang.Current(), "로그인 실패. Theora로 돌아가 이유를 확인하세요."), http.StatusBadRequest)
+		} else if config.SuccessURL != "" {
+			http.Redirect(w, r, config.SuccessURL, http.StatusFound)
 		} else {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			fmt.Fprintln(w, lang.Text(lang.Current(), "로그인 완료, 이 창을 닫으세요"))
@@ -109,11 +112,14 @@ func Login(ctx context.Context, opts LoginOptions) (*Auth, error) {
 }
 
 func listenLogin(address string) (net.Listener, error) {
-	host, _, err := net.SplitHostPort(address)
+	host, port, err := net.SplitHostPort(address)
 	if err != nil || host != "127.0.0.1" {
 		return nil, errors.New("login listener must bind to 127.0.0.1")
 	}
 	listener, err := net.Listen("tcp4", address)
+	if err != nil && port == "0" {
+		return nil, fmt.Errorf("login listener: %w", err)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("login listener: %s", lang.Text(lang.Current(), "1455 포트를 쓰는 프로세스를 종료하라"))
 	}
@@ -127,17 +133,17 @@ func randomPKCE() string {
 	return base64.RawURLEncoding.EncodeToString(data)
 }
 
-func authorizationURL(opts LoginOptions, redirect, verifier, state string) (string, error) {
-	parsed, err := url.Parse(opts.Config.AuthorizeURL)
+func authorizationURL(config subscription, redirect, verifier, state string) (string, error) {
+	parsed, err := url.Parse(config.AuthorizeURL)
 	if err != nil {
 		return "", errors.New("invalid authorization endpoint")
 	}
 	digest := sha256.Sum256([]byte(verifier))
 	query := url.Values{
-		"response_type": {"code"}, "client_id": {opts.Config.ClientID}, "redirect_uri": {redirect},
-		"scope": {opts.Config.Scope}, "code_challenge": {base64.RawURLEncoding.EncodeToString(digest[:])}, "code_challenge_method": {"S256"}, "state": {state},
+		"response_type": {"code"}, "client_id": {config.ClientID}, "redirect_uri": {redirect},
+		"scope": {config.Scope}, "code_challenge": {base64.RawURLEncoding.EncodeToString(digest[:])}, "code_challenge_method": {"S256"}, "state": {state},
 	}
-	for key, values := range opts.Config.Extra {
+	for key, values := range config.Extra {
 		query[key] = values
 	}
 	parsed.RawQuery = query.Encode()
@@ -154,12 +160,7 @@ func finishLogin(ctx context.Context, opts LoginOptions, query url.Values, state
 	if query.Get("code") == "" {
 		return nil, ErrAuthorizationCodeMissing
 	}
-	contentType, body := loginExchange(opts.Config, query.Get("code"), redirect, verifier)
-	token, err := exchangeTokens(ctx, opts.Client, opts.Config.TokenURL, contentType, body, 0)
-	if err != nil {
-		return nil, err
-	}
-	return loginAuth(token)
+	return exchangeCode(ctx, opts.Client, opts.Provider, query.Get("code"), redirect, verifier, state)
 }
 
 func safeDenialCode(code string) string {

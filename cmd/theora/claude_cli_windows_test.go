@@ -49,8 +49,8 @@ func TestClaudeCLICleanupFailures(t *testing.T) {
 		}
 	}
 	events := c.events(t.Context(), "")
-	path := c.createWithModel(projectRepo(t), "interrupt-now", "full", modelTarget(claudeID, "sonnet"))
-	waitConsole(t, events, "child ready", func() bool { return strings.HasPrefix(c.view(path).Stream, "127.0.0.1:") })
+	path := c.createWithModel(projectRepo(t), "interrupt-now", "full", modelTarget(claudeID, "claude-sonnet-5-5"))
+	waitConsole(t, events, "child ready", func() bool { return strings.HasPrefix(c.streamText(path), "127.0.0.1:") })
 	prompts, err := filepath.Glob(filepath.Join(dir, ".theora-turn-*", "instructions.txt"))
 	if err != nil || len(prompts) != 1 {
 		t.Fatal(prompts, err)

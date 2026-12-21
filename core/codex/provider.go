@@ -7,16 +7,52 @@ import (
 )
 
 type Provider struct {
-	ID, Name        string
-	Command         string
-	Args            []string
-	Key             bool
-	ServiceAccount  bool
-	KeyOnly         bool
-	JudgeOnly       bool
-	Models          []string // Fixed catalog for a provider without a discovery endpoint.
+	ID, Name string
+	// Company groups providers that sign in to the same company's accounts. Their accounts
+	// share one order, and a model any of them offers is tried on all of them in that order.
+	Company string
+	// CompanyModels marks a provider that takes any model ID of its company, as Claude Code's --model does.
+	CompanyModels  bool
+	Command        string
+	Args           []string
+	Key            bool
+	ServiceAccount bool
+	KeyOnly        bool
+	JudgeOnly      bool
+	// Fixed catalog for a provider without a discovery endpoint; Claude Code's are aliases it resolves.
+	Models          []string
 	BaseURL, Format string
 	KeyHeader       string // Empty means Authorization: Bearer.
+}
+
+// Group names the account order the provider's accounts belong to: its company, or the provider alone.
+func (p Provider) Group() string {
+	if p.Company != "" {
+		return p.Company
+	}
+	return p.ID
+}
+
+// Companies are the display names of the provider companies.
+var Companies = map[string]string{"anthropic": "Anthropic", "openai": "OpenAI", "google": "Google", "xai": "xAI"}
+
+// GroupOf is the account order of a provider ID; an ID that is not built in orders alone.
+func GroupOf(id string) string {
+	if p, ok := ProviderByID(id); ok {
+		return p.Group()
+	}
+	return id
+}
+
+// GroupMembers are the built-in providers in a company, or nil for a provider that orders alone.
+func GroupMembers(group string) []Provider {
+	var members []Provider
+	for _, p := range Providers {
+		if p.Company != "" && p.Company == group {
+			members = append(members, p)
+		}
+	}
+	return members
 }
 
 func (p Provider) Transport() string {
@@ -69,21 +105,22 @@ func (p Provider) CatalogKey() string {
 }
 
 var Providers = []Provider{
-	{ID: "codex-cli", Name: "Codex", Command: "codex", Args: []string{"app-server", "--stdio"}},
-	{ID: "claude-cli", Name: "Claude Code", Command: "claude", Models: []string{"sonnet", "opus", "haiku"}},
-	{ID: "agy", Name: "Antigravity", Command: "agy", Args: []string{"acp", "--disable-telemetry"}},
-	{ID: "grok-cli", Name: "Grok CLI", Command: "grok", Args: []string{"agent", "--no-leader", "stdio"}},
-	{ID: "codex", Name: "ChatGPT (codex)"},
-	{ID: "openai", Name: "OpenAI", Key: true, KeyOnly: true},
-	{ID: "anthropic", Name: "Anthropic", Key: true, KeyOnly: true, KeyHeader: "x-api-key"},
-	{ID: "xai", Name: "xAI", Key: true, KeyOnly: true},
-	{ID: "gemini", Name: "Gemini", Key: true, KeyOnly: true, KeyHeader: "x-goog-api-key"},
+	{ID: "codex-cli", Name: "Codex", Company: "openai", Command: "codex", Args: []string{"app-server", "--stdio"}},
+	{ID: "claude-cli", Name: "Claude Code", Company: "anthropic", CompanyModels: true, Command: "claude", Models: []string{"sonnet", "opus", "haiku"}},
+	{ID: "agy", Name: "Antigravity", Company: "google", Command: "agy", Args: []string{"acp", "--disable-telemetry"}},
+	{ID: "grok-cli", Name: "Grok CLI", Company: "xai", Command: "grok", Args: []string{"agent", "--no-leader", "stdio"}},
+	{ID: "codex", Name: "ChatGPT (codex)", Company: "openai"},
+	{ID: "openai", Name: "OpenAI", Company: "openai", Key: true, KeyOnly: true},
+	{ID: "claude", Name: "Claude", Company: "anthropic"},
+	{ID: "anthropic", Name: "Anthropic", Company: "anthropic", Key: true, KeyOnly: true, KeyHeader: "x-api-key"},
+	{ID: "xai", Name: "xAI", Company: "xai", Key: true, KeyOnly: true},
+	{ID: "gemini", Name: "Gemini", Company: "google", Key: true, KeyOnly: true, KeyHeader: "x-goog-api-key"},
 	{ID: "coral", Name: "Coral", Key: true, KeyOnly: true},
 	{ID: "hive", Name: "Hive", Key: true, KeyOnly: true},
 	{ID: "tokenharbor", Name: "Token Harbor", Key: true, KeyOnly: true},
-	{ID: "vertex", Name: "Vertex AI", Key: true, KeyOnly: true, ServiceAccount: true},
+	{ID: "vertex", Name: "Vertex AI", Company: "google", Key: true, KeyOnly: true, ServiceAccount: true},
 	{ID: "typesafe", Name: "TypeSafe (Jev)", Key: true, KeyOnly: true, JudgeOnly: true, Models: []string{"jev-preview", "jev-latest"}},
-	{ID: "google", Name: "Google (Gemini decision)", Key: true, KeyOnly: true, JudgeOnly: true, Models: []string{"gemini-decision-1"}, KeyHeader: "x-goog-api-key"},
+	{ID: "google", Name: "Google (Gemini decision)", Company: "google", Key: true, KeyOnly: true, JudgeOnly: true, Models: []string{"gemini-decision-1"}, KeyHeader: "x-goog-api-key"},
 }
 
 func ProviderByID(id string) (Provider, bool) {

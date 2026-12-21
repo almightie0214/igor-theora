@@ -45,11 +45,20 @@
 .account-who{width:200px;flex:none;min-width:0} .account-who b{display:block}
 .account-use{flex:1;min-width:0;display:grid;gap:4px}
 .account-state{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.set-pane .account-balance{justify-self:start;border:0;border-radius:4px;background:none;padding:0;font-size:12px;line-height:15px;cursor:pointer}
+.account-balance:is(:hover,:focus-visible){background:var(--hover);text-decoration:underline}
 
 
-[data-order-row][data-dragging] {opacity:.4}
-[data-order-row][data-drop=before] {box-shadow:inset 0 2px var(--accent-fg)}
-[data-order-row][data-drop=after] {box-shadow:inset 0 -2px var(--accent-fg)}
+/* reordering: a copy of the row follows the pointer; the others slide to open the slot it would land in */
+[data-sorting] > * {transition:transform .16s ease}
+[data-settling] > * {transition:none}
+[data-sorting] {user-select:none}
+[data-dragging] {visibility:hidden}
+[data-order-row][data-dragging] {visibility:visible;background:var(--hover);border-radius:6px}
+[data-order-row][data-dragging] > * {visibility:hidden}
+.order-ghost {z-index:10;pointer-events:none;list-style:none;box-sizing:border-box;background:var(--raised);border-radius:8px;
+  box-shadow:0 10px 28px rgb(0 0 0/.18),0 0 0 1px var(--line);opacity:.97;transition:none !important;cursor:grabbing}
+.order-ghost .s-hide {opacity:1}
 @media (hover:none) {
   .s-row .s-hide {opacity:1}
 }
@@ -63,6 +72,12 @@
 .s-dialog-body {padding:0 16px;overflow:auto;max-height:calc(100dvh - 170px)}
 .s-dialog footer {display:flex;justify-content:flex-end;gap:6px;padding:12px 16px}
 .s-dialog .s-row {border:0}
+.provider-list {display:flex;flex-direction:column;gap:2px;margin:2px -6px}
+.provider-pick {display:flex;align-items:center;gap:8px;width:100%;min-height:36px;padding:6px 10px;border:0;border-radius:8px;background:transparent;color:var(--ink);text-align:left;cursor:pointer}
+.provider-pick:hover {background:var(--hover)}
+.provider-pick b {font-weight:500}
+.provider-pick-text {display:flex;flex-direction:column;min-width:0}
+.provider-pick svg.i {margin-inline-start:auto;color:var(--muted)}
 .s-field {display:grid;gap:4px;margin:8px 0;font-size:12px;color:var(--muted)}
 .s-field input,.s-field textarea {height:32px;padding:0 8px;background:var(--raised);border:1px solid var(--line-strong);border-radius:6px;font-size:13px;color:var(--ink)}
 .s-field textarea {height:120px;padding:8px;font:12px var(--mono)}
@@ -104,16 +119,19 @@ select.s-quiet:hover {background:var(--hover)}
 .set-pane .s-row > small[role=alert] {color:var(--err)}
 .stop-dialog footer {align-items:center}
 .stop-dialog footer small {margin-right:auto;color:var(--muted);font-size:12px}
-.set-pane .quota-grid {grid-template-columns:minmax(0,1fr) auto;gap:2px 6px}
-.set-pane .account-who {width:clamp(160px,34%,250px);overflow-wrap:anywhere}
+.set-pane .quota-grid {grid-template-columns:minmax(0,1fr) 13em;gap:2px 8px}
+.set-pane .quota-grid time {overflow:hidden;text-overflow:ellipsis}
+.set-pane .account-who {width:clamp(180px,38%,260px)}
 .account-name,.account-edit,.email-toggle {display:block;border:0;border-radius:4px;background:none;color:inherit;cursor:pointer;padding:0;text-align:left}
 .account-name,.account-edit {max-width:100%;line-height:15px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .account-edit {width:100%;background:var(--hover);cursor:text}
 .account-name:hover,.email-toggle:hover {background:var(--hover)}
-.set-pane .account-who small {display:flex;align-items:center;gap:3px;overflow:visible;white-space:normal}
-.account-email {min-width:0;overflow-wrap:anywhere}
-.email-toggle {display:grid;place-items:center;flex:none;width:20px;height:16px}
-.account-who small > span:first-child {flex:none}
+/* name, how it connects, then the email: each on its own line so none squeezes another */
+.account-who > small {display:block;margin-top:2px}
+.account-who .account-info {overflow-wrap:normal;word-break:keep-all}
+.account-who .account-mail {display:flex;align-items:center;gap:4px;min-width:0}
+.account-email {min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.email-toggle {display:grid;place-items:center;flex:none;width:20px;height:16px;color:var(--muted)}
 @container settings-pane (width < 540px) {
   .set-pane .s-account {display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:0 6px}
   .set-pane .account-who {width:auto}
@@ -123,7 +141,9 @@ select.s-quiet:hover {background:var(--hover)}
 .set-pane .account-use {padding:0}
 .set-pane .account-who :is(b,small) {line-height:15px}
 .set-pane .s-account {column-gap:5px}
-.set-pane .account-state {justify-content:flex-end}
+.set-pane .s-account {align-items:flex-start;padding:8px 0}
+.set-pane .s-account > .s-grip {margin-top:-6px}
+.set-pane .s-account > .s-hide {margin-top:-6px}
 @container settings-pane (width < 640px) {
   .set-pane .account-use {padding:3px 0}
   .set-pane .account-use:empty {display:none}

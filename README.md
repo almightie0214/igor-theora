@@ -23,7 +23,7 @@ Theora는 후보 스냅샷을 고정하고, 내보낼 파일을 골라 깨끗한
 
 ## 모델 연결
 
-**설정 → 계정 → 계정 추가**에서 연결 방식을 고른다. `openai`는 공식 OpenAI API 키를 쓰고, `codex-cli`는 설치된 공식 Codex CLI가 로그인과 갱신을 맡는다. **`codex`는 ChatGPT 구독에 OAuth로 직접 연결하는 비공식 경로다.** Theora가 로그인 토큰을 사용자 프로필의 `~/.theora/secrets/`에 저장하고 갱신한다. 이 경로는 Codex CLI의 버전과 식별자를 요청에 사용하며 서비스 변경에 따라 동작하지 않을 수 있다.
+**설정 → 계정 → 계정 추가**에서 연결 방식을 고른다. `openai`는 공식 OpenAI API 키를 쓰고, `codex-cli`는 설치된 공식 Codex CLI가 로그인과 갱신을 맡는다. **`codex`와 `claude`는 각각 ChatGPT와 Claude 구독에 OAuth로 직접 연결하는 비공식 경로다.** Theora가 로그인 토큰을 사용자 프로필의 `~/.theora/secrets/`에 저장하고 갱신한다. 각 경로는 해당 공식 CLI의 버전과 식별자를 요청에 사용하며 서비스 변경에 따라 동작하지 않을 수 있다.
 
 | 연결 | 설정 이름 | 준비와 확인 |
 |---|---|---|
@@ -31,6 +31,7 @@ Theora는 후보 스냅샷을 고정하고, 내보낼 파일을 골라 깨끗한
 | 직접 API | `vertex` / `typesafe`, `google` | Vertex 서비스 계정 JSON / 판정 전용 API 키 |
 | ChatGPT 구독 직접 연결 | `codex` | 같은 컴퓨터의 브라우저로 `theora login codex` 또는 기기 코드로 `theora login codex --device-code`. 여러 계정을 등록하면 한도 소진이나 인증 거부 시 순서대로 전환한다 |
 | Codex 0.179.0 | `codex-cli` | `codex login` → `codex login status`, `codex app-server --stdio`로 계정·모델·한도 조회와 대화 |
+| Claude 구독 직접 연결 | `claude` | **계정 추가 → Anthropic → Claude → 브라우저 로그인** 또는 `theora login claude`. 같은 컴퓨터의 브라우저에서 로그인한다. Claude Code 설치나 API 키 없이 모델 목록과 구독 한도를 조회하고 대화·역할에 사용한다 |
 | Claude Code | `claude-cli` | `claude auth login` → `claude auth status`, `claude -p`로 실행하고 응답에서 한도 갱신 |
 | Antigravity / Grok | `agy` / `grok-cli` | `agy login` / `grok login` 후 `agy acp --disable-telemetry` / `grok agent --no-leader stdio`. 각각 단일 계정 |
 

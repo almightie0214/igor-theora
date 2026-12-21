@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/config"
@@ -131,6 +132,34 @@ func (c *testConsole) view(path string) conversation.View {
 		c.t.Fatal(v.Error)
 	}
 	return v
+}
+
+// streamText is the reply being written as the console shows it: one paragraph per message, each with the time it began.
+func (c *testConsole) streamText(path string) string {
+	c.t.Helper()
+	var parts []string
+	for _, p := range c.view(path).Stream {
+		if p.At.IsZero() {
+			c.t.Fatalf("stream part without its start time: %q", p.Text)
+		}
+		parts = append(parts, p.Text)
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+// turnOrder is the conversation as the screen lists it: the agent's words, tool rows and cards.
+func (c *testConsole) turnOrder(path string) []string {
+	c.t.Helper()
+	var order []string
+	for _, i := range c.view(path).Items {
+		switch i.Kind {
+		case "assistant":
+			order = append(order, strings.TrimSpace(i.Text))
+		case "tools", "permission":
+			order = append(order, i.Kind)
+		}
+	}
+	return order
 }
 
 func (c *testConsole) sendMessage(path, text string) {

@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { modelLabel } from './ModelPicker'
-import { checkUsedModels, useUsedModels, type UsedModel } from './UsedModels'
+import { byCompany, checkUsedModels, connections, useUsedModels, type UsedModel } from './UsedModels'
 
 export interface Target {provider: string; model: string; effort: string; service_tier?: string; endpoint?: string}
 
@@ -30,18 +30,21 @@ export function useChatModels(version: number) {
 export function ChatModel({value:chosen, models, disabled, save}: {value?: Target; models: UsedModel[]; disabled?: boolean; save: (t: Target) => void}) {
   const current = chosen && models.find(m => key(m) === key(chosen))
   const value = chosen?.endpoint && current?.endpoint !== chosen.endpoint ? undefined : chosen
-  const visible = models.filter(m => offered(m) || m === current)
-  if (value && !current) visible.push({...value, efforts:[value.effort], used:false})
-  const providers = [...new Set(visible.map(m => m.provider))]
+  const listed = models.filter(m => offered(m) || m === current)
+  if (value && !current) listed.push({...value, efforts:[value.effort], used:false})
+  // Every account of a company tries a model any of its providers lists, so the menu shows each model once per company.
+  const groups = byCompany(listed, m => m === current)
+  const visible = groups.flatMap(g => g.models.map(e => e.model))
+  const same = groups.flatMap(g => g.models).find(e => e.model === current)?.same ?? []
   const tiers = current?.service_tiers?.filter(v => v && v !== 'default') ?? []
   const known = current?.efforts ?? []
   const efforts = !value ? [] : known.includes(value.effort) ? known : [...known, value.effort]
   return <>
-    {current?.transport && <small title={current.transport === 'cli' && current.isolation !== 'theora-srt' ? '에이전트 자체 격리 · 제공자 보고가 없으면 사용량 확인 불가' : 'Theora 도구 · 격리 모드에서는 theora-srt'}>{current.transport === 'cli' ? 'CLI' : 'API'}</small>}
+    {current?.transport && <small title={current.transport === 'cli' && current.isolation !== 'theora-srt' ? '에이전트 자체 격리 · 제공자 보고가 없으면 사용량 확인 불가' : 'Theora 도구 · 격리 모드에서는 theora-srt'}>{connections(same)}</small>}
     <select className="model" aria-label="대화 모델" value={value ? key(value) : ''} disabled={disabled} title={value && key(value)} onFocus={checkUsedModels} onChange={e => {
       const m = visible.find(m => key(m) === e.target.value)!
       save({provider: m.provider, model: m.model, endpoint: m.endpoint, effort: effortFor(m.efforts ?? [], m.efforts?.includes('') ? '' : value?.effort ?? 'medium')})
-    }}>{!value && <option value="" disabled>모델 고르기</option>}{providers.map(p => <optgroup key={p} label={p}>{visible.filter(m => m.provider === p).map(m =>
+    }}>{!value && <option value="" disabled>모델 고르기</option>}{groups.map(g => <optgroup key={g.id} label={g.name}>{g.models.map(({model:m}) =>
       <option key={key(m)} value={key(m)}>{modelLabel(m.model, m.provider)}</option>)}</optgroup>)}</select>
     {value && efforts.length > 1 && <select aria-label="effort" value={value.effort} disabled={disabled}
       onChange={e => save({...value, effort: e.target.value})}>{efforts.map(v => <option key={v} value={v}>{v || '기본'}</option>)}</select>}

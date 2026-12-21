@@ -144,6 +144,9 @@ func (limits codexLimits) quota() (codex.Quota, error) {
 	return q, nil
 }
 
+// hostToolTimeout is a year: long enough that Codex never ends a Theora call on its own clock.
+const hostToolTimeout = 365 * 24 * time.Hour
+
 func (cmd Command) runCodex(ctx context.Context, t Turn) (resp codex.Response, err error) {
 	err = cmd.codexServer(ctx, t.Stall, func(c *client) (err error) {
 		if _, err = c.codexAccount(); err != nil {
@@ -165,7 +168,9 @@ func (cmd Command) runCodex(ctx context.Context, t Turn) (resp codex.Response, e
 				return err
 			}
 			defer func() { err = errors.Join(err, h.stop()) }()
-			server := object{"url": h.address, "http_headers": object{"Authorization": h.authorization}, "required": true}
+			// Codex ends any MCP call after 60 seconds by default. A Theora tool may rightly wait
+			// longer (a question card waits for the person); Theora stops only calls without progress.
+			server := object{"url": h.address, "http_headers": object{"Authorization": h.authorization}, "required": true, "tool_timeout_sec": hostToolTimeout.Seconds()}
 			params["config"] = object{"mcp_servers": object{"theora": server}}
 		}
 		if err = c.codex.openThread(params, t.Resume); err != nil {

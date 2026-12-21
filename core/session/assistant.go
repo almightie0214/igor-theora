@@ -88,6 +88,7 @@ func (s *conversation) assistantTurn(ctx context.Context) (Result, error) {
 			s.log.add("instructions", next, nil)
 		}
 	}
+	s.endChecked = false
 	turn, cancel := context.WithCancelCause(ctx)
 	done := make(chan struct{})
 	go func() {
@@ -112,6 +113,20 @@ func (s *conversation) assistantTurn(ctx context.Context) (Result, error) {
 	s.finishInterrupted()
 	s.interrupted = true
 	return Result{Reason: turnEnd}, s.log.err
+}
+
+// endTurn ends the assistant's turn unless the caller, asked once per turn, has a notice that holds it open.
+func (s *conversation) endTurn() (Reason, error) {
+	if s.BeforeTurnEnd == nil || s.endChecked {
+		return turnEnd, nil
+	}
+	s.endChecked = true
+	notice, err := s.BeforeTurnEnd()
+	if err != nil || notice == "" {
+		return turnEnd, err
+	}
+	s.appendItem("harness", message(notice))
+	return "", s.log.err
 }
 
 func (s *conversation) finishInterrupted() {

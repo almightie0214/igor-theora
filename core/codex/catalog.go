@@ -152,15 +152,17 @@ func (c Client) Models(ctx context.Context, model string, refresh *sync.Once) (m
 	if err != nil {
 		return nil, err
 	}
-	if c.auth.Provider == "codex" {
+	if profile, ok := subscriptions[c.auth.Provider]; ok {
 		var force bool
 		if refresh != nil {
 			refresh.Do(func() { force = true })
 		}
-		c.version, err = codexVersion.load(ctx, c.http, force)
+		c.version, err = profile.version.load(ctx, c.http, force)
 		if err != nil {
 			return nil, err
 		}
+	}
+	if c.auth.Provider == "codex" {
 		query := endpoint.Query()
 		query.Set("client_version", c.version)
 		endpoint.RawQuery = query.Encode()

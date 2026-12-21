@@ -25,7 +25,7 @@ func LoginDevice(ctx context.Context, opts LoginOptions) (*Auth, error) {
 	}
 	client := *opts.Client
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	_, err := devicePost(ctx, &client, "usercode", map[string]string{"client_id": opts.Config.ClientID}, &code)
+	_, err := devicePost(ctx, &client, "usercode", map[string]string{"client_id": subscriptions["codex"].ClientID}, &code)
 	if err != nil {
 		return nil, err
 	}
@@ -40,10 +40,10 @@ func LoginDevice(ctx context.Context, opts LoginOptions) (*Auth, error) {
 		return nil, err
 	}
 	data := map[string]string{"device_auth_id": code.ID, "user_code": code.User}
-	return pollDevice(ctx, &client, opts.Config, data, time.Duration(interval)*time.Second)
+	return pollDevice(ctx, &client, data, time.Duration(interval)*time.Second)
 }
 
-func pollDevice(ctx context.Context, client *http.Client, config PKCEConfig, data map[string]string, interval time.Duration) (*Auth, error) {
+func pollDevice(ctx context.Context, client *http.Client, data map[string]string, interval time.Duration) (*Auth, error) {
 	for {
 		var grant struct {
 			Code     string `json:"authorization_code"`
@@ -64,12 +64,7 @@ func pollDevice(ctx context.Context, client *http.Client, config PKCEConfig, dat
 		if grant.Code == "" || grant.Verifier == "" {
 			return nil, ErrAuthorizationCodeMissing
 		}
-		contentType, body := loginExchange(config, grant.Code, "https://auth.openai.com/deviceauth/callback", grant.Verifier)
-		token, err := exchangeTokens(ctx, client, defaultTokenURL, contentType, body, 0)
-		if err != nil {
-			return nil, err
-		}
-		return loginAuth(token)
+		return exchangeCode(ctx, client, "codex", grant.Code, "https://auth.openai.com/deviceauth/callback", grant.Verifier, "")
 	}
 }
 

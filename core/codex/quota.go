@@ -9,12 +9,13 @@ import (
 )
 
 type Quota struct {
-	Plan    string        `json:"plan"`
-	Credits string        `json:"credits"`
-	Windows []QuotaWindow `json:"windows"`
+	OrganizationID string        `json:"organization_id,omitempty"`
+	Plan           string        `json:"plan"`
+	Credits        string        `json:"credits"`
+	Windows        []QuotaWindow `json:"windows"`
 }
 
-// MergeQuota keeps the previous plan and balance when omitted.
+// MergeQuota keeps omitted fields, but a balance cannot follow a change of organization.
 func MergeQuota(into *Quota, q Quota) *Quota {
 	if into == nil {
 		into = &Quota{}
@@ -32,6 +33,10 @@ func MergeQuota(into *Quota, q Quota) *Quota {
 	}
 	if q.Plan != "" {
 		into.Plan = q.Plan
+	}
+	if q.OrganizationID != "" && q.OrganizationID != into.OrganizationID {
+		into.OrganizationID = q.OrganizationID
+		into.Credits = ""
 	}
 	if q.Credits != "" {
 		into.Credits = q.Credits

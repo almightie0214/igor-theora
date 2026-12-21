@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 )
@@ -14,10 +13,12 @@ import (
 type codexStream struct {
 	*client
 	thread, turnID, final string
-	resumed, done         bool
-	problem               error
-	prior                 *tokenCounts
-	hostCalls             map[string]string
+	// The agent message the last words belonged to.
+	message       string
+	resumed, done bool
+	problem       error
+	prior         *tokenCounts
+	hostCalls     map[string]string
 }
 
 type codexTurn struct {
@@ -79,9 +80,7 @@ func (s *codexStream) run(tier any) (codex.Response, error) {
 	}
 	s.resp.Status = "completed"
 	s.resp.ExternalSession = s.thread
-	if answer := cmp.Or(s.final, s.text.String()); answer != "" {
-		s.resp.Items = []codex.Item{{Kind: "message", Role: "assistant", Text: answer}}
-	}
+	s.resp.Items = s.closing(s.final)
 	return s.resp, nil
 }
 
@@ -153,11 +152,10 @@ func (s *codexStream) rateUpdate(raw json.RawMessage) error {
 func (s *codexStream) updateTurn(method string, p codexEvent) error {
 	switch method {
 	case "item/agentMessage/delta":
-		if s.resp.Timing.FirstOutput.IsZero() {
-			s.resp.Timing.FirstOutput = time.Now().UTC()
+		if p.ItemID != s.message {
+			s.split, s.message = true, p.ItemID
 		}
-		s.text.WriteString(p.Delta)
-		s.turn.Request.Stream.Text(p.Delta)
+		s.say(p.Delta)
 	case "item/started", "item/completed":
 		return s.item(p.Item, method == "item/completed")
 	case "item/fileChange/patchUpdated":
@@ -305,8 +303,8 @@ func (s *codexStream) item(item codexItem, completed bool) error {
 	default:
 		return nil
 	}
-	if s.resp.Timing.FirstTool.IsZero() {
-		s.resp.Timing.FirstTool = time.Now().UTC()
+	if err := s.toolBegins(); err != nil {
+		return err
 	}
 	if !completed {
 		s.pending[item.ID] = call

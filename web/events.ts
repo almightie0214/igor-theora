@@ -9,9 +9,18 @@ const detailKinds = [
   'window_refresh', 'memo_model_request', 'memo_model_response', 'memo_window_refresh', 'attachment_refused',
 ]
 
-export interface Delta { conversation: string; restart: boolean; text: string }
-export function streamText(previous: string, delta?: Delta) {
-  return delta ? (delta.restart ? '' : previous) + delta.text : ''
+/** One message of the reply being written: its words so far and when it began. */
+export interface StreamPart { text: string; at: string }
+/** What the reply gained. start is set when the words begin another message of the turn. */
+export interface Delta { conversation: string; restart?: boolean; text: string; start?: string }
+export function streamParts(previous: StreamPart[], delta?: Delta): StreamPart[] {
+  if (!delta) return []
+  const parts = delta.restart ? [] : [...previous]
+  if (!delta.text) return parts
+  if (delta.start || !parts.length) parts.push({text: '', at: delta.start ?? new Date().toISOString()})
+  const last = parts.length - 1
+  parts[last] = {...parts[last], text: parts[last].text + delta.text}
+  return parts
 }
 
 type Hooks = {
@@ -19,6 +28,7 @@ type Hooks = {
   currentConversation?(): string
   conversations?(affected: Set<string>): void
   stream?(delta?: Delta): void
+  commandOutput(line:string): void
   currentTask(): string
   refreshState(taskIds: Set<string>): void
   /** Tasks whose sessions, pieces or status changed, and whether the current conversation's background commands did. */
@@ -137,6 +147,11 @@ export function connectEvents(hooks: Hooks) {
         }
         return
       }
+      if (event.type === 'command_output') {
+        const {conversation, line} = JSON.parse(event.data)
+        if (conversation === hooks.currentConversation?.()) hooks.commandOutput(line)
+        return
+      }
       if (event.type === 'delta') {
         const delta: Delta = JSON.parse(event.data)
         if (delta.conversation === hooks.currentConversation?.()) hooks.stream?.(delta)
@@ -169,7 +184,7 @@ export function connectEvents(hooks: Hooks) {
       }
       if (conversations.size || agentTasks.size || resetPending || dirtyState.size || (dirtyTask && detailTimer === undefined)) schedule()
     }
-    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'delta', 'sandbox', 'background', 'terminal', 'session', 'turn', 'permission', 'question', 'status', 'todo', 'reset', 'ready']) {
+    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'delta', 'command_output', 'sandbox', 'background', 'terminal', 'session', 'turn', 'permission', 'question', 'status', 'todo', 'reset', 'ready']) {
       source.addEventListener(kind, receive as EventListener)
     }
     schedule()

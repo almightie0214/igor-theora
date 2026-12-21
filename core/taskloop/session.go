@@ -83,18 +83,10 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 		s.Contract += "\n" + sandbox.WindowsShellAdvice
 	}
 	s.Compact, s.Tools.Stall = r.opts.compact, r.opts.stall
-	var finishDelivery func(bool) error
+	var delivery taskDelivery
 	if s.Role == "orchestrator" {
 		s.WorkDir = filepath.Dir(r.work)
-		s.BeforeReceive = func() ([]session.Message, error) {
-			rows, finish, err := r.opts.Store.BeginDelivery(ctx, r.task.ID)
-			finishDelivery = finish
-			var inbox []session.Message
-			for _, row := range rows {
-				inbox = append(inbox, session.Message{From: "human", Instruction: true, Text: row.Body})
-			}
-			return inbox, err
-		}
+		s.BeforeReceive = func() ([]session.Message, error) { return delivery.begin(ctx, r) }
 	}
 	s.Provider = usageProvider{Provider: s.Provider, run: r, piece: piece, role: s.Role, sessionID: checkpoint.ID}
 	var recordErr error
@@ -103,13 +95,12 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 		if recordErr != nil {
 			return
 		}
-		if finishDelivery != nil && e.Request != nil && !e.Memo {
-			recordErr = finishDelivery(true)
-			finishDelivery = nil
-			if recordErr != nil {
+		if e.Received {
+			// The transcript holds the messages, whether a model call or a CLI tool result carries them.
+			if recordErr = delivery.end(true); recordErr != nil {
 				r.abort(recordErr)
-				return
 			}
+			return
 		}
 		recordErr = r.recordEvent(piece, s.Role, checkpoint.Path, report, e)
 		if recordErr != nil {
@@ -144,9 +135,7 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 		}
 	}
 	res, err := session.Run(ctx, s)
-	if finishDelivery != nil {
-		err = errors.Join(err, finishDelivery(false))
-	}
+	err = errors.Join(err, delivery.end(false))
 	if report != nil {
 		report.Tokens += res.Usage.Input + res.Usage.Output
 	}
@@ -178,6 +167,29 @@ func (p *pieceReport) command(w *session.WorkFact, backgrounds map[uint64]int) {
 		backgrounds[w.Background] = len(p.Commands)
 	}
 	p.Commands = append(p.Commands, f)
+}
+
+// taskDelivery hands the orchestrator the messages sent to its Task. They count as delivered once
+// the transcript holds them; a session that ends first returns them for the next one.
+type taskDelivery struct{ finish func(bool) error }
+
+func (d *taskDelivery) begin(ctx context.Context, r *run) ([]session.Message, error) {
+	rows, finish, err := r.opts.Store.BeginDelivery(ctx, r.task.ID)
+	d.finish = finish
+	var inbox []session.Message
+	for _, row := range rows {
+		inbox = append(inbox, session.Message{From: "human", Instruction: true, Text: row.Body})
+	}
+	return inbox, err
+}
+
+func (d *taskDelivery) end(recorded bool) error {
+	if d.finish == nil {
+		return nil
+	}
+	finish := d.finish
+	d.finish = nil
+	return finish(recorded)
 }
 
 func (r *run) recordEvent(piece, role, path string, report *pieceReport, e session.Event) error {

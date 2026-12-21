@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/almightie0214/igor-theora/core/claude"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/provider"
@@ -104,7 +105,7 @@ func (a *consoleAPI) renameAccount(r *http.Request) (any, error) {
 
 func (a *consoleAPI) orderAccounts(r *http.Request) (any, error) {
 	var body struct {
-		Provider string
+		Group    string
 		Accounts []string
 	}
 	if err := decode(r, &body, 64<<10); err != nil {
@@ -118,7 +119,7 @@ func (a *consoleAPI) orderAccounts(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	err = registry.SetAccountOrder(r.Context(), dir, body.Provider, body.Accounts)
+	err = registry.SetAccountOrder(r.Context(), dir, body.Group, body.Accounts)
 	if errors.Is(err, provider.ErrInvalidOrder) {
 		return nil, &apiError{400, err.Error()}
 	}
@@ -149,8 +150,11 @@ func (a *consoleAPI) startLogin(r *http.Request) (any, error) {
 	if err := decode(r, &body, 4096); err != nil {
 		return nil, err
 	}
-	if body.Provider != "codex" {
+	if !codex.IsSubscription(body.Provider) {
 		return nil, &apiError{400, "구독 로그인을 지원하지 않는 제공자입니다"}
+	}
+	if body.Device && body.Provider != "codex" {
+		return nil, &apiError{400, "Claude 구독은 브라우저에서 로그인하세요"}
 	}
 	dir, err := config.SecretsDir(a.profile)
 	if err != nil {
@@ -186,7 +190,7 @@ func (a *consoleAPI) startLogin(r *http.Request) (any, error) {
 
 func (a *consoleAPI) runLogin(ctx context.Context, dir string, device bool, login *accountLogin, ready chan<- loginView) {
 	defer login.cancel()
-	err := provider.LoginSubscription(ctx, dir, device, a.providerClient, func(url, code string) error {
+	err := provider.LoginSubscription(ctx, dir, login.view.Provider, device, a.providerClient, func(url, code string) error {
 		a.loginMu.Lock()
 		defer a.loginMu.Unlock()
 		login.view.URL, login.view.Code = url, code
@@ -265,4 +269,46 @@ func (a *consoleAPI) accountRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/accounts/order", jsonHandler(a.orderAccounts))
 	mux.HandleFunc("POST /api/accounts/refresh", jsonHandler(a.refreshAccounts))
 	mux.HandleFunc("DELETE /api/accounts/{account}", jsonHandler(a.logout))
+	mux.HandleFunc("POST /api/accounts/console", jsonHandler(a.addConsole))
+	mux.HandleFunc("DELETE /api/accounts/console/{login}", jsonHandler(a.removeConsole))
+}
+
+func (a *consoleAPI) addConsole(r *http.Request) (any, error) {
+	var body struct {
+		Session string `json:"session_key"`
+	}
+	if decode(r, &body, 64<<10) != nil {
+		// JSON decoder errors can include input supplied in place of a field name.
+		return nil, &apiError{400, "콘솔 로그인 등록 요청을 확인하세요"}
+	}
+	dir, err := config.SecretsDir(a.profile)
+	if err != nil {
+		return nil, err
+	}
+	login, err := provider.RegisterConsole(r.Context(), dir, a.providerClient, body.Session)
+	switch {
+	case errors.Is(err, provider.ErrEmptyKey):
+		return nil, &apiError{400, "Claude Console의 sessionKey 값을 입력하세요"}
+	case errors.Is(err, provider.ErrConsoleNoAPI), errors.Is(err, claude.ErrConsoleSession):
+		return nil, &apiError{400, err.Error()}
+	case err != nil:
+		return nil, err
+	}
+	a.settingsChanged()
+	return login, nil
+}
+
+func (a *consoleAPI) removeConsole(r *http.Request) (any, error) {
+	dir, err := config.SecretsDir(a.profile)
+	if err != nil {
+		return nil, err
+	}
+	err = provider.RemoveConsole(r.Context(), dir, r.PathValue("login"))
+	if errors.Is(err, provider.ErrNoAccount) {
+		return nil, &apiError{404, err.Error()}
+	}
+	if err == nil {
+		a.settingsChanged()
+	}
+	return map[string]bool{"ok": true}, err
 }

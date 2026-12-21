@@ -3,7 +3,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ConfirmAction } from './Modal'
 import { canStart, endReason, errorText, isRunning, request, roleName, taskEndpoint, taskPath, type Account, type Decision } from './api'
 import { hasTokens, TokenUsage } from './TokenUsage'
-import { Clock, Elapsed, timeOf, type Detail } from './detail'
+import { Elapsed, timeOf, type Detail } from './detail'
+import { VisibleClock } from './VisibleClock'
 import { Withdraw } from './Chat'
 import { conversationEndpoint, conversationPath } from './api'
 import { FileChips } from './FileChips'
@@ -19,25 +20,6 @@ import { PieceView } from './Piece'
 import { ReviewHistory } from './Reviews'
 import './panel.css'
 import './inspection.css'
-
-export function VisibleClock({ active, children }: { active: boolean; children: ReactNode }) {
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    if (!active) return
-    let timer: ReturnType<typeof setInterval> | undefined
-    const sync = () => {
-      clearInterval(timer)
-      if (!document.hidden) {
-        setNow(Date.now())
-        timer = setInterval(() => setNow(Date.now()), 1000)
-      }
-    }
-    sync()
-    document.addEventListener('visibilitychange', sync)
-    return () => { document.removeEventListener('visibilitychange', sync); clearInterval(timer) }
-  }, [active])
-  return <Clock value={now}>{children}</Clock>
-}
 
 export function ErrorBand({ stage, text }: { stage: string; text: string }) {
   return <div className={'banner' + (stage === '연결' ? '' : ' err')} role="alert"><i className="dot" />
@@ -81,6 +63,7 @@ interface PanelProps {
   accounts: Account[]
   detail: Detail
   picker: ReactNode
+  quick: ReactNode
   route: { conversation:string; tab: string; piece: string; session: string | null }
   version: number
   navigate: (path: string) => void
@@ -90,7 +73,7 @@ interface PanelProps {
   archive: () => Promise<void>
 }
 
-export function Panel({ accounts, detail, route, version, navigate, close, connectionError, refresh, picker, archive }: PanelProps) {
+export function Panel({ accounts, detail, route, version, navigate, close, connectionError, refresh, picker, quick, archive }: PanelProps) {
   const task = detail.summary
   const path = taskPath(task.id,route.conversation)
   const active = isRunning(task)
@@ -142,7 +125,7 @@ export function Panel({ accounts, detail, route, version, navigate, close, conne
     navigate(base + (tab === (route.piece ? 'log' : 'progress') ? '' : '/' + tab) + session)
   }
   const chooseSession = (id: number, tab = selected) => navigate(base + '/' + tab + '?session=' + id)
-  if (route.piece) return <VisibleClock active={active}><PieceView key={route.piece} {...{detail, piece, sessions, current, selected, version, choose, chooseSession}}
+  if (route.piece) return <VisibleClock active={active}><PieceView key={route.piece} {...{quick, detail, piece, sessions, current, selected, version, choose, chooseSession}}
     back={() => navigate(path)}/></VisibleClock>
   return <VisibleClock active={active}>
     <div className="phead">{picker}
@@ -156,6 +139,7 @@ export function Panel({ accounts, detail, route, version, navigate, close, conne
         finally { setArchiving(false) }
       }}/>}
       {close && <IconButton name="close" label="패널 닫기" onClick={close} />}</div>
+    {quick}
     <PanelTabs selected={selected} choose={choose}>
       {(task.round > 0 || elapsed || used) && <div className="meta task-meta">
         {(task.round > 0 || elapsed) && <span>{task.round > 0 && <>회차 {task.round}</>}{task.round > 0 && elapsed && ' · '}{elapsed}</span>}

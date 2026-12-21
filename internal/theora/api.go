@@ -101,7 +101,7 @@ func (a *consoleAPI) routes() http.Handler {
 		"GET /api/push/key":                             a.pushKey,
 		"POST /api/push/subscribe":                      a.subscribePush,
 		"POST /api/push/unsubscribe":                    a.unsubscribePush,
-		"GET /api/projects":                             func(*http.Request) (any, error) { return a.db.Projects() },
+		"GET /api/projects":                             a.projects,
 		"GET /api/tasks":                                a.listTasks,
 		"GET /api/tasks/{id}":                           a.open(func(r *http.Request) (any, error) { return a.db.ConsoleDetail(r.Context(), r.PathValue("id")) }),
 		"POST /api/tasks/{id}/archive":                  a.whenReady(a.archiveRequest),

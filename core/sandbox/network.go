@@ -56,9 +56,10 @@ func (m *NetworkMemory) Decide(ctx context.Context, host string, port int, decid
 }
 
 type runningCommand struct {
-	line   string
-	active bool
-	denied []string
+	preview func([]byte)
+	line    string
+	active  bool
+	denied  []string
 }
 
 // joinNotes puts the client's blocked connections before the worker's own note:

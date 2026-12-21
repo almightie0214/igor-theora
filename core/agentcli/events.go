@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/codex"
 )
 
 type ToolCall struct {
@@ -99,6 +101,10 @@ func (c *client) permit(active bool, t ToolCall) (bool, error) {
 	if !active || c.turn.Permit == nil {
 		return false, nil
 	}
+	// A card asks about a tool call; the words that lead to it come first.
+	if err := c.flush(); err != nil {
+		return false, err
+	}
 	c.busy.Store(true)
 	defer c.busy.Store(false)
 	return c.turn.Permit(t)
@@ -116,11 +122,7 @@ func (c *client) update(data json.RawMessage) error {
 	case "agent_message_chunk":
 		var block struct{ Type, Text string }
 		if json.Unmarshal(u.Content, &block) == nil && block.Type == "text" && block.Text != "" {
-			if c.resp.Timing.FirstOutput.IsZero() {
-				c.resp.Timing.FirstOutput = time.Now().UTC()
-			}
-			c.text.WriteString(block.Text)
-			c.turn.Request.Stream.Text(block.Text)
+			c.say(block.Text)
 		}
 	case "usage_update":
 		c.usage(data)
@@ -131,10 +133,61 @@ func (c *client) update(data json.RawMessage) error {
 	return nil
 }
 
-func (c *client) toolUpdate(data json.RawMessage) error {
+// say adds the agent's words to the turn's text and its live stream. Several messages the agent writes
+// between two tool calls each start their own paragraph instead of running into the last.
+func (c *client) say(text string) {
+	if c.resp.Timing.FirstOutput.IsZero() {
+		c.resp.Timing.FirstOutput = time.Now().UTC()
+	}
+	if c.split && c.text.Len() > 0 {
+		c.text.WriteString("\n\n")
+	}
+	c.text.WriteString(text)
+	if stream := c.turn.Request.Stream; stream != nil {
+		stream(codex.StreamEvent{Text: text, Part: c.split})
+	}
+	c.split = false
+}
+
+// toolBegins notes a tool call of the agent starting.
+func (c *client) toolBegins() error {
 	if c.resp.Timing.FirstTool.IsZero() {
 		c.resp.Timing.FirstTool = time.Now().UTC()
 	}
+	return c.flush()
+}
+
+// flush hands over the words written since the last tool call when a tool call begins, so they
+// keep their place before it instead of waiting for the end of the turn.
+func (c *client) flush() error {
+	if c.text.Len() == 0 {
+		return nil
+	}
+	text := c.text.String()
+	c.text.Reset()
+	c.said = text
+	return c.turn.Said(text)
+}
+
+// closing is the turn's last message: the words after its last tool call. own is the agent's
+// copy of its last message, used when those words did not stream and were not handed over already.
+func (c *client) closing(own string) []codex.Item {
+	text := c.text.String()
+	if text == "" && !strings.HasSuffix(c.said, own) {
+		text = own
+	}
+	if text == "" {
+		return nil
+	}
+	return []codex.Item{{Kind: "message", Role: "assistant", Text: text}}
+}
+
+func (c *client) toolUpdate(data json.RawMessage) error {
+	if err := c.toolBegins(); err != nil {
+		return err
+	}
+	// ACP chunks carry no message id; a tool call between them ends the message before it.
+	c.split = true
 	var key struct{ ToolCallID string }
 	if json.Unmarshal(data, &key) != nil || key.ToolCallID == "" {
 		return nil

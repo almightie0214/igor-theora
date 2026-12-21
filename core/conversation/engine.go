@@ -13,9 +13,12 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/judge"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/sandbox"
@@ -31,13 +34,14 @@ import (
 var contract string
 
 type Options struct {
-	Report         func(string, error)
-	Home, Worker   string
-	Profile        string // the user profile: its secrets stay out of reach, ~ in paths names it
-	Store          *store.Store
-	Delta          func(id string, d codex.StreamEvent)
-	SandboxChanged func(id string)
-	JobsChanged    func(id string) // a background command of the conversation started or ended
+	Report          func(string, error)
+	Home, Worker    string
+	Profile         string // the user profile: its secrets stay out of reach, ~ in paths names it
+	Store           *store.Store
+	Delta           func(id string, d StreamDelta)
+	ProgressChanged func(id string) // sandbox preparation or the running tool changed
+	CommandOutput   func(id, line string)
+	JobsChanged     func(id string) // a background command of the conversation started or ended
 	// TerminalsChanged tells that a shell tab of the conversation opened or ended.
 	TerminalsChanged func(id string)
 	CleanupChanged   func()
@@ -102,7 +106,9 @@ type live struct {
 	askSlot         chan struct{}
 	pending         *Pending
 	answer          chan askResult
-	stream          strings.Builder
+	stream          []StreamPart
+	progress        Progress
+	pausedAt        time.Time
 	cancel          context.CancelCauseFunc
 	lastCall        codex.Item
 	lastCallOffset  int64
@@ -134,6 +140,10 @@ func (e *Engine) judge() session.Provider {
 	return e.judgeModel
 }
 
+const playgroundAdvice = "이 대화는 프로젝트 없이 시작했다. 작업 폴더는 이 대화 전용으로 만든 빈 Git 저장소이고 새 파일과 실험은 여기에 둔다. " +
+	"사람이 다른 폴더나 프로젝트의 파일을 고쳐 달라고 하면 그 폴더의 절대 경로로 read·search·write·edit를 쓰고, 셸은 dir에 그 폴더를 준다. " +
+	"그 폴더나 상위 폴더에 AGENTS.md나 CLAUDE.md가 있으면 먼저 읽고 따른다. 작업 폴더 밖 쓰기는 권한 모드에 따라 사람에게 묻거나 판정 모델이 확인한다."
+
 func (l *live) beginTurn(s *session.Session) error {
 	e := l.Engine
 	e.mu.Lock()
@@ -151,6 +161,9 @@ func (l *live) beginTurn(s *session.Session) error {
 	advice := sandbox.ShellAdvice
 	if l.mode == "full" {
 		advice = "전체 권한 모드다. 셸과 write·edit는 격리 없이 사용자 권한으로 실행한다. 셸과 프로젝트 밖 쓰기는 판정 모델의 검토를 거친다."
+	}
+	if config.IsPlayground(e.Profile, l.c.Repo) {
+		advice += "\n" + playgroundAdvice
 	}
 	s.Contract = contract + "\n" + advice
 	s.Tools.ExternalMCP = nil
@@ -201,6 +214,49 @@ func (e *Engine) Create(ctx context.Context, repo, task, mode string, model conf
 	if err != nil {
 		return store.Conversation{}, err
 	}
+	if mode != "" && !permission.ValidMode(mode) {
+		return store.Conversation{}, errors.New("알 수 없는 권한 모드")
+	}
+	if strings.TrimSpace(repo) == "" {
+		return e.createPlayground(ctx, task, mode, model, w, images, files)
+	}
+	return e.create(ctx, repo, task, mode, model, w, images, files)
+}
+
+// createPlayground starts a conversation without a project in a new empty Git repository of its own,
+// so the sandboxed shell may change any file in it. Permanent deletion of the conversation removes it.
+func (e *Engine) createPlayground(ctx context.Context, task, mode string, model config.ChatTarget, w store.HumanWord, images []codex.Image, files []codex.File) (store.Conversation, error) {
+	if task != "" {
+		return store.Conversation{}, errors.New("Task에 붙은 대화는 Task의 프로젝트에서 엽니다")
+	}
+	parent := config.PlaygroundDir(e.Profile)
+	if err := os.MkdirAll(parent, 0700); err != nil {
+		return store.Conversation{}, err
+	}
+	dir, err := os.MkdirTemp(parent, time.Now().Format("20060102-150405-"))
+	if err != nil {
+		return store.Conversation{}, err
+	}
+	cmd, err := gitops.ProjectCommand(ctx, dir, "init", "--quiet")
+	if err == nil {
+		var out []byte
+		if out, err = cmd.CombinedOutput(); err != nil {
+			err = gitops.CommandError(cmd.Args[1:], err, out)
+		}
+	}
+	var c store.Conversation
+	if err == nil {
+		c, err = e.create(ctx, dir, task, mode, model, w, images, files)
+	}
+	if err != nil {
+		if e := fileio.RemoveAll(dir); e != nil {
+			err = errors.Join(err, fmt.Errorf("플레이그라운드 폴더를 지우지 못함 (%s): %w", dir, e))
+		}
+	}
+	return c, err
+}
+
+func (e *Engine) create(ctx context.Context, repo, task, mode string, model config.ChatTarget, w store.HumanWord, images []codex.Image, files []codex.File) (store.Conversation, error) {
 	root, branch, err := e.resolveProject(ctx, repo)
 	if err != nil {
 		return store.Conversation{}, err
@@ -208,9 +264,6 @@ func (e *Engine) Create(ctx context.Context, repo, task, mode string, model conf
 	key, err := taskloop.ProjectKey(root)
 	if err != nil {
 		return store.Conversation{}, err
-	}
-	if mode != "" && !permission.ValidMode(mode) {
-		return store.Conversation{}, errors.New("알 수 없는 권한 모드")
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -324,7 +377,7 @@ func (e *Engine) wakeLocked(c store.Conversation) {
 
 func (e *Engine) startLocked(c store.Conversation, branch string) {
 	ctx, cancel := context.WithCancelCause(e.ctx)
-	l := &live{preparing: true, askSlot: make(chan struct{}, 1), done: make(chan struct{}), Engine: e, c: c, mode: c.Mode, model: c.Model, cancel: cancel, wake: make(chan struct{}, 1), interrupt: make(chan struct{}, 1)}
+	l := &live{progress: Progress{WorkingSince: time.Now().UTC()}, preparing: true, askSlot: make(chan struct{}, 1), done: make(chan struct{}), Engine: e, c: c, mode: c.Mode, model: c.Model, cancel: cancel, wake: make(chan struct{}, 1), interrupt: make(chan struct{}, 1)}
 	e.active[c.ID] = l
 	e.wg.Go(func() {
 		defer close(l.done)
@@ -360,7 +413,7 @@ func (l *live) status(state, summary string) {
 func (l *live) run(ctx context.Context, branch string) error {
 	l.status("preparing", "준비 중")
 	spec := session.Session{Role: "assistant", WorkDir: l.c.Repo, Worker: l.Worker, Profile: l.Profile, Transcript: filepath.Join(l.c.Dir, "transcript.jsonl"),
-		Permit: l.permit, BeforeNativeChange: l.backupTurn, Interrupt: l.interrupt, Record: l.record, BeforeReceive: l.beforeReceive, BeginAssistantTurn: l.beginTurn}
+		Permit: l.permit, BeforeNativeChange: l.backupTurn, Interrupt: l.interrupt, Record: l.record, BeforeReceive: l.beforeReceive, BeginAssistantTurn: l.beginTurn, BeforeTurnEnd: l.unfinishedTodos}
 	if err := l.beginTurn(&spec); err != nil {
 		return err
 	}
@@ -492,6 +545,10 @@ func (l *live) feed(ctx context.Context, inbox chan<- session.Message) {
 		}
 		if len(messages) > 0 {
 			l.idle, l.stopped, l.taken = false, false, messages[1:]
+			l.progress.WorkingSince = time.Now().UTC()
+			if l.pending != nil {
+				l.pausedAt = time.Now()
+			}
 		}
 		l.mu.Unlock()
 		if err != nil {
@@ -508,6 +565,26 @@ func (l *live) feed(ctx context.Context, inbox chan<- session.Message) {
 		}
 	}
 }
+
+// unfinishedTodos holds a reply open once when it would end with the to-do list unfinished: the harness cannot tell
+// what is done, so the assistant settles the list. Items that truly remain stay, and the reply says why.
+func (l *live) unfinishedTodos() (string, error) {
+	todos, err := l.Store.Todos(l.c.ID)
+	if err != nil {
+		return "", err
+	}
+	var open []string
+	for _, t := range todos {
+		if t.Status != "done" {
+			open = append(open, "- "+t.Body+" ("+t.Status+")")
+		}
+	}
+	if len(open) == 0 {
+		return "", nil
+	}
+	return fmt.Sprintf("할 일 %d개가 끝나지 않은 채 응답이 끝나려 한다.\n%s\n끝난 항목은 todo 도구로 done으로 바꾼다. 아직 남은 일이면 그대로 두고 남은 이유를 사람에게 한 줄로 알린다. 앞에서 한 답을 되풀이하지 않는다.", len(open), strings.Join(open, "\n")), nil
+}
+
 func (l *live) beforeReceive() ([]session.Message, error) {
 	l.mu.Lock()
 	result := l.taken

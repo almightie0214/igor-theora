@@ -4,11 +4,55 @@ import { modeHelp, modes, type Mode, type Conversation, type View, type Waiting 
 import { availableModel, ChatModel, useChatModels, type Target } from './ChatModel'
 import { FolderPick } from './FolderPick'
 import { IconButton } from './icons'
+import { useComposerMenu } from './ComposerMenu'
+import { send, useDesktop } from './Desktop'
+import type { PanelChoice } from './ViewPicker'
 import { FileChips } from './FileChips'
 import { ImageViewer } from './ImageViewer'
 import { Modal } from './Modal'
 import { useRead } from './useRead'
 import type { PanelComment } from './Code'
+
+/** Picks the folder a new conversation works in: a typed or pasted path, the system's folder dialog in the
+ * Windows app (the folder list elsewhere), a recent project, or none. One press picks. */
+function ProjectChooser({repo, projects, select, close}: {repo: string; projects: Project[]; select: (repo: string) => void; close: () => void}) {
+  const app = useDesktop()
+  const [path,setPath] = useState('')
+  const [error,setError] = useState('')
+  const [browsing,setBrowsing] = useState(false)
+  const [waiting,setWaiting] = useState(false)
+  useEffect(() => {
+    const receive = (event: Event) => {
+      const reply = (event as CustomEvent<{path: string; error?: string}>).detail
+      setWaiting(false)
+      if (reply.error) setError(reply.error)
+      else if (reply.path) select(reply.path)
+    }
+    window.addEventListener('theora-folder', receive)
+    return () => window.removeEventListener('theora-folder', receive)
+  },[select])
+  async function open(value: string) {
+    setError('')
+    try {select((await request<{path: string}>('/api/folders?path='+encodeURIComponent(value.trim()))).path)}
+    catch (err) {setError(errorText(err))}
+  }
+  function browse() {
+    setError('')
+    if (app) {setWaiting(true); send('pick-folder '+repo)}
+    else setBrowsing(!browsing)
+  }
+  return <Modal title="프로젝트" close={close}><div className="project-list">
+    <form className="project-path" onSubmit={e => {e.preventDefault(); if (path.trim()) void open(path)}}>
+      <input aria-label="폴더 경로" placeholder="폴더 경로를 입력하거나 붙여넣기" autoFocus spellCheck={false} value={path} onChange={e => setPath(e.target.value)}/>
+      <button className="btn" type="submit" disabled={!path.trim()}>열기</button>
+      <button className="btn" type="button" disabled={waiting} aria-expanded={app ? undefined : browsing} onClick={browse}>찾아보기…</button>
+    </form>
+    {error && <div role="alert" className="input-error">{error}</div>}
+    {browsing && <FolderPick repo={repo} pick={select}/>}
+    <button className="project-pick" onClick={() => select('')}><b>플레이그라운드</b> <small>프로젝트 없이 이 대화만의 빈 폴더에서 시작</small></button>
+    {projects.map(p => <button key={p.repo} className={'project-pick' + (p.repo === repo ? ' cur' : '')} onClick={() => select(p.repo)}><b>{p.name}</b> <small className="project-repo">{p.repo}</small></button>)}
+  </div></Modal>
+}
 
 const pictures = ['image/png','image/jpeg','image/gif','image/webp']
 const maxBytes = 10*1024*1024, maxText = 256*1024
@@ -68,7 +112,8 @@ function WaitingWord({word,conversation,refresh,fail}: {word: Waiting; conversat
 }
 // What a comment chip says, and the form the next words carry it in (the server writes the same).
 const commentLine = (c: PanelComment) => c.canvas ? '캔버스 '+c.canvas : c.path+':'+c.line+(c.deleted ? ' 지운 줄' : '')
-export function Composer({view,cli,project,projects,selectRepo,navigate,refresh,version,listVersion,comments=[],setComments,openComment}: {
+export function Composer({view,cli,project,projects,conversations,views,selectRepo,navigate,refresh,version,listVersion,comments=[],setComments,openComment}: {
+  conversations: Conversation[]; views: PanelChoice[]
   view?: View; cli?: Task; comments?: PanelComment[]; setComments: (change: (list: PanelComment[]) => PanelComment[]) => void; openComment: (c: PanelComment) => void; version:number; listVersion:number; project: string; selectRepo: (repo:string) => void; projects: Project[]; navigate: (path: string) => void; refresh: () => void
 }) {
   const [text,setText] = useState('')
@@ -79,6 +124,7 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh,
   const [reading,setReading] = useState(0)
   const [choosing,setChoosing] = useState(false)
   const repo = cli?.repo || project
+  const menu = useComposerMenu({text, setText, repo, conversations, view, views, navigate})
   const branch = useRead<{branch:string}>(!view && repo ? '/api/projects/branch?repo='+encodeURIComponent(repo) : '',0)
   const [modeBusy,setModeBusy] = useState(false)
   const defaults = useRead<{mode:Mode;model:Target|null}>(view ? '' : '/api/conversations/defaults',version+listVersion)
@@ -141,14 +187,18 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh,
     {view.waiting.map(w => <div role="listitem" key={w.seq}><WaitingWord word={w} conversation={view.id} refresh={refresh} fail={setError}/></div>)}</div>}
     <div className="cbox" onDragOver={e => {e.preventDefault(); if (fromPage(e.dataTransfer)) e.dataTransfer.dropEffect = 'none'}}
       onDrop={e => {e.preventDefault(); if (!busy && !fromPage(e.dataTransfer)) void attachments(Array.from(e.dataTransfer.files))}}>
+    {menu.list}
     {!!comments.length && <div className="cchips">{comments.map((c,i) => <span className="cchip" key={i}>
       <button className="go" title={(c.quote.trim() ? c.quote.trim()+'\n' : '')+c.text} onClick={() => openComment(c)}><code>{commentLine(c)}</code><span>· {c.text}</span></button>
       <IconButton name="close" label="댓글 빼기" disabled={busy} onClick={() => setComments(list => list.filter((_,j) => j !== i))}/></span>)}</div>}
     {!!images.length && <ImageViewer images={images} remove={i => {if (!busy) setImages(images.filter((_,j) => j !== i))}}/>}
     {!!files.length && <FileChips files={files} remove={i => {if (!busy) setFiles(files.filter((_,j) => j !== i))}}/>}
-    <textarea aria-label="메시지" disabled={busy} placeholder={view || cli ? '메시지 · Task에 전할 말도 여기에' : '설계, 질문, Task 등록'}
-      value={text} onChange={e => setText(e.target.value)} onPaste={e => {if (e.clipboardData.files.length) {e.preventDefault(); void attachments(Array.from(e.clipboardData.files))}}}
-      onKeyDown={e => {if (e.key === 'Enter' && !touch && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {e.preventDefault(); void send(working && (e.ctrlKey || e.metaKey))}}}/>
+    <textarea {...menu.input} aria-label="메시지" disabled={busy} placeholder={view || cli ? '메시지 · Task에 전할 말도 여기에' : '설계, 질문, Task 등록'}
+      value={text} onPaste={e => {if (e.clipboardData.files.length) {e.preventDefault(); void attachments(Array.from(e.clipboardData.files))}}}
+      onKeyDown={e => {
+        if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229 || menu.handleKey(e)) return
+        if (e.key === 'Enter' && !touch && !e.shiftKey) {e.preventDefault(); void send(working && (e.ctrlKey || e.metaKey))}
+      }}/>
     <div className="row"><select aria-label="권한 모드" title={modeHelp[mode]} value={mode} disabled={modeBusy || busy} onChange={e => void changeMode(e.target.value as Mode)}>
       {Object.entries(modes).map(([value,label]) => <option value={value} key={value}>{label}</option>)}</select>
       <ChatModel value={model} models={models?.data?.models || []} disabled={modeBusy || busy} save={value => void changeModel(value)}/>
@@ -161,10 +211,9 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh,
         title={touch ? undefined : sendLabel+(working ? ' · Enter' : ' · Enter · Shift+Enter 줄바꿈')} onClick={() => void send()}/>}
     </div></div></>
   const projectLine = <><button className="ctx" aria-haspopup="dialog" disabled={!!cli} onClick={() => setChoosing(true)}>
-    <b>{repo.split(/[\\/]/).pop() || '프로젝트 고르기'}</b>{branch?.data?.branch && <><span>·</span><span>⎇ {branch.data.branch}</span></>}<span className="p">{repo}</span></button>
-    {choosing && <Modal title="프로젝트" close={() => setChoosing(false)}><div className="project-list">
-      {projects.map(p => <button key={p.repo} onClick={() => select(p.repo)}>{p.name} <small>{p.repo}</small></button>)}
-      <FolderPick repo={repo} pick={select}/></div></Modal>}</>
+    <b>{repo.split(/[\\/]/).pop() || '플레이그라운드'}</b>{branch?.data?.branch && <><span>·</span><span>⎇ {branch.data.branch}</span></>}
+    <span className="p">{repo || '프로젝트 없이 이 대화만의 빈 폴더에서 시작'}</span></button>
+    {choosing && <ProjectChooser repo={repo} projects={projects} select={select} close={() => setChoosing(false)}/>}</>
   return <div className={view ? 'ccol' : 'empty'}><div>{!view && <><h2>{cli ? cli.id+'에 대해 물어보세요' : '무엇을 할까요?'}</h2>
     {cli && <p className="lead">이 Task는 CLI로 등록해서 붙은 대화가 없습니다. 여기서 말하면 이 Task에 붙은 대화가 시작됩니다.</p>}</>}
     {box}{!view && projectLine}{models?.error && <div role="alert">{models.error}</div>}{!chosen && defaults?.error && <div role="alert">{defaults.error}</div>}{error && <div role="alert" className="input-error">{error}</div>}

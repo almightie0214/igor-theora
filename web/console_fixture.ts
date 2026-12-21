@@ -25,8 +25,8 @@ let inflight = 0
 // Serve a conversation, its list entry beside other served conversations and its read receipt, and return its browser address.
 export function conversation(fields: Partial<View> = {}) {
   const view: View = {id: 'spring', title: 'Spring planting', repo, status: 'idle', active_at: stamp, usage, unread: false,
-    mode: 'default', model: {provider: 'openai', model: 'fixture', effort: 'medium'}, tasks: [], items: [], todos: [], turns: [], canvas: {frames: 0, rev: 0},
-    sent: [], waiting: [], stream: '', pending: null, ...fields}
+    mode: 'default', model: {provider: 'openai', model: 'fixture', effort: 'medium'}, tasks: [], items: [], words: [], todos: [], turns: [], canvas: {frames: 0, rev: 0},
+    sent: [], waiting: [], stream: [], pending: null, ...fields}
   const listed = replies.get('/api/conversations')
   replies.set('/api/conversations', [view, ...(Array.isArray(listed) ? listed.filter((c: View) => c.id !== view.id) : [])])
   replies.set('/api/conversations/' + view.id, view)

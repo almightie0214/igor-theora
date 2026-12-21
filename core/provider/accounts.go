@@ -32,13 +32,19 @@ func (registry Registry) eachAccount(dir string, visit func(codex.Provider, acco
 	if err != nil {
 		return "", err
 	}
+	// Accounts come group by group, each group in the order calls try it.
+	visited := map[string]bool{}
 	for _, p := range registry {
-		files, _, err := accountFiles(dir, p, order)
+		if visited[p.Group()] {
+			continue
+		}
+		visited[p.Group()] = true
+		all, err := registry.groupAccounts(dir, p, order)
 		if err != nil {
 			return "", err
 		}
-		for _, file := range files {
-			visit(p, file)
+		for _, a := range all {
+			visit(a.provider, a.file)
 		}
 	}
 	return warning, nil
@@ -68,7 +74,7 @@ func (file accountFile) info(provider codex.Provider) (AccountInfo, bool) {
 	} else {
 		info.Revision = auth.Revision()
 		switch {
-		case provider.ID == "codex":
+		case codex.IsSubscription(provider.ID):
 			info.Kind, info.Email = "subscription", auth.Email
 		case len(auth.ServiceAccount) > 0:
 			info.Kind = "service_account"
@@ -177,18 +183,18 @@ func removeAccount(dir, base, provider, key string) error {
 	if err := marker.Close(); err != nil {
 		return err
 	}
-	return forgetAccount(dir, order, provider, key, func() error { return os.Remove(base + ".json") })
+	return forgetAccount(dir, order, codex.GroupOf(provider), key, func() error { return os.Remove(base + ".json") })
 }
 
-func forgetAccount(dir string, order orderDoc, provider, key string, remove func() error) error {
-	prior := order.keys[provider]
+func forgetAccount(dir string, order orderDoc, group, key string, remove func() error) error {
+	prior := order.keys[group]
 	idx := slices.Index(prior, key)
 	name, named := order.names[key]
 	if idx < 0 && !named {
 		return remove()
 	}
 	if idx >= 0 {
-		order.keys[provider] = slices.Delete(slices.Clone(prior), idx, idx+1)
+		order.keys[group] = slices.Delete(slices.Clone(prior), idx, idx+1)
 	}
 	delete(order.names, key)
 	if err := writeOrder(dir, order); err != nil {
@@ -196,7 +202,7 @@ func forgetAccount(dir string, order orderDoc, provider, key string, remove func
 	}
 	if err := remove(); err != nil {
 		if idx >= 0 {
-			order.keys[provider] = prior
+			order.keys[group] = prior
 		}
 		if named {
 			order.names[key] = name
@@ -214,8 +220,13 @@ func (registry Registry) RefreshQuotas(ctx context.Context, dir string, client *
 		client = codex.NewHTTPClient(120 * time.Second)
 	}
 	failures := map[string]string{}
+	consoles, consoleErr := readConsole(dir)
 	_, err := registry.eachAccount(dir, func(provider codex.Provider, file accountFile) {
-		refresh := func() error { return refreshQuota(ctx, provider, file, client, states) }
+		if provider.ID == "anthropic" && consoleErr != nil {
+			failures[file.key] = consoleErr.Error()
+			return
+		}
+		refresh := func() error { return refreshQuota(ctx, provider, file, client, states, consoles) }
 		var err error
 		if provider.Transport() == "cli" {
 			err = withCLIAccount(ctx, file.command(provider), refresh)
@@ -229,21 +240,31 @@ func (registry Registry) RefreshQuotas(ctx context.Context, dir string, client *
 	return failures, err
 }
 
-func refreshQuota(ctx context.Context, provider codex.Provider, file accountFile, client *http.Client, states StateStore) error {
-	var q codex.Quota
-	var err error
+func readQuota(ctx context.Context, provider codex.Provider, file accountFile, client *http.Client, consoles []consoleRecord) (codex.Quota, error) {
 	if provider.Transport() == "cli" {
-		q, err = file.command(provider).Quota(ctx)
-	} else {
-		auth, e := file.auth(provider)
-		if e != nil {
-			return e
-		}
-		q, err = codex.NewClient(auth, options(provider), client).Quota(ctx)
+		return file.command(provider).Quota(ctx)
 	}
+	auth, err := file.auth(provider)
+	if err != nil {
+		return codex.Quota{}, &shownError{err.Error()}
+	}
+	c := codex.NewClient(auth, options(provider), client)
+	if provider.ID != "anthropic" || len(consoles) == 0 {
+		return c.Quota(ctx)
+	}
+	// Anthropic serves no balance to an API key; the console login of the key's organization reads it.
+	return anthropicQuota(ctx, c, client, consoles)
+}
+
+func refreshQuota(ctx context.Context, provider codex.Provider, file accountFile, client *http.Client, states StateStore, consoles []consoleRecord) error {
+	q, err := readQuota(ctx, provider, file, client, consoles)
 	switch {
 	case errors.Is(err, codex.ErrQuotaUnsupported):
 		return nil
+	case errors.As(err, new(*shownError)):
+		if q.OrganizationID == "" {
+			return err
+		}
 	case err != nil:
 		if rejected, ok := errors.AsType[*codex.ErrProviderRejected](err); ok && rejected.Status > 0 {
 			return fmt.Errorf("한도 조회 거부됨 · HTTP %d", rejected.Status)
@@ -252,9 +273,13 @@ func refreshQuota(ctx context.Context, provider codex.Provider, file accountFile
 		return errors.New("한도·잔액을 조회할 수 없습니다")
 	}
 	saved, _, _ := states.Load(provider.ID, file.key)
-	codex.MergeQuota(&saved, q)
-	if err := states.Save(provider.ID, file.key, saved, nil); err != nil {
-		return errors.New("한도·잔액을 저장할 수 없습니다")
+	if len(q.Windows) > 0 {
+		// Replace the previous window snapshot so renamed or removed buckets do not linger.
+		saved.Windows = nil
 	}
-	return nil
+	codex.MergeQuota(&saved, q)
+	if saveErr := states.Save(provider.ID, file.key, saved, nil); saveErr != nil {
+		return errors.Join(err, errors.New("한도·잔액을 저장할 수 없습니다"))
+	}
+	return err
 }

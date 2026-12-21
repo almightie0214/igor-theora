@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,17 +17,19 @@ import (
 )
 
 type Conversation struct {
-	SandboxPending bool   `json:"sandbox_pending,omitzero"`
-	Archived       bool   `json:"archived,omitzero"`
-	OpenedAt       string `json:"opened_at"`
-	ID             string `json:"id"`
-	Repo           string `json:"repo"`
-	Task           string `json:"task,omitempty"`
-	Title          string `json:"title"`
-	CreatedAt      string `json:"created_at"`
-	ActiveAt       string `json:"active_at"`
-	SeenAt         string `json:"seen_at"`
-	Mode           string `json:"mode"`
+	SandboxPending bool `json:"sandbox_pending,omitzero"`
+	Archived       bool `json:"archived,omitzero"`
+	// Playground marks a conversation started without a project; Repo is then its own empty folder.
+	Playground bool   `json:"playground,omitzero"`
+	OpenedAt   string `json:"opened_at"`
+	ID         string `json:"id"`
+	Repo       string `json:"repo"`
+	Task       string `json:"task,omitempty"`
+	Title      string `json:"title"`
+	CreatedAt  string `json:"created_at"`
+	ActiveAt   string `json:"active_at"`
+	SeenAt     string `json:"seen_at"`
+	Mode       string `json:"mode"`
 	// Model answers this conversation; the console changes it per conversation.
 	Model  config.ChatTarget `json:"model"`
 	Dir    string            `json:"-"`
@@ -238,6 +241,10 @@ func readWord(r *sql.Rows, w *HumanWord) error {
 	if err := r.Scan(&w.Seq, &w.Body, &images, &files, &w.Delivery, &w.RecordedAt); err != nil {
 		return err
 	}
+	return w.readAttachments(images, files)
+}
+
+func (w *HumanWord) readAttachments(images, files []byte) error {
 	if err := json.Unmarshal(images, &w.Images); err != nil {
 		return err
 	}
@@ -319,20 +326,57 @@ func (s *Store) HumanWord(id string, seq int) (HumanWord, error) {
 	return rows[0], nil
 }
 
-// WordTimes reads when each of a conversation's human words was recorded, by turn number.
-func (s *Store) WordTimes(id string) (map[int]string, error) {
-	type word struct {
-		seq int
-		at  string
-	}
-	rows, err := readRows(s.db, "SELECT seq,recorded_at FROM human_words WHERE conversation_id=?", func(r *sql.Rows, w *word) error {
-		return r.Scan(&w.seq, &w.at)
+type HumanWordOutline struct {
+	Seq        int    `json:"seq"`
+	Summary    string `json:"summary"`
+	RecordedAt string `json:"recorded_at"`
+}
+
+// ConversationWords lists delivered words independently of event pagination.
+func (s *Store) ConversationWords(id string) ([]HumanWordOutline, error) {
+	return readRows(s.db, `SELECT seq, body, images, files, recorded_at FROM human_words
+		WHERE conversation_id = ? AND delivery = 'delivered' ORDER BY seq`, func(r *sql.Rows, w *HumanWordOutline) error {
+		var body string
+		var images, files []byte
+		if err := r.Scan(&w.Seq, &body, &images, &files, &w.RecordedAt); err != nil {
+			return err
+		}
+		if text := strings.TrimSpace(body); text != "" {
+			line, _, _ := strings.Cut(text, "\n")
+			w.Summary = wordSummary(line)
+			return nil
+		}
+		var word HumanWord
+		if err := word.readAttachments(images, files); err != nil {
+			return err
+		}
+		var parts []string
+		if n := len(word.Images); n > 0 {
+			parts = append(parts, fmt.Sprintf("이미지 %d개", n))
+		}
+		if n := len(word.Files); n > 0 {
+			parts = append(parts, fmt.Sprintf("파일 %d개", n))
+		}
+		w.Summary = strings.Join(parts, " · ")
+		return nil
 	}, id)
-	times := make(map[int]string, len(rows))
-	for _, w := range rows {
-		times[w.seq] = w.at
+}
+
+func wordSummary(line string) string {
+	const limit = 120
+	summary := make([]rune, 0, limit+1)
+	for field := range strings.FieldsSeq(line) {
+		if len(summary) > 0 {
+			summary = append(summary, ' ')
+		}
+		for _, r := range field {
+			if len(summary) >= limit {
+				return string(summary[:limit-1]) + "…"
+			}
+			summary = append(summary, r)
+		}
 	}
-	return times, err
+	return string(summary)
 }
 
 func conversationEvent(tx *sql.Tx, id, role, kind, summary, at string, data any) error {

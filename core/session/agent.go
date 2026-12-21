@@ -103,7 +103,7 @@ func (s *conversation) runCLI(ctx context.Context, cmd agentcli.Command, req *co
 }
 
 func (a *agentTurn) turn(cmd agentcli.Command, req codex.Request) agentcli.Turn {
-	turn := agentcli.Turn{Request: req, Dir: a.dir, Worker: a.Worker, Stall: a.Tools.Stall, Tools: a.tools, Invoke: a.invoke, Permit: a.permission, Observe: a.observeNative}
+	turn := agentcli.Turn{Request: req, Dir: a.dir, Worker: a.Worker, Stall: a.Tools.Stall, Tools: a.tools, Invoke: a.invoke, Permit: a.permission, Observe: a.observeNative, Said: a.said}
 	if req.Destination == a.pin && a.external != "" && cmd.Revision == a.externalRevision && len(a.tail) > a.externalTail {
 		turn.Resume = a.external
 		turn.NewItems = len(a.tail) - a.externalTail
@@ -128,13 +128,29 @@ func (a *agentTurn) start(call codex.Item) {
 	}
 }
 
-func (a *agentTurn) invoke(name, args string) (agentcli.ToolResult, error) {
+// said records the words the agent wrote before a tool call, in their place ahead of the call.
+func (a *agentTurn) said(text string) error {
+	if a.ctx.Err() != nil {
+		return a.ctx.Err()
+	}
+	item := codex.Item{Kind: "message", Role: "assistant", Text: text}
+	a.appendItem("agent_words", item)
+	a.publishText(a.ids[len(a.ids)-1], item)
+	return a.log.err
+}
+
+func (a *agentTurn) invoke(caller context.Context, name, args string) (agentcli.ToolResult, error) {
 	if a.cliEnd.Reason != "" || a.err != nil || a.verdict != nil {
 		return agentcli.ToolResult{Text: "error: 종료된 세션"}, nil
 	}
+	// The agent may stop waiting for a call (its own time limit or an interrupt). Stop the tool
+	// then, so no card waits for an answer nobody will read, while the turn goes on.
+	ctx, stop := context.WithCancel(a.ctx)
+	defer stop()
+	defer context.AfterFunc(caller, stop)()
 	call := codex.Item{Kind: "function_call", CallID: "call_" + rand.Text(), Name: name, Arguments: args}
 	if name == "report" && a.Role == "reviewer" {
-		result, _, err := a.execute(a.ctx, call)
+		result, _, err := a.execute(ctx, call)
 		if result.End == Reported {
 			a.verdict = &call
 			return agentcli.ToolResult{Text: result.Text}, err
@@ -144,17 +160,59 @@ func (a *agentTurn) invoke(name, args string) (agentcli.ToolResult, error) {
 	if a.log.err != nil {
 		return agentcli.ToolResult{}, a.log.err
 	}
-	batch := a.nextBatch(a.ctx, []codex.Item{call}, false)
+	out := a.runCall(ctx, call)
+	if a.err == nil && ctx.Err() == nil {
+		a.err = a.arrived(&out)
+	}
+	return out, a.err
+}
+
+// runCall runs one call of the agent and records its output. ctx ends early when the agent left it.
+func (a *agentTurn) runCall(ctx context.Context, call codex.Item) agentcli.ToolResult {
+	batch := a.nextBatch(ctx, []codex.Item{call}, false)
+	if ctx.Err() != nil && a.ctx.Err() == nil {
+		// Record what the agent got: no result.
+		batch[0].result, batch[0].report, batch[0].err, batch[0].image = ToolResult{Text: "error: 에이전트가 결과를 기다리지 않고 도구 호출을 끊음"}, nil, nil, nil
+	}
 	a.cliEnd.Report, a.cliEnd.Reason, a.err = a.finishCall(a.ctx, call, &batch[0], false)
 	out := agentcli.ToolResult{Text: batch[0].result.Text}
-	if img := batch[0].image; img != nil && a.err == nil && a.ctx.Err() == nil {
+	if img := batch[0].image; img != nil && a.err == nil && ctx.Err() == nil {
 		// MCP replies immediately, not at the next direct API tool batch.
 		// Persist the same images now for resume and cross-provider handoff.
 		out.Images = img.Images
 		a.appendImages()
 		a.err = a.log.err
 	}
-	return out, a.err
+	return out
+}
+
+// arrived hands the agent what came while it works. A CLI agent runs a whole turn as one model
+// request, so words taken only before each request would wait for the turn to end; each Theora
+// tool result carries them instead, and the transcript records them at that point.
+func (a *agentTurn) arrived(out *agentcli.ToolResult) error {
+	if a.BeforeReceive == nil {
+		return nil
+	}
+	pending, err := a.BeforeReceive()
+	if err != nil || len(pending) == 0 {
+		return err
+	}
+	for _, m := range pending {
+		before := len(a.tail)
+		a.appendMessage(m)
+		if len(a.tail) == before {
+			continue
+		}
+		label := "[작업 중에 사람이 보낸 말]"
+		if m.From == "harness" {
+			label = "[하네스 알림]"
+		}
+		out.Text += "\n\n" + label + "\n" + m.Text
+		out.Images = append(out.Images, m.Images...)
+		out.Files = append(out.Files, m.Files...)
+	}
+	a.record(Event{Received: true})
+	return a.log.err
 }
 
 func (a *agentTurn) observeNative(t agentcli.ToolCall, output string) error {
@@ -178,9 +236,20 @@ func (a *agentTurn) observeNative(t agentcli.ToolCall, output string) error {
 
 func toolPaths(t agentcli.ToolCall) []string {
 	var args struct {
-		Path     string
-		FilePath string `json:"file_path"`
-		File     string `json:"filePath"`
+		Path            string
+		FilePath        string `json:"file_path"`
+		File            string `json:"filePath"`
+		TargetFile      string
+		TargetSnake     string `json:"target_file"`
+		AbsolutePath    string
+		AbsoluteSnake   string `json:"absolute_path"`
+		DirectoryPath   string
+		DirectorySnake  string `json:"directory_path"`
+		SearchPath      string
+		SearchPathSnake string `json:"search_path"`
+		SearchDirectory string
+		SearchDirSnake  string `json:"search_directory"`
+		Directory       string
 	}
 	json.Unmarshal(t.RawInput, &args)
 	var paths []string
@@ -191,7 +260,15 @@ func toolPaths(t agentcli.ToolCall) []string {
 			paths = append(paths, path)
 		}
 	}
-	for _, path := range []string{args.Path, args.FilePath, args.File} {
+	for _, path := range []string{
+		args.Path, args.FilePath, args.File,
+		args.TargetFile, args.TargetSnake,
+		args.AbsolutePath, args.AbsoluteSnake,
+		args.DirectoryPath, args.DirectorySnake,
+		args.SearchPath, args.SearchPathSnake,
+		args.SearchDirectory, args.SearchDirSnake,
+		args.Directory,
+	} {
 		if path != "" {
 			add(path)
 		}
@@ -228,8 +305,37 @@ func (a *agentTurn) permission(t agentcli.ToolCall) (bool, error) {
 }
 
 type nativeArgs struct {
-	Command, Dir, Cwd string
-	Env               json.RawMessage
+	Command          string
+	CommandLine      string
+	CommandLineSnake string `json:"command_line"`
+	Cmd              string
+	Dir              string
+	Cwd              string
+	WorkingDir       string `json:"working_directory"`
+	WorkingDirCamel  string `json:"workingDirectory"`
+	Env              json.RawMessage
+}
+
+func uniqueField(values ...string) (string, bool) {
+	var chosen string
+	for _, v := range values {
+		if v == "" {
+			continue
+		}
+		if chosen != "" && chosen != v {
+			return "", false
+		}
+		chosen = v
+	}
+	return chosen, true
+}
+
+func (a nativeArgs) command() (string, bool) {
+	return uniqueField(a.Command, a.CommandLine, a.CommandLineSnake, a.Cmd)
+}
+
+func (a nativeArgs) dir() (string, bool) {
+	return uniqueField(a.Dir, a.Cwd, a.WorkingDir, a.WorkingDirCamel)
 }
 
 func (a *agentTurn) nativePermission(t agentcli.ToolCall) (bool, error) {
@@ -248,9 +354,12 @@ func (a *agentTurn) nativePermission(t agentcli.ToolCall) (bool, error) {
 	default:
 		return false, nil
 	}
-	if args.Command != "" && name != "shell" || args.Dir != "" && args.Cwd != "" && args.Dir != args.Cwd {
+	cmd, okCmd := args.command()
+	dir, okDir := args.dir()
+	if !okCmd || !okDir || cmd != "" && name != "shell" {
 		return false, nil
 	}
+	args.Command, args.Dir = cmd, dir
 	return a.approveNative(t, name, args)
 }
 
@@ -269,9 +378,8 @@ func (a *agentTurn) checkNative(t agentcli.ToolCall, name string, args nativeArg
 	if strings.EqualFold(t.Kind, "move") {
 		return false, nil
 	}
-	dir := cmp.Or(args.Dir, args.Cwd)
 	if name == "shell" {
-		return a.nativeShell(args, dir, len(paths))
+		return a.nativeShell(args, args.Dir, len(paths))
 	}
 	return a.nativeFiles(name, paths)
 }

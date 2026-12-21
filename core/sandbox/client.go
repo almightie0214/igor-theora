@@ -31,8 +31,11 @@ func (w *Worker) receive(dec *json.Decoder, reader *os.File) {
 		}
 		if res.Printed != 0 {
 			printed := w.printed
+			command := w.commands[res.Printed]
 			w.mu.Unlock()
-			if printed != nil {
+			if command != nil && command.preview != nil {
+				command.preview(res.Data)
+			} else if printed != nil {
 				printed(res.Printed, res.Data)
 			}
 			continue
@@ -62,7 +65,11 @@ func (w *Worker) send(req request) (<-chan response, error) {
 	}
 	switch req.Op {
 	case "run", "background":
-		w.commands[req.ID] = &runningCommand{line: req.Line, active: true}
+		cmd := &runningCommand{line: req.Line, active: true}
+		if req.PreviewOutput {
+			cmd.preview = req.Preview
+		}
+		w.commands[req.ID] = cmd
 	case "spawn":
 		w.commands[req.ID] = &runningCommand{line: strings.Join(req.Argv, " "), active: true}
 	}
@@ -108,7 +115,7 @@ func (w *Worker) Run(ctx context.Context, c Command) (Result, bool, error) {
 		return Result{}, false, err
 	}
 	id := w.next.Add(1)
-	ch, err := w.send(request{ID: id, Op: "run", Command: c})
+	ch, err := w.send(request{ID: id, Op: "run", Command: c, PreviewOutput: c.Preview != nil})
 	if err != nil {
 		return Result{}, false, err
 	}

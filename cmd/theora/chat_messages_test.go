@@ -374,6 +374,65 @@ func TestSRTChatEditTodos(t *testing.T) {
 	}
 }
 
+// A reply that would end with to-dos left goes back to the assistant once to settle the list; what truly remains
+// stays, and the turn then ends without asking again.
+func TestChatTodosAtTurnEnd(t *testing.T) {
+	t.Parallel()
+	provider := make(chatProvider)
+	s := chatControlled(t, projectRepo(t), provider)
+	const ask = "Draw the cover and print it."
+	todos := func(draw string) codex.Response {
+		return testdir.CallReply("todo", "items", []map[string]string{{"body": "Draw the cover", "status": draw}, {"body": "Print the cover", "status": "todo"}})
+	}
+	s.sendMessage(s.path, ask)
+	receive(t, provider, s.events, "plan").reply <- todos("doing")
+	receive(t, provider, s.events, "drawing").reply <- testdir.Text("Drew the cover.")
+	settle := receive(t, provider, s.events, "to-dos left at the end")
+	if !testdir.ContainsText(settle.input, "할 일 2개가 끝나지 않은 채") || !testdir.ContainsText(settle.input, "- Print the cover (todo)") {
+		t.Fatal("the assistant was not asked to settle its to-dos")
+	}
+	settle.reply <- todos("done")
+	receive(t, provider, s.events, "settled").reply <- testdir.Text("Printing waits for paper.")
+	s.chatAnswer(ask, "Printing waits for paper.")
+	got := s.view(s.path).Todos
+	if len(got) != 2 || got[0].Status != "done" || got[1].Status != "todo" {
+		t.Fatalf("to-dos = %+v", got)
+	}
+}
+
+// The jump list covers the whole conversation, not just the visible history page.
+func TestChatWordOutline(t *testing.T) {
+	t.Parallel()
+	provider := make(chatProvider)
+	s := chatControlled(t, projectRepo(t), provider)
+	line := strings.Repeat("말", 121)
+	s.sendMessage(s.path, " \r\n  둘째\t  말  \r\n다음 줄")
+	req := receive(t, provider, s.events, "second message")
+	s.chatQueue("거둘 말", true)
+	s.chatDelivery("거둘 말", "withdrawn")
+	s.chatQueue(line, false)
+	s.call("POST", s.path+"/messages", map[string]any{
+		"images": []codex.Image{chatPicture(t)},
+		"files":  []codex.File{{Name: "note.txt", Data: []byte("note")}},
+	}, 200)
+	s.chatQueue("기다리는 말", true)
+	req.reply <- testdir.CallReply("read", "path", "CLAUDE.md")
+	next := receive(t, provider, s.events, "delivered messages")
+	view := s.view(s.path + "?limit=1")
+	if len(view.Items) != 1 || len(view.Words) != 4 || len(view.Waiting) != 1 {
+		t.Fatalf("page: %d items, words %+v, waiting %+v", len(view.Items), view.Words, view.Waiting)
+	}
+	for i, text := range []string{"Hello", "둘째 말", strings.Repeat("말", 119) + "…", "이미지 1개 · 파일 1개"} {
+		w := view.Words[i]
+		if w.Seq != []int{1, 2, 4, 5}[i] || w.Summary != text || w.RecordedAt == "" {
+			t.Fatalf("outline word %d: %+v", i, w)
+		}
+	}
+	s.chatDelivery("기다리는 말", "withdrawn")
+	next.reply <- testdir.Text("확인했습니다.")
+	s.waitReply(s.events, s.path, "확인했습니다.")
+}
+
 // Behavior 14: reopening an earlier conversation shows what the person and assistant said.
 func TestSRTChatReopenHistory(t *testing.T) {
 	t.Parallel()

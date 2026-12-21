@@ -76,9 +76,8 @@ func TestConsoleSubscriptionLogin(t *testing.T) {
 func signInCodex(t *testing.T, c *testConsole, events consoleEvents) {
 	t.Helper()
 	const endpoint = "/api/accounts/login"
-	for _, provider := range []string{"openai", "claude", "anthropic", "xai", "codex-cli", "agy"} {
-		c.call("POST", endpoint, wire{"provider": provider}, 400)
-	}
+	c.call("POST", endpoint, wire{"provider": "openai"}, 400)
+	c.call("POST", endpoint, wire{"provider": "codex-cli"}, 400)
 	var view struct{ URL, Code string }
 	start := func() *url.URL {
 		raw := c.call("POST", endpoint, wire{"provider": "codex"}, 200)

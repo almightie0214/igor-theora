@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/taskloop"
@@ -67,6 +68,7 @@ func (l *live) ask(ctx context.Context, p *Pending) (string, error) {
 	err := l.Store.ConversationEvent(l.c.ID, "ask", p.Kind, summary, p)
 	if err == nil {
 		l.pending, l.answer = p, ans
+		l.pausedAt = time.Now()
 		l.status("asking", status)
 	}
 	l.mu.Unlock()
@@ -85,6 +87,7 @@ func (l *live) ask(ctx context.Context, p *Pending) (string, error) {
 		}
 		err := l.Store.ConversationEvent(l.c.ID, "answer", p.Kind, "물음 취소", map[string]string{"id": p.ID, "decision": "canceled"})
 		l.pending, l.answer = nil, nil
+		l.resumeWork()
 		return "", errors.Join(ctx.Err(), err)
 	}
 }
@@ -119,6 +122,7 @@ func (l *live) finishAsk(decision string, data map[string]any, reply askResult) 
 	if err := l.Store.ConversationEvent(l.c.ID, "answer", p.Kind, text, data); err != nil {
 		return err
 	}
+	l.resumeWork()
 	if l.idle {
 		l.status("idle", "기다림")
 	} else {

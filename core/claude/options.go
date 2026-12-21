@@ -18,6 +18,16 @@ func Options(base string) codex.Options {
 	}
 }
 
+// SubscriptionOptions keeps OAuth-specific identity and usage requests off key-based endpoints.
+func SubscriptionOptions() codex.Options {
+	opts := Options("https://api.anthropic.com/v1")
+	opts.Headers["anthropic-beta"] = "oauth-2025-04-20,claude-code-20250219," + opts.Headers["anthropic-beta"]
+	opts.Headers["x-app"] = "cli"
+	opts.QuotaURL = "https://api.anthropic.com/api/oauth/usage"
+	opts.Quota = subscriptionQuota
+	return opts
+}
+
 func spendLimit(_ http.Header, body []byte) error {
 	var payload struct {
 		Error struct {

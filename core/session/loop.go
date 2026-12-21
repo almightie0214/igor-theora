@@ -53,6 +53,9 @@ type Session struct {
 	BeforeReceive             func() ([]Message, error)
 	// Select the assistant provider and external reader at the beginning of a turn.
 	BeginAssistantTurn func(*Session) error
+	// BeforeTurnEnd may hold an assistant turn open once: a notice it returns goes to the model
+	// instead of ending the turn. A turn the human stopped ends without it.
+	BeforeTurnEnd func() (string, error)
 
 	// Both callbacks run synchronously. Their arguments are read-only.
 	Record    func(Event)
@@ -68,6 +71,9 @@ type Event struct {
 	// Interrupted marks an Idle that follows a turn the human stopped.
 	Interrupted bool
 	Delta       *codex.StreamEvent
+	// RunningTools brackets an assistant tool batch, from authorization through execution.
+	// A non-nil empty slice marks its end, even on interruption.
+	RunningTools []codex.Item
 	// Offset is the transcript position of an assistant message or a function call.
 	Offset     int64
 	MCP        *MCPStatus
@@ -75,7 +81,9 @@ type Event struct {
 	Window     *WindowChange
 	Compaction *Compaction
 	// Refused names attachments a provider turned down that left the record.
-	Refused  *Refused
+	Refused *Refused
+	// Received follows the messages BeforeReceive handed over, once the transcript holds them.
+	Received bool
 	Request  *codex.Request
 	Response *codex.Response
 	Item     *codex.Item
@@ -399,6 +407,9 @@ func (s *conversation) receive() error {
 	for _, m := range pending {
 		s.appendMessage(m)
 	}
+	if len(pending) > 0 {
+		s.record(Event{Received: true})
+	}
 	return s.log.err
 }
 
@@ -483,7 +494,8 @@ func (s *conversation) applyResponse(ctx context.Context, resp codex.Response, i
 		return s.cliEnd.Report, s.cliEnd.Reason, nil
 	}
 	if lastCall < 0 && s.Role == "assistant" {
-		return nil, turnEnd, nil
+		reason, err := s.endTurn()
+		return nil, reason, err
 	}
 	s.idle++
 	if report, reason, err := s.runTools(ctx, resp, ids, lastCall); reason != "" || err != nil {

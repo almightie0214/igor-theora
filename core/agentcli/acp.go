@@ -18,9 +18,12 @@ type Turn struct {
 	Request             codex.Request
 	Tools               []codex.ToolSpec
 	Stall               time.Duration
-	Invoke              func(name, args string) (ToolResult, error)
-	Permit              func(ToolCall) (bool, error)
-	Observe             func(ToolCall, string) error
+	// Invoke's context ends when the agent stops waiting for that call.
+	Invoke  func(ctx context.Context, name, args string) (ToolResult, error)
+	Permit  func(ToolCall) (bool, error)
+	Observe func(ToolCall, string) error
+	// Said takes the words the agent wrote before a tool call, ahead of that call.
+	Said func(string) error
 }
 
 type initialization struct {
@@ -254,9 +257,7 @@ func (c *client) prompt(sid string, blocks []object) (codex.Response, error) {
 	if err == nil {
 		c.resp.Status = "completed"
 		c.resp.ExternalSession = sid
-		if c.text.Len() > 0 {
-			c.resp.Items = []codex.Item{{Kind: "message", Role: "assistant", Text: c.text.String()}}
-		}
+		c.resp.Items = c.closing("")
 	} else if c.resp.Usage != (codex.Usage{}) {
 		c.resp.Status = "failed"
 	}

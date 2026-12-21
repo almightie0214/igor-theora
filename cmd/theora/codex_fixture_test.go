@@ -135,6 +135,8 @@ func (a *fixtureAgent) codexThread(key string, msg wire) {
 	}
 	a.instructions = p["developerInstructions"].(string)
 	server := p["config"].(wire)["mcp_servers"].(wire)["theora"].(wire)
+	// Codex ends MCP calls after 60 seconds unless told otherwise; a question card waits longer.
+	insist(server["tool_timeout_sec"].(float64) >= 24*60*60, server)
 	a.host.URL = server["url"].(string)
 	a.host.Headers = append(a.host.Headers, struct{ Name, Value string }{"Authorization", server["http_headers"].(wire)["Authorization"].(string)})
 	if strings.Contains(a.instructions, "Theora 역할: reader") {
@@ -225,7 +227,7 @@ func (a *fixtureAgent) codexRecovered(key, prompt string) string {
 }
 
 func (a *fixtureAgent) codexTodo(body string) {
-	out := a.codexHost("todo", wire{"items": []wire{{"body": body, "status": "todo"}}})
+	out := a.codexHost("todo", wire{"items": []wire{{"body": body, "status": "done"}}})
 	insist(strings.Contains(out, "할 일 목록을 저장함"), out)
 }
 
@@ -308,6 +310,9 @@ func (a *fixtureAgent) codexApproval(kind, id, want string, p wire) {
 }
 
 func (a *fixtureAgent) codexCards() {
+	// Two agent messages in one turn, as around a tool call.
+	a.codexNotify("item/agentMessage/delta", wire{"delta": "check", "itemId": "m0"})
+	a.codexNotify("item/agentMessage/delta", wire{"delta": "ing", "itemId": "m0"})
 	a.codexNotify("item/agentMessage/delta", wire{"delta": "asking ", "itemId": "m1"})
 	item := wire{"id": "patch-1", "type": "fileChange", "changes": []wire{{"path": "note.txt", "kind": wire{"type": "add"}, "diff": "+approved"}}, "status": "inProgress"}
 	a.codexNotify("item/started", wire{"item": wire{"id": "patch-1", "type": "fileChange", "status": "inProgress"}})

@@ -33,6 +33,6 @@ export function TokenUsage({usage: u}: {usage: UsageTotals}) {
   if (u.cache_unknown) facts.push('캐시 적중 기록 없음 ' + u.cache_unknown.toLocaleString() + '건')
   if (u.cache_write_unknown) facts.push('캐시 쓰기 기록 없음 ' + u.cache_write_unknown.toLocaleString() + '건')
   return <span className="token-usage" title={facts.join(' · ')} aria-label={facts.join(' · ')}>
-    {!!u.cli && <span>{u.subscriptions ? 'CLI · 구독 한도' : 'CLI'} </span>}<span>{compact(u.input)}</span> · <span>{compact(u.output)}</span> · <span className="cache-percent">{hitRate(u)}</span>
+    {!!u.cli && <><span className="usage-tag">{u.subscriptions ? 'CLI · 구독 한도' : 'CLI'}</span> · </>}<span>{compact(u.input)}</span> · <span>{compact(u.output)}</span> · <span className="cache-percent">{hitRate(u)}</span>
   </span>
 }

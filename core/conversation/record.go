@@ -5,15 +5,18 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/session"
 )
 
-func short(s string) string {
+func short(s string) string { return shortLine(s, 140) }
+
+func shortLine(s string, limit int) string {
 	one := []rune(strings.Join(strings.Fields(s), " "))
-	if len(one) > 140 {
-		return string(one[:139]) + "…"
+	if len(one) > limit {
+		return string(one[:limit-1]) + "…"
 	}
 	return string(one)
 }
@@ -22,15 +25,7 @@ func (l *live) record(ev session.Event) {
 	case ev.Human != nil:
 		l.recordHuman(*ev.Human, ev.NewTurn)
 	case ev.Delta != nil:
-		l.mu.Lock()
-		if ev.Delta.Restart {
-			l.stream.Reset()
-		}
-		l.stream.WriteString(ev.Delta.Text)
-		l.mu.Unlock()
-		if l.Delta != nil {
-			l.Delta(l.c.ID, *ev.Delta)
-		}
+		l.recordDelta(*ev.Delta)
 	case ev.Response != nil:
 		l.leftover(ev.CLICleanupError())
 		if err := l.Store.ConversationUsage(l.c.ID, "assistant", *ev.Response); err != nil {
@@ -41,11 +36,13 @@ func (l *live) record(ev session.Event) {
 		if err := l.Store.ConversationEvent(l.c.ID, "notice", "turn", line, map[string]string{"text": line}); err != nil {
 			l.cancel(err)
 		}
+	case ev.RunningTools != nil:
+		l.setActivity(toolActivity(ev.RunningTools))
 	case ev.Idle:
 		l.recordIdle(ev.Interrupted)
 	case ev.Request != nil && !ev.Memo:
 		l.mu.Lock()
-		l.stream.Reset()
+		l.stream = nil
 		l.preparing = false
 		if l.pending == nil {
 			l.status("working", "일하는 중")
@@ -58,11 +55,45 @@ func (l *live) record(ev session.Event) {
 	}
 }
 
+// StreamPart is one message of the reply being written: its words so far and when it began.
+type StreamPart struct {
+	Text string    `json:"text"`
+	At   time.Time `json:"at"`
+}
+
+// StreamDelta is what the reply being written gained. Start is set when the text begins a new part.
+type StreamDelta struct {
+	Restart bool
+	Start   *time.Time
+	Text    string
+}
+
+func (l *live) recordDelta(ev codex.StreamEvent) {
+	delta := StreamDelta{Restart: ev.Restart, Text: ev.Text}
+	l.mu.Lock()
+	if ev.Restart {
+		l.stream = nil
+	}
+	if ev.Text != "" {
+		if ev.Part || len(l.stream) == 0 {
+			at := time.Now().UTC()
+			l.stream = append(l.stream, StreamPart{At: at})
+			delta.Start = &at
+		}
+		l.stream[len(l.stream)-1].Text += ev.Text
+	}
+	l.mu.Unlock()
+	if l.Delta != nil {
+		l.Delta(l.c.ID, delta)
+	}
+}
+
 func (l *live) recordIdle(interrupted bool) {
 	l.mu.Lock()
-	l.stream.Reset()
+	l.stream = nil
 	l.preparing = false
 	l.idle, l.stopped = true, interrupted
+	l.progress = Progress{}
 	if l.pending == nil {
 		l.status("idle", "기다림")
 	}
@@ -89,7 +120,7 @@ func (l *live) recordItem(ev session.Event) error {
 	case "message":
 		err := l.Store.ConversationEvent(l.c.ID, "assistant", "turn", short(item.Text), map[string]int64{"offset": ev.Offset})
 		l.mu.Lock()
-		l.stream.Reset()
+		l.stream = nil
 		l.mu.Unlock()
 		return err
 	case "function_call":
@@ -185,12 +216,21 @@ func callSummary(call codex.Item) string {
 			return "web_read " + u.Hostname()
 		}
 	}
-	var a struct{ Path, Command, Pattern, ID, Title json.RawMessage }
+	return strings.TrimSpace(call.Name + " " + short(callTarget(call)))
+}
+
+func callTarget(call codex.Item) string {
+	var a struct {
+		Path, Command, CommandLine, TargetFile, AbsolutePath, DirectoryPath, SearchPath, SearchDirectory, Pattern, ID, Title json.RawMessage
+		CommandLineSnake                                                                                                     json.RawMessage `json:"command_line"`
+	}
 	_ = json.Unmarshal([]byte(call.Arguments), &a)
-	data := cmp.Or(string(a.Command), string(a.Path), string(a.Pattern), string(a.ID), string(a.Title))
+	data := cmp.Or(string(a.Command), string(a.CommandLine), string(a.CommandLineSnake),
+		string(a.Path), string(a.TargetFile), string(a.AbsolutePath), string(a.DirectoryPath), string(a.SearchPath), string(a.SearchDirectory),
+		string(a.Pattern), string(a.ID), string(a.Title))
 	var s string
 	if json.Unmarshal([]byte(data), &s) != nil {
 		s = data
 	}
-	return strings.TrimSpace(call.Name + " " + short(s))
+	return s
 }

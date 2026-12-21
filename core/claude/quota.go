@@ -1,6 +1,8 @@
 package claude
 
 import (
+	"cmp"
+	"encoding/json"
 	"math"
 	"net/http"
 	"slices"
@@ -48,6 +50,45 @@ func windowLabel(key, model string) string {
 		return ""
 	}
 	return key + " · " + model
+}
+
+// Use the same labels as response headers so updates replace the corresponding windows.
+func subscriptionQuota(data []byte) (codex.Quota, error) {
+	var body struct {
+		Limits []struct {
+			Kind     string    `json:"kind"`
+			Percent  *float64  `json:"percent"`
+			ResetsAt time.Time `json:"resets_at"`
+			Scope    struct {
+				Model struct {
+					Name string `json:"display_name"`
+				} `json:"model"`
+			} `json:"scope"`
+		} `json:"limits"`
+	}
+	if json.Unmarshal(data, &body) != nil || body.Limits == nil {
+		return codex.Quota{}, codex.ErrQuotaFormat
+	}
+	var q codex.Quota
+	for _, w := range body.Limits {
+		if w.Percent == nil || w.Kind == "" {
+			return codex.Quota{}, codex.ErrQuotaFormat
+		}
+		if *w.Percent < 0 {
+			continue
+		}
+		label := w.Kind
+		switch w.Kind {
+		case "session":
+			label = windowLabel("5h", "")
+		case "weekly_all":
+			label = windowLabel("7d", "")
+		case "weekly_scoped":
+			label = windowLabel("7d", "") + " · " + cmp.Or(w.Scope.Model.Name, "모델")
+		}
+		q.Windows = append(q.Windows, codex.QuotaWindow{Label: label, UsedPercent: *w.Percent, ResetsAt: w.ResetsAt})
+	}
+	return q, nil
 }
 
 func unifiedKeys(h http.Header) []string {

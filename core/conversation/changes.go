@@ -52,17 +52,20 @@ func backups(dir string) ([]backup, error) {
 	return list, nil
 }
 
-func (e *Engine) turnStarts(c store.Conversation) ([]TurnStart, error) {
-	list, err := backups(c.Dir)
+func turnStarts(dir string, words []store.HumanWordOutline) ([]TurnStart, error) {
+	list, err := backups(dir)
 	if err != nil || len(list) == 0 {
 		return []TurnStart{}, err
 	}
-	times, err := e.Store.WordTimes(c.ID)
+	times := make(map[int]string, len(words))
+	for _, w := range words {
+		times[w.Seq] = w.RecordedAt
+	}
 	out := make([]TurnStart, 0, len(list))
 	for _, b := range list {
 		out = append(out, TurnStart{b.seq, times[b.seq]})
 	}
-	return out, err
+	return out, nil
 }
 
 // ChangedFile is one file of a comparison. Large marks a file over the read limit,

@@ -242,8 +242,8 @@ func login(ctx context.Context, home, profile, name string, device bool) error {
 	if err != nil {
 		return err
 	}
-	if name == "codex" {
-		return provider.LoginSubscription(ctx, dir, device, nil, func(url, code string) error {
+	if codex.IsSubscription(name) {
+		return provider.LoginSubscription(ctx, dir, name, device, nil, func(url, code string) error {
 			_, err := fmt.Fprintln(os.Stderr, strings.TrimSpace(url+" "+code))
 			return err
 		})

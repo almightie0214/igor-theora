@@ -313,23 +313,14 @@ func (r *replay) readItem(row transcriptRow) error {
 		}
 		item, r.remaining = r.remaining[0], r.remaining[1:]
 		r.publishText(row.ID, item)
+	case "agent_words":
+		r.publishText(row.ID, item)
 	case "tool_output":
 		if err := r.readOutput(row, &item); err != nil {
 			return err
 		}
 	case "harness":
-		if isCompletion(row.Work) {
-			item = backgroundExcerpt(row.ID, item)
-		}
-		if row.ReviewTurn != "" {
-			r.trackReviewPatch(row.ID, row.ReviewTurn, row.ReviewPatchBytes)
-			r.restoreReviewTurn(row.ReviewTurn, row.ID, item.Text)
-		}
-		r.log.lastNotice = max(r.log.lastNotice, row.Seq)
-		r.nudge = false
-		if len(item.Images) > 0 && len(r.images) > 0 {
-			r.images = r.images[1:]
-		}
+		item = r.readHarness(row, item)
 	case "human":
 		if r.Role == "assistant" {
 			r.record(Event{Human: &Message{Seq: row.Seq, Text: item.Text}, NewTurn: r.waiting})
@@ -340,6 +331,22 @@ func (r *replay) readItem(row transcriptRow) error {
 	}
 	r.appendTail(row.ID, item, row.Instruction)
 	return nil
+}
+
+func (r *replay) readHarness(row transcriptRow, item codex.Item) codex.Item {
+	if isCompletion(row.Work) {
+		item = backgroundExcerpt(row.ID, item)
+	}
+	if row.ReviewTurn != "" {
+		r.trackReviewPatch(row.ID, row.ReviewTurn, row.ReviewPatchBytes)
+		r.restoreReviewTurn(row.ReviewTurn, row.ID, item.Text)
+	}
+	r.log.lastNotice = max(r.log.lastNotice, row.Seq)
+	r.nudge = false
+	if len(item.Images) > 0 && len(r.images) > 0 {
+		r.images = r.images[1:]
+	}
+	return item
 }
 
 func (r *replay) restoreReviewTurn(turn string, id int, evidence string) {

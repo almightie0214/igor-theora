@@ -143,18 +143,18 @@ func (l *live) captureTurn(ctx context.Context, seq int) (err error) {
 	return fileio.WriteFile(dest, data, 0600)
 }
 
-func (l *live) protectedPaths(repo string) ([]string, error) {
+func (e *Engine) protectedPaths(repo string) ([]string, error) {
 	work, err := gitops.PhysicalPath(repo)
 	if err != nil {
 		return nil, err
 	}
-	home, err := gitops.PhysicalPath(l.Home)
+	home, err := gitops.PhysicalPath(e.Home)
 	if err != nil {
 		return nil, err
 	}
-	l.settings.Lock()
-	defer l.settings.Unlock()
-	rules, err := l.loadRules()
+	e.settings.Lock()
+	defer e.settings.Unlock()
+	rules, err := e.loadRules()
 	if err != nil {
 		return nil, err
 	}

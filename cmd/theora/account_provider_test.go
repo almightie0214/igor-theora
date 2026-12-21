@@ -50,21 +50,17 @@ func checkAccountBook(t *testing.T, output string) {
 
 const accountNote = "Plant basil in May."
 
-// Each provider answers the effort measurement, receives a conversation's tool result and completes its answer.
-// A text file attached to the next words reaches each of them as words, a PDF whole in the provider's request form.
+// Exercise effort measurement, tool replies and attachments once per request format.
+// Provider-specific authentication and fallback are covered by TestDirectProviderFallbackAndTools.
 func TestSRTAccountProviderToolReply(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct{ provider, auth, endpoint string }{
-		{"openai", "API-key", "api.openai.com/v1/responses"},
-		{"coral", "API-key", "inference.coralbricks.ai/v1/responses"},
-		{"tokenharbor", "API-key", "tokenharbor.ai/v1/responses"},
-		{"xai", "API-key", "api.x.ai/v1/responses"},
-		{"anthropic", "API-key", "api.anthropic.com/v1/messages"},
-		{"gemini", "API-key", "generativelanguage.googleapis.com/v1beta/models/chat:streamGenerateContent"},
-		{"hive", "API-key", "api-cdn.thehive.ai/api/v3/chat/completions"},
-		{"vertex", "service-account", "aiplatform.googleapis.com/v1/projects/library/locations/global/publishers/google/models/chat:streamGenerateContent"},
+	for _, tc := range []struct{ provider, endpoint string }{
+		{"tokenharbor", "tokenharbor.ai/v1/responses"},
+		{"anthropic", "api.anthropic.com/v1/messages"},
+		{"gemini", "generativelanguage.googleapis.com/v1beta/models/chat:streamGenerateContent"},
+		{"hive", "api-cdn.thehive.ai/api/v3/chat/completions"},
 	} {
-		t.Run(tc.provider+"/"+tc.auth, func(t *testing.T) {
+		t.Run(tc.provider, func(t *testing.T) {
 			t.Parallel()
 			testdir.SRT(t)
 			home, profile := testdir.Home(t)
@@ -75,13 +71,12 @@ func TestSRTAccountProviderToolReply(t *testing.T) {
 			var probes atomic.Int32
 			var attached atomic.Pointer[[]byte] // the request that carried the attached files
 			model := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
-				if tc.provider == "vertex" && r.Host == "oauth2.googleapis.com" && r.URL.Path == "/token" {
-					io.WriteString(w, `{"access_token":"fixture-vertex","expires_in":3600,"token_type":"Bearer"}`)
-					return
-				}
 				if r.Method == "GET" {
 					io.WriteString(w, `{"data":[{"id":"chat","context_window":100000}]}`)
 					return
+				}
+				if tc.provider == "tokenharbor" && r.Header.Get("x-th-confirm-spend") != "true" {
+					t.Error("Token Harbor request missing spend confirmation")
 				}
 				if r.Host+r.URL.Path != tc.endpoint {
 					http.NotFound(w, r)
@@ -107,19 +102,14 @@ func TestSRTAccountProviderToolReply(t *testing.T) {
 					accountMessages(t, w, r, final)
 				case "hive":
 					accountCompletions(t, w, r, final)
-				case "vertex", "gemini":
+				case "gemini":
 					accountGemini(t, w, r, final)
 				default:
 					accountResponses(t, w, r, final)
 				}
 			})
 			c := startConsole(t, home, profile, model)
-			switch tc.auth {
-			case "API-key":
-				c.call("POST", "/api/accounts", map[string]string{"provider": tc.provider, "key": "fixture-key"}, 200)
-			case "service-account":
-				c.call("POST", "/api/accounts", accountVertexCredential(t), 200)
-			}
+			c.call("POST", "/api/accounts", map[string]string{"provider": tc.provider, "key": "fixture-key"}, 200)
 			events := c.events(t.Context(), "")
 			path := c.createWithModel(repo, "Read title.txt and tell me the title.", "", modelTarget(tc.provider, "chat"))
 			c.waitReply(events, path, accountTitle)
@@ -146,7 +136,7 @@ func accountFiles(t *testing.T, c *testConsole, events consoleEvents, path, prov
 		sent = []string{`"type":"document"`, `"media_type":"application/pdf"`, `"data":"` + pdf + `"`}
 	case "hive":
 		sent = []string{`"type":"file"`, `"filename":"plan.pdf"`, `"file_data":"data:application/pdf;base64,` + pdf + `"`}
-	case "vertex", "gemini":
+	case "gemini":
 		sent = []string{`"mimeType":"application/pdf"`, `"data":"` + pdf + `"`}
 	}
 	c.call("POST", path+"/messages", map[string]any{"text": ask, "files": files}, 200)
@@ -207,7 +197,7 @@ func accountProbe(t *testing.T, w http.ResponseWriter, r *http.Request, provider
 			"event: content_block_stop\ndata: {\"index\":0}\n\nevent: message_delta\ndata: {\"delta\":{\"stop_reason\":\"end_turn\"}}\n\nevent: message_stop\ndata: {}\n\n")
 	case "hive":
 		fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"OK\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
-	case "vertex", "gemini":
+	case "gemini":
 		fmt.Fprint(w, "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"OK\"}]},\"finishReason\":\"STOP\"}]}\n\n")
 	default:
 		testdir.WriteModelResponse(t, w, testdir.Text("OK"))

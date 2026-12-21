@@ -54,17 +54,26 @@ it('크기를 보고하지 않은 CLI도 고르고 에이전트 자체 격리와
   const picker = await element('select[aria-label="대화 모델"]','gemini 4 hydrogen') as HTMLSelectElement
   expect(picker.value).toBe('agy/gemini-4-hydrogen')
   await element('small[title*="에이전트 자체 격리"]','CLI')
-  const claude = {provider:'claude-cli',model:'sonnet',effort:''}
+  const claude = {provider:'claude-cli',model:'claude-sonnet-5-5',effort:''}
   const saves: unknown[] = []
   reply('/api/conversations/spring/model',(options:RequestInit) => { saves.push(JSON.parse(String(options.body))); return Response.json({}) })
   reply('/api/models/used',list([{...target,transport:'cli',used:true,efforts:null},{...claude,transport:'cli',isolation:'theora-srt',used:true,efforts:null}]))
   sendEvent('settings',{})
-  await element('select[aria-label="대화 모델"]','sonnet')
-  picker.value = 'claude-cli/sonnet'
+  await element('select[aria-label="대화 모델"]','claude sonnet 5.5')
+  picker.value = 'claude-cli/claude-sonnet-5-5'
   picker.dispatchEvent(new Event('change',{bubbles:true}))
   await vi.waitFor(() => expect(saves).toEqual([claude]))
   await open(conversation({model:claude}))
   await element('small[title*="theora-srt"]','CLI')
+  // Every account of a company tries a model any of its providers lists, so the menu shows it once under the company.
+  const company = {group:'openai',group_name:'OpenAI',used:true,efforts:['low'],context_window:100000}
+  reply('/api/models/used',list([{provider:'codex-cli',model:'astra',transport:'cli',isolation:'agent',...company},
+    {provider:'openai',model:'astra',transport:'direct',...company},{provider:'openai',model:'chat',transport:'direct',...company}]))
+  await open(conversation({model:{provider:'openai',model:'astra',effort:'low'}}))
+  const merged = await element('select[aria-label="대화 모델"]','chat') as HTMLSelectElement
+  expect(Array.from(merged.querySelectorAll('optgroup'),g => g.label)).toEqual(['OpenAI'])
+  expect(Array.from(merged.options,o => o.value)).toEqual(['openai/astra','openai/chat'])
+  await element('small','API·CLI')
 })
 
 it('Codex 대화와 역할에서 CLI 모델의 서비스 등급을 선택한다', async () => {
@@ -72,7 +81,7 @@ it('Codex 대화와 역할에서 CLI 모델의 서비스 등급을 선택한다'
   const model = {...target,transport:'cli',isolation:'agent',used:true,efforts:['low','high'],service_tiers:['priority']}
   reply('/api/models/used',list([model]))
   reply('/api/models',[model])
-  reply('/api/accounts',{providers:[{id:target.provider,name:'Codex',transport:'cli',isolation:'agent'}],accounts:[]})
+  reply('/api/accounts',{providers:[{id:target.provider,name:'Codex',transport:'cli',isolation:'agent',group:'openai',group_name:'OpenAI'}],accounts:[]})
   const saves:unknown[] = []
   reply('/api/conversations/spring/model',(options:RequestInit) => {saves.push(JSON.parse(String(options.body)));return Response.json({})})
   await open(conversation({model:target}))
@@ -109,6 +118,37 @@ it('주소가 바뀐 대화는 같은 모델을 다시 골라야 하며 실측�
   await vi.waitFor(() => expect(saves).toEqual([{provider:current.provider,model:current.model,effort:'',endpoint:'new'}]))
 })
 
+it('사용 모델 드롭다운은 회사의 같은 모델을 한 줄로 보이고, 그 모델을 받는 모든 연결을 함께 켜고 끈다', async () => {
+  // Claude Code names its models as the company does and takes any of them, so every row runs on both.
+  const company = {group:'anthropic',group_name:'Anthropic',efforts:['low'],via:['cli','direct']}
+  const models = [
+    {provider:'anthropic',model:'claude-opus-5-5',transport:'direct',used:true,context_window:1000000,...company},
+    {provider:'claude-cli',model:'claude-opus-5-5',transport:'cli',isolation:'theora-srt',used:true,...company},
+    {provider:'anthropic',model:'claude-fable-5',transport:'direct',used:false,context_window:200000,...company},
+  ]
+  const saves: unknown[] = []
+  reply('/api/models/used',(req: RequestInit) => {
+    if (req.method !== 'PUT') return Response.json({models,problems:{}})
+    const body = JSON.parse(String(req.body))
+    saves.push(body)
+    for (const m of models) if (body.models.some((v: typeof m) => v.provider === m.provider && v.model === m.model)) m.used = body.used
+    return Response.json({ok:true})
+  })
+  reply('/api/accounts',{providers:[{id:'anthropic',name:'Anthropic',group:'anthropic',group_name:'Anthropic'},
+    {id:'claude-cli',name:'Claude Code',transport:'cli',group:'anthropic',group_name:'Anthropic'}],accounts:[]})
+  reply('/api/models',[])
+  reply('/api/settings/roles',{roles:{assistant:[],reader:[],judge:[],implementer:[],reviewer:[],orchestrator:[]}})
+  await open('/settings/models')
+  const pick = await element('button.um-pick','1 / 2') as HTMLButtonElement
+  pick.click()
+  const rows = () => Array.from(document.querySelectorAll('.um-item'),row => row.querySelector('span')!.textContent)
+  await vi.waitFor(() => expect(rows()).toEqual(['claude opus 5.5API·CLI','claude fable 5API·CLI']))
+  expect(document.querySelector('.um-item .num')?.textContent).toBe('1M')
+  document.querySelector<HTMLInputElement>('.um-item input')!.click()
+  await vi.waitFor(() => expect(saves).toEqual([{models:[{provider:'anthropic',model:'claude-opus-5-5'},{provider:'claude-cli',model:'claude-opus-5-5'}],used:false}]))
+  await element('button.um-pick','0 / 2')
+})
+
 function type(input: HTMLInputElement, text: string) {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,text)
   input.dispatchEvent(new Event('input',{bubbles:true}))
@@ -126,7 +166,8 @@ it('사용 모델 드롭다운에서 찾아 바로 켜고 끄며, Esc는 드롭�
     if (req.method === 'PUT') return save(req)
     return Response.json({models,problems})
   })
-  reply('/api/accounts',{providers:[{id:'anthropic',name:'Anthropic'},{id:'openai',name:'OpenAI'},{id:'coral',name:'Coral'}],accounts:[]})
+  reply('/api/accounts',{providers:[{id:'anthropic',name:'Anthropic',group:'anthropic',group_name:'Anthropic'},{id:'openai',name:'OpenAI',group:'openai',group_name:'OpenAI'},
+    {id:'coral',name:'Coral',group:'coral',group_name:'Coral'}],accounts:[]})
   reply('/api/models',[])
   reply('/api/settings/roles',{roles:{assistant:[],reader:[],judge:[],implementer:[],reviewer:[],orchestrator:[]}})
   let finish!: (ok:boolean) => void
@@ -210,7 +251,7 @@ it('사용 모델 드롭다운에서 찾아 바로 켜고 끄며, Esc는 드롭�
 it('켠 모델이 없으면 역할 추가 단추를 감추고, 목록을 못 읽으면 메뉴에 원인을 보인다', async () => {
   const empty = {assistant:[],reader:[],judge:[],implementer:[],reviewer:[],orchestrator:[]}
   reply('/api/settings/roles',{roles:empty})
-  reply('/api/accounts',{providers:[{id:'openai',name:'OpenAI'}],accounts:[]})
+  reply('/api/accounts',{providers:[{id:'openai',name:'OpenAI',group:'openai',group_name:'OpenAI'}],accounts:[]})
   reply('/api/models',[])
   let fail = false
   reply('/api/models/used',() => fail ? Response.json({error:'목록 읽기 실패'},{status:500}) : Response.json(list([])))
@@ -229,7 +270,7 @@ it('설정 파일의 effort가 목록과 맞지 않아 건너뛰는 대상은 �
   const vague = {provider:'openai',model:'vague',effort:''}
   reply('/api/settings/roles',{roles:{assistant:[],reader:[plain,vague],judge:[],implementer:[],reviewer:[],orchestrator:[]},
     target_problems:{reader:{'openai/plain':'effort "low"를 지원하지 않습니다(지원: 없음)','openai/vague':'목록이 effort를 알려 주지 않아 effort를 적어야 합니다'}}})
-  reply('/api/accounts',{providers:[{id:'openai',name:'OpenAI'}],accounts:[]})
+  reply('/api/accounts',{providers:[{id:'openai',name:'OpenAI',group:'openai',group_name:'OpenAI'}],accounts:[]})
   reply('/api/models',[{provider:'openai',model:'plain',configured:false,context_window:100000,efforts:[],service_tiers:[]},
     {provider:'openai',model:'vague',configured:false,context_window:100000,efforts:null,service_tiers:null}])
   reply('/api/models/used',list([{provider:'openai',model:'plain',used:true,context_window:100000,efforts:[],roles:['reader']}]))

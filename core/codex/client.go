@@ -73,7 +73,7 @@ func (c *Client) complete(ctx context.Context, req Request, body []byte, refresh
 			closeResponse(resp)
 			return Response{}, errors.Join(ctx.Err(), finish(&Response{}))
 		}
-		if err == nil && resp.StatusCode == http.StatusUnauthorized && sent.provider == "codex" && !refreshed {
+		if err == nil && resp.StatusCode == http.StatusUnauthorized && IsSubscription(sent.provider) && !refreshed {
 			resp.Body.Close()
 			if e := finish(nil); e != nil {
 				return Response{}, e
@@ -114,7 +114,7 @@ func finishAttemptMetadata(result Response, err error, sent authValues, seen *Qu
 
 func (v authValues) revision() string {
 	value := v.apiKey
-	if v.provider == "codex" {
+	if IsSubscription(v.provider) {
 		value += "\x00" + v.access + "\x00" + v.refresh
 	}
 	if len(v.serviceAccount) > 0 {

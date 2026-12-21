@@ -18,10 +18,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
-const oauthClientID = "app_EMoamEEZ73f0CkXaXp7hrann"
-const defaultTokenURL = "https://auth.openai.com/oauth/token"
-const defaultAuthorizeURL = "https://auth.openai.com/oauth/authorize"
-
 var (
 	ErrNotLoggedIn      = errors.New("not logged in; run theora login <provider>")
 	ErrAuthFileInvalid  = errors.New("authentication file is invalid")
@@ -76,7 +72,7 @@ func (a *Auth) Validate(p Provider) error {
 	if p.ID == "" || a.Provider != p.ID || a.BaseURL != p.BaseURL || a.Format != p.Format {
 		return ErrAuthFileInvalid
 	}
-	if p.ID == "codex" {
+	if IsSubscription(p.ID) {
 		return a.validateSubscription()
 	}
 	return a.validateStatic(p)
@@ -151,9 +147,11 @@ func (a *Auth) values() authValues {
 func (a *Auth) Revision() string { return a.credentials().revision() }
 
 func (v authValues) setHeaders(h http.Header) {
-	if v.provider == "codex" {
+	if IsSubscription(v.provider) {
 		h.Set("Authorization", "Bearer "+v.access)
-		h.Set("ChatGPT-Account-ID", v.account)
+		if v.provider == "codex" {
+			h.Set("ChatGPT-Account-ID", v.account)
+		}
 		return
 	}
 	if v.apiKey == "" {
@@ -206,10 +204,18 @@ func (a *Auth) refresh(ctx context.Context, client *Client) (err error) {
 		return err
 	}
 	next := &Auth{Provider: a.Provider, AccessToken: a.AccessToken, RefreshToken: a.RefreshToken, IDToken: a.IDToken, AccountID: a.AccountID, Email: a.Email, path: a.path}
-	body, _ := json.Marshal(map[string]string{"grant_type": "refresh_token", "client_id": oauthClientID, "refresh_token": next.RefreshToken})
-	token, err := exchangeTokens(ctx, client.http, defaultTokenURL, "application/json", bytes.NewReader(body), 3600)
+	config := subscriptions[a.Provider]
+	body, _ := json.Marshal(map[string]string{"grant_type": "refresh_token", "client_id": config.ClientID, "refresh_token": next.RefreshToken})
+	agent := ""
+	if a.Provider == "claude" {
+		agent = claudeUserAgent(client.version)
+	}
+	token, err := exchangeTokens(ctx, client.http, config.TokenURL, "application/json", bytes.NewReader(body), agent, 3600)
 	if err != nil {
 		return err
+	}
+	if a.Provider == "claude" && token.Account.UUID != "" && token.Account.UUID != a.AccountID {
+		return &ErrProviderRejected{Body: "refreshed account does not match login"}
 	}
 	a.exchanges++
 	if token.RefreshToken == "" {
@@ -228,7 +234,7 @@ func (a *Auth) refresh(ctx context.Context, client *Client) (err error) {
 
 // Refresh-token-only login replacements must also supersede an in-flight exchange.
 func (a *Auth) adoptFileRefresh(sent string) (bool, error) {
-	current, err := LoadAuth(a.path, Provider{ID: "codex"})
+	current, err := LoadAuth(a.path, Provider{ID: a.Provider})
 	if err != nil {
 		return false, &ErrProviderRejected{Body: "cannot read authentication before saving refresh; run theora login <provider>", Cause: err}
 	}
@@ -246,6 +252,10 @@ func (a *Auth) adopt(next *Auth) error {
 }
 
 type tokenResponse struct {
+	Account struct {
+		UUID  string `json:"uuid"`
+		Email string `json:"email_address"`
+	} `json:"account"`
 	status       int
 	AccessToken  string `json:"access_token"`
 	RefreshToken string `json:"refresh_token"`
@@ -268,8 +278,8 @@ type tokenInvalid struct {
 func (e *tokenInvalid) Error() string { return e.Body }
 
 // OAuth deliberately treats every exchange failure as rejected credentials.
-func exchangeTokens(ctx context.Context, client *http.Client, endpoint, contentType string, body io.Reader, defaultExpiresIn int64) (tokenResponse, error) {
-	token, err := postToken(ctx, client, endpoint, contentType, body, defaultExpiresIn)
+func exchangeTokens(ctx context.Context, client *http.Client, endpoint, contentType string, body io.Reader, agent string, defaultExpiresIn int64) (tokenResponse, error) {
+	token, err := postToken(ctx, client, endpoint, contentType, body, agent, defaultExpiresIn)
 	if err == nil {
 		return token, nil
 	}
@@ -293,7 +303,7 @@ func exchangeTokens(ctx context.Context, client *http.Client, endpoint, contentT
 }
 
 // Records transport facts without retaining an upstream body or choosing an auth policy.
-func postToken(ctx context.Context, client *http.Client, endpoint, contentType string, body io.Reader, defaultExpiresIn int64) (tokenResponse, error) {
+func postToken(ctx context.Context, client *http.Client, endpoint, contentType string, body io.Reader, agent string, defaultExpiresIn int64) (tokenResponse, error) {
 	token := tokenResponse{ExpiresIn: defaultExpiresIn}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, body)
 	if err != nil {
@@ -301,6 +311,9 @@ func postToken(ctx context.Context, client *http.Client, endpoint, contentType s
 	}
 
 	req.Header.Set("Content-Type", contentType)
+	if agent != "" {
+		req.Header.Set("User-Agent", agent)
+	}
 	// A credential assertion must never follow a redirect, including 307/308.
 	transport := *client
 	transport.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }

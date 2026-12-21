@@ -2,19 +2,26 @@ package theora
 
 import (
 	"encoding/json"
+	"time"
 
-	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/conversation"
 )
 
 type delta struct {
-	Conversation string `json:"conversation"`
-	Text         string `json:"text"`
-	Restart      bool   `json:"restart"`
+	Conversation string     `json:"conversation"`
+	Text         string     `json:"text"`
+	Restart      bool       `json:"restart"`
+	Start        *time.Time `json:"start,omitempty"`
 }
 
-func (a *consoleAPI) publishDelta(id string, ev codex.StreamEvent) {
-	data, _ := json.Marshal(delta{id, ev.Text, ev.Restart})
+func (a *consoleAPI) publishDelta(id string, ev conversation.StreamDelta) {
+	data, _ := json.Marshal(delta{id, ev.Text, ev.Restart, ev.Start})
 	a.publish("event: delta\ndata: " + string(data) + "\n\n")
+}
+
+func (a *consoleAPI) publishCommandOutput(id, line string) {
+	data, _ := json.Marshal(map[string]string{"conversation": id, "line": line})
+	a.publish("event: command_output\ndata: " + string(data) + "\n\n")
 }
 
 func (a *consoleAPI) publishSandbox(id string) {

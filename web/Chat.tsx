@@ -1,9 +1,10 @@
 import { GrantAccess } from './Sandbox'
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { conversationEndpoint, endReason, errorText, isRunning, isStopped, request, taskEndpoint, type Task } from './api'
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { conversationEndpoint, endReason, errorText, isRunning, isStopped, panelPath, request, taskEndpoint, type Task } from './api'
 import { taskDot, toolName, type Answer, type Item, type Pending, type ToolCall, type View } from './conversation'
 import { useNow } from './Quota'
-import { dayLabel, failureName, relative, stageNames, timeOf, type Detail } from './detail'
+import { Clock, dayLabel, failureName, relative, stageNames, timeOf, type Detail } from './detail'
+import { VisibleClock } from './VisibleClock'
 import { CopyButton, Icon } from './icons'
 import { FileChips } from './FileChips'
 import { ImageViewer } from './ImageViewer'
@@ -15,6 +16,9 @@ import { RestoreTurn } from './RestoreTurn'
 import { VisualFigure, type Visual } from './Render'
 import { Permission } from './Permission'
 import { useRead } from './useRead'
+import { ChatOutline } from './ChatOutline'
+import type { StreamPart } from './events'
+import { TurnChanges } from './TurnChanges'
 
 export function Withdraw({task,id,refresh}: {task: string; id: number; refresh: () => void}) {
   const [error,setError] = useState('')
@@ -113,8 +117,11 @@ function Notice({item,task,open}: {item: Item; task?: Task; open: (id:string) =>
   if (grants?.length) return <div className="notice source-text">{summary}
     {grants.map(g => <div key={g.ticket}><code>{g.path}</code><GrantAccess {...g}/></div>)}
   </div>
-  return <details className="notice"><summary><i className={'dot '+(landing ? 'ok' : task ? taskDot(task) : 'neu')}/> {summary} · {timeOf(item.recorded_at)}</summary>
-    <div>{item.text}{landing && ' · '+landing.worktree_action}</div>
+  const head = <><i className={'dot '+(landing ? 'ok' : task ? taskDot(task) : 'neu')}/> {summary} · {timeOf(item.recorded_at)}</>
+  // The line already says the notice; it opens only when there is more to show.
+  if (!landing && !keys?.length && !task) return <div className="notice">{head}</div>
+  return <details className="notice"><summary>{head}</summary>
+    {landing && <div>{item.text} · {landing.worktree_action}</div>}
     {!!keys?.length && <div>마지막 검사에서 실패한 항목 · {Array.from(new Set(keys), failureName).join(' · ')}</div>}
     {task && <button className="btn" onClick={() => open(task.id)}>패널에서 보기</button>}</details>
 }
@@ -126,24 +133,37 @@ export type CardPanelProps = {setCard: (content?: CardContent) => void; openCard
 /** What a drawing in the chat can do: open big in the panel, or go on the canvas. */
 export interface VisualActions { open: (v: Visual) => void; toCanvas: (v: Visual) => void }
 
+function WorkTime({since}: {since:string}) {
+  const seconds = Math.max(0,Math.floor((useContext(Clock) - Date.parse(since)) / 1000))
+  return <span role="timer">{seconds >= 60 && Math.floor(seconds/60)+'분 '}{seconds%60}초</span>
+}
+
 function Elapsed({at}: {at: string}) {
   const age = relative(at, useNow())
   return <span>{age === '방금' ? age : age + ' 전'}</span>
 }
 
-export function Chat({view,tasks,current,open,openFile,visual,stream,refresh,anchor,jump=0,setCard,openCard}: CardPanelProps & {
-  openFile?: (path: string, line?: number) => void; visual?: VisualActions; view: View; tasks: Task[]; current: string; open: (id:string) => void; stream: string; refresh: () => void; anchor: string; jump?: number
+export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutput,refresh,anchor,jump,jumpToWord,navigate,filesVersion,setCard,openCard}: CardPanelProps & {
+  commandOutput: string
+  openFile?: (path: string, line?: number) => void; visual?: VisualActions; view: View; tasks: Task[]; current: string; open: (id:string) => void; stream: StreamPart[]; refresh: () => void; anchor: string; jump: number
+  jumpToWord: (seq: number) => void; navigate: (path: string) => void; filesVersion: string
 }) {
   const [older,setOlder] = useState<Item[]>([])
   const [end,setEnd] = useState(false)
   const [error,setError] = useState('')
   const chat = useRef<HTMLDivElement>(null)
   const bottom = useRef(true)
+  const [away,setAway] = useState(false)
   const loading = useRef(false)
   const position = useRef<{id:number; top:number} | undefined>(undefined)
   const abort = useRef(new AbortController())
   useEffect(() => () => abort.current.abort(),[])
-  const items = [...older.filter(i => i.id < (view.items[0]?.id ?? Infinity)),...view.items]
+  const items = useMemo(() => [...older.filter(i => i.id < (view.items[0]?.id ?? Infinity)),...view.items], [older,view.items])
+  const humans = useMemo(() => items.filter(it => it.kind === 'human' && it.seq != null), [items])
+  const words = useMemo(() => view.words?.length ? view.words : humans.map(it => ({
+    seq:it.seq!, summary:it.text?.trim().split('\n',1)[0] || it.files?.[0]?.name || '이미지', recorded_at:it.recorded_at,
+  })), [view.words,humans])
+  const changed = useMemo(() => new Set(view.turns.map(t => t.seq)), [view.turns])
   const asks = new Map<string,Pending>()
   const answerRows = new Map<string,number>()
   for (const {id, data} of items) {
@@ -163,7 +183,7 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,refresh,anc
     }
     lastPage.current = view.items
   },[view.items])
-  const more = !end && (older.length > 0 || view.items.length >= 50)
+  const more = !end && (words.length > humans.length || older.length > 0 || view.items.length >= 50)
   async function previous() {
     if (!more || loading.current || !items.length) return
     loading.current = true
@@ -172,7 +192,9 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,refresh,anc
       const page = await request<View>(conversationEndpoint(view.id)+'?before='+before,undefined,abort.current.signal)
       const node = document.getElementById('item-'+before)
       if (node) position.current = {id:before,top:node.getBoundingClientRect().top}
-      setOlder(prev => [...page.items,...prev]); setEnd(page.items.length < 50); setError('')
+      setOlder(prev => [...page.items,...prev])
+      setEnd(!page.items.length || page.items.length < 50 && humans.length + page.items.filter(it => it.kind === 'human').length >= words.length)
+      setError('')
     } catch (err) { if (!abort.current.signal.aborted) setError(errorText(err)) }
     finally { loading.current = false }
   }
@@ -186,14 +208,33 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,refresh,anc
       position.current = undefined
     } else if (bottom.current) box.scrollTop = box.scrollHeight
   },[view,stream,older])
+  // A late change card or a resized composer can move the bottom without a scroll event.
+  useLayoutEffect(() => {
+    const box = chat.current!
+    const resize = new ResizeObserver(() => {
+      if (bottom.current) box.scrollTop = box.scrollHeight
+      setAway(box.scrollHeight - box.clientHeight - box.scrollTop >= 120)
+    })
+    resize.observe(box)
+    resize.observe(box.firstElementChild!)
+    return () => resize.disconnect()
+  }, [])
   const jumped = useRef('')
+  const jumpKey = anchor + '/' + jump
+  function follow() {
+    jumped.current = jumpKey
+    bottom.current = true
+    chat.current!.scrollTop = chat.current!.scrollHeight
+    setAway(false)
+  }
+  const highlight = useRef<() => void>(() => {})
+  useEffect(() => () => highlight.current(), [])
   // #word-<seq> is a human word; #call-<event> is a tool call, shown in its turn's opened tool list.
   // A new jump count moves to the same anchor again.
   useEffect(() => {
-    const key = anchor + '/' + jump
     const call = /^#call-(\d+)$/.exec(anchor)
     if (!call && !/^#word-\d+$/.test(anchor)) { jumped.current=''; return }
-    if (jumped.current === key) return
+    if (jumped.current === jumpKey) return
     let id = anchor.slice(1)
     if (call) {
       const target = Number(call[1])
@@ -203,8 +244,12 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,refresh,anc
     }
     const node = id && document.getElementById(id)
     if (node) {
-      node.scrollIntoView({block:'center'}); bottom.current=false; jumped.current=key
-      if (call) { node.classList.add('jump'); setTimeout(() => node.classList.remove('jump'), 1200) }
+      bottom.current=false; jumped.current=jumpKey
+      highlight.current()
+      node.scrollIntoView({block:'center', behavior:call || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'})
+      node.classList.add('jump')
+      const timer = setTimeout(() => node.classList.remove('jump'), 1200)
+      highlight.current = () => {clearTimeout(timer); node.classList.remove('jump')}
     }
     else if (more && !error) void previous()
   },[anchor,jump,view,older,end,error,opened])
@@ -214,10 +259,24 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,refresh,anc
       : <Permission key={p.id} p={p} conversation={view.id} repo={view.repo} mode={view.mode} refresh={refresh} setCard={setCard} openCard={openCard}/>
   }
   const latest = view.sent.at(-1) ?? shown.findLast(it => it.kind === 'human' || it.kind === 'assistant')
+  // What the assistant writes between the calls of one turn reads as one passage: one time and one copy, at its end.
+  // Unfolded calls or a drawing in between split it.
+  const passage = new Map<DisplayItem, string>(), within = new Set<DisplayItem>()
+  let run: DisplayItem[] = []
+  const closeRun = () => {
+    if (run.length) passage.set(run.at(-1)!, run.map(it => it.text || '').join('\n\n'))
+    for (const it of run.slice(0, -1)) within.add(it)
+    run = []
+  }
+  for (const it of shown) {
+    if (it.kind === 'assistant') run.push(it)
+    else if (it.kind !== 'tools' || opened.includes(it.turn!) || visual && it.calls?.some(c => c.visual)) closeRun()
+  }
+  closeRun()
   function messageMeta(it: DisplayItem) {
     return <span className="message-meta">
       <time dateTime={it.recorded_at}>{timeOf(it.recorded_at)}{it === latest && <Elapsed at={it.recorded_at}/>}</time>
-      <CopyButton text={it.text || ''} label={it.kind === 'human' ? '내 메시지 복사' : '답변 복사'}/>
+      <CopyButton text={passage.get(it) ?? it.text ?? ''} label={it.kind === 'human' ? '내 메시지 복사' : '답변 복사'}/>
     </span>
   }
   function content(it: DisplayItem, sent = false) {
@@ -227,7 +286,8 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,refresh,anc
         {!!it.images?.length && <ImageViewer images={it.images.map((url,i) => ({url,name:'붙인 이미지 '+(i+1)}))}/>}
         {!!it.files?.length && <FileChips files={it.files}/>}
         {it.restorable && <RestoreTurn conversation={view.id} seq={it.seq!} files={it.file_restore} refresh={refresh}/>}</div></div>
-      case 'assistant': return <div className="msg"><Markdown text={it.text || ''}/>{messageMeta(it)}</div>
+      case 'assistant': return within.has(it) ? <div className="msg within"><Markdown text={it.text || ''}/></div>
+        : <div className="msg"><Markdown text={it.text || ''}/>{messageMeta(it)}</div>
       case 'work': {
         const first = it.work![0], target = callParts(first).target, open = opened.includes(it.turn!)
         return <button className="toolsum" aria-expanded={open} onClick={() => setOpened(open ? opened.filter(id => id !== it.turn) : [...opened, it.turn!])}>
@@ -265,11 +325,51 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,refresh,anc
       default: return <div>{it.text}</div>
     }
   }
-  return <OpenFile.Provider value={openFile && {open: openFile, conversation: view.id, canReveal: view.can_reveal}}><div className="chat" ref={chat} onScroll={() => {const box = chat.current!; bottom.current=box.scrollHeight-box.clientHeight-box.scrollTop < 24; if (box.scrollTop < 48) void previous()}}>
-    <div>{error && <button className="btn" onClick={previous}>{error} · 다시 읽기</button>}
-    {shown.map((it,i) => <div key={it.work ? 'work-'+it.id : it.id} id={'item-'+(it.work ? 'work-' : '')+it.id}>{(!i || dayLabel(it.recorded_at) !== dayLabel(shown[i-1].recorded_at)) && <div className="dayl">{dayLabel(it.recorded_at)}</div>}{content(it)}</div>)}
-    {view.sent.map(it => <div key={'sent-'+it.seq}>{content(it,true)}</div>)}
-    {stream && !view.sandbox_pending ? <div className="msg"><Markdown text={stream}/><span className="message-meta"><CopyButton text={stream} label="답변 복사"/></span></div> : (view.status === 'working' || view.status === 'preparing') && <div className="working"><i className="dot run pulse"/>{view.sandbox_pending ? '샌드박스 준비 중' : view.status === 'preparing' ? '준비 중' : '작업 중'}</div>}
-    {view.pending && !asks.has(view.pending.id) && pendingCard(view.pending)}
-    </div></div></OpenFile.Provider>
+  const working = !view.pending && (view.status === 'working' || view.status === 'preparing')
+  const phase = view.sandbox_pending ? '샌드박스 준비 중' : view.status === 'preparing' ? '준비 중' : '작업 중'
+  const todo = view.todos.find(t => t.status === 'doing') || view.todos.find(t => t.status === 'todo')
+  let turn: number | undefined
+  const rows = shown.flatMap((it,i) => {
+    if (it.kind === 'human') turn = it.seq
+    const row = <div key={it.work ? 'work-'+it.id : it.id} id={'item-'+(it.work ? 'work-' : '')+it.id}>
+      {(!i || dayLabel(it.recorded_at) !== dayLabel(shown[i-1].recorded_at)) && <div className="dayl">{dayLabel(it.recorded_at)}</div>}{content(it)}</div>
+    if (turn == null || !changed.has(turn) || shown[i+1] && shown[i+1].kind !== 'human') return [row]
+    return [row, <TurnChanges key={'changes-'+turn} conversation={view.id} seq={turn} version={filesVersion} navigate={navigate}/>]
+  })
+  return <OpenFile.Provider value={openFile && {open: openFile, conversation: view.id, canReveal: view.can_reveal}}>
+    <div className="chat-stage">
+      <div className="chat" ref={chat} onScroll={({currentTarget:box}) => {
+        const distance = box.scrollHeight - box.clientHeight - box.scrollTop
+        bottom.current = distance < 24
+        setAway(distance >= 120)
+        if (box.scrollTop < 48) void previous()
+      }}>
+        <div>{error && <button className="btn" onClick={previous}>{error} · 다시 읽기</button>}
+          {rows}
+          {view.sent.map(it => <div key={'sent-'+it.seq}>{content(it,true)}</div>)}
+          {/* Each message the agent writes between tool calls is its own paragraph, with when it began. */}
+          {stream.map((p,i) => <div className="msg" key={i}><Markdown text={p.text}/><span className="message-meta">
+            <time dateTime={p.at}>{timeOf(p.at)}</time><CopyButton text={p.text} label="답변 복사"/></span></div>)}
+          {working && <div className="working">
+            <i className="dot run pulse"/><div>
+              <span className="working-time">{phase}{view.working_since && <> · <VisibleClock active><WorkTime since={view.working_since}/></VisibleClock></>}</span>
+              {!view.sandbox_pending && view.activity && <span role="status"> · {view.activity}</span>}
+              {commandOutput && !view.sandbox_pending && <code dir="auto">{commandOutput}</code>}
+            </div>
+          </div>}
+          {view.pending && !asks.has(view.pending.id) && pendingCard(view.pending)}
+        </div>
+      </div>
+      {!!words.length && <ChatOutline chat={chat} words={words} loaded={humans.length} changed={changed} jump={jumpToWord}/>}
+      {away && <button className="chat-bottom" aria-label="맨 아래로" title="맨 아래로" onClick={follow}>
+        <Icon name="down"/>{(working || stream.length > 0) && <i className="dot run"/>}
+      </button>}
+    </div>
+    {todo && <div className="ccol todo-strip"><div><button onClick={() => navigate(panelPath(view.id,'todos'))}>
+      <Icon name="todo"/><span>{todo.body}</span>
+      {/* A reply that ended with items left says so rather than looking still at work. */}
+      <small>{view.status === 'idle' || view.status === 'error' ? '응답 끝남 · 미완료 '+view.todos.filter(t => t.status !== 'done').length+'개'
+        : '완료 '+view.todos.filter(t => t.status === 'done').length+'/전체 '+view.todos.length}</small><Icon name="chev"/>
+    </button></div></div>}
+  </OpenFile.Provider>
 }

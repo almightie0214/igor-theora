@@ -1,0 +1,62 @@
+import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import type { WordOutline } from './conversation'
+import { timeOf } from './detail'
+
+export function ChatOutline({chat, words, loaded, changed, jump}: {
+  chat: RefObject<HTMLDivElement | null>; words: WordOutline[]; loaded: number; changed: Set<number>; jump: (seq: number) => void
+}) {
+  const [open,setOpen] = useState<'' | 'hover' | 'focus'>('')
+  const [active,setActive] = useState<number>()
+  const rail = useRef<HTMLButtonElement>(null)
+  const list = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const box = chat.current!
+    const nodes = box.querySelectorAll<HTMLElement>('[id^="word-"]')
+    function track() {
+      // Find the first visible word without measuring every turn on each scroll.
+      const {top,bottom} = box.getBoundingClientRect()
+      let lo = 0, hi = nodes.length
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1
+        if (nodes[mid].getBoundingClientRect().bottom <= top) lo = mid + 1
+        else hi = mid
+      }
+      // In a long answer, its word may already have scrolled out of sight.
+      const node = lo < nodes.length && nodes[lo].getBoundingClientRect().top < bottom ? nodes[lo] : nodes[lo-1]
+      setActive(node ? Number(node.id.slice(5)) : undefined)
+    }
+    const resize = new ResizeObserver(track)
+    resize.observe(box)
+    resize.observe(box.firstElementChild!)
+    box.addEventListener('scroll',track)
+    track()
+    return () => {resize.disconnect(); box.removeEventListener('scroll',track)}
+  }, [chat,loaded,words])
+  useLayoutEffect(() => {
+    for (const box of [rail.current,list.current]) {
+      const current = box?.querySelector<HTMLElement>('[aria-current]')
+      if (box && current) box.scrollTop = current.offsetTop + (current.offsetHeight - box.clientHeight)/2
+    }
+  }, [open,active])
+  const ticks = useMemo(() => words.map(({seq}) => <span key={seq} aria-current={seq === active ? 'location' : undefined}
+    className={changed.has(seq) ? 'changed' : ''}/>), [words,active,changed])
+  function close() {
+    rail.current?.focus({preventScroll:true})
+    setOpen('')
+  }
+  return <div className="chat-outline" onMouseEnter={() => setOpen(v => v || 'hover')} onMouseLeave={() => setOpen(v => v === 'hover' ? '' : v)}
+    onBlur={e => {if (!e.currentTarget.contains(e.relatedTarget)) setOpen('')}}
+    onKeyDown={e => {if (e.key === 'Escape') close()}}>
+    <button ref={rail} className="outline-rail" aria-label="채팅 이력 바로가기" aria-expanded={!!open}
+      onFocus={e => {if (e.currentTarget.matches(':focus-visible')) setOpen('focus')}}
+      onClick={() => setOpen(v => v === 'focus' ? '' : 'focus')}>
+      {ticks}
+    </button>
+    {open && <nav ref={list} role="navigation" className="outline-list card" aria-label="채팅 이력 바로가기">
+      {words.map(({seq,summary,recorded_at},i) => <button key={seq} title={summary} aria-current={seq === active ? 'location' : undefined}
+        onClick={() => {close(); jump(seq)}}>
+        <span>{i+1}</span><span>{summary}</span>{changed.has(seq) && <small>변경</small>}<time dateTime={recorded_at}>{timeOf(recorded_at)}</time>
+      </button>)}
+    </nav>}
+  </div>
+}

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -97,14 +98,15 @@ func TestACPPermissionsAndCancellation(t *testing.T) {
 	path := c.createWithModel(repo, "test card", "default", target)
 	chat := sandboxChat{testConsole: c, path: path, eventsCh: events}
 	p := chat.sandboxPending()
-	if p.Action != "write" || p.Target != "note.txt" || c.view(path).Stream != "permission " {
-		t.Fatal(p)
+	// The words before each tool call and before the card keep their place ahead of them.
+	if order := c.turnOrder(path); p.Action != "write" || p.Target != "note.txt" || !slices.Equal(order, []string{"checking", "tools", "permission", "permission"}) || c.streamText(path) != "" {
+		t.Fatal(p, order, c.streamText(path))
 	}
 	chat.sandboxAnswer(p, "deny")
-	c.waitReply(events, path, "permission denied")
+	c.waitReply(events, path, "denied")
 	c.sendMessage(path, "interrupt-now")
 	var addr string
-	waitConsole(t, events, "descendant ready", func() bool { addr = c.view(path).Stream; return strings.HasPrefix(addr, "127.0.0.1:") })
+	waitConsole(t, events, "descendant ready", func() bool { addr = c.streamText(path); return strings.HasPrefix(addr, "127.0.0.1:") })
 	c.call("POST", path+"/interrupt", nil, 200)
 	waitConsole(t, events, "agent interrupted", func() bool { return c.view(path).Status == "idle" })
 	data, err := os.ReadFile(filepath.Join(home, "cancelled"))
@@ -138,7 +140,7 @@ func TestACPOfficial(t *testing.T) {
 	c.call("POST", "/api/accounts", wire{"provider": "agy"}, 200)
 	c.call("POST", "/api/accounts/refresh", nil, 200)
 	rows := string(c.call("GET", "/api/accounts", nil, 200))
-	for _, part := range []string{`"isolation":"agent"`, `"remaining_percent":78`, `"remaining_percent":56`, `"credits":"27"`} {
+	for _, part := range []string{`"isolation":"agent"`, `"email":"agy-user@example.com"`, `"label":"Gemini Models · 5h"`, `"remaining_percent":78`, `"label":"Gemini Models · weekly"`, `"remaining_percent":56`, `"label":"Claude and GPT models · weekly"`, `"credits":"27"`} {
 		if !strings.Contains(rows, part) {
 			t.Fatalf("missing %s: %s", part, rows)
 		}
@@ -149,12 +151,16 @@ func TestACPOfficial(t *testing.T) {
 	events := c.events(t.Context(), "")
 	path := c.createWithModel(projectRepo(t), "official CLI", "full", modelTarget("agy", "gemini-4-hydrogen"))
 	c.waitReply(events, path, "agent reply")
+	c.listChatModels("agy")
 	c.listChatModels("grok-cli")
 	models := string(c.call("GET", "/api/models", nil, 200))
-	for _, part := range []string{`"context_window":123456`, `"transport":"cli"`, `"grok-test"`, `"low"`} {
+	for _, part := range []string{`"context_window":123456`, `"transport":"cli"`, `"grok-test"`, `"low"`, `"model":"gemini-4-hydrogen"`, `"efforts":["low","high"]`, `"model":"claude-opus-5-5"`, `"efforts":["medium","high"]`, `"model":"gemini-pro-orchestrator"`} {
 		if !strings.Contains(models, part) {
 			t.Fatal(models)
 		}
+	}
+	if strings.Contains(models, "gemini-4-hydrogen-low") || strings.Contains(models, "claude-opus-5-5-high") {
+		t.Fatalf("effort-combined model leaked into catalog: %s", models)
 	}
 	c.call("PUT", path+"/model", modelTarget("grok-cli", "grok-test"), 200)
 	c.call("POST", path+"/messages", wire{"text": "image?", "images": []codex.Image{chatPicture(t)}}, 200)

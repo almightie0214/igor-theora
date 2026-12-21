@@ -64,13 +64,43 @@ func Serve(pipe string) error {
 	}
 }
 
-// printer passes a background command's output on to the client as it is written.
-// A command the client waits for has none: its output comes with its result.
-func (s *server) printer(req request) io.Writer {
-	if req.Op != "background" {
-		return nil
+func (s *server) runShell(ctx context.Context, req request) error {
+	res := response{ID: req.ID}
+	var printed io.Writer
+	var preview *outputPreview
+	send := printer(func(data []byte) { s.respond(response{Printed: req.ID, Data: data}, nil) })
+	if req.Op == "background" {
+		printed = send
+	} else if req.PreviewOutput {
+		preview = &outputPreview{send: send}
+		printed = preview
 	}
-	return printer(func(data []byte) { s.respond(response{Printed: req.ID, Data: data}, nil) })
+	p, err := startShell(ctx, req, s.env, s.state, printed)
+	if err != nil {
+		if preview != nil {
+			preview.close()
+		}
+		return s.respond(res, err)
+	}
+	s.jobs.Store(req.ID, p)
+	s.wg.Go(func() {
+		p.wait()
+		if p.background {
+			s.respond(response{Finished: req.ID, Result: Result{Exit: p.exit, Stopped: p.stopped, Note: p.note}}, nil)
+			return
+		}
+		if preview != nil {
+			preview.close()
+		}
+		s.jobs.Delete(req.ID)
+		result, err := p.output()
+		result.ID = req.ID
+		s.respond(result, err)
+	})
+	if p.background {
+		return s.respond(res, nil)
+	}
+	return nil
 }
 
 func (s *server) respond(res response, err error) error {
@@ -113,27 +143,7 @@ func (s *server) dispatch(ctx context.Context, req request) error {
 		res.Data, _ = output.drain().excerpt()
 		return s.respond(res, nil)
 	case "run", "background":
-		p, err := startShell(ctx, req, s.env, s.state, s.printer(req))
-		if err != nil {
-			return s.respond(res, err)
-		}
-		s.jobs.Store(req.ID, p)
-		s.wg.Go(func() {
-			p.wait()
-			if req.Op == "run" {
-				s.jobs.Delete(req.ID)
-				res, err := p.output()
-				res.ID = req.ID
-				s.respond(res, err)
-			} else {
-				// The client's owner learns how the command ended.
-				s.respond(response{Finished: req.ID, Result: Result{Exit: p.exit, Stopped: p.stopped, Note: p.note}}, nil)
-			}
-		})
-		if req.Op == "run" {
-			return nil
-		}
-		return s.respond(res, nil)
+		return s.runShell(ctx, req)
 	case "cancel", "output", "stop", "status":
 		v, found := s.jobs.Load(req.Target)
 		if !found {

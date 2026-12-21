@@ -1,6 +1,7 @@
 package main_test
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -103,9 +104,9 @@ func runAgentFixture() {
 			mustFixture(json.Unmarshal(msg.Params, &opt))
 			insist(opt.SessionID == "external-42", opt)
 			switch opt.ConfigID {
-			case "model_choice":
+			case "model_choice", "model":
 				a.model = opt.Value
-			case "effort_choice":
+			case "effort_choice", "thought_level":
 				a.effort = opt.Value
 			default:
 				panic(opt)
@@ -139,14 +140,13 @@ func (a *fixtureAgent) start() bool {
 			if _, err := os.Stat(marker); err != nil {
 				os.Exit(2)
 			}
+			fmt.Println("Signed in as agy-user@example.com (Google OAuth).")
 		case "login":
 			mustFixture(os.WriteFile(marker, nil, 0600))
 		case "logout":
 			mustFixture(os.Remove(marker))
-		case "models":
-			fmt.Println("gemini-4-hydrogen")
 		case "usage --json":
-			fmt.Println(`{"five_hour":{"remaining_percent":78,"reset_at":"2039-01-01T12:00:00Z"},"week":{"remainingPercent":56}}`)
+			fmt.Println(`{"command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"5h","name":"Five Hour Limit Remaining","remaining_fraction":0.78,"reset_time":"2039-01-01T12:00:00Z"},{"window":"weekly","name":"Weekly Limit Remaining","remaining_fraction":0.56}]},{"name":"Claude and GPT models","buckets":[{"window":"5h","name":"Five Hour Limit Remaining","remaining_fraction":1},{"window":"weekly","name":"Weekly Limit Remaining","remaining_fraction":1}]}]}}}`)
 		case "acp --disable-telemetry":
 			return true
 		default:
@@ -212,6 +212,24 @@ func (a *fixtureAgent) session(method string, raw json.RawMessage) wire {
 		a.resumed = true
 		a.text("old replay")
 	}
+	if a.cli == "agy" {
+		return wire{
+			"sessionId": "external-42",
+			"models": wire{"availableModels": []wire{
+				{"modelId": "gemini-4-hydrogen-low"}, {"modelId": "gemini-4-hydrogen-high"},
+				{"modelId": "gemini-pro-orchestrator"},
+				{"modelId": "claude-opus-5-5-medium"}, {"modelId": "claude-opus-5-5-high"},
+			}},
+			"configOptions": []wire{
+				{"id": "model", "category": "model", "options": []wire{
+					{"value": "gemini-4-hydrogen"}, {"value": "gemini-pro-orchestrator"}, {"value": "claude-opus-5-5"},
+				}},
+				{"id": "thought_level", "category": "thought_level", "options": []wire{
+					{"value": "low"}, {"value": "medium"}, {"value": "high"}, {"value": "xhigh"},
+				}},
+			},
+		}
+	}
 	return wire{"sessionId": "external-42", "configOptions": []wire{{"id": "model_choice", "category": "model", "options": []wire{{"value": "chat"}, {"value": "reader"}}}, {"id": "effort_choice", "category": "thought_level", "options": []wire{{"value": "low"}}}}}
 }
 
@@ -238,39 +256,62 @@ func (a *fixtureAgent) mcp(method string, params wire) wire {
 }
 
 func (a *fixtureAgent) sendMCP(method string, params wire) wire {
-	msg := fixtureJSON(wire{"jsonrpc": "2.0", "id": 1, "method": method, "params": params}) + "\n"
-	var data []byte
-	if a.scenario == "bridge" {
-		insist(slices.Equal(a.host.Args, []string{"mcp-bridge"}), a.host.Args)
-		cmd := exec.Command(a.host.Command, a.host.Args...)
-		cmd.Env = os.Environ()
-		for _, e := range a.host.Env {
-			cmd.Env = append(cmd.Env, e.Name+"="+e.Value)
-		}
-		cmd.Stdin = strings.NewReader(msg)
-		out, err := cmd.Output()
-		mustFixture(err)
-		data = out
-	} else {
-		insist(strings.HasPrefix(a.host.URL, "http://127.0.0.1:"), a.host.URL)
-		if method == "initialize" {
-			denied, err := http.Post(a.host.URL, "application/json", strings.NewReader(msg))
-			mustFixture(err)
-			denied.Body.Close()
-			insist(denied.StatusCode == 401, denied.StatusCode)
-		}
-		req, err := http.NewRequest("POST", a.host.URL, strings.NewReader(msg))
-		mustFixture(err)
-		for _, h := range a.host.Headers {
-			req.Header.Set(h.Name, h.Value)
-		}
-		insist(strings.HasPrefix(req.Header.Get("Authorization"), "Bearer "), "missing bearer")
-		resp, err := http.DefaultClient.Do(req)
-		mustFixture(err)
+	if a.scenario != "bridge" {
+		resp := a.openMCP(method, params)
 		defer resp.Body.Close()
-		data, err = io.ReadAll(resp.Body)
-		mustFixture(err)
+		return mcpResult(mcpMessage(resp.Body))
 	}
+	insist(slices.Equal(a.host.Args, []string{"mcp-bridge"}), a.host.Args)
+	cmd := exec.Command(a.host.Command, a.host.Args...)
+	cmd.Env = os.Environ()
+	for _, e := range a.host.Env {
+		cmd.Env = append(cmd.Env, e.Name+"="+e.Value)
+	}
+	cmd.Stdin = strings.NewReader(fixtureJSON(wire{"jsonrpc": "2.0", "id": 1, "method": method, "params": params}) + "\n")
+	out, err := cmd.Output()
+	mustFixture(err)
+	// The bridge writes each message as one line.
+	insist(bytes.Count(out, []byte("\n")) == 1 && bytes.HasSuffix(out, []byte("\n")), string(out))
+	return mcpResult(out)
+}
+
+// openMCP posts one message to the Theora host over HTTP and returns the reply once it has begun.
+func (a *fixtureAgent) openMCP(method string, params wire) *http.Response {
+	msg := fixtureJSON(wire{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+	insist(strings.HasPrefix(a.host.URL, "http://127.0.0.1:"), a.host.URL)
+	if method == "initialize" {
+		denied, err := http.Post(a.host.URL, "application/json", strings.NewReader(msg))
+		mustFixture(err)
+		denied.Body.Close()
+		insist(denied.StatusCode == 401, denied.StatusCode)
+	}
+	req, err := http.NewRequest("POST", a.host.URL, strings.NewReader(msg))
+	mustFixture(err)
+	for _, h := range a.host.Headers {
+		req.Header.Set(h.Name, h.Value)
+	}
+	insist(strings.HasPrefix(req.Header.Get("Authorization"), "Bearer "), "missing bearer")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	resp, err := http.DefaultClient.Do(req)
+	mustFixture(err)
+	insist(resp.StatusCode == 200 && resp.Header.Get("Content-Type") == "text/event-stream", resp.Status+" "+resp.Header.Get("Content-Type"))
+	return resp
+}
+
+// mcpMessage reads the JSON-RPC message of the host's event stream.
+func mcpMessage(r io.Reader) []byte {
+	s := bufio.NewScanner(r)
+	s.Buffer(nil, 32<<20)
+	for s.Scan() {
+		if data, ok := strings.CutPrefix(s.Text(), "data: "); ok {
+			return []byte(data)
+		}
+	}
+	mustFixture(s.Err())
+	panic("MCP reply ended without a message")
+}
+
+func mcpResult(data []byte) wire {
 	var r struct{ Result wire }
 	mustFixture(json.Unmarshal(data, &r))
 	insist(r.Result != nil, string(data))
@@ -344,14 +385,18 @@ func (a *fixtureAgent) assistant(prompt string) {
 		a.text("image received")
 	case a.scenario == "judge":
 		a.permission("execute", wire{"command": "pwd"}, "yes")
+		a.permission("execute", wire{"CommandLine": "pwd"}, "yes")
 		a.text("judged")
 	case a.scenario == "cards":
+		// Words before a tool call and after it are separate messages.
+		a.text("checking")
+		a.update(wire{"sessionUpdate": "tool_call", "toolCallId": "look", "kind": "read", "status": "completed", "rawInput": wire{"path": "CLAUDE.md"}, "content": []wire{}})
 		a.text("permission ")
 		a.permission("edit", wire{"path": "note.txt"}, "no")
 		a.permission("edit", wire{"path": "blocked.txt"}, "no")
 		a.text("denied")
 	default:
-		a.invoke("todo", wire{"items": []wire{{"body": "from ACP", "status": "todo"}}})
+		a.invoke("todo", wire{"items": []wire{{"body": "from ACP", "status": "done"}}})
 		a.update(wire{"sessionUpdate": "tool_call", "toolCallId": "native", "kind": "read", "status": "in_progress", "rawInput": wire{"path": "CLAUDE.md"}, "content": []wire{}})
 		a.update(wire{"sessionUpdate": "tool_call_update", "toolCallId": "native", "status": "completed", "content": []wire{
 			{"type": "content", "content": wire{"type": "text", "text": "native evidence"}},
