@@ -7,8 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/claude"
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -43,10 +44,19 @@ type claudePacket struct {
 	Message, Event json.RawMessage
 	Usage          claude.MessageUsage
 	RateLimitInfo  struct {
-		Status, RateLimitType string
-		ResetsAt              any
-		Utilization           *float64
+		claudeWindow
+		RateLimitType string
+		// Every subscription window's use, sent beside the one window the event is about.
+		UnifiedWindows map[string]claudeWindow
 	} `json:"rate_limit_info"`
+}
+
+// claudeWindow is one subscription window; Utilization is absent while the window is far from its limit
+// in the event's own window, so the use comes from unifiedWindows.
+type claudeWindow struct {
+	Status      string
+	ResetsAt    any
+	Utilization *float64
 }
 
 func (s *claudeStream) read() error {
@@ -97,9 +107,9 @@ func (s *claudeStream) handle(p claudePacket) error {
 		case "message_delta":
 			s.usage.Merge(event.Usage)
 		case "content_block_start":
-			s.block(event.Block, true)
+			return s.block(event.Block, true)
 		case "content_block_delta":
-			s.block(event.Delta, true)
+			return s.block(event.Delta, true)
 		}
 	case "assistant":
 		return s.assistant(p)
@@ -121,7 +131,9 @@ func (s *claudeStream) assistant(p claudePacket) error {
 		s.problem = s.failure(string(p.Error))
 	}
 	for _, b := range msg.Content {
-		s.block(b, false)
+		if err := s.block(b, false); err != nil {
+			return err
+		}
 	}
 	s.partial = false
 	return nil
@@ -134,34 +146,32 @@ func (s *claudeStream) result(p claudePacket) error {
 	}
 	s.resp.Status = "completed"
 	s.resp.ExternalSession = p.SessionID
-	if answer := cmp.Or(p.Result, s.text.String()); answer != "" {
-		s.resp.Items = []codex.Item{{Kind: "message", Role: "assistant", Text: answer}}
-	}
+	// The result repeats only the last message; the words before each tool call went ahead of it.
+	s.resp.Items = s.closing(p.Result)
 	return nil
 }
 
-func (s *claudeStream) block(b claudeBlock, partial bool) {
+func (s *claudeStream) block(b claudeBlock, partial bool) error {
 	switch b.Type {
 	case "text_delta", "text":
 		if !partial && s.partial {
-			return
+			return nil
 		}
 		// A text block opens a message's words: one block per stretch between tool calls.
 		if b.Type == "text" {
 			s.split = true
 		}
 		if b.Text == "" {
-			return
+			return nil
 		}
 		s.partial = partial
 		s.say(b.Text)
 	case "tool_use":
 		// The authenticated MCP invocation records both arguments and result. Never
 		// replay a tool from an assistant echo or from a partial JSON delta.
-		if s.resp.Timing.FirstTool.IsZero() {
-			s.resp.Timing.FirstTool = time.Now().UTC()
-		}
+		return s.toolBegins()
 	}
+	return nil
 }
 
 func (s *claudeStream) permission(p claudePacket) error {
@@ -196,27 +206,36 @@ func (s *claudeStream) invoke(ctx context.Context, name, args string) (ToolResul
 
 func (s *claudeStream) rate(p claudePacket) {
 	info := p.RateLimitInfo
-	label := info.RateLimitType
-	switch label {
-	case "five_hour":
-		label = "5시간"
-	case "seven_day":
-		label = "7일"
-	case "seven_day_opus":
-		label = "7일 · Opus"
-	case "seven_day_sonnet":
-		label = "7일 · Sonnet"
-	}
-	w := codex.QuotaWindow{Label: cmp.Or(label, "구독"), ResetsAt: resetTime(info.ResetsAt)}
 	if info.Status == "rejected" {
-		w.UsedPercent = 100
 		s.problem = &codex.ErrQuotaReached{Body: "Claude Code 구독 한도 소진"}
-	} else if info.Utilization != nil {
-		w.UsedPercent = *info.Utilization * 100
-	} else {
-		return
 	}
-	s.resp.Quota = codex.MergeQuota(s.resp.Quota, codex.Quota{Windows: []codex.QuotaWindow{w}})
+	var q codex.Quota
+	for _, kind := range slices.Sorted(maps.Keys(info.UnifiedWindows)) {
+		if w, ok := info.UnifiedWindows[kind].window(kind); ok {
+			q.Windows = append(q.Windows, w)
+		}
+	}
+	// The event's own window goes last: a rejection there outweighs the use listed beside it.
+	if w, ok := info.window(info.RateLimitType); ok {
+		q.Windows = append(q.Windows, w)
+	}
+	if len(q.Windows) > 0 {
+		s.resp.Quota = codex.MergeQuota(s.resp.Quota, q)
+	}
+}
+
+func (w claudeWindow) window(kind string) (codex.QuotaWindow, bool) {
+	label := map[string]string{"five_hour": "5시간", "seven_day": "7일", "seven_day_opus": "7일 · Opus", "seven_day_sonnet": "7일 · Sonnet"}[kind]
+	q := codex.QuotaWindow{Label: cmp.Or(label, kind, "구독"), ResetsAt: resetTime(w.ResetsAt)}
+	switch {
+	case w.Status == "rejected":
+		q.UsedPercent = 100
+	case w.Utilization != nil:
+		q.UsedPercent = *w.Utilization * 100
+	default:
+		return q, false
+	}
+	return q, true
 }
 
 func (s *claudeStream) failure(msg string) error {

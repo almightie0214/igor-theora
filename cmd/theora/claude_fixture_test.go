@@ -23,14 +23,47 @@ func claudeEvent(v wire) { mustFixture(json.NewEncoder(os.Stdout).Encode(v)) }
 func claudeDelta(text string) {
 	claudeEvent(wire{"type": "stream_event", "event": wire{"type": "content_block_delta", "delta": wire{"type": "text_delta", "text": text}}})
 }
+
+// claudeRate sends a limit event as Claude Code 2.1.353 does: the event's own window carries no
+// use while allowed, and every window's use comes beside it.
 func claudeRate(status string) {
-	claudeEvent(wire{"type": "rate_limit_event", "rate_limit_info": wire{"rateLimitType": "five_hour", "utilization": .25, "status": status, "resetsAt": time.Now().Add(time.Hour).Unix()}})
+	hour, week := time.Now().Add(time.Hour).Unix(), time.Now().Add(72*time.Hour).Unix()
+	claudeEvent(wire{"type": "rate_limit_event", "rate_limit_info": wire{"status": status, "resetsAt": hour, "rateLimitType": "five_hour",
+		"overageStatus": "rejected", "isUsingOverage": false, "unifiedWindows": wire{
+			"five_hour": wire{"utilization": .25, "resetsAt": hour, "status": status},
+			"seven_day": wire{"utilization": .08, "resetsAt": week, "status": "allowed"},
+		}}})
 }
 func claudeOption(flag string) string {
 	i := slices.Index(os.Args, flag)
 	insist(i > 0 && i+1 < len(os.Args), flag)
 	return os.Args[i+1]
 }
+
+// claudeModels are the models the fixture's aliases stand for.
+var claudeModels = map[string]string{"sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5", "haiku": "claude-haiku-5-5"}
+
+// claudeUsage answers a local /usage run as Claude Code 2.1.353 does: the start names the model
+// the alias resolved to, and no model request follows.
+func claudeUsage() {
+	insist(slices.Contains(os.Args, "--no-session-persistence") && claudeOption("--output-format") == "stream-json", "usage run")
+	// Without --model, Claude Code starts on its default.
+	model := claudeModels["opus"]
+	if slices.Contains(os.Args, "--model") {
+		var ok bool
+		model, ok = claudeModels[claudeOption("--model")]
+		insist(ok, claudeOption("--model"))
+	}
+	claudeEvent(wire{"type": "system", "subtype": "init", "model": model, "session_id": "usage"})
+	resets := func(after time.Duration) string { return time.Now().Add(after).Format("Jan 2, 3pm") + " (Asia/Seoul)" }
+	text := "You are currently using your subscription to power your Claude Code usage\n\n" +
+		"Current session: 25% used · 2h 40m of 5h · resets " + resets(2*time.Hour) + "\n" +
+		"Current week (all models): 8% used · day 3 of 7 · resets " + resets(72*time.Hour) + "\n" +
+		"Current week (Fable): 0% used · resets " + resets(72*time.Hour) + "\n\nWhat's contributing to your usage?\n"
+	claudeEvent(wire{"type": "assistant", "message": wire{"model": "<synthetic>", "content": []wire{{"type": "text", "text": text}}}})
+	claudeEvent(wire{"type": "result", "subtype": "success", "result": text, "total_cost_usd": 0, "usage": wire{"input_tokens": 0, "output_tokens": 0}})
+}
+
 func claudeFile(path string) []byte {
 	info, err := os.Stat(path)
 	mustFixture(err)
@@ -58,6 +91,10 @@ func runClaudeFixture() {
 		mustFixture(err)
 		fmt.Println(ln.Addr())
 		time.Sleep(time.Minute)
+		return
+	}
+	if os.Args[len(os.Args)-1] == "/usage" {
+		claudeUsage()
 		return
 	}
 	defer func() {
@@ -293,7 +330,7 @@ func (a *fixtureAgent) claudeReadAndEdit() {
 func (a *fixtureAgent) claudeHistory(key, prompt string) string {
 	switch {
 	case strings.Contains(prompt, "change-model"):
-		insist(!a.resumed && a.model == "opus" && strings.Contains(prompt, "first-message"), prompt)
+		insist(!a.resumed && a.model == "claude-opus-5-5" && strings.Contains(prompt, "first-message"), prompt)
 		return "changed"
 	case strings.Contains(prompt, "switch-api"):
 		insist(key == claudeID && a.resumed, "wrong API handoff")
@@ -323,7 +360,7 @@ func (a *fixtureAgent) claudeHistory(key, prompt string) string {
 }
 
 func (a *fixtureAgent) claudeFirst(key, prompt string) string {
-	insist(!a.resumed && a.model == "sonnet" && strings.Contains(prompt, "first-message"), prompt)
+	insist(!a.resumed && a.model == "claude-sonnet-5-5" && strings.Contains(prompt, "first-message"), prompt)
 	args := wire{"path": "CLAUDE.md"}
 	out := a.invoke("read", args)
 	insist(strings.Contains(out, "Check the project files"), out)

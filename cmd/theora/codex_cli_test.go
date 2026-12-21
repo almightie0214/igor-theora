@@ -244,8 +244,9 @@ func TestCodexCLIApprovalAndInterrupt(t *testing.T) {
 	path := c.createWithModel(repo, "ask-card", "default", asCodex("astra"))
 	chat := sandboxChat{testConsole: c, path: path, eventsCh: events}
 	card := chat.sandboxPending()
-	if card.Action != "write" || card.Target != "note.txt" || c.streamText(path) != "checking\n\nasking " {
-		t.Fatal(card, c.streamText(path))
+	// Two messages before one tool call stay together, as separate paragraphs, ahead of its card.
+	if order := c.turnOrder(path); card.Action != "write" || card.Target != "note.txt" || !slices.Equal(order, []string{"checking\n\nasking", "permission"}) || c.streamText(path) != "" {
+		t.Fatal(card, order, c.streamText(path))
 	}
 	chat.sandboxAnswer(card, "allow_once")
 	card = chat.sandboxPending()

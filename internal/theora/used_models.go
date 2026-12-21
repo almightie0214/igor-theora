@@ -27,6 +27,8 @@ type usedModel struct {
 	// Group is the company whose accounts all try the model in one order; GroupName names it on screen.
 	Group     string `json:"group"`
 	GroupName string `json:"group_name"`
+	// Via is how the accounts that answer the model connect (direct, cli), as the order tries them.
+	Via []string `json:"via"`
 }
 
 type usedCatalog struct {
@@ -80,7 +82,28 @@ func (a *consoleAPI) readUsedModels(ctx context.Context, mode lookup) (*usedCata
 	if _, err := a.usedProviders(ctx, c, mode); err != nil {
 		return nil, err
 	}
+	c.serve()
 	return c, nil
+}
+
+// serve fills each model's Via by the rule the account order follows: a provider of the model's
+// company answers it when it lists the model or takes any model ID of its company.
+func (c *usedCatalog) serve() {
+	anyModel := map[string][]string{}
+	for _, m := range c.Models {
+		if p, _ := codex.ProviderByID(m.Provider); p.CompanyModels && !slices.Contains(anyModel[m.Group], m.Transport) {
+			anyModel[m.Group] = append(anyModel[m.Group], m.Transport)
+		}
+	}
+	for i := range c.Models {
+		m := &c.Models[i]
+		m.Via = slices.Clone(anyModel[m.Group])
+		for _, o := range c.Models {
+			if o.Group == m.Group && o.Model == m.Model && !slices.Contains(m.Via, o.Transport) {
+				m.Via = append(m.Via, o.Transport)
+			}
+		}
+	}
 }
 
 // The judge picks outside this list.

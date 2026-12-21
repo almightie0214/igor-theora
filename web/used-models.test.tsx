@@ -54,13 +54,13 @@ it('크기를 보고하지 않은 CLI도 고르고 에이전트 자체 격리와
   const picker = await element('select[aria-label="대화 모델"]','gemini 4 hydrogen') as HTMLSelectElement
   expect(picker.value).toBe('agy/gemini-4-hydrogen')
   await element('small[title*="에이전트 자체 격리"]','CLI')
-  const claude = {provider:'claude-cli',model:'sonnet',effort:''}
+  const claude = {provider:'claude-cli',model:'claude-sonnet-5-5',effort:''}
   const saves: unknown[] = []
   reply('/api/conversations/spring/model',(options:RequestInit) => { saves.push(JSON.parse(String(options.body))); return Response.json({}) })
   reply('/api/models/used',list([{...target,transport:'cli',used:true,efforts:null},{...claude,transport:'cli',isolation:'theora-srt',used:true,efforts:null}]))
   sendEvent('settings',{})
-  await element('select[aria-label="대화 모델"]','sonnet')
-  picker.value = 'claude-cli/sonnet'
+  await element('select[aria-label="대화 모델"]','claude sonnet 5.5')
+  picker.value = 'claude-cli/claude-sonnet-5-5'
   picker.dispatchEvent(new Event('change',{bubbles:true}))
   await vi.waitFor(() => expect(saves).toEqual([claude]))
   await open(conversation({model:claude}))
@@ -116,6 +116,37 @@ it('주소가 바뀐 대화는 같은 모델을 다시 골라야 하며 실측�
   select.value = 'custom:local/spring'
   select.dispatchEvent(new Event('change',{bubbles:true}))
   await vi.waitFor(() => expect(saves).toEqual([{provider:current.provider,model:current.model,effort:'',endpoint:'new'}]))
+})
+
+it('사용 모델 드롭다운은 회사의 같은 모델을 한 줄로 보이고, 그 모델을 받는 모든 연결을 함께 켜고 끈다', async () => {
+  // Claude Code names its models as the company does and takes any of them, so every row runs on both.
+  const company = {group:'anthropic',group_name:'Anthropic',efforts:['low'],via:['cli','direct']}
+  const models = [
+    {provider:'anthropic',model:'claude-opus-5-5',transport:'direct',used:true,context_window:1000000,...company},
+    {provider:'claude-cli',model:'claude-opus-5-5',transport:'cli',isolation:'theora-srt',used:true,...company},
+    {provider:'anthropic',model:'claude-fable-5',transport:'direct',used:false,context_window:200000,...company},
+  ]
+  const saves: unknown[] = []
+  reply('/api/models/used',(req: RequestInit) => {
+    if (req.method !== 'PUT') return Response.json({models,problems:{}})
+    const body = JSON.parse(String(req.body))
+    saves.push(body)
+    for (const m of models) if (body.models.some((v: typeof m) => v.provider === m.provider && v.model === m.model)) m.used = body.used
+    return Response.json({ok:true})
+  })
+  reply('/api/accounts',{providers:[{id:'anthropic',name:'Anthropic',group:'anthropic',group_name:'Anthropic'},
+    {id:'claude-cli',name:'Claude Code',transport:'cli',group:'anthropic',group_name:'Anthropic'}],accounts:[]})
+  reply('/api/models',[])
+  reply('/api/settings/roles',{roles:{assistant:[],reader:[],judge:[],implementer:[],reviewer:[],orchestrator:[]}})
+  await open('/settings/models')
+  const pick = await element('button.um-pick','1 / 2') as HTMLButtonElement
+  pick.click()
+  const rows = () => Array.from(document.querySelectorAll('.um-item'),row => row.querySelector('span')!.textContent)
+  await vi.waitFor(() => expect(rows()).toEqual(['claude opus 5.5API·CLI','claude fable 5API·CLI']))
+  expect(document.querySelector('.um-item .num')?.textContent).toBe('1M')
+  document.querySelector<HTMLInputElement>('.um-item input')!.click()
+  await vi.waitFor(() => expect(saves).toEqual([{models:[{provider:'anthropic',model:'claude-opus-5-5'},{provider:'claude-cli',model:'claude-opus-5-5'}],used:false}]))
+  await element('button.um-pick','0 / 2')
 })
 
 function type(input: HTMLInputElement, text: string) {

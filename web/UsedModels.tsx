@@ -8,8 +8,8 @@ import { matches, modelLabel, shortWindow } from './ModelPicker'
 export type UsedModel = {
   // efforts: null when the provider's list does not say, [] when the model takes none.
   transport?: 'cli'|'direct'; isolation?: AccountProvider['isolation']; provider: string; model: string; endpoint?: string; context_window?: number; efforts: string[] | null; service_tiers?: string[]; used: boolean; roles?: string[]
-  // The company whose accounts all try the model in one order.
-  group?: string; group_name?: string
+  // The company whose accounts all try the model in one order; via is how those that answer it connect.
+  group?: string; group_name?: string; via?: ('cli'|'direct')[]
 }
 export type UsedModelList = {models: UsedModel[]; problems: Record<string,string>; effort_candidates: string[]}
 
@@ -33,9 +33,9 @@ export function byCompany(models: UsedModel[], prefer?: (m: UsedModel) => boolea
   return groups
 }
 
-/** How a company's model connects: API, CLI or both. */
+/** How a company's model connects: API, CLI or both, as the account order tries it. */
 export function connections(same: UsedModel[]) {
-  const kinds = new Set<string>(same.map(m => m.transport === 'cli' ? 'CLI' : 'API'))
+  const kinds = new Set<string>(same.flatMap(m => m.via ?? [m.transport]).map(v => v === 'cli' ? 'CLI' : 'API'))
   return ['API','CLI'].filter(k => kinds.has(k)).join('·')
 }
 
@@ -112,10 +112,15 @@ function Picker({data, name, refresh}: {data: UsedModelList; name: (id: string) 
     document.addEventListener('pointerdown', outside)
     return () => document.removeEventListener('pointerdown', outside)
   }, [open])
-  const roles = (m: UsedModel) => (m.roles || []).map(r => roleName(r)).join('·')
-  const fixed = (m: UsedModel) => !!m.roles?.length
-  const used = (m: UsedModel) => fixed(m) || (pending[key(m)]?.used ?? m.used)
-  const on = data.models.filter(used)
+  // A company lists a model once; every connection that lists it turns on and off with it.
+  const companies = byCompany(data.models, m => !!m.context_window)
+  const entries = companies.flatMap(g => g.models)
+  const entryKey = (e: CompanyModel) => companyOf(e.model) + '/' + e.model.model
+  const roles = (e: CompanyModel) => [...new Set(e.same.flatMap(m => m.roles || []))].map(r => roleName(r)).join('·')
+  const fixed = (e: CompanyModel) => e.same.some(m => !!m.roles?.length)
+  const used = (e: CompanyModel) => fixed(e) || e.same.some(m => pending[key(m)]?.used ?? m.used)
+  const saving = (e: CompanyModel) => e.same.some(m => key(m) in pending)
+  const on = entries.filter(used)
   function toggle() {
     if (!open) {
       rank.current.clear()
@@ -124,8 +129,8 @@ function Picker({data, name, refresh}: {data: UsedModelList; name: (id: string) 
     }
     setOpen(!open)
   }
-  for (const m of data.models.toSorted((a, b) => Number(used(b)) - Number(used(a))))
-    if (!rank.current.has(key(m))) rank.current.set(key(m), rank.current.size)
+  for (const e of entries.toSorted((a, b) => Number(used(b)) - Number(used(a))))
+    if (!rank.current.has(entryKey(e))) rank.current.set(entryKey(e), rank.current.size)
   async function save(models: UsedModel[], value: boolean) {
     const edit = {data, used:value}
     setPending(old => ({...old,...Object.fromEntries(models.map(m => [key(m),edit]))}))
@@ -133,7 +138,7 @@ function Picker({data, name, refresh}: {data: UsedModelList; name: (id: string) 
     try {
       await request(path, {models:models.map(({provider,model}) => ({provider,model})), used:value}, undefined, 'PUT')
     } catch (e) {
-      setFailure((models.length === 1 ? models[0].model : name(models[0].provider)) + ': ' + errorText(e))
+      setFailure((new Set(models.map(m => m.model)).size === 1 ? models[0].model : models[0].group_name || name(models[0].provider)) + ': ' + errorText(e))
       setPending(old => Object.fromEntries(Object.entries(old).filter(([,v]) => v !== edit)))
     } finally {
       refresh()
@@ -156,36 +161,34 @@ function Picker({data, name, refresh}: {data: UsedModelList; name: (id: string) 
     savePreference(foldedKey, [...next].join('\n'))
   }
   // Models list under their company; a company with several connections names each row's.
-  const ids = [...new Set(data.models.map(companyOf))]
-  const groupName = (id: string) => data.models.find(m => companyOf(m) === id)?.group_name || name(id)
-  const groups = ids.map(id => {
-    const all = data.models.filter(m => companyOf(m) === id)
-    const rows = all.filter(m => !needle || matches(m, needle) || groupName(id).toLowerCase().includes(needle))
-      .toSorted((a, b) => rank.current.get(key(a))! - rank.current.get(key(b))!)
-    return {id, all, rows, count:all.filter(used).length, mixed:new Set(all.map(m => m.provider)).size > 1}
+  const groups = companies.map(({id, models: all}) => {
+    const groupName = all[0].model.group_name || name(id)
+    const rows = all.filter(e => !needle || matches(e.model, needle) || groupName.toLowerCase().includes(needle))
+      .toSorted((a, b) => rank.current.get(entryKey(a))! - rank.current.get(entryKey(b))!)
+    return {id, groupName, all, rows, count:all.filter(used).length, mixed:connections(all.flatMap(e => e.same)).includes('·')}
   }).filter(g => g.rows.length)
   return <div className="um" ref={box} onKeyDown={onKeyDown}>
     <button aria-label="사용 모델 선택" ref={pick} className="um-pick" aria-haspopup="true" aria-expanded={open} onClick={toggle}>
-      <span className="um-count">{on.length} / {data.models.length}</span>
+      <span className="um-count">{on.length} / {entries.length}</span>
     </button>
     {open && <div className="um-pop">
       <label className="um-search"><Icon name="search"/><input ref={search} placeholder="모델 찾기" aria-label="모델 찾기" autoComplete="off"
         value={query} onChange={e => setQuery(e.target.value)}/></label>
       {failure && <p className="model-error um-failure" role="alert">{failure}</p>}
       <div className="um-list" role="group" aria-label="사용 모델">{groups.length ? groups.map(g => <Fragment key={g.id}>
-        <h5><input type="checkbox" aria-label={groupName(g.id)+' 모델 전체 선택'} checked={g.count === g.all.length}
+        <h5><input type="checkbox" aria-label={g.groupName+' 모델 전체 선택'} checked={g.count === g.all.length}
           ref={box => {if (box) box.indeterminate = g.count > 0 && g.count < g.all.length}}
-          disabled={g.all.every(fixed) || g.all.some(m => key(m) in pending)}
-          onChange={e => void save(g.all.filter(m => !fixed(m)),e.target.checked)}/>
+          disabled={g.all.every(fixed) || g.all.some(saving)}
+          onChange={e => void save(g.all.filter(m => !fixed(m)).flatMap(m => m.same),e.target.checked)}/>
           <button className="um-group" aria-expanded={!!needle || !folded.has(g.id)} onClick={() => fold(g.id)}>
-          <Icon name="down"/>{groupName(g.id)}<small>{g.count} / {g.all.length}</small></button></h5>
-        {(needle || !folded.has(g.id)) && g.rows.map(m => {
-          const users = roles(m)
-          return <label key={key(m)} className={'um-item' + (fixed(m) ? ' fixed' : '')}
+          <Icon name="down"/>{g.groupName}<small>{g.count} / {g.all.length}</small></button></h5>
+        {(needle || !folded.has(g.id)) && g.rows.map(e => {
+          const users = roles(e), m = e.model
+          return <label key={entryKey(e)} className={'um-item' + (fixed(e) ? ' fixed' : '')}
             title={users ? users + '가 씀 · 역할에서 빼야 끌 수 있음' : undefined}>
-            <input type="checkbox" checked={used(m)} disabled={fixed(m) || key(m) in pending} onChange={e => void save([m], e.target.checked)}/>
+            <input type="checkbox" checked={used(e)} disabled={fixed(e) || saving(e)} onChange={ev => void save(e.same, ev.target.checked)}/>
             <span title={m.model}><Marked text={modelLabel(m.model, m.provider)} query={needle}/>
-              {g.mixed && <span className="tag">{name(m.provider)}</span>}{users && <span className="tag used">{users}</span>}</span>
+              {g.mixed && <span className="tag">{connections(e.same)}</span>}{users && <span className="tag used">{users}</span>}</span>
             <small className="num">{shortWindow(m.context_window) || '—'}</small><small>{effortRange(m.efforts)}</small>
           </label>
         })}</Fragment>) : <div className="um-empty">맞는 모델 없음</div>}</div>

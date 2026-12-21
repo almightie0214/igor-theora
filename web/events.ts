@@ -28,6 +28,7 @@ type Hooks = {
   currentConversation?(): string
   conversations?(affected: Set<string>): void
   stream?(delta?: Delta): void
+  commandOutput(line:string): void
   currentTask(): string
   refreshState(taskIds: Set<string>): void
   /** Tasks whose sessions, pieces or status changed, and whether the current conversation's background commands did. */
@@ -146,6 +147,11 @@ export function connectEvents(hooks: Hooks) {
         }
         return
       }
+      if (event.type === 'command_output') {
+        const {conversation, line} = JSON.parse(event.data)
+        if (conversation === hooks.currentConversation?.()) hooks.commandOutput(line)
+        return
+      }
       if (event.type === 'delta') {
         const delta: Delta = JSON.parse(event.data)
         if (delta.conversation === hooks.currentConversation?.()) hooks.stream?.(delta)
@@ -178,7 +184,7 @@ export function connectEvents(hooks: Hooks) {
       }
       if (conversations.size || agentTasks.size || resetPending || dirtyState.size || (dirtyTask && detailTimer === undefined)) schedule()
     }
-    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'delta', 'sandbox', 'background', 'terminal', 'session', 'turn', 'permission', 'question', 'status', 'todo', 'reset', 'ready']) {
+    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'delta', 'command_output', 'sandbox', 'background', 'terminal', 'session', 'turn', 'permission', 'question', 'status', 'todo', 'reset', 'ready']) {
       source.addEventListener(kind, receive as EventListener)
     }
     schedule()

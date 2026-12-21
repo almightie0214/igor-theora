@@ -57,7 +57,7 @@ func TestClaudeCLIAssistant(t *testing.T) {
 	testdir.Write(t, filepath.Join(repo, "view.png"), string(chatPicture(t).Data))
 	testdir.Write(t, filepath.Join(repo, "edition.txt"), "draft")
 	testdir.Write(t, filepath.Join(filepath.Dir(repo), "private.txt"), "private marker")
-	path := c.createWithModel(repo, "first-message review @../private.txt", "full", modelTarget(claudeID, "sonnet"))
+	path := c.createWithModel(repo, "first-message review @../private.txt", "full", modelTarget(claudeID, "claude-sonnet-5-5"))
 	c.waitReply(events, path, "answer from claude-cli")
 	c.call("DELETE", "/api/accounts/"+codexID, nil, 200)
 	if data, err := os.ReadFile(filepath.Join(repo, "edition.txt")); err != nil || string(data) != "finished" {
@@ -65,15 +65,16 @@ func TestClaudeCLIAssistant(t *testing.T) {
 	}
 	checkClaudeClean(t, dir)
 	checkClaudeUsage(t, c)
+	// Refreshing reads Claude Code's /usage report, which also names windows the limit events leave out.
 	c.call("POST", "/api/accounts/refresh", nil, 200)
 	rows := string(c.call("GET", "/api/accounts", nil, 200))
-	for _, word := range []string{`"remaining_percent":75`, `"label":"5시간"`, `"logged_in":true`, `"multi_account":true,"isolation":"theora-srt","id":"claude-cli"`} {
+	for _, word := range []string{`"remaining_percent":75`, `"label":"5시간"`, `"remaining_percent":92`, `"label":"7일"`, `"label":"7일 · Fable"`, `"logged_in":true`, `"multi_account":true,"isolation":"theora-srt","id":"claude-cli"`} {
 		if !strings.Contains(rows, word) {
 			t.Fatal(rows)
 		}
 	}
 	models := string(c.call("GET", "/api/models/used", nil, 200))
-	for _, word := range []string{`"model":"sonnet"`, `"model":"opus"`, `"model":"haiku"`, `"transport":"cli","isolation":"theora-srt"`} {
+	for _, word := range []string{`"model":"claude-sonnet-5-5"`, `"model":"claude-opus-5-5"`, `"model":"claude-haiku-5-5"`, `"transport":"cli","isolation":"theora-srt"`} {
 		if !strings.Contains(models, word) {
 			t.Fatal(models)
 		}
@@ -83,7 +84,7 @@ func TestClaudeCLIAssistant(t *testing.T) {
 	events = c.events(t.Context(), "")
 	c.sendMessage(path, "next-message")
 	c.waitReply(events, path, "resumed")
-	c.call("PUT", path+"/model", modelTarget(claudeID, "opus"), 200)
+	c.call("PUT", path+"/model", modelTarget(claudeID, "claude-opus-5-5"), 200)
 	c.sendMessage(path, "change-model")
 	c.waitReply(events, path, "changed")
 	if err := os.Remove(filepath.Join(dir, "fixture-login")); err != nil {
@@ -110,12 +111,14 @@ func TestClaudeCLIApprovalAndInterrupt(t *testing.T) {
 	c.call("POST", "/api/accounts", wire{"provider": claudeID}, 200)
 	repo := projectRepo(t)
 	events := c.events(t.Context(), "")
-	path := c.createWithModel(repo, "ask-card", "default", modelTarget(claudeID, "sonnet"))
+	path := c.createWithModel(repo, "ask-card", "default", modelTarget(claudeID, "claude-sonnet-5-5"))
 	chat := sandboxChat{testConsole: c, path: path, eventsCh: events}
 	card := chat.sandboxPending()
-	// Words the agent wrote before and after a tool call stay separate paragraphs.
-	if card.Action != "write" || card.Target != "approved.txt" || c.streamText(path) != "checking\n\nasking " {
-		t.Fatal(card, c.streamText(path))
+	// Words the agent wrote before each tool call keep their place ahead of it, so the card
+	// comes after the words that lead to it, and nothing is left waiting for the end of the turn.
+	order := c.turnOrder(path)
+	if card.Action != "write" || card.Target != "approved.txt" || !slices.Equal(order, []string{"checking", "tools", "asking", "permission"}) || c.streamText(path) != "" {
+		t.Fatal(card, order, c.streamText(path))
 	}
 	chat.sandboxAnswer(card, "allow_once")
 	c.waitReply(events, path, "approved")
@@ -124,7 +127,9 @@ func TestClaudeCLIApprovalAndInterrupt(t *testing.T) {
 	}
 	// A word sent while the CLI works reaches it with the next Theora tool result, not after the turn.
 	c.sendMessage(path, "mid-turn")
-	waitConsole(t, events, "mid-turn working", func() bool { return strings.HasSuffix(c.streamText(path), "waiting") })
+	waitConsole(t, events, "mid-turn working", func() bool {
+		return slices.ContainsFunc(c.view(path).Items, func(i conversation.Item) bool { return i.Kind == "assistant" && i.Text == "waiting" })
+	})
 	c.sendMessage(path, "extra-word")
 	c.waitReply(events, path, "got extra-word")
 	items := c.view(path).Items
@@ -165,7 +170,7 @@ func TestClaudeCLIQuestionCard(t *testing.T) {
 	c.call("POST", "/api/accounts", wire{"provider": claudeID}, 200)
 	repo := projectRepo(t)
 	events := c.events(t.Context(), "")
-	path := c.createWithModel(repo, "card-wait", "full", modelTarget(claudeID, "sonnet"))
+	path := c.createWithModel(repo, "card-wait", "full", modelTarget(claudeID, "claude-sonnet-5-5"))
 	card := func(other string) string {
 		var p *conversation.Pending
 		waitConsole(t, events, "question card", func() bool {
@@ -214,13 +219,31 @@ func TestCompanyAccountOrder(t *testing.T) {
 	c.call("POST", "/api/accounts", wire{"provider": "anthropic", "key": "direct"}, 200)
 	c.call("POST", "/api/accounts", wire{"provider": claudeID}, 200)
 	rows := string(c.call("GET", "/api/accounts", nil, 200))
-	if strings.Index(rows, `"account":"anthropic"`) > strings.Index(rows, `"account":"claude-cli"`) ||
-		strings.Count(rows, `"group":"anthropic","group_name":"Anthropic"`) != 2 {
+	key, cli := strings.Index(rows, `"account":"anthropic"`), strings.Index(rows, `"account":"claude-cli"`)
+	if key < 0 || cli <= key {
 		t.Fatal("a new account goes last in its company", rows)
 	}
 	events := c.events(t.Context(), "")
 	path := c.createWithModel(projectRepo(t), "company-order first", "full", modelTarget("anthropic", "chat"))
 	c.waitReply(events, path, "direct reply")
+	// Claude Code takes any model ID of its company, so the model only the API lists runs on both.
+	var used struct {
+		Models []struct {
+			Provider, Model string
+			Via             []string
+		}
+	}
+	if err := json.Unmarshal(c.call("POST", "/api/models/used/refresh", wire{}, 200), &used); err != nil {
+		t.Fatal(err)
+	}
+	if i := slices.IndexFunc(used.Models, func(m struct {
+		Provider, Model string
+		Via             []string
+	}) bool {
+		return m.Provider == "anthropic" && m.Model == "chat"
+	}); i < 0 || !slices.Equal(used.Models[i].Via, []string{"cli", "direct"}) {
+		t.Fatal(used)
+	}
 	c.call("PUT", "/api/accounts/order", wire{"group": "anthropic", "accounts": []string{"anthropic"}}, 400)
 	c.call("PUT", "/api/accounts/order", wire{"group": "anthropic", "accounts": []string{claudeID, "anthropic"}}, 200)
 	c.sendMessage(path, "company-order again")
@@ -268,7 +291,7 @@ func TestClaudeCLIAccountFallback(t *testing.T) {
 	c.call("POST", "/api/accounts", wire{"provider": "anthropic", "key": "direct"}, 200)
 	c.call("PUT", "/api/settings/roles", wire{"roles": config.Roles{Assistant: []config.Target{modelTarget("anthropic", "chat")}}}, 200)
 	events := c.events(t.Context(), "")
-	path := c.createWithModel(projectRepo(t), "first-message", "full", modelTarget(claudeID, "sonnet"))
+	path := c.createWithModel(projectRepo(t), "first-message", "full", modelTarget(claudeID, "claude-sonnet-5-5"))
 	c.waitReply(events, path, "answer from claude-cli-2")
 	c.sendMessage(path, "switch-account")
 	c.waitReply(events, path, "recovered")
@@ -320,7 +343,7 @@ func TestClaudeCLIReader(t *testing.T) {
 	server := testdir.ModelServer(t, testdir.Steps(testdir.Fixed(testdir.Reply(call)), chatToolReply(t, call.CallID, testdir.Text("lookup complete"), "Claude evidence")))
 	c := claudeConsole(t, home, profile, server)
 	c.call("POST", "/api/accounts", wire{"provider": claudeID}, 200)
-	c.call("PUT", "/api/settings/roles", wire{"roles": config.Roles{Reader: []config.Target{modelTarget(claudeID, "sonnet")}}}, 200)
+	c.call("PUT", "/api/settings/roles", wire{"roles": config.Roles{Reader: []config.Target{modelTarget(claudeID, "claude-sonnet-5-5")}}}, 200)
 	events := c.events(t.Context(), "")
 	path := c.createConversationWithMode(projectRepo(t), "edition?", "full")
 	c.waitReply(events, path, "lookup complete")
@@ -333,7 +356,7 @@ func TestClaudeCLITask(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("login: %s %v", out, err)
 	}
-	role := []config.Target{modelTarget(claudeID, "sonnet")}
+	role := []config.Target{modelTarget(claudeID, "claude-sonnet-5-5")}
 	writeSettings(t, home, config.Roles{Orchestrator: role, Implementer: role, Reviewer: role})
 	id := registerTask(t, home, profile, repo, "write edition.txt", "edition is approved")
 	run := taskRunner(t, home, profile, id, testdir.Fixed(testdir.Text("unexpected direct call")))
@@ -353,7 +376,7 @@ func TestSRTClaudeCLIShell(t *testing.T) {
 	c.call("POST", "/api/accounts", wire{"provider": claudeID}, 200)
 	c.call("POST", "/api/accounts", wire{"provider": codexID}, 200)
 	events := c.events(t.Context(), "")
-	path := c.createWithModel(projectRepo(t), "srt-probe", "default", modelTarget(claudeID, "sonnet"))
+	path := c.createWithModel(projectRepo(t), "srt-probe", "default", modelTarget(claudeID, "claude-sonnet-5-5"))
 	chat := sandboxChat{testConsole: c, path: path, eventsCh: events}
 	chat.sandboxAnswer(chat.sandboxPending(), "allow_once")
 	c.waitReply(events, path, "isolated")

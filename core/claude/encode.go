@@ -64,6 +64,9 @@ func encodeRequest(req codex.Request) ([]byte, error) {
 			"description": tool.Description, "input_schema": tool.Parameters})
 	}
 	var system []any
+	if req.Destination.Provider == "claude" {
+		system = append(system, map[string]string{"type": "text", "text": "You are Claude Code, Anthropic's official CLI for Claude."})
+	}
 	if req.Instructions != "" {
 		system = append(system, map[string]any{"type": "text", "text": req.Instructions})
 	}

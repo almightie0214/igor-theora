@@ -8,13 +8,11 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strings"
 	"sync"
 )
 
-const codexReleaseURL = "https://registry.npmjs.org/@openai/codex/latest"
-
 var (
-	codexVersion     versionSource
 	versionNumber    = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 	ErrClientVersion = errors.New("클라이언트 버전 조회 실패")
 )
@@ -27,6 +25,8 @@ type versionFetch struct {
 }
 
 type versionSource struct {
+	url     string
+	decode  func([]byte) (string, error)
 	mu      sync.Mutex
 	version string
 	loading *versionFetch
@@ -69,7 +69,7 @@ func (s *versionSource) fetchVersion(ctx context.Context, client *http.Client, p
 	if err == nil {
 		s.version = version
 	} else if s.version == "" {
-		pending.err = fmt.Errorf("%w (%s): %v", ErrClientVersion, codexReleaseURL, err)
+		pending.err = fmt.Errorf("%w (%s): %v", ErrClientVersion, s.url, err)
 	}
 	pending.version = s.version
 	s.loading = nil
@@ -77,7 +77,7 @@ func (s *versionSource) fetchVersion(ctx context.Context, client *http.Client, p
 }
 
 func (s *versionSource) fetch(ctx context.Context, client *http.Client) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, codexReleaseURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.url, nil)
 	if err != nil {
 		return "", err
 	}
@@ -93,7 +93,7 @@ func (s *versionSource) fetch(ctx context.Context, client *http.Client) (string,
 	if err != nil {
 		return "", err
 	}
-	return npmVersion(data)
+	return s.decode(data)
 }
 
 func npmVersion(data []byte) (string, error) {
@@ -109,8 +109,27 @@ func npmVersion(data []byte) (string, error) {
 	return release.Version, nil
 }
 
+func githubVersion(data []byte) (string, error) {
+	var release struct {
+		Tag string `json:"tag_name"`
+	}
+	if err := json.Unmarshal(data, &release); err != nil {
+		return "", err
+	}
+	version, ok := strings.CutPrefix(release.Tag, "v")
+	if !ok || !versionNumber.MatchString(version) {
+		return "", errors.New("tag_name 형식 오류 (vX.Y.Z)")
+	}
+	return version, nil
+}
+
+func claudeUserAgent(version string) string { return "claude-cli/" + version + " (external, cli)" }
+
 func (c *Client) setHeaders(req *http.Request, run string) {
-	if c.auth.Provider == "codex" {
+	switch c.auth.Provider {
+	case "claude":
+		req.Header.Set("User-Agent", claudeUserAgent(c.version))
+	case "codex":
 		if run != "" {
 			req.Header.Set("session_id", run)
 		}

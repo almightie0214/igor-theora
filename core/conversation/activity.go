@@ -1,11 +1,30 @@
 package conversation
 
 import (
+	"bytes"
 	"cmp"
 	"fmt"
+	"regexp"
+	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 )
+
+// Progress lives only for the current turn. WorkingSince excludes waits for a human answer.
+type Progress struct {
+	WorkingSince  time.Time `json:"working_since,omitzero"`
+	Activity      string    `json:"activity,omitempty"`
+	CommandOutput string    `json:"command_output,omitempty"`
+}
+
+func (l *live) resumeWork() {
+	if !l.pausedAt.IsZero() && !l.progress.WorkingSince.IsZero() {
+		l.progress.WorkingSince = l.progress.WorkingSince.Add(time.Since(l.pausedAt))
+	}
+	l.pausedAt = time.Time{}
+}
 
 func (l *live) progressChanged() {
 	if l.ProgressChanged != nil {
@@ -15,11 +34,37 @@ func (l *live) progressChanged() {
 
 func (l *live) setActivity(text string) {
 	l.mu.Lock()
-	changed := l.activity != text
-	l.activity = text
+	changed := l.progress.Activity != text
+	clearOutput := l.progress.CommandOutput != ""
+	l.progress.Activity, l.progress.CommandOutput = text, ""
 	l.mu.Unlock()
+	if clearOutput && l.CommandOutput != nil {
+		l.CommandOutput(l.c.ID, "")
+	}
 	if changed {
 		l.progressChanged()
+	}
+}
+
+// Render only a short plain-text line, not terminal controls or binary data.
+var terminalEscape = regexp.MustCompile(`\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\|$))|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]`)
+
+func (l *live) previewOutput(data []byte) {
+	if l.CommandOutput == nil || bytes.IndexByte(data, 0) >= 0 {
+		return
+	}
+	line := strings.TrimSpace(terminalEscape.ReplaceAllString(string(data), ""))
+	line = line[strings.LastIndexAny(line, "\r\n")+1:]
+	if line == "" || !utf8.ValidString(line) {
+		return
+	}
+	line = short(line)
+	l.mu.Lock()
+	changed := l.progress.CommandOutput != line
+	l.progress.CommandOutput = line
+	l.mu.Unlock()
+	if changed {
+		l.CommandOutput(l.c.ID, line)
 	}
 }
 

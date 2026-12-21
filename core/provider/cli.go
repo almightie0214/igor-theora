@@ -278,7 +278,7 @@ func (a *account) exchangeCLI(ctx context.Context, cmd agentcli.Command, req *co
 	}
 	advance, query := a.outcome(t.Model, res, err)
 	if query {
-		if e := refreshQuota(ctx, cmd.Provider, f, nil, a.pool.states); e != nil {
+		if e := refreshQuota(ctx, cmd.Provider, f, nil, a.pool.states, nil); e != nil {
 			fmt.Fprintln(a.pool.progress, cmd.Provider.ID, e)
 		}
 	}

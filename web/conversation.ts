@@ -58,7 +58,7 @@ export interface Todo {body: string; status: 'todo' | 'doing' | 'done'; source_s
 export interface TurnStart {seq: number; at: string}
 export interface WordOutline {seq: number; summary: string; recorded_at: string}
 export interface View extends Conversation {
-  words?: WordOutline[]; activity?: string
+  words?: WordOutline[]; activity?: string; working_since?: string; command_output?: string
   can_reveal?: boolean
   items: Item[]; tasks: Task[]; todos: Todo[]; pending: Pending | null; stream: StreamPart[]; turns: TurnStart[]
   /** How many frames the conversation's canvas holds, and its revision, which changes with every put or removal. */

@@ -65,6 +65,9 @@ func (c *client) host(call func(context.Context, string, string) (ToolResult, er
 		if !c.active || c.ctx.Err() != nil {
 			return ToolResult{Text: "error: 실행 중인 턴 없음"}, nil
 		}
+		if err := c.flush(); err != nil {
+			return ToolResult{}, err
+		}
 		c.busy.Store(true)
 		defer c.busy.Store(false)
 		return call(ctx, name, args)

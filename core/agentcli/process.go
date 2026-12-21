@@ -140,6 +140,8 @@ type client struct {
 	text      strings.Builder
 	// The agent began another message since the last words; the next words start a new paragraph.
 	split bool
+	// The words last handed over before a tool call.
+	said string
 	// Serialize callbacks from HTTP MCP and stdio on the session's transcript.
 	callbacks sync.Mutex
 }

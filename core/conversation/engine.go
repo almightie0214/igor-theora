@@ -40,6 +40,7 @@ type Options struct {
 	Store           *store.Store
 	Delta           func(id string, d StreamDelta)
 	ProgressChanged func(id string) // sandbox preparation or the running tool changed
+	CommandOutput   func(id, line string)
 	JobsChanged     func(id string) // a background command of the conversation started or ended
 	// TerminalsChanged tells that a shell tab of the conversation opened or ended.
 	TerminalsChanged func(id string)
@@ -106,7 +107,8 @@ type live struct {
 	pending         *Pending
 	answer          chan askResult
 	stream          []StreamPart
-	activity        string
+	progress        Progress
+	pausedAt        time.Time
 	cancel          context.CancelCauseFunc
 	lastCall        codex.Item
 	lastCallOffset  int64
@@ -375,7 +377,7 @@ func (e *Engine) wakeLocked(c store.Conversation) {
 
 func (e *Engine) startLocked(c store.Conversation, branch string) {
 	ctx, cancel := context.WithCancelCause(e.ctx)
-	l := &live{preparing: true, askSlot: make(chan struct{}, 1), done: make(chan struct{}), Engine: e, c: c, mode: c.Mode, model: c.Model, cancel: cancel, wake: make(chan struct{}, 1), interrupt: make(chan struct{}, 1)}
+	l := &live{progress: Progress{WorkingSince: time.Now().UTC()}, preparing: true, askSlot: make(chan struct{}, 1), done: make(chan struct{}), Engine: e, c: c, mode: c.Mode, model: c.Model, cancel: cancel, wake: make(chan struct{}, 1), interrupt: make(chan struct{}, 1)}
 	e.active[c.ID] = l
 	e.wg.Go(func() {
 		defer close(l.done)
@@ -543,6 +545,10 @@ func (l *live) feed(ctx context.Context, inbox chan<- session.Message) {
 		}
 		if len(messages) > 0 {
 			l.idle, l.stopped, l.taken = false, false, messages[1:]
+			l.progress.WorkingSince = time.Now().UTC()
+			if l.pending != nil {
+				l.pausedAt = time.Now()
+			}
 		}
 		l.mu.Unlock()
 		if err != nil {

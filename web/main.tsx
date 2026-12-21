@@ -84,13 +84,16 @@ function App({desktop}: {desktop: boolean}) {
   const refreshChat = () => setChatVersion(v => v+1)
   const currentChat = useRef(route.conversation)
   const revision = useRef(0)
+  const outputRevision = useRef(0)
+  const [commandOutput,setCommandOutput] = useState('')
   const recoverStream = useRef(true)
   const recoveryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const [live,setLive] = useState<{id:string; parts:StreamPart[]}>({id:'',parts:[]})
-  useLayoutEffect(() => {currentChat.current=route.conversation; revision.current++; recoverStream.current=true; clearTimeout(recoveryTimer.current); setLive({id:route.conversation,parts:[]})},[route.conversation])
+  useLayoutEffect(() => {currentChat.current=route.conversation; revision.current++; setCommandOutput(''); recoverStream.current=true; clearTimeout(recoveryTimer.current); setLive({id:route.conversation,parts:[]})},[route.conversation])
   const readChat = useCallback(async (path:string, body?:unknown, signal?:AbortSignal) => {
-    const stamp = revision.current
+    const stamp = revision.current, outputStamp = outputRevision.current
     const data = await request<View>(path,body,signal)
+    if (!signal?.aborted && currentChat.current === data.id && outputStamp === outputRevision.current) setCommandOutput(data.command_output ?? '')
     if (!signal?.aborted && currentChat.current === data.id && stamp === revision.current) {
       setLive({id:data.id,parts:data.stream}); recoverStream.current=false
     }
@@ -118,6 +121,7 @@ function App({desktop}: {desktop: boolean}) {
     currentTask: () => currentTask.current,
     currentConversation: () => currentChat.current,
     conversations: affected => {setListVersion(v => v+1); if (affected.has(currentChat.current)) refreshChat()},
+    commandOutput: line => {outputRevision.current++; setCommandOutput(line)},
     stream: delta => {
       revision.current++
       if (recoverStream.current) {
@@ -455,7 +459,7 @@ function App({desktop}: {desktop: boolean}) {
         {(error || detail?.error || seenError) && <div className="banner err" role="alert">{error || detail?.error || seenError}</div>}
         {view && <Chat key={'chat-'+view.id} view={view} tasks={chatTasks} current={panelOpen && !cardOpen ? route.id : ''} openFile={conv ? openFile : undefined} visual={conv ? visualActions : undefined} open={chooseTask}
           setCard={setCard} openCard={openCard} filesVersion={filesVersion} navigate={navigate} jumpToWord={jumpToWord}
-          stream={live.id === view.id ? live.parts : view.stream} refresh={refreshAll} anchor={location.hash} jump={jump}/>}
+          commandOutput={commandOutput} stream={live.id === view.id ? live.parts : view.stream} refresh={refreshAll} anchor={location.hash} jump={jump}/>}
         {view?.status === 'error' && <div className="ccol err-col"><div><ErrorBand stage="대화" text={view.error || '대화 오류'}/></div></div>}
         {(!route.conversation || view) && (!route.id || selected && !selected.archived || view) && <Composer version={version} listVersion={listVersion} key={view?.id || selected?.id || 'new'} view={view} cli={view ? undefined : selected}
           conversations={allConversations?.data || convList} views={views} comments={chatComments} setComments={setChatComments} openComment={openComment}

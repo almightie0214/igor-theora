@@ -83,7 +83,7 @@ const needsLook = (t: Task) => isStopped(t) || isRunning(t) || isWaiting(t)
 const taskNumber = (t: Task) => Number(t.id.slice(2))
 
 export function conversationState(c: Conversation, stopped = false, running: Task[] = []) {
-  return c.sandbox_pending ? ['run pulse','샌드박스 준비 중'] : c.status === 'working' ? ['run pulse','답하는 중'] : c.status === 'preparing' ? ['run pulse','준비 중'] : c.status === 'asking' ? ['warn',c.ask_kind === 'question' ? '답 기다림' : '허락 기다림'] :
+  return c.sandbox_pending ? ['run pulse','샌드박스 준비 중'] : c.status === 'working' ? ['run pulse','작업 중'] : c.status === 'preparing' ? ['run pulse','준비 중'] : c.status === 'asking' ? ['warn',c.ask_kind === 'question' ? '답 기다림' : '허락 기다림'] :
     c.status === 'error' ? ['err','오류'] : c.unread ? ['ok','새 답'] : stopped ? ['ring err','Task 멈춤'] :
     running.length ? [taskDot(running[0]),running.length > 1 ? 'Task ' + running.length + '개 진행 중' : '회차 ' + running[0].round] : ['','']
 }

@@ -9,11 +9,12 @@ import (
 )
 
 type AccountSnapshot struct {
-	Provider string          `json:"provider"`
-	Account  string          `json:"account"`
-	Credits  string          `json:"credits"`
-	State    provider.State  `json:"-"`
-	Windows  []AccountWindow `json:"windows"`
+	Provider       string          `json:"provider"`
+	Account        string          `json:"account"`
+	OrganizationID string          `json:"organization_id,omitempty"`
+	Credits        string          `json:"credits"`
+	State          provider.State  `json:"-"`
+	Windows        []AccountWindow `json:"windows"`
 }
 
 type AccountWindow struct {
@@ -23,12 +24,12 @@ type AccountWindow struct {
 }
 
 func (s *Store) Accounts() ([]AccountSnapshot, error) {
-	return readRows(s.db, `SELECT provider,account,state,coalesce(quota->>'credits',''),
+	return readRows(s.db, `SELECT provider,account,state,coalesce(quota->>'organization_id',''),coalesce(quota->>'credits',''),
  (SELECT json_group_array(json_object('label',value->>'label','remaining_percent',100-(value->>'used_percent'),
  'resets_at',nullif(value->>'resets_at','0001-01-01T00:00:00Z'))) FROM json_each(quota,'$.windows') WHERE type='object')
  FROM accounts ORDER BY provider,account`, func(r *sql.Rows, account *AccountSnapshot) error {
 		var state, windows []byte
-		if err := r.Scan(&account.Provider, &account.Account, &state, &account.Credits, &windows); err != nil {
+		if err := r.Scan(&account.Provider, &account.Account, &state, &account.OrganizationID, &account.Credits, &windows); err != nil {
 			return err
 		}
 		if err := json.Unmarshal(state, &account.State); err != nil {

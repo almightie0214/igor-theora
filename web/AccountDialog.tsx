@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { errorText, request, type AccountLogin, type AccountProvider } from './api'
+import { errorText, request, subscriptionName, type AccountLogin, type AccountProvider } from './api'
 import { CustomProviderFields, customEndpointFromForm, customProvidersPath, type CustomEndpoint } from './CustomProviders'
 import { Icon } from './icons'
 import { SubscriptionLogin } from './SubscriptionLogin'
@@ -13,13 +13,15 @@ export type AddStep =
 
 export const codexNotice = 'codex는 ChatGPT 구독에 OAuth로 직접 연결하는 비공식 방식입니다. Theora가 로그인 토큰을 저장하고 갱신합니다. codex-cli는 공식 Codex CLI를, openai는 공식 API 키를 사용합니다.'
 
+const claudeNotice = 'Claude 구독에 직접 연결하는 비공식 방식입니다. Theora가 로그인 토큰을 저장하고 갱신하며, 요청에 Claude Code의 버전과 식별 정보를 사용합니다. 공식 Claude Code CLI와 Anthropic API 키는 별도 연결입니다.'
+
 type Method = {id:string; title:string; detail:string; step:AddStep}
 type VendorGroup = {id:string; name:string; badge?:string; methods:Method[]}
 
 
 function providerMethods(item: AccountProvider): Method[] {
   const out: Method[] = []
-  if (item.id === 'codex') out.push({id:item.id+':sub', title:item.name, detail:'구독 로그인 · 비공식 직접 연결', step:{page:'subscription', provider:item.id}})
+  if (subscriptionName(item.id)) out.push({id:item.id+':sub', title:item.name, detail:'구독 로그인 · 비공식 직접 연결', step:{page:'subscription', provider:item.id}})
   if (item.transport === 'cli') out.push({id:item.id+':cli', title:item.name, detail:'CLI 로그인', step:{page:'cli', provider:item.id}})
   if (item.key) out.push({id:item.id+':key', title:item.name, detail:item.judge_only ? '판정 전용 · API 키' : 'API 키', step:{page:'key', provider:item.id}})
   if (item.service_account) out.push({id:item.id+':sa', title:item.name, detail:'서비스 계정', step:{page:'service', provider:item.id}})
@@ -130,10 +132,10 @@ export function AccountDialog({initial,providers,close,registered,login,version,
         <span className="provider-pick-text"><b>{m.title}</b><small>{m.detail}</small></span><Icon name="chev"/>
       </button>)}</div>}
     {step.page === 'subscription' && <>
-      <p className="s-note">{codexNotice}</p>
+      <p className="s-note">{step.provider === 'claude' ? claudeNotice : codexNotice}</p>
       <div className="s-row">
         <button className="s-text primary" onClick={() => forward({page:'browser',provider:step.provider})}>브라우저 로그인</button>
-        <button className="s-text" onClick={() => forward({page:'device',provider:step.provider})}>기기 코드 로그인</button>
+        {step.provider === 'codex' && <button className="s-text" onClick={() => forward({page:'device',provider:step.provider})}>기기 코드 로그인</button>}
       </div>
     </>}
     {step.page === 'cli' && <p className="s-note">설치한 공식 명령으로 이 컴퓨터에서 로그인합니다. 브라우저가 열리지 않으면 터미널에서 theora login {p?.id} 명령을 실행하세요. {p?.multi_account ? '로그인마다 별도 계정을 추가합니다. 계정 순서대로 시도합니다.' : '단일 계정만 지원합니다.'}</p>}

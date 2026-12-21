@@ -46,6 +46,9 @@ type accountList struct {
 	Providers  []accountProvider `json:"providers"`
 	Accounts   []consoleAccount  `json:"accounts"`
 	OrderError string            `json:"order_error,omitempty"`
+	// Claude Console logins read the Anthropic API balance and answer no model calls.
+	Consoles     []provider.ConsoleLogin `json:"consoles"`
+	ConsoleError string                  `json:"console_error,omitempty"`
 }
 
 func consoleAccounts(ctx context.Context, home, profile string, db *store.Store) (*accountList, error) {
@@ -77,6 +80,9 @@ func consoleAccounts(ctx context.Context, home, profile string, db *store.Store)
 		return nil, err
 	}
 	list := &accountList{Accounts: rows, OrderError: orderError}
+	if list.Consoles, err = provider.ConsoleLogins(dir); err != nil {
+		list.ConsoleError = err.Error()
+	}
 	for _, p := range registry {
 		list.Providers = append(list.Providers, accountProvider{Transport: p.Transport(), Isolation: p.Isolation(), MultiAccount: p.MultiAccount(), ID: p.ID, Name: p.Name,
 			Group: p.Group(), GroupName: cmp.Or(codex.Companies[p.Company], p.Name), OptionalKey: p.Key && !p.KeyOnly, Key: p.Key && !p.ServiceAccount, ServiceAccount: p.ServiceAccount, JudgeOnly: p.JudgeOnly})

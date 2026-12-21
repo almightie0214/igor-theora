@@ -54,12 +54,15 @@ func RegisterKey(ctx context.Context, dir string, p codex.Provider, key string, 
 	return register(ctx, dir, p, auth)
 }
 
-func LoginSubscription(ctx context.Context, dir string, device bool, client *http.Client, show func(string, string) error) error {
+func LoginSubscription(ctx context.Context, dir, name string, device bool, client *http.Client, show func(string, string) error) error {
+	if !codex.IsSubscription(name) || device && name != "codex" {
+		return errors.New("지원하지 않는 구독 로그인 방식입니다")
+	}
 	if client == nil {
 		client = codex.NewHTTPClient(120 * time.Second)
 		defer client.CloseIdleConnections()
 	}
-	opts := codex.LoginOptions{Config: codex.CodexLoginConfig(), Client: client, Show: show}
+	opts := codex.LoginOptions{Provider: name, Client: client, Show: show}
 	login := codex.Login
 	if device {
 		login = codex.LoginDevice
@@ -68,7 +71,7 @@ func LoginSubscription(ctx context.Context, dir string, device bool, client *htt
 	if err != nil {
 		return err
 	}
-	p, _ := codex.ProviderByID("codex")
+	p, _ := codex.ProviderByID(name)
 	return register(ctx, dir, p, auth)
 }
 

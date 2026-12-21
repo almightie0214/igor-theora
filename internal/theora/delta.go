@@ -19,6 +19,11 @@ func (a *consoleAPI) publishDelta(id string, ev conversation.StreamDelta) {
 	a.publish("event: delta\ndata: " + string(data) + "\n\n")
 }
 
+func (a *consoleAPI) publishCommandOutput(id, line string) {
+	data, _ := json.Marshal(map[string]string{"conversation": id, "line": line})
+	a.publish("event: command_output\ndata: " + string(data) + "\n\n")
+}
+
 func (a *consoleAPI) publishSandbox(id string) {
 	data, _ := json.Marshal(map[string]string{"conversation": id})
 	a.publish("event: sandbox\ndata: " + string(data) + "\n\n")

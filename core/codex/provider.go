@@ -12,14 +12,15 @@ type Provider struct {
 	// share one order, and a model any of them offers is tried on all of them in that order.
 	Company string
 	// CompanyModels marks a provider that takes any model ID of its company, as Claude Code's --model does.
-	CompanyModels   bool
-	Command         string
-	Args            []string
-	Key             bool
-	ServiceAccount  bool
-	KeyOnly         bool
-	JudgeOnly       bool
-	Models          []string // Fixed catalog for a provider without a discovery endpoint.
+	CompanyModels  bool
+	Command        string
+	Args           []string
+	Key            bool
+	ServiceAccount bool
+	KeyOnly        bool
+	JudgeOnly      bool
+	// Fixed catalog for a provider without a discovery endpoint; Claude Code's are aliases it resolves.
+	Models          []string
 	BaseURL, Format string
 	KeyHeader       string // Empty means Authorization: Bearer.
 }
@@ -110,6 +111,7 @@ var Providers = []Provider{
 	{ID: "grok-cli", Name: "Grok CLI", Company: "xai", Command: "grok", Args: []string{"agent", "--no-leader", "stdio"}},
 	{ID: "codex", Name: "ChatGPT (codex)", Company: "openai"},
 	{ID: "openai", Name: "OpenAI", Company: "openai", Key: true, KeyOnly: true},
+	{ID: "claude", Name: "Claude", Company: "anthropic"},
 	{ID: "anthropic", Name: "Anthropic", Company: "anthropic", Key: true, KeyOnly: true, KeyHeader: "x-api-key"},
 	{ID: "xai", Name: "xAI", Company: "xai", Key: true, KeyOnly: true},
 	{ID: "gemini", Name: "Gemini", Company: "google", Key: true, KeyOnly: true, KeyHeader: "x-goog-api-key"},

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 )
@@ -81,9 +80,7 @@ func (s *codexStream) run(tier any) (codex.Response, error) {
 	}
 	s.resp.Status = "completed"
 	s.resp.ExternalSession = s.thread
-	if answer := cmp.Or(s.final, s.text.String()); answer != "" {
-		s.resp.Items = []codex.Item{{Kind: "message", Role: "assistant", Text: answer}}
-	}
+	s.resp.Items = s.closing(s.final)
 	return s.resp, nil
 }
 
@@ -306,8 +303,8 @@ func (s *codexStream) item(item codexItem, completed bool) error {
 	default:
 		return nil
 	}
-	if s.resp.Timing.FirstTool.IsZero() {
-		s.resp.Timing.FirstTool = time.Now().UTC()
+	if err := s.toolBegins(); err != nil {
+		return err
 	}
 	if !completed {
 		s.pending[item.ID] = call

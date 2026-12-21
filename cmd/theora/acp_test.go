@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -97,12 +98,12 @@ func TestACPPermissionsAndCancellation(t *testing.T) {
 	path := c.createWithModel(repo, "test card", "default", target)
 	chat := sandboxChat{testConsole: c, path: path, eventsCh: events}
 	p := chat.sandboxPending()
-	if p.Action != "write" || p.Target != "note.txt" || c.streamText(path) != "checking\n\npermission " {
-		t.Fatal(p)
+	// The words before each tool call and before the card keep their place ahead of them.
+	if order := c.turnOrder(path); p.Action != "write" || p.Target != "note.txt" || !slices.Equal(order, []string{"checking", "tools", "permission", "permission"}) || c.streamText(path) != "" {
+		t.Fatal(p, order, c.streamText(path))
 	}
 	chat.sandboxAnswer(p, "deny")
-	// ACP marks no final message, so the answer keeps every message of the turn, one paragraph each.
-	c.waitReply(events, path, "checking\n\npermission denied")
+	c.waitReply(events, path, "denied")
 	c.sendMessage(path, "interrupt-now")
 	var addr string
 	waitConsole(t, events, "descendant ready", func() bool { addr = c.streamText(path); return strings.HasPrefix(addr, "127.0.0.1:") })

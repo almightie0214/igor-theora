@@ -11,6 +11,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -151,8 +152,19 @@ func (cmd Command) Models(ctx context.Context) (map[string]codex.Model, error) {
 		return list, err
 	}
 	if cmd.Provider.ID == "claude-cli" {
-		for _, alias := range cmd.Provider.Models {
-			list[alias] = codex.Model{}
+		// Each alias takes a Claude Code start of about two seconds; ask for all at once.
+		ids := make([]string, len(cmd.Provider.Models))
+		errs := make([]error, len(ids))
+		var wg sync.WaitGroup
+		for i, alias := range cmd.Provider.Models {
+			wg.Go(func() { ids[i], errs[i] = cmd.claudeModel(ctx, alias) })
+		}
+		wg.Wait()
+		if err := errors.Join(errs...); err != nil {
+			return list, err
+		}
+		for _, id := range ids {
+			list[id] = codex.Model{}
 		}
 		return list, nil
 	}
@@ -263,6 +275,8 @@ func (cmd Command) inspect(ctx context.Context, fn func(*client, initialization,
 func (cmd Command) Quota(ctx context.Context) (codex.Quota, error) {
 	var data json.RawMessage
 	switch cmd.Provider.ID {
+	case "claude-cli":
+		return cmd.claudeQuota(ctx)
 	case "codex-cli":
 		var limits codexLimits
 		if err := cmd.codexServer(ctx, 0, func(c *client) error {

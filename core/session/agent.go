@@ -103,7 +103,7 @@ func (s *conversation) runCLI(ctx context.Context, cmd agentcli.Command, req *co
 }
 
 func (a *agentTurn) turn(cmd agentcli.Command, req codex.Request) agentcli.Turn {
-	turn := agentcli.Turn{Request: req, Dir: a.dir, Worker: a.Worker, Stall: a.Tools.Stall, Tools: a.tools, Invoke: a.invoke, Permit: a.permission, Observe: a.observeNative}
+	turn := agentcli.Turn{Request: req, Dir: a.dir, Worker: a.Worker, Stall: a.Tools.Stall, Tools: a.tools, Invoke: a.invoke, Permit: a.permission, Observe: a.observeNative, Said: a.said}
 	if req.Destination == a.pin && a.external != "" && cmd.Revision == a.externalRevision && len(a.tail) > a.externalTail {
 		turn.Resume = a.external
 		turn.NewItems = len(a.tail) - a.externalTail
@@ -126,6 +126,17 @@ func (a *agentTurn) start(call codex.Item) {
 	if a.log.err == nil {
 		a.record(Event{Item: &call, Offset: a.log.ends[a.ids[len(a.ids)-1]-1]})
 	}
+}
+
+// said records the words the agent wrote before a tool call, in their place ahead of the call.
+func (a *agentTurn) said(text string) error {
+	if a.ctx.Err() != nil {
+		return a.ctx.Err()
+	}
+	item := codex.Item{Kind: "message", Role: "assistant", Text: text}
+	a.appendItem("agent_words", item)
+	a.publishText(a.ids[len(a.ids)-1], item)
+	return a.log.err
 }
 
 func (a *agentTurn) invoke(caller context.Context, name, args string) (agentcli.ToolResult, error) {

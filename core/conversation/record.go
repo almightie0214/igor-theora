@@ -93,6 +93,7 @@ func (l *live) recordIdle(interrupted bool) {
 	l.stream = nil
 	l.preparing = false
 	l.idle, l.stopped = true, interrupted
+	l.progress = Progress{}
 	if l.pending == nil {
 		l.status("idle", "기다림")
 	}

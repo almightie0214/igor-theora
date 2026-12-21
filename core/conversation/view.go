@@ -41,13 +41,13 @@ type FileLink struct {
 }
 type View struct {
 	store.Conversation
-	Tasks    []store.TaskSummary      `json:"tasks"`
-	Items    []Item                   `json:"items"`
-	Words    []store.HumanWordOutline `json:"words"`
-	Activity string                   `json:"activity,omitempty"`
-	Pending  *Pending                 `json:"pending"`
-	Stream   []StreamPart             `json:"stream"`
-	Todos    []store.Todo             `json:"todos"`
+	Tasks []store.TaskSummary      `json:"tasks"`
+	Items []Item                   `json:"items"`
+	Words []store.HumanWordOutline `json:"words"`
+	Progress
+	Pending *Pending     `json:"pending"`
+	Stream  []StreamPart `json:"stream"`
+	Todos   []store.Todo `json:"todos"`
 	// Turns lists the turns that changed files, for the conversation's change view.
 	Turns  []TurnStart `json:"turns"`
 	Canvas CanvasState `json:"canvas"`
@@ -117,13 +117,13 @@ func (e *Engine) PrepareArchive(id string, automatic bool) (finish func() error)
 	}
 }
 
-func (e *Engine) snapshot(c *store.Conversation) (*Pending, []StreamPart, string) {
+func (e *Engine) snapshot(c *store.Conversation) (*Pending, []StreamPart, Progress) {
 	c.Playground = config.IsPlayground(e.Profile, c.Repo)
 	e.mu.Lock()
 	l := e.active[c.ID]
 	e.mu.Unlock()
 	if l == nil {
-		return nil, []StreamPart{}, ""
+		return nil, []StreamPart{}, Progress{}
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -136,7 +136,7 @@ func (e *Engine) snapshot(c *store.Conversation) (*Pending, []StreamPart, string
 		pending.Spec = new(*pending.Spec)
 		pending.Spec.Controls = slices.Clone(pending.Spec.Controls)
 	}
-	return pending, append([]StreamPart{}, l.stream...), l.activity
+	return pending, append([]StreamPart{}, l.stream...), l.progress
 }
 
 type ListEntry struct {
@@ -190,7 +190,7 @@ func (e *Engine) View(ctx context.Context, id string, before int64, limit int) (
 		return v, err
 	}
 	v.Conversation = c
-	v.Pending, v.Stream, v.Activity = e.snapshot(&v.Conversation)
+	v.Pending, v.Stream, v.Progress = e.snapshot(&v.Conversation)
 	v.Tasks, err = e.Store.ConversationTasks(id)
 	if err != nil {
 		return v, err

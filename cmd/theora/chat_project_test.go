@@ -141,22 +141,27 @@ func TestChatToolActivity(t *testing.T) {
 	})
 	c := actionConsole(t, testdir.Fixed(riskScores(0.1, 0.1, 0.1)))
 	c.mode = "full"
-	testdir.Write(t, filepath.Join(c.repo, "check.cjs"), fmt.Sprintf(`require("node:http").get(%q, res => res.resume())`, callback))
+	testdir.Write(t, filepath.Join(c.repo, "check.cjs"), fmt.Sprintf(`console.log("starting\n\x1b[32mchecks 2/5\x1b[0m"); require("node:http").get(%q, res => res.resume())`, callback))
 	c.sandboxOpen()
 	c.sandboxSend("Check the project", testdir.CallReply("shell", "command", "node check.cjs"))
 	nextEvent(t, c.eventsCh, "sandbox", filepath.Base(c.path))
 	receive(t, started, c.eventsCh, "running command")
-	if got := c.view(c.path).Activity; got != "명령 실행 중 · node check.cjs" {
-		t.Fatalf("running activity = %q", got)
+	startedAt := c.view(c.path).WorkingSince
+	nextEvent(t, c.eventsCh, "command_output", "checks 2/5")
+	v := c.view(c.path)
+	if startedAt.IsZero() || !v.WorkingSince.Equal(startedAt) || v.Activity != "명령 실행 중 · node check.cjs" || v.CommandOutput != "checks 2/5" {
+		t.Fatalf("running: %+v", v.Progress)
 	}
 	close(finish)
 	nextEvent(t, c.eventsCh, "sandbox", filepath.Base(c.path))
-	if got := c.view(c.path).Activity; got != "" {
-		t.Fatalf("completed activity = %q", got)
+	v = c.view(c.path)
+	if v.Activity != "" || v.CommandOutput != "" || !v.WorkingSince.Equal(startedAt) {
+		t.Fatalf("after command: %+v", v.Progress)
 	}
-	if out := c.sandboxResult("Check the project"); !strings.Contains(out, "exit_code=0") {
+	if out := c.sandboxResult("Check the project"); !strings.Contains(out, "exit_code=0") || !strings.Contains(out, "starting") || !strings.Contains(out, "checks 2/5") {
 		t.Fatal(out)
 	}
+	c.sandboxWait("finished reply", func(v conversation.View) bool { return v.Status == "idle" && v.WorkingSince.IsZero() })
 }
 
 // Behavior 8: asking for a phrase in the project gets an answer naming the file that contains it.

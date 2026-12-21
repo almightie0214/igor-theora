@@ -379,17 +379,22 @@ func (d *desktop) command(msg string) {
 			d.report(err.Error())
 		}
 		d.render()
-	case "browser":
-		d.browser()
-	case "phone":
-		d.phone()
 	case "sandbox-status":
 		d.checkRegistration()
 	case "register", "profile":
 		d.repair(msg)
 	default:
-		d.argument(msg)
+		if open, ok := d.openers()[msg]; ok {
+			open()
+		} else {
+			d.argument(msg)
+		}
 	}
+}
+
+// openers are the messages that open a browser or window outside the console.
+func (d *desktop) openers() map[string]func() {
+	return map[string]func(){"browser": d.browser, "phone": d.phone, "anthropic-console": d.consoleLogin}
 }
 
 // argument handles the messages that carry a value after their name.

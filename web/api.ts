@@ -79,15 +79,19 @@ export interface Account {
   logged_in: boolean
   email?: string
   credits?: string
+  organization_id?: string
   rejection?: { reason: string; status?: number }
   windows?: { label: string; remaining_percent: number | null; resets_at: string | null }[]
 }
 
 export const accountName = (a: Account) => a.name || a.account || a.provider
+export const subscriptionName = (id:string) => id === 'claude' ? 'Claude 구독' : id === 'codex' ? 'ChatGPT 구독' : ''
 
 export interface AccountProvider { multi_account?: boolean; transport?: 'cli'|'direct'; isolation?: 'agent'|'theora-srt'; id: string; name: string; group: string; group_name: string; optional_key?: boolean; key: boolean; service_account: boolean; judge_only: boolean }
 export interface AccountLogin { provider: string; url?: string; code?: string; error?: string }
-export interface AccountList { accounts: Account[]; providers: AccountProvider[]; order_error?: string; login?: AccountLogin }
+/** A Claude Console login reads the Anthropic API balance of its organizations; it answers no model calls. */
+export interface ConsoleLogin { id: string; organizations: {uuid: string; name: string}[]; added_at: string }
+export interface AccountList { accounts: Account[]; providers: AccountProvider[]; order_error?: string; login?: AccountLogin; consoles?: ConsoleLogin[]; console_error?: string }
 
 export function dismissAccountLogin(failedProvider?:string) {
   const query = failedProvider ? '?failed='+encodeURIComponent(failedProvider) : ''

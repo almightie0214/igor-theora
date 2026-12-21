@@ -183,7 +183,7 @@ it('좌하단 메뉴에서 남은 비율을 보고 계정 구역을 열어 순�
   ;(await button('계정 추가')).click()
   await element('dialog','판정 전용')
   ;(await element('dialog .provider-pick','Google')).click()
-  const input = await element('dialog input[type=password]') as HTMLInputElement
+  const input = await element('.s-dialog input[type=password]') as HTMLInputElement
   input.value = 'fixture-secret'
   ;(await button('저장')).click()
   await vi.waitFor(() => expect(quotas).toHaveBeenCalledTimes(2))
@@ -1890,7 +1890,7 @@ it('머리줄에서 정리 중 표시가 사라져도 샌드박스가 열릴 때
   sendEvent('sandbox',{conversation:'spring'})
   await element('.head [role=status]', '샌드박스 정리 중')
   await element('.head .dot.run.pulse')
-  await visible('.gnode .st','답하는 중')
+  await visible('.gnode .st','작업 중')
   await element('.working', '작업 중')
   conversation({status:'working', sandbox_pending:true})
   sendEvent('sandbox',{conversation:'spring'})
@@ -1910,7 +1910,7 @@ it('머리줄에서 정리 중 표시가 사라져도 샌드박스가 열릴 때
   conversation({status:'working'})
   sendEvent('sandbox',{conversation:'spring'})
   await element('.working','작업 중')
-  await element('.srow.cur .r','답하는 중')
+  await element('.srow.cur .r','작업 중')
   await vi.waitFor(() => expect(document.body.textContent).not.toContain('샌드박스 준비 중'))
 })
 

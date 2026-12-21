@@ -1,9 +1,10 @@
 import { GrantAccess } from './Sandbox'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { conversationEndpoint, endReason, errorText, isRunning, isStopped, panelPath, request, taskEndpoint, type Task } from './api'
 import { taskDot, toolName, type Answer, type Item, type Pending, type ToolCall, type View } from './conversation'
 import { useNow } from './Quota'
-import { dayLabel, failureName, relative, stageNames, timeOf, type Detail } from './detail'
+import { Clock, dayLabel, failureName, relative, stageNames, timeOf, type Detail } from './detail'
+import { VisibleClock } from './VisibleClock'
 import { CopyButton, Icon } from './icons'
 import { FileChips } from './FileChips'
 import { ImageViewer } from './ImageViewer'
@@ -132,12 +133,18 @@ export type CardPanelProps = {setCard: (content?: CardContent) => void; openCard
 /** What a drawing in the chat can do: open big in the panel, or go on the canvas. */
 export interface VisualActions { open: (v: Visual) => void; toCanvas: (v: Visual) => void }
 
+function WorkTime({since}: {since:string}) {
+  const seconds = Math.max(0,Math.floor((useContext(Clock) - Date.parse(since)) / 1000))
+  return <span role="timer">{seconds >= 60 && Math.floor(seconds/60)+'분 '}{seconds%60}초</span>
+}
+
 function Elapsed({at}: {at: string}) {
   const age = relative(at, useNow())
   return <span>{age === '방금' ? age : age + ' 전'}</span>
 }
 
-export function Chat({view,tasks,current,open,openFile,visual,stream,refresh,anchor,jump,jumpToWord,navigate,filesVersion,setCard,openCard}: CardPanelProps & {
+export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutput,refresh,anchor,jump,jumpToWord,navigate,filesVersion,setCard,openCard}: CardPanelProps & {
+  commandOutput: string
   openFile?: (path: string, line?: number) => void; visual?: VisualActions; view: View; tasks: Task[]; current: string; open: (id:string) => void; stream: StreamPart[]; refresh: () => void; anchor: string; jump: number
   jumpToWord: (seq: number) => void; navigate: (path: string) => void; filesVersion: string
 }) {
@@ -318,8 +325,8 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,refresh,anc
       default: return <div>{it.text}</div>
     }
   }
-  const working = view.status === 'working' || view.status === 'preparing'
-  const activity = view.sandbox_pending ? '샌드박스 준비 중' : view.activity || (view.status === 'preparing' ? '준비 중' : '작업 중')
+  const working = !view.pending && (view.status === 'working' || view.status === 'preparing')
+  const phase = view.sandbox_pending ? '샌드박스 준비 중' : view.status === 'preparing' ? '준비 중' : '작업 중'
   const todo = view.todos.find(t => t.status === 'doing') || view.todos.find(t => t.status === 'todo')
   let turn: number | undefined
   const rows = shown.flatMap((it,i) => {
@@ -341,9 +348,15 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,refresh,anc
           {rows}
           {view.sent.map(it => <div key={'sent-'+it.seq}>{content(it,true)}</div>)}
           {/* Each message the agent writes between tool calls is its own paragraph, with when it began. */}
-          {!view.sandbox_pending && stream.map((p,i) => <div className="msg" key={i}><Markdown text={p.text}/><span className="message-meta">
+          {stream.map((p,i) => <div className="msg" key={i}><Markdown text={p.text}/><span className="message-meta">
             <time dateTime={p.at}>{timeOf(p.at)}</time><CopyButton text={p.text} label="답변 복사"/></span></div>)}
-          {working && (!stream.length || view.activity || view.sandbox_pending) && <div className="working" role="status"><i className="dot run pulse"/>{activity}</div>}
+          {working && <div className="working">
+            <i className="dot run pulse"/><div>
+              <span className="working-time">{phase}{view.working_since && <> · <VisibleClock active><WorkTime since={view.working_since}/></VisibleClock></>}</span>
+              {!view.sandbox_pending && view.activity && <span role="status"> · {view.activity}</span>}
+              {commandOutput && !view.sandbox_pending && <code dir="auto">{commandOutput}</code>}
+            </div>
+          </div>}
           {view.pending && !asks.has(view.pending.id) && pendingCard(view.pending)}
         </div>
       </div>

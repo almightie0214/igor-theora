@@ -10,11 +10,11 @@ import (
 )
 
 func (c *Client) prepareVersion(ctx context.Context) error {
-	if c.auth.Provider != "codex" || c.version != "" {
+	if !IsSubscription(c.auth.Provider) || c.version != "" {
 		return nil
 	}
 	var err error
-	c.version, err = codexVersion.load(ctx, c.http, false)
+	c.version, err = subscriptions[c.auth.Provider].version.load(ctx, c.http, false)
 	return err
 }
 
@@ -26,7 +26,7 @@ func (c *Client) prepareAuth(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	sent := c.auth.credentials()
-	if sent.provider != "codex" || time.Now().Add(60*time.Second).Before(sent.expires) {
+	if !IsSubscription(sent.provider) || time.Now().Add(60*time.Second).Before(sent.expires) {
 		return false, nil
 	}
 	return c.auth.refreshIfCurrent(ctx, c, sent)
@@ -34,22 +34,36 @@ func (c *Client) prepareAuth(ctx context.Context) (bool, error) {
 
 // Same expiry check and single 401 refresh as Complete.
 func (c Client) query(ctx context.Context, endpoint, model string, limit int64) ([]byte, error) {
+	data, _, err := c.queryHeader(ctx, endpoint, model, limit)
+	return data, err
+}
+
+// AccountHeader reads the value the provider puts in a response header to name the account the credential belongs to.
+func (c Client) AccountHeader(ctx context.Context, name string) (string, error) {
+	_, header, err := c.queryHeader(ctx, c.opts.ModelsURL, "", 4<<20)
+	if err != nil {
+		return "", err
+	}
+	return header.Get(name), nil
+}
+
+func (c Client) queryHeader(ctx context.Context, endpoint, model string, limit int64) ([]byte, http.Header, error) {
 	refreshed, err := c.prepareAuth(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var known []string
 	for {
 		resp, sent, err := c.get(ctx, endpoint)
 		known = append(known, sent.secrets...)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		if resp.StatusCode == http.StatusUnauthorized && sent.provider == "codex" && !refreshed {
+		if resp.StatusCode == http.StatusUnauthorized && IsSubscription(sent.provider) && !refreshed {
 			resp.Body.Close()
 			refreshed, err = c.auth.refreshIfCurrent(ctx, &c, sent)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			continue
 		}
@@ -59,10 +73,10 @@ func (c Client) query(ctx context.Context, endpoint, model string, limit int64) 
 			if err == nil {
 				err = &ErrQuotaReached{Body: "provider query rate limited"}
 			}
-			return nil, authRejection(err, sent)
+			return nil, nil, authRejection(err, sent)
 		}
 		data, err := c.readQuery(ctx, resp, known, limit)
-		return data, authRejection(err, sent)
+		return data, resp.Header, authRejection(err, sent)
 	}
 }
 

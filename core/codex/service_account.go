@@ -62,7 +62,7 @@ func (a *Auth) validateServiceAccount(provider Provider) error {
 func (a *Auth) KeyIdentity() string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.Provider == "codex" {
+	if IsSubscription(a.Provider) {
 		return a.AccountID
 	}
 	if len(a.ServiceAccount) > 0 {
@@ -98,7 +98,7 @@ func (a *Auth) bearer(ctx context.Context, client *Client, sent authValues, stal
 		return "", errors.New("sign service account assertion failed")
 	}
 	form := url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:jwt-bearer"}, "assertion": {assertion}}
-	token, err := postToken(ctx, client.http, serviceTokenURL, "application/x-www-form-urlencoded", strings.NewReader(form.Encode()), 3600)
+	token, err := postToken(ctx, client.http, serviceTokenURL, "application/x-www-form-urlencoded", strings.NewReader(form.Encode()), "", 3600)
 	if err != nil {
 		return "", serviceTokenError(err, sent)
 	}

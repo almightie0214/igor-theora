@@ -147,6 +147,21 @@ func (c *testConsole) streamText(path string) string {
 	return strings.Join(parts, "\n\n")
 }
 
+// turnOrder is the conversation as the screen lists it: the agent's words, tool rows and cards.
+func (c *testConsole) turnOrder(path string) []string {
+	c.t.Helper()
+	var order []string
+	for _, i := range c.view(path).Items {
+		switch i.Kind {
+		case "assistant":
+			order = append(order, strings.TrimSpace(i.Text))
+		case "tools", "permission":
+			order = append(order, i.Kind)
+		}
+	}
+	return order
+}
+
 func (c *testConsole) sendMessage(path, text string) {
 	c.t.Helper()
 	c.call("POST", path+"/messages", map[string]string{"text": text}, 200)

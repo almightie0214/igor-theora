@@ -318,6 +318,7 @@ func (x *executor) Run(ctx context.Context, c sandbox.Command) (sandbox.Result, 
 		return sandbox.Result{}, false, err
 	}
 	defer release()
+	c.Preview = x.l.previewOutput
 	res, done, err := w.Run(ctx, c)
 	if done && res.Stopped != "" {
 		x.l.leftover(err)

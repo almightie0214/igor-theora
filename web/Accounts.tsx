@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { accountName, errorText, request, type Account, type AccountList, type AccountProvider } from './api'
+import { accountName, errorText, request, subscriptionName, type Account, type AccountList, type AccountProvider } from './api'
 import { AccountDialog, codexNotice, type AddStep } from './AccountDialog'
+import { BalanceDialog, balanceConnection } from './ConsoleLogins'
 import { CustomProviders } from './CustomProviders'
 import { Icon, IconButton } from './icons'
 import { OrderHandle, reordered, SettingsDialog } from './SettingsControls'
@@ -15,29 +16,31 @@ function rejectionReason(raw:string) {
   return raw
 }
 
-function AccountUsage({a,now,add}: {a:Account; now:number; add:()=>void}) {
+function AccountUsage({a,now,add,balance,connected,busy}: {a:Account; now:number; add:()=>void; balance:()=>void; connected:boolean; busy:boolean}) {
   if (a.provider.startsWith('acp:')) return <div className="account-state">{a.auth_error || a.rejection?.reason || '명령 연결 · 인증과 한도는 에이전트에서 확인'}</div>
   if (a.auth_error) return <div className="account-state auth-error"><i className="dot err"/><span>{a.auth_error}</span></div>
   if (a.rejection) return <div className="account-state"><i className="dot err"/>
     {['거부됨',a.rejection.status,rejectionReason(a.rejection.reason)].filter(Boolean).join(' ')}<button className="s-text" onClick={add}>다시 로그인</button></div>
   if (!a.logged_in) return <div className="account-state">계정 없음<button className="s-text" onClick={add}>추가</button></div>
   return <>{!!a.windows?.length && <QuotaBars windows={a.windows} now={now}/>}
-    {a.credits && <div className="account-state">잔액 <b>{a.credits}</b></div>}</>
+    {a.provider === 'anthropic' ? <button className="account-state account-balance" onClick={balance} disabled={busy} title="잔액 조회 설정">
+      {connected && a.credits ? <>잔액 <b>{a.credits}</b></> : busy ? '잔액 조회 중…' : '잔액 조회'}</button>
+      : a.credits && <div className="account-state">잔액 <b>{a.credits}</b></div>}</>
 }
 
 function accountStep(p:AccountProvider):AddStep {
-  return {provider:p.id,page:p.id==='codex' ? 'subscription' : p.transport==='cli' ? 'cli' : p.service_account ? 'service' : 'key'}
+  return {provider:p.id,page:subscriptionName(p.id) ? 'subscription' : p.transport==='cli' ? 'cli' : p.service_account ? 'service' : 'key'}
 }
 
-function AccountIdentity({account:a, provider, refresh}: {account:Account; provider:AccountProvider; refresh:()=>void}) {
+function AccountIdentity({account:a, provider, organization, refresh}: {account:Account; provider:AccountProvider; organization?:string; refresh:()=>void}) {
   const [editing,setEditing] = useState(false)
   const [saving,setSaving] = useState(false)
   const [error,setError] = useState('')
   const [visible,setVisible] = useState(false)
   const label = accountName(a)
-  const kind = a.kind === 'subscription' ? 'ChatGPT 구독' : a.kind === 'cli' ? (a.provider.startsWith('acp:') ? '사용자 지정 ACP' : '구독 한도') : a.kind === 'no_key' ? '키 없음' : a.kind === 'service_account' ? '서비스 계정' : 'API 키'
+  const kind = a.kind === 'subscription' ? subscriptionName(a.provider)+' · 직접 연결' : a.kind === 'cli' ? (a.provider.startsWith('acp:') ? '사용자 지정 ACP' : '구독 한도') : a.kind === 'no_key' ? '키 없음' : a.kind === 'service_account' ? '서비스 계정' : 'API 키'
   // A company shows its providers' accounts together, so each row names how it connects.
-  const via = provider.name !== provider.group_name || provider.transport === 'cli' ? provider.name : ''
+  const via = a.kind !== 'subscription' && (provider.name !== provider.group_name || provider.transport === 'cli') ? provider.name : ''
   const isolation = provider.transport === 'cli' && provider.isolation !== 'theora-srt' && !a.provider.startsWith('acp:') ? '에이전트 자체 격리' : ''
   const info = [via,kind,isolation,provider.judge_only && '판정 전용'].filter(Boolean).join(' · ')
   async function save(value:string) {
@@ -66,6 +69,7 @@ function AccountIdentity({account:a, provider, refresh}: {account:Account; provi
       }}/> : a.account && (a.kind !== 'cli' || provider.multi_account) ? <button className="account-name" title={label+' 이름 바꾸기'} disabled={saving}
         onClick={() => {setError(''); setEditing(true)}}>{label}</button> : <b>{label}</b>}
     {a.logged_in && info && <small className="account-info">{info}</small>}
+    {organization && organization !== label && <small>{organization}</small>}
     {a.logged_in && a.email && <small className="account-mail"><span className="account-email" title={visible ? a.email : undefined}>{visible ? a.email : maskEmail(a.email)}</span>
       <button className="email-toggle" aria-label={toggle} title={toggle}
         onClick={() => setVisible(!visible)}><Icon name={visible ? 'eyeOff' : 'eye'}/></button></small>}
@@ -81,6 +85,7 @@ function maskEmail(email:string) {
 export function Accounts({data,error,refresh,version}: {data?:AccountList; error?:string; version:number; refresh:()=>void}) {
   const [step,setStep] = useState<AddStep>()
   const [remove,setRemove] = useState<Account>()
+  const [balance,setBalance] = useState<string>()
   const [failure,setFailure] = useState('')
   const [failures,setFailures] = useState<Record<string,string>>({})
   const [busy,setBusy] = useState(false)
@@ -123,6 +128,12 @@ export function Accounts({data,error,refresh,version}: {data?:AccountList; error
     finally {setBusy(false); refresh()}
   }
   const providers = data?.providers ?? []
+  const consoles = data?.consoles ?? []
+  function openBalance(a:Account) {
+    // An existing login may already cover a key whose organization has not been queried yet.
+    if (consoles.length && !a.organization_id && !failures[a.account]) void quotas()
+    else setBalance(a.account)
+  }
   const add = () => setStep({page:'providers'})
   return <section aria-label="계정"><div className="s-head"><div className="s-end">
     <IconButton name="refresh" label="한도·잔액 다시 조회" disabled={busy} onClick={quotas}/>
@@ -136,25 +147,33 @@ export function Accounts({data,error,refresh,version}: {data?:AccountList; error
       const of = (a:Account) => members.find(p => p.id === a.provider)!
       const rows = data!.accounts.filter(a => members.some(p => p.id === a.provider))
       const codex = members.find(p => p.id === 'codex')
-      if (!rows.length && !codex) return null
+      const anthropic = members.some(p => p.id === 'anthropic')
+      const cleanup = anthropic && consoles.length > 0 && !rows.some(a => a.provider === 'anthropic' && a.logged_in && !a.rejection)
+      if (!rows.length && !codex && !cleanup && !(anthropic && data!.console_error)) return null
       if (orders[group]) {
         const rank = new Map(orders[group].map((account,i) => [account,i]))
         rows.sort((a,b) => (rank.get(a.account) ?? rows.length) - (rank.get(b.account) ?? rows.length))
       }
       const ordered = rows.filter(a => a.account).length > 1
       return <section className="s-group" key={group} aria-label={members[0].group_name}><div className="s-head"><h2>{members[0].group_name}</h2>
-        {ordered && <small>위에서부터 차례로 사용</small>}</div>
+        {ordered && <small>위에서부터 차례로 사용</small>}
+        {cleanup && <button className="s-text s-end" onClick={() => setBalance('')}>잔액 연결 관리</button>}</div>
+        {anthropic && data!.console_error && <p className="banner err" role="alert">{data!.console_error}</p>}
         {codex && <><p className="s-note">{codexNotice}</p>
           {!rows.some(a => a.provider === 'codex') && <button className="s-text" onClick={() => setStep(accountStep(codex))}>ChatGPT 구독 추가</button>}</>}
-        {rows.map((a,i) =>
-        <div className="s-row s-account" data-order-row key={a.provider+'/'+a.account}>
-          {ordered && a.account && !a.provider.startsWith('acp:') ? <OrderHandle label={accountName(a)+' 순서 변경'} index={i} count={rows.length} move={(from,to) => order(group,rows,from,to)}/> : <span className="s-grip-space"/>}
-          <AccountIdentity account={a} provider={of(a)} refresh={refresh}/>
-          <div className="account-use"><AccountUsage a={a} now={now} add={() => setStep(accountStep(of(a)))}/>
-            {!a.auth_error && failures[a.account] && <p className="banner err" role="alert">{failures[a.account]}</p>}</div>
-          {a.account && !a.provider.startsWith('acp:') && <IconButton name="trash" className="s-hide" label={accountName(a)+' 제거'} onClick={() => setRemove(a)}/>}
-        </div>)}</section>
+        {rows.map((a,i) => {
+          const connection = balanceConnection(consoles,a)
+          return <div className="s-row s-account" data-order-row key={a.provider+'/'+a.account}>
+            {ordered && a.account && !a.provider.startsWith('acp:') ? <OrderHandle label={accountName(a)+' 순서 변경'} index={i} count={rows.length} move={(from,to) => order(group,rows,from,to)}/> : <span className="s-grip-space"/>}
+            <AccountIdentity account={a} provider={of(a)} organization={connection?.organization.name} refresh={refresh}/>
+            <div className="account-use"><AccountUsage a={a} now={now} busy={busy} connected={!!connection} add={() => setStep(accountStep(of(a)))} balance={() => openBalance(a)}/>
+              {!a.auth_error && failures[a.account] && <p className="banner err" role="alert">{failures[a.account]}</p>}</div>
+            {a.account && !a.provider.startsWith('acp:') && <IconButton name="trash" className="s-hide" label={accountName(a)+' 제거'} onClick={() => setRemove(a)}/>}
+          </div>
+        })}</section>
     })}
+    {balance !== undefined && <BalanceDialog account={balance ? data?.accounts.find(a => a.account === balance) : undefined} logins={consoles}
+      close={() => setBalance(undefined)} refresh={refresh} registered={() => void quotas()}/>}
     {step && <AccountDialog initial={step} login={data?.login} version={version} refresh={refresh} providers={providers} close={() => setStep(undefined)}
       registered={() => {setStep(undefined); refresh(); void quotas()}}/>}
     {remove && <SettingsDialog title={accountName(remove)+' 계정을 제거할까요?'} close={() => {if (!busy) setRemove(undefined)}} footer={<>

@@ -74,7 +74,7 @@ func (file accountFile) info(provider codex.Provider) (AccountInfo, bool) {
 	} else {
 		info.Revision = auth.Revision()
 		switch {
-		case provider.ID == "codex":
+		case codex.IsSubscription(provider.ID):
 			info.Kind, info.Email = "subscription", auth.Email
 		case len(auth.ServiceAccount) > 0:
 			info.Kind = "service_account"
@@ -220,8 +220,13 @@ func (registry Registry) RefreshQuotas(ctx context.Context, dir string, client *
 		client = codex.NewHTTPClient(120 * time.Second)
 	}
 	failures := map[string]string{}
+	consoles, consoleErr := readConsole(dir)
 	_, err := registry.eachAccount(dir, func(provider codex.Provider, file accountFile) {
-		refresh := func() error { return refreshQuota(ctx, provider, file, client, states) }
+		if provider.ID == "anthropic" && consoleErr != nil {
+			failures[file.key] = consoleErr.Error()
+			return
+		}
+		refresh := func() error { return refreshQuota(ctx, provider, file, client, states, consoles) }
 		var err error
 		if provider.Transport() == "cli" {
 			err = withCLIAccount(ctx, file.command(provider), refresh)
@@ -235,21 +240,31 @@ func (registry Registry) RefreshQuotas(ctx context.Context, dir string, client *
 	return failures, err
 }
 
-func refreshQuota(ctx context.Context, provider codex.Provider, file accountFile, client *http.Client, states StateStore) error {
-	var q codex.Quota
-	var err error
+func readQuota(ctx context.Context, provider codex.Provider, file accountFile, client *http.Client, consoles []consoleRecord) (codex.Quota, error) {
 	if provider.Transport() == "cli" {
-		q, err = file.command(provider).Quota(ctx)
-	} else {
-		auth, e := file.auth(provider)
-		if e != nil {
-			return e
-		}
-		q, err = codex.NewClient(auth, options(provider), client).Quota(ctx)
+		return file.command(provider).Quota(ctx)
 	}
+	auth, err := file.auth(provider)
+	if err != nil {
+		return codex.Quota{}, &shownError{err.Error()}
+	}
+	c := codex.NewClient(auth, options(provider), client)
+	if provider.ID != "anthropic" || len(consoles) == 0 {
+		return c.Quota(ctx)
+	}
+	// Anthropic serves no balance to an API key; the console login of the key's organization reads it.
+	return anthropicQuota(ctx, c, client, consoles)
+}
+
+func refreshQuota(ctx context.Context, provider codex.Provider, file accountFile, client *http.Client, states StateStore, consoles []consoleRecord) error {
+	q, err := readQuota(ctx, provider, file, client, consoles)
 	switch {
 	case errors.Is(err, codex.ErrQuotaUnsupported):
 		return nil
+	case errors.As(err, new(*shownError)):
+		if q.OrganizationID == "" {
+			return err
+		}
 	case err != nil:
 		if rejected, ok := errors.AsType[*codex.ErrProviderRejected](err); ok && rejected.Status > 0 {
 			return fmt.Errorf("한도 조회 거부됨 · HTTP %d", rejected.Status)
@@ -263,8 +278,8 @@ func refreshQuota(ctx context.Context, provider codex.Provider, file accountFile
 		saved.Windows = nil
 	}
 	codex.MergeQuota(&saved, q)
-	if err := states.Save(provider.ID, file.key, saved, nil); err != nil {
-		return errors.New("한도·잔액을 저장할 수 없습니다")
+	if saveErr := states.Save(provider.ID, file.key, saved, nil); saveErr != nil {
+		return errors.Join(err, errors.New("한도·잔액을 저장할 수 없습니다"))
 	}
-	return nil
+	return err
 }

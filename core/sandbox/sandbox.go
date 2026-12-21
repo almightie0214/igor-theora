@@ -39,6 +39,8 @@ type Env struct {
 }
 
 type Command struct {
+	// Preview receives bounded snapshots of foreground output without consuming the result.
+	Preview                      func([]byte) `json:"-"`
 	Line, Dir, OutputFile, Stdin string
 	Env                          map[string]string
 	Timeout, Stall               time.Duration
@@ -83,6 +85,7 @@ type request struct {
 	Op, Path, Pattern, Glob string
 	First, Last             int
 	ContextLines            int
+	PreviewOutput           bool `json:",omitempty"`
 	Edits                   []Edit
 	Command
 	Folders          Env
@@ -94,7 +97,7 @@ type request struct {
 type response struct {
 	Search   *SearchResult `json:",omitempty"`
 	Finished uint64        `json:",omitzero"`
-	Printed  uint64        `json:",omitzero"` // the background command whose output Data carries
+	Printed  uint64        `json:",omitzero"` // the command whose output Data carries
 	ID       uint64
 	Result
 	Data  []byte

@@ -61,6 +61,8 @@ func builtinOptions(id string) codex.Options {
 		return codex.CodexOptions()
 	case "openai":
 		return codex.OpenAIOptions()
+	case "claude":
+		return claude.SubscriptionOptions()
 	case "anthropic":
 		return claude.Options("https://api.anthropic.com/v1")
 	case "xai":

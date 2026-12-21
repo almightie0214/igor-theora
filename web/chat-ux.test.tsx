@@ -44,9 +44,25 @@ it('한 턴의 진행 글은 한 덩어리로 보이고 한 번에 복사하며,
 
 it('답변 아래 도구 활동이 갱신되고 진행 중인 할 일을 누르면 할 일 패널이 열린다', async () => {
   const todos = [{body:'자료 모으기', status:'done'}, {body:'보고서 쓰기', status:'todo'}, {body:'원고 확인', status:'doing'}] as const
-  const view = {status:'working', todos:[...todos], stream:[{text:'먼저 원고를 확인합니다.', at:stamp}]}
-  await open(conversation(view))
-  await element('.chat p',view.stream[0].text)
+  const view = {status:'working', working_since:new Date(Date.now()-125000).toISOString(), todos:[...todos], stream:[{text:'먼저 원고를 확인합니다.', at:stamp}]}
+  vi.useFakeTimers({toFake:['Date','setInterval','clearInterval']})
+  try {
+    await open(conversation(view))
+    await element('.chat p',view.stream[0].text)
+    await element('.working [role=timer]','2분 5초')
+    await vi.advanceTimersByTimeAsync(1000)
+    await element('.working [role=timer]','2분 6초')
+  } finally {vi.useRealTimers()}
+  conversation({...view, activity:'명령 실행 중 · 확인', command_output:'검사 1/3'})
+  sendEvent('sandbox',{conversation:'spring'})
+  await element('.working code','검사 1/3')
+  sendEvent('command_output',{conversation:'spring',line:'검사 2/3'})
+  await element('.working code','검사 2/3')
+  sendEvent('command_output',{conversation:'other',line:'다른 작업'})
+  expect(document.querySelector('.working')?.textContent).toContain('2분 6초 · 명령 실행 중 · 확인')
+  expect(document.querySelector('.working code')?.textContent).toBe('검사 2/3')
+  sendEvent('command_output',{conversation:'spring',line:''})
+  await vi.waitFor(() => expect(document.querySelector('.working code')).toBeNull())
   conversation({...view, activity:'파일 읽는 중 · 원고.txt'})
   sendEvent('sandbox',{conversation:'spring'})
   await element('.chat .msg + .working','파일 읽는 중 · 원고.txt')
@@ -59,6 +75,7 @@ it('답변 아래 도구 활동이 갱신되고 진행 중인 할 일을 누르�
   conversation({status:'idle', todos:[...todos]})
   sendEvent('todo',{conversation:'spring'})
   await element('main .todo-strip','응답 끝남 · 미완료 2개')
+  expect(document.querySelector('.working')).toBeNull()
   conversation({todos:todos.map(t => ({...t,status:'done'}))})
   sendEvent('todo',{conversation:'spring'})
   await vi.waitFor(() => expect(document.querySelector('main .todo-strip')).toBeNull())
