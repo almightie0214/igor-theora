@@ -345,8 +345,11 @@ func windowLabel(group, fallback string, v object) string {
 		}
 	}
 	chosen := cmp.Or(fields["window"], fields["period"], fields["label"], fields["name"], fallback, "구독")
+	if chosen == "weekly" {
+		chosen = "1주"
+	}
 	if group != "" && !strings.Contains(chosen, group) {
-		return group + " · " + chosen
+		return chosen + " · " + group
 	}
 	return chosen
 }

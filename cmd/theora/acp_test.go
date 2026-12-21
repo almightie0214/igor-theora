@@ -140,7 +140,13 @@ func TestACPOfficial(t *testing.T) {
 	c.call("POST", "/api/accounts", wire{"provider": "agy"}, 200)
 	c.call("POST", "/api/accounts/refresh", nil, 200)
 	rows := string(c.call("GET", "/api/accounts", nil, 200))
-	for _, part := range []string{`"isolation":"agent"`, `"email":"agy-user@example.com"`, `"label":"Gemini Models · 5h"`, `"remaining_percent":78`, `"label":"Gemini Models · weekly"`, `"remaining_percent":56`, `"label":"Claude and GPT models · weekly"`, `"credits":"27"`} {
+	for _, part := range []string{
+		`"isolation":"agent"`, `"email":"agy-user@example.com"`, `"credits":"27"`,
+		`"label":"5h · Gemini Models","remaining_percent":78`,
+		`"label":"1주 · Gemini Models","remaining_percent":56`,
+		`"label":"5h · Claude and GPT models","remaining_percent":100`,
+		`"label":"1주 · Claude and GPT models","remaining_percent":100`,
+	} {
 		if !strings.Contains(rows, part) {
 			t.Fatalf("missing %s: %s", part, rows)
 		}
