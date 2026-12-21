@@ -171,7 +171,7 @@ func (r *Role) Exchange(ctx context.Context, req codex.Request, run RunCLI) (res
 	skipped := map[string]bool{}
 	// A target its model's list refuses is skipped once, for every account, and shown as an attempt.
 	refused := map[[2]string]bool{}
-	list, err := r.candidates(order, req)
+	list, err := r.candidates(ctx, order, req)
 	if err != nil {
 		return codex.Response{}, err
 	}

@@ -1,6 +1,7 @@
 package theora
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"net/http"
@@ -23,6 +24,9 @@ type usedModel struct {
 	Tiers   []string `json:"service_tiers,omitempty"`
 	Used    bool     `json:"used"`
 	Roles   []string `json:"roles,omitempty"`
+	// Group is the company whose accounts all try the model in one order; GroupName names it on screen.
+	Group     string `json:"group"`
+	GroupName string `json:"group_name"`
 }
 
 type usedCatalog struct {
@@ -220,7 +224,8 @@ func (c *usedCatalog) note(p codex.Provider, snapshot provider.CatalogSnapshot) 
 		if !p.SupportsServiceTier() {
 			info.ServiceTiers = nil
 		}
-		c.Models = append(c.Models, usedModel{name, p.Transport(), p.Isolation(), info.Window, endpoint, info.Efforts, info.ServiceTiers, used, roles})
+		c.Models = append(c.Models, usedModel{ModelName: name, Transport: p.Transport(), Isolation: p.Isolation(), ContextWindow: info.Window, Endpoint: endpoint,
+			Efforts: info.Efforts, Tiers: info.ServiceTiers, Used: used, Roles: roles, Group: p.Group(), GroupName: cmp.Or(codex.Companies[p.Company], p.Name)})
 	}
 }
 

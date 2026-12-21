@@ -32,13 +32,19 @@ func (registry Registry) eachAccount(dir string, visit func(codex.Provider, acco
 	if err != nil {
 		return "", err
 	}
+	// Accounts come group by group, each group in the order calls try it.
+	visited := map[string]bool{}
 	for _, p := range registry {
-		files, _, err := accountFiles(dir, p, order)
+		if visited[p.Group()] {
+			continue
+		}
+		visited[p.Group()] = true
+		all, err := registry.groupAccounts(dir, p, order)
 		if err != nil {
 			return "", err
 		}
-		for _, file := range files {
-			visit(p, file)
+		for _, a := range all {
+			visit(a.provider, a.file)
 		}
 	}
 	return warning, nil
@@ -177,18 +183,18 @@ func removeAccount(dir, base, provider, key string) error {
 	if err := marker.Close(); err != nil {
 		return err
 	}
-	return forgetAccount(dir, order, provider, key, func() error { return os.Remove(base + ".json") })
+	return forgetAccount(dir, order, codex.GroupOf(provider), key, func() error { return os.Remove(base + ".json") })
 }
 
-func forgetAccount(dir string, order orderDoc, provider, key string, remove func() error) error {
-	prior := order.keys[provider]
+func forgetAccount(dir string, order orderDoc, group, key string, remove func() error) error {
+	prior := order.keys[group]
 	idx := slices.Index(prior, key)
 	name, named := order.names[key]
 	if idx < 0 && !named {
 		return remove()
 	}
 	if idx >= 0 {
-		order.keys[provider] = slices.Delete(slices.Clone(prior), idx, idx+1)
+		order.keys[group] = slices.Delete(slices.Clone(prior), idx, idx+1)
 	}
 	delete(order.names, key)
 	if err := writeOrder(dir, order); err != nil {
@@ -196,7 +202,7 @@ func forgetAccount(dir string, order orderDoc, provider, key string, remove func
 	}
 	if err := remove(); err != nil {
 		if idx >= 0 {
-			order.keys[provider] = prior
+			order.keys[group] = prior
 		}
 		if named {
 			order.names[key] = name
@@ -252,6 +258,10 @@ func refreshQuota(ctx context.Context, provider codex.Provider, file accountFile
 		return errors.New("한도·잔액을 조회할 수 없습니다")
 	}
 	saved, _, _ := states.Load(provider.ID, file.key)
+	if len(q.Windows) > 0 {
+		// Replace the previous window snapshot so renamed or removed buckets do not linger.
+		saved.Windows = nil
+	}
 	codex.MergeQuota(&saved, q)
 	if err := states.Save(provider.ID, file.key, saved, nil); err != nil {
 		return errors.New("한도·잔액을 저장할 수 없습니다")

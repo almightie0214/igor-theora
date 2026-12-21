@@ -8,8 +8,36 @@ import { matches, modelLabel, shortWindow } from './ModelPicker'
 export type UsedModel = {
   // efforts: null when the provider's list does not say, [] when the model takes none.
   transport?: 'cli'|'direct'; isolation?: AccountProvider['isolation']; provider: string; model: string; endpoint?: string; context_window?: number; efforts: string[] | null; service_tiers?: string[]; used: boolean; roles?: string[]
+  // The company whose accounts all try the model in one order.
+  group?: string; group_name?: string
 }
 export type UsedModelList = {models: UsedModel[]; problems: Record<string,string>; effort_candidates: string[]}
+
+/** A model under its company: every connection that lists it (same) tries it in the company's account order. */
+export type CompanyModel = {model: UsedModel; same: UsedModel[]}
+export const companyOf = (m: UsedModel) => m.group || m.provider
+
+/** Groups models by company, each model once; prefer picks which connection's row stands for a model. */
+export function byCompany(models: UsedModel[], prefer?: (m: UsedModel) => boolean) {
+  const groups: {id: string; name: string; models: CompanyModel[]}[] = []
+  for (const m of models) {
+    let group = groups.find(g => g.id === companyOf(m))
+    if (!group) groups.push(group = {id: companyOf(m), name: m.group_name || m.provider, models: []})
+    const entry = group.models.find(e => e.model.model === m.model)
+    if (!entry) group.models.push({model: m, same: [m]})
+    else {
+      entry.same.push(m)
+      if (prefer?.(m)) entry.model = m
+    }
+  }
+  return groups
+}
+
+/** How a company's model connects: API, CLI or both. */
+export function connections(same: UsedModel[]) {
+  const kinds = new Set<string>(same.map(m => m.transport === 'cli' ? 'CLI' : 'API'))
+  return ['API','CLI'].filter(k => kinds.has(k)).join('·')
+}
 
 const path = '/api/models/used'
 // Providers folded in the used-model dropdown, one id per line.
@@ -127,12 +155,14 @@ function Picker({data, name, refresh}: {data: UsedModelList; name: (id: string) 
     setFolded(next)
     savePreference(foldedKey, [...next].join('\n'))
   }
-  const ids = [...new Set(data.models.map(m => m.provider))]
+  // Models list under their company; a company with several connections names each row's.
+  const ids = [...new Set(data.models.map(companyOf))]
+  const groupName = (id: string) => data.models.find(m => companyOf(m) === id)?.group_name || name(id)
   const groups = ids.map(id => {
-    const all = data.models.filter(m => m.provider === id)
-    const rows = all.filter(m => !needle || matches(m, needle) || name(id).toLowerCase().includes(needle))
+    const all = data.models.filter(m => companyOf(m) === id)
+    const rows = all.filter(m => !needle || matches(m, needle) || groupName(id).toLowerCase().includes(needle))
       .toSorted((a, b) => rank.current.get(key(a))! - rank.current.get(key(b))!)
-    return {id, all, rows, count:all.filter(used).length}
+    return {id, all, rows, count:all.filter(used).length, mixed:new Set(all.map(m => m.provider)).size > 1}
   }).filter(g => g.rows.length)
   return <div className="um" ref={box} onKeyDown={onKeyDown}>
     <button aria-label="사용 모델 선택" ref={pick} className="um-pick" aria-haspopup="true" aria-expanded={open} onClick={toggle}>
@@ -143,19 +173,19 @@ function Picker({data, name, refresh}: {data: UsedModelList; name: (id: string) 
         value={query} onChange={e => setQuery(e.target.value)}/></label>
       {failure && <p className="model-error um-failure" role="alert">{failure}</p>}
       <div className="um-list" role="group" aria-label="사용 모델">{groups.length ? groups.map(g => <Fragment key={g.id}>
-        <h5><input type="checkbox" aria-label={name(g.id)+' 모델 전체 선택'} checked={g.count === g.all.length}
+        <h5><input type="checkbox" aria-label={groupName(g.id)+' 모델 전체 선택'} checked={g.count === g.all.length}
           ref={box => {if (box) box.indeterminate = g.count > 0 && g.count < g.all.length}}
           disabled={g.all.every(fixed) || g.all.some(m => key(m) in pending)}
           onChange={e => void save(g.all.filter(m => !fixed(m)),e.target.checked)}/>
           <button className="um-group" aria-expanded={!!needle || !folded.has(g.id)} onClick={() => fold(g.id)}>
-          <Icon name="down"/>{name(g.id)}<small>{g.count} / {g.all.length}</small></button></h5>
+          <Icon name="down"/>{groupName(g.id)}<small>{g.count} / {g.all.length}</small></button></h5>
         {(needle || !folded.has(g.id)) && g.rows.map(m => {
           const users = roles(m)
           return <label key={key(m)} className={'um-item' + (fixed(m) ? ' fixed' : '')}
             title={users ? users + '가 씀 · 역할에서 빼야 끌 수 있음' : undefined}>
             <input type="checkbox" checked={used(m)} disabled={fixed(m) || key(m) in pending} onChange={e => void save([m], e.target.checked)}/>
             <span title={m.model}><Marked text={modelLabel(m.model, m.provider)} query={needle}/>
-              {users && <span className="tag used">{users}</span>}</span>
+              {g.mixed && <span className="tag">{name(m.provider)}</span>}{users && <span className="tag used">{users}</span>}</span>
             <small className="num">{shortWindow(m.context_window) || '—'}</small><small>{effortRange(m.efforts)}</small>
           </label>
         })}</Fragment>) : <div className="um-empty">맞는 모델 없음</div>}</div>

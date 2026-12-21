@@ -21,7 +21,7 @@ export function FolderPick({repo, pick}: {repo: string; pick: (path: string) => 
     {path && <div className="fhead">
       <IconButton name="up" label="위 폴더" onClick={() => setPath(list ? list.parent : parentOf(path))}/>
       <span className="fpath" title={path}><bdi>{path}</bdi></span>
-      {list && <button className="btn" onClick={() => pick(list.path)}>고르기</button>}
+      {list && <button className="btn" onClick={() => pick(list.path)}>이 폴더 선택</button>}
     </div>}
     {read?.error && <div role="alert" className="input-error">{read.error}</div>}
     {list && <ul aria-label={path || '드라이브'}>{list.folders.map(f => <li key={f.path}>

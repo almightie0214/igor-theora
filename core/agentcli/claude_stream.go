@@ -2,6 +2,7 @@ package agentcli
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -142,15 +143,18 @@ func (s *claudeStream) result(p claudePacket) error {
 func (s *claudeStream) block(b claudeBlock, partial bool) {
 	switch b.Type {
 	case "text_delta", "text":
-		if b.Text == "" || !partial && s.partial {
+		if !partial && s.partial {
 			return
 		}
-		if s.resp.Timing.FirstOutput.IsZero() {
-			s.resp.Timing.FirstOutput = time.Now().UTC()
+		// A text block opens a message's words: one block per stretch between tool calls.
+		if b.Type == "text" {
+			s.split = true
+		}
+		if b.Text == "" {
+			return
 		}
 		s.partial = partial
-		s.text.WriteString(b.Text)
-		s.turn.Request.Stream.Text(b.Text)
+		s.say(b.Text)
 	case "tool_use":
 		// The authenticated MCP invocation records both arguments and result. Never
 		// replay a tool from an assistant echo or from a partial JSON delta.
@@ -180,11 +184,11 @@ func (s *claudeStream) permission(p claudePacket) error {
 
 // HTTP MCP does not carry the stdio request ID. Match each call to one
 // approved tool and input under the shared callback lock, even for parallel calls.
-func (s *claudeStream) invoke(name, args string) (ToolResult, error) {
+func (s *claudeStream) invoke(ctx context.Context, name, args string) (ToolResult, error) {
 	for id, call := range s.pending {
 		if call.HostTool == name && string(call.RawInput) == args {
 			delete(s.pending, id)
-			return s.turn.Invoke(name, args)
+			return s.turn.Invoke(ctx, name, args)
 		}
 	}
 	return ToolResult{Text: "error: 승인되지 않은 도구 요청입니다"}, nil

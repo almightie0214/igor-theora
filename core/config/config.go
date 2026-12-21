@@ -54,6 +54,15 @@ func checkProfile(profile string) error {
 }
 
 // SecretsDir is where the credentials of the given user profile live.
+// PlaygroundDir holds the folders of conversations started without a project, one per conversation.
+// It lies outside the Theora home, which the sandbox keeps out of write reach.
+func PlaygroundDir(profile string) string { return filepath.Join(profile, "theora-playground") }
+
+// IsPlayground reports whether repo is the folder of a conversation started without a project.
+func IsPlayground(profile, repo string) bool {
+	return profile != "" && repo != "" && fileio.NormalizedPath(filepath.Dir(repo)) == fileio.NormalizedPath(PlaygroundDir(profile))
+}
+
 func SecretsDir(profile string) (string, error) {
 	if err := checkProfile(profile); err != nil {
 		return "", err

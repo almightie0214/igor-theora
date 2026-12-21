@@ -107,9 +107,7 @@ func (x *executor) setStarting(cancel context.CancelFunc) {
 	x.l.mu.Lock()
 	x.starting = cancel
 	x.l.mu.Unlock()
-	if x.l.SandboxChanged != nil {
-		x.l.SandboxChanged(x.l.c.ID)
-	}
+	x.l.progressChanged()
 }
 
 // Do not let the session context close a running worker outside boxMu.

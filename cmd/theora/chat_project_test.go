@@ -3,6 +3,7 @@ package main_test
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,8 +12,152 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
+
+// A conversation started without a project works in an empty Git repository of its own, outside every project.
+// Asked to change a file in another folder, it writes there after the person allows it. Deleting the
+// archived conversation for good deletes its folder.
+func TestChatPlayground(t *testing.T) {
+	t.Parallel()
+	home, profile := configuredHome(t)
+	other := projectRepo(t)
+	cover := filepath.Join(other, "cover.txt")
+	testdir.Write(t, cover, "blue cover")
+	const ask = "Make the cover in the other project green."
+	steps := testdir.Steps(
+		testdir.Check(testdir.Text("Ready."), func(q codex.Request) {
+			if !strings.Contains(q.Instructions, "프로젝트 없이 시작했다") {
+				t.Error("the assistant was not told it works without a project")
+			}
+		}),
+		testdir.Fixed(testdir.CallReply("write", "path", cover, "content", "green cover")),
+		testdir.Fixed(testdir.Text("Changed.")))
+	s := chatOpen(t, home, profile, "", steps)
+	view := s.view(s.path)
+	if !view.Playground || !config.IsPlayground(profile, view.Repo) {
+		t.Fatalf("playground conversation: %+v", view.Conversation)
+	}
+	if info, err := os.Stat(filepath.Join(view.Repo, ".git")); err != nil || !info.IsDir() {
+		t.Fatal("the playground is not a Git repository", err)
+	}
+	var projects []struct{ Repo string }
+	s.get("/api/projects", &projects)
+	if slices.ContainsFunc(projects, func(p struct{ Repo string }) bool { return config.IsPlayground(profile, p.Repo) }) {
+		t.Fatal("a playground listed as a project", projects)
+	}
+	s.sendMessage(s.path, ask)
+	waitConsole(t, s.events, "permission to write in the other project", func() bool {
+		p := s.view(s.path).Pending
+		if p == nil {
+			return false
+		}
+		if p.Action != "write" {
+			t.Fatal(p)
+		}
+		s.call("POST", s.path+"/asks/"+p.ID, map[string]string{"decision": "allow_once"}, 200)
+		return true
+	})
+	s.chatAnswer(ask, "Changed.")
+	if data, err := os.ReadFile(cover); err != nil || string(data) != "green cover" {
+		t.Fatalf("cover = %q: %v", data, err)
+	}
+	s.call("POST", s.path+"/archive", nil, 200)
+	if _, err := os.Stat(view.Repo); err != nil {
+		t.Fatal("archiving removed the playground", err)
+	}
+	s.call("POST", "/api/archives/delete", map[string][]string{"ids": {view.ID}}, 200)
+	if _, err := os.Stat(view.Repo); !os.IsNotExist(err) {
+		t.Fatal("deleting the conversation left its playground", err)
+	}
+}
+
+// Project references suggest relative paths, never the contents of links or generated folders.
+func TestChatProjectFiles(t *testing.T) {
+	t.Parallel()
+	home, profile := testdir.Home(t)
+	repo := testdir.New(t)
+	for _, path := range []string{"web/Chat.tsx", "web/Sidebar.tsx", "Chat/index.ts", "a/MyChat.go", "a/OtherChat/n.go"} {
+		testdir.Write(t, filepath.Join(repo, path), "example")
+	}
+	for _, dir := range []string{".git", "node_modules", ".theora", "dist", ".vite", ".next", "vendor", "__pycache__", ".venv"} {
+		testdir.Write(t, filepath.Join(repo, "web", dir, "Chat.js"), "ignored")
+	}
+	linkFolder(t, filepath.Join(repo, "linked"), filepath.Join(repo, "web"))
+	c := startConsole(t, home, profile, "")
+	const endpoint = "/api/projects/files?repo="
+	find := func(q string) []string {
+		t.Helper()
+		var result struct{ Files []conversation.ProjectFile }
+		c.get(endpoint+url.QueryEscape(repo)+"&q="+url.QueryEscape(q), &result)
+		if result.Files == nil {
+			t.Fatal("missing file list")
+		}
+		var paths []string
+		for _, file := range result.Files {
+			name := file.Path
+			if file.Dir {
+				name += "/"
+			}
+			paths = append(paths, name)
+		}
+		return paths
+	}
+	if got := find("cHaT"); !slices.Equal(got, []string{"Chat/", "web/Chat.tsx", "Chat/index.ts", "a/MyChat.go", "a/OtherChat/", "a/OtherChat/n.go"}) {
+		t.Fatalf("ranked matches: %v", got)
+	}
+	if got := find(`WEB\s`); !slices.Equal(got, []string{"web/Sidebar.tsx"}) {
+		t.Fatalf("path match: %v", got)
+	}
+	if got := find("missing"); len(got) != 0 {
+		t.Fatal(got)
+	}
+	if got := find(""); len(got) != 9 || !slices.Equal(got[:3], []string{"Chat/", "a/", "web/"}) {
+		t.Fatalf("unfiltered paths: %v", got)
+	}
+	for i := range 51 {
+		testdir.Write(t, filepath.Join(repo, fmt.Sprintf("result-%02d", i)), "match")
+	}
+	if got := find("result"); len(got) != 50 || got[49] != "result-49" {
+		t.Fatalf("limited results: %v", got)
+	}
+	for _, bad := range []string{"", "web", filepath.Join(repo, "missing"), filepath.Join(repo, "web", "Chat.tsx"), filepath.Join(profile, ".theora", "secrets")} {
+		c.call("GET", endpoint+url.QueryEscape(bad), nil, 400)
+	}
+}
+
+// A foreground command stays visible until the process exits, even before the model replies.
+func TestChatToolActivity(t *testing.T) {
+	t.Parallel()
+	started, finish := make(chan struct{}, 1), make(chan struct{})
+	callback := testdir.Server(t, func(_ http.ResponseWriter, r *http.Request) {
+		started <- struct{}{}
+		select {
+		case <-r.Context().Done():
+		case <-t.Context().Done():
+		case <-finish:
+		}
+	})
+	c := actionConsole(t, testdir.Fixed(riskScores(0.1, 0.1, 0.1)))
+	c.mode = "full"
+	testdir.Write(t, filepath.Join(c.repo, "check.cjs"), fmt.Sprintf(`require("node:http").get(%q, res => res.resume())`, callback))
+	c.sandboxOpen()
+	c.sandboxSend("Check the project", testdir.CallReply("shell", "command", "node check.cjs"))
+	nextEvent(t, c.eventsCh, "sandbox", filepath.Base(c.path))
+	receive(t, started, c.eventsCh, "running command")
+	if got := c.view(c.path).Activity; got != "명령 실행 중 · node check.cjs" {
+		t.Fatalf("running activity = %q", got)
+	}
+	close(finish)
+	nextEvent(t, c.eventsCh, "sandbox", filepath.Base(c.path))
+	if got := c.view(c.path).Activity; got != "" {
+		t.Fatalf("completed activity = %q", got)
+	}
+	if out := c.sandboxResult("Check the project"); !strings.Contains(out, "exit_code=0") {
+		t.Fatal(out)
+	}
+}
 
 // Behavior 8: asking for a phrase in the project gets an answer naming the file that contains it.
 func TestSRTChatFindPhrase(t *testing.T) {

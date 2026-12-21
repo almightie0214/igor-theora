@@ -108,7 +108,7 @@ func TestCustomProviderAccounts(t *testing.T) {
 		t.Fatal("no-key account missing or credentials exposed")
 	}
 	key := local.ID + "~2"
-	c.call("PUT", "/api/accounts/order", map[string]any{"provider": local.ID, "accounts": []string{key, local.ID}}, 200)
+	c.call("PUT", "/api/accounts/order", map[string]any{"group": local.ID, "accounts": []string{key, local.ID}}, 200)
 	c.call("PUT", "/api/accounts/"+key+"/name", map[string]string{"provider": local.ID, "name": "보조"}, 200)
 	empty := config.ProviderSettings{Custom: []config.CustomProvider{}}
 	if !bytes.Contains(c.call("PUT", settingsProviders, empty, 400), []byte("계정")) {

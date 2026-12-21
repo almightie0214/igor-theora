@@ -2,7 +2,7 @@ import { useState, type ButtonHTMLAttributes, type Ref } from 'react'
 import { IconButton as AstryxIconButton } from '@astryxdesign/core/IconButton'
 
 import {
-  Plus, Terminal, Network, Folder, File, ListChecks, Pencil, GripVertical,
+  Plus, Terminal, Network, Folder, File, Pin, PinOff, Folders, ListChecks, Pencil, GripVertical,
   Eye, EyeOff, Code, Expand, Download, LayoutDashboard, SquarePlus, Minus, Scan,
   MessageSquare, Save, ArrowUp, SquarePen, ArrowRight, Undo2, Paperclip, Square,
   Play, ChevronRight, ChevronLeft, ChevronDown, ChevronUp, RefreshCw, Copy, PanelRight,
@@ -12,7 +12,7 @@ import {
 } from 'lucide-react'
 
 const shapes = {
-  plus: Plus, term: Terminal, graph: Network, folder: Folder, file: File,
+  plus: Plus, term: Terminal, graph: Network, folder: Folder, file: File, pin: Pin, unpin: PinOff, folders: Folders,
   todo: ListChecks, pencil: Pencil, grip: GripVertical, eye: Eye, eyeOff: EyeOff, code: Code,
   expand: Expand, dl: Download, canvas: LayoutDashboard, tocanvas: SquarePlus, minus: Minus,
   fit: Scan, comment: MessageSquare, save: Save, send: ArrowUp, newc: SquarePen,

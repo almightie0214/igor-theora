@@ -104,7 +104,7 @@ func (a *consoleAPI) renameAccount(r *http.Request) (any, error) {
 
 func (a *consoleAPI) orderAccounts(r *http.Request) (any, error) {
 	var body struct {
-		Provider string
+		Group    string
 		Accounts []string
 	}
 	if err := decode(r, &body, 64<<10); err != nil {
@@ -118,7 +118,7 @@ func (a *consoleAPI) orderAccounts(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	err = registry.SetAccountOrder(r.Context(), dir, body.Provider, body.Accounts)
+	err = registry.SetAccountOrder(r.Context(), dir, body.Group, body.Accounts)
 	if errors.Is(err, provider.ErrInvalidOrder) {
 		return nil, &apiError{400, err.Error()}
 	}

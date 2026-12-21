@@ -25,7 +25,7 @@ export function QuotaBars({windows, now, short}: {windows: QuotaWindow[]; now: n
     const when = until(w.resets_at, now)
     const reset = when && (when === '지금' ? '지금 초기화' : left === 0 ? when + ' 뒤까지 건너뜀' : when + ' 뒤 초기화')
     return [
-      <span key={'b' + i} className="qbar" role="img" aria-label={w.label + (left === null ? '' : ' ' + left + '% 남음')}>
+      <span key={'b' + i} className="qbar" role="img" title={w.label} aria-label={w.label + (left === null ? '' : ' ' + left + '% 남음')}>
         {left !== null && <i className={left <= 20 ? 'low' : ''} style={{width: left + '%'}}/>}
         <span>{w.label}</span>{left !== null && <b>{left}% 남음</b>}
       </span>,

@@ -35,7 +35,11 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 /* sidebar list: every row starts where the rows above it put their text, leaving the icon column to the fold button a conversation with Tasks carries; its Tasks sit one step in */
 .task-scroll .srow { padding-left: 32px }
 .task-scroll .srow.sub { padding-left: 44px }
-.conv { position: relative }
+.conv { position: relative; display: flex; align-items: center }
+.conv .srow { flex: 1 }
+.conv .pin { opacity: 0 }
+.conv:is(:hover,:focus-within) .pin, .conv .pin[aria-pressed=true] { opacity: 1 }
+@media (hover: none) { .conv .pin { opacity: 1 } }
 .conv:has(.archive-menu) .srow { background: var(--hover) }
 .menu.archive-menu { box-shadow: 0 6px 20px rgb(0 0 0/.16) }
 .fold { position: absolute; inset: 0 auto 0 4px; width: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; display: grid; place-items: center }
@@ -83,7 +87,7 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
   @keyframes sheet-enter { from { transform: translateY(100%) } }
 }
 @media (pointer: coarse), (max-width: 759.98px) {
-  .frame .ib, .frame :is(.srow,.tpick,.btn,.ptab,.fchip,.proj,.pick,.pick select,.menu button,summary,.qbtn,.cchip,.cchip .go) { min-height: 44px }
+  .frame .ib, .frame :is(.srow,.project-fold,.tpick,.btn,.ptab,.fchip,.proj,.pick,.pick select,.menu button,summary,.qbtn,.cchip,.cchip .go) { min-height: 44px }
   .frame .ib, .frame .ptab, .frame .fold { min-width: 44px }
   .frame .task-scroll .srow { padding-left: 52px }
   .frame .task-scroll .srow.sub { padding-left: 64px }

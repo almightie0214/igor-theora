@@ -89,7 +89,9 @@ func (a *fixtureAgent) claudeInput(home string) string {
 		insist(claudeOption("--resume") == "session-"+filepath.Base(home)+"-"+a.model, "wrong resume")
 	}
 	mcp := claudeOption("--mcp-config")
-	system := claudeOption("--append-system-prompt-file")
+	// Theora's instructions replace Claude Code's default system prompt instead of following it.
+	system := claudeOption("--system-prompt-file")
+	insist(!slices.ContainsFunc(os.Args, func(arg string) bool { return strings.HasPrefix(arg, "--append-system-prompt") }), "default prompt kept")
 	insist(filepath.Dir(mcp) == filepath.Dir(system) && filepath.Dir(filepath.Dir(mcp)) == home, "unprotected prompt")
 	a.instructions = string(claudeFile(system))
 	var doc struct {
@@ -195,6 +197,22 @@ func (a *fixtureAgent) claudeAssistant(key, prompt string) string {
 		mustFixture(err)
 		claudeDelta(addr + " " + a.host.URL)
 		time.Sleep(time.Minute)
+	case strings.Contains(prompt, "mid-turn"):
+		// Keep working until a word sent during the turn comes back in a tool result.
+		claudeDelta("waiting")
+		const label = "[작업 중에 사람이 보낸 말]\n"
+		for range 1500 {
+			out := a.invoke("todo", wire{"items": []wire{{"body": "wait", "status": "done"}}})
+			if _, word, ok := strings.Cut(out, label); ok {
+				return "got " + word
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		panic("no word arrived during the turn")
+	case strings.Contains(prompt, "company-order"):
+		return "company " + key + " " + a.model
+	case strings.Contains(prompt, "card-wait"):
+		return a.claudeCards()
 	case strings.Contains(prompt, "srt-probe"):
 		file := filepath.ToSlash(filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "fixture-login"))
 		codexFile := filepath.ToSlash(filepath.Join(codexHome(os.Getenv("HOME"), codexID), "fixture-login"))
@@ -204,6 +222,14 @@ func (a *fixtureAgent) claudeAssistant(key, prompt string) string {
 	case strings.Contains(prompt, "ask-card"):
 		claudeEvent(wire{"type": "system", "subtype": "init", "session_id": "session-" + key + "-" + a.model})
 		claudeEvent(wire{"type": "stream_event", "event": wire{"type": "message_start", "message": wire{"usage": wire{"input_tokens": 50, "cache_read_input_tokens": 30, "cache_creation_input_tokens": 12}}}})
+		// A first message before a tool call, as Claude Code streams it, then the next message's words.
+		claudeEvent(wire{"type": "stream_event", "event": wire{"type": "content_block_start", "content_block": wire{"type": "text", "text": ""}}})
+		claudeDelta("check")
+		claudeDelta("ing")
+		claudeEvent(wire{"type": "assistant", "message": wire{"content": []wire{{"type": "text", "text": "checking"}}}})
+		a.invoke("todo", wire{"items": []wire{{"body": "ask", "status": "done"}}})
+		claudeEvent(wire{"type": "stream_event", "event": wire{"type": "message_start", "message": wire{"usage": wire{"input_tokens": 50}}}})
+		claudeEvent(wire{"type": "stream_event", "event": wire{"type": "content_block_start", "content_block": wire{"type": "text", "text": ""}}})
 		claudeDelta("ask")
 		claudeDelta("ing ")
 		args := wire{"path": "approved.txt", "content": "allowed"}
@@ -214,6 +240,34 @@ func (a *fixtureAgent) claudeAssistant(key, prompt string) string {
 		return a.claudeHistory(key, prompt)
 	}
 	return ""
+}
+
+// claudeCards calls ask_human as Claude Code does: it abandons a call whose reply has not begun
+// within 60 seconds, so the reply must begin while the card waits, and it may stop waiting.
+func (a *fixtureAgent) claudeCards() string {
+	args := wire{"questions": []wire{{"question": "계속할까요?", "header": "진행", "options": []wire{{"label": "예", "description": "계속함"}, {"label": "아니오", "description": "멈춤"}}}}}
+	call := wire{"name": "ask_human", "arguments": args}
+	a.control("mcp__theora__ask_human", args, "allow")
+	resp := a.openMCP("tools/call", call)
+	mustFixture(os.WriteFile("card-open", nil, 0600))
+	answer := mcpResult(mcpMessage(resp.Body))
+	resp.Body.Close()
+	text := answer["content"].([]any)[0].(wire)["text"].(string)
+	insist(answer["isError"] == false && strings.Contains(text, `"예"`), answer)
+	a.control("mcp__theora__ask_human", args, "allow")
+	resp = a.openMCP("tools/call", call)
+	// The test shows the card first, then lets the agent leave.
+	for i := 0; ; i++ {
+		if _, err := os.Stat("leave-card"); err == nil {
+			break
+		}
+		insist(i < 1500, "card never shown")
+		time.Sleep(20 * time.Millisecond)
+	}
+	resp.Body.Close()
+	// Theora serves the next call only after it has ended the one left behind.
+	a.invoke("todo", wire{"items": []wire{{"body": "after card", "status": "done"}}})
+	return "left"
 }
 
 func (a *fixtureAgent) claudeReadAndEdit() {
@@ -243,14 +297,14 @@ func (a *fixtureAgent) claudeHistory(key, prompt string) string {
 		return "changed"
 	case strings.Contains(prompt, "switch-api"):
 		insist(key == claudeID && a.resumed, "wrong API handoff")
-		a.invoke("todo", wire{"items": []wire{{"body": "before API", "status": "todo"}}})
+		a.invoke("todo", wire{"items": []wire{{"body": "before API", "status": "done"}}})
 		claudeEvent(wire{"type": "assistant", "error": "authentication_failed", "message": wire{"content": []wire{}}})
 		claudeEvent(wire{"type": "result", "is_error": true, "subtype": "error_during_execution", "result": "request id req_53748c429603"})
 		return ""
 	case strings.Contains(prompt, "switch-account"):
 		if key == claudeID+"-2" {
 			insist(a.resumed && !strings.Contains(prompt, "first-message"), "failed to resume second account")
-			a.invoke("todo", wire{"items": []wire{{"body": "before quota", "status": "todo"}}})
+			a.invoke("todo", wire{"items": []wire{{"body": "before quota", "status": "done"}}})
 			claudeRate("rejected")
 			claudeEvent(wire{"type": "result", "is_error": true, "subtype": "error_during_execution", "result": "request id req_53748c401603"})
 			return ""

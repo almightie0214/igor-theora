@@ -1,7 +1,46 @@
+.chat-stage{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;container-type:inline-size}
 .chat{flex:1;overflow:auto;padding:20px 24px 12px;min-height:0}
+.chat-outline{position:absolute;inset:16px auto 16px 8px;display:flex;align-items:center;pointer-events:none;z-index:1}
+/* The sidebar and panel can leave less space than the viewport suggests. */
+@container (max-width:880px){.chat-outline{display:none}}
+@media(max-width:900px){.chat-outline{display:none}}
+.outline-rail,.outline-list{position:relative;pointer-events:auto;max-height:100%}
+.outline-rail{display:flex;flex-direction:column;width:40px;min-height:40px;padding:10px 6px;background:none;border:none;cursor:pointer;border-radius:10px;overflow:hidden}
+.outline-rail[aria-expanded=true]{background:var(--hover)}
+.outline-rail span{position:relative;display:flex;align-items:center;flex:1 1 12px;min-height:4px;color:var(--muted)}
+.outline-rail span::before{content:"";width:12px;height:2px;border-radius:2px;background:currentColor;opacity:.5;transition:width var(--t-fast)}
+.outline-rail span[aria-current]{color:var(--accent-fg)}
+.outline-rail span[aria-current]::before{width:20px;opacity:1}
+.outline-rail .changed::after{content:"";position:absolute;right:0;width:4px;height:4px;border-radius:50%;background:currentColor}
+.outline-list{width:320px;padding:5px;overflow:auto;overscroll-behavior:contain;box-shadow:0 6px 24px var(--line);animation:fade var(--t-base)}
+.outline-list button,.todo-strip button,.turn-summary{display:flex;align-items:center;gap:8px;width:100%;min-height:34px;padding:4px 10px;border:none;background:none;cursor:pointer;border-radius:7px;font-size:13px;text-align:left;color:var(--soft)}
+.outline-list button:hover,.todo-strip button:hover{background:var(--hover);color:var(--ink)}
+.chat-bottom:hover,.turn-changes:has(.turn-summary:hover){background:var(--recess);color:var(--ink);border-color:var(--line-strong)}
+.outline-list button[aria-current]{background:var(--sel);color:var(--accent-fg)}
+.outline-list span:first-child,.outline-list time,.todo-strip small{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.outline-list span:first-child{min-width:2ch;text-align:right}
+.outline-list span:nth-child(2),.todo-strip span{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.outline-list small{font-size:11px;padding:1px 5px;border-radius:5px;background:var(--recess);white-space:nowrap}
+.chat-bottom{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);display:grid;place-items:center;width:36px;height:36px;border:1px solid var(--line);border-radius:50%;background:var(--raised);box-shadow:0 2px 10px var(--line);cursor:pointer}
+.chat-bottom .dot{position:absolute;top:0;right:0;box-shadow:0 0 0 2px var(--bg)}
+.ccol.todo-strip{padding-bottom:4px}
+.todo-strip button>svg:first-child{color:var(--accent-fg)}
+.turn-changes{position:relative;display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin:0 0 14px;padding:4px 8px}
+.turn-summary{width:auto;padding-inline:2px;gap:5px}
+.turn-summary::after{content:"";position:absolute;inset:0}
+.turn-path{position:relative;min-width:0;max-width:100%;flex:0 1 auto;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:12px/2 var(--mono);color:var(--soft);background:var(--recess);border:0;border-radius:6px;padding:0 7px;cursor:pointer}
+.turn-path:hover{color:var(--accent-fg);background:var(--sel)}
+.turn-changes small{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(pointer:coarse),(max-width:759.98px){
+  .chat-bottom{width:44px;height:44px}
+  .todo-strip button,.turn-path,.turn-summary,.outline-list button{min-height:44px}
+}
 .chat>div,.ccol>div{max-width:760px;margin:0 auto}
 .msg{margin:0 0 14px}
+.msg.within{margin-bottom:6px}
 .msg.me{display:flex;justify-content:flex-end;align-items:center;gap:8px}
+.msg.me.jump>div{animation:word-highlight 1.2s ease-out}
+@keyframes word-highlight{from{box-shadow:0 0 0 2px var(--accent-fg)}to{box-shadow:0 0 0 2px transparent}}
 .msg.me>div{background:var(--recess);border-radius:12px;padding:8px 12px;max-width:80%}
 .message-meta{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
 .message-meta time{white-space:nowrap}
@@ -26,7 +65,7 @@
 .toolsum code{font:.9em var(--mono)}
 .toolsum span,.toolsum b,.permission-line time{flex:none}
 .dayl{font-size:12px;color:var(--muted);text-align:center;margin:4px 0 14px}
-.working{font-size:13px;color:var(--muted);display:flex;gap:6px;align-items:center}
+.working{overflow-wrap:anywhere;font-size:13px;color:var(--muted);display:flex;gap:6px;align-items:center}
 /* a Task registered in this conversation: one folded line; click = show it in the panel */
 .tline{display:flex;align-items:center;gap:8px;width:100%;height:32px;padding:0 6px 0 10px;margin:0 0 14px;border:1px solid var(--line);border-radius:8px;background:var(--raised);font-size:13px;color:var(--soft);cursor:pointer;text-align:left;white-space:nowrap}
 .tline:hover{background:var(--hover)}
@@ -49,7 +88,16 @@
 .wrow [role=group]{display:flex;gap:2px;flex:none}
 .ccol{flex:none;padding:0 24px 14px}
 .ccol.err-col{padding-bottom:0}
-.cbox{background:var(--raised);border:1px solid var(--line-strong);border-radius:12px;padding:8px 8px 8px 12px}
+.composer-menu{position:absolute;bottom:calc(100% + 6px);left:0;right:0;z-index:2;max-height:min(300px,36dvh);padding:4px;overflow:auto;overscroll-behavior:contain;box-shadow:0 6px 20px var(--line)}
+.empty .composer-menu{max-height:clamp(64px,calc(50dvh - 150px),300px)}
+.composer-menu [role=option]{display:flex;align-items:center;gap:8px;min-height:32px;padding:4px 8px;border-radius:6px;cursor:pointer;color:var(--soft);font-size:13px}
+.composer-menu [role=option]:hover{background:var(--hover)}
+.composer-menu [aria-selected=true]{background:var(--sel);color:var(--ink)}
+.composer-menu [role=option] span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.composer-menu .dim{margin-left:auto;max-width:60%}
+.composer-menu p{margin:4px 8px;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+@media(pointer:coarse),(max-width:759.98px){.composer-menu [role=option]{min-height:44px}}
+.cbox{position:relative;background:var(--raised);border:1px solid var(--line-strong);border-radius:12px;padding:8px 8px 8px 12px}
 .cbox textarea{width:100%;border:0;outline:0;background:transparent;resize:none;font:14px/1.5 var(--sans);color:var(--ink);field-sizing:content;min-height:44px;max-height:40vh;overflow-y:auto}
 .cbox textarea::placeholder{color:var(--muted)}
 .cbox .row{display:flex;align-items:center;gap:8px}
@@ -95,6 +143,11 @@
 .thumbnail{background:transparent;border:0;border-radius:8px;padding:3px;cursor:pointer}
 .thumbnail:hover{background:var(--hover)}
 .thumbnail img{display:block;max-width:96px;max-height:72px;border-radius:6px}
+/* The remove button sits on the picture's top right corner and shows while the pointer is over it. */
+.thumbs>span:has(.thumb-remove){position:relative}
+.thumbs .thumb-remove{position:absolute;top:-2px;right:-2px;width:22px;min-width:22px;height:22px;border-radius:50%;background:var(--bg);box-shadow:0 0 0 1px var(--line);opacity:0}
+.thumbs>span:hover .thumb-remove,.thumbs .thumb-remove:focus-visible{opacity:1}
+@media (pointer: coarse){.thumbs .thumb-remove{opacity:1;width:28px;min-width:28px;height:28px}}
 /* image viewer: the whole screen, a fixed stage the picture fits into, so the viewer never follows the picture's size */
 .image-viewer.astryx-dialog{background:rgb(10 10 12/.92);color:#eee;padding:0;border:0;box-shadow:none}
 .viewer-stage{position:absolute;inset:56px 88px 64px;display:flex;align-items:center;justify-content:center}
@@ -119,9 +172,22 @@
 .modal-head{display:flex;align-items:center;justify-content:space-between;margin:0 0 6px}
 .modal-head h3{font-size:14px;font-weight:600;margin:0}
 fieldset.permit-fields{border:0;margin:0;padding:0}
-.project-list>button:not(.btn){display:block;width:100%;text-align:left;color:var(--soft);padding:4px;background:transparent;border:0}
-.project-list small{color:var(--muted);overflow-wrap:anywhere}
+/* project chooser: a bordered path field, then one two-line row per choice (name, then where it is) */
+.project-list{display:flex;flex-direction:column;gap:2px;font-size:13px}
+.project-pick{display:flex;flex-direction:column;align-items:flex-start;gap:1px;width:100%;padding:7px 10px;border:0;border-radius:8px;background:transparent;color:var(--ink);text-align:left;cursor:pointer;font:inherit}
+.project-pick:hover,.project-pick:focus-visible{background:var(--hover)}
+.project-pick.cur{background:var(--sel)}
+.project-pick b{font-weight:500;line-height:18px}
+.project-pick small{font-size:12px;line-height:16px;color:var(--muted);overflow-wrap:anywhere}
+.project-pick .project-repo{font-family:var(--mono);font-size:11.5px}
+.project-list>.input-error{margin:0 2px 6px;font-size:12px}
 .project-list>button~.folders{border-top:1px solid var(--line);margin-top:6px;padding-top:6px}
+.project-path{display:flex;align-items:center;gap:6px;margin-bottom:8px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.project-path input{flex:1;min-width:0;height:32px;padding:0 10px;border:1px solid var(--line-strong);border-radius:6px;background:var(--raised);color:var(--ink);font:13px var(--sans)}
+.project-path input::placeholder{color:var(--muted)}
+.project-path input:focus{outline:2px solid var(--accent-fg);outline-offset:-1px}
+.project-path .btn:disabled{opacity:.5;cursor:default}
+.project-path~.folders{border-bottom:1px solid var(--line);margin-bottom:6px;padding-bottom:6px}
 .fhead{display:flex;align-items:center;gap:6px}
 .fpath{flex:1;min-width:0;font:12px var(--mono);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left}
 .folders ul{list-style:none;margin:4px 0 0;padding:0;max-height:50dvh;overflow:auto}

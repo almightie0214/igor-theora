@@ -65,6 +65,15 @@ it('크기를 보고하지 않은 CLI도 고르고 에이전트 자체 격리와
   await vi.waitFor(() => expect(saves).toEqual([claude]))
   await open(conversation({model:claude}))
   await element('small[title*="theora-srt"]','CLI')
+  // Every account of a company tries a model any of its providers lists, so the menu shows it once under the company.
+  const company = {group:'openai',group_name:'OpenAI',used:true,efforts:['low'],context_window:100000}
+  reply('/api/models/used',list([{provider:'codex-cli',model:'astra',transport:'cli',isolation:'agent',...company},
+    {provider:'openai',model:'astra',transport:'direct',...company},{provider:'openai',model:'chat',transport:'direct',...company}]))
+  await open(conversation({model:{provider:'openai',model:'astra',effort:'low'}}))
+  const merged = await element('select[aria-label="대화 모델"]','chat') as HTMLSelectElement
+  expect(Array.from(merged.querySelectorAll('optgroup'),g => g.label)).toEqual(['OpenAI'])
+  expect(Array.from(merged.options,o => o.value)).toEqual(['openai/astra','openai/chat'])
+  await element('small','API·CLI')
 })
 
 it('Codex 대화와 역할에서 CLI 모델의 서비스 등급을 선택한다', async () => {
@@ -72,7 +81,7 @@ it('Codex 대화와 역할에서 CLI 모델의 서비스 등급을 선택한다'
   const model = {...target,transport:'cli',isolation:'agent',used:true,efforts:['low','high'],service_tiers:['priority']}
   reply('/api/models/used',list([model]))
   reply('/api/models',[model])
-  reply('/api/accounts',{providers:[{id:target.provider,name:'Codex',transport:'cli',isolation:'agent'}],accounts:[]})
+  reply('/api/accounts',{providers:[{id:target.provider,name:'Codex',transport:'cli',isolation:'agent',group:'openai',group_name:'OpenAI'}],accounts:[]})
   const saves:unknown[] = []
   reply('/api/conversations/spring/model',(options:RequestInit) => {saves.push(JSON.parse(String(options.body)));return Response.json({})})
   await open(conversation({model:target}))
@@ -126,7 +135,8 @@ it('사용 모델 드롭다운에서 찾아 바로 켜고 끄며, Esc는 드롭�
     if (req.method === 'PUT') return save(req)
     return Response.json({models,problems})
   })
-  reply('/api/accounts',{providers:[{id:'anthropic',name:'Anthropic'},{id:'openai',name:'OpenAI'},{id:'coral',name:'Coral'}],accounts:[]})
+  reply('/api/accounts',{providers:[{id:'anthropic',name:'Anthropic',group:'anthropic',group_name:'Anthropic'},{id:'openai',name:'OpenAI',group:'openai',group_name:'OpenAI'},
+    {id:'coral',name:'Coral',group:'coral',group_name:'Coral'}],accounts:[]})
   reply('/api/models',[])
   reply('/api/settings/roles',{roles:{assistant:[],reader:[],judge:[],implementer:[],reviewer:[],orchestrator:[]}})
   let finish!: (ok:boolean) => void
@@ -210,7 +220,7 @@ it('사용 모델 드롭다운에서 찾아 바로 켜고 끄며, Esc는 드롭�
 it('켠 모델이 없으면 역할 추가 단추를 감추고, 목록을 못 읽으면 메뉴에 원인을 보인다', async () => {
   const empty = {assistant:[],reader:[],judge:[],implementer:[],reviewer:[],orchestrator:[]}
   reply('/api/settings/roles',{roles:empty})
-  reply('/api/accounts',{providers:[{id:'openai',name:'OpenAI'}],accounts:[]})
+  reply('/api/accounts',{providers:[{id:'openai',name:'OpenAI',group:'openai',group_name:'OpenAI'}],accounts:[]})
   reply('/api/models',[])
   let fail = false
   reply('/api/models/used',() => fail ? Response.json({error:'목록 읽기 실패'},{status:500}) : Response.json(list([])))
@@ -229,7 +239,7 @@ it('설정 파일의 effort가 목록과 맞지 않아 건너뛰는 대상은 �
   const vague = {provider:'openai',model:'vague',effort:''}
   reply('/api/settings/roles',{roles:{assistant:[],reader:[plain,vague],judge:[],implementer:[],reviewer:[],orchestrator:[]},
     target_problems:{reader:{'openai/plain':'effort "low"를 지원하지 않습니다(지원: 없음)','openai/vague':'목록이 effort를 알려 주지 않아 effort를 적어야 합니다'}}})
-  reply('/api/accounts',{providers:[{id:'openai',name:'OpenAI'}],accounts:[]})
+  reply('/api/accounts',{providers:[{id:'openai',name:'OpenAI',group:'openai',group_name:'OpenAI'}],accounts:[]})
   reply('/api/models',[{provider:'openai',model:'plain',configured:false,context_window:100000,efforts:[],service_tiers:[]},
     {provider:'openai',model:'vague',configured:false,context_window:100000,efforts:null,service_tiers:null}])
   reply('/api/models/used',list([{provider:'openai',model:'plain',used:true,context_window:100000,efforts:[],roles:['reader']}]))

@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,11 +38,6 @@ func (cmd Command) run(ctx context.Context, out io.Writer, args ...string) error
 }
 
 func (cmd Command) Login(ctx context.Context, out io.Writer) error {
-	if cmd.Provider.ID == "agy" {
-		if _, err := cmd.Status(ctx); err == nil {
-			return nil
-		}
-	}
 	args := []string{"login"}
 	if cmd.Provider.ID == "claude-cli" {
 		args = []string{"auth", "login"}
@@ -70,16 +65,36 @@ func (cmd Command) Status(ctx context.Context) (string, error) {
 		if err := cmd.run(ctx, &out, "auth", "status"); err != nil {
 			return "", err
 		}
-		var status struct{ LoggedIn *bool }
-		if json.Unmarshal(out.Bytes(), &status) == nil && status.LoggedIn != nil && !*status.LoggedIn {
-			return "", errors.New("Claude Code 로그인이 필요합니다")
+		var status struct {
+			LoggedIn *bool
+			Email    string
+		}
+		if json.Unmarshal(out.Bytes(), &status) == nil {
+			if status.LoggedIn != nil && !*status.LoggedIn {
+				return "", errors.New("Claude Code 로그인이 필요합니다")
+			}
+			return strings.TrimSpace(status.Email), nil
 		}
 		return "", nil
 	}
 	if cmd.Provider.ID == "agy" {
-		return "", cmd.run(ctx, nil, "login", "--status")
+		var out bytes.Buffer
+		if err := cmd.run(ctx, &out, "login", "--status"); err != nil {
+			return "", err
+		}
+		return statusEmail(out.String()), nil
 	}
 	return "", cmd.inspect(ctx, func(_ *client, _ initialization, _ string) error { return nil })
+}
+
+func statusEmail(text string) string {
+	for _, field := range strings.Fields(text) {
+		token := strings.Trim(field, ".,;:()[]<>\"'")
+		if at := strings.IndexByte(token, '@'); at > 0 && at < len(token)-1 {
+			return token
+		}
+	}
+	return ""
 }
 func (cmd Command) Logout(ctx context.Context) error {
 	if cmd.Provider.ID == "agy" {
@@ -129,8 +144,6 @@ func addOptions(list map[string]codex.Model, options []modelOption) {
 	}
 }
 
-var geminiID = regexp.MustCompile(`\bgemini-[a-z0-9][a-z0-9.-]*`)
-
 func (cmd Command) Models(ctx context.Context) (map[string]codex.Model, error) {
 	list := map[string]codex.Model{}
 	if cmd.Provider.ID == "codex-cli" {
@@ -143,23 +156,6 @@ func (cmd Command) Models(ctx context.Context) (map[string]codex.Model, error) {
 		}
 		return list, nil
 	}
-	if cmd.Provider.ID == "agy" {
-		var b bytes.Buffer
-		if err := cmd.run(ctx, &b, "models"); err != nil {
-			return nil, err
-		}
-		var opts []modelOption
-		if json.Unmarshal(b.Bytes(), &opts) == nil {
-			addOptions(list, opts)
-		} else {
-			for _, name := range geminiID.FindAllString(b.String(), -1) {
-				list[name] = codex.Model{}
-			}
-		}
-		if len(list) > 0 {
-			return list, nil
-		}
-	}
 	err := cmd.inspect(ctx, func(c *client, init initialization, dir string) error {
 		addOptions(list, init.Meta.ModelState.AvailableModels)
 		if len(list) > 0 {
@@ -169,29 +165,85 @@ func (cmd Command) Models(ctx context.Context) (map[string]codex.Model, error) {
 		if err := c.call("session/new", object{"cwd": dir, "mcpServers": []object{}}, &info); err != nil {
 			return err
 		}
-		addOptions(list, info.Models.AvailableModels)
-		var levels []string
-		for _, o := range info.ConfigOptions {
-			if o.ID == info.option("model") {
-				addOptions(list, o.Options)
-			} else if o.ID == info.option("thought_level") {
-				for _, level := range o.Options {
+		collectACPModels(list, info)
+		return nil
+	})
+	return list, err
+}
+
+func collectACPModels(list map[string]codex.Model, info sessionInfo) {
+	modelOpt, effortOpt := info.option("model"), info.option("thought_level")
+	var levels []string
+	for _, o := range info.ConfigOptions {
+		if o.ID == modelOpt {
+			addOptions(list, o.Options)
+		} else if o.ID == effortOpt {
+			for _, level := range o.Options {
+				if level.Value != "" {
 					levels = append(levels, level.Value)
 				}
 			}
 		}
-		if len(list) == 0 {
-			list["default"] = codex.Model{}
+	}
+	if len(list) == 0 {
+		addOptions(list, info.Models.AvailableModels)
+	}
+	if len(list) == 0 {
+		list["default"] = codex.Model{}
+	}
+	assignACPEfforts(list, info.Models.AvailableModels, levels)
+}
+
+// When availableModels expands <model>-<effort> variants beside configOptions, keep base
+// models only and derive each model's supported efforts from those variants.
+func assignACPEfforts(list map[string]codex.Model, available []modelOption, levels []string) {
+	if len(levels) == 0 {
+		return
+	}
+	perModel, expanded := modelEffortMap(list, available, levels)
+	for name, m := range list {
+		if m.Efforts != nil {
+			continue
 		}
-		for name, m := range list {
-			if m.Efforts == nil {
-				m.Efforts = levels
-				list[name] = m
+		if expanded {
+			m.Efforts = orderedEfforts(levels, perModel[name])
+		} else {
+			m.Efforts = levels
+		}
+		list[name] = m
+	}
+}
+
+func modelEffortMap(list map[string]codex.Model, available []modelOption, levels []string) (map[string][]string, bool) {
+	perModel := map[string][]string{}
+	expanded := false
+	for _, opt := range available {
+		id := cmp.Or(opt.ModelID, opt.ID, opt.Value)
+		for _, level := range levels {
+			base, ok := strings.CutSuffix(id, "-"+level)
+			if !ok || base == "" {
+				continue
+			}
+			if _, known := list[base]; !known {
+				continue
+			}
+			expanded = true
+			if !slices.Contains(perModel[base], level) {
+				perModel[base] = append(perModel[base], level)
 			}
 		}
-		return nil
-	})
-	return list, err
+	}
+	return perModel, expanded
+}
+
+func orderedEfforts(levels, supported []string) []string {
+	var ordered []string
+	for _, level := range levels {
+		if slices.Contains(supported, level) {
+			ordered = append(ordered, level)
+		}
+	}
+	return ordered
 }
 func (cmd Command) inspect(ctx context.Context, fn func(*client, initialization, string) error) (err error) {
 	dir, err := os.MkdirTemp("", "theora-acp-")
@@ -242,28 +294,50 @@ func parseQuota(raw []byte) (codex.Quota, error) {
 	if json.Unmarshal(raw, &doc) != nil {
 		return q, codex.ErrQuotaFormat
 	}
-	var walk func(string, any)
-	walk = func(label string, value any) {
+	var walk func(string, string, any)
+	walk = func(group, label string, value any) {
 		switch v := value.(type) {
 		case []any:
 			for _, x := range v {
-				walk(label, x)
+				walk(group, label, x)
 			}
 		case object:
-			readWindow(&q, label, v)
+			readWindow(&q, group, label, v)
+			childGroup := group
+			if name, ok := v["name"].(string); ok && name != "" {
+				if _, hasBuckets := v["buckets"]; hasBuckets {
+					childGroup = name
+				} else if _, hasWindows := v["windows"]; hasWindows {
+					childGroup = name
+				}
+			}
 			for k, x := range v {
-				walk(k, x)
+				walk(childGroup, k, x)
 			}
 		}
 	}
-	walk("", doc)
+	walk("", "", doc)
 	if q.Credits == "" && len(q.Windows) == 0 {
 		return q, codex.ErrQuotaFormat
 	}
 	return q, nil
 }
 
-func readWindow(q *codex.Quota, label string, v object) {
+func windowLabel(group, fallback string, v object) string {
+	fields := map[string]string{}
+	for k, x := range v {
+		if s, ok := x.(string); ok && s != "" {
+			fields[strings.ToLower(strings.ReplaceAll(k, "_", ""))] = s
+		}
+	}
+	chosen := cmp.Or(fields["window"], fields["period"], fields["label"], fields["name"], fallback, "구독")
+	if group != "" && !strings.Contains(chosen, group) {
+		return group + " · " + chosen
+	}
+	return chosen
+}
+
+func readWindow(q *codex.Quota, group, label string, v object) {
 	var w codex.QuotaWindow
 	var known bool
 	for k, x := range v {
@@ -271,24 +345,17 @@ func readWindow(q *codex.Quota, label string, v object) {
 		n, num := x.(float64)
 		s, _ := x.(string)
 		switch key {
-		case "label", "name", "window", "period":
-			if s != "" {
-				w.Label = s
-			}
 		case "remainingpercent", "remainingpercentage":
 			if num {
-				w.UsedPercent = 100 - n
-				known = true
+				w.UsedPercent, known = 100-n, true
 			}
 		case "remainingfraction":
 			if num {
-				w.UsedPercent = 100 - 100*n
-				known = true
+				w.UsedPercent, known = 100-100*n, true
 			}
 		case "usedpercent", "usedpercentage":
 			if num {
-				w.UsedPercent = n
-				known = true
+				w.UsedPercent, known = n, true
 			}
 		case "resetsat", "resetat", "resettime":
 			w.ResetsAt = resetTime(x)
@@ -299,7 +366,7 @@ func readWindow(q *codex.Quota, label string, v object) {
 		}
 	}
 	if known {
-		w.Label = cmp.Or(w.Label, label, "구독")
+		w.Label = windowLabel(group, label, v)
 		q.Windows = append(q.Windows, w)
 	}
 }

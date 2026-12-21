@@ -4,7 +4,7 @@ import { IconButton } from './icons'
 import { useMenu } from './menu'
 import { useRead } from './useRead'
 import { OrderHandle, reordered } from './SettingsControls'
-import { checkUsedModels, UsedModels, useUsedModels, type UsedModel } from './UsedModels'
+import { byCompany, checkUsedModels, connections, UsedModels, useUsedModels, type UsedModel } from './UsedModels'
 import { ContextDialog, ModelPicker, modelLabel, providerWindow, sameModel, shortWindow, type Model, type Target } from './ModelPicker'
 import './models.css'
 
@@ -85,17 +85,18 @@ function effortOf(m: UsedModel, had?: string) {
   return m.efforts.includes('high') ? 'high' : m.efforts.includes('medium') ? 'medium' : m.efforts[0]
 }
 
-/** Roles other than the judge pick from the used models, grouped by provider. */
-function RoleMenu({label, used, failure, providers, taken, original, choose}: {
-  label: string; used: UsedModel[]; failure?: string; providers: AccountProvider[]; taken: Target[]; original?: Target; choose: (m: UsedModel) => void
+/** Roles other than the judge pick from the used models, grouped by company: a model shows once, as every
+ * account of its company tries it in the company's order, with how it connects beside it. */
+function RoleMenu({label, used, failure, taken, original, choose}: {
+  label: string; used: UsedModel[]; failure?: string; taken: Target[]; original?: Target; choose: (m: UsedModel) => void
 }) {
   if (!used.length) return failure ? <div className="role-menu" role="menu" aria-label={label}><p role="alert" className="model-error">{failure}</p></div> : null
-  const ids = [...new Set(used.map(m => m.provider))]
-  return <div className="role-menu" role="menu" aria-label={label}>{ids.map(id => <Fragment key={id}>
-    <h5>{providers.find(p => p.id === id)?.name || id}</h5>
-    {used.filter(m => m.provider === id).map(m => <button key={m.model} role="menuitem" aria-current={!!original && sameModel(original,m) || undefined}
-      disabled={taken.some(t => sameModel(t,m) && !(original && sameModel(t,original)))} onClick={() => choose(m)}>
-      <span title={m.model}>{modelLabel(m.model,m.provider)}</span><small>{shortWindow(m.context_window)}</small></button>)}</Fragment>)}</div>
+  const held = (m: UsedModel) => taken.some(t => sameModel(t,m) && !(original && sameModel(t,original)))
+  return <div className="role-menu" role="menu" aria-label={label}>{byCompany(used, m => !!original && sameModel(original,m)).map(g => <Fragment key={g.id}>
+    <h5>{g.name}</h5>
+    {g.models.map(({model:m,same}) => <button key={m.model} role="menuitem" aria-current={!!original && same.some(s => sameModel(original,s)) || undefined}
+      disabled={same.some(held)} onClick={() => choose(m)}>
+      <span title={m.model}>{modelLabel(m.model,m.provider)}</span><small>{connections(same)}</small><small>{shortWindow(m.context_window)}</small></button>)}</Fragment>)}</div>
 }
 
 function ModelGroup({role, targets, providers, models, used, usedFailure, problems, skipped, error, edit, place, change}: {
@@ -138,7 +139,7 @@ function ModelGroup({role, targets, providers, models, used, usedFailure, proble
     trigger.current?.focus()
   }
   const menu = (original?: Target) => isOpen(original) &&
-    <RoleMenu label={label+' 모델'} used={used || []} failure={usedFailure} providers={providers} taken={targets} original={original} choose={m => choose(m,original)}/>
+    <RoleMenu label={label+' 모델'} used={used || []} failure={usedFailure} taken={targets} original={original} choose={m => choose(m,original)}/>
   return <section className="s-group model-group" aria-labelledby={'role-'+role} ref={box} onKeyDown={keys}>
     <div className="s-head"><h2 id={'role-'+role}>{label}</h2>
       {!targets.length && <small>{emptyHint[role] ?? '없으면 Task를 돌릴 수 없음'}</small>}

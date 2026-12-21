@@ -85,7 +85,7 @@ export interface Account {
 
 export const accountName = (a: Account) => a.name || a.account || a.provider
 
-export interface AccountProvider { multi_account?: boolean; transport?: 'cli'|'direct'; isolation?: 'agent'|'theora-srt'; id: string; name: string; optional_key?: boolean; key: boolean; service_account: boolean; judge_only: boolean }
+export interface AccountProvider { multi_account?: boolean; transport?: 'cli'|'direct'; isolation?: 'agent'|'theora-srt'; id: string; name: string; group: string; group_name: string; optional_key?: boolean; key: boolean; service_account: boolean; judge_only: boolean }
 export interface AccountLogin { provider: string; url?: string; code?: string; error?: string }
 export interface AccountList { accounts: Account[]; providers: AccountProvider[]; order_error?: string; login?: AccountLogin }
 

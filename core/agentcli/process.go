@@ -138,6 +138,8 @@ type client struct {
 	pending   map[string]ToolCall
 	resp      codex.Response
 	text      strings.Builder
+	// The agent began another message since the last words; the next words start a new paragraph.
+	split bool
 	// Serialize callbacks from HTTP MCP and stdio on the session's transcript.
 	callbacks sync.Mutex
 }

@@ -388,23 +388,30 @@ func (d *desktop) command(msg string) {
 	case "register", "profile":
 		d.repair(msg)
 	default:
-		d.readError(msg)
+		d.argument(msg)
 	}
 }
 
-func (d *desktop) readError(msg string) {
-	if raw, ok := strings.CutPrefix(msg, "read-error "); ok {
-		id, err := strconv.Atoi(raw)
-		if err != nil {
-			return
-		}
-		for i, e := range d.errors {
-			if id == 0 || e.ID == id {
-				d.errors[i].Read = true
-			}
-		}
-		d.render()
+// argument handles the messages that carry a value after their name.
+func (d *desktop) argument(msg string) {
+	if start, ok := strings.CutPrefix(msg, "pick-folder "); ok {
+		d.pickFolder(start)
+	} else if raw, ok := strings.CutPrefix(msg, "read-error "); ok {
+		d.readError(raw)
 	}
+}
+
+func (d *desktop) readError(raw string) {
+	id, err := strconv.Atoi(raw)
+	if err != nil {
+		return
+	}
+	for i, e := range d.errors {
+		if id == 0 || e.ID == id {
+			d.errors[i].Read = true
+		}
+	}
+	d.render()
 }
 
 func (d *desktop) checkRegistration() {

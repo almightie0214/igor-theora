@@ -15,7 +15,7 @@ import './conversation.css'
 import { Chat, type CardContent, type VisualActions } from './Chat'
 import { Composer, pageDragType } from './Composer'
 import { Todos } from './Todos'
-import { fileChoice, panelChoices, taskChoice, viewChoice, visualChoice, ViewPicker, type PanelChoice } from './ViewPicker'
+import { conversationViews, fileChoice, PanelQuick, taskChoice, viewChoice, visualChoice, ViewPicker, type PanelChoice } from './ViewPicker'
 import { Canvas } from './Canvas'
 import { VisualView, type Visual } from './Render'
 import { FileView } from './FileView'
@@ -28,7 +28,7 @@ import { writes, type Conversation, type View } from './conversation'
 import { readRoute, screenKey, type Section } from './route'
 import { errorText, loginNotice, onLoginRequired, type AccountList, type Project, type Task, conversationEndpoint, conversationPath, panelPath, request, taskPath, isRunning, taskEndpoint } from './api'
 import { theme, type Mode } from './theme'
-import { connectEvents, streamText } from './events'
+import { connectEvents, streamParts, type StreamPart } from './events'
 import { Sidebar } from './Sidebar'
 import { Panel, ErrorBand } from './Panel'
 import { PermissionSettings } from './PermissionSettings'
@@ -58,7 +58,8 @@ function App({desktop}: {desktop: boolean}) {
   // Settings open over the screen shown last, here or on the next visit.
   useEffect(() => { if (route.screen) savePreference(screenKey, route.screen) }, [route.screen])
   const [project, setProject] = useState('')
-  const [draftRepo,setDraftRepo] = useState(() => readPreference('theora.project') || '')
+  // The folder a new conversation starts in: the last chosen, an empty string for no project, or none chosen yet.
+  const [draftRepo,setDraftRepo] = useState(() => readPreference('theora.project'))
   function chooseRepo(repo:string) {setDraftRepo(repo); savePreference('theora.project',repo)}
   const [viewWidth, setViewWidth] = useState(window.innerWidth)
   const [collapsed, setCollapsed] = useState(false)
@@ -71,6 +72,7 @@ function App({desktop}: {desktop: boolean}) {
     const value = readPreference('theora.theme')
     return value === 'light' || value === 'dark' ? value : 'system'
   })
+  function changeTheme(value: Mode) { setMode(value); savePreference('theora.theme', value) }
   const [resetVersion, setResetVersion] = useState(0)
   const [archiveVersion, setArchiveVersion] = useState(0)
   const [settingsVersion, setSettingsVersion] = useState(0)
@@ -84,13 +86,13 @@ function App({desktop}: {desktop: boolean}) {
   const revision = useRef(0)
   const recoverStream = useRef(true)
   const recoveryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const [live,setLive] = useState({id:'',text:''})
-  useLayoutEffect(() => {currentChat.current=route.conversation; revision.current++; recoverStream.current=true; clearTimeout(recoveryTimer.current); setLive({id:route.conversation,text:''})},[route.conversation])
+  const [live,setLive] = useState<{id:string; parts:StreamPart[]}>({id:'',parts:[]})
+  useLayoutEffect(() => {currentChat.current=route.conversation; revision.current++; recoverStream.current=true; clearTimeout(recoveryTimer.current); setLive({id:route.conversation,parts:[]})},[route.conversation])
   const readChat = useCallback(async (path:string, body?:unknown, signal?:AbortSignal) => {
     const stamp = revision.current
     const data = await request<View>(path,body,signal)
     if (!signal?.aborted && currentChat.current === data.id && stamp === revision.current) {
-      setLive({id:data.id,text:data.stream}); recoverStream.current=false
+      setLive({id:data.id,parts:data.stream}); recoverStream.current=false
     }
     return data
   },[])
@@ -123,7 +125,7 @@ function App({desktop}: {desktop: boolean}) {
         recoveryTimer.current=setTimeout(refreshChat,120)
       }
       const id = currentChat.current
-      setLive(prev => ({id,text:streamText(prev.id === id ? prev.text : '',delta)}))
+      setLive(prev => ({id,parts:streamParts(prev.id === id ? prev.parts : [],delta)}))
     },
     refreshState: refresh,
     agents: (tasks, background) => { if (background || chatTaskIds.current.some(id => tasks.has(id))) setAgentsVersion(v => v + 1) },
@@ -359,8 +361,8 @@ function App({desktop}: {desktop: boolean}) {
   }, [dragging, viewWidth, sidebarWidth])
   const connectionError = disconnected ? '다시 연결 중… (놓친 사건만 받음)' : ''
   const error = tasks?.error || projects?.error || accounts?.error || conversations?.error || chat?.error
-  const repo = view?.repo || selected?.repo || project || draftRepo || projects?.data?.[0]?.repo || ''
-  const repoName = projects?.data?.find(p => p.repo === repo)?.name || repo.split(/[\\/]/).pop()
+  const repo = view?.repo || selected?.repo || project || (draftRepo ?? projects?.data?.[0]?.repo ?? '')
+  const repoName = view?.playground ? '플레이그라운드' : projects?.data?.find(p => p.repo === repo)?.name || repo.split(/[\\/]/).pop()
   const chatTitle = view?.title || route.conversation || (route.id ? route.id+' '+(selected?.title || '') : '새 대화')
   const titleTask = !conv || (phone && routeOpen && !cardOpen) ? selected : undefined
   const refreshAll = () => {refresh(); refreshChat(); refreshDetail(); setListVersion(v=>v+1)}
@@ -376,14 +378,22 @@ function App({desktop}: {desktop: boolean}) {
     {health?.data?.port_error && <ErrorBand stage="콘솔 포트" text={health.data.port_error}/>}
   </>
   const closePanel = !desktop && <IconButton name="close" label="패널 닫기" onClick={togglePanel}/>
-  const choices = panelChoices(!!conv, !!view?.turns.length, !!view?.canvas.frames, !!view?.todos.length, chatTasks, opened[conv] || [], visuals[conv] || [])
+  const views = useMemo(() => conversationViews(conv, view), [conv, view])
+  const choices = [views, chatTasks.map(taskChoice), [...(opened[conv] || []).map(fileChoice), ...(visuals[conv] || []).map(visualChoice)]].filter(group => group.length)
+  const quick = conv && !cardOpen && <PanelQuick views={views} current={route.id ? '' : route.view || 'todos'} choose={chooseView}/>
+  const panelToggle = !route.inbox && (conv || route.id || panelOpen) ? togglePanel : undefined
   const picker = (current: PanelChoice) => <ViewPicker current={current} groups={choices} choose={chooseView}/>
-  const head = (current: PanelChoice, extra?: ReactNode) => <header className="phead">{picker(current)}{extra}{closePanel}</header>
+  const head = (current: PanelChoice, extra?: ReactNode) => <><header className="phead">{picker(current)}{extra}{closePanel}</header>{quick}</>
   // A file or the changes are read again only when the conversation may have changed files:
   // a tool call that can write, a turn ending, or the turn backups changing (a restore).
   const filesVersion = JSON.stringify([view?.items.findLast(i => i.calls?.some(c => writes(c.name)))?.id, view?.status, view?.turns.length, view?.turns.at(-1)?.seq])
   // The canvas is read again whenever its board changes, here or in another tab.
   const canvasVersion = view?.canvas.rev ?? 0
+  function jumpToWord(seq: number, fromTodos = false) {
+    setJump(j => j + 1)
+    const path = fromTodos ? conversationPath(conv) : location.pathname + location.search
+    navigate(path + '#word-' + seq, fromTodos ? {panel:false} : {panel:route.panel, card:route.card})
+  }
   // The agent graph moves the chat: to its end, or to the tool call a reading model served. A phone sheet closes to show it.
   function toChat(call?: number) {
     if (call) setJump(j => j + 1)
@@ -406,14 +416,14 @@ function App({desktop}: {desktop: boolean}) {
       <ConversationChanges conversation={conv} turns={view?.turns || []} turn={route.turn} file={route.file} hit={{line: route.line, deleted: route.old}} version={filesVersion}
         choose={turn => navigate(panelPath(conv,'changes',{turn:turn === 'all' ? '' : turn}))} openFile={openFile} commented={commented} add={addComment}/></> :
     route.view === 'todos' || !route.id ? <>{head(viewChoice('todos'))}
-      <Todos key={view?.id} id={view?.id || ''} items={view?.todos || []} refresh={refreshAll} jump={seq => navigate(conversationPath(route.conversation)+'#word-'+seq,{panel:false})}/></> :
-    panelDetail ? <Panel accounts={accounts?.data?.accounts || []} key={route.id} picker={picker(taskChoice(panelDetail.summary))} detail={panelDetail} route={route} version={detailVersion}
+      <Todos key={view?.id} id={view?.id || ''} items={view?.todos || []} refresh={refreshAll} jump={seq => jumpToWord(seq,true)}/></> :
+    panelDetail ? <Panel accounts={accounts?.data?.accounts || []} key={route.id} quick={quick} picker={picker(taskChoice(panelDetail.summary))} detail={panelDetail} route={route} version={detailVersion}
       navigate={navigate} archive={() => archive('task',route.id)} close={desktop ? undefined : togglePanel} connectionError={connectionError} refresh={refreshAll}/> :
-    <header className="phead"><span className="panel-load" role="status">{detail?.error || 'Task를 읽는 중…'}</span>{closePanel}</header>
+    <><header className="phead"><span className="panel-load" role="status">{detail?.error || 'Task를 읽는 중…'}</span>{closePanel}</header>{quick}</>
   return <InternationalizationProvider locale="ko-KR" messages={{'ko-KR': koKR}}><Theme theme={theme} mode={mode}>
     {desktop && <TitleBar controls={{
       sideVisible, toggleSide:sideVisible ? collapse : openSidebar, find,
-      panelOpen, togglePanel: !route.inbox && (conv || route.id || panelOpen) ? togglePanel : undefined,
+      panelOpen, togglePanel:panelToggle,
       panelButton:cardClose, conversation:view, task:titleTask,
     }}/>}
     <div className={['frame', panelOpen ? '' : 'closed', sideVisible ? '' : 'side-hidden', overlaySide ? 'overlay-side' : '', dragging ? 'dragging' : ''].join(' ')}
@@ -444,11 +454,11 @@ function App({desktop}: {desktop: boolean}) {
         {canvasError && <ErrorBand stage="캔버스에 넣기" text={canvasError}/>}
         {(error || detail?.error || seenError) && <div className="banner err" role="alert">{error || detail?.error || seenError}</div>}
         {view && <Chat key={'chat-'+view.id} view={view} tasks={chatTasks} current={panelOpen && !cardOpen ? route.id : ''} openFile={conv ? openFile : undefined} visual={conv ? visualActions : undefined} open={chooseTask}
-          setCard={setCard} openCard={openCard}
-          stream={live.id === view.id ? live.text : view.stream} refresh={refreshAll} anchor={location.hash} jump={jump}/>}
+          setCard={setCard} openCard={openCard} filesVersion={filesVersion} navigate={navigate} jumpToWord={jumpToWord}
+          stream={live.id === view.id ? live.parts : view.stream} refresh={refreshAll} anchor={location.hash} jump={jump}/>}
         {view?.status === 'error' && <div className="ccol err-col"><div><ErrorBand stage="대화" text={view.error || '대화 오류'}/></div></div>}
         {(!route.conversation || view) && (!route.id || selected && !selected.archived || view) && <Composer version={version} listVersion={listVersion} key={view?.id || selected?.id || 'new'} view={view} cli={view ? undefined : selected}
-          comments={chatComments} setComments={setChatComments} openComment={openComment}
+          conversations={allConversations?.data || convList} views={views} comments={chatComments} setComments={setChatComments} openComment={openComment}
           projects={projects?.data || []} project={repo} selectRepo={chosen => {chooseRepo(chosen); if (project) setProject(chosen)}} navigate={navigate} refresh={refreshAll}/>}
       </main> : <div className="main" inert={overlaySide && drawer}>
         {notices}
@@ -467,6 +477,7 @@ function App({desktop}: {desktop: boolean}) {
         {(panelOpen || panelMounted) && <Keep open={panelOpen}>
           {cardOpen && <><header className="phead"><b className="card-title">{card.title}</b>
             {!desktop && <IconButton ref={cardClose} name="close" label="패널 닫기" onClick={togglePanel}/>}</header>
+            {conv && <PanelQuick views={views} current="" choose={chooseView}/>}
             <div className="pbody" key={card.id}>{card.body}</div></>}
           {/* The route's panel stays mounted under the card view so its state survives. */}
           {routeOpen && <div className="route-panel" hidden={cardOpen}>{routePanel}</div>}
@@ -479,9 +490,11 @@ function App({desktop}: {desktop: boolean}) {
           settingsPage === 'permissions' ? <PermissionSettings projects={projects?.data || []}/> :
           settingsPage === 'mcp' ? <McpSettings version={settingsVersion}/> :
           settingsPage === 'skills' ? <SkillSettings version={settingsVersion}/> :
-          <GeneralSettings mode={mode} setMode={value => {setMode(value); savePreference('theora.theme',value)}} version={resetVersion+archiveVersion} refresh={refreshArchives}/>}
+          <GeneralSettings mode={mode} setMode={changeTheme} version={resetVersion+archiveVersion} refresh={refreshArchives}/>}
       </SettingsModal>}
-      {finding && <Suspense fallback={null}><Find conversations={convList} tasks={scoped} current={route.id} close={() => setFinding(false)} navigate={navigate}/></Suspense>}
+      {finding && <Suspense fallback={null}><Find conversations={convList} tasks={scoped} current={route.id} close={() => setFinding(false)} navigate={navigate}
+        conv={conv} views={views} sideVisible={sideVisible} toggleSide={sideVisible ? collapse : openSidebar}
+        panelOpen={panelOpen} togglePanel={panelToggle} changeTheme={changeTheme}/></Suspense>}
     </div>
   </Theme></InternationalizationProvider>
 }

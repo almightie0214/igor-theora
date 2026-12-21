@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -40,11 +41,13 @@ type FileLink struct {
 }
 type View struct {
 	store.Conversation
-	Tasks   []store.TaskSummary `json:"tasks"`
-	Items   []Item              `json:"items"`
-	Pending *Pending            `json:"pending"`
-	Stream  string              `json:"stream"`
-	Todos   []store.Todo        `json:"todos"`
+	Tasks    []store.TaskSummary      `json:"tasks"`
+	Items    []Item                   `json:"items"`
+	Words    []store.HumanWordOutline `json:"words"`
+	Activity string                   `json:"activity,omitempty"`
+	Pending  *Pending                 `json:"pending"`
+	Stream   []StreamPart             `json:"stream"`
+	Todos    []store.Todo             `json:"todos"`
 	// Turns lists the turns that changed files, for the conversation's change view.
 	Turns  []TurnStart `json:"turns"`
 	Canvas CanvasState `json:"canvas"`
@@ -114,12 +117,13 @@ func (e *Engine) PrepareArchive(id string, automatic bool) (finish func() error)
 	}
 }
 
-func (e *Engine) snapshot(c *store.Conversation) (*Pending, string) {
+func (e *Engine) snapshot(c *store.Conversation) (*Pending, []StreamPart, string) {
+	c.Playground = config.IsPlayground(e.Profile, c.Repo)
 	e.mu.Lock()
 	l := e.active[c.ID]
 	e.mu.Unlock()
 	if l == nil {
-		return nil, ""
+		return nil, []StreamPart{}, ""
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -132,7 +136,7 @@ func (e *Engine) snapshot(c *store.Conversation) (*Pending, string) {
 		pending.Spec = new(*pending.Spec)
 		pending.Spec.Controls = slices.Clone(pending.Spec.Controls)
 	}
-	return pending, l.stream.String()
+	return pending, append([]StreamPart{}, l.stream...), l.activity
 }
 
 type ListEntry struct {
@@ -149,7 +153,7 @@ func (e *Engine) List(project string) ([]ListEntry, error) {
 	}
 	list := make([]ListEntry, len(rows))
 	for i, c := range rows {
-		pending, _ := e.snapshot(&c)
+		pending, _, _ := e.snapshot(&c)
 		entry := ListEntry{Conversation: c}
 		if pending != nil {
 			entry.Status = "asking"
@@ -186,7 +190,7 @@ func (e *Engine) View(ctx context.Context, id string, before int64, limit int) (
 		return v, err
 	}
 	v.Conversation = c
-	v.Pending, v.Stream = e.snapshot(&v.Conversation)
+	v.Pending, v.Stream, v.Activity = e.snapshot(&v.Conversation)
 	v.Tasks, err = e.Store.ConversationTasks(id)
 	if err != nil {
 		return v, err
@@ -195,7 +199,10 @@ func (e *Engine) View(ctx context.Context, id string, before int64, limit int) (
 	if err != nil {
 		return v, err
 	}
-	if v.Turns, err = e.turnStarts(c); err != nil {
+	if v.Words, err = e.Store.ConversationWords(id); err != nil {
+		return v, err
+	}
+	if v.Turns, err = turnStarts(c.Dir, v.Words); err != nil {
 		return v, err
 	}
 	if v.Canvas, err = canvasState(c.Dir); err != nil {

@@ -35,7 +35,7 @@ func TestCustomProviderSharedProfile(t *testing.T) {
 		a.call("POST", "/api/accounts", map[string]string{"provider": id, "key": key}, 200)
 	}
 	order := []string{id + "~2", id}
-	a.call("PUT", "/api/accounts/order", map[string]any{"provider": id, "accounts": order}, 200)
+	a.call("PUT", "/api/accounts/order", map[string]any{"group": id, "accounts": order}, 200)
 	for _, def := range [][2]string{{"http://localhost/B/v1", "responses"}, {base, "chat_completions"}} {
 		localProvider(b, def[0], def[1])
 		var list struct {
@@ -57,7 +57,7 @@ func TestCustomProviderSharedProfile(t *testing.T) {
 			t.Fatal(list)
 		}
 		key := list.Accounts[0].Account
-		b.call("PUT", "/api/accounts/order", map[string]any{"provider": id, "accounts": []string{key}}, 200)
+		b.call("PUT", "/api/accounts/order", map[string]any{"group": id, "accounts": []string{key}}, 200)
 		b.call("DELETE", "/api/accounts/"+key, nil, 200)
 		b.call("PUT", settingsProviders, config.ProviderSettings{Custom: []config.CustomProvider{}}, 200)
 		a.get("/api/accounts", &list)

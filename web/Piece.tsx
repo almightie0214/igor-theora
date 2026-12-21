@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { type Detail, type Piece, type Session } from './detail'
 import { PanelTabs } from './PanelTabs'
 import { pieceLabels } from './progress'
@@ -10,8 +10,8 @@ import { Changes } from './Changes'
 import { Icon } from './icons'
 import { ReviewHistory } from './Reviews'
 
-export function PieceView({ detail, piece, selected, sessions, current, back, choose, chooseSession, version }: {
-  detail: Detail; piece?: Piece; selected: string; sessions: Session[]; current?: Session
+export function PieceView({ quick, detail, piece, selected, sessions, current, back, choose, chooseSession, version }: {
+  quick: ReactNode; detail: Detail; piece?: Piece; selected: string; sessions: Session[]; current?: Session
   back: () => void; choose: (tab: string) => void; chooseSession: (id: number) => void; version: number
 }) {
   const button = useRef<HTMLButtonElement>(null)
@@ -31,6 +31,7 @@ export function PieceView({ detail, piece, selected, sessions, current, back, ch
     <button ref={button} className="piece-back" title={label + '으로 돌아가기'} aria-label={label + '으로 돌아가기'} onClick={back}><Icon name="back"/>{label}</button>
     {piece && <><span className="mono">{piece.id}</span><strong className="piece-title" title={piece.description}>{piece.description}</strong>
     <span className={'pill ' + tone}><i className={'dot' + (status === 'running' ? ' pulse' : '')}/>{pieceLabels[status] || status}</span></>}</div>
+    {quick}
     {piece ? <>{hasTokens(piece.usage) && <div className="usage">조각 전체 <TokenUsage usage={piece.usage}/></div>}<Usage s={current}/>
       {(piece.report?.summary || piece.report?.detail || !!piece.report?.reviews?.length) && <div className="piece-report interp">
         {[piece.report.summary, piece.report.detail].filter(Boolean).join('\n')}

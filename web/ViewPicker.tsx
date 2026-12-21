@@ -1,16 +1,16 @@
 import { Fragment, type ReactNode } from 'react'
 import type { Task } from './api'
-import { taskDot } from './conversation'
+import { taskDot, type View } from './conversation'
 import { Icon } from './icons'
 import { useMenu } from './menu'
 
 /** What the panel can show for this conversation. key: agents, changes, canvas, terminal, todos, task:<id>, file:<path> or visual:<id>. */
-export interface PanelChoice { key: string; label: ReactNode; name: string }
+export interface PanelChoice { key: string; label: ReactNode; name: string; count?: number }
 
 const viewNames = {agents: '관계도', changes: '변경', canvas: '캔버스', terminal: '터미널', todos: '할 일'}
 const viewIcons = {agents: 'graph', changes: 'changes', canvas: 'canvas', terminal: 'term', todos: 'todo'} as const
-export const viewChoice = (key: keyof typeof viewNames): PanelChoice =>
-  ({key, name: viewNames[key], label: <><Icon name={viewIcons[key]}/><span className="tt">{viewNames[key]}</span></>})
+export const viewChoice = (key: keyof typeof viewNames, count?: number): PanelChoice =>
+  ({key, count, name: viewNames[key], label: <><Icon name={viewIcons[key]}/><span className="tt">{viewNames[key]}</span></>})
 export const taskChoice = (t: Task): PanelChoice =>
   ({key: 'task:' + t.id, name: t.id + ' ' + t.title, label: <><i className={'dot ' + taskDot(t)}/><span className="id">{t.id}</span><span className="tt">{t.title}</span></>})
 export const fileChoice = (path: string): PanelChoice =>
@@ -19,11 +19,22 @@ export const fileChoice = (path: string): PanelChoice =>
 export const visualChoice = (v: {id: number; title: string}): PanelChoice =>
   ({key: 'visual:' + v.id, name: v.title, label: <><Icon name="expand"/><span className="tt">{v.title}</span></>})
 
-/** The conversation's views that have something to show, its Tasks, then the files and drawings opened in this tab. The agent graph and the terminal are always there for a conversation. */
-export function panelChoices(conversation: boolean, changed: boolean, canvas: boolean, todos: boolean, tasks: Task[], files: string[], visuals: {id: number; title: string}[]) {
-  return [[...conversation ? [viewChoice('agents')] : [], ...changed ? [viewChoice('changes')] : [], ...canvas ? [viewChoice('canvas')] : [],
-    ...conversation ? [viewChoice('terminal')] : [], ...todos ? [viewChoice('todos')] : []],
-    tasks.map(taskChoice), [...files.map(fileChoice), ...visuals.map(visualChoice)]].filter(group => group.length)
+/** The picker, quick bar, slash commands and palette offer the same conversation views. */
+export function conversationViews(conv: string, view?: View) {
+  if (!conv) return []
+  const views = [viewChoice('agents')]
+  if (view?.turns.length) views.push(viewChoice('changes', view.turns.length))
+  if (view?.canvas.frames) views.push(viewChoice('canvas', view.canvas.frames))
+  views.push(viewChoice('terminal'))
+  if (view?.todos.length) views.push(viewChoice('todos', view.todos.filter(t => t.status !== 'done').length))
+  return views
+}
+
+export function PanelQuick({views, current, choose}: {views: PanelChoice[]; current: string; choose: (key: string) => void}) {
+  return <nav role="navigation" aria-label="패널 빠른 전환" className="panel-quick">
+    {views.map(v => <button key={v.key} className="ptab" aria-current={v.key === current ? 'page' : undefined}
+      onClick={() => {if (v.key !== current) choose(v.key)}}>{v.label}{!!v.count && <span className="badge">{v.count}</span>}</button>)}
+  </nav>
 }
 
 export function ViewPicker({current, groups, choose}: {current: PanelChoice; groups: PanelChoice[][]; choose: (key: string) => void}) {

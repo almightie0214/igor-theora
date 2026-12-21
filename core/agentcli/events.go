@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/codex"
 )
 
 type ToolCall struct {
@@ -116,11 +118,7 @@ func (c *client) update(data json.RawMessage) error {
 	case "agent_message_chunk":
 		var block struct{ Type, Text string }
 		if json.Unmarshal(u.Content, &block) == nil && block.Type == "text" && block.Text != "" {
-			if c.resp.Timing.FirstOutput.IsZero() {
-				c.resp.Timing.FirstOutput = time.Now().UTC()
-			}
-			c.text.WriteString(block.Text)
-			c.turn.Request.Stream.Text(block.Text)
+			c.say(block.Text)
 		}
 	case "usage_update":
 		c.usage(data)
@@ -131,7 +129,25 @@ func (c *client) update(data json.RawMessage) error {
 	return nil
 }
 
+// say adds the agent's words to the turn's text and its live stream. One turn of a CLI agent holds every
+// message it writes between tool calls; each starts its own paragraph instead of running into the last.
+func (c *client) say(text string) {
+	if c.resp.Timing.FirstOutput.IsZero() {
+		c.resp.Timing.FirstOutput = time.Now().UTC()
+	}
+	if c.split && c.text.Len() > 0 {
+		c.text.WriteString("\n\n")
+	}
+	c.text.WriteString(text)
+	if stream := c.turn.Request.Stream; stream != nil {
+		stream(codex.StreamEvent{Text: text, Part: c.split})
+	}
+	c.split = false
+}
+
 func (c *client) toolUpdate(data json.RawMessage) error {
+	// ACP chunks carry no message id; a tool call between them ends the message before it.
+	c.split = true
 	if c.resp.Timing.FirstTool.IsZero() {
 		c.resp.Timing.FirstTool = time.Now().UTC()
 	}

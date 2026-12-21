@@ -18,9 +18,10 @@ type Turn struct {
 	Request             codex.Request
 	Tools               []codex.ToolSpec
 	Stall               time.Duration
-	Invoke              func(name, args string) (ToolResult, error)
-	Permit              func(ToolCall) (bool, error)
-	Observe             func(ToolCall, string) error
+	// Invoke's context ends when the agent stops waiting for that call.
+	Invoke  func(ctx context.Context, name, args string) (ToolResult, error)
+	Permit  func(ToolCall) (bool, error)
+	Observe func(ToolCall, string) error
 }
 
 type initialization struct {

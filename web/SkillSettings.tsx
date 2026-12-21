@@ -12,10 +12,10 @@ interface Item {
   kind: 'skill' | 'plugin' // Selects the endpoint for the installed name.
   name: string; description?: string; error?: string
   on: boolean // Applies to new conversations only.
-  skills?: {name: string}[]; rules?: string[]; start_hooks?: string[]; unused?: string[]
+  skills?: {name: string; description?: string}[]; rules?: string[]; start_hooks?: string[]; unused?: string[]
 }
 // The server separates installed items by kind.
-interface List { skills: Omit<Item, 'kind'>[]; plugins: Omit<Item, 'kind'>[]; error?: string }
+export interface SkillList { skills: Omit<Item, 'kind'>[]; plugins: Omit<Item, 'kind'>[]; error?: string }
 interface External { harness: string; kind: Item['kind']; name: string; description?: string; path: string; problem?: string }
 interface Installed { kind: Item['kind']; name: string; skipped?: string[] }
 
@@ -134,7 +134,7 @@ function ImportDialog({close, done}: {close: () => void; done: (notes: string[])
 
 export function SkillSettings({version}: {version: number}) {
   const [local, setLocal] = useState(0)
-  const list = useRead<List>('/api/skills', version + local)
+  const list = useRead<SkillList>('/api/skills', version + local)
   const [dialog, setDialog] = useState<'add' | 'import'>()
   const [remove, setRemove] = useState<Item>()
   const [failure, setFailure] = useState('')

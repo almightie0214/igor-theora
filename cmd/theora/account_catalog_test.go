@@ -120,7 +120,7 @@ func TestConsoleModelCatalogAccounts(t *testing.T) {
 	refuse.Store(false)
 	result := c.heldRefresh("/api/models/refresh", map[string]string{"provider": "coral"}, started, release, func() {
 		register("third")
-		c.call("PUT", "/api/accounts/order", map[string]any{"provider": "coral", "accounts": []string{"coral-3", "coral-2", "coral"}}, 200)
+		c.call("PUT", "/api/accounts/order", map[string]any{"group": "coral", "accounts": []string{"coral-3", "coral-2", "coral"}}, 200)
 		for _, key := range []string{"coral-3", "coral-2", "coral"} {
 			c.call("DELETE", "/api/accounts/"+key, nil, 200)
 		}

@@ -83,7 +83,9 @@ func (cmd Command) runClaude(ctx context.Context, t Turn) (resp codex.Response, 
 		// Empty built-ins alone do not suppress @file expansion. Deny native
 		// reads from the filesystem root, keeping user and handoff text literal.
 		"--tools", "", "--disallowedTools", "Read(//**)", "--strict-mcp-config", "--mcp-config", mcp,
-		"--append-system-prompt-file", system, "--model", t.Request.Model,
+		// Theora's instructions are the whole system prompt, as on a direct API call. Claude Code's
+		// default prompt guides its own tools, which are off here, and pulled replies toward English.
+		"--system-prompt-file", system, "--model", t.Request.Model,
 		"--setting-sources", "user", "--settings", `{"disableAllHooks":true,"permissions":{"ask":["mcp__theora"]}}`, "--disable-slash-commands",
 	}
 	if t.Request.Effort != "" {

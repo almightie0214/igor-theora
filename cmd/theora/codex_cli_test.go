@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -69,7 +70,8 @@ func addCodexAccounts(t *testing.T, c *testConsole, profile string) []string {
 			t.Fatal(info, err)
 		}
 	}
-	c.call("PUT", "/api/accounts/order", wire{"provider": codexID, "accounts": keys}, 200)
+	// The Codex CLI accounts share one order with the OpenAI API key account the home already has.
+	c.call("PUT", "/api/accounts/order", wire{"group": "openai", "accounts": append(slices.Clone(keys), "openai")}, 200)
 	c.call("POST", "/api/accounts/refresh", nil, 200)
 	rows := string(c.call("GET", "/api/accounts", nil, 200))
 	for _, part := range []string{`"multi_account":true,"isolation":"agent","id":"codex-cli"`, `"email":"codex-cli-2@example.org"`, `"remaining_percent":75`, `"label":"5시간"`, `"label":"7일"`} {
@@ -77,7 +79,8 @@ func addCodexAccounts(t *testing.T, c *testConsole, profile string) []string {
 			t.Fatal(rows)
 		}
 	}
-	if strings.Index(rows, `"account":"codex-cli-2"`) > strings.Index(rows, `"account":"codex-cli"`) {
+	if strings.Index(rows, `"account":"codex-cli-2"`) > strings.Index(rows, `"account":"codex-cli"`) || strings.Index(rows, `"account":"codex-cli"`) > strings.Index(rows, `"account":"openai"`) ||
+		!strings.Contains(rows, `"group":"openai","group_name":"OpenAI"`) {
 		t.Fatal(rows)
 	}
 	c.listChatModels(codexID)
@@ -241,8 +244,8 @@ func TestCodexCLIApprovalAndInterrupt(t *testing.T) {
 	path := c.createWithModel(repo, "ask-card", "default", asCodex("astra"))
 	chat := sandboxChat{testConsole: c, path: path, eventsCh: events}
 	card := chat.sandboxPending()
-	if card.Action != "write" || card.Target != "note.txt" || c.view(path).Stream != "asking " {
-		t.Fatal(card, c.view(path).Stream)
+	if card.Action != "write" || card.Target != "note.txt" || c.streamText(path) != "checking\n\nasking " {
+		t.Fatal(card, c.streamText(path))
 	}
 	chat.sandboxAnswer(card, "allow_once")
 	card = chat.sandboxPending()
@@ -257,7 +260,7 @@ func TestCodexCLIApprovalAndInterrupt(t *testing.T) {
 	c.sendMessage(path, "interrupt-now")
 	var endpoints []string
 	waitConsole(t, events, "child ready", func() bool {
-		endpoints = strings.Fields(c.view(path).Stream)
+		endpoints = strings.Fields(c.streamText(path))
 		return len(endpoints) == 2 && strings.HasPrefix(endpoints[0], "127.0.0.1:")
 	})
 	if data := c.call("DELETE", "/api/accounts/"+codexID, nil, 500); !bytes.Contains(data, []byte("사용 중")) || !bytes.Contains(data, []byte("cli-accounts")) {

@@ -53,7 +53,7 @@ func TestSRTAccountLogin(t *testing.T) {
 	c.waitReply(events, path, "First account replied.")
 	checkConsoleRegistration(t, c, second)
 	order := func(keys []string, status int) {
-		c.call("PUT", "/api/accounts/order", map[string]any{"provider": "coral", "accounts": keys}, status)
+		c.call("PUT", "/api/accounts/order", map[string]any{"group": "coral", "accounts": keys}, status)
 	}
 	order([]string{"coral-2", "coral"}, 200)
 	for _, wrong := range [][]string{{"coral"}, {"coral-2", "coral-2"}, {"coral", "openai"}} {
@@ -157,7 +157,7 @@ func checkBrokenAccounts(t *testing.T, c *testConsole, path, broken, warning str
 		method, path string
 		body         any
 	}{
-		{"PUT", "/order", map[string]any{"provider": "openai", "accounts": []string{"openai", "openai-2", "openai-3"}}},
+		{"PUT", "/order", map[string]any{"group": "openai", "accounts": []string{"openai", "openai-2", "openai-3"}}},
 		{"PUT", "/openai/name", map[string]string{"provider": "openai", "name": "작업"}},
 		{"POST", "", map[string]string{"provider": "openai", "key": "new-key"}},
 		{"DELETE", "/openai-3", nil},
@@ -457,7 +457,7 @@ func checkAccountNames(t *testing.T, home, profile string) {
 		t.Fatal(got)
 	}
 	rename("vertex-2", "보조", 200)
-	c.call("PUT", "/api/accounts/order", map[string]any{"provider": "vertex", "accounts": []string{"vertex-2", "vertex"}}, 200)
+	c.call("PUT", "/api/accounts/order", map[string]any{"group": "google", "accounts": []string{"vertex-2", "vertex"}}, 200)
 	c.stop()
 	c = startConsole(t, home, profile, "")
 	var list struct {

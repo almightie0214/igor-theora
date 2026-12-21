@@ -81,6 +81,7 @@ interface PanelProps {
   accounts: Account[]
   detail: Detail
   picker: ReactNode
+  quick: ReactNode
   route: { conversation:string; tab: string; piece: string; session: string | null }
   version: number
   navigate: (path: string) => void
@@ -90,7 +91,7 @@ interface PanelProps {
   archive: () => Promise<void>
 }
 
-export function Panel({ accounts, detail, route, version, navigate, close, connectionError, refresh, picker, archive }: PanelProps) {
+export function Panel({ accounts, detail, route, version, navigate, close, connectionError, refresh, picker, quick, archive }: PanelProps) {
   const task = detail.summary
   const path = taskPath(task.id,route.conversation)
   const active = isRunning(task)
@@ -142,7 +143,7 @@ export function Panel({ accounts, detail, route, version, navigate, close, conne
     navigate(base + (tab === (route.piece ? 'log' : 'progress') ? '' : '/' + tab) + session)
   }
   const chooseSession = (id: number, tab = selected) => navigate(base + '/' + tab + '?session=' + id)
-  if (route.piece) return <VisibleClock active={active}><PieceView key={route.piece} {...{detail, piece, sessions, current, selected, version, choose, chooseSession}}
+  if (route.piece) return <VisibleClock active={active}><PieceView key={route.piece} {...{quick, detail, piece, sessions, current, selected, version, choose, chooseSession}}
     back={() => navigate(path)}/></VisibleClock>
   return <VisibleClock active={active}>
     <div className="phead">{picker}
@@ -156,6 +157,7 @@ export function Panel({ accounts, detail, route, version, navigate, close, conne
         finally { setArchiving(false) }
       }}/>}
       {close && <IconButton name="close" label="패널 닫기" onClick={close} />}</div>
+    {quick}
     <PanelTabs selected={selected} choose={choose}>
       {(task.round > 0 || elapsed || used) && <div className="meta task-meta">
         {(task.round > 0 || elapsed) && <span>{task.round > 0 && <>회차 {task.round}</>}{task.round > 0 && elapsed && ' · '}{elapsed}</span>}

@@ -2,6 +2,7 @@ import type { Visual } from './Render'
 import type { UsageTotals } from './api'
 import { isRunning, isStopped, type Task } from './api'
 import type { Target } from './ChatModel'
+import type { StreamPart } from './events'
 
 export const modes = {default: '묻기', auto: '자동', full: '전체 권한'}
 export const modeHelp: Record<Mode,string> = {
@@ -13,6 +14,8 @@ export type Mode = keyof typeof modes
 export interface Conversation {
   ask_id?: string; ask_kind?: AskKind; ask_summary?: string
   archived?: boolean; sandbox_pending?: boolean
+  // playground: started without a project, in an empty folder of its own (repo).
+  playground?: boolean
   id: string; repo: string; title: string; task?: string; status: string; error?: string
   active_at: string; unread: boolean; usage: UsageTotals; mode: Mode; model: Target
 }
@@ -53,9 +56,11 @@ export interface Item {
 export interface Todo {body: string; status: 'todo' | 'doing' | 'done'; source_seq?: number}
 /** A turn that changed files; its backup holds them as they were before. */
 export interface TurnStart {seq: number; at: string}
+export interface WordOutline {seq: number; summary: string; recorded_at: string}
 export interface View extends Conversation {
+  words?: WordOutline[]; activity?: string
   can_reveal?: boolean
-  items: Item[]; tasks: Task[]; todos: Todo[]; pending: Pending | null; stream: string; turns: TurnStart[]
+  items: Item[]; tasks: Task[]; todos: Todo[]; pending: Pending | null; stream: StreamPart[]; turns: TurnStart[]
   /** How many frames the conversation's canvas holds, and its revision, which changes with every put or removal. */
   canvas: {frames: number; rev: number}
   /** waiting: words that can still go now or at the turn's end. sent: words the session takes as soon as it can. */

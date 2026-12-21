@@ -18,7 +18,7 @@ export function ImageViewer({images, namesOnly, remove}: {
     <button className={namesOnly ? 'btn' : 'thumbnail'} onClick={() => setIndex(i)}>
       {namesOnly ? name : <img src={url} alt={name}/>}
     </button>
-    {remove && <IconButton name="close" label={name+' 빼기'} onClick={() => remove(i)}/>}
+    {remove && <IconButton name="close" className="thumb-remove" label={name+' 빼기'} onClick={() => remove(i)}/>}
   </span>)}</div>
     {image && <Dialog isOpen variant="fullscreen" padding={0} aria-label="이미지 보기" className="image-viewer"
       onOpenChange={open => {if (!open) setIndex(undefined)}}

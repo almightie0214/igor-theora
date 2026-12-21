@@ -36,7 +36,10 @@ function AccountIdentity({account:a, provider, refresh}: {account:Account; provi
   const [visible,setVisible] = useState(false)
   const label = accountName(a)
   const kind = a.kind === 'subscription' ? 'ChatGPT 구독' : a.kind === 'cli' ? (a.provider.startsWith('acp:') ? '사용자 지정 ACP' : '구독 한도') : a.kind === 'no_key' ? '키 없음' : a.kind === 'service_account' ? '서비스 계정' : 'API 키'
-  const info = [kind,provider.judge_only && '판정 전용'].filter(Boolean).join(' · ')
+  // A company shows its providers' accounts together, so each row names how it connects.
+  const via = provider.name !== provider.group_name || provider.transport === 'cli' ? provider.name : ''
+  const isolation = provider.transport === 'cli' && provider.isolation !== 'theora-srt' && !a.provider.startsWith('acp:') ? '에이전트 자체 격리' : ''
+  const info = [via,kind,isolation,provider.judge_only && '판정 전용'].filter(Boolean).join(' · ')
   async function save(value:string) {
     setEditing(false)
     const name = value.trim()
@@ -62,11 +65,10 @@ function AccountIdentity({account:a, provider, refresh}: {account:Account; provi
         }
       }}/> : a.account && (a.kind !== 'cli' || provider.multi_account) ? <button className="account-name" title={label+' 이름 바꾸기'} disabled={saving}
         onClick={() => {setError(''); setEditing(true)}}>{label}</button> : <b>{label}</b>}
-    {a.logged_in && <small><span>{info}{a.email && ' · '}</span>
-      {a.email && <><span className="account-email">{visible ? a.email : maskEmail(a.email)}</span>
-        <button className="email-toggle" aria-label={toggle} title={toggle}
-          onClick={() => setVisible(!visible)}><Icon name={visible ? 'eyeOff' : 'eye'}/></button></>}
-    </small>}
+    {a.logged_in && info && <small className="account-info">{info}</small>}
+    {a.logged_in && a.email && <small className="account-mail"><span className="account-email" title={visible ? a.email : undefined}>{visible ? a.email : maskEmail(a.email)}</span>
+      <button className="email-toggle" aria-label={toggle} title={toggle}
+        onClick={() => setVisible(!visible)}><Icon name={visible ? 'eyeOff' : 'eye'}/></button></small>}
     {error && <div role="alert">{error}</div>}
   </div>
 }
@@ -95,18 +97,18 @@ export function Accounts({data,error,refresh,version}: {data?:AccountList; error
   useEffect(() => {
     if (pending.current === 0) setOrders({})
   },[data])
-  function order(provider:string,rows:Account[],from:number,to:number) {
+  function order(group:string,rows:Account[],from:number,to:number) {
     const accounts = reordered(rows,from,to).map(a => a.account)
-    setOrders(previous => ({...previous,[provider]:accounts}))
+    setOrders(previous => ({...previous,[group]:accounts}))
     pending.current++
     writes.current = writes.current.then(async () => {
-      try {await request('/api/accounts/order',{provider,accounts},undefined,'PUT'); setFailure('')}
+      try {await request('/api/accounts/order',{group,accounts},undefined,'PUT'); setFailure('')}
       catch (e) {
         setFailure(errorText(e))
         setOrders(previous => {
-          if (previous[provider] !== accounts) return previous
+          if (previous[group] !== accounts) return previous
           const next = {...previous}
-          delete next[provider]
+          delete next[group]
           return next
         })
       }
@@ -128,23 +130,29 @@ export function Accounts({data,error,refresh,version}: {data?:AccountList; error
     {(error || data?.order_error || failure) && <div className="banner err" role="alert">{error || data?.order_error || failure}</div>}
     {!data && !error && <p role="status">계정을 읽는 중…</p>}
     <CustomProviders version={version} refresh={refresh}/>
-    {providers.map(p => {
-      const rows = data!.accounts.filter(a => a.provider === p.id)
-      if (!rows.length && p.id !== 'codex') return null
-      if (orders[p.id]) {
-        const rank = new Map(orders[p.id].map((account,i) => [account,i]))
+    {[...new Set(providers.map(p => p.group))].map(group => {
+      // Calls try a company's accounts in this order, whichever provider each signs in to.
+      const members = providers.filter(p => p.group === group)
+      const of = (a:Account) => members.find(p => p.id === a.provider)!
+      const rows = data!.accounts.filter(a => members.some(p => p.id === a.provider))
+      const codex = members.find(p => p.id === 'codex')
+      if (!rows.length && !codex) return null
+      if (orders[group]) {
+        const rank = new Map(orders[group].map((account,i) => [account,i]))
         rows.sort((a,b) => (rank.get(a.account) ?? rows.length) - (rank.get(b.account) ?? rows.length))
       }
-      return <section className="s-group" key={p.id}><div className="s-head"><h2>{p.name}</h2><small>{p.id === 'codex' ? '비공식 직접 연결' : p.transport==='cli' ? (p.isolation === 'theora-srt' ? 'CLI · 격리 모드에서 theora-srt · 한도는 응답 시 갱신' : 'CLI · 에이전트 자체 격리') : 'API · 격리 모드에서 theora-srt'}</small></div>
-        {p.id === 'codex' && <><p className="s-note">{codexNotice}</p>
-          {!rows.length && <button className="s-text" onClick={() => setStep(accountStep(p))}>ChatGPT 구독 추가</button>}</>}
+      const ordered = rows.filter(a => a.account).length > 1
+      return <section className="s-group" key={group} aria-label={members[0].group_name}><div className="s-head"><h2>{members[0].group_name}</h2>
+        {ordered && <small>위에서부터 차례로 사용</small>}</div>
+        {codex && <><p className="s-note">{codexNotice}</p>
+          {!rows.some(a => a.provider === 'codex') && <button className="s-text" onClick={() => setStep(accountStep(codex))}>ChatGPT 구독 추가</button>}</>}
         {rows.map((a,i) =>
-        <div className="s-row s-account" data-order-row key={a.account || p.id}>
-          {a.account && (a.kind !== 'cli' || p.multi_account) ? <OrderHandle label={accountName(a)+' 순서 변경'} index={i} count={rows.length} move={(from,to) => order(p.id,rows,from,to)}/> : <span className="s-grip-space"/>}
-          <AccountIdentity account={a} provider={p} refresh={refresh}/>
-          <div className="account-use"><AccountUsage a={a} now={now} add={() => setStep(accountStep(p))}/>
+        <div className="s-row s-account" data-order-row key={a.provider+'/'+a.account}>
+          {ordered && a.account && !a.provider.startsWith('acp:') ? <OrderHandle label={accountName(a)+' 순서 변경'} index={i} count={rows.length} move={(from,to) => order(group,rows,from,to)}/> : <span className="s-grip-space"/>}
+          <AccountIdentity account={a} provider={of(a)} refresh={refresh}/>
+          <div className="account-use"><AccountUsage a={a} now={now} add={() => setStep(accountStep(of(a)))}/>
             {!a.auth_error && failures[a.account] && <p className="banner err" role="alert">{failures[a.account]}</p>}</div>
-          {a.account && !p.id.startsWith('acp:') && <IconButton name="trash" className="s-hide" label={accountName(a)+' 제거'} onClick={() => setRemove(a)}/>}
+          {a.account && !a.provider.startsWith('acp:') && <IconButton name="trash" className="s-hide" label={accountName(a)+' 제거'} onClick={() => setRemove(a)}/>}
         </div>)}</section>
     })}
     {step && <AccountDialog initial={step} login={data?.login} version={version} refresh={refresh} providers={providers} close={() => setStep(undefined)}

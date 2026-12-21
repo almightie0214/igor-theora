@@ -27,12 +27,21 @@ type object = map[string]any
 type ToolResult struct {
 	Text   string
 	Images []codex.Image
+	// Files are attachments of words that arrived during the turn.
+	Files []codex.File
 }
 
 func (r ToolResult) mcp() object {
 	content := []object{{"type": "text", "text": r.Text}}
 	for _, img := range r.Images {
 		content = append(content, object{"type": "image", "mimeType": img.Mime, "data": img.Data})
+	}
+	for _, f := range r.Files {
+		if f.Mime == codex.MimeText {
+			content = append(content, object{"type": "text", "text": f.Text()})
+		} else {
+			content = append(content, object{"type": "resource", "resource": object{"uri": "file:///" + url.PathEscape(f.Name), "mimeType": f.Mime, "blob": f.Data}})
+		}
 	}
 	return object{"content": content, "isError": strings.HasPrefix(r.Text, "error:")}
 }
@@ -45,11 +54,12 @@ type host struct {
 	active                 sync.WaitGroup
 	closed                 bool
 	tools                  []codex.ToolSpec
-	invoke                 func(string, string) (ToolResult, error)
+	invoke                 func(context.Context, string, string) (ToolResult, error)
 }
 
-func (c *client) host(call func(string, string) (ToolResult, error)) (*host, error) {
-	invoke := func(name, args string) (ToolResult, error) {
+// call receives the request's context, which ends when the agent stops waiting for the result.
+func (c *client) host(call func(context.Context, string, string) (ToolResult, error)) (*host, error) {
+	invoke := func(ctx context.Context, name, args string) (ToolResult, error) {
 		c.callbacks.Lock()
 		defer c.callbacks.Unlock()
 		if !c.active || c.ctx.Err() != nil {
@@ -57,7 +67,7 @@ func (c *client) host(call func(string, string) (ToolResult, error)) (*host, err
 		}
 		c.busy.Store(true)
 		defer c.busy.Store(false)
-		return call(name, args)
+		return call(ctx, name, args)
 	}
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -107,7 +117,13 @@ func (h *host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.mu.Unlock()
 	defer h.active.Done()
 	var req packet
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<20)).Decode(&req); err != nil || req.JSONRPC != "2.0" {
+	body := http.MaxBytesReader(w, r.Body, 16<<20)
+	if err := json.NewDecoder(body).Decode(&req); err != nil || req.JSONRPC != "2.0" {
+		w.WriteHeader(400)
+		return
+	}
+	// The server notices a closed connection, and ends the request's context, only after the body ends.
+	if _, err := io.Copy(io.Discard, body); err != nil {
 		w.WriteHeader(400)
 		return
 	}
@@ -115,18 +131,28 @@ func (h *host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(202)
 		return
 	}
-	result, code := h.dispatch(req)
-	body := object{"jsonrpc": "2.0", "id": req.ID}
-	if code != 0 {
-		body["error"] = object{"code": code, "message": result}
-	} else {
-		body["result"] = result
+	// Begin the reply before the work. MCP clients abandon a call whose response has not
+	// started (Claude Code after 60 seconds), while a question card or a command can run far longer.
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.WriteHeader(200)
+	if http.NewResponseController(w).Flush() != nil {
+		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(body)
+	result, code := h.dispatch(r.Context(), req)
+	reply := object{"jsonrpc": "2.0", "id": req.ID}
+	if code != 0 {
+		reply["error"] = object{"code": code, "message": result}
+	} else {
+		reply["result"] = result
+	}
+	data, err := json.Marshal(reply)
+	if err != nil {
+		data, _ = json.Marshal(object{"jsonrpc": "2.0", "id": req.ID, "error": object{"code": -32603, "message": err.Error()}})
+	}
+	fmt.Fprintf(w, "event: message\ndata: %s\n\n", data)
 }
 
-func (h *host) dispatch(req packet) (any, int) {
+func (h *host) dispatch(ctx context.Context, req packet) (any, int) {
 	switch req.Method {
 	case "initialize":
 		var p struct{ ProtocolVersion string }
@@ -158,7 +184,7 @@ func (h *host) dispatch(req packet) (any, int) {
 				if len(p.Arguments) == 0 {
 					p.Arguments = json.RawMessage(`{}`)
 				}
-				result, err := h.invoke(t.Name, string(p.Arguments))
+				result, err := h.invoke(ctx, t.Name, string(p.Arguments))
 				if err != nil {
 					result = ToolResult{Text: "error: 도구 실행 중단"}
 				}
@@ -194,20 +220,48 @@ func Bridge(ctx context.Context, in io.Reader, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		data, err := io.ReadAll(res.Body)
+		err = relay(res, out)
 		res.Body.Close()
 		if err != nil {
 			return err
 		}
-		if res.StatusCode == 202 {
-			continue
-		}
-		if res.StatusCode != 200 {
-			return fmt.Errorf("MCP 중계 실패: %d", res.StatusCode)
-		}
-		if _, err = out.Write(data); err != nil {
-			return err
-		}
 	}
 	return s.Err()
+}
+
+// relay writes each JSON-RPC message of the host's event stream as one stdio line.
+func relay(res *http.Response, out io.Writer) error {
+	switch res.StatusCode {
+	case 202:
+		return nil
+	case 200:
+	default:
+		return fmt.Errorf("MCP 중계 실패: %d", res.StatusCode)
+	}
+	s := bufio.NewScanner(res.Body)
+	s.Buffer(nil, 32<<20)
+	var data []byte
+	for s.Scan() {
+		line := s.Bytes()
+		if after, ok := bytes.CutPrefix(line, []byte("data:")); ok {
+			if data != nil {
+				data = append(data, '\n')
+			}
+			data = append(data, bytes.TrimPrefix(after, []byte(" "))...)
+			continue
+		}
+		if len(line) == 0 && len(data) > 0 {
+			if _, err := out.Write(append(data, '\n')); err != nil {
+				return err
+			}
+			data = nil
+		}
+	}
+	if err := s.Err(); err != nil {
+		return err
+	}
+	if len(data) > 0 {
+		return errors.New("MCP 중계 실패: 응답이 끝나지 않음")
+	}
+	return nil
 }

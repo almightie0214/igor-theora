@@ -53,7 +53,7 @@ function TaskPatch({ path, file }: { path: string; file: string }) {
     {snap?.data?.truncated && <div className="dim">256KB에서 자름</div>}</>
 }
 
-const totals = (files: Counts[]) => <> · 파일 {files.length} · <span className="plus">+{files.reduce((n, f) => n + (f.added ?? 0), 0)}</span> <span
+export const totals = (files: Counts[]) => <>파일 {files.length}개 · <span className="plus">+{files.reduce((n, f) => n + (f.added ?? 0), 0)}</span> <span
   className="minus">−{files.reduce((n, f) => n + (f.deleted ?? 0), 0)}</span></>
 
 function Files({ files, summary, open: initial = '', patch, actions }: {
@@ -61,7 +61,7 @@ function Files({ files, summary, open: initial = '', patch, actions }: {
 }) {
   const [file, setFile] = useState(initial)
   useEffect(() => { if (initial) setFile(initial) }, [initial])
-  return <>{summary && <div className="dim diff-summary">{summary}{totals(files)}</div>}
+  return <>{summary && <div className="dim diff-summary">{summary} · {totals(files)}</div>}
     {files.map(f => {
       const open = file === f.path
       return <Fragment key={f.path}><div className="dfile"><button aria-expanded={open} title={f.path}
@@ -85,7 +85,7 @@ export function Changes({ task, piece, version }: { task: string; piece: string;
       actions={(file, open) => open && <CopyPathButton base={taskEndpoint(task)} path={file}/>}/>}</>
 }
 
-type TurnChanges = { from: number; to: number; files?: Counts[] }
+export type TurnDiff = { from: number; to: number; files?: Counts[] }
 
 function ConversationPatch({ path, file, turn, version, hit, commented, add }: {
   path: string; file: string; turn: string; version: string; hit?: LineHit; commented: Set<string>; add: AddComment
@@ -103,7 +103,7 @@ export function ConversationChanges({ conversation, turns, turn, file, hit, vers
   choose: (turn: string) => void; openFile: (path: string) => void; commented: Set<string>; add: AddComment
 }) {
   const path = conversationEndpoint(conversation) + '/diff?' + new URLSearchParams({turn})
-  const read = useRead<TurnChanges>(path, version)
+  const read = useRead<TurnDiff>(path, version)
   const diff = read?.data
   const {show: menu, setShow: setMenu, box: picker, onKeyDown} = useMenu()
   const name = (t: string | number) => t === 'all' ? '대화 전체' : '턴 ' + t
@@ -111,7 +111,7 @@ export function ConversationChanges({ conversation, turns, turn, file, hit, vers
   return <>
     <div className="subbar" ref={picker} onKeyDown={onKeyDown}>
       <button className="qbtn" aria-haspopup="menu" aria-expanded={menu} title="턴 고르기" aria-label={'턴 고르기: ' + name(turn)} onClick={() => setMenu(!menu)}>{name(turn)}</button>
-      {diff?.files && <span className="dim">{span}{totals(diff.files)}</span>}
+      {diff?.files && <span className="dim">{span} · {totals(diff.files)}</span>}
       {menu && <div className="menu on card turn-menu" role="menu" aria-label="턴">{[{seq: 'all', at: ''}, ...[...turns].reverse()].map(t =>
         <button key={t.seq} role="menuitem" aria-current={String(t.seq) === turn || undefined} onClick={() => { setMenu(false); choose(String(t.seq)) }}>
           {name(t.seq)}{t.at && <span className="r">{timeOf(t.at)}</span>}</button>)}</div>}

@@ -32,6 +32,8 @@ type StreamEvent struct {
 	Text string
 	// Restart marks a new attempt. Discard any text from earlier attempts.
 	Restart bool
+	// Part marks text that starts another message of the same turn, as a CLI agent writes between tool calls.
+	Part bool
 }
 
 // Stream runs synchronously on the response reader goroutine. A slow callback delays reads.

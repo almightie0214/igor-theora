@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/snapshot"
@@ -269,6 +270,21 @@ func (p archivePaths) discard(db *store.Store) error {
 		return errors.Join(err, fileio.Rename(dead, p.pack))
 	}
 	return removeFile(dead)
+}
+
+// discard deletes an archived item for good. A conversation started without a project takes its own folder along;
+// the folder goes after the archive, so a failure leaves no conversation without its files, and names the folder left.
+func (a *consoleAPI) discard(p archivePaths, item store.ArchiveItem) error {
+	if err := p.discard(a.db); err != nil {
+		return err
+	}
+	if !config.IsPlayground(a.profile, item.Repo) {
+		return nil
+	}
+	if err := fileio.RemoveAll(item.Repo); err != nil {
+		return fmt.Errorf("%s를 지웠지만 플레이그라운드 폴더 %s를 지우지 못했습니다: %w", item.ID, item.Repo, err)
+	}
+	return nil
 }
 
 var errActive = errors.New("실행 중인 항목은 보관할 수 없습니다")
