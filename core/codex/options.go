@@ -7,6 +7,31 @@ import (
 	"slices"
 )
 
+func CodexOptions() Options {
+	return Options{
+		URL:              "https://chatgpt.com/backend-api/codex/responses",
+		ModelsURL:        "https://chatgpt.com/backend-api/codex/models",
+		QuotaURL:         "https://chatgpt.com/backend-api/wham/usage",
+		Quota:            codexQuota,
+		QuotaFromHeaders: codexQuotaHeaders,
+		Limit:            codexBodyLimit,
+		Encode:           subscriptionBody,
+		Decode:           decodeResponses,
+		RouteHeader:      "x-codex-turn-state",
+		Headers:          map[string]string{"OpenAI-Beta": "responses=experimental", "Originator": "codex_cli_rs"},
+	}
+}
+
+func subscriptionBody(req Request) ([]byte, error) {
+	if req.DeveloperContract && req.Instructions != "" {
+		// The subscription endpoint does not reuse the instructions field.
+		contract := Item{Kind: "message", Role: "developer", Text: req.Instructions}
+		req.Items = append([]Item{contract}, req.Items...)
+		req.Instructions = "Follow the developer message."
+	}
+	return responsesBody(req, "chatgpt")
+}
+
 func OpenAIOptions() Options {
 	return Options{
 		URL:       "https://api.openai.com/v1/responses",

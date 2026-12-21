@@ -253,6 +253,8 @@ type codexChange struct {
 	}
 }
 
+func (change codexChange) moved() bool { return change.Kind.Move != "" || change.Kind.Type == "move" }
+
 // The authenticated host records the actual call and its result. Track
 // only outstanding local items here for the app-server approval handshake.
 func (s *codexStream) trackHostCall(item codexItem, completed bool) {
@@ -281,7 +283,7 @@ func (s *codexStream) item(item codexItem, completed bool) error {
 		var diff strings.Builder
 		for _, change := range item.Changes {
 			call.Locations = append(call.Locations, struct{ Path string }{change.Path})
-			if change.Kind.Move != "" {
+			if change.moved() {
 				call.Kind = "move"
 				call.Locations = append(call.Locations, struct{ Path string }{change.Kind.Move})
 			}
@@ -319,8 +321,8 @@ func (s *codexStream) item(item codexItem, completed bool) error {
 
 func (s *codexStream) permitItem(msg packet, id string, active bool) (bool, error) {
 	var p struct {
-		Kind, GrantRoot, Command, EnvironmentID string
-		NetworkApprovalContext                  *object
+		Kind, Command, EnvironmentID string
+		NetworkApprovalContext       *object
 	}
 	active = active && id != "" && json.Unmarshal(msg.Params, &p) == nil && (p.EnvironmentID == "" || p.EnvironmentID == "local")
 	call := s.pending[id]
@@ -332,9 +334,9 @@ func (s *codexStream) permitItem(msg packet, id string, active bool) (bool, erro
 		}
 		active = active && call.Kind == "execute"
 	case "item/fileChange/requestApproval":
-		// The paths are in item/started, not in the approval request. Never
-		// upgrade one path's approval to a root or a multi-file patch.
-		active = active && p.GrantRoot == "" && call.Kind == "edit" && len(call.Locations) == 1
+		// Only accept this item, never a session grant under grantRoot.
+		// The pending item carries the paths, including any patchUpdated event.
+		active = active && call.Kind == "edit" && len(call.Locations) > 0
 	}
 	return s.permit(active, call)
 }

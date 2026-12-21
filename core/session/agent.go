@@ -24,11 +24,19 @@ func (e Event) CLICleanupError() error {
 
 func (s *conversation) hostTools(hostOnly bool) []codex.ToolSpec {
 	var tools []codex.ToolSpec
-	for _, t := range s.head.Tools {
+	available := s.head.Tools
+	if !hostOnly && s.Role == "reviewer" {
+		available = s.toolSpecs()
+	}
+	for _, t := range available {
 		switch t.Name {
 		case "":
 			continue
-		case "shell", "shell_output", "shell_stop", "read", "search", "edit", "write":
+		case "shell", "shell_output", "shell_stop":
+			if !hostOnly && s.Role != "implementer" && s.Role != "reviewer" {
+				continue
+			}
+		case "read", "search", "edit", "write":
 			if !hostOnly {
 				continue
 			}
@@ -58,6 +66,11 @@ func (s *conversation) runCLI(ctx context.Context, cmd agentcli.Command, req *co
 		return resp, err
 	}
 	hostOnly := cmd.Provider.Isolation() == "theora-srt"
+	if !hostOnly && s.Role == "reviewer" {
+		before := s.builtins
+		defer func() { s.builtins = before }()
+		s.builtins = reviewerTools(true)
+	}
 	a := agentTurn{conversation: s, ctx: ctx, dir: dir, tools: s.hostTools(hostOnly), hostOnly: hostOnly}
 	start := len(s.tail)
 	turn := a.turn(cmd, *req)
@@ -99,6 +112,8 @@ func (a *agentTurn) turn(cmd agentcli.Command, req codex.Request) agentcli.Turn 
 	turn.Request.Instructions += "\nTheora 역할: " + a.Role
 	if a.hostOnly {
 		turn.Request.Instructions += ". 내장 도구는 꺼져 있습니다. 모든 도구를 theora MCP로 호출하세요."
+	} else if a.Role == "implementer" || a.Role == "reviewer" {
+		turn.Request.Instructions += ". Theora의 격리 정책으로 내장 셸 명령은 제한됩니다. 명령 실행·테스트·검증은 반드시 theora MCP의 shell을 사용하세요. 백그라운드 작업의 출력 확인과 중지도 같은 서버의 shell_output, shell_stop을 사용하세요. 고유 도구도 theora MCP로 호출하세요."
 	} else {
 		turn.Request.Instructions += ". 고유 도구는 theora MCP로 호출하세요. 내장 도구는 에이전트 자체 격리와 권한 승인을 따릅니다."
 	}
@@ -112,6 +127,7 @@ func (a *agentTurn) start(call codex.Item) {
 		a.record(Event{Item: &call, Offset: a.log.ends[a.ids[len(a.ids)-1]-1]})
 	}
 }
+
 func (a *agentTurn) invoke(name, args string) (agentcli.ToolResult, error) {
 	if a.cliEnd.Reason != "" || a.err != nil || a.verdict != nil {
 		return agentcli.ToolResult{Text: "error: 종료된 세션"}, nil
@@ -140,6 +156,7 @@ func (a *agentTurn) invoke(name, args string) (agentcli.ToolResult, error) {
 	}
 	return out, a.err
 }
+
 func (a *agentTurn) observeNative(t agentcli.ToolCall, output string) error {
 	if a.ctx.Err() != nil {
 		return a.ctx.Err()
@@ -149,8 +166,9 @@ func (a *agentTurn) observeNative(t agentcli.ToolCall, output string) error {
 	call := codex.Item{Kind: "function_call", CallID: "call_" + rand.Text(), Name: "agent_" + name, Arguments: args}
 	a.start(call)
 	if t.Status == "completed" && slices.Contains([]string{"edit", "write", "move", "delete"}, name) {
-		if path := toolPath(t); path != "" {
-			a.recordChange(path)
+		// The native item contains the entire patch. A WorkFact represents one path.
+		if paths := toolPaths(t); len(paths) == 1 {
+			a.recordChange(paths[0])
 		}
 	}
 	result := toolRun{result: ToolResult{Text: output}, work: a.work}
@@ -158,21 +176,35 @@ func (a *agentTurn) observeNative(t agentcli.ToolCall, output string) error {
 	return err
 }
 
-func toolPath(t agentcli.ToolCall) string {
+func toolPaths(t agentcli.ToolCall) []string {
 	var args struct {
 		Path     string
 		FilePath string `json:"file_path"`
 		File     string `json:"filePath"`
 	}
 	json.Unmarshal(t.RawInput, &args)
-	path := cmp.Or(args.Path, args.FilePath, args.File)
-	if path == "" && len(t.Locations) > 0 {
-		path = t.Locations[0].Path
+	var paths []string
+	seen := map[string]bool{}
+	add := func(path string) {
+		if !seen[path] {
+			seen[path] = true
+			paths = append(paths, path)
+		}
 	}
-	if path == "" && len(t.Content) > 0 {
-		path = t.Content[0].Path
+	for _, path := range []string{args.Path, args.FilePath, args.File} {
+		if path != "" {
+			add(path)
+		}
 	}
-	return path
+	for _, loc := range t.Locations {
+		add(loc.Path)
+	}
+	for _, part := range t.Content {
+		if part.Path != "" || part.Type == "diff" {
+			add(part.Path)
+		}
+	}
+	return paths
 }
 
 func (a *agentTurn) permission(t agentcli.ToolCall) (bool, error) {
@@ -219,51 +251,61 @@ func (a *agentTurn) nativePermission(t agentcli.ToolCall) (bool, error) {
 	if args.Command != "" && name != "shell" || args.Dir != "" && args.Cwd != "" && args.Dir != args.Cwd {
 		return false, nil
 	}
-	return a.checkNative(t, name, args)
+	return a.approveNative(t, name, args)
 }
 
-// Reject ambiguous multi-file calls; a single card must cover every target.
-func singlePath(t agentcli.ToolCall, path string) bool {
-	for _, loc := range t.Locations {
-		if loc.Path != path {
-			return false
+func (a *agentTurn) approveNative(t agentcli.ToolCall, name string, args nativeArgs) (bool, error) {
+	ok, err := a.checkNative(t, name, args)
+	if ok && a.Role == "assistant" && name != "read" && a.BeforeNativeChange != nil {
+		if err = a.BeforeNativeChange(a.ctx); err != nil {
+			return false, errors.Join(errors.New("변경 전 백업 실패"), err)
 		}
 	}
-	for _, part := range t.Content {
-		if part.Path != "" && part.Path != path {
-			return false
-		}
-	}
-	var raw struct {
-		Path     string
-		FilePath string `json:"file_path"`
-		File     string `json:"filePath"`
-	}
-	json.Unmarshal(t.RawInput, &raw)
-	for _, p := range []string{raw.Path, raw.FilePath, raw.File} {
-		if p != "" && p != path {
-			return false
-		}
-	}
-	return true
+	return ok, err
 }
 
 func (a *agentTurn) checkNative(t agentcli.ToolCall, name string, args nativeArgs) (bool, error) {
-	path := toolPath(t)
-	dir := cmp.Or(args.Dir, args.Cwd)
-	if name == "shell" && strings.TrimSpace(args.Command) == "" || name != "shell" && path == "" {
+	paths := toolPaths(t)
+	if strings.EqualFold(t.Kind, "move") {
 		return false, nil
 	}
-	if strings.EqualFold(t.Kind, "move") || !singlePath(t, path) {
+	dir := cmp.Or(args.Dir, args.Cwd)
+	if name == "shell" {
+		return a.nativeShell(args, dir, len(paths))
+	}
+	return a.nativeFiles(name, paths)
+}
+
+func (a *agentTurn) nativeShell(args nativeArgs, dir string, count int) (bool, error) {
+	if strings.TrimSpace(args.Command) == "" || count > 1 {
 		return false, nil
 	}
 	if a.Role != "assistant" {
-		if name == "shell" {
-			return a.Role == "implementer" && args.Env == nil && localPath(a.dir, cmp.Or(dir, ".")) && safeCommand(args.Command), nil
-		}
-		return (name == "read" || a.Role == "implementer") && localPath(a.dir, path), nil
+		return a.Role == "implementer" && args.Env == nil && localPath(a.dir, cmp.Or(dir, ".")) && safeCommand(args.Command), nil
 	}
-	return a.permitAssistant(name, path, dir, args)
+	return a.permitAssistant("shell", "", dir, args)
+}
+
+func (a *agentTurn) nativeFiles(name string, paths []string) (bool, error) {
+	if len(paths) == 0 || name == "read" && len(paths) != 1 || paths[0] == "" {
+		return false, nil
+	}
+	if name == "write" || a.Role != "assistant" {
+		for _, path := range paths {
+			if !localPath(a.dir, path) {
+				return false, nil
+			}
+		}
+	}
+	if a.Role != "assistant" {
+		return name == "read" || a.Role == "implementer", nil
+	}
+	for _, path := range paths {
+		if ok, err := a.permitAssistant(name, path, "", nativeArgs{}); err != nil || !ok {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 func (a *agentTurn) permitAssistant(name, path, dir string, args nativeArgs) (bool, error) {
@@ -284,11 +326,6 @@ func (a *agentTurn) permitAssistant(name, path, dir string, args nativeArgs) (bo
 	out, err := a.Permit(a.ctx, codex.Item{Kind: "function_call", Name: name, Arguments: string(data)}, nil)
 	if err != nil || out != "" {
 		return false, err
-	}
-	if name != "read" && a.BeforeNativeChange != nil {
-		if err = a.BeforeNativeChange(a.ctx); err != nil {
-			return false, errors.Join(errors.New("변경 전 백업 실패"), err)
-		}
 	}
 	return true, nil
 }

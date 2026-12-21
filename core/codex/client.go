@@ -25,12 +25,16 @@ type Options struct {
 	Reject           func(status int, raw []byte, message string) error
 	QuotaURL         string
 	QuotaFromHeaders func(http.Header, string) (Quota, bool)
+	// RouteHeader carries a turn's sticky routing token: the provider issues it
+	// on a response and reads it back on the turn's next requests.
+	RouteHeader string
 }
 
 type Client struct {
-	auth *Auth
-	opts Options
-	http *http.Client
+	auth    *Auth
+	opts    Options
+	http    *http.Client
+	version string // Request-local version shared by retries.
 }
 
 func NewClient(auth *Auth, opts Options, httpClient *http.Client) *Client {
@@ -42,13 +46,17 @@ func (c Client) Complete(ctx context.Context, req Request) (Response, error) {
 	if err != nil {
 		return Response{}, fmt.Errorf("encode model request: %w", err)
 	}
+	refreshed, err := c.prepareAuth(ctx)
+	if err != nil {
+		return Response{}, err
+	}
 	send, done := responseContext(ctx)
 	defer done()
-	return c.complete(send, req, body)
+	return c.complete(send, req, body, refreshed)
 }
 
 // Accumulates quota headers of every 2xx and 429; the final result, success or error, carries that value.
-func (c *Client) complete(ctx context.Context, req Request, body []byte) (Response, error) {
+func (c *Client) complete(ctx context.Context, req Request, body []byte, refreshed bool) (Response, error) {
 	var known []string
 	var seen *Quota
 	for retries, first := 0, true; ; first = false {
@@ -65,8 +73,18 @@ func (c *Client) complete(ctx context.Context, req Request, body []byte) (Respon
 			closeResponse(resp)
 			return Response{}, errors.Join(ctx.Err(), finish(&Response{}))
 		}
-		var rejected *ErrProviderRejected
-		if errors.As(err, &rejected) {
+		if err == nil && resp.StatusCode == http.StatusUnauthorized && sent.provider == "codex" && !refreshed {
+			resp.Body.Close()
+			if e := finish(nil); e != nil {
+				return Response{}, e
+			}
+			refreshed, err = c.auth.refreshIfCurrent(ctx, c, sent)
+			if err != nil {
+				return Response{}, err
+			}
+			continue
+		}
+		if _, ok := errors.AsType[*ErrProviderRejected](err); ok {
 			closeResponse(resp)
 			return Response{}, errors.Join(authRejection(err, sent), finish(nil))
 		}
@@ -96,6 +114,9 @@ func finishAttemptMetadata(result Response, err error, sent authValues, seen *Qu
 
 func (v authValues) revision() string {
 	value := v.apiKey
+	if v.provider == "codex" {
+		value += "\x00" + v.access + "\x00" + v.refresh
+	}
 	if len(v.serviceAccount) > 0 {
 		value += "\x00" + string(v.serviceAccount)
 	}
@@ -103,8 +124,7 @@ func (v authValues) revision() string {
 }
 
 func authRejection(err error, sent authValues) error {
-	var rejected *ErrProviderRejected
-	if errors.As(err, &rejected) && rejected.AuthRevision == "" {
+	if rejected, ok := errors.AsType[*ErrProviderRejected](err); ok && rejected.AuthRevision == "" {
 		rejected.AuthRevision = sent.revision()
 	}
 	return err
@@ -194,6 +214,10 @@ func (c *Client) send(ctx context.Context, model Request, body []byte) (*http.Re
 	if err != nil {
 		return nil, authValues{}, fmt.Errorf("invalid model endpoint")
 	}
+	c.setHeaders(req, model.cacheID())
+	if c.opts.RouteHeader != "" && model.Route.Token != "" {
+		req.Header.Set(c.opts.RouteHeader, model.Route.Token)
+	}
 	// These transport headers are required regardless of the protocol hook.
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
@@ -217,6 +241,9 @@ func (c *Client) readResponse(ctx context.Context, resp *http.Response, secrets 
 	result, err := c.opts.Decode(resp.Body, stream)
 	if ctx.Err() != nil {
 		return Response{}, ctx.Err()
+	}
+	if c.opts.RouteHeader != "" {
+		result.Route = resp.Header.Get(c.opts.RouteHeader)
 	}
 	for key, values := range resp.Header {
 		if strings.Contains(strings.ToLower(key), "model") {
@@ -260,7 +287,7 @@ func (c *Client) retryDelay(resp *http.Response, run string, fallback time.Durat
 		attrs := []any{"run", run}
 		for key, values := range resp.Header {
 			lower := strings.ToLower(key)
-			if strings.HasPrefix(lower, "x-ratelimit-") || strings.HasPrefix(lower, "anthropic-ratelimit-") {
+			if strings.HasPrefix(lower, "x-codex-") && lower != "x-codex-turn-state" || strings.HasPrefix(lower, "x-ratelimit-") || strings.HasPrefix(lower, "anthropic-ratelimit-") {
 				attrs = append(attrs, key, scrub(strings.Join(values, ","), secrets...))
 			}
 		}

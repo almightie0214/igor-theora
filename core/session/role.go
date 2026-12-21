@@ -67,11 +67,7 @@ func (tools Tools) forRole(role string) ([]tool, error) {
 		builtins[0].optional = append(slices.Clip(shell.optional), "verify")
 		builtins[0].description += " Set verify=true for reproducible checks to share command, directory and exit with later pieces and the reviewer. Omit for secrets."
 	case "reviewer":
-		foreground := shell
-		foreground.description = "Run a foreground " + sandbox.ShellName + " command in the read-only review workspace. Pass multi-line probe scripts via stdin (e.g. command \"python -\" with stdin). Use read and search for file inspection. Run only newly added or updated targeted tests not covered by checks and short focused counterexample probes. Do not run unrelated test directories, full repository suites, or slow --doctest-modules sweeps outside checks. Commands default to a 180-second timeout; an explicit timeout_seconds overrides it (0 disables the timeout)."
-		foreground.optional = []string{"dir", "env", "timeout_seconds", "stdin"}
-		reporting := tool{"report", "Report findings or cause checks as requested in the current review turn.", nil, []string{"findings", "checks"}}
-		builtins = []tool{foreground, sourceRead, searchSource, recall, reporting}
+		builtins = reviewerTools(false)
 	case "reader":
 		// All reader capabilities come from the harness.
 	case "orchestrator":
@@ -166,4 +162,16 @@ func (s *conversation) execute(ctx context.Context, call codex.Item) (ToolResult
 		}
 	}
 	return s.executeBuiltin(ctx, call)
+}
+
+func reviewerTools(background bool) []tool {
+	command := shell
+	command.description = "Run a " + sandbox.ShellName + " command in the read-only review workspace. Pass multi-line probe scripts via stdin (e.g. command \"python -\" with stdin). Use read and search for file inspection. Run only newly added or updated targeted tests not covered by checks and short focused counterexample probes. Do not run unrelated test directories, full repository suites, or slow --doctest-modules sweeps outside checks. Commands default to a 180-second timeout; an explicit timeout_seconds overrides it (0 disables the timeout)."
+	command.optional = []string{"dir", "env", "timeout_seconds", "stdin"}
+	reporting := tool{"report", "Report findings or cause checks as requested in the current review turn.", nil, []string{"findings", "checks"}}
+	if background {
+		command.optional = shell.optional
+		return []tool{command, shellOutput, shellStop, sourceRead, searchSource, recall, reporting}
+	}
+	return []tool{command, sourceRead, searchSource, recall, reporting}
 }

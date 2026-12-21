@@ -53,7 +53,12 @@ func options(p codex.Provider) codex.Options {
 	case "gemini":
 		return codex.GeminiOptions(p.BaseURL)
 	}
-	switch p.ID {
+	return builtinOptions(p.ID)
+}
+func builtinOptions(id string) codex.Options {
+	switch id {
+	case "codex":
+		return codex.CodexOptions()
 	case "openai":
 		return codex.OpenAIOptions()
 	case "anthropic":

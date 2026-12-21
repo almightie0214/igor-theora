@@ -306,6 +306,13 @@ func (s *conversation) acceptResponse(resp codex.Response) {
 		s.window = 0
 	}
 	s.pin = destination(resp)
+	// A turn keeps the first routing token its destination issued and ends at a response that calls no tool.
+	switch {
+	case !slices.ContainsFunc(resp.Items, func(i codex.Item) bool { return i.Kind == "function_call" }):
+		s.route = codex.Route{}
+	case s.route.Token == "" || s.route.Destination != s.pin:
+		s.route = codex.Route{Destination: s.pin, Token: resp.Route}
+	}
 	s.external, s.externalRevision = resp.ExternalSession, resp.ExternalRevision
 	s.externalTail = len(s.tail) + len(resp.Items)
 	s.input = resp.Usage.Input
@@ -337,7 +344,8 @@ func (s *conversation) call(ctx context.Context, req codex.Request, run provider
 
 func (s *conversation) request() codex.Request {
 	req := s.head
-	req.Preferred = s.pin
+	req.Preferred, req.Route = s.pin, s.route
+	req.DeveloperContract = s.Role == "implementer" || s.Role == "reviewer" || s.Role == "orchestrator"
 	req.Items = slices.Concat(s.head.Items, s.memory, s.tail)
 	if len(s.reviewPatches) > 0 {
 		s.referencePatches(req.Items[len(req.Items)-len(s.tail):])

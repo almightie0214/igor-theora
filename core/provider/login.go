@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/fileio"
@@ -49,6 +51,28 @@ func RegisterKey(ctx context.Context, dir string, p codex.Provider, key string, 
 		return ErrEmptyKey
 	}
 	auth := &codex.Auth{Provider: p.ID, APIKey: key, ServiceAccount: service, BaseURL: p.BaseURL, Format: p.Format}
+	return register(ctx, dir, p, auth)
+}
+
+func LoginSubscription(ctx context.Context, dir string, device bool, client *http.Client, show func(string, string) error) error {
+	if client == nil {
+		client = codex.NewHTTPClient(120 * time.Second)
+		defer client.CloseIdleConnections()
+	}
+	opts := codex.LoginOptions{Config: codex.CodexLoginConfig(), Client: client, Show: show}
+	login := codex.Login
+	if device {
+		login = codex.LoginDevice
+	}
+	auth, err := login(ctx, opts)
+	if err != nil {
+		return err
+	}
+	p, _ := codex.ProviderByID("codex")
+	return register(ctx, dir, p, auth)
+}
+
+func register(ctx context.Context, dir string, p codex.Provider, auth *codex.Auth) (err error) {
 	if err := auth.Validate(p); err != nil {
 		return err
 	}

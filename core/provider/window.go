@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -176,9 +177,10 @@ func (pool *accounts) queryCatalog(ctx context.Context, catalog *Catalog, p code
 		}
 		return nil, lookupErr
 	}
+	var refresh sync.Once
 	t := config.Target{Provider: p.ID, Model: model}
 	for _, f := range files {
-		listed, failure, err := pool.queryAccountModels(ctx, t, f)
+		listed, failure, err := pool.queryAccountModels(ctx, t, f, &refresh)
 		if err != nil {
 			return nil, err
 		}
@@ -219,7 +221,7 @@ func (pool *accounts) withRegisteredAccount(ctx context.Context, files []account
 	return ErrNoAccount
 }
 
-func (pool *accounts) queryAccountModels(ctx context.Context, t config.Target, f accountFile) (models map[string]codex.Model, lookupErr, err error) {
+func (pool *accounts) queryAccountModels(ctx context.Context, t config.Target, f accountFile, refresh *sync.Once) (models map[string]codex.Model, lookupErr, err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
@@ -228,7 +230,7 @@ func (pool *accounts) queryAccountModels(ctx context.Context, t config.Target, f
 	if err != nil {
 		return nil, err, nil
 	}
-	listed, lookupErr := client.Models(ctx, t.Model)
+	listed, lookupErr := client.Models(ctx, t.Model, refresh)
 	if lookupErr == nil {
 		return listed, nil, nil
 	}

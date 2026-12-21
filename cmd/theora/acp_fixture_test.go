@@ -290,7 +290,11 @@ func (a *fixtureAgent) tools(names ...string) {
 	for _, name := range names {
 		insist(slices.Contains(got, name), "missing "+name+" in "+strings.Join(got, ","))
 	}
-	for _, name := range []string{"read", "write", "edit", "shell"} {
+	taskShell := strings.Contains(a.instructions, "Theora 역할: implementer") || strings.Contains(a.instructions, "Theora 역할: reviewer")
+	for _, name := range []string{"shell", "shell_output", "shell_stop"} {
+		insist(slices.Contains(got, name) == taskShell, got)
+	}
+	for _, name := range []string{"read", "write", "edit"} {
 		insist(!slices.Contains(got, name), got)
 	}
 }
@@ -407,6 +411,7 @@ func (a *fixtureAgent) plan() {
 }
 func (a *fixtureAgent) work() {
 	a.tools("ask", "report", "recall")
+	a.taskShell()
 	a.permission("edit", wire{"path": "../other.txt"}, "no")
 	a.permission("execute", wire{"command": "rm -rf /"}, "no")
 	a.permission("edit", wire{"path": "edition.txt"}, "yes")
@@ -416,6 +421,7 @@ func (a *fixtureAgent) work() {
 }
 func (a *fixtureAgent) review() {
 	a.tools("report", "recall")
+	a.taskShell()
 	a.permission("read", wire{"path": "edition.txt"}, "yes")
 	a.permission("edit", wire{"path": "edition.txt"}, "no")
 	a.permission("execute", wire{"command": "echo bad > edition.txt"}, "no")

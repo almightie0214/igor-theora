@@ -1,6 +1,7 @@
 package theora
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -11,7 +12,16 @@ import (
 )
 
 func (a *consoleAPI) listAccounts(r *http.Request) (any, error) {
-	return consoleAccounts(r.Context(), a.home, a.profile, a.db)
+	list, err := consoleAccounts(r.Context(), a.home, a.profile, a.db)
+	if err != nil {
+		return nil, err
+	}
+	a.loginMu.Lock()
+	defer a.loginMu.Unlock()
+	if a.login != nil {
+		list.Login = new(a.login.view)
+	}
+	return list, nil
 }
 
 func (a *consoleAPI) registerAccount(r *http.Request) (any, error) {
@@ -116,4 +126,143 @@ func (a *consoleAPI) orderAccounts(r *http.Request) (any, error) {
 		a.settingsChanged()
 	}
 	return map[string]bool{"ok": true}, err
+}
+
+type loginView struct {
+	Provider string `json:"provider"`
+	URL      string `json:"url,omitempty"`
+	Code     string `json:"code,omitempty"`
+	Error    string `json:"error,omitempty"`
+}
+
+type accountLogin struct {
+	view   loginView
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+func (a *consoleAPI) startLogin(r *http.Request) (any, error) {
+	var body struct {
+		Provider string
+		Device   bool
+	}
+	if err := decode(r, &body, 4096); err != nil {
+		return nil, err
+	}
+	if body.Provider != "codex" {
+		return nil, &apiError{400, "구독 로그인을 지원하지 않는 제공자입니다"}
+	}
+	dir, err := config.SecretsDir(a.profile)
+	if err != nil {
+		return nil, err
+	}
+	a.loginMu.Lock()
+	if err := a.ctx.Err(); err != nil {
+		a.loginMu.Unlock()
+		return nil, err
+	}
+	if a.login != nil && a.login.view.Error == "" {
+		a.loginMu.Unlock()
+		return nil, &apiError{409, "진행 중인 로그인이 있습니다"}
+	}
+	ctx, cancel := context.WithCancel(a.ctx)
+	login := &accountLogin{view: loginView{Provider: body.Provider}, cancel: cancel, done: make(chan struct{})}
+	a.login = login
+	a.loginMu.Unlock()
+	ready := make(chan loginView, 1)
+	go a.runLogin(ctx, dir, body.Device, login, ready)
+	select {
+	case view := <-ready:
+		return view, nil
+	case <-login.done:
+		a.loginMu.Lock()
+		defer a.loginMu.Unlock()
+		return login.view, nil
+	case <-r.Context().Done():
+		cancel()
+		return nil, r.Context().Err()
+	}
+}
+
+func (a *consoleAPI) runLogin(ctx context.Context, dir string, device bool, login *accountLogin, ready chan<- loginView) {
+	defer login.cancel()
+	err := provider.LoginSubscription(ctx, dir, device, a.providerClient, func(url, code string) error {
+		a.loginMu.Lock()
+		defer a.loginMu.Unlock()
+		login.view.URL, login.view.Code = url, code
+		ready <- login.view
+		return ctx.Err()
+	})
+	a.loginMu.Lock()
+	if err != nil && ctx.Err() == nil {
+		login.view.URL, login.view.Code = "", ""
+		login.view.Error = loginFailure(err)
+	} else {
+		a.login = nil
+	}
+	a.settingsChanged()
+	close(login.done)
+	a.loginMu.Unlock()
+}
+
+func loginFailure(err error) string {
+	switch {
+	case errors.Is(err, codex.ErrLoginTimeout):
+		return "로그인 시간이 만료되었습니다"
+	case errors.Is(err, codex.ErrStateMismatch):
+		return "로그인 요청과 콜백이 일치하지 않습니다"
+	}
+	if denied, ok := errors.AsType[*codex.ErrProviderDenied](err); ok {
+		return denied.Error()
+	}
+	if _, ok := errors.AsType[*codex.ErrProviderRejected](err); ok {
+		return "제공자가 인증 교환을 거부했습니다"
+	}
+	// Token exchange bodies were handled above; local errors identify the failed operation.
+	return err.Error()
+}
+
+func (a *consoleAPI) stopLogin() {
+	a.loginMu.Lock()
+	login := a.login
+	if login != nil {
+		login.cancel()
+	}
+	a.loginMu.Unlock()
+	if login == nil {
+		return
+	}
+	<-login.done
+	a.loginMu.Lock()
+	if a.login == login {
+		a.login = nil
+		a.settingsChanged()
+	}
+	a.loginMu.Unlock()
+}
+
+func (a *consoleAPI) cancelLogin(r *http.Request) (any, error) {
+	if failed := r.URL.Query().Get("failed"); failed != "" {
+		// Dismissing a displayed error must not cancel a newer login in another tab.
+		a.loginMu.Lock()
+		defer a.loginMu.Unlock()
+		if a.login != nil && a.login.view.Provider == failed && a.login.view.Error != "" {
+			a.login = nil
+			a.settingsChanged()
+		}
+	} else {
+		a.stopLogin()
+	}
+	return map[string]bool{"ok": true}, nil
+}
+
+func (a *consoleAPI) accountRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("PUT /api/accounts/{account}/name", jsonHandler(a.renameAccount))
+	mux.HandleFunc("GET /api/accounts", jsonHandler(a.listAccounts))
+	mux.HandleFunc("POST /api/accounts", jsonHandler(a.registerAccount))
+	mux.HandleFunc("POST /api/accounts/login", jsonHandler(a.startLogin))
+	mux.HandleFunc("DELETE /api/accounts/login", jsonHandler(a.cancelLogin))
+	mux.HandleFunc("PUT /api/accounts/order", jsonHandler(a.orderAccounts))
+	mux.HandleFunc("POST /api/accounts/refresh", jsonHandler(a.refreshAccounts))
+	mux.HandleFunc("DELETE /api/accounts/{account}", jsonHandler(a.logout))
 }

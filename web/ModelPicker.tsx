@@ -84,7 +84,7 @@ export function ModelPicker({title, original, providers, models, targets, change
     const tier = choice?.service_tier || ''
     setChoice({provider:p.id,model:name,effort:p.judge_only ? '' :
       info?.efforts?.includes(effort) ? effort : info?.efforts?.length === 1 ? info.efforts[0] : '',
-      service_tier:p.id === 'openai' && info?.service_tiers?.includes(tier) ? tier : undefined})
+      service_tier:['openai','codex','codex-cli'].includes(p.id) && info?.service_tiers?.includes(tier) ? tier : undefined})
   }
   const ready = choice && provider && selected && !duplicate(choice) &&
     (provider.judge_only || (selected.efforts ? selected.efforts.length ? selected.efforts.includes(choice.effort) : choice.effort === '' :
@@ -117,7 +117,7 @@ export function ModelPicker({title, original, providers, models, targets, change
     {choice && provider && !provider.judge_only && (selected?.efforts ?
       !!selected.efforts.length && <Options label="effort" values={selected.efforts} value={choice.effort} set={effort => setChoice({...choice,effort})}/> :
       selected && <label className="s-field">effort<input value={choice.effort} onChange={e => setChoice({...choice,effort:e.target.value})}/></label>)}
-    {choice?.provider === 'openai' && !!selected?.service_tiers?.length && <Options label="서비스 등급"
+    {choice && ['openai','codex','codex-cli'].includes(choice.provider) && !!selected?.service_tiers?.length && <Options label="서비스 등급"
       values={['',...selected.service_tiers.filter(v => v && v !== 'default')]} value={choice.service_tier === 'default' ? '' : choice.service_tier || ''}
       set={tier => setChoice({...choice,service_tier:tier || undefined})}/>}
   </SettingsDialog>

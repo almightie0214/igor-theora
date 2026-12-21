@@ -23,17 +23,18 @@ Theora는 후보 스냅샷을 고정하고, 내보낼 파일을 골라 깨끗한
 
 ## 모델 연결
 
-**설정 → 계정 → 계정 추가**에서 직접 API와 공식 CLI를 구분해 연결한다. 명령줄에서는 `theora login openai` 또는 `theora login codex-cli`처럼 실행한다. 구독은 설치된 공식 명령이 로그인과 토큰 관리를 맡는다. Theora가 구독 인증 토큰을 읽거나 공식 프로그램을 흉내 내 웹 요청을 보내지 않는다.
+**설정 → 계정 → 계정 추가**에서 연결 방식을 고른다. `openai`는 공식 OpenAI API 키를 쓰고, `codex-cli`는 설치된 공식 Codex CLI가 로그인과 갱신을 맡는다. **`codex`는 ChatGPT 구독에 OAuth로 직접 연결하는 비공식 경로다.** Theora가 로그인 토큰을 사용자 프로필의 `~/.theora/secrets/`에 저장하고 갱신한다. 이 경로는 Codex CLI의 버전과 식별자를 요청에 사용하며 서비스 변경에 따라 동작하지 않을 수 있다.
 
 | 연결 | 설정 이름 | 준비와 확인 |
 |---|---|---|
 | 직접 API | `openai`, `anthropic`, `xai`, `gemini`, `coral`, `hive`, `tokenharbor` | API 키. `gemini`는 AI Studio 키를 쓴다 |
 | 직접 API | `vertex` / `typesafe`, `google` | Vertex 서비스 계정 JSON / 판정 전용 API 키 |
+| ChatGPT 구독 직접 연결 | `codex` | 같은 컴퓨터의 브라우저로 `theora login codex` 또는 기기 코드로 `theora login codex --device-code`. 여러 계정을 등록하면 한도 소진이나 인증 거부 시 순서대로 전환한다 |
 | Codex 0.179.0 | `codex-cli` | `codex login` → `codex login status`, `codex app-server --stdio`로 계정·모델·한도 조회와 대화 |
 | Claude Code | `claude-cli` | `claude auth login` → `claude auth status`, `claude -p`로 실행하고 응답에서 한도 갱신 |
 | Antigravity / Grok | `agy` / `grok-cli` | `agy login` / `grok login` 후 `agy acp --disable-telemetry` / `grok agent --no-leader stdio`. 각각 단일 계정 |
 
-Codex와 Claude Code는 로그인할 때마다 별도 계정이 추가된다. 프로필의 `.theora/secrets/cli-accounts/<제공자>/<계정키>/`를 각각 `CODEX_HOME`, `CLAUDE_CONFIG_DIR`로 전달한다. 예를 들어 `codex-cli`와 `codex-cli-2`를 등록한 뒤 계정 화면에서 이름과 순서를 바꾸고 한도·잔액을 다시 조회할 수 있다. `theora logout codex-cli-2`는 해당 폴더 전체(외부 세션 포함)를 지우고 번호 예약용 `.used`는 남긴다. 사용 중인 계정은 실행이 끝나고 제거한다. agy는 운영체제 키링을 쓰며 Grok은 `GROK_HOME`을 지정하지만 다중 계정 격리를 가정하지 않는다.
+Codex CLI와 Claude Code는 로그인할 때마다 별도 계정이 추가된다. 프로필의 `.theora/secrets/cli-accounts/<제공자>/<계정키>/`를 각각 `CODEX_HOME`, `CLAUDE_CONFIG_DIR`로 전달한다. 예를 들어 `codex-cli`와 `codex-cli-2`를 등록한 뒤 계정 화면에서 이름과 순서를 바꾸고 한도·잔액을 다시 조회할 수 있다. `theora logout codex-cli-2`는 해당 폴더 전체(외부 세션 포함)를 지우고 번호 예약용 `.used`는 남긴다. 사용 중인 계정은 실행이 끝나고 제거한다. agy는 운영체제 키링을 쓰며 Grok은 `GROK_HOME`을 지정하지만 다중 계정 격리를 가정하지 않는다.
 
 호환 서버는 **설정 → 계정 → 사용자 지정 API → 주소 추가**에서 이름과 규격, 버전 경로까지의 기본 주소를 저장한다. **계정 추가**에서 해당 서버를 선택해 키를 등록한다. 인증이 필요 없는 로컬 서버는 빈 칸으로 저장한다. **설정 → 모델**에서 목록과 역할 순서를 확인한다. 목록이 컨텍스트 크기를 알려 주지 않으면 역할에 추가한 뒤 크기를 지정해야 대화에서도 선택할 수 있다. 주소를 삭제하려면 먼저 역할에서 빼고 해당 계정을 제거한다.
 
@@ -43,9 +44,9 @@ Codex와 Claude Code는 로그인할 때마다 별도 계정이 추가된다. �
 {"custom_providers":[{"id":"custom:local","base_url":"http://127.0.0.1:11434/v1","format":"chat_completions"},{"id":"acp:local","command":"opencode","args":["acp"]}]}
 ```
 
-**ACP 추가**에서는 신뢰하는 에이전트 명령과 인자를 구분해 등록한다. 인증은 해당 에이전트에서 한다. **설정 → 모델**에서 대화 대체·조율자·구현자·리뷰어·읽기 역할마다 API와 CLI를 섞어 순서를 정한다. 판정은 직접 API만 쓴다. CLI는 컨텍스트 크기를 몰라도 선택할 수 있다. 대화 입력창과 역할 설정에서 모델이 지원하는 추론 수준과 `openai`·`codex-cli`의 서비스 등급(`service_tier`, 예: `priority`)을 고른다. 계정 한도 소진이나 인증 거부 시 다음 계정, 이어 다음 대상으로 대화와 도구 기록을 넘긴다. 같은 계정·모델이 이어질 때만 외부 세션을 재사용한다.
+**ACP 추가**에서는 신뢰하는 에이전트 명령과 인자를 구분해 등록한다. 인증은 해당 에이전트에서 한다. **설정 → 모델**에서 대화 대체·조율자·구현자·리뷰어·읽기 역할마다 API와 CLI를 섞어 순서를 정한다. 판정은 직접 API만 쓴다. CLI는 컨텍스트 크기를 몰라도 선택할 수 있다. 대화 입력창과 역할 설정에서 모델이 지원하는 추론 수준과 `openai`·`codex`·`codex-cli`의 서비스 등급(`service_tier`, 예: `priority`)을 고른다. 계정 한도 소진이나 인증 거부 시 다음 계정, 이어 다음 대상으로 대화와 도구 기록을 넘긴다. 같은 계정·모델이 이어질 때만 외부 세션을 재사용한다.
 
-**격리와 사용량** · 직접 API와 내장 도구를 끈 Claude Code는 Theora 도구를 쓴다(격리 모드에서는 `theora-srt`). 다른 CLI와 사용자 지정 ACP의 내장 도구는 **에이전트 자체 격리**에 의존한다. Theora는 전달받은 승인 요청을 역할별로 판정하고, 인증된 로컬 MCP로 역할 도구를 제공하며 Task 후보를 독립적으로 검사한다. 외부 에이전트가 자체적으로 실행한 모든 작업을 Theora가 차단할 수 있는 것은 아니다. 토큰 분석은 제공자가 보고한 값만 더하고 미보고는 ‘확인 불가’, 공식 CLI는 ‘구독 한도’로 구별한다. CLI 턴 내부 호출마다 토큰·비용 상한을 강제할 수는 없다. Task는 외부 턴 전후에 상한을 검사한다. 상한 계산에 필요한 사용량을 받지 못하고 복구할 수도 없으면 `usage_unknown`으로 종료한다.
+**격리와 사용량** · 직접 API와 내장 도구를 끈 Claude Code는 Theora 도구를 쓴다(격리 모드에서는 `theora-srt`). Task 구현자와 리뷰어는 인증된 `theora` MCP의 `shell`, `shell_output`, `shell_stop`으로 격리된 명령을 실행한다. 리뷰어의 작업 영역은 읽기 전용이며 조율자와 읽기 역할에는 셸을 제공하지 않는다. 다른 CLI와 사용자 지정 ACP의 내장 도구는 **에이전트 자체 격리**에 의존한다. Theora는 전달받은 승인 요청을 역할별로 판정하고, 인증된 로컬 MCP로 역할 도구를 제공하며 Task 후보를 독립적으로 검사한다. 외부 에이전트가 자체적으로 실행한 모든 작업을 Theora가 차단할 수 있는 것은 아니다. 토큰 분석은 제공자가 보고한 값만 더하고 미보고는 ‘확인 불가’, 공식 CLI는 ‘구독 한도’로 구별한다. CLI 턴 내부 호출마다 토큰·비용 상한을 강제할 수는 없다. Task는 외부 턴 전후에 상한을 검사한다. 상한 계산에 필요한 사용량을 받지 못하고 복구할 수도 없으면 `usage_unknown`으로 종료한다.
 
 ## Task 운영 통제
 
