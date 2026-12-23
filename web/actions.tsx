@@ -112,18 +112,22 @@ let shownCard = {id: '', since: 0}
 export function useCardKeys(id: string, take: (key: string) => boolean) {
   const under = useContext(Under)
   useLayoutEffect(() => {
-    if (under) return
+    if (under) return forget(id)
     card = take
     if (shownCard.id !== id) shownCard = {id, since: performance.now()}
     return () => { if (card === take) card = undefined }
   })
+  useLayoutEffect(() => () => forget(id), [id])
 }
+/** A card that comes back into use is new to the person's hands. */
+const forget = (id: string) => { if (shownCard.id === id) shownCard = {id: '', since: 0} }
 function forCard(e: KeyboardEvent) {
   const at = e.target as HTMLElement
-  const box = at.closest?.('.edit')
-  const words = document.querySelector<HTMLTextAreaElement>('main:not([inert]) .edit textarea')?.value
+  const box = at.closest?.('.edit'), side = at.closest?.('.main')
+  // The words of the side in use: keys typed there must never answer the card of the other.
+  const words = document.querySelector<HTMLTextAreaElement>('main:not([inert]) .main.on .edit textarea, .overview:not([inert]) .edit textarea')?.value
   // A key pressed for something else as the card came must not answer it.
-  if (!card || e.repeat || performance.now() - shownCard.since < 400 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || covered()) return false
+  if (!card || e.repeat || performance.now() - shownCard.since < 400 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || covered() || side && !side.matches('.on,.overview')) return false
   // A key belongs to what has the focus. The card answers to it only from the card itself, its message box, the row it was
   // opened under, or a part of the screen that does nothing with keys. Escape has already been offered to the rest.
   if (e.key !== 'Escape' && !box && at !== document.body && !at.matches?.('.main,.chat,.nr.open') && !at.closest?.('.ask-card')) return false
