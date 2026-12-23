@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react'
 import { flushSync } from 'react-dom'
 import { conversationEndpoint, errorText, request } from './api'
 import type { Answer, Pending, Question } from './conversation'
@@ -19,13 +19,15 @@ const valuesOf = ({picks, text, own}: Reply) => [...new Set(own && text.trim() ?
 const filesOf = ({files, own}: Reply) => own ? files : []
 const answered = (reply: Reply) => valuesOf(reply).length + filesOf(reply).length > 0
 
-function Choices({id, q, reply, change, attach, link, next, other, folded, setCard, openCard}: CardPanelProps & {
+type TakeKey = (key: string) => boolean
+
+function Choices({id, q, reply, change, attach, link, next, other, folded, keys, setCard, openCard}: CardPanelProps & {
   id: string; q: Question; reply: Reply; next: () => void
   /** Picking the one answer goes on to the next question, unless it is to stay. */
   change: (reply: Reply, go?: boolean) => void
   attach: (files: File[]) => void; link: (file: DraftFile) => string
   /** Goes to the question after this one, around to the first. */
-  other: () => boolean; folded: boolean
+  other: () => boolean; folded: boolean; keys: Ref<TakeKey>
 }) {
   const clickedHere = useRef(false)
   const own = useRef<HTMLTextAreaElement>(null), chooser = useRef<HTMLInputElement>(null)
@@ -42,7 +44,7 @@ function Choices({id, q, reply, change, attach, link, next, other, folded, setCa
     else change({...reply, picks: picks.includes(label) ? picks.filter(p => p !== label) : [...picks, label]})
   }
   // A number only picks, and the one after the last goes to an answer of one's own.
-  useCardKeys(key => {
+  useImperativeHandle(keys, () => key => {
     if (folded) return false
     if (key === 'Tab') return other()
     const option = q.options[Number(key)-1]
@@ -96,6 +98,9 @@ export function QuestionCard({p, conversation, refresh, setCard, openCard, folde
   const questions = p.questions!, url = conversationEndpoint(conversation) + '/asks/' + encodeURIComponent(p.id)
   const [step, setStep] = useState(0)
   const fieldset = useRef<HTMLFieldSetElement>(null)
+  // The card takes the keys, not the question in it: the next question is no new card to the person's hands.
+  const keys = useRef<TakeKey>(null)
+  useCardKeys(key => keys.current!(key))
   const current = questions[step]
   const last = step === questions.length - 1
   const [replies, setReplies] = useState(new Map<string,Reply>())
@@ -136,7 +141,7 @@ export function QuestionCard({p, conversation, refresh, setCard, openCard, folde
   const next = () => !last ? goTo(step+1) : missing < 0 ? void send() : goTo(missing)
   return <AskCard p={p} className="question-card" folded={folded} fold={fold} title={p.summary} note={questions.length > 1 ? step+1+'/'+questions.length : ''} line={current.question}>
     <fieldset ref={fieldset} tabIndex={-1} disabled={busy}>
-      <Choices key={current.question} id={p.id} setCard={setCard} openCard={openCard} q={current} reply={replyTo(current)} folded={folded || busy}
+      <Choices key={current.question} id={p.id} setCard={setCard} openCard={openCard} q={current} reply={replyTo(current)} folded={folded || busy} keys={keys}
         attach={files => void attach(current, files)} link={draftOf(conversation).link}
         next={next} other={() => {if (questions.length > 1) goTo((step+1) % questions.length); return questions.length > 1}} change={(reply, go) => {
           setReplies(prev => new Map(prev).set(current.question, reply))

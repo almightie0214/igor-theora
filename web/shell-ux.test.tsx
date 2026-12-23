@@ -293,6 +293,20 @@ it('요청 카드는 숫자와 Enter로 답하되, 카드가 뜰 때 이미 누�
   enter(document.body)
   await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(2))
   expect(other).toHaveBeenCalledOnce()
+  // The next question of the same card takes the next key at once: one left over is typed into the message box, and the
+  // Enter after it would send that as words in place of the picks.
+  const answer = vi.fn((_: RequestInit) => Response.json({ok: true}))
+  reply('/api/conversations/spring/asks/print', answer)
+  const questions = ['표지', '용지'].map(q => ({header: q, question: q, options: [{label: '파랑', description: ''}, {label: '초록', description: ''}]}))
+  await open(conversation({status: 'asking', pending: {id: 'print', kind: 'question', tool: 'ask_human', summary: '', questions, rule: null, action: '', target: ''}}))
+  await element('.question-card')
+  await rest()
+  for (const key of ['1', 'Enter', '2', 'Enter']) {
+    expect(await boxKey(key === 'Enter' ? key : 'Digit' + key, {key}), key).toBe(false)
+    await new Promise(done => setTimeout(done, 50))
+  }
+  await vi.waitFor(() => expect(answer).toHaveBeenCalledOnce())
+  expect(JSON.parse(String(answer.mock.calls[0][0].body)).answers).toEqual({표지: ['파랑'], 용지: ['초록']})
 })
 
 it('현황에서는 펼친 대화의 요청에만 답하고, 밑에 깔린 대화의 카드와 누르고 있던 Enter, 다른 줄에서 누른 키는 답이 되지 않는다', async () => {
