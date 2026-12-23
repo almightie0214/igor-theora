@@ -1,20 +1,12 @@
 import { useEffect, useState } from 'react'
-import { AlertDialog } from '@astryxdesign/core/AlertDialog'
 import { errorText, request } from './api'
-import { byteSize } from './detail'
 import { keyName } from './actions'
 import { LiveMarkdown } from './Markdown'
 import { usePreferences, workLevels, type Preferences } from './preferences'
 import { useRead } from './useRead'
 import './settings.css'
 import { DesktopSettings } from './Desktop'
-import { language, locale, say, sayWith } from './text'
-
-interface ArchiveItem {
-  id: string; title: string; project: string; kind: 'task' | 'conversation'; size: number; archived_at: string
-}
-
-const day = new Intl.DateTimeFormat(locale, {month: 'long', day: 'numeric'})
+import { language, say, sayWith } from './text'
 
 function RetentionDays({days, save}: {days: number; save: (days: number) => Promise<void>}) {
   const [enabled, setEnabled] = useState(days > 0)
@@ -34,33 +26,10 @@ function RetentionDays({days, save}: {days: number; save: (days: number) => Prom
   </form>
 }
 
-/** The screen, and the archives with when each goes; checked ones are deleted after a confirmation. */
+/** The screen, the conversations, and what is put away or deleted by itself. */
 export function GeneralSettings({version, refresh}: {version: number; refresh: () => void}) {
   const preferences = usePreferences()
   const sandbox = useRead<{idle_seconds: number}>('/api/sandbox/settings', version)
-  const result = useRead<{items: ArchiveItem[]; days: number}>('/api/archives', version)
-  const [picked, setPicked] = useState<string[]>([])
-  const [confirm, setConfirm] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const items = result?.data?.items || []
-  const days = result?.data?.days || 0
-  const ids = items.filter(item => picked.includes(item.id)).map(item => item.id)
-  async function remove() {
-    setBusy(true)
-    setError('')
-    try {
-      await request('/api/archives/delete', {ids})
-      setPicked([])
-      setConfirm(false)
-    } catch (err) { setError(errorText(err)); setConfirm(false) }
-    finally { setBusy(false); refresh() }
-  }
-  const gone = (at: string) => {
-    const date = new Date(at)
-    date.setDate(date.getDate() + days)
-    return say('{date} 지움', {date: day.format(date)})
-  }
   return <>
     <section className="s-group"><div className="s-head"><h2>{say('화면')}</h2></div>
       {preferences.error && <p role="alert" className="banner err">{preferences.error}</p>}
@@ -76,31 +45,25 @@ export function GeneralSettings({version, refresh}: {version: number; refresh: (
       {sandbox?.error && <p role="alert" className="banner err">{sandbox.error}</p>}
       {sandbox?.data && <SandboxIdle key={sandbox.data.idle_seconds} seconds={sandbox.data.idle_seconds} refresh={refresh}/>}
     </section>
-    <section className="s-group" aria-labelledby="archives-heading">
-      <div className="s-head" id="archives-heading"><h2>{say('보관')}</h2>{result?.data && <small>{say('{n}건', {n: items.length})}</small>}
-        <span className="s-end"><button className="s-text danger" disabled={!ids.length} onClick={() => setConfirm(true)}>{ids.length ? say('선택한 {n}건 지우기', {n: ids.length}) : say('골라서 지우기')}</button></span></div>
-      {result?.error && <p role="alert" className="banner err">{result.error}</p>}
-      {error && <p role="alert" className="banner err">{error}</p>}
-      {result?.data && <RetentionDays key={days} days={days} save={async next => {
-        setError('')
-        try { await request('/api/archives/settings', {days: next}, undefined, 'PUT'); refresh() }
-        catch (err) { setError(errorText(err)) }
-      }}/>}
-      {items.length > 0 && <label className="s-row archive-row archive-all"><input type="checkbox" aria-label={say('보관본 모두 고르기')}
-        checked={ids.length === items.length} onChange={e => setPicked(e.target.checked ? items.map(item => item.id) : [])}/>
-        <span>{say('모두 고르기')}</span><small className="archive-size">{byteSize(items.reduce((n, item) => n + item.size, 0))}</small><span/></label>}
-      {items.map(item => <label className="s-row archive-row" key={item.id}>
-        <input type="checkbox" checked={picked.includes(item.id)}
-          onChange={e => setPicked(e.target.checked ? [...picked, item.id] : picked.filter(id => id !== item.id))}/>
-        <span className="archive-name"><b>{item.title || item.id}</b><small>{item.kind === 'task' ? 'Task' : say('대화#하나')} · {item.id} · {item.project.split(/[\\/]/).pop()}</small></span>
-        <small className="archive-size">{byteSize(item.size)}</small>
-        <small className="archive-when">{days > 0 && gone(item.archived_at)}</small>
-      </label>)}
-    </section>
-    <AlertDialog width={420} isOpen={confirm} onOpenChange={open => {if (!open && !busy) setConfirm(false)}}
-      title={say('선택한 {n}건을 지울까요?', {n: ids.length})} description={say('지운 보관본은 되살릴 수 없습니다.')}
-      cancelLabel={say('취소')} actionLabel={say('지우기')} isActionLoading={busy} onAction={remove}/>
+    <Cleanup version={version} refresh={refresh}/>
   </>
+}
+
+function Cleanup({version, refresh}: {version: number; refresh: () => void}) {
+  const {archive_after, save} = usePreferences()
+  const archives = useRead<{days: number}>('/api/archives', version)
+  const [error, setError] = useState('')
+  const days = archives?.data?.days
+  return <section className="s-group"><div className="s-head"><h2>{say('정리#묶음')}</h2></div>
+    <div className="s-row">{say('열지 않은 대화 보관')}<div className="s-seg s-end" role="group" aria-label={say('열지 않은 대화 보관')}>
+      {([0, 7, 14, 30] as const).map(n => <button key={n} aria-pressed={archive_after === n} onClick={() => save({archive_after: n})}>{n ? say('{n}일', {n}) : say('안 함')}</button>)}</div></div>
+    {(error || archives?.error) && <p role="alert" className="banner err">{error || archives?.error}</p>}
+    {days !== undefined && <RetentionDays key={days} days={days} save={async next => {
+      setError('')
+      try { await request('/api/archives/settings', {days: next}, undefined, 'PUT'); refresh() }
+      catch (err) { setError(errorText(err)) }
+    }}/>}
+  </section>
 }
 
 const sample = say('이렇게 **나타납니다**. 문장이 끝날 때까지 `기호`가 번쩍이지 않습니다.') + '\n\n' + say('다음 문단은 이어서 나옵니다.')

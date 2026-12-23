@@ -21,21 +21,12 @@
   .usage-table { min-width:520px }
 }
 
-/* general: archives listed with when each goes */
+/* general: when archives go, and when the sandbox closes */
 .archive-days { gap:12px; flex-wrap:wrap }
 .archive-days label { display:inline-flex; align-items:center; gap:6px }
-.archive-days input[type=checkbox], .archive-row input { margin:0 }
+.archive-days input[type=checkbox] { margin:0 }
 .archive-days input[type=number] { width:52px }
 .archive-auto {flex:1;justify-content:space-between}
-.archive-row input {grid-column:-2;grid-row:1}
-.archive-row { display:grid; grid-template-columns:minmax(0,1fr) 64px 96px 20px; gap:8px; cursor:pointer }
-.archive-name { min-width:0 }
-.archive-name :is(b,small) { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.archive-row .archive-size { text-align:right; font-variant-numeric:tabular-nums }
-.archive-when { text-align:right }
-@container settings-pane (width < 480px) {
-  .archive-row { grid-template-columns:minmax(0,1fr) 48px auto 16px;gap:4px }
-}
 
 .desktop-repair { overflow-wrap:anywhere }
 

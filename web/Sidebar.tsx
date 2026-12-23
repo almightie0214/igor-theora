@@ -4,6 +4,7 @@ import { byState, listed as latest, shows, states, type Attentions, type Item } 
 import { act, keyOf, tip, useActions } from './actions'
 import { Icon, IconButton } from './icons'
 import { usePreferences } from './preferences'
+import { PickBar } from './PickBar'
 import { ProjectTaskActions } from './ProjectTaskActions'
 import { QuotaMenu } from './QuotaMenu'
 import { LabelMark } from './RowMenu'
@@ -18,7 +19,9 @@ import { useStored } from './useStored'
 import { ViewMenu } from './ViewMenu'
 
 interface Props {
-  items: Item[]; live: Attentions; conversation: string; now: boolean
+  items: Item[]; live: Attentions; conversation: string; now: boolean; archive: boolean
+  /** Rows are picked here, not in the overview over the screen. */
+  picks: boolean
   /** How many of the latest are listed. */
   listing: number; more: () => void
   project: string; projects: Project[]
@@ -77,7 +80,7 @@ export function Sidebar(props: Props) {
       {project && <ProjectTaskActions key={project} tasks={items.flatMap(i => i.task ?? i.kids).filter(t => t.repo === project)}/>}
       <ViewMenu/>
     </div>
-    <button className={'srow big ' + (!current && !conversation && !props.now ? 'cur' : '')} onClick={() => navigate('/')}><Icon name="newc"/><span className="t">{say('새 대화')}</span></button>
+    <button className={'srow big ' + (!current && !conversation && !props.now && !props.archive ? 'cur' : '')} onClick={() => navigate('/')}><Icon name="newc"/><span className="t">{say('새 대화')}</span></button>
     {props.find && <button className="srow" onClick={props.find}><Icon name="search"/><span className="t">{say('찾기')}</span><kbd className="kbd">{keyOf('find', ' ')}</kbd></button>}
     <button className={'srow ' + (props.now ? 'cur' : '')} aria-current={props.now ? 'page' : undefined} onClick={() => act('now')}><Icon name="canvas"/><span className="t">{say('현황')}</span><kbd className="kbd">{keyOf('now', ' ')}</kbd>{props.unread > 0 && <span className="cnt">{props.unread}</span>}</button>
     <div className="chat-filters" role="group" aria-label={say('대화 거르기')}>
@@ -90,8 +93,9 @@ export function Sidebar(props: Props) {
       {section({key: 'tasks', name: 'Task', items: loose}, loose.map(i => <TaskRow key={i.id} task={i.task!} at={i.at} current={i.id === page} open={() => navigate(taskPath(i.id))}/>))}
       {section(later, later.items.map(row))}
       {!filter && shown.length < items.length && items.length > props.listing && <button className="srow older" onClick={props.more}>{say('이전 대화 더 보기')}</button>}
+      {!filter && <button className={'srow older' + (props.archive ? ' cur' : '')} aria-current={props.archive ? 'page' : undefined} onClick={() => navigate('/archive')}>{say('보관함')}</button>}
       {!chats.length && !loose.length && filter && <p className="dim" role="status">{say('조건에 맞는 대화가 없습니다')}</p>}
     </div>
-    <div className="sfoot"><QuotaMenu accounts={props.accounts} providers={props.providers} navigate={navigate}/></div>
+    <div className="sfoot">{props.picks ? <PickBar/> : <QuotaMenu accounts={props.accounts} providers={props.providers} navigate={navigate}/>}</div>
   </nav>
 }

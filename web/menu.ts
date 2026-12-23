@@ -50,14 +50,21 @@ export function useFloating(show: boolean, box: RefObject<HTMLElement | null>, p
   useLayoutEffect(() => {
     const menu = show && box.current?.querySelector<HTMLElement>('[role=menu]')
     if (!menu) return
-    menu.style.left = Math.max(4, Math.min(point.x, innerWidth - menu.offsetWidth - 4)) + 'px'
-    menu.style.top = Math.max(4, Math.min(point.y, innerHeight - menu.offsetHeight - 4)) + 'px'
+    // What it shows may be read after it opened and make it longer.
+    const place = () => {
+      menu.style.left = Math.max(4, Math.min(point.x, innerWidth - menu.offsetWidth - 4)) + 'px'
+      menu.style.top = Math.max(4, Math.min(point.y, innerHeight - menu.offsetHeight - 4)) + 'px'
+    }
+    place()
+    const size = new ResizeObserver(place)
+    size.observe(menu)
     const scroller = list()
     const focus = (e: FocusEvent) => { if (!box.current?.contains(e.target as Node)) close() }
     scroller?.addEventListener('scroll', close)
     window.addEventListener('resize', close)
     document.addEventListener('focusin', focus)
     return () => {
+      size.disconnect()
       scroller?.removeEventListener('scroll', close)
       window.removeEventListener('resize', close)
       document.removeEventListener('focusin', focus)

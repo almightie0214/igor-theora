@@ -1204,66 +1204,36 @@ it('쉬는 대화는 제목만 보이고 메시지 시각 옆에서 말과 답�
   expect(copy.mock.calls).toEqual([['Check seeds'], ['**Done**\nNext steps']])
 })
 
-it('일반에서 보관본과 지울 날을 보고, 골라 지우거나 모두 골라 지우기 전에 확인한다', async () => {
-  const items = [task.id, 'spring'].map((id, index) => ({
-    id, kind: index ? 'conversation' : 'task', title: index ? 'Spring planting' : task.title,
-    project: task.repo, size: 512, archived_at: '2026-12-01T03:00:00.000000000Z',
-  }))
-  let stored = items
-  let days = 0
-  const deletes: unknown[] = []
-  let idle = 600
-  reply('/api/sandbox/settings', (options: RequestInit) => {
-    if (options.method === 'PUT') idle = JSON.parse(String(options.body)).idle_seconds
-    return Response.json({idle_seconds: idle})
-  })
-  reply('/api/archives', () => Response.json({items: stored, days}))
-  reply('/api/tasks', () => Response.json(stored.some(i => i.id === task.id) ? [{...task, archived:true}] : []))
-  reply('/api/conversations', () => Response.json(stored.filter(i => i.kind === 'conversation').map(i => ({...i, repo:i.project, archived:true}))))
-  reply('/api/archives/settings', (options: RequestInit) => {
-    days = JSON.parse(String(options.body)).days
-    return Response.json({ok:true})
+it('보관함과 고른 대화에서 지우기 전에 이름을 보이고 확인하며, 보관되지 않은 것은 지우지 않는다', async () => {
+  let stored = [{id: 'autumn', title: '가을걷이'}, {id: 'frost', title: '서리 막기'}].map(i => ({...i, project: task.repo, kind: 'conversation', archived_at: '2026-12-01T03:00:00.000000000Z'}))
+  const deleted: unknown[] = []
+  conversation({id: 'busy', title: '물 주는 중', status: 'working'})
+  conversation({id: 'winter', title: '겨울'})
+  reply('/api/archives', (options: RequestInit) => {
+    if (options.method !== 'POST') return Response.json({items: stored, days: 30})
+    // It began to work after the person was asked.
+    return Response.json({done: JSON.parse(String(options.body)).ids.filter((id: string) => id !== 'busy')})
   })
   reply('/api/archives/delete', (options: RequestInit) => {
-    const body = JSON.parse(String(options.body))
-    deletes.push(body)
-    stored = stored.filter(row => !body.ids.includes(row.id))
+    const {ids} = JSON.parse(String(options.body))
+    deleted.push(ids)
+    stored = stored.filter(i => !ids.includes(i.id))
     return Response.json({ok: true})
   })
-  await open('/')
-  await openSection('일반')
-  await element('#archives-heading', '2건')
-  expect(document.querySelector('.archive-all')?.textContent).toContain('1KB')
-  expect(document.querySelector('.set-dlg')?.textContent).not.toContain('지움')
-  const seconds = await element('input[aria-label="샌드박스 대기 시간(초)"]') as HTMLInputElement
-  expect(seconds.value).toBe('600')
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(seconds,'120')
-  seconds.dispatchEvent(new Event('input',{bubbles:true}))
-  ;(await button('저장')).click()
-  await vi.waitFor(() => expect(idle).toBe(120))
-  await vi.waitFor(() => expect(document.querySelector('.archive-days button')).toBeNull())
-  const toggle = await element('input[aria-label="자동 정리"]') as HTMLInputElement
-  toggle.click()
-  ;(await button('저장')).click()
-  await vi.waitFor(() => expect(days).toBe(30))
-  await element('.archive-row', '12월 31일 지움')
-  ;(await element('.archive-row', task.title)).querySelector('input')!.click()
-  ;(await button('선택한 1건 지우기')).click()
+  await open('/archive')
+  ;(await element('.arow', '서리 막기')).querySelector('input')!.click()
+  ;(await element('.abar button', '지우기')).click()
+  expect((await element('dialog[open]', '되돌릴 수 없습니다')).textContent).toContain('서리 막기')
   ;(await button('취소')).click()
-  expect(deletes).toHaveLength(0)
-  ;(await button('선택한 1건 지우기')).click()
-  await element('[role="alertdialog"], dialog', '되살릴 수 없습니다')
-  ;(await button('지우기')).click()
-  await vi.waitFor(() => expect(deletes).toEqual([{ids: [task.id]}]))
-  await vi.waitFor(() => expect(document.querySelector('#archives-heading')?.textContent).not.toMatch(/선택한|2건/))
-  ;(await element('input[aria-label="보관본 모두 고르기"]')).click()
-  ;(await button('선택한 1건 지우기')).click()
-  ;(await button('지우기')).click()
-  await vi.waitFor(() => expect(deletes).toEqual([{ids: [task.id]}, {ids: ['spring']}]))
-  await vi.waitFor(() => expect(document.querySelector('.archive-row')).toBeNull())
-  await vi.waitFor(() => expect(document.querySelector('nav')?.textContent).not.toContain('Spring planting'))
-  await open('/settings/general')
-  expect((await element('input[aria-label="보관 일수"]') as HTMLInputElement).value).toBe('30')
+  expect(deleted).toEqual([])
+  ;(await element('.abar button', '지우기')).click()
+  ;(await element('dialog[open] .danger')).click()
+  await vi.waitFor(() => expect(deleted).toEqual([['frost']]))
+  await vi.waitFor(() => expect(document.querySelectorAll('.arow')).toHaveLength(1))
+  for (const name of ['물 주는 중', '겨울']) (await element('.conv .srow', name)).dispatchEvent(new MouseEvent('click', {bubbles: true, ctrlKey: true}))
+  ;(await element('.pickbar button', '지우기')).click()
+  ;(await element('dialog[open] .danger')).click()
+  await vi.waitFor(() => expect(deleted).toEqual([['frost'], ['winter']]))
 })
 
 it('토큰 분석에서 기준마다 묶어 보고, 캐시 적중·쓰기를 보고하지 않은 호출은 모름으로 보인다', async () => {

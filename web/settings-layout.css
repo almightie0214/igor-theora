@@ -97,13 +97,13 @@ select.s-quiet:hover {background:var(--hover)}
 .s-row input[type=number] {appearance:textfield;height:28px;border:0;border-radius:6px;background:none;color:var(--ink);text-align:center;font-variant-numeric:tabular-nums}
 .s-row input[type=number]:is(:hover,:focus) {background:var(--hover)}
 .s-row input::-webkit-inner-spin-button {appearance:none}
-.s-row:has(.archive-name),.kmain,.mrow {line-height:15px}
+.kmain,.mrow {line-height:15px}
 .set-pane :is(.rules-table,.usage-table) td {height:32px}
 /* Typography belongs here, independent of the order the screens load. */
 .s-head h2,.s-dialog header,.mdlg header h2,.model-options-head h3,.tgroup,
 .set-pane :is(.role-menu h5,.um-list h5,.usage-table th) {font-size:13px;font-weight:700;color:var(--ink)}
 .set-pane,.mdlg.astryx-dialog,.s-dialog.astryx-dialog,
-.set-pane :is(.s-row,.model-pick,.um-pick,.um-search input,.account-name,.account-who b,.model-pick b,.rule-action,.rule-target code,.usage-name b,.archive-name b,.mn,.kname,.role-menu button),
+.set-pane :is(.s-row,.model-pick,.um-pick,.um-search input,.account-name,.account-who b,.model-pick b,.rule-action,.rule-target code,.usage-name b,.mn,.kname,.role-menu button),
 .s-dialog :is(.s-row b,.model-option),.mdlg :is(.kname,.swrow,.ck b,.ck code) {font-size:13px;font-weight:400;color:var(--ink)}
 .s-head small,.s-note,.s-row small,.s-dialog small,.mdlg small,.model-option span,
 .set-pane :is(small,.usage-tiles div > span,.rule-scope,.model-order,.model-pick span,.model-window,.um-item .tag,.kdesc,.kparts,.mt,.mst,.mtools,.s-muted,.dim),

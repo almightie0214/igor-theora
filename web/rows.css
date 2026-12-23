@@ -39,3 +39,24 @@
 .conv.before { box-shadow: 0 -2px 0 var(--accent-fg) }
 .conv.after { box-shadow: 0 2px 0 var(--accent-fg) }
 .task-scroll section.takes { background: var(--hover); border-radius: 8px }
+/* rows being picked, and the bar that tells how many and what can be done to them */
+.conv.picked .srow, .ntable .nr.picked { background: var(--sel) }
+:is(.srow, .nm) .tick { width: 16px; height: 16px; transform: none }
+.srow .tick { margin-left: -24px }
+.nm .tick { margin-right: 8px }
+.srow .tick.on svg.i { color: var(--on-accent) }
+.pickbar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; flex: 1; min-height: 32px; font-size: 13px }
+.pickbar b { margin: 0 8px 0 2px; font-weight: 600 }
+.pickbar > div { display: flex; flex-wrap: wrap; gap: 4px }
+.pickbar > .ib { margin-left: auto }
+.frame .pickbar .btn { min-height: 0; height: 28px; padding: 0 8px; font-size: 13px }
+.pickbar svg.i { width: 14px; height: 14px }
+.sfoot .pickbar { min-height: 28px; gap: 0 }
+.sfoot .pickbar b { flex: 1; margin-left: 8px }
+.sfoot .pickbar > div { order: 1; flex: 1 0 100%; gap: 2px }
+.frame .sfoot .pickbar .btn { flex: 1 0 auto; justify-content: center; padding: 0 5px; gap: 4px; font-size: 12px }
+@media (max-width: 759.98px) {
+  .pickbar b { flex: 1 0 calc(100% - 60px) }
+  .pickbar > div { order: 1; flex: 1 0 100% }
+  .frame :is(.pickbar, .sfoot .pickbar) .btn { height: 44px; font-size: 13px }
+}

@@ -25,7 +25,7 @@ export function SureButton({label, name, sure, className = 'btn', run}: {label: 
 }
 
 export function ConfirmAction({title,description,action,close,confirm}: {
-  title:string; description:string; action:'stop'|'delete'; close:()=>void; confirm:()=>void
+  title:string; description:ReactNode; action:'stop'|'delete'; close:()=>void; confirm:()=>void
 }) {
   return <Dialog isOpen className="s-dialog stop-dialog" width={420} role="alertdialog" aria-label={title}
     onOpenChange={open => {if (!open) close()}}

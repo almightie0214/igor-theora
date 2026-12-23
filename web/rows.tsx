@@ -1,14 +1,17 @@
 import { createContext, useContext, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { act, keyOf } from './actions'
 import { conversationEndpoint, conversationPath, isRunning, request, taskEndpoint, taskPath } from './api'
+import { eraseArchived, moveArchive } from './Archive'
 import type { Item } from './attention'
 import { send as tellApp } from './Desktop'
+import { Erase } from './Erase'
 import { IconButton } from './icons'
 import { useLongPress, type Point } from './menu'
 import { RowMenu, rowOf, snoozed, type Choice, type Page, type Place, type Placing } from './RowMenu'
 import './rows.css'
 import { say } from './text'
 import { toast, toastFailure } from './Toast'
+import { usePicks } from './usePicks'
 
 interface RowsValue {
   open: (id: string, place: Place, at: Point, page?: Page) => void
@@ -20,13 +23,18 @@ interface RowsValue {
   named: () => void
   archiving: string[]
   put: (ids: string[], to: Placing) => Promise<unknown>
+  /** The rows being picked, and what can be done to all of them. */
+  picks: ReturnType<typeof usePicks>; forPicked: Choice[]
 }
-export const Rows = createContext<RowsValue>({open() {}, rename() {}, name: async () => {}, named() {}, archiving: [], put: async () => {}})
+export const Rows = createContext<RowsValue>({open() {}, rename() {}, name: async () => {}, named() {}, archiving: [], put: async () => {},
+  picks: {picking: false, end() {}, rows: [], pick() {}, press: () => false}, forPicked: []})
 
 const isApp = (id: string) => id.startsWith('app-')
 /** What was looked at can wait again: the last answer, the error, or how a Task ended. */
 export const canWait = ({at, task}: Item) => at.state === 'seen' && !at.until && !!(task ? task.ended_at : at.line)
 export const canSettle = ({at}: Item) => at.state === 'wait' && !at.ask
+/** Nothing of it is at work or waits for an answer: it can be archived. */
+export const isIdle = ({at}: Item) => at.state !== 'work' && !at.ask
 
 /** What a row does with a right click, a finger that rests on it, and the keys that open its menu or change its name. */
 export function useRow(id: string, place: 'side' | 'now', named: boolean) {
@@ -107,6 +115,8 @@ export function useRows({items, desktop, shown, fold, hideErrors, navigate, arch
   const [menu, setMenu] = useState<RowsValue['menu']>()
   const [renaming, setRenaming] = useState<RowsValue['renaming']>()
   const [archiving, setArchiving] = useState<string[]>([])
+  const [erasing, setErasing] = useState<Item[]>()
+  const picks = usePicks(items, shown)
   // An open row would count as looked at right away.
   const settle = (ids: string[]) => { fold(ids); return request('/api/seen', {ids}) }
   const unsettle = (ids: string[]) => {
@@ -128,37 +138,78 @@ export function useRows({items, desktop, shown, fold, hideErrors, navigate, arch
     try { await archive(id) }
     finally { setArchiving(now => now.filter(other => other !== id)) }
   }
-  const value: RowsValue = {
-    menu, open: (id, place, at, page) => setMenu({id, place, at, page}), renaming, rename: (id, place) => setRenaming({id, place}), named: () => setRenaming(undefined),
-    name: (id, title) => request(conversationEndpoint(id) + '/title', {title}, undefined, 'PUT'), archiving, put,
-  }
   /** Settles all that only waits to be looked at. */
   async function settleAll(rows: Item[]) {
     const ids = rows.filter(canSettle).map(i => i.id), errors = ids.filter(isApp), rest = ids.filter(id => !isApp(id))
+    const left = rows.filter(i => i.at.ask).length
     if (rest.length) await settle(rest)
     else fold(errors)
     hideErrors(errors, true)
-    toast(say('{n}개를 확인함으로 바꿨습니다', {n: ids.length}), async () => {
+    toast(left ? say('{n}개를 확인함으로 바꿨습니다 · 답해야 하는 {left}개는 남겼습니다', {n: ids.length, left}) : say('{n}개를 확인함으로 바꿨습니다', {n: ids.length}), async () => {
       hideErrors(errors, false)
       if (rest.length) await unsettle(rest)
     }, () => errors.forEach(forget))
   }
+  async function unsettleAll(rows: Item[]) {
+    const ids = rows.filter(canWait).map(i => i.id)
+    await unsettle(ids)
+    toast(say('{n}개를 확인 필요로 바꿨습니다', {n: ids.length}), () => settle(ids))
+  }
+  async function haltAll(rows: Item[]) {
+    const working = rows.filter(i => i.at.state === 'work')
+    await Promise.all(working.map(halt))
+    toast(say('{n}개를 멈췄습니다', {n: working.length}))
+  }
   async function archiveAll(rows: Item[]) {
     const ids = rows.filter(i => i.chat).map(i => i.id)
     fold(ids)
-    const {done, error} = await request<{done: string[]; error?: string}>('/api/archives', {ids})
+    const {done, error} = await moveArchive('in', ids), left = ids.length - done.length
     const back = leave(done)
     refresh()
     if (error) return toastFailure(error)
-    toast(say('{n}개를 보관했습니다', {n: done.length}), async () => {
-      const {error} = await request<{error?: string}>('/api/archives/restore', {ids: done})
+    toast(left ? say('{n}개를 보관했습니다 · 작업 중이거나 답을 기다리는 {left}개는 남겼습니다', {n: done.length, left}) : say('{n}개를 보관했습니다', {n: done.length}), done.length ? async () => {
+      const {error} = await moveArchive('out', done)
       refresh()
       back()
       if (error) toastFailure(error)
-    })
+    } : undefined)
   }
+  /** Only what could be archived is deleted, so one that began to work after the person was asked stays. */
+  async function eraseAll(rows: Item[]) {
+    const ids = rows.map(i => i.id), chats = picks.rows.filter(i => i.chat).length
+    picks.end()
+    fold(ids)
+    try {
+      const {done, error} = await moveArchive('in', ids), left = chats - done.length
+      leave(done)
+      if (done.length) await eraseArchived(done)
+      if (error) toastFailure(error)
+      else toast(left ? say('{n}개를 지웠습니다 · 작업 중이거나 답을 기다리는 {left}개는 남겼습니다', {n: done.length, left}) : say('{n}개를 지웠습니다', {n: done.length}))
+    } finally { refresh() }
+  }
+  function choicesOfPicked(rows: Item[]): Choice[] {
+    const all = (run: (rows: Item[]) => Promise<unknown>) => () => { picks.end(); void run(rows).catch(toastFailure) }
+    const still = rows.filter(i => i.chat && isIdle(i))
+    return [
+      rows.some(i => i.at.state === 'work') && {name: say('멈추기'), icon: 'stop', run: all(haltAll)},
+      rows.some(canSettle) && {name: say('확인함으로'), icon: 'check', run: all(settleAll)},
+      rows.some(canWait) && {name: say('확인 필요로'), icon: 'unread', run: all(unsettleAll)},
+      ...rows.some(i => i.chat) ? [
+        {name: say('꼬리표'), icon: 'tag', page: 'label'},
+        {name: say('보관'), icon: 'archive', run: all(archiveAll)},
+        {name: say('지우기'), icon: 'trash', run: () => still.length ? setErasing(still) : toast(say('작업 중이거나 답을 기다리는 대화는 지우지 않습니다'))},
+      ] : [],
+    ].filter(c => !!c) as Choice[]
+  }
+  const forPicked = choicesOfPicked(picks.rows)
+  const value: RowsValue = {
+    menu, open: (id, place, at, page) => setMenu({id, place, at, page}), renaming, rename: (id, place) => setRenaming({id, place}), named: () => setRenaming(undefined),
+    name: (id, title) => request(conversationEndpoint(id) + '/title', {title}, undefined, 'PUT'), archiving, put, picks, forPicked,
+  }
+  // The menu of one of several picked rows is for all of them, and so is what the bar opens.
+  const many = menu && (menu.place === 'bar' || picks.rows.length > 1 && picks.rows.some(i => i.id === menu.id))
   const item = menu && (items.find(i => i.id === menu.id) ?? items.flatMap(i => i.kids).filter(t => t.id === menu.id).map((t): Item => ({id: t.id, title: t.title, repo: t.repo, task: t, kids: [], at: {state: isRunning(t) ? 'work' : 'seen'}}))[0])
-  function choices({id, at, chat, task, title}: Item, sheet: boolean): Choice[][] {
+  function choices({id, at, chat, task}: Item, sheet: boolean): Choice[][] {
     const alone = items.some(i => i.id === id)
     const state: Choice[] = [
       at.state === 'work' && {name: say('멈추기'), icon: 'stop', run: () => halt(item!)},
@@ -176,10 +227,14 @@ export function useRows({items, desktop, shown, fold, hideErrors, navigate, arch
       }},
       at.until ? {name: say('지금 다시 보기'), icon: 'alarm', run: () => bring(id)} : {name: say('나중에 다시 보기'), icon: 'alarm', page: 'snooze'},
       {name: say('꼬리표'), icon: 'tag', side: chat.label?.name, page: 'label'},
+      {name: say('고르기'), icon: 'todo', run: () => picks.pick(id)},
       ...!desktop && !sheet ? [{name: say('새 탭으로 열기'), icon: 'ext', run: () => { window.open(conversationPath(id), '_blank', 'noopener') }} satisfies Choice] : [],
-    ], at.state !== 'work' && !at.ask ? [{name: say('대화 보관'), icon: 'archive', run: () => putAway(id)}] : []]
+    ], isIdle(item!) ? [{name: say('대화 보관'), icon: 'archive', run: () => putAway(id)}] : []]
   }
   return {value, unsettle, settleAll, archiveAll,
-    rowMenu: menu && item && <RowMenu key={menu.place + menu.id} item={item} place={menu.place} at={menu.at} first={menu.page} choices={choices} put={put} snooze={snooze} close={() => setMenu(undefined)}/>}
+    over: <>
+      {menu && (many ? picks.rows.length > 0 : item) && <RowMenu key={menu.place + menu.id} id={menu.id} rows={many ? picks.rows : [item!]} place={menu.place} at={menu.at} first={menu.page}
+        choices={sheet => many ? [forPicked] : choices(item!, sheet)} put={(ids, to) => { if (many) picks.end(); return put(ids, to) }} snooze={snooze} close={() => setMenu(undefined)}/>}
+      {erasing && <Erase items={erasing} erase={() => eraseAll(erasing)} close={() => setErasing(undefined)}/>}</>}
 }
 const forget = (id: string) => tellApp('seen-error ' + id.slice(4))

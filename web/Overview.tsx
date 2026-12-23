@@ -15,6 +15,7 @@ import { Markdown } from './Markdown'
 import { modelLabel } from './ModelPicker'
 import './overview.css'
 import { Permission } from './Permission'
+import { PickBar, Tick } from './PickBar'
 import { usePreferences } from './preferences'
 import { QuestionCard } from './Question'
 import { canSettle, Rename, RowButton, Rows, useRow } from './rows'
@@ -130,7 +131,9 @@ function NewWork({repo, projects, chosen, navigate, refresh}: {repo: string; pro
 }
 
 function Row({item, open, press, children}: {item: Item; open: boolean; press: () => void; children: ReactNode}) {
-  return <tr className={'nr' + (open ? ' open' : '')} data-now={item.id} tabIndex={0} aria-expanded={open} aria-keyshortcuts={item.chat && 'F2'} onClick={press} {...useRow(item.id, 'now', !!item.chat)}>
+  const {picks} = useContext(Rows), picked = picks.rows.some(i => i.id === item.id)
+  return <tr className={'nr' + (open ? ' open' : '') + (picked ? ' picked' : '')} data-now={item.id} tabIndex={0} aria-expanded={open} aria-selected={picks.picking ? picked : undefined} aria-keyshortcuts={item.chat && 'F2'} onClick={e => { if (!picks.press(item.id, 'now', e)) press() }}
+    onMouseDown={e => { if (e.shiftKey) e.preventDefault() }} {...useRow(item.id, 'now', !!item.chat)}>
     {children}<td className="ra"><RowButton id={item.id} place="now"/></td></tr>
 }
 
@@ -146,7 +149,7 @@ export function Overview({items, live, open, setOpen, projects, repo, selectRepo
   settle: (rows: Item[]) => void; archive: (rows: Item[]) => void
   inert: boolean; children: ReactNode
 }) {
-  const {renaming, archiving} = useContext(Rows)
+  const {renaming, archiving, picks} = useContext(Rows)
   const main = useRef<HTMLElement>(null)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => main.current?.focus(), [])
@@ -210,7 +213,7 @@ export function Overview({items, live, open, setOpen, projects, repo, selectRepo
   function go(e: MouseEvent, item: Item) {
     e.preventDefault()
     e.stopPropagation()
-    navigate(path(item))
+    if (!picks.press(item.id, 'now', e)) navigate(path(item))
   }
   function opened(item: Item) {
     const link = <a href={path(item)} onClick={e => go(e, item)}>{item.chat ? say('대화 열기 →') : say('{task} 보기 →', {task: item.id})}</a>
@@ -220,7 +223,7 @@ export function Overview({items, live, open, setOpen, projects, repo, selectRepo
   const width = Object.keys(columns).length + 2
   return <main className="main overview" tabIndex={-1} ref={main} inert={inert} aria-label={say('현황')}>
     {children}
-    <div className="nowbar"><NewWork {...{repo, projects, navigate}} chosen={selectRepo} refresh={around.refresh}/></div>
+    <div className="nowbar">{picks.picking && !inert ? <PickBar/> : <NewWork {...{repo, projects, navigate}} chosen={selectRepo} refresh={around.refresh}/>}</div>
     <div className="nowbody" ref={box}><VisibleClock active={items.some(i => i.at.state === 'work')}>
       {groups.length ? <div className="ntable"><table><thead><tr>{(Object.entries(columns) as [Column, string][]).map(([column, name]) =>
         <th key={column} className={count(column)} aria-sort={by !== column ? 'none' : way > 0 ? 'ascending' : 'descending'}><button type="button" onClick={() => sortBy(column)}>{name}{by === column && <Icon name={way > 0 ? 'up' : 'down'}/>}</button></th>)}<th colSpan={2}/></tr></thead>
@@ -233,7 +236,7 @@ export function Overview({items, live, open, setOpen, projects, repo, selectRepo
             {state === 'seen' && idle.length > 0 && <button type="button" className="btn" onClick={() => archive(idle)}>{say('모두 보관')}</button>}</div></th></tr>
             {!shut && rows.map(({item, under}) => <Fragment key={item.id}>
               <Row item={item} open={item.id === open} press={() => show(item.id === open ? '' : item.id)}>
-                <td className={'nm' + (under ? ' under' : '')}><div><Dot at={item.at}/>{renaming?.id === item.id && renaming.place === 'now' ? <Rename id={item.id} title={item.title} place="now"/> : item.chat || item.task
+                <td className={'nm' + (under ? ' under' : '')}><div>{picks.picking && items.includes(item) && !item.id.startsWith('app-') && <Tick id={item.id}/>}<Dot at={item.at}/>{renaming?.id === item.id && renaming.place === 'now' ? <Rename id={item.id} title={item.title} place="now"/> : item.chat || item.task
                   ? <button type="button" className="nmb" tabIndex={-1} onClick={e => go(e, item)}>{item.task && <><span className="task-id">{item.id}</span> </>}{item.title}</button> : <span className="nmb">{item.title}</span>}</div></td>
                 <td className="c">{project(item)}</td><td className="c">{model(item)}</td><td className="c amount"><Took item={item}/></td><td className="c amount">{tokens(item) > 0 && compact(tokens(item))}</td>
                 <td className={'says' + code(item.at)}>{archiving.includes(item.id) ? say('보관 중') : item.at.line}</td></Row>

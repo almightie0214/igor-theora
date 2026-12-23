@@ -17,6 +17,8 @@ export interface Preferences {
   notify_when: 'back' | 'always'
   /** Notices carry the name and the line of the conversation. */
   notify_words: boolean
+  /** Days unopened until a conversation or Task is archived; 0 never. */
+  archive_after: 0 | 7 | 14 | 30
   /** What a turn did: only its answer, one line, or all of it. */
   work: 'answer' | 'line' | 'open'
   /** Summaries of the model's thinking. Hidden ones are not asked for. */
@@ -29,7 +31,7 @@ interface Saved extends Preferences { languages: {id: string; name: string}[] }
 const page = document.documentElement.classList
 const first: Saved = {theme: page.contains('dark') ? 'dark' : page.contains('light') ? 'light' : 'system', language, languages: [],
   group: 'none', rows: [], favorites: [], send: 'enter', reveal: 'word', smooth: true, wrap: false, work: 'line', think: 'fold',
-  notify: {ask: {notice: true, sound: false}, done: {notice: true, sound: false}}, notify_when: 'back', notify_words: true}
+  notify: {ask: {notice: true, sound: false}, done: {notice: true, sound: false}}, notify_when: 'back', notify_words: true, archive_after: 7}
 
 export function useSavedPreferences(version: number) {
   const read = useRead<Saved>('/api/settings/console', version)

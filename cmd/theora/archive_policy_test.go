@@ -344,7 +344,6 @@ func TestConsoleArchiveExpiry(t *testing.T) {
 		Days  int
 		Items []struct {
 			ID         string
-			Size       int64
 			ArchivedAt string `json:"archived_at"`
 		}
 	}
@@ -354,8 +353,8 @@ func TestConsoleArchiveExpiry(t *testing.T) {
 	}
 	for _, item := range settings.Items {
 		at, err := time.Parse(time.RFC3339Nano, item.ArchivedAt)
-		if item.Size <= 0 || err != nil || (item.ID == ids[0]) != (time.Since(at) > 7*24*time.Hour) {
-			t.Fatalf("archive %s: size %d, archived at %q", item.ID, item.Size, item.ArchivedAt)
+		if err != nil || (item.ID == ids[0]) != (time.Since(at) > 7*24*time.Hour) {
+			t.Fatalf("archive %s: archived at %q", item.ID, item.ArchivedAt)
 		}
 	}
 	checkArchivePacks(t, home, ids...)

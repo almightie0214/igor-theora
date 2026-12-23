@@ -55,6 +55,7 @@ import { McpSettings } from './McpSettings'
 import { SkillSettings } from './SkillSettings'
 import { NotifySettings } from './NotifySettings'
 import { Overview } from './Overview'
+import { Archive } from './Archive'
 import { rowOf } from './RowMenu'
 import { canWait, Rename, Rows, useRows } from './rows'
 import { TokenUsage } from './TokenUsage'
@@ -354,7 +355,7 @@ function App({desktop}: {desktop: boolean}) {
   function selectProject(repo: string) {
     setOver(''); setProject(repo)
     if (repo) chooseRepo(repo)
-    if (repo && repo !== (view?.repo || selected?.repo) && !route.now) navigate('/')
+    if (repo && repo !== (view?.repo || selected?.repo) && !route.now && !route.archive) navigate('/')
   }
   const connectionError = disconnected ? say('다시 연결 중… (놓친 사건만 받음)') : ''
   const error = tasks?.error || projects?.error || accounts?.error || conversations?.error || chat?.error
@@ -363,7 +364,7 @@ function App({desktop}: {desktop: boolean}) {
   const selectRepo = (chosen: string) => {chooseRepo(chosen); if (project) setProject(chosen)}
   const repoName = view?.playground ? say('플레이그라운드') : projects?.data?.find(p => p.repo === repo)?.name || repo.split(/[\\/]/).pop()
   const title = convList.find(c => c.id === conv)?.title || view?.title
-  const chatTitle = title || route.conversation || (route.id ? route.id+' '+(selected?.title || '') : say('새 대화'))
+  const chatTitle = route.archive ? say('보관함') : title || route.conversation || (route.id ? route.id+' '+(selected?.title || '') : say('새 대화'))
   const titleTask = !conv || (phone && routeOpen && !cardOpen) ? selected : undefined
   const refreshAll = () => {refresh(); refreshChat(); refreshDetail(); setListVersion(v=>v+1)}
   /** Leaves the screen that shows one of these, also under the overview. Returns the way back. */
@@ -433,7 +434,7 @@ function App({desktop}: {desktop: boolean}) {
     prevArea: () => moveArea(-1), nextArea: () => moveArea(1),
     side: sideVisible ? collapse : openSidebar, panel: panelToggle, toggleTerminal: !!conv && !route.now && toggleTerminal,
     ...!route.now && Object.fromEntries(views.map(v => [v.key, () => chooseView(v.key)])),
-    settings: () => navigate('/settings/general'), notices: () => navigate('/settings/notify'), keys: () => toggle('keys'), guide: () => toggle('guide'),
+    archived: () => navigate('/archive'), settings: () => navigate('/settings/general'), notices: () => navigate('/settings/notify'), keys: () => toggle('keys'), guide: () => toggle('guide'),
   })
   // A question for the assistant goes in the message box, after what is there; the person sends it.
   function ask(question: string, about: File) {
@@ -483,39 +484,40 @@ function App({desktop}: {desktop: boolean}) {
     {desktop && <TitleBar controls={{
       sideVisible, toggleSide:sideVisible ? collapse : openSidebar, find,
       panelOpen, togglePanel:panelToggle,
-      panelButton:cardClose, title:route.now ? say('현황') : titleTask?.title ?? title, rename:renaming, standing, waiting:queue.length, next,
+      panelButton:cardClose, title:route.now ? say('현황') : route.archive ? say('보관함') : titleTask?.title ?? title, rename:renaming, standing, waiting:queue.length, next,
     }}/>}
     <div className={['frame', panelOpen ? '' : 'closed', sideVisible ? '' : 'side-hidden', route.now ? 'covered' : '', columns.overlay ? 'overlay-side' : '', columns.dragging ? 'dragging' : ''].join(' ')}
       style={columns.style}
       onDragStart={e => e.dataTransfer.setData(pageDragType, '')}>
       {drawer && <div className="drawer-shade" onClick={collapse}/>}
       <div className="side-wrap" inert={!sideVisible}>
-        <Sidebar items={scopedItems} live={attention} conversation={route.now ? '' : route.conversation} now={route.now} listing={listing} more={() => setListing(listing + 20)} project={project} projects={projects?.data || []}
+        <Sidebar items={scopedItems} live={attention} conversation={route.now ? '' : route.conversation} now={route.now} archive={!route.now && route.archive} picks={rows.value.picks.picking && (!route.now || drawer)} listing={listing} more={() => setListing(listing + 20)} project={project} projects={projects?.data || []}
           accounts={accounts?.data?.accounts || []} providers={accounts?.data?.providers || []} current={route.now ? '' : route.id} unread={unread}
           start={repo => { chooseRepo(repo); navigate('/') }} navigate={navigate} collapse={desktop ? undefined : collapse} find={desktop ? undefined : find} />
       </div>
       {sideVisible && !columns.overlay && <div {...columns.sideGrip}/>}
       <Under value={route.now}><main className="main" inert={drawer || route.now || phone && panelOpen}>
         <header className={phone ? 'ptop' : 'head'}>{!desktop && !sideVisible && <IconButton name="side" label={say('옆 막대 열기')} title={tip(say('옆 막대 열기'), 'side')} onClick={openSidebar}/>}
-          {(!phone || desktop) && repoName && <span className="crumb">{repoName}</span>}
-          {!desktop && renaming || <h1 className={desktop && (titleTask ?? view)?.title ? 'visually-hidden' : 'ttl'}>{chatTitle}</h1>}
+          {(!phone || desktop) && repoName && !route.archive && <span className="crumb">{repoName}</span>}
+          {!desktop && renaming || <h1 className={desktop && (route.archive || (titleTask ?? view)?.title) ? 'visually-hidden' : 'ttl'}>{chatTitle}</h1>}
           {!desktop && !phone && <Standing at={standing}/>}
           {health?.data?.cleaning && <span className="cleaning" role="status"><Busy/>{say('샌드박스 정리 중')}</span>}
           <div className="meta">{view && !phone && <>{chatTasks.length > 0 && <span>{say('Task {n}개', {n: chatTasks.length})}</span>}<TokenUsage usage={view.usage}/></>}
             {(!desktop || phone) && <NextButton waiting={queue.length} next={next}/>}
             {!desktop && phone && <IconButton name="search" label={say('찾기')} title={tip(say('찾기'), 'find')} onClick={find}/>}
-            {!desktop && (phone || route.id || route.conversation) && <IconButton name={panelOpen ? 'panelOn' : 'panel'} label={panelOpen ? say('패널 닫기') : say('패널 열기')} title={tip(panelOpen ? say('패널 닫기') : say('패널 열기'), 'panel')} aria-expanded={panelOpen} onClick={togglePanel}/>}</div>
+            {!desktop && !route.archive && (phone || route.id || route.conversation) && <IconButton name={panelOpen ? 'panelOn' : 'panel'} label={panelOpen ? say('패널 닫기') : say('패널 열기')} title={tip(panelOpen ? say('패널 닫기') : say('패널 열기'), 'panel')} aria-expanded={panelOpen} onClick={togglePanel}/>}</div>
         </header>
         {!(phone && panelOpen) && notices}
         {cleanupError}
         {canvasError && <ErrorBand stage={say('캔버스에 넣기')} text={canvasError}/>}
         {(error || detail?.error || seenError || preferences.error) && <div className="banner err" role="alert">{error || detail?.error || seenError || preferences.error}</div>}
         {conv && !view && !chat?.error && <LoadingChat/>}
+        {route.archive && <Archive project={project} projects={projects?.data || []} version={resetVersion+archiveVersion} navigate={navigate} refresh={refreshArchives}/>}
         {view && <Chat key={'chat-'+view.id} view={view} accounts={accounts?.data} tasks={chatTasks} current={panelOpen && !cardOpen ? route.id : ''} openFile={conv ? openFile : undefined} visual={conv ? visualActions : undefined} open={chooseTask}
           filesVersion={filesVersion} navigate={navigate} jumpToWord={jumpToWord}
           commandOutput={commandOutput} stream={live.id === view.id ? live.parts : view.stream} refresh={refreshAll} anchor={route.hash} jump={jump} addComment={addComment}/>}
         {view?.status === 'error' && <div className="ccol err-col"><div><ChatError view={view} accounts={accounts?.data} version={version} refresh={refreshAll}/></div></div>}
-        {(!route.conversation || view) && (!route.id || selected && !selected.archived || view) && <Composer version={version} listVersion={listVersion} key={view?.id || selected?.id || 'new'} view={view} cli={view ? undefined : selected}
+        {!route.archive && (!route.conversation || view) && (!route.id || selected && !selected.archived || view) && <Composer version={version} listVersion={listVersion} key={view?.id || selected?.id || 'new'} view={view} cli={view ? undefined : selected}
           conversations={convList} listed={!!conversations?.data && !!projects?.data} accounts={accounts?.data} draft={draft} openComment={openComment}
           projects={projects?.data || []} project={repo} selectRepo={selectRepo} navigate={navigate} refresh={refreshAll} setCard={setCard} openCard={openCard}/>}
       </main>
@@ -554,7 +556,7 @@ function App({desktop}: {desktop: boolean}) {
         over === 'projects' ? <Projects projects={projects?.data || []} chosen={project} none={{name: say('모든 프로젝트'), icon: 'folders'}} pick={selectProject} close={() => setOver('')}/> :
         <Find start={over} conversations={convList} tasks={scoped} projects={projects?.data || []} repo={view?.repo || ''} openFile={openFile} close={() => setOver('')} navigate={navigate}/>}</Suspense>}
       <Tips/>
-      {rows.rowMenu}
+      {rows.over}
     </div>
     <Toast/>
   </Rows></PreferencesContext></Theme></InternationalizationProvider>

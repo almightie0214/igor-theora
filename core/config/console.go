@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -30,6 +31,8 @@ type Console struct {
 	} `json:"notify"`
 	NotifyWhen  string `json:"notify_when"`  // back: only while the console is not in front, or always
 	NotifyWords bool   `json:"notify_words"` // notices carry the name and the line
+
+	ArchiveAfter int `json:"archive_after"` // days unopened until a conversation or Task is archived; 0 never
 }
 
 // NoticeWays is how the person hears of something outside the screen.
@@ -42,7 +45,7 @@ func consolePath(home string) string { return filepath.Join(home, "config", "con
 
 // ReadConsole gives the first choices until the person changes one.
 func ReadConsole(home string) (Console, error) {
-	c := Console{Theme: "system", Group: "none", Rows: []string{}, Send: "enter", Reveal: "word", Smooth: true, Work: "line", Think: "fold", Favorites: []string{}, NotifyWhen: "back", NotifyWords: true}
+	c := Console{Theme: "system", Group: "none", Rows: []string{}, Send: "enter", Reveal: "word", Smooth: true, Work: "line", Think: "fold", Favorites: []string{}, NotifyWhen: "back", NotifyWords: true, ArchiveAfter: 7}
 	c.Notify.Ask.Notice, c.Notify.Done.Notice = true, true
 	_, err := fileio.ReadJSON(consolePath(home), &c, true)
 	if errors.Is(err, os.ErrNotExist) {
@@ -58,7 +61,7 @@ func SaveConsole(home string, c Console) error {
 		known []string
 	}
 	choices := []choice{{c.Theme, []string{"light", "dark", "system"}}, {c.Group, []string{"none", "project", "date", "state", "label"}}, {c.Send, []string{"enter", "ctrl-enter"}}, {c.Reveal, []string{"letter", "word", "paragraph"}},
-		{c.Work, []string{"answer", "line", "open"}}, {c.Think, []string{"hide", "fold", "open"}}, {c.NotifyWhen, []string{"back", "always"}}}
+		{c.Work, []string{"answer", "line", "open"}}, {c.Think, []string{"hide", "fold", "open"}}, {c.NotifyWhen, []string{"back", "always"}}, {strconv.Itoa(c.ArchiveAfter), []string{"0", "7", "14", "30"}}}
 	for _, row := range c.Rows {
 		choices = append(choices, choice{row, []string{"line", "proj", "branch", "stat"}})
 	}

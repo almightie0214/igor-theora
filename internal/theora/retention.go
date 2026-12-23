@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/snapshot"
@@ -22,9 +23,8 @@ import (
 type archivedEntry struct {
 	ID         string `json:"id"`
 	Title      string `json:"title"`
-	Project    string `json:"project"`
+	Project    string `json:"project"` // empty without one
 	Kind       string `json:"kind"`
-	Size       int64  `json:"size"`
 	ArchivedAt string `json:"archived_at"`
 }
 
@@ -126,17 +126,10 @@ func (a *consoleAPI) archives(r *http.Request) (any, error) {
 		if row.ArchivedAt == "" {
 			continue
 		}
-		p, err := itemPaths(a.home, row)
-		if err != nil {
-			return nil, err
+		if config.IsPlayground(a.profile, row.Repo) {
+			row.Repo = ""
 		}
-		var size int64
-		if info, err := os.Stat(p.pack); err == nil {
-			size = info.Size()
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return nil, err
-		}
-		items = append(items, archivedEntry{row.ID, row.Title, row.Repo, archiveKind(row.ID), size, row.ArchivedAt})
+		items = append(items, archivedEntry{row.ID, row.Title, row.Repo, archiveKind(row.ID), row.ArchivedAt})
 	}
 	return map[string]any{"items": items, "days": days}, nil
 }
@@ -339,7 +332,7 @@ func (p archivePaths) reconcile(ctx context.Context, item store.ArchiveItem, def
 	}
 	return nil
 }
-func (a *consoleAPI) sweepOne(ctx context.Context, id string, sweep bool) error {
+func (a *consoleAPI) sweepOne(ctx context.Context, id string, sweep bool, after int) error {
 	unlock := a.lockItem(id)
 	defer unlock()
 	item, err := a.db.ArchiveItem(id)
@@ -356,9 +349,11 @@ func (a *consoleAPI) sweepOne(ctx context.Context, id string, sweep bool) error 
 	if item.LandingPending {
 		return checkPending(a.db, item.ID)
 	}
-	return a.retain(ctx, p, item, sweep)
+	return a.retain(ctx, p, item, sweep, after)
 }
-func (a *consoleAPI) retain(ctx context.Context, p archivePaths, item store.ArchiveItem, sweep bool) (err error) {
+
+// retain archives what was not opened for so many days, and deletes an archive whose time is up. Zero days archive nothing.
+func (a *consoleAPI) retain(ctx context.Context, p archivePaths, item store.ArchiveItem, sweep bool, after int) (err error) {
 	if sweep || item.ArchivedAt != "" {
 		if err = p.reconcile(ctx, item, sweep); err != nil {
 			return err
@@ -378,7 +373,7 @@ func (a *consoleAPI) retain(ctx context.Context, p archivePaths, item store.Arch
 	}
 	// What still waits for the person stays, however long ago it was opened, and so does what the person put off.
 	now := a.conversations.Attentions()[item.ID]
-	if sweep && time.Since(opened) >= 7*24*time.Hour && now.State != "wait" && now.Until == "" {
+	if after > 0 && time.Since(opened) >= time.Duration(after)*24*time.Hour && now.State != "wait" && now.Until == "" {
 		err = a.archiveItem(ctx, item, true)
 		if errors.Is(err, errActive) {
 			return nil
@@ -413,6 +408,15 @@ func (a *consoleAPI) sweepItems(ctx context.Context, sweep bool) error {
 		return err
 	}
 	var errs []error
+	after := 0
+	if sweep {
+		var console config.Console
+		if console, err = config.ReadConsole(a.home); err != nil {
+			errs = append(errs, err)
+		} else {
+			after = console.ArchiveAfter
+		}
+	}
 	for _, item := range items {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -420,7 +424,7 @@ func (a *consoleAPI) sweepItems(ctx context.Context, sweep bool) error {
 		if !sweep && item.ArchivedAt == "" {
 			continue
 		}
-		if err := a.sweepOne(ctx, item.ID, sweep); err != nil {
+		if err := a.sweepOne(ctx, item.ID, sweep, after); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", item.ID, err))
 		}
 	}
