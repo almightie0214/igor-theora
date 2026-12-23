@@ -157,11 +157,11 @@ func readerFailure(err error) error {
 	if unsupported, ok := errors.AsType[*codex.ErrWebSearchUnsupported](err); ok {
 		return unsupported
 	}
-	if errors.Is(err, provider.ErrAllBlocked) {
-		return lang.Errorf("모든 provider 계정이 막힘")
-	}
 	if errors.Is(err, codex.ErrNotLoggedIn) {
 		return lang.Errorf("사용 가능한 provider 계정이 없음")
+	}
+	if errors.Is(err, provider.ErrAllBlocked) {
+		return lang.Errorf("모든 provider 계정이 막힘")
 	}
 	if rejected, ok := errors.AsType[*codex.ErrRequestRejected](err); ok && rejected.Status > 0 {
 		return lang.Errorf("provider가 요청을 거부함 (HTTP %d)", rejected.Status)

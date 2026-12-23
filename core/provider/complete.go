@@ -16,12 +16,17 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 )
 
+// ErrAllBlocked says that no account can answer this request or the next: none is signed in, or each is blocked.
 var ErrAllBlocked = errors.New("all provider accounts blocked")
+
+// errWholeTurns is why an agent CLI cannot answer a request beside the turn, as one for notes.
+var errWholeTurns = errors.New("an agent CLI answers whole turns only")
 
 // Blocked is ErrAllBlocked with the accounts that could not answer, for a person to choose what to do.
 type Blocked struct {
 	Accounts []BlockedAccount
 	last     error
+	open     bool // an account was left out that can answer another request
 }
 
 type BlockedAccount struct {
@@ -233,6 +238,7 @@ func (r *Role) Exchange(ctx context.Context, req codex.Request, run RunCLI) (res
 		var advance bool
 		if p, _ := r.accounts.providers.Find(t.Provider); p.Transport() == "cli" {
 			if run == nil {
+				blocked.open = true
 				continue
 			}
 			res, err, advance = r.attemptCLI(ctx, &req, p, t, f, run, attempted)
@@ -262,7 +268,7 @@ func accountBlocked(err error) bool {
 	_, quota := errors.AsType[*codex.ErrQuotaReached](err)
 	_, rejected := errors.AsType[*codex.ErrProviderRejected](err)
 	_, credit := errors.AsType[*codex.ErrCreditExhausted](err)
-	return quota || rejected || credit || errors.Is(err, codex.ErrAuthFileInvalid)
+	return quota || rejected || credit || errors.Is(err, codex.ErrAuthFileInvalid) || errors.Is(err, codex.ErrNotLoggedIn)
 }
 
 // A catalog lookup has already tried the provider's available accounts.
@@ -278,13 +284,17 @@ func (pool *accounts) skipTarget(err error) bool {
 
 func exhaustedTargets(ctx context.Context, last error, blocked *Blocked) error {
 	if ctx.Err() != nil {
-		last = ctx.Err()
-	} else if last == nil {
-		last = fmt.Errorf("%w: configured targets have no accounts", codex.ErrNotLoggedIn)
-	} else if blocked.last != nil {
-		last = blocked
+		return ctx.Err()
 	}
-	return last
+	switch {
+	case blocked.open && last == nil:
+		return errWholeTurns
+	case last == nil:
+		blocked.last = fmt.Errorf("%w: configured targets have no accounts", codex.ErrNotLoggedIn)
+	case blocked.open || blocked.last == nil:
+		return last
+	}
+	return blocked
 }
 
 // attemptRecord is what a candidate that did not answer leaves in the attempt list: the

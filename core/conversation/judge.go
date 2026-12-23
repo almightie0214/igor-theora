@@ -47,6 +47,9 @@ func (l *live) judgeAction(ctx context.Context, p Pending, d permission.Decision
 	action := judge.Action{Tool: p.Tool, Dir: cmp.Or(p.Dir, l.c.Repo)}
 	if p.Action == "shell" {
 		action.Command, action.Stdin, action.Env, action.Scope = p.Target, p.Stdin, p.Env, p.Scope
+		if p.agent.ID != "" {
+			action.Arguments = json.RawMessage(p.arguments)
+		}
 	}
 	checker := l.actionJudge(true)
 	if d.Effect == "read_only" {

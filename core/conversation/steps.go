@@ -40,8 +40,9 @@ type Step struct {
 	Pages  []string      `json:"pages,omitempty"`
 	Visual string        `json:"visual,omitempty"` // the title of a drawing in the conversation
 	Judge  *judge.Ruling `json:"judge,omitempty"`
-	// Request is what the judge blocked, which the person can let pass once.
+	// Request is what the judge blocked, which the person can let pass once, and Scope where a command would have written.
 	Request string   `json:"request,omitempty"`
+	Scope   string   `json:"scope,omitempty"`
 	Served  []string `json:"served,omitempty"` // the roles whose model served the call
 	Denied  *int     `json:"judge_denials,omitempty"`
 	Text    string   `json:"text,omitempty"` // the summary of the thinking, sent when a person opens it

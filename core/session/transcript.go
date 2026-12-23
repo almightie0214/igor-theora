@@ -29,6 +29,7 @@ type entry[T any] struct {
 	Source           string           `json:"source"`
 	Cut              bool             `json:"cut,omitzero"`
 	Seq              int              `json:"seq,omitzero"`
+	Holds            bool             `json:"holds,omitzero"` // the turn went on with it after the model had answered
 	ReviewPatchBytes int              `json:"review_patch_bytes,omitzero"`
 	ReviewTurn       string           `json:"review_turn,omitempty"`
 	Instruction      string           `json:"instruction,omitempty"`

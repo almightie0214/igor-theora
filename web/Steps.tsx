@@ -147,10 +147,20 @@ function Found({text}: {text: string}) {
 }
 export const PageLink = ({url, role}: {url: string; role?: string}) => <a className="srcrow" role={role} href={url} target="_blank" rel="noreferrer"><span>{siteOf(url)}</span><small>{url}</small></a>
 
+/** All a call was given. Text with nothing in it is told apart from no text, for it may be what empties a file. */
 const Values = ({input}: {input?: Record<string, unknown>}) => {
-  const rows = Object.entries(input ?? {}).filter(([, v]) => v !== '' && v != null)
-  return !!rows.length && <dl className="kvs">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{typeof v === 'string' ? v : JSON.stringify(v)}</dd></div>)}</dl>
+  const rows = Object.entries(input ?? {})
+  return !!rows.length && <dl className="kvs">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v && typeof v === 'string' ? v : JSON.stringify(v)}</dd></div>)}</dl>
 }
+
+/** What tells a shell command from another of the same words. summary holds the arguments with no other place. */
+export const Given = ({p}: {p: {stdin?: string; env?: Record<string,string>; summary?: string; dir?: string; scope?: string}}) => <>
+  {p.stdin && <pre aria-label={say('표준 입력')}>{p.stdin}</pre>}
+  {p.env && Object.keys(p.env).length > 0 && <pre aria-label={say('모델이 준 환경 변수')}>{Object.entries(p.env).map(([name, value]) => `${name}=${value}`).join('\n')}</pre>}
+  {p.summary && <div className="where">{p.summary}</div>}
+  {p.dir && <div className="where"><code>{p.dir}</code></div>}
+  {p.scope && <div className="where">{p.scope}</div>}
+</>
 
 export function Body({call: c, conversation}: {call: ToolCall; conversation: string}) {
   const read = useRead<Detail>(conversationEndpoint(conversation) + '/steps/' + c.id, 0), d = read?.data
@@ -167,6 +177,7 @@ export function Body({call: c, conversation}: {call: ToolCall; conversation: str
   }
   // A call the judge blocked never ran, so there is only what it was given.
   return <><div className="wkc">{c.status === 'blocked' && c.judge ? <Values input={d.input}/> : box()}</div>
+    {c.scope && <div className="where">{c.scope}</div>}
     {d.files?.map(path => <div className="whole" key={path}><FileLink path={path}>{say('전체 출력 보기')}</FileLink></div>)}
     {c.judge && <Judged judge={c.judge}/>}</>
 }

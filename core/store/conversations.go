@@ -173,7 +173,8 @@ func (s *Store) Conversations(project string) ([]Conversation, error) {
 // EndLeftTurns closes turns left behind when the previous console died, with the leave given for them.
 func (s *Store) EndLeftTurns() error {
 	return s.write(func(tx *sql.Tx) error {
-		if _, err := tx.Exec(endLeave + "conversation_id IN (SELECT id FROM conversations)"); err != nil {
+		// The end comes right after what the conversation did last, as the turn's does below.
+		if err := endLeave(tx, "", "conversation_id IS NOT NULL"); err != nil {
 			return err
 		}
 		type interrupted struct{ id, activeAt string }
@@ -279,8 +280,8 @@ func (s *Store) PendingWords(id string) ([]HumanWord, error) {
 
 // TakeWords marks pending words delivered and places them in the conversation at this
 // point, in send order. It decides in one transaction against SetWordDelivery, so a
-// change either applies before the word is taken or is refused. With opens the first word opens a turn.
-func (s *Store) TakeWords(id string, all, opens bool) ([]HumanWord, error) {
+// change either applies before the word is taken or is refused.
+func (s *Store) TakeWords(id string, all bool) ([]HumanWord, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, err
@@ -295,11 +296,7 @@ func (s *Store) TakeWords(id string, all, opens bool) ([]HumanWord, error) {
 		if _, err := tx.Exec("UPDATE human_words SET delivery='delivered' WHERE conversation_id=? AND seq=?", id, w.Seq); err != nil {
 			return nil, err
 		}
-		data := struct {
-			Seq   int  `json:"seq"`
-			Opens bool `json:"opens,omitzero"`
-		}{w.Seq, opens && i == 0}
-		if err := conversationEvent(tx, id, "human", "turn", w.Body, at, data); err != nil {
+		if err := conversationEvent(tx, id, "human", "turn", w.Body, at, map[string]int{"seq": w.Seq}); err != nil {
 			return nil, err
 		}
 		words[i].Delivery = "delivered"
@@ -307,12 +304,12 @@ func (s *Store) TakeWords(id string, all, opens bool) ([]HumanWord, error) {
 	return words, s.commit(tx)
 }
 
-// TurnWords is what the person asked for in the turn. A turn that a notice began goes on with the words of the one before.
-func (s *Store) TurnWords(id string) (string, error) {
+// TurnWords is what the person has asked for since the word that began their last turn.
+func (s *Store) TurnWords(id string, first int) (string, error) {
 	words, err := readRows(s.db, `SELECT w.body FROM events e JOIN human_words w ON w.conversation_id=e.conversation_id AND w.seq=e.data->>'seq'
  WHERE e.conversation_id=?1 AND e.role='human' AND e.kind='turn'
- AND e.id>=(SELECT max(id) FROM events WHERE conversation_id=?1 AND role='human' AND kind='turn' AND data->>'opens') ORDER BY e.id`,
-		func(r *sql.Rows, w *string) error { return r.Scan(w) }, id)
+ AND e.id>=(SELECT max(id) FROM events WHERE conversation_id=?1 AND role='human' AND kind='turn' AND data->>'seq'=?2) ORDER BY e.id`,
+		func(r *sql.Rows, w *string) error { return r.Scan(w) }, id, first)
 	return strings.Join(words, "\n"), err
 }
 

@@ -196,17 +196,18 @@ func TestConversationLetsBlockedCallPass(t *testing.T) {
 	saved("again")
 }
 
-// lapsed waits until the conversation rests and says of so many calls that leave for them ended unused.
+// lapsed waits until the conversation rests and says of so many calls that leave for them ended unused, the last of them
+// after all else that was decided.
 func (c *sandboxChat) lapsed(want int) {
 	c.t.Helper()
 	c.sandboxWait("leave to end", func(v conversation.View) bool {
-		n := 0
+		n, last := 0, false
 		for _, i := range lines(v, "permission") {
-			if strings.Contains(string(i.Data), `"decision":"lapsed"`) {
+			if last = strings.Contains(string(i.Data), `"decision":"lapsed"`); last {
 				n++
 			}
 		}
-		return v.Status == "idle" && n == want
+		return v.Status == "idle" && n == want && last
 	})
 }
 
@@ -269,6 +270,29 @@ func TestConversationLeaveEndsWithTurn(t *testing.T) {
 		c.lapsed(2 + i)
 	}
 	blocked("After the restarts")
+
+	// A turn stopped while it compacts leaves word of the leave behind, so the assistant hears that it ended.
+	c.sendMessage(c.path, "Look around")
+	receive(t, c.provider, c.eventsCh, "Look around").reply <- using(testdir.Text("Looked around."), 85000, 0, 10)
+	c.sandboxWait("end of the long turn", func(v conversation.View) bool { return v.Status == "idle" })
+	c.call("POST", allow, nil, 200)
+	if !isMemo(receive(t, c.provider, c.eventsCh, "notes before the turn of the leave").input) {
+		t.Fatal("the turn began without the compaction")
+	}
+	c.call("POST", c.path+"/interrupt", nil, 200)
+	c.lapsed(4)
+	c.sendMessage(c.path, "What now?")
+	receive(t, c.provider, c.eventsCh, "notes after the stop").reply <- notes("Nothing was replaced.")
+	stopped := receive(t, c.provider, c.eventsCh, "What now?")
+	place := func(text string) int {
+		return slices.IndexFunc(stopped.input.Items, func(i codex.Item) bool { return strings.Contains(i.Text, text) })
+	}
+	if given, ended := place(leave), place("쓰이지 않은 채 응답이 끝나 사라짐"); given < 0 || ended <= given {
+		t.Fatalf("leave was heard of at %d and its end at %d", given, ended)
+	}
+	stopped.reply <- testdir.Text("Nothing now.")
+	c.sandboxWait("end of the turn after the stop", func(v conversation.View) bool { return v.Status == "idle" })
+
 	allowDuring("Anything else?").reply <- testdir.Text("Nothing else.")
 	req := receive(t, c.provider, c.eventsCh, "turn after the leave")
 	if !testdir.ContainsText(req.input, "Nothing else.") || !testdir.ContainsText(req.input, leave) {
@@ -314,6 +338,24 @@ func TestSRTConversationAllowedRequest(t *testing.T) {
 	passes("Harmless")
 	run("Harmless again", harmless)
 	passes("Harmless again")
+	// So is one with nothing said of time, but not one that may take longer or that nobody waits for.
+	for _, tc := range []struct {
+		word, name string
+		value      any
+		summary    string
+	}{{"No time limit", "timeout_seconds", 0, ""}, {"Longer", "timeout_seconds", 600, "시간 제한(초): 600"}, {"Behind", "background", true, "뒤에서 실행"}} {
+		c.sandboxSend(tc.word, testdir.CallReply("shell", "command", "node -", "stdin", harmless, tc.name, tc.value))
+		if tc.summary == "" {
+			passes(tc.word)
+			continue
+		}
+		if p := c.sandboxPending(); p.Summary != tc.summary {
+			t.Fatalf("%s: card %+v", tc.word, p)
+		} else {
+			c.sandboxAnswer(p, "deny")
+		}
+		c.sandboxResult(tc.word)
+	}
 	// Once the sandbox may write to another repository too, the same command could do more than what was allowed.
 	also := projectRepo(t)
 	c.sandboxSend("Elsewhere", testdir.CallReply("shell", "command", "echo elsewhere", "dir", also))

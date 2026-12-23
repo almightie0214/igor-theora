@@ -211,7 +211,6 @@ func TestSRTConversationJudgeHearsPerson(t *testing.T) {
 	c := actionConsole(t, judge)
 	installDeskHTTP(t, c.profile)
 	c.mode = "auto"
-	c.sandboxOpen()
 	// reserve answers a request with a reservation of its own, which the judge blocks.
 	slot := 0
 	reserve := func(req chatRequest, want string) chatRequest {
@@ -244,15 +243,16 @@ func TestSRTConversationJudgeHearsPerson(t *testing.T) {
 		return req
 	}
 	const notes, index, cover = "Summarize the notes.", "The index too.", "And the cover."
-	say("Tidy the shelf.")
-	finish(receive(t, c.provider, c.eventsCh, "turn before"))
+	const opening = "Tidy the shelf."
+	c.path = c.createConversationWithMode(c.repo, opening, c.mode)
+	finish(reserve(receive(t, c.provider, c.eventsCh, opening), opening))
 	say(notes)
 	req := receive(t, c.provider, c.eventsCh, notes)
 	say(index)
 	finish(reserve(reserve(req, notes), notes+"\n"+index))
-	finish(reserve(goOn(0), notes+"\n"+index))
+	finish(reserve(goOn(1), notes+"\n"+index))
 	c.restart(false, map[string]testdir.Answer{"action-judge": judge})
-	req = goOn(1)
+	req = goOn(2)
 	say(cover)
 	finish(reserve(reserve(req, notes+"\n"+index), notes+"\n"+index+"\n"+cover))
 }

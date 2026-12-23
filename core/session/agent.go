@@ -54,6 +54,7 @@ func (s *conversation) hostTools(hostOnly bool) []codex.ToolSpec {
 type agentTurn struct {
 	*conversation
 	ctx      context.Context
+	agent    codex.Provider
 	dir      string
 	tools    []codex.ToolSpec
 	hostOnly bool
@@ -75,7 +76,7 @@ func (s *conversation) runCLI(ctx context.Context, cmd agentcli.Command, req *co
 		defer func() { s.builtins = before }()
 		s.builtins = reviewerTools(true)
 	}
-	a := agentTurn{conversation: s, ctx: ctx, dir: dir, tools: s.hostTools(hostOnly), hostOnly: hostOnly, native: map[string]string{}}
+	a := agentTurn{conversation: s, ctx: ctx, agent: cmd.Provider, dir: dir, tools: s.hostTools(hostOnly), hostOnly: hostOnly, native: map[string]string{}}
 	start := len(s.tail)
 	turn := a.turn(cmd, *req)
 	resp, err = cmd.Run(ctx, turn)
@@ -323,45 +324,60 @@ func (a *agentTurn) permission(t agentcli.ToolCall) (bool, error) {
 	return a.nativePermission(t)
 }
 
-type nativeArgs struct {
-	Command          string
-	CommandLine      string
-	CommandLineSnake string `json:"command_line"`
-	Cmd              string
-	Dir              string
-	Cwd              string
-	WorkingDir       string `json:"working_directory"`
-	WorkingDirCamel  string `json:"workingDirectory"`
-	Env              json.RawMessage
+// nativeCall is what an agent CLI gave its own tool. args keeps all of it, with the command and the folder under the
+// names Theora's shell has for them.
+type nativeCall struct {
+	command, dir string
+	args         map[string]json.RawMessage
 }
 
-func uniqueField(values ...string) (string, bool) {
-	var chosen string
-	for _, v := range values {
-		if v == "" {
-			continue
-		}
-		if chosen != "" && chosen != v {
-			return "", false
-		}
-		chosen = v
+// readNative fails on a call that names two commands or two folders: which one runs cannot be told.
+func readNative(input string) (c nativeCall, ok bool) {
+	if input != "" && json.Unmarshal([]byte(input), &c.args) != nil {
+		return c, false
 	}
-	return chosen, true
+	take := func(names ...string) (found string, ok bool) {
+		for key, value := range c.args {
+			if !slices.Contains(names, strings.ToLower(strings.ReplaceAll(key, "_", ""))) {
+				continue
+			}
+			var text string
+			if json.Unmarshal(value, &text) != nil || found != "" && text != "" && found != text {
+				return "", false
+			}
+			found = cmp.Or(found, text)
+			delete(c.args, key)
+		}
+		return found, true
+	}
+	var one bool
+	if c.command, ok = take("command", "commandline", "cmd"); ok {
+		c.dir, one = take("dir", "cwd", "workingdirectory")
+	}
+	return c, ok && one
 }
 
-func (a nativeArgs) command() (string, bool) {
-	return uniqueField(a.Command, a.CommandLine, a.CommandLineSnake, a.Cmd)
+// shell writes the call as one of Theora's shell.
+func (c nativeCall) shell() (string, error) {
+	args := map[string]any{"command": c.command, "dir": c.dir}
+	for key, value := range c.args {
+		args[key] = value
+	}
+	data, err := json.Marshal(args)
+	return string(data), err
 }
 
-func (a nativeArgs) dir() (string, bool) {
-	return uniqueField(a.Dir, a.Cwd, a.WorkingDir, a.WorkingDirCamel)
+// NativeShell writes what an agent CLI gave its own shell as the arguments of Theora's shell.
+func NativeShell(input string) (string, error) {
+	c, ok := readNative(input)
+	if !ok {
+		return "", errors.New("the call names no single command and folder")
+	}
+	return c.shell()
 }
 
 func (a *agentTurn) nativePermission(t agentcli.ToolCall) (bool, error) {
-	var args nativeArgs
-	if len(t.RawInput) > 0 && json.Unmarshal(t.RawInput, &args) != nil {
-		return false, nil
-	}
+	call, ok := readNative(string(t.RawInput))
 	name := strings.ToLower(t.Kind)
 	switch name {
 	case "read", "search":
@@ -373,17 +389,10 @@ func (a *agentTurn) nativePermission(t agentcli.ToolCall) (bool, error) {
 	default:
 		return false, nil
 	}
-	cmd, okCmd := args.command()
-	dir, okDir := args.dir()
-	if !okCmd || !okDir || cmd != "" && name != "shell" {
+	if !ok || call.command != "" && name != "shell" {
 		return false, nil
 	}
-	args.Command, args.Dir = cmd, dir
-	return a.approveNative(t, name, args)
-}
-
-func (a *agentTurn) approveNative(t agentcli.ToolCall, name string, args nativeArgs) (bool, error) {
-	ok, err := a.checkNative(t, name, args)
+	ok, err := a.checkNative(t, name, call)
 	if ok && a.Role == "assistant" && name != "read" && a.BeforeNativeChange != nil {
 		if err = a.BeforeNativeChange(a.ctx); err != nil {
 			return false, errors.Join(lang.Errorf("변경 전 백업 실패"), err)
@@ -392,25 +401,29 @@ func (a *agentTurn) approveNative(t agentcli.ToolCall, name string, args nativeA
 	return ok, err
 }
 
-func (a *agentTurn) checkNative(t agentcli.ToolCall, name string, args nativeArgs) (bool, error) {
+func (a *agentTurn) checkNative(t agentcli.ToolCall, name string, call nativeCall) (bool, error) {
 	paths := toolPaths(t)
 	if strings.EqualFold(t.Kind, "move") {
 		return false, nil
 	}
 	if name == "shell" {
-		return a.nativeShell(t, args, len(paths))
+		return a.nativeShell(t, call, len(paths))
 	}
 	return a.nativeFiles(t, name, paths)
 }
 
-func (a *agentTurn) nativeShell(t agentcli.ToolCall, args nativeArgs, count int) (bool, error) {
-	if strings.TrimSpace(args.Command) == "" || count > 1 {
+func (a *agentTurn) nativeShell(t agentcli.ToolCall, call nativeCall, count int) (bool, error) {
+	if strings.TrimSpace(call.command) == "" || count > 1 {
 		return false, nil
 	}
 	if a.Role != "assistant" {
-		return a.Role == "implementer" && args.Env == nil && localPath(a.dir, cmp.Or(args.Dir, ".")) && safeCommand(args.Command), nil
+		return a.Role == "implementer" && call.args["env"] == nil && localPath(a.dir, cmp.Or(call.dir, ".")) && safeCommand(call.command), nil
 	}
-	return a.permitAssistant(t, "shell", "", args)
+	args, err := call.shell()
+	if err != nil {
+		return false, err
+	}
+	return a.permitAssistant(t, "shell", args)
 }
 
 func (a *agentTurn) nativeFiles(t agentcli.ToolCall, name string, paths []string) (bool, error) {
@@ -428,29 +441,23 @@ func (a *agentTurn) nativeFiles(t agentcli.ToolCall, name string, paths []string
 		return name == "read" || a.Role == "implementer", nil
 	}
 	for _, path := range paths {
-		if ok, err := a.permitAssistant(t, name, path, nativeArgs{}); err != nil || !ok {
+		args, err := json.Marshal(map[string]string{"path": path})
+		if err != nil {
+			return false, err
+		}
+		if ok, err := a.permitAssistant(t, name, string(args)); err != nil || !ok {
 			return false, err
 		}
 	}
 	return true, nil
 }
 
-func (a *agentTurn) permitAssistant(t agentcli.ToolCall, name, path string, args nativeArgs) (bool, error) {
+func (a *agentTurn) permitAssistant(t agentcli.ToolCall, name, args string) (bool, error) {
 	if a.Permit == nil {
 		return false, nil
 	}
-	params := map[string]any{"path": path}
-	if name == "shell" {
-		params = map[string]any{"dir": args.Dir, "command": args.Command}
-		if args.Env != nil {
-			params["env"] = args.Env
-		}
-	}
-	data, err := json.Marshal(params)
-	if err != nil {
-		return false, err
-	}
-	out, err := a.Permit(a.ctx, codex.Item{Kind: "function_call", CallID: a.nativeID(t), Name: name, Arguments: string(data)}, Aid{Change: func(context.Context) *linediff.Change { return t.Change }})
+	out, err := a.Permit(a.ctx, codex.Item{Kind: "function_call", CallID: a.nativeID(t), Name: name, Arguments: args},
+		Aid{Change: func(context.Context) *linediff.Change { return t.Change }, Agent: a.agent})
 	if err != nil || out != "" {
 		return false, err
 	}

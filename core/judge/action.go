@@ -22,7 +22,7 @@ type Action struct {
 	Stdin        string            `json:"stdin,omitempty"`
 	Env          map[string]string `json:"env,omitempty"`
 	Path         string            `json:"path,omitempty"`
-	Arguments    json.RawMessage   `json:"arguments,omitempty"` // what a file tool would write
+	Arguments    json.RawMessage   `json:"arguments,omitempty"` // what a file tool would write, or all an agent's own shell was given
 	Project      string            `json:"project,omitempty"`
 	Exists       *bool             `json:"exists,omitempty"`
 	Conversation []Word            `json:"conversation,omitempty"`

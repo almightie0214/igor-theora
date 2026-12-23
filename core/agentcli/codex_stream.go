@@ -333,6 +333,11 @@ func (call *ToolCall) codexFiles(changes []codexChange) string {
 	return diff.String()
 }
 
+func codexCommand(id, command, cwd string) ToolCall {
+	input, _ := json.Marshal(object{"command": command, "cwd": cwd})
+	return ToolCall{ToolCallID: id, Kind: "execute", RawInput: input}
+}
+
 func (s *codexStream) item(item codexItem, completed bool) error {
 	call := ToolCall{ToolCallID: item.ID, Status: item.Status}
 	var out string
@@ -346,8 +351,8 @@ func (s *codexStream) item(item codexItem, completed bool) error {
 		}
 		return nil
 	case "commandExecution":
-		call.Kind = "execute"
-		call.RawInput, _ = json.Marshal(object{"command": item.Command, "cwd": item.Cwd})
+		call = codexCommand(item.ID, item.Command, item.Cwd)
+		call.Status = item.Status
 		out = item.AggregatedOutput
 	case "fileChange":
 		out = call.codexFiles(item.Changes)
@@ -384,8 +389,8 @@ func (s *codexStream) item(item codexItem, completed bool) error {
 
 func (s *codexStream) permitItem(msg packet, id string, active bool) (bool, error) {
 	var p struct {
-		Kind, Command, EnvironmentID string
-		NetworkApprovalContext       *object
+		Kind, Command, Cwd, EnvironmentID string
+		NetworkApprovalContext            *object
 	}
 	active = active && id != "" && json.Unmarshal(msg.Params, &p) == nil && (p.EnvironmentID == "" || p.EnvironmentID == "local")
 	call := s.pending[id]
@@ -393,7 +398,8 @@ func (s *codexStream) permitItem(msg packet, id string, active bool) (bool, erro
 	case "item/commandExecution/requestApproval":
 		active = active && p.NetworkApprovalContext == nil && (p.Kind == "" || p.Kind == "command")
 		if p.Command != "" {
-			call = ToolCall{ToolCallID: id, Kind: "execute", RawInput: msg.Params}
+			// The rest of the parameters say which request this is, not what the command does.
+			call = codexCommand(id, p.Command, p.Cwd)
 		}
 		active = active && call.Kind == "execute"
 	case "item/fileChange/requestApproval":

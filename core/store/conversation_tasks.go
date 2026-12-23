@@ -211,7 +211,8 @@ type Notice struct {
 	Text string
 }
 
-// Notices folds pending human to-do edits into one snapshot just before the next model request.
+// Notices is what the assistant hears next. It folds pending human to-do edits into one snapshot just before the next model
+// request, and marks the leave it tells of as heard.
 func (s *Store) Notices(id string, after int64) ([]Notice, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -238,12 +239,18 @@ func (s *Store) Notices(id string, after int64) ([]Notice, error) {
 			return nil, err
 		}
 	}
-	notices, err := readRows(tx, `SELECT id,data->>'text' FROM events WHERE conversation_id=? AND id>? AND (role='notice' AND kind='turn' OR `+leave+`) ORDER BY id`,
+	notices, err := readRows(tx, `SELECT id,data->>'text' FROM events WHERE conversation_id=? AND id>? AND (role='notice' AND kind='turn' OR role='answer' AND kind='permission' AND data->>'text' IS NOT NULL) ORDER BY id`,
 		func(r *sql.Rows, n *Notice) error { return r.Scan(&n.ID, &n.Text) }, id, after)
 	if err != nil {
 		return nil, err
 	}
-	if changed {
+	res, err := tx.Exec("UPDATE events SET data=json_set(data,'$.heard',json('true')) WHERE conversation_id=? AND id>? AND "+leave, id, after)
+	if err != nil {
+		return nil, err
+	}
+	if heard, err := res.RowsAffected(); err != nil {
+		return nil, err
+	} else if changed || heard > 0 {
 		if err := s.commit(tx); err != nil {
 			return nil, err
 		}

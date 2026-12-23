@@ -126,7 +126,7 @@ func (l *live) recordIdle(interrupted bool) {
 	l.mu.Lock()
 	l.stream = nil
 	l.preparing = false
-	if err := l.endLeave(interrupted && !l.tidying); err != nil {
+	if err := l.Store.EndLeave(l.c.ID, interrupted && !l.tidying); err != nil {
 		l.cancel(err)
 	}
 	l.idle = true

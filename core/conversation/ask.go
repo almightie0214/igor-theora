@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/judge"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/linediff"
@@ -27,7 +28,7 @@ type Pending struct {
 	Tool         string             `json:"tool"`
 	Name         string             `json:"name,omitempty"`
 	Keep         string             `json:"keep,omitempty"`    // how long it can be allowed: conversation or always
-	Request      string             `json:"request,omitempty"` // a shell command and where it may write, known when it comes again
+	Request      string             `json:"request,omitempty"` // a shell command with all it was given, who runs it and where it may write, known when it comes again
 	Summary      string             `json:"summary"`
 	Reason       string             `json:"reason,omitempty"`
 	Stdin        string             `json:"stdin,omitempty"`
@@ -45,6 +46,7 @@ type Pending struct {
 	Judge  *judge.Ruling    `json:"judge,omitempty"`
 	// arguments is the model's call and why is the reason to ask; ask turns them into Name, Summary and Reason.
 	arguments string
+	agent     codex.Provider // the agent CLI that runs the call by itself, if one does
 	why       *lang.Text
 	fixed     bool // the person answers this one each time
 	change    func(context.Context) *linediff.Change

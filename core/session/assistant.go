@@ -144,7 +144,8 @@ func (s *conversation) endTurn() (Reason, error) {
 	if err != nil || notice == "" {
 		return turnEnd, err
 	}
-	s.appendItem("harness", message(notice))
+	item := message(notice)
+	s.appendTail(s.log.writeEntry(entry[any]{Source: "harness", Item: item, Holds: true}), item, "")
 	return "", s.log.err
 }
 

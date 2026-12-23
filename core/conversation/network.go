@@ -74,7 +74,7 @@ func (x *executor) decideNetwork(ctx context.Context, host string, port int, com
 	allow, reason := x.network.Decide(ctx, host, port, func() (bool, string) {
 		mode := l.currentMode()
 		if mode == "auto" {
-			work, err := l.Store.TurnWords(l.c.ID)
+			work, err := l.turnWords()
 			if err != nil {
 				return false, err.Error()
 			}
@@ -94,6 +94,14 @@ func (x *executor) decideNetwork(ctx context.Context, host string, port int, com
 		return override, rule
 	}
 	return allow, reason
+}
+
+// turnWords is what the person asked for. A turn that a notice began goes on with the words of the one before.
+func (l *live) turnWords() (string, error) {
+	l.mu.Lock()
+	first := l.turnSeq
+	l.mu.Unlock()
+	return l.Store.TurnWords(l.c.ID, first)
 }
 
 func (l *live) permitMCP(ctx context.Context, p Pending, args json.RawMessage) (string, error) {
@@ -119,7 +127,7 @@ func (l *live) permitMCP(ctx context.Context, p Pending, args json.RawMessage) (
 			return out, err
 		}
 	} else {
-		work, err := l.Store.TurnWords(l.c.ID)
+		work, err := l.turnWords()
 		if err != nil {
 			return "", err
 		}

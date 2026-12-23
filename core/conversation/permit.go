@@ -67,7 +67,7 @@ func target(call codex.Item, p *Pending) (string, string, error) {
 	return "theora", call.Name, nil
 }
 func (l *live) permit(ctx context.Context, call codex.Item, aid session.Aid) (string, error) {
-	p := Pending{ID: rand.Text(), Tool: call.Name, arguments: call.Arguments, change: aid.Change}
+	p := Pending{ID: rand.Text(), Tool: call.Name, arguments: call.Arguments, change: aid.Change, agent: aid.Agent}
 	l.exec.callCtx = ctx
 	l.permitting(call.CallID)
 	action, t, err := target(call, &p)
@@ -125,7 +125,7 @@ var askLabels = []struct {
 	{"path", lang.Textf("경로")}, {"url", lang.Textf("주소")}, {"query", lang.Textf("검색어")}, {"question", lang.Textf("질문")},
 	{"pattern", lang.Textf("찾을 정규식")}, {"glob", lang.Textf("파일 범위")}, {"text", lang.Textf("전할 말")},
 	{"read_id", lang.Textf("원본 읽기 번호")}, {"patch", lang.Textf("줄별 변경")}, {"edits", lang.Textf("교체 목록")}, {"old", lang.Textf("바꿀 부분")}, {"new", lang.Textf("바꿀 내용")}, {"content", lang.Textf("내용")}, {"items", lang.Textf("할 일")},
-	{"name", lang.Textf("캔버스 화면 이름")},
+	{"name", lang.Textf("캔버스 화면 이름")}, {"timeout_seconds", lang.Textf("시간 제한(초)")}, {"background", lang.Textf("뒤에서 실행")},
 }
 
 func (p *Pending) toolName(l lang.Language) string {
@@ -161,13 +161,23 @@ func (l *live) describe(p *Pending) {
 	default:
 		p.Name = p.title(language)
 	}
-	// A shell card shows its command and its own fields, not the arguments.
-	if p.arguments == "" || p.Action == "shell" {
+	if p.arguments == "" {
 		return
 	}
 	if argsErr != nil {
 		p.Summary = short(p.arguments)
 		return
+	}
+	p.summarize(language, args)
+}
+
+// summarize writes the arguments a card has no other place for.
+func (p *Pending) summarize(language lang.Language, args map[string]json.RawMessage) {
+	if p.Action == "shell" {
+		args = p.shellArguments()
+		for _, key := range []string{"command", "stdin", "env"} {
+			delete(args, key)
+		}
 	}
 	var lines []string
 	line := func(key, label string) {
@@ -176,12 +186,18 @@ func (l *live) describe(p *Pending) {
 		if json.Unmarshal(args[key], &text) == nil {
 			value = text
 		}
-		lines = append(lines, label+": "+short(value))
+		if p.Action != "shell" { // A command is allowed by all of it.
+			value = short(value)
+		}
+		lines = append(lines, label+": "+value)
 		delete(args, key)
 	}
 	if p.Action != "mcp" {
 		for _, a := range askLabels {
-			if _, ok := args[a.key]; ok {
+			if string(args[a.key]) == "true" {
+				lines = append(lines, a.label.In(language))
+				delete(args, a.key)
+			} else if _, ok := args[a.key]; ok {
 				line(a.key, a.label.In(language))
 			}
 		}

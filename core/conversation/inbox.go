@@ -9,9 +9,9 @@ import (
 	"github.com/almightie0214/igor-theora/core/session"
 )
 
-// take takes the waiting words, or with all also those meant for after the turn. The words of an idle session open a turn.
-func (l *live) take(all, opens bool) ([]session.Message, error) {
-	words, err := l.Store.TakeWords(l.c.ID, all, opens)
+// take takes the waiting words, or with all also those meant for after the turn.
+func (l *live) take(all bool) ([]session.Message, error) {
+	words, err := l.Store.TakeWords(l.c.ID, all)
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +70,7 @@ func (l *live) due() (messages []session.Message, err error) {
 	if !l.idle {
 		return nil, nil
 	}
-	if messages, err = l.take(!l.stopped, true); err == nil && len(messages) == 0 {
+	if messages, err = l.take(!l.stopped); err == nil && len(messages) == 0 {
 		messages, err = l.news()
 	}
 	switch {
@@ -112,7 +112,7 @@ func (l *live) unfinishedTodos() (string, error) {
 }
 
 func (l *live) beforeReceive() ([]session.Message, error) {
-	words, err := l.take(false, false)
+	words, err := l.take(false)
 	if err != nil {
 		return nil, err
 	}

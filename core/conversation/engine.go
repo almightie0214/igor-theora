@@ -91,7 +91,7 @@ type Engine struct {
 	jobSeq      atomic.Uint64 // numbers background commands across sessions
 }
 type live struct {
-	turnSeq      int
+	turnSeq      int // the word that began the last turn a person began, which the session tells also of an earlier console's
 	backedUp     int
 	fileTurn     bool
 	judgeDenials int
@@ -119,7 +119,7 @@ type live struct {
 	model           config.ChatTarget // guarded by Engine.mu
 	answered        codex.Destination // what answered last by that model's choice, guarded by Engine.mu
 	posted          bool
-	noticeThrough   int64 // the last notice, or leave for a blocked call, that the assistant has heard of
+	noticeThrough   int64 // the last row the assistant has heard of as a notice
 	// idle: the session waits for a human word. stopped: the human stopped the last turn,
 	// so words held for its end stay held.
 	preparing     bool
@@ -423,7 +423,7 @@ func (e *Engine) startLocked(c store.Conversation, branch string) {
 		over := e.ctx.Err() != nil || errors.Is(err, errSessionEnd)
 		l.mu.Lock()
 		// A turn that failed can go on, and then hears of the leave it has not heard of.
-		if failed := l.endLeave(over); failed != nil {
+		if failed := l.Store.EndLeave(l.c.ID, over); failed != nil {
 			e.Report(lang.Textf("쓰지 않은 허락을 끝내지 못함"), failed)
 		}
 		if !over {
@@ -463,10 +463,6 @@ func (l *live) run(ctx context.Context, branch string) error {
 	}
 	seq, notice, err := session.Delivered(ctx, spec.Transcript)
 	l.noticeThrough = notice
-	// Until a new word arrives, a turn the harness starts continues the last human turn.
-	if len(seq) > 0 {
-		l.turnSeq = seq[len(seq)-1]
-	}
 	spec.Resume = err == nil
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err

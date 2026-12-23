@@ -192,6 +192,14 @@ func (a *fixtureAgent) codexReply(key, prompt string, turn wire) string {
 	case strings.Contains(prompt, "ask-card"):
 		a.codexCards()
 		return "approved"
+	case strings.Contains(prompt, "judged-shell"):
+		a.codexApproval("commandExecution", "exec-1", "decline", wire{"command": "echo judged"})
+		return "judged"
+	case strings.Contains(prompt, "own-shell"):
+		for _, id := range []string{"exec-1", "exec-2"} {
+			a.codexApproval("commandExecution", id, "accept", wire{"command": "echo same"})
+		}
+		return "ran twice"
 	case strings.Contains(prompt, "recover-thread"):
 		return a.codexRecovered(key, prompt)
 	case strings.Contains(prompt, "change-model"):

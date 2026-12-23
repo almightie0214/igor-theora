@@ -342,6 +342,9 @@ func (r *replay) readHarness(row transcriptRow, item codex.Item) codex.Item {
 	}
 	r.log.lastNotice = max(r.log.lastNotice, row.Seq)
 	r.nudge = false
+	if row.Seq != 0 || row.Holds {
+		r.waiting = false // A word that came with it did not begin the turn.
+	}
 	if len(item.Images) > 0 && len(r.images) > 0 {
 		r.images = r.images[1:]
 	}

@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
@@ -25,8 +26,12 @@ func (s writeScope) paths() []string { return slices.Concat(s.Write, s.Create) }
 
 type shellPlan struct {
 	mode, dir, root string
+	agent           string // the agent CLI that runs the command itself
 	repo, missing   bool
 }
+
+// free says that no sandbox of Theora's holds the command.
+func (p shellPlan) free() bool { return p.mode == "full" || p.agent != "" }
 
 func (s writeScope) expand(p shellPlan) (writeScope, bool) {
 	if p.root == "" || p.repo && slices.Contains(s.Write, p.root) || !p.repo && slices.Contains(s.Create, p.root) {
@@ -47,21 +52,21 @@ func inside(parent, child string) bool {
 	return err == nil && filepath.IsLocal(rel)
 }
 
-func (l *live) shellPlan(ctx context.Context, dir, mode string) (shellPlan, permission.Decision, error) {
-	d, err := l.decision(Pending{Action: "write", Target: dir}, mode)
+func (l *live) shellPlan(ctx context.Context, asked Pending, mode string) (shellPlan, permission.Decision, error) {
+	d, err := l.decision(Pending{Action: "write", Target: asked.Dir}, mode)
 	if err != nil {
 		return shellPlan{}, d, err
 	}
 	if d.Effect == "deny" || d.Path == "" {
-		return shellPlan{}, d, lang.Errorf("작업 폴더 쓰기 거부: %s", dir)
+		return shellPlan{}, d, lang.Errorf("작업 폴더 쓰기 거부: %s", asked.Dir)
 	}
-	p := shellPlan{dir: d.Path, mode: mode}
+	p := shellPlan{dir: d.Path, mode: mode, agent: cmp.Or(asked.agent.Name, asked.agent.ID)}
 	parent, err := existingDirectory(p.dir)
 	if err != nil {
 		return p, d, err
 	}
 	p.missing = parent != p.dir
-	if mode != "full" {
+	if !p.free() {
 		root, branch, err := l.resolveProject(ctx, parent)
 		if err != nil {
 			return p, d, err
@@ -102,14 +107,21 @@ func (l *live) readsOnly(ctx context.Context, p *Pending) bool {
 	return r.Effect == "allow"
 }
 
+// writeScope is where the command may write, and whether that is more than what the conversation can write to already.
+func (l *live) writeScope(plan shellPlan) (writeScope, bool) {
+	if plan.free() {
+		return writeScope{}, false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.exec.scope.expand(plan) // Calls run one at a time, so this is what the command runs with.
+}
+
 func (l *live) permitShell(ctx context.Context, p Pending) (string, error) {
 	mode := l.currentMode()
-	plan, d, unplanned := l.shellPlan(ctx, p.Dir, mode)
+	plan, d, unplanned := l.shellPlan(ctx, p, mode)
 	var kept *store.Allowance
-	l.mu.Lock()
-	// Calls run one at a time, so this is what the command runs with.
-	scope, expand := l.exec.scope.expand(plan)
-	l.mu.Unlock()
+	scope, expand := l.writeScope(plan)
 	if unplanned == nil {
 		p.Request = p.shellRequest(plan, scope)
 		var err error
@@ -131,7 +143,7 @@ func (l *live) permitShell(ctx context.Context, p Pending) (string, error) {
 		l.judgeChanged = true
 		return l.step.blocked("error: 도구 호출 막힘: 셸 — "+p.why.Error(), nil)
 	}
-	if mode != "full" && plan.root != "" {
+	if plan.root != "" {
 		if err := sandbox.CheckVolumeWrite(plan.root); err != nil {
 			return "error: " + l.exec.startFailed(err).Error(), nil
 		}
@@ -156,13 +168,16 @@ func (l *live) shellEffect(ctx context.Context, p *Pending, plan shellPlan, d pe
 		}
 		return "ask", false
 	}
-	if plan.mode == "auto" && d.Effect == "allow" && (!expand || inside(l.c.Repo, plan.root) || plan.repo && inside(plan.root, l.c.Repo)) {
+	if plan.mode == "auto" && !plan.free() && d.Effect == "allow" && (!expand || inside(l.c.Repo, plan.root) || plan.repo && inside(plan.root, l.c.Repo)) {
 		return "allow", false
 	}
 	judged := *p
 	judged.Scope = plan.description(lang.Korean, expand)
 	r := l.review(p.Request, func() judge.Ruling { return l.judgeAction(ctx, judged, permission.Decision{Effect: "judge"}) })
 	p.why = r.Reason
+	if r.Effect == "deny" {
+		l.step.Scope = p.Scope
+	}
 	return r.Effect, true
 }
 
@@ -180,7 +195,7 @@ func (l *live) confirmShell(ctx context.Context, p Pending, plan shellPlan, d pe
 			return out, err
 		}
 	}
-	now, check, err := l.shellPlan(ctx, p.Dir, plan.mode)
+	now, check, err := l.shellPlan(ctx, p, plan.mode)
 	if err != nil || now != plan || changedBoundary(d, check) || check.Effect == "ask" && effect != "ask" {
 		return "error: " + errBoundaryChanged.Error(), nil
 	}
@@ -203,7 +218,9 @@ func (s writeScope) shown(l lang.Language, plan shellPlan, expand bool) string {
 
 func (plan shellPlan) description(l lang.Language, expand bool) string {
 	switch {
-	case plan.missing && (expand || plan.mode == "full"):
+	case plan.agent != "":
+		return l.Say("%s 자체 셸에서 실행 · Theora가 쓰기 범위를 막지 않음", plan.agent)
+	case plan.missing && (expand || plan.free()):
 		label := l.Say("%s를 만들고 쓰기 허락", plan.dir)
 		if plan.repo {
 			label += " · " + l.Say("저장소 전체 %s", plan.root)

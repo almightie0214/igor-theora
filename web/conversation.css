@@ -313,8 +313,8 @@
 .permit .diffhead button{min-width:0;padding:0;border:0;overflow:hidden;background:none;font:12px var(--mono);color:var(--ink);text-overflow:ellipsis;cursor:pointer}
 .permit .diffhead button:hover{color:var(--accent-fg);text-decoration:underline}
 .permit .code{max-height:30dvh;overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--raised);font:12px/1.6 var(--mono)}
-.permit .where{margin-top:4px;font-size:12px;color:var(--muted)}
-.permit .where code{color:var(--soft)}
+.where{margin-top:4px;font-size:12px;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}
+.where code{color:var(--soft)}
 .permit .judge{margin-top:6px}
 .permit select{height:30px;padding:0 6px;border:1px solid var(--line-strong);border-radius:6px;background:var(--raised);color:var(--ink);font:13px var(--sans)}
 .card-acts input.mono{font-family:var(--mono)}
@@ -325,7 +325,6 @@
 .allowed td:last-child{width:1px;white-space:nowrap;text-align:right;color:var(--muted)}
 .allowed code{font:12px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
 .allowed pre{max-height:22dvh;margin:4px 0 0;font:12px/1.6 var(--mono);white-space:pre-wrap;overflow:auto}
-.allowed small{display:block;color:var(--muted);overflow-wrap:anywhere}
 .allowed .btn{height:24px}
 .registration-outcome{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .registration-spec{overflow-wrap:anywhere;line-height:1.65;max-width:46em}

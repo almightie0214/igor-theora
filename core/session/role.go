@@ -131,6 +131,8 @@ type Aid struct {
 	Read func(path string) (string, bool)
 	// Change is what a file tool would do to its file. It gives nil when that cannot be told.
 	Change func(context.Context) *linediff.Change
+	// Agent runs the call by itself, with its own tools and outside Theora's sandbox. It is empty for a call Theora runs.
+	Agent codex.Provider
 }
 
 func (s *conversation) permitTool(ctx context.Context, call codex.Item) (string, error) {

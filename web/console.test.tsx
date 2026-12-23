@@ -1095,16 +1095,17 @@ it('권한 답은 대화에 한 줄로 남고 그 명령은 턴의 한 줄에 �
 it('판정이 막은 호출은 작업 과정을 접어도 까닭과 함께 보이고, 누르면 한 번만 허용한다', async () => {
   const blocked = {status: 'blocked' as const, judge: {effect: 'deny' as const, model: 'haiku', scores: {loss: .62, export: .88, system: .1, critical: .2, asked: .03}}}
   const items: Item[] = [{id: 1, kind: 'tools', recorded_at: stamp, calls: [call(1, 'read', '/orchard/seeds.txt'),
-    call(2, 'shell', 'rm -rf seeds', {...blocked, request: 'seeds'}), call(3, 'shell', 'rm -rf labels', blocked)]}]
+    call(2, 'shell', 'rm -rf seeds', {...blocked, request: 'seeds', scope: '저장소 전체 쓰기 허락 · /orchard'}), call(3, 'shell', 'rm -rf labels', blocked)]}]
   reply('/api/settings', {language: 'ko', languages: [], work: 'answer', theme: 'light'})
   await open(conversation({items}))
   const line = await element('.flow', 'rm -rf seeds')
   expect(told(line)).toBe('막음rm -rf seeds자료 내보내기 88%이번만 허용')
   expect(document.querySelectorAll('.flow')).toHaveLength(1)
   // All that would run can be read before it is let pass.
-  reply('/api/conversations/spring/steps/2', {input: {command: 'rm -rf seeds', stdin: 'first line\nlast line'}, output: 'error: blocked'})
+  reply('/api/conversations/spring/steps/2', {input: {command: 'rm -rf seeds', stdin: 'first line\nlast line', dir: ''}, output: 'error: blocked'})
   line.querySelector<HTMLButtonElement>('.what')!.click()
-  await element('.kvs', 'last line')
+  expect(told(await element('.wkc', 'last line'))).toBe('commandrm -rf seedsstdinfirst line last linedir""')
+  await element('.wkb .where', '저장소 전체 쓰기 허락 · /orchard')
   reply('/api/conversations/spring/steps/2/allow', () => Response.json({error: '이미 허용한 호출'}, {status: 409}))
   const allow = await button('이번만 허용')
   allow.click()
@@ -1118,14 +1119,15 @@ it('판정이 막은 호출은 작업 과정을 접어도 까닭과 함께 보�
   sendEvent('permission', {conversation: 'spring'})
   await element('.flow', '이번만 허용함')
   expect([...document.querySelectorAll('.flow')].map(told)).toEqual(['막음rm -rf seeds', '이번만 허용함rm -rf seeds'])
-  // What ended unused says so, and the person can let it pass again.
-  conversation({items: [...items, {...seedAsk, id: 4, data: {...seedRequest, target: 'rm -rf seeds'}}, {id: 5, kind: 'permission', recorded_at: stamp, data: {id: seedRequest.id, decision: 'lapsed', step: 2}}]})
+  // What ended unused says so, and the person can let it pass again, though a long turn has pushed the answer off the page.
+  const lapsed: Item = {id: 60, kind: 'permission', text: '셸 rm -rf seeds', recorded_at: stamp, data: {id: seedRequest.id, decision: 'lapsed', step: 2}}
+  conversation({items: [...items, lapsed]})
   sendEvent('permission', {conversation: 'spring'})
   await element('.flow', '허용이 쓰이지 않고 끝남')
   ;(await button('이번만 허용')).click()
   await vi.waitFor(() => expect(pass).toHaveBeenCalledTimes(2))
   // So does one that ended before the console showed it as let pass.
-  conversation({items: [...items, {...seedAsk, id: 6, data: {...seedRequest, target: 'rm -rf seeds'}}, {id: 7, kind: 'permission', recorded_at: stamp, data: {id: seedRequest.id, decision: 'lapsed', step: 2}}]})
+  conversation({items: [...items, lapsed, {...lapsed, id: 63, data: {id: 'again', decision: 'lapsed', step: 2}}]})
   sendEvent('permission', {conversation: 'spring'})
   await vi.waitFor(async () => expect((await button('이번만 허용')).disabled).toBe(false))
   ;(await button('이번만 허용')).click()
@@ -1137,12 +1139,13 @@ it('behavior 84: the shell permission card shows the working directory, supplied
   reply('/api/conversations/spring/asks/ask', post)
   await open(conversation({status: 'asking', pending: {id: 'ask', kind: 'permission', tool: 'shell', action: 'shell', target: 'go test', name: '셸 go test', keep: 'conversation',
     judge: {effect: 'ask', model: 'haiku', scores: {loss: .1, export: 0, system: .81, asked: .46}},
-    scope: '저장소 전체 쓰기 허락 · /orchard', dir: '/orchard/src', stdin: 'first line\nlast line', env: {LANG: 'ko_KR'}, summary: '', rule: null}}))
+    scope: '저장소 전체 쓰기 허락 · /orchard', dir: '/orchard/src', stdin: 'first line\nlast line', env: {LANG: 'ko_KR'}, summary: '시간 제한(초): 5\n뒤에서 실행', rule: null}}))
   const card = await element('section[aria-labelledby]', 'go test')
   expect(card.textContent).toContain('/orchard/src')
   expect(card.textContent).toContain('LANG=ko_KR')
   expect(card.textContent).toContain('first line\nlast line')
   expect(card.textContent).toContain('저장소 전체 쓰기 허락 · /orchard')
+  expect(card.textContent).toContain('시간 제한(초): 5\n뒤에서 실행')
   expect(card.querySelector('.hi')?.textContent).toContain('81%')
   expect(card.textContent).toContain('이번만 허용')
   // Only the same command can be meant, so there is nothing more to fill in.

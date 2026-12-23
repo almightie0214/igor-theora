@@ -243,17 +243,13 @@ func (s *conversation) exchange(ctx context.Context, req codex.Request) (codex.R
 }
 
 func (s *conversation) overflow(ctx context.Context, resp codex.Response, cause error) (Reason, error) {
-	changed, err := s.refresh(ctx, resp)
-	if changed {
+	if s.refresh(ctx, resp) {
 		// The overflow proves this request is at least the new window.
 		s.input = max(s.input, resp.Usage.Input, s.window)
 		return "", nil
 	}
 	if ctx.Err() != nil {
 		return Canceled, ctx.Err()
-	}
-	if err != nil {
-		return Failed, err
 	}
 	if s.ReviewTurn != "" {
 		if err := s.compactReview(ctx, cause); err != nil {
@@ -469,20 +465,16 @@ func (s *conversation) windowEvent(ctx context.Context, resp codex.Response, mem
 	return Event{Window: &WindowChange{resp.Provider, resp.Model, old, size}, Err: err, Memo: memo}
 }
 
-// refresh asks again for the size of the model's window. It fails only when no account may ask.
-func (s *conversation) refresh(ctx context.Context, resp codex.Response) (changed bool, err error) {
+func (s *conversation) refresh(ctx context.Context, resp codex.Response) bool {
 	event := s.windowEvent(ctx, resp, false)
 	s.record(event)
-	if errors.Is(event.Err, provider.ErrAllBlocked) {
-		return false, event.Err
-	}
 	if !event.Window.changed(event.Err) {
-		return false, nil
+		return false
 	}
 	s.log.add("overflow_window", event.Window.New, nil)
 	s.window = event.Window.New
 	s.pin = destination(resp)
-	return true, nil
+	return true
 }
 
 // ids are the transcript lines recordModel gave resp.Items, so a call event carries its offset.

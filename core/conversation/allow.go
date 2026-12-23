@@ -7,12 +7,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"math"
+	"maps"
 	"slices"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/judge"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/permission"
+	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -198,12 +200,26 @@ func fingerprint(parts ...any) string {
 }
 
 func (p Pending) shellRequest(plan shellPlan, scope writeScope) string {
-	env := p.Env
-	if len(env) == 0 {
-		env = nil
+	args := map[string]any{}
+	for key, value := range p.shellArguments() {
+		args[key] = sameArguments(value)
 	}
-	return fingerprint("shell", p.Target, p.Stdin, env, plan.dir, plan.mode == "full",
+	return fingerprint("shell", args, p.agent.ID, plan.dir, plan.free(),
 		slices.Sorted(slices.Values(scope.Write)), slices.Sorted(slices.Values(scope.Create)))
+}
+
+// shellArguments is all a shell call was given but its folder, which is known by the place it names. To Theora's shell an
+// argument with nothing in it is the same as none. What that says to an agent's own shell is not known.
+func (p Pending) shellArguments() map[string]json.RawMessage {
+	var args map[string]json.RawMessage
+	_ = json.Unmarshal([]byte(p.arguments), &args)
+	delete(args, "dir")
+	if p.agent.ID == "" {
+		maps.DeleteFunc(args, func(_ string, value json.RawMessage) bool {
+			return slices.Contains([]string{`""`, "0", "false", "null", "{}"}, string(value))
+		})
+	}
+	return args
 }
 
 // sameArguments puts a call's arguments in one form, whatever order their names came in.
@@ -220,10 +236,7 @@ func sameArguments(args json.RawMessage) any {
 // review asks the judge about a request, unless the person let the same one pass after the judge blocked it.
 // A step the judge blocks keeps the request, so the person can.
 func (l *live) review(request string, ask func() judge.Ruling) judge.Ruling {
-	l.mu.Lock()
-	heard := l.noticeThrough
-	l.mu.Unlock()
-	if free, err := l.Store.UseLeave(l.c.ID, request, heard); err != nil {
+	if free, err := l.Store.UseLeave(l.c.ID, request); err != nil {
 		return judge.Ruling{Effect: "deny", Reason: lang.Textf("판정 실패: 한 번 허용한 것을 읽을 수 없음 · %w", err)}
 	} else if free {
 		return judge.Ruling{Effect: "allow"}
@@ -236,20 +249,39 @@ func (l *live) review(request string, ask func() judge.Ruling) judge.Ruling {
 	return r
 }
 
-// endLeave ends the leave nobody used: what the assistant has heard of, which was for the turn that ends, or all of it.
-// Callers hold l.mu.
-func (l *live) endLeave(all bool) error {
-	through := l.noticeThrough
-	if all {
-		through = math.MaxInt64
+// blockedAsk is the question a card would have asked of the call.
+func (e *Engine) blockedAsk(repo, transcript string, step Step) (Pending, error) {
+	p := Pending{Kind: "permission", ID: rand.Text(), Action: "write", Tool: step.Name, Target: step.Target, Scope: step.Scope}
+	if step.Kind == "mcp" || step.Kind == "shell" {
+		p.Action = step.Kind
 	}
-	return l.Store.EndLeave(l.c.ID, through)
+	p.Name = p.title(e.language())
+	if p.Action != "shell" {
+		return p, nil
+	}
+	call, err := session.ReadItemAt(e.ctx, transcript, step.Call)
+	if err != nil {
+		return p, err
+	}
+	p.arguments = call.Arguments
+	if step.Name != "shell" { // An agent's own shell. Which agent the request already holds.
+		p.agent.ID = step.Name
+		if p.arguments, err = session.NativeShell(call.Arguments); err != nil {
+			return p, err
+		}
+	}
+	if _, _, err := target(codex.Item{Name: "shell", Arguments: p.arguments}, &p); err != nil {
+		return p, err
+	}
+	p.Dir = shellDirectory(repo, p.Dir)
+	p.summarize(e.language(), nil)
+	return p, nil
 }
 
 // AllowStep lets one call the judge blocked pass once. The assistant hears of it, in a turn of its own when none runs,
 // and may make the same call again.
 func (e *Engine) AllowStep(id string, event int64) error {
-	_, step, err := e.step(id, event)
+	transcript, step, err := e.step(id, event)
 	if err != nil {
 		return err
 	}
@@ -265,14 +297,12 @@ func (e *Engine) AllowStep(id string, event int64) error {
 	if err != nil {
 		return err
 	}
-	action := map[string]string{"shell": "shell", "mcp": "mcp"}[step.Kind]
-	if action == "" {
-		action = "write"
+	p, err := e.blockedAsk(c.Repo, transcript, step)
+	if err != nil {
+		return err
 	}
-	p := Pending{Kind: "permission", ID: rand.Text(), Action: action, Tool: step.Name, Target: step.Target}
-	p.Name = p.title(e.language())
 	answer := map[string]any{"id": p.ID, "decision": "allow_once", "request": step.Request,
-		"text": fmt.Sprintf("판정이 막은 호출을 사람이 한 번 허용함: %s %s\n똑같은 호출을 한 번 더 하면 판정 없이 실행된다. 그 호출을 다시 하고 하던 일을 이어서 한다.", p.title(lang.Korean), step.Target)}
+		"text": fmt.Sprintf("판정이 막은 호출을 사람이 한 번 허용함: %s %s\n이 응답이 끝나기 전에 똑같은 호출을 한 번 더 하면 판정 없이 실행된다. 그 호출을 다시 하고 하던 일을 이어서 한다.", p.title(lang.Korean), step.Target)}
 	if err := e.Store.LetThrough(id, event, p.Name, p, answer); err != nil {
 		return err
 	}

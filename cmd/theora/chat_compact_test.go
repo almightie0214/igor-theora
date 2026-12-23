@@ -179,14 +179,22 @@ func blockedCompact(t *testing.T, s *chatSession, provider chatProvider) {
 	})
 	s.fills(&session.ContextSize{Tokens: 85000, Window: 100000, Limit: 80000})
 
-	// The next turn has no room without them.
-	s.sendMessage(s.path, signatures)
-	block(next("notes the turn needs", true))
-	var v conversation.View
-	waitConsole(t, s.events, "the turn to stop", func() bool { s.get(s.path, &v); return v.Status == "error" })
-	if !strings.Contains(string(v.Failure), `"credit"`) || len(lines(v, "compact")) != packed {
-		t.Fatalf("stopped by %s after %d compactions", v.Failure, len(lines(v, "compact")))
+	// The next turn has no room without them, whether nobody is signed in or no account can go on.
+	stops := func(kind string) {
+		t.Helper()
+		var v conversation.View
+		waitConsole(t, s.events, "the turn to stop", func() bool { s.get(s.path, &v); return v.Status == "error" })
+		if !strings.Contains(string(v.Failure), `"`+kind+`"`) || len(lines(v, "compact")) != packed {
+			t.Fatalf("stopped by %s after %d compactions", v.Failure, len(lines(v, "compact")))
+		}
 	}
+	s.call("DELETE", "/api/accounts/openai", nil, 200)
+	s.sendMessage(s.path, signatures)
+	stops("auth")
+	s.call("POST", "/api/accounts", map[string]string{"provider": "openai", "key": "signed-in-again"}, 200)
+	s.call("POST", s.path+"/retry", nil, 200)
+	block(next("notes the turn needs", true))
+	stops("credit")
 	s.call("POST", s.path+"/retry", nil, 200)
 	next("notes once an account answers", true).reply <- notes("There are ninety pages.")
 	req := next(signatures, false)
