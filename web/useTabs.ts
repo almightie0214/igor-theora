@@ -62,7 +62,16 @@ export function useTabs({layout, now, phone, zen, big, plain, unasked, move, lef
     return used.find(side => !placeOf(layout, side)) ?? used[0] ?? (here === '/' ? '' : '/')
   }
   const tab = shownTab(layout), closeSide = (i: number) => close(side => side === tab.sides[i])
-  const drop = useTabDrop(layout.tabs.length, (from, to) => settle(moveTab(layout, from, to)), open)
+  const heldAt = (held: string) => layout.tabs.findIndex(({sides}) => about(sides[0]).id === held)
+  const drop = useTabDrop(layout.tabs.length, (held, to) => { if (heldAt(held) >= 0) settle(moveTab(layout, heldAt(held), to)) }, open)
+  /** What is let go over the sides: a row, or a tab with the address it has by then. */
+  function dropBeside(address: string, i: 0 | 1) {
+    const from = drop.held && layout.tabs[heldAt(drop.held)]
+    // The tab gives its side away and is gone before it could tell that the drag has ended.
+    drop.hold(undefined)
+    if (from) openBeside(from.sides[from.on], i)
+    else if (!drop.held) openBeside(address, i)
+  }
   // The middle button opens a row of the lists and of the find window in a tab of its own.
   const opened = useEffectEvent((e: MouseEvent) => {
     const place = e.button === 1 && !phone && (e.target as Element).closest<HTMLElement>('[data-place]')?.dataset.place
@@ -87,10 +96,11 @@ export function useTabs({layout, now, phone, zen, big, plain, unasked, move, lef
       requestAnimationFrame(() => act('box'))
     })})
   return {
-    open: phone ? undefined : (address: string) => open(address), beside: phone ? undefined : openBeside, closeSide,
-    choices(id: string): Choice[] {
-      const at = layout.tabs.findIndex(tab => tab.sides.some(side => about(side).id === id)), {sides} = layout.tabs[at]
-      return [{name: say('탭 닫기'), icon: 'close', side: keyOf('closeTab'), run: () => closeTab(at)},
+    open: phone ? undefined : (address: string) => open(address), beside: phone ? undefined : openBeside, dropBeside: phone ? undefined : dropBeside, closeSide,
+    /** What the menu of a tab does with it, as long as it is there. */
+    choices(id: string): Choice[] | undefined {
+      const at = layout.tabs.findIndex(tab => tab.sides.some(side => about(side).id === id)), sides = layout.tabs[at]?.sides
+      return sides && [{name: say('탭 닫기'), icon: 'close', side: keyOf('closeTab'), run: () => closeTab(at)},
         ...layout.tabs.length > 1 ? [{name: say('다른 탭 닫기'), run: () => close(side => !sides.includes(side))}] : []]
     },
     bar: {layout, covered: now, about, drop, close: closeTab, add: () => openNew(true),

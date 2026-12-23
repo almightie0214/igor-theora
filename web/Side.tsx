@@ -12,6 +12,7 @@ import type { Conversation } from './conversation'
 import type { Detail } from './detail'
 import type { Draft } from './draft'
 import { saveChat } from './exportChat'
+import { Guard } from './Guard'
 import { copyLink } from './link'
 import { LoadingChat } from './Loading'
 import { ErrorBand } from './Panel'
@@ -215,10 +216,10 @@ export function Side({around, route, draft, pane, alone, taken, repo, selectRepo
       conversations={around.conversations} listed={around.listed} accounts={around.accounts} draft={draft} openComment={openComment}
       projects={around.projects} project={view?.repo || selected?.repo || (start.repo ?? repo)} selectRepo={chosen => { selectRepo(chosen); draft.choose({repo: chosen}) }} navigate={navigate} refresh={refresh} setCard={setCard} openCard={openCard} answered={() => around.answered(route.side)}
       standing={around.big ? attention[conv] : undefined} unfold={around.plain}/>}
-    {slot && (panelOpen || panelMounted && !taken) && createPortal(<Under value={now}><SidePanel around={around} route={route} view={view} tasks={tasks} files={kept.files} visuals={kept.visuals}
+    {slot && (panelOpen || panelMounted && !taken) && createPortal(<Under value={now}><Guard name={say('패널')} of={[route.path, openCardId].join()}><SidePanel around={around} route={route} view={view} tasks={tasks} files={kept.files} visuals={kept.visuals}
       detail={panelDetail} detailError={detail?.error} open={panelOpen} card={cardOpen ? card : undefined} cardClose={cardClose} under={viewOpen}
       chatVersion={version} agentsVersion={agentsVersion} terminalsVersion={terminalsVersion} filesVersion={filesVersion} commented={commented} addComment={addComment}
       navigate={navigate} choose={chooseView} openFile={openFile} toggle={togglePanel} toChat={toChat} jumpToWord={seq => jumpToWord(seq, true)} toCanvas={visualActions.toCanvas}
-      archive={() => around.archive('task', route.id)} refresh={refresh}/></Under>, slot)}
+      archive={() => around.archive('task', route.id)} refresh={refresh}/></Guard></Under>, slot)}
   </Pane>
 }

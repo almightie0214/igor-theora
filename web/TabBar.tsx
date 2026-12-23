@@ -11,15 +11,17 @@ import { say } from './text'
 import { hideTip } from './Tips'
 import './tabs.css'
 
-/** What an address shows, for its name where the screen itself is not read. The id is the conversation's or the Task's, or else the address. */
+/** What an address shows, for its name where the screen itself is not read. The id is the conversation's or the Task's, and that of a
+ * new conversation stays the same when its address changes. */
 export interface About { id: string; name: string; label?: number; at?: Attention }
 
 /** The mark of the label, the state while there is something to say, and the name. */
 export const Named = ({of: {name, label, at}}: {of: About}) => <>{label && <LabelMark id={label}/>}{at && <Dot at={at}/>}<span className="ell">{name}</span></>
 
-/** Tabs dragged to another place among the tabs, and rows of the lists dragged there to be opened. */
-export function useTabDrop(count: number, move: (from: number, to: number) => void, open: (address: string, at: number) => void) {
-  const [held, setHeld] = useState<number>()
+/** Tabs dragged to another place among the tabs, and rows of the lists dragged there to be opened. A tab is held by what its first
+ * side shows: the tabs can change while the person drags. */
+export function useTabDrop(count: number, move: (held: string, to: number) => void, open: (address: string, at: number) => void) {
+  const [held, setHeld] = useState<string>()
   // The number of the tab that what is dragged would stand before, which can be one past the last.
   const [spot, setSpot] = useState<{at: number; tab: boolean}>()
   return {held, spot: spot?.tab ? spot.at : undefined, hold: setHeld, handlers: {
@@ -37,6 +39,7 @@ export function useTabDrop(count: number, move: (from: number, to: number) => vo
       if (!spot) return
       e.preventDefault()
       setSpot(undefined)
+      setHeld(undefined)
       if (held === undefined) open(e.dataTransfer.getData(placeType), spot.at)
       else move(held, spot.at)
     },
@@ -74,9 +77,9 @@ export function TabBar({layout: {tabs, at}, covered, pair, about, drop: {held, h
   return <>
     <div className="tabs" role="tablist" aria-label={say('열어 둔 대화')} ref={box} onWheel={e => { box.current!.scrollLeft += e.deltaY || e.deltaX }}>
       {tabs.map(({sides, on}, i) => {
-        const here = i === at && !covered
-        return <div key={sides[0]} role="presentation" draggable={!renaming}
-          className={['tab', here && 'on', sides.length > 1 && 'duo', held === i && 'drag', spot === i ? 'before' : spot === tabs.length && i === spot - 1 && 'after'].filter(Boolean).join(' ')}
+        const here = i === at && !covered, name = about(sides[0]).id
+        return <div key={name} role="presentation" draggable={!renaming}
+          className={['tab', here && 'on', sides.length > 1 && 'duo', held === name && 'drag', spot === i ? 'before' : spot === tabs.length && i === spot - 1 && 'after'].filter(Boolean).join(' ')}
           onMouseDown={e => { if (e.button === 1) e.preventDefault() }} onAuxClick={e => { if (e.button === 1) close(i) }}
           onDragStart={e => {
             hideTip()
@@ -85,11 +88,11 @@ export function TabBar({layout: {tabs, at}, covered, pair, about, drop: {held, h
             e.dataTransfer.setData(placeType, sides[on])
             e.dataTransfer.setData('text/plain', about(sides[on]).name)
             // Changing the tab while the browser takes its picture would end the drag.
-            setTimeout(() => hold(i))
+            setTimeout(() => hold(name))
           }} onDragEnd={() => hold(undefined)}>
           {sides.map((side, j) => {
             const of = about(side)
-            return <Fragment key={side}>{j > 0 && <i className="cut"/>}
+            return <Fragment key={of.id}>{j > 0 && <i className="cut"/>}
               {renaming?.place === 'title' && renaming.id === of.id && !(pair && i === at) ? <Rename id={of.id} title={of.name} place="title"/>
                 : <button type="button" role="tab" className={here && j === on ? 'tname in' : 'tname'} aria-selected={here && j === on} data-tab={of.id} title={of.name} aria-haspopup="menu" aria-expanded={menu?.place === 'tab' && menu.id === of.id}
                   onClick={() => pick(i, j)} onContextMenu={e => { e.preventDefault(); open(of.id, 'tab', {x: e.clientX, y: e.clientY}) }}

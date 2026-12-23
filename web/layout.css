@@ -93,6 +93,13 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 }
 .login-required { display: grid; place-items: center; padding: 16px }
 
+/* ---------- a part that could not be drawn ---------- */
+.panes > .banner { flex: 1; align-self: start; margin: 12px }
+:is(.side-wrap, .panel-slot) > .banner { flex: none; flex-wrap: wrap; margin: 12px }
+:is(.side-wrap, .panel-slot) > .banner b { margin-right: auto }
+:is(.side-wrap, .panel-slot) > .banner .bt { order: 1; flex: 1 0 100%; padding: 0 6px 6px 0 }
+.frame > .banner { position: fixed; top: 56px; left: 50%; translate: -50%; z-index: 50; width: max-content; max-width: min(720px, calc(100vw - 24px)); background: color-mix(in oklab, var(--c) var(--tint), var(--raised)) }
+
 /* ---------- the line that finds words in what lies under it ---------- */
 .tfind { position: absolute; top: 2px; right: 8px; z-index: 4; display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 4px 0 10px; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 18px rgb(0 0 0/.16) }
 .tfind input { width: 150px; margin-left: 6px; border: 0; outline: 0; background: none; color: var(--ink); font: 13px var(--sans) }

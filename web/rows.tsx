@@ -1,10 +1,11 @@
-import { createContext, useContext, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { act, keyOf } from './actions'
 import { conversationEndpoint, conversationPath, isRunning, request, taskEndpoint, taskPath } from './api'
 import { eraseArchived, moveArchive } from './Archive'
 import type { Item } from './attention'
 import { send as tellApp } from './Desktop'
 import { Erase } from './Erase'
+import { Guard } from './Guard'
 import { IconButton } from './icons'
 import { useLongPress, type Point } from './menu'
 import { RowMenu, rowOf, snoozed, type Choice, type Page, type Place, type Placing } from './RowMenu'
@@ -111,8 +112,8 @@ interface Around {
   /** Opens an address in a tab of its own. Without tabs, as on a phone, there is none. */
   openTab?: (address: string) => void
   openBeside?: (address: string) => void
-  /** What the menu of a tab does with the tab. */
-  tabChoices: (id: string) => Choice[]
+  /** What the menu of a tab does with the tab, or nothing when it is gone. */
+  tabChoices: (id: string) => Choice[] | undefined
 }
 
 /** What a person can do to the rows besides opening them, and the menu that offers it. */
@@ -213,10 +214,14 @@ export function useRows({items, desktop, shown, fold, hideErrors, navigate, arch
   }
   // The menu of one of several picked rows is for all of them, and so is what the bar opens.
   const many = menu && (menu.place === 'bar' || menu.place !== 'tab' && picks.rows.length > 1 && picks.rows.some(i => i.id === menu.id))
-  const item = menu && (items.find(i => i.id === menu.id) ?? items.flatMap(i => i.kids).filter(t => t.id === menu.id).map((t): Item => ({id: t.id, title: t.title, repo: t.repo, task: t, kids: [], at: {state: isRunning(t) ? 'work' : 'seen'}}))[0]
+  const tab = menu?.place === 'tab' ? tabChoices(menu.id) : []
+  const item = menu && tab && (items.find(i => i.id === menu.id) ?? items.flatMap(i => i.kids).filter(t => t.id === menu.id).map((t): Item => ({id: t.id, title: t.title, repo: t.repo, task: t, kids: [], at: {state: isRunning(t) ? 'work' : 'seen'}}))[0]
     // A tab can hold a new conversation or the archive, which have no row.
     ?? (menu.place === 'tab' ? {id: menu.id, title: say('탭'), repo: '', kids: [], at: {state: 'seen'}} satisfies Item : undefined))
-  function choices({id, at, chat, task}: Item, sheet: boolean): Choice[][] {
+  const stands = many ? picks.rows.length > 0 : !!item
+  // The menu goes with what it was opened on, and does not come back with it.
+  useEffect(() => { if (menu && !stands) setMenu(undefined) }, [menu, stands])
+  function choices({id, at, chat, task}: Item, tab: Choice[], sheet: boolean): Choice[][] {
     const alone = items.some(i => i.id === id)
     const state: Choice[] = [
       at.state === 'work' && {name: say('멈추기'), icon: 'stop', run: () => halt(item!)},
@@ -224,7 +229,6 @@ export function useRows({items, desktop, shown, fold, hideErrors, navigate, arch
       alone && canWait(item!) && {name: say('확인 필요로 바꾸기'), icon: 'unread', run: () => unsettle([id])},
     ].filter(c => !!c) as Choice[]
     const address = task ? taskPath(id, task.origin_conversation) : conversationPath(id)
-    const tab: Choice[] = menu!.place === 'tab' ? tabChoices(id) : []
     const elsewhere = (sheet || menu!.place === 'title' ? [] : [
       openTab && !tab.length && {name: say('새 탭으로 열기'), icon: 'plus', run: () => openTab(address)},
       openBeside && {name: say('나란히 열기'), icon: 'cols', run: () => openBeside(address)},
@@ -248,9 +252,9 @@ export function useRows({items, desktop, shown, fold, hideErrors, navigate, arch
     ], isIdle(item!) ? [{name: say('대화 보관'), icon: 'archive', run: () => putAway(id)}] : []]
   }
   return {value, unsettle, settleAll, archiveAll,
-    over: <>
-      {menu && (many ? picks.rows.length > 0 : item) && <RowMenu key={menu.place + menu.id} id={menu.id} rows={many ? picks.rows : [item!]} place={menu.place} at={menu.at} first={menu.page}
-        choices={sheet => many ? [forPicked] : choices(item!, sheet)} put={(ids, to) => { if (many) picks.end(); return put(ids, to) }} snooze={snooze} close={() => setMenu(undefined)}/>}
-      {erasing && <Erase items={erasing} erase={() => eraseAll(erasing)} close={() => setErasing(undefined)}/>}</>}
+    over: <Guard name={say('메뉴')} of={menu && menu.place + menu.id} close={() => { setMenu(undefined); setErasing(undefined) }}>
+      {menu && stands && <RowMenu key={menu.place + menu.id} id={menu.id} rows={many ? picks.rows : [item!]} place={menu.place} at={menu.at} first={menu.page}
+        choices={sheet => many ? [forPicked] : choices(item!, tab!, sheet)} put={(ids, to) => { if (many) picks.end(); return put(ids, to) }} snooze={snooze} close={() => setMenu(undefined)}/>}
+      {erasing && <Erase items={erasing} erase={() => eraseAll(erasing)} close={() => setErasing(undefined)}/>}</Guard>}
 }
 const forget = (id: string) => tellApp('seen-error ' + id.slice(4))

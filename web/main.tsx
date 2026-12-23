@@ -59,6 +59,7 @@ import { pairFits, readPreference, savePreference } from './layout'
 import { useColumns, useViewWidth } from './useColumns'
 import { useRead } from './useRead'
 import { useSeen } from './useSeen'
+import { Guard } from './Guard'
 import { locale, say } from './text'
 import type { Finding } from './ChatFind'
 import type { FindKind } from './Find'
@@ -86,7 +87,7 @@ const nothing: Kept = {files: [], visuals: []}
 
 const draftFor = ({conversation, start, id}: Route) => conversation ? draftOf(conversation) : startOf(start, id)
 /** Names what a side shows as long as it is the same, also when a new conversation gets its number. */
-const sideKey = (route: Route) => route.conversation || route.id || draftFor(route).key
+const sideKey = (route: Route) => route.conversation || route.id || (route.archive ? route.side : draftFor(route).key)
 
 function App({desktop}: {desktop: boolean}) {
   const {layout, now, settings: settingsPage, hash} = usePage()
@@ -328,13 +329,13 @@ function App({desktop}: {desktop: boolean}) {
     })
   }
   function about(side: string): About {
-    const {conversation, id, archive} = readScreen(side), chat = convList.find(c => c.id === conversation)
-    return {id: conversation || id || side, label: chat?.label?.id, at: attention[conversation || id],
+    const screen = readScreen(side), {conversation, id, archive} = screen, chat = convList.find(c => c.id === conversation)
+    return {id: sideKey(screen), label: chat?.label?.id, at: attention[conversation || id],
       name: conversation ? oneLine(chat?.title || conversation) : id ? oneLine(allTasks.find(t => t.id === id)?.title || id) : archive ? say('보관함') : say('새 대화')}
   }
   const tabs = useTabs({layout: layout ?? blank, now, phone, zen, big, plain, unasked: panelOpen && !cardOpen ? {open: true, path: panelPath(conv, 'todos')} : undefined, move, left: leftCard, beside, uncover, openNew: () => void openNew(undefined, true), exists, about})
   // One tab tells the name of a side that has no room.
-  const tabBar = !phone && layout && (layout.tabs.length > 1 || !!tab.sides[1] && !pair && !now && !zen) && <TabBar {...tabs.bar} pair={pair && !now}/>
+  const tabBar = !phone && layout && (layout.tabs.length > 1 || !!tab.sides[1] && !pair && !now && !zen) && <Guard name={say('탭')} of={JSON.stringify(layout)}><TabBar {...tabs.bar} pair={pair && !now}/></Guard>
   function projectOf(side: string) {
     const {conversation, id, start} = readScreen(side), repo = (convList.find(c => c.id === conversation) ?? allTasks.find(t => t.id === id) ?? unsent?.data?.find(u => u.id === start))?.repo
     return projects?.data?.find(p => p.repo === repo)?.name ?? ''
@@ -426,12 +427,12 @@ function App({desktop}: {desktop: boolean}) {
     if (!on && !pair && (!holdsPanel(tab) || readScreen(tab.panel!.path).side !== side)) return undefined
     const pane = {on, use: () => use(j), hidden: !on && !pair, head: pair && <PaneHead of={about(side)} close={() => tabs.closeSide(j)}>{!j && cleaning}</PaneHead>}
     const to = (address: string, state?: {panel?: boolean; card?: string}, replace?: boolean) => navigate(address, state, replace, side)
-    return <Under key={sideKey(r)} value={now || !on}>{r.archive ? <Pane {...pane}><Archive project={project} projects={projects?.data || []} version={resetVersion+archiveVersion} navigate={to} refresh={refreshArchives}/></Pane>
+    return <Under key={sideKey(r)} value={now || !on}><Guard name={say('대화')}>{r.archive ? <Pane {...pane}><Archive project={project} projects={projects?.data || []} version={resetVersion+archiveVersion} navigate={to} refresh={refreshArchives}/></Pane>
       : <Side pane={pane} alone={!tab.sides[1]} taken={!!tab.panel?.open && readScreen(tab.panel.path).side !== side} around={around} route={r} draft={draftFor(r)} repo={newRepo} selectRepo={selectRepo}
         kept={kept[conversation] ?? nothing} keep={change => setKept(now => ({...now, [conversation]: {...now[conversation] ?? nothing, ...change}}))} dismissed={dismissed}
         finding={finding?.chat === conversation ? finding : undefined} setFinding={finding => {setFinding(finding); if (finding) setWide(false)}} jump={jump} jumpAgain={() => setJump(j => j + 1)}
         slot={slot} cardClose={cardClose} opener={opener} navigate={to} settle={(address, state) => settle(go(readPage().layout!, address, panelOf(address, state), side))}
-        tell={stance => setStances(({[sideKey(r)]: _, ...rest}) => stance ? {...rest, [sideKey(r)]: stance} : rest)}/>}</Under>
+        tell={stance => setStances(({[sideKey(r)]: _, ...rest}) => stance ? {...rest, [sideKey(r)]: stance} : rest)}/>}</Guard></Under>
   })
   return <InternationalizationProvider locale={locale} messages={{'ko-KR': koKR}}><Theme theme={theme} mode={mode}><PreferencesContext value={preferences}><Rows value={rows.value}>
     {desktop && <TitleBar controls={{
@@ -445,9 +446,9 @@ function App({desktop}: {desktop: boolean}) {
       onDragStart={e => e.dataTransfer.setData(pageDragType, '')}>
       {drawer && <div className="drawer-shade" onClick={collapse}/>}
       <div className="side-wrap" inert={!sideVisible}>
-        <Sidebar items={scopedItems} all={items} live={attention} conversation={now ? '' : conv} now={now} archive={!now && route.archive} picks={rows.value.picks.picking && (!now || drawer)} listing={listing} more={() => setListing(listing + 20)} project={project} projects={projects?.data || []}
+        <Guard name={say('옆 막대')}><Sidebar items={scopedItems} all={items} live={attention} conversation={now ? '' : conv} now={now} archive={!now && route.archive} picks={rows.value.picks.picking && (!now || drawer)} listing={listing} more={() => setListing(listing + 20)} project={project} projects={projects?.data || []}
           accounts={accounts?.data?.accounts || []} providers={accounts?.data?.providers || []} current={now ? '' : route.id} unread={unread}
-          start={repo => { if (repo !== undefined) chooseRepo(repo); void openNew(repo) }} unsent={unsent?.data ?? []} written={starting && !now ? route.start : -1} attach={(id, files) => void attachTo(id, files)} navigate={navigate} collapse={desktop ? undefined : collapse} find={desktop ? undefined : find} />
+          start={repo => { if (repo !== undefined) chooseRepo(repo); void openNew(repo) }} unsent={unsent?.data ?? []} written={starting && !now ? route.start : -1} attach={(id, files) => void attachTo(id, files)} navigate={navigate} collapse={desktop ? undefined : collapse} find={desktop ? undefined : find} /></Guard>
       </div>
       {sideVisible && !columns.overlay && <div {...columns.sideGrip}/>}
       <main className="mid" inert={drawer || now || phone && panelOpen}>
@@ -465,7 +466,7 @@ function App({desktop}: {desktop: boolean}) {
         </header>}
         {!(phone && panelOpen) && notices}
         {errors}
-        {!layout ? <LoadingChat/> : <Panes pair={pair} drop={tabs.beside}>{sides}</Panes>}
+        {!layout ? <LoadingChat/> : <Panes pair={pair} drop={tabs.dropBeside}>{sides}</Panes>}
       </main>
       <aside className={phone ? 'panel sheet' : 'panel'} aria-label={say('패널')} inert={!panelShown || drawer || now}>
         <div className="grab"/>
@@ -473,14 +474,14 @@ function App({desktop}: {desktop: boolean}) {
         {panelShown && !big && !phone && <div {...columns.panelGrip}/>}
         <div className="panel-slot" ref={setSlot}/>
       </aside>
-      {now && <Overview items={listed(scopedItems, listing).filter(i => !i.at.until)} live={attention} open={peek} setOpen={setPeek} inert={drawer} projects={projects?.data || []} repo={newRepo} selectRepo={selectRepo} write={async text => { (await openNew()).add(text) }}
+      {now && <Guard name={say('현황')} close={uncover}><Overview items={listed(scopedItems, listing).filter(i => !i.at.until)} live={attention} open={peek} setOpen={setPeek} inert={drawer} projects={projects?.data || []} repo={newRepo} selectRepo={selectRepo} write={async text => { (await openNew()).add(text) }}
         settle={list => void rows.settleAll(list).catch(toastFailure)} archive={list => void rows.archiveAll(list).catch(toastFailure)}
         accounts={accounts?.data} version={version} navigate={navigate} refresh={refreshAll}>
         {!desktop && (phone || !sideVisible || headTabs) && <header className={phone ? 'ptop' : 'head'} {...tabDrop}>{sideButton}{headTabs}<h1 className={headTabs ? 'visually-hidden' : 'ttl'}>{say('현황')}</h1></header>}
         {notices}
         {errors}
-      </Overview>}
-      {settingsPage && <SettingsModal section={settingsPage} choose={(s: Section) => navigate('/settings/'+s)} close={uncover}>
+      </Overview></Guard>}
+      {settingsPage && <SettingsModal section={settingsPage} choose={(s: Section) => navigate('/settings/'+s)} close={uncover}><Guard name={say('설정')} of={settingsPage}>
         {settingsPage === 'accounts' ? <Accounts version={version} data={accounts?.data} error={accounts?.error} refresh={refresh}/> :
           settingsPage === 'models' ? <ModelSettings version={version} accounts={accounts?.data} refresh={refresh}/> :
           settingsPage === 'tokens' ? <Usage project={project} version={version+listVersion} providers={accounts?.data?.providers || []} accounts={accounts?.data?.accounts || []}/> :
@@ -489,11 +490,11 @@ function App({desktop}: {desktop: boolean}) {
           settingsPage === 'skills' ? <SkillSettings version={settingsVersion}/> :
           settingsPage === 'notify' ? <NotifySettings/> :
           <GeneralSettings version={resetVersion+archiveVersion} refresh={refreshArchives}/>}
-      </SettingsModal>}
-      {over && <Suspense fallback={null}>{over === 'keys' || over === 'guide' ? <Help tab={over} choose={setOver} ask={ask} close={() => setOver('')}/> :
+      </Guard></SettingsModal>}
+      {over && <Guard name={over === 'keys' || over === 'guide' ? say('도움말') : say('찾기')} of={over} close={() => setOver('')}><Suspense fallback={null}>{over === 'keys' || over === 'guide' ? <Help tab={over} choose={setOver} ask={ask} close={() => setOver('')}/> :
         over === 'projects' ? <Projects projects={projects?.data || []} chosen={project} none={{name: say('모든 프로젝트'), icon: 'folders'}} pick={selectProject} close={() => setOver('')}/> :
-        <Find start={over} conversations={convList} live={attention} here={chat?.playground ? '' : repo} openAt={openAt} tasks={scoped} every={allTasks} projects={projects?.data || []} repo={chat?.repo || ''} openFile={path => navigate(panelPath(conv, 'file', {path}))} close={() => setOver('')} navigate={navigate}/>}</Suspense>}
-      {!phone && layout && <Recent here={now ? '' : route.side} exists={exists} about={about} project={projectOf} go={navigate}/>}
+        <Find start={over} conversations={convList} live={attention} here={chat?.playground ? '' : repo} openAt={openAt} tasks={scoped} every={allTasks} projects={projects?.data || []} repo={chat?.repo || ''} openFile={path => navigate(panelPath(conv, 'file', {path}))} close={() => setOver('')} navigate={navigate}/>}</Suspense></Guard>}
+      {!phone && layout && <Guard name={say('최근에 본 대화')}><Recent here={now ? '' : route.side} exists={exists} about={about} project={projectOf} go={navigate}/></Guard>}
       <Tips/>
       {rows.over}
     </div>
@@ -506,6 +507,6 @@ function Console() {
   useDesktop()
   const desktop = inApp()
   if (loginMessage) return <>{desktop && <TitleBar/>}<main className="login-required"><div className="banner" role="alert"><b>{say('연결')}</b><span>{loginMessage}</span></div></main></>
-  return <App desktop={desktop}/>
+  return <Guard name="Theora" page={words => <>{desktop && <TitleBar/>}<main className="login-required">{words}</main></>}><App desktop={desktop}/></Guard>
 }
 createRoot(document.getElementById('root')!).render(<Console/>)
