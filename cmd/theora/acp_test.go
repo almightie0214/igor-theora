@@ -105,6 +105,7 @@ func TestACPPermissionsAndCancellation(t *testing.T) {
 	if got := c.thoughts(path); !slices.Equal(got, []string{"weighing"}) {
 		t.Errorf("thinking before the call: %q", got)
 	}
+	chat.sandboxChange(p, 1, "-old\n+new")
 	chat.sandboxAnswer(p, "deny")
 	c.waitReply(events, path, "denied")
 	c.sendMessage(path, "interrupt-now")

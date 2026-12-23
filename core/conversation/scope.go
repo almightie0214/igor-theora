@@ -8,9 +8,11 @@ import (
 	"slices"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/judge"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/sandbox"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 type writeScope struct {
@@ -88,24 +90,32 @@ func existingDirectory(dir string) (string, error) {
 	}
 }
 
+// readsOnly asks the judge whether a command changes nothing. Its reason goes on the card when it may change something.
+func (l *live) readsOnly(ctx context.Context, p *Pending) bool {
+	if _, err := os.Stat(p.Dir); err != nil {
+		return false
+	}
+	r := l.judgeAction(ctx, *p, permission.Decision{Effect: "read_only"})
+	l.step.ruled(r)
+	p.why = r.Reason
+	return r.Effect == "allow"
+}
+
 func (l *live) permitShell(ctx context.Context, p Pending) (string, error) {
 	mode := l.currentMode()
-	if mode == "default" {
-		if _, err := os.Stat(p.Dir); err == nil {
-			r := l.judgeAction(ctx, p, permission.Decision{Effect: "read_only"})
-			l.step.ruled(r)
-			if r.Effect == "allow" {
-				l.exec.plan = shellPlan{mode: mode, dir: p.Dir}
-				return "", nil
-			}
-			p.why = r.Reason
-		}
+	kept, err := l.kept(p)
+	if err != nil {
+		return "", err
+	}
+	if mode == "default" && kept == nil && l.readsOnly(ctx, &p) {
+		l.exec.plan = shellPlan{mode: mode, dir: p.Dir}
+		return "", nil
 	}
 	plan, d, err := l.shellPlan(ctx, p.Dir, mode)
 	if err != nil {
 		return "error: " + err.Error(), nil
 	}
-	effect, judged := l.shellEffect(ctx, &p, plan, d)
+	effect, judged := l.shellEffect(ctx, &p, plan, d, kept)
 	if effect == "deny" {
 		l.judgeDenials++
 		l.judgeChanged = true
@@ -116,10 +126,8 @@ func (l *live) permitShell(ctx context.Context, p Pending) (string, error) {
 			return "error: " + l.exec.startFailed(err).Error(), nil
 		}
 	}
-	if effect == "ask" || judged {
-		if out, err := l.confirmShell(ctx, p, plan, d, effect); out != "" || err != nil {
-			return l.step.blocked(out, err)
-		}
+	if out, err := l.confirmShell(ctx, p, plan, d, effect, judged); out != "" || err != nil {
+		return l.step.blocked(out, err)
 	}
 	if judged && l.judgeDenials > 0 {
 		l.judgeDenials, l.judgeChanged = 0, true
@@ -128,11 +136,15 @@ func (l *live) permitShell(ctx context.Context, p Pending) (string, error) {
 	return "", nil
 }
 
-func (l *live) shellEffect(ctx context.Context, p *Pending, plan shellPlan, d permission.Decision) (string, bool) {
+func (l *live) shellEffect(ctx context.Context, p *Pending, plan shellPlan, d permission.Decision, kept *store.Allowance) (string, bool) {
 	l.mu.Lock()
 	_, expand := l.exec.scope.expand(plan)
 	l.mu.Unlock()
 	p.Scope = plan.description(l.language(), expand)
+	// What the person allowed for the conversation is this command writing where the card said.
+	if kept != nil && !d.Fixed && (p.Scope == "" || p.Scope == kept.Scope) {
+		return "allow", false
+	}
 	if d.Effect == "ask" {
 		if d.Reason != nil {
 			p.why = d.Reason
@@ -144,15 +156,18 @@ func (l *live) shellEffect(ctx context.Context, p *Pending, plan shellPlan, d pe
 	}
 	judged := *p
 	judged.Scope = plan.description(lang.Korean, expand)
-	r := l.judgeAction(ctx, judged, permission.Decision{Effect: "judge"})
-	l.step.ruled(r)
+	r := l.review(p.Request, func() judge.Ruling { return l.judgeAction(ctx, judged, permission.Decision{Effect: "judge"}) })
 	p.why = r.Reason
 	return r.Effect, true
 }
 
-func (l *live) confirmShell(ctx context.Context, p Pending, plan shellPlan, d permission.Decision, effect string) (string, error) {
+// confirmShell asks the person when it is theirs to say. An answer took time, so what the command may write is read again after it.
+func (l *live) confirmShell(ctx context.Context, p Pending, plan shellPlan, d permission.Decision, effect string, judged bool) (string, error) {
+	if effect != "ask" && !judged {
+		return "", nil
+	}
 	if effect == "ask" {
-		p.Kind = "permission"
+		p.Kind, p.Rule, p.fixed, p.Judge = "permission", d.Rule, d.Fixed, l.step.Judge
 		if out, err := l.ask(ctx, &p); err != nil || out != "" {
 			if errors.Is(err, errWords) {
 				return "error: " + err.Error(), nil

@@ -118,6 +118,8 @@ type live struct {
 	model           config.ChatTarget // guarded by Engine.mu
 	posted          bool
 	noticeThrough   int64
+	// letThrough holds the blocked requests the person lets pass once, from when the assistant hears of it to the turn's end.
+	letThrough map[string]bool
 	// idle: the session waits for a human word. stopped: the human stopped the last turn,
 	// so words held for its end stay held. taken: words that go with the next model call.
 	preparing     bool
@@ -390,7 +392,7 @@ func (e *Engine) wakeLocked(c store.Conversation) {
 
 func (e *Engine) startLocked(c store.Conversation, branch string) {
 	ctx, cancel := context.WithCancelCause(e.ctx)
-	l := &live{progress: Progress{WorkingSince: time.Now().UTC()}, preparing: true, steps: map[string]*Step{}, step: &Step{}, askSlot: make(chan struct{}, 1), done: make(chan struct{}), Engine: e, c: c, mode: c.Mode, model: c.Model, cancel: cancel, wake: make(chan struct{}, 1), interrupt: make(chan struct{}, 1)}
+	l := &live{progress: Progress{WorkingSince: time.Now().UTC()}, preparing: true, steps: map[string]*Step{}, step: &Step{}, letThrough: map[string]bool{}, askSlot: make(chan struct{}, 1), done: make(chan struct{}), Engine: e, c: c, mode: c.Mode, model: c.Model, cancel: cancel, wake: make(chan struct{}, 1), interrupt: make(chan struct{}, 1)}
 	e.active[c.ID] = l
 	e.wg.Go(func() {
 		defer close(l.done)

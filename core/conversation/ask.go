@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/judge"
 	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/linediff"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/taskloop"
 )
@@ -22,6 +24,8 @@ type Pending struct {
 	Rule         *permission.Rule   `json:"rule"`
 	Tool         string             `json:"tool"`
 	Name         string             `json:"name,omitempty"`
+	Keep         string             `json:"keep,omitempty"`    // how long it can be allowed: conversation or always
+	Request      string             `json:"request,omitempty"` // a shell command, known when it comes again
 	Summary      string             `json:"summary"`
 	Reason       string             `json:"reason,omitempty"`
 	Env          map[string]string  `json:"env,omitempty"`
@@ -33,9 +37,14 @@ type Pending struct {
 	ContractText string             `json:"contract_text,omitempty"`
 	RepoInit     *taskloop.RepoInit `json:"repo_init,omitempty"`
 	contractID   string
+	// Change is what a file tool would do, and Judge the scores that led to the question. Only the open card shows them.
+	Change *linediff.Change `json:"change,omitempty"`
+	Judge  *judge.Ruling    `json:"judge,omitempty"`
 	// arguments is the model's call and why is the reason to ask; ask turns them into Name, Summary and Reason.
 	arguments string
 	why       *lang.Text
+	fixed     bool // the person answers this one each time
+	change    func(context.Context) *linediff.Change
 }
 type Answer struct {
 	Controls json.RawMessage     `json:"controls,omitempty"`
@@ -62,12 +71,19 @@ func (l *live) ask(ctx context.Context, p *Pending) (string, error) {
 	defer func() { <-l.askSlot }()
 	ans := make(chan askResult, 1)
 	summary, status := p.Summary, "답 기다림"
+	record := *p
 	if p.Kind == "permission" {
 		l.describe(p)
+		p.Keep = p.keeping()
 		summary, status = l.language().Say("%s · 허락 묻기", p.Name), "허락 기다림"
+		record = *p
+		record.Judge = nil
+		if p.change != nil {
+			p.Change = p.change(ctx)
+		}
 	}
 	l.mu.Lock()
-	err := l.Store.ConversationEvent(l.c.ID, "ask", p.Kind, summary, p)
+	err := l.Store.ConversationEvent(l.c.ID, "ask", p.Kind, summary, record)
 	if err == nil {
 		l.pending, l.answer = p, ans
 		l.pausedAt = time.Now()
@@ -173,22 +189,8 @@ func (l *live) answerPermission(p *Pending, a Answer) error {
 		if a.Reason != "" {
 			output += ": " + a.Reason
 		}
-	case "rule":
-		if p.Action == "shell" || p.Action == "mcp" || p.Action == "write" || a.Rule == nil || a.Rule.Effect != "allow" || p.Reason != "" || p.Rule != nil && p.Rule.Locked {
-			return lang.Errorf("이번 호출을 허용할 수 있는 규칙이 필요함")
-		}
-		if err := l.changeRule(func(r *permission.Rules) error {
-			if !r.Matches(*a.Rule, l.c.Repo, p.Action, p.Target) {
-				return lang.Errorf("이번 호출에 맞지 않는 규칙")
-			}
-			if err := r.Add(*a.Rule); err != nil {
-				return err
-			}
-			// The record keeps the rule as it was saved.
-			rules := r.List()
-			*a.Rule = rules[len(rules)-1]
-			return nil
-		}); err != nil {
+	case keepConversation, "rule":
+		if err := l.allowLonger(p, &a); err != nil {
 			return err
 		}
 	default:

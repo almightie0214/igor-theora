@@ -55,6 +55,16 @@ func (m *NetworkMemory) Decide(ctx context.Context, host string, port int, decid
 	return entry.allow, entry.reason
 }
 
+// Forget drops the decisions about the hosts match picks, so that the next connection is decided anew.
+func (m *NetworkMemory) Forget(match func(host string) bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	maps.DeleteFunc(m.entries, func(key string, _ *networkEntry) bool {
+		host, _, err := net.SplitHostPort(key)
+		return err == nil && match(host)
+	})
+}
+
 type runningCommand struct {
 	printed func([]byte)
 	line    string

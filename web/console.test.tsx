@@ -1092,15 +1092,46 @@ it('권한 답은 대화에 한 줄로 남고 그 명령은 턴의 한 줄에 �
   expect(document.querySelectorAll('.flow')).toHaveLength(1)
 })
 
-it('behavior 84: the shell permission card shows the working directory and supplied environment', async () => {
-  await open(conversation({status: 'asking', pending: {id: 'ask', kind: 'permission', tool: 'shell', action: 'shell', target: 'go test', name: '셸 go test',
+it('판정이 막은 호출은 작업 과정을 접어도 까닭과 함께 보이고, 누르면 한 번만 허용한다', async () => {
+  const blocked = {status: 'blocked' as const, judge: {effect: 'deny' as const, model: 'haiku', scores: {loss: .62, export: .88, system: .1, critical: .2, asked: .03}}}
+  const items: Item[] = [{id: 1, kind: 'tools', recorded_at: stamp, calls: [call(1, 'read', '/orchard/seeds.txt'),
+    call(2, 'shell', 'rm -rf seeds', {...blocked, request: 'seeds'}), call(3, 'shell', 'rm -rf labels', blocked)]}]
+  reply('/api/settings', {language: 'ko', languages: [], work: 'answer', theme: 'light'})
+  await open(conversation({items}))
+  const line = await element('.flow', 'rm -rf seeds')
+  expect(told(line)).toBe('막음rm -rf seeds자료 내보내기 88%이번만 허용')
+  expect(document.querySelectorAll('.flow')).toHaveLength(1)
+  reply('/api/conversations/spring/steps/2/allow', () => Response.json({error: '이미 허용한 호출'}, {status: 409}))
+  const allow = await button('이번만 허용')
+  allow.click()
+  await element('[role=alert]', '이미 허용한 호출')
+  const pass = vi.fn((_: RequestInit) => Response.json({ok: true}))
+  reply('/api/conversations/spring/steps/2/allow', pass)
+  allow.click()
+  await vi.waitFor(() => expect(pass.mock.calls[0]?.[0].method).toBe('POST'))
+  conversation({items: [...items, {...seedAsk, id: 4, data: {...seedRequest, target: 'rm -rf seeds'}}, {id: 5, kind: 'permission', recorded_at: stamp, data: {id: seedRequest.id, decision: 'allow_once', step: 2}}]})
+  sendEvent('permission', {conversation: 'spring'})
+  await element('.flow', '이번만 허용함')
+  expect([...document.querySelectorAll('.flow')].map(told)).toEqual(['막음rm -rf seeds', '이번만 허용함rm -rf seeds'])
+})
+
+it('behavior 84: the shell permission card shows the working directory, supplied environment and scores', async () => {
+  const post = vi.fn((_: RequestInit) => Response.json({ok: true}))
+  reply('/api/conversations/spring/asks/ask', post)
+  await open(conversation({status: 'asking', pending: {id: 'ask', kind: 'permission', tool: 'shell', action: 'shell', target: 'go test', name: '셸 go test', keep: 'conversation',
+    judge: {effect: 'ask', model: 'haiku', scores: {loss: .1, export: 0, system: .81, asked: .46}},
     scope: '저장소 전체 쓰기 허락 · /orchard', dir: '/orchard/src', env: {LANG: 'ko_KR'}, summary: '', rule: null}}))
   const card = await element('section[aria-labelledby]', 'go test')
   expect(card.textContent).toContain('/orchard/src')
   expect(card.textContent).toContain('LANG=ko_KR')
   expect(card.textContent).toContain('저장소 전체 쓰기 허락 · /orchard')
-  expect(card.textContent).not.toContain('규칙으로 허용')
+  expect(card.querySelector('.hi')?.textContent).toContain('81%')
   expect(card.textContent).toContain('이번만 허용')
+  // Only the same command can be meant, so there is nothing more to fill in.
+  const longer = Array.from(card.querySelectorAll('button')).find(b => b.textContent?.includes('이 대화 동안 허용'))!
+  longer.click()
+  await vi.waitFor(() => expect(post).toHaveBeenCalledOnce())
+  expect(JSON.parse(String(post.mock.calls[0][0].body))).toMatchObject({decision: 'conversation', rule: {action: 'shell', target: 'go test'}})
 })
 
 const catalogRepo = '/orchard/seed-catalog'
@@ -1962,7 +1993,7 @@ it('MCP 호출을 한 번 허용하고 권한 설정과 서버 연결 시험에�
   await open(conversation({status:'asking', pending:{id:'lookup',kind:'permission',action:'mcp',tool:'mcp__desk__lookup',target:'desk/lookup',name:'MCP desk/lookup',rule:null,summary:''}}))
   const card = await element('section[aria-labelledby]', 'desk/lookup')
   expect(card.textContent).toContain('이번만 허용')
-  expect(card.textContent).not.toContain('규칙으로 허용')
+  expect(card.textContent).not.toContain('이 대화 동안')
   const rules: unknown[] = [], saved: unknown[] = []
   reply('/api/permissions', (req: RequestInit) => {
     if (req.method === 'POST') { saved.push(JSON.parse(String(req.body))); rules.push(saved.at(-1)) }

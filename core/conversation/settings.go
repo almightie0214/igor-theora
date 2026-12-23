@@ -2,10 +2,8 @@ package conversation
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"math"
-	"slices"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -14,7 +12,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/session"
-	"github.com/almightie0214/igor-theora/core/store"
 )
 
 // SetMode changes one conversation's mode.
@@ -156,42 +153,6 @@ func (e *Engine) Permissions() (any, error) {
 	return map[string]any{"rules": r.List(), "invalid": r.Invalid}, nil
 }
 
-// Allowed is what the person let this conversation do. A rule still in force carries its place in the rule list.
-type Allowed struct {
-	store.Allowance
-	Rule *permission.Rule `json:"rule,omitempty"`
-	N    int              `json:"n,omitempty"`
-}
-
-func (e *Engine) Allowed(id string) ([]Allowed, error) {
-	rows, err := e.Store.Allowances(id)
-	if err != nil {
-		return nil, err
-	}
-	e.settings.Lock()
-	defer e.settings.Unlock()
-	r, err := e.loadRules()
-	if err != nil {
-		return nil, err
-	}
-	rules := r.List()
-	list := []Allowed{}
-	for _, row := range rows {
-		a := Allowed{Allowance: row}
-		if err := json.Unmarshal(row.Rule, &a.Rule); err != nil {
-			return nil, err
-		}
-		if a.Rule != nil {
-			a.N = slices.IndexFunc(rules, func(rule permission.Rule) bool { return rule.Same(*a.Rule) })
-			if a.N < 0 || slices.ContainsFunc(list, func(other Allowed) bool { return other.Rule != nil && other.N == a.N }) {
-				continue
-			}
-			a.Rule = &rules[a.N]
-		}
-		list = append(list, a)
-	}
-	return list, nil
-}
 func (e *Engine) AddRule(rule permission.Rule) error {
 	return e.changeRule(func(r *permission.Rules) error { return r.Add(rule) })
 }

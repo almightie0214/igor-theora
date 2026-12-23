@@ -95,8 +95,22 @@ func (r *Rules) outsideProject(q request) bool {
 	return q.reason != nil || !within(q.project, q.actual) || !within(q.project, q.target) || within(q.project, r.home) && within(r.home, q.actual)
 }
 
+// rank orders the rules that match one request: a locked one, then those the person made, then the defaults. Among
+// equals asking wins over allowing, and the default for every host comes last.
+func (r Rule) rank() int {
+	switch {
+	case r.Locked:
+		return 5
+	case !r.Default:
+		return 2 + priority(r.Effect)
+	case r.Target == "*":
+		return 0
+	}
+	return priority(r.Effect)
+}
+
 func (r *Rules) decide(mode string, q request) Decision {
-	var found, fallback *Rule
+	var found *Rule
 	for _, rule := range r.entries {
 		if !r.matches(rule, q) {
 			continue
@@ -104,19 +118,12 @@ func (r *Rules) decide(mode string, q request) Decision {
 		if rule.Effect == "deny" {
 			return rule.decision()
 		}
-		if rule.Default && rule.Action == "web" && rule.Target == "*" {
-			fallback = &rule
-			continue
-		}
-		if found == nil || priority(rule.Effect) > priority(found.Effect) || rule.Locked {
+		if found == nil || rule.rank() > found.rank() {
 			found = &rule
 		}
 	}
 	if q.reason != nil {
-		return Decision{Effect: "ask", Reason: q.reason}
-	}
-	if found == nil {
-		found = fallback
+		return Decision{Effect: "ask", Reason: q.reason, Fixed: true}
 	}
 	if found != nil {
 		return found.decision()

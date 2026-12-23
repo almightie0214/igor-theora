@@ -398,7 +398,8 @@ func (a *fixtureAgent) assistant(prompt string) {
 		a.thought("ing")
 		a.update(wire{"sessionUpdate": "tool_call", "toolCallId": "look", "kind": "read", "status": "completed", "rawInput": wire{"path": "CLAUDE.md"}, "content": []wire{}})
 		a.text("permission ")
-		a.permission("edit", wire{"path": "note.txt"}, "no")
+		a.requestPermission(wire{"kind": "edit", "toolCallId": "call-1", "rawInput": wire{"path": "note.txt"},
+			"content": []wire{{"type": "diff", "path": "note.txt", "oldText": "old\n", "newText": "new\n"}}}, "no")
 		a.permission("edit", wire{"path": "blocked.txt"}, "no")
 		a.text("denied")
 	default:

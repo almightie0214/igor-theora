@@ -16,7 +16,7 @@ type ToolCall struct {
 	ToolCallID, Title, Kind, Status string
 	// Only a driver handling a Theora MCP approval can set this, not an ACP title.
 	HostTool string `json:"-"`
-	// Started is when the driver first heard of the call, and Change what its edit did to its files.
+	// Started is when the driver first heard of the call, and Change what its edit does to its files.
 	Started             time.Time        `json:"-"`
 	Change              *linediff.Change `json:"-"`
 	RawInput, RawOutput json.RawMessage
@@ -59,6 +59,7 @@ func (c *client) incoming(msg packet) error {
 		if json.Unmarshal(msg.Params, &patch) != nil {
 			active = false
 		}
+		patch.ToolCall.Change = patch.ToolCall.edited(c.ctx)
 		allow, err := c.permit(active, patch.ToolCall)
 		if err != nil {
 			return err

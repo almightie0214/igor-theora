@@ -163,10 +163,11 @@ func (d Decision) recordTaskNotice(tx *sql.Tx, conversation, task string) error 
 // A Task's landing or stop notice is news the assistant reports without waiting for a human word.
 const taskNotice = "role='notice' AND kind='turn' AND data->>'task' IS NOT NULL"
 
-// TaskNoticeAfter reports whether a Task notice came after the last notice the assistant received.
-func (s *Store) TaskNoticeAfter(id string, after int64) (bool, error) {
+// NewsAfter reports whether something that starts a turn by itself came after the last notice the assistant received:
+// a Task notice, or the person's leave for a call the judge blocked.
+func (s *Store) NewsAfter(id string, after int64) (bool, error) {
 	var found bool
-	err := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM events WHERE conversation_id=? AND id>? AND "+taskNotice+")", id, after).Scan(&found)
+	err := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM events WHERE conversation_id=? AND id>? AND ("+taskNotice+" OR "+letThrough+"))", id, after).Scan(&found)
 	return found, err
 }
 
@@ -208,6 +209,8 @@ func recordPriorTaskNotices(tx *sql.Tx, conversation, task string) error {
 type Notice struct {
 	ID   int64
 	Text string
+	// Request is the blocked call the person lets pass once, when the notice is about one.
+	Request string
 }
 
 // Notices folds pending human to-do edits into one snapshot just before the next model request.
@@ -237,8 +240,8 @@ func (s *Store) Notices(id string, after int64) ([]Notice, error) {
 			return nil, err
 		}
 	}
-	notices, err := readRows(tx, `SELECT id,data->>'text' FROM events WHERE conversation_id=? AND role='notice' AND kind='turn' AND id>? ORDER BY id`,
-		func(r *sql.Rows, n *Notice) error { return r.Scan(&n.ID, &n.Text) }, id, after)
+	notices, err := readRows(tx, `SELECT id,data->>'text',coalesce(data->>'request','') FROM events WHERE conversation_id=? AND id>? AND (role='notice' AND kind='turn' OR `+letThrough+`) ORDER BY id`,
+		func(r *sql.Rows, n *Notice) error { return r.Scan(&n.ID, &n.Text, &n.Request) }, id, after)
 	if err != nil {
 		return nil, err
 	}

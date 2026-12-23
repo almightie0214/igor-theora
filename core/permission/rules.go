@@ -35,10 +35,12 @@ type Decision struct {
 	Reason  *lang.Text
 	Outside bool
 	Path    string
+	// Fixed is an ask the person answers each time: a rule Theora locks asks, or the path may lead elsewhere next time.
+	Fixed bool
 }
 
 func (r *Rule) decision() Decision {
-	d := Decision{Effect: r.Effect, Rule: r}
+	d := Decision{Effect: r.Effect, Rule: r, Fixed: r.Locked}
 	if r.Locked && r.Effect == "ask" {
 		if r.Action == "write" {
 			d.Reason = lang.Textf("Git 설정이나 훅을 바꿀 수 있는 경로")

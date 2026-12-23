@@ -37,8 +37,7 @@ func (l *live) take(all bool) ([]session.Message, error) {
 	return result, nil
 }
 
-// feed wakes an idle session with the first waiting word, or with a Task's landing or stop
-// notice when no word waits. The rest go with that turn's first model call. During a turn words are taken just before each model call, so a
+// feed wakes an idle session with the first waiting word, or with news of its own when no word waits. The rest go with that turn's first model call. During a turn words are taken just before each model call, so a
 // change made while a word waits always applies.
 func (l *live) feed(ctx context.Context, inbox chan<- session.Message) {
 	for {
@@ -54,7 +53,7 @@ func (l *live) feed(ctx context.Context, inbox chan<- session.Message) {
 			messages, err = l.take(!l.stopped)
 		}
 		if l.idle && len(messages) == 0 && err == nil {
-			messages, err = l.taskReport()
+			messages, err = l.news()
 		}
 		if len(messages) > 0 {
 			l.idle, l.stopped, l.taken = false, false, messages[1:]
@@ -120,24 +119,27 @@ func (l *live) notices() ([]session.Message, error) {
 	var result []session.Message
 	for _, v := range notices {
 		result = append(result, session.Message{From: "harness", Text: v.Text, Seq: int(v.ID)})
+		if v.Request != "" {
+			l.letThrough[v.Request] = true
+		}
 		l.noticeThrough = v.ID
 	}
 	return result, err
 }
 
-// taskReport starts a turn without a human word when a commissioned Task has landed or
-// stopped, so the assistant reports the result as soon as it is known. Callers hold l.mu.
-func (l *live) taskReport() ([]session.Message, error) {
-	due, err := l.Store.TaskNoticeAfter(l.c.ID, l.noticeThrough)
+// news starts a turn without a human word: a commissioned Task has landed or stopped, so the assistant reports the
+// result as soon as it is known, or the person let a blocked call pass, so the assistant goes on. Callers hold l.mu.
+func (l *live) news() ([]session.Message, error) {
+	due, err := l.Store.NewsAfter(l.c.ID, l.noticeThrough)
 	if err != nil || !due {
 		return nil, err
 	}
 	messages, err := l.notices()
-	if len(messages) > 0 {
+	if len(l.letThrough) == 0 { // Leave for a call goes on with what the person asked for.
 		l.turnTexts = []string{}
-		for _, m := range messages {
-			l.turnTexts = append(l.turnTexts, m.Text)
-		}
+	}
+	for _, m := range messages {
+		l.turnTexts = append(l.turnTexts, m.Text)
 	}
 	return messages, err
 }

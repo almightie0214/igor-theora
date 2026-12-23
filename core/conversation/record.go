@@ -129,6 +129,7 @@ func (l *live) recordIdle(interrupted bool) {
 	l.mu.Lock()
 	l.stream = nil
 	l.preparing = false
+	clear(l.letThrough)
 	l.idle, l.stopped = true, interrupted
 	l.turnEnded(interrupted)
 	l.progress = Progress{}

@@ -425,23 +425,25 @@ it('Ctrl+Enter로 보내기를 고르면 Enter는 줄바꿈이고, 일하는 중
 
 it('요청 카드는 입력창 위에 떠서 숫자로 고르고 Enter로 보내며, Esc는 거부 이유를 먼저 묻는다', async () => {
   const command = 'npm config set registry https://npm.example.test/'
-  const asked = {id: 'npmrc', kind: 'permission' as const, tool: 'read', action: 'read', target: '/home/kim/.npmrc', name: '읽기 .npmrc', summary: '', rule: null}
+  const asked = {id: 'npmrc', kind: 'permission' as const, tool: 'read', action: 'read', target: '/home/kim/.npmrc', name: '읽기 .npmrc', summary: '', rule: null, keep: 'always' as const}
   const post = vi.fn((_: RequestInit) => Response.json({ok: true}))
   const stop = vi.fn(() => Response.json({ok: true}))
   reply('/api/conversations/spring/asks/npmrc', post)
   reply('/api/conversations/spring/interrupt', stop)
   await open(conversation({status: 'asking', items: [{id: 1, kind: 'permission', recorded_at: stamp, data: asked}], pending: asked}))
-  const card = await element('.ask-card', '허락 기다림 · 읽기 .npmrc')
+  const card = await element('.ask-card', '허락 기다림 · 읽기')
+  expect(card.querySelector('pre')?.textContent).toBe('/home/kim/.npmrc')
   expect(document.querySelector('.chat')!.textContent).not.toContain('.npmrc')
   const picked = () => card.querySelector('.picked')?.textContent
   expect(picked()).toBe('1이번만 허용')
   expect((await message()).placeholder).toBe('숫자로 고르기 · Enter 보내기 · Esc 거부 이유 적기')
   // A key already on its way as the card came is not an answer to it.
   await boxKey('Enter', {key: 'Enter'})
-  await vi.waitFor(async () => {await boxKey('Digit2', {key: '2'}); expect(picked()).toBe('2규칙으로 허용…')})
+  await vi.waitFor(async () => {await boxKey('Digit2', {key: '2'}); expect(picked()).toBe('2계속 허용…')})
   expect(post).not.toHaveBeenCalled()
   await boxKey('Enter', {key: 'Enter'})
-  const target = await element('input[aria-label="규칙 대상"]')
+  const target = await element('input[aria-label="허용할 파일"]') as HTMLInputElement
+  expect(target.value).toBe('/home/kim/.npmrc')
   target.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}))
   await vi.waitFor(() => expect(picked()).toBe('1이번만 허용'))
   // With words in the box the keys are the person's own again, and Escape stops the work.
@@ -456,7 +458,7 @@ it('요청 카드는 입력창 위에 떠서 숫자로 고르고 Enter로 보내
   write(await message(), '')
   // Folded, it is one line and leaves the keys alone.
   ;(await button('접기')).click()
-  expect((await element('.ask-card.folded .go')).textContent).toContain('허락 기다림 · 읽기 .npmrc')
+  expect((await element('.ask-card.folded .go')).textContent).toContain('/home/kim/.npmrc')
   await vi.waitFor(async () => expect((await message()).placeholder).not.toContain('거부 이유'))
   expect(await boxKey('Digit3', {key: '3'})).toBe(true)
   ;(await button('펴기')).click()
@@ -469,21 +471,64 @@ it('요청 카드는 입력창 위에 떠서 숫자로 고르고 Enter로 보내
   expect(JSON.parse(String(post.mock.calls[0][0].body))).toEqual({decision: 'deny', reason: '레지스트리는 그대로 둬'})
   expect(stop).toHaveBeenCalledOnce()
 
-  // What was allowed is in the mode list, and a rule made here can be taken back.
+  // What was allowed is in the mode list, and what still holds can be taken back.
   const rule = {action: 'web', target: 'npm.example.test', effect: 'allow', project: '/orchard'}
-  const once = {action: 'shell', target: command, recorded_at: stamp}
-  const drop = vi.fn((_: RequestInit) => {reply('/api/conversations/spring/allowed', [once]); return Response.json({ok: true})})
-  reply('/api/conversations/spring/allowed', [{action: 'web', target: 'npm.example.test', recorded_at: stamp, rule, n: 7}, once])
+  const once = {id: 'once', decision: 'allow_once', action: 'shell', target: command, recorded_at: stamp}
+  const kept = {id: 'src', decision: 'conversation', action: 'write', target: 'src/**', recorded_at: stamp}
+  const drop = vi.fn((_: RequestInit) => {reply('/api/conversations/spring/allowed', [kept, once]); return Response.json({ok: true})})
+  const dropKept = vi.fn((_: RequestInit) => {reply('/api/conversations/spring/allowed', [once]); return Response.json({ok: true})})
+  reply('/api/conversations/spring/allowed', [{id: 'npm', decision: 'rule', action: 'web', target: 'npm.example.test', recorded_at: stamp, rule, n: 7}, kept, once])
   reply('/api/permissions/7', drop)
-  await open(conversation({allowed: 2}))
+  reply('/api/conversations/spring/allowed/src', dropKept)
+  await open(conversation({allowed: 3}))
   ;(await choices('권한 모드')).at(-1)!.click()
   const list = await element('dialog[aria-label="이 대화에서 허용한 것"]', command)
-  ;(await button('거두기')).click()
+  const takeBack = async (target: string, left: number) => {
+    const row = await element('.allowed tr', target)
+    row.querySelector('button')!.click()
+    ;(await button('정말 거두기')).click()
+    await vi.waitFor(() => expect(list.querySelectorAll('tr')).toHaveLength(left))
+  }
+  ;(await element('.allowed tr', 'npm.example.test')).querySelector('button')!.click()
+  await button('정말 거두기')
   expect(drop).not.toHaveBeenCalled()
   ;(await button('정말 거두기')).click()
-  await vi.waitFor(() => expect(list.querySelectorAll('tr')).toHaveLength(1))
+  await vi.waitFor(() => expect(list.querySelectorAll('tr')).toHaveLength(2))
   expect([drop.mock.calls[0][0].method, JSON.parse(String(drop.mock.calls[0][0].body))]).toEqual(['DELETE', rule])
+  await takeBack('src/**', 1)
+  expect(dropKept.mock.calls[0][0].method).toBe('DELETE')
   expect(list.textContent).toContain(command)
+})
+
+it('편집 카드는 바뀔 줄을 보여 주고, 파일과 기간을 정해 계속 허용할 수 있다', async () => {
+  const post = vi.fn((_: RequestInit) => Response.json({ok: true}))
+  reply('/api/conversations/spring/asks/server', post)
+  const asked = {id: 'server', kind: 'permission' as const, tool: 'edit', action: 'write', target: 'src/server.go', name: '파일 고치기', summary: '+guard', rule: null, keep: 'conversation' as const,
+    change: {added: 14, deleted: 3, patch: '@@ -1,1 +1,1 @@\n-open()\n+guard()'}}
+  await open(conversation({repo: '/orchard', status: 'asking', pending: asked}))
+  const card = await element('.ask-card', '허락 기다림 · 편집')
+  expect(card.querySelector('.diffhead')?.textContent?.replace(/\s/g, '')).toBe('src/server.go+14−3')
+  await element('.ask-card .code', 'guard()')
+  const sent = () => JSON.parse(String(post.mock.calls.at(-1)![0].body))
+  ;(await element('.ask-card button', '이 대화 동안 허용…')).click()
+  const files = await element('input[aria-label="허용할 파일"]') as HTMLInputElement
+  expect(card.querySelector('select')).toBeNull()
+  write(files, 'src/**')
+  press(files, 'Enter')
+  await vi.waitFor(() => expect(post).toHaveBeenCalledOnce())
+  expect(sent()).toEqual({decision: 'conversation', rule: {action: 'write', target: 'src/**', effect: 'allow', project: ''}})
+
+  // A read or a site can also be allowed for good, here or everywhere.
+  reply('/api/conversations/spring/asks/list', post)
+  await open(conversation({repo: '/orchard', status: 'asking', pending: {id: 'list', kind: 'permission', tool: 'search', action: 'read', target: '/seeds/', name: '파일 찾기', summary: '', rule: null, keep: 'always'}}))
+  ;(await element('.ask-card button', '계속 허용…')).click()
+  expect((await element('input[aria-label="허용할 파일"]') as HTMLInputElement).value).toBe('/seeds/**')
+  const span = await element('select[aria-label="허용할 동안"]') as HTMLSelectElement
+  span.value = 'project'
+  span.dispatchEvent(new Event('change', {bubbles: true}))
+  ;(await button('허용')).click()
+  await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(2))
+  expect(sent()).toEqual({decision: 'rule', rule: {action: 'read', target: '/seeds/**', effect: 'allow', project: '/orchard'}})
 })
 
 it('질문 카드는 숫자로 고르고 Enter와 Tab으로 다음 질문에 가며, 마지막 답에서 보낸다', async () => {

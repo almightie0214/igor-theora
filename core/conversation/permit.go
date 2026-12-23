@@ -18,6 +18,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/sandbox"
+	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/taskloop"
 )
 
@@ -65,8 +66,8 @@ func target(call codex.Item, p *Pending) (string, string, error) {
 	}
 	return "theora", call.Name, nil
 }
-func (l *live) permit(ctx context.Context, call codex.Item, read func(string) (string, bool)) (string, error) {
-	p := Pending{ID: rand.Text(), Tool: call.Name, arguments: call.Arguments}
+func (l *live) permit(ctx context.Context, call codex.Item, aid session.Aid) (string, error) {
+	p := Pending{ID: rand.Text(), Tool: call.Name, arguments: call.Arguments, change: aid.Change}
 	l.exec.callCtx = ctx
 	l.permitting(call.CallID)
 	action, t, err := target(call, &p)
@@ -79,7 +80,8 @@ func (l *live) permit(ctx context.Context, call codex.Item, read func(string) (s
 	p.Action, p.Target = action, t
 	if action == "shell" {
 		p.Dir = shellDirectory(l.c.Repo, p.Dir)
-		if read != nil {
+		p.Request = p.shellRequest()
+		if aid.Read != nil {
 			out, err := readShell(t, sandbox.ShellName, p.Dir, func(path string) (string, bool, error) {
 				r := Pending{ID: rand.Text(), Action: "read", Tool: "read", Target: path, Summary: short(path)}
 				if out, err := l.permitCall(ctx, r); out != "" || err != nil {
@@ -88,7 +90,7 @@ func (l *live) permit(ctx context.Context, call codex.Item, read func(string) (s
 				if err := ctx.Err(); err != nil {
 					return "", true, err
 				}
-				out, failed := read(path)
+				out, failed := aid.Read(path)
 				return out, failed, nil
 			})
 			if out != "" || err != nil {
@@ -127,6 +129,12 @@ var askLabels = []struct {
 	{"name", lang.Textf("캔버스 화면 이름")},
 }
 
+func (p *Pending) toolName(l lang.Language) string {
+	return cmp.Or(cmp.Or(askTools[p.Tool], askTools[p.Action]).In(l), p.Tool)
+}
+
+func (p *Pending) title(l lang.Language) string { return p.toolName(l) + " " + short(p.Target) }
+
 // describe fills a permission ask's Name, which its card, record, conversation
 // list row and phone notice show, and turns the model's arguments into Summary
 // lines of "name: value" so the person reads what the call does, not its JSON.
@@ -135,7 +143,7 @@ var askLabels = []struct {
 func (l *live) describe(p *Pending) {
 	language := l.language()
 	p.Reason = p.why.In(language)
-	name := cmp.Or(cmp.Or(askTools[p.Tool], askTools[p.Action]).In(language), p.Tool)
+	name := p.toolName(language)
 	var args map[string]json.RawMessage
 	argsErr := json.Unmarshal([]byte(cmp.Or(p.arguments, "{}")), &args)
 	var id string
@@ -152,7 +160,7 @@ func (l *live) describe(p *Pending) {
 	case p.Target == p.Tool:
 		p.Name = name
 	default:
-		p.Name = name + " " + short(p.Target)
+		p.Name = p.title(language)
 	}
 	// A shell card shows its command and its own fields, not the arguments.
 	if p.arguments == "" || p.Action == "shell" {
@@ -385,6 +393,11 @@ func (l *live) authorize(ctx context.Context, p Pending) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if d.Effect == "ask" || d.Effect == "judge" {
+		if kept, err := l.kept(p); err != nil || kept != nil && !d.Fixed {
+			return "", err
+		}
+	}
 	judged := d.Effect == "judge"
 	d, err = l.reviewDecision(ctx, p, d, mode)
 	if err != nil {
@@ -407,7 +420,7 @@ func (l *live) authorize(ctx context.Context, p Pending) (string, error) {
 var errBoundaryChanged = lang.Textf("권한 또는 대상 경로가 바뀌어 거부됨")
 
 func (l *live) confirmDecision(ctx context.Context, p Pending, d permission.Decision, mode string) (string, error) {
-	p.Kind, p.Rule, p.why = "permission", d.Rule, d.Reason
+	p.Kind, p.Rule, p.why, p.fixed, p.Judge = "permission", d.Rule, d.Reason, d.Fixed, l.step.Judge
 	if out, err := l.ask(ctx, &p); err != nil || out != "" {
 		return out, err
 	}

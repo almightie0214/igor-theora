@@ -86,6 +86,8 @@ const scoresOf = (judge: Judge) => risks.flatMap(([id, name]) => {
   const percent = Math.round((judge.scores[id] ?? -1) * 100), risk = id !== 'asked' && id !== 'read_only'
   return percent < 0 || id === 'critical' && percent < 50 ? [] : [{name, percent, high: risk && percent >= 50}]
 })
+/** The score that weighed most against a call the judge blocked. */
+export const gravest = (judge?: Judge) => judge && scoresOf(judge).filter(s => s.high).sort((a, b) => b.percent - a.percent)[0]
 export function Judged({judge, head = true}: {judge: Judge; head?: boolean}) {
   return <div className="judge"><Icon name="shield"/>{head && <b>{rulings[judge.effect]}</b>}
     {scoresOf(judge).map(s => <span className={s.high ? 'hi' : undefined} key={s.name}>{s.name} {s.percent}%</span>)}<span>{modelLabel(judge.model, '')}</span></div>

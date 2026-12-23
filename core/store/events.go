@@ -3,8 +3,9 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type Event struct {
@@ -43,21 +44,51 @@ func (s *Store) RecentConversationWords(id string) ([]Event, error) {
 	) ORDER BY id`, id)
 }
 
-// Allowance is something a person let a conversation do when it asked. Rule is the rule they made of it.
+// Allowance is something a person let a conversation do when it asked, or a call they let through after the judge blocked it.
 type Allowance struct {
-	Action     string          `json:"action"`
-	Target     string          `json:"target"`
-	RecordedAt string          `json:"recorded_at"`
-	Rule       json.RawMessage `json:"-"`
+	ID         string `json:"id"` // the question's
+	Action     string `json:"action"`
+	Target     string `json:"target"`
+	Decision   string `json:"decision"` // allow_once, conversation or rule
+	RecordedAt string `json:"recorded_at"`
+	Name       string `json:"-"`
+	// Request and Scope are what a shell command's question said it would run and where it could write.
+	Request string          `json:"-"`
+	Scope   string          `json:"-"`
+	Rule    json.RawMessage `json:"-"` // what it covers, when a rule says so
 }
 
-// Allowances reads them, the latest first. One card is asked at a time, so an answer's question is the row before it.
+// Allowances reads those still given, the latest first. What the person took back is not among them.
 func (s *Store) Allowances(id string) ([]Allowance, error) {
-	const asked = "(SELECT coalesce(q.data->>'$.%s',q.data->>'target') FROM events q WHERE q.conversation_id=a.conversation_id AND q.kind='permission' AND q.id<a.id ORDER BY q.id DESC LIMIT 1)"
-	return readRows(s.db, "SELECT "+fmt.Sprintf(asked, "action")+","+fmt.Sprintf(asked, "spec.title")+`,a.recorded_at,cast(a.data->'rule' AS blob)
-		FROM events a WHERE a.conversation_id=? AND a.kind='permission' AND a.role='answer' AND a.data->>'decision' IN ('allow_once','rule') ORDER BY a.id DESC`, func(r *sql.Rows, a *Allowance) error {
-		return r.Scan(&a.Action, &a.Target, &a.RecordedAt, (*[]byte)(&a.Rule))
+	return readRows(s.db, `SELECT q.data->>'id',q.data->>'action',coalesce(q.data->>'$.spec.title',q.data->>'target'),a.data->>'decision',a.recorded_at,a.summary,
+		coalesce(q.data->>'request',''),coalesce(q.data->>'scope',''),cast(a.data->'rule' AS blob)
+		FROM events a JOIN events q ON q.id=(SELECT max(e.id) FROM events e WHERE e.conversation_id=a.conversation_id AND e.id<a.id AND e.kind='permission' AND e.role='ask' AND e.data->>'id'=a.data->>'id')
+		WHERE a.conversation_id=? AND a.kind='permission' AND a.role='answer' AND a.data->>'decision' IN ('allow_once','conversation','rule')
+		AND NOT EXISTS(SELECT 1 FROM events t WHERE t.conversation_id=a.conversation_id AND t.id>a.id AND t.kind='permission' AND t.role='answer' AND t.data->>'id'=a.data->>'id')
+		ORDER BY a.id DESC`, func(r *sql.Rows, a *Allowance) error {
+		return r.Scan(&a.ID, &a.Action, &a.Target, &a.Decision, &a.RecordedAt, &a.Name, &a.Request, &a.Scope, (*[]byte)(&a.Rule))
 	}, id)
+}
+
+// letThrough is the answer that lets one blocked call pass. The assistant hears of it as of a notice.
+const letThrough = "role='answer' AND kind='permission' AND data->>'step' IS NOT NULL"
+
+// LetThrough records that the person lets the call of a blocked step pass once: a question like a card's, and its answer.
+func (s *Store) LetThrough(id string, step int64, summary string, ask any, answer map[string]any) error {
+	answer["step"] = step
+	return s.write(func(tx *sql.Tx) error {
+		var done bool
+		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM events WHERE conversation_id=? AND "+letThrough+" AND data->>'step'=?)", id, step).Scan(&done); err != nil {
+			return err
+		}
+		if done {
+			return lang.Errorf("이미 허용한 호출")
+		}
+		if err := conversationEvent(tx, id, "ask", "permission", summary, stamp(), ask); err != nil {
+			return err
+		}
+		return conversationEvent(tx, id, "answer", "permission", summary, stamp(), answer)
+	})
 }
 
 func (s *Store) LastActionDenials(id string) (int, error) {

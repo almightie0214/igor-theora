@@ -225,7 +225,7 @@ export function Composer({view,cli,project,projects,conversations,listed,account
   const ask = view?.pending
   const card = view && ask && {p: ask, conversation: view.id, refresh, setCard, openCard, back: () => {if (!touch) back()},
     folded: ask.id === folded, fold: () => {setFolded(ask.id === folded ? '' : ask.id); if (!touch) back()}}
-  const box = <>{card && (ask.kind === 'question' ? <QuestionCard key={ask.id} {...card}/> : <Permission key={ask.id} {...card} repo={view.repo} mode={view.mode}/>)}
+  const box = <>{card && (ask.kind === 'question' ? <QuestionCard key={ask.id} {...card}/> : <Permission key={ask.id} {...card} repo={view.repo}/>)}
     {view && <Jobs view={view} navigate={navigate}/>}
     {stash.map(aside => <div className="stashrow" key={aside.id}>
       <button type="button" className="go" title={[say('누르면 입력창으로 돌아옵니다'),aside.text.slice(0,300)].filter(Boolean).join('\n')} disabled={busy} onClick={() => {draft.takeBack(aside); back()}}>

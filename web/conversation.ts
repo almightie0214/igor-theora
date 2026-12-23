@@ -42,10 +42,15 @@ export interface Pending {
   // Go sends an empty list as null.
   spec?: {controls?: import('./api').Controls; repo: string; title: string; outcome: string; criteria: {text: string; verify: string}[] | null; out_of_scope: string[] | null; constraints: string[] | null; base: string; design?: string[] | null}
   human_words?: number[]; reason?: string; env?: Record<string,string>; dir?: string; scope?: string
+  /** How long it can be allowed; without it only this once. */
+  keep?: 'conversation' | 'always'
+  /** What a file tool would change, and the scores that led to the question. */
+  change?: {added: number; deleted: number; patch?: string; truncated?: boolean}; judge?: ToolCall['judge']
   contract_name?: string; contract_text?: string; gate_text?: string
   repo_init?: {folder: string; files: number; bytes: number; steps: string[]}
 }
-export interface Answer {id: string; decision: string; reason?: string; answers?: Record<string,string[]>; seq?: number}
+/** step: the blocked call this lets pass, when no card asked. */
+export interface Answer {id: string; decision: string; reason?: string; answers?: Record<string,string[]>; seq?: number; rule?: Rule | null; step?: number}
 /** One tool call. What went in and came out is read by its id when a person opens it. */
 export interface ToolCall {
   /** think: no call but a stretch of the model's thinking, with a summary to open. */
@@ -62,6 +67,8 @@ export interface ToolCall {
   visual?: string
   /** What the judge decided, with a score from 0 to 1 for each question. */
   judge?: {effect: 'allow' | 'deny' | 'ask'; model: string; scores: Record<string,number>}
+  /** Set when the judge blocked it and the person can let it pass once. */
+  request?: string
 }
 /** What a turn took. new_input is the input no cache held; stopped: the person ended the turn. */
 export interface Spent {provider?: string; model?: string; effort?: string; ms: number; new_input: number; cached_input: number; output: number; stopped?: boolean}

@@ -251,6 +251,7 @@ func TestCodexCLIApprovalAndInterrupt(t *testing.T) {
 	if got := c.thoughts(path); !slices.Equal(got, []string{"weighing"}) {
 		t.Errorf("thinking ahead of the words: %q", got)
 	}
+	chat.sandboxChange(card, 0, "approved")
 	chat.sandboxAnswer(card, "allow_once")
 	card = chat.sandboxPending()
 	if card.Action != "shell" {

@@ -1,30 +1,43 @@
 import { ControlFields } from './Controls'
-import { createElement, useLayoutEffect, useState, type KeyboardEvent } from 'react'
+import { createElement, useContext, useLayoutEffect, useState, type KeyboardEvent } from 'react'
 import { useCardKeys } from './actions'
 import { AskCard, Num, type AskProps } from './AskCard'
 import { conversationEndpoint, errorText, request } from './api'
-import { modes, ruleActions, type Mode, type Pending } from './conversation'
+import { ruleActions, type Pending } from './conversation'
 import { byteSize } from './detail'
+import { OpenFile } from './FileLink'
+import { Judged, Patch } from './Steps'
 import { locale, say } from './text'
 
-function ruleTarget(p: Pending) {
-  if (p.action === 'read') {
-    const path = p.target.replaceAll('/','\\')
-    return (path.includes('\\') ? path.slice(0,path.lastIndexOf('\\')) : '.') + '\\**'
-  }
-  return p.target
-}
-function Why({p, mode}: {p: Pending; mode: Mode}) {
+/** What the card first offers to allow: the same thing again, or everything in the folder that is searched. */
+const ownTarget = (p: Pending) => p.tool === 'search' && p.action === 'read' ? p.target.replace(/[\\/]+$/,'') + '/**' : p.target
+
+/** Why a Task registration asks, and where it was asked. */
+function Why({p}: {p: Pending}) {
   return <>
     {p.reason && <div>{p.reason}</div>}
-    {p.rule ? <div>{ruleActions[p.rule.action][0]} <code>{p.rule.target}</code>{' '}{say('묻기 규칙')}</div> : !p.reason && <div>{say('규칙에 없음 · {name} 모드', {name: modes[mode]})}</div>}
-    {p.scope && <div className="source-text"><strong>{p.scope}</strong></div>}
+    {p.rule && <div>{ruleActions[p.rule.action][0]} <code>{p.rule.target}</code>{' '}{say('묻기 규칙')}</div>}
     {p.dir && <div>{say('작업 폴더')}{' '}<code>{p.dir}</code></div>}
-    {p.env && Object.keys(p.env).length > 0 && <pre aria-label={say('모델이 준 환경 변수')}>{Object.entries(p.env).map(([name,value]) => `${name}=${value}`).join('\n')}</pre>}
   </>
 }
 
-function Specification({p, repo, mode}: {p: Pending; repo: string; mode: Mode}) {
+/** What a tool call would do: the lines it changes, the command, or what it was given. */
+function Asked({p}: {p: Pending}) {
+  const files = useContext(OpenFile), {change} = p
+  const words = p.action === 'shell' || p.action === 'read' || p.action === 'write' && !p.summary ? p.target : p.summary || p.target
+  return <>
+    {p.reason ? <div>{p.reason}</div> : p.rule && !p.rule.default && <div>{ruleActions[p.rule.action][0]} <code>{p.rule.target}</code>{' '}{say('묻기 규칙')}</div>}
+    {change ? <><div className="diffhead">{files ? <button type="button" onClick={() => files.open(p.target)}>{p.target}</button> : <code>{p.target}</code>}
+      <span className="plus">+{change.added}</span><span className="minus">−{change.deleted}</span></div>
+      {change.patch && <Patch patch={change.patch} truncated={change.truncated}/>}</> : <pre>{words}</pre>}
+    {p.env && Object.keys(p.env).length > 0 && <pre aria-label={say('모델이 준 환경 변수')}>{Object.entries(p.env).map(([name,value]) => `${name}=${value}`).join('\n')}</pre>}
+    {p.dir && <div className="where"><code>{p.dir}</code></div>}
+    {p.scope && <div className="where">{p.scope}</div>}
+    {p.judge && <Judged judge={p.judge} head={false}/>}
+  </>
+}
+
+function Specification({p, repo}: {p: Pending; repo: string}) {
   const spec = p.spec!
   function section(label: string, values?: string[] | null, mark?: 'list' | 'code') {
     if (!values?.length) return null
@@ -48,38 +61,44 @@ function Specification({p, repo, mode}: {p: Pending; repo: string; mode: Mode}) 
     {section(say('설계서'),spec.design,'code')}
     {section('base',[spec.base],'code')}
     {section(say('근거 사람 원문 순번'),p.human_words?.length ? [p.human_words.join(', ')] : null)}
-    <div className="registration-why"><Why p={p} mode={mode}/></div>
+    <div className="registration-why"><Why p={p}/></div>
     {p.contract_name && <details className="blk"><summary>{say('프로젝트 계약 · {contract_name}', {contract_name: p.contract_name})}</summary><pre className="blkbody source-text">{p.contract_text}</pre></details>}
     {p.gate_text && <details className="blk"><summary>{say('검사 정의 · theora.gate.json')}</summary><pre className="blkbody source-text">{p.gate_text}</pre></details>}
   </div>
 }
-export function Permission({p, conversation, repo, mode, refresh, setCard, openCard, folded, fold, back}: AskProps & {repo: string; mode: Mode}) {
+type Form = '' | 'deny' | 'keep'
+const spans = ['conversation','project','everywhere'] as const
+export function Permission({p, conversation, repo, refresh, setCard, openCard, folded, fold, back}: AskProps & {repo: string}) {
   const [controls,setControls] = useState(p.spec?.controls)
-  // What the row under the card asks for: which answer, why not, or the rule.
-  const [form,setForm] = useState<'' | 'deny' | 'rule'>('')
+  // What the row under the card asks for: which answer, why not, or what to allow for how long.
+  const [form,setForm] = useState<Form>('')
   const [picked,setPicked] = useState(0)
-  const [target,setTarget] = useState(() => ruleTarget(p))
-  const [local,setLocal] = useState(true)
+  const [target,setTarget] = useState(() => ownTarget(p))
+  const [span,setSpan] = useState<typeof spans[number]>('conversation')
   const [reason,setReason] = useState('')
   const [error,setError] = useState('')
   const [busy,setBusy] = useState(false)
   useLayoutEffect(() => {
     if (!p.spec) return
-    setCard({id:p.id, title:p.spec.title, body:<Specification p={p} repo={repo} mode={mode}/>})
+    setCard({id:p.id, title:p.spec.title, body:<Specification p={p} repo={repo}/>})
     return () => setCard(undefined)
-  }, [p, repo, mode, setCard])
-  async function reply(decision: string) {
+  }, [p, repo, setCard])
+  async function reply(answer: 'allow_once' | 'deny' | 'keep') {
+    const decision = answer !== 'keep' ? answer : span === 'conversation' ? 'conversation' : 'rule'
     setBusy(true); setError('')
     try {
-      await request(conversationEndpoint(conversation)+'/asks/'+encodeURIComponent(p.id), {decision, ...(decision === 'allow_once' && controls ? {controls} : {}),
-        ...(decision === 'deny' ? {reason} : {}), ...(decision === 'rule' ? {rule:{action:p.action,target,effect:'allow',project:local ? repo : ''}} : {})})
+      await request(conversationEndpoint(conversation)+'/asks/'+encodeURIComponent(p.id), {decision, ...(answer === 'allow_once' && controls ? {controls} : {}),
+        ...(answer === 'deny' ? {reason} : {}), ...(answer === 'keep' ? {rule:{action:p.action,target:target.trim(),effect:'allow',project:span === 'project' ? repo : ''}} : {})})
       refresh()
       back()
     } catch (err) { setError(errorText(err)); setBusy(false) }
   }
+  // The same command or the same tool is all that can be meant by the first two; the rest can be drawn wider.
+  const own = p.action === 'shell' || p.action === 'mcp' || p.action === 'theora', always = p.keep === 'always'
   const options = [
     {name: p.repo_init ? say('저장소 만들고 등록') : p.tool === 'task_add' ? say('등록') : say('이번만 허용'), run: () => void reply('allow_once')},
-    ...!['shell','mcp','write'].includes(p.action) && p.tool !== 'task_add' && !p.reason && !p.rule?.locked ? [{name: say('규칙으로 허용…'), run: () => setForm('rule')}] : [],
+    ...p.keep ? [own && !always ? {name: say('이 대화 동안 허용'), run: () => void reply('keep')}
+      : {name: always ? say('계속 허용…') : say('이 대화 동안 허용…'), run: () => setForm('keep')}] : [],
     {name: say('거부…'), run: () => setForm('deny')},
   ]
   const leave = () => {setForm(''); setPicked(0); back()}
@@ -92,28 +111,26 @@ export function Permission({p, conversation, repo, mode, refresh, setCard, openC
     else return false
     return true
   })
-  const rowKeys = (decision: string) => (e: KeyboardEvent) => {
+  const rowKeys = (answer: 'deny' | 'keep') => (e: KeyboardEvent) => {
     if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
     if (e.key === 'Escape') leave()
-    else if (e.key === 'Enter' && !busy && (decision === 'deny' || target.trim())) void reply(decision)
+    else if (e.key === 'Enter' && !busy && (answer === 'deny' || target.trim())) void reply(answer)
     else return
     e.preventDefault()
   }
-  return <AskCard p={p} className="permit" folded={folded} fold={fold} line={p.spec ? p.spec.outcome : p.action === 'shell' ? p.target : p.reason || p.scope}
-    title={p.spec ? p.spec.title : say('허락 기다림 · {name}', {name: p.action === 'shell' ? say('셸 명령') : p.name || ''})}>
-    {p.spec ? p.spec.outcome && <div className="registration-outcome" title={p.spec.outcome}>{p.spec.outcome}</div> : <>
-      <Why p={p} mode={mode}/>
-      {p.action === 'shell' ? <pre>{p.target}</pre> : p.summary && (p.summary.length > 90 ? <details><summary>{say('인자 요약')}</summary><pre>{p.summary}</pre></details> : <pre>{p.summary}</pre>)}
-    </>}
+  return <AskCard p={p} className="permit" folded={folded} fold={fold} line={p.spec ? p.spec.outcome : p.target}
+    title={p.spec ? p.spec.title : say('허락 기다림 · {name}', {name: p.action === 'shell' ? say('셸 명령') : p.action === 'read' ? say('읽기') : p.action === 'write' ? say('편집') : p.name || ''})}>
+    {p.spec ? p.spec.outcome && <div className="registration-outcome" title={p.spec.outcome}>{p.spec.outcome}</div> : <Asked p={p}/>}
     {controls && <ControlFields value={controls} update={setControls} policies/>}
     <fieldset className="card-acts" disabled={busy}>
       {!form && <>{options.map(({name,run},i) => <button type="button" key={name} className={'btn'+(i === picked ? ' picked' : '')} onClick={run}><Num n={i+1}/>{name}</button>)}
         {p.spec && <button type="button" className="btn" onClick={() => openCard(p.id)}>{say('패널에서 보기')}</button>}</>}
       {form === 'deny' && <><input autoFocus aria-label={say('거부 이유')} placeholder={say('거부 이유 · 비워 두어도 됩니다')} value={reason} onChange={e => setReason(e.target.value)} onKeyDown={rowKeys('deny')}/>
         <button type="button" className="btn" onClick={leave}>{say('취소')}</button><button type="button" className="btn sure" onClick={() => reply('deny')}>{say('거부')}</button></>}
-      {form === 'rule' && <><span>{ruleActions[p.action]?.[0] || p.action}</span><input autoFocus aria-label={say('규칙 대상')} value={target} onChange={e => setTarget(e.target.value)} onKeyDown={rowKeys('rule')}/>
-        <label><input type="checkbox" checked={local} onChange={e => setLocal(e.target.checked)}/>{' '}{say('이 프로젝트만')}</label>
-        <button type="button" className="btn" onClick={leave}>{say('취소')}</button><button type="button" className="btn picked" disabled={!target.trim()} onClick={() => reply('rule')}>{say('규칙으로 허용')}</button></>}
+      {form === 'keep' && <>{!own && <input autoFocus className="mono" aria-label={p.action === 'web' ? say('허용할 사이트') : say('허용할 파일')} value={target} onChange={e => setTarget(e.target.value)} onKeyDown={rowKeys('keep')}/>}
+        {always && <select autoFocus={own} aria-label={say('허용할 동안')} value={span} onChange={e => setSpan(e.target.value as typeof span)} onKeyDown={rowKeys('keep')}>
+          {spans.map(name => <option value={name} key={name}>{{conversation:say('이 대화 동안'),project:say('이 프로젝트에서 늘'),everywhere:say('어디서나 늘')}[name]}</option>)}</select>}
+        <button type="button" className="btn" onClick={leave}>{say('취소')}</button><button type="button" className="btn picked" disabled={!target.trim()} onClick={() => reply('keep')}>{say('허용')}</button></>}
     </fieldset>
     {error && <div role="alert">{error}</div>}
   </AskCard>

@@ -87,6 +87,8 @@
 .flow{display:flex;align-items:center;gap:8px;min-height:28px;margin:0 0 12px;font-size:13px;color:var(--soft)}
 .flow>svg.i{color:var(--muted)}
 .flow>span{flex:none}
+.flow .hi{color:var(--err)}
+.flow .btn{flex:none;margin-left:auto}
 .flow code,.flow>.reason{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .flow code{font:12px/1.6 var(--mono);color:var(--ink)}
 .dayl{font-size:12px;color:var(--muted);text-align:center;margin:4px 0 14px}
@@ -272,6 +274,15 @@
 .selected .num,.picked .num{border-color:transparent;background:var(--accent);color:var(--on-accent)}
 @media (pointer:coarse){.num{display:none}}
 .permit pre{max-height:22dvh;margin:6px 0;white-space:pre-wrap}
+.permit .diffhead{display:flex;align-items:center;gap:8px;margin:0 0 6px}
+.permit .diffhead button{min-width:0;padding:0;border:0;overflow:hidden;background:none;font:12px var(--mono);color:var(--ink);text-overflow:ellipsis;cursor:pointer}
+.permit .diffhead button:hover{color:var(--accent-fg);text-decoration:underline}
+.permit .code{max-height:30dvh;overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--raised);font:12px/1.6 var(--mono)}
+.permit .where{margin-top:4px;font-size:12px;color:var(--muted)}
+.permit .where code{color:var(--soft)}
+.permit .judge{margin-top:6px}
+.permit select{height:30px;padding:0 6px;border:1px solid var(--line-strong);border-radius:6px;background:var(--raised);color:var(--ink);font:13px var(--sans)}
+.card-acts input.mono{font-family:var(--mono)}
 .allowed-head{margin:12px 6px 4px;font-size:13px;font-weight:600}
 .allowed{width:100%;border-collapse:collapse;font-size:13px}
 .allowed td{padding:5px 6px;border:0;border-top:1px solid var(--line);vertical-align:top}
@@ -323,7 +334,8 @@
   .frame>.sheet{position:absolute;inset:calc(28px + env(safe-area-inset-top)) 0 0;grid-area:auto}
   .sheet .ptab{flex:1}
   .sheet .ptabs .meta{display:none}
-  .toolsum,.ctx,.pickb,.limdot,.stashrow .go,.fname,.todo-list label,.permit label,.permit input:not([type=checkbox]),.card-acts .btn,.folded .go{min-height:44px}
+  .flow{flex-wrap:wrap}
+  .toolsum,.ctx,.pickb,.limdot,.stashrow .go,.fname,.todo-list label,.permit label,.permit input:not([type=checkbox]),.permit select,.card-acts .btn,.flow .btn,.folded .go{min-height:44px}
   .folders li{grid-template-columns:1fr 44px}
 }
 

@@ -92,8 +92,11 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 			frames, err := a.conversations.Canvas(r.PathValue("id"))
 			return map[string]any{"frames": frames}, err
 		}),
-		"GET /api/conversations/{id}/visuals/{event}":      a.look(byEvent(a.conversations.Visual)),
-		"GET /api/conversations/{id}/steps/{event}":        a.look(byEvent(a.conversations.Step)),
+		"GET /api/conversations/{id}/visuals/{event}": a.look(byEvent(a.conversations.Visual)),
+		"GET /api/conversations/{id}/steps/{event}":   a.look(byEvent(a.conversations.Step)),
+		"POST /api/conversations/{id}/steps/{event}/allow": a.open(byEvent(func(_ context.Context, id string, event int64) (any, error) {
+			return okResult(a.conversations.AllowStep(id, event))
+		})),
 		"POST /api/conversations/{id}/canvas":              a.look(a.putCanvas),
 		"POST /api/conversations/{id}/canvas/save":         a.look(a.saveCanvas),
 		"POST /api/conversations/{id}/turns/{seq}/restore": a.open(a.restoreTurn),
@@ -106,10 +109,13 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 		"PUT /api/conversations/{id}/pin":                  a.look(a.pinConversation),
 		"POST /api/conversations/{id}/seen":                func(r *http.Request) (any, error) { return okResult(a.db.SeeConversation(r.PathValue("id"))) },
 		"GET /api/conversations/{id}/allowed":              func(r *http.Request) (any, error) { return a.conversations.Allowed(r.PathValue("id")) },
-		"GET /api/permissions":                             func(*http.Request) (any, error) { return a.conversations.Permissions() },
-		"POST /api/permissions":                            a.addRule,
-		"DELETE /api/permissions/{n}":                      a.deleteRule,
-		"DELETE /api/tasks/{id}/messages/{mid}":            a.withdraw,
+		"DELETE /api/conversations/{id}/allowed/{ask}": func(r *http.Request) (any, error) {
+			return okResult(a.conversations.TakeBack(r.PathValue("id"), r.PathValue("ask")))
+		},
+		"GET /api/permissions":                  func(*http.Request) (any, error) { return a.conversations.Permissions() },
+		"POST /api/permissions":                 a.addRule,
+		"DELETE /api/permissions/{n}":           a.deleteRule,
+		"DELETE /api/tasks/{id}/messages/{mid}": a.withdraw,
 	} {
 		mux.HandleFunc(route, a.jsonHandler(fn))
 	}

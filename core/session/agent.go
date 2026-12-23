@@ -13,6 +13,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/agentcli"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/linediff"
 )
 
 // CLICleanupError excludes model output, which can include external reader data.
@@ -449,7 +450,7 @@ func (a *agentTurn) permitAssistant(t agentcli.ToolCall, name, path string, args
 	if err != nil {
 		return false, err
 	}
-	out, err := a.Permit(a.ctx, codex.Item{Kind: "function_call", CallID: a.nativeID(t), Name: name, Arguments: string(data)}, nil)
+	out, err := a.Permit(a.ctx, codex.Item{Kind: "function_call", CallID: a.nativeID(t), Name: name, Arguments: string(data)}, Aid{Change: func(context.Context) *linediff.Change { return t.Change }})
 	if err != nil || out != "" {
 		return false, err
 	}

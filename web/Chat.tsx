@@ -19,7 +19,7 @@ import { QuestionLine } from './Question'
 import { RestoreTurn } from './RestoreTurn'
 import { VisualFigure, type Visual } from './Render'
 import { Selected } from './Selected'
-import { deeds, pagesOf, Steps } from './Steps'
+import { deeds, pagesOf, Steps, gravest } from './Steps'
 import { useRead } from './useRead'
 import { ChatOutline } from './ChatOutline'
 import type { AddComment } from './Code'
@@ -73,7 +73,7 @@ function Notice({item,task,open}: {item: Item; task?: Task; open: (id:string) =>
     {!!keys?.length && <div>{say('마지막 검사에서 실패한 항목 · {list}', {list: Array.from(new Set(keys), failureName).join(' · ')})}</div>}
     {task && <button className="btn" onClick={() => open(task.id)}>{say('패널에서 보기')}</button>}</details>
 }
-const decisions: Record<string,string> = {allow_once:say('이번만 허용함'),deny:say('거부함'),rule:say('늘 허용함'),canceled:say('취소됨'),words:say('말을 보내 거부함')}
+const decisions: Record<string,string> = {allow_once:say('이번만 허용함'),conversation:say('이 대화 동안 허용함'),rule:say('늘 허용함'),taken_back:say('허용을 거둠'),deny:say('거부함'),canceled:say('취소됨'),words:say('말을 보내 거부함')}
 
 export type CardContent = {id: string; title: string; body: ReactNode}
 export type CardPanelProps = {setCard: (content?: CardContent) => void; openCard: (id: string) => void}
@@ -116,6 +116,22 @@ function MoreCopies({text,last,address}: {text: string; last?: string; address: 
   </span>
 }
 
+/** A call the judge blocked stays in sight however the work is folded, with the way to let it pass once. */
+function Blocked({call, conversation, passed, refresh}: {call: ToolCall; conversation: string; passed: boolean; refresh: () => void}) {
+  const [busy,setBusy] = useState(false), [error,setError] = useState('')
+  const risk = gravest(call.judge)
+  async function pass() {
+    setBusy(true); setError('')
+    try {
+      await request(conversationEndpoint(conversation)+'/steps/'+call.id+'/allow',{})
+      refresh()
+    } catch (err) { setError(errorText(err)); setBusy(false) }
+  }
+  return <><div className="flow"><Icon name="shield"/><span>{say('막음')}</span><code title={call.target}>{call.target}</code>
+    {!passed && <>{risk && <span className="hi">{risk.name} {risk.percent}%</span>}<button type="button" className="btn" disabled={busy} onClick={() => void pass()}>{say('이번만 허용')}</button></>}</div>
+    {error && <div role="alert" className="input-error">{error}</div>}</>
+}
+
 export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutput,refresh,anchor,jump,jumpToWord,navigate,filesVersion,addComment}: {
   addComment: AddComment
   commandOutput: string
@@ -142,10 +158,13 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
   const humans = useMemo(() => items.filter(it => it.kind === 'human' && it.seq != null), [items])
   const changed = useMemo(() => new Set(view.turns.map(t => t.seq)), [view.turns])
   const asks = new Map<string,Pending>()
-  const answerRows = new Map<string,number>()
+  const answerRows = new Map<string,number>(), passed = new Set<number>()
   for (const {id, data} of items) {
     if (data && 'tool' in data) asks.set(data.id,data)
-    else if (data && 'decision' in data) answerRows.set(data.id,id)
+    else if (data && 'decision' in data) {
+      answerRows.set(data.id,id)
+      if (data.step) passed.add(data.step)
+    }
   }
   const {work,think,save} = usePreferences(), hideThoughts = think === 'hide'
   const rows = useMemo(() => turnRows(items,view.words,hideThoughts), [items,view.words,hideThoughts])
@@ -245,7 +264,7 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
   },[anchor,jump,view,older,end,error,chosen])
   const latest = view.sent.at(-1) ?? items.findLast(it => it.kind === 'human' || it.kind === 'assistant')
   // What the assistant writes between the calls of one turn reads as one passage: one time and one copy, at its end.
-  // Unfolded calls or a drawing in between split it.
+  // Unfolded calls, a drawing or a blocked call in between split it.
   const passage = new Map<Item, string>(), within = new Set<Item>()
   let run: Item[] = []
   const closeRun = () => {
@@ -267,7 +286,7 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
       }
     }
     if (it.kind === 'assistant' && !line) run.push(it)
-    else if (line || it.kind !== 'tools' || isOpen(turn) || visual && it.calls?.some(c => c.visual)) closeRun()
+    else if (line || it.kind !== 'tools' || isOpen(turn) || it.calls?.some(c => visual && c.visual || c.request)) closeRun()
   }
   closeRun()
   const lastAnswer = items.findLast(it => it.kind === 'assistant')
@@ -297,6 +316,7 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
         const drawings = (it.calls || []).flatMap(c => c.visual ? [{id: c.id, title: c.visual}] : [])
         const changes = turn?.seq != null && changed.has(turn.seq) ? (path: string) => navigate(panelPath(view.id,'changes',{turn: turn.seq!, path})) : undefined
         return <>{turn && isOpen(turn) && <Steps calls={it.calls || []} place={{conversation: view.id, repo: view.repo, changes}}/>}
+          {(it.calls || []).filter(c => c.request).map(c => <Blocked call={c} conversation={view.id} passed={passed.has(c.id)} refresh={refresh} key={c.id}/>)}
           {visual && drawings.map(v => <div className="msg" key={v.id}><VisualFigure conversation={view.id} visual={v} big={() => visual.open(v)} toCanvas={() => visual.toCanvas(v)}/></div>)}</>
       }
       case 'task': return <button className="tline" onClick={() => open(it.task!)} aria-current={current === it.task || undefined} title={t ? t.title+' · '+taskStatus(t) : it.task}>
@@ -314,8 +334,8 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
       case 'permission': {
         if (it.data && 'decision' in it.data) {
           const a: Answer = it.data, p = asks.get(a.id)
-          return <div className="flow"><Icon name={a.decision === 'allow_once' || a.decision === 'rule' ? 'check' : 'close'}/><span>{decisions[a.decision] || a.decision}</span>
-            <code>{!p ? it.text : p.action === 'theora' ? p.name : p.target}</code>{a.reason && <span className="reason">{a.reason}</span>}</div>
+          return <div className="flow"><Icon name={['allow_once','conversation','rule'].includes(a.decision) ? 'check' : 'close'}/><span>{decisions[a.decision] || a.decision}</span>
+            <code>{!p ? it.text : p.action === 'theora' ? p.name : a.rule?.target ?? p.target}</code>{a.reason && <span className="reason">{a.reason}</span>}</div>
         }
         if (it.data && (answerRows.has(it.data.id) || view.pending?.id === it.data.id)) return null
         return <div className="flow"><Icon name="shield"/><code>{it.text}</code></div>

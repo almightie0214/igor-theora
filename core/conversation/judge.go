@@ -20,11 +20,10 @@ func (l *live) reviewDecision(ctx context.Context, p Pending, d permission.Decis
 	if d.Effect != "judge" {
 		return d, nil
 	}
-	r := l.judgeAction(ctx, p, d)
+	r := l.review(fingerprint(p.Tool, d.Path), func() judge.Ruling { return l.judgeAction(ctx, p, d) })
 	if err := ctx.Err(); err != nil {
 		return d, err
 	}
-	l.step.ruled(r)
 	if r.Effect == "deny" {
 		l.judgeDenials++
 		l.judgeChanged = true

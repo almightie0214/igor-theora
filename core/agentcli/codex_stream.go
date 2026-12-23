@@ -280,7 +280,7 @@ type codexChange struct {
 	}
 }
 
-// codexEdit reads what a file change did: a patch for a changed file, the whole text for an added or a deleted one.
+// codexEdit reads what a file change does: a patch for a changed file, the whole text for an added or a deleted one.
 func codexEdit(ctx context.Context, changes []codexChange) *linediff.Change {
 	var all linediff.Change
 	for _, c := range changes {
@@ -351,9 +351,7 @@ func (s *codexStream) item(item codexItem, completed bool) error {
 		out = item.AggregatedOutput
 	case "fileChange":
 		out = call.codexFiles(item.Changes)
-		if completed {
-			call.Change = codexEdit(s.ctx, item.Changes)
-		}
+		call.Change = codexEdit(s.ctx, item.Changes)
 	case "mcpToolCall":
 		if item.Server == "theora" {
 			s.trackHostCall(item, completed)

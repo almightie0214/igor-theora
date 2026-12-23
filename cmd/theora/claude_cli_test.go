@@ -123,6 +123,7 @@ func TestClaudeCLIApprovalAndInterrupt(t *testing.T) {
 	if got := c.thoughts(path); !slices.Equal(got, []string{"weighing"}) {
 		t.Errorf("thinking before the call: %q", got)
 	}
+	chat.sandboxChange(card, 0, "+allowed")
 	chat.sandboxAnswer(card, "allow_once")
 	c.waitReply(events, path, "approved")
 	if data, err := os.ReadFile(filepath.Join(repo, "approved.txt")); err != nil || string(data) != "allowed" {

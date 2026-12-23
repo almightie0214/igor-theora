@@ -11,7 +11,7 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-// Decision table: classify file access in the selected project.
+// Decision table: classify requests in the selected project.
 func TestPermissionDecisions(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
@@ -26,6 +26,10 @@ func TestPermissionDecisions(t *testing.T) {
 	for _, r := range []permission.Rule{
 		{Action: "read", Target: protected, Effect: "deny", Project: project},
 		{Action: "write", Target: protected, Effect: "deny", Project: project},
+		{Action: "theora", Target: "task_stop", Effect: "allow"},
+		{Action: "web", Target: "docs.test", Effect: "allow"},
+		{Action: "web", Target: "ask.docs.test", Effect: "ask"},
+		{Action: "web", Target: "github.com", Effect: "ask"},
 	} {
 		if err := rules.Add(r); err != nil {
 			t.Fatal(err)
@@ -43,6 +47,14 @@ func TestPermissionDecisions(t *testing.T) {
 		{"auto", "write", filepath.Join(home, "config", "console-token"), "deny"},
 		{"full", "write", ".git/config", "ask"},
 		{"auto", "write", ".git/hooks/example", "ask"},
+		{"default", "theora", "task_stop", "allow"},
+		{"default", "theora", "task_run", "ask"},
+		{"full", "theora", "task_add", "ask"},
+		{"default", "web", "docs.test", "allow"},
+		{"default", "web", "ask.docs.test", "ask"},
+		{"default", "web", "github.com", "ask"},
+		{"default", "web", "pypi.org", "allow"},
+		{"full", "web", "other.test", "ask"},
 	}
 	link := filepath.Join(project, "alias")
 	if runtime.GOOS == "windows" {

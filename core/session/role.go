@@ -11,6 +11,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/linediff"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
@@ -124,6 +125,14 @@ func (s *conversation) toolSpecs() []codex.ToolSpec {
 	return specs
 }
 
+// Aid is what a permission check can learn of a call beyond its arguments.
+type Aid struct {
+	// Read runs the read tool, for a shell command that only prints a file.
+	Read func(path string) (string, bool)
+	// Change is what a file tool would do to its file. It gives nil when that cannot be told.
+	Change func(context.Context) *linediff.Change
+}
+
 func (s *conversation) permitTool(ctx context.Context, call codex.Item) (string, error) {
 	if s.Role == "assistant" {
 		if s.Permit == nil {
@@ -131,8 +140,11 @@ func (s *conversation) permitTool(ctx context.Context, call codex.Item) (string,
 		}
 		// MCP checks the arguments delivered to the server after extracting the reader question.
 		if !strings.HasPrefix(call.Name, "mcp__") {
-			var read func(string) (string, bool)
-			if call.Name == "shell" {
+			var aid Aid
+			switch call.Name {
+			case "write", "edit":
+				aid.Change = func(ctx context.Context) *linediff.Change { return s.plannedChange(ctx, call) }
+			case "shell":
 				if _, err := s.builtinArgs(call); err != nil {
 					return "error: " + err.Error(), nil
 				}
@@ -140,9 +152,9 @@ func (s *conversation) permitTool(ctx context.Context, call codex.Item) (string,
 				if err != nil {
 					return "", err
 				}
-				read = func(path string) (string, bool) { return s.read(e, path) }
+				aid.Read = func(path string) (string, bool) { return s.read(e, path) }
 			}
-			out, err := s.Permit(ctx, call, read)
+			out, err := s.Permit(ctx, call, aid)
 			if out != "" || err != nil {
 				return out, err
 			}

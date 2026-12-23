@@ -66,6 +66,11 @@ func (x *executor) decideNetwork(ctx context.Context, host string, port int, com
 		return allow, reason
 	}
 	l := x.l
+	if kept, err := l.kept(Pending{Action: "web", Target: host}); err != nil {
+		return false, err.Error()
+	} else if kept != nil {
+		return true, "사람이 이 대화 동안 허용함"
+	}
 	allow, reason := x.network.Decide(ctx, host, port, func() (bool, string) {
 		mode := l.currentMode()
 		if mode == "auto" {
@@ -98,6 +103,9 @@ func (l *live) permitMCP(ctx context.Context, p Pending, args json.RawMessage) (
 	if d.Effect == "deny" {
 		return blocked + "거부 규칙 mcp " + d.Rule.Target, nil
 	}
+	if kept, err := l.kept(p); err != nil || kept != nil {
+		return "", err
+	}
 	if mode != "auto" && mode != "full" {
 		p.Kind = "permission"
 		out, err := l.ask(ctx, &p)
@@ -108,8 +116,7 @@ func (l *live) permitMCP(ctx context.Context, p Pending, args json.RawMessage) (
 			return out, err
 		}
 	} else {
-		r := l.actionJudge(true).MCP(ctx, l.turnWork(), p.Target, args)
-		l.step.ruled(r)
+		r := l.review(fingerprint(p.Target, sameArguments(args)), func() judge.Ruling { return l.actionJudge(true).MCP(ctx, l.turnWork(), p.Target, args) })
 		if r.Effect == "deny" {
 			return blocked + r.Reason.Error(), nil
 		}
