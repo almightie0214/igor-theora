@@ -198,7 +198,7 @@ func (s *conversation) finishBackground() error {
 			item := message(fmt.Sprintf("background %d: %s", id, result))
 			s.work.Item = len(s.log.ends)
 			s.log.add("status", item, s.work)
-			s.record(Event{Item: &item, Work: s.work})
+			s.recordCompletion(item, s.work)
 		}
 	}
 	return errors.Join(errs...)

@@ -38,9 +38,14 @@ func (s *conversation) deliverBackground(ctx context.Context) {
 		s.appendTail(index, backgroundExcerpt(index, item), "")
 		res.Stdout, res.Stderr, res.Note = nil, nil, ""
 		s.completed[id] = shellResult(res, done, err)
-		if s.Role == "implementer" {
-			s.record(Event{Item: &item, Work: &fact})
-		}
+		s.recordCompletion(item, &fact)
+	}
+}
+
+// recordCompletion tells a Task how a background command ended. A conversation follows its commands itself, and would take the message for a reply of its assistant.
+func (s *conversation) recordCompletion(item codex.Item, fact *WorkFact) {
+	if s.Role == "implementer" {
+		s.record(Event{Item: &item, Work: fact})
 	}
 }
 
