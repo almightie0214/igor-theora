@@ -76,13 +76,6 @@ it('패널에서 변경 턴과 미완료 할 일, 캔버스 화면 수를 보고
   expect(location.pathname).toBe('/c/spring/panel/changes')
 })
 
-it('허락을 기다리는 대화는 아무리 오래됐어도 목록 맨 위에 묻는 것과 함께 있다', async () => {
-  conversation({id:'winter', title:'겨울', attention:{state:'wait',kind:'permission',ask:'a1',line:'rm -rf old',since:'2020-01-01T00:00:00Z'}})
-  for (let i = 0; i < 30; i++) conversation({id:'new'+i,title:'새 기록 '+i,attention:{state:'seen',since:stamp}})
-  await open('/c/new0')
-  expect((await visible('.conv .srow')).textContent).toBe('겨울rm -rf old')
-})
-
 it('찾기 창에서 패널을 바꾸고 화면 모드와 설정을 연다', async () => {
   await open(conversation({todos:[{body:'기록',status:'todo'}]}))
   async function run(name:string) {

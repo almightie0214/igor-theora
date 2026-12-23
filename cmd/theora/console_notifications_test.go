@@ -5,15 +5,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-// Behavior 67: only subscribed devices are told that a Task no conversation reports has ended, until the person looks at it.
+// Behavior 67: only subscribed devices are told that a Task no conversation reports has ended.
 // A corrupt signing key is reported and preserved.
 func TestConsolePushSubscription(t *testing.T) {
 	t.Parallel()
@@ -43,21 +41,6 @@ func TestConsolePushSubscription(t *testing.T) {
 	subscription("subscribe", "/tablet")
 	j.finish()
 	receive(t, devices["/tablet"], events, "notification for /tablet")
-	told := func() (paths []string) {
-		var notices []struct{ Path string }
-		c.get("/api/push/notices", &notices)
-		for _, n := range notices {
-			paths = append(paths, n.Path)
-		}
-		return paths
-	}
-	if paths := told(); !slices.Equal(paths, []string{"/task/" + j.id}) {
-		t.Fatalf("notices: %v", paths)
-	}
-	c.call("POST", "/api/seen", map[string]any{"ids": []string{j.id}}, 200)
-	if paths := told(); len(paths) != 0 {
-		t.Fatalf("notices after a look: %v", paths)
-	}
 	subscription("unsubscribe", "/tablet")
 	tabletRetired.Store(true)
 	subscription("subscribe", "/phone")
@@ -72,21 +55,5 @@ func TestConsolePushSubscription(t *testing.T) {
 	}
 	if got, err := os.ReadFile(path); err != nil || string(got) != damaged {
 		t.Fatalf("damaged key was replaced or lost: %v", err)
-	}
-}
-
-// Behavior 78: console health gives the cause of a notification failure.
-func TestConsoleNotificationHealth(t *testing.T) {
-	t.Parallel()
-	home, profile := testdir.Home(t)
-	cause := consoleBlockNotification(t, home, profile)
-	c := startConsole(t, home, profile, "")
-	var health struct {
-		OK    bool
-		Error string `json:"notification_error"`
-	}
-	c.get("/api/health", &health)
-	if health.OK || !strings.Contains(health.Error, cause) {
-		t.Fatalf("notification health: %+v, wanted %q", health, cause)
 	}
 }

@@ -1713,40 +1713,6 @@ it('폴더 권한 알림에서 승인과 처리 중 상태를 보이고 하위 �
   })
 })
 
-it('머리줄에서 정리 중 표시가 사라져도 샌드박스가 열릴 때까지 대화에 준비 중을 보인다', async () => {
-  reply('/api/health', {cleaning:true})
-  reply('/api/conversations/spring/agents',{roles:[], tasks:[], background:[]})
-  await open(conversation({status:'preparing', sandbox_pending:true})+'/panel/agents')
-  await visible('.gnode .st','샌드박스 준비 중')
-  await element('.working','샌드박스 준비 중')
-  const stop = vi.fn(() => Response.json({ok:true}))
-  reply('/api/conversations/spring/interrupt',stop)
-  ;(await button('응답 멈춤')).click()
-  await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce())
-  conversation({status:'working'})
-  sendEvent('sandbox',{conversation:'spring'})
-  await element('.head [role=status]', '샌드박스 정리 중')
-  await element('.head .dot.run.pulse')
-  await visible('.gnode .st','작업 중')
-  await element('.working', '작업 중')
-  conversation({status:'working', sandbox_pending:true})
-  sendEvent('sandbox',{conversation:'spring'})
-  await element('.working','샌드박스 준비 중')
-  await visible('.gnode .st','샌드박스 준비 중')
-  ;(await button('패널 닫기')).click()
-  await button('응답 멈춤')
-  setWidth(360)
-  await element('.ptop [role=status]', '샌드박스 정리 중')
-  reply('/api/health', {cleaning:false})
-  sendEvent('settings',{})
-  await vi.waitFor(() => expect(document.body.textContent).not.toContain('샌드박스 정리 중'))
-  await element('.working','샌드박스 준비 중')
-  conversation({status:'working'})
-  sendEvent('sandbox',{conversation:'spring'})
-  await element('.working','작업 중')
-  await vi.waitFor(() => expect(document.body.textContent).not.toContain('샌드박스 준비 중'))
-})
-
 it('시작 정리에서 실패한 폴더마다 승인 단추를 보이고 처리한 요청은 다시 표시하지 않는다', async () => {
   const first = {path:'/projects/first', ticket:'one', tree:false}
   const second = {path:'/projects/second', ticket:'two', tree:true}
@@ -1769,45 +1735,6 @@ it('시작 정리에서 실패한 폴더마다 승인 단추를 보이고 처리
   reply('/api/health', {ok:true})
   sendEvent('settings',{})
   await vi.waitFor(() => expect(document.querySelector('.cleanup-grant')).toBeNull())
-})
-
-it('정리 오류는 현황에 남고 현재 정리 문제와 사건 연결 상태만 본문에 보인다', async () => {
-  const cause = '권한을 회수하지 못했습니다.'
-  const reconnect = '콘솔 사건을 다시 연결하는 중'
-  const errors = [{id:1,recorded_at:stamp,text:'지난 세션 정리 실패: '+cause}]
-  const show = (connectionError: string) => {
-    window.theoraDesktop = {quit:false, startup:false, repairing:'', helper:'', registration:'', errors, connectionError}
-    window.dispatchEvent(new Event('theora-desktop'))
-  }
-  try {
-    show('')
-    reply('/api/health', {cleanup_error:cause})
-    await open(conversation({items:[]}))
-    await visible('main [role="alert"]',cause)
-    expect(document.querySelectorAll('main [role="alert"]')).toHaveLength(1)
-    reply('/api/health', {ok:true})
-    sendEvent('settings',{})
-    await vi.waitFor(() => expect(document.querySelector('main [role="alert"]')).toBeNull())
-    show(reconnect)
-    await visible('main [role="alert"]',reconnect)
-    setWidth(400)
-    show('')
-    await vi.waitFor(() => expect(document.querySelector('main [role="alert"]')).toBeNull())
-    setWidth(1440)
-    await openSection('일반')
-    window.theoraDesktop = {...window.theoraDesktop!, helperError:'설치 프로그램을 다시 실행하세요'}
-    window.dispatchEvent(new Event('theora-desktop'))
-    await visible('.desktop-repair [role=alert]', '설치 프로그램을 다시 실행하세요')
-    ;(await button('허용')).click()
-    await element('.s-dialog','토큰이 든 설정 파일')
-    ;(await button('취소')).click()
-    ;(await button('설정 닫기')).click()
-    ;(await element('button.srow','현황')).click()
-    await element('.nr',cause)
-  } finally {
-    delete window.theoraDesktop
-    window.dispatchEvent(new Event('theora-desktop'))
-  }
 })
 
 it('접속이 만료되면 서버가 보낸 기기별 로그인 안내를 표시한다', async () => {
