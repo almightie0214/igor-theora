@@ -8,6 +8,7 @@ import type { Conversation } from './conversation'
 import { useNow } from './Quota'
 import { ago, relative } from './detail'
 import { Icon } from './icons'
+import { readLink } from './link'
 import { usePreferences } from './preferences'
 import { sections } from './route'
 import { SearchList, type Found } from './SearchList'
@@ -39,8 +40,10 @@ function Peek({chat, event, query}: {chat: Conversation; event?: number; query: 
     <div className="dim"><Icon name="record"/>{ago(chat.active_at || chat.opened_at, now)}</div></div>
 }
 
-export default function Find({start, tasks, conversations, live, projects, here, repo, openFile, openAt, close, navigate}: {
+export default function Find({start, tasks, every, conversations, live, projects, here, repo, openFile, openAt, close, navigate}: {
   start: FindKind; conversations: Conversation[]; tasks: Task[]; projects: Project[]; live: Attentions
+  /** The Tasks of all projects, for a pasted address. */
+  every: Task[]
   /** The project on the screen, empty without one. */
   here: string
   /** The open conversation's folder. Without a conversation there is no panel to open a file in. */
@@ -57,7 +60,7 @@ export default function Find({start, tasks, conversations, live, projects, here,
   // The window stays when another find key is pressed over it.
   const [from, setFrom] = useState(start)
   if (from !== start) {setFrom(start); setKind(start); setTyped('')}
-  const query = typed.trim().toLowerCase(), settled = useSettled(query)
+  const link = readLink(typed), query = link ? '' : typed.trim().toLowerCase(), settled = useSettled(query)
   const wanted = (k: FindKind) => kind === k || kind === 'all'
   const files = useFiles(repo && wanted('files') && (query || kind === 'files') ? repo : '', query)
   // What is found under all kinds together shows the first few of each.
@@ -100,6 +103,10 @@ export default function Find({start, tasks, conversations, live, projects, here,
       ...offered(),
     ].filter(r => has(r.name, query)))
   }
+  // A pasted address leads to one place.
+  const linked = link && (link.conversation ? conversations.find(c => c.id === link.conversation) : every.find(t => t.id === link.id))
+  if (link) rows.splice(0, rows.length, ...linked ? [{id: linked.id, chat: link.conversation, icon: 'link' as const, name: link.conversation ? linked.title || linked.id : linked.id + ' ' + linked.title,
+    detail: projectName(projects, 'playground' in linked && linked.playground ? '' : linked.repo), side: linked.archived && say('보관됨'), place: link.path, run: () => navigate(link.path)}] : [])
   const kinds: [FindKind, string][] = [['all', say('전체')], ['chats', say('대화')], ...tasks.length ? [['tasks', 'Task'] as [FindKind, string]] : [],
     ...repo ? [['files', say('파일#여럿')] as [FindKind, string]] : [], ['stars', say('별표#여럿')], ['actions', say('동작')]]
   function type(value: string) {
@@ -114,7 +121,7 @@ export default function Find({start, tasks, conversations, live, projects, here,
   return <Dialog isOpen className="find-win" aria-label={say('찾기')} onOpenChange={open => {if (!open) close()}}>
     <div className="find-body"><div className="find-main">
       <SearchList label={say('찾기')} placeholder={say('대화, 파일, 동작 찾기')} query={typed} setQuery={type} onMark={setMarked} rows={rows.map(r => ({...r, run: () => {close(); requestAnimationFrame(r.run)}}))}
-        none={searching ? say('찾는 중…') : undefined}>
+        none={link ? say('이 콘솔에 없는 주소입니다') : searching ? say('찾는 중…') : undefined}>
         <div className="find-kinds" role="group" aria-label={say('찾을 것')} onMouseDown={e => e.preventDefault()}>
           {kinds.map(([id, name]) => <button key={id} aria-pressed={id === kind} onClick={() => setKind(id)}>{name}</button>)}
           <span className="gap"/><button onClick={() => act('project')}>{say('프로젝트')} <kbd>{keyOf('project')}</kbd></button></div>

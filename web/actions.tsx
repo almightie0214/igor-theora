@@ -46,6 +46,7 @@ const table = {
   rename: {name: say('대화 이름 바꾸기'), group: 'move', key: 'F2', icon: 'pencil'},
   unsettle: {name: say('확인 필요로 바꾸기'), group: 'move', icon: 'unread'},
   snooze: {name: say('나중에 다시 보기'), group: 'move', icon: 'alarm'},
+  copyLink: {name: say('대화 주소 복사'), group: 'move', icon: 'link'},
   save: {name: say('마크다운으로 저장'), group: 'move', icon: 'export'},
   archive: {name: say('이 대화 보관'), group: 'move', icon: 'archive'},
   newTab: {name: say('새 탭'), group: 'tabs', key: 'Alt+T', app: 'Ctrl+T', icon: 'plus', terminal: true},

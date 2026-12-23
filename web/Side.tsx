@@ -1,7 +1,7 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Ref, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Under, useActions } from './actions'
-import { conversationEndpoint, errorText, isRunning, panelPath, request, taskEndpoint, taskPath, type AccountList, type Project, type Task } from './api'
+import { conversationEndpoint, conversationPath, errorText, isRunning, panelPath, request, taskEndpoint, taskPath, type AccountList, type Project, type Task } from './api'
 import type { Attentions, Item } from './attention'
 import { Chat, type CardContent, type VisualActions } from './Chat'
 import { ChatError } from './ChatError'
@@ -12,6 +12,7 @@ import type { Conversation } from './conversation'
 import type { Detail } from './detail'
 import type { Draft } from './draft'
 import { saveChat } from './exportChat'
+import { copyLink } from './link'
 import { LoadingChat } from './Loading'
 import { ErrorBand } from './Panel'
 import { Pane, type PaneProps } from './Panes'
@@ -188,6 +189,7 @@ export function Side({around, route, draft, pane, alone, taken, repo, selectRepo
   const title = around.conversations.find(c => c.id === conv)?.title || view?.title || conv
   const item = around.items.find(i => i.id === (conv || openTask))
   useActions({
+    copyLink: !!view && (() => void copyLink(conversationPath(conv))),
     save: !!view && (() => void saveChat(conv, title).catch(toastFailure)),
     archive: !!view && (!item || isIdle(item)) && (() => void around.archive('conversation', conv).catch(toastFailure)),
     rename: !!view && (() => rows.value.rename(conv, 'title')),

@@ -479,7 +479,7 @@ function App({desktop}: {desktop: boolean}) {
       </SettingsModal>}
       {over && <Suspense fallback={null}>{over === 'keys' || over === 'guide' ? <Help tab={over} choose={setOver} ask={ask} close={() => setOver('')}/> :
         over === 'projects' ? <Projects projects={projects?.data || []} chosen={project} none={{name: say('모든 프로젝트'), icon: 'folders'}} pick={selectProject} close={() => setOver('')}/> :
-        <Find start={over} conversations={convList} live={attention} here={chat?.playground ? '' : repo} openAt={openAt} tasks={scoped} projects={projects?.data || []} repo={chat?.repo || ''} openFile={path => navigate(panelPath(conv, 'file', {path}))} close={() => setOver('')} navigate={navigate}/>}</Suspense>}
+        <Find start={over} conversations={convList} live={attention} here={chat?.playground ? '' : repo} openAt={openAt} tasks={scoped} every={allTasks} projects={projects?.data || []} repo={chat?.repo || ''} openFile={path => navigate(panelPath(conv, 'file', {path}))} close={() => setOver('')} navigate={navigate}/>}</Suspense>}
       {!phone && layout && <Recent here={now ? '' : route.side} exists={exists} about={about} project={projectOf} go={navigate}/>}
       <Tips/>
       {rows.over}

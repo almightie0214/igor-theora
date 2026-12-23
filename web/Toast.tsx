@@ -22,8 +22,8 @@ export const toast = (text: string, undo?: () => unknown, gone?: () => void) => 
 export const toastFailure = (e: unknown) => show({text: errorText(e), failed: true})
 
 /** Copies words where no button can show that it was done. */
-export const copyAndSay = (...words: Parameters<typeof copyWords>) =>
-  copyWords(...words).then(() => toast(say('복사했습니다')), () => toast(say('클립보드에 복사할 수 없음')))
+export const copyAndSay = (text: string, html?: string, told = say('복사했습니다')) =>
+  copyWords(text, html).then(() => toast(told), () => toast(say('클립보드에 복사할 수 없음')))
 
 export function Toast() {
   const notice = useSyncExternalStore(subscribe, () => shown)

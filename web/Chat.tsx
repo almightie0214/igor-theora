@@ -29,6 +29,7 @@ import { ChatOutline } from './ChatOutline'
 import type { AddComment } from './Code'
 import type { StreamPart } from './events'
 import { usePreferences, workLevels } from './preferences'
+import { copyLink } from './link'
 import { copyAndSay, toast, toastFailure } from './Toast'
 import { TurnChanges } from './TurnChanges'
 import { turnRows, type Turn } from './turns'
@@ -106,10 +107,10 @@ function MoreCopies({text,last,address,starred,star}: {text: string; last?: stri
   const {show,setShow,box,onKeyDown} = useMenu<HTMLSpanElement>()
   const button = useRef({x: 0, y: 0})
   useFloating(show, box, button.current, () => box.current?.closest('.chat'), () => setShow(false))
-  const choose = (...words: [string,string?]) => {
+  const choose = (copy: Promise<void>) => {
     setShow(false)
     box.current?.querySelector<HTMLElement>('[aria-haspopup=menu]')?.focus()
-    void copyAndSay(...words)
+    void copy
   }
   return <span className="more-copies" ref={box} onKeyDown={onKeyDown}>
     <IconButton name="more" label={say('다르게 복사')} aria-haspopup="menu" aria-expanded={show} onClick={e => {
@@ -120,9 +121,9 @@ function MoreCopies({text,last,address,starred,star}: {text: string; last?: stri
     {show && <span className="menu on card" role="menu" aria-label={say('다르게 복사')}>
       {/* A phone has no room for one more button under an answer. */}
       {matchMedia('(max-width: 759.98px)').matches && <button role="menuitem" onClick={() => {setShow(false); star()}}><Icon name="star"/>{starred ? say('별표 떼기') : say('별표')}</button>}
-      <button role="menuitem" onClick={() => choose(text,toHtml(text))}><Icon name="copy"/>{say('서식 있는 글로 복사')}</button>
-      {last !== undefined && <button role="menuitem" onClick={() => choose(last)}><Icon name="copy"/>{say('마지막 답만 복사')}</button>}
-      <button role="menuitem" onClick={() => choose(address)}><Icon name="link"/>{say('메시지 주소 복사')}</button></span>}
+      <button role="menuitem" onClick={() => choose(copyAndSay(text,toHtml(text)))}><Icon name="copy"/>{say('서식 있는 글로 복사')}</button>
+      {last !== undefined && <button role="menuitem" onClick={() => choose(copyAndSay(last))}><Icon name="copy"/>{say('마지막 답만 복사')}</button>}
+      <button role="menuitem" onClick={() => choose(copyLink(address))}><Icon name="link"/>{say('메시지 주소 복사')}</button></span>}
   </span>
 }
 
@@ -310,7 +311,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
       {it.id > 0 && <IconButton name="star" className="starb" label={starred ? say('별표 떼기') : say('별표')} aria-pressed={starred} onClick={() => void star(it)}/>}
       <CopyButton text={textOf(it)} label={it.kind === 'human' ? say('내 메시지 복사') : say('답변 복사')}/>
       {it.kind === 'assistant' && <MoreCopies text={textOf(it)} last={it === lastAnswer ? undefined : textOf(lastAnswer)} starred={starred} star={() => void star(it)}
-        address={location.origin+conversationPath(view.id)+'#item-'+it.id}/>}
+        address={conversationPath(view.id)+'#item-'+it.id}/>}
     </span>
   }
   function content(it: Item, turn?: Turn, sent = false) {

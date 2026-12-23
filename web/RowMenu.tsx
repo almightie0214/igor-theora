@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { request } from './api'
+import { conversationPath, request } from './api'
 import { untilText, type Item } from './attention'
 import type { Label } from './conversation'
 import { timeOf } from './detail'
 import { copyChat, saveChat } from './exportChat'
 import { Icon, IconButton, type Shape } from './icons'
+import { copyLink } from './link'
 import { useFloating, useMenu, type Point } from './menu'
 import { Summary } from './Summary'
 import { say } from './text'
@@ -63,6 +64,7 @@ export function RowMenu({id, rows, place, at, first, choices, put, snooze, close
       {page === 'snooze' && times().map(([name, icon, until]) => line({name, icon, side: until === 'answer' ? undefined : timeOf(until), run: () => snooze(id, until)}))}
       {page === 'export' && line({name: say('마크다운으로 저장'), icon: 'export', run: () => saveChat(id, title)})}
       {page === 'export' && line({name: say('마크다운으로 복사'), icon: 'copy', run: () => copyChat(id, title)})}
+      {page === 'export' && line({name: say('주소 복사'), icon: 'link', run: () => copyLink(conversationPath(id))})}
       {page === 'label' && <Labels now={item?.chat?.label?.id} labeled={rows.some(i => i.chat?.label)} ready={start} choose={choose} set={label => put(rows.filter(i => i.chat).map(i => i.id), {label})}/>}
     </div>
   </div>
