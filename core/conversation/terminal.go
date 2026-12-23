@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
@@ -30,8 +31,8 @@ func (s *Screen) write(p []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.tail = append(s.tail, p...)
-	if over := len(s.tail) - screenKeep; over > 0 {
-		s.tail = s.tail[:copy(s.tail, s.tail[over:])]
+	if len(s.tail) > screenKeep {
+		s.tail = s.tail[:copy(s.tail, ending(s.tail, screenKeep))]
 	}
 	for ch := range s.watchers {
 		select {
@@ -48,7 +49,21 @@ func (s *Screen) write(p []byte) {
 func (s *Screen) recent(n int) []byte {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return slices.Clone(s.tail[max(0, len(s.tail)-n):])
+	return slices.Clone(ending(s.tail, n))
+}
+
+// ending is the end of p, at most n bytes, which starts with a whole character.
+func ending(p []byte, n int) []byte {
+	if len(p) <= n {
+		return p
+	}
+	p = p[len(p)-n:]
+	for i := range min(len(p), utf8.UTFMax) {
+		if utf8.RuneStart(p[i]) {
+			return p[i:]
+		}
+	}
+	return p
 }
 
 // finish ends the stream for its watchers; why says how, as the view shows it.
