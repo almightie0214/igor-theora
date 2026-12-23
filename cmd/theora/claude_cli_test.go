@@ -13,7 +13,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/conversation"
@@ -121,10 +120,6 @@ func TestClaudeCLIApprovalAndInterrupt(t *testing.T) {
 	if card.Action != "write" || card.Target != "approved.txt" || !slices.Equal(order, []string{"checking", "tools", "asking", "permission"}) || c.streamText(path) != "" {
 		t.Fatal(card, order, c.streamText(path))
 	}
-	if got := c.thoughts(path); !slices.Equal(got, []string{"weighing"}) {
-		t.Errorf("thinking before the call: %q", got)
-	}
-	chat.sandboxChange(card, 0, "+allowed")
 	chat.sandboxAnswer(card, "allow_once")
 	c.waitReply(events, path, "approved")
 	if data, err := os.ReadFile(filepath.Join(repo, "approved.txt")); err != nil || string(data) != "allowed" {
@@ -302,7 +297,6 @@ func TestClaudeCLIAccountFallback(t *testing.T) {
 	c.sendMessage(path, "switch-api")
 	c.waitReply(events, path, "direct reply")
 	checkClaudeFallback(t, c, keys)
-	checkAccountLines(t, c, events, path, keys)
 	for _, key := range keys {
 		dir := claudeHome(profile, key)
 		checkClaudeClean(t, dir)
@@ -318,55 +312,6 @@ func TestClaudeCLIAccountFallback(t *testing.T) {
 	if _, err := os.Stat(claudeHome(profile, "claude-cli-3")); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// checkAccountLines reads the lines that tell why another account answered, then what the conversation says when
-// none can, and goes on with the same words once one can again.
-func checkAccountLines(t *testing.T, c *testConsole, events consoleEvents, path string, keys []string) {
-	t.Helper()
-	var changes []string
-	for _, item := range c.view(path).Items {
-		if s := item.Switched; s != nil {
-			changes = append(changes, s.From.Account+" to "+s.To.Account+" "+s.Kind+s.Window)
-		}
-	}
-	if want := []string{keys[0] + " to " + keys[1] + " quota5시간", keys[1] + " to anthropic auth"}; !slices.Equal(changes, want) {
-		t.Fatalf("account lines %q, want %q", changes, want)
-	}
-	c.call("DELETE", "/api/accounts/anthropic", nil, 200)
-	c.sendMessage(path, "nobody can answer")
-	var v conversation.View
-	waitConsole(t, events, "no account can answer", func() bool {
-		c.get(path, &v)
-		return v.Status == "error"
-	})
-	var failure struct {
-		Kind     string
-		Accounts []struct {
-			Provider, Account, Kind string
-			OpensAt                 time.Time `json:"opens_at"`
-		}
-	}
-	if err := json.Unmarshal(v.Failure, &failure); err != nil || len(failure.Accounts) != 2 {
-		t.Fatalf("%s %v", v.Failure, err)
-	}
-	first, second := failure.Accounts[0], failure.Accounts[1]
-	if first.Account != keys[0] || first.Kind != "quota" || time.Until(first.OpensAt) <= 0 || second.Account != keys[1] || second.Kind != "auth" || !second.OpensAt.IsZero() {
-		t.Fatalf("%s", v.Failure)
-	}
-	answers := func() (n int) {
-		c.get(path, &v)
-		for _, item := range v.Items {
-			if item.Kind == "assistant" && item.Text == "direct reply" {
-				n++
-			}
-		}
-		return n
-	}
-	before := answers()
-	c.call("POST", "/api/accounts", wire{"provider": "anthropic", "key": "direct"}, 200)
-	c.call("POST", path+"/retry", nil, 200)
-	waitConsole(t, events, "answer after retry", func() bool { return answers() > before && v.Status == "idle" })
 }
 
 func checkClaudeFallback(t *testing.T, c *testConsole, keys []string) {

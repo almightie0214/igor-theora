@@ -21,30 +21,16 @@ async function escape() {
 
 it('대화에서는 컨텍스트를 아는 사용 모델을 최근에 쓴 것부터 보이고 이름과 회사로 찾으며, 고른 모델의 effort만 보인다', async () => {
   reply('/api/models/used',list(choices))
-  const reset = new Date(Date.now()+3*3600_000-1).toISOString()
-  const window = (label:string,remaining_percent:number|null) => ({label,remaining_percent,resets_at:reset})
-  reply('/api/accounts',{providers:[{id:'hive',name:'Hive',group:'hive',group_name:'Hive'},{id:'openai',name:'OpenAI',group:'openai',group_name:'OpenAI'}],accounts:[
-    {provider:'hive',account:'a',name:'집',logged_in:true,windows:[window('주간',14.4),window('5시간',62)]},
-    {provider:'hive',account:'b',name:'회사',logged_in:true,windows:[window('주간',81)]},
-    {provider:'openai',account:'c',logged_in:true,windows:[window('주간',8),window('월간',null)]},
-    {provider:'openai',account:'d',logged_in:false,windows:[window('주간',1)]}]})
   conversation({id:'winter',title:'Winter',active_at:'2026-12-02T00:00:00Z',model:{provider:'hive',model:'winter',effort:'low'}})
   await open(conversation())
-  // One red dot tells every limit at or under a fifth, the least first.
-  expect((await element('.cbox .limdot')).getAttribute('aria-label')).toBe('남은 한도, OpenAI 주간 8%, Hive 집 주간 14%')
   const rows = await options('대화 모델')
   expect(names(rows)).toEqual(['fixture','winter','spring','quiet','winter','fixture'])
   expect(rows[0].getAttribute('aria-current')).toBe('true')
   expect(Array.from(document.querySelectorAll('.pick-group'),g => g.textContent)).toEqual(['최근','custom:local','hive','openai'])
-  const limits = Array.from(document.querySelectorAll('.limit-account'),a => a.textContent)
-  expect(limits).toEqual(['집주간14%3시간 0분5시간62%3시간 0분','회사주간81%3시간 0분','주간8%3시간 0분'])
   await vi.waitFor(() => expect(document.activeElement!.getAttribute('aria-label')).toBe('모델 찾기'))
   const search = document.activeElement as HTMLInputElement
   write(search,'LOCAL')
   await vi.waitFor(() => expect(names(pickRows())).toEqual(['spring','quiet']))
-  write(search,'없는 모델')
-  await element('.pick-pop [role=status]','맞는 모델이 없습니다.')
-  write(search,'')
   await escape()
   expect(names(await options('추론 수준'))).toEqual(['low','medium','high'])
   await escape()

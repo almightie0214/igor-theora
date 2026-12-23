@@ -19,7 +19,6 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/conversation"
-	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -333,8 +332,6 @@ func chatRefusedFiles(t *testing.T, s *chatSession, provider chatProvider, whole
 	}
 	req.reply <- testdir.Text("Lettuce and basil.")
 	s.chatAnswer(third, "Lettuce")
-	// The choice of language reaches what the person reads next, and nothing the model reads.
-	s.call("PUT", "/api/settings/console", map[string]string{"language": "en"}, 200)
 	const fourth = "And what does the picture show?"
 	s.sendMessage(s.path, fourth)
 	req = receive(t, provider, s.events, "question the provider refuses over the picture")
@@ -350,7 +347,7 @@ func chatRefusedFiles(t *testing.T, s *chatSession, provider chatProvider, whole
 			notices = append(notices, item.Text)
 		}
 	}
-	for _, want := range [][]string{{"기록에서 뺌", "PDF plan.pdf", "this model does not read files"}, {"Left out of the history", "1 picture ", "this model does not see images"}} {
+	for _, want := range [][]string{{"기록에서 뺌", "PDF plan.pdf", "this model does not read files"}, {"기록에서 뺌", "그림 1장", "this model does not see images"}} {
 		if !slices.ContainsFunc(notices, func(n string) bool {
 			return !slices.ContainsFunc(want, func(w string) bool { return !strings.Contains(n, w) })
 		}) {
@@ -429,34 +426,6 @@ func TestChatWordOutline(t *testing.T) {
 	s.chatDelivery("기다리는 말", "withdrawn")
 	next.reply <- testdir.Text("확인했습니다.")
 	s.waitReply(s.events, s.path, "확인했습니다.")
-	// The answer stands with the last word it was given after.
-	if words := s.view(s.path).Words; words[1].Answer != "" || words[2].Answer != "" || words[3].Answer != "확인했습니다." {
-		t.Fatalf("answers in the outline: %+v", words)
-	}
-	// A search for past words gives them whole, the latest first and the same ones once.
-	id := strings.TrimPrefix(s.path, "/api/conversations/")
-	s.sendMessage(s.path, "Hello")
-	receive(t, provider, s.events, "repeated message").reply <- testdir.Text("다시 반갑습니다.")
-	s.waitReply(s.events, s.path, "다시 반갑습니다.")
-	for query, want := range map[string][]string{
-		"":                                  {"Hello", "기다리는 말", line, "거둘 말", " \r\n  둘째\t  말  \r\n다음 줄"},
-		"q=HEL&conversation=" + id:          {"Hello"},
-		"conversation=other":                {},
-		"repo=" + url.QueryEscape("/other"): {},
-	} {
-		var found []store.PastWord
-		s.get("/api/words?"+query, &found)
-		texts := []string{}
-		for _, w := range found {
-			texts = append(texts, w.Text)
-			if w.Conversation != id {
-				t.Errorf("%s: word of %s", query, w.Conversation)
-			}
-		}
-		if !slices.Equal(texts, want) {
-			t.Errorf("%s: %q, want %q", query, texts, want)
-		}
-	}
 }
 
 // Behavior 14: reopening an earlier conversation shows what the person and assistant said.

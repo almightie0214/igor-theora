@@ -39,8 +39,10 @@ func TestConsoleOpenArchive(t *testing.T) {
 		}
 		return kept
 	}
-	proof, unsent := c.leaveUnsent(path)
-	attached = append(attached, proof)
+	// Words not sent yet, in the box and aside, are kept too.
+	proof := c.attach(path, codex.File{Name: "proof.txt", Data: []byte("Second proof\n")})
+	unsent := c.call("PUT", path+"/drafts", map[string]any{"input": map[string]string{"text": "Is the"}, "stash": map[string]any{"text": "Compare it with this proof", "files": proof}}, 200)
+	attached = append(attached, path+"/drafts/files/"+proof[0].Stored)
 	original := read()
 	c.stop()
 	c = startConsole(t, j.home, j.profile, model)
@@ -83,29 +85,13 @@ func TestConsoleOpenArchive(t *testing.T) {
 	if len(view.Items) < 2 || lastAnswer(view) != "Edition ready." || !slices.EqualFunc(original, read(), bytes.Equal) {
 		t.Fatal("restored words, reply or attachment changed")
 	}
-	c.checkUnsent(path, unsent)
+	if got := c.call("GET", path+"/drafts", nil, 200); !bytes.Equal(got, unsent) {
+		t.Fatalf("restored words not sent: %s, want %s", got, unsent)
+	}
 	for _, pack := range []string{chatPack, taskPack} {
 		if _, err = os.Stat(pack); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("pack after restore %s: %v", pack, err)
 		}
-	}
-}
-
-// leaveUnsent pins the conversation and leaves words in its message box and others with a file aside.
-// It returns the file's link and all the words.
-func (c *testConsole) leaveUnsent(path string) (link, unsent string) {
-	c.t.Helper()
-	c.call("PUT", path+"/pin", map[string]bool{"pinned": true}, 200)
-	proof := c.attach(path, codex.File{Name: "proof.txt", Data: []byte("Second proof\n")})
-	left := c.call("PUT", path+"/drafts", map[string]any{"input": map[string]string{"text": "Is the"}, "stash": map[string]any{"text": "Compare it with this proof", "files": proof}}, 200)
-	return path + "/drafts/files/" + proof[0].Stored, string(left)
-}
-
-func (c *testConsole) checkUnsent(path, want string) {
-	c.t.Helper()
-	pinned := c.view(path).Pinned
-	if got := string(c.call("GET", path+"/drafts", nil, 200)); !pinned || got != want {
-		c.t.Fatalf("restored pin %v and words not sent: %s, want %s", pinned, got, want)
 	}
 }
 

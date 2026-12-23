@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -132,16 +131,6 @@ func TestSRTConversationInstall(t *testing.T) {
 	}
 }
 
-// The conversation lists what it was allowed. A rule taken back from there leaves the list; saved again elsewhere, it is back.
-func (c *sandboxChat) takeBackRule() {
-	c.t.Helper()
-	const once = "allow_once shell node download.cjs"
-	rule := c.allowed("rule web node-dist.test", once)[0]
-	c.call("DELETE", "/api/permissions/"+strconv.Itoa(rule.N), rule.Rule, 200)
-	c.allowed(once)
-	c.call("POST", "/api/permissions", rule.Rule, 200)
-}
-
 // Behavior F3: saving a network card allows the same host in a fresh conversation.
 func TestSRTConversationNetworkCard(t *testing.T) {
 	t.Parallel()
@@ -168,60 +157,9 @@ func TestSRTConversationNetworkCard(t *testing.T) {
 		if got := c.sandboxResult("Download package"); !strings.Contains(got, "fixture package") {
 			t.Fatal(got)
 		}
-		if i == 0 {
-			c.takeBackRule()
-		}
 	}
 	if hits.Load() != 2 {
 		t.Fatalf("upstream calls %d", hits.Load())
-	}
-}
-
-// A command and a host allowed for the conversation run there without asking. The same command elsewhere still asks,
-// and so does a host that was taken back.
-func TestSRTConversationAllowedCommand(t *testing.T) {
-	t.Parallel()
-	testdir.SRT(t)
-	proxy := testdir.Upstream(t, func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "fixture package") })
-	c := sandboxConsole(t, proxy...)
-	for _, dir := range []string{"", "copy"} {
-		testdir.Write(t, filepath.Join(c.repo, dir, "download.cjs"), testdir.FetchHosts([]string{"node-dist.test"}))
-	}
-	c.sandboxOpen()
-	download := func(word, dir string) {
-		c.sandboxSend(word, testdir.CallReply("shell", "command", "node download.cjs", "dir", dir))
-	}
-	download("Download", ".")
-	p := c.sandboxPending()
-	if p.Action != "shell" || p.Keep != "conversation" {
-		t.Fatalf("shell card: %+v", p)
-	}
-	c.sandboxAnswer(p, "conversation")
-	p = c.sandboxPending()
-	if p.Action != "web" || p.Keep != "always" {
-		t.Fatalf("host card: %+v", p)
-	}
-	c.answerFor(p, "conversation", p.Target, 200)
-	for _, word := range []string{"Download", "Download again"} {
-		if word != "Download" {
-			download(word, ".")
-		}
-		if got := c.sandboxResult(word); !strings.Contains(got, "fixture package") {
-			t.Fatal(got)
-		}
-	}
-	download("Download the copy", "copy")
-	c.sandboxAnswer(c.sandboxPending(), "deny")
-	c.sandboxResult("Download the copy")
-	host := c.allowed("conversation web node-dist.test", "conversation shell node download.cjs")[0]
-	c.call("DELETE", c.path+"/allowed/"+host.ID, nil, 200)
-	download("Download once more", ".")
-	if p = c.sandboxPending(); p.Action != "web" {
-		t.Fatalf("card after the host was taken back: %+v", p)
-	}
-	c.sandboxAnswer(p, "deny")
-	if got := c.sandboxResult("Download once more"); strings.Contains(got, "fixture package") {
-		t.Fatal(got)
 	}
 }
 

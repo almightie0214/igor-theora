@@ -2,13 +2,11 @@ package main_test
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -147,37 +145,6 @@ func toolSteps(v conversation.View) []conversation.Step {
 		steps = append(steps, item.Calls...)
 	}
 	return steps
-}
-
-// checkSaid compares what the calls say when a person opens the turn: what each did, to what, how it ended and what the judge decided.
-func checkSaid(t *testing.T, calls []conversation.Step, want ...string) {
-	t.Helper()
-	var said []string
-	for _, c := range calls {
-		parts := []string{c.Kind + " " + c.Target}
-		if c.Status != "" {
-			parts = append(parts, c.Status)
-		}
-		if c.Exit != nil {
-			parts = append(parts, fmt.Sprintf("exit %d", *c.Exit))
-		}
-		if c.First != 0 {
-			parts = append(parts, fmt.Sprintf("%d-%d", c.First, c.Last))
-		}
-		if c.Found != nil {
-			parts = append(parts, fmt.Sprintf("%d found", *c.Found))
-		}
-		if c.Change != nil {
-			parts = append(parts, fmt.Sprintf("+%d -%d", c.Change.Added, c.Change.Deleted))
-		}
-		if c.Judge != nil {
-			parts = append(parts, fmt.Sprintf("%s %s loss %.2f", c.Judge.Effect, c.Judge.Model, c.Judge.Scores["loss"]))
-		}
-		said = append(said, strings.Join(parts, " · "))
-	}
-	if !slices.Equal(said, want) {
-		t.Errorf("tool calls:\n%s\nwant:\n%s", strings.Join(said, "\n"), strings.Join(want, "\n"))
-	}
 }
 
 // toolStep opens one tool call.

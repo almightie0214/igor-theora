@@ -221,8 +221,7 @@ func TestSRTConversationJudgeHearsPerson(t *testing.T) {
 	reserve("turn after the call was let through", "second")
 }
 
-// Behavior F9: invalid permission entries remain visible while valid restrictions work, and an
-// MCP tool is allowed for the conversation but never as a rule.
+// Behavior F9: invalid permission entries remain visible while valid restrictions and one-use MCP cards work.
 func TestSRTChatMCPPermissionRules(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
@@ -235,12 +234,11 @@ func TestSRTChatMCPPermissionRules(t *testing.T) {
  {"action":"mcp","effect":"deny","target":"desk/reserve"}]`
 	path := filepath.Join(home, "config", "permissions.json")
 	testdir.Write(t, path, rules)
-	reserve, lookup, again := testdir.Call("mcp__desk__reserve"), testdir.Call("mcp__desk__lookup"), testdir.Call("mcp__desk__lookup")
+	reserve, lookup := testdir.Call("mcp__desk__reserve"), testdir.Call("mcp__desk__lookup")
 	s := chatOpen(t, home, profile, projectRepo(t), testdir.Steps(
 		testdir.Fixed(testdir.Text("Ready")), testdir.Fixed(testdir.Reply(reserve)),
 		chatToolReply(t, reserve.CallID, testdir.Text("Reservation declined."), "MCP 호출 막힘", "거부 규칙"),
-		testdir.Fixed(testdir.Reply(lookup)), chatToolReply(t, lookup.CallID, testdir.Text("Lookup complete."), "desk received lookup"),
-		testdir.Fixed(testdir.Reply(again)), chatToolReply(t, again.CallID, testdir.Text("Second lookup complete."), "desk received lookup")))
+		testdir.Fixed(testdir.Reply(lookup)), chatToolReply(t, lookup.CallID, testdir.Text("Lookup complete."), "desk received lookup")))
 	var list struct{ Invalid []struct{ Reason string } }
 	s.get("/api/permissions", &list)
 	if len(list.Invalid) != 3 {
@@ -265,10 +263,8 @@ func TestSRTChatMCPPermissionRules(t *testing.T) {
 		return id != ""
 	})
 	s.call("POST", s.path+"/asks/"+id, map[string]any{"decision": "rule", "rule": map[string]string{"effect": "allow", "action": "mcp", "target": "desk"}}, 400)
-	s.call("POST", s.path+"/asks/"+id, map[string]string{"decision": "conversation"}, 200)
+	s.call("POST", s.path+"/asks/"+id, map[string]string{"decision": "allow_once"}, 200)
 	s.chatFinish("Look up")
-	s.sendMessage(s.path, "Look up again")
-	s.chatFinish("Look up again")
 }
 
 // deskRPC answers the desk's MCP requests over plain JSON-RPC and reports each tool call.

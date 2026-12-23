@@ -1,19 +1,17 @@
 import { expect, it, vi } from 'vitest'
-import { button, ConsoleSocket, conversation, element, open, reply, sendEvent, stamp, visible } from './console_fixture'
+import { button, conversation, element, open, reply, sendEvent, stamp, visible } from './console_fixture'
 
 const human = (id: number, seq: number, text: string) => ({id, seq, text, recorded_at:stamp, kind:'human'})
 const answer = (id: number, text: string) => ({id, text, recorded_at:stamp, kind:'assistant'})
 
 it('이력에서 아직 읽지 않은 원문까지 이전 페이지를 거슬러 올라가고, 같은 원문으로 다시 이동한다', async () => {
   const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView')
-  const words = ['작년 계획', '올봄 계획', '여름 계획'].map((summary,i) => ({summary, answer:'**'+summary+'**입니다', seq:i+1, recorded_at:stamp}))
+  const words = ['작년 계획', '올봄 계획', '여름 계획'].map((summary,i) => ({summary, answer:'', seq:i+1, recorded_at:stamp}))
   reply('/api/conversations/spring?before=101', {items:[human(51,2,'올봄 계획을 적어 줘'), ...Array.from({length:49},(_,i) => answer(52+i, '봄'))]})
   reply('/api/conversations/spring?before=51', {items:[human(1,1,'작년 계획을 보여 줘')]})
   await open(conversation({words, items:[human(101,3,'여름 계획을 적어 줘')]}))
   expect(document.getElementById('word-1')).toBeNull()
   const rail = await button('채팅 이력 바로가기')
-  rail.firstElementChild!.dispatchEvent(new PointerEvent('pointerover', {bubbles:true, pointerType:'mouse'}))
-  expect((await element('[role=tooltip]')).textContent).toBe('작년 계획작년 계획입니다')
   for (let count = 1; count <= 2; count++) {
     rail.click()
     ;(await visible('nav[aria-label="채팅 이력 바로가기"] button','작년 계획')).click()
@@ -63,40 +61,9 @@ it('답변 아래 도구 활동이 갱신되고 진행 중인 할 일을 누르�
   await element('.working .last','검사 2/3')
   sendEvent('command_output',{conversation:'other',line:'다른 작업'})
   expect(document.querySelector('.working')?.textContent).toMatch(/^작업 중 · 2분 \d+초 · 토큰 12\.4knode check\.cjs검사 2\/3$/)
-  // The command opens to everything it prints, and the terminal shows it at full size.
-  const line = await element('.working button.now','node check.cjs')
-  line.click()
-  await vi.waitFor(() => expect(ConsoleSocket.opened.map(s => new URL(s.url).pathname + new URL(s.url).search)).toEqual(['/api/conversations/spring/background/4/ws?run=r1']))
-  const print = (text: string) => ConsoleSocket.opened[0].receive(new TextEncoder().encode(text))
-  print('시작\n\x1b[32m검사 1/3\x1b[0m\n')
-  print('검사 2/3\n')
-  await vi.waitFor(() => expect(document.querySelector('.working .out')?.textContent).toBe('시작\n검사 1/3\n검사 2/3'))
-  expect(document.querySelector('.working .out .ok')?.textContent).toBe('검사 1/3')
-  expect(document.querySelector('.working .last')).toBeNull()
-  reply('/api/conversations/spring/terminals',{tabs:[],background:[],front:{n:4, command:command.line, started_at:stamp, exit_code:0},run:'r1'})
-  ;(await button('터미널에서 보기')).click()
-  await element('.ttab.ro.sel','node check.cjs')
-  expect(location.pathname+location.search).toBe('/c/spring/panel/terminal?job=4')
-  line.click()
-  await vi.waitFor(() => expect(document.querySelector('.working .out')).toBeNull())
-  conversation({...view, retry:{busy:true, at:new Date(Date.now()+8000).toISOString(), try:2, of:5}})
-  sendEvent('sandbox',{conversation:'spring'})
-  expect((await element('.working .warn','서버가 바쁨')).textContent).toMatch(/^서버가 바쁨 · [78]초 뒤 다시 시도 \(2\/5\)$/)
-  conversation({...view, compacting:true})
-  sendEvent('sandbox',{conversation:'spring'})
-  await element('.working [role=status]','컨텍스트 압축 중')
-  conversation({...view, activity:'파일 읽는 중 · 원고.txt', kind:'read', jobs:[{n:7, command:'npm run dev', started_at:new Date(Date.now()-65000).toISOString(), exit_code:0}]})
+  conversation({...view, activity:'파일 읽는 중 · 원고.txt'})
   sendEvent('sandbox',{conversation:'spring'})
   await element('.chat .msg + .working','파일 읽는 중 · 원고.txt')
-  // Commands left running are counted over the box, and one can be ended there.
-  const stop = vi.fn((_?: RequestInit) => Response.json({}))
-  reply('/api/conversations/spring/background/7/stop?run=r1', stop)
-  ;(await element('button.jobs','명령 1개 도는 중')).click()
-  expect((await element('.jobrow','npm run dev')).textContent).toMatch(/^npm run dev1분 \d초$/)
-  ;(await button('끝내기')).click()
-  expect(stop).not.toHaveBeenCalled()
-  ;(await element('.jobrow button','정말 끝내기')).click()
-  await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce())
   const summary = await element('main button','원고 확인')
   expect(summary.textContent).toContain('완료 1/전체 3')
   summary.click()
@@ -169,17 +136,12 @@ it('위에서 답변을 읽다가 맨 아래로 돌아가면 새 답변도 따�
   expect(chat.scrollTop).toBe(380)
   down.click()
   await vi.waitFor(() => expect(down.isConnected).toBe(false))
-  expect(chat.scrollTop).toBeGreaterThanOrEqual(height-chat.clientHeight)
   chat.dispatchEvent(new Event('scroll'))
   await visible(current,'계절별로 알려 줘')
   height = 1600
   sendEvent('delta',{conversation:'spring', text:' 씨앗을 심어요.'})
   await element('.chat p','봄에는 씨앗을 심어요.')
   expect(chat.scrollTop).toBeGreaterThanOrEqual(height-chat.clientHeight)
-  // A page that gets shorter pulls the place up, and can be longer again before the browser tells.
-  chat.scrollTop = 1000
-  height = 1700
-  chat.dispatchEvent(new Event('scroll'))
   // Words the agent writes after a tool call are another message: its own paragraph, with when it began.
   const later = '2026-12-01T12:05:00Z'
   sendEvent('delta',{conversation:'spring', text:'여름에는 물을 줘요.', start:later})

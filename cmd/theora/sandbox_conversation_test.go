@@ -3,7 +3,6 @@ package main_test
 import (
 	"context"
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -84,14 +83,6 @@ func (c *sandboxChat) sandboxPending() conversation.Pending {
 		return true
 	})
 	return pending
-}
-
-// sandboxChange checks that the card shows the one line the call would add, before anything is written.
-func (c *sandboxChat) sandboxChange(p conversation.Pending, deleted int, patch string) {
-	c.t.Helper()
-	if p.Change == nil || p.Change.Added != 1 || p.Change.Deleted != deleted || !strings.Contains(p.Change.Patch, patch) {
-		c.t.Errorf("lines the call would change: %+v", p.Change)
-	}
 }
 
 func (c *sandboxChat) sandboxAnswer(p conversation.Pending, decision string) {

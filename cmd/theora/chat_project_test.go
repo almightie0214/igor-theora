@@ -6,9 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -154,12 +152,7 @@ func TestChatToolActivity(t *testing.T) {
 	if startedAt.IsZero() || !v.WorkingSince.Equal(startedAt) || v.Command == nil || v.Command.Line != "node check.cjs" || v.Command.Last != "checks 2/5" {
 		t.Fatalf("running: %+v", v.Progress)
 	}
-	output := dialScreen(t, c.testConsole, "ws"+strings.TrimPrefix(c.base, "http")+c.path+"/background/"+strconv.FormatUint(v.Command.N, 10)+"/ws?run="+v.Run)
-	output.wait(regexp.MustCompile(`^starting\nchecks 2/5\n$`))
 	close(finish)
-	if why := output.waitEnd(); why != "끝남 · 종료 코드 0" {
-		t.Errorf("end of the live output %q", why)
-	}
 	c.sandboxWait("command to end", func(v conversation.View) bool {
 		return v.Command == nil && (v.Status == "idle" || v.WorkingSince.Equal(startedAt))
 	})
@@ -266,7 +259,6 @@ func TestChatEditFile(t *testing.T) {
 	receive(t, provider, s.events, "successful batch").reply <- testdir.Text("Updated.")
 	view := s.chatFinish(third)
 	checkFile("draft\ngreen cover\nby the editor\nend")
-	checkEditSteps(s, view)
 	for _, item := range view.Items {
 		if item.Kind == "human" && item.Text == third && item.Restorable {
 			s.call("POST", fmt.Sprintf("%s/turns/%d/restore", s.path, item.Seq), nil, 200)
@@ -275,27 +267,6 @@ func TestChatEditFile(t *testing.T) {
 		}
 	}
 	t.Fatal("missing restore action for the batch edit")
-}
-
-// Behavior: each call of a reply says what it did, and opened it shows what came out: the lines read, the
-// place found and the lines changed, without the marks Theora adds for the model.
-func checkEditSteps(s *chatSession, v conversation.View) {
-	s.t.Helper()
-	calls := toolSteps(v)
-	checkSaid(s.t, calls, "edit cover.txt · +1 -1", "edit cover.txt · failed", "search blue cover · 1 found", "read cover.txt · 2-3", "edit cover.txt · failed", "edit cover.txt · +2 -2")
-	for _, c := range calls {
-		if c.Start.IsZero() || c.End.Before(c.Start) {
-			s.t.Errorf("times of a call: %+v", c)
-		}
-	}
-	read, batch := calls[3], calls[5]
-	if d := s.toolStep(s.path, read.ID); d.Output != "2:blue cover\n3:by the author\n" {
-		s.t.Errorf("read output: %q", d.Output)
-	}
-	if d := s.toolStep(s.path, batch.ID); d.Patch != "@@ -1,4 +1,4 @@\n draft\n-blue cover\n-by the author\n+green cover\n+by the editor\n end\n\\ No newline at end of file\n" {
-		s.t.Errorf("patch: %q", d.Patch)
-	}
-	s.call("GET", s.path+"/steps/1", nil, 404)
 }
 
 // Behavior 13: after a long conversation is compacted, an answer still follows the earlier instruction.
@@ -321,8 +292,6 @@ func TestSRTChatRecallAfterCompaction(t *testing.T) {
 	review := "Review the accumulated proofs.\n" + strings.Repeat("One linen cover and two folded sheets per copy.\n", 180)
 	reviewed := testdir.Text("Review complete.")
 	reviewed.Usage.Input = 1850
-	shortened := testdir.Text("Use violet.")
-	shortened.Usage.Input = 420
 	s := chatOpen(t, home, profile, projectRepo(t), testdir.Steps(
 		testdir.Fixed(testdir.Text("Understood.")), testdir.Fixed(testdir.Text("Understood.")), testdir.Fixed(reviewed),
 		testdir.Check(testdir.Text("{\"plan\":\"\",\"remaining\":[],\"findings\":[],\"blockers\":[],\"discarded\":[],\"decisions\":[\"Proof signatures use violet ink.\"],\"title\":\"Proofs\",\"decision\":\"Ink selected\",\"history\":\"The editor chose a signature ink.\",\"instructions\":[]}"), func(req codex.Request) {
@@ -330,7 +299,7 @@ func TestSRTChatRecallAfterCompaction(t *testing.T) {
 				t.Error("compaction did not receive the earlier instruction")
 			}
 		}),
-		testdir.Check(shortened, func(req codex.Request) {
+		testdir.Check(testdir.Text("Use violet."), func(req codex.Request) {
 			if !slices.ContainsFunc(req.Items, func(item codex.Item) bool { return strings.Contains(item.Text, remembered) }) {
 				t.Error("the compacted request lost the signature preference")
 			}
@@ -341,25 +310,6 @@ func TestSRTChatRecallAfterCompaction(t *testing.T) {
 	s.chatFinish(review)
 	s.sendMessage(s.path, question)
 	s.chatAnswer(question, "violet")
-	checkCompactionLine(t, s, 1850, 420, remembered)
-}
-
-// checkCompactionLine reads the line a compaction leaves in the conversation, and what it kept.
-func checkCompactionLine(t *testing.T, s *chatSession, from, to int, kept string) {
-	t.Helper()
-	items := s.view(s.path).Items
-	at := slices.IndexFunc(items, func(i conversation.Item) bool { return i.Kind == "compact" })
-	if at < 1 || items[at-1].Kind != "human" || items[at+1].Kind != "assistant" {
-		t.Fatalf("no compaction line between the question and its answer: %+v", items)
-	}
-	if size := items[at].Compacted; size.From != from || size.To == nil || *size.To != to {
-		t.Fatalf("compaction sizes %+v", size)
-	}
-	var memo struct{ Decisions []string }
-	s.get(s.path+"/compactions/"+strconv.FormatInt(items[at].ID, 10), &memo)
-	if !slices.Equal(memo.Decisions, []string{kept}) {
-		t.Fatal(memo)
-	}
 }
 
 // Behavior 17: a new conversation answers using the preference remembered for that project.

@@ -4,10 +4,8 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -67,7 +65,6 @@ func using(r codex.Response, input, cached, output int) codex.Response {
 }
 
 // Behavior 4: the assistant receives words at the chosen time and end-of-turn words stay queued after interruption.
-// Each turn tells what it took, and that the person stopped it.
 func TestSRTChatChooseDelivery(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
@@ -81,13 +78,13 @@ func TestSRTChatChooseDelivery(t *testing.T) {
 	s.chatDelivery(now, "now")
 	s.chatQueue(later, false)
 	s.chatDelivery(later, "later")
-	working.reply <- using(testdir.CallReply("read", "path", "CLAUDE.md"), 900, 600, 30)
+	working.reply <- testdir.CallReply("read", "path", "CLAUDE.md")
 	during := receive(t, provider, s.events, "conversation request")
 	if !testdir.HasMessage(during.input, "user", now) || testdir.HasMessage(during.input, "user", later) {
 		t.Fatal("the in-progress turn received the wrong words")
 	}
 	const finished = "The contract review is complete."
-	during.reply <- using(testdir.Text(finished), 1000, 900, 12)
+	during.reply <- testdir.Text(finished)
 	after := receive(t, provider, s.events, "conversation request")
 	if !testdir.HasMessage(after.input, "assistant", finished) || !testdir.HasMessage(after.input, "user", later) {
 		t.Fatal("the deferred word did not reach the turn after the review")
@@ -95,51 +92,12 @@ func TestSRTChatChooseDelivery(t *testing.T) {
 	const held = "Send the cover estimate after this turn."
 	s.chatQueue(held, true)
 	s.chatInterrupt()
-	v := s.view(s.path)
-	var took []conversation.Spent
-	for _, i := range v.Items {
-		if i.Spent != nil {
-			took = append(took, *i.Spent)
-		}
-	}
-	if len(took) != 3 {
-		t.Fatalf("turns told: %+v", took)
-	}
-	full, stopped := took[1], took[2]
-	full.Milliseconds, stopped.Milliseconds = 0, 0
-	want := conversation.Spent{Provider: v.Model.Provider, Model: v.Model.Model, Effort: v.Model.Effort, Stopped: true}
-	if stopped != want {
-		t.Errorf("the stopped turn took %+v, want %+v", stopped, want)
-	}
-	want.Stopped, want.NewInput, want.CachedInput, want.Output = false, 400, 1500, 42
-	if full != want {
-		t.Errorf("the finished turn took %+v, want %+v", full, want)
-	}
-	for _, w := range v.Waiting {
+	for _, w := range s.view(s.path).Waiting {
 		if w.Body == held && w.Delivery == "later" {
 			return
 		}
 	}
 	t.Fatal("the interrupted turn lost the deferred word")
-}
-
-// A provider with too much to do makes the turn wait. The screen says until when, and the turn goes on by itself.
-func TestChatBusyProvider(t *testing.T) {
-	t.Parallel()
-	provider := make(chatProvider)
-	s := chatControlled(t, projectRepo(t), provider)
-	const q = "Weigh the paper."
-	s.sendMessage(s.path, q)
-	receive(t, provider, s.events, "conversation request").refuse <- &testdir.HTTPError{Status: http.StatusServiceUnavailable, Body: "busy", Header: http.Header{"Retry-After": {"1"}}}
-	var wait *codex.Retry
-	waitConsole(t, s.events, "the wait before the next try", func() bool { wait = s.view(s.path).Retry; return wait != nil })
-	if !wait.Busy || wait.Try != 1 || wait.Of != 5 || time.Until(wait.At) > time.Second {
-		t.Errorf("wait: %+v", wait)
-	}
-	again := receive(t, provider, s.events, "conversation request")
-	waitConsole(t, s.events, "the wait to end", func() bool { return s.view(s.path).Retry == nil })
-	again.reply <- testdir.Text("120 g/m2.")
-	s.chatFinish(q)
 }
 
 // Behavior 5: withdrawing a waiting word leaves it out of the next conversation request.

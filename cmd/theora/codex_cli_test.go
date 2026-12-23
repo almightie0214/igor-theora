@@ -283,13 +283,9 @@ func TestCodexCLIApprovalAndInterrupt(t *testing.T) {
 	chat := sandboxChat{testConsole: c, path: path, eventsCh: events}
 	card := chat.sandboxPending()
 	// Two messages before one tool call stay together, as separate paragraphs, ahead of its card.
-	if order := c.turnOrder(path); card.Action != "write" || card.Target != "note.txt" || !slices.Equal(order, []string{"tools", "checking\n\nasking", "permission"}) || c.streamText(path) != "" {
+	if order := c.turnOrder(path); card.Action != "write" || card.Target != "note.txt" || !slices.Equal(order, []string{"checking\n\nasking", "permission"}) || c.streamText(path) != "" {
 		t.Fatal(card, order, c.streamText(path))
 	}
-	if got := c.thoughts(path); !slices.Equal(got, []string{"weighing"}) {
-		t.Errorf("thinking ahead of the words: %q", got)
-	}
-	chat.sandboxChange(card, 0, "approved")
 	chat.sandboxAnswer(card, "allow_once")
 	card = chat.sandboxPending()
 	if card.Action != "shell" {

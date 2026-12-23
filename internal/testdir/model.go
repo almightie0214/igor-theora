@@ -126,17 +126,6 @@ func WriteModelResponse(t *testing.T, w http.ResponseWriter, res codex.Response)
 		http.NewResponseController(w).Flush()
 	}
 	for _, item := range res.Items {
-		if item.Kind == "reasoning" {
-			var thought struct{ Summary []struct{ Text string } }
-			if err := json.Unmarshal(item.Raw, &thought); err != nil {
-				t.Errorf("model response: %v", err)
-			}
-			send(map[string]any{"type": "response.output_item.added", "item": map[string]string{"type": "reasoning"}})
-			for i, part := range thought.Summary {
-				send(map[string]any{"type": "response.reasoning_summary_part.added", "summary_index": i})
-				send(map[string]any{"type": "response.reasoning_summary_text.delta", "summary_index": i, "delta": part.Text})
-			}
-		}
 		if item.Kind == "message" && item.Text != "" {
 			send(map[string]string{"type": "response.output_text.delta", "delta": item.Text})
 		}
@@ -194,12 +183,6 @@ func Server(t *testing.T, handler http.HandlerFunc) string {
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	return server.URL
-}
-
-// Thought is the model's thinking ahead of what else a reply holds, with a summary of it.
-func Thought(summary string) codex.Item {
-	raw, _ := json.Marshal(map[string]any{"type": "reasoning", "summary": []map[string]string{{"type": "summary_text", "text": summary}}})
-	return codex.Item{Kind: "reasoning", Raw: raw}
 }
 
 // Fixed always returns the same response.

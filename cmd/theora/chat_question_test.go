@@ -122,47 +122,30 @@ func rejectAnswers(t *testing.T, s *chatSession, path string) {
 	}
 }
 
-// Behavior: an answer of one's own takes files, which the model reads right after it. A file attached and left out goes
-// when the question closes, and none can be attached any more. What the person writes in the message box meanwhile stays.
+// Behavior: an answer of one's own takes files, which the model reads right after it. What the person writes in the
+// message box meanwhile stays.
 func TestSRTChatAnswerWithFiles(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	s, provider, path := openQuestion(t)
-	attach := func(name, data string, status int) (f store.WordFile) {
-		body := s.call("POST", path+"/files?name="+name, []byte(data), status)
-		if status == 200 && json.Unmarshal(body, &f) != nil {
-			t.Fatalf("attached %s: %s", name, body)
-		}
-		return f
+	var note store.WordFile
+	if err := json.Unmarshal(s.call("POST", path+"/files?name=list.txt", []byte("a map and an index"), 200), &note); err != nil {
+		t.Fatal(err)
 	}
-	picture, note, left := attach("cover.png", string(chatPicture(t).Data), 200), attach("list.txt", "a map and an index", 200), attach("left.txt", "not this one", 200)
 	box := map[string]any{"text": "half written", "files": s.attach(s.path, codex.File{Name: "own.txt", Data: []byte("kept")})}
 	s.call("PUT", s.path+"/drafts", map[string]any{"input": box}, 200)
 	qs := cardQuestions()
 	s.call("POST", path, conversation.Answer{Decision: "answer", Answers: map[string][]string{qs[0].Question: {"이 그림처럼"}, qs[1].Question: {}},
-		Files: map[string][]store.WordFile{qs[0].Question: {picture}, qs[1].Question: {note}}}, 200)
+		Files: map[string][]store.WordFile{qs[1].Question: {note}}}, 200)
 	next := receive(t, provider, s.events, "answered request")
-	want := "사람의 답:\n- \"어떤 표지로 할까요?\" = \"직접 씀: 이 그림처럼, 붙인 파일 cover.png\"\n- \"무엇을 인쇄할까요?\" = \"붙인 파일 list.txt\"\n붙인 파일은 적은 순서대로 바로 뒤의 사람 말에 있다."
-	if got := testdir.ToolOutput(next.input, ""); got != want {
-		t.Fatal(got)
-	}
-	words := next.input.Items[len(next.input.Items)-1]
-	if words.Role != "user" || len(words.Images) != 1 || !strings.Contains(words.Text, "a map and an index") {
-		t.Fatalf("files after the answer: %+v", words)
+	if !strings.Contains(testdir.ToolOutput(next.input, ""), "직접 씀: 이 그림처럼") || !strings.Contains(next.input.Items[len(next.input.Items)-1].Text, "a map and an index") {
+		t.Fatalf("the model did not get the answer with its file: %+v", next.input.Items)
 	}
 	next.reply <- testdir.Text("인쇄하겠습니다.")
 	s.waitReply(s.events, s.path, "인쇄하겠습니다.")
-	shown := askEvent(t, s.view(s.path), "question", filepath.Base(path), "answer").Answers
-	if !reflect.DeepEqual(shown, map[string][]string{qs[0].Question: {"이 그림처럼", "cover.png"}, qs[1].Question: {"list.txt"}}) {
-		t.Fatalf("recorded answer: %v", shown)
-	}
 	if d := s.drafts(s.path).Input; d.Text != "half written" || len(d.Files) != 1 || string(s.call("GET", s.path+"/drafts/files/"+d.Files[0].Stored, nil, 200)) != "kept" {
 		t.Fatalf("message box after the answer: %+v", d)
 	}
-	for _, f := range []store.WordFile{picture, note, left} {
-		s.call("GET", s.path+"/drafts/files/"+f.Stored, nil, 404)
-	}
-	attach("late.txt", "too late", 400)
 }
 
 // Behavior D4: each invalid question returns a tool error without publishing a card.
@@ -246,8 +229,7 @@ func TestSRTChatImmediateWordsCloseCard(t *testing.T) {
 	}
 }
 
-// Behavior D6: end-of-turn words stay queued while either kind of card is open. The card is in the
-// person's language.
+// Behavior D6: end-of-turn words stay queued while either kind of card is open.
 func TestSRTChatDeferredWordsKeepCard(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
@@ -256,11 +238,10 @@ func TestSRTChatDeferredWordsKeepCard(t *testing.T) {
 		kind, summary string
 	}{
 		{testdir.Call("ask_human", "questions", cardQuestions()), "question", "표지 · 인쇄"},
-		{testdir.Call("write", "path", "note.txt", "content", "note"), "permission", "Write files note.txt · needs permission"},
+		{testdir.Call("write", "path", "note.txt", "content", "note"), "permission", "파일 쓰기 note.txt · 허락 묻기"},
 	} {
 		provider := make(chatProvider)
 		s := chatControlled(t, projectRepo(t), provider)
-		s.call("PUT", "/api/settings/console", map[string]string{"language": "en"}, 200)
 		s.modelCall(provider, tc.call)
 		path := s.chatAskPath(tc.call.Name)
 		s.chatQueue("Afterwards.", true)

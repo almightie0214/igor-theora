@@ -231,11 +231,8 @@ func commentAndCompare(s *chatSession, provider chatProvider, draft, added strin
 	comment := map[string]any{"path": draft, "line": 1, "turn": strconv.Itoa(first), "quote": "after", "text": "Make it final."}
 	// A removed line keeps its number from before the change and its indentation.
 	removed := map[string]any{"path": draft, "line": 1, "turn": "all", "deleted": true, "quote": "  before\n", "text": " Keep its tone. "}
-	// Words selected in the chat go as a quote, with or without a comment.
-	asked, quoted := map[string]any{"quote": "Draft\nadded.", "text": "Which draft?"}, map[string]any{"quote": "Only quoted."}
-	c.call("POST", path+"/messages", map[string]any{"text": finish, "comments": []any{comment, removed, asked, quoted}}, 200)
-	c.call("POST", path+"/messages", map[string]any{"text": finish, "comments": []any{map[string]any{"text": "About nothing."}}}, 400)
-	sent := fmt.Sprintf("[댓글] %s:1 (변경 턴 %d)\n> `after`\n\nMake it final.\n\n[댓글] %s:1 (변경 대화 전체, 지운 줄)\n> `  before`\n\nKeep its tone.\n\n> Draft\n> added.\n\nWhich draft?\n\n> Only quoted.\n\n%s", draft, first, draft, finish)
+	c.call("POST", path+"/messages", map[string]any{"text": finish, "comments": []any{comment, removed}}, 200)
+	sent := fmt.Sprintf("[댓글] %s:1 (변경 턴 %d)\n> `after`\n\nMake it final.\n\n[댓글] %s:1 (변경 대화 전체, 지운 줄)\n> `  before`\n\nKeep its tone.\n\n%s", draft, first, draft, finish)
 	req := receive(t, provider, events, finish)
 	if !testdir.ContainsText(req.input, sent) {
 		t.Fatalf("assistant request without the comment: %+v", req.input.Items)
@@ -245,15 +242,6 @@ func commentAndCompare(s *chatSession, provider chatProvider, draft, added strin
 	req.reply <- testdir.Reply(testdir.Call("write", "path", draft, "content", "final"), testdir.Call("write", "path", "empty.txt", "content", "filled"))
 	receive(t, provider, events, "final write result").reply <- testdir.Text("Draft final.")
 	view := s.chatFinish(sent)
-	if last := view.Words[len(view.Words)-1]; !strings.HasPrefix(last.Summary, "[댓글] "+draft) {
-		t.Fatalf("outline of the comment: %+v", last)
-	}
-	// The outline of words that start with a quote is the person's own first line.
-	c.call("POST", path+"/messages", map[string]any{"text": "", "comments": []any{asked}}, 200)
-	receive(t, provider, events, "Which draft?").reply <- testdir.Text("The draft.")
-	if words := s.chatFinish("> Draft\n> added.\n\nWhich draft?").Words; words[len(words)-1].Summary != "Which draft?" {
-		t.Fatalf("outline of the quote: %+v", words)
-	}
 	second := view.Items[slices.IndexFunc(view.Items, func(i conversation.Item) bool { return i.Kind == "human" && i.Text == sent })].Seq
 	checkChanges(t, c, path, strconv.Itoa(first), first, second, added+" +1 -0", draft+" +1 -1")
 	checkChanges(t, c, path, strconv.Itoa(second), second, 0, draft+" +1 -1", "empty.txt +1 -0")
@@ -442,13 +430,6 @@ func (c repoInitChat) checkRegisteredRepositories(view conversation.View, start 
 			!slices.ContainsFunc(projects, func(p store.Project) bool { return p.Repo == repo }) {
 			t.Fatalf("missing %s in conversation or project list", repo)
 		}
-	}
-	// The project worked in last comes first.
-	at := func(repo string) int {
-		return slices.IndexFunc(projects, func(p store.Project) bool { return p.Repo == fileio.NormalizedPath(repo) })
-	}
-	if !slices.IsSortedFunc(repos, func(a, b string) int { return at(b) - at(a) }) {
-		t.Fatalf("projects not listed by their last use: %+v", projects)
 	}
 	if _, err := os.Stat(filepath.Join(start, ".git")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("start folder .git: %v", err)

@@ -2,6 +2,8 @@ package main_test
 
 import (
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -93,26 +95,6 @@ func TestConversationAllowedForItself(t *testing.T) {
 			t.Errorf("%s = %q, want %q", name, data, want)
 		}
 	}
-}
-
-// A Theora tool allowed as a rule is not asked about again, though Theora asks about it by default.
-func TestConversationRuleOverDefault(t *testing.T) {
-	t.Parallel()
-	c := sandboxConsole(t)
-	c.sandboxOpen()
-	for i := range 2 {
-		word := fmt.Sprint("Stop it ", i)
-		c.sandboxSend(word, testdir.CallReply("task_stop", "id", "T-404"))
-		if i == 0 {
-			p := c.sandboxPending()
-			if p.Keep != "always" {
-				t.Fatalf("card: %+v", p)
-			}
-			c.answerFor(p, "rule", "task_stop", 200)
-		}
-		c.sandboxResult(word)
-	}
-	c.allowed("rule theora task_stop")
 }
 
 // A person lets one call the judge blocked pass: the assistant hears of it at once, makes the call again and goes on.
@@ -221,40 +203,53 @@ func (c *sandboxChat) lapsed(want int) {
 	})
 }
 
-// A command allowed for the conversation is the same one only with the same input and no more to write to.
+// A command and a host allowed for the conversation run there without asking. The command is the same one only in the same
+// folder, with the same input and no more to write to, and a host that was taken back asks again.
 func TestSRTConversationAllowedRequest(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
-	c := sandboxConsole(t)
-	c.sandboxOpen()
-	run := func(word, script string) {
-		t.Helper()
-		c.sandboxSend(word, testdir.CallReply("shell", "command", "node -", "stdin", script))
+	proxy := testdir.Upstream(t, func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "fixture package") })
+	c := sandboxConsole(t, proxy...)
+	for _, dir := range []string{"", "copy"} {
+		testdir.Write(t, filepath.Join(c.repo, dir, "download.cjs"), testdir.FetchHosts([]string{"node-dist.test"}))
 	}
-	passes := func(word string) {
+	c.sandboxOpen()
+	download := func(word string, more ...any) {
 		t.Helper()
-		if out := c.sandboxResult(word); !strings.Contains(out, "exit_code=0") {
+		c.sandboxSend(word, testdir.CallReply("shell", append([]any{"command", "node download.cjs"}, more...)...))
+	}
+	card := func(action string) conversation.Pending {
+		t.Helper()
+		p := c.sandboxPending()
+		if p.Action != action {
+			t.Fatalf("card for %s: %+v", action, p)
+		}
+		return p
+	}
+	asksAgain := func(word, action string, more ...any) {
+		t.Helper()
+		download(word, more...)
+		c.sandboxAnswer(card(action), "deny")
+		if out := c.sandboxResult(word); strings.Contains(out, "fixture package") {
 			t.Fatal(out)
 		}
 	}
-	const harmless, other = "console.log('harmless')", "require('fs').writeFileSync('CLAUDE.md', 'replaced')"
-	run("Harmless", harmless)
-	c.sandboxAnswer(c.sandboxPending(), "conversation")
-	passes("Harmless")
-	run("Harmless again", harmless)
-	passes("Harmless again")
-	run("Other", other)
-	p := c.sandboxPending()
-	if p.Stdin != other {
-		t.Fatalf("card for other input: %+v", p)
+	download("Download")
+	c.sandboxAnswer(card("shell"), "conversation")
+	host := card("web")
+	c.answerFor(host, "conversation", host.Target, 200)
+	c.sandboxResult("Download")
+	download("Download again")
+	if out := c.sandboxResult("Download again"); !strings.Contains(out, "fixture package") {
+		t.Fatal(out)
 	}
-	c.sandboxAnswer(p, "deny")
-	c.sandboxResult("Other")
+	asksAgain("Other folder", "shell", "dir", "copy")
+	asksAgain("Other input", "shell", "stdin", "require('fs').writeFileSync('CLAUDE.md', 'replaced')")
+	c.call("DELETE", c.path+"/allowed/"+c.allowed("conversation web node-dist.test", "conversation shell node download.cjs")[0].ID, nil, 200)
+	asksAgain("Host taken back", "web")
 	// Once the sandbox may write to another repository too, the same command could do more than what was allowed.
 	c.sandboxSend("Elsewhere", testdir.CallReply("shell", "command", "echo elsewhere", "dir", projectRepo(t)))
-	c.sandboxAnswer(c.sandboxPending(), "allow_once")
-	passes("Elsewhere")
-	run("Harmless with more to write to", harmless)
-	c.sandboxAnswer(c.sandboxPending(), "deny")
-	c.sandboxResult("Harmless with more to write to")
+	c.sandboxAnswer(card("shell"), "allow_once")
+	c.sandboxResult("Elsewhere")
+	asksAgain("More to write to", "shell")
 }

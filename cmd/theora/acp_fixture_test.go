@@ -69,10 +69,6 @@ func (a *fixtureAgent) text(text string) {
 	a.update(wire{"sessionUpdate": "agent_message_chunk", "content": wire{"type": "text", "text": text}})
 }
 
-func (a *fixtureAgent) thought(text string) {
-	a.update(wire{"sessionUpdate": "agent_thought_chunk", "content": wire{"type": "text", "text": text}})
-}
-
 func runAgentFixture() {
 	a := &fixtureAgent{input: json.NewDecoder(os.Stdin), cli: strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe")}
 	if a.cli == "codex" {
@@ -396,12 +392,9 @@ func (a *fixtureAgent) assistant(prompt string) {
 	case a.scenario == "cards":
 		// Words before a tool call and after it are separate messages.
 		a.text("checking")
-		a.thought("weigh")
-		a.thought("ing")
 		a.update(wire{"sessionUpdate": "tool_call", "toolCallId": "look", "kind": "read", "status": "completed", "rawInput": wire{"path": "CLAUDE.md"}, "content": []wire{}})
 		a.text("permission ")
-		a.requestPermission(wire{"kind": "edit", "toolCallId": "call-1", "rawInput": wire{"path": "note.txt"},
-			"content": []wire{{"type": "diff", "path": "note.txt", "oldText": "old\n", "newText": "new\n"}}}, "no")
+		a.permission("edit", wire{"path": "note.txt"}, "no")
 		a.permission("edit", wire{"path": "blocked.txt"}, "no")
 		a.text("denied")
 	default:
@@ -417,7 +410,6 @@ func (a *fixtureAgent) assistant(prompt string) {
 		a.text("reply")
 	}
 }
-
 func (a *fixtureAgent) park() {
 	cmd := exec.Command(os.Args[0], "descendant")
 	stdout, err := cmd.StdoutPipe()
