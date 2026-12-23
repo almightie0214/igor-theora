@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -77,10 +76,7 @@ func (s *codexStream) run(tier any) (codex.Response, error) {
 	s.callbacks.Lock()
 	defer s.callbacks.Unlock()
 	s.active = false
-	for _, call := range s.pending {
-		err = errors.Join(err, s.turn.Observe(call, "결과 확인 불가"))
-	}
-	if err != nil {
+	if err = s.unfinished(err); err != nil {
 		s.resp.Status = "failed"
 		return s.resp, err
 	}
@@ -267,11 +263,18 @@ func (s *codexStream) tokens(raw json.RawMessage) {
 }
 
 type codexItem struct {
-	ID, Type, Text, Phase, Status  string
-	Command, Cwd, AggregatedOutput string
-	Server, Tool, EnvironmentID    string
-	Arguments, Result, Error       json.RawMessage
-	Changes                        []codexChange
+	ID, Type, Text, Phase, Status string
+	AggregatedOutput              string
+	Server, Tool, EnvironmentID   string
+	Arguments, Result, Error      json.RawMessage
+	Changes                       []codexChange
+	whole                         json.RawMessage
+}
+
+func (item *codexItem) UnmarshalJSON(data []byte) error {
+	type fields codexItem
+	item.whole = slices.Clone(data)
+	return json.Unmarshal(data, (*fields)(item))
 }
 
 type codexChange struct {
@@ -335,34 +338,29 @@ func (call *ToolCall) codexFiles(changes []codexChange) string {
 	return diff.String()
 }
 
-// aboutApproval names what a command approval says of itself: which request it is and how to show it.
-var aboutApproval = []string{"threadId", "turnId", "itemId", "approvalId", "environmentId", "startedAtMs", "kind", "reason",
-	"commandActions", "availableDecisions", "networkApprovalContext", "proposedExecpolicyAmendment", "proposedNetworkPolicyAmendments"}
+// aboutCommand names what Codex says of a command that is not what the command is run with: which item or request it is,
+// how to show it and how it went. What Codex may say one day beyond these counts as an argument.
+var aboutCommand = []string{"id", "type", "status", "source", "processId", "pluginId", "scriptPath", "commandActions", "aggregatedOutput", "exitCode", "durationMs",
+	"threadId", "turnId", "itemId", "approvalId", "environmentId", "startedAtMs", "kind", "reason", "availableDecisions",
+	"networkApprovalContext", "proposedExecpolicyAmendment", "proposedNetworkPolicyAmendments"}
 
-// commandAsked is the announced command with what its approval says of it, as ACP permissions add to a tool call.
-func (call ToolCall) commandAsked(id string, params json.RawMessage) ToolCall {
-	var args, given map[string]json.RawMessage
-	_ = json.Unmarshal(call.RawInput, &args) // written by codexCommand, or there is none
-	_ = json.Unmarshal(params, &given)       // read before
+// giveCommand adds what an item or an approval of Codex says that the command is run with.
+func (t *ToolCall) giveCommand(data json.RawMessage) {
+	var given map[string]json.RawMessage
+	_ = json.Unmarshal(data, &given) // read before
 	maps.DeleteFunc(given, func(name string, value json.RawMessage) bool {
-		return string(value) == "null" || slices.Contains(aboutApproval, name)
+		return string(value) == "null" || slices.Contains(aboutCommand, name)
 	})
-	if args == nil {
-		args = given
-	}
-	maps.Copy(args, given)
-	call.ToolCallID, call.Kind = id, cmp.Or(call.Kind, "execute")
-	call.RawInput, _ = json.Marshal(args)
-	return call
+	args, _ := json.Marshal(given)
+	t.give(args)
 }
 
-func codexCommand(id, command, cwd string) ToolCall {
-	input, _ := json.Marshal(object{"command": command, "cwd": cwd})
-	return ToolCall{ToolCallID: id, Kind: "execute", RawInput: input}
-}
+// elsewhere tells an environment of Codex that is not this machine.
+func elsewhere(environment string) bool { return environment != "" && environment != "local" }
 
 func (s *codexStream) item(item codexItem, completed bool) error {
-	call := ToolCall{ToolCallID: item.ID, Status: item.Status}
+	known := s.pending[item.ID]
+	call := ToolCall{ToolCallID: item.ID, Status: item.Status, remote: known.remote || elsewhere(item.EnvironmentID)}
 	var out string
 	switch item.Type {
 	case "reasoning":
@@ -374,8 +372,8 @@ func (s *codexStream) item(item codexItem, completed bool) error {
 		}
 		return nil
 	case "commandExecution":
-		call = codexCommand(item.ID, item.Command, item.Cwd)
-		call.Status = item.Status
+		call.Kind, call.RawInput, call.asked = "execute", known.RawInput, known.asked
+		call.giveCommand(item.whole)
 		out = item.AggregatedOutput
 	case "fileChange":
 		out = call.codexFiles(item.Changes)
@@ -402,7 +400,7 @@ func (s *codexStream) item(item codexItem, completed bool) error {
 		s.pending[item.ID] = call
 		return nil
 	}
-	call.Started = s.pending[item.ID].Started
+	call.Started = known.Started
 	delete(s.pending, item.ID)
 	if call.Status == "failed" || call.Status == "declined" {
 		out = "error: " + call.Status + " " + out
@@ -415,22 +413,19 @@ func (s *codexStream) permitItem(msg packet, id string, active bool) (bool, erro
 		Kind, EnvironmentID    string
 		NetworkApprovalContext *object
 	}
-	active = active && id != "" && json.Unmarshal(msg.Params, &p) == nil && (p.EnvironmentID == "" || p.EnvironmentID == "local")
 	call := s.pending[id]
+	active = active && id != "" && json.Unmarshal(msg.Params, &p) == nil && !call.remote && !elsewhere(p.EnvironmentID)
 	switch msg.Method {
 	case "item/commandExecution/requestApproval":
-		active = active && p.NetworkApprovalContext == nil && (p.Kind == "" || p.Kind == "command")
-		if active && (call.Kind == "" || call.Kind == "execute") {
-			call = call.commandAsked(id, msg.Params)
-		} else {
-			active = false
-		}
+		active = active && p.NetworkApprovalContext == nil && (p.Kind == "" || p.Kind == "command") && (call.Kind == "" || call.Kind == "execute")
+		call.ToolCallID, call.Kind, call.asked = id, "execute", false
+		call.giveCommand(msg.Params)
 	case "item/fileChange/requestApproval":
 		// Only accept this item, never a session grant under grantRoot.
 		// The pending item carries the paths, including any patchUpdated event.
 		active = active && call.Kind == "edit" && len(call.Locations) > 0
 	}
-	return s.permit(active, call)
+	return s.ask(active, call)
 }
 
 // Codex does not send an item ID in an elicitation. Consume one pending

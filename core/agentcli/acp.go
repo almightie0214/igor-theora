@@ -246,9 +246,7 @@ func (c *client) prompt(sid string, blocks []object) (codex.Response, error) {
 	c.callbacks.Lock()
 	defer c.callbacks.Unlock()
 	c.active = false
-	for _, call := range c.pending {
-		err = errors.Join(err, c.turn.Observe(call, "결과 확인 불가"))
-	}
+	err = c.unfinished(err)
 	c.usage(result.Meta.Antigravity.TurnUsage)
 	c.usage(result.Usage)
 	if err == nil && result.StopReason != "end_turn" {

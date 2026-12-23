@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"regexp"
 	"strings"
 	"time"
@@ -25,11 +26,60 @@ type ToolCall struct {
 		Type, Path, OldText, NewText string
 		Content                      struct{ Text string }
 	}
+	// asked says that the CLI asked permission for the call, so that its arguments are those that were judged.
+	asked bool
+	// remote says that the command runs in another environment of Codex, which no permission covers.
+	remote bool
+}
+
+// give adds to the arguments of the call. A CLI tells them in parts: as it announces the call, asks permission and tells its
+// end. A part adds to the ones before or corrects them, and takes none away. What was judged stays.
+func (t *ToolCall) give(args json.RawMessage) {
+	if len(args) == 0 || string(args) == "null" || t.asked && len(t.RawInput) > 0 {
+		return
+	}
+	var known, more map[string]json.RawMessage
+	if json.Unmarshal(t.RawInput, &known) != nil || known == nil || json.Unmarshal(args, &more) != nil {
+		t.RawInput = args
+		return
+	}
+	for name, value := range more {
+		if string(value) != "null" {
+			known[name] = value
+		}
+	}
+	t.RawInput, _ = json.Marshal(known) // it was JSON before
+}
+
+// told is the call with what one more ACP message says of it, which may be only a part.
+func (t ToolCall) told(data json.RawMessage) (ToolCall, error) {
+	next := t
+	// Unmarshal writes into the memory of what it finds, which t still names.
+	next.RawInput, next.RawOutput, next.Locations, next.Content = nil, nil, nil, nil
+	if err := json.Unmarshal(data, &next); err != nil {
+		return t, err
+	}
+	args := next.RawInput
+	next.RawInput = t.RawInput
+	next.give(args)
+	if t.asked {
+		next.Kind = t.Kind
+	}
+	if next.RawOutput == nil {
+		next.RawOutput = t.RawOutput
+	}
+	if next.Locations == nil {
+		next.Locations = t.Locations
+	}
+	if next.Content == nil {
+		next.Content = t.Content
+	}
+	return next, nil
 }
 
 type params struct {
 	SessionID       string
-	ToolCall        ToolCall
+	ToolCall        json.RawMessage
 	Options         []struct{ OptionID, Kind string }
 	Update          json.RawMessage
 	Event, ToolName string
@@ -53,14 +103,8 @@ func (c *client) incoming(msg packet) error {
 	reply := object{"id": msg.ID}
 	switch msg.Method {
 	case "session/request_permission":
-		// ACP permissions may carry only a patch to the announced tool call.
-		call := c.pending[p.ToolCall.ToolCallID]
-		patch := struct{ ToolCall ToolCall }{call}
-		if json.Unmarshal(msg.Params, &patch) != nil {
-			active = false
-		}
-		patch.ToolCall.Change = patch.ToolCall.edited(c.ctx)
-		allow, err := c.permit(active, patch.ToolCall)
+		call, known := c.asking(p.ToolCall)
+		allow, err := c.ask(active && known, call)
 		if err != nil {
 			return err
 		}
@@ -88,13 +132,25 @@ func (p params) permissionOutcome(allow bool) object {
 	return object{"outcome": outcome}
 }
 
-func (c *client) hook(active bool, msg packet, p params) (object, error) {
-	tool := p.ToolCall
-	if tool.Kind == "" {
-		tool.Kind = strings.ToLower(p.ToolName)
-		tool.RawInput = p.ToolInput
+// asking is the call an ACP permission request is about. The request may carry only a patch to the announced call.
+func (c *client) asking(patch json.RawMessage) (ToolCall, bool) {
+	var key struct{ ToolCallID string }
+	if json.Unmarshal(patch, &key) != nil {
+		return ToolCall{}, false
 	}
-	allow, err := c.permit(active && (p.Event == "pre_tool_use" || msg.Method == "_x.ai/hooks/pre_tool_use"), tool)
+	known := c.pending[key.ToolCallID]
+	known.asked = false // it may ask again, for something else
+	call, err := known.told(patch)
+	call.Change = call.edited(c.ctx)
+	return call, err == nil
+}
+
+func (c *client) hook(active bool, msg packet, p params) (object, error) {
+	tool, known := c.asking(p.ToolCall)
+	if active = active && (known || len(p.ToolCall) == 0); tool.Kind == "" {
+		tool.Kind, tool.RawInput = strings.ToLower(p.ToolName), p.ToolInput
+	}
+	allow, err := c.ask(active && (p.Event == "pre_tool_use" || msg.Method == "_x.ai/hooks/pre_tool_use"), tool)
 	if err != nil {
 		return nil, err
 	}
@@ -104,6 +160,16 @@ func (c *client) hook(active bool, msg packet, p params) (object, error) {
 	}
 	return result, nil
 }
+
+// ask asks permission for a call of the CLI's own tool, which stays from then on as it was asked for.
+func (c *client) ask(active bool, t ToolCall) (bool, error) {
+	if active && t.ToolCallID != "" {
+		t.asked = true
+		c.pending[t.ToolCallID] = t
+	}
+	return c.permit(active, t)
+}
+
 func (c *client) permit(active bool, t ToolCall) (bool, error) {
 	if !active || c.turn.Permit == nil {
 		return false, nil
@@ -207,8 +273,8 @@ func (c *client) toolUpdate(data json.RawMessage) error {
 	if json.Unmarshal(data, &key) != nil || key.ToolCallID == "" {
 		return nil
 	}
-	call := c.pending[key.ToolCallID]
-	if json.Unmarshal(data, &call) != nil {
+	call, err := c.pending[key.ToolCallID].told(data)
+	if err != nil {
 		return nil
 	}
 	if call.Status != "completed" && call.Status != "failed" {
@@ -256,6 +322,16 @@ func (t ToolCall) edited(ctx context.Context) *linediff.Change {
 		return nil
 	}
 	return &all
+}
+
+// unfinished records the calls that were announced and whose end the CLI did not tell.
+func (c *client) unfinished(err error) error {
+	for _, call := range c.pending {
+		if !call.Started.IsZero() {
+			err = errors.Join(err, c.turn.Observe(call, "결과 확인 불가"))
+		}
+	}
+	return err
 }
 
 // ACP's used/size are window occupancy, not a per-turn token receipt.

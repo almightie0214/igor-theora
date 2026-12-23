@@ -39,6 +39,7 @@ func agentConfig(t *testing.T, scenario string) config.CustomProvider {
 
 type wire = map[string]any
 type fixtureAgent struct {
+	asks                                       int // for permission
 	input                                      *json.Decoder
 	model, effort, scenario, cli, instructions string
 	resumed                                    bool
@@ -238,7 +239,8 @@ func (a *fixtureAgent) session(method string, raw json.RawMessage) wire {
 }
 
 func (a *fixtureAgent) permission(kind string, input wire, expected string) {
-	a.requestPermission(wire{"kind": kind, "rawInput": input, "toolCallId": "call-1"}, expected)
+	a.asks++
+	a.requestPermission(wire{"kind": kind, "rawInput": input, "toolCallId": fmt.Sprintf("call-%d", a.asks)}, expected)
 }
 
 func (a *fixtureAgent) requestPermission(call wire, expected string) {
@@ -418,20 +420,23 @@ func (a *fixtureAgent) assistant(prompt string) {
 	}
 }
 
-// blockedCall says what its command reads only when it asks permission, and not again when it ends.
+// blockedCall tells its commands in parts: what one says is corrected as it asks permission, and the other is asked for by its
+// command alone. Once allowed, it asks for the first without having announced it.
 func (a *fixtureAgent) blockedCall(allowed bool) {
-	announced := wire{"command": "node -"}
-	asked := wire{"command": "node -", "stdin": "console.log(101)"}
-	a.update(wire{"sessionUpdate": "tool_call", "toolCallId": "asked", "kind": "execute", "status": "pending", "rawInput": announced})
+	script := func(n int) wire { return wire{"command": "node -", "stdin": fmt.Sprintf("console.log(%d)", n)} }
 	if allowed {
-		a.requestPermission(wire{"toolCallId": "asked", "rawInput": asked}, "yes")
-		a.update(wire{"sessionUpdate": "tool_call_update", "toolCallId": "asked", "status": "completed", "rawOutput": "101"})
+		a.requestPermission(wire{"toolCallId": "again", "kind": "execute", "rawInput": script(101)}, "yes")
+		a.update(wire{"sessionUpdate": "tool_call_update", "toolCallId": "again", "status": "completed", "rawOutput": "101"})
 		a.text("ran it")
 		return
 	}
-	a.requestPermission(wire{"toolCallId": "asked", "rawInput": asked}, "no")
-	a.update(wire{"sessionUpdate": "tool_call_update", "toolCallId": "asked", "status": "failed", "rawInput": announced})
-	a.text("was blocked")
+	a.update(wire{"sessionUpdate": "tool_call", "toolCallId": "corrected", "kind": "execute", "status": "pending", "rawInput": script(100)})
+	a.requestPermission(wire{"toolCallId": "corrected", "rawInput": script(101)}, "no")
+	a.update(wire{"sessionUpdate": "tool_call_update", "toolCallId": "corrected", "status": "failed", "rawInput": script(100)})
+	a.update(wire{"sessionUpdate": "tool_call", "toolCallId": "short", "kind": "execute", "status": "pending", "rawInput": script(202)})
+	a.requestPermission(wire{"toolCallId": "short", "rawInput": wire{"command": "node -"}}, "no")
+	a.update(wire{"sessionUpdate": "tool_call_update", "toolCallId": "short", "status": "failed"})
+	a.text("both blocked")
 }
 func (a *fixtureAgent) park() {
 	cmd := exec.Command(os.Args[0], "descendant")
@@ -486,6 +491,8 @@ func (a *fixtureAgent) work() {
 	a.permission("execute", wire{"command": "rm -rf /"}, "no")
 	a.permission("execute", wire{"command": "pwd"}, "yes")
 	a.permission("execute", wire{"command": "pwd", "Env": wire{"PATH": "."}}, "no")
+	a.update(wire{"sessionUpdate": "tool_call", "toolCallId": "look", "kind": "execute", "status": "pending", "rawInput": wire{"command": "pwd", "env": wire{"PATH": "."}}})
+	a.requestPermission(wire{"toolCallId": "look", "rawInput": wire{"command": "pwd"}}, "no")
 	a.permission("edit", wire{"path": "edition.txt"}, "yes")
 	mustFixture(os.WriteFile("edition.txt", []byte("approved"), 0644))
 	a.update(wire{"sessionUpdate": "tool_call", "toolCallId": "edit", "kind": "edit", "status": "completed", "rawInput": wire{"path": "edition.txt"}})
