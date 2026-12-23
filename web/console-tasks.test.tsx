@@ -3,7 +3,7 @@ import { button, element, open, reply, sendEvent, setWidth, stamp, task, taskDet
 
 it('Task 멈춤과 계정 전환을 진행 화면에서 오류 띠 없이 읽는다', async () => {
   const switched = 'openai/unlisted · 건너뜀 → openai/first · 계정 한도에 도달함 → openai-2/second'
-  reply('/api/accounts',{accounts:[{account:'openai',name:'계정 A',provider:'openai',logged_in:true},{account:'openai-2',name:'계정 B',provider:'openai',logged_in:true}]})
+  reply('/api/accounts',{providers:[{id:'openai',name:'OpenAI',group:'openai',group_name:'OpenAI'}],accounts:[{account:'openai',name:'계정 A',provider:'openai',logged_in:true},{account:'openai-2',name:'계정 B',provider:'openai',logged_in:true}]})
   const path = taskDetails({summary: {...task, status: 'running', display_status: 'running'},
     provider_switches: [{id: 21, recorded_at: stamp, summary: switched, attempt_accounts:['','openai']}]})
   await open(path)

@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { button, conversation, element, open, reply, sendEvent } from './console_fixture'
+import { button, choices as options, choose, conversation, element, open, reply, sendEvent, write } from './console_fixture'
 
 const choices = [
   {provider:'custom:local',model:'spring',used:true,context_window:200000,efforts:['low']},
@@ -11,72 +11,93 @@ const choices = [
 const candidates = ['low','medium','high','xhigh','max']
 const list = (models: unknown[]) => ({models,problems:{},effort_candidates:candidates})
 
-it('대화에서는 컨텍스트를 아는 사용 모델과 현재 모델의 모든 effort를 보이고, effort를 아직 모르는 모델은 후보를 보인다', async () => {
+const names = (rows: HTMLElement[]) => rows.map(row => row.querySelector('.ell')?.textContent)
+const pickRows = () => [...document.querySelectorAll<HTMLElement>('.pick-pop [role=option]')]
+// Leaves the open choices as they are.
+async function escape() {
+  document.activeElement!.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))
+  await vi.waitFor(() => expect(pickRows()).toEqual([]))
+}
+
+it('대화에서는 컨텍스트를 아는 사용 모델을 최근에 쓴 것부터 보이고 이름과 회사로 찾으며, 고른 모델의 effort만 보인다', async () => {
   reply('/api/models/used',list(choices))
+  const reset = new Date(Date.now()+3*3600_000-1).toISOString()
+  const window = (label:string,remaining_percent:number|null) => ({label,remaining_percent,resets_at:reset})
+  reply('/api/accounts',{providers:[{id:'hive',name:'Hive',group:'hive',group_name:'Hive'},{id:'openai',name:'OpenAI',group:'openai',group_name:'OpenAI'}],accounts:[
+    {provider:'hive',account:'a',name:'집',logged_in:true,windows:[window('주간',14.4),window('5시간',62)]},
+    {provider:'hive',account:'b',name:'회사',logged_in:true,windows:[window('주간',81)]},
+    {provider:'openai',account:'c',logged_in:true,windows:[window('주간',8),window('월간',null)]},
+    {provider:'openai',account:'d',logged_in:false,windows:[window('주간',1)]}]})
+  conversation({id:'winter',title:'Winter',active_at:'2026-12-02T00:00:00Z',model:{provider:'hive',model:'winter',effort:'low'}})
   await open(conversation())
-  const select = await element('select[aria-label="대화 모델"]','spring') as HTMLSelectElement
-  expect(Array.from(select.options,o => o.value)).toEqual(['custom:local/spring','custom:local/quiet','hive/winter','openai/fixture'])
-  expect(Array.from(select.querySelectorAll('optgroup'),g => g.label)).toEqual(['custom:local','hive','openai'])
-  expect(select.value).toBe('openai/fixture')
-  const effort = await element('select[aria-label="effort"]') as HTMLSelectElement
-  expect(Array.from(effort.options,o => o.value)).toEqual(['low','medium','high'])
-  expect(effort.value).toBe('medium')
+  // One red dot tells every limit at or under a fifth, the least first.
+  expect((await element('.cbox .limdot')).getAttribute('aria-label')).toBe('남은 한도, OpenAI 주간 8%, Hive 집 주간 14%')
+  const rows = await options('대화 모델')
+  expect(names(rows)).toEqual(['fixture','winter','spring','quiet','winter','fixture'])
+  expect(rows[0].getAttribute('aria-current')).toBe('true')
+  expect(Array.from(document.querySelectorAll('.pick-group'),g => g.textContent)).toEqual(['최근','custom:local','hive','openai'])
+  const limits = Array.from(document.querySelectorAll('.limit-account'),a => a.textContent)
+  expect(limits).toEqual(['집주간14%3시간 0분5시간62%3시간 0분','회사주간81%3시간 0분','주간8%3시간 0분'])
+  await vi.waitFor(() => expect(document.activeElement!.getAttribute('aria-label')).toBe('모델 찾기'))
+  const search = document.activeElement as HTMLInputElement
+  write(search,'LOCAL')
+  await vi.waitFor(() => expect(names(pickRows())).toEqual(['spring','quiet']))
+  write(search,'없는 모델')
+  await element('.pick-pop [role=status]','맞는 모델이 없습니다.')
+  write(search,'')
+  await escape()
+  expect(names(await options('추론 수준'))).toEqual(['low','medium','high'])
+  await escape()
   reply('/api/conversations/defaults',{mode:'auto',model:{provider:'openai',model:'fixture',effort:'medium'}})
   reply('/api/models/used',list([choices[1],choices[0],choices[2]]))
   await open('/')
-  const fresh = await element('select[aria-label="대화 모델"]','spring') as HTMLSelectElement
-  expect(Array.from(fresh.options,o => o.value)).toEqual(['','custom:local/spring'])
-  expect(fresh.value).toBe('')
-  expect((await element('select[aria-label="권한 모드"]') as HTMLSelectElement).value).toBe('auto')
+  await button('대화 모델: 모델 고르기')
+  await button('권한 모드: 자동')
+  expect(names(await options('대화 모델'))).toEqual(['spring'])
+  await escape()
   expect((await button('보내기')).getAttribute('aria-disabled')).toBe('true')
   reply('/api/models/used',list([choices[1],choices[2],choices[4]]))
   sendEvent('settings',{})
-  await vi.waitFor(() => expect(fresh.options[1]?.value).toBe('custom:local/quiet'))
-  expect(Array.from(fresh.options,o => o.value)).toEqual(['','custom:local/quiet'])
-  expect(document.querySelector('select[aria-label="effort"]')).toBeNull()
-  fresh.value = 'custom:local/quiet'
-  fresh.dispatchEvent(new Event('change',{bubbles:true}))
+  await vi.waitFor(async () => {expect(names(await options('대화 모델'))).toEqual(['quiet'])})
+  pickRows()[0].click()
+  await button('대화 모델: quiet')
+  expect(document.querySelector('button[aria-label^="추론 수준"]')).toBeNull()
   await vi.waitFor(async () => expect((await button('보내기')).getAttribute('aria-disabled')).not.toBe('true'))
   reply('/api/models/used',list([choices[0]]))
   sendEvent('settings',{})
-  await vi.waitFor(() => expect(fresh.value).toBe(''))
+  await button('대화 모델: 모델 고르기')
   expect((await button('보내기')).getAttribute('aria-disabled')).toBe('true')
   reply('/api/models/used',list(choices))
   await open(conversation({model:{provider:'hive',model:'winter',effort:'high'}}))
-  const unknown = await element('select[aria-label="effort"]') as HTMLSelectElement
-  expect([Array.from(unknown.options,o => o.value),unknown.value]).toEqual([candidates,'high'])
+  await button('추론 수준: high')
+  expect(names(await options('추론 수준'))).toEqual(candidates)
 })
 
 it('크기를 보고하지 않은 CLI도 고르고 에이전트 자체 격리와 Claude Code의 theora-srt를 구분한다', async () => {
   const target = {provider:'agy',model:'gemini-4-hydrogen',effort:''}
-  reply('/api/models/used',list([{...target,transport:'cli',used:true,efforts:null}]))
-  await open(conversation({model:target}))
-  const picker = await element('select[aria-label="대화 모델"]','gemini 4 hydrogen') as HTMLSelectElement
-  expect(picker.value).toBe('agy/gemini-4-hydrogen')
-  await element('small[title*="에이전트 자체 격리"]','CLI')
   const claude = {provider:'claude-cli',model:'claude-sonnet-5-5',effort:''}
   const saves: unknown[] = []
   reply('/api/conversations/spring/model',(options:RequestInit) => { saves.push(JSON.parse(String(options.body))); return Response.json({}) })
   reply('/api/models/used',list([{...target,transport:'cli',used:true,efforts:null},{...claude,transport:'cli',isolation:'theora-srt',used:true,efforts:null}]))
-  sendEvent('settings',{})
-  await element('select[aria-label="대화 모델"]','claude sonnet 5.5')
-  picker.value = 'claude-cli/claude-sonnet-5-5'
-  picker.dispatchEvent(new Event('change',{bubbles:true}))
+  await open(conversation({model:target}))
+  await button('대화 모델: gemini 4 hydrogen')
+  const rows = await options('대화 모델')
+  expect(names(rows)).toEqual(['gemini 4 hydrogen','gemini 4 hydrogen','claude sonnet 5.5'])
+  expect(rows[1].title).toContain('CLI · 에이전트 자체 격리')
+  expect(rows[2].title).toBe('claude-cli/claude-sonnet-5-5 · CLI')
+  rows[2].click()
   await vi.waitFor(() => expect(saves).toEqual([claude]))
-  await open(conversation({model:claude}))
-  await element('small[title*="theora-srt"]','CLI')
-  // Every account of a company tries a model any of its providers lists, so the menu shows it once under the company.
+  // Every account of a company tries a model any of its providers lists, so the list shows it once under the company.
   const company = {group:'openai',group_name:'OpenAI',used:true,efforts:['low'],context_window:100000}
   reply('/api/models/used',list([{provider:'codex-cli',model:'astra',transport:'cli',isolation:'agent',...company},
     {provider:'openai',model:'astra',transport:'direct',...company},{provider:'openai',model:'chat',transport:'direct',...company}]))
   await open(conversation({model:{provider:'openai',model:'astra',effort:'low'}}))
-  const merged = await element('select[aria-label="대화 모델"]','chat') as HTMLSelectElement
-  expect(Array.from(merged.querySelectorAll('optgroup'),g => g.label)).toEqual(['OpenAI'])
-  expect(Array.from(merged.options,o => o.value)).toEqual(['openai/astra','openai/chat'])
-  await element('small','API·CLI')
+  const merged = await options('대화 모델')
+  expect(names(merged)).toEqual(['astra','astra','chat'])
+  expect(merged[1].title).toContain('API·CLI')
 })
 
-it('Codex 대화와 역할에서 CLI 모델의 서비스 등급을 선택한다', async () => {
+it('Codex 대화와 역할에서 CLI 모델의 우선 처리를 켠다', async () => {
   const target = {provider:'codex-cli',model:'astra',effort:'high'}
   const model = {...target,transport:'cli',isolation:'agent',used:true,efforts:['low','high'],service_tiers:['priority']}
   reply('/api/models/used',list([model]))
@@ -85,10 +106,7 @@ it('Codex 대화와 역할에서 CLI 모델의 서비스 등급을 선택한다'
   const saves:unknown[] = []
   reply('/api/conversations/spring/model',(options:RequestInit) => {saves.push(JSON.parse(String(options.body)));return Response.json({})})
   await open(conversation({model:target}))
-  await element('small[title*="에이전트 자체 격리"]','CLI')
-  const tier = await element('select[aria-label="서비스 등급"]','우선 처리') as HTMLSelectElement
-  tier.value='priority'
-  tier.dispatchEvent(new Event('change',{bubbles:true}))
+  ;(await button('우선 처리')).click()
   const fast = {...target,service_tier:'priority'}
   await vi.waitFor(()=>expect(saves).toEqual([fast]))
   let roles = {assistant:[],implementer:[],orchestrator:[],reviewer:[],reader:[],judge:[]}
@@ -110,11 +128,9 @@ it('주소가 바뀐 대화는 같은 모델을 다시 골라야 하며 실측�
   const saves: unknown[] = []
   reply('/api/conversations/spring/model', (options: RequestInit) => { saves.push(JSON.parse(String(options.body))); return Response.json({}) })
   await open(conversation({model:{provider:current.provider,model:current.model,effort:'',endpoint:'old'}}))
-  const select = await element('select[aria-label="대화 모델"]','spring') as HTMLSelectElement
-  expect(select.value).toBe('')
+  await button('대화 모델: 모델 고르기')
   expect(saves).toEqual([])
-  select.value = 'custom:local/spring'
-  select.dispatchEvent(new Event('change',{bubbles:true}))
+  await choose('대화 모델','spring')
   await vi.waitFor(() => expect(saves).toEqual([{provider:current.provider,model:current.model,effort:'',endpoint:'new'}]))
 })
 

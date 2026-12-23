@@ -337,6 +337,23 @@ func (s *Store) HumanWord(id string, seq int) (HumanWord, error) {
 	return rows[0], nil
 }
 
+// PastWord is something the person sent before, to send again.
+type PastWord struct {
+	Conversation string `json:"conversation"`
+	Title        string `json:"title"`
+	Text         string `json:"text"`
+}
+
+// PastWords lists what the person sent, the latest first and the same words once. An empty
+// conversation or repo takes all of them.
+func (s *Store) PastWords(conversation, repo, query string) ([]PastWord, error) {
+	return readRows(s.db, `SELECT c.id, c.title, w.body FROM human_words w JOIN conversations c ON c.id=w.conversation_id
+ WHERE trim(w.body)!='' AND (?1='' OR c.id=?1) AND (?2='' OR c.repo=?2) AND instr(lower(w.body),lower(?3))
+ GROUP BY w.body ORDER BY max(w.recorded_at) DESC, w.seq DESC LIMIT 200`, func(r *sql.Rows, w *PastWord) error {
+		return r.Scan(&w.Conversation, &w.Title, &w.Text)
+	}, conversation, repo, query)
+}
+
 type HumanWordOutline struct {
 	Seq        int    `json:"seq"`
 	Summary    string `json:"summary"`

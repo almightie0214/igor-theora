@@ -1,0 +1,55 @@
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react'
+
+interface Tip { at: DOMRect; words: ReactNode; code?: boolean; beside?: boolean }
+
+let shown: Tip | undefined
+let timer: ReturnType<typeof setTimeout> | undefined
+const listeners = new Set<() => void>()
+const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
+function set(tip?: Tip) {
+  clearTimeout(timer)
+  if (shown === tip) return
+  shown = tip
+  listeners.forEach(listener => listener())
+}
+export const showTip = (tip: Tip) => set(tip)
+export const hideTip = () => set()
+
+/** The page's one tooltip. It shows any element's title in place of the browser's own, which comes late and small. */
+export function Tips() {
+  const tip = useSyncExternalStore(subscribe, () => shown)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    // The browser would show the title beside this one, so the element goes without while the pointer rests on it.
+    let held: {el: HTMLElement; title: string} | undefined
+    function over(e: PointerEvent) {
+      const el = e.pointerType === 'mouse' ? (e.target as Element).closest?.<HTMLElement>('[title]:not(iframe)') : null
+      if (el === held?.el) return
+      if (held && !held.el.title) held.el.title = held.title
+      held = undefined
+      if (!el?.title) return hideTip()
+      held = {el, title: el.title}
+      el.title = ''
+      const {title} = held
+      set()
+      timer = setTimeout(() => { if (el.isConnected) showTip({at: el.getBoundingClientRect(), words: title, beside: el.matches('[role=option]')}) }, 280)
+    }
+    document.addEventListener('pointerover', over)
+    for (const event of ['pointerdown', 'keydown', 'wheel', 'blur']) window.addEventListener(event, hideTip, {capture: true, passive: true})
+    return () => {
+      document.removeEventListener('pointerover', over)
+      for (const event of ['pointerdown', 'keydown', 'wheel', 'blur']) window.removeEventListener(event, hideTip, {capture: true})
+    }
+  }, [])
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!tip || !el) return
+    // In the top layer it covers the windows and menus it explains.
+    el.showPopover?.()
+    const {offsetWidth: w, offsetHeight: h} = el, r = tip.at, edge = 6
+    const beside = tip.beside && r.right + 12 + w < innerWidth
+    el.style.left = (beside ? r.right + 12 : Math.max(edge, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - edge))) + 'px'
+    el.style.top = (beside ? Math.min(r.top, innerHeight - h - edge) : r.top - h - 7 > 4 ? r.top - h - 7 : r.bottom + 7) + 'px'
+  }, [tip])
+  return tip && <div ref={box} popover="manual" role="tooltip" className={tip.code ? 'tip code-tip' : 'tip'}>{tip.words}</div>
+}

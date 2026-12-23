@@ -17,7 +17,7 @@ export interface CodeLine { n: number; kind: '' | 'a' | 'd' | 'h'; text: string 
 // ponytail: one small tokenizer for every language (comments, strings, tags, keywords, numbers); a grammar per language if colouring needs more.
 const tokens = /(\/\/.*$|<!--.*?-->)|('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`)|(<\/?[A-Za-z][\w.-]*)|\b(import|from|export|function|const|let|var|return|if|else|type|interface|new|await|async|try|catch|for|of|in|range|true|false|null|nil|package|func|struct|class|def|switch|case|default|break|continue|go|defer)\b|\b(\d+(?:\.\d+)?)\b/g
 const tokenClass = ['tc', 'ts', 'tg', 'tk', 'tn']
-function highlight(text: string): ReactNode[] {
+export function highlight(text: string): ReactNode[] {
   const out: ReactNode[] = []
   let last = 0
   for (const m of text.matchAll(tokens)) {

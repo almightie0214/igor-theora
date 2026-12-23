@@ -68,9 +68,13 @@ func (a *consoleAPI) loadConversationRoles() error {
 }
 func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 	for route, fn := range map[string]endpoint{
-		"GET /api/projects/branch":              a.projectBranch,
-		"GET /api/projects/files":               a.projectFiles,
-		"GET /api/conversations/defaults":       a.conversationDefaults,
+		"GET /api/projects/branch":        a.projectBranch,
+		"GET /api/projects/files":         a.projectFiles,
+		"GET /api/conversations/defaults": a.conversationDefaults,
+		"GET /api/words": func(r *http.Request) (any, error) {
+			q := r.URL.Query()
+			return a.db.PastWords(q.Get("conversation"), q.Get("repo"), q.Get("q"))
+		},
 		"GET /api/conversations":                a.listConversations,
 		"PUT /api/conversations/{id}/model":     a.changeModel,
 		"GET /api/folders":                      a.folders,

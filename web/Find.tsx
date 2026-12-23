@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Dialog } from '@astryxdesign/core/Dialog'
-import { act, actionName, actions, available, Keys } from './actions'
+import { act, actionName, actions, available, Keys, offered } from './actions'
 import { conversationPath, projectName, taskPath, type Project, type Task } from './api'
 import type { Conversation } from './conversation'
 import { useNow } from './Quota'
@@ -49,6 +49,7 @@ export default function Find({start, tasks, conversations, projects, repo, openF
       ...Object.entries(sections).map(([id, name]): Found => ({id: 'set:' + id, icon: 'gear', name: say('설정 · {name}', {name}), run: () => navigate('/settings/' + id)})),
       ...([['system', say('시스템')], ['light', say('라이트')], ['dark', say('다크')]] as const).map(([theme, name]): Found =>
         ({id: 'theme:' + theme, icon: 'eye', name: say('화면 모드: {name}', {name}), run: () => void save({theme})})),
+      ...offered(),
     ].filter(r => has(r.name, query)))
   }
   const kinds: [FindKind, string][] = [['all', say('전체')], ['chats', say('대화')], ...tasks.length ? [['tasks', 'Task'] as [FindKind, string]] : [],

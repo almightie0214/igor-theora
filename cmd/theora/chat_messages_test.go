@@ -19,6 +19,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/conversation"
+	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -426,6 +427,30 @@ func TestChatWordOutline(t *testing.T) {
 	s.chatDelivery("기다리는 말", "withdrawn")
 	next.reply <- testdir.Text("확인했습니다.")
 	s.waitReply(s.events, s.path, "확인했습니다.")
+	// A search for past words gives them whole, the latest first and the same ones once.
+	id := strings.TrimPrefix(s.path, "/api/conversations/")
+	s.sendMessage(s.path, "Hello")
+	receive(t, provider, s.events, "repeated message").reply <- testdir.Text("다시 반갑습니다.")
+	s.waitReply(s.events, s.path, "다시 반갑습니다.")
+	for query, want := range map[string][]string{
+		"":                                  {"Hello", "기다리는 말", line, "거둘 말", " \r\n  둘째\t  말  \r\n다음 줄"},
+		"q=HEL&conversation=" + id:          {"Hello"},
+		"conversation=other":                {},
+		"repo=" + url.QueryEscape("/other"): {},
+	} {
+		var found []store.PastWord
+		s.get("/api/words?"+query, &found)
+		texts := []string{}
+		for _, w := range found {
+			texts = append(texts, w.Text)
+			if w.Conversation != id {
+				t.Errorf("%s: word of %s", query, w.Conversation)
+			}
+		}
+		if !slices.Equal(texts, want) {
+			t.Errorf("%s: %q, want %q", query, texts, want)
+		}
+	}
 }
 
 // Behavior 14: reopening an earlier conversation shows what the person and assistant said.

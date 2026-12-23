@@ -6,11 +6,17 @@ export interface DraftFile { name: string; stored: string }
 /** What the message box holds until it is sent. */
 export interface Words { text: string; files: DraftFile[]; comments: PanelComment[] }
 
+/** Words put aside for later, or cleared from the box in one go. */
+export interface Aside extends Words { id: number; erased?: boolean }
+
 const none: Words = {text: '', files: [], comments: []}
+const wordsOf = ({text, files, comments}: Words): Words => ({text, files, comments})
+export const hasWords = (w: Words) => !!w.text.trim() || w.files.length > 0 || w.comments.length > 0
+const joined = (a: Words, b: Words): Words => ({text: [a.text, b.text].filter(Boolean).join('\n'), files: [...a.files, ...b.files], comments: [...a.comments, ...b.comments]})
 
 /** The words in one conversation's message box, kept on the server so that a reload and another device find them. */
 class Draft {
-  private state = {words: none, error: ''}
+  private state = {words: none, stash: [] as Aside[], error: ''}
   private listeners = new Set<() => void>()
   private timer?: ReturnType<typeof setTimeout>
   /** Requests go one after another, so an older save never lands on a newer one. */
@@ -30,12 +36,22 @@ class Draft {
     this.queue = this.queue.then(work).then(() => { if (this.state.error) this.set({error: ''}) }, e => this.set({error: errorText(e)}))
   }
 
-  /** Reads what another device or an earlier visit left. Words typed here and not saved yet stay. */
+  private async put(change: {stash?: Words & {erased?: boolean}; drop?: number} = {}) {
+    const {words} = this.state, body = JSON.stringify(words)
+    // A browser finishes a small save after the page closes; it refuses to promise that for more than 64 KiB.
+    const {stash} = await request<{stash: Aside[]}>(this.path, {input: words, ...change}, undefined, 'PUT', body.length < 20_000)
+    this.kept = body
+    this.set({stash})
+  }
+
+  /** Reads what another device or an earlier visit left. Words typed here and not saved yet stay, and the others wait aside. */
   load = () => this.run(async () => {
-    const {input} = await request<{input: Words}>(this.path)
-    const words = {text: input.text, files: input.files, comments: input.comments}
-    if (JSON.stringify(this.state.words) === this.kept) this.set({words})
-    this.kept = JSON.stringify(words)
+    const {input, stash} = await request<{input: Words; stash: Aside[]}>(this.path)
+    const words = wordsOf(input), theirs = JSON.stringify(words), mine = JSON.stringify(this.state.words)
+    this.set({stash})
+    if (mine === this.kept) this.set({words})
+    else if (theirs !== this.kept && theirs !== mine && hasWords(words)) return this.put({stash: words})
+    this.kept = theirs
   })
 
   change(change: Partial<Words>) {
@@ -46,14 +62,46 @@ class Draft {
 
   save = () => {
     clearTimeout(this.timer)
+    this.run(async () => { if (JSON.stringify(this.state.words) !== this.kept) await this.put() })
+  }
+
+  // The box changes at once. When the server could not do the step, the box gets back what it held.
+  private replace(words: Words, change: {stash?: Words & {erased?: boolean}; drop?: number}) {
+    const before = this.state.words
+    clearTimeout(this.timer)
+    this.set({words})
     this.run(async () => {
-      const {words} = this.state, body = JSON.stringify(words)
-      if (body === this.kept) return
-      // A browser finishes a small save after the page closes; it refuses to promise that for more than 64 KiB.
-      await request(this.path, {input: words}, undefined, 'PUT', body.length < 20_000)
-      this.kept = body
+      try { await this.put(change) }
+      catch (e) {
+        const now = this.state.words
+        this.set({words: JSON.stringify(now) === JSON.stringify(words) ? before : joined(before, now)})
+        throw e
+      }
     })
   }
+
+  /** What the person types. Long words cleared in one go can still be taken back. */
+  type = (text: string) => {
+    const {words} = this.state
+    if (!text.trim() && words.text.trim().length >= 20) this.replace({...words, text}, {stash: {...none, text: words.text, erased: true}})
+    else this.change({text})
+  }
+  /** Adds words after the ones in the box, with a file they are about. */
+  add = (text: string, about?: File) => {
+    this.change({text: [this.state.words.text.trimEnd(), text].filter(Boolean).join('\n')})
+    // Sending waits for the queue, so the words never leave without their file.
+    if (about) this.run(async () => {
+      const file = await this.attach(about)
+      this.change({files: [...this.state.words.files, file]})
+    })
+  }
+  putAside = () => { if (hasWords(this.state.words)) this.replace(none, {stash: this.state.words}) }
+  /** The words in the box change places with the ones aside. */
+  takeBack({id, ...aside}: Aside) {
+    const {words} = this.state
+    this.replace(wordsOf(aside), {drop: id, ...hasWords(words) ? {stash: words} : {}})
+  }
+  drop = (aside: Aside) => this.run(() => this.put({drop: aside.id}))
 
   attach = (file: File) => request<DraftFile>(this.path + '/files?name=' + encodeURIComponent(file.name), file)
   link = (file: DraftFile) => this.path + '/files/' + file.stored

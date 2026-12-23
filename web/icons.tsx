@@ -9,6 +9,7 @@ import {
   PanelLeft, X, Search, LogIn, Lock, Trash2, Settings,
   User, Box, Shield, Plug, Book, ChartColumn, SlidersHorizontal, Inbox,
   ArrowLeft, SquareTerminal, Layers, Diff, Activity, Check, Clock, Hourglass, Zap, CircleAlert, CircleQuestionMark,
+  ArchiveRestore, Maximize2, Minimize2,
 } from 'lucide-react'
 import { say } from './text'
 
@@ -25,6 +26,7 @@ const shapes = {
   chart: ChartColumn, sliders: SlidersHorizontal, inbox: Inbox, back: ArrowLeft, log: SquareTerminal,
   context: Layers, changes: Diff, progress: Activity, check: Check, record: Clock,
   later: Hourglass, fast: Zap, alert: CircleAlert, help: CircleQuestionMark,
+  stash: ArchiveRestore, max: Maximize2, min: Minimize2,
 }
 export type Shape = keyof typeof shapes
 

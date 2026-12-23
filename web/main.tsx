@@ -29,6 +29,7 @@ import { writes, type Conversation, type View } from './conversation'
 import { readRoute, screenKey, type Section } from './route'
 import { errorText, isStopped, loginNotice, onLoginRequired, type AccountList, type Project, type Task, conversationEndpoint, conversationPath, panelPath, request, taskPath, isRunning, taskEndpoint } from './api'
 import { theme } from './theme'
+import { Tips } from './Tips'
 import { connectEvents, streamParts, type StreamPart } from './events'
 import { Sidebar } from './Sidebar'
 import { Panel, ErrorBand } from './Panel'
@@ -414,10 +415,9 @@ function App({desktop}: {desktop: boolean}) {
     settings: () => navigate('/settings/general'), keys: () => toggle('keys'), guide: () => toggle('guide'),
   })
   // A question for the assistant goes in the message box, after what is there; the person sends it.
-  function ask(question: string) {
+  function ask(question: string, about: File) {
     if (route.inbox) navigate('/')
-    const box = draftOf(conv)
-    box.change({text: [box.read().words.text.trimEnd(), question].filter(Boolean).join('\n')})
+    draftOf(conv).add(question, about)
     setOver('')
     requestAnimationFrame(() => act('box'))
   }
@@ -496,7 +496,7 @@ function App({desktop}: {desktop: boolean}) {
           commandOutput={commandOutput} stream={live.id === view.id ? live.parts : view.stream} refresh={refreshAll} anchor={location.hash} jump={jump}/>}
         {view?.status === 'error' && <div className="ccol err-col"><div><ErrorBand stage={say('대화')} text={view.error || say('대화 오류')}/></div></div>}
         {(!route.conversation || view) && (!route.id || selected && !selected.archived || view) && <Composer version={version} listVersion={listVersion} key={view?.id || selected?.id || 'new'} view={view} cli={view ? undefined : selected}
-          conversations={allConversations?.data || convList} draft={draft} openComment={openComment}
+          conversations={allConversations?.data || convList} accounts={accounts?.data} draft={draft} openComment={openComment}
           projects={projects?.data || []} project={repo} selectRepo={chosen => {chooseRepo(chosen); if (project) setProject(chosen)}} navigate={navigate} refresh={refreshAll}/>}
       </main> : <div className="main" inert={overlaySide && drawer}>
         {notices}
@@ -532,6 +532,7 @@ function App({desktop}: {desktop: boolean}) {
       </SettingsModal>}
       {over && <Suspense fallback={null}>{over === 'keys' || over === 'guide' ? <Help tab={over} choose={setOver} ask={ask} close={() => setOver('')}/> :
         <Find start={over} conversations={convList} tasks={scoped} projects={projects?.data || []} repo={view?.repo || ''} openFile={openFile} close={() => setOver('')} navigate={navigate}/>}</Suspense>}
+      <Tips/>
     </div>
   </PreferencesContext></Theme></InternationalizationProvider>
 }

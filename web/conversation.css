@@ -101,10 +101,44 @@
 .composer-menu p{margin:4px 8px;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 @media(pointer:coarse),(max-width:759.98px){.composer-menu [role=option]{min-height:44px}}
 .cbox{position:relative;background:var(--raised);border:1px solid var(--line-strong);border-radius:12px;padding:8px 8px 8px 12px}
-.cbox textarea{width:100%;border:0;outline:0;background:transparent;resize:none;font:14px/1.5 var(--sans);color:var(--ink);field-sizing:content;min-height:44px;max-height:40vh;overflow-y:auto}
-.cbox textarea::placeholder{color:var(--muted)}
-.cbox .row{display:flex;align-items:center;gap:8px}
-.cbox .attach{margin-inline-start:auto}
+/* The painted copy lies behind the text box, which shows only its caret: both must set every letter alike. */
+.edit{position:relative}
+.edit :is(textarea,.mirror){display:block;width:100%;margin:0;padding:0;border:0;font:14px/1.5 var(--sans);letter-spacing:normal;tab-size:4;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal;min-height:44px;max-height:40vh;scrollbar-gutter:stable}
+.edit textarea{position:relative;outline:0;background:transparent;resize:none;color:transparent;caret-color:var(--ink);field-sizing:content;overflow-y:auto}
+.edit textarea::placeholder{color:var(--muted)}
+.edit textarea::selection{background:color-mix(in oklab,var(--accent-fg) 28%,transparent);color:transparent}
+.edit .mirror{position:absolute;inset:0;overflow:hidden;color:var(--ink);pointer-events:none}
+.mirror .mk{color:color-mix(in oklab,var(--ink) 34%,transparent)}
+.mirror .bo{-webkit-text-stroke:.45px currentColor}
+.mirror .co{background:var(--press);border-radius:4px}
+.mirror .qu{color:var(--muted)}
+.mirror .ref{background:var(--sel);color:var(--accent-fg);border-radius:5px;box-shadow:0 0 0 2px var(--sel)}
+@media(forced-colors:active){.edit .mirror{display:none}}
+.cbox .row{display:flex;align-items:center;gap:4px}
+.cbox .gap{flex:1}
+.pickb{height:28px;padding:0 6px;border:0;border-radius:6px;background:transparent;color:var(--soft);font-size:12px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%}
+.pickb:is(:hover,[aria-expanded=true]){background:var(--hover);color:var(--ink)}
+.cbox .row>:is(.mode-now,.pickb){flex:none}
+.cbox .row>.pickb.models{flex:0 1 auto}
+.limdot{display:grid;place-items:center;flex:none;width:24px;height:28px;margin-left:-6px;padding:0;border:0;border-radius:6px;background:none;cursor:pointer}
+.limdot:hover{background:var(--hover)}
+.frame .ib.fast{color:var(--muted)}
+.frame .ib.fast[aria-pressed=true]{color:var(--accent-fg)}
+.frame .ib.fast[aria-pressed=true] svg{fill:currentColor}
+.stashrow{display:flex;align-items:center;gap:6px;min-height:30px;padding:0 2px 0 10px;border-radius:8px;font-size:12px;color:var(--muted)}
+.stashrow:hover{background:var(--hover)}
+.stashrow .go{flex:1;min-width:0;display:flex;gap:8px;align-items:center;height:28px;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.stashrow .go b{flex:none}
+.stashrow .go span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--soft)}
+/* The message box takes the conversation's place while it is wide. */
+.main:has(>.wide)>.chat-stage,.empty.wide :is(h2,.lead){display:none}
+:is(.ccol,.empty).wide,.wide>div{flex:1;display:flex;flex-direction:column;min-height:0}
+.wide>div{width:100%}
+.ccol.wide{padding-top:16px}
+.empty.wide{padding-block:16px}
+.wide .cbox{flex:1;display:flex;flex-direction:column;min-height:0}
+.wide .edit{flex:1;min-height:0}
+.wide .edit :is(textarea,.mirror){height:100%;max-height:none;field-sizing:fixed}
 .empty .lead{font-size:13px;color:var(--soft);text-align:center;margin:-6px 0 14px}
 .frame .ib.send{width:32px;height:32px;background:var(--accent);color:var(--on-accent);border-radius:8px}
 .frame .ib.send:hover{background:var(--accent);filter:brightness(1.08)}
@@ -139,7 +173,6 @@
 .tool-call{padding-left:20px}
 .input-error,[role=alert].input-error{color:var(--err)}
 .permit-fields input:not([type=checkbox]){font:inherit;color:var(--soft);border:1px solid var(--line);border-radius:6px;background:var(--raised);min-width:0}
-.cbox select{height:28px;font-size:12px;color:var(--soft);min-width:0}
 .thumbs,.thumbs>span{display:flex;align-items:center;gap:4px}
 .thumbs{flex-wrap:wrap}
 .msg .thumbs{margin-top:4px}
@@ -198,8 +231,6 @@ fieldset.permit-fields{border:0;margin:0;padding:0}
 .fname{flex:1;min-width:0;display:flex;align-items:center;gap:6px;height:28px;padding:0 4px;border:0;border-radius:6px;background:transparent;color:var(--soft);text-align:left;cursor:pointer;font:inherit;font-size:13px}
 .fname:hover{background:var(--hover)}
 .fname small{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 4px}
-.cbox select.model{max-width:11em;text-overflow:ellipsis}
-.cbox select:not(.model){flex-shrink:0}
 .permit{font-size:13px;margin:10px 0;overflow-wrap:anywhere}
 .permit h3{font-size:14px;font-weight:600;margin:0 0 4px}
 .permit pre{white-space:pre-wrap}
@@ -238,12 +269,12 @@ fieldset.permit-fields{border:0;margin:0;padding:0}
   .tline{height:44px}
   .ccol{padding:0 10px calc(10px + env(safe-area-inset-bottom))}
   .cbox{padding:4px 4px 4px 12px}
-  .cbox .row{align-items:flex-end}
-  .cbox textarea{min-height:40px;padding-top:8px}
+  .cbox .row{gap:0}
+  .edit :is(textarea,.mirror){min-height:40px;padding-top:8px}
   .frame>.sheet{position:absolute;inset:calc(28px + env(safe-area-inset-top)) 0 0;grid-area:auto}
   .sheet .ptab{flex:1}
   .sheet .ptabs .meta{display:none}
-  .toolsum,.permission-line,.ctx,.cbox select,.project-list button,.fname,.todo-list label,.permit label,.permit input:not([type=checkbox]),.permit-fields :is(input:not([type=checkbox]),label,.btn){min-height:44px}
+  .toolsum,.permission-line,.ctx,.pickb,.limdot,.stashrow .go,.project-list button,.fname,.todo-list label,.permit label,.permit input:not([type=checkbox]),.permit-fields :is(input:not([type=checkbox]),label,.btn){min-height:44px}
   .folders li{grid-template-columns:1fr 44px}
 }
 

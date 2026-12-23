@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type SyntheticEvent } from 'react'
+import { useId, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type SyntheticEvent } from 'react'
 import { act, actionName, actions, available, Keys, type ActionId } from './actions'
 import type { Conversation, View } from './conversation'
 import { Icon, type Shape } from './icons'
@@ -6,6 +6,7 @@ import type { SkillList } from './SkillSettings'
 import { useRead } from './useRead'
 import { useFiles } from './useFiles'
 import { say } from './text'
+import type { Skills } from './WordBox'
 
 interface Option {
   icon: Shape; label: string; detail?: string; insert?: string; action?: ActionId
@@ -26,7 +27,11 @@ export function useComposerMenu({text, setText, repo, conversations, view}: Prop
   const query = token.slice(1)
   const reference = token.startsWith('@')
   const files = useFiles(reference ? repo : '', query)
-  const skills = useRead<SkillList>(token.startsWith('/') ? '/api/skills' : '', 0)
+  const skills = useRead<SkillList>(/(^|\s)\//.test(text) ? '/api/skills' : '', 0)
+  const named = useMemo<Skills>(() => new Map([
+    ...skills?.data?.skills.filter(s => s.on && !s.error) || [],
+    ...skills?.data?.plugins.flatMap(p => p.on ? p.skills?.map(s => ({...s, name:p.name + ':' + s.name})) || [] : []) || [],
+  ].map(s => [s.name, s.description || ''])), [skills?.data])
   const options: Option[] = []
   const needle = query.toLowerCase()
   const matches = (value: string) => value.toLowerCase().includes(needle)
@@ -40,11 +45,8 @@ export function useComposerMenu({text, setText, repo, conversations, view}: Prop
     }
     if (view && matches(say('터미널'))) options.push({icon:'term', label:say('@터미널')})
   } else if (token) {
-    const data = skills?.data
-    const standalone = data?.skills.filter(s => s.on && !s.error) || []
-    const bundled = data?.plugins.flatMap(p => p.on ? p.skills?.map(s => ({...s, name:p.name + ':' + s.name})) || [] : []) || []
-    for (const skill of [...standalone, ...bundled]) {
-      if (matches(skill.name) || matches(skill.description || '')) options.push({icon:'book', label:'/' + skill.name, detail:skill.description})
+    for (const [name, about] of named) {
+      if (matches(name) || matches(about)) options.push({icon:'book', label:'/' + name, detail:about})
     }
     // The person is in the message box already, and moves to another screen from outside it.
     for (const id of available()) {
@@ -95,7 +97,7 @@ export function useComposerMenu({text, setText, repo, conversations, view}: Prop
     </div>
     {error ? <p role="alert">{error}</p> : loading ? <p role="status">{say('불러오는 중…')}</p> : !options.length && <p role="status">{say('맞는 항목이 없습니다')}</p>}
   </div>
-  return {list, handleKey, input: {
+  return {list, handleKey, skills: named, input: {
     ref: field, 'aria-controls': token ? id : undefined, 'aria-activedescendant': active, 'aria-autocomplete': 'list' as const,
     // React can report the same selection after a menu keydown. Only actual cursor moves restart completion.
     onSelect(e: SyntheticEvent<HTMLTextAreaElement>) {

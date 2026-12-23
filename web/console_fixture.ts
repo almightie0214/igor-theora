@@ -22,12 +22,20 @@ export const task: Task = {id: 'T-12', title: 'Harvest report', repo, base: 'mai
 let replies: Map<string, unknown>
 let inflight = 0
 
-// Keep the words not sent yet as the server does: a save replaces them, and a file is stored under the extension of its kind.
+// Keep the words not sent yet as the server does: a save replaces them, words put aside join a list whose last cleared
+// one is replaced, and a file is stored under the extension of its kind.
 function keepDrafts(path: string) {
   let input = {text: '', files: [], comments: []}
+  let stash: {id: number; erased?: boolean}[] = []
+  let last = 0
   replies.set(path + '/drafts', (options: RequestInit) => {
-    if (options.method === 'PUT') input = JSON.parse(String(options.body)).input
-    return Response.json({input, stash: []})
+    if (options.method === 'PUT') {
+      const change = JSON.parse(String(options.body))
+      input = change.input ?? input
+      stash = stash.filter(aside => aside.id !== change.drop && !(aside.erased && change.stash?.erased))
+      if (change.stash) stash = [...stash, {...change.stash, id: ++last}]
+    }
+    return Response.json({input, stash})
   })
   replies.set(path + '/drafts/files', (_: RequestInit, url: URL) => {
     const name = url.searchParams.get('name')!
@@ -128,6 +136,18 @@ export function visible(selector: string, text = '') {
 export function button(label: string) {
   return find(() => Array.from(document.querySelectorAll('button')).find(node =>
     node.getAttribute('aria-label') === label || node.textContent?.trim() === label), label)
+}
+// Open one of the message box's choices and read its rows, each with what it does when picked.
+export async function choices(name: string) {
+  (await element(`.cbox button[aria-label^="${name}: "]`)).click()
+  await element('.pick-pop [role=option]')
+  return Array.from(document.querySelectorAll<HTMLElement>('.pick-pop [role=option]'))
+}
+// Pick one of them by its name.
+export async function choose(name: string, value: string) {
+  const row = (await choices(name)).find(row => row.querySelector('.ell')?.textContent === value)
+  expect(row, value).toBeDefined()
+  row!.click()
 }
 // Put words in a box as typing does, with the cursor after them or where it is asked to be.
 export function write(input: HTMLTextAreaElement | HTMLInputElement, value: string, cursor = value.length) {

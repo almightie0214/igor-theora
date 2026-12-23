@@ -1,6 +1,14 @@
-import { useMemo } from 'react'
-import { modelLabel } from './ModelPicker'
-import { byCompany, checkUsedModels, connections, useUsedModels, type UsedModel } from './UsedModels'
+import { useMemo, useState } from 'react'
+import { tip, useActions, useOffers } from './actions'
+import { accountName, type AccountList } from './api'
+import type { Conversation } from './conversation'
+import { IconButton } from './icons'
+import { modelLabel, shortWindow } from './ModelPicker'
+import { Pick } from './Pick'
+import { until, useNow, type QuotaWindow } from './Quota'
+import { ChoiceList, SearchList, type Found } from './SearchList'
+import { showTip } from './Tips'
+import { byCompany, checkUsedModels, connections, useUsedModels, type CompanyModel, type UsedModel } from './UsedModels'
 import { say } from './text'
 
 export interface Target {provider: string; model: string; effort: string; service_tier?: string; endpoint?: string}
@@ -27,30 +35,100 @@ export function useChatModels(version: number) {
   return result && {...result, data:ordered}
 }
 
-/** Model and effort beside the composer. Each change goes to save; the next model call uses it. */
-export function ChatModel({value:chosen, models, disabled, save}: {value?: Target; models: UsedModel[]; disabled?: boolean; save: (t: Target) => void}) {
+/** What a conversation can use: its models by company, the last ones first, and what the model in use takes. */
+function chatModels(models: UsedModel[], chosen: Target | undefined, conversations: Conversation[], save: (t: Target) => void) {
   const current = chosen && models.find(m => key(m) === key(chosen))
   const value = chosen?.endpoint && current?.endpoint !== chosen.endpoint ? undefined : chosen
   const listed = models.filter(m => offered(m) || m === current)
   if (value && !current) listed.push({...value, efforts:[value.effort], used:false})
-  // Every account of a company tries a model any of its providers lists, so the menu shows each model once per company.
+  // Every account of a company tries a model any of its providers lists, so a company shows each model once.
   const groups = byCompany(listed, m => m === current)
-  const visible = groups.flatMap(g => g.models.map(e => e.model))
-  const same = groups.flatMap(g => g.models).find(e => e.model === current)?.same ?? []
-  const tiers = current?.service_tiers?.filter(v => v && v !== 'default') ?? []
   const known = current?.efforts ?? []
-  const efforts = !value ? [] : known.includes(value.effort) ? known : [...known, value.effort]
+  const row = ({model:m, same}: CompanyModel, place = ''): Found => ({
+    id: place + key(m), name: modelLabel(m.model, m.provider), side: shortWindow(m.context_window), on: !!value && key(m) === key(value),
+    title: [key(m), connections(same), m.transport === 'cli' && m.isolation !== 'theora-srt' && say('에이전트 자체 격리 · 제공자 보고가 없으면 사용량 확인 불가')].filter(Boolean).join(' · '),
+    run: () => save({provider: m.provider, model: m.model, endpoint: m.endpoint, effort: effortFor(m.efforts ?? [], m.efforts?.includes('') ? '' : value?.effort ?? 'medium')}),
+  })
+  const entries = groups.flatMap(g => g.models)
+  const recent = [...value ? [value] : [], ...conversations.toSorted((a, b) => b.active_at.localeCompare(a.active_at)).map(c => c.model)]
+    .map(t => entries.find(e => e.same.some(m => key(m) === key(t)))).filter(e => e !== undefined)
+  return {
+    value, groups: groups.map(g => ({...g, rows: g.models.map(e => row(e))})),
+    recent: [...new Set(recent)].slice(0, 3).map(e => row(e, 'recent:')),
+    efforts: !value ? [] : known.includes(value.effort) ? known : [...known, value.effort],
+    fast: !!value && !!current?.service_tiers?.includes('priority'),
+  }
+}
+
+const low = 20
+interface Company { name: string; accounts: {id: string; name: string; windows: QuotaWindow[]}[] }
+type Limits = Map<string, Company>
+const percent = (w: QuotaWindow) => Math.round(Math.max(0, w.remaining_percent!))
+
+/** Each company's accounts that report limits. An account's name matters only beside another. */
+function companyLimits(list?: AccountList) {
+  const limits: Limits = new Map()
+  for (const a of list?.accounts || []) {
+    const windows = a.logged_in && !a.auth_error ? (a.windows || []).filter(w => w.remaining_percent !== null) : []
+    const p = list!.providers.find(p => p.id === a.provider)
+    if (!windows.length || !p) continue
+    const company = limits.get(p.group) || {name: p.group_name || p.name, accounts: []}
+    company.accounts.push({id: a.provider + '/' + a.account, name: accountName(a), windows})
+    limits.set(p.group, company)
+  }
+  return limits
+}
+
+/** What is about to run out, the least first: one line a window. Empty when nothing is. */
+function lowLimits(limits: Limits) {
+  const lines = [...limits.values()].flatMap(c => c.accounts.flatMap(a => a.windows.map(w => ({left: percent(w), text: [c.name, c.accounts.length > 1 && a.name, w.label].filter(Boolean).join(' ')}))))
+    .filter(l => l.left <= low).toSorted((a, b) => a.left - b.left)
+  return lines.length ? [say('남은 한도'), ...lines.map(l => l.text + ' ' + l.left + '%')] : []
+}
+
+function CompanyLimits({company, now}: {company: Company; now: number}) {
+  return <div className="limits">{company.accounts.map(a => <div className="limit-account" key={a.id}>{company.accounts.length > 1 && <span className="who">{a.name}</span>}
+    <span className="limit-windows">{a.windows.map((w, i) => <span key={i} className={percent(w) <= low ? 'low' : ''}>{w.label}<i className="limit-bar"><i style={{width: percent(w) + '%'}}/></i><b>{percent(w)}%</b>{until(w.resets_at, now)}</span>)}</span></div>)}</div>
+}
+
+/** The models by company, with what is left of each company's limits beside its name. */
+function ModelList({groups: companies, recent, limits}: {groups: {id: string; name: string; rows: Found[]}[]; recent: Found[]; limits: Limits}) {
+  const [query, setQuery] = useState('')
+  const now = useNow()
+  const needle = query.trim().toLowerCase()
+  const groups = companies.map(g => ({...g, rows: g.rows.filter(r => (g.name + '\n' + r.name + '\n' + r.id).toLowerCase().includes(needle))}))
+  const rows = [
+    ...(needle ? [] : recent).map((r, i) => i ? r : {...r, head: <div className="pick-group">{say('최근')}</div>}),
+    // The one in use is marked where it comes first.
+    ...groups.flatMap(g => g.rows.map((r, i) => ({...r, on: r.on && !!needle, head: !i && <><div className="pick-group">{g.name}</div>{limits.has(g.id) && <CompanyLimits company={limits.get(g.id)!} now={now}/>}</>}))),
+  ]
+  return <SearchList label={say('모델 찾기')} placeholder={say('모델 찾기')} query={query} setQuery={setQuery} rows={rows} none={say('맞는 모델이 없습니다.')}/>
+}
+
+/** The model that answers, what is about to run out, how hard the model thinks and whether it goes first. */
+export function ChatModel({value: chosen, models, conversations, accounts, disabled, save, back}: {
+  value?: Target; models: UsedModel[]; conversations: Conversation[]; accounts?: AccountList; disabled: boolean; save: (t: Target) => void
+  /** Gives the focus back to the message box. */
+  back: () => void
+}) {
+  const [open, setOpen] = useState<'' | 'model' | 'effort'>('')
+  const {value, groups, recent, efforts, fast} = chatModels(models, chosen, conversations, save)
+  const limits = useMemo(() => companyLimits(accounts), [accounts])
+  const warning = lowLimits(limits)
+  const choose = (show: boolean) => {if (show) checkUsedModels(); setOpen(show ? 'model' : '')}
+  // The list goes first, so the focus it gives back does not take the message box's.
+  const closing = (r: Found): Found => ({...r, run: () => {setOpen(''); r.run(); back()}})
+  const tunable = !!value && efforts.length > 1
+  useActions({model: !disabled && (() => choose(true)), effort: !disabled && tunable && (() => setOpen('effort'))})
+  useOffers(() => disabled ? [] : groups.flatMap(g => g.rows.map((r): Found => ({...r, id: 'model:' + r.id, icon: 'cube', name: say('모델: {name}', {name: r.name}), side: g.name, on: undefined}))))
   return <>
-    {current?.transport && <small title={current.transport === 'cli' && current.isolation !== 'theora-srt' ? say('에이전트 자체 격리 · 제공자 보고가 없으면 사용량 확인 불가') : say('Theora 도구 · 격리 모드에서는 theora-srt')}>{connections(same)}</small>}
-    <select className="model" aria-label={say('대화 모델')} value={value ? key(value) : ''} disabled={disabled} title={value && key(value)} onFocus={checkUsedModels} onChange={e => {
-      const m = visible.find(m => key(m) === e.target.value)!
-      save({provider: m.provider, model: m.model, endpoint: m.endpoint, effort: effortFor(m.efforts ?? [], m.efforts?.includes('') ? '' : value?.effort ?? 'medium')})
-    }}>{!value && <option value="" disabled>{say('모델 고르기')}</option>}{groups.map(g => <optgroup key={g.id} label={g.name}>{g.models.map(({model:m}) =>
-      <option key={key(m)} value={key(m)}>{modelLabel(m.model, m.provider)}</option>)}</optgroup>)}</select>
-    {value && efforts.length > 1 && <select aria-label="effort" value={value.effort} disabled={disabled}
-      onChange={e => save({...value, effort: e.target.value})}>{efforts.map(v => <option key={v} value={v}>{v || say('기본')}</option>)}</select>}
-    {value && !!tiers.length && <select aria-label={say('서비스 등급')} value={value.service_tier || ''} disabled={disabled}
-      onChange={e => save({...value, service_tier:e.target.value || undefined})}>
-      <option value="">{say('기본')}</option>{tiers.map(v => <option key={v} value={v}>{v === 'priority' ? say('우선 처리') : v}</option>)}</select>}
+    <Pick label={say('대화 모델')} value={value ? modelLabel(value.model, value.provider) : say('모델 고르기')} title={tip(say('모델 고르기'), 'model')} className="models" disabled={disabled} open={open === 'model'} setOpen={choose}>
+      <ModelList groups={groups.map(g => ({...g, rows: g.rows.map(closing)}))} recent={recent.map(closing)} limits={limits}/></Pick>
+    {!!warning.length && <button type="button" className="limdot" aria-label={warning.join(', ')} title={warning.join('\n')}
+      onClick={e => showTip({at: e.currentTarget.getBoundingClientRect(), words: warning.join('\n')})}><i className="dot err"/></button>}
+    {tunable && <Pick label={say('추론 수준')} value={value.effort || say('기본')} title={tip(say('추론 수준'), 'effort')} disabled={disabled} open={open === 'effort'} setOpen={show => setOpen(show ? 'effort' : '')}>
+      <ChoiceList label={say('추론 수준')} rows={efforts.map(v => closing({id: v, name: v || say('기본'), on: v === value.effort, run: () => save({...value, effort: v})}))}/></Pick>}
+    {fast && <IconButton name="fast" className="fast" label={say('우선 처리')} disabled={disabled} aria-pressed={value!.service_tier === 'priority'}
+      onClick={() => save({...value!, service_tier: value!.service_tier === 'priority' ? undefined : 'priority'})}/>}
   </>
 }

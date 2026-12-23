@@ -196,6 +196,7 @@ it('단축키는 한글 입력에서도 눌리고, 터미널과 떠 있는 창�
   ;(await visible('dialog button', '폰에서 쓰기')).click()
   await vi.waitFor(() => expect(document.querySelector('dialog')).toBeNull())
   expect(input.value).toContain('폰에서 쓰기')
+  await element('.cbox .cchip', 'Theora 사용 안내.md')
 
   key('Escape', {key:'Escape'}, input)
   await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce())
@@ -225,4 +226,93 @@ it('쓰던 글은 대화를 바꾸거나 다시 열어도 남고, 남은 대화�
   await open(chat)
   await vi.waitFor(async () => expect((await box()).value).toBe('상추부터 심을까'))
   await element('.cbox .cchip','메모.txt')
+})
+
+// A key in the message box, by its place on the keyboard. Returns whether the page left it to the browser.
+const boxKey = async (code: string, init: KeyboardEventInit = {}) => (await message()).dispatchEvent(new KeyboardEvent('keydown', {key: code.replace(/^Key/, '').toLowerCase(), code, bubbles: true, cancelable: true, ...init}))
+const aside = () => Array.from(document.querySelectorAll('.stashrow .go'), row => row.textContent)
+
+it('쓰던 글을 치워 두거나 한 번에 지워도 다시 열어 되찾고, 입력창에 다른 글이 있으면 맞바꾼다', async () => {
+  const chat = conversation()
+  await open(chat)
+  write(await message(), '상추부터 심을까')
+  await boxKey('KeyS', {ctrlKey: true})
+  expect([(await message()).value, aside()]).toEqual(['', []])
+  await vi.waitFor(() => expect(aside()).toEqual(['치워 둔 글상추부터 심을까']))
+  const long = '바질은 해가 잘 드는 창가로 옮겨 심어 줘'
+  write(await message(), long)
+  write(await message(), '')
+  await vi.waitFor(() => expect(aside()).toEqual(['치워 둔 글상추부터 심을까', '지운 글' + long]))
+  await open(chat)
+  await vi.waitFor(() => expect(aside()).toHaveLength(2))
+  write(await message(), '토마토')
+  ;(await element('.stashrow .go', '지운 글')).click()
+  await vi.waitFor(async () => expect((await message()).value).toBe(long))
+  await vi.waitFor(() => expect(aside()).toEqual(['치워 둔 글상추부터 심을까', '치워 둔 글토마토']))
+  // A step the server refuses leaves the words where they were.
+  reply('/api/conversations/spring/drafts', () => Response.json({error: '저장하지 못했습니다'}, {status: 500}))
+  await boxKey('KeyS', {ctrlKey: true})
+  await element('.input-error', '저장하지 못했습니다')
+  expect((await message()).value).toBe(long)
+})
+
+it('빈 입력창에서 화살표로 보낸 말을 오가고, 지난 말 찾기에서 고른 말이 입력창에 들어간다', async () => {
+  const said = (seq: number, text: string) => ({id: seq, kind: 'human', seq, text, recorded_at: stamp})
+  const words = vi.fn((_: RequestInit, url: URL) => Response.json(url.searchParams.get('conversation') ? [] : [{conversation: 'winter', title: '겨울', text: '작년에\n심은 것'}]))
+  reply('/api/words', words)
+  await open(conversation({items: [said(1, '상추를 심자'), said(2, '바질도 심자')]}))
+  for (const [code, value] of [['ArrowDown', ''], ['ArrowUp', '바질도 심자'], ['ArrowUp', '상추를 심자'], ['ArrowUp', '상추를 심자'], ['ArrowDown', '바질도 심자'], ['ArrowDown', '']]) {
+    await boxKey(code, {key: code})
+    await vi.waitFor(async () => expect((await message()).value).toBe(value))
+  }
+  // Words of one's own are never replaced.
+  write(await message(), '물 주기')
+  await boxKey('ArrowUp', {key: 'ArrowUp'})
+  expect((await message()).value).toBe('물 주기')
+  await boxKey('KeyR', {ctrlKey: true})
+  await element('.find-win [role=status]', '찾은 것이 없습니다')
+  ;(await element('.find-kinds button', '전체')).click()
+  ;(await element('.find-win [role=option]', '작년에 심은 것')).click()
+  await vi.waitFor(async () => expect((await message()).value).toBe('물 주기\n작년에\n심은 것'))
+  expect(words.mock.calls.map(([, url]) => [url.searchParams.get('conversation'), url.searchParams.get('repo')])).toEqual([['spring', ''], ['', '']])
+})
+
+it('길게 붙여 넣은 글은 파일로 붙어 열어 보거나 글로 풀 수 있고, 서식 있는 글은 마크다운으로 들어간다', async () => {
+  await open(conversation())
+  const paste = async (text: string, html = '') => {
+    const data = new DataTransfer()
+    data.setData('text/plain', text)
+    data.setData('text/html', html)
+    return (await message()).dispatchEvent(new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true}))
+  }
+  // The browser puts short words in by itself.
+  expect(await paste('짧은 글')).toBe(true)
+  document.execCommand = vi.fn(() => true)
+  expect(await paste('심을 것', '<h2>심을 것</h2><ul><li><b>상추</b></li><li><a href="https://farm.example/basil">바질</a></li></ul>')).toBe(false)
+  expect(document.execCommand).toHaveBeenCalledWith('insertText', false, '## 심을 것\n\n- **상추**\n- [바질](https://farm.example/basil)')
+  const log = Array.from({length: 21}, (_, i) => i + '째 줄').join('\n')
+  reply('/api/conversations/spring/drafts/files/' + encodeURIComponent('stored-붙여 넣은 글 21줄'), () => new Response(log))
+  expect(await paste(log)).toBe(false)
+  ;(await element('.cbox .cchip .go', '붙여 넣은 글 21줄')).click()
+  await element('dialog pre', '20째 줄')
+  ;(await button('글로 풀기')).click()
+  await vi.waitFor(async () => expect((await message()).value).toBe(log))
+  expect(document.querySelector('.cbox .cchip')).toBeNull()
+})
+
+it('Ctrl+Enter로 보내기를 고르면 Enter는 줄바꿈이고, 일하는 중에는 Shift를 더해 끝나면 전달한다', async () => {
+  const settings = {theme: 'system', send: 'ctrl-enter', reveal: 'word', smooth: true, favorites: [], language: 'ko', languages: []}
+  reply('/api/settings/console', settings)
+  const post = vi.fn((_: RequestInit) => Response.json({ok: true}))
+  reply('/api/conversations/spring/messages', post)
+  await open(conversation({status: 'working'}))
+  await vi.waitFor(async () => expect((await message()).placeholder).toBe('Ctrl+Enter 바로 전달 · Ctrl+Shift+Enter 끝나면 전달 · Esc 멈춤'))
+  for (const [init, later] of [[{ctrlKey: true}, false], [{ctrlKey: true, shiftKey: true}, true]] as const) {
+    write(await message(), '물 주기')
+    expect(await boxKey('Enter', {key: 'Enter'})).toBe(true)
+    await boxKey('Enter', {key: 'Enter', ...init})
+    await vi.waitFor(async () => expect((await message()).value).toBe(''))
+    expect(JSON.parse(String(post.mock.lastCall![0].body))).toMatchObject({text: '물 주기', later})
+  }
+  expect(post).toHaveBeenCalledTimes(2)
 })

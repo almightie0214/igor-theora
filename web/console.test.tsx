@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import type { Item, Pending } from './conversation'
-import { button, ConsoleSocket, conversation, element, moveDownAndBack, open, reply, sendEvent, setWidth, stamp, task, taskDetails, usage, visible, write } from './console_fixture'
+import { button, choices, ConsoleSocket, conversation, element, moveDownAndBack, open, reply, sendEvent, setWidth, stamp, task, taskDetails, usage, visible, write } from './console_fixture'
 
 async function openSection(name: string) {
   ;(await element('nav button.quota')).click()
@@ -383,10 +383,12 @@ it('대화 말풍선과 Task 기록에서 같은 원문의 이미지를 열고 �
   await vi.waitFor(() => expect(viewer.isConnected).toBe(false))
   ;(await element('[role="tab"]','기록')).click()
   const original = await element('.origin','인쇄 원고')
-  // Pictures open in the viewer; the only link that leaves the page is the attached file.
-  const links = [...original.querySelectorAll('a[target="_blank"]')]
-  expect(links.map(a => a.getAttribute('href'))).toEqual(['/api/conversations/spring/files/memo.txt'])
-  expect(links[0].textContent).toBe('교정 메모.txt')
+  // Neither a picture nor a text file leaves the page.
+  expect(original.querySelector('a[target="_blank"]')).toBeNull()
+  reply('/api/conversations/spring/files/memo.txt',() => new Response('셋째 줄의 띄어쓰기'))
+  original.querySelector<HTMLButtonElement>('.cchip .go')!.click()
+  await element('dialog[aria-label="교정 메모.txt"] pre','셋째 줄의 띄어쓰기')
+  ;(await element('dialog[aria-label="교정 메모.txt"] button[aria-label="닫기"]')).click()
   ;(await button('지도.png')).click()
   const dialog = await element('dialog[aria-label="이미지 보기"]')
   expect(dialog.querySelector('img')?.getAttribute('src')).toBe(images[1])
@@ -1632,9 +1634,10 @@ it('새 대화에서 전체 권한을 고르면 그 대화를 만들 때 적용�
   })
   reply('/api/conversations', create)
   await open('/')
-  const select = await element('select[aria-label="권한 모드"]') as HTMLSelectElement
-  await vi.waitFor(() => expect(select.value).toBe('auto'))
-  expect(Array.from(select.options, option => option.text)).toEqual(['묻기','자동','전체 권한'])
+  await button('권한 모드: 자동')
+  const modes = await choices('권한 모드')
+  expect(modes.map(row => row.textContent)).toEqual(['묻기','자동','전체 권한'])
+  expect(modes.at(-1)!.title).toContain('격리 없이 사용자 권한으로 실행')
   // A typed or pasted path picks in one press; outside the Windows app the folder list opens from 찾아보기.
   reply('/api/folders?path=%2Fwork', {path:'/work', parent:'/', folders:[]})
   ;(await element('button.ctx')).click()
@@ -1647,16 +1650,14 @@ it('새 대화에서 전체 권한을 고르면 그 대화를 만들 때 적용�
   ;(await button('찾아보기…')).click()
   ;(await button('notes 고르기')).click()
   await element('button.ctx b','notes')
-  select.value = 'full'
-  select.dispatchEvent(new Event('change', {bubbles:true}))
-  await vi.waitFor(() => expect(select.title).toContain('격리 없이 사용자 권한으로 실행'))
+  modes.at(-1)!.click()
+  await button('권한 모드: 전체 권한')
   const input = await element('textarea[aria-label="메시지"]') as HTMLTextAreaElement
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, '파일을 확인해 줘')
   input.dispatchEvent(new Event('input', {bubbles:true}))
   const send = await button('보내기')
   expect(send.getAttribute('aria-label')).toBe('보내기')
-  expect(send.title).toBe('보내기 · Enter · Shift+Enter 줄바꿈')
-  expect(select.parentElement?.textContent).not.toMatch(/Enter|조율자에게 전함/)
+  expect(send.title).toBe('보내기 · Enter')
   send.click()
   await vi.waitFor(() => expect(location.pathname).toBe('/c/spring'))
   const posted = create.mock.calls.find(([req]) => req.method === 'POST')?.[0].body

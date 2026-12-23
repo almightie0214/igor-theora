@@ -120,6 +120,10 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 .pick-row .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
 .pick-row small { color: var(--muted); font: 11.5px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
 .pick-row .sub { margin-left: auto; flex: none; color: var(--muted); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums }
+.pick-row.on { background: var(--sel) }
+.pick-list:focus { outline: 0 }
+.pick-group { padding: 10px 8px 3px; font-size: 12px; font-weight: 600; color: var(--soft) }
+.pick-group:first-child { padding-top: 6px }
 .pick-none { margin: 0; padding: 18px; text-align: center; color: var(--muted) }
 .help-win header { display: flex; align-items: center; padding: 8px 8px 8px 12px; border-bottom: 1px solid var(--line); flex: none }
 .help-win header .find-kinds { flex: 1; padding: 0 }
@@ -134,3 +138,30 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 .guide-row:hover { background: var(--hover) }
 .guide-row small { display: block; color: var(--muted); font-size: 12px }
 @media (max-width: 759px) { .pick-row { min-height: 44px } }
+.file-head { padding-right: 8px; color: var(--ink) }
+.file-head b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.file-text { margin: 0; padding: 12px 16px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.6 var(--mono) }
+/* choices over the message box */
+.pick-pop { font: 13px/1.5 var(--sans); color: var(--ink) }
+.pick-pop.models { width: min(500px, calc(100vw - 16px)) }
+.pick-pop.models .pick-list { max-height: min(480px, calc(100dvh - 180px)) }
+.pick-pop .search-line { height: 40px }
+.pick-pop .pick-row { min-height: 30px }
+.pick-pop:not(.models) .pick-list { min-width: 200px }
+@media (hover: none) { .pick-pop.modes .pick-list { width: min(340px, calc(100vw - 16px)) }
+  .pick-pop.modes .pick-row { flex-wrap: wrap; padding-block: 8px }
+  .pick-pop.modes small { flex-basis: 100%; padding-left: 24px; white-space: normal; font: 12px/1.45 var(--sans) } }
+.limits { display: grid; gap: 2px; padding: 0 8px 4px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums }
+.limit-account { display: flex; gap: 10px }
+.limit-account .who { color: var(--soft); min-width: 34px }
+.limit-windows { display: flex; flex-wrap: wrap; gap: 2px 14px; min-width: 0 }
+.limit-windows > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap }
+.limit-windows b { font-weight: 500; color: var(--soft) }
+.limit-bar { width: 44px; height: 4px; border-radius: 2px; background: var(--bar-track); overflow: hidden }
+.limit-bar i { display: block; height: 100%; background: var(--accent-fg); opacity: .6 }
+.limit-windows .low .limit-bar i { background: var(--err); opacity: 1 }
+.limit-windows .low b { color: var(--err) }
+/* the page's one tooltip */
+.tip { position: fixed; inset: auto; margin: 0; border: 0; max-width: 300px; padding: 7px 10px; border-radius: 8px; background: var(--ink); color: var(--bg); font: 12px/1.5 var(--sans); pointer-events: none; white-space: pre-wrap; overflow-wrap: anywhere; overflow: visible }
+.tip.code-tip { background: var(--raised); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 8px 24px rgb(0 0 0/.18); font: 11.5px/1.6 var(--mono); max-width: 420px; white-space: pre; overflow: hidden }
+.tip b { display: block; font: 600 12px var(--sans); margin-bottom: 4px }

@@ -1,5 +1,7 @@
 import { useLayoutEffect } from 'react'
 import type { Shape } from './icons'
+import type { Preferences } from './preferences'
+import type { Found } from './SearchList'
 import { say } from './text'
 
 export const groups = {move: say('이동'), screen: say('화면'), box: say('입력창')}
@@ -18,6 +20,8 @@ export interface Action {
   terminal?: true
   /** The part of the screen that has the focus reads this key itself; the list only tells of it. */
   told?: true
+  /** The key is this act's only while the message box has the focus; elsewhere it is the browser's. */
+  inBox?: true
 }
 
 /** Every act a person can start with a key or by name. The keys, their list, the find window, the slash menu and the
@@ -51,6 +55,12 @@ const table = {
   later: {name: say('끝나면 전달'), group: 'box', key: 'Ctrl+Enter', told: true},
   newline: {name: say('줄바꿈#입력'), group: 'box', key: 'Shift+Enter', told: true},
   stop: {name: say('응답 멈춤'), group: 'box', key: 'Esc', icon: 'stop'},
+  past: {name: say('지난 말 찾기'), group: 'box', key: 'Ctrl+R', icon: 'undo', inBox: true},
+  aside: {name: say('쓰던 글 치워 두기'), group: 'box', key: 'Ctrl+S', icon: 'stash', inBox: true},
+  wide: {name: say('입력창 넓히기'), group: 'box', key: 'Ctrl+E', icon: 'max'},
+  mode: {name: say('권한 모드 바꾸기'), group: 'box', key: 'Shift+Tab', icon: 'shield', inBox: true},
+  model: {name: say('모델 고르기'), group: 'box', key: 'Ctrl+Shift+M', icon: 'cube'},
+  effort: {name: say('추론 수준 바꾸기'), group: 'box', key: 'Ctrl+Shift+E', icon: 'sliders'},
 } satisfies Record<string, Action>
 export type ActionId = keyof typeof table
 export const actions: Record<ActionId, Action> = table
@@ -71,13 +81,28 @@ export const act = (id: ActionId) => running.get(id)?.()
 /** What the find window and the slash menu can offer now. */
 export const available = () => actionIds.filter(id => running.has(id))
 
+const offers = new Set<() => Found[]>()
+/** Choices the find window offers by name, such as every model. They are not acts: each would need a name of its own. */
+export function useOffers(list: () => Found[]) {
+  useLayoutEffect(() => {
+    offers.add(list)
+    return () => { offers.delete(list) }
+  })
+}
+export const offered = () => [...offers].flatMap(list => list())
+
 const mac = /Mac/.test(navigator.platform)
 const shown: Record<string, string> = {Up: '↑', Down: '↓', PageUp: 'PgUp', PageDown: 'PgDn', ...mac ? {Ctrl: '⌘'} : {}}
 const parts = (key: string) => key.split('+').map(part => shown[part] || part)
 export const Keys = ({of}: {of: string}) => <span className="keys">{parts(of).map(part => <kbd key={part}>{part}</kbd>)}</span>
 /** A button's tooltip: what it does and the key that does the same. */
-export const tip = (label: string, id: ActionId) => label + ' · ' + keyOf(id)
-export const keyOf = (id: ActionId, join = '+') => parts(actions[id].key!).join(join)
+export const tip = (label: string, id: ActionId, key = actions[id].key!) => label + ' · ' + keyName(key)
+export const keyName = (key: string, join = '+') => parts(key).join(join)
+export const keyOf = (id: ActionId, join?: string) => keyName(actions[id].key!, join)
+
+const ctrlEnter: Partial<Record<ActionId, string>> = {send: 'Ctrl+Enter', later: 'Ctrl+Shift+Enter', newline: 'Enter'}
+/** An act's key, where the ones that send follow the person's choice. */
+export const keyFor = (id: ActionId, send: Preferences['send']) => send === 'ctrl-enter' && ctrlEnter[id] || actions[id].key
 
 const symbols: Record<string, string> = {Backquote: '`', Comma: ',', Slash: '/', Escape: 'Esc'}
 // The place of the key, not the letter it types: a Korean layout types another letter with the same key.
@@ -98,7 +123,7 @@ export function listenKeys() {
     // A control that names the key as its own gets it, as a reorder handle does.
     if (!id || at.getAttribute?.('aria-keyshortcuts')?.replaceAll('Arrow', '').split(' ').includes(key)) return
     const action = actions[id]
-    if (at.closest?.('.term') && !action.terminal || !action.window && covered()) return
+    if (at.closest?.('.term') && !action.terminal || !action.window && covered() || action.inBox && !at.closest?.('.edit')) return
     // One the screen cannot do now still keeps the browser from printing or opening its own list.
     e.preventDefault()
     e.stopPropagation()
