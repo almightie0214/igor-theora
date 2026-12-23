@@ -90,7 +90,7 @@ export interface Failure {kind?: string; accounts?: {provider: string; account: 
 export interface Item {
   starred?: boolean
   restorable?: boolean; file_restore?: boolean
-  id: number; kind: string; text?: string; seq?: number; images?: string[]; files?: {name: string; url: string}[]; task?: string; recorded_at: string
+  id: number; kind: string; text?: string; looking?: string; seq?: number; images?: string[]; files?: {name: string; url: string}[]; task?: string; recorded_at: string
   grants?: GrantRequest[]; message_id?: number; delivered_at?: string; withdrawn?: boolean; calls?: ToolCall[]; data?: Pending | Answer
   /** The end of a turn. */
   spent?: Spent

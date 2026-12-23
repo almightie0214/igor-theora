@@ -26,7 +26,9 @@ export function useComposerMenu({text, setText, repo, conversations, view}: Prop
   const token = match?.[1] || match?.[2] || ''
   const query = token.slice(1)
   const reference = token.startsWith('@')
-  const files = useFiles(reference ? repo : '', query)
+  // Lines may follow the name of a file: @web/Side.tsx:12-40.
+  const [, name, lines = ''] = /^(.*?)(:[\d-]*)?$/.exec(query)!
+  const files = useFiles(reference ? repo : '', name)
   const skills = useRead<SkillList>(/(^|\s)\//.test(text) ? '/api/skills' : '', 0)
   const named = useMemo<Skills>(() => new Map([
     ...skills?.data?.skills.filter(s => s.on && !s.error) || [],
@@ -36,7 +38,7 @@ export function useComposerMenu({text, setText, repo, conversations, view}: Prop
   const needle = query.toLowerCase()
   const matches = (value: string) => value.toLowerCase().includes(needle)
   if (reference) {
-    for (const file of files?.data?.files || []) options.push({icon: file.dir ? 'folder' : 'file', label: '@' + file.path, detail: file.dir ? say('폴더') : say('파일')})
+    for (const file of files?.data?.files || []) options.push({icon: file.dir ? 'folder' : 'file', label: '@' + file.path + (file.dir ? '' : lines), detail: file.dir ? say('폴더') : say('파일')})
     let recent = 0
     for (const c of conversations) {
       if (c.archived || c.id === view?.id || !matches(c.title || c.id) && !matches(c.id)) continue

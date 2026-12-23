@@ -111,14 +111,23 @@ summary:has(.token-usage) .round-count { min-width: 0; overflow: hidden; text-ov
 .flink:hover { background: var(--hover); text-decoration: underline; }
 .code { font: 12px/20px var(--mono); border: 1px solid var(--line); border-radius: 8px; background: var(--raised); overflow: auto; margin: 6px 0 10px; }
 .code .rows { width: max-content; min-width: 100%; }
-.code .l { display: grid; grid-template-columns: 22px 38px 14px max-content; white-space: pre; color: var(--ink); }
-.code .l .n { color: var(--muted); text-align: right; padding-right: 8px; user-select: none; }
+.code .l { display: grid; grid-template-columns: 52px 14px max-content; white-space: pre; color: var(--ink); }
+.code .l .n { padding: 0 8px 0 0; border: 0; background: none; color: var(--muted); font: inherit; text-align: right; user-select: none; }
+.code .l button.n { cursor: pointer; }
+.code .l .sg { user-select: none; }
 .code .l.a .n, .code .l.d .n { color: var(--soft); }
-.code .cadd { width: 18px; height: 18px; margin: 1px 0 1px 3px; padding: 0; border: 0; border-radius: 4px; background: var(--accent); color: var(--on-accent); cursor: pointer; opacity: 0; display: grid; place-items: center; }
-.code .l:hover .cadd, .code .cadd:focus-visible { opacity: 1; }
+.code .l button.n:hover, .code .l.picked .n { color: var(--accent-fg); }
+.code .l .n:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: -2px; border-radius: 4px; }
+/* What can be done with the lines lies over the next ones: it must not move them under the hand. */
+.code { container-type: inline-size; }
+.linebar { position: sticky; left: 52px; z-index: 3; display: flex; gap: 2px; box-sizing: border-box; width: max-content; height: 34px; margin: 2px 0 -36px 52px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); box-shadow: 0 4px 14px rgb(0 0 0 / .12); font-family: var(--sans); }
+.linebar:last-child { margin-bottom: 4px; }
+.linebar .btn { height: 26px; min-height: 26px; border: 0; font-size: 12px; }
+.linebar svg { width: 14px; height: 14px; }
 .code .a { background: color-mix(in oklab, var(--ok) var(--tint), transparent); }
 .code .d { background: color-mix(in oklab, var(--err) var(--tint), transparent); }
 .code .h { display: block; color: var(--muted); background: var(--recess); padding-left: 8px; white-space: pre; }
+.code .l.picked { background: var(--sel); }
 .code .l.hit { background: color-mix(in oklab, var(--accent-fg) 24%, transparent); box-shadow: inset 2px 0 var(--accent-fg); }
 .code .l.hasc .n { color: var(--accent-fg); font-weight: 700; }
 /* What the grammars of highlight.js call the parts of code. */
@@ -132,6 +141,8 @@ summary:has(.token-usage) .round-count { min-width: 0; overflow: hidden; text-ov
 .cbubble textarea { width: 100%; height: 44px; border: 0; outline: 0; background: transparent; resize: none; font: 14px/1.5 var(--sans); color: var(--ink); }
 .cbubble .row { display: flex; gap: 4px; justify-content: flex-end; align-items: center; }
 .cbubble .row .dim { margin-right: auto; font: 12px var(--mono); }
+.cbubble.onlines { position: sticky; left: 12px; right: auto; box-sizing: border-box; width: min(420px, calc(100cqw - 24px)); margin: 4px 0 8px 12px; box-shadow: none; white-space: normal; }
+@media (min-width: 760px) { .cbubble.onlines { left: 52px; width: min(420px, calc(100cqw - 64px)); margin-left: 52px; } }
 @keyframes pop { from { opacity: 0; transform: translateY(4px) scale(.98) } }
 .fview { padding: 0; }
 .fview .code { border: 0; border-radius: 0; margin: 0; background: transparent; }
@@ -159,7 +170,13 @@ summary:has(.token-usage) .round-count { min-width: 0; overflow: hidden; text-ov
 .cchips.files .go code { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Touch keeps its 44px targets (layout.css). */
 @media (pointer: fine) and (min-width: 760px) { .frame :is(.ib.ib-sm, .cchip .ib) { width: 24px; min-width: 24px; height: 24px; } }
-@media (hover: none) { .code .cadd { opacity: 1; background: transparent; color: var(--accent-fg); } }
+@media (max-width: 759.98px) { .linebar { height: 48px; margin-bottom: -50px; } .frame .linebar .btn { height: 40px; min-height: 40px; } }
+.looking { display: flex; align-items: center; gap: 2px; height: 24px; margin: 0 0 4px; color: var(--muted); font-size: 12px; }
+.looking code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px var(--mono); color: var(--soft); }
+.frame .looking .ib { width: 24px; min-width: 24px; height: 24px; min-height: 24px; color: var(--muted); }
+.looking svg, .looked svg { width: 14px; height: 14px; }
+.looked { display: flex; align-items: center; gap: 4px; min-width: 0; margin-top: 4px; color: var(--muted); font-size: 12px; }
+.looked .flink { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 
 /* Drawings: the one renderer, chat figures, the canvas board (prototype W, screens 4 and 5). */
 iframe.rend { display: block; width: 100%; border: 0; height: 200px; background: var(--raised); }

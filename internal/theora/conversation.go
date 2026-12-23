@@ -191,6 +191,7 @@ func (a *consoleAPI) sendWord(r *http.Request) (any, error) {
 	var b struct {
 		wordBody
 		Later    bool                   `json:"later"`
+		Looking  string                 `json:"looking"` // a file and the lines in sight
 		Comments []conversation.Comment `json:"comments"`
 	}
 	if err := decode(r, &b, 4<<20); err != nil {
@@ -203,7 +204,7 @@ func (a *consoleAPI) sendWord(r *http.Request) (any, error) {
 		if c.Canvas == "" && c.Path == "" {
 			needed = c.Quote
 		}
-		if c.Canvas != "" && c.Path != "" || c.Path != "" && c.Line < 1 || strings.TrimSpace(needed) == "" {
+		if c.Canvas != "" && c.Path != "" || c.Path != "" && (c.Line < 1 || c.To != 0 && c.To < c.Line) || strings.TrimSpace(needed) == "" {
 			return nil, &apiError{400, lang.Errorf("댓글에는 파일과 줄 또는 캔버스 화면과 내용이 필요하고, 인용에는 고른 글이 필요함")}
 		}
 		blocks = append(blocks, c.String())
@@ -211,7 +212,7 @@ func (a *consoleAPI) sendWord(r *http.Request) (any, error) {
 	if strings.TrimSpace(b.Text) != "" {
 		blocks = append(blocks, b.Text)
 	}
-	return okResult(a.conversations.Send(r.PathValue("id"), strings.Join(blocks, "\n\n"), b.Files, b.Later))
+	return okResult(a.conversations.Send(r.PathValue("id"), strings.Join(blocks, "\n\n"), b.Looking, b.Files, b.Later))
 }
 func (a *consoleAPI) conversationDiff(r *http.Request) (any, error) {
 	q := r.URL.Query()

@@ -136,7 +136,7 @@ func (l *live) answerQuestion(p *Pending, a Answer) error {
 		return err
 	}
 	if len(files) > 0 {
-		w, err := prepareWord("", files)
+		w, err := prepareWord("", "", files)
 		if err != nil {
 			return err
 		}

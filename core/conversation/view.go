@@ -25,6 +25,7 @@ type Item struct {
 	ID          int64           `json:"id"`
 	Kind        string          `json:"kind"`
 	Text        string          `json:"text,omitempty"`
+	Looking     string          `json:"looking,omitempty"`
 	Images      []string        `json:"images,omitempty"`
 	Files       []FileLink      `json:"files,omitempty"`
 	Seq         int             `json:"seq,omitzero"`
@@ -394,7 +395,7 @@ func attachedOnly(l lang.Language, w store.HumanWordOutline) string {
 }
 
 func humanItem(conversation string, w store.HumanWord, it Item) Item {
-	it.Text, it.Seq = w.Body, w.Seq
+	it.Text, it.Looking, it.Seq = w.Body, w.Looking, w.Seq
 	for _, name := range w.Images {
 		it.Images = append(it.Images, "/api/conversations/"+conversation+"/images/"+url.PathEscape(name))
 	}

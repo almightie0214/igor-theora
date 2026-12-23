@@ -6,7 +6,7 @@ import { say } from './text'
 
 interface Picked { quote: string; left: number; top: number }
 
-/** What can be done with words selected in the chat: put them in the next message, alone or with a comment. */
+/** What can be done with words selected in the chat or a file: put them in the next message, alone or with a comment. */
 export function Selected({chat, add}: {chat: RefObject<HTMLDivElement | null>; add: (quote: string, text?: string) => void}) {
   const [picked, setPicked] = useState<Picked>()
   const [writing, setWriting] = useState(false)
@@ -34,14 +34,14 @@ export function Selected({chat, add}: {chat: RefObject<HTMLDivElement | null>; a
     document.addEventListener('pointerdown', press)
     document.addEventListener('pointerup', release)
     document.addEventListener('pointercancel', release)
-    box.addEventListener('scroll', look, {passive: true})
+    box.addEventListener('scroll', look, {capture: true, passive: true})
     return () => {
       clearTimeout(timer)
       document.removeEventListener('selectionchange', look)
       document.removeEventListener('pointerdown', press)
       document.removeEventListener('pointerup', release)
       document.removeEventListener('pointercancel', release)
-      box.removeEventListener('scroll', look)
+      box.removeEventListener('scroll', look, {capture: true})
     }
   }, [chat])
   if (!picked) return null

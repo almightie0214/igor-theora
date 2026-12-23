@@ -1,6 +1,7 @@
 import { memo, useLayoutEffect, useRef, type ComponentProps, type PointerEvent, type ReactNode, type RefObject } from 'react'
 import { conversationEndpoint, request } from './api'
 import { languageOf, painted, useColours } from './colours'
+import { fileNamed } from './looking'
 import { fromHtml } from './paste'
 import { hideSecrets } from './Secret'
 import { hideTip, showTip } from './Tips'
@@ -80,9 +81,10 @@ export function WordBox({value, skills, conversation, attach, pasteWords, ref, .
   </div>
 }
 
-async function firstLines(conversation: string, path: string): Promise<ReactNode> {
+async function firstLines(conversation: string, name: string): Promise<ReactNode> {
+  const {path, line = 1} = fileNamed(name)
   const {text} = await request<{text?: string}>(conversationEndpoint(conversation) + '/file?' + new URLSearchParams({path}))
-  return text && <><b>{path}</b><Start code={text.split('\n').slice(0, 9).map(line => hideSecrets(line).slice(0, 60)).join('\n')} language={languageOf(path)}/></>
+  return text && <><b>{path}</b><Start code={text.split('\n').slice(line - 1, line + 8).map(line => hideSecrets(line).slice(0, 60)).join('\n')} language={languageOf(path)}/></>
 }
 function Start({code, language}: {code: string; language: string}) {
   const colours = useColours(code, language)

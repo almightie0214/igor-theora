@@ -11,9 +11,10 @@ import { TextWindow } from './FileChips'
 import { oneLine, firstWords } from './Secret'
 import { useRead } from './useRead'
 import type { CardPanelProps } from './Chat'
-import type { PanelComment } from './Code'
+import { rangeOf, type PanelComment } from './Code'
 import { ContextRing } from './ContextRing'
 import { Jobs } from './Jobs'
+import { lookedAt, useLookedAt } from './looking'
 import { Permission } from './Permission'
 import { QuestionCard } from './Question'
 import { attachAll, hasWords, useDraft, type Draft, type DraftFile } from './draft'
@@ -21,7 +22,7 @@ import { Pick } from './Pick'
 import { Branch } from './Branch'
 import { usePreferences, type Preferences } from './preferences'
 import { ChoiceList } from './SearchList'
-import { selectedWords } from './selection'
+import { putLines, selectedWords } from './selection'
 import { Start } from './Start'
 import { renamed } from './page'
 import { say } from './text'
@@ -49,7 +50,7 @@ function WaitingWord({word,conversation,refresh,fail}: {word: Waiting; conversat
     <IconButton name="undo" label={say('거두기')} disabled={busy} onClick={() => void change('withdrawn')}/></div>
 }
 // What a comment chip says, and the form the next words carry it in (the server writes the same).
-const commentLine = (c: PanelComment) => c.canvas ? say('캔버스 {name}', {name: c.canvas}) : c.path ? c.path+':'+c.line+(c.deleted ? ' '+say('지운 줄') : '')
+const commentLine = (c: PanelComment) => c.canvas ? say('캔버스 {name}', {name: c.canvas}) : c.path ? c.path+':'+rangeOf(c.line,c.to)+(c.deleted ? ' '+say('지운 줄') : '')
   : c.text ? say('댓글') : say('인용')
 const commentWords = (c: PanelComment) => [c.quote.trim(),c.text].filter(Boolean).join('\n\n')
 /** What the empty box says: what can be done now, or one more thing to know after every word sent. */
@@ -70,6 +71,14 @@ function hint(send: Preferences['send'], view?: View, ask?: Pending | null) {
   ]
   return view ? tips[(view.words?.length || 0) % tips.length] : say('설계, 질문, Task 등록')
 }
+/** What the person looks at in the panel, which goes with the words as one line unless they turn it off. */
+function Looking({conversation}: {conversation: string}) {
+  const {looking, save} = usePreferences(), name = useLookedAt(conversation)
+  return name && <div className={'looking'+(looking ? '' : ' off')}>
+    <IconButton name={looking ? 'eye' : 'eyeOff'} label={say('보고 있는 것 붙이기')} aria-pressed={looking} onClick={() => void save({looking: !looking})}
+      title={looking ? say('보내면 이 한 줄이 말에 붙습니다. 누르면 끕니다') : say('보고 있는 것을 말에 붙이지 않습니다. 누르면 켭니다')}/>
+    {looking && <code title={name}>{name.split(/[\\/]/).pop()}</code>}</div>
+}
 const isWorking = (view?: View) => view?.status === 'working' || view?.status === 'asking'
 const modeIcons: Record<Mode, Shape> = {default: 'shield', auto: 'fast', full: 'alert'}
 // A paste over either goes beside the words as a file: it would bury what the person says about it.
@@ -88,7 +97,7 @@ export function Composer({view,cli,project,projects,conversations,listed,account
   const {words, stash, error: draftError, sending: busy, start} = useDraft(draft)
   const {text,files,comments} = words
   const filled = hasWords(words)
-  const {send: sendKey} = usePreferences()
+  const {send: sendKey, looking} = usePreferences()
   const [error,setError] = useState('')
   const [reading,setReading] = useState(0)
   const [choosing,setChoosing] = useState(false)
@@ -136,8 +145,9 @@ export function Composer({view,cli,project,projects,conversations,listed,account
     if (needsModel || busy || modeBusy || !view && !newMode || reading || !filled) return
     setError('')
     try {
+      const seen = view && lookedAt(view.id)
       await draft.send(async ({text,files,comments}) => {
-        if (view) return request(conversationEndpoint(view.id)+'/messages',{text,files,...comments.length ? {comments} : {},later: how === 'later'})
+        if (view) return request(conversationEndpoint(view.id)+'/messages',{text,files,...comments.length ? {comments} : {},...looking && seen ? {looking: seen} : {},later: how === 'later'})
         const c = await request<Conversation>('/api/conversations',{repo,task:cli?.id || '',mode,model,text,files,box:draft.number})
         if (how === 'stay') toast(say('시작했습니다'))
         else renamed(cli ? taskPath(cli.id) : startPath(draft.number), conversationPath(c.id))
@@ -187,7 +197,7 @@ export function Composer({view,cli,project,projects,conversations,listed,account
     box: () => field.current?.focus(), stop: stoppable && stop, wide: () => {setWide(!wide); back()},
     quote: !!view && !busy && (() => {
       const quote = selectedWords()
-      if (!quote) return
+      if (!quote) return putLines()
       draft.change({comments: [...draft.comments(),{path:'',line:0,turn:'',quote,text:''}]})
       getSelection()?.removeAllRanges()
       back()
@@ -233,6 +243,7 @@ export function Composer({view,cli,project,projects,conversations,listed,account
     {view.waiting.map(w => <div role="listitem" key={w.seq}><WaitingWord word={w} conversation={view.id} refresh={refresh} fail={setError}/></div>)}</div>}
     <div className="cbox" {...takesFiles(list => {if (!busy) void attachments(list)})}>
     {menu.list}
+    {view && <Looking conversation={view.id}/>}
     {!!comments.length && <div className="cchips">{comments.map((c,i) => <span className="cchip" key={i}>
       <button className="go" title={firstWords(commentWords(c))} onClick={() => c.path || c.canvas ? openComment(c) : setQuoted(c)}>{!c.path && !c.canvas && <Icon name={c.text ? 'comment' : 'quote'}/>}{c.path ? <code>{commentLine(c)}</code> : <b>{commentLine(c)}</b>}<span>· {oneLine(c.text || c.quote)}</span></button>
       <IconButton name="close" label={say('댓글 빼기')} disabled={busy} onClick={() => draft.change({comments: comments.filter(other => other !== c)})}/></span>)}</div>}

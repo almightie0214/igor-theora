@@ -18,6 +18,9 @@ func (l *live) take(all bool) ([]session.Message, error) {
 	var result []session.Message
 	for _, w := range words {
 		m := session.Message{From: "human", Instruction: true, Text: w.Body, Seq: w.Seq}
+		if w.Looking != "" {
+			m.Text = strings.TrimSpace(w.Body + "\n\n[보고 있는 것] " + codeSpan(w.Looking))
+		}
 		for _, name := range w.Images {
 			img, err := readImage(l.c.Dir, name)
 			if err != nil {

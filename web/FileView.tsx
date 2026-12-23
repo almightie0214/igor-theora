@@ -8,6 +8,7 @@ import { base, cellsOf, fileShape, getFile, inProject, isAbsolute, rawUrl, size,
 import { Icon, IconButton } from './icons'
 import { Viewer } from './ImageViewer'
 import { Loading } from './Loading'
+import { useLooking } from './looking'
 import { Markdown } from './Markdown'
 import { Leads, linesForFile } from './open'
 import { Pdf } from './Pdf'
@@ -30,8 +31,12 @@ function lastFile(view?: View) {
 
 /** A file of this computer, to be read, beside the tree of its project. One that is made to be drawn is, with its source one button away.
  * Without a file there is only the tree. */
-export function FileView({view, conversation, path, line, version, commented, add, swap, changes}: {
-  view?: View; conversation: string; path: string; line: number; version: string; commented: Set<string>; add: AddComment
+export function FileView({view, conversation, path, line, to, low, version, commented, add, mention, swap, changes}: {
+  view?: View; conversation: string; path: string; line: number; to: number; version: string; commented: Set<string>; add: AddComment
+  /** It stands under what is in front. */
+  low: boolean
+  /** Puts the name of lines in the message. */
+  mention: (words: string) => void
   /** Shows another file in the place of this one. */
   swap: (path: string, line?: number, chosen?: boolean) => void
   /** Shows what the conversation did to the file. */
@@ -54,6 +59,7 @@ export function FileView({view, conversation, path, line, version, commented, ad
   // Another file than the one it lay over is to be seen.
   useEffect(() => uncover, [path])
   const repo = view?.repo ?? '', named = view ? inProject(path, repo) : path, folders = named.split(/[\\/]/).slice(0, -1), inside = !!view && !isAbsolute(named)
+  useLooking(box, conversation, file && !file.gone && !covered ? named : '', low)
   function pick(path: string, line?: number) {
     follow('')
     if (covered) { setTree({shown: undefined}); box.current!.closest<HTMLElement>('.panel-view')!.focus() }
@@ -100,7 +106,7 @@ export function FileView({view, conversation, path, line, version, commented, ad
         {path && !read && <Loading/>}
         {read?.error && <div role="alert" className="interp">{read.error}</div>}
         {file && <Contents key={path + (drawn && !source)} conversation={conversation} path={path} file={file} drawn={drawn && !source} changes={changes}>
-          <CodeLines path={path} turn="" text={text} language={languageOf(path)} hit={{line}} commented={commented} add={add} label={path}/>
+          <CodeLines path={named} turn="" text={text} language={languageOf(path)} hit={{line, to}} commented={commented} add={add} mention={mention} label={path}/>
         </Contents>}
       </div>
     </div>

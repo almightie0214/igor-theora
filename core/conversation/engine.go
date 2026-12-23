@@ -235,7 +235,7 @@ func (e *Engine) Close() {
 
 // Create starts a conversation in mode, or inherits the last conversation's mode. The words leave the box of that number.
 func (e *Engine) Create(ctx context.Context, repo, task, mode string, model config.ChatTarget, text string, files []store.WordFile, box int64) (store.Conversation, error) {
-	w, err := prepareWord(text, files)
+	w, err := prepareWord(text, "", files)
 	if err != nil {
 		return store.Conversation{}, err
 	}
@@ -311,8 +311,8 @@ func (e *Engine) create(ctx context.Context, repo, task, mode string, model conf
 }
 
 // Send stores a human word. A later word waits until the assistant's current turn ends.
-func (e *Engine) Send(id, text string, files []store.WordFile, later bool) error {
-	w, err := prepareWord(text, files)
+func (e *Engine) Send(id, text, looking string, files []store.WordFile, later bool) error {
+	w, err := prepareWord(text, looking, files)
 	if err != nil {
 		return err
 	}

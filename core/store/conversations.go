@@ -65,6 +65,7 @@ type HumanWord struct {
 	Body       string     `json:"body"`
 	Images     []string   `json:"images"`
 	Files      []WordFile `json:"files"`
+	Looking    string     `json:"looking,omitempty"` // what was in front of the person: a file and the lines in sight
 	Delivery   string     `json:"delivery"`
 	RecordedAt string     `json:"recorded_at"`
 }
@@ -292,14 +293,18 @@ func addWord(tx *sql.Tx, id string, word HumanWord, at string) (int, error) {
 	var seq int
 	err := tx.QueryRow(`INSERT INTO human_words(conversation_id,seq,body,images,files,delivery,recorded_at)
  SELECT ?1,coalesce(max(seq),0)+1,?2,?3,?4,?5,?6 FROM human_words WHERE conversation_id=?1 RETURNING seq`, id, word.Body, jsonText{images}, jsonText{files}, cmp.Or(word.Delivery, "now"), at).Scan(&seq)
+	if err == nil && word.Looking != "" {
+		_, err = tx.Exec("INSERT INTO looking(conversation_id,seq,body) VALUES(?,?,?)", id, seq, word.Looking)
+	}
 	return seq, err
 }
 
-const wordColumns = "SELECT seq,body,images,files,delivery,recorded_at FROM human_words "
+const wordColumns = `SELECT seq,body,images,files,delivery,recorded_at,
+ coalesce((SELECT l.body FROM looking l WHERE l.conversation_id=human_words.conversation_id AND l.seq=human_words.seq),'') FROM human_words `
 
 func readWord(r *sql.Rows, w *HumanWord) error {
 	var images, files []byte
-	if err := r.Scan(&w.Seq, &w.Body, &images, &files, &w.Delivery, &w.RecordedAt); err != nil {
+	if err := r.Scan(&w.Seq, &w.Body, &images, &files, &w.Delivery, &w.RecordedAt, &w.Looking); err != nil {
 		return err
 	}
 	return w.readAttachments(images, files)

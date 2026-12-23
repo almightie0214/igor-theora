@@ -1,6 +1,6 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ContextType, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Under, useActions } from './actions'
+import { act, Under, useActions } from './actions'
 import { conversationEndpoint, conversationPath, errorText, isRunning, panelPath, request, taskEndpoint, taskPath, type AccountList, type Project, type Task } from './api'
 import type { Attentions, Item } from './attention'
 import { Chat, type CardContent, type VisualActions } from './Chat'
@@ -25,7 +25,7 @@ import { SidePanel } from './SidePanel'
 import { Keep } from './PanelBox'
 import type { Look } from './tabs'
 import { say } from './text'
-import { toastFailure } from './Toast'
+import { toast, toastFailure } from './Toast'
 import { useChat } from './useChat'
 import { useRead } from './useRead'
 import type { Stance } from './usePanel'
@@ -138,8 +138,8 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   const frontLeads = useLeads({go, files: filesFor(openTask)}), lowLeads = useLeads({go, files: filesFor(lowTask)})
   function openComment(c: PanelComment) {
     if (c.canvas) return navigate(panelPath(conv, 'canvas', {frame: c.canvas}))
-    if (c.turn) navigate(panelPath(conv, 'changes', {turn: c.turn === 'all' ? '' : c.turn, path: c.path, line: c.line, old: c.deleted ? 1 : 0}))
-    else openFile(c.path, c.line)
+    if (c.turn) navigate(panelPath(conv, 'changes', {turn: c.turn === 'all' ? '' : c.turn, path: c.path, line: c.line, to: c.to ?? 0, old: c.deleted ? 1 : 0}))
+    else openFile(c.path, c.line, c.to)
   }
   const [canvasError, setCanvasError] = useState('')
   const visualActions: VisualActions = {
@@ -153,10 +153,21 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   }
   // Line comments wait above the composer with the rest of the draft until the next words carry them.
   const comments = useSyncExternalStore(draft.subscribe, draft.comments)
-  const commented = useMemo(() => new Set(comments.map(commentKey)), [comments])
+  const commented = useMemo(() => new Set(comments.flatMap(c => Array.from({length: Math.max(1, (c.to ?? 0) - c.line + 1)}, (_, i) => commentKey({...c, line: c.line + i})))), [comments])
+  // Another side comes into use only when the page is drawn again.
+  const toBox = () => requestAnimationFrame(() => act('box'))
   const addComment = (c: PanelComment) => {
     if (!pane.on) pane.use()
     draft.change({comments: [...comments, c]})
+    // The box is under the panel there.
+    if (phone && panel.open) toast(say('입력창에 붙였습니다'))
+    else toBox()
+  }
+  function mention(name: string) {
+    if (!pane.on) pane.use()
+    draft.mention(name)
+    if (phone) navigate(route.side, {open: false})
+    else toBox()
   }
   useSeen(around.visible && used ? [!(phone && (panel.open || around.drawer)) && !around.big && view?.id, openTask && !panel.card && !around.zen && openTask, lowTask && !around.zen && lowTask] : [], attention, around.seenError)
   const refresh = () => { around.refresh(); refreshChat() }
@@ -192,8 +203,8 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   })
   const failed = error || detail.error
   const unknown = around.listed && !(conv ? around.conversations : allTasks).some(i => i.id === (conv || route.id))
-  const part = (at: Screen | undefined, {data, error}: Partial<ReturnType<typeof useDetail>>, card?: CardContent) => <SidePanel around={around} view={view} tasks={tasks} front={at}
-    detail={data} detailError={error} card={card} shells={shells} chatVersion={version} agentsVersion={agentsVersion} filesVersion={filesVersion} commented={commented} addComment={addComment}
+  const part = (at: Screen | undefined, {data, error}: Partial<ReturnType<typeof useDetail>>, card?: CardContent) => <SidePanel around={around} view={view} tasks={tasks} front={at} low={!!at && at === low}
+    detail={data} detailError={error} card={card} shells={shells} chatVersion={version} agentsVersion={agentsVersion} filesVersion={filesVersion} commented={commented} addComment={addComment} mention={mention}
     navigate={navigate} openFile={openFile} restart={restart} swap={swap} toChat={toChat} jumpToWord={seq => jumpToWord(seq, true)} toCanvas={visualActions.toCanvas}
     archive={() => around.archive('task', at!.id)} refresh={refresh}/>
   return <Pane {...pane} ref={root}>

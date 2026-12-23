@@ -486,12 +486,12 @@ it('PDF와 텍스트 파일을 붙여 보내고, 읽지 못하는 형식은 이�
   await vi.waitFor(() => expect(chips()).toEqual([]))
 })
 
-function comment(row: Element, text: string) {
-  row.querySelector('button')!.click()
-  return element('.cbubble textarea').then(box => {
-    write(box as HTMLTextAreaElement, text)
-    box.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}))
-  })
+async function comment(row: Element, text: string) {
+  for (const type of ['mousedown', 'mouseup']) row.querySelector('button')!.dispatchEvent(new MouseEvent(type, {bubbles: true}))
+  ;(await element('.linebar button', '댓글')).click()
+  const box = await element('.cbubble textarea') as HTMLTextAreaElement
+  write(box, text)
+  box.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}))
 }
 
 it('답에 나온 파일:줄을 패널에서 열고, 변경 줄에 단 댓글을 칩으로 모았다가 다음 말과 함께 보낸다', async () => {

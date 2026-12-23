@@ -127,7 +127,7 @@ function Head({row, open, repo}: {row: Row; open: boolean; repo: string}) {
 export function Patch({path, patch, truncated}: {path: string; patch: string; truncated?: boolean}) {
   const lines = useMemo(() => patchLines(patch), [patch]), colours = useChangeColours(lines, languageOf(path))
   return <div className="code"><div className="rows">{lines.map((l, i) => l.kind === 'h' ? <div className="h" key={i}>{l.text}</div>
-    : <div className={'l ' + l.kind} key={i}><span/><span className="n">{l.n || ''}</span><span>{{a: '+', d: '−', '': ' '}[l.kind]}</span><span>{painted(l.text, colours[i])}</span></div>)}
+    : <div className={'l ' + l.kind} key={i}><span className="n">{l.n || ''}</span><span className="sg">{{a: '+', d: '−', '': ' '}[l.kind]}</span><span>{painted(l.text, colours[i])}</span></div>)}
     {truncated && <div className="h">{say('256KB에서 자름')}</div>}</div></div>
 }
 

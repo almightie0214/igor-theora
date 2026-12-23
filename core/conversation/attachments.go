@@ -32,13 +32,18 @@ const (
 	MaxAttachment = 10 << 20
 	// A text file goes into the model's input whole.
 	maxFileText = 256 << 10
+	// A path and its lines.
+	maxLooking = 4 << 10
 )
 
-// prepareWord makes a word of text and files attached before.
-func prepareWord(text string, files []store.WordFile) (store.HumanWord, error) {
-	w := store.HumanWord{Body: text, Images: []string{}, Files: []store.WordFile{}}
+// prepareWord makes a word of text, what the person looked at and files attached before.
+func prepareWord(text, looking string, files []store.WordFile) (store.HumanWord, error) {
+	w := store.HumanWord{Body: text, Looking: strings.TrimSpace(looking), Images: []string{}, Files: []store.WordFile{}}
 	if strings.TrimSpace(text) == "" && len(files) == 0 {
 		return w, lang.Errorf("메시지가 비어 있음")
+	}
+	if strings.ContainsFunc(w.Looking, unicode.IsControl) || len(w.Looking) > maxLooking {
+		return w, lang.Errorf("보고 있는 것은 한 줄이어야 함")
 	}
 	for _, f := range files {
 		if strings.HasPrefix(storedMime(f.Stored), "image/") {

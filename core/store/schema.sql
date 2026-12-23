@@ -79,6 +79,13 @@ CREATE TABLE IF NOT EXISTS human_words (
     recorded_at TEXT NOT NULL,
     PRIMARY KEY(conversation_id,seq)
 );
+-- What was in front of the person as they sent a word.
+CREATE TABLE IF NOT EXISTS looking (
+    conversation_id TEXT NOT NULL REFERENCES conversations(id),
+    seq INTEGER NOT NULL,
+    body TEXT NOT NULL,
+    PRIMARY KEY(conversation_id,seq)
+);
 CREATE TABLE IF NOT EXISTS pins (
     conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id),
     pinned_at TEXT NOT NULL

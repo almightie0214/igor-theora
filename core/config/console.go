@@ -32,6 +32,8 @@ type Console struct {
 	NotifyWhen  string `json:"notify_when"`  // back: only while the console is not in front, or always
 	NotifyWords bool   `json:"notify_words"` // notices carry the name and the line
 
+	Looking bool `json:"looking"` // words carry the name of the file in front in the panel, and the lines in sight
+
 	AfterAnswer  string `json:"after_answer"`  // once a card is answered in its conversation: stay there or go to the next
 	ArchiveAfter int    `json:"archive_after"` // days unopened until a conversation or Task is archived; 0 never
 	Awake        string `json:"awake"`         // while something is at work the PC does not fall asleep: on power, always or never
@@ -47,7 +49,7 @@ func consolePath(home string) string { return filepath.Join(home, "config", "con
 
 // ReadConsole gives the first choices until the person changes one.
 func ReadConsole(home string) (Console, error) {
-	c := Console{Theme: "system", Group: "none", Rows: []string{}, Send: "enter", Reveal: "word", Smooth: true, Work: "line", Think: "fold", Favorites: []string{}, NotifyWhen: "back", NotifyWords: true, AfterAnswer: "stay", ArchiveAfter: 7, Awake: "power"}
+	c := Console{Theme: "system", Group: "none", Rows: []string{}, Send: "enter", Reveal: "word", Smooth: true, Work: "line", Think: "fold", Favorites: []string{}, NotifyWhen: "back", NotifyWords: true, Looking: true, AfterAnswer: "stay", ArchiveAfter: 7, Awake: "power"}
 	c.Notify.Ask.Notice, c.Notify.Done.Notice = true, true
 	_, err := fileio.ReadJSON(consolePath(home), &c, true)
 	if errors.Is(err, os.ErrNotExist) {

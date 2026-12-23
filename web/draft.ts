@@ -170,6 +170,11 @@ class Draft {
       this.change({files: [...this.state.words.files, file]})
     })
   }
+  /** Adds the name of something to the words, which go on after it. */
+  mention = (name: string) => {
+    const {text} = this.state.words
+    this.change({text: text + (/\S$/.test(text) ? ' ' : '') + name + ' '})
+  }
   putAside = () => { if (hasWords(this.state.words)) this.replace(none, {stash: this.state.words}) }
   /** The words in the box change places with the ones aside. */
   takeBack({id, ...aside}: Aside) {

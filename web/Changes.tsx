@@ -90,20 +90,20 @@ export function Changes({ task, piece, version }: { task: string; piece: string;
 
 export type TurnDiff = { from: number; to: number; files?: Counts[] }
 
-function ConversationPatch({ path, file, turn, version, hit, commented, add }: {
-  path: string; file: string; turn: string; version: string; hit?: LineHit; commented: Set<string>; add: AddComment
+function ConversationPatch({ path, file, turn, version, hit, commented, add, mention }: {
+  path: string; file: string; turn: string; version: string; hit?: LineHit; commented: Set<string>; add: AddComment; mention: (words: string) => void
 }) {
   const read = useRead<Patch>(path + '&' + new URLSearchParams({file}), version)
   const lines = useMemo(() => read?.data?.patch ? patchLines(read.data.patch) : [], [read?.data?.patch])
   return <>{!read && <Loading/>}{read?.error && <div role="alert" className="interp">{read.error}</div>}
-    {!!lines.length && <CodeLines path={file} turn={turn} lines={lines} language={languageOf(file)} hit={hit} commented={commented} add={add} label={say('{file} 변경', {file})}/>}
+    {!!lines.length && <CodeLines path={file} turn={turn} lines={lines} language={languageOf(file)} hit={hit} commented={commented} add={add} mention={mention} label={say('{file} 변경', {file})}/>}
     {read?.data?.truncated && <div className="dim">{say('256KB에서 자름')}</div>}</>
 }
 
 /** What this conversation changed: one turn (its start → the next turn's start) or the whole conversation (first turn's start → now). */
-export function ConversationChanges({ conversation, turns, turn, file, hit, version, choose, openFile, commented, add }: {
+export function ConversationChanges({ conversation, turns, turn, file, hit, version, choose, openFile, commented, add, mention }: {
   conversation: string; turns: TurnStart[]; turn: string; file: string; hit?: LineHit; version: string
-  choose: (turn: string) => void; openFile: (path: string) => void; commented: Set<string>; add: AddComment
+  choose: (turn: string) => void; openFile: (path: string) => void; commented: Set<string>; add: AddComment; mention: (words: string) => void
 }) {
   const path = conversationEndpoint(conversation) + '/diff?' + new URLSearchParams({turn})
   const read = useRead<TurnDiff>(path, version)
@@ -122,7 +122,7 @@ export function ConversationChanges({ conversation, turns, turn, file, hit, vers
     <div className="pbody">
       {!read && <Loading/>}{read?.error && <div role="alert" className="interp">{read.error}</div>}
       {diff?.files && <Files key={turn} files={diff.files} open={file}
-        patch={f => <ConversationPatch path={path} file={f} turn={turn} version={version} hit={f === file ? hit : undefined} commented={commented} add={add}/>}
+        patch={f => <ConversationPatch path={path} file={f} turn={turn} version={version} hit={f === file ? hit : undefined} commented={commented} add={add} mention={mention}/>}
         actions={f => <IconButton name="file" label={say('파일 보기')} className="ib-sm" onClick={() => openFile(f)}/>}/>}
     </div></>
 }

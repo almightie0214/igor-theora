@@ -14,6 +14,7 @@ import { Panel } from './Panel'
 import { VisualView } from './Render'
 import { keyOf, type Screen } from './route'
 import type { Around } from './Side'
+import { Selected } from './Selected'
 import { say } from './text'
 import { Todos } from './Todos'
 import { useScrolled } from './useScrolled'
@@ -25,11 +26,13 @@ interface SidePanelProps {
   around: Around; view?: View; tasks: Task[]
   /** What stands in front, or none on the page that lists what can be opened. */
   front?: Screen
+  /** This is the one under it. */
+  low?: boolean
   /** The Task that stands in front, or why it could not be read. */
   detail?: Detail; detailError?: string
   card?: CardContent; shells?: Shells
   chatVersion: number; agentsVersion: number; filesVersion: string
-  commented: Set<string>; addComment: (c: PanelComment) => void
+  commented: Set<string>; addComment: (c: PanelComment) => void; mention: (words: string) => void
   navigate: (path: string) => void; openFile: (path: string, line?: number) => void; restart: (shell: string) => void
   swap: (item: string, path: string, line?: number, chosen?: boolean) => void
   toChat: (call?: number) => void; jumpToWord: (seq: number) => void; toCanvas: VisualActions['toCanvas']
@@ -37,8 +40,8 @@ interface SidePanelProps {
 }
 
 /** What stands in front in the panel, and over it the card that waits for an answer. */
-export function SidePanel({around, view, tasks, front, detail, detailError, card, shells, chatVersion, agentsVersion, filesVersion,
-  commented, addComment, navigate, openFile, restart, swap, toChat, jumpToWord, toCanvas, archive, refresh}: SidePanelProps) {
+export function SidePanel({around, view, tasks, front, low = false, detail, detailError, card, shells, chatVersion, agentsVersion, filesVersion,
+  commented, addComment, mention, navigate, openFile, restart, swap, toChat, jumpToWord, toCanvas, archive, refresh}: SidePanelProps) {
   const {phone} = around, conv = view?.id ?? '', box = useRef<HTMLDivElement>(null)
   useScrolled(box, front?.path ?? '')
   const shown = () => {
@@ -49,11 +52,11 @@ export function SidePanel({around, view, tasks, front, detail, detailError, card
       // The canvas is read again whenever its board changes, here or in another tab.
       case 'canvas': return <Canvas conversation={front.conversation} version={view?.canvas.rev ?? 0} frame={front.frame} add={addComment}/>
       case 'visual': return <VisualView conversation={front.conversation} id={front.visual} toCanvas={toCanvas}/>
-      case 'file': return <FileView view={view} conversation={front.conversation} path={front.file} line={front.line} version={filesVersion} commented={commented} add={addComment}
+      case 'file': return <FileView view={view} conversation={front.conversation} path={front.file} line={front.line} to={front.to} low={low} version={filesVersion} commented={commented} add={addComment} mention={mention}
         swap={(path, line, chosen) => swap(front.path, path, line, chosen)}
         changes={() => navigate(panelPath(front.conversation, 'changes', {file: front.file}))}/>
-      case 'changes': return <ConversationChanges conversation={front.conversation} turns={view?.turns || []} turn={front.turn} file={front.file} hit={{line: front.line, deleted: front.old}} version={filesVersion}
-        choose={turn => navigate(panelPath(front.conversation, 'changes', {turn: turn === 'all' ? '' : turn}))} openFile={openFile} commented={commented} add={addComment}/>
+      case 'changes': return <ConversationChanges conversation={front.conversation} turns={view?.turns || []} turn={front.turn} file={front.file} hit={{line: front.line, to: front.to, deleted: front.old}} version={filesVersion}
+        choose={turn => navigate(panelPath(front.conversation, 'changes', {turn: turn === 'all' ? '' : turn}))} openFile={openFile} commented={commented} add={addComment} mention={mention}/>
       case 'todos': return <Todos id={front.conversation} items={view?.todos || []} refresh={refresh} jump={jumpToWord}/>
     }
     if (detail) return <Panel accounts={around.accounts?.accounts || []} detail={detail} route={front} version={around.detailVersion}
@@ -63,6 +66,7 @@ export function SidePanel({around, view, tasks, front, detail, detailError, card
   return <>
     {card && <div className="panel-view" tabIndex={-1}><div className="pbody" key={card.id}>{card.body}</div></div>}
     {/* What it covers stays mounted, so its state survives. The tree beside a file stays from one file to the next. */}
-    <div className="panel-view" tabIndex={-1} hidden={!!card} data-item={front && keyOf(front.path)} key={front && [front.conversation, front.view, front.view === 'file' ? '' : keyOf(front.path)].join()} ref={box}>{shown()}</div>
+    <div className="panel-view" tabIndex={-1} hidden={!!card} data-item={front && keyOf(front.path)} key={front && [front.conversation, front.view, front.view === 'file' ? '' : keyOf(front.path)].join()} ref={box}>{shown()}
+      {(front?.view === 'file' || front?.view === 'changes') && <Selected chat={box} add={(quote, text = '') => addComment({path: '', line: 0, turn: '', quote, text})}/>}</div>
   </>
 }
