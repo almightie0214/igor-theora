@@ -183,17 +183,18 @@ export const keyFor = (id: ActionId, send: Preferences['send']) => send === 'ctr
 
 const symbols: Record<string, string> = {Backquote: '`', Comma: ',', Slash: '/', Quote: "'", Backslash: '\\', Escape: 'Esc'}
 // The place of the key, not the letter it types: a Korean layout types another letter with the same key.
-const pressed = (e: KeyboardEvent) => [(e.ctrlKey || e.metaKey) && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift',
+export const pressed = (e: KeyboardEvent) => [(e.ctrlKey || e.metaKey) && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift',
   symbols[e.code] ?? e.code.replace(/^(Key|Digit|Arrow)/, '')].filter(Boolean).join('+')
 const keyed = actionIds.filter(id => actions[id].key && !actions[id].told)
 const covered = () => !!document.querySelector('dialog[open]')
 
 let holder: ((e: KeyboardEvent) => void) | undefined
-/** While a list is open that lasts as long as a key is held, every key is its own. */
+/** While a part of the screen gives this, every key is its own: a list that is open as long as a key is held, or a setting that takes the next key. */
 export function useHeldKeys(take?: (e: KeyboardEvent) => void) {
   useLayoutEffect(() => {
+    if (!take) return
     holder = take
-    return () => { holder = undefined }
+    return () => { if (holder === take) holder = undefined }
   })
 }
 

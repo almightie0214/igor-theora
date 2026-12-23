@@ -31,6 +31,8 @@ var links string
 type preferences struct {
 	X, Y, Width, Height    int
 	Maximised, QuitOnClose bool
+	// Empty for the usual key, or off.
+	Hotkey string
 }
 
 const runKey = `Software\Microsoft\Windows\CurrentVersion\Run`
@@ -241,7 +243,11 @@ func (d *desktop) navigate() {
 		return
 	}
 	path, _ := json.Marshal(d.target)
-	d.script(fmt.Sprintf("history.pushState({},'',%s);dispatchEvent(new PopStateEvent('popstate'))", path))
+	state := "{}"
+	if d.target == newChat {
+		state = "{tab:true}"
+	}
+	d.script(fmt.Sprintf("history.pushState(%s,'',%s);dispatchEvent(new PopStateEvent('popstate'))", state, path))
 	d.target = ""
 }
 
@@ -277,6 +283,7 @@ func (d *desktop) render() {
 	helper, problem := config.AdminProgram("theora-admin.exe")
 	state := map[string]any{"maximised": d.window.IsMaximised(), "connectionError": d.connectionError, "quit": d.settings.QuitOnClose, "startup": auto, "errors": d.errors, "helper": helper, "repairing": d.repairing, "registration": d.registration}
 	state["portNotice"] = d.portNotice
+	state["hotkey"], state["hotkeyError"] = d.settings.hotkey(), d.hotkeyError
 	if err != nil {
 		state["error"] = d.language().Error(err)
 	}
@@ -404,6 +411,10 @@ func (d *desktop) argument(msg string) {
 		d.pickFolder(start)
 	} else if raw, ok := strings.CutPrefix(msg, "seen-error "); ok {
 		d.seenError(raw)
+	} else if key, ok := strings.CutPrefix(msg, "hotkey "); ok {
+		d.changeHotkey(key)
+	} else if raw, ok := strings.CutPrefix(msg, "waiting "); ok {
+		d.showWaiting(raw)
 	}
 }
 

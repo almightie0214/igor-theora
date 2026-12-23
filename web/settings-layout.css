@@ -93,6 +93,9 @@ select.s-quiet:hover {background:var(--hover)}
 .set-pane :is(button,input,select,textarea,code,table),.s-dialog :is(button,input,select,textarea),.mdlg :is(button,input,select,textarea) {font-size:13px}
 .s-head small,.s-row small,.s-dialog-body code {overflow-wrap:anywhere}
 .s-row .s-end {flex-shrink:0}
+.hotkey {display:inline-flex;align-items:center;gap:4px}
+.hotkey .keys {display:inline-flex;margin:0}
+.hotkey [aria-pressed=true] {color:var(--accent-fg)}
 .s-row input[type=checkbox] {margin-block:0; margin-right:0}
 .s-row input[type=number] {appearance:textfield;height:28px;border:0;border-radius:6px;background:none;color:var(--ink);text-align:center;font-variant-numeric:tabular-nums}
 .s-row input[type=number]:is(:hover,:focus) {background:var(--hover)}

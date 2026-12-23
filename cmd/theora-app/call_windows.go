@@ -3,6 +3,8 @@ package main
 import (
 	"regexp"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // The addresses other programs can open: a conversation or a Task, and a message in it. What follows a question mark
@@ -27,4 +29,68 @@ func (d *desktop) again(args []string) {
 		d.target = path
 	}
 	d.open()
+}
+
+// newChat is what the key opens: an empty conversation in a tab of its own.
+const newChat = "/"
+
+var hotkeys = regexp.MustCompile(`^(?:Ctrl\+Alt\+Shift|Ctrl\+Alt|Ctrl\+Shift|Alt\+Shift)\+(?:[A-Z0-9]|F[1-9]|F1[0-2])$`)
+
+// hotkey is the key that opens a new conversation from any program, empty when the person turned it off.
+func (p preferences) hotkey() string {
+	switch p.Hotkey {
+	case "":
+		return "Ctrl+Alt+T"
+	case "off":
+		return ""
+	}
+	return p.Hotkey
+}
+
+// startHotkey tells when the key does nothing, for the person would press it in vain.
+func (d *desktop) startHotkey() {
+	key := d.settings.hotkey()
+	if d.bindHotkey(key) != nil {
+		d.hotkeyTaken(key)
+		d.report(lang.Errorf("%s 키를 다른 프로그램이 쓰고 있어 어디서나 새 대화를 열 수 없습니다. 설정의 일반에서 바꾸거나 끄세요.", key))
+	}
+}
+
+func (d *desktop) changeHotkey(key string) {
+	if key != "off" && !hotkeys.MatchString(key) {
+		return
+	}
+	p := d.settings
+	p.Hotkey = key
+	if d.bindHotkey(p.hotkey()) != nil {
+		d.hotkeyTaken(key)
+	} else {
+		d.hotkeyError = ""
+		d.save(p)
+	}
+	d.render()
+}
+
+func (d *desktop) hotkeyTaken(key string) {
+	d.hotkeyError = d.language().Say("%s 키는 다른 프로그램이 쓰고 있습니다", key)
+}
+
+// bindHotkey takes the new key before it lets the old one go, so a key that is taken leaves things as they were.
+func (d *desktop) bindHotkey(key string) error {
+	old := d.hotkey
+	if key == old {
+		return nil
+	}
+	if key != "" {
+		if err := d.app.GlobalShortcut.Register(key, func() { d.post(func() { d.target = newChat; d.open() }) }); err != nil {
+			return err
+		}
+	}
+	d.hotkey = key
+	if old != "" {
+		if err := d.app.GlobalShortcut.Unregister(old); err != nil {
+			d.report(err)
+		}
+	}
+	return nil
 }

@@ -77,6 +77,9 @@ type desktop struct {
 	children          map[application.Window]bool
 	target            string
 	repairing         string
+	hotkey            string
+	hotkeyError       string
+	badgeFailed       bool
 	finished          atomic.Bool
 	closing           atomic.Bool
 	quitting          quitStatus
@@ -207,6 +210,8 @@ func (d *desktop) connect() {
 	d.portNotice = ""
 	if err := d.load(); err != nil {
 		d.report(err)
+	} else {
+		d.startHotkey()
 	}
 	go d.listen(session)
 	d.open()

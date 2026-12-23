@@ -1518,7 +1518,7 @@ it('프로젝트 없이 새 대화를 시작하고, Windows 앱에서는 시스�
     // With no project yet, a new conversation starts without one.
     const ctx = await element('button.ctx','플레이그라운드')
     window.chrome = {...original, webview:{postMessage: message => sent.push(message)}}
-    window.theoraDesktop = {quit:false, startup:false, repairing:'', helper:'', registration:'', connectionError:''}
+    window.theoraDesktop = {quit:false, startup:false, repairing:'', helper:'', registration: '', hotkey: '', connectionError:''}
     window.dispatchEvent(new Event('theora-desktop'))
     ctx.click()
     ;(await element('[role=option]', '다른 폴더 열기…')).click()
@@ -1681,7 +1681,7 @@ it('폴더 권한 알림에서 승인과 처리 중 상태를 보이고 하위 �
   await visible('.notice code', 'X:\\repo')
   await visible('.notice', '권한 목록을 바꿀 권리를 줍니다.')
   await visible('.notice', '관리자 승인이 필요합니다.')
-  const desktop = {quit:false, startup:false, repairing:'', registration:'', connectionError:'', helper:''}
+  const desktop = {quit:false, startup:false, repairing:'', registration: '', hotkey: '', connectionError:'', helper:''}
   try {
     window.theoraDesktop = {...desktop, helperError:'설치 프로그램을 다시 실행하세요'}
     window.dispatchEvent(new Event('theora-desktop'))

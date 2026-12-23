@@ -5,7 +5,7 @@ import { LiveMarkdown } from './Markdown'
 import { usePreferences, workLevels, type Preferences } from './preferences'
 import { useRead } from './useRead'
 import './settings.css'
-import { DesktopSettings } from './Desktop'
+import { DesktopSettings } from './DesktopSettings'
 import { language, say, sayWith } from './text'
 
 function RetentionDays({days, save}: {days: number; save: (days: number) => Promise<void>}) {

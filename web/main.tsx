@@ -35,6 +35,7 @@ import { PermissionSettings } from './PermissionSettings'
 import { ModelSettings } from './ModelSettings'
 import { Accounts } from './Accounts'
 import { Usage } from './Usage'
+import { showWaiting } from './badge'
 import { DesktopStatus, inApp, useDesktop } from './Desktop'
 import { NextButton, TitleBar } from './TitleBar'
 import { GeneralSettings } from './GeneralSettings'
@@ -177,11 +178,12 @@ function App({desktop}: {desktop: boolean}) {
   const items = useMemo(() => listItems(convList, allTasks, appErrors || [], attention).filter(i => !settledErrors.includes(i.id)), [conversations?.data, tasks?.data, appErrors, attention, settledErrors])
   const scopedItems = project ? items.filter(i => i.repo === project) : items
   const unread = scopedItems.filter(i => i.at.state === 'wait').length
-  // Every project counts here: a browser tab stands for the whole console.
+  // Every project counts here: a browser tab or the app's button in the taskbar stands for the whole console.
+  const count = items.filter(i => i.at.state === 'wait').length
   useEffect(() => {
-    const count = items.filter(i => i.at.state === 'wait').length
     document.title = [items.some(i => i.at.state === 'work') && '●', count > 0 && '(' + count + ')', 'Theora'].filter(Boolean).join(' ')
   }, [items])
+  useEffect(() => showWaiting(count), [count])
   // Cards the person moved away from. In memory only and never pruned: a handful of short ids per page session.
   const [dismissed, setDismissed] = useState(() => new Set<string>())
   /** The person goes somewhere. A card waiting in what they leave, or one they put something else over, does not come back by itself. */
@@ -213,10 +215,17 @@ function App({desktop}: {desktop: boolean}) {
   }
   const last = useRead<unknown>(leftAt, 0)
   const read = !!conversations?.data && !!tasks?.data && !!unsent?.data && (!leftAt || !!last)
-  useLayoutEffect(() => { if (!layout && read) begin(exists, last?.data) }, [read])
+  useLayoutEffect(() => {
+    if (layout || !read) return
+    const called = history.state?.tab
+    begin(exists, last?.data)
+    if (called) void openNew(undefined, true)
+  }, [read])
   const pop = useEffectEvent(() => {
     setOver('')
     columns.setDrawer(false)
+    // The person pressed the key that opens a new conversation from any program.
+    if (layout && history.state?.tab) return void openNew(undefined, true, true)
     const {panel} = history.state ?? {}, over = readOver()
     if (over.now || over.settings || !layout) return look()
     const {path, side} = readScreen(location.pathname + location.search)
@@ -252,9 +261,10 @@ function App({desktop}: {desktop: boolean}) {
   const draft = draftFor(route)
   const start = useSyncExternalStore(draft.subscribe, () => draft.read().start)
   /** Opens an empty box for a new conversation, in a tab of its own when it is asked to. */
-  async function openNew(repo?: string, add = false) {
+  async function openNew(repo?: string, add = false, replace = false) {
     const next = await emptyStart(repo)
-    if (add && layout) move(addTab(readPage().layout!, '/'))
+    const {layout} = readPage()
+    if (add && layout) move(addTab(layout, '/'), '', replace)
     else navigate('/')
     if (!matchMedia('(pointer: coarse)').matches) requestAnimationFrame(() => act('box'))
     return next
