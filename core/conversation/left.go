@@ -16,9 +16,9 @@ func (e *Engine) left(ctx context.Context, c store.Conversation, touched bool) {
 	branch, err := e.ProjectBranch(ctx, c.Repo)
 	var changed *store.Changed
 	if touched && err == nil {
-		var all Changes
-		if all, err = e.Changes(ctx, c.ID, "all", ""); err == nil {
-			changed = sumChanges(all.Files)
+		var files []ChangedFile
+		if files, err = e.Changes(ctx, c.ID, "all"); err == nil {
+			changed = sumChanges(files)
 		}
 	}
 	if err == nil {

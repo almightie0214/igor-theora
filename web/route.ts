@@ -26,7 +26,7 @@ export function readScreen(address: string) {
   const archive = path === '/archive', start = Number(/^\/new\/(\d+)$/.exec(path)?.[1]) || 0
   const side = !match && !archive && !start ? '' : conversation ? conversationPath(conversation) : id ? taskPath(id) : archive ? '/archive' : startPath(start)
   return {side, path: id || view ? path + search : side, archive, start, hash, conversation, id, piece, view,
-    file: view ? query.get('path') || '' : '', frame: query.get('frame') || '', visual: Number(query.get('id')) || 0, name: query.get('name') || '', shell: Number(query.get('shell')) || 0, job: Number(query.get('job')) || 0, run: query.get('run') || '', line: Number(query.get('line')) || 0, to: Number(query.get('to')) || 0, old: query.get('old') === '1', turn: query.get('turn') || 'all',
+    file: view ? query.get('path') || '' : '', frame: query.get('frame') || '', visual: Number(query.get('id')) || 0, name: query.get('name') || '', shell: Number(query.get('shell')) || 0, job: Number(query.get('job')) || 0, run: query.get('run') || '', line: Number(query.get('line')) || 0, to: Number(query.get('to')) || 0, old: query.get('old') === '1', range: query.get('range') || 'all',
     tab: match?.[3] || match?.[5] || (piece ? 'log' : 'progress'), session: query.get('session')}
 }
 export type Screen = ReturnType<typeof readScreen>

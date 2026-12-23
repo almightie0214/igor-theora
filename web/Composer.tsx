@@ -12,6 +12,7 @@ import { oneLine, firstWords } from './Secret'
 import { useRead } from './useRead'
 import type { CardPanelProps } from './Chat'
 import { rangeOf, type PanelComment } from './Code'
+import { rangeName } from './comparison'
 import { ContextRing } from './ContextRing'
 import { Jobs } from './Jobs'
 import { lookedAt, useLookedAt } from './looking'
@@ -50,7 +51,7 @@ function WaitingWord({word,conversation,refresh,fail}: {word: Waiting; conversat
     <IconButton name="undo" label={say('거두기')} disabled={busy} onClick={() => void change('withdrawn')}/></div>
 }
 // What a comment chip says, and the form the next words carry it in (the server writes the same).
-const commentLine = (c: PanelComment) => c.canvas ? say('캔버스 {name}', {name: c.canvas}) : c.path ? c.path+':'+rangeOf(c.line,c.to)+(c.deleted ? ' '+say('지운 줄') : '')
+const commentLine = (c: PanelComment) => c.canvas ? say('캔버스 {name}', {name: c.canvas}) : c.path ? c.path+(c.line ? ':'+rangeOf(c.line,c.to) : ' · '+rangeName(c.range))+(c.deleted ? ' '+say('지운 줄') : '')
   : c.text ? say('댓글') : say('인용')
 const commentWords = (c: PanelComment) => [c.quote.trim(),c.text].filter(Boolean).join('\n\n')
 /** What the empty box says: what can be done now, or one more thing to know after every word sent. */
@@ -198,7 +199,7 @@ export function Composer({view,cli,project,projects,conversations,listed,account
     quote: !!view && !busy && (() => {
       const quote = selectedWords()
       if (!quote) return putLines()
-      draft.change({comments: [...draft.comments(),{path:'',line:0,turn:'',quote,text:''}]})
+      draft.change({comments: [...draft.comments(),{path:'',line:0,range:'',quote,text:''}]})
       getSelection()?.removeAllRanges()
       back()
     }),
@@ -245,7 +246,7 @@ export function Composer({view,cli,project,projects,conversations,listed,account
     {menu.list}
     {view && <Looking conversation={view.id}/>}
     {!!comments.length && <div className="cchips">{comments.map((c,i) => <span className="cchip" key={i}>
-      <button className="go" title={firstWords(commentWords(c))} onClick={() => c.path || c.canvas ? openComment(c) : setQuoted(c)}>{!c.path && !c.canvas && <Icon name={c.text ? 'comment' : 'quote'}/>}{c.path ? <code>{commentLine(c)}</code> : <b>{commentLine(c)}</b>}<span>· {oneLine(c.text || c.quote)}</span></button>
+      <button className="go" title={firstWords(commentWords(c))} onClick={() => c.path || c.canvas ? openComment(c) : setQuoted(c)}>{!c.path && !c.canvas && <Icon name={c.text ? 'comment' : 'quote'}/>}{c.path ? <code>{commentLine(c)}</code> : <b>{commentLine(c)}</b>}{!!(c.text || c.quote) && <span>· {oneLine(c.text || c.quote)}</span>}</button>
       <IconButton name="close" label={say('댓글 빼기')} disabled={busy} onClick={() => draft.change({comments: comments.filter(other => other !== c)})}/></span>)}</div>}
     <Attachments files={files} link={draft.link} remove={remove} unfold={(file,words) => {remove(file); draft.add(words); back()}}/>
     <WordBox {...menu.input} value={text} skills={menu.skills} conversation={view?.id} aria-label={say('메시지')} readOnly={busy}

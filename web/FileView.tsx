@@ -3,7 +3,7 @@ import { conversationEndpoint } from './api'
 import { CodeLines, type AddComment } from './Code'
 import { languageOf } from './colours'
 import type { View } from './conversation'
-import { FileTree, findInTree, reveal, setTree, useTree } from './FileTree'
+import { FileTree, findInTree, isMarked, reveal, setTree, useTree } from './FileTree'
 import { base, cellsOf, fileShape, getFile, inProject, isAbsolute, rawUrl, size, type FileText } from './files'
 import { Icon, IconButton } from './icons'
 import { Viewer } from './ImageViewer'
@@ -19,7 +19,7 @@ import { say } from './text'
 import { toast } from './Toast'
 import { useRead } from './useRead'
 
-const table = /\.(csv|tsv)$/i, words = /\.(md|markdown|mdx)$/i, page = /\.(html?|svg)$/i, rows = 2000
+const none: string[] = [], table = /\.(csv|tsv)$/i, words = /\.(md|markdown|mdx)$/i, page = /\.(html?|svg)$/i, rows = 2000
 
 /** The last file that a model read or changed in a conversation, and the first line it asked for. */
 function lastFile(view?: View) {
@@ -58,6 +58,7 @@ export function FileView({view, conversation, path, line, to, low, version, comm
   const uncover = useEffectEvent(() => { if (covered) setTree({shown: undefined}) })
   // Another file than the one it lay over is to be seen.
   useEffect(() => uncover, [path])
+  const changed = useRead<{paths: string[]}>(view ? '/api/projects/changed?' + new URLSearchParams({repo: view.repo}) : '', version)?.data?.paths ?? none
   const {here} = useContext(Leads).files ?? {}, repo = view?.repo ?? '', named = view ? inProject(path, repo) : path, folders = named.split(/[\\/]/).slice(0, -1), inside = !!view && !isAbsolute(named)
   useLooking(box, conversation, file && !file.gone && !covered ? named : '', low)
   function pick(path: string, line?: number) {
@@ -95,18 +96,19 @@ export function FileView({view, conversation, path, line, to, low, version, comm
       {view && path && <IconButton name="folders" label={beside ? say('폴더 나무 닫기') : say('폴더 나무')} aria-pressed={beside} onClick={() => beside ? setTree({shown: false}) : findInTree()}/>}
       <span className="crumbs" title={path}>{inside ? folders.map((name, i) => <Fragment key={i}><button type="button" onClick={() => reveal(repo, folders.slice(0, i + 1).join('/'), true)}>{name}</button><i>/</i></Fragment>)
         : folders.length > 0 && <span>{folders.join('/')}/</span>}<b>{path ? base(path) : base(repo)}</b></span>
+      {inside && isMarked(changed, named) && <IconButton name="changes" label={say('변경에서 보기')} onClick={changes}/>}
       {drawn && <IconButton name={source ? 'eye' : 'code'} label={source ? say('그려 보기') : say('원문 보기')} onClick={() => choose({at, source: !source})}/>}
       {view && path && <IconButton name="locate" label={following ? say('따라가기 끄기') : say('모델이 보는 파일 따라가기')} aria-pressed={following} onClick={toggleFollow}/>}
       {path && <IconButton name="more" label={say('파일 메뉴')} aria-haspopup="menu" onClick={e => openUnder(e.currentTarget, path, [linesForFile(conversation, path, here, line)])}/>}
     </div>
     <div className={['fmain', beside && (wide ? 'beside' : 'over')].filter(Boolean).join(' ')} ref={box}>
-      {beside && <FileTree view={view} path={inside ? named : ''} version={version} pick={pick} close={() => { setTree({shown: false}); box.current!.closest<HTMLElement>('.panel-view')!.focus() }}/>}
+      {beside && <FileTree view={view} changed={changed} path={inside ? named : ''} version={version} pick={pick} close={() => { setTree({shown: false}); box.current!.closest<HTMLElement>('.panel-view')!.focus() }}/>}
       <div className="fcont" onWheel={stay} onTouchMove={stay} onPointerDown={stay}>
         {!path && <div className="pbody"><div className="instead"><Icon name="file"/><span className="dim">{say('나무에서 파일을 고르세요')}</span></div></div>}
         {path && !read && <Loading/>}
         {read?.error && <div role="alert" className="interp">{read.error}</div>}
         {file && <Contents key={path + (drawn && !source)} conversation={conversation} path={path} file={file} drawn={drawn && !source} changes={changes}>
-          <CodeLines path={named} turn="" text={text} language={languageOf(path)} hit={{line, to}} commented={commented} add={add} mention={mention} label={path}/>
+          <CodeLines path={named} text={text} language={languageOf(path)} hit={{line, to}} commented={commented} add={add} mention={mention} label={path}/>
         </Contents>}
       </div>
     </div>

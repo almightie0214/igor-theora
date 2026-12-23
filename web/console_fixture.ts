@@ -190,7 +190,7 @@ beforeEach(() => {
       return Response.json(settings)
     }],
     ['/api/layouts/wide', null], ['/api/layouts/phone', null], ['/api/tasks', []], ['/api/conversations', []], ['/api/unsent', []], ['/api/find', {found: []}], ['/api/accounts', {accounts: []}], ['/api/health', {ok:true}],
-    ['/api/projects', [{repo, name: 'Orchard'}]], ['/api/projects/branch', {branch: 'main'}],
+    ['/api/projects', [{repo, name: 'Orchard'}]], ['/api/projects/branch', {branch: 'main'}], ['/api/projects/changed', {paths: []}],
     ['/api/models/used', {models: [], problems: {}, effort_candidates: []}], ['/api/conversations/defaults', {mode: 'default',model:null}], ['/api/permissions', {rules: []}],
   ])
   keepDrafts('/api')

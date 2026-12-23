@@ -47,6 +47,9 @@ function markedBy(paths: string[]) {
   return (path: string) => rows.has(path) || !!whole.size && foldersOf(path).some(dir => whole.has(dir + '/'))
 }
 
+/** Whether a file is among paths, by its own or by that of a folder it is in. */
+export const isMarked = (paths: string[], file: string) => paths.some(path => path === file || path.endsWith('/') && file.startsWith(path))
+
 /** One row of a tree. */
 export function TreeRow({depth, shape, name, open, on, faint, children, ...press}: {
   depth: number; shape: Shape; name: ReactNode; /** Of a folder. */ open?: boolean; on?: boolean; faint?: boolean; children?: ReactNode
@@ -81,8 +84,8 @@ interface Folders { [dir: string]: {entries: {name: string; dir?: boolean; ignor
 interface Hits { hits: {path: string; line: number; text: string; more?: number}[]; truncated: boolean }
 
 /** The files of the project of a conversation, each folder read when it is opened, and over them a box that finds files by their names and by what is in them. */
-export function FileTree({view, path, version, pick, close}: {
-  view: View; /** The file that is open, as the project names it. */ path: string; version: string
+export function FileTree({view, changed, path, version, pick, close}: {
+  view: View; /** What is not committed. */ changed: string[]; /** The file that is open, as the project names it. */ path: string; version: string
   pick: (path: string, line?: number) => void; close: () => void
 }) {
   const {repo} = view, {open: opened, words, to, wanted, asked} = useTree(), leads = useContext(Leads), files = leads.files!
@@ -94,8 +97,8 @@ export function FileTree({view, path, version, pick, close}: {
   const last = useRef<Folders>({})
   if (read?.data) last.current = read.data.folders
   const folders = last.current
-  const changed = useRead<{paths: string[]}>('/api/projects/changed?' + new URLSearchParams({repo}), version), overview = useMade(view)
-  const isChanged = useMemo(() => markedBy(changed?.data?.paths ?? []), [changed?.data]), isMade = useMemo(() => markedBy(overview?.data?.made.flatMap(made => made.kind === 'file' ? made.name : []) ?? []), [overview?.data])
+  const overview = useMade(view)
+  const isChanged = useMemo(() => markedBy(changed), [changed]), isMade = useMemo(() => markedBy(overview?.data?.made.flatMap(made => made.kind === 'file' ? made.name : []) ?? []), [overview?.data])
   useEffect(() => { if (path) reveal(repo, path) }, [repo, path])
   useLayoutEffect(() => {
     const row = to && [...box.current!.querySelectorAll<HTMLElement>('.ftrow')].find(row => row.dataset.path === to)

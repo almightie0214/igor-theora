@@ -9,7 +9,7 @@
   .conv:is(:hover, :focus-within) .srow:has(~ .rowacts) .t { margin-right: 28px }
 }
 .menu.rowmenu { position: fixed; z-index: 40; min-width: 216px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 8px); overflow: auto; box-shadow: 0 8px 28px rgb(0 0 0/.18) }
-.rowmenu .r { font-variant-numeric: tabular-nums }
+.rowmenu .r { display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums }
 /* On a phone it comes up from the bottom edge, with what it is about above it. */
 .menu.rowmenu.sheetpop { inset: auto 0 0 !important; max-width: none; max-height: 86dvh; padding-bottom: env(safe-area-inset-bottom); border-radius: 16px 16px 0 0; box-shadow: 0 -10px 40px rgb(0 0 0/.3) }
 .sheetpop .about { padding: 14px 16px 8px; border-bottom: 1px solid var(--line); font-size: 15px; font-weight: 600; overflow-wrap: anywhere }

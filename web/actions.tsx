@@ -24,7 +24,7 @@ export interface Action {
   /** The part of the screen that has the focus reads this key itself; the list only tells of it. */
   told?: true
   /** The key is this act's only while the focus is in this part of the screen; elsewhere it is the browser's. */
-  only?: '.edit' | '.terminal-view' | '.otab.shell'
+  only?: '.edit' | '.terminal-view' | '.otab.shell' | '[data-view=changes]'
 }
 
 /** Every act a person can start with a key or by name. The keys, their list, the find window, the slash menu and the
@@ -80,6 +80,9 @@ const table = {
   todos: {name: say('할 일'), group: 'panel', key: 'Alt+5', icon: 'todo', view: true, terminal: true},
   files: {name: say('파일'), group: 'panel', key: 'Alt+6', icon: 'file', view: true, terminal: true},
   findText: {name: say('전체 글 찾기'), group: 'panel', key: 'Ctrl+Shift+F', icon: 'search'},
+  findChange: {name: say('변경에서 찾기'), group: 'panel', key: 'Ctrl+F', icon: 'search', only: '[data-view=changes]'},
+  nextHunk: {name: say('다음 바뀐 자리'), group: 'panel', key: 'Alt+]', icon: 'down'},
+  prevHunk: {name: say('이전 바뀐 자리'), group: 'panel', key: 'Alt+[', icon: 'up'},
   toggleTerminal: {name: say('터미널 여닫기'), group: 'panel', key: 'Ctrl+`', icon: 'term', terminal: true},
   newTerminal: {name: say('새 터미널'), group: 'panel', icon: 'term'},
   renameTerminal: {name: say('터미널 이름 바꾸기'), group: 'panel', key: 'F2', icon: 'pencil', only: '.otab.shell'},
@@ -187,7 +190,7 @@ const ctrlEnter: Partial<Record<ActionId, string>> = {send: 'Ctrl+Enter', later:
 /** An act's key, where the ones that send follow the person's choice. */
 export const keyFor = (id: ActionId, send: Preferences['send']) => send === 'ctrl-enter' && ctrlEnter[id] || keyNow(id)
 
-const symbols: Record<string, string> = {Backquote: '`', Comma: ',', Period: '.', Slash: '/', Quote: "'", Backslash: '\\', Escape: 'Esc'}
+const symbols: Record<string, string> = {Backquote: '`', Comma: ',', Period: '.', Slash: '/', Quote: "'", Backslash: '\\', BracketLeft: '[', BracketRight: ']', Escape: 'Esc'}
 // The place of the key, not the letter it types: a Korean layout types another letter with the same key.
 export const pressed = (e: KeyboardEvent) => [(e.ctrlKey || e.metaKey) && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift',
   symbols[e.code] ?? e.code.replace(/^(Key|Digit|Arrow)/, '')].filter(Boolean).join('+')

@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type SyntheticEvent } from 'react'
 import { act, actionName, actions, available, keyNow, Keys, type ActionId } from './actions'
+import { rangeName, type ProjectGit } from './comparison'
 import type { Conversation, View } from './conversation'
 import { Icon, type Shape } from './icons'
 import type { SkillList } from './SkillSettings'
@@ -14,6 +15,14 @@ interface Option {
 interface Props {
   text: string; setText: (value: string) => void; repo: string; conversations: Conversation[]
   view?: View
+}
+
+/** What of the Git of a project can be named in a message. */
+function inGit({branch, branches, commits, work}: ProjectGit, matches: (value: string) => boolean, needle: string): Option[] {
+  const most = needle ? 6 : 3
+  return [...matches(rangeName('work')) ? [{icon: 'changes' as const, label: rangeName('work'), detail: say('파일 {n}개', {n: work})}] : [],
+    ...commits.filter(c => matches(c.title) || c.id.startsWith(needle)).slice(0, most).map(({id, title}): Option => ({icon: 'commit', label: title || id, detail: id, insert: say('커밋 {id}', {id}) + (title && '(' + title + ')')})),
+    ...branches.filter(matches).slice(0, most).map((name): Option => ({icon: 'branch', label: name, detail: name === branch ? say('지금 브랜치') : say('브랜치'), insert: say('브랜치') + ' ' + name}))]
 }
 
 export function useComposerMenu({text, setText, repo, conversations, view}: Props) {
@@ -34,6 +43,7 @@ export function useComposerMenu({text, setText, repo, conversations, view}: Prop
     ...skills?.data?.skills.filter(s => s.on && !s.error) || [],
     ...skills?.data?.plugins.flatMap(p => p.on ? p.skills?.map(s => ({...s, name:p.name + ':' + s.name})) || [] : []) || [],
   ].map(s => [s.name, s.description || ''])), [skills?.data])
+  const git = useRead<ProjectGit>(reference && repo ? '/api/projects/git?' + new URLSearchParams({repo}) : '', 0)?.data
   const options: Option[] = []
   const needle = query.toLowerCase()
   const matches = (value: string) => value.toLowerCase().includes(needle)
@@ -46,6 +56,7 @@ export function useComposerMenu({text, setText, repo, conversations, view}: Prop
       if (++recent === 10) break
     }
     if (view && matches(say('터미널'))) options.push({icon:'term', label:say('@터미널')})
+    if (git?.branch) options.push(...inGit(git, matches, needle))
   } else if (token) {
     for (const [name, about] of named) {
       if (matches(name) || matches(about)) options.push({icon:'book', label:'/' + name, detail:about})

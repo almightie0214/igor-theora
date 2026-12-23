@@ -280,24 +280,24 @@ func diskState(path string) (state, error) {
 		// ponytail: a large file compares by size and time, so one changed back to its start shows as changed.
 		return state{mode: gitMode(info.Mode().Perm()), id: fmt.Sprintf("size %d %s", info.Size(), info.ModTime()), size: info.Size(), disk: path}, nil
 	}
-	b, err := readCapped(path)
+	b, err := readCapped(path, readLimit)
 	if errors.Is(err, os.ErrNotExist) {
 		return state{missing: true}, nil
 	}
 	return heldState(gitMode(info.Mode().Perm()), b.Data), err
 }
 
-// readCapped reads a regular file whole when it is within readLimit, otherwise only
+// readCapped reads a regular file whole when it is within the limit, otherwise only
 // reports its size.
-func readCapped(path string) (snapshot.Blob, error) {
+func readCapped(path string, limit int64) (snapshot.Blob, error) {
 	f, info, err := fileio.OpenRegular(path)
 	if err != nil {
 		return snapshot.Blob{}, err
 	}
 	defer f.Close()
-	if info.Size() > readLimit {
+	if info.Size() > limit {
 		return snapshot.Blob{Size: info.Size()}, nil
 	}
-	data, err := io.ReadAll(io.LimitReader(f, readLimit+1))
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
 	return snapshot.Blob{Data: data, Size: int64(len(data))}, err
 }

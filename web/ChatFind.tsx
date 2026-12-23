@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { conversationEndpoint } from './api'
-import { Icon, IconButton } from './icons'
+import { FindBar } from './FindBar'
 import { say } from './text'
 import { useRead } from './useRead'
 import { useSettled } from './useSettled'
@@ -107,26 +107,12 @@ export function ChatFind({chat, finding, first, more, load, reveal, close}: {
     return () => { clearTimeout(timer); watch.disconnect() }
   }, [query])
   useEffect(() => () => paint([], -1), [])
-  const box = useRef<HTMLInputElement>(null)
-  useLayoutEffect(() => { box.current!.focus(); box.current!.select() }, [])
   function step(by: number) {
     const to = found.at + by, last = places.current.length - 1
     if (places.current[to]) go(to)
     else if (earlier) setSeek(by > 0 ? 'first' : 'before')
     else if (last >= 0) go(by > 0 ? 0 : last)
   }
-  return <div className="tfind cfind" role="search"><Icon name="search"/>
-    <input ref={box} aria-label={say('대화에서 찾기')} placeholder={say('대화에서 찾기')} value={query} spellCheck={false}
-      onChange={e => { here.current = undefined; setQuery(e.target.value); setSeek('last') }}
-      onKeyDown={e => {
-        if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
-        if (e.key === 'Enter') step(e.shiftKey ? -1 : 1)
-        else if (e.key === 'Escape') close()
-        else return
-        e.preventDefault()
-      }}/>
-    <span role="status">{!!query.trim() && earlier !== undefined && (found.at < 0 ? 0 : earlier + found.at + 1) + '/' + (earlier + found.count)}</span>
-    <IconButton name="up" label={say('이전')} onClick={() => step(-1)}/>
-    <IconButton name="down" label={say('다음')} onClick={() => step(1)}/>
-    <IconButton name="close" label={say('닫기')} onClick={close}/></div>
+  return <FindBar className="cfind" label={say('대화에서 찾기')} words={query} change={words => { here.current = undefined; setQuery(words); setSeek('last') }}
+    status={!!query.trim() && earlier !== undefined && (found.at < 0 ? 0 : earlier + found.at + 1) + '/' + (earlier + found.count)} step={step} close={close}/>
 }

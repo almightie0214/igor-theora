@@ -7,18 +7,32 @@ import (
 )
 
 // Comment is a comment the person sends ahead of their words: on lines of the file or change
-// view, on a canvas frame (Canvas names it; Path and Line are then empty), or on words they
+// view, on a file of a change (only Path and Range), on a canvas frame (Canvas names it; Path and Line are then empty), or on words they
 // selected (only Quote, and no Text when they just quote them).
 type Comment struct {
 	Canvas string `json:"canvas"`
 	Path   string `json:"path"`
 	Line   int    `json:"line"`
-	To     int    `json:"to"`   // the last line, when there are more than one
-	Turn   string `json:"turn"` // set for the change view: a turn number or "all"
+	To     int    `json:"to"`    // the last line, when there are more than one
+	Range  string `json:"range"` // set for the change view: what it compares, see Engine.difference
 	// Deleted marks lines the change removed; Line and To are then their numbers before the change.
 	Deleted bool   `json:"deleted"`
 	Quote   string `json:"quote"`
 	Text    string `json:"text"`
+}
+
+// Valid tells whether a comment says what it is about, and something of it. One on a whole file of a change may say nothing:
+// the words after it do.
+func (c Comment) Valid() bool {
+	switch {
+	case c.Canvas != "":
+		return c.Path == "" && strings.TrimSpace(c.Text) != ""
+	case c.Path == "":
+		return strings.TrimSpace(c.Quote) != ""
+	case c.Line == 0:
+		return c.Range != ""
+	}
+	return c.Line > 0 && (c.To == 0 || c.To >= c.Line) && strings.TrimSpace(c.Text) != ""
 }
 
 // String is the comment as the assistant reads it, the one place its form is written.
@@ -30,17 +44,16 @@ func (c Comment) String() string {
 		return strings.TrimSpace(quoted(strings.TrimSpace(c.Quote)) + "\n\n" + strings.TrimSpace(c.Text))
 	}
 	var where []string
-	switch c.Turn {
-	case "":
-	case "all":
-		where = append(where, "변경 대화 전체")
-	default:
-		where = append(where, "변경 턴 "+c.Turn)
+	if c.Range != "" {
+		where = append(where, rangeName(c.Range))
 	}
 	if c.Deleted {
 		where = append(where, "지운 줄")
 	}
-	head := fmt.Sprintf("[댓글] %s:%d", c.Path, c.Line)
+	head := "[댓글] " + c.Path
+	if c.Line > 0 {
+		head += fmt.Sprintf(":%d", c.Line)
+	}
 	if c.To > c.Line {
 		head += fmt.Sprintf("-%d", c.To)
 	}
@@ -51,7 +64,25 @@ func (c Comment) String() string {
 		head += "\n" + quoted(codeBlock(quote, strings.TrimPrefix(path.Ext(c.Path), ".")))
 	}
 	// The empty line keeps the text out of the quote where the words are drawn as Markdown.
-	return head + "\n\n" + strings.TrimSpace(c.Text)
+	return strings.TrimSpace(head + "\n\n" + strings.TrimSpace(c.Text))
+}
+
+// rangeName tells the assistant what a change compares.
+func rangeName(between string) string {
+	kind, name, _ := strings.Cut(between, ":")
+	switch kind {
+	case "turn":
+		return "변경 턴 " + name
+	case "work":
+		return "커밋 안 한 변경"
+	case "staged":
+		return "스테이지에 올린 변경"
+	case "commit":
+		return "커밋 " + name
+	case "base":
+		return name + "에서 갈라진 뒤의 변경"
+	}
+	return "변경 대화 전체"
 }
 
 func quoted(text string) string { return "> " + strings.ReplaceAll(text, "\n", "\n> ") }

@@ -153,7 +153,7 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   const frontLeads = useLeads({go, files: filesFor(openTask)}), lowLeads = useLeads({go, files: filesFor(lowTask)})
   function openComment(c: PanelComment) {
     if (c.canvas) return navigate(panelPath(conv, 'canvas', {frame: c.canvas}))
-    if (c.turn) navigate(panelPath(conv, 'changes', {turn: c.turn === 'all' ? '' : c.turn, path: c.path, line: c.line, to: c.to ?? 0, old: c.deleted ? 1 : 0}))
+    if (c.range) navigate(panelPath(conv, 'changes', {range: c.range === 'all' ? '' : c.range, path: c.path, line: c.line, to: c.to ?? 0, old: c.deleted ? 1 : 0}))
     else openFile(c.path, c.line, c.to)
   }
   const [canvasError, setCanvasError] = useState('')

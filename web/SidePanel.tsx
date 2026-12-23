@@ -2,7 +2,7 @@ import { lazy, Suspense, useRef } from 'react'
 import { AgentPanel } from './Agents'
 import { panelPath, type Task } from './api'
 import { Canvas } from './Canvas'
-import { ConversationChanges } from './Changes'
+import { ConversationChanges } from './ConversationChanges'
 import type { CardContent, VisualActions } from './Chat'
 import type { PanelComment } from './Code'
 import { living, type View } from './conversation'
@@ -48,16 +48,16 @@ export function SidePanel({around, view, tasks, front, low = false, detail, deta
   const shown = () => {
     if (!front) return view && <NewTab view={view} changed={living(around.conversations.find(c => c.id === conv))?.changed} tasks={tasks} shells={shells} navigate={navigate} openFile={openFile} shellLines={shellLines}/>
     switch (front.view) {
-      case 'terminal': return <Suspense><TerminalView conversation={front.conversation} run={front.run} shell={front.shell} job={front.job} shells={shells} phone={phone} item={front.path} add={(quote, text = '', ask) => addComment({path: '', line: 0, turn: '', quote, text}, ask)}/></Suspense>
+      case 'terminal': return <Suspense><TerminalView conversation={front.conversation} run={front.run} shell={front.shell} job={front.job} shells={shells} phone={phone} item={front.path} add={(quote, text = '', ask) => addComment({path: '', line: 0, range: '', quote, text}, ask)}/></Suspense>
       case 'agents': return view && <AgentPanel view={view} version={chatVersion + '/' + agentsVersion} compact={phone} chat={toChat} go={navigate}/>
       // The canvas is read again whenever its board changes, here or in another tab.
       case 'canvas': return <Canvas conversation={front.conversation} version={view?.canvas.rev ?? 0} frame={front.frame} add={addComment}/>
       case 'visual': return <VisualView conversation={front.conversation} id={front.visual} toCanvas={toCanvas}/>
       case 'file': return <FileView view={view} conversation={front.conversation} path={front.file} line={front.line} to={front.to} low={low} version={filesVersion} commented={commented} add={addComment} mention={mention}
         swap={(path, line, chosen) => swap(front.path, path, line, chosen)}
-        changes={() => navigate(panelPath(front.conversation, 'changes', {file: front.file}))}/>
-      case 'changes': return <ConversationChanges conversation={front.conversation} turns={view?.turns || []} turn={front.turn} file={front.file} hit={{line: front.line, to: front.to, deleted: front.old}} version={filesVersion}
-        choose={turn => navigate(panelPath(front.conversation, 'changes', {turn: turn === 'all' ? '' : turn}))} openFile={openFile} commented={commented} add={addComment} mention={mention}/>
+        changes={() => navigate(panelPath(front.conversation, 'changes', {range: 'work', path: front.file}))}/>
+      case 'changes': return <ConversationChanges view={view} conversation={front.conversation} range={front.range} file={front.file} hit={{line: front.line, to: front.to, deleted: front.old}} version={filesVersion} phone={phone} big={around.big}
+        choose={range => navigate(panelPath(front.conversation, 'changes', {range: range === 'all' ? '' : range}))} openFile={openFile} commented={commented} add={addComment} mention={mention}/>
       case 'todos': return <Todos id={front.conversation} items={view?.todos || []} refresh={refresh} jump={jumpToWord}/>
     }
     if (detail) return <Panel accounts={around.accounts?.accounts || []} detail={detail} route={front} version={around.detailVersion}
@@ -67,7 +67,7 @@ export function SidePanel({around, view, tasks, front, low = false, detail, deta
   return <>
     {card && <div className="panel-view" tabIndex={-1}><div className="pbody" key={card.id}>{card.body}</div></div>}
     {/* What it covers stays mounted, so its state survives. The tree beside a file stays from one file to the next. */}
-    <div className="panel-view" tabIndex={-1} hidden={!!card} data-item={front && keyOf(front.path)} key={front && [front.conversation, front.view, front.view === 'file' ? '' : keyOf(front.path)].join()} ref={box}>{shown()}
-      {(front?.view === 'file' || front?.view === 'changes') && <Selected chat={box} add={(quote, text = '') => addComment({path: '', line: 0, turn: '', quote, text})}/>}</div>
+    <div className="panel-view" tabIndex={-1} hidden={!!card} data-view={front?.view} data-item={front && keyOf(front.path)} key={front && [front.conversation, front.view, front.view === 'file' ? '' : keyOf(front.path)].join()} ref={box}>{shown()}
+      {(front?.view === 'file' || front?.view === 'changes') && <Selected chat={box} add={(quote, text = '') => addComment({path: '', line: 0, range: '', quote, text})}/>}</div>
   </>
 }

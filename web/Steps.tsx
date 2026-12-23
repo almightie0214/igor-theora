@@ -1,6 +1,6 @@
 import { useContext, useMemo, useState, type ReactNode } from 'react'
 import { conversationEndpoint } from './api'
-import { patchLines } from './Changes'
+import { patchLines } from './comparison'
 import { languageOf, painted, useChangeColours } from './colours'
 import type { ToolCall } from './conversation'
 import { duration } from './detail'

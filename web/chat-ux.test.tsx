@@ -80,13 +80,13 @@ it('답변 아래 도구 활동이 갱신되고 진행 중인 할 일을 누르�
 })
 
 it('답변 바로 뒤에서 턴의 변경 합계를 보고 턴 전체 또는 파일 하나를 변경 패널로 연다', async () => {
-  const diff = '/api/conversations/spring/diff?turn=4'
+  const diff = '/api/conversations/spring/diff?range=turn%3A4'
   const path = '작물/배.txt'
   const query = encodeURIComponent(path)
-  const changes = vi.fn(() => Response.json({from:4, to:5, files:[{path,added:3,deleted:1},{path:'콩.txt',added:7,deleted:4}]}))
+  const changes = vi.fn(() => Response.json({files:[{path,added:3,deleted:1,sum:'1'},{path:'콩.txt',added:7,deleted:4,sum:'2'}]}))
   reply(diff, changes)
-  reply(diff+'&file='+query, {patch:'@@ -1 +1 @@\n-과일\n+배\n'})
-  reply('/api/conversations/spring/diff?turn=5', {from:5, to:0, files:[]})
+  reply(diff+'&file='+query, {path, added:3, deleted:1, sum:'1', patch:'@@ -1 +1 @@\n-과일\n+배\n'})
+  reply('/api/conversations/spring/diff?range=turn%3A5', {files:[]})
   await open(conversation({turns:[{seq:4,at:stamp},{seq:5,at:stamp}], items:[human(9,4,'작물을 고쳐 줘'),answer(10,'고쳤습니다.'),human(11,5,'확인해 줘')]}))
   const rail = await button('채팅 이력 바로가기')
   rail.focus()
@@ -104,12 +104,12 @@ it('답변 바로 뒤에서 턴의 변경 합계를 보고 턴 전체 또는 파
   await element('.chat p','확인 중입니다.')
   expect(changes).toHaveBeenCalledOnce()
   summary.click()
-  await visible('.panel .dfile button',path)
-  expect(location.pathname + location.search).toBe('/c/spring/panel/changes?turn=4')
+  await visible('.panel .dn','배.txt')
+  expect(location.pathname + location.search).toBe('/c/spring/panel/changes?range=turn%3A4')
   ;(await element('.chat button',path)).click()
-  await visible('.panel .dfile button[aria-expanded=true]',path)
+  await visible('.panel .dn[aria-expanded=true]','배.txt')
   await visible('.panel .code .l.a','배')
-  expect(location.search).toBe('?turn=4&path='+query)
+  expect(location.search).toBe('?range=turn%3A4&path='+query)
 })
 
 it('위에서 답변을 읽다가 맨 아래로 돌아가면 새 답변도 따라간다', async () => {

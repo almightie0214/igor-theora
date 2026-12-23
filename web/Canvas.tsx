@@ -130,7 +130,7 @@ export function Canvas({conversation, version, frame, add}: {
           <button className="qbtn" title={say('100%로')} aria-label={say('100%로')} onClick={() => zoom('one')}>{Math.round(camera.k * 100)}%</button>
           <IconButton name="plus" label={say('확대')} onClick={() => zoom('in')}/><IconButton name="fit" label={say('전체 보기')} onClick={() => zoom('fit')}/></div>
         {comment && <CommentBubble key={comment.name} style={{top: comment.top, left: comment.left}} label={say('캔버스 {name} 댓글', {name: comment.name})} where={say('캔버스 {name}', {name: comment.name})}
-          save={text => { add({canvas: comment.name, path: '', line: 0, turn: '', quote: '', text}); setComment(undefined) }} close={() => setComment(undefined)}/>}
+          save={text => { add({canvas: comment.name, path: '', line: 0, range: '', quote: '', text}); setComment(undefined) }} close={() => setComment(undefined)}/>}
       </div>}
     </div>
     {saving && <SaveToProject conversation={conversation} frames={frames} selected={frames.some(f => f.name === selected) ? selected : ''} close={() => setSaving(false)}/>}

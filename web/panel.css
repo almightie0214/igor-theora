@@ -100,11 +100,8 @@ summary:has(.token-usage) .round-count { min-width: 0; overflow: hidden; text-ov
 .menu .tt { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .menu .id { font: 12px var(--mono); color: var(--muted); flex: none; }
 .menu .tt.mono { font: 12px var(--mono); color: var(--ink); }
-.subbar { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 8px; border-bottom: 1px solid var(--line); flex: none; white-space: nowrap; min-width: 0; position: relative; }
-.subbar .dim { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .qbtn { height: 28px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--ink); font-size: 13px; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; flex: none; }
 .qbtn:hover { background: var(--hover); }
-.turn-menu { top: 36px; left: 8px; max-height: 50vh; overflow: auto; }
 .flink { -webkit-touch-callout: none; user-select: text; font: 12.5px var(--mono); color: var(--accent-fg); background: none; border: 0; padding: 0 2px; border-radius: 4px; cursor: pointer; }
 /* Under a finger a long press opens the file's menu instead of selecting. */
 @media (pointer: coarse) { .flink { user-select: none; } }

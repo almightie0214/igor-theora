@@ -314,7 +314,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
       case 'tools': {
         // A drawing shows whether or not its turn is open.
         const drawings = (it.calls || []).flatMap(c => c.visual ? [{id: c.id, title: c.visual}] : [])
-        const changes = turn?.seq != null && changed.has(turn.seq) ? (path: string) => navigate(panelPath(view.id,'changes',{turn: turn.seq!, path})) : undefined
+        const changes = turn?.seq != null && changed.has(turn.seq) ? (path: string) => navigate(panelPath(view.id,'changes',{range: 'turn:' + turn.seq!, path})) : undefined
         return <>{turn && isOpen(turn) && <Steps calls={it.calls || []} place={{conversation: view.id, repo: view.repo, changes}}/>}
           {(it.calls || []).filter(c => c.request).map(c => <Blocked call={c} conversation={view.id} answer={passes.get(c.id)} refresh={refresh} key={c.id}/>)}
           {visual && drawings.map(v => <div className="msg" key={v.id}><VisualFigure conversation={view.id} visual={v} big={() => visual.open(v)} toCanvas={() => visual.toCanvas(v)}/></div>)}</>
@@ -411,7 +411,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
         </div>
       </div>
       {!!view.words.length && <ChatOutline chat={chat} words={view.words} loaded={humans.length} changed={changed} jump={jumpToWord} fold={fold}/>}
-      <Selected chat={chat} add={(quote,text='') => addComment({path:'',line:0,turn:'',quote,text})}/>
+      <Selected chat={chat} add={(quote,text='') => addComment({path:'',line:0,range:'',quote,text})}/>
       {finding && <ChatFind key={finding.n} chat={chat} finding={finding} first={items[0]?.id ?? 0} more={more} load={() => void previous(200)} close={() => {
         setFinding()
         if (!matchMedia('(pointer: coarse)').matches) act('box')

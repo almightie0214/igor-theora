@@ -5,7 +5,8 @@ import '@xterm/xterm/css/xterm.css'
 import { keyOf as keyName, useActions } from './actions'
 import { conversationEndpoint } from './api'
 import { duration } from './detail'
-import { Icon, IconButton } from './icons'
+import { FindBar } from './FindBar'
+import { Icon } from './icons'
 import { asksOut, Leads, linesFor, nameOf, open } from './open'
 import { openMenu, openUnder, type Line } from './PointMenu'
 import { JobControls } from './Sandbox'
@@ -189,19 +190,8 @@ function Screen({url, readOnly, phone, finding, closeFind, onEnd, shell, menu, a
   }, [finding])
   const step = (by: number) => { if (marks.current) setAt(marks.current.step(by)) }
   return <>
-    {finding && <div className="tfind" role="search"><Icon name="search"/>
-      <input autoFocus value={words} placeholder={say('찾기')} aria-label={say('터미널에서 찾기')}
-        onChange={e => { setWords(e.target.value); if (marks.current) setAt(marks.current.find(e.target.value)) }}
-        onKeyDown={e => {
-          if (e.nativeEvent.isComposing || e.key !== 'Enter' && e.key !== 'Escape') return
-          e.preventDefault()
-          if (e.key === 'Escape') closeFind()
-          else step(e.shiftKey ? 1 : -1)
-        }}/>
-      <span role="status">{words && at.join('/')}</span>
-      <IconButton name="up" label={say('이전 결과') + ' · Enter'} onClick={() => step(-1)}/>
-      <IconButton name="down" label={say('다음 결과') + ' · Shift+Enter'} onClick={() => step(1)}/>
-      <IconButton name="close" label={say('닫기')} onClick={closeFind}/></div>}
+    {finding && <FindBar label={say('터미널에서 찾기')} words={words} change={words => { setWords(words); if (marks.current) setAt(marks.current.find(words)) }}
+      status={words && at.join('/')} enter={-1} step={step} close={closeFind}/>}
     <div className="term" ref={box} role="textbox" aria-label={readOnly ? say('명령 출력 · 읽기 전용') : say('터미널')} aria-multiline="true" aria-readonly={readOnly || undefined}/>
     {picked && <SelectBar key={picked.quote} place={picked} close={() => term.current?.clearSelection()} add={text => { add(picked.quote, text); term.current?.clearSelection() }}>
       <button type="button" className="btn" onClick={() => { add(picked.quote, '', say('이 오류를 고쳐 줘')); term.current?.clearSelection() }}><Icon name="pencil"/>{say('고쳐 달라고 하기')}</button></SelectBar>}

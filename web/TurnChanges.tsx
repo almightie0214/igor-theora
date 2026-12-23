@@ -1,5 +1,6 @@
 import { conversationEndpoint, panelPath } from './api'
-import { totals, type TurnDiff } from './Changes'
+import { totals } from './Changes'
+import type { ChangedFile } from './comparison'
 import { Icon } from './icons'
 import { useRead } from './useRead'
 import { say, sayWith } from './text'
@@ -7,10 +8,10 @@ import { say, sayWith } from './text'
 export function TurnChanges({conversation, seq, version, navigate}: {
   conversation: string; seq: number; version: string; navigate: (path: string) => void
 }) {
-  const turn = String(seq)
-  const read = useRead<TurnDiff>(conversationEndpoint(conversation)+'/diff?turn='+turn, version)
+  const range = 'turn:' + seq
+  const read = useRead<{files: ChangedFile[]}>(conversationEndpoint(conversation) + '/diff?' + new URLSearchParams({range}), version)
   const files = read?.data?.files
-  const open = (path = '') => navigate(panelPath(conversation, 'changes', {turn, path}))
+  const open = (path = '') => navigate(panelPath(conversation, 'changes', {range, path}))
   if (!files?.length && !read?.error) return null
   return <div className="turn-changes card">
     <button className="turn-summary" onClick={() => open()}>

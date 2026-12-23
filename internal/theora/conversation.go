@@ -66,6 +66,7 @@ func (a *consoleAPI) loadConversationRoles() error {
 func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 	for route, fn := range map[string]endpoint{
 		"GET /api/projects/branch":        a.projectBranch,
+		"GET /api/projects/git":           a.projectGit,
 		"GET /api/projects/files":         a.projectFiles,
 		"GET /api/projects/tree":          a.projectTree,
 		"GET /api/projects/changed":       a.projectChanged,
@@ -211,11 +212,7 @@ func (a *consoleAPI) sendWord(r *http.Request) (any, error) {
 	// The comments go ahead of the words, in the form the assistant reads.
 	var blocks []string
 	for _, c := range b.Comments {
-		needed := c.Text
-		if c.Canvas == "" && c.Path == "" {
-			needed = c.Quote
-		}
-		if c.Canvas != "" && c.Path != "" || c.Path != "" && (c.Line < 1 || c.To != 0 && c.To < c.Line) || strings.TrimSpace(needed) == "" {
+		if !c.Valid() {
 			return nil, &apiError{400, lang.Errorf("댓글에는 파일과 줄 또는 캔버스 화면과 내용이 필요하고, 인용에는 고른 글이 필요함")}
 		}
 		blocks = append(blocks, c.String())
@@ -227,12 +224,17 @@ func (a *consoleAPI) sendWord(r *http.Request) (any, error) {
 }
 func (a *consoleAPI) conversationDiff(r *http.Request) (any, error) {
 	q := r.URL.Query()
-	turn := q.Get("turn")
-	if turn == "" {
-		return nil, &apiError{400, lang.Errorf("turn이 필요함(턴 번호 또는 all)")}
+	id, between, file := r.PathValue("id"), q.Get("range"), q.Get("file")
+	switch {
+	case q.Has("patch"):
+		patch, left, err := a.conversations.Patch(r.Context(), id, between, file)
+		return map[string]any{"patch": patch, "left": left}, clientError(err)
+	case file != "":
+		change, err := a.conversations.FileChange(r.Context(), id, between, file, q.Has("full"))
+		return change, clientError(err)
 	}
-	changes, err := a.conversations.Changes(r.Context(), r.PathValue("id"), turn, q.Get("file"))
-	return changes, clientError(err)
+	files, err := a.conversations.Changes(r.Context(), id, between)
+	return map[string]any{"files": files}, clientError(err)
 }
 
 // conversationAgents is the agent graph's data: role models and Tasks from the store,

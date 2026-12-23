@@ -4,20 +4,14 @@ package linediff
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"math"
 	"strings"
 )
 
-const (
-	diffContext = 3
-	patchLimit  = 256 << 10
-	noNewline   = "\\ No newline at end of file\n"
-)
-
-type lineOp struct {
-	kind byte   // ' ', '-' or '+'
-	text string // the line with its newline; the last line of a file may have none
+// Line is a line of a change: one that stays (' '), goes ('-') or comes ('+').
+type Line struct {
+	Kind byte
+	Text string // with its newline; the last line of a file may have none
 }
 
 func diffLines(data []byte) []string {
@@ -53,36 +47,27 @@ func (c *Change) Join(next Change) {
 // unified hunks. A missing final newline is a change of its own, as in Git. It stops
 // early, with ctx's error, when the request is gone.
 func Diff(ctx context.Context, before, after []byte, patch bool) (Change, error) {
-	ops := (&differ{ctx}).editScript(diffLines(before), diffLines(after))
-	if err := ctx.Err(); err != nil {
-		return Change{}, err
+	lines, err := Lines(ctx, before, after)
+	c := Count(lines)
+	if err == nil && patch {
+		c.Patch, c.Truncated = Write(lines, 3, PatchLimit)
 	}
-	var c Change
-	for _, op := range ops {
-		switch op.kind {
+	return c, err
+}
+
+// Lines gives every line of two texts, each told whether it stays, goes or comes.
+func Lines(ctx context.Context, before, after []byte) ([]Line, error) {
+	lines := (&differ{ctx}).editScript(diffLines(before), diffLines(after))
+	return lines, ctx.Err()
+}
+
+// Count tells how many lines go and come.
+func Count(lines []Line) (c Change) {
+	for _, l := range lines {
+		switch l.Kind {
 		case '+':
 			c.Added++
 		case '-':
-			c.Deleted++
-		}
-	}
-	if patch {
-		c.Patch, c.Truncated = hunks(ops)
-	}
-	return c, nil
-}
-
-// Parse counts a unified patch that something else wrote.
-func Parse(patch string) Change {
-	c := Change{Patch: patch}
-	hunk := false
-	for line := range strings.SplitSeq(patch, "\n") {
-		switch {
-		case strings.HasPrefix(line, "@@"):
-			hunk = true
-		case hunk && strings.HasPrefix(line, "+"):
-			c.Added++
-		case hunk && strings.HasPrefix(line, "-"):
 			c.Deleted++
 		}
 	}
@@ -96,7 +81,7 @@ type differ struct{ ctx context.Context }
 // middleSnake). Lines that appear on one side only can never match, so they are set
 // aside before the search and put back as edits afterwards; a rewritten file then
 // costs no search at all.
-func (dd *differ) editScript(a, b []string) []lineOp {
+func (dd *differ) editScript(a, b []string) []Line {
 	inA, inB := make(map[string]bool, len(a)), make(map[string]bool, len(b))
 	for _, s := range a {
 		inA[s] = true
@@ -122,30 +107,30 @@ func (dd *differ) editScript(a, b []string) []lineOp {
 	for n, i := range kb {
 		sb[n] = b[i]
 	}
-	ops := make([]lineOp, 0, len(a)+len(b))
+	ops := make([]Line, 0, len(a)+len(b))
 	pa, pb := 0, 0
 	flush := func(toA, toB int) {
 		for ; pa < toA; pa++ {
-			ops = append(ops, lineOp{'-', a[pa]})
+			ops = append(ops, Line{'-', a[pa]})
 		}
 		for ; pb < toB; pb++ {
-			ops = append(ops, lineOp{'+', b[pb]})
+			ops = append(ops, Line{'+', b[pb]})
 		}
 	}
 	ia, ib := 0, 0
 	for _, op := range dd.diffRange(sa, sb, nil) {
-		switch op.kind {
+		switch op.Kind {
 		case ' ':
 			flush(ka[ia], kb[ib])
-			ops = append(ops, lineOp{' ', a[pa]})
+			ops = append(ops, Line{' ', a[pa]})
 			pa, pb, ia, ib = pa+1, pb+1, ia+1, ib+1
 		case '-':
 			flush(ka[ia], pb)
-			ops = append(ops, lineOp{'-', a[pa]})
+			ops = append(ops, Line{'-', a[pa]})
 			pa, ia = pa+1, ia+1
 		case '+':
 			flush(pa, kb[ib])
-			ops = append(ops, lineOp{'+', b[pb]})
+			ops = append(ops, Line{'+', b[pb]})
 			pb, ib = pb+1, ib+1
 		}
 	}
@@ -155,10 +140,10 @@ func (dd *differ) editScript(a, b []string) []lineOp {
 
 // diffRange appends the shortest edit script from a to b. It splits at the middle
 // snake of Myers' linear-space refinement, so memory stays O(N+M) for any edit count.
-func (dd *differ) diffRange(a, b []string, ops []lineOp) []lineOp {
+func (dd *differ) diffRange(a, b []string, ops []Line) []Line {
 	head := 0
 	for head < len(a) && head < len(b) && a[head] == b[head] {
-		ops = append(ops, lineOp{' ', a[head]})
+		ops = append(ops, Line{' ', a[head]})
 		head++
 	}
 	a, b = a[head:], b[head:]
@@ -172,21 +157,21 @@ func (dd *differ) diffRange(a, b []string, ops []lineOp) []lineOp {
 	case len(a) == 0 || len(b) == 0 || dd.ctx.Err() != nil:
 		// One side is used up, or the request is gone and any valid script will do.
 		for _, s := range a {
-			ops = append(ops, lineOp{'-', s})
+			ops = append(ops, Line{'-', s})
 		}
 		for _, s := range b {
-			ops = append(ops, lineOp{'+', s})
+			ops = append(ops, Line{'+', s})
 		}
 	default:
 		x, y, u, v := dd.middleSnake(a, b)
 		ops = dd.diffRange(a[:x], b[:y], ops)
 		for _, s := range a[x:u] {
-			ops = append(ops, lineOp{' ', s})
+			ops = append(ops, Line{' ', s})
 		}
 		ops = dd.diffRange(a[u:], b[v:], ops)
 	}
 	for _, s := range common {
-		ops = append(ops, lineOp{' ', s})
+		ops = append(ops, Line{' ', s})
 	}
 	return ops
 }
@@ -282,55 +267,4 @@ func next(v []int, off, k, d int) int {
 		return v[off+k+1]
 	}
 	return v[off+k-1] + 1
-}
-
-// hunks writes the edit script as unified diff hunks.
-func hunks(ops []lineOp) (string, bool) {
-	var out strings.Builder
-	oldNo, newNo := make([]int, len(ops)+1), make([]int, len(ops)+1)
-	for i, op := range ops {
-		oldNo[i+1], newNo[i+1] = oldNo[i], newNo[i]
-		if op.kind != '+' {
-			oldNo[i+1]++
-		}
-		if op.kind != '-' {
-			newNo[i+1]++
-		}
-	}
-	for i := 0; i < len(ops); {
-		if ops[i].kind == ' ' {
-			i++
-			continue
-		}
-		start, end := max(0, i-diffContext), i
-		for j := i; j < len(ops); j++ {
-			if ops[j].kind != ' ' {
-				end = j + 1
-			} else if j-end >= 2*diffContext {
-				break
-			}
-		}
-		end = min(len(ops), end+diffContext)
-		oldCount, newCount := oldNo[end]-oldNo[start], newNo[end]-newNo[start]
-		oldStart, newStart := oldNo[start]+1, newNo[start]+1
-		if oldCount == 0 {
-			oldStart--
-		}
-		if newCount == 0 {
-			newStart--
-		}
-		fmt.Fprintf(&out, "@@ -%d,%d +%d,%d @@\n", oldStart, oldCount, newStart, newCount)
-		for _, op := range ops[start:end] {
-			line := string(op.kind) + op.text
-			if !strings.HasSuffix(line, "\n") {
-				line += "\n" + noNewline
-			}
-			if out.Len()+len(line) > patchLimit {
-				return out.String(), true
-			}
-			out.WriteString(line)
-		}
-		i = end
-	}
-	return out.String(), false
 }

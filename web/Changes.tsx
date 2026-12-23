@@ -1,38 +1,16 @@
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { conversationEndpoint, taskEndpoint } from './api'
-import { CodeLines, type AddComment, type CodeLine, type LineHit } from './Code'
-import { languageOf } from './colours'
+import { Fragment, useMemo, useState } from 'react'
+import { taskEndpoint } from './api'
+import { patchLines } from './comparison'
 import { Icon, IconButton } from './icons'
-import { rowTime, timeOf } from './detail'
+import { rowTime } from './detail'
 import { useRead } from './useRead'
-import type { TurnStart } from './conversation'
-import { useMenu } from './menu'
 import { Loading } from './Loading'
 import { copyPath } from './open'
 import { say } from './text'
 
-type Counts = { at?: string; path: string; added: number | null; deleted: number | null; large?: boolean }
-type Comparison = { base: string; end: string; files: Counts[] }
+type Counted = { at?: string; path: string; added: number | null; deleted: number | null; large?: boolean }
+type Comparison = { base: string; end: string; files: Counted[] }
 type Patch = { patch: string; truncated: boolean }
-
-// A deleted line keeps its old number; the others take the new one. A hunk that names no line leaves them without.
-export function patchLines(patch: string): CodeLine[] {
-  const lines: CodeLine[] = []
-  let old = 0, next = 0, inHunk = false
-  for (const line of patch.replace(/\n$/, '').split('\n')) {
-    const start = /^@@(?: -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@.*)?$/.exec(line)
-    if (start) {
-      old = Number(start[1]); next = Number(start[2]); inHunk = true
-      lines.push({n: 0, kind: 'h', text: line})
-    } else if (inHunk && [' ', '-', '+'].includes(line[0])) {
-      const kind = line[0] === '+' ? 'a' : line[0] === '-' ? 'd' : ''
-      lines.push({n: kind === 'd' ? old : next, kind, text: line.slice(1)})
-      if (kind !== 'a') old++
-      if (kind !== 'd') next++
-    } else lines.push({n: 0, kind: 'h', text: line})
-  }
-  return lines
-}
 
 // Group adjacent lines so a large added file does not create a DOM node per line.
 function TaskPatch({ path, file }: { path: string; file: string }) {
@@ -56,73 +34,25 @@ function TaskPatch({ path, file }: { path: string; file: string }) {
     {snap?.data?.truncated && <div className="dim">{say('256KB에서 자름')}</div>}</>
 }
 
-export const totals = (files: Counts[]) => <>{say('파일 {n}개', {n: files.length})}{' · '}<span className="plus">+{files.reduce((n, f) => n + (f.added ?? 0), 0)}</span> <span
-  className="minus">−{files.reduce((n, f) => n + (f.deleted ?? 0), 0)}</span></>
+/** How many lines came and went in files, if any of them has lines. */
+export const Counts = ({of}: {of: Counted[]}) => of.some(f => f.added !== null) && <><span className="plus">+{of.reduce((n, f) => n + (f.added ?? 0), 0)}</span> <span className="minus">−{of.reduce((n, f) => n + (f.deleted ?? 0), 0)}</span></>
+export const totals = (files: Counted[]) => <>{say('파일 {n}개', {n: files.length})}{' · '}<Counts of={files}/></>
 
-function Files({ files, summary, open: initial = '', patch, actions }: {
-  files: Counts[]; summary?: ReactNode; open?: string; patch: (file: string) => ReactNode; actions: (file: string, open: boolean) => ReactNode
-}) {
-  const [file, setFile] = useState(initial)
-  useEffect(() => { if (initial) setFile(initial) }, [initial])
-  return <>{summary && <div className="dim diff-summary">{summary} · {totals(files)}</div>}
-    {files.map(f => {
-      const open = file === f.path
-      return <Fragment key={f.path}><div className="dfile"><button aria-expanded={open} title={f.path}
-        onClick={() => setFile(open ? '' : f.path)}><Icon name={open ? 'down' : 'chev'}/><span className="p">{f.path}</span>
-        {f.at && <time dateTime={f.at} title={f.at}>{rowTime(f.at)}</time>}
-        {f.large ? <span className="dim">{say('2MB 넘음')}</span> : f.added === null ? <span className="dim">{say('이진')}</span> : <><span className="plus">+{f.added}</span><span className="minus">−{f.deleted}</span></>}</button>
-        {actions(f.path, open)}</div>
-        {open && patch(f.path)}</Fragment>
-    })}
-    </>
-}
-
+/** What a Task, or one step of it, changed. */
 export function Changes({ task, piece, version }: { task: string; piece: string; version: string }) {
   const path = taskEndpoint(task) + '/diff' + (piece ? '?' + new URLSearchParams({piece}) : '')
-  const read = useRead<Comparison>(path, version)
-  const diff = read?.data
+  const read = useRead<Comparison>(path, version), {base, end, files = []} = read?.data ?? {}
   return <>{!read && <Loading/>}{read?.error && <div role="alert" className="interp">{read.error}</div>}
-    {diff?.base && diff.end && <Files key={diff.base + ':' + diff.end} files={diff.files}
-      summary={<><span className="mono" title={diff.base}>{diff.base.slice(0, 7)}</span> → <span className="mono" title={diff.end}>{diff.end.slice(0, 7)}</span></>}
-      patch={file => <TaskPatch path={path + (path.includes('?') ? '&' : '?') + new URLSearchParams({file})} file={file}/>}
-      actions={(file, open) => open && <IconButton name="copy" label={say('경로 복사')} onClick={() => void copyPath(taskEndpoint(task), file)}/>}/>}</>
+    {base && end && <Fragment key={base + ':' + end}>
+      <div className="dim diff-summary"><span className="mono" title={base}>{base.slice(0, 7)}</span> → <span className="mono" title={end}>{end.slice(0, 7)}</span> · {totals(files)}</div>
+      {files.map(f => <TaskFile key={f.path} task={task} path={path} file={f}/>)}</Fragment>}</>
 }
 
-export type TurnDiff = { from: number; to: number; files?: Counts[] }
-
-function ConversationPatch({ path, file, turn, version, hit, commented, add, mention }: {
-  path: string; file: string; turn: string; version: string; hit?: LineHit; commented: Set<string>; add: AddComment; mention: (words: string) => void
-}) {
-  const read = useRead<Patch>(path + '&' + new URLSearchParams({file}), version)
-  const lines = useMemo(() => read?.data?.patch ? patchLines(read.data.patch) : [], [read?.data?.patch])
-  return <>{!read && <Loading/>}{read?.error && <div role="alert" className="interp">{read.error}</div>}
-    {!!lines.length && <CodeLines path={file} turn={turn} lines={lines} language={languageOf(file)} hit={hit} commented={commented} add={add} mention={mention} label={say('{file} 변경', {file})}/>}
-    {read?.data?.truncated && <div className="dim">{say('256KB에서 자름')}</div>}</>
-}
-
-/** What this conversation changed: one turn (its start → the next turn's start) or the whole conversation (first turn's start → now). */
-export function ConversationChanges({ conversation, turns, turn, file, hit, version, choose, openFile, commented, add, mention }: {
-  conversation: string; turns: TurnStart[]; turn: string; file: string; hit?: LineHit; version: string
-  choose: (turn: string) => void; openFile: (path: string) => void; commented: Set<string>; add: AddComment; mention: (words: string) => void
-}) {
-  const path = conversationEndpoint(conversation) + '/diff?' + new URLSearchParams({turn})
-  const read = useRead<TurnDiff>(path, version)
-  const diff = read?.data
-  const {show: menu, setShow: setMenu, box: picker, onKeyDown} = useMenu()
-  const name = (t: string | number) => t === 'all' ? say('대화 전체') : say('턴 {t}', {t})
-  const span = !diff ? '' : turn === 'all' ? say('첫 턴 시작 전 → 지금') : diff.to ? say('{from} 시작 전 → {to} 시작 전', {from: name(diff.from), to: name(diff.to)}) : say('{from} 시작 전 → 지금', {from: name(diff.from)})
-  return <>
-    <div className="subbar" ref={picker} onKeyDown={onKeyDown}>
-      <button className="qbtn" aria-haspopup="menu" aria-expanded={menu} title={say('턴 고르기')} aria-label={say('턴 고르기: {name}', {name: name(turn)})} onClick={() => setMenu(!menu)}>{name(turn)}</button>
-      {diff?.files && <span className="dim">{span} · {totals(diff.files)}</span>}
-      {menu && <div className="menu on card turn-menu" role="menu" aria-label={say('턴')}>{[{seq: 'all', at: ''}, ...[...turns].reverse()].map(t =>
-        <button key={t.seq} role="menuitem" aria-current={String(t.seq) === turn || undefined} onClick={() => { setMenu(false); choose(String(t.seq)) }}>
-          {name(t.seq)}{t.at && <span className="r">{timeOf(t.at)}</span>}</button>)}</div>}
-    </div>
-    <div className="pbody">
-      {!read && <Loading/>}{read?.error && <div role="alert" className="interp">{read.error}</div>}
-      {diff?.files && <Files key={turn} files={diff.files} open={file}
-        patch={f => <ConversationPatch path={path} file={f} turn={turn} version={version} hit={f === file ? hit : undefined} commented={commented} add={add} mention={mention}/>}
-        actions={f => <IconButton name="file" label={say('파일 보기')} className="ib-sm" onClick={() => openFile(f)}/>}/>}
-    </div></>
+function TaskFile({task, path, file: f}: {task: string; path: string; file: Counted}) {
+  const [open, setOpen] = useState(false)
+  return <><div className="dfile"><button aria-expanded={open} title={f.path} onClick={() => setOpen(!open)}><Icon name={open ? 'down' : 'chev'}/><span className="p">{f.path}</span>
+    {f.at && <time dateTime={f.at} title={f.at}>{rowTime(f.at)}</time>}
+    {f.large ? <span className="dim">{say('2MB 넘음')}</span> : f.added === null ? <span className="dim">{say('이진')}</span> : <Counts of={[f]}/>}</button>
+    {open && <IconButton name="copy" label={say('경로 복사')} onClick={() => void copyPath(taskEndpoint(task), f.path)}/>}</div>
+    {open && <TaskPatch path={path + (path.includes('?') ? '&' : '?') + new URLSearchParams({file: f.path})} file={f.path}/>}</>
 }

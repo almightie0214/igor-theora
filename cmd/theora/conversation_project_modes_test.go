@@ -228,9 +228,9 @@ func commentAndCompare(s *chatSession, provider chatProvider, draft, added strin
 	t.Helper()
 	// A line comment goes ahead of the words it was sent with, quoting its line.
 	const finish = "Finish the draft."
-	comment := map[string]any{"path": draft, "line": 1, "turn": strconv.Itoa(first), "quote": "after", "text": "Make it final."}
+	comment := map[string]any{"path": draft, "line": 1, "range": "turn:" + strconv.Itoa(first), "quote": "after", "text": "Make it final."}
 	// A removed line keeps its number from before the change and its indentation.
-	removed := map[string]any{"path": draft, "line": 1, "turn": "all", "deleted": true, "quote": "  before\n", "text": " Keep its tone. "}
+	removed := map[string]any{"path": draft, "line": 1, "range": "all", "deleted": true, "quote": "  before\n", "text": " Keep its tone. "}
 	c.call("POST", path+"/messages", map[string]any{"text": finish, "comments": []any{comment, removed}}, 200)
 	sent := fmt.Sprintf("[댓글] %s:1 (변경 턴 %d)\n> `after`\n\nMake it final.\n\n[댓글] %s:1 (변경 대화 전체, 지운 줄)\n> `  before`\n\nKeep its tone.\n\n%s", draft, first, draft, finish)
 	req := receive(t, provider, events, finish)
@@ -243,11 +243,11 @@ func commentAndCompare(s *chatSession, provider chatProvider, draft, added strin
 	receive(t, provider, events, "final write result").reply <- testdir.Text("Draft final.")
 	view := s.chatFinish(sent)
 	second := view.Items[slices.IndexFunc(view.Items, func(i conversation.Item) bool { return i.Kind == "human" && i.Text == sent })].Seq
-	checkChanges(t, c, path, strconv.Itoa(first), first, second, added+" +1 -0", draft+" +1 -1")
-	checkChanges(t, c, path, strconv.Itoa(second), second, 0, draft+" +1 -1", "empty.txt +1 -0")
-	checkChanges(t, c, path, "all", first, 0, added+" +1 -0", draft+" +1 -1", "empty.txt +1 -0")
+	checkChanges(t, c, path, "turn:"+strconv.Itoa(first), first, added+" +1 -0", draft+" +1 -1")
+	checkChanges(t, c, path, "turn:"+strconv.Itoa(second), second, draft+" +1 -1", "empty.txt +1 -0")
+	checkChanges(t, c, path, "all", first, added+" +1 -0", draft+" +1 -1", "empty.txt +1 -0")
 	checkPatch(t, c, path, "all", "empty.txt", "@@ -0,0 +1,1 @@\n+filled\n\\ No newline at end of file\n")
-	checkPatch(t, c, path, strconv.Itoa(first), draft, "@@ -1,1 +1,1 @@\n-before\n\\ No newline at end of file\n+after\n\\ No newline at end of file\n")
+	checkPatch(t, c, path, "turn:"+strconv.Itoa(first), draft, "@@ -1,1 +1,1 @@\n-before\n\\ No newline at end of file\n+after\n\\ No newline at end of file\n")
 	checkPatch(t, c, path, "all", draft, "@@ -1,1 +1,1 @@\n-before\n\\ No newline at end of file\n+final\n\\ No newline at end of file\n")
 	checkFileView(t, c, path, draft)
 }
@@ -649,10 +649,10 @@ func (c repoInitChat) checkRestore(register string) {
 	seq := func(word string) int {
 		return view.Items[slices.IndexFunc(view.Items, func(i conversation.Item) bool { return i.Kind == "human" && i.Text == word })].Seq
 	}
-	checkChanges(t, c.testConsole, c.path, strconv.Itoa(seq(register)), seq(register), seq(next), "README.md +1 -1", "ignored.bin +1 -1")
-	checkPatch(t, c.testConsole, c.path, strconv.Itoa(seq(register)), "README.md", "@@ -1,1 +1,1 @@\n-before\n\\ No newline at end of file\n+after registration\n\\ No newline at end of file\n")
-	checkChanges(t, c.testConsole, c.path, strconv.Itoa(seq(next)), seq(next), 0, "README.md +1 -1")
-	checkChanges(t, c.testConsole, c.path, "all", view.Turns[0].Seq, 0, "README.md +1 -1", "empty.txt +1 -0", "ignored.bin +1 -1")
+	checkChanges(t, c.testConsole, c.path, "turn:"+strconv.Itoa(seq(register)), seq(register), "README.md +1 -1", "ignored.bin +1 -1")
+	checkPatch(t, c.testConsole, c.path, "turn:"+strconv.Itoa(seq(register)), "README.md", "@@ -1,1 +1,1 @@\n-before\n\\ No newline at end of file\n+after registration\n\\ No newline at end of file\n")
+	checkChanges(t, c.testConsole, c.path, "turn:"+strconv.Itoa(seq(next)), seq(next), "README.md +1 -1")
+	checkChanges(t, c.testConsole, c.path, "all", view.Turns[0].Seq, "README.md +1 -1", "empty.txt +1 -0", "ignored.bin +1 -1")
 	checkPatch(t, c.testConsole, c.path, "all", "README.md", "@@ -1,1 +1,1 @@\n-before\n\\ No newline at end of file\n+next turn\n\\ No newline at end of file\n")
 	for _, turn := range []struct {
 		word, content string

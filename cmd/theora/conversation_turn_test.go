@@ -136,17 +136,17 @@ func longRefs(t *testing.T, c *sandboxChat, commit string) (long, longer string)
 	return ref("refs/long", size), ref("refs/longer", size+2*room)
 }
 
-// checkChanges reads the conversation's change view: the range it compared and each file's line counts.
-func checkChanges(t *testing.T, c *testConsole, path, turn string, from, to int, want ...string) {
+// checkChanges reads the conversation's change view: each file's line counts.
+func checkChanges(t *testing.T, c *testConsole, path, between string, from int, want ...string) {
 	t.Helper()
-	var got conversation.Changes
-	c.get(path+"/diff?turn="+turn, &got)
+	var got struct{ Files []conversation.ChangedFile }
+	c.get(path+"/diff?range="+between, &got)
 	var files []string
 	for _, f := range got.Files {
 		files = append(files, fmt.Sprintf("%s +%d -%d", f.Path, *f.Added, *f.Deleted))
 	}
-	if got.From != from || got.To != to || !slices.Equal(files, want) {
-		t.Fatalf("changes of %s: %d→%d %q, want %d→%d %q", turn, got.From, got.To, files, from, to, want)
+	if !slices.Equal(files, want) {
+		t.Fatalf("changes of %s: %q, want %q", between, files, want)
 	}
 	var v conversation.View
 	c.get(path, &v)
@@ -155,12 +155,12 @@ func checkChanges(t *testing.T, c *testConsole, path, turn string, from, to int,
 	}
 }
 
-func checkPatch(t *testing.T, c *testConsole, path, turn, file, want string) {
+func checkPatch(t *testing.T, c *testConsole, path, between, file, want string) {
 	t.Helper()
-	var got conversation.Changes
-	c.get(path+"/diff?turn="+turn+"&file="+url.QueryEscape(file), &got)
+	var got conversation.FileChange
+	c.get(path+"/diff?range="+between+"&file="+url.QueryEscape(file), &got)
 	if got.Patch != want || got.Truncated {
-		t.Fatalf("patch of %s in %s = %q, want %q", file, turn, got.Patch, want)
+		t.Fatalf("patch of %s in %s = %q, want %q", file, between, got.Patch, want)
 	}
 }
 
@@ -191,10 +191,10 @@ func TestSRTConversationTurnBackups(t *testing.T) {
 	c.sandboxSend("Add extra", testdir.CallReply("write", "path", "extra", "content", "one\ntwo"))
 	c.sandboxResult("Add extra")
 	next := restorableWord(t, c, "Add extra")
-	checkChanges(t, c.testConsole, c.path, strconv.Itoa(seq), seq, next, "note +1 -1")
-	checkChanges(t, c.testConsole, c.path, strconv.Itoa(next), next, 0, "extra +2 -0")
-	checkChanges(t, c.testConsole, c.path, "all", seq, 0, "extra +2 -0", "note +1 -1")
-	checkPatch(t, c.testConsole, c.path, strconv.Itoa(seq), "note", "@@ -1,1 +1,1 @@\n-before\n\\ No newline at end of file\n+after\n\\ No newline at end of file\n")
+	checkChanges(t, c.testConsole, c.path, "turn:"+strconv.Itoa(seq), seq, "note +1 -1")
+	checkChanges(t, c.testConsole, c.path, "turn:"+strconv.Itoa(next), next, "extra +2 -0")
+	checkChanges(t, c.testConsole, c.path, "all", seq, "extra +2 -0", "note +1 -1")
+	checkPatch(t, c.testConsole, c.path, "turn:"+strconv.Itoa(seq), "note", "@@ -1,1 +1,1 @@\n-before\n\\ No newline at end of file\n+after\n\\ No newline at end of file\n")
 	// Links made meanwhile show their target text, as Git records them, also one to a folder.
 	shared := testdir.New(t)
 	if err := os.Symlink(shared, filepath.Join(c.repo, "lib")); err != nil {
@@ -203,7 +203,7 @@ func TestSRTConversationTurnBackups(t *testing.T) {
 		if err := os.Symlink("note", filepath.Join(c.repo, "note-link")); err != nil {
 			t.Fatal(err)
 		}
-		checkChanges(t, c.testConsole, c.path, "all", seq, 0, "extra +2 -0", "lib +1 -0", "note +1 -1", "note-link +1 -0")
+		checkChanges(t, c.testConsole, c.path, "all", seq, "extra +2 -0", "lib +1 -0", "note +1 -1", "note-link +1 -0")
 		checkPatch(t, c.testConsole, c.path, "all", "lib", "@@ -0,0 +1,1 @@\n+"+shared+"\n\\ No newline at end of file\n")
 	}
 	c.stop()

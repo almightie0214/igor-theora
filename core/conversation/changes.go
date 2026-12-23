@@ -1,8 +1,11 @@
 package conversation
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -10,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/linediff"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -70,85 +74,270 @@ func turnStarts(dir string, words []store.HumanWordOutline) ([]TurnStart, error)
 }
 
 // ChangedFile is one file of a comparison. Large marks a file over the read limit,
-// counted without lines like a binary file.
+// counted without lines like a binary file. Its path is relative to the project with
+// forward slashes, or absolute for one written outside it.
 type ChangedFile struct {
 	snapshot.FileCount
-	Large bool `json:"large,omitzero"`
+	Large   bool   `json:"large,omitzero"`
+	Kind    string `json:"kind,omitempty"`   // "new" or "gone"
+	Picture bool   `json:"picture,omitzero"` // the screen can show both sides
+	Made    bool   `json:"made,omitzero"`    // it says that a program wrote it
+	// Sum names what both sides hold. It is another one as soon as either changes.
+	Sum string `json:"sum"`
 }
 
-// Changes compares files over a turn or the whole conversation. Paths are relative
-// to the project with forward slashes, or absolute for files written outside it.
-type Changes struct {
-	From      int           `json:"from"`
-	To        int           `json:"to"` // the turn whose start ends the range; 0 = now
-	Files     []ChangedFile `json:"files,omitempty"`
-	Patch     string        `json:"patch,omitempty"`
-	Truncated bool          `json:"truncated"`
+// sumOf names both sides of a change by their modes and Git blobs, so that ranges with the same change agree.
+func sumOf(sides ...string) string {
+	sum := sha256.Sum256([]byte(strings.Join(sides, "\n")))
+	return hex.EncodeToString(sum[:8])
 }
 
-// readLimit caps what one side of a comparison reads into memory.
-const readLimit = 2 << 20
+// madeByProgram finds what the tools that write code leave in its first lines.
+func madeByProgram(data []byte) bool {
+	lines := bytes.SplitN(data[:min(len(data), 1<<10)], []byte("\n"), 6)
+	return slices.ContainsFunc(lines[:min(len(lines), 5)], func(line []byte) bool { return bytes.Contains(line, []byte("Code generated")) })
+}
 
-// Changes reads the turn backups only. turn is a turn number or "all" (before the first
-// turn → now). A range ends at the next backup of either kind, so a folder that gained
-// Git mid-conversation compares across both. With file set it returns that file's patch.
-func (e *Engine) Changes(ctx context.Context, id, turn, file string) (Changes, error) {
-	var out Changes
+// FileChange is what happened to one file.
+type FileChange struct {
+	ChangedFile
+	// Patch is its hunks, or all of it as one, with the change of its mode the way Git writes it ahead of them.
+	Patch     string `json:"patch"`
+	Truncated bool   `json:"truncated,omitzero"`
+	Total     int    `json:"total"` // the lines of the file after the change, or of one that is gone before it
+}
+
+// fileLines is a file of a comparison with every line of both sides.
+type fileLines struct {
+	ChangedFile
+	mode  string // the change of its mode, as Git writes it
+	lines []linediff.Line
+}
+
+// difference compares two points of a project: turn backups, or what its Git knows.
+type difference interface {
+	files(ctx context.Context) ([]ChangedFile, error)
+	// lines reads one file. One that did not change has none.
+	lines(ctx context.Context, path string) (fileLines, error)
+	// patch writes what git apply takes: of one file, or of all that fit in one.
+	patch(ctx context.Context, path string) (string, error)
+	// side reads a file before or after the change.
+	side(ctx context.Context, path string, after bool) ([]byte, error)
+}
+
+const (
+	readLimit = 2 << 20 // of the lines of one side of a comparison
+	sideLimit = MaxAttachment
+)
+
+var errTooLarge = lang.Errorf("파일이 너무 큼")
+
+// difference reads the name of two points that the change view compares:
+//
+//	all             the start of the first turn and now
+//	turn:<number>   the start of a turn and of the next one
+//	work, staged    the last commit and the files now, or what is staged
+//	commit:<id>     a commit and the one before it
+//	base:<branch>   where the branch in use left another, and the files now
+func (e *Engine) difference(ctx context.Context, id, between string) (difference, error) {
 	c, err := e.Store.Conversation(id)
 	if err != nil {
-		return out, err
+		return nil, err
 	}
-	list, err := backups(c.Dir)
-	if err != nil || len(list) == 0 {
-		return out, err
+	kind, name, _ := strings.Cut(between, ":")
+	if kind == "all" || kind == "turn" {
+		return e.turnDifference(c, kind, name)
 	}
-	i, j, err := turnRange(list, turn)
+	return gitDifference(ctx, c.Repo, kind, name)
+}
+
+// Changes lists the files that differ between two points.
+func (e *Engine) Changes(ctx context.Context, id, between string) ([]ChangedFile, error) {
+	d, err := e.difference(ctx, id, between)
+	if err != nil {
+		return nil, err
+	}
+	return d.files(ctx)
+}
+
+// FileChange reads what happened to one file, with all of it when whole is set.
+func (e *Engine) FileChange(ctx context.Context, id, between, path string, whole bool) (FileChange, error) {
+	var out FileChange
+	d, err := e.difference(ctx, id, between)
 	if err != nil {
 		return out, err
 	}
-	out.From = list[i].seq
-	if j < len(list) {
-		out.To = list[j].seq
-	}
-	cmpr, err := e.compare(ctx, c, list, i, j, file)
+	f, err := d.lines(ctx, path)
 	if err != nil {
 		return out, err
 	}
-	start, end, err := cmpr.states()
-	if err != nil {
-		return out, err
+	around, limit := 3, linediff.PatchLimit
+	if whole {
+		around, limit = len(f.lines), 0
 	}
-	paths := changedPaths(start, end, file)
-	contents, err := readContents(ctx, c, paths, start, end)
-	if err != nil {
-		return out, err
-	}
-	out.Files = []ChangedFile{}
-	for _, p := range paths {
-		f, patch, truncated, err := changedFile(ctx, p, start[p], end[p], contents, file != "")
-		if err != nil {
-			return out, err
-		}
-		out.Files = append(out.Files, f)
-		out.Patch, out.Truncated = patch, truncated
-	}
-	if file != "" {
-		out.Files = nil
+	out.ChangedFile = f.ChangedFile
+	out.Patch, out.Truncated = linediff.Write(f.lines, around, limit)
+	out.Patch = f.mode + out.Patch
+	count := linediff.Count(f.lines)
+	if out.Total = len(f.lines) - count.Deleted; f.Kind == "gone" {
+		out.Total = count.Deleted
 	}
 	return out, nil
 }
 
-// turnRange gives the backups [i, j) that one turn or the whole conversation spans.
-func turnRange(list []backup, turn string) (i, j int, err error) {
-	if turn == "all" {
-		return 0, len(list), nil
+// inPatch tells whether a patch can hold a file: a binary or large one, or one outside the project, it cannot.
+func inPatch(f ChangedFile) bool {
+	return f.Added != nil && filepath.IsLocal(filepath.FromSlash(f.Path))
+}
+
+// Patch writes the change of one file, or of all of them, for git apply. Left counts the files that are not in it.
+func (e *Engine) Patch(ctx context.Context, id, between, path string) (patch string, left int, err error) {
+	d, err := e.difference(ctx, id, between)
+	if err != nil {
+		return "", 0, err
 	}
-	seq, err := strconv.Atoi(turn)
-	i = slices.IndexFunc(list, func(b backup) bool { return b.seq == seq })
-	if err != nil || i < 0 {
-		return 0, 0, os.ErrNotExist
+	files, err := d.files(ctx)
+	if err != nil {
+		return "", 0, err
 	}
-	return i, i + 1, nil
+	for _, f := range files {
+		if (path == "" || f.Path == path) && !inPatch(f) {
+			left++
+		}
+	}
+	patch, err = d.patch(ctx, path)
+	return patch, left, err
+}
+
+// Side reads a file as it was before or after a change.
+func (e *Engine) Side(ctx context.Context, id, between, path string, after bool) ([]byte, error) {
+	d, err := e.difference(ctx, id, between)
+	if err != nil {
+		return nil, err
+	}
+	return d.side(ctx, path, after)
+}
+
+// turnChanges compares the turn backups [i, j) with those after them, and the files now where there are none.
+// A range ends at the next backup of either kind, so a folder that gained Git mid-conversation compares across both.
+type turnChanges struct {
+	e    *Engine
+	c    store.Conversation
+	list []backup
+	i, j int
+}
+
+func (e *Engine) turnDifference(c store.Conversation, kind, name string) (difference, error) {
+	list, err := backups(c.Dir)
+	if err != nil {
+		return nil, err
+	}
+	d := &turnChanges{e, c, list, 0, len(list)}
+	if kind == "turn" {
+		seq, err := strconv.Atoi(name)
+		d.i = slices.IndexFunc(list, func(b backup) bool { return b.seq == seq })
+		if err != nil || d.i < 0 {
+			return nil, os.ErrNotExist
+		}
+		d.j = d.i + 1
+	}
+	return d, nil
+}
+
+// read compares one file, or all of them, and gives those that differ with what each side holds.
+func (d *turnChanges) read(ctx context.Context, path string, limit int64) (paths []string, start, end map[string]state, held map[string]snapshot.Blob, err error) {
+	if len(d.list) == 0 {
+		return nil, nil, nil, nil, nil
+	}
+	cmpr, err := d.e.compare(ctx, d.c, d.list, d.i, d.j, path)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	if start, end, err = cmpr.states(); err != nil {
+		return nil, nil, nil, nil, err
+	}
+	paths = changedPaths(start, end, path)
+	held, err = readContents(ctx, d.c, paths, start, end, limit)
+	return paths, start, end, held, err
+}
+
+func (d *turnChanges) files(ctx context.Context) ([]ChangedFile, error) {
+	paths, start, end, held, err := d.read(ctx, "", readLimit)
+	files := make([]ChangedFile, 0, len(paths))
+	for _, p := range paths {
+		if err != nil {
+			break
+		}
+		var f fileLines
+		f, err = changedFile(ctx, p, start[p], end[p], held)
+		files = append(files, f.ChangedFile)
+	}
+	return files, err
+}
+
+func (d *turnChanges) lines(ctx context.Context, path string) (fileLines, error) {
+	paths, start, end, held, err := d.read(ctx, path, readLimit)
+	if err != nil || len(paths) == 0 {
+		return fileLines{ChangedFile: ChangedFile{FileCount: snapshot.FileCount{Path: path}}}, err
+	}
+	return changedFile(ctx, path, start[path], end[path], held)
+}
+
+func (d *turnChanges) patch(ctx context.Context, path string) (string, error) {
+	paths, start, end, held, err := d.read(ctx, path, readLimit)
+	var out strings.Builder
+	for _, p := range paths {
+		if err != nil {
+			break
+		}
+		var f fileLines
+		f, err = changedFile(ctx, p, start[p], end[p], held)
+		mode := end[p].mode
+		if f.Kind == "gone" {
+			mode = start[p].mode
+		}
+		if inPatch(f.ChangedFile) {
+			out.WriteString(filePatch(f, mode))
+		}
+	}
+	return out.String(), err
+}
+
+func (d *turnChanges) side(ctx context.Context, path string, after bool) ([]byte, error) {
+	paths, start, end, held, err := d.read(ctx, path, sideLimit)
+	if err != nil {
+		return nil, err
+	}
+	s := start[path]
+	if after {
+		s = end[path]
+	}
+	if len(paths) == 0 || s.missing {
+		return nil, os.ErrNotExist
+	}
+	data, large := content(s, held, sideLimit)
+	if large {
+		return nil, errTooLarge
+	}
+	return data, nil
+}
+
+// filePatch writes the change of a file that git apply takes. mode is that of the file, before it is gone.
+func filePatch(f fileLines, mode string) string {
+	before, after, head := "a/"+f.Path, "b/"+f.Path, f.mode
+	switch f.Kind {
+	case "new":
+		before, head = "/dev/null", "new file mode "+mode+"\n"
+	case "gone":
+		after, head = "/dev/null", "deleted file mode "+mode+"\n"
+	}
+	out := "diff --git a/" + f.Path + " b/" + f.Path + "\n" + head
+	hunks, _ := linediff.Write(f.lines, 3, 0)
+	if hunks == "" {
+		return out
+	}
+	// A tab ends a name with a space in it.
+	return out + "--- " + before + "\t\n+++ " + after + "\t\n" + hunks
 }
 
 func changedPaths(start, end map[string]state, file string) []string {
@@ -163,14 +352,14 @@ func changedPaths(start, end map[string]state, file string) []string {
 }
 
 // readContents loads the side of each changed file that is not held: work tree files
-// from disk, stored blobs in one Git process. Nothing over readLimit is read.
-func readContents(ctx context.Context, c store.Conversation, paths []string, start, end map[string]state) (map[string]snapshot.Blob, error) {
+// from disk, stored blobs in one Git process. Nothing over the limit is read.
+func readContents(ctx context.Context, c store.Conversation, paths []string, start, end map[string]state, limit int64) (map[string]snapshot.Blob, error) {
 	var ids []string
 	disk := map[string]string{}
 	for _, p := range paths {
 		for _, s := range []state{start[p], end[p]} {
 			switch {
-			case s.missing || s.held || s.size > readLimit || s.mode == "other":
+			case s.missing || s.held || s.size > limit || s.mode == "other":
 			case s.disk != "":
 				disk[s.id] = s.disk
 			default:
@@ -178,46 +367,59 @@ func readContents(ctx context.Context, c store.Conversation, paths []string, sta
 			}
 		}
 	}
-	blobs, err := snapshot.ReadBlobs(ctx, filepath.Join(c.Dir, "turns.git"), ids, readLimit)
+	blobs, err := snapshot.ReadBlobs(ctx, filepath.Join(c.Dir, "turns.git"), ids, limit)
 	if err != nil {
 		return nil, err
 	}
 	for id, path := range disk {
-		if blobs[id], err = readCapped(path); err != nil {
+		if blobs[id], err = readCapped(path, limit); err != nil {
 			return nil, err
 		}
 	}
 	return blobs, ctx.Err()
 }
 
-func content(s state, blobs map[string]snapshot.Blob) (data []byte, large bool) {
+func content(s state, blobs map[string]snapshot.Blob, limit int64) (data []byte, large bool) {
 	switch {
 	case s.missing:
 		return nil, false
 	case s.held:
-		return s.data, s.size > readLimit
+		return s.data, s.size > limit
 	}
 	b := blobs[s.id]
-	return b.Data, s.size > readLimit || b.Size > readLimit || s.mode == "other"
+	return b.Data, s.size > limit || b.Size > limit || s.mode == "other"
 }
 
-// changedFile counts one file's lines, and with patch set writes its hunks. A mode
-// change is shown the way Git shows it, ahead of the hunks.
-func changedFile(ctx context.Context, p string, before, after state, blobs map[string]snapshot.Blob, patch bool) (ChangedFile, string, bool, error) {
-	f := ChangedFile{FileCount: snapshot.FileCount{Path: p}}
-	a, largeA := content(before, blobs)
-	b, largeB := content(after, blobs)
-	header := ""
-	if !before.missing && !after.missing && before.mode != after.mode {
-		header = "old mode " + before.mode + "\nnew mode " + after.mode + "\n"
+// changedFile reads the lines of both sides of a file. A change of its mode is told the way Git writes it.
+func changedFile(ctx context.Context, p string, before, after state, blobs map[string]snapshot.Blob) (fileLines, error) {
+	a, largeA := content(before, blobs, readLimit)
+	b, largeB := content(after, blobs, readLimit)
+	kind, mode := "", ""
+	switch {
+	case before.missing:
+		kind = "new"
+	case after.missing:
+		kind = "gone"
+	case before.mode != after.mode:
+		mode = "old mode " + before.mode + "\nnew mode " + after.mode + "\n"
 	}
-	if f.Large = largeA || largeB; f.Large || linediff.Binary(a) || linediff.Binary(b) {
-		return f, header, false, nil
-	}
-	c, err := linediff.Diff(ctx, a, b, patch)
-	f.Added, f.Deleted = &c.Added, &c.Deleted
-	return f, header + c.Patch, c.Truncated, err
+	f, err := linesOf(ctx, p, kind, mode, a, b, largeA || largeB)
+	f.Sum = sumOf(before.mode, before.id, after.mode, after.id)
+	return f, err
 }
+
+func linesOf(ctx context.Context, p, kind, mode string, before, after []byte, large bool) (fileLines, error) {
+	f := fileLines{ChangedFile: ChangedFile{FileCount: snapshot.FileCount{Path: p}, Large: large, Kind: kind, Picture: isPicture(p), Made: madeByProgram(after)}, mode: mode}
+	if large || linediff.Binary(before) || linediff.Binary(after) {
+		return f, nil
+	}
+	lines, err := linediff.Lines(ctx, before, after)
+	count := linediff.Count(lines)
+	f.lines, f.Added, f.Deleted = lines, &count.Added, &count.Deleted
+	return f, err
+}
+
+func isPicture(path string) bool { return strings.HasPrefix(ShownType(path), "image/") }
 
 func displayPath(project, path string) string {
 	for _, root := range []string{project, cmp.Or(physical(project), project)} {

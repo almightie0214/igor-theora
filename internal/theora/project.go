@@ -68,14 +68,30 @@ func (a *consoleAPI) projectSearch(r *http.Request) (any, error) {
 	return map[string]any{"hits": hits, "truncated": found.Truncated}, nil
 }
 
+// projectBranch reads only the branch in use, which lists and the message box show all the time, without starting Git.
 func (a *consoleAPI) projectBranch(r *http.Request) (any, error) {
-	dir := r.URL.Query().Get("repo")
-	if !filepath.IsAbs(dir) {
-		return nil, &apiError{400, lang.Errorf("프로젝트 절대 경로가 필요함")}
+	dir, err := repoOf(r)
+	if err != nil {
+		return nil, err
 	}
 	branch, err := a.conversations.ProjectBranch(r.Context(), dir)
+	return map[string]string{"branch": branch}, clientError(err)
+}
+
+// projectGit reads what a menu of branches or commits offers, when it opens.
+func (a *consoleAPI) projectGit(r *http.Request) (any, error) {
+	dir, err := repoOf(r)
 	if err != nil {
-		return nil, clientError(err)
+		return nil, err
 	}
-	return map[string]string{"branch": branch}, nil
+	git, err := a.conversations.ProjectGit(r.Context(), dir)
+	return git, clientError(err)
+}
+
+func repoOf(r *http.Request) (string, error) {
+	dir := r.URL.Query().Get("repo")
+	if !filepath.IsAbs(dir) {
+		return "", &apiError{400, lang.Errorf("프로젝트 절대 경로가 필요함")}
+	}
+	return dir, nil
 }
