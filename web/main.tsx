@@ -16,6 +16,7 @@ import './steps.css'
 import './markdown.css'
 import { act, listenKeys, tip, useActions } from './actions'
 import { Chat, type CardContent, type VisualActions } from './Chat'
+import { ChatError } from './ChatError'
 import { Composer, pageDragType } from './Composer'
 import { Todos } from './Todos'
 import { conversationViews, fileChoice, PanelQuick, taskChoice, viewChoice, visualChoice, ViewPicker, type PanelChoice } from './ViewPicker'
@@ -527,10 +528,10 @@ function App({desktop}: {desktop: boolean}) {
         {canvasError && <ErrorBand stage={say('캔버스에 넣기')} text={canvasError}/>}
         {(error || detail?.error || seenError || preferences.error) && <div className="banner err" role="alert">{error || detail?.error || seenError || preferences.error}</div>}
         {conv && !view && !chat?.error && <LoadingChat/>}
-        {view && <Chat key={'chat-'+view.id} view={view} tasks={chatTasks} current={panelOpen && !cardOpen ? route.id : ''} openFile={conv ? openFile : undefined} visual={conv ? visualActions : undefined} open={chooseTask}
+        {view && <Chat key={'chat-'+view.id} view={view} accounts={accounts?.data} tasks={chatTasks} current={panelOpen && !cardOpen ? route.id : ''} openFile={conv ? openFile : undefined} visual={conv ? visualActions : undefined} open={chooseTask}
           filesVersion={filesVersion} navigate={navigate} jumpToWord={jumpToWord}
           commandOutput={commandOutput} stream={live.id === view.id ? live.parts : view.stream} refresh={refreshAll} anchor={location.hash} jump={jump} addComment={addComment}/>}
-        {view?.status === 'error' && <div className="ccol err-col"><div><ErrorBand stage={say('대화')} text={view.error || say('대화 오류')}/></div></div>}
+        {view?.status === 'error' && <div className="ccol err-col"><div><ChatError view={view} accounts={accounts?.data} version={version} refresh={refreshAll}/></div></div>}
         {(!route.conversation || view) && (!route.id || selected && !selected.archived || view) && <Composer version={version} listVersion={listVersion} key={view?.id || selected?.id || 'new'} view={view} cli={view ? undefined : selected}
           conversations={allConversations?.data || convList} listed={!!conversations?.data && !!projects?.data} accounts={accounts?.data} draft={draft} openComment={openComment}
           projects={projects?.data || []} project={repo} selectRepo={chosen => {chooseRepo(chosen); if (project) setProject(chosen)}} navigate={navigate} refresh={refreshAll} setCard={setCard} openCard={openCard}/>}

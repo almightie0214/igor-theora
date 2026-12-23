@@ -34,6 +34,10 @@ func (l *live) record(ev session.Event) {
 		l.working(ev.RunningTools)
 	case ev.Compacting:
 		l.compacting()
+	case ev.Compaction != nil:
+		if err := l.compacted(ev); err != nil {
+			l.cancel(err)
+		}
 	case ev.Idle:
 		l.recordIdle(ev.Interrupted)
 	case ev.Request != nil && !ev.Memo:
@@ -55,7 +59,7 @@ func (l *live) recordResponse(ev session.Event) {
 	}
 	l.answeredBy(*ev.Response)
 	if ev.Err == nil {
-		if err := l.keepThoughts(); err != nil {
+		if err := errors.Join(l.switched(*ev.Response), l.keepThoughts()); err != nil {
 			l.cancel(err)
 		}
 	}

@@ -76,7 +76,7 @@ type Event struct {
 	// RunningTools brackets an assistant tool batch, from authorization through execution.
 	// A non-nil empty slice marks its end, even on interruption.
 	RunningTools []codex.Item
-	// Offset is the transcript position of an assistant message, a function call or its output.
+	// Offset is the transcript position of an assistant message, a function call, its output or a compaction.
 	Offset int64
 	MCP    *MCPStatus
 	Memo   bool

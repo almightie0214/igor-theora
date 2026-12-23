@@ -455,6 +455,21 @@ func (s *Store) ConversationEvent(id, role, kind, summary string, data ...any) e
 	return s.write(func(tx *sql.Tx) error { return conversationEvent(tx, id, role, kind, summary, stamp(), value) })
 }
 
+// ConversationFailure reads why the conversation's last session ended in an error.
+func (s *Store) ConversationFailure(id string) (data []byte, err error) {
+	err = s.db.QueryRow("SELECT coalesce(data,'null') FROM events WHERE conversation_id=? AND kind='status' ORDER BY id DESC LIMIT 1", id).Scan(&data)
+	return data, err
+}
+
+// InputAfter is what the conversation's first model request after at took in, or nil when there was none or it did not say.
+func (s *Store) InputAfter(id, at string) (input *int, err error) {
+	err = s.db.QueryRow("SELECT input FROM usage WHERE conversation_id=? AND role='assistant' AND recorded_at>? ORDER BY rowid LIMIT 1", id, at).Scan(&input)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return input, err
+}
+
 func (s *Store) ConversationUsage(id, role string, resp codex.Response) error {
 	return s.write(func(tx *sql.Tx) error {
 		for _, attempt := range resp.Tried {

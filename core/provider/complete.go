@@ -18,6 +18,37 @@ import (
 
 var ErrAllBlocked = errors.New("all provider accounts blocked")
 
+// Blocked is ErrAllBlocked with the accounts that could not answer, for a person to choose what to do.
+type Blocked struct {
+	Accounts []BlockedAccount
+	last     error
+}
+
+type BlockedAccount struct {
+	Provider string    `json:"provider"`
+	Account  string    `json:"account"`
+	Kind     string    `json:"kind"`              // as in codex.FailureDetail
+	OpensAt  time.Time `json:"opens_at,omitzero"` // when its quota opens, if it says
+}
+
+func (b *Blocked) Error() string   { return ErrAllBlocked.Error() + ": " + b.last.Error() }
+func (b *Blocked) Unwrap() []error { return []error{ErrAllBlocked, b.last} }
+
+func (b *Blocked) note(t config.Target, a *account, err error) {
+	if !accountBlocked(err) {
+		return
+	}
+	b.last = err
+	if slices.ContainsFunc(b.Accounts, func(o BlockedAccount) bool { return o.Provider == t.Provider && o.Account == a.key }) {
+		return
+	}
+	row := BlockedAccount{Provider: t.Provider, Account: a.key, Kind: codex.DescribeFailure(err).Kind}
+	if row.Kind == "quota" {
+		row.OpensAt = a.full(t.Model).ResetsAt
+	}
+	b.Accounts = append(b.Accounts, row)
+}
+
 type accounts struct {
 	providers    Registry
 	measureLocks sync.Map // [provider, model] to *sync.Mutex
@@ -79,26 +110,38 @@ func (a *account) available(t config.Target, file accountFile, transport *http.C
 	if rejected != nil {
 		return nil, &codex.ErrProviderRejected{Status: rejected.Status, Body: rejected.Reason, AuthRevision: state.RejectedRevision}
 	}
-	if a.windowFull(t.Model) {
+	if _, full := a.fullWindow(t.Model); full {
 		return nil, &codex.ErrQuotaReached{Body: file.key}
 	}
 	return a.client, nil
 }
 
-// Provider window labels may limit only one model family (e.g. Claude Opus).
-func (a *account) windowFull(model string) bool {
+// fullWindow is the quota window that keeps the account from model, the one that opens last when several do.
+func (a *account) fullWindow(model string) (last codex.QuotaWindow, full bool) {
 	for _, w := range a.quota.Windows {
-		if w.UsedPercent < 100 || !w.ResetsAt.After(time.Now()) {
-			continue
+		if w.UsedPercent >= 100 && w.ResetsAt.After(time.Now()) && limits(w.Label, model) && w.ResetsAt.After(last.ResetsAt) {
+			last, full = w, true
 		}
-		_, family, scoped := strings.Cut(w.Label, " · ")
-		if !scoped {
+	}
+	return last, full
+}
+
+func (a *account) full(model string) codex.QuotaWindow {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	w, _ := a.fullWindow(model)
+	return w
+}
+
+// Provider window labels may limit only one model family (e.g. Claude Opus).
+func limits(label, model string) bool {
+	_, family, scoped := strings.Cut(label, " · ")
+	if !scoped {
+		return true
+	}
+	for part := range strings.SplitSeq(strings.ToLower(family), "/") {
+		if strings.Contains(strings.ToLower(model), part) {
 			return true
-		}
-		for part := range strings.SplitSeq(strings.ToLower(family), "/") {
-			if strings.Contains(strings.ToLower(model), part) {
-				return true
-			}
 		}
 	}
 	return false
@@ -121,7 +164,7 @@ func (a *account) outcome(model string, resp codex.Response, err error) (skip, q
 	if reached, ok := errors.AsType[*codex.ErrQuotaReached](err); ok {
 		codex.MergeQuota(&a.quota, reached.Quota)
 		a.saved(a.pool.states.Save(a.provider, a.key, a.quota, nil))
-		if !a.windowFull(model) && time.Since(a.queried) >= time.Minute {
+		if _, full := a.fullWindow(model); !full && time.Since(a.queried) >= time.Minute {
 			a.queried = time.Now()
 			return true, true
 		}
@@ -165,7 +208,9 @@ func (r *Role) Exchange(ctx context.Context, req codex.Request, run RunCLI) (res
 		return codex.Response{}, err
 	}
 	var tried []codex.Tried
-	var last, blocked error
+	var last error
+	var blocked Blocked
+	var left *codex.Left
 	var attempted bool
 	skipped := map[string]bool{}
 	// A target its model's list refuses is skipped once, for every account, and shown as an attempt.
@@ -196,19 +241,21 @@ func (r *Role) Exchange(ctx context.Context, req codex.Request, run RunCLI) (res
 		}
 		attempted = attempted || res.Account != ""
 		if !advance {
-			res.Tried = tried
+			res.Tried, res.Left = tried, left
 			return res, err
+		}
+		a := r.accounts.get(t.Provider, f.key)
+		if at := (codex.Destination{Provider: t.Provider, Model: t.Model, Account: f.key}); at == req.Answered {
+			left = &codex.Left{Destination: at, Kind: codex.DescribeFailure(err).Kind, Window: a.full(t.Model).Label}
 		}
 		if trial, ok := attemptRecord(res, err); ok {
 			refused[target] = trial.Account == ""
 			tried = append(tried, trial)
 		}
 		last = err
-		if accountBlocked(err) {
-			blocked = err
-		}
+		blocked.note(t, a, err)
 	}
-	return codex.Response{Tried: tried}, exhaustedTargets(ctx, last, blocked)
+	return codex.Response{Tried: tried}, exhaustedTargets(ctx, last, &blocked)
 }
 
 func accountBlocked(err error) bool {
@@ -229,13 +276,13 @@ func (pool *accounts) skipTarget(err error) bool {
 	return true
 }
 
-func exhaustedTargets(ctx context.Context, last, blocked error) error {
+func exhaustedTargets(ctx context.Context, last error, blocked *Blocked) error {
 	if ctx.Err() != nil {
 		last = ctx.Err()
 	} else if last == nil {
 		last = fmt.Errorf("%w: configured targets have no accounts", codex.ErrNotLoggedIn)
-	} else if blocked != nil {
-		last = fmt.Errorf("%w: %w", ErrAllBlocked, blocked)
+	} else if blocked.last != nil {
+		last = blocked
 	}
 	return last
 }
@@ -297,7 +344,8 @@ func (r *Role) attempt(ctx context.Context, req codex.Request, t config.Target, 
 	}
 	if _, ok := errors.AsType[*codex.ErrQuotaReached](err); ok {
 		a.mu.Lock()
-		skipped[f.key] = !a.windowFull(t.Model)
+		_, full := a.fullWindow(t.Model)
+		skipped[f.key] = !full
 		a.mu.Unlock()
 	}
 	return res, err, advance

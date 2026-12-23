@@ -11,7 +11,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-type workMemo struct {
+// Memo is what a compaction keeps of the work so far, in the model's words.
+type Memo struct {
 	Plan      string   `json:"plan"`
 	Remaining []string `json:"remaining"`
 	Findings  []string `json:"findings"`
@@ -21,7 +22,7 @@ type workMemo struct {
 }
 
 type memo struct {
-	workMemo
+	Memo
 	Title        string              `json:"title"`
 	Decision     string              `json:"decision"`
 	History      string              `json:"history"`

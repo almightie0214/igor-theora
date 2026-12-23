@@ -609,3 +609,52 @@ it('터미널 출력에서 찾고, 도는 탭은 두 번 눌러 닫고, 끝난 �
   await visible('[role=tab][aria-selected=true]', '셸 3')
   expect(document.querySelector('.terminal-view')?.textContent).not.toContain('종료 코드')
 })
+
+it('압축한 자리와 바뀐 계정은 답만 볼 때도 보이고, 오류 띠에서 다시 로그인한 뒤 다시 시도한다', async () => {
+  const provider = {id:'openai', name:'OpenAI', group:'openai', group_name:'OpenAI', key:true, service_account:false, judge_only:false}
+  const account = (id: string, name: string, more = {}) => ({provider:'openai', account:id, name, kind:'key', logged_in:true, ...more})
+  const expired = {rejection:{reason:'expired', status:401}}
+  reply('/api/accounts', {accounts:[account('one','개인',expired),account('two','회사',expired)], providers:[provider]})
+  reply('/api/settings/console', {theme:'system', grouped:false, send:'enter', reveal:'word', smooth:true, wrap:false, sound:false, work:'answer', favorites:[], language:'ko', languages:[{id:'ko',name:'한국어'}]})
+  reply('/api/conversations/spring/compactions/2', {remaining:['다시 재기'], findings:null, blockers:[], decisions:['열 번 재고 가운데 값을 쓴다'], discarded:null})
+  const at = (account: string) => ({provider:'openai', model:'fixture', account})
+  const stopped = {status:'error', error:'all provider accounts blocked: HTTP 401', failure:{kind:'auth', accounts:[{...at('one'),kind:'auth'},{...at('two'),kind:'auth'}]}}
+  const items = [{id:1, kind:'human', seq:1, text:'속도를 재 줘', recorded_at:stamp}, {id:2, kind:'compact', compacted:{from:803000,to:14200}, recorded_at:stamp},
+    {id:3, kind:'switch', switched:{from:at('one'),to:at('two'),kind:'quota',window:'5시간'}, recorded_at:stamp}, {id:4, kind:'assistant', text:'1.02초', recorded_at:stamp}]
+  await open(conversation({items,...stopped}))
+  await visible('.flow', 'OpenAI 개인 → OpenAI 회사5시간 한도')
+  const packed = await visible('.packed', '컨텍스트 압축 · 803k → 14.2k')
+  packed.click()
+  const kept = await visible('.kept', '다시 재기')
+  expect([...kept.querySelectorAll('h4')].map(h => h.textContent)).toEqual(['남은 일','정한 것'])
+  packed.click()
+  await vi.waitFor(() => expect(document.querySelector('.kept')).toBeNull())
+
+  expect((await visible('.err-col [role=alert]')).textContent).toContain('OpenAI 개인 계정의 인증이 거부되었습니다. OpenAI 회사 계정의 인증이 거부되었습니다.')
+  const added = vi.fn((_req: RequestInit) => {
+    reply('/api/accounts', {accounts:[account('one','개인'),account('two','회사',expired)], providers:[provider]})
+    return Response.json({ok:true})
+  })
+  ;(await visible('.err-col button', '다시 로그인')).click()
+  const key = await visible('[role=dialog] input[type=password], dialog input[type=password]') as HTMLInputElement
+  reply('/api/accounts', added)
+  write(key, 'new-key')
+  ;(await visible('dialog button, [role=dialog] button', '저장')).click()
+  const again = await visible('.err-col button', '다시 시도')
+  expect(added).toHaveBeenCalledOnce()
+  const retry = vi.fn(() => { conversation({items,status:'working'}); return Response.json({ok:true}) })
+  reply('/api/conversations/spring/retry', retry)
+  again.click()
+  await vi.waitFor(() => expect(document.querySelector('.err-col')).toBeNull())
+  expect(retry).toHaveBeenCalledOnce()
+})
+
+it('모든 계정의 한도가 차면 가장 먼저 풀리는 계정과 시각을 알린다', async () => {
+  const provider = {id:'claude', name:'Claude', group:'anthropic', group_name:'Claude', key:false, service_account:false, judge_only:false}
+  const blocked = [2,1].map(hours => ({provider:'claude', account:'claude-'+hours, kind:'quota', opens_at:new Date(Date.now() + hours*36e5).toISOString()}))
+  reply('/api/accounts', {accounts:blocked.map(b => ({...b, kind:'subscription', name:b.account === 'claude-1' ? '회사' : '개인', logged_in:true})), providers:[provider]})
+  await open(conversation({status:'error', error:'all provider accounts blocked', model:{provider:'claude',model:'fixture',effort:'medium'}, failure:{kind:'quota',accounts:blocked}}))
+  const band = await visible('.err-col [role=alert]', '모든 계정의 한도가 찼습니다.')
+  expect(band.textContent).toMatch(/\d\d:\d\d에 Claude 회사 계정이 가장 먼저 풀립니다/)
+  expect(band.textContent).toContain('다시 시도')
+})

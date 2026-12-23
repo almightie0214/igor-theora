@@ -1,8 +1,9 @@
 import { GrantAccess } from './Sandbox'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { conversationEndpoint, conversationPath, endReason, errorText, isRunning, isStopped, panelPath, request, taskEndpoint, type Task } from './api'
+import { conversationEndpoint, conversationPath, endReason, errorText, isRunning, isStopped, panelPath, request, taskEndpoint, type AccountList, type Task } from './api'
 import { taskDot, type Answer, type Item, type Pending, type Spent, type ToolCall, type View } from './conversation'
+import { Packed, Switched } from './ChatLines'
 import { useNow } from './Quota'
 import { ago, dayLabel, failureName, stageNames, timeOf, type Detail } from './detail'
 import { Working } from './Working'
@@ -132,10 +133,10 @@ function Blocked({call, conversation, passed, refresh}: {call: ToolCall; convers
     {error && <div role="alert" className="input-error">{error}</div>}</>
 }
 
-export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutput,refresh,anchor,jump,jumpToWord,navigate,filesVersion,addComment}: {
+export function Chat({view,accounts,tasks,current,open,openFile,visual,stream,commandOutput,refresh,anchor,jump,jumpToWord,navigate,filesVersion,addComment}: {
   addComment: AddComment
   commandOutput: string
-  openFile?: (path: string, line?: number) => void; visual?: VisualActions; view: View; tasks: Task[]; current: string; open: (id:string) => void; stream: StreamPart[]; refresh: () => void; anchor: string; jump: number
+  openFile?: (path: string, line?: number) => void; visual?: VisualActions; view: View; accounts?: AccountList; tasks: Task[]; current: string; open: (id:string) => void; stream: StreamPart[]; refresh: () => void; anchor: string; jump: number
   jumpToWord: (seq: number) => void; navigate: (path: string) => void; filesVersion: string
 }) {
   const [older,setOlder] = useState<Item[]>([])
@@ -324,6 +325,8 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
         <span className="st">{t && taskStatus(t)}</span><time className="when">{timeOf(t?.ended_at || it.recorded_at)}</time><Icon name="panel"/></button>
       case 'tell': return <Tell item={it} conversation={view.id} archived={it.id < view.items[0].id} changed={t?.last_event_at || view.active_at} refresh={refresh}/>
       case 'notice': return <Notice item={it} task={tasks.find(t => it.text?.startsWith(t.id+' '))} open={open}/>
+      case 'compact': return <Packed item={it} conversation={view.id}/>
+      case 'switch': return <Switched item={it} accounts={accounts}/>
       case 'question': {
         const data = it.data
         if (!data) return null
@@ -358,7 +361,7 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
   /** Opens or shuts work all over the page while the place being read stays. */
   const redraw = (change: () => void) => {
     const box = chat.current!, top = box.getBoundingClientRect().top, atEnd = bottom.current
-    const mark = [...box.querySelectorAll('.msg,.flow')].find(node => node.getBoundingClientRect().bottom > top + 4)
+    const mark = [...box.querySelectorAll('.msg,.flow,.packed')].find(node => node.getBoundingClientRect().bottom > top + 4)
     const was = mark?.getBoundingClientRect().top
     flushSync(change)
     if (atEnd) toEnd()
@@ -394,7 +397,7 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
         if (box.scrollTop < 48) void previous()
       }}>
         {/* What opens under the pointer grows down from there, so the page does not follow its end. */}
-        <div onClickCapture={e => {if ((e.target as Element).closest('.toolsum,.wk,.hid')) bottom.current = false}}>{error && <button className="btn" onClick={previous}>{say('{error} · 다시 읽기', {error})}</button>}
+        <div onClickCapture={e => {if ((e.target as Element).closest('.toolsum,.wk,.hid,.packed')) bottom.current = false}}>{error && <button className="btn" onClick={previous}>{say('{error} · 다시 읽기', {error})}</button>}
           {drawn}
           {view.sent.map(it => <div key={'sent-'+it.seq}>{content(it,undefined,true)}</div>)}
           {/* Each message the agent writes between tool calls is its own paragraph, with when it began. */}

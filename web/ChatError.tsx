@@ -1,0 +1,65 @@
+import { useState } from 'react'
+import { AccountDialog, type AddStep } from './AccountDialog'
+import { accountTitle, conversationEndpoint, errorText, request, subscriptionName, type Account, type AccountList } from './api'
+import type { Failure, View } from './conversation'
+import { dayLabel, timeOf } from './detail'
+import { ErrorBand } from './Panel'
+import { useNow } from './Quota'
+import { say } from './text'
+
+type Stuck = NonNullable<Failure['accounts']>[number]
+
+const at = (stamp: string) => new Date(stamp).toDateString() === new Date().toDateString() ? timeOf(stamp) : dayLabel(stamp) + ' ' + timeOf(stamp)
+
+/** What keeps one account from answering. */
+function why(stuck: Stuck, account: Account | undefined, name: string) {
+  switch (stuck.kind) {
+    case 'quota': return say('{name} 계정의 한도가 찼습니다.', {name}) + (stuck.opens_at ? ' ' + say('{time}에 풀립니다.', {time: at(stuck.opens_at)}) : '')
+    case 'credit': return say('{name} 계정의 잔액이 부족합니다.', {name})
+    case 'access': return say('{name} 계정에 이 모델을 쓸 권한이 없습니다.', {name})
+    default: return account && (account.kind === 'subscription' || account.kind === 'cli') ? say('{name} 계정의 로그인이 만료되었습니다.', {name}) : say('{name} 계정의 인증이 거부되었습니다.', {name})
+  }
+}
+
+function told(stuck: Stuck[], list?: AccountList) {
+  const first = stuck.filter(s => s.opens_at).toSorted((a,b) => Date.parse(a.opens_at!) - Date.parse(b.opens_at!))[0]
+  if (stuck.length > 1 && first && stuck.every(s => s.kind === 'quota'))
+    return say('모든 계정의 한도가 찼습니다. {time}에 {name} 계정이 가장 먼저 풀립니다.', {time: at(first.opens_at!), name: accountTitle(list,first)})
+  return stuck.map(s => why(s, list?.accounts.find(a => a.provider === s.provider && a.account === s.account), accountTitle(list,s))).join(' ')
+}
+
+/** Where a person signs in again, by how the account connects. */
+function signIn(list: AccountList, provider: string, account?: Account): AddStep {
+  const p = list.providers.find(p => p.id === provider)
+  if (!p || provider.startsWith('acp:')) return {page: 'providers'}
+  if (p.transport === 'cli') return {page: 'cli', provider}
+  if (subscriptionName(provider)) return {page: 'subscription', provider}
+  return {page: account?.kind === 'service_account' ? 'service' : 'key', provider}
+}
+
+/** Why the conversation stopped, with what to do next: sign in while no account can answer for want of it, or try again. */
+export function ChatError({view, accounts, version, refresh}: {view: View; accounts?: AccountList; version: number; refresh: () => void}) {
+  const [step,setStep] = useState<AddStep>()
+  const [busy,setBusy] = useState(false)
+  const [error,setError] = useState('')
+  const now = useNow()
+  const failure = view.failure, stuck = failure?.accounts ?? []
+  const refused = stuck.find(s => s.kind === 'auth')
+  const group = (provider: string) => accounts?.providers.find(p => p.id === provider)?.group
+  const groups = [view.model.provider,...stuck.map(s => s.provider)].map(group)
+  const blocked = (a: Account) => stuck.some(s => s.kind !== 'auth' && s.provider === a.provider && s.account === a.account && !(Date.parse(s.opens_at ?? '') <= now))
+  const ready = accounts?.accounts.some(a => a.logged_in && !a.auth_error && !a.rejection && groups.includes(group(a.provider)) && !blocked(a))
+  const login = !!accounts && (failure?.kind === 'auth' || !!refused) && !ready
+  async function retry() {
+    setBusy(true); setError('')
+    try {await request(conversationEndpoint(view.id)+'/retry',{}); refresh()}
+    catch (e) {setError(errorText(e))}
+    finally {setBusy(false)}
+  }
+  const raw = view.error || say('대화 오류')
+  return <><ErrorBand stage={login && !stuck.some(s => s.kind !== 'auth') ? say('로그인') : failure?.kind ? say('모델 요청') : say('대화')} text={error || (stuck.length ? told(stuck,accounts) : raw)} source={raw}>
+    <button type="button" className="btn" disabled={busy} onClick={() => login ? setStep(signIn(accounts,refused?.provider ?? view.model.provider,accounts.accounts.find(a => a.account === refused?.account))) : void retry()}>
+      {login ? say('다시 로그인') : say('다시 시도')}</button></ErrorBand>
+    {step && <AccountDialog initial={step} login={accounts?.login} version={version} refresh={refresh} providers={accounts!.providers} close={() => setStep(undefined)}
+      registered={() => {setStep(undefined); refresh()}}/>}</>
+}

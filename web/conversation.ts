@@ -73,12 +73,19 @@ export interface ToolCall {
 /** What a turn took. new_input is the input no cache held; stopped: the person ended the turn. */
 export interface Spent {provider?: string; model?: string; effort?: string; ms: number; new_input: number; cached_input: number; output: number; stopped?: boolean}
 export interface GrantRequest {ticket: string; path: string; tree: boolean}
+export interface Answering {provider: string; model: string; account: string}
+/** Why the conversation stopped: how a model request failed, and the accounts that could not answer. */
+export interface Failure {kind?: string; accounts?: {provider: string; account: string; kind: string; opens_at?: string}[]}
 export interface Item {
   restorable?: boolean; file_restore?: boolean
   id: number; kind: string; text?: string; seq?: number; images?: string[]; files?: {name: string; url: string}[]; task?: string; recorded_at: string
   grants?: GrantRequest[]; message_id?: number; delivered_at?: string; withdrawn?: boolean; calls?: ToolCall[]; data?: Pending | Answer
   /** The end of a turn. */
   spent?: Spent
+  /** Input tokens before and after a compaction; to is unknown until the model answers. */
+  compacted?: {from: number; to?: number}
+  /** Another account answered. kind says why the one before could not, and window which of its limits was full. */
+  switched?: {from: Answering; to: Answering; kind?: string; window?: string}
 }
 export interface Todo {body: string; status: 'todo' | 'doing' | 'done'; source_seq?: number}
 /** A turn that changed files; its backup holds them as they were before. */
@@ -96,6 +103,7 @@ export interface View extends Conversation {
   /** Background commands still running, numbered within this run of the console. */
   jobs: Job[]; run: string
   can_reveal?: boolean
+  failure?: Failure | null
   items: Item[]; tasks: Task[]; todos: Todo[]; pending: Pending | null; stream: StreamPart[]; turns: TurnStart[]
   /** How many things the person let this conversation do. */
   allowed: number

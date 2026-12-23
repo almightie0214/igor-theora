@@ -86,6 +86,14 @@ export interface Account {
 }
 
 export const accountName = (a: Account) => a.name || a.account || a.provider
+/** An account as a person tells it apart: its company, and its own name when the company has more than one. */
+export function accountTitle(list: AccountList | undefined, at: {provider: string; account: string}) {
+  const p = list?.providers.find(p => p.id === at.provider)
+  if (!p) return at.account || at.provider
+  const beside = list!.accounts.filter(a => a.account && list!.providers.find(o => o.id === a.provider)?.group === p.group)
+  const a = beside.find(a => a.account === at.account)
+  return (p.group_name || p.name) + (a && beside.length === 1 ? '' : ' ' + (a ? accountName(a) : at.account))
+}
 export const projectName = (projects: Project[], repo: string) => projects.find(p => p.repo === repo)?.name || repo.split(/[\\/]/).pop() || say('플레이그라운드')
 export const subscriptionName = (id:string) => id === 'claude' ? say('Claude 구독') : id === 'codex' ? say('ChatGPT 구독') : ''
 

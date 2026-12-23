@@ -1,0 +1,109 @@
+package conversation
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/provider"
+	"github.com/almightie0214/igor-theora/core/session"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+// line fills in what the session itself tells between the messages.
+func (e *Engine) line(id string, event store.Event, it *Item) (err error) {
+	switch event.Role {
+	case "done":
+		err = json.Unmarshal(event.Data, &it.Spent)
+	case "switch":
+		err = json.Unmarshal(event.Data, &it.Switched)
+	case "compact":
+		it.Compacted, err = e.sizes(id, event)
+	}
+	return err
+}
+
+// compactedAt is the row of a compaction: how much the model took in before it, and where the transcript keeps the
+// notes that took the place of the older messages.
+type compactedAt struct {
+	From   int   `json:"from"`
+	Offset int64 `json:"offset"`
+}
+
+func (l *live) compacted(ev session.Event) error {
+	return l.Store.ConversationEvent(l.c.ID, "compact", "turn", "", compactedAt{ev.Compaction.InputTokens, ev.Offset})
+}
+
+// Sizes are the input tokens of the requests before and after a compaction. To is unknown until the model answers.
+type Sizes struct {
+	From int  `json:"from"`
+	To   *int `json:"to,omitempty"`
+}
+
+func (e *Engine) sizes(id string, event store.Event) (*Sizes, error) {
+	var at compactedAt
+	if err := json.Unmarshal(event.Data, &at); err != nil {
+		return nil, err
+	}
+	to, err := e.Store.InputAfter(id, event.RecordedAt)
+	return &Sizes{at.From, to}, err
+}
+
+// Compacted reads what a compaction kept.
+func (e *Engine) Compacted(ctx context.Context, id string, event int64) (session.Memo, error) {
+	var at compactedAt
+	path, err := e.row(id, event, "compact", &at)
+	if err != nil {
+		return session.Memo{}, err
+	}
+	return session.ReadMemoAt(ctx, path, at.Offset)
+}
+
+// Switch is a change of the account that answers, and why, when the one before could not.
+type Switch struct {
+	From   place  `json:"from"`
+	To     place  `json:"to"`
+	Kind   string `json:"kind,omitempty"` // as in codex.FailureDetail
+	Window string `json:"window,omitempty"`
+}
+
+type place struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+	Account  string `json:"account"`
+}
+
+// switched tells that another account answered than the one that had, and why. An account that answers again once its
+// limit opened leaves no reason.
+func (l *live) switched(resp codex.Response) error {
+	now := codex.Destination{Provider: resp.Provider, Model: resp.Model, Account: resp.Account}
+	l.Engine.mu.Lock()
+	before := l.answered
+	l.answered = now
+	l.Engine.mu.Unlock()
+	left := resp.Left
+	if left == nil && before.Account != "" && before != now {
+		left = &codex.Left{Destination: before}
+	}
+	if left == nil {
+		return nil
+	}
+	return l.Store.ConversationEvent(l.c.ID, "switch", "turn", "", Switch{place(left.Destination), place(now), left.Kind, left.Window})
+}
+
+// failure is why a session ended. The console offers what to do next from it.
+type failure struct {
+	Kind     string                    `json:"kind,omitempty"` // as in codex.FailureDetail; none when no model request failed
+	Accounts []provider.BlockedAccount `json:"accounts,omitempty"`
+}
+
+func failureOf(err error) (f failure) {
+	if request, ok := errors.AsType[*codex.ResponseFailure](err); ok {
+		f.Kind = request.Kind
+	}
+	if blocked, ok := errors.AsType[*provider.Blocked](err); ok {
+		f.Accounts = blocked.Accounts
+	}
+	return f
+}

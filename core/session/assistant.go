@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -188,6 +189,18 @@ func ReadItemAt(ctx context.Context, path string, offset int64) (codex.Item, err
 func ReadOutputAt(ctx context.Context, path string, offset int64) (string, *linediff.Change, error) {
 	row, err := readRowAt(ctx, path, offset)
 	return plainOutput(row.Item.Output, row.Work), row.Change, err
+}
+
+// ReadMemoAt reads what a compaction kept, by its byte offset.
+func ReadMemoAt(ctx context.Context, path string, offset int64) (Memo, error) {
+	row, err := readRowAt(ctx, path, offset)
+	if err == nil && row.Segment == nil {
+		err = fmt.Errorf("no compaction at %d", offset)
+	}
+	if err != nil {
+		return Memo{}, err
+	}
+	return row.Segment.Note, nil
 }
 
 func readRowAt(ctx context.Context, path string, offset int64) (row entry[codex.Item], err error) {

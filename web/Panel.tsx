@@ -22,10 +22,11 @@ import './panel.css'
 import './inspection.css'
 import { say } from './text'
 
-export function ErrorBand({ stage, text, passing }: { stage: string; text: string; passing?: boolean }) {
+/** source: what the program said, to copy, when text puts it in other words. children: what to do next. */
+export function ErrorBand({ stage, text, passing, source = text, children }: { stage: string; text: string; passing?: boolean; source?: string; children?: ReactNode }) {
   return <div className={'banner' + (passing ? '' : ' err')} role="alert"><i className="dot" />
     <b>{stage}</b><span className="bt source-text">{text}</span>
-    <CopyButton text={text} label={say('진단 복사')} /></div>
+    {children}<CopyButton text={source} label={say('진단 복사')} /></div>
 }
 
 const actors: Record<string, string> = {orchestrator: roleName('orchestrator'), harness: say('하네스'), provider: say('모델 제공자')}

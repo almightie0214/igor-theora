@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
@@ -116,6 +117,7 @@ type live struct {
 	approvedTask    *taskArgs
 	mode            string
 	model           config.ChatTarget // guarded by Engine.mu
+	answered        codex.Destination // what answered last by that model's choice, guarded by Engine.mu
 	posted          bool
 	noticeThrough   int64
 	// letThrough holds the blocked requests the person lets pass once, from when the assistant hears of it to the turn's end.
@@ -372,6 +374,20 @@ func (e *Engine) Wake(id string) error {
 	return err
 }
 
+// Retry goes on with a turn that ended in an error. A turn already going on again needs nothing.
+func (e *Engine) Retry(id string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := e.ctx.Err(); err != nil {
+		return err
+	}
+	c, err := e.Store.Conversation(id)
+	if err == nil && c.Status == "error" {
+		e.wakeLocked(c)
+	}
+	return err
+}
+
 // wakeLocked lets the conversation's session pick up a word or notice that may go now.
 func (e *Engine) wakeLocked(c store.Conversation) {
 	if _, busy := e.archiving[c.ID]; busy {
@@ -408,7 +424,7 @@ func (e *Engine) startLocked(c store.Conversation, branch string) {
 			l.mu.Lock()
 			l.turnEnded(false)
 			l.mu.Unlock()
-			l.status("error", e.language().Error(err))
+			l.status("error", e.language().Error(err), failureOf(err))
 		}
 		delete(e.active, c.ID)
 		cancel(nil)
@@ -423,8 +439,8 @@ func (e *Engine) startLocked(c store.Conversation, branch string) {
 	})
 }
 
-func (l *live) status(state, summary string) {
-	if err := l.Store.ConversationEvent(l.c.ID, state, "status", summary); err != nil {
+func (l *live) status(state, summary string, data ...any) {
+	if err := l.Store.ConversationEvent(l.c.ID, state, "status", summary, data...); err != nil {
 		l.cancel(err)
 	}
 }

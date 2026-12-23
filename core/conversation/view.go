@@ -36,6 +36,8 @@ type Item struct {
 	Withdrawn   bool            `json:"withdrawn,omitzero"`
 	Calls       []Step          `json:"calls,omitempty"`
 	Spent       *Spent          `json:"spent,omitempty"`
+	Compacted   *Sizes          `json:"compacted,omitempty"`
+	Switched    *Switch         `json:"switched,omitempty"`
 }
 
 // FileLink names a file a person attached and where the console reads it.
@@ -50,6 +52,8 @@ type View struct {
 	Words []store.HumanWordOutline `json:"words"`
 	Progress
 	Pending *Pending `json:"pending"`
+	// Failure says why the conversation stopped, when its status is error.
+	Failure json.RawMessage `json:"failure,omitempty"`
 	// Allowed counts what the person let this conversation do.
 	Allowed int          `json:"allowed"`
 	Stream  []StreamPart `json:"stream"`
@@ -206,6 +210,11 @@ func (e *Engine) View(ctx context.Context, id string, before int64, limit int) (
 	}
 	v.Conversation = c
 	v.Pending, v.Stream, v.Progress = e.snapshot(&v.Conversation)
+	if c.Status == "error" {
+		if v.Failure, err = e.Store.ConversationFailure(id); err != nil {
+			return v, err
+		}
+	}
 	v.Tasks, err = e.Store.ConversationTasks(id)
 	if err != nil {
 		return v, err
@@ -356,8 +365,9 @@ func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Eve
 		it.Delivered = at
 	case "task":
 		it.Task = data.Task
-	case "done":
-		return it, json.Unmarshal(event.Data, &it.Spent)
+	case "done", "compact", "switch":
+		err := e.line(c.ID, event, &it)
+		return it, err
 	case "notice":
 		it.Text = cmp.Or(data.Shown, data.Text)
 		it.Grants = e.access.active(data.Grants)

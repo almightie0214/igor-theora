@@ -70,6 +70,7 @@ func (m chatModel) bind() (session.Provider, config.ChatTarget, error) {
 func (m chatModel) Exchange(ctx context.Context, req codex.Request, run provider.RunCLI) (codex.Response, error) {
 	p, t, err := m.bind()
 	if err == nil {
+		req.Answered = req.Preferred
 		if req.Preferred.Provider != t.Provider || req.Preferred.Model != t.Model {
 			req.Preferred = codex.Destination{}
 		}
@@ -109,7 +110,7 @@ func (e *Engine) SetModel(id string, t config.ChatTarget) error {
 		return err
 	}
 	if l := e.active[id]; l != nil {
-		l.model = t
+		l.model, l.answered = t, codex.Destination{}
 	}
 	if c.Model.Provider == "" || c.Model.Provider == t.Provider {
 		return nil

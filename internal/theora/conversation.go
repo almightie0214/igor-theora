@@ -102,13 +102,17 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 		"POST /api/conversations/{id}/turns/{seq}/restore": a.open(a.restoreTurn),
 		"POST /api/conversations/{id}/messages":            a.open(a.sendWord),
 		"PUT /api/conversations/{id}/words/{seq}":          a.open(a.changeDelivery),
-		"POST /api/conversations/{id}/interrupt":           func(r *http.Request) (any, error) { return okResult(a.conversations.Interrupt(r.PathValue("id"))) },
-		"POST /api/conversations/{id}/asks/{pid}":          a.replyAsk,
-		"PUT /api/conversations/{id}/mode":                 a.changeMode,
-		"PUT /api/conversations/{id}/todos":                a.changeTodos,
-		"PUT /api/conversations/{id}/pin":                  a.look(a.pinConversation),
-		"POST /api/conversations/{id}/seen":                func(r *http.Request) (any, error) { return okResult(a.db.SeeConversation(r.PathValue("id"))) },
-		"GET /api/conversations/{id}/allowed":              func(r *http.Request) (any, error) { return a.conversations.Allowed(r.PathValue("id")) },
+		"GET /api/conversations/{id}/compactions/{event}":  a.look(byEvent(a.conversations.Compacted)),
+		"POST /api/conversations/{id}/retry": a.open(func(r *http.Request) (any, error) {
+			return okResult(a.conversations.Retry(r.PathValue("id")))
+		}),
+		"POST /api/conversations/{id}/interrupt":  func(r *http.Request) (any, error) { return okResult(a.conversations.Interrupt(r.PathValue("id"))) },
+		"POST /api/conversations/{id}/asks/{pid}": a.replyAsk,
+		"PUT /api/conversations/{id}/mode":        a.changeMode,
+		"PUT /api/conversations/{id}/todos":       a.changeTodos,
+		"PUT /api/conversations/{id}/pin":         a.look(a.pinConversation),
+		"POST /api/conversations/{id}/seen":       func(r *http.Request) (any, error) { return okResult(a.db.SeeConversation(r.PathValue("id"))) },
+		"GET /api/conversations/{id}/allowed":     func(r *http.Request) (any, error) { return a.conversations.Allowed(r.PathValue("id")) },
 		"DELETE /api/conversations/{id}/allowed/{ask}": func(r *http.Request) (any, error) {
 			return okResult(a.conversations.TakeBack(r.PathValue("id"), r.PathValue("ask")))
 		},

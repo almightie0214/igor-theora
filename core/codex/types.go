@@ -23,6 +23,13 @@ type Tried struct {
 
 type Destination struct{ Provider, Model, Account string }
 
+// Left is what answered last, and why it did not answer this request.
+type Left struct {
+	Destination
+	Kind   string // as in FailureDetail
+	Window string // the full quota window, when that is the reason
+}
+
 // Route keeps a turn's requests on the provider machine that holds the turn's
 // prompt cache. The token is valid only at the destination that issued it.
 type Route struct {
@@ -105,10 +112,12 @@ type Request struct {
 	Items                              []Item
 	Tools                              []ToolSpec
 	// LongCache marks zero-based input item endings.
-	LongCache         []int
-	Preferred         Destination
-	Route             Route `json:"-"`
-	DeveloperContract bool  `json:"-"`
+	LongCache []int
+	Preferred Destination
+	// Answered is what answered last, though the person may have chosen another model since.
+	Answered          Destination `json:"-"`
+	Route             Route       `json:"-"`
+	DeveloperContract bool        `json:"-"`
 	// Thoughts asks for a summary of the thinking, for a person to read.
 	Thoughts bool `json:"-"`
 	// Once reports a transient failure instead of retrying it, for a request whose
@@ -196,6 +205,7 @@ type Response struct {
 	AuthRevision             string         `json:"-"`
 	Provider, Model, Account string
 	Tried                    []Tried
+	Left                     *Left `json:"-"`
 	Quota                    *Quota
 	Items                    []Item
 	Usage                    Usage

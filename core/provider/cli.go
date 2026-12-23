@@ -210,7 +210,7 @@ func (a *account) cliReady(ctx context.Context, p codex.Provider, t config.Targe
 	defer a.mu.Unlock()
 	q, state, _ := a.pool.states.Load(t.Provider, f.key)
 	a.quota = q
-	if a.windowFull(t.Model) {
+	if _, full := a.fullWindow(t.Model); full {
 		return &codex.ErrQuotaReached{Body: f.key}
 	}
 	// Custom agents authenticate outside Theora, so allow a retry after external login.

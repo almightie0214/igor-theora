@@ -227,25 +227,29 @@ type StepDetail struct {
 	Files []string `json:"files,omitempty"`
 }
 
-var errNoStep = lang.Errorf("이 대화에 그런 도구 호출이 없음: %w", fs.ErrNotExist)
+var errNoStep = lang.Errorf("이 대화에 그런 기록이 없음: %w", fs.ErrNotExist)
 
-// step reads one tool call's row, and names the transcript that holds what went in and came out.
-func (e *Engine) step(id string, event int64) (string, Step, error) {
+// row reads one row of the conversation by the role it must have, and names the transcript it points into.
+func (e *Engine) row(id string, event int64, role string, data any) (transcript string, err error) {
 	c, err := e.Store.Conversation(id)
 	if err != nil {
-		return "", Step{}, err
+		return "", err
 	}
 	rows, err := e.Store.ConversationEvents(id, event+1, 1)
 	if err != nil {
-		return "", Step{}, err
+		return "", err
 	}
-	if len(rows) != 1 || rows[0].ID != event || rows[0].Role != "tool" {
-		return "", Step{}, errNoStep
+	if len(rows) != 1 || rows[0].ID != event || rows[0].Role != role {
+		return "", errNoStep
 	}
+	return filepath.Join(c.Dir, "transcript.jsonl"), json.Unmarshal(rows[0].Data, data)
+}
+
+func (e *Engine) step(id string, event int64) (string, Step, error) {
 	var step Step
-	err = json.Unmarshal(rows[0].Data, &step)
+	path, err := e.row(id, event, "tool", &step)
 	step.ID = event
-	return filepath.Join(c.Dir, "transcript.jsonl"), step, err
+	return path, step, err
 }
 
 // Step reads one tool call's input and output, or the summary of the thinking.

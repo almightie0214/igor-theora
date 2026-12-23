@@ -63,7 +63,7 @@ type Compaction struct {
 
 type segment struct {
 	First, Last              int
-	Note                     workMemo
+	Note                     Memo
 	Instructions             []instruction
 	Index                    []historySection
 	HistoryStart, HistoryEnd int64
@@ -175,7 +175,7 @@ func (s *conversation) commitMemory(cut int, note *memo, e *Compaction) error {
 		return err
 	}
 	if note != nil {
-		seg.Note = note.workMemo
+		seg.Note = note.Memo
 		seg.Dropped = seg.updateLedger(note.Instructions)
 	}
 	if s.Role == "implementer" {
@@ -204,7 +204,7 @@ func (s *conversation) commitMemory(cut int, note *memo, e *Compaction) error {
 	for _, m := range s.memory {
 		e.SegmentBytes += len(m.Text)
 	}
-	s.record(Event{Compaction: e})
+	s.record(Event{Compaction: e, Offset: s.log.start(id)})
 	return s.log.err
 }
 

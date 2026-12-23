@@ -321,6 +321,8 @@ func TestSRTChatRecallAfterCompaction(t *testing.T) {
 	review := "Review the accumulated proofs.\n" + strings.Repeat("One linen cover and two folded sheets per copy.\n", 180)
 	reviewed := testdir.Text("Review complete.")
 	reviewed.Usage.Input = 1850
+	shortened := testdir.Text("Use violet.")
+	shortened.Usage.Input = 420
 	s := chatOpen(t, home, profile, projectRepo(t), testdir.Steps(
 		testdir.Fixed(testdir.Text("Understood.")), testdir.Fixed(testdir.Text("Understood.")), testdir.Fixed(reviewed),
 		testdir.Check(testdir.Text("{\"plan\":\"\",\"remaining\":[],\"findings\":[],\"blockers\":[],\"discarded\":[],\"decisions\":[\"Proof signatures use violet ink.\"],\"title\":\"Proofs\",\"decision\":\"Ink selected\",\"history\":\"The editor chose a signature ink.\",\"instructions\":[]}"), func(req codex.Request) {
@@ -328,7 +330,7 @@ func TestSRTChatRecallAfterCompaction(t *testing.T) {
 				t.Error("compaction did not receive the earlier instruction")
 			}
 		}),
-		testdir.Check(testdir.Text("Use violet."), func(req codex.Request) {
+		testdir.Check(shortened, func(req codex.Request) {
 			if !slices.ContainsFunc(req.Items, func(item codex.Item) bool { return strings.Contains(item.Text, remembered) }) {
 				t.Error("the compacted request lost the signature preference")
 			}
@@ -339,6 +341,25 @@ func TestSRTChatRecallAfterCompaction(t *testing.T) {
 	s.chatFinish(review)
 	s.sendMessage(s.path, question)
 	s.chatAnswer(question, "violet")
+	checkCompactionLine(t, s, 1850, 420, remembered)
+}
+
+// checkCompactionLine reads the line a compaction leaves in the conversation, and what it kept.
+func checkCompactionLine(t *testing.T, s *chatSession, from, to int, kept string) {
+	t.Helper()
+	items := s.view(s.path).Items
+	at := slices.IndexFunc(items, func(i conversation.Item) bool { return i.Kind == "compact" })
+	if at < 1 || items[at-1].Kind != "human" || items[at+1].Kind != "assistant" {
+		t.Fatalf("no compaction line between the question and its answer: %+v", items)
+	}
+	if size := items[at].Compacted; size.From != from || size.To == nil || *size.To != to {
+		t.Fatalf("compaction sizes %+v", size)
+	}
+	var memo struct{ Decisions []string }
+	s.get(s.path+"/compactions/"+strconv.FormatInt(items[at].ID, 10), &memo)
+	if !slices.Equal(memo.Decisions, []string{kept}) {
+		t.Fatal(memo)
+	}
 }
 
 // Behavior 17: a new conversation answers using the preference remembered for that project.
