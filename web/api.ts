@@ -158,6 +158,8 @@ export const isRunning = (task: Task) => ['running', 'landing'].includes(task.di
 export const isStopped = (task: Task) => task.display_status === 'interrupted' ||
   (task.display_status === 'stopped' && task.end_reason !== 'passed')
 export const canStart = (task: Task) => !task.archived && !task.landing_pending && !task.needs_approval && !['no_progress','discarded','usage_unknown','review_ready'].includes(task.end_reason) && (task.display_status === 'waiting' || isStopped(task))
+/** Where the words of a new conversation are written, by the number the server gave them. */
+export const startPath = (number: number) => number ? '/new/' + number : '/'
 export const conversationPath = (id: string) => '/c/' + encodeURIComponent(id)
 export const conversationEndpoint = (id: string) => '/api/conversations/' + encodeURIComponent(id)
 export const taskPath = (id: string, conversation?: string) => (conversation ? conversationPath(conversation) : '') + '/task/' + encodeURIComponent(id)

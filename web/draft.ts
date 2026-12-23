@@ -1,8 +1,9 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import { errorText, request, conversationEndpoint } from './api'
+import { errorText, request, conversationEndpoint, startPath } from './api'
 import type { Target } from './ChatModel'
 import type { PanelComment } from './Code'
 import type { Mode } from './conversation'
+import { renamed } from './tabs'
 import { say } from './text'
 import { toast } from './Toast'
 
@@ -72,10 +73,13 @@ class Draft {
 
   private numbered(number = 0) {
     if (this.task === undefined || number === this.number) return
+    const was = this.number
     this.number = number
     // What was just emptied is the empty box from here on.
     if (!number) starts = [...starts.filter(d => d !== this), this]
     this.set({})
+    // The address follows the number, so a reload finds the words again.
+    if (!this.task) renamed(startPath(was), startPath(number))
   }
 
   private async put(change: {stash?: Words & {erased?: boolean}; drop?: number} = {}) {
@@ -244,6 +248,14 @@ export function startOf(number: number, task = '') {
   let draft = starts.findLast(d => d.task === task && (task || d.number === number))
   if (!draft) starts.push(draft = new Draft('/api/drafts', number, task))
   return draft
+}
+/** An empty box for a new conversation, in the folder if one is given. Words the server does not have yet go there first, so the list has them. */
+export async function emptyStart(repo?: string) {
+  const last = startOf(0)
+  if (hasWords(last.read().words)) await last.settle()
+  const next = startOf(0)
+  if (!hasWords(next.read().words)) next.restart(repo)
+  return next
 }
 export type { Draft }
 

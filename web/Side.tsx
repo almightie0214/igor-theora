@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Ref, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Under, useActions } from './actions'
-import { conversationEndpoint, conversationPath, errorText, isRunning, panelPath, request, taskEndpoint, taskPath, type AccountList, type Project, type Task } from './api'
+import { conversationEndpoint, errorText, isRunning, panelPath, request, taskEndpoint, taskPath, type AccountList, type Project, type Task } from './api'
 import type { Attentions, Item } from './attention'
 import { Chat, type CardContent, type VisualActions } from './Chat'
 import { ChatError } from './ChatError'
@@ -58,15 +58,16 @@ interface SideProps {
   jump: number; jumpAgain: () => void
   /** Where the panel's content goes, its close button on a phone, and what opened the card there. */
   slot: HTMLElement | null; cardClose: Ref<HTMLButtonElement>; opener: RefObject<HTMLElement | null>
+  /** Goes to an address from this side. */
   navigate: (path: string, state?: {panel?: boolean; card?: string}, replace?: boolean) => void
-  /** Changes the address without the person having asked for it. */
+  /** Opens something in the panel without the person having asked for it. */
   settle: (path: string) => void
   tell: (stance?: Stance) => void
 }
 
 /** A conversation, a new one or a Task without one, with all that is read for it and the panel's content. */
 export function Side({around, route, draft, repo, selectRepo, kept, keep, dismissed, finding, setFinding, jump, jumpAgain, slot, cardClose, opener, navigate, settle, tell}: SideProps) {
-  const {desktop, phone, now, tasks: allTasks, attention, rows} = around
+  const {phone, now, tasks: allTasks, attention, rows} = around
   const conv = route.conversation
   const root = useRef<HTMLElement>(null)
   const {view, error, live, commandOutput, refresh: refreshChat, version, agentsVersion, terminalsVersion} = useChat(conv)
@@ -91,7 +92,7 @@ export function Side({around, route, draft, repo, selectRepo, kept, keep, dismis
   function openCard(id: string) {
     if (cardOpen && card.id === id) return
     if (phone) opener.current = document.activeElement as HTMLElement
-    navigate(location.pathname + location.search + location.hash, {panel: route.panel, card: id})
+    navigate(route.path, {panel: viewOpen, card: id})
   }
   const chooseTask = (id: string) => navigate(id ? taskPath(id, conv) : panelPath(conv, 'todos'))
   // key: a view name, task:<id>, visual:<id> or file:<path>, as ViewPicker gives it.
@@ -109,10 +110,9 @@ export function Side({around, route, draft, repo, selectRepo, kept, keep, dismis
   }
   function togglePanel() {
     const id = route.id || defaultTask?.id || ''
-    const here = location.pathname + location.search
     // A view closes in place so opening the panel again shows it; a Task closes to the conversation.
-    if (panelOpen) navigate(route.view ? here : conv ? conversationPath(conv) : location.pathname, {panel: false})
-    else if (route.view) navigate(here, {panel: true})
+    if (panelOpen) navigate(route.view ? route.path : route.side, {panel: false})
+    else if (route.view) navigate(route.path, {panel: true})
     else if (!id && card && !view?.todos.length) openCard(card.id)
     else chooseTask(id)
   }
@@ -160,14 +160,13 @@ export function Side({around, route, draft, repo, selectRepo, kept, keep, dismis
   const filesVersion = JSON.stringify([view?.items.findLast(i => i.calls?.some(c => ['edit', 'shell', 'mcp'].includes(c.kind)))?.id, view?.status, view?.turns.length, view?.turns.at(-1)?.seq])
   function jumpToWord(seq: number, fromTodos = false) {
     jumpAgain()
-    const path = fromTodos ? conversationPath(conv) : location.pathname + location.search
     // Going from word to word is one step back.
-    navigate(path + '#word-' + seq, fromTodos ? {panel: false} : {panel: route.panel, card: route.card}, !fromTodos && location.hash.startsWith('#word-'))
+    navigate(route.side + '#word-' + seq, fromTodos ? {panel: false} : {}, !fromTodos && route.hash.startsWith('#word-'))
   }
   // The agent graph moves the chat: to its end, or to the tool call a reading model served. A phone sheet closes to show it.
   function toChat(call?: number) {
     if (call) jumpAgain()
-    navigate(location.pathname + location.search + (call ? '#call-' + call : ''), {panel: phone ? false : history.state?.panel})
+    navigate(route.side + (call ? '#call-' + call : ''), phone ? {panel: false} : {})
     const box = root.current?.querySelector('.chat')
     if (!call && box) box.scrollTop = box.scrollHeight
   }

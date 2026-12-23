@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { keyFor, keyName, tip, useActions, useOffers, type ActionId } from './actions'
-import { conversationEndpoint, conversationPath, errorText, request, taskPath, type AccountList, type Project, type Task } from './api'
+import { conversationEndpoint, conversationPath, errorText, request, startPath, taskPath, type AccountList, type Project, type Task } from './api'
 import { modeHelp, modes, type Mode, type Conversation, type Pending, type View, type Waiting } from './conversation'
 import { availableModel, ChatModel, useChatModels, type Target } from './ChatModel'
 import { Icon, IconButton, type Shape } from './icons'
@@ -22,6 +22,7 @@ import { usePreferences, type Preferences } from './preferences'
 import { ChoiceList } from './SearchList'
 import { selectedWords } from './selection'
 import { Start } from './Start'
+import { renamed } from './tabs'
 import { say } from './text'
 import { WordBox } from './WordBox'
 import { toast } from './Toast'
@@ -136,7 +137,7 @@ export function Composer({view,cli,project,projects,conversations,listed,account
         if (view) return request(conversationEndpoint(view.id)+'/messages',{text,files,...comments.length ? {comments} : {},later: how === 'later'})
         const c = await request<Conversation>('/api/conversations',{repo,task:cli?.id || '',mode,model,text,files,box:draft.number})
         if (how === 'stay') toast(say('시작했습니다'))
-        else if (alive.current) navigate(cli ? taskPath(cli.id,c.id) : conversationPath(c.id))
+        else renamed(cli ? taskPath(cli.id) : startPath(draft.number), conversationPath(c.id))
       }, how === 'stay')
       setWide(false)
       refresh()

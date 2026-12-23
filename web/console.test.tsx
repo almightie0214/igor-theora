@@ -252,8 +252,8 @@ it('읽을 수 없는 인증 파일의 경로를 보고 해당 계정을 제거�
   reply('/api/accounts/openai-2',remove)
   await open(conversation())
   // An address of a section that does not exist is not a screen, so settings still open over the conversation.
-  await open('/settings/look')
-  await open('/settings/accounts')
+  await open('/settings/look', true)
+  await open('/settings/accounts', true)
   const row = await element('.set-dlg .s-account',path)
   expect(document.querySelector('button.quota')?.getAttribute('title')).toContain('openai-2 인증 파일 오류')
   expect(document.querySelector('button.quota .quota-alert')).toBeTruthy()
@@ -971,8 +971,8 @@ it('등록 명세를 닫거나 다른 것을 고른 상태를 대화마다 유�
   await element('aside[inert]')
   ;(await element('nav button','다시 읽은 대화')).click()
   await element('.permit','Seed catalog')
-  await visible('aside .ptabs')
-  expect(cardShown()).toBeFalsy()
+  // The panel the person closed stays closed for the next conversation too.
+  expect(document.querySelector('aside:not([inert])')).toBeNull()
   ;(await button('패널에서 보기')).click()
   await visible('aside .phead','Seed catalog')
 

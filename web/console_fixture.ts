@@ -160,9 +160,10 @@ export function write(input: HTMLTextAreaElement | HTMLInputElement, value: stri
   input.setSelectionRange(cursor, cursor)
   input.dispatchEvent(new Event('input', {bubbles: true}))
 }
-// Open the full console at a browser address, preserving saved preferences across reloads.
-export async function open(path: string) {
+// Open the full console at a browser address in a new window, or again in the one it is in. Saved preferences stay.
+export async function open(path: string, again = false) {
   page.root?.unmount()
+  if (!again) sessionStorage.clear()
   document.documentElement.classList.remove('light', 'dark')
   history.replaceState(null, '', path)
   document.body.innerHTML = '<div id="root"></div>'

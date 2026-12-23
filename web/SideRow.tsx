@@ -1,5 +1,5 @@
 import { Fragment, useContext, useRef, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
-import { conversationPath, taskPath, type Task } from './api'
+import { conversationPath, startPath, taskPath, type Task } from './api'
 import { Dot, untilText, type Attention, type Item } from './attention'
 import type { Conversation } from './conversation'
 import type { Unsent } from './draft'
@@ -12,7 +12,6 @@ import { oneLine } from './Secret'
 import { Lines, Summary } from './Summary'
 import { say } from './text'
 import { hideTip, showTip } from './Tips'
-import { startPath } from './useNewDraft'
 
 export function TaskRow({task: t, at, current, sub, open}: {task: Task; at: Attention; current: boolean; sub?: boolean; open: () => void}) {
   return <div className="conv" {...useRow(t.id, 'side', false)}>
