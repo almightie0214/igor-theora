@@ -9,6 +9,8 @@ const isPicture = (f: DraftFile) => /\.(png|jpg|gif|webp)$/.test(f.stored)
 /** Marks a drag that starts in the console. Only files dragged in from outside attach: a picture dragged within the
  * page (a thumbnail, the viewer) carries itself as a file, and dropping it here would attach a copy. */
 export const pageDragType = 'application/x-theora-page'
+/** Marks a drag of a conversation, a Task or a tab, and carries its address. */
+export const placeType = 'application/x-theora-place'
 export const fromPage = (data: DataTransfer) => Array.from(data.types).includes(pageDragType)
 
 /** What makes an element take files dragged in from outside. */

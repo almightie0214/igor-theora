@@ -33,6 +33,16 @@ export function useDesktop() {
   return useSyncExternalStore(subscribe, () => window.theoraDesktop)
 }
 
+// Only the main window's login carries this name in the fragment. It stays with that window across reloads, never in
+// shared storage or in links from it.
+const consoleWindow = 'theora-console'
+if (window === window.top && window.chrome?.webview && location.hash === '#' + consoleWindow) {
+  window.name = consoleWindow
+  history.replaceState(history.state, '', location.pathname + location.search)
+}
+/** The page is the console in the window of the Windows app, also before the app has told of itself. */
+export const inApp = () => !!window.theoraDesktop || window === window.top && window.name === consoleWindow && !!window.chrome?.webview
+
 export function send(message: string) {
   window.chrome?.webview?.postMessage(message)
 }

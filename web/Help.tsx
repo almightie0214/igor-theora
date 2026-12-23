@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Dialog } from '@astryxdesign/core/Dialog'
-import { actionIds, actionName, actions, groups, keyFor, Keys } from './actions'
+import { actionIds, actionName, actions, groups, keyFor, keyNow, Keys } from './actions'
 import { IconButton } from './icons'
 import { usePreferences } from './preferences'
 import { say } from './text'
@@ -27,7 +27,7 @@ export default function Help({tab, choose, ask, close}: {tab: HelpTab; choose: (
       <button key={id} aria-pressed={id === tab} data-autofocus={id === tab || undefined} onClick={() => choose(id)}>{name}</button>)}</div>
       <IconButton name="close" label={say('닫기')} onClick={close}/></header>
     {tab === 'keys' ? <div className="key-groups">{Object.entries(groups).map(([group, name]) => <section key={group}><h3>{name}</h3>
-      {actionIds.filter(id => actions[id].group === group && actions[id].key).map(id => <div className="key-line" key={id}><span>{actionName(actions[id])}</span><Keys of={keyFor(id, send)!}/></div>)}
+      {actionIds.filter(id => actions[id].group === group && keyNow(id)).map(id => <div className="key-line" key={id}><span>{actionName(actions[id])}</span><Keys of={keyFor(id, send)!}/></div>)}
     </section>)}</div> :
       <div className="guide">
         <form onSubmit={e => {e.preventDefault(); if (question.trim()) ask(question.trim(), manual())}}>

@@ -136,7 +136,7 @@ interface RowProps {item: Item; open: boolean; press: () => void; children: Reac
 /** What a row of the table and a card of the board do alike. */
 function useEntry({item, open, press}: RowProps) {
   const {picks} = useContext(Rows), picked = picks.rows.some(i => i.id === item.id)
-  return {className: 'nr' + (open ? ' open' : '') + (picked ? ' picked' : ''), 'data-now': item.id, tabIndex: 0, 'aria-expanded': open, 'aria-selected': picks.picking ? picked : undefined, 'aria-keyshortcuts': item.chat && 'F2',
+  return {className: 'nr' + (open ? ' open' : '') + (picked ? ' picked' : ''), 'data-now': item.id, 'data-place': item.chat || item.task ? path(item) : undefined, tabIndex: 0, 'aria-expanded': open, 'aria-selected': picks.picking ? picked : undefined, 'aria-keyshortcuts': item.chat && 'F2',
     onClick: (e: MouseEvent) => { if (!picks.press(item.id, 'now', e)) press() },
     onMouseDown: (e: MouseEvent) => { if (e.shiftKey) e.preventDefault() }, ...useRow(item.id, 'now', !!item.chat)}
 }

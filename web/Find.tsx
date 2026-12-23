@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Dialog } from '@astryxdesign/core/Dialog'
-import { act, actionName, actions, available, keyOf, Keys, offered } from './actions'
+import { act, actionName, actions, available, keyNow, keyOf, Keys, offered } from './actions'
 import { conversationEndpoint, conversationPath, projectName, taskPath, type Project, type Task } from './api'
 import type { Attentions } from './attention'
 import { unmarked } from './ChatOutline'
@@ -77,7 +77,7 @@ export default function Find({start, tasks, conversations, live, projects, here,
     if (by.made) chats.sort((a, b) => b.created_at.localeCompare(a.created_at))
     rows.push(...few(chats).map(c => ({
       id: c.id, chat: c.id, icon: c.archived ? 'archive' as const : 'comment' as const, name: c.title || c.id, detail: projectName(projects, homeOf(c)),
-      side: c.archived ? say('보관됨') : relative(c.active_at, now), run: () => navigate(conversationPath(c.id))})))
+      side: c.archived ? say('보관됨') : relative(c.active_at, now), place: conversationPath(c.id), run: () => navigate(conversationPath(c.id))})))
   }
   const said = (x: Excerpt, head?: boolean) => ({
     id: 'said:' + x.event, chat: x.conversation, event: x.event, tall: true, name: chatOf(x.conversation)?.title || x.conversation, detail: <Words of={x}/>, side: relative(x.at, now),
@@ -86,12 +86,12 @@ export default function Find({start, tasks, conversations, live, projects, here,
   if (kind === 'stars') rows.push(...(stars?.data?.found ?? []).filter(x => !settled || x.hit || has(chatOf(x.conversation)?.title ?? '', settled)).map(x => ({...said(x), icon: 'star' as const, run: () => openAt(x.conversation, x.event)})))
   if (query && kind === 'all' || kind === 'tasks') rows.push(...few(tasks.filter(t => has(t.id + ' ' + t.title, query))).map((t): Found => ({
     id: t.id, icon: 'later', name: t.id + ' ' + t.title, detail: projectName(projects, t.repo),
-    side: t.archived ? say('보관됨') : relative(t.ended_at || t.last_event_at || t.registered_at, now), run: () => navigate(taskPath(t.id, t.origin_conversation))})))
+    side: t.archived ? say('보관됨') : relative(t.ended_at || t.last_event_at || t.registered_at, now), place: taskPath(t.id, t.origin_conversation), run: () => navigate(taskPath(t.id, t.origin_conversation))})))
   rows.push(...few((files?.data?.files || []).filter(f => !f.dir)).map((f): Found => ({
     id: 'file:' + f.path, icon: 'file', name: f.path.split('/').pop()!, detail: f.path, run: () => openFile(f.path)})))
   if (wanted('actions')) {
     rows.push(...available().filter(id => id !== 'find').map((id): Found => ({
-      id: 'act:' + id, icon: actions[id].icon || 'arrow', name: actionName(actions[id]), side: actions[id].key && <Keys of={actions[id].key!}/>, run: () => act(id)})).filter(r => has(r.name, query)))
+      id: 'act:' + id, icon: actions[id].icon || 'arrow', name: actionName(actions[id]), side: keyNow(id) && <Keys of={keyNow(id)!}/>, run: () => act(id)})).filter(r => has(r.name, query)))
     // Every value of a setting would bury the acts themselves, so these come by name.
     if (query) rows.push(...[
       ...Object.entries(sections).map(([id, name]): Found => ({id: 'set:' + id, icon: 'gear', name: say('설정 · {name}', {name}), run: () => navigate('/settings/' + id)})),

@@ -14,7 +14,7 @@ import { say } from './text'
 import { hideTip, showTip } from './Tips'
 
 export function TaskRow({task: t, at, current, sub, open}: {task: Task; at: Attention; current: boolean; sub?: boolean; open: () => void}) {
-  return <div className="conv" {...useRow(t.id, 'side', false)}>
+  return <div className="conv" data-place={taskPath(t.id, t.origin_conversation)} {...useRow(t.id, 'side', false)}>
     <button className={'srow' + (sub ? ' sub' : '') + (current ? ' cur' : '')} data-side={t.id} title={t.id + ' ' + t.title} aria-current={current ? 'page' : undefined} onClick={open}>
       <span className="task-id">{t.id}</span><span className="t">{t.title}</span>
       {t.archived ? <span className="r">{say('보관됨')}</span> : <Dot at={at}/>}
@@ -25,8 +25,9 @@ export function TaskRow({task: t, at, current, sub, open}: {task: Task; at: Atte
 
 /** A new conversation that was not sent yet. */
 export function UnsentRow({words: {id, text, attached, task}, project, current, remove, navigate}: {words: Unsent; project: string; current: boolean; remove: () => void; navigate: (path: string) => void}) {
-  return <div className="conv">
-    <button className={'srow' + (current ? ' cur' : '')} aria-current={current ? 'page' : undefined} onClick={() => navigate(task ? taskPath(task) : startPath(id))}>
+  const place = task ? taskPath(task) : startPath(id)
+  return <div className="conv" data-place={place}>
+    <button className={'srow' + (current ? ' cur' : '')} aria-current={current ? 'page' : undefined} onClick={() => navigate(place)}>
       <Icon name="pencil" className="pen"/><span className="t">{oneLine(text) || say('붙인 것 {n}개', {n: attached})}</span><span className="r">{project}</span></button>
     <span className="rowacts"><IconButton name="trash" label={say('지우기')} onClick={remove}/></span>
   </div>
@@ -75,7 +76,7 @@ export function ConversationRow({item, chat: c, project, current, mark, navigate
   const facts = [rows.includes('proj') && project, rows.includes('branch') && c.branch && <span className="branch"><Icon name="branch"/>{c.branch}</span>,
     rows.includes('stat') && !!c.changed?.files && <Lines changed={c.changed}/>].filter(Boolean)
   const picked = picks.rows.some(i => i.id === id)
-  return <div className={'conv' + mark + (picked ? ' picked' : '')} data-row={id} data-files={id} draggable={!named && matchMedia('(hover: hover)').matches} {...row}>
+  return <div className={'conv' + mark + (picked ? ' picked' : '')} data-row={id} data-place={conversationPath(id)} data-files={id} draggable={!named && matchMedia('(hover: hover)').matches} {...row}>
     {named ? <Rename id={id} title={title} place="side"/>
       : <button className={'srow' + (current ? ' cur' : '') + (line || facts.length ? ' two' : '')} data-side={id} aria-current={current ? 'page' : undefined} aria-keyshortcuts="F2" aria-pressed={picks.picking ? picked : undefined}
         onClick={e => { if (!picks.press(id, 'side', e)) navigate(conversationPath(id)) }} {...summary}>

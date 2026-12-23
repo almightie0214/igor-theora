@@ -65,17 +65,35 @@ export function go(layout: Layout, address: string, panel?: Panel | null, from =
   return {tabs: layout.tabs.with(at, follow(tab)), at}
 }
 
+/** Opens an address in a tab of its own on the right of the one shown or in the place given, unless it is open already. */
+export function addTab(layout: Layout, address: string, at = layout.at + 1): Layout {
+  const {side} = readScreen(address)
+  return !side || placeOf(layout, side) ? go(layout, address, panelOf(address)) : {tabs: layout.tabs.toSpliced(at, 0, {sides: [side], on: 0, panel: panelOf(address)}), at}
+}
+
+/** Uses a side that is open. */
+export const pick = ({tabs}: Layout, at: number, on: number): Layout => ({tabs: tabs.with(at, follow({...tabs[at], on})), at})
+
+/** Puts a tab before the one with a number. */
+export function moveTab({tabs, at}: Layout, from: number, to: number): Layout {
+  const next = tabs.toSpliced(from, 1).toSpliced(to > from ? to - 1 : to, 0, tabs[from])
+  return {tabs: next, at: next.indexOf(tabs[at])}
+}
+
 /** A tab that was closed or lost a side, as it was, where it was, and whether the window showed it. */
 export interface Shut { tab: Tab; at: number; shown: boolean }
+
+/** A tab with some of its sides. */
+export function only(tab: Tab, stays: (side: string) => boolean): Tab {
+  const sides = tab.sides.filter(stays)
+  return sides.length === tab.sides.length || !sides.length ? {...tab, sides} : follow({...tab, sides, on: Math.max(0, sides.indexOf(tab.sides[tab.on]))})
+}
 
 /** Closes sides, and the tabs that have none left. The tab on the right takes the place of one the window showed, or else the one on the left. */
 export function shut(layout: Layout, gone: (side: string) => boolean): {layout: Layout; closed: Shut[]} {
   const closed = layout.tabs.flatMap((tab, at) => tab.sides.some(gone) ? [{tab, at, shown: at === layout.at}] : [])
   if (!closed.length) return {layout, closed}
-  const left = layout.tabs.map((tab): Tab => {
-    const sides = tab.sides.filter(side => !gone(side))
-    return sides.length === tab.sides.length || !sides.length ? {...tab, sides} : follow({...tab, sides, on: Math.max(0, sides.indexOf(tab.sides[tab.on]))})
-  })
+  const left = layout.tabs.map(tab => only(tab, side => !gone(side)))
   const at = left.slice(0, layout.at).filter(tab => tab.sides.length).length, tabs = left.filter(tab => tab.sides.length)
   return {layout: tabs.length ? {tabs, at: Math.min(at, tabs.length - 1)} : blank, closed}
 }
@@ -84,10 +102,10 @@ export function shut(layout: Layout, gone: (side: string) => boolean): {layout: 
 export function reopen(layout: Layout, {tab, at}: Shut): Layout {
   const alone = layout.tabs.findIndex(({sides}) => sides.length === 1 && (tab.sides.includes(sides[0]) || layout.tabs.length === 1 && sides[0] === '/'))
   const rest = alone < 0 ? layout.tabs : layout.tabs.toSpliced(alone, 1)
-  const sides = tab.sides.filter(side => !rest.some(other => other.sides.includes(side)))
-  if (!sides.length) return go(layout, tab.sides[tab.on])
+  const back = only(tab, side => !rest.some(other => other.sides.includes(side)))
+  if (!back.sides.length) return go(layout, tab.sides[tab.on])
   const place = alone < 0 ? Math.min(at, rest.length) : alone
-  return {tabs: rest.toSpliced(place, 0, follow({...tab, sides, on: Math.max(0, sides.indexOf(tab.sides[tab.on]))})), at: place}
+  return {tabs: rest.toSpliced(place, 0, back), at: place}
 }
 
 /** An address became another by itself. The side that has it follows, also out of sight, and takes the place of one that had the new address already. */

@@ -11,8 +11,8 @@ import { say } from './text'
 import { toast, toastFailure } from './Toast'
 import { useRead } from './useRead'
 
-/** Where a row or a name stands: in the list beside the screens, in the overview, or over the open conversation. The bar is where picked rows are told. */
-export type Place = 'side' | 'now' | 'title' | 'bar'
+/** Where a row or a name stands: in the list beside the screens, in the overview, over the open conversation, or in a tab. The bar is where picked rows are told. */
+export type Place = 'side' | 'now' | 'title' | 'tab' | 'bar'
 export const rowOf = (id: string, place: Place) => document.querySelector<HTMLElement>(`[data-${place}="${id}"]`)
 
 /** Where conversations go in the list. What is left out stays; label 0 takes the label off. */
@@ -22,7 +22,7 @@ export type Page = 'snooze' | 'label' | 'export'
 const pages: Record<Page, string> = {snooze: say('나중에 다시 보기'), label: say('꼬리표'), export: say('내보내기')}
 
 /** A line of the menu. One with a page opens more lines in its place. */
-export type Choice = {name: string; icon: Shape; side?: string} & ({run: () => unknown; page?: undefined} | {page: Page})
+export type Choice = {name: string; icon?: Shape; side?: string} & ({run: () => unknown; page?: undefined} | {page: Page})
 
 export const LabelMark = ({id}: {id: number}) => <i className="lab" style={{background: `var(--l${(id - 1) % 5 + 1})`}}/>
 
@@ -52,8 +52,8 @@ export function RowMenu({id, rows, place, at, first, choices, put, snooze, close
     back()
     Promise.resolve().then(run).catch(toastFailure)
   }
-  const line = (c: Choice) => <button type="button" role="menuitem" key={c.icon + c.name} onClick={() => c.page ? setPage(c.page) : choose(c.run)}>
-    <Icon name={c.icon}/><span className="tt">{c.name}</span>{(c.side || c.page) && <span className="r">{c.side ?? <Icon name="chev"/>}</span>}</button>
+  const line = (c: Choice) => <button type="button" role="menuitem" key={c.name} onClick={() => c.page ? setPage(c.page) : choose(c.run)}>
+    {c.icon ? <Icon name={c.icon}/> : <svg className="i" width="16" height="16"/>}<span className="tt">{c.name}</span>{(c.side || c.page) && <span className="r">{c.side ?? <Icon name="chev"/>}</span>}</button>
   const groups = page ? [] : choices(sheet).filter(group => group.length)
   return <div ref={box} onKeyDown={e => { onKeyDown(e); if (e.key === 'Escape') back() }}>
     <div className={'menu on card rowmenu' + (sheet ? ' sheetpop' : '')} role="menu" aria-label={title}>

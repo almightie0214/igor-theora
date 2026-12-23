@@ -1,0 +1,27 @@
+/* The open tabs stand where the name of the one conversation stood. */
+.tabs { display: flex; align-items: center; gap: 2px; height: 100%; min-width: 0; overflow-x: auto; scrollbar-width: none; flex: 0 1 auto }
+.tabs::-webkit-scrollbar { display: none }
+.tab { position: relative; display: flex; align-items: center; flex: 0 1 200px; min-width: 96px; height: 28px; border-radius: 6px; color: var(--muted); font-size: 13px; overflow: hidden }
+.tab.duo { flex-basis: 320px; min-width: 170px }
+.tab:hover { background: var(--hover) }
+.tab.on { background: var(--bg); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line) }
+.head .tab.on { background: var(--recess) }
+.tab .tname { display: flex; align-items: center; gap: 7px; flex: 1 1 0; width: auto; min-width: 0; height: 100%; padding: 0 4px 0 10px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer }
+.titlebar .tab .tname:hover { background: none; color: inherit }
+.tab .ell { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.tab.on .tname.in .ell { font-weight: 600 }
+.tab.duo.on .tname:not(.in) { color: var(--muted) }
+.tab .cut { flex: none; width: 1px; height: 14px; background: var(--line-strong); opacity: .6 }
+.tab .x { display: grid; place-items: center; flex: none; width: 20px; height: 20px; margin-right: 4px; padding: 0; border: 0; border-radius: 4px; background: none; color: inherit; cursor: pointer; opacity: 0 }
+.tab .x svg { width: 12px; height: 12px }
+.tab:is(:hover, .on, :focus-within) .x { opacity: 1 }
+.tab .x:hover { background: var(--press) }
+.tab.before { box-shadow: inset 2px 0 0 var(--accent-fg) }
+.tab.after { box-shadow: inset -2px 0 0 var(--accent-fg) }
+.tab.drag { opacity: .5 }
+.tab .rename { width: 100%; height: 24px; margin: 0 2px }
+.newtab { flex: none }
+/* What is dropped beside the tabs goes behind the last. */
+:is(.titlebar, .head)[data-over] { background: var(--sel) }
+/* The window can still be moved by what the tabs leave free. */
+.titlebar.tabbed [data-region=caption] { padding: 0; min-width: 48px }

@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type SyntheticEvent } from 'react'
-import { act, actionName, actions, available, Keys, type ActionId } from './actions'
+import { act, actionName, actions, available, keyNow, Keys, type ActionId } from './actions'
 import type { Conversation, View } from './conversation'
 import { Icon, type Shape } from './icons'
 import type { SkillList } from './SkillSettings'
@@ -93,7 +93,7 @@ export function useComposerMenu({text, setText, repo, conversations, view}: Prop
   const list = token && <div className="composer-menu card" onMouseDown={e => e.preventDefault()}>
     <div role="listbox" id={id} aria-label={reference ? say('문맥 참조') : say('스킬 및 명령')}>
       {options.map((o,i) => <div role="option" key={key(o)} id={id + '-' + i} aria-selected={index === i} title={o.detail ? o.label + ' · ' + o.detail : o.label}
-        onClick={() => choose(o)}><Icon name={o.icon}/><span>{o.label}</span>{o.detail && <span className="dim">{o.detail}</span>}{o.action && actions[o.action].key && <Keys of={actions[o.action].key!}/>}</div>)}
+        onClick={() => choose(o)}><Icon name={o.icon}/><span>{o.label}</span>{o.detail && <span className="dim">{o.detail}</span>}{o.action && keyNow(o.action) && <Keys of={keyNow(o.action)!}/>}</div>)}
     </div>
     {error ? <p role="alert">{error}</p> : loading ? <p role="status">{say('불러오는 중…')}</p> : !options.length && <p role="status">{say('맞는 항목이 없습니다')}</p>}
   </div>

@@ -1,0 +1,102 @@
+import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react'
+import { tip } from './actions'
+import { pageDragType, placeType } from './Attachments'
+import { Dot, type Attention } from './attention'
+import { inApp } from './Desktop'
+import { Icon, IconButton } from './icons'
+import { LabelMark } from './RowMenu'
+import { Rename, Rows } from './rows'
+import type { Layout } from './tabs'
+import { say } from './text'
+import { hideTip } from './Tips'
+import './tabs.css'
+
+/** What an address shows, for its name where the screen itself is not read. The id is the conversation's or the Task's, or else the address. */
+export interface About { id: string; name: string; label?: number; at?: Attention }
+
+/** The mark of the label, the state while there is something to say, and the name. */
+const Named = ({of: {name, label, at}}: {of: About}) => <>{label && <LabelMark id={label}/>}{at && <Dot at={at}/>}<span className="ell">{name}</span></>
+
+/** Tabs dragged to another place among the tabs, and rows of the lists dragged there to be opened. */
+export function useTabDrop(count: number, move: (from: number, to: number) => void, open: (address: string, at: number) => void) {
+  const [held, setHeld] = useState<number>()
+  // The number of the tab that what is dragged would stand before, which can be one past the last.
+  const [spot, setSpot] = useState<{at: number; tab: boolean}>()
+  return {held, spot: spot?.tab ? spot.at : undefined, hold: setHeld, handlers: {
+    'data-over': spot && !spot.tab || undefined,
+    onDragOver(e: DragEvent) {
+      if (!Array.from(e.dataTransfer.types).includes(placeType)) return
+      e.preventDefault()
+      e.dataTransfer.dropEffect = 'move'
+      const tab = (e.target as Element).closest<HTMLElement>('.tab'), {left = 0, width = 0} = tab?.getBoundingClientRect() ?? {}
+      const at = tab ? [...tab.parentElement!.children].indexOf(tab) + Number(e.clientX > left + width / 2) : count
+      if (spot?.at !== at || spot.tab !== !!tab) setSpot({at, tab: !!tab})
+    },
+    onDragLeave(e: DragEvent<HTMLElement>) { if (!e.currentTarget.contains(e.relatedTarget as Node)) setSpot(undefined) },
+    onDrop(e: DragEvent) {
+      if (!spot) return
+      e.preventDefault()
+      setSpot(undefined)
+      if (held === undefined) open(e.dataTransfer.getData(placeType), spot.at)
+      else move(held, spot.at)
+    },
+  }}
+}
+
+/** The open tabs, in the place of the name of the one conversation. */
+export function TabBar({layout: {tabs, at}, covered, about, drop: {held, hold, spot}, pick, close, add}: {
+  layout: Layout; /** The overview lies over what they show. */ covered: boolean; about: (side: string) => About; drop: ReturnType<typeof useTabDrop>
+  pick: (tab: number, side: number) => void; close: (tab: number) => void; add: () => void
+}) {
+  const box = useRef<HTMLDivElement>(null)
+  const {open, renaming, menu} = useContext(Rows)
+  useLayoutEffect(() => { box.current!.querySelector('.tab.on')?.scrollIntoView({block: 'nearest', inline: 'nearest'}) }, [at, tabs.length, covered])
+  useEffect(() => {
+    if (!inApp()) return
+    function press(e: KeyboardEvent) {
+      const n = e.ctrlKey && !e.altKey && !e.shiftKey ? Number(/^Digit([1-9])$/.exec(e.code)?.[1]) : 0
+      if (!n || document.querySelector('dialog[open]') || (e.target as Element).closest?.('.term')) return
+      e.preventDefault()
+      e.stopPropagation()
+      const to = n === 9 ? tabs.length - 1 : n - 1
+      if (tabs[to]) pick(to, tabs[to].on)
+    }
+    window.addEventListener('keydown', press, true)
+    return () => window.removeEventListener('keydown', press, true)
+  })
+  return <>
+    <div className="tabs" role="tablist" aria-label={say('열어 둔 대화')} ref={box} onWheel={e => { box.current!.scrollLeft += e.deltaY || e.deltaX }}>
+      {tabs.map(({sides, on}, i) => {
+        const here = i === at && !covered
+        return <div key={sides[0]} role="presentation" draggable={!renaming}
+          className={['tab', here && 'on', sides.length > 1 && 'duo', held === i && 'drag', spot === i ? 'before' : spot === tabs.length && i === spot - 1 && 'after'].filter(Boolean).join(' ')}
+          onMouseDown={e => { if (e.button === 1) e.preventDefault() }} onAuxClick={e => { if (e.button === 1) close(i) }}
+          onDragStart={e => {
+            hideTip()
+            e.dataTransfer.effectAllowed = 'move'
+            e.dataTransfer.setData(pageDragType, '')
+            e.dataTransfer.setData(placeType, sides[on])
+            e.dataTransfer.setData('text/plain', about(sides[on]).name)
+            // Changing the tab while the browser takes its picture would end the drag.
+            setTimeout(() => hold(i))
+          }} onDragEnd={() => hold(undefined)}>
+          {sides.map((side, j) => {
+            const of = about(side)
+            return <Fragment key={side}>{j > 0 && <i className="cut"/>}
+              {renaming?.place === 'title' && renaming.id === of.id ? <Rename id={of.id} title={of.name} place="title"/>
+                : <button type="button" role="tab" className={here && j === on ? 'tname in' : 'tname'} aria-selected={here && j === on} data-tab={of.id} title={of.name} aria-haspopup="menu" aria-expanded={menu?.place === 'tab' && menu.id === of.id}
+                  onClick={() => pick(i, j)} onContextMenu={e => { e.preventDefault(); open(of.id, 'tab', {x: e.clientX, y: e.clientY}) }}
+                  onKeyDown={e => {
+                    if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return
+                    e.preventDefault()
+                    const {left, bottom} = e.currentTarget.getBoundingClientRect()
+                    open(of.id, 'tab', {x: left, y: bottom})
+                  }}><Named of={of}/></button>}</Fragment>
+          })}
+          <button type="button" className="x" aria-label={say('탭 닫기') + ' · ' + about(sides[on]).name} title={tip(say('탭 닫기'), 'closeTab')} onClick={() => close(i)}><Icon name="close"/></button>
+        </div>
+      })}
+    </div>
+    <IconButton name="plus" className="newtab" label={say('새 탭')} title={tip(say('새 탭'), 'newTab')} onClick={add}/>
+  </>
+}

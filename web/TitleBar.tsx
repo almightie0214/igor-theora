@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ComponentPropsWithRef, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref } from 'react'
+import { useLayoutEffect, useRef, type ComponentPropsWithRef, type HTMLAttributes, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref } from 'react'
 import { tip } from './actions'
 import { send, useDesktop } from './Desktop'
 import { Standing, type Attention } from './attention'
@@ -53,14 +53,14 @@ function observeRegions(bar: HTMLElement) {
   window.addEventListener('resize', publish)
   window.addEventListener('theora-dpi', publish)
   publish()
-  return () => {
+  return {publish, stop() {
     observer.disconnect()
     window.removeEventListener('click', modalClick, true)
     window.removeEventListener('resize', publish)
     window.removeEventListener('theora-dpi', publish)
     resolution.removeEventListener('change', publish)
     send('wails:non-client-region:{"version":1,"regions":[]}')
-  }
+  }}
 }
 
 interface Controls {
@@ -71,8 +71,10 @@ interface Controls {
   togglePanel?: () => void
   panelButton: Ref<HTMLButtonElement>
   title?: string
-  /** The box the title is being changed in, which takes its place. */
-  rename?: ReactNode
+  /** The box the title is being changed in, or the open tabs, which take its place. */
+  rename?: ReactNode; tabs?: ReactNode
+  /** Takes rows and tabs that are dragged to it. */
+  drop?: HTMLAttributes<HTMLElement>
   standing?: Attention
   /** How many the button beside the search goes round. */
   waiting: number
@@ -104,18 +106,22 @@ function WindowButton({action, label, children}: {action: 'minimize' | 'maximize
 export function TitleBar({controls}: {controls?: Controls}) {
   const app = useDesktop()
   const bar = useRef<HTMLElement>(null)
+  const regions = useRef<ReturnType<typeof observeRegions>>(undefined)
   useLayoutEffect(() => {
-    if (bar.current) return observeRegions(bar.current)
+    regions.current = observeRegions(bar.current!)
+    return regions.current.stop
   }, [])
+  // What the tabs leave free can move and keep its size.
+  useLayoutEffect(() => regions.current!.publish())
   const restore = app?.maximised
   const maximizeLabel = restore ? say('이전 크기로 복원') : say('최대화')
-  return <header className="titlebar" ref={bar} data-panel={controls?.togglePanel ? true : undefined}>
+  return <header className={controls?.tabs ? 'titlebar tabbed' : 'titlebar'} ref={bar} {...controls?.drop} data-panel={controls?.togglePanel ? true : undefined}>
     {controls && <>
       <TitleButton label={controls.sideVisible ? say('옆 막대 접기') : say('옆 막대 열기')} title={tip(controls.sideVisible ? say('옆 막대 접기') : say('옆 막대 열기'), 'side')} aria-expanded={controls.sideVisible} onClick={controls.toggleSide}><Icon name={controls.sideVisible ? 'sideOn' : 'side'}/></TitleButton>
       <TitleButton label={say('뒤로')} disabled={!window.navigation?.canGoBack} onClick={() => history.back()}><Icon name="back"/></TitleButton>
       <TitleButton label={say('앞으로')} disabled={!window.navigation?.canGoForward} onClick={() => history.forward()}><Icon name="arrow"/></TitleButton>
     </>}
-    {controls?.rename}
+    {controls?.tabs || controls?.rename}
     <div data-region="caption">
       {app?.stopping ? <strong role="status">{app.stopping}</strong> : controls?.title && <>{!controls.rename && <strong>{controls.title}</strong>}<Standing at={controls.standing}/></>}
     </div>

@@ -15,10 +15,10 @@ export function PickBar() {
   const {picks, forPicked, open} = useContext(Rows)
   return <div className="pickbar" role="toolbar" aria-label={say('고른 대화')}>
     <b>{picks.rows.length ? say('{n}개 골랐습니다', {n: picks.rows.length}) : say('대화를 눌러 고르세요')}</b>
-    {picks.rows.length > 0 && <div>{forPicked.map(c => <button key={c.icon} type="button" className="btn" data-bar={c.page} aria-haspopup={c.page && 'menu'} onClick={e => {
+    {picks.rows.length > 0 && <div>{forPicked.map(c => <button key={c.name} type="button" className="btn" data-bar={c.page} aria-haspopup={c.page && 'menu'} onClick={e => {
       if (!c.page) return void c.run()
       const {left, bottom} = e.currentTarget.getBoundingClientRect()
       open(c.page, 'bar', {x: left, y: bottom + 4}, c.page)
-    }}><Icon name={c.icon}/>{c.name}</button>)}</div>}
+    }}>{c.icon && <Icon name={c.icon}/>}{c.name}</button>)}</div>}
     <IconButton name="close" label={say('고르기 끝내기')} title={say('고르기 끝내기') + ' · Esc'} onClick={picks.end}/></div>
 }

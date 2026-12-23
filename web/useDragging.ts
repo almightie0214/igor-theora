@@ -1,5 +1,5 @@
 import { useState, type DragEvent } from 'react'
-import { fromPage } from './Attachments'
+import { fromPage, placeType } from './Attachments'
 import type { Placing } from './RowMenu'
 import type { Section } from './sections'
 import { hideTip } from './Tips'
@@ -43,6 +43,7 @@ export function useDragging(parts: Section[], whole: (key: string) => string[], 
         if (!row) return
         hideTip()
         e.dataTransfer.effectAllowed = 'move'
+        e.dataTransfer.setData(placeType, row.dataset.place!)
         e.dataTransfer.setData('text/plain', row.querySelector('.t')?.textContent ?? '')
         // Changing the row while the browser takes its picture would end the drag.
         setTimeout(() => setHeld(row.dataset.row!))

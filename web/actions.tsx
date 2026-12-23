@@ -1,23 +1,26 @@
 import { createContext, useContext, useLayoutEffect } from 'react'
+import { inApp } from './Desktop'
 import type { Shape } from './icons'
 import type { Preferences } from './preferences'
 import type { Found } from './SearchList'
 import { say } from './text'
 
-export const groups = {move: say('이동'), screen: say('화면'), box: say('입력창'), card: say('카드')}
+export const groups = {move: say('이동'), tabs: say('탭'), screen: say('화면'), box: say('입력창'), card: say('카드')}
 
 export interface Action {
   name: string
   /** The section of the shortcut list, which shows the ones with a key. */
   group: keyof typeof groups
   key?: string
+  /** Another key in the Windows app, for one that a browser keeps to itself. */
+  app?: string
   icon?: Shape
   /** A panel view: the panel's own lists show the bare name. */
   view?: true
   /** Also runs while a window covers the screen. */
   window?: true
-  /** The terminal gives this key up. */
-  terminal?: true
+  /** The terminal gives this key up, or both keys. */
+  terminal?: true | 'both'
   /** The part of the screen that has the focus reads this key itself; the list only tells of it. */
   told?: true
   /** The key is this act's only while the focus is in this part of the screen; elsewhere it is the browser's. */
@@ -45,6 +48,10 @@ const table = {
   snooze: {name: say('나중에 다시 보기'), group: 'move', icon: 'alarm'},
   save: {name: say('마크다운으로 저장'), group: 'move', icon: 'export'},
   archive: {name: say('이 대화 보관'), group: 'move', icon: 'archive'},
+  newTab: {name: say('새 탭'), group: 'tabs', key: 'Alt+T', app: 'Ctrl+T', icon: 'plus', terminal: true},
+  closeTab: {name: say('탭 닫기'), group: 'tabs', key: 'Alt+W', app: 'Ctrl+W', icon: 'close', terminal: true},
+  reopenTab: {name: say('닫은 탭 다시 열기'), group: 'tabs', key: 'Alt+Shift+T', app: 'Ctrl+Shift+T', icon: 'undo', terminal: true},
+  nthTab: {name: say('몇 번째 탭으로'), group: 'tabs', app: 'Ctrl+1~9', told: true},
   now: {name: say('현황 여닫기'), group: 'screen', key: 'Alt+0', icon: 'canvas', terminal: true},
   side: {name: say('옆 막대 여닫기'), group: 'screen', key: 'Ctrl+B', icon: 'side'},
   panel: {name: say('패널 여닫기'), group: 'screen', key: 'Ctrl+J', icon: 'panel'},
@@ -156,14 +163,16 @@ const mac = /Mac/.test(navigator.platform)
 const shown: Record<string, string> = {Up: '↑', Down: '↓', PageUp: 'PgUp', PageDown: 'PgDn', ...mac ? {Ctrl: '⌘'} : {}}
 const parts = (key: string) => key.split('+').map(part => shown[part] || part)
 export const Keys = ({of}: {of: string}) => <span className="keys">{parts(of).map(part => <kbd key={part}>{part}</kbd>)}</span>
+/** The key that works where the page is shown. */
+export const keyNow = (id: ActionId) => inApp() && actions[id].app || actions[id].key
 /** A button's tooltip: what it does and the key that does the same. */
-export const tip = (label: string, id: ActionId, key = actions[id].key!) => label + ' · ' + keyName(key)
+export const tip = (label: string, id: ActionId, key = keyNow(id)!) => label + ' · ' + keyName(key)
 export const keyName = (key: string, join = '+') => parts(key).join(join)
-export const keyOf = (id: ActionId, join?: string) => keyName(actions[id].key!, join)
+export const keyOf = (id: ActionId, join?: string) => keyName(keyNow(id)!, join)
 
 const ctrlEnter: Partial<Record<ActionId, string>> = {send: 'Ctrl+Enter', later: 'Ctrl+Shift+Enter', stay: 'Ctrl+Shift+Enter', newline: 'Enter'}
 /** An act's key, where the ones that send follow the person's choice. */
-export const keyFor = (id: ActionId, send: Preferences['send']) => send === 'ctrl-enter' && ctrlEnter[id] || actions[id].key
+export const keyFor = (id: ActionId, send: Preferences['send']) => send === 'ctrl-enter' && ctrlEnter[id] || keyNow(id)
 
 const symbols: Record<string, string> = {Backquote: '`', Comma: ',', Slash: '/', Quote: "'", Escape: 'Esc'}
 // The place of the key, not the letter it types: a Korean layout types another letter with the same key.
@@ -181,13 +190,13 @@ export function listenKeys() {
     const typing = at.closest?.('input,textarea,select')
     const key = pressed(e)
     // A part of the screen has the first say on a key.
-    const mine = keyed.filter(id => actions[id].key === key && (!actions[id].only || at.closest?.(actions[id].only)))
+    const mine = keyed.filter(id => (actions[id].key === key || actions[id].app === key && inApp()) && (!actions[id].only || at.closest?.(actions[id].only)))
     const id = e.key === '?' && !typing ? 'keys' : mine.find(id => actions[id].only) ?? mine[0]
     if (!id) forCard(e)
     // A control that names the key as its own gets it, as a reorder handle does.
     if (!id || at.getAttribute?.('aria-keyshortcuts')?.replaceAll('Arrow', '').split(' ').includes(key)) return
     const action = actions[id]
-    if (at.closest?.('.term') && !action.terminal || !action.window && covered() || id === 'findHere' && !running.has(id)) return
+    if (at.closest?.('.term') && !(action.terminal && action.key === key || action.terminal === 'both') || !action.window && covered() || id === 'findHere' && !running.has(id)) return
     // One the screen cannot do now still keeps the browser from printing or opening its own list. Only its search helps where no conversation is open.
     e.preventDefault()
     e.stopPropagation()

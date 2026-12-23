@@ -106,12 +106,16 @@ interface Around {
   hideErrors: (ids: string[], hide: boolean) => void
   navigate: (path: string) => void; refresh: () => void
   archive: (id: string) => Promise<void>
-  /** Leaves the screen that shows one of these. Returns the way back. */
+  /** Closes what shows one of these. Returns the way back. */
   leave: (ids: string[]) => () => void
+  /** Opens an address in a tab of its own. Without tabs, as on a phone, there is none. */
+  openTab?: (address: string) => void
+  /** What the menu of a tab does with the tab. */
+  tabChoices: (id: string) => Choice[]
 }
 
 /** What a person can do to the rows besides opening them, and the menu that offers it. */
-export function useRows({items, desktop, shown, fold, hideErrors, navigate, archive, leave, refresh}: Around) {
+export function useRows({items, desktop, shown, fold, hideErrors, navigate, archive, leave, refresh, openTab, tabChoices}: Around) {
   const [menu, setMenu] = useState<RowsValue['menu']>()
   const [renaming, setRenaming] = useState<RowsValue['renaming']>()
   const [archiving, setArchiving] = useState<string[]>([])
@@ -207,8 +211,10 @@ export function useRows({items, desktop, shown, fold, hideErrors, navigate, arch
     name: (id, title) => request(conversationEndpoint(id) + '/title', {title}, undefined, 'PUT'), archiving, put, picks, forPicked,
   }
   // The menu of one of several picked rows is for all of them, and so is what the bar opens.
-  const many = menu && (menu.place === 'bar' || picks.rows.length > 1 && picks.rows.some(i => i.id === menu.id))
-  const item = menu && (items.find(i => i.id === menu.id) ?? items.flatMap(i => i.kids).filter(t => t.id === menu.id).map((t): Item => ({id: t.id, title: t.title, repo: t.repo, task: t, kids: [], at: {state: isRunning(t) ? 'work' : 'seen'}}))[0])
+  const many = menu && (menu.place === 'bar' || menu.place !== 'tab' && picks.rows.length > 1 && picks.rows.some(i => i.id === menu.id))
+  const item = menu && (items.find(i => i.id === menu.id) ?? items.flatMap(i => i.kids).filter(t => t.id === menu.id).map((t): Item => ({id: t.id, title: t.title, repo: t.repo, task: t, kids: [], at: {state: isRunning(t) ? 'work' : 'seen'}}))[0]
+    // A tab can hold a new conversation or the archive, which have no row.
+    ?? (menu.place === 'tab' ? {id: menu.id, title: say('탭'), repo: '', kids: [], at: {state: 'seen'}} satisfies Item : undefined))
   function choices({id, at, chat, task}: Item, sheet: boolean): Choice[][] {
     const alone = items.some(i => i.id === id)
     const state: Choice[] = [
@@ -216,10 +222,13 @@ export function useRows({items, desktop, shown, fold, hideErrors, navigate, arch
       canSettle(item!) && {name: say('확인함으로 바꾸기'), icon: 'check', run: () => isApp(id) ? forget(id) : settle([id])},
       alone && canWait(item!) && {name: say('확인 필요로 바꾸기'), icon: 'unread', run: () => unsettle([id])},
     ].filter(c => !!c) as Choice[]
-    if (task) return [[...state, {name: say('Task 보기'), icon: 'ext', run: () => navigate(taskPath(id, task.origin_conversation))}]]
-    if (!chat) return [state]
-    return [state, [
-      {name: say('이름 바꾸기'), icon: 'pencil', side: sheet ? undefined : keyOf('rename'), run: () => setRenaming({id, place: menu!.place})},
+    const address = task ? taskPath(id, task.origin_conversation) : conversationPath(id)
+    const tab: Choice[] = menu!.place === 'tab' ? tabChoices(id) : []
+    const elsewhere: Choice[] = openTab && !sheet && !tab.length ? [{name: say('새 탭으로 열기'), icon: 'plus', run: () => openTab(address)}] : []
+    if (task) return [tab, [...state, {name: say('Task 보기'), icon: 'ext', run: () => navigate(address)}, ...elsewhere]]
+    if (!chat) return [tab, state]
+    return [tab, state, [
+      {name: say('이름 바꾸기'), icon: 'pencil', side: sheet ? undefined : keyOf('rename'), run: () => setRenaming({id, place: tab.length ? 'title' : menu!.place})},
       {name: chat.pinned ? say('고정 풀기') : say('고정'), icon: chat.pinned ? 'unpin' : 'pin', run: async () => {
         await put([id], {pinned: !chat.pinned})
         const order = chat.place === undefined ? undefined : items.filter(i => i.chat?.pinned && i.chat.place !== undefined).sort((a, b) => a.chat!.place! - b.chat!.place!).map(i => i.id)
@@ -229,7 +238,9 @@ export function useRows({items, desktop, shown, fold, hideErrors, navigate, arch
       {name: say('꼬리표'), icon: 'tag', side: chat.label?.name, page: 'label'},
       {name: say('내보내기'), icon: 'export', page: 'export'},
       {name: say('고르기'), icon: 'todo', run: () => picks.pick(id)},
-      ...!desktop && !sheet ? [{name: say('새 탭으로 열기'), icon: 'ext', run: () => { window.open(conversationPath(id), '_blank', 'noopener') }} satisfies Choice] : [],
+      ...elsewhere,
+      // Without noopener the new window would start with a copy of the tabs of this one.
+      ...!desktop && !sheet ? [{name: say('브라우저 새 탭으로 열기'), icon: 'ext', run: () => { window.open(address, '_blank', 'noopener') }} satisfies Choice] : [],
     ], isIdle(item!) ? [{name: say('대화 보관'), icon: 'archive', run: () => putAway(id)}] : []]
   }
   return {value, unsettle, settleAll, archiveAll,
