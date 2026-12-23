@@ -391,6 +391,8 @@ func (a *fixtureAgent) assistant(prompt string) {
 		a.permission("execute", wire{"command": "pwd"}, "yes")
 		a.permission("execute", wire{"CommandLine": "pwd"}, "yes")
 		a.text("judged")
+	case a.scenario == "blocked":
+		a.blockedCall(strings.Contains(prompt, "사람이 한 번 허용함"))
 	case a.scenario == "cards":
 		// Words before a tool call and after it are separate messages.
 		a.text("checking")
@@ -414,6 +416,22 @@ func (a *fixtureAgent) assistant(prompt string) {
 		a.text("agent ")
 		a.text("reply")
 	}
+}
+
+// blockedCall says what its command reads only when it asks permission, and not again when it ends.
+func (a *fixtureAgent) blockedCall(allowed bool) {
+	announced := wire{"command": "node -"}
+	asked := wire{"command": "node -", "stdin": "console.log(101)"}
+	a.update(wire{"sessionUpdate": "tool_call", "toolCallId": "asked", "kind": "execute", "status": "pending", "rawInput": announced})
+	if allowed {
+		a.requestPermission(wire{"toolCallId": "asked", "rawInput": asked}, "yes")
+		a.update(wire{"sessionUpdate": "tool_call_update", "toolCallId": "asked", "status": "completed", "rawOutput": "101"})
+		a.text("ran it")
+		return
+	}
+	a.requestPermission(wire{"toolCallId": "asked", "rawInput": asked}, "no")
+	a.update(wire{"sessionUpdate": "tool_call_update", "toolCallId": "asked", "status": "failed", "rawInput": announced})
+	a.text("was blocked")
 }
 func (a *fixtureAgent) park() {
 	cmd := exec.Command(os.Args[0], "descendant")
@@ -466,6 +484,8 @@ func (a *fixtureAgent) work() {
 	a.taskShell()
 	a.permission("edit", wire{"path": "../other.txt"}, "no")
 	a.permission("execute", wire{"command": "rm -rf /"}, "no")
+	a.permission("execute", wire{"command": "pwd"}, "yes")
+	a.permission("execute", wire{"command": "pwd", "Env": wire{"PATH": "."}}, "no")
 	a.permission("edit", wire{"path": "edition.txt"}, "yes")
 	mustFixture(os.WriteFile("edition.txt", []byte("approved"), 0644))
 	a.update(wire{"sessionUpdate": "tool_call", "toolCallId": "edit", "kind": "edit", "status": "completed", "rawInput": wire{"path": "edition.txt"}})

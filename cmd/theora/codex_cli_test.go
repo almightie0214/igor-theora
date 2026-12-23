@@ -170,7 +170,11 @@ func TestCodexCLIShellIsItsOwn(t *testing.T) {
 		t.Fatalf("card of the agent's shell: %+v", card)
 	}
 	chat.sandboxAnswer(card, "conversation")
-	c.waitReply(events, path, "ran twice")
+	if card = chat.sandboxPending(); card.Target != "echo same" || filepath.Base(card.Dir) != "inner" {
+		t.Fatalf("card of the command in another folder: %+v", card)
+	}
+	chat.sandboxAnswer(card, "allow_once")
+	c.waitReply(events, path, "ran three times")
 
 	c.call("PUT", path+"/model", modelTarget("openai", "chat"), 200)
 	c.sendMessage(path, "In your shell")

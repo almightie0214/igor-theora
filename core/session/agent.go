@@ -63,6 +63,7 @@ type agentTurn struct {
 	err     error
 	// native gives each of the agent's own calls one id here, from its permission check to its record.
 	native map[string]string
+	asked  map[string]agentcli.ToolCall // its own calls as it asked permission for them
 }
 
 func (s *conversation) runCLI(ctx context.Context, cmd agentcli.Command, req *codex.Request) (resp codex.Response, err error) {
@@ -76,7 +77,7 @@ func (s *conversation) runCLI(ctx context.Context, cmd agentcli.Command, req *co
 		defer func() { s.builtins = before }()
 		s.builtins = reviewerTools(true)
 	}
-	a := agentTurn{conversation: s, ctx: ctx, agent: cmd.Provider, dir: dir, tools: s.hostTools(hostOnly), hostOnly: hostOnly, native: map[string]string{}}
+	a := agentTurn{conversation: s, ctx: ctx, agent: cmd.Provider, dir: dir, tools: s.hostTools(hostOnly), hostOnly: hostOnly, native: map[string]string{}, asked: map[string]agentcli.ToolCall{}}
 	start := len(s.tail)
 	turn := a.turn(cmd, *req)
 	resp, err = cmd.Run(ctx, turn)
@@ -224,6 +225,18 @@ func (a *agentTurn) arrived(out *agentcli.ToolResult) error {
 func (a *agentTurn) observeNative(t agentcli.ToolCall, output string) error {
 	if a.ctx.Err() != nil {
 		return a.ctx.Err()
+	}
+	if asked, ok := a.asked[t.ToolCallID]; ok {
+		// The call the person sees and lets through is the one that was judged. Its end may leave out what was asked, or
+		// repeat only what was announced before.
+		delete(a.asked, t.ToolCallID)
+		t.Kind = cmp.Or(asked.Kind, t.Kind)
+		if len(asked.RawInput) > 0 {
+			t.RawInput = asked.RawInput
+		}
+		if len(t.Locations) == 0 {
+			t.Locations = asked.Locations
+		}
 	}
 	args := cmp.Or(string(t.RawInput), "{}")
 	name := cmp.Or(t.Kind, "other")
@@ -377,6 +390,9 @@ func NativeShell(input string) (string, error) {
 }
 
 func (a *agentTurn) nativePermission(t agentcli.ToolCall) (bool, error) {
+	if t.ToolCallID != "" {
+		a.asked[t.ToolCallID] = t
+	}
 	call, ok := readNative(string(t.RawInput))
 	name := strings.ToLower(t.Kind)
 	switch name {
@@ -417,7 +433,8 @@ func (a *agentTurn) nativeShell(t agentcli.ToolCall, call nativeCall, count int)
 		return false, nil
 	}
 	if a.Role != "assistant" {
-		return a.Role == "implementer" && call.args["env"] == nil && localPath(a.dir, cmp.Or(call.dir, ".")) && safeCommand(call.command), nil
+		// What anything else the call was given does to the command is not known.
+		return a.Role == "implementer" && len(call.args) == 0 && localPath(a.dir, cmp.Or(call.dir, ".")) && safeCommand(call.command), nil
 	}
 	args, err := call.shell()
 	if err != nil {

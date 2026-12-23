@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -333,6 +335,27 @@ func (call *ToolCall) codexFiles(changes []codexChange) string {
 	return diff.String()
 }
 
+// aboutApproval names what a command approval says of itself: which request it is and how to show it.
+var aboutApproval = []string{"threadId", "turnId", "itemId", "approvalId", "environmentId", "startedAtMs", "kind", "reason",
+	"commandActions", "availableDecisions", "networkApprovalContext", "proposedExecpolicyAmendment", "proposedNetworkPolicyAmendments"}
+
+// commandAsked is the announced command with what its approval says of it, as ACP permissions add to a tool call.
+func (call ToolCall) commandAsked(id string, params json.RawMessage) ToolCall {
+	var args, given map[string]json.RawMessage
+	_ = json.Unmarshal(call.RawInput, &args) // written by codexCommand, or there is none
+	_ = json.Unmarshal(params, &given)       // read before
+	maps.DeleteFunc(given, func(name string, value json.RawMessage) bool {
+		return string(value) == "null" || slices.Contains(aboutApproval, name)
+	})
+	if args == nil {
+		args = given
+	}
+	maps.Copy(args, given)
+	call.ToolCallID, call.Kind = id, cmp.Or(call.Kind, "execute")
+	call.RawInput, _ = json.Marshal(args)
+	return call
+}
+
 func codexCommand(id, command, cwd string) ToolCall {
 	input, _ := json.Marshal(object{"command": command, "cwd": cwd})
 	return ToolCall{ToolCallID: id, Kind: "execute", RawInput: input}
@@ -389,19 +412,19 @@ func (s *codexStream) item(item codexItem, completed bool) error {
 
 func (s *codexStream) permitItem(msg packet, id string, active bool) (bool, error) {
 	var p struct {
-		Kind, Command, Cwd, EnvironmentID string
-		NetworkApprovalContext            *object
+		Kind, EnvironmentID    string
+		NetworkApprovalContext *object
 	}
 	active = active && id != "" && json.Unmarshal(msg.Params, &p) == nil && (p.EnvironmentID == "" || p.EnvironmentID == "local")
 	call := s.pending[id]
 	switch msg.Method {
 	case "item/commandExecution/requestApproval":
 		active = active && p.NetworkApprovalContext == nil && (p.Kind == "" || p.Kind == "command")
-		if p.Command != "" {
-			// The rest of the parameters say which request this is, not what the command does.
-			call = codexCommand(id, p.Command, p.Cwd)
+		if active && (call.Kind == "" || call.Kind == "execute") {
+			call = call.commandAsked(id, msg.Params)
+		} else {
+			active = false
 		}
-		active = active && call.Kind == "execute"
 	case "item/fileChange/requestApproval":
 		// Only accept this item, never a session grant under grantRoot.
 		// The pending item carries the paths, including any patchUpdated event.

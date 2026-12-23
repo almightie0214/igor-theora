@@ -196,10 +196,18 @@ func (a *fixtureAgent) codexReply(key, prompt string, turn wire) string {
 		a.codexApproval("commandExecution", "exec-1", "decline", wire{"command": "echo judged"})
 		return "judged"
 	case strings.Contains(prompt, "own-shell"):
-		for _, id := range []string{"exec-1", "exec-2"} {
+		// The approval need not say again where the command was announced to run.
+		root, err := os.Getwd()
+		mustFixture(err)
+		for i, dir := range []string{".", ".", "inner"} {
+			id := fmt.Sprintf("exec-%d", i)
+			item := wire{"id": id, "type": "commandExecution", "command": "echo same", "cwd": filepath.Join(root, dir), "status": "inProgress"}
+			a.codexNotify("item/started", wire{"item": item})
 			a.codexApproval("commandExecution", id, "accept", wire{"command": "echo same"})
+			item["status"] = "completed"
+			a.codexNotify("item/completed", wire{"item": item})
 		}
-		return "ran twice"
+		return "ran three times"
 	case strings.Contains(prompt, "recover-thread"):
 		return a.codexRecovered(key, prompt)
 	case strings.Contains(prompt, "change-model"):

@@ -2,6 +2,7 @@ package main_test
 
 import (
 	"bytes"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
@@ -241,6 +243,33 @@ func TestACPActionJudge(t *testing.T) {
 	c.waitReply(c.eventsCh, path, "judged")
 	if !judged.Load() {
 		t.Fatal("judge was bypassed")
+	}
+}
+
+// A command an agent runs in its own shell stays the one that was judged: the person reads all of it in the blocked line
+// and in the list of what was allowed, and it passes once.
+func TestACPBlockedCallAllowed(t *testing.T) {
+	t.Parallel()
+	const script = "console.log(101)"
+	var judged atomic.Int32
+	c := actionConsole(t, testdir.Check(riskScores(0.1, 0.9, 0.1), func(q codex.Request) {
+		judged.Add(1)
+		if state := actionState(t, q); state.Command != "node -" || state.Stdin != script {
+			t.Errorf("review: %+v", state)
+		}
+	}))
+	c.path = c.createWithModel(c.repo, "run it", "full", addAgent(c.testConsole, "blocked"))
+	c.waitReply(c.eventsCh, c.path, "was blocked")
+	blocked := toolSteps(c.view(c.path))[0]
+	if d := c.toolStep(c.path, blocked.ID); blocked.Status != "blocked" || !strings.Contains(string(d.Input), script) {
+		t.Errorf("blocked line: %+v %s", blocked, d.Input)
+	}
+	c.call("POST", fmt.Sprintf("%s/steps/%d/allow", c.path, blocked.ID), nil, 200)
+	c.waitReply(c.eventsCh, c.path, "ran it")
+	var list []conversation.Allowed
+	c.get(c.path+"/allowed", &list)
+	if len(list) != 1 || list[0].Target != "node -" || list[0].Stdin != script || judged.Load() != 1 {
+		t.Errorf("allowed: %+v, judged %d times", list, judged.Load())
 	}
 }
 
