@@ -83,11 +83,12 @@ CREATE TABLE IF NOT EXISTS pins (
     conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id),
     pinned_at TEXT NOT NULL
 );
--- Put off until a time, or with answer until the next answer after it was put off.
+-- Put off until a time, or with answer until the next answer. last_event is the conversation's newest event then: what came
+-- later is new.
 CREATE TABLE IF NOT EXISTS snoozes (
     conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id),
     until TEXT NOT NULL,
-    snoozed_at TEXT NOT NULL
+    last_event INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS labels (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

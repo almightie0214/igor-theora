@@ -19,6 +19,7 @@ type Attention struct {
 	Line  string `json:"line,omitempty"`
 	Ask   string `json:"ask,omitempty"`   // the open question, which only an answer settles
 	Until string `json:"until,omitempty"` // when a conversation the person put off comes back: a time, or answer. Until then it does not wait
+	news  int64  // the event that told the person something: the open question, the error or the last answer. 0 at work
 }
 
 // AttentionChange is what an item showed before and shows now, nil when it was not there or is gone.
@@ -200,7 +201,7 @@ func (e *Engine) putOff(c store.Conversation, a Attention) (Attention, error) {
 		again, err := e.readAttention([]string{c.ID})
 		return again[c.ID], err
 	}
-	if c.StatusAt > c.SnoozedAt && (a.Ask != "" || c.Status == "error" || c.Status == "idle" && c.Until == "answer") {
+	if a.news > c.PutOffAt && (a.Ask != "" || c.Status == "error" || c.Until == "answer") {
 		return a, e.Store.EndSnoozes([]string{c.ID}, false)
 	}
 	a.Until = c.Until
@@ -215,21 +216,27 @@ func (e *Engine) conversationAttention(language lang.Language, c store.Conversat
 	pending, _, progress := e.snapshot(&c)
 	switch {
 	case pending != nil:
-		return Attention{State: "wait", Kind: pending.Kind, Since: c.StatusAt, Line: pending.line(), Ask: pending.ID}
+		return Attention{State: "wait", Kind: pending.Kind, Since: c.StatusAt, Line: pending.line(), Ask: pending.ID, news: c.StatusID}
 	case c.SandboxPending || c.Status == "working" || c.Status == "preparing" || c.Status == "asking":
 		since := c.StatusAt
 		if !progress.WorkingSince.IsZero() {
 			since = progress.WorkingSince.UTC().Format(time.RFC3339Nano)
 		}
 		return Attention{State: "work", Kind: "work", Since: since, Line: progress.line(language)}
-	case c.Unread && c.Status == "error":
-		return Attention{State: "wait", Kind: "error", Since: c.StatusAt, Line: c.Error}
-	case c.Unread:
-		return Attention{State: "wait", Kind: "answer", Since: c.StatusAt, Line: c.Answer}
-	case len(running) > 0:
-		return Attention{State: "work", Kind: "task", Since: c.StatusAt, Line: strings.Join(running, " · ")}
 	}
-	return Attention{State: "seen", Since: c.StatusAt, Line: cmp.Or(c.Error, c.Answer)}
+	a := Attention{State: "seen", Since: c.StatusAt, Line: cmp.Or(c.Error, c.Answer), news: c.AnswerID}
+	if c.Status == "error" {
+		a.news = c.StatusID
+	}
+	switch {
+	case c.Unread && c.Status == "error":
+		a.State, a.Kind = "wait", "error"
+	case c.Unread:
+		a.State, a.Kind = "wait", "answer"
+	case len(running) > 0:
+		a.State, a.Kind, a.Line = "work", "task", strings.Join(running, " · ")
+	}
+	return a
 }
 
 func taskAttention(language lang.Language, t store.TaskSummary) Attention {

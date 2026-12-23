@@ -817,6 +817,8 @@ func TestSRTProcessRestartQuestion(t *testing.T) {
 	// Replay after the ask to observe the persisted startup status over HTTP.
 	before := s.view(s.path)
 	cursor := strconv.FormatInt(before.Items[len(before.Items)-1].ID, 10)
+	// What broke off comes back to the list also when the person had put it off until an answer that will not come now.
+	s.call("PUT", s.path+"/snooze", map[string]any{"until": "answer"}, 200)
 	s.stop()
 	c := startConsole(t, home, profile, model)
 	events := c.events(t.Context(), cursor)

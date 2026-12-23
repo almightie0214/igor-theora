@@ -132,6 +132,7 @@ type live struct {
 	// so words held for its end stay held.
 	preparing     bool
 	idle, stopped bool
+	state         string // the status last recorded
 	// packing: the person asked to compact, and the next request or the idle session does. tidying: the idle session does.
 	packing, tidying bool
 	context          *session.ContextSize // after the last response of this session
@@ -447,12 +448,12 @@ func (e *Engine) startLocked(c store.Conversation, branch string) {
 		if !over && l.turnEnded(false) {
 			e.wg.Go(func() { e.left(e.ctx, c, l.touched()) })
 		}
-		l.mu.Unlock()
 		if over && !errors.Is(err, errConsoleOff) {
 			l.status("idle", "기다림")
 		} else {
 			l.status("error", e.language().Error(err), failureOf(err))
 		}
+		l.mu.Unlock()
 		delete(e.active, c.ID)
 		cancel(nil)
 		if e.ctx.Err() != nil || !l.posted || errors.Is(err, errSessionEnd) {
@@ -466,14 +467,22 @@ func (e *Engine) startLocked(c store.Conversation, branch string) {
 	})
 }
 
+// status records what the session does now. One that already rests records no rest again: nothing happened. The caller
+// holds the live session lock.
 func (l *live) status(state, summary string, data ...any) {
+	if state == "idle" && l.state == state {
+		return
+	}
+	l.state = state
 	if err := l.Store.ConversationEvent(l.c.ID, state, "status", summary, data...); err != nil {
 		l.cancel(err)
 	}
 }
 
 func (l *live) run(ctx context.Context, branch string) error {
+	l.mu.Lock()
 	l.status("preparing", "준비 중")
+	l.mu.Unlock()
 	spec := session.Session{Role: "assistant", WorkDir: l.c.Repo, Worker: l.Worker, Profile: l.Profile, Transcript: filepath.Join(l.c.Dir, "transcript.jsonl"),
 		Permit: l.permit, BeforeNativeChange: l.backupTurn, Interrupt: l.interrupt, Record: l.record, BeforeReceive: l.beforeReceive, BeginAssistantTurn: l.beginTurn, BeforeTurnEnd: l.unfinishedTodos, CompactAsked: l.compactAsked}
 	if err := l.beginTurn(&spec); err != nil {

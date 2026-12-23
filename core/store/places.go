@@ -105,7 +105,7 @@ func (s *Store) PutLabelBack(l Label, ids []string) error {
 
 // Snooze puts a conversation off until a time or, with answer, until its next answer.
 func (s *Store) Snooze(id, until string) error {
-	_, err := s.exec("INSERT OR REPLACE INTO snoozes VALUES(?,?,?)", id, until, stamp())
+	_, err := s.exec("INSERT OR REPLACE INTO snoozes SELECT ?1,?2,coalesce(max(id),0) FROM events WHERE conversation_id=?1", id, until)
 	return err
 }
 

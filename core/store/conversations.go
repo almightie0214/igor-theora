@@ -36,8 +36,10 @@ type Conversation struct {
 	Error  string            `json:"error,omitempty"`
 	// Unread says that the last answer, or the error that ended the conversation, came after the person last looked.
 	Unread bool `json:"-"`
-	// StatusAt is when the status last changed.
+	// StatusAt is when the status began. A conversation rests since it last worked, whatever it was asked meanwhile.
 	StatusAt string `json:"-"`
+	// StatusID and AnswerID are the events that began the status and gave the last reply.
+	StatusID, AnswerID int64 `json:"-"`
 	// Answer is how the last reply starts. Branch and Changed are as the last turn left them.
 	Answer  string   `json:"answer,omitempty"`
 	Branch  string   `json:"branch,omitempty"`
@@ -46,8 +48,9 @@ type Conversation struct {
 	Label   *Label   `json:"label,omitempty"`
 	// Place is where the person put it among the pinned, or among those with its label.
 	Place *int `json:"place,omitempty"`
-	// Until is when a conversation put off at SnoozedAt comes back: a time, or answer for its next answer.
-	Until, SnoozedAt string `json:"-"`
+	// Until is when a conversation put off after the event PutOffAt comes back: a time, or answer for its next answer.
+	Until    string `json:"-"`
+	PutOffAt int64  `json:"-"`
 	// Draft marks words left in the message box.
 	Draft bool        `json:"draft,omitzero"`
 	Usage UsageTotals `json:"usage"`
@@ -155,7 +158,9 @@ func (s *Store) CreateConversation(repo, task, parentDir, mode string, model con
 }
 
 const conversationColumns = `SELECT c.id,c.repo,coalesce(c.task_id,''),c.title,c.created_at,c.active_at,c.seen_at,c.mode,c.model,c.dir,
- coalesce(c.archived_status,s.role,'preparing'),iif(s.role='error',s.summary,''),coalesce(s.recorded_at,c.created_at),coalesce(a.summary,''),
+ coalesce(c.archived_status,s.role,'preparing'),iif(s.role='error',s.summary,''),coalesce(iif(s.role='idle',(SELECT recorded_at FROM events WHERE conversation_id=c.id AND kind='status' AND role='idle'
+  AND id>coalesce((SELECT max(id) FROM events WHERE conversation_id=c.id AND kind='status' AND role NOT IN ('idle','asking')),0) ORDER BY id LIMIT 1),s.recorded_at),c.created_at),
+ coalesce(s.id,0),coalesce(a.id,0),coalesce(a.summary,''),
  iif(s.role='error',s.recorded_at>c.seen_at,coalesce(a.recorded_at>c.seen_at,0)),
  EXISTS(SELECT 1 FROM pins WHERE conversation_id=c.id),EXISTS(SELECT 1 FROM drafts WHERE conversation_id=c.id AND place='input'),
  (SELECT ` + usageTotals + ` FROM usage WHERE conversation_id=c.id),
@@ -163,7 +168,7 @@ const conversationColumns = `SELECT c.id,c.repo,coalesce(c.task_id,''),c.title,c
  coalesce((SELECT data->>'$.branch' FROM events WHERE conversation_id=c.id AND role='done' AND data->>'$.branch' IS NOT NULL ORDER BY id DESC LIMIT 1),''),
  coalesce((SELECT data->'$.changed' FROM events WHERE conversation_id=c.id AND role='done' AND data->'$.changed' IS NOT NULL ORDER BY id DESC LIMIT 1),'null'),
  coalesce((SELECT json_object('id',id,'name',name) FROM labeled JOIN labels ON id=label_id WHERE conversation_id=c.id),'null'),
- (SELECT place FROM orders WHERE conversation_id=c.id),coalesce(z.until,''),coalesce(z.snoozed_at,'') FROM conversation_list c
+ (SELECT place FROM orders WHERE conversation_id=c.id),coalesce(z.until,''),coalesce(z.last_event,0) FROM conversation_list c
  LEFT JOIN snoozes z ON z.conversation_id=c.id
  LEFT JOIN events s ON s.id=(SELECT max(id) FROM events WHERE conversation_id=c.id AND kind='status')
  LEFT JOIN events a ON a.id=(SELECT max(id) FROM events WHERE conversation_id=c.id AND role='assistant' AND kind='turn')`
@@ -171,7 +176,7 @@ const conversationColumns = `SELECT c.id,c.repo,coalesce(c.task_id,''),c.title,c
 func readConversations(db queryer, query string, keys ...any) ([]Conversation, error) {
 	return readRows(db, conversationColumns+query, func(r *sql.Rows, c *Conversation) error {
 		var model, changed, label []byte
-		if err := r.Scan(&c.ID, &c.Repo, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &model, &c.Dir, &c.Status, &c.Error, &c.StatusAt, &c.Answer, &c.Unread, &c.Pinned, &c.Draft, &c.Usage, &c.Elapsed, &c.OpenedAt, &c.Archived, &c.Branch, &changed, &label, &c.Place, &c.Until, &c.SnoozedAt); err != nil {
+		if err := r.Scan(&c.ID, &c.Repo, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &model, &c.Dir, &c.Status, &c.Error, &c.StatusAt, &c.StatusID, &c.AnswerID, &c.Answer, &c.Unread, &c.Pinned, &c.Draft, &c.Usage, &c.Elapsed, &c.OpenedAt, &c.Archived, &c.Branch, &changed, &label, &c.Place, &c.Until, &c.PutOffAt); err != nil {
 			return err
 		}
 		return errors.Join(json.Unmarshal(model, &c.Model), json.Unmarshal(changed, &c.Changed), json.Unmarshal(label, &c.Label))
