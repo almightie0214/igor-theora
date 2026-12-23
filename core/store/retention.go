@@ -2,7 +2,8 @@ package store
 
 import (
 	"database/sql"
-	"fmt"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type ArchiveItem struct {
@@ -76,7 +77,7 @@ func (s *Store) Checkpoint() error {
 		return err
 	}
 	if busy != 0 {
-		return fmt.Errorf("WAL 정리 대기: 전체 %d프레임 중 %d개 반영", frames, copied)
+		return lang.Errorf("WAL 정리 대기: 전체 %d프레임 중 %d개 반영", frames, copied)
 	}
 	return nil
 }

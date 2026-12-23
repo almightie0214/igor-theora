@@ -16,6 +16,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
@@ -44,7 +45,7 @@ func (cmd Command) Login(ctx context.Context, out io.Writer) error {
 		args = []string{"auth", "login"}
 	}
 	if err := cmd.run(ctx, out, args...); err != nil {
-		return fmt.Errorf("%s 로그인 실패: %w", cmd.Provider.ID, err)
+		return lang.Errorf("%s 로그인 실패: %w", cmd.Provider.ID, err)
 	}
 	_, err := cmd.Status(ctx)
 	return err
@@ -72,7 +73,7 @@ func (cmd Command) Status(ctx context.Context) (string, error) {
 		}
 		if json.Unmarshal(out.Bytes(), &status) == nil {
 			if status.LoggedIn != nil && !*status.LoggedIn {
-				return "", errors.New("Claude Code 로그인이 필요합니다")
+				return "", lang.Errorf("Claude Code 로그인이 필요합니다")
 			}
 			return strings.TrimSpace(status.Email), nil
 		}

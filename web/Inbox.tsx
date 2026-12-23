@@ -7,25 +7,26 @@ import { dayLabel } from './detail';
 import { CopyButton, Icon, IconButton } from './icons';
 import { send, useDesktop } from './Desktop';
 import './inbox.css';
+import { locale, say } from './text'
 
 const categories = {
-  all: { label: '전체', dot: '' },
-  intervention: { label: '개입', dot: 'warn' },
-  landing: { label: '착륙', dot: 'ok' },
-  stop: { label: '멈춤', dot: 'err' },
-  error: {label:'앱 오류',dot:'err'},
-  unread: { label: '안 읽음', dot: '' },
+  all: { label: say('전체'), dot: '' },
+  intervention: { label: say('개입'), dot: 'warn' },
+  landing: { label: say('착륙'), dot: 'ok' },
+  stop: { label: say('멈춤'), dot: 'err' },
+  error: {label:say('앱 오류'),dot:'err'},
+  unread: { label: say('안 읽음'), dot: '' },
 } as const;
 type Filter = keyof typeof categories;
 type InboxNotice = Decision & { kind: Exclude<Decision['kind'], 'decision'> };
 const filters = Object.keys(categories) as Filter[];
-const time = new Intl.DateTimeFormat('ko-KR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const time = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
 function pushSupport() {
   if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
-    return '이 브라우저는 시스템 알림을 지원하지 않습니다.';
+    return say('이 브라우저는 시스템 알림을 지원하지 않습니다.');
   }
-  if (Notification.permission === 'denied') return '알림 권한이 거부되었습니다.';
+  if (Notification.permission === 'denied') return say('알림 권한이 거부되었습니다.');
   return '';
 }
 
@@ -57,7 +58,7 @@ function PushSettings() {
       if (on) {
         const permission = await Notification.requestPermission();
         if (permission !== 'granted') {
-          if (permission === 'default') setError('알림 권한을 허용하지 않았습니다.');
+          if (permission === 'default') setError(say('알림 권한을 허용하지 않았습니다.'));
           return;
         }
         await navigator.serviceWorker.register('/sw.js');
@@ -98,15 +99,15 @@ function PushSettings() {
     }
   }
 
-  return <Popover label="알림 설정" closeButtonLabel="알림 설정 닫기" alignment="end"
+  return <Popover label={say('알림 설정')} closeButtonLabel={say('알림 설정 닫기')} alignment="end"
     padding={3} isOpen={open} onOpenChange={setOpen} content={
       <div className="notice-settings">
-        <Switch label="착륙·멈춤·허락 기다림 시스템 알림" labelPosition="start" labelSpacing="spread"
+        <Switch label={say('착륙·멈춤·허락 기다림 시스템 알림')} labelPosition="start" labelSpacing="spread"
           width="100%" value={enabled && !unavailable} isDisabled={!!unavailable || saving || checking}
           onChange={on => { void change(on); }} />
         {(unavailable || error) && <p role="status">{unavailable || error}</p>}
       </div>}>
-    {trigger => <button type="button" className="ib" title="알림 설정" aria-label="알림 설정" {...trigger}>
+    {trigger => <button type="button" className="ib" title={say('알림 설정')} aria-label={say('알림 설정')} {...trigger}>
       <Icon name="gear" />
     </button>}
   </Popover>;
@@ -230,28 +231,28 @@ function ProjectInbox({ project, version, resetVersion, unread, navigate, connec
 
   return <main className="main inbox-screen">
     <header className="head">
-      {openSidebar && <span className="inbox-sidebar-open"><IconButton name="side" label="옆 막대 열기" onClick={openSidebar} /></span>}
-      <h1>받은편지함</h1>
+      {openSidebar && <span className="inbox-sidebar-open"><IconButton name="side" label={say('옆 막대 열기')} onClick={openSidebar} /></span>}
+      <h1>{say('받은편지함')}</h1>
       <div className="meta">
-        {loading && !page.depth && <span role="status">불러오는 중</span>}
-        <Button className="btn" label="모두 읽음" variant="secondary" size="sm"
+        {loading && !page.depth && <span role="status">{say('불러오는 중')}</span>}
+        <Button className="btn" label={say('모두 읽음')} variant="secondary" size="sm"
           isDisabled={!unread || markingAll} onClick={() => { void mark(); }} />
         <PushSettings />
       </div>
     </header>
-    <div className="filters" role="group" aria-label="알림 거르기">
+    <div className="filters" role="group" aria-label={say('알림 거르기')}>
       {filters.filter(id => id !== 'error' || errors.length).map(id => <button key={id} className={'fchip' + (filter === id ? ' cur' : '')}
         type="button" aria-pressed={filter === id} onClick={() => { setFilter(id); setExpanded(null); }}>
         {categories[id].dot && <span className={'dot ' + categories[id].dot} />}
         {categories[id].label}
-        {counts[id] > 0 && <span className="n" title={page.more && id !== 'unread' ? '불러온 알림 기준' : undefined}>{counts[id]}</span>}
+        {counts[id] > 0 && <span className="n" title={page.more && id !== 'unread' ? say('불러온 알림 기준') : undefined}>{counts[id]}</span>}
       </button>)}
     </div>
     <div className="col">
-      {[['연결', connectionError], ['받은편지함', loadError], ['읽음', writeError]].map(([stage, message]) =>
+      {[[say('연결'), connectionError], [say('받은편지함'), loadError], [say('읽음'), writeError]].map(([stage, message]) =>
         message && <div className="banner" role="status" key={stage}>
           <span className="dot" /><b>{stage}</b><span className="bt">{message}</span>
-          <CopyButton text={message} label="진단 복사" />
+          <CopyButton text={message} label={say('진단 복사')} />
         </div>)}
       {Array.from(groups, ([day, rows]) => <section key={day} aria-label={day}>
         <h2 className="day">{day}</h2>
@@ -265,9 +266,9 @@ function ProjectInbox({ project, version, resetVersion, unread, navigate, connec
                 setExpanded(isOpen ? null : row.id);
                 if (!isOpen && !row.read) void mark(row.id);
               }}>
-              {row.read ? <span /> : <span className="u" role="img" aria-label="안 읽음" />}
+              {row.read ? <span /> : <span className="u" role="img" aria-label={say('안 읽음')} />}
               <span className="k"><span className={'dot ' + kind.dot} />{kind.label}</span>
-               {row.kind === 'error' ? <span className="g">Windows 앱</span> : <span className="g" title={[row.task, row.task_title].filter(Boolean).join(' ')}><span className="id">{row.task}</span> {row.task_title}</span>}<span className="s">{row.kind === 'stop' ? [row.choice !== 'canceled' && endReason(row.choice), row.reason?.split('\n')[0]].filter(Boolean).join(' · ') : row.choice}</span>
+               {row.kind === 'error' ? <span className="g">{say('Windows 앱')}</span> : <span className="g" title={[row.task, row.task_title].filter(Boolean).join(' ')}><span className="id">{row.task}</span> {row.task_title}</span>}<span className="s">{row.kind === 'stop' ? [row.choice !== 'canceled' && endReason(row.choice), row.reason?.split('\n')[0]].filter(Boolean).join(' · ') : row.choice}</span>
               <time className="w" dateTime={row.recorded_at}>{time.format(new Date(row.recorded_at))}</time>
             </button>
             {isOpen && <div className="iopen">
@@ -276,12 +277,12 @@ function ProjectInbox({ project, version, resetVersion, unread, navigate, connec
                 if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
                 event.preventDefault();
                 navigate(path);
-              }}>{row.task} 보기 →</a>}
+              }}>{say('{task} 보기 →', {task: row.task})}</a>}
             </div>}
           </div>;
         })}
       </section>)}
-      {page.more && page.depth > 0 && <Button className="btn inbox-more" label="더 보기" size="sm"
+      {page.more && page.depth > 0 && <Button className="btn inbox-more" label={say('더 보기')} size="sm"
         variant="secondary" isDisabled={loading} onClick={() => setDepth(depth + 1)} />}
     </div>
   </main>;

@@ -13,6 +13,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // Turn identifies the worktree and Git metadata saved before its first sandbox call.
@@ -34,7 +35,7 @@ func (r *Repo) CaptureTurn(ctx context.Context, seq int) (Turn, error) {
 	if err == nil && len(lines) == 4 {
 		t.Head = lines[3]
 	} else if err == nil || len(lines) != 3 {
-		return t, errors.New("Git 작업 폴더 형식 오류")
+		return t, lang.Errorf("Git 작업 폴더 형식 오류")
 	}
 	t.GitDir, t.CommonDir, t.Format = lines[0], lines[1], lines[2]
 	head, readErr := os.ReadFile(filepath.Join(t.GitDir, "HEAD"))
@@ -81,7 +82,7 @@ func (r *Repo) refStore(ctx context.Context, format string) (*Repo, error) {
 		return r, nil
 	}
 	if format != "sha256" {
-		return nil, fmt.Errorf("알 수 없는 Git 객체 형식: %s", format)
+		return nil, lang.Errorf("알 수 없는 Git 객체 형식: %s", format)
 	}
 	sub := r.projectStore()
 	if err := os.MkdirAll(sub.dir, 0700); err != nil {
@@ -133,7 +134,7 @@ func (r *Repo) DropTurn(ctx context.Context, seq int) error {
 
 func (r *Repo) RestoreTurn(ctx context.Context, seq int, t Turn) error {
 	if fileio.NormalizedPath(r.work) != fileio.NormalizedPath(t.Work) {
-		return fmt.Errorf("작업 폴더의 실제 경로가 바뀜: %s", r.work)
+		return lang.Errorf("작업 폴더의 실제 경로가 바뀜: %s", r.work)
 	}
 	if err := checkID(t.Tree); err != nil {
 		return err
@@ -162,13 +163,13 @@ func (r *Repo) RestoreTurn(ctx context.Context, seq int, t Turn) error {
 		err = r.projectGit(ctx, t, "update-ref", "--no-deref", "HEAD", t.Head)
 	}
 	if err != nil {
-		return fmt.Errorf("브랜치와 ref는 되돌렸고 HEAD·인덱스·파일은 되돌리지 못함: %w", err)
+		return lang.Errorf("브랜치와 ref는 되돌렸고 HEAD·인덱스·파일은 되돌리지 못함: %w", err)
 	}
 	if err := r.restoreIndex(ctx, t); err != nil {
-		return fmt.Errorf("브랜치·ref·HEAD는 되돌렸고 인덱스·파일은 되돌리지 못함: %w", err)
+		return lang.Errorf("브랜치·ref·HEAD는 되돌렸고 인덱스·파일은 되돌리지 못함: %w", err)
 	}
 	if err := r.Restore(ctx, t.Tree); err != nil {
-		return fmt.Errorf("브랜치·ref·HEAD·인덱스는 되돌렸고 파일은 다 되돌리지 못함: %w", err)
+		return lang.Errorf("브랜치·ref·HEAD·인덱스는 되돌렸고 파일은 다 되돌리지 못함: %w", err)
 	}
 	return nil
 }
@@ -181,7 +182,7 @@ func (r *Repo) checkTrusted(ctx context.Context, t Turn) error {
 		return err
 	}
 	if fileio.NormalizedPath(strings.TrimSpace(string(out))) != fileio.NormalizedPath(t.GitDir) {
-		return fmt.Errorf("Git 폴더가 바뀜: %s", strings.TrimSpace(string(out)))
+		return lang.Errorf("Git 폴더가 바뀜: %s", strings.TrimSpace(string(out)))
 	}
 	return nil
 }
@@ -219,7 +220,7 @@ func (r *Repo) restoreGitDir(ctx context.Context, t Turn) error {
 	info, err := os.Lstat(dot)
 	if err == nil {
 		if info.IsDir() == linked || !info.IsDir() && !info.Mode().IsRegular() {
-			return fmt.Errorf("Git 폴더가 바뀜: %s", dot)
+			return lang.Errorf("Git 폴더가 바뀜: %s", dot)
 		}
 		if linked {
 			pointer, err := os.ReadFile(dot)
@@ -231,7 +232,7 @@ func (r *Repo) restoreGitDir(ctx context.Context, t Turn) error {
 				dest = filepath.Join(r.work, dest)
 			}
 			if !ok || fileio.NormalizedPath(dest) != fileio.NormalizedPath(t.GitDir) {
-				return fmt.Errorf("Git 연결이 바뀜: %s", dot)
+				return lang.Errorf("Git 연결이 바뀜: %s", dot)
 			}
 		}
 		return r.repairGitDir(ctx, t)

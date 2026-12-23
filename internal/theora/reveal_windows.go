@@ -2,13 +2,14 @@ package theora
 
 import (
 	"errors"
-	"fmt"
 	"os/exec"
 	"runtime"
 
 	"github.com/go-ole/go-ole"
 	"github.com/go-ole/go-ole/oleutil"
 	"golang.org/x/sys/windows"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func openFileManager(path string) error {
@@ -26,7 +27,7 @@ func OpenBrowser(href string) error { return shellOpen(href, "") }
 // in our job. Ask the running desktop's own Application to do the launch.
 func shellOpen(target, args string) error {
 	if windows.GetShellWindow() == 0 {
-		return errors.New("Windows 바탕 화면 셸을 찾을 수 없습니다. 탐색기를 시작한 뒤 다시 시도하세요.")
+		return lang.Errorf("Windows 바탕 화면 셸을 찾을 수 없습니다. 탐색기를 시작한 뒤 다시 시도하세요.")
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -38,7 +39,7 @@ func shellOpen(target, args string) error {
 			defer ole.CoUninitialize()
 		case ok && e.Code() == uintptr(windows.RPC_E_CHANGED_MODE):
 		default:
-			return fmt.Errorf("Windows 셸 연결 준비 실패: %w", err)
+			return lang.Errorf("Windows 셸 연결 준비 실패: %w", err)
 		}
 	} else {
 		defer ole.CoUninitialize()
@@ -49,7 +50,7 @@ func shellOpen(target, args string) error {
 func launchFromDesktop(target, args string) error {
 	manager, err := oleutil.CreateObject("Shell.Application")
 	if err != nil {
-		return fmt.Errorf("Windows 셸 연결 실패: %w", err)
+		return lang.Errorf("Windows 셸 연결 실패: %w", err)
 	}
 	defer manager.Release()
 	shell, err := manager.QueryInterface(ole.IID_IDispatch)
@@ -63,7 +64,7 @@ func launchFromDesktop(target, args string) error {
 	}
 	defer collection.Clear()
 	if collection.ToIDispatch() == nil {
-		return errors.New("Windows 셸 창 목록을 읽을 수 없습니다")
+		return lang.Errorf("Windows 셸 창 목록을 읽을 수 없습니다")
 	}
 	const desktopClass, needDispatch = 8, 1 // SWC_DESKTOP, SWFO_NEEDDISPATCH
 	location := ole.NewVariant(ole.VT_I4, 0)
@@ -71,11 +72,11 @@ func launchFromDesktop(target, args string) error {
 	var hwnd int32
 	desk, err := oleutil.CallMethod(collection.ToIDispatch(), "FindWindowSW", &location, &root, desktopClass, &hwnd, needDispatch)
 	if err != nil {
-		return fmt.Errorf("Windows 바탕 화면 조회 실패: %w", err)
+		return lang.Errorf("Windows 바탕 화면 조회 실패: %w", err)
 	}
 	defer desk.Clear()
 	if desk.ToIDispatch() == nil {
-		return errors.New("Windows 바탕 화면이 열려 있지 않습니다")
+		return lang.Errorf("Windows 바탕 화면이 열려 있지 않습니다")
 	}
 	doc, err := oleutil.GetProperty(desk.ToIDispatch(), "Document")
 	if err != nil {
@@ -83,7 +84,7 @@ func launchFromDesktop(target, args string) error {
 	}
 	defer doc.Clear()
 	if doc.ToIDispatch() == nil {
-		return errors.New("Windows 바탕 화면 문서를 찾을 수 없습니다")
+		return lang.Errorf("Windows 바탕 화면 문서를 찾을 수 없습니다")
 	}
 	app, err := oleutil.GetProperty(doc.ToIDispatch(), "Application")
 	if err != nil {
@@ -91,7 +92,7 @@ func launchFromDesktop(target, args string) error {
 	}
 	defer app.Clear()
 	if app.ToIDispatch() == nil {
-		return errors.New("탐색기에 실행을 요청할 수 없습니다")
+		return lang.Errorf("탐색기에 실행을 요청할 수 없습니다")
 	}
 	result, err := oleutil.CallMethod(app.ToIDispatch(), "ShellExecute", target, args, "", "open", 1)
 	if result != nil {

@@ -3,13 +3,13 @@ package conversation
 import (
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // notebookText is a notebook field written as one string or as a list of lines.
@@ -60,7 +60,7 @@ func renderNotebook(raw []byte) (string, []codex.Image, error) {
 		} `json:"cells"`
 	}
 	if err := json.Unmarshal(raw, &notebook); err != nil || notebook.Cells == nil {
-		return "", nil, errors.New("Jupyter 노트북 형식이 아님")
+		return "", nil, lang.Errorf("Jupyter 노트북 형식이 아님")
 	}
 	var w notebookWords
 	for n, cell := range *notebook.Cells {

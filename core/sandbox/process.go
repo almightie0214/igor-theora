@@ -9,6 +9,8 @@ import (
 	"os"
 	"os/exec"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type process struct {
@@ -155,7 +157,7 @@ func (p *process) wait() {
 		p.note = note
 		if err != nil {
 			p.job.streams.closeReaders()
-			p.err = errors.Join(p.err, fmt.Errorf("프로세스 종료 실패 (PID %d · 작업 폴더 %s): %w", p.job.pid, p.dir, err))
+			p.err = errors.Join(p.err, lang.Errorf("프로세스 종료 실패 (PID %d · 작업 폴더 %s): %w", p.job.pid, p.dir, err))
 			return
 		}
 		p.exit = (<-exited).exit

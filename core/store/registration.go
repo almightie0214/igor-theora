@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // TrackRun only joins the set shutdown waits for. Admission belongs to
@@ -31,9 +32,9 @@ func (s *Store) TrackRun() (func() error, error) {
 	return leave, nil
 }
 
-var ErrTaskMissing = errors.New("없는 Task")
+var ErrTaskMissing = lang.Errorf("없는 Task")
 
-var ErrStopping = errors.New("앱을 끝내는 중입니다")
+var ErrStopping = lang.Errorf("앱을 끝내는 중입니다")
 
 func (s *Store) stopGate() string { return filepath.Join(s.home, "data", "stopping.lock") }
 
@@ -72,7 +73,7 @@ func (s *Store) startTask(id string) (func() error, error) {
 		return nil, err
 	}
 	if !acquired {
-		return nil, fmt.Errorf("Task %s 잠금을 이미 사용 중입니다(실행, 보관 또는 정리)", id)
+		return nil, lang.Errorf("Task %s 잠금을 이미 사용 중입니다(실행, 보관 또는 정리)", id)
 	}
 	return release, nil
 }
@@ -154,20 +155,20 @@ func (s *Store) UpdateTask(id, repo, base string, spec any) (string, error) {
 		return "", err
 	}
 	if running {
-		return "", fmt.Errorf("Task %s 이미 도는 중", id)
+		return "", lang.Errorf("Task %s 이미 도는 중", id)
 	}
 	old, err := readTaskRun(tx, id)
 	if err != nil {
 		return "", err
 	}
 	if old == nil {
-		return "", fmt.Errorf("없는 Task: %s", id)
+		return "", lang.Errorf("없는 Task: %s", id)
 	}
 	if err := old.Finished(id); err != nil {
 		return "", err
 	}
 	if old.protected() {
-		return "", errors.New("검토 또는 반영 중인 Task 명세는 변경할 수 없습니다")
+		return "", lang.Errorf("검토 또는 반영 중인 Task 명세는 변경할 수 없습니다")
 	}
 	diffs, err := specChanges(old.Spec, data)
 	if err != nil || diffs == "" {

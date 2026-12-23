@@ -15,6 +15,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 	"github.com/almightie0214/igor-theora/core/taskloop"
@@ -192,7 +193,7 @@ func (e *Engine) sweepBox(ctx context.Context, name string, stall time.Duration)
 		err = json.Unmarshal(data, &r)
 	}
 	if err == nil && (!filepath.IsAbs(r.Dir) || filepath.Base(r.Dir)+".json" != filepath.Base(name) || !strings.HasPrefix(filepath.Base(r.Dir), "theora-sandbox-")) {
-		err = errors.New("잘못된 샌드박스 상태 경로")
+		err = lang.Errorf("잘못된 샌드박스 상태 경로")
 	}
 	if err != nil {
 		e.cleanupResult(name, fmt.Errorf("%s: %w", name, err))
@@ -210,7 +211,7 @@ func (e *Engine) sweepWorkers(root string) error {
 		return err
 	}
 	if !info.IsDir() {
-		return fmt.Errorf("잘못된 프로젝트 폴더: %s", root)
+		return lang.Errorf("잘못된 프로젝트 폴더: %s", root)
 	}
 	// Walk only projects/<project>/conversations/<id>. Glob would suppress
 	// permission errors, and a linked intermediate directory must not be followed.

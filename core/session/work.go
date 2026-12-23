@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
@@ -215,7 +216,7 @@ func (s *conversation) backgroundWorker(id uint64) (Executor, uint64, error) {
 	if !ok {
 		workerID = id
 	} else if workerID == 0 {
-		return nil, 0, fmt.Errorf("백그라운드 명령 %d은 하네스가 다시 시작되어 끊겼다", id)
+		return nil, 0, lang.Errorf("백그라운드 명령 %d은 하네스가 다시 시작되어 끊겼다", id)
 	}
 	e, err := s.Tools.OpenExecutor()
 	return e, workerID, err

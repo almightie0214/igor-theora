@@ -1,16 +1,18 @@
 package theora
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -21,10 +23,56 @@ type pushFailure struct {
 	At     time.Time `json:"at"`
 }
 
+func noticeTitle(l lang.Language, kind, task string) string {
+	switch kind {
+	case "question":
+		return l.Say("답 기다림")
+	case "permission":
+		return l.Say("허락 기다림")
+	case "landing":
+		return l.Say("%s 착륙", task)
+	}
+	return l.Say("%s 멈춤", task)
+}
+
+type phoneNotice struct {
+	Title        string `json:"title"`
+	Body         string `json:"body,omitempty"`
+	Tag          string `json:"tag"`
+	Conversation string `json:"conversation,omitempty"`
+	Task         string `json:"task,omitempty"`
+}
+
+// phoneNotices is what the service worker shows after a push, which itself carries no words.
+func (a *consoleAPI) phoneNotices(*http.Request) (any, error) {
+	l, notices := a.language(), []phoneNotice{}
+	rows, err := a.conversations.List("")
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range rows {
+		if c.AskID != "" {
+			notices = append(notices, phoneNotice{Title: noticeTitle(l, c.AskKind, ""), Body: cmp.Or(c.Title, c.ID) + " · " + c.AskSummary, Tag: c.ID + "/" + c.AskID, Conversation: c.ID})
+		}
+	}
+	d, err := a.db.LatestNotice()
+	if err != nil {
+		return nil, err
+	}
+	if d != nil {
+		n := phoneNotice{Title: noticeTitle(l, d.Kind, d.Task), Tag: d.Task, Conversation: d.Conversation, Task: d.Task}
+		if d.Choice != "canceled" {
+			n.Body = strings.Join(strings.Fields(d.Choice+d.Reason), " ")
+		}
+		notices = append(notices, n)
+	}
+	return notices, nil
+}
+
 func (a *consoleAPI) pushKey(*http.Request) (any, error) {
 	key, err := loadVAPID(a.profile)
 	if err != nil {
-		return nil, &apiError{500, fmt.Sprintf("VAPID 키 열기 실패: %v", err)}
+		return nil, &apiError{500, lang.Errorf("VAPID 키 열기 실패: %v", err)}
 	}
 	return map[string]string{"public_key": key.public}, nil
 }
@@ -35,11 +83,11 @@ func subscriptionEndpoint(r *http.Request) (string, error) {
 	}
 	d := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20))
 	if d.Decode(&body) != nil || !errors.Is(d.Decode(new(any)), io.EOF) {
-		return "", &apiError{400, "구독 JSON을 읽을 수 없음"}
+		return "", &apiError{400, lang.Errorf("구독 JSON을 읽을 수 없음")}
 	}
 	u, err := url.Parse(body.Endpoint)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" {
-		return "", &apiError{400, "endpoint에는 HTTPS 절대 URL을 지정하세요"}
+		return "", &apiError{400, lang.Errorf("endpoint에는 HTTPS 절대 URL을 지정하세요")}
 	}
 	return body.Endpoint, nil
 }
@@ -63,18 +111,18 @@ func (a *consoleAPI) unsubscribePush(r *http.Request) (any, error) {
 func (a *consoleAPI) dispatchPush(ctx context.Context, cursor store.PushCursor, sends *sync.WaitGroup) store.PushCursor {
 	id, notices, err := a.db.PushAfter(cursor)
 	if err != nil {
-		a.pushFailed("", 0, fmt.Errorf("결정 조회 실패: %w", err))
+		a.pushFailed("", 0, lang.Errorf("결정 조회 실패: %w", err))
 		return cursor
 	}
 	if len(notices) == 0 {
 		return id
 	}
 	for _, n := range notices {
-		a.output.publish(DesktopEvent{PushNotice: n})
+		a.output.publish(DesktopEvent{PushNotice: n, Title: noticeTitle(a.language(), n.Kind, n.Task)})
 	}
 	subs, err := a.db.PushSubscriptions()
 	if err != nil {
-		a.pushFailed("", 0, fmt.Errorf("구독 조회 실패: %w", err))
+		a.pushFailed("", 0, lang.Errorf("구독 조회 실패: %w", err))
 		return id
 	}
 	if len(subs) == 0 {
@@ -83,7 +131,7 @@ func (a *consoleAPI) dispatchPush(ctx context.Context, cursor store.PushCursor, 
 	sends.Go(func() {
 		key, err := loadVAPID(a.profile)
 		if err != nil {
-			a.pushFailed("", 0, fmt.Errorf("VAPID 키 열기 실패: %w", err))
+			a.pushFailed("", 0, lang.Errorf("VAPID 키 열기 실패: %w", err))
 			return
 		}
 		for _, sub := range subs {
@@ -133,7 +181,7 @@ func (a *consoleAPI) pushFailed(host string, status int, err error) {
 	defer a.mu.Unlock()
 	f := &pushFailure{Host: host, Status: status, At: time.Now().UTC()}
 	if err != nil {
-		f.Error = err.Error()
+		f.Error = a.language().Error(err)
 	}
 	a.lastPushFailure = f
 }

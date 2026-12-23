@@ -11,11 +11,12 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 const turnEnd Reason = "turn_end"
 
-var interrupted = errors.New("사람이 멈춤")
+var interrupted = lang.Errorf("사람이 멈춤")
 
 // expandUserPath resolves ~ to profile, which the program's entry point checked is absolute.
 func expandUserPath(profile, path string) string {

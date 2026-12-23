@@ -4,9 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type TaskOrigin struct {
@@ -70,7 +71,7 @@ func (s *Store) AddConversationTask(id, repo, base string, spec any, words []int
 			return err
 		}
 		if received != len(words) {
-			return errors.New("도우미가 받지 않은 사람 원문 순번")
+			return lang.Errorf("도우미가 받지 않은 사람 원문 순번")
 		}
 		var err error
 		task, err = addTask(tx, repo, base, spec, id, words)
@@ -126,7 +127,7 @@ func (s *Store) SetTodos(id string, items []Todo, human bool) error {
 		}
 		for i, item := range items {
 			if strings.TrimSpace(item.Body) == "" {
-				return errors.New("할 일 본문이 비어 있음")
+				return lang.Errorf("할 일 본문이 비어 있음")
 			}
 			if _, err := tx.Exec("INSERT INTO todos(conversation_id,position,body,status,source_seq) VALUES(?,?,?,?,?)", id, i+1, item.Body, item.Status, item.SourceSeq); err != nil {
 				return err

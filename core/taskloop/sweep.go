@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -103,7 +104,7 @@ func sweepTask(home string, task store.RunFolders) error {
 	rel, err := filepath.Rel(root, task.Run)
 	parts := strings.Split(filepath.ToSlash(rel), "/")
 	if err != nil || !filepath.IsLocal(rel) || len(parts) != 3 || parts[1] != "runs" || !strings.HasPrefix(parts[2], task.ID+"-") {
-		return fmt.Errorf("잘못된 Task 실행 경로: %s", task.Run)
+		return lang.Errorf("잘못된 Task 실행 경로: %s", task.Run)
 	}
 	entries, err := readRunDirectory(home, task.Run)
 	if err != nil {
@@ -126,7 +127,7 @@ func readRunDirectory(home, dir string) ([]os.DirEntry, error) {
 	}
 	rel, err := filepath.Rel(home, dir)
 	if err != nil || !filepath.IsLocal(rel) || fileio.NormalizedPath(real) != fileio.NormalizedPath(filepath.Join(base, rel)) {
-		return nil, fmt.Errorf("잘못된 정리 경로: %s", dir)
+		return nil, lang.Errorf("잘못된 정리 경로: %s", dir)
 	}
 	return os.ReadDir(dir)
 }

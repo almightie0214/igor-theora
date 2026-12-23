@@ -6,6 +6,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // Decision returns the response and the account that produced it. A rejected
@@ -74,5 +75,5 @@ func (roles Roles) LookupUsage(ctx context.Context, d codex.Destination, id stri
 		}
 		return codex.NewClient(auth, codex.OpenAIOptions(), roles.pool.http).LookupUsage(ctx, id)
 	}
-	return codex.Usage{}, false, errors.New("사용량 확인에 기존 계정이 필요합니다")
+	return codex.Usage{}, false, lang.Errorf("사용량 확인에 기존 계정이 필요합니다")
 }

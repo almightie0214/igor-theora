@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func (s *Store) Tell(task, body string) (string, error) {
@@ -30,7 +32,7 @@ func (s *Store) tell(conversation, task, body string) (string, int64, error) {
 			if t != nil {
 				return t.Finished(task)
 			}
-			return fmt.Errorf("없는 Task: %s", task)
+			return lang.Errorf("없는 Task: %s", task)
 		}
 		if err != nil {
 			return err
@@ -58,7 +60,7 @@ func (s *Store) Withdraw(task string, mid int64) error {
 			return err
 		}
 		if delivered != nil {
-			return errors.New("이미 전해짐")
+			return lang.Errorf("이미 전해짐")
 		}
 		if _, err := tx.Exec("DELETE FROM messages WHERE id=?", mid); err != nil {
 			return err

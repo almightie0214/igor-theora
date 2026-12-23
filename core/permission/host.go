@@ -1,11 +1,12 @@
 package permission
 
 import (
-	"errors"
 	"net"
 	"strings"
 
 	"golang.org/x/net/idna"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func NormalizeHost(name string) (string, error) {
@@ -15,7 +16,7 @@ func NormalizeHost(name string) (string, error) {
 	host, err := idna.Lookup.ToASCII(name)
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
 	if err != nil || host == "" || strings.Contains(host, "..") || strings.HasPrefix(host, ".") {
-		return "", errors.New("잘못된 호스트 이름")
+		return "", lang.Errorf("잘못된 호스트 이름")
 	}
 	if ip := net.ParseIP(host); ip != nil {
 		return ip.String(), nil

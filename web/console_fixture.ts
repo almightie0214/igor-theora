@@ -125,7 +125,8 @@ const browser = (window as unknown as {happyDOM: {setViewport(size: {width: numb
 beforeEach(() => {
   browser.setViewport({width: 1440})
   replies = new Map<string, unknown>([
-    ['/api/settings/providers', {custom_providers:[]}], ['/api/tasks', []], ['/api/conversations', []], ['/api/accounts', {accounts: []}], ['/api/health', {ok:true}],
+    ['/api/settings/providers', {custom_providers:[]}], ['/api/settings/console', {language: 'ko', languages: [{id: 'ko', name: '한국어'}, {id: 'en', name: 'English'}]}],
+    ['/api/tasks', []], ['/api/conversations', []], ['/api/accounts', {accounts: []}], ['/api/health', {ok:true}],
     ['/api/projects', [{repo, name: 'Orchard'}]], ['/api/projects/branch', {branch: 'main'}],
     ['/api/models/used', {models: [], problems: {}, effort_candidates: []}], ['/api/conversations/defaults', {mode: 'default',model:null}], ['/api/permissions', {rules: []}],
   ])

@@ -2,13 +2,13 @@ package conversation
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"math"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/session"
@@ -17,7 +17,7 @@ import (
 // SetMode changes one conversation's mode.
 func (e *Engine) SetMode(id, mode string) error {
 	if !permission.ValidMode(mode) {
-		return errors.New("알 수 없는 권한 모드")
+		return lang.Errorf("알 수 없는 권한 모드")
 	}
 	e.mu.Lock()
 	l := e.active[id]
@@ -60,7 +60,7 @@ func (m chatModel) bind() (session.Provider, config.ChatTarget, error) {
 		return nil, m.l.model, e.providerErr
 	}
 	if e.chatModels == nil {
-		return nil, m.l.model, errors.New("provider: 역할 설정 없음")
+		return nil, m.l.model, lang.Errorf("provider: 역할 설정 없음")
 	}
 	p, err := e.chatModels(m.l.model)
 	return p, m.l.model, err
@@ -162,7 +162,7 @@ func (e *Engine) DeleteRule(n int, expected permission.Rule) error {
 
 func (e *Engine) SetSandboxIdleSeconds(seconds int64) error {
 	if seconds < 1 || seconds > math.MaxInt64/int64(time.Second) {
-		return errors.New("대기 시간은 1초 이상이어야 합니다")
+		return lang.Errorf("대기 시간은 1초 이상이어야 합니다")
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()

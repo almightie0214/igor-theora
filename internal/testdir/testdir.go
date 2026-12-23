@@ -108,7 +108,7 @@ var start = sync.OnceValues(func() (lockErr, sweepErr error) {
 	var ok bool
 	heldLock, ok, lockErr = fileio.TryLockFile(lock)
 	if lockErr == nil && !ok {
-		lockErr = fmt.Errorf("시험 폴더 잠금을 다른 프로세스가 쥐고 있음: %s", lock)
+		lockErr = fmt.Errorf("another process holds the test folder lock: %s", lock)
 	}
 	if lockErr == nil {
 		sweepErr = sweep(root)

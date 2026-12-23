@@ -7,6 +7,7 @@ import { rowTime, timeOf } from './detail'
 import { useRead } from './useRead'
 import type { TurnStart } from './conversation'
 import { useMenu } from './menu'
+import { say } from './text'
 
 type Counts = { at?: string; path: string; added: number | null; deleted: number | null; large?: boolean }
 type Comparison = { base: string; end: string; files: Counts[] }
@@ -46,14 +47,14 @@ function TaskPatch({ path, file }: { path: string; file: string }) {
     }
     return groups
   }, [patch])
-  return <>{!snap && <div className="dim" role="status">읽는 중…</div>}{snap?.error && <div role="alert" className="interp">{snap.error}</div>}
-    {!!blocks.length && <div className="hunk" role="region" aria-label={file + ' 변경'}>{blocks.map((b, i) =>
+  return <>{!snap && <div className="dim" role="status">{say('읽는 중…')}</div>}{snap?.error && <div role="alert" className="interp">{snap.error}</div>}
+    {!!blocks.length && <div className="hunk" role="region" aria-label={say('{file} 변경', {file})}>{blocks.map((b, i) =>
       <div className={b.kind} key={i}>{b.kind !== 'h' && <><span className="n">{b.numbers.join('\n')}</span><span>{b.signs.join('\n')}</span></>}
         <span>{b.lines.join('\n')}</span></div>)}</div>}
-    {snap?.data?.truncated && <div className="dim">256KB에서 자름</div>}</>
+    {snap?.data?.truncated && <div className="dim">{say('256KB에서 자름')}</div>}</>
 }
 
-export const totals = (files: Counts[]) => <>파일 {files.length}개 · <span className="plus">+{files.reduce((n, f) => n + (f.added ?? 0), 0)}</span> <span
+export const totals = (files: Counts[]) => <>{say('파일 {n}개', {n: files.length})}{' · '}<span className="plus">+{files.reduce((n, f) => n + (f.added ?? 0), 0)}</span> <span
   className="minus">−{files.reduce((n, f) => n + (f.deleted ?? 0), 0)}</span></>
 
 function Files({ files, summary, open: initial = '', patch, actions }: {
@@ -67,7 +68,7 @@ function Files({ files, summary, open: initial = '', patch, actions }: {
       return <Fragment key={f.path}><div className="dfile"><button aria-expanded={open} title={f.path}
         onClick={() => setFile(open ? '' : f.path)}><Icon name={open ? 'down' : 'chev'}/><span className="p">{f.path}</span>
         {f.at && <time dateTime={f.at} title={f.at}>{rowTime(f.at)}</time>}
-        {f.large ? <span className="dim">2MB 넘음</span> : f.added === null ? <span className="dim">이진</span> : <><span className="plus">+{f.added}</span><span className="minus">−{f.deleted}</span></>}</button>
+        {f.large ? <span className="dim">{say('2MB 넘음')}</span> : f.added === null ? <span className="dim">{say('이진')}</span> : <><span className="plus">+{f.added}</span><span className="minus">−{f.deleted}</span></>}</button>
         {actions(f.path, open)}</div>
         {open && patch(f.path)}</Fragment>
     })}
@@ -78,7 +79,7 @@ export function Changes({ task, piece, version }: { task: string; piece: string;
   const path = taskEndpoint(task) + '/diff' + (piece ? '?' + new URLSearchParams({piece}) : '')
   const read = useRead<Comparison>(path, version)
   const diff = read?.data
-  return <>{!read && <div role="status" className="dim">읽는 중…</div>}{read?.error && <div role="alert" className="interp">{read.error}</div>}
+  return <>{!read && <div role="status" className="dim">{say('읽는 중…')}</div>}{read?.error && <div role="alert" className="interp">{read.error}</div>}
     {diff?.base && diff.end && <Files key={diff.base + ':' + diff.end} files={diff.files}
       summary={<><span className="mono" title={diff.base}>{diff.base.slice(0, 7)}</span> → <span className="mono" title={diff.end}>{diff.end.slice(0, 7)}</span></>}
       patch={file => <TaskPatch path={path + (path.includes('?') ? '&' : '?') + new URLSearchParams({file})} file={file}/>}
@@ -92,9 +93,9 @@ function ConversationPatch({ path, file, turn, version, hit, commented, add }: {
 }) {
   const read = useRead<Patch>(path + '&' + new URLSearchParams({file}), version)
   const lines = useMemo(() => read?.data?.patch ? patchLines(read.data.patch) : [], [read?.data?.patch])
-  return <>{!read && <div className="dim" role="status">읽는 중…</div>}{read?.error && <div role="alert" className="interp">{read.error}</div>}
-    {!!lines.length && <CodeLines path={file} turn={turn} lines={lines} hit={hit} commented={commented} add={add} label={file + ' 변경'}/>}
-    {read?.data?.truncated && <div className="dim">256KB에서 자름</div>}</>
+  return <>{!read && <div className="dim" role="status">{say('읽는 중…')}</div>}{read?.error && <div role="alert" className="interp">{read.error}</div>}
+    {!!lines.length && <CodeLines path={file} turn={turn} lines={lines} hit={hit} commented={commented} add={add} label={say('{file} 변경', {file})}/>}
+    {read?.data?.truncated && <div className="dim">{say('256KB에서 자름')}</div>}</>
 }
 
 /** What this conversation changed: one turn (its start → the next turn's start) or the whole conversation (first turn's start → now). */
@@ -106,20 +107,20 @@ export function ConversationChanges({ conversation, turns, turn, file, hit, vers
   const read = useRead<TurnDiff>(path, version)
   const diff = read?.data
   const {show: menu, setShow: setMenu, box: picker, onKeyDown} = useMenu()
-  const name = (t: string | number) => t === 'all' ? '대화 전체' : '턴 ' + t
-  const span = !diff ? '' : turn === 'all' ? '첫 턴 시작 전 → 지금' : name(diff.from) + ' 시작 전 → ' + (diff.to ? name(diff.to) + ' 시작 전' : '지금')
+  const name = (t: string | number) => t === 'all' ? say('대화 전체') : say('턴 {t}', {t})
+  const span = !diff ? '' : turn === 'all' ? say('첫 턴 시작 전 → 지금') : diff.to ? say('{from} 시작 전 → {to} 시작 전', {from: name(diff.from), to: name(diff.to)}) : say('{from} 시작 전 → 지금', {from: name(diff.from)})
   return <>
     <div className="subbar" ref={picker} onKeyDown={onKeyDown}>
-      <button className="qbtn" aria-haspopup="menu" aria-expanded={menu} title="턴 고르기" aria-label={'턴 고르기: ' + name(turn)} onClick={() => setMenu(!menu)}>{name(turn)}</button>
+      <button className="qbtn" aria-haspopup="menu" aria-expanded={menu} title={say('턴 고르기')} aria-label={say('턴 고르기: {name}', {name: name(turn)})} onClick={() => setMenu(!menu)}>{name(turn)}</button>
       {diff?.files && <span className="dim">{span} · {totals(diff.files)}</span>}
-      {menu && <div className="menu on card turn-menu" role="menu" aria-label="턴">{[{seq: 'all', at: ''}, ...[...turns].reverse()].map(t =>
+      {menu && <div className="menu on card turn-menu" role="menu" aria-label={say('턴')}>{[{seq: 'all', at: ''}, ...[...turns].reverse()].map(t =>
         <button key={t.seq} role="menuitem" aria-current={String(t.seq) === turn || undefined} onClick={() => { setMenu(false); choose(String(t.seq)) }}>
           {name(t.seq)}{t.at && <span className="r">{timeOf(t.at)}</span>}</button>)}</div>}
     </div>
     <div className="pbody">
-      {!read && <div className="dim" role="status">읽는 중…</div>}{read?.error && <div role="alert" className="interp">{read.error}</div>}
+      {!read && <div className="dim" role="status">{say('읽는 중…')}</div>}{read?.error && <div role="alert" className="interp">{read.error}</div>}
       {diff?.files && <Files key={turn} files={diff.files} open={file}
         patch={f => <ConversationPatch path={path} file={f} turn={turn} version={version} hit={f === file ? hit : undefined} commented={commented} add={add}/>}
-        actions={f => <IconButton name="file" label="파일 보기" className="ib-sm" onClick={() => openFile(f)}/>}/>}
+        actions={f => <IconButton name="file" label={say('파일 보기')} className="ib-sm" onClick={() => openFile(f)}/>}/>}
     </div></>
 }

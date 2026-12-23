@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { WordOutline } from './conversation'
 import { timeOf } from './detail'
+import { say } from './text'
 
 export function ChatOutline({chat, words, loaded, changed, jump}: {
   chat: RefObject<HTMLDivElement | null>; words: WordOutline[]; loaded: number; changed: Set<number>; jump: (seq: number) => void
@@ -47,15 +48,15 @@ export function ChatOutline({chat, words, loaded, changed, jump}: {
   return <div className="chat-outline" onMouseEnter={() => setOpen(v => v || 'hover')} onMouseLeave={() => setOpen(v => v === 'hover' ? '' : v)}
     onBlur={e => {if (!e.currentTarget.contains(e.relatedTarget)) setOpen('')}}
     onKeyDown={e => {if (e.key === 'Escape') close()}}>
-    <button ref={rail} className="outline-rail" aria-label="채팅 이력 바로가기" aria-expanded={!!open}
+    <button ref={rail} className="outline-rail" aria-label={say('채팅 이력 바로가기')} aria-expanded={!!open}
       onFocus={e => {if (e.currentTarget.matches(':focus-visible')) setOpen('focus')}}
       onClick={() => setOpen(v => v === 'focus' ? '' : 'focus')}>
       {ticks}
     </button>
-    {open && <nav ref={list} role="navigation" className="outline-list card" aria-label="채팅 이력 바로가기">
+    {open && <nav ref={list} role="navigation" className="outline-list card" aria-label={say('채팅 이력 바로가기')}>
       {words.map(({seq,summary,recorded_at},i) => <button key={seq} title={summary} aria-current={seq === active ? 'location' : undefined}
         onClick={() => {close(); jump(seq)}}>
-        <span>{i+1}</span><span>{summary}</span>{changed.has(seq) && <small>변경</small>}<time dateTime={recorded_at}>{timeOf(recorded_at)}</time>
+        <span>{i+1}</span><span>{summary}</span>{changed.has(seq) && <small>{say('변경')}</small>}<time dateTime={recorded_at}>{timeOf(recorded_at)}</time>
       </button>)}
     </nav>}
   </div>

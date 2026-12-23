@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 	"os/exec"
 	"slices"
@@ -31,9 +32,9 @@ func validateBase(ctx context.Context, g Task) (string, error) {
 	out, err := userGit(ctx, g.Repo, nil, nil, "show-ref", "--verify", ref)
 	if err != nil {
 		if gitops.NotRepository(err) {
-			return "", fmt.Errorf("Git 저장소가 아니어서 Task를 등록할 수 없음 (%s): %w", g.Repo, err)
+			return "", lang.Errorf("Git 저장소가 아니어서 Task를 등록할 수 없음 (%s): %w", g.Repo, err)
 		}
-		return "", fmt.Errorf("로컬 base 브랜치 %q: %w", g.Base, err)
+		return "", lang.Errorf("로컬 base 브랜치 %q: %w", g.Base, err)
 	}
 	oid, _, _ := strings.Cut(string(out), " ")
 	if err := g.checkExclusions(ctx, oid); err != nil {
@@ -120,7 +121,7 @@ func refuseLFS(ctx context.Context, repo, commit string) error {
 		_, path, _ := strings.Cut(match, ":")
 		paths = append(paths, path)
 	}
-	return fmt.Errorf("이 base는 Git LFS를 써서(%s) Theora가 지원하지 않음", strings.Join(paths, ", "))
+	return lang.Errorf("이 base는 Git LFS를 써서(%s) Theora가 지원하지 않음", strings.Join(paths, ", "))
 }
 
 func (g localGit) value(ctx context.Context, dir string, args ...string) (string, error) {
@@ -155,7 +156,7 @@ func (r *run) target(ctx context.Context) (targetBase, error) {
 	remoteRef := "refs/remotes/origin/" + r.task.Base
 	_, err = userGit(ctx, repo, nil, nil, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--refmap=", "origin", "+refs/heads/"+r.task.Base+":"+remoteRef)
 	if err != nil {
-		return t, errors.New("origin의 대상 브랜치를 가져올 수 없습니다")
+		return t, lang.Errorf("origin의 대상 브랜치를 가져올 수 없습니다")
 	}
 	t.remote, err = userValue(ctx, repo, "rev-parse", "--verify", remoteRef)
 	if err == nil {
@@ -210,7 +211,7 @@ func (g localGit) commitTree(ctx context.Context, dir, tree, message string, par
 func checkTracked(paths []byte, excludes []string) error {
 	for path := range strings.SplitSeq(string(paths), "\x00") {
 		if path != "" && !snapshot.Covers(excludes, path) {
-			return fmt.Errorf("Git이 추적하는 %q 파일이나 상위 폴더는 exclude로 제외할 수 없습니다", path)
+			return lang.Errorf("Git이 추적하는 %q 파일이나 상위 폴더는 exclude로 제외할 수 없습니다", path)
 		}
 	}
 	return nil

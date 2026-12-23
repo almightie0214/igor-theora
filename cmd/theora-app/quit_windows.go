@@ -14,6 +14,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/internal/theora"
 	"golang.org/x/sys/windows"
 )
@@ -156,13 +157,13 @@ func (d *desktop) serveQuit() error {
 						continue
 					}
 				}
-				d.post(func() { d.report(e.Error()) })
+				d.post(func() { d.report(e) })
 				return
 			}
 			go d.replyQuit(pipe)
 			next, e := listen(0)
 			if e != nil {
-				d.post(func() { d.report(e.Error()) })
+				d.post(func() { d.report(e) })
 				return
 			}
 			pipe = next
@@ -221,7 +222,7 @@ func requestQuit(home string, report func(string)) error {
 	if err = connectQuit(pipe, pid, report); err != nil {
 		return err
 	}
-	report("앱 프로세스 종료 대기")
+	report(config.Language(home).Say("앱 프로세스 종료 대기"))
 	if _, err = windows.WaitForSingleObject(process, windows.INFINITE); err != nil {
 		return err
 	}
@@ -230,7 +231,7 @@ func requestQuit(home string, report func(string)) error {
 		return err
 	}
 	if code != 0 {
-		return fmt.Errorf("앱 종료 코드 %d", code)
+		return lang.Errorf("앱 종료 코드 %d", code)
 	}
 	return nil
 }
@@ -262,7 +263,7 @@ func readReply(pipe windows.Handle, expected uint32, report func(string)) error 
 		return err
 	}
 	if expected != pid {
-		return errors.New("종료 응답을 보낸 프로그램이 실행 중인 앱과 다릅니다")
+		return lang.Errorf("종료 응답을 보낸 프로그램이 실행 중인 앱과 다릅니다")
 	}
 	lines := bufio.NewScanner(f)
 	for lines.Scan() {
@@ -286,7 +287,7 @@ func quitInstalled() error {
 	steps := make(chan string)
 	done := make(chan error, 1)
 	go func() { done <- requestQuit(home, func(s string) { steps <- s }) }()
-	last := "앱과 서버의 종료 응답 대기"
+	last := config.Language(home).Say("앱과 서버의 종료 응답 대기")
 	idle := time.NewTimer(time.Minute)
 	defer idle.Stop()
 	fmt.Println(last)
@@ -301,7 +302,7 @@ func quitInstalled() error {
 				idle.Reset(time.Minute)
 			}
 		case <-idle.C:
-			return fmt.Errorf("%s · 1분 동안 진행 단계가 바뀌지 않았습니다. 앱에서 종료 상태를 확인하세요", last)
+			return lang.Errorf("%s · 1분 동안 진행 단계가 바뀌지 않았습니다. 앱에서 종료 상태를 확인하세요", last)
 		}
 	}
 }

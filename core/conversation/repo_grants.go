@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
@@ -51,7 +52,7 @@ func (l *live) retainRepos(roots []string, stall time.Duration) error {
 		return err
 	}
 	if err = fileio.WriteFile(g.name, data, 0600); err != nil {
-		return fmt.Errorf("저장소 권한 회수 기록 %s: %w", g.name, err)
+		return lang.Errorf("저장소 권한 회수 기록 %s: %w", g.name, err)
 	}
 	g.roots = next
 	l.retained[l.c.ID] = g

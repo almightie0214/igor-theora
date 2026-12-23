@@ -17,6 +17,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/internal/theora"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -52,7 +53,7 @@ func (d *desktop) save(p preferences) {
 		err = fileio.WriteFile(d.configPath(), data, 0600)
 	}
 	if err != nil {
-		d.report("앱 설정 저장 실패 · " + err.Error())
+		d.report(lang.Errorf("앱 설정 저장 실패 · %w", err))
 		return
 	}
 	d.settings = p
@@ -146,7 +147,7 @@ func (d *desktop) open() {
 	}
 	login, err := d.session.Login()
 	if err != nil {
-		d.problem("창 로그인 실패", err, d.open)
+		d.problem(d.language().Say("창 로그인 실패"), err, d.open)
 		return
 	}
 	// The login redirect preserves this fragment without sending it to the server.
@@ -251,8 +252,10 @@ type appError struct {
 	Read       bool      `json:"read"`
 }
 
-func (d *desktop) report(text string) {
-	d.addError(text)
+func (d *desktop) language() lang.Language { return config.Language(d.home) }
+
+func (d *desktop) report(err error) {
+	d.addError(d.language().Error(err))
 	d.render()
 }
 
@@ -277,10 +280,10 @@ func (d *desktop) render() {
 	state := map[string]any{"maximised": d.window.IsMaximised(), "connectionError": d.connectionError, "quit": d.settings.QuitOnClose, "startup": auto, "errors": d.errors, "helper": helper, "repairing": d.repairing, "registration": d.registration}
 	state["portNotice"] = d.portNotice
 	if err != nil {
-		state["error"] = err.Error()
+		state["error"] = d.language().Error(err)
 	}
 	if problem != nil {
-		state["helperError"] = problem.Error()
+		state["helperError"] = d.language().Error(problem)
 	}
 	data, _ := json.Marshal(state)
 	d.script(fmt.Sprintf("window.theoraDesktop=%s;dispatchEvent(new Event('theora-desktop'))", data))
@@ -290,7 +293,7 @@ func (d *desktop) browser() {
 	if d.session != nil {
 		href, err := d.session.Login()
 		if err != nil {
-			d.problem("브라우저 로그인 실패", err, d.browser)
+			d.problem(d.language().Say("브라우저 로그인 실패"), err, d.browser)
 			return
 		}
 		d.external(href)
@@ -303,7 +306,7 @@ func (d *desktop) external(href string) {
 		return
 	}
 	if err := theora.OpenBrowser(href); err != nil {
-		d.report("기본 브라우저 열기 실패 · " + err.Error())
+		d.report(lang.Errorf("기본 브라우저 열기 실패 · %w", err))
 	}
 }
 
@@ -376,7 +379,7 @@ func (d *desktop) command(msg string) {
 	case "startup-on", "startup-off":
 		on := msg == "startup-on"
 		if _, err := d.startup(&on); err != nil {
-			d.report(err.Error())
+			d.report(err)
 		}
 		d.render()
 	case "sandbox-status":
@@ -423,10 +426,7 @@ func (d *desktop) checkRegistration() {
 	go func() {
 		err := sandbox.CheckRegistration(d.app.Context())
 		d.post(func() {
-			d.registration = ""
-			if err != nil {
-				d.registration = err.Error()
-			}
+			d.registration = d.language().Error(err)
 			d.render()
 		})
 	}()
@@ -444,7 +444,7 @@ func (d *desktop) repair(action string) {
 			d.repairing = ""
 			d.checkRegistration()
 			if err != nil {
-				d.addError(err.Error())
+				d.addError(d.language().Error(err))
 			}
 			d.render()
 		})

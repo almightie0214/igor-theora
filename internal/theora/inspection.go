@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -17,7 +18,7 @@ import (
 func (a *consoleAPI) sessionPath(r *http.Request) (string, bool, error) {
 	id, err := strconv.ParseInt(r.PathValue("sid"), 10, 64)
 	if err != nil {
-		return "", false, &apiError{404, "없는 세션"}
+		return "", false, &apiError{404, lang.Errorf("없는 세션")}
 	}
 	return a.db.TranscriptPath(r.PathValue("id"), id)
 }
@@ -55,7 +56,7 @@ func (a *consoleAPI) diff(r *http.Request) (any, error) {
 		return a.look(a.reviewDiff)(r)
 	}
 	if query.Has("piece") && piece == "" {
-		return nil, &apiError{404, "없는 조각"}
+		return nil, &apiError{404, lang.Errorf("없는 조각")}
 	}
 	span, err := a.db.DiffRange(task, piece)
 	if err != nil {
@@ -63,7 +64,7 @@ func (a *consoleAPI) diff(r *http.Request) (any, error) {
 	}
 	file := query.Get("file")
 	if file != "" && (!filepath.IsLocal(file) || file == "." || filepath.ToSlash(filepath.Clean(file)) != file) {
-		return nil, &apiError{400, "올바르지 않은 파일 경로"}
+		return nil, &apiError{400, lang.Errorf("올바르지 않은 파일 경로")}
 	}
 	dir := filepath.Join(filepath.Dir(filepath.Dir(span.RunDir)), "internal.git")
 	var result snapshot.Comparison

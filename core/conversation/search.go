@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -12,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
@@ -19,10 +19,10 @@ import (
 func search(ctx context.Context, project, profile, pattern, path, glob string, around int, canRead func(string) (bool, error)) (*sandbox.SearchResult, error) {
 	re, err := regexp.Compile(pattern)
 	if err != nil {
-		return nil, fmt.Errorf("검색 정규식 오류: %w", err)
+		return nil, lang.Errorf("검색 정규식 오류: %w", err)
 	}
 	if _, err := filepath.Match(glob, ""); err != nil {
-		return nil, fmt.Errorf("검색 파일 패턴 오류: %w", err)
+		return nil, lang.Errorf("검색 파일 패턴 오류: %w", err)
 	}
 	root := permission.Absolute(project, profile, path)
 	info, err := os.Stat(root)
@@ -139,7 +139,7 @@ func searchGitFiles(ctx context.Context, root string, visit func(string) error) 
 	cmd.Env = append(cmd.Env, "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0")
 	data, err := cmd.Output()
 	if err != nil {
-		return fmt.Errorf("git ls-files 실패: %w", err)
+		return lang.Errorf("git ls-files 실패: %w", err)
 	}
 	for name := range bytes.SplitSeq(bytes.TrimSuffix(data, []byte{0}), []byte{0}) {
 		if len(name) > 0 {

@@ -17,6 +17,7 @@ import (
 	"syscall"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type MCPServer struct {
@@ -35,7 +36,7 @@ var serverName = regexp.MustCompile(`^[a-z0-9-]{1,16}$`)
 // ValidateMCP checks one entry the way LoadMCP does.
 func ValidateMCP(name string, s MCPServer) error {
 	if !serverName.MatchString(name) {
-		return errors.New("이름은 소문자·숫자·- 1–16자")
+		return lang.Errorf("이름은 소문자·숫자·- 1–16자")
 	}
 	return s.validate()
 }
@@ -43,23 +44,23 @@ func ValidateMCP(name string, s MCPServer) error {
 func (s MCPServer) validate() error {
 	if (len(s.Command) > 0) == (s.URL != "") {
 		if len(s.Command) > 0 {
-			return errors.New("command와 url 중 하나만 있어야 함")
+			return lang.Errorf("command와 url 중 하나만 있어야 함")
 		}
-		return errors.New("command 또는 url이 있어야 함")
+		return lang.Errorf("command 또는 url이 있어야 함")
 	}
 	if len(s.Command) > 0 && strings.TrimSpace(s.Command[0]) == "" {
-		return errors.New("명령이 비었음")
+		return lang.Errorf("명령이 비었음")
 	}
 	if s.URL == "" {
 		return nil
 	}
 	u, err := url.Parse(s.URL)
 	if err != nil || u.Hostname() == "" || u.User != nil || u.Scheme != "https" && u.Scheme != "http" {
-		return errors.New("주소를 읽을 수 없음")
+		return lang.Errorf("주소를 읽을 수 없음")
 	}
 	// A local server such as a desktop app's MCP endpoint has no certificate.
 	if host := u.Hostname(); u.Scheme == "http" && host != "127.0.0.1" && host != "::1" && !strings.EqualFold(host, "localhost") {
-		return errors.New("http 주소는 127.0.0.1 · ::1 · localhost만 됨")
+		return lang.Errorf("http 주소는 127.0.0.1 · ::1 · localhost만 됨")
 	}
 	return nil
 }
@@ -76,7 +77,7 @@ var plainTransport = func() *http.Transport {
 	t.DialContext = (&net.Dialer{Control: func(_, address string, _ syscall.RawConn) error {
 		host, _, err := net.SplitHostPort(address)
 		if ip := net.ParseIP(host); err != nil || ip == nil || !ip.IsLoopback() {
-			return errors.New("http 주소는 127.0.0.1 · ::1 · localhost만 됨: " + address)
+			return lang.Errorf("http 주소는 127.0.0.1 · ::1 · localhost만 됨: %s", address)
 		}
 		return nil
 	}}).DialContext

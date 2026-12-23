@@ -6,12 +6,12 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/agentcli"
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // CLICleanupError excludes model output, which can include external reader data.
@@ -80,7 +80,7 @@ func (s *conversation) runCLI(ctx context.Context, cmd agentcli.Command, req *co
 		return resp, errors.Join(failure, finished, a.err)
 	}
 	if finished != nil {
-		return resp, fmt.Errorf("CLI 작업 폴더 검증·정리 실패: %s: %w", dir, finished)
+		return resp, lang.Errorf("CLI 작업 폴더 검증·정리 실패: %s: %w", dir, finished)
 	}
 	if a.err != nil {
 		return resp, a.err
@@ -92,7 +92,7 @@ func (s *conversation) runCLI(ctx context.Context, cmd agentcli.Command, req *co
 		s.cliEnd.Report, s.cliEnd.Reason, err = s.finishCall(ctx, call, &completed[0], false)
 	}
 	if err != nil && s.cliEnd.Reason != "" {
-		return resp, fmt.Errorf("종료 보고 후 에이전트 오류: %v", err)
+		return resp, lang.Errorf("종료 보고 후 에이전트 오류: %v", err)
 	}
 	if err != nil && start < len(s.tail) {
 		// A rejected agent may already have invoked non-idempotent host tools.
@@ -367,7 +367,7 @@ func (a *agentTurn) approveNative(t agentcli.ToolCall, name string, args nativeA
 	ok, err := a.checkNative(t, name, args)
 	if ok && a.Role == "assistant" && name != "read" && a.BeforeNativeChange != nil {
 		if err = a.BeforeNativeChange(a.ctx); err != nil {
-			return false, errors.Join(errors.New("변경 전 백업 실패"), err)
+			return false, errors.Join(lang.Errorf("변경 전 백업 실패"), err)
 		}
 	}
 	return ok, err

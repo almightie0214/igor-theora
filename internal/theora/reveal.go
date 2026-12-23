@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func (a *consoleAPI) filePath(r *http.Request) (any, error) {
@@ -13,7 +14,7 @@ func (a *consoleAPI) filePath(r *http.Request) (any, error) {
 
 func (a *consoleAPI) revealFile(r *http.Request) (any, error) {
 	if r.Host != a.addr {
-		return nil, &apiError{403, "원격에서는 탐색기를 열 수 없음"}
+		return nil, &apiError{403, lang.Errorf("원격에서는 탐색기를 열 수 없음")}
 	}
 	var body struct{ Path string }
 	if err := decode(r, &body, 1<<20); err != nil {

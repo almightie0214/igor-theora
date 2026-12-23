@@ -4,7 +4,6 @@ import (
 	"archive/tar"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -13,6 +12,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -282,12 +282,12 @@ func (a *consoleAPI) discard(p archivePaths, item store.ArchiveItem) error {
 		return nil
 	}
 	if err := fileio.RemoveAll(item.Repo); err != nil {
-		return fmt.Errorf("%s를 지웠지만 플레이그라운드 폴더 %s를 지우지 못했습니다: %w", item.ID, item.Repo, err)
+		return lang.Errorf("%s를 지웠지만 플레이그라운드 폴더 %s를 지우지 못했습니다: %w", item.ID, item.Repo, err)
 	}
 	return nil
 }
 
-var errActive = errors.New("실행 중인 항목은 보관할 수 없습니다")
+var errActive = lang.Errorf("실행 중인 항목은 보관할 수 없습니다")
 
 func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, automatic bool) (err error) {
 	p, err := itemPaths(a.home, item)
@@ -314,7 +314,7 @@ func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, au
 				if err != nil {
 					err = errors.Join(err, wakeErr)
 				} else {
-					a.output.report(p.id+" 보관 후 미뤄 둔 Task 결과 보고 시작 실패", wakeErr)
+					a.output.report(a.language().Say("%s 보관 후 미뤄 둔 Task 결과 보고 시작 실패", p.id), wakeErr)
 				}
 			}
 		}()
@@ -323,7 +323,7 @@ func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, au
 		return err
 	}
 	if item.ArchivedAt != "" {
-		return fmt.Errorf("%s 이미 보관됨", p.id)
+		return lang.Errorf("%s 이미 보관됨", p.id)
 	}
 	if err = fileio.EnsurePrivateDirectory(filepath.Join(a.home, "archive")); err != nil {
 		return err
@@ -347,7 +347,7 @@ func archiveKind(id string) string {
 func checkPending(db *store.Store, id string) error {
 	item, err := db.ArchiveItem(id)
 	if err == nil && item.LandingPending {
-		return &apiError{409, fmt.Sprintf("%s 반영 결과가 미확정이라 보관하거나 삭제할 수 없습니다", id)}
+		return &apiError{409, lang.Errorf("%s 반영 결과가 미확정이라 보관하거나 삭제할 수 없습니다", id)}
 	}
 	return err
 }

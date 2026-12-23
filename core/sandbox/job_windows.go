@@ -2,12 +2,13 @@ package sandbox
 
 import (
 	"errors"
-	"fmt"
 	"os/exec"
 	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // Job membership is installed by CreateProcess, even if the launcher dies during startup.
@@ -99,7 +100,7 @@ func (job processGroup) kill(limit time.Duration) error {
 			return err
 		}
 		if stalled {
-			return fmt.Errorf("작업 개체를 끝낸 뒤 프로세스가 남음 (PID %v)", list.ids[:min(list.count, uint32(len(list.ids)))])
+			return lang.Errorf("작업 개체를 끝낸 뒤 프로세스가 남음 (PID %v)", list.ids[:min(list.count, uint32(len(list.ids)))])
 		}
 		<-tick.C
 	}

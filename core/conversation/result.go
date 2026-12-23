@@ -3,10 +3,10 @@ package conversation
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"sync"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/google/jsonschema-go/jsonschema"
 )
@@ -67,7 +67,7 @@ func (r *reading) checkSources(data map[string]any) error {
 		for _, row := range rows {
 			source := row.(map[string]any)["source"].(string)
 			if !r.sources[source] {
-				return fmt.Errorf("이번 읽기에서 받지 않은 출처: %s", source)
+				return lang.Errorf("이번 읽기에서 받지 않은 출처: %s", source)
 			}
 		}
 	}

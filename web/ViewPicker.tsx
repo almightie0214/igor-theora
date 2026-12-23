@@ -3,11 +3,12 @@ import type { Task } from './api'
 import { taskDot, type View } from './conversation'
 import { Icon } from './icons'
 import { useMenu } from './menu'
+import { say } from './text'
 
 /** What the panel can show for this conversation. key: agents, changes, canvas, terminal, todos, task:<id>, file:<path> or visual:<id>. */
 export interface PanelChoice { key: string; label: ReactNode; name: string; count?: number }
 
-const viewNames = {agents: '관계도', changes: '변경', canvas: '캔버스', terminal: '터미널', todos: '할 일'}
+const viewNames = {agents: say('관계도'), changes: say('변경'), canvas: say('캔버스'), terminal: say('터미널'), todos: say('할 일')}
 const viewIcons = {agents: 'graph', changes: 'changes', canvas: 'canvas', terminal: 'term', todos: 'todo'} as const
 export const viewChoice = (key: keyof typeof viewNames, count?: number): PanelChoice =>
   ({key, count, name: viewNames[key], label: <><Icon name={viewIcons[key]}/><span className="tt">{viewNames[key]}</span></>})
@@ -31,7 +32,7 @@ export function conversationViews(conv: string, view?: View) {
 }
 
 export function PanelQuick({views, current, choose}: {views: PanelChoice[]; current: string; choose: (key: string) => void}) {
-  return <nav role="navigation" aria-label="패널 빠른 전환" className="panel-quick">
+  return <nav role="navigation" aria-label={say('패널 빠른 전환')} className="panel-quick">
     {views.map(v => <button key={v.key} className="ptab" aria-current={v.key === current ? 'page' : undefined}
       onClick={() => {if (v.key !== current) choose(v.key)}}>{v.label}{!!v.count && <span className="badge">{v.count}</span>}</button>)}
   </nav>
@@ -40,8 +41,8 @@ export function PanelQuick({views, current, choose}: {views: PanelChoice[]; curr
 export function ViewPicker({current, groups, choose}: {current: PanelChoice; groups: PanelChoice[][]; choose: (key: string) => void}) {
   const {show, setShow, box, onKeyDown} = useMenu()
   return <div className="task-picker" ref={box} onKeyDown={onKeyDown}>
-    <button className="tpick" aria-haspopup="menu" aria-expanded={show} title="보기 고르기" aria-label={'보기 고르기: ' + current.name} onClick={() => setShow(!show)}>{current.label}</button>
-    {show && <div className="menu on card view-menu" role="menu" aria-label="패널 보기">{groups.map((group, i) => <Fragment key={i}>
+    <button className="tpick" aria-haspopup="menu" aria-expanded={show} title={say('보기 고르기')} aria-label={say('보기 고르기: {name}', {name: current.name})} onClick={() => setShow(!show)}>{current.label}</button>
+    {show && <div className="menu on card view-menu" role="menu" aria-label={say('패널 보기')}>{groups.map((group, i) => <Fragment key={i}>
       {i > 0 && <hr/>}
       {group.map(c => <button key={c.key} role="menuitem" aria-current={c.key === current.key || undefined}
         onClick={() => { setShow(false); if (c.key !== current.key) choose(c.key) }}>{c.label}</button>)}</Fragment>)}</div>}

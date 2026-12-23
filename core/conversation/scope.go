@@ -3,12 +3,12 @@ package conversation
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
@@ -50,7 +50,7 @@ func (l *live) shellPlan(ctx context.Context, dir, mode string) (shellPlan, perm
 		return shellPlan{}, d, err
 	}
 	if d.Effect == "deny" || d.Path == "" {
-		return shellPlan{}, d, fmt.Errorf("작업 폴더 쓰기 거부: %s", dir)
+		return shellPlan{}, d, lang.Errorf("작업 폴더 쓰기 거부: %s", dir)
 	}
 	p := shellPlan{dir: d.Path, mode: mode}
 	parent, err := existingDirectory(p.dir)
@@ -82,7 +82,7 @@ func existingDirectory(dir string) (string, error) {
 			return "", err
 		}
 		if !info.IsDir() {
-			return "", fmt.Errorf("작업 폴더가 아님: %s", dir)
+			return "", lang.Errorf("작업 폴더가 아님: %s", dir)
 		}
 		return dir, nil
 	}

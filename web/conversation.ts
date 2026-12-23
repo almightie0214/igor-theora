@@ -3,12 +3,13 @@ import type { UsageTotals } from './api'
 import { isRunning, isStopped, type Task } from './api'
 import type { Target } from './ChatModel'
 import type { StreamPart } from './events'
+import { say } from './text'
 
-export const modes = {default: '묻기', auto: '자동', full: '전체 권한'}
+export const modes = {default: say('묻기'), auto: say('자동'), full: say('전체 권한')}
 export const modeHelp: Record<Mode,string> = {
-  default: '파일 수정은 묻습니다. 셸은 읽기 전용 판정이면 바로 실행하고, 그 밖에는 새로 쓸 범위와 명령을 보여 주고 묻습니다.',
-  auto: '격리 안에서 셸을 실행합니다. 시작 위치 안과 해당 저장소에는 바로 쓸 수 있습니다. 그 밖으로 셸 쓰기 범위를 넓히거나 시작 위치 밖 파일을 수정할 때는 판정 모델이 확인합니다. 치명적인 작업은 묻습니다.',
-  full: '격리 없이 사용자 권한으로 실행합니다. 셸과 시작 위치 밖 파일 수정은 판정 모델이 확인합니다. 치명적인 작업은 묻습니다.',
+  default: say('파일 수정은 묻습니다. 셸은 읽기 전용 판정이면 바로 실행하고, 그 밖에는 새로 쓸 범위와 명령을 보여 주고 묻습니다.'),
+  auto: say('격리 안에서 셸을 실행합니다. 시작 위치 안과 해당 저장소에는 바로 쓸 수 있습니다. 그 밖으로 셸 쓰기 범위를 넓히거나 시작 위치 밖 파일을 수정할 때는 판정 모델이 확인합니다. 치명적인 작업은 묻습니다.'),
+  full: say('격리 없이 사용자 권한으로 실행합니다. 셸과 시작 위치 밖 파일 수정은 판정 모델이 확인합니다. 치명적인 작업은 묻습니다.'),
 }
 export type Mode = keyof typeof modes
 export interface Conversation {
@@ -22,11 +23,11 @@ export interface Conversation {
 export interface Rule { action: string; target: string; effect: string; project?: string; default?: boolean; locked?: boolean }
 /** Each rule action's label and an example target. */
 export const ruleActions: Record<string, [string, string]> = {
-  read: ['파일 읽기', '경로 예 · I:\\project\\x\\**'],
-  write: ['파일 쓰기', '경로 예 · I:\\project\\x\\**'],
-  web: ['웹', '도메인 예 · github.com'],
-  mcp: ['MCP', '서버/도구 예 · github/search'],
-  theora: ['Theora', 'Theora 도구 이름 예 · task_status'],
+  read: [say('파일 읽기'), say('경로 예 · I:\\project\\x\\**')],
+  write: [say('파일 쓰기'), say('경로 예 · I:\\project\\x\\**')],
+  web: [say('웹'), say('도메인 예 · github.com')],
+  mcp: ['MCP', say('서버/도구 예 · github/search')],
+  theora: ['Theora', say('Theora 도구 이름 예 · task_status')],
 }
 type AskKind = 'permission' | 'question'
 export interface Question {
@@ -74,9 +75,9 @@ export const taskDot = (t: Task) => isRunning(t) ? (t.intervention_stage ? 'warn
 /** Whether a tool call can change files: everything but reading, searching, the web and the conversation's own records. */
 export const writes = (name: string) => !['read','search','todo','tell','recall'].includes(name) && !name.startsWith('web_') && !name.startsWith('task_')
 export function toolName(name: string) {
-  const names: Record<string,string> = {read:'읽기',write:'쓰기',edit:'편집',search:'찾기',network:'네트워크',shell:'셸',shell_stop:'셸',shell_output:'셸',todo:'할 일',tell:'전달',recall:'기억'}
+  const names: Record<string,string> = {read:say('읽기'),write:say('쓰기'),edit:say('편집'),search:say('찾기'),network:say('네트워크'),shell:say('셸'),shell_stop:say('셸'),shell_output:say('셸'),todo:say('할 일'),tell:say('전달'),recall:say('기억')}
   if (name.startsWith('mcp__')) return 'MCP'
   if (name.startsWith('task_')) return 'Task'
-  if (name.startsWith('web_')) return '웹'
+  if (name.startsWith('web_')) return say('웹')
   return names[name] || name
 }

@@ -3,13 +3,13 @@ package taskloop
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -39,7 +39,7 @@ func (r *run) drive() (string, error) {
 		r.notice += "\n" + res.text
 	}
 	if r.opts.Approval != "" || r.recovering() {
-		return "", errors.New("복구할 통과 판정이 없습니다")
+		return "", lang.Errorf("복구할 통과 판정이 없습니다")
 	}
 	return r.coordinate()
 }
@@ -137,7 +137,7 @@ func (r *run) land(ctx context.Context) (bool, error) {
 	}
 	if r.recovering() {
 		if r.landing.Push == "prepared" {
-			return false, r.rejectLanding(errors.New("전송 시작 전 중단됨. 다시 시도하세요"))
+			return false, r.rejectLanding(lang.Errorf("전송 시작 전 중단됨. 다시 시도하세요"))
 		}
 		t, err := r.recoveryTarget(ctx)
 		if err != nil {
@@ -185,7 +185,7 @@ func (r *run) recoverLanding(ctx context.Context, t targetBase) error {
 			return err
 		}
 		if !pushed {
-			return fmt.Errorf("원격 반영 결과 미확정. 원격 전송 기록에서 미반영을 확인한 경우에만 theora task confirm-unpushed %s %s %s 를 사용하세요", r.task.ID, l.Commit, t.remote)
+			return lang.Errorf("원격 반영 결과 미확정. 원격 전송 기록에서 미반영을 확인한 경우에만 theora task confirm-unpushed %s %s %s 를 사용하세요", r.task.ID, l.Commit, t.remote)
 		}
 		r.landing.Push = "pushed"
 	}
@@ -197,7 +197,7 @@ func (r *run) recoverLanding(ctx context.Context, t targetBase) error {
 		return err
 	}
 	if !done && t.local != l.Target.Local {
-		return errors.New("로컬 기준이 바뀌어 갱신을 보류합니다")
+		return lang.Errorf("로컬 기준이 바뀌어 갱신을 보류합니다")
 	}
 	return r.finishLanding(ctx, t, done)
 }
@@ -262,7 +262,7 @@ func (r *run) sendCommit(ctx context.Context, t targetBase) error {
 	l := &r.landing
 	ok, err := userAncestor(ctx, r.task.Repo, t.remote, l.Commit)
 	if err != nil || !ok {
-		return r.rejectLanding(errors.New("원격 이력을 보존할 수 없습니다"))
+		return r.rejectLanding(lang.Errorf("원격 이력을 보존할 수 없습니다"))
 	}
 	if err = r.opts.budget.allowed(); err != nil {
 		return r.rejectLanding(err)
@@ -284,9 +284,9 @@ func (r *run) sendCommit(ctx context.Context, t targetBase) error {
 		if e == nil && after.remote != t.remote {
 			return errStale
 		}
-		return errors.New("원격 전송 전 실패했거나 전송이 거절되었습니다. 원인을 해결한 뒤 다시 시도하세요")
+		return lang.Errorf("원격 전송 전 실패했거나 전송이 거절되었습니다. 원인을 해결한 뒤 다시 시도하세요")
 	}
-	return errors.New("원격 전송 결과 미확정. 다시 실행해 반영 여부를 확인하세요")
+	return lang.Errorf("원격 전송 결과 미확정. 다시 실행해 반영 여부를 확인하세요")
 }
 
 func (r *run) finishLanding(ctx context.Context, t targetBase, localDone bool) error {
@@ -307,7 +307,7 @@ func (r *run) finishLanding(ctx context.Context, t targetBase, localDone bool) e
 		}
 	}
 	if _, e := os.Stat(r.journal()); !errors.Is(e, os.ErrNotExist) {
-		return errors.Join(err, e, errors.New("로컬 갱신 일지 복구가 필요합니다"))
+		return errors.Join(err, e, lang.Errorf("로컬 갱신 일지 복구가 필요합니다"))
 	}
 	if !t.origin && err != nil {
 		return r.rejectLanding(err)

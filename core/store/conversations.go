@@ -14,6 +14,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type Conversation struct {
@@ -84,7 +85,7 @@ func (s *Store) ConversationDefaults() (string, *config.ChatTarget, error) {
 func (s *Store) CreateConversation(repo, task, parentDir, mode string, model config.ChatTarget, first HumanWord, prepare func(dir string) error) (Conversation, error) {
 	var c Conversation
 	if first.empty() {
-		return c, errors.New("첫 말이 비어 있음")
+		return c, lang.Errorf("첫 말이 비어 있음")
 	}
 	repo, err := filepath.Abs(repo)
 	if err != nil {
@@ -107,7 +108,7 @@ func (s *Store) CreateConversation(repo, task, parentDir, mode string, model con
 				return err
 			}
 			if taskRepo != c.Repo {
-				return errors.New("Task 프로젝트가 다름")
+				return lang.Errorf("Task 프로젝트가 다름")
 			}
 		}
 		c.CreatedAt = stamp()
@@ -219,7 +220,7 @@ func (s *Store) AddHumanWord(id string, word HumanWord) (int, error) {
 }
 func addWord(tx *sql.Tx, id string, word HumanWord, at string) (int, error) {
 	if word.empty() {
-		return 0, errors.New("말이 비어 있음")
+		return 0, lang.Errorf("말이 비어 있음")
 	}
 	images, files := word.Images, word.Files
 	if images == nil {
@@ -304,7 +305,7 @@ func (s *Store) ReturnWords(id string, delivered []int) error {
 // SetWordDelivery changes when a waiting word is delivered, or withdraws it.
 func (s *Store) SetWordDelivery(id string, seq int, delivery string) error {
 	if delivery != "now" && delivery != "later" && delivery != "withdrawn" {
-		return errors.New("알 수 없는 전달 시점")
+		return lang.Errorf("알 수 없는 전달 시점")
 	}
 	res, err := s.exec("UPDATE human_words SET delivery=? WHERE conversation_id=? AND seq=? AND delivery IN ('now','later')", delivery, id, seq)
 	if err != nil {
@@ -313,7 +314,7 @@ func (s *Store) SetWordDelivery(id string, seq int, delivery string) error {
 	if n, err := res.RowsAffected(); err != nil || n == 1 {
 		return err
 	}
-	return errors.New("이미 전달했거나 거둔 말")
+	return lang.Errorf("이미 전달했거나 거둔 말")
 }
 func (s *Store) HumanWord(id string, seq int) (HumanWord, error) {
 	rows, err := readRows(s.db, wordColumns+"WHERE conversation_id=? AND seq=?", readWord, id, seq)

@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
@@ -127,7 +128,7 @@ func (e *Engine) BackgroundOutput(id string, n uint64) (*Screen, error) {
 			}
 		}
 	}
-	return nil, fmt.Errorf("백그라운드 명령 %d의 기록이 없음: 세션이 끝났거나 오래된 명령", n)
+	return nil, lang.Errorf("백그라운드 명령 %d의 기록이 없음: 세션이 끝났거나 오래된 명령", n)
 }
 
 func (l *live) jobsChanged() {
@@ -173,7 +174,7 @@ func (e *Engine) StopBackground(id string, n uint64) error {
 			return x.Stop(n)
 		}
 	}
-	return fmt.Errorf("백그라운드 명령 %d의 세션이 끝남", n)
+	return lang.Errorf("백그라운드 명령 %d의 세션이 끝남", n)
 }
 
 // A worker reply and the last drain before close compete for the same bytes.

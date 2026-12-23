@@ -22,12 +22,12 @@ func (a *consoleAPI) events(w http.ResponseWriter, r *http.Request) {
 	defer release()
 	after, err := a.startCursor(r)
 	if err != nil {
-		respond(w, nil, err)
+		a.respond(w, nil, err)
 		return
 	}
 	changed, err := a.subscription()
 	if err != nil {
-		respond(w, nil, err)
+		a.respond(w, nil, err)
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")

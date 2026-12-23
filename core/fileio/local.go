@@ -1,7 +1,6 @@
 package fileio
 
 import (
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -9,6 +8,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func ReadLocalDir(source *os.File, dir string) ([]fs.DirEntry, error) {
@@ -24,7 +25,7 @@ func ReadLocalDir(source *os.File, dir string) ([]fs.DirEntry, error) {
 }
 
 // ErrNotRegular marks a path that is not a regular file: a folder, device, FIFO or socket.
-var ErrNotRegular = errors.New("일반 파일이 아님")
+var ErrNotRegular = lang.Errorf("일반 파일이 아님")
 
 // NetworkPath reports a UNC share or a device namespace path (\\host\share, \\?\, \\.\).
 // Touching one, even to read its attributes, can reach another machine.
@@ -37,7 +38,7 @@ func NetworkPath(path string) bool {
 const maxLinks = 40
 
 // ErrNetworkPath marks a path, or a link target on the way, that names a network share or device.
-var ErrNetworkPath = errors.New("네트워크·장치 경로는 열지 않음")
+var ErrNetworkPath = lang.Errorf("네트워크·장치 경로는 열지 않음")
 
 func networkError(path string) error { return fmt.Errorf("%w: %s", ErrNetworkPath, path) }
 
@@ -72,7 +73,7 @@ func ResolveLinks(path string) (string, error) {
 			continue
 		}
 		if links++; links > maxLinks {
-			return "", fmt.Errorf("링크를 %d번 넘게 따라감: %s", maxLinks, path)
+			return "", lang.Errorf("링크를 %d번 넘게 따라감: %s", maxLinks, path)
 		}
 		target, err := os.Readlink(next) // a junction reads here too; another reparse point fails
 		if err != nil {
@@ -87,7 +88,7 @@ func ResolveLinks(path string) (string, error) {
 		case filepath.IsAbs(target):
 			current = v + string(filepath.Separator)
 		case v != "":
-			return "", fmt.Errorf("드라이브 기준 상대 링크는 따라가지 않음: %s → %s", next, target)
+			return "", lang.Errorf("드라이브 기준 상대 링크는 따라가지 않음: %s → %s", next, target)
 		case target != "" && os.IsPathSeparator(target[0]):
 			current = root
 		}
@@ -145,7 +146,7 @@ func OpenRegular(path string) (*os.File, fs.FileInfo, error) {
 	}
 	opened, err := f.Stat()
 	if err == nil && (!opened.Mode().IsRegular() || !os.SameFile(info, opened)) {
-		err = fmt.Errorf("%w: 여는 사이에 바뀜: %s", ErrNotRegular, path)
+		err = lang.Errorf("%w: 여는 사이에 바뀜: %s", ErrNotRegular, path)
 	}
 	if err != nil {
 		f.Close()

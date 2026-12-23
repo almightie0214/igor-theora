@@ -4,7 +4,6 @@ package permission
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type Rule struct {
@@ -161,23 +161,23 @@ func (r *Rules) Add(rule Rule) error {
 func (r *Rules) append(rule Rule) error {
 	if !slices.Contains([]string{"read", "write", "web", "mcp", "theora"}, rule.Action) ||
 		priority(rule.Effect) == 0 || strings.TrimSpace(rule.Target) == "" {
-		return errors.New("권한 규칙의 동작, 대상, 효과를 확인하세요")
+		return lang.Errorf("권한 규칙의 동작, 대상, 효과를 확인하세요")
 	}
 	if rule.Action == "mcp" && rule.Effect != "deny" {
-		return errors.New("MCP는 거부 규칙만 저장할 수 있습니다")
+		return lang.Errorf("MCP는 거부 규칙만 저장할 수 있습니다")
 	}
 	if rule.Action == "write" && rule.Effect == "allow" {
-		return errors.New("쓰기 허용은 저장할 수 없습니다")
+		return lang.Errorf("쓰기 허용은 저장할 수 없습니다")
 	}
 	if rule.Project != "" && !filepath.IsAbs(rule.Project) {
-		return errors.New("규칙의 프로젝트는 절대 경로여야 합니다")
+		return lang.Errorf("규칙의 프로젝트는 절대 경로여야 합니다")
 	}
 	if err := rule.normalizeHost(); err != nil {
 		return err
 	}
 	for _, lock := range r.entries {
 		if lock.Locked && r.conflict(lock, rule) {
-			return fmt.Errorf("잠금 규칙과 충돌합니다: %s %s", lock.Action, lock.Target)
+			return lang.Errorf("잠금 규칙과 충돌합니다: %s %s", lock.Action, lock.Target)
 		}
 	}
 	r.entries = append(r.entries, rule)
@@ -186,13 +186,13 @@ func (r *Rules) append(rule Rule) error {
 
 func (r *Rules) Delete(index int, expected Rule) error {
 	if index < 0 || index >= len(r.entries) {
-		return errors.New("없는 규칙 번호입니다")
+		return lang.Errorf("없는 규칙 번호입니다")
 	}
 	if r.entries[index].Locked {
-		return errors.New("잠금 규칙은 지울 수 없습니다")
+		return lang.Errorf("잠금 규칙은 지울 수 없습니다")
 	}
 	if r.entries[index] != expected {
-		return errors.New("규칙이 바뀌었습니다. 목록을 다시 확인하세요")
+		return lang.Errorf("규칙이 바뀌었습니다. 목록을 다시 확인하세요")
 	}
 	entry := 1
 	for _, rule := range r.entries[:index] {

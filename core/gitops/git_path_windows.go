@@ -2,7 +2,6 @@ package gitops
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -44,7 +43,7 @@ func installedGitPaths() []string {
 
 func executablePath() (string, error) {
 	if config.Tools.GitError != "" {
-		return "", errors.New(config.Tools.GitError)
+		return "", config.Tools.GitProblem()
 	}
 	if config.Tools.Git != "" {
 		return config.Tools.Git, nil
@@ -57,8 +56,7 @@ func executablePath() (string, error) {
 		path, err = exec.LookPath("git")
 	}
 	if err != nil {
-		guide := "Git을 설치하세요.\n\nwinget install --id Git.Git -e --source winget\n\nhttps://git-scm.com/download/win\n\n설치가 끝나면 자동으로 시작합니다. 확인: 지금 다시 확인, 취소: 시작 중단."
-		return "", fmt.Errorf("%s\nfind git executable: %w", lang.Text(lang.Current(), guide), err)
+		return "", lang.Errorf("Git을 설치하세요.\n\nwinget install --id Git.Git -e --source winget\n\nhttps://git-scm.com/download/win\n\n설치가 끝나면 자동으로 시작합니다. 확인: 지금 다시 확인, 취소: 시작 중단.\nfind git executable: %w", err)
 	}
 	return directGitPath(path), nil
 }

@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -17,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/core/taskloop"
 )
@@ -29,7 +29,7 @@ type archivePaths struct {
 
 func itemPaths(home string, item store.ArchiveItem) (archivePaths, error) {
 	if !itemID.MatchString(item.ID) {
-		return archivePaths{}, fmt.Errorf("잘못된 보관 번호 %q", item.ID)
+		return archivePaths{}, lang.Errorf("잘못된 보관 번호 %q", item.ID)
 	}
 	key, err := taskloop.ProjectKey(item.Repo)
 	if err != nil {
@@ -43,7 +43,7 @@ func itemPaths(home string, item store.ArchiveItem) (archivePaths, error) {
 	if item.Dir != "" {
 		origin := filepath.Dir(filepath.Dir(item.Dir))
 		if fileio.NormalizedPath(filepath.Dir(origin)) != fileio.NormalizedPath(filepath.Join(home, "projects")) {
-			return p, fmt.Errorf("잘못된 저장 위치 %s", item.Dir)
+			return p, lang.Errorf("잘못된 저장 위치 %s", item.Dir)
 		}
 		p.project = origin
 	}
@@ -53,7 +53,7 @@ func itemPaths(home string, item store.ArchiveItem) (archivePaths, error) {
 func plainDirectories(base, dir string) error {
 	rel, err := filepath.Rel(base, dir)
 	if err != nil || !filepath.IsLocal(rel) {
-		return fmt.Errorf("잘못된 보관 경로 %s", dir)
+		return lang.Errorf("잘못된 보관 경로 %s", dir)
 	}
 	current := base
 	for _, name := range strings.Split(rel, string(os.PathSeparator)) {
@@ -66,7 +66,7 @@ func plainDirectories(base, dir string) error {
 			return err
 		}
 		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("실제 폴더가 아닌 보관 경로 %s", current)
+			return lang.Errorf("실제 폴더가 아닌 보관 경로 %s", current)
 		}
 	}
 	return nil
@@ -86,7 +86,7 @@ func (p *archivePaths) readProject(file string) error {
 	}
 	key := string(data)
 	if !filepath.IsLocal(key) || filepath.Base(key) != key || key == "." {
-		return fmt.Errorf("잘못된 보관 프로젝트 %q", key)
+		return lang.Errorf("잘못된 보관 프로젝트 %q", key)
 	}
 	p.project = filepath.Join(filepath.Dir(p.project), key)
 	return p.checkProject()
@@ -151,7 +151,7 @@ func tarFile(t *tar.Writer, path, name string) error {
 		return err
 	}
 	if !info.Mode().IsRegular() {
-		return fmt.Errorf("일반 파일이 아님: %s", path)
+		return lang.Errorf("일반 파일이 아님: %s", path)
 	}
 	if err = t.WriteHeader(&tar.Header{Name: name, Size: info.Size(), Mode: 0600}); err != nil {
 		return err
@@ -197,7 +197,7 @@ func (p archivePaths) addSource(t *tar.Writer, rel string) error {
 			return nil
 		}
 		if !d.Type().IsRegular() {
-			return fmt.Errorf("지원하지 않는 보관 파일: %s", path)
+			return lang.Errorf("지원하지 않는 보관 파일: %s", path)
 		}
 		return tarFile(t, path, name)
 	})
@@ -243,7 +243,7 @@ func (p archivePaths) writePack(ctx context.Context, dirs []string, resumable bo
 		return "", err
 	}
 	if string(read.Sum(nil)) != string(digest.Sum(nil)) {
-		return "", errors.New("보관 파일 재검증 실패")
+		return "", lang.Errorf("보관 파일 재검증 실패")
 	}
 	return hex.EncodeToString(read.Sum(nil)), fileio.Rename(tmp, p.pack)
 }
@@ -278,7 +278,7 @@ func (p archivePaths) verified(expected string) (*os.File, error) {
 		return nil, err
 	}
 	if hex.EncodeToString(hash.Sum(nil)) != expected {
-		return nil, fmt.Errorf("%s 보관 파일의 검증값이 다릅니다", p.id)
+		return nil, lang.Errorf("%s 보관 파일의 검증값이 다릅니다", p.id)
 	}
 	if _, err = f.Seek(0, io.SeekStart); err != nil {
 		return nil, err
@@ -302,7 +302,7 @@ func (p archivePaths) unpack(f io.Reader) error {
 			return err
 		}
 		if !p.validHeader(h) {
-			return fmt.Errorf("잘못된 보관 항목 %q", h.Name)
+			return lang.Errorf("잘못된 보관 항목 %q", h.Name)
 		}
 		path := filepath.Join(p.stage, filepath.FromSlash(h.Name))
 		if h.Typeflag == tar.TypeDir {
@@ -327,7 +327,7 @@ func (p archivePaths) unpack(f io.Reader) error {
 	// tar stops at its end marker; gzip validates its checksum at EOF.
 	n, err := io.Copy(io.Discard, gz)
 	if err == nil && n != 0 {
-		return errors.New("tar 끝 뒤에 추가 데이터가 있음")
+		return lang.Errorf("tar 끝 뒤에 추가 데이터가 있음")
 	}
 	return err
 }

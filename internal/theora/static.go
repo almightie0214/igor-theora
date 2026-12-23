@@ -28,11 +28,11 @@ var consoleTypes = map[string]string{
 
 var indexHTML, indexErr = consoleFiles.ReadFile(dist + index)
 
-func serveConsoleFile(w http.ResponseWriter, r *http.Request) {
+func (a *consoleAPI) serveConsoleFile(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-cache")
 	if indexErr != nil {
-		http.Error(w, "웹 빌드 없음: npm --prefix web run build", http.StatusServiceUnavailable)
+		http.Error(w, "no web build: npm --prefix web run build", http.StatusServiceUnavailable)
 		return
 	}
 	name := strings.TrimPrefix(r.URL.Path, "/")
@@ -48,7 +48,8 @@ func serveConsoleFile(w http.ResponseWriter, r *http.Request) {
 	content, ok := file.(io.ReadSeeker)
 	if !ok {
 		name = index
-		content = bytes.NewReader(indexHTML)
+		// The first paint already has the chosen language.
+		content = bytes.NewReader(bytes.Replace(indexHTML, []byte(`lang="ko"`), []byte(`lang="`+string(a.language())+`"`), 1))
 	}
 	if strings.HasPrefix(name, "assets/") {
 		w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")

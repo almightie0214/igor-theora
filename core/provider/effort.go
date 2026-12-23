@@ -10,6 +10,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // EffortCandidates are the levels measured for a model whose catalog reports no efforts.
@@ -102,7 +103,7 @@ func (r *Role) measureEfforts(ctx context.Context, client *codex.Client, a *acco
 		return err
 	}
 	if !slices.ContainsFunc(results, func(p probeResult) bool { return p.err == nil }) {
-		return fmt.Errorf("%s/%s effort 실측 실패: 모든 시험 요청이 실패함: %w", t.Provider, t.Model, results[len(results)-1].err)
+		return lang.Errorf("%s/%s effort 실측 실패: 모든 시험 요청이 실패함: %w", t.Provider, t.Model, results[len(results)-1].err)
 	}
 	measured, unclear := evaluateProbes(t, info, results)
 	err = r.accounts.withRegisteredAccount(ctx, []accountFile{f}, func() error {
@@ -119,7 +120,7 @@ func (r *Role) measureEfforts(ctx context.Context, client *codex.Client, a *acco
 	}
 	fmt.Fprintf(r.accounts.progress, "%s/%s effort 실측: 지원 %s\n", t.Provider, t.Model, featureList(supported))
 	if len(unclear) > 0 {
-		return fmt.Errorf("%s/%s effort 실측 중 판정하지 못한 수준: %s", t.Provider, t.Model, strings.Join(unclear, ", "))
+		return lang.Errorf("%s/%s effort 실측 중 판정하지 못한 수준: %s", t.Provider, t.Model, strings.Join(unclear, ", "))
 	}
 	return nil
 }

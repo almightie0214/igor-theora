@@ -1,49 +1,12 @@
-async function latestNotice() {
-  const query = new URLSearchParams({ unread: '1' });
-  for (;;) {
-    const response = await fetch('/api/inbox?' + query, { cache: 'no-store' });
-    if (!response.ok) throw new Error(String(response.status));
-    const rows = await response.json();
-    const decision = rows.find(row => row.kind === 'landing' || row.kind === 'stop');
-    if (decision) return decision;
-    if (rows.length < 200) return null;
-    query.set('before', String(rows.at(-1).id));
-  }
-}
-
+// A push carries no words: the console writes them in the chosen language. Without an answer only the name shows.
 self.addEventListener('push', event => {
   event.waitUntil((async () => {
-    const [decision, conversations] = await Promise.all([
-      latestNotice().catch(() => null),
-      fetch('/api/conversations', { cache: 'no-store' })
-        .then(response => response.ok ? response.json() : []).catch(() => []),
-    ]);
-    const waiting = conversations.filter(row => row.status === 'asking' && row.ask_id);
-    for (const row of waiting) {
-      await self.registration.showNotification(row.ask_kind === 'question' ? '답 기다림' : '허락 기다림', {
-        body: (row.title || row.id) + ' · ' + row.ask_summary,
-        tag: row.id + '/' + row.ask_id,
-        data: { conversation: row.id },
-      });
+    const notices = await fetch('/api/push/notices', { cache: 'no-store' })
+      .then(response => response.ok ? response.json() : []).catch(() => []);
+    if (!notices.length) await self.registration.showNotification('Theora', { data: {} });
+    for (const { title, body, tag, conversation, task } of notices) {
+      await self.registration.showNotification(title, { body, tag, data: { conversation, task } });
     }
-
-    if (!decision) {
-      if (waiting.length) return;
-      await self.registration.showNotification('Theora 알림', {
-        body: '콘솔을 열어 확인하세요',
-        data: { task: null },
-      });
-      return;
-    }
-    await self.registration.showNotification(
-      decision.task + (decision.kind === 'landing' ? ' 착륙' : ' 멈춤'),
-      {
-        body: decision.choice === 'canceled' ? '' :
-          (decision.kind === 'stop' ? decision.choice + ' · ' + decision.reason : decision.choice).replace(/\s+/g, ' ').trim(),
-        tag: decision.task,
-        data: { task: decision.task, conversation: decision.origin_conversation },
-      },
-    );
   })());
 });
 

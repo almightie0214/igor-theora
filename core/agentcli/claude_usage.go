@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // usageRun runs Claude Code's local /usage command, which makes no model request. The run's
@@ -45,10 +45,10 @@ func (cmd Command) usageRun(ctx context.Context, model string) (resolved, report
 func (cmd Command) claudeModel(ctx context.Context, alias string) (string, error) {
 	resolved, _, err := cmd.usageRun(ctx, alias)
 	if err != nil {
-		return "", fmt.Errorf("Claude Code %s 모델 확인 실패: %w", alias, err)
+		return "", lang.Errorf("Claude Code %s 모델 확인 실패: %w", alias, err)
 	}
 	if resolved == "" {
-		return "", fmt.Errorf("Claude Code가 %s 별칭의 실제 모델을 알려 주지 않았습니다", alias)
+		return "", lang.Errorf("Claude Code가 %s 별칭의 실제 모델을 알려 주지 않았습니다", alias)
 	}
 	return resolved, nil
 }

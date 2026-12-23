@@ -5,13 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/core/taskloop"
 )
@@ -44,7 +45,7 @@ func runReportingStart(ctx context.Context, id string, opts taskloop.Options, ou
 		if errors.Is(err, store.ErrTaskMissing) {
 			status = http.StatusNotFound
 		}
-		send.Encode(RunStart{status, err.Error()})
+		send.Encode(RunStart{status, config.Language(opts.Home).Error(err)})
 	}
 	return err
 }
@@ -67,7 +68,7 @@ func ReadRunStart(pipe io.Reader) (RunStart, error) {
 func (a *consoleAPI) startDetached(ctx context.Context, id string) error {
 	leave, err := a.db.TrackRun()
 	if errors.Is(err, store.ErrStopping) {
-		return &apiError{409, err.Error()}
+		return &apiError{409, err}
 	}
 	if err != nil {
 		return err
@@ -93,17 +94,17 @@ func (a *consoleAPI) startDetached(ctx context.Context, id string) error {
 			result <- nil
 			cmd.Wait() // The Task's stop record carries post-start failures.
 			if err := leave(); err != nil {
-				a.output.report("Task "+id+" 실행 잠금 해제 실패", err)
+				a.output.report(a.language().Say("Task %s 실행 잠금 해제 실패", id), err)
 			}
 			return
 		}
 		exit := errors.Join(cmd.Wait(), leave())
 		if start.Reason != "" && decodeErr == nil {
-			result <- &apiError{start.Status, start.Reason}
+			result <- &apiError{start.Status, errors.New(start.Reason)}
 		} else if reason := strings.TrimSpace(diagnostic.String()); reason != "" {
 			result <- errors.New(reason)
 		} else {
-			result <- fmt.Errorf("Task %s 시작 결과를 받지 못했습니다: %w", id, errors.Join(decodeErr, exit))
+			result <- lang.Errorf("Task %s 시작 결과를 받지 못했습니다: %w", id, errors.Join(decodeErr, exit))
 		}
 	}()
 	select {

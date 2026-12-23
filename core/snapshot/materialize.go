@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"maps"
 	"math"
 	"os"
@@ -292,7 +293,7 @@ func (r *Repo) exportModes(ctx context.Context, files map[string]entry) error {
 	cmd.Dir = r.ignoreDir
 	raw, err := cmd.Output()
 	if err != nil {
-		return fmt.Errorf("기준 파일 모드 읽기 실패: %w", err)
+		return lang.Errorf("기준 파일 모드 읽기 실패: %w", err)
 	}
 	for row := range strings.SplitSeq(string(raw), "\x00") {
 		if !strings.HasPrefix(row, "100755 ") {

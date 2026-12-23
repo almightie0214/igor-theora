@@ -9,14 +9,21 @@ import (
 	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-type existingServer uint16
+type existingServer struct {
+	port uint16
+	error
+}
 
-func (s existingServer) Error() string {
-	return "콘솔이 이미 떠 있음: http://" + consoleAddress(uint16(s))
+func (s existingServer) Unwrap() error { return s.error }
+
+func alreadyRunning(port uint16) error {
+	return existingServer{port, lang.Errorf("콘솔이 이미 떠 있음: http://%s", consoleAddress(port))}
 }
 
 // Before commit, the HTTP caller owns its wait. After commit, the server
@@ -61,10 +68,10 @@ func (a *consoleAPI) shutdownConsole(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := a.commitShutdown(r.Context(), progress); err != nil {
-		send(shutdownUpdate{Failure: err.Error()})
+		send(shutdownUpdate{Failure: a.language().Error(err)})
 		return
 	}
-	if !send(shutdownUpdate{Waiting: "콘솔 종료와 샌드박스 정리 중", Closing: true}) {
+	if !send(shutdownUpdate{Waiting: a.language().Say("콘솔 종료와 샌드박스 정리 중"), Closing: true}) {
 		return
 	}
 	for {
@@ -83,7 +90,7 @@ func (a *consoleAPI) shutdownConsole(w http.ResponseWriter, r *http.Request) {
 			}
 			final := shutdownUpdate{Done: true}
 			if a.stop.result != nil {
-				final.Failure = a.stop.result.Error()
+				final.Failure = a.language().Error(a.stop.result)
 			}
 			send(final)
 			return
@@ -96,7 +103,7 @@ func (a *consoleAPI) commitShutdown(ctx context.Context, progress func(string)) 
 	select {
 	case s.owner <- struct{}{}:
 	default:
-		progress("이미 요청한 종료를 기다리는 중")
+		progress(a.language().Say("이미 요청한 종료를 기다리는 중"))
 		select {
 		case <-s.committed:
 			return nil
@@ -165,9 +172,9 @@ func stopRuns(ctx context.Context, home string, db *store.Store, progress func(s
 			return nil, err
 		}
 		if len(waiting) > 0 {
-			progress("Task 멈춤 대기 · " + strings.Join(waiting, ", "))
+			progress(config.Language(home).Say("Task 멈춤 대기 · %s", strings.Join(waiting, ", ")))
 		} else {
-			progress("Task 실행 준비 또는 결과 기록과 정리 대기")
+			progress(config.Language(home).Say("Task 실행 준비 또는 결과 기록과 정리 대기"))
 		}
 		select {
 		case <-ctx.Done():

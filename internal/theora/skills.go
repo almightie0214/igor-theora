@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -17,6 +16,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // skillInstallDir holds the clones and copies of running installs; the console clears it when it starts.
@@ -36,7 +36,7 @@ func (a *consoleAPI) listSkills(*http.Request) (any, error) {
 		list.Plugins = []config.Plugin{}
 	}
 	if err != nil {
-		list.Error = err.Error()
+		list.Error = a.language().Error(err)
 	}
 	return list, nil
 }
@@ -59,10 +59,10 @@ func (a *consoleAPI) installSkill(r *http.Request) (any, error) {
 	}
 	body.Source, body.Path = strings.TrimSpace(body.Source), strings.Trim(filepath.ToSlash(strings.TrimSpace(body.Path)), "/")
 	if body.Source == "" {
-		return nil, &apiError{400, "폴더 경로나 Git 주소를 넣으세요"}
+		return nil, &apiError{400, lang.Errorf("폴더 경로나 Git 주소를 넣으세요")}
 	}
 	if body.Path != "" && !filepath.IsLocal(filepath.FromSlash(body.Path)) {
-		return nil, &apiError{400, "하위 폴더는 원본 안의 상대 경로여야 함: " + body.Path}
+		return nil, &apiError{400, lang.Errorf("하위 폴더는 원본 안의 상대 경로여야 함: %s", body.Path)}
 	}
 	stage := filepath.Join(a.home, skillInstallDir, rand.Text())
 	if err := os.MkdirAll(stage, 0700); err != nil {
@@ -70,7 +70,7 @@ func (a *consoleAPI) installSkill(r *http.Request) (any, error) {
 	}
 	result, err := a.installFrom(r.Context(), stage, body.Source, filepath.FromSlash(body.Path))
 	if cleanErr := fileio.RemoveAll(stage); cleanErr != nil {
-		err = errors.Join(err, fmt.Errorf("설치 임시 폴더를 지우지 못함 (%s): %w", stage, cleanErr))
+		err = errors.Join(err, lang.Errorf("설치 임시 폴더를 지우지 못함 (%s): %w", stage, cleanErr))
 	}
 	if result.Name != "" {
 		a.settingsChanged()
@@ -88,7 +88,7 @@ func (a *consoleAPI) installFrom(ctx context.Context, stage, source, sub string)
 	}
 	kind, name, err := readSource(src, fallback)
 	if err != nil {
-		return installed{}, &apiError{400, err.Error()}
+		return installed{}, &apiError{400, err}
 	}
 	copied := filepath.Join(stage, "copy")
 	skipped, err := copyTree(src, copied)
@@ -103,7 +103,7 @@ func (a *consoleAPI) installFrom(ctx context.Context, stage, source, sub string)
 		return installed{}, err
 	}
 	if existing := taken(entries, name); existing != "" {
-		return installed{}, &apiError{409, "이미 설치됨 · " + existing}
+		return installed{}, &apiError{409, lang.Errorf("이미 설치됨 · %s", existing)}
 	}
 	if err := os.MkdirAll(parent, 0700); err != nil {
 		return installed{}, err
@@ -120,7 +120,7 @@ func (a *consoleAPI) resolveSource(ctx context.Context, stage, source string) (s
 	if filepath.IsAbs(source) {
 		real, err := filepath.EvalSymlinks(source)
 		if err != nil {
-			return "", "", &apiError{400, "폴더를 열 수 없음: " + err.Error()}
+			return "", "", &apiError{400, lang.Errorf("폴더를 열 수 없음: %w", err)}
 		}
 		if err := a.outsideSecrets(real); err != nil {
 			return "", "", err
@@ -128,7 +128,7 @@ func (a *consoleAPI) resolveSource(ctx context.Context, stage, source string) (s
 		return real, filepath.Base(source), nil
 	}
 	if strings.HasPrefix(source, "-") || !strings.Contains(source, "://") && !strings.Contains(source, "@") {
-		return "", "", &apiError{400, "절대 경로의 폴더나 Git 주소(https://…, git@…)를 넣으세요: " + source}
+		return "", "", &apiError{400, lang.Errorf("절대 경로의 폴더나 Git 주소(https://…, git@…)를 넣으세요: %s", source)}
 	}
 	cmd, err := gitops.ProjectCommand(ctx, stage, "-c", "protocol.ext.allow=never", "clone", "--depth", "1", "--quiet", "--", source, "repo")
 	if err != nil {
@@ -136,7 +136,7 @@ func (a *consoleAPI) resolveSource(ctx context.Context, stage, source string) (s
 	}
 	if out, err := cmd.CombinedOutput(); err != nil {
 		if _, ok := errors.AsType[*exec.ExitError](err); ok {
-			return "", "", &apiError{400, gitops.CommandError(cmd.Args[1:], err, out).Error()}
+			return "", "", &apiError{400, gitops.CommandError(cmd.Args[1:], err, out)}
 		}
 		return "", "", err
 	}
@@ -156,7 +156,7 @@ func (a *consoleAPI) outsideSecrets(path string) error {
 	for _, protected := range append([]string{secrets}, prefixed(a.profile, config.ProfileSecrets)...) {
 		if rel, err := filepath.Rel(protected, path); err == nil && (rel == "." || filepath.IsLocal(rel)) ||
 			strings.HasPrefix(strings.ToLower(protected), strings.ToLower(path)+string(filepath.Separator)) {
-			return &apiError{400, "비밀 경로를 담은 폴더는 설치할 수 없음: " + path}
+			return &apiError{400, lang.Errorf("비밀 경로를 담은 폴더는 설치할 수 없음: %s", path)}
 		}
 	}
 	return nil
@@ -173,7 +173,7 @@ func prefixed(profile string, names []string) []string {
 // readSource tells a skill from a plugin and finds the name it installs under.
 func readSource(src, fallback string) (kind config.ItemKind, name string, err error) {
 	if info, err := os.Stat(src); err != nil || !info.IsDir() {
-		return "", "", fmt.Errorf("폴더가 아님: %s", src)
+		return "", "", lang.Errorf("폴더가 아님: %s", src)
 	}
 	if _, err := os.Stat(filepath.Join(src, "SKILL.md")); err == nil {
 		s, err := config.ReadSkill(src)
@@ -183,7 +183,7 @@ func readSource(src, fallback string) (kind config.ItemKind, name string, err er
 		return config.SkillKind, cmp.Or(s.Name, fallback), config.ValidItemName(cmp.Or(s.Name, fallback))
 	}
 	if !config.IsPlugin(src) {
-		return "", "", errors.New("SKILL.md도 플러그인(plugin.json이나 skills/)도 없음")
+		return "", "", lang.Errorf("SKILL.md도 플러그인(plugin.json이나 skills/)도 없음")
 	}
 	p, err := config.ReadPlugin(src)
 	if !p.Usable() {
@@ -246,11 +246,11 @@ func copyFile(src, dst string) error {
 // itemFolder validates the requested name and checks its folder under skillsMu.
 func (a *consoleAPI) itemFolder(kind config.ItemKind, name string) (string, error) {
 	if err := config.ValidItemName(name); err != nil {
-		return "", &apiError{400, err.Error()}
+		return "", &apiError{400, err}
 	}
 	dir := filepath.Join(kind.Dir(a.home), name)
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-		return "", &apiError{404, "설치되지 않음 · " + name}
+		return "", &apiError{404, lang.Errorf("설치되지 않음 · %s", name)}
 	}
 	return dir, nil
 }
@@ -266,7 +266,7 @@ func (a *consoleAPI) deleteItem(kind config.ItemKind) endpoint {
 			return nil, err
 		}
 		if err := fileio.RemoveAll(dir); err != nil {
-			return nil, fmt.Errorf("지우지 못함 (%s): %w", dir, err)
+			return nil, lang.Errorf("지우지 못함 (%s): %w", dir, err)
 		}
 		err = config.SetTurnedOff(a.home, kind, name, false)
 		a.settingsChanged()

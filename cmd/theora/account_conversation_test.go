@@ -50,7 +50,7 @@ func TestTaskMissingRolesLeavesChatAvailable(t *testing.T) {
 	only := config.Roles{Orchestrator: []config.Target{modelTarget("openai", "chat")}}
 	c.call("PUT", "/api/settings/roles", map[string]any{"roles": only}, 200)
 	got := string(c.call("POST", "/api/tasks/"+id+"/run", nil, 409))
-	if !strings.Contains(got, "구현자·리뷰어") || strings.Contains(got, "조율자") {
+	if !strings.Contains(got, "구현자 모델") || !strings.Contains(got, "리뷰어 모델") || strings.Contains(got, "조율자") {
 		t.Fatal(got)
 	}
 	path := c.createConversation(repo, "Hello")

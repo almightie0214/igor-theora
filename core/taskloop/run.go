@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -18,6 +17,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/snapshot"
@@ -139,7 +139,7 @@ func Run(ctx context.Context, id string, opts Options) (err error) {
 		return err
 	}
 	if previous == nil {
-		return fmt.Errorf("없는 Task: %s", id)
+		return lang.Errorf("없는 Task: %s", id)
 	}
 	if err := previous.Finished(id); err != nil && !previous.Pending {
 		return err
@@ -406,20 +406,16 @@ func (opts *Options) configure() error {
 	if err != nil {
 		return err
 	}
-	var missing []string
 	if opts.roles.Orchestrator == nil {
-		missing = append(missing, "조율자")
+		err = errors.Join(err, lang.Errorf("조율자 모델이 없어 Task를 시작할 수 없습니다"))
 	}
 	if opts.roles.Implementer == nil {
-		missing = append(missing, "구현자")
+		err = errors.Join(err, lang.Errorf("구현자 모델이 없어 Task를 시작할 수 없습니다"))
 	}
 	if opts.roles.Reviewer == nil {
-		missing = append(missing, "리뷰어")
+		err = errors.Join(err, lang.Errorf("리뷰어 모델이 없어 Task를 시작할 수 없습니다"))
 	}
-	if len(missing) > 0 {
-		return fmt.Errorf("%s 모델이 없어 Task를 시작할 수 없습니다", strings.Join(missing, "·"))
-	}
-	return nil
+	return err
 }
 
 func stopEarly(opts Options, state *store.TaskRun, cause error) error {

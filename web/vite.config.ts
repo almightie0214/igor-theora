@@ -67,6 +67,7 @@ export default defineConfig(({command}) => ({
   build: { outDir: fileURLToPath(dist), emptyOutDir: false },
   server: {
     host: '127.0.0.1',
+    fs: {allow: ['..']},
     proxy: {
       '/api/': {
         target: command === 'serve' ? consoleTarget() : undefined,

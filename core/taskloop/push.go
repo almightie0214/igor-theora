@@ -11,6 +11,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -116,7 +117,7 @@ func ConfirmUnpushed(ctx context.Context, db *store.Store, home, id, commit, rem
 		return err
 	}
 	if state == nil || !state.Pending {
-		return errors.New("미확정 전송이 없습니다")
+		return lang.Errorf("미확정 전송이 없습니다")
 	}
 	r := run{opts: Options{Home: home, Store: db}, task: Task{ID: id}, dir: state.Dir}
 	if err = r.task.restoreSpec(state.Spec); err != nil {
@@ -137,7 +138,7 @@ func ConfirmUnpushed(ctx context.Context, db *store.Store, home, id, commit, rem
 		return err
 	}
 	if r.landing.Push != "sending" || r.landing.Commit != commit {
-		return errors.New("미확정 전송 커밋이 일치하지 않습니다")
+		return lang.Errorf("미확정 전송 커밋이 일치하지 않습니다")
 	}
 	return r.confirmRemote(ctx, remote)
 }
@@ -148,7 +149,7 @@ func (r *run) confirmRemote(ctx context.Context, remote string) error {
 		return err
 	}
 	if !t.origin || t.remote != remote {
-		return errors.New("확인한 원격 커밋이 변경되었습니다")
+		return lang.Errorf("확인한 원격 커밋이 변경되었습니다")
 	}
 	for _, head := range []string{t.local, t.remote} {
 		included, e := userAncestor(ctx, r.task.Repo, r.landing.Commit, head)
@@ -156,7 +157,7 @@ func (r *run) confirmRemote(ctx context.Context, remote string) error {
 			return e
 		}
 		if included {
-			return errors.New("이미 반영된 커밋입니다. 실행 명령으로 복구하세요")
+			return lang.Errorf("이미 반영된 커밋입니다. 실행 명령으로 복구하세요")
 		}
 	}
 	r.landing.Push = "rejected"

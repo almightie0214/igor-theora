@@ -4,8 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
 	"maps"
 	"slices"
@@ -13,6 +11,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/claude"
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type claudeStream struct {
@@ -65,7 +64,7 @@ func (s *claudeStream) read() error {
 	for s.reader.Scan() {
 		var p claudePacket
 		if err := json.Unmarshal(s.reader.Bytes(), &p); err != nil {
-			return fmt.Errorf("Claude Code 응답 형식 오류: %w", err)
+			return lang.Errorf("Claude Code 응답 형식 오류: %w", err)
 		}
 		s.callbacks.Lock()
 		err := s.handle(p)
@@ -98,7 +97,7 @@ func (s *claudeStream) handle(p claudePacket) error {
 			Usage   claude.MessageUsage
 		}
 		if err := json.Unmarshal(p.Event, &event); err != nil {
-			return fmt.Errorf("Claude Code 스트리밍 응답 형식 오류: %w", err)
+			return lang.Errorf("Claude Code 스트리밍 응답 형식 오류: %w", err)
 		}
 		switch event.Type {
 		case "message_start":
@@ -124,7 +123,7 @@ func (s *claudeStream) handle(p claudePacket) error {
 func (s *claudeStream) assistant(p claudePacket) error {
 	var msg claudeMessage
 	if err := json.Unmarshal(p.Message, &msg); err != nil {
-		return fmt.Errorf("Claude Code 응답 형식 오류: %w", err)
+		return lang.Errorf("Claude Code 응답 형식 오류: %w", err)
 	}
 	s.usage.Merge(msg.Usage)
 	if len(p.Error) > 0 && string(p.Error) != "null" {
@@ -251,5 +250,5 @@ func (s *claudeStream) failure(msg string) error {
 	case s.problem != nil:
 		return s.problem
 	}
-	return errors.New("Claude Code에서 요청을 처리하지 못했습니다: " + msg)
+	return lang.Errorf("Claude Code에서 요청을 처리하지 못했습니다: %s", msg)
 }

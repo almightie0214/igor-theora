@@ -1,13 +1,13 @@
 package theora
 
 import (
-	"fmt"
 	"net/http"
 	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/provider"
 )
 
@@ -21,7 +21,7 @@ func (a *consoleAPI) saveProviders(r *http.Request) (any, error) {
 		return nil, err
 	}
 	if err := body.Validate(); err != nil {
-		return nil, &apiError{400, err.Error()}
+		return nil, &apiError{400, err}
 	}
 	a.rolesMu.Lock()
 	defer a.rolesMu.Unlock()
@@ -35,7 +35,7 @@ func (a *consoleAPI) saveProviders(r *http.Request) (any, error) {
 	}
 	defer a.settingsChanged()
 	if err := a.loadConversationRoles(); err != nil {
-		return nil, fmt.Errorf("제공자를 저장했지만 다시 적용하지 못했습니다: %w", err)
+		return nil, lang.Errorf("제공자를 저장했지만 다시 적용하지 못했습니다: %w", err)
 	}
 	return body, nil
 }
@@ -67,12 +67,12 @@ func (a *consoleAPI) checkProviderRemoval(body config.ProviderSettings) error {
 		}
 		for _, targets := range roles.All() {
 			if slices.ContainsFunc(targets, func(t config.Target) bool { return t.Provider == old.ID }) {
-				return &apiError{400, old.ID + ": 먼저 역할에서 이 제공자를 빼세요"}
+				return &apiError{400, lang.Errorf("%s: 먼저 역할에서 이 제공자를 빼세요", old.ID)}
 			}
 		}
 		for _, account := range accounts {
 			if account.Provider == old.ID && !strings.HasPrefix(old.ID, "acp:") {
-				return &apiError{400, old.ID + ": 변경하거나 삭제하려면 먼저 이 제공자의 계정을 제거하세요"}
+				return &apiError{400, lang.Errorf("%s: 변경하거나 삭제하려면 먼저 이 제공자의 계정을 제거하세요", old.ID)}
 			}
 		}
 	}

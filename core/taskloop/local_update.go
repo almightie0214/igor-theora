@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 )
 
@@ -97,7 +98,7 @@ func (r *run) applyLocal(ctx context.Context, p localUpdate, s *snapshot.Repo) e
 	}
 	if err != nil {
 		if undo := r.recoverLocal(context.WithoutCancel(ctx)); undo != nil {
-			return fmt.Errorf("로컬 갱신 실패 (%v), 복구 실패: %w", err, undo)
+			return lang.Errorf("로컬 갱신 실패 (%v), 복구 실패: %w", err, undo)
 		}
 		return err
 	}
@@ -132,7 +133,7 @@ func (r *run) advanceFolder(ctx context.Context, p localUpdate, s *snapshot.Repo
 		return err
 	}
 	if branch != "refs/heads/"+r.task.Base {
-		return errors.New("실제 폴더의 checkout 브랜치 변경됨")
+		return lang.Errorf("실제 폴더의 checkout 브랜치 변경됨")
 	}
 	_, err = userGit(ctx, p.Dir, nil, nil, "update-ref", branch, p.Commit, p.Base)
 	return err
@@ -155,7 +156,7 @@ func (r *run) recoverLocal(ctx context.Context) error {
 		return err
 	}
 	if branch != "refs/heads/"+r.task.Base {
-		return errors.New("복구할 worktree의 브랜치가 변경됨")
+		return lang.Errorf("복구할 worktree의 브랜치가 변경됨")
 	}
 	if head == p.Base {
 		s, err := snapshot.Open(ctx, p.Dir, r.storeDir(), r.ref+"-checkout", p.Excludes)
@@ -169,7 +170,7 @@ func (r *run) recoverLocal(ctx context.Context) error {
 			return err
 		}
 	} else if head != p.Commit {
-		return fmt.Errorf("로컬 갱신 중 %s 변경됨: %s", strings.TrimPrefix(branch, "refs/heads/"), head)
+		return lang.Errorf("로컬 갱신 중 %s 변경됨: %s", strings.TrimPrefix(branch, "refs/heads/"), head)
 	}
 	return os.Remove(r.journal())
 }

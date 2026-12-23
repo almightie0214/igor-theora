@@ -157,7 +157,7 @@ it.each([390, 1280])('폭 %i에서 승인할 후보와 원격 전송 대상을 �
 })
 
 it('승인 뒤 중단된 반영은 재전송이나 폐기 대신 복구를 시작한다', async () => {
-  const path = taskDetails({summary:{...task, status:'landing',display_status:'끊김',end_reason:'',needs_approval:true,landing_pending:true},
+  const path = taskDetails({summary:{...task, status:'landing',display_status:'interrupted',end_reason:'',needs_approval:true,landing_pending:true},
     landing_pending:true, review:{id:'already-approved',stale:false,target:{ref:'refs/heads/main', local:'local',expected:'remote'},Verdict:{proposal:'수정',conflict_accepted:false}},
     controls:{landing_mode:'review',on_check_conflict:'auto',max_cost_usd:'0',max_tokens:0,max_seconds:0}})
   const recover = vi.fn(()=>Response.json({ok:true}))

@@ -15,6 +15,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 var rawURL = base64.RawURLEncoding
@@ -66,7 +67,7 @@ func loadVAPID(profile string) (vapidKey, error) {
 		return vapidKey{}, err
 	}
 	if rawURL.EncodeToString(public) != saved.Public {
-		return vapidKey{}, fmt.Errorf("%s: VAPID 공개 키가 개인 키와 일치하지 않음", path)
+		return vapidKey{}, lang.Errorf("%s: VAPID 공개 키가 개인 키와 일치하지 않음", path)
 	}
 	return vapidKey{key, saved.Public}, nil
 }

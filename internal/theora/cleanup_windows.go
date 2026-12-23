@@ -2,11 +2,12 @@ package theora
 
 import (
 	"errors"
-	"fmt"
 	"os/exec"
 	"syscall"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // Only the recovery watcher may fall back to the console's job. Start
@@ -23,9 +24,9 @@ func launchWatcher(exe string) (*cleanupProcess, error) {
 	}
 	p, retry := start(0)
 	if retry != nil {
-		return nil, fmt.Errorf("작업 개체 이탈 실패: %w · 일반 실행 실패: %w", err, retry)
+		return nil, lang.Errorf("작업 개체 이탈 실패: %w · 일반 실행 실패: %w", err, retry)
 	}
-	p.warning = fmt.Errorf("정리 프로세스를 작업 개체에서 분리하지 못했습니다. 작업 개체 전체가 종료되면 다음에 켤 때 정리합니다 · %w", err)
+	p.warning = lang.Errorf("정리 프로세스를 작업 개체에서 분리하지 못했습니다. 작업 개체 전체가 종료되면 다음에 켤 때 정리합니다 · %w", err)
 	return p, nil
 }
 

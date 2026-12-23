@@ -16,6 +16,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func cliHome(dir, id, key string) string { return filepath.Join(dir, "cli-accounts", id, key) }
@@ -44,7 +45,7 @@ func cliAccounts(dir string, p codex.Provider, order orderDoc) ([]accountFile, i
 		}
 		f := accountFile{key: key, name: order.names[key], number: n, revision: p.CatalogKey(), path: cliHome(dir, p.ID, key)}
 		if !entry.IsDir() {
-			return nil, 0, fmt.Errorf("CLI 계정 폴더가 아님: %s", f.path)
+			return nil, 0, lang.Errorf("CLI 계정 폴더가 아님: %s", f.path)
 		}
 		generation, err := os.ReadFile(f.path + ".used")
 		if errors.Is(err, os.ErrNotExist) || err == nil && len(generation) == 0 {
@@ -102,7 +103,7 @@ func cliRegistration(dir string, p codex.Provider) (string, orderDoc, error) {
 		return "", order, err
 	}
 	if highest == math.MaxInt {
-		return "", order, errors.New("계정 번호가 소진되었습니다")
+		return "", order, lang.Errorf("계정 번호가 소진되었습니다")
 	}
 	key := accountKey(p.ID, highest+1)
 	return key, order, appendAccount(dir, p, order, key)
@@ -110,7 +111,7 @@ func cliRegistration(dir string, p codex.Provider) (string, orderDoc, error) {
 
 func loginCLI(ctx context.Context, dir string, p codex.Provider, out io.Writer) (err error) {
 	if strings.HasPrefix(p.ID, "acp:") {
-		return errors.New("사용자 지정 ACP는 해당 에이전트에서 로그인하세요")
+		return lang.Errorf("사용자 지정 ACP는 해당 에이전트에서 로그인하세요")
 	}
 	if err = fileio.EnsurePrivateDirectory(dir); err != nil {
 		return err
@@ -167,7 +168,7 @@ func removeCLI(ctx context.Context, dir string, p codex.Provider, key string) er
 			return err
 		}
 		if !ok {
-			return fmt.Errorf("계정을 사용 중입니다. 실행이 끝나면 다시 제거하세요: %s", home)
+			return lang.Errorf("계정을 사용 중입니다. 실행이 끝나면 다시 제거하세요: %s", home)
 		}
 		return errors.Join(forgetAccount(dir, order, p.Group(), key, func() error { return fileio.RemoveAll(home) }), unlock())
 	}

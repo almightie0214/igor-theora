@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/conversation"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/coder/websocket"
 )
 
@@ -25,10 +26,10 @@ func (a *consoleAPI) terminalRoutes(mux *http.ServeMux) {
 			}
 			n, err := strconv.ParseUint(r.PathValue("n"), 10, 64)
 			if err != nil {
-				return nil, &apiError{400, "명령 번호가 숫자가 아님"}
+				return nil, &apiError{400, lang.Errorf("명령 번호가 숫자가 아님")}
 			}
 			if run := r.URL.Query().Get("run"); run != "" && run != a.conversations.TerminalRun() {
-				return nil, &apiError{409, "콘솔이 다시 시작됨"}
+				return nil, &apiError{409, lang.Errorf("콘솔이 다시 시작됨")}
 			}
 			return okResult(a.conversations.StopBackground(r.PathValue("id"), n))
 		},
@@ -46,32 +47,32 @@ func (a *consoleAPI) terminalRoutes(mux *http.ServeMux) {
 		"DELETE /api/conversations/{id}/terminals/{n}": func(r *http.Request) (any, error) {
 			n, err := strconv.Atoi(r.PathValue("n"))
 			if err != nil {
-				return nil, &apiError{400, "탭 번호가 숫자가 아님"}
+				return nil, &apiError{400, lang.Errorf("탭 번호가 숫자가 아님")}
 			}
 			return okResult(a.conversations.CloseTerminal(r.PathValue("id"), n))
 		},
 	} {
-		mux.HandleFunc(route, jsonHandler(fn))
+		mux.HandleFunc(route, a.jsonHandler(fn))
 	}
 	mux.HandleFunc("GET /api/conversations/{id}/terminals/{n}/ws", a.screenSocket(func(id, n string) (*conversation.Screen, *conversation.TerminalTab, error) {
 		i, err := strconv.Atoi(n)
 		if err != nil {
-			return nil, nil, &apiError{400, "탭 번호가 숫자가 아님"}
+			return nil, nil, &apiError{400, lang.Errorf("탭 번호가 숫자가 아님")}
 		}
 		tab, err := a.conversations.Terminal(id, i)
 		if err != nil {
-			return nil, nil, &apiError{404, err.Error()}
+			return nil, nil, &apiError{404, err}
 		}
 		return tab.Screen, tab, nil
 	}))
 	mux.HandleFunc("GET /api/conversations/{id}/background/{n}/ws", a.screenSocket(func(id, n string) (*conversation.Screen, *conversation.TerminalTab, error) {
 		i, err := strconv.ParseUint(n, 10, 64)
 		if err != nil {
-			return nil, nil, &apiError{400, "명령 번호가 숫자가 아님"}
+			return nil, nil, &apiError{400, lang.Errorf("명령 번호가 숫자가 아님")}
 		}
 		out, err := a.conversations.BackgroundOutput(id, i)
 		if err != nil {
-			return nil, nil, &apiError{404, err.Error()}
+			return nil, nil, &apiError{404, err}
 		}
 		return out, nil, nil
 	}))
@@ -86,7 +87,7 @@ func (a *consoleAPI) screenSocket(find func(id, n string) (*conversation.Screen,
 	return func(w http.ResponseWriter, r *http.Request) {
 		// A WebSocket opens with GET, which the console's own origin check lets through.
 		if origin := r.Header.Values("Origin"); len(origin) != 1 || origin[0] != consoleOrigin(r) {
-			respond(w, nil, &apiError{403, "허용되지 않은 요청 출처"})
+			a.respond(w, nil, &apiError{403, lang.Errorf("허용되지 않은 요청 출처")})
 			return
 		}
 		var screen *conversation.Screen
@@ -105,7 +106,7 @@ func (a *consoleAPI) screenSocket(find func(id, n string) (*conversation.Screen,
 		}
 		defer c.CloseNow()
 		if err != nil {
-			endScreen(r.Context(), c, screenRefused(err))
+			endScreen(r.Context(), c, a.language().Error(screenRefused(err)))
 			return
 		}
 		c.SetReadLimit(1 << 20)
@@ -132,7 +133,7 @@ func (a *consoleAPI) screenSocket(find func(id, n string) (*conversation.Screen,
 					}
 				}
 				if err != nil && screen.Ended() == "" {
-					c.Close(websocket.StatusInternalError, closeReason(err.Error()))
+					c.Close(websocket.StatusInternalError, closeReason(a.language().Error(err)))
 					return
 				}
 			}
@@ -157,22 +158,22 @@ func (a *consoleAPI) screenSocket(find func(id, n string) (*conversation.Screen,
 	}
 }
 
-var errOtherRun = errors.New("콘솔이 다시 켜져 이 탭은 끝남")
+var errOtherRun = lang.Errorf("콘솔이 다시 켜져 이 탭은 끝남")
 
 // screenRefused says to the page's person why its tab does not attach.
-func screenRefused(err error) string {
+func screenRefused(err error) error {
 	api, ok := errors.AsType[*apiError](err)
 	switch {
 	case errors.Is(err, errOtherRun):
-		return err.Error()
+		return err
 	case errors.Is(err, sql.ErrNoRows):
-		return "없는 대화라 이 탭은 끝남"
+		return lang.Errorf("없는 대화라 이 탭은 끝남")
 	case ok && api.status == http.StatusConflict:
-		return "대화가 보관되어 이 탭은 끝남"
+		return lang.Errorf("대화가 보관되어 이 탭은 끝남")
 	case ok:
-		return api.message // the tab or command it names is gone
+		return api // the tab or command it names is gone
 	}
-	return "탭을 붙이지 못함: " + err.Error()
+	return lang.Errorf("탭을 붙이지 못함: %w", err)
 }
 
 func endScreen(ctx context.Context, c *websocket.Conn, why string) {

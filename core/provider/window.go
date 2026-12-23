@@ -14,6 +14,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func (r *Role) Window(ctx context.Context, provider, model string) (int, error) {
@@ -38,7 +39,7 @@ func (r *Role) RefreshWindow(ctx context.Context, provider, model string) (int, 
 
 func usableModel(provider, model string, info codex.Model) (codex.Model, error) {
 	if info.Window <= 0 && !codex.IsCLI(provider) {
-		return codex.Model{}, fmt.Errorf("%s/%s: provider 모델 목록에 컨텍스트 크기가 없습니다. 설정의 이 대상에 context_window를 적으세요", provider, model)
+		return codex.Model{}, lang.Errorf("%s/%s: provider 모델 목록에 컨텍스트 크기가 없습니다. 설정의 이 대상에 context_window를 적으세요", provider, model)
 	}
 	return info, nil
 }
@@ -55,7 +56,7 @@ func (r *Role) modelInfo(ctx context.Context, id, model string) (codex.Model, er
 func (r *Role) lookupModel(ctx context.Context, id, model string, force bool) (codex.Model, error) {
 	p, ok := r.accounts.providers.Find(id)
 	if !ok || p.JudgeOnly {
-		return codex.Model{}, fmt.Errorf("일반 모델 목록을 지원하지 않는 provider %q", id)
+		return codex.Model{}, lang.Errorf("일반 모델 목록을 지원하지 않는 provider %q", id)
 	}
 	lookupErr, err := r.accounts.refreshCatalog(ctx, p, model, force)
 	if err != nil {

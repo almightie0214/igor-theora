@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -65,7 +66,7 @@ type board struct {
 func frameName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || utf8.RuneCountInString(name) > 120 || strings.ContainsFunc(name, unicode.IsControl) {
-		return "", fmt.Errorf("캔버스 화면 이름은 120자 이하의 한 줄 글이어야 함: %q", name)
+		return "", lang.Errorf("캔버스 화면 이름은 120자 이하의 한 줄 글이어야 함: %q", name)
 	}
 	return name, nil
 }
@@ -199,10 +200,10 @@ func (e *Engine) PutCanvas(id, name, kind string, data []byte) (string, error) {
 		return "", err
 	}
 	if len(data) > canvasLimit {
-		return "", errors.New("캔버스 화면은 4MiB 이하여야 함")
+		return "", lang.Errorf("캔버스 화면은 4MiB 이하여야 함")
 	}
 	if kind == "png" && !bytes.HasPrefix(data, []byte("\x89PNG\r\n\x1a\n")) {
-		return "", errors.New("PNG 파일이 아님")
+		return "", lang.Errorf("PNG 파일이 아님")
 	}
 	var path string
 	return path, e.withBoard(id, func(c store.Conversation, root *os.Root, b *board) error {
@@ -229,7 +230,7 @@ func (e *Engine) PutCanvas(id, name, kind string, data []byte) (string, error) {
 			return nil
 		}
 		if err := root.Remove(canvasDir + "/" + old); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("옛 화면 파일 %s을 지우지 못함: %w", old, err)
+			return lang.Errorf("옛 화면 파일 %s을 지우지 못함: %w", old, err)
 		}
 		return nil
 	})
@@ -251,7 +252,7 @@ func (e *Engine) RemoveCanvas(id, name string) error {
 	return e.withBoard(id, func(_ store.Conversation, root *os.Root, b *board) error {
 		i := frameIndex(b, name)
 		if i < 0 {
-			return fmt.Errorf("캔버스에 %q 화면이 없음", name)
+			return lang.Errorf("캔버스에 %q 화면이 없음", name)
 		}
 		file := b.Frames[i].File
 		b.Frames = slices.Delete(b.Frames, i, i+1)
@@ -279,7 +280,7 @@ func (e *Engine) SaveCanvas(id, folder string, names []string, overwrite bool) (
 	out := CanvasSave{Saved: []string{}, Existing: []string{}}
 	rel := filepath.Clean(filepath.FromSlash(strings.TrimSpace(folder)))
 	if !filepath.IsLocal(rel) {
-		return out, fmt.Errorf("프로젝트 안 폴더여야 함: %q", folder)
+		return out, lang.Errorf("프로젝트 안 폴더여야 함: %q", folder)
 	}
 	err := e.withBoard(id, func(c store.Conversation, root *os.Root, b *board) error {
 		project, err := os.OpenRoot(c.Repo)
@@ -312,12 +313,12 @@ func (e *Engine) SaveCanvas(id, folder string, names []string, overwrite bool) (
 			out.Saved = append(out.Saved, filepath.Join(c.Repo, target))
 		}
 		if chosen == 0 {
-			return errors.New("저장할 캔버스 화면이 없음")
+			return lang.Errorf("저장할 캔버스 화면이 없음")
 		}
 		return nil
 	})
 	if err != nil && len(out.Saved) > 0 {
-		err = fmt.Errorf("%w (이미 저장함: %s)", err, strings.Join(out.Saved, ", "))
+		err = lang.Errorf("%w (이미 저장함: %s)", err, strings.Join(out.Saved, ", "))
 	}
 	return out, err
 }
@@ -349,7 +350,7 @@ func writeProjectFile(project *os.Root, name string, data []byte, overwrite bool
 	}
 	if err != nil {
 		if removeErr := project.Remove(target); removeErr != nil {
-			err = fmt.Errorf("%w; 쓰다 만 %s을 지우지 못함: %v", err, target, removeErr)
+			err = lang.Errorf("%w; 쓰다 만 %s을 지우지 못함: %v", err, target, removeErr)
 		}
 	}
 	return err == nil, err
@@ -361,7 +362,7 @@ func canvasSource(project, profile, path string) (string, []byte, error) {
 	path = permission.Absolute(project, profile, path)
 	kind := kindOf(path)
 	if kind == "" {
-		return "", nil, errors.New("html·svg·png 파일만 넣을 수 있음")
+		return "", nil, lang.Errorf("html·svg·png 파일만 넣을 수 있음")
 	}
 	f, _, err := fileio.OpenRegular(path)
 	if err != nil {
@@ -405,7 +406,7 @@ func (e *Engine) Visual(ctx context.Context, id string, event int64) (Visual, er
 }
 
 // ErrNoVisual is the answer for an event id that is not a drawing of the conversation.
-var ErrNoVisual = fmt.Errorf("이 대화에 그런 그림이 없음: %w", fs.ErrNotExist)
+var ErrNoVisual = lang.Errorf("이 대화에 그런 그림이 없음: %w", fs.ErrNotExist)
 
 // PutVisual places a drawing of the chat on the canvas under its title, replacing a frame of
 // that name, and notes in the conversation that the person did it.

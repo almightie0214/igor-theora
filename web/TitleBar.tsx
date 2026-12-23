@@ -6,6 +6,7 @@ import type { Task } from './api'
 import './titlebar.css'
 
 import { Icon } from './icons'
+import { say } from './text'
 
 // Only the flexible caption and the three native buttons participate in hit testing.
 function observeRegions(bar: HTMLElement) {
@@ -106,23 +107,23 @@ export function TitleBar({controls}: {controls?: Controls}) {
     if (bar.current) return observeRegions(bar.current)
   }, [])
   const restore = app?.maximised
-  const maximizeLabel = restore ? '이전 크기로 복원' : '최대화'
+  const maximizeLabel = restore ? say('이전 크기로 복원') : say('최대화')
   return <header className="titlebar" ref={bar} data-panel={controls?.togglePanel ? true : undefined}>
     {controls && <>
-      <TitleButton label={controls.sideVisible ? '옆 막대 접기' : '옆 막대 열기'} aria-expanded={controls.sideVisible} onClick={controls.toggleSide}><Icon name="side"/></TitleButton>
-      <TitleButton label="뒤로" disabled={!window.navigation?.canGoBack} onClick={() => history.back()}><Icon name="back"/></TitleButton>
-      <TitleButton label="앞으로" disabled={!window.navigation?.canGoForward} onClick={() => history.forward()}><Icon name="arrow"/></TitleButton>
+      <TitleButton label={controls.sideVisible ? say('옆 막대 접기') : say('옆 막대 열기')} aria-expanded={controls.sideVisible} onClick={controls.toggleSide}><Icon name="side"/></TitleButton>
+      <TitleButton label={say('뒤로')} disabled={!window.navigation?.canGoBack} onClick={() => history.back()}><Icon name="back"/></TitleButton>
+      <TitleButton label={say('앞으로')} disabled={!window.navigation?.canGoForward} onClick={() => history.forward()}><Icon name="arrow"/></TitleButton>
     </>}
     <div data-region="caption">
       {app?.stopping ? <strong role="status">{app.stopping}</strong> : controls && <Current {...controls}/>}
     </div>
     {controls && <>
-      <TitleButton label="찾기" title="찾기 (Ctrl+K)" onClick={controls.find}><Icon name="search"/></TitleButton>
-      {controls.togglePanel && <TitleButton ref={controls.panelButton} label={controls.panelOpen ? '패널 닫기' : '패널 열기'}
+      <TitleButton label={say('찾기')} title={say('찾기 (Ctrl+K)')} onClick={controls.find}><Icon name="search"/></TitleButton>
+      {controls.togglePanel && <TitleButton ref={controls.panelButton} label={controls.panelOpen ? say('패널 닫기') : say('패널 열기')}
         aria-expanded={controls.panelOpen} onClick={controls.togglePanel}><Icon name="panel"/></TitleButton>}
     </>}
-    <WindowButton action="minimize" label="최소화"><Icon name="minus"/></WindowButton>
+    <WindowButton action="minimize" label={say('최소화')}><Icon name="minus"/></WindowButton>
     <WindowButton action="maximize" label={maximizeLabel}><Icon name={restore ? 'copy' : 'stop'}/></WindowButton>
-    <WindowButton action="close" label="창 닫기"><Icon name="close"/></WindowButton>
+    <WindowButton action="close" label={say('창 닫기')}><Icon name="close"/></WindowButton>
   </header>
 }

@@ -5,12 +5,12 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/session"
 )
 
@@ -48,21 +48,21 @@ func (l *live) askHuman(ctx context.Context, raw json.RawMessage) (string, error
 		return "", err
 	}
 	if n := len(args.Questions); n < 1 || n > 4 {
-		return "", errors.New("질문은 1~4개")
+		return "", lang.Errorf("질문은 1~4개")
 	}
 	seen := map[string]bool{}
 	var headers []string
 	for _, q := range args.Questions {
 		key := strings.TrimSpace(q.Question)
 		if key == "" || seen[key] {
-			return "", errors.New("질문은 비거나 겹치면 안 됨")
+			return "", lang.Errorf("질문은 비거나 겹치면 안 됨")
 		}
 		seen[key] = true
 		if utf8.RuneCountInString(q.Question) > 300 {
-			return "", errors.New("질문은 300자 이내")
+			return "", lang.Errorf("질문은 300자 이내")
 		}
 		if strings.TrimSpace(q.Header) == "" || utf8.RuneCountInString(q.Header) > 12 {
-			return "", errors.New("머리표는 1~12자")
+			return "", lang.Errorf("머리표는 1~12자")
 		}
 		if err := q.checkOptions(); err != nil {
 			return "", err
@@ -74,23 +74,23 @@ func (l *live) askHuman(ctx context.Context, raw json.RawMessage) (string, error
 
 func (q *Question) checkOptions() error {
 	if len(q.Options) < 2 {
-		return errors.New("고르기는 2~4개. 고를 것이 하나뿐이면 묻지 말고 진행")
+		return lang.Errorf("고르기는 2~4개. 고를 것이 하나뿐이면 묻지 말고 진행")
 	}
 	if len(q.Options) > 4 {
-		return errors.New("고르기는 2~4개. 나누어 묻기")
+		return lang.Errorf("고르기는 2~4개. 나누어 묻기")
 	}
 	seen := map[string]bool{}
 	for _, o := range q.Options {
 		label := strings.TrimSpace(o.Label)
 		if label == "" || strings.TrimSpace(o.Description) == "" || seen[label] {
-			return errors.New("이름과 설명이 필요하고 이름은 겹치면 안 됨")
+			return lang.Errorf("이름과 설명이 필요하고 이름은 겹치면 안 됨")
 		}
 		seen[label] = true
 		if label == "기타" || label == "직접 쓰기" {
-			return errors.New("직접 쓰기는 화면이 붙임")
+			return lang.Errorf("직접 쓰기는 화면이 붙임")
 		}
 		if utf8.RuneCountInString(o.Label) > 40 || utf8.RuneCountInString(o.Description) > 300 || utf8.RuneCountInString(o.Preview) > 4000 {
-			return errors.New("이름은 40자, 설명은 300자, 미리보기는 4000자 이내")
+			return lang.Errorf("이름은 40자, 설명은 300자, 미리보기는 4000자 이내")
 		}
 	}
 	return nil
@@ -98,22 +98,22 @@ func (q *Question) checkOptions() error {
 
 func questionOutput(questions []Question, answers map[string][]string) (string, error) {
 	if len(answers) != len(questions) {
-		return "", errors.New("모든 질문에 답이 필요함")
+		return "", lang.Errorf("모든 질문에 답이 필요함")
 	}
 	var out strings.Builder
 	out.WriteString("사람의 답:")
 	for _, q := range questions {
 		values := answers[q.Question]
 		if len(values) == 0 {
-			return "", errors.New("모든 질문에 답이 필요함")
+			return "", lang.Errorf("모든 질문에 답이 필요함")
 		}
 		if !q.MultiSelect && len(values) != 1 {
-			return "", errors.New("이 질문에는 하나만 고를 수 있음")
+			return "", lang.Errorf("이 질문에는 하나만 고를 수 있음")
 		}
 		var formatted []string
 		for _, value := range values {
 			if strings.TrimSpace(value) == "" {
-				return "", errors.New("답이 비어 있음")
+				return "", lang.Errorf("답이 비어 있음")
 			}
 			if !slices.ContainsFunc(q.Options, func(o QuestionOption) bool { return o.Label == value }) {
 				value = "직접 씀: " + value

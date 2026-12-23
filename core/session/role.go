@@ -10,6 +10,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
@@ -83,7 +84,7 @@ func (tools Tools) validateRole(role string) error {
 		return fmt.Errorf("MCP requires an implementer or assistant session")
 	}
 	if tools.ExternalMCP != nil && role != "assistant" {
-		return fmt.Errorf("외부 MCP 경유는 assistant 역할에서만 사용 가능")
+		return lang.Errorf("외부 MCP 경유는 assistant 역할에서만 사용 가능")
 	}
 	if (role == "orchestrator" || role == "reader") != (tools.OpenExecutor == nil) {
 		return fmt.Errorf("invalid executor for role %q", role)
@@ -99,7 +100,7 @@ func (tools Tools) validateNames(role string) error {
 	for _, h := range tools.Harness {
 		if h.Builtin != "" {
 			if role != "reader" || h.Builtin != "web_search" || names[h.Builtin] || h.Run != nil || h.Name != "" {
-				return fmt.Errorf("잘못된 내장 도구 %q", h.Builtin)
+				return lang.Errorf("잘못된 내장 도구 %q", h.Builtin)
 			}
 			names[h.Builtin] = true
 			continue

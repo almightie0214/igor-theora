@@ -11,16 +11,21 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/provider"
 )
 
 type apiError struct {
-	status  int
-	message string
+	status int
+	error
 }
 
-func (e *apiError) Error() string { return e.message }
-func respond(w http.ResponseWriter, data any, err error) {
+func (e *apiError) Unwrap() error { return e.error }
+
+// language is read at each use, so a change reaches the next answer.
+func (a *consoleAPI) language() lang.Language { return config.Language(a.home) }
+
+func (a *consoleAPI) respond(w http.ResponseWriter, data any, err error) {
 	status := http.StatusOK
 	if err != nil {
 		status = http.StatusInternalServerError
@@ -29,7 +34,7 @@ func respond(w http.ResponseWriter, data any, err error) {
 		} else if errors.Is(err, sql.ErrNoRows) || errors.Is(err, os.ErrNotExist) {
 			status = http.StatusNotFound
 		}
-		body := map[string]string{"error": err.Error()}
+		body := map[string]string{"error": a.language().Error(err)}
 		if problem, ok := errors.AsType[*provider.SettingError](err); ok {
 			status = http.StatusBadRequest
 			body["role"] = problem.Role
@@ -43,15 +48,15 @@ func respond(w http.ResponseWriter, data any, err error) {
 
 type endpoint func(*http.Request) (any, error)
 
-func jsonHandler(fn endpoint) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) { data, err := fn(r); respond(w, data, err) }
+func (a *consoleAPI) jsonHandler(fn endpoint) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) { data, err := fn(r); a.respond(w, data, err) }
 }
 
 var tailHost = regexp.MustCompile(`(?i)^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+ts\.net$`)
 
 func (a *consoleAPI) checkCleanup(r *http.Request) error {
 	if a.conversations.Cleaning() {
-		return &apiError{http.StatusConflict, "샌드박스 정리 중입니다. 잠시 뒤에 다시 시도하세요."}
+		return &apiError{http.StatusConflict, lang.Errorf("샌드박스 정리 중입니다. 잠시 뒤에 다시 시도하세요.")}
 	}
 	// A completed sweep can still have failed to acquire the lock.
 	return a.conversations.WaitForFolders(r.Context())
@@ -93,12 +98,13 @@ func (a *consoleAPI) routes() http.Handler {
 				return nil, err
 			}
 			if err := a.conversations.SetSandboxIdleSeconds(body.Seconds); err != nil {
-				return nil, &apiError{400, err.Error()}
+				return nil, &apiError{400, err}
 			}
 			return okResult(nil)
 		},
 		"GET /api/health":                               a.health,
 		"GET /api/push/key":                             a.pushKey,
+		"GET /api/push/notices":                         a.phoneNotices,
 		"POST /api/push/subscribe":                      a.subscribePush,
 		"POST /api/push/unsubscribe":                    a.unsubscribePush,
 		"GET /api/projects":                             a.projects,
@@ -122,6 +128,8 @@ func (a *consoleAPI) routes() http.Handler {
 			return map[string]bool{"ok": true}, a.signalStop(r.PathValue("id"))
 		},
 
+		"GET /api/settings/console":     a.consoleSettings,
+		"PUT /api/settings/console":     a.saveConsoleSettings,
 		"GET /api/settings/roles":       a.roleSettings,
 		"PUT /api/settings/roles":       a.saveRoles,
 		"GET /api/settings/providers":   a.providerSettings,
@@ -150,13 +158,13 @@ func (a *consoleAPI) routes() http.Handler {
 	a.accountRoutes(mux)
 	a.controlRoutes(mux)
 	for path, fn := range routes {
-		mux.HandleFunc(path, jsonHandler(fn))
+		mux.HandleFunc(path, a.jsonHandler(fn))
 	}
 	mux.HandleFunc("GET /api/events", a.events)
 	mux.HandleFunc("GET "+mcpCallback, a.mcpCallbackPage)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && !strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != mcpCallback {
-			serveConsoleFile(w, r)
+			a.serveConsoleFile(w, r)
 			return
 		}
 		mux.ServeHTTP(w, r)
@@ -169,26 +177,26 @@ func (a *consoleAPI) health(*http.Request) (any, error) {
 	}
 	data := map[string]any{"ok": err == nil}
 	if a.portErr != nil {
-		data["port_error"] = a.portErr.Error()
+		data["port_error"] = a.language().Error(a.portErr)
 	}
 	a.mu.Lock()
 	data["cleaning"] = a.conversations.Cleaning()
 	data["last_push_failure"] = a.lastPushFailure
 	cleanup, grants := a.conversations.CleanupStatus()
 	if cleanErr := errors.Join(cleanup, a.retentionErr); cleanErr != nil {
-		data["cleanup_error"] = cleanErr.Error()
+		data["cleanup_error"] = a.language().Error(cleanErr)
 		data["grants"] = grants
 	}
 	a.mu.Unlock()
 	if err != nil {
-		data["notification_error"] = err.Error()
+		data["notification_error"] = a.language().Error(err)
 	}
 	return data, nil
 }
 func cursor(value string) (int64, error) {
 	n, err := strconv.ParseInt(value, 10, 64)
 	if err != nil || n < 0 {
-		return 0, &apiError{400, "올바르지 않은 사건 또는 결정 번호"}
+		return 0, &apiError{400, lang.Errorf("올바르지 않은 사건 또는 결정 번호")}
 	}
 	return n, nil
 }
@@ -214,7 +222,7 @@ func (a *consoleAPI) read(r *http.Request) (any, error) {
 		return nil, err
 	}
 	if body.All == (body.IDs != nil) || !body.All && body.Project != "" {
-		return nil, &apiError{400, "ids 또는 all과 project를 지정하세요"}
+		return nil, &apiError{400, lang.Errorf("ids 또는 all과 project를 지정하세요")}
 	}
 	return map[string]bool{"ok": true}, a.db.ReadInbox(body.IDs, body.All, body.Project)
 }

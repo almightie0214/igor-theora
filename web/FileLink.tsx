@@ -2,6 +2,7 @@ import { createContext, useContext, useState } from 'react'
 import { conversationEndpoint, errorText, request } from './api'
 import { IconButton } from './icons'
 import { useContextMenu } from './menu'
+import { say } from './text'
 
 export const OpenFile = createContext<{
   open: (path: string, line?: number) => void
@@ -23,14 +24,14 @@ function usePathCopy(base: string, path: string, absolute?: string) {
         const text = resolved.then(file => new Blob([file.path], {type: 'text/plain'}))
         await navigator.clipboard.write([new ClipboardItem({'text/plain': text})])
       }
-    } catch (e) { setError('클립보드에 복사할 수 없음 · ' + errorText(e)) }
+    } catch (e) { setError(say('클립보드에 복사할 수 없음 · {error}', {error: errorText(e)})) }
   }
   return {copy, error, setError}
 }
 
 export function CopyPathButton({base, path}: {base: string; path: string}) {
   const {copy, error} = usePathCopy(base, path)
-  return <><IconButton name="copy" label="경로 복사" onClick={copy}/>
+  return <><IconButton name="copy" label={say('경로 복사')} onClick={copy}/>
     {error && <span role="alert" className="interp">{error}</span>}</>
 }
 
@@ -40,7 +41,7 @@ export function useFileActions(conversation: string, path: string, absolute?: st
   async function reveal() {
     setError('')
     try { await request(base + '/reveal', {path}) }
-    catch (e) { setError('탐색기에서 열 수 없음 · ' + errorText(e)) }
+    catch (e) { setError(say('탐색기에서 열 수 없음 · {error}', {error: errorText(e)})) }
   }
   return {copy, reveal, error}
 }
@@ -53,11 +54,11 @@ export function FileLink({path, line}: {path: string; line?: number}) {
   const {copy, reveal, error} = useFileActions(context?.conversation ?? '', path)
   if (!context) return <code>{label}</code>
   return <span ref={box} onKeyDown={onKeyDown}>
-    <button className="flink" title="패널에서 보기" {...trigger}>{label}</button>
+    <button className="flink" title={say('패널에서 보기')} {...trigger}>{label}</button>
     {show && <span className="menu on card file-menu" role="menu" aria-label={label}>
-      <button role="menuitem" onClick={() => choose(open)}>패널에서 보기</button>
-      <button role="menuitem" onClick={() => choose(copy)}>경로 복사</button>
-      {context.canReveal && <button role="menuitem" onClick={() => choose(reveal)}>탐색기에서 열기</button>}
+      <button role="menuitem" onClick={() => choose(open)}>{say('패널에서 보기')}</button>
+      <button role="menuitem" onClick={() => choose(copy)}>{say('경로 복사')}</button>
+      {context.canReveal && <button role="menuitem" onClick={() => choose(reveal)}>{say('탐색기에서 열기')}</button>}
     </span>}
     {error && <span role="alert" className="interp">{error}</span>}
   </span>

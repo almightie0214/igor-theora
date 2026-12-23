@@ -16,6 +16,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/claude"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // A Claude Console login only reads the API balance of its organizations; it never answers model calls,
@@ -37,7 +38,7 @@ type consoleDoc struct {
 
 const consoleFile = "anthropic-console.json"
 
-var ErrConsoleNoAPI = errors.New("이 Claude Console 로그인에는 API 조직이 없습니다")
+var ErrConsoleNoAPI = lang.Errorf("이 Claude Console 로그인에는 API 조직이 없습니다")
 
 func readConsole(dir string) ([]consoleRecord, error) {
 	var doc consoleDoc
@@ -46,7 +47,7 @@ func readConsole(dir string) ([]consoleRecord, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("Claude Console 로그인 파일을 읽을 수 없습니다 · %w", err)
+		return nil, lang.Errorf("Claude Console 로그인 파일을 읽을 수 없습니다 · %w", err)
 	}
 	return doc.Logins, nil
 }

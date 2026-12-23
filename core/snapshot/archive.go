@@ -10,6 +10,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // Transient trees and commits may have no ref until their producing operation finishes.
@@ -174,13 +175,13 @@ func RestoreTaskRefs(ctx context.Context, dir, id, bundle string) (err error) {
 	}
 	lines := strings.Fields(string(heads))
 	if len(lines) == 0 || len(lines)%2 != 0 {
-		return errors.New("빈 git bundle 또는 잘못된 ref")
+		return lang.Errorf("빈 git bundle 또는 잘못된 ref")
 	}
 	args := []string{"-c", "protocol.file.allow=always", "fetch", "--quiet", "--atomic", "--no-tags", "--no-write-fetch-head", "--", bundle}
 	for i := 1; i < len(lines); i += 2 {
 		ref := lines[i]
 		if !strings.HasPrefix(ref, prefix) {
-			return fmt.Errorf("다른 Task의 ref: %q", ref)
+			return lang.Errorf("다른 Task의 ref: %q", ref)
 		}
 		args = append(args, ref+":"+ref)
 	}

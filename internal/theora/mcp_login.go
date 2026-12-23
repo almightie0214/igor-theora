@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/modelcontextprotocol/go-sdk/auth"
@@ -35,10 +36,10 @@ func (a *consoleAPI) loginMCP(r *http.Request) (any, error) {
 	servers, _ := config.LoadMCP(a.profile)
 	s, ok := servers[name]
 	if !ok {
-		return nil, &apiError{404, "서버가 없음 · " + name}
+		return nil, &apiError{404, lang.Errorf("서버가 없음 · %s", name)}
 	}
 	if s.URL == "" || s.Token != "" {
-		return nil, &apiError{400, "토큰 없는 주소 서버만 로그인함"}
+		return nil, &apiError{400, lang.Errorf("토큰 없는 주소 서버만 로그인함")}
 	}
 	settings, err := config.ReadSettings(a.home, sandbox.DefaultStall)
 	if err != nil {
@@ -170,7 +171,7 @@ func (a *consoleAPI) awaitCode(ctx context.Context, w *mcpLoginWait, link string
 	select {
 	case q := <-w.answer:
 		if e := q.Get("error"); e != "" {
-			return nil, errors.New("인증 서버가 거절함: " + e + " " + q.Get("error_description"))
+			return nil, lang.Errorf("인증 서버가 거절함: %s %s", e, q.Get("error_description"))
 		}
 		return &auth.AuthorizationResult{Code: q.Get("code"), State: q.Get("state"), Iss: q.Get("iss")}, nil
 	case <-ctx.Done():
@@ -185,7 +186,8 @@ func (a *consoleAPI) mcpCallbackPage(w http.ResponseWriter, r *http.Request) {
 	a.mcpMu.Lock()
 	wait := a.mcpStates[q.Get("state")]
 	a.mcpMu.Unlock()
-	status, title, text := http.StatusNotFound, "로그인 요청 없음", "콘솔의 MCP 설정에서 로그인을 다시 누르세요."
+	l := a.language()
+	status, title, text := http.StatusNotFound, l.Say("로그인 요청 없음"), l.Say("콘솔의 MCP 설정에서 로그인을 다시 누르세요.")
 	if wait != nil {
 		select {
 		case wait.answer <- q:
@@ -196,15 +198,15 @@ func (a *consoleAPI) mcpCallbackPage(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		}
-		status, title, text = http.StatusOK, "로그인됨", "이 탭을 닫고 콘솔로 돌아가세요."
+		status, title, text = http.StatusOK, l.Say("로그인됨"), l.Say("이 탭을 닫고 콘솔로 돌아가세요.")
 		if wait.err != nil {
-			status, title, text = http.StatusBadGateway, "로그인 실패", wait.err.Error()
+			status, title, text = http.StatusBadGateway, l.Say("로그인 실패"), l.Error(wait.err)
 		}
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	io.WriteString(w, `<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MCP `+
-		title+`</title><main><h1>`+title+`</h1><p>`+html.EscapeString(text)+`</p><p><a href="/settings/mcp">MCP 설정으로</a></p></main></html>`)
+	io.WriteString(w, `<!doctype html><html lang="`+string(l)+`"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MCP `+
+		title+`</title><main><h1>`+title+`</h1><p>`+html.EscapeString(text)+`</p><p><a href="/settings/mcp">`+l.Say("MCP 설정으로")+`</a></p></main></html>`)
 }

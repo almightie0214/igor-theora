@@ -5,13 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"math"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // The Claude Console has no public balance API; these are the endpoints its own pages call with the login cookie.
@@ -23,7 +24,7 @@ const OrganizationHeader = "anthropic-organization-id"
 // ConsoleCookie is the console login cookie these endpoints accept.
 const ConsoleCookie = "sessionKey"
 
-var ErrConsoleSession = errors.New("Claude Console 로그인이 만료되었거나 거부되었습니다 · 콘솔 로그인을 다시 하세요")
+var ErrConsoleSession = lang.Errorf("Claude Console 로그인이 만료되었거나 거부되었습니다 · 콘솔 로그인을 다시 하세요")
 
 var errForbidden = errors.New("forbidden")
 
@@ -66,7 +67,7 @@ func Credits(ctx context.Context, client *http.Client, session, org string) (str
 	}
 	err := consoleGet(ctx, client, session, "/api/organizations/"+url.PathEscape(org)+"/prepaid/credits", &body)
 	if errors.Is(err, errForbidden) {
-		return "", errors.New("이 콘솔 로그인은 조직의 결제 정보를 볼 권한이 없습니다")
+		return "", lang.Errorf("이 콘솔 로그인은 조직의 결제 정보를 볼 권한이 없습니다")
 	}
 	if err != nil {
 		return "", err
@@ -76,7 +77,7 @@ func Credits(ctx context.Context, client *http.Client, session, org string) (str
 		exponent = *e
 	}
 	if body.Amount == nil || exponent < 0 || exponent > 4 {
-		return "", errors.New("Claude Console 잔액 응답 형식을 읽을 수 없습니다")
+		return "", lang.Errorf("Claude Console 잔액 응답 형식을 읽을 수 없습니다")
 	}
 	return "$" + strconv.FormatFloat(*body.Amount/math.Pow10(exponent), 'f', 2, 64), nil
 }
@@ -94,7 +95,7 @@ func consoleGet(ctx context.Context, client *http.Client, session, path string, 
 			return ctx.Err()
 		}
 		// Transport errors repeat the request, which carries the cookie.
-		return errors.New("Claude Console에 연결할 수 없습니다")
+		return lang.Errorf("Claude Console에 연결할 수 없습니다")
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
@@ -104,11 +105,11 @@ func consoleGet(ctx context.Context, client *http.Client, session, path string, 
 	case resp.StatusCode == http.StatusForbidden:
 		return errForbidden
 	case resp.StatusCode < 200 || resp.StatusCode >= 300:
-		return fmt.Errorf("Claude Console 조회 거부됨 · HTTP %d", resp.StatusCode)
+		return lang.Errorf("Claude Console 조회 거부됨 · HTTP %d", resp.StatusCode)
 	case err != nil:
-		return errors.New("Claude Console 응답을 읽을 수 없습니다")
+		return lang.Errorf("Claude Console 응답을 읽을 수 없습니다")
 	case json.Unmarshal(data, into) != nil:
-		return errors.New("Claude Console 응답 형식을 읽을 수 없습니다")
+		return lang.Errorf("Claude Console 응답 형식을 읽을 수 없습니다")
 	}
 	return nil
 }

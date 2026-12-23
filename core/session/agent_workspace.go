@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // A native command is not running in srt. Do not infer safety from the
@@ -62,7 +63,7 @@ func localPath(root, path string) bool {
 
 func (s *conversation) agentDir(ctx context.Context) (string, func() error, error) {
 	if !filepath.IsAbs(s.WorkDir) {
-		return "", nil, errors.New("CLI 작업 폴더가 필요합니다")
+		return "", nil, lang.Errorf("CLI 작업 폴더가 필요합니다")
 	}
 	switch s.Role {
 	case "orchestrator", "reader":
@@ -88,7 +89,7 @@ func (s *conversation) agentDir(ctx context.Context) (string, func() error, erro
 		return dir, func() error {
 			after, err := fingerprint(ctx, dir)
 			if err == nil && before != after {
-				err = errors.New("리뷰어가 후보 사본을 변경했습니다. 검토 결과를 폐기합니다")
+				err = lang.Errorf("리뷰어가 후보 사본을 변경했습니다. 검토 결과를 폐기합니다")
 			}
 			return errors.Join(err, clean())
 		}, nil
@@ -118,7 +119,7 @@ func fingerprint(ctx context.Context, root string) (string, error) {
 			return err
 		}
 		if !info.Mode().IsRegular() {
-			return fmt.Errorf("리뷰 사본의 특수 파일: %s", path)
+			return lang.Errorf("리뷰 사본의 특수 파일: %s", path)
 		}
 		f, err := os.Open(path)
 		if err != nil {

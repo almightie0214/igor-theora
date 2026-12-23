@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 )
 
@@ -41,7 +42,7 @@ func (r *run) updateLocal(ctx context.Context, old string) (string, error) {
 		return "", err
 	}
 	if !ok {
-		return "", errors.New("로컬 base가 착륙 도중 변경됨")
+		return "", lang.Errorf("로컬 base가 착륙 도중 변경됨")
 	}
 	if dir == "" {
 		if err = r.localAllowed(); err != nil {
@@ -148,10 +149,10 @@ func checkoutHead(ctx context.Context, dir string) (string, string, error) {
 func (r *run) syncFolder(ctx context.Context, dir, old string) (bool, string, error) {
 	actual, head, err := checkoutHead(ctx, dir)
 	if err != nil || head != "refs/heads/"+r.task.Base {
-		return false, "", errors.Join(err, errors.New("checkout된 base 변경됨"))
+		return false, "", errors.Join(err, lang.Errorf("checkout된 base 변경됨"))
 	}
 	if actual != old {
-		return false, "", errors.New("로컬 base 변경됨")
+		return false, "", lang.Errorf("로컬 base 변경됨")
 	}
 	// A new submodule commit still counts; Git would run the submodule's own settings to look for dirty files.
 	status, err := userGit(ctx, dir, nil, nil, "status", "--porcelain", "-z", "--untracked-files=normal", "--ignore-submodules=dirty")

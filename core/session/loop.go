@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/provider"
 )
 
@@ -108,7 +108,7 @@ type Result struct {
 	Usage       codex.Usage
 }
 
-var ErrSandboxStart = errors.New("샌드박스 시작 실패")
+var ErrSandboxStart = lang.Errorf("샌드박스 시작 실패")
 
 const noProgressLimit = 3
 const continuePrompt = "사용할 수 있는 도구로 작업을 이어가세요."
@@ -118,7 +118,7 @@ func (s Session) validateInput() error {
 		return errors.New("session requires a provider and a contract")
 	}
 	if s.Role == "reader" && (s.Resume || s.AgentsMD != "" || s.ClaudeMD != "" || s.BeforeReceive != nil || s.Inbox != nil) {
-		return errors.New("reader는 격리된 새 세션에서만 실행 가능")
+		return lang.Errorf("reader는 격리된 새 세션에서만 실행 가능")
 	}
 	return s.Tools.validateRole(s.Role)
 }
@@ -259,7 +259,7 @@ func (s *conversation) overflow(ctx context.Context, resp codex.Response, cause 
 		return "", nil
 	}
 	if s.briefOnly() {
-		return Failed, fmt.Errorf("새 세션의 첫 입력부터 모델 창을 넘음: %w", cause)
+		return Failed, lang.Errorf("새 세션의 첫 입력부터 모델 창을 넘음: %w", cause)
 	}
 	return ContextFull, nil
 }

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/internal/theora"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -34,7 +35,7 @@ func (d *desktop) listen(s *theora.DesktopSession) {
 			case d.notices <- e:
 				return
 			default:
-				e.Error = "Windows 알림 전송이 밀려 알림을 보내지 못했습니다."
+				e.Error = d.language().Say("Windows 알림 전송이 밀려 알림을 보내지 못했습니다.")
 			}
 		}
 		i := &d.inbox
@@ -56,7 +57,7 @@ func (d *desktop) listen(s *theora.DesktopSession) {
 		}
 		text := ""
 		if err != nil {
-			text = "콘솔 사건을 다시 연결하는 중 · " + err.Error()
+			text = d.language().Error(lang.Errorf("콘솔 사건을 다시 연결하는 중 · %w", err))
 		}
 		d.inbox.mu.Lock()
 		d.inbox.connectionError = text
@@ -78,7 +79,7 @@ func (d *desktop) listen(s *theora.DesktopSession) {
 		for child := range d.children {
 			child.Close()
 		}
-		d.problem("콘솔 연결이 끊겼습니다", err, d.connect)
+		d.problem(d.language().Say("콘솔 연결이 끊겼습니다"), err, d.connect)
 	})
 }
 
@@ -121,16 +122,16 @@ func (d *desktop) problem(title string, err error, retry func()) {
 	if d.failure != nil {
 		d.failure.Close()
 	}
-	retryButton := ""
+	l, retryButton := d.language(), ""
 	if retry != nil {
-		retryButton = `<button onclick="chrome.webview.postMessage('retry')">다시 시도</button>`
+		retryButton = `<button onclick="chrome.webview.postMessage('retry')">` + l.Say("다시 시도") + `</button>`
 	}
-	page := fmt.Sprintf(`<!doctype html><html lang="ko"><meta charset="utf-8">
+	page := fmt.Sprintf(`<!doctype html><html lang="%s"><meta charset="utf-8">
  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
  <style>:root{color-scheme:light dark;background:Canvas;color:CanvasText;font:15px/1.6 system-ui}main{margin:28px}h1{font-size:20px}p{white-space:pre-wrap;overflow-wrap:anywhere}button{font:inherit;padding:.4em 1em;border-radius:6px;border:1px solid #888;background:transparent;color:inherit;margin-right:8px}button:first-of-type{background:#365bc5;color:white;border-color:#365bc5}</style>
  <main><h1>%s</h1><p>%s</p>
  %s
- <button onclick="chrome.webview.postMessage('exit')">끝내기</button></main></html>`, html.EscapeString(title), html.EscapeString(err.Error()), retryButton)
+ <button onclick="chrome.webview.postMessage('exit')">%s</button></main></html>`, l, html.EscapeString(title), html.EscapeString(l.Error(err)), retryButton, l.Say("끝내기"))
 	w := application.NewWindow(application.WebviewWindowOptions{Title: "Theora", Width: 550, Height: 340, HTML: page})
 	d.failure, d.retry = w, retry
 	w.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) {

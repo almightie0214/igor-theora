@@ -1,11 +1,12 @@
+import { say } from './text'
 const roleNames: Record<string, string> = {
-  orchestrator: '조율자', implementer: '구현자', reviewer: '리뷰어', assistant: '대화', reader: '읽기',
-  judge: '판정', 'design-review': '설계 판정',
+  orchestrator: say('조율자'), implementer: say('구현자'), reviewer: say('리뷰어'), assistant: say('대화'), reader: say('읽기'),
+  judge: say('판정'), 'design-review': say('설계 판정'),
 }
 
 export function roleName(role: string, piece?: string | null) {
   if (role === 'implementer' && piece) return piece
-  return Object.hasOwn(roleNames, role) ? roleNames[role] : '기타 역할'
+  return Object.hasOwn(roleNames, role) ? roleNames[role] : say('기타 역할')
 }
 
 export interface UsageTotals {
@@ -85,7 +86,7 @@ export interface Account {
 }
 
 export const accountName = (a: Account) => a.name || a.account || a.provider
-export const subscriptionName = (id:string) => id === 'claude' ? 'Claude 구독' : id === 'codex' ? 'ChatGPT 구독' : ''
+export const subscriptionName = (id:string) => id === 'claude' ? say('Claude 구독') : id === 'codex' ? say('ChatGPT 구독') : ''
 
 export interface AccountProvider { multi_account?: boolean; transport?: 'cli'|'direct'; isolation?: 'agent'|'theora-srt'; id: string; name: string; group: string; group_name: string; optional_key?: boolean; key: boolean; service_account: boolean; judge_only: boolean }
 export interface AccountLogin { provider: string; url?: string; code?: string; error?: string }
@@ -116,7 +117,7 @@ export async function request<T>(path: string, body?: unknown, signal?: AbortSig
   if (response.status === 401) {
     const data = await response.json().catch(() => null)
     if (!loginMessage) {
-      loginMessage = typeof data?.error === 'string' && data.error ? data.error : '콘솔에 다시 로그인해 주세요.'
+      loginMessage = typeof data?.error === 'string' && data.error ? data.error : say('콘솔에 다시 로그인해 주세요.')
       window.dispatchEvent(new Event('theora-login-required'))
     }
     throw new Error(loginMessage)
@@ -131,14 +132,14 @@ export async function request<T>(path: string, body?: unknown, signal?: AbortSig
 }
 
 const endReasons: Record<string, string> = {
-  review_ready:'검토 후 반영 대기', review_stale:'기준 변경 · 재검증 필요', discarded:'후보 폐기',
-  token_limit:'토큰 상한 도달', cost_limit:'비용 상한 도달', time_limit:'실행 시간 상한 도달',
-  price_missing:'모델 단가 필요', usage_pending:'사용량 확인 대기', usage_unknown:'사용량 복구 불가',
-  canceled: '멈춤', error: '오류로 멈춤', passed: '착륙', no_progress: '진전이 없어 멈춤', all_blocked: '사용할 계정이 없어 멈춤', landing_failed: '착륙 실패'}
+  review_ready:say('검토 후 반영 대기'), review_stale:say('기준 변경 · 재검증 필요'), discarded:say('후보 폐기'),
+  token_limit:say('토큰 상한 도달'), cost_limit:say('비용 상한 도달'), time_limit:say('실행 시간 상한 도달'),
+  price_missing:say('모델 단가 필요'), usage_pending:say('사용량 확인 대기'), usage_unknown:say('사용량 복구 불가'),
+  interrupted: say('끊김'), canceled: say('멈춤'), error: say('오류로 멈춤'), passed: say('착륙'), no_progress: say('진전이 없어 멈춤'), all_blocked: say('사용할 계정이 없어 멈춤'), landing_failed: say('착륙 실패')}
 export const errorText = (e: unknown) => e instanceof Error ? e.message : String(e)
 export const endReason = (code: string) => endReasons[code] || code
 export const isRunning = (task: Task) => ['running', 'landing'].includes(task.display_status)
-export const isStopped = (task: Task) => task.display_status === '끊김' ||
+export const isStopped = (task: Task) => task.display_status === 'interrupted' ||
   (task.display_status === 'stopped' && task.end_reason !== 'passed')
 export const canStart = (task: Task) => !task.archived && !task.landing_pending && !task.needs_approval && !['no_progress','discarded','usage_unknown','review_ready'].includes(task.end_reason) && (task.display_status === 'waiting' || isStopped(task))
 export const conversationPath = (id: string) => '/c/' + encodeURIComponent(id)

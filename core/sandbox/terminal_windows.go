@@ -7,6 +7,8 @@ import (
 	"sync"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type terminalSys struct {
@@ -18,7 +20,7 @@ type terminalSys struct {
 
 // KeepTerminal is only for Linux: here the job ends what the shell leaves.
 func KeepTerminal(string) (int, error) {
-	return 0, errors.New("Windows 터미널은 job이 셸의 프로세스를 정리한다")
+	return 0, lang.Errorf("Windows 터미널은 job이 셸의 프로세스를 정리한다")
 }
 
 // StartTerminal runs PowerShell 7 if it is installed, else Windows PowerShell, on a

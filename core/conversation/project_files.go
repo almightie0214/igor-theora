@@ -3,8 +3,6 @@ package conversation
 import (
 	"cmp"
 	"context"
-	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -13,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type ProjectFile struct {
@@ -56,7 +55,7 @@ func projectMatch(path, name, query string) (ProjectFile, bool) {
 // ProjectFiles searches breadth first so large subtrees cannot crowd out root entries.
 func (e *Engine) ProjectFiles(ctx context.Context, repo, query string) ([]ProjectFile, error) {
 	if !filepath.IsAbs(repo) {
-		return nil, errors.New("프로젝트 절대 경로가 필요함")
+		return nil, lang.Errorf("프로젝트 절대 경로가 필요함")
 	}
 	real, err := fileio.ResolveLinks(repo)
 	if err != nil {
@@ -68,7 +67,7 @@ func (e *Engine) ProjectFiles(ctx context.Context, repo, query string) ([]Projec
 	}
 	root, err := openProjectDir(real)
 	if err != nil {
-		return nil, fmt.Errorf("프로젝트 폴더를 열 수 없음: %s: %w", repo, err)
+		return nil, lang.Errorf("프로젝트 폴더를 열 수 없음: %s: %w", repo, err)
 	}
 	defer root.Close()
 	search := projectSearch{remaining: 5000, files: []ProjectFile{}, blocked: make(map[string]bool)}

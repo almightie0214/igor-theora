@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"sync/atomic"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type runningJob struct {
@@ -110,7 +112,7 @@ func (j *runningJob) watch(ctx context.Context, exited *jobExit, ready <-chan st
 			default:
 			}
 			if stalled {
-				err = fmt.Errorf("%s 동안 출력·입출력 진전 없음", a.limit)
+				err = lang.Errorf("%s 동안 출력·입출력 진전 없음", a.limit)
 			}
 			return errors.Join(fmt.Errorf("%s (PID %d): %w", operation, j.pid, err), j.kill(a.limit))
 		}

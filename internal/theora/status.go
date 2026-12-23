@@ -11,15 +11,16 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func status(ctx context.Context, args []string, db *store.Store, out io.Writer) error {
+func status(ctx context.Context, l lang.Language, args []string, db *store.Store, out io.Writer) error {
 	if db == nil {
 		if len(args) > 0 {
-			return fmt.Errorf("없는 Task: %s", args[0])
+			return lang.Errorf("없는 Task: %s", args[0])
 		}
-		_, err := fmt.Fprintln(out, "등록된 Task 없음")
+		_, err := fmt.Fprintln(out, l.Say("등록된 Task 없음"))
 		return err
 	}
 	if len(args) == 0 {
@@ -28,11 +29,11 @@ func status(ctx context.Context, args []string, db *store.Store, out io.Writer) 
 			return err
 		}
 		if len(tasks) == 0 {
-			_, err := fmt.Fprintln(out, "등록된 Task 없음")
+			_, err := fmt.Fprintln(out, l.Say("등록된 Task 없음"))
 			return err
 		}
 		for _, t := range tasks {
-			if _, err = fmt.Fprintf(out, "%s  %s  %s  회차 %d%s  새 소식 %d\n", t.ID, t.Title, stateText(t.Display, t.Reason), t.Round, usageText(t.Usage), t.Unseen); err != nil {
+			if _, err = fmt.Fprintln(out, l.Say("%s  %s  %s  회차 %d%s  새 소식 %d", t.ID, t.Title, stateText(l, t.Display, t.Reason), t.Round, usageText(l, t.Usage), t.Unseen)); err != nil {
 				return err
 			}
 		}
@@ -42,7 +43,7 @@ func status(ctx context.Context, args []string, db *store.Store, out io.Writer) 
 	if err != nil {
 		return err
 	}
-	body, through := detailText(d)
+	body, through := detailText(l, d)
 	state, err := db.TaskRun(args[0])
 	if err != nil {
 		return err
@@ -52,7 +53,7 @@ func status(ctx context.Context, args []string, db *store.Store, out io.Writer) 
 		if err = json.Unmarshal(state.Spec, &spec); err != nil {
 			return err
 		}
-		body += fmt.Sprintf("운영 설정 %s\n누적 사용량 %s\n검토 %s\n반영 결과 미확정 %t\n", spec.Controls, state.Meter, state.Review, state.Pending)
+		body += l.Say("운영 설정 %s\n누적 사용량 %s\n검토 %s\n반영 결과 미확정 %t\n", spec.Controls, state.Meter, state.Review, state.Pending)
 	}
 	if _, err = io.WriteString(out, body); err != nil {
 		return err
@@ -64,12 +65,15 @@ func status(ctx context.Context, args []string, db *store.Store, out io.Writer) 
 }
 
 // stateText names why an ended Task ended. The store keeps "stopped" and the reason apart.
-func stateText(state, reason string) string {
+func stateText(l lang.Language, state, reason string) string {
 	if state == "stopped" && reason == "canceled" {
-		return "멈춤"
+		return l.Say("멈춤")
 	}
 	if state == "stopped" {
-		return "끝남: " + oneLine(reason)
+		return l.Say("끝남: %s", oneLine(reason))
+	}
+	if state == "interrupted" {
+		return l.Say("끊김")
 	}
 	return state
 }
@@ -78,52 +82,52 @@ func oneLine(text string) string {
 	return cmp.Or(strings.Join(strings.Fields(text), " "), "-")
 }
 
-func detailText(d store.TaskDetail) (string, int64) {
+func detailText(l lang.Language, d store.TaskDetail) (string, int64) {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s  %s  %s\n저장소 %s  base %s\n실행 폴더 %s\n", d.ID, d.Title, stateText(d.Display, d.Reason), d.Repo, d.Base, cmp.Or(d.Dir, "-"))
-	writeRoundStatus(&b, d)
-	writePieceStatus(&b, d.Pieces)
+	fmt.Fprint(&b, l.Say("%s  %s  %s\n저장소 %s  base %s\n실행 폴더 %s\n", d.ID, d.Title, stateText(l, d.Display, d.Reason), d.Repo, d.Base, cmp.Or(d.Dir, "-")))
+	writeRoundStatus(&b, l, d)
+	writePieceStatus(&b, l, d.Pieces)
 	var through int64
 	for _, v := range d.Decisions {
 		mark := ""
 		if v.New {
-			mark = " [새]"
+			mark = " " + l.Say("[새]")
 			through = v.ID
 		}
 		if v.Kind == "stop" && v.Choice == "canceled" {
-			fmt.Fprintf(&b, "결정%s  %s  회차 %d  멈춤\n", mark, v.RecordedAt, v.Round)
+			fmt.Fprint(&b, l.Say("결정%s  %s  회차 %d  멈춤\n", mark, v.RecordedAt, v.Round))
 			continue
 		}
-		fmt.Fprintf(&b, "결정%s  %s  회차 %d  %s  %s → %s  이유 %s\n", mark, v.RecordedAt, v.Round, oneLine(v.Actor), oneLine(v.Situation), oneLine(v.Choice), oneLine(v.Reason))
+		fmt.Fprint(&b, l.Say("결정%s  %s  회차 %d  %s  %s → %s  이유 %s\n", mark, v.RecordedAt, v.Round, oneLine(v.Actor), oneLine(v.Situation), oneLine(v.Choice), oneLine(v.Reason)))
 	}
-	if l := d.Landing; l != nil {
-		done := map[bool]string{true: "끝남", false: "끝나지 않음"}[l.Complete]
-		fmt.Fprintf(&b, "착륙  %s  (%s)\n", oneLine(l.Summary()), done)
+	if landing := d.Landing; landing != nil {
+		done := map[bool]string{true: l.Say("끝남"), false: l.Say("끝나지 않음")}[landing.Complete]
+		fmt.Fprint(&b, l.Say("착륙  %s  (%s)\n", oneLine(landing.Summary()), done))
 	}
-	if totals := usageText(d.Usage); totals != "" {
+	if totals := usageText(l, d.Usage); totals != "" {
 		fmt.Fprintln(&b, "Task"+totals)
 	}
 	for _, u := range d.Roles {
-		if totals := usageText(u.Usage); totals != "" {
+		if totals := usageText(l, u.Usage); totals != "" {
 			fmt.Fprintln(&b, "  "+u.Role+totals)
 		}
 	}
 	for _, s := range d.Sessions {
-		fmt.Fprintf(&b, "세션 %d  %s  조각 %s  종료 %s  압축 %d회%s\n", s.ID, s.Role, oneLine(s.Piece), oneLine(s.Reason), s.Compactions, usageText(s.Usage))
+		fmt.Fprint(&b, l.Say("세션 %d  %s  조각 %s  종료 %s  압축 %d회%s\n", s.ID, s.Role, oneLine(s.Piece), oneLine(s.Reason), s.Compactions, usageText(l, s.Usage)))
 	}
 	for _, m := range d.Pending {
-		fmt.Fprintf(&b, "미전달 tell  %s\n", oneLine(m.Body))
+		fmt.Fprint(&b, l.Say("미전달 tell  %s\n", oneLine(m.Body)))
 	}
 	return b.String(), through
 }
 
-func writeRoundStatus(b *strings.Builder, d store.TaskDetail) {
+func writeRoundStatus(b *strings.Builder, l lang.Language, d store.TaskDetail) {
 	for _, r := range d.Rounds {
-		verdict := "판정 전"
+		verdict := l.Say("판정 전")
 		if r.Pass != nil {
-			verdict = "미통과"
+			verdict = l.Say("미통과")
 			if *r.Pass {
-				verdict = "통과"
+				verdict = l.Say("통과")
 			}
 		}
 		var count, running int
@@ -135,25 +139,25 @@ func writeRoundStatus(b *strings.Builder, d store.TaskDetail) {
 				}
 			}
 		}
-		fmt.Fprintf(b, "회차 %d  %s  이유 %s  개입 %s  조각 %d", r.Number, verdict, oneLine(r.Reason), oneLine(r.Stage), count)
+		fmt.Fprint(b, l.Say("회차 %d  %s  이유 %s  개입 %s  조각 %d", r.Number, verdict, oneLine(r.Reason), oneLine(r.Stage), count))
 		if r.Number == d.Round && d.Display == "running" {
-			fmt.Fprintf(b, " · 도는 것 %d", running)
+			fmt.Fprint(b, l.Say(" · 도는 것 %d", running))
 		}
-		fmt.Fprintln(b, usageText(r.Usage))
+		fmt.Fprintln(b, usageText(l, r.Usage))
 	}
 }
 
-func writePieceStatus(b *strings.Builder, pieces []store.PieceStatus) {
+func writePieceStatus(b *strings.Builder, l lang.Language, pieces []store.PieceStatus) {
 	for _, p := range pieces {
 		first, _, _ := strings.Cut(p.Description, "\n")
 		var rounds []string
 		for _, n := range p.Rounds {
 			rounds = append(rounds, strconv.Itoa(n))
 		}
-		fmt.Fprintf(b, "조각 %s  회차 %s  %s  %s%s\n", p.ID, strings.Join(rounds, ", "), p.Status, oneLine(first), usageText(p.Usage))
+		fmt.Fprint(b, l.Say("조각 %s  회차 %s  %s  %s%s\n", p.ID, strings.Join(rounds, ", "), p.Status, oneLine(first), usageText(l, p.Usage)))
 		if len(p.Rounds) > 1 {
 			for _, n := range p.Rounds {
-				fmt.Fprintf(b, "  회차 %d%s\n", n, usageText(p.UsageByRound[n]))
+				fmt.Fprint(b, l.Say("  회차 %d%s\n", n, usageText(l, p.UsageByRound[n])))
 			}
 		}
 	}
@@ -161,7 +165,7 @@ func writePieceStatus(b *strings.Builder, pieces []store.PieceStatus) {
 
 // usageText reads like the console: input with cache hits and writes, output and cache hit rate.
 // A rate counted without the calls that did not report cache hits says how many those were.
-func usageText(u store.UsageTotals) string {
+func usageText(l lang.Language, u store.UsageTotals) string {
 	if u.Input == 0 && u.Output == 0 {
 		return ""
 	}
@@ -169,10 +173,10 @@ func usageText(u store.UsageTotals) string {
 	if u.CachePercent != nil {
 		rate = fmt.Sprintf("%.0f%%", math.Round(*u.CachePercent))
 		if u.CacheUnknown > 0 {
-			rate += fmt.Sprintf(" (모름 %d건)", u.CacheUnknown)
+			rate += " " + l.Say("(모름 %d건)", u.CacheUnknown)
 		}
 	}
-	return "  입력 " + compactTokens(u.Input) + " · 출력 " + compactTokens(u.Output) + " · 적중률 " + rate
+	return "  " + l.Say("입력 %s · 출력 %s · 적중률 %s", compactTokens(u.Input), compactTokens(u.Output), rate)
 }
 
 func compactTokens(n int64) string {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -72,7 +73,7 @@ checks에 각 number를 한 번씩 적는다. closed가 true면 reason에 해결
 		return err
 	}
 	if res.Report == nil {
-		return fmt.Errorf("원인 확인 결과가 없음 (%s)", res.Reason)
+		return lang.Errorf("원인 확인 결과가 없음 (%s)", res.Reason)
 	}
 	review.Checks = res.Report.Checks
 	return r.opts.Store.SavePieceReview(r.task.ID, p.ID, "running", report)

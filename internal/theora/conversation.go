@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -18,6 +17,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/judge"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/session"
@@ -37,7 +37,7 @@ func (a *consoleAPI) openConversations(ctx context.Context) error {
 				args = []string{id}
 			}
 			var b bytes.Buffer
-			err := status(ctx, args, a.db, &b)
+			err := status(ctx, lang.Korean, args, a.db, &b) // the model reads it
 			return b.String(), err
 		}}
 	var err error
@@ -92,7 +92,7 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 		"GET /api/conversations/{id}/visuals/{event}": a.look(func(r *http.Request) (any, error) {
 			event, err := strconv.ParseInt(r.PathValue("event"), 10, 64)
 			if err != nil {
-				return nil, &apiError{400, "그림 번호가 숫자가 아님"}
+				return nil, &apiError{400, lang.Errorf("그림 번호가 숫자가 아님")}
 			}
 			return a.conversations.Visual(r.Context(), r.PathValue("id"), event)
 		}),
@@ -111,7 +111,7 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 		"DELETE /api/permissions/{n}":                      a.deleteRule,
 		"DELETE /api/tasks/{id}/messages/{mid}":            a.withdraw,
 	} {
-		mux.HandleFunc(route, jsonHandler(fn))
+		mux.HandleFunc(route, a.jsonHandler(fn))
 	}
 	mux.HandleFunc("GET /api/conversations/{id}/images/{name}", a.conversationImage)
 	mux.HandleFunc("GET /api/conversations/{id}/files/{name}", a.conversationFile)
@@ -121,10 +121,10 @@ func decode(r *http.Request, v any, maxBytes int64) error {
 	d := json.NewDecoder(http.MaxBytesReader(nil, r.Body, maxBytes))
 	d.DisallowUnknownFields()
 	if err := d.Decode(v); err != nil {
-		return &apiError{400, "요청 본문 오류: " + err.Error()}
+		return &apiError{400, lang.Errorf("요청 본문 오류: %w", err)}
 	}
 	if !errors.Is(d.Decode(new(any)), io.EOF) {
-		return &apiError{400, "JSON 객체 하나가 필요함"}
+		return &apiError{400, lang.Errorf("JSON 객체 하나가 필요함")}
 	}
 	return nil
 }
@@ -133,7 +133,7 @@ func clientError(err error) error {
 	if err == nil || errors.Is(err, sql.ErrNoRows) || errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	return &apiError{400, err.Error()}
+	return &apiError{400, err}
 }
 
 type wordBody struct {
@@ -158,52 +158,16 @@ func (a *consoleAPI) createConversation(r *http.Request) (any, error) {
 	b.Model.Thresholds = nil
 	c, err := a.conversations.Create(r.Context(), b.Repo, b.Task, b.Mode, b.Model, b.Text, b.Images, b.Files)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, &apiError{400, err.Error()}
+		return nil, &apiError{400, err}
 	}
 	return c, clientError(err)
-}
-
-// panelComment is a comment the person left in the panel: on one line of the file or
-// change view, or on a canvas frame (Canvas names it; Path and Line are then empty).
-type panelComment struct {
-	Canvas string `json:"canvas"`
-	Path   string `json:"path"`
-	Line   int    `json:"line"`
-	Turn   string `json:"turn"` // set for the change view: a turn number or "all"
-	// Deleted marks a line the change removed; Line is then its number before the change.
-	Deleted bool   `json:"deleted"`
-	Quote   string `json:"quote"`
-	Text    string `json:"text"`
-}
-
-// String is the comment as the assistant reads it, the one place its form is written.
-func (c panelComment) String() string {
-	if c.Canvas != "" {
-		return "[댓글] 캔버스 " + c.Canvas + "\n" + strings.TrimSpace(c.Text)
-	}
-	var where []string
-	switch c.Turn {
-	case "":
-	case "all":
-		where = append(where, "변경 대화 전체")
-	default:
-		where = append(where, "변경 턴 "+c.Turn)
-	}
-	if c.Deleted {
-		where = append(where, "지운 줄")
-	}
-	head := fmt.Sprintf("[댓글] %s:%d", c.Path, c.Line)
-	if len(where) > 0 {
-		head += " (" + strings.Join(where, ", ") + ")"
-	}
-	return head + "\n> " + strings.TrimRight(c.Quote, "\r\n") + "\n" + strings.TrimSpace(c.Text)
 }
 
 func (a *consoleAPI) sendWord(r *http.Request) (any, error) {
 	var b struct {
 		wordBody
-		Later    bool           `json:"later"`
-		Comments []panelComment `json:"comments"`
+		Later    bool                   `json:"later"`
+		Comments []conversation.Comment `json:"comments"`
 	}
 	if err := decode(r, &b, 80<<20); err != nil {
 		return nil, err
@@ -212,7 +176,7 @@ func (a *consoleAPI) sendWord(r *http.Request) (any, error) {
 	var blocks []string
 	for _, c := range b.Comments {
 		if (c.Canvas == "") == (c.Path == "" || c.Line < 1) || strings.TrimSpace(c.Text) == "" {
-			return nil, &apiError{400, "댓글에는 파일과 줄 또는 캔버스 화면, 그리고 내용이 필요함"}
+			return nil, &apiError{400, lang.Errorf("댓글에는 파일과 줄 또는 캔버스 화면, 그리고 내용이 필요함")}
 		}
 		blocks = append(blocks, c.String())
 	}
@@ -225,7 +189,7 @@ func (a *consoleAPI) conversationDiff(r *http.Request) (any, error) {
 	q := r.URL.Query()
 	turn := q.Get("turn")
 	if turn == "" {
-		return nil, &apiError{400, "turn이 필요함(턴 번호 또는 all)"}
+		return nil, &apiError{400, lang.Errorf("turn이 필요함(턴 번호 또는 all)")}
 	}
 	changes, err := a.conversations.Changes(r.Context(), r.PathValue("id"), turn, q.Get("file"))
 	return changes, clientError(err)
@@ -248,14 +212,14 @@ func (a *consoleAPI) conversationAgents(r *http.Request) (any, error) {
 func (a *consoleAPI) restoreTurn(r *http.Request) (any, error) {
 	seq, err := strconv.Atoi(r.PathValue("seq"))
 	if err != nil || seq < 1 {
-		return nil, &apiError{400, "잘못된 턴 순번"}
+		return nil, &apiError{400, lang.Errorf("잘못된 턴 순번")}
 	}
 	return okResult(a.conversations.RestoreTurn(r.Context(), r.PathValue("id"), seq))
 }
 func (a *consoleAPI) changeDelivery(r *http.Request) (any, error) {
 	seq, err := strconv.Atoi(r.PathValue("seq"))
 	if err != nil {
-		return nil, &apiError{400, "잘못된 말 순번"}
+		return nil, &apiError{400, lang.Errorf("잘못된 말 순번")}
 	}
 	var b struct{ Delivery string }
 	if err := decode(r, &b, 1024); err != nil {
@@ -316,7 +280,7 @@ func (a *consoleAPI) changeTodos(r *http.Request) (any, error) {
 		return nil, err
 	}
 	if b.Items == nil {
-		return nil, &apiError{400, "items 배열이 필요함"}
+		return nil, &apiError{400, lang.Errorf("items 배열이 필요함")}
 	}
 	return okResult(a.db.SetTodos(r.PathValue("id"), b.Items, true))
 }
@@ -330,7 +294,7 @@ func (a *consoleAPI) addRule(r *http.Request) (any, error) {
 func (a *consoleAPI) deleteRule(r *http.Request) (any, error) {
 	n, err := strconv.Atoi(r.PathValue("n"))
 	if err != nil {
-		return nil, &apiError{400, "잘못된 규칙 번호"}
+		return nil, &apiError{400, lang.Errorf("잘못된 규칙 번호")}
 	}
 	var expected permission.Rule
 	if err := decode(r, &expected, 1<<20); err != nil {
@@ -359,7 +323,7 @@ func (a *consoleAPI) conversationView(r *http.Request) (any, error) {
 	if q.Has("limit") {
 		limit, err = strconv.Atoi(q.Get("limit"))
 		if err != nil || limit < 1 || limit > 200 {
-			return nil, &apiError{400, "limit은 1~200 사이여야 함"}
+			return nil, &apiError{400, lang.Errorf("limit은 1~200 사이여야 함")}
 		}
 	}
 	view, err := a.conversations.View(r.Context(), r.PathValue("id"), before, limit)
@@ -371,7 +335,7 @@ func (a *consoleAPI) conversationView(r *http.Request) (any, error) {
 func (a *consoleAPI) conversationImage(w http.ResponseWriter, r *http.Request) {
 	img, err := a.conversations.Image(r.PathValue("id"), r.PathValue("name"))
 	if err != nil {
-		respond(w, nil, err)
+		a.respond(w, nil, err)
 		return
 	}
 	attached(w, img.Mime, img.Data)
@@ -381,7 +345,7 @@ func (a *consoleAPI) conversationImage(w http.ResponseWriter, r *http.Request) {
 func (a *consoleAPI) conversationFile(w http.ResponseWriter, r *http.Request) {
 	mime, data, err := a.conversations.AttachedFile(r.PathValue("id"), r.PathValue("name"))
 	if err != nil {
-		respond(w, nil, err)
+		a.respond(w, nil, err)
 		return
 	}
 	attached(w, mime, data)

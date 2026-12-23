@@ -15,6 +15,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type Role struct {
@@ -33,7 +34,7 @@ type Roles struct {
 func (roles Roles) Chat(t config.ChatTarget) (*Role, error) {
 	p, ok := roles.pool.providers.Find(t.Provider)
 	if !ok || p.EndpointKey() != t.Endpoint {
-		return nil, fmt.Errorf("%s 제공자가 사라졌거나 주소 또는 규격이 바뀌었습니다. 대화 모델을 다시 고르세요", t.Provider)
+		return nil, lang.Errorf("%s 제공자가 사라졌거나 주소 또는 규격이 바뀌었습니다. 대화 모델을 다시 고르세요", t.Provider)
 	}
 	role := roles.Target("assistant", t.Target)
 	if roles.assistant != nil {
@@ -220,7 +221,7 @@ func (roles Roles) RefreshModels(ctx context.Context, filter string, out io.Writ
 		}
 	}
 	if len(seen) == 0 {
-		return fmt.Errorf("설정에 해당 모델이 없습니다: %s", filter)
+		return lang.Errorf("설정에 해당 모델이 없습니다: %s", filter)
 	}
 	return errors.Join(failures...)
 }

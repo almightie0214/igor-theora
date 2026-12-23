@@ -12,6 +12,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func fetch(url, path string) error {
@@ -38,7 +40,7 @@ func fetch(url, path string) error {
 		return nil
 	}
 	if fmt.Sprintf("%x", h.Sum(nil)) != hashes[url] {
-		return fmt.Errorf("%s · SHA-256 불일치", path)
+		return lang.Errorf("%s · SHA-256 불일치", path)
 	}
 	progress(url, -1)
 	return nil

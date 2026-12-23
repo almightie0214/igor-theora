@@ -2,13 +2,14 @@ package permission
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	pathpkg "path"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // gitKind names what Git reads from one kind of Git folder: the entries that hold
@@ -193,7 +194,7 @@ func RemovePlaceholders(paths []string) error {
 	var errs []error
 	for _, path := range paths {
 		if err := removePlaceholder(path); err != nil {
-			errs = append(errs, fmt.Errorf("Git 자리표시 %s: %w", path, err))
+			errs = append(errs, lang.Errorf("Git 자리표시 %s: %w", path, err))
 		}
 	}
 	return errors.Join(errs...)
@@ -202,7 +203,7 @@ func RemovePlaceholders(paths []string) error {
 func removePlaceholder(path string) error {
 	base := filepath.Base(path)
 	if !slices.ContainsFunc(gitEntries, func(e string) bool { return pathpkg.Base(strings.TrimSuffix(e, "/**")) == base }) {
-		return errors.New("Git 자리표시가 아님")
+		return lang.Errorf("Git 자리표시가 아님")
 	}
 	info, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {

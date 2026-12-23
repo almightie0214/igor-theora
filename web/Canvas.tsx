@@ -5,6 +5,7 @@ import type { AddComment } from './Code'
 import { Icon, IconButton } from './icons'
 import { Render } from './Render'
 import { useRead } from './useRead'
+import { say } from './text'
 
 interface Frame { name: string; file: string; kind: 'html' | 'svg' | 'png'; x: number; y: number; w: number; h: number; html?: string; image?: string; error?: string }
 interface Box { x: number; y: number; w: number; h: number }
@@ -91,12 +92,12 @@ export function Canvas({conversation, version, frame, head, add}: {
     if (comment && text.trim()) add({canvas: comment.name, path: '', line: 0, turn: '', quote: '', text: text.trim()})
     setComment(undefined)
   }
-  const saveButton = <button className="s-text" title="프로젝트 폴더에 복사" disabled={!frames.length} onClick={() => setSaving(true)}><Icon name="save"/>프로젝트에 저장</button>
+  const saveButton = <button className="s-text" title={say('프로젝트 폴더에 복사')} disabled={!frames.length} onClick={() => setSaving(true)}><Icon name="save"/>{say('프로젝트에 저장')}</button>
   return <>{head(saveButton)}
     <div className="pbody flush">
       {read?.error && <div role="alert" className="interp">{read.error}</div>}
-      {!read && <div className="dim" role="status">읽는 중…</div>}
-      {read?.data && !frames.length && <div className="dim fnote">캔버스에 화면이 없음</div>}
+      {!read && <div className="dim" role="status">{say('읽는 중…')}</div>}
+      {read?.data && !frames.length && <div className="dim fnote">{say('캔버스에 화면이 없음')}</div>}
       {!!frames.length && <div className="board" ref={board}
         onPointerDown={e => {
           if (e.button !== 0 || (e.target as HTMLElement).closest('.zoombar,.cbubble,.cplus')) return
@@ -125,22 +126,22 @@ export function Canvas({conversation, version, frame, head, add}: {
         <div className={'world' + (ease ? ' ease' : '')} style={{transform: `translate(${camera.x}px,${camera.y}px) scale(${camera.k})`}}>
           {frames.map(f => <div key={f.file} className={'cframe' + (f.name === selected ? ' sel' : '')} data-frame={f.name} style={{left: f.x, top: f.y, width: f.w, height: f.h}}>
             <span className="cn">{f.name}</span>
-            {f.name === selected && <button className="ib cplus" title="이 화면에 댓글" aria-label={f.name + '에 댓글'} onClick={e => openComment(f.name, e.currentTarget)}><Icon name="comment"/></button>}
+            {f.name === selected && <button className="ib cplus" title={say('이 화면에 댓글')} aria-label={say('{name}에 댓글', {name: f.name})} onClick={e => openComment(f.name, e.currentTarget)}><Icon name="comment"/></button>}
             <div className="cb">{f.error ? <div role="alert" className="interp">{f.error}</div>
               : f.image ? <img src={f.image} alt={f.name}/> : <Render html={f.html || ''} title={f.name} size="clip"/>}</div></div>)}
         </div>
-        <div className="zoombar"><IconButton name="minus" label="축소" onClick={() => zoom('out')}/>
-          <button className="qbtn" title="100%로" aria-label="100%로" onClick={() => zoom('one')}>{Math.round(camera.k * 100)}%</button>
-          <IconButton name="plus" label="확대" onClick={() => zoom('in')}/><IconButton name="fit" label="전체 보기" onClick={() => zoom('fit')}/></div>
-        {comment && <div className="cbubble" style={{top: comment.top, left: comment.left}} role="group" aria-label={'캔버스 ' + comment.name + ' 댓글'}>
-          <textarea aria-label="댓글" placeholder="댓글" autoFocus value={text} onChange={e => setText(e.target.value)}
+        <div className="zoombar"><IconButton name="minus" label={say('축소')} onClick={() => zoom('out')}/>
+          <button className="qbtn" title={say('100%로')} aria-label={say('100%로')} onClick={() => zoom('one')}>{Math.round(camera.k * 100)}%</button>
+          <IconButton name="plus" label={say('확대')} onClick={() => zoom('in')}/><IconButton name="fit" label={say('전체 보기')} onClick={() => zoom('fit')}/></div>
+        {comment && <div className="cbubble" style={{top: comment.top, left: comment.left}} role="group" aria-label={say('캔버스 {name} 댓글', {name: comment.name})}>
+          <textarea aria-label={say('댓글')} placeholder={say('댓글')} autoFocus value={text} onChange={e => setText(e.target.value)}
             onKeyDown={e => {
               if (e.key === 'Escape') setComment(undefined)
               else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); saveComment() }
             }}/>
-          <div className="row"><span className="dim">캔버스 {comment.name}</span>
-            <button className="btn" onClick={() => setComment(undefined)}>취소</button>
-            <button className="btn primary" disabled={!text.trim()} onClick={saveComment}>댓글</button></div></div>}
+          <div className="row"><span className="dim">{say('캔버스 {name}', {name: comment.name})}</span>
+            <button className="btn" onClick={() => setComment(undefined)}>{say('취소')}</button>
+            <button className="btn primary" disabled={!text.trim()} onClick={saveComment}>{say('댓글')}</button></div></div>}
       </div>}
     </div>
     {saving && <SaveToProject conversation={conversation} frames={frames} selected={frames.some(f => f.name === selected) ? selected : ''} close={() => setSaving(false)}/>}
@@ -167,15 +168,15 @@ function SaveToProject({conversation, frames, selected, close}: {conversation: s
     } catch (err) { setError(errorText(err)); setBusy(false) }
   }
   const change = (f: () => void) => { setExisting([]); f() }
-  return <Dialog isOpen width={460} className="s-dialog canvas-save" aria-label="프로젝트에 저장" onOpenChange={open => { if (!open) close() }}>
-    <header><h2>프로젝트에 저장</h2><div className="s-seg" role="group" aria-label="범위">
-      {([['one', '고른 화면'], ['all', '전체']] as const).map(([k, label]) =>
+  return <Dialog isOpen width={460} className="s-dialog canvas-save" aria-label={say('프로젝트에 저장')} onOpenChange={open => { if (!open) close() }}>
+    <header><h2>{say('프로젝트에 저장')}</h2><div className="s-seg" role="group" aria-label={say('범위')}>
+      {([['one', say('고른 화면')], ['all', say('전체')]] as const).map(([k, label]) =>
         <button key={k} aria-pressed={scope === k} disabled={k === 'one' && !selected} onClick={() => change(() => setScope(k))}>{label}</button>)}</div></header>
-    <div className="s-dialog-body"><label className="s-field">프로젝트 안 폴더<input className="mono-in" value={folder} spellCheck={false} data-autofocus onChange={e => change(() => setFolder(e.target.value))}/></label>
-      <div className="plist">{chosen.map(f => <div className="mono" key={f.file}>{folder.replace(/\/?$/, '/') + f.file}{exists(f) && <span className="exists"> · 이미 있음</span>}</div>)}</div>
-      {existing.length > 0 && <div role="status" className="dim">이미 있는 파일은 그대로 두었습니다. 덮어쓰려면 덮어쓰기를 누르세요.</div>}
+    <div className="s-dialog-body"><label className="s-field">{say('프로젝트 안 폴더')}<input className="mono-in" value={folder} spellCheck={false} data-autofocus onChange={e => change(() => setFolder(e.target.value))}/></label>
+      <div className="plist">{chosen.map(f => <div className="mono" key={f.file}>{folder.replace(/\/?$/, '/') + f.file}{exists(f) && <span className="exists">{' · '}{say('이미 있음')}</span>}</div>)}</div>
+      {existing.length > 0 && <div role="status" className="dim">{say('이미 있는 파일은 그대로 두었습니다. 덮어쓰려면 덮어쓰기를 누르세요.')}</div>}
       {error && <div role="alert" className="interp">{error}</div>}</div>
-    <footer><button className="btn" onClick={close}>{existing.length ? '닫기' : '취소'}</button>
-      <button className="btn primary" disabled={busy || !folder.trim()} onClick={() => save(existing.length > 0)}>{existing.length ? '덮어쓰기' : '저장'}</button></footer>
+    <footer><button className="btn" onClick={close}>{existing.length ? say('닫기') : say('취소')}</button>
+      <button className="btn primary" disabled={busy || !folder.trim()} onClick={() => save(existing.length > 0)}>{existing.length ? say('덮어쓰기') : say('저장')}</button></footer>
   </Dialog>
 }

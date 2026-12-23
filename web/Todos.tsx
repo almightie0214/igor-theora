@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { OrderHandle, reordered } from './SettingsControls'
 import { conversationEndpoint, errorText, request } from './api'
 import type { Todo } from './conversation'
+import { say } from './text'
 
 export function Todos({id,items,refresh,jump}: {id:string; items:Todo[]; refresh:()=>void; jump:(seq:number)=>void}) {
   const [draft,setDraft] = useState(items)
@@ -20,7 +21,7 @@ export function Todos({id,items,refresh,jump}: {id:string; items:Todo[]; refresh
       while (queued.current) {
         const snapshot=queued.current
         queued.current=null
-        if (snapshot.some(t => !t.body.trim())) {setError('할 일 본문을 입력하세요'); return}
+        if (snapshot.some(t => !t.body.trim())) {setError(say('할 일 본문을 입력하세요')); return}
         await request(conversationEndpoint(id)+'/todos',{items:snapshot},undefined,'PUT')
       }
       unsaved.current=false; refresh()
@@ -33,11 +34,11 @@ export function Todos({id,items,refresh,jump}: {id:string; items:Todo[]; refresh
   }
   return <div className="pbody">
     <ol className="todo-list">{draft.map((t,i) => <li key={i} data-order-row>
-      <OrderHandle label={'할 일 '+(i+1)+' 순서 변경'} index={i} count={draft.length} move={move}/>
-      <label><input type="checkbox" aria-label={t.body+' 완료'} checked={t.status==='done'} onChange={() => save(draft.map((x,j) => i===j ? {...x,status:x.status==='done' ? 'todo' : 'done'} : x))}/>
-        </label><input type="text" aria-label={'할 일 '+(i+1)} value={t.body} onChange={e => void save(draft.map((x,j) => i===j ? {...x,body:e.target.value} : x))}/>
-      <select aria-label={'할 일 '+(i+1)+' 상태'} value={t.status} onChange={e => void save(draft.map((x,j) => i===j ? {...x,status:e.target.value as Todo['status']} : x))}>
-        <option value="todo">할 일</option><option value="doing">하는 중</option><option value="done">끝</option></select>
-      {t.source_seq != null && <button className="btn" onClick={() => jump(t.source_seq!)}>원문 {t.source_seq}</button>}</li>)}</ol>
-    {error && <div role="alert">{error} <button className="btn" onClick={() => save(draft)}>다시 저장</button></div>}</div>
+      <OrderHandle label={say('할 일 {n} 순서 변경', {n: i+1})} index={i} count={draft.length} move={move}/>
+      <label><input type="checkbox" aria-label={say('{body} 완료', {body: t.body})} checked={t.status==='done'} onChange={() => save(draft.map((x,j) => i===j ? {...x,status:x.status==='done' ? 'todo' : 'done'} : x))}/>
+        </label><input type="text" aria-label={say('할 일 {n}', {n: i+1})} value={t.body} onChange={e => void save(draft.map((x,j) => i===j ? {...x,body:e.target.value} : x))}/>
+      <select aria-label={say('할 일 {n} 상태', {n: i+1})} value={t.status} onChange={e => void save(draft.map((x,j) => i===j ? {...x,status:e.target.value as Todo['status']} : x))}>
+        <option value="todo">{say('할 일')}</option><option value="doing">{say('하는 중')}</option><option value="done">{say('끝')}</option></select>
+      {t.source_seq != null && <button className="btn" onClick={() => jump(t.source_seq!)}>{say('원문 {source_seq}', {source_seq: t.source_seq})}</button>}</li>)}</ol>
+    {error && <div role="alert">{error} <button className="btn" onClick={() => save(draft)}>{say('다시 저장')}</button></div>}</div>
 }

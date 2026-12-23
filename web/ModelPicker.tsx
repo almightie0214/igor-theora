@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { errorText, request, type AccountProvider } from './api'
 import { IconButton } from './icons'
 import { SettingsDialog } from './SettingsControls'
+import { say } from './text'
 
 export type Target = {provider: string; model: string; effort: string; service_tier?: string; context_window?: number}
 export type Model = {
@@ -25,7 +26,7 @@ export const shortWindow = (n?: number) => !n ? '' : n >= 1e6 ? n/1e6+'M' : n >=
 
 function Options({label, values, value, set}: {label: string; values: string[]; value: string; set: (s: string) => void}) {
   return <div className="s-seg" role="group" aria-label={label}>{values.map(v =>
-    <button key={v} aria-pressed={value === v} onClick={() => set(v)}>{v || '기본'}</button>)}</div>
+    <button key={v} aria-pressed={value === v} onClick={() => set(v)}>{v || say('기본')}</button>)}</div>
 }
 
 type Catalog = {models?: Model[]; error?: string; loading?: boolean}
@@ -91,11 +92,11 @@ export function ModelPicker({title, original, providers, models, targets, change
       provider.optional_key || !!choice.effort.trim())) &&
     (!choice.service_tier || choice.service_tier === 'default' || !selected?.service_tiers || selected.service_tiers.includes(choice.service_tier))
   return <SettingsDialog title={title} close={close} footer={<>
-    <button className="s-text" onClick={close}>취소</button>
-    <button className="s-text primary" disabled={!ready} onClick={() => choice && commit({...choice,effort:choice.effort.trim()})}>{original ? '바꾸기' : '추가'}</button>
+    <button className="s-text" onClick={close}>{say('취소')}</button>
+    <button className="s-text primary" disabled={!ready} onClick={() => choice && commit({...choice,effort:choice.effort.trim()})}>{original ? say('바꾸기') : say('추가')}</button>
   </>}>
-    <label className="s-field"><input aria-label="모델 찾기" placeholder="모델 찾기" data-autofocus value={query} onChange={e => setQuery(e.target.value)}/></label>
-    {!providers.length && <p className="s-note">로그인된 provider가 없습니다.</p>}
+    <label className="s-field"><input aria-label={say('모델 찾기')} placeholder={say('모델 찾기')} data-autofocus value={query} onChange={e => setQuery(e.target.value)}/></label>
+    {!providers.length && <p className="s-note">{say('로그인된 provider가 없습니다.')}</p>}
     {catalogs.map(p => {
       const filtered = p.items.filter(m => matches(m,needle))
       if (!filtered.length && !p.loading && !p.error) return null
@@ -106,18 +107,18 @@ export function ModelPicker({title, original, providers, models, targets, change
       }
       return <section className="model-options" key={p.id} aria-label={p.name}>
         <div className="model-options-head"><h3>{p.name}</h3>
-          <IconButton name="refresh" label={p.name+' 모델 다시 조회'} disabled={p.loading} onClick={() => void load(p.id)}/></div>
+          <IconButton name="refresh" label={say('{name} 모델 다시 조회', {name: p.name})} disabled={p.loading} onClick={() => void load(p.id)}/></div>
         {p.error && <p role="alert" className="model-error">{p.error}</p>}
-        {p.loading && <p role="status" className="s-note">모델 목록을 읽는 중…</p>}
-        <div role="listbox" aria-label={p.name+' 모델'}>{filtered.map(m => option(m.model,modelLabel(m.model,p.id),m.context_window))}</div>
+        {p.loading && <p role="status" className="s-note">{say('모델 목록을 읽는 중…')}</p>}
+        <div role="listbox" aria-label={say('{name} 모델', {name: p.name})}>{filtered.map(m => option(m.model,modelLabel(m.model,p.id),m.context_window))}</div>
       </section>
     })}
     {needle && catalogs.length > 0 && catalogs.every(p => !p.loading && !p.error &&
-      !p.items.some(m => matches(m,needle))) && <p className="s-note">맞는 모델이 없습니다.</p>}
+      !p.items.some(m => matches(m,needle))) && <p className="s-note">{say('맞는 모델이 없습니다.')}</p>}
     {choice && provider && !provider.judge_only && (selected?.efforts ?
       !!selected.efforts.length && <Options label="effort" values={selected.efforts} value={choice.effort} set={effort => setChoice({...choice,effort})}/> :
       selected && <label className="s-field">effort<input value={choice.effort} onChange={e => setChoice({...choice,effort:e.target.value})}/></label>)}
-    {choice && ['openai','codex','codex-cli'].includes(choice.provider) && !!selected?.service_tiers?.length && <Options label="서비스 등급"
+    {choice && ['openai','codex','codex-cli'].includes(choice.provider) && !!selected?.service_tiers?.length && <Options label={say('서비스 등급')}
       values={['',...selected.service_tiers.filter(v => v && v !== 'default')]} value={choice.service_tier === 'default' ? '' : choice.service_tier || ''}
       set={tier => setChoice({...choice,service_tier:tier || undefined})}/>}
   </SettingsDialog>
@@ -131,12 +132,12 @@ export function ContextDialog({target, model, close, save}: {
   const digits = value.replace(/[,\s_]/g,'')
   const size = Number(digits)
   const valid = /^\d+$/.test(digits) && Number.isSafeInteger(size) && size > 0
-  return <SettingsDialog title={modelLabel(target.model,target.provider)+' 컨텍스트 크기'} close={close} footer={<>
-    <button className="s-text" onClick={() => save()}>provider 값으로</button>
-    <button className="s-text" onClick={close}>취소</button>
-    <button className="s-text primary" disabled={!valid} onClick={() => save(size)}>저장</button>
+  return <SettingsDialog title={say('{name} 컨텍스트 크기', {name: modelLabel(target.model,target.provider)})} close={close} footer={<>
+    <button className="s-text" onClick={() => save()}>{say('provider 값으로')}</button>
+    <button className="s-text" onClick={close}>{say('취소')}</button>
+    <button className="s-text primary" disabled={!valid} onClick={() => save(size)}>{say('저장')}</button>
   </>}>
-    <p className="s-note">provider가 알려 준 값은 {listed?.toLocaleString() || '없음'}입니다. 지정하면 이 모델을 쓰는 모든 역할에 적용됩니다.</p>
-    <label className="s-field">토큰<input inputMode="numeric" data-autofocus placeholder={listed?.toString()} value={value} onChange={e => setValue(e.target.value)}/></label>
+    <p className="s-note">{listed ? say('provider가 알려 준 값은 {size}입니다.', {size: listed.toLocaleString()}) : say('provider가 알려 준 값은 없습니다.')} {say('지정하면 이 모델을 쓰는 모든 역할에 적용됩니다.')}</p>
+    <label className="s-field">{say('토큰')}<input inputMode="numeric" data-autofocus placeholder={listed?.toString()} value={value} onChange={e => setValue(e.target.value)}/></label>
   </SettingsDialog>
 }

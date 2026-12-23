@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // Skill is one SKILL.md the conversation assistant may read when a task matches its description.
@@ -63,7 +64,7 @@ var itemName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 // ValidItemName is the rule for skill and plugin names, which are also their folder names.
 func ValidItemName(name string) error {
 	if !itemName.MatchString(name) {
-		return fmt.Errorf("이름은 영문·숫자·. _ -로 64자까지, 영문이나 숫자로 시작: %q", name)
+		return lang.Errorf("이름은 영문·숫자·. _ -로 64자까지, 영문이나 숫자로 시작: %q", name)
 	}
 	return nil
 }
@@ -180,7 +181,7 @@ func ReadSkill(dir string) (Skill, error) {
 	s := Skill{Path: filepath.Join(dir, "SKILL.md")}
 	data, err := fileio.ReadFile(s.Path)
 	if errors.Is(err, os.ErrNotExist) {
-		return s, errors.New("SKILL.md가 없음")
+		return s, lang.Errorf("SKILL.md가 없음")
 	}
 	if err != nil {
 		return s, err
@@ -191,7 +192,7 @@ func ReadSkill(dir string) (Skill, error) {
 	}
 	s.Name, s.Description = fields["name"], strings.TrimSpace(fields["description"])
 	if s.Description == "" {
-		return s, errors.New("SKILL.md 앞머리에 description이 없음")
+		return s, lang.Errorf("SKILL.md 앞머리에 description이 없음")
 	}
 	return s, nil
 }
@@ -255,7 +256,7 @@ func ReadPlugin(dir string) (Plugin, error) {
 		p.Skills = append(p.Skills, s)
 	}
 	if err == nil && !p.Usable() && len(problems) == 0 {
-		err = errors.New("Theora가 쓸 스킬·규칙·시작 훅이 없음")
+		err = lang.Errorf("Theora가 쓸 스킬·규칙·시작 훅이 없음")
 	}
 	if len(problems) > 0 {
 		err = errors.Join(err, errors.New(strings.Join(problems, " · ")))
@@ -269,12 +270,12 @@ func frontMatter(text string) (map[string]string, error) {
 	text = strings.ReplaceAll(strings.TrimPrefix(text, "\ufeff"), "\r\n", "\n")
 	rest, ok := strings.CutPrefix(text, "---\n")
 	if !ok {
-		return nil, errors.New("SKILL.md가 --- 앞머리로 시작하지 않음")
+		return nil, lang.Errorf("SKILL.md가 --- 앞머리로 시작하지 않음")
 	}
 	lines := strings.Split(rest, "\n")
 	end := slices.IndexFunc(lines, func(l string) bool { return strings.TrimRight(l, " \t") == "---" })
 	if end < 0 {
-		return nil, errors.New("SKILL.md 앞머리가 ---로 닫히지 않음")
+		return nil, lang.Errorf("SKILL.md 앞머리가 ---로 닫히지 않음")
 	}
 	lines = lines[:end]
 	fields := map[string]string{}

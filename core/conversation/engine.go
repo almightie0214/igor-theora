@@ -20,6 +20,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/judge"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/session"
@@ -152,10 +153,10 @@ func (l *live) beginTurn(s *session.Session) error {
 		return e.providerErr
 	}
 	if e.chatModels == nil {
-		return errors.New("provider: 역할 설정 없음")
+		return lang.Errorf("provider: 역할 설정 없음")
 	}
 	if l.model.Model == "" {
-		return errors.New("대화 모델 없음: 입력창 아래에서 모델을 고르세요")
+		return lang.Errorf("대화 모델 없음: 입력창 아래에서 모델을 고르세요")
 	}
 	s.Provider, l.reader = chatModel{l}, e.readerModel
 	advice := sandbox.ShellAdvice
@@ -215,7 +216,7 @@ func (e *Engine) Create(ctx context.Context, repo, task, mode string, model conf
 		return store.Conversation{}, err
 	}
 	if mode != "" && !permission.ValidMode(mode) {
-		return store.Conversation{}, errors.New("알 수 없는 권한 모드")
+		return store.Conversation{}, lang.Errorf("알 수 없는 권한 모드")
 	}
 	if strings.TrimSpace(repo) == "" {
 		return e.createPlayground(ctx, task, mode, model, w, images, files)
@@ -227,7 +228,7 @@ func (e *Engine) Create(ctx context.Context, repo, task, mode string, model conf
 // so the sandboxed shell may change any file in it. Permanent deletion of the conversation removes it.
 func (e *Engine) createPlayground(ctx context.Context, task, mode string, model config.ChatTarget, w store.HumanWord, images []codex.Image, files []codex.File) (store.Conversation, error) {
 	if task != "" {
-		return store.Conversation{}, errors.New("Task에 붙은 대화는 Task의 프로젝트에서 엽니다")
+		return store.Conversation{}, lang.Errorf("Task에 붙은 대화는 Task의 프로젝트에서 엽니다")
 	}
 	parent := config.PlaygroundDir(e.Profile)
 	if err := os.MkdirAll(parent, 0700); err != nil {
@@ -250,7 +251,7 @@ func (e *Engine) createPlayground(ctx context.Context, task, mode string, model 
 	}
 	if err != nil {
 		if e := fileio.RemoveAll(dir); e != nil {
-			err = errors.Join(err, fmt.Errorf("플레이그라운드 폴더를 지우지 못함 (%s): %w", dir, e))
+			err = errors.Join(err, lang.Errorf("플레이그라운드 폴더를 지우지 못함 (%s): %w", dir, e))
 		}
 	}
 	return c, err
@@ -459,7 +460,7 @@ func (l *live) run(ctx context.Context, branch string) error {
 	if err != nil {
 		return err
 	}
-	return fmt.Errorf("대화 종료: %s", result.Reason)
+	return lang.Errorf("대화 종료: %s", result.Reason)
 }
 
 func (l *live) configure(ctx context.Context, branch string, worker *executor, s *session.Session, settings config.Settings) error {

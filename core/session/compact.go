@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 const memoPercent = 75
@@ -104,7 +105,7 @@ func (s *conversation) compactReview(ctx context.Context, cause error) error {
 		s.recent = start
 	}
 	if s.recent == 0 {
-		return fmt.Errorf("리뷰 자료가 모델의 컨텍스트 창을 넘습니다: %w", cause)
+		return lang.Errorf("리뷰 자료가 모델의 컨텍스트 창을 넘습니다: %w", cause)
 	}
 	s.input = max(s.input, s.limit()+1)
 	return s.replace(ctx)

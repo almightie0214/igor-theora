@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
@@ -208,7 +209,7 @@ func (c *client) connect(cmd Command, dir string, stall time.Duration, fn func(*
 	r.Close()
 	w.Close()
 	if err != nil {
-		return fmt.Errorf("%w: %s 실행 실패: %w", codex.ErrProviderUnavailable, cmd.Provider.ID, err)
+		return lang.Errorf("%w: %s 실행 실패: %w", codex.ErrProviderUnavailable, cmd.Provider.ID, err)
 	}
 	finished, watched := make(chan struct{}), make(chan struct{})
 	go func() { defer close(watched); c.watch(stop, finished) }()
@@ -220,7 +221,7 @@ func (c *client) connect(cmd Command, dir string, stall time.Duration, fn func(*
 	if ctx.Err() != nil {
 		err = ctx.Err()
 	} else if errors.Is(err, io.EOF) {
-		err = fmt.Errorf("%s 응답 도중 종료: %w", cmd.Provider.ID, errors.Join(err, result.Err))
+		err = lang.Errorf("%s 응답 도중 종료: %w", cmd.Provider.ID, errors.Join(err, result.Err))
 	}
 	return errors.Join(err, result.Cleanup)
 }
@@ -264,7 +265,7 @@ func (c *client) next() (packet, error) {
 	}
 	// Codex app-server omits the version field on its JSON-RPC packets.
 	if json.Unmarshal(c.reader.Bytes(), &msg) != nil || msg.JSONRPC != "2.0" && (c.codex == nil || msg.JSONRPC != "") {
-		return msg, errors.New("잘못된 CLI 응답")
+		return msg, lang.Errorf("잘못된 CLI 응답")
 	}
 	if msg.Method == "" {
 		return msg, nil

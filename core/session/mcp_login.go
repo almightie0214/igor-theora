@@ -2,12 +2,12 @@ package session
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/url"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 	"golang.org/x/oauth2"
@@ -36,7 +36,7 @@ func (h savedLogin) Authorize(ctx context.Context, req *http.Request, res *http.
 	if oauthOffered(ctx, req.URL, res) {
 		return config.ErrMCPLogin
 	}
-	return errors.New("인증 거부 (HTTP 401)")
+	return lang.Errorf("인증 거부 (HTTP 401)")
 }
 
 // oauthOffered looks for the metadata a login needs, in the places the MCP authorization spec names.

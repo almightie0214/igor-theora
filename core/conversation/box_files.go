@@ -16,6 +16,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
@@ -230,7 +231,7 @@ func (x *executor) closeWorkers(boxes ...*shellBox) {
 			x.saveOutputs(b.worker)
 			x.endJobs(b.worker, 0, sandbox.Result{Stopped: "closed"})
 			if err := b.worker.Close(); err != nil {
-				errs[i] = fmt.Errorf("샌드박스 %s · 쓰기 범위 %v: %w", b.record.Dir, b.scope.paths(), err)
+				errs[i] = lang.Errorf("샌드박스 %s · 쓰기 범위 %v: %w", b.record.Dir, b.scope.paths(), err)
 			}
 			b.cancel()
 		}
@@ -304,7 +305,7 @@ func (scope writeScope) stateParent(home string, external bool) (string, error) 
 			return parent, nil
 		}
 		if external {
-			return "", fmt.Errorf("쓰기 범위가 Theora 홈과 워커 상태 폴더에 함께 겹쳐 격리할 수 없음: %s · %s", home, parent)
+			return "", lang.Errorf("쓰기 범위가 Theora 홈과 워커 상태 폴더에 함께 겹쳐 격리할 수 없음: %s · %s", home, parent)
 		}
 	}
 	parent := filepath.Join(home, "sandbox")

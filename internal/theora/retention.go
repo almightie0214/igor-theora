@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -106,7 +107,7 @@ func (a *consoleAPI) archiveRequest(r *http.Request) (any, error) {
 		return nil, err
 	}
 	if errors.Is(err, errActive) {
-		return nil, &apiError{409, err.Error()}
+		return nil, &apiError{409, err}
 	}
 	return okResult(err)
 }
@@ -128,14 +129,14 @@ func (a *consoleAPI) openItem(r *http.Request) error {
 		return a.db.TouchItem(item.ID)
 	}
 	if refresh {
-		return &apiError{409, "보관된 항목"}
+		return &apiError{409, lang.Errorf("보관된 항목")}
 	}
 	p, err := itemPaths(a.home, item)
 	if err != nil {
 		return err
 	}
 	if err = p.restore(r.Context(), a.db, item.PackHash); err != nil {
-		return fmt.Errorf("%s 되살리기 실패: %w", item.ID, err)
+		return lang.Errorf("%s 되살리기 실패: %w", item.ID, err)
 	}
 	a.settingsChanged()
 	return nil
@@ -163,7 +164,7 @@ func (a *consoleAPI) checkLive(r *http.Request) error {
 		return sql.ErrNoRows
 	}
 	if item.ArchivedAt != "" {
-		return &apiError{409, "보관된 항목"}
+		return &apiError{409, lang.Errorf("보관된 항목")}
 	}
 	return nil
 }
@@ -186,7 +187,7 @@ func (a *consoleAPI) archiveSettings(r *http.Request) (any, error) {
 		return nil, err
 	}
 	if body.Days == nil || *body.Days < 0 {
-		return nil, &apiError{400, "0 이상의 보관 일수가 필요합니다"}
+		return nil, &apiError{400, lang.Errorf("0 이상의 보관 일수가 필요합니다")}
 	}
 	a.archivePolicyMu.Lock()
 	err := a.db.SetArchiveDays(*body.Days)
@@ -206,7 +207,7 @@ func (a *consoleAPI) deleteArchives(r *http.Request) (any, error) {
 		return nil, err
 	}
 	if len(body.IDs) == 0 {
-		return nil, &apiError{400, "지울 항목을 지정하세요"}
+		return nil, &apiError{400, lang.Errorf("지울 항목을 지정하세요")}
 	}
 	items, err := a.db.RetentionItems()
 	if err != nil {

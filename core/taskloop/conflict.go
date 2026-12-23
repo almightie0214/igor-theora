@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -80,7 +80,7 @@ func (r *run) conflictSessions(ctx context.Context, dir, cache string, paths, de
 			if selected := r.opts.roles.Implementer.RetryTarget(dest, attempt == 2); selected != nil {
 				p = selected
 			} else if attempt == 2 {
-				return fmt.Errorf("다음 순위 구현자 없음: %w", last)
+				return lang.Errorf("다음 순위 구현자 없음: %w", last)
 			}
 		}
 		w, err := r.workerWithDeny(ctx, dir, cache, filepath.Join(cache, "state"), false, deny)
@@ -103,11 +103,11 @@ func (r *run) conflictSessions(ctx context.Context, dir, cache string, paths, de
 			}
 		}
 		if err == nil {
-			err = fmt.Errorf("구현자 세션 %s: %v", res.Reason, res.Report)
+			err = lang.Errorf("구현자 세션 %s: %v", res.Reason, res.Report)
 		}
 		last = err
 	}
-	return fmt.Errorf("실제 폴더 충돌 %s: %w", strings.Join(paths, ", "), last)
+	return lang.Errorf("실제 폴더 충돌 %s: %w", strings.Join(paths, ", "), last)
 }
 
 func checkConflictFiles(dir string, paths []string) error {
@@ -133,7 +133,7 @@ func checkConflictFiles(dir string, paths []string) error {
 		}
 		for line := range bytes.SplitSeq(data, []byte("\n")) {
 			if bytes.HasPrefix(line, []byte("<<<<<<<")) || bytes.HasPrefix(line, []byte(">>>>>>>")) {
-				return fmt.Errorf("%s: 충돌 표시 남음", p)
+				return lang.Errorf("%s: 충돌 표시 남음", p)
 			}
 		}
 	}

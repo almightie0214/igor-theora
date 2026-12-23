@@ -37,7 +37,7 @@ import { Accounts } from './Accounts'
 import { Usage } from './Usage'
 import { DesktopStatus, useDesktop } from './Desktop'
 import { TitleBar } from './TitleBar'
-import { GeneralSettings } from './GeneralSettings'
+import { GeneralSettings, type ConsoleSettings } from './GeneralSettings'
 import { SettingsModal } from './Settings'
 import { McpSettings } from './McpSettings'
 import { SkillSettings } from './SkillSettings'
@@ -47,6 +47,7 @@ import type { Detail } from './detail'
 import { IconButton } from './icons'
 import { mainMin, panelMin, panelWidth, readPreference, savePreference, sideClamp, sideMax, sideMin } from './layout'
 import { useRead } from './useRead'
+import { language, locale, say } from './text'
 
 const Find = lazy(() => import('./Find'))
 // While the panel slides shut it keeps showing what it showed when it was last open.
@@ -173,6 +174,9 @@ function App({desktop}: {desktop: boolean}) {
   const projects = useRead<Project[]>('/api/projects', JSON.stringify([resetVersion, repos]))
   const accounts = useRead<AccountList>('/api/accounts', version)
   const health = useRead<{cleaning: boolean; cleanup_error?: string; port_error?: string; grants?: GrantRequest[]}>('/api/health', resetVersion+archiveVersion)
+  const settings = useRead<ConsoleSettings>('/api/settings/console', settingsVersion)
+  // The page's sentences are fixed when it loads, so a language chosen here or on another device loads it again.
+  useEffect(() => { if (settings?.data && settings.data.language !== language) location.reload() }, [settings?.data])
   const listedState = allTasks.find(t => t.id === openTask)?.display_status
   const detail = useRead<Detail>(openTask ? taskEndpoint(openTask) : '', JSON.stringify([detailVersion, listedState]), undefined, true)
   const lastDetail = useRef<Detail | undefined>(undefined)
@@ -363,11 +367,11 @@ function App({desktop}: {desktop: boolean}) {
       window.removeEventListener('blur', finish)
     }
   }, [dragging, viewWidth, sidebarWidth])
-  const connectionError = disconnected ? '다시 연결 중… (놓친 사건만 받음)' : ''
+  const connectionError = disconnected ? say('다시 연결 중… (놓친 사건만 받음)') : ''
   const error = tasks?.error || projects?.error || accounts?.error || conversations?.error || chat?.error
   const repo = view?.repo || selected?.repo || project || (draftRepo ?? projects?.data?.[0]?.repo ?? '')
-  const repoName = view?.playground ? '플레이그라운드' : projects?.data?.find(p => p.repo === repo)?.name || repo.split(/[\\/]/).pop()
-  const chatTitle = view?.title || route.conversation || (route.id ? route.id+' '+(selected?.title || '') : '새 대화')
+  const repoName = view?.playground ? say('플레이그라운드') : projects?.data?.find(p => p.repo === repo)?.name || repo.split(/[\\/]/).pop()
+  const chatTitle = view?.title || route.conversation || (route.id ? route.id+' '+(selected?.title || '') : say('새 대화'))
   const titleTask = !conv || (phone && routeOpen && !cardOpen) ? selected : undefined
   const refreshAll = () => {refresh(); refreshChat(); refreshDetail(); setListVersion(v=>v+1)}
   async function archive(kind: 'task' | 'conversation', id: string) {
@@ -376,12 +380,12 @@ function App({desktop}: {desktop: boolean}) {
     if ((kind === 'task' ? current.id : current.conversation) === id) navigate('/')
     refreshArchives()
   }
-  const cleanupError = health?.data?.cleanup_error && <div><ErrorBand stage="자료 정리" text={health.data.cleanup_error}/>{health.data.grants?.map(g => <div key={g.ticket} className="cleanup-grant source-text"><code>{g.path}</code><GrantAccess {...g}/></div>)}</div>
+  const cleanupError = health?.data?.cleanup_error && <div><ErrorBand stage={say('자료 정리')} text={health.data.cleanup_error}/>{health.data.grants?.map(g => <div key={g.ticket} className="cleanup-grant source-text"><code>{g.path}</code><GrantAccess {...g}/></div>)}</div>
   const notices = <>
     <DesktopStatus/>
-    {health?.data?.port_error && <ErrorBand stage="콘솔 포트" text={health.data.port_error}/>}
+    {health?.data?.port_error && <ErrorBand stage={say('콘솔 포트')} text={health.data.port_error}/>}
   </>
-  const closePanel = !desktop && <IconButton name="close" label="패널 닫기" onClick={togglePanel}/>
+  const closePanel = !desktop && <IconButton name="close" label={say('패널 닫기')} onClick={togglePanel}/>
   const views = useMemo(() => conversationViews(conv, view), [conv, view])
   const choices = [views, chatTasks.map(taskChoice), [...(opened[conv] || []).map(fileChoice), ...(visuals[conv] || []).map(visualChoice)]].filter(group => group.length)
   const quick = conv && !cardOpen && <PanelQuick views={views} current={route.id ? '' : route.view || 'todos'} choose={chooseView}/>
@@ -423,8 +427,8 @@ function App({desktop}: {desktop: boolean}) {
       <Todos key={view?.id} id={view?.id || ''} items={view?.todos || []} refresh={refreshAll} jump={seq => jumpToWord(seq,true)}/></> :
     panelDetail ? <Panel accounts={accounts?.data?.accounts || []} key={route.id} quick={quick} picker={picker(taskChoice(panelDetail.summary))} detail={panelDetail} route={route} version={detailVersion}
       navigate={navigate} archive={() => archive('task',route.id)} close={desktop ? undefined : togglePanel} connectionError={connectionError} refresh={refreshAll}/> :
-    <><header className="phead"><span className="panel-load" role="status">{detail?.error || 'Task를 읽는 중…'}</span>{closePanel}</header>{quick}</>
-  return <InternationalizationProvider locale="ko-KR" messages={{'ko-KR': koKR}}><Theme theme={theme} mode={mode}>
+    <><header className="phead"><span className="panel-load" role="status">{detail?.error || say('Task를 읽는 중…')}</span>{closePanel}</header>{quick}</>
+  return <InternationalizationProvider locale={locale} messages={{'ko-KR': koKR}}><Theme theme={theme} mode={mode}>
     {desktop && <TitleBar controls={{
       sideVisible, toggleSide:sideVisible ? collapse : openSidebar, find,
       panelOpen, togglePanel:panelToggle,
@@ -440,27 +444,27 @@ function App({desktop}: {desktop: boolean}) {
           selectProject={repo => { setProject(repo); if (repo) chooseRepo(repo); if (repo && repo !== (view?.repo || selected?.repo) && !route.inbox) navigate('/') }}
           navigate={navigate} collapse={desktop ? undefined : collapse} find={desktop ? undefined : find} />
       </div>
-      {sideVisible && !overlaySide && <div className="side-grip" role="separator" aria-label="옆 막대 폭 (끌거나 ←/→)" aria-orientation="vertical"
+      {sideVisible && !overlaySide && <div className="side-grip" role="separator" aria-label={say('옆 막대 폭 (끌거나 ←/→)')} aria-orientation="vertical"
         aria-valuemin={sideMin} aria-valuemax={fitSide(sideMax)} aria-valuenow={sideWidth} tabIndex={0}
-        title="끌어서 옆 막대 폭 바꾸기 · 두 번 누르면 288" onDoubleClick={() => resizeSide(288)}
+        title={say('끌어서 옆 막대 폭 바꾸기 · 두 번 누르면 288')} onDoubleClick={() => resizeSide(288)}
         onKeyDown={e => { if (['ArrowLeft','ArrowRight'].includes(e.key)) { e.preventDefault(); resizeSide(sideWidth + (e.key === 'ArrowLeft' ? -16 : 16)) } }}
         onPointerDown={e => startDrag('side', e)}/>}
       {!route.inbox ? <main className="main" inert={overlaySide && drawer || phone && panelOpen}>
-        <header className={phone ? 'ptop' : 'head'}>{!desktop && !sideVisible && <IconButton name="side" label="옆 막대 열기" onClick={openSidebar}/>}
+        <header className={phone ? 'ptop' : 'head'}>{!desktop && !sideVisible && <IconButton name="side" label={say('옆 막대 열기')} onClick={openSidebar}/>}
           {(!phone || desktop) && repoName && <span className="crumb">{repoName}</span>}
           <h1 className={desktop && (titleTask ?? view)?.title ? 'visually-hidden' : 'ttl'}>{chatTitle}</h1>
-          {health?.data?.cleaning && <span className="cleaning" role="status"><i className="dot run pulse"/>샌드박스 정리 중</span>}
-          <div className="meta">{view && !phone && <>{chatTasks.length > 0 && <span>Task {chatTasks.length}개</span>}<TokenUsage usage={view.usage}/></>}
-            {!desktop && (phone || route.id || route.conversation) && <IconButton name="panel" label={panelOpen ? '패널 닫기' : '패널 열기'} aria-expanded={panelOpen} onClick={togglePanel}/>}</div>
+          {health?.data?.cleaning && <span className="cleaning" role="status"><i className="dot run pulse"/>{say('샌드박스 정리 중')}</span>}
+          <div className="meta">{view && !phone && <>{chatTasks.length > 0 && <span>{say('Task {n}개', {n: chatTasks.length})}</span>}<TokenUsage usage={view.usage}/></>}
+            {!desktop && (phone || route.id || route.conversation) && <IconButton name="panel" label={panelOpen ? say('패널 닫기') : say('패널 열기')} aria-expanded={panelOpen} onClick={togglePanel}/>}</div>
         </header>
         {!(phone && panelOpen) && notices}
         {cleanupError}
-        {canvasError && <ErrorBand stage="캔버스에 넣기" text={canvasError}/>}
+        {canvasError && <ErrorBand stage={say('캔버스에 넣기')} text={canvasError}/>}
         {(error || detail?.error || seenError) && <div className="banner err" role="alert">{error || detail?.error || seenError}</div>}
         {view && <Chat key={'chat-'+view.id} view={view} tasks={chatTasks} current={panelOpen && !cardOpen ? route.id : ''} openFile={conv ? openFile : undefined} visual={conv ? visualActions : undefined} open={chooseTask}
           setCard={setCard} openCard={openCard} filesVersion={filesVersion} navigate={navigate} jumpToWord={jumpToWord}
           commandOutput={commandOutput} stream={live.id === view.id ? live.parts : view.stream} refresh={refreshAll} anchor={location.hash} jump={jump}/>}
-        {view?.status === 'error' && <div className="ccol err-col"><div><ErrorBand stage="대화" text={view.error || '대화 오류'}/></div></div>}
+        {view?.status === 'error' && <div className="ccol err-col"><div><ErrorBand stage={say('대화')} text={view.error || say('대화 오류')}/></div></div>}
         {(!route.conversation || view) && (!route.id || selected && !selected.archived || view) && <Composer version={version} listVersion={listVersion} key={view?.id || selected?.id || 'new'} view={view} cli={view ? undefined : selected}
           conversations={allConversations?.data || convList} views={views} comments={chatComments} setComments={setChatComments} openComment={openComment}
           projects={projects?.data || []} project={repo} selectRepo={chosen => {chooseRepo(chosen); if (project) setProject(chosen)}} navigate={navigate} refresh={refreshAll}/>}
@@ -470,17 +474,17 @@ function App({desktop}: {desktop: boolean}) {
         {error && <div className="banner err" role="alert">{error}</div>}
         <Inbox project={project} version={version} resetVersion={resetVersion} unread={unread} navigate={navigate} connectionError={connectionError} refresh={refresh} openSidebar={desktop ? undefined : openSidebar}/>
       </div>}
-      {!route.inbox && <aside className={phone ? 'panel sheet' : 'panel'} aria-label="패널" inert={!panelOpen || overlaySide && drawer}>
+      {!route.inbox && <aside className={phone ? 'panel sheet' : 'panel'} aria-label={say('패널')} inert={!panelOpen || overlaySide && drawer}>
         <div className="grab"/>
         {phone && panelOpen && notices}
-        {panelOpen && !phone && <div className="grip" role="separator" aria-label="패널 폭 (끌거나 ←/→)" aria-orientation="vertical"
+        {panelOpen && !phone && <div className="grip" role="separator" aria-label={say('패널 폭 (끌거나 ←/→)')} aria-orientation="vertical"
           aria-valuemin={panelMin} aria-valuemax={panelWidth(760, viewWidth, sidebarWidth)} aria-valuenow={width} tabIndex={0}
-          title="끌어서 패널 폭 바꾸기 · 두 번 누르면 500" onDoubleClick={() => { setPreferred(500); savePreference('theora.panel.width', '500') }}
+          title={say('끌어서 패널 폭 바꾸기 · 두 번 누르면 500')} onDoubleClick={() => { setPreferred(500); savePreference('theora.panel.width', '500') }}
           onKeyDown={e => { if (['ArrowLeft','ArrowRight'].includes(e.key)) { e.preventDefault(); resize(width + (e.key === 'ArrowLeft' ? 16 : -16)) } }}
           onPointerDown={e => startDrag('panel', e)}/>}
         {(panelOpen || panelMounted) && <Keep open={panelOpen}>
           {cardOpen && <><header className="phead"><b className="card-title">{card.title}</b>
-            {!desktop && <IconButton ref={cardClose} name="close" label="패널 닫기" onClick={togglePanel}/>}</header>
+            {!desktop && <IconButton ref={cardClose} name="close" label={say('패널 닫기')} onClick={togglePanel}/>}</header>
             {conv && <PanelQuick views={views} current="" choose={chooseView}/>}
             <div className="pbody" key={card.id}>{card.body}</div></>}
           {/* The route's panel stays mounted under the card view so its state survives. */}
@@ -494,7 +498,7 @@ function App({desktop}: {desktop: boolean}) {
           settingsPage === 'permissions' ? <PermissionSettings projects={projects?.data || []}/> :
           settingsPage === 'mcp' ? <McpSettings version={settingsVersion}/> :
           settingsPage === 'skills' ? <SkillSettings version={settingsVersion}/> :
-          <GeneralSettings mode={mode} setMode={changeTheme} version={resetVersion+archiveVersion} refresh={refreshArchives}/>}
+          <GeneralSettings settings={settings} saved={() => setSettingsVersion(v => v + 1)} mode={mode} setMode={changeTheme} version={resetVersion+archiveVersion} refresh={refreshArchives}/>}
       </SettingsModal>}
       {finding && <Suspense fallback={null}><Find conversations={convList} tasks={scoped} current={route.id} close={() => setFinding(false)} navigate={navigate}
         conv={conv} views={views} sideVisible={sideVisible} toggleSide={sideVisible ? collapse : openSidebar}
@@ -513,7 +517,7 @@ if (window === window.top && window.chrome?.webview && location.hash === '#' + c
 function Console() {
   const loginMessage = useSyncExternalStore(onLoginRequired, loginNotice)
   const desktop = !!useDesktop() || (window === window.top && window.name === consoleWindow && !!window.chrome?.webview)
-  if (loginMessage) return <>{desktop && <TitleBar/>}<main className="login-required"><div className="banner" role="alert"><b>연결</b><span>{loginMessage}</span></div></main></>
+  if (loginMessage) return <>{desktop && <TitleBar/>}<main className="login-required"><div className="banner" role="alert"><b>{say('연결')}</b><span>{loginMessage}</span></div></main></>
   return <App desktop={desktop}/>
 }
 createRoot(document.getElementById('root')!).render(<Console/>)

@@ -16,6 +16,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -28,7 +29,7 @@ func Main(window func([]string) error) error {
 	if window != nil {
 		home, err := config.InstalledHome()
 		if err != nil {
-			return fmt.Errorf("theora-app.exe를 홈의 bin 폴더에 두세요.\n%w", err)
+			return lang.Errorf("theora-app.exe를 홈의 bin 폴더에 두세요.\n%w", err)
 		}
 		if err = os.Setenv("THEORA_HOME", home); err != nil {
 			return err
@@ -40,7 +41,7 @@ func Main(window func([]string) error) error {
 	}
 
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "usage: theora console [--port N] | console link | task add <file> [T-번호] | task diff T-번호 | task confirm-unpushed T-번호 결과커밋 원격커밋 | task apply|discard T-번호 검토번호 | task limits T-번호 --max-tokens N --max-cost-usd 금액 --max-seconds N | run <task-id> | status [task-id] | measure <transcript.jsonl> | tell <task-id> <내용…> | login <provider> [--device-code] | logout <계정> | models [provider]")
+		fmt.Fprintln(flag.CommandLine.Output(), config.CurrentLanguage().Say("usage: theora console [--port N] | console link | task add <file> [T-번호] | task diff T-번호 | task confirm-unpushed T-번호 결과커밋 원격커밋 | task apply|discard T-번호 검토번호 | task limits T-번호 --max-tokens N --max-cost-usd 금액 --max-seconds N | run <task-id> | status [task-id] | measure <transcript.jsonl> | tell <task-id> <내용…> | login <provider> [--device-code] | logout <계정> | models [provider]"))
 	}
 	flag.Parse()
 	args = flag.Args()
@@ -53,7 +54,7 @@ func Main(window func([]string) error) error {
 		os.Exit(2)
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintln(os.Stderr, config.CurrentLanguage().Error(err))
 		os.Exit(1)
 	}
 	return nil
@@ -119,7 +120,7 @@ func databaseCommand(ctx context.Context, args []string, home, profile string, c
 		defer db.Close()
 	}
 	if args[0] == "status" {
-		if err := status(ctx, args[1:], db, out); err != nil || len(args) > 1 {
+		if err := status(ctx, config.Language(home), args[1:], db, out); err != nil || len(args) > 1 {
 			return err
 		}
 		return accountStatus(ctx, home, profile, db, out)
@@ -128,7 +129,7 @@ func databaseCommand(ctx context.Context, args []string, home, profile string, c
 		return logoutCommand(ctx, home, profile, db, args[1], out)
 	}
 	if db == nil {
-		return fmt.Errorf("없는 Task: %s", args[1])
+		return lang.Errorf("없는 Task: %s", args[1])
 	}
 	return execute(ctx, args, home, profile, db, client, out)
 }
@@ -170,7 +171,7 @@ func checkArgs(args []string) error {
 		if len(args) >= 3 && strings.TrimSpace(strings.Join(args[2:], " ")) != "" {
 			return nil
 		}
-		return fmt.Errorf("tell 내용을 입력하세요")
+		return lang.Errorf("tell 내용을 입력하세요")
 	}
 	return flag.ErrHelp
 }
@@ -208,9 +209,10 @@ func execute(ctx context.Context, args []string, home, profile string, db *store
 		if err != nil {
 			return err
 		}
-		when := "다음 run의 첫 조율자 요청 전에 전달합니다."
+		l := config.Language(home)
+		when := l.Say("다음 run의 첫 조율자 요청 전에 전달합니다.")
 		if state == "running" || state == "landing" {
-			when = "조율자의 다음 요청 전에 전달합니다. 실행이 끊겼으면 다음 run의 첫 요청 전에 전달합니다."
+			when = l.Say("조율자의 다음 요청 전에 전달합니다. 실행이 끊겼으면 다음 run의 첫 요청 전에 전달합니다.")
 		}
 		_, err = fmt.Fprintln(out, when)
 		return err
@@ -257,7 +259,7 @@ func login(ctx context.Context, home, profile, name string, device bool) error {
 		p, ok = registry.Find(name)
 	}
 	if !ok {
-		return fmt.Errorf("알 수 없는 제공자: %s", name)
+		return lang.Errorf("알 수 없는 제공자: %s", name)
 	}
 	if p.Transport() == "cli" {
 		return provider.Login(ctx, dir, p, os.Stdin, os.Stderr)

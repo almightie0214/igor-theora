@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/core/taskloop"
@@ -121,13 +121,13 @@ func (l *live) visualTools() []session.HarnessTool {
 				}
 				// The title becomes the frame's name when the person puts the drawing on the canvas.
 				if _, err := frameName(a.Title); err != nil {
-					return "", fmt.Errorf("title은 캔버스에 넣을 때 화면 이름이 됨: %w", err)
+					return "", lang.Errorf("title은 캔버스에 넣을 때 화면 이름이 됨: %w", err)
 				}
 				if strings.TrimSpace(a.HTML) == "" {
-					return "", errors.New("html이 필요함")
+					return "", lang.Errorf("html이 필요함")
 				}
 				if len(a.HTML) > canvasLimit {
-					return "", errors.New("html은 4MiB 이하여야 함")
+					return "", lang.Errorf("html은 4MiB 이하여야 함")
 				}
 				return "채팅에 그림을 보임", nil
 			}),
@@ -139,7 +139,7 @@ func (l *live) visualTools() []session.HarnessTool {
 				kind, data := "html", []byte(a.HTML)
 				switch {
 				case (a.HTML == "") == (a.Path == ""):
-					return "", errors.New("html과 path 중 하나만 줌")
+					return "", lang.Errorf("html과 path 중 하나만 줌")
 				case a.Path != "":
 					var err error
 					if kind, data, err = canvasSource(l.c.Repo, l.Profile, a.Path); err != nil {
@@ -167,20 +167,20 @@ func (l *live) addTask(ctx context.Context, _ json.RawMessage) (string, error) {
 	a := l.approvedTask
 	l.approvedTask = nil
 	if a == nil {
-		return "", errors.New("승인된 Task가 없음")
+		return "", lang.Errorf("승인된 Task가 없음")
 	}
 	id, err := l.Store.AddConversationTask(l.c.ID, a.Repo, a.Base, a.StoredSpec(), a.Words)
 	if err != nil {
 		return "", err
 	}
 	if err = l.RunTask(ctx, id); err != nil {
-		return "", fmt.Errorf("%s 등록, 실행 실패: %w", id, err)
+		return "", lang.Errorf("%s 등록, 실행 실패: %w", id, err)
 	}
 	return id + " 등록, 실행 시작", nil
 }
 func (l *live) tell(_ context.Context, a toolArgs) (string, error) {
 	if strings.TrimSpace(a.Text) == "" {
-		return "", errors.New("전할 말이 비어 있음")
+		return "", lang.Errorf("전할 말이 비어 있음")
 	}
 	mid, err := l.Store.TellFrom(l.c.ID, a.ID, a.Text)
 	return fmt.Sprintf("%s 메시지 %d 등록", a.ID, mid), err

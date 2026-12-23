@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { modelLabel } from './ModelPicker'
 import { byCompany, checkUsedModels, connections, useUsedModels, type UsedModel } from './UsedModels'
+import { say } from './text'
 
 export interface Target {provider: string; model: string; effort: string; service_tier?: string; endpoint?: string}
 
@@ -40,16 +41,16 @@ export function ChatModel({value:chosen, models, disabled, save}: {value?: Targe
   const known = current?.efforts ?? []
   const efforts = !value ? [] : known.includes(value.effort) ? known : [...known, value.effort]
   return <>
-    {current?.transport && <small title={current.transport === 'cli' && current.isolation !== 'theora-srt' ? '에이전트 자체 격리 · 제공자 보고가 없으면 사용량 확인 불가' : 'Theora 도구 · 격리 모드에서는 theora-srt'}>{connections(same)}</small>}
-    <select className="model" aria-label="대화 모델" value={value ? key(value) : ''} disabled={disabled} title={value && key(value)} onFocus={checkUsedModels} onChange={e => {
+    {current?.transport && <small title={current.transport === 'cli' && current.isolation !== 'theora-srt' ? say('에이전트 자체 격리 · 제공자 보고가 없으면 사용량 확인 불가') : say('Theora 도구 · 격리 모드에서는 theora-srt')}>{connections(same)}</small>}
+    <select className="model" aria-label={say('대화 모델')} value={value ? key(value) : ''} disabled={disabled} title={value && key(value)} onFocus={checkUsedModels} onChange={e => {
       const m = visible.find(m => key(m) === e.target.value)!
       save({provider: m.provider, model: m.model, endpoint: m.endpoint, effort: effortFor(m.efforts ?? [], m.efforts?.includes('') ? '' : value?.effort ?? 'medium')})
-    }}>{!value && <option value="" disabled>모델 고르기</option>}{groups.map(g => <optgroup key={g.id} label={g.name}>{g.models.map(({model:m}) =>
+    }}>{!value && <option value="" disabled>{say('모델 고르기')}</option>}{groups.map(g => <optgroup key={g.id} label={g.name}>{g.models.map(({model:m}) =>
       <option key={key(m)} value={key(m)}>{modelLabel(m.model, m.provider)}</option>)}</optgroup>)}</select>
     {value && efforts.length > 1 && <select aria-label="effort" value={value.effort} disabled={disabled}
-      onChange={e => save({...value, effort: e.target.value})}>{efforts.map(v => <option key={v} value={v}>{v || '기본'}</option>)}</select>}
-    {value && !!tiers.length && <select aria-label="서비스 등급" value={value.service_tier || ''} disabled={disabled}
+      onChange={e => save({...value, effort: e.target.value})}>{efforts.map(v => <option key={v} value={v}>{v || say('기본')}</option>)}</select>}
+    {value && !!tiers.length && <select aria-label={say('서비스 등급')} value={value.service_tier || ''} disabled={disabled}
       onChange={e => save({...value, service_tier:e.target.value || undefined})}>
-      <option value="">기본</option>{tiers.map(v => <option key={v} value={v}>{v === 'priority' ? '우선 처리' : v}</option>)}</select>}
+      <option value="">{say('기본')}</option>{tiers.map(v => <option key={v} value={v}>{v === 'priority' ? say('우선 처리') : v}</option>)}</select>}
   </>
 }

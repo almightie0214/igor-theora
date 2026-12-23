@@ -10,10 +10,13 @@ import (
 	"strconv"
 	"sync"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+// Title is the notification in the person's language.
 type DesktopEvent struct {
+	Title      string `json:",omitempty"`
 	Sequence   uint64 `json:",omitempty"`
 	Error      string `json:",omitempty"`
 	PortNotice string `json:",omitempty"`
@@ -21,6 +24,7 @@ type DesktopEvent struct {
 }
 
 type consoleOutput struct {
+	home     string
 	sequence uint64
 	closing  bool
 	failure  error
@@ -47,13 +51,14 @@ func (o *consoleOutput) report(text string, err error) {
 	}
 	o.mu.Unlock()
 	if err != nil {
-		o.failureNotice(text + ": " + err.Error())
+		o.failureNotice(fmt.Errorf("%s: %w", text, err))
 		return
 	}
 	fmt.Fprintln(o.terminal, text)
 }
 
-func (o *consoleOutput) failureNotice(text string) {
+func (o *consoleOutput) failureNotice(err error) {
+	text := config.Language(o.home).Error(err)
 	fmt.Fprintln(o.terminal, text)
 	o.publish(DesktopEvent{Error: text})
 }
@@ -96,7 +101,7 @@ func (o *consoleOutput) stream(w http.ResponseWriter, r *http.Request) {
 	if raw := r.URL.Query().Get("after"); raw != "" {
 		cursor, err := strconv.ParseUint(raw, 10, 64)
 		if err != nil {
-			http.Error(w, "안내 순번이 올바르지 않습니다", http.StatusBadRequest)
+			http.Error(w, "invalid cursor", http.StatusBadRequest)
 			return
 		}
 		after = cursor

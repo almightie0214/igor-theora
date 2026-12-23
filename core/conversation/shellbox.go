@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 	"errors"
-	"fmt"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
@@ -131,7 +131,7 @@ func (x *executor) launch(ctx context.Context, p shellPlan, scope writeScope, po
 			if failed, ok := err.(*startError); ok {
 				x.l.leftover(failed.cleanup)
 			}
-			return nil, fmt.Errorf("샌드박스를 띄우지 못함: %w", err)
+			return nil, lang.Errorf("샌드박스를 띄우지 못함: %w", err)
 		}
 		return nil, x.startFailed(err)
 	}
@@ -181,7 +181,7 @@ func (x *executor) prepareDir(ctx context.Context, p shellPlan) error {
 			return err
 		}
 		if inside(home, dir) {
-			return fmt.Errorf("Theora 홈에는 셸 작업 폴더를 만들 수 없음: %s", dir)
+			return lang.Errorf("Theora 홈에는 셸 작업 폴더를 만들 수 없음: %s", dir)
 		}
 	}
 	if err := x.host.MakeDirectory(dir); err != nil {
@@ -358,7 +358,7 @@ func (x *executor) job(n uint64) (*Job, error) {
 	defer x.l.mu.Unlock()
 	i := slices.IndexFunc(x.jobs, func(j *Job) bool { return j.N == n })
 	if i < 0 {
-		return nil, fmt.Errorf("백그라운드 명령 %d의 기록이 없음", n)
+		return nil, lang.Errorf("백그라운드 명령 %d의 기록이 없음", n)
 	}
 	return x.jobs[i], nil
 }
@@ -394,7 +394,7 @@ func (x *executor) Stop(n uint64) error {
 		j.Problem = err.Error()
 		x.l.mu.Unlock()
 		x.l.jobsChanged()
-		x.l.leftover(fmt.Errorf("명령 %d 끝내기 실패 · 작업 폴더 %s: %w", n, j.dir, err))
+		x.l.leftover(lang.Errorf("명령 %d 끝내기 실패 · 작업 폴더 %s: %w", n, j.dir, err))
 	}
 	return err
 }
@@ -424,7 +424,7 @@ func (x *executor) startFailed(err error) error {
 		}
 		x.l.sandboxNotice("샌드박스를 띄우지 못함: "+cause, tickets...)
 	}
-	return fmt.Errorf("샌드박스를 띄우지 못함: %w", err)
+	return lang.Errorf("샌드박스를 띄우지 못함: %w", err)
 }
 
 // The fork cannot change the kind of a root while another worker holds it.
@@ -439,7 +439,7 @@ func (x *executor) releaseConflicts(p shellPlan) error {
 		if p.repo && slices.Contains(b.scope.Create, p.root) || !p.repo && slices.Contains(b.scope.Write, p.root) {
 			if b.timer == nil {
 				x.l.mu.Unlock()
-				return fmt.Errorf("기존 명령이 끝난 뒤 쓰기 범위를 바꿀 수 있음 · %s", p.root)
+				return lang.Errorf("기존 명령이 끝난 뒤 쓰기 범위를 바꿀 수 있음 · %s", p.root)
 			}
 			conflicts = append(conflicts, b)
 		}

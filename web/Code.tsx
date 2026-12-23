@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from './icons'
+import { say } from './text'
 
 /** A comment left in the panel, sent ahead of the next words: on one line of the file or change view, or on a
  * canvas frame (canvas names it; path and line are then empty). turn is '' in the file view; deleted marks a
@@ -57,16 +58,16 @@ export function CodeLines({path, turn, lines, hit, commented, add, label}: {
     <div className="code" role="region" aria-label={label} ref={box}><div className="rows">{lines.map((l, i) => l.kind === 'h'
       ? <div className="h" key={i}>{l.text}</div>
       : <div key={i} className={['l', l.kind, l.n === hit?.line && (l.kind === 'd') === !!hit.deleted ? 'hit' : '', commented.has(commentKey(at(l))) ? 'hasc' : ''].join(' ')}>
-        <button className="cadd" title="이 줄에 댓글" aria-label={path + ' ' + l.n + '줄에 댓글'} onClick={e => start(l, e.currentTarget.parentElement!)}><Icon name="plus"/></button>
+        <button className="cadd" title={say('이 줄에 댓글')} aria-label={say('{path} {n}줄에 댓글', {path, n: l.n})} onClick={e => start(l, e.currentTarget.parentElement!)}><Icon name="plus"/></button>
         <span className="n">{l.n}</span><span>{signs[l.kind]}</span><span>{highlight(l.text)}</span></div>)}</div></div>
-    {open && <div className="cbubble" style={{top: open.top}} role="group" aria-label={path + ':' + open.line.n + ' 댓글'}>
-      <textarea aria-label="댓글" placeholder="댓글" autoFocus value={text} onChange={e => setText(e.target.value)}
+    {open && <div className="cbubble" style={{top: open.top}} role="group" aria-label={say('{path}:{n} 댓글', {path, n: open.line.n})}>
+      <textarea aria-label={say('댓글')} placeholder={say('댓글')} autoFocus value={text} onChange={e => setText(e.target.value)}
         onKeyDown={e => {
           if (e.key === 'Escape') setOpen(undefined)
           else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); save() }
         }}/>
       <div className="row"><span className="dim">{path}:{open.line.n}</span>
-        <button className="btn" onClick={() => setOpen(undefined)}>취소</button>
-        <button className="btn primary" disabled={!text.trim()} onClick={save}>댓글</button></div></div>}
+        <button className="btn" onClick={() => setOpen(undefined)}>{say('취소')}</button>
+        <button className="btn primary" disabled={!text.trim()} onClick={save}>{say('댓글')}</button></div></div>}
   </>
 }

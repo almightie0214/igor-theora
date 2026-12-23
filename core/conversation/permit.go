@@ -8,7 +8,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"maps"
 	"net/url"
 	"path/filepath"
@@ -16,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/taskloop"
@@ -58,7 +58,7 @@ func target(call codex.Item, p *Pending) (string, string, error) {
 	case "web_read":
 		u, err := url.Parse(a.URL)
 		if err != nil || u.Hostname() == "" {
-			return "", "", errors.New("올바른 웹 주소가 필요함")
+			return "", "", lang.Errorf("올바른 웹 주소가 필요함")
 		}
 		host, err := permission.NormalizeHost(u.Hostname())
 		return "web", host, err
@@ -225,7 +225,7 @@ func (l *live) permitTask(ctx context.Context, p Pending, args json.RawMessage) 
 
 func (l *live) previewTask(ctx context.Context, p *Pending, a *taskArgs) error {
 	if a.Controls != nil {
-		return errors.New("Task 통제 설정은 사용자만 지정할 수 있습니다")
+		return lang.Errorf("Task 통제 설정은 사용자만 지정할 수 있습니다")
 	}
 	if err := a.SetDefaults(l.Home); err != nil {
 		return err
@@ -250,7 +250,7 @@ func (l *live) previewTask(ctx context.Context, p *Pending, a *taskArgs) error {
 			return err
 		}
 		if len(protected) != 0 {
-			return errors.New("프로젝트 안에 보호 경로가 있어 저장소를 만들 수 없음 (예: " + protected[0] + ")")
+			return lang.Errorf("프로젝트 안에 보호 경로가 있어 저장소를 만들 수 없음 (예: %s)", protected[0])
 		}
 		p.RepoInit, err = a.PlanRepoInit(ctx)
 		if err != nil {
@@ -271,9 +271,9 @@ func (l *live) previewTask(ctx context.Context, p *Pending, a *taskArgs) error {
 }
 
 func (p *Pending) loadRegistration(ctx context.Context, a taskloop.Task) error {
-	location, action := "base "+a.Base, "AGENTS.md로 base에 커밋한 뒤"
+	missing := lang.Errorf("base %s에 프로젝트 계약(AGENTS.md 또는 CLAUDE.md)이 없음. 사람과 계약(언어, 구조, 빌드·검사 명령, 코드 스타일, 관례)을 정해 AGENTS.md로 base에 커밋한 뒤 다시 등록", a.Base)
 	if p.RepoInit != nil {
-		location, action = "폴더 루트", "AGENTS.md로 폴더 루트에 작성한 뒤"
+		missing = lang.Errorf("폴더 루트에 프로젝트 계약(AGENTS.md 또는 CLAUDE.md)이 없음. 사람과 계약(언어, 구조, 빌드·검사 명령, 코드 스타일, 관례)을 정해 AGENTS.md로 폴더 루트에 작성한 뒤 다시 등록")
 		var err error
 		p.ContractName, p.ContractText, p.contractID, err = localContract(a.Repo)
 		if err != nil {
@@ -298,16 +298,15 @@ func (p *Pending) loadRegistration(ctx context.Context, a taskloop.Task) error {
 			return err
 		}
 	}
-	return fmt.Errorf("%s에 프로젝트 계약(AGENTS.md 또는 CLAUDE.md)이 없음. 사람과 계약(언어, 구조, 빌드·검사 명령, 코드 스타일, 관례)을 정해 %s 다시 등록", location, action)
+	return missing
 }
 
 func (p Pending) confirmTaskDefinition(text string, err error) error {
-	if err != nil || text != p.GateText {
-		const message = "승인 대기 중 검사 정의가 바뀜. 확인한 뒤 다시 등록"
-		if err != nil {
-			return fmt.Errorf("%s: %w", message, err)
-		}
-		return errors.New(message)
+	if err != nil {
+		return lang.Errorf("승인 대기 중 바뀐 검사 정의를 읽지 못함. 확인한 뒤 다시 등록: %w", err)
+	}
+	if text != p.GateText {
+		return lang.Errorf("승인 대기 중 검사 정의가 바뀜. 확인한 뒤 다시 등록")
 	}
 	return nil
 }
@@ -319,7 +318,7 @@ func (l *live) confirmTaskContract(ctx context.Context, p Pending, a taskloop.Ta
 			return err
 		}
 		if name != p.ContractName || id != p.contractID {
-			return errors.New("승인 대기 중 폴더의 프로젝트 계약이 바뀜. 확인한 뒤 다시 등록")
+			return lang.Errorf("승인 대기 중 폴더의 프로젝트 계약이 바뀜. 확인한 뒤 다시 등록")
 		}
 		if err := p.confirmTaskDefinition(a.ReadFolderGate()); err != nil {
 			return err
@@ -339,7 +338,7 @@ func (l *live) confirmTaskContract(ctx context.Context, p Pending, a taskloop.Ta
 			return err
 		}
 		if reg.ContractName == "" {
-			return fmt.Errorf("첫 커밋에 프로젝트 계약 파일이 없음 (%s). Git 제외 규칙을 확인하고 계약을 커밋한 뒤 다시 등록", p.ContractName)
+			return lang.Errorf("첫 커밋에 프로젝트 계약 파일이 없음 (%s). Git 제외 규칙을 확인하고 계약을 커밋한 뒤 다시 등록", p.ContractName)
 		}
 		_, err = reg.GateText(ctx)
 		return err
@@ -349,7 +348,7 @@ func (l *live) confirmTaskContract(ctx context.Context, p Pending, a taskloop.Ta
 		return err
 	}
 	if reg.ContractName != p.ContractName || reg.Contract.ID != p.contractID {
-		return errors.New("승인 대기 중 base의 프로젝트 계약이 바뀜. 확인한 뒤 다시 등록")
+		return lang.Errorf("승인 대기 중 base의 프로젝트 계약이 바뀜. 확인한 뒤 다시 등록")
 	}
 	return p.confirmTaskDefinition(reg.GateText(ctx))
 }

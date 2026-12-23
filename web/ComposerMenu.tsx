@@ -5,6 +5,7 @@ import { Icon } from './icons'
 import type { SkillList } from './SkillSettings'
 import { useRead } from './useRead'
 import type { PanelChoice } from './ViewPicker'
+import { say } from './text'
 
 interface Option {
   icon: Parameters<typeof Icon>[0]['name']; label: string; detail?: string; insert?: string; panel?: string
@@ -43,14 +44,14 @@ export function useComposerMenu({text, setText, repo, conversations, view, views
   const needle = query.toLowerCase()
   const matches = (value: string) => value.toLowerCase().includes(needle)
   if (reference) {
-    for (const file of files?.data?.files || []) options.push({icon: file.dir ? 'folder' : 'file', label: '@' + file.path, detail: file.dir ? '폴더' : '파일'})
+    for (const file of files?.data?.files || []) options.push({icon: file.dir ? 'folder' : 'file', label: '@' + file.path, detail: file.dir ? say('폴더') : say('파일')})
     let recent = 0
     for (const c of conversations) {
       if (c.archived || c.id === view?.id || !matches(c.title || c.id) && !matches(c.id)) continue
-      options.push({icon:'comment', label:'@' + (c.title || c.id), detail:'대화', insert:`@대화:${c.id}(${c.title})`})
+      options.push({icon:'comment', label:'@' + (c.title || c.id), detail:say('대화'), insert:'@'+say('대화')+':'+c.id+'('+c.title+')'})
       if (++recent === 10) break
     }
-    if (view && matches('터미널')) options.push({icon:'term', label:'@터미널'})
+    if (view && matches(say('터미널'))) options.push({icon:'term', label:say('@터미널')})
   } else if (token) {
     const data = skills?.data
     const standalone = data?.skills.filter(s => s.on && !s.error) || []
@@ -60,7 +61,7 @@ export function useComposerMenu({text, setText, repo, conversations, view, views
     }
     if (view) for (const v of views) {
       const name = v.name.replaceAll(' ', '')
-      if (matches(name)) options.push({icon:'panel', label:'/' + name, detail:'패널 열기', panel:v.key})
+      if (matches(name)) options.push({icon:'panel', label:'/' + name, detail:say('패널 열기'), panel:v.key})
     }
   }
   const key = (o: Option) => o.icon + ':' + (o.insert || o.label)
@@ -100,11 +101,11 @@ export function useComposerMenu({text, setText, repo, conversations, view, views
   const error = reference ? files?.error : skills?.error || skills?.data?.error
   const loading = reference ? !!path && !files : !skills
   const list = token && <div className="composer-menu card" onMouseDown={e => e.preventDefault()}>
-    <div role="listbox" id={id} aria-label={reference ? '문맥 참조' : '스킬 및 명령'}>
+    <div role="listbox" id={id} aria-label={reference ? say('문맥 참조') : say('스킬 및 명령')}>
       {options.map((o,i) => <div role="option" key={key(o)} id={id + '-' + i} aria-selected={index === i} title={o.detail ? o.label + ' · ' + o.detail : o.label}
         onClick={() => choose(o)}><Icon name={o.icon}/><span>{o.label}</span>{o.detail && <span className="dim">{o.detail}</span>}</div>)}
     </div>
-    {error ? <p role="alert">{error}</p> : loading ? <p role="status">불러오는 중…</p> : !options.length && <p role="status">맞는 항목이 없습니다</p>}
+    {error ? <p role="alert">{error}</p> : loading ? <p role="status">{say('불러오는 중…')}</p> : !options.length && <p role="status">{say('맞는 항목이 없습니다')}</p>}
   </div>
   return {list, handleKey, input: {
     ref: field, 'aria-controls': token ? id : undefined, 'aria-activedescendant': active, 'aria-autocomplete': 'list' as const,

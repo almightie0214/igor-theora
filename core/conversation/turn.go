@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -12,10 +11,11 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 )
 
-var errSessionEnd = errors.New("대화 세션 끝내기")
+var errSessionEnd = lang.Errorf("대화 세션 끝내기")
 
 func (l *live) turnWork() string {
 	l.mu.Lock()
@@ -51,7 +51,7 @@ func (l *live) backupTurn(ctx context.Context) error {
 	seq := l.turnSeq
 	l.mu.Unlock()
 	if seq <= 0 {
-		return errors.New("백업할 턴을 찾을 수 없음")
+		return lang.Errorf("백업할 턴을 찾을 수 없음")
 	}
 	if l.backedUp == seq {
 		return nil
@@ -71,7 +71,7 @@ func (l *live) backupTurn(ctx context.Context) error {
 	}
 	files, err := l.prepareTurnBackup(ctx, seq)
 	if err != nil && ctx.Err() != nil {
-		return fmt.Errorf("턴 백업 실패: %w", err)
+		return lang.Errorf("턴 백업 실패: %w", err)
 	}
 	l.backedUp, l.fileTurn = seq, files
 	if err != nil {
@@ -124,7 +124,7 @@ func (l *live) captureTurn(ctx context.Context, seq int) (err error) {
 			return
 		}
 		if drop := r.DropTurn(context.WithoutCancel(ctx), seq); drop != nil {
-			err = fmt.Errorf("%w · 남은 백업 정리 실패: %w", err, drop)
+			err = lang.Errorf("%w · 남은 백업 정리 실패: %w", err, drop)
 		}
 	}()
 	turn, err := r.CaptureTurn(ctx, seq)
@@ -167,12 +167,12 @@ func (e *Engine) protectedPaths(repo string) ([]string, error) {
 		rel, err := filepath.Rel(work, root)
 		if err != nil || !filepath.IsLocal(rel) {
 			if fromRoot, err := filepath.Rel(root, work); err == nil && filepath.IsLocal(fromRoot) {
-				return nil, fmt.Errorf("보호 경로 안의 프로젝트: %s", root)
+				return nil, lang.Errorf("보호 경로 안의 프로젝트: %s", root)
 			}
 			continue
 		}
 		if rel == "." {
-			return nil, fmt.Errorf("프로젝트와 보호 경로가 같음: %s", root)
+			return nil, lang.Errorf("프로젝트와 보호 경로가 같음: %s", root)
 		}
 		protect = append(protect, rel)
 	}

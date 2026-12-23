@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type FileCount struct {
@@ -52,7 +53,7 @@ func Compare(ctx context.Context, dir, from, to, file string) (Comparison, error
 	args := []string{"--literal-pathspecs", "diff-tree", "-r", "--no-commit-id", "--no-renames", "--no-ext-diff", "--no-textconv", from + "^{tree}", to + "^{tree}"}
 	if file != "" {
 		if !filepath.IsLocal(file) || file == "." || filepath.ToSlash(filepath.Clean(file)) != file {
-			return result, errors.New("올바르지 않은 파일 경로")
+			return result, lang.Errorf("올바르지 않은 파일 경로")
 		}
 		out := patchBuffer{limit: 256 << 10}
 		err := r.run(ctx, &out, append(args, "-p", "--", file)...)
@@ -130,7 +131,7 @@ func parseCounts(out []byte) ([]FileCount, error) {
 		}
 		fields := strings.SplitN(row, "\t", 3)
 		if len(fields) != 3 {
-			return nil, errors.New("diff 파일 통계 형식 오류")
+			return nil, lang.Errorf("diff 파일 통계 형식 오류")
 		}
 		f := FileCount{Path: fields[2]}
 		if fields[0] != "-" {

@@ -1,12 +1,13 @@
 package conversation
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type Folder struct {
@@ -29,7 +30,7 @@ func (e *Engine) Folders(path string) (FolderList, error) {
 		return FolderList{Folders: roots()}, nil
 	}
 	if !filepath.IsAbs(path) {
-		return FolderList{}, errors.New("폴더 절대 경로가 필요함")
+		return FolderList{}, lang.Errorf("폴더 절대 경로가 필요함")
 	}
 	path = filepath.Clean(path)
 	e.settings.Lock()
@@ -43,7 +44,7 @@ func (e *Engine) Folders(path string) (FolderList, error) {
 		return d.Effect == "deny" && d.Rule != nil && d.Rule.Locked
 	}
 	if locked(path) {
-		return FolderList{}, errors.New("잠긴 폴더")
+		return FolderList{}, lang.Errorf("잠긴 폴더")
 	}
 	entries, err := os.ReadDir(path)
 	if err != nil {

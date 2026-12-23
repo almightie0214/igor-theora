@@ -1,5 +1,6 @@
 import { taskEndpoint } from './api'
 import type { Session } from './detail'
+import { say } from './text'
 
 export interface ShellCommand {
   id: number
@@ -30,25 +31,25 @@ export interface Transcript {
 }
 
 export const sessionPath = (task: string, s: Session) => taskEndpoint(task) + '/sessions/' + s.id
-export const filters = ['전체', '실패', '도는 중', '잘림'] as const
-export type Filter = typeof filters[number]
+export const filters = {all: say('전체'), failed: say('실패'), running: say('도는 중'), cut: say('잘림')}
+export type Filter = keyof typeof filters
 
-const stopLabels: Record<string, string> = {stalled: '무진전', timeout: '시간 초과', canceled: '취소'}
+const stopLabels: Record<string, string> = {stalled: say('무진전'), timeout: say('시간 초과'), canceled: say('취소')}
 
 export function commandResult(c: ShellCommand) {
-  if (c.not_run) return '안 돌림'
-  if (c.cut) return '결과 없음'
+  if (c.not_run) return say('안 돌림')
+  if (c.cut) return say('결과 없음')
   if (c.stopped) return stopLabels[c.stopped] || c.stopped
-  if (c.exit_code === null) return '도는 중'
-  if (c.error && c.exit_code === 0) return '0 · 오류'
+  if (c.exit_code === null) return say('도는 중')
+  if (c.error && c.exit_code === 0) return say('0 · 오류')
   return c.exit_code === 0 ? '' : String(c.exit_code)
 }
 
 export function matches(filter: Filter, c: ShellCommand) {
   switch (filter) {
-    case '실패': return Boolean(c.not_run || c.cut || c.stopped || c.exit_code || c.error)
-    case '도는 중': return c.exit_code === null && !c.stopped && !c.not_run && !c.cut
-    case '잘림': return c.truncated
-    case '전체': return true
+    case 'failed': return Boolean(c.not_run || c.cut || c.stopped || c.exit_code || c.error)
+    case 'running': return c.exit_code === null && !c.stopped && !c.not_run && !c.cut
+    case 'cut': return c.truncated
+    case 'all': return true
   }
 }

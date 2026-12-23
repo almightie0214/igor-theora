@@ -2,12 +2,12 @@ package sandbox
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // Serialize the short read/create/publish operation, including recovery
@@ -22,7 +22,7 @@ func OpenStateParent(home, parent string, create bool) (*os.Root, error) {
 	record := filepath.Join(home, "data", "sandbox-parent.id")
 	root, err := openStateParent(parent, record, create)
 	if err != nil {
-		return nil, fmt.Errorf("워커 상태 부모 %s · 기록 %s: %w", parent, record, err)
+		return nil, lang.Errorf("워커 상태 부모 %s · 기록 %s: %w", parent, record, err)
 	}
 	return root, nil
 }
@@ -47,7 +47,7 @@ func openStateParent(parent, record string, create bool) (*os.Root, error) {
 			// this directory. Never register the winner of a lost race.
 			latest, readErr := fileio.ReadFile(record)
 			if readErr != nil || string(latest) == string(expected) {
-				return nil, fmt.Errorf("만들기 직전에 폴더가 이미 있었음: %w", errors.Join(err, readErr))
+				return nil, lang.Errorf("만들기 직전에 폴더가 이미 있었음: %w", errors.Join(err, readErr))
 			}
 			expected = latest
 			first, missing = false, false
@@ -90,7 +90,7 @@ func registerParent(record, id string, expected []byte, first, created bool) err
 		return err
 	}
 	if id != string(latest) {
-		return errors.New("처음 기록한 폴더와 다름. 기존 폴더와 임시 경로를 확인하세요")
+		return lang.Errorf("처음 기록한 폴더와 다름. 기존 폴더와 임시 경로를 확인하세요")
 	}
 	return nil
 }
@@ -106,7 +106,7 @@ func checkedParentID(root *os.Root) (string, error) {
 	}
 	id, err := stateParentID(file)
 	if err != nil {
-		return "", fmt.Errorf("소유자·권한·식별자 확인 실패: %w", err)
+		return "", lang.Errorf("소유자·권한·식별자 확인 실패: %w", err)
 	}
 	return id, nil
 }
@@ -122,7 +122,7 @@ func VerifyStatePath(root *os.Root) error {
 		return err
 	}
 	if named.Mode().Type() != os.ModeDir || !os.SameFile(info, named) {
-		return fmt.Errorf("확인 중 워커 상태 폴더가 바뀜: %s", root.Name())
+		return lang.Errorf("확인 중 워커 상태 폴더가 바뀜: %s", root.Name())
 	}
 	return nil
 }

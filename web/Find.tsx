@@ -6,6 +6,7 @@ import { conversationPath, isStopped, panelPath, taskPath, type Task } from './a
 import { sections } from './route'
 import type { Mode } from './theme'
 import type { PanelChoice } from './ViewPicker'
+import { say } from './text'
 
 export default function Find({tasks, conversations, current, close, navigate, conv, views, sideVisible, toggleSide, panelOpen, togglePanel, changeTheme}: {
   conv: string; views: PanelChoice[]; sideVisible: boolean; toggleSide: () => void
@@ -16,18 +17,18 @@ export default function Find({tasks, conversations, current, close, navigate, co
   const next = stopped[(stopped.findIndex(t => t.id === current) + 1) % stopped.length]
   const canToggle = !!togglePanel
   const source = useMemo(() => createStaticSource([
-    {id: '/', label: '새 대화', kind: '화면'},
-    ...conversations.map(c => ({id:conversationPath(c.id),label:c.title || c.id,kind:c.archived ? '대화 · 보관됨' : '대화'})),
-    {id: '/inbox', label: '받은편지함', kind: '화면'},
-    ...(next ? [{id: 'next', label: '다음 멈춘 Task로', kind: '동작'}] : []),
-    ...tasks.map(t => ({id: taskPath(t.id,t.origin_conversation), label: t.id + ' ' + t.title, kind: t.archived ? 'Task · 보관됨' : 'Task'})),
-    ...views.map(v => ({id: panelPath(conv, v.key), label: v.name + ' 열기', kind: '패널'})),
-    {id: 'side', label: sideVisible ? '옆 막대 접기' : '옆 막대 열기', kind: '동작'},
-    ...(canToggle ? [{id: 'panel', label: panelOpen ? '패널 닫기' : '패널 열기', kind: '동작'}] : []),
-    {id: 'system', label: '테마: 시스템', kind: '동작'},
-    {id: 'light', label: '테마: 밝게', kind: '동작'},
-    {id: 'dark', label: '테마: 어둡게', kind: '동작'},
-    ...Object.entries(sections).map(([id, name]) => ({id: '/settings/' + id, label: '설정 · ' + name, kind: '설정'})),
+    {id: '/', label: say('새 대화'), kind: say('화면')},
+    ...conversations.map(c => ({id:conversationPath(c.id),label:c.title || c.id,kind:c.archived ? say('대화 · 보관됨') : say('대화')})),
+    {id: '/inbox', label: say('받은편지함'), kind: say('화면')},
+    ...(next ? [{id: 'next', label: say('다음 멈춘 Task로'), kind: say('동작')}] : []),
+    ...tasks.map(t => ({id: taskPath(t.id,t.origin_conversation), label: t.id + ' ' + t.title, kind: t.archived ? say('Task · 보관됨') : 'Task'})),
+    ...views.map(v => ({id: panelPath(conv, v.key), label: say('{name} 열기', {name: v.name}), kind: say('패널')})),
+    {id: 'side', label: sideVisible ? say('옆 막대 접기') : say('옆 막대 열기'), kind: say('동작')},
+    ...(canToggle ? [{id: 'panel', label: panelOpen ? say('패널 닫기') : say('패널 열기'), kind: say('동작')}] : []),
+    {id: 'system', label: say('테마: 시스템'), kind: say('동작')},
+    {id: 'light', label: say('테마: 밝게'), kind: say('동작')},
+    {id: 'dark', label: say('테마: 어둡게'), kind: say('동작')},
+    ...Object.entries(sections).map(([id, name]) => ({id: '/settings/' + id, label: say('설정 · {name}', {name}), kind: say('설정')})),
   ]), [tasks, conversations, next, conv, views, sideVisible, panelOpen, canToggle])
   function run(id: string) {
     close()
@@ -36,9 +37,9 @@ export default function Find({tasks, conversations, current, close, navigate, co
     else if (id === 'system' || id === 'light' || id === 'dark') changeTheme(id)
     else navigate(id === 'next' && next ? taskPath(next.id,next.origin_conversation) : id)
   }
-  return <CommandPalette isOpen label="찾기" value="" searchSource={source}
+  return <CommandPalette isOpen label={say('찾기')} value="" searchSource={source}
     onOpenChange={open => { if (!open) close() }}
     onValueChange={run}
-    input={<CommandPaletteInput label="찾기" placeholder="대화, Task, 패널, 동작, 설정 찾기" />}
-    renderItem={item => <span className="find-item"><span>{item.label}</span><span className="dim">{item.kind}</span></span>} emptySearchText="맞는 것이 없습니다" />
+    input={<CommandPaletteInput label={say('찾기')} placeholder={say('대화, Task, 패널, 동작, 설정 찾기')} />}
+    renderItem={item => <span className="find-item"><span>{item.label}</span><span className="dim">{item.kind}</span></span>} emptySearchText={say('맞는 것이 없습니다')} />
 }

@@ -3,6 +3,7 @@ package structurecheck
 import (
 	"bytes"
 	"go/format"
+	"slices"
 )
 
 type OperationalKind string
@@ -28,7 +29,7 @@ type Result struct {
 }
 
 func Check(root string, paths []string) Result {
-	sources, discoveryErr := Discover(root, paths)
+	sources, texts, discoveryErr := Discover(root, paths)
 	parsed := ParseSources(sources)
 	metrics := AnalyzeMetrics(parsed)
 	failures := make([]SourceFailure, 0, len(parsed))
@@ -40,7 +41,7 @@ func Check(root string, paths []string) Result {
 	result := Result{
 		Files:          metrics.Files,
 		MetricFindings: metrics.Findings,
-		Failures:       append(failures, formatFailures(parsed)...),
+		Failures:       slices.Concat(failures, formatFailures(parsed), textFailures(parsed, texts)),
 	}
 	if discoveryErr != nil {
 		result.OperationalFailures = append(result.OperationalFailures, discoveryFailure(discoveryErr))

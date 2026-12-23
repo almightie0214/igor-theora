@@ -11,6 +11,8 @@ import (
 	"io"
 	"slices"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type itemTable struct{ name, owner string }
@@ -115,7 +117,7 @@ func unchangedItem(tx *sql.Tx, item ArchiveItem) error {
 		return err
 	}
 	if current.ArchivedAt != "" || current != item {
-		return fmt.Errorf("%s 보관 중 상태가 바뀜", item.ID)
+		return lang.Errorf("%s 보관 중 상태가 바뀜", item.ID)
 	}
 	return nil
 }
@@ -137,7 +139,7 @@ func (s *Store) ArchiveRows(item ArchiveItem, save func(io.WriterTo) (string, er
 			return err
 		}
 		if !bytes.Equal(hash.Sum(nil), snapshot.digest) {
-			return fmt.Errorf("%s 보관 중 자료가 바뀜", item.ID)
+			return lang.Errorf("%s 보관 중 자료가 바뀜", item.ID)
 		}
 		// The list keeps showing an archived Task under its conversation, and an archived
 		// conversation with its Task, so the link stays here once the item's own row is gone.
@@ -175,7 +177,7 @@ func (s *Store) RestoreRows(id string, in io.Reader) error {
 			}
 			index := slices.IndexFunc(tables, func(t itemTable) bool { return t.name == row.Table })
 			if index < 0 || row.Values[tables[index].owner] != id {
-				return fmt.Errorf("%s 보관 자료의 소속이 다름: %s", id, row.Table)
+				return lang.Errorf("%s 보관 자료의 소속이 다름: %s", id, row.Table)
 			}
 			if err := restoreRow(tx, row, columns); err != nil {
 				return fmt.Errorf("%s: %w", row.Table, err)
@@ -183,7 +185,7 @@ func (s *Store) RestoreRows(id string, in io.Reader) error {
 			hasRoot = hasRoot || index == 0
 		}
 		if !hasRoot {
-			return fmt.Errorf("%s 보관 파일에 본문 행이 없음", id)
+			return lang.Errorf("%s 보관 파일에 본문 행이 없음", id)
 		}
 		return nil
 	})
@@ -200,14 +202,14 @@ func restoreRow(tx *sql.Tx, row archiveRow, columns map[string][]string) error {
 		columns[row.Table] = cols
 	}
 	if len(row.Values) != len(cols) {
-		return errors.New("보관된 열의 수가 다름")
+		return lang.Errorf("보관된 열의 수가 다름")
 	}
 	args := make([]any, len(cols))
 	marks := make([]string, len(cols))
 	for i, name := range cols {
 		value, ok := row.Values[name]
 		if !ok {
-			return fmt.Errorf("보관 파일에 %s 열이 없음", name)
+			return lang.Errorf("보관 파일에 %s 열이 없음", name)
 		}
 		args[i], marks[i] = value, "?"
 		// The linked item may have been permanently deleted since this archive was written.

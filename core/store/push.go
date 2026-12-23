@@ -36,6 +36,24 @@ func (s *Store) PushTip() (PushCursor, error) {
 
 type PushNotice struct{ Kind, Conversation, Task string }
 
+// UnreadNotice is a landing or a stop with its words.
+type UnreadNotice struct {
+	PushNotice
+	Choice, Reason string
+}
+
+// LatestNotice is the last landing or stop the person has not read, or nil.
+func (s *Store) LatestNotice() (*UnreadNotice, error) {
+	rows, err := readRows(s.db, `SELECT d.kind,coalesce(t.origin_conversation,''),d.task_id,d.choice,iif(d.kind='stop',' · '||d.reason,'')
+ FROM decisions d JOIN tasks t ON t.id=d.task_id WHERE d.kind IN ('landing','stop') AND d.notified=0 ORDER BY d.rowid DESC LIMIT 1`, func(r *sql.Rows, n *UnreadNotice) error {
+		return r.Scan(&n.Kind, &n.Conversation, &n.Task, &n.Choice, &n.Reason)
+	})
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	return &rows[0], nil
+}
+
 func (s *Store) PushAfter(after PushCursor) (PushCursor, []PushNotice, error) {
 	c, err := s.PushTip()
 	if err != nil || c == after {

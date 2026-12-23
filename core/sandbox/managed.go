@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"sync/atomic"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type ManagedExit struct{ Err, Cleanup error }
@@ -49,7 +51,7 @@ func StartManaged(ctx context.Context, cmd *exec.Cmd, stall time.Duration, busy 
 					break loop
 				}
 				if stuck {
-					cause = errors.New("CLI 입출력 진전 없음")
+					cause = lang.Errorf("CLI 입출력 진전 없음")
 					break loop
 				}
 			}

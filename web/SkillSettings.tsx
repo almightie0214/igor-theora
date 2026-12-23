@@ -6,6 +6,7 @@ import { Icon, IconButton } from './icons'
 import { useRead } from './useRead'
 import './mcp.css'
 import './skills.css'
+import { say } from './text'
 
 // A settings row carries the kind used for both switch and delete requests.
 interface Item {
@@ -27,12 +28,12 @@ const itemURL = (item: Item) => '/api/' + item.kind + 's/' + encodeURIComponent(
 // Keep the complete skill list separate from the clamped description.
 function Parts({item}: {item: Item}) {
   const {skills, rules, start_hooks, unused} = item
-  const rest = [rules?.length && '규칙 ' + rules.length, start_hooks?.length && '시작 훅 ' + start_hooks.length,
-    unused?.length && 'Theora가 쓰지 않음: ' + unused.join(', ')].filter(Boolean).join(' · ')
-  return <div className="kparts">{!!skills?.length && <>스킬 {skills.length}: <span className="ks">{skills.map(s => s.name).join(', ')}</span>{rest && ' · '}</>}{rest}</div>
+  const rest = [rules?.length && say('규칙 {n}', {n: rules.length}), start_hooks?.length && say('시작 훅 {n}', {n: start_hooks.length}),
+    unused?.length && say('Theora가 쓰지 않음: {list}', {list: unused.join(', ')})].filter(Boolean).join(' · ')
+  return <div className="kparts">{!!skills?.length && <>{say('스킬 {n}:', {n: skills.length})}{' '}<span className="ks">{skills.map(s => s.name).join(', ')}</span>{rest && ' · '}</>}{rest}</div>
 }
 
-const skippedText = (r: Installed) => r.skipped?.length ? `${r.name}: 링크는 복사하지 않음 · ${r.skipped.join(', ')}` : ''
+const skippedText = (r: Installed) => r.skipped?.length ? say('{name}: 링크는 복사하지 않음 · {list}', {name: r.name, list: r.skipped.join(', ')}) : ''
 
 function AddDialog({close, done}: {close: () => void; done: (r: Installed) => void}) {
   const [source, setSource] = useState('')
@@ -45,18 +46,18 @@ function AddDialog({close, done}: {close: () => void; done: (r: Installed) => vo
     catch (e) { setErr(errorText(e)) }
     finally { setBusy(false) }
   }
-  return <Dialog isOpen width={520} className="mdlg" aria-label="스킬·플러그인 추가" onOpenChange={open => { if (!open) close() }}>
-    <header><h2>스킬·플러그인 추가</h2></header>
+  return <Dialog isOpen width={520} className="mdlg" aria-label={say('스킬·플러그인 추가')} onOpenChange={open => { if (!open) close() }}>
+    <header><h2>{say('스킬·플러그인 추가')}</h2></header>
     <div className="mb">
-      <p className="dim">SKILL.md가 있는 폴더는 스킬로, plugin.json이나 skills/·rules/·hooks/가 있는 폴더는 플러그인으로 설치합니다. 원본을 Theora 홈에 복사합니다.</p>
-      <label className="s-field">폴더 경로 또는 Git 주소<input className="mono-in" value={source} spellCheck={false} autoComplete="off"
+      <p className="dim">{say('SKILL.md가 있는 폴더는 스킬로, plugin.json이나 skills/·rules/·hooks/가 있는 폴더는 플러그인으로 설치합니다. 원본을 Theora 홈에 복사합니다.')}</p>
+      <label className="s-field">{say('폴더 경로 또는 Git 주소')}<input className="mono-in" value={source} spellCheck={false} autoComplete="off"
         placeholder="C:\skills\pdf · https://github.com/owner/repo" onChange={e => setSource(e.target.value)}/></label>
-      <label className="s-field">하위 폴더 (선택)<input className="mono-in" value={path} spellCheck={false} autoComplete="off"
+      <label className="s-field">{say('하위 폴더 (선택)')}<input className="mono-in" value={path} spellCheck={false} autoComplete="off"
         placeholder="skills/pdf" onChange={e => setPath(e.target.value)}/></label>
       {err && <pre className="errt"><span className="e">{err}</span></pre>}
     </div>
-    <footer><button type="button" className="btn" onClick={close}>취소</button>
-      <button type="button" className="btn primary" disabled={busy || !source.trim()} onClick={install}>{busy ? '설치 중' : '설치'}</button></footer>
+    <footer><button type="button" className="btn" onClick={close}>{say('취소')}</button>
+      <button type="button" className="btn primary" disabled={busy || !source.trim()} onClick={install}>{busy ? say('설치 중') : say('설치')}</button></footer>
   </Dialog>
 }
 
@@ -98,11 +99,11 @@ function ImportDialog({close, done}: {close: () => void; done: (notes: string[])
     done(notes)
   }
   const harnesses = [...new Set(items?.map(i => i.harness))]
-  return <Dialog isOpen width={640} className="mdlg" aria-label="다른 도구에서 가져오기" onOpenChange={open => { if (!open) close() }}>
-    <header><h2>다른 도구에서 가져오기</h2></header>
+  return <Dialog isOpen width={640} className="mdlg" aria-label={say('다른 도구에서 가져오기')} onOpenChange={open => { if (!open) close() }}>
+    <header><h2>{say('다른 도구에서 가져오기')}</h2></header>
     <div className="mb import-list">
       {err && <pre className="errt"><span className="e">{err}</span></pre>}
-      {!items ? !err && <span className="dim">찾는 중</span> : !items.length ? <span className="dim">가져올 스킬과 플러그인이 없습니다</span> :
+      {!items ? !err && <span className="dim">{say('찾는 중')}</span> : !items.length ? <span className="dim">{say('가져올 스킬과 플러그인이 없습니다')}</span> :
         harnesses.map(h => {
           const rows = items.filter(i => i.harness === h)
           const keys = rows.filter(i => !i.problem).map(itemKey)
@@ -117,18 +118,18 @@ function ImportDialog({close, done}: {close: () => void; done: (notes: string[])
               return <label className={'skill-choice' + (i.problem ? ' off' : '')} key={i.path}>
                 <input type="checkbox" disabled={!!i.problem} checked={!i.problem && picks.has(key)}
                   onChange={e => select([key], e.target.checked)}/>
-                <div className="kmain"><div className="kname">{i.name}{i.kind === 'plugin' && <span className="plugin-tag">플러그인</span>}</div>
+                <div className="kmain"><div className="kname">{i.name}{i.kind === 'plugin' && <span className="plugin-tag">{say('플러그인')}</span>}</div>
                   {i.problem ? <div className="kerr"><span className="dot s6 err"/>{i.problem}</div> :
                     <div className="kdesc" title={i.description}>{i.description}</div>}
-                  {source && source !== i && <div className="same">같은 이름 · {source.harness} 것을 가져옵니다</div>}
+                  {source && source !== i && <div className="same">{say('같은 이름 · {harness} 것을 가져옵니다', {harness: source.harness})}</div>}
                 </div>
               </label>
             })}
           </div>
         })}
     </div>
-    <footer><button type="button" className="btn" onClick={close}>취소</button>
-      <button type="button" className="btn primary" disabled={busy || !picks.size} onClick={copy}>{busy ? '가져오는 중' : picks.size ? '가져오기 ' + picks.size : '가져오기'}</button></footer>
+    <footer><button type="button" className="btn" onClick={close}>{say('취소')}</button>
+      <button type="button" className="btn primary" disabled={busy || !picks.size} onClick={copy}>{busy ? say('가져오는 중') : picks.size ? say('가져오기 {size}', {size: picks.size}) : say('가져오기')}</button></footer>
   </Dialog>
 }
 
@@ -158,13 +159,13 @@ export function SkillSettings({version}: {version: number}) {
     ...data.plugins.map(p => ({...p, kind: 'plugin' as const})),
   ] : []
   rows.sort((a, b) => a.name.localeCompare(b.name, 'en', {sensitivity: 'base'}))
-  return <section aria-label="스킬/플러그인">
+  return <section aria-label={say('스킬/플러그인')}>
     <div className="s-head"><span className="s-end">
-      <button className="s-text" onClick={() => setDialog('import')}><Icon name="dl"/>가져오기</button>
-      <button className="s-text" onClick={() => setDialog('add')}><Icon name="plus"/>추가</button></span></div>
+      <button className="s-text" onClick={() => setDialog('import')}><Icon name="dl"/>{say('가져오기')}</button>
+      <button className="s-text" onClick={() => setDialog('add')}><Icon name="plus"/>{say('추가')}</button></span></div>
     {error && <div className="banner err" role="alert">{error}</div>}
     {notes.map(n => <div className="banner" role="status" key={n}><span className="bt">{n}</span></div>)}
-    {data && !data.skills.length && !data.plugins.length && <p className="dim">설치된 스킬과 플러그인이 없습니다.</p>}
+    {data && !data.skills.length && !data.plugins.length && <p className="dim">{say('설치된 스킬과 플러그인이 없습니다.')}</p>}
     {rows.map(item => <div className="s-row krow" key={item.kind + ':' + item.name}>
       <div className="kmain">
         <div className="kname">{item.name}</div>
@@ -173,13 +174,13 @@ export function SkillSettings({version}: {version: number}) {
         {item.error && <div className="kerr">{item.error}</div>}
       </div>
       <span className="kside">
-        <span className="s-hide"><IconButton name="trash" label={item.name + ' 지우기'} onClick={() => setRemove(item)}/></span>
-        <button type="button" className="sw" role="switch" aria-checked={item.on} aria-label={item.name + (item.on ? ' 끄기' : ' 켜기')} onClick={() => toggle(item)}/>
+        <span className="s-hide"><IconButton name="trash" label={say('{name} 지우기', {name: item.name})} onClick={() => setRemove(item)}/></span>
+        <button type="button" className="sw" role="switch" aria-checked={item.on} aria-label={item.on ? say('{name} 끄기', {name: item.name}) : say('{name} 켜기', {name: item.name})} onClick={() => toggle(item)}/>
       </span>
     </div>)}
     {dialog === 'add' && <AddDialog close={() => setDialog(undefined)} done={r => { setDialog(undefined); setNotes(r.skipped?.length ? [skippedText(r)] : []); reload() }}/>}
     {dialog === 'import' && <ImportDialog close={() => setDialog(undefined)} done={n => { setDialog(undefined); setNotes(n); reload() }}/>}
-    {remove && <ConfirmAction action="지우기" close={() => setRemove(undefined)} confirm={del}
-      title={remove?.name + '를 지울까요?'} description={(remove?.kind === 'plugin' ? '플러그인' : '스킬') + ' 폴더를 Theora 홈에서 지웁니다. 다른 도구에서 가져온 원본은 그대로입니다.'}/>}
+    {remove && <ConfirmAction action="delete" close={() => setRemove(undefined)} confirm={del}
+      title={say('{name}를 지울까요?', {name: remove.name})} description={(remove.kind === 'plugin' ? say('플러그인 폴더를 Theora 홈에서 지웁니다.') : say('스킬 폴더를 Theora 홈에서 지웁니다.')) + ' ' + say('다른 도구에서 가져온 원본은 그대로입니다.')}/>}
   </section>
 }

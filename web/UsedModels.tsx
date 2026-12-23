@@ -4,6 +4,7 @@ import { readPreference, savePreference } from './layout'
 import { Icon, IconButton } from './icons'
 import { useRead } from './useRead'
 import { matches, modelLabel, shortWindow } from './ModelPicker'
+import { say } from './text'
 
 export type UsedModel = {
   // efforts: null when the provider's list does not say, [] when the model takes none.
@@ -52,7 +53,7 @@ export function useUsedModels(version: number) {
 export function effortRange(efforts: string[] | null) {
   const levels = efforts?.filter(Boolean) ?? []
   const range = levels.length > 1 ? levels[0] + '–' + levels.at(-1) : levels[0]
-  return efforts?.includes('') ? range ? '기본, ' + range : '기본' : range || '—'
+  return efforts?.includes('') ? range ? say('기본, {range}', {range}) : say('기본') : range || '—'
 }
 
 /** Opening a picker reads the list, which looks a provider up again once its list is old; a new list arrives as a settings event. */
@@ -82,8 +83,8 @@ export function UsedModels({list, providers, refresh}: {list?: {data?: UsedModel
     try {await request(path + '/refresh', {})} catch (e) {setRefreshError(errorText(e))} finally {setRefreshing(false); refresh()}
   }
   return <>
-    <div className="s-head"><h2>사용 모델</h2><small>대화와 역할이 고를 수 있는 모델</small></div>
-    <div className="um-bar">{data && <Picker data={data} name={name} refresh={refresh}/>}<IconButton name="refresh" label="모델 목록 다시 조회" disabled={refreshing}
+    <div className="s-head"><h2>{say('사용 모델')}</h2><small>{say('대화와 역할이 고를 수 있는 모델')}</small></div>
+    <div className="um-bar">{data && <Picker data={data} name={name} refresh={refresh}/>}<IconButton name="refresh" label={say('모델 목록 다시 조회')} disabled={refreshing}
       onClick={() => void lookUp()}/></div>
     {list?.error && <p className="model-error" role="alert">{list.error}</p>}
     {refreshError && <p className="model-error" role="alert">{refreshError}</p>}
@@ -168,15 +169,15 @@ function Picker({data, name, refresh}: {data: UsedModelList; name: (id: string) 
     return {id, groupName, all, rows, count:all.filter(used).length, mixed:connections(all.flatMap(e => e.same)).includes('·')}
   }).filter(g => g.rows.length)
   return <div className="um" ref={box} onKeyDown={onKeyDown}>
-    <button aria-label="사용 모델 선택" ref={pick} className="um-pick" aria-haspopup="true" aria-expanded={open} onClick={toggle}>
+    <button aria-label={say('사용 모델 선택')} ref={pick} className="um-pick" aria-haspopup="true" aria-expanded={open} onClick={toggle}>
       <span className="um-count">{on.length} / {entries.length}</span>
     </button>
     {open && <div className="um-pop">
-      <label className="um-search"><Icon name="search"/><input ref={search} placeholder="모델 찾기" aria-label="모델 찾기" autoComplete="off"
+      <label className="um-search"><Icon name="search"/><input ref={search} placeholder={say('모델 찾기')} aria-label={say('모델 찾기')} autoComplete="off"
         value={query} onChange={e => setQuery(e.target.value)}/></label>
       {failure && <p className="model-error um-failure" role="alert">{failure}</p>}
-      <div className="um-list" role="group" aria-label="사용 모델">{groups.length ? groups.map(g => <Fragment key={g.id}>
-        <h5><input type="checkbox" aria-label={g.groupName+' 모델 전체 선택'} checked={g.count === g.all.length}
+      <div className="um-list" role="group" aria-label={say('사용 모델')}>{groups.length ? groups.map(g => <Fragment key={g.id}>
+        <h5><input type="checkbox" aria-label={say('{name} 모델 전체 선택', {name: g.groupName})} checked={g.count === g.all.length}
           ref={box => {if (box) box.indeterminate = g.count > 0 && g.count < g.all.length}}
           disabled={g.all.every(fixed) || g.all.some(saving)}
           onChange={e => void save(g.all.filter(m => !fixed(m)).flatMap(m => m.same),e.target.checked)}/>
@@ -185,13 +186,13 @@ function Picker({data, name, refresh}: {data: UsedModelList; name: (id: string) 
         {(needle || !folded.has(g.id)) && g.rows.map(e => {
           const users = roles(e), m = e.model
           return <label key={entryKey(e)} className={'um-item' + (fixed(e) ? ' fixed' : '')}
-            title={users ? users + '가 씀 · 역할에서 빼야 끌 수 있음' : undefined}>
+            title={users ? say('{users}가 씀 · 역할에서 빼야 끌 수 있음', {users}) : undefined}>
             <input type="checkbox" checked={used(e)} disabled={fixed(e) || saving(e)} onChange={ev => void save(e.same, ev.target.checked)}/>
             <span title={m.model}><Marked text={modelLabel(m.model, m.provider)} query={needle}/>
               {g.mixed && <span className="tag">{connections(e.same)}</span>}{users && <span className="tag used">{users}</span>}</span>
             <small className="num">{shortWindow(m.context_window) || '—'}</small><small>{effortRange(m.efforts)}</small>
           </label>
-        })}</Fragment>) : <div className="um-empty">맞는 모델 없음</div>}</div>
+        })}</Fragment>) : <div className="um-empty">{say('맞는 모델 없음')}</div>}</div>
     </div>}
   </div>
 }

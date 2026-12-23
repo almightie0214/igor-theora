@@ -12,6 +12,7 @@ import (
 	"strconv"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type turnFile struct {
@@ -33,7 +34,7 @@ func turnFilePath(project, path string) (string, error) {
 	}
 	parent, name := filepath.Split(path)
 	if name == "" || name == "." || name == ".." {
-		return "", fmt.Errorf("파일 경로가 필요함: %s", path)
+		return "", lang.Errorf("파일 경로가 필요함: %s", path)
 	}
 	parent, err := filepath.EvalSymlinks(parent)
 	if err != nil {
@@ -64,7 +65,7 @@ func captureTurnFile(path string) (turnFile, error) {
 
 // errNotFile marks a target that is neither a file nor a link. Writing to it
 // fails too, so only that call ends; the turn keeps its backup.
-var errNotFile = errors.New("파일도 링크도 아니어서 쓸 수 없음")
+var errNotFile = lang.Errorf("파일도 링크도 아니어서 쓸 수 없음")
 
 func (x *executor) writeTurnFile(path string, create bool, write func(string) error) error {
 	l := x.l
@@ -98,7 +99,7 @@ func (x *executor) writeTurnFile(path string, create bool, write func(string) er
 	if err != nil {
 		// A turn restores all of its files or none: drop what it saved so far.
 		if drop := os.Remove(manifest); drop != nil && !errors.Is(drop, os.ErrNotExist) {
-			err = fmt.Errorf("%w · 남은 백업 정리 실패: %w", err, drop)
+			err = lang.Errorf("%w · 남은 백업 정리 실패: %w", err, drop)
 		}
 		if err := l.loseTurn(err); err != nil {
 			return err
@@ -164,11 +165,11 @@ func (e *Engine) restoreFileTurn(project, manifest string) error {
 			return err
 		}
 		if fileio.NormalizedPath(dest) != fileio.NormalizedPath(path) || rules.Decide(project, "full", "write", path).Effect == "deny" {
-			return fmt.Errorf("되돌릴 파일의 위치 또는 권한이 바뀜: %s", path)
+			return lang.Errorf("되돌릴 파일의 위치 또는 권한이 바뀜: %s", path)
 		}
 		info, err := os.Lstat(path)
 		if err == nil && !info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0 {
-			return fmt.Errorf("되돌릴 파일의 종류가 바뀜: %s", path)
+			return lang.Errorf("되돌릴 파일의 종류가 바뀜: %s", path)
 		}
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err

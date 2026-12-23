@@ -5,6 +5,7 @@ import { useFileActions } from './FileLink'
 import { IconButton } from './icons'
 import { Render } from './Render'
 import { useRead } from './useRead'
+import { say } from './text'
 
 interface FileText { path: string; text?: string; image?: string; binary?: boolean; size: number; truncated: boolean }
 
@@ -21,18 +22,18 @@ export function FileView({conversation, path, line, version, commented, add, can
   const lines = useMemo(() => (file?.text ?? '').replace(/\n$/, '').split('\n').map((text, i) => ({n: i + 1, kind: '' as const, text})), [file?.text])
   const [source, setSource] = useState(!!line)
   const drawable = /\.(html?|svg)$/i.test(path) && file?.text !== undefined && !file.binary && !file.truncated
-  const toggle = drawable && <IconButton name={source ? 'eye' : 'code'} label={source ? '그린 화면 보기' : '원문 보기'} onClick={() => setSource(!source)}/>
+  const toggle = drawable && <IconButton name={source ? 'eye' : 'code'} label={source ? say('그린 화면 보기') : say('원문 보기')} onClick={() => setSource(!source)}/>
   const header = <>{head(<>{toggle}
-    <IconButton name="copy" label="경로 복사" onClick={copy}/>
-    {canReveal && <IconButton name="folder" label="탐색기에서 열기" onClick={reveal}/>}
+    <IconButton name="copy" label={say('경로 복사')} onClick={copy}/>
+    {canReveal && <IconButton name="folder" label={say('탐색기에서 열기')} onClick={reveal}/>}
   </>)}{error && <div role="alert" className="interp">{error}</div>}</>
   if (drawable && !source) return <>{header}<div className="pbody flush"><Render html={file.text!} title={path}/></div></>
   return <>{header}<div className="pbody fview">
-    {!read && <div className="dim" role="status">읽는 중…</div>}
+    {!read && <div className="dim" role="status">{say('읽는 중…')}</div>}
     {read?.error && <div role="alert" className="interp">{read.error}</div>}
     {file?.image && <img className="fimage" src={file.image} alt={path}/>}
-    {file?.binary && <div className="dim fnote">이진 파일 · {size(file.size)}</div>}
+    {file?.binary && <div className="dim fnote">{say('이진 파일 · {size}', {size: size(file.size)})}</div>}
     {file?.text !== undefined && !file.binary && !file.image && <CodeLines path={path} turn="" lines={lines} hit={{line}} commented={commented} add={add} label={path}/>}
-    {file?.truncated && <div className="dim fnote">{size(file.size)} 중 앞 512KB</div>}
+    {file?.truncated && <div className="dim fnote">{say('{size} 중 앞 512KB', {size: size(file.size)})}</div>}
   </div></>
 }

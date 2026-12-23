@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // Policy grants reads on ReadOnly paths. Keep them disjoint from AllowWrite roots.
@@ -212,7 +213,7 @@ func start(ctx context.Context, executable, dir string, policy Policy, env Env, 
 }
 
 func reinstallError(err error) error {
-	return fmt.Errorf("%w\n현재 등록보다 낮은 판으로 바꾸지 마세요. 최신 Theora 설치 프로그램을 실행하거나 일반 설정에서 다시 등록하세요(관리자 승인 필요).", err)
+	return lang.Errorf("%w\n현재 등록보다 낮은 판으로 바꾸지 마세요. 최신 Theora 설치 프로그램을 실행하거나 일반 설정에서 다시 등록하세요(관리자 승인 필요).", err)
 }
 
 func launcherError(err error, stderr string) error {
@@ -260,7 +261,7 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 		cmd.Stderr = messages
 		go func() {
 			if _, err := replies.Write(append(settings, '\n')); err != nil {
-				end(fmt.Errorf("srt 설정 전달: %w", err))
+				end(lang.Errorf("srt 설정 전달: %w", err))
 			}
 		}()
 	}
@@ -287,7 +288,7 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 			err = errors.Join(err, messages.closeFailure)
 			w.releaseErr = messages.releaseFailure
 		} else if err != nil {
-			err = fmt.Errorf("대화 워커: %w: %s", err, strings.TrimSpace(stderr.String()))
+			err = lang.Errorf("대화 워커: %w: %s", err, strings.TrimSpace(stderr.String()))
 		}
 		w.err = err
 		writer.Close()

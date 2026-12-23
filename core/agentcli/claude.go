@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/claude"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 const turnPrefix = ".theora-turn-"
@@ -54,7 +54,7 @@ func (cmd Command) runClaude(ctx context.Context, t Turn) (resp codex.Response, 
 	}
 	defer func() {
 		if e := fileio.RemoveAll(dir); e != nil {
-			err = &CleanupError{fmt.Errorf("Claude Code 임시 파일 정리 실패: %s: %w", dir, e)}
+			err = &CleanupError{lang.Errorf("Claude Code 임시 파일 정리 실패: %s: %w", dir, e)}
 		}
 	}()
 	c := &client{ctx: ctx, turn: &t}

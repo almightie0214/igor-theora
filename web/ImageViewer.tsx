@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { Dialog } from '@astryxdesign/core/Dialog'
 import { IconButton } from './icons'
+import { say } from './text'
 
 /** Thumbnails that open a full-screen viewer; the picture fits a fixed stage, so the viewer never changes size. */
 export function ImageViewer({images, namesOnly, remove}: {
@@ -18,9 +19,9 @@ export function ImageViewer({images, namesOnly, remove}: {
     <button className={namesOnly ? 'btn' : 'thumbnail'} onClick={() => setIndex(i)}>
       {namesOnly ? name : <img src={url} alt={name}/>}
     </button>
-    {remove && <IconButton name="close" className="thumb-remove" label={name+' 빼기'} onClick={() => remove(i)}/>}
+    {remove && <IconButton name="close" className="thumb-remove" label={say('{name} 빼기', {name})} onClick={() => remove(i)}/>}
   </span>)}</div>
-    {image && <Dialog isOpen variant="fullscreen" padding={0} aria-label="이미지 보기" className="image-viewer"
+    {image && <Dialog isOpen variant="fullscreen" padding={0} aria-label={say('이미지 보기')} className="image-viewer"
       onOpenChange={open => {if (!open) setIndex(undefined)}}
       onPointerDown={e => {swipe.current = {x: e.clientX, y: e.clientY, done: false}}}
       onPointerUp={e => {
@@ -41,9 +42,9 @@ export function ImageViewer({images, namesOnly, remove}: {
       }}>
       {/* A mouse drag on the picture is a swipe, not the browser's picture drag, which would swallow the pointer events. */}
       <div className="viewer-stage"><img src={image.url} alt={image.name} draggable={false}/></div>
-      {multiple && <><IconButton className="viewer-prev" name="left" label="이전 이미지" onClick={() => move(-1)}/>
-        <IconButton className="viewer-next" name="chev" label="다음 이미지" onClick={() => move(1)}/></>}
-      <IconButton className="viewer-close" name="close" label="닫기" onClick={() => setIndex(undefined)}/>
+      {multiple && <><IconButton className="viewer-prev" name="left" label={say('이전 이미지')} onClick={() => move(-1)}/>
+        <IconButton className="viewer-next" name="chev" label={say('다음 이미지')} onClick={() => move(1)}/></>}
+      <IconButton className="viewer-close" name="close" label={say('닫기')} onClick={() => setIndex(undefined)}/>
       <div className="viewer-caption">{multiple && <span>{index! + 1} / {images.length}</span>}<b>{image.name}</b></div>
     </Dialog>}
   </>

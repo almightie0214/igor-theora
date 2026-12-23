@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type codexStream struct {
@@ -86,7 +87,7 @@ func (s *codexStream) run(tier any) (codex.Response, error) {
 
 func (s *codexStream) start(id string) error {
 	if id == "" || s.turnID != "" && id != s.turnID {
-		return errors.New("잘못된 Codex 턴 ID")
+		return lang.Errorf("잘못된 Codex 턴 ID")
 	}
 	s.turnID = id
 	s.interrupt.Store(&object{"id": "interrupt", "method": "turn/interrupt", "params": object{"threadId": s.thread, "turnId": id}})
@@ -120,7 +121,7 @@ func (s *codexStream) handle(msg packet) error {
 func (s *codexStream) event(msg packet) error {
 	var p codexEvent
 	if err := json.Unmarshal(msg.Params, &p); err != nil {
-		return fmt.Errorf("잘못된 Codex 사건 %s: %w", msg.Method, err)
+		return lang.Errorf("잘못된 Codex 사건 %s: %w", msg.Method, err)
 	}
 	active := s.active && !s.done && s.ctx.Err() == nil && p.ThreadID == s.thread && s.thread != ""
 	if len(msg.ID) != 0 {
@@ -181,7 +182,7 @@ func (s *codexStream) updateTurn(method string, p codexEvent) error {
 			return s.problem
 		}
 		if p.Turn.Status != "completed" {
-			return fmt.Errorf("Codex 턴 종료: %s", p.Turn.Status)
+			return lang.Errorf("Codex 턴 종료: %s", p.Turn.Status)
 		}
 	}
 	return nil

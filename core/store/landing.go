@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type Target struct {
@@ -106,7 +108,7 @@ func (s *Store) ReviewData(id string) (string, []byte, error) {
 	}
 	running, err := s.Running(id)
 	if running || pending {
-		return "", nil, errors.New("실행 또는 반영 중인 Task입니다")
+		return "", nil, lang.Errorf("실행 또는 반영 중인 Task입니다")
 	}
 	return dir, data, err
 }

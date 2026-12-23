@@ -8,11 +8,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -37,7 +37,7 @@ func startWatcher(exe string) *cleanupProcess {
 }
 
 func withoutWatcher(err error) error {
-	return fmt.Errorf("콘솔이 비정상으로 끝나면 남은 샌드박스는 다음에 켤 때 정리합니다 · 정리 프로세스 사용 불가: %w", err)
+	return lang.Errorf("콘솔이 비정상으로 끝나면 남은 샌드박스는 다음에 켤 때 정리합니다 · 정리 프로세스 사용 불가: %w", err)
 }
 
 func startCleanupProcess(cmd *exec.Cmd) (*cleanupProcess, error) {
@@ -90,14 +90,14 @@ func (p *cleanupProcess) stop(home string, wait bool) error {
 	var failure error
 	if p.clean {
 		if _, err := p.life.Write([]byte{1}); err != nil {
-			failure = fmt.Errorf("정리 프로세스에 종료 알림 실패: %w", err)
+			failure = lang.Errorf("정리 프로세스에 종료 알림 실패: %w", err)
 		}
 	}
 	failure = errors.Join(failure, p.life.Close())
 	if p.clean || wait {
 		<-p.exited
 		if p.exitErr != nil {
-			failure = errors.Join(failure, fmt.Errorf("정리 프로세스 종료 실패: %w", p.exitErr))
+			failure = errors.Join(failure, lang.Errorf("정리 프로세스 종료 실패: %w", p.exitErr))
 			if !p.clean {
 				message, err := takeCleanupFailure(home)
 				failure = errors.Join(failure, err)
@@ -149,7 +149,7 @@ func waitCleanupLock(ctx context.Context, home string) (*os.File, error) {
 }
 
 func watcherWarning(output *consoleOutput, err error) {
-	output.failureNotice(strings.Join(strings.Fields(err.Error()), " "))
+	output.failureNotice(err)
 }
 
 // After readiness the console lock alone excludes a successor if this watcher dies.
@@ -164,7 +164,7 @@ func (a *consoleAPI) supervise(ctx context.Context, p *cleanupProcess, output *c
 			if err == nil && ctx.Err() == nil {
 				cause := p.exitErr
 				if cause == nil {
-					cause = errors.New("준비 후 예기치 않게 종료됨")
+					cause = lang.Errorf("준비 후 예기치 않게 종료됨")
 				}
 				watcherWarning(output, withoutWatcher(cause))
 			}
@@ -188,13 +188,13 @@ func (a *consoleAPI) supervise(ctx context.Context, p *cleanupProcess, output *c
 		<-p.exited
 		err = errors.Join(err, p.life.Close())
 		p.life = nil
-		watcherWarning(output, withoutWatcher(fmt.Errorf("준비 통보 실패: %w", errors.Join(err, p.exitErr))))
+		watcherWarning(output, withoutWatcher(lang.Errorf("준비 통보 실패: %w", errors.Join(err, p.exitErr))))
 	}
 	lock, err := waitCleanupLock(ctx, a.home)
 	if err != nil {
 		if ctx.Err() == nil {
-			err = fmt.Errorf("샌드박스 정리 잠금 실패: %w", err)
-			output.failureNotice(err.Error())
+			err = lang.Errorf("샌드박스 정리 잠금 실패: %w", err)
+			output.failureNotice(err)
 			a.conversations.CleanupBlocked(err)
 			a.settingsChanged()
 		}
@@ -212,7 +212,7 @@ func watchConsole(home, profile string) error {
 	// shared-memory lock can disappear before the file mapping does.
 	db, err := store.OpenExisting(home)
 	if err == nil && db == nil {
-		err = fmt.Errorf("정리할 데이터베이스를 찾을 수 없음: %s", home)
+		err = lang.Errorf("정리할 데이터베이스를 찾을 수 없음: %s", home)
 	}
 	if err != nil {
 		fmt.Fprint(os.Stdout, err)
@@ -232,14 +232,14 @@ func watchConsole(home, profile string) error {
 	}
 	if err := errors.Join(recoverConsole(home, profile, db), db.Close()); err != nil {
 		path := filepath.Join(home, "data", "cleanup-error.txt")
-		return errors.Join(err, fileio.WriteFile(path, []byte(err.Error()), 0600))
+		return errors.Join(err, fileio.WriteFile(path, []byte(config.Language(home).Error(err)), 0600))
 	}
 	return nil
 }
 
 func recoverConsole(home, profile string, db *store.Store) error {
 	ctx := context.Background()
-	output := &consoleOutput{terminal: io.Discard, closing: true}
+	output := &consoleOutput{home: home, terminal: io.Discard, closing: true}
 	e, err := conversation.New(ctx, conversation.Options{Home: home, Profile: profile, Store: db, Report: output.report})
 	if err != nil {
 		return err
@@ -267,14 +267,14 @@ func takeCleanupFailure(home string) (string, error) {
 func (a *consoleAPI) startCleanup(ctx context.Context, output *consoleOutput) {
 	message, err := takeCleanupFailure(a.home)
 	if message != "" {
-		output.failureNotice("이전 콘솔 종료 후 정리 실패: " + message)
+		output.failureNotice(lang.Errorf("이전 콘솔 종료 후 정리 실패: %s", message))
 	}
 	sweepSession(ctx, a.conversations, err)
 	if a.conversations.Cleaning() {
 		return
 	}
 	if failure, _ := a.conversations.CleanupStatus(); failure != nil {
-		output.failureNotice("지난 세션 정리 실패: " + failure.Error())
+		output.failureNotice(lang.Errorf("지난 세션 정리 실패: %w", failure))
 	}
 	a.settingsChanged()
 	// Startup no longer holds Task locks that automatic archiving treats as active runs.

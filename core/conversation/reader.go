@@ -5,13 +5,13 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/session"
 )
@@ -36,13 +36,13 @@ func (l *live) webTool(name, param, description string) session.HarnessTool {
 			return "", err
 		}
 		if strings.TrimSpace(a.Question) == "" {
-			return "", errors.New("질문이 필요함")
+			return "", lang.Errorf("질문이 필요함")
 		}
 		r := reading{sources: map[string]bool{}}
 		var tool session.HarnessTool
 		if name == "web_search" {
 			if strings.TrimSpace(a.Query) == "" {
-				return "", errors.New("검색어가 필요함")
+				return "", lang.Errorf("검색어가 필요함")
 			}
 			tool.ToolSpec.Builtin = "web_search"
 		} else {
@@ -59,7 +59,7 @@ func (l *live) webTool(name, param, description string) session.HarnessTool {
 		}
 		text, err := l.readExternal(ctx, &r, string(args), tool)
 		if err != nil {
-			return "", fmt.Errorf("외부 자료를 읽지 못함: %w", err)
+			return "", lang.Errorf("외부 자료를 읽지 못함: %w", err)
 		}
 		return text, nil
 	})
@@ -78,7 +78,7 @@ func (l *live) externalMCP(ctx context.Context, question, output string) (string
 
 func (l *live) readExternal(ctx context.Context, r *reading, brief string, tools ...session.HarnessTool) (string, error) {
 	if l.reader == nil {
-		return "", errors.New("provider: roles.reader 설정 없음")
+		return "", lang.Errorf("provider: roles.reader 설정 없음")
 	}
 	result, err := r.resultTool()
 	if err != nil {
@@ -137,7 +137,7 @@ func (l *live) runIsolated(ctx context.Context, usageRole, dir string, s session
 		return readerFailure(err)
 	}
 	if res.Reason != session.Reported {
-		return fmt.Errorf("보고 없이 종료 (%s)", res.Reason)
+		return lang.Errorf("보고 없이 종료 (%s)", res.Reason)
 	}
 	return nil
 }
@@ -148,13 +148,13 @@ func readerFailure(err error) error {
 		return unsupported
 	}
 	if errors.Is(err, provider.ErrAllBlocked) {
-		return errors.New("모든 provider 계정이 막힘")
+		return lang.Errorf("모든 provider 계정이 막힘")
 	}
 	if errors.Is(err, codex.ErrNotLoggedIn) {
-		return errors.New("사용 가능한 provider 계정이 없음")
+		return lang.Errorf("사용 가능한 provider 계정이 없음")
 	}
 	if rejected, ok := errors.AsType[*codex.ErrRequestRejected](err); ok && rejected.Status > 0 {
-		return fmt.Errorf("provider가 요청을 거부함 (HTTP %d)", rejected.Status)
+		return lang.Errorf("provider가 요청을 거부함 (HTTP %d)", rejected.Status)
 	}
-	return errors.New("모델 호출 실패")
+	return lang.Errorf("모델 호출 실패")
 }

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { conversationEndpoint, errorText, request } from './api'
 import { IconButton } from './icons'
+import { say } from './text'
 
 /** A drawing the assistant made with show_visual: the conversation view names it by event id and title. */
 export interface Visual { id: number; title: string }
@@ -26,7 +27,7 @@ function useDrawing(conversation: string, id: number) {
 }
 
 function Pending({error}: {error?: string}) {
-  return error ? <div role="alert" className="interp">{error}</div> : <div className="dim" role="status">읽는 중…</div>
+  return error ? <div role="alert" className="interp">{error}</div> : <div className="dim" role="status">{say('읽는 중…')}</div>
 }
 
 // No network, no console cookies or API: an opaque origin (no allow-same-origin) and a policy that only runs inline code.
@@ -74,7 +75,7 @@ export const fileName = (title: string) => title.trim().split(/\s+/).join('-')
 
 /** Downloads a drawing as the page it runs in. */
 export function DownloadButton({visual}: {visual: {title: string; html: string}}) {
-  return <IconButton name="dl" label="html 받기" onClick={() => {
+  return <IconButton name="dl" label={say('html 받기')} onClick={() => {
     const a = document.createElement('a')
     a.href = URL.createObjectURL(new Blob([renderDocument(visual.html)], {type: 'text/html'}))
     a.download = fileName(visual.title) + '.html'
@@ -87,7 +88,7 @@ export function DownloadButton({visual}: {visual: {title: string; html: string}}
 export function VisualFigure({conversation, visual, big, toCanvas}: {conversation: string; visual: Visual; big: () => void; toCanvas: () => void}) {
   const read = useDrawing(conversation, visual.id)
   return <figure className="vis"><div className="vh"><span className="t">{visual.title}</span>
-    <IconButton name="expand" label="크게" onClick={big}/><IconButton name="tocanvas" label="캔버스에 넣기" onClick={toCanvas}/>{read?.drawing && <DownloadButton visual={read.drawing}/>}</div>
+    <IconButton name="expand" label={say('크게')} onClick={big}/><IconButton name="tocanvas" label={say('캔버스에 넣기')} onClick={toCanvas}/>{read?.drawing && <DownloadButton visual={read.drawing}/>}</div>
     {read?.drawing ? <Render html={read.drawing.html} title={visual.title} size="fit"/> : <Pending error={read?.error}/>}</figure>
 }
 
@@ -96,6 +97,6 @@ export function VisualView({conversation, id, head, toCanvas}: {
   conversation: string; id: number; head: (title: string, extra: ReactNode) => ReactNode; toCanvas: (v: Visual) => void
 }) {
   const read = useDrawing(conversation, id), drawing = read?.drawing
-  return <>{head(drawing?.title || '시각화', drawing && <><IconButton name="tocanvas" label="캔버스에 넣기" onClick={() => toCanvas(drawing)}/><DownloadButton visual={drawing}/></>)}
+  return <>{head(drawing?.title || say('시각화'), drawing && <><IconButton name="tocanvas" label={say('캔버스에 넣기')} onClick={() => toCanvas(drawing)}/><DownloadButton visual={drawing}/></>)}
     <div className="pbody">{drawing ? <Render html={drawing.html} title={drawing.title} size="fit"/> : <Pending error={read?.error}/>}</div></>
 }

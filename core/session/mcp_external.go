@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -68,7 +68,7 @@ func questionSchema(raw json.RawMessage) (string, json.RawMessage, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	if err := dec.Decode(&source); err != nil || source == nil {
-		return "", nil, errors.New("MCP 입력 스키마에 객체가 필요함")
+		return "", nil, lang.Errorf("MCP 입력 스키마에 객체가 필요함")
 	}
 	schema := externalSchema(source)
 	props, _ := schema["properties"].(map[string]any)

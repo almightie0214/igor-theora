@@ -12,6 +12,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -81,7 +82,7 @@ func consoleAccounts(ctx context.Context, home, profile string, db *store.Store)
 	}
 	list := &accountList{Accounts: rows, OrderError: orderError}
 	if list.Consoles, err = provider.ConsoleLogins(dir); err != nil {
-		list.ConsoleError = err.Error()
+		list.ConsoleError = config.Language(home).Error(err)
 	}
 	for _, p := range registry {
 		list.Providers = append(list.Providers, accountProvider{Transport: p.Transport(), Isolation: p.Isolation(), MultiAccount: p.MultiAccount(), ID: p.ID, Name: p.Name,
@@ -132,19 +133,19 @@ func accountStatus(ctx context.Context, home, profile string, db *store.Store, o
 		}
 	}
 	for _, a := range list.Accounts {
-		if _, err := fmt.Fprintln(out, a.statusLine()); err != nil {
+		if _, err := fmt.Fprintln(out, a.statusLine(config.Language(home))); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (a consoleAccount) statusLine() string {
+func (a consoleAccount) statusLine(l lang.Language) string {
 	if a.AuthError != "" {
 		return cmp.Or(a.Name, a.Account) + " · " + a.AuthError
 	}
 	if !a.LoggedIn {
-		return fmt.Sprintf("%s: 로그인 없음 · theora login %s", a.Provider, a.Provider)
+		return l.Say("%s: 로그인 없음 · theora login %s", a.Provider, a.Provider)
 	}
 	parts := []string{cmp.Or(a.Name, a.Account)}
 	if a.Email != "" {
@@ -156,17 +157,17 @@ func (a consoleAccount) statusLine() string {
 		parts = append(parts, masked)
 	}
 	for _, w := range a.Windows {
-		value := "모름"
+		value := l.Say("모름")
 		if w.RemainingPercent != nil {
 			value = strconv.FormatFloat(*w.RemainingPercent, 'f', -1, 64) + "%"
 		}
 		parts = append(parts, strings.TrimSpace(w.Label+" "+value))
 	}
 	if a.Credits != "" {
-		parts = append(parts, "잔액 "+a.Credits)
+		parts = append(parts, l.Say("잔액 %s", a.Credits))
 	}
 	if r := a.Rejection; r != nil {
-		label := "거부됨"
+		label := l.Say("거부됨")
 		if r.Status > 0 {
 			label += " " + strconv.Itoa(r.Status)
 		}
@@ -174,7 +175,7 @@ func (a consoleAccount) statusLine() string {
 		if r.Reason != "" {
 			parts = append(parts, oneLine(r.Reason))
 		}
-		parts = append(parts, "다시 로그인 필요", "theora login "+a.Provider)
+		parts = append(parts, l.Say("다시 로그인 필요"), "theora login "+a.Provider)
 	}
 	return strings.Join(parts, " · ")
 }
@@ -204,7 +205,7 @@ func logoutCommand(ctx context.Context, home, profile string, db *store.Store, k
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(out, "%s 로그아웃함 · 다시 쓰려면 theora login %s\n", name, id)
+	_, err = fmt.Fprintln(out, config.Language(home).Say("%s 로그아웃함 · 다시 쓰려면 theora login %s", name, id))
 	return err
 }
 
@@ -213,7 +214,7 @@ func (a *consoleAPI) logout(r *http.Request) (any, error) {
 	defer a.accountsMu.Unlock()
 	id, err := logoutAccount(r.Context(), a.home, a.profile, a.db, r.PathValue("account"))
 	if errors.Is(err, provider.ErrNoAccount) {
-		return nil, &apiError{404, err.Error()}
+		return nil, &apiError{404, err}
 	}
 	if err == nil {
 		a.settingsChanged()

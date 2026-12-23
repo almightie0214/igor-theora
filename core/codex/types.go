@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type Tried struct {
@@ -239,7 +241,7 @@ func (r Request) CheckBuiltin(provider string) error {
 			return &ErrWebSearchUnsupported{Provider: provider}
 		}
 		if tool.Builtin != "web_search" {
-			return fmt.Errorf("알 수 없는 내장 도구: %s", tool.Builtin)
+			return lang.Errorf("알 수 없는 내장 도구: %s", tool.Builtin)
 		}
 	}
 	return nil

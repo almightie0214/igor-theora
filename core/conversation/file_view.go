@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"encoding/base64"
-	"errors"
 	"io"
 	"mime"
 	"path/filepath"
@@ -10,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // FileText is a file as the console shows it: text up to a cap, or a raster image.
@@ -31,7 +31,7 @@ func (e *Engine) FilePath(id, path string) (string, error) {
 		return "", err
 	}
 	if path == "" {
-		return "", errors.New("경로가 필요함")
+		return "", lang.Errorf("경로가 필요함")
 	}
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(item.Repo, path)

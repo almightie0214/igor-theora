@@ -8,6 +8,7 @@ import { ErrorBand } from './Panel'
 import { Icon, IconButton } from './icons'
 import { useRead } from './useRead'
 import './terminal.css'
+import { say } from './text'
 
 interface Shell { n: number; name: string; end?: string }
 /** GET /api/conversations/{id}/terminals. run is the console run the numbers are from. */
@@ -16,7 +17,7 @@ interface Terminals { tabs: Shell[]; background: Job[]; run: string }
 export interface TerminalChoice { shell: number; job: number }
 
 const keys: [string, string, string][] = [['Esc', '\x1b', 'Esc'], ['Tab', '\t', 'Tab'], ['Ctrl', '', 'Ctrl'],
-  ['←', '\x1b[D', '왼쪽'], ['↑', '\x1b[A', '위'], ['↓', '\x1b[B', '아래'], ['→', '\x1b[C', '오른쪽']]
+  ['←', '\x1b[D', say('왼쪽')], ['↑', '\x1b[A', say('위')], ['↓', '\x1b[B', say('아래')], ['→', '\x1b[C', say('오른쪽')]]
 
 const css = (el: Element, name: string) => getComputedStyle(el).getPropertyValue(name).trim()
 const themeOf = (el: Element) => ({background: css(el, '--recess'), foreground: css(el, '--ink'), cursor: css(el, '--ink'),
@@ -76,7 +77,7 @@ function Screen({url, readOnly, phone}: {url: string; readOnly: boolean; phone: 
         if (e.code === 1013) return connect() // fell behind the output: read the kept output again
         // A phone drops its connection while asleep. The shell still runs until it ends: attach
         // again, waiting longer each time, and read the output the console kept.
-        if (delay === 250) screen.write('\r\n\x1b[2m[연결 끊김' + (e.reason ? ': ' + e.reason : e.code === 1006 ? '' : ' ' + e.code) + ' · 다시 연결하는 중]\x1b[0m\r\n')
+        if (delay === 250) screen.write('\r\n\x1b[2m[' + say('연결 끊김') + (e.reason ? ': ' + e.reason : e.code === 1006 ? '' : ' ' + e.code) + ' · ' + say('다시 연결하는 중') + ']\x1b[0m\r\n')
         retry = window.setTimeout(connect, delay)
         delay = Math.min(delay * 2, 10000)
       }
@@ -113,8 +114,8 @@ function Screen({url, readOnly, phone}: {url: string; readOnly: boolean; phone: 
     }
   }, [url, readOnly, phone])
   return <>
-    <div className="term" ref={box} role="textbox" aria-label={readOnly ? '백그라운드 명령 출력 · 읽기 전용' : '터미널'} aria-multiline="true" aria-readonly={readOnly || undefined}/>
-    {phone && <div className="keyrow" role="toolbar" aria-label="터미널 키">{keys.map(([label, seq, name]) =>
+    <div className="term" ref={box} role="textbox" aria-label={readOnly ? say('백그라운드 명령 출력 · 읽기 전용') : say('터미널')} aria-multiline="true" aria-readonly={readOnly || undefined}/>
+    {phone && <div className="keyrow" role="toolbar" aria-label={say('터미널 키')}>{keys.map(([label, seq, name]) =>
       <button key={name} title={name} aria-label={name} disabled={readOnly} {...seq ? {} : {'aria-pressed': ctrl}}
         onMouseDown={e => e.preventDefault()} onClick={() => { if (seq) send.current(seq); else holdCtrl(!ctrl); term.current?.focus() }}>{label}</button>)}</div>}
   </>
@@ -164,21 +165,21 @@ export function TerminalView({conversation, version, choice, choose, phone}: {co
   const path = job ? conversationEndpoint(conversation) + '/background/' + job.n + '/ws' : shell ? endpoint + '/' + shell.n + '/ws' : ''
   const url = path && run ? path + '?run=' + encodeURIComponent(run) : ''
   return <div className="pbody flush terminal-view">
-    {(list?.error || error) && <ErrorBand stage="터미널" text={error || list!.error!}/>}
-    {restarted && <ErrorBand stage="터미널" text="콘솔이 다시 켜져 열려 있던 셸은 끝남 · 탭을 누르거나 새 터미널을 연다"/>}
-    {choice.job > 0 && list?.data && !job && <ErrorBand stage="터미널" text="이 백그라운드 명령의 출력이 더는 없음: 세션이 끝났거나 오래된 명령"/>}
-    <div className="ttabs" role="tablist" aria-label="터미널 탭">
+    {(list?.error || error) && <ErrorBand stage={say('터미널')} text={error || list!.error!}/>}
+    {restarted && <ErrorBand stage={say('터미널')} text={say('콘솔이 다시 켜져 열려 있던 셸은 끝남 · 탭을 누르거나 새 터미널을 연다')}/>}
+    {choice.job > 0 && list?.data && !job && <ErrorBand stage={say('터미널')} text={say('이 백그라운드 명령의 출력이 더는 없음: 세션이 끝났거나 오래된 명령')}/>}
+    <div className="ttabs" role="tablist" aria-label={say('터미널 탭')}>
       {shells.map(s => <span key={'s' + s.n} className={'ttab' + (s === shell ? ' sel' : '')}>
         <button role="tab" aria-selected={s === shell} title={s.end ? s.name + ' · ' + s.end : s.name} onClick={() => pick({shell: s.n, job: 0})}>{s.name}</button>
-        <button className="x" title="탭 닫기" aria-label={s.name + ' 탭 닫기'} onClick={() => void close(s.n)}><Icon name="close"/></button></span>)}
+        <button className="x" title={say('탭 닫기')} aria-label={say('{name} 탭 닫기', {name: s.name})} onClick={() => void close(s.n)}><Icon name="close"/></button></span>)}
       {jobs.map(j => {
         const state = !j.ended_at ? 'run pulse' : j.exit_code || j.stopped ? 'err' : 'ok'
         return <span key={'j' + j.n} className={'ttab ro' + (j === job ? ' sel' : '')}>
-          <button role="tab" aria-selected={j === job} title={'백그라운드 명령 출력 · 읽기 전용 · ' + j.command} onClick={() => pick({shell: 0, job: j.n})}>
+          <button role="tab" aria-selected={j === job} title={say('백그라운드 명령 출력 · 읽기 전용 · {command}', {command: j.command})} onClick={() => pick({shell: 0, job: j.n})}>
             <i className={'dot s6 ' + state}/><span className="tn">{j.command}</span></button>
           <JobControls conversation={conversation} job={j} run={live}/></span>
       })}
-      <IconButton name="plus" label="새 터미널" onClick={() => void create()}/>
+      <IconButton name="plus" label={say('새 터미널')} onClick={() => void create()}/>
     </div>
     {url ? <Screen key={url} url={url} readOnly={!!job} phone={phone}/> : <div className="term"/>}
   </div>

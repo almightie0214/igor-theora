@@ -4,14 +4,13 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -21,11 +20,11 @@ var designContract string
 
 func (l *live) reviewDesign(ctx context.Context, a *taskArgs) error {
 	if !slices.ContainsFunc(a.OutOfScope, func(s string) bool { return strings.TrimSpace(s) != "" }) {
-		return errors.New("out_of_scope에 하지 않을 일을 하나 이상 적어야 함")
+		return lang.Errorf("out_of_scope에 하지 않을 일을 하나 이상 적어야 함")
 	}
 	judge := l.judge()
 	if judge == nil {
-		return errors.New("provider: roles.reviewer 설정 없음")
+		return lang.Errorf("provider: roles.reviewer 설정 없음")
 	}
 	words, err := l.designWords(a.Words)
 	if err != nil {
@@ -47,10 +46,10 @@ func (l *live) reviewDesign(ctx context.Context, a *taskArgs) error {
 	var missing []string
 	s := session.Session{Provider: judge, Contract: designContract, Brief: string(brief), Tools: session.Tools{Harness: []session.HarnessTool{verdictTool(&missing)}}}
 	if err := l.runIsolated(ctx, "design-review", filepath.Join(l.c.Dir, "readers", "judges"), s); err != nil {
-		return fmt.Errorf("설계 판정 실패: %w", err)
+		return lang.Errorf("설계 판정 실패: %w", err)
 	}
 	if len(missing) > 0 {
-		return errors.New("설계 미완\n" + strings.Join(missing, "\n") + "\n사람에게 물어 정한 뒤 다시 등록")
+		return lang.Errorf("설계 미완\n%s\n사람에게 물어 정한 뒤 다시 등록", strings.Join(missing, "\n"))
 	}
 	return nil
 }
@@ -64,10 +63,10 @@ func (l *live) designWords(seq []int) ([]store.HumanWord, error) {
 	for _, n := range slices.Compact(seq) {
 		w, err := l.Store.HumanWord(l.c.ID, n)
 		if err == nil && w.Delivery != "delivered" {
-			err = errors.New("도우미가 받지 않은 말")
+			err = lang.Errorf("도우미가 받지 않은 말")
 		}
 		if err != nil {
-			return nil, fmt.Errorf("사람 원문 %d를 확인할 수 없음: %w", n, err)
+			return nil, lang.Errorf("사람 원문 %d를 확인할 수 없음: %w", n, err)
 		}
 		words = append(words, w)
 	}

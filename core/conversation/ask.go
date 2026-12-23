@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/taskloop"
 )
@@ -43,7 +44,7 @@ type Answer struct {
 	Rule     *permission.Rule    `json:"rule,omitempty"`
 }
 
-var errWords = errors.New("사람이 허락하지 않고 말을 보냄. 바로 뒤의 사람 말을 읽는다.")
+var errWords = lang.Errorf("사람이 허락하지 않고 말을 보냄. 바로 뒤의 사람 말을 읽는다.")
 
 type askResult struct {
 	text string
@@ -138,17 +139,17 @@ func (e *Engine) Reply(id, pid string, a Answer) error {
 	l := e.active[id]
 	e.mu.Unlock()
 	if l == nil {
-		return errors.New("기다리는 물음이 없음")
+		return lang.Errorf("기다리는 물음이 없음")
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	p := l.pending
 	if p == nil || p.ID != pid {
-		return errors.New("기다리는 물음이 없음")
+		return lang.Errorf("기다리는 물음이 없음")
 	}
 	if p.Kind == "question" {
 		if a.Decision != "answer" {
-			return errors.New("질문에 대한 답이 필요함")
+			return lang.Errorf("질문에 대한 답이 필요함")
 		}
 		output, err := questionOutput(p.Questions, a.Answers)
 		if err != nil {
@@ -173,18 +174,18 @@ func (l *live) answerPermission(p *Pending, a Answer) error {
 		}
 	case "rule":
 		if p.Action == "shell" || p.Action == "mcp" || p.Action == "write" || a.Rule == nil || a.Rule.Effect != "allow" || p.Reason != "" || p.Rule != nil && p.Rule.Locked {
-			return errors.New("이번 호출을 허용할 수 있는 규칙이 필요함")
+			return lang.Errorf("이번 호출을 허용할 수 있는 규칙이 필요함")
 		}
 		if err := l.changeRule(func(r *permission.Rules) error {
 			if !r.Matches(*a.Rule, l.c.Repo, p.Action, p.Target) {
-				return errors.New("이번 호출에 맞지 않는 규칙")
+				return lang.Errorf("이번 호출에 맞지 않는 규칙")
 			}
 			return r.Add(*a.Rule)
 		}); err != nil {
 			return err
 		}
 	default:
-		return errors.New("알 수 없는 권한 답")
+		return lang.Errorf("알 수 없는 권한 답")
 	}
 	return l.finishAsk(a.Decision, map[string]any{"reason": a.Reason, "rule": a.Rule}, askResult{text: output})
 }

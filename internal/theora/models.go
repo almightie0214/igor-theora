@@ -8,6 +8,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/provider"
 )
 
@@ -65,7 +66,7 @@ func (a *consoleAPI) refreshModels(r *http.Request) (any, error) {
 	}
 	p, ok := registry.Find(body.Provider)
 	if !ok {
-		return nil, &apiError{400, "알 수 없는 provider"}
+		return nil, &apiError{400, lang.Errorf("알 수 없는 provider")}
 	}
 	dir, err := config.SecretsDir(a.profile)
 	if err != nil {
@@ -85,7 +86,7 @@ func (a *consoleAPI) refreshModels(r *http.Request) (any, error) {
 	}
 	result := map[string]any{"models": rows}
 	if job.err != nil {
-		result["error"] = job.err.Error()
+		result["error"] = a.language().Error(job.err)
 	}
 	return result, nil
 }

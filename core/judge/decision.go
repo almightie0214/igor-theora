@@ -3,14 +3,13 @@ package judge
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"maps"
 	"slices"
 	"strconv"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // Google numbers the questions and expects the trusted state as a JSON string.
@@ -40,10 +39,10 @@ func (c Checker) decision(ctx context.Context, target config.Target, state any, 
 		case "typesafe":
 			body, err = json.Marshal(map[string]any{"state": state, "model": target.Model, "questions": q})
 		default:
-			return nil, fmt.Errorf("지원하지 않는 판정 형식: %s", target.Provider)
+			return nil, lang.Errorf("지원하지 않는 판정 형식: %s", target.Provider)
 		}
 		if err != nil {
-			return nil, errors.New("판정 입력 오류")
+			return nil, lang.Errorf("판정 입력 오류")
 		}
 		data, account, err := c.Roles.Decision(ctx, target, body, func(data []byte) codex.Usage { _, u, _ := decisionScores(target.Provider, data, q, ids); return u })
 		if err == nil {
@@ -52,7 +51,7 @@ func (c Checker) decision(ctx context.Context, target config.Target, state any, 
 			values, usage, err = decisionScores(target.Provider, data, q, ids)
 			if c.Usage != nil && usage != (codex.Usage{}) {
 				if e := c.Usage(codex.Response{Provider: target.Provider, Model: target.Model, Account: account, Usage: usage}); e != nil {
-					return nil, fmt.Errorf("토큰 수 기록 실패: %w", e)
+					return nil, lang.Errorf("토큰 수 기록 실패: %w", e)
 				}
 			}
 			if err == nil {
@@ -79,7 +78,7 @@ func decisionScores(id string, data []byte, q map[string]question, ids []string)
 	}
 	var usage codex.Usage
 	if json.Unmarshal(data, &result) != nil {
-		return nil, usage, errors.New("판정 응답 형식 오류")
+		return nil, usage, lang.Errorf("판정 응답 형식 오류")
 	}
 	values := scores{}
 	switch id {
@@ -93,7 +92,7 @@ func decisionScores(id string, data []byte, q map[string]question, ids []string)
 			values[id] = answer.Noul
 		}
 	default:
-		return nil, usage, fmt.Errorf("지원하지 않는 판정 형식: %s", id)
+		return nil, usage, lang.Errorf("지원하지 않는 판정 형식: %s", id)
 	}
 	if v := result.Usage.Input; v != nil {
 		usage.Input, usage.Known.Input = *v, true
@@ -102,7 +101,7 @@ func decisionScores(id string, data []byte, q map[string]question, ids []string)
 		usage.Output, usage.Known.Output = *v, true
 	}
 	if !values.valid(q) {
-		return nil, usage, errors.New("판정 응답 형식 오류")
+		return nil, usage, lang.Errorf("판정 응답 형식 오류")
 	}
 	return values, usage, nil
 }

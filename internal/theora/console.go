@@ -19,6 +19,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/judge"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -67,10 +68,10 @@ type ConsolePort struct {
 }
 
 func ConsolePortFlag(flags *flag.FlagSet, port *ConsolePort) {
-	flags.Func("port", fmt.Sprintf("측정·시험용 포트 `N` (0은 자동 배정). 생략하면 홈에 기억한 포트 또는 %d부터 빈 포트를 찾아 저장합니다. 지정하면 저장값을 읽거나 바꾸지 않습니다.", firstConsolePort), func(raw string) error {
+	flags.Func("port", config.CurrentLanguage().Say("측정·시험용 포트 `N` (0은 자동 배정). 생략하면 홈에 기억한 포트 또는 %d부터 빈 포트를 찾아 저장합니다. 지정하면 저장값을 읽거나 바꾸지 않습니다.", firstConsolePort), func(raw string) error {
 		n, err := strconv.ParseUint(raw, 10, 16)
 		if err != nil {
-			return errors.New("포트는 0부터 65535까지의 십진수로 지정하세요")
+			return lang.Errorf("포트는 0부터 65535까지의 십진수로 지정하세요")
 		}
 		*port = ConsolePort{number: uint16(n), explicit: true}
 		return nil
@@ -87,7 +88,7 @@ func consoleCommand(ctx context.Context, home, profile string, args []string, cl
 		return err
 	}
 	if flags.NArg() != 0 {
-		return errors.New("사용법: theora console [--port N]")
+		return lang.Errorf("사용법: theora console [--port N]")
 	}
 	return console(ctx, home, profile, port, client, os.Stderr, nil)
 }
@@ -117,7 +118,7 @@ func console(ctx context.Context, home, profile string, port ConsolePort, client
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	guard := startWatcher(exe)
-	output := &consoleOutput{terminal: stderr, clients: make(map[chan DesktopEvent]bool), progress: make(chan string, 32)}
+	output := &consoleOutput{home: home, terminal: stderr, clients: make(map[chan DesktopEvent]bool), progress: make(chan string, 32)}
 
 	api, token, closeAPI, err := consoleHandler(ctx, db, home, profile, actual, exe, client, output)
 	if err != nil {
@@ -168,15 +169,15 @@ func console(ctx context.Context, home, profile string, port ConsolePort, client
 func (a *consoleAPI) announceConsole(ready chan<- uint16, number, previous uint16) {
 	if ready == nil {
 		fmt.Fprint(a.output.terminal, "console: ")
-		writeLoginAddresses(a.output.terminal, "http://"+a.addr+a.codes.issue(), a.codes.issue())
+		writeLoginAddresses(a.output.terminal, a.language(), "http://"+a.addr+a.codes.issue(), a.codes.issue())
 	} else {
 		ready <- number
 	}
 	if a.portErr != nil {
-		a.output.failureNotice(a.portErr.Error())
+		a.output.failureNotice(a.portErr)
 	}
 	if previous != 0 && previous != number {
-		notice := fmt.Sprintf("기억한 포트(%d)가 사용 중이거나 예약되어 폰 연결 포트가 바뀌었습니다. 새 포트(%d)로 연결하려면 이 PC에서 다음 명령을 실행하세요.\ntailscale serve --bg http://%s", previous, number, a.addr)
+		notice := a.language().Say("기억한 포트(%d)가 사용 중이거나 예약되어 폰 연결 포트가 바뀌었습니다. 새 포트(%d)로 연결하려면 이 PC에서 다음 명령을 실행하세요.\ntailscale serve --bg http://%s", previous, number, a.addr)
 		fmt.Fprintln(a.output.terminal, notice)
 		a.output.publish(DesktopEvent{PortNotice: notice})
 	}
@@ -224,11 +225,11 @@ func boundPort(listener net.Listener) uint16 {
 // Never overwrite settings we could not read. Persistence is optional for serving.
 func (port ConsolePort) remember(home string, number uint16) error {
 	if port.readErr != nil {
-		return fmt.Errorf("기억한 콘솔 포트를 읽지 못해 임시로 %d번을 사용합니다 · %w", number, port.readErr)
+		return lang.Errorf("기억한 콘솔 포트를 읽지 못해 임시로 %d번을 사용합니다 · %w", number, port.readErr)
 	}
 	if !port.explicit && number != port.number {
 		if err := config.SaveConsolePort(home, number); err != nil {
-			return fmt.Errorf("콘솔 포트 %d번을 저장하지 못했습니다 · %w", number, err)
+			return lang.Errorf("콘솔 포트 %d번을 저장하지 못했습니다 · %w", number, err)
 		}
 	}
 	return nil
@@ -261,7 +262,7 @@ func (port *ConsolePort) bind(home string) (net.Listener, error) {
 			return l, err
 		}
 	}
-	return nil, fmt.Errorf("%d부터 65535까지 사용할 수 있는 콘솔 포트가 없습니다", firstConsolePort)
+	return nil, lang.Errorf("%d부터 65535까지 사용할 수 있는 콘솔 포트가 없습니다", firstConsolePort)
 }
 
 // Serialize competing startups until the actual port is published.
@@ -294,7 +295,7 @@ func listenConsole(home string, port *ConsolePort) (net.Listener, func() error, 
 		if err != nil {
 			return nil, nil, err
 		}
-		return nil, nil, existingServer(published)
+		return nil, nil, alreadyRunning(published)
 	}
 	listener, err := port.bind(home)
 	if err != nil {
@@ -322,7 +323,7 @@ func readPort(path string) (uint16, error) {
 	}
 	port, err := strconv.ParseUint(strings.TrimSuffix(string(data[:n]), "\n"), 10, 16)
 	if err != nil || port == 0 || n == len(data) {
-		return 0, fmt.Errorf("%s: 콘솔 포트 번호가 올바르지 않습니다", path)
+		return 0, lang.Errorf("%s: 콘솔 포트 번호가 올바르지 않습니다", path)
 	}
 	return uint16(port), nil
 }
@@ -364,12 +365,12 @@ func (a *consoleAPI) watch(ctx context.Context, cursor store.PushCursor) {
 func (a *consoleAPI) reportTasks(after int64) int64 {
 	ids, next, err := a.db.UnansweredTaskNotices(after)
 	if err != nil {
-		a.output.report("Task 결과 보고 확인 실패", err)
+		a.output.report(a.language().Say("Task 결과 보고 확인 실패"), err)
 		return after
 	}
 	for _, id := range ids {
 		if err := a.conversations.Wake(id); err != nil && a.ctx.Err() == nil {
-			a.output.report(id+": Task 결과 보고 시작 실패", err)
+			a.output.report(a.language().Say("%s: Task 결과 보고 시작 실패", id), err)
 		}
 	}
 	return next

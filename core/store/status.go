@@ -5,7 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type TaskSummary struct {
@@ -74,7 +75,7 @@ func (s *Store) taskDisplay(t *TaskSummary) error {
 	case running && t.Status != "landing":
 		t.Display = "running"
 	case !running && (t.Status == "running" || t.Status == "landing"):
-		t.Display = "끊김"
+		t.Display = "interrupted"
 	}
 	return err
 }
@@ -133,7 +134,7 @@ func (s *Store) Detail(ctx context.Context, id string) (TaskDetail, error) {
 		return d, err
 	}
 	if id == "" || len(tasks) == 0 {
-		return d, fmt.Errorf("없는 Task: %s", id)
+		return d, lang.Errorf("없는 Task: %s", id)
 	}
 	d.TaskSummary = tasks[0]
 	d.Rounds, err = readRows(tx, `SELECT number,json_extract(verdict,'$.Pass'),coalesce(json_extract(verdict,'$.Reason'),''),coalesce(intervention_stage,''),`+roundTotals+`

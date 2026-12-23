@@ -13,6 +13,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/session"
 )
@@ -88,7 +89,7 @@ func (a *consoleAPI) mcpRow(name string, s config.MCPServer) mcpRow {
 	case s.Login != nil && !s.Login.LoggedIn():
 		row.State = "relogin"
 	case tested:
-		row.State, row.Detail = probeState(test.probe)
+		row.State, row.Detail = a.probeState(test.probe)
 		if row.State == "ok" && s.Login != nil {
 			row.State = "in"
 		}
@@ -102,7 +103,7 @@ func (a *consoleAPI) mcpRow(name string, s config.MCPServer) mcpRow {
 	return row
 }
 
-func probeState(p session.MCPProbe) (string, string) {
+func (a *consoleAPI) probeState(p session.MCPProbe) (string, string) {
 	switch {
 	case p.Err == nil:
 		return "ok", ""
@@ -111,7 +112,7 @@ func probeState(p session.MCPProbe) (string, string) {
 	case errors.Is(p.Err, config.ErrMCPLogin):
 		return "login", ""
 	}
-	return "fail", strings.Join(append([]string{p.Err.Error()}, p.Stderr...), "\n")
+	return "fail", strings.Join(append([]string{a.language().Error(p.Err)}, p.Stderr...), "\n")
 }
 
 // mcpEdit is a server from the console form. From names the saved entry it replaces.
@@ -135,7 +136,7 @@ func (a *consoleAPI) readMCPFile() (string, map[string]json.RawMessage, map[stri
 	if err == nil && json.Unmarshal(data, &top) == nil && (top["servers"] == nil || json.Unmarshal(top["servers"], &servers) == nil) {
 		return path, top, servers, nil
 	}
-	return "", nil, nil, &apiError{409, "mcp.json을 읽을 수 없음: 파일을 고친 뒤 다시 하세요"}
+	return "", nil, nil, &apiError{409, lang.Errorf("mcp.json을 읽을 수 없음: 파일을 고친 뒤 다시 하세요")}
 }
 
 func writeMCPFile(path string, top, servers map[string]json.RawMessage) error {
@@ -207,14 +208,14 @@ func (a *consoleAPI) saveMCPEntry(name string, e mcpEdit) (config.MCPServer, err
 		return config.MCPServer{}, err
 	}
 	if _, taken := servers[name]; taken && e.From != name {
-		return config.MCPServer{}, &apiError{409, "이름이 겹침 · " + name}
+		return config.MCPServer{}, &apiError{409, lang.Errorf("이름이 겹침 · %s", name)}
 	}
 	if _, saved := servers[e.From]; e.From != "" && !saved {
-		return config.MCPServer{}, &apiError{404, "고칠 서버가 없음 · " + e.From}
+		return config.MCPServer{}, &apiError{404, lang.Errorf("고칠 서버가 없음 · %s", e.From)}
 	}
 	s := a.unmasked(e)
 	if err := config.ValidateMCP(name, s); err != nil {
-		return config.MCPServer{}, &apiError{400, err.Error()}
+		return config.MCPServer{}, &apiError{400, err}
 	}
 	data, err := json.Marshal(s)
 	if err != nil {
@@ -239,7 +240,7 @@ func (a *consoleAPI) deleteMCP(r *http.Request) (any, error) {
 	a.mcpMu.Lock()
 	path, top, servers, err := a.readMCPFile()
 	if _, ok := servers[name]; err == nil && !ok {
-		err = &apiError{404, "서버가 없음 · " + name}
+		err = &apiError{404, lang.Errorf("서버가 없음 · %s", name)}
 	}
 	if err == nil {
 		delete(servers, name)
@@ -276,7 +277,7 @@ func (a *consoleAPI) testMCP(r *http.Request) (any, error) {
 	s := a.unmasked(e.mcpEdit)
 	// The name is checked when saving; a test only needs a usable server.
 	if err := config.ValidateMCP("test", s); err != nil {
-		return nil, &apiError{400, err.Error()}
+		return nil, &apiError{400, err}
 	}
 	named, probe := config.ValidateMCP(e.Name, s) == nil, "test"
 	if named {
@@ -294,9 +295,9 @@ func (a *consoleAPI) testMCP(r *http.Request) (any, error) {
 		a.settingsChanged()
 	}
 	res := mcpTestResult{Tools: p.Tools, Stderr: p.Stderr}
-	res.State, _ = probeState(p)
+	res.State, _ = a.probeState(p)
 	if p.Err != nil {
-		res.Error = p.Err.Error()
+		res.Error = a.language().Error(p.Err)
 	}
 	return res, nil
 }
@@ -330,6 +331,7 @@ type mcpImport struct {
 	Name    string           `json:"name"`
 	Server  config.MCPServer `json:"server"`
 	Problem string           `json:"problem,omitempty"`
+	Taken   bool             `json:"taken,omitempty"`
 }
 
 // importMCP previews servers pasted in the Claude Desktop, Claude Code or Theora format.
@@ -342,14 +344,14 @@ func (a *consoleAPI) importMCP(r *http.Request) (any, error) {
 	}
 	var top map[string]json.RawMessage
 	if json.Unmarshal([]byte(body.Text), &top) != nil {
-		return nil, &apiError{400, "JSON을 읽을 수 없음"}
+		return nil, &apiError{400, lang.Errorf("JSON을 읽을 수 없음")}
 	}
 	entries, raw := top, []byte(body.Text)
 	for _, key := range []string{"mcpServers", "servers"} {
 		if top[key] != nil {
 			entries, raw = nil, top[key]
 			if json.Unmarshal(raw, &entries) != nil {
-				return nil, &apiError{400, "JSON을 읽을 수 없음"}
+				return nil, &apiError{400, lang.Errorf("JSON을 읽을 수 없음")}
 			}
 			break
 		}
@@ -361,19 +363,21 @@ func (a *consoleAPI) importMCP(r *http.Request) (any, error) {
 			continue
 		}
 		row := mcpImport{Name: name}
-		row.Server, row.Problem = pasted(entries[name])
+		var problem error
+		row.Server, problem = pasted(entries[name])
 		_, dup := saved[name]
 		if _, broken := invalid[name]; dup || broken {
-			row.Problem = "이름 겹침"
-		} else if err := config.ValidateMCP(name, row.Server); row.Problem == "" && err != nil {
-			row.Problem = err.Error()
+			problem, row.Taken = lang.Errorf("이름 겹침"), true
+		} else if err := config.ValidateMCP(name, row.Server); problem == nil {
+			problem = err
 		}
+		row.Problem = a.language().Error(problem)
 		rows = append(rows, row)
 	}
 	return map[string]any{"servers": rows}, nil
 }
 
-func pasted(raw json.RawMessage) (config.MCPServer, string) {
+func pasted(raw json.RawMessage) (config.MCPServer, error) {
 	var e struct {
 		Type     string            `json:"type"`
 		Command  json.RawMessage   `json:"command"`
@@ -386,7 +390,7 @@ func pasted(raw json.RawMessage) (config.MCPServer, string) {
 		External *bool             `json:"external"`
 	}
 	if json.Unmarshal(raw, &e) != nil {
-		return config.MCPServer{}, "형식이 틀림"
+		return config.MCPServer{}, lang.Errorf("형식이 틀림")
 	}
 	s := config.MCPServer{Env: e.Env, URL: e.URL, Token: e.Token, Tools: e.Tools, External: e.External}
 	var one string
@@ -399,15 +403,15 @@ func pasted(raw json.RawMessage) (config.MCPServer, string) {
 	for key, value := range e.Headers {
 		token, bearer := strings.CutPrefix(value, "Bearer ")
 		if !strings.EqualFold(key, "Authorization") || !bearer {
-			return s, "Authorization: Bearer 외 헤더는 쓸 수 없음"
+			return s, lang.Errorf("Authorization: Bearer 외 헤더는 쓸 수 없음")
 		}
 		s.Token = token
 	}
 	switch {
 	case len(s.Command) == 0 && s.URL == "" && e.Type == "http":
-		return s, "url 없음"
+		return s, lang.Errorf("url 없음")
 	case len(s.Command) == 0 && s.URL == "":
-		return s, "command 없음"
+		return s, lang.Errorf("command 없음")
 	}
-	return s, ""
+	return s, nil
 }

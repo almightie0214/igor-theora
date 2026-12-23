@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -38,12 +39,12 @@ const (
 func prepareWord(text string, images []codex.Image, files []codex.File) (store.HumanWord, error) {
 	w := store.HumanWord{Body: text, Images: []string{}, Files: []store.WordFile{}}
 	if strings.TrimSpace(text) == "" && len(images) == 0 && len(files) == 0 {
-		return w, errors.New("메시지가 비어 있음")
+		return w, lang.Errorf("메시지가 비어 있음")
 	}
 	for _, img := range images {
 		ext := extensions[img.Mime]
 		if len(img.Data) > maxAttachment || ext == "" || http.DetectContentType(img.Data) != img.Mime {
-			return w, errors.New("이미지는 파일마다 10MiB 이하의 PNG·JPEG·GIF·WebP여야 함")
+			return w, lang.Errorf("이미지는 파일마다 10MiB 이하의 PNG·JPEG·GIF·WebP여야 함")
 		}
 		w.Images = append(w.Images, rand.Text()+ext)
 	}
@@ -61,10 +62,10 @@ func prepareWord(text string, images []codex.Image, files []codex.File) (store.H
 func fileKind(f *codex.File) (string, error) {
 	f.Name = fileName(f.Name)
 	if len(f.Data) == 0 {
-		return "", fmt.Errorf("%s: 빈 파일은 붙일 수 없음", f.Name)
+		return "", lang.Errorf("%s: 빈 파일은 붙일 수 없음", f.Name)
 	}
 	if len(f.Data) > maxAttachment {
-		return "", fmt.Errorf("%s: 파일은 10MiB까지 붙일 수 있음", f.Name)
+		return "", lang.Errorf("%s: 파일은 10MiB까지 붙일 수 있음", f.Name)
 	}
 	if bytes.HasPrefix(f.Data, []byte("%PDF-")) {
 		f.Mime = codex.MimePDF
@@ -72,7 +73,7 @@ func fileKind(f *codex.File) (string, error) {
 	}
 	text, ok := decodeText(f.Data)
 	if !ok {
-		return "", fmt.Errorf("%s: PDF도 텍스트(UTF-8·UTF-16)도 아니어서 붙일 수 없음", f.Name)
+		return "", lang.Errorf("%s: PDF도 텍스트(UTF-8·UTF-16)도 아니어서 붙일 수 없음", f.Name)
 	}
 	f.Mime, f.Data = codex.MimeText, []byte(text)
 	ext := textExt
@@ -83,7 +84,7 @@ func fileKind(f *codex.File) (string, error) {
 		}
 	}
 	if len(text) > maxFileText {
-		return "", fmt.Errorf("%s: 텍스트는 256KiB까지 붙일 수 있음. 더 큰 파일은 프로젝트 폴더에 두고 경로를 말하면 대화 도우미가 읽음", f.Name)
+		return "", lang.Errorf("%s: 텍스트는 256KiB까지 붙일 수 있음. 더 큰 파일은 프로젝트 폴더에 두고 경로를 말하면 대화 도우미가 읽음", f.Name)
 	}
 	return ext, nil
 }
@@ -208,7 +209,7 @@ func readAttached(dir, folder, name string) ([]byte, error) {
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, maxAttachment+1))
 	if err == nil && len(data) > maxAttachment {
-		err = fmt.Errorf("지원하지 않는 첨부: %s", name)
+		err = lang.Errorf("지원하지 않는 첨부: %s", name)
 	}
 	return data, err
 }
@@ -220,7 +221,7 @@ func readImage(dir, name string) (codex.Image, error) {
 	}
 	mime := http.DetectContentType(data)
 	if ext := extensions[mime]; ext == "" || ext != filepath.Ext(name) {
-		return codex.Image{}, fmt.Errorf("지원하지 않는 이미지: %s", name)
+		return codex.Image{}, lang.Errorf("지원하지 않는 이미지: %s", name)
 	}
 	return codex.Image{Mime: mime, Data: data}, nil
 }

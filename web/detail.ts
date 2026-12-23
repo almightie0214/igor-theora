@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react'
 import type { Decision, Task, UsageTotals } from './api'
 import type { WordFile } from './conversation'
+import { locale, say } from './text'
 
 export interface Check {
   stage: string
@@ -129,20 +130,24 @@ export function byteSize(bytes: number) {
 
 export function duration(milliseconds: number) {
   const seconds = Math.max(0, Math.floor(milliseconds / 1000))
-  if (seconds < 60) return seconds + '초'
+  if (seconds < 60) return say('{seconds}초', {seconds})
   const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return minutes + '분 ' + (seconds % 60) + '초'
-  return Math.floor(minutes / 60) + '시간 ' + (minutes % 60) + '분'
+  if (minutes < 60) return say('{minutes}분 {seconds}초', {minutes, seconds: seconds % 60})
+  return say('{hours}시간 {minutes}분', {hours: Math.floor(minutes / 60), minutes: minutes % 60})
 }
 
-const shortTime = new Intl.DateTimeFormat('ko-KR', { hourCycle: 'h23', hour: '2-digit', minute: '2-digit' })
+const shortTime = new Intl.DateTimeFormat(locale, { hourCycle: 'h23', hour: '2-digit', minute: '2-digit' })
 export function relative(at: string | null, now = Date.now()) {
   if (!at) return ''
   const minutes = Math.max(0, Math.floor((now - Date.parse(at)) / 60000))
-  if (!minutes) return '방금'
-  if (minutes < 60) return minutes + '분'
-  if (minutes < 1440) return Math.floor(minutes / 60) + '시간'
-  return Math.floor(minutes / 1440) + '일'
+  if (!minutes) return say('방금')
+  if (minutes < 60) return say('{minutes}분', {minutes})
+  if (minutes < 1440) return say('{hours}시간', {hours: Math.floor(minutes / 60)})
+  return say('{days}일', {days: Math.floor(minutes / 1440)})
+}
+
+export function ago(at: string, now = Date.now()) {
+  return now - Date.parse(at) < 60000 ? say('방금') : say('{age} 전', {age: relative(at, now)})
 }
 
 export function rowTime(at: string) {
@@ -155,12 +160,12 @@ export function rowTime(at: string) {
 
 export const timeOf = (stamp: string) => shortTime.format(new Date(stamp))
 
-export const stageNames: Record<string, string> = {feedback: '피드백 강화', new_session: '새 세션', piece_fix: '담당 조각 재수정', split: '분할', stop: '멈춤'}
+export const stageNames: Record<string, string> = {feedback: say('피드백 강화'), new_session: say('새 세션'), piece_fix: say('담당 조각 재수정'), split: say('분할'), stop: say('멈춤')}
 
 export function dayLabel(at: string) {
   const date = new Date(at), today = new Date(), yesterday = new Date()
   yesterday.setDate(today.getDate() - 1)
-  return date.toDateString() === today.toDateString() ? '오늘' : date.toDateString() === yesterday.toDateString() ? '어제' : date.toLocaleDateString('ko-KR')
+  return date.toDateString() === today.toDateString() ? say('오늘') : date.toDateString() === yesterday.toDateString() ? say('어제') : date.toLocaleDateString(locale)
 }
 
 export const Clock = createContext(0)

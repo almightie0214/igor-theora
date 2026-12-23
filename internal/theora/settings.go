@@ -3,13 +3,13 @@ package theora
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"os"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -55,7 +55,7 @@ func (a *consoleAPI) roleSettings(r *http.Request) (any, error) {
 		case account.AuthError != "":
 			problems[p.ID] = account.AuthError
 		case !account.LoggedIn:
-			problems[p.ID] = "키 없음"
+			problems[p.ID] = a.language().Say("키 없음")
 		case account.Rejection != nil:
 			problems[p.ID] = account.Rejection.Reason
 		default:
@@ -118,7 +118,7 @@ func (a *consoleAPI) saveRoles(r *http.Request) (any, error) {
 	}
 	defer a.settingsChanged()
 	if err := a.loadConversationRoles(); err != nil {
-		return nil, fmt.Errorf("역할 설정을 저장했지만 다시 적용하지 못했습니다: %w", err)
+		return nil, lang.Errorf("역할 설정을 저장했지만 다시 적용하지 못했습니다: %w", err)
 	}
 	return body, nil
 }
@@ -130,12 +130,12 @@ func (a *consoleAPI) usageReport(r *http.Request) (any, error) {
 		var err error
 		since, err = time.Parse(time.RFC3339, value)
 		if err != nil {
-			return nil, &apiError{400, "since에 RFC3339 시각이 필요합니다"}
+			return nil, &apiError{400, lang.Errorf("since에 RFC3339 시각이 필요합니다")}
 		}
 	}
 	report, err := a.db.UsageReport(query.Get("project"), since, query.Get("by"))
 	if errors.Is(err, store.ErrUsageGroup) {
-		return nil, &apiError{400, "by에 provider·model·account·role·owner·date 중 하나가 필요합니다"}
+		return nil, &apiError{400, lang.Errorf("by에 provider·model·account·role·owner·date 중 하나가 필요합니다")}
 	}
 	return report, err
 }

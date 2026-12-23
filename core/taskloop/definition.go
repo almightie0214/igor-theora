@@ -11,6 +11,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
@@ -69,18 +70,18 @@ func (r *run) loadDefinition(ctx context.Context, parent string, conflict bool) 
 	}
 	entry := found[0]
 	if entry.ID == "" {
-		return "", errors.New("base에 검사 정의가 없음")
+		return "", lang.Errorf("base에 검사 정의가 없음")
 	}
 	if conflict {
 		return "", nil
 	}
 	if !strings.HasPrefix(entry.Mode, "100") {
-		return "", fmt.Errorf("%s의 %s 파일은 일반 파일이어야 함", parent[:7], gate.Filename)
+		return "", lang.Errorf("%s의 %s 파일은 일반 파일이어야 함", parent[:7], gate.Filename)
 	}
 	data := entry.Data
 	r.definition, err = gate.ParseDefinition(parent[:7]+":"+gate.Filename, data)
 	if err != nil {
-		return "", fmt.Errorf("검사 정의 형식 오류: %w", err)
+		return "", lang.Errorf("검사 정의 형식 오류: %w", err)
 	}
 	return fmt.Sprintf("%x", sha256.Sum256(data)), nil
 }

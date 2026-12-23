@@ -3,12 +3,12 @@ package conversation
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
@@ -126,7 +126,7 @@ func (e *Engine) OpenTerminal(id string, cols, rows int) (*TerminalTab, error) {
 	}
 	term, err := sandbox.StartTerminal(e.Worker, c.Repo, cols, rows)
 	if err != nil {
-		return nil, fmt.Errorf("셸을 띄우지 못함: %w", err)
+		return nil, lang.Errorf("셸을 띄우지 못함: %w", err)
 	}
 	e.terms.mu.Lock()
 	// Close takes this lock after the engine's end, so no shell outlives it.
@@ -182,9 +182,9 @@ func (e *Engine) Terminal(id string, n int) (*TerminalTab, error) {
 		names[i] = strconv.Itoa(t.N) + " " + t.Name
 	}
 	if len(names) == 0 {
-		return nil, errors.New("열린 터미널 탭이 없음")
+		return nil, lang.Errorf("열린 터미널 탭이 없음")
 	}
-	return nil, fmt.Errorf("터미널 탭 %d 없음. 열린 탭: %s", n, strings.Join(names, ", "))
+	return nil, lang.Errorf("터미널 탭 %d 없음. 열린 탭: %s", n, strings.Join(names, ", "))
 }
 
 // CloseTerminal ends a shell tab: the shell and every process it started, and removes it.
@@ -244,7 +244,7 @@ func (e *Engine) CloseTerminals(id string) {
 
 func terminalClose(t *TerminalTab) error {
 	if err := t.term.Close(); err != nil {
-		return fmt.Errorf("탭 %d %s: %w", t.N, t.Name, err)
+		return lang.Errorf("탭 %d %s: %w", t.N, t.Name, err)
 	}
 	return nil
 }

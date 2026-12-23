@@ -10,6 +10,7 @@ import {
   User, Box, Shield, Plug, Book, ChartColumn, SlidersHorizontal, Inbox,
   ArrowLeft, SquareTerminal, Layers, Diff, Activity, Check, Clock, Hourglass, Zap, CircleAlert,
 } from 'lucide-react'
+import { say } from './text'
 
 const shapes = {
   plus: Plus, term: Terminal, graph: Network, folder: Folder, file: File, pin: Pin, unpin: PinOff, folders: Folders,
@@ -51,5 +52,5 @@ export function CopyButton({text, label}: {text: string; label: string}) {
     catch { setFailed(true) }
   }
   return <><IconButton name="copy" label={label} disabled={!text} onClick={copy}/>
-    {failed && <span role="status" className="dim">클립보드에 복사할 수 없음</span>}</>
+    {failed && <span role="status" className="dim">{say('클립보드에 복사할 수 없음')}</span>}</>
 }

@@ -5,6 +5,7 @@ import type { Answer, Pending, Question } from './conversation'
 import { timeOf } from './detail'
 import type { CardPanelProps } from './Chat'
 import { IconButton } from './icons'
+import { say } from './text'
 
 function Choices({id, q, values, change, next, setCard, openCard}: CardPanelProps & {
   id: string; q: Question; values: string[]; change: (values: string[], typing?: boolean) => void; next: () => void
@@ -44,7 +45,7 @@ function Choices({id, q, values, change, next, setCard, openCard}: CardPanelProp
         <span aria-hidden="true">{checked && '✓'}</span><b title={label}>{label}</b>
         <small>{option.description}</small>
       </button>
-      {option.preview && <IconButton name="eye" label={label+' 미리보기'} onClick={() => {setPointed(label); openCard(id)}}/>}
+      {option.preview && <IconButton name="eye" label={say('{label} 미리보기', {label})} onClick={() => {setPointed(label); openCard(id)}}/>}
     </div>
   }
   const chosen = !!written && values.includes(written)
@@ -54,7 +55,7 @@ function Choices({id, q, values, change, next, setCard, openCard}: CardPanelProp
       {q.options.map(row)}
       <div className={'question-row' + (chosen ? ' selected' : '')}>
         <label className="question-choice"><span aria-hidden="true">{chosen && '✓'}</span>
-          <textarea rows={1} placeholder="직접 쓰기" aria-label="직접 쓰기" value={text} onChange={e => write(e.target.value)}
+          <textarea rows={1} placeholder={say('직접 쓰기')} aria-label={say('직접 쓰기')} value={text} onChange={e => write(e.target.value)}
             onFocus={() => {if (written && !chosen) write(text)}}
             onKeyDown={e => {if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {e.preventDefault(); if (chosen) next()}}}/>
         </label>
@@ -93,9 +94,9 @@ export function QuestionCard({p, conversation, refresh, setCard, openCard}: Card
           if (!typing && !current.multiSelect && values.length && !last) goTo(step+1)
         }}/>
       <div className="question-actions">
-        {step > 0 && <button className="btn" onClick={() => goTo(step-1)}>이전</button>}
-        {last ? <button className="btn" disabled={questions.some(q => !answers.get(q.question)?.length)} onClick={send}>보내기</button>
-          : <button className="btn" disabled={!answers.get(current.question)?.length} onClick={() => goTo(step+1)}>다음</button>}
+        {step > 0 && <button className="btn" onClick={() => goTo(step-1)}>{say('이전')}</button>}
+        {last ? <button className="btn" disabled={questions.some(q => !answers.get(q.question)?.length)} onClick={send}>{say('보내기')}</button>
+          : <button className="btn" disabled={!answers.get(current.question)?.length} onClick={() => goTo(step+1)}>{say('다음')}</button>}
       </div>
     </fieldset>
     {error && <div role="alert">{error}</div>}
@@ -105,7 +106,7 @@ export function QuestionCard({p, conversation, refresh, setCard, openCard}: Card
 export function QuestionLine({questions, answer, at}: {questions?: Question[]; answer?: Answer; at: string}) {
   const rows = questions?.map(q => ({header:q.header, question:q.question, values:answer?.answers?.[q.question] || []}))
     ?? Object.entries(answer?.answers || {}).map(([question, values]) => ({header:question, question, values}))
-  const result = answer?.decision === 'answer' ? '' : answer?.decision === 'words' ? '말로 답함' : answer ? '취소됨' : '답 없이 끝남'
+  const result = answer?.decision === 'answer' ? '' : answer?.decision === 'words' ? say('말로 답함') : answer ? say('취소됨') : say('답 없이 끝남')
   // The answered card shrinks to the rows the person picked, so the pick reads as their decision, not as a muted log line.
   return <section className={'card question-line' + (result ? '' : ' answered')}>
     <time dateTime={at}>{timeOf(at)}</time>

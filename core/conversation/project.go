@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -19,7 +20,7 @@ import (
 
 func (e *Engine) resolveProject(ctx context.Context, path string) (string, string, error) {
 	if strings.TrimSpace(path) == "" {
-		return "", "", errors.New("프로젝트 폴더를 지정하세요")
+		return "", "", lang.Errorf("프로젝트 폴더를 지정하세요")
 	}
 	path, err := filepath.Abs(path)
 	if err != nil {
@@ -30,7 +31,7 @@ func (e *Engine) resolveProject(ctx context.Context, path string) (string, strin
 		return "", "", err
 	}
 	if !info.IsDir() {
-		return "", "", fmt.Errorf("프로젝트 폴더가 아님: %s", path)
+		return "", "", lang.Errorf("프로젝트 폴더가 아님: %s", path)
 	}
 	e.projects.Lock()
 	defer e.projects.Unlock()
@@ -58,11 +59,11 @@ func (e *Engine) resolveProject(ctx context.Context, path string) (string, strin
 		if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 			err = gitops.CommandError(cmd.Args[1:], err, exit.Stderr)
 		}
-		return "", "", fmt.Errorf("Git 작업 폴더를 확인할 수 없음 (%s): %w", path, err)
+		return "", "", lang.Errorf("Git 작업 폴더를 확인할 수 없음 (%s): %w", path, err)
 	}
 	root, head, ok := strings.Cut(strings.TrimSpace(string(out)), "\n")
 	if !ok {
-		return "", "", errors.New("Git HEAD 경로를 찾을 수 없음")
+		return "", "", lang.Errorf("Git HEAD 경로를 찾을 수 없음")
 	}
 	// Preserve the registered project spelling when it is a linked directory.
 	if _, err := os.Stat(filepath.Join(path, ".git")); err != nil {
@@ -122,15 +123,15 @@ func currentBranch(head string) (string, error) {
 	branch := strings.TrimSpace(string(data))
 	if ref, ok := strings.CutPrefix(branch, "ref: refs/heads/"); ok {
 		if ref == "" {
-			return "", errors.New("Git HEAD 형식 오류")
+			return "", lang.Errorf("Git HEAD 형식 오류")
 		}
 		branch = ref
 	} else {
 		if len(branch) != 40 && len(branch) != 64 {
-			return "", errors.New("Git HEAD 형식 오류")
+			return "", lang.Errorf("Git HEAD 형식 오류")
 		}
 		if _, err := hex.DecodeString(branch); err != nil {
-			return "", errors.New("Git HEAD 형식 오류")
+			return "", lang.Errorf("Git HEAD 형식 오류")
 		}
 		branch = branch[:12]
 	}
@@ -148,7 +149,7 @@ func (l *live) firstInput(branch string) (brief, agents, claude string, err erro
 	if branch != "" {
 		fmt.Fprintf(&b, "브랜치 %s\n", branch)
 	}
-	fmt.Fprintf(&b, "언어 %s\n", lang.Read(home))
+	fmt.Fprintf(&b, "언어 %s\n", config.Language(home))
 	if c.Task != "" {
 		fmt.Fprintf(&b, "연결된 Task %s\n", c.Task)
 	}

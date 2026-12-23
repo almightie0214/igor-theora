@@ -15,6 +15,8 @@ import (
 
 	"github.com/creack/pty"
 	"golang.org/x/sys/unix"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type terminalSys struct {
@@ -120,7 +122,7 @@ func KeepTerminal(shell string) (int, error) {
 		select {
 		case <-stall.C:
 			left, _ := killChildren()
-			return code, errors.Join(failed, fmt.Errorf("%s 동안 끝나지 않은 터미널 프로세스: %s", terminalStall, strings.Join(left, ", ")))
+			return code, errors.Join(failed, lang.Errorf("%s 동안 끝나지 않은 터미널 프로세스: %s", terminalStall, strings.Join(left, ", ")))
 		case <-hangup:
 			ending = true
 		case e, ok := <-reaped:
@@ -166,7 +168,7 @@ func killChildren() ([]string, error) {
 			continue // it ended
 		}
 		if err := unix.Kill(pid, unix.SIGKILL); err != nil && !errors.Is(err, unix.ESRCH) {
-			return killed, fmt.Errorf("터미널 프로세스 %d 끝내기 실패: %w", pid, err)
+			return killed, lang.Errorf("터미널 프로세스 %d 끝내기 실패: %w", pid, err)
 		}
 		killed = append(killed, fmt.Sprintf("%d %s(상태 %s)", pid, name, state))
 	}
@@ -183,7 +185,7 @@ func processStat(pid int) (state string, parent int, name string, err error) {
 	// After "pid (name)" come state and parent.
 	fields := bytes.Fields(stat[end+1:])
 	if open < 0 || len(fields) < 2 {
-		return "", 0, "", fmt.Errorf("/proc/%d/stat 형식 오류", pid)
+		return "", 0, "", lang.Errorf("/proc/%d/stat 형식 오류", pid)
 	}
 	parent, err = strconv.Atoi(string(fields[1]))
 	return string(fields[0]), parent, string(stat[open+1 : end]), err

@@ -3,12 +3,12 @@ package snapshot
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // Restore writes only to the saved metadata directory. Ref and object
@@ -20,7 +20,7 @@ func (r *Repo) repairGitDir(ctx context.Context, t Turn) error {
 			return err
 		}
 		if fileio.NormalizedPath(dir) != fileio.NormalizedPath(resolved) {
-			return fmt.Errorf("Git 폴더의 실제 경로가 바뀜: %s", dir)
+			return lang.Errorf("Git 폴더의 실제 경로가 바뀜: %s", dir)
 		}
 	}
 	if err := checkGitEntries(t.CommonDir); err != nil {
@@ -54,7 +54,7 @@ func checkGitEntries(dir string) error {
 			return err
 		}
 		if d.Type()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
-			return fmt.Errorf("Git 복원 경로에 연결이 있음: %s", name)
+			return lang.Errorf("Git 복원 경로에 연결이 있음: %s", name)
 		}
 		if d.IsDir() && filepath.Dir(name) == dir && (d.Name() == "hooks" || d.Name() == "modules") {
 			return filepath.SkipDir

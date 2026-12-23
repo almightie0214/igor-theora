@@ -3,7 +3,7 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type
 import { conversationEndpoint, endReason, errorText, isRunning, isStopped, panelPath, request, taskEndpoint, type Task } from './api'
 import { taskDot, toolName, type Answer, type Item, type Pending, type ToolCall, type View } from './conversation'
 import { useNow } from './Quota'
-import { Clock, dayLabel, failureName, relative, stageNames, timeOf, type Detail } from './detail'
+import { ago, Clock, dayLabel, duration, failureName, stageNames, timeOf, type Detail } from './detail'
 import { VisibleClock } from './VisibleClock'
 import { CopyButton, Icon } from './icons'
 import { FileChips } from './FileChips'
@@ -19,6 +19,7 @@ import { useRead } from './useRead'
 import { ChatOutline } from './ChatOutline'
 import type { StreamPart } from './events'
 import { TurnChanges } from './TurnChanges'
+import { say } from './text'
 
 export function Withdraw({task,id,refresh}: {task: string; id: number; refresh: () => void}) {
   const [error,setError] = useState('')
@@ -27,15 +28,15 @@ export function Withdraw({task,id,refresh}: {task: string; id: number; refresh: 
     setBusy(true); setError('')
     try {await request(taskEndpoint(task)+'/messages/'+id,undefined,undefined,'DELETE'); refresh()}
     catch (err) {setError(errorText(err)); setBusy(false)}
-  }}><Icon name="undo"/>거두기</button>{error && <span role="alert">{error}</span>}</>
+  }}><Icon name="undo"/>{say('거두기')}</button>{error && <span role="alert">{error}</span>}</>
 }
 function Tell({item,conversation,archived,changed,refresh}: {item:Item; conversation:string; archived:boolean; changed:string; refresh:()=>void}) {
   // Earlier pages stay in place while queued messages can still be delivered or withdrawn.
   const path = archived && !item.delivered_at && !item.withdrawn ? conversationEndpoint(conversation)+'?before='+(item.id+1)+'&limit=1&refresh=1' : ''
   const read = useRead<View>(path,changed)
   const tell = read?.data?.items.find(row => row.id === item.id) || item
-  return <div className="tell"><Icon name="arrow"/><b>{tell.task}</b> 조율자에게 전함 · <i className={'dot neu s6 '+(tell.delivered_at ? '' : 'ring')}/>
-    {tell.withdrawn ? '거둠' : tell.delivered_at ? timeOf(tell.delivered_at)+' 전해짐' : <>아직 전해지지 않음 · 조율자 다음 요청 때 들어감 <Withdraw task={tell.task!} id={tell.message_id!} refresh={refresh}/></>}
+  return <div className="tell"><Icon name="arrow"/><b>{tell.task}</b>{' '}{say('조율자에게 전함')}{' · '}<i className={'dot neu s6 '+(tell.delivered_at ? '' : 'ring')}/>
+    {tell.withdrawn ? say('거둠') : tell.delivered_at ? say('{time} 전해짐', {time: timeOf(tell.delivered_at)}) : <>{say('아직 전해지지 않음 · 조율자 다음 요청 때 들어감')}{' '}<Withdraw task={tell.task!} id={tell.message_id!} refresh={refresh}/></>}
     {read?.error && <span role="alert">{read.error}</span>}</div>
 }
 type DisplayCall = ToolCall & {answers?: Answer[]}
@@ -78,13 +79,14 @@ function foldTools(items: Item[], answerRows: Map<string,number>): DisplayItem[]
 
 function callParts(c: DisplayCall) {
   const summary = c.summary.slice(c.name.length)
-  const resultAt = c.exit_code == null ? summary.search(/ · (?:error:|found=(?:true|false)$|MCP 호출 막힘:|네트워크 막힘:)/) : summary.lastIndexOf(` (종료 ${c.exit_code})`)
+  // The engine records these marks in Korean whatever language the screen uses.
+  const resultAt = c.exit_code == null ? summary.search(/ · (?:error:|found=(?:true|false)$|MCP 호출 막힘:|네트워크 막힘:)/) : summary.search(/ \(종료 -?\d+\)(?!.* \(종료 -?\d+\))/s)
   const target = (resultAt < 0 ? summary : summary.slice(0, resultAt)).trimStart()
   const result = resultAt < 0 ? '' : summary.slice(resultAt)
   // A command with an exit code can still carry a worker error after it.
   const error = result.includes(' · error:')
   const refused = c.answers?.some(a => a.decision === 'deny' || a.decision === 'words')
-  const redundant = refused && result.startsWith(' · error: 사람이 거부함')
+  const redundant = refused && /^ · error: 사람이 거부함/.test(result)
   // The whole summary already names the exit code.
   const whole = !((c.exit_code != null && !error) || redundant)
   return {target, detail: whole ? summary.trimStart() : target, whole}
@@ -95,24 +97,24 @@ function Calls({calls}: {calls: DisplayCall[]}) {
     // A file tool's target is the path it read or wrote.
     const file = ['read','write','edit'].includes(c.name) && target && !target.endsWith('…')
     return <div className="tool-call" key={i}><b>{toolName(c.name)}</b> {file ? <><FileLink path={target}/>{detail.slice(target.length)}</> : detail && <code>{detail}</code>}
-      {!!c.exit_code && !whole && <> · 종료 {c.exit_code}</>}
+      {!!c.exit_code && !whole && <>{' · '}{say('종료 {code}', {code: c.exit_code})}</>}
       {c.paths?.map((path,j) => <OutputPath key={j} path={path}/>)}
       {c.answers?.map(a => <span key={a.id}>{a.reason && ' · '+a.reason} · {decisions[a.decision] || a.decision}</span>)}</div>
   })}</>
 }
 function taskStatus(t: Task) {
-  if (t.archived) return '보관됨'
-  if (isStopped(t)) return [endReason(t.end_reason) || t.display_status, t.stop_reason, '회차 '+t.round].filter(Boolean).join(' · ')
-  if (t.end_reason === 'passed') return '착륙 · 회차 '+t.round
-  if (!isRunning(t)) return '대기'
-  return ['진행 중','회차 '+t.round, stageNames[t.intervention_stage || ''] || t.intervention_stage].filter(Boolean).join(' · ')
+  if (t.archived) return say('보관됨')
+  if (isStopped(t)) return [endReason(t.end_reason || t.display_status), t.stop_reason, say('회차 {n}', {n: t.round})].filter(Boolean).join(' · ')
+  if (t.end_reason === 'passed') return say('착륙 · 회차 {n}', {n: t.round})
+  if (!isRunning(t)) return say('대기')
+  return [say('진행 중'),say('회차 {n}', {n: t.round}), stageNames[t.intervention_stage || ''] || t.intervention_stage].filter(Boolean).join(' · ')
 }
 function Notice({item,task,open}: {item: Item; task?: Task; open: (id:string) => void}) {
   const detail = useRead<Detail>(task && !task.archived ? taskEndpoint(task.id)+'?refresh=1' : '', task?.last_event_at || 0)
-  const landing = item.text?.startsWith(task?.id+' 착륙') && detail?.data?.landing
+  const landing = task && item.text?.startsWith(task.id) && /^\S+ 착륙/.test(item.text) && detail?.data?.landing
   const failed = detail?.data?.rounds.findLast(r => r.verdict?.Checks?.some(c => c.failure_keys?.length))
   const keys = failed?.verdict?.Checks?.flatMap(c => c.failure_keys || [])
-  const summary = landing ? [task?.id+' 착륙',landing.base_branch+' '+landing.commit_hash.slice(0,7),landing.push_result,'회차 '+landing.round].join(' · ') : item.text
+  const summary = landing ? [say('{id} 착륙', {id: task!.id}),landing.base_branch+' '+landing.commit_hash.slice(0,7),landing.push_result,say('회차 {n}', {n: landing.round})].join(' · ') : item.text
   const grants = item.grants
   if (grants?.length) return <div className="notice source-text">{summary}
     {grants.map(g => <div key={g.ticket}><code>{g.path}</code><GrantAccess {...g}/></div>)}
@@ -122,10 +124,10 @@ function Notice({item,task,open}: {item: Item; task?: Task; open: (id:string) =>
   if (!landing && !keys?.length && !task) return <div className="notice">{head}</div>
   return <details className="notice"><summary>{head}</summary>
     {landing && <div>{item.text} · {landing.worktree_action}</div>}
-    {!!keys?.length && <div>마지막 검사에서 실패한 항목 · {Array.from(new Set(keys), failureName).join(' · ')}</div>}
-    {task && <button className="btn" onClick={() => open(task.id)}>패널에서 보기</button>}</details>
+    {!!keys?.length && <div>{say('마지막 검사에서 실패한 항목 · {list}', {list: Array.from(new Set(keys), failureName).join(' · ')})}</div>}
+    {task && <button className="btn" onClick={() => open(task.id)}>{say('패널에서 보기')}</button>}</details>
 }
-const decisions: Record<string,string> = {allow_once:'이번만 허용됨',deny:'거부됨',rule:'규칙으로 허용됨',canceled:'취소됨',words:'말을 보냄으로 거부됨'}
+const decisions: Record<string,string> = {allow_once:say('이번만 허용됨'),deny:say('거부됨'),rule:say('규칙으로 허용됨'),canceled:say('취소됨'),words:say('말을 보냄으로 거부됨')}
 
 export type CardContent = {id: string; title: string; body: ReactNode}
 export type CardPanelProps = {setCard: (content?: CardContent) => void; openCard: (id: string) => void}
@@ -135,12 +137,11 @@ export interface VisualActions { open: (v: Visual) => void; toCanvas: (v: Visual
 
 function WorkTime({since}: {since:string}) {
   const seconds = Math.max(0,Math.floor((useContext(Clock) - Date.parse(since)) / 1000))
-  return <span role="timer">{seconds >= 60 && Math.floor(seconds/60)+'분 '}{seconds%60}초</span>
+  return <span role="timer">{duration(seconds * 1000)}</span>
 }
 
 function Elapsed({at}: {at: string}) {
-  const age = relative(at, useNow())
-  return <span>{age === '방금' ? age : age + ' 전'}</span>
+  return <span>{ago(at, useNow())}</span>
 }
 
 export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutput,refresh,anchor,jump,jumpToWord,navigate,filesVersion,setCard,openCard}: CardPanelProps & {
@@ -161,7 +162,7 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
   const items = useMemo(() => [...older.filter(i => i.id < (view.items[0]?.id ?? Infinity)),...view.items], [older,view.items])
   const humans = useMemo(() => items.filter(it => it.kind === 'human' && it.seq != null), [items])
   const words = useMemo(() => view.words?.length ? view.words : humans.map(it => ({
-    seq:it.seq!, summary:it.text?.trim().split('\n',1)[0] || it.files?.[0]?.name || '이미지', recorded_at:it.recorded_at,
+    seq:it.seq!, summary:it.text?.trim().split('\n',1)[0] || it.files?.[0]?.name || say('이미지'), recorded_at:it.recorded_at,
   })), [view.words,humans])
   const changed = useMemo(() => new Set(view.turns.map(t => t.seq)), [view.turns])
   const asks = new Map<string,Pending>()
@@ -276,14 +277,14 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
   function messageMeta(it: DisplayItem) {
     return <span className="message-meta">
       <time dateTime={it.recorded_at}>{timeOf(it.recorded_at)}{it === latest && <Elapsed at={it.recorded_at}/>}</time>
-      <CopyButton text={passage.get(it) ?? it.text ?? ''} label={it.kind === 'human' ? '내 메시지 복사' : '답변 복사'}/>
+      <CopyButton text={passage.get(it) ?? it.text ?? ''} label={it.kind === 'human' ? say('내 메시지 복사') : say('답변 복사')}/>
     </span>
   }
   function content(it: DisplayItem, sent = false) {
     const t = tasks.find(t => t.id === it.task)
     switch (it.kind) {
-      case 'human': return <div className="msg me" id={'word-'+it.seq}>{sent && <i className="dot neu s6 ring" title="전달 전"/>}{messageMeta(it)}<div>{it.text}
-        {!!it.images?.length && <ImageViewer images={it.images.map((url,i) => ({url,name:'붙인 이미지 '+(i+1)}))}/>}
+      case 'human': return <div className="msg me" id={'word-'+it.seq}>{sent && <i className="dot neu s6 ring" title={say('전달 전')}/>}{messageMeta(it)}<div>{it.text}
+        {!!it.images?.length && <ImageViewer images={it.images.map((url,i) => ({url,name:say('붙인 이미지 {n}', {n: i+1})}))}/>}
         {!!it.files?.length && <FileChips files={it.files}/>}
         {it.restorable && <RestoreTurn conversation={view.id} seq={it.seq!} files={it.file_restore} refresh={refresh}/>}</div></div>
       case 'assistant': return within.has(it) ? <div className="msg within"><Markdown text={it.text || ''}/></div>
@@ -292,7 +293,7 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
         const first = it.work![0], target = callParts(first).target, open = opened.includes(it.turn!)
         return <button className="toolsum" aria-expanded={open} onClick={() => setOpened(open ? opened.filter(id => id !== it.turn) : [...opened, it.turn!])}>
           <Icon name="chev" className="chev"/><span>{toolName(first.name)}</span> {target && <code>{target}</code>}
-          {it.work!.length > 1 && <span> · 외 {it.work!.length-1}</span>}</button>
+          {it.work!.length > 1 && <span>{' · '}{say('외 {n}', {n: it.work!.length-1})}</span>}</button>
       }
       case 'tools': {
         // A drawing shows whether or not its turn's calls are unfolded.
@@ -326,7 +327,7 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
     }
   }
   const working = !view.pending && (view.status === 'working' || view.status === 'preparing')
-  const phase = view.sandbox_pending ? '샌드박스 준비 중' : view.status === 'preparing' ? '준비 중' : '작업 중'
+  const phase = view.sandbox_pending ? say('샌드박스 준비 중') : view.status === 'preparing' ? say('준비 중') : say('작업 중')
   const todo = view.todos.find(t => t.status === 'doing') || view.todos.find(t => t.status === 'todo')
   let turn: number | undefined
   const rows = shown.flatMap((it,i) => {
@@ -344,12 +345,12 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
         setAway(distance >= 120)
         if (box.scrollTop < 48) void previous()
       }}>
-        <div>{error && <button className="btn" onClick={previous}>{error} · 다시 읽기</button>}
+        <div>{error && <button className="btn" onClick={previous}>{say('{error} · 다시 읽기', {error})}</button>}
           {rows}
           {view.sent.map(it => <div key={'sent-'+it.seq}>{content(it,true)}</div>)}
           {/* Each message the agent writes between tool calls is its own paragraph, with when it began. */}
           {stream.map((p,i) => <div className="msg" key={i}><Markdown text={p.text}/><span className="message-meta">
-            <time dateTime={p.at}>{timeOf(p.at)}</time><CopyButton text={p.text} label="답변 복사"/></span></div>)}
+            <time dateTime={p.at}>{timeOf(p.at)}</time><CopyButton text={p.text} label={say('답변 복사')}/></span></div>)}
           {working && <div className="working">
             <i className="dot run pulse"/><div>
               <span className="working-time">{phase}{view.working_since && <> · <VisibleClock active><WorkTime since={view.working_since}/></VisibleClock></>}</span>
@@ -361,15 +362,15 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
         </div>
       </div>
       {!!words.length && <ChatOutline chat={chat} words={words} loaded={humans.length} changed={changed} jump={jumpToWord}/>}
-      {away && <button className="chat-bottom" aria-label="맨 아래로" title="맨 아래로" onClick={follow}>
+      {away && <button className="chat-bottom" aria-label={say('맨 아래로')} title={say('맨 아래로')} onClick={follow}>
         <Icon name="down"/>{(working || stream.length > 0) && <i className="dot run"/>}
       </button>}
     </div>
     {todo && <div className="ccol todo-strip"><div><button onClick={() => navigate(panelPath(view.id,'todos'))}>
       <Icon name="todo"/><span>{todo.body}</span>
       {/* A reply that ended with items left says so rather than looking still at work. */}
-      <small>{view.status === 'idle' || view.status === 'error' ? '응답 끝남 · 미완료 '+view.todos.filter(t => t.status !== 'done').length+'개'
-        : '완료 '+view.todos.filter(t => t.status === 'done').length+'/전체 '+view.todos.length}</small><Icon name="chev"/>
+      <small>{view.status === 'idle' || view.status === 'error' ? say('응답 끝남 · 미완료 {n}개', {n: view.todos.filter(t => t.status !== 'done').length})
+        : say('완료 {done}/전체 {n}', {done: view.todos.filter(t => t.status === 'done').length, n: view.todos.length})}</small><Icon name="chev"/>
     </button></div></div>}
   </OpenFile.Provider>
 }

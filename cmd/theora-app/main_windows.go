@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"flag"
-	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/internal/theora"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -23,9 +23,9 @@ import (
 func main() {
 	if err := theora.Main(run); err != nil {
 		if measuring || len(os.Args) == 2 && os.Args[1] == "--quit" {
-			log.Print(err)
+			log.Print(config.CurrentLanguage().Error(err))
 		} else {
-			dialog(err.Error(), windows.MB_ICONERROR)
+			dialog(config.CurrentLanguage().Error(err), windows.MB_ICONERROR)
 		}
 		os.Exit(1)
 	}
@@ -89,12 +89,13 @@ type desktop struct {
 var measuring bool
 
 func run(args []string) error {
+	l := config.CurrentLanguage()
 	flags := flag.NewFlagSet("theora-app", flag.ContinueOnError)
-	quit := flags.Bool("quit", false, "이 홈의 앱과 서버 끝내기")
+	quit := flags.Bool("quit", false, l.Say("이 홈의 앱과 서버 끝내기"))
 	d := &desktop{actions: make(chan func(), 64), redraw: make(chan struct{}, 1), children: map[application.Window]bool{}}
 	theora.ConsolePortFlag(flags, &d.port)
-	interval := flags.Duration("observe", 0, "열린 창과 서버의 메모리 측정 간격")
-	flags.IntVar(&d.cycles, "measure", 0, "창 열기와 닫기 반복 횟수")
+	interval := flags.Duration("observe", 0, l.Say("열린 창과 서버의 메모리 측정 간격"))
+	flags.IntVar(&d.cycles, "measure", 0, l.Say("창 열기와 닫기 반복 횟수"))
 	if len(args) == 1 && strings.EqualFold(args[0], "-Embedding") {
 		args = nil
 	}
@@ -116,7 +117,7 @@ func (d *desktop) start(interval time.Duration) error {
 		d.ready = make(chan struct{}, 1)
 	}
 	if err := joinJob(); err != nil {
-		return fmt.Errorf("하위 프로그램을 함께 끝낼 수 없음 · %w", err)
+		return lang.Errorf("하위 프로그램을 함께 끝낼 수 없음 · %w", err)
 	}
 	home, profile, err := theora.Locate([]string{"console"})
 	if err != nil {
@@ -145,7 +146,7 @@ func (d *desktop) start(interval time.Duration) error {
 		},
 		ErrorHandler: func(err error) {
 			if _, fatal := errors.AsType[*application.FatalError](err); fatal {
-				dialog("창을 열 수 없습니다. Microsoft Edge WebView2 런타임이 없다면 https://developer.microsoft.com/microsoft-edge/webview2/ 에서 설치하세요.\n"+err.Error(), windows.MB_ICONERROR)
+				dialog(d.language().Error(lang.Errorf("창을 열 수 없습니다. Microsoft Edge WebView2 런타임이 없다면 https://developer.microsoft.com/microsoft-edge/webview2/ 에서 설치하세요.\n%w", err)), windows.MB_ICONERROR)
 			} else {
 				log.Print(err)
 			}
@@ -154,10 +155,11 @@ func (d *desktop) start(interval time.Duration) error {
 	if err = d.serveQuit(); err != nil {
 		return err
 	}
+	l := d.language()
 	menu := d.app.Menu.New()
-	menu.Add("열기").OnClick(func(*application.Context) { d.post(d.open) })
-	menu.Add("브라우저로 열기").OnClick(func(*application.Context) { d.post(d.browser) })
-	menu.Add("끝내기").OnClick(func(*application.Context) { d.post(d.quit) })
+	menu.Add(l.Say("열기")).OnClick(func(*application.Context) { d.post(d.open) })
+	menu.Add(l.Say("브라우저로 열기")).OnClick(func(*application.Context) { d.post(d.browser) })
+	menu.Add(l.Say("끝내기")).OnClick(func(*application.Context) { d.post(d.quit) })
 	d.tray = d.app.SystemTray.New().SetMenu(menu).OnClick(func() { d.post(d.open) })
 	d.tray.SetTooltip("Theora")
 	notify, finish := d.notifications()
@@ -194,13 +196,13 @@ func (d *desktop) post(f func()) {
 func (d *desktop) connect() {
 	session, err := theora.Connect(d.app.Context(), d.home, d.profile, d.port)
 	if err != nil {
-		d.problem("콘솔을 시작할 수 없습니다", err, d.connect)
+		d.problem(d.language().Say("콘솔을 시작할 수 없습니다"), err, d.connect)
 		return
 	}
 	d.session = session
 	d.portNotice = ""
 	if err := d.load(); err != nil {
-		d.report(err.Error())
+		d.report(err)
 	}
 	go d.listen(session)
 	d.open()
@@ -221,6 +223,7 @@ func (d *desktop) quit() {
 	if d.window != nil {
 		d.remember(d.window)
 	}
+	l := d.language()
 	var last string
 	var slow *time.Timer
 	defer func() {
@@ -238,16 +241,16 @@ func (d *desktop) quit() {
 			slow.Stop()
 		}
 		slow = time.AfterFunc(15*time.Second, func() {
-			d.tray.SetTooltip("15초 동안 대기 단계 변화 없음 · " + line)
+			d.tray.SetTooltip(l.Say("15초 동안 대기 단계 변화 없음 · %s", line))
 		})
 		d.tray.SetTooltip("Theora · " + line)
 		d.showShutdown(line)
 	}
-	progress("실행 중인 Task 확인 중")
+	progress(l.Say("실행 중인 Task 확인 중"))
 	err := theora.StopHome(d.home, d.session, progress)
 	if err != nil {
 		d.showShutdown("")
-		d.publishQuit("!" + err.Error())
+		d.publishQuit("!" + l.Error(err))
 		if measuring {
 			d.failed = errors.Join(d.failed, err)
 			d.exit()
@@ -255,10 +258,10 @@ func (d *desktop) quit() {
 		}
 		if d.session != nil && d.session.Closed() {
 			d.session = nil
-			d.problem("콘솔 종료 후 정리 결과", err, nil)
+			d.problem(l.Say("콘솔 종료 후 정리 결과"), err, nil)
 			return
 		}
-		d.problem("종료 중 문제가 발생했습니다", err, d.quit)
+		d.problem(l.Say("종료 중 문제가 발생했습니다"), err, d.quit)
 		return
 	}
 	d.publishQuit(".")

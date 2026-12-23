@@ -14,6 +14,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -50,7 +51,7 @@ type budget struct {
 	reason  string
 }
 
-var errLimit = errors.New("Task 상한 또는 사용량 확인으로 중단")
+var errLimit = lang.Errorf("Task 상한 또는 사용량 확인으로 중단")
 
 func (b *budget) elapsed() time.Duration {
 	if b.start.IsZero() {
@@ -337,7 +338,7 @@ func (b *budget) close(result *Result) error {
 	return errors.Join(b.failure, b.db.SaveMeter(b.id, b.meter))
 }
 
-var ErrLimitInput = errors.New("잘못된 상한 설정")
+var ErrLimitInput = lang.Errorf("잘못된 상한 설정")
 
 func ChangeLimits(db *store.Store, home, id string, raw json.RawMessage) (err error) {
 	release, err := db.StartTask(id)
@@ -350,7 +351,7 @@ func ChangeLimits(db *store.Store, home, id string, raw json.RawMessage) (err er
 		return err
 	}
 	if state == nil || state.Pending {
-		return errors.New("이 Task의 상한을 변경할 수 없습니다")
+		return lang.Errorf("이 Task의 상한을 변경할 수 없습니다")
 	}
 	if err = state.Finished(id); err != nil {
 		return err
@@ -367,7 +368,7 @@ func updateLimits(db *store.Store, home, id string, task Task, raw json.RawMessa
 		return fmt.Errorf("%w: %v", ErrLimitInput, err)
 	}
 	if old.Landing != task.policy.Landing || old.Conflict != task.policy.Conflict {
-		return fmt.Errorf("%w: 반영 정책은 등록할 때만 변경할 수 있습니다", ErrLimitInput)
+		return lang.Errorf("%w: 반영 정책은 등록할 때만 변경할 수 있습니다", ErrLimitInput)
 	}
 	var m meter
 	if err = json.Unmarshal(state.Meter, &m); err != nil {
@@ -376,7 +377,7 @@ func updateLimits(db *store.Store, home, id string, task Task, raw json.RawMessa
 	cost, _ := config.Micros(task.policy.Cost)
 	oldCost, _ := config.Micros(old.Cost)
 	if len(m.Calls) > 0 && cost == 0 && (task.policy.Tokens == 0 || oldCost > 0) {
-		return errors.New("사용량 확인 전에는 상한을 해제할 수 없습니다")
+		return lang.Errorf("사용량 확인 전에는 상한을 해제할 수 없습니다")
 	}
 
 	_, prices, err := config.TaskSettings(home)
@@ -395,10 +396,10 @@ func saveLimits(db *store.Store, id string, task Task, m meter, cost int64) erro
 		return err
 	}
 	if cost > 0 && m.Unpriced {
-		return errors.New("이전 사용량 또는 단가를 확인할 수 없어 비용 상한을 적용할 수 없습니다")
+		return lang.Errorf("이전 사용량 또는 단가를 확인할 수 없어 비용 상한을 적용할 수 없습니다")
 	}
 	if task.policy.Tokens > 0 && m.Missing > 0 {
-		return errors.New("이전 사용량을 확인할 수 없어 토큰 상한을 적용할 수 없습니다")
+		return lang.Errorf("이전 사용량을 확인할 수 없어 토큰 상한을 적용할 수 없습니다")
 	}
 	m.Limits = nil
 	return db.ChangeLimits(id, task.StoredSpec(), m, string(task.Controls))
