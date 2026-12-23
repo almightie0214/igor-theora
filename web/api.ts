@@ -1,6 +1,6 @@
 import { say } from './text'
 const roleNames: Record<string, string> = {
-  orchestrator: say('조율자'), implementer: say('구현자'), reviewer: say('리뷰어'), assistant: say('대화'), reader: say('읽기'),
+  orchestrator: say('조율자'), implementer: say('구현자'), reviewer: say('리뷰어'), assistant: say('대화#역할'), reader: say('읽기'),
   judge: say('판정'), 'design-review': say('설계 판정'),
 }
 

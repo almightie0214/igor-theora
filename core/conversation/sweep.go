@@ -26,16 +26,28 @@ func (l *live) leftover(err error) {
 	if err == nil {
 		return
 	}
-	line := "세션 정리 실패: " + err.Error()
-	l.sandboxNotice(line, l.access.cleanupTickets(err)...)
+	l.sandboxNotice(lang.Textf("세션 정리 실패: %w", err), l.access.cleanupTickets(err)...)
 }
 
-func (l *live) sandboxNotice(line string, tickets ...string) {
+// language is the person's. The model's text stays Korean whatever it is.
+func (e *Engine) language() lang.Language { return config.Language(e.Home) }
+
+// notice adds a line to the conversation. The model reads its Korean with the next request.
+func (e *Engine) notice(id string, line *lang.Text, data map[string]any) error {
+	row := map[string]any{"text": line.Error()}
+	if shown := line.In(e.language()); shown != line.Error() {
+		row["shown"] = shown
+	}
+	maps.Copy(row, data)
+	return e.Store.ConversationEvent(id, "notice", "turn", line.Error(), row)
+}
+
+func (l *live) sandboxNotice(line *lang.Text, tickets ...string) {
 	l.recordSandboxNotice(l.c.ID, line, tickets...)
 }
 
-func (e *Engine) recordSandboxNotice(id, line string, tickets ...string) {
-	if record := e.Store.ConversationEvent(id, "notice", "turn", line, map[string]any{"text": line, "grants": tickets}); record != nil {
+func (e *Engine) recordSandboxNotice(id string, line *lang.Text, tickets ...string) {
+	if record := e.notice(id, line, map[string]any{"grants": tickets}); record != nil {
 		e.Report(line, record)
 	}
 }

@@ -27,7 +27,7 @@ const envMap = (text: string) => Object.fromEntries(text.split('\n').filter(l =>
   return at < 0 ? [l.trim(), ''] : [l.slice(0, at).trim(), l.slice(at + 1)]
 }))
 function target(s: Server) {
-  if (s.url) return s.url + (s.token ? ' · ' + say('토큰') + ' ' + mask : '')
+  if (s.url) return s.url + (s.token ? ' · ' + say('토큰#인증') + ' ' + mask : '')
   if (!s.command) return ''
   const env = Object.keys(s.env || {})
   return s.command.map(quote).join(' ') + (env.length ? ' · env ' + env.map(k => k + '=' + mask).join(' ') : '')
@@ -69,7 +69,7 @@ function ServerForm({f, set, test}: {f: Form; set: (f: Form) => void; test: () =
       onChange={e => set({...f, target: e.target.value})}/></label>
     <div className="xbox">{f.kind === 'cmd'
       ? <label className="s-field">env<textarea spellCheck={false} placeholder={say('키=값')} value={f.env} onChange={e => set({...f, env: e.target.value})}/></label>
-      : <label className="s-field">{say('토큰')}<input type="password" autoComplete="off" value={f.token} onChange={e => set({...f, token: e.target.value})}/></label>}</div>
+      : <label className="s-field">{say('토큰#인증')}<input type="password" autoComplete="off" value={f.token} onChange={e => set({...f, token: e.target.value})}/></label>}</div>
     <div className="swrow"><span id="mcp-ext">{say('결과를 읽는 모델을 거쳐 받기')}</span>
       <button type="button" className="sw" role="switch" aria-checked={f.ext} aria-labelledby="mcp-ext" onClick={() => set({...f, ext: !f.ext})}/></div>
     <div className="trow"><button type="button" className="btn" disabled={f.testing} onClick={test}>

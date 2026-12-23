@@ -33,8 +33,9 @@ type Pending struct {
 	ContractText string             `json:"contract_text,omitempty"`
 	RepoInit     *taskloop.RepoInit `json:"repo_init,omitempty"`
 	contractID   string
-	// arguments is the model's call; ask turns it into Name and Summary.
+	// arguments is the model's call and why is the reason to ask; ask turns them into Name, Summary and Reason.
 	arguments string
+	why       *lang.Text
 }
 type Answer struct {
 	Controls json.RawMessage     `json:"controls,omitempty"`
@@ -63,7 +64,7 @@ func (l *live) ask(ctx context.Context, p *Pending) (string, error) {
 	summary, status := p.Summary, "답 기다림"
 	if p.Kind == "permission" {
 		l.describe(p)
-		summary, status = p.Name+" · 허락 묻기", "허락 기다림"
+		summary, status = l.language().Say("%s · 허락 묻기", p.Name), "허락 기다림"
 	}
 	l.mu.Lock()
 	err := l.Store.ConversationEvent(l.c.ID, "ask", p.Kind, summary, p)

@@ -23,20 +23,31 @@ import (
 const skillInstallDir = "skill-install"
 
 func (a *consoleAPI) listSkills(*http.Request) (any, error) {
-	skills, plugins, err := config.LoadSkills(a.home)
-	list := struct {
-		Skills  []config.InstalledSkill `json:"skills"`
-		Plugins []config.Plugin         `json:"plugins"`
-		Error   string                  `json:"error,omitempty"`
-	}{Skills: skills, Plugins: plugins}
-	if list.Skills == nil {
-		list.Skills = []config.InstalledSkill{}
+	type skillRow struct {
+		config.InstalledSkill
+		Error string `json:"error,omitempty"`
 	}
-	if list.Plugins == nil {
-		list.Plugins = []config.Plugin{}
+	type pluginRow struct {
+		config.Plugin
+		Unused []string `json:"unused,omitempty"`
+		Error  string   `json:"error,omitempty"`
 	}
+	l := a.language()
+	installedSkills, installedPlugins, err := config.LoadSkills(a.home)
+	skills, plugins := []skillRow{}, []pluginRow{}
+	for _, s := range installedSkills {
+		skills = append(skills, skillRow{s, l.Error(s.Err)})
+	}
+	for _, p := range installedPlugins {
+		row := pluginRow{Plugin: p, Error: l.Error(p.Err)}
+		for _, part := range p.Unused {
+			row.Unused = append(row.Unused, l.Error(part))
+		}
+		plugins = append(plugins, row)
+	}
+	list := map[string]any{"skills": skills, "plugins": plugins}
 	if err != nil {
-		list.Error = a.language().Error(err)
+		list["error"] = l.Error(err)
 	}
 	return list, nil
 }

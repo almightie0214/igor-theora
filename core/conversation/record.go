@@ -32,12 +32,11 @@ func (l *live) record(ev session.Event) {
 			l.cancel(err)
 		}
 	case ev.Refused != nil:
-		line := ev.Refused.Line()
-		if err := l.Store.ConversationEvent(l.c.ID, "notice", "turn", line, map[string]string{"text": line}); err != nil {
+		if err := l.notice(l.c.ID, ev.Refused.Line(), nil); err != nil {
 			l.cancel(err)
 		}
 	case ev.RunningTools != nil:
-		l.setActivity(toolActivity(ev.RunningTools))
+		l.setActivity(toolActivity(l.language(), ev.RunningTools))
 	case ev.Idle:
 		l.recordIdle(ev.Interrupted)
 	case ev.Request != nil && !ev.Memo:

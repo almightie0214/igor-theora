@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -35,26 +36,30 @@ type consoleOutput struct {
 	clients  map[chan DesktopEvent]bool
 }
 
-func (o *consoleOutput) report(text string, err error) {
+func (o *consoleOutput) report(text *lang.Text, err error) {
+	if err != nil {
+		err = fmt.Errorf("%w: %w", text, err)
+	}
+	line := text.In(config.Language(o.home))
 	o.mu.Lock()
 	if o.closing && err != nil {
 		// The command and shutdown response already deliver the final error.
-		o.failure = errors.Join(o.failure, fmt.Errorf("%s: %w", text, err))
+		o.failure = errors.Join(o.failure, err)
 		o.mu.Unlock()
 		return
 	}
 	if o.closing {
 		select {
-		case o.progress <- text:
+		case o.progress <- line:
 		default:
 		}
 	}
 	o.mu.Unlock()
 	if err != nil {
-		o.failureNotice(fmt.Errorf("%s: %w", text, err))
+		o.failureNotice(err)
 		return
 	}
-	fmt.Fprintln(o.terminal, text)
+	fmt.Fprintln(o.terminal, line)
 }
 
 func (o *consoleOutput) failureNotice(err error) {

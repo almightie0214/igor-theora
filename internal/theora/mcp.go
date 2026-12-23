@@ -53,7 +53,7 @@ func (a *consoleAPI) listMCP(*http.Request) (any, error) {
 	list := struct {
 		Servers []mcpRow `json:"servers"`
 		Error   string   `json:"error,omitempty"`
-	}{Servers: []mcpRow{}, Error: invalid["mcp.json"]}
+	}{Servers: []mcpRow{}, Error: a.language().Error(invalid["mcp.json"])}
 	a.mcpMu.Lock()
 	defer a.mcpMu.Unlock()
 	for _, name := range slices.Sorted(maps.Keys(servers)) {
@@ -63,7 +63,7 @@ func (a *consoleAPI) listMCP(*http.Request) (any, error) {
 	dir, _ := config.SecretsDir(a.profile)
 	for _, name := range slices.Sorted(maps.Keys(invalid)) {
 		if name != "mcp.json" {
-			list.Servers = append(list.Servers, mcpRow{Name: name, State: "err", Detail: strings.Replace(invalid[name], filepath.Join(dir, "mcp.json"), "mcp.json", 1)})
+			list.Servers = append(list.Servers, mcpRow{Name: name, State: "err", Detail: strings.Replace(a.language().Error(invalid[name]), filepath.Join(dir, "mcp.json"), "mcp.json", 1)})
 		}
 	}
 	return list, nil

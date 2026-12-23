@@ -211,7 +211,7 @@ Linux에서는 [소스에서 실행](#소스에서-실행)한 뒤 [첫 대화](#
 
 ## Windows 설치와 제거
 
-설치 프로그램은 앱과 샌드박스를 포함한다. 필요한 프로그램이 없으면 인터넷에서 내려받는다. 설치 위치는 `%LOCALAPPDATA%\Programs\Theora`다. 다시 설치할 때 대화와 설정은 유지되며, 멈춘 Task는 목록에서 직접 다시 실행한다.
+설치 프로그램은 앱과 샌드박스를 포함한다. 필요한 프로그램이 없으면 인터넷에서 내려받는다. 설치 위치는 `%LOCALAPPDATA%\Programs\Theora`다. 다시 설치할 때 대화와 설정은 유지되며, 멈춘 Task는 목록에서 직접 다시 실행한다. 설치 창은 Windows의 표시 언어에 따라 한국어나 영어로 나오고, 처음 설치하면 앱도 그 언어로 열린다. 앱의 언어는 **설정 → 일반**에서 바꾼다.
 
 <details>
 <summary>필요한 프로그램과 설치 오류</summary>
@@ -220,7 +220,7 @@ Linux에서는 [소스에서 실행](#소스에서-실행)한 뒤 [첫 대화](#
 - **[WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)**는 앱 창을 표시한다. 없으면 Microsoft 설치 도우미로 설치한다.
 - **[Theora용 샌드박스](core/sandbox/srt-version.txt)**가 없거나 버전이 다르면 동봉된 파일로 설치한다.
 
-[내려받기 코드](installer/windows/download_windows.go)는 Windows의 WinHTTP를 통해 시스템·사용자 프록시 설정을 따른다. 관리자 단계에서 Node.js와 Git을 받을 때는 받은 양을 표시한다. 두 프로그램은 SHA-256 확인값을 검사한다. [WebView2 검사](installer/windows/verify-webview.ps1)는 Windows 서명, 서명자, Microsoft 루트 인증서와 설치 대상 제품을 모두 확인한다. WebView2를 설치할 수 없으면 설치를 멈춘다. 나머지 도구를 받지 못해도 앱을 설치한다. 해당 기능의 오류와 받을 곳을 확인하고 인터넷 연결 등을 복구한 뒤 설치 파일을 다시 실행한다. 설치 파일에 포함한 코드의 [사용 조건과 고지](installer/windows/NOTICE.txt)는 설치 폴더의 `licenses`에도 있다.
+[내려받기 코드](installer/windows/download_windows.go)는 Windows의 WinHTTP를 통해 시스템·사용자 프록시 설정을 따른다. 관리자 단계에서 Node.js와 Git을 받을 때는 받은 양을 표시한다. 두 프로그램은 SHA-256 확인값을 검사한다. [WebView2 검사](installer/windows/verify-webview.ps1)는 Windows 서명, 서명자, Microsoft 루트 인증서와 설치 대상 제품을 모두 확인한다. WebView2를 설치할 수 없으면 설치를 멈춘다. 나머지 도구를 받지 못해도 앱을 설치한다. 해당 기능의 오류와 받을 곳을 확인하고 인터넷 연결 등을 복구한 뒤 설치 파일을 다시 실행한다. 설치 파일에 포함한 코드의 사용 조건과 고지([한국어](installer/windows/NOTICE.txt), [영어](installer/windows/NOTICE.en.txt))는 설치 폴더의 `licenses`에도 있다.
 
 </details>
 

@@ -26,8 +26,8 @@ type Skill struct {
 // InstalledSkill is a folder under the home's skills; Err says why it cannot be used.
 type InstalledSkill struct {
 	Skill
-	On  bool   `json:"on"` // On makes the skill available to new conversations.
-	Err string `json:"error,omitempty"`
+	On  bool  `json:"on"` // On makes the skill available to new conversations.
+	Err error `json:"-"`
 }
 
 // Plugin is a folder under the home's plugins that bundles skills.
@@ -42,8 +42,8 @@ type Plugin struct {
 	// StartHooks are command lines run when a conversation starts; what they print joins its first input.
 	StartHooks []string `json:"start_hooks,omitempty"`
 	// Unused names the parts Theora does not load, such as MCP servers or hooks of other events.
-	Unused []string `json:"unused,omitempty"`
-	Err    string   `json:"error,omitempty"`
+	Unused []error `json:"-"`
+	Err    error   `json:"-"`
 }
 
 // ItemKind identifies the installation directory and the corresponding off list.
@@ -78,23 +78,16 @@ func LoadSkills(home string) ([]InstalledSkill, []Plugin, error) {
 	for _, name := range names {
 		s, err := ReadSkill(filepath.Join(SkillKind.Dir(home), name))
 		s.Name = name
-		skills = append(skills, InstalledSkill{Skill: s, On: offIndex(off.Skills, name) < 0, Err: errorText(err)})
+		skills = append(skills, InstalledSkill{Skill: s, On: offIndex(off.Skills, name) < 0, Err: err})
 	}
 	var plugins []Plugin
 	names, pluginErr := folders(PluginKind.Dir(home))
 	for _, name := range names {
 		p, err := ReadPlugin(filepath.Join(PluginKind.Dir(home), name))
-		p.Name, p.On, p.Err = name, offIndex(off.Plugins, name) < 0, errorText(err)
+		p.Name, p.On, p.Err = name, offIndex(off.Plugins, name) < 0, err
 		plugins = append(plugins, p)
 	}
 	return skills, plugins, errors.Join(err, listErr, pluginErr)
-}
-
-func errorText(err error) string {
-	if err == nil {
-		return ""
-	}
-	return err.Error()
 }
 
 // ReadOptionalDir lists skills or plugins, treating a missing directory as empty.
@@ -201,8 +194,11 @@ func ReadSkill(dir string) (Skill, error) {
 var pluginManifests = []string{".claude-plugin/plugin.json", ".codex-plugin/plugin.json", ".antigravity-plugin/plugin.json", "plugin.json"}
 
 // pluginParts are plugin components Theora does not load, named as the console shows them.
-var pluginParts = []struct{ path, name string }{
-	{"agents", "에이전트"}, {"commands", "명령"}, {".mcp.json", "MCP"}, {"mcp.json", "MCP"},
+var pluginParts = []struct {
+	paths []string
+	name  error
+}{
+	{[]string{"agents"}, lang.Errorf("에이전트")}, {[]string{"commands"}, lang.Errorf("슬래시 명령")}, {[]string{".mcp.json", "mcp.json"}, errors.New("MCP")},
 }
 
 // IsPlugin tells a plugin folder: one with a manifest or a skills, rules or hooks folder.
@@ -232,24 +228,24 @@ func ReadPlugin(dir string) (Plugin, error) {
 		break
 	}
 	for _, part := range pluginParts {
-		if _, err := os.Stat(filepath.Join(dir, part.path)); err == nil && !slices.Contains(p.Unused, part.name) {
+		if slices.ContainsFunc(part.paths, func(name string) bool { _, err := os.Stat(filepath.Join(dir, name)); return err == nil }) {
 			p.Unused = append(p.Unused, part.name)
 		}
 	}
-	var problems []string
+	var problems lang.List
 	rules, offRules, ruleErr := pluginRules(dir)
 	start, hooks, hookErr := pluginHooks(dir)
 	p.Rules, p.StartHooks, p.Unused = rules, start, slices.Concat(p.Unused, offRules, hooks)
 	for _, err := range []error{ruleErr, hookErr} {
 		if err != nil {
-			problems = append(problems, err.Error())
+			problems = append(problems, err)
 		}
 	}
 	names, err := folders(filepath.Join(dir, "skills"))
 	for _, name := range names {
 		s, err := ReadSkill(filepath.Join(dir, "skills", name))
 		if err != nil {
-			problems = append(problems, name+": "+err.Error())
+			problems = append(problems, fmt.Errorf("%s: %w", name, err))
 			continue
 		}
 		s.Name = name
@@ -259,7 +255,7 @@ func ReadPlugin(dir string) (Plugin, error) {
 		err = lang.Errorf("Theora가 쓸 스킬·규칙·시작 훅이 없음")
 	}
 	if len(problems) > 0 {
-		err = errors.Join(err, errors.New(strings.Join(problems, " · ")))
+		err = errors.Join(err, problems)
 	}
 	return p, err
 }

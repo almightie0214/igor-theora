@@ -214,7 +214,7 @@ func RepairRegistration(ctx context.Context, home string, profile bool) error {
 	if _, err = MatchingAdminHelper(runtime); err != nil {
 		return err
 	}
-	code, err := runElevated(admin, []string{"admin", "register"}, filepath.Dir(admin))
+	code, err := runElevated(admin, []string{"admin", "register", string(config.Language(home))}, filepath.Dir(admin))
 	if err != nil {
 		return err
 	}
@@ -319,7 +319,7 @@ func runSRTWin(ctx context.Context, stall time.Duration, exe string, args ...str
 	}
 	defer job.close()
 	exited := job.exit()
-	err = job.watch(ctx, exited, nil, stall, &size, "srt-win "+strings.Join(args, " "))
+	err = job.watch(ctx, exited, nil, stall, &size, fmt.Errorf("srt-win %s", strings.Join(args, " ")))
 	if err != nil {
 		return nil, "", err
 	}

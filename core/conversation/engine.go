@@ -35,7 +35,7 @@ import (
 var contract string
 
 type Options struct {
-	Report          func(string, error)
+	Report          func(*lang.Text, error)
 	Home, Worker    string
 	Profile         string // the user profile: its secrets stay out of reach, ~ in paths names it
 	Store           *store.Store
@@ -203,7 +203,7 @@ func (e *Engine) Close() {
 	e.boxMu.Lock()
 	for id := range e.retained {
 		if err := e.releaseReposLocked(id); err != nil {
-			e.Report("저장소 쓰기 권한 회수 실패", err)
+			e.Report(lang.Textf("저장소 쓰기 권한 회수 실패"), err)
 		}
 	}
 	e.boxMu.Unlock()
@@ -395,7 +395,7 @@ func (e *Engine) startLocked(c store.Conversation, branch string) {
 		if e.ctx.Err() != nil || errors.Is(err, errSessionEnd) {
 			l.status("idle", "기다림")
 		} else if err != nil {
-			l.status("error", err.Error())
+			l.status("error", e.language().Error(err))
 		}
 		delete(e.active, c.ID)
 		cancel(nil)
@@ -409,6 +409,7 @@ func (e *Engine) startLocked(c store.Conversation, branch string) {
 		}
 	})
 }
+
 func (l *live) status(state, summary string) {
 	if err := l.Store.ConversationEvent(l.c.ID, state, "status", summary); err != nil {
 		l.cancel(err)
@@ -495,8 +496,8 @@ func (l *live) configure(ctx context.Context, branch string, worker *executor, s
 		s.Brief += l.pluginInput(ctx, worker, settings.Stall)
 	}
 	servers, warnings := config.LoadMCP(l.Profile)
-	for name, msg := range warnings {
-		s.Brief += "\nMCP " + name + ": " + msg
+	for name, problem := range warnings {
+		s.Brief += "\nMCP " + name + ": " + problem.Error()
 	}
 	s.Tools.OpenExecutor = func() (session.Executor, error) { return worker, nil }
 	s.Tools.Harness, s.Tools.MCP, s.Tools.Stall = l.tools(), servers, settings.Stall

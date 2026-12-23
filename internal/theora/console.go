@@ -366,12 +366,12 @@ func (a *consoleAPI) watch(ctx context.Context, cursor store.PushCursor) {
 func (a *consoleAPI) reportTasks(after int64) int64 {
 	ids, next, err := a.db.UnansweredTaskNotices(after)
 	if err != nil {
-		a.output.report(a.language().Say("Task 결과 보고 확인 실패"), err)
+		a.output.report(lang.Textf("Task 결과 보고 확인 실패"), err)
 		return after
 	}
 	for _, id := range ids {
 		if err := a.conversations.Wake(id); err != nil && a.ctx.Err() == nil {
-			a.output.report(a.language().Say("%s: Task 결과 보고 시작 실패", id), err)
+			a.output.report(lang.Textf("%s: Task 결과 보고 시작 실패", id), err)
 		}
 	}
 	return next

@@ -22,8 +22,8 @@ func skillInput(home string) string {
 		if !s.On {
 			continue
 		}
-		if s.Err != "" {
-			fmt.Fprintf(&broken, "스킬 %s를 쓸 수 없음: %s\n", s.Name, s.Err)
+		if s.Err != nil {
+			fmt.Fprintf(&broken, "스킬 %s를 쓸 수 없음: %v\n", s.Name, s.Err)
 			continue
 		}
 		line(s.Name, s.Description, s.Path)
@@ -32,8 +32,8 @@ func skillInput(home string) string {
 		if !p.On {
 			continue
 		}
-		if p.Err != "" {
-			fmt.Fprintf(&broken, "플러그인 %s의 일부를 쓸 수 없음: %s\n", p.Name, p.Err)
+		if p.Err != nil {
+			fmt.Fprintf(&broken, "플러그인 %s의 일부를 쓸 수 없음: %v\n", p.Name, p.Err)
 		}
 		for _, s := range p.Skills {
 			line(p.Name+":"+s.Name, s.Description, s.Path)

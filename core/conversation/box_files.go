@@ -98,10 +98,10 @@ func (x *executor) openBox(life context.Context, scope writeScope, policy sandbo
 
 type startError struct{ start, cleanup error }
 
-func (e *startError) Error() string {
-	return e.start.Error() + " · 정리 실패: " + e.cleanup.Error()
+func (e *startError) Error() string { return e.Unwrap().Error() }
+func (e *startError) Unwrap() error {
+	return lang.Errorf("%w · 정리 실패: %w", e.start, e.cleanup)
 }
-func (e *startError) Unwrap() []error { return []error{e.start, e.cleanup} }
 
 func (l *live) boxPolicy(home string, scope writeScope, policy *sandbox.Policy) (boxRecord, error) {
 	var record boxRecord
@@ -111,7 +111,7 @@ func (l *live) boxPolicy(home string, scope writeScope, policy *sandbox.Policy) 
 			return record, err
 		}
 		if !sameDirectory(actual, root) {
-			return record, fmt.Errorf("%s: %s", root, boundaryChanged)
+			return record, fmt.Errorf("%s: %w", root, errBoundaryChanged)
 		}
 		if inside(home, root) || inside(root, home) {
 			policy.DenyWrite = []string{home}

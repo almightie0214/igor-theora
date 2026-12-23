@@ -70,15 +70,12 @@ type orderDoc struct {
 }
 
 // A broken order can still be displayed numerically, but cannot be used as the basis for a write.
-func readOrder(dir string) (orderDoc, string, error) {
-	order, err := readOrderForUpdate(dir)
-	if err == nil {
-		return order, "", nil
+func readOrder(dir string) (order orderDoc, warning, err error) {
+	order, err = readOrderForUpdate(dir)
+	if _, ok := errors.AsType[*os.PathError](err); ok || err == nil {
+		return order, nil, err
 	}
-	if _, ok := errors.AsType[*os.PathError](err); ok {
-		return orderDoc{}, "", err
-	}
-	return orderDoc{}, err.Error(), nil
+	return orderDoc{}, err, nil
 }
 
 func readOrderForUpdate(dir string) (orderDoc, error) {

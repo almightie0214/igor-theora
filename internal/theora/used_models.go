@@ -210,7 +210,7 @@ func (a *consoleAPI) usedProviders(ctx context.Context, c *usedCatalog, mode loo
 	var jobs []*catalogJob
 	for _, id := range slices.Sorted(maps.Keys(byProvider)) {
 		group := byProvider[id]
-		if !slices.ContainsFunc(group, func(account provider.AccountInfo) bool { return account.AuthError == "" }) {
+		if !slices.ContainsFunc(group, func(account provider.AccountInfo) bool { return account.AuthError == nil }) {
 			continue
 		}
 		p, ok := registry.Find(id)

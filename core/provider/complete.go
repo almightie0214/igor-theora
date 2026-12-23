@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"slices"
@@ -23,9 +22,9 @@ type accounts struct {
 	providers    Registry
 	measureLocks sync.Map // [provider, model] to *sync.Mutex
 	measured     sync.Map // [provider, model, account] measured in this process
-	reported     sync.Map // target check failures already written to progress
+	reported     sync.Map // target check failures already reported
 	states       StateStore
-	progress     io.Writer
+	report       func(error)
 	dir          string
 	http         *http.Client
 	mu           sync.Mutex
@@ -225,7 +224,7 @@ func (pool *accounts) skipTarget(err error) bool {
 		return errors.Is(err, codex.ErrClientVersion) || accountBlocked(err)
 	}
 	if _, shown := pool.reported.LoadOrStore(err.Error(), true); !shown {
-		fmt.Fprintln(pool.progress, err)
+		pool.report(err)
 	}
 	return true
 }

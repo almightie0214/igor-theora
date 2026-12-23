@@ -30,20 +30,20 @@ func (r Rule) Same(other Rule) bool {
 }
 
 type Decision struct {
-	Effect  string `json:"effect"`
-	Rule    *Rule  `json:"rule,omitempty"`
-	Reason  string `json:"reason,omitempty"`
-	Outside bool   `json:"-"`
-	Path    string `json:"-"`
+	Effect  string
+	Rule    *Rule
+	Reason  *lang.Text
+	Outside bool
+	Path    string
 }
 
 func (r *Rule) decision() Decision {
 	d := Decision{Effect: r.Effect, Rule: r}
 	if r.Locked && r.Effect == "ask" {
 		if r.Action == "write" {
-			d.Reason = "Git 설정이나 훅을 바꿀 수 있는 경로"
+			d.Reason = lang.Textf("Git 설정이나 훅을 바꿀 수 있는 경로")
 		} else {
-			d.Reason = "Task 등록에는 승인이 필요함"
+			d.Reason = lang.Textf("Task 등록에는 승인이 필요함")
 		}
 	}
 	return d

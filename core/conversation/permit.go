@@ -106,21 +106,24 @@ func (l *live) permit(ctx context.Context, call codex.Item, read func(string) (s
 }
 
 // askTools say what an asked tool call does. An MCP call is named by its action.
-var askTools = map[string]string{
-	"read": "파일 읽기", "search": "파일 찾기", "write": "파일 쓰기", "edit": "파일 편집", "shell": "셸",
-	"network": "네트워크", "web_read": "웹 읽기", "web_search": "웹 검색", "mcp": "MCP",
-	"task_add": "Task 등록", "task_run": "Task 다시 실행", "task_stop": "Task 멈춤", "task_status": "Task 상태 보기",
-	"task_record": "Task 기록 읽기", "tell": "Task에 말 전하기", "todo": "할 일 목록 바꾸기",
-	"canvas_put": "캔버스에 넣을 파일 읽기",
+var askTools = map[string]*lang.Text{
+	"read": lang.Textf("파일 읽기"), "search": lang.Textf("파일 찾기"), "write": lang.Textf("파일 쓰기"), "edit": lang.Textf("파일 편집"), "shell": lang.Textf("셸"),
+	"network": lang.Textf("네트워크"), "web_read": lang.Textf("웹 읽기"), "web_search": lang.Textf("웹 검색"), "mcp": lang.Textf("MCP"),
+	"task_add": lang.Textf("Task 등록"), "task_run": lang.Textf("Task 다시 실행"), "task_stop": lang.Textf("Task 멈춤"), "task_status": lang.Textf("Task 상태 보기"),
+	"task_record": lang.Textf("Task 기록 읽기"), "tell": lang.Textf("Task에 말 전하기"), "todo": lang.Textf("할 일 목록 바꾸기"),
+	"canvas_put": lang.Textf("캔버스에 넣을 파일 읽기"),
 }
 
 // askLabels name the harness tools' arguments on a permission card, in the
 // order the card lists them.
-var askLabels = []struct{ key, label string }{
-	{"path", "경로"}, {"url", "주소"}, {"query", "검색어"}, {"question", "질문"},
-	{"pattern", "찾을 정규식"}, {"glob", "파일 범위"}, {"text", "전할 말"},
-	{"read_id", "원본 읽기 번호"}, {"patch", "줄별 변경"}, {"edits", "교체 목록"}, {"old", "바꿀 부분"}, {"new", "바꿀 내용"}, {"content", "내용"}, {"items", "할 일"},
-	{"name", "캔버스 화면 이름"},
+var askLabels = []struct {
+	key   string
+	label *lang.Text
+}{
+	{"path", lang.Textf("경로")}, {"url", lang.Textf("주소")}, {"query", lang.Textf("검색어")}, {"question", lang.Textf("질문")},
+	{"pattern", lang.Textf("찾을 정규식")}, {"glob", lang.Textf("파일 범위")}, {"text", lang.Textf("전할 말")},
+	{"read_id", lang.Textf("원본 읽기 번호")}, {"patch", lang.Textf("줄별 변경")}, {"edits", lang.Textf("교체 목록")}, {"old", lang.Textf("바꿀 부분")}, {"new", lang.Textf("바꿀 내용")}, {"content", lang.Textf("내용")}, {"items", lang.Textf("할 일")},
+	{"name", lang.Textf("캔버스 화면 이름")},
 }
 
 // describe fills a permission ask's Name, which its card, record, conversation
@@ -129,7 +132,9 @@ var askLabels = []struct{ key, label string }{
 // An MCP tool's arguments keep their own names. A Task registration shows its
 // specification and a shell ask its command instead.
 func (l *live) describe(p *Pending) {
-	name := cmp.Or(askTools[p.Tool], askTools[p.Action], p.Tool)
+	language := l.language()
+	p.Reason = p.why.In(language)
+	name := cmp.Or(cmp.Or(askTools[p.Tool], askTools[p.Action]).In(language), p.Tool)
 	var args map[string]json.RawMessage
 	argsErr := json.Unmarshal([]byte(cmp.Or(p.arguments, "{}")), &args)
 	var id string
@@ -169,7 +174,7 @@ func (l *live) describe(p *Pending) {
 	if p.Action != "mcp" {
 		for _, a := range askLabels {
 			if _, ok := args[a.key]; ok {
-				line(a.key, a.label)
+				line(a.key, a.label.In(language))
 			}
 		}
 	}
@@ -183,9 +188,9 @@ func (l *live) taskName(id string) string {
 	title, err := l.Store.TaskTitle(id)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		return id + " (없는 Task)"
+		return l.language().Say("%s (없는 Task)", id)
 	case err != nil:
-		return id + " (제목을 읽지 못함: " + err.Error() + ")"
+		return l.language().Say("%s (제목을 읽지 못함: %w)", id, err)
 	}
 	return strings.TrimSpace(id + " " + title)
 }
@@ -385,7 +390,7 @@ func (l *live) authorize(ctx context.Context, p Pending) (string, error) {
 		return "", err
 	}
 	if d.Effect == "deny" {
-		return "error: " + cmp.Or(d.Reason, "권한 규칙으로 거부됨"), nil
+		return "error: " + cmp.Or(d.Reason, lang.Textf("권한 규칙으로 거부됨")).Error(), nil
 	}
 	if d.Effect == "ask" {
 		if out, err := l.confirmDecision(ctx, p, d, mode); err != nil || out != "" {
@@ -398,10 +403,10 @@ func (l *live) authorize(ctx context.Context, p Pending) (string, error) {
 	return "", nil
 }
 
-const boundaryChanged = "권한 또는 대상 경로가 바뀌어 거부됨"
+var errBoundaryChanged = lang.Textf("권한 또는 대상 경로가 바뀌어 거부됨")
 
 func (l *live) confirmDecision(ctx context.Context, p Pending, d permission.Decision, mode string) (string, error) {
-	p.Kind, p.Rule, p.Reason = "permission", d.Rule, d.Reason
+	p.Kind, p.Rule, p.why = "permission", d.Rule, d.Reason
 	if out, err := l.ask(ctx, &p); err != nil || out != "" {
 		return out, err
 	}
@@ -410,7 +415,7 @@ func (l *live) confirmDecision(ctx context.Context, p Pending, d permission.Deci
 		return "", err
 	}
 	if changedBoundary(d, now) {
-		return "error: " + boundaryChanged, nil
+		return "error: " + errBoundaryChanged.Error(), nil
 	}
 	return "", nil
 }

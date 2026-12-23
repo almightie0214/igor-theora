@@ -235,7 +235,7 @@ func execute(ctx context.Context, args []string, home, profile string, db *store
 		if err != nil {
 			return err
 		}
-		return roles.RefreshModels(ctx, filter, out)
+		return roles.RefreshModels(ctx, config.Language(home), filter, out)
 	}
 }
 

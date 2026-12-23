@@ -257,11 +257,8 @@ func (e *Engine) CloseTerminals(id string) {
 	}
 	wg.Wait()
 	for c, errs := range failed {
-		line := "터미널 셸 정리 실패: " + errors.Join(errs...).Error()
-		e.Report(c+" 터미널 셸 정리 실패", errors.Join(errs...))
-		if record := e.Store.ConversationEvent(c, "notice", "turn", line, map[string]string{"text": line}); record != nil {
-			e.Report(c+" "+line, record)
-		}
+		line, err := lang.Textf("터미널 셸 정리 실패"), errors.Join(errs...)
+		e.Report(lang.Textf("%s %w", c, line), errors.Join(err, e.notice(c, lang.Textf("%w: %w", line, err), nil)))
 	}
 }
 

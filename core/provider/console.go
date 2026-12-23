@@ -130,9 +130,10 @@ func editConsole(ctx context.Context, dir string, edit func([]consoleRecord) ([]
 }
 
 // shownError is safe to show: it names what failed without carrying a cookie or key.
-type shownError struct{ text string }
+type shownError struct{ cause error }
 
-func (e *shownError) Error() string { return e.text }
+func (e *shownError) Error() string { return e.cause.Error() }
+func (e *shownError) Unwrap() error { return e.cause }
 
 // Keep the key's organization even if its console session needs to be renewed.
 func anthropicQuota(ctx context.Context, c *codex.Client, client *http.Client, records []consoleRecord) (codex.Quota, error) {
@@ -141,7 +142,7 @@ func anthropicQuota(ctx context.Context, c *codex.Client, client *http.Client, r
 		return codex.Quota{}, err
 	}
 	if org == "" {
-		return codex.Quota{}, &shownError{"API 응답에 조직 ID가 없어 잔액을 조회할 수 없습니다"}
+		return codex.Quota{}, &shownError{lang.Errorf("API 응답에 조직 ID가 없어 잔액을 조회할 수 없습니다")}
 	}
 	q := codex.Quota{OrganizationID: org}
 	for _, r := range records {
@@ -153,9 +154,9 @@ func anthropicQuota(ctx context.Context, c *codex.Client, client *http.Client, r
 			if ctx.Err() != nil {
 				return codex.Quota{}, ctx.Err()
 			}
-			return q, &shownError{err.Error()}
+			return q, &shownError{err}
 		}
 		return q, nil
 	}
-	return q, &shownError{"이 API 키의 조직과 연결된 Claude Console 로그인이 없습니다"}
+	return q, &shownError{lang.Errorf("이 API 키의 조직과 연결된 Claude Console 로그인이 없습니다")}
 }

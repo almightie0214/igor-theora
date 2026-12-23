@@ -138,7 +138,7 @@ func machine(actions []string) error {
 	err = errors.Join(err, removeFile(filepath.Join(payload, "download.txt")))
 	err = errors.Join(err, os.RemoveAll(dir))
 	if err != nil {
-		return errors.Join(err, os.WriteFile(filepath.Join(payload, "failure.txt"), []byte(err.Error()), 0600))
+		return errors.Join(err, os.WriteFile(filepath.Join(payload, "failure.txt"), []byte(language.Error(err)), 0600))
 	}
 	return nil
 }

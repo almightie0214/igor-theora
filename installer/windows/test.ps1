@@ -83,7 +83,7 @@ Assert-Path $store $false
 & (Join-Path $PWD '.theora\setup\theora-setup.exe') remove
 if ($LASTEXITCODE) { throw 'Cleanup on an unregistered machine failed' }
 Assert-Path $store $false
-Invoke-Wizard $setup '' install
+Invoke-Wizard $setup '/LANG=en' install
 Assert-Installed $true
 $log = "$env:RUNNER_TEMP\measure.log"
 $proc = Start-Process -WindowStyle Hidden -FilePath $app -ArgumentList '--port 0 --measure 3' -Wait -PassThru -RedirectStandardError $log
@@ -108,10 +108,11 @@ while (!(Get-NetTCPConnection -State Listen -LocalAddress 127.0.0.1 -OwningProce
     if ($live.HasExited -or $idle.Elapsed.TotalSeconds -gt 60) { throw 'No desktop server before reinstall' }
     Start-Sleep -Milliseconds 200
 }
-Invoke-Wizard $setup '' reinstall
-foreach ($text in '설치 위치', '먼저 앱과 서버를 끝내고', '앱과 서버의 종료 응답 대기') {
+# The app keeps the language of the first setup, whatever this one speaks.
+Invoke-Wizard $setup '/LANG=ko' reinstall
+foreach ($text in '설치 위치', '먼저 앱과 서버를 끝내고', 'Waiting for the app and server to answer the quit request') {
     if (!(Select-String -Quiet -SimpleMatch -LiteralPath "$env:RUNNER_TEMP\reinstall.log" -Pattern $text)) {
-        throw "Missing Korean wizard text: $text"
+        throw "Missing wizard text: $text"
     }
 }
 if (!$live.HasExited) { throw 'Reinstall did not stop the running app' }

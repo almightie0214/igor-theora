@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/almightie0214/igor-theora/core/judge"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/session"
 )
@@ -26,14 +27,14 @@ func (l *live) reviewDecision(ctx context.Context, p Pending, d permission.Decis
 	if effect == "deny" {
 		l.judgeDenials++
 		l.judgeChanged = true
-		return permission.Decision{Effect: "deny", Reason: "도구 호출 막힘: " + p.Tool + " — " + reason}, nil
+		return permission.Decision{Effect: "deny", Reason: lang.Textf("도구 호출 막힘: %s — %w", p.Tool, reason)}, nil
 	}
 	now, err := l.decision(p, mode)
 	if err != nil {
 		return d, err
 	}
 	if changedBoundary(d, now) {
-		return permission.Decision{Effect: "deny", Reason: boundaryChanged}, nil
+		return permission.Decision{Effect: "deny", Reason: errBoundaryChanged}, nil
 	}
 	if now.Effect == "ask" {
 		return now, nil
@@ -42,7 +43,7 @@ func (l *live) reviewDecision(ctx context.Context, p Pending, d permission.Decis
 	return d, nil
 }
 
-func (l *live) judgeAction(ctx context.Context, p Pending, d permission.Decision) (string, string) {
+func (l *live) judgeAction(ctx context.Context, p Pending, d permission.Decision) (string, *lang.Text) {
 	action := judge.Action{Tool: p.Tool, Dir: cmp.Or(p.Dir, l.c.Repo)}
 	if p.Action == "shell" {
 		action.Command, action.Env, action.Scope = p.Target, p.Env, p.Scope
@@ -52,23 +53,23 @@ func (l *live) judgeAction(ctx context.Context, p Pending, d permission.Decision
 		if ok, reason := checker.ReadOnly(ctx, action); !ok {
 			return "ask", reason
 		}
-		return "allow", ""
+		return "allow", nil
 	}
 	if l.judgeDenials >= judgeDenialLimit {
-		return "ask", "판정 모델이 3번 연달아 거부하여 확인이 필요함"
+		return "ask", lang.Textf("판정 모델이 %d번 연달아 거부하여 확인이 필요함", judgeDenialLimit)
 	}
 	if p.Action == "write" {
 		action.Path = d.Path
 		_, err := os.Stat(action.Path)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return "ask", "판정 실패: 대상 파일의 상태를 확인할 수 없음"
+			return "ask", lang.Textf("판정 실패: 대상 파일의 상태를 확인할 수 없음")
 		}
 		action.Exists = new(err == nil)
 	}
 	action.Project = l.c.Repo
 	words, err := l.recentJudgeWords(ctx)
 	if err != nil {
-		return "ask", "판정 실패: 최근 대화를 읽을 수 없음 · " + err.Error()
+		return "ask", lang.Textf("판정 실패: 최근 대화를 읽을 수 없음 · %w", err)
 	}
 	action.Conversation = words
 	return checker.ReviewAction(ctx, action)

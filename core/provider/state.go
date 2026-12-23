@@ -2,9 +2,9 @@ package provider
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type StateStore interface {
@@ -45,6 +45,6 @@ func (a *account) saved(err error) {
 	if err != nil {
 		a.pool.mu.Lock()
 		defer a.pool.mu.Unlock()
-		fmt.Fprintf(a.pool.progress, "%s/%s 계정 상태 저장 실패: %q\n", a.provider, AccountName(a.pool.dir, a.key), err.Error())
+		a.pool.report(lang.Errorf("%s/%s 계정 상태 저장 실패: %w", a.provider, AccountName(a.pool.dir, a.key), err))
 	}
 }

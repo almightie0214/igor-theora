@@ -62,8 +62,15 @@ func Languages() []Language {
 // Name is what the language calls itself.
 func (l Language) Name() string { return l.Say("한국어") }
 
-// Say writes a Korean fmt format in l. A sentence without a translation stays Korean.
+// Say writes a Korean fmt format in l, with every error and Text among its values in l too. A sentence
+// without a translation stays Korean.
 func (l Language) Say(format string, args ...any) string {
+	args = slices.Clone(args)
+	for i, arg := range args {
+		if inner, ok := arg.(error); ok {
+			args[i] = l.Error(inner)
+		}
+	}
 	if t, ok := tables()[l][format]; ok {
 		format = t.Other
 		if i := slices.IndexFunc(args, isInt); t.One != "" && i >= 0 && fmt.Sprint(args[i]) == "1" {
@@ -81,33 +88,51 @@ func isInt(v any) bool {
 	return false
 }
 
-type sentence struct {
+// Text is a sentence whose reader is not known yet. The model and the records read its Korean; In puts
+// it in the person's language.
+type Text struct {
 	format string
 	args   []any
 	korean error
 }
 
-func (s *sentence) Error() string { return s.korean.Error() }
-func (s *sentence) Unwrap() error { return s.korean }
-
-// Errorf is fmt.Errorf for an error a person reads: it reads in Korean, and Language.Error translates it.
-func Errorf(format string, args ...any) error {
-	return &sentence{format, args, fmt.Errorf(format, args...)}
+func Textf(format string, args ...any) *Text {
+	return &Text{format, args, fmt.Errorf(format, args...)}
 }
 
-// Error reads err in l, with every Errorf sentence inside it translated.
+// In is empty for no text.
+func (t *Text) In(l Language) string {
+	if t == nil {
+		return ""
+	}
+	return l.Say(t.format, t.args...)
+}
+
+func (t *Text) Error() string { return t.korean.Error() }
+func (t *Text) Unwrap() error { return t.korean }
+
+// Errorf is fmt.Errorf for an error a person reads: it reads in Korean, and Language.Error translates it.
+func Errorf(format string, args ...any) error { return Textf(format, args...) }
+
+// List reads its errors on one line.
+type List []error
+
+func (list List) Error() string {
+	texts := make([]string, len(list))
+	for i, err := range list {
+		texts[i] = err.Error()
+	}
+	return strings.Join(texts, " · ")
+}
+func (list List) Unwrap() []error { return list }
+
+// Error reads err in l, with every Text inside it translated.
 func (l Language) Error(err error) string {
 	if err == nil {
 		return ""
 	}
-	if s, ok := err.(*sentence); ok {
-		args := slices.Clone(s.args)
-		for i, arg := range args {
-			if inner, ok := arg.(error); ok {
-				args[i] = l.Error(inner)
-			}
-		}
-		return l.Say(s.format, args...)
+	if t, ok := err.(*Text); ok {
+		return t.In(l)
 	}
 	text := err.Error()
 	for _, inner := range unwrap(err) {

@@ -65,16 +65,16 @@ func (f accountFile) command(p codex.Provider) agentcli.Command {
 func (f accountFile) cliInfo(p codex.Provider) AccountInfo {
 	info := AccountInfo{Provider: p.ID, Key: f.key, Name: f.name, Kind: "cli", Revision: f.revision}
 	if _, err := exec.LookPath(p.Command); err != nil {
-		info.AuthError = err.Error()
+		info.AuthError = err
 	}
 	return info
 }
 
 // Probe official commands only on user status requests. Custom agents authenticate externally.
-func (registry Registry) AccountStatus(ctx context.Context, dir string) ([]AccountInfo, string, error) {
-	rows, warning, err := registry.Accounts(dir)
+func (registry Registry) AccountStatus(ctx context.Context, dir string) (rows []AccountInfo, warning, err error) {
+	rows, warning, err = registry.Accounts(dir)
 	for i, v := range rows {
-		if v.Kind != "cli" || strings.HasPrefix(v.Provider, "acp:") || v.AuthError != "" {
+		if v.Kind != "cli" || strings.HasPrefix(v.Provider, "acp:") || v.AuthError != nil {
 			continue
 		}
 		p, _ := registry.Find(v.Provider)
@@ -84,7 +84,7 @@ func (registry Registry) AccountStatus(ctx context.Context, dir string) ([]Accou
 			rows[i].Email, err = cmd.Status(ctx)
 			return err
 		}); e != nil {
-			rows[i].AuthError = p.ID + " 로그인 상태 확인 실패: " + e.Error()
+			rows[i].AuthError = lang.Errorf("%s 로그인 상태 확인 실패: %w", p.ID, e)
 		}
 	}
 	return rows, warning, err
@@ -280,7 +280,7 @@ func (a *account) exchangeCLI(ctx context.Context, cmd agentcli.Command, req *co
 	advance, query := a.outcome(t.Model, res, err)
 	if query {
 		if e := refreshQuota(ctx, cmd.Provider, f, nil, a.pool.states, nil); e != nil {
-			fmt.Fprintln(a.pool.progress, cmd.Provider.ID, e)
+			a.pool.report(fmt.Errorf("%s %w", cmd.Provider.ID, e))
 		}
 	}
 	return res, err, advance

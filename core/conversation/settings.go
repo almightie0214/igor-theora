@@ -46,7 +46,7 @@ func (e *Engine) SetMode(id, mode string) error {
 	}
 	if err == nil && mode == "full" {
 		if cleanup := e.releaseRepos(id); cleanup != nil {
-			e.recordSandboxNotice(id, "저장소 쓰기 권한 회수 실패: "+cleanup.Error(), e.access.cleanupTickets(cleanup)...)
+			e.recordSandboxNotice(id, lang.Textf("저장소 쓰기 권한 회수 실패: %w", cleanup), e.access.cleanupTickets(cleanup)...)
 		}
 	}
 	return err
@@ -117,9 +117,8 @@ func (e *Engine) SetModel(id string, t config.ChatTarget) error {
 	if c.Model.Provider == "" || c.Model.Provider == t.Provider {
 		return nil
 	}
-	line := fmt.Sprintf("사람이 대화 모델을 %s/%s(%s)에서 %s/%s(%s)로 바꿈 · 말과 도구 결과는 이어지고, %s의 추론 기록은 %s에 넘어가지 않음",
-		c.Model.Provider, c.Model.Model, c.Model.Effort, t.Provider, t.Model, t.Effort, c.Model.Provider, t.Provider)
-	return e.Store.ConversationEvent(id, "notice", "turn", line, map[string]string{"text": line})
+	return e.notice(id, lang.Textf("사람이 대화 모델을 %s/%s(%s)에서 %s/%s(%s)로 바꿈 · 말과 도구 결과는 이어지고, %s의 추론 기록은 %s에 넘어가지 않음",
+		c.Model.Provider, c.Model.Model, c.Model.Effort, t.Provider, t.Model, t.Effort, c.Model.Provider, t.Provider), nil)
 }
 func (e *Engine) loadRules() (*permission.Rules, error) {
 	if e.rules != nil {

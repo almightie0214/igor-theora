@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -70,14 +69,14 @@ func (r *Role) lookupModel(ctx context.Context, id, model string, force bool) (c
 	if info.Window > 0 && (lookupErr == nil || info.Configured) {
 		return info, nil
 	}
-	reason := "목록에 없음"
+	reason := lang.Errorf("목록에 없음")
 	switch {
 	case accountBlocked(lookupErr):
 		return codex.Model{}, lookupErr
 	case lookupErr != nil:
-		reason = "목록 조회 실패"
+		reason = lang.Errorf("목록 조회 실패")
 	case exists:
-		reason = "목록에 컨텍스트 크기가 없습니다. 설정의 이 대상에 context_window를 적으세요"
+		reason = lang.Errorf("목록에 컨텍스트 크기가 없습니다. 설정의 이 대상에 context_window를 적으세요")
 	}
 	problem := &codex.ErrTargetSetting{Role: r.name, Target: id + "/" + model, Reason: reason}
 	if lookupErr != nil {
@@ -110,7 +109,7 @@ func RefreshCatalog(ctx context.Context, dir string, p codex.Provider, client *h
 		client = codex.NewHTTPClient(120 * time.Second)
 		defer client.CloseIdleConnections()
 	}
-	pool := &accounts{providers: Registry{p}, dir: dir, http: client, states: states, files: map[string]*account{}, progress: io.Discard}
+	pool := &accounts{providers: Registry{p}, dir: dir, http: client, states: states, files: map[string]*account{}, report: func(error) {}}
 	lookupErr, err := pool.refreshCatalog(ctx, p, "", force)
 	return errors.Join(lookupErr, err)
 }

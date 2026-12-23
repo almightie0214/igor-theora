@@ -100,8 +100,7 @@ func (l *live) prepareTurnBackup(ctx context.Context, seq int) (files bool, err 
 // keeps later sessions of the same turn from trying again.
 func (l *live) loseTurn(cause error) error {
 	l.fileTurn = false
-	line := "이 턴은 되돌릴 수 없음 · 턴 백업 실패: " + cause.Error()
-	return l.Store.ConversationEvent(l.c.ID, "notice", "turn", line, map[string]any{"text": line, "lost_turn": l.backedUp})
+	return l.notice(l.c.ID, lang.Textf("이 턴은 되돌릴 수 없음 · 턴 백업 실패: %w", cause), map[string]any{"lost_turn": l.backedUp})
 }
 
 // captureTurn removes the refs of a capture that did not finish, so the

@@ -11,11 +11,11 @@ import (
 )
 
 func (r *run) loadMCP() error {
-	var invalid map[string]string
+	var invalid map[string]error
 	r.mcp, invalid = config.LoadMCP(r.opts.Profile)
 	r.mcpDropped = map[string]bool{}
 	for _, name := range slices.Sorted(maps.Keys(invalid)) {
-		status := session.MCPStatus{Name: name, Error: invalid[name]}
+		status := session.MCPStatus{Name: name, Error: invalid[name].Error()}
 		r.mcpWarnings += "\n" + status.String()
 		if err := r.recordMCP("", "harness", "", status); err != nil {
 			return err

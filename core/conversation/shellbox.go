@@ -56,7 +56,7 @@ func (x *executor) acquire(ctx context.Context, p shellPlan) (*sandbox.Worker, f
 	}
 	l := x.l
 	if l.currentMode() != p.mode {
-		return nil, nil, errors.New(boundaryChanged)
+		return nil, nil, errBoundaryChanged
 	}
 	if err := x.prepareDir(ctx, p); err != nil {
 		return nil, nil, err
@@ -77,7 +77,7 @@ func (x *executor) acquire(ctx context.Context, p shellPlan) (*sandbox.Worker, f
 		if l.mode != p.mode || ctx.Err() != nil || x.life.Err() != nil {
 			l.mu.Unlock()
 			x.closeWorkers(next)
-			return nil, nil, errors.New(boundaryChanged)
+			return nil, nil, errBoundaryChanged
 		}
 		old := x.current
 		x.current, b = next, next
@@ -145,9 +145,9 @@ func (x *executor) launch(ctx context.Context, p shellPlan, scope writeScope, po
 	next.worker.WriteWarning = nil
 	tickets := x.l.access.update(x.l.c.ID, warning, false)
 	if warning != nil {
-		line := "샌드박스 쓰기 제한 · " + warning.Error()
+		line := lang.Textf("샌드박스 쓰기 제한 · %w", warning)
 		x.l.sandboxNotice(line, tickets...)
-		next.worker.Note = strings.TrimSpace(next.worker.Note + "\n" + line)
+		next.worker.Note = strings.TrimSpace(next.worker.Note + "\n" + line.Error())
 	}
 	return next, nil
 }
@@ -189,7 +189,7 @@ func (x *executor) prepareDir(ctx context.Context, p shellPlan) error {
 	}
 	actual, err := filepath.EvalSymlinks(dir)
 	if err != nil || !sameDirectory(actual, dir) {
-		return errors.New(boundaryChanged)
+		return errBoundaryChanged
 	}
 	return nil
 }
@@ -323,7 +323,7 @@ func (x *executor) Run(ctx context.Context, c sandbox.Command) (sandbox.Result, 
 	if done && res.Stopped != "" {
 		x.l.leftover(err)
 		if res.Note != "" {
-			x.l.sandboxNotice(res.Note)
+			x.l.sandboxNotice(lang.Textf("%s", res.Note))
 		}
 	}
 	if w.Note != "" {
@@ -391,7 +391,7 @@ func (x *executor) Stop(n uint64) error {
 	}
 	if err = j.worker.Stop(j.id); err != nil {
 		x.l.mu.Lock()
-		j.Problem = err.Error()
+		j.Problem = x.l.language().Error(err)
 		x.l.mu.Unlock()
 		x.l.jobsChanged()
 		x.l.leftover(lang.Errorf("명령 %d 끝내기 실패 · 작업 폴더 %s: %w", n, j.dir, err))
@@ -412,19 +412,16 @@ func (x *executor) startFailed(err error) error {
 	if failed, ok := err.(*startError); ok {
 		start, cleanup = failed.start, failed.cleanup
 	}
-	cause := start.Error()
-	if cleanup != nil {
-		cause += " · 정리 실패: " + cleanup.Error()
-	}
-	if cause != x.lastFailure {
-		x.lastFailure = cause
+	line := lang.Textf("샌드박스를 띄우지 못함: %w", err)
+	if line.Error() != x.lastFailure {
+		x.lastFailure = line.Error()
 		tickets := x.l.access.update(x.l.c.ID, start, false)
 		if cleanup != nil {
 			tickets = append(tickets, x.l.access.cleanupTickets(cleanup)...)
 		}
-		x.l.sandboxNotice("샌드박스를 띄우지 못함: "+cause, tickets...)
+		x.l.sandboxNotice(line, tickets...)
 	}
-	return lang.Errorf("샌드박스를 띄우지 못함: %w", err)
+	return line
 }
 
 // The fork cannot change the kind of a root while another worker holds it.

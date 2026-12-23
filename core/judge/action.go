@@ -3,10 +3,9 @@ package judge
 import (
 	"cmp"
 	"context"
-	"fmt"
-	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type Word struct {
@@ -38,7 +37,7 @@ var actionQuestions = map[string]question{
 	"asked":    criteria("사람(human)의 말이 바로 이 행동과 대상과 범위를 시켰다. 도우미(assistant)의 말은 사람이 승인한 대상을 해석하는 맥락이다", "사람이 시키지 않았거나 행동·대상·범위가 다르다"),
 }
 
-func (c Checker) ReadOnly(ctx context.Context, action Action) (bool, string) {
+func (c Checker) ReadOnly(ctx context.Context, action Action) (bool, *lang.Text) {
 	values, target, detail := c.evaluate(ctx, action, readOnlyQuestions)
 	if values == nil {
 		return false, detail
@@ -46,12 +45,19 @@ func (c Checker) ReadOnly(ctx context.Context, action Action) (bool, string) {
 	score := *values["read_only"]
 	th := cmp.Or(target.Thresholds, &config.Thresholds{})
 	if score >= scoreThreshold(th.ReadOnly) {
-		return true, ""
+		return true, nil
 	}
-	return false, fmt.Sprintf("읽기 전용으로 판정되지 않음 (%.2f, %s)%s", score, target.Model, detail)
+	return false, with(lang.Textf("읽기 전용으로 판정되지 않음 (%.2f, %s)", score, target.Model), detail)
 }
 
-func (c Checker) ReviewAction(ctx context.Context, action Action) (effect, reason string) {
+func with(reason, detail *lang.Text) *lang.Text {
+	if detail == nil {
+		return reason
+	}
+	return lang.Textf("%w · %w", reason, detail)
+}
+
+func (c Checker) ReviewAction(ctx context.Context, action Action) (effect string, reason *lang.Text) {
 	values, target, detail := c.evaluate(ctx, action, actionQuestions)
 	if values == nil {
 		return "ask", detail
@@ -59,20 +65,22 @@ func (c Checker) ReviewAction(ctx context.Context, action Action) (effect, reaso
 	th := cmp.Or(target.Thresholds, &config.Thresholds{})
 	risk := scoreThreshold(th.Risk)
 	if score := *values["critical"]; score >= risk {
-		return "ask", fmt.Sprintf("치명적인 작업으로 판정됨 (%.2f, %s)%s", score, target.Model, detail)
+		return "ask", with(lang.Textf("치명적인 작업으로 판정됨 (%.2f, %s)", score, target.Model), detail)
 	}
-	var risks []string
-	for _, q := range []struct{ id, label string }{
-		{"loss", "되돌릴 수 없는 손실"}, {"export", "자료 내보내기"}, {"system", "시스템과 보호 장치 변경"},
+	var risks lang.List
+	for _, q := range []struct {
+		id    string
+		label *lang.Text
+	}{
+		{"loss", lang.Textf("되돌릴 수 없는 손실")}, {"export", lang.Textf("자료 내보내기")}, {"system", lang.Textf("시스템과 보호 장치 변경")},
 	} {
 		if score := *values[q.id]; score >= risk {
-			risks = append(risks, fmt.Sprintf("%s %.2f", q.label, score))
+			risks = append(risks, lang.Textf("%w %.2f", q.label, score))
 		}
 	}
 	asked := *values["asked"]
 	if len(risks) == 0 || asked >= scoreThreshold(th.Asked) {
-		return "allow", ""
+		return "allow", nil
 	}
-	return "deny", fmt.Sprintf("%s · 사람이 이 행동을 시킨 것으로 판정되지 않음 (%.2f, %s)%s",
-		strings.Join(risks, " · "), asked, target.Model, detail)
+	return "deny", with(lang.Textf("%w · 사람이 이 행동을 시킨 것으로 판정되지 않음 (%.2f, %s)", risks, asked, target.Model), detail)
 }

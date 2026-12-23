@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -8,9 +9,11 @@ import (
 	"net/url"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -103,7 +106,7 @@ func (e *Engine) PrepareArchive(id string, automatic bool) (finish func() error)
 	}
 	if err := e.releaseRepos(id); err != nil {
 		// cleanupResult retains the error and actions in the live console.
-		e.Report("보관 중 저장소 쓰기 권한 회수 실패", err)
+		e.Report(lang.Textf("보관 중 저장소 쓰기 권한 회수 실패"), err)
 	}
 	return func() error {
 		e.mu.Lock()
@@ -206,6 +209,9 @@ func (e *Engine) View(ctx context.Context, id string, before int64, limit int) (
 	}
 	if v.Words, err = e.Store.ConversationWords(id); err != nil {
 		return v, err
+	}
+	for i := range v.Words {
+		v.Words[i].Summary = cmp.Or(v.Words[i].Summary, attachedOnly(e.language(), v.Words[i]))
 	}
 	if v.Turns, err = turnStarts(c.Dir, v.Words); err != nil {
 		return v, err
@@ -321,6 +327,7 @@ func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Eve
 		Seq       int
 		Task      string
 		Text      string
+		Shown     string
 		Grants    []string
 		MessageID int64 `json:"message_id"`
 	}
@@ -356,7 +363,7 @@ func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Eve
 	case "task":
 		it.Task = data.Task
 	case "notice":
-		it.Text = data.Text
+		it.Text = cmp.Or(data.Shown, data.Text)
 		it.Grants = e.access.active(data.Grants)
 	case "tool":
 		it.Kind = "tools"
@@ -366,6 +373,19 @@ func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Eve
 	}
 	return it, nil
 }
+
+// attachedOnly stands for the words of a message that has none.
+func attachedOnly(l lang.Language, w store.HumanWordOutline) string {
+	var parts []string
+	if w.Images > 0 {
+		parts = append(parts, l.Say("이미지 %d개", w.Images))
+	}
+	if w.Files > 0 {
+		parts = append(parts, l.Say("파일 %d개", w.Files))
+	}
+	return strings.Join(parts, " · ")
+}
+
 func humanItem(conversation string, w store.HumanWord, it Item) Item {
 	it.Text, it.Seq = w.Body, w.Seq
 	for _, name := range w.Images {

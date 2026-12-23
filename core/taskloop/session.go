@@ -263,7 +263,7 @@ func eventSummary(e session.Event) (kind, summary string) {
 	case e.Compaction != nil:
 		return "compaction", fmt.Sprintf("%d input tokens, items %d-%d", e.Compaction.InputTokens, e.Compaction.First, e.Compaction.Last)
 	case e.Refused != nil:
-		return "attachment_refused", e.Refused.Line()
+		return "attachment_refused", e.Refused.Line().Error()
 	case e.Window != nil:
 		return "window_refresh", fmt.Sprintf("%s/%s %d -> %d", e.Window.Provider, e.Window.Model, e.Window.Old, e.Window.New)
 	case e.Work != nil && e.Work.Command != "":
@@ -292,7 +292,7 @@ func (r *run) stalled(who, command, stopped string) error {
 		return nil
 	}
 	return r.decide("decision", "harness", who+" 명령이 진전 없음", "명령을 멈춤: "+command,
-		fmt.Sprintf("%s · %s %s 동안 출력과 입출력이 늘지 않음", who, sandbox.StopText(stopped), cmp.Or(r.opts.stall, sandbox.DefaultStall)))
+		fmt.Sprintf("%s · %v %s 동안 출력과 입출력이 늘지 않음", who, sandbox.StopText(stopped), cmp.Or(r.opts.stall, sandbox.DefaultStall)))
 }
 
 func (r *run) recordWork(piece string, report *pieceReport, work *session.WorkFact, backgrounds map[uint64]int) error {

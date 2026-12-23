@@ -180,7 +180,7 @@ func (e *Engine) Canvas(id string) ([]CanvasFrame, error) {
 			data, err := root.ReadFile(canvasDir + "/" + f.File)
 			switch {
 			case err != nil:
-				frame.Error = "화면 파일을 읽지 못함: " + err.Error()
+				frame.Error = e.language().Say("화면 파일을 읽지 못함: %w", err)
 			case frame.Kind == "png":
 				frame.Image = "data:image/png;base64," + base64.StdEncoding.EncodeToString(data)
 			default:
@@ -418,6 +418,5 @@ func (e *Engine) PutVisual(ctx context.Context, id string, event int64) error {
 	if _, err := e.PutCanvas(id, v.Title, "html", []byte(v.HTML)); err != nil {
 		return err
 	}
-	line := fmt.Sprintf("사람이 그림 %q을 캔버스에 넣음", strings.TrimSpace(v.Title))
-	return e.Store.ConversationEvent(id, "notice", "turn", line, map[string]string{"text": line})
+	return e.notice(id, lang.Textf("사람이 그림 %q을 캔버스에 넣음", strings.TrimSpace(v.Title)), nil)
 }

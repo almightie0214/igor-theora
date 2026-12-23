@@ -4,7 +4,7 @@ import { say } from './text'
 
 const taskTabs = ['progress', 'record', 'log', 'context', 'report', 'changes'] as const
 const pieceTabs = ['log', 'changes', 'context', 'report'] as const
-const labels = {progress: say('진행'), record: say('기록'), log: say('명령'), context: say('컨텍스트'), report: say('보고'), changes: say('변경')}
+const labels = {progress: say('진행'), record: say('기록'), log: say('명령#여럿'), context: say('컨텍스트'), report: say('보고'), changes: say('변경')}
 
 export function PanelTabs({ selected, piece = false, choose, children }: {
   selected: string; piece?: boolean; choose: (tab: string) => void; children?: ReactNode

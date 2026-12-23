@@ -57,7 +57,7 @@ func (r *Role) checkTarget(ctx context.Context, client *codex.Client, a *account
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			fmt.Fprintln(r.accounts.progress, err)
+			r.accounts.report(err)
 		}
 		if info, err = r.modelInfo(ctx, t.Provider, t.Model); err != nil {
 			return err
@@ -118,7 +118,7 @@ func (r *Role) measureEfforts(ctx context.Context, client *codex.Client, a *acco
 			supported = append(supported, m.Effort)
 		}
 	}
-	fmt.Fprintf(r.accounts.progress, "%s/%s effort 실측: 지원 %s\n", t.Provider, t.Model, featureList(supported))
+	r.accounts.report(lang.Textf("%s/%s effort 실측: 지원 %w", t.Provider, t.Model, featureList(supported)))
 	if len(unclear) > 0 {
 		return lang.Errorf("%s/%s effort 실측 중 판정하지 못한 수준: %s", t.Provider, t.Model, strings.Join(unclear, ", "))
 	}

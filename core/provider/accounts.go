@@ -17,21 +17,21 @@ import (
 )
 
 type AccountInfo struct {
-	Name      string `json:"name,omitempty"`
-	AuthError string `json:"auth_error,omitempty"`
-	Provider  string `json:"provider"`
-	Kind      string `json:"kind"`
-	Key       string `json:"key"`
-	Email     string `json:"email"`
-	Revision  string `json:"-"`
+	Name      string
+	AuthError error
+	Provider  string
+	Kind      string
+	Key       string
+	Email     string
+	Revision  string
 }
 
 var ErrNoAccount = lang.Errorf("없는 계정")
 
-func (registry Registry) eachAccount(dir string, visit func(codex.Provider, accountFile)) (string, error) {
+func (registry Registry) eachAccount(dir string, visit func(codex.Provider, accountFile)) (warning, err error) {
 	order, warning, err := readOrder(dir)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	// Accounts come group by group, each group in the order calls try it.
 	visited := map[string]bool{}
@@ -42,7 +42,7 @@ func (registry Registry) eachAccount(dir string, visit func(codex.Provider, acco
 		visited[p.Group()] = true
 		all, err := registry.groupAccounts(dir, p, order)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		for _, a := range all {
 			visit(a.provider, a.file)
@@ -51,9 +51,10 @@ func (registry Registry) eachAccount(dir string, visit func(codex.Provider, acco
 	return warning, nil
 }
 
-func (registry Registry) Accounts(dir string) ([]AccountInfo, string, error) {
-	list := []AccountInfo{}
-	warning, err := registry.eachAccount(dir, func(provider codex.Provider, file accountFile) {
+// Accounts carries on past an account order it cannot read; warning says why.
+func (registry Registry) Accounts(dir string) (list []AccountInfo, warning, err error) {
+	list = []AccountInfo{}
+	warning, err = registry.eachAccount(dir, func(provider codex.Provider, file accountFile) {
 		if info, ok := file.info(provider); ok {
 			list = append(list, info)
 		}
@@ -71,7 +72,7 @@ func (file accountFile) info(provider codex.Provider) (AccountInfo, bool) {
 		return info, false
 	}
 	if err != nil {
-		info.AuthError = err.Error()
+		info.AuthError = err
 	} else {
 		info.Revision = auth.Revision()
 		switch {
@@ -213,18 +214,18 @@ func forgetAccount(dir string, order orderDoc, group, key string, remove func() 
 	return nil
 }
 
-func (registry Registry) RefreshQuotas(ctx context.Context, dir string, client *http.Client, states StateStore) (map[string]string, error) {
+func (registry Registry) RefreshQuotas(ctx context.Context, dir string, client *http.Client, states StateStore) (map[string]error, error) {
 	if states == nil {
 		return nil, errors.New("provider account state store is required")
 	}
 	if client == nil {
 		client = codex.NewHTTPClient(120 * time.Second)
 	}
-	failures := map[string]string{}
+	failures := map[string]error{}
 	consoles, consoleErr := readConsole(dir)
 	_, err := registry.eachAccount(dir, func(provider codex.Provider, file accountFile) {
 		if provider.ID == "anthropic" && consoleErr != nil {
-			failures[file.key] = consoleErr.Error()
+			failures[file.key] = consoleErr
 			return
 		}
 		refresh := func() error { return refreshQuota(ctx, provider, file, client, states, consoles) }
@@ -235,7 +236,7 @@ func (registry Registry) RefreshQuotas(ctx context.Context, dir string, client *
 			err = refresh()
 		}
 		if err != nil {
-			failures[file.key] = err.Error()
+			failures[file.key] = err
 		}
 	})
 	return failures, err
@@ -247,7 +248,7 @@ func readQuota(ctx context.Context, provider codex.Provider, file accountFile, c
 	}
 	auth, err := file.auth(provider)
 	if err != nil {
-		return codex.Quota{}, &shownError{err.Error()}
+		return codex.Quota{}, &shownError{err}
 	}
 	c := codex.NewClient(auth, options(provider), client)
 	if provider.ID != "anthropic" || len(consoles) == 0 {

@@ -22,7 +22,7 @@ import (
 
 var payload, programs, home, helper, record string
 
-// Setup names its own language last.
+// The program that starts this one names the person's language last.
 var language = lang.Language(os.Args[len(os.Args)-1])
 
 type installation struct {
@@ -239,6 +239,10 @@ func apply(grant, attempted bool) error {
 
 	for _, dir := range config.PrivateDirs(home) {
 		errs = append(errs, fileio.EnsurePrivateDirectory(dir))
+	}
+	if _, err := os.Stat(filepath.Join(home, "config", "language.json")); errors.Is(err, os.ErrNotExist) {
+		// The app opens in setup's language until the person chooses another.
+		errs = append(errs, config.SaveLanguage(home, language))
 	}
 	errs = append(errs, p.configure())
 	if grant && err == nil && current.Current() && current.User.Profile.State == "none" {

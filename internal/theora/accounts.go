@@ -76,13 +76,14 @@ func consoleAccounts(ctx context.Context, home, profile string, db *store.Store)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := accountRows(db, roles, accounts, saved)
+	l := config.Language(home)
+	rows, err := accountRows(l, db, roles, accounts, saved)
 	if err != nil {
 		return nil, err
 	}
-	list := &accountList{Accounts: rows, OrderError: orderError}
+	list := &accountList{Accounts: rows, OrderError: l.Error(orderError)}
 	if list.Consoles, err = provider.ConsoleLogins(dir); err != nil {
-		list.ConsoleError = config.Language(home).Error(err)
+		list.ConsoleError = l.Error(err)
 	}
 	for _, p := range registry {
 		list.Providers = append(list.Providers, accountProvider{Transport: p.Transport(), Isolation: p.Isolation(), MultiAccount: p.MultiAccount(), ID: p.ID, Name: p.Name,
@@ -91,7 +92,7 @@ func consoleAccounts(ctx context.Context, home, profile string, db *store.Store)
 	return list, nil
 }
 
-func accountRows(db *store.Store, roles config.Roles, accounts []provider.AccountInfo, saved []store.AccountSnapshot) ([]consoleAccount, error) {
+func accountRows(l lang.Language, db *store.Store, roles config.Roles, accounts []provider.AccountInfo, saved []store.AccountSnapshot) ([]consoleAccount, error) {
 	snapshots := make(map[[2]string]store.AccountSnapshot, len(saved))
 	for _, s := range saved {
 		snapshots[[2]string{s.Provider, s.Account}] = s
@@ -104,11 +105,14 @@ func accountRows(db *store.Store, roles config.Roles, accounts []provider.Accoun
 		if s.Windows == nil {
 			s.Windows = []store.AccountWindow{}
 		}
+		for i := range s.Windows {
+			s.Windows[i].Label = windowLabel(l, s.Windows[i].Label)
+		}
 		rejected, err := s.State.CurrentRejection(db, info.Provider, info.Key, info.Revision)
 		if err != nil {
 			return nil, err
 		}
-		rows = append(rows, consoleAccount{AccountSnapshot: s, Name: info.Name, AuthError: info.AuthError, Kind: info.Kind, Email: info.Email, LoggedIn: info.AuthError == "" && (info.Kind != "cli" || rejected == nil), Rejection: rejected})
+		rows = append(rows, consoleAccount{AccountSnapshot: s, Name: info.Name, AuthError: l.Error(info.AuthError), Kind: info.Kind, Email: info.Email, LoggedIn: info.AuthError == nil && (info.Kind != "cli" || rejected == nil), Rejection: rejected})
 		seen[info.Provider] = true
 	}
 	for _, targets := range roles.All() {
@@ -120,6 +124,19 @@ func accountRows(db *store.Store, roles config.Roles, accounts []provider.Accoun
 		}
 	}
 	return rows, nil
+}
+
+// windowLabel puts the words Theora gave a limit in l. The rest of the label is the provider's.
+func windowLabel(l lang.Language, label string) string {
+	parts := strings.Split(label, " · ")
+	for i, part := range parts {
+		for _, word := range []*lang.Text{lang.Textf("1주"), lang.Textf("구독"), lang.Textf("모델"), lang.Textf("요청"), lang.Textf("토큰")} {
+			if part == word.Error() {
+				parts[i] = word.In(l)
+			}
+		}
+	}
+	return strings.Join(parts, " · ")
 }
 
 func accountStatus(ctx context.Context, home, profile string, db *store.Store, out io.Writer) error {
@@ -235,5 +252,9 @@ func (a *consoleAPI) refreshAccounts(r *http.Request) (any, error) {
 	}
 	failures, err := registry.RefreshQuotas(r.Context(), dir, a.providerClient, a.db)
 	a.settingsChanged()
-	return map[string]any{"errors": failures}, err
+	texts := map[string]string{}
+	for key, failure := range failures {
+		texts[key] = a.language().Error(failure)
+	}
+	return map[string]any{"errors": texts}, err
 }

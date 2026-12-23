@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"maps"
 	"net"
 	"net/http"
@@ -92,12 +91,12 @@ func (mcpTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // Decode errors may contain credentials, so report fixed messages instead.
-func LoadMCP(profile string) (map[string]MCPServer, map[string]string) {
+func LoadMCP(profile string) (map[string]MCPServer, map[string]error) {
 	dir, err := SecretsDir(profile)
 	if err != nil {
-		return nil, map[string]string{"mcp.json": "MCP 설정 위치를 찾을 수 없음"}
+		return nil, map[string]error{"mcp.json": lang.Errorf("MCP 설정 위치를 찾을 수 없음")}
 	}
-	servers, errs := map[string]MCPServer{}, map[string]string{}
+	servers, errs := map[string]MCPServer{}, map[string]error{}
 	path := filepath.Join(dir, "mcp.json")
 	var file *struct {
 		Servers map[string]json.RawMessage `json:"servers"`
@@ -107,17 +106,17 @@ func LoadMCP(profile string) (map[string]MCPServer, map[string]string) {
 		return nil, nil
 	}
 	if _, ok := errors.AsType[*os.PathError](err); ok {
-		return nil, map[string]string{"mcp.json": "mcp.json을 읽을 수 없음: " + err.Error()}
+		return nil, map[string]error{"mcp.json": lang.Errorf("mcp.json을 읽을 수 없음: %w", err)}
 	}
 	if err != nil || file == nil {
-		return nil, map[string]string{"mcp.json": fileio.JSONLocation(path, data, err) + ": JSON을 읽을 수 없음"}
+		return nil, map[string]error{"mcp.json": lang.Errorf("%s: JSON을 읽을 수 없음", fileio.JSONLocation(path, data, err))}
 	}
 	order := serverOrder(data)
 	for _, name := range slices.Sorted(maps.Keys(file.Servers)) {
 		var s MCPServer
-		var problems []string
+		var problems lang.List
 		if !serverName.MatchString(name) {
-			problems = append(problems, "이름은 소문자·숫자·- 1–16자")
+			problems = append(problems, lang.Errorf("이름은 소문자·숫자·- 1–16자"))
 		}
 		// An unknown key still decodes the other keys, so their problems are named too.
 		err := decodeServer(file.Servers[name], &s)
@@ -126,13 +125,13 @@ func LoadMCP(profile string) (map[string]MCPServer, map[string]string) {
 		}
 		if _, typed := errors.AsType[*json.UnmarshalTypeError](err); !typed {
 			if err := s.validate(); err != nil {
-				problems = append(problems, err.Error())
+				problems = append(problems, err)
 			}
 		}
 		if len(problems) > 0 {
-			errs[name] = fmt.Sprintf("%s %d번째 항목 · %s", path, order[name], strings.Join(problems, " · "))
+			errs[name] = lang.Errorf("%s %d번째 항목 · %w", path, order[name], problems)
 		} else if s.Login, err = readMCPLogin(profile, name, s); err != nil {
-			errs[name] = err.Error()
+			errs[name] = err
 		} else {
 			servers[name] = s
 		}
@@ -147,11 +146,11 @@ func decodeServer(raw json.RawMessage, s *MCPServer) error {
 }
 
 // fieldError names an unknown key but never a value, which may be a credential.
-func fieldError(err error) string {
+func fieldError(err error) error {
 	if key, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
-		return "알 수 없는 칸 " + strings.Trim(key, `"`)
+		return lang.Errorf("알 수 없는 칸 %s", strings.Trim(key, `"`))
 	}
-	return "MCP 서버 칸의 형식이 틀림"
+	return lang.Errorf("MCP 서버 칸의 형식이 틀림")
 }
 
 // serverOrder numbers the server entries as they are written in the file.

@@ -244,7 +244,7 @@ func shellResult(res sandbox.Result, done bool, err error) string {
 		status = fmt.Sprintf("exit_code=%d", res.Exit)
 	}
 	if res.Stopped != "" {
-		status += " stopped=" + res.Stopped + " (" + sandbox.StopText(res.Stopped) + ")"
+		status += " stopped=" + res.Stopped + " (" + sandbox.StopText(res.Stopped).Error() + ")"
 	}
 	out := fmt.Sprintf("%s\nstdout:\n%s\nstderr:\n%s", status, res.Stdout, res.Stderr)
 	if res.Note != "" {

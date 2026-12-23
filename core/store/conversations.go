@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -359,6 +358,8 @@ type HumanWordOutline struct {
 	Summary    string `json:"summary"`
 	Answer     string `json:"answer"` // how the answer to it starts
 	RecordedAt string `json:"recorded_at"`
+	Images     int    `json:"-"`
+	Files      int    `json:"-"`
 }
 
 // ConversationWords lists delivered words independently of event pagination.
@@ -382,14 +383,7 @@ func (s *Store) ConversationWords(id string) ([]HumanWordOutline, error) {
 		if err := word.readAttachments(images, files); err != nil {
 			return err
 		}
-		var parts []string
-		if n := len(word.Images); n > 0 {
-			parts = append(parts, fmt.Sprintf("이미지 %d개", n))
-		}
-		if n := len(word.Files); n > 0 {
-			parts = append(parts, fmt.Sprintf("파일 %d개", n))
-		}
-		w.Summary = strings.Join(parts, " · ")
+		w.Images, w.Files = len(word.Images), len(word.Files)
 		return nil
 	}, id)
 }

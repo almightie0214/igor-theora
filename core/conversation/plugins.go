@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
@@ -29,7 +30,7 @@ func (l *live) pluginInput(ctx context.Context, x *executor, stall time.Duration
 		for _, path := range p.Rules {
 			text, err := ruleText(path)
 			if err != nil {
-				l.pluginNotice(fmt.Sprintf("플러그인 %s 규칙 %s를 읽지 못함: %v", p.Name, filepath.Base(path), err))
+				l.pluginNotice(lang.Textf("플러그인 %s 규칙 %s를 읽지 못함: %w", p.Name, filepath.Base(path), err))
 				continue
 			}
 			fmt.Fprintf(&b, "## %s 규칙 %s\n%s\n", p.Name, filepath.Base(path), strings.TrimSpace(text))
@@ -52,7 +53,7 @@ func (l *live) pluginInput(ctx context.Context, x *executor, stall time.Duration
 			out, err := l.startHook(ctx, box.worker, p, line, stall)
 			access.finish()
 			if err != nil {
-				l.pluginNotice(fmt.Sprintf("플러그인 %s 시작 훅 실패 (%s): %v", p.Name, line, err))
+				l.pluginNotice(lang.Textf("플러그인 %s 시작 훅 실패 (%s): %w", p.Name, line, err))
 				continue
 			}
 			if out != "" {
@@ -109,8 +110,8 @@ func (l *live) startHook(ctx context.Context, worker *sandbox.Worker, p config.P
 	return out, nil
 }
 
-func (l *live) pluginNotice(line string) {
-	if err := l.Store.ConversationEvent(l.c.ID, "notice", "turn", line, map[string]string{"text": line}); err != nil {
+func (l *live) pluginNotice(line *lang.Text) {
+	if err := l.notice(l.c.ID, line, nil); err != nil {
 		l.cancel(err)
 	}
 }
@@ -134,7 +135,7 @@ func (h *hookAccess) decide(ctx context.Context, host string, port int, commands
 		}
 		h.mu.Unlock()
 		if late {
-			h.x.l.pluginNotice(fmt.Sprintf("플러그인 %s 시작 훅이 남긴 프로세스의 접속 거부: %s · %s", h.plugin, host, reason))
+			h.x.l.pluginNotice(lang.Textf("플러그인 %s 시작 훅이 남긴 프로세스의 접속 거부: %s · %s", h.plugin, host, reason))
 		}
 	}
 	return allow, reason
@@ -147,6 +148,6 @@ func (h *hookAccess) finish() {
 	h.denied = nil
 	h.mu.Unlock()
 	if len(denied) > 0 {
-		h.x.l.pluginNotice(fmt.Sprintf("플러그인 %s 시작 훅 네트워크 거부: %s", h.plugin, strings.Join(denied, ", ")))
+		h.x.l.pluginNotice(lang.Textf("플러그인 %s 시작 훅 네트워크 거부: %s", h.plugin, strings.Join(denied, ", ")))
 	}
 }

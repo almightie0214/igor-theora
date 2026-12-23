@@ -86,7 +86,7 @@ func (e *Engine) ProjectFiles(ctx context.Context, repo, query string) ([]Projec
 			if dir == "" || ctx.Err() != nil {
 				return nil, err
 			}
-			e.Report("프로젝트 하위 폴더 검색 실패: "+filepath.Join(repo, dir), err)
+			e.Report(lang.Textf("프로젝트 하위 폴더 검색 실패: %s", filepath.Join(repo, dir)), err)
 		}
 	}
 	slices.SortFunc(search.files, func(a, b ProjectFile) int {

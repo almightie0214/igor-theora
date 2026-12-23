@@ -94,7 +94,7 @@ func (a *consoleAPI) startDetached(ctx context.Context, id string) error {
 			result <- nil
 			cmd.Wait() // The Task's stop record carries post-start failures.
 			if err := leave(); err != nil {
-				a.output.report(a.language().Say("Task %s 실행 잠금 해제 실패", id), err)
+				a.output.report(lang.Textf("Task %s 실행 잠금 해제 실패", id), err)
 			}
 			return
 		}

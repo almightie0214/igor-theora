@@ -202,7 +202,8 @@ func TestSRTChatImmediateWordsCloseCard(t *testing.T) {
 	}
 }
 
-// Behavior D6: end-of-turn words stay queued while either kind of card is open.
+// Behavior D6: end-of-turn words stay queued while either kind of card is open. The card is in the
+// person's language.
 func TestSRTChatDeferredWordsKeepCard(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
@@ -211,10 +212,11 @@ func TestSRTChatDeferredWordsKeepCard(t *testing.T) {
 		kind, summary string
 	}{
 		{testdir.Call("ask_human", "questions", cardQuestions()), "question", "표지 · 인쇄"},
-		{testdir.Call("write", "path", "note.txt", "content", "note"), "permission", "파일 쓰기 note.txt · 허락 묻기"},
+		{testdir.Call("write", "path", "note.txt", "content", "note"), "permission", "Write files note.txt · needs permission"},
 	} {
 		provider := make(chatProvider)
 		s := chatControlled(t, projectRepo(t), provider)
+		s.call("PUT", "/api/settings/console", map[string]string{"language": "en"}, 200)
 		s.modelCall(provider, tc.call)
 		path := s.chatAskPath(tc.call.Name)
 		s.chatQueue("Afterwards.", true)

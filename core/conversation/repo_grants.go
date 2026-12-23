@@ -93,7 +93,7 @@ func (e *Engine) forgetRepos(ctx context.Context, name string, roots []string, s
 		}
 	}
 	if e.ctx.Err() != nil && len(unused) > 0 {
-		e.Report("저장소 쓰기 권한 회수 중 · "+strings.Join(unused, " · "), nil)
+		e.Report(lang.Textf("저장소 쓰기 권한 회수 중 · %s", strings.Join(unused, " · ")), nil)
 	}
 	err := sandbox.Forget(ctx, stall, unused...)
 	if err == nil {

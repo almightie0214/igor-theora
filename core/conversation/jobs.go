@@ -54,7 +54,7 @@ func (x *executor) watchJobs(w *sandbox.Worker) {
 	w.OnFinish(func(id uint64, end sandbox.Result) {
 		x.endJobs(w, id, end)
 		if end.Stopped != "" && end.Note != "" {
-			x.l.sandboxNotice(end.Note)
+			x.l.sandboxNotice(lang.Textf("%s", end.Note))
 		}
 	})
 	w.OnOutput(func(id uint64, data []byte) {
@@ -104,13 +104,10 @@ func (x *executor) endJobs(w *sandbox.Worker, id uint64, end sandbox.Result) {
 }
 
 func jobEnd(end sandbox.Result) error {
-	switch end.Stopped {
-	case "":
+	if end.Stopped == "" {
 		return lang.Errorf("끝남 · 종료 코드 %d", end.Exit)
-	case "closed":
-		return lang.Errorf("세션이 끝나 멈춤")
 	}
-	return lang.Errorf("멈춤 · %s", end.Stopped)
+	return sandbox.StopText(end.Stopped)
 }
 
 // BackgroundOutput is the output of background command n of the conversation's open session.

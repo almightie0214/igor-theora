@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -89,7 +90,7 @@ func (e *Engine) dropDraftFiles(dir string, w store.HumanWord) {
 		return
 	}
 	if err := removeUnused(dir, names, e.Store); err != nil {
-		e.Report("보낸 글이나 지운 글의 첨부 파일을 지우지 못함", err)
+		e.Report(lang.Textf("보낸 글이나 지운 글의 첨부 파일을 지우지 못함"), err)
 	}
 }
 

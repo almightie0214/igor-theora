@@ -117,7 +117,7 @@ func (c *textCheck) goCall(name string, at Position, call *ast.CallExpr) bool {
 	}
 	sentence, literal := stringLiteral(call.Args[0])
 	switch called {
-	case "lang.Errorf", "Say":
+	case "lang.Errorf", "lang.Textf", "Say":
 		if literal {
 			c.used(sentence, name, at, false)
 		} else if name != textTables+"tables.go" {

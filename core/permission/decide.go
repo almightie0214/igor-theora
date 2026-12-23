@@ -3,6 +3,8 @@ package permission
 import (
 	"path/filepath"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func ValidMode(mode string) bool {
@@ -23,7 +25,7 @@ func priority(effect string) int {
 
 type request struct {
 	project, action, target, actual string
-	reason                          string
+	reason                          *lang.Text
 }
 
 func (r *Rules) request(project, action, target string) (request, bool) {
@@ -65,7 +67,7 @@ func (r *Rules) Matches(rule Rule, project, action, target string) bool {
 		return false
 	}
 	q, ok := r.request(project, action, target)
-	return ok && q.reason == "" && r.matches(rule, q)
+	return ok && q.reason == nil && r.matches(rule, q)
 }
 
 func (r *Rules) Decide(project, mode, action, target string) Decision {
@@ -77,11 +79,11 @@ func (r *Rules) Decide(project, mode, action, target string) Decision {
 	d.Path = q.actual
 	if action == "write" && d.Effect != "deny" && r.outsideProject(q) {
 		d.Effect, d.Outside = "ask", true
-		if d.Rule == nil && q.reason == "" && (mode == "auto" || mode == "full") {
+		if d.Rule == nil && q.reason == nil && (mode == "auto" || mode == "full") {
 			d.Effect = "judge"
 		}
-		if d.Reason == "" {
-			d.Reason = "저장소 밖 쓰기"
+		if d.Reason == nil {
+			d.Reason = lang.Textf("저장소 밖 쓰기")
 		}
 	}
 	return d
@@ -90,7 +92,7 @@ func (r *Rules) Decide(project, mode, action, target string) Decision {
 func (r *Rules) outsideProject(q request) bool {
 	// Harness files, including memories, live outside the writable worktree even
 	// when the installation sits directly under the checkout.
-	return q.reason != "" || !within(q.project, q.actual) || !within(q.project, q.target) || within(q.project, r.home) && within(r.home, q.actual)
+	return q.reason != nil || !within(q.project, q.actual) || !within(q.project, q.target) || within(q.project, r.home) && within(r.home, q.actual)
 }
 
 func (r *Rules) decide(mode string, q request) Decision {
@@ -110,7 +112,7 @@ func (r *Rules) decide(mode string, q request) Decision {
 			found = &rule
 		}
 	}
-	if q.reason != "" {
+	if q.reason != nil {
 		return Decision{Effect: "ask", Reason: q.reason}
 	}
 	if found == nil {

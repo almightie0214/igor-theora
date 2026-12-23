@@ -228,8 +228,9 @@ func (e *ErrQuotaReached) Error() string {
 
 type ErrWebSearchUnsupported struct{ Provider string }
 
-func (e *ErrWebSearchUnsupported) Error() string {
-	return "웹 검색이 없는 provider: " + e.Provider
+func (e *ErrWebSearchUnsupported) Error() string { return e.Unwrap().Error() }
+func (e *ErrWebSearchUnsupported) Unwrap() error {
+	return lang.Errorf("웹 검색이 없는 provider: %s", e.Provider)
 }
 
 func (r Request) CheckBuiltin(provider string) error {

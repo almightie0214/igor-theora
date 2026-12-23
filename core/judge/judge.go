@@ -11,6 +11,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/provider"
 )
 
@@ -23,12 +24,12 @@ type Checker struct {
 
 type Problems struct{ latest sync.Map }
 
-func (p *Problems) Targets(targets []config.Target, accountProblems map[string]string) map[string]string {
+func (p *Problems) Targets(l lang.Language, targets []config.Target, accountProblems map[string]string) map[string]string {
 	result := make(map[string]string)
 	for _, t := range targets {
 		id := t.Provider + "/" + t.Model
 		if v, ok := p.latest.Load(id); ok {
-			result[id] = v.(string)
+			result[id] = l.Error(v.(error))
 		}
 		if reason := accountProblems[t.Provider]; reason != "" {
 			result[id] = t.Provider + " " + reason
@@ -66,34 +67,38 @@ func (c Checker) MCP(ctx context.Context, request, tool string, arguments json.R
 func (c Checker) check(ctx context.Context, state any, questions map[string]question) (bool, string) {
 	values, target, detail := c.evaluate(ctx, state, questions)
 	if values == nil {
-		return false, detail
+		return false, detail.Error()
 	}
 	allow, reason := verdict(values, target)
-	return allow, reason + detail
+	if detail != nil {
+		reason += " · " + detail.Error()
+	}
+	return allow, reason
 }
 
-func (c Checker) evaluate(ctx context.Context, state any, questions map[string]question) (scores, config.Target, string) {
+// evaluate's text says why there are no scores, or which targets failed before the one that gave them.
+func (c Checker) evaluate(ctx context.Context, state any, questions map[string]question) (scores, config.Target, *lang.Text) {
 	roles, err := provider.ReadCheckedRoles(c.Home)
 	if err != nil {
-		return nil, config.Target{}, "판정 실패: " + err.Error()
+		return nil, config.Target{}, lang.Textf("판정 실패: %w", err)
 	}
 	if len(roles.Judge) == 0 {
-		return nil, config.Target{}, "판정 실패: 판정 대상 없음"
+		return nil, config.Target{}, lang.Textf("판정 실패: 판정 대상 없음")
 	}
-	var failures []string
+	var failures lang.List
 	for _, t := range roles.Judge {
 		values, err := c.score(ctx, t, state, questions)
 		if ctx.Err() != nil {
-			return nil, config.Target{}, "판정 취소됨"
+			return nil, config.Target{}, lang.Textf("판정 취소됨")
 		}
 		id := t.Provider + "/" + t.Model
 		if err != nil {
-			reason := t.Provider + " " + err.Error()
+			reason := fmt.Errorf("%s %w", t.Provider, err)
 			accountProblem := false
 			if errors.Is(err, codex.ErrNotLoggedIn) {
-				reason, accountProblem = t.Provider+" 키 없음", true
+				reason, accountProblem = lang.Errorf("%s 키 없음", t.Provider), true
 			} else if rejected, ok := errors.AsType[*codex.ErrProviderRejected](err); ok {
-				reason, accountProblem = t.Provider+" "+rejected.Body, true
+				reason, accountProblem = fmt.Errorf("%s %s", t.Provider, rejected.Body), true
 			}
 			failures = append(failures, reason)
 			if c.Problems != nil {
@@ -108,13 +113,12 @@ func (c Checker) evaluate(ctx context.Context, state any, questions map[string]q
 		if c.Problems != nil {
 			c.Problems.latest.Delete(id)
 		}
-		var detail string
 		if len(failures) > 0 {
-			detail = " · 앞선 판정 실패: " + strings.Join(failures, " · ")
+			return values, t, lang.Textf("앞선 판정 실패: %w", failures)
 		}
-		return values, t, detail
+		return values, t, nil
 	}
-	return nil, config.Target{}, "판정 실패: " + strings.Join(failures, " · ")
+	return nil, config.Target{}, lang.Textf("판정 실패: %w", failures)
 }
 
 type scores map[string]*float64

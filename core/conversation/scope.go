@@ -97,7 +97,7 @@ func (l *live) permitShell(ctx context.Context, p Pending) (string, error) {
 				l.exec.plan = shellPlan{mode: mode, dir: p.Dir}
 				return "", nil
 			}
-			p.Reason = reason
+			p.why = reason
 		}
 	}
 	plan, d, err := l.shellPlan(ctx, p.Dir, mode)
@@ -108,7 +108,7 @@ func (l *live) permitShell(ctx context.Context, p Pending) (string, error) {
 	if effect == "deny" {
 		l.judgeDenials++
 		l.judgeChanged = true
-		return "error: 도구 호출 막힘: 셸 — " + p.Reason, nil
+		return "error: 도구 호출 막힘: 셸 — " + p.why.Error(), nil
 	}
 	if mode != "full" && plan.root != "" {
 		if err := sandbox.CheckVolumeWrite(plan.root); err != nil {
@@ -131,18 +131,20 @@ func (l *live) shellEffect(ctx context.Context, p *Pending, plan shellPlan, d pe
 	l.mu.Lock()
 	_, expand := l.exec.scope.expand(plan)
 	l.mu.Unlock()
-	p.Scope = plan.description(expand)
+	p.Scope = plan.description(l.language(), expand)
 	if d.Effect == "ask" {
-		if d.Reason != "" {
-			p.Reason = d.Reason
+		if d.Reason != nil {
+			p.why = d.Reason
 		}
 		return "ask", false
 	}
 	if plan.mode == "auto" && d.Effect == "allow" && (!expand || inside(l.c.Repo, plan.root) || plan.repo && inside(plan.root, l.c.Repo)) {
 		return "allow", false
 	}
-	effect, reason := l.judgeAction(ctx, *p, permission.Decision{Effect: "judge"})
-	p.Reason = reason
+	judged := *p
+	judged.Scope = plan.description(lang.Korean, expand)
+	effect, reason := l.judgeAction(ctx, judged, permission.Decision{Effect: "judge"})
+	p.why = reason
 	return effect, true
 }
 
@@ -158,23 +160,23 @@ func (l *live) confirmShell(ctx context.Context, p Pending, plan shellPlan, d pe
 	}
 	now, check, err := l.shellPlan(ctx, p.Dir, plan.mode)
 	if err != nil || now != plan || changedBoundary(d, check) || check.Effect == "ask" && effect != "ask" {
-		return "error: " + boundaryChanged, nil
+		return "error: " + errBoundaryChanged.Error(), nil
 	}
 	return "", nil
 }
 
-func (plan shellPlan) description(expand bool) string {
+func (plan shellPlan) description(l lang.Language, expand bool) string {
 	switch {
 	case plan.missing && (expand || plan.mode == "full"):
-		label := plan.dir + "를 만들고 쓰기 허락"
+		label := l.Say("%s를 만들고 쓰기 허락", plan.dir)
 		if plan.repo {
-			label += " · 저장소 전체 " + plan.root
+			label += " · " + l.Say("저장소 전체 %s", plan.root)
 		}
 		return label
 	case expand && plan.repo:
-		return "저장소 전체 쓰기 허락 · " + plan.root
+		return l.Say("저장소 전체 쓰기 허락 · %s", plan.root)
 	case expand:
-		return "바로 아래 새 항목과 그 안에 쓰기 허락 · " + plan.root
+		return l.Say("바로 아래 새 항목과 그 안에 쓰기 허락 · %s", plan.root)
 	}
 	return ""
 }
