@@ -4,6 +4,7 @@ import { Findings } from './Reviews'
 import { CopyButton, Icon, IconButton } from './icons'
 import { endReason, isRunning, isStopped, type Account, type Decision } from './api'
 import { byteSize, Elapsed, duration, failureName, stageNames, timeOf, type Check, type Detail, type Landing, type Piece, type Round, type Verdict } from './detail'
+import { hideSecrets, withSecrets } from './Secret'
 import { say } from './text'
 
 const signals: Record<string, string> = {
@@ -46,8 +47,8 @@ export function DecisionReason({ decision }: { decision: Decision }) {
   const [summary, ...rest] = decision.reason.split(/\r?\n/)
   if (decision.kind === 'stop' && decision.actor === 'provider' && decision.situation) rest.push(decision.situation)
   const more = rest.join('\n')
-  return more ? <details className="provider-detail"><summary>{summary}</summary>
-    <pre className="tail">{more}</pre></details> : <span className="r">{summary}</span>
+  return more ? <details className="provider-detail"><summary>{hideSecrets(summary)}</summary>
+    <pre className="tail">{withSecrets(more)}</pre></details> : <span className="r">{withSecrets(summary)}</span>
 }
 
 function Now({ detail, openContext }: { detail: Detail; openContext: (id: number) => void }) {
@@ -111,8 +112,7 @@ function Pieces({ pieces, round, live, navigate, path: taskURL }: { pieces: Piec
         <td className="num">{elapsed}</td><td className="piece-context">{last && <Meter ratio={piece.context_usage} />}{usage && <TokenUsage usage={usage}/>}</td>
       </tr>
       {failed && (piece.report?.summary || piece.report?.detail) && <tr className="piece-explanation"><td colSpan={5} className="expand">
-        <div className="interp"><b>{say('구현자')}</b> {piece.report.summary}
-          {piece.report.detail && (piece.report.summary ? '\n' : '') + piece.report.detail}</div>
+        <div className="interp"><b>{say('구현자')}</b> {withSecrets([piece.report.summary, piece.report.detail].filter(Boolean).join('\n'))}</div>
       </td></tr>}</Fragment>
     })}</tbody></table>
 }
@@ -144,7 +144,7 @@ function Gate({ verdict }: { verdict: Verdict }) {
     {verdict.Snapshot && <span className="dim" title={verdict.Snapshot}>{say('스냅샷 {name}', {name: verdict.Snapshot.slice(0, 9)})}</span>}
     {prepare.length > 0 && <span className="dim">prepare {duration(prepare.reduce((sum, c) => sum + c.elapsed_ns, 0) / 1e6)}</span>}
     {verdict.current_check_times && <span className="dim">{say('검사 {time}', {time: duration(verdict.current_check_times.checks_total_ns / 1e6)})}</span>}</div>
-    {verdict.Reason && <div className="interp source-text">{verdict.Reason}</div>}
+    {verdict.Reason && <div className="interp source-text">{withSecrets(verdict.Reason)}</div>}
     {!!checks.length && <table><colgroup><col className="c-dot" /><col /><col className="c-num" /><col className="c-num" /></colgroup>
       <thead><tr><th aria-label={say('상태')} /><th>{say('검사')}</th><th className="num">{say('결과')}</th><th className="num">{say('시간')}</th></tr></thead>
       <tbody>{checks.map((check, index) => <CheckRow key={index} check={check} />)}</tbody></table>}

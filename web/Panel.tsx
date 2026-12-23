@@ -20,12 +20,13 @@ import { PieceView } from './Piece'
 import { ReviewHistory } from './Reviews'
 import './panel.css'
 import './inspection.css'
+import { withSecrets } from './Secret'
 import { say } from './text'
 
 /** source: what the program said, to copy, when text puts it in other words. children: what to do next. */
 export function ErrorBand({ stage, text, passing, source = text, children }: { stage: string; text: string; passing?: boolean; source?: string; children?: ReactNode }) {
   return <div className={'banner' + (passing ? '' : ' err')} role="alert"><i className="dot" />
-    <b>{stage}</b><span className="bt source-text">{text}</span>
+    <b>{stage}</b><span className="bt source-text">{withSecrets(text)}</span>
     {children}<CopyButton text={source} label={say('진단 복사')} /></div>
 }
 
@@ -43,7 +44,7 @@ function RecordTab({ detail, refresh }: { detail: Detail; refresh: () => void })
   })
   entries.sort((a, b) => Date.parse(a.time) - Date.parse(b.time))
   return <>{detail.origin && <details className="blk" open><summary>{say('사람 원문(참고, 완료 기준은 명세가 정본)')}</summary>
-    <div className="blkbody origin">{detail.origin.words.map(w => <div key={w.seq} className="source-text"><a href={conversationPath(detail.origin!.conversation_id)+'#word-'+w.seq}>{say('원문 {seq} · {time}', {seq: w.seq, time: timeOf(w.recorded_at)})}</a> {w.body}
+    <div className="blkbody origin">{detail.origin.words.map(w => <div key={w.seq} className="source-text"><a href={conversationPath(detail.origin!.conversation_id)+'#word-'+w.seq}>{say('원문 {seq} · {time}', {seq: w.seq, time: timeOf(w.recorded_at)})}</a> {withSecrets(w.body)}
       {!!w.images?.length && <ImageViewer namesOnly images={w.images.map(name => ({name,url:conversationEndpoint(detail.origin!.conversation_id)+'/images/'+encodeURIComponent(name)}))}/>}
       {!!w.files?.length && <FileChips files={w.files.map(f => ({name:f.name,url:conversationEndpoint(detail.origin!.conversation_id)+'/files/'+encodeURIComponent(f.stored)}))}/>}</div>)}</div></details>}
     {entries.map(({ time, key, decision, message }) => {
@@ -52,13 +53,13 @@ function RecordTab({ detail, refresh }: { detail: Detail; refresh: () => void })
       <time className="tm" dateTime={time} title={time}>{timeOf(time)}</time>
       <span className="who"><i className={'dot ' + tone} /><b>{decision ?
         (decision.actor && (actors[decision.actor] || decision.actor)) : say('전해진 말')}</b>{kind}</span>
-      <div className="txt source-text">{decision ? <>{decision.kind === 'stop' ? (decision.choice !== 'canceled' && endReason(decision.choice)) : decision.choice}
-        <DecisionReason decision={decision}/></> : <>{message?.body} {message?.conversation_id && <a href={conversationPath(message.conversation_id)}>{message.conversation_title || message.conversation_id}</a>}</>}</div></div>
+      <div className="txt source-text">{decision ? <>{decision.kind === 'stop' ? (decision.choice !== 'canceled' && endReason(decision.choice)) : withSecrets(decision.choice)}
+        <DecisionReason decision={decision}/></> : <>{withSecrets(message?.body ?? '')} {message?.conversation_id && <a href={conversationPath(message.conversation_id)}>{message.conversation_title || message.conversation_id}</a>}</>}</div></div>
   })}
     {detail.pieces.map(p => !!p.report?.reviews?.length && <details key={p.id} className="blk"><summary>{say('{id} · {description} · 리뷰 {n}회', {id: p.id, description: p.description, n: p.report.reviews.length})}</summary>
       <div className="blkbody"><ReviewHistory reviews={p.report.reviews}/></div></details>)}
     {!!pending.length && <div className="queue"><div className="qh"><i className="dot ring neu" />{say('아직 전해지지 않음')}{' · '}{isRunning(detail.summary) ? say('조율자 다음 요청 때 들어감') : say('다음 실행의 첫 요청 때 들어감')}</div>
-    {pending.map(m => <div className="qi source-text" key={m.id}>{m.body} <Withdraw task={detail.summary.id} id={m.id} refresh={refresh}/></div>)}</div>}</>
+    {pending.map(m => <div className="qi source-text" key={m.id}>{withSecrets(m.body)} <Withdraw task={detail.summary.id} id={m.id} refresh={refresh}/></div>)}</div>}</>
 }
 
 interface PanelProps {

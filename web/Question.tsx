@@ -9,6 +9,7 @@ import { timeOf } from './detail'
 import type { CardPanelProps } from './Chat'
 import { attachAll, draftOf, type DraftFile } from './draft'
 import { IconButton } from './icons'
+import { withSecrets } from './Secret'
 import { say } from './text'
 
 /** The answer to one question so far. Words and files of the person's own stay when an option is picked instead. */
@@ -160,7 +161,7 @@ export function QuestionLine({questions, answer, at}: {questions?: Question[]; a
     <time dateTime={at}>{timeOf(at)}</time>
     {rows.map(r => <div key={r.question} className="question-answer">
       <div className="question-ask">{r.header === r.question ? r.question : r.header+' · '+r.question}</div>
-      {r.values.map(v => <div key={v} className="question-pick"><span aria-hidden="true">✓</span><b>{v}</b></div>)}
+      {r.values.map(v => <div key={v} className="question-pick"><span aria-hidden="true">✓</span><b>{withSecrets(v)}</b></div>)}
       {!r.values.length && result && <div className="question-pick none">{result}</div>}
     </div>)}
   </section>

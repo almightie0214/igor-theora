@@ -9,6 +9,7 @@ import { usePreferences } from './preferences'
 import { connectScreen } from './screen'
 import { shapes } from './Steps'
 import { VisibleClock } from './VisibleClock'
+import { hideSecrets } from './Secret'
 import { say } from './text'
 
 export function WorkTime({since}: {since: string}) {
@@ -55,7 +56,7 @@ export function Working({view, last, navigate}: {view: View; last: string; navig
         <div className="nowcmd"><button type="button" className="now" aria-expanded={open} disabled={!command.n} title={command.line} onClick={() => setOpen(!open)}><Icon name="term"/><code>{command.line}</code></button>
           {open && !!command.n && <IconButton name="max" label={say('터미널에서 보기')} onClick={() => navigate(panelPath(view.id, 'terminal', {job: command.n!}))}/>}</div>
         {open && command.n ? <LiveOutput key={command.n} url={conversationEndpoint(view.id) + '/background/' + command.n + '/ws?run=' + encodeURIComponent(view.run)}/>
-          : last && <code className="last" dir="auto">{last}</code>}</>
+          : last && <code className="last" dir="auto">{hideSecrets(last)}</code>}</>
       : view.activity && !view.sandbox_pending ? <div className="now"><Icon name={shapes[view.kind || 'other']}/><span>{view.activity}</span></div>
       : thinking?.title && think !== 'hide' && <div className="now"><Icon name="think"/><span>{thinking.title}</span></div>}
   </VisibleClock></div></div>

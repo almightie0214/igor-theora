@@ -139,7 +139,7 @@ export function Patch({patch, truncated}: {patch: string; truncated?: boolean}) 
 function Found({text}: {text: string}) {
   type Result = {found?: boolean; title?: string; figures?: {name: string; value: string; unit?: string}[]; items?: string[]; quotes?: {text: string}[]}
   let result: Result
-  try { result = JSON.parse(text) as Result } catch { return <Output text={text}/> }
+  try { result = JSON.parse(hideSecrets(text)) as Result } catch { return <Output text={text}/> }
   const {title, figures = [], items = [], quotes = []} = result
   return <div className="asked">{result.found === false && <p>{say('찾지 못함')}</p>}{title && <p><b>{title}</b></p>}
     {figures.map((f, i) => <p key={i}>{f.name}: {f.value}{f.unit && ' ' + f.unit}</p>)}

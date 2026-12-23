@@ -1,9 +1,10 @@
 import type { Disposition, Finding, PieceReview } from './detail'
+import { withSecrets } from './Secret'
 import { say } from './text'
 
 function Treatment({ disposition }: { disposition: Disposition }) {
-  return <><div><b>{say('처리')}{' · '}{disposition.action === 'fixed' ? say('수정') : say('거절')}</b> {disposition.reason}</div>
-    {disposition.cause && <div><b>{say('원인 조사')}</b> {disposition.cause}</div>}</>
+  return <><div><b>{say('처리')}{' · '}{disposition.action === 'fixed' ? say('수정') : say('거절')}</b> {withSecrets(disposition.reason)}</div>
+    {disposition.cause && <div><b>{say('원인 조사')}</b> {withSecrets(disposition.cause)}</div>}</>
 }
 
 export function Findings({ findings, review }: { findings: Finding[]; review?: PieceReview }) {
@@ -13,9 +14,9 @@ export function Findings({ findings, review }: { findings: Finding[]; review?: P
     const disposition = dispositions.get(f.number), check = checks.get(f.number)
     return <li key={f.number} value={f.number}><b>{f.location}</b>
       {f.reraises != null && <span className="dim">{' · '}{say('이전 지적 {reraises}번', {reraises: f.reraises})}</span>}
-      <div><b>{say('관찰')}</b> {f.observation}</div><div><b>{say('기대')}</b> {f.expected}</div>
+      <div><b>{say('관찰')}</b> {withSecrets(f.observation)}</div><div><b>{say('기대')}</b> {withSecrets(f.expected)}</div>
       {disposition && <Treatment disposition={disposition}/>}
-      {check && <div><b>{say('원인 확인')}{' · '}{check.closed ? say('해결') : say('미해결')}</b> {check.reason}</div>}
+      {check && <div><b>{say('원인 확인')}{' · '}{check.closed ? say('해결') : say('미해결')}</b> {withSecrets(check.reason)}</div>}
     </li>
   })}</ol>
 }

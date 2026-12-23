@@ -6,7 +6,7 @@ import { decisions, taskDot, type Answer, type Item, type Pending, type Spent, t
 import { Blocked, Packed, Switched } from './ChatLines'
 import { useNow } from './Quota'
 import { ago, dayLabel, failureName, stageNames, timeOf, type Detail } from './detail'
-import { hideSecrets } from './Secret'
+import { hideSecrets, withSecrets } from './Secret'
 import { Working } from './Working'
 import { Sources, SpentLine } from './AnswerFoot'
 import { act, useActions, useOffers } from './actions'
@@ -343,10 +343,10 @@ export function Chat({view,finding,setFinding,accounts,tasks,current,open,openFi
         if (it.data && 'decision' in it.data) {
           const a: Answer = it.data, p = asks.get(a.id)
           return <div className="flow"><Icon name={['allow_once','conversation','rule'].includes(a.decision) ? 'check' : 'close'}/><span>{decisions[a.decision] || a.decision}</span>
-            <code>{!p ? it.text : p.action === 'theora' ? p.name : hideSecrets(a.rule?.target ?? p.target)}</code>{a.reason && <span className="reason">{a.reason}</span>}</div>
+            <code>{!p ? hideSecrets(it.text ?? '') : p.action === 'theora' ? p.name : hideSecrets(a.rule?.target ?? p.target)}</code>{a.reason && <span className="reason">{withSecrets(a.reason)}</span>}</div>
         }
         if (it.data && (answerRows.has(it.data.id) || view.pending?.id === it.data.id)) return null
-        return <div className="flow"><Icon name="shield"/><code>{it.text}</code></div>
+        return <div className="flow"><Icon name="shield"/><code>{hideSecrets(it.text ?? '')}</code></div>
       }
       default: return <div>{it.text}</div>
     }
@@ -434,7 +434,7 @@ export function Chat({view,finding,setFinding,accounts,tasks,current,open,openFi
       </button>}
     </div>
     {todo && <div className="ccol todo-strip"><div><button onClick={() => navigate(panelPath(view.id,'todos'))}>
-      <Icon name="todo"/><span>{todo.body}</span>
+      <Icon name="todo"/><span>{hideSecrets(todo.body)}</span>
       {/* A reply that ended with items left says so rather than looking still at work. */}
       <small>{view.status === 'idle' || view.status === 'error' ? say('응답 끝남 · 미완료 {n}개', {n: view.todos.filter(t => t.status !== 'done').length})
         : say('완료 {done}/전체 {n}', {done: view.todos.filter(t => t.status === 'done').length, n: view.todos.length})}</small><Icon name="chev"/>
