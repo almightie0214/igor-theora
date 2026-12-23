@@ -13,14 +13,15 @@ func firstTitle(body string) string {
 	return string(runes[:min(40, len(runes))])
 }
 
-// RenameConversation gives the conversation the name the person chose.
+// RenameConversation gives the conversation the name the person chose. Like every name it is without keys, for lists
+// and notices on other devices show it as it is.
 func (s *Store) RenameConversation(id, title string) error {
-	return changedOne(s.exec("UPDATE conversations SET title=? WHERE id=?", title, id))
+	return changedOne(s.exec("UPDATE conversations SET title=? WHERE id=?", HideKeys(title), id))
 }
 
 // NameConversation names the conversation unless it goes by another name than was by now.
 func (s *Store) NameConversation(id, was, title string) error {
-	_, err := s.exec("UPDATE conversations SET title=? WHERE id=? AND title=?", title, id, was)
+	_, err := s.exec("UPDATE conversations SET title=? WHERE id=? AND title=?", HideKeys(title), id, was)
 	return err
 }
 
