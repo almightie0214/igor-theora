@@ -21,6 +21,9 @@
 .tab.drag { opacity: .5 }
 .tab .rename { width: 100%; height: 24px; margin: 0 2px }
 .newtab { flex: none }
+/* The names of the conversations come before what one of them used. */
+.head { container: head / inline-size }
+@container head (width < 720px) { .tabs ~ .meta > span { display: none } }
 /* What is dropped beside the tabs goes behind the last. */
 :is(.titlebar, .head)[data-over] { background: var(--sel) }
 /* The window can still be moved by what the tabs leave free. */

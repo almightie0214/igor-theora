@@ -52,7 +52,12 @@ export function TabBar({layout: {tabs, at}, covered, pair, about, drop: {held, h
 }) {
   const box = useRef<HTMLDivElement>(null)
   const {open, renaming, menu} = useContext(Rows)
-  useLayoutEffect(() => { box.current!.querySelector('.tab.on')?.scrollIntoView({block: 'nearest', inline: 'nearest'}) }, [at, tabs.length, covered])
+  // The first size it tells is the one it has now.
+  useLayoutEffect(() => {
+    const resize = new ResizeObserver(() => { box.current!.querySelector('.tab.on')?.scrollIntoView({block: 'nearest', inline: 'nearest'}) })
+    resize.observe(box.current!)
+    return () => resize.disconnect()
+  }, [at, tabs.length, covered])
   useEffect(() => {
     if (!inApp()) return
     function press(e: KeyboardEvent) {
