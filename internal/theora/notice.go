@@ -40,6 +40,9 @@ type Notice struct {
 func (a *consoleAPI) attentionChanged(changed map[string]conversation.AttentionChange) {
 	a.publishAttention(changed)
 	for id, c := range changed {
+		if c.Stirred() {
+			a.checkAwake()
+		}
 		if c.Waits() {
 			a.wg.Go(func() { a.tell(id, *c.Now) })
 		}

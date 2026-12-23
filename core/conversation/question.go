@@ -35,10 +35,10 @@ func (l *live) questionTool() session.HarnessTool {
 		return map[string]any{"type": "string", "minLength": 1, "maxLength": limit}
 	}
 	options := array(object(map[string]any{"label": text(40), "description": text(300), "preview": map[string]any{"type": "string", "maxLength": 4000}}, "label", "description"))
-	options["minItems"], options["maxItems"] = 2, 4
+	options["maxItems"] = 4
 	questions := array(object(map[string]any{"question": text(300), "header": text(12), "multiSelect": map[string]string{"type": "boolean"}, "options": options}, "question", "header", "options"))
 	questions["minItems"], questions["maxItems"] = 1, 4
-	tool := harness("ask_human", "사람이 정해야 하는 것을 카드로 묻고 답을 기다린다. 사람은 늘 직접 쓸 수 있으니 '기타'는 넣지 않는다. 추천하는 것은 맨 앞에 두고 이름 끝에 '(추천)'을 붙인다. 선택지의 preview는 마크다운 해석 없이 고정폭 글자로 그대로 보인다.", map[string]any{"questions": questions}, []string{"questions"}, l.askHuman)
+	tool := harness("ask_human", "사람이 정해야 하는 것을 카드로 묻고 답을 기다린다. 사람은 늘 직접 쓸 수 있으니 '기타'는 넣지 않는다. 선택지는 고를 것이 있으면 2~4개를 주고, 없으면 비워 직접 쓰게 한다. 추천하는 것은 맨 앞에 두고 이름 끝에 '(추천)'을 붙인다. 선택지의 preview는 마크다운 해석 없이 고정폭 글자로 그대로 보인다.", map[string]any{"questions": questions}, []string{"questions"}, l.askHuman)
 	tool.Verbatim = true
 	return tool
 }
@@ -55,7 +55,8 @@ func (l *live) askHuman(ctx context.Context, raw json.RawMessage) (string, error
 	}
 	seen := map[string]bool{}
 	var headers []string
-	for _, q := range args.Questions {
+	for i := range args.Questions {
+		q := &args.Questions[i]
 		key := strings.TrimSpace(q.Question)
 		if key == "" || seen[key] {
 			return "", lang.Errorf("질문은 비거나 겹치면 안 됨")
@@ -76,8 +77,11 @@ func (l *live) askHuman(ctx context.Context, raw json.RawMessage) (string, error
 }
 
 func (q *Question) checkOptions() error {
-	if len(q.Options) < 2 {
-		return lang.Errorf("고르기는 2~4개. 고를 것이 하나뿐이면 묻지 말고 진행")
+	if len(q.Options) == 0 { // The person writes the answer.
+		q.Options = []QuestionOption{}
+	}
+	if len(q.Options) == 1 {
+		return lang.Errorf("고르기는 2~4개이거나 없음. 고를 것이 하나뿐이면 묻지 말고 진행")
 	}
 	if len(q.Options) > 4 {
 		return lang.Errorf("고르기는 2~4개. 나누어 묻기")

@@ -59,6 +59,7 @@ type consoleAPI struct {
 	lastPushFailure        *pushFailure
 	notices                map[string]Notice // what the phones were told of and still waits
 	touched                time.Time         // when the person last touched a screen
+	workChanged            chan struct{}     // work may have begun or ended, or how long the PC stays awake was chosen
 }
 
 const firstConsolePort = 7317
@@ -200,7 +201,7 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 	if client != nil {
 		pushClient.Transport = client.Transport
 	}
-	api := &consoleAPI{output: output, db: db, home: home, executable: executable, profile: profile, addr: addr, changed: make(chan struct{}), streams: map[chan string]bool{}, notices: map[string]Notice{}, client: &pushClient, providerClient: client}
+	api := &consoleAPI{output: output, db: db, home: home, executable: executable, profile: profile, addr: addr, changed: make(chan struct{}), streams: map[chan string]bool{}, notices: map[string]Notice{}, workChanged: make(chan struct{}, 1), client: &pushClient, providerClient: client}
 	ctx, cancel := context.WithCancel(ctx)
 	api.ctx = ctx
 	if err := api.openConversations(ctx); err != nil {
@@ -211,6 +212,7 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 	api.catalogJobs = make(map[string]*catalogJob)
 	api.mcpTests, api.mcpLogging, api.mcpStates = map[string]mcpTest{}, map[string]*mcpLoginWait{}, map[string]*mcpLoginWait{}
 	api.wg.Go(func() { api.watch(ctx, seen) })
+	api.wg.Go(func() { api.keepAwake(ctx) })
 	return api, token, func() {
 		api.catalogMu.Lock()
 		cancel()

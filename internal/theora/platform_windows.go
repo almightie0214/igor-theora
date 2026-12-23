@@ -1,10 +1,12 @@
 package theora
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
 	"syscall"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -37,4 +39,26 @@ func lockBarrier(f *os.File) error {
 // Windows also reports exclusive binds and reserved ranges as access denied.
 func portUnavailable(err error) bool {
 	return errors.Is(err, windows.WSAEADDRINUSE) || errors.Is(err, windows.WSAEACCES)
+}
+
+var kernel32 = windows.NewLazySystemDLL("kernel32.dll")
+
+// stayAwake keeps Windows from falling asleep by itself until release, called on the same thread. The screen still turns off.
+func stayAwake(context.Context, string) (release func(), err error) {
+	const continuous, systemRequired = 0x80000000, 1
+	set := kernel32.NewProc("SetThreadExecutionState")
+	if before, _, err := set.Call(continuous | systemRequired); before == 0 {
+		return nil, err
+	}
+	return func() { set.Call(continuous) }, nil
+}
+
+// pluggedIn takes a PC that cannot tell for one without a battery.
+func pluggedIn() bool {
+	status := struct {
+		line, battery, percent, saver byte
+		left, full                    uint32
+	}{line: 255}
+	kernel32.NewProc("GetSystemPowerStatus").Call(uintptr(unsafe.Pointer(&status)))
+	return status.line != 0
 }

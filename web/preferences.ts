@@ -17,8 +17,12 @@ export interface Preferences {
   notify_when: 'back' | 'always'
   /** Notices carry the name and the line of the conversation. */
   notify_words: boolean
+  /** Once a card is answered in its conversation: stay there or go to the next that waits. */
+  after_answer: 'stay' | 'next'
   /** Days unopened until a conversation or Task is archived; 0 never. */
   archive_after: 0 | 7 | 14 | 30
+  /** While something is at work the PC does not fall asleep. */
+  awake: 'power' | 'always' | 'never'
   /** What a turn did: only its answer, one line, or all of it. */
   work: 'answer' | 'line' | 'open'
   /** Summaries of the model's thinking. Hidden ones are not asked for. */
@@ -31,7 +35,7 @@ interface Saved extends Preferences { languages: {id: string; name: string}[] }
 const page = document.documentElement.classList
 const first: Saved = {theme: page.contains('dark') ? 'dark' : page.contains('light') ? 'light' : 'system', language, languages: [],
   group: 'none', rows: [], favorites: [], send: 'enter', reveal: 'word', smooth: true, wrap: false, work: 'line', think: 'fold',
-  notify: {ask: {notice: true, sound: false}, done: {notice: true, sound: false}}, notify_when: 'back', notify_words: true, archive_after: 7}
+  notify: {ask: {notice: true, sound: false}, done: {notice: true, sound: false}}, notify_when: 'back', notify_words: true, after_answer: 'stay', archive_after: 7, awake: 'power'}
 
 export function useSavedPreferences(version: number) {
   const read = useRead<Saved>('/api/settings/console', version)

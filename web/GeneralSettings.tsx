@@ -50,13 +50,12 @@ export function GeneralSettings({version, refresh}: {version: number; refresh: (
 }
 
 function Cleanup({version, refresh}: {version: number; refresh: () => void}) {
-  const {archive_after, save} = usePreferences()
   const archives = useRead<{days: number}>('/api/archives', version)
   const [error, setError] = useState('')
   const days = archives?.data?.days
-  return <section className="s-group"><div className="s-head"><h2>{say('정리#묶음')}</h2></div>
-    <div className="s-row">{say('열지 않은 대화 보관')}<div className="s-seg s-end" role="group" aria-label={say('열지 않은 대화 보관')}>
-      {([0, 7, 14, 30] as const).map(n => <button key={n} aria-pressed={archive_after === n} onClick={() => save({archive_after: n})}>{n ? say('{n}일', {n}) : say('안 함')}</button>)}</div></div>
+  return <section className="s-group"><div className="s-head"><h2>{say('정리와 전원')}</h2></div>
+    <Choice name={say('열지 않은 대화 보관')} of="archive_after" choices={[[0, say('안 함')], ...([7, 14, 30] as const).map(n => [n, say('{n}일', {n})] as [typeof n, string])]}/>
+    <Choice name={say('작업 중 PC가 잠들지 않게')} of="awake" choices={[['power', say('전원 연결 때만')], ['always', say('늘')], ['never', say('안 함')]]}/>
     {(error || archives?.error) && <p role="alert" className="banner err">{error || archives?.error}</p>}
     {days !== undefined && <RetentionDays key={days} days={days} save={async next => {
       setError('')
@@ -74,18 +73,22 @@ function AnswerPreview() {
   return <div className="answer-preview" aria-hidden="true"><LiveMarkdown text={text}/></div>
 }
 
+function Choice<K extends 'send' | 'after_answer' | 'work' | 'think' | 'reveal' | 'archive_after' | 'awake'>({name, of, choices}: {name: string; of: K; choices: [Preferences[K], string][]}) {
+  const preferences = usePreferences()
+  return <div className="s-row">{name}<div className="s-seg s-end" role="group" aria-label={name}>{choices.map(([value, label]) =>
+    <button key={value} aria-pressed={preferences[of] === value} onClick={() => preferences.save({[of]: value})}>{label}</button>)}</div></div>
+}
+
 function ChatSettings() {
-  const {send, work, think, reveal, smooth, wrap, save} = usePreferences()
-  const choice = <K extends 'send' | 'work' | 'think' | 'reveal'>(name: string, key: K, value: Preferences[K], choices: [Preferences[K], string][]) =>
-    <div className="s-row">{name}<div className="s-seg s-end" role="group" aria-label={name}>{choices.map(([id, label]) =>
-      <button key={id} aria-pressed={value === id} onClick={() => save({[key]: id})}>{label}</button>)}</div></div>
+  const {reveal, smooth, wrap, save} = usePreferences()
   const check = (name: string, on: boolean, change: (on: boolean) => void) => <label className="s-row"><span>{name}</span>
     <input className="s-end" type="checkbox" checked={on} onChange={e => change(e.target.checked)}/></label>
   return <section className="s-group"><div className="s-head"><h2>{say('대화')}</h2></div>
-    {choice(say('보내기'), 'send', send, [['enter', keyName('Enter')], ['ctrl-enter', keyName('Ctrl+Enter')]])}
-    {choice(say('작업 과정'), 'work', work, workLevels)}
-    {choice(say('생각'), 'think', think, [['hide', say('숨기기')], ['fold', say('접기')], ['open', say('펴기')]])}
-    {choice(say('답이 나타나는 단위'), 'reveal', reveal, [['letter', say('글자')], ['word', say('낱말')], ['paragraph', say('문단')]])}
+    <Choice name={say('보내기')} of="send" choices={[['enter', keyName('Enter')], ['ctrl-enter', keyName('Ctrl+Enter')]]}/>
+    <Choice name={say('카드에 답한 뒤')} of="after_answer" choices={[['stay', say('그대로')], ['next', say('다음 확인할 대화로')]]}/>
+    <Choice name={say('작업 과정')} of="work" choices={workLevels}/>
+    <Choice name={say('생각')} of="think" choices={[['hide', say('숨기기')], ['fold', say('접기')], ['open', say('펴기')]]}/>
+    <Choice name={say('답이 나타나는 단위')} of="reveal" choices={[['letter', say('글자')], ['word', say('낱말')], ['paragraph', say('문단')]]}/>
     {check(say('부드럽게 떠오르기'), smooth, smooth => void save({smooth}))}
     {check(say('코드 줄바꿈'), wrap, wrap => void save({wrap}))}
     <AnswerPreview key={reveal + smooth}/>

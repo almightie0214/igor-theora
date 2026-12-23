@@ -78,7 +78,7 @@ function Choices({id, q, reply, change, attach, link, next, other, folded, setCa
     <div role="group" aria-label={q.question}>
       {q.options.map(row)}
       <div className={'question-row own' + (reply.own ? ' selected' : '')} {...takesFiles(attach)}>
-        <label className="question-choice"><Num n={q.options.length+1}/>
+        <label className="question-choice">{q.options.length > 0 && <Num n={q.options.length+1}/>}
           <textarea ref={own} rows={1} placeholder={say('직접 쓰기')} aria-label={say('직접 쓰기')} value={text} onChange={e => write({text: e.target.value})}
             onFocus={() => {if (!reply.own) write({})}} onPaste={e => {if (e.clipboardData.files.length) {e.preventDefault(); attach([...e.clipboardData.files])}}}
             onKeyDown={e => {if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {e.preventDefault(); if (reply.own) next()}}}/>

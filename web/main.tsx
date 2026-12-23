@@ -443,6 +443,10 @@ function App({desktop}: {desktop: boolean}) {
     if (to) navigate(to.chat ? conversationPath(to.id) : taskPath(to.id))
     else toast(say('확인할 대화가 없습니다'))
   }
+  function answered() {
+    const to = preferences.after_answer === 'next' && queue.find(i => i.chat)
+    if (to) navigate(conversationPath(to.id))
+  }
   const standing = route.now ? undefined : attention[conv || route.id]
   useActions({
     find, findAction: () => toggle('actions'), stars: () => toggle('stars'), save: !!view && !route.now && (() => void saveChat(conv, title || conv).catch(toastFailure)), findFile: !!view && !route.now && (() => toggle('files')),
@@ -550,7 +554,7 @@ function App({desktop}: {desktop: boolean}) {
         {view?.status === 'error' && <div className="ccol err-col"><div><ChatError view={view} accounts={accounts?.data} version={version} refresh={refreshAll}/></div></div>}
         {!route.archive && (!route.conversation || view) && (!route.id || selected && !selected.archived || view) && <Composer version={version} listVersion={listVersion} key={view?.id || selected?.id || draft.key} view={view} cli={view ? undefined : selected}
           conversations={convList} listed={!!conversations?.data && !!projects?.data} accounts={accounts?.data} draft={draft} openComment={openComment}
-          projects={projects?.data || []} project={repo} selectRepo={chosen => { selectRepo(chosen); draft.choose({repo: chosen}) }} navigate={navigate} refresh={refreshAll} setCard={setCard} openCard={openCard}/>}
+          projects={projects?.data || []} project={repo} selectRepo={chosen => { selectRepo(chosen); draft.choose({repo: chosen}) }} navigate={navigate} refresh={refreshAll} setCard={setCard} openCard={openCard} answered={answered}/>}
       </main>
       <aside className={phone ? 'panel sheet' : 'panel'} aria-label={say('패널')} inert={!panelOpen || drawer || route.now}>
         <div className="grab"/>

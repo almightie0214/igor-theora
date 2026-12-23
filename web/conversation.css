@@ -405,6 +405,7 @@
 .choice-preview{margin:0;padding-bottom:12px;overflow-x:auto;white-space:pre;font:13px/1.6 var(--mono)}
 .question-choice textarea{width:100%;padding:0;border:0;outline:0;background:transparent;resize:none;font:inherit;color:inherit;field-sizing:content;max-height:30vh;overflow-y:auto}
 label.question-choice{cursor:text;align-items:center}
+.question-choice textarea:first-child{grid-column:1/-1}
 .question-choice textarea::placeholder{color:inherit;font-weight:600;opacity:1}
 .question-choice textarea:focus::placeholder{color:var(--muted);font-weight:400}
 .question-line{position:relative;display:grid;gap:8px;padding:8px 12px;margin:10px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}

@@ -52,5 +52,6 @@ func (a *consoleAPI) saveConsoleSettings(r *http.Request) (any, error) {
 		return nil, clientError(err)
 	}
 	a.settingsChanged()
+	a.checkAwake()
 	return a.consoleSettings(r)
 }

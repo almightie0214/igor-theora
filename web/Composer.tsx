@@ -53,7 +53,8 @@ const commentWords = (c: PanelComment) => [c.quote.trim(),c.text].filter(Boolean
 function hint(send: Preferences['send'], view?: View, ask?: Pending | null) {
   const key = (id: ActionId) => keyName(keyFor(id, send)!)
   if (ask) return ask.kind === 'permission' ? say('숫자로 고르기 · Enter 보내기 · Esc 거부 이유 적기')
-    : ask.questions!.length > 1 ? say('숫자로 고르기 · Enter 다음 · Tab 다음 질문') : say('숫자로 고르기 · Enter 보내기')
+    : ask.questions!.length > 1 ? say('숫자로 고르기 · Enter 다음 · Tab 다음 질문') : ask.questions![0].options.length ? say('숫자로 고르기 · Enter 보내기')
+    : say('여기에 써도 답이 됩니다 · {key} 보내기', {key: key('send')})
   if (view && isWorking(view)) return say('{now} 바로 전달 · {later} 끝나면 전달 · Esc 멈춤', {now: key('send'), later: key('later')})
   const tips = [
     say('메시지 · Task에 전할 말도 여기에'),
@@ -71,11 +72,13 @@ const modeIcons: Record<Mode, Shape> = {default: 'shield', auto: 'fast', full: '
 // A paste over either goes beside the words as a file: it would bury what the person says about it.
 const longLines = 20, longLetters = 2000
 
-export function Composer({view,cli,project,projects,conversations,listed,accounts,selectRepo,navigate,refresh,version,listVersion,draft,openComment,setCard,openCard}: CardPanelProps & {
+export function Composer({view,cli,project,projects,conversations,listed,accounts,selectRepo,navigate,refresh,version,listVersion,draft,openComment,setCard,openCard,answered}: CardPanelProps & {
   conversations: Conversation[]; accounts?: AccountList
   /** The conversations and projects have been read. */
   listed: boolean
   view?: View; cli?: Task; draft: Draft; openComment: (c: PanelComment) => void; version:number; listVersion:number; project: string; selectRepo: (repo:string) => void; projects: Project[]; navigate: (path: string) => void; refresh: () => void
+  /** The card over the message box has been answered. */
+  answered: () => void
 }) {
   const {words, stash, error: draftError, sending: busy, start} = useDraft(draft)
   const {text,files,comments} = words
@@ -209,7 +212,7 @@ export function Composer({view,cli,project,projects,conversations,listed,account
   const sendLabel = working ? say('바로 전달') : say('보내기')
   const wideLabel = wide ? say('입력창 되돌리기') : say('입력창 넓히기')
   const ask = view?.pending
-  const card = view && ask && {p: ask, conversation: view.id, refresh, setCard, openCard, back: () => {if (!touch) back()},
+  const card = view && ask && {p: ask, conversation: view.id, refresh: () => {refresh(); answered()}, setCard, openCard, back: () => {if (!touch) back()},
     folded: ask.id === folded, fold: () => {setFolded(ask.id === folded ? '' : ask.id); if (!touch) back()}}
   const box = <>{card && (ask.kind === 'question' ? <QuestionCard key={ask.id} {...card}/> : <Permission key={ask.id} {...card} repo={view.repo}/>)}
     {view && <Jobs view={view} navigate={navigate}/>}

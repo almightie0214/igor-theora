@@ -32,7 +32,9 @@ type Console struct {
 	NotifyWhen  string `json:"notify_when"`  // back: only while the console is not in front, or always
 	NotifyWords bool   `json:"notify_words"` // notices carry the name and the line
 
-	ArchiveAfter int `json:"archive_after"` // days unopened until a conversation or Task is archived; 0 never
+	AfterAnswer  string `json:"after_answer"`  // once a card is answered in its conversation: stay there or go to the next
+	ArchiveAfter int    `json:"archive_after"` // days unopened until a conversation or Task is archived; 0 never
+	Awake        string `json:"awake"`         // while something is at work the PC does not fall asleep: on power, always or never
 }
 
 // NoticeWays is how the person hears of something outside the screen.
@@ -45,7 +47,7 @@ func consolePath(home string) string { return filepath.Join(home, "config", "con
 
 // ReadConsole gives the first choices until the person changes one.
 func ReadConsole(home string) (Console, error) {
-	c := Console{Theme: "system", Group: "none", Rows: []string{}, Send: "enter", Reveal: "word", Smooth: true, Work: "line", Think: "fold", Favorites: []string{}, NotifyWhen: "back", NotifyWords: true, ArchiveAfter: 7}
+	c := Console{Theme: "system", Group: "none", Rows: []string{}, Send: "enter", Reveal: "word", Smooth: true, Work: "line", Think: "fold", Favorites: []string{}, NotifyWhen: "back", NotifyWords: true, AfterAnswer: "stay", ArchiveAfter: 7, Awake: "power"}
 	c.Notify.Ask.Notice, c.Notify.Done.Notice = true, true
 	_, err := fileio.ReadJSON(consolePath(home), &c, true)
 	if errors.Is(err, os.ErrNotExist) {
@@ -61,7 +63,8 @@ func SaveConsole(home string, c Console) error {
 		known []string
 	}
 	choices := []choice{{c.Theme, []string{"light", "dark", "system"}}, {c.Group, []string{"none", "project", "date", "state", "label"}}, {c.Send, []string{"enter", "ctrl-enter"}}, {c.Reveal, []string{"letter", "word", "paragraph"}},
-		{c.Work, []string{"answer", "line", "open"}}, {c.Think, []string{"hide", "fold", "open"}}, {c.NotifyWhen, []string{"back", "always"}}, {strconv.Itoa(c.ArchiveAfter), []string{"0", "7", "14", "30"}}}
+		{c.Work, []string{"answer", "line", "open"}}, {c.Think, []string{"hide", "fold", "open"}}, {c.NotifyWhen, []string{"back", "always"}}, {strconv.Itoa(c.ArchiveAfter), []string{"0", "7", "14", "30"}},
+		{c.AfterAnswer, []string{"stay", "next"}}, {c.Awake, []string{"power", "always", "never"}}}
 	for _, row := range c.Rows {
 		choices = append(choices, choice{row, []string{"line", "proj", "branch", "stat"}})
 	}
