@@ -18,7 +18,7 @@ const joined = (a: Words, b: Words): Words => ({text: [a.text, b.text].filter(Bo
 
 /** The words in one conversation's message box, kept on the server so that a reload and another device find them. */
 class Draft {
-  private state = {words: none, stash: [] as Aside[], error: ''}
+  private state = {words: none, stash: [] as Aside[], error: '', sending: false}
   private listeners = new Set<() => void>()
   private timer?: ReturnType<typeof setTimeout>
   /** Requests go one after another, so an older save never lands on a newer one. */
@@ -44,9 +44,16 @@ class Draft {
   private async put(change: {stash?: Words & {erased?: boolean}; drop?: number} = {}) {
     const {words} = this.state, body = JSON.stringify(words)
     // A browser finishes a small save after the page closes; it refuses to promise that for more than 64 KiB.
-    const {stash} = await request<{stash: Aside[]}>(this.path, {input: words, ...change}, undefined, 'PUT', body.length < 20_000)
+    const {input, stash} = await request<{input: Words; stash: Aside[]}>(this.path, {input: words, ...change}, undefined, 'PUT', body.length < 20_000)
     this.kept = body
     this.set({stash})
+    const left = new Set([input, ...stash].flatMap(w => w.files.map(f => f.stored)))
+    const gone = [...words.files, ...change.stash?.files || []].filter(f => !left.has(f.stored))
+    if (!gone.length) return
+    const without = (w: Words) => ({...w, files: w.files.filter(f => !gone.includes(f))})
+    this.kept = JSON.stringify(without(words))
+    this.set({words: without(this.state.words)})
+    toast(say('다른 화면에서 보냈거나 지워서 뺐습니다: {names}', {names: gone.map(f => f.name).join(', ')}))
   }
 
   /** Reads what another device or an earlier visit left. Words typed here and not saved yet stay, and the others wait aside. */
@@ -54,8 +61,10 @@ class Draft {
     const {input, stash} = await request<{input: Words; stash: Aside[]}>(this.path)
     const words = wordsOf(input), theirs = JSON.stringify(words), mine = JSON.stringify(this.state.words)
     this.set({stash})
-    if (mine === this.kept) this.set({words})
-    else if (theirs !== this.kept && theirs !== mine && hasWords(words)) return this.put({stash: words})
+    if (mine !== theirs) {
+      if (mine === this.kept) this.set({words})
+      else if (theirs !== this.kept && hasWords(words)) return this.put({stash: words})
+    }
     this.kept = theirs
   })
 
@@ -124,23 +133,29 @@ class Draft {
   attach = (file: File) => request<DraftFile>(this.path + '/files?name=' + encodeURIComponent(file.name), file)
   link = (file: DraftFile) => this.path + '/files/' + file.stored
 
-  /** Sends the words. The server takes them out of the box with the same step that records them. */
+  /** Sends the words. The server takes them out of the box with the same step that records them.
+   * The box stays shut until then, also when the person leaves the conversation and comes back. */
   async send(post: (words: Words) => Promise<unknown>) {
-    // A save still on its way would put them back.
+    this.set({sending: true})
     clearTimeout(this.timer)
-    await this.queue
-    const {words} = this.state, kept = this.kept
-    // The box shows the words until they arrive; leaving it meanwhile must not save them again.
-    this.kept = JSON.stringify(words)
-    try {
+    // It takes its turn like a save: one still on its way would put the words back, and a reading meanwhile would drop them.
+    const sent = this.queue.then(async () => {
+      const {words} = this.state
       await post(words)
       this.kept = JSON.stringify(none)
-      // Comments added while the words were on their way stay for the next ones.
-      this.set({words: {...none, comments: this.state.words.comments.filter(c => !words.comments.includes(c))}})
-    } catch (e) {
-      this.kept = kept
-      throw e
-    } finally { this.save() }
+      // What was added while the words were on their way stays for the next ones.
+      const now = this.state.words, text = words.text.trimEnd()
+      this.set({words: {
+        text: now.text.startsWith(text) ? now.text.slice(text.length).trimStart() : now.text,
+        files: now.files.filter(f => !words.files.includes(f)), comments: now.comments.filter(c => !words.comments.includes(c)),
+      }})
+    })
+    this.queue = sent.catch(() => {})
+    try { await sent }
+    finally {
+      this.set({sending: false})
+      this.save()
+    }
   }
 }
 

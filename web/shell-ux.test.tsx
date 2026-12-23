@@ -336,6 +336,32 @@ it('쓰던 글을 치워 두거나 한 번에 지워도 다시 열어 되찾고,
   expect((await message()).value).toBe(long)
 })
 
+it('보내는 동안 다른 대화에 다녀와도 입력창은 닫혀 있고, 다른 화면이 치운 파일은 쓰던 글에서 빠졌다고 알린다', async () => {
+  let arrive = (_: Response) => {}
+  reply('/api/conversations/spring/messages', () => new Promise<Response>(resolve => {arrive = resolve}))
+  conversation({id: 'winter', title: 'Winter rest'})
+  await open(conversation())
+  write(await message(), '물 주기')
+  await boxKey('Enter', {key: 'Enter'})
+  ;(await visible('.conv .srow', 'Winter rest')).click()
+  await vi.waitFor(async () => expect([(await message()).value, (await message()).readOnly]).toEqual(['', false]))
+  ;(await visible('.conv .srow', 'Spring planting')).click()
+  await vi.waitFor(async () => expect([(await message()).value, (await message()).readOnly]).toEqual(['물 주기', true]))
+  ;(await message()).focus()
+  arrive(Response.json({ok: true}))
+  await vi.waitFor(async () => expect([(await message()).value, (await message()).readOnly]).toEqual(['', false]))
+  // The next words can be typed right away.
+  expect(document.activeElement).toBe(await message())
+  reply('/api/conversations/spring/drafts', (options: RequestInit) => Response.json({input: {...JSON.parse(String(options.body)).input, files: []}, stash: []}))
+  const data = new DataTransfer()
+  data.setData('text/plain', '상추\n'.repeat(21))
+  ;(await message()).dispatchEvent(new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true}))
+  await element('.cbox .cchip .go', '붙여 넣은 글 21줄')
+  write(await message(), '이것도 봐 줘')
+  await boxKey('KeyS', {ctrlKey: true})
+  await element('[role=status]', '다른 화면에서 보냈거나 지워서 뺐습니다: 붙여 넣은 글 21줄')
+})
+
 it('빈 입력창에서 화살표로 보낸 말을 오가고, 지난 말 찾기에서 고른 말이 입력창에 들어간다', async () => {
   const said = (seq: number, text: string) => ({id: seq, kind: 'human', seq, text, recorded_at: stamp})
   const words = vi.fn((_: RequestInit, url: URL) => Response.json(url.searchParams.get('conversation') ? [] : [{conversation: 'winter', title: '겨울', text: '작년에\n심은 것'}]))
@@ -421,7 +447,10 @@ it('요청 카드는 입력창 위에 떠서 숫자로 고르고 Enter로 보내
   // With words in the box the keys are the person's own again, and Escape stops the work.
   write(await message(), '다른 말')
   expect(await boxKey('Digit3', {key: '3'})).toBe(true)
+  // Also while the focus is somewhere else.
+  document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', bubbles: true, cancelable: true}))
   expect(picked()).toBe('1이번만 허용')
+  expect(post).not.toHaveBeenCalled()
   await boxKey('Escape', {key: 'Escape'})
   await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce())
   write(await message(), '')

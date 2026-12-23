@@ -672,6 +672,7 @@
   "다른 잔액 연결 관리": "Manage other balance connections",
   "다른 폴더 열기": "Open another folder",
   "다른 폴더 열기…": "Open another folder…",
+  "다른 화면에서 보냈거나 지워서 뺐습니다: {names}": "Removed, because another screen sent or deleted it: {names}",
   "다시 로그인": "Log in again",
   "다시 로그인 필요": "Log in again",
   "다시 로그인 필요 · 목록에서 로그인하세요": "Login required again · log in from the list",
@@ -979,6 +980,7 @@
     "other": "{n} attachments"
   },
   "붙인 이미지 {n}": "Attached image {n}",
+  "붙인 파일이 더는 없음. 다른 화면에서 보냈거나 지웠으면 빼고 다시 붙여야 함": "An attached file is no longer there. If another screen sent or deleted it, remove it and attach it again",
   "브라우저 로그인": "Log in with browser",
   "브라우저 로그인 실패": "Browser login failed",
   "브라우저로 열기": "Open in browser",

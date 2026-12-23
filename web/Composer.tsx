@@ -21,6 +21,7 @@ import { selectedWords } from './selection'
 import { Start } from './Start'
 import { say } from './text'
 import { WordBox } from './WordBox'
+import { toast } from './Toast'
 
 const PastWords = lazy(() => import('./PastWords'))
 const Allowed = lazy(() => import('./Allowed'))
@@ -82,13 +83,12 @@ export function Composer({view,cli,project,projects,conversations,listed,account
   listed: boolean
   view?: View; cli?: Task; draft: Draft; openComment: (c: PanelComment) => void; version:number; listVersion:number; project: string; selectRepo: (repo:string) => void; projects: Project[]; navigate: (path: string) => void; refresh: () => void
 }) {
-  const {words, stash, error: draftError} = useSyncExternalStore(draft.subscribe,draft.read)
+  const {words, stash, error: draftError, sending: busy} = useSyncExternalStore(draft.subscribe,draft.read)
   const {text,files,comments} = words
   const filled = hasWords(words)
   const images = files.filter(isPicture), papers = files.filter(f => !isPicture(f))
   const {send: sendKey} = usePreferences()
   const [error,setError] = useState('')
-  const [busy,setBusy] = useState(false)
   const [reading,setReading] = useState(0)
   const [choosing,setChoosing] = useState(false)
   const [wide,setWide] = useState(false)
@@ -142,7 +142,7 @@ export function Composer({view,cli,project,projects,conversations,listed,account
   const remove = (file: DraftFile) => {if (!busy) draft.change({files: files.filter(f => f !== file)})}
   async function send(later = false) {
     if (needsModel || busy || modeBusy || !view && !chosen && !defaults?.data || reading || !filled) return
-    setBusy(true); setError('')
+    setError('')
     try {
       await draft.send(async ({text,files,comments}) => {
         if (view) return request(conversationEndpoint(view.id)+'/messages',{text,files,...comments.length ? {comments} : {},later})
@@ -151,8 +151,10 @@ export function Composer({view,cli,project,projects,conversations,listed,account
       })
       setWide(false)
       refresh()
-    } catch (err) {setError(errorText(err))}
-    finally {setBusy(false)}
+    } catch (err) {
+      if (alive.current) setError(errorText(err))
+      else toast(errorText(err))
+    }
   }
   async function changeMode(value: Mode) {
     if (!view) {setChosen(value); return}
@@ -239,7 +241,7 @@ export function Composer({view,cli,project,projects,conversations,listed,account
     {!!images.length && <ImageViewer images={images.map(f => ({name: f.name,url: draft.link(f)}))} remove={i => remove(images[i])}/>}
     {!!papers.length && <FileChips files={papers.map(f => ({name: f.name,url: draft.link(f)}))} remove={i => remove(papers[i])}
       unfold={(i,words) => {remove(papers[i]); draft.add(words); back()}}/>}
-    <WordBox {...menu.input} value={text} skills={menu.skills} conversation={view?.id} aria-label={say('메시지')} disabled={busy}
+    <WordBox {...menu.input} value={text} skills={menu.skills} conversation={view?.id} aria-label={say('메시지')} readOnly={busy}
       placeholder={touch ? view || cli ? say('메시지 · Task에 전할 말도 여기에') : say('설계, 질문, Task 등록') : hint(sendKey,view,ask?.id === folded ? null : ask)}
       attach={list => void attachments(list)} pasteWords={attachWords} onChange={e => {shown.current = null; menu.input.onChange(e)}}
       onBlur={() => {menu.input.onBlur(); draft.save()}} onKeyDown={type}/>

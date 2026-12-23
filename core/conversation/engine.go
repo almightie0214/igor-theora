@@ -272,12 +272,16 @@ func (e *Engine) create(ctx context.Context, repo, task, mode string, model conf
 		return store.Conversation{}, err
 	}
 	drafts := e.newDrafts()
-	c, err := e.Store.CreateConversation(root, task, filepath.Join(e.Home, "projects", key, "conversations"), mode, model, w, func(dir string) error { return saveWord(dir, w, drafts) })
+	var made []string
+	c, err := e.Store.CreateConversation(root, task, filepath.Join(e.Home, "projects", key, "conversations"), mode, model, w, func(dir string) (err error) {
+		made, err = saveWord(dir, w, drafts)
+		return err
+	})
 	if err == nil {
 		e.dropDraftFiles(drafts, w)
 		e.startLocked(c, branch)
 	} else if c.Dir != "" {
-		err = errors.Join(err, discardWord(c.Dir, w))
+		err = errors.Join(err, discardWord(c.Dir, made))
 	}
 	return c, err
 }
@@ -306,12 +310,13 @@ func (e *Engine) Send(id, text string, files []store.WordFile, later bool) error
 		}
 	}
 	drafts := filepath.Join(c.Dir, draftFolder)
-	if err = saveWord(c.Dir, w, drafts); err != nil {
+	made, err := saveWord(c.Dir, w, drafts)
+	if err != nil {
 		return err
 	}
 	seq, err := e.Store.AddHumanWord(id, w)
 	if err != nil {
-		return errors.Join(err, discardWord(c.Dir, w))
+		return errors.Join(err, discardWord(c.Dir, made))
 	}
 	e.dropDraftFiles(drafts, w)
 	if !later {

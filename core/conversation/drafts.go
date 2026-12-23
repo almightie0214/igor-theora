@@ -62,10 +62,22 @@ func (e *Engine) DraftFile(id, name string) (mime string, data []byte, err error
 }
 
 // ChangeDrafts also says whether the message box went from empty to not, or back.
+// A file that another screen removed or sent meanwhile is left out of the words: what is saved can always be read and sent.
 func (e *Engine) ChangeDrafts(id string, c store.DraftChange) (left store.Drafts, turned bool, err error) {
 	dir, err := e.drafts(id)
 	if err != nil {
 		return left, false, err
+	}
+	// Sending and other changes remove files too, so none goes between looking for it and saving the words that have it.
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, d := range []*store.Draft{c.Input, c.Stash} {
+		if d != nil {
+			d.Files = slices.DeleteFunc(d.Files, func(f store.WordFile) bool {
+				_, err := os.Stat(filepath.Join(dir, filepath.Base(f.Stored)))
+				return errors.Is(err, os.ErrNotExist)
+			})
+		}
 	}
 	before, err := e.Store.Drafts(id)
 	if err != nil {

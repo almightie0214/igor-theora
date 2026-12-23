@@ -142,27 +142,36 @@ func decodeText(data []byte) (string, bool) {
 }
 
 // saveWord copies a word's attachments from the drafts they were attached to into the conversation folder, which it creates.
-func saveWord(dir string, w store.HumanWord, drafts string) error {
+// It returns the files it made. One that is there already belongs to an earlier word: two screens can hold the same draft.
+func saveWord(dir string, w store.HumanWord, drafts string) (made []string, err error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
+		return nil, err
 	}
 	if len(w.Images) == 0 && len(w.Files) == 0 {
-		return nil
+		return nil, nil
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer root.Close()
 	keep := func(folder, name string) error {
 		data, err := readAttached(drafts, name)
+		if errors.Is(err, os.ErrNotExist) {
+			return lang.Errorf("붙인 파일이 더는 없음. 다른 화면에서 보냈거나 지웠으면 빼고 다시 붙여야 함")
+		}
 		if err != nil {
 			return err
 		}
 		if err := root.MkdirAll(folder, 0700); err != nil {
 			return err
 		}
-		return root.WriteFile(filepath.Join(folder, name), data, 0600)
+		path := filepath.Join(folder, name)
+		if _, err := root.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		made = append(made, path)
+		return root.WriteFile(path, data, 0600)
 	}
 	for _, name := range w.Images {
 		if err = keep(imageFolder, name); err != nil {
@@ -176,14 +185,14 @@ func saveWord(dir string, w store.HumanWord, drafts string) error {
 		err = keep(fileFolder, f.Stored)
 	}
 	if err != nil {
-		return errors.Join(err, discardWord(dir, w))
+		return nil, errors.Join(err, discardWord(dir, made))
 	}
-	return nil
+	return made, nil
 }
 
-// discardWord removes the attachments of a word that was not recorded.
-func discardWord(dir string, w store.HumanWord) error {
-	if len(w.Images) == 0 && len(w.Files) == 0 {
+// discardWord removes the files saveWord made for a word that was not recorded.
+func discardWord(dir string, made []string) error {
+	if len(made) == 0 {
 		return nil
 	}
 	root, err := os.OpenRoot(dir)
@@ -194,16 +203,10 @@ func discardWord(dir string, w store.HumanWord) error {
 		return err
 	}
 	defer root.Close()
-	remove := func(folder, name string) {
-		if rm := root.Remove(filepath.Join(folder, name)); rm != nil && !errors.Is(rm, os.ErrNotExist) {
+	for _, path := range made {
+		if rm := root.Remove(path); rm != nil && !errors.Is(rm, os.ErrNotExist) {
 			err = errors.Join(err, rm)
 		}
-	}
-	for _, name := range w.Images {
-		remove(imageFolder, name)
-	}
-	for _, f := range w.Files {
-		remove(fileFolder, f.Stored)
 	}
 	return err
 }

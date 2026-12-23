@@ -66,6 +66,7 @@ export function WordBox({value, skills, conversation, attach, pasteWords, ref, .
   return <div className="edit">
     <div className="mirror" ref={painted} aria-hidden="true">{value.split('\n').map((line, i) => <Line key={i} line={line} skills={skills}/>)}</div>
     <textarea {...props} ref={ref} value={value} onScroll={follow} onPointerMove={hover} onPointerLeave={leave} onPaste={e => {
+      if (props.readOnly) return
       const text = e.clipboardData.getData('text/plain'), html = fromHtml(e.clipboardData.getData('text/html'))
       const files = [...e.clipboardData.files]
       if (!html && files.length) attach(files)

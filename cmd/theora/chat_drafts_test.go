@@ -5,9 +5,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
@@ -28,6 +30,7 @@ func keptFiles(t *testing.T, dir string, want int) {
 
 // Words not sent yet, with their files, outlive the console, for the next new conversation and for one that exists.
 // Sending or dropping them removes the files, and a new start removes files no words have.
+// Another screen that still shows sent words cannot harm them.
 func TestChatDrafts(t *testing.T) {
 	t.Parallel()
 	home, profile := configuredHome(t)
@@ -89,7 +92,18 @@ func checkConversationDrafts(t *testing.T, c *testConsole, events consoleEvents,
 	if marked() || d.Input.Text != "" || len(d.Stash) != 1 {
 		t.Fatalf("after sending: %+v, marked %v", d, marked())
 	}
-	c.call("PUT", path+"/drafts", map[string]any{"drop": d.Stash[0].ID}, 200)
+	again := map[string]any{"text": "And the roses, please?", "files": files[:1]}
+	c.call("POST", path+"/messages", again, 400)
+	items := c.view(path).Items
+	at := slices.IndexFunc(items, func(it conversation.Item) bool { return it.Text == "And the roses?" })
+	if at < 0 || string(c.call("GET", items[at].Files[0].URL, nil, 200)) != "a" {
+		t.Fatalf("the sent words after another screen sent their file again: %+v", items)
+	}
+	c.call("PUT", path+"/drafts", map[string]any{"input": again}, 200)
+	if d := c.drafts(path).Input; d.Text != again["text"] || len(d.Files) != 0 {
+		t.Fatalf("words saved with a file that is gone: %+v", d)
+	}
+	c.call("PUT", path+"/drafts", map[string]any{"drop": d.Stash[0].ID, "input": map[string]string{"text": ""}}, 200)
 	if d := c.drafts(path); len(d.Stash) != 0 {
 		t.Fatalf("after dropping: %+v", d)
 	}

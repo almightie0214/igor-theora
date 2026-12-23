@@ -104,9 +104,10 @@ export function useCardKeys(id: string, take: (key: string) => boolean) {
 function forCard(e: KeyboardEvent) {
   const at = e.target as HTMLElement
   const box = at.closest?.('.edit')
+  const words = document.querySelector<HTMLTextAreaElement>('.edit textarea')?.value
   // A key pressed for something else as the card came must not answer it.
   if (!card || e.repeat || performance.now() - shownCard.since < 400 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || covered()) return false
-  if (box ? (at as HTMLTextAreaElement).value : at.closest?.('input,textarea,select,.term,[popover]')) return false
+  if (words || !box && at.closest?.('input,textarea,select,.term,[popover]')) return false
   // Elsewhere Tab moves the focus, and a button that has it does what it says.
   if (!box && (e.key === 'Tab' || e.key === 'Enter' && at.closest?.('button,a,summary'))) return false
   if (!card(/^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1] ?? e.key)) return false
