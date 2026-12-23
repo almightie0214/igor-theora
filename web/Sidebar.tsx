@@ -1,4 +1,4 @@
-import { Fragment, useState, type CSSProperties, type ReactNode } from 'react'
+import { Fragment, useContext, useState, type CSSProperties, type ReactNode } from 'react'
 import { conversationPath, projectName, taskPath, type Account, type AccountProvider, type Project } from './api'
 import { byState, listed as latest, shows, states, type Attentions, type Item } from './attention'
 import { act, keyOf, tip, useActions } from './actions'
@@ -6,10 +6,14 @@ import { Icon, IconButton } from './icons'
 import { usePreferences } from './preferences'
 import { ProjectTaskActions } from './ProjectTaskActions'
 import { QuotaMenu } from './QuotaMenu'
-import { sections } from './sections'
+import { LabelMark } from './RowMenu'
+import { Rows } from './rows'
+import { sections, type Section } from './sections'
 import { ConversationRow, TaskRow } from './SideRow'
 import './sidebar.css'
 import { say } from './text'
+import { toastFailure } from './Toast'
+import { useDragging } from './useDragging'
 import { useStored } from './useStored'
 import { ViewMenu } from './ViewMenu'
 
@@ -29,16 +33,20 @@ export function Sidebar(props: Props) {
   const [folds, setFolds] = useState<Record<string, boolean>>({})
   const [filter, setFilter] = useState<'' | 'wait' | 'work'>('')
   const {group} = usePreferences()
-  const [closed, setClosed] = useStored<Record<string, boolean>>('theora.side.folded', {})
+  // What was put off is out of the way until the person looks for it.
+  const [closed, setClosed] = useStored<Record<string, boolean>>('theora.side.folded', {later: true})
   // While the pointer is over the list its rows keep the places of the states it had then: a row must not move away under a click.
   const [held, setHeld] = useState<Attentions>()
   const place = (i: Item) => held?.[i.id] ?? i.at
   const passing = items.filter(i => !filter || place(i).state === filter).sort((a, b) => byState(place(a), place(b)))
   const recent = new Set(latest(items, props.listing))
-  const shown = passing.filter(i => filter || recent.has(i) || place(i).state !== 'seen' || i.id === conversation || i.id === current)
+  const shown = passing.filter(i => filter || recent.has(i) || place(i).state !== 'seen' || i.at.until || i.id === conversation || i.id === current)
   const chats = shown.filter(i => i.chat), loose = shown.filter(i => i.task)
-  const parts = sections(chats, group, props.projects, place)
-  const listed = parts.flatMap(p => closed[p.key] ? [] : p.items).map(i => i.id)
+  const later: Section = {key: 'later', name: say('나중에'), items: chats.filter(i => i.at.until)}
+  const parts = sections(chats.filter(i => !i.at.until), group, props.projects, place)
+  const {put} = useContext(Rows)
+  const drag = useDragging(parts, (ids, to) => void put(ids, to).catch(toastFailure), () => setHeld(undefined))
+  const listed = [...parts, later].flatMap(p => closed[p.key] ? [] : p.items).map(i => i.id)
   function step(by: number) {
     const at = listed.indexOf(conversation)
     navigate(conversationPath(listed[((at < 0 && by < 0 ? 0 : at) + by + listed.length) % listed.length]))
@@ -50,16 +58,16 @@ export function Sidebar(props: Props) {
   function row(item: Item) {
     const {id, title, kids} = item, open = folds[id] ?? conversation === id
     return <Fragment key={id}>
-      <ConversationRow item={item} chat={item.chat!} project={projectName(props.projects, item.chat!.playground ? '' : item.repo)} current={conversation === id} navigate={navigate}>
+      <ConversationRow item={item} chat={item.chat!} project={projectName(props.projects, item.chat!.playground ? '' : item.repo)} current={conversation === id} mark={drag.mark(id)} navigate={navigate}>
         {kids.length > 0 && <button className="fold" aria-expanded={open} aria-label={open ? say('{name} Task 접기', {name: title}) : say('{name} Task 펴기', {name: title})}
           onClick={() => setFolds({...folds, [id]: !open})}><Icon name={open ? 'down' : 'chev'}/></button>}
       </ConversationRow>
       {open && kids.map(t => <TaskRow key={t.id} task={t} at={shows(live, t)} current={t.id === page} sub open={() => navigate(taskPath(t.id, id))}/>)}
     </Fragment>
   }
-  const section = (key: string, name: string, list: Item[], rows: ReactNode, repo?: string) => list.length > 0 && <section key={key}>
+  const section = ({key, name, items, repo, label}: Section, rows: ReactNode) => items.length > 0 && <section key={key} data-part={key} className={drag.takes(key) ? 'takes' : undefined}>
     <div className="shead section"><button type="button" className="sfold" aria-expanded={!closed[key]} onClick={() => setClosed({...closed, [key]: !closed[key]})}>
-      <span>{name}</span>{closed[key] && <span className="n">{list.length}</span>}<Icon name={closed[key] ? 'chev' : 'down'}/></button>
+      <span>{label && <LabelMark id={label}/>}{name}</span>{closed[key] && <span className="n">{items.length}</span>}<Icon name={closed[key] ? 'chev' : 'down'}/></button>
       {repo !== undefined && <IconButton name="plus" label={say('{name}에서 새 대화', {name})} onClick={() => props.start(repo)}/>}</div>
     {!closed[key] && rows}</section>
   return <nav className="side" aria-label={say('옆 막대')}>
@@ -76,10 +84,11 @@ export function Sidebar(props: Props) {
       {(['', 'wait', 'work'] as const).map(key => <button key={key} className={'fchip' + (filter === key ? ' cur' : '')} aria-pressed={filter === key} onClick={() => setFilter(key)}>
         {key && <i className={'dot s6 ' + (key === 'wait' ? 'wait' : 'run')}/>}{key ? states[key] : say('전체')}</button>)}
     </div>
-    <div className="task-scroll" style={{'--task-id-width': idWidth + 'ch'} as CSSProperties}
-      onPointerEnter={e => { if (e.pointerType === 'mouse') setHeld(Object.fromEntries(items.map(i => [i.id, i.at]))) }} onPointerLeave={() => setHeld(undefined)}>
-      {parts.map(p => section(p.key, p.name, p.items, p.items.map(row), p.repo))}
-      {section('tasks', 'Task', loose, loose.map(i => <TaskRow key={i.id} task={i.task!} at={i.at} current={i.id === page} open={() => navigate(taskPath(i.id))}/>))}
+    <div className={'task-scroll' + (drag.held ? ' moving' : '')} {...drag.handlers} style={{'--task-id-width': idWidth + 'ch'} as CSSProperties}
+      onPointerEnter={e => { if (e.pointerType === 'mouse') setHeld(Object.fromEntries(items.map(i => [i.id, i.at]))) }} onPointerLeave={() => { if (!drag.held) setHeld(undefined) }}>
+      {parts.map(p => section(p, p.items.map(row)))}
+      {section({key: 'tasks', name: 'Task', items: loose}, loose.map(i => <TaskRow key={i.id} task={i.task!} at={i.at} current={i.id === page} open={() => navigate(taskPath(i.id))}/>))}
+      {section(later, later.items.map(row))}
       {!filter && shown.length < items.length && items.length > props.listing && <button className="srow older" onClick={props.more}>{say('이전 대화 더 보기')}</button>}
       {!chats.length && !loose.length && filter && <p className="dim" role="status">{say('조건에 맞는 대화가 없습니다')}</p>}
     </div>

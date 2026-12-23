@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -43,6 +44,8 @@ func TestConsoleOpenArchive(t *testing.T) {
 	proof := c.attach(path, codex.File{Name: "proof.txt", Data: []byte("Second proof\n")})
 	unsent := c.call("PUT", path+"/drafts", map[string]any{"input": map[string]string{"text": "Is the"}, "stash": map[string]any{"text": "Compare it with this proof", "files": proof}}, 200)
 	attached = append(attached, path+"/drafts/files/"+proof[0].Stored)
+	// A label deleted meanwhile does not keep the conversation from opening.
+	label := labelChat(t, c, path)
 	original := read()
 	c.stop()
 	c = startConsole(t, j.home, j.profile, model)
@@ -51,6 +54,7 @@ func TestConsoleOpenArchive(t *testing.T) {
 	c.call("POST", task+"/archive", nil, 200)
 	chatPack := oneArchivePath(t, j.home, "archive", "*", filepath.Base(path)+".tar.gz")
 	taskPack := oneArchivePath(t, j.home, "archive", "*", j.id+".tar.gz")
+	c.call("DELETE", label, nil, 200)
 	data, err := os.ReadFile(chatPack)
 	if err != nil {
 		t.Fatal(err)
@@ -93,6 +97,16 @@ func TestConsoleOpenArchive(t *testing.T) {
 			t.Fatalf("pack after restore %s: %v", pack, err)
 		}
 	}
+}
+
+func labelChat(t *testing.T, c *testConsole, path string) string {
+	t.Helper()
+	var label struct{ ID int64 }
+	if err := json.Unmarshal(c.call("POST", "/api/labels", map[string]string{"name": "Print"}, 200), &label); err != nil {
+		t.Fatal(err)
+	}
+	c.call("PUT", "/api/places", map[string]any{"ids": []string{filepath.Base(path)}, "label": label.ID}, 200)
+	return fmt.Sprintf("/api/labels/%d", label.ID)
 }
 
 func checkArchivedResume(t *testing.T) {

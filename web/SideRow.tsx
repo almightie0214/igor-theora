@@ -1,10 +1,11 @@
 import { Fragment, useContext, useRef, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
 import { conversationPath, type Task } from './api'
-import { Dot, type Attention, type Item } from './attention'
+import { Dot, untilText, type Attention, type Item } from './attention'
 import type { Conversation } from './conversation'
 import { Icon } from './icons'
 import { usePreferences } from './preferences'
 import { Rename, RowButton, Rows, useRow } from './rows'
+import { LabelMark } from './RowMenu'
 import { Lines, Summary } from './Summary'
 import { say } from './text'
 import { hideTip, showTip } from './Tips'
@@ -49,21 +50,25 @@ function useSummary(item: Item) {
 }
 
 /** A conversation is one line. What it asks the person stands under its title, and then what the person chose to see of each. */
-export function ConversationRow({item, chat: c, project, current, navigate, children}: {
-  item: Item; chat: Conversation; project: string; current: boolean; navigate: (path: string) => void; children: ReactNode
+export function ConversationRow({item, chat: c, project, current, mark, navigate, children}: {
+  item: Item; chat: Conversation; project: string; current: boolean
+  /** Where a row dragged over it would go. */
+  mark: string
+  navigate: (path: string) => void; children: ReactNode
 }) {
   const {id, title, at} = item
-  const {renaming, archiving} = useContext(Rows), {rows} = usePreferences()
+  const {renaming, archiving} = useContext(Rows), {group, rows} = usePreferences()
   const row = useRow(id, 'side', true), summary = useSummary(item), named = renaming?.id === id && renaming.place === 'side'
   const line = (at.ask || rows.includes('line')) && at.line
   const facts = [rows.includes('proj') && project, rows.includes('branch') && c.branch && <span className="branch"><Icon name="branch"/>{c.branch}</span>,
     rows.includes('stat') && !!c.changed?.files && <Lines changed={c.changed}/>].filter(Boolean)
-  return <div className="conv" {...row}>
+  return <div className={'conv' + mark} data-row={id} draggable={!named && matchMedia('(hover: hover)').matches} {...row}>
     {named ? <Rename id={id} title={title} place="side"/>
       : <button className={'srow' + (current ? ' cur' : '') + (line || facts.length ? ' two' : '')} data-side={id} aria-current={current ? 'page' : undefined} aria-keyshortcuts="F2" onClick={() => navigate(conversationPath(id))} {...summary}>
+        {c.label && (group !== 'label' || c.pinned) && <LabelMark id={c.label.id}/>}
         <span className="t">{title}</span>
         {c.draft && !current && <span className="r" title={say('보내지 않은 글이 있습니다')}><Icon name="pencil" className="pen"/></span>}
-        {archiving.includes(id) ? <span className="r">{say('보관 중')}</span> : <Dot at={at}/>}
+        {archiving.includes(id) ? <span className="r">{say('보관 중')}</span> : at.until ? <span className="r">{untilText(at.until)}</span> : <Dot at={at}/>}
         {line && <span className={'l2' + (at.kind === 'permission' ? ' mono' : '')}>{line}</span>}
         {facts.length > 0 && <span className="l2">{facts.map((fact, i) => <Fragment key={i}>{i > 0 && <span className="sep">·</span>}{fact}</Fragment>)}</span>}
       </button>}

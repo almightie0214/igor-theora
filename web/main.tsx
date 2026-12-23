@@ -55,6 +55,7 @@ import { McpSettings } from './McpSettings'
 import { SkillSettings } from './SkillSettings'
 import { NotifySettings } from './NotifySettings'
 import { Overview } from './Overview'
+import { rowOf } from './RowMenu'
 import { canWait, Rename, Rows, useRows } from './rows'
 import { TokenUsage } from './TokenUsage'
 import type { Detail } from './detail'
@@ -423,6 +424,10 @@ function App({desktop}: {desktop: boolean}) {
     archive: !!view && !route.now && standing?.state !== 'work' && !standing?.ask && (() => void archive('conversation', view.id).catch(toastFailure)),
     rename: !!view && !route.now && (() => rows.value.rename(conv, 'title')),
     unsettle: !route.now && items.some(i => i.id === (conv || openTask) && canWait(i)) && (() => void rows.unsettle([conv || openTask]).catch(toastFailure)),
+    snooze: !!view && !route.now && (() => {
+      const {right = 120, bottom = 80} = rowOf(conv, 'side')?.getBoundingClientRect() ?? {}
+      rows.value.open(conv, 'side', {x: right - 40, y: bottom}, 'snooze')
+    }),
     newChat: () => navigate('/'), now: toggleNow,
     next,
     prevArea: () => moveArea(-1), nextArea: () => moveArea(1),
@@ -527,7 +532,7 @@ function App({desktop}: {desktop: boolean}) {
           {routeOpen && <div className="route-panel" hidden={cardOpen}>{routePanel}</div>}
         </Keep>}
       </aside></Under>
-      {route.now && <Overview items={listed(scopedItems, listing)} live={attention} open={peek} setOpen={setPeek} inert={drawer} projects={projects?.data || []} repo={newRepo} selectRepo={selectRepo}
+      {route.now && <Overview items={listed(scopedItems, listing).filter(i => !i.at.until)} live={attention} open={peek} setOpen={setPeek} inert={drawer} projects={projects?.data || []} repo={newRepo} selectRepo={selectRepo}
         settle={list => void rows.settleAll(list).catch(toastFailure)} archive={list => void rows.archiveAll(list).catch(toastFailure)}
         accounts={accounts?.data} version={version} navigate={navigate} refresh={refreshAll}>
         {!desktop && (phone || !sideVisible) && <header className={phone ? 'ptop' : 'head'}>{!sideVisible && <IconButton name="side" label={say('옆 막대 열기')} title={tip(say('옆 막대 열기'), 'side')} onClick={openSidebar}/>}<h1 className="ttl">{say('현황')}</h1></header>}

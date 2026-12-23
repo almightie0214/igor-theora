@@ -19,3 +19,23 @@
 .ptop .rename { flex: 1; min-width: 0; height: 36px; padding: 0 8px }
 .ntable .rename { height: 26px; padding: 0 6px }
 @media (max-width: 759.98px) { .conv .rename { height: 44px } }
+/* the lines a choice opens in the menu's place */
+.rowmenu .back { color: var(--soft); font-weight: 600 }
+.menu.rowmenu .r svg.i { width: 12px; height: 12px; display: block }
+.lab { width: 8px; height: 8px; border-radius: 3px; flex: none; display: inline-block }
+.shead .lab { margin-right: 6px }
+.lrow { display: flex; align-items: center; border-radius: 6px }
+.lrow:hover { background: var(--hover) }
+.menu .lrow:has([aria-checked=true]) { background: var(--sel) }
+.lrow [role=menuitemradio] { flex: 1; min-width: 0 }
+.menu .lrow button:hover { background: none }
+.menu .lrow .ib { width: 24px; min-width: 24px; height: 24px; margin-right: 4px; padding: 0; justify-content: center }
+@media (hover: hover) { .lrow:not(:hover, :focus-within) .ib { opacity: 0 } }
+.lnew { padding: 4px 4px 2px }
+.lnew input { width: 100%; height: 30px; padding: 0 8px; border: 0; border-radius: 6px; background: var(--recess); color: var(--ink); font: 13px var(--sans) }
+@media (max-width: 759.98px) { .lnew input { height: 44px; font-size: 16px } .menu .lrow .ib { width: 44px; height: 44px } }
+/* a row on its way to another place */
+.moving .srow { cursor: grabbing }
+.conv.before { box-shadow: 0 -2px 0 var(--accent-fg) }
+.conv.after { box-shadow: 0 2px 0 var(--accent-fg) }
+.task-scroll section.takes { background: var(--hover); border-radius: 8px }

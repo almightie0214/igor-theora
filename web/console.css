@@ -31,7 +31,7 @@
 button{font:inherit;color:inherit}
 .frame [role=alert]:not(.banner){color:var(--err)}
 /* motion: three durations only (hover eases back 120, disclosure/menu/dialog 180, panel/cover 240) */
-:root{--t-fast:120ms;--t-base:180ms;--t-slow:240ms}
+:root{--t-fast:120ms;--t-base:180ms;--t-slow:240ms;--l1:#00a884;--l2:#d9579a;--l3:#8a63d2;--l4:#8a8f1f;--l5:#6f7d8c}
 @media (prefers-reduced-motion:reduce){:root{--t-fast:0ms;--t-base:0ms;--t-slow:0ms}}
 @keyframes fade{from{opacity:0}}
 :focus-visible{outline:2px solid var(--accent-fg);outline-offset:2px}

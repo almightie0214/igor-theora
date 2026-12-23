@@ -14,7 +14,7 @@ import (
 // Console is how the person wants the console to look and act, the same on every device.
 type Console struct {
 	Theme     string   `json:"theme"`     // light, dark, or system
-	Group     string   `json:"group"`     // what the sidebar groups conversations by: none, project, date or state
+	Group     string   `json:"group"`     // what the sidebar groups conversations by: none, project, date, state or label
 	Rows      []string `json:"rows"`      // what stands under each title in the sidebar: line, proj, branch, stat
 	Send      string   `json:"send"`      // the key that sends: enter or ctrl-enter
 	Reveal    string   `json:"reveal"`    // how a reply appears: by letter, word or paragraph
@@ -57,7 +57,7 @@ func SaveConsole(home string, c Console) error {
 		value string
 		known []string
 	}
-	choices := []choice{{c.Theme, []string{"light", "dark", "system"}}, {c.Group, []string{"none", "project", "date", "state"}}, {c.Send, []string{"enter", "ctrl-enter"}}, {c.Reveal, []string{"letter", "word", "paragraph"}},
+	choices := []choice{{c.Theme, []string{"light", "dark", "system"}}, {c.Group, []string{"none", "project", "date", "state", "label"}}, {c.Send, []string{"enter", "ctrl-enter"}}, {c.Reveal, []string{"letter", "word", "paragraph"}},
 		{c.Work, []string{"answer", "line", "open"}}, {c.Think, []string{"hide", "fold", "open"}}, {c.NotifyWhen, []string{"back", "always"}}}
 	for _, row := range c.Rows {
 		choices = append(choices, choice{row, []string{"line", "proj", "branch", "stat"}})

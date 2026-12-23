@@ -54,9 +54,9 @@ export function conversation(fields: Partial<View> = {}) {
   replies.set('/api/conversations/' + view.id, view)
   replies.set('/api/seen', {})
   if (!replies.has('/api/conversations/' + view.id + '/drafts')) keepDrafts('/api/conversations/' + view.id)
-  replies.set('/api/conversations/' + view.id + '/pin', (options: RequestInit) => {
-    const {pinned} = JSON.parse(String(options.body))
-    replies.set('/api/conversations', (replies.get('/api/conversations') as View[]).map(c => c.id === view.id ? {...c, pinned} : c))
+  replies.set('/api/places', (options: RequestInit) => {
+    const {ids, ...to} = JSON.parse(String(options.body))
+    replies.set('/api/conversations', (replies.get('/api/conversations') as View[]).map(c => ids.includes(c.id) ? {...c, ...to} : c))
     sendEvent('list', {})
     return Response.json({ok: true})
   })

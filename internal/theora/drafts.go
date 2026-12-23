@@ -76,15 +76,3 @@ func (a *consoleAPI) renameConversation(r *http.Request) (any, error) {
 	}
 	return okResult(err)
 }
-
-func (a *consoleAPI) pinConversation(r *http.Request) (any, error) {
-	var b struct{ Pinned bool }
-	if err := decode(r, &b, 1024); err != nil {
-		return nil, err
-	}
-	err := a.db.PinConversation(r.PathValue("id"), b.Pinned)
-	if err == nil {
-		a.publishList()
-	}
-	return okResult(err)
-}

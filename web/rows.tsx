@@ -1,34 +1,31 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { createContext, useContext, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { act, keyOf } from './actions'
 import { conversationEndpoint, conversationPath, isRunning, request, taskEndpoint, taskPath } from './api'
 import type { Item } from './attention'
 import { send as tellApp } from './Desktop'
-import { Icon, IconButton, type Shape } from './icons'
-import { useFloating, useLongPress, useMenu, type Point } from './menu'
+import { IconButton } from './icons'
+import { useLongPress, type Point } from './menu'
+import { RowMenu, rowOf, snoozed, type Choice, type Page, type Place, type Placing } from './RowMenu'
 import './rows.css'
-import { Summary } from './Summary'
 import { say } from './text'
 import { toast, toastFailure } from './Toast'
 
-/** Where a row or a name stands: in the list beside the screens, in the overview, or over the open conversation. */
-type Place = 'side' | 'now' | 'title'
-
 interface RowsValue {
-  open: (id: string, place: Place, at: Point) => void
+  open: (id: string, place: Place, at: Point, page?: Page) => void
   /** The row whose menu is open, and the one whose name is being changed. */
-  menu?: {id: string; place: Place; at: Point}
+  menu?: {id: string; place: Place; at: Point; page?: Page}
   renaming?: {id: string; place: Place}
   rename: (id: string, place: Place) => void
   name: (id: string, title: string) => Promise<unknown>
   named: () => void
   archiving: string[]
+  put: (ids: string[], to: Placing) => Promise<unknown>
 }
-export const Rows = createContext<RowsValue>({open() {}, rename() {}, name: async () => {}, named() {}, archiving: []})
+export const Rows = createContext<RowsValue>({open() {}, rename() {}, name: async () => {}, named() {}, archiving: [], put: async () => {}})
 
-const rowOf = (id: string, place: Place) => document.querySelector<HTMLElement>(`[data-${place}="${id}"]`)
 const isApp = (id: string) => id.startsWith('app-')
 /** What was looked at can wait again: the last answer, the error, or how a Task ended. */
-export const canWait = ({at, task}: Item) => at.state === 'seen' && !!(task ? task.ended_at : at.line)
+export const canWait = ({at, task}: Item) => at.state === 'seen' && !at.until && !!(task ? task.ended_at : at.line)
 export const canSettle = ({at}: Item) => at.state === 'wait' && !at.ask
 
 /** What a row does with a right click, a finger that rests on it, and the keys that open its menu or change its name. */
@@ -117,7 +114,13 @@ export function useRows({items, desktop, shown, fold, hideErrors, navigate, arch
     if (shown.some(id => ids.includes(id))) navigate('/')
     return request('/api/unseen', {ids})
   }
-  const pin = (id: string, pinned: boolean) => request(conversationEndpoint(id) + '/pin', {pinned}, undefined, 'PUT')
+  const put = (ids: string[], to: Placing) => request('/api/places', {ids, ...to}, undefined, 'PUT')
+  const bring = (id: string) => request(conversationEndpoint(id) + '/snooze', {until: ''}, undefined, 'PUT')
+  async function snooze(id: string, until: string) {
+    fold([id])
+    await request(conversationEndpoint(id) + '/snooze', {until}, undefined, 'PUT')
+    toast(snoozed(until), () => bring(id))
+  }
   const halt = ({id, at, chat, task, kids}: Item) => Promise.all(chat && at.kind !== 'task' ? [request(conversationEndpoint(id) + '/interrupt', {})]
     : (task ? [task] : kids).filter(isRunning).map(t => request(taskEndpoint(t.id) + '/stop', {})))
   async function putAway(id: string) {
@@ -126,8 +129,8 @@ export function useRows({items, desktop, shown, fold, hideErrors, navigate, arch
     finally { setArchiving(now => now.filter(other => other !== id)) }
   }
   const value: RowsValue = {
-    menu, open: (id, place, at) => setMenu({id, place, at}), renaming, rename: (id, place) => setRenaming({id, place}), named: () => setRenaming(undefined),
-    name: (id, title) => request(conversationEndpoint(id) + '/title', {title}, undefined, 'PUT'), archiving,
+    menu, open: (id, place, at, page) => setMenu({id, place, at, page}), renaming, rename: (id, place) => setRenaming({id, place}), named: () => setRenaming(undefined),
+    name: (id, title) => request(conversationEndpoint(id) + '/title', {title}, undefined, 'PUT'), archiving, put,
   }
   /** Settles all that only waits to be looked at. */
   async function settleAll(rows: Item[]) {
@@ -165,40 +168,18 @@ export function useRows({items, desktop, shown, fold, hideErrors, navigate, arch
     if (task) return [[...state, {name: say('Task 보기'), icon: 'ext', run: () => navigate(taskPath(id, task.origin_conversation))}]]
     if (!chat) return [state]
     return [state, [
-      {name: say('이름 바꾸기'), icon: 'pencil', key: keyOf('rename'), run: () => setRenaming({id, place: menu!.place})},
+      {name: say('이름 바꾸기'), icon: 'pencil', side: sheet ? undefined : keyOf('rename'), run: () => setRenaming({id, place: menu!.place})},
       {name: chat.pinned ? say('고정 풀기') : say('고정'), icon: chat.pinned ? 'unpin' : 'pin', run: async () => {
-        await pin(id, !chat.pinned)
-        if (chat.pinned) toast(say('고정을 풀었습니다'), () => pin(id, true))
+        await put([id], {pinned: !chat.pinned})
+        const order = chat.place === undefined ? undefined : items.filter(i => i.chat?.pinned).sort((a, b) => (a.chat!.place ?? 1e9) - (b.chat!.place ?? 1e9)).map(i => i.id)
+        if (chat.pinned) toast(say('고정을 풀었습니다'), () => put([id], {pinned: true, order}))
       }},
+      at.until ? {name: say('지금 다시 보기'), icon: 'alarm', run: () => bring(id)} : {name: say('나중에 다시 보기'), icon: 'alarm', page: 'snooze'},
+      {name: say('꼬리표'), icon: 'tag', side: chat.label?.name, page: 'label'},
       ...!desktop && !sheet ? [{name: say('새 탭으로 열기'), icon: 'ext', run: () => { window.open(conversationPath(id), '_blank', 'noopener') }} satisfies Choice] : [],
     ], at.state !== 'work' && !at.ask ? [{name: say('대화 보관'), icon: 'archive', run: () => putAway(id)}] : []]
   }
   return {value, unsettle, settleAll, archiveAll,
-    rowMenu: menu && item && <RowMenu key={menu.place + menu.id} item={item} place={menu.place} at={menu.at} choices={choices} close={() => setMenu(undefined)}/>}
+    rowMenu: menu && item && <RowMenu key={menu.place + menu.id} item={item} place={menu.place} at={menu.at} first={menu.page} choices={choices} put={put} snooze={snooze} close={() => setMenu(undefined)}/>}
 }
 const forget = (id: string) => tellApp('seen-error ' + id.slice(4))
-
-interface Choice { name: string; icon: Shape; key?: string; run: () => unknown }
-
-function RowMenu({item, place, at, choices, close}: {item: Item; place: Place; at: Point; choices: (item: Item, sheet: boolean) => Choice[][]; close: () => void}) {
-  const [sheet] = useState(() => matchMedia('(hover: none), (max-width: 759.98px)').matches)
-  const {show, setShow, box, onKeyDown} = useMenu(true)
-  const done = useRef(close)
-  done.current = close
-  useEffect(() => { if (!show) done.current() }, [show])
-  useFloating(show, box, at, () => sheet ? null : rowOf(item.id, place)?.closest('.task-scroll, .ntable'), () => setShow(false))
-  const back = () => rowOf(item.id, place)?.focus({preventScroll: true})
-  function choose(run: Choice['run']) {
-    close()
-    back()
-    Promise.resolve().then(run).catch(toastFailure)
-  }
-  const groups = choices(item, sheet).filter(group => group.length)
-  return <div ref={box} onKeyDown={e => { onKeyDown(e); if (e.key === 'Escape') back() }}>
-    <div className={'menu on card rowmenu' + (sheet ? ' sheetpop' : '')} role="menu" aria-label={item.title}>
-      {sheet && (item.chat ? <Summary item={item}/> : <div className="about">{item.task && <span className="task-id">{item.id} </span>}{item.title}</div>)}
-      {groups.map((group, i) => <Group key={i} first={!i}>{group.map(c => <button type="button" role="menuitem" key={c.icon + c.name} onClick={() => choose(c.run)}><Icon name={c.icon}/><span className="tt">{c.name}</span>{c.key && !sheet && <span className="r">{c.key}</span>}</button>)}</Group>)}
-    </div>
-  </div>
-}
-const Group = ({first, children}: {first: boolean; children: ReactNode}) => <>{!first && <hr/>}{children}</>

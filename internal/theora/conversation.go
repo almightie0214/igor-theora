@@ -115,7 +115,6 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 		"POST /api/conversations/{id}/asks/{pid}/files": a.attachFile,
 		"PUT /api/conversations/{id}/mode":              a.changeMode,
 		"PUT /api/conversations/{id}/todos":             a.changeTodos,
-		"PUT /api/conversations/{id}/pin":               a.look(a.pinConversation),
 		"PUT /api/conversations/{id}/title":             a.look(a.renameConversation),
 		"GET /api/conversations/{id}/allowed":           func(r *http.Request) (any, error) { return a.conversations.Allowed(r.PathValue("id")) },
 		"DELETE /api/conversations/{id}/allowed/{ask}": func(r *http.Request) (any, error) {
@@ -129,6 +128,7 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 		mux.HandleFunc(route, a.jsonHandler(fn))
 	}
 	a.draftRoutes(mux)
+	a.placeRoutes(mux)
 	mux.HandleFunc("GET /api/conversations/{id}/images/{name}", a.conversationImage)
 	mux.HandleFunc("GET /api/conversations/{id}/files/{name}", a.conversationFile)
 }

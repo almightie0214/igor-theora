@@ -41,6 +41,7 @@ const table = {
   prevArea: {name: say('이전 화면 영역'), group: 'move', key: 'Shift+F6', terminal: true},
   rename: {name: say('대화 이름 바꾸기'), group: 'move', key: 'F2', icon: 'pencil'},
   unsettle: {name: say('확인 필요로 바꾸기'), group: 'move', icon: 'unread'},
+  snooze: {name: say('나중에 다시 보기'), group: 'move', icon: 'alarm'},
   archive: {name: say('이 대화 보관'), group: 'move', icon: 'archive'},
   now: {name: say('현황 여닫기'), group: 'screen', key: 'Alt+0', icon: 'canvas', terminal: true},
   side: {name: say('옆 막대 여닫기'), group: 'screen', key: 'Ctrl+B', icon: 'side'},

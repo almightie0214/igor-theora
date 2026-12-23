@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { type Task } from './api'
 import type { Conversation } from './conversation'
+import { timeOf } from './detail'
 import { say } from './text'
 
 /** What a conversation or a Task shows, as the server worked it out. The screens only read it. */
@@ -10,6 +11,8 @@ export interface Attention {
   since?: string; line?: string
   /** The open question or permission: only an answer settles it. */
   ask?: string
+  /** The person put it off until this time, or until its next answer. It does not wait meanwhile. */
+  until?: string
 }
 export type Attentions = Record<string, Attention>
 export const states: Record<Attention['state'], string> = {wait: say('확인 필요'), work: say('작업 중'), seen: say('확인함')}
@@ -41,10 +44,16 @@ export const byLatest = (a: Attention, b: Attention) => since(b).localeCompare(s
 export const byWait = (a: Attention, b: Attention) => Number(!!b.ask) - Number(!!a.ask) || since(a).localeCompare(since(b))
 /** Where the person goes next. An error of the app has no screen to go to. */
 export const queueOf = (items: Item[]) => items.filter(i => i.at.state === 'wait' && (i.chat || i.task)).sort((a, b) => byWait(a.at, b.at))
-/** What the lists show, given how many of the latest: what waits or works stays whatever its age, and so does what is pinned. */
+/** What the lists show, given how many of the latest: what waits or works stays whatever its age, and so does what is pinned or put off. */
 export function listed(items: Item[], latest: number) {
   const recent = new Set(items.toSorted((a, b) => byLatest(a.at, b.at)).slice(0, latest))
-  return items.filter(i => recent.has(i) || i.at.state !== 'seen' || i.chat?.pinned)
+  return items.filter(i => recent.has(i) || i.at.state !== 'seen' || i.at.until || i.chat?.pinned)
+}
+
+export function untilText(until: string) {
+  if (until === 'answer') return say('다음 답')
+  const time = timeOf(until)
+  return new Date(until).toDateString() === new Date().toDateString() ? time : say('내일 {time}', {time})
 }
 
 /** A dot that something is at work. All of them blink together. */

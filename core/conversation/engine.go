@@ -93,6 +93,7 @@ type Engine struct {
 	terms       terminals
 	attentionMu sync.Mutex
 	attention   map[string]Attention // what each live item was last told to show
+	alarm       *time.Timer          // for the conversation put off until the earliest time
 	idleSeconds atomic.Int64
 	jobSeq      atomic.Uint64 // numbers background commands across sessions
 }
@@ -207,8 +208,11 @@ func New(ctx context.Context, options Options) (*Engine, error) {
 	e.packing = make(map[string]bool)
 	e.staleFolders = make(map[string]bool)
 	e.idleSeconds.Store(seconds)
-	e.attention, err = e.readAttention(nil)
-	return e, err
+	if e.attention, err = e.readAttention(nil); err != nil {
+		return nil, err
+	}
+	e.setAlarm()
+	return e, nil
 }
 
 // Close ends every session and shell tab.

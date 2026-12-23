@@ -9,7 +9,7 @@ import { useRead } from './useRead'
 export interface Preferences {
   theme: Mode; language: string; favorites: string[]
   /** What the list beside the screens groups conversations by, and what stands under each title. */
-  group: 'none' | 'project' | 'date' | 'state'; rows: ('line' | 'proj' | 'branch' | 'stat')[]
+  group: 'none' | 'project' | 'date' | 'state' | 'label'; rows: ('line' | 'proj' | 'branch' | 'stat')[]
   send: 'enter' | 'ctrl-enter'; reveal: 'letter' | 'word' | 'paragraph'; smooth: boolean; wrap: boolean
   /** What tells the person outside the screen: a notice of the system, a sound of the console. */
   notify: Record<NoticeKind, {notice: boolean; sound: boolean}>

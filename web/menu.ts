@@ -14,9 +14,9 @@ export function useMenu<T extends HTMLElement = HTMLDivElement>(open = false) {
     return () => document.removeEventListener('pointerdown', outside)
   }, [show])
   function onKeyDown(e: KeyboardEvent) {
-    const items = [...box.current!.querySelectorAll<HTMLElement>('[role^=menuitem]')]
+    const items = [...box.current!.querySelectorAll<HTMLElement>('[role^=menuitem], [role=menu] input')]
     const at = items.indexOf(document.activeElement as HTMLElement)
-    const to = {ArrowDown: at + 1, ArrowUp: at - 1 + items.length, Home: 0, End: items.length - 1}[e.key]
+    const to = {ArrowDown: at + 1, ArrowUp: at - 1 + items.length, ...!(e.target instanceof HTMLInputElement) && {Home: 0, End: items.length - 1}}[e.key]
     if (e.key === 'Escape') {
       e.preventDefault(); setShow(false)
       box.current?.querySelector<HTMLElement>('[aria-haspopup=menu]')?.focus()

@@ -216,17 +216,19 @@ func (s *Store) See(ids []string) error {
 // Unsee has the last answer of the conversations and the last end of the Tasks wait for the person again.
 // The answers before it stay seen. A conversation that ended in an error before any answer has the error wait.
 func (s *Store) Unsee(ids []string) error {
-	return s.write(func(tx *sql.Tx) error {
-		if _, err := tx.Exec(`UPDATE conversations SET seen_at=coalesce((SELECT recorded_at FROM events WHERE conversation_id=conversations.id AND id<(
+	return s.write(func(tx *sql.Tx) error { return unsee(tx, ids) })
+}
+
+func unsee(tx *sql.Tx, ids []string) error {
+	if _, err := tx.Exec(`UPDATE conversations SET seen_at=coalesce((SELECT recorded_at FROM events WHERE conversation_id=conversations.id AND id<(
   SELECT min(a.id) FROM events a WHERE a.conversation_id=conversations.id AND a.role='assistant' AND a.kind='turn' AND a.id>coalesce((
    SELECT max(h.id) FROM events h WHERE h.conversation_id=conversations.id AND h.role='human' AND h.kind='turn' AND h.id<(
     SELECT max(id) FROM events WHERE conversation_id=conversations.id AND role='assistant' AND kind='turn')),0)) ORDER BY id DESC LIMIT 1),created_at)
  WHERE id IN (SELECT value FROM json_each(?))`, jsonText{ids}); err != nil {
-			return err
-		}
-		_, err := tx.Exec(`UPDATE decisions SET notified=0 WHERE id IN (SELECT max(id) FROM decisions WHERE kind IN ('landing','stop') AND task_id IN (SELECT value FROM json_each(?)) GROUP BY task_id)`, jsonText{ids})
 		return err
-	})
+	}
+	_, err := tx.Exec(`UPDATE decisions SET notified=0 WHERE id IN (SELECT max(id) FROM decisions WHERE kind IN ('landing','stop') AND task_id IN (SELECT value FROM json_each(?)) GROUP BY task_id)`, jsonText{ids})
+	return err
 }
 
 func (s *Store) NotifyDecisions(task string, through int64) error {

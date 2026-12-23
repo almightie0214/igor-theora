@@ -19,7 +19,7 @@ type itemTable struct{ name, owner string }
 
 func itemTables(id string) []itemTable {
 	if strings.HasPrefix(id, "C-") {
-		return []itemTable{{"conversations", "id"}, {"human_words", "conversation_id"}, {"pins", "conversation_id"}, {"drafts", "conversation_id"}, {"todos", "conversation_id"}, {"events", "conversation_id"}, {"usage", "conversation_id"}}
+		return []itemTable{{"conversations", "id"}, {"human_words", "conversation_id"}, {"pins", "conversation_id"}, {"snoozes", "conversation_id"}, {"labeled", "conversation_id"}, {"orders", "conversation_id"}, {"drafts", "conversation_id"}, {"todos", "conversation_id"}, {"events", "conversation_id"}, {"usage", "conversation_id"}}
 	}
 	return []itemTable{{"tasks", "id"}, {"rounds", "task_id"}, {"pieces", "task_id"}, {"piece_rounds", "task_id"}, {"sessions", "task_id"}, {"handoffs", "task_id"},
 		{"decisions", "task_id"}, {"events", "task_id"}, {"usage", "task_id"}, {"messages", "task_id"}, {"landings", "task_id"}}
@@ -217,6 +217,11 @@ func restoreRow(tx *sql.Tx, row archiveRow, columns map[string][]string) error {
 			marks[i] = "(SELECT id FROM item_lifetimes WHERE id=?)"
 		}
 	}
-	_, err := tx.Exec("INSERT INTO "+row.Table+" VALUES("+strings.Join(marks, ",")+")", args...)
+	query := "INSERT INTO " + row.Table + " SELECT " + strings.Join(marks, ",")
+	if row.Table == "labeled" { // The label may be gone since.
+		query += " WHERE EXISTS(SELECT 1 FROM labels WHERE id=?)"
+		args = append(args, row.Values["label_id"])
+	}
+	_, err := tx.Exec(query, args...)
 	return err
 }

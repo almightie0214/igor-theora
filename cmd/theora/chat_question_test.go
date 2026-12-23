@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/conversation"
@@ -85,7 +86,11 @@ func TestSRTChatAnswerQuestion(t *testing.T) {
 		}
 		told <- *event.Notice
 	}()
-	s.modelCall(provider, testdir.Call("ask_human", "questions", cardQuestions()))
+	s.sendMessage(s.path, "Choose the next step.")
+	req := receive(t, provider, s.events, "model request")
+	// A question brings back at once the conversation the person put off.
+	s.call("PUT", s.path+"/snooze", map[string]any{"until": time.Now().Add(time.Hour)}, 200)
+	req.reply <- testdir.CallReply("ask_human", "questions", cardQuestions())
 	path := s.chatAskPath("ask_human")
 	checkQuestionCard(t, s, receive(t, told, s.events, "notice of the question"))
 	rejectAnswers(t, s, path)

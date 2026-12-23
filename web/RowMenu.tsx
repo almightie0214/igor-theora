@@ -1,0 +1,95 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { request } from './api'
+import { untilText, type Item } from './attention'
+import type { Label } from './conversation'
+import { timeOf } from './detail'
+import { Icon, IconButton, type Shape } from './icons'
+import { useFloating, useMenu, type Point } from './menu'
+import { Summary } from './Summary'
+import { say } from './text'
+import { toast, toastFailure } from './Toast'
+import { useRead } from './useRead'
+
+/** Where a row or a name stands: in the list beside the screens, in the overview, or over the open conversation. */
+export type Place = 'side' | 'now' | 'title'
+export const rowOf = (id: string, place: Place) => document.querySelector<HTMLElement>(`[data-${place}="${id}"]`)
+
+/** Where conversations go in the list. What is left out stays; label 0 takes the label off. */
+export interface Placing { pinned?: boolean; label?: number; /** The whole part of the list they are put in. */ order?: string[] }
+
+export type Page = 'snooze' | 'label'
+const pages: Record<Page, string> = {snooze: say('나중에 다시 보기'), label: say('꼬리표')}
+
+/** A line of the menu. One with a page opens more lines in its place. */
+export type Choice = {name: string; icon: Shape; side?: string} & ({run: () => unknown; page?: undefined} | {page: Page})
+
+export const LabelMark = ({id}: {id: number}) => <i className="lab" style={{background: `var(--l${(id - 1) % 5 + 1})`}}/>
+
+interface Props {
+  item: Item; place: Place; at: Point; first?: Page
+  choices: (item: Item, sheet: boolean) => Choice[][]
+  put: (ids: string[], to: Placing) => Promise<unknown>; snooze: (id: string, until: string) => Promise<unknown>
+  close: () => void
+}
+
+export function RowMenu({item, place, at, first, choices, put, snooze, close}: Props) {
+  const [sheet] = useState(() => matchMedia('(hover: none), (max-width: 759.98px)').matches)
+  const [page, setPage] = useState(first)
+  const {show, setShow, box, onKeyDown} = useMenu(true)
+  const done = useRef(close)
+  done.current = close
+  useEffect(() => { if (!show) done.current() }, [show])
+  const start = () => ['[aria-checked=true]', '[role^=menuitem]:not(.back)', 'input'].map(at => box.current?.querySelector<HTMLElement>(at)).find(at => at)?.focus()
+  useEffect(start, [page])
+  useFloating(show, box, at, () => sheet ? null : rowOf(item.id, place)?.closest('.task-scroll, .ntable'), () => setShow(false))
+  const back = () => rowOf(item.id, place)?.focus({preventScroll: true})
+  function choose(run: () => unknown) {
+    close()
+    back()
+    Promise.resolve().then(run).catch(toastFailure)
+  }
+  const line = (c: Choice) => <button type="button" role="menuitem" key={c.icon + c.name} onClick={() => c.page ? setPage(c.page) : choose(c.run)}>
+    <Icon name={c.icon}/><span className="tt">{c.name}</span>{(c.side || c.page) && <span className="r">{c.side ?? <Icon name="chev"/>}</span>}</button>
+  const groups = page ? [] : choices(item, sheet).filter(group => group.length)
+  return <div ref={box} onKeyDown={e => { onKeyDown(e); if (e.key === 'Escape') back() }}>
+    <div className={'menu on card rowmenu' + (sheet ? ' sheetpop' : '')} role="menu" aria-label={item.title}>
+      {sheet && !page && (item.chat ? <Summary item={item}/> : <div className="about">{item.task && <span className="task-id">{item.id} </span>}{item.title}</div>)}
+      {groups.flatMap((group, i) => [i > 0 && <hr key={i}/>, ...group.map(line)])}
+      {page && <button type="button" role="menuitem" className="back" onClick={() => setPage(undefined)}><Icon name="back"/><span className="tt">{pages[page]}</span></button>}
+      {page === 'snooze' && times().map(([name, icon, until]) => line({name, icon, side: until === 'answer' ? undefined : timeOf(until), run: () => snooze(item.id, until)}))}
+      {page === 'label' && <Labels now={item.chat?.label?.id} ready={start} choose={choose} set={label => put([item.id], {label})}/>}
+    </div>
+  </div>
+}
+
+function times(): [string, Shape, string][] {
+  const morning = new Date()
+  morning.setDate(morning.getDate() + 1)
+  morning.setHours(9, 0, 0, 0)
+  return [[say('1시간 뒤'), 'record', new Date(Date.now() + 36e5).toISOString()], [say('내일 아침'), 'record', morning.toISOString()], [say('다음 답이 올 때까지'), 'comment', 'answer']]
+}
+export const snoozed = (until: string) => until === 'answer' ? say('다음 답이 올 때까지 미뤘습니다') : say('{when}까지 미뤘습니다', {when: untilText(until)})
+
+/** Puts a label on, takes it off, makes one and deletes one. The focus can come in when they are read. */
+export function Labels({now, ready, choose, set}: {now?: number; ready: () => void; choose: (run: () => unknown) => void; set: (label: number) => Promise<unknown>}) {
+  const read = useRead<Label[]>('/api/labels', 0)
+  useEffect(() => { if (read) ready() }, [!!read])
+  async function drop({id, name}: Label) {
+    const {ids} = await request<{ids: string[]}>('/api/labels/' + id, undefined, undefined, 'DELETE')
+    toast(say('꼬리표 ‘{name}’ 지움', {name}), () => request('/api/labels', {id, name, ids}, undefined, 'PUT'))
+  }
+  function make(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const name = new FormData(e.currentTarget).get('name') as string
+    if (name.trim()) choose(async () => set((await request<Label>('/api/labels', {name})).id))
+  }
+  return <>
+    {read?.error && <p className="banner err" role="alert">{read.error}</p>}
+    {read?.data?.map(l => <div className="lrow" key={l.id}>
+      <button type="button" role="menuitemradio" aria-checked={l.id === now} onClick={() => choose(() => set(l.id))}><LabelMark id={l.id}/><span className="tt">{l.name}</span></button>
+      <IconButton name="trash" label={say('꼬리표 지우기')} onClick={() => choose(() => drop(l))}/>
+    </div>)}
+    {!!now && <button type="button" role="menuitem" onClick={() => choose(() => set(0))}><Icon name="close"/><span className="tt">{say('꼬리표 떼기')}</span></button>}
+    <form className="lnew" onSubmit={make}><input name="name" placeholder={say('새 꼬리표')} aria-label={say('새 꼬리표')} autoComplete="off"/></form>
+  </>
+}

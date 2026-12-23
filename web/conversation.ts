@@ -23,8 +23,11 @@ export interface Conversation {
   id: string; repo: string; title: string; task?: string; status: string; error?: string
   /** How its last reply starts, and what the last turn left: the branch and what the conversation changed so far. */
   answer?: string; branch?: string; changed?: Changed
-  active_at: string; pinned?: boolean; draft?: boolean; usage: UsageTotals; elapsed_ms: number; mode: Mode; model: Target
+  /** Where the person put it: among the pinned, under a label, and in which place there. */
+  pinned?: boolean; label?: Label; place?: number
+  active_at: string; draft?: boolean; usage: UsageTotals; elapsed_ms: number; mode: Mode; model: Target
 }
+export interface Label { id: number; name: string }
 export interface Rule { action: string; target: string; effect: string; project?: string; default?: boolean; locked?: boolean }
 /** Each rule action's label and an example target. */
 export const ruleActions: Record<string, [string, string]> = {

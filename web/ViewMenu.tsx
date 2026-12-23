@@ -4,7 +4,7 @@ import { useFloating, useMenu } from './menu'
 import { usePreferences, type Preferences } from './preferences'
 import { say } from './text'
 
-const groups: [Preferences['group'], string][] = [['none', say('묶지 않음')], ['project', say('프로젝트#열')], ['date', say('날짜')], ['state', say('상태')]]
+const groups: [Preferences['group'], string][] = [['none', say('묶지 않음')], ['project', say('프로젝트#열')], ['date', say('날짜')], ['state', say('상태')], ['label', say('꼬리표')]]
 const lines: [Preferences['rows'][number], string][] = [['line', say('요약')], ['proj', say('프로젝트#열')], ['branch', say('브랜치')], ['stat', say('바뀐 줄')]]
 
 /** How the list beside the screens looks: one thing it groups by, and what stands under each title. */

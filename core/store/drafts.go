@@ -124,12 +124,3 @@ func emptyBox(tx *sql.Tx, conversation string) error {
 func (s *Store) DraftFiles() ([]string, error) {
 	return readRows(s.db, "SELECT f.value->>'stored' FROM drafts,json_each(drafts.files) f", func(r *sql.Rows, name *string) error { return r.Scan(name) })
 }
-
-func (s *Store) PinConversation(id string, pinned bool) error {
-	query, args := "DELETE FROM pins WHERE conversation_id=?", []any{id}
-	if pinned {
-		query, args = "INSERT OR IGNORE INTO pins VALUES(?,?)", []any{id, stamp()}
-	}
-	_, err := s.exec(query, args...)
-	return err
-}

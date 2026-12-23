@@ -17,7 +17,8 @@ type Attention struct {
 	Kind  string `json:"kind,omitempty"` // why it waits or works: permission, question, answer, error, task or work
 	Since string `json:"since,omitempty"`
 	Line  string `json:"line,omitempty"`
-	Ask   string `json:"ask,omitempty"` // the open question, which only an answer settles
+	Ask   string `json:"ask,omitempty"`   // the open question, which only an answer settles
+	Until string `json:"until,omitempty"` // when a conversation the person put off comes back: a time, or answer. Until then it does not wait
 }
 
 // AttentionChange is what an item showed before and shows now, nil when it was not there or is gone.
@@ -74,11 +75,53 @@ func (e *Engine) Attend(ids ...string) error {
 	if len(changed) > 0 {
 		e.AttentionChanged(changed)
 	}
+	e.setAlarm()
 	return nil
 }
 
+// setAlarm has the conversation put off until the earliest time come back then.
+func (e *Engine) setAlarm() {
+	if e.alarm != nil {
+		e.alarm.Stop()
+	}
+	var first string
+	var when time.Time
+	for id, a := range e.attention {
+		if at, err := time.Parse(time.RFC3339, a.Until); err == nil && (first == "" || at.Before(when)) {
+			first, when = id, at
+		}
+	}
+	if first == "" || e.ctx.Err() != nil {
+		return
+	}
+	e.alarm = time.AfterFunc(time.Until(when), func() {
+		if err := e.Attend(first); err != nil && e.ctx.Err() == nil {
+			e.Report(lang.Textf("미룬 대화를 되돌리지 못함"), err)
+		}
+	})
+}
+
+// came reports that the time is here. answer is no time.
+func came(until string) bool {
+	at, err := time.Parse(time.RFC3339, until)
+	return err == nil && !time.Now().Before(at)
+}
+
+// Snooze puts a conversation off until a time or, with answer, until its next answer. Without either it comes back as it was.
+func (e *Engine) Snooze(id, until string) error {
+	if until == "" {
+		if err := e.Store.EndSnoozes([]string{id}, false); err != nil {
+			return err
+		}
+	} else if err := e.Store.Snooze(id, until); err != nil {
+		return err
+	}
+	return e.Attend(id)
+}
+
 // Follow attends to what changed in the store after the cursor and moves it. A Task whose process died is stopped here
-// first. A waiting Task is read again without a new event, for theora status can show it to the person elsewhere.
+// first. A waiting Task is read again without a new event, for theora status can show it to the person elsewhere, and so is
+// a conversation whose time came while the PC slept.
 func (e *Engine) Follow(after int64) (int64, error) {
 	dead, err := e.Store.DeadRuns()
 	if err != nil {
@@ -94,7 +137,7 @@ func (e *Engine) Follow(after int64) (int64, error) {
 		return after, err
 	}
 	for id, a := range e.Attentions() {
-		if a.State == "wait" && strings.HasPrefix(id, "T-") {
+		if a.State == "wait" && strings.HasPrefix(id, "T-") || came(a.Until) {
 			ids = append(ids, id)
 		}
 	}
@@ -136,9 +179,35 @@ func (e *Engine) readAttention(ids []string) (map[string]Attention, error) {
 		}
 	}
 	for _, c := range conversations {
-		now[c.ID] = e.conversationAttention(language, c, append(running[c.ID], running[c.Task]...))
+		a := e.conversationAttention(language, c, append(running[c.ID], running[c.Task]...))
+		if c.Until != "" {
+			if a, err = e.putOff(c, a); err != nil {
+				return nil, err
+			}
+		}
+		now[c.ID] = a
 	}
 	return now, nil
+}
+
+// putOff keeps a conversation the person put off from waiting, until its time comes. A new question, a failure and the
+// answer it was put off for bring it back too.
+func (e *Engine) putOff(c store.Conversation, a Attention) (Attention, error) {
+	if came(c.Until) {
+		if err := e.Store.EndSnoozes([]string{c.ID}, true); err != nil {
+			return a, err
+		}
+		again, err := e.readAttention([]string{c.ID})
+		return again[c.ID], err
+	}
+	if c.StatusAt > c.SnoozedAt && (a.Ask != "" || c.Status == "error" || c.Status == "idle" && c.Until == "answer") {
+		return a, e.Store.EndSnoozes([]string{c.ID}, false)
+	}
+	a.Until = c.Until
+	if a.State == "wait" {
+		a.State = "seen"
+	}
+	return a, nil
 }
 
 // conversationAttention goes from what holds the conversation up to what can wait. running are its Tasks at work.
@@ -146,7 +215,7 @@ func (e *Engine) conversationAttention(language lang.Language, c store.Conversat
 	pending, _, progress := e.snapshot(&c)
 	switch {
 	case pending != nil:
-		return Attention{"wait", pending.Kind, c.StatusAt, pending.line(), pending.ID}
+		return Attention{State: "wait", Kind: pending.Kind, Since: c.StatusAt, Line: pending.line(), Ask: pending.ID}
 	case c.SandboxPending || c.Status == "working" || c.Status == "preparing" || c.Status == "asking":
 		since := c.StatusAt
 		if !progress.WorkingSince.IsZero() {

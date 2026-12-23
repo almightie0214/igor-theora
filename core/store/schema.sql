@@ -83,6 +83,25 @@ CREATE TABLE IF NOT EXISTS pins (
     conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id),
     pinned_at TEXT NOT NULL
 );
+-- Put off until a time, or with answer until the next answer after it was put off.
+CREATE TABLE IF NOT EXISTS snoozes (
+    conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id),
+    until TEXT NOT NULL,
+    snoozed_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS labels (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS labeled (
+    conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id),
+    label_id INTEGER NOT NULL REFERENCES labels(id)
+);
+-- Where the person put a conversation among the pinned, or among those with its label.
+CREATE TABLE IF NOT EXISTS orders (
+    conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id),
+    place INTEGER NOT NULL
+);
 -- Words not sent yet: left in the message box (input), put aside (stash), or cleared from the box in one go (erased).
 -- Those for the next new conversation have no conversation_id.
 CREATE TABLE IF NOT EXISTS drafts (

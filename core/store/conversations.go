@@ -43,6 +43,11 @@ type Conversation struct {
 	Branch  string   `json:"branch,omitempty"`
 	Changed *Changed `json:"changed,omitempty"`
 	Pinned  bool     `json:"pinned,omitzero"`
+	Label   *Label   `json:"label,omitempty"`
+	// Place is where the person put it among the pinned, or among those with its label.
+	Place *int `json:"place,omitempty"`
+	// Until is when a conversation put off at SnoozedAt comes back: a time, or answer for its next answer.
+	Until, SnoozedAt string `json:"-"`
 	// Draft marks words left in the message box.
 	Draft bool        `json:"draft,omitzero"`
 	Usage UsageTotals `json:"usage"`
@@ -158,17 +163,20 @@ const conversationColumns = `SELECT c.id,c.repo,coalesce(c.task_id,''),c.title,c
  (SELECT ` + usageTotals + ` FROM usage WHERE conversation_id=c.id),
  (SELECT coalesce(sum(data->>'$.ms'),0) FROM events WHERE conversation_id=c.id AND role='done'),c.opened_at,c.archived,
  coalesce((SELECT data->>'$.branch' FROM events WHERE conversation_id=c.id AND role='done' AND data->>'$.branch' IS NOT NULL ORDER BY id DESC LIMIT 1),''),
- coalesce((SELECT data->'$.changed' FROM events WHERE conversation_id=c.id AND role='done' AND data->'$.changed' IS NOT NULL ORDER BY id DESC LIMIT 1),'null') FROM conversation_list c
+ coalesce((SELECT data->'$.changed' FROM events WHERE conversation_id=c.id AND role='done' AND data->'$.changed' IS NOT NULL ORDER BY id DESC LIMIT 1),'null'),
+ coalesce((SELECT json_object('id',id,'name',name) FROM labeled JOIN labels ON id=label_id WHERE conversation_id=c.id),'null'),
+ (SELECT place FROM orders WHERE conversation_id=c.id),coalesce(z.until,''),coalesce(z.snoozed_at,'') FROM conversation_list c
+ LEFT JOIN snoozes z ON z.conversation_id=c.id
  LEFT JOIN events s ON s.id=(SELECT max(id) FROM events WHERE conversation_id=c.id AND kind='status')
  LEFT JOIN events a ON a.id=(SELECT max(id) FROM events WHERE conversation_id=c.id AND role='assistant' AND kind='turn')`
 
 func readConversations(db queryer, query string, keys ...any) ([]Conversation, error) {
 	return readRows(db, conversationColumns+query, func(r *sql.Rows, c *Conversation) error {
-		var model, changed []byte
-		if err := r.Scan(&c.ID, &c.Repo, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &model, &c.Dir, &c.Status, &c.Error, &c.StatusAt, &c.Answer, &c.Unread, &c.Pinned, &c.Draft, &c.Usage, &c.Elapsed, &c.OpenedAt, &c.Archived, &c.Branch, &changed); err != nil {
+		var model, changed, label []byte
+		if err := r.Scan(&c.ID, &c.Repo, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &model, &c.Dir, &c.Status, &c.Error, &c.StatusAt, &c.Answer, &c.Unread, &c.Pinned, &c.Draft, &c.Usage, &c.Elapsed, &c.OpenedAt, &c.Archived, &c.Branch, &changed, &label, &c.Place, &c.Until, &c.SnoozedAt); err != nil {
 			return err
 		}
-		return errors.Join(json.Unmarshal(model, &c.Model), json.Unmarshal(changed, &c.Changed))
+		return errors.Join(json.Unmarshal(model, &c.Model), json.Unmarshal(changed, &c.Changed), json.Unmarshal(label, &c.Label))
 	}, keys...)
 }
 
@@ -273,6 +281,10 @@ func addWord(tx *sql.Tx, id string, word HumanWord, at string) (int, error) {
 	}
 	if files == nil {
 		files = []WordFile{}
+	}
+	// Who speaks to a conversation is back at it.
+	if _, err := tx.Exec("DELETE FROM snoozes WHERE conversation_id=?", id); err != nil {
+		return 0, err
 	}
 	var seq int
 	err := tx.QueryRow(`INSERT INTO human_words(conversation_id,seq,body,images,files,delivery,recorded_at)
