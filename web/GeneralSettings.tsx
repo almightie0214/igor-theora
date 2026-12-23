@@ -93,7 +93,7 @@ export function GeneralSettings({version, refresh}: {version: number; refresh: (
       {items.map(item => <label className="s-row archive-row" key={item.id}>
         <input type="checkbox" checked={picked.includes(item.id)}
           onChange={e => setPicked(e.target.checked ? [...picked, item.id] : picked.filter(id => id !== item.id))}/>
-        <span className="archive-name"><b>{item.title || item.id}</b><small>{item.kind === 'task' ? 'Task' : say('대화')} · {item.id} · {item.project.split(/[\\/]/).pop()}</small></span>
+        <span className="archive-name"><b>{item.title || item.id}</b><small>{item.kind === 'task' ? 'Task' : say('대화#하나')} · {item.id} · {item.project.split(/[\\/]/).pop()}</small></span>
         <small className="archive-size">{byteSize(item.size)}</small>
         <small className="archive-when">{days > 0 && gone(item.archived_at)}</small>
       </label>)}

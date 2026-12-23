@@ -68,7 +68,7 @@ const toolNames: Record<string, string> = {
 }
 const kindNames: Record<ToolCall['kind'], string> = {read: say('읽기'), search: say('찾기'), edit: say('편집'), shell: say('셸 명령'), web: say('웹'), mcp: 'MCP', other: say('도구'), think: say('생각')}
 const nameOf = (c: ToolCall) => toolNames[c.name] ?? (c.name.startsWith('task_') ? 'Task' : c.name.startsWith('agent_') || c.kind !== 'other' ? kindNames[c.kind] : c.name)
-const states = {blocked: say('막힘'), stopped: say('멈춤'), failed: say('실패')}
+const states = {blocked: say('막힘'), stopped: say('멈춤#상태'), failed: say('실패')}
 export const shapes: Record<ToolCall['kind'], Shape> = {read: 'fread', search: 'search', edit: 'fedit', shell: 'term', web: 'globe', mcp: 'plug', other: 'plug', think: 'think'}
 
 /** A path as the project names it. One outside keeps its own form. */
@@ -104,7 +104,7 @@ function Head({row, open, repo}: {row: Row; open: boolean; repo: string}) {
   if (row.group) return <><Icon name="fread"/><span className="wv">{deeds(row.calls)}</span></>
   const done = !c.status, shape = shapes[c.kind]
   switch (c.kind) {
-    case 'read': return line(shape, done ? say('읽음') : nameOf(c), inProject(c.target, repo), !!c.first_line && c.first_line + '–' + c.last_line)
+    case 'read': return line(shape, done ? say('읽음#도구') : nameOf(c), inProject(c.target, repo), !!c.first_line && c.first_line + '–' + c.last_line)
     case 'search': return line(shape, done ? say('찾음') : nameOf(c), c.target, c.found !== undefined && (c.more ? say('{n}곳 넘음', {n: c.found}) : say('{n}곳', {n: c.found})))
     case 'shell': return line(shape, <span className="visually-hidden">{nameOf(c)}</span>, open ? c.target : c.target.split('\n')[0],
       !!c.exit_code && say('종료 {code}', {code: c.exit_code}), !!c.job && say('뒤에서 실행'), lasted(ms))

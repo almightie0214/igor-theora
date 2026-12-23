@@ -40,7 +40,7 @@ export function useComposerMenu({text, setText, repo, conversations, view}: Prop
     let recent = 0
     for (const c of conversations) {
       if (c.archived || c.id === view?.id || !matches(c.title || c.id) && !matches(c.id)) continue
-      options.push({icon:'comment', label:'@' + (c.title || c.id), detail:say('대화'), insert:'@'+say('대화')+':'+c.id+'('+c.title+')'})
+      options.push({icon:'comment', label:'@' + (c.title || c.id), detail:say('대화#하나'), insert:'@'+say('대화#하나')+':'+c.id+'('+c.title+')'})
       if (++recent === 10) break
     }
     if (view && matches(say('터미널'))) options.push({icon:'term', label:say('@터미널')})

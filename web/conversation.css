@@ -168,7 +168,7 @@
 .mirror .qu{color:var(--muted)}
 .mirror .ref{background:var(--sel);color:var(--accent-fg);border-radius:5px;box-shadow:0 0 0 2px var(--sel)}
 @media(forced-colors:active){.edit .mirror{display:none}}
-.cbox .row{display:flex;align-items:center;gap:4px}
+.cbox .row{display:flex;align-items:center;gap:4px;container:composer/inline-size}
 .cbox .gap{flex:1}
 .pickb{height:28px;padding:0 6px;border:0;border-radius:6px;background:transparent;color:var(--soft);font-size:12px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%}
 .pickb:is(:hover,[aria-expanded=true]){background:var(--hover);color:var(--ink)}
@@ -179,6 +179,7 @@
 .branch-now{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:180px;padding:0 6px;color:var(--muted);font:12px var(--mono)}
 .branch-now span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .branch-now svg{flex:none;width:14px;height:14px}
+@container composer (max-width:480px){.branch-now{display:none}}
 .ctxring{display:inline-grid;place-items:center;flex:none;width:28px;height:28px;padding:0;border:0;border-radius:6px;background:none;cursor:pointer}
 .ctxring:is(:hover,[aria-expanded=true]){background:var(--hover)}
 .ctxring svg{width:16px;height:16px;transform:rotate(-90deg)}
@@ -316,8 +317,8 @@
 .permit select{height:30px;padding:0 6px;border:1px solid var(--line-strong);border-radius:6px;background:var(--raised);color:var(--ink);font:13px var(--sans)}
 .card-acts input.mono{font-family:var(--mono)}
 .allowed-head{margin:12px 6px 4px;font-size:13px;font-weight:600}
-.allowed{width:100%;border-collapse:collapse;font-size:13px}
-.allowed td{padding:5px 6px;border:0;border-top:1px solid var(--line);vertical-align:top}
+.allowed{table-layout:auto}
+.allowed td{padding:5px 6px;border:0;border-top:1px solid var(--line);vertical-align:top;overflow:visible}
 .allowed td:first-child{width:84px;color:var(--soft)}
 .allowed td:last-child{width:1px;white-space:nowrap;text-align:right;color:var(--muted)}
 .allowed code{font:12px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
@@ -362,7 +363,6 @@
   .ccol{padding:0 10px calc(10px + env(safe-area-inset-bottom))}
   .cbox{padding:4px 4px 4px 12px}
   .cbox .row{gap:0}
-  .branch-now{display:none}
   .ctxring{width:36px;height:44px}
   .edit :is(textarea,.mirror){min-height:40px;padding-top:8px}
   .frame>.sheet{position:absolute;inset:calc(28px + env(safe-area-inset-top)) 0 0;grid-area:auto}
