@@ -25,6 +25,20 @@ export function streamParts(previous: StreamPart[], delta: Delta): StreamPart[] 
   return parts
 }
 
+/** What the stream tells a conversation that is on the screen. */
+export interface ChatHooks {
+  /** The reply went on, or without words, a message of it ended. */
+  stream(delta?: Delta): void
+  commandOutput(line: string): void
+  /** Tasks whose sessions, pieces or status changed, and whether background commands of the conversation did. */
+  agents(taskIds: Set<string>, background: boolean): void
+  /** Its shell tabs or background commands changed. */
+  terminals(): void
+  reread(): void
+  /** The stream broke off, and words may have been missed. */
+  broken(): void
+}
+
 type Hooks = {
   settings?(): void
   currentConversation?(): string

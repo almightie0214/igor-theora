@@ -121,7 +121,7 @@ export function useCardKeys(id: string, take: (key: string) => boolean) {
 function forCard(e: KeyboardEvent) {
   const at = e.target as HTMLElement
   const box = at.closest?.('.edit')
-  const words = document.querySelector<HTMLTextAreaElement>('.main:not([inert]) .edit textarea')?.value
+  const words = document.querySelector<HTMLTextAreaElement>('main:not([inert]) .edit textarea')?.value
   // A key pressed for something else as the card came must not answer it.
   if (!card || e.repeat || performance.now() - shownCard.since < 400 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || covered()) return false
   // A key belongs to what has the focus. The card answers to it only from the card itself, its message box, the row it was
