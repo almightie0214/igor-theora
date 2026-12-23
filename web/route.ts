@@ -39,8 +39,8 @@ function readScreen({pathname: path, search, hash}: URL, state: Place['state'] |
   try { [conversation,id,piece] = [match?.[1],match?.[2],match?.[4]].map(decode) } catch { /* Invalid escape. */ }
   const query = new URLSearchParams(search)
   const view = (conversation && match?.[6] || '') as PanelView | ''
-  const archive = path === '/archive'
-  return {screen: match || archive ? path + search : '', archive, hash, conversation, id, piece, view,
+  const archive = path === '/archive', start = Number(/^\/new\/(\d+)$/.exec(path)?.[1]) || 0
+  return {screen: match || archive || start ? path + search : '', archive, start, hash, conversation, id, piece, view,
     file: view ? query.get('path') || '' : '', frame: query.get('frame') || '', visual: Number(query.get('id')) || 0, shell: Number(query.get('shell')) || 0, job: Number(query.get('job')) || 0, line: Number(query.get('line')) || 0, old: query.get('old') === '1', turn: query.get('turn') || 'all',
     tab: match?.[3] || match?.[5] || (piece ? 'log' : 'progress'),
     session: query.get('session'), panel: state?.panel as boolean | undefined, card: state?.card as string | undefined}

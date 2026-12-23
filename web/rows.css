@@ -38,6 +38,7 @@
 .moving .srow { cursor: grabbing }
 .conv.before { box-shadow: 0 -2px 0 var(--accent-fg) }
 .conv.after { box-shadow: 0 2px 0 var(--accent-fg) }
+.conv.over, .srow.over { outline: 2px solid var(--accent-fg); outline-offset: -2px; border-radius: 6px }
 .task-scroll section.takes { background: var(--hover); border-radius: 8px }
 /* rows being picked, and the bar that tells how many and what can be done to them */
 .conv.picked .srow, .ntable .nr.picked { background: var(--sel) }
@@ -60,3 +61,5 @@
   .pickbar > div { order: 1; flex: 1 0 100% }
   .frame :is(.pickbar, .sfoot .pickbar) .btn { height: 44px; font-size: 13px }
 }
+/* what was not sent yet is one line, however narrow the list */
+.task-scroll [data-part=unsent] .srow .t { white-space: nowrap; overflow: hidden }

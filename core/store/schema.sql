@@ -103,7 +103,7 @@ CREATE TABLE IF NOT EXISTS orders (
     place INTEGER NOT NULL
 );
 -- Words not sent yet: left in the message box (input), put aside (stash), or cleared from the box in one go (erased).
--- Those for the next new conversation have no conversation_id.
+-- Those for new conversations have no conversation_id: an input for each one not sent, and the others for all of them.
 CREATE TABLE IF NOT EXISTS drafts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     conversation_id TEXT REFERENCES conversations(id),
@@ -114,6 +114,14 @@ CREATE TABLE IF NOT EXISTS drafts (
     saved_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS conversation_drafts ON drafts(conversation_id,place);
+-- Where a new conversation begins once its words are sent.
+CREATE TABLE IF NOT EXISTS starts (
+    draft_id INTEGER PRIMARY KEY REFERENCES drafts(id) ON DELETE CASCADE,
+    repo TEXT NOT NULL,
+    task_id TEXT REFERENCES item_lifetimes(id) ON DELETE SET NULL,
+    mode TEXT NOT NULL,
+    model TEXT NOT NULL CHECK(json_valid(model))
+);
 CREATE TABLE IF NOT EXISTS todos (
     conversation_id TEXT NOT NULL REFERENCES conversations(id),
     position INTEGER NOT NULL,

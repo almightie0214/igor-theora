@@ -232,8 +232,8 @@ func (e *Engine) Close() {
 	e.boxMu.Unlock()
 }
 
-// Create starts a conversation in mode, or inherits the last conversation's mode.
-func (e *Engine) Create(ctx context.Context, repo, task, mode string, model config.ChatTarget, text string, files []store.WordFile, boxed bool) (store.Conversation, error) {
+// Create starts a conversation in mode, or inherits the last conversation's mode. The words leave the box of that number.
+func (e *Engine) Create(ctx context.Context, repo, task, mode string, model config.ChatTarget, text string, files []store.WordFile, box int64) (store.Conversation, error) {
 	w, err := prepareWord(text, files)
 	if err != nil {
 		return store.Conversation{}, err
@@ -242,14 +242,14 @@ func (e *Engine) Create(ctx context.Context, repo, task, mode string, model conf
 		return store.Conversation{}, lang.Errorf("알 수 없는 권한 모드")
 	}
 	if strings.TrimSpace(repo) == "" {
-		return e.createPlayground(ctx, task, mode, model, w, boxed)
+		return e.createPlayground(ctx, task, mode, model, w, box)
 	}
-	return e.create(ctx, repo, task, mode, model, w, boxed)
+	return e.create(ctx, repo, task, mode, model, w, box)
 }
 
 // createPlayground starts a conversation without a project in a new empty Git repository of its own,
 // so the sandboxed shell may change any file in it. Permanent deletion of the conversation removes it.
-func (e *Engine) createPlayground(ctx context.Context, task, mode string, model config.ChatTarget, w store.HumanWord, boxed bool) (store.Conversation, error) {
+func (e *Engine) createPlayground(ctx context.Context, task, mode string, model config.ChatTarget, w store.HumanWord, box int64) (store.Conversation, error) {
 	if task != "" {
 		return store.Conversation{}, lang.Errorf("Task에 붙은 대화는 Task의 프로젝트에서 엽니다")
 	}
@@ -270,7 +270,7 @@ func (e *Engine) createPlayground(ctx context.Context, task, mode string, model 
 	}
 	var c store.Conversation
 	if err == nil {
-		c, err = e.create(ctx, dir, task, mode, model, w, boxed)
+		c, err = e.create(ctx, dir, task, mode, model, w, box)
 	}
 	if err != nil {
 		if e := fileio.RemoveAll(dir); e != nil {
@@ -280,7 +280,7 @@ func (e *Engine) createPlayground(ctx context.Context, task, mode string, model 
 	return c, err
 }
 
-func (e *Engine) create(ctx context.Context, repo, task, mode string, model config.ChatTarget, w store.HumanWord, boxed bool) (store.Conversation, error) {
+func (e *Engine) create(ctx context.Context, repo, task, mode string, model config.ChatTarget, w store.HumanWord, box int64) (store.Conversation, error) {
 	root, branch, err := e.resolveProject(ctx, repo)
 	if err != nil {
 		return store.Conversation{}, err
@@ -296,7 +296,7 @@ func (e *Engine) create(ctx context.Context, repo, task, mode string, model conf
 	}
 	drafts := e.newDrafts()
 	var made []string
-	c, err := e.Store.CreateConversation(root, task, filepath.Join(e.Home, "projects", key, "conversations"), mode, model, w, boxed, func(dir string) (err error) {
+	c, err := e.Store.CreateConversation(root, task, filepath.Join(e.Home, "projects", key, "conversations"), mode, model, w, box, func(dir string) (err error) {
 		made, err = saveWord(dir, w, drafts)
 		return err
 	})

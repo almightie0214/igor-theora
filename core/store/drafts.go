@@ -3,8 +3,9 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/core/config"
 )
 
 // Draft is words the person has not sent. Comments stay as the screen wrote them.
@@ -20,11 +21,20 @@ func (d Draft) empty() bool {
 	return strings.TrimSpace(d.Text) == "" && len(d.Files) == 0 && (len(d.Comments) == 0 || string(d.Comments) == "[]")
 }
 
+// Start is where a new conversation begins.
+type Start struct {
+	Repo  string             `json:"repo"`
+	Task  string             `json:"task"`
+	Mode  string             `json:"mode"` // this and the model are empty until the screen knows them
+	Model *config.ChatTarget `json:"model"`
+}
+
 // Drafts are the words left in a conversation's message box and those put aside.
-// The next new conversation has one too, under an empty id.
+// Under an empty id they are for a new one: every unsent one has its own box, and they share what is aside.
 type Drafts struct {
 	Input Draft   `json:"input"`
 	Stash []Draft `json:"stash"`
+	Start *Start  `json:"start,omitempty"`
 }
 
 // DraftChange replaces the words in the box, puts others aside and drops one, in one step.
@@ -32,13 +42,27 @@ type DraftChange struct {
 	Input *Draft `json:"input"`
 	Stash *Draft `json:"stash"` // an erased one takes the place of the last erased
 	Drop  int64  `json:"drop"`
+	Start *Start `json:"start"` // with the input of a new conversation
 }
 
-const draftOwner = " FROM drafts WHERE conversation_id IS nullif(?,'')"
+// Unsent is a new conversation whose words were not sent, as the list of conversations shows it.
+type Unsent struct {
+	ID       int64  `json:"id"`
+	Text     string `json:"text"` // how it begins
+	Attached int    `json:"attached"`
+	Repo     string `json:"repo"`
+	Task     string `json:"task,omitzero"`
+}
 
-func readDrafts(db queryer, conversation string) (Drafts, error) {
+const (
+	draftOwner = " FROM drafts WHERE conversation_id IS nullif(?,'')"
+	// A conversation has one box, and a new one is found by its number.
+	boxOwner = draftOwner + " AND place='input' AND (conversation_id IS NOT NULL OR id=?)"
+)
+
+func readDrafts(db queryer, conversation string, box int64) (Drafts, error) {
 	d := Drafts{Input: Draft{Files: []WordFile{}, Comments: json.RawMessage("[]")}, Stash: []Draft{}}
-	rows, err := db.Query("SELECT id,place,body,files,comments"+draftOwner+" ORDER BY id", conversation)
+	rows, err := db.Query("SELECT id,place,body,files,comments"+boxOwner+" UNION ALL SELECT id,place,body,files,comments"+draftOwner+" AND place!='input' ORDER BY id", conversation, box, conversation)
 	if err != nil {
 		return d, err
 	}
@@ -61,14 +85,44 @@ func readDrafts(db queryer, conversation string) (Drafts, error) {
 			d.Stash = append(d.Stash, draft)
 		}
 	}
-	return d, rows.Err()
+	if err := rows.Err(); err != nil || d.Input.ID == 0 {
+		return d, err
+	}
+	starts, err := readRows(db, "SELECT repo,coalesce(task_id,''),mode,model FROM starts WHERE draft_id=?", func(r *sql.Rows, s *Start) error {
+		var model []byte
+		if err := r.Scan(&s.Repo, &s.Task, &s.Mode, &model); err != nil {
+			return err
+		}
+		return json.Unmarshal(model, &s.Model)
+	}, d.Input.ID)
+	if len(starts) > 0 {
+		d.Start = &starts[0]
+	}
+	return d, err
 }
 
-func (s *Store) Drafts(conversation string) (Drafts, error) { return readDrafts(s.db, conversation) }
+// Drafts reads the words of a conversation, or those of a new one by their number.
+func (s *Store) Drafts(conversation string, box int64) (Drafts, error) {
+	return readDrafts(s.db, conversation, box)
+}
 
-func putDraft(tx *sql.Tx, conversation, place string, d Draft) error {
+// TaskDraft is the number of the words for a new conversation about the Task, or 0.
+func (s *Store) TaskDraft(task string) (box int64, err error) {
+	err = s.db.QueryRow("SELECT coalesce(max(draft_id),0) FROM starts WHERE task_id=?", task).Scan(&box)
+	return box, err
+}
+
+// Unsent lists the new conversations whose words were not sent, the latest first.
+func (s *Store) Unsent() ([]Unsent, error) {
+	return readRows(s.db, `SELECT d.id,substr(trim(d.body),1,80),json_array_length(d.files)+json_array_length(d.comments),coalesce(s.repo,''),coalesce(s.task_id,'')
+ FROM drafts d LEFT JOIN starts s ON s.draft_id=d.id WHERE d.conversation_id IS NULL AND d.place='input' ORDER BY d.id DESC`,
+		func(r *sql.Rows, u *Unsent) error { return r.Scan(&u.ID, &u.Text, &u.Attached, &u.Repo, &u.Task) })
+}
+
+// putDraft keeps the words under the number they had, if any, and returns their number.
+func putDraft(tx *sql.Tx, conversation, place string, id int64, d Draft) (int64, error) {
 	if d.empty() {
-		return nil
+		return 0, nil
 	}
 	if len(d.Comments) == 0 {
 		d.Comments = json.RawMessage("[]")
@@ -76,15 +130,34 @@ func putDraft(tx *sql.Tx, conversation, place string, d Draft) error {
 	if d.Files == nil {
 		d.Files = []WordFile{}
 	}
-	_, err := tx.Exec("INSERT INTO drafts(conversation_id,place,body,files,comments,saved_at) VALUES(nullif(?,''),?,?,?,?,?)",
-		conversation, place, d.Text, jsonText{d.Files}, string(d.Comments), stamp())
-	return err
+	res, err := tx.Exec("INSERT INTO drafts(id,conversation_id,place,body,files,comments,saved_at) VALUES(nullif(?,0),nullif(?,''),?,?,?,?,?)",
+		id, conversation, place, d.Text, jsonText{d.Files}, string(d.Comments), stamp())
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// fillBox replaces the words in the box, and for a new conversation where it begins.
+func fillBox(tx *sql.Tx, conversation string, d Draft, start *Start) (int64, error) {
+	var box int64
+	if conversation == "" {
+		box = d.ID
+	}
+	if err := emptyBox(tx, conversation, box); err != nil {
+		return 0, err
+	}
+	box, err := putDraft(tx, conversation, "input", box, d)
+	if err == nil && box != 0 && conversation == "" && start != nil {
+		_, err = tx.Exec("INSERT INTO starts(draft_id,repo,task_id,mode,model) VALUES(?,?,nullif(?,''),?,?)", box, start.Repo, start.Task, start.Mode, jsonText{start.Model})
+	}
+	return box, err
 }
 
 // ChangeDrafts returns what is left after the change.
 func (s *Store) ChangeDrafts(conversation string, c DraftChange) (Drafts, error) {
 	var left Drafts
-	err := s.write(func(tx *sql.Tx) error {
+	err := s.write(func(tx *sql.Tx) (err error) {
 		if c.Drop != 0 {
 			if _, err := tx.Exec("DELETE"+draftOwner+" AND id=? AND place!='input'", conversation, c.Drop); err != nil {
 				return err
@@ -98,25 +171,25 @@ func (s *Store) ChangeDrafts(conversation string, c DraftChange) (Drafts, error)
 					return err
 				}
 			}
-			if err := putDraft(tx, conversation, place, *c.Stash); err != nil {
+			if _, err := putDraft(tx, conversation, place, 0, *c.Stash); err != nil {
 				return err
 			}
 		}
+		var box int64
 		if c.Input != nil {
-			if err := errors.Join(emptyBox(tx, conversation), putDraft(tx, conversation, "input", *c.Input)); err != nil {
+			if box, err = fillBox(tx, conversation, *c.Input, c.Start); err != nil {
 				return err
 			}
 		}
-		var err error
-		left, err = readDrafts(tx, conversation)
+		left, err = readDrafts(tx, conversation, box)
 		return err
 	})
 	return left, err
 }
 
 // emptyBox drops the words in the box: they were sent, or others replace them.
-func emptyBox(tx *sql.Tx, conversation string) error {
-	_, err := tx.Exec("DELETE"+draftOwner+" AND place='input'", conversation)
+func emptyBox(tx *sql.Tx, conversation string, box int64) error {
+	_, err := tx.Exec("DELETE"+boxOwner, conversation, box)
 	return err
 }
 

@@ -61,7 +61,8 @@ func (e *Engine) DraftFile(id, name string) (mime string, data []byte, err error
 	return storedMime(name), data, err
 }
 
-// ChangeDrafts also says whether the message box went from empty to not, or back.
+// ChangeDrafts also says whether the list of conversations shows it: a message box went from empty to not, or back,
+// or the words of a new conversation begin otherwise.
 // A file that another screen removed or sent meanwhile is left out of the words: what is saved can always be read and sent.
 func (e *Engine) ChangeDrafts(id string, c store.DraftChange) (left store.Drafts, turned bool, err error) {
 	dir, err := e.drafts(id)
@@ -79,7 +80,15 @@ func (e *Engine) ChangeDrafts(id string, c store.DraftChange) (left store.Drafts
 			})
 		}
 	}
-	before, err := e.Store.Drafts(id)
+	var box int64
+	if c.Input != nil {
+		box = c.Input.ID
+	}
+	before, err := e.Store.Drafts(id, box)
+	if err != nil {
+		return left, false, err
+	}
+	unsent, err := e.Store.Unsent()
 	if err != nil {
 		return left, false, err
 	}
@@ -89,7 +98,11 @@ func (e *Engine) ChangeDrafts(id string, c store.DraftChange) (left store.Drafts
 	for _, d := range append(before.Stash, before.Input) {
 		e.dropDraftFiles(dir, store.HumanWord{Files: d.Files})
 	}
-	return left, (before.Input.ID == 0) != (left.Input.ID == 0), nil
+	if id != "" {
+		return left, (before.Input.ID == 0) != (left.Input.ID == 0), nil
+	}
+	now, err := e.Store.Unsent()
+	return left, !slices.Equal(unsent, now), err
 }
 
 // dropDraftFiles removes the word's files that no draft has any more.

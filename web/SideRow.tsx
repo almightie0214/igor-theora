@@ -1,8 +1,9 @@
 import { Fragment, useContext, useRef, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
-import { conversationPath, type Task } from './api'
+import { conversationPath, taskPath, type Task } from './api'
 import { Dot, untilText, type Attention, type Item } from './attention'
 import type { Conversation } from './conversation'
-import { Icon } from './icons'
+import type { Unsent } from './draft'
+import { Icon, IconButton } from './icons'
 import { Tick } from './PickBar'
 import { usePreferences } from './preferences'
 import { Rename, RowButton, Rows, useRow } from './rows'
@@ -10,6 +11,7 @@ import { LabelMark } from './RowMenu'
 import { Lines, Summary } from './Summary'
 import { say } from './text'
 import { hideTip, showTip } from './Tips'
+import { startPath } from './useNewDraft'
 
 export function TaskRow({task: t, at, current, sub, open}: {task: Task; at: Attention; current: boolean; sub?: boolean; open: () => void}) {
   return <div className="conv" {...useRow(t.id, 'side', false)}>
@@ -18,6 +20,15 @@ export function TaskRow({task: t, at, current, sub, open}: {task: Task; at: Atte
       {t.archived ? <span className="r">{say('보관됨')}</span> : <Dot at={at}/>}
     </button>
     <span className="rowacts"><RowButton id={t.id} place="side"/></span>
+  </div>
+}
+
+/** A new conversation that was not sent yet. */
+export function UnsentRow({words: {id, text, attached, task}, project, current, remove, navigate}: {words: Unsent; project: string; current: boolean; remove: () => void; navigate: (path: string) => void}) {
+  return <div className="conv">
+    <button className={'srow' + (current ? ' cur' : '')} aria-current={current ? 'page' : undefined} onClick={() => navigate(task ? taskPath(task) : startPath(id))}>
+      <Icon name="pencil" className="pen"/><span className="t">{text.replace(/\s+/g, ' ') || say('붙인 것 {n}개', {n: attached})}</span><span className="r">{project}</span></button>
+    <span className="rowacts"><IconButton name="trash" label={say('지우기')} onClick={remove}/></span>
   </div>
 }
 
@@ -53,7 +64,7 @@ function useSummary(item: Item) {
 /** A conversation is one line. What it asks the person stands under its title, and then what the person chose to see of each. */
 export function ConversationRow({item, chat: c, project, current, mark, navigate, children}: {
   item: Item; chat: Conversation; project: string; current: boolean
-  /** Where a row dragged over it would go. */
+  /** Where a row dragged over it would go, or that it takes the files. */
   mark: string
   navigate: (path: string) => void; children: ReactNode
 }) {
@@ -64,7 +75,7 @@ export function ConversationRow({item, chat: c, project, current, mark, navigate
   const facts = [rows.includes('proj') && project, rows.includes('branch') && c.branch && <span className="branch"><Icon name="branch"/>{c.branch}</span>,
     rows.includes('stat') && !!c.changed?.files && <Lines changed={c.changed}/>].filter(Boolean)
   const picked = picks.rows.some(i => i.id === id)
-  return <div className={'conv' + mark + (picked ? ' picked' : '')} data-row={id} draggable={!named && matchMedia('(hover: hover)').matches} {...row}>
+  return <div className={'conv' + mark + (picked ? ' picked' : '')} data-row={id} data-files={id} draggable={!named && matchMedia('(hover: hover)').matches} {...row}>
     {named ? <Rename id={id} title={title} place="side"/>
       : <button className={'srow' + (current ? ' cur' : '') + (line || facts.length ? ' two' : '')} data-side={id} aria-current={current ? 'page' : undefined} aria-keyshortcuts="F2" aria-pressed={picks.picking ? picked : undefined}
         onClick={e => { if (!picks.press(id, 'side', e)) navigate(conversationPath(id)) }} {...summary}>

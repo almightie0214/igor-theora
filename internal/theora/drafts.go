@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/conversation"
@@ -11,11 +12,11 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// draftRoutes serves the words not sent yet: a conversation's, and without an id the next new conversation's.
+// draftRoutes serves the words not sent yet: a conversation's, and without an id those of new conversations.
 func (a *consoleAPI) draftRoutes(mux *http.ServeMux) {
 	plain := func(fn endpoint) endpoint { return fn }
 	for path, held := range map[string]func(endpoint) endpoint{"/api/drafts": plain, "/api/conversations/{id}/drafts": a.look} {
-		mux.HandleFunc("GET "+path, a.jsonHandler(held(func(r *http.Request) (any, error) { return a.db.Drafts(r.PathValue("id")) })))
+		mux.HandleFunc("GET "+path, a.jsonHandler(held(a.readDrafts)))
 		mux.HandleFunc("PUT "+path, a.jsonHandler(held(a.changeDrafts)))
 		mux.HandleFunc("POST "+path+"/files", a.jsonHandler(held(a.attachFile)))
 		mux.HandleFunc("GET "+path+"/files/{name}", func(w http.ResponseWriter, r *http.Request) {
@@ -27,6 +28,23 @@ func (a *consoleAPI) draftRoutes(mux *http.ServeMux) {
 			attached(w, mime, data)
 		})
 	}
+	mux.HandleFunc("GET /api/unsent", a.jsonHandler(func(*http.Request) (any, error) { return a.db.Unsent() }))
+}
+
+// readDrafts finds the words of a new conversation by their number, or by the Task it is about.
+func (a *consoleAPI) readDrafts(r *http.Request) (any, error) {
+	var box int64
+	var err error
+	if q := r.URL.Query(); q.Has("task") {
+		box, err = a.db.TaskDraft(q.Get("task"))
+	} else if q.Has("box") {
+		box, err = strconv.ParseInt(q.Get("box"), 10, 64)
+		err = clientError(err)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return a.db.Drafts(r.PathValue("id"), box)
 }
 
 func (a *consoleAPI) changeDrafts(r *http.Request) (any, error) {
@@ -36,7 +54,7 @@ func (a *consoleAPI) changeDrafts(r *http.Request) (any, error) {
 	}
 	id := r.PathValue("id")
 	left, turned, err := a.conversations.ChangeDrafts(id, c)
-	if err == nil && turned && id != "" {
+	if err == nil && turned {
 		a.publishList()
 	}
 	return left, clientError(err)

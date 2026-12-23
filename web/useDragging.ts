@@ -1,4 +1,5 @@
 import { useState, type DragEvent } from 'react'
+import { fromPage } from './Attachments'
 import type { Placing } from './RowMenu'
 import type { Section } from './sections'
 import { hideTip } from './Tips'
@@ -55,4 +56,29 @@ export function useDragging(parts: Section[], put: (ids: string[], to: Placing) 
       onDragLeave(e: DragEvent<HTMLElement>) { if (!e.currentTarget.contains(e.relatedTarget as Node)) setSpot(undefined) },
       onDrop: drop, onDragEnd: end,
     }}
+}
+
+/** Files dragged in from outside go to the conversation whose row takes them. An empty id is a new conversation. */
+export function useFileDrop(take: (id: string, files: File[]) => void) {
+  const [over, setOver] = useState<string>()
+  const brings = (e: DragEvent) => Array.from(e.dataTransfer.types).includes('Files') && !fromPage(e.dataTransfer)
+  const rowOf = (e: DragEvent) => (e.target as Element).closest<HTMLElement>('[data-files]')?.dataset.files
+  return {over, handlers: {
+    onDragOver(e: DragEvent) {
+      if (!brings(e)) return
+      const id = rowOf(e)
+      // Beside the rows nothing happens. The browser would open the file in place of the console.
+      e.preventDefault()
+      e.dataTransfer.dropEffect = id === undefined ? 'none' : 'copy'
+      setOver(id)
+    },
+    onDragLeave(e: DragEvent<HTMLElement>) { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(undefined) },
+    onDrop(e: DragEvent) {
+      if (!brings(e)) return
+      e.preventDefault()
+      setOver(undefined)
+      const id = rowOf(e), files = Array.from(e.dataTransfer.files)
+      if (id !== undefined && files.length) take(id, files)
+    },
+  }}
 }

@@ -64,6 +64,7 @@ const table = {
   box: {name: say('입력창으로 가기'), group: 'box', key: 'Ctrl+I', icon: 'pencil'},
   send: {name: say('보내기'), group: 'box', key: 'Enter', told: true},
   later: {name: say('끝나면 전달'), group: 'box', key: 'Ctrl+Enter', told: true},
+  stay: {name: say('보내고 여기 남기'), group: 'box', key: 'Ctrl+Enter', told: true},
   newline: {name: say('줄바꿈#입력'), group: 'box', key: 'Shift+Enter', told: true},
   stop: {name: say('응답 멈춤'), group: 'box', key: 'Esc', icon: 'stop'},
   past: {name: say('지난 말 찾기'), group: 'box', key: 'Ctrl+R', icon: 'undo', only: '.edit'},
@@ -150,7 +151,7 @@ export const tip = (label: string, id: ActionId, key = actions[id].key!) => labe
 export const keyName = (key: string, join = '+') => parts(key).join(join)
 export const keyOf = (id: ActionId, join?: string) => keyName(actions[id].key!, join)
 
-const ctrlEnter: Partial<Record<ActionId, string>> = {send: 'Ctrl+Enter', later: 'Ctrl+Shift+Enter', newline: 'Enter'}
+const ctrlEnter: Partial<Record<ActionId, string>> = {send: 'Ctrl+Enter', later: 'Ctrl+Shift+Enter', stay: 'Ctrl+Shift+Enter', newline: 'Enter'}
 /** An act's key, where the ones that send follow the person's choice. */
 export const keyFor = (id: ActionId, send: Preferences['send']) => send === 'ctrl-enter' && ctrlEnter[id] || actions[id].key
 

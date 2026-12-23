@@ -97,7 +97,7 @@ func (s *Store) ConversationDefaults() (string, *config.ChatTarget, error) {
 	return mode, &model, nil
 }
 
-func (s *Store) CreateConversation(repo, task, parentDir, mode string, model config.ChatTarget, first HumanWord, boxed bool, prepare func(dir string) error) (Conversation, error) {
+func (s *Store) CreateConversation(repo, task, parentDir, mode string, model config.ChatTarget, first HumanWord, box int64, prepare func(dir string) error) (Conversation, error) {
 	var c Conversation
 	if first.empty() {
 		return c, lang.Errorf("첫 말이 비어 있음")
@@ -138,10 +138,8 @@ func (s *Store) CreateConversation(repo, task, parentDir, mode string, model con
 		if _, err := addWord(tx, c.ID, first, c.CreatedAt); err != nil {
 			return err
 		}
-		if boxed {
-			if err := emptyBox(tx, ""); err != nil {
-				return err
-			}
+		if err := emptyBox(tx, "", box); err != nil {
+			return err
 		}
 		if task != "" {
 			if err := recordPriorTaskNotices(tx, c.ID, task); err != nil {
@@ -258,7 +256,7 @@ func (s *Store) SendWord(id string, word HumanWord) (int, error) {
 	var seq int
 	err := s.write(func(tx *sql.Tx) (err error) {
 		seq, err = addWord(tx, id, word, stamp())
-		return errors.Join(err, emptyBox(tx, id))
+		return errors.Join(err, emptyBox(tx, id, 0))
 	})
 	return seq, err
 }

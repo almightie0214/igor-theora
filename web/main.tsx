@@ -49,7 +49,8 @@ import { DesktopStatus, useDesktop } from './Desktop'
 import { NextButton, TitleBar } from './TitleBar'
 import { GeneralSettings } from './GeneralSettings'
 import { PreferencesContext, useSavedPreferences } from './preferences'
-import { draftOf } from './draft'
+import { draftOf, hasWords, type Unsent } from './draft'
+import { useNewDraft } from './useNewDraft'
 import { SettingsModal } from './Settings'
 import { McpSettings } from './McpSettings'
 import { SkillSettings } from './SkillSettings'
@@ -118,6 +119,7 @@ function App({desktop}: {desktop: boolean}) {
   const [chatVersion,setChatVersion] = useState(0)
   const refreshChat = () => setChatVersion(v => v+1)
   const currentChat = useRef(route.conversation)
+  const unsent = useRead<Unsent[]>('/api/unsent', listVersion)
   const revision = useRef(0)
   const outputRevision = useRef(0)
   const [commandOutput,setCommandOutput] = useState('')
@@ -248,6 +250,14 @@ function App({desktop}: {desktop: boolean}) {
       history[replace ? 'replaceState' : 'pushState'](state,'',path)
     applyRoute()
   }
+  /** Changes the address of the screen in its place, also when settings or the overview lie over it. */
+  function readdress(path: string) {
+    const over = readRoute()
+    if (over.settings) savePreference(screenKey, path)
+    else if (over.now) keepUnder({path, state:{}})
+    else return navigate(path, history.state ?? {}, true)
+    applyRoute()
+  }
   // The overview lies over the screen that is open, which comes back as it was when the overview is closed.
   const before = useRef<Element | null>(null)
   function toggleNow() {
@@ -322,8 +332,22 @@ function App({desktop}: {desktop: boolean}) {
       navigate(panelPath(conv,'canvas',{frame:v.title.trim()}))
     },
   }
+  const starting = !conv && !route.id && !route.archive
+  const fresh = useNewDraft(starting ? route.start : 0, conv ? '' : route.id, starting, readdress)
+  /** Opens an empty box for a new conversation. */
+  async function openNew(repo?: string) {
+    const next = await fresh.empty(repo)
+    navigate('/')
+    if (!matchMedia('(pointer: coarse)').matches) requestAnimationFrame(() => act('box'))
+    return next
+  }
+  /** Files dropped on a row wait in that conversation's box, or with an empty id in one for a new conversation. */
+  async function attachTo(id: string, files: File[]) {
+    if (id) navigate(conversationPath(id))
+    ;(id ? draftOf(id) : await openNew()).take(files)
+  }
   // Line comments wait above the composer with the rest of the draft until the next words carry them.
-  const draft = draftOf(conv)
+  const draft = conv ? draftOf(conv) : fresh.draft
   const comments = useSyncExternalStore(draft.subscribe, draft.comments)
   const commented = useMemo(() => new Set(comments.map(commentKey)), [comments])
   const addComment = (c: PanelComment) => draft.change({comments: [...comments, c]})
@@ -355,12 +379,14 @@ function App({desktop}: {desktop: boolean}) {
   function selectProject(repo: string) {
     setOver(''); setProject(repo)
     if (repo) chooseRepo(repo)
-    if (repo && repo !== (view?.repo || selected?.repo) && !route.now && !route.archive) navigate('/')
+    if (!repo || route.now || route.archive) return
+    if (!starting) { if (repo !== (view?.repo || selected?.repo)) navigate('/') }
+    else if (!hasWords(draft.read().words)) draft.choose({repo})
   }
   const connectionError = disconnected ? say('다시 연결 중… (놓친 사건만 받음)') : ''
-  const error = tasks?.error || projects?.error || accounts?.error || conversations?.error || chat?.error
+  const error = tasks?.error || projects?.error || accounts?.error || conversations?.error || unsent?.error || chat?.error
   const newRepo = project || (draftRepo ?? projects?.data?.[0]?.repo ?? '')
-  const repo = view?.repo || selected?.repo || newRepo
+  const repo = view?.repo || selected?.repo || (fresh.start.repo ?? newRepo)
   const selectRepo = (chosen: string) => {chooseRepo(chosen); if (project) setProject(chosen)}
   const repoName = view?.playground ? say('플레이그라운드') : projects?.data?.find(p => p.repo === repo)?.name || repo.split(/[\\/]/).pop()
   const title = convList.find(c => c.id === conv)?.title || view?.title
@@ -371,11 +397,7 @@ function App({desktop}: {desktop: boolean}) {
   function leave(ids: string[]) {
     const current = readRoute(), here = current.now ? readUnder().path : location.pathname + location.search
     if (!ids.includes(current.conversation) && !ids.includes(current.id)) return () => {}
-    const show = (path: string) => {
-      if (!readRoute().now) return navigate(path)
-      keepUnder({path, state:{}})
-      applyRoute()
-    }
+    const show = (path: string) => readRoute().now ? readdress(path) : navigate(path)
     show('/')
     return () => show(here)
   }
@@ -429,7 +451,7 @@ function App({desktop}: {desktop: boolean}) {
       const {right = 120, bottom = 80} = rowOf(conv, 'side')?.getBoundingClientRect() ?? {}
       rows.value.open(conv, 'side', {x: right - 40, y: bottom}, 'snooze')
     }),
-    newChat: () => navigate('/'), now: toggleNow,
+    newChat: () => void openNew(), now: toggleNow,
     next,
     prevArea: () => moveArea(-1), nextArea: () => moveArea(1),
     side: sideVisible ? collapse : openSidebar, panel: panelToggle, toggleTerminal: !!conv && !route.now && toggleTerminal,
@@ -439,7 +461,7 @@ function App({desktop}: {desktop: boolean}) {
   // A question for the assistant goes in the message box, after what is there; the person sends it.
   function ask(question: string, about: File) {
     if (route.now) toggleNow()
-    draftOf(conv).add(question, about)
+    draft.add(question, about)
     setOver('')
     requestAnimationFrame(() => act('box'))
   }
@@ -493,7 +515,7 @@ function App({desktop}: {desktop: boolean}) {
       <div className="side-wrap" inert={!sideVisible}>
         <Sidebar items={scopedItems} live={attention} conversation={route.now ? '' : route.conversation} now={route.now} archive={!route.now && route.archive} picks={rows.value.picks.picking && (!route.now || drawer)} listing={listing} more={() => setListing(listing + 20)} project={project} projects={projects?.data || []}
           accounts={accounts?.data?.accounts || []} providers={accounts?.data?.providers || []} current={route.now ? '' : route.id} unread={unread}
-          start={repo => { chooseRepo(repo); navigate('/') }} navigate={navigate} collapse={desktop ? undefined : collapse} find={desktop ? undefined : find} />
+          start={repo => { if (repo !== undefined) chooseRepo(repo); void openNew(repo) }} unsent={unsent?.data ?? []} written={starting && !route.now ? route.start : -1} attach={(id, files) => void attachTo(id, files)} navigate={navigate} collapse={desktop ? undefined : collapse} find={desktop ? undefined : find} />
       </div>
       {sideVisible && !columns.overlay && <div {...columns.sideGrip}/>}
       <Under value={route.now}><main className="main" inert={drawer || route.now || phone && panelOpen}>
@@ -517,9 +539,9 @@ function App({desktop}: {desktop: boolean}) {
           filesVersion={filesVersion} navigate={navigate} jumpToWord={jumpToWord}
           commandOutput={commandOutput} stream={live.id === view.id ? live.parts : view.stream} refresh={refreshAll} anchor={route.hash} jump={jump} addComment={addComment}/>}
         {view?.status === 'error' && <div className="ccol err-col"><div><ChatError view={view} accounts={accounts?.data} version={version} refresh={refreshAll}/></div></div>}
-        {!route.archive && (!route.conversation || view) && (!route.id || selected && !selected.archived || view) && <Composer version={version} listVersion={listVersion} key={view?.id || selected?.id || 'new'} view={view} cli={view ? undefined : selected}
+        {!route.archive && (!route.conversation || view) && (!route.id || selected && !selected.archived || view) && <Composer version={version} listVersion={listVersion} key={view?.id || selected?.id || draft.key} view={view} cli={view ? undefined : selected}
           conversations={convList} listed={!!conversations?.data && !!projects?.data} accounts={accounts?.data} draft={draft} openComment={openComment}
-          projects={projects?.data || []} project={repo} selectRepo={selectRepo} navigate={navigate} refresh={refreshAll} setCard={setCard} openCard={openCard}/>}
+          projects={projects?.data || []} project={repo} selectRepo={chosen => { selectRepo(chosen); draft.choose({repo: chosen}) }} navigate={navigate} refresh={refreshAll} setCard={setCard} openCard={openCard}/>}
       </main>
       <aside className={phone ? 'panel sheet' : 'panel'} aria-label={say('패널')} inert={!panelOpen || drawer || route.now}>
         <div className="grab"/>
@@ -534,7 +556,7 @@ function App({desktop}: {desktop: boolean}) {
           {routeOpen && <div className="route-panel" hidden={cardOpen}>{routePanel}</div>}
         </Keep>}
       </aside></Under>
-      {route.now && <Overview items={listed(scopedItems, listing).filter(i => !i.at.until)} live={attention} open={peek} setOpen={setPeek} inert={drawer} projects={projects?.data || []} repo={newRepo} selectRepo={selectRepo}
+      {route.now && <Overview items={listed(scopedItems, listing).filter(i => !i.at.until)} live={attention} open={peek} setOpen={setPeek} inert={drawer} projects={projects?.data || []} repo={newRepo} selectRepo={selectRepo} write={async text => { (await openNew()).add(text) }}
         settle={list => void rows.settleAll(list).catch(toastFailure)} archive={list => void rows.archiveAll(list).catch(toastFailure)}
         accounts={accounts?.data} version={version} navigate={navigate} refresh={refreshAll}>
         {!desktop && (phone || !sideVisible) && <header className={phone ? 'ptop' : 'head'}>{!sideVisible && <IconButton name="side" label={say('옆 막대 열기')} title={tip(say('옆 막대 열기'), 'side')} onClick={openSidebar}/>}<h1 className="ttl">{say('현황')}</h1></header>}

@@ -183,7 +183,7 @@ beforeEach(() => {
       if (options.method === 'PUT') settings = {...settings, ...JSON.parse(String(options.body))}
       return Response.json(settings)
     }],
-    ['/api/tasks', []], ['/api/conversations', []], ['/api/accounts', {accounts: []}], ['/api/health', {ok:true}],
+    ['/api/tasks', []], ['/api/conversations', []], ['/api/unsent', []], ['/api/accounts', {accounts: []}], ['/api/health', {ok:true}],
     ['/api/projects', [{repo, name: 'Orchard'}]], ['/api/projects/branch', {branch: 'main'}],
     ['/api/models/used', {models: [], problems: {}, effort_candidates: []}], ['/api/conversations/defaults', {mode: 'default',model:null}], ['/api/permissions', {rules: []}],
   ])

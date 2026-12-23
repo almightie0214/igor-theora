@@ -99,7 +99,7 @@ function Stopped({view, reply, link, ...around}: Around & {view: View; reply: Re
 }
 
 /** Starts work without leaving the overview. */
-function NewWork({repo, projects, chosen, navigate, refresh}: {repo: string; projects: Project[]; chosen: (repo: string) => void; navigate: (path: string) => void; refresh: () => void}) {
+function NewWork({repo, projects, chosen, write, refresh}: {repo: string; projects: Project[]; chosen: (repo: string) => void; write: (text: string) => Promise<void>; refresh: () => void}) {
   const [text, setText] = useStored('theora.now.words', '')
   const [choosing, setChoosing] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -110,11 +110,9 @@ function NewWork({repo, projects, chosen, navigate, refresh}: {repo: string; pro
     setBusy(true); setError('')
     try {
       const {mode, model} = await request<{mode: Mode; model: Target | null}>('/api/conversations/defaults')
-      if (!model) {
-        // The first conversation of all: its screen is where a model is picked.
-        draftOf('').add(text)
-        navigate('/')
-      } else await request('/api/conversations', {repo, mode, model, text, files: []})
+      // The first conversation of all: its screen is where a model is picked.
+      if (!model) await write(text)
+      else await request('/api/conversations', {repo, mode, model, text, files: []})
       setText('')
       refresh()
     } catch (e) { setError(errorText(e)) }
@@ -139,12 +137,14 @@ function Row({item, open, press, children}: {item: Item; open: boolean; press: (
 
 /** Every conversation and Task by its state, where the person answers without opening them.
  * It lies over the screen it was opened from, which stays as it was. */
-export function Overview({items, live, open, setOpen, projects, repo, selectRepo, settle, archive, inert, children, ...around}: Around & {
+export function Overview({items, live, open, setOpen, projects, repo, selectRepo, write, settle, archive, inert, children, ...around}: Around & {
   items: Item[]; live: Attentions; projects: Project[]
   /** The row that is open. What it only tells counts as seen from then on. */
   open: string; setOpen: (id: string) => void
   /** Where new work starts, unless another project is picked here. */
   repo: string; selectRepo: (repo: string) => void
+  /** Puts the words in the box of a new conversation, on its own screen. */
+  write: (text: string) => Promise<void>
   /** Marks all of these as seen, and archives those that are conversations. */
   settle: (rows: Item[]) => void; archive: (rows: Item[]) => void
   inert: boolean; children: ReactNode
@@ -223,7 +223,7 @@ export function Overview({items, live, open, setOpen, projects, repo, selectRepo
   const width = Object.keys(columns).length + 2
   return <main className="main overview" tabIndex={-1} ref={main} inert={inert} aria-label={say('현황')}>
     {children}
-    <div className="nowbar">{picks.picking && !inert ? <PickBar/> : <NewWork {...{repo, projects, navigate}} chosen={selectRepo} refresh={around.refresh}/>}</div>
+    <div className="nowbar">{picks.picking && !inert ? <PickBar/> : <NewWork {...{repo, projects}} chosen={selectRepo} write={write} refresh={around.refresh}/>}</div>
     <div className="nowbody" ref={box}><VisibleClock active={items.some(i => i.at.state === 'work')}>
       {groups.length ? <div className="ntable"><table><thead><tr>{(Object.entries(columns) as [Column, string][]).map(([column, name]) =>
         <th key={column} className={count(column)} aria-sort={by !== column ? 'none' : way > 0 ? 'ascending' : 'descending'}><button type="button" onClick={() => sortBy(column)}>{name}{by === column && <Icon name={way > 0 ? 'up' : 'down'}/>}</button></th>)}<th colSpan={2}/></tr></thead>

@@ -2,7 +2,7 @@ import { useEffect, useState, type ButtonHTMLAttributes, type ComponentProps, ty
 import { IconButton as AstryxIconButton } from '@astryxdesign/core/IconButton'
 
 import {
-  Plus, Terminal, Network, Folder, File, Pin, PinOff, Folders, ListChecks, Pencil, GripVertical,
+  Plus, Terminal, Network, Folder, File, Pin, PinOff, Folders, ListChecks, ListPlus, Pencil, GripVertical,
   Eye, EyeOff, Code, Expand, Download, LayoutDashboard, SquarePlus, Minus, Scan,
   MessageSquare, Save, ArrowUp, SquarePen, ArrowRight, Undo2, Paperclip, Square,
   Play, ChevronRight, ChevronLeft, ChevronDown, ChevronUp, RefreshCw, Copy, PanelRight,
@@ -30,7 +30,7 @@ const shapes = {
   user: User, cube: Box, shield: Shield, plug: Plug, book: Book,
   chart: ChartColumn, sliders: SlidersHorizontal, inbox: Inbox, back: ArrowLeft, log: SquareTerminal,
   context: Layers, changes: Diff, progress: Activity, check: Check, record: Clock,
-  later: Hourglass, fast: Zap, alert: CircleAlert, help: CircleQuestionMark,
+  later: Hourglass, keep: ListPlus, fast: Zap, alert: CircleAlert, help: CircleQuestionMark,
   stash: ArchiveRestore, max: Maximize2, min: Minimize2,
   wrap: WrapText, quote: Quote, more: Ellipsis, image: Image, link: Link, table: Table, line: ChartLine, pie: ChartPie, zoomin: ZoomIn, zoomout: ZoomOut,
   think: Brain, globe: Globe, fread: FileText, fedit: FilePenLine, fold: ChevronsDownUp, rows: ListTree, swap: ArrowRightLeft,

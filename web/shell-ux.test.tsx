@@ -151,6 +151,27 @@ it('쓰던 글을 치워 두거나 한 번에 지워도 다시 열어 되찾고,
   expect((await message()).value).toBe(long)
 })
 
+it('새 대화를 눌러도 쓰던 글은 서버에 남고, 저장하지 못했으면 입력창에 그대로 있다', async () => {
+  const saved: string[] = []
+  let refuse = true
+  reply('/api/drafts', (options: RequestInit) => {
+    if (options.method !== 'PUT') return Response.json({input: {text: '', files: [], comments: []}, stash: []})
+    if (refuse) return Response.json({error: '저장하지 못했습니다'}, {status: 500})
+    const {input} = JSON.parse(String(options.body))
+    saved.push(input.text)
+    return Response.json({input: {...input, id: 7}, stash: []})
+  })
+  await open('/')
+  write(await message(), '감자 심기')
+  ;(await element('.srow', '새 대화')).click()
+  await element('.input-error', '저장하지 못했습니다')
+  expect((await message()).value).toBe('감자 심기')
+  refuse = false
+  ;(await element('.srow', '새 대화')).click()
+  await vi.waitFor(async () => expect((await message()).value).toBe(''))
+  expect(saved).toEqual(['감자 심기'])
+})
+
 it('보내는 동안 다른 대화에 다녀와도 입력창은 닫혀 있다', async () => {
   let arrive = (_: Response) => {}
   reply('/api/conversations/spring/messages', () => new Promise<Response>(resolve => {arrive = resolve}))
