@@ -42,7 +42,7 @@ type conversation struct {
 	backgroundIDs              map[uint64]uint64 // Transcript ID to worker ID; zero means a previous worker.
 	toolImage                  *codex.Item
 	change                     *linediff.Change // what the running file tool changed
-	replaced, prepared         bool             // Work already committed before an interrupted request.
+	prepared                   bool             // The interrupted request had already compacted what it could.
 	pending                    *memoJob
 	compacted                  segment
 	incoming                   []instruction
@@ -61,6 +61,14 @@ type Compaction struct {
 	MemoError    string `json:"memo_error,omitempty"`
 }
 
+// ContextSize is what the last request took in, what its model can take, and where Theora compacts. It is zero when
+// that is not known: after a compaction, and with an agent that keeps the conversation itself.
+type ContextSize struct {
+	Tokens int `json:"tokens"`
+	Window int `json:"window"`
+	Limit  int `json:"limit"`
+}
+
 type segment struct {
 	First, Last              int
 	Note                     Memo
@@ -75,6 +83,17 @@ type segment struct {
 func compactLimit(window, percent int) int { return window/100*percent + window%100*percent/100 }
 func (s *conversation) limit() int         { return compactLimit(s.window, s.Compact) }
 
+func (s *conversation) contextSize() {
+	if s.Role != "assistant" {
+		return
+	}
+	size := ContextSize{s.input, s.window, s.limit()}
+	if s.external != "" || s.input == 0 || s.window == 0 {
+		size = ContextSize{}
+	}
+	s.record(Event{Context: &size})
+}
+
 func (s *conversation) prepare(ctx context.Context) error {
 	if s.Role == "reader" {
 		return s.log.err
@@ -85,8 +104,8 @@ func (s *conversation) prepare(ctx context.Context) error {
 	}
 	if s.window != 0 && s.external == "" {
 		limit := s.limit()
-		if !s.prepared && !s.replaced && s.input > limit {
-			if err := s.replace(ctx); err != nil {
+		if !s.prepared {
+			if err := s.replace(ctx, s.CompactAsked != nil && s.CompactAsked()); err != nil {
 				return err
 			}
 		}
@@ -94,8 +113,20 @@ func (s *conversation) prepare(ctx context.Context) error {
 			s.pending = s.startMemo(ctx, len(s.tail))
 		}
 	}
-	s.replaced, s.prepared = false, false
+	s.prepared = false
 	return s.log.err
+}
+
+// compactIdle compacts the finished turns while the assistant waits for the person, who may stop it.
+func (s *conversation) compactIdle(ctx context.Context) error {
+	if s.window == 0 || s.external != "" {
+		return nil
+	}
+	stopped, err := s.interruptible(ctx, func(ctx context.Context) error { return s.replace(ctx, true) })
+	if stopped {
+		return s.log.err
+	}
+	return err
 }
 
 // On explicit overflow, fold completed turns or earlier tool exchanges while
@@ -110,7 +141,7 @@ func (s *conversation) compactReview(ctx context.Context, cause error) error {
 		return lang.Errorf("리뷰 자료가 모델의 컨텍스트 창을 넘습니다: %w", cause)
 	}
 	s.input = max(s.input, s.limit()+1)
-	return s.replace(ctx)
+	return s.replace(ctx, false)
 }
 
 // compacting tells a person who watches the conversation why it waits. A Task keeps only the compaction itself.
@@ -120,10 +151,16 @@ func (s *conversation) compacting() {
 	}
 }
 
-func (s *conversation) replace(ctx context.Context) error {
+// replace puts notes in the place of the messages before the last response, once they take too much or the person asked.
+func (s *conversation) replace(ctx context.Context, asked bool) error {
+	due := func() bool { return asked || s.input > s.limit() } // Waiting for notes may find a larger window.
+	if !due() {
+		return nil
+	}
 	cut := s.recent
 	e := Compaction{InputTokens: s.input}
 	var note *memo
+	var failure error
 	if job := s.pending; job != nil {
 		select {
 		case <-job.ready:
@@ -132,15 +169,11 @@ func (s *conversation) replace(ctx context.Context) error {
 			s.compacting()
 		}
 		s.collectPending()
-		if job.err == nil {
-			note = job.note
-			cut = job.cut
-			e.Prefetched = true
-		} else {
-			e.MemoError = job.err.Error()
+		if note, failure = job.note, job.err; failure == nil {
+			cut, e.Prefetched = job.cut, true
 		}
 	}
-	if cut == 0 || s.input <= s.limit() {
+	if cut == 0 || !due() {
 		return nil
 	}
 	if !e.Prefetched {
@@ -149,17 +182,20 @@ func (s *conversation) replace(ctx context.Context) error {
 		job := s.startMemo(ctx, cut)
 		s.pending = job
 		s.collectPending()
-		note = job.note
-		e.MemoError = ""
-		if job.err != nil {
-			e.MemoError = job.err.Error()
-		}
+		note, failure = job.note, job.err
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if s.input <= s.limit() {
+	if !due() {
 		return nil
+	}
+	if failure != nil {
+		if s.input <= s.limit() { // Nothing has to go, so without the notes it all stays.
+			s.record(Event{Compaction: &e, Err: failure})
+			return s.log.err
+		}
+		e.MemoError = failure.Error()
 	}
 	return s.commitMemory(cut, note, &e)
 }
@@ -223,6 +259,7 @@ func (s *conversation) installMemory(item codex.Item, seg *segment) error {
 	s.tail, s.ids = slices.Clone(s.tail[cut:]), slices.Clone(s.ids[cut:])
 	s.reviewPatches = slices.DeleteFunc(s.reviewPatches, func(p reviewPatch) bool { return p.id <= seg.Last })
 	s.recent = max(0, s.recent-cut)
+	s.input = 0 // Unknown until the next response.
 	s.incoming = slices.DeleteFunc(s.incoming, func(d instruction) bool { return d.ID <= seg.Last })
 	s.compacted, s.memory = *seg, []codex.Item{item}
 	s.log.historyEnd = seg.HistoryEnd

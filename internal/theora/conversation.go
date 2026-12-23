@@ -103,6 +103,13 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 		"POST /api/conversations/{id}/messages":            a.open(a.sendWord),
 		"PUT /api/conversations/{id}/words/{seq}":          a.open(a.changeDelivery),
 		"GET /api/conversations/{id}/compactions/{event}":  a.look(byEvent(a.conversations.Compacted)),
+		"GET /api/conversations/{id}/context": a.look(func(r *http.Request) (any, error) {
+			return a.conversations.ContextParts(r.Context(), r.PathValue("id"))
+		}),
+		"POST /api/conversations/{id}/compact": a.look(func(r *http.Request) (any, error) {
+			later, err := a.conversations.Compact(r.PathValue("id"))
+			return map[string]bool{"later": later}, clientError(err)
+		}),
 		"POST /api/conversations/{id}/retry": a.open(func(r *http.Request) (any, error) {
 			return okResult(a.conversations.Retry(r.PathValue("id")))
 		}),

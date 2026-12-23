@@ -35,9 +35,9 @@ func (l *live) record(ev session.Event) {
 	case ev.Compacting:
 		l.compacting()
 	case ev.Compaction != nil:
-		if err := l.compacted(ev); err != nil {
-			l.cancel(err)
-		}
+		l.compacted(ev)
+	case ev.Context != nil:
+		l.fills(*ev.Context)
 	case ev.Idle:
 		l.recordIdle(ev.Interrupted)
 	case ev.Request != nil && !ev.Memo:
@@ -76,13 +76,6 @@ func (l *live) recordRequest(thoughts bool) {
 	if l.pending == nil {
 		l.status("working", "일하는 중")
 	}
-}
-
-func (l *live) compacting() {
-	l.mu.Lock()
-	l.progress.Compacting = true
-	l.mu.Unlock()
-	l.progressChanged()
 }
 
 // StreamPart is one message of the reply being written: its words so far and when it began.
@@ -134,7 +127,11 @@ func (l *live) recordIdle(interrupted bool) {
 	l.stream = nil
 	l.preparing = false
 	clear(l.letThrough)
-	l.idle, l.stopped = true, interrupted
+	l.idle = true
+	if !l.tidying { // Words held for the end of a stopped turn stay held.
+		l.stopped = interrupted
+	}
+	l.tidying = false
 	l.turnEnded(interrupted)
 	l.progress = Progress{}
 	l.forget()

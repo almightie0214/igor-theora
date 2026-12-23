@@ -129,7 +129,7 @@ func (s *inspection) consumeItem(row inspectionRow) error {
 		if row.Segment == nil {
 			return errors.New("missing compaction data")
 		}
-		s.CompactedAt = row.At
+		s.CompactedAt, s.ContextTokens = row.At, nil // The next response tells the new size.
 		s.MemoBytes = len(item.Text)
 		for _, d := range row.Segment.Instructions {
 			if d.Status == "유효" {

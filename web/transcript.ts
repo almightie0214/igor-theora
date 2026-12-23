@@ -30,6 +30,22 @@ export interface Transcript {
   compacted_at?: string
 }
 
+/** What fills the model, oldest first. The provider counts only the whole, so each part is its share by size. */
+export function contextParts(view: Transcript) {
+  const parts = [
+    {name: say('계약'), size: view.head.contract_bytes}, {name: say('도구 정의'), size: view.head.tool_bytes}, {name: say('첫 입력'), size: view.head.input_bytes},
+    {name: say('압축 메모'), size: view.memo_bytes}, {name: say('대화 원문'), size: view.tail_bytes},
+  ]
+  const total = parts.reduce((sum, p) => sum + p.size, 0)
+  let before = 0
+  const share = () => total ? Math.round((view.context_tokens || 0) * before / total) : 0
+  return parts.map(({name, size}) => {
+    const from = share()
+    before += size
+    return {name, tokens: share() - from}
+  })
+}
+
 export const sessionPath = (task: string, s: Session) => taskEndpoint(task) + '/sessions/' + s.id
 export const filters = {all: say('전체'), failed: say('실패'), running: say('도는 중'), cut: say('잘림')}
 export type Filter = keyof typeof filters

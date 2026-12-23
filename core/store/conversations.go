@@ -461,6 +461,15 @@ func (s *Store) ConversationFailure(id string) (data []byte, err error) {
 	return data, err
 }
 
+// LastTurnOrCompaction reads the row the conversation's last turn or compaction left, whichever came later.
+func (s *Store) LastTurnOrCompaction(id string) (data []byte, err error) {
+	err = s.db.QueryRow("SELECT data FROM events WHERE conversation_id=? AND role IN ('done','compact') ORDER BY id DESC LIMIT 1", id).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return data, err
+}
+
 // InputAfter is what the conversation's first model request after at took in, or nil when there was none or it did not say.
 func (s *Store) InputAfter(id, at string) (input *int, err error) {
 	err = s.db.QueryRow("SELECT input FROM usage WHERE conversation_id=? AND role='assistant' AND recorded_at>? ORDER BY rowid LIMIT 1", id, at).Scan(&input)

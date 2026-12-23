@@ -62,6 +62,7 @@ type Engine struct {
 	mu                      sync.Mutex
 	active                  map[string]*live
 	archiving               map[string]bool // under mu; true means a wake arrived during the archive
+	packing                 map[string]bool // under mu; conversations to compact once a session runs again
 	wg                      sync.WaitGroup
 	settings                sync.Mutex
 	rules                   *permission.Rules
@@ -126,7 +127,10 @@ type live struct {
 	// so words held for its end stay held. taken: words that go with the next model call.
 	preparing     bool
 	idle, stopped bool
-	taken         []session.Message
+	// packing: the person asked to compact, and the next request or the idle session does. tidying: the idle session does.
+	packing, tidying bool
+	context          *session.ContextSize // after the last response of this session
+	taken            []session.Message
 
 	exec *executor // published and retired under live.mu
 }
@@ -194,6 +198,7 @@ func New(ctx context.Context, options Options) (*Engine, error) {
 	e.activeRecords = make(map[string]*shellBox)
 	e.retained = make(map[string]*repoGrants)
 	e.archiving = make(map[string]bool)
+	e.packing = make(map[string]bool)
 	e.staleFolders = make(map[string]bool)
 	e.idleSeconds.Store(seconds)
 	return e, nil
@@ -408,7 +413,8 @@ func (e *Engine) wakeLocked(c store.Conversation) {
 
 func (e *Engine) startLocked(c store.Conversation, branch string) {
 	ctx, cancel := context.WithCancelCause(e.ctx)
-	l := &live{progress: Progress{WorkingSince: time.Now().UTC()}, preparing: true, steps: map[string]*Step{}, step: &Step{}, letThrough: map[string]bool{}, askSlot: make(chan struct{}, 1), done: make(chan struct{}), Engine: e, c: c, mode: c.Mode, model: c.Model, cancel: cancel, wake: make(chan struct{}, 1), interrupt: make(chan struct{}, 1)}
+	l := &live{progress: Progress{WorkingSince: time.Now().UTC()}, preparing: true, steps: map[string]*Step{}, step: &Step{}, letThrough: map[string]bool{}, askSlot: make(chan struct{}, 1), done: make(chan struct{}), Engine: e, c: c, mode: c.Mode, model: c.Model, cancel: cancel, wake: make(chan struct{}, 1), interrupt: make(chan struct{}, 1), packing: e.packing[c.ID]}
+	delete(e.packing, c.ID)
 	e.active[c.ID] = l
 	e.wg.Go(func() {
 		defer close(l.done)
@@ -448,7 +454,7 @@ func (l *live) status(state, summary string, data ...any) {
 func (l *live) run(ctx context.Context, branch string) error {
 	l.status("preparing", "준비 중")
 	spec := session.Session{Role: "assistant", WorkDir: l.c.Repo, Worker: l.Worker, Profile: l.Profile, Transcript: filepath.Join(l.c.Dir, "transcript.jsonl"),
-		Permit: l.permit, BeforeNativeChange: l.backupTurn, Interrupt: l.interrupt, Record: l.record, BeforeReceive: l.beforeReceive, BeginAssistantTurn: l.beginTurn, BeforeTurnEnd: l.unfinishedTodos}
+		Permit: l.permit, BeforeNativeChange: l.backupTurn, Interrupt: l.interrupt, Record: l.record, BeforeReceive: l.beforeReceive, BeginAssistantTurn: l.beginTurn, BeforeTurnEnd: l.unfinishedTodos, CompactAsked: l.compactAsked}
 	if err := l.beginTurn(&spec); err != nil {
 		return err
 	}

@@ -62,14 +62,21 @@ func (s *conversation) awaitMessage(ctx context.Context) error {
 				s.Inbox = nil
 				continue
 			}
-			s.appendMessage(m)
-			if s.log.err != nil {
-				return s.log.err
-			}
 			// A buffered click received while idle belongs to the previous turn.
 			select {
 			case <-s.Interrupt:
 			default:
+			}
+			if m.Compact {
+				if err := s.compactIdle(ctx); err != nil {
+					return err
+				}
+				s.record(Event{Idle: true})
+				continue
+			}
+			s.appendMessage(m)
+			if s.log.err != nil {
+				return s.log.err
 			}
 			s.waiting = false
 			return nil
@@ -92,7 +99,25 @@ func (s *conversation) assistantTurn(ctx context.Context) (Result, error) {
 		}
 	}
 	s.endChecked = false
-	turn, cancel := context.WithCancelCause(ctx)
+	var result Result
+	stopped, err := s.interruptible(ctx, func(turn context.Context) (err error) {
+		result, err = s.run(turn)
+		return err
+	})
+	if ctx.Err() != nil {
+		return failed(ctx, ctx.Err())
+	}
+	if !stopped {
+		return result, err
+	}
+	s.finishInterrupted()
+	s.interrupted = true
+	return Result{Reason: turnEnd}, s.log.err
+}
+
+// interruptible does work that the person may stop, and tells whether they did.
+func (s *conversation) interruptible(ctx context.Context, work func(context.Context) error) (stopped bool, err error) {
+	working, cancel := context.WithCancelCause(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -101,21 +126,13 @@ func (s *conversation) assistantTurn(ctx context.Context) (Result, error) {
 			if ok {
 				cancel(interrupted)
 			}
-		case <-turn.Done():
+		case <-working.Done():
 		}
 	}()
-	result, err := s.run(turn)
+	err = work(working)
 	cancel(nil)
 	<-done
-	if ctx.Err() != nil {
-		return failed(ctx, ctx.Err())
-	}
-	if !errors.Is(context.Cause(turn), interrupted) {
-		return result, err
-	}
-	s.finishInterrupted()
-	s.interrupted = true
-	return Result{Reason: turnEnd}, s.log.err
+	return ctx.Err() == nil && errors.Is(context.Cause(working), interrupted), err
 }
 
 // endTurn ends the assistant's turn unless the caller, asked once per turn, has a notice that holds it open.

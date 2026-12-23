@@ -3,7 +3,7 @@ import { TokenUsage } from './TokenUsage'
 import { useContext, useState } from 'react'
 import { Modal } from './Modal'
 import { ago, Clock, type Session } from './detail'
-import { sessionPath, type Transcript } from './transcript'
+import { contextParts, sessionPath, type Transcript } from './transcript'
 import { useRead } from './useRead'
 import { Loading } from './Loading'
 import { say } from './text'
@@ -21,19 +21,7 @@ export function Usage({ s }: { s?: Session }) {
 function Breakdown({view}: {view: Transcript}) {
   const input = view.context_tokens, window = view.context_window
   if (input === null || !window) return null
-  const categories = [
-    [say('계약'), view.head.contract_bytes], [say('도구 정의'), view.head.tool_bytes], [say('첫 입력'), view.head.input_bytes],
-    [say('압축 메모'), view.memo_bytes], [say('대화 원문'), view.tail_bytes],
-  ] as const
-  const total = categories.reduce((sum, [, bytes]) => sum + bytes, 0)
-  let bytesUsed = 0, allocated = 0
-  const rows: [string, number, boolean][] = categories.map(([name, bytes]) => {
-    bytesUsed += bytes
-    const next = total ? Math.round(input * bytesUsed / total) : 0
-    const tokens = next - allocated
-    allocated = next
-    return [name, tokens, true]
-  })
+  const rows: [string, number, boolean][] = contextParts(view).map(({name, tokens}) => [name, tokens, true])
   if (view.compact_limit > 0) rows.push([say('자동 압축 여유분'), window - view.compact_limit, false])
   rows.push([say('남은 공간'), Math.max(0, (view.compact_limit || window) - input), false])
   const pct = (tokens: number) => Math.round(100 * tokens / window)

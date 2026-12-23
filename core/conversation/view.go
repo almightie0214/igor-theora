@@ -54,6 +54,8 @@ type View struct {
 	Pending *Pending `json:"pending"`
 	// Failure says why the conversation stopped, when its status is error.
 	Failure json.RawMessage `json:"failure,omitempty"`
+	// Context is how full the model is, left out when that is not known.
+	Context *session.ContextSize `json:"context,omitempty"`
 	// Allowed counts what the person let this conversation do.
 	Allowed int          `json:"allowed"`
 	Stream  []StreamPart `json:"stream"`
@@ -108,6 +110,7 @@ func (e *Engine) PrepareArchive(id string, automatic bool) (finish func() error)
 		l.mu.Unlock()
 	}
 	e.archiving[id] = false
+	delete(e.packing, id)
 	e.mu.Unlock()
 	if l != nil {
 		<-l.done
@@ -214,6 +217,9 @@ func (e *Engine) View(ctx context.Context, id string, before int64, limit int) (
 		if v.Failure, err = e.Store.ConversationFailure(id); err != nil {
 			return v, err
 		}
+	}
+	if v.Context, err = e.context(id); err != nil {
+		return v, err
 	}
 	v.Tasks, err = e.Store.ConversationTasks(id)
 	if err != nil {

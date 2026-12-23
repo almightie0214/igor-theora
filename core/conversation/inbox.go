@@ -47,21 +47,7 @@ func (l *live) feed(ctx context.Context, inbox chan<- session.Message) {
 		case <-l.wake:
 		}
 		l.mu.Lock()
-		var messages []session.Message
-		var err error
-		if l.idle {
-			messages, err = l.take(!l.stopped)
-		}
-		if l.idle && len(messages) == 0 && err == nil {
-			messages, err = l.news()
-		}
-		if len(messages) > 0 {
-			l.idle, l.stopped, l.taken = false, false, messages[1:]
-			l.progress.WorkingSince = time.Now().UTC()
-			if l.pending != nil {
-				l.pausedAt = time.Now()
-			}
-		}
+		messages, err := l.due()
 		l.mu.Unlock()
 		if err != nil {
 			l.cancel(err)
@@ -76,6 +62,34 @@ func (l *live) feed(ctx context.Context, inbox chan<- session.Message) {
 		case inbox <- messages[0]:
 		}
 	}
+}
+
+// due takes what puts an idle session to work: waiting words, news of its own, or the person's wish to compact.
+// Callers hold l.mu.
+func (l *live) due() (messages []session.Message, err error) {
+	if !l.idle {
+		return nil, nil
+	}
+	if messages, err = l.take(!l.stopped); err == nil && len(messages) == 0 {
+		messages, err = l.news()
+	}
+	switch {
+	case err != nil:
+		return nil, err
+	case len(messages) > 0:
+		l.stopped, l.taken = false, messages[1:]
+	case l.packing:
+		l.packing, l.tidying = false, true
+		messages = []session.Message{{Compact: true}}
+	default:
+		return nil, nil
+	}
+	l.idle = false
+	l.progress.WorkingSince = time.Now().UTC()
+	if l.pending != nil {
+		l.pausedAt = time.Now()
+	}
+	return messages, nil
 }
 
 // unfinishedTodos holds a reply open once when it would end with the to-do list unfinished: the harness cannot tell

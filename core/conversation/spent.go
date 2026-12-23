@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/session"
 )
 
 // Spent is what a turn took: the model that answered, the time without waits for the person,
@@ -18,6 +19,12 @@ type Spent struct {
 	CachedInput int  `json:"cached_input"`
 	Output      int  `json:"output"`
 	Stopped     bool `json:"stopped,omitzero"`
+}
+
+// turnRow is the row a turn leaves at its end. Context is for a console that starts again.
+type turnRow struct {
+	Spent
+	Context *session.ContextSize `json:"context,omitempty"`
 }
 
 func (s *Spent) add(u codex.Usage) {
@@ -51,16 +58,16 @@ func (l *live) answeredBy(resp codex.Response) {
 // turnEnded tells the conversation what the turn took. A turn no model answered has nothing
 // to tell unless the person stopped it. Callers hold l.mu.
 func (l *live) turnEnded(stopped bool) {
-	if l.turn.Model == "" && !stopped {
-		return
-	}
 	spent := l.turn
 	l.turn = Spent{}
+	if spent.Model == "" && !stopped {
+		return
+	}
 	spent.Stopped = stopped
 	if since := l.progress.WorkingSince; !since.IsZero() {
 		spent.Milliseconds = time.Since(since).Milliseconds()
 	}
-	if err := l.Store.ConversationEvent(l.c.ID, "done", "turn", "", spent); err != nil {
+	if err := l.Store.ConversationEvent(l.c.ID, "done", "turn", "", turnRow{spent, l.context}); err != nil {
 		l.cancel(err)
 	}
 }

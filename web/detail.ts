@@ -118,7 +118,7 @@ export interface Detail {
 }
 
 const compactNumber = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
-export const compact = (n: number) => compactNumber.format(n).toLowerCase()
+export const compact = (n: number) => compactNumber.format(n).replace('K', 'k')
 
 export function byteSize(bytes: number) {
   for (const unit of ['B', 'KB', 'MB']) {

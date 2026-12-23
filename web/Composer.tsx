@@ -10,6 +10,7 @@ import { ImageViewer } from './ImageViewer'
 import { useRead } from './useRead'
 import type { CardPanelProps } from './Chat'
 import type { PanelComment } from './Code'
+import { ContextRing } from './ContextRing'
 import { Jobs } from './Jobs'
 import { Permission } from './Permission'
 import { QuestionCard } from './Question'
@@ -101,7 +102,9 @@ export function Composer({view,cli,project,projects,conversations,listed,account
   const [folded,setFolded] = useState('')
   const repo = cli?.repo || project
   const menu = useComposerMenu({text, setText: draft.type, repo, conversations, view})
-  const branch = useRead<{branch:string}>(!view && repo ? '/api/projects/branch?repo='+encodeURIComponent(repo) : '',0)
+  // Every reading is a git call: when the page opens, and after a turn, which may have switched it.
+  const on = view ? !view.playground && view.repo : repo
+  const branch = useRead<{branch:string}>(on ? '/api/projects/branch?repo='+encodeURIComponent(on) : '',view?.items.findLast(it => it.kind === 'done')?.id || 0)?.data?.branch
   const [modeBusy,setModeBusy] = useState(false)
   const defaults = useRead<{mode:Mode;model:Target|null}>(view ? '' : '/api/conversations/defaults',version+listVersion)
   const [chosen,setChosen] = useState<Mode>()
@@ -255,6 +258,8 @@ export function Composer({view,cli,project,projects,conversations,listed,account
       <input type="file" hidden multiple ref={input}
         onChange={e => {void attachments(Array.from(e.target.files || [])); e.target.value=''}}/>
       <span className="gap"/>
+      {view && branch && <span className="branch-now" title={branch}><Icon name="branch"/><span>{branch}</span></span>}
+      {view && <ContextRing view={view}/>}
       <IconButton name={wide ? 'min' : 'max'} label={wideLabel} title={label(wideLabel,'wide')} aria-pressed={wide} onClick={() => {setWide(!wide); back()}}/>
       <IconButton name="clip" label={say('파일 붙이기')} title={say('파일 붙이기 · 이미지, PDF, 텍스트')} onClick={() => {if (!busy) input.current?.click()}}/>
       {stoppable && <IconButton name="stop" label={say('응답 멈춤')} title={label(say('응답 멈춤'),'stop')} onClick={stop}/>}
@@ -262,7 +267,7 @@ export function Composer({view,cli,project,projects,conversations,listed,account
       {(!working || filled) && <IconButton name="send" className="send" disabled={needsModel} label={sendLabel} title={label(sendLabel,'send')} onClick={() => void send()}/>}
     </div></div></>
   const projectLine = <><button className="ctx" aria-haspopup="dialog" disabled={!!cli} onClick={() => setChoosing(true)}>
-    <b>{repo.split(/[\\/]/).pop() || say('플레이그라운드')}</b>{branch?.data?.branch && <><span>·</span><Branch name={branch.data.branch}/></>}
+    <b>{repo.split(/[\\/]/).pop() || say('플레이그라운드')}</b>{branch && <><span>·</span><Branch name={branch}/></>}
     <span className="p">{repo || say('프로젝트 없이 이 대화만의 빈 폴더에서 시작')}</span></button>
     {choosing && <Suspense fallback={null}><Projects projects={projects} chosen={repo} none={{name: say('플레이그라운드'), detail: say('프로젝트 없이 이 대화만의 빈 폴더에서 시작'), icon: 'cube'}}
       pick={value => {select(value); back()}} close={() => {setChoosing(false); back()}}/></Suspense>}</>

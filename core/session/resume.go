@@ -188,7 +188,7 @@ func (r *replay) readRecord(row transcriptRow) error {
 		}
 		r.pin = destination(r.response)
 		r.input = max(r.input, r.response.Usage.Input, r.window)
-		r.prepared, r.replaced = false, false
+		r.prepared = false
 	case "refused":
 		return r.readRefusal(row)
 	case "turn_end":
@@ -274,7 +274,7 @@ func (r *replay) beginResponse(row transcriptRow) error {
 	}
 	r.remaining = r.response.Items
 	r.acceptResponse(r.response)
-	r.prepared, r.replaced = false, false
+	r.prepared = false
 	r.idle++
 	for i, item := range r.remaining {
 		switch item.Kind {
@@ -301,7 +301,6 @@ func (r *replay) readItem(row transcriptRow) error {
 	}
 	switch row.Source {
 	case "memory":
-		r.replaced = true
 		return r.installMemory(item, row.Segment)
 	case "agent_call":
 		r.external = ""

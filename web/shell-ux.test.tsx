@@ -658,3 +658,30 @@ it('모든 계정의 한도가 차면 가장 먼저 풀리는 계정과 시각�
   expect(band.textContent).toMatch(/\d\d:\d\d에 Claude 회사 계정이 가장 먼저 풀립니다/)
   expect(band.textContent).toContain('다시 시도')
 })
+
+it('고리는 컨텍스트가 얼마나 찼는지 보이고, 누르면 채운 것과 지금 압축이 나오며, 가지 이름은 턴이 끝날 때 다시 읽는다', async () => {
+  const branches = vi.fn(() => Response.json({branch: branches.mock.calls.length > 1 ? 'fix/session' : 'main'}))
+  reply('/api/projects/branch', branches)
+  const head = {contract_bytes:1000, tool_bytes:2000, input_bytes:0}
+  reply('/api/conversations/spring/context', {head, memo_bytes:0, tail_bytes:7000, context_tokens:70000, context_window:100000, compact_limit:80000, commands:[]})
+  const pack = vi.fn(() => Response.json({later:true}))
+  reply('/api/conversations/spring/compact', pack)
+  const context = {tokens:70000, window:100000, limit:80000}
+  await open(conversation({status:'working', context}))
+  await visible('.branch-now', 'main')
+  const ring = await visible('.ctxring.full')
+  expect(ring.getAttribute('aria-label')).toBe('컨텍스트 70k · 80k에서 압축')
+  ring.click()
+  const parts = await visible('.ctxpop', '대화 원문')
+  expect([...parts.querySelectorAll('li')].map(li => li.textContent)).toEqual(['계약약 7k','도구 정의약 14k','대화 원문약 49k'])
+  ;[...parts.querySelectorAll('button')].find(b => b.textContent === '지금 압축')!.click()
+  await visible('[role=status]', '다음 요청 전에 압축합니다')
+  expect(pack).toHaveBeenCalledOnce()
+  expect(branches).toHaveBeenCalledOnce()
+
+  // A compaction leaves the size unknown until the next answer, and the ring goes.
+  conversation({items:[{id:9, kind:'done', spent:{ms:1000,new_input:0,cached_input:0,output:0}, recorded_at:stamp}]})
+  sendEvent('turn', {conversation:'spring'})
+  await vi.waitFor(() => expect(document.querySelector('.ctxring')).toBeNull())
+  await visible('.branch-now', 'fix/session')
+})

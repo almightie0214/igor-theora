@@ -30,6 +30,7 @@ type Message struct {
 	Files       []codex.File
 	Seq         int
 	Instruction bool // The sender intends this message to enter the instruction ledger.
+	Compact     bool // Between turns, compacts the finished ones. It carries no words.
 }
 type Session struct {
 	Role                      string
@@ -58,6 +59,8 @@ type Session struct {
 	// BeforeTurnEnd may hold an assistant turn open once: a notice it returns goes to the model
 	// instead of ending the turn. A turn the human stopped ends without it.
 	BeforeTurnEnd func() (string, error)
+	// CompactAsked takes the person's wish to compact before the next request, once.
+	CompactAsked func() bool
 
 	// Both callbacks run synchronously. Their arguments are read-only.
 	Record    func(Event)
@@ -83,7 +86,10 @@ type Event struct {
 	Window *WindowChange
 	// Compacting starts a conversation's wait for the notes that take the place of older messages. The next request ends it.
 	Compacting bool
+	// Compaction with Err is one the person asked for that left everything as it was.
 	Compaction *Compaction
+	// Context follows a response of the assistant, once the size of its model is known.
+	Context *ContextSize
 	// Refused names attachments a provider turned down that left the record.
 	Refused *Refused
 	// Received follows the messages BeforeReceive handed over, once the transcript holds them.
@@ -229,6 +235,7 @@ func (s *conversation) run(ctx context.Context) (Result, error) {
 			return failed(ctx, err)
 		}
 		s.setWindow(window)
+		s.contextSize()
 		if s.log.err != nil {
 			return failed(ctx, s.log.err)
 		}

@@ -1,0 +1,152 @@
+package main_test
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/conversation"
+	"github.com/almightie0214/igor-theora/core/session"
+	"github.com/almightie0214/igor-theora/internal/testdir"
+)
+
+// notes is what the model answers when Theora asks it to write down the older messages.
+func notes(decision string) codex.Response {
+	return testdir.Text(`{"plan":"","remaining":[],"findings":[],"blockers":[],"discarded":[],"decisions":["` + decision + `"],"title":"Covers","decision":"Chosen","history":"","instructions":[]}`)
+}
+
+func isMemo(req codex.Request) bool {
+	return strings.HasPrefix(req.Items[len(req.Items)-1].Text, "작업 메모를 JSON")
+}
+
+// compact asks for a compaction and checks whether it waits for the next request.
+func (s *chatSession) compact(later bool) {
+	s.t.Helper()
+	var answer struct{ Later bool }
+	if err := json.Unmarshal(s.call("POST", s.path+"/compact", nil, 200), &answer); err != nil {
+		s.t.Fatal(err)
+	}
+	if answer.Later != later {
+		s.t.Fatalf("the compaction waits: %t, want %t", answer.Later, later)
+	}
+}
+
+func (s *chatSession) fills(want *session.ContextSize) {
+	s.t.Helper()
+	got := s.view(s.path).Context
+	if (got == nil) != (want == nil) || got != nil && *got != *want {
+		s.t.Fatalf("context %+v, want %+v", got, want)
+	}
+}
+
+func lines(v conversation.View, kind string) (found []conversation.Item) {
+	for _, i := range v.Items {
+		if i.Kind == kind {
+			found = append(found, i)
+		}
+	}
+	return found
+}
+
+// The conversation shows how full the model is. The person may compact it: at once while it waits for them, where they
+// may also stop it, and before the next request while it works. Without usable notes everything stays as it was.
+func TestChatCompact(t *testing.T) {
+	t.Parallel()
+	home, profile := configuredHome(t)
+	provider := make(chatProvider)
+	s := chatConnect(t, home, profile, projectRepo(t), provider.chatServe)
+	next := func(what string) chatRequest { t.Helper(); return receive(t, provider, s.events, what) }
+	opening := next("opening request")
+	if refused := string(s.call("POST", s.path+"/compact", nil, 400)); !strings.Contains(refused, "압축할 대화가 없음") {
+		t.Fatal(refused)
+	}
+	opening.reply <- using(testdir.Text("Ready."), 40000, 0, 10)
+	s.chatFinish("Hello")
+	s.fills(&session.ContextSize{Tokens: 40000, Window: 100000, Limit: 80000})
+	var parts session.Transcript
+	s.get(s.path+"/context", &parts)
+	if *parts.ContextTokens != 40000 || parts.CompactLimit != 80000 || parts.TailBytes == 0 || parts.Head.ToolBytes == 0 {
+		t.Fatalf("parts %+v", parts)
+	}
+
+	s.compact(false)
+	if stopped := next("notes to be stopped"); !isMemo(stopped.input) {
+		t.Fatal("the compaction asked for no notes")
+	}
+	waitConsole(t, s.events, "the compaction to show", func() bool { v := s.view(s.path); return v.Status == "working" && v.Compacting })
+	const held = "Then bind them."
+	s.chatQueue(held, true)
+	s.call("POST", s.path+"/interrupt", nil, 200)
+	next("the word that waited").reply <- using(testdir.Text("Bound."), 41000, 0, 10)
+	s.chatFinish(held)
+
+	s.compact(false)
+	next("notes to be unusable").reply <- testdir.Text("no notes")
+	waitConsole(t, s.events, "word of the failure", func() bool {
+		failed := lines(s.view(s.path), "notice")
+		return len(failed) == 1 && strings.Contains(failed[0].Text, "컨텍스트를 압축하지 못함")
+	})
+	s.fills(&session.ContextSize{Tokens: 41000, Window: 100000, Limit: 80000})
+
+	s.compact(false)
+	next("notes").reply <- notes("Covers are linen.")
+	waitConsole(t, s.events, "the compaction", func() bool { v := s.view(s.path); return v.Status == "idle" && len(lines(v, "compact")) == 1 })
+	if packed := lines(s.view(s.path), "compact")[0].Compacted; packed.From != 41000 || packed.To != nil {
+		t.Fatalf("compaction %+v", packed)
+	}
+	s.fills(nil)
+
+	const ask = "Read the contract."
+	s.sendMessage(s.path, ask)
+	working := next("request after the compaction")
+	if !testdir.ContainsText(working.input, "Covers are linen.") || testdir.HasMessage(working.input, "assistant", "Ready.") {
+		t.Fatal("the request does not hold the notes in the place of the older messages")
+	}
+	working.reply <- using(testdir.CallReply("read", "path", "CLAUDE.md"), 9000, 0, 10)
+	reading := next("request with the file")
+	s.fills(&session.ContextSize{Tokens: 9000, Window: 100000, Limit: 80000})
+	s.compact(true)
+	reading.reply <- using(testdir.CallReply("read", "path", "theora.gate.json"), 9500, 0, 10)
+	if noted := next("notes during the turn"); !isMemo(noted.input) {
+		t.Fatal("the turn went on without the compaction")
+	} else {
+		noted.reply <- notes("The contract is read.")
+	}
+	next("request after the second compaction").reply <- using(testdir.Text("Read."), 8000, 0, 10)
+	s.chatFinish(ask)
+	if v := s.view(s.path); len(lines(v, "compact")) != 2 || *lines(v, "compact")[1].Compacted.To != 8000 {
+		t.Fatalf("compactions %+v", lines(v, "compact"))
+	}
+	restartedCompact(t, s, home, profile, provider)
+}
+
+// restartedCompact asks a console that started again, which waits for the person's next word.
+func restartedCompact(t *testing.T, s *chatSession, home, profile string, provider chatProvider) {
+	t.Helper()
+	s.stop()
+	s.testConsole = startConsole(t, home, profile, testdir.ModelServer(t, provider.chatServe))
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+	s.events = s.testConsole.events(ctx, "")
+	s.fills(&session.ContextSize{Tokens: 8000, Window: 100000, Limit: 80000})
+	s.compact(true)
+	const again = "And the title?"
+	s.sendMessage(s.path, again)
+	noted := receive(t, provider, s.events, "notes after the restart")
+	if !isMemo(noted.input) {
+		t.Fatal("the new console forgot the compaction")
+	}
+	noted.reply <- notes("The title is short.")
+	asked := receive(t, provider, s.events, "request after the restart")
+	if !testdir.HasMessage(asked.input, "user", again) || !testdir.ContainsText(asked.input, "The title is short.") {
+		t.Fatal("the word after the restart went without the notes")
+	}
+	asked.reply <- testdir.Text("Short.")
+	s.chatAnswer(again, "Short.")
+	if kinds := s.view(s.path).Items; slices.IndexFunc(kinds, func(i conversation.Item) bool { return i.Kind == "compact" }) < 0 {
+		t.Fatal("no compaction line after the restart")
+	}
+}

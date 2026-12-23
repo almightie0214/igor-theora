@@ -104,6 +104,8 @@ export interface View extends Conversation {
   jobs: Job[]; run: string
   can_reveal?: boolean
   failure?: Failure | null
+  /** What the last request took in, what its model can take and where Theora compacts. Missing when not known. */
+  context?: {tokens: number; window: number; limit: number}
   items: Item[]; tasks: Task[]; todos: Todo[]; pending: Pending | null; stream: StreamPart[]; turns: TurnStart[]
   /** How many things the person let this conversation do. */
   allowed: number

@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -31,8 +32,17 @@ type compactedAt struct {
 	Offset int64 `json:"offset"`
 }
 
-func (l *live) compacted(ev session.Event) error {
-	return l.Store.ConversationEvent(l.c.ID, "compact", "turn", "", compactedAt{ev.Compaction.InputTokens, ev.Offset})
+func (l *live) compacted(ev session.Event) {
+	var err error
+	if ev.Err != nil {
+		err = l.notice(l.c.ID, lang.Textf("컨텍스트를 압축하지 못함: %v", ev.Err), nil)
+	} else {
+		l.fills(session.ContextSize{}) // Unknown until the next answer.
+		err = l.Store.ConversationEvent(l.c.ID, "compact", "turn", "", compactedAt{ev.Compaction.InputTokens, ev.Offset})
+	}
+	if err != nil {
+		l.cancel(err)
+	}
 }
 
 // Sizes are the input tokens of the requests before and after a compaction. To is unknown until the model answers.
