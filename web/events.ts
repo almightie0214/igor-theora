@@ -52,7 +52,8 @@ type Hooks = {
   settings(): void
   /** Conversations changed that the lists tell of. */
   conversations(): void
-  currentTask(): string
+  /** The Tasks on the screen. */
+  currentTasks(): string[]
   refreshState(taskIds: Set<string>): void
   /** What the conversations and Tasks named show now, null for one that is gone. whole: these are all there are. */
   attention(items: Record<string, Attention | null>, whole: boolean): void
@@ -85,7 +86,6 @@ export function connectEvents(hooks: Hooks) {
 
   function flush() {
     frame = undefined
-    const task = hooks.currentTask()
     const ids = dirtyState
     dirtyState = new Set()
     if (resetPending) {
@@ -112,7 +112,7 @@ export function connectEvents(hooks: Hooks) {
     } else if (ids.size) {
       hooks.refreshState(ids)
     }
-    if (dirtyTask && dirtyTask === task) {
+    if (hooks.currentTasks().includes(dirtyTask)) {
       const remaining = lastDetail + 1000 - Date.now()
       if (remaining <= 0) {
         dirtyTask = ''
@@ -204,7 +204,7 @@ export function connectEvents(hooks: Hooks) {
         if (first) resetPending = true
         else if (reconnecting) {
           hooks.settings()
-          dirtyTask = hooks.currentTask()
+          dirtyTask = hooks.currentTasks()[0] ?? ''
         }
         reconnecting = false
         hooks.connection('open')
@@ -219,7 +219,7 @@ export function connectEvents(hooks: Hooks) {
         if (event.type === 'message') for (const id of shown.keys()) conversations.add(id)
         if (stateKinds.includes(event.type)) dirtyState.add(task)
         if (task && (event.type === 'session' || stateKinds.includes(event.type))) agentTasks.add(task)
-        if (task === hooks.currentTask()) dirtyTask = task
+        if (hooks.currentTasks().includes(task)) dirtyTask = task
       }
       if (conversations.size || agentTasks.size || resetPending || dirtyState.size || (dirtyTask && detailTimer === undefined)) schedule()
     }

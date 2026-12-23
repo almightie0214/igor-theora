@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, type ReactNode } from 'react'
+import { lazy, Suspense } from 'react'
 import { AgentPanel } from './Agents'
 import { panelPath, type Task } from './api'
 import { Canvas } from './Canvas'
@@ -20,9 +20,6 @@ import type { Shells } from './useShells'
 
 // The terminal brings xterm, so it loads when it first shows.
 const TerminalView = lazy(() => import('./Terminal').then(m => ({default: m.TerminalView})))
-/** While the panel slides shut it keeps showing what it showed when it was last open. */
-export const Keep = memo(({children}: {open: boolean; children: ReactNode}) => children, (_, next) => !next.open)
-
 interface SidePanelProps {
   around: Around; view?: View; tasks: Task[]
   /** What stands in front, or none on the page that lists what can be opened. */
@@ -61,6 +58,6 @@ export function SidePanel({around, view, tasks, front, detail, detailError, card
   return <>
     {card && <div className="panel-view" tabIndex={-1}><div className="pbody" key={card.id}>{card.body}</div></div>}
     {/* What it covers stays mounted, so its state survives. */}
-    <div className="panel-view" tabIndex={-1} hidden={!!card} key={front && [front.conversation, front.view, keyOf(front.path)].join()}>{shown()}</div>
+    <div className="panel-view" tabIndex={-1} hidden={!!card} data-item={front && keyOf(front.path)} key={front && [front.conversation, front.view, keyOf(front.path)].join()}>{shown()}</div>
   </>
 }

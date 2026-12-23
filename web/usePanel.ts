@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useActions } from './actions'
 import { conversationEndpoint, panelPath, request } from './api'
 import { readPage, settle } from './page'
-import { addressFor, readScreen } from './route'
-import { change, inUse, itemsOf, moveItem, placeOf, show, shownTab, swapItem, sweep, type Layout, type Look } from './tabs'
+import { addressFor, keyOf, readScreen } from './route'
+import { change, inUse, itemsOf, lower, moveItem, placeOf, show, shownTab, swapItem, sweep, tall, underOf, type Layout, type Look } from './tabs'
 import { say } from './text'
 import { toast, toastFailure } from './Toast'
 import type { Shell, Shells, Terminals } from './useShells'
@@ -22,15 +22,16 @@ export interface Stance {
   shells?: Shells
 }
 
-/** What is open takes the focus, but not from under a finger: a phone would bring up its keys. */
-export function focusPanel() {
+/** What is open takes the focus, but not from under a finger: a phone would bring up its keys. Without `item` it is the one in front. */
+export function focusPanel(item?: string) {
   if (matchMedia('(pointer: coarse)').matches) return
   requestAnimationFrame(() => {
-    const box = document.querySelector<HTMLElement>('.panel:not([inert]) .panel-view:not([hidden])')
+    const shown = [...document.querySelectorAll<HTMLElement>('.panel:not([inert]) .panel-view:not([hidden])')], box = shown.find(view => view.dataset.item === (item && keyOf(item))) ?? shown[0]
     if (box && !box.contains(document.activeElement)) (box.querySelector<HTMLElement>('.term textarea, .nrow') ?? box).focus({preventScroll: true})
   })
 }
 
+const onResize = (tell: () => void) => { window.addEventListener('resize', tell); return () => window.removeEventListener('resize', tell) }
 const isView = (item: string, view: string) => item.split('?')[0] === view
 
 /** The panel beside the sides of the tab in sight: what is open in it, and what a person does with that. */
@@ -48,7 +49,8 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, move,
   // Until the person opens or closes something, what belongs beside the one conversation is there by itself.
   const own = panel?.open === undefined && one && (!phone || !conv) ? stances[side]?.first ?? '' : ''
   const shown = own ? show(tab, {open: true, at: own, card: panel?.card}) : tab
-  const under = !!shown.panel?.open, open = under || !!card, items = itemsOf(shown), at = under ? shown.panel!.at : ''
+  useSyncExternalStore(onResize, tall)
+  const under = !!shown.panel?.open, open = under || !!card, at = under ? shown.panel!.at : '', low = underOf(shown), items = itemsOf(shown).filter(item => item !== low)
   const inFront = under && !card && !zen
 
   /** The layout, where what opened by itself is kept like the rest: the person is about to change it, and going back shows it again. */
@@ -61,7 +63,7 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, move,
   function turn(how: Partial<Look>) {
     move(change(held(), how))
     if (how.open || how.card) unhide()
-    if (how.open) focusPanel()
+    if (how.open) focusPanel(how.at)
   }
   /** A card that waits in what the person leaves, or that they put something else over, does not come back by itself. */
   function left(next: Layout) {
@@ -80,18 +82,19 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, move,
     turn(items.length ? {open: true} : first ? {open: true, at: first} : waits ? {card: waits.key} : {open: true, at: ''})
   }
   /** A view in front already closes the panel, as the same key opened it. */
-  const view = (name: string) => conv && (() => inFront && isView(at, name) ? toggle() : turn({open: true, at: items.find(item => isView(item, name)) ?? name}))
+  const view = (name: string) => conv && (() => inFront && isView(at, name) ? toggle() : turn({open: true, at: [low, ...items].find(item => isView(item, name)) ?? name}))
 
   const shellOf = (item: string): Shell | undefined => { const {side, shell} = readScreen(item); return stances[side]?.shells?.shells.find(s => s.n === shell) }
   const isShell = (item: string) => { const {conversation, shell} = readScreen(item); return !!shell && conversation === conv }
   const used = useRef(''), opening = useRef(false)
   if (isShell(at)) used.current = at
+  else if (isShell(low)) used.current = low
   const terminalPath = (n: number, run: string) => panelPath(conv, 'terminal', {shell: n, run})
   const make = () => request<{n: number; run: string}>(conversationEndpoint(conv) + '/terminals', {cols: 100, rows: 30})
   /** Opens a new shell, or else goes to the one the person was in last or to one that still lives. */
   async function openTerminal(fresh: boolean) {
     if (!fresh && inFront && isShell(at)) return toggle()
-    const last = fresh ? undefined : items.find(item => item === used.current) ?? items.findLast(isShell)
+    const last = fresh ? undefined : [low, ...items].find(item => item === used.current) ?? items.findLast(isShell)
     if (last) return turn({open: true, at: last})
     if (opening.current) return
     opening.current = true
@@ -129,7 +132,8 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, move,
     if (shell?.busy) toast(say('도는 중이라 닫지 않았습니다. ×를 두 번 누르면 끝냅니다 · {name}', {name: shell.name}))
     else void close(item)
   }
-  const front = () => card ? turn({}) : at ? tryClose(at) : turn({open: items.length > 0})
+  /** Closes the part of the panel that has the focus. */
+  const front = () => low && document.activeElement?.closest('.half.low') ? tryClose(low) : card ? turn({}) : at ? tryClose(at) : turn({open: items.length > 0})
   function step(by: number) {
     const i = items.indexOf(at)
     if (items.length) turn({open: true, at: items[i < 0 ? by < 0 ? items.length - 1 : 0 : (i + by + items.length) % items.length]})
@@ -146,12 +150,18 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, move,
     newItem: conv && (() => turn({open: true, at: ''})), nextItem: open && (() => step(1)), prevItem: open && (() => step(-1)),
   })
   return {
-    tab: shown, open, under, card, items, at, held, left, toggle, turn, close, tryClose, closeFront: front, shellOf, restart: (item: string) => void restart(item),
+    tab: shown, open, under, card, items, at, low, held, left, toggle, turn, close, tryClose, closeFront: front, shellOf, restart: (item: string) => void restart(item),
     /** Whether the person can choose what to open: only what belongs to a conversation can be. */
     offers: !!conv,
     lost: (gone: (item: string) => boolean) => {
       const {layout} = readPage()
       if (layout?.tabs.some(tab => tab.panel?.items.some(gone))) settle(sweep(layout, gone))
+    },
+    /** Puts one under what is in front, or back in front. */
+    lower(item: string, down: boolean) {
+      settle(lower(held(), item, down))
+      focusPanel(item)
+      if (down && !tall()) toast(say('창이 낮아 위 칸만 보입니다. 높이면 함께 보입니다'))
     },
     order: (item: string, before?: string) => settle(moveItem(held(), item, before)),
   }

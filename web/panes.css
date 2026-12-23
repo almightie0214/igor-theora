@@ -3,8 +3,10 @@
 .panes > .main { flex: 1 1 0; position: relative }
 .panes > [hidden] { display: none }
 .panes.two > .main:first-child { flex: 0 0 clamp(400px, var(--split), 100% - 400px) }
-.split-grip { flex: none; width: 9px; margin: 0 -4px; z-index: 3; cursor: col-resize; touch-action: none; outline: 0; background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat }
-.split-grip:is(:hover, :focus-visible, .held) { background: linear-gradient(var(--accent-fg), var(--accent-fg)) center / 2px 100% no-repeat }
+/* The line between two parts, and the room around it that takes the pointer. */
+.cut-line { --l: var(--line); --w: 1px; flex: none; width: 9px; margin: 0 -4px; z-index: 3; cursor: col-resize; touch-action: none; outline: 0; background: linear-gradient(var(--l), var(--l)) center / var(--w) 100% no-repeat }
+.cut-line:is(:hover, :focus-visible, .held) { --l: var(--accent-fg); --w: 2px }
+.cut-line[aria-orientation=horizontal] { width: auto; height: 9px; margin: -4px 0; cursor: row-resize; background-size: 100% var(--w) }
 .pane-head { display: flex; align-items: center; gap: 8px; flex: none; height: 32px; padding: 0 4px 0 14px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--ink); white-space: nowrap }
 .pane-head b { display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 600 }
 .pane-head .ell { min-width: 0; overflow: hidden; text-overflow: ellipsis }

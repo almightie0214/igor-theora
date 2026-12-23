@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ContextType, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Under, useActions } from './actions'
 import { conversationEndpoint, conversationPath, errorText, isRunning, panelPath, request, taskEndpoint, taskPath, type AccountList, type Project, type Task } from './api'
@@ -21,7 +21,8 @@ import { Pane, type PaneProps } from './Panes'
 import type { Screen } from './route'
 import { rowOf } from './RowMenu'
 import { canWait, isIdle, type useRows } from './rows'
-import { Keep, SidePanel } from './SidePanel'
+import { SidePanel } from './SidePanel'
+import { Keep } from './PanelBox'
 import type { Look } from './tabs'
 import { say } from './text'
 import { toastFailure } from './Toast'
@@ -53,6 +54,8 @@ export interface Around {
 export interface Front {
   /** The panel is open, with something of this side in front, the page that lists what this side can open, or its card. */
   open: boolean; front?: Screen; choosing: boolean; card: boolean
+  /** What of this side stands under the one in front. */
+  low?: Screen
   /** The shells and commands of this side that are open in it. */
   shells: string[]
 }
@@ -65,8 +68,8 @@ interface SideProps {
   finding?: Finding; setFinding: (finding?: Finding) => void
   /** Grows each time the person asks to go to the same place again. */
   jump: number; jumpAgain: () => void
-  /** Where the panel's content goes. */
-  slot: HTMLElement | null
+  /** Where the panel's content goes, in front and under it. */
+  slot: HTMLElement | null; lowSlot: HTMLElement | null
   /** Opens the request that waits in the panel, or a new shell in the place of one that ended. */
   openCard: (id: string) => void; restart: (shell: string) => void
   /** Goes to an address from this side. */
@@ -76,20 +79,35 @@ interface SideProps {
   tell: (side: string, stance?: Stance) => void
 }
 
+/** Reads a Task that the panel shows. The words of the last answer stay while it is read again. */
+function useDetail(id: string, {detailVersion, tasks}: Around): {data?: Detail; error?: string} {
+  const read = useRead<Detail>(id ? taskEndpoint(id) : '', JSON.stringify([detailVersion, tasks.find(t => t.id === id)?.display_status]), undefined, true)
+  const last = useRef<Detail | undefined>(undefined)
+  useLayoutEffect(() => { if (read?.data) last.current = read.data }, [read?.data])
+  return read?.error ? {error: read.error} : {data: read?.data || (last.current?.summary.id === id ? last.current : undefined)}
+}
+
+/** Draws a part of the panel in its place. While the panel slides shut it keeps showing what it showed last. */
+function Part({slot, open, shown, leads, of, children}: {slot: HTMLElement | null; open: boolean; shown: boolean; leads: ContextType<typeof Leads>; of?: string; children: ReactNode}) {
+  const [mounted, setMounted] = useState(open && shown)
+  useEffect(() => {
+    if (open) return setMounted(shown)
+    const timer = setTimeout(() => setMounted(false), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 240)
+    return () => clearTimeout(timer)
+  }, [open, shown])
+  return slot && (open ? shown : mounted) && createPortal(<Leads value={leads}><Guard name={say('패널')} of={of}><Keep open={open}>{children}</Keep></Guard></Leads>, slot)
+}
+
 /** A conversation, a new one or a Task without one, with all that is read for it and the panel's content. */
-export function Side({around, route, draft, pane, panel, repo, selectRepo, finding, setFinding, jump, jumpAgain, slot, openCard, restart, navigate, lost, tell}: SideProps) {
+export function Side({around, route, draft, pane, panel, repo, selectRepo, finding, setFinding, jump, jumpAgain, slot, lowSlot, openCard, restart, navigate, lost, tell}: SideProps) {
   const {phone, now, tasks: allTasks, attention, rows} = around, used = !useContext(Under)
   const conv = route.conversation
   const root = useRef<HTMLElement>(null)
   const {view, error, live, commandOutput, refresh: refreshChat, version, agentsVersion, terminalsVersion} = useChat(conv)
-  const {front, choosing} = panel, openTask = front?.id ?? ''
-  const listedState = allTasks.find(t => t.id === openTask)?.display_status
-  const detail = useRead<Detail>(openTask ? taskEndpoint(openTask) : '', JSON.stringify([around.detailVersion, listedState]), undefined, true)
-  const lastDetail = useRef<Detail | undefined>(undefined)
-  useLayoutEffect(() => { if (detail?.data) lastDetail.current = detail.data }, [detail?.data])
-  const panelDetail = detail?.error ? undefined : detail?.data || (lastDetail.current?.summary.id === openTask ? lastDetail.current : undefined)
+  const {front, low, choosing} = panel, openTask = front?.id ?? '', lowTask = low?.id ?? ''
+  const detail = useDetail(openTask, around), lowDetail = useDetail(lowTask, around)
   // Without a conversation the side itself is a Task.
-  const selected = allTasks.find(t => t.id === route.id) ?? (detail?.data?.summary.id === route.id ? detail.data.summary : undefined)
+  const selected = allTasks.find(t => t.id === route.id) ?? [detail, lowDetail].find(d => d.data?.summary.id === route.id)?.data?.summary
   const tasks = view ? view.tasks.map(t => allTasks.find(row => row.id === t.id) || t) : selected ? [selected] : []
   // An archived Task opens only when the person picks it: opening restores it. The one that opened by itself stays while others start and end.
   const defaultTask = useRef('')
@@ -109,7 +127,8 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   const window = useContext(Leads), go = (address: string, apart: boolean) => apart ? window.go(address, true) : navigate(address)
   const files = view && {conversation: conv, here: view.can_reveal, open: openFile}, leads = useLeads({go, files})
   // What a Task says of its files is looked up in the folder of the conversation, so only when both are of one project.
-  const panelLeads = useLeads({go, files: openTask && allTasks.find(t => t.id === openTask)?.repo !== view?.repo ? undefined : files})
+  const filesFor = (task: string) => task && allTasks.find(t => t.id === task)?.repo !== view?.repo ? undefined : files
+  const frontLeads = useLeads({go, files: filesFor(openTask)}), lowLeads = useLeads({go, files: filesFor(lowTask)})
   function openComment(c: PanelComment) {
     if (c.canvas) return navigate(panelPath(conv, 'canvas', {frame: c.canvas}))
     if (c.turn) navigate(panelPath(conv, 'changes', {turn: c.turn === 'all' ? '' : c.turn, path: c.path, line: c.line, old: c.deleted ? 1 : 0}))
@@ -132,14 +151,7 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
     if (!pane.on) pane.use()
     draft.change({comments: [...comments, c]})
   }
-  const mine = panel.open && (!!front || choosing || panel.card)
-  useSeen(around.visible && used ? [!(phone && (panel.open || around.drawer)) && !around.big && view?.id, openTask && !panel.card && !around.zen && openTask] : [], attention, around.seenError)
-  const [panelMounted, setPanelMounted] = useState(mine)
-  useEffect(() => {
-    if (panel.open) return setPanelMounted(mine)
-    const timer = setTimeout(() => setPanelMounted(false), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 240)
-    return () => clearTimeout(timer)
-  }, [panel.open, mine])
+  useSeen(around.visible && used ? [!(phone && (panel.open || around.drawer)) && !around.big && view?.id, openTask && !panel.card && !around.zen && openTask, lowTask && !around.zen && lowTask] : [], attention, around.seenError)
   const refresh = () => { around.refresh(); refreshChat() }
   // A file or the changes are read again only when the conversation may have changed files:
   // a tool call that can write, a turn ending, or the turn backups changing (a restore).
@@ -171,8 +183,12 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
       rows.value.open(conv, 'side', {x: right - 40, y: bottom}, 'snooze')
     }),
   })
-  const failed = error || detail?.error
+  const failed = error || detail.error
   const unknown = around.listed && !(conv ? around.conversations : allTasks).some(i => i.id === (conv || route.id))
+  const part = (at: Screen | undefined, {data, error}: Partial<ReturnType<typeof useDetail>>, card?: CardContent) => <SidePanel around={around} view={view} tasks={tasks} front={at}
+    detail={data} detailError={error} card={card} shells={shells} chatVersion={version} agentsVersion={agentsVersion} filesVersion={filesVersion} commented={commented} addComment={addComment}
+    navigate={navigate} openFile={openFile} restart={restart} toChat={toChat} jumpToWord={seq => jumpToWord(seq, true)} toCanvas={visualActions.toCanvas}
+    archive={() => around.archive('task', at!.id)} refresh={refresh}/>
   return <Pane {...pane} ref={root}>
     {canvasError && <ErrorBand stage={say('캔버스에 넣기')} text={canvasError}/>}
     {failed && <div className="banner err" role="alert">{unknown ? say('이 콘솔에 없는 주소입니다') : failed}</div>}
@@ -185,9 +201,9 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
       conversations={around.conversations} listed={around.listed} accounts={around.accounts} draft={draft} openComment={openComment}
       projects={around.projects} project={view?.repo || selected?.repo || (start.repo ?? repo)} selectRepo={chosen => { selectRepo(chosen); draft.choose({repo: chosen}) }} navigate={navigate} refresh={refresh} setCard={setCard} openCard={openCard} answered={() => around.answered(route.side)}
       standing={around.big ? attention[conv] : undefined} unfold={around.plain}/>}
-    {slot && (mine || panelMounted && !panel.open) && createPortal(<Under value={now}><Leads value={panelLeads}><Guard name={say('패널')} of={[front?.path, panel.card].join()}><Keep open={panel.open}><SidePanel around={around} view={view} tasks={tasks} front={front}
-      detail={panelDetail} detailError={detail?.error} card={panel.card ? card : undefined} shells={shells} chatVersion={version} agentsVersion={agentsVersion} filesVersion={filesVersion} commented={commented} addComment={addComment}
-      navigate={navigate} openFile={openFile} restart={restart} toChat={toChat} jumpToWord={seq => jumpToWord(seq, true)} toCanvas={visualActions.toCanvas}
-      archive={() => around.archive('task', openTask)} refresh={refresh}/></Keep></Guard></Leads></Under>, slot)}
+    <Under value={now}>
+      <Part slot={slot} open={panel.open} shown={!!front || choosing || panel.card} leads={frontLeads} of={[front?.path, panel.card].join()}>{part(front, detail, panel.card ? card : undefined)}</Part>
+      <Part slot={lowSlot} open={panel.open} shown={!!low} leads={lowLeads} of={low?.path}>{part(low, lowDetail)}</Part>
+    </Under>
   </Pane>
 }

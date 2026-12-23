@@ -21,10 +21,8 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 .side-grip:hover, .side-grip:focus-visible, .dragging .side-grip { background: linear-gradient(var(--accent-fg), var(--accent-fg)) center / 2px 100% no-repeat }
 .side-hidden .side-wrap { visibility: hidden }
 .mid { display: flex; flex-direction: column; min-width: 0; min-height: 0; grid-column: 2; grid-row: 1 }
-/* The sides draw into the panel, which keeps its own parts apart from theirs. */
-.panel-slot { display: contents }
 /* While it slides open or shut its parts are as wide as they will be, so that no line breaks anew and no place in them moves. */
-.frame:not(.big) > .panel:not(.sheet) > .openrow, .frame:not(.big) > .panel:not(.sheet) > .panel-slot > * { min-width: calc(var(--pw) - 1px) }
+.frame:not(.big) > .panel:not(.sheet) > :is(.openrow, .halves) { min-width: calc(var(--pw) - 1px) }
 .frame > .panel { grid-column: 3; grid-row: 1 }
 /* What the overview lies over keeps its place and its scroll, and paints nothing. */
 .frame.covered > :is(.mid, .panel) { visibility: hidden }
@@ -95,9 +93,9 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 
 /* ---------- a part that could not be drawn ---------- */
 .panes > .banner { flex: 1; align-self: start; margin: 12px }
-:is(.side-wrap, .panel-slot) > .banner { flex: none; flex-wrap: wrap; margin: 12px }
-:is(.side-wrap, .panel-slot) > .banner b { margin-right: auto }
-:is(.side-wrap, .panel-slot) > .banner .bt { order: 1; flex: 1 0 100%; padding: 0 6px 6px 0 }
+:is(.side-wrap, .half) > .banner { flex: none; flex-wrap: wrap; margin: 12px }
+:is(.side-wrap, .half) > .banner b { margin-right: auto }
+:is(.side-wrap, .half) > .banner .bt { order: 1; flex: 1 0 100%; padding: 0 6px 6px 0 }
 .frame > .banner { position: fixed; top: 56px; left: 50%; translate: -50%; z-index: 50; width: max-content; max-width: min(720px, calc(100vw - 24px)); background: color-mix(in oklab, var(--c) var(--tint), var(--raised)) }
 
 /* ---------- the line that finds words in what lies under it ---------- */

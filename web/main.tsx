@@ -20,7 +20,7 @@ import { pageDragType } from './Attachments'
 import type { Conversation } from './conversation'
 import { readOver, readScreen, type Screen, type Section } from './route'
 import { barring, begin, cover, leftAt, look, readPage, renamed, settle, usePage, visit } from './page'
-import { addTab, blank, frontOf, go, holdsPanel, inUse, lookOf, pick, reopen, shownTab, shut, type Layout, type Look } from './tabs'
+import { addTab, blank, frontOf, partOf, go, holdsPanel, inUse, lookOf, pick, reopen, shownTab, shut, type Layout, type Look } from './tabs'
 import { loginNotice, onLoginRequired, type AccountList, type Project, type Task, conversationEndpoint, conversationPath, panelPath, request, taskPath, taskEndpoint } from './api'
 import { theme } from './theme'
 import { Tips } from './Tips'
@@ -28,8 +28,7 @@ import { Toast, toast, toastFailure } from './Toast'
 import { ring } from './sound'
 import { connectEvents, rereadChats } from './events'
 import { Side, type Around } from './Side'
-import { Keep } from './SidePanel'
-import { OpenTabs } from './OpenTabs'
+import { PanelBox } from './PanelBox'
 import { focusPanel, usePanel, type Stance } from './usePanel'
 import { Sidebar } from './Sidebar'
 import { ErrorBand } from './Panel'
@@ -108,7 +107,7 @@ function App({desktop}: {desktop: boolean}) {
   const [stances, setStances] = useState<Record<string, Stance>>({})
   const zen = alone && !phone
   const panel = usePanel({layout: layout ?? blank, now, phone, zen, plain, unhide: () => setAlone(false), stances, move: next => move(next), remember: (...closed) => tabs.remember(...closed)})
-  const panelOpen = panel.open, cardOpen = !!panel.card, fronts = tab.sides.map((_, j) => frontOf(panel.tab, j))
+  const panelOpen = panel.open, cardOpen = !!panel.card, fronts = tab.sides.map((_, j) => frontOf(panel.tab, j)), lows = tab.sides.map((_, j) => partOf(panel.tab, panel.low, j))
   useEffect(() => { if (!panelOpen) setWide(false) }, [panelOpen])
   const big = wide && panelOpen && !zen && !phone && !now, panelShown = panelOpen && !zen
   /** Two conversations stand beside each other, unless the person keeps to one for a while. */
@@ -135,8 +134,8 @@ function App({desktop}: {desktop: boolean}) {
   const unsent = useRead<Unsent[]>('/api/unsent', listVersion)
   const conv = route.conversation
   useLayoutEffect(() => setFinding(was => was?.chat === conv ? was : undefined), [conv])
-  const openTask = fronts[tab.on]?.id ?? '', panelTask = fronts.find(front => front?.id)?.id ?? '', currentTask = useRef(panelTask)
-  useLayoutEffect(() => { currentTask.current = panelTask }, [panelTask])
+  const openTask = fronts[tab.on]?.id ?? '', shownTasks = [...fronts, ...lows].flatMap(part => part?.id || []), currentTasks = useRef(shownTasks)
+  useLayoutEffect(() => { currentTasks.current = shownTasks })
   const refresh = () => setVersion(v => v + 1)
   const refreshDetail = () => setDetailVersion(v => v + 1)
   const refreshArchives = () => {
@@ -146,7 +145,7 @@ function App({desktop}: {desktop: boolean}) {
   }
   const refreshAll = () => {refresh(); refreshDetail(); setListVersion(v=>v+1)}
   useEffect(() => connectEvents({
-    currentTask: () => currentTask.current,
+    currentTasks: () => currentTasks.current,
     conversations: () => setListVersion(v => v+1),
     refreshState: refresh,
     attention: (items, whole) => setAttention(last => Object.fromEntries(Object.entries({...whole ? {} : last, ...items}).filter(([, at]) => at)) as Attentions),
@@ -244,7 +243,7 @@ function App({desktop}: {desktop: boolean}) {
     const to = beside(address), how = change ?? lookOf(to), {side, hash} = readScreen(to)
     move(go(how && shownTab(layout).sides.includes(side) ? panel.held() : layout, to, how, from), hash, replace)
     if (how && (how.open || how.card)) setAlone(false)
-    if (how?.open) focusPanel()
+    if (how?.open) focusPanel(how.at)
   }
   // The overview lies over the screen that is open, which comes back as it was when the overview is closed.
   const before = useRef<Element | null>(null)
@@ -383,7 +382,7 @@ function App({desktop}: {desktop: boolean}) {
   }
   const around: Around = {desktop, phone, drawer, visible, now, zen, big, plain, widen, items, conversations: convList, tasks: allTasks, projects: projects?.data || [], accounts: accounts?.data, attention,
     listed: !!conversations?.data && !!tasks?.data && !!projects?.data, version, listVersion, detailVersion, connectionError, rows, refresh: refreshAll, seenError: setSeenError, archive, answered}
-  const [slot, setSlot] = useState<HTMLElement | null>(null)
+  const [slot, setSlot] = useState<HTMLElement | null>(null), [lowSlot, setLowSlot] = useState<HTMLElement | null>(null)
   const cardClose = useRef<HTMLButtonElement>(null), opener = useRef<HTMLElement>(null)
   function openCard(side: string, id: string) {
     if (panel.card?.id === id && !zen) return
@@ -428,16 +427,16 @@ function App({desktop}: {desktop: boolean}) {
   const tell = (side: string, stance?: Stance) => setStances(({[side]: _, ...rest}) => stance ? {...rest, [side]: stance} : rest)
   const sides = tab.sides.map((side, j) => {
     const r = routes[j], on = j === tab.on, {conversation} = r
-    const own = panel.items.filter(item => readScreen(item).side === side)
+    const own = [panel.low, ...panel.items].filter(item => readScreen(item).side === side)
     // A side without room is still there while the panel has something of it.
     if (!on && !pair && !(panelOpen && own.length) && panel.card?.side !== side) return undefined
     const pane = {on, use: () => use(j), hidden: !on && !pair, head: pair && <PaneHead of={about(side)} close={() => tabs.closeSide(j)}>{!j && cleaning}</PaneHead>}
     const to = (address: string, how?: Partial<Look>, replace?: boolean) => navigate(address, how, replace, side)
     return <Under key={sideKey(r)} value={now || !on}><Guard name={say('대화')}>{r.archive ? <Pane {...pane}><Archive project={project} projects={projects?.data || []} version={resetVersion+archiveVersion} navigate={to} refresh={refreshArchives}/></Pane>
-      : <Side pane={pane} panel={{open: panelOpen, front: fronts[j], choosing: on && panel.under && !panel.at, card: panel.card?.side === side, shells: own.filter(item => readScreen(item).view === 'terminal')}}
+      : <Side pane={pane} panel={{open: panelOpen, front: fronts[j], low: lows[j], choosing: on && panel.under && !panel.at, card: panel.card?.side === side, shells: own.filter(item => readScreen(item).view === 'terminal')}}
         around={around} route={r} draft={draftFor(r)} repo={newRepo} selectRepo={selectRepo}
         finding={finding?.chat === conversation ? finding : undefined} setFinding={finding => {setFinding(finding); if (finding) setWide(false)}} jump={jump} jumpAgain={() => setJump(j => j + 1)}
-        slot={slot} openCard={id => openCard(side, id)} restart={panel.restart} navigate={to} lost={panel.lost} tell={tell}/>}</Guard></Under>
+        slot={slot} lowSlot={lowSlot} openCard={id => openCard(side, id)} restart={panel.restart} navigate={to} lost={panel.lost} tell={tell}/>}</Guard></Under>
   })
   return <InternationalizationProvider locale={locale} messages={{'ko-KR': koKR}}><Theme theme={theme} mode={mode}><PreferencesContext value={preferences}><Leads value={leads}><Rows value={rows.value}>
     {desktop && <TitleBar controls={{
@@ -477,8 +476,7 @@ function App({desktop}: {desktop: boolean}) {
         <div className="grab"/>
         {phone && panelOpen && notices}
         {panelShown && !big && !phone && <div {...columns.panelGrip}/>}
-        <Guard name={say('패널')}><Keep open={panelOpen}>{panelOpen && <OpenTabs panel={panel} known={{side: route.side, stances, conversations: convList, tasks: allTasks}} phone={phone} big={big} widen={widen} hide={!desktop && cardClose}/>}</Keep></Guard>
-        <div className="panel-slot" ref={setSlot}/>
+        <PanelBox panel={panel} known={{side: route.side, stances, conversations: convList, tasks: allTasks}} phone={phone} big={big} widen={widen} hide={!desktop && cardClose} front={setSlot} under={setLowSlot}/>
       </aside>
       {now && <Guard name={say('현황')} close={uncover}><Overview items={listed(scopedItems, listing).filter(i => !i.at.until)} live={attention} open={peek} setOpen={setPeek} inert={drawer} projects={projects?.data || []} repo={newRepo} selectRepo={selectRepo} write={async text => { (await openNew()).add(text) }}
         settle={list => void rows.settleAll(list).catch(toastFailure)} archive={list => void rows.archiveAll(list).catch(toastFailure)}

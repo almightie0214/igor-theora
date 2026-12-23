@@ -15,7 +15,7 @@ import type { Stance, usePanel } from './usePanel'
 import './opentabs.css'
 
 type Panel = ReturnType<typeof usePanel>
-interface Known { side: string; stances: Record<string, Stance>; conversations: Conversation[]; tasks: Task[] }
+export interface Known { side: string; stances: Record<string, Stance>; conversations: Conversation[]; tasks: Task[] }
 interface Look { name: string; title: string; mark: ReactNode; count?: number }
 
 const base = (path: string) => path.split(/[\\/]/).pop()!
@@ -69,6 +69,7 @@ export function OpenTabs({panel, known, phone, big, widen, hide}: {
     const {conversation, side, view, file} = readScreen(isShared(item) ? '/' : item), others = items.filter(other => other !== item && !panel.shellOf(other)?.busy)
     const lines: Line[][] = [[{name: say('닫기'), icon: 'close', side: keyName('closeTab'), run: () => panel.tryClose(item)},
       ...others.length ? [{name: say('다른 패널 탭 닫기'), run: () => panel.close(...others)}] : []]]
+    if (!phone && (items.length > 1 || panel.low)) lines[0].push({name: say('아래에 함께 보기'), icon: 'under', run: () => panel.lower(item, true)})
     if (view === 'file') lines.push(linesForFile(conversation, file, known.stances[side]?.here))
     if (view === 'terminal') lines.push([{name: say('터미널에서 찾기'), icon: 'search', side: keyName('findOutput'), run: () => {
       if (item !== at || card) panel.turn({open: true, at: item})
@@ -93,10 +94,11 @@ export function OpenTabs({panel, known, phone, big, widen, hide}: {
     setHeld(undefined)
     setSpot(undefined)
   }
+  const [below, setBelow] = useState(false), fits = !phone && !!held && (items.length > 1 || !!panel.low)
   const close = (name: string, sure: string, run: () => void) => <SureButton className="x" name={say('닫기') + ' · ' + name} label={<Icon name="close"/>} sure={sure} run={run}/>
   const middle = (item: string) => ({onMouseDown: (e: MouseEvent) => { if (e.button === 1) e.preventDefault() }, onAuxClick: (e: MouseEvent) => { if (e.button === 1) panel.tryClose(item) }})
   const wider = big ? say('패널 되돌리기') : say('패널 넓히기')
-  return <header className="openrow">
+  return <><header className="openrow">
     <div className="otabs" role="tablist" aria-label={say('패널에 연 것')} ref={box} onWheel={e => { box.current!.scrollLeft += e.deltaY || e.deltaX }}
       onDragOver={over} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setSpot(undefined) }} onDrop={drop}>
       {card && <div className="otab on" role="presentation"><button type="button" className="oname" role="tab" aria-selected title={card.title}><Icon name="fread"/><span className="ell">{card.title}</span></button>
@@ -122,5 +124,17 @@ export function OpenTabs({panel, known, phone, big, widen, hide}: {
     <span className="gap"/>
     {!phone && <IconButton name={big ? 'min' : 'max'} label={wider} title={tip(wider, 'bigPanel')} aria-pressed={big} onClick={widen}/>}
     {hide !== false && <IconButton ref={hide} name="close" label={say('패널 닫기')} title={tip(say('패널 닫기'), 'panel')} onClick={() => act('panel')}/>}
+  </header>
+    {fits && <div className={below ? 'underzone over' : 'underzone'} onDragOver={e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setBelow(true) }} onDragLeave={() => setBelow(false)}
+      onDrop={e => { e.preventDefault(); panel.lower(held, true); setHeld(undefined); setBelow(false) }}><span>{say('아래에 함께 보기')}</span></div>}
+  </>
+}
+
+/** The head of what stands under the one in front. */
+export function UnderHead({panel, known}: {panel: Panel; known: Known}) {
+  const {low} = panel, {name, title, mark, count} = lookOf(low, [low, ...panel.items], known), busy = panel.shellOf(low)?.busy
+  return <header className="underhead">{mark}<b title={title}>{name}</b>{!!count && <span className="badge">{count}</span>}<span className="gap"/>
+    <IconButton name="up" label={say('위로')} onClick={() => panel.lower(low, false)}/>
+    <SureButton className="x" name={say('닫기') + ' · ' + name} label={<Icon name="close"/>} sure={busy ? say('도는 중 · 닫기') : ''} run={() => void panel.close(low)}/>
   </header>
 }
