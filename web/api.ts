@@ -119,13 +119,16 @@ export function onLoginRequired(listener: () => void) {
   return () => window.removeEventListener('theora-login-required', listener)
 }
 
+// How long ago the person last touched this screen goes with every request: the console holds back the phone while they are at it.
+let touched = -Infinity
+for (const kind of ['pointerdown', 'keydown', 'wheel']) addEventListener(kind, () => { touched = Date.now() }, {capture: true, passive: true})
+
 export async function request<T>(path: string, body?: unknown, signal?: AbortSignal, method = body === undefined ? 'GET' : 'POST', keepalive = false): Promise<T> {
   if (loginMessage) throw new Error(loginMessage)
   const response = await fetch(path, {
     cache: 'no-store', signal, method, keepalive,
-    ...(body === undefined ? {} : body instanceof Blob ? {body} : {
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-    }),
+    headers: {...Number.isFinite(touched) && {'Theora-Idle': String(Math.round((Date.now() - touched) / 1000))}, ...body !== undefined && !(body instanceof Blob) && {'Content-Type': 'application/json'}},
+    ...body !== undefined && {body: body instanceof Blob ? body : JSON.stringify(body)},
   })
   if (response.status === 401) {
     const data = await response.json().catch(() => null)

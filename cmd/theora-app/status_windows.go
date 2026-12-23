@@ -28,15 +28,8 @@ func (d *desktop) listen(s *theora.DesktopSession) {
 			return
 		}
 		if e.Notice != nil {
-			if d.notices == nil {
-				return
-			}
-			select {
-			case d.notices <- *e.Notice:
-				return
-			default:
-				e.Error = d.language().Say("Windows 알림 전송이 밀려 알림을 보내지 못했습니다.")
-			}
+			d.post(func() { d.notify(*e.Notice) })
+			return
 		}
 		i := &d.inbox
 		i.mu.Lock()

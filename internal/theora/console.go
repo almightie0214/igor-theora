@@ -57,7 +57,8 @@ type consoleAPI struct {
 	mcpTests               map[string]mcpTest
 	mcpLogging, mcpStates  map[string]*mcpLoginWait
 	lastPushFailure        *pushFailure
-	notices                map[string]Notice // what the person was told of and still waits
+	notices                map[string]Notice // what the phones were told of and still waits
+	touched                time.Time         // when the person last touched a screen
 }
 
 const firstConsolePort = 7317

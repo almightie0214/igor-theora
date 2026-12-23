@@ -1,5 +1,6 @@
 import { createContext, use, useCallback, useEffect, useMemo, useState } from 'react'
 import { errorText, request } from './api'
+import type { NoticeKind } from './sound'
 import { language, say } from './text'
 import type { Mode } from './theme'
 import { useRead } from './useRead'
@@ -7,7 +8,13 @@ import { useRead } from './useRead'
 /** What the person chose for the screens, the same on every device. */
 export interface Preferences {
   theme: Mode; language: string; grouped: boolean; favorites: string[]
-  send: 'enter' | 'ctrl-enter'; reveal: 'letter' | 'word' | 'paragraph'; smooth: boolean; wrap: boolean; sound: boolean
+  send: 'enter' | 'ctrl-enter'; reveal: 'letter' | 'word' | 'paragraph'; smooth: boolean; wrap: boolean
+  /** What tells the person outside the screen: a notice of the system, a sound of the console. */
+  notify: Record<NoticeKind, {notice: boolean; sound: boolean}>
+  /** Notices only while the console is not in front, or always. */
+  notify_when: 'back' | 'always'
+  /** Notices carry the name and the line of the conversation. */
+  notify_words: boolean
   /** What a turn did: only its answer, one line, or all of it. */
   work: 'answer' | 'line' | 'open'
   /** Summaries of the model's thinking. Hidden ones are not asked for. */
@@ -19,7 +26,8 @@ interface Saved extends Preferences { languages: {id: string; name: string}[] }
 // The server writes the theme into the page, so the first paint has it. Without one the page follows the system.
 const page = document.documentElement.classList
 const first: Saved = {theme: page.contains('dark') ? 'dark' : page.contains('light') ? 'light' : 'system', language, languages: [],
-  grouped: false, favorites: [], send: 'enter', reveal: 'word', smooth: true, wrap: false, sound: false, work: 'line', think: 'fold'}
+  grouped: false, favorites: [], send: 'enter', reveal: 'word', smooth: true, wrap: false, work: 'line', think: 'fold',
+  notify: {ask: {notice: true, sound: false}, done: {notice: true, sound: false}}, notify_when: 'back', notify_words: true}
 
 export function useSavedPreferences(version: number) {
   const read = useRead<Saved>('/api/settings/console', version)

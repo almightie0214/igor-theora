@@ -1,5 +1,6 @@
 import { request } from './api'
 import type { Attention } from './attention'
+import type { NoticeKind } from './sound'
 
 const stateKinds = ['decision', 'piece', 'round_end', 'task_status', 'landing', 'message']
 
@@ -34,6 +35,8 @@ type Hooks = {
   refreshState(taskIds: Set<string>): void
   /** What the conversations and Tasks named show now, null for one that is gone. whole: these are all there are. */
   attention(items: Record<string, Attention | null>, whole: boolean): void
+  /** Something the person wants to hear of. */
+  sound(told: {kind: NoticeKind; at: string}): void
   /** Tasks whose sessions, pieces or status changed, and whether the current conversation's background commands did. */
   agents?(taskIds: Set<string>, background: boolean): void
   /** The current conversation's shell tabs or background commands changed. */
@@ -124,7 +127,7 @@ export function connectEvents(hooks: Hooks) {
     interrupted()
   }
 
-  // In the background a tab hears only of new states, for its title and its sound. A phone hears nothing: its battery counts, and it gets notices.
+  // In the background a tab hears only of new states and of sounds. A phone hears nothing: its battery counts, and it gets notices.
   function open() {
     if (stream || document.hidden && matchMedia('(hover: none)').matches) return
     hooks.connection('connecting')
@@ -142,6 +145,10 @@ export function connectEvents(hooks: Hooks) {
       if (event.type === 'attention') {
         const {items, whole} = JSON.parse(event.data)
         hooks.attention(items, whole)
+        return
+      }
+      if (event.type === 'sound') {
+        hooks.sound(JSON.parse(event.data))
         return
       }
       if (event.type === 'settings') {
@@ -199,7 +206,7 @@ export function connectEvents(hooks: Hooks) {
       }
       if (conversations.size || agentTasks.size || resetPending || dirtyState.size || (dirtyTask && detailTimer === undefined)) schedule()
     }
-    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'attention', 'list', 'delta', 'command_output', 'sandbox', 'background', 'terminal', 'session', 'turn', 'permission', 'question', 'status', 'todo', 'reset', 'ready']) {
+    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'attention', 'sound', 'list', 'delta', 'command_output', 'sandbox', 'background', 'terminal', 'session', 'turn', 'permission', 'question', 'status', 'todo', 'reset', 'ready']) {
       source.addEventListener(kind, receive as EventListener)
     }
     schedule()

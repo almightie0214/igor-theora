@@ -71,8 +71,22 @@ func askEvent(t *testing.T, view conversation.View, kind, id, decision string) c
 func TestSRTChatAnswerQuestion(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
-	s, provider, path := openQuestion(t)
-	checkQuestionCard(t, s)
+	provider := make(chatProvider)
+	s := chatControlled(t, projectRepo(t), provider)
+	told := make(chan notice, 1)
+	app := json.NewDecoder(s.desktopRequest("GET", "events").Body)
+	go func() {
+		var event struct{ Notice *notice }
+		for event.Notice == nil {
+			if app.Decode(&event) != nil {
+				return
+			}
+		}
+		told <- *event.Notice
+	}()
+	s.modelCall(provider, testdir.Call("ask_human", "questions", cardQuestions()))
+	path := s.chatAskPath("ask_human")
+	checkQuestionCard(t, s, receive(t, told, s.events, "notice of the question"))
 	rejectAnswers(t, s, path)
 	qs := cardQuestions()
 	answers := map[string][]string{qs[0].Question: {"파랑"}, qs[1].Question: {"지도", "목차", "색인도 한 장"}}
@@ -91,7 +105,9 @@ func TestSRTChatAnswerQuestion(t *testing.T) {
 	}
 }
 
-func checkQuestionCard(t *testing.T, s *chatSession) {
+type notice struct{ Path, Title, Body string }
+
+func checkQuestionCard(t *testing.T, s *chatSession, told notice) {
 	t.Helper()
 	v := s.view(s.path)
 	p := v.Pending
@@ -107,10 +123,8 @@ func checkQuestionCard(t *testing.T, s *chatSession) {
 	if again := s.waitAttention(s.events, s.path, "wait"); again != at {
 		t.Fatalf("list after a look: %+v", again)
 	}
-	var notices []struct{ Title, Body string }
-	s.get("/api/push/notices", &notices)
-	if len(notices) != 1 || notices[0].Title != "답을 기다림 · "+v.Title || notices[0].Body != at.Line {
-		t.Fatalf("notice on the phone: %+v", notices)
+	if told != (notice{"/c/" + v.ID, "답을 기다림 · " + v.Title, at.Line}) {
+		t.Fatalf("notice outside the console: %+v", told)
 	}
 	askEvent(t, v, "question", p.ID, "")
 }

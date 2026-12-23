@@ -36,7 +36,7 @@ import { errorText, loginNotice, onLoginRequired, type AccountList, type Project
 import { theme } from './theme'
 import { Tips } from './Tips'
 import { Toast, toast } from './Toast'
-import { beep } from './sound'
+import { ring } from './sound'
 import { Loading, LoadingChat } from './Loading'
 import { connectEvents, streamParts, type StreamPart } from './events'
 import { Sidebar } from './Sidebar'
@@ -108,9 +108,6 @@ function App({desktop}: {desktop: boolean}) {
   const [disconnected, setDisconnected] = useState(false)
   // What every conversation and Task shows, as the server tells it.
   const [attention, setAttention] = useState<Attentions>({})
-  const asked = useRef(new Set<string>())
-  const sound = useRef(false)
-  useEffect(() => { sound.current = preferences.sound }, [preferences.sound])
   const [listVersion,setListVersion] = useState(0)
   // How many of the latest the lists show, and the row that is open in the overview.
   const [listing,setListing] = useState(20)
@@ -172,13 +169,8 @@ function App({desktop}: {desktop: boolean}) {
       })
     },
     refreshState: refresh,
-    attention: (items, whole) => {
-      setAttention(last => Object.fromEntries(Object.entries({...whole ? {} : last, ...items}).filter(([, at]) => at)) as Attentions)
-      // Tells by ear that a conversation has begun to wait for an answer.
-      const asks = Object.values(items).flatMap(at => at?.ask && !asked.current.has(at.ask) ? [at.ask] : [])
-      for (const id of asks) asked.current.add(id)
-      if (asks.length && !whole && sound.current) beep()
-    },
+    attention: (items, whole) => setAttention(last => Object.fromEntries(Object.entries({...whole ? {} : last, ...items}).filter(([, at]) => at)) as Attentions),
+    sound: ring,
     agents: (tasks, background) => { if (background) refreshChat(); if (background || chatTaskIds.current.some(id => tasks.has(id))) setAgentsVersion(v => v + 1) },
     terminals: () => setTerminalsVersion(v => v + 1),
     settings: () => {refreshArchives(); setSettingsVersion(v => v + 1); refreshChat(); refreshDetail()},

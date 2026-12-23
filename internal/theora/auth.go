@@ -134,6 +134,7 @@ func (a *consoleAPI) authorize(token string, next http.Handler) http.Handler {
 				return
 			}
 		} else if c, err := r.Cookie("theora_console"); err == nil && matches(c.Value) {
+			a.touch(r)
 			next.ServeHTTP(w, r)
 			return
 		}

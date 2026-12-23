@@ -12,6 +12,30 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 )
 
+// notify shows the notice unless the person has the console in front. The screens make its sound.
+func (d *desktop) notify(n theora.Notice) {
+	if d.notices == nil || !n.Always && d.inFront() {
+		return
+	}
+	select {
+	case d.notices <- n:
+	default:
+		d.report(lang.Errorf("Windows 알림 전송이 밀려 알림을 보내지 못했습니다."))
+	}
+}
+
+func (d *desktop) inFront() bool {
+	if d.window != nil && d.window.IsFocused() {
+		return true
+	}
+	for child := range d.children {
+		if child.IsFocused() {
+			return true
+		}
+	}
+	return false
+}
+
 func (d *desktop) notifications() (chan<- theora.Notice, func()) {
 	n := notifications.New()
 	n.SetDisplayName("Theora")
@@ -22,7 +46,7 @@ func (d *desktop) notifications() (chan<- theora.Notice, func()) {
 				return
 			}
 			path := result.Response.ID
-			if strings.HasPrefix(path, "/c/") || strings.HasPrefix(path, "/task/") {
+			if path == "/now" || strings.HasPrefix(path, "/c/") || strings.HasPrefix(path, "/task/") {
 				d.target = path
 				d.open()
 			}
@@ -43,7 +67,8 @@ func (d *desktop) notifications() (chan<- theora.Notice, func()) {
 			case <-ctx.Done():
 				return
 			case e := <-queue:
-				if err := n.SendNotification(notifications.NotificationOptions{ID: e.Path, Title: e.Title, Body: e.Body}); err != nil {
+				if err := n.SendNotification(notifications.NotificationOptions{ID: e.Path, Title: e.Title, Body: e.Body,
+					Sound: &notifications.NotificationSound{Silent: true}}); err != nil {
 					d.post(func() { d.report(lang.Errorf("Windows 알림 전송 실패 · %w", err)) })
 				}
 			}

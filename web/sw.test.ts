@@ -30,7 +30,7 @@ it('behavior 89: a notification navigates the open console or opens its destinat
 
 it('shows each notice of the console once, and only the name when it cannot ask', async () => {
   let shown: unknown[] = []
-  const self = Object.assign(new EventTarget(), {registration: {showNotification(title: string, options: {body?: string; tag?: string; data?: string}) {
+  const self = Object.assign(new EventTarget(), {clients: {matchAll: async () => []}, registration: {showNotification(title: string, options: {body?: string; tag?: string; data?: string}) {
     shown.push([title, options.body, options.tag, options.data])
   }}})
   const kept = new Map<string, Response>()

@@ -106,6 +106,7 @@ func (a *consoleAPI) routes() http.Handler {
 		"GET /api/push/key":                             a.pushKey,
 		"GET /api/push/notices":                         a.phoneNotices,
 		"POST /api/push/subscribe":                      a.subscribePush,
+		"POST /api/push/test":                           a.testNotice,
 		"POST /api/push/unsubscribe":                    a.unsubscribePush,
 		"GET /api/projects":                             a.projects,
 		"GET /api/tasks":                                a.listTasks,

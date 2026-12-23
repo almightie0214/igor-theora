@@ -60,7 +60,12 @@ func (a *consoleAPI) unsubscribePush(r *http.Request) (any, error) {
 }
 
 // push wakes the phones. The message carries no words: each phone reads what the notices say.
-func (a *consoleAPI) push() {
+func (a *consoleAPI) push(n Notice) {
+	n.At = time.Now().UTC()
+	a.mu.Lock()
+	delete(a.notices, testNoticeID)
+	a.notices[n.ID] = n
+	a.mu.Unlock()
 	subs, err := a.db.PushSubscriptions()
 	if err != nil {
 		a.pushFailed("", 0, lang.Errorf("구독 조회 실패: %w", err))

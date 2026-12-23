@@ -19,17 +19,30 @@ type Console struct {
 	Reveal    string   `json:"reveal"`    // how a reply appears: by letter, word or paragraph
 	Smooth    bool     `json:"smooth"`    // new words fade in
 	Wrap      bool     `json:"wrap"`      // code wraps
-	Sound     bool     `json:"sound"`     // a sound when the person is needed
 	Work      string   `json:"work"`      // what a turn did: answer (only the answer), line or open
 	Think     string   `json:"think"`     // summaries of the thinking: hide, fold or open
 	Favorites []string `json:"favorites"` // projects listed first
+
+	Notify struct {
+		Ask  NoticeWays `json:"ask"`  // a permission or a question waits
+		Done NoticeWays `json:"done"` // an answer, an error or a Task's result
+	} `json:"notify"`
+	NotifyWhen  string `json:"notify_when"`  // back: only while the console is not in front, or always
+	NotifyWords bool   `json:"notify_words"` // notices carry the name and the line
+}
+
+// NoticeWays is how the person hears of something outside the screen.
+type NoticeWays struct {
+	Notice bool `json:"notice"`
+	Sound  bool `json:"sound"`
 }
 
 func consolePath(home string) string { return filepath.Join(home, "config", "console.json") }
 
 // ReadConsole gives the first choices until the person changes one.
 func ReadConsole(home string) (Console, error) {
-	c := Console{Theme: "system", Send: "enter", Reveal: "word", Smooth: true, Work: "line", Think: "fold", Favorites: []string{}}
+	c := Console{Theme: "system", Send: "enter", Reveal: "word", Smooth: true, Work: "line", Think: "fold", Favorites: []string{}, NotifyWhen: "back", NotifyWords: true}
+	c.Notify.Ask.Notice, c.Notify.Done.Notice = true, true
 	_, err := fileio.ReadJSON(consolePath(home), &c, true)
 	if errors.Is(err, os.ErrNotExist) {
 		err = nil
@@ -43,7 +56,7 @@ func SaveConsole(home string, c Console) error {
 		value string
 		known []string
 	}{{c.Theme, []string{"light", "dark", "system"}}, {c.Send, []string{"enter", "ctrl-enter"}}, {c.Reveal, []string{"letter", "word", "paragraph"}},
-		{c.Work, []string{"answer", "line", "open"}}, {c.Think, []string{"hide", "fold", "open"}}} {
+		{c.Work, []string{"answer", "line", "open"}}, {c.Think, []string{"hide", "fold", "open"}}, {c.NotifyWhen, []string{"back", "always"}}} {
 		if !slices.Contains(choice.known, choice.value) {
 			return lang.Errorf("알 수 없는 화면 설정: %q", choice.value)
 		}

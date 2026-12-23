@@ -2,57 +2,92 @@ package theora
 
 import (
 	"cmp"
+	"encoding/json"
 	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+const (
+	// answerDelay leaves the person who sees an answer come the time to look at it.
+	answerDelay = 10 * time.Second
+	// handsOn is how long after the last touch of a screen the person still counts as being at it.
+	handsOn = time.Minute
+	// testNoticeID is the notice that shows the person what notices look like.
+	testNoticeID = "test"
+)
+
 // Notice tells the person outside the console that a conversation or a Task waits for them. A newer one of the same item
 // takes its place.
 type Notice struct {
-	ID    string    `json:"id"`
-	Path  string    `json:"path"`
-	Title string    `json:"title"`
-	Body  string    `json:"body,omitempty"`
-	At    time.Time `json:"at"`
+	ID     string    `json:"id"`
+	Path   string    `json:"path"`
+	Title  string    `json:"title"`
+	Body   string    `json:"body,omitempty"`
+	At     time.Time `json:"at,omitzero"`      // when the phones were woken
+	Always bool      `json:"always,omitempty"` // also while the console is in front
 }
 
 // attentionChanged runs under the lock of the states, so what it starts must not wait for them.
 func (a *consoleAPI) attentionChanged(changed map[string]conversation.AttentionChange) {
 	a.publishAttention(changed)
-	news := make(map[string]Notice)
 	for id, c := range changed {
-		if !c.Waits() {
-			continue
+		if c.Waits() {
+			a.wg.Go(func() { a.tell(id, *c.Now) })
 		}
-		n, err := a.noticeOf(id, *c.Now)
-		if err != nil {
-			a.output.report(lang.Textf("%s 알림 만들기 실패", id), err)
-			continue
-		}
-		news[id] = n
-		a.output.publish(DesktopEvent{Notice: &n})
-	}
-	a.mu.Lock()
-	maps.DeleteFunc(a.notices, func(id string, _ Notice) bool {
-		c, ok := changed[id]
-		return ok && (c.Now == nil || c.Now.State != "wait")
-	})
-	maps.Copy(a.notices, news)
-	a.mu.Unlock()
-	if len(news) > 0 {
-		a.wg.Go(a.push)
 	}
 }
 
+// tell reaches the person outside the screen. Only an answer can wait: for the person to see it by themselves, and with
+// the phones until they have left the screen.
+func (a *consoleAPI) tell(id string, at conversation.Attention) {
+	answer := at.Kind == "answer"
+	if answer && !a.stillWaits(id, at, answerDelay) {
+		return
+	}
+	n, err := a.noticeOf(id, at)
+	if err != nil {
+		a.output.report(lang.Textf("%s 알림 만들기 실패", id), err)
+	}
+	n, phones := a.announce(n, at.Ask != "")
+	if !phones {
+		return
+	}
+	for answer {
+		a.mu.Lock()
+		left := handsOn - time.Since(a.touched)
+		a.mu.Unlock()
+		if left <= 0 {
+			break
+		}
+		if !a.stillWaits(id, at, left) {
+			return
+		}
+	}
+	a.push(n)
+}
+
+// stillWaits reports, after the time, whether the item waits for the person as it did.
+func (a *consoleAPI) stillWaits(id string, at conversation.Attention, after time.Duration) bool {
+	select {
+	case <-a.ctx.Done():
+		return false
+	case <-time.After(after):
+	}
+	now := a.conversations.Attentions()[id]
+	return now.State == "wait" && now.Since == at.Since && now.Ask == at.Ask
+}
+
 func (a *consoleAPI) noticeOf(id string, at conversation.Attention) (Notice, error) {
-	n := Notice{ID: id, Path: "/c/" + id, Body: at.Line, At: time.Now().UTC()}
+	n := Notice{ID: id, Path: "/c/" + id, Body: at.Line}
 	var err error
 	if strings.HasPrefix(id, "T-") {
 		n.Path = "/task/" + id
@@ -63,15 +98,63 @@ func (a *consoleAPI) noticeOf(id string, at conversation.Attention) (Notice, err
 		n.Title = c.Title
 	}
 	n.Title = cmp.Or(n.Title, id)
-	if at.Ask != "" {
-		n.Title = a.language().Say("답을 기다림 · %s", n.Title)
-	}
 	return n, err
+}
+
+// announce tells this PC as the person chose: the open screens by sound, the Windows app by a notice. It gives the notice
+// as the person wants to read it, and whether they want one at all.
+func (a *consoleAPI) announce(n Notice, ask bool) (Notice, bool) {
+	choices, err := config.ReadConsole(a.home)
+	if err != nil {
+		a.output.report(lang.Textf("알림 설정 읽기 실패"), err)
+	}
+	l, kind, ways, wordless := a.language(), "done", choices.Notify.Done, lang.Textf("끝난 일이 있습니다")
+	if ask {
+		kind, ways, wordless = "ask", choices.Notify.Ask, lang.Textf("답을 기다리는 대화가 있습니다")
+		n.Title = l.Say("답을 기다림 · %s", n.Title)
+	}
+	if !choices.NotifyWords {
+		n.Title, n.Body = wordless.In(l), ""
+	}
+	if ways.Sound {
+		data, _ := json.Marshal(map[string]any{"kind": kind, "at": time.Now()})
+		a.send("event: sound\ndata: "+string(data)+"\n\n", true)
+	}
+	n.Always = n.Always || choices.NotifyWhen == "always"
+	told := ways.Notice || n.ID == testNoticeID
+	if told {
+		a.output.publish(DesktopEvent{Notice: &n})
+	}
+	return n, told
+}
+
+// testNotice shows the person what notices look like, on this PC and on the phones, even with the console in front.
+func (a *consoleAPI) testNotice(*http.Request) (any, error) {
+	l := a.language()
+	n, _ := a.announce(Notice{ID: testNoticeID, Path: "/now", Title: l.Say("시험 알림"), Body: l.Say("대화가 끝나면 답의 앞부분이 여기에 보입니다."), Always: true}, false)
+	a.wg.Go(func() { a.push(n) })
+	return okResult(nil)
 }
 
 // phoneNotices is what the service worker shows after a push: what was told and still waits, the latest last.
 func (a *consoleAPI) phoneNotices(*http.Request) (any, error) {
+	now := a.conversations.Attentions()
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	maps.DeleteFunc(a.notices, func(id string, _ Notice) bool { return id != testNoticeID && now[id].State != "wait" })
 	return slices.SortedFunc(maps.Values(a.notices), func(a, b Notice) int { return a.At.Compare(b.At) }), nil
+}
+
+// touch learns from a request when the person last touched the screen that sent it.
+func (a *consoleAPI) touch(r *http.Request) {
+	idle, err := strconv.ParseUint(r.Header.Get("Theora-Idle"), 10, 31)
+	if err != nil {
+		return
+	}
+	at := time.Now().Add(-time.Duration(idle) * time.Second)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if at.After(a.touched) {
+		a.touched = at
+	}
 }

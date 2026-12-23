@@ -38,3 +38,11 @@
 }
 
 .desktop-repair { overflow-wrap:anywhere }
+
+/* Two checks for each kind of notice. */
+.notify-kinds th { width: 64px; padding: 0 8px; border: 0; text-align: center; white-space: nowrap }
+.notify-kinds thead th:first-child { width: auto }
+.notify-kinds tbody th { width: auto; height: auto; padding: 6px 0; border-top: 1px solid var(--line); text-align: left; font: inherit; color: inherit }
+.notify-kinds small { display: block; font-size: 12px; color: var(--muted) }
+.notify-kinds td { height: 36px; border: 0; border-top: 1px solid var(--line); text-align: center }
+.notify-kinds input { margin: 0 }

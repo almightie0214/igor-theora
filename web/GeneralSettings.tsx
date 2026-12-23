@@ -5,7 +5,6 @@ import { byteSize } from './detail'
 import { keyName } from './actions'
 import { LiveMarkdown } from './Markdown'
 import { usePreferences, workLevels, type Preferences } from './preferences'
-import { beep } from './sound'
 import { useRead } from './useRead'
 import './settings.css'
 import { DesktopSettings } from './Desktop'
@@ -113,7 +112,7 @@ function AnswerPreview() {
 }
 
 function ChatSettings() {
-  const {send, work, think, reveal, smooth, wrap, sound, save} = usePreferences()
+  const {send, work, think, reveal, smooth, wrap, save} = usePreferences()
   const choice = <K extends 'send' | 'work' | 'think' | 'reveal'>(name: string, key: K, value: Preferences[K], choices: [Preferences[K], string][]) =>
     <div className="s-row">{name}<div className="s-seg s-end" role="group" aria-label={name}>{choices.map(([id, label]) =>
       <button key={id} aria-pressed={value === id} onClick={() => save({[key]: id})}>{label}</button>)}</div></div>
@@ -126,7 +125,6 @@ function ChatSettings() {
     {choice(say('답이 나타나는 단위'), 'reveal', reveal, [['letter', say('글자')], ['word', say('낱말')], ['paragraph', say('문단')]])}
     {check(say('부드럽게 떠오르기'), smooth, smooth => void save({smooth}))}
     {check(say('코드 줄바꿈'), wrap, wrap => void save({wrap}))}
-    {check(say('확인이 필요할 때 소리'), sound, sound => {if (sound) beep(); void save({sound})})}
     <AnswerPreview key={reveal + smooth}/>
   </section>
 }
