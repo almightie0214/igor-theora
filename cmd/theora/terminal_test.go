@@ -246,6 +246,19 @@ func tabsEnd(c *testConsole, path, run string) {
 	}
 	page := dialTerminal(t, c, path, run, closed)
 	started := page.startChild()
+	// The page asks twice before it closes a tab that runs something.
+	c.waitResult("the running tab", func() bool {
+		if err := json.Unmarshal(c.call("GET", path+"/terminals", nil, 200), &running); err != nil {
+			t.Fatal(err)
+		}
+		var busy []any
+		for _, tab := range running.Tabs {
+			if tab["busy"] == true {
+				busy = append(busy, tab["n"])
+			}
+		}
+		return slices.Equal(busy, []any{float64(closed)})
+	})
 	c.call("DELETE", path+"/terminals/"+strconv.Itoa(closed), nil, 200)
 	waitProcessesEnd(t, started)
 	page.waitEnd()

@@ -1,12 +1,13 @@
 package conversation
 
 import (
-	"encoding/json"
 	"errors"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
@@ -22,7 +23,7 @@ type Screen struct {
 	mu       sync.Mutex
 	tail     []byte
 	watchers map[chan []byte]bool
-	end      string // why the stream ended, once it has
+	end      error // why the stream ended, once it has
 }
 
 func (s *Screen) write(p []byte) {
@@ -44,10 +45,10 @@ func (s *Screen) write(p []byte) {
 }
 
 // finish ends the stream for its watchers; why says how, as the view shows it.
-func (s *Screen) finish(why string) {
+func (s *Screen) finish(why error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.end != "" {
+	if s.end != nil {
 		return
 	}
 	s.end = why
@@ -63,7 +64,7 @@ func (s *Screen) Watch() (past []byte, next <-chan []byte, stop func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	ch := make(chan []byte, 256)
-	if s.end != "" {
+	if s.end != nil {
 		close(ch)
 	} else {
 		if s.watchers == nil {
@@ -81,8 +82,8 @@ func (s *Screen) Watch() (past []byte, next <-chan []byte, stop func()) {
 	}
 }
 
-// Ended says why the stream ended, or is empty while it runs.
-func (s *Screen) Ended() string { s.mu.Lock(); defer s.mu.Unlock(); return s.end }
+// Ended says why the stream ended, or is nil while it runs.
+func (s *Screen) Ended() error { s.mu.Lock(); defer s.mu.Unlock(); return s.end }
 
 // TerminalTab is a person's shell in the conversation's terminal view. Its number stays
 // unique in the conversation for the console's life. A tab whose shell ended stays, with
@@ -91,18 +92,39 @@ type TerminalTab struct {
 	N    int
 	Name string
 	*Screen
-	term *sandbox.Terminal
+	term    *sandbox.Terminal
+	busy    atomic.Bool
+	looking atomic.Bool // a look at what runs is due
+	changed func()
 }
 
-func (t *TerminalTab) MarshalJSON() ([]byte, error) {
-	return json.Marshal(struct {
-		N    int    `json:"n"`
-		Name string `json:"name"`
-		End  string `json:"end,omitempty"` // why the shell ended, once it has
-	}{t.N, t.Name, t.Ended()})
+// Busy says whether something the shell started still runs.
+func (t *TerminalTab) Busy() bool { return t.busy.Load() }
+
+// Exit is the shell's exit code, once Ended says it ended.
+func (t *TerminalTab) Exit() int { return t.term.Exit() }
+
+// look sees what runs a moment after something was typed or printed: a command starts with
+// the one and ends with the other. A tab nobody uses costs nothing.
+func (t *TerminalTab) look() {
+	if t.looking.Swap(true) {
+		return
+	}
+	time.AfterFunc(300*time.Millisecond, func() {
+		t.looking.Store(false)
+		// When it cannot be told, closing the tab asks first.
+		busy, err := t.term.Busy()
+		if busy = busy || err != nil; t.busy.Swap(busy) != busy {
+			t.changed()
+		}
+	})
 }
 
-func (t *TerminalTab) Input(p []byte) error        { _, err := t.term.Write(p); return err }
+func (t *TerminalTab) Input(p []byte) error {
+	t.look()
+	_, err := t.term.Write(p)
+	return err
+}
 func (t *TerminalTab) Resize(cols, rows int) error { return t.term.Resize(cols, rows) }
 
 // terminals holds every conversation's open shell tabs, in opening order.
@@ -135,7 +157,7 @@ func (e *Engine) OpenTerminal(id string, cols, rows int) (*TerminalTab, error) {
 		return nil, errors.Join(err, term.Close())
 	}
 	e.terms.last[id]++
-	tab := &TerminalTab{N: e.terms.last[id], Name: term.Name, Screen: &Screen{}, term: term}
+	tab := &TerminalTab{N: e.terms.last[id], Name: term.Name, Screen: &Screen{}, term: term, changed: func() { e.terminalsChanged(id) }}
 	if tab.N > 1 {
 		tab.Name += " " + strconv.Itoa(tab.N)
 	}
@@ -148,16 +170,17 @@ func (e *Engine) OpenTerminal(id string, cols, rows int) (*TerminalTab, error) {
 			n, err := term.Read(buf)
 			if n > 0 {
 				tab.write(buf[:n])
+				tab.look()
 			}
 			if err != nil {
 				break
 			}
 		}
-		why := "셸이 끝남"
+		why := lang.Errorf("셸이 끝남")
 		if err := term.Close(); err != nil {
-			why += " · 정리 실패: " + err.Error()
+			why = lang.Errorf("셸이 끝남 · 정리 실패: %w", err)
 		} else if code := term.Exit(); code != 0 {
-			why += " · 종료 코드 " + strconv.Itoa(code)
+			why = lang.Errorf("셸이 끝남 · 종료 코드 %d", code)
 		}
 		tab.finish(why)
 		e.terminalsChanged(id)

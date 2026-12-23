@@ -11,16 +11,17 @@ export function Modal({title, close, children}: {title: string; close: () => voi
   </Dialog>
 }
 
-/** Something small that cannot be undone takes a second press in the same place, and lets go after three seconds. */
-export function SureButton({label, sure, run}: {label: string; sure: string; run: () => void}) {
+/** Something small that cannot be undone takes a second press in the same place, and lets go after three seconds.
+ * Without sure words one press does it. An icon's button says its name. */
+export function SureButton({label, name, sure, className = 'btn', run}: {label: ReactNode; name?: string; sure: string; className?: string; run: () => void}) {
   const [asked, setAsked] = useState(false)
   useEffect(() => {
     if (!asked) return
     const timer = setTimeout(() => setAsked(false), 3000)
     return () => clearTimeout(timer)
   }, [asked])
-  return <button type="button" className={asked ? 'btn sure' : 'btn'} onBlur={() => setAsked(false)}
-    onClick={e => {if (!asked) setAsked(true); else if (e.detail < 2) run()}}>{asked ? sure : label}</button>
+  return <button type="button" className={asked ? className + ' sure' : className} title={asked ? undefined : name} aria-label={asked ? undefined : name}
+    onBlur={() => setAsked(false)} onClick={e => {if (sure && !asked) setAsked(true); else if (!sure || e.detail < 2) run()}}>{asked ? sure : label}</button>
 }
 
 export function ConfirmAction({title,description,action,close,confirm}: {

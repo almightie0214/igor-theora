@@ -46,16 +46,19 @@ export function useFileActions(conversation: string, path: string, absolute?: st
   return {copy, reveal, error}
 }
 
+/** A plain press opens a file in the panel. With Ctrl it opens outside the console, where this screen's computer has the file. */
+export const outside = (e: {ctrlKey: boolean; metaKey: boolean}, canReveal?: boolean) => !!canReveal && (e.ctrlKey || e.metaKey)
+
 /** children are the words that name the file, in place of its path. */
 export function FileLink({path, line, children}: {path: string; line?: number; children?: ReactNode}) {
   const context = useContext(OpenFile)
   const name = path + (line ? ':' + line : ''), label = children ?? name
-  const open = () => context?.open(path, line)
-  const {show, box, trigger, onKeyDown, choose} = useContextMenu(open)
   const {copy, reveal, error} = useFileActions(context?.conversation ?? '', path)
+  const open = () => context?.open(path, line)
+  const {show, box, trigger, onKeyDown, choose} = useContextMenu(e => outside(e, context?.canReveal) ? void reveal() : open())
   if (!context) return <code>{label}</code>
   return <span ref={box} onKeyDown={onKeyDown}>
-    <button className="flink" title={children ? name : say('패널에서 보기')} {...trigger}>{label}</button>
+    <button className="flink" title={children ? name : context.canReveal ? say('패널에서 보기 · Ctrl+누르기는 탐색기') : say('패널에서 보기')} {...trigger}>{label}</button>
     {show && <span className="menu on card file-menu" role="menu" aria-label={name}>
       <button role="menuitem" onClick={() => choose(open)}>{say('패널에서 보기')}</button>
       <button role="menuitem" onClick={() => choose(copy)}>{say('경로 복사')}</button>

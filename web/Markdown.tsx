@@ -21,7 +21,7 @@ const Notes = createContext<Note[]>([])
 
 // A path with a folder (web/Panel.tsx, C:\x\y.go, /tmp/a.txt), or a bare file name followed by its line (main.go:12).
 const pathPattern = String.raw`((?:[A-Za-z]:[\\/]|/)?(?:[\w.-]+[\\/])+[\w.-]*\w\.[A-Za-z0-9]+|[\w.-]*\w\.[A-Za-z0-9]+(?=:\d))(?::(\d+))?`
-const paths = new RegExp(String.raw`(?<![\w./\\:-])` + pathPattern + String.raw`(?![\w/\\])`, 'g')
+export const paths = new RegExp(String.raw`(?<![\w./\\:-])` + pathPattern + String.raw`(?![\w/\\])`, 'g')
 const wholePath = new RegExp('^' + pathPattern + '$')
 
 /** Words of an answer being written are elements of their own, so that each fades in once, as it comes. */

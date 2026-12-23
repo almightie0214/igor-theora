@@ -244,3 +244,6 @@ export function moveDownAndBack(handle:HTMLElement, identity:(row:Element)=>stri
     expect(document.activeElement).toBe(moved.querySelector('.s-grip'))
   }
 }
+export function press(input: HTMLElement, key: string) {
+  input.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles:true, cancelable:true}))
+}

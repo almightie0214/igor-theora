@@ -475,7 +475,7 @@ function App({desktop}: {desktop: boolean}) {
   }
   const routePanel = route.view === 'terminal' ? <>{head(viewChoice('terminal'))}
       <Suspense><TerminalView key={conv} conversation={conv} version={chatVersion + '/' + terminalsVersion} phone={phone} choice={{shell: route.shell, job: route.job}}
-        choose={({shell, job}) => navigate(panelPath(conv,'terminal',{shell, job}))}/></Suspense></> :
+        choose={({shell, job}) => navigate(panelPath(conv,'terminal',{shell, job}))} openFile={openFile} canReveal={view?.can_reveal}/></Suspense></> :
     route.view === 'agents' ? <>{head(viewChoice('agents'))}
       {view && <AgentPanel view={view} version={chatVersion + '/' + agentsVersion} compact={phone} chat={toChat} go={path => navigate(path)}/>}</> :
     route.view === 'canvas' ? <Canvas key={conv} conversation={conv} version={canvasVersion} frame={route.frame} add={addComment}

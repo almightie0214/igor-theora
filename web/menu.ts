@@ -81,7 +81,7 @@ function useLongPress(open: (button: HTMLButtonElement, x: number, y: number) =>
 }
 
 /** A button with a secondary menu opened by right click, long press or keyboard. */
-export function useContextMenu<T extends HTMLElement = HTMLSpanElement>(open: () => void, enabled = true) {
+export function useContextMenu<T extends HTMLElement = HTMLSpanElement>(open: (e: MouseEvent) => void, enabled = true) {
   const {show, setShow, box, onKeyDown} = useMenu<T>()
   const [point, setPoint] = useState({x: 0, y: 0})
   const touch = useLongPress(menu)
@@ -123,7 +123,7 @@ export function useContextMenu<T extends HTMLElement = HTMLSpanElement>(open: ()
     onClick(e: MouseEvent<HTMLButtonElement>) {
       if (touch.suppressClick.current) {e.preventDefault(); touch.suppressClick.current = false; return}
       setShow(false)
-      open()
+      open(e)
     },
     onContextMenu: touch.contextMenu,
     onKeyDown(e: KeyboardEvent<HTMLButtonElement>) {

@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import type { Item, Pending } from './conversation'
-import { button, choices, ConsoleSocket, conversation, element, moveDownAndBack, open, reply, sendEvent, setWidth, stamp, task, taskDetails, usage, visible, write } from './console_fixture'
+import { button, choices, ConsoleSocket, conversation, element, moveDownAndBack, open, press, reply, sendEvent, setWidth, stamp, task, taskDetails, usage, visible, write } from './console_fixture'
 
 async function openSection(name: string) {
   ;(await element('nav button.quota')).click()
@@ -273,7 +273,7 @@ it('읽을 수 없는 인증 파일의 경로를 보고 해당 계정을 제거�
   await element('button.quota[title="OpenAI 로그인 없음"] .quota-alert')
 })
 
-it('할 일 손잡이에 초점을 둔 채 같은 항목을 연달아 옮긴다', async () => {
+it('할 일을 손잡이로 연달아 옮기고, 더하고, 지운 것을 되돌린다', async () => {
   const todos = ['첫째','둘째','셋째'].map(body => ({body,status:'todo' as const}))
   const path = conversation({todos})
   const save = vi.fn((req:RequestInit) => {
@@ -283,7 +283,18 @@ it('할 일 손잡이에 초점을 둔 채 같은 항목을 연달아 옮긴다'
   reply('/api/conversations/spring/todos',save)
   await open(path)
   moveDownAndBack(await button('할 일 1 순서 변경'),row => row.querySelector<HTMLInputElement>('input[type=text]')!.value)
-  await vi.waitFor(() => expect(JSON.parse(String(save.mock.lastCall?.[0].body)).items).toEqual(todos))
+  const saved = (items: object[]) => vi.waitFor(() => expect(JSON.parse(String(save.mock.lastCall?.[0].body)).items).toEqual(items))
+  await saved(todos)
+  const adding = await element('input[aria-label="할 일 더하기"]') as HTMLInputElement
+  write(adding,' 넷째 ')
+  press(adding,'Enter')
+  const all = [...todos,{body:'넷째',status:'todo'}]
+  await saved(all)
+  expect(adding.value).toBe('')
+  ;(await button('할 일 2 지우기')).click()
+  await saved(all.toSpliced(1,1))
+  ;(await element('[role=status] button','실행 취소')).click()
+  await saved(all)
 })
 
 it('behavior K4: the inbox offers all, intervention, landing, stop and unread filters', async () => {
@@ -815,7 +826,7 @@ it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·T
   expect(rows.split('VITE ready in 412 ms')).toHaveLength(2)
   expect(rows).not.toContain('다시 연결하는 중')
   again.receive(JSON.stringify({end: '끝남 · 종료 코드 0'}))
-  await element('.term .xterm-rows', '[끝남 · 종료 코드 0]')
+  await element('.terminal-view', '끝남 · 종료 코드 0')
   expect((await element('.term[role=textbox]')).getAttribute('aria-readonly')).toBe('true')
   expect([...socket.sent, ...again.sent]).toEqual([])
   expect(terminals.mock.calls.every(([options]) => options?.method !== 'POST')).toBe(true)

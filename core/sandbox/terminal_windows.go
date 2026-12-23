@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"sync"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 
@@ -90,6 +91,21 @@ func (t *Terminal) Resize(cols, rows int) error {
 		return nil // the shell ended
 	}
 	return windows.ResizePseudoConsole(t.console, size(cols, rows))
+}
+
+// Busy says whether something the shell started still runs. Only those join the job beside the shell.
+func (t *Terminal) Busy() (bool, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.console == 0 {
+		return false, nil // the shell ended
+	}
+	var in struct {
+		userTime, kernelTime, periodUserTime, periodKernelTime int64
+		pageFaults, processes, active, terminated              uint32
+	}
+	err := windows.QueryInformationJobObject(t.job, windows.JobObjectBasicAccountingInformation, uintptr(unsafe.Pointer(&in)), uint32(unsafe.Sizeof(in)), nil)
+	return in.active > 1, err
 }
 
 func (t *Terminal) release() error {

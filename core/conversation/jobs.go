@@ -1,7 +1,6 @@
 package conversation
 
 import (
-	"fmt"
 	"slices"
 	"sync"
 	"time"
@@ -42,7 +41,7 @@ func (x *executor) dropJob(w *sandbox.Worker, id uint64) {
 	x.l.mu.Lock()
 	x.jobs = slices.DeleteFunc(x.jobs, func(j *Job) bool {
 		if j.worker == w && j.id == id {
-			j.output.finish("시작하지 못함")
+			j.output.finish(lang.Errorf("시작하지 못함"))
 			return true
 		}
 		return false
@@ -104,14 +103,14 @@ func (x *executor) endJobs(w *sandbox.Worker, id uint64, end sandbox.Result) {
 	}
 }
 
-func jobEnd(end sandbox.Result) string {
+func jobEnd(end sandbox.Result) error {
 	switch end.Stopped {
 	case "":
-		return fmt.Sprintf("끝남 · 종료 코드 %d", end.Exit)
+		return lang.Errorf("끝남 · 종료 코드 %d", end.Exit)
 	case "closed":
-		return "세션이 끝나 멈춤"
+		return lang.Errorf("세션이 끝나 멈춤")
 	}
-	return "멈춤 · " + end.Stopped
+	return lang.Errorf("멈춤 · %s", end.Stopped)
 }
 
 // BackgroundOutput is the output of background command n of the conversation's open session.

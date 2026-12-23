@@ -20,8 +20,8 @@ export interface Action {
   terminal?: true
   /** The part of the screen that has the focus reads this key itself; the list only tells of it. */
   told?: true
-  /** The key is this act's only while the message box has the focus; elsewhere it is the browser's. */
-  inBox?: true
+  /** The key is this act's only while the focus is in this part of the screen; elsewhere it is the browser's. */
+  only?: '.edit' | '.terminal-view'
 }
 
 /** Every act a person can start with a key or by name. The keys, their list, the find window, the slash menu and the
@@ -44,6 +44,7 @@ const table = {
   side: {name: say('옆 막대 여닫기'), group: 'screen', key: 'Ctrl+B', icon: 'side'},
   panel: {name: say('패널 여닫기'), group: 'screen', key: 'Ctrl+J', icon: 'panel'},
   toggleTerminal: {name: say('터미널 여닫기'), group: 'screen', key: 'Ctrl+`', icon: 'term', terminal: true},
+  findOutput: {name: say('터미널에서 찾기'), group: 'screen', key: 'Ctrl+F', icon: 'search', terminal: true, only: '.terminal-view'},
   agents: {name: say('관계도'), group: 'screen', key: 'Alt+1', icon: 'graph', view: true, terminal: true},
   changes: {name: say('변경'), group: 'screen', key: 'Alt+2', icon: 'changes', view: true, terminal: true},
   canvas: {name: say('캔버스'), group: 'screen', key: 'Alt+3', icon: 'canvas', view: true, terminal: true},
@@ -59,11 +60,11 @@ const table = {
   later: {name: say('끝나면 전달'), group: 'box', key: 'Ctrl+Enter', told: true},
   newline: {name: say('줄바꿈#입력'), group: 'box', key: 'Shift+Enter', told: true},
   stop: {name: say('응답 멈춤'), group: 'box', key: 'Esc', icon: 'stop'},
-  past: {name: say('지난 말 찾기'), group: 'box', key: 'Ctrl+R', icon: 'undo', inBox: true},
-  aside: {name: say('쓰던 글 치워 두기'), group: 'box', key: 'Ctrl+S', icon: 'stash', inBox: true},
+  past: {name: say('지난 말 찾기'), group: 'box', key: 'Ctrl+R', icon: 'undo', only: '.edit'},
+  aside: {name: say('쓰던 글 치워 두기'), group: 'box', key: 'Ctrl+S', icon: 'stash', only: '.edit'},
   wide: {name: say('입력창 넓히기'), group: 'box', key: 'Ctrl+E', icon: 'max'},
   quote: {name: say('고른 글 인용'), group: 'box', key: "Ctrl+'", icon: 'quote', terminal: true},
-  mode: {name: say('권한 모드 바꾸기'), group: 'box', key: 'Shift+Tab', icon: 'shield', inBox: true},
+  mode: {name: say('권한 모드 바꾸기'), group: 'box', key: 'Shift+Tab', icon: 'shield', only: '.edit'},
   model: {name: say('모델 고르기'), group: 'box', key: 'Ctrl+Shift+M', icon: 'cube'},
   effort: {name: say('추론 수준 바꾸기'), group: 'box', key: 'Ctrl+Shift+E', icon: 'sliders'},
   pick: {name: say('선택지 고르기'), group: 'card', key: '1~9', told: true},
@@ -157,7 +158,7 @@ export function listenKeys() {
     // A control that names the key as its own gets it, as a reorder handle does.
     if (!id || at.getAttribute?.('aria-keyshortcuts')?.replaceAll('Arrow', '').split(' ').includes(key)) return
     const action = actions[id]
-    if (at.closest?.('.term') && !action.terminal || !action.window && covered() || action.inBox && !at.closest?.('.edit')) return
+    if (at.closest?.('.term') && !action.terminal || !action.window && covered() || action.only && !at.closest?.(action.only)) return
     // One the screen cannot do now still keeps the browser from printing or opening its own list.
     e.preventDefault()
     e.stopPropagation()

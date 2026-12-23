@@ -14,6 +14,15 @@ import (
 	"github.com/coder/websocket"
 )
 
+// shellTab is a shell tab as the terminal view lists it.
+type shellTab struct {
+	N    int    `json:"n"`
+	Name string `json:"name"`
+	Busy bool   `json:"busy,omitempty"` // something the shell started still runs
+	End  string `json:"end,omitempty"`  // why the shell ended, once it has
+	Exit int    `json:"exit,omitempty"`
+}
+
 // terminalRoutes serve the panel's terminal view: the conversation's shell tabs, and its
 // background commands' output as read-only tabs. A console token is the PC's shell.
 func (a *consoleAPI) terminalRoutes(mux *http.ServeMux) {
@@ -35,14 +44,28 @@ func (a *consoleAPI) terminalRoutes(mux *http.ServeMux) {
 		},
 		"GET /api/conversations/{id}/terminals": a.look(func(r *http.Request) (any, error) {
 			id := r.PathValue("id")
-			return map[string]any{"tabs": a.conversations.Terminals(id), "background": a.conversations.Background(id), "run": a.conversations.TerminalRun()}, nil
+			tabs := []shellTab{}
+			for _, t := range a.conversations.Terminals(id) {
+				tab := shellTab{N: t.N, Name: t.Name}
+				if end := t.Ended(); end != nil {
+					tab.End, tab.Exit = a.language().Error(end), t.Exit()
+				} else {
+					tab.Busy = t.Busy()
+				}
+				tabs = append(tabs, tab)
+			}
+			return map[string]any{"tabs": tabs, "background": a.conversations.Background(id), "run": a.conversations.TerminalRun()}, nil
 		}),
 		"POST /api/conversations/{id}/terminals": a.look(func(r *http.Request) (any, error) {
 			var b struct{ Cols, Rows int }
 			if err := decode(r, &b, 1024); err != nil {
 				return nil, err
 			}
-			return a.conversations.OpenTerminal(r.PathValue("id"), b.Cols, b.Rows)
+			tab, err := a.conversations.OpenTerminal(r.PathValue("id"), b.Cols, b.Rows)
+			if err != nil {
+				return nil, err
+			}
+			return shellTab{N: tab.N, Name: tab.Name}, nil
 		}),
 		"DELETE /api/conversations/{id}/terminals/{n}": func(r *http.Request) (any, error) {
 			n, err := strconv.Atoi(r.PathValue("n"))
@@ -132,7 +155,7 @@ func (a *consoleAPI) screenSocket(find func(id, n string) (*conversation.Screen,
 						err = tab.Resize(size.Cols, size.Rows)
 					}
 				}
-				if err != nil && screen.Ended() == "" {
+				if err != nil && screen.Ended() == nil {
 					c.Close(websocket.StatusInternalError, closeReason(a.language().Error(err)))
 					return
 				}
@@ -149,12 +172,12 @@ func (a *consoleAPI) screenSocket(find func(id, n string) (*conversation.Screen,
 			}
 		}
 		why := screen.Ended()
-		if why == "" {
+		if why == nil {
 			// The page fell behind the output; it attaches again and reads the kept output.
 			c.Close(websocket.StatusTryAgainLater, "")
 			return
 		}
-		endScreen(ctx, c, why)
+		endScreen(ctx, c, a.language().Error(why))
 	}
 }
 

@@ -1,9 +1,6 @@
 import { expect, it, vi } from 'vitest'
-import { button, choices, conversation, element, open, reply, sendEvent, stamp, task, visible, write } from './console_fixture'
+import { button, choices, ConsoleSocket, conversation, element, open, press, reply, sendEvent, stamp, task, visible, write } from './console_fixture'
 
-function press(input: HTMLElement, key: string) {
-  input.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles:true, cancelable:true}))
-}
 const message = async () => await visible('textarea[aria-label="메시지"]') as HTMLTextAreaElement
 
 it('메시지 중간에서 파일과 대화, 터미널을 참조해 보낸다', async () => {
@@ -492,4 +489,49 @@ it('질문 카드는 숫자로 고르고 Enter와 Tab으로 다음 질문에 가
   press(own, 'Enter')
   await vi.waitFor(() => expect(post).toHaveBeenCalledOnce())
   expect(JSON.parse(String(post.mock.calls[0][0].body))).toEqual({decision: 'answer', answers: {'어떤 표지?': ['초록'], '무엇을 인쇄?': ['지도', '목차', '색인']}})
+})
+
+it('터미널 출력에서 찾고, 도는 탭은 두 번 눌러 닫고, 끝난 셸을 다시 시작한다', async () => {
+  let tabs: object[] = [{n:1,name:'셸'},{n:2,name:'셸 2',busy:true}]
+  const list = vi.fn((options?: RequestInit) => {
+    if (options?.method === 'POST') { tabs = [...tabs,{n:3,name:'셸 3'}]; return Response.json({n:3,name:'셸 3'}) }
+    return Response.json({tabs,background:[],run:'one'})
+  })
+  const closed = vi.fn()
+  reply('/api/conversations/spring/terminals', list)
+  for (const n of [1,2]) reply('/api/conversations/spring/terminals/' + n, () => { closed(n); tabs = tabs.filter(t => (t as {n:number}).n !== n); return Response.json({ok:true}) })
+  await open(conversation() + '/panel/terminal?shell=1')
+  await vi.waitFor(() => expect(ConsoleSocket.opened).toHaveLength(1))
+  const print = (text: string) => ConsoleSocket.opened[0].receive(new TextEncoder().encode(text))
+  print('시험 실패 web/Panel.tsx:12\r\n다시 실패\r\nhttps://example.test/a 끝\r\n')
+  await element('.term .xterm-rows', '다시 실패')
+  // The address and the path are marked as something to press.
+  await vi.waitFor(() => expect(document.querySelectorAll('.term-marks .link')).toHaveLength(2))
+
+  const terminal = await visible('.term')
+  terminal.dispatchEvent(new KeyboardEvent('keydown', {code:'KeyF', key:'f', ctrlKey:true, bubbles:true, cancelable:true}))
+  const words = await visible('input[aria-label="터미널에서 찾기"]') as HTMLInputElement
+  const count = () => document.querySelector('.terminal-view [role=search] [role=status]')?.textContent
+  write(words, '실패')
+  await vi.waitFor(() => expect(count()).toBe('2/2'))
+  press(words, 'Enter')
+  await vi.waitFor(() => expect(count()).toBe('1/2'))
+  print('또 실패\r\n')
+  await vi.waitFor(() => expect(count()).toBe('1/3'))
+  press(words, 'Escape')
+  await vi.waitFor(() => expect(words.isConnected).toBe(false))
+
+  ;(await button('셸 2 탭 닫기')).click()
+  const sure = await visible('.terminal-view button', '도는 중 · 닫기')
+  expect(closed).not.toHaveBeenCalled()
+  sure.click()
+  await vi.waitFor(() => expect(closed).toHaveBeenCalledWith(2))
+
+  tabs = [{n:1,name:'셸',end:'셸이 끝남 · 종료 코드 3',exit:3}]
+  sendEvent('terminal', {conversation:'spring'})
+  await element('.terminal-view', '셸이 끝남 · 종료 코드 3')
+  ;(await visible('.terminal-view button', '다시 시작')).click()
+  await vi.waitFor(() => expect(closed).toHaveBeenLastCalledWith(1))
+  await visible('[role=tab][aria-selected=true]', '셸 3')
+  expect(document.querySelector('.terminal-view')?.textContent).not.toContain('종료 코드')
 })

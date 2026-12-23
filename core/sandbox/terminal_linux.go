@@ -21,6 +21,7 @@ import (
 
 type terminalSys struct {
 	pty    *os.File
+	keeper int   // KeepTerminal's process
 	failed error // what KeepTerminal could not clean up, published by closing done
 }
 
@@ -56,7 +57,7 @@ func StartTerminal(worker, dir string, cols, rows int) (*Terminal, error) {
 		return nil, err
 	}
 	t := &Terminal{Name: filepath.Base(shell), done: make(chan struct{}),
-		terminalSys: terminalSys{pty: os.NewFile(uintptr(fd), "/dev/ptmx")}}
+		terminalSys: terminalSys{pty: os.NewFile(uintptr(fd), "/dev/ptmx"), keeper: cmd.Process.Pid}}
 	go func() {
 		cmd.Wait()
 		t.exit = cmd.ProcessState.ExitCode()
@@ -210,6 +211,32 @@ func (t *Terminal) Resize(cols, rows int) error {
 
 func (t *Terminal) Read(p []byte) (int, error)  { return t.pty.Read(p) }
 func (t *Terminal) Write(p []byte) (int, error) { return t.pty.Write(p) }
+
+// Busy says whether something the shell started still runs: a child of the shell, or an
+// orphan KeepTerminal adopted beside it.
+func (t *Terminal) Busy() (bool, error) {
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return false, err
+	}
+	parents := map[int]int{}
+	for _, entry := range entries {
+		if pid, err := strconv.Atoi(entry.Name()); err == nil {
+			if state, parent, _, err := processStat(pid); err == nil && state != "Z" {
+				parents[pid] = parent
+			}
+		}
+	}
+	kept := 0
+	for _, parent := range parents {
+		if parent == t.keeper {
+			kept++
+		} else if parents[parent] == t.keeper {
+			return true, nil
+		}
+	}
+	return kept > 1, nil
+}
 
 // release closes the terminal; the hangup has KeepTerminal end everything and exit.
 func (t *Terminal) release() error {

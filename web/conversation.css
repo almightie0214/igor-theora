@@ -274,6 +274,11 @@
 .todo-list input[type=text]{min-width:0;flex:1;background:transparent;border:0;color:var(--ink);font:inherit}
 .todo-list select{color:var(--soft);font-size:12px}
 @media (max-width:759.98px){.todo-list :is(select,input){min-height:44px}.todo-list input[type=checkbox]{min-width:24px}}
+.todo-list li .ib{opacity:0} .todo-list li:is(:hover,:focus-within) .ib{opacity:1} @media(hover:none){.todo-list li .ib{opacity:1}}
+.todo-list li:has(input:checked) input[type=text]{color:var(--muted)}
+.todo-new{display:flex;align-items:center;gap:6px;padding:4px 4px 4px 26px;color:var(--muted)}
+.todo-new input{flex:1;min-width:0;height:30px;border:0;outline:0;background:none;color:var(--ink);font:inherit}
+@media (max-width:759.98px){.todo-new input{height:44px}}
 .todo-list small{color:var(--muted);margin:0 6px}
 .tline .st{flex:0 1 auto;min-width:0;max-width:48%;overflow:hidden;text-overflow:ellipsis}
 .tline .tt{min-width:min(40%,10em)}

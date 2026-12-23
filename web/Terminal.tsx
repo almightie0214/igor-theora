@@ -3,15 +3,20 @@ import { useEffect, useRef, useState } from 'react'
 import { Terminal as XTerm } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
+import { tip, useActions } from './actions'
 import { conversationEndpoint, errorText, request } from './api'
+import { outside } from './FileLink'
 import { ErrorBand } from './Panel'
 import { Icon, IconButton } from './icons'
+import { SureButton } from './Modal'
 import { offerSelection } from './selection'
+import { markOutput, type Pressed } from './terminalMarks'
 import { useRead } from './useRead'
 import './terminal.css'
 import { say } from './text'
 
-interface Shell { n: number; name: string; end?: string }
+/** busy: something it started still runs. end: why the shell ended, with its exit code when that is not 0. */
+interface Shell { n: number; name: string; busy?: boolean; end?: string; exit?: number }
 /** GET /api/conversations/{id}/terminals. run is the console run the numbers are from. */
 interface Terminals { tabs: Shell[]; background: Job[]; run: string }
 /** The open tab: a shell by its number, or a background command's read-only output by its number. */
@@ -25,9 +30,17 @@ const themeOf = (el: Element) => ({background: css(el, '--recess'), foreground: 
   cursorAccent: css(el, '--recess'), selectionBackground: css(el, '--sel')})
 
 /** One tab's screen: xterm over the console's WebSocket. A read-only screen shows a background command's output. */
-function Screen({url, readOnly, phone}: {url: string; readOnly: boolean; phone: boolean}) {
+function Screen({url, readOnly, phone, finding, closeFind, press, onEnd}: {
+  url: string; readOnly: boolean; phone: boolean; finding: boolean; closeFind: () => void
+  press: (e: MouseEvent, link: Pressed) => void; onEnd: (why: string) => void
+}) {
   const box = useRef<HTMLDivElement>(null)
   const term = useRef<XTerm>(null)
+  const marks = useRef<ReturnType<typeof markOutput>>(null)
+  const latest = useRef({press, onEnd})
+  latest.current = {press, onEnd}
+  const [words, setWords] = useState('')
+  const [at, setAt] = useState([0, 0])
   const send = useRef<(data: string) => void>(() => {})
   const ctrlNext = useRef(false)
   const [ctrl, setCtrl] = useState(false)
@@ -47,6 +60,7 @@ function Screen({url, readOnly, phone}: {url: string; readOnly: boolean; phone: 
     screen.loadAddon(fit)
     screen.open(host)
     term.current = screen
+    marks.current = markOutput(screen, (e, link) => latest.current.press(e, link))
     const recolor = new MutationObserver(() => { screen.options.theme = themeOf(host) })
     recolor.observe(document.documentElement, {attributes: true, attributeFilter: ['class']})
     let socket: WebSocket, stopped = false, ended = false, retry = 0, delay = 250
@@ -66,7 +80,7 @@ function Screen({url, readOnly, phone}: {url: string; readOnly: boolean; phone: 
       socket.onmessage = e => {
         if (typeof e.data === 'string') {
           ended = true
-          screen.write('\r\n\x1b[2m[' + JSON.parse(e.data).end + ']\x1b[0m\r\n')
+          latest.current.onEnd(JSON.parse(e.data).end)
           return
         }
         // Each connection starts with the output the console kept.
@@ -112,11 +126,41 @@ function Screen({url, readOnly, phone}: {url: string; readOnly: boolean; phone: 
       typed.dispose()
       resized.dispose()
       drawn.dispose()
+      marks.current?.dispose()
       screen.dispose()
-      term.current = null
+      marks.current = term.current = null
     }
   }, [url, readOnly, phone])
+  useEffect(() => {
+    if (!finding) return
+    // A command can print without a pause: count again at most five times a second.
+    let due = 0
+    const printed = term.current!.onWriteParsed(() => {
+      due ||= window.setTimeout(() => { due = 0; if (marks.current) setAt(marks.current.again()) }, 200)
+    })
+    return () => {
+      printed.dispose()
+      clearTimeout(due)
+      marks.current?.find('')
+      setWords('')
+      term.current?.focus()
+    }
+  }, [finding])
+  const step = (by: number) => { if (marks.current) setAt(marks.current.step(by)) }
   return <>
+    {finding && <div className="tfind" role="search"><Icon name="search"/>
+      <input autoFocus value={words} placeholder={say('찾기')} aria-label={say('터미널에서 찾기')}
+        onChange={e => { setWords(e.target.value); if (marks.current) setAt(marks.current.find(e.target.value)) }}
+        onKeyDown={e => {
+          if (e.nativeEvent.isComposing || e.key !== 'Enter' && e.key !== 'Escape') return
+          e.preventDefault()
+          if (e.key === 'Escape') closeFind()
+          else step(e.shiftKey ? 1 : -1)
+        }}/>
+      <span role="status">{words && at.join('/')}</span>
+      <IconButton name="up" label={say('이전 결과') + ' · Enter'} onClick={() => step(-1)}/>
+      <IconButton name="down" label={say('다음 결과') + ' · Shift+Enter'} onClick={() => step(1)}/>
+      <IconButton name="close" label={say('닫기')} onClick={closeFind}/></div>}
     <div className="term" ref={box} role="textbox" aria-label={readOnly ? say('백그라운드 명령 출력 · 읽기 전용') : say('터미널')} aria-multiline="true" aria-readonly={readOnly || undefined}/>
     {phone && <div className="keyrow" role="toolbar" aria-label={say('터미널 키')}>{keys.map(([label, seq, name]) =>
       <button key={name} title={name} aria-label={name} disabled={readOnly} {...seq ? {} : {'aria-pressed': ctrl}}
@@ -125,11 +169,16 @@ function Screen({url, readOnly, phone}: {url: string; readOnly: boolean; phone: 
 }
 
 /** §8 the panel's terminal view: the conversation's shells, then its background commands' output, read-only. */
-export function TerminalView({conversation, version, choice, choose, phone}: {conversation: string; version: string; choice: TerminalChoice; choose: (c: TerminalChoice) => void; phone: boolean}) {
+export function TerminalView({conversation, version, choice, choose, openFile, canReveal, phone}: {
+  conversation: string; version: string; choice: TerminalChoice; choose: (c: TerminalChoice) => void
+  openFile: (path: string, line?: number) => void; canReveal?: boolean; phone: boolean
+}) {
   const endpoint = conversationEndpoint(conversation) + '/terminals'
   const [changed, setChanged] = useState(0)
   const list = useRead<Terminals>(endpoint, version + '/' + changed)
   const [error, setError] = useState('')
+  const [finding, setFinding] = useState(false)
+  const [ended, setEnded] = useState({url: '', why: ''})
   const opening = useRef(false)
   const shells = list?.data?.tabs || [], jobs = list?.data?.background || []
   // A restarted console numbers its tabs from 1 again. The view keeps the run of the first
@@ -139,7 +188,7 @@ export function TerminalView({conversation, version, choice, choose, phone}: {co
   if (!attached && live) setAttached(live)
   const run = attached || live
   const restarted = !!attached && !!live && attached !== live
-  const pick = (c: TerminalChoice) => { setAttached(live); choose(c) }
+  const pick = (c: TerminalChoice) => { setAttached(live); setFinding(false); choose(c) }
   const job = jobs.find(j => j.n === choice.job)
   const shell = job ? undefined : shells.find(s => s.n === choice.shell) || shells[0]
   const create = async () => {
@@ -150,31 +199,46 @@ export function TerminalView({conversation, version, choice, choose, phone}: {co
       const tab = await request<Shell>(endpoint, {cols: 100, rows: 30})
       setChanged(v => v + 1)
       pick({shell: tab.n, job: 0})
+      return true
     } catch (e) { setError(errorText(e)) }
     finally { opening.current = false }
   }
   // The view always has a shell to type in, unless it opened on a command's output.
   const empty = !!list?.data && !shells.length && !choice.job && !restarted
   useEffect(() => { if (empty) void create() }, [empty]) // eslint-disable-line react-hooks/exhaustive-deps
-  const close = async (n: number) => {
+  const remove = async (n: number) => {
     setError('')
     try {
       await request(endpoint + '/' + n, undefined, undefined, 'DELETE')
       setChanged(v => v + 1)
-      const rest = shells.filter(s => s.n !== n)
-      if (shell?.n === n) pick({shell: rest[0]?.n || 0, job: 0})
+      return true
     } catch (e) { setError(errorText(e)) }
+  }
+  const close = async (n: number) => {
+    if (await remove(n) && shell?.n === n) pick({shell: shells.find(s => s.n !== n)?.n || 0, job: 0})
+  }
+  const restart = async () => {
+    const old = shell
+    if (await create() && old?.end) await remove(old.n)
+  }
+  function press(e: MouseEvent, {url, path, line}: Pressed) {
+    if (url) window.open(url, '_blank', 'noopener')
+    else if (!outside(e, canReveal)) openFile(path, line)
+    else request(conversationEndpoint(conversation) + '/reveal', {path}).catch(e => setError(say('탐색기에서 열 수 없음 · {error}', {error: errorText(e)})))
   }
   const path = job ? conversationEndpoint(conversation) + '/background/' + job.n + '/ws' : shell ? endpoint + '/' + shell.n + '/ws' : ''
   const url = path && run ? path + '?run=' + encodeURIComponent(run) : ''
+  const why = shell?.end || (ended.url === url ? ended.why : '')
+  useActions({findOutput: !!url && (() => setFinding(true))})
   return <div className="pbody flush terminal-view">
     {(list?.error || error) && <ErrorBand stage={say('터미널')} text={error || list!.error!}/>}
     {restarted && <ErrorBand stage={say('터미널')} text={say('콘솔이 다시 켜져 열려 있던 셸은 끝남 · 탭을 누르거나 새 터미널을 연다')}/>}
     {choice.job > 0 && list?.data && !job && <ErrorBand stage={say('터미널')} text={say('이 백그라운드 명령의 출력이 더는 없음: 세션이 끝났거나 오래된 명령')}/>}
     <div className="ttabs" role="tablist" aria-label={say('터미널 탭')}>
       {shells.map(s => <span key={'s' + s.n} className={'ttab' + (s === shell ? ' sel' : '')}>
-        <button role="tab" aria-selected={s === shell} title={s.end ? s.name + ' · ' + s.end : s.name} onClick={() => pick({shell: s.n, job: 0})}>{s.name}</button>
-        <button className="x" title={say('탭 닫기')} aria-label={say('{name} 탭 닫기', {name: s.name})} onClick={() => void close(s.n)}><Icon name="close"/></button></span>)}
+        <button role="tab" aria-selected={s === shell} title={s.end ? s.name + ' · ' + s.end : s.name} onClick={() => pick({shell: s.n, job: 0})}>
+          {s.busy && <i className="dot s6 run"/>}{s.name}</button>
+        <SureButton className="x" name={say('{name} 탭 닫기', {name: s.name})} label={<Icon name="close"/>} sure={s.busy ? say('도는 중 · 닫기') : ''} run={() => void close(s.n)}/></span>)}
       {jobs.map(j => {
         const state = !j.ended_at ? 'run pulse' : j.exit_code || j.stopped ? 'err' : 'ok'
         return <span key={'j' + j.n} className={'ttab ro' + (j === job ? ' sel' : '')}>
@@ -183,7 +247,11 @@ export function TerminalView({conversation, version, choice, choose, phone}: {co
           <JobControls conversation={conversation} job={j} run={live}/></span>
       })}
       <IconButton name="plus" label={say('새 터미널')} onClick={() => void create()}/>
+      <IconButton name="search" label={tip(say('터미널에서 찾기'), 'findOutput')} aria-pressed={finding} disabled={!url} onClick={() => setFinding(!finding)}/>
     </div>
-    {url ? <Screen key={url} url={url} readOnly={!!job} phone={phone}/> : <div className="term"/>}
+    {url ? <Screen key={url} url={url} readOnly={!!job} phone={phone} finding={finding} closeFind={() => setFinding(false)}
+      press={press} onEnd={why => setEnded({url, why})}/> : <div className="term"/>}
+    {why && <div className="tend"><i className={'dot s6 ' + ((job ? job.exit_code || job.stopped : shell?.exit) ? 'err' : 'ok')}/>{why}
+      {!job && <button type="button" className="btn" onClick={() => void restart()}><Icon name="refresh"/>{say('다시 시작')}</button>}</div>}
   </div>
 }
