@@ -52,6 +52,7 @@ svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .srow .r{color:var(--muted);font-size:12px;display:inline-flex;gap:4px;align-items:center}
 .srow svg.i{color:var(--muted)}
 .kbd{font:11px var(--mono);color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 4px}
+@media (pointer:coarse) { .kbd{display:none} }
 .cnt{min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--accent);color:var(--on-accent);font-size:11px;line-height:18px;text-align:center;font-weight:600}
 .shead{font-size:12px;color:var(--muted);padding:10px 8px 2px;display:flex;justify-content:space-between;align-items:center}
 .chat-filters{display:flex;align-items:center;flex-wrap:wrap;gap:2px;padding-top:6px}

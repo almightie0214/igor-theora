@@ -532,7 +532,8 @@ function App({desktop}: {desktop: boolean}) {
       </div>
       {sideVisible && !columns.overlay && <div {...columns.sideGrip}/>}
       <Under value={route.now}><main className="main" inert={drawer || route.now || phone && panelOpen}>
-        <header className={phone ? 'ptop' : 'head'}>{!desktop && !sideVisible && <IconButton name="side" label={say('옆 막대 열기')} title={tip(say('옆 막대 열기'), 'side')} onClick={openSidebar}/>}
+        {/* The app's title bar says everything this row would over the archive. */}
+        {!(desktop && !phone && route.archive) && <header className={phone ? 'ptop' : 'head'}>{!desktop && !sideVisible && <IconButton name="side" label={say('옆 막대 열기')} title={tip(say('옆 막대 열기'), 'side')} onClick={openSidebar}/>}
           {(!phone || desktop) && repoName && !route.archive && <span className="crumb">{repoName}</span>}
           {!desktop && renaming || <h1 className={desktop && (route.archive || (titleTask ?? view)?.title) ? 'visually-hidden' : 'ttl'}>{chatTitle}</h1>}
           {!desktop && !phone && <Standing at={standing}/>}
@@ -541,7 +542,7 @@ function App({desktop}: {desktop: boolean}) {
             {(!desktop || phone) && <NextButton waiting={queue.length} next={next}/>}
             {!desktop && phone && <IconButton name="search" label={say('찾기')} title={tip(say('찾기'), 'find')} onClick={find}/>}
             {!desktop && !route.archive && (phone || route.id || route.conversation) && <IconButton name={panelOpen ? 'panelOn' : 'panel'} label={panelOpen ? say('패널 닫기') : say('패널 열기')} title={tip(panelOpen ? say('패널 닫기') : say('패널 열기'), 'panel')} aria-expanded={panelOpen} onClick={togglePanel}/>}</div>
-        </header>
+        </header>}
         {!(phone && panelOpen) && notices}
         {cleanupError}
         {canvasError && <ErrorBand stage={say('캔버스에 넣기')} text={canvasError}/>}

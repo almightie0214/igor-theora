@@ -101,7 +101,7 @@ export default function Find({start, tasks, conversations, live, projects, here,
     ].filter(r => has(r.name, query)))
   }
   const kinds: [FindKind, string][] = [['all', say('전체')], ['chats', say('대화')], ...tasks.length ? [['tasks', 'Task'] as [FindKind, string]] : [],
-    ...repo ? [['files', say('파일#여럿')] as [FindKind, string]] : [], ['stars', say('별표')], ['actions', say('동작')]]
+    ...repo ? [['files', say('파일#여럿')] as [FindKind, string]] : [], ['stars', say('별표#여럿')], ['actions', say('동작')]]
   function type(value: string) {
     const command = value.startsWith('>')
     if (command) setKind('actions')
