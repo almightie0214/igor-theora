@@ -8,7 +8,7 @@ interface Place { id: number; off: number; last: number }
 const places = new Map<string, Place>()
 
 /** Brings the person back to where they were in a conversation when it comes in sight again. What is drawn late above that
- * place does not move it, until the person does something there. */
+ * place does not move it, until the person does something there. Returns the place that is held so. */
 export function usePlace(conversation: string, {chat, bottom, shown, last, first, free, load}: {
   chat: RefObject<HTMLDivElement | null>; /** Whether the conversation follows its end. */ bottom: RefObject<boolean>
   shown: boolean; /** The latest words and the first item read. */ last: number; first: number
@@ -56,4 +56,5 @@ export function usePlace(conversation: string, {chat, bottom, shown, last, first
       for (const kind of acts) stage.removeEventListener(kind, letGo, true)
     }
   }, [])
+  return held
 }

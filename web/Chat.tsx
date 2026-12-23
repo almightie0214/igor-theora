@@ -212,7 +212,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
       position.current = undefined
     } else if (bottom.current) toEnd()
   },[view,stream,older])
-  usePlace(view.id, {chat, bottom, shown, first: items[0]?.id ?? 0, free: !anchor && !finding && !news, load: () => void previous(200),
+  const held = usePlace(view.id, {chat, bottom, shown, first: items[0]?.id ?? 0, free: !anchor && !finding && !news, load: () => void previous(200),
     last: items.findLast(it => ['human','assistant','question','permission'].includes(it.kind))?.id ?? 0})
   // A late change card or a resized composer can move the bottom without a scroll event.
   useLayoutEffect(() => {
@@ -407,7 +407,8 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
         // gets shorter pulls the place up with it and can be longer again before this event comes.
         // The browser itself moves the place it was given by less than a pixel, to fit a scaled screen.
         const redrawn = box.scrollHeight !== scrolled.current.height
-        if (distance < 24) bottom.current = true
+        // The end also comes to a place that is held, when what was read above it turns out shorter.
+        if (distance < 24 && !held.current) bottom.current = true
         else if (!redrawn && box.scrollTop < scrolled.current.top - 1) bottom.current = false
         if (distance < 24 || redrawn) scrolled.current = {top: box.scrollTop, height: box.scrollHeight}
         setAway(distance >= 120)
