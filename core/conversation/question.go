@@ -5,13 +5,16 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/session"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 type Question struct {
@@ -96,31 +99,96 @@ func (q *Question) checkOptions() error {
 	return nil
 }
 
-func questionOutput(questions []Question, answers map[string][]string) (string, error) {
-	if len(answers) != len(questions) {
-		return "", lang.Errorf("모든 질문에 답이 필요함")
+// AttachToAsk keeps a file for the answer to an open question. It goes when the question closes, whether sent or not.
+func (e *Engine) AttachToAsk(ctx context.Context, id, pid, name string, data []byte) (store.WordFile, error) {
+	e.mu.Lock()
+	l := e.active[id]
+	e.mu.Unlock()
+	if l == nil {
+		return store.WordFile{}, lang.Errorf("기다리는 물음이 없음")
+	}
+	f, err := e.AttachFile(ctx, id, name, data)
+	if err != nil {
+		return f, err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if p := l.pending; p != nil && p.ID == pid && p.Kind == "question" {
+		p.attached = append(p.attached, f)
+		return f, nil
+	}
+	e.dropDraftFiles(filepath.Join(l.c.Dir, draftFolder), store.HumanWord{Files: []store.WordFile{f}})
+	return store.WordFile{}, lang.Errorf("기다리는 물음이 없음")
+}
+
+// answerQuestion hands the answers to the model. Attached files follow as the person's next words: a tool's output
+// carries only text to some providers, and words stay when the context is compacted.
+func (l *live) answerQuestion(p *Pending, a Answer) error {
+	if a.Decision != "answer" {
+		return lang.Errorf("질문에 대한 답이 필요함")
+	}
+	output, answers, files, err := questionOutput(p.Questions, a)
+	if err != nil {
+		return err
+	}
+	if len(files) > 0 {
+		w, err := prepareWord("", files)
+		if err != nil {
+			return err
+		}
+		made, err := saveWord(l.c.Dir, w, filepath.Join(l.c.Dir, draftFolder))
+		if err != nil {
+			return err
+		}
+		if _, err := l.Store.AddHumanWord(l.c.ID, w); err != nil {
+			return errors.Join(err, discardWord(l.c.Dir, made))
+		}
+	}
+	return l.finishAsk(a.Decision, map[string]any{"answers": answers}, askResult{text: output})
+}
+
+// questionOutput is the answers as the model reads them, as the screen shows them later, and the files attached to them.
+func questionOutput(questions []Question, a Answer) (output string, shown map[string][]string, files []store.WordFile, err error) {
+	if len(a.Answers) != len(questions) {
+		return "", nil, nil, lang.Errorf("모든 질문에 답이 필요함")
 	}
 	var out strings.Builder
 	out.WriteString("사람의 답:")
+	shown = map[string][]string{}
 	for _, q := range questions {
-		values := answers[q.Question]
-		if len(values) == 0 {
-			return "", lang.Errorf("모든 질문에 답이 필요함")
+		formatted, err := q.answered(a.Answers[q.Question], len(a.Files[q.Question]) > 0)
+		if err != nil {
+			return "", nil, nil, err
 		}
-		if !q.MultiSelect && len(values) != 1 {
-			return "", lang.Errorf("이 질문에는 하나만 고를 수 있음")
+		names := slices.Clone(a.Answers[q.Question])
+		for _, f := range a.Files[q.Question] {
+			names, formatted = append(names, f.Name), append(formatted, "붙인 파일 "+f.Name)
 		}
-		var formatted []string
-		for _, value := range values {
-			if strings.TrimSpace(value) == "" {
-				return "", lang.Errorf("답이 비어 있음")
-			}
-			if !slices.ContainsFunc(q.Options, func(o QuestionOption) bool { return o.Label == value }) {
-				value = "직접 씀: " + value
-			}
-			formatted = append(formatted, value)
-		}
+		shown[q.Question], files = names, append(files, a.Files[q.Question]...)
 		fmt.Fprintf(&out, "\n- %q = %q", q.Question, strings.Join(formatted, ", "))
 	}
-	return out.String(), nil
+	if len(files) > 0 {
+		out.WriteString("\n붙인 파일은 적은 순서대로 바로 뒤의 사람 말에 있다.")
+	}
+	return out.String(), shown, files, nil
+}
+
+func (q *Question) answered(values []string, attached bool) ([]string, error) {
+	if len(values) == 0 && !attached {
+		return nil, lang.Errorf("모든 질문에 답이 필요함")
+	}
+	if !q.MultiSelect && len(values) > 1 {
+		return nil, lang.Errorf("이 질문에는 하나만 고를 수 있음")
+	}
+	var formatted []string
+	for _, value := range values {
+		if strings.TrimSpace(value) == "" {
+			return nil, lang.Errorf("답이 비어 있음")
+		}
+		if !slices.ContainsFunc(q.Options, func(o QuestionOption) bool { return o.Label == value }) {
+			value = "직접 씀: " + value
+		}
+		formatted = append(formatted, value)
+	}
+	return formatted, nil
 }

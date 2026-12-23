@@ -5,8 +5,8 @@ import { modeHelp, modes, type Mode, type Conversation, type Pending, type View,
 import { availableModel, ChatModel, useChatModels, type Target } from './ChatModel'
 import { Icon, IconButton, type Shape } from './icons'
 import { useComposerMenu } from './ComposerMenu'
-import { FileChips, TextWindow } from './FileChips'
-import { ImageViewer } from './ImageViewer'
+import { Attachments, attachAll, takesFiles } from './Attachments'
+import { TextWindow } from './FileChips'
 import { useRead } from './useRead'
 import type { CardPanelProps } from './Chat'
 import type { PanelComment } from './Code'
@@ -29,14 +29,6 @@ const PastWords = lazy(() => import('./PastWords'))
 const Allowed = lazy(() => import('./Allowed'))
 const Projects = lazy(() => import('./Projects'))
 
-const maxBytes = 10*1024*1024
-// The server names a stored picture after what it is.
-const isPicture = (f: DraftFile) => /\.(png|jpg|gif|webp)$/.test(f.stored)
-
-/** Marks a drag that starts in the console. Only files dragged in from outside attach: a picture dragged within the
- * page (a thumbnail, the viewer) carries itself as a file, and dropping it here would attach a copy. */
-export const pageDragType = 'application/x-theora-page'
-const fromPage = (data: DataTransfer) => Array.from(data.types).includes(pageDragType)
 // A waiting word: when it goes, or withdraw it. It leaves the list once delivered.
 function WaitingWord({word,conversation,refresh,fail}: {word: Waiting; conversation: string; refresh: () => void; fail: (error: string) => void}) {
   const [busy,setBusy] = useState(false)
@@ -88,7 +80,6 @@ export function Composer({view,cli,project,projects,conversations,listed,account
   const {words, stash, error: draftError, sending: busy} = useSyncExternalStore(draft.subscribe,draft.read)
   const {text,files,comments} = words
   const filled = hasWords(words)
-  const images = files.filter(isPicture), papers = files.filter(f => !isPicture(f))
   const {send: sendKey} = usePreferences()
   const [error,setError] = useState('')
   const [reading,setReading] = useState(0)
@@ -128,14 +119,10 @@ export function Composer({view,cli,project,projects,conversations,listed,account
   }
   async function attachments(list: File[]) {
     setReading(n => n+1)
-    // The server refuses a larger file by breaking the upload off, and the browser would show only that.
-    const results = await Promise.allSettled(list.map(async file => {
-      if (file.size > maxBytes) throw new Error(say('{name} · 파일 하나는 10MiB까지 붙일 수 있습니다', {name: file.name}))
-      return draft.attach(file)
-    }))
+    const {kept,error} = await attachAll(list,draft.attach)
     setReading(n => n-1)
-    setError(results.flatMap(r => r.status === 'rejected' ? [errorText(r.reason)] : []).join('\n'))
-    draft.change({files: [...draft.read().words.files,...results.flatMap(r => r.status === 'fulfilled' ? [r.value] : [])]})
+    setError(error)
+    draft.change({files: [...draft.read().words.files,...kept]})
   }
   function attachWords(pasted: string) {
     const n = pasted.trimEnd().split(/\r\n?|\n/).length
@@ -237,15 +224,12 @@ export function Composer({view,cli,project,projects,conversations,listed,account
       <IconButton name="trash" label={say('지우기')} disabled={busy} onClick={() => draft.drop(aside)}/></div>)}
     {!!view?.waiting.length && <div className="waiting" role="list" aria-label={say('전달 대기')}>
     {view.waiting.map(w => <div role="listitem" key={w.seq}><WaitingWord word={w} conversation={view.id} refresh={refresh} fail={setError}/></div>)}</div>}
-    <div className="cbox" onDragOver={e => {e.preventDefault(); if (fromPage(e.dataTransfer)) e.dataTransfer.dropEffect = 'none'}}
-      onDrop={e => {e.preventDefault(); if (!busy && !fromPage(e.dataTransfer)) void attachments(Array.from(e.dataTransfer.files))}}>
+    <div className="cbox" {...takesFiles(list => {if (!busy) void attachments(list)})}>
     {menu.list}
     {!!comments.length && <div className="cchips">{comments.map((c,i) => <span className="cchip" key={i}>
       <button className="go" title={commentWords(c).slice(0,300)} onClick={() => c.path || c.canvas ? openComment(c) : setQuoted(c)}>{!c.path && !c.canvas && <Icon name={c.text ? 'comment' : 'quote'}/>}{c.path ? <code>{commentLine(c)}</code> : <b>{commentLine(c)}</b>}<span>· {(c.text || c.quote).replace(/\s+/g,' ')}</span></button>
       <IconButton name="close" label={say('댓글 빼기')} disabled={busy} onClick={() => draft.change({comments: comments.filter(other => other !== c)})}/></span>)}</div>}
-    {!!images.length && <ImageViewer images={images.map(f => ({name: f.name,url: draft.link(f)}))} remove={i => remove(images[i])}/>}
-    {!!papers.length && <FileChips files={papers.map(f => ({name: f.name,url: draft.link(f)}))} remove={i => remove(papers[i])}
-      unfold={(i,words) => {remove(papers[i]); draft.add(words); back()}}/>}
+    <Attachments files={files} link={draft.link} remove={remove} unfold={(file,words) => {remove(file); draft.add(words); back()}}/>
     <WordBox {...menu.input} value={text} skills={menu.skills} conversation={view?.id} aria-label={say('메시지')} readOnly={busy}
       placeholder={touch ? view || cli ? say('메시지 · Task에 전할 말도 여기에') : say('설계, 질문, Task 등록') : hint(sendKey,view,ask?.id === folded ? null : ask)}
       attach={list => void attachments(list)} pasteWords={attachWords} onChange={e => {shown.current = null; menu.input.onChange(e)}}

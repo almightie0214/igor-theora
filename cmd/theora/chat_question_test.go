@@ -12,6 +12,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/conversation"
+	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -119,6 +120,44 @@ func rejectAnswers(t *testing.T, s *chatSession, path string) {
 			t.Fatal("rejected reply closed card")
 		}
 	}
+}
+
+// Behavior: an answer of one's own takes files, which the model reads right after it. A file attached and left out goes
+// when the question closes, and none can be attached any more.
+func TestSRTChatAnswerWithFiles(t *testing.T) {
+	t.Parallel()
+	testdir.SRT(t)
+	s, provider, path := openQuestion(t)
+	attach := func(name, data string, status int) (f store.WordFile) {
+		body := s.call("POST", path+"/files?name="+name, []byte(data), status)
+		if status == 200 && json.Unmarshal(body, &f) != nil {
+			t.Fatalf("attached %s: %s", name, body)
+		}
+		return f
+	}
+	picture, note, left := attach("cover.png", string(chatPicture(t).Data), 200), attach("list.txt", "a map and an index", 200), attach("left.txt", "not this one", 200)
+	qs := cardQuestions()
+	s.call("POST", path, conversation.Answer{Decision: "answer", Answers: map[string][]string{qs[0].Question: {"이 그림처럼"}, qs[1].Question: {}},
+		Files: map[string][]store.WordFile{qs[0].Question: {picture}, qs[1].Question: {note}}}, 200)
+	next := receive(t, provider, s.events, "answered request")
+	want := "사람의 답:\n- \"어떤 표지로 할까요?\" = \"직접 씀: 이 그림처럼, 붙인 파일 cover.png\"\n- \"무엇을 인쇄할까요?\" = \"붙인 파일 list.txt\"\n붙인 파일은 적은 순서대로 바로 뒤의 사람 말에 있다."
+	if got := testdir.ToolOutput(next.input, ""); got != want {
+		t.Fatal(got)
+	}
+	words := next.input.Items[len(next.input.Items)-1]
+	if words.Role != "user" || len(words.Images) != 1 || !strings.Contains(words.Text, "a map and an index") {
+		t.Fatalf("files after the answer: %+v", words)
+	}
+	next.reply <- testdir.Text("인쇄하겠습니다.")
+	s.waitReply(s.events, s.path, "인쇄하겠습니다.")
+	shown := askEvent(t, s.view(s.path), "question", filepath.Base(path), "answer").Answers
+	if !reflect.DeepEqual(shown, map[string][]string{qs[0].Question: {"이 그림처럼", "cover.png"}, qs[1].Question: {"list.txt"}}) {
+		t.Fatalf("recorded answer: %v", shown)
+	}
+	for _, f := range []store.WordFile{picture, note, left} {
+		s.call("GET", s.path+"/drafts/files/"+f.Stored, nil, 404)
+	}
+	attach("late.txt", "too late", 400)
 }
 
 // Behavior D4: each invalid question returns a tool error without publishing a card.

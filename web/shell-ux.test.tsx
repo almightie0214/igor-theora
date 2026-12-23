@@ -685,3 +685,53 @@ it('고리는 컨텍스트가 얼마나 찼는지 보이고, 누르면 채운 �
   await vi.waitFor(() => expect(document.querySelector('.ctxring')).toBeNull())
   await visible('.branch-now', 'fix/session')
 })
+
+it('직접 쓰는 답에 파일을 붙이면 그 질문의 답으로 보내고, 선택지를 고르면 보내지 않는다', async () => {
+  const option = (label: string) => ({label, description: label + ' 설명'})
+  const questions = [
+    {header: '표지', question: '어떤 표지?', options: [option('파랑'), option('초록')]},
+    {header: '인쇄', question: '무엇을 인쇄?', options: [option('지도'), option('목차')]},
+  ]
+  const pending = {id: 'print', kind: 'question' as const, tool: 'ask_human', summary: '표지 · 인쇄', questions, rule: null, action: '', target: ''}
+  const post = vi.fn((_: RequestInit) => Response.json({ok: true}))
+  reply('/api/conversations/spring/asks/print', post)
+  reply('/api/conversations/spring/asks/print/files?name=cover.png', () => Response.json({name: 'cover.png', stored: 'A.png'}))
+  reply('/api/conversations/spring/asks/print/files?name=list.txt', () => Response.json({name: 'list.txt', stored: 'B.txt'}))
+  reply('/api/conversations/spring/asks/print/files?name=bad.bin', () => new Response('bad.bin: 붙일 수 없음', {status: 400}))
+  await open(conversation({status: 'asking', ask_kind: 'question', pending}))
+  const card = await element('.question-card')
+  const give = (...files: File[]) => {
+    const taken = new DataTransfer()
+    for (const f of files) taken.items.add(f)
+    const input = card.querySelector<HTMLInputElement>('input[type=file]')!
+    input.files = taken.files
+    input.dispatchEvent(new Event('change', {bubbles: true}))
+  }
+  const chosen = () => card.querySelector('.question-row.selected')
+  give(new File(['png'], 'cover.png'), new File(['?'], 'bad.bin'))
+  const picture = await element('.question-card .thumbs img') as HTMLImageElement
+  expect(picture.getAttribute('src')).toBe('/api/conversations/spring/drafts/files/A.png')
+  await element('.question-card [role=alert]', 'bad.bin: 붙일 수 없음')
+  expect(chosen()?.querySelector('textarea')).toBeTruthy()
+  // Files alone are an answer; an option picked instead sets them aside, and they come back with the words.
+  ;(await button('다음')).click()
+  await element('.question-card h3', '2/2')
+  give(new File(['words'], 'list.txt'))
+  await element('.question-card .files', 'list.txt')
+  ;(await element('.question-choice', '지도')).click()
+  await vi.waitFor(() => expect(chosen()?.textContent).toContain('지도'))
+  ;(await button('보내기')).click()
+  await vi.waitFor(() => expect(post).toHaveBeenCalledOnce())
+  expect(JSON.parse(String(post.mock.calls[0][0].body))).toEqual({decision: 'answer', answers: {'어떤 표지?': [], '무엇을 인쇄?': ['지도']}, files: {'어떤 표지?': [{name: 'cover.png', stored: 'A.png'}]}})
+})
+
+it('패널과 옆 막대 단추는 열려 있으면 그쪽 칸이 채워진 그림이다', async () => {
+  await open(conversation())
+  const filled = async (name: string) => !!(await button(name)).querySelector('path[fill=currentColor]')
+  expect(await filled('옆 막대 접기')).toBe(true)
+  expect(await filled('패널 열기')).toBe(false)
+  ;(await button('패널 열기')).click()
+  await visible('header button[aria-label="패널 닫기"] path[fill=currentColor]')
+  ;(await button('옆 막대 접기')).click()
+  expect(await filled('옆 막대 열기')).toBe(false)
+})

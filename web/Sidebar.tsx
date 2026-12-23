@@ -209,7 +209,7 @@ export function Sidebar(props: Props) {
     </Fragment>
   }
   return <nav className="side" aria-label={say('옆 막대')}>
-    <div className="proj">{props.collapse && <IconButton name="side" label={say('옆 막대 접기')} title={tip(say('옆 막대 접기'), 'side')} onClick={props.collapse} />}
+    <div className="proj">{props.collapse && <IconButton name="sideOn" label={say('옆 막대 접기')} title={tip(say('옆 막대 접기'), 'side')} onClick={props.collapse} />}
       <button type="button" className="projbtn" aria-haspopup="dialog" title={tip(say('프로젝트 고르기'), 'project')} onClick={() => act('project')}>
         <Icon name="folder"/><span>{project ? projectName(props.projects, project) : say('모든 프로젝트')}</span></button>
       {canGroup && <IconButton name="folders" label={say('프로젝트별 묶기')} aria-pressed={grouped} onClick={() => save({grouped: !grouped})}/>}

@@ -41,7 +41,7 @@ func (a *consoleAPI) changeDrafts(r *http.Request) (any, error) {
 	return left, clientError(err)
 }
 
-// attachFile keeps the body as a file for words not sent yet.
+// attachFile keeps the body as a file for words not sent yet, or for the answer to the open question the path names.
 func (a *consoleAPI) attachFile(r *http.Request) (any, error) {
 	name := r.URL.Query().Get("name")
 	data, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, conversation.MaxAttachment))
@@ -51,7 +51,12 @@ func (a *consoleAPI) attachFile(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	f, err := a.conversations.AttachFile(r.Context(), r.PathValue("id"), name, data)
+	var f store.WordFile
+	if ask := r.PathValue("pid"); ask != "" {
+		f, err = a.conversations.AttachToAsk(r.Context(), r.PathValue("id"), ask, name, data)
+	} else {
+		f, err = a.conversations.AttachFile(r.Context(), r.PathValue("id"), name, data)
+	}
 	return f, clientError(err)
 }
 

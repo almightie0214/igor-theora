@@ -1,4 +1,4 @@
-import { useEffect, useState, type ButtonHTMLAttributes, type Ref } from 'react'
+import { useEffect, useState, type ButtonHTMLAttributes, type ComponentProps, type Ref } from 'react'
 import { IconButton as AstryxIconButton } from '@astryxdesign/core/IconButton'
 
 import {
@@ -14,6 +14,10 @@ import {
 } from 'lucide-react'
 import { say } from './text'
 
+// A panel in view has its side of the drawing filled.
+const PanelRightOn = (props: ComponentProps<typeof PanelRight>) => <PanelRight {...props}><path fill="currentColor" stroke="none" d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4z"/></PanelRight>
+const PanelLeftOn = (props: ComponentProps<typeof PanelLeft>) => <PanelLeft {...props}><path fill="currentColor" stroke="none" d="M9 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4z"/></PanelLeft>
+
 const shapes = {
   plus: Plus, term: Terminal, graph: Network, folder: Folder, file: File, pin: Pin, unpin: PinOff, folders: Folders,
   todo: ListChecks, pencil: Pencil, grip: GripVertical, eye: Eye, eyeOff: EyeOff, code: Code,
@@ -21,7 +25,7 @@ const shapes = {
   fit: Scan, comment: MessageSquare, save: Save, send: ArrowUp, newc: SquarePen,
   arrow: ArrowRight, undo: Undo2, clip: Paperclip, stop: Square, play: Play,
   chev: ChevronRight, left: ChevronLeft, down: ChevronDown, up: ChevronUp, refresh: RefreshCw,
-  copy: Copy, panel: PanelRight, side: PanelLeft, close: X, search: Search,
+  copy: Copy, panel: PanelRight, panelOn: PanelRightOn, side: PanelLeft, sideOn: PanelLeftOn, close: X, search: Search,
   login: LogIn, lock: Lock, trash: Trash2, gear: Settings,
   user: User, cube: Box, shield: Shield, plug: Plug, book: Book,
   chart: ChartColumn, sliders: SlidersHorizontal, inbox: Inbox, back: ArrowLeft, log: SquareTerminal,

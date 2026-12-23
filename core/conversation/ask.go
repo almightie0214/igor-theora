@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/judge"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/linediff"
 	"github.com/almightie0214/igor-theora/core/permission"
+	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/core/taskloop"
 )
 
@@ -45,13 +47,15 @@ type Pending struct {
 	why       *lang.Text
 	fixed     bool // the person answers this one each time
 	change    func(context.Context) *linediff.Change
+	attached  []store.WordFile // files for the answer, which wait with the drafts until the question closes
 }
 type Answer struct {
-	Controls json.RawMessage     `json:"controls,omitempty"`
-	Answers  map[string][]string `json:"answers,omitempty"`
-	Decision string              `json:"decision"`
-	Reason   string              `json:"reason,omitempty"`
-	Rule     *permission.Rule    `json:"rule,omitempty"`
+	Controls json.RawMessage             `json:"controls,omitempty"`
+	Answers  map[string][]string         `json:"answers,omitempty"`
+	Files    map[string][]store.WordFile `json:"files,omitempty"` // by question, attached before with AttachToAsk
+	Decision string                      `json:"decision"`
+	Reason   string                      `json:"reason,omitempty"`
+	Rule     *permission.Rule            `json:"rule,omitempty"`
 }
 
 var errWords = lang.Errorf("사람이 허락하지 않고 말을 보냄. 바로 뒤의 사람 말을 읽는다.")
@@ -104,7 +108,7 @@ func (l *live) ask(ctx context.Context, p *Pending) (string, error) {
 			return reply.text, reply.err
 		}
 		err := l.Store.ConversationEvent(l.c.ID, "answer", p.Kind, "물음 취소", map[string]string{"id": p.ID, "decision": "canceled"})
-		l.pending, l.answer = nil, nil
+		l.closeAsk()
 		l.resumeWork()
 		return "", errors.Join(ctx.Err(), err)
 	}
@@ -147,8 +151,14 @@ func (l *live) finishAsk(decision string, data map[string]any, reply askResult) 
 		l.status("working", "일하는 중")
 	}
 	l.answer <- reply
-	l.pending, l.answer = nil, nil
+	l.closeAsk()
 	return nil
+}
+
+// closeAsk forgets the open ask and the files attached for its answer. The caller holds the live session lock.
+func (l *live) closeAsk() {
+	l.dropDraftFiles(filepath.Join(l.c.Dir, draftFolder), store.HumanWord{Files: l.pending.attached})
+	l.pending, l.answer = nil, nil
 }
 
 func (e *Engine) Reply(id, pid string, a Answer) error {
@@ -165,14 +175,7 @@ func (e *Engine) Reply(id, pid string, a Answer) error {
 		return lang.Errorf("기다리는 물음이 없음")
 	}
 	if p.Kind == "question" {
-		if a.Decision != "answer" {
-			return lang.Errorf("질문에 대한 답이 필요함")
-		}
-		output, err := questionOutput(p.Questions, a.Answers)
-		if err != nil {
-			return err
-		}
-		return l.finishAsk(a.Decision, map[string]any{"answers": a.Answers}, askResult{text: output})
+		return l.answerQuestion(p, a)
 	}
 	return l.answerPermission(p, a)
 }
