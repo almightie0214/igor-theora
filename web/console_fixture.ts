@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, vi } from 'vitest'
 import type { Root } from 'react-dom/client'
-import type { View } from './conversation'
+import type { Conversation, View } from './conversation'
 import type { Task } from './api'
 import type { Detail } from './detail'
 
@@ -44,6 +44,11 @@ function keepDrafts(path: string) {
 }
 
 // Serve a conversation, its list entry beside other served conversations and its read receipt, and return its browser address.
+/** A row as the server lists an archived conversation: nothing of what a live one has. */
+export function archivedConversation(id: string, title: string) {
+  const row: Conversation = {id, title, repo, status: 'idle', created_at: stamp, opened_at: stamp, archived: true}
+  replies.set('/api/conversations', [row, ...(replies.get('/api/conversations') as Conversation[] | undefined ?? [])])
+}
 export function conversation(fields: Partial<View> = {}) {
   const view: View = {id: 'spring', title: 'Spring planting', repo, status: 'idle', created_at: stamp, opened_at: stamp, active_at: stamp, usage, elapsed_ms: 0,
     mode: 'default', model: {provider: 'openai', model: 'fixture', effort: 'medium'}, tasks: [], items: [], words: [], todos: [], turns: [], allowed: 0, canvas: {frames: 0, rev: 0},

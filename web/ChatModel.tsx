@@ -50,7 +50,7 @@ function chatModels(models: UsedModel[], chosen: Target | undefined, conversatio
     run: () => save({provider: m.provider, model: m.model, endpoint: m.endpoint, effort: effortFor(m.efforts ?? [], m.efforts?.includes('') ? '' : value?.effort ?? 'medium')}),
   })
   const entries = groups.flatMap(g => g.models)
-  const recent = [...value ? [value] : [], ...conversations.toSorted((a, b) => b.active_at.localeCompare(a.active_at)).map(c => c.model)]
+  const recent = [...value ? [value] : [], ...conversations.filter(c => !c.archived).sort((a, b) => b.active_at.localeCompare(a.active_at)).map(c => c.model)]
     .map(t => entries.find(e => e.same.some(m => key(m) === key(t)))).filter(e => e !== undefined)
   return {
     value, groups: groups.map(g => ({...g, rows: g.models.map(e => row(e))})),

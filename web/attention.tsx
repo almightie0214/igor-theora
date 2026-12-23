@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { type Task } from './api'
-import type { Conversation } from './conversation'
+import type { Conversation, LiveConversation } from './conversation'
 import { timeOf } from './detail'
 import { say } from './text'
 
@@ -21,7 +21,7 @@ export const states: Record<Attention['state'], string> = {wait: say('확인 필
 export const shows = (live: Attentions, of: {id: string; attention?: Attention}): Attention => live[of.id] ?? of.attention ?? {state: 'seen'}
 
 /** What the lists show one of: a conversation with its Tasks, a Task no conversation reports, or an error of the app. */
-export interface Item { id: string; title: string; repo: string; at: Attention; chat?: Conversation; kids: Task[]; task?: Task }
+export interface Item { id: string; title: string; repo: string; at: Attention; chat?: LiveConversation; kids: Task[]; task?: Task }
 
 const taskNumber = (t: Task) => Number(t.id.slice(2))
 

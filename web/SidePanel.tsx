@@ -5,7 +5,7 @@ import { Canvas } from './Canvas'
 import { ConversationChanges } from './Changes'
 import type { CardContent, VisualActions } from './Chat'
 import type { PanelComment } from './Code'
-import type { View } from './conversation'
+import { living, type View } from './conversation'
 import type { Detail } from './detail'
 import { FileView } from './FileView'
 import { Loading } from './Loading'
@@ -45,7 +45,7 @@ export function SidePanel({around, view, tasks, front, low = false, detail, deta
   const {phone} = around, conv = view?.id ?? '', box = useRef<HTMLDivElement>(null)
   useScrolled(box, front?.path ?? '')
   const shown = () => {
-    if (!front) return view && <NewTab view={view} changed={around.conversations.find(c => c.id === conv)?.changed} tasks={tasks} shells={shells} navigate={navigate} openFile={openFile}/>
+    if (!front) return view && <NewTab view={view} changed={living(around.conversations.find(c => c.id === conv))?.changed} tasks={tasks} shells={shells} navigate={navigate} openFile={openFile}/>
     switch (front.view) {
       case 'terminal': return <Suspense><TerminalView conversation={front.conversation} run={front.run} shell={front.shell} job={front.job} shells={shells} phone={phone} restart={() => restart(front.path)}/></Suspense>
       case 'agents': return view && <AgentPanel view={view} version={chatVersion + '/' + agentsVersion} compact={phone} chat={toChat} go={navigate}/>

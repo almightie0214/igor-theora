@@ -1,7 +1,7 @@
 import { Fragment, useContext, useRef, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
 import { conversationPath, startPath, taskPath, type Task } from './api'
 import { Dot, untilText, type Attention, type Item } from './attention'
-import type { Conversation } from './conversation'
+import type { LiveConversation } from './conversation'
 import type { Unsent } from './draft'
 import { Icon, IconButton } from './icons'
 import { Tick } from './PickBar'
@@ -64,7 +64,7 @@ function useSummary(item: Item) {
 
 /** A conversation is one line. What it asks the person stands under its title, and then what the person chose to see of each. */
 export function ConversationRow({item, chat: c, project, current, mark, navigate, children}: {
-  item: Item; chat: Conversation; project: string; current: boolean
+  item: Item; chat: LiveConversation; project: string; current: boolean
   /** Where a row dragged over it would go, or that it takes the files. */
   mark: string
   navigate: (path: string) => void; children: ReactNode

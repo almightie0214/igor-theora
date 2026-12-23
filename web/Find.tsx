@@ -4,7 +4,7 @@ import { act, actionName, actions, available, keyNow, keyOf, Keys, offered } fro
 import { conversationEndpoint, conversationPath, projectName, taskPath, type Project, type Task } from './api'
 import type { Attentions } from './attention'
 import { unmarked } from './ChatOutline'
-import type { Conversation } from './conversation'
+import { living, type Conversation } from './conversation'
 import { useNow } from './Quota'
 import { ago, relative } from './detail'
 import { Icon } from './icons'
@@ -37,7 +37,7 @@ function Peek({chat, event, query}: {chat: Conversation; event?: number; query: 
   return <div className="find-peek"><b>{chat.title || chat.id}</b>
     {read?.error && <p role="alert">{read.error}</p>}
     {read?.data?.map(x => <div key={x.event} className={x.role === 'human' ? 'mine' : ''}><Words of={x}/></div>)}
-    <div className="dim"><Icon name="record"/>{ago(chat.active_at || chat.opened_at, now)}</div></div>
+    <div className="dim"><Icon name="record"/>{ago(living(chat)?.active_at || chat.opened_at, now)}</div></div>
 }
 
 export default function Find({start, tasks, every, conversations, live, projects, here, repo, openFile, openAt, close, navigate}: {
@@ -66,7 +66,7 @@ export default function Find({start, tasks, every, conversations, live, projects
   // What is found under all kinds together shows the first few of each.
   const few = <T,>(list: T[]) => kind === 'all' ? list.slice(0, 4) : list
   const by = kind === 'chats' ? narrow : {waiting: false, archived: false, here: false, made: false}
-  const homeOf = (c: Conversation) => c.playground ? '' : c.repo
+  const homeOf = (c: Conversation) => living(c)?.playground ? '' : c.repo
   const inside = wanted('chats') && query.length > 1
   const texts = useRead<Excerpts>(inside && settled === query ? '/api/find?' + new URLSearchParams({q: query, limit: kind === 'all' ? '3' : '30', ...by.here && {project: here},
     ...by.waiting && {waiting: '1'}, ...by.archived && {archived: '1'}, ...by.made && {made: '1'}}) : '', 0)

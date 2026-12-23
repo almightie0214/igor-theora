@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { button, conversation, element, open, press, reply, sendEvent, stamp, task, visible, write } from './console_fixture'
+import { archivedConversation, button, conversation, element, open, press, reply, sendEvent, stamp, task, visible, write } from './console_fixture'
 
 const message = async () => await visible('textarea[aria-label="메시지"]') as HTMLTextAreaElement
 // Opens a conversation beside the one that is shown, which takes it into use.
@@ -14,7 +14,7 @@ const boxOf = async (title: string) => {
 
 it('메시지 중간에서 파일과 대화, 터미널을 참조해 보낸다', async () => {
   conversation({id:'other', title:'가을 준비'})
-  conversation({id:'stored', title:'보관한 대화', archived:true})
+  archivedConversation('stored', '보관한 대화')
   reply('/api/projects/files?repo=%2Forchard&q=app', {files:[{path:'app',dir:true},{path:'app/main.ts'}]})
   reply('/api/projects/files', {files:[]})
   const send = vi.fn((_req: RequestInit) => Response.json({ok:true}))

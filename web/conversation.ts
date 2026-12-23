@@ -14,19 +14,27 @@ export const modeHelp: Record<Mode,string> = {
 }
 export type Mode = keyof typeof modes
 export interface Changed { added: number; deleted: number; files: number; /** Of the first two. */ names: string[] }
-export interface Conversation {
-  /** Only in the list of live conversations. */
+interface Named { id: string; repo: string; title: string; task?: string; status: string; created_at: string; opened_at: string }
+/** What is known of an archived conversation without restoring it. */
+interface ArchivedConversation extends Named { archived: true }
+/** A conversation as the list names it. */
+export type Conversation = LiveConversation | ArchivedConversation
+export interface LiveConversation extends Named {
+  archived?: undefined
+  /** Only in the list. */
   attention?: Attention
-  archived?: boolean; sandbox_pending?: boolean
+  sandbox_pending?: boolean
   // playground: started without a project, in an empty folder of its own (repo).
   playground?: boolean
-  id: string; repo: string; title: string; task?: string; status: string; error?: string
+  error?: string
   /** How its last reply starts, and what the last turn left: the branch and what the conversation changed so far. */
   answer?: string; branch?: string; changed?: Changed
   /** Where the person put it: among the pinned, under a label, and in which place there. */
   pinned?: boolean; label?: Label; place?: number
-  created_at: string; opened_at: string; active_at: string; draft?: boolean; usage: UsageTotals; elapsed_ms: number; mode: Mode; model: Target
+  active_at: string; draft?: boolean; usage: UsageTotals; elapsed_ms: number; mode: Mode; model: Target
 }
+/** One that is not archived. */
+export const living = (c?: Conversation) => c?.archived ? undefined : c
 export interface Label { id: number; name: string }
 export interface Rule { action: string; target: string; effect: string; project?: string; default?: boolean; locked?: boolean }
 /** Each rule action's label and an example target. */
@@ -103,7 +111,7 @@ export interface Todo {body: string; status: 'todo' | 'doing' | 'done'; source_s
 /** A turn that changed files; its backup holds them as they were before. */
 export interface TurnStart {seq: number; at: string}
 export interface WordOutline {seq: number; summary: string; answer: string; recorded_at: string}
-export interface View extends Conversation {
+export interface View extends LiveConversation {
   words: WordOutline[]
   /** What the turn is at. working_since leaves out waits for the person; tokens are what it took so far. */
   working_since?: string; tokens?: number; activity?: string; kind?: ToolCall['kind']; compacting?: boolean

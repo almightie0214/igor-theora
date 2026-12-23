@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent, type ReactNode, type Ref } from 'react'
 import { act, actions, keyOf as keyName, tip, type ActionId } from './actions'
 import { conversationPath, type Task } from './api'
-import { taskDot, type Conversation } from './conversation'
+import { living, taskDot, type Conversation } from './conversation'
 import { base, fileShape } from './files'
 import { Icon, IconButton } from './icons'
 import { useLongPress } from './menu'
@@ -24,7 +24,7 @@ function lookOf(item: string, items: string[], {side, stances, conversations, ta
   if (isShared(item)) {
     const view = item.split('?')[0] as ActionId, {name, icon} = actions[view]
     return {name, title: tip(name, view), mark: <Icon name={icon!}/>,
-      count: view === 'changes' ? conversations.find(c => conversationPath(c.id) === side)?.changed?.files : view === 'todos' ? stances[side]?.todo : undefined}
+      count: view === 'changes' ? living(conversations.find(c => conversationPath(c.id) === side))?.changed?.files : view === 'todos' ? stances[side]?.todo : undefined}
   }
   const at = readScreen(item), {shells} = stances[at.side] ?? {}
   // Of two that stand beside each other, one can be of the conversation that is not in use.

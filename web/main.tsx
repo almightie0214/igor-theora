@@ -17,7 +17,7 @@ import './markdown.css'
 import { act, listenKeys, tip, Under, useActions } from './actions'
 import { Busy, listed, listItems, queueOf, Standing, type Attentions } from './attention'
 import { pageDragType } from './Attachments'
-import type { Conversation } from './conversation'
+import { living, type Conversation } from './conversation'
 import { readOver, readScreen, type Screen, type Section } from './route'
 import { barring, begin, cover, leftAt, look, readPage, renamed, settle, usePage, visit } from './page'
 import { addTab, blank, frontOf, partOf, go, holdsPanel, inUse, lookOf, pick, reopen, shownTab, shut, type Layout, type Look } from './tabs'
@@ -304,7 +304,7 @@ function App({desktop}: {desktop: boolean}) {
   const newRepo = project || (draftRepo ?? projects?.data?.[0]?.repo ?? '')
   const repo = chat?.repo || task?.repo || (start.repo ?? newRepo)
   const selectRepo = (chosen: string) => {chooseRepo(chosen); if (project) setProject(chosen)}
-  const repoName = chat?.playground ? say('플레이그라운드') : projects?.data?.find(p => p.repo === repo)?.name || repo.split(/[\\/]/).pop()
+  const repoName = living(chat)?.playground ? say('플레이그라운드') : projects?.data?.find(p => p.repo === repo)?.name || repo.split(/[\\/]/).pop()
   /** Closes what shows one of these, also under the overview. Returns the way back. */
   function leave(ids: string[]) {
     const {layout, closed} = shut(readPage().layout!, address => names(address, ids))
@@ -325,7 +325,7 @@ function App({desktop}: {desktop: boolean}) {
   }
   function about(side: string): About {
     const screen = readScreen(side), {conversation, id, archive} = screen, chat = convList.find(c => c.id === conversation)
-    return {id: sideKey(screen), label: chat?.label?.id, at: attention[conversation || id],
+    return {id: sideKey(screen), label: living(chat)?.label?.id, at: attention[conversation || id],
       name: conversation ? oneLine(chat?.title || conversation) : id ? oneLine(allTasks.find(t => t.id === id)?.title || id) : archive ? say('보관함') : say('새 대화')}
   }
   const tabs = useTabs({layout: layout ?? blank, now, phone, zen, big, plain, held: panel.held, move, left: panel.left, beside, uncover, openNew: () => void openNew(undefined, true), exists, about})
@@ -497,7 +497,7 @@ function App({desktop}: {desktop: boolean}) {
       </Guard></SettingsModal>}
       {over && <Guard name={over === 'keys' || over === 'guide' ? say('도움말') : say('찾기')} of={over} close={() => setOver('')}><Suspense fallback={null}>{over === 'keys' || over === 'guide' ? <Help tab={over} choose={setOver} ask={ask} close={() => setOver('')}/> :
         over === 'projects' ? <Projects projects={projects?.data || []} chosen={project} none={{name: say('모든 프로젝트'), icon: 'folders'}} pick={selectProject} close={() => setOver('')}/> :
-        <Find start={over} conversations={convList} live={attention} here={chat?.playground ? '' : repo} openAt={openAt} tasks={scoped} every={allTasks} projects={projects?.data || []} repo={chat?.repo || ''} openFile={path => navigate(panelPath(conv, 'file', {path}))} close={() => setOver('')} navigate={navigate}/>}</Suspense></Guard>}
+        <Find start={over} conversations={convList} live={attention} here={living(chat)?.playground ? '' : repo} openAt={openAt} tasks={scoped} every={allTasks} projects={projects?.data || []} repo={chat?.repo || ''} openFile={path => navigate(panelPath(conv, 'file', {path}))} close={() => setOver('')} navigate={navigate}/>}</Suspense></Guard>}
       {!phone && layout && <Guard name={say('최근에 본 대화')}><Recent here={now ? '' : route.side} exists={exists} about={about} project={projectOf} go={navigate}/></Guard>}
       <Tips/>
       {rows.over}
