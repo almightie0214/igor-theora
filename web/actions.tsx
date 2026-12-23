@@ -53,6 +53,8 @@ const table = {
   reopenTab: {name: say('닫은 탭 다시 열기'), group: 'tabs', key: 'Alt+Shift+T', app: 'Ctrl+Shift+T', icon: 'undo', terminal: true},
   nthTab: {name: say('몇 번째 탭으로'), group: 'tabs', app: 'Ctrl+1~9', told: true},
   now: {name: say('현황 여닫기'), group: 'screen', key: 'Alt+0', icon: 'canvas', terminal: true},
+  split: {name: say('나란히 보기 여닫기'), group: 'screen', key: 'Ctrl+\\', icon: 'cols'},
+  otherSide: {name: say('다른 쪽으로'), group: 'screen', key: 'Alt+\\', icon: 'cols', terminal: true},
   side: {name: say('옆 막대 여닫기'), group: 'screen', key: 'Ctrl+B', icon: 'side'},
   panel: {name: say('패널 여닫기'), group: 'screen', key: 'Ctrl+J', icon: 'panel'},
   toggleTerminal: {name: say('터미널 여닫기'), group: 'screen', key: 'Ctrl+`', icon: 'term', terminal: true},
@@ -174,7 +176,7 @@ const ctrlEnter: Partial<Record<ActionId, string>> = {send: 'Ctrl+Enter', later:
 /** An act's key, where the ones that send follow the person's choice. */
 export const keyFor = (id: ActionId, send: Preferences['send']) => send === 'ctrl-enter' && ctrlEnter[id] || keyNow(id)
 
-const symbols: Record<string, string> = {Backquote: '`', Comma: ',', Slash: '/', Quote: "'", Escape: 'Esc'}
+const symbols: Record<string, string> = {Backquote: '`', Comma: ',', Slash: '/', Quote: "'", Backslash: '\\', Escape: 'Esc'}
 // The place of the key, not the letter it types: a Korean layout types another letter with the same key.
 const pressed = (e: KeyboardEvent) => [(e.ctrlKey || e.metaKey) && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift',
   symbols[e.code] ?? e.code.replace(/^(Key|Digit|Arrow)/, '')].filter(Boolean).join('+')

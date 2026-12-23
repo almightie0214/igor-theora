@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import { mainMin, panelMin, panelWidth, readPreference, savePreference, sideClamp, sideMax, sideMin } from './layout'
+import { panelMin, panelWidth, readPreference, roomFor, savePreference, sideClamp, sideMax, sideMin } from './layout'
 import { useEscape } from './menu'
 import { say } from './text'
 
@@ -14,7 +14,7 @@ export function useViewWidth() {
 }
 
 /** The widths of the sidebar and the panel beside the conversation, and whether the sidebar is in sight. */
-export function useColumns(viewWidth: number, phone: boolean, panelOpen: boolean) {
+export function useColumns(viewWidth: number, phone: boolean, panelOpen: boolean, pair: boolean) {
   const [collapsed, setCollapsed] = useState(false)
   const [drawer, setDrawer] = useState(false)
   const [dragging, setDragging] = useState<'' | 'side' | 'panel'>('')
@@ -22,15 +22,15 @@ export function useColumns(viewWidth: number, phone: boolean, panelOpen: boolean
   const [sideWidth, setSideWidth] = useState(() => sideClamp(Number(readPreference('theora.side.width')) || 288))
   // The sidebar turns into a drawer when it would squeeze the conversation below its minimum beside the panel,
   // and dragging it stops where it would.
-  const sideRoom = panelOpen ? viewWidth - panelMin - mainMin : sideMax
+  const room = roomFor(pair), sideRoom = panelOpen || pair ? viewWidth - (panelOpen ? panelMin : 0) - room : sideMax
   const fitSide = (value: number) => sideClamp(Math.min(value, sideRoom))
-  const overlay = phone || panelOpen && viewWidth < sideWidth + panelMin + mainMin
+  const overlay = phone || sideWidth > sideRoom
   const sidebarWidth = collapsed || overlay ? 0 : sideWidth
-  const width = panelWidth(preferred, viewWidth, sidebarWidth)
+  const fitPanel = (value: number) => panelWidth(value, viewWidth, sidebarWidth, room), width = fitPanel(preferred)
   const sideVisible = overlay ? drawer : !collapsed
   useEscape(overlay && drawer, () => setDrawer(false))
   function resizePanel(value: number) {
-    const next = panelWidth(value, viewWidth, sidebarWidth)
+    const next = fitPanel(value)
     setPreferred(next)
     savePreference('theora.panel.width', String(next))
   }
@@ -47,7 +47,7 @@ export function useColumns(viewWidth: number, phone: boolean, panelOpen: boolean
     function move(event: PointerEvent) {
       if (event.pointerId !== start.pointer) return
       if (dragging === 'side') setSideWidth(next = fitSide(start.width + event.clientX - start.x))
-      else setPreferred(next = panelWidth(start.width + start.x - event.clientX, viewWidth, sidebarWidth))
+      else setPreferred(next = fitPanel(start.width + start.x - event.clientX))
     }
     function finish() {
       savePreference(dragging === 'side' ? 'theora.side.width' : 'theora.panel.width', String(next))
@@ -68,7 +68,7 @@ export function useColumns(viewWidth: number, phone: boolean, panelOpen: boolean
       window.removeEventListener('pointercancel', release)
       window.removeEventListener('blur', finish)
     }
-  }, [dragging, viewWidth, sidebarWidth])
+  }, [dragging, viewWidth, sidebarWidth, room])
   /** What a separator between two columns answers to: dragging, the arrow keys and a double click. */
   const grip = (which: 'side' | 'panel', name: string, title: string, min: number, max: number, now: number, resize: (value: number) => void, first: number) => ({
     className: which === 'side' ? 'side-grip' : 'grip', role: 'separator', 'aria-label': name, 'aria-orientation': 'vertical' as const, 'aria-valuemin': min, 'aria-valuemax': max, 'aria-valuenow': now, tabIndex: 0, title,
@@ -90,5 +90,5 @@ export function useColumns(viewWidth: number, phone: boolean, panelOpen: boolean
     collapse: () => overlay ? setDrawer(false) : setCollapsed(true),
     style: {'--sw': sidebarWidth + 'px', '--side-w': sideWidth + 'px', '--pw': width + 'px'} as CSSProperties,
     sideGrip: grip('side', say('옆 막대 폭 (끌거나 ←/→)'), say('끌어서 옆 막대 폭 바꾸기 · 두 번 누르면 288'), sideMin, fitSide(sideMax), sideWidth, resizeSide, 288),
-    panelGrip: grip('panel', say('패널 폭 (끌거나 ←/→)'), say('끌어서 패널 폭 바꾸기 · 두 번 누르면 500'), panelMin, panelWidth(760, viewWidth, sidebarWidth), width, resizePanel, 500)}
+    panelGrip: grip('panel', say('패널 폭 (끌거나 ←/→)'), say('끌어서 패널 폭 바꾸기 · 두 번 누르면 500'), panelMin, fitPanel(760), width, resizePanel, 500)}
 }

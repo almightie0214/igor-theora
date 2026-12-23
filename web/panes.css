@@ -1,0 +1,20 @@
+/* One conversation, or two beside each other. */
+.panes { flex: 1; display: flex; min-width: 0; min-height: 0; position: relative }
+.panes > .main { flex: 1 1 0; position: relative }
+.panes > [hidden] { display: none }
+.panes.two > .main:first-child { flex: 0 0 clamp(400px, var(--split), 100% - 400px) }
+.split-grip { flex: none; width: 9px; margin: 0 -4px; z-index: 3; cursor: col-resize; touch-action: none; outline: 0; background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat }
+.split-grip:is(:hover, :focus-visible, .held) { background: linear-gradient(var(--accent-fg), var(--accent-fg)) center / 2px 100% no-repeat }
+.pane-head { display: flex; align-items: center; gap: 8px; flex: none; height: 32px; padding: 0 4px 0 14px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--ink); white-space: nowrap }
+.pane-head b { display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 600 }
+.pane-head .ell { min-width: 0; overflow: hidden; text-overflow: ellipsis }
+.pane-head .gap { flex: 1 }
+.pane-head .ib { width: 24px; height: 24px; min-width: 24px }
+.pane-head .rename { height: 24px; padding: 0 8px; max-width: 420px }
+.main:not(.on) > .pane-head { background: var(--recess); color: var(--muted) }
+.main:not(.on) > .pane-head b { font-weight: 500 }
+/* The keys answer the card of the side in use. */
+.main:not(.on) .num { opacity: .35 }
+.dropzone { position: absolute; inset-block: 0; z-index: 5; pointer-events: none; display: grid; place-items: center; border: 6px solid transparent; font-weight: 600; color: var(--ink) }
+.dropzone::before { content: ""; position: absolute; inset: 0; border-radius: 10px; background: var(--sel); outline: 2px solid var(--accent-fg); outline-offset: -2px }
+.dropzone span { z-index: 1; padding: 4px 12px; border-radius: 8px; background: var(--raised); font-size: 13px }

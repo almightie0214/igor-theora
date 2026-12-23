@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { keyFor, keyName, tip, useActions, useOffers, type ActionId } from './actions'
+import { lazy, Suspense, useContext, useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { keyFor, keyName, tip, Under, useActions, useOffers, type ActionId } from './actions'
 import { conversationEndpoint, conversationPath, errorText, request, startPath, taskPath, type AccountList, type Project, type Task } from './api'
 import { modeHelp, modes, type Mode, type Conversation, type Pending, type View, type Waiting } from './conversation'
 import { availableModel, ChatModel, useChatModels, type Target } from './ChatModel'
@@ -164,8 +164,9 @@ export function Composer({view,cli,project,projects,conversations,listed,account
   const stoppable = working || view?.status === 'preparing'
   const stop = () => {request(conversationEndpoint(view!.id)+'/interrupt',{}).then(refresh).catch(err => setError(errorText(err)))}
   const field = menu.input.ref
-  // What was over the page goes first, and gives the focus back to where it came from.
-  const back = () => requestAnimationFrame(() => field.current?.focus())
+  // What was over the page goes first, and gives the focus back to where it came from. A person who went to the other
+  // side meanwhile keeps the focus there.
+  const back = () => requestAnimationFrame(() => {if (!field.current?.closest('.panes > :not(.on)')) field.current?.focus()})
   // What the arrows show of the words sent here; anything typed ends it.
   const shown = useRef<number>(null)
   function recall(step: -1 | 1) {
@@ -193,11 +194,11 @@ export function Composer({view,cli,project,projects,conversations,listed,account
   })
   useOffers(() => locked ? [] : modeNames.map(m => ({id: 'mode:' + m, icon: modeIcons[m], name: say('권한 모드: {name}', {name: modes[m]}), run: () => void changeMode(m)})))
   // A touch keyboard's Enter is a line break; the buttons send.
-  const touch = matchMedia('(pointer: coarse)').matches
+  const touch = matchMedia('(pointer: coarse)').matches, under = useContext(Under)
   // Opening a conversation leaves the person ready to type. A touch keyboard would cover what they came to read.
   useEffect(() => {
     const at = document.activeElement
-    if (!touch && (!at || at === document.body || at.closest('.side'))) field.current?.focus({preventScroll: true})
+    if (!touch && !under && (!at || at === document.body || at.closest('.side'))) field.current?.focus({preventScroll: true})
   },[touch,field])
   function type(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229 || menu.handleKey(e)) return
@@ -232,7 +233,7 @@ export function Composer({view,cli,project,projects,conversations,listed,account
       <IconButton name="close" label={say('댓글 빼기')} disabled={busy} onClick={() => draft.change({comments: comments.filter(other => other !== c)})}/></span>)}</div>}
     <Attachments files={files} link={draft.link} remove={remove} unfold={(file,words) => {remove(file); draft.add(words); back()}}/>
     <WordBox {...menu.input} value={text} skills={menu.skills} conversation={view?.id} aria-label={say('메시지')} readOnly={busy}
-      placeholder={touch ? view || cli ? say('메시지 · Task에 전할 말도 여기에') : say('설계, 질문, Task 등록') : hint(sendKey,view,ask?.id === folded ? null : ask)}
+      placeholder={touch || under ? view || cli ? say('메시지 · Task에 전할 말도 여기에') : say('설계, 질문, Task 등록') : hint(sendKey,view,ask?.id === folded ? null : ask)}
       attach={list => void attachments(list)} pasteWords={attachWords} onChange={e => {shown.current = null; menu.input.onChange(e)}}
       onBlur={() => {menu.input.onBlur(); draft.save()}} onKeyDown={type}/>
     <div className="row"><span className="mode-now" aria-live="polite"><Pick label={say('권한 모드')} value={modes[mode]} title={label(say('권한 모드'),'mode')} className="modes" disabled={locked} open={modesOpen} setOpen={setModesOpen}>

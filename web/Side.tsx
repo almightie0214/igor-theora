@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Ref, type RefObject } from 'react'
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Ref, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Under, useActions } from './actions'
 import { conversationEndpoint, errorText, isRunning, panelPath, request, taskEndpoint, taskPath, type AccountList, type Project, type Task } from './api'
@@ -14,6 +14,7 @@ import type { Draft } from './draft'
 import { saveChat } from './exportChat'
 import { LoadingChat } from './Loading'
 import { ErrorBand } from './Panel'
+import { Pane, type PaneProps } from './Panes'
 import type { Visual } from './Render'
 import type { Route } from './route'
 import { rowOf } from './RowMenu'
@@ -38,8 +39,8 @@ export interface Around {
   rows: ReturnType<typeof useRows>
   refresh: () => void; seenError: (error: string) => void
   archive: (kind: 'task' | 'conversation', id: string) => Promise<void>
-  /** The card of the side in use has been answered. */
-  answered: () => void
+  /** The card of a side has been answered. */
+  answered: (side: string) => void
 }
 
 /** What stays of a conversation while the page lives, also when the window shows another. */
@@ -49,8 +50,12 @@ export interface Kept { files: string[]; visuals: Visual[] }
 export interface Stance { panel: boolean; card?: string; waiting?: string }
 
 interface SideProps {
-  around: Around; route: Route; draft: Draft
-  /** The folder a new conversation starts in. */
+  around: Around; route: Route; draft: Draft; pane: PaneProps
+  /** Nothing stands beside it in the tab. */
+  alone: boolean
+  /** The panel shows something of the other side. */
+  taken: boolean
+  /** The folder a new conversation starts in, unless another was chosen for it. */
   repo: string; selectRepo: (repo: string) => void
   kept: Kept; keep: (change: Partial<Kept>) => void; dismissed: Set<string>
   finding?: Finding; setFinding: (finding?: Finding) => void
@@ -60,14 +65,14 @@ interface SideProps {
   slot: HTMLElement | null; cardClose: Ref<HTMLButtonElement>; opener: RefObject<HTMLElement | null>
   /** Goes to an address from this side. */
   navigate: (path: string, state?: {panel?: boolean; card?: string}, replace?: boolean) => void
-  /** Opens something in the panel without the person having asked for it. */
-  settle: (path: string) => void
+  /** Changes what the panel shows without the person having asked for it. */
+  settle: (path: string, state?: {panel?: boolean}) => void
   tell: (stance?: Stance) => void
 }
 
 /** A conversation, a new one or a Task without one, with all that is read for it and the panel's content. */
-export function Side({around, route, draft, repo, selectRepo, kept, keep, dismissed, finding, setFinding, jump, jumpAgain, slot, cardClose, opener, navigate, settle, tell}: SideProps) {
-  const {phone, now, tasks: allTasks, attention, rows} = around
+export function Side({around, route, draft, pane, alone, taken, repo, selectRepo, kept, keep, dismissed, finding, setFinding, jump, jumpAgain, slot, cardClose, opener, navigate, settle, tell}: SideProps) {
+  const {phone, now, tasks: allTasks, attention, rows} = around, used = !useContext(Under)
   const conv = route.conversation
   const root = useRef<HTMLElement>(null)
   const {view, error, live, commandOutput, refresh: refreshChat, version, agentsVersion, terminalsVersion} = useChat(conv)
@@ -82,12 +87,14 @@ export function Side({around, route, draft, repo, selectRepo, kept, keep, dismis
   // An archived Task opens only when the person picks it: opening restores it.
   const defaultTask = tasks.find(isRunning) || tasks.findLast(t => !t.archived)
   const [card, setCard] = useState<CardContent>()
-  const cardOpen = !!card && (route.card === card.id || !phone && !dismissed.has(card.id))
+  const cardOpen = !!card && (route.card === card.id || alone && !phone && !dismissed.has(card.id))
   const viewOpen = route.panel !== false && (!!route.id || !!route.view || !phone && !!view?.todos.length && !tasks.length)
   const panelOpen = cardOpen || viewOpen
   const openCardId = cardOpen ? card.id : undefined, waiting = view?.pending?.id
   useLayoutEffect(() => tell({panel: panelOpen, card: openCardId, waiting}), [panelOpen, openCardId, waiting])
   useLayoutEffect(() => () => tell(), [])
+  // A card that is gone leaves nothing over the panel to come back to.
+  useEffect(() => { if (used && view && route.card && route.card !== waiting) settle(route.path, {panel: viewOpen}) }, [used, view, route.card])
 
   function openCard(id: string) {
     if (cardOpen && card.id === id) return
@@ -111,7 +118,7 @@ export function Side({around, route, draft, repo, selectRepo, kept, keep, dismis
   function togglePanel() {
     const id = route.id || defaultTask?.id || ''
     // A view closes in place so opening the panel again shows it; a Task closes to the conversation.
-    if (panelOpen) navigate(route.view ? route.path : route.side, {panel: false})
+    if (panelOpen || taken) navigate(route.view ? route.path : route.side, {panel: false})
     else if (route.view) navigate(route.path, {panel: true})
     else if (!id && card && !view?.todos.length) openCard(card.id)
     else chooseTask(id)
@@ -142,12 +149,15 @@ export function Side({around, route, draft, repo, selectRepo, kept, keep, dismis
   // Line comments wait above the composer with the rest of the draft until the next words carry them.
   const comments = useSyncExternalStore(draft.subscribe, draft.comments)
   const commented = useMemo(() => new Set(comments.map(commentKey)), [comments])
-  const addComment = (c: PanelComment) => draft.change({comments: [...comments, c]})
+  const addComment = (c: PanelComment) => {
+    if (!pane.on) pane.use()
+    draft.change({comments: [...comments, c]})
+  }
   // A Task of the conversation opens by itself beside it.
   useEffect(() => {
     if (!now && !phone && view && !route.id && !route.hash && route.panel === undefined && !route.view && defaultTask) settle(taskPath(defaultTask.id, conv))
   }, [view, route, phone, now])
-  useSeen(around.visible && !now ? [!(phone && (panelOpen || around.drawer)) && view?.id, viewOpen && !cardOpen && selected && openTask] : [], attention, around.seenError)
+  useSeen(around.visible && used ? [!(phone && (panelOpen || around.drawer)) && view?.id, viewOpen && !cardOpen && selected && openTask] : [], attention, around.seenError)
   const [panelMounted, setPanelMounted] = useState(panelOpen)
   useEffect(() => {
     if (panelOpen) { setPanelMounted(true); return }
@@ -170,6 +180,7 @@ export function Side({around, route, draft, repo, selectRepo, kept, keep, dismis
     const box = root.current?.querySelector('.chat')
     if (!call && box) box.scrollTop = box.scrollHeight
   }
+  const start = useSyncExternalStore(draft.subscribe, () => draft.read().start)
   const title = around.conversations.find(c => c.id === conv)?.title || view?.title || conv
   const item = around.items.find(i => i.id === (conv || openTask))
   useActions({
@@ -186,7 +197,7 @@ export function Side({around, route, draft, repo, selectRepo, kept, keep, dismis
   })
   const failed = error || detail?.error
   const unknown = around.listed && !(conv ? around.conversations : allTasks).some(i => i.id === (conv || route.id))
-  return <section className="main on" ref={root}>
+  return <Pane {...pane} ref={root}>
     {canvasError && <ErrorBand stage={say('캔버스에 넣기')} text={canvasError}/>}
     {failed && <div className="banner err" role="alert">{unknown ? say('이 콘솔에 없는 주소입니다') : failed}</div>}
     {conv && !view && !error && <LoadingChat/>}
@@ -196,11 +207,11 @@ export function Side({around, route, draft, repo, selectRepo, kept, keep, dismis
     {view?.status === 'error' && <div className="ccol err-col"><div><ChatError view={view} accounts={around.accounts} version={around.version} refresh={refresh}/></div></div>}
     {(!conv || view) && (!route.id || selected && !selected.archived || view) && <Composer version={around.version} listVersion={around.listVersion} key={view ? conv : selected?.id || draft.key} view={view} cli={view ? undefined : selected}
       conversations={around.conversations} listed={around.listed} accounts={around.accounts} draft={draft} openComment={openComment}
-      projects={around.projects} project={view?.repo || selected?.repo || repo} selectRepo={chosen => { selectRepo(chosen); draft.choose({repo: chosen}) }} navigate={navigate} refresh={refresh} setCard={setCard} openCard={openCard} answered={around.answered}/>}
-    {slot && (panelOpen || panelMounted) && createPortal(<Under value={now}><SidePanel around={around} route={route} view={view} tasks={tasks} files={kept.files} visuals={kept.visuals}
+      projects={around.projects} project={view?.repo || selected?.repo || (start.repo ?? repo)} selectRepo={chosen => { selectRepo(chosen); draft.choose({repo: chosen}) }} navigate={navigate} refresh={refresh} setCard={setCard} openCard={openCard} answered={() => around.answered(route.side)}/>}
+    {slot && (panelOpen || panelMounted && !taken) && createPortal(<Under value={now}><SidePanel around={around} route={route} view={view} tasks={tasks} files={kept.files} visuals={kept.visuals}
       detail={panelDetail} detailError={detail?.error} open={panelOpen} card={cardOpen ? card : undefined} cardClose={cardClose} under={viewOpen}
       chatVersion={version} agentsVersion={agentsVersion} terminalsVersion={terminalsVersion} filesVersion={filesVersion} commented={commented} addComment={addComment}
       navigate={navigate} choose={chooseView} openFile={openFile} toggle={togglePanel} toChat={toChat} jumpToWord={seq => jumpToWord(seq, true)} toCanvas={visualActions.toCanvas}
       archive={() => around.archive('task', route.id)} refresh={refresh}/></Under>, slot)}
-  </section>
+  </Pane>
 }

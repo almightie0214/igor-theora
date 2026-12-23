@@ -82,6 +82,18 @@ export function addTab(layout: Layout, address: string, at = layout.at + 1): Lay
 /** Uses a side that is open. */
 export const pick = ({tabs}: Layout, at: number, on: number): Layout => ({tabs: tabs.with(at, follow({...tabs[at], on})), at})
 
+/** Whether something is open in the panel of a tab, or a request card over it. */
+export const holdsPanel = ({panel}: Tab) => !!panel && (panel.open || !!panel.card)
+
+/** Shows an address on the left (0) or the right (1) of the tab that is shown. It leaves the tab it was open in, and takes the
+ * place of what stood there. Two sides of one tab change places. `other` stands beside one that was alone in the tab. */
+export function split(layout: Layout, address: string, i: number, other: string): Layout {
+  const {side} = readScreen(address), tab = shownTab(layout), was = tab.sides.indexOf(side), panel = panelOf(address)
+  const rest = was < 0 ? tab.sides.at(i ? 0 : -1)! : tab.sides[1 - was] ?? other, sides = i ? [rest, side] : [side, rest]
+  const {tabs, at} = shut(layout, one => sides.includes(one) && !tab.sides.includes(one)).layout
+  return {tabs: tabs.with(at, follow({...tab, sides, on: i, ...panel && {panel}})), at}
+}
+
 /** Puts a tab before the one with a number. */
 export function moveTab({tabs, at}: Layout, from: number, to: number): Layout {
   const next = tabs.toSpliced(from, 1).toSpliced(to > from ? to - 1 : to, 0, tabs[from])

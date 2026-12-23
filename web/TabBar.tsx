@@ -15,7 +15,7 @@ import './tabs.css'
 export interface About { id: string; name: string; label?: number; at?: Attention }
 
 /** The mark of the label, the state while there is something to say, and the name. */
-const Named = ({of: {name, label, at}}: {of: About}) => <>{label && <LabelMark id={label}/>}{at && <Dot at={at}/>}<span className="ell">{name}</span></>
+export const Named = ({of: {name, label, at}}: {of: About}) => <>{label && <LabelMark id={label}/>}{at && <Dot at={at}/>}<span className="ell">{name}</span></>
 
 /** Tabs dragged to another place among the tabs, and rows of the lists dragged there to be opened. */
 export function useTabDrop(count: number, move: (from: number, to: number) => void, open: (address: string, at: number) => void) {
@@ -44,8 +44,10 @@ export function useTabDrop(count: number, move: (from: number, to: number) => vo
 }
 
 /** The open tabs, in the place of the name of the one conversation. */
-export function TabBar({layout: {tabs, at}, covered, about, drop: {held, hold, spot}, pick, close, add}: {
-  layout: Layout; /** The overview lies over what they show. */ covered: boolean; about: (side: string) => About; drop: ReturnType<typeof useTabDrop>
+export function TabBar({layout: {tabs, at}, covered, pair, about, drop: {held, hold, spot}, pick, close, add}: {
+  layout: Layout; /** The overview lies over what they show. */ covered: boolean
+  /** The two sides of the tab that is shown tell their names themselves. */
+  pair: boolean; about: (side: string) => About; drop: ReturnType<typeof useTabDrop>
   pick: (tab: number, side: number) => void; close: (tab: number) => void; add: () => void
 }) {
   const box = useRef<HTMLDivElement>(null)
@@ -83,7 +85,7 @@ export function TabBar({layout: {tabs, at}, covered, about, drop: {held, hold, s
           {sides.map((side, j) => {
             const of = about(side)
             return <Fragment key={side}>{j > 0 && <i className="cut"/>}
-              {renaming?.place === 'title' && renaming.id === of.id ? <Rename id={of.id} title={of.name} place="title"/>
+              {renaming?.place === 'title' && renaming.id === of.id && !(pair && i === at) ? <Rename id={of.id} title={of.name} place="title"/>
                 : <button type="button" role="tab" className={here && j === on ? 'tname in' : 'tname'} aria-selected={here && j === on} data-tab={of.id} title={of.name} aria-haspopup="menu" aria-expanded={menu?.place === 'tab' && menu.id === of.id}
                   onClick={() => pick(i, j)} onContextMenu={e => { e.preventDefault(); open(of.id, 'tab', {x: e.clientX, y: e.clientY}) }}
                   onKeyDown={e => {

@@ -1,7 +1,12 @@
 export const panelMin = 360, mainMin = 400
 
-export function panelWidth(preference: number, viewport: number, sidebar: number) {
-  return Math.max(panelMin, Math.min(760, viewport - sidebar - mainMin, preference))
+/** What stays for the conversation beside the panel and the sidebar, or for the two that stand beside each other. */
+export const roomFor = (pair: boolean) => pair ? 2 * mainMin : mainMin
+/** Whether two conversations fit beside each other once the panel is as narrow as it gets and the sidebar is out of the way. */
+export const pairFits = (viewport: number, panel: boolean) => viewport - (panel ? panelMin : 0) >= roomFor(true)
+
+export function panelWidth(preference: number, viewport: number, sidebar: number, room: number) {
+  return Math.max(panelMin, Math.min(760, viewport - sidebar - room, preference))
 }
 
 export const sideMin = 220, sideMax = 440

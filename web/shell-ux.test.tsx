@@ -2,6 +2,15 @@ import { expect, it, vi } from 'vitest'
 import { button, conversation, element, open, press, reply, stamp, task, visible, write } from './console_fixture'
 
 const message = async () => await visible('textarea[aria-label="메시지"]') as HTMLTextAreaElement
+// Opens a conversation beside the one that is shown, which takes it into use.
+const beside = async (title: string) => {
+  (await visible('.conv .srow', title)).dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, button: 2}))
+  ;(await element('.rowmenu [role=menuitem]', '나란히 열기')).click()
+}
+const boxOf = async (title: string) => {
+  const side = (await element('.pane-head', title)).closest('.main')!
+  return vi.waitFor(() => { const box = side.querySelector<HTMLTextAreaElement>('.edit textarea'); expect(box).not.toBeNull(); return box! })
+}
 
 it('메시지 중간에서 파일과 대화, 터미널을 참조해 보낸다', async () => {
   conversation({id:'other', title:'가을 준비'})
@@ -115,6 +124,20 @@ it('쓰던 글은 대화를 바꾸거나 다시 열어도 남고, 화살표를 �
   await open(chat)
   await vi.waitFor(async () => expect((await box()).value).toBe('상추부터 심을까'))
   await element('.cbox .cchip','메모.txt')
+  // Beside each other every box has its own words, also when one sends them or its side is closed.
+  const sent = {spring: vi.fn((_: RequestInit) => Response.json({ok: true})), winter: vi.fn((_: RequestInit) => Response.json({ok: true}))}
+  for (const [id, post] of Object.entries(sent)) reply(`/api/conversations/${id}/messages`, post)
+  await beside('겨울')
+  write(await boxOf('겨울'), '마늘 심기')
+  expect((await boxOf('Spring planting')).value).toBe('상추부터 심을까')
+  press(await boxOf('겨울'), 'Enter')
+  await vi.waitFor(async () => expect((await boxOf('겨울')).value).toBe(''))
+  expect(JSON.parse(String(sent.winter.mock.calls[0][0].body))).toMatchObject({text: '마늘 심기', files: []})
+  expect([sent.spring.mock.calls.length, sent.winter.mock.calls.length, (await boxOf('Spring planting')).value]).toEqual([0, 1, '상추부터 심을까'])
+  ;(await element('.pane-head', 'Spring planting')).querySelector('button')!.click()
+  await vi.waitFor(async () => expect((await box()).value).toBe(''))
+  ;(await visible('.conv .srow', 'Spring planting')).click()
+  await vi.waitFor(async () => expect((await box()).value).toBe('상추부터 심을까'))
 })
 
 // A key in the message box, by its place on the keyboard. Returns whether the page left it to the browser.
@@ -178,6 +201,24 @@ it('보내는 동안 다른 대화에 다녀와도 입력창은 닫혀 있다', 
   await vi.waitFor(async () => expect([(await message()).value, (await message()).readOnly]).toEqual(['물 주기', true]))
   arrive(Response.json({ok: true}))
   await vi.waitFor(async () => expect([(await message()).value, (await message()).readOnly]).toEqual(['', false]))
+  // A new conversation opens where it was sent from, though the person writes in the one beside it by then.
+  const model = {provider: 'openai', model: 'fixture', effort: 'medium'}
+  conversation({id: 'summer', title: 'Summer harvest'})
+  reply('/api/models/used', {models: [{...model, used: true, context_window: 100000, efforts: ['medium']}], problems: {}})
+  reply('/api/conversations/defaults', {mode: 'default', model})
+  await open('/c/winter')
+  ;(await element('.srow', '새 대화')).click()
+  await beside('Winter rest')
+  const lists = await (await fetch('/api/conversations')).json()
+  reply('/api/conversations', (options: RequestInit) => options.method === 'POST' ? new Promise<Response>(resolve => {arrive = resolve}) : Response.json(lists))
+  write(await boxOf('새 대화'), '토마토를 따자')
+  press(await boxOf('새 대화'), 'Enter')
+  await vi.waitFor(async () => expect((await boxOf('새 대화')).readOnly).toBe(true))
+  write(await boxOf('Winter rest'), '눈 치우기')
+  arrive(Response.json({id: 'summer'}))
+  await element('.pane-head', 'Summer harvest')
+  expect(Array.from(document.querySelectorAll('.pane-head'), head => head.textContent)).toEqual(['Summer harvest', 'Winter rest'])
+  expect([(await boxOf('Summer harvest')).value, (await boxOf('Winter rest')).value]).toEqual(['', '눈 치우기'])
 })
 
 it('요청 카드는 숫자와 Enter로 답하되, 카드가 뜰 때 이미 누르던 키나 입력창에 쓰는 글은 답이 되지 않는다', async () => {
@@ -204,6 +245,35 @@ it('요청 카드는 숫자와 Enter로 답하되, 카드가 뜰 때 이미 누�
   press(why, 'Enter')
   await vi.waitFor(() => expect(post).toHaveBeenCalledOnce())
   expect(JSON.parse(String(post.mock.calls[0][0].body))).toEqual({decision: 'deny', reason: '그대로 둬'})
+  // Beside each other the keys answer the card of the side in use, and not right after it came into use.
+  const other = vi.fn((_: RequestInit) => Response.json({ok: true})), enter = (at: EventTarget) => at.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', bubbles: true, cancelable: true}))
+  const rest = () => new Promise(done => setTimeout(done, 450)), use = async (title: string) => (await element('.pane-head', title)).dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))
+  reply('/api/conversations/winter/asks/seeds', other)
+  conversation({id: 'winter', title: 'Winter rest', status: 'asking', pending: {...asked, id: 'seeds', target: '/seeds'}})
+  await open('/c/spring')
+  await element('.ask-card', '/home/kim/.npmrc')
+  await rest()
+  await beside('Winter rest')
+  await element('.main.on .ask-card', '/seeds')
+  enter(document.body)
+  await rest()
+  write(await boxOf('Winter rest'), '1')
+  enter(document.body)
+  await use('Spring planting')
+  enter(document.body)
+  await use('Winter rest')
+  write(await boxOf('Winter rest'), '')
+  enter(await boxOf('Winter rest'))
+  await rest()
+  expect([post.mock.calls.length, other.mock.calls.length]).toEqual([1, 0])
+  enter(await boxOf('Winter rest'))
+  await vi.waitFor(() => expect(other).toHaveBeenCalledOnce())
+  expect(JSON.parse(String(other.mock.calls[0][0].body))).toEqual({decision: 'allow_once'})
+  await use('Spring planting')
+  await rest()
+  enter(document.body)
+  await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(2))
+  expect(other).toHaveBeenCalledOnce()
 })
 
 it('현황에서는 펼친 대화의 요청에만 답하고, 밑에 깔린 대화의 카드와 누르고 있던 Enter, 다른 줄에서 누른 키는 답이 되지 않는다', async () => {

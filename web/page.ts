@@ -27,9 +27,13 @@ const listeners = new Set<() => void>()
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
 export const readPage = () => page
 export const usePage = () => useSyncExternalStore(subscribe, readPage)
+/** The last twelve sides the person used, the latest first, as long as this page lives. */
+let recent: string[] = []
+export const readRecent = () => recent
 /** Reads the address again after it changed. */
 export function look(layout = page.layout) {
   page = {...readOver(), hash: location.hash, layout}
+  if (layout && !covered()) recent = [inUse(layout), ...recent.filter(side => side !== inUse(layout))].slice(0, 12)
   listeners.forEach(listener => listener())
 }
 
@@ -64,7 +68,11 @@ export function settle(layout: Layout) {
   if (covered()) put(layout)
   else show(layout, page.layout && inUse(page.layout) === inUse(layout) ? location.hash : '', true)
 }
-export function renamed(from: string, to: string) { if (page.layout) settle(rename(page.layout, from, to)) }
+export function renamed(from: string, to: string) {
+  if (from === to || !page.layout) return
+  recent = recent.filter(side => side !== to).map(side => side === from ? to : side)
+  settle(rename(page.layout, from, to))
+}
 /** Opens the overview or the settings over the tabs. */
 export function cover(path: string) {
   if (location.pathname !== path) history.pushState({panel: null}, '', path)

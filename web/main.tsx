@@ -18,9 +18,9 @@ import { act, listenKeys, tip, Under, useActions } from './actions'
 import { Busy, listed, listItems, queueOf, Standing, type Attentions } from './attention'
 import { pageDragType } from './Attachments'
 import type { Conversation } from './conversation'
-import { readOver, readScreen, type Section } from './route'
-import { begin, cover, leftAt, look, readPage, settle, usePage, visit } from './page'
-import { addTab, blank, go, inUse, panelOf, placeOf, rename, reopen, routeOf, shownTab, shut, type Layout } from './tabs'
+import { readOver, readScreen, type Route, type Section } from './route'
+import { begin, cover, leftAt, look, readPage, renamed, settle, usePage, visit } from './page'
+import { addTab, blank, go, holdsPanel, inUse, panelOf, pick, placeOf, reopen, routeOf, shownTab, shut, type Layout } from './tabs'
 import { loginNotice, onLoginRequired, type AccountList, type Project, type Task, conversationEndpoint, conversationPath, panelPath, request, taskPath, taskEndpoint } from './api'
 import { theme } from './theme'
 import { Tips } from './Tips'
@@ -40,6 +40,7 @@ import { NextButton, TitleBar } from './TitleBar'
 import { GeneralSettings } from './GeneralSettings'
 import { PreferencesContext, useSavedPreferences } from './preferences'
 import { draftOf, emptyStart, hasWords, startOf, type Unsent } from './draft'
+import { PaneHead, Pane, Panes } from './Panes'
 import { SettingsModal } from './Settings'
 import { McpSettings } from './McpSettings'
 import { SkillSettings } from './SkillSettings'
@@ -52,7 +53,7 @@ import { IconButton } from './icons'
 import { oneLine } from './Secret'
 import { TabBar, type About } from './TabBar'
 import { useTabs } from './useTabs'
-import { readPreference, savePreference } from './layout'
+import { pairFits, readPreference, savePreference } from './layout'
 import { useColumns, useViewWidth } from './useColumns'
 import { useRead } from './useRead'
 import { useSeen } from './useSeen'
@@ -81,14 +82,20 @@ function onVisibility(update: () => void) {
 
 const nothing: Kept = {files: [], visuals: []}
 
+const draftFor = ({conversation, start, id}: Route) => conversation ? draftOf(conversation) : startOf(start, id)
+/** Names what a side shows as long as it is the same, also when a new conversation gets its number. */
+const sideKey = (route: Route) => route.conversation || route.id || draftFor(route).key
+
 function App({desktop}: {desktop: boolean}) {
   const {layout, now, settings: settingsPage, hash} = usePage()
-  const tab = shownTab(layout ?? blank), route = routeOf(tab, tab.on, hash)
+  const tab = shownTab(layout ?? blank), routes = tab.sides.map((_, j) => routeOf(tab, j, j === tab.on ? hash : '')), route = routes[tab.on]
   const [project, setProject] = useState('')
   // The folder a new conversation starts in: the last chosen, an empty string for no project, or none chosen yet.
   const [draftRepo,setDraftRepo] = useState(() => readPreference('theora.project'))
   function chooseRepo(repo:string) {setDraftRepo(repo); savePreference('theora.project',repo)}
   const viewWidth = useViewWidth(), phone = viewWidth < 760
+  /** Two conversations stand beside each other. */
+  const pair = !!tab.sides[1] && !phone && pairFits(viewWidth, holdsPanel(tab))
   const visible = useSyncExternalStore(onVisibility, () => !document.hidden)
   // The window over the screen: a kind of finding, or a part of the help.
   const [over, setOver] = useState<'' | 'projects' | FindKind | HelpTab>('')
@@ -112,8 +119,8 @@ function App({desktop}: {desktop: boolean}) {
   const conv = route.conversation
   useLayoutEffect(() => setFinding(was => was?.chat === conv ? was : undefined), [conv])
   const openTask = route.panel !== false ? route.id : ''
-  const currentTask = useRef(openTask)
-  useLayoutEffect(() => { currentTask.current = openTask }, [openTask])
+  const panelTask = routes.find(r => r.panel !== false && r.id)?.id ?? '', currentTask = useRef(panelTask)
+  useLayoutEffect(() => { currentTask.current = panelTask }, [panelTask])
   const refresh = () => setVersion(v => v + 1)
   const refreshDetail = () => setDetailVersion(v => v + 1)
   const refreshArchives = () => {
@@ -166,8 +173,9 @@ function App({desktop}: {desktop: boolean}) {
     const count = items.filter(i => i.at.state === 'wait').length
     document.title = [items.some(i => i.at.state === 'work') && '●', count > 0 && '(' + count + ')', 'Theora'].filter(Boolean).join(' ')
   }, [items])
-  const [stance, setStance] = useState<Stance>({panel: false})
-  const {panel: panelOpen, waiting} = stance, cardOpen = !!stance.card
+  // What the sides on the screen tell of themselves.
+  const [stances, setStances] = useState<Record<string, Stance>>({})
+  const panelOpen = Object.values(stances).some(s => s.panel), cardOpen = Object.values(stances).some(s => s.card)
   // Cards the person moved away from. In memory only and never pruned: a handful of short ids per page session.
   const [dismissed, setDismissed] = useState(() => new Set<string>())
   /** The person goes somewhere. A card waiting in what they leave, or one they put something else over, does not come back by itself. */
@@ -178,8 +186,12 @@ function App({desktop}: {desktop: boolean}) {
   }
   function leftCard(next: Layout) {
     const {layout} = readPage(), was = shownTab(layout!), is = shownTab(next)
-    if (waiting && (!placeOf(next, route.side) || next.at === layout!.at && is.on === was.on && is.panel !== was.panel && is.panel?.card !== waiting))
-      setDismissed(prev => new Set(prev).add(waiting))
+    const covered = next.at === layout!.at && is.on === was.on && is.panel !== was.panel
+    const left = routes.flatMap((r, j) => {
+      const {waiting} = stances[sideKey(r)] ?? {}
+      return waiting && (!placeOf(next, r.side) || j === was.on && covered && is.panel?.card !== waiting) ? [waiting] : []
+    })
+    if (left.length) setDismissed(prev => new Set([...prev, ...left]))
   }
   /** A Task shows beside the conversation it came from, as long as that one is not archived. */
   function beside(address: string) {
@@ -216,7 +228,7 @@ function App({desktop}: {desktop: boolean}) {
   }
   // The overview lies over the screen that is open, which comes back as it was when the overview is closed.
   const before = useRef<Element | null>(null)
-  const uncover = () => { if (layout) visit(layout) }
+  const uncover = () => { const {layout} = readPage(); if (layout) visit(layout) }
   function toggleNow() {
     if (now && phone && columns.drawer) return columns.setDrawer(false)
     if (!now) {
@@ -228,7 +240,7 @@ function App({desktop}: {desktop: boolean}) {
     requestAnimationFrame(() => (before.current as HTMLElement | null)?.focus({preventScroll:true}))
   }
   const starting = !conv && !route.id && !route.archive
-  const draft = conv ? draftOf(conv) : startOf(route.start, route.id)
+  const draft = draftFor(route)
   const start = useSyncExternalStore(draft.subscribe, () => draft.read().start)
   /** Opens an empty box for a new conversation, in a tab of its own when it is asked to. */
   async function openNew(repo?: string, add = false) {
@@ -246,8 +258,7 @@ function App({desktop}: {desktop: boolean}) {
   // Files and drawings opened from a conversation, while this tab lives.
   const [kept, setKept] = useState<Record<string,Kept>>({})
   useEffect(() => {
-    const next = layout?.tabs.flatMap(tab => tab.sides).reduce((next, side) => rename(next, side, readScreen(beside(side)).side), layout)
-    if (next && next !== layout) settle(next)
+    for (const side of layout?.tabs.flatMap(tab => tab.sides) ?? []) renamed(side, readScreen(beside(side)).side)
   }, [layout, tasks?.data, conversations?.data])
   // One that was archived or deleted, here or elsewhere, leaves with its row. One just brought back stays, though the list at hand does not have it yet.
   const alive = useRef<string[]>([])
@@ -256,7 +267,7 @@ function App({desktop}: {desktop: boolean}) {
     alive.current = live
     if (layout && gone.length) leave(gone)
   }, [tasks?.data, conversations?.data])
-  const columns = useColumns(viewWidth, phone, panelOpen)
+  const columns = useColumns(viewWidth, phone, panelOpen, pair)
   const [seenError,setSeenError] = useState('')
   useSeen(visible && now ? [peek] : [], attention, setSeenError)
   const {drawer, sideVisible, openSidebar, collapse} = columns
@@ -298,9 +309,10 @@ function App({desktop}: {desktop: boolean}) {
     return {id: conversation || id || side, label: chat?.label?.id, at: attention[conversation || id],
       name: conversation ? oneLine(chat?.title || conversation) : id ? oneLine(allTasks.find(t => t.id === id)?.title || id) : archive ? say('보관함') : say('새 대화')}
   }
-  const tabs = useTabs({layout: layout ?? blank, now, phone, move, left: leftCard, beside, uncover, openNew: () => void openNew(undefined, true), exists, about})
-  const tabBar = !phone && layout && layout.tabs.length > 1 && <TabBar {...tabs.bar}/>
-  const rows = useRows({items, desktop, openTab: tabs.open, tabChoices: tabs.choices, shown: now ? [] : [conv, openTask], fold: ids => { if (ids.includes(peek)) setPeek('') }, navigate, leave, refresh: refreshArchives,
+  const tabs = useTabs({layout: layout ?? blank, now, phone, unasked: panelOpen && !cardOpen ? {open: true, path: panelPath(conv, 'todos')} : undefined, move, left: leftCard, beside, uncover, openNew: () => void openNew(undefined, true), exists, about})
+  // One tab tells the name of a side that has no room.
+  const tabBar = !phone && layout && (layout.tabs.length > 1 || !!tab.sides[1] && !pair && !now) && <TabBar {...tabs.bar} pair={pair && !now}/>
+  const rows = useRows({items, desktop, openTab: tabs.open, openBeside: tabs.beside, tabChoices: tabs.choices, shown: now ? [] : [conv, openTask], fold: ids => { if (ids.includes(peek)) setPeek('') }, navigate, leave, refresh: refreshArchives,
     archive: id => archive('conversation', id), hideErrors: (ids, hide) => setSettledErrors(now => hide ? [...now, ...ids] : now.filter(id => !ids.includes(id)))})
   const queue = queueOf(scopedItems).filter(i => now || i.id !== (conv || openTask))
   function next() {
@@ -308,8 +320,8 @@ function App({desktop}: {desktop: boolean}) {
     if (to) navigate(to.chat ? conversationPath(to.id) : taskPath(to.id))
     else toast(say('확인할 대화가 없습니다'))
   }
-  function answered() {
-    const to = preferences.after_answer === 'next' && queue.find(i => i.chat)
+  function answered(side: string) {
+    const to = side === inUse(readPage().layout!) && preferences.after_answer === 'next' && queue.find(i => i.chat)
     if (to) navigate(conversationPath(to.id))
   }
   const togglePanel = !now && (conv || route.id || panelOpen) ? () => act('panel') : undefined
@@ -346,6 +358,15 @@ function App({desktop}: {desktop: boolean}) {
     else if (cardOpen) cardClose.current?.focus()
     else opener.current?.focus()
   }, [cardOpen, phone])
+  // Keys go to the side in use: the box on the other lets go of them.
+  useLayoutEffect(() => {
+    const at = document.activeElement as HTMLElement | null
+    if (at?.closest('.panes > :not(.on)')) at.blur()
+  }, [route.side])
+  function use(j: number) {
+    const layout = readPage().layout!
+    if (shownTab(layout).on !== j) move(pick(layout, layout.at, j))
+  }
   const title = chat?.title
   const standing = now ? undefined : attention[conv || route.id]
   const renaming = rows.value.renaming?.place === 'title' && rows.value.renaming.id === conv && <Rename id={conv} title={title || ''} place="title"/>
@@ -360,16 +381,30 @@ function App({desktop}: {desktop: boolean}) {
     {health?.data?.port_error && <ErrorBand stage={say('콘솔 포트')} text={health.data.port_error}/>}
     {health?.data?.notification_error && <ErrorBand stage={say('상태 갱신')} text={health.data.notification_error}/>}
   </>
+  const cleaning = health?.data?.cleaning && <span className="cleaning" role="status"><Busy/>{say('샌드박스 정리 중')}</span>
   const errors = <>
     {health?.data?.cleanup_error && <div><ErrorBand stage={say('자료 정리')} text={health.data.cleanup_error}/>{health.data.grants?.map(g => <div key={g.ticket} className="cleanup-grant source-text"><code>{g.path}</code><GrantAccess {...g}/></div>)}</div>}
     {error && <div className="banner err" role="alert">{error}</div>}
   </>
+  const sides = tab.sides.map((side, j) => {
+    const r = routes[j], on = j === tab.on, {conversation} = r
+    // A side without room is still there while the panel shows something of it.
+    if (!on && !pair && (!holdsPanel(tab) || readScreen(tab.panel!.path).side !== side)) return undefined
+    const pane = {on, use: () => use(j), hidden: !on && !pair, head: pair && <PaneHead of={about(side)} close={() => tabs.closeSide(j)}>{!j && cleaning}</PaneHead>}
+    const to = (address: string, state?: {panel?: boolean; card?: string}, replace?: boolean) => navigate(address, state, replace, side)
+    return <Under key={sideKey(r)} value={now || !on}>{r.archive ? <Pane {...pane}><Archive project={project} projects={projects?.data || []} version={resetVersion+archiveVersion} navigate={to} refresh={refreshArchives}/></Pane>
+      : <Side pane={pane} alone={!tab.sides[1]} taken={!!tab.panel?.open && readScreen(tab.panel.path).side !== side} around={around} route={r} draft={draftFor(r)} repo={newRepo} selectRepo={selectRepo}
+        kept={kept[conversation] ?? nothing} keep={change => setKept(now => ({...now, [conversation]: {...now[conversation] ?? nothing, ...change}}))} dismissed={dismissed}
+        finding={finding?.chat === conversation ? finding : undefined} setFinding={setFinding} jump={jump} jumpAgain={() => setJump(j => j + 1)}
+        slot={slot} cardClose={cardClose} opener={opener} navigate={to} settle={(address, state) => settle(go(readPage().layout!, address, panelOf(address, state), side))}
+        tell={stance => setStances(({[sideKey(r)]: _, ...rest}) => stance ? {...rest, [sideKey(r)]: stance} : rest)}/>}</Under>
+  })
   return <InternationalizationProvider locale={locale} messages={{'ko-KR': koKR}}><Theme theme={theme} mode={mode}><PreferencesContext value={preferences}><Rows value={rows.value}>
     {desktop && <TitleBar controls={{
       sideVisible, toggleSide:sideVisible ? collapse : openSidebar, find,
       panelOpen, togglePanel,
       panelButton:cardClose, tabs:tabBar, drop:tabDrop,
-      ...!tabBar && {title:now ? say('현황') : route.archive ? say('보관함') : titleTask?.title ?? title, rename:renaming, standing}, waiting:queue.length, next,
+      ...!tabBar && (now || !pair) && {title:now ? say('현황') : route.archive ? say('보관함') : titleTask?.title ?? title, rename:renaming, standing}, waiting:queue.length, next,
     }}/>}
     <div className={['frame', panelOpen ? '' : 'closed', sideVisible ? '' : 'side-hidden', now ? 'covered' : '', columns.overlay ? 'overlay-side' : '', columns.dragging ? 'dragging' : ''].join(' ')}
       style={columns.style}
@@ -382,25 +417,21 @@ function App({desktop}: {desktop: boolean}) {
       </div>
       {sideVisible && !columns.overlay && <div {...columns.sideGrip}/>}
       <main className="mid" inert={drawer || now || phone && panelOpen}>
-        {/* The app's title bar says everything this row would over the archive. */}
-        {!(desktop && !phone && route.archive) && <header className={phone ? 'ptop' : 'head'} {...tabDrop}>{sideButton}
+        {/* Over the archive the app's title bar says everything this row would, and beside each other the sides tell their names themselves. */}
+        {!(desktop && !phone && (route.archive || pair)) && <header className={phone ? 'ptop' : 'head'} {...tabDrop}>{sideButton}
           {!now && headTabs}
-          {(!phone || desktop) && !headTabs && repoName && !route.archive && <span className="crumb">{repoName}</span>}
-          {!desktop && !headTabs && renaming || <h1 className={headTabs || desktop && (route.archive || (titleTask ?? chat)?.title) ? 'visually-hidden' : 'ttl'}>{chatTitle}</h1>}
-          {!desktop && !phone && !headTabs && <Standing at={standing}/>}
-          {health?.data?.cleaning && <span className="cleaning" role="status"><Busy/>{say('샌드박스 정리 중')}</span>}
-          <div className="meta">{chat && !phone && <>{taskCount > 0 && <span>{say('Task {n}개', {n: taskCount})}</span>}<TokenUsage usage={chat.usage}/></>}
+          {(!phone || desktop) && !headTabs && !pair && repoName && !route.archive && <span className="crumb">{repoName}</span>}
+          {!desktop && !headTabs && !pair && renaming || <h1 className={headTabs || pair || desktop && (route.archive || (titleTask ?? chat)?.title) ? 'visually-hidden' : 'ttl'}>{chatTitle}</h1>}
+          {!desktop && !phone && !headTabs && !pair && <Standing at={standing}/>}
+          {!pair && cleaning}
+          <div className="meta">{chat && !phone && !pair && <>{taskCount > 0 && <span>{say('Task {n}개', {n: taskCount})}</span>}<TokenUsage usage={chat.usage}/></>}
             {(!desktop || phone) && <NextButton waiting={queue.length} next={next}/>}
             {!desktop && phone && <IconButton name="search" label={say('찾기')} title={tip(say('찾기'), 'find')} onClick={find}/>}
             {!desktop && !route.archive && (phone || route.id || conv) && <IconButton name={panelOpen ? 'panelOn' : 'panel'} label={panelOpen ? say('패널 닫기') : say('패널 열기')} title={tip(panelOpen ? say('패널 닫기') : say('패널 열기'), 'panel')} aria-expanded={panelOpen} onClick={() => act('panel')}/>}</div>
         </header>}
         {!(phone && panelOpen) && notices}
         {errors}
-        {!layout ? <LoadingChat/> : route.archive ? <section className="main on"><Archive project={project} projects={projects?.data || []} version={resetVersion+archiveVersion} navigate={navigate} refresh={refreshArchives}/></section>
-          : <Under value={now}><Side key={conv || route.id || draft.key} around={around} route={route} draft={draft} repo={start.repo ?? newRepo} selectRepo={selectRepo}
-            kept={kept[conv] ?? nothing} keep={change => setKept(now => ({...now, [conv]: {...now[conv] ?? nothing, ...change}}))} dismissed={dismissed}
-            finding={finding?.chat === conv ? finding : undefined} setFinding={setFinding} jump={jump} jumpAgain={() => setJump(j => j + 1)}
-            slot={slot} cardClose={cardClose} opener={opener} navigate={(address, state, replace) => navigate(address, state, replace, route.side)} settle={address => settle(go(readPage().layout!, address, panelOf(address), route.side))} tell={(stance = {panel: false}) => setStance(stance)}/></Under>}
+        {!layout ? <LoadingChat/> : <Panes pair={pair} drop={tabs.beside}>{sides}</Panes>}
       </main>
       <aside className={phone ? 'panel sheet' : 'panel'} aria-label={say('패널')} inert={!panelOpen || drawer || now}>
         <div className="grab"/>

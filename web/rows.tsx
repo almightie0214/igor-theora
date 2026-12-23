@@ -110,12 +110,13 @@ interface Around {
   leave: (ids: string[]) => () => void
   /** Opens an address in a tab of its own. Without tabs, as on a phone, there is none. */
   openTab?: (address: string) => void
+  openBeside?: (address: string) => void
   /** What the menu of a tab does with the tab. */
   tabChoices: (id: string) => Choice[]
 }
 
 /** What a person can do to the rows besides opening them, and the menu that offers it. */
-export function useRows({items, desktop, shown, fold, hideErrors, navigate, archive, leave, refresh, openTab, tabChoices}: Around) {
+export function useRows({items, desktop, shown, fold, hideErrors, navigate, archive, leave, refresh, openTab, openBeside, tabChoices}: Around) {
   const [menu, setMenu] = useState<RowsValue['menu']>()
   const [renaming, setRenaming] = useState<RowsValue['renaming']>()
   const [archiving, setArchiving] = useState<string[]>([])
@@ -224,7 +225,10 @@ export function useRows({items, desktop, shown, fold, hideErrors, navigate, arch
     ].filter(c => !!c) as Choice[]
     const address = task ? taskPath(id, task.origin_conversation) : conversationPath(id)
     const tab: Choice[] = menu!.place === 'tab' ? tabChoices(id) : []
-    const elsewhere: Choice[] = openTab && !sheet && !tab.length ? [{name: say('새 탭으로 열기'), icon: 'plus', run: () => openTab(address)}] : []
+    const elsewhere = (sheet || menu!.place === 'title' ? [] : [
+      openTab && !tab.length && {name: say('새 탭으로 열기'), icon: 'plus', run: () => openTab(address)},
+      openBeside && {name: say('나란히 열기'), icon: 'cols', run: () => openBeside(address)},
+    ]).filter(c => !!c) as Choice[]
     if (task) return [tab, [...state, {name: say('Task 보기'), icon: 'ext', run: () => navigate(address)}, ...elsewhere]]
     if (!chat) return [tab, state]
     return [tab, state, [

@@ -1,15 +1,18 @@
 import { useEffect, useEffectEvent, useRef } from 'react'
 import { act, keyOf, useActions } from './actions'
+import { pairFits } from './layout'
 import { readScreen } from './route'
 import type { Choice } from './RowMenu'
 import { useTabDrop, type About } from './TabBar'
-import { readPage, settle } from './page'
-import { addTab, moveTab, only, pick, reopen, shut, type Layout, type Shut } from './tabs'
+import { readPage, readRecent, settle } from './page'
+import { addTab, holdsPanel, inUse, moveTab, only, pick, placeOf, reopen, shownTab, shut, split, type Layout, type Panel, type Shut } from './tabs'
 import { say } from './text'
 import { toast } from './Toast'
 
 interface Around {
   layout: Layout; now: boolean; phone: boolean
+  /** What the panel shows without the person having opened it. */
+  unasked?: Panel
   /** Goes somewhere for the person, or tells that they leave what is no longer there. */
   move: (next: Layout, hash?: string) => void; left: (next: Layout) => void
   /** The address a Task has beside its conversation. */
@@ -19,7 +22,7 @@ interface Around {
 }
 
 /** What a person does to the tabs of the window. A phone has none. */
-export function useTabs({layout, now, phone, move, left, beside, uncover, openNew, exists, about}: Around) {
+export function useTabs({layout, now, phone, unasked, move, left, beside, uncover, openNew, exists, about}: Around) {
   // The last ten that were closed, to be opened again as long as this page lives.
   const closed = useRef<Shut[]>([])
   function close(gone: (side: string) => boolean) {
@@ -41,6 +44,21 @@ export function useTabs({layout, now, phone, move, left, beside, uncover, openNe
     const to = beside(address)
     move(addTab(readPage().layout!, to, at), readScreen(to).hash)
   }
+  /** Opens an address, or else what was used last, beside what the tab shows or instead of the side it already has there. */
+  function openBeside(address?: string, i = 1) {
+    const layout = readPage().layout!, tab = shownTab(layout), other = lastUsed(layout), to = address ? beside(address) : other
+    if (!other && (!to || !tab.sides[1] && readScreen(to).side === inUse(layout))) return toast(say('나란히 볼 다른 대화가 없습니다'))
+    const next = split({...layout, tabs: layout.tabs.with(layout.at, {...tab, panel: tab.panel ?? unasked})}, to, i, other)
+    move(next, readScreen(to).hash)
+    if (!pairFits(innerWidth, holdsPanel(shownTab(next)))) toast(say('창이 좁아 한쪽만 보입니다. 넓히면 함께 보입니다'))
+    requestAnimationFrame(() => act('box'))
+  }
+  /** What to show beside the side in use: the last one used before it, best one that no tab holds, or a new conversation. */
+  function lastUsed(layout: Layout) {
+    const here = inUse(layout), used = [...readRecent(), ...layout.tabs.flatMap(tab => tab.sides)].filter(side => side !== here && side !== '/' && side !== '/archive' && exists(side))
+    return used.find(side => !placeOf(layout, side)) ?? used[0] ?? (here === '/' ? '' : '/')
+  }
+  const tab = shownTab(layout), closeSide = (i: number) => close(side => side === tab.sides[i])
   const drop = useTabDrop(layout.tabs.length, (from, to) => settle(moveTab(layout, from, to)), open)
   // The middle button opens a row of the lists and of the find window in a tab of its own.
   const opened = useEffectEvent((e: MouseEvent) => {
@@ -58,9 +76,14 @@ export function useTabs({layout, now, phone, move, left, beside, uncover, openNe
       document.removeEventListener('auxclick', opened)
     }
   }, [])
-  useActions(phone ? {} : {newTab: () => openNew(true), closeTab: now ? uncover : () => closeTab(layout.at), reopenTab: back})
+  useActions(phone ? {} : {newTab: () => openNew(true), closeTab: now ? uncover : () => closeTab(layout.at), reopenTab: back,
+    split: () => { if (tab.sides[1]) { closeSide(1 - tab.on); if (now) uncover() } else openBeside() },
+    otherSide: !!tab.sides[1] && (() => {
+      move(pick(layout, layout.at, 1 - tab.on))
+      requestAnimationFrame(() => act('box'))
+    })})
   return {
-    open: phone ? undefined : (address: string) => open(address),
+    open: phone ? undefined : (address: string) => open(address), beside: phone ? undefined : openBeside, closeSide,
     choices(id: string): Choice[] {
       const at = layout.tabs.findIndex(tab => tab.sides.some(side => about(side).id === id)), {sides} = layout.tabs[at]
       return [{name: say('탭 닫기'), icon: 'close', side: keyOf('closeTab'), run: () => closeTab(at)},
