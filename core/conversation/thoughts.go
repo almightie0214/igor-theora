@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 // thoughts follows the thinking of one model request. A summary waits until the answer it led to is kept: an
@@ -40,7 +41,7 @@ func (l *live) thought(t codex.Thought) {
 		l.thoughts.line = lines[len(lines)-1]
 		for _, line := range lines {
 			if m := thoughtHeading.FindStringSubmatch(line); m != nil && m[1] != l.progress.Thinking.Title {
-				l.progress.Thinking = &Thinking{Title: shortLine(m[1], 120)}
+				l.progress.Thinking = &Thinking{Title: store.Line(m[1], 120)}
 				changed = true
 			}
 		}

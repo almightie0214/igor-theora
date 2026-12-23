@@ -19,6 +19,7 @@ import { PickBar, Tick } from './PickBar'
 import { usePreferences } from './preferences'
 import { QuestionCard } from './Question'
 import { canSettle, Rename, RowButton, Rows, useRow } from './rows'
+import { withSecrets } from './Secret'
 import { say } from './text'
 import { useRead } from './useRead'
 import { Lines } from './Summary'
@@ -84,14 +85,14 @@ function OpenedChat({item: {id, at}, answered, sent, close, link, ...around}: Ar
   if (view.pending) {
     const card = {p: view.pending, conversation: id, refresh: answered, back: () => {}, folded: false, fold: close, setCard: () => {},
       openCard: (card: string) => around.navigate(conversationPath(id), {card})}
-    return <div className="iopen">{last && <div className="said">{last}</div>}
+    return <div className="iopen">{last && <div className="said">{withSecrets(last)}</div>}
       {view.pending.kind === 'question' ? <QuestionCard key={view.pending.id} {...card}/> : <Permission key={view.pending.id} {...card} repo={view.repo}/>}
       <div className="oacts">{link}</div></div>
   }
   const reply = <Reply conversation={id} sent={sent}/>
   if (view.status === 'error') return <Stopped {...around} view={view} reply={reply} link={link}/>
   return <div className="iopen">
-    {at.state === 'work' ? <>{asked && <div className="said">{asked}</div>}<div className={'doing' + code(at)}>{at.line}</div></> : last && <div className="told"><Markdown text={last}/></div>}
+    {at.state === 'work' ? <>{asked && <div className="said">{withSecrets(asked)}</div>}<div className={'doing' + code(at)}>{at.line}</div></> : last && <div className="told"><Markdown text={last}/></div>}
     {reply}<div className="oacts">{link}</div></div>
 }
 

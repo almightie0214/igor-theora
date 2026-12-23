@@ -120,15 +120,26 @@ func excerpt(id string, m store.Said, query string) Excerpt {
 	text := oneLine(m.Text)
 	runes, query := []rune(text), lower(oneLine(query))
 	x := Excerpt{Conversation: id, Event: m.Event, Role: m.Role, At: m.At}
-	cut := func(from, to int) string { return string(runes[max(0, from):min(len(runes), to)]) }
+	first := func(text string, most int) string {
+		r := []rune(store.HideKeys(text))
+		return string(r[:min(len(r), most)])
+	}
 	before, _, ok := strings.Cut(lower(text), query)
 	if query == "" || !ok {
-		x.Before = cut(0, 400)
+		x.Before = first(text, 400)
 		return x
 	}
-	at, end := utf8.RuneCountInString(before), utf8.RuneCountInString(before)+utf8.RuneCountInString(query)
-	x.Before, x.Hit, x.After = cut(at-24, at), cut(at, end), cut(end, end+110)
-	if at > 24 {
+	start := utf8.RuneCountInString(before)
+	at, end := len(string(runes[:start])), len(string(runes[:start+utf8.RuneCountInString(query)]))
+	for _, key := range store.Keys(text) { // Words found in a key stand for all of it.
+		if key[0] < end && at < key[1] {
+			at, end = min(at, key[0]), max(end, key[1])
+		}
+	}
+	x.Hit, x.After = store.HideKeys(text[at:end]), first(text[end:], 110)
+	around := []rune(store.HideKeys(text[:at]))
+	x.Before = string(around[max(0, len(around)-24):])
+	if len(around) > 24 {
 		x.Before = "…" + x.Before
 	}
 	return x

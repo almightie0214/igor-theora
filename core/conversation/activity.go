@@ -10,6 +10,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 // Progress lives only for the current turn. WorkingSince excludes waits for a human answer.
@@ -55,7 +56,7 @@ func (l *live) progressChanged() {
 func (l *live) working(calls []codex.Item) {
 	var now Progress
 	if len(calls) == 1 && calls[0].Name == "shell" {
-		now.Command = &Command{Line: shortLine(stepTarget("shell", calls[0]), 300)}
+		now.Command = &Command{Line: store.Line(stepTarget("shell", calls[0]), 300)}
 	} else if len(calls) > 0 {
 		now.Activity, now.Kind = toolActivity(l.language(), calls), stepKind(calls[0].Name)
 	}
@@ -93,7 +94,7 @@ func (l *live) lastPrinted(data []byte) {
 	if line == "" || !utf8.ValidString(line) {
 		return
 	}
-	line = short(line)
+	line = store.Line(line, 140)
 	l.mu.Lock()
 	c := l.progress.Command
 	changed := c != nil && c.Last != line
@@ -126,7 +127,7 @@ func toolActivity(l lang.Language, calls []codex.Item) string {
 	switch call.Name {
 	case "read", "edit", "write", "search", "web_search", "web_read":
 		if target := stepTarget(stepKind(call.Name), call); target != "" {
-			return shortLine(text+" · "+target, 80)
+			return store.Line(text+" · "+target, 80)
 		}
 	}
 	return text

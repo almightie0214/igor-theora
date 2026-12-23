@@ -251,9 +251,9 @@ func taskAttention(language lang.Language, t store.TaskSummary) Attention {
 	if t.End == nil {
 		return Attention{State: "seen", Since: t.CreatedAt}
 	}
-	a := Attention{State: "seen", Since: t.End.RecordedAt, Line: shortLine(t.End.Reason, 300)}
+	a := Attention{State: "seen", Since: t.End.RecordedAt, Line: store.Line(t.End.Reason, 300)}
 	if t.End.Kind == "landing" {
-		a.Line = shortLine(t.End.Choice, 300)
+		a.Line = store.Line(t.End.Choice, 300)
 	}
 	if t.End.Unseen {
 		a.State, a.Kind = "wait", "task"
@@ -273,7 +273,7 @@ func (p *Pending) line() string {
 	case p.Action == "shell" || p.Action == "write":
 		text = p.Target
 	}
-	return shortLine(text, 300)
+	return store.Line(text, 300)
 }
 
 // line says what the turn is at.

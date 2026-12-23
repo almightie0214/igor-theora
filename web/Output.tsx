@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Icon } from './icons'
+import { withSecrets } from './Secret'
 import { say } from './text'
 
 const first = 5, last = 12, whole = 24
@@ -15,7 +16,7 @@ export function colored(text: string): ReactNode[][] {
     const put = (words: string) => {
       if (!words) return
       const look = [bold && 'bold', dim && 'faint', color].filter(Boolean).join(' ')
-      out.push(look ? <span className={look} key={out.length}>{words}</span> : words)
+      out.push(look ? <span className={look} key={out.length}>{withSecrets(words)}</span> : withSecrets(words))
     }
     let from = at + 1
     for (const m of line.matchAll(escapes)) {
@@ -41,7 +42,7 @@ export function colored(text: string): ReactNode[][] {
 /** Lines with their number in front, as reading a part of a file gives them. */
 const numbered = (text: string): ReactNode[][] => text.split('\n').map(line => {
   const m = /^(\d+):(.*)$/.exec(line)
-  return m ? [<span className="n" key="n">{m[1]}</span>, m[2]] : [line]
+  return m ? [<span className="n" key="n">{m[1]}</span>, withSecrets(m[2])] : [withSecrets(line)]
 })
 
 const joined = (lines: ReactNode[][]) => lines.map((line, i) => <span key={i}>{i > 0 && '\n'}{line}</span>)

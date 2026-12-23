@@ -8,17 +8,9 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/session"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func short(s string) string { return shortLine(s, 140) }
-
-func shortLine(s string, limit int) string {
-	one := []rune(strings.Join(strings.Fields(s), " "))
-	if len(one) > limit {
-		return string(one[:limit-1]) + "…"
-	}
-	return string(one)
-}
 func (l *live) record(ev session.Event) {
 	switch {
 	case ev.Human != nil:
@@ -177,7 +169,7 @@ func (l *live) recordItem(ev session.Event) error {
 	}
 	switch item.Kind {
 	case "message":
-		err := l.Store.ConversationEvent(l.c.ID, "assistant", "turn", short(item.Text), map[string]int64{"offset": ev.Offset})
+		err := l.Store.ConversationEvent(l.c.ID, "assistant", "turn", store.Line(item.Text, 140), map[string]int64{"offset": ev.Offset})
 		l.mu.Lock()
 		l.stream = nil
 		l.mu.Unlock()

@@ -8,7 +8,7 @@ import { Icon } from './icons'
 import { Viewer } from './ImageViewer'
 import { read, settled, type Formula as FormulaToken, type Note, type NoteRef } from './marks'
 import { usePreferences, type Preferences } from './preferences'
-import { withSecrets } from './Secret'
+import { hideSecrets, withSecrets } from './Secret'
 import { Table, type Cell } from './Table'
 import { say } from './text'
 import { useRead } from './useRead'
@@ -158,7 +158,7 @@ export function ReadAloud({text, ended}: {text: string; ended: boolean}) {
     if (text.length < told.current) told.current = 0
     const end = ended ? text.length : text.lastIndexOf('\n\n')
     if (end <= told.current) return
-    announce(read(text.slice(told.current, end)).map(token => plain([token])).join('\n').trim())
+    announce(hideSecrets(read(text.slice(told.current, end)).map(token => plain([token])).join('\n').trim()))
     told.current = end
   }, [text, ended, announce])
   return null

@@ -10,6 +10,7 @@ import { Markdown } from './Markdown'
 import { modelLabel } from './ModelPicker'
 import { Output } from './Output'
 import { usePreferences } from './preferences'
+import { hideSecrets, withSecrets } from './Secret'
 import { say } from './text'
 import { useRead } from './useRead'
 
@@ -98,7 +99,7 @@ function Head({row, open, repo}: {row: Row; open: boolean; repo: string}) {
   const c = row.calls[0], ms = took(c)
   const line = (shape: Shape, verb: ReactNode, target: string, ...marks: (string | false | undefined)[]) => {
     const said = [c.status && states[c.status], ...marks].filter(Boolean).join(' · ')
-    return <><Icon name={shape}/>{verb && <span className="wv">{verb}</span>}{target && <code>{target}</code>}
+    return <><Icon name={shape}/>{verb && <span className="wv">{verb}</span>}{target && <code>{hideSecrets(target)}</code>}
       {c.judge && <Shield judge={c.judge}/>}{said && <span className="wm">{said}</span>}</>
   }
   if (row.group) return <><Icon name="fread"/><span className="wv">{deeds(row.calls)}</span></>
@@ -150,7 +151,7 @@ export const PageLink = ({url, role}: {url: string; role?: string}) => <a classN
 /** All a call was given. Text with nothing in it is told apart from no text, for it may be what empties a file. */
 const Values = ({input}: {input?: Record<string, unknown>}) => {
   const rows = Object.entries(input ?? {})
-  return !!rows.length && <dl className="kvs">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v && typeof v === 'string' ? v : JSON.stringify(v)}</dd></div>)}</dl>
+  return !!rows.length && <dl className="kvs">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{withSecrets(v && typeof v === 'string' ? v : JSON.stringify(v))}</dd></div>)}</dl>
 }
 
 /** What tells a shell command from another of the same words. summary holds the arguments with no other place. */

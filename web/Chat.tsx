@@ -6,6 +6,7 @@ import { decisions, taskDot, type Answer, type Item, type Pending, type Spent, t
 import { Blocked, Packed, Switched } from './ChatLines'
 import { useNow } from './Quota'
 import { ago, dayLabel, failureName, stageNames, timeOf, type Detail } from './detail'
+import { hideSecrets } from './Secret'
 import { Working } from './Working'
 import { Sources, SpentLine } from './AnswerFoot'
 import { act, useActions, useOffers } from './actions'
@@ -342,7 +343,7 @@ export function Chat({view,finding,setFinding,accounts,tasks,current,open,openFi
         if (it.data && 'decision' in it.data) {
           const a: Answer = it.data, p = asks.get(a.id)
           return <div className="flow"><Icon name={['allow_once','conversation','rule'].includes(a.decision) ? 'check' : 'close'}/><span>{decisions[a.decision] || a.decision}</span>
-            <code>{!p ? it.text : p.action === 'theora' ? p.name : a.rule?.target ?? p.target}</code>{a.reason && <span className="reason">{a.reason}</span>}</div>
+            <code>{!p ? it.text : p.action === 'theora' ? p.name : hideSecrets(a.rule?.target ?? p.target)}</code>{a.reason && <span className="reason">{a.reason}</span>}</div>
         }
         if (it.data && (answerRows.has(it.data.id) || view.pending?.id === it.data.id)) return null
         return <div className="flow"><Icon name="shield"/><code>{it.text}</code></div>

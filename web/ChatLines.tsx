@@ -4,6 +4,7 @@ import type { Item, ToolCall } from './conversation'
 import { compact } from './detail'
 import { Icon } from './icons'
 import { modelLabel } from './ModelPicker'
+import { hideSecrets } from './Secret'
 import { Body, gravest } from './Steps'
 import { useRead } from './useRead'
 import { say } from './text'
@@ -55,7 +56,7 @@ export function Blocked({call, conversation, answer, refresh}: {call: ToolCall; 
   // The button waits for the row its press adds. That one may already say that nobody used it, and then it can be pressed again.
   useEffect(() => setBusy(false), [answer?.row])
   return <><div className="flow"><Icon name="shield"/><span>{say('막음')}</span>
-    <button type="button" className="what" aria-expanded={open} onClick={() => setOpen(!open)}><code>{call.target}</code></button>
+    <button type="button" className="what" aria-expanded={open} onClick={() => setOpen(!open)}><code>{hideSecrets(call.target)}</code></button>
     {!passed && <>{risk && <span className="hi">{risk.name} {risk.percent}%</span>}<button type="button" className="btn" disabled={busy} onClick={() => void pass()}>{say('이번만 허용')}</button></>}</div>
     {open && <div className="wkb"><Body call={call} conversation={conversation}/></div>}
     {error && <div role="alert" className="input-error">{error}</div>}</>

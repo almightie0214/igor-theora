@@ -9,7 +9,7 @@ import (
 // firstTitle is what a conversation goes by until it is named: the start of its first message.
 func firstTitle(body string) string {
 	line, _, _ := strings.Cut(body, "\n")
-	runes := []rune(strings.TrimSuffix(line, "\r"))
+	runes := []rune(HideKeys(strings.TrimSuffix(line, "\r")))
 	return string(runes[:min(40, len(runes))])
 }
 

@@ -7,6 +7,7 @@ import { Icon, IconButton, type Shape } from './icons'
 import { useComposerMenu } from './ComposerMenu'
 import { Attachments, takesFiles } from './Attachments'
 import { TextWindow } from './FileChips'
+import { hideSecrets } from './Secret'
 import { useRead } from './useRead'
 import type { CardPanelProps } from './Chat'
 import type { PanelComment } from './Code'
@@ -38,8 +39,8 @@ function WaitingWord({word,conversation,refresh,fail}: {word: Waiting; conversat
     catch (err) {fail(errorText(err))}
     finally {setBusy(false); refresh()}
   }
-  const text = word.body.replace(/\s+/g,' ') + (word.images.length ? ' · '+say('이미지 {n}', {n: word.images.length}) : '') + (word.files.length ? ' · '+say('파일 {n}', {n: word.files.length}) : '')
-  return <div className="wrow"><i className="dot neu s6 ring"/><span className="wt" title={word.body}>{text}</span>
+  const body = hideSecrets(word.body), text = body.replace(/\s+/g,' ') + (word.images.length ? ' · '+say('이미지 {n}', {n: word.images.length}) : '') + (word.files.length ? ' · '+say('파일 {n}', {n: word.files.length}) : '')
+  return <div className="wrow"><i className="dot neu s6 ring"/><span className="wt" title={body}>{text}</span>
     <span role="group" aria-label={say('전달 시점')}>{([['now',say('바로')],['later',say('끝나면')]] as const).map(([value,label]) =>
       <button key={value} className={'fchip'+(word.delivery === value ? ' cur' : '')} aria-pressed={word.delivery === value} disabled={busy}
         onClick={() => {if (word.delivery !== value) void change(value)}}>{label}</button>)}</span>

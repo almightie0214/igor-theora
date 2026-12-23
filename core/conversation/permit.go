@@ -19,6 +19,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/session"
+	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/core/taskloop"
 )
 
@@ -82,7 +83,7 @@ func (l *live) permit(ctx context.Context, call codex.Item, aid session.Aid) (st
 		p.Dir = shellDirectory(l.c.Repo, p.Dir)
 		if aid.Read != nil {
 			out, err := readShell(t, sandbox.ShellName, p.Dir, func(path string) (string, bool, error) {
-				r := Pending{ID: rand.Text(), Action: "read", Tool: "read", Target: path, Summary: short(path)}
+				r := Pending{ID: rand.Text(), Action: "read", Tool: "read", Target: path, Summary: store.Cut(path, 140)}
 				if out, err := l.permitCall(ctx, r); out != "" || err != nil {
 					return out, true, err
 				}
@@ -132,7 +133,9 @@ func (p *Pending) toolName(l lang.Language) string {
 	return cmp.Or(cmp.Or(askTools[p.Tool], askTools[p.Action]).In(l), p.Tool)
 }
 
-func (p *Pending) title(l lang.Language) string { return p.toolName(l) + " " + short(p.Target) }
+func (p *Pending) title(l lang.Language) string {
+	return p.toolName(l) + " " + store.Line(p.Target, 140)
+}
 
 // describe fills a permission ask's Name, which its card, record, conversation
 // list row and phone notice show, and turns the model's arguments into Summary
@@ -165,7 +168,7 @@ func (l *live) describe(p *Pending) {
 		return
 	}
 	if argsErr != nil {
-		p.Summary = short(p.arguments)
+		p.Summary = store.Cut(p.arguments, 140)
 		return
 	}
 	p.summarize(language, args)
@@ -187,7 +190,7 @@ func (p *Pending) summarize(language lang.Language, args map[string]json.RawMess
 			value = text
 		}
 		if p.Action != "shell" { // A command is allowed by all of it.
-			value = short(value)
+			value = store.Cut(value, 140)
 		}
 		lines = append(lines, label+": "+value)
 		delete(args, key)

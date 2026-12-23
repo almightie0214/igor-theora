@@ -8,6 +8,7 @@ import { Tick } from './PickBar'
 import { usePreferences } from './preferences'
 import { Rename, RowButton, Rows, useRow } from './rows'
 import { LabelMark } from './RowMenu'
+import { hideSecrets } from './Secret'
 import { Lines, Summary } from './Summary'
 import { say } from './text'
 import { hideTip, showTip } from './Tips'
@@ -27,7 +28,7 @@ export function TaskRow({task: t, at, current, sub, open}: {task: Task; at: Atte
 export function UnsentRow({words: {id, text, attached, task}, project, current, remove, navigate}: {words: Unsent; project: string; current: boolean; remove: () => void; navigate: (path: string) => void}) {
   return <div className="conv">
     <button className={'srow' + (current ? ' cur' : '')} aria-current={current ? 'page' : undefined} onClick={() => navigate(task ? taskPath(task) : startPath(id))}>
-      <Icon name="pencil" className="pen"/><span className="t">{text.replace(/\s+/g, ' ') || say('붙인 것 {n}개', {n: attached})}</span><span className="r">{project}</span></button>
+      <Icon name="pencil" className="pen"/><span className="t">{hideSecrets(text).replace(/\s+/g, ' ') || say('붙인 것 {n}개', {n: attached})}</span><span className="r">{project}</span></button>
     <span className="rowacts"><IconButton name="trash" label={say('지우기')} onClick={remove}/></span>
   </div>
 }

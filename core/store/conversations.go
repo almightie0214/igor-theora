@@ -436,7 +436,7 @@ func (s *Store) ConversationWords(id string) ([]HumanWordOutline, error) {
 			return err
 		}
 		if text := strings.TrimSpace(body); text != "" {
-			w.Summary = wordSummary(ownLine(text))
+			w.Summary = Line(ownLine(text), 120)
 			return nil
 		}
 		var word HumanWord
@@ -463,23 +463,6 @@ func ownLine(text string) string {
 	return first
 }
 
-func wordSummary(line string) string {
-	const limit = 120
-	summary := make([]rune, 0, limit+1)
-	for field := range strings.FieldsSeq(line) {
-		if len(summary) > 0 {
-			summary = append(summary, ' ')
-		}
-		for _, r := range field {
-			if len(summary) >= limit {
-				return string(summary[:limit-1]) + "…"
-			}
-			summary = append(summary, r)
-		}
-	}
-	return string(summary)
-}
-
 func conversationEvent(tx *sql.Tx, id, role, kind, summary, at string, data any) error {
 	// Consecutive Windows clock readings can coincide. Seeing one event must
 	// never acknowledge the next model reply on that same clock tick.
@@ -498,10 +481,8 @@ func conversationEvent(tx *sql.Tx, id, role, kind, summary, at string, data any)
 	if data != nil {
 		value = jsonText{data}
 	}
-	line := []rune(strings.Join(strings.Fields(summary), " "))
-	summary = string(line[:min(len(line), 320)])
 	_, err := tx.Exec(`INSERT INTO events(conversation_id,sequence,role,kind,summary,data,recorded_at)
- SELECT ?1,coalesce(max(sequence),0)+1,?2,?3,?4,?5,?6 FROM events WHERE conversation_id=?1`, id, role, kind, summary, value, at)
+ SELECT ?1,coalesce(max(sequence),0)+1,?2,?3,?4,?5,?6 FROM events WHERE conversation_id=?1`, id, role, kind, Line(summary, 320), value, at)
 	if err != nil {
 		return err
 	}
