@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"net/url"
 	"runtime"
 	"strings"
 
@@ -13,7 +12,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 )
 
-func (d *desktop) notifications() (chan<- theora.DesktopEvent, func()) {
+func (d *desktop) notifications() (chan<- theora.Notice, func()) {
 	n := notifications.New()
 	n.SetDisplayName("Theora")
 	n.OnNotificationResponse(func(result notifications.NotificationResult) {
@@ -34,7 +33,7 @@ func (d *desktop) notifications() (chan<- theora.DesktopEvent, func()) {
 		return nil, func() {}
 	}
 	ctx, cancel := context.WithCancel(d.app.Context())
-	queue := make(chan theora.DesktopEvent, 16)
+	queue := make(chan theora.Notice, 16)
 	done := make(chan struct{})
 	go func() {
 		runtime.LockOSThread()
@@ -44,11 +43,7 @@ func (d *desktop) notifications() (chan<- theora.DesktopEvent, func()) {
 			case <-ctx.Done():
 				return
 			case e := <-queue:
-				path := "/task/" + url.PathEscape(e.Task)
-				if e.Conversation != "" {
-					path = "/c/" + url.PathEscape(e.Conversation)
-				}
-				if err := n.SendNotification(notifications.NotificationOptions{ID: path, Title: "Theora", Body: e.Title}); err != nil {
+				if err := n.SendNotification(notifications.NotificationOptions{ID: e.Path, Title: e.Title, Body: e.Body}); err != nil {
 					d.post(func() { d.report(lang.Errorf("Windows 알림 전송 실패 · %w", err)) })
 				}
 			}

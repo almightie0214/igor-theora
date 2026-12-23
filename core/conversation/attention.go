@@ -28,6 +28,11 @@ func (c AttentionChange) Stirred() bool {
 	return c.Before == nil || c.Now == nil || c.Before.State != c.Now.State || c.Before.Kind != c.Now.Kind || c.Before.Ask != c.Now.Ask
 }
 
+// Waits reports that the item began to wait for the person, or waits for something new.
+func (c AttentionChange) Waits() bool {
+	return c.Now != nil && c.Now.State == "wait" && (c.Before == nil || c.Before.State != "wait" || c.Before.Since != c.Now.Since || c.Before.Ask != c.Now.Ask)
+}
+
 // Attentions is what every live conversation and Task shows now.
 func (e *Engine) Attentions() map[string]Attention {
 	e.attentionMu.Lock()
@@ -153,8 +158,9 @@ func (e *Engine) conversationAttention(language lang.Language, c store.Conversat
 func taskAttention(language lang.Language, t store.TaskSummary) Attention {
 	if t.Display == "running" || t.Display == "landing" {
 		a := Attention{State: "work", Kind: "task", Since: t.CreatedAt, Line: language.Say("회차 %d", t.Round)}
-		if t.Started != nil {
-			a.Since = *t.Started
+		// A run that is still getting ready has only its last event.
+		if since := cmp.Or(t.RunningSince, t.LastEvent); since != nil {
+			a.Since = *since
 		}
 		return a
 	}

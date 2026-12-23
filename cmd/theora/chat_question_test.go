@@ -109,7 +109,7 @@ func checkQuestionCard(t *testing.T, s *chatSession) {
 	}
 	var notices []struct{ Title, Body string }
 	s.get("/api/push/notices", &notices)
-	if len(notices) != 1 || notices[0].Title != "답 기다림" || !strings.HasSuffix(notices[0].Body, " · 어떤 표지로 할까요?") {
+	if len(notices) != 1 || notices[0].Title != "답을 기다림 · "+v.Title || notices[0].Body != at.Line {
 		t.Fatalf("notice on the phone: %+v", notices)
 	}
 	askEvent(t, v, "question", p.ID, "")

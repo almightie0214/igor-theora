@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { keyFor, keyName, tip, useActions, useOffers, type ActionId } from './actions'
 import { conversationEndpoint, conversationPath, errorText, request, taskPath, type AccountList, type Project, type Task } from './api'
 import { modeHelp, modes, type Mode, type Conversation, type Pending, type View, type Waiting } from './conversation'
@@ -14,7 +14,7 @@ import { ContextRing } from './ContextRing'
 import { Jobs } from './Jobs'
 import { Permission } from './Permission'
 import { QuestionCard } from './Question'
-import { hasWords, type Draft, type DraftFile } from './draft'
+import { hasWords, useDraft, type Draft, type DraftFile } from './draft'
 import { Pick } from './Pick'
 import { Branch } from './Branch'
 import { usePreferences, type Preferences } from './preferences'
@@ -77,7 +77,7 @@ export function Composer({view,cli,project,projects,conversations,listed,account
   listed: boolean
   view?: View; cli?: Task; draft: Draft; openComment: (c: PanelComment) => void; version:number; listVersion:number; project: string; selectRepo: (repo:string) => void; projects: Project[]; navigate: (path: string) => void; refresh: () => void
 }) {
-  const {words, stash, error: draftError, sending: busy} = useSyncExternalStore(draft.subscribe,draft.read)
+  const {words, stash, error: draftError, sending: busy} = useDraft(draft)
   const {text,files,comments} = words
   const filled = hasWords(words)
   const {send: sendKey} = usePreferences()
@@ -107,13 +107,6 @@ export function Composer({view,cli,project,projects,conversations,listed,account
   const input = useRef<HTMLInputElement>(null)
   const alive = useRef(true)
   useEffect(() => { alive.current = true; return () => {alive.current = false} },[])
-  // The words are saved when the person leaves the box, and read again when they come back: another device may have changed them.
-  useEffect(() => {
-    const look = () => document.hidden ? draft.save() : draft.load()
-    draft.load()
-    document.addEventListener('visibilitychange',look)
-    return () => {document.removeEventListener('visibilitychange',look); draft.save()}
-  },[draft])
   function select(value: string) {
     selectRepo(value); setChoosing(false); setError('')
   }
@@ -137,7 +130,7 @@ export function Composer({view,cli,project,projects,conversations,listed,account
     try {
       await draft.send(async ({text,files,comments}) => {
         if (view) return request(conversationEndpoint(view.id)+'/messages',{text,files,...comments.length ? {comments} : {},later})
-        const c = await request<Conversation>('/api/conversations',{repo,task:cli?.id || '',mode,model,text,files})
+        const c = await request<Conversation>('/api/conversations',{repo,task:cli?.id || '',mode,model,text,files,boxed:true})
         if (alive.current) navigate(cli ? taskPath(cli.id,c.id) : conversationPath(c.id))
       })
       setWide(false)

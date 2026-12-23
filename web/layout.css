@@ -22,6 +22,8 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 .side-hidden .side-wrap { visibility: hidden }
 .frame > .main { grid-column: 2; grid-row: 1 }
 .frame > .panel { grid-column: 3; grid-row: 1 }
+/* What the overview lies over keeps its place and its scroll, and paints nothing. */
+.frame.covered > :is(.main:not(.overview), .panel) { visibility: hidden }
 .closed .panel { visibility: hidden; transition: visibility 0s var(--t-slow) }
 .overlay-side .side-wrap {
   position: absolute; inset: 0 auto 0 0; width: min(288px, 90vw); z-index: 8;
@@ -29,7 +31,6 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 }
 .overlay-side.side-hidden .side-wrap { transform: translateX(-100%) }
 .drawer-shade { position: absolute; inset: 0; z-index: 7; background: color-mix(in oklab, var(--recess) 60%, transparent) }
-.frame.side-hidden .inbox-sidebar-open { display: inline-flex }
 .task-scroll { overflow: auto; min-height: 0; flex: 1 }
 .shead.section { padding-top: 14px; font-size: 13px; font-weight: 600; color: var(--soft) }
 /* sidebar list: every row starts where the rows above it put their text, leaving the icon column to the fold button a conversation with Tasks carries; its Tasks sit one step in */

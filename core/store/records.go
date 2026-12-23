@@ -35,9 +35,22 @@ func (s *Store) GateDefinitionPassed(repo, digest string) (bool, error) {
 	return passed, err
 }
 
+// insert records the decision. A landing or a stop is news for the conversations of its Task to report. Without any it waits
+// for the person to look, unless the person stopped the Task and knows.
 func (d Decision) insert(tx *sql.Tx, task string) error {
-	canceled := d.Kind == "stop" && d.Choice == "canceled" // the person did it and knows
-	if err := changedOne(tx.Exec(insertDecision, task, d.Kind, d.Round, d.Actor, d.Situation, d.Choice, d.Reason, d.RecordedAt, canceled)); err != nil {
+	canceled, ends := d.Kind == "stop" && d.Choice == "canceled", d.Kind == "landing" || d.Kind == "stop"
+	var conversations []string
+	if ends {
+		var err error
+		if conversations, err = readRows(tx, `SELECT id FROM conversations
+ WHERE task_id=?1 OR id=(SELECT origin_conversation FROM tasks WHERE id=?1)`, func(r *sql.Rows, id *string) error {
+			return r.Scan(id)
+		}, task); err != nil {
+			return err
+		}
+	}
+	notified := !ends || canceled || len(conversations) > 0
+	if err := changedOne(tx.Exec(insertDecision, task, d.Kind, d.Round, d.Actor, d.Situation, d.Choice, d.Reason, d.RecordedAt, notified)); err != nil {
 		return err
 	}
 	summary := d.Situation + " → " + d.Choice
@@ -47,16 +60,6 @@ func (d Decision) insert(tx *sql.Tx, task string) error {
 		summary = d.Reason + " → " + d.Choice
 	}
 	if err := harnessEvent(tx, task, d.Round, "", "decision", summary); err != nil {
-		return err
-	}
-	if d.Kind != "landing" && d.Kind != "stop" {
-		return nil
-	}
-	conversations, err := readRows(tx, `SELECT id FROM conversations
- WHERE task_id=?1 OR id=(SELECT origin_conversation FROM tasks WHERE id=?1)`, func(r *sql.Rows, id *string) error {
-		return r.Scan(id)
-	}, task)
-	if err != nil {
 		return err
 	}
 	for _, id := range conversations {

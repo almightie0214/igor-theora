@@ -69,7 +69,7 @@ type desktop struct {
 	settings          preferences
 	errors            []appError
 	errorID           int
-	notices           chan<- theora.DesktopEvent
+	notices           chan<- theora.Notice
 	redraw            chan struct{}
 	inbox             inbox
 	failure           *application.WebviewWindow

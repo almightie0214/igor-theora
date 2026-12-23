@@ -104,8 +104,8 @@ select{appearance:none;-webkit-appearance:none;border:0;border-radius:6px;backgr
 select:hover:not(:disabled),select:active{background:var(--hover)}
 select:disabled{cursor:default}
 option{background:var(--raised);color:var(--ink)}
-.srow,.btn,.ib,.fchip,.irow,.menu button,.ptab{transition:background-color var(--t-fast)}
-.srow:hover,.btn:hover,.ib:hover,.fchip:hover,.irow:hover,.menu button:hover,.ptab:hover{transition:none}
+.srow,.btn,.ib,.fchip,.menu button,.ptab{transition:background-color var(--t-fast)}
+.srow:hover,.btn:hover,.ib:hover,.fchip:hover,.menu button:hover,.ptab:hover{transition:none}
 
 /* status */
 .dot{width:8px;height:8px;border-radius:50%;flex:none;display:inline-block;background:var(--c,var(--neutral))}
@@ -239,21 +239,6 @@ pre.tail{margin:0;background:var(--recess);border-radius:8px;padding:8px 10px;fo
 .fchip:hover{background:var(--hover)} .fchip.cur{background:var(--sel);color:var(--ink);font-weight:500}
 .fchip .n{color:var(--muted);font-size:12px}
 .fchip.cur .n{color:var(--soft)}
-
-/* inbox */
-.day{font-size:12px;color:var(--muted);padding:12px 0 4px}
-.irow{display:grid;grid-template-columns:10px 64px minmax(0,1fr) minmax(0,2fr) 56px;align-items:center;gap:8px;height:30px;padding:0 8px;border-bottom:1px solid var(--line);font-size:13px;cursor:pointer}
-.irow:hover{background:var(--hover)}
-.irow .u{width:6px;height:6px;border-radius:50%;background:var(--accent-fg)}
-.irow .k{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--soft)}
-.irow .g{color:var(--soft)}
-.irow .g .id{font:12px var(--mono);color:var(--muted)}
-.irow .s{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.irow.read .s{color:var(--soft)}
-.irow .w{text-align:right;color:var(--muted);font-size:12px}
-.iopen{padding:6px 8px 12px 146px;border-bottom:1px solid var(--line);font-size:13px;color:var(--soft)}
-.iopen a{color:var(--accent-fg);text-decoration:none}
-.col{overflow:auto;padding:12px 16px 24px;min-height:0;flex:1}
 
 
 .grab{width:36px;height:4px;border-radius:2px;background:var(--line-strong);margin:8px auto 2px;flex:none}

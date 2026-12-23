@@ -1,6 +1,6 @@
 import { Fragment, useState, type CSSProperties, type ReactNode } from 'react'
 import { conversationPath, projectName, taskPath, type Account, type AccountProvider, type Project } from './api'
-import { byState, shows, states, type Attentions, type Item } from './attention'
+import { byState, listed as latest, shows, states, type Attentions, type Item } from './attention'
 import { act, keyOf, tip, useActions } from './actions'
 import { Icon, IconButton } from './icons'
 import { usePreferences } from './preferences'
@@ -9,10 +9,13 @@ import { QuotaMenu } from './QuotaMenu'
 import { ConversationRow, TaskRow } from './SideRow'
 import './sidebar.css'
 import { say } from './text'
+import { useStored } from './useStored'
 
 interface Props {
   archive: (id: string) => Promise<void>
-  items: Item[]; live: Attentions; conversation: string; inbox: boolean
+  items: Item[]; live: Attentions; conversation: string; now: boolean
+  /** How many of the latest are listed. */
+  listing: number; more: () => void
   project: string; projects: Project[]
   accounts: Account[]; providers: AccountProvider[]; current: string; unread: number
   navigate: (path: string) => void; collapse?: () => void; find?: () => void
@@ -23,15 +26,13 @@ export function Sidebar(props: Props) {
   const [folds, setFolds] = useState<Record<string, boolean>>({})
   const [filter, setFilter] = useState<'' | 'wait' | 'work'>('')
   const {grouped, save} = usePreferences()
-  const [closed, setClosed] = useState<Record<string, boolean>>({})
-  // How many of the latest are listed. What the person must look at stays whatever its age.
-  const [listing, setListing] = useState(20)
+  const [closed, setClosed] = useStored<Record<string, boolean>>('theora.side.folded', {})
   // While the pointer is over the list its rows keep the places of the states it had then: a row must not move away under a click.
   const [held, setHeld] = useState<Attentions>()
   const place = (i: Item) => held?.[i.id] ?? i.at
   const passing = items.filter(i => !filter || place(i).state === filter).sort((a, b) => byState(place(a), place(b)))
-  const recent = new Set(items.toSorted((a, b) => (b.at.since ?? '').localeCompare(a.at.since ?? '')).slice(0, listing).map(i => i.id))
-  const shown = passing.filter(i => filter || recent.has(i.id) || place(i).state !== 'seen' || i.chat?.pinned || i.id === conversation || i.id === current)
+  const recent = new Set(latest(items, props.listing))
+  const shown = passing.filter(i => filter || recent.has(i) || place(i).state !== 'seen' || i.id === conversation || i.id === current)
   const chats = shown.filter(i => i.chat), loose = shown.filter(i => i.task)
   const pinned = chats.filter(i => i.chat!.pinned), regular = chats.filter(i => !i.chat!.pinned)
   // Conversations started without a project group together, whatever folder each has.
@@ -72,9 +73,9 @@ export function Sidebar(props: Props) {
       {project && <ProjectTaskActions key={project} tasks={items.flatMap(i => i.task ?? i.kids).filter(t => t.repo === project)}/>}
       {canGroup && <IconButton name="folders" label={say('프로젝트별 묶기')} aria-pressed={grouped} onClick={() => save({grouped: !grouped})}/>}
     </div>
-    <button className={'srow big ' + (!current && !conversation && !props.inbox ? 'cur' : '')} onClick={() => navigate('/')}><Icon name="newc"/><span className="t">{say('새 대화')}</span></button>
+    <button className={'srow big ' + (!current && !conversation && !props.now ? 'cur' : '')} onClick={() => navigate('/')}><Icon name="newc"/><span className="t">{say('새 대화')}</span></button>
     {props.find && <button className="srow" onClick={props.find}><Icon name="search"/><span className="t">{say('찾기')}</span><kbd className="kbd">{keyOf('find', ' ')}</kbd></button>}
-    <button className={'srow ' + (props.inbox ? 'cur' : '')} onClick={() => navigate('/inbox')}><Icon name="inbox"/><span className="t">{say('받은편지함')}</span>{props.unread > 0 && <span className="cnt">{props.unread}</span>}</button>
+    <button className={'srow ' + (props.now ? 'cur' : '')} aria-current={props.now ? 'page' : undefined} onClick={() => act('now')}><Icon name="canvas"/><span className="t">{say('현황')}</span><kbd className="kbd">{keyOf('now', ' ')}</kbd>{props.unread > 0 && <span className="cnt">{props.unread}</span>}</button>
     <div className="chat-filters" role="group" aria-label={say('대화 거르기')}>
       {(['', 'wait', 'work'] as const).map(key => <button key={key} className={'fchip' + (filter === key ? ' cur' : '')} aria-pressed={filter === key} onClick={() => setFilter(key)}>
         {key && <i className={'dot s6 ' + (key === 'wait' ? 'wait' : 'run')}/>}{key ? states[key] : say('전체')}</button>)}
@@ -84,7 +85,7 @@ export function Sidebar(props: Props) {
       {section('pins', say('고정됨'), pinned, pinned.map(row))}
       {[...groups].map(([repo, list]) => section(repo, grouped && canGroup ? projectName(props.projects, repo) : say('대화'), list, list.map(row)))}
       {section('tasks', 'Task', loose, loose.map(i => <TaskRow key={i.id} task={i.task!} at={i.at} current={i.id === page} open={() => navigate(taskPath(i.id))}/>))}
-      {!filter && shown.length < items.length && <button className="srow older" onClick={() => setListing(listing + 20)}>{say('이전 대화 더 보기')}</button>}
+      {!filter && shown.length < items.length && items.length > props.listing && <button className="srow older" onClick={props.more}>{say('이전 대화 더 보기')}</button>}
       {!chats.length && !loose.length && filter && <p className="dim" role="status">{say('조건에 맞는 대화가 없습니다')}</p>}
     </div>
     <div className="sfoot"><QuotaMenu accounts={props.accounts} providers={props.providers} navigate={navigate}/></div>

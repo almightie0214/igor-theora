@@ -27,12 +27,12 @@ func (d *desktop) listen(s *theora.DesktopSession) {
 		if d.closing.Load() {
 			return
 		}
-		if e.Kind != "" {
+		if e.Notice != nil {
 			if d.notices == nil {
 				return
 			}
 			select {
-			case d.notices <- e:
+			case d.notices <- *e.Notice:
 				return
 			default:
 				e.Error = d.language().Say("Windows 알림 전송이 밀려 알림을 보내지 못했습니다.")

@@ -36,8 +36,13 @@ func TestChatDrafts(t *testing.T) {
 	}
 	events := c.events(t.Context(), "")
 	c.listChatModels("openai")
+	// Work started elsewhere leaves the box alone.
+	c.call("POST", "/api/conversations", map[string]any{"model": modelTarget("openai", "chat"), "repo": projectRepo(t), "text": "Sweep the path"}, 200)
+	if d := c.drafts("/api").Input; d.Text != left.Text || len(d.Files) != 1 {
+		t.Fatalf("after other work began: %+v", d)
+	}
 	var created store.Conversation
-	if err := json.Unmarshal(c.call("POST", "/api/conversations", map[string]any{"model": modelTarget("openai", "chat"), "repo": projectRepo(t), "text": left.Text, "files": left.Files}, 200), &created); err != nil {
+	if err := json.Unmarshal(c.call("POST", "/api/conversations", map[string]any{"model": modelTarget("openai", "chat"), "repo": projectRepo(t), "text": left.Text, "files": left.Files, "boxed": true}, 200), &created); err != nil {
 		t.Fatal(err)
 	}
 	path := "/api/conversations/" + created.ID

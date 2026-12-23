@@ -48,7 +48,9 @@ export interface Task {
   round: number
   intervention_stage: string | null
   usage: UsageTotals
-  unread: number
+  /** The model it used last. */
+  model?: string
+  elapsed_ms: number
   /** Only in the list of live Tasks. */
   attention?: Attention
   registered_at: string | null
@@ -70,7 +72,6 @@ export interface Decision {
   choice: string
   reason?: string
   recorded_at: string
-  read: boolean
 }
 
 export interface Project { repo: string; name: string }

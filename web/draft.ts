@@ -1,3 +1,4 @@
+import { useEffect, useSyncExternalStore } from 'react'
 import { errorText, request, conversationEndpoint } from './api'
 import type { PanelComment } from './Code'
 import { say } from './text'
@@ -167,3 +168,15 @@ export function draftOf(conversation: string) {
   return draft
 }
 export type { Draft }
+
+/** What a box shows of a draft. The words are saved when the person leaves it, and read again when they come back:
+ * another device may have changed them. */
+export function useDraft(draft: Draft) {
+  useEffect(() => {
+    const look = () => document.hidden ? draft.save() : draft.load()
+    draft.load()
+    document.addEventListener('visibilitychange', look)
+    return () => { document.removeEventListener('visibilitychange', look); draft.save() }
+  }, [draft])
+  return useSyncExternalStore(draft.subscribe, draft.read)
+}

@@ -316,7 +316,8 @@ func (a *consoleAPI) retain(ctx context.Context, p archivePaths, item store.Arch
 	if err != nil {
 		return err
 	}
-	if sweep && time.Since(opened) >= 7*24*time.Hour {
+	// What still waits for the person stays, however long ago it was opened.
+	if sweep && time.Since(opened) >= 7*24*time.Hour && a.conversations.Attentions()[item.ID].State != "wait" {
 		err = a.archiveItem(ctx, item, true)
 		if errors.Is(err, errActive) {
 			return nil

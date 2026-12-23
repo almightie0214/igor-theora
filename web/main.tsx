@@ -14,8 +14,8 @@ import './settings-layout.css'
 import './conversation.css'
 import './steps.css'
 import './markdown.css'
-import { act, listenKeys, tip, useActions } from './actions'
-import { Busy, listItems, queueOf, Standing, type Attentions } from './attention'
+import { act, listenKeys, tip, Under, useActions } from './actions'
+import { Busy, listed, listItems, queueOf, Standing, type Attentions } from './attention'
 import { Chat, type CardContent, type VisualActions } from './Chat'
 import { ChatError } from './ChatError'
 import { pageDragType } from './Attachments'
@@ -31,7 +31,7 @@ const TerminalView = lazy(() => import('./Terminal').then(m => ({default: m.Term
 import { ConversationChanges } from './Changes'
 import { commentKey, type PanelComment } from './Code'
 import { type Conversation, type View } from './conversation'
-import { readRoute, screenKey, type Section } from './route'
+import { keepUnder, readRoute, readUnder, screenKey, type Section } from './route'
 import { errorText, loginNotice, onLoginRequired, type AccountList, type Project, type Task, conversationEndpoint, conversationPath, panelPath, request, taskPath, isRunning, taskEndpoint } from './api'
 import { theme } from './theme'
 import { Tips } from './Tips'
@@ -53,7 +53,8 @@ import { draftOf } from './draft'
 import { SettingsModal } from './Settings'
 import { McpSettings } from './McpSettings'
 import { SkillSettings } from './SkillSettings'
-import { Inbox } from './Inbox'
+import { NotifySettings } from './NotifySettings'
+import { Overview } from './Overview'
 import { TokenUsage } from './TokenUsage'
 import type { Detail } from './detail'
 import { IconButton } from './icons'
@@ -111,6 +112,9 @@ function App({desktop}: {desktop: boolean}) {
   const sound = useRef(false)
   useEffect(() => { sound.current = preferences.sound }, [preferences.sound])
   const [listVersion,setListVersion] = useState(0)
+  // How many of the latest the lists show, and the row that is open in the overview.
+  const [listing,setListing] = useState(20)
+  const [peek,setPeek] = useState('')
   const [chatVersion,setChatVersion] = useState(0)
   const refreshChat = () => setChatVersion(v => v+1)
   const currentChat = useRef(route.conversation)
@@ -210,7 +214,7 @@ function App({desktop}: {desktop: boolean}) {
   const selected = detail?.data?.summary || allTasks.find(t => t.id === route.id)
   const scoped = project ? allTasks.filter(t => t.repo === project) : allTasks
   const appErrors = useDesktop()?.errors
-  const items = useMemo(() => listItems(convList, allTasks, appErrors?.filter(e => !e.read) || [], attention), [conversations?.data, tasks?.data, appErrors, attention])
+  const items = useMemo(() => listItems(convList, allTasks, appErrors || [], attention), [conversations?.data, tasks?.data, appErrors, attention])
   const scopedItems = project ? items.filter(i => i.repo === project) : items
   const unread = scopedItems.filter(i => i.at.state === 'wait').length
   // Every project counts here: a browser tab stands for the whole console.
@@ -233,6 +237,7 @@ function App({desktop}: {desktop: boolean}) {
   function applyRoute() {
     const next = readRoute()
     if (waiting && next.card !== waiting) setDismissed(prev => new Set(prev).add(waiting))
+    if (!next.now) setPeek('')
     setRoute(next); columns.setDrawer(false)
   }
   useEffect(() => {
@@ -245,6 +250,19 @@ function App({desktop}: {desktop: boolean}) {
     if (location.pathname + location.search + location.hash !== path || previous?.panel !== state.panel || previous?.card !== state.card)
       history[replace ? 'replaceState' : 'pushState'](state,'',path)
     applyRoute()
+  }
+  // The overview lies over the screen that is open, which comes back as it was when the overview is closed.
+  const before = useRef<Element | null>(null)
+  function toggleNow() {
+    if (route.now && phone && columns.drawer) return columns.setDrawer(false)
+    if (!route.now) {
+      before.current = document.activeElement
+      keepUnder({path:location.pathname + location.search + location.hash, state:{panel:route.panel, card:cardOpen ? card.id : route.card}})
+      return navigate('/now')
+    }
+    const {path, state} = readUnder()
+    navigate(path, state)
+    requestAnimationFrame(() => (before.current as HTMLElement | null)?.focus({preventScroll:true}))
   }
   const opener = useRef<HTMLElement | null>(null)
   const cardClose = useRef<HTMLButtonElement>(null)
@@ -313,7 +331,7 @@ function App({desktop}: {desktop: boolean}) {
   const commented = useMemo(() => new Set(comments.map(commentKey)), [comments])
   const addComment = (c: PanelComment) => draft.change({comments: [...comments, c]})
   useEffect(() => {
-    if (!route.screen) return
+    if (!route.screen || route.now) return
     const origin = !route.conversation && selected?.origin_conversation
     const linkedChat = origin && convList.find(c => c.id === origin)
     let path = linkedChat && !linkedChat.archived ? conversationPath(linkedChat.id)+location.pathname+location.search+location.hash : ''
@@ -323,7 +341,7 @@ function App({desktop}: {desktop: boolean}) {
   },[view,selected,route,phone,conversations?.data])
   const columns = useColumns(viewWidth, phone, panelOpen)
   // What waits only to be looked at is seen once it is on the screen.
-  const inSight = visible ? [!(phone && (panelOpen || columns.drawer)) && view?.id, routeOpen && !cardOpen && selected && openTask].filter(id => id && attention[id]?.state === 'wait' && !attention[id].ask).join() : ''
+  const inSight = visible ? (route.now ? [peek] : [!(phone && (panelOpen || columns.drawer)) && view?.id, routeOpen && !cardOpen && selected && openTask]).filter(id => id && attention[id]?.state === 'wait' && !attention[id].ask).join() : ''
   const [seenError,setSeenError] = useState('')
   useEffect(() => {
     if (inSight) request('/api/seen', {ids: inSight.split(',')}).then(() => setSeenError(''), err => setSeenError(errorText(err)))
@@ -340,11 +358,13 @@ function App({desktop}: {desktop: boolean}) {
   function selectProject(repo: string) {
     setOver(''); setProject(repo)
     if (repo) chooseRepo(repo)
-    if (repo && repo !== (view?.repo || selected?.repo) && !route.inbox) navigate('/')
+    if (repo && repo !== (view?.repo || selected?.repo) && !route.now) navigate('/')
   }
   const connectionError = disconnected ? say('다시 연결 중… (놓친 사건만 받음)') : ''
   const error = tasks?.error || projects?.error || accounts?.error || conversations?.error || chat?.error
-  const repo = view?.repo || selected?.repo || project || (draftRepo ?? projects?.data?.[0]?.repo ?? '')
+  const newRepo = project || (draftRepo ?? projects?.data?.[0]?.repo ?? '')
+  const repo = view?.repo || selected?.repo || newRepo
+  const selectRepo = (chosen: string) => {chooseRepo(chosen); if (project) setProject(chosen)}
   const repoName = view?.playground ? say('플레이그라운드') : projects?.data?.find(p => p.repo === repo)?.name || repo.split(/[\\/]/).pop()
   const chatTitle = view?.title || convList.find(c => c.id === conv)?.title || route.conversation || (route.id ? route.id+' '+(selected?.title || '') : say('새 대화'))
   const titleTask = !conv || (phone && routeOpen && !cardOpen) ? selected : undefined
@@ -352,15 +372,20 @@ function App({desktop}: {desktop: boolean}) {
   async function archive(kind: 'task' | 'conversation', id: string) {
     const endpoint = kind === 'task' ? taskEndpoint(id) : conversationEndpoint(id)
     await request(endpoint + '/archive', {})
-    const current = readRoute(), here = location.pathname + location.search
+    const current = readRoute(), here = current.now ? readUnder().path : location.pathname + location.search
     const shown = (kind === 'task' ? current.id : current.conversation) === id
-    if (shown) navigate('/')
+    const show = (path: string) => {
+      if (!readRoute().now) return navigate(path)
+      keepUnder({path, state:{}})
+      applyRoute()
+    }
+    if (shown) show('/')
     refreshArchives()
     toast(kind === 'task' ? say('{id} Task를 보관했습니다', {id}) : say('‘{name}’ 대화를 보관했습니다', {name: convList.find(c => c.id === id)?.title || id}), async () => {
       // Opening an archived one brings it back.
       await request(endpoint)
       refreshArchives()
-      if (shown) navigate(here)
+      if (shown) show(here)
     })
   }
   const cleanupError = health?.data?.cleanup_error && <div><ErrorBand stage={say('자료 정리')} text={health.data.cleanup_error}/>{health.data.grants?.map(g => <div key={g.ticket} className="cleanup-grant source-text"><code>{g.path}</code><GrantAccess {...g}/></div>)}</div>
@@ -372,7 +397,7 @@ function App({desktop}: {desktop: boolean}) {
   const views = useMemo(() => conversationViews(conv, view), [conv, view])
   const choices = [views, chatTasks.map(taskChoice), [...(opened[conv] || []).map(fileChoice), ...(visuals[conv] || []).map(visualChoice)]].filter(group => group.length)
   const quick = conv && !cardOpen && <PanelQuick views={views} current={route.id ? '' : route.view || 'todos'} choose={chooseView}/>
-  const panelToggle = !route.inbox && (conv || route.id || panelOpen) ? togglePanel : undefined
+  const panelToggle = !route.now && (conv || route.id || panelOpen) ? togglePanel : undefined
   const picker = (current: PanelChoice) => <ViewPicker current={current} groups={choices} choose={chooseView}/>
   const head = (current: PanelChoice, extra?: ReactNode) => <><header className="phead">{picker(current)}{extra}{closePanel}</header>{quick}</>
   // The terminal takes the focus when it opens. One that was only hidden is asked to.
@@ -381,27 +406,27 @@ function App({desktop}: {desktop: boolean}) {
     else chooseView('terminal')
     requestAnimationFrame(() => document.querySelector<HTMLElement>('.panel:not([inert]) .term textarea')?.focus())
   }
-  const queue = queueOf(scopedItems).filter(i => i.id !== (conv || openTask))
+  const queue = queueOf(scopedItems).filter(i => route.now || i.id !== (conv || openTask))
   function next() {
     const to = queue[0]
     if (to) navigate(to.chat ? conversationPath(to.id) : taskPath(to.id))
     else toast(say('확인할 대화가 없습니다'))
   }
-  const standing = attention[conv || route.id]
+  const standing = route.now ? undefined : attention[conv || route.id]
   useActions({
-    find, findAction: () => toggle('actions'), findFile: !!view && (() => toggle('files')),
+    find, findAction: () => toggle('actions'), findFile: !!view && !route.now && (() => toggle('files')),
     project: () => toggle('projects'),
-    archive: !!view && standing?.state !== 'work' && !standing?.ask && (() => void archive('conversation', view.id).catch(e => toast(errorText(e)))),
-    newChat: () => navigate('/'), inbox: () => navigate('/inbox'),
+    archive: !!view && !route.now && standing?.state !== 'work' && !standing?.ask && (() => void archive('conversation', view.id).catch(e => toast(errorText(e)))),
+    newChat: () => navigate('/'), now: toggleNow,
     next,
     prevArea: () => moveArea(-1), nextArea: () => moveArea(1),
-    side: sideVisible ? collapse : openSidebar, panel: panelToggle, toggleTerminal: !!conv && toggleTerminal,
-    ...Object.fromEntries(views.map(v => [v.key, () => chooseView(v.key)])),
+    side: sideVisible ? collapse : openSidebar, panel: panelToggle, toggleTerminal: !!conv && !route.now && toggleTerminal,
+    ...!route.now && Object.fromEntries(views.map(v => [v.key, () => chooseView(v.key)])),
     settings: () => navigate('/settings/general'), keys: () => toggle('keys'), guide: () => toggle('guide'),
   })
   // A question for the assistant goes in the message box, after what is there; the person sends it.
   function ask(question: string, about: File) {
-    if (route.inbox) navigate('/')
+    if (route.now) toggleNow()
     draftOf(conv).add(question, about)
     setOver('')
     requestAnimationFrame(() => act('box'))
@@ -447,19 +472,19 @@ function App({desktop}: {desktop: boolean}) {
     {desktop && <TitleBar controls={{
       sideVisible, toggleSide:sideVisible ? collapse : openSidebar, find,
       panelOpen, togglePanel:panelToggle,
-      panelButton:cardClose, title:(titleTask ?? view)?.title, standing, waiting:queue.length, next,
+      panelButton:cardClose, title:route.now ? say('현황') : (titleTask ?? view)?.title, standing, waiting:queue.length, next,
     }}/>}
-    <div className={['frame', panelOpen ? '' : 'closed', sideVisible ? '' : 'side-hidden', columns.overlay ? 'overlay-side' : '', columns.dragging ? 'dragging' : ''].join(' ')}
+    <div className={['frame', panelOpen ? '' : 'closed', sideVisible ? '' : 'side-hidden', route.now ? 'covered' : '', columns.overlay ? 'overlay-side' : '', columns.dragging ? 'dragging' : ''].join(' ')}
       style={columns.style}
       onDragStart={e => e.dataTransfer.setData(pageDragType, '')}>
       {drawer && <div className="drawer-shade" onClick={collapse}/>}
       <div className="side-wrap" inert={!sideVisible}>
-        <Sidebar archive={id => archive('conversation', id)} items={scopedItems} live={attention} conversation={route.conversation} inbox={route.inbox} project={project} projects={projects?.data || []}
-          accounts={accounts?.data?.accounts || []} providers={accounts?.data?.providers || []} current={route.id} unread={unread}
+        <Sidebar archive={id => archive('conversation', id)} items={scopedItems} live={attention} conversation={route.now ? '' : route.conversation} now={route.now} listing={listing} more={() => setListing(listing + 20)} project={project} projects={projects?.data || []}
+          accounts={accounts?.data?.accounts || []} providers={accounts?.data?.providers || []} current={route.now ? '' : route.id} unread={unread}
           navigate={navigate} collapse={desktop ? undefined : collapse} find={desktop ? undefined : find} />
       </div>
       {sideVisible && !columns.overlay && <div {...columns.sideGrip}/>}
-      {!route.inbox ? <main className="main" inert={drawer || phone && panelOpen}>
+      <Under value={route.now}><main className="main" inert={drawer || route.now || phone && panelOpen}>
         <header className={phone ? 'ptop' : 'head'}>{!desktop && !sideVisible && <IconButton name="side" label={say('옆 막대 열기')} title={tip(say('옆 막대 열기'), 'side')} onClick={openSidebar}/>}
           {(!phone || desktop) && repoName && <span className="crumb">{repoName}</span>}
           <h1 className={desktop && (titleTask ?? view)?.title ? 'visually-hidden' : 'ttl'}>{chatTitle}</h1>
@@ -477,18 +502,13 @@ function App({desktop}: {desktop: boolean}) {
         {conv && !view && !chat?.error && <LoadingChat/>}
         {view && <Chat key={'chat-'+view.id} view={view} accounts={accounts?.data} tasks={chatTasks} current={panelOpen && !cardOpen ? route.id : ''} openFile={conv ? openFile : undefined} visual={conv ? visualActions : undefined} open={chooseTask}
           filesVersion={filesVersion} navigate={navigate} jumpToWord={jumpToWord}
-          commandOutput={commandOutput} stream={live.id === view.id ? live.parts : view.stream} refresh={refreshAll} anchor={location.hash} jump={jump} addComment={addComment}/>}
+          commandOutput={commandOutput} stream={live.id === view.id ? live.parts : view.stream} refresh={refreshAll} anchor={route.hash} jump={jump} addComment={addComment}/>}
         {view?.status === 'error' && <div className="ccol err-col"><div><ChatError view={view} accounts={accounts?.data} version={version} refresh={refreshAll}/></div></div>}
         {(!route.conversation || view) && (!route.id || selected && !selected.archived || view) && <Composer version={version} listVersion={listVersion} key={view?.id || selected?.id || 'new'} view={view} cli={view ? undefined : selected}
           conversations={convList} listed={!!conversations?.data && !!projects?.data} accounts={accounts?.data} draft={draft} openComment={openComment}
-          projects={projects?.data || []} project={repo} selectRepo={chosen => {chooseRepo(chosen); if (project) setProject(chosen)}} navigate={navigate} refresh={refreshAll} setCard={setCard} openCard={openCard}/>}
-      </main> : <div className="main" inert={drawer}>
-        {notices}
-        {cleanupError}
-        {error && <div className="banner err" role="alert">{error}</div>}
-        <Inbox project={project} version={version} resetVersion={resetVersion} unread={unread} navigate={navigate} connectionError={connectionError} refresh={refresh} openSidebar={desktop ? undefined : openSidebar}/>
-      </div>}
-      {!route.inbox && <aside className={phone ? 'panel sheet' : 'panel'} aria-label={say('패널')} inert={!panelOpen || drawer}>
+          projects={projects?.data || []} project={repo} selectRepo={selectRepo} navigate={navigate} refresh={refreshAll} setCard={setCard} openCard={openCard}/>}
+      </main>
+      <aside className={phone ? 'panel sheet' : 'panel'} aria-label={say('패널')} inert={!panelOpen || drawer || route.now}>
         <div className="grab"/>
         {phone && panelOpen && notices}
         {panelOpen && !phone && <div {...columns.panelGrip}/>}
@@ -500,7 +520,14 @@ function App({desktop}: {desktop: boolean}) {
           {/* The route's panel stays mounted under the card view so its state survives. */}
           {routeOpen && <div className="route-panel" hidden={cardOpen}>{routePanel}</div>}
         </Keep>}
-      </aside>}
+      </aside></Under>
+      {route.now && <Overview items={listed(scopedItems, listing)} live={attention} open={peek} setOpen={setPeek} inert={drawer} projects={projects?.data || []} repo={newRepo} selectRepo={selectRepo}
+        accounts={accounts?.data} version={version} navigate={navigate} refresh={refreshAll}>
+        {!desktop && (phone || !sideVisible) && <header className={phone ? 'ptop' : 'head'}>{!sideVisible && <IconButton name="side" label={say('옆 막대 열기')} title={tip(say('옆 막대 열기'), 'side')} onClick={openSidebar}/>}<h1 className="ttl">{say('현황')}</h1></header>}
+        {notices}
+        {cleanupError}
+        {(error || seenError || preferences.error) && <div className="banner err" role="alert">{error || seenError || preferences.error}</div>}
+      </Overview>}
       {settingsPage && <SettingsModal section={settingsPage} choose={(s: Section) => navigate('/settings/'+s)} close={() => navigate(readPreference(screenKey) || '/')}>
         {settingsPage === 'accounts' ? <Accounts version={version} data={accounts?.data} error={accounts?.error} refresh={refresh}/> :
           settingsPage === 'models' ? <ModelSettings version={version} accounts={accounts?.data} refresh={refresh}/> :
@@ -508,6 +535,7 @@ function App({desktop}: {desktop: boolean}) {
           settingsPage === 'permissions' ? <PermissionSettings projects={projects?.data || []}/> :
           settingsPage === 'mcp' ? <McpSettings version={settingsVersion}/> :
           settingsPage === 'skills' ? <SkillSettings version={settingsVersion}/> :
+          settingsPage === 'notify' ? <NotifySettings/> :
           <GeneralSettings version={resetVersion+archiveVersion} refresh={refreshArchives}/>}
       </SettingsModal>}
       {over && <Suspense fallback={null}>{over === 'keys' || over === 'guide' ? <Help tab={over} choose={setOver} ask={ask} close={() => setOver('')}/> :

@@ -9,7 +9,7 @@ interface Desktop {
   connectionError: string
   quit: boolean
   startup: boolean
-  errors?: {id:number; text:string; recorded_at:string; read:boolean}[] | null
+  errors?: {id:number; text:string; recorded_at:string}[] | null
   helper: string
   helperError?: string
   error?: string

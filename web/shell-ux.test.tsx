@@ -192,6 +192,30 @@ it('요청 카드는 숫자와 Enter로 답하되, 카드가 뜰 때 이미 누�
   expect(JSON.parse(String(post.mock.calls[0][0].body))).toEqual({decision: 'deny', reason: '그대로 둬'})
 })
 
+it('현황에서는 펼친 대화의 요청에만 답하고, 밑에 깔린 대화의 카드와 누르고 있던 Enter는 답이 되지 않는다', async () => {
+  const asked = (id: string) => ({id, kind: 'permission' as const, tool: 'read', action: 'read', target: '/' + id, name: '읽기 ' + id, summary: '', rule: null, keep: 'always' as const})
+  const posts = {spring: vi.fn((_: RequestInit) => Response.json({ok: true})), winter: vi.fn((_: RequestInit) => Response.json({ok: true}))}
+  for (const [id, post] of Object.entries(posts)) reply(`/api/conversations/${id}/asks/${id}`, post)
+  const wait = (id: string) => ({state: 'wait' as const, kind: 'permission' as const, ask: id, since: stamp, line: '/' + id})
+  conversation({id: 'winter', title: 'Winter rest', status: 'asking', pending: asked('winter'), attention: wait('winter')})
+  await open(conversation({status: 'asking', pending: asked('spring'), attention: wait('spring')}))
+  await element('.ask-card', '/spring')
+  ;(await element('button.srow', '현황')).click()
+  const row = await element('.nr', 'Winter rest')
+  const key = (target: EventTarget, repeat = false) => target.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', repeat, bubbles: true, cancelable: true}))
+  await new Promise(done => setTimeout(done, 450))
+  key(document.body)
+  row.click()
+  await element('.overview .ask-card', '/winter')
+  await new Promise(done => setTimeout(done, 450))
+  key(row, true)
+  expect([posts.spring.mock.calls.length, posts.winter.mock.calls.length]).toEqual([0, 0])
+  key(row)
+  await vi.waitFor(() => expect(posts.winter).toHaveBeenCalledOnce())
+  expect(JSON.parse(String(posts.winter.mock.calls[0][0].body))).toEqual({decision: 'allow_once'})
+  expect(posts.spring).not.toHaveBeenCalled()
+})
+
 it('요청 카드에서 고른 파일과 기간만큼만 계속 허용한다', async () => {
   const post = vi.fn((_: RequestInit) => Response.json({ok: true}))
   reply('/api/conversations/spring/asks/server', post)

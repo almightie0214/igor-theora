@@ -1,15 +1,12 @@
 package theora
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/url"
-	"strings"
-	"sync"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -21,52 +18,6 @@ type pushFailure struct {
 	Status int       `json:"status,omitzero"`
 	Error  string    `json:"error,omitempty"`
 	At     time.Time `json:"at"`
-}
-
-func noticeTitle(l lang.Language, kind, task string) string {
-	switch kind {
-	case "question":
-		return l.Say("답 기다림")
-	case "permission":
-		return l.Say("허락 기다림")
-	case "landing":
-		return l.Say("%s 착륙", task)
-	}
-	return l.Say("%s 멈춤", task)
-}
-
-type phoneNotice struct {
-	Title        string `json:"title"`
-	Body         string `json:"body,omitempty"`
-	Tag          string `json:"tag"`
-	Conversation string `json:"conversation,omitempty"`
-	Task         string `json:"task,omitempty"`
-}
-
-// phoneNotices is what the service worker shows after a push, which itself carries no words.
-func (a *consoleAPI) phoneNotices(*http.Request) (any, error) {
-	l, notices := a.language(), []phoneNotice{}
-	rows, err := a.conversations.List()
-	if err != nil {
-		return nil, err
-	}
-	for _, c := range rows {
-		if at := c.Attention; at.Ask != "" {
-			notices = append(notices, phoneNotice{Title: noticeTitle(l, at.Kind, ""), Body: cmp.Or(c.Title, c.ID) + " · " + at.Line, Tag: c.ID + "/" + at.Ask, Conversation: c.ID})
-		}
-	}
-	d, err := a.db.LatestNotice()
-	if err != nil {
-		return nil, err
-	}
-	if d != nil {
-		n := phoneNotice{Title: noticeTitle(l, d.Kind, d.Task), Tag: d.Task, Conversation: d.Conversation, Task: d.Task}
-		if d.Choice != "canceled" {
-			n.Body = strings.Join(strings.Fields(d.Choice+d.Reason), " ")
-		}
-		notices = append(notices, n)
-	}
-	return notices, nil
 }
 
 func (a *consoleAPI) pushKey(*http.Request) (any, error) {
@@ -108,37 +59,24 @@ func (a *consoleAPI) unsubscribePush(r *http.Request) (any, error) {
 	return map[string]bool{"ok": true}, a.db.UnsubscribePush(endpoint, "")
 }
 
-func (a *consoleAPI) dispatchPush(ctx context.Context, cursor store.PushCursor, sends *sync.WaitGroup) store.PushCursor {
-	id, notices, err := a.db.PushAfter(cursor)
-	if err != nil {
-		a.pushFailed("", 0, lang.Errorf("결정 조회 실패: %w", err))
-		return cursor
-	}
-	if len(notices) == 0 {
-		return id
-	}
-	for _, n := range notices {
-		a.output.publish(DesktopEvent{PushNotice: n, Title: noticeTitle(a.language(), n.Kind, n.Task)})
-	}
+// push wakes the phones. The message carries no words: each phone reads what the notices say.
+func (a *consoleAPI) push() {
 	subs, err := a.db.PushSubscriptions()
 	if err != nil {
 		a.pushFailed("", 0, lang.Errorf("구독 조회 실패: %w", err))
-		return id
+		return
 	}
 	if len(subs) == 0 {
-		return id
+		return
 	}
-	sends.Go(func() {
-		key, err := loadVAPID(a.profile)
-		if err != nil {
-			a.pushFailed("", 0, lang.Errorf("VAPID 키 열기 실패: %w", err))
-			return
-		}
-		for _, sub := range subs {
-			sends.Go(func() { a.sendPush(ctx, key, sub) })
-		}
-	})
-	return id
+	key, err := loadVAPID(a.profile)
+	if err != nil {
+		a.pushFailed("", 0, lang.Errorf("VAPID 키 열기 실패: %w", err))
+		return
+	}
+	for _, sub := range subs {
+		a.wg.Go(func() { a.sendPush(a.ctx, key, sub) })
+	}
 }
 
 func (a *consoleAPI) sendPush(ctx context.Context, key vapidKey, sub store.PushSubscription) {

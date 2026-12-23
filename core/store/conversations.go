@@ -43,6 +43,8 @@ type Conversation struct {
 	// Draft marks words left in the message box.
 	Draft bool        `json:"draft,omitzero"`
 	Usage UsageTotals `json:"usage"`
+	// Elapsed is what its turns took, without the one at work.
+	Elapsed int64 `json:"elapsed_ms"`
 }
 
 // HumanWord.Delivery is now or later while the word waits for the assistant's next model
@@ -87,7 +89,7 @@ func (s *Store) ConversationDefaults() (string, *config.ChatTarget, error) {
 	return mode, &model, nil
 }
 
-func (s *Store) CreateConversation(repo, task, parentDir, mode string, model config.ChatTarget, first HumanWord, prepare func(dir string) error) (Conversation, error) {
+func (s *Store) CreateConversation(repo, task, parentDir, mode string, model config.ChatTarget, first HumanWord, boxed bool, prepare func(dir string) error) (Conversation, error) {
 	var c Conversation
 	if first.empty() {
 		return c, lang.Errorf("첫 말이 비어 있음")
@@ -130,8 +132,10 @@ func (s *Store) CreateConversation(repo, task, parentDir, mode string, model con
 		if _, err := addWord(tx, c.ID, first, c.CreatedAt); err != nil {
 			return err
 		}
-		if err := emptyBox(tx, ""); err != nil {
-			return err
+		if boxed {
+			if err := emptyBox(tx, ""); err != nil {
+				return err
+			}
 		}
 		if task != "" {
 			if err := recordPriorTaskNotices(tx, c.ID, task); err != nil {
@@ -151,14 +155,15 @@ const conversationColumns = `SELECT c.id,c.repo,coalesce(c.task_id,''),c.title,c
  iif(s.role='error',s.recorded_at>c.seen_at,coalesce(a.recorded_at>c.seen_at,0) AND NOT EXISTS(
   SELECT 1 FROM events WHERE conversation_id=c.id AND role='human' AND kind='turn' AND id>a.id)),
  EXISTS(SELECT 1 FROM pins WHERE conversation_id=c.id),EXISTS(SELECT 1 FROM drafts WHERE conversation_id=c.id AND place='input'),
- (SELECT ` + usageTotals + ` FROM usage WHERE conversation_id=c.id),c.opened_at,c.archived FROM conversation_list c
+ (SELECT ` + usageTotals + ` FROM usage WHERE conversation_id=c.id),
+ (SELECT coalesce(sum(data->>'$.ms'),0) FROM events WHERE conversation_id=c.id AND role='done'),c.opened_at,c.archived FROM conversation_list c
  LEFT JOIN events s ON s.id=(SELECT max(id) FROM events WHERE conversation_id=c.id AND kind='status')
  LEFT JOIN events a ON a.id=(SELECT max(id) FROM events WHERE conversation_id=c.id AND role='assistant' AND kind='turn')`
 
 func readConversations(db queryer, query string, keys ...any) ([]Conversation, error) {
 	return readRows(db, conversationColumns+query, func(r *sql.Rows, c *Conversation) error {
 		var model []byte
-		if err := r.Scan(&c.ID, &c.Repo, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &model, &c.Dir, &c.Status, &c.Error, &c.StatusAt, &c.Answer, &c.Unread, &c.Pinned, &c.Draft, &c.Usage, &c.OpenedAt, &c.Archived); err != nil {
+		if err := r.Scan(&c.ID, &c.Repo, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &model, &c.Dir, &c.Status, &c.Error, &c.StatusAt, &c.Answer, &c.Unread, &c.Pinned, &c.Draft, &c.Usage, &c.Elapsed, &c.OpenedAt, &c.Archived); err != nil {
 			return err
 		}
 		return json.Unmarshal(model, &c.Model)

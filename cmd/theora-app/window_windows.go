@@ -249,7 +249,6 @@ type appError struct {
 	ID         int       `json:"id"`
 	Text       string    `json:"text"`
 	RecordedAt time.Time `json:"recorded_at"`
-	Read       bool      `json:"read"`
 }
 
 func (d *desktop) language() lang.Language { return config.Language(d.home) }
@@ -266,8 +265,7 @@ func (d *desktop) addError(text string) {
 	if len(d.errors) == 32 {
 		d.errors = slices.Delete(d.errors, 0, 1)
 	}
-	// Task decision IDs are positive.
-	d.errorID--
+	d.errorID++
 	d.errors = append(d.errors, appError{ID: d.errorID, Text: text, RecordedAt: time.Now()})
 }
 
@@ -404,21 +402,18 @@ func (d *desktop) openers() map[string]func() {
 func (d *desktop) argument(msg string) {
 	if start, ok := strings.CutPrefix(msg, "pick-folder "); ok {
 		d.pickFolder(start)
-	} else if raw, ok := strings.CutPrefix(msg, "read-error "); ok {
-		d.readError(raw)
+	} else if raw, ok := strings.CutPrefix(msg, "seen-error "); ok {
+		d.seenError(raw)
 	}
 }
 
-func (d *desktop) readError(raw string) {
+// seenError takes away an error the person has looked at.
+func (d *desktop) seenError(raw string) {
 	id, err := strconv.Atoi(raw)
 	if err != nil {
 		return
 	}
-	for i, e := range d.errors {
-		if id == 0 || e.ID == id {
-			d.errors[i].Read = true
-		}
-	}
+	d.errors = slices.DeleteFunc(d.errors, func(e appError) bool { return e.ID == id })
 	d.render()
 }
 

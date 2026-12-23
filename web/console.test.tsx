@@ -162,7 +162,7 @@ it('좌하단 메뉴에서 남은 비율을 보고 계정 구역을 열어 순�
   ;(await button('한도 다시 조회')).click()
   await element('.quota-panel .acct [role="alert"]','한도 조회 실패 · 401')
   expect(quotas.mock.calls[0][0].method).toBe('POST')
-  expect(document.querySelectorAll('[role="menuitem"]')).toHaveLength(8)
+  expect(document.querySelectorAll('[role="menuitem"]')).toHaveLength(9)
   await element('[role="menuitem"]','토큰 분석')
   expect(location.pathname).toBe('/')
   ;(await element('[role="menu"] [role="menuitem"]','계정')).click()
@@ -284,15 +284,6 @@ it('할 일 손잡이에 초점을 둔 채 같은 항목을 연달아 옮긴다'
   await open(path)
   moveDownAndBack(await button('할 일 1 순서 변경'),row => row.querySelector<HTMLInputElement>('input[type=text]')!.value)
   await vi.waitFor(() => expect(JSON.parse(String(save.mock.lastCall?.[0].body)).items).toEqual(todos))
-})
-
-it('behavior K4: the inbox offers all, intervention, landing, stop and unread filters', async () => {
-  reply('/api/inbox', [{id: 1, task: task.id, kind: 'stop', choice: 'canceled', read: true, recorded_at: stamp}])
-  await open('/inbox')
-  await element('.irow', task.id)
-  const filters = await element('[role="group"][aria-label="알림 거르기"]')
-  expect(Array.from(filters.querySelectorAll('button'), b => b.textContent?.trim())).toEqual(
-    ['전체1', '개입', '착륙', '멈춤1', '안 읽음'])
 })
 
 it('behavior 79: the selected theme is visible when the console reopens', async () => {
@@ -1885,10 +1876,10 @@ it('시작 정리에서 실패한 폴더마다 승인 단추를 보이고 처리
   await vi.waitFor(() => expect(document.querySelector('.cleanup-grant')).toBeNull())
 })
 
-it('정리 오류는 받은편지함에 남고 현재 정리 문제와 사건 연결 상태만 본문에 보인다', async () => {
+it('정리 오류는 현황에 남고 현재 정리 문제와 사건 연결 상태만 본문에 보인다', async () => {
   const cause = '권한을 회수하지 못했습니다.'
   const reconnect = '콘솔 사건을 다시 연결하는 중'
-  const errors = [{id:-1,read:false,recorded_at:stamp,text:'지난 세션 정리 실패: '+cause}]
+  const errors = [{id:1,recorded_at:stamp,text:'지난 세션 정리 실패: '+cause}]
   const show = (connectionError: string) => {
     window.theoraDesktop = {quit:false, startup:false, repairing:'', helper:'', registration:'', errors, connectionError}
     window.dispatchEvent(new Event('theora-desktop'))
@@ -1916,8 +1907,8 @@ it('정리 오류는 받은편지함에 남고 현재 정리 문제와 사건 �
     await element('.s-dialog','토큰이 든 설정 파일')
     ;(await button('취소')).click()
     ;(await button('설정 닫기')).click()
-    ;(await element('button.srow','받은편지함')).click()
-    await element('.irow',cause)
+    ;(await element('button.srow','현황')).click()
+    await element('.nr',cause)
   } finally {
     delete window.theoraDesktop
     window.dispatchEvent(new Event('theora-desktop'))

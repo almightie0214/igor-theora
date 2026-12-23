@@ -1,4 +1,4 @@
-import { useLayoutEffect } from 'react'
+import { createContext, useContext, useLayoutEffect } from 'react'
 import type { Shape } from './icons'
 import type { Preferences } from './preferences'
 import type { Found } from './SearchList'
@@ -39,8 +39,8 @@ const table = {
   nextWord: {name: say('다음 내 메시지'), group: 'move', key: 'Alt+PageDown', icon: 'down'},
   nextArea: {name: say('다음 화면 영역'), group: 'move', key: 'F6', terminal: true},
   prevArea: {name: say('이전 화면 영역'), group: 'move', key: 'Shift+F6', terminal: true},
-  inbox: {name: say('받은편지함'), group: 'move', icon: 'inbox'},
   archive: {name: say('이 대화 보관'), group: 'move', icon: 'archive'},
+  now: {name: say('현황 여닫기'), group: 'screen', key: 'Alt+0', icon: 'canvas', terminal: true},
   side: {name: say('옆 막대 여닫기'), group: 'screen', key: 'Ctrl+B', icon: 'side'},
   panel: {name: say('패널 여닫기'), group: 'screen', key: 'Ctrl+J', icon: 'panel'},
   toggleTerminal: {name: say('터미널 여닫기'), group: 'screen', key: 'Ctrl+`', icon: 'term', terminal: true},
@@ -77,11 +77,16 @@ export const actions: Record<ActionId, Action> = table
 export const actionIds = Object.keys(table) as ActionId[]
 export const actionName = ({name, view}: Action) => view ? say('{name} 보기', {name}) : name
 
+/** The overview lies over this part of the screen, which takes no keys and offers nothing until it is in sight again. */
+export const Under = createContext(false)
+
 const running = new Map<ActionId, () => void>()
 
 /** The part of the screen that calls this does these acts while it is there. One it cannot do now is left empty. */
 export function useActions(handlers: Partial<Record<ActionId, (() => void) | false | '' | undefined>>) {
+  const under = useContext(Under)
   useLayoutEffect(() => {
+    if (under) return
     const mine = (Object.entries(handlers) as [ActionId, (() => void) | false][]).filter(([, run]) => run) as [ActionId, () => void][]
     for (const [id, run] of mine) running.set(id, run)
     return () => { for (const [id, run] of mine) if (running.get(id) === run) running.delete(id) }
@@ -96,7 +101,9 @@ let shownCard = {id: '', since: 0}
 /** The card over the message box answers to plain keys while nothing is typed: 1 to 9, Enter, Tab and Escape.
  * It says whether it did something with the key. */
 export function useCardKeys(id: string, take: (key: string) => boolean) {
+  const under = useContext(Under)
   useLayoutEffect(() => {
+    if (under) return
     card = take
     if (shownCard.id !== id) shownCard = {id, since: performance.now()}
     return () => { if (card === take) card = undefined }
@@ -105,7 +112,7 @@ export function useCardKeys(id: string, take: (key: string) => boolean) {
 function forCard(e: KeyboardEvent) {
   const at = e.target as HTMLElement
   const box = at.closest?.('.edit')
-  const words = document.querySelector<HTMLTextAreaElement>('.edit textarea')?.value
+  const words = document.querySelector<HTMLTextAreaElement>('.main:not([inert]) .edit textarea')?.value
   // A key pressed for something else as the card came must not answer it.
   if (!card || e.repeat || performance.now() - shownCard.since < 400 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || covered()) return false
   if (words || !box && at.closest?.('input,textarea,select,.term,[popover]')) return false
@@ -120,7 +127,9 @@ function forCard(e: KeyboardEvent) {
 const offers = new Set<() => Found[]>()
 /** Choices the find window offers by name, such as every model. They are not acts: each would need a name of its own. */
 export function useOffers(list: () => Found[]) {
+  const under = useContext(Under)
   useLayoutEffect(() => {
+    if (under) return
     offers.add(list)
     return () => { offers.delete(list) }
   })

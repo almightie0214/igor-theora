@@ -120,8 +120,6 @@ func (a *consoleAPI) routes() http.Handler {
 		"GET /api/tasks/{id}/file-path":                 a.look(a.filePath),
 		"GET /api/tasks/{id}/diff":                      a.diff,
 		"POST /api/seen":                                a.seeItems,
-		"GET /api/inbox":                                a.inbox,
-		"POST /api/inbox/read":                          a.read,
 		"POST /api/tasks/{id}/run": func(r *http.Request) (any, error) {
 			return map[string]bool{"ok": true}, a.startDetached(r.Context(), r.PathValue("id"))
 		},
@@ -200,30 +198,4 @@ func cursor(value string) (int64, error) {
 		return 0, &apiError{400, lang.Errorf("올바르지 않은 사건 또는 결정 번호")}
 	}
 	return n, nil
-}
-func (a *consoleAPI) inbox(r *http.Request) (any, error) {
-	q := r.URL.Query()
-	var before int64
-	var err error
-	if q.Has("before") {
-		before, err = cursor(q.Get("before"))
-		if err != nil {
-			return nil, err
-		}
-	}
-	return a.db.Inbox(q.Get("project"), q.Get("unread") == "1", before)
-}
-func (a *consoleAPI) read(r *http.Request) (any, error) {
-	var body struct {
-		IDs     []int64 `json:"ids"`
-		All     bool    `json:"all"`
-		Project string  `json:"project"`
-	}
-	if err := decode(r, &body, 1<<20); err != nil {
-		return nil, err
-	}
-	if body.All == (body.IDs != nil) || !body.All && body.Project != "" {
-		return nil, &apiError{400, lang.Errorf("ids 또는 all과 project를 지정하세요")}
-	}
-	return map[string]bool{"ok": true}, a.db.ReadInbox(body.IDs, body.All, body.Project)
 }

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -12,7 +13,8 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-// Behavior 67: only subscribed devices receive Task notifications, and a corrupt signing key is reported and preserved.
+// Behavior 67: only subscribed devices are told that a Task no conversation reports has ended, until the person looks at it.
+// A corrupt signing key is reported and preserved.
 func TestConsolePushSubscription(t *testing.T) {
 	t.Parallel()
 	j := consoleNewJob(t)
@@ -41,6 +43,21 @@ func TestConsolePushSubscription(t *testing.T) {
 	subscription("subscribe", "/tablet")
 	j.finish()
 	receive(t, devices["/tablet"], events, "notification for /tablet")
+	told := func() (paths []string) {
+		var notices []struct{ Path string }
+		c.get("/api/push/notices", &notices)
+		for _, n := range notices {
+			paths = append(paths, n.Path)
+		}
+		return paths
+	}
+	if paths := told(); !slices.Equal(paths, []string{"/task/" + j.id}) {
+		t.Fatalf("notices: %v", paths)
+	}
+	c.call("POST", "/api/seen", map[string]any{"ids": []string{j.id}}, 200)
+	if paths := told(); len(paths) != 0 {
+		t.Fatalf("notices after a look: %v", paths)
+	}
 	subscription("unsubscribe", "/tablet")
 	tabletRetired.Store(true)
 	subscription("subscribe", "/phone")

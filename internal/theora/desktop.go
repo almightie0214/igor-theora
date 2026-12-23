@@ -12,16 +12,13 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
-	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// Title is the notification in the person's language.
 type DesktopEvent struct {
-	Title      string `json:",omitempty"`
-	Sequence   uint64 `json:",omitempty"`
-	Error      string `json:",omitempty"`
-	PortNotice string `json:",omitempty"`
-	store.PushNotice
+	Notice     *Notice `json:",omitempty"`
+	Sequence   uint64  `json:",omitempty"`
+	Error      string  `json:",omitempty"`
+	PortNotice string  `json:",omitempty"`
 }
 
 type consoleOutput struct {

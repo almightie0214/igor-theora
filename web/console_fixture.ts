@@ -18,7 +18,7 @@ export const usage = {calls: 0, input: 0, new_input: 0, cached_input: 0, cache_w
 const repo = '/orchard'
 // Supply the waiting Task shown in both the sidebar and the detail panel.
 export const task: Task = {id: 'T-12', title: 'Harvest report', repo, base: 'main', status: 'waiting', display_status: 'waiting',
-  end_reason: '', round: 0, intervention_stage: null, usage, unread: 0, registered_at: stamp, started_at: null, ended_at: null, last_event_at: null, stop_reason: null}
+  end_reason: '', round: 0, intervention_stage: null, usage, elapsed_ms: 0, registered_at: stamp, started_at: null, ended_at: null, last_event_at: null, stop_reason: null}
 let replies: Map<string, unknown>
 let inflight = 0
 
@@ -45,7 +45,7 @@ function keepDrafts(path: string) {
 
 // Serve a conversation, its list entry beside other served conversations and its read receipt, and return its browser address.
 export function conversation(fields: Partial<View> = {}) {
-  const view: View = {id: 'spring', title: 'Spring planting', repo, status: 'idle', active_at: stamp, usage,
+  const view: View = {id: 'spring', title: 'Spring planting', repo, status: 'idle', active_at: stamp, usage, elapsed_ms: 0,
     mode: 'default', model: {provider: 'openai', model: 'fixture', effort: 'medium'}, tasks: [], items: [], words: [], todos: [], turns: [], allowed: 0, canvas: {frames: 0, rev: 0},
     sent: [], waiting: [], stream: [], pending: null, jobs: [], run: 'r1', ...fields}
   view.words = fields.words ?? view.items.flatMap(it => it.kind === 'human' ? [{seq: it.seq!, summary: it.text!, answer: '', recorded_at: it.recorded_at}] : [])

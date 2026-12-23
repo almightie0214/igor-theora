@@ -7,7 +7,7 @@ import { sections, type Section } from './route'
 import { say } from './text'
 import { toast } from './Toast'
 
-const sectionIcons: Record<Section, Parameters<typeof Icon>[0]['name']> = {accounts:'user', models:'cube', permissions:'shield', mcp:'plug', skills:'book', tokens:'chart', general:'sliders'}
+const sectionIcons: Record<Section, Parameters<typeof Icon>[0]['name']> = {accounts:'user', models:'cube', permissions:'shield', mcp:'plug', skills:'book', tokens:'chart', notify:'bell', general:'sliders'}
 
 /** The quota panel shares the settings menu's lifetime but scrolls independently. */
 export function QuotaMenu({accounts, providers, navigate}: {accounts: Account[]; providers: AccountProvider[]; navigate: (path: string) => void}) {

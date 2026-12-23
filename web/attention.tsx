@@ -29,16 +29,23 @@ export function listItems(conversations: Conversation[], tasks: Task[], errors: 
   const held = new Set(chats.flatMap(c => c.kids.map(t => t.id)))
   return [...chats,
     ...tasks.filter(t => !t.archived && !held.has(t.id)).map((t): Item => ({id: t.id, title: t.title, repo: t.repo, task: t, kids: [], at: shows(live, t)})),
-    ...errors.map((e): Item => ({id: 'app-' + e.id, title: say('앱 오류'), repo: '', kids: [], at: {state: 'wait', kind: 'error', since: e.recorded_at, line: e.text}}))]
+    ...errors.map((e): Item => ({id: 'app-' + e.id, title: say('Windows 앱'), repo: '', kids: [], at: {state: 'wait', kind: 'error', since: e.recorded_at, line: e.text}}))]
 }
 
 const rank = ({ask, state}: Attention) => ask ? 0 : {wait: 1, work: 2, seen: 3}[state]
 const since = (a: Attention) => a.since ?? ''
 /** Questions first, then the rest that waits, what works and what is seen; the latest of each first. */
-export const byState = (a: Attention, b: Attention) => rank(a) - rank(b) || since(b).localeCompare(since(a))
-/** Where the person goes next: questions first, then the rest, the longest wait first. An error of the app has no screen to go to. */
-export const queueOf = (items: Item[]) => items.filter(i => i.at.state === 'wait' && (i.chat || i.task))
-  .sort((a, b) => Number(!!b.at.ask) - Number(!!a.at.ask) || since(a.at).localeCompare(since(b.at)))
+export const byState = (a: Attention, b: Attention) => rank(a) - rank(b) || byLatest(a, b)
+export const byLatest = (a: Attention, b: Attention) => since(b).localeCompare(since(a))
+/** Questions first, then the rest, the longest wait first. */
+export const byWait = (a: Attention, b: Attention) => Number(!!b.ask) - Number(!!a.ask) || since(a).localeCompare(since(b))
+/** Where the person goes next. An error of the app has no screen to go to. */
+export const queueOf = (items: Item[]) => items.filter(i => i.at.state === 'wait' && (i.chat || i.task)).sort((a, b) => byWait(a.at, b.at))
+/** What the lists show, given how many of the latest: what waits or works stays whatever its age, and so does what is pinned. */
+export function listed(items: Item[], latest: number) {
+  const recent = new Set(items.toSorted((a, b) => byLatest(a.at, b.at)).slice(0, latest))
+  return items.filter(i => recent.has(i) || i.at.state !== 'seen' || i.chat?.pinned)
+}
 
 /** A dot that something is at work. All of them blink together. */
 export function Busy({label}: {label?: string}) {

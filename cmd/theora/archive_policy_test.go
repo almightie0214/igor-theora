@@ -90,11 +90,13 @@ func TestSRTConsoleArchivesInactiveItems(t *testing.T) {
 	c := startConsole(t, j.home, j.profile, model)
 	path, _ := archiveChat(t, c, j.repo)
 	chat := filepath.Base(path)
+	// Nobody has looked at what this one answers, so it stays however old it is.
 	other := c.createConversation(j.repo, "Keep this conversation open")
+	c.call("POST", "/api/seen", map[string]any{"ids": []string{chat, j.id, second.id}}, 200)
 	c.stop()
 	holdPolicyTask(t, active)
 	db := policyDB(t, j.home)
-	for _, id := range []string{chat, j.id, second.id, active.id} {
+	for _, id := range []string{chat, j.id, second.id, active.id, filepath.Base(other)} {
 		policyAge(t, db, "opened_at", id, 8)
 	}
 	repo := oneArchivePath(t, j.home, "projects", "*", "internal.git")

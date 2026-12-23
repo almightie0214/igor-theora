@@ -1,0 +1,73 @@
+/* The overview lies over the conversation and the panel, which stay as they were under it. */
+.frame > .overview { grid-column: 2 / 4; grid-row: 1; outline: 0 }
+.nowbar { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--line); flex: none }
+.nowbody { flex: 1; min-height: 0; display: flex }
+.nonow { padding: 16px; margin: 0 }
+.newwork, .reply { display: flex; align-items: center; gap: 6px }
+.newwork { flex: 1; max-width: min(680px, 50%); margin: 0 }
+.newwork .pickb { display: inline-flex; align-items: center; gap: 6px; max-width: 40% }
+.newwork .pickb span { overflow: hidden; text-overflow: ellipsis }
+.newwork input, .reply textarea { flex: 1; min-width: 0; height: 32px; border: 1px solid var(--line-strong); border-radius: 8px; padding: 0 10px; background: var(--raised); color: var(--ink); font: 13px var(--sans) }
+.newwork input::placeholder, .reply textarea::placeholder { color: var(--muted) }
+.reply textarea { height: auto; min-height: 32px; max-height: 130px; padding: 6px 10px; line-height: 18px; resize: none; field-sizing: content }
+.frame :is(.newwork, .reply) .ib.send { width: 28px; min-width: 28px; height: 28px }
+
+.ntable { flex: 1; overflow: auto; padding: 0 12px 12px }
+/* The columns take the room their words need, and the line that tells about each row the rest. */
+.ntable table { table-layout: auto }
+.ntable th { position: sticky; top: 0; z-index: 1; height: auto; padding: 0; border: 0; background: var(--bg) }
+.ntable th > button { display: flex; align-items: center; gap: 3px; height: 32px; padding: 0 8px; border: 0; background: none; font: 500 12px var(--sans); color: var(--muted); cursor: pointer; white-space: nowrap }
+.ntable th > button:hover { color: var(--ink) }
+.ntable th svg.i { width: 12px; height: 12px }
+.ntable th.amount > button { margin-left: auto }
+.ntable .grp th { top: 32px; background: var(--recess); border-radius: 6px }
+.grp th > div { display: flex; align-items: center; justify-content: space-between; height: 30px; padding: 0 8px }
+.grp .sfold { height: 30px; gap: 7px; font: 600 13px var(--sans); color: var(--ink) }
+.grp .n { color: var(--muted); font-weight: 400 }
+.ntable td { height: 32px; padding: 0 8px; border: 0; border-top: 1px solid var(--line); color: var(--soft) }
+.ntable tr.grp + tr > td { border-top: 0 }
+.ntable .nr { cursor: pointer }
+.ntable .nr:is(:hover, :focus-visible) { background: var(--hover); outline: 0 }
+.ntable .nr:focus-visible { box-shadow: inset 2px 0 0 var(--accent-fg) }
+.ntable .nr.open { background: var(--sel) }
+.ntable .nm { max-width: 260px; color: var(--ink) }
+.ntable .nm.under { padding-left: 28px }
+.ntable .nm > div { display: flex; align-items: center }
+.ntable .nm :is(.dot, .bang) { margin-right: 8px }
+.ntable .says { max-width: 0; width: 40%; color: var(--muted) }
+.ntable .says.mono { font: 11.5px var(--mono) }
+.ntable .amount { text-align: right; font-variant-numeric: tabular-nums }
+.nmb { overflow: hidden; text-overflow: ellipsis; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; white-space: nowrap }
+button.nmb { cursor: pointer }
+button.nmb:hover { text-decoration: underline; text-underline-offset: 3px }
+.nmb .task-id { width: auto }
+
+.ntable .openrow td { height: auto; padding: 4px 0 0; border: 0; white-space: normal }
+.iopen { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 4px 8px 12px 23px; font-size: 13px; color: var(--soft) }
+.iopen > * { max-width: 100%; overflow-wrap: anywhere }
+.iopen > :is(.told, .reply, .card, .said, .loading) { width: 100%; max-width: 640px; box-sizing: border-box }
+.iopen > .card { margin: 0 }
+.iopen .told { max-height: 320px; overflow: auto; color: var(--ink) }
+.iopen .said { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--muted) }
+.iopen .doing.mono { font: 12px var(--mono) }
+.iopen a { color: var(--accent-fg); text-decoration: none }
+.oacts { display: flex; align-items: center; gap: 12px }
+.oacts .btn { margin-left: -6px }
+
+@media (max-width: 759.98px) {
+  .frame > .overview { grid-column: 1 / -1 }
+  .newwork { max-width: none }
+  .ntable { padding: 0 8px 12px }
+  .ntable :is(table, tbody, .grp, .grp th, .openrow, .openrow td) { display: block }
+  .ntable thead, .ntable .nr .c { display: none }
+  .ntable .grp th { top: 0 }
+  .ntable .nr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: center; min-height: 56px; padding: 6px 4px; border-top: 1px solid var(--line) }
+  .ntable .nr td { display: block; height: auto; padding: 0; border: 0 }
+  .ntable .nm { max-width: none; font-size: 14px }
+  .ntable .nr .under { padding-left: 16px }
+  .ntable .nr .says { grid-column: 1; width: auto; max-width: none; padding-left: 15px }
+  .iopen { padding: 4px 4px 12px 15px }
+  .reply textarea, .newwork input { min-height: 44px; font-size: 16px }
+  .reply textarea { padding-block: 12px }
+  .frame :is(.newwork, .reply) .ib.send { width: 44px; height: 44px }
+}

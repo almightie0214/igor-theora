@@ -24,7 +24,7 @@ import (
 )
 
 func (a *consoleAPI) openConversations(ctx context.Context) error {
-	opts := conversation.Options{Report: a.output.report, Home: a.home, Profile: a.profile, Store: a.db, Worker: filepath.Join(filepath.Dir(a.executable), workerName), Delta: a.publishDelta, ProgressChanged: a.progressChanged, CommandOutput: a.publishCommandOutput, JobsChanged: a.publishJobs, TerminalsChanged: a.publishTerminals, CleanupChanged: a.settingsChanged, AttentionChanged: a.publishAttention,
+	opts := conversation.Options{Report: a.output.report, Home: a.home, Profile: a.profile, Store: a.db, Worker: filepath.Join(filepath.Dir(a.executable), workerName), Delta: a.publishDelta, ProgressChanged: a.progressChanged, CommandOutput: a.publishCommandOutput, JobsChanged: a.publishJobs, TerminalsChanged: a.publishTerminals, CleanupChanged: a.settingsChanged, AttentionChanged: a.attentionChanged,
 		RunTask:  a.startDetached,
 		StopTask: a.signalStop,
 		TaskStatus: func(ctx context.Context, id string) (string, error) {
@@ -161,6 +161,7 @@ func (a *consoleAPI) createConversation(r *http.Request) (any, error) {
 		wordBody
 		Repo, Task, Mode string
 		Model            config.ChatTarget
+		Boxed            bool // the words are the ones in the new conversation's box, which they leave
 	}
 	if err := decode(r, &b, 4<<20); err != nil {
 		return nil, err
@@ -170,7 +171,7 @@ func (a *consoleAPI) createConversation(r *http.Request) (any, error) {
 	}
 	b.Model.ContextWindow = 0
 	b.Model.Thresholds = nil
-	c, err := a.conversations.Create(r.Context(), b.Repo, b.Task, b.Mode, b.Model, b.Text, b.Files)
+	c, err := a.conversations.Create(r.Context(), b.Repo, b.Task, b.Mode, b.Model, b.Text, b.Files, b.Boxed)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, &apiError{400, err}
 	}

@@ -57,6 +57,7 @@ type consoleAPI struct {
 	mcpTests               map[string]mcpTest
 	mcpLogging, mcpStates  map[string]*mcpLoginWait
 	lastPushFailure        *pushFailure
+	notices                map[string]Notice // what the person was told of and still waits
 }
 
 const firstConsolePort = 7317
@@ -190,10 +191,6 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 	if err != nil {
 		return nil, "", nil, err
 	}
-	cursor, err := db.PushTip()
-	if err != nil {
-		return nil, "", nil, err
-	}
 	seen, err := db.LastEventID()
 	if err != nil {
 		return nil, "", nil, err
@@ -202,7 +199,7 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 	if client != nil {
 		pushClient.Transport = client.Transport
 	}
-	api := &consoleAPI{output: output, db: db, home: home, executable: executable, profile: profile, addr: addr, changed: make(chan struct{}), streams: map[chan string]bool{}, client: &pushClient, providerClient: client}
+	api := &consoleAPI{output: output, db: db, home: home, executable: executable, profile: profile, addr: addr, changed: make(chan struct{}), streams: map[chan string]bool{}, notices: map[string]Notice{}, client: &pushClient, providerClient: client}
 	ctx, cancel := context.WithCancel(ctx)
 	api.ctx = ctx
 	if err := api.openConversations(ctx); err != nil {
@@ -212,7 +209,7 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 	api.retaining = make(map[string]*itemLock)
 	api.catalogJobs = make(map[string]*catalogJob)
 	api.mcpTests, api.mcpLogging, api.mcpStates = map[string]mcpTest{}, map[string]*mcpLoginWait{}, map[string]*mcpLoginWait{}
-	api.wg.Go(func() { api.watch(ctx, cursor, seen) })
+	api.wg.Go(func() { api.watch(ctx, seen) })
 	return api, token, func() {
 		api.catalogMu.Lock()
 		cancel()
@@ -341,10 +338,8 @@ func publishPort(f *os.File, port uint16) error {
 	return f.Truncate(int64(1 + len(data)))
 }
 
-func (a *consoleAPI) watch(ctx context.Context, cursor store.PushCursor, seen int64) {
-	var sends sync.WaitGroup
+func (a *consoleAPI) watch(ctx context.Context, seen int64) {
 	var stages map[string]string
-	defer sends.Wait()
 	// From zero, a notice that came while no console ran is reported when this one starts.
 	var notices int64
 	for ctx.Err() == nil {
@@ -364,7 +359,6 @@ func (a *consoleAPI) watch(ctx context.Context, cursor store.PushCursor, seen in
 		if err != nil {
 			return
 		}
-		cursor = a.dispatchPush(ctx, cursor, &sends)
 	}
 }
 

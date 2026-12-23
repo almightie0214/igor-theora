@@ -203,7 +203,9 @@ func recordPriorTaskNotices(tx *sql.Tx, conversation, task string) error {
 			return err
 		}
 	}
-	return nil
+	// From here on the conversation reports them.
+	_, err = tx.Exec("UPDATE decisions SET notified=1 WHERE task_id=? AND notified=0", task)
+	return err
 }
 
 type Notice struct {

@@ -192,19 +192,13 @@ func TestTaskTitleAcrossConsoleAndStatus(t *testing.T) {
 	c := startConsole(t, p.home, p.profile, "")
 	var list []struct{ ID, Title string }
 	var detail struct{ Summary struct{ ID, Title string } }
-	var inbox []struct {
-		Task  string
-		Title string `json:"task_title"`
-	}
 	var usage struct{ Rows []struct{ Key, Title string } }
 	c.get("/api/tasks", &list)
 	c.get("/api/tasks/"+id, &detail)
-	c.get("/api/inbox", &inbox)
 	c.get("/api/usage?by=owner", &usage)
 	if len(list) != 1 || list[0].ID != id || list[0].Title != indexTitle || detail.Summary != list[0] ||
-		len(inbox) == 0 || inbox[0].Task != id || inbox[0].Title != indexTitle ||
 		len(usage.Rows) != 1 || usage.Rows[0].Key != id || usage.Rows[0].Title != indexTitle {
-		t.Fatalf("titles: list=%v detail=%v inbox=%v usage=%v", list, detail, inbox, usage)
+		t.Fatalf("titles: list=%v detail=%v usage=%v", list, detail, usage)
 	}
 	for _, out := range []string{p.ok("status"), p.ok("status", id)} {
 		if !strings.Contains(out, indexTitle) {

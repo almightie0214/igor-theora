@@ -1,27 +1,25 @@
-// A push carries no words: the console writes them in the chosen language. Without an answer only the name shows.
+// A push carries no words: the console tells what still waits for the person, one notice for each conversation. What this
+// device showed before does not come again, so the time of the last one is kept.
 self.addEventListener('push', event => {
   event.waitUntil((async () => {
     const notices = await fetch('/api/push/notices', { cache: 'no-store' })
       .then(response => response.ok ? response.json() : []).catch(() => []);
-    if (!notices.length) await self.registration.showNotification('Theora', { data: {} });
-    for (const { title, body, tag, conversation, task } of notices) {
-      await self.registration.showNotification(title, { body, tag, data: { conversation, task } });
-    }
+    const cache = await caches.open('notices');
+    const last = Number(await (await cache.match('/last'))?.text() ?? 0);
+    const fresh = notices.filter(notice => Date.parse(notice.at) > last);
+    // The browser wants to see something for every push, also when the person has looked meanwhile.
+    if (!fresh.length) await self.registration.showNotification(notices.at(-1)?.title ?? 'Theora', { body: notices.at(-1)?.body, tag: notices.at(-1)?.id ?? 'theora', silent: true, data: notices.at(-1)?.path });
+    for (const { id, path, title, body } of fresh) await self.registration.showNotification(title, { body, tag: id, renotify: true, data: path });
+    if (fresh.length) await cache.put('/last', new Response(String(Date.parse(fresh.at(-1).at))));
   })());
 });
 
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  const task = event.notification.data?.task;
-  const conversation = event.notification.data?.conversation;
-  const prefix = conversation ? '/c/' + encodeURIComponent(conversation) : '';
-  const url = new URL(task ? prefix + '/task/' + encodeURIComponent(task) : prefix || '/inbox', self.location.origin);
+  const url = new URL(event.notification.data ?? '/now', self.location.origin);
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    const consoleWindow = windows.find(client => {
-      const current = new URL(client.url);
-      return current.origin === url.origin;
-    });
+    const consoleWindow = windows.find(client => new URL(client.url).origin === url.origin);
     if (consoleWindow) {
       const focused = await consoleWindow.focus().catch(() => null);
       if (focused && (focused.url === url.href || await focused.navigate(url.href).catch(() => null))) return;

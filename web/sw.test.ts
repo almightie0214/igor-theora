@@ -14,42 +14,41 @@ it('behavior 89: a notification navigates the open console or opens its destinat
   const worker = new EventTarget()
   const self = Object.assign(worker, {location: {origin}, clients: {matchAll: async () => windows, openWindow}})
   runInNewContext(readFileSync(new URL('./public/sw.js', import.meta.url), 'utf8'), {self, URL})
-  async function click(data: {conversation?: string; task?: string}) {
+  async function click(data: string) {
     let handled: Promise<void> | undefined
     worker.dispatchEvent(Object.assign(new Event('notificationclick'), {notification: {data, close() {}},
       waitUntil(work: Promise<void>) {handled = work}}))
     await handled
   }
   const existing = openWindow(origin + '/')
-  await click({conversation: 'spring'})
+  await click('/c/spring')
   expect(existing.url).toBe(origin + '/c/spring')
   windows.length = 0
-  await click({task: 'T-12'})
+  await click('/task/T-12')
   expect(windows.map(w => w.url)).toEqual([origin + '/task/T-12'])
 })
 
-it('shows the notices the console wrote, and only the name when it cannot ask', async () => {
-  const shown: unknown[] = []
-  const self = Object.assign(new EventTarget(), {registration: {showNotification(title: string, options: {body?: string; tag?: string; data: unknown}) {
+it('shows each notice of the console once, and only the name when it cannot ask', async () => {
+  let shown: unknown[] = []
+  const self = Object.assign(new EventTarget(), {registration: {showNotification(title: string, options: {body?: string; tag?: string; data?: string}) {
     shown.push([title, options.body, options.tag, options.data])
   }}})
-  let answer = () => Response.json([
-    {title: '답 기다림', body: '인쇄 · 표지', tag: 'C-0/a0', conversation: 'C-0'},
-    {title: 'T-7 멈춤', tag: 'T-7', conversation: 'C-1', task: 'T-7'},
-  ])
-  runInNewContext(readFileSync(new URL('./public/sw.js', import.meta.url), 'utf8'), {self, fetch: async () => answer()})
+  const kept = new Map<string, Response>()
+  const caches = {open: async () => ({match: async (key: string) => kept.get(key)?.clone(), put: async (key: string, value: Response) => void kept.set(key, value)})}
+  const asked = {id: 'C-0', path: '/c/C-0', title: '답을 기다림 · 인쇄', body: '표지', at: '2026-12-20T08:00:00.123456789Z'}
+  const stopped = {id: 'T-7', path: '/task/T-7', title: '색인', body: '멈춤', at: '2026-12-20T08:05:00Z'}
+  let answer = () => Response.json([asked])
+  runInNewContext(readFileSync(new URL('./public/sw.js', import.meta.url), 'utf8'), {self, caches, Response, fetch: async () => answer()})
   async function push() {
+    shown = []
     let work: Promise<void> | undefined
     self.dispatchEvent(Object.assign(new Event('push'), {waitUntil(p: Promise<void>) {work = p}}))
     await work
+    return shown
   }
-  await push()
-  expect(shown).toEqual([
-    ['답 기다림', '인쇄 · 표지', 'C-0/a0', {conversation: 'C-0', task: undefined}],
-    ['T-7 멈춤', undefined, 'T-7', {conversation: 'C-1', task: 'T-7'}],
-  ])
-  shown.length = 0
+  expect(await push()).toEqual([['답을 기다림 · 인쇄', '표지', 'C-0', '/c/C-0']])
+  answer = () => Response.json([asked, stopped])
+  expect(await push()).toEqual([['색인', '멈춤', 'T-7', '/task/T-7']])
   answer = () => { throw new TypeError('offline') }
-  await push()
-  expect(shown).toEqual([['Theora', undefined, undefined, {}]])
+  expect(await push()).toEqual([['Theora', undefined, 'theora', undefined]])
 })

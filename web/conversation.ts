@@ -20,7 +20,7 @@ export interface Conversation {
   // playground: started without a project, in an empty folder of its own (repo).
   playground?: boolean
   id: string; repo: string; title: string; task?: string; status: string; error?: string
-  active_at: string; pinned?: boolean; draft?: boolean; usage: UsageTotals; mode: Mode; model: Target
+  active_at: string; pinned?: boolean; draft?: boolean; usage: UsageTotals; elapsed_ms: number; mode: Mode; model: Target
 }
 export interface Rule { action: string; target: string; effect: string; project?: string; default?: boolean; locked?: boolean }
 /** Each rule action's label and an example target. */
