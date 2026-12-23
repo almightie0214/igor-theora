@@ -129,6 +129,13 @@ export function button(label: string) {
   return find(() => Array.from(document.querySelectorAll('button')).find(node =>
     node.getAttribute('aria-label') === label || node.textContent?.trim() === label), label)
 }
+// Put words in a box as typing does, with the cursor after them or where it is asked to be.
+export function write(input: HTMLTextAreaElement | HTMLInputElement, value: string, cursor = value.length) {
+  input.focus()
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, value)
+  input.setSelectionRange(cursor, cursor)
+  input.dispatchEvent(new Event('input', {bubbles: true}))
+}
 // Open the full console at a browser address, preserving saved preferences across reloads.
 export async function open(path: string) {
   page.root?.unmount()

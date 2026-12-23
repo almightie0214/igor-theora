@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type ComponentPropsWithRef, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref } from 'react'
+import { tip } from './actions'
 import { send, useDesktop } from './Desktop'
 import { conversationState, taskState } from './Sidebar'
 import { taskDot, type Conversation } from './conversation'
@@ -110,7 +111,7 @@ export function TitleBar({controls}: {controls?: Controls}) {
   const maximizeLabel = restore ? say('이전 크기로 복원') : say('최대화')
   return <header className="titlebar" ref={bar} data-panel={controls?.togglePanel ? true : undefined}>
     {controls && <>
-      <TitleButton label={controls.sideVisible ? say('옆 막대 접기') : say('옆 막대 열기')} aria-expanded={controls.sideVisible} onClick={controls.toggleSide}><Icon name="side"/></TitleButton>
+      <TitleButton label={controls.sideVisible ? say('옆 막대 접기') : say('옆 막대 열기')} title={tip(controls.sideVisible ? say('옆 막대 접기') : say('옆 막대 열기'), 'side')} aria-expanded={controls.sideVisible} onClick={controls.toggleSide}><Icon name="side"/></TitleButton>
       <TitleButton label={say('뒤로')} disabled={!window.navigation?.canGoBack} onClick={() => history.back()}><Icon name="back"/></TitleButton>
       <TitleButton label={say('앞으로')} disabled={!window.navigation?.canGoForward} onClick={() => history.forward()}><Icon name="arrow"/></TitleButton>
     </>}
@@ -118,9 +119,9 @@ export function TitleBar({controls}: {controls?: Controls}) {
       {app?.stopping ? <strong role="status">{app.stopping}</strong> : controls && <Current {...controls}/>}
     </div>
     {controls && <>
-      <TitleButton label={say('찾기')} title={say('찾기 (Ctrl+K)')} onClick={controls.find}><Icon name="search"/></TitleButton>
+      <TitleButton label={say('찾기')} title={tip(say('찾기'), 'find')} onClick={controls.find}><Icon name="search"/></TitleButton>
       {controls.togglePanel && <TitleButton ref={controls.panelButton} label={controls.panelOpen ? say('패널 닫기') : say('패널 열기')}
-        aria-expanded={controls.panelOpen} onClick={controls.togglePanel}><Icon name="panel"/></TitleButton>}
+        title={tip(controls.panelOpen ? say('패널 닫기') : say('패널 열기'), 'panel')} aria-expanded={controls.panelOpen} onClick={controls.togglePanel}><Icon name="panel"/></TitleButton>}
     </>}
     <WindowButton action="minimize" label={say('최소화')}><Icon name="minus"/></WindowButton>
     <WindowButton action="maximize" label={maximizeLabel}><Icon name={restore ? 'copy' : 'stop'}/></WindowButton>

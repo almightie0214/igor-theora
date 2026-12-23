@@ -26,6 +26,22 @@ export function useMenu<T extends HTMLElement = HTMLDivElement>() {
   return {show, setShow, box, onKeyDown}
 }
 
+/** Closes something that covers part of the page on Escape, after what floats inside it had the key. */
+export function useEscape(open: boolean, close: () => void) {
+  const latest = useRef(close)
+  latest.current = close
+  useEffect(() => {
+    if (!open) return
+    const key = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return
+      e.preventDefault()
+      latest.current()
+    }
+    document.addEventListener('keydown', key)
+    return () => document.removeEventListener('keydown', key)
+  }, [open])
+}
+
 function useLongPress(open: (button: HTMLButtonElement, x: number, y: number) => void) {
   const press = useRef<{timer: number; x: number; y: number} | null>(null)
   const suppressClick = useRef(false)

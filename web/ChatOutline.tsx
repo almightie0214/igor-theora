@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useActions } from './actions'
 import type { WordOutline } from './conversation'
 import { timeOf } from './detail'
 import { say } from './text'
@@ -39,6 +40,29 @@ export function ChatOutline({chat, words, loaded, changed, jump}: {
       if (box && current) box.scrollTop = current.offsetTop + (current.offsetHeight - box.clientHeight)/2
     }
   }, [open,active])
+  // The word the keys went to last, until the person scrolls away from it: near the end of a chat
+  // several words are in sight at once, and where the chat stands no longer tells which one it was.
+  const at = useRef<number>(undefined)
+  useLayoutEffect(() => {
+    const box = chat.current!
+    const forget = () => {at.current = undefined}
+    const events = ['wheel','pointerdown','touchmove']
+    for (const name of events) box.addEventListener(name,forget,{passive:true})
+    return () => {for (const name of events) box.removeEventListener(name,forget)}
+  }, [chat])
+  function step(by: number) {
+    const box = chat.current!, {top,height} = box.getBoundingClientRect()
+    const seqs = words.map(w => w.seq)
+    let to = at.current === undefined ? -1 : seqs.indexOf(at.current) + by
+    if (at.current === undefined) {
+      const above = (seq: number) => (document.getElementById('word-'+seq)?.getBoundingClientRect().top ?? -Infinity) < top + height/2
+      to = by < 0 ? seqs.findLastIndex(above) : seqs.findIndex(seq => !above(seq))
+    }
+    if (seqs[to] === undefined) return
+    at.current = seqs[to]
+    jump(seqs[to])
+  }
+  useActions({prevWord: () => step(-1), nextWord: () => step(1)})
   const ticks = useMemo(() => words.map(({seq}) => <span key={seq} aria-current={seq === active ? 'location' : undefined}
     className={changed.has(seq) ? 'changed' : ''}/>), [words,active,changed])
   function close() {
@@ -47,7 +71,7 @@ export function ChatOutline({chat, words, loaded, changed, jump}: {
   }
   return <div className="chat-outline" onMouseEnter={() => setOpen(v => v || 'hover')} onMouseLeave={() => setOpen(v => v === 'hover' ? '' : v)}
     onBlur={e => {if (!e.currentTarget.contains(e.relatedTarget)) setOpen('')}}
-    onKeyDown={e => {if (e.key === 'Escape') close()}}>
+    onKeyDown={e => {if (e.key === 'Escape' && open) {e.preventDefault(); close()}}}>
     <button ref={rail} className="outline-rail" aria-label={say('채팅 이력 바로가기')} aria-expanded={!!open}
       onFocus={e => {if (e.currentTarget.matches(':focus-visible')) setOpen('focus')}}
       onClick={() => setOpen(v => v === 'focus' ? '' : 'focus')}>

@@ -1,46 +1,69 @@
-import { useMemo } from 'react'
-import { CommandPalette, CommandPaletteInput } from '@astryxdesign/core/CommandPalette'
-import { createStaticSource } from '@astryxdesign/core/Typeahead'
+import { useState } from 'react'
+import { Dialog } from '@astryxdesign/core/Dialog'
+import { act, actionName, actions, available, Keys } from './actions'
+import { conversationPath, projectName, taskPath, type Project, type Task } from './api'
 import type { Conversation } from './conversation'
-import { conversationPath, isStopped, panelPath, taskPath, type Task } from './api'
-import { sections } from './route'
+import { useNow } from './Quota'
+import { relative } from './detail'
 import { usePreferences } from './preferences'
-import type { PanelChoice } from './ViewPicker'
+import { sections } from './route'
+import { SearchList, type Found } from './SearchList'
 import { say } from './text'
+import { useFiles } from './useFiles'
 
-export default function Find({tasks, conversations, current, close, navigate, conv, views, sideVisible, toggleSide, panelOpen, togglePanel}: {
-  conv: string; views: PanelChoice[]; sideVisible: boolean; toggleSide: () => void
-  panelOpen: boolean; togglePanel?: () => void
-  conversations: Conversation[]; tasks: Task[]; current: string; close: () => void; navigate: (path: string) => void
+export type FindKind = 'all' | 'chats' | 'tasks' | 'files' | 'actions'
+
+const has = (words: string, query: string) => words.toLowerCase().includes(query)
+
+export default function Find({start, tasks, conversations, projects, repo, openFile, close, navigate}: {
+  start: FindKind; conversations: Conversation[]; tasks: Task[]; projects: Project[]
+  /** The open conversation's folder. Without a conversation there is no panel to open a file in. */
+  repo: string; openFile: (path: string) => void; close: () => void; navigate: (path: string) => void
 }) {
   const {save} = usePreferences()
-  const stopped = tasks.filter(isStopped)
-  const next = stopped[(stopped.findIndex(t => t.id === current) + 1) % stopped.length]
-  const canToggle = !!togglePanel
-  const source = useMemo(() => createStaticSource([
-    {id: '/', label: say('새 대화'), kind: say('화면')},
-    ...conversations.map(c => ({id:conversationPath(c.id),label:c.title || c.id,kind:c.archived ? say('대화 · 보관됨') : say('대화')})),
-    {id: '/inbox', label: say('받은편지함'), kind: say('화면')},
-    ...(next ? [{id: 'next', label: say('다음 멈춘 Task로'), kind: say('동작')}] : []),
-    ...tasks.map(t => ({id: taskPath(t.id,t.origin_conversation), label: t.id + ' ' + t.title, kind: t.archived ? say('Task · 보관됨') : 'Task'})),
-    ...views.map(v => ({id: panelPath(conv, v.key), label: say('{name} 열기', {name: v.name}), kind: say('패널')})),
-    {id: 'side', label: sideVisible ? say('옆 막대 접기') : say('옆 막대 열기'), kind: say('동작')},
-    ...(canToggle ? [{id: 'panel', label: panelOpen ? say('패널 닫기') : say('패널 열기'), kind: say('동작')}] : []),
-    {id: 'system', label: say('테마: 시스템'), kind: say('동작')},
-    {id: 'light', label: say('테마: 밝게'), kind: say('동작')},
-    {id: 'dark', label: say('테마: 어둡게'), kind: say('동작')},
-    ...Object.entries(sections).map(([id, name]) => ({id: '/settings/' + id, label: say('설정 · {name}', {name}), kind: say('설정')})),
-  ]), [tasks, conversations, next, conv, views, sideVisible, panelOpen, canToggle])
-  function run(id: string) {
-    close()
-    if (id === 'side') toggleSide()
-    else if (id === 'panel') togglePanel?.()
-    else if (id === 'system' || id === 'light' || id === 'dark') void save({theme: id})
-    else navigate(id === 'next' && next ? taskPath(next.id,next.origin_conversation) : id)
+  const now = useNow()
+  const [kind, setKind] = useState(start)
+  const [typed, setTyped] = useState('')
+  // The window stays when another find key is pressed over it.
+  const [from, setFrom] = useState(start)
+  if (from !== start) {setFrom(start); setKind(start); setTyped('')}
+  const query = typed.trim().toLowerCase()
+  const wanted = (k: FindKind) => kind === k || kind === 'all'
+  const files = useFiles(repo && wanted('files') && (query || kind === 'files') ? repo : '', query)
+  // What is found under all kinds together shows the first few of each.
+  const few = <T,>(list: T[]) => kind === 'all' ? list.slice(0, 4) : list
+  const rows: Found[] = []
+  if (wanted('chats')) rows.push(...few(conversations.filter(c => has(c.title || c.id, query) && (query || !c.archived))).map((c): Found => ({
+    id: c.id, icon: 'comment', name: c.title || c.id, detail: projectName(projects, c.playground ? '' : c.repo),
+    side: c.archived ? say('보관됨') : relative(c.active_at, now), run: () => navigate(conversationPath(c.id))})))
+  if (query && kind === 'all' || kind === 'tasks') rows.push(...few(tasks.filter(t => has(t.id + ' ' + t.title, query))).map((t): Found => ({
+    id: t.id, icon: 'later', name: t.id + ' ' + t.title, detail: projectName(projects, t.repo),
+    side: t.archived ? say('보관됨') : relative(t.ended_at || t.last_event_at || t.registered_at, now), run: () => navigate(taskPath(t.id, t.origin_conversation))})))
+  rows.push(...few((files?.data?.files || []).filter(f => !f.dir)).map((f): Found => ({
+    id: 'file:' + f.path, icon: 'file', name: f.path.split('/').pop()!, detail: f.path, run: () => openFile(f.path)})))
+  if (wanted('actions')) {
+    rows.push(...available().filter(id => id !== 'find').map((id): Found => ({
+      id: 'act:' + id, icon: actions[id].icon || 'arrow', name: actionName(actions[id]), side: actions[id].key && <Keys of={actions[id].key!}/>, run: () => act(id)})).filter(r => has(r.name, query)))
+    // Every value of a setting would bury the acts themselves, so these come by name.
+    if (query) rows.push(...[
+      ...Object.entries(sections).map(([id, name]): Found => ({id: 'set:' + id, icon: 'gear', name: say('설정 · {name}', {name}), run: () => navigate('/settings/' + id)})),
+      ...([['system', say('시스템')], ['light', say('라이트')], ['dark', say('다크')]] as const).map(([theme, name]): Found =>
+        ({id: 'theme:' + theme, icon: 'eye', name: say('화면 모드: {name}', {name}), run: () => void save({theme})})),
+    ].filter(r => has(r.name, query)))
   }
-  return <CommandPalette isOpen label={say('찾기')} value="" searchSource={source}
-    onOpenChange={open => { if (!open) close() }}
-    onValueChange={run}
-    input={<CommandPaletteInput label={say('찾기')} placeholder={say('대화, Task, 패널, 동작, 설정 찾기')} />}
-    renderItem={item => <span className="find-item"><span>{item.label}</span><span className="dim">{item.kind}</span></span>} emptySearchText={say('맞는 것이 없습니다')} />
+  const kinds: [FindKind, string][] = [['all', say('전체')], ['chats', say('대화')], ...tasks.length ? [['tasks', 'Task'] as [FindKind, string]] : [],
+    ...repo ? [['files', say('파일#여럿')] as [FindKind, string]] : [], ['actions', say('동작')]]
+  function type(value: string) {
+    const command = value.startsWith('>')
+    if (command) setKind('actions')
+    setTyped(command ? value.slice(1) : value)
+  }
+  // The window goes first, so what is chosen can take the focus.
+  return <Dialog isOpen className="find-win" aria-label={say('찾기')} onOpenChange={open => {if (!open) close()}}>
+    <SearchList label={say('찾기')} placeholder={say('대화, 파일, 동작 찾기')} query={typed} setQuery={type} rows={rows.map(r => ({...r, run: () => {close(); requestAnimationFrame(r.run)}}))}>
+      <div className="find-kinds" role="group" aria-label={say('찾을 것')} onMouseDown={e => e.preventDefault()}>
+        {kinds.map(([id, name]) => <button key={id} aria-pressed={id === kind} onClick={() => setKind(id)}>{name}</button>)}</div>
+    </SearchList>
+    {files?.error && <p className="pick-none" role="alert">{files.error}</p>}
+  </Dialog>
 }

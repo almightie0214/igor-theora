@@ -1,4 +1,5 @@
 import { Fragment, type ReactNode } from 'react'
+import { actions, tip } from './actions'
 import type { Task } from './api'
 import { taskDot, type View } from './conversation'
 import { Icon } from './icons'
@@ -8,10 +9,9 @@ import { say } from './text'
 /** What the panel can show for this conversation. key: agents, changes, canvas, terminal, todos, task:<id>, file:<path> or visual:<id>. */
 export interface PanelChoice { key: string; label: ReactNode; name: string; count?: number }
 
-const viewNames = {agents: say('관계도'), changes: say('변경'), canvas: say('캔버스'), terminal: say('터미널'), todos: say('할 일')}
-const viewIcons = {agents: 'graph', changes: 'changes', canvas: 'canvas', terminal: 'term', todos: 'todo'} as const
-export const viewChoice = (key: keyof typeof viewNames, count?: number): PanelChoice =>
-  ({key, count, name: viewNames[key], label: <><Icon name={viewIcons[key]}/><span className="tt">{viewNames[key]}</span></>})
+type ViewKey = 'agents' | 'changes' | 'canvas' | 'terminal' | 'todos'
+export const viewChoice = (key: ViewKey, count?: number) =>
+  ({key, count, name: actions[key].name, label: <><Icon name={actions[key].icon!}/><span className="tt">{actions[key].name}</span></>})
 export const taskChoice = (t: Task): PanelChoice =>
   ({key: 'task:' + t.id, name: t.id + ' ' + t.title, label: <><i className={'dot ' + taskDot(t)}/><span className="id">{t.id}</span><span className="tt">{t.title}</span></>})
 export const fileChoice = (path: string): PanelChoice =>
@@ -20,7 +20,7 @@ export const fileChoice = (path: string): PanelChoice =>
 export const visualChoice = (v: {id: number; title: string}): PanelChoice =>
   ({key: 'visual:' + v.id, name: v.title, label: <><Icon name="expand"/><span className="tt">{v.title}</span></>})
 
-/** The picker, quick bar, slash commands and palette offer the same conversation views. */
+/** The picker, the quick bar and the acts that open a view offer the same conversation views. */
 export function conversationViews(conv: string, view?: View) {
   if (!conv) return []
   const views = [viewChoice('agents')]
@@ -31,9 +31,9 @@ export function conversationViews(conv: string, view?: View) {
   return views
 }
 
-export function PanelQuick({views, current, choose}: {views: PanelChoice[]; current: string; choose: (key: string) => void}) {
+export function PanelQuick({views, current, choose}: {views: ReturnType<typeof conversationViews>; current: string; choose: (key: string) => void}) {
   return <nav role="navigation" aria-label={say('패널 빠른 전환')} className="panel-quick">
-    {views.map(v => <button key={v.key} className="ptab" aria-current={v.key === current ? 'page' : undefined}
+    {views.map(v => <button key={v.key} className="ptab" title={tip(v.name, v.key)} aria-current={v.key === current ? 'page' : undefined}
       onClick={() => {if (v.key !== current) choose(v.key)}}>{v.label}{!!v.count && <span className="badge">{v.count}</span>}</button>)}
   </nav>
 }

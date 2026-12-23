@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Account, AccountProvider, Project, Task } from './api'
 import { taskDot, type Conversation } from './conversation'
-import { accountName, conversationEndpoint, errorText, isRunning, isStopped, request, taskPath, conversationPath } from './api'
+import { act, keyOf, tip, useActions } from './actions'
+import { accountName, conversationEndpoint, errorText, isRunning, isStopped, projectName, request, taskPath, conversationPath } from './api'
 import { usePreferences } from './preferences'
 import { useContextMenu } from './menu'
 import { ErrorBand } from './Panel'
@@ -67,6 +68,7 @@ function QuotaMenu({accounts, providers, navigate}: {accounts: Account[]; provid
           button.current?.focus()
           navigate('/settings/' + id)
         }}><Icon name={sectionIcons[id as Section]}/>{label}</button>)}
+        <button className="item" role="menuitem" onClick={() => {setOpen(false); button.current?.focus(); act('keys')}}><Icon name="help"/>{say('도움말')}</button>
       </div>
       {!!groups.length && <section className="quota-panel" aria-label={say('사용량')} tabIndex={0}>
         <h3>{say('사용량')}<IconButton name="refresh" className={checking ? 'spin' : ''} label={say('한도 다시 조회')} disabled={checking} onClick={() => void recheck()}/></h3>
@@ -175,6 +177,12 @@ export function Sidebar(props: Props) {
     if (!groups.has(repo)) groups.set(repo, [])
     groups.get(repo)!.push(row)
   }
+  const listed = [...pinned, ...groups.size ? [...groups].flatMap(([repo, list]) => closed[repo] ? [] : list) : regular].map(r => r.c.id)
+  function step(by: number) {
+    const at = listed.indexOf(props.conversation)
+    navigate(conversationPath(listed[((at < 0 && by < 0 ? 0 : at) + by + listed.length) % listed.length]))
+  }
+  useActions({prevChat: listed.length > 0 && (() => step(-1)), nextChat: listed.length > 0 && (() => step(1))})
   const actions = project && <ProjectTaskActions key={project} tasks={scoped}/>
   // One row is selected: the page the main area shows. A Task opened inside its conversation sits in the panel, so the conversation's row stands for both.
   const page = shown.some(r => r.c.id === props.conversation) ? '' : current
@@ -193,14 +201,14 @@ export function Sidebar(props: Props) {
     </Fragment>
   }
   return <nav className="side" aria-label={say('옆 막대')}>
-    <div className="proj">{props.collapse && <IconButton name="side" label={say('옆 막대 접기')} onClick={props.collapse} />}
+    <div className="proj">{props.collapse && <IconButton name="side" label={say('옆 막대 접기')} title={tip(say('옆 막대 접기'), 'side')} onClick={props.collapse} />}
       <label className="pick"><select aria-label={say('프로젝트 고르기')} value={project} onChange={e => props.selectProject(e.target.value)}>
         <option value="">{say('전체')}</option>{props.projects.map(p => <option key={p.repo} value={p.repo}>{p.name}</option>)}
       </select></label>
       {canGroup && <IconButton name="folders" label={say('프로젝트별 묶기')} aria-pressed={grouped} onClick={() => save({grouped: !grouped})}/>}
     </div>
     <button className={'srow big ' + (!current && !props.conversation && !props.inbox ? 'cur' : '')} onClick={() => navigate('/')}><Icon name="newc"/><span className="t">{say('새 대화')}</span></button>
-    {props.find && <button className="srow" onClick={props.find}><Icon name="search"/><span className="t">{say('찾기')}</span><kbd className="kbd">Ctrl K</kbd></button>}
+    {props.find && <button className="srow" onClick={props.find}><Icon name="search"/><span className="t">{say('찾기')}</span><kbd className="kbd">{keyOf('find', ' ')}</kbd></button>}
     <button className={'srow ' + (props.inbox ? 'cur' : '')} onClick={() => navigate('/inbox')}><Icon name="inbox"/><span className="t">{say('받은편지함')}</span>{props.unread > 0 && <span className="cnt">{props.unread}</span>}</button>
     <div className="chat-filters" role="group" aria-label={say('대화 거르기')}>
       {(Object.keys(filters) as (keyof typeof filters)[]).map(key => <button key={key} className={'fchip' + (filter === key ? ' cur' : '')}
@@ -216,7 +224,7 @@ export function Sidebar(props: Props) {
       {(loose.length > 0 || pinned.length > 0) && regular.length > 0 && <div className="shead section">{say('대화')}</div>}
       {groups.size ? [...groups].map(([repo, list]) => <Fragment key={repo}>
         <button className="project-fold" aria-expanded={!closed[repo]} title={repo} onClick={() => setClosed({...closed, [repo]: !closed[repo]})}>
-          <Icon name={closed[repo] ? 'chev' : 'down'}/><span>{props.projects.find(p => p.repo === repo)?.name || repo.split(/[\\/]/).pop() || say('플레이그라운드')}</span>
+          <Icon name={closed[repo] ? 'chev' : 'down'}/><span>{projectName(props.projects, repo)}</span>
         </button>
         {!closed[repo] && list.map(row)}
       </Fragment>) : regular.map(row)}

@@ -51,8 +51,6 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
   .task-scroll .srow {height:auto;padding-block:6px}
   .task-scroll .srow .t {white-space:normal;overflow:visible;overflow-wrap:anywhere}
 }
-.find-item { display: flex; gap: 12px; justify-content: space-between; width: 100%; min-width: 0 }
-.find-item > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
 .proj .pick { min-width: 0; justify-content: flex-start }
 .pick select { min-width: 0; max-width: 100%; padding: 0 }
 .proj .pick select:hover { background: transparent }
@@ -98,3 +96,41 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important }
 }
 .login-required { display: grid; place-items: center; padding: 16px }
+
+/* ---------- windows with a search box: finding, and what picks from a list ---------- */
+.keys { display: inline-flex; gap: 3px; margin-left: auto; flex: none }
+.keys kbd { min-width: 20px; padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; text-align: center; font: 11px var(--sans); color: var(--soft); background: var(--raised) }
+@media (pointer: coarse) { .keys { display: none } }
+.find-win.astryx-dialog, .help-win.astryx-dialog { --astryx-dialog-padding-inline: 0px; --astryx-dialog-padding-block-start: 0px; --astryx-dialog-padding-block-end: 0px;
+  padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); color: var(--ink); box-shadow: 0 16px 48px rgb(0 0 0/.24); font: 13px/1.5 var(--sans); overflow: hidden }
+:is(.find-win, .help-win) > div { display: flex; flex-direction: column; min-height: 0; max-height: inherit }
+:is(.find-win, .help-win)::backdrop { background: rgb(0 0 0/.28) }
+.find-win.astryx-dialog { width: min(600px, calc(100vw - 24px)); max-height: min(560px, 76dvh); margin: min(14vh, 120px) auto auto }
+.help-win.astryx-dialog { width: min(760px, calc(100vw - 24px)); max-height: min(640px, 86dvh) }
+.search-line { display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 12px; border-bottom: 1px solid var(--line); flex: none; color: var(--muted) }
+.search-line input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--ink); font: 14px var(--sans) }
+.find-kinds { display: flex; gap: 2px; padding: 6px 8px 2px; flex: none; overflow-x: auto }
+.find-kinds button { height: 26px; padding: 0 9px; border: 0; border-radius: 6px; background: none; font-size: 12px; color: var(--soft); cursor: pointer; white-space: nowrap }
+.find-kinds button:hover { background: var(--hover) }
+.find-kinds button[aria-pressed=true] { background: var(--sel); color: var(--ink) }
+.pick-list { overflow: auto; padding: 4px; overscroll-behavior: contain }
+.pick-row { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 8px; border-radius: 6px; cursor: pointer }
+.pick-row:is(:hover, [aria-selected=true]) { background: var(--hover) }
+.pick-row svg.i { color: var(--muted) }
+.pick-row .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
+.pick-row small { color: var(--muted); font: 11.5px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
+.pick-row .sub { margin-left: auto; flex: none; color: var(--muted); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums }
+.pick-none { margin: 0; padding: 18px; text-align: center; color: var(--muted) }
+.help-win header { display: flex; align-items: center; padding: 8px 8px 8px 12px; border-bottom: 1px solid var(--line); flex: none }
+.help-win header .find-kinds { flex: 1; padding: 0 }
+.key-groups { columns: 2 300px; column-gap: 32px; padding: 6px 20px 20px; overflow: auto }
+.key-groups section { break-inside: avoid; padding-top: 12px }
+.key-groups h3 { margin: 0 0 4px; font-size: 13px; font-weight: 700 }
+.key-line { display: flex; align-items: center; gap: 8px; min-height: 28px; border-bottom: 1px solid var(--line) }
+.guide { padding: 8px 20px 20px; overflow: auto; display: grid; gap: 4px }
+.guide form { display: flex; gap: 6px; margin: 2px 10px 8px }
+.guide input { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--raised); color: var(--ink); font: 13px var(--sans) }
+.guide-row { width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: var(--ink); font-size: 13px; text-align: left; cursor: pointer }
+.guide-row:hover { background: var(--hover) }
+.guide-row small { display: block; color: var(--muted); font-size: 12px }
+@media (max-width: 759px) { .pick-row { min-height: 44px } }

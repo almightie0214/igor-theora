@@ -1,33 +1,21 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type SyntheticEvent } from 'react'
-import { panelPath } from './api'
+import { useId, useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type SyntheticEvent } from 'react'
+import { act, actionName, actions, available, Keys, type ActionId } from './actions'
 import type { Conversation, View } from './conversation'
-import { Icon } from './icons'
+import { Icon, type Shape } from './icons'
 import type { SkillList } from './SkillSettings'
 import { useRead } from './useRead'
-import type { PanelChoice } from './ViewPicker'
+import { useFiles } from './useFiles'
 import { say } from './text'
 
 interface Option {
-  icon: Parameters<typeof Icon>[0]['name']; label: string; detail?: string; insert?: string; panel?: string
+  icon: Shape; label: string; detail?: string; insert?: string; action?: ActionId
 }
 interface Props {
   text: string; setText: (value: string) => void; repo: string; conversations: Conversation[]
-  view?: View; views: PanelChoice[]; navigate: (path: string) => void
+  view?: View
 }
 
-// Clear the read path immediately on a keystroke so useRead aborts the old request before the debounce.
-function useFiles(path: string) {
-  const [ready, setReady] = useState('')
-  useEffect(() => {
-    setReady('')
-    if (!path) return
-    const timer = setTimeout(() => setReady(path), 120)
-    return () => clearTimeout(timer)
-  }, [path])
-  return useRead<{files: {path: string; dir?: boolean}[]}>(ready === path ? path : '', 0)
-}
-
-export function useComposerMenu({text, setText, repo, conversations, view, views, navigate}: Props) {
+export function useComposerMenu({text, setText, repo, conversations, view}: Props) {
   const id = useId()
   const field = useRef<HTMLTextAreaElement>(null)
   const caret = useRef<number | null>(null)
@@ -37,8 +25,7 @@ export function useComposerMenu({text, setText, repo, conversations, view, views
   const token = match?.[1] || match?.[2] || ''
   const query = token.slice(1)
   const reference = token.startsWith('@')
-  const path = reference && repo ? '/api/projects/files?repo=' + encodeURIComponent(repo) + '&q=' + encodeURIComponent(query) : ''
-  const files = useFiles(path)
+  const files = useFiles(reference ? repo : '', query)
   const skills = useRead<SkillList>(token.startsWith('/') ? '/api/skills' : '', 0)
   const options: Option[] = []
   const needle = query.toLowerCase()
@@ -59,9 +46,10 @@ export function useComposerMenu({text, setText, repo, conversations, view, views
     for (const skill of [...standalone, ...bundled]) {
       if (matches(skill.name) || matches(skill.description || '')) options.push({icon:'book', label:'/' + skill.name, detail:skill.description})
     }
-    if (view) for (const v of views) {
-      const name = v.name.replaceAll(' ', '')
-      if (matches(name)) options.push({icon:'panel', label:'/' + name, detail:say('패널 열기'), panel:v.key})
+    // The person is in the message box already, and moves to another screen from outside it.
+    for (const id of available()) {
+      const action = actions[id], name = actionName(action)
+      if (action.group !== 'move' && id !== 'box' && matches(name.replaceAll(' ', ''))) options.push({icon:action.icon || 'arrow', label:name, action:id})
     }
   }
   const key = (o: Option) => o.icon + ':' + (o.insert || o.label)
@@ -80,11 +68,11 @@ export function useComposerMenu({text, setText, repo, conversations, view, views
     setSelected('')
   }
   function choose(option: Option) {
-    const prefix = text.slice(0, end - token.length) + (option.panel ? '' : (option.insert || option.label) + ' ')
+    const prefix = text.slice(0, end - token.length) + (option.action ? '' : (option.insert || option.label) + ' ')
     caret.current = prefix.length
     setEnd(-1)
     setText(prefix + text.slice(end))
-    if (option.panel && view) navigate(panelPath(view.id, option.panel))
+    if (option.action) act(option.action)
   }
   function handleKey(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (!token || e.shiftKey || !['Escape','ArrowUp','ArrowDown','Enter','Tab'].includes(e.key)) return false
@@ -99,11 +87,11 @@ export function useComposerMenu({text, setText, repo, conversations, view, views
     return true
   }
   const error = reference ? files?.error : skills?.error || skills?.data?.error
-  const loading = reference ? !!path && !files : !skills
+  const loading = reference ? !!repo && !files : !skills
   const list = token && <div className="composer-menu card" onMouseDown={e => e.preventDefault()}>
     <div role="listbox" id={id} aria-label={reference ? say('문맥 참조') : say('스킬 및 명령')}>
       {options.map((o,i) => <div role="option" key={key(o)} id={id + '-' + i} aria-selected={index === i} title={o.detail ? o.label + ' · ' + o.detail : o.label}
-        onClick={() => choose(o)}><Icon name={o.icon}/><span>{o.label}</span>{o.detail && <span className="dim">{o.detail}</span>}</div>)}
+        onClick={() => choose(o)}><Icon name={o.icon}/><span>{o.label}</span>{o.detail && <span className="dim">{o.detail}</span>}{o.action && actions[o.action].key && <Keys of={actions[o.action].key!}/>}</div>)}
     </div>
     {error ? <p role="alert">{error}</p> : loading ? <p role="status">{say('불러오는 중…')}</p> : !options.length && <p role="status">{say('맞는 항목이 없습니다')}</p>}
   </div>

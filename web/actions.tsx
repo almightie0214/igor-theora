@@ -1,0 +1,127 @@
+import { useLayoutEffect } from 'react'
+import type { Shape } from './icons'
+import { say } from './text'
+
+export const groups = {move: say('이동'), screen: say('화면'), box: say('입력창')}
+
+export interface Action {
+  name: string
+  /** The section of the shortcut list, which shows the ones with a key. */
+  group: keyof typeof groups
+  key?: string
+  icon?: Shape
+  /** A panel view: the panel's own lists show the bare name. */
+  view?: true
+  /** Also runs while a window covers the screen. */
+  window?: true
+  /** The terminal gives this key up. */
+  terminal?: true
+  /** The part of the screen that has the focus reads this key itself; the list only tells of it. */
+  told?: true
+}
+
+/** Every act a person can start with a key or by name. The keys, their list, the find window, the slash menu and the
+ * buttons' tooltips all read it. An act runs while the part of the screen that does it is there: see useActions. */
+const table = {
+  find: {name: say('찾기'), group: 'move', key: 'Ctrl+K', icon: 'search', window: true},
+  findFile: {name: say('파일 찾기'), group: 'move', key: 'Ctrl+P', icon: 'file', window: true},
+  findAction: {name: say('동작 찾기'), group: 'move', key: 'Ctrl+Shift+P', window: true},
+  newChat: {name: say('새 대화'), group: 'move', key: 'Ctrl+Shift+O', icon: 'newc'},
+  prevChat: {name: say('이전 대화'), group: 'move', key: 'Alt+Up', icon: 'up'},
+  nextChat: {name: say('다음 대화'), group: 'move', key: 'Alt+Down', icon: 'down'},
+  prevWord: {name: say('이전 내 메시지'), group: 'move', key: 'Alt+PageUp', icon: 'up'},
+  nextWord: {name: say('다음 내 메시지'), group: 'move', key: 'Alt+PageDown', icon: 'down'},
+  nextArea: {name: say('다음 화면 영역'), group: 'move', key: 'F6', terminal: true},
+  prevArea: {name: say('이전 화면 영역'), group: 'move', key: 'Shift+F6', terminal: true},
+  nextStopped: {name: say('다음 멈춘 Task로'), group: 'move', icon: 'alert'},
+  inbox: {name: say('받은편지함'), group: 'move', icon: 'inbox'},
+  side: {name: say('옆 막대 여닫기'), group: 'screen', key: 'Ctrl+B', icon: 'side'},
+  panel: {name: say('패널 여닫기'), group: 'screen', key: 'Ctrl+J', icon: 'panel'},
+  toggleTerminal: {name: say('터미널 여닫기'), group: 'screen', key: 'Ctrl+`', icon: 'term', terminal: true},
+  agents: {name: say('관계도'), group: 'screen', key: 'Alt+1', icon: 'graph', view: true, terminal: true},
+  changes: {name: say('변경'), group: 'screen', key: 'Alt+2', icon: 'changes', view: true, terminal: true},
+  canvas: {name: say('캔버스'), group: 'screen', key: 'Alt+3', icon: 'canvas', view: true, terminal: true},
+  terminal: {name: say('터미널'), group: 'screen', key: 'Alt+4', icon: 'term', view: true, terminal: true},
+  todos: {name: say('할 일'), group: 'screen', key: 'Alt+5', icon: 'todo', view: true, terminal: true},
+  settings: {name: say('설정'), group: 'screen', key: 'Ctrl+,', icon: 'gear', window: true},
+  keys: {name: say('단축키 안내'), group: 'screen', key: 'Ctrl+/', icon: 'help', window: true},
+  guide: {name: say('사용 안내'), group: 'screen', icon: 'book', window: true},
+  box: {name: say('입력창으로 가기'), group: 'box', key: 'Ctrl+I', icon: 'pencil'},
+  send: {name: say('보내기'), group: 'box', key: 'Enter', told: true},
+  later: {name: say('끝나면 전달'), group: 'box', key: 'Ctrl+Enter', told: true},
+  newline: {name: say('줄바꿈#입력'), group: 'box', key: 'Shift+Enter', told: true},
+  stop: {name: say('응답 멈춤'), group: 'box', key: 'Esc', icon: 'stop'},
+} satisfies Record<string, Action>
+export type ActionId = keyof typeof table
+export const actions: Record<ActionId, Action> = table
+export const actionIds = Object.keys(table) as ActionId[]
+export const actionName = ({name, view}: Action) => view ? say('{name} 보기', {name}) : name
+
+const running = new Map<ActionId, () => void>()
+
+/** The part of the screen that calls this does these acts while it is there. One it cannot do now is left empty. */
+export function useActions(handlers: Partial<Record<ActionId, (() => void) | false | '' | undefined>>) {
+  useLayoutEffect(() => {
+    const mine = (Object.entries(handlers) as [ActionId, (() => void) | false][]).filter(([, run]) => run) as [ActionId, () => void][]
+    for (const [id, run] of mine) running.set(id, run)
+    return () => { for (const [id, run] of mine) if (running.get(id) === run) running.delete(id) }
+  })
+}
+export const act = (id: ActionId) => running.get(id)?.()
+/** What the find window and the slash menu can offer now. */
+export const available = () => actionIds.filter(id => running.has(id))
+
+const mac = /Mac/.test(navigator.platform)
+const shown: Record<string, string> = {Up: '↑', Down: '↓', PageUp: 'PgUp', PageDown: 'PgDn', ...mac ? {Ctrl: '⌘'} : {}}
+const parts = (key: string) => key.split('+').map(part => shown[part] || part)
+export const Keys = ({of}: {of: string}) => <span className="keys">{parts(of).map(part => <kbd key={part}>{part}</kbd>)}</span>
+/** A button's tooltip: what it does and the key that does the same. */
+export const tip = (label: string, id: ActionId) => label + ' · ' + keyOf(id)
+export const keyOf = (id: ActionId, join = '+') => parts(actions[id].key!).join(join)
+
+const symbols: Record<string, string> = {Backquote: '`', Comma: ',', Slash: '/', Escape: 'Esc'}
+// The place of the key, not the letter it types: a Korean layout types another letter with the same key.
+const pressed = (e: KeyboardEvent) => [(e.ctrlKey || e.metaKey) && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift',
+  symbols[e.code] ?? e.code.replace(/^(Key|Digit|Arrow)/, '')].filter(Boolean).join('+')
+const byKey = new Map(actionIds.flatMap(id => actions[id].key && !actions[id].told ? [[actions[id].key, id]] : []))
+const covered = () => !!document.querySelector('dialog[open]')
+
+/** The console's one key listener. */
+export function listenKeys() {
+  // These come before the rest of the page: the terminal would send most of them to its shell.
+  function press(e: KeyboardEvent) {
+    if (e.isComposing || e.keyCode === 229 || e.key === 'Escape') return
+    const at = e.target as Element
+    const typing = at.closest?.('input,textarea,select')
+    const key = pressed(e)
+    const id = e.key === '?' && !typing ? 'keys' : byKey.get(key)
+    // A control that names the key as its own gets it, as a reorder handle does.
+    if (!id || at.getAttribute?.('aria-keyshortcuts')?.replaceAll('Arrow', '').split(' ').includes(key)) return
+    const action = actions[id]
+    if (at.closest?.('.term') && !action.terminal || !action.window && covered()) return
+    // One the screen cannot do now still keeps the browser from printing or opening its own list.
+    e.preventDefault()
+    e.stopPropagation()
+    if (e.repeat) return
+    const focused = document.activeElement !== document.body
+    act(id)
+    // What closed or left the screen had the focus: typing goes on in the message box.
+    if (focused) requestAnimationFrame(() => {
+      const now = document.activeElement
+      if (!covered() && (!now || now === document.body || now.closest('[inert]'))) act('box')
+    })
+  }
+  // Escape comes last: whatever floats over the page closes on it first and says so.
+  function escape(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.repeat || covered()) return
+    if ((e.target as Element).closest?.('.term,select') || !running.has('stop')) return
+    e.preventDefault()
+    act('stop')
+  }
+  window.addEventListener('keydown', press, true)
+  window.addEventListener('keydown', escape)
+  return () => {
+    window.removeEventListener('keydown', press, true)
+    window.removeEventListener('keydown', escape)
+  }
+}

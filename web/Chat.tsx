@@ -339,7 +339,7 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
   })
   return <OpenFile.Provider value={openFile && {open: openFile, conversation: view.id, canReveal: view.can_reveal}}>
     <div className="chat-stage">
-      <div className="chat" ref={chat} onScroll={({currentTarget:box}) => {
+      <div className="chat" ref={chat} tabIndex={-1} onScroll={({currentTarget:box}) => {
         const distance = box.scrollHeight - box.clientHeight - box.scrollTop
         bottom.current = distance < 24
         setAway(distance >= 120)

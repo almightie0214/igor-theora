@@ -86,6 +86,7 @@ export interface Account {
 }
 
 export const accountName = (a: Account) => a.name || a.account || a.provider
+export const projectName = (projects: Project[], repo: string) => projects.find(p => p.repo === repo)?.name || repo.split(/[\\/]/).pop() || say('플레이그라운드')
 export const subscriptionName = (id:string) => id === 'claude' ? say('Claude 구독') : id === 'codex' ? say('ChatGPT 구독') : ''
 
 export interface AccountProvider { multi_account?: boolean; transport?: 'cli'|'direct'; isolation?: 'agent'|'theora-srt'; id: string; name: string; group: string; group_name: string; optional_key?: boolean; key: boolean; service_account: boolean; judge_only: boolean }

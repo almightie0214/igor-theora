@@ -101,7 +101,7 @@ export function OrderHandle({label,index,count,move}: {label:string; index:numbe
     const drag = active.current
     if (drag && drag.id === e.pointerId) preview(drag,e.clientY)
   }
-  return <button type="button" className="s-grip" aria-label={label} title={say('끌어서 순서 변경 · Alt+위/아래')}
+  return <button type="button" className="s-grip" aria-label={label} title={say('끌어서 순서 변경 · Alt+위/아래')} aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
     onKeyDown={e => {
       if (!e.altKey || !['ArrowUp','ArrowDown'].includes(e.key)) return
       e.preventDefault()

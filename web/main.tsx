@@ -12,6 +12,7 @@ import './console.css'
 import './layout.css'
 import './settings-layout.css'
 import './conversation.css'
+import { act, listenKeys, tip, useActions } from './actions'
 import { Chat, type CardContent, type VisualActions } from './Chat'
 import { Composer, pageDragType } from './Composer'
 import { Todos } from './Todos'
@@ -26,7 +27,7 @@ import { ConversationChanges } from './Changes'
 import { commentKey, type PanelComment } from './Code'
 import { writes, type Conversation, type View } from './conversation'
 import { readRoute, screenKey, type Section } from './route'
-import { errorText, loginNotice, onLoginRequired, type AccountList, type Project, type Task, conversationEndpoint, conversationPath, panelPath, request, taskPath, isRunning, taskEndpoint } from './api'
+import { errorText, isStopped, loginNotice, onLoginRequired, type AccountList, type Project, type Task, conversationEndpoint, conversationPath, panelPath, request, taskPath, isRunning, taskEndpoint } from './api'
 import { theme } from './theme'
 import { connectEvents, streamParts, type StreamPart } from './events'
 import { Sidebar } from './Sidebar'
@@ -47,13 +48,26 @@ import { Inbox } from './Inbox'
 import { TokenUsage } from './TokenUsage'
 import type { Detail } from './detail'
 import { IconButton } from './icons'
+import { useEscape } from './menu'
 import { mainMin, panelMin, panelWidth, readPreference, savePreference, sideClamp, sideMax, sideMin } from './layout'
 import { useRead } from './useRead'
 import { locale, say } from './text'
+import type { FindKind } from './Find'
+import type { HelpTab } from './Help'
 
 const Find = lazy(() => import('./Find'))
+const Help = lazy(() => import('./Help'))
 // While the panel slides shut it keeps showing what it showed when it was last open.
 const Keep = memo(({children}: {open: boolean; children: ReactNode}) => children, (_, next) => !next.open)
+
+// Goes round the parts of the screen in sight and gives the focus to where a person would start in each.
+function moveArea(by: number) {
+  const areas = [...document.querySelectorAll<HTMLElement>('.side, .chat, .cbox textarea, .panel')].filter(a => !a.closest('[inert]'))
+  const at = areas.findIndex(a => a.contains(document.activeElement))
+  const area = areas[((at < 0 && by < 0 ? 0 : at) + by + areas.length) % areas.length]
+  const first = area?.matches('.side, .panel') && (area.querySelector<HTMLElement>('.term textarea, [aria-current=page]') || area.querySelector<HTMLElement>('button, input, textarea, select'))
+  ;(first || area)?.focus({preventScroll: true})
+}
 
 function App({desktop}: {desktop: boolean}) {
   const [route, setRoute] = useState(() => readRoute())
@@ -67,7 +81,8 @@ function App({desktop}: {desktop: boolean}) {
   const [viewWidth, setViewWidth] = useState(window.innerWidth)
   const [collapsed, setCollapsed] = useState(false)
   const [drawer, setDrawer] = useState(false)
-  const [finding, setFinding] = useState(false)
+  // The window over the screen: a kind of finding, or a part of the help.
+  const [over, setOver] = useState<'' | FindKind | HelpTab>('')
   const [dragging, setDragging] = useState<'' | 'side' | 'panel'>('')
   const [preferred, setPreferred] = useState(() => Number(readPreference('theora.panel.width')) || 500)
   const [sideWidth, setSideWidth] = useState(() => sideClamp(Number(readPreference('theora.side.width')) || 288))
@@ -141,18 +156,10 @@ function App({desktop}: {desktop: boolean}) {
   }), [])
   useEffect(() => {
     function resize() { setViewWidth(window.innerWidth) }
-    function key(e: KeyboardEvent) {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault(); setFinding(v => !v); setDrawer(false)
-      } else if (e.key === 'Escape') setDrawer(false)
-    }
     window.addEventListener('resize', resize)
-    window.addEventListener('keydown', key)
-    return () => {
-      window.removeEventListener('resize', resize)
-      window.removeEventListener('keydown', key)
-    }
+    return () => window.removeEventListener('resize', resize)
   }, [])
+  useEffect(listenKeys, [])
   useLayoutEffect(() => {
     const media = matchMedia('(prefers-color-scheme: dark)')
     const update = () => {
@@ -205,14 +212,14 @@ function App({desktop}: {desktop: boolean}) {
     setRoute(next); setDrawer(false)
   }
   useEffect(() => {
-    function pop() { applyRoute(); setFinding(false) }
+    function pop() { applyRoute(); setOver('') }
     window.addEventListener('popstate', pop)
     return () => window.removeEventListener('popstate', pop)
   }, [waiting])
-  function navigate(path: string, state: {panel?:boolean; card?:string} = {}) {
+  function navigate(path: string, state: {panel?:boolean; card?:string} = {}, replace = false) {
     const previous = history.state
     if (location.pathname + location.search + location.hash !== path || previous?.panel !== state.panel || previous?.card !== state.card)
-      history.pushState(state,'',path)
+      history[replace ? 'replaceState' : 'pushState'](state,'',path)
     applyRoute()
   }
   const opener = useRef<HTMLElement | null>(null)
@@ -313,9 +320,11 @@ function App({desktop}: {desktop: boolean}) {
     return () => clearTimeout(timer)
   }, [panelOpen])
   const sideVisible = overlaySide ? drawer : !collapsed
+  useEscape(overlaySide && drawer, () => setDrawer(false))
   const openSidebar = () => { if (overlaySide) setDrawer(true); else setCollapsed(false) }
   const collapse = () => overlaySide ? setDrawer(false) : setCollapsed(true)
-  const find = () => { setDrawer(false); setFinding(true) }
+  const toggle = (next: FindKind | HelpTab) => { setDrawer(false); setOver(v => v === next ? '' : next) }
+  const find = () => toggle('all')
   const drag = useRef({ x: 0, width: 0, pointer: -1 })
   function resize(value: number) {
     const next = panelWidth(value, viewWidth, sidebarWidth)
@@ -380,13 +389,38 @@ function App({desktop}: {desktop: boolean}) {
     <DesktopStatus/>
     {health?.data?.port_error && <ErrorBand stage={say('콘솔 포트')} text={health.data.port_error}/>}
   </>
-  const closePanel = !desktop && <IconButton name="close" label={say('패널 닫기')} onClick={togglePanel}/>
+  const closePanel = !desktop && <IconButton name="close" label={say('패널 닫기')} title={tip(say('패널 닫기'), 'panel')} onClick={togglePanel}/>
   const views = useMemo(() => conversationViews(conv, view), [conv, view])
   const choices = [views, chatTasks.map(taskChoice), [...(opened[conv] || []).map(fileChoice), ...(visuals[conv] || []).map(visualChoice)]].filter(group => group.length)
   const quick = conv && !cardOpen && <PanelQuick views={views} current={route.id ? '' : route.view || 'todos'} choose={chooseView}/>
   const panelToggle = !route.inbox && (conv || route.id || panelOpen) ? togglePanel : undefined
   const picker = (current: PanelChoice) => <ViewPicker current={current} groups={choices} choose={chooseView}/>
   const head = (current: PanelChoice, extra?: ReactNode) => <><header className="phead">{picker(current)}{extra}{closePanel}</header>{quick}</>
+  // The terminal takes the focus when it opens. One that was only hidden is asked to.
+  function toggleTerminal() {
+    if (route.view === 'terminal' && !cardOpen) togglePanel()
+    else chooseView('terminal')
+    requestAnimationFrame(() => document.querySelector<HTMLElement>('.panel:not([inert]) .term textarea')?.focus())
+  }
+  const stopped = scoped.filter(isStopped)
+  const nextStopped = stopped[(stopped.findIndex(t => t.id === route.id) + 1) % stopped.length]
+  useActions({
+    find, findAction: () => toggle('actions'), findFile: !!view && (() => toggle('files')),
+    newChat: () => navigate('/'), inbox: () => navigate('/inbox'),
+    nextStopped: nextStopped && (() => navigate(taskPath(nextStopped.id, nextStopped.origin_conversation))),
+    prevArea: () => moveArea(-1), nextArea: () => moveArea(1),
+    side: sideVisible ? collapse : openSidebar, panel: panelToggle, toggleTerminal: !!conv && toggleTerminal,
+    ...Object.fromEntries(views.map(v => [v.key, () => chooseView(v.key)])),
+    settings: () => navigate('/settings/general'), keys: () => toggle('keys'), guide: () => toggle('guide'),
+  })
+  // A question for the assistant goes in the message box, after what is there; the person sends it.
+  function ask(question: string) {
+    if (route.inbox) navigate('/')
+    const box = draftOf(conv)
+    box.change({text: [box.read().words.text.trimEnd(), question].filter(Boolean).join('\n')})
+    setOver('')
+    requestAnimationFrame(() => act('box'))
+  }
   // A file or the changes are read again only when the conversation may have changed files:
   // a tool call that can write, a turn ending, or the turn backups changing (a restore).
   const filesVersion = JSON.stringify([view?.items.findLast(i => i.calls?.some(c => writes(c.name)))?.id, view?.status, view?.turns.length, view?.turns.at(-1)?.seq])
@@ -395,7 +429,8 @@ function App({desktop}: {desktop: boolean}) {
   function jumpToWord(seq: number, fromTodos = false) {
     setJump(j => j + 1)
     const path = fromTodos ? conversationPath(conv) : location.pathname + location.search
-    navigate(path + '#word-' + seq, fromTodos ? {panel:false} : {panel:route.panel, card:route.card})
+    // Going from word to word is one step back.
+    navigate(path + '#word-' + seq, fromTodos ? {panel:false} : {panel:route.panel, card:route.card}, !fromTodos && location.hash.startsWith('#word-'))
   }
   // The agent graph moves the chat: to its end, or to the tool call a reading model served. A phone sheet closes to show it.
   function toChat(call?: number) {
@@ -445,12 +480,12 @@ function App({desktop}: {desktop: boolean}) {
         onKeyDown={e => { if (['ArrowLeft','ArrowRight'].includes(e.key)) { e.preventDefault(); resizeSide(sideWidth + (e.key === 'ArrowLeft' ? -16 : 16)) } }}
         onPointerDown={e => startDrag('side', e)}/>}
       {!route.inbox ? <main className="main" inert={overlaySide && drawer || phone && panelOpen}>
-        <header className={phone ? 'ptop' : 'head'}>{!desktop && !sideVisible && <IconButton name="side" label={say('옆 막대 열기')} onClick={openSidebar}/>}
+        <header className={phone ? 'ptop' : 'head'}>{!desktop && !sideVisible && <IconButton name="side" label={say('옆 막대 열기')} title={tip(say('옆 막대 열기'), 'side')} onClick={openSidebar}/>}
           {(!phone || desktop) && repoName && <span className="crumb">{repoName}</span>}
           <h1 className={desktop && (titleTask ?? view)?.title ? 'visually-hidden' : 'ttl'}>{chatTitle}</h1>
           {health?.data?.cleaning && <span className="cleaning" role="status"><i className="dot run pulse"/>{say('샌드박스 정리 중')}</span>}
           <div className="meta">{view && !phone && <>{chatTasks.length > 0 && <span>{say('Task {n}개', {n: chatTasks.length})}</span>}<TokenUsage usage={view.usage}/></>}
-            {!desktop && (phone || route.id || route.conversation) && <IconButton name="panel" label={panelOpen ? say('패널 닫기') : say('패널 열기')} aria-expanded={panelOpen} onClick={togglePanel}/>}</div>
+            {!desktop && (phone || route.id || route.conversation) && <IconButton name="panel" label={panelOpen ? say('패널 닫기') : say('패널 열기')} title={tip(panelOpen ? say('패널 닫기') : say('패널 열기'), 'panel')} aria-expanded={panelOpen} onClick={togglePanel}/>}</div>
         </header>
         {!(phone && panelOpen) && notices}
         {cleanupError}
@@ -461,7 +496,7 @@ function App({desktop}: {desktop: boolean}) {
           commandOutput={commandOutput} stream={live.id === view.id ? live.parts : view.stream} refresh={refreshAll} anchor={location.hash} jump={jump}/>}
         {view?.status === 'error' && <div className="ccol err-col"><div><ErrorBand stage={say('대화')} text={view.error || say('대화 오류')}/></div></div>}
         {(!route.conversation || view) && (!route.id || selected && !selected.archived || view) && <Composer version={version} listVersion={listVersion} key={view?.id || selected?.id || 'new'} view={view} cli={view ? undefined : selected}
-          conversations={allConversations?.data || convList} views={views} draft={draft} openComment={openComment}
+          conversations={allConversations?.data || convList} draft={draft} openComment={openComment}
           projects={projects?.data || []} project={repo} selectRepo={chosen => {chooseRepo(chosen); if (project) setProject(chosen)}} navigate={navigate} refresh={refreshAll}/>}
       </main> : <div className="main" inert={overlaySide && drawer}>
         {notices}
@@ -495,9 +530,8 @@ function App({desktop}: {desktop: boolean}) {
           settingsPage === 'skills' ? <SkillSettings version={settingsVersion}/> :
           <GeneralSettings version={resetVersion+archiveVersion} refresh={refreshArchives}/>}
       </SettingsModal>}
-      {finding && <Suspense fallback={null}><Find conversations={convList} tasks={scoped} current={route.id} close={() => setFinding(false)} navigate={navigate}
-        conv={conv} views={views} sideVisible={sideVisible} toggleSide={sideVisible ? collapse : openSidebar}
-        panelOpen={panelOpen} togglePanel={panelToggle}/></Suspense>}
+      {over && <Suspense fallback={null}>{over === 'keys' || over === 'guide' ? <Help tab={over} choose={setOver} ask={ask} close={() => setOver('')}/> :
+        <Find start={over} conversations={convList} tasks={scoped} projects={projects?.data || []} repo={view?.repo || ''} openFile={openFile} close={() => setOver('')} navigate={navigate}/>}</Suspense>}
     </div>
   </PreferencesContext></Theme></InternationalizationProvider>
 }

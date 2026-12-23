@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import type { Item, Pending } from './conversation'
-import { button, ConsoleSocket, conversation, element, moveDownAndBack, open, reply, sendEvent, setWidth, stamp, task, taskDetails, usage, visible } from './console_fixture'
+import { button, ConsoleSocket, conversation, element, moveDownAndBack, open, reply, sendEvent, setWidth, stamp, task, taskDetails, usage, visible, write } from './console_fixture'
 
 async function openSection(name: string) {
   ;(await element('nav button.quota')).click()
@@ -162,7 +162,7 @@ it('좌하단 메뉴에서 남은 비율을 보고 계정 구역을 열어 순�
   ;(await button('한도 다시 조회')).click()
   await element('.quota-panel .acct [role="alert"]','한도 조회 실패 · 401')
   expect(quotas.mock.calls[0][0].method).toBe('POST')
-  expect(document.querySelectorAll('[role="menuitem"]')).toHaveLength(7)
+  expect(document.querySelectorAll('[role="menuitem"]')).toHaveLength(8)
   await element('[role="menuitem"]','토큰 분석')
   expect(location.pathname).toBe('/')
   ;(await element('[role="menu"] [role="menuitem"]','계정')).click()
@@ -308,7 +308,7 @@ it('behavior 79: the selected theme is visible when the console reopens', async 
 it('behavior 81: finding an earlier conversation opens the matching conversation', async () => {
   conversation({items: [{id: 1, kind: 'assistant', text: 'The basil is ready.', recorded_at: stamp}]})
   await open('/')
-  window.dispatchEvent(new KeyboardEvent('keydown', {key: 'k', ctrlKey: true}))
+  window.dispatchEvent(new KeyboardEvent('keydown', {key: 'k', code: 'KeyK', ctrlKey: true}))
   const option = await element('[role="option"]', 'Spring planting')
   option.click()
   await element('main h1', 'Spring planting')
@@ -494,11 +494,6 @@ it('PDF와 텍스트 파일을 붙여 보내고, 읽지 못하는 형식은 이�
   ]})
   await vi.waitFor(() => expect(chips()).toEqual([]))
 })
-
-function write(input: HTMLTextAreaElement, text: string) {
-  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, text)
-  input.dispatchEvent(new Event('input', {bubbles:true}))
-}
 
 function comment(row: Element, text: string) {
   row.querySelector('button')!.click()
@@ -1283,7 +1278,8 @@ it('읽던 화면을 유지하면서 목록에서 우클릭한 다른 대화만 
   expect(location.pathname).toBe(chat)
   await element('nav .srow.cur','Spring planting')
   ;(await element('nav button','찾기')).click()
-  await element('.find-item','Winter대화 · 보관됨')
+  write(await element('[role=combobox][aria-label="찾기"]') as HTMLInputElement,'win')
+  expect((await element('[role=option]','Winter')).textContent).toContain('보관됨')
 })
 
 it('목록에서 대화를 보관하고 패널에서 Task를 보관하며 실행 중에는 보관을 숨긴다', async () => {

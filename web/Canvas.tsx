@@ -136,7 +136,7 @@ export function Canvas({conversation, version, frame, head, add}: {
         {comment && <div className="cbubble" style={{top: comment.top, left: comment.left}} role="group" aria-label={say('캔버스 {name} 댓글', {name: comment.name})}>
           <textarea aria-label={say('댓글')} placeholder={say('댓글')} autoFocus value={text} onChange={e => setText(e.target.value)}
             onKeyDown={e => {
-              if (e.key === 'Escape') setComment(undefined)
+              if (e.key === 'Escape') { e.preventDefault(); setComment(undefined) }
               else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); saveComment() }
             }}/>
           <div className="row"><span className="dim">{say('캔버스 {name}', {name: comment.name})}</span>

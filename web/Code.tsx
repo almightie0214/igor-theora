@@ -63,7 +63,7 @@ export function CodeLines({path, turn, lines, hit, commented, add, label}: {
     {open && <div className="cbubble" style={{top: open.top}} role="group" aria-label={say('{path}:{n} 댓글', {path, n: open.line.n})}>
       <textarea aria-label={say('댓글')} placeholder={say('댓글')} autoFocus value={text} onChange={e => setText(e.target.value)}
         onKeyDown={e => {
-          if (e.key === 'Escape') setOpen(undefined)
+          if (e.key === 'Escape') { e.preventDefault(); setOpen(undefined) }
           else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); save() }
         }}/>
       <div className="row"><span className="dim">{path}:{open.line.n}</span>

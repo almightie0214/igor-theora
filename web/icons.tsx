@@ -8,7 +8,7 @@ import {
   Play, ChevronRight, ChevronLeft, ChevronDown, ChevronUp, RefreshCw, Copy, PanelRight,
   PanelLeft, X, Search, LogIn, Lock, Trash2, Settings,
   User, Box, Shield, Plug, Book, ChartColumn, SlidersHorizontal, Inbox,
-  ArrowLeft, SquareTerminal, Layers, Diff, Activity, Check, Clock, Hourglass, Zap, CircleAlert,
+  ArrowLeft, SquareTerminal, Layers, Diff, Activity, Check, Clock, Hourglass, Zap, CircleAlert, CircleQuestionMark,
 } from 'lucide-react'
 import { say } from './text'
 
@@ -24,19 +24,20 @@ const shapes = {
   user: User, cube: Box, shield: Shield, plug: Plug, book: Book,
   chart: ChartColumn, sliders: SlidersHorizontal, inbox: Inbox, back: ArrowLeft, log: SquareTerminal,
   context: Layers, changes: Diff, progress: Activity, check: Check, record: Clock,
-  later: Hourglass, fast: Zap, alert: CircleAlert,
+  later: Hourglass, fast: Zap, alert: CircleAlert, help: CircleQuestionMark,
 }
+export type Shape = keyof typeof shapes
 
-export function Icon({name, className = ''}: {name: keyof typeof shapes; className?: string}) {
-  const Shape = shapes[name]
-  return <Shape className={'i ' + className} size={16} strokeWidth={1.5} aria-hidden="true"/>
+export function Icon({name, className = ''}: {name: Shape; className?: string}) {
+  const Drawing = shapes[name]
+  return <Drawing className={'i ' + className} size={16} strokeWidth={1.5} aria-hidden="true"/>
 }
 
 type IconProps = Pick<ButtonHTMLAttributes<HTMLButtonElement>, 'onClick' | 'aria-expanded' | 'aria-pressed' | 'className' | 'aria-controls'> & {
   disabled?: boolean
   title?: string
   ref?: Ref<HTMLButtonElement>
-  name: keyof typeof shapes
+  name: Shape
   label: string
 }
 

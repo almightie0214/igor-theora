@@ -1,12 +1,6 @@
 import { expect, it, vi } from 'vitest'
-import { button, conversation, element, open, reply, stamp, task, visible } from './console_fixture'
+import { button, conversation, element, open, reply, stamp, task, visible, write } from './console_fixture'
 
-function write(input: HTMLTextAreaElement, value: string, cursor = value.length) {
-  input.focus()
-  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, value)
-  input.setSelectionRange(cursor, cursor)
-  input.dispatchEvent(new Event('input', {bubbles:true}))
-}
 function press(input: HTMLElement, key: string) {
   input.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles:true, cancelable:true}))
 }
@@ -55,17 +49,17 @@ it('줄 시작에서 사용 중인 스킬을 넣고 다음 줄의 빠른 명령�
   expect(document.querySelector('[aria-label="스킬 및 명령"]')).toBeNull()
   write(input,'/')
   const list = await visible('[role=listbox][aria-label="스킬 및 명령"]','문서 작성')
-  expect(list.textContent).toContain('/터미널')
+  expect(list.textContent).toContain('터미널 보기')
   expect(list.textContent).toContain('/kit:review')
-  expect(list.textContent).not.toMatch(/\/off|\/변경|\/캔버스|\/할일/)
+  expect(list.textContent).not.toMatch(/\/off|변경 보기|캔버스 보기|할 일 보기/)
   press(input,'Escape')
   await vi.waitFor(() => expect(list.isConnected).toBe(false))
   expect(input.value).toBe('/')
   write(input,'/pd')
   ;(await visible('[role=option]','/pdf')).click()
   await vi.waitFor(() => expect(input.value).toBe('/pdf '))
-  write(input,input.value + '초안\n/터')
-  await visible('[role=option]','/터미널')
+  write(input,input.value + '초안\n/터미널보')
+  await visible('[role=option]','터미널 보기')
   press(input,'Enter')
   await visible('.phead','터미널')
   expect(location.pathname).toBe('/c/spring/panel/terminal')
@@ -123,19 +117,20 @@ it('대화를 고정하면 스무 개 밖에서도 남고 확인할 대화와 �
   await vi.waitFor(() => expect(document.querySelector('.task-scroll')?.textContent).not.toContain('겨울'))
 })
 
-it('Ctrl+K로 패널을 바꾸고 테마와 설정을 연다', async () => {
+it('찾기 창에서 패널을 바꾸고 화면 모드와 설정을 연다', async () => {
   await open(conversation({todos:[{body:'기록',status:'todo'}]}))
   async function run(name:string) {
-    window.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true}))
+    window.dispatchEvent(new KeyboardEvent('keydown',{key:'k',code:'KeyK',ctrlKey:true}))
+    write(await visible('[role=combobox][aria-label="찾기"]') as HTMLInputElement,name)
     ;(await visible('[role=option]',name)).click()
   }
-  await run('할 일 열기')
+  await run('할 일 보기')
   await vi.waitFor(() => expect(location.pathname).toBe('/c/spring/panel/todos'))
-  await run('패널 닫기')
+  await run('패널 여닫기')
   await element('aside[inert]')
-  await run('옆 막대 접기')
+  await run('옆 막대 여닫기')
   await visible('[aria-label="옆 막대 열기"]')
-  await run('테마: 어둡게')
+  await run('화면 모드: 다크')
   await element('html.dark')
   await run('설정 · 일반')
   await visible('.set-nav [aria-current]','일반')
@@ -143,17 +138,78 @@ it('Ctrl+K로 패널을 바꾸고 테마와 설정을 연다', async () => {
   expect((await button('다크')).getAttribute('aria-pressed')).toBe('true')
 })
 
+it('단축키는 한글 입력에서도 눌리고, 터미널과 떠 있는 창에는 제 키를 남기고, 떠 있는 것이 없을 때 Esc가 일을 멈춘다', async () => {
+  conversation({id:'winter', title:'겨울'})
+  const chat = conversation({status:'working'})
+  reply('/api/projects/files', {files:[]})
+  reply('/api/projects/files?repo=%2Forchard&q=main', {files:[{path:'app/main',dir:true},{path:'app/main.ts'}]})
+  reply('/api/conversations/spring/file', {path:'app/main.ts', text:'let a = 1', size:9})
+  reply('/api/conversations/spring/terminals', {tabs:[{name:'셸',n:1}],background:[],run:'one'})
+  const stop = vi.fn(() => Response.json({ok:true}))
+  reply('/api/conversations/spring/interrupt', stop)
+  await open(chat)
+  const input = await message()
+  await vi.waitFor(() => expect(document.activeElement).toBe(input))
+  // Returns whether the page took the key from the browser.
+  function key(code: string, init: KeyboardEventInit = {}, at: Element = document.activeElement!) {
+    return !at.dispatchEvent(new KeyboardEvent('keydown', {code, bubbles:true, cancelable:true, ...init}))
+  }
+  const finding = () => document.querySelector<HTMLInputElement>('[role=combobox][aria-label="찾기"]')
+
+  key('KeyK', {key:'ㅏ', ctrlKey:true, isComposing:true})
+  expect(finding()).toBeNull()
+  key('KeyP', {key:'ㅔ', ctrlKey:true})
+  await visible('[aria-pressed=true]', '파일')
+  write(finding()!, 'main')
+  const file = await visible('[role=option]', 'app/main.ts')
+  expect(file.getAttribute('aria-selected')).toBe('true')
+  key('Enter', {key:'Enter'}, finding()!)
+  await visible('.phead', 'app/main.ts')
+  expect(location.search).toContain('main.ts')
+
+  key('KeyK', {key:'k', ctrlKey:true})
+  write((await visible('[role=combobox][aria-label="찾기"]')) as HTMLInputElement, '>패널')
+  await visible('[aria-pressed=true]', '동작')
+  await vi.waitFor(() => expect(finding()!.value).toBe('패널'))
+  expect((await visible('[role=option]', '패널 여닫기')).textContent).toContain('J')
+  // Only what works over a window answers there.
+  key('KeyJ', {key:'j', ctrlKey:true})
+  expect(document.querySelector('aside[inert]')).toBeNull()
+  key('Escape', {key:'Escape'})
+  await vi.waitFor(() => expect(finding()).toBeNull())
+  expect(stop).not.toHaveBeenCalled()
+
+  key('Backquote', {key:'`', ctrlKey:true})
+  const terminal = await visible('.term')
+  expect(key('KeyB', {key:'b', ctrlKey:true}, terminal)).toBe(false)
+  key('Escape', {key:'Escape'}, terminal)
+  expect(document.querySelector('.side-hidden')).toBeNull()
+  expect(stop).not.toHaveBeenCalled()
+  key('Backquote', {key:'`', ctrlKey:true}, terminal)
+  await element('aside[inert]')
+
+  expect(key('Slash', {key:'?', shiftKey:true}, input)).toBe(false)
+  key('Slash', {key:'/', ctrlKey:true}, input)
+  const help = await visible('dialog', '옆 막대 여닫기')
+  expect(help.textContent).toContain('입력창으로 가기')
+  ;(await button('사용 안내')).click()
+  ;(await visible('dialog button', '폰에서 쓰기')).click()
+  await vi.waitFor(() => expect(document.querySelector('dialog')).toBeNull())
+  expect(input.value).toContain('폰에서 쓰기')
+
+  key('Escape', {key:'Escape'}, input)
+  await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce())
+  key('ArrowDown', {key:'ArrowDown', altKey:true}, input)
+  await element('main h1', '겨울')
+  await vi.waitFor(() => expect((document.activeElement as HTMLTextAreaElement).ariaLabel ?? document.activeElement?.getAttribute('aria-label')).toBe('메시지'))
+})
+
 it('쓰던 글은 대화를 바꾸거나 다시 열어도 남고, 남은 대화는 옆 막대에 연필이 보인다', async () => {
   conversation({id:'winter', title:'겨울', draft:true})
   const chat = conversation()
   await open(chat)
   const box = () => element('textarea[aria-label="메시지"]') as Promise<HTMLTextAreaElement>
-  const write = async (text: string) => {
-    const input = await box()
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, text)
-    input.dispatchEvent(new Event('input', {bubbles:true}))
-  }
-  await write('상추부터 심을까')
+  write(await box(), '상추부터 심을까')
   const files = new DataTransfer()
   files.items.add(new File(['씨앗'],'메모.txt',{type:'text/plain'}))
   const input = await element('input[type=file]') as HTMLInputElement

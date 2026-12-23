@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { tip, useActions } from './actions'
 import { conversationEndpoint, conversationPath, errorText, request, taskPath, type Project, type Task } from './api'
 import { modeHelp, modes, type Mode, type Conversation, type View, type Waiting } from './conversation'
 import { availableModel, ChatModel, useChatModels, type Target } from './ChatModel'
@@ -6,7 +7,6 @@ import { FolderPick } from './FolderPick'
 import { IconButton } from './icons'
 import { useComposerMenu } from './ComposerMenu'
 import { send, useDesktop } from './Desktop'
-import type { PanelChoice } from './ViewPicker'
 import { FileChips } from './FileChips'
 import { ImageViewer } from './ImageViewer'
 import { Modal } from './Modal'
@@ -82,8 +82,8 @@ function WaitingWord({word,conversation,refresh,fail}: {word: Waiting; conversat
 }
 // What a comment chip says, and the form the next words carry it in (the server writes the same).
 const commentLine = (c: PanelComment) => c.canvas ? say('캔버스 {name}', {name: c.canvas}) : c.path+':'+c.line+(c.deleted ? ' '+say('지운 줄') : '')
-export function Composer({view,cli,project,projects,conversations,views,selectRepo,navigate,refresh,version,listVersion,draft,openComment}: {
-  conversations: Conversation[]; views: PanelChoice[]
+export function Composer({view,cli,project,projects,conversations,selectRepo,navigate,refresh,version,listVersion,draft,openComment}: {
+  conversations: Conversation[]
   view?: View; cli?: Task; draft: Draft; openComment: (c: PanelComment) => void; version:number; listVersion:number; project: string; selectRepo: (repo:string) => void; projects: Project[]; navigate: (path: string) => void; refresh: () => void
 }) {
   const {words: {text,files,comments},error: draftError} = useSyncExternalStore(draft.subscribe,draft.read)
@@ -94,7 +94,7 @@ export function Composer({view,cli,project,projects,conversations,views,selectRe
   const [reading,setReading] = useState(0)
   const [choosing,setChoosing] = useState(false)
   const repo = cli?.repo || project
-  const menu = useComposerMenu({text, setText: text => draft.change({text}), repo, conversations, view, views, navigate})
+  const menu = useComposerMenu({text, setText: text => draft.change({text}), repo, conversations, view})
   const branch = useRead<{branch:string}>(!view && repo ? '/api/projects/branch?repo='+encodeURIComponent(repo) : '',0)
   const [modeBusy,setModeBusy] = useState(false)
   const defaults = useRead<{mode:Mode;model:Target|null}>(view ? '' : '/api/conversations/defaults',version+listVersion)
@@ -157,8 +157,17 @@ export function Composer({view,cli,project,projects,conversations,views,selectRe
     finally {setModeBusy(false)}
   }
   const working = view?.status === 'working' || view?.status === 'asking'
+  const stoppable = working || view?.status === 'preparing'
+  const stop = () => {request(conversationEndpoint(view!.id)+'/interrupt',{}).then(refresh).catch(err => setError(errorText(err)))}
+  const field = menu.input.ref
+  useActions({box: () => field.current?.focus(), stop: stoppable && stop})
   // A touch keyboard's Enter is a line break; the buttons send.
   const touch = matchMedia('(pointer: coarse)').matches
+  // Opening a conversation leaves the person ready to type. A touch keyboard would cover what they came to read.
+  useEffect(() => {
+    const at = document.activeElement
+    if (!touch && (!at || at === document.body || at.closest('.side'))) field.current?.focus({preventScroll: true})
+  },[touch,field])
   const sendLabel = working ? say('바로 전달') : say('보내기')
   const box = <>{!!view?.waiting.length && <div className="waiting" role="list" aria-label={say('전달 대기')}>
     {view.waiting.map(w => <div role="listitem" key={w.seq}><WaitingWord word={w} conversation={view.id} refresh={refresh} fail={setError}/></div>)}</div>}
@@ -182,10 +191,10 @@ export function Composer({view,cli,project,projects,conversations,views,selectRe
       <input type="file" hidden multiple ref={input}
         onChange={e => {void attachments(Array.from(e.target.files || [])); e.target.value=''}}/>
       <IconButton name="clip" className="attach" label={say('파일 붙이기')} title={say('파일 붙이기 · 이미지, PDF, 텍스트')} onClick={() => {if (!busy) input.current?.click()}}/>
-      {(working || view?.status === 'preparing') && <IconButton name="stop" label={say('응답 멈춤')} onClick={() => request(conversationEndpoint(view!.id)+'/interrupt',{}).then(refresh).catch(err => setError(errorText(err)))}/>}
-      {working && filled && <IconButton name="later" label={say('끝나면 전달')} title={touch ? undefined : say('끝나면 전달')+' · '+(/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl')+'+Enter'} onClick={() => void send(true)}/>}
+      {stoppable && <IconButton name="stop" label={say('응답 멈춤')} title={touch ? undefined : tip(say('응답 멈춤'),'stop')} onClick={stop}/>}
+      {working && filled && <IconButton name="later" label={say('끝나면 전달')} title={touch ? undefined : tip(say('끝나면 전달'),'later')} onClick={() => void send(true)}/>}
       {(!working || filled) && <IconButton name="send" className="send" disabled={needsModel} label={sendLabel}
-        title={touch ? undefined : sendLabel+' · Enter'+(working ? '' : ' · Shift+Enter '+say('줄바꿈#입력'))} onClick={() => void send()}/>}
+        title={touch ? undefined : tip(sendLabel,'send')+(working ? '' : ' · Shift+Enter '+say('줄바꿈#입력'))} onClick={() => void send()}/>}
     </div></div></>
   const projectLine = <><button className="ctx" aria-haspopup="dialog" disabled={!!cli} onClick={() => setChoosing(true)}>
     <b>{repo.split(/[\\/]/).pop() || say('플레이그라운드')}</b>{branch?.data?.branch && <><span>·</span><span>⎇ {branch.data.branch}</span></>}
