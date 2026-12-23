@@ -133,6 +133,12 @@ Source: "{#Payload}\stage\licenses\*"; DestDir: "{app}\licenses"; Flags: recurse
 [Icons]
 Name: "{userprograms}\Theora"; Filename: "{app}\bin\theora-app.exe"; WorkingDir: "{app}\bin"
 
+[Registry]
+; registry.ps1 takes these away and tells what it could not. uninsdeletekey would keep that to itself.
+Root: HKCU; Subkey: "Software\Classes\theora"; ValueType: string; ValueData: "URL:Theora"
+Root: HKCU; Subkey: "Software\Classes\theora"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\theora\shell\open\command"; ValueType: string; ValueData: """{app}\bin\theora-app.exe"" ""%1"""
+
 [Code]
 const
   NL = #13#10;

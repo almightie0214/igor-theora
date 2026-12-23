@@ -99,6 +99,10 @@ func run(args []string) error {
 	if len(args) == 1 && strings.EqualFold(args[0], "-Embedding") {
 		args = nil
 	}
+	if path, ok := called(args); ok {
+		d.target = path
+		args = nil
+	}
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -135,7 +139,7 @@ func (d *desktop) start(interval time.Duration) error {
 	d.app = application.New(application.Options{
 		Name:              d.id,
 		Windows:           application.WindowsOptions{DisableQuitOnLastWindowClosed: true, WebviewUserDataPath: filepath.Join(secrets, "webview2", d.id)},
-		SingleInstance:    &application.SingleInstanceOptions{UniqueID: d.id, OnSecondInstanceLaunch: func(application.SecondInstanceData) { d.post(d.open) }},
+		SingleInstance:    &application.SingleInstanceOptions{UniqueID: d.id, OnSecondInstanceLaunch: func(s application.SecondInstanceData) { d.post(func() { d.again(s.Args[min(1, len(s.Args)):]) }) }},
 		RawMessageHandler: d.receive,
 		ShouldQuit: func() bool {
 			if d.finished.Load() {
