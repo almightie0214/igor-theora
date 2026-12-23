@@ -4,10 +4,11 @@ import { patchLines } from './Changes'
 import { highlight } from './Code'
 import type { ToolCall } from './conversation'
 import { duration } from './detail'
-import { FileLink, OpenFile } from './FileLink'
 import { CopyButton, Icon, IconButton, type Shape } from './icons'
+import { Link } from './Link'
 import { Markdown } from './Markdown'
 import { modelLabel } from './ModelPicker'
+import { Leads, targetOf } from './open'
 import { Output } from './Output'
 import { usePreferences } from './preferences'
 import { hideSecrets, withSecrets } from './Secret'
@@ -146,7 +147,10 @@ function Found({text}: {text: string}) {
     {!!items.length && <ul>{items.map((item, i) => <li key={i}>{item}</li>)}</ul>}
     {quotes.map((q, i) => <blockquote key={i}>{q.text}</blockquote>)}</div>
 }
-export const PageLink = ({url, role}: {url: string; role?: string}) => <a className="srcrow" role={role} href={url} target="_blank" rel="noreferrer"><span>{siteOf(url)}</span><small>{url}</small></a>
+export const PageLink = ({url, role}: {url: string; role?: string}) => {
+  const to = targetOf(url), words = <><span>{siteOf(url)}</span><small>{hideSecrets(url)}</small></>
+  return to ? <Link className="srcrow" role={role} to={to}>{words}</Link> : <span className="srcrow">{words}</span>
+}
 
 /** All a call was given. Text with nothing in it is told apart from no text, for it may be what empties a file. */
 const Values = ({input}: {input?: Record<string, unknown>}) => {
@@ -179,14 +183,14 @@ export function Body({call: c, conversation}: {call: ToolCall; conversation: str
   // A call the judge blocked never ran, so there is only what it was given.
   return <><div className="wkc">{c.status === 'blocked' && c.judge ? <Values input={d.input}/> : box()}</div>
     {c.scope && <div className="where">{c.scope}</div>}
-    {d.files?.map(path => <div className="whole" key={path}><FileLink path={path}>{say('전체 출력 보기')}</FileLink></div>)}
+    {d.files?.map(path => <div className="whole" key={path}><Link to={{kind: 'file', path}}>{say('전체 출력 보기')}</Link></div>)}
     {c.judge && <Judged judge={c.judge}/>}</>
 }
 
 function StepRow({row, place}: {row: Row; place: Place}) {
   const [chosen, setOpen] = useState<boolean>()
   const {think} = usePreferences()
-  const files = useContext(OpenFile), c = row.calls[0], open = chosen ?? (c.kind === 'think' && think === 'open'), path = !row.group && !c.status && (c.kind === 'read' || c.kind === 'edit') && c.target
+  const {files} = useContext(Leads), c = row.calls[0], open = chosen ?? (c.kind === 'think' && think === 'open'), path = !row.group && !c.status && (c.kind === 'read' || c.kind === 'edit') && c.target
   return <div><div className="wkr"><button type="button" className="wk" aria-expanded={open} onClick={() => setOpen(!open)}><Head row={row} open={open} repo={place.repo}/></button>
     {open && c.kind === 'shell' && <CopyButton text={c.target} label={say('명령 복사')}/>}
     {open && path && files && <IconButton name="file" label={say('파일 열기')} onClick={() => files.open(path, c.first_line)}/>}

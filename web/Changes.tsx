@@ -1,13 +1,13 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { conversationEndpoint, taskEndpoint } from './api'
 import { CodeLines, type AddComment, type CodeLine, type LineHit } from './Code'
-import { CopyPathButton } from './FileLink'
 import { Icon, IconButton } from './icons'
 import { rowTime, timeOf } from './detail'
 import { useRead } from './useRead'
 import type { TurnStart } from './conversation'
 import { useMenu } from './menu'
 import { Loading } from './Loading'
+import { copyPath } from './open'
 import { say } from './text'
 
 type Counts = { at?: string; path: string; added: number | null; deleted: number | null; large?: boolean }
@@ -84,7 +84,7 @@ export function Changes({ task, piece, version }: { task: string; piece: string;
     {diff?.base && diff.end && <Files key={diff.base + ':' + diff.end} files={diff.files}
       summary={<><span className="mono" title={diff.base}>{diff.base.slice(0, 7)}</span> → <span className="mono" title={diff.end}>{diff.end.slice(0, 7)}</span></>}
       patch={file => <TaskPatch path={path + (path.includes('?') ? '&' : '?') + new URLSearchParams({file})} file={file}/>}
-      actions={(file, open) => open && <CopyPathButton base={taskEndpoint(task)} path={file}/>}/>}</>
+      actions={(file, open) => open && <IconButton name="copy" label={say('경로 복사')} onClick={() => void copyPath(taskEndpoint(task), file)}/>}/>}</>
 }
 
 export type TurnDiff = { from: number; to: number; files?: Counts[] }

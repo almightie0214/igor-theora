@@ -69,9 +69,6 @@ func (d *desktop) listen(s *theora.DesktopSession) {
 			d.window = nil
 			w.Close()
 		}
-		for child := range d.children {
-			child.Close()
-		}
 		d.problem(d.language().Say("콘솔 연결이 끊겼습니다"), err, d.connect)
 	})
 }

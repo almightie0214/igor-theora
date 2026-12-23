@@ -1,17 +1,18 @@
 import { JobControls, type Job } from './Sandbox'
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { Terminal as XTerm } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import { tip, useActions } from './actions'
 import { conversationEndpoint, errorText, request } from './api'
-import { outside } from './FileLink'
 import { ErrorBand } from './Panel'
 import { Icon, IconButton } from './icons'
 import { SureButton } from './Modal'
+import { asksOut, Leads, linesFor, nameOf, open } from './open'
+import { openMenu } from './PointMenu'
 import { connectScreen } from './screen'
 import { offerSelection } from './selection'
-import { markOutput, type Pressed } from './terminalMarks'
+import { markOutput } from './terminalMarks'
 import { useRead } from './useRead'
 import './terminal.css'
 import { say } from './text'
@@ -33,15 +34,14 @@ const themeOf = (el: Element) => ({background: css(el, '--recess'), foreground: 
   scrollbarSliderBackground: css(el, '--ink') + '2b', scrollbarSliderHoverBackground: css(el, '--ink') + '57', scrollbarSliderActiveBackground: css(el, '--ink') + '57'})
 
 /** One tab's screen: xterm over the console's WebSocket. A read-only screen shows a command's output. */
-function Screen({url, readOnly, phone, finding, closeFind, press, onEnd}: {
-  url: string; readOnly: boolean; phone: boolean; finding: boolean; closeFind: () => void
-  press: (e: MouseEvent, link: Pressed) => void; onEnd: (why: string) => void
+function Screen({url, readOnly, phone, finding, closeFind, onEnd}: {
+  url: string; readOnly: boolean; phone: boolean; finding: boolean; closeFind: () => void; onEnd: (why: string) => void
 }) {
   const box = useRef<HTMLDivElement>(null)
   const term = useRef<XTerm>(null)
   const marks = useRef<ReturnType<typeof markOutput>>(null)
-  const latest = useRef({press, onEnd})
-  latest.current = {press, onEnd}
+  const leads = useContext(Leads), latest = useRef({leads, onEnd})
+  latest.current = {leads, onEnd}
   const [words, setWords] = useState('')
   const [at, setAt] = useState([0, 0])
   const send = useRef<(data: string) => void>(() => {})
@@ -64,7 +64,16 @@ function Screen({url, readOnly, phone, finding, closeFind, press, onEnd}: {
     screen.loadAddon(fit)
     screen.open(host)
     term.current = screen
-    marks.current = markOutput(screen, (e, link) => latest.current.press(e, link))
+    marks.current = markOutput(screen, (e, link) => { if (e.button !== 2) open(link, latest.current.leads, asksOut(e)) })
+    // Off a link the right button does what the terminal itself makes of it.
+    const menu = (e: MouseEvent) => {
+      const link = marks.current?.linkAt({x: e.clientX, y: e.clientY})
+      if (!link) return
+      e.preventDefault()
+      e.stopPropagation()
+      openMenu(nameOf(link), {x: e.clientX, y: e.clientY}, linesFor(link, latest.current.leads))
+    }
+    host.addEventListener('contextmenu', menu, true)
     const recolor = new MutationObserver(() => { screen.options.theme = themeOf(host) })
     recolor.observe(document.documentElement, {attributes: true, attributeFilter: ['class']})
     const line = connectScreen(url, {
@@ -95,6 +104,7 @@ function Screen({url, readOnly, phone, finding, closeFind, press, onEnd}: {
     const withdraw = offerSelection(() => screen.getSelection())
     return () => {
       withdraw()
+      host.removeEventListener('contextmenu', menu, true)
       line.close()
       sized.disconnect()
       recolor.disconnect()
@@ -144,9 +154,9 @@ function Screen({url, readOnly, phone, finding, closeFind, press, onEnd}: {
 }
 
 /** §8 the panel's terminal view: the conversation's shells, then its background commands' output, read-only. */
-export function TerminalView({conversation, version, choice, choose, openFile, canReveal, phone}: {
+export function TerminalView({conversation, version, choice, choose, phone}: {
   conversation: string; version: string; choice: TerminalChoice; choose: (c: TerminalChoice) => void
-  openFile: (path: string, line?: number) => void; canReveal?: boolean; phone: boolean
+  phone: boolean
 }) {
   const endpoint = conversationEndpoint(conversation) + '/terminals'
   const [changed, setChanged] = useState(0)
@@ -201,11 +211,6 @@ export function TerminalView({conversation, version, choice, choose, openFile, c
     const old = shell
     if (await create() && old?.end) await remove(old.n)
   }
-  function press(e: MouseEvent, {url, path, line}: Pressed) {
-    if (url) window.open(url, '_blank', 'noopener')
-    else if (!outside(e, canReveal)) openFile(path, line)
-    else request(conversationEndpoint(conversation) + '/reveal', {path}).catch(e => setError(say('탐색기에서 열 수 없음 · {error}', {error: errorText(e)})))
-  }
   const path = job ? conversationEndpoint(conversation) + '/background/' + job.n + '/ws' : shell ? endpoint + '/' + shell.n + '/ws' : ''
   const url = path && run ? path + '?run=' + encodeURIComponent(run) : ''
   const why = shell?.end || (ended.url === url ? ended.why : '')
@@ -230,7 +235,7 @@ export function TerminalView({conversation, version, choice, choose, openFile, c
       <IconButton name="search" label={tip(say('터미널에서 찾기'), 'findOutput')} aria-pressed={finding} disabled={!url} onClick={() => setFinding(!finding)}/>
     </div>
     {url ? <Screen key={url} url={url} readOnly={!!job} phone={phone} finding={finding} closeFind={() => setFinding(false)}
-      press={press} onEnd={why => setEnded({url, why})}/> : <div className="term"/>}
+      onEnd={why => setEnded({url, why})}/> : <div className="term"/>}
     {why && <div className="tend"><i className={'dot s6 ' + ((job ? job.exit_code || job.stopped : shell?.exit) ? 'err' : 'ok')}/>{why}
       {!job && <button type="button" className="btn" onClick={() => void restart()}><Icon name="refresh"/>{say('다시 시작')}</button>}</div>}
   </div>

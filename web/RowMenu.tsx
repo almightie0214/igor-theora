@@ -5,8 +5,9 @@ import type { Label } from './conversation'
 import { timeOf } from './detail'
 import { copyChat, saveChat } from './exportChat'
 import { Icon, IconButton, type Shape } from './icons'
-import { copyLink } from './link'
+import { copyLink } from './address'
 import { useFloating, useMenu, type Point } from './menu'
+import { MenuLine } from './PointMenu'
 import { Summary } from './Summary'
 import { say } from './text'
 import { toast, toastFailure } from './Toast'
@@ -48,13 +49,13 @@ export function RowMenu({id, rows, place, at, first, choices, put, snooze, close
   useEffect(start, [page])
   useFloating(show, box, at, () => sheet ? null : rowOf(id, place)?.closest('.task-scroll, .ntable'), () => setShow(false))
   const back = () => rowOf(id, place)?.focus({preventScroll: true})
-  function choose(run: () => unknown) {
+  // It begins at once: a browser lets a page write to the clipboard only while the press lasts.
+  async function choose(run: () => unknown) {
     close()
     back()
-    Promise.resolve().then(run).catch(toastFailure)
+    try { await run() } catch (e) { toastFailure(e) }
   }
-  const line = (c: Choice) => <button type="button" role="menuitem" key={c.name} onClick={() => c.page ? setPage(c.page) : choose(c.run)}>
-    {c.icon ? <Icon name={c.icon}/> : <svg className="i" width="16" height="16"/>}<span className="tt">{c.name}</span>{(c.side || c.page) && <span className="r">{c.side ?? <Icon name="chev"/>}</span>}</button>
+  const line = (c: Choice) => <MenuLine key={c.name} name={c.name} icon={c.icon} side={c.side ?? (c.page && <Icon name="chev"/>)} press={() => c.page ? setPage(c.page) : choose(c.run)}/>
   const groups = page ? [] : choices(sheet).filter(group => group.length)
   return <div ref={box} onKeyDown={e => { onKeyDown(e); if (e.key === 'Escape') back() }}>
     <div className={'menu on card rowmenu' + (sheet ? ' sheetpop' : '')} role="menu" aria-label={title}>

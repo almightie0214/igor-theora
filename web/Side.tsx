@@ -13,8 +13,9 @@ import type { Detail } from './detail'
 import type { Draft } from './draft'
 import { saveChat } from './exportChat'
 import { Guard } from './Guard'
-import { copyLink } from './link'
+import { copyLink } from './address'
 import { LoadingChat } from './Loading'
+import { Leads, useLeads } from './open'
 import { ErrorBand } from './Panel'
 import { Pane, type PaneProps } from './Panes'
 import type { Visual } from './Render'
@@ -113,7 +114,11 @@ export function Side({around, route, draft, pane, alone, taken, repo, selectRepo
     else if (key.startsWith('file:')) openFile(key.slice(5))
     else navigate(panelPath(conv, key))
   }
-  function openFile(path: string, line = 0) { navigate(panelPath(conv, 'file', {path, line})) }
+  function openFile(path: string, line = 0, to = 0) { navigate(panelPath(conv, 'file', {path, line, to})) }
+  const window = useContext(Leads), go = (address: string, apart: boolean) => apart ? window.go(address, true) : navigate(address)
+  const files = view && {conversation: conv, here: view.can_reveal, open: openFile}, leads = useLeads({go, files})
+  // What a Task says of its files is looked up in the folder of the conversation, so only when both are of one project.
+  const panelLeads = useLeads({go, files: openTask && selected?.repo !== view?.repo ? undefined : files})
   function openComment(c: PanelComment) {
     if (c.canvas) return navigate(panelPath(conv, 'canvas', {frame: c.canvas}))
     if (c.turn) navigate(panelPath(conv, 'changes', {turn: c.turn === 'all' ? '' : c.turn, path: c.path, line: c.line, old: c.deleted ? 1 : 0}))
@@ -208,18 +213,18 @@ export function Side({around, route, draft, pane, alone, taken, repo, selectRepo
     {canvasError && <ErrorBand stage={say('캔버스에 넣기')} text={canvasError}/>}
     {failed && <div className="banner err" role="alert">{unknown ? say('이 콘솔에 없는 주소입니다') : failed}</div>}
     {conv && !view && !error && <LoadingChat/>}
-    {view && <Chat view={view} shown={!pane.hidden && !around.big} news={attention[conv]?.state === 'wait'} finding={finding} setFinding={setFinding} accounts={around.accounts} tasks={tasks} current={panelOpen && !cardOpen ? route.id : ''} openFile={openFile} visual={visualActions} open={chooseTask}
+    {view && <Leads value={leads}><Chat view={view} shown={!pane.hidden && !around.big} news={attention[conv]?.state === 'wait'} finding={finding} setFinding={setFinding} accounts={around.accounts} tasks={tasks} current={panelOpen && !cardOpen ? route.id : ''} visual={visualActions} open={chooseTask}
       filesVersion={filesVersion} navigate={navigate} jumpToWord={jumpToWord}
-      commandOutput={commandOutput} stream={live} refresh={refresh} anchor={route.hash} jump={jump} addComment={addComment}/>}
+      commandOutput={commandOutput} stream={live} refresh={refresh} anchor={route.hash} jump={jump} addComment={addComment}/></Leads>}
     {view?.status === 'error' && <div className="ccol err-col"><div><ChatError view={view} accounts={around.accounts} version={around.version} refresh={refresh}/></div></div>}
     {(!conv || view) && (!route.id || selected && !selected.archived || view) && <Composer version={around.version} listVersion={around.listVersion} key={view ? conv : selected?.id || draft.key} view={view} cli={view ? undefined : selected}
       conversations={around.conversations} listed={around.listed} accounts={around.accounts} draft={draft} openComment={openComment}
       projects={around.projects} project={view?.repo || selected?.repo || (start.repo ?? repo)} selectRepo={chosen => { selectRepo(chosen); draft.choose({repo: chosen}) }} navigate={navigate} refresh={refresh} setCard={setCard} openCard={openCard} answered={() => around.answered(route.side)}
       standing={around.big ? attention[conv] : undefined} unfold={around.plain}/>}
-    {slot && (panelOpen || panelMounted && !taken) && createPortal(<Under value={now}><Guard name={say('패널')} of={[route.path, openCardId].join()}><SidePanel around={around} route={route} view={view} tasks={tasks} files={kept.files} visuals={kept.visuals}
+    {slot && (panelOpen || panelMounted && !taken) && createPortal(<Under value={now}><Leads value={panelLeads}><Guard name={say('패널')} of={[route.path, openCardId].join()}><SidePanel around={around} route={route} view={view} tasks={tasks} files={kept.files} visuals={kept.visuals}
       detail={panelDetail} detailError={detail?.error} open={panelOpen} card={cardOpen ? card : undefined} cardClose={cardClose} under={viewOpen}
       chatVersion={version} agentsVersion={agentsVersion} terminalsVersion={terminalsVersion} filesVersion={filesVersion} commented={commented} addComment={addComment}
       navigate={navigate} choose={chooseView} openFile={openFile} toggle={togglePanel} toChat={toChat} jumpToWord={seq => jumpToWord(seq, true)} toCanvas={visualActions.toCanvas}
-      archive={() => around.archive('task', route.id)} refresh={refresh}/></Guard></Under>, slot)}
+      archive={() => around.archive('task', route.id)} refresh={refresh}/></Guard></Leads></Under>, slot)}
   </Pane>
 }

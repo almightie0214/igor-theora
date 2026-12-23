@@ -74,7 +74,6 @@ type desktop struct {
 	inbox             inbox
 	failure           *application.WebviewWindow
 	retry             func()
-	children          map[application.Window]bool
 	target            string
 	repairing         string
 	hotkey            string
@@ -95,7 +94,7 @@ func run(args []string) error {
 	l := config.CurrentLanguage()
 	flags := flag.NewFlagSet("theora-app", flag.ContinueOnError)
 	quit := flags.Bool("quit", false, l.Say("이 홈의 앱과 서버 끝내기"))
-	d := &desktop{actions: make(chan func(), 64), redraw: make(chan struct{}, 1), children: map[application.Window]bool{}}
+	d := &desktop{actions: make(chan func(), 64), redraw: make(chan struct{}, 1)}
 	theora.ConsolePortFlag(flags, &d.port)
 	interval := flags.Duration("observe", 0, l.Say("열린 창과 서버의 메모리 측정 간격"))
 	flags.IntVar(&d.cycles, "measure", 0, l.Say("창 열기와 닫기 반복 횟수"))

@@ -59,11 +59,7 @@
 .frame .message-meta .ib{color:var(--muted)}
 .message-meta .ib{width:26px;min-width:26px;height:26px}
 .message-meta .ib.done,.cbh .ib.done,.tools .ib.done{color:var(--ok)}
-.more-copies{position:relative;display:inline-flex;align-items:center}
-.more-copies>.ib[aria-expanded=false]:not(.done){opacity:0}
-.msg:is(:hover,:focus-within) .more-copies>.ib{opacity:1}
-@media(hover:none){.more-copies>.ib[aria-expanded=false]{opacity:1}}
-.more-copies .menu{position:fixed;box-shadow:0 6px 20px rgb(0 0 0/.16)}
+@media(hover:hover){.msg:not(:hover,:focus-within) .ib.more-copies{opacity:0}}
 /* A star that is set stays in sight. */
 .message-meta .ib.starb{opacity:0}
 .msg:is(:hover,:focus-within) .starb,.message-meta .ib.starb[aria-pressed=true]{opacity:1}

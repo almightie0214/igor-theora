@@ -8,6 +8,7 @@ import { Erase } from './Erase'
 import { Guard } from './Guard'
 import { IconButton } from './icons'
 import { useLongPress, type Point } from './menu'
+import { openOutside } from './open'
 import { RowMenu, rowOf, snoozed, type Choice, type Page, type Place, type Placing } from './RowMenu'
 import './rows.css'
 import { say } from './text'
@@ -247,8 +248,7 @@ export function useRows({items, desktop, shown, fold, hideErrors, navigate, arch
       {name: say('내보내기'), icon: 'export', page: 'export'},
       {name: say('고르기'), icon: 'todo', run: () => picks.pick(id)},
       ...elsewhere,
-      // Without noopener the new window would start with a copy of the tabs of this one.
-      ...!desktop && !sheet ? [{name: say('브라우저 새 탭으로 열기'), icon: 'ext', run: () => { window.open(address, '_blank', 'noopener') }} satisfies Choice] : [],
+      ...!desktop && !sheet ? [{name: say('브라우저 새 탭으로 열기'), icon: 'ext', run: () => openOutside(address)} satisfies Choice] : [],
     ], isIdle(item!) ? [{name: say('대화 보관'), icon: 'archive', run: () => putAway(id)}] : []]
   }
   return {value, unsettle, settleAll, archiveAll,

@@ -25,15 +25,7 @@ func (d *desktop) notify(n theora.Notice) {
 }
 
 func (d *desktop) inFront() bool {
-	if d.window != nil && d.window.IsFocused() {
-		return true
-	}
-	for child := range d.children {
-		if child.IsFocused() {
-			return true
-		}
-	}
-	return false
+	return d.window != nil && d.window.IsFocused()
 }
 
 func (d *desktop) notifications() (chan<- theora.Notice, func()) {

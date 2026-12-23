@@ -3,6 +3,7 @@ import { ConfirmAction } from './Modal'
 import { Dialog } from '@astryxdesign/core/Dialog'
 import { errorText, request } from './api'
 import { Icon, IconButton } from './icons'
+import { openLater } from './open'
 import { useRead } from './useRead'
 import './mcp.css'
 import { say } from './text'
@@ -172,15 +173,12 @@ export function McpSettings({version}: {version: number}) {
     finally { setTesting(prev => { const next = new Set(prev); next.delete(r.name); return next }); reload() }
   }
   async function login(name: string) {
-    // Open the tab while the click still counts as the person's, then point it at the authorization page.
-    const tab = window.open('about:blank', '_blank')
+    const go = openLater()
     try {
       const r = await request<{url?: string}>('/api/mcp/' + encodeURIComponent(name) + '/login', {})
       setFailure('')
-      if (!r.url) tab?.close()
-      else if (tab) { tab.opener = null; tab.location.href = r.url }
-      else location.href = r.url // A blocked popup leaves this tab; the callback page links back.
-    } catch (e) { tab?.close(); setFailure(errorText(e)) }
+      go(r.url)
+    } catch (e) { go(); setFailure(errorText(e)) }
     reload()
   }
   async function cancelLogin(name: string) {

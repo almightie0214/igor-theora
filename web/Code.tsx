@@ -6,8 +6,8 @@ import { say } from './text'
  * path and line are then empty) or on words selected anywhere (only quote, and no text when they are just quoted).
  * turn is '' in the file view; deleted marks a line the change removed, numbered as it was before the change. */
 export interface PanelComment { path: string; line: number; turn: string; deleted?: boolean; quote: string; text: string; canvas?: string }
-/** The line a comment or a link points at: its number on one side of a change. */
-export interface LineHit { line: number; deleted?: boolean }
+/** The line a comment or a link points at, or the lines up to another: their numbers on one side of a change. */
+export interface LineHit { line: number; to?: number; deleted?: boolean }
 export const commentKey = (c: {path: string; line: number; turn: string; deleted?: boolean; canvas?: string}) => [c.turn, c.path, c.line, c.deleted ? 'd' : '', c.canvas ?? ''].join('\n')
 export type AddComment = (comment: PanelComment) => void
 

@@ -417,11 +417,12 @@ func (a *consoleAPI) nextChange() <-chan struct{} {
 	return a.changed
 }
 
-// noFrameNavigation lets no frame of a console page load a URL. Drawings are srcdoc frames, which
-// this does not block, so a drawing cannot move itself to another site to send data or pose as a page.
+// noFrameNavigation lets a frame of a console page load only what that page or the frame itself made,
+// as a PDF needs. Drawings are srcdoc frames, which this does not block. A drawing cannot move itself to
+// another site to send data or pose as a page, and what it makes keeps its own policy without a network.
 func noFrameNavigation(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Security-Policy", "frame-src 'none'")
+		w.Header().Set("Content-Security-Policy", "frame-src blob:")
 		next.ServeHTTP(w, r)
 	})
 }

@@ -52,7 +52,7 @@ export function SidePanel({around, route, view, tasks, files, visuals, detail, d
     switch (route.view) {
       case 'terminal': return <>{head(viewChoice('terminal'))}
         <Suspense><TerminalView key={conv} conversation={conv} version={chatVersion + '/' + terminalsVersion} phone={phone} choice={{shell: route.shell, job: route.job}}
-          choose={({shell, job}) => navigate(panelPath(conv, 'terminal', {shell, job}))} openFile={openFile} canReveal={view?.can_reveal}/></Suspense></>
+          choose={({shell, job}) => navigate(panelPath(conv, 'terminal', {shell, job}))}/></Suspense></>
       case 'agents': return <>{head(viewChoice('agents'))}
         {view && <AgentPanel view={view} version={chatVersion + '/' + agentsVersion} compact={phone} chat={toChat} go={navigate}/>}</>
       // The canvas is read again whenever its board changes, here or in another tab.
@@ -61,7 +61,7 @@ export function SidePanel({around, route, view, tasks, files, visuals, detail, d
       case 'visual': return <VisualView key={route.visual} conversation={conv} id={route.visual}
         head={(title, extra) => head(visualChoice({id: route.visual, title}), extra)} toCanvas={toCanvas}/>
       case 'file': return <FileView key={route.file} conversation={conv} path={route.file} line={route.line} version={filesVersion} commented={commented} add={addComment}
-        canReveal={view?.can_reveal} head={extra => head(fileChoice(route.file), extra)}/>
+        here={view?.can_reveal} head={extra => head(fileChoice(route.file), extra)}/>
       case 'changes': return <>{head(viewChoice('changes'))}
         <ConversationChanges conversation={conv} turns={view?.turns || []} turn={route.turn} file={route.file} hit={{line: route.line, deleted: route.old}} version={filesVersion}
           choose={turn => navigate(panelPath(conv, 'changes', {turn: turn === 'all' ? '' : turn}))} openFile={openFile} commented={commented} add={addComment}/></>

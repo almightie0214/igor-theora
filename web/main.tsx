@@ -31,6 +31,8 @@ import { Side, type Around, type Kept, type Stance } from './Side'
 import { Sidebar } from './Sidebar'
 import { ErrorBand } from './Panel'
 import { LoadingChat } from './Loading'
+import { Leads, useLeads } from './open'
+import { PointMenu } from './PointMenu'
 import { PermissionSettings } from './PermissionSettings'
 import { ModelSettings } from './ModelSettings'
 import { Accounts } from './Accounts'
@@ -334,6 +336,7 @@ function App({desktop}: {desktop: boolean}) {
       name: conversation ? oneLine(chat?.title || conversation) : id ? oneLine(allTasks.find(t => t.id === id)?.title || id) : archive ? say('보관함') : say('새 대화')}
   }
   const tabs = useTabs({layout: layout ?? blank, now, phone, zen, big, plain, unasked: panelOpen && !cardOpen ? {open: true, path: panelPath(conv, 'todos')} : undefined, move, left: leftCard, beside, uncover, openNew: () => void openNew(undefined, true), exists, about})
+  const leads = useLeads({go: (address, apart) => { if (apart && tabs.open) tabs.open(address); else navigate(address) }})
   // One tab tells the name of a side that has no room.
   const tabBar = !phone && layout && (layout.tabs.length > 1 || !!tab.sides[1] && !pair && !now && !zen) && <Guard name={say('탭')} of={JSON.stringify(layout)}><TabBar {...tabs.bar} pair={pair && !now}/></Guard>
   function projectOf(side: string) {
@@ -434,7 +437,7 @@ function App({desktop}: {desktop: boolean}) {
         slot={slot} cardClose={cardClose} opener={opener} navigate={to} settle={(address, state) => settle(go(readPage().layout!, address, panelOf(address, state), side))}
         tell={stance => setStances(({[sideKey(r)]: _, ...rest}) => stance ? {...rest, [sideKey(r)]: stance} : rest)}/>}</Guard></Under>
   })
-  return <InternationalizationProvider locale={locale} messages={{'ko-KR': koKR}}><Theme theme={theme} mode={mode}><PreferencesContext value={preferences}><Rows value={rows.value}>
+  return <InternationalizationProvider locale={locale} messages={{'ko-KR': koKR}}><Theme theme={theme} mode={mode}><PreferencesContext value={preferences}><Leads value={leads}><Rows value={rows.value}>
     {desktop && <TitleBar controls={{
       sideVisible, toggleSide:sideVisible ? collapse : openSidebar, find,
       panelOpen: panelShown, togglePanel,
@@ -497,9 +500,10 @@ function App({desktop}: {desktop: boolean}) {
       {!phone && layout && <Guard name={say('최근에 본 대화')}><Recent here={now ? '' : route.side} exists={exists} about={about} project={projectOf} go={navigate}/></Guard>}
       <Tips/>
       {rows.over}
+      <PointMenu/>
     </div>
     <Toast/>
-  </Rows></PreferencesContext></Theme></InternationalizationProvider>
+  </Rows></Leads></PreferencesContext></Theme></InternationalizationProvider>
 }
 
 function Console() {

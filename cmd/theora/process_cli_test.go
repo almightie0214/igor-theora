@@ -269,7 +269,7 @@ func TestProcessConsoleLogin(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if (resp.StatusCode == http.StatusUnauthorized) == page.signedIn || resp.Header.Get("Content-Security-Policy") != "frame-src 'none'" {
+		if (resp.StatusCode == http.StatusUnauthorized) == page.signedIn || resp.Header.Get("Content-Security-Policy") != "frame-src blob:" {
 			t.Errorf("%s: %s, Content-Security-Policy %q", page.path, responseDetail(resp), resp.Header.Get("Content-Security-Policy"))
 		}
 		resp.Body.Close()

@@ -15,8 +15,7 @@ import { FileChips } from './FileChips'
 import { ImageViewer } from './ImageViewer'
 import { LiveMarkdown, Markdown, ReadAloud } from './Markdown'
 import { toHtml } from './marks'
-import { useFloating, useMenu } from './menu'
-import { OpenFile } from './FileLink'
+import { openUnder, type Line } from './PointMenu'
 import { QuestionLine } from './Question'
 import { RestoreTurn } from './RestoreTurn'
 import { VisualFigure, type Visual } from './Render'
@@ -29,7 +28,7 @@ import { ChatOutline } from './ChatOutline'
 import type { AddComment } from './Code'
 import type { StreamPart } from './events'
 import { usePreferences, workLevels } from './preferences'
-import { copyLink } from './link'
+import { copyLink } from './address'
 import { copyAndSay, toast, toastFailure } from './Toast'
 import { TurnChanges } from './TurnChanges'
 import { turnRows, type Turn } from './turns'
@@ -103,36 +102,20 @@ function Folded({children}: {children: ReactNode}) {
 }
 
 /** The other ways to copy an answer. last is the newest answer, when this is an older one. */
-function MoreCopies({text,last,address,starred,star}: {text: string; last?: string; address: string; starred: boolean; star: () => void}) {
-  const {show,setShow,box,onKeyDown} = useMenu<HTMLSpanElement>()
-  const button = useRef({x: 0, y: 0})
-  useFloating(show, box, button.current, () => box.current?.closest('.chat'), () => setShow(false))
-  const choose = (copy: Promise<void>) => {
-    setShow(false)
-    box.current?.querySelector<HTMLElement>('[aria-haspopup=menu]')?.focus()
-    void copy
-  }
-  return <span className="more-copies" ref={box} onKeyDown={onKeyDown}>
-    <IconButton name="more" label={say('다르게 복사')} aria-haspopup="menu" aria-expanded={show} onClick={e => {
-      const {left,bottom} = e.currentTarget.getBoundingClientRect()
-      button.current = {x: left, y: bottom+4}
-      setShow(!show)
-    }}/>
-    {show && <span className="menu on card" role="menu" aria-label={say('다르게 복사')}>
-      {/* A phone has no room for one more button under an answer. */}
-      {matchMedia('(max-width: 759.98px)').matches && <button role="menuitem" onClick={() => {setShow(false); star()}}><Icon name="star"/>{starred ? say('별표 떼기') : say('별표')}</button>}
-      <button role="menuitem" onClick={() => choose(copyAndSay(text,toHtml(text)))}><Icon name="copy"/>{say('서식 있는 글로 복사')}</button>
-      {last !== undefined && <button role="menuitem" onClick={() => choose(copyAndSay(last))}><Icon name="copy"/>{say('마지막 답만 복사')}</button>}
-      <button role="menuitem" onClick={() => choose(copyLink(address))}><Icon name="link"/>{say('메시지 주소 복사')}</button></span>}
-  </span>
-}
+const MoreCopies = ({text,last,address,starred,star}: {text: string; last?: string; address: string; starred: boolean; star: () => void}) =>
+  <IconButton name="more" className="more-copies" label={say('다르게 복사')} aria-haspopup="menu" onClick={e => openUnder(e.currentTarget, say('다르게 복사'), [[
+    // A phone has no room for one more button under an answer.
+    ...matchMedia('(max-width: 759.98px)').matches ? [{name: starred ? say('별표 떼기') : say('별표'), icon: 'star', run: star} satisfies Line] : [],
+    {name: say('서식 있는 글로 복사'), icon: 'copy', run: () => copyAndSay(text,toHtml(text))},
+    ...last === undefined ? [] : [{name: say('마지막 답만 복사'), icon: 'copy', run: () => copyAndSay(last)} satisfies Line],
+    {name: say('메시지 주소 복사'), icon: 'link', run: () => copyLink(address)}]])}/>
 
-export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,open,openFile,visual,stream,commandOutput,refresh,anchor,jump,jumpToWord,navigate,filesVersion,addComment}: {
+export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,open,visual,stream,commandOutput,refresh,anchor,jump,jumpToWord,navigate,filesVersion,addComment}: {
   /** Whether it is in sight, and whether something in it waits for the person. */
   shown: boolean; news: boolean
   addComment: AddComment; finding?: Finding; setFinding: (finding?: Finding) => void
   commandOutput: string
-  openFile?: (path: string, line?: number) => void; visual?: VisualActions; view: View; accounts?: AccountList; tasks: Task[]; current: string; open: (id:string) => void; stream: StreamPart[]; refresh: () => void; anchor: string; jump: number
+  visual?: VisualActions; view: View; accounts?: AccountList; tasks: Task[]; current: string; open: (id:string) => void; stream: StreamPart[]; refresh: () => void; anchor: string; jump: number
   jumpToWord: (seq: number) => void; navigate: (path: string) => void; filesVersion: string
 }) {
   const [older,setOlder] = useState<Item[]>([])
@@ -399,7 +382,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
       box.scrollTop += node.getBoundingClientRect().top - box.getBoundingClientRect().top - 44
     } : undefined
   }
-  return <OpenFile.Provider value={openFile && {open: openFile, conversation: view.id, canReveal: view.can_reveal}}>
+  return <>
     <div className="chat-stage">
       <div className="chat" ref={chat} tabIndex={-1} onScroll={({currentTarget:box}) => {
         const distance = box.scrollHeight - box.clientHeight - box.scrollTop
@@ -448,5 +431,5 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
       <small>{view.status === 'idle' || view.status === 'error' ? say('응답 끝남 · 미완료 {n}개', {n: view.todos.filter(t => t.status !== 'done').length})
         : say('완료 {done}/전체 {n}', {done: view.todos.filter(t => t.status === 'done').length, n: view.todos.length})}</small><Icon name="chev"/>
     </button></div></div>}
-  </OpenFile.Provider>
+  </>
 }

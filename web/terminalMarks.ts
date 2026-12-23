@@ -1,11 +1,9 @@
 import type { IBuffer, Terminal } from '@xterm/xterm'
-import { paths } from './Markdown'
+import type { Point } from './menu'
+import { links, targetOf, type Target } from './open'
 
 /** Cells side by side in one row of the output. */
 interface Strip { x: number; y: number; width: number }
-
-// A web address up to the Korean word that follows it, or a path as an answer's links have it.
-const links = new RegExp(String.raw`(https?://[^\s"'<>(){}|\\^\x60\p{Script=Hangul}]*[\w/#=&%+-])|` + paths.source, 'gu')
 
 /** What the pattern finds in the line of output that has row y, and the row after that line: a long one goes on over several. */
 function inLine(buffer: IBuffer, y: number, pattern: RegExp) {
@@ -34,14 +32,13 @@ function inLine(buffer: IBuffer, y: number, pattern: RegExp) {
   })}
 }
 
-export interface Pressed { url?: string; path: string; line: number }
-
 /** Draws over the output what can be pressed and what is looked for: xterm itself underlines a link only under the pointer. */
-export function markOutput(screen: Terminal, open: (e: MouseEvent, link: Pressed) => void) {
+export function markOutput(screen: Terminal, open: (e: MouseEvent, link: Target) => void) {
   const layer = document.createElement('div')
   layer.className = 'term-marks'
   screen.element!.querySelector('.xterm-screen')!.append(layer)
   let words: RegExp | undefined, found: Strip[][] = [], here = -1, drawn = ''
+  const linksAt = (y: number) => inLine(screen.buffer.active, y, links).found.flatMap(({match, strips}) => { const to = targetOf(match[0]); return to ? [{match, strips, to}] : [] })
   function draw() {
     const buffer = screen.buffer.active, top = buffer.viewportY, bottom = Math.min(top + screen.rows, buffer.length)
     const marks: [kind: string, strip: Strip][] = []
@@ -82,13 +79,18 @@ export function markOutput(screen: Terminal, open: (e: MouseEvent, link: Pressed
   }
   // xterm does not call it rendering when only its size changes.
   const parts = [screen.onRender(draw), screen.onResize(draw), screen.registerLinkProvider({provideLinks(y, give) {
-    give(inLine(screen.buffer.active, y - 1, links).found.map(({match, strips}) => {
+    give(linksAt(y - 1).map(({match, strips, to}) => {
       const first = strips[0], last = strips.at(-1)!
-      return {text: match[0], range: {start: {x: first.x + 1, y: first.y + 1}, end: {x: last.x + last.width, y: last.y + 1}},
-        activate: e => open(e, {url: match[1], path: match[2], line: Number(match[3]) || 0})}
+      return {text: match[0], range: {start: {x: first.x + 1, y: first.y + 1}, end: {x: last.x + last.width, y: last.y + 1}}, activate: e => open(e, to)}
     }))
   }})]
   return {
+    /** The link under a place of the window. */
+    linkAt({x, y}: Point): Target | undefined {
+      const {left, top, width, height} = layer.getBoundingClientRect()
+      const column = Math.floor((x - left) / width * screen.cols), row = screen.buffer.active.viewportY + Math.floor((y - top) / height * screen.rows)
+      return linksAt(row).find(({strips}) => strips.some(s => s.y === row && column >= s.x && column < s.x + s.width))?.to
+    },
     /** Looks for the words from the newest output up. */
     find(text: string) {
       words = text ? new RegExp(text.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'), 'giu') : undefined

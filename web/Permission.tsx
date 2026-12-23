@@ -1,11 +1,11 @@
 import { ControlFields } from './Controls'
-import { createElement, useContext, useLayoutEffect, useState, type KeyboardEvent } from 'react'
+import { createElement, useLayoutEffect, useState, type KeyboardEvent } from 'react'
 import { useCardKeys } from './actions'
 import { AskCard, Num, type AskProps } from './AskCard'
 import { conversationEndpoint, errorText, request } from './api'
 import { ruleActions, type Pending } from './conversation'
 import { byteSize } from './detail'
-import { OpenFile } from './FileLink'
+import { Link } from './Link'
 import { Given, Judged, Patch } from './Steps'
 import { locale, say } from './text'
 
@@ -23,11 +23,11 @@ function Why({p}: {p: Pending}) {
 
 /** What a tool call would do: the lines it changes, the command, or what it was given. */
 function Asked({p}: {p: Pending}) {
-  const files = useContext(OpenFile), {change} = p
+  const {change} = p
   const words = p.action === 'shell' || p.action === 'read' || p.action === 'write' && !p.summary ? p.target : p.summary || p.target
   return <>
     {p.reason ? <div>{p.reason}</div> : p.rule && !p.rule.default && <div>{ruleActions[p.rule.action][0]} <code>{p.rule.target}</code>{' '}{say('묻기 규칙')}</div>}
-    {change ? <><div className="diffhead">{files ? <button type="button" onClick={() => files.open(p.target)}>{p.target}</button> : <code>{p.target}</code>}
+    {change ? <><div className="diffhead"><Link className="" to={{kind: 'file', path: p.target}}>{p.target}</Link>
       <span className="plus">+{change.added}</span><span className="minus">−{change.deleted}</span></div>
       {change.patch && <Patch patch={change.patch} truncated={change.truncated}/>}</> : <pre>{words}</pre>}
     {p.action === 'shell' && <Given p={p}/>}

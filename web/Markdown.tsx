@@ -3,10 +3,11 @@ import { useAnnounce } from '@astryxdesign/core/hooks'
 import type { MarkedToken, Token, Tokens } from 'marked'
 import { conversationEndpoint } from './api'
 import { CodeBlock, Live } from './CodeBlock'
-import { FileLink, OpenFile } from './FileLink'
 import { Icon } from './icons'
 import { Viewer } from './ImageViewer'
+import { Link } from './Link'
 import { read, settled, type Formula as FormulaToken, type Note, type NoteRef } from './marks'
+import { Leads, links, targetOf } from './open'
 import { usePreferences, type Preferences } from './preferences'
 import { hideSecrets, withSecrets } from './Secret'
 import { Table, type Cell } from './Table'
@@ -18,43 +19,37 @@ const Formula = lazy(() => import('./Formula'))
 type Known = MarkedToken | FormulaToken | Note | NoteRef
 /** The footnotes of the text, by the name a mark gives. */
 const Notes = createContext<Note[]>([])
-
-// A path with a folder (web/Panel.tsx, C:\x\y.go, /tmp/a.txt), or a bare file name followed by its line (main.go:12).
-const pathPattern = String.raw`((?:[A-Za-z]:[\\/]|/)?(?:[\w.-]+[\\/])+[\w.-]*\w\.[A-Za-z0-9]+|[\w.-]*\w\.[A-Za-z0-9]+(?=:\d))(?::(\d+))?`
-export const paths = new RegExp(String.raw`(?<![\w./\\:-])` + pathPattern + String.raw`(?![\w/\\])`, 'g')
-const wholePath = new RegExp('^' + pathPattern + '$')
+/** The words are those of a link, so what they name is no link of its own. */
+const Linked = createContext(false)
 
 /** Words of an answer being written are elements of their own, so that each fades in once, as it comes. */
 function Words({text}: {text: string}) {
   const live = useContext(Live), {smooth} = usePreferences()
   return live && smooth ? text.split(/(?<=\s)/).map((word, i) => <span className="fresh" key={i}>{word}</span>) : text
 }
-function Paths({text}: {text: string}) {
-  const open = useContext(OpenFile)
-  if (!open) return <Words text={text}/>
+function Links({text}: {text: string}) {
+  const {files} = useContext(Leads), linked = useContext(Linked)
   const out: ReactNode[] = []
   let last = 0
-  for (const m of text.matchAll(paths)) {
-    out.push(<Words key={last} text={text.slice(last, m.index)}/>, <FileLink key={'at' + m.index} path={m[1]} line={Number(m[2]) || undefined}/>)
+  for (const m of linked ? [] : text.matchAll(links)) {
+    const to = targetOf(m[0])
+    if (!to || to.kind === 'file' && !files) continue
+    out.push(<Words key={last} text={text.slice(last, m.index)}/>, <Link key={'at' + m.index} to={to}/>)
     last = m.index + m[0].length
   }
   return <>{out}<Words key={last} text={text.slice(last)}/></>
 }
-const linkTo = (path: RegExpExecArray, children?: ReactNode) => <FileLink path={path[1]} line={Number(path[2]) || undefined}>{children}</FileLink>
 
 function CodeSpan({text}: {text: string}) {
-  const path = wholePath.exec(text)
-  if (path) return linkTo(path)
+  const linked = useContext(Linked), to = linked || hideSecrets(text) !== text ? undefined : targetOf(text)
+  if (to) return <Link to={to}/>
   return <>{/^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i.test(text) && <span className="swatch" style={{background: text}}/>}
     {withSecrets(text, part => part && <code>{part}</code>)}</>
 }
 
 function Anchor({token}: {token: Tokens.Link}) {
-  const words = <Inline tokens={token.tokens}/>
-  const path = wholePath.exec(token.href)
-  if (path) return linkTo(path, words)
-  if (!/^(?:https?|mailto):/i.test(token.href)) return words
-  return <a href={token.href} title={token.text === token.href ? undefined : token.href} target="_blank" rel="noopener noreferrer">{words}</a>
+  const to = targetOf(token.href), words = <Inline tokens={token.tokens}/>
+  return to ? <Link to={to}><Linked value={true}>{words}</Linked></Link> : words
 }
 
 function Drawn({url, name}: {url: string; name: string}) {
@@ -64,10 +59,10 @@ function Drawn({url, name}: {url: string; name: string}) {
 }
 /** A picture file of this computer. One that cannot be shown stays a link, with the reason. */
 function LocalPicture({path, name}: {path: string; name: string}) {
-  const conversation = useContext(OpenFile)?.conversation
+  const conversation = useContext(Leads).files?.conversation
   const file = useRead<{image?: string; text?: string}>(conversation ? conversationEndpoint(conversation) + '/file?' + new URLSearchParams({path}) : '', 0)
   const url = file?.data?.image ?? (/\.svg$/i.test(path) && file?.data?.text && 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(file.data.text))
-  return url ? <Drawn url={url} name={name}/> : <>{file && <Icon name="image"/>} <FileLink path={path}>{name || undefined}</FileLink>{file?.error && <span className="dim"> · {file.error}</span>}</>
+  return url ? <Drawn url={url} name={name}/> : <>{file && <Icon name="image"/>} <Link to={{kind: 'file', path}}>{name || undefined}</Link>{file?.error && <span className="dim"> · {file.error}</span>}</>
 }
 /** Asking for a picture tells its address to whoever keeps it, and a model misled by a text could write a secret there.
  * So one on the web comes only when the person asks for it. */
@@ -94,7 +89,7 @@ function NoteMark({id}: {id: string}) {
 const Inline = ({tokens}: {tokens: Token[]}) => tokens.map((token, i) => <Span key={i} token={token as Known}/>)
 function Span({token}: {token: Known}) {
   switch (token.type) {
-    case 'text': return token.tokens ? <Inline tokens={token.tokens}/> : withSecrets(token.text, part => <Paths text={part}/>)
+    case 'text': return token.tokens ? <Inline tokens={token.tokens}/> : withSecrets(token.text, part => <Links text={part}/>)
     case 'escape': return token.text
     case 'codespan': return <CodeSpan text={token.text}/>
     case 'strong': case 'em': case 'del': return createElement(token.type, null, <Inline tokens={token.tokens}/>)

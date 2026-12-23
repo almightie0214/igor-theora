@@ -1,7 +1,6 @@
 package main
 
 import (
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,9 +23,6 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 	"golang.org/x/sys/windows/registry"
 )
-
-//go:embed links.js
-var links string
 
 type preferences struct {
 	X, Y, Width, Height    int
@@ -203,7 +199,6 @@ func (d *desktop) open() {
 			}
 			maximised = w.IsMaximised()
 			d.loaded = true
-			d.script(links)
 			d.render()
 			d.navigate()
 			if measuring {
@@ -321,7 +316,7 @@ func (d *desktop) receive(w application.Window, msg string, info *application.Or
 			d.problemAction(msg)
 			return
 		}
-		if (d.window != w && !d.children[w]) || info == nil || d.session == nil {
+		if d.window != w || info == nil || d.session == nil {
 			return
 		}
 		prefix := d.origin() + "/"
@@ -329,33 +324,11 @@ func (d *desktop) receive(w application.Window, msg string, info *application.Or
 			return
 		}
 		if href, ok := strings.CutPrefix(msg, "open "); ok {
-			if strings.HasPrefix(href, prefix) {
-				d.openDocument(href)
-			} else {
-				d.external(href)
-			}
+			d.external(href)
 			return
 		}
-		if w == d.window {
-			d.command(msg)
-		}
+		d.command(msg)
 	})
-}
-
-func (d *desktop) openDocument(href string) {
-	w := application.NewWindow(application.WebviewWindowOptions{Title: "Theora", URL: href, Width: 920, Height: 700})
-	d.children[w] = true
-	w.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) { d.post(func() { delete(d.children, w) }) })
-	w.OnWindowEvent(events.Windows.WebViewNavigationCompleted, func(*application.WindowEvent) {
-		d.post(func() {
-			if d.session == nil || !d.children[w] {
-				return
-			}
-			w.ExecJSNow(fmt.Sprintf("if(location.origin===%q){%s}", d.origin(), links))
-		})
-	})
-	d.app.Window.Add(w)
-	w.Run()
 }
 
 func (d *desktop) command(msg string) {
