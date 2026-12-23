@@ -124,8 +124,11 @@ function forCard(e: KeyboardEvent) {
   const words = document.querySelector<HTMLTextAreaElement>('.main:not([inert]) .edit textarea')?.value
   // A key pressed for something else as the card came must not answer it.
   if (!card || e.repeat || performance.now() - shownCard.since < 400 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || covered()) return false
+  // A key belongs to what has the focus. The card answers to it only from the card itself, its message box, the row it was
+  // opened under, or a part of the screen that does nothing with keys. Escape has already been offered to the rest.
+  if (e.key !== 'Escape' && !box && at !== document.body && !at.matches?.('.main,.chat,.nr.open') && !at.closest?.('.ask-card')) return false
   if (words || !box && at.closest?.('input,textarea,select,.term,[popover]')) return false
-  // Elsewhere Tab moves the focus, and a button that has it does what it says.
+  // Outside the message box Tab moves the focus, and a button that has it does what it says.
   if (!box && (e.key === 'Tab' || e.key === 'Enter' && at.closest?.('button,a,summary'))) return false
   if (!card(/^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1] ?? e.key)) return false
   e.preventDefault()
