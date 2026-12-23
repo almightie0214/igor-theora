@@ -17,6 +17,12 @@ export function withSecrets(text: string, draw: (text: string) => ReactNode = te
 /** The same where there is no place for the button that shows a key: in a line that is a button itself, or in a file. */
 export const hideSecrets = (text: string) => text.replace(keys, key => isKey(key) ? '••••••••' : key)
 
+/** Words as they were written, on one line: the name of a row, a chip or a tab. Whoever takes the row still gets the words themselves. */
+export const oneLine = (text: string) => hideSecrets(text).replace(/\s+/g, ' ').trim()
+
+/** Their start, for the pointer that rests on the line. The keys go first: one cut in half looks like no key. */
+export const firstWords = (text: string) => hideSecrets(text).slice(0, 300)
+
 function Secret({text}: {text: string}) {
   const [shown, setShown] = useState(false)
   const label = shown ? say('가리기') : say('값 보기')

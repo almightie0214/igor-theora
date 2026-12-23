@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Icon, type Shape } from './icons'
+import { oneLine, firstWords } from './Secret'
 import { say } from './text'
 
 export interface Found {
@@ -36,9 +37,9 @@ function useRows(rows: Found[], fresh: boolean, onMark?: (id?: string) => void) 
     e.preventDefault()
   }
   const options = rows.map((r, i) => <Fragment key={r.id}>{r.head}
-    <div role="option" className={r.on ? 'pick-row on' : 'pick-row'} id={id + '-' + i} aria-selected={i === at} aria-current={r.on || undefined} title={r.title} onClick={r.run} onMouseMove={() => {if (i !== at) {pointed.current = r.id; setMarked(r.id)}}}>
-      {r.icon && <Icon name={r.icon}/>}{r.tall ? <span className="names"><span className="ell">{r.name}</span><small>{r.detail}</small></span> :
-        <><span className="ell">{r.name}</span>{r.detail && <small>{r.detail}</small>}</>}{r.side && <span className="sub">{r.side}</span>}</div></Fragment>)
+    <div role="option" className={r.on ? 'pick-row on' : 'pick-row'} id={id + '-' + i} aria-selected={i === at} aria-current={r.on || undefined} title={r.title && firstWords(r.title)} onClick={r.run} onMouseMove={() => {if (i !== at) {pointed.current = r.id; setMarked(r.id)}}}>
+      {r.icon && <Icon name={r.icon}/>}{r.tall ? <span className="names"><span className="ell">{oneLine(r.name)}</span><small>{r.detail}</small></span> :
+        <><span className="ell">{oneLine(r.name)}</span>{r.detail && <small>{r.detail}</small>}</>}{r.side && <span className="sub">{r.side}</span>}</div></Fragment>)
   return {id, active, onKeyDown, options, restart: () => setMarked('')}
 }
 

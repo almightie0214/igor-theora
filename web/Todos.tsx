@@ -3,6 +3,7 @@ import { Icon, IconButton } from './icons'
 import { OrderHandle, reordered } from './SettingsControls'
 import { conversationEndpoint, errorText, request } from './api'
 import type { Todo } from './conversation'
+import { oneLine } from './Secret'
 import { say } from './text'
 import { toast } from './Toast'
 
@@ -44,7 +45,7 @@ export function Todos({id,items,refresh,jump}: {id:string; items:Todo[]; refresh
   return <div className="pbody">
     <ol className="todo-list">{draft.map((t,i) => <li key={i} data-order-row>
       <OrderHandle label={say('할 일 {n} 순서 변경', {n: i+1})} index={i} count={draft.length} move={move}/>
-      <label><input type="checkbox" aria-label={say('{body} 완료', {body: t.body})} checked={t.status==='done'} onChange={() => save(draft.map((x,j) => i===j ? {...x,status:x.status==='done' ? 'todo' : 'done'} : x))}/>
+      <label><input type="checkbox" aria-label={say('{body} 완료', {body: oneLine(t.body)})} checked={t.status==='done'} onChange={() => save(draft.map((x,j) => i===j ? {...x,status:x.status==='done' ? 'todo' : 'done'} : x))}/>
         </label><input type="text" aria-label={say('할 일 {n}', {n: i+1})} value={t.body} onChange={e => void save(draft.map((x,j) => i===j ? {...x,body:e.target.value} : x))}/>
       <select aria-label={say('할 일 {n} 상태', {n: i+1})} value={t.status} onChange={e => void save(draft.map((x,j) => i===j ? {...x,status:e.target.value as Todo['status']} : x))}>
         <option value="todo">{say('할 일#상태')}</option><option value="doing">{say('하는 중')}</option><option value="done">{say('끝')}</option></select>

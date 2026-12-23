@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Dialog } from '@astryxdesign/core/Dialog'
 import { errorText } from './api'
 import { IconButton } from './icons'
+import { withSecrets } from './Secret'
 import { say } from './text'
 
 interface Attached { name: string; url: string }
@@ -34,6 +35,6 @@ export function TextWindow({file, close, unfold}: {file: Attached; close: () => 
   return <Dialog isOpen className="find-win" aria-label={file.name} onOpenChange={open => {if (!open) close()}}>
     <header className="search-line file-head"><b>{file.name}</b>{unfold && <button className="btn" disabled={text === undefined} onClick={() => unfold(text!)}>{say('글로 풀기')}</button>}
       <IconButton name="close" label={say('닫기')} onClick={close}/></header>
-    {error ? <p className="pick-none" role="alert">{error}</p> : <pre className="file-text">{text}</pre>}
+    {error ? <p className="pick-none" role="alert">{error}</p> : <pre className="file-text">{withSecrets(text ?? '')}</pre>}
   </Dialog>
 }

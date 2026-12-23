@@ -7,7 +7,7 @@ import { Icon, IconButton, type Shape } from './icons'
 import { useComposerMenu } from './ComposerMenu'
 import { Attachments, takesFiles } from './Attachments'
 import { TextWindow } from './FileChips'
-import { hideSecrets } from './Secret'
+import { oneLine, firstWords } from './Secret'
 import { useRead } from './useRead'
 import type { CardPanelProps } from './Chat'
 import type { PanelComment } from './Code'
@@ -39,8 +39,8 @@ function WaitingWord({word,conversation,refresh,fail}: {word: Waiting; conversat
     catch (err) {fail(errorText(err))}
     finally {setBusy(false); refresh()}
   }
-  const body = hideSecrets(word.body), text = body.replace(/\s+/g,' ') + (word.images.length ? ' · '+say('이미지 {n}', {n: word.images.length}) : '') + (word.files.length ? ' · '+say('파일 {n}', {n: word.files.length}) : '')
-  return <div className="wrow"><i className="dot neu s6 ring"/><span className="wt" title={body}>{text}</span>
+  const text = oneLine(word.body) + (word.images.length ? ' · '+say('이미지 {n}', {n: word.images.length}) : '') + (word.files.length ? ' · '+say('파일 {n}', {n: word.files.length}) : '')
+  return <div className="wrow"><i className="dot neu s6 ring"/><span className="wt" title={firstWords(word.body)}>{text}</span>
     <span role="group" aria-label={say('전달 시점')}>{([['now',say('바로')],['later',say('끝나면')]] as const).map(([value,label]) =>
       <button key={value} className={'fchip'+(word.delivery === value ? ' cur' : '')} aria-pressed={word.delivery === value} disabled={busy}
         onClick={() => {if (word.delivery !== value) void change(value)}}>{label}</button>)}</span>
@@ -218,16 +218,16 @@ export function Composer({view,cli,project,projects,conversations,listed,account
   const box = <>{card && (ask.kind === 'question' ? <QuestionCard key={ask.id} {...card}/> : <Permission key={ask.id} {...card} repo={view.repo}/>)}
     {view && <Jobs view={view} navigate={navigate}/>}
     {stash.map(aside => <div className="stashrow" key={aside.id}>
-      <button type="button" className="go" title={[say('누르면 입력창으로 돌아옵니다'),aside.text.slice(0,300)].filter(Boolean).join('\n')} disabled={busy} onClick={() => {draft.takeBack(aside); back()}}>
+      <button type="button" className="go" title={[say('누르면 입력창으로 돌아옵니다'),firstWords(aside.text)].filter(Boolean).join('\n')} disabled={busy} onClick={() => {draft.takeBack(aside); back()}}>
         <Icon name={aside.erased ? 'undo' : 'stash'}/><b>{aside.erased ? say('지운 글') : say('치워 둔 글')}</b>
-        <span>{aside.text.replace(/\s+/g,' ') || say('붙인 것 {n}개', {n: aside.files.length + aside.comments.length})}</span></button>
+        <span>{oneLine(aside.text) || say('붙인 것 {n}개', {n: aside.files.length + aside.comments.length})}</span></button>
       <IconButton name="trash" label={say('지우기')} disabled={busy} onClick={() => draft.drop(aside)}/></div>)}
     {!!view?.waiting.length && <div className="waiting" role="list" aria-label={say('전달 대기')}>
     {view.waiting.map(w => <div role="listitem" key={w.seq}><WaitingWord word={w} conversation={view.id} refresh={refresh} fail={setError}/></div>)}</div>}
     <div className="cbox" {...takesFiles(list => {if (!busy) void attachments(list)})}>
     {menu.list}
     {!!comments.length && <div className="cchips">{comments.map((c,i) => <span className="cchip" key={i}>
-      <button className="go" title={commentWords(c).slice(0,300)} onClick={() => c.path || c.canvas ? openComment(c) : setQuoted(c)}>{!c.path && !c.canvas && <Icon name={c.text ? 'comment' : 'quote'}/>}{c.path ? <code>{commentLine(c)}</code> : <b>{commentLine(c)}</b>}<span>· {(c.text || c.quote).replace(/\s+/g,' ')}</span></button>
+      <button className="go" title={firstWords(commentWords(c))} onClick={() => c.path || c.canvas ? openComment(c) : setQuoted(c)}>{!c.path && !c.canvas && <Icon name={c.text ? 'comment' : 'quote'}/>}{c.path ? <code>{commentLine(c)}</code> : <b>{commentLine(c)}</b>}<span>· {oneLine(c.text || c.quote)}</span></button>
       <IconButton name="close" label={say('댓글 빼기')} disabled={busy} onClick={() => draft.change({comments: comments.filter(other => other !== c)})}/></span>)}</div>}
     <Attachments files={files} link={draft.link} remove={remove} unfold={(file,words) => {remove(file); draft.add(words); back()}}/>
     <WordBox {...menu.input} value={text} skills={menu.skills} conversation={view?.id} aria-label={say('메시지')} readOnly={busy}

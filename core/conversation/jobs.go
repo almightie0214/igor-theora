@@ -7,12 +7,13 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 // Job is a background command of a conversation's session, as its agent graph shows it.
 type Job struct {
-	N         uint64    `json:"n"` // unique in the console's life; the panel opens its output by it
-	Command   string    `json:"command"`
+	N         uint64    `json:"n"`       // unique in the console's life; the panel opens its output by it
+	Command   string    `json:"command"` // with its keys hidden: everything that shows it is a screen
 	StartedAt time.Time `json:"started_at"`
 	EndedAt   time.Time `json:"ended_at,omitzero"`
 	Exit      int       `json:"exit_code"`
@@ -32,7 +33,7 @@ const keptJobs = 10
 
 func (x *executor) startJob(w *sandbox.Worker, id, n uint64, line string) {
 	x.l.mu.Lock()
-	x.jobs = append(x.jobs, &Job{N: n, dir: x.plan.dir, Command: line, StartedAt: time.Now(), worker: w, id: id, output: &Screen{}, unread: &jobOutput{}})
+	x.jobs = append(x.jobs, &Job{N: n, dir: x.plan.dir, Command: store.HideKeys(line), StartedAt: time.Now(), worker: w, id: id, output: &Screen{}, unread: &jobOutput{}})
 	x.l.mu.Unlock()
 	x.l.jobsChanged()
 }
@@ -40,7 +41,7 @@ func (x *executor) startJob(w *sandbox.Worker, id, n uint64, line string) {
 // startFront keeps the command the turn waits for, in place of the one before it: its output
 // can be watched while it runs and after it ended, until the next one starts or the session ends.
 func (x *executor) startFront(w *sandbox.Worker, line string) *Job {
-	j := &Job{N: x.l.jobSeq.Add(1), dir: x.plan.dir, Command: line, StartedAt: time.Now(), worker: w, output: &Screen{}}
+	j := &Job{N: x.l.jobSeq.Add(1), dir: x.plan.dir, Command: store.HideKeys(line), StartedAt: time.Now(), worker: w, output: &Screen{}}
 	x.l.mu.Lock()
 	x.front = j
 	if c := x.l.progress.Command; c != nil {

@@ -4,7 +4,7 @@ import { Findings } from './Reviews'
 import { CopyButton, Icon, IconButton } from './icons'
 import { endReason, isRunning, isStopped, type Account, type Decision } from './api'
 import { byteSize, Elapsed, duration, failureName, stageNames, timeOf, type Check, type Detail, type Landing, type Piece, type Round, type Verdict } from './detail'
-import { hideSecrets, withSecrets } from './Secret'
+import { hideSecrets, oneLine, withSecrets } from './Secret'
 import { say } from './text'
 
 const signals: Record<string, string> = {
@@ -102,7 +102,7 @@ function Pieces({ pieces, round, live, navigate, path: taskURL }: { pieces: Piec
       const failed = last && (piece.status === 'blocked' || piece.status === 'error')
       const tone = !last ? 'ring neu' : failed ? 'err' : piece.status === 'done' ? 'ring ok' : piece.status === 'running' && live ? 'run pulse' : piece.status === 'asking' ? 'warn' : 'ring neu'
       const elapsed = last && piece.started_at && (piece.ended_at || live) && <Elapsed start={piece.started_at} end={piece.ended_at} />
-      const command = last && (piece.last_command?.summary || piece.commands?.at(-1)?.command)
+      const command = last && oneLine(piece.last_command?.summary || piece.commands?.at(-1)?.command || '')
       const path = taskURL + '/piece/' + encodeURIComponent(piece.id)
       return <Fragment key={piece.id}><tr className="piece-row" onClick={() => navigate(path)}><td className="c-dot"><i className={'dot ' + tone} title={label} /></td>
         <td className="id" title={piece.id}><a className="piece-link" id={last ? 'piece-' + piece.id : undefined} href={path} aria-label={say('{id} 조각 상세 열기', {id: piece.id})}

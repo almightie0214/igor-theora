@@ -4,6 +4,7 @@ import { rowTime, type Session } from './detail'
 import { OutputPath } from './progress'
 import { commandResult, filters, matches, sessionPath, type Filter, type ShellCommand, type Transcript } from './transcript'
 import { Loading } from './Loading'
+import { firstWords, oneLine, withSecrets } from './Secret'
 import { useRead } from './useRead'
 import { say } from './text'
 
@@ -19,7 +20,7 @@ function Output({ c }: { c: ShellCommand }) {
     {reason && !c.output_tail.some(line => line.includes(reason)) && <div>{reason}</div>}
     {c.stop_text && <div>{c.stop_text}</div>}
     {c.output_tail.length > 0 && <pre className="tail">{c.output_tail.map((line, i) =>
-      <Fragment key={i}>{i > 0 && '\n'}<span className={/^FAIL\b/.test(line) ? 'e' : undefined}>{line}</span></Fragment>)}</pre>}
+      <Fragment key={i}>{i > 0 && '\n'}<span className={/^FAIL\b/.test(line) ? 'e' : undefined}>{withSecrets(line)}</span></Fragment>)}</pre>}
     {c.output_files?.map((f, i) => <OutputPath key={i} {...f}/>)}
     {c.truncated && !c.output_files?.length && <div className="dim">{say('잘림 · {output_bytes}B', {output_bytes: c.output_bytes.toLocaleString()})}</div>}</>
 }
@@ -39,10 +40,10 @@ function SessionRead({task, s, version, receive}: {
 function CommandRow({c, piece}: {c: ShellCommand; piece?: string | null}) {
   const [open, setOpen] = useState(false)
   const expandable = c.network?.length || c.output_tail.length > 0 || c.output_files?.length || c.truncated || c.cut || c.not_run || c.error || c.stop_text
-  const command = <>{piece && <span className="dim">{piece} · </span>}{c.command}</>
+  const command = <>{piece && <span className="dim">{piece} · </span>}{oneLine(c.command)}</>
   return <><tr className={open ? 'open' : ''}>
     <td><time dateTime={c.at} title={c.at}>{rowTime(c.at)}</time></td>
-    <td className="cmd" title={c.command}>{expandable ? <button className="check-toggle" aria-expanded={open}
+    <td className="cmd" title={firstWords(c.command)}>{expandable ? <button className="check-toggle" aria-expanded={open}
       onClick={() => setOpen(!open)}>{command}</button> : command}</td>
     <td className={'command-result ' + (c.stopped ? 'warn' : matches('failed', c) ? 'err' : 'dim')}>{commandResult(c)}</td></tr>
     {open && <tr><td colSpan={3} className="expand"><Output c={c}/></td></tr>}</>

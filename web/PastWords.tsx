@@ -16,7 +16,7 @@ export default function PastWords({conversation, repo, use, close}: {conversatio
   if (read?.data && read.data !== found) setFound(read.data)
   return <Dialog isOpen className="find-win" aria-label={say('지난 말 찾기')} onOpenChange={open => {if (!open) close()}}>
     <SearchList label={say('지난 말 찾기')} placeholder={say('지난 말 찾기')} query={query} setQuery={setQuery} none={found ? undefined : ''} rows={(found || []).map((w, i) => ({
-      id: i + w.conversation, icon: 'undo', name: w.text.replace(/\s+/g, ' '), side: place === 'chat' ? undefined : w.title, title: w.text.slice(0, 300), run: () => use(w.text)}))}>
+      id: i + w.conversation, icon: 'undo', name: w.text, side: place === 'chat' ? undefined : w.title, title: w.text, run: () => use(w.text)}))}>
       <div className="find-kinds" role="group" aria-label={say('찾을 것')} onMouseDown={e => e.preventDefault()}>
         {places.map(([id, name]) => <button key={id} aria-pressed={id === place} onClick={() => setPlace(id)}>{name}</button>)}</div>
     </SearchList>
