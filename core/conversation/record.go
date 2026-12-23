@@ -25,8 +25,11 @@ func (l *live) record(ev session.Event) {
 		l.recordDelta(*ev.Delta)
 	case ev.Response != nil:
 		l.leftover(ev.CLICleanupError())
-		if err := l.Store.ConversationUsage(l.c.ID, "assistant", *ev.Response); err != nil {
+		if err := l.spend("assistant", *ev.Response); err != nil {
 			l.cancel(err)
+		}
+		if !ev.Memo {
+			l.answeredBy(*ev.Response)
 		}
 	case ev.Refused != nil:
 		if err := l.notice(l.c.ID, ev.Refused.Line(), nil); err != nil {
@@ -90,6 +93,7 @@ func (l *live) recordIdle(interrupted bool) {
 	l.stream = nil
 	l.preparing = false
 	l.idle, l.stopped = true, interrupted
+	l.turnEnded(interrupted)
 	l.progress = Progress{}
 	if l.pending == nil {
 		l.status("idle", "기다림")

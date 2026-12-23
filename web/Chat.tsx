@@ -2,10 +2,11 @@ import { GrantAccess } from './Sandbox'
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { conversationEndpoint, conversationPath, endReason, errorText, isRunning, isStopped, panelPath, request, taskEndpoint, type Task } from './api'
-import { taskDot, type Answer, type Item, type Pending, type View } from './conversation'
+import { taskDot, type Answer, type Item, type Pending, type Spent, type ToolCall, type View } from './conversation'
 import { useNow } from './Quota'
 import { ago, Clock, dayLabel, duration, failureName, stageNames, timeOf, type Detail } from './detail'
 import { VisibleClock } from './VisibleClock'
+import { Sources, SpentLine } from './AnswerFoot'
 import { useActions } from './actions'
 import { CopyButton, Icon, IconButton } from './icons'
 import { FileChips } from './FileChips'
@@ -18,7 +19,7 @@ import { QuestionLine } from './Question'
 import { RestoreTurn } from './RestoreTurn'
 import { VisualFigure, type Visual } from './Render'
 import { Selected } from './Selected'
-import { deeds, Steps } from './Steps'
+import { deeds, pagesOf, Steps } from './Steps'
 import { useRead } from './useRead'
 import { ChatOutline } from './ChatOutline'
 import type { AddComment } from './Code'
@@ -249,7 +250,19 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
     for (const it of run.slice(0, -1)) within.add(it)
     run = []
   }
+  // The end of a turn tells under its last answer what it took and where it read.
+  const ends = new Map<Item, {spent: Spent; pages: string[]}>()
+  let answer: Item | undefined, calls: ToolCall[] = []
   for (const {item: it,turn,line} of rows) {
+    if (!line) {
+      if (it.kind === 'human') answer = undefined
+      else if (it.kind === 'assistant') answer = it
+      calls.push(...it.calls ?? [])
+      if (it.spent) {
+        if (answer && !it.spent.stopped) ends.set(answer,{spent:it.spent,pages:pagesOf(calls)})
+        answer = undefined; calls = []
+      }
+    }
     if (it.kind === 'assistant' && !line) run.push(it)
     else if (line || it.kind !== 'tools' || isOpen(turn) || visual && it.calls?.some(c => c.visual)) closeRun()
   }
@@ -259,6 +272,7 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
   function messageMeta(it: Item) {
     return <span className="message-meta">
       <time dateTime={it.recorded_at}>{timeOf(it.recorded_at)}{it === latest && <Elapsed at={it.recorded_at}/>}</time>
+      {ends.has(it) && <SpentLine spent={ends.get(it)!.spent} model/>}
       <CopyButton text={passage.get(it) ?? it.text ?? ''} label={it.kind === 'human' ? say('내 메시지 복사') : say('답변 복사')}/>
       {it.kind === 'assistant' && <MoreCopies text={passage.get(it) ?? ''} last={it === lastAnswer ? undefined : passage.get(lastAnswer!)}
         address={location.origin+conversationPath(view.id)+'#item-'+it.id}/>}
@@ -272,7 +286,9 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
         {!!it.files?.length && <FileChips files={it.files}/>}
         {it.restorable && <RestoreTurn conversation={view.id} seq={it.seq!} files={it.file_restore} refresh={refresh}/>}</div></div>
       case 'assistant': return within.has(it) ? <div className="msg within"><Markdown text={it.text || ''}/></div>
-        : <div className="msg"><Markdown text={it.text || ''}/>{messageMeta(it)}</div>
+        : <div className="msg"><Markdown text={it.text || ''}/>{!!ends.get(it)?.pages.length && <Sources pages={ends.get(it)!.pages}/>}{messageMeta(it)}</div>
+      case 'done': return it.spent!.stopped ? <div className="flow"><Icon name="stop"/><span>{say('사용자가 멈춤')}</span>
+        <span className="message-meta"><SpentLine spent={it.spent!}/></span></div> : null
       case 'tools': {
         // A drawing shows whether or not its turn is open.
         const drawings = (it.calls || []).flatMap(c => c.visual ? [{id: c.id, title: c.visual}] : [])

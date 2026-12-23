@@ -35,6 +35,7 @@ type Item struct {
 	Delivered   *string         `json:"delivered_at"`
 	Withdrawn   bool            `json:"withdrawn,omitzero"`
 	Calls       []Step          `json:"calls,omitempty"`
+	Spent       *Spent          `json:"spent,omitempty"`
 }
 
 // FileLink names a file a person attached and where the console reads it.
@@ -346,6 +347,8 @@ func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Eve
 		it.Delivered = at
 	case "task":
 		it.Task = data.Task
+	case "done":
+		return it, json.Unmarshal(event.Data, &it.Spent)
 	case "notice":
 		it.Text = cmp.Or(data.Shown, data.Text)
 		it.Grants = e.access.active(data.Grants)

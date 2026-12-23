@@ -64,6 +64,12 @@
 .msg:is(:hover,:focus-within) .more-copies>.ib{opacity:1}
 @media(hover:none){.more-copies>.ib[aria-expanded=false]{opacity:1}}
 .more-copies .menu{left:0;bottom:calc(100% + 4px);box-shadow:0 6px 20px rgb(0 0 0/.16)}
+.message-meta .tm{white-space:nowrap;cursor:default}
+.message-meta .tm::before{content:"· "}
+.srcs{position:relative;display:flex;flex-wrap:wrap;gap:4px;margin:0 0 6px}
+.srcs>button{height:24px;padding:0 8px;border:1px solid var(--line);border-radius:12px;background:none;color:var(--soft);font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
+.srcs>button:hover{background:var(--hover);color:var(--ink)}
+.srcs .menu{left:0;bottom:calc(100% + 4px);width:min(380px,100%);max-height:40vh;overflow:auto;box-shadow:0 6px 20px rgb(0 0 0/.16)}
 .msg.me .message-meta{align-self:flex-end;text-align:right;flex-direction:row-reverse}
 .msg.me .message-meta time span{display:block}
 .msg.me .message-meta time span::before{content:none}

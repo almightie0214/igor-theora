@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -58,7 +59,14 @@ func (s *chatSession) chatInterrupt() {
 	waitConsole(s.t, s.events, "interrupted conversation to return to idle", func() bool { return s.view(s.path).Status == "idle" })
 }
 
+// using gives a reply the tokens its provider reports.
+func using(r codex.Response, input, cached, output int) codex.Response {
+	r.Usage = codex.Usage{Input: input, CachedInput: cached, Output: output}
+	return r
+}
+
 // Behavior 4: the assistant receives words at the chosen time and end-of-turn words stay queued after interruption.
+// Each turn tells what it took, and that the person stopped it.
 func TestSRTChatChooseDelivery(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
@@ -72,13 +80,13 @@ func TestSRTChatChooseDelivery(t *testing.T) {
 	s.chatDelivery(now, "now")
 	s.chatQueue(later, false)
 	s.chatDelivery(later, "later")
-	working.reply <- testdir.CallReply("read", "path", "CLAUDE.md")
+	working.reply <- using(testdir.CallReply("read", "path", "CLAUDE.md"), 900, 600, 30)
 	during := receive(t, provider, s.events, "conversation request")
 	if !testdir.HasMessage(during.input, "user", now) || testdir.HasMessage(during.input, "user", later) {
 		t.Fatal("the in-progress turn received the wrong words")
 	}
 	const finished = "The contract review is complete."
-	during.reply <- testdir.Text(finished)
+	during.reply <- using(testdir.Text(finished), 1000, 900, 12)
 	after := receive(t, provider, s.events, "conversation request")
 	if !testdir.HasMessage(after.input, "assistant", finished) || !testdir.HasMessage(after.input, "user", later) {
 		t.Fatal("the deferred word did not reach the turn after the review")
@@ -86,7 +94,27 @@ func TestSRTChatChooseDelivery(t *testing.T) {
 	const held = "Send the cover estimate after this turn."
 	s.chatQueue(held, true)
 	s.chatInterrupt()
-	for _, w := range s.view(s.path).Waiting {
+	v := s.view(s.path)
+	var took []conversation.Spent
+	for _, i := range v.Items {
+		if i.Spent != nil {
+			took = append(took, *i.Spent)
+		}
+	}
+	if len(took) != 3 {
+		t.Fatalf("turns told: %+v", took)
+	}
+	full, stopped := took[1], took[2]
+	full.Milliseconds, stopped.Milliseconds = 0, 0
+	want := conversation.Spent{Provider: v.Model.Provider, Model: v.Model.Model, Effort: v.Model.Effort, Stopped: true}
+	if stopped != want {
+		t.Errorf("the stopped turn took %+v, want %+v", stopped, want)
+	}
+	want.Stopped, want.NewInput, want.CachedInput, want.Output = false, 400, 1500, 42
+	if full != want {
+		t.Errorf("the finished turn took %+v, want %+v", full, want)
+	}
+	for _, w := range v.Waiting {
 		if w.Body == held && w.Delivery == "later" {
 			return
 		}

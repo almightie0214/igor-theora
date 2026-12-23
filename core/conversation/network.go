@@ -23,7 +23,7 @@ func (l *live) actionJudge(call bool) judge.Checker {
 		if call {
 			l.serve("judge")
 		}
-		return l.Store.ConversationUsage(l.c.ID, "judge", response)
+		return l.spend("judge", response)
 	}
 	return checker
 }

@@ -129,7 +129,7 @@ func (l *live) runIsolated(ctx context.Context, usageRole, dir string, s session
 		}
 		l.leftover(e.CLICleanupError())
 		l.serve(usageRole)
-		if err := l.Store.ConversationUsage(l.c.ID, usageRole, *e.Response); err != nil {
+		if err := l.spend(usageRole, *e.Response); err != nil {
 			cancel(err)
 		}
 		if record != nil {

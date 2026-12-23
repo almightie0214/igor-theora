@@ -61,11 +61,15 @@ export interface ToolCall {
   /** What the judge decided, with a score from 0 to 1 for each question. */
   judge?: {effect: 'allow' | 'deny' | 'ask'; model: string; scores: Record<string,number>}
 }
+/** What a turn took. new_input is the input no cache held; stopped: the person ended the turn. */
+export interface Spent {provider?: string; model?: string; effort?: string; ms: number; new_input: number; cached_input: number; output: number; stopped?: boolean}
 export interface GrantRequest {ticket: string; path: string; tree: boolean}
 export interface Item {
   restorable?: boolean; file_restore?: boolean
   id: number; kind: string; text?: string; seq?: number; images?: string[]; files?: {name: string; url: string}[]; task?: string; recorded_at: string
   grants?: GrantRequest[]; message_id?: number; delivered_at?: string; withdrawn?: boolean; calls?: ToolCall[]; data?: Pending | Answer
+  /** The end of a turn. */
+  spent?: Spent
 }
 export interface Todo {body: string; status: 'todo' | 'doing' | 'done'; source_seq?: number}
 /** A turn that changed files; its backup holds them as they were before. */

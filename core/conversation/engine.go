@@ -110,6 +110,7 @@ type live struct {
 	answer          chan askResult
 	stream          []StreamPart
 	progress        Progress
+	turn            Spent // what the turn took so far
 	pausedAt        time.Time
 	cancel          context.CancelCauseFunc
 	approvedTask    *taskArgs
@@ -399,6 +400,9 @@ func (e *Engine) startLocked(c store.Conversation, branch string) {
 		if e.ctx.Err() != nil || errors.Is(err, errSessionEnd) {
 			l.status("idle", "기다림")
 		} else if err != nil {
+			l.mu.Lock()
+			l.turnEnded(false)
+			l.mu.Unlock()
 			l.status("error", e.language().Error(err))
 		}
 		delete(e.active, c.ID)

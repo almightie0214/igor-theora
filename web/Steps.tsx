@@ -137,7 +137,7 @@ function Found({text}: {text: string}) {
     {!!items.length && <ul>{items.map((item, i) => <li key={i}>{item}</li>)}</ul>}
     {quotes.map((q, i) => <blockquote key={i}>{q.text}</blockquote>)}</div>
 }
-export const PageLink = ({url}: {url: string}) => <a className="srcrow" href={url} target="_blank" rel="noreferrer"><span>{siteOf(url)}</span><small>{url}</small></a>
+export const PageLink = ({url, role}: {url: string; role?: string}) => <a className="srcrow" role={role} href={url} target="_blank" rel="noreferrer"><span>{siteOf(url)}</span><small>{url}</small></a>
 
 const Values = ({input}: {input?: Record<string, unknown>}) => {
   const rows = Object.entries(input ?? {}).filter(([, v]) => v !== '' && v != null)

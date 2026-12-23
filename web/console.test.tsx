@@ -948,14 +948,26 @@ it('한 턴이 한 일은 말 아래 한 줄로 세어 보이고, 누르면 원�
       call(11, 'web', 'sowing dates', {name: 'web_search', model: 'claude-haiku-5-5', pages: ['https://garden.test/basil', 'https://www.seeds.test/when']}),
       call(12, 'mcp', 'almanac/moon')]},
     {id: 13, kind: 'assistant', text: 'The order is unchanged.', recorded_at: stamp},
+    {id: 113, kind: 'done', recorded_at: stamp, spent: {provider: 'anthropic', model: 'claude-opus-5-6', effort: 'high', ms: 192000, new_input: 31400, cached_input: 412000, output: 9800}},
     {id: 14, kind: 'human', seq: 2, text: 'Check the labels.', recorded_at: stamp},
     {id: 15, kind: 'tools', recorded_at: stamp, calls: [call(15, 'read', '/orchard/labels.txt')]},
+    {id: 16, kind: 'done', recorded_at: stamp, spent: {ms: 11000, new_input: 0, cached_input: 0, output: 0, stopped: true}},
   ]}))
   await element('main p', 'The order is unchanged.')
   const lines = () => [...document.querySelectorAll('.chat :is(.toolsum, .wk, .msg)')].map(node => told(node.querySelector(':scope > div') ?? node))
   const deeds = '파일 1개 고침 · 명령 1번 · 파일 1개 읽음 · 1번 찾음 · 웹 2곳 읽음 · 도구 1번'
   const shut = ['Sort the seeds.', deeds, 'Checking the seed list.', 'Kept the original order.', 'The order is unchanged.', 'Check the labels.', '파일 1개 읽음']
   expect(lines()).toEqual(shut)
+  // The last answer of a turn says what it took and where it read; a stopped turn says so in its own line.
+  const metas = [...document.querySelectorAll('.message-meta')].map(node => [...node.querySelectorAll('.tm')].map(told)).filter(took => took.length)
+  expect(metas).toEqual([['claude opus 5.6 high', '3분 12초', '토큰 41.2k'], ['11초']])
+  expect(told(await element('.flow', '사용자가 멈춤'))).toContain('11초')
+  const source = await element('.srcs button', 'garden.test')
+  source.click()
+  await element('.srcs [role=menuitem]', 'garden.test')
+  expect([...document.querySelectorAll('.srcs [role=menuitem]')].map(node => node.getAttribute('href'))).toEqual(['https://garden.test/basil', 'https://www.seeds.test/when'])
+  source.click()
+  await vi.waitFor(() => expect(document.querySelector('.srcs [role=menu]')).toBeNull())
   const summary = await element('.toolsum', deeds)
   summary.click()
   await element('.wk', 'almanac')
