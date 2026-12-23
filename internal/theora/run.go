@@ -96,6 +96,12 @@ func (a *consoleAPI) startDetached(ctx context.Context, id string) error {
 			if err := leave(); err != nil {
 				a.output.report(lang.Textf("Task %s 실행 잠금 해제 실패", id), err)
 			}
+			if a.ctx.Err() != nil {
+				return
+			}
+			if err := taskloop.EndDeadRun(a.db, id); err != nil && !errors.Is(err, store.ErrTaskMissing) {
+				a.output.report(lang.Textf("Task %s 멈춤 기록 실패", id), err)
+			}
 			return
 		}
 		exit := errors.Join(cmd.Wait(), leave())

@@ -793,7 +793,7 @@ func processSessionFolders(t *testing.T, home, profile, repo string, diagnostics
 	return c, path, box, worker
 }
 
-// Behavior D8: killing the console leaves an unanswered question and the next console records idle.
+// Behavior D8: a console that ends breaks an unanswered question off. The next one shows why, and trying again goes on.
 func TestSRTProcessRestartQuestion(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
@@ -821,17 +821,23 @@ func TestSRTProcessRestartQuestion(t *testing.T) {
 	c := startConsole(t, home, profile, model)
 	events := c.events(t.Context(), cursor)
 	for {
-		ev := events.next(t, "startup idle status")
-		if ev.Kind == "status" && strings.Contains(ev.Data, `"role":"idle"`) {
+		ev := events.next(t, "startup error status")
+		if ev.Kind == "status" && strings.Contains(ev.Data, `"role":"error"`) {
 			break
 		}
 	}
-	v := c.view(s.path)
+	var v conversation.View
+	c.get(s.path, &v)
 	checkRestartActivity(t, before.ActiveAt, v.ActiveAt)
 	var rows []conversation.ListEntry
 	c.get("/api/conversations", &rows)
-	if len(rows) != 2 || rows[0].ID != filepath.Base(failed) || rows[0].Status != "error" || rows[1].Status != "idle" || rows[1].AskID != "" || v.Status != "idle" || v.Pending != nil {
-		t.Fatal("restart left an active card")
+	if len(rows) != 2 || v.Status != "error" || v.Pending != nil || string(v.Failure) != `{"kind":"console"}` {
+		t.Fatalf("restart left an active card or no reason: %s %s", v.Status, v.Failure)
+	}
+	for _, row := range rows {
+		if row.Attention.State != "wait" || row.Attention.Kind != "error" {
+			t.Fatalf("list: %+v", row.Attention)
+		}
 	}
 	askEvent(t, v, "question", id, "")
 	for _, it := range v.Items {
@@ -839,7 +845,7 @@ func TestSRTProcessRestartQuestion(t *testing.T) {
 			t.Fatal("restart created an answer")
 		}
 	}
-	c.sendMessage(s.path, "Choose again.")
+	c.call("POST", s.path+"/retry", nil, 200)
 	next := receive(t, provider, events, "resumed turn")
 	if !strings.Contains(testdir.ToolOutput(next.input, ""), "error: 하네스가 다시 시작되어 이 호출의 결과를 알 수 없다.") {
 		t.Fatal("missing restart tool result")

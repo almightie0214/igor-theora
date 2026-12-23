@@ -1,0 +1,19 @@
+/* The list of conversations and Tasks beside every screen. */
+.task-scroll { padding-bottom: 12px }
+.shead.section { min-height: 24px }
+.sfold { display: flex; align-items: center; gap: 4px; border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; min-width: 0 }
+.sfold > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.sfold svg.i { width: 12px; height: 12px; opacity: 0; color: var(--muted) }
+.sfold:is(:hover,:focus-visible) svg.i, .sfold[aria-expanded=false] svg.i { opacity: 1 }
+.shead .n { color: var(--muted); font-weight: 400; margin-left: 2px }
+/* what is asked stands under the title */
+.task-scroll .srow.two { height: auto; flex-wrap: wrap; padding-block: 5px; row-gap: 0 }
+.srow .l2 { flex: 0 0 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 17px }
+.srow .l2.mono { font: 11.5px/17px var(--mono) }
+.conv .fold { inset: 2px auto auto 4px; height: 24px }
+.nextb { display: inline-flex; flex-direction: row; align-items: center; width: auto; height: 28px; padding: 0 6px; gap: 4px; font-size: 12px; white-space: nowrap }
+.nextb b { font-weight: 600 }
+@media (max-width:759.98px) {
+  .frame .sfold { min-height: 32px }
+  .conv .fold { top: 0; height: 44px }
+}

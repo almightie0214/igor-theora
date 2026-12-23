@@ -82,7 +82,7 @@ it('프로젝트 전체 시작과 정지는 확인한 Task만 처리하고 실�
   const active = {...task, id: 'T-14', title: '실행 중 Task', status: 'running', display_status: 'running'}
   const passed = {...retry, id: 'T-15', title: '착륙한 Task', end_reason: 'passed'}
   const rows = [task, retry, active, passed, other].map(row => ({...row}))
-  const update = () => reply('/api/tasks', rows)
+  const update = () => reply('/api/tasks', rows.map(row => ({...row, attention: {state: row.display_status === 'running' ? 'work' : 'seen'}})))
   update()
   const requests: string[] = []
   for (const row of rows) for (const action of ['run', 'stop']) {
@@ -111,7 +111,7 @@ it('프로젝트 전체 시작과 정지는 확인한 Task만 처리하고 실�
   expect(error.closest('li')?.textContent).toContain(retry.id)
   expect(requests.toSorted()).toEqual([task.id, retry.id].map(id => 'POST /api/tasks/' + id + '/run').toSorted())
   ;(await button('닫기')).click()
-  await element('nav button[title="' + task.id + ' ' + task.title + '"]', '회차')
+  await element('nav button[title="' + task.id + ' ' + task.title + '"]:has(.dot.run)')
   ;(await button('Task 전체 정지')).click()
   dialog = await element('dialog', active.id)
   expect(dialog.textContent).toContain(task.id)

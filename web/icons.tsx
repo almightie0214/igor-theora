@@ -10,7 +10,7 @@ import {
   User, Box, Shield, Plug, Book, ChartColumn, SlidersHorizontal, Inbox,
   ArrowLeft, SquareTerminal, Layers, Diff, Activity, Check, Clock, Hourglass, Zap, CircleAlert, CircleQuestionMark,
   Brain, Globe, FileText, FilePenLine, ChevronsDownUp, ArrowRightLeft, ListTree,
-  ArchiveRestore, Maximize2, Minimize2, WrapText, Quote, Ellipsis, Image, Link, Table, ChartLine, ChartPie, ZoomIn, ZoomOut, Star, GitBranch, Archive,
+  ArchiveRestore, Maximize2, Minimize2, WrapText, Quote, Ellipsis, Image, Link, Table, ChartLine, ChartPie, ZoomIn, ZoomOut, Star, GitBranch, Archive, StepForward,
 } from 'lucide-react'
 import { say } from './text'
 
@@ -34,7 +34,7 @@ const shapes = {
   stash: ArchiveRestore, max: Maximize2, min: Minimize2,
   wrap: WrapText, quote: Quote, more: Ellipsis, image: Image, link: Link, table: Table, line: ChartLine, pie: ChartPie, zoomin: ZoomIn, zoomout: ZoomOut,
   think: Brain, globe: Globe, fread: FileText, fedit: FilePenLine, fold: ChevronsDownUp, rows: ListTree, swap: ArrowRightLeft,
-  star: Star, branch: GitBranch, archive: Archive,
+  star: Star, branch: GitBranch, archive: Archive, next: StepForward,
 }
 export type Shape = keyof typeof shapes
 

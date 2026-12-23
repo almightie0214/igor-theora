@@ -138,6 +138,7 @@ func (a *consoleAPI) openItem(r *http.Request) error {
 	if err = p.restore(r.Context(), a.db, item.PackHash); err != nil {
 		return lang.Errorf("%s 되살리기 실패: %w", item.ID, err)
 	}
+	a.attend(item.ID)
 	a.settingsChanged()
 	return nil
 }

@@ -32,7 +32,7 @@ type consoleAPI struct {
 	output                 *consoleOutput
 	ctx                    context.Context
 	conversations          *conversation.Engine
-	streams                map[chan string]bool
+	streams                map[chan string]bool // true for a screen in the background, which hears only of new states
 	db                     *store.Store
 	addr, home, executable string
 	profile                string
@@ -194,6 +194,10 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 	if err != nil {
 		return nil, "", nil, err
 	}
+	seen, err := db.LastEventID()
+	if err != nil {
+		return nil, "", nil, err
+	}
 	pushClient := http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	if client != nil {
 		pushClient.Transport = client.Transport
@@ -208,7 +212,7 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 	api.retaining = make(map[string]*itemLock)
 	api.catalogJobs = make(map[string]*catalogJob)
 	api.mcpTests, api.mcpLogging, api.mcpStates = map[string]mcpTest{}, map[string]*mcpLoginWait{}, map[string]*mcpLoginWait{}
-	api.wg.Go(func() { api.watch(ctx, cursor) })
+	api.wg.Go(func() { api.watch(ctx, cursor, seen) })
 	return api, token, func() {
 		api.catalogMu.Lock()
 		cancel()
@@ -337,7 +341,7 @@ func publishPort(f *os.File, port uint16) error {
 	return f.Truncate(int64(1 + len(data)))
 }
 
-func (a *consoleAPI) watch(ctx context.Context, cursor store.PushCursor) {
+func (a *consoleAPI) watch(ctx context.Context, cursor store.PushCursor, seen int64) {
 	var sends sync.WaitGroup
 	var stages map[string]string
 	defer sends.Wait()
@@ -348,6 +352,9 @@ func (a *consoleAPI) watch(ctx context.Context, cursor store.PushCursor) {
 		err := a.db.WaitChange(ctx)
 		if err == nil {
 			stages, err = a.publishStages(stages)
+		}
+		if err == nil {
+			seen, err = a.conversations.Follow(seen)
 		}
 		a.mu.Lock()
 		a.waitErr = err

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -35,8 +34,12 @@ type Conversation struct {
 	Dir    string            `json:"-"`
 	Status string            `json:"status"`
 	Error  string            `json:"error,omitempty"`
-	Unread bool              `json:"unread"`
-	Pinned bool              `json:"pinned,omitzero"`
+	// Unread says that the last answer, or the error that ended the conversation, came after the person last looked.
+	Unread bool `json:"-"`
+	// StatusAt is when the status last changed, and Answer how the last reply starts.
+	StatusAt string `json:"-"`
+	Answer   string `json:"-"`
+	Pinned   bool   `json:"pinned,omitzero"`
 	// Draft marks words left in the message box.
 	Draft bool        `json:"draft,omitzero"`
 	Usage UsageTotals `json:"usage"`
@@ -143,35 +146,60 @@ func (s *Store) CreateConversation(repo, task, parentDir, mode string, model con
 	return c, err
 }
 
-const conversationColumns = `SELECT c.id,repo,coalesce(task_id,''),title,created_at,active_at,seen_at,mode,model,dir,
- coalesce(c.archived_status,(SELECT role FROM events WHERE conversation_id=c.id AND kind='status' ORDER BY id DESC LIMIT 1),'preparing'),
- coalesce((SELECT CASE WHEN role='error' THEN summary END FROM events WHERE conversation_id=c.id AND kind='status' ORDER BY id DESC LIMIT 1),''),
- coalesce((SELECT role='assistant' AND recorded_at>c.seen_at FROM events WHERE conversation_id=c.id AND kind='turn' AND role IN ('assistant','human') ORDER BY id DESC LIMIT 1),0),
+const conversationColumns = `SELECT c.id,c.repo,coalesce(c.task_id,''),c.title,c.created_at,c.active_at,c.seen_at,c.mode,c.model,c.dir,
+ coalesce(c.archived_status,s.role,'preparing'),iif(s.role='error',s.summary,''),coalesce(s.recorded_at,c.created_at),coalesce(a.summary,''),
+ iif(s.role='error',s.recorded_at>c.seen_at,coalesce(a.recorded_at>c.seen_at,0) AND NOT EXISTS(
+  SELECT 1 FROM events WHERE conversation_id=c.id AND role='human' AND kind='turn' AND id>a.id)),
  EXISTS(SELECT 1 FROM pins WHERE conversation_id=c.id),EXISTS(SELECT 1 FROM drafts WHERE conversation_id=c.id AND place='input'),
- (SELECT ` + usageTotals + ` FROM usage WHERE conversation_id=c.id),opened_at,archived FROM conversation_list c`
+ (SELECT ` + usageTotals + ` FROM usage WHERE conversation_id=c.id),c.opened_at,c.archived FROM conversation_list c
+ LEFT JOIN events s ON s.id=(SELECT max(id) FROM events WHERE conversation_id=c.id AND kind='status')
+ LEFT JOIN events a ON a.id=(SELECT max(id) FROM events WHERE conversation_id=c.id AND role='assistant' AND kind='turn')`
 
-func readConversations(db queryer, query, key string) ([]Conversation, error) {
+func readConversations(db queryer, query string, keys ...any) ([]Conversation, error) {
 	return readRows(db, conversationColumns+query, func(r *sql.Rows, c *Conversation) error {
 		var model []byte
-		if err := r.Scan(&c.ID, &c.Repo, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &model, &c.Dir, &c.Status, &c.Error, &c.Unread, &c.Pinned, &c.Draft, &c.Usage, &c.OpenedAt, &c.Archived); err != nil {
+		if err := r.Scan(&c.ID, &c.Repo, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &model, &c.Dir, &c.Status, &c.Error, &c.StatusAt, &c.Answer, &c.Unread, &c.Pinned, &c.Draft, &c.Usage, &c.OpenedAt, &c.Archived); err != nil {
 			return err
 		}
 		return json.Unmarshal(model, &c.Model)
-	}, key)
+	}, keys...)
 }
 
-func (s *Store) Conversations(project string) ([]Conversation, error) {
-	if project != "" {
-		project = fileio.NormalizedPath(project)
+func (s *Store) Conversations() ([]Conversation, error) {
+	return readConversations(s.db, " ORDER BY c.active_at DESC,c.id")
+}
+
+// Attended reads the live conversations and Tasks among ids, or all of them without any. A Task brings the
+// conversations that commissioned it or are about it, and a conversation its Tasks.
+func (s *Store) Attended(ids []string) ([]Conversation, []TaskSummary, error) {
+	conversations, err := readConversations(s.db, ` WHERE NOT c.archived AND (?1='null' OR c.id IN (SELECT value FROM json_each(?1)) OR c.task_id IN (SELECT value FROM json_each(?1))
+ OR c.id IN (SELECT origin_conversation FROM tasks WHERE id IN (SELECT value FROM json_each(?1))))`, jsonText{ids})
+	if err != nil {
+		return nil, nil, err
 	}
-	rows, err := readConversations(s.db, " WHERE (?1='' OR repo=?1) ORDER BY active_at DESC,id", project)
-	// Conversations that need a look or are still answering come first; the rest stay newest first.
-	slices.SortStableFunc(rows, func(a, b Conversation) int { return cmp.Compare(quiet(a), quiet(b)) })
-	return rows, err
+	if ids != nil {
+		for _, c := range conversations {
+			ids = append(ids, c.ID)
+		}
+	}
+	tasks, err := s.summaries(s.db, `WHERE NOT archived AND (?1='null' OR id IN (SELECT value FROM json_each(?1)) OR origin_conversation IN (SELECT value FROM json_each(?1))
+ OR id IN (SELECT task_id FROM conversations WHERE id IN (SELECT value FROM json_each(?1)))) ORDER BY created_at,id`, jsonText{ids})
+	return conversations, tasks, err
 }
 
-// EndLeftTurns closes turns left behind when the previous console died, with the leave given for them.
-func (s *Store) EndLeftTurns() error {
+// ChangedItems lists the conversations and Tasks with new events that can change what they show, and moves the cursor.
+func (s *Store) ChangedItems(after int64) ([]string, int64, error) {
+	newest, err := s.LastEventID()
+	if err != nil || newest == after {
+		return nil, after, err
+	}
+	ids, err := readRows(s.db, `SELECT DISTINCT coalesce(conversation_id,task_id) FROM events WHERE id>? AND id<=?
+ AND (conversation_id IS NOT NULL OR kind IN ('task_status','decision','round_start'))`, func(r *sql.Rows, id *string) error { return r.Scan(id) }, after, newest)
+	return ids, newest, err
+}
+
+// EndLeftTurns closes turns left behind when the previous console died, with the leave given for them, and says why.
+func (s *Store) EndLeftTurns(why string, failure any) error {
 	return s.write(func(tx *sql.Tx) error {
 		// The end comes right after what the conversation did last, as the turn's does below.
 		if err := endLeave(tx, "", "conversation_id IS NOT NULL"); err != nil {
@@ -185,7 +213,7 @@ func (s *Store) EndLeftTurns() error {
 			return err
 		}
 		for _, c := range turns {
-			if err := conversationEvent(tx, c.id, "idle", "status", "기다림", c.activeAt, nil); err != nil {
+			if err := conversationEvent(tx, c.id, "error", "status", why, c.activeAt, failure); err != nil {
 				return err
 			}
 		}
@@ -193,14 +221,8 @@ func (s *Store) EndLeftTurns() error {
 	})
 }
 
-func quiet(c Conversation) int {
-	if c.Status == "asking" || c.Status == "error" || c.Status == "working" || c.Status == "preparing" {
-		return 0
-	}
-	return 1
-}
 func (s *Store) Conversation(id string) (Conversation, error) {
-	rows, err := readConversations(s.db, " WHERE id=? AND NOT archived", id)
+	rows, err := readConversations(s.db, " WHERE c.id=? AND NOT c.archived", id)
 	if err == nil && len(rows) == 0 {
 		err = sql.ErrNoRows
 	}
@@ -208,9 +230,6 @@ func (s *Store) Conversation(id string) (Conversation, error) {
 		return Conversation{}, err
 	}
 	return rows[0], nil
-}
-func (s *Store) SeeConversation(id string) error {
-	return changedOne(s.exec("UPDATE conversations SET seen_at=active_at WHERE id=?", id))
 }
 func (s *Store) SetConversationMode(id, mode string) error {
 	return changedOne(s.exec("UPDATE conversations SET mode=? WHERE id=?", mode, id))

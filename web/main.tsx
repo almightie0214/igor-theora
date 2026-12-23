@@ -1,6 +1,6 @@
 import type { GrantRequest } from './conversation'
 import { GrantAccess } from './Sandbox'
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { InternationalizationProvider } from '@astryxdesign/core/i18n'
 import koKR from '@astryxdesign/core/locales/ko-KR.generated.js'
@@ -15,6 +15,7 @@ import './conversation.css'
 import './steps.css'
 import './markdown.css'
 import { act, listenKeys, tip, useActions } from './actions'
+import { Busy, listItems, queueOf, Standing, type Attentions } from './attention'
 import { Chat, type CardContent, type VisualActions } from './Chat'
 import { ChatError } from './ChatError'
 import { pageDragType } from './Attachments'
@@ -31,21 +32,21 @@ import { ConversationChanges } from './Changes'
 import { commentKey, type PanelComment } from './Code'
 import { type Conversation, type View } from './conversation'
 import { readRoute, screenKey, type Section } from './route'
-import { errorText, isStopped, loginNotice, onLoginRequired, type AccountList, type Project, type Task, conversationEndpoint, conversationPath, panelPath, request, taskPath, isRunning, taskEndpoint } from './api'
+import { errorText, loginNotice, onLoginRequired, type AccountList, type Project, type Task, conversationEndpoint, conversationPath, panelPath, request, taskPath, isRunning, taskEndpoint } from './api'
 import { theme } from './theme'
 import { Tips } from './Tips'
 import { Toast, toast } from './Toast'
 import { beep } from './sound'
 import { Loading, LoadingChat } from './Loading'
 import { connectEvents, streamParts, type StreamPart } from './events'
-import { activeChat, Sidebar } from './Sidebar'
+import { Sidebar } from './Sidebar'
 import { Panel, ErrorBand } from './Panel'
 import { PermissionSettings } from './PermissionSettings'
 import { ModelSettings } from './ModelSettings'
 import { Accounts } from './Accounts'
 import { Usage } from './Usage'
 import { DesktopStatus, useDesktop } from './Desktop'
-import { TitleBar } from './TitleBar'
+import { NextButton, TitleBar } from './TitleBar'
 import { GeneralSettings } from './GeneralSettings'
 import { PreferencesContext, useSavedPreferences } from './preferences'
 import { draftOf } from './draft'
@@ -56,8 +57,8 @@ import { Inbox } from './Inbox'
 import { TokenUsage } from './TokenUsage'
 import type { Detail } from './detail'
 import { IconButton } from './icons'
-import { useEscape } from './menu'
-import { mainMin, panelMin, panelWidth, readPreference, savePreference, sideClamp, sideMax, sideMin } from './layout'
+import { readPreference, savePreference } from './layout'
+import { useColumns, useViewWidth } from './useColumns'
 import { useRead } from './useRead'
 import { locale, say } from './text'
 import type { FindKind } from './Find'
@@ -78,6 +79,11 @@ function moveArea(by: number) {
   ;(first || area)?.focus({preventScroll: true})
 }
 
+function onVisibility(update: () => void) {
+  document.addEventListener('visibilitychange', update)
+  return () => document.removeEventListener('visibilitychange', update)
+}
+
 function App({desktop}: {desktop: boolean}) {
   const [route, setRoute] = useState(() => readRoute())
   const settingsPage = route.settings
@@ -87,14 +93,10 @@ function App({desktop}: {desktop: boolean}) {
   // The folder a new conversation starts in: the last chosen, an empty string for no project, or none chosen yet.
   const [draftRepo,setDraftRepo] = useState(() => readPreference('theora.project'))
   function chooseRepo(repo:string) {setDraftRepo(repo); savePreference('theora.project',repo)}
-  const [viewWidth, setViewWidth] = useState(window.innerWidth)
-  const [collapsed, setCollapsed] = useState(false)
-  const [drawer, setDrawer] = useState(false)
+  const viewWidth = useViewWidth(), phone = viewWidth < 760
+  const visible = useSyncExternalStore(onVisibility, () => !document.hidden)
   // The window over the screen: a kind of finding, or a part of the help.
   const [over, setOver] = useState<'' | 'projects' | FindKind | HelpTab>('')
-  const [dragging, setDragging] = useState<'' | 'side' | 'panel'>('')
-  const [preferred, setPreferred] = useState(() => Number(readPreference('theora.panel.width')) || 500)
-  const [sideWidth, setSideWidth] = useState(() => sideClamp(Number(readPreference('theora.side.width')) || 288))
   const [resetVersion, setResetVersion] = useState(0)
   const [archiveVersion, setArchiveVersion] = useState(0)
   const [settingsVersion, setSettingsVersion] = useState(0)
@@ -103,6 +105,11 @@ function App({desktop}: {desktop: boolean}) {
   const [version, setVersion] = useState(0)
   const [detailVersion, setDetailVersion] = useState(0)
   const [disconnected, setDisconnected] = useState(false)
+  // What every conversation and Task shows, as the server tells it.
+  const [attention, setAttention] = useState<Attentions>({})
+  const asked = useRef(new Set<string>())
+  const sound = useRef(false)
+  useEffect(() => { sound.current = preferences.sound }, [preferences.sound])
   const [listVersion,setListVersion] = useState(0)
   const [chatVersion,setChatVersion] = useState(0)
   const refreshChat = () => setChatVersion(v => v+1)
@@ -161,6 +168,13 @@ function App({desktop}: {desktop: boolean}) {
       })
     },
     refreshState: refresh,
+    attention: (items, whole) => {
+      setAttention(last => Object.fromEntries(Object.entries({...whole ? {} : last, ...items}).filter(([, at]) => at)) as Attentions)
+      // Tells by ear that a conversation has begun to wait for an answer.
+      const asks = Object.values(items).flatMap(at => at?.ask && !asked.current.has(at.ask) ? [at.ask] : [])
+      for (const id of asks) asked.current.add(id)
+      if (asks.length && !whole && sound.current) beep()
+    },
     agents: (tasks, background) => { if (background) refreshChat(); if (background || chatTaskIds.current.some(id => tasks.has(id))) setAgentsVersion(v => v + 1) },
     terminals: () => setTerminalsVersion(v => v + 1),
     settings: () => {refreshArchives(); setSettingsVersion(v => v + 1); refreshChat(); refreshDetail()},
@@ -168,11 +182,6 @@ function App({desktop}: {desktop: boolean}) {
     reset: () => { setResetVersion(v => v + 1); refresh(); refreshDetail(); refreshChat(); setListVersion(v=>v+1) },
     connection: state => {if (state !== 'open') recoverStream.current=true; setDisconnected(state === 'error')},
   }), [])
-  useEffect(() => {
-    function resize() { setViewWidth(window.innerWidth) }
-    window.addEventListener('resize', resize)
-    return () => window.removeEventListener('resize', resize)
-  }, [])
   useEffect(listenKeys, [])
   useLayoutEffect(() => {
     const media = matchMedia('(prefers-color-scheme: dark)')
@@ -187,10 +196,9 @@ function App({desktop}: {desktop: boolean}) {
   }, [mode])
   const tasks = useRead<Task[]>('/api/tasks', version)
   const allTasks = tasks?.data || []
-  const conversations = useRead<Conversation[]>('/api/conversations?project='+encodeURIComponent(project),listVersion)
-  const allConversations = useRead<Conversation[]>(project ? '/api/conversations' : '',listVersion)
+  const conversations = useRead<Conversation[]>('/api/conversations',listVersion)
   const convList = conversations?.data || []
-  const repos = [...new Set([...allTasks.map(t => t.repo), ...(allConversations?.data || convList).map(c => c.repo)])].sort()
+  const repos = [...new Set([...allTasks.map(t => t.repo), ...convList.map(c => c.repo)])].sort()
   const projects = useRead<Project[]>('/api/projects', JSON.stringify([resetVersion, repos]))
   const accounts = useRead<AccountList>('/api/accounts', version)
   const health = useRead<{cleaning: boolean; cleanup_error?: string; port_error?: string; grants?: GrantRequest[]}>('/api/health', resetVersion+archiveVersion)
@@ -201,22 +209,15 @@ function App({desktop}: {desktop: boolean}) {
   const panelDetail = detail?.error ? undefined : detail?.data || (lastDetail.current?.summary.id === route.id ? lastDetail.current : undefined)
   const selected = detail?.data?.summary || allTasks.find(t => t.id === route.id)
   const scoped = project ? allTasks.filter(t => t.repo === project) : allTasks
-  const appUnread = useDesktop()?.errors?.filter(e => !e.read).length ?? 0
-  const unread = appUnread + scoped.reduce((n, t) => n + (t.unread || 0), 0)
+  const appErrors = useDesktop()?.errors
+  const items = useMemo(() => listItems(convList, allTasks, appErrors?.filter(e => !e.read) || [], attention), [conversations?.data, tasks?.data, appErrors, attention])
+  const scopedItems = project ? items.filter(i => i.repo === project) : items
+  const unread = scopedItems.filter(i => i.at.state === 'wait').length
+  // Every project counts here: a browser tab stands for the whole console.
   useEffect(() => {
-    const count = appUnread + allTasks.reduce((n, t) => n + (t.unread || 0), 0)
-    document.title = [(allConversations?.data || convList).some(c => c.status === 'asking') && '!', allTasks.some(isRunning) && '●', count > 0 && '(' + count + ')', 'Theora'].filter(Boolean).join(' ')
-  }, [appUnread,tasks?.data,conversations?.data,allConversations?.data])
-  // Tells by ear that a conversation has begun to wait for the person.
-  const everyChat = project ? allConversations?.data : conversations?.data
-  const asking = everyChat?.filter(c => c.status === 'asking').map(c => c.id).join('\n')
-  const asked = useRef(asking)
-  useEffect(() => {
-    const before = asked.current?.split('\n')
-    asked.current = asking
-    if (preferences.sound && before && asking?.split('\n').some(id => id && !before.includes(id))) beep()
-  }, [asking])
-  const phone = viewWidth < 760
+    const count = items.filter(i => i.at.state === 'wait').length
+    document.title = [items.some(i => i.at.state === 'work') && '●', count > 0 && '(' + count + ')', 'Theora'].filter(Boolean).join(' ')
+  }, [items])
   const chatTasks = view ? view.tasks.map(t => allTasks.find(row => row.id === t.id) || t) : selected ? [selected] : []
   // An archived Task opens only when the person picks it: opening restores it.
   const defaultTask = chatTasks.find(isRunning) || chatTasks.findLast(t => !t.archived)
@@ -232,7 +233,7 @@ function App({desktop}: {desktop: boolean}) {
   function applyRoute() {
     const next = readRoute()
     if (waiting && next.card !== waiting) setDismissed(prev => new Set(prev).add(waiting))
-    setRoute(next); setDrawer(false)
+    setRoute(next); columns.setDrawer(false)
   }
   useEffect(() => {
     function pop() { applyRoute(); setOver('') }
@@ -314,96 +315,38 @@ function App({desktop}: {desktop: boolean}) {
   useEffect(() => {
     if (!route.screen) return
     const origin = !route.conversation && selected?.origin_conversation
-    const linkedChat = origin && (allConversations?.data || convList).find(c => c.id === origin)
+    const linkedChat = origin && convList.find(c => c.id === origin)
     let path = linkedChat && !linkedChat.archived ? conversationPath(linkedChat.id)+location.pathname+location.search+location.hash : ''
     if (!path && !phone && view && !route.id && !location.hash && route.panel === undefined && !route.view && defaultTask)
       path = taskPath(defaultTask.id,view.id)
     if (path) {history.replaceState(history.state,'',path); setRoute(readRoute())}
-  },[view,selected,route,phone,conversations?.data,allConversations?.data])
+  },[view,selected,route,phone,conversations?.data])
+  const columns = useColumns(viewWidth, phone, panelOpen)
+  // What waits only to be looked at is seen once it is on the screen.
+  const inSight = visible ? [!(phone && (panelOpen || columns.drawer)) && view?.id, routeOpen && !cardOpen && selected && openTask].filter(id => id && attention[id]?.state === 'wait' && !attention[id].ask).join() : ''
   const [seenError,setSeenError] = useState('')
   useEffect(() => {
-    if (!view || document.hidden || phone && (panelOpen || drawer)) return
-    let active = true
-    request(conversationEndpoint(view.id)+'/seen',{}).then(() => {
-      if (active) {setSeenError(''); if (view.unread) setListVersion(v=>v+1)}
-    }).catch(err => {if (active) setSeenError(errorText(err))})
-    return () => {active=false}
-  },[view?.id,view?.active_at,chatVersion,phone,panelOpen,drawer])
-  // The sidebar turns into a drawer when it would squeeze the conversation below its minimum beside the panel,
-  // and dragging it stops where it would.
-  const sideRoom = panelOpen ? viewWidth - panelMin - mainMin : sideMax
-  const fitSide = (value: number) => sideClamp(Math.min(value, sideRoom))
-  const overlaySide = phone || panelOpen && viewWidth < sideWidth + panelMin + mainMin
-  const sidebarWidth = collapsed || overlaySide ? 0 : sideWidth
-  const width = panelWidth(preferred, viewWidth, sidebarWidth)
+    if (inSight) request('/api/seen', {ids: inSight.split(',')}).then(() => setSeenError(''), err => setSeenError(errorText(err)))
+  }, [inSight])
   const [panelMounted, setPanelMounted] = useState(panelOpen)
   useEffect(() => {
     if (panelOpen) { setPanelMounted(true); return }
     const timer = setTimeout(() => setPanelMounted(false), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 240)
     return () => clearTimeout(timer)
   }, [panelOpen])
-  const sideVisible = overlaySide ? drawer : !collapsed
-  useEscape(overlaySide && drawer, () => setDrawer(false))
-  const openSidebar = () => { if (overlaySide) setDrawer(true); else setCollapsed(false) }
-  const collapse = () => overlaySide ? setDrawer(false) : setCollapsed(true)
-  const toggle = (next: 'projects' | FindKind | HelpTab) => { setDrawer(false); setOver(v => v === next ? '' : next) }
+  const {drawer, sideVisible, openSidebar, collapse} = columns
+  const toggle = (next: 'projects' | FindKind | HelpTab) => { columns.setDrawer(false); setOver(v => v === next ? '' : next) }
   const find = () => toggle('all')
   function selectProject(repo: string) {
     setOver(''); setProject(repo)
     if (repo) chooseRepo(repo)
     if (repo && repo !== (view?.repo || selected?.repo) && !route.inbox) navigate('/')
   }
-  const drag = useRef({ x: 0, width: 0, pointer: -1 })
-  function resize(value: number) {
-    const next = panelWidth(value, viewWidth, sidebarWidth)
-    setPreferred(next)
-    savePreference('theora.panel.width', String(next))
-  }
-  function resizeSide(value: number) {
-    const next = fitSide(value)
-    setSideWidth(next)
-    savePreference('theora.side.width', String(next))
-  }
-  function startDrag(which: 'side' | 'panel', e: ReactPointerEvent<HTMLDivElement>) {
-    if (e.button !== 0 || !e.isPrimary) return
-    drag.current = {x: e.clientX, width: which === 'side' ? sideWidth : width, pointer: e.pointerId}
-    e.currentTarget.setPointerCapture(e.pointerId)
-    setDragging(which)
-  }
-  useEffect(() => {
-    if (!dragging) return
-    const start = drag.current
-    let next = start.width
-    function move(event: PointerEvent) {
-      if (event.pointerId !== start.pointer) return
-      if (dragging === 'side') setSideWidth(next = fitSide(start.width + event.clientX - start.x))
-      else setPreferred(next = panelWidth(start.width + start.x - event.clientX, viewWidth, sidebarWidth))
-    }
-    function finish() {
-      savePreference(dragging === 'side' ? 'theora.side.width' : 'theora.panel.width', String(next))
-      setDragging('')
-    }
-    function release(event: PointerEvent) {
-      if (event.pointerId !== start.pointer) return
-      if (event.type === 'pointerup') move(event)
-      finish()
-    }
-    window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', release)
-    window.addEventListener('pointercancel', release)
-    window.addEventListener('blur', finish)
-    return () => {
-      window.removeEventListener('pointermove', move)
-      window.removeEventListener('pointerup', release)
-      window.removeEventListener('pointercancel', release)
-      window.removeEventListener('blur', finish)
-    }
-  }, [dragging, viewWidth, sidebarWidth])
   const connectionError = disconnected ? say('다시 연결 중… (놓친 사건만 받음)') : ''
   const error = tasks?.error || projects?.error || accounts?.error || conversations?.error || chat?.error
   const repo = view?.repo || selected?.repo || project || (draftRepo ?? projects?.data?.[0]?.repo ?? '')
   const repoName = view?.playground ? say('플레이그라운드') : projects?.data?.find(p => p.repo === repo)?.name || repo.split(/[\\/]/).pop()
-  const chatTitle = view?.title || everyChat?.find(c => c.id === conv)?.title || route.conversation || (route.id ? route.id+' '+(selected?.title || '') : say('새 대화'))
+  const chatTitle = view?.title || convList.find(c => c.id === conv)?.title || route.conversation || (route.id ? route.id+' '+(selected?.title || '') : say('새 대화'))
   const titleTask = !conv || (phone && routeOpen && !cardOpen) ? selected : undefined
   const refreshAll = () => {refresh(); refreshChat(); refreshDetail(); setListVersion(v=>v+1)}
   async function archive(kind: 'task' | 'conversation', id: string) {
@@ -413,7 +356,7 @@ function App({desktop}: {desktop: boolean}) {
     const shown = (kind === 'task' ? current.id : current.conversation) === id
     if (shown) navigate('/')
     refreshArchives()
-    toast(kind === 'task' ? say('{id} Task를 보관했습니다', {id}) : say('‘{name}’ 대화를 보관했습니다', {name: (allConversations?.data || convList).find(c => c.id === id)?.title || id}), async () => {
+    toast(kind === 'task' ? say('{id} Task를 보관했습니다', {id}) : say('‘{name}’ 대화를 보관했습니다', {name: convList.find(c => c.id === id)?.title || id}), async () => {
       // Opening an archived one brings it back.
       await request(endpoint)
       refreshArchives()
@@ -438,14 +381,19 @@ function App({desktop}: {desktop: boolean}) {
     else chooseView('terminal')
     requestAnimationFrame(() => document.querySelector<HTMLElement>('.panel:not([inert]) .term textarea')?.focus())
   }
-  const stopped = scoped.filter(isStopped)
-  const nextStopped = stopped[(stopped.findIndex(t => t.id === route.id) + 1) % stopped.length]
+  const queue = queueOf(scopedItems).filter(i => i.id !== (conv || openTask))
+  function next() {
+    const to = queue[0]
+    if (to) navigate(to.chat ? conversationPath(to.id) : taskPath(to.id))
+    else toast(say('확인할 대화가 없습니다'))
+  }
+  const standing = attention[conv || route.id]
   useActions({
     find, findAction: () => toggle('actions'), findFile: !!view && (() => toggle('files')),
     project: () => toggle('projects'),
-    archive: !!view && !activeChat(view) && (() => void archive('conversation', view.id).catch(e => toast(errorText(e)))),
+    archive: !!view && standing?.state !== 'work' && !standing?.ask && (() => void archive('conversation', view.id).catch(e => toast(errorText(e)))),
     newChat: () => navigate('/'), inbox: () => navigate('/inbox'),
-    nextStopped: nextStopped && (() => navigate(taskPath(nextStopped.id, nextStopped.origin_conversation))),
+    next,
     prevArea: () => moveArea(-1), nextArea: () => moveArea(1),
     side: sideVisible ? collapse : openSidebar, panel: panelToggle, toggleTerminal: !!conv && toggleTerminal,
     ...Object.fromEntries(views.map(v => [v.key, () => chooseView(v.key)])),
@@ -499,28 +447,26 @@ function App({desktop}: {desktop: boolean}) {
     {desktop && <TitleBar controls={{
       sideVisible, toggleSide:sideVisible ? collapse : openSidebar, find,
       panelOpen, togglePanel:panelToggle,
-      panelButton:cardClose, conversation:view, task:titleTask,
+      panelButton:cardClose, title:(titleTask ?? view)?.title, standing, waiting:queue.length, next,
     }}/>}
-    <div className={['frame', panelOpen ? '' : 'closed', sideVisible ? '' : 'side-hidden', overlaySide ? 'overlay-side' : '', dragging ? 'dragging' : ''].join(' ')}
-      style={{'--sw': sidebarWidth + 'px', '--side-w': sideWidth + 'px', '--pw': width + 'px'} as CSSProperties}
+    <div className={['frame', panelOpen ? '' : 'closed', sideVisible ? '' : 'side-hidden', columns.overlay ? 'overlay-side' : '', columns.dragging ? 'dragging' : ''].join(' ')}
+      style={columns.style}
       onDragStart={e => e.dataTransfer.setData(pageDragType, '')}>
-      {overlaySide && drawer && <div className="drawer-shade" onClick={() => setDrawer(false)}/>}
+      {drawer && <div className="drawer-shade" onClick={collapse}/>}
       <div className="side-wrap" inert={!sideVisible}>
-        <Sidebar archive={id => archive('conversation', id)} conversations={convList} conversation={route.conversation} inbox={route.inbox} project={project} projects={projects?.data || []} tasks={allTasks}
+        <Sidebar archive={id => archive('conversation', id)} items={scopedItems} live={attention} conversation={route.conversation} inbox={route.inbox} project={project} projects={projects?.data || []}
           accounts={accounts?.data?.accounts || []} providers={accounts?.data?.providers || []} current={route.id} unread={unread}
           navigate={navigate} collapse={desktop ? undefined : collapse} find={desktop ? undefined : find} />
       </div>
-      {sideVisible && !overlaySide && <div className="side-grip" role="separator" aria-label={say('옆 막대 폭 (끌거나 ←/→)')} aria-orientation="vertical"
-        aria-valuemin={sideMin} aria-valuemax={fitSide(sideMax)} aria-valuenow={sideWidth} tabIndex={0}
-        title={say('끌어서 옆 막대 폭 바꾸기 · 두 번 누르면 288')} onDoubleClick={() => resizeSide(288)}
-        onKeyDown={e => { if (['ArrowLeft','ArrowRight'].includes(e.key)) { e.preventDefault(); resizeSide(sideWidth + (e.key === 'ArrowLeft' ? -16 : 16)) } }}
-        onPointerDown={e => startDrag('side', e)}/>}
-      {!route.inbox ? <main className="main" inert={overlaySide && drawer || phone && panelOpen}>
+      {sideVisible && !columns.overlay && <div {...columns.sideGrip}/>}
+      {!route.inbox ? <main className="main" inert={drawer || phone && panelOpen}>
         <header className={phone ? 'ptop' : 'head'}>{!desktop && !sideVisible && <IconButton name="side" label={say('옆 막대 열기')} title={tip(say('옆 막대 열기'), 'side')} onClick={openSidebar}/>}
           {(!phone || desktop) && repoName && <span className="crumb">{repoName}</span>}
           <h1 className={desktop && (titleTask ?? view)?.title ? 'visually-hidden' : 'ttl'}>{chatTitle}</h1>
-          {health?.data?.cleaning && <span className="cleaning" role="status"><i className="dot run pulse"/>{say('샌드박스 정리 중')}</span>}
+          {!desktop && !phone && <Standing at={standing}/>}
+          {health?.data?.cleaning && <span className="cleaning" role="status"><Busy/>{say('샌드박스 정리 중')}</span>}
           <div className="meta">{view && !phone && <>{chatTasks.length > 0 && <span>{say('Task {n}개', {n: chatTasks.length})}</span>}<TokenUsage usage={view.usage}/></>}
+            {(!desktop || phone) && <NextButton waiting={queue.length} next={next}/>}
             {!desktop && phone && <IconButton name="search" label={say('찾기')} title={tip(say('찾기'), 'find')} onClick={find}/>}
             {!desktop && (phone || route.id || route.conversation) && <IconButton name={panelOpen ? 'panelOn' : 'panel'} label={panelOpen ? say('패널 닫기') : say('패널 열기')} title={tip(panelOpen ? say('패널 닫기') : say('패널 열기'), 'panel')} aria-expanded={panelOpen} onClick={togglePanel}/>}</div>
         </header>
@@ -534,22 +480,18 @@ function App({desktop}: {desktop: boolean}) {
           commandOutput={commandOutput} stream={live.id === view.id ? live.parts : view.stream} refresh={refreshAll} anchor={location.hash} jump={jump} addComment={addComment}/>}
         {view?.status === 'error' && <div className="ccol err-col"><div><ChatError view={view} accounts={accounts?.data} version={version} refresh={refreshAll}/></div></div>}
         {(!route.conversation || view) && (!route.id || selected && !selected.archived || view) && <Composer version={version} listVersion={listVersion} key={view?.id || selected?.id || 'new'} view={view} cli={view ? undefined : selected}
-          conversations={allConversations?.data || convList} listed={!!conversations?.data && !!projects?.data} accounts={accounts?.data} draft={draft} openComment={openComment}
+          conversations={convList} listed={!!conversations?.data && !!projects?.data} accounts={accounts?.data} draft={draft} openComment={openComment}
           projects={projects?.data || []} project={repo} selectRepo={chosen => {chooseRepo(chosen); if (project) setProject(chosen)}} navigate={navigate} refresh={refreshAll} setCard={setCard} openCard={openCard}/>}
-      </main> : <div className="main" inert={overlaySide && drawer}>
+      </main> : <div className="main" inert={drawer}>
         {notices}
         {cleanupError}
         {error && <div className="banner err" role="alert">{error}</div>}
         <Inbox project={project} version={version} resetVersion={resetVersion} unread={unread} navigate={navigate} connectionError={connectionError} refresh={refresh} openSidebar={desktop ? undefined : openSidebar}/>
       </div>}
-      {!route.inbox && <aside className={phone ? 'panel sheet' : 'panel'} aria-label={say('패널')} inert={!panelOpen || overlaySide && drawer}>
+      {!route.inbox && <aside className={phone ? 'panel sheet' : 'panel'} aria-label={say('패널')} inert={!panelOpen || drawer}>
         <div className="grab"/>
         {phone && panelOpen && notices}
-        {panelOpen && !phone && <div className="grip" role="separator" aria-label={say('패널 폭 (끌거나 ←/→)')} aria-orientation="vertical"
-          aria-valuemin={panelMin} aria-valuemax={panelWidth(760, viewWidth, sidebarWidth)} aria-valuenow={width} tabIndex={0}
-          title={say('끌어서 패널 폭 바꾸기 · 두 번 누르면 500')} onDoubleClick={() => { setPreferred(500); savePreference('theora.panel.width', '500') }}
-          onKeyDown={e => { if (['ArrowLeft','ArrowRight'].includes(e.key)) { e.preventDefault(); resize(width + (e.key === 'ArrowLeft' ? 16 : -16)) } }}
-          onPointerDown={e => startDrag('panel', e)}/>}
+        {panelOpen && !phone && <div {...columns.panelGrip}/>}
         {(panelOpen || panelMounted) && <Keep open={panelOpen}>
           {cardOpen && <><header className="phead"><b className="card-title">{card.title}</b>
             {!desktop && <IconButton ref={cardClose} name="close" label={say('패널 닫기')} onClick={togglePanel}/>}</header>

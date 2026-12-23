@@ -69,11 +69,11 @@ func stateText(l lang.Language, state, reason string) string {
 	if state == "stopped" && reason == "canceled" {
 		return l.Say("멈춤")
 	}
+	if state == "interrupted" || state == "stopped" && reason == "interrupted" {
+		return l.Say("끊김")
+	}
 	if state == "stopped" {
 		return l.Say("끝남: %s", oneLine(reason))
-	}
-	if state == "interrupted" {
-		return l.Say("끊김")
 	}
 	return state
 }

@@ -8,13 +8,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
@@ -70,10 +68,8 @@ func TestSRTProcessConsoleStop(t *testing.T) {
 			if p := s.view(s.path).Pending; p.Name != name || p.Summary != "" {
 				t.Fatalf("stop card: %q, %q", p.Name, p.Summary)
 			}
-			var rows []conversation.ListEntry
-			s.get("/api/conversations", &rows)
-			if !slices.ContainsFunc(rows, func(r conversation.ListEntry) bool { return r.AskSummary == name }) {
-				t.Fatalf("list: %+v", rows)
+			if at := s.waitAttention(s.events, s.path, "wait"); at.Kind != "permission" || at.Line != name {
+				t.Fatalf("list: %+v", at)
 			}
 			c.call("POST", ask, map[string]string{"decision": "allow_once"}, 200)
 		}

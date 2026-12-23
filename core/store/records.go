@@ -19,7 +19,7 @@ type Decision struct {
 }
 
 const insertDecision = `INSERT INTO decisions(task_id, kind, round, actor, situation, choice, reason, recorded_at, notified)
-	VALUES(?, ?, NULLIF(?, 0), ?, ?, ?, ?, ?, 0)`
+	VALUES(?, ?, NULLIF(?, 0), ?, ?, ?, ?, ?, ?)`
 
 func (s *Store) Decision(task string, d Decision) error {
 	return s.write(func(tx *sql.Tx) error { return d.insert(tx, task) })
@@ -36,11 +36,12 @@ func (s *Store) GateDefinitionPassed(repo, digest string) (bool, error) {
 }
 
 func (d Decision) insert(tx *sql.Tx, task string) error {
-	if err := changedOne(tx.Exec(insertDecision, task, d.Kind, d.Round, d.Actor, d.Situation, d.Choice, d.Reason, d.RecordedAt)); err != nil {
+	canceled := d.Kind == "stop" && d.Choice == "canceled" // the person did it and knows
+	if err := changedOne(tx.Exec(insertDecision, task, d.Kind, d.Round, d.Actor, d.Situation, d.Choice, d.Reason, d.RecordedAt, canceled)); err != nil {
 		return err
 	}
 	summary := d.Situation + " → " + d.Choice
-	if d.Kind == "stop" && d.Choice == "canceled" {
+	if canceled {
 		summary = "멈춤"
 	} else if d.Actor == "provider" {
 		summary = d.Reason + " → " + d.Choice

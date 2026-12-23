@@ -98,14 +98,18 @@ func checkQuestionCard(t *testing.T, s *chatSession) {
 	if v.Status != "asking" || p == nil || p.Kind != "question" || p.Action != "" || !reflect.DeepEqual(p.Questions, cardQuestions()) {
 		t.Fatalf("question card: %+v", p)
 	}
-	var rows []conversation.ListEntry
-	s.get("/api/conversations", &rows)
-	if len(rows) != 1 || rows[0].Status != "asking" || rows[0].AskID != p.ID || rows[0].AskKind != "question" || rows[0].AskSummary != "표지 · 인쇄" {
-		t.Fatalf("list: %+v", rows)
+	at := s.waitAttention(s.events, s.path, "wait")
+	if at.Ask != p.ID || at.Kind != "question" || at.Line != "어떤 표지로 할까요?" {
+		t.Fatalf("list: %+v", at)
+	}
+	// Looking at the conversation does not settle a question.
+	s.call("POST", "/api/seen", map[string]any{"ids": []string{v.ID}}, 200)
+	if again := s.waitAttention(s.events, s.path, "wait"); again != at {
+		t.Fatalf("list after a look: %+v", again)
 	}
 	var notices []struct{ Title, Body string }
 	s.get("/api/push/notices", &notices)
-	if len(notices) != 1 || notices[0].Title != "답 기다림" || !strings.HasSuffix(notices[0].Body, " · 표지 · 인쇄") {
+	if len(notices) != 1 || notices[0].Title != "답 기다림" || !strings.HasSuffix(notices[0].Body, " · 어떤 표지로 할까요?") {
 		t.Fatalf("notice on the phone: %+v", notices)
 	}
 	askEvent(t, v, "question", p.ID, "")

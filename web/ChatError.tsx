@@ -57,7 +57,7 @@ export function ChatError({view, accounts, version, refresh}: {view: View; accou
     finally {setBusy(false)}
   }
   const raw = view.error || say('대화 오류')
-  return <><ErrorBand stage={login && !stuck.some(s => s.kind !== 'auth') ? say('로그인') : failure?.kind ? say('모델 요청') : say('대화#하나')} text={error || (stuck.length ? told(stuck,accounts) : raw)} source={raw}>
+  return <><ErrorBand stage={login && !stuck.some(s => s.kind !== 'auth') ? say('로그인') : failure?.kind && failure.kind !== 'console' ? say('모델 요청') : say('대화#하나')} text={error || (stuck.length ? told(stuck,accounts) : raw)} source={raw}>
     <button type="button" className="btn" disabled={busy} onClick={() => login ? setStep(signIn(accounts,refused?.provider ?? view.model.provider,accounts.accounts.find(a => a.account === refused?.account))) : void retry()}>
       {login ? say('다시 로그인') : say('다시 시도')}</button></ErrorBand>
     {step && <AccountDialog initial={step} login={accounts?.login} version={version} refresh={refresh} providers={accounts!.providers} close={() => setStep(undefined)}

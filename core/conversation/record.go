@@ -126,7 +126,8 @@ func (l *live) recordIdle(interrupted bool) {
 	l.mu.Lock()
 	l.stream = nil
 	l.preparing = false
-	if err := l.Store.EndLeave(l.c.ID, interrupted && !l.tidying); err != nil {
+	stopped := interrupted && !l.tidying
+	if err := l.Store.EndLeave(l.c.ID, stopped); err != nil {
 		l.cancel(err)
 	}
 	l.idle = true
@@ -137,6 +138,11 @@ func (l *live) recordIdle(interrupted bool) {
 	l.turnEnded(interrupted)
 	l.progress = Progress{}
 	l.forget()
+	if stopped { // The person who stopped it has seen what it wrote so far.
+		if err := l.Store.See([]string{l.c.ID}); err != nil {
+			l.cancel(err)
+		}
+	}
 	if l.pending == nil {
 		l.status("idle", "기다림")
 	}

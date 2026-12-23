@@ -18,7 +18,7 @@ export function AskCard({p, className, title, note, line, folded, fold, children
 }) {
   const id = 'ask-' + p.id
   return <section className={'card ask-card ' + className + (folded ? ' folded' : '')} aria-labelledby={id}>
-    <h3 id={id}><i className="dot warn"/>{folded
+    <h3 id={id}><i className="dot wait"/>{folded
       ? <button type="button" className="go" onClick={fold}><b>{title}</b><span>{line}</span></button>
       : <><span className="ask-title">{title}</span>{note && <span className="dim">{note}</span>}</>}
       <IconButton name={folded ? 'up' : 'down'} label={folded ? say('펴기') : say('접기')} onClick={fold}/></h3>

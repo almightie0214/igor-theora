@@ -1,3 +1,4 @@
+import type { Attention } from './attention'
 import { say } from './text'
 const roleNames: Record<string, string> = {
   orchestrator: say('조율자'), implementer: say('구현자'), reviewer: say('리뷰어'), assistant: say('대화#역할'), reader: say('읽기'),
@@ -48,6 +49,8 @@ export interface Task {
   intervention_stage: string | null
   usage: UsageTotals
   unread: number
+  /** Only in the list of live Tasks. */
+  attention?: Attention
   registered_at: string | null
   started_at: string | null
   ended_at: string | null

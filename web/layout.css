@@ -84,7 +84,7 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
   @keyframes sheet-enter { from { transform: translateY(100%) } }
 }
 @media (pointer: coarse), (max-width: 759.98px) {
-  .frame .ib, .frame :is(.srow,.project-fold,.tpick,.btn,.ptab,.fchip,.proj,.projbtn,.step,.menu button,summary,.qbtn,.cchip,.cchip .go) { min-height: 44px }
+  .frame .ib, .frame :is(.srow,.tpick,.btn,.ptab,.fchip,.proj,.projbtn,.step,.menu button,summary,.qbtn,.cchip,.cchip .go) { min-height: 44px }
   .frame .ib, .frame .ptab, .frame .fold { min-width: 44px }
   .frame .task-scroll .srow { padding-left: 52px }
   .frame .task-scroll .srow.sub { padding-left: 64px }

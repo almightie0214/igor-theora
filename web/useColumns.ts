@@ -1,0 +1,94 @@
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { mainMin, panelMin, panelWidth, readPreference, savePreference, sideClamp, sideMax, sideMin } from './layout'
+import { useEscape } from './menu'
+import { say } from './text'
+
+export function useViewWidth() {
+  const [width, setWidth] = useState(window.innerWidth)
+  useEffect(() => {
+    const resize = () => setWidth(window.innerWidth)
+    window.addEventListener('resize', resize)
+    return () => window.removeEventListener('resize', resize)
+  }, [])
+  return width
+}
+
+/** The widths of the sidebar and the panel beside the conversation, and whether the sidebar is in sight. */
+export function useColumns(viewWidth: number, phone: boolean, panelOpen: boolean) {
+  const [collapsed, setCollapsed] = useState(false)
+  const [drawer, setDrawer] = useState(false)
+  const [dragging, setDragging] = useState<'' | 'side' | 'panel'>('')
+  const [preferred, setPreferred] = useState(() => Number(readPreference('theora.panel.width')) || 500)
+  const [sideWidth, setSideWidth] = useState(() => sideClamp(Number(readPreference('theora.side.width')) || 288))
+  // The sidebar turns into a drawer when it would squeeze the conversation below its minimum beside the panel,
+  // and dragging it stops where it would.
+  const sideRoom = panelOpen ? viewWidth - panelMin - mainMin : sideMax
+  const fitSide = (value: number) => sideClamp(Math.min(value, sideRoom))
+  const overlay = phone || panelOpen && viewWidth < sideWidth + panelMin + mainMin
+  const sidebarWidth = collapsed || overlay ? 0 : sideWidth
+  const width = panelWidth(preferred, viewWidth, sidebarWidth)
+  const sideVisible = overlay ? drawer : !collapsed
+  useEscape(overlay && drawer, () => setDrawer(false))
+  function resizePanel(value: number) {
+    const next = panelWidth(value, viewWidth, sidebarWidth)
+    setPreferred(next)
+    savePreference('theora.panel.width', String(next))
+  }
+  function resizeSide(value: number) {
+    const next = fitSide(value)
+    setSideWidth(next)
+    savePreference('theora.side.width', String(next))
+  }
+  const drag = useRef({x: 0, width: 0, pointer: -1})
+  useEffect(() => {
+    if (!dragging) return
+    const start = drag.current
+    let next = start.width
+    function move(event: PointerEvent) {
+      if (event.pointerId !== start.pointer) return
+      if (dragging === 'side') setSideWidth(next = fitSide(start.width + event.clientX - start.x))
+      else setPreferred(next = panelWidth(start.width + start.x - event.clientX, viewWidth, sidebarWidth))
+    }
+    function finish() {
+      savePreference(dragging === 'side' ? 'theora.side.width' : 'theora.panel.width', String(next))
+      setDragging('')
+    }
+    function release(event: PointerEvent) {
+      if (event.pointerId !== start.pointer) return
+      if (event.type === 'pointerup') move(event)
+      finish()
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', release)
+    window.addEventListener('pointercancel', release)
+    window.addEventListener('blur', finish)
+    return () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', release)
+      window.removeEventListener('pointercancel', release)
+      window.removeEventListener('blur', finish)
+    }
+  }, [dragging, viewWidth, sidebarWidth])
+  /** What a separator between two columns answers to: dragging, the arrow keys and a double click. */
+  const grip = (which: 'side' | 'panel', name: string, title: string, min: number, max: number, now: number, resize: (value: number) => void, first: number) => ({
+    className: which === 'side' ? 'side-grip' : 'grip', role: 'separator', 'aria-label': name, 'aria-orientation': 'vertical' as const, 'aria-valuemin': min, 'aria-valuemax': max, 'aria-valuenow': now, tabIndex: 0, title,
+    onDoubleClick: () => resize(first),
+    onKeyDown(e: KeyboardEvent) {
+      if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return
+      e.preventDefault()
+      resize(now + (e.key === 'ArrowLeft' === (which === 'side') ? -16 : 16))
+    },
+    onPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
+      if (e.button !== 0 || !e.isPrimary) return
+      drag.current = {x: e.clientX, width: now, pointer: e.pointerId}
+      e.currentTarget.setPointerCapture(e.pointerId)
+      setDragging(which)
+    },
+  })
+  return {overlay, drawer: overlay && drawer, setDrawer, sideVisible, dragging,
+    openSidebar: () => overlay ? setDrawer(true) : setCollapsed(false),
+    collapse: () => overlay ? setDrawer(false) : setCollapsed(true),
+    style: {'--sw': sidebarWidth + 'px', '--side-w': sideWidth + 'px', '--pw': width + 'px'} as CSSProperties,
+    sideGrip: grip('side', say('옆 막대 폭 (끌거나 ←/→)'), say('끌어서 옆 막대 폭 바꾸기 · 두 번 누르면 288'), sideMin, fitSide(sideMax), sideWidth, resizeSide, 288),
+    panelGrip: grip('panel', say('패널 폭 (끌거나 ←/→)'), say('끌어서 패널 폭 바꾸기 · 두 번 누르면 500'), panelMin, panelWidth(760, viewWidth, sidebarWidth), width, resizePanel, 500)}
+}

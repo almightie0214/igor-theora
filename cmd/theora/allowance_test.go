@@ -191,15 +191,17 @@ func TestConversationLetsBlockedCallPass(t *testing.T) {
 	saved("after")
 }
 
-// lapsed waits until the conversation rests and says of so many calls that leave for them ended unused.
+// lapsed waits until the conversation rests or was broken off and says of so many calls that leave for them ended unused.
 func (c *sandboxChat) lapsed(want int) {
 	c.t.Helper()
-	c.sandboxWait("leave to end", func(v conversation.View) bool {
+	waitConsole(c.t, c.eventsCh, "leave to end", func() bool {
+		var v conversation.View
+		c.get(c.path, &v)
 		n := 0
 		for _, i := range lines(v, "permission") {
 			n += strings.Count(string(i.Data), `"decision":"lapsed"`)
 		}
-		return v.Status == "idle" && n == want
+		return (v.Status == "idle" || v.Status == "error") && n == want
 	})
 }
 

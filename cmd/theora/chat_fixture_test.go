@@ -138,6 +138,22 @@ func (c *testConsole) view(path string) conversation.View {
 	return v
 }
 
+// waitAttention waits until the conversation list shows the state.
+func (c *testConsole) waitAttention(events consoleEvents, path, state string) (at conversation.Attention) {
+	c.t.Helper()
+	waitConsole(c.t, events, "conversation to "+state, func() bool {
+		var rows []conversation.ListEntry
+		c.get("/api/conversations", &rows)
+		for _, row := range rows {
+			if row.ID == filepath.Base(path) {
+				at = row.Attention
+			}
+		}
+		return at.State == state
+	})
+	return at
+}
+
 // toolSteps lists the tool calls a conversation shows, in order.
 func toolSteps(v conversation.View) []conversation.Step {
 	var steps []conversation.Step

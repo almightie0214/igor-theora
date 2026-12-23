@@ -454,34 +454,24 @@ func TestSRTChatReopenHistory(t *testing.T) {
 	}
 }
 
-// Behavior 16: marking a new reply as seen clears the conversation's unread indicator.
+// Behavior 16: a new reply waits for the person until it is marked as seen.
 func TestSRTChatMarkRead(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	s := chatStart(t, projectRepo(t), testdir.Fixed(testdir.Text("Ready.")))
-	seen := func() { s.call("POST", s.path+"/seen", nil, 200) }
-	unread := func() bool {
-		var list []conversation.ListEntry
-		s.get("/api/conversations", &list)
-		for _, c := range list {
-			if "/api/conversations/"+c.ID == s.path {
-				return c.Unread
-			}
-		}
-		t.Fatal("conversation missing from list")
-		return false
+	seen := func() {
+		s.call("POST", "/api/seen", map[string]any{"ids": []string{filepath.Base(s.path)}}, 200)
+		s.waitAttention(s.events, s.path, "seen")
 	}
+	s.waitAttention(s.events, s.path, "wait")
 	seen()
 	const q = "Any news?"
 	s.sendMessage(s.path, q)
 	s.chatFinish(q)
-	if !unread() {
-		t.Fatal("new reply is missing its unread indicator")
+	if at := s.waitAttention(s.events, s.path, "wait"); at.Kind != "answer" {
+		t.Fatalf("new reply: %+v", at)
 	}
 	seen()
-	if unread() {
-		t.Fatal("conversation still marked unread")
-	}
 }
 
 func chatToolReply(t *testing.T, callID string, reply codex.Response, words ...string) testdir.Answer {

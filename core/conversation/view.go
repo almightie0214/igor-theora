@@ -162,29 +162,18 @@ func (e *Engine) snapshot(c *store.Conversation) (*Pending, []StreamPart, Progre
 
 type ListEntry struct {
 	store.Conversation
-	AskKind    string `json:"ask_kind,omitempty"`
-	AskID      string `json:"ask_id,omitempty"`
-	AskSummary string `json:"ask_summary,omitempty"`
+	Attention Attention `json:"attention"`
 }
 
-func (e *Engine) List(project string) ([]ListEntry, error) {
-	rows, err := e.Store.Conversations(project)
+func (e *Engine) List() ([]ListEntry, error) {
+	rows, err := e.Store.Conversations()
 	if err != nil {
 		return nil, err
 	}
-	list := make([]ListEntry, len(rows))
+	list, attention := make([]ListEntry, len(rows)), e.Attentions()
 	for i, c := range rows {
-		pending, _, _ := e.snapshot(&c)
-		entry := ListEntry{Conversation: c}
-		if pending != nil {
-			entry.Status = "asking"
-			entry.AskID, entry.AskKind = pending.ID, pending.Kind
-			entry.AskSummary = pending.Name
-			if pending.Kind == "question" {
-				entry.AskSummary = pending.Summary
-			}
-		}
-		list[i] = entry
+		e.snapshot(&c)
+		list[i] = ListEntry{c, attention[c.ID]}
 	}
 	return list, nil
 }

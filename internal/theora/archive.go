@@ -328,7 +328,9 @@ func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, au
 	if err = fileio.EnsurePrivateDirectory(filepath.Join(a.home, "archive")); err != nil {
 		return err
 	}
-	if err = p.save(ctx, a.db, item, automatic); err != nil || p.isTask() {
+	err = p.save(ctx, a.db, item, automatic)
+	a.attend(p.id)
+	if err != nil || p.isTask() {
 		return err
 	}
 	// An archived conversation keeps no shell; the item lock keeps new tabs from opening.

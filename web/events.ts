@@ -1,4 +1,5 @@
 import { request } from './api'
+import type { Attention } from './attention'
 
 const stateKinds = ['decision', 'piece', 'round_end', 'task_status', 'landing', 'message']
 
@@ -31,6 +32,8 @@ type Hooks = {
   commandOutput(line:string): void
   currentTask(): string
   refreshState(taskIds: Set<string>): void
+  /** What the conversations and Tasks named show now, null for one that is gone. whole: these are all there are. */
+  attention(items: Record<string, Attention | null>, whole: boolean): void
   /** Tasks whose sessions, pieces or status changed, and whether the current conversation's background commands did. */
   agents?(taskIds: Set<string>, background: boolean): void
   /** The current conversation's shell tabs or background commands changed. */
@@ -121,10 +124,11 @@ export function connectEvents(hooks: Hooks) {
     interrupted()
   }
 
+  // In the background a tab hears only of new states, for its title and its sound. A phone hears nothing: its battery counts, and it gets notices.
   function open() {
-    if (document.hidden || stream) return
+    if (stream || document.hidden && matchMedia('(hover: none)').matches) return
     hooks.connection('connecting')
-    const source = new EventSource(cursor ? '/api/events?after=' + cursor : '/api/events')
+    const source = new EventSource(document.hidden ? '/api/events?only=attention' : cursor ? '/api/events?after=' + cursor : '/api/events')
     stream = source
     source.onerror = () => {
       if (stream !== source) return
@@ -135,6 +139,11 @@ export function connectEvents(hooks: Hooks) {
     }
     const receive = (event: MessageEvent<string>) => {
       if (stream !== source) return
+      if (event.type === 'attention') {
+        const {items, whole} = JSON.parse(event.data)
+        hooks.attention(items, whole)
+        return
+      }
       if (event.type === 'settings') {
         hooks.settings?.()
         return
@@ -190,15 +199,15 @@ export function connectEvents(hooks: Hooks) {
       }
       if (conversations.size || agentTasks.size || resetPending || dirtyState.size || (dirtyTask && detailTimer === undefined)) schedule()
     }
-    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'list', 'delta', 'command_output', 'sandbox', 'background', 'terminal', 'session', 'turn', 'permission', 'question', 'status', 'todo', 'reset', 'ready']) {
+    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'attention', 'list', 'delta', 'command_output', 'sandbox', 'background', 'terminal', 'session', 'turn', 'permission', 'question', 'status', 'todo', 'reset', 'ready']) {
       source.addEventListener(kind, receive as EventListener)
     }
     schedule()
   }
 
   function visibility() {
-    if (document.hidden) close()
-    else open()
+    close()
+    open()
   }
 
   document.addEventListener('visibilitychange', visibility)

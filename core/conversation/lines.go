@@ -102,9 +102,12 @@ func (l *live) switched(resp codex.Response) error {
 	return l.Store.ConversationEvent(l.c.ID, "switch", "turn", "", Switch{place(left.Destination), place(now), left.Kind, left.Window})
 }
 
+// errConsoleOff ends the turns the console left unfinished when it stopped or died.
+var errConsoleOff = lang.Errorf("콘솔이 꺼져 중단됨")
+
 // failure is why a session ended. The console offers what to do next from it.
 type failure struct {
-	Kind     string                    `json:"kind,omitempty"` // as in codex.FailureDetail; none when no model request failed
+	Kind     string                    `json:"kind,omitempty"` // as in codex.FailureDetail, or console; none for the rest
 	Accounts []provider.BlockedAccount `json:"accounts,omitempty"`
 }
 
@@ -114,6 +117,9 @@ func failureOf(err error) (f failure) {
 	}
 	if blocked, ok := errors.AsType[*provider.Blocked](err); ok {
 		f.Accounts = blocked.Accounts
+	}
+	if errors.Is(err, errConsoleOff) {
+		f.Kind = "console"
 	}
 	return f
 }

@@ -1192,49 +1192,6 @@ it('컨텍스트에서 토큰 수와 항목별 토큰 추정치를 읽는다', a
   expect(panel.querySelector('details')).toBeNull()
 })
 
-it('사이드바는 대화 아래에 그 대화의 Task를 묶어 보이고, 대화에는 다른 프로젝트 Task의 폴더도 보인다', async () => {
-  const running = {...task, id: 'T-8', origin_conversation: 'spring', display_status: 'running', round: 2, intervention_stage: 'feedback'}
-  const stopped = {...task, id: 'T-9', display_status: 'stopped', end_reason: 'error', ended_at: stamp}
-  const other = {...task, id: 'T-10', title: 'Seed labels', origin_conversation: 'spring', repo: String.raw`I:\projects\seed-catalog`}
-  // An archived entry carries only what the list shows without restoring it.
-  const kept = {id: 'T-6', title: 'Soil test', repo: task.repo, status: 'stopped', archived: true, origin_conversation: 'spring'}
-  reply('/api/tasks', [other, kept, running, stopped])
-  conversation({id: 'old', title: 'Old notes'})
-  const chat = conversation({tasks: [running, other], items: [running, other].map((t, i) => ({
-    id: i + 1, kind: 'task', task: t.id, recorded_at: stamp,
-  }))})
-  for (let i = 0; i < 20; i++) conversation({id: 'later' + i, title: 'Later ' + i})
-  await open('/')
-  await button('이전 대화 더 보기')
-  const row = await element('nav button', running.id)
-  expect(Array.from(row.children, node => node.textContent)).toEqual([running.id, running.title, '회차 2', ''])
-  // One list: the Task no conversation holds first, then each conversation with its Tasks in the order they were registered.
-  // Past the newest twenty conversations, only the one with a running Task stays.
-  expect(Array.from(document.querySelectorAll('.task-scroll .shead, .task-scroll .srow'), node =>
-    (node.classList.contains('sub') ? '- ' : '') + (node.querySelector('.task-id') || node.querySelector('.t') || node).textContent)
-    .filter(text => !text.startsWith('Later'))).toEqual(['대화 없는 Task', stopped.id, '대화', 'Spring planting', '- T-6', '- T-8', '- T-10', '이전 대화 더 보기'])
-  expect((await element('nav button', kept.id)).textContent).toContain('보관됨')
-  const ended = await element('nav button', stopped.id)
-  expect(ended.children).toHaveLength(4)
-  expect(ended.children[2].textContent).toMatch(/방금|분|시간|일/)
-  // Folded, the conversation's row says what its Tasks are doing.
-  ;(await button('Spring planting Task 접기')).click()
-  const folded = await element('.conv', '회차 2')
-  expect(document.querySelector('.srow.sub')).toBeNull()
-  expect(folded.querySelector('.dot')?.className).toContain('warn')
-  reply('/api/tasks', [other, kept, {...running, display_status: 'stopped', end_reason: 'error', ended_at: stamp}, stopped])
-  sendEvent('task_status', {task: running.id})
-  await element('.conv', 'Task 멈춤')
-  ;(await button('Spring planting Task 펴기')).click()
-  await element('nav .srow.sub', running.id)
-  reply('/api/tasks', [other, kept, running, stopped])
-  await open(chat)
-  await element('.tline .tt', other.title)
-  expect([...document.querySelectorAll('.tline .tt')].map(line => line.textContent)).toEqual([
-    running.title, other.title + ' · seed-catalog',
-  ])
-})
-
 it('쉬는 대화는 제목만 보이고 메시지 시각 옆에서 말과 답의 원문을 복사한다', async () => {
   const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
   const now = Date.now()
@@ -1318,11 +1275,6 @@ it('목록에서 대화를 보관하고 패널에서 Task를 보관하며 실행
   await element('aside [role="tablist"]')
   expect(location.pathname).toBe(alone)
   expect(selected()).toEqual([task.id])
-  await open(conversation({status:'working'}))
-  await element('main h1', 'Spring planting')
-  await rightClickChat('Spring planting')
-  expect(document.querySelector('nav [role=menu]')).toBeNull()
-
   const path = taskDetails()
   reply('/api/tasks/' + task.id + '/archive', () => {
     reply('/api/tasks', [{...task, archived: true}])
@@ -1330,8 +1282,7 @@ it('목록에서 대화를 보관하고 패널에서 Task를 보관하며 실행
   })
   await open(path)
   ;(await button('Task 보관')).click()
-  await element('nav button', task.title+'보관됨')
-  expect(location.pathname).toBe('/')
+  await vi.waitFor(() => expect(location.pathname).toBe('/'))
   await open(taskDetails({summary: {...task, status: 'running', display_status: 'running'}}))
   await button('멈춤…')
   expect(document.querySelector('[aria-label="Task 보관"]')).toBeNull()
@@ -1388,9 +1339,7 @@ it('일반에서 보관본과 지울 날을 보고, 골라 지우거나 모두 �
   await element('[role="alertdialog"], dialog', '되살릴 수 없습니다')
   ;(await button('지우기')).click()
   await vi.waitFor(() => expect(deletes).toEqual([{ids: [task.id]}]))
-  await element('#archives-heading', '1건')
-  await vi.waitFor(() => expect(document.querySelector('nav')?.textContent).not.toContain(task.title))
-  expect(document.querySelector('#archives-heading')?.textContent).not.toContain('선택한')
+  await vi.waitFor(() => expect(document.querySelector('#archives-heading')?.textContent).not.toMatch(/선택한|2건/))
   ;(await element('input[aria-label="보관본 모두 고르기"]')).click()
   ;(await button('선택한 1건 지우기')).click()
   ;(await button('지우기')).click()
@@ -1457,11 +1406,9 @@ it('Behavior D2: choosing options and writing an answer posts the card, then its
   const ask: Item = {id:1, kind:'question', recorded_at:stamp, data:pending}
   const post = vi.fn((_options: RequestInit) => Response.json({ok:true}))
   reply('/api/conversations/spring/asks/print', post)
-  await open(conversation({items:[ask], status:'asking', ask_kind:'question', pending}))
+  await open(conversation({items:[ask], status:'asking', pending}))
   const card = await element('.question-card')
   expect(document.querySelector('aside:not([inert])')).toBeNull()
-  await element('nav button', '답 기다림')
-  await vi.waitFor(() => expect(document.title).toContain('!'))
   expect(card.querySelector('h3')?.textContent).toContain('1/3')
   expect(card.textContent).not.toMatch(/보내기|이전|무엇을 인쇄/)
   expect((await button('다음')).disabled).toBe(true)
@@ -1541,7 +1488,7 @@ it('미리보기가 있는 질문은 가리킨 선택지의 미리보기를 패�
     await element('aside[inert]')
     expect(document.querySelector('aside:not([inert])')).toBeNull()
   }
-  await open(conversation({items:[ask], status:'asking', ask_kind:'question', pending}))
+  await open(conversation({items:[ask], status:'asking', pending}))
   const card = await element('.question-card')
   await shows('위')
   expect(card.textContent).not.toContain('┌')
@@ -1603,7 +1550,7 @@ it('미리보기가 있는 질문은 가리킨 선택지의 미리보기를 패�
   await closed()
 
   conversation({id:'autumn', title:'Autumn harvest'})
-  conversation({items:[ask], status:'asking', ask_kind:'question', pending})
+  conversation({items:[ask], status:'asking', pending})
   await open('/c/spring')
   await shows('위')
   ;(await element('.question-choice','아래쪽')).click()
@@ -1618,7 +1565,7 @@ it('미리보기가 있는 질문은 가리킨 선택지의 미리보기를 패�
   await shows('위')
 
   setWidth(400)
-  await open(conversation({items:[ask], status:'asking', ask_kind:'question', pending}))
+  await open(conversation({items:[ask], status:'asking', pending}))
   await element('.question-card')
   expect(document.querySelector('aside:not([inert])')).toBeNull()
   ;(await button('아래 미리보기')).click()
@@ -1880,7 +1827,7 @@ it('폴더 권한 알림에서 승인과 처리 중 상태를 보이고 하위 �
   })
 })
 
-it('머리줄에서 정리 중 표시가 사라져도 샌드박스가 열릴 때까지 대화와 옆 막대에 준비 중을 보인다', async () => {
+it('머리줄에서 정리 중 표시가 사라져도 샌드박스가 열릴 때까지 대화에 준비 중을 보인다', async () => {
   reply('/api/health', {cleaning:true})
   reply('/api/conversations/spring/agents',{roles:[], tasks:[], background:[]})
   await open(conversation({status:'preparing', sandbox_pending:true})+'/panel/agents')
@@ -1899,11 +1846,8 @@ it('머리줄에서 정리 중 표시가 사라져도 샌드박스가 열릴 때
   conversation({status:'working', sandbox_pending:true})
   sendEvent('sandbox',{conversation:'spring'})
   await element('.working','샌드박스 준비 중')
-  await element('.srow.cur .r','샌드박스 준비 중')
   await visible('.gnode .st','샌드박스 준비 중')
   ;(await button('패널 닫기')).click()
-  await rightClickChat('Spring planting')
-  expect(document.querySelector('nav [role=menu]')).toBeNull()
   await button('응답 멈춤')
   setWidth(360)
   await element('.ptop [role=status]', '샌드박스 정리 중')
@@ -1914,7 +1858,6 @@ it('머리줄에서 정리 중 표시가 사라져도 샌드박스가 열릴 때
   conversation({status:'working'})
   sendEvent('sandbox',{conversation:'spring'})
   await element('.working','작업 중')
-  await element('.srow.cur .r','작업 중')
   await vi.waitFor(() => expect(document.body.textContent).not.toContain('샌드박스 준비 중'))
 })
 

@@ -24,10 +24,7 @@ import (
 )
 
 func (a *consoleAPI) openConversations(ctx context.Context) error {
-	if err := a.db.EndLeftTurns(); err != nil {
-		return err
-	}
-	opts := conversation.Options{Report: a.output.report, Home: a.home, Profile: a.profile, Store: a.db, Worker: filepath.Join(filepath.Dir(a.executable), workerName), Delta: a.publishDelta, ProgressChanged: a.publishSandbox, CommandOutput: a.publishCommandOutput, JobsChanged: a.publishJobs, TerminalsChanged: a.publishTerminals, CleanupChanged: a.settingsChanged,
+	opts := conversation.Options{Report: a.output.report, Home: a.home, Profile: a.profile, Store: a.db, Worker: filepath.Join(filepath.Dir(a.executable), workerName), Delta: a.publishDelta, ProgressChanged: a.progressChanged, CommandOutput: a.publishCommandOutput, JobsChanged: a.publishJobs, TerminalsChanged: a.publishTerminals, CleanupChanged: a.settingsChanged, AttentionChanged: a.publishAttention,
 		RunTask:  a.startDetached,
 		StopTask: a.signalStop,
 		TaskStatus: func(ctx context.Context, id string) (string, error) {
@@ -119,7 +116,6 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 		"PUT /api/conversations/{id}/mode":              a.changeMode,
 		"PUT /api/conversations/{id}/todos":             a.changeTodos,
 		"PUT /api/conversations/{id}/pin":               a.look(a.pinConversation),
-		"POST /api/conversations/{id}/seen":             func(r *http.Request) (any, error) { return okResult(a.db.SeeConversation(r.PathValue("id"))) },
 		"GET /api/conversations/{id}/allowed":           func(r *http.Request) (any, error) { return a.conversations.Allowed(r.PathValue("id")) },
 		"DELETE /api/conversations/{id}/allowed/{ask}": func(r *http.Request) (any, error) {
 			return okResult(a.conversations.TakeBack(r.PathValue("id"), r.PathValue("ask")))

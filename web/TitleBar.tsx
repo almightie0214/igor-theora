@@ -1,9 +1,7 @@
 import { useLayoutEffect, useRef, type ComponentPropsWithRef, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref } from 'react'
 import { tip } from './actions'
 import { send, useDesktop } from './Desktop'
-import { conversationState, taskState } from './Sidebar'
-import { taskDot, type Conversation } from './conversation'
-import type { Task } from './api'
+import { Standing, type Attention } from './attention'
 import './titlebar.css'
 
 import { Icon } from './icons'
@@ -72,16 +70,16 @@ interface Controls {
   panelOpen: boolean
   togglePanel?: () => void
   panelButton: Ref<HTMLButtonElement>
-  conversation?: Conversation
-  task?: Task
+  title?: string
+  standing?: Attention
+  /** How many the button beside the search goes round. */
+  waiting: number
+  next: () => void
 }
 
-function Current({task, conversation}: Controls) {
-  const item = task ?? conversation
-  if (!item?.title) return null
-  const [dot, status] = 'display_status' in item ? [taskDot(item), taskState(item)] : conversationState(item)
-  return <><strong>{item.title}</strong>{status && <span className="window-status"><i className={'dot ' + dot}/><span>{status}</span></span>}</>
-}
+/** Goes to what waits for the person. It is there while something other than what is open does. */
+export const NextButton = ({waiting, next}: Pick<Controls, 'waiting' | 'next'>) => waiting > 0 && <button type="button" className="btn nextb"
+  aria-label={say('다음 확인할 대화로')} title={tip(say('다음 확인할 대화로'), 'next')} onClick={next}><Icon name="next"/><b>{waiting}</b></button>
 
 function TitleButton({label, title = label, ...props}: ComponentPropsWithRef<'button'> & {label: string}) {
   return <button className="ib" aria-label={label} title={title} {...props}/>
@@ -116,9 +114,10 @@ export function TitleBar({controls}: {controls?: Controls}) {
       <TitleButton label={say('앞으로')} disabled={!window.navigation?.canGoForward} onClick={() => history.forward()}><Icon name="arrow"/></TitleButton>
     </>}
     <div data-region="caption">
-      {app?.stopping ? <strong role="status">{app.stopping}</strong> : controls && <Current {...controls}/>}
+      {app?.stopping ? <strong role="status">{app.stopping}</strong> : controls?.title && <><strong>{controls.title}</strong><Standing at={controls.standing}/></>}
     </div>
     {controls && <>
+      <NextButton {...controls}/>
       <TitleButton label={say('찾기')} title={tip(say('찾기'), 'find')} onClick={controls.find}><Icon name="search"/></TitleButton>
       {controls.togglePanel && <TitleButton ref={controls.panelButton} label={controls.panelOpen ? say('패널 닫기') : say('패널 열기')}
         title={tip(controls.panelOpen ? say('패널 닫기') : say('패널 열기'), 'panel')} aria-expanded={controls.panelOpen} onClick={controls.togglePanel}><Icon name={controls.panelOpen ? 'panelOn' : 'panel'}/></TitleButton>}

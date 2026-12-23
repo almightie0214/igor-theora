@@ -179,10 +179,18 @@ func TestSRTConsoleReplayCursor(t *testing.T) {
 	todo := func(title string) {
 		c.call("PUT", path, map[string]any{"items": []store.Todo{{Body: title, Status: "todo"}}}, 200)
 	}
+	// Every connection first tells the states of all conversations and Tasks.
+	next := func(s consoleEvents) consoleEvent {
+		for {
+			if e := s.next(t, "console event"); e.Kind != "attention" {
+				return e
+			}
+		}
+	}
 	live, disconnect := context.WithCancel(t.Context())
 	defer disconnect()
 	stream := c.events(live, "")
-	if e := stream.next(t, "console event"); e.Kind != "ready" {
+	if e := next(stream); e.Kind != "ready" {
 		t.Fatalf("stream opened with %+v", e)
 	}
 	todo("Select a title")
@@ -195,19 +203,19 @@ func TestSRTConsoleReplayCursor(t *testing.T) {
 	reconnected, disconnectAgain := context.WithCancel(t.Context())
 	defer disconnectAgain()
 	stream = c.events(reconnected, last.ID)
-	replay := stream.next(t, "console event")
+	replay := next(stream)
 	var change store.Event
 	if replay.Kind != "todo" || replay.ID == last.ID || json.Unmarshal([]byte(replay.Data), &change) != nil || change.Conversation != chat.ID || !strings.Contains(change.Summary, "0") {
 		t.Fatalf("unexpected replay after %s: %+v", last.ID, replay)
 	}
-	if e := stream.next(t, "console event"); e.Kind != "ready" {
+	if e := next(stream); e.Kind != "ready" {
 		t.Fatalf("unexpected replayed event: %+v", e)
 	}
 	disconnectAgain()
 	for i := range 501 {
 		todo(fmt.Sprintf("Review section %d", i+1))
 	}
-	reset := c.events(t.Context(), replay.ID).next(t, "console event")
+	reset := next(c.events(t.Context(), replay.ID))
 	if reset.Kind != "reset" {
 		t.Fatalf("expected a full refresh, received %+v", reset)
 	}

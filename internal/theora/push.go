@@ -46,13 +46,13 @@ type phoneNotice struct {
 // phoneNotices is what the service worker shows after a push, which itself carries no words.
 func (a *consoleAPI) phoneNotices(*http.Request) (any, error) {
 	l, notices := a.language(), []phoneNotice{}
-	rows, err := a.conversations.List("")
+	rows, err := a.conversations.List()
 	if err != nil {
 		return nil, err
 	}
 	for _, c := range rows {
-		if c.AskID != "" {
-			notices = append(notices, phoneNotice{Title: noticeTitle(l, c.AskKind, ""), Body: cmp.Or(c.Title, c.ID) + " · " + c.AskSummary, Tag: c.ID + "/" + c.AskID, Conversation: c.ID})
+		if at := c.Attention; at.Ask != "" {
+			notices = append(notices, phoneNotice{Title: noticeTitle(l, at.Kind, ""), Body: cmp.Or(c.Title, c.ID) + " · " + at.Line, Tag: c.ID + "/" + at.Ask, Conversation: c.ID})
 		}
 	}
 	d, err := a.db.LatestNotice()

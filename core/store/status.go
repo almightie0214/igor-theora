@@ -33,13 +33,22 @@ type TaskSummary struct {
 	Ended         *string     `json:"ended_at"`
 	LastEvent     *string     `json:"last_event_at"`
 	Stop          *string     `json:"stop_reason"`
+	End           *TaskEnd    `json:"-"`
+}
+
+// TaskEnd is the last landing or stop of a Task. Unseen says that nobody has looked at it and no conversation reports it.
+type TaskEnd struct {
+	Kind, Choice, Reason, RecordedAt string
+	Unseen                           bool
 }
 
 func (s *Store) summaries(db queryer, clause string, args ...any) ([]TaskSummary, error) {
 	tasks, err := readRows(db, `SELECT id,coalesce(origin_conversation,''),status,coalesce(end_reason,''),repo,base,coalesce(run_dir,''),
 		(SELECT coalesce(max(number),0) FROM rounds WHERE task_id=t.id),
 		`+taskTotals+`,
-		(SELECT count(*) FROM decisions WHERE task_id=t.id AND `+inboxKind+` AND notified=0)
+		(SELECT count(*) FROM decisions WHERE task_id=t.id AND `+inboxKind+` AND notified=0),
+		(SELECT json_object('Kind',kind,'Choice',choice,'Reason',reason,'RecordedAt',recorded_at,'Unseen',json(iif(notified=0
+		 AND NOT EXISTS(SELECT 1 FROM conversations WHERE id=t.origin_conversation OR task_id=t.id),'true','false'))) FROM decisions WHERE task_id=t.id AND kind IN ('landing','stop') ORDER BY id DESC LIMIT 1)
 		 ,coalesce(t.title,''),
  (SELECT nullif(choice,'reset') FROM decisions WHERE task_id=t.id AND kind='intervention' ORDER BY rowid DESC LIMIT 1),
  (SELECT recorded_at FROM events WHERE task_id=t.id AND kind='task_status' AND summary='등록함' ORDER BY id LIMIT 1),
@@ -50,7 +59,11 @@ func (s *Store) summaries(db queryer, clause string, args ...any) ([]TaskSummary
 ,t.created_at,t.opened_at,t.archived,(SELECT landing_pending FROM item_lifetimes WHERE id=t.id),
  EXISTS(SELECT 1 FROM tasks WHERE id=t.id AND review->>'id' IS NOT NULL AND review->>'stale'=0)
  FROM task_list t `+clause, func(r *sql.Rows, t *TaskSummary) error {
-		return r.Scan(&t.ID, &t.Origin, &t.Status, &t.Reason, &t.Repo, &t.Base, &t.Dir, &t.Round, &t.Usage, &t.Unseen, &t.Title, &t.Stage, &t.Registered, &t.Started, &t.Ended, &t.LastEvent, &t.Stop, &t.CreatedAt, &t.OpenedAt, &t.Archived, &t.Pending, &t.NeedsApproval)
+		var end []byte
+		if err := r.Scan(&t.ID, &t.Origin, &t.Status, &t.Reason, &t.Repo, &t.Base, &t.Dir, &t.Round, &t.Usage, &t.Unseen, &end, &t.Title, &t.Stage, &t.Registered, &t.Started, &t.Ended, &t.LastEvent, &t.Stop, &t.CreatedAt, &t.OpenedAt, &t.Archived, &t.Pending, &t.NeedsApproval); err != nil || end == nil {
+			return err
+		}
+		return json.Unmarshal(end, &t.End)
 	}, args...)
 	if err != nil {
 		return nil, err
@@ -182,6 +195,17 @@ func (s *Store) Detail(ctx context.Context, id string) (TaskDetail, error) {
 	}
 	d.Pending, err = pendingMessages(tx, id)
 	return d, err
+}
+
+// See marks what the conversations and Tasks last told as seen.
+func (s *Store) See(ids []string) error {
+	return s.write(func(tx *sql.Tx) error {
+		if _, err := tx.Exec("UPDATE conversations SET seen_at=active_at WHERE id IN (SELECT value FROM json_each(?))", jsonText{ids}); err != nil {
+			return err
+		}
+		_, err := tx.Exec("UPDATE decisions SET notified=1 WHERE task_id IN (SELECT value FROM json_each(?)) AND notified=0", jsonText{ids})
+		return err
+	})
 }
 
 func (s *Store) NotifyDecisions(task string, through int64) error {

@@ -179,20 +179,4 @@ func TestConsoleInbox(t *testing.T) {
 			t.Fatalf("news before %d: %+v", page[0].ID, older)
 		}
 	})
-
-	// Behavior 75: reading one notification keeps the rest unread.
-	t.Run("read one", func(t *testing.T) {
-		before := consoleInbox(c, "?unread=1")
-		if len(before) < 2 {
-			t.Fatalf("expected multiple unread notifications: %+v", before)
-		}
-		c.call("POST", "/api/inbox/read", map[string]any{"ids": []int64{before[0].ID}}, http.StatusOK)
-		if after := consoleInbox(c, "?unread=1"); !slices.Equal(after, before[1:]) {
-			t.Fatalf("unread news after reading %d: %+v", before[0].ID, after)
-		}
-		before[0].Read = true
-		if all := consoleInbox(c, ""); !slices.Equal(all, before) {
-			t.Fatalf("individual read markers: %+v", all)
-		}
-	})
 }

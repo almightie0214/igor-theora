@@ -226,7 +226,7 @@
 .frame .ib.send:hover{background:var(--accent);filter:brightness(1.08)}
 .srow.big{height:32px}
 .dot.pulse{animation:pulse 1.2s ease-in-out infinite}
-@keyframes pulse{50%{opacity:.3}}
+@keyframes pulse{50%{opacity:.2}}
 .ctx{width:100%;border:0;background:transparent;text-align:left;cursor:pointer}
 .ctx:disabled{cursor:default;opacity:1}
 .input-error{white-space:pre-wrap;overflow-wrap:anywhere}
@@ -286,7 +286,7 @@
 .fname:hover{background:var(--hover)}
 .fname small{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 4px}
 /* what waits for the person's answer stands on the message box */
-.ask-card{margin:0 0 6px;padding:10px 12px;border-color:color-mix(in oklab,var(--warn) 45%,transparent);font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+.ask-card{margin:0 0 6px;padding:10px 12px;border-color:color-mix(in oklab,var(--accent-fg) 45%,transparent);font-size:13px;line-height:1.6;overflow-wrap:anywhere}
 .ask-card h3{display:flex;align-items:center;gap:8px;margin:0 0 6px;font-size:14px;font-weight:600}
 .ask-card h3 .dim{font-weight:400}
 .ask-card h3 .ib{margin:-4px -6px -4px auto}

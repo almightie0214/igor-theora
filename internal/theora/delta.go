@@ -72,10 +72,15 @@ func (a *consoleAPI) publishStages(previous map[string]string) (map[string]strin
 	return current, nil
 }
 
-func (a *consoleAPI) publish(frame string) {
+func (a *consoleAPI) publish(frame string) { a.send(frame, false) }
+
+func (a *consoleAPI) send(frame string, background bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	for ch := range a.streams {
+	for ch, behind := range a.streams {
+		if behind && !background {
+			continue
+		}
 		select {
 		case ch <- frame:
 		default:
@@ -85,10 +90,10 @@ func (a *consoleAPI) publish(frame string) {
 		}
 	}
 }
-func (a *consoleAPI) listenUpdates() (chan string, func()) {
+func (a *consoleAPI) listenUpdates(background bool) (chan string, func()) {
 	ch := make(chan string, 128)
 	a.mu.Lock()
-	a.streams[ch] = true
+	a.streams[ch] = background
 	a.mu.Unlock()
 	return ch, func() { a.mu.Lock(); delete(a.streams, ch); a.mu.Unlock() }
 }

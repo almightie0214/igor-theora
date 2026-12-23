@@ -1,5 +1,6 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { conversationEndpoint, panelPath } from './api'
+import { Busy } from './attention'
 import type { View } from './conversation'
 import { Clock, compact, duration } from './detail'
 import { Icon, IconButton } from './icons'
@@ -47,7 +48,7 @@ export function Working({view, last, navigate}: {view: View; last: string; navig
   const [open, setOpen] = useState(false)
   const {command, retry, thinking} = view, {think} = usePreferences()
   const phase = view.sandbox_pending ? say('샌드박스 준비 중') : view.status === 'preparing' ? say('준비 중') : view.compacting ? say('컨텍스트 압축 중') : thinking ? say('생각 중') : say('작업 중')
-  return <div className="working"><i className="dot run pulse"/><div><VisibleClock active>
+  return <div className="working"><Busy/><div><VisibleClock active>
     <span className="working-time"><span role="status">{phase}</span>{view.working_since && <> · <WorkTime since={view.working_since}/></>}{!!view.tokens && ' · ' + say('토큰 {n}', {n: compact(view.tokens)})}</span>
     {retry ? <div className="now"><Icon name="refresh"/><RetryLine {...retry}/></div>
       : command && !view.sandbox_pending ? <>

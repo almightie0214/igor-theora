@@ -1,6 +1,7 @@
 package taskloop
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -34,10 +35,7 @@ func Sweep(home string, db *store.Store) (*StaleWorkspaces, error) {
 			err = errors.Join(err, lockErr)
 			continue
 		}
-		state, e := db.TaskRun(task.ID)
-		if e == nil && state != nil {
-			e = recordInterruption(db, task.ID, state)
-		}
+		state, e := endDeadRun(db, task.ID)
 		if e == nil && state != nil && !state.Pending {
 			task.Reason = state.EndReason
 			e = sweepTask(home, task)
@@ -57,6 +55,31 @@ func Sweep(home string, db *store.Store) (*StaleWorkspaces, error) {
 		return nil, err
 	}
 	return &StaleWorkspaces{dirs: stale}, err
+}
+
+// EndDeadRun stops a Task whose process died before it could record its end. A run that is starting holds the lock and stays.
+func EndDeadRun(db *store.Store, id string) error {
+	release, held, err := db.TryLockTask(id)
+	if !held {
+		return err
+	}
+	_, err = endDeadRun(db, id)
+	return errors.Join(err, release())
+}
+
+func endDeadRun(db *store.Store, id string) (*store.TaskRun, error) {
+	state, err := db.TaskRun(id)
+	if err != nil || state == nil {
+		return nil, err
+	}
+	if err := recordInterruption(db, id, state); err != nil {
+		return nil, err
+	}
+	if state.Pending || state.Status != "running" && state.Status != "landing" {
+		return state, nil
+	}
+	state.EndReason = cmp.Or(state.EndReason, "interrupted") // It can die after the result was saved.
+	return state, db.StopTask(id, state.EndReason, "실행 프로세스가 기록을 남기지 못하고 끝남", "")
 }
 
 // Only retry the abandoned workspace names captured under the startup lock.

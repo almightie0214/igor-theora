@@ -1,4 +1,5 @@
 import type { UsageTotals } from './api'
+import type { Attention } from './attention'
 import { isRunning, isStopped, type Task } from './api'
 import type { Target } from './ChatModel'
 import type { StreamPart } from './events'
@@ -13,12 +14,13 @@ export const modeHelp: Record<Mode,string> = {
 }
 export type Mode = keyof typeof modes
 export interface Conversation {
-  ask_id?: string; ask_kind?: AskKind; ask_summary?: string
+  /** Only in the list of live conversations. */
+  attention?: Attention
   archived?: boolean; sandbox_pending?: boolean
   // playground: started without a project, in an empty folder of its own (repo).
   playground?: boolean
   id: string; repo: string; title: string; task?: string; status: string; error?: string
-  active_at: string; unread: boolean; pinned?: boolean; draft?: boolean; usage: UsageTotals; mode: Mode; model: Target
+  active_at: string; pinned?: boolean; draft?: boolean; usage: UsageTotals; mode: Mode; model: Target
 }
 export interface Rule { action: string; target: string; effect: string; project?: string; default?: boolean; locked?: boolean }
 /** Each rule action's label and an example target. */

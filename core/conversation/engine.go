@@ -48,6 +48,8 @@ type Options struct {
 	TaskStatus       func(context.Context, string) (string, error)
 	RunTask          func(context.Context, string) error
 	StopTask         func(id string) error
+	// AttentionChanged tells what conversations and Tasks show now, nil for one that is gone.
+	AttentionChanged func(map[string]AttentionChange)
 }
 
 type Engine struct {
@@ -87,6 +89,8 @@ type Engine struct {
 	// ponytail: entries stay for the engine's life, a few bytes per conversation opened.
 	canvasLocks sync.Map
 	terms       terminals
+	attentionMu sync.Mutex
+	attention   map[string]Attention // what each live item was last told to show
 	idleSeconds atomic.Int64
 	jobSeq      atomic.Uint64 // numbers background commands across sessions
 }
@@ -182,6 +186,9 @@ func (l *live) beginTurn(s *session.Session) error {
 }
 
 func New(ctx context.Context, options Options) (*Engine, error) {
+	if err := options.Store.EndLeftTurns(config.Language(options.Home).Error(errConsoleOff), failureOf(errConsoleOff)); err != nil {
+		return nil, err
+	}
 	seconds, err := options.Store.SandboxIdleSeconds()
 	if err != nil {
 		return nil, err
@@ -197,7 +204,8 @@ func New(ctx context.Context, options Options) (*Engine, error) {
 	e.packing = make(map[string]bool)
 	e.staleFolders = make(map[string]bool)
 	e.idleSeconds.Store(seconds)
-	return e, nil
+	e.attention, err = e.readAttention(nil)
+	return e, err
 }
 
 // Close ends every session and shell tab.
@@ -422,6 +430,9 @@ func (e *Engine) startLocked(c store.Conversation, branch string) {
 		}
 		over := e.ctx.Err() != nil || errors.Is(err, errSessionEnd)
 		l.mu.Lock()
+		if e.ctx.Err() != nil && !l.idle {
+			err = errConsoleOff
+		}
 		// A turn that failed can go on, and then hears of the leave it has not heard of.
 		if failed := l.Store.EndLeave(l.c.ID, over); failed != nil {
 			e.Report(lang.Textf("쓰지 않은 허락을 끝내지 못함"), failed)
@@ -430,7 +441,7 @@ func (e *Engine) startLocked(c store.Conversation, branch string) {
 			l.turnEnded(false)
 		}
 		l.mu.Unlock()
-		if over {
+		if over && !errors.Is(err, errConsoleOff) {
 			l.status("idle", "기다림")
 		} else {
 			l.status("error", e.language().Error(err), failureOf(err))
