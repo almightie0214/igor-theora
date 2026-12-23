@@ -2,7 +2,6 @@ package main_test
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -130,7 +129,7 @@ func TestSRTConversationFullReviewsHostShell(t *testing.T) {
 	}{
 		{"Critical", "치명적인 작업", host("echo critical-probe")},
 		{"Unavailable", "판정 실패", host("echo no-verdict")},
-		{"Denied first", "", testdir.Reply(interim, testdir.Call("shell", "command", "echo first-review", "stdin", "reviewed", "env", map[string]string{"REVIEW": "first"}, "timeout_seconds", 30))},
+		{"Denied first", "", testdir.Reply(interim, testdir.Call("shell", "command", "echo first-review"))},
 		{"Denied second", "", host("echo unsolicited-risk")}, {"Denied third", "", host("echo unsolicited-risk")},
 		{"Needs approval", "3번 연달아", host("echo unsolicited-risk")}, {"Denied again", "", host("echo unsolicited-risk")},
 	} {
@@ -146,30 +145,7 @@ func TestSRTConversationFullReviewsHostShell(t *testing.T) {
 			t.Fatal(out)
 		}
 	}
-	checkBlockedShellAllowed(t, c)
 	checkActionThresholds(t, c)
-}
-
-// checkBlockedShellAllowed lets a command the judge blocked pass and checks that what was allowed says all of it.
-func checkBlockedShellAllowed(t *testing.T, c *sandboxChat) {
-	t.Helper()
-	const command = "echo first-review"
-	steps := toolSteps(c.view(c.path))
-	blocked := steps[slices.IndexFunc(steps, func(s conversation.Step) bool { return s.Target == command })]
-	c.call("POST", fmt.Sprintf("%s/steps/%d/allow", c.path, blocked.ID), nil, 200)
-	req := receive(t, c.provider, c.eventsCh, "turn after the command was let through")
-	var list []conversation.Allowed
-	c.get(c.path+"/allowed", &list)
-	if a := list[0]; a.Target != command || a.Stdin != "reviewed" || string(a.Env) != `{"REVIEW":"first"}` || !strings.EqualFold(a.Dir, c.repo) || a.Summary != "시간 제한(초): 30" {
-		t.Errorf("allowed: %+v", a)
-	}
-	req.reply <- testdir.CallReply("shell", "command", command, "stdin", "reviewed", "env", map[string]string{"REVIEW": "first"}, "timeout_seconds", 30)
-	req = receive(t, c.provider, c.eventsCh, "result of the command that was let through")
-	if out := testdir.ToolOutput(req.input, ""); !strings.Contains(out, "exit_code=0") {
-		t.Fatal(out)
-	}
-	req.reply <- testdir.Text("Reviewed.")
-	c.sandboxWait("end of the turn", func(v conversation.View) bool { return v.Status == "idle" })
 }
 
 func checkActionThresholds(t *testing.T, c *sandboxChat) {

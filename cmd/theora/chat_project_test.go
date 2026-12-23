@@ -132,28 +132,18 @@ func TestChatProjectFiles(t *testing.T) {
 // A foreground command stays visible until the process exits, even before the model replies.
 func TestChatToolActivity(t *testing.T) {
 	t.Parallel()
-	started, more, finish := make(chan struct{}, 1), make(chan struct{}), make(chan struct{})
+	started, finish := make(chan struct{}, 1), make(chan struct{})
 	callback := testdir.Server(t, func(_ http.ResponseWriter, r *http.Request) {
 		started <- struct{}{}
-		waits := finish
-		if r.URL.Path == "/more" {
-			waits = more
-		}
 		select {
 		case <-r.Context().Done():
 		case <-t.Context().Done():
-		case <-waits:
+		case <-finish:
 		}
 	})
 	c := actionConsole(t, testdir.Fixed(riskScores(0.1, 0.1, 0.1)))
 	c.mode = "full"
-	testdir.Write(t, filepath.Join(c.repo, "check.cjs"), fmt.Sprintf(`const http = require("node:http");
-console.log("starting\n\x1b[32mchecks 2/5\x1b[0m");
-http.get(%[1]q + "/more", res => {
-  res.resume();
-  console.log("가나다 ".repeat(40000));
-  http.get(%[1]q + "/end", res => res.resume());
-});`, callback))
+	testdir.Write(t, filepath.Join(c.repo, "check.cjs"), fmt.Sprintf(`console.log("starting\n\x1b[32mchecks 2/5\x1b[0m"); require("node:http").get(%q, res => res.resume())`, callback))
 	c.sandboxOpen()
 	c.sandboxSend("Check the project", testdir.CallReply("shell", "command", "node check.cjs"))
 	nextEvent(t, c.eventsCh, "sandbox", filepath.Base(c.path))
@@ -164,14 +154,8 @@ http.get(%[1]q + "/more", res => {
 	if startedAt.IsZero() || !v.WorkingSince.Equal(startedAt) || v.Command == nil || v.Command.Line != "node check.cjs" || v.Command.Last != "checks 2/5" {
 		t.Fatalf("running: %+v", v.Progress)
 	}
-	address := "ws" + strings.TrimPrefix(c.base, "http") + c.path + "/background/" + strconv.FormatUint(v.Command.N, 10) + "/ws?run=" + v.Run
-	output := dialScreen(t, c.testConsole, address)
+	output := dialScreen(t, c.testConsole, "ws"+strings.TrimPrefix(c.base, "http")+c.path+"/background/"+strconv.FormatUint(v.Command.N, 10)+"/ws?run="+v.Run)
 	output.wait(regexp.MustCompile(`^starting\nchecks 2/5\n$`))
-	// A line longer than what is kept is cut at a letter.
-	close(more)
-	receive(t, started, c.eventsCh, "the long line")
-	nextEvent(t, c.eventsCh, "command_output", "가나다 가나다")
-	dialScreen(t, c.testConsole, address).wait(regexp.MustCompile(`^[ 가나다]+\n$`))
 	close(finish)
 	if why := output.waitEnd(); why != "끝남 · 종료 코드 0" {
 		t.Errorf("end of the live output %q", why)

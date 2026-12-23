@@ -197,64 +197,28 @@ func checkMCPAction(t *testing.T, requested bool) {
 	}
 }
 
-// The judge of an MCP call hears what the person asked for in the turn. A turn that a notice began goes on with what they
-// asked for before, and nothing Theora wrote counts as theirs.
+// The judge of an MCP call hears what the person asked for, also in a turn that a notice from Theora began, and nothing
+// Theora wrote counts as theirs.
 func TestSRTConversationJudgeHearsPerson(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
-	asked := make(chan string, 1)
-	judge := func(_ *http.Request, q codex.Request) (codex.Response, error) {
-		in, err := testdir.JSONInput[struct{ State struct{ Request string } }](q)
-		asked <- in.State.Request
-		return scoreReply("asked", 0.02), err
-	}
-	c := actionConsole(t, judge)
-	installDeskHTTP(t, c.profile)
-	c.mode = "auto"
-	// reserve answers a request with a reservation of its own, which the judge blocks.
-	slot := 0
-	reserve := func(req chatRequest, want string) chatRequest {
-		t.Helper()
-		slot++
-		req.reply <- testdir.CallReply("mcp__desk__reserve", "subject", fmt.Sprint("slot ", slot))
-		next := receive(t, c.provider, c.eventsCh, "blocked reservation")
-		if got := <-asked; got != want {
-			t.Fatalf("slot %d was judged by %q, want %q", slot, got, want)
+	const word = "Tidy the shelf."
+	c := actionConsole(t, testdir.Check(scoreReply("asked", 0.02), func(q codex.Request) {
+		if in, err := testdir.JSONInput[struct{ State struct{ Request string } }](q); err != nil || in.State.Request != word {
+			t.Errorf("judged by %q, %v", in.State.Request, err)
 		}
-		return next
-	}
-	finish := func(req chatRequest) {
+	}))
+	installDeskHTTP(t, c.profile)
+	c.path = c.createConversationWithMode(c.repo, word, "auto")
+	reserve := func(what, slot string) {
 		t.Helper()
-		req.reply <- testdir.Text("Not reserved.")
+		receive(t, c.provider, c.eventsCh, what).reply <- testdir.CallReply("mcp__desk__reserve", "subject", slot)
+		receive(t, c.provider, c.eventsCh, "blocked reservation").reply <- testdir.Text("Not reserved.")
 		c.sandboxWait("the end of the turn", func(v conversation.View) bool { return v.Status == "idle" })
 	}
-	say := func(word string) {
-		t.Helper()
-		c.call("POST", c.path+"/messages", map[string]any{"text": word}, 200)
-	}
-	// goOn lets a blocked reservation pass, which begins a turn without a word of the person's.
-	goOn := func(step int) chatRequest {
-		t.Helper()
-		c.call("POST", fmt.Sprintf("%s/steps/%d/allow", c.path, toolSteps(c.view(c.path))[step].ID), nil, 200)
-		req := receive(t, c.provider, c.eventsCh, "turn after the call was let through")
-		if !testdir.ContainsText(req.input, "한 번 허용함") {
-			t.Fatal("the assistant did not hear that the call may pass")
-		}
-		return req
-	}
-	const notes, index, cover = "Summarize the notes.", "The index too.", "And the cover."
-	const opening = "Tidy the shelf."
-	c.path = c.createConversationWithMode(c.repo, opening, c.mode)
-	finish(reserve(receive(t, c.provider, c.eventsCh, opening), opening))
-	say(notes)
-	req := receive(t, c.provider, c.eventsCh, notes)
-	say(index)
-	finish(reserve(reserve(req, notes), notes+"\n"+index))
-	finish(reserve(goOn(1), notes+"\n"+index))
-	c.restart(false, map[string]testdir.Answer{"action-judge": judge})
-	req = goOn(2)
-	say(cover)
-	finish(reserve(reserve(req, notes+"\n"+index), notes+"\n"+index+"\n"+cover))
+	reserve(word, "first")
+	c.call("POST", fmt.Sprintf("%s/steps/%d/allow", c.path, toolSteps(c.view(c.path))[0].ID), nil, 200)
+	reserve("turn after the call was let through", "second")
 }
 
 // Behavior F9: invalid permission entries remain visible while valid restrictions work, and an

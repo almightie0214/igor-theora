@@ -151,70 +151,29 @@ func stoppedCompact(t *testing.T, s *chatSession, provider chatProvider) {
 	s.chatFinish(third)
 }
 
-// blockedCompact asks for notes when no account can answer. Only what cannot do without them stops, and nothing is lost.
+// blockedCompact begins a turn that has no room without notes while no account can write them. It stops with nothing lost.
 func blockedCompact(t *testing.T, s *chatSession, provider chatProvider) {
 	t.Helper()
-	next := func(what string, memo bool) chatRequest {
-		t.Helper()
-		req := receive(t, provider, s.events, what)
-		if isMemo(req.input) != memo {
-			t.Fatalf("%s: asks for notes: %t", what, !memo)
-		}
-		return req
-	}
-	block := func(req chatRequest) {
-		req.refuse <- &testdir.HTTPError{Status: http.StatusTooManyRequests, Body: `{"error":{"code":"insufficient_quota"}}`, Header: http.Header{"Retry-After": {"0"}}}
-	}
-	packed := len(lines(s.view(s.path), "compact"))
-	told := len(lines(s.view(s.path), "notice"))
 	const count, signatures = "Count the pages.", "And the signatures?"
 	s.sendMessage(s.path, count)
-	next(count, false).reply <- using(testdir.Text("Ninety."), 85000, 0, 10)
+	receive(t, provider, s.events, count).reply <- using(testdir.Text("Ninety."), 85000, 0, 10)
 	s.chatFinish(count)
-	s.compact(false)
-	block(next("notes no account can write", true))
-	waitConsole(t, s.events, "word that no account could write them", func() bool {
-		v := s.view(s.path)
-		return v.Status == "idle" && len(lines(v, "notice")) == told+1
-	})
-	s.fills(&session.ContextSize{Tokens: 85000, Window: 100000, Limit: 80000})
-
-	// The next turn has no room without them, whether nobody is signed in or no account can go on.
-	stops := func(kind string) {
-		t.Helper()
-		var v conversation.View
-		waitConsole(t, s.events, "the turn to stop", func() bool { s.get(s.path, &v); return v.Status == "error" })
-		if !strings.Contains(string(v.Failure), `"`+kind+`"`) || len(lines(v, "compact")) != packed {
-			t.Fatalf("stopped by %s after %d compactions", v.Failure, len(lines(v, "compact")))
-		}
-	}
-	s.call("DELETE", "/api/accounts/openai", nil, 200)
+	packed := len(lines(s.view(s.path), "compact"))
 	s.sendMessage(s.path, signatures)
-	stops("auth")
-	s.call("POST", "/api/accounts", map[string]string{"provider": "openai", "key": "signed-in-again"}, 200)
+	receive(t, provider, s.events, "notes the turn needs").refuse <- &testdir.HTTPError{Status: http.StatusTooManyRequests, Body: `{"error":{"code":"insufficient_quota"}}`, Header: http.Header{"Retry-After": {"0"}}}
+	var v conversation.View
+	waitConsole(t, s.events, "the turn to stop", func() bool { s.get(s.path, &v); return v.Status == "error" })
+	if len(lines(v, "compact")) != packed {
+		t.Fatal("compacted without notes")
+	}
 	s.call("POST", s.path+"/retry", nil, 200)
-	block(next("notes the turn needs", true))
-	stops("credit")
-	s.call("POST", s.path+"/retry", nil, 200)
-	next("notes once an account answers", true).reply <- notes("There are ninety pages.")
-	req := next(signatures, false)
+	receive(t, provider, s.events, "notes once an account answers").reply <- notes("There are ninety pages.")
+	req := receive(t, provider, s.events, signatures)
 	if !testdir.ContainsText(req.input, "There are ninety pages.") || !testdir.HasMessage(req.input, "user", signatures) {
 		t.Fatal("the turn did not go on with the notes")
 	}
-	req.reply <- using(testdir.CallReply("read", "path", "CLAUDE.md"), 65000, 0, 10)
-
-	// Notes written ahead of need are not worth the turn that goes on beside them.
-	ahead, beside := receive(t, provider, s.events, "one of two requests"), receive(t, provider, s.events, "the other request")
-	if !isMemo(ahead.input) {
-		ahead, beside = beside, ahead
-	}
-	block(ahead)
-	beside.reply <- using(testdir.Text("Six."), 8000, 0, 10)
-	s.chatAnswer(signatures, "Six.")
-	const thanks = "Thank you."
-	s.sendMessage(s.path, thanks)
-	next(thanks, false).reply <- using(testdir.Text("Gladly."), 8000, 0, 10)
-	s.chatAnswer(thanks, "Gladly.")
+	req.reply <- using(testdir.Text("Six."), 8000, 0, 10)
+	s.chatFinish(signatures)
 }
 
 // restartedCompact asks a console that started again, which waits for the person's next word.

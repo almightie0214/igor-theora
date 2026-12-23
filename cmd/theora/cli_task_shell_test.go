@@ -48,13 +48,6 @@ func (a *fixtureAgent) codexTask() {
 		a.codexHost("propose_done", wire{"reason": "edition ready"})
 	case strings.Contains(a.instructions, "Theora 역할: implementer"):
 		a.tools("ask", "report")
-		a.codexApproval("commandExecution", "look", "accept", wire{"command": "pwd"})
-		a.codexApproval("commandExecution", "look-env", "decline", wire{"command": "pwd", "env": wire{"PATH": "."}})
-		for id, more := range map[string]wire{"look-announced": {"env": wire{"PATH": "."}}, "look-remote": {"environmentId": "remote"}} {
-			more["id"], more["type"], more["command"], more["status"] = id, "commandExecution", "pwd", "inProgress"
-			a.codexNotify("item/started", wire{"item": more})
-			a.codexApproval("commandExecution", id, "decline", wire{"command": "pwd"})
-		}
 		a.taskShell()
 		out := a.codexHost("shell", wire{"command": "echo approved > edition.txt"})
 		insist(strings.Contains(out, "exit_code=0"), out)

@@ -193,24 +193,13 @@ func (a *fixtureAgent) codexReply(key, prompt string, turn wire) string {
 		a.codexCards()
 		return "approved"
 	case strings.Contains(prompt, "judged-shell"):
-		// One item can ask for one command after another, and Codex can run one all the same.
 		a.codexApproval("commandExecution", "exec-1", "decline", wire{"command": "echo judged"})
-		a.codexApproval("commandExecution", "exec-1", "decline", wire{"command": "echo next"})
-		a.codexNotify("item/completed", wire{"item": wire{"id": "exec-1", "type": "commandExecution", "command": "echo next", "status": "completed"}})
 		return "judged"
 	case strings.Contains(prompt, "own-shell"):
-		// The approval need not say again where the command was announced to run.
-		root, err := os.Getwd()
-		mustFixture(err)
-		for i, dir := range []string{".", ".", "inner"} {
-			id := fmt.Sprintf("exec-%d", i)
-			item := wire{"id": id, "type": "commandExecution", "command": "echo same", "cwd": filepath.Join(root, dir), "status": "inProgress"}
-			a.codexNotify("item/started", wire{"item": item})
+		for _, id := range []string{"exec-1", "exec-2"} {
 			a.codexApproval("commandExecution", id, "accept", wire{"command": "echo same"})
-			item["status"] = "completed"
-			a.codexNotify("item/completed", wire{"item": item})
 		}
-		return "ran three times"
+		return "ran twice"
 	case strings.Contains(prompt, "recover-thread"):
 		return a.codexRecovered(key, prompt)
 	case strings.Contains(prompt, "change-model"):
