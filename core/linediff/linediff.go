@@ -1,4 +1,5 @@
-package conversation
+// Package linediff compares two texts line by line.
+package linediff
 
 import (
 	"bytes"
@@ -31,28 +32,61 @@ func diffLines(data []byte) []string {
 	return lines
 }
 
-func isBinary(data []byte) bool { return bytes.IndexByte(data[:min(len(data), 8000)], 0) >= 0 }
+// Binary reports whether data looks like something other than text, as Git decides it.
+func Binary(data []byte) bool { return bytes.IndexByte(data[:min(len(data), 8000)], 0) >= 0 }
 
-// lineDiff counts the lines two texts add and delete, and with patch set writes the
+// Change is what one text needs to become another.
+type Change struct {
+	Added     int    `json:"added"`
+	Deleted   int    `json:"deleted"`
+	Patch     string `json:"patch,omitempty"` // unified hunks, a line that starts with @@ ahead of each
+	Truncated bool   `json:"truncated,omitzero"`
+}
+
+// Join adds the change of another text after this one.
+func (c *Change) Join(next Change) {
+	c.Added, c.Deleted = c.Added+next.Added, c.Deleted+next.Deleted
+	c.Patch, c.Truncated = c.Patch+next.Patch, c.Truncated || next.Truncated
+}
+
+// Diff counts the lines two texts add and delete, and with patch set writes the
 // unified hunks. A missing final newline is a change of its own, as in Git. It stops
 // early, with ctx's error, when the request is gone.
-func lineDiff(ctx context.Context, before, after []byte, patch bool) (added, deleted int, text string, truncated bool, err error) {
+func Diff(ctx context.Context, before, after []byte, patch bool) (Change, error) {
 	ops := (&differ{ctx}).editScript(diffLines(before), diffLines(after))
 	if err := ctx.Err(); err != nil {
-		return 0, 0, "", false, err
+		return Change{}, err
 	}
+	var c Change
 	for _, op := range ops {
 		switch op.kind {
 		case '+':
-			added++
+			c.Added++
 		case '-':
-			deleted++
+			c.Deleted++
 		}
 	}
 	if patch {
-		text, truncated = hunks(ops)
+		c.Patch, c.Truncated = hunks(ops)
 	}
-	return added, deleted, text, truncated, nil
+	return c, nil
+}
+
+// Parse counts a unified patch that something else wrote.
+func Parse(patch string) Change {
+	c := Change{Patch: patch}
+	hunk := false
+	for line := range strings.SplitSeq(patch, "\n") {
+		switch {
+		case strings.HasPrefix(line, "@@"):
+			hunk = true
+		case hunk && strings.HasPrefix(line, "+"):
+			c.Added++
+		case hunk && strings.HasPrefix(line, "-"):
+			c.Deleted++
+		}
+	}
+	return c
 }
 
 // differ searches edit scripts for one request.

@@ -439,9 +439,14 @@ func (r *replay) finish() {
 	}
 	for _, call := range r.calls {
 		out, cut := r.missingOutput(call)
+		if cut && r.Role == "assistant" {
+			// What the conversation knew of this call ended with the last process.
+			i := slices.IndexFunc(r.tail, func(item codex.Item) bool { return item.Kind == "function_call" && item.CallID == call.CallID })
+			r.record(Event{Item: &call, Offset: r.log.start(r.ids[i])})
+		}
 		id := r.log.writeEntry(entry[any]{Source: "tool_output", Item: out, Cut: cut})
 		r.appendTail(id, out, "")
-		r.record(Event{Item: &out})
+		r.record(Event{Item: &out, Offset: r.log.start(id), Interrupted: true})
 	}
 	r.appendImages()
 	if r.nudge {

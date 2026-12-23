@@ -1,7 +1,6 @@
 package main_test
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -161,12 +160,9 @@ func checkShellReadHook(t *testing.T, c *sandboxChat, readFiles, readSecret stri
 		t.Fatal(out)
 	}
 	view := c.view(c.path)
-	if !slices.ContainsFunc(view.Items, func(i conversation.Item) bool {
-		return slices.ContainsFunc(i.Calls, func(raw json.RawMessage) bool {
-			var call struct{ Name, Summary string }
-			return json.Unmarshal(raw, &call) == nil && call.Name == "shell" && call.Summary == "shell "+readFiles
-		})
-	}) || slices.ContainsFunc(view.Items, func(i conversation.Item) bool { return i.Restorable }) {
+	calls := toolSteps(view)
+	if !slices.ContainsFunc(calls, func(s conversation.Step) bool { return s.Name == "shell" && s.Target == readFiles && s.Status == "" }) ||
+		!slices.ContainsFunc(calls, func(s conversation.Step) bool { return s.Target == readSecret && s.Status == "blocked" }) || slices.ContainsFunc(view.Items, func(i conversation.Item) bool { return i.Restorable }) {
 		t.Fatal("read hook must preserve the shell call without backing up the turn")
 	}
 }

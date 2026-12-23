@@ -92,13 +92,8 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 			frames, err := a.conversations.Canvas(r.PathValue("id"))
 			return map[string]any{"frames": frames}, err
 		}),
-		"GET /api/conversations/{id}/visuals/{event}": a.look(func(r *http.Request) (any, error) {
-			event, err := strconv.ParseInt(r.PathValue("event"), 10, 64)
-			if err != nil {
-				return nil, &apiError{400, lang.Errorf("그림 번호가 숫자가 아님")}
-			}
-			return a.conversations.Visual(r.Context(), r.PathValue("id"), event)
-		}),
+		"GET /api/conversations/{id}/visuals/{event}":      a.look(byEvent(a.conversations.Visual)),
+		"GET /api/conversations/{id}/steps/{event}":        a.look(byEvent(a.conversations.Step)),
 		"POST /api/conversations/{id}/canvas":              a.look(a.putCanvas),
 		"POST /api/conversations/{id}/canvas/save":         a.look(a.saveCanvas),
 		"POST /api/conversations/{id}/turns/{seq}/restore": a.open(a.restoreTurn),
@@ -375,6 +370,17 @@ func (a *consoleAPI) putCanvas(r *http.Request) (any, error) {
 		return nil, err
 	}
 	return okResult(a.conversations.PutVisual(r.Context(), r.PathValue("id"), b.Visual))
+}
+
+// byEvent serves a reader of something a conversation keeps under an event id.
+func byEvent[T any](read func(context.Context, string, int64) (T, error)) endpoint {
+	return func(r *http.Request) (any, error) {
+		event, err := strconv.ParseInt(r.PathValue("event"), 10, 64)
+		if err != nil {
+			return nil, &apiError{400, lang.Errorf("기록 번호가 숫자가 아님")}
+		}
+		return read(r.Context(), r.PathValue("id"), event)
+	}
 }
 
 // saveCanvas copies frames into a folder of the project the person chose. Files already

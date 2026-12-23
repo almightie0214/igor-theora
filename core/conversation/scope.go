@@ -92,12 +92,13 @@ func (l *live) permitShell(ctx context.Context, p Pending) (string, error) {
 	mode := l.currentMode()
 	if mode == "default" {
 		if _, err := os.Stat(p.Dir); err == nil {
-			effect, reason := l.judgeAction(ctx, p, permission.Decision{Effect: "read_only"})
-			if effect == "allow" {
+			r := l.judgeAction(ctx, p, permission.Decision{Effect: "read_only"})
+			l.step.ruled(r)
+			if r.Effect == "allow" {
 				l.exec.plan = shellPlan{mode: mode, dir: p.Dir}
 				return "", nil
 			}
-			p.why = reason
+			p.why = r.Reason
 		}
 	}
 	plan, d, err := l.shellPlan(ctx, p.Dir, mode)
@@ -108,7 +109,7 @@ func (l *live) permitShell(ctx context.Context, p Pending) (string, error) {
 	if effect == "deny" {
 		l.judgeDenials++
 		l.judgeChanged = true
-		return "error: 도구 호출 막힘: 셸 — " + p.why.Error(), nil
+		return l.step.blocked("error: 도구 호출 막힘: 셸 — "+p.why.Error(), nil)
 	}
 	if mode != "full" && plan.root != "" {
 		if err := sandbox.CheckVolumeWrite(plan.root); err != nil {
@@ -117,7 +118,7 @@ func (l *live) permitShell(ctx context.Context, p Pending) (string, error) {
 	}
 	if effect == "ask" || judged {
 		if out, err := l.confirmShell(ctx, p, plan, d, effect); out != "" || err != nil {
-			return out, err
+			return l.step.blocked(out, err)
 		}
 	}
 	if judged && l.judgeDenials > 0 {
@@ -143,9 +144,10 @@ func (l *live) shellEffect(ctx context.Context, p *Pending, plan shellPlan, d pe
 	}
 	judged := *p
 	judged.Scope = plan.description(lang.Korean, expand)
-	effect, reason := l.judgeAction(ctx, judged, permission.Decision{Effect: "judge"})
-	p.why = reason
-	return effect, true
+	r := l.judgeAction(ctx, judged, permission.Decision{Effect: "judge"})
+	l.step.ruled(r)
+	p.why = r.Reason
+	return r.Effect, true
 }
 
 func (l *live) confirmShell(ctx context.Context, p Pending, plan shellPlan, d permission.Decision, effect string) (string, error) {

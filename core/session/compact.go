@@ -9,6 +9,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/linediff"
 )
 
 const memoPercent = 75
@@ -40,7 +41,8 @@ type conversation struct {
 	completed                  map[uint64]string // Terminal status only, after automatic delivery.
 	backgroundIDs              map[uint64]uint64 // Transcript ID to worker ID; zero means a previous worker.
 	toolImage                  *codex.Item
-	replaced, prepared         bool // Work already committed before an interrupted request.
+	change                     *linediff.Change // what the running file tool changed
+	replaced, prepared         bool             // Work already committed before an interrupted request.
 	pending                    *memoJob
 	compacted                  segment
 	incoming                   []instruction

@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'reac
 import { useActions } from './actions'
 import type { WordOutline } from './conversation'
 import { timeOf } from './detail'
-import { Icon } from './icons'
+import { Icon, IconButton } from './icons'
 import { say } from './text'
 import { hideTip, ownTip } from './Tips'
 
@@ -10,8 +10,10 @@ const bare = (text: string) => text.replace(/[*`#>|]/g,'').replace(/\s+/g,' ').t
 
 /** Finds the way in a long chat: a rail with a tick for each word of the person, the list of them, and a line at the top
  * with the word whose answer is being read once it has scrolled away. */
-export function ChatOutline({chat, words, loaded, changed, jump}: {
+export function ChatOutline({chat, words, loaded, changed, jump, fold}: {
   chat: RefObject<HTMLDivElement | null>; words: WordOutline[]; loaded: number; changed: Set<number>; jump: (seq: number) => void
+  /** What shuts the work of a word's answer, when it is open. */
+  fold: (seq: number) => (() => void) | undefined
 }) {
   const [open,setOpen] = useState(false)
   const [active,setActive] = useState<number>()
@@ -83,8 +85,9 @@ export function ChatOutline({chat, words, loaded, changed, jump}: {
     rail.current?.focus({preventScroll:true})
     setOpen(false)
   }
-  const above = words.find(w => w.seq === passed)
-  return <>{above && <div className="passed-word"><button type="button" onClick={() => jump(above.seq)}><Icon name="up"/><span>{bare(above.summary)}</span></button></div>}
+  const above = words.find(w => w.seq === passed), shut = above && fold(above.seq)
+  return <>{above && <div className="passed-word"><button type="button" onClick={() => jump(above.seq)}><Icon name="up"/><span>{bare(above.summary)}</span></button>
+    {shut && <IconButton name="fold" label={say('작업 과정 접기')} onClick={shut}/>}</div>}
   <div className="chat-outline"
     onBlur={e => {if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false)}}
     onKeyDown={e => {if (e.key === 'Escape' && open) {e.preventDefault(); close()}}}>

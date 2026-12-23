@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/linediff"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -210,12 +211,12 @@ func changedFile(ctx context.Context, p string, before, after state, blobs map[s
 	if !before.missing && !after.missing && before.mode != after.mode {
 		header = "old mode " + before.mode + "\nnew mode " + after.mode + "\n"
 	}
-	if f.Large = largeA || largeB; f.Large || isBinary(a) || isBinary(b) {
+	if f.Large = largeA || largeB; f.Large || linediff.Binary(a) || linediff.Binary(b) {
 		return f, header, false, nil
 	}
-	added, deleted, text, truncated, err := lineDiff(ctx, a, b, patch)
-	f.Added, f.Deleted = &added, &deleted
-	return f, header + text, truncated, err
+	c, err := linediff.Diff(ctx, a, b, patch)
+	f.Added, f.Deleted = &c.Added, &c.Deleted
+	return f, header + c.Patch, c.Truncated, err
 }
 
 func displayPath(project, path string) string {

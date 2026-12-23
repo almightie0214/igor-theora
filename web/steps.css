@@ -1,0 +1,54 @@
+/* The work of a turn, a line each; a line opens under itself. */
+.wkbox{margin:0 0 12px}
+.wkr{display:flex;align-items:flex-start;gap:2px}
+.wk{position:relative;display:flex;align-items:center;gap:8px;flex:1;min-width:0;min-height:28px;padding:0 8px 0 4px;border:0;border-radius:6px;background:none;color:var(--soft);font-size:13px;text-align:left;white-space:nowrap;cursor:pointer}
+.wk:hover{background:var(--hover)}
+.wk svg.i{color:var(--muted)}
+.wk code{min-width:0;overflow:hidden;text-overflow:ellipsis;font:12px/1.7 var(--mono);color:var(--ink)}
+.wk[aria-expanded=true] code{white-space:pre-wrap;overflow-wrap:anywhere}
+.wk .wv{flex:none}
+.wk[aria-expanded=true] .wv{color:var(--ink)}
+.wk .wm{flex:none;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.wk .wm:has(>svg){display:inline-flex}
+.wk .plus+.minus{margin-left:-2px}
+.wkb{margin:2px 0 10px 28px;min-width:0}
+.wkb .wkbox{margin:0}
+/* one box for a command, a change, a result */
+.wkc{position:relative;border:1px solid var(--line);border-radius:8px;background:var(--recess);overflow:hidden}
+.wkc+.wkc,.wkb>.wkc:not(:first-child){margin-top:6px}
+.wkc>*+*{border-top:1px solid var(--line)}
+.wkc>:is(.ib+*,.hid,.hid+.out){border-top:0}
+.wkc .out{margin:0;padding:6px 10px 8px;font:12px/1.6 var(--mono);color:var(--soft);white-space:pre;overflow:auto;max-height:340px;overscroll-behavior:contain}
+.wkc .out.first{padding-bottom:0}
+.wkc .out .n{display:inline-block;min-width:4ch;margin-right:1.5ch;text-align:right;color:var(--muted);user-select:none}
+.out .err{color:var(--err)}.out .ok{color:var(--ok)}.out .warn{color:var(--warn)}.out .info{color:var(--info)}.out .faint{color:var(--muted)}.out .bold{font-weight:600}
+.wkc .hid{display:flex;align-items:center;gap:6px;width:100%;min-height:26px;padding:0 10px;border:0;background:none;color:var(--muted);font-size:12px;cursor:pointer;text-align:left}
+.wkc .hid:hover{color:var(--ink);background:var(--hover)}
+.wkc>.ib{position:absolute;top:3px;right:15px;background:var(--recess);z-index:1}
+.wkc .none{padding:6px 10px;font-size:12px;color:var(--muted)}
+.wkc .code{margin:0;max-height:340px;border:0;border-radius:0;overscroll-behavior:contain;font:12px/1.6 var(--mono)}
+.wkc .code+.code{border-top:1px solid var(--line)}
+.wkc .kvs{margin:0;padding:7px 10px;font-size:12px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 14px}
+.kvs>div{display:contents}
+.wkc .kvs dt{color:var(--muted)}
+.wkc .kvs dd{margin:0;font:12px/1.6 var(--mono);overflow-wrap:anywhere;white-space:pre-wrap;color:var(--ink)}
+.wkc .asked{padding:8px 10px;font-size:13px;line-height:1.6;color:var(--ink);overflow-wrap:anywhere}
+.wkc .asked:is(p,blockquote,ul){margin:0}
+.wkc .asked>*{margin:0 0 4px}
+.wkc .asked ul{padding-left:18px;list-style:disc}
+.wkc .asked blockquote{padding-left:10px;border-left:2px solid var(--line);color:var(--soft)}
+.wkc .pages{padding:4px}
+.srcrow{display:grid;grid-template-columns:minmax(0,1fr);width:100%;padding:4px 6px;border:0;border-radius:6px;background:none;text-align:left;text-decoration:none;cursor:pointer;font-size:13px;color:var(--ink)}
+.srcrow:hover{background:var(--hover)}
+.srcrow>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.srcrow small{font-size:12px;color:var(--muted)}
+.whole{margin-top:6px;font-size:13px}
+.judge{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:center;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.judge b{font-weight:600;color:var(--soft)}
+.judge .hi{color:var(--err)}
+.judge svg.i{margin-right:-4px}
+.wkb>.judge{margin-top:6px}
+@media(max-width:759.98px){
+  .wkb{margin-left:4px}
+  .wk,.wkc .hid,.srcrow{min-height:44px}
+}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/linediff"
 )
 
 const turnEnd Reason = "turn_end"
@@ -146,7 +147,7 @@ func (s *conversation) finishInterrupted() {
 		}
 		out := codex.Item{Kind: "function_call_output", Name: call.Name, CallID: call.CallID, Output: "error: 사람이 멈춤"}
 		s.appendItem("tool_output", out)
-		s.record(Event{Item: &out})
+		s.record(Event{Item: &out, Offset: s.log.start(s.ids[len(s.ids)-1]), Interrupted: true})
 	}
 	s.appendImages()
 	s.log.add("turn_end", interrupted.Error(), nil)
@@ -178,22 +179,32 @@ func Delivered(ctx context.Context, path string) (human []int, notice int64, err
 
 // ReadItemAt reads one complete record using its persisted byte offset.
 func ReadItemAt(ctx context.Context, path string, offset int64) (codex.Item, error) {
-	var row entry[codex.Item]
+	row, err := readRowAt(ctx, path, offset)
+	return row.Item, err
+}
+
+// ReadOutputAt reads what a tool call gave back and the lines it changed, by the output's byte offset.
+// The marks Theora puts around an output for the model are taken off.
+func ReadOutputAt(ctx context.Context, path string, offset int64) (string, *linediff.Change, error) {
+	row, err := readRowAt(ctx, path, offset)
+	return plainOutput(row.Item.Output, row.Work), row.Change, err
+}
+
+func readRowAt(ctx context.Context, path string, offset int64) (row entry[codex.Item], err error) {
 	if err := ctx.Err(); err != nil {
-		return row.Item, err
+		return row, err
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return row.Item, err
+		return row, err
 	}
 	defer f.Close()
 	if _, err := f.Seek(offset, io.SeekStart); err != nil {
-		return row.Item, err
+		return row, err
 	}
 	line, err := bufio.NewReader(f).ReadBytes('\n')
 	if err != nil {
-		return row.Item, err
+		return row, err
 	}
-	err = json.Unmarshal(line, &row)
-	return row.Item, err
+	return row, json.Unmarshal(line, &row)
 }

@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sync"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -31,8 +32,17 @@ var resultSchema = sync.OnceValues(func() (*jsonschema.Resolved, error) {
 })
 
 type reading struct {
-	sources map[string]bool
+	sources []string // every address it read, in order
+	cited   []string // those its result quotes
 	output  string
+}
+
+// pages are the addresses a person checks the result against.
+func (r *reading) pages() []string {
+	if len(r.cited) > 0 {
+		return r.cited
+	}
+	return r.sources
 }
 
 func (r *reading) resultTool() (session.HarnessTool, error) {
@@ -62,15 +72,20 @@ func (r *reading) resultTool() (session.HarnessTool, error) {
 }
 
 func (r *reading) checkSources(data map[string]any) error {
+	var cited []string
 	for _, key := range []string{"figures", "quotes"} {
 		rows, _ := data[key].([]any)
 		for _, row := range rows {
 			source := row.(map[string]any)["source"].(string)
-			if !r.sources[source] {
+			if !slices.Contains(r.sources, source) {
 				return lang.Errorf("이번 읽기에서 받지 않은 출처: %s", source)
+			}
+			if !slices.Contains(cited, source) {
+				cited = append(cited, source)
 			}
 		}
 	}
+	r.cited = cited
 	return nil
 }
 
@@ -100,7 +115,7 @@ func (r *reading) searchSources(item codex.Item) {
 }
 
 func (r *reading) addSource(raw string) {
-	if _, err := webAddress(raw); err == nil {
-		r.sources[raw] = true
+	if _, err := webAddress(raw); err == nil && !slices.Contains(r.sources, raw) {
+		r.sources = append(r.sources, raw)
 	}
 }

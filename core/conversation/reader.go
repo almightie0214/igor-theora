@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"cmp"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -38,7 +39,7 @@ func (l *live) webTool(name, param, description string) session.HarnessTool {
 		if strings.TrimSpace(a.Question) == "" {
 			return "", lang.Errorf("질문이 필요함")
 		}
-		r := reading{sources: map[string]bool{}}
+		var r reading
 		var tool session.HarnessTool
 		if name == "web_search" {
 			if strings.TrimSpace(a.Query) == "" {
@@ -54,7 +55,7 @@ func (l *live) webTool(name, param, description string) session.HarnessTool {
 			if err != nil {
 				return "", err
 			}
-			p := webPage{live: l, host: host, site: domain, sources: r.sources}
+			p := webPage{live: l, host: host, site: domain, read: &r}
 			tool = harness("fetch", "같은 사이트의 글을 읽는다. offset은 글자 단위다.", map[string]any{"url": str, "offset": map[string]string{"type": "integer"}}, []string{"url"}, p.fetch)
 		}
 		text, err := l.readExternal(ctx, &r, string(args), tool)
@@ -68,7 +69,7 @@ func (l *live) webTool(name, param, description string) session.HarnessTool {
 }
 
 func (l *live) externalMCP(ctx context.Context, question, output string) (string, error) {
-	r := reading{sources: map[string]bool{}}
+	var r reading
 	raw, err := json.Marshal(map[string]string{"question": question, "output": output})
 	if err != nil {
 		return "", err
@@ -85,14 +86,20 @@ func (l *live) readExternal(ctx context.Context, r *reading, brief string, tools
 		return "", err
 	}
 	search := len(tools) > 0 && tools[0].Builtin == "web_search"
+	step := l.step
 	s := session.Session{Provider: l.reader, Brief: brief, Contract: readerContract, Tools: session.Tools{Harness: append(tools, result)}, Record: func(e session.Event) {
+		if e.Response != nil {
+			step.Model = cmp.Or(e.Response.Model, step.Model)
+		}
 		if search && e.Response != nil && e.Err == nil {
 			for _, item := range e.Response.Items {
 				r.searchSources(item)
 			}
 		}
 	}}
-	if err := l.runIsolated(ctx, "reader", filepath.Join(l.c.Dir, "readers"), s); err != nil {
+	err = l.runIsolated(ctx, "reader", filepath.Join(l.c.Dir, "readers"), s)
+	step.Pages = r.pages()
+	if err != nil {
 		return "", err
 	}
 	return r.output, nil

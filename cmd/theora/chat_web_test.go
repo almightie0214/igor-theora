@@ -110,7 +110,7 @@ func TestSRTChatReadWebPage(t *testing.T) {
 		t.Fatalf("reader in the agent graph: %+v", g.Roles)
 	}
 	if !slices.ContainsFunc(s.view(s.path).Items, func(it conversation.Item) bool {
-		return it.Kind == "tools" && it.ID == *g.Roles[i].Call && strings.Contains(string(it.Calls[0]), "web_read")
+		return it.Kind == "tools" && it.ID == *g.Roles[i].Call && it.Calls[0].Name == "web_read" && it.Calls[0].Model == "reader" && slices.Equal(it.Calls[0].Pages, []string{source})
 	}) {
 		t.Fatalf("reader call %d is not the web_read row", *g.Roles[i].Call)
 	}

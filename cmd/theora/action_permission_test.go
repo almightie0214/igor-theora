@@ -239,6 +239,12 @@ func TestConversationFullUsesHostAndReviewsOutsideWrite(t *testing.T) {
 	if data, err := os.ReadFile(dest); err != nil || string(data) != "before" {
 		t.Fatalf("denied write changed file: %q %v", data, err)
 	}
+	// Each call keeps what the judge decided about it, and a refused one says so.
+	calls := toolSteps(c.view(c.path))
+	checkSaid(t, calls, "shell echo host > host.txt · exit 0 · allow action-judge loss 0.10", "edit "+dest+" · blocked · deny action-judge loss 0.95")
+	if d := c.toolStep(c.path, calls[1].ID); !strings.Contains(d.Output, "되돌릴 수 없는 손실") {
+		t.Fatalf("refused call: %+v", d)
+	}
 	entries, err := os.ReadDir(boxParent(t, c.home, c.profile))
 	if !errors.Is(err, os.ErrNotExist) && (err != nil || len(entries) != 0) {
 		t.Fatalf("full mode sandbox folders = %v, %v", entries, err)

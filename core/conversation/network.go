@@ -29,8 +29,8 @@ func (l *live) actionJudge(call bool) judge.Checker {
 }
 
 func (l *live) serve(role string) {
-	if !slices.Contains(l.served, role) {
-		l.served = append(l.served, role)
+	if !slices.Contains(l.step.Served, role) {
+		l.step.Served = append(l.step.Served, role)
 	}
 }
 
@@ -108,9 +108,10 @@ func (l *live) permitMCP(ctx context.Context, p Pending, args json.RawMessage) (
 			return out, err
 		}
 	} else {
-		checker := l.actionJudge(true)
-		if ok, reason := checker.MCP(ctx, l.turnWork(), p.Target, args); !ok {
-			return blocked + reason, nil
+		r := l.actionJudge(true).MCP(ctx, l.turnWork(), p.Target, args)
+		l.step.ruled(r)
+		if r.Effect == "deny" {
+			return blocked + r.Reason.Error(), nil
 		}
 	}
 	d, err = l.decision(p, mode)

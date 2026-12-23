@@ -14,6 +14,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/linediff"
 	"github.com/almightie0214/igor-theora/core/provider"
 )
 
@@ -68,13 +69,13 @@ type Event struct {
 	Human   *Message
 	NewTurn bool
 	Idle    bool
-	// Interrupted marks an Idle that follows a turn the human stopped.
+	// Interrupted marks an Idle that follows a turn the human stopped, and the output of a call that never ended.
 	Interrupted bool
 	Delta       *codex.StreamEvent
 	// RunningTools brackets an assistant tool batch, from authorization through execution.
 	// A non-nil empty slice marks its end, even on interruption.
 	RunningTools []codex.Item
-	// Offset is the transcript position of an assistant message or a function call.
+	// Offset is the transcript position of an assistant message, a function call or its output.
 	Offset     int64
 	MCP        *MCPStatus
 	Memo       bool
@@ -88,6 +89,8 @@ type Event struct {
 	Response *codex.Response
 	Item     *codex.Item
 	Work     *WorkFact
+	Timing   *toolTiming
+	Change   *linediff.Change
 	Err      error
 }
 
@@ -588,7 +591,7 @@ func (s *conversation) finishCall(ctx context.Context, call codex.Item, complete
 		return nil, Canceled, nil
 	}
 	out := codex.Item{Kind: "function_call_output", Name: call.Name, CallID: call.CallID, Output: result.Text}
-	row := exchangeRow[any]{entry: entry[any]{Source: "tool_output", Item: out, Work: s.work, Usage: line, Instruction: result.InstructionFrom, Timing: completed.timing}}
+	row := exchangeRow[any]{entry: entry[any]{Source: "tool_output", Item: out, Work: s.work, Usage: line, Instruction: result.InstructionFrom, Timing: completed.timing, Change: completed.change}}
 	if err != nil {
 		row.Error = err.Error()
 	}
@@ -602,7 +605,7 @@ func (s *conversation) finishCall(ctx context.Context, call codex.Item, complete
 		return nil, Failed, s.log.err
 	}
 	s.appendTail(id, withUsage(out, line), row.Instruction)
-	s.record(Event{Item: &out, Work: s.work})
+	s.record(Event{Item: &out, Offset: s.log.start(id), Work: s.work, Timing: completed.timing, Change: completed.change, Interrupted: completed.cut})
 	s.work = nil
 	if s.AfterTool != nil {
 		err = errors.Join(err, s.AfterTool(call, out))

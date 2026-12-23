@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import type { Item, Pending } from './conversation'
+import type { Item, Pending, ToolCall } from './conversation'
 import { button, choices, ConsoleSocket, conversation, element, moveDownAndBack, open, press, reply, sendEvent, setWidth, stamp, task, taskDetails, usage, visible, write } from './console_fixture'
 
 async function openSection(name: string) {
@@ -683,7 +683,7 @@ it('대화의 파일 메뉴와 패널에서 절대 경로를 복사하고 로컬
 it('답에 나온 파일:줄을 패널에서 열고, 변경 줄에 단 댓글을 칩으로 모았다가 다음 말과 함께 보낸다', async () => {
   await open(conversation({turns: [{seq: 1, at: stamp}], items: [
     {id: 1, kind: 'human', seq: 1, text: 'Rename the label.', recorded_at: stamp},
-    {id: 2, kind: 'tools', recorded_at: stamp, calls: [{name: 'edit', summary: 'edit web/Panel.tsx', exit_code: null, paths: []}]},
+    {id: 2, kind: 'tools', recorded_at: stamp, calls: [{id: 2, kind: 'edit', name: 'edit', target: '/orchard/web/Panel.tsx'}]},
     {id: 3, kind: 'assistant', text: 'The label is at `web/Panel.tsx:2` now.', recorded_at: stamp},
   ]}))
   reply('/api/conversations/spring/file', {path: 'web/Panel.tsx', text: 'one\ntwo\nthree\n', size: 14, truncated: false})
@@ -757,7 +757,7 @@ it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·T
     ({role, piece, ended_at, model})
   const path = conversation({tasks: [running, landed], items: [
     {id: 1, kind: 'human', seq: 1, text: 'Read the page.', recorded_at: stamp},
-    {id: 5, kind: 'tools', recorded_at: stamp, calls: [{name: 'web_read', summary: 'web_read https://example.test', exit_code: null, paths: []}]},
+    {id: 5, kind: 'tools', recorded_at: stamp, calls: [{id: 5, kind: 'web', name: 'web_read', target: 'https://example.test', pages: ['https://example.test']}]},
     {id: 6, kind: 'assistant', text: 'Read it.', recorded_at: stamp}]})
   const graph = {
     roles: [{role: 'assistant', provider: 'anthropic', model: 'claude-opus-5-5', calls: 3, last_at: stamp, call: null},
@@ -797,7 +797,7 @@ it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·T
   // The reading model opens the turn's tool list at the call it served.
   ;(await element('.gnode[role=button]', '읽는 모델')).click()
   expect(location.hash).toBe('#call-5')
-  await element('.tool-call', 'example.test')
+  await element('.wk', 'example.test')
   ;(await element('.gnode[role=button]', 'p1 · 구현자')).click()
   expect(location.pathname).toBe('/c/spring/task/T-12/piece/p1')
   // A background command opens its output as a read-only tab of the terminal view; no shell starts for it.
@@ -847,7 +847,7 @@ it('채팅의 그림을 크게 보거나 캔버스에 넣은 뒤 캔버스 화�
   reply('/api/conversations/spring/visuals/2', drawing)
   await open(conversation({canvas: {frames: 1, rev: 1}, items: [
     {id: 1, kind: 'human', seq: 1, text: 'Draw the turns.', recorded_at: stamp},
-    {id: 2, kind: 'tools', recorded_at: stamp, calls: [{name: 'show_visual', summary: 'show_visual 턴별 바뀐 줄', exit_code: null, paths: [], visual: {id: 2, title: '턴별 바뀐 줄'}}]},
+    {id: 2, kind: 'tools', recorded_at: stamp, calls: [{id: 2, kind: 'other', name: 'show_visual', target: '턴별 바뀐 줄', visual: '턴별 바뀐 줄'}]},
     {id: 3, kind: 'assistant', text: 'Turn 3 changed most.', recorded_at: stamp},
   ]}))
   expect((await element('.chat figure.vis .vh')).textContent).toBe('턴별 바뀐 줄')
@@ -926,64 +926,100 @@ const seedCommand = 'sort seeds.txt'
 const seedRequest = {id: 'sort-seeds', kind: 'permission' as const, tool: 'shell', action: 'shell', target: seedCommand, name: '셸 ' + seedCommand, summary: '', rule: null}
 const seedAsk: Item = {id: 3, kind: 'permission', data: seedRequest, recorded_at: stamp}
 
-it('한 턴의 도구 호출은 설명 위 한 줄로 묶이고 펼치면 호출이 원래 자리에 나온다', async () => {
-  await open(conversation({items: [
+const seedAnswer = (id: number, decision: string): Item => ({id, kind: 'permission', data: {id: seedRequest.id, decision}, recorded_at: stamp})
+/** One tool call as the server records it. */
+const call = (id: number, kind: ToolCall['kind'], target: string, more: Partial<ToolCall> = {}): ToolCall => ({id, kind, name: kind, target, ...more})
+const opens = (id: number, detail: object) => reply('/api/conversations/spring/steps/' + id, detail)
+const told = (node: Element) => node.textContent?.replace(/\s+/g, ' ').trim()
+
+it('한 턴이 한 일은 말 아래 한 줄로 세어 보이고, 누르면 원래 자리에서 펼쳐지고 다시 누르면 닫힌다', async () => {
+  const at = (second: number) => new Date(Date.parse(stamp) + second * 1000).toISOString()
+  await open(conversation({turns: [{seq: 1, at: stamp}], items: [
     {id: 1, kind: 'human', seq: 1, text: 'Sort the seeds.', recorded_at: stamp},
     {id: 2, kind: 'assistant', text: 'Checking the seed list.', recorded_at: stamp},
-    {id: 3, kind: 'tools', recorded_at: stamp, calls: [{name: 'shell', summary: 'shell echo basil (종료 0)', exit_code: 0, paths: []}]},
-    {...seedAsk, id: 4}, {id: 5, kind: 'permission', data: {id: seedRequest.id, decision: 'deny'}, recorded_at: stamp},
-    {id: 6, kind: 'tools', recorded_at: stamp, calls: [{name: 'shell', summary: 'shell ' + seedCommand + ' · error: 사람이 거부함', exit_code: null, paths: []}]},
-    {id: 7, kind: 'assistant', text: 'Kept the original order.', recorded_at: stamp},
-    {id: 8, kind: 'tools', recorded_at: stamp, calls: [{name: 'mcp__seeds__count', summary: 'mcp__seeds__count · MCP 호출 막힘: seeds', exit_code: null, paths: []},
-      {name: 'shell', summary: 'shell weigh seeds (종료 1)', exit_code: 1, paths: []}]},
-    {id: 9, kind: 'assistant', text: 'The order is unchanged.', recorded_at: stamp},
-    {id: 10, kind: 'human', seq: 2, text: 'Check the labels.', recorded_at: stamp},
-    {id: 11, kind: 'tools', recorded_at: stamp, calls: [{name: 'mcp__seeds__count', summary: 'mcp__seeds__count · MCP 호출 막힘: labels', exit_code: null, paths: []}]},
+    {id: 3, kind: 'tools', recorded_at: stamp, calls: [
+      call(3, 'read', '/orchard/seeds.txt', {first_line: 1, last_line: 40}), call(4, 'search', 'basil', {found: 3}),
+      call(5, 'read', '/orchard/gone.txt', {status: 'failed'}),
+      call(6, 'shell', 'sort seeds.txt\nuniq', {exit_code: 2, start: at(0), end: at(3.1)}),
+      call(7, 'shell', 'rm -rf seeds', {status: 'blocked', judge: {effect: 'deny', model: 'haiku', scores: {loss: .92, export: 0, system: .1, critical: .2, asked: .03}}})]},
+    {id: 8, kind: 'assistant', text: 'Kept the original order.', recorded_at: stamp},
+    {id: 9, kind: 'tools', recorded_at: stamp, calls: [
+      call(9, 'edit', '/orchard/seeds.txt', {change: {added: 2, deleted: 1}}), call(10, 'edit', '/orchard/seeds.txt', {change: {added: 1, deleted: 0}}),
+      call(11, 'web', 'sowing dates', {name: 'web_search', model: 'claude-haiku-5-5', pages: ['https://garden.test/basil', 'https://www.seeds.test/when']}),
+      call(12, 'mcp', 'almanac/moon')]},
+    {id: 13, kind: 'assistant', text: 'The order is unchanged.', recorded_at: stamp},
+    {id: 14, kind: 'human', seq: 2, text: 'Check the labels.', recorded_at: stamp},
+    {id: 15, kind: 'tools', recorded_at: stamp, calls: [call(15, 'read', '/orchard/labels.txt')]},
   ]}))
   await element('main p', 'The order is unchanged.')
-  const lines = () => [...document.querySelectorAll('.chat :is(.toolsum, .tool-call, .msg)')].map(node => (node.querySelector(':scope > div') ?? node).textContent?.trim())
-  expect(lines()).toEqual(['Sort the seeds.', '셸 echo basil · 외 3', 'Checking the seed list.', 'Kept the original order.', 'The order is unchanged.',
-    'Check the labels.', 'MCP'])
-  expect(document.querySelector('.permission-line')).toBeNull()
-  const summary = await element('.toolsum', 'echo basil')
-  expect(summary.getAttribute('aria-expanded')).toBe('false')
+  const lines = () => [...document.querySelectorAll('.chat :is(.toolsum, .wk, .msg)')].map(node => told(node.querySelector(':scope > div') ?? node))
+  const deeds = '파일 1개 고침 · 명령 1번 · 파일 1개 읽음 · 1번 찾음 · 웹 2곳 읽음 · 도구 1번'
+  const shut = ['Sort the seeds.', deeds, 'Checking the seed list.', 'Kept the original order.', 'The order is unchanged.', 'Check the labels.', '파일 1개 읽음']
+  expect(lines()).toEqual(shut)
+  const summary = await element('.toolsum', deeds)
   summary.click()
-  await element('.tool-call', seedCommand)
-  expect(summary.getAttribute('aria-expanded')).toBe('true')
-  expect(lines()).toEqual(['Sort the seeds.', '셸 echo basil · 외 3', 'Checking the seed list.', '셸 echo basil', '셸 ' + seedCommand + ' · 거부됨',
-    'Kept the original order.', 'MCP · MCP 호출 막힘: seeds', '셸 weigh seeds · 종료 1', 'The order is unchanged.', 'Check the labels.', 'MCP'])
+  await element('.wk', 'almanac')
+  // Reads and searches in a row are one line, and so are edits of one file. What failed is said only here.
+  expect(lines()).toEqual(['Sort the seeds.', deeds, 'Checking the seed list.', '파일 1개 읽음 · 1번 찾음', '읽기gone.txt실패', '셸 명령sort seeds.txt종료 2 · 3.1초', '셸 명령rm -rf seeds막힘',
+    'Kept the original order.', '고침seeds.txt+3−1', '웹에서 찾음sowing dates2곳 · claude haiku 5.5', 'almanacmoon', 'The order is unchanged.', 'Check the labels.', '파일 1개 읽음'])
+
+  const press = async (words: string) => (await element('.wk', words)).click()
+  await press('1번 찾음')
+  opens(3, {output: '1:basil\n2:mint'})
+  await press('seeds.txt1–40')
+  expect(told(await element('.wkb .wkb .out', 'mint'))).toBe('1basil 2mint')
+  await press('1번 찾음')
+  await vi.waitFor(() => expect(document.querySelector('.wkb')).toBeNull())
+
+  // A long output keeps its middle back until asked, and gives the colours it was printed with.
+  opens(6, {output: Array.from({length: 40}, (_, i) => i === 1 ? '\x1b[31mline 2\x1b[0m' : 'line ' + (i + 1)).join('\n')})
+  await press('sort seeds.txt')
+  expect((await element('.out .err', 'line 2')).textContent).toBe('line 2')
+  expect((await element('.wk[aria-expanded=true] code', 'sort')).textContent).toBe('sort seeds.txt\nuniq')
+  const shown = () => [...document.querySelectorAll('.wkb .out')].map(told).join(' ')
+  expect(shown()).not.toContain('line 20')
+  ;(await button('숨은 23줄 보기')).click()
+  await vi.waitFor(() => expect(shown()).toContain('line 20'))
+  ;(await button('23줄 숨기기')).click()
+  await vi.waitFor(() => expect(shown()).not.toContain('line 20'))
+  await press('sort seeds.txt')
+
+  opens(7, {output: ''})
+  await press('rm -rf')
+  expect(told(await element('.judge', '판정이 막음'))).toBe('판정이 막음되돌릴 수 없는 손실 92%자료 내보내기 0%시스템과 보호 장치 변경 10%사람이 시킴 3%haiku')
+  expect((await element('.judge .hi', '손실')).textContent).toBe('되돌릴 수 없는 손실 92%')
+  await press('rm -rf')
+
+  // Both edits show their lines, and the change view opens at the file.
+  opens(9, {output: 'ok', patch: '@@ -1,2 +1,3 @@\n basil\n-mint\n+thyme\n+sage\n'})
+  opens(10, {output: 'ok', patch: '@@ -7,0 +8,1 @@\n+rue\n'})
+  await press('seeds.txt+3')
+  await element('.code .l.a', 'rue')
+  expect([...document.querySelectorAll('.wkc .code .l')].map(told)).toEqual(['1 basil', '2−mint', '2+thyme', '3+sage', '8+rue'])
+  ;(await button('변경에서 보기')).click()
+  expect(location.pathname + location.search).toBe('/c/spring/panel/changes?turn=1&path=seeds.txt')
+  await press('seeds.txt+3')
+
+  opens(11, {input: {question: 'When to sow?'}, output: JSON.stringify({found: true, title: 'Basil', figures: [], items: ['Sow in April.'], quotes: []})})
+  await press('sowing dates')
+  await element('.asked', 'When to sow?')
+  await element('.asked li', 'Sow in April.')
+  expect([...document.querySelectorAll<HTMLAnchorElement>('.pages a')].map(a => a.href)).toEqual(['https://garden.test/basil', 'https://www.seeds.test/when'])
+
   summary.click()
-  await vi.waitFor(() => expect(document.querySelector('.tool-call')).toBeNull())
+  await vi.waitFor(() => expect(lines()).toEqual(shut))
 })
 
-it('이번만 허용한 명령은 실행 중에 권한 답이 보이고 결과가 오면 호출 줄에 결정이 붙는다', async () => {
-  const items: Item[] = [
-    {id: 1, kind: 'tools', recorded_at: stamp, calls: [{name: 'read', summary: 'read seeds.txt', exit_code: null, paths: []}]},
-    {id: 2, kind: 'assistant', text: 'Sorting the seed list.', recorded_at: stamp},
-    seedAsk, {id: 4, kind: 'permission', recorded_at: stamp, data: {id: seedRequest.id, decision: 'allow_once'}},
-  ]
+it('권한 답은 대화에 한 줄로 남고 그 명령은 턴의 한 줄에 더해진다', async () => {
+  const items: Item[] = [{id: 1, kind: 'tools', recorded_at: stamp, calls: [call(1, 'read', '/orchard/seeds.txt')]}, seedAsk, seedAnswer(4, 'allow_once')]
   await open(conversation({items, status: 'working'}))
-  const answer = await element('.permission-line', '이번만 허용됨')
-  expect(answer.textContent).toContain(seedCommand)
-  expect(document.querySelectorAll('.permission-line')).toHaveLength(1)
-  const summary = await element('.toolsum', 'seeds.txt')
-  expect(summary.textContent?.trim()).toBe('읽기 seeds.txt')
-  conversation({items: [...items, {id: 5, kind: 'tools', recorded_at: stamp, calls: [
-    {name: 'shell', summary: 'shell ' + seedCommand + ' (종료 2)', exit_code: 2, paths: []},
-    {name: 'read', summary: 'read labels.txt', exit_code: null, paths: []},
-    {name: 'shell', summary: 'shell tally seeds (종료 0) · error: job accounting: access denied', exit_code: 0, paths: []},
-    {name: 'shell', summary: 'shell weigh seeds (종료 1) · error: job accounting: access denied', exit_code: 1, paths: []},
-  ]}]})
+  expect(told(await element('.flow', '이번만 허용함'))).toBe('이번만 허용함' + seedCommand)
+  const summary = await element('.toolsum', '파일 1개 읽음')
+  conversation({items: [...items, {id: 5, kind: 'tools', recorded_at: stamp, calls: [call(5, 'shell', seedCommand)]}]})
   sendEvent('turn', {conversation: 'spring', role: 'tool'})
-  await vi.waitFor(() => expect(summary.textContent?.trim()).toBe('읽기 seeds.txt · 외 4'))
+  await vi.waitFor(() => expect(told(summary)).toBe('명령 1번 · 파일 1개 읽음'))
   expect(document.querySelectorAll('.toolsum')).toHaveLength(1)
-  expect(document.querySelector('.permission-line')).toBeNull()
-  summary.click()
-  const call = await element('.tool-call', seedCommand)
-  expect(call.textContent?.trim()).toBe('셸 ' + seedCommand + ' · 종료 2 · 이번만 허용됨')
-  expect((await element('.tool-call', 'labels.txt')).textContent?.trim()).toBe('읽기 labels.txt')
-  expect((await element('.tool-call', 'tally')).textContent?.trim()).toBe('셸 tally seeds (종료 0) · error: job accounting: access denied')
-  expect((await element('.tool-call', 'weigh')).textContent?.trim()).toBe('셸 weigh seeds (종료 1) · error: job accounting: access denied')
+  expect(document.querySelectorAll('.flow')).toHaveLength(1)
 })
 
 it('behavior 84: the shell permission card shows the working directory and supplied environment', async () => {

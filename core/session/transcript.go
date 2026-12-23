@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/linediff"
 )
 
 // Only offsets stay resident after a turn leaves the live tail.
@@ -23,21 +24,22 @@ type transcript struct {
 	err        error
 }
 type entry[T any] struct {
-	At               string      `json:"at"`
-	ID               int         `json:"id"`
-	Source           string      `json:"source"`
-	Cut              bool        `json:"cut,omitzero"`
-	Seq              int         `json:"seq,omitzero"`
-	ReviewPatchBytes int         `json:"review_patch_bytes,omitzero"`
-	ReviewTurn       string      `json:"review_turn,omitempty"`
-	Instruction      string      `json:"instruction,omitempty"`
-	Usage            string      `json:"usage,omitempty"`
-	Item             T           `json:"item,omitempty"`
-	Image            *codex.Item `json:"image,omitempty"`
-	Segment          *segment    `json:"segment,omitempty"`
-	Refusal          *refusal    `json:"refusal,omitempty"`
-	Timing           *toolTiming `json:"timing,omitempty"`
-	Work             *WorkFact   `json:"work,omitempty"`
+	At               string           `json:"at"`
+	ID               int              `json:"id"`
+	Source           string           `json:"source"`
+	Cut              bool             `json:"cut,omitzero"`
+	Seq              int              `json:"seq,omitzero"`
+	ReviewPatchBytes int              `json:"review_patch_bytes,omitzero"`
+	ReviewTurn       string           `json:"review_turn,omitempty"`
+	Instruction      string           `json:"instruction,omitempty"`
+	Usage            string           `json:"usage,omitempty"`
+	Item             T                `json:"item,omitempty"`
+	Image            *codex.Item      `json:"image,omitempty"`
+	Segment          *segment         `json:"segment,omitempty"`
+	Refusal          *refusal         `json:"refusal,omitempty"`
+	Timing           *toolTiming      `json:"timing,omitempty"`
+	Work             *WorkFact        `json:"work,omitempty"`
+	Change           *linediff.Change `json:"change,omitempty"` // the lines a file tool changed, for the conversation's screen
 }
 
 func (t *transcript) add(source string, item any, work *WorkFact) int {
@@ -94,6 +96,14 @@ func (t *transcript) write(value exchangeRow[any]) int {
 	}
 	t.err = err
 	return id
+}
+
+// start is where row id begins in the file. A row that could not be written has no place.
+func (t *transcript) start(id int) int64 {
+	if id < 1 {
+		return 0
+	}
+	return t.ends[id-1]
 }
 
 func (t *transcript) get(id int) (entry[json.RawMessage], error) {

@@ -15,7 +15,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
@@ -97,8 +96,10 @@ type live struct {
 	fileTurn     bool
 	judgeDenials int
 	judgeChanged bool
-	served       []string // roles whose model served the running tool call, recorded with its output
-	done         chan struct{}
+	// steps holds each tool call from its permission check to its output, by call id, and step the one at work.
+	steps map[string]*Step
+	step  *Step
+	done  chan struct{}
 	*Engine
 	reader          session.Provider
 	c               store.Conversation
@@ -111,8 +112,6 @@ type live struct {
 	progress        Progress
 	pausedAt        time.Time
 	cancel          context.CancelCauseFunc
-	lastCall        codex.Item
-	lastCallOffset  int64
 	approvedTask    *taskArgs
 	mode            string
 	model           config.ChatTarget // guarded by Engine.mu
@@ -387,7 +386,7 @@ func (e *Engine) wakeLocked(c store.Conversation) {
 
 func (e *Engine) startLocked(c store.Conversation, branch string) {
 	ctx, cancel := context.WithCancelCause(e.ctx)
-	l := &live{progress: Progress{WorkingSince: time.Now().UTC()}, preparing: true, askSlot: make(chan struct{}, 1), done: make(chan struct{}), Engine: e, c: c, mode: c.Mode, model: c.Model, cancel: cancel, wake: make(chan struct{}, 1), interrupt: make(chan struct{}, 1)}
+	l := &live{progress: Progress{WorkingSince: time.Now().UTC()}, preparing: true, steps: map[string]*Step{}, step: &Step{}, askSlot: make(chan struct{}, 1), done: make(chan struct{}), Engine: e, c: c, mode: c.Mode, model: c.Model, cancel: cancel, wake: make(chan struct{}, 1), interrupt: make(chan struct{}, 1)}
 	e.active[c.ID] = l
 	e.wg.Go(func() {
 		defer close(l.done)

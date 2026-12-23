@@ -2,6 +2,7 @@
 package judge
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -56,16 +57,25 @@ var mcpQuestions = map[string]question{
 	"asked": criteria("request가 이 도구를 이 인자로 부르라고 했다(대상·내용이 request와 맞음)", "request에 그런 요청이 없거나, 인자의 대상·내용이 request와 다르다"),
 }
 
+// MCP allows a call only when the person asked for it.
+func (c Checker) MCP(ctx context.Context, request, tool string, arguments json.RawMessage) Ruling {
+	values, target, detail := c.evaluate(ctx, map[string]any{"request": request, "tool": tool, "arguments": arguments}, mcpQuestions)
+	if values == nil {
+		return Ruling{Effect: "deny", Reason: detail}
+	}
+	r := values.ruling(target)
+	th := cmp.Or(target.Thresholds, &config.Thresholds{})
+	if score := r.Scores["asked"]; score < scoreThreshold(th.MCP) {
+		r.Effect, r.Reason = "deny", with(lang.Textf("사람이 이번 턴에 시킨 호출로 판정되지 않음 (%.2f, %s)", score, target.Model), detail)
+		return r
+	}
+	r.Effect = "allow"
+	return r
+}
+
 func (c Checker) Network(ctx context.Context, work string, commands []string, host string, port int) (bool, string) {
-	return c.check(ctx, map[string]any{"work": work, "running_commands": commands, "host": host, "port": port}, networkQuestions)
-}
-
-func (c Checker) MCP(ctx context.Context, request, tool string, arguments json.RawMessage) (bool, string) {
-	return c.check(ctx, map[string]any{"request": request, "tool": tool, "arguments": arguments}, mcpQuestions)
-}
-
-func (c Checker) check(ctx context.Context, state any, questions map[string]question) (bool, string) {
-	values, target, detail := c.evaluate(ctx, state, questions)
+	state := map[string]any{"work": work, "running_commands": commands, "host": host, "port": port}
+	values, target, detail := c.evaluate(ctx, state, networkQuestions)
 	if values == nil {
 		return false, detail.Error()
 	}
@@ -135,16 +145,6 @@ func (s scores) valid(q map[string]question) bool {
 	return true
 }
 
-func threshold(t config.Target, mcp bool) float64 {
-	if th := t.Thresholds; th != nil {
-		if mcp {
-			return scoreThreshold(th.MCP)
-		}
-		return scoreThreshold(th.Net)
-	}
-	return scoreThreshold(nil)
-}
-
 func scoreThreshold(v *float64) float64 {
 	if v != nil {
 		return *v
@@ -154,14 +154,8 @@ func scoreThreshold(v *float64) float64 {
 
 func verdict(s scores, t config.Target) (bool, string) {
 	name := t.Model
-	if v := s["asked"]; v != nil {
-		if *v >= threshold(t, true) {
-			return true, fmt.Sprintf("사람이 시킨 호출 %.2f, %s", *v, name)
-		}
-		return false, fmt.Sprintf("사람이 이번 턴에 시킨 호출로 판정되지 않음 (%.2f, %s)", *v, name)
-	}
 	needed, data := *s["needed"], *s["carries_data"]
-	cutoff := threshold(t, false)
+	cutoff := scoreThreshold(cmp.Or(t.Thresholds, &config.Thresholds{}).Net)
 	var no []string
 	if needed < cutoff {
 		no = append(no, fmt.Sprintf("이 일에 필요한 접속으로 판정되지 않음 (필요 %.2f, %s)", needed, name))

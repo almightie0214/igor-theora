@@ -261,6 +261,7 @@ func TestChatEditFile(t *testing.T) {
 	receive(t, provider, s.events, "successful batch").reply <- testdir.Text("Updated.")
 	view := s.chatFinish(third)
 	checkFile("draft\ngreen cover\nby the editor\nend")
+	checkEditSteps(s, view)
 	for _, item := range view.Items {
 		if item.Kind == "human" && item.Text == third && item.Restorable {
 			s.call("POST", fmt.Sprintf("%s/turns/%d/restore", s.path, item.Seq), nil, 200)
@@ -269,6 +270,27 @@ func TestChatEditFile(t *testing.T) {
 		}
 	}
 	t.Fatal("missing restore action for the batch edit")
+}
+
+// Behavior: each call of a reply says what it did, and opened it shows what came out: the lines read, the
+// place found and the lines changed, without the marks Theora adds for the model.
+func checkEditSteps(s *chatSession, v conversation.View) {
+	s.t.Helper()
+	calls := toolSteps(v)
+	checkSaid(s.t, calls, "edit cover.txt · +1 -1", "edit cover.txt · failed", "search blue cover · 1 found", "read cover.txt · 2-3", "edit cover.txt · failed", "edit cover.txt · +2 -2")
+	for _, c := range calls {
+		if c.Start.IsZero() || c.End.Before(c.Start) {
+			s.t.Errorf("times of a call: %+v", c)
+		}
+	}
+	read, batch := calls[3], calls[5]
+	if d := s.toolStep(s.path, read.ID); d.Output != "2:blue cover\n3:by the author\n" {
+		s.t.Errorf("read output: %q", d.Output)
+	}
+	if d := s.toolStep(s.path, batch.ID); d.Patch != "@@ -1,4 +1,4 @@\n draft\n-blue cover\n-by the author\n+green cover\n+by the editor\n end\n\\ No newline at end of file\n" {
+		s.t.Errorf("patch: %q", d.Patch)
+	}
+	s.call("GET", s.path+"/steps/1", nil, 404)
 }
 
 // Behavior 13: after a long conversation is compacted, an answer still follows the earlier instruction.

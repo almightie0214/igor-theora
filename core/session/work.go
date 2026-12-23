@@ -22,6 +22,8 @@ const errorOutputBytes = 8 << 10 // Match the worker stream budget even across b
 // command has no exit code until the worker reports its completion.
 type WorkFact struct {
 	Search                     []searchSpan `json:"search,omitempty"`
+	Found                      int          `json:"-"` // matched lines, and whether there are more than the output shows
+	More                       bool         `json:"-"`
 	stdoutPrefix, stderrPrefix string
 	Item                       int    `json:"item"`
 	Verify                     bool   `json:"verify,omitempty"`

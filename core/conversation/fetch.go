@@ -42,7 +42,7 @@ type webPage struct {
 	host, site      string
 	request, source string
 	text            []rune
-	sources         map[string]bool
+	read            *reading
 }
 
 func (p *webPage) check(u *url.URL) error {
@@ -99,7 +99,7 @@ func (p *webPage) fetch(ctx context.Context, raw json.RawMessage) (string, error
 			return "", err
 		}
 		p.request, p.source, p.text = args.URL, source, []rune(text)
-		p.sources[source] = true
+		p.read.addSource(source)
 	}
 	if args.Offset > len(p.text) {
 		return "", lang.Errorf("offset이 글 길이를 넘음")

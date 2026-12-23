@@ -2,13 +2,16 @@ package agentcli
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/linediff"
 )
 
 type codexStream struct {
@@ -252,6 +255,31 @@ type codexChange struct {
 	}
 }
 
+// codexEdit reads what a file change did: a patch for a changed file, the whole text for an added or a deleted one.
+func codexEdit(ctx context.Context, changes []codexChange) *linediff.Change {
+	var all linediff.Change
+	for _, c := range changes {
+		var one linediff.Change
+		var err error
+		switch c.Kind.Type {
+		case "add":
+			one, err = linediff.Diff(ctx, nil, []byte(c.Diff), true)
+		case "delete":
+			one, err = linediff.Diff(ctx, []byte(c.Diff), nil, true)
+		default:
+			one = linediff.Parse(strings.TrimSuffix(c.Diff, "\n") + "\n")
+		}
+		if err != nil {
+			return nil
+		}
+		if len(changes) > 1 {
+			one.Patch = c.Path + "\n" + one.Patch
+		}
+		all.Join(one)
+	}
+	return &all
+}
+
 func (change codexChange) moved() bool { return change.Kind.Move != "" || change.Kind.Type == "move" }
 
 // The authenticated host records the actual call and its result. Track
@@ -262,6 +290,22 @@ func (s *codexStream) trackHostCall(item codexItem, completed bool) {
 	} else if item.ID != "" && (item.EnvironmentID == "" || item.EnvironmentID == "local") {
 		s.hostCalls[item.ID] = item.Tool
 	}
+}
+
+// codexFiles takes the files a patch touches and returns its text.
+func (call *ToolCall) codexFiles(changes []codexChange) string {
+	call.Kind = "edit"
+	var diff strings.Builder
+	for _, change := range changes {
+		call.Locations = append(call.Locations, struct{ Path string }{change.Path})
+		if change.moved() {
+			call.Kind = "move"
+			call.Locations = append(call.Locations, struct{ Path string }{change.Kind.Move})
+		}
+		fmt.Fprintln(&diff, change.Path, change.Diff)
+	}
+	call.RawInput, _ = json.Marshal(object{"changes": changes})
+	return diff.String()
 }
 
 func (s *codexStream) item(item codexItem, completed bool) error {
@@ -278,18 +322,10 @@ func (s *codexStream) item(item codexItem, completed bool) error {
 		call.RawInput, _ = json.Marshal(object{"command": item.Command, "cwd": item.Cwd})
 		out = item.AggregatedOutput
 	case "fileChange":
-		call.Kind = "edit"
-		var diff strings.Builder
-		for _, change := range item.Changes {
-			call.Locations = append(call.Locations, struct{ Path string }{change.Path})
-			if change.moved() {
-				call.Kind = "move"
-				call.Locations = append(call.Locations, struct{ Path string }{change.Kind.Move})
-			}
-			fmt.Fprintln(&diff, change.Path, change.Diff)
+		out = call.codexFiles(item.Changes)
+		if completed {
+			call.Change = codexEdit(s.ctx, item.Changes)
 		}
-		call.RawInput, _ = json.Marshal(object{"changes": item.Changes})
-		out = diff.String()
 	case "mcpToolCall":
 		if item.Server == "theora" {
 			s.trackHostCall(item, completed)
@@ -308,9 +344,11 @@ func (s *codexStream) item(item codexItem, completed bool) error {
 		return err
 	}
 	if !completed {
+		call.Started = time.Now().UTC()
 		s.pending[item.ID] = call
 		return nil
 	}
+	call.Started = s.pending[item.ID].Started
 	delete(s.pending, item.ID)
 	if call.Status == "failed" || call.Status == "declined" {
 		out = "error: " + call.Status + " " + out

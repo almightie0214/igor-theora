@@ -376,28 +376,14 @@ func canvasSource(project, profile, path string) (string, []byte, error) {
 // Visual reads a show_visual drawing of the conversation by its event id, from the call's
 // arguments in the transcript.
 func (e *Engine) Visual(ctx context.Context, id string, event int64) (Visual, error) {
-	c, err := e.Store.Conversation(id)
+	path, step, err := e.step(id, event)
 	if err != nil {
 		return Visual{}, err
 	}
-	rows, err := e.Store.ConversationEvents(id, event+1, 1)
-	if err != nil {
-		return Visual{}, err
+	if step.Visual == "" {
+		return Visual{}, errNoVisual
 	}
-	var call struct {
-		Name   string
-		Visual *struct{ Offset int64 }
-	}
-	if len(rows) == 1 && rows[0].ID == event {
-		err = json.Unmarshal(rows[0].Data, &call)
-	}
-	if err != nil {
-		return Visual{}, err
-	}
-	if call.Name != "show_visual" || call.Visual == nil {
-		return Visual{}, ErrNoVisual
-	}
-	item, err := session.ReadItemAt(ctx, filepath.Join(c.Dir, "transcript.jsonl"), call.Visual.Offset)
+	item, err := session.ReadItemAt(ctx, path, step.Call)
 	if err != nil {
 		return Visual{}, err
 	}
@@ -405,8 +391,7 @@ func (e *Engine) Visual(ctx context.Context, id string, event int64) (Visual, er
 	return v, json.Unmarshal([]byte(item.Arguments), &v)
 }
 
-// ErrNoVisual is the answer for an event id that is not a drawing of the conversation.
-var ErrNoVisual = lang.Errorf("이 대화에 그런 그림이 없음: %w", fs.ErrNotExist)
+var errNoVisual = lang.Errorf("이 대화에 그런 그림이 없음: %w", fs.ErrNotExist)
 
 // PutVisual places a drawing of the chat on the canvas under its title, replacing a frame of
 // that name, and notes in the conversation that the person did it.

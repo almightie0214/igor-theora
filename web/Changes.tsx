@@ -14,12 +14,12 @@ type Counts = { at?: string; path: string; added: number | null; deleted: number
 type Comparison = { base: string; end: string; files: Counts[] }
 type Patch = { patch: string; truncated: boolean }
 
-// A deleted line keeps its old number; the others take the new one.
-function patchLines(patch: string): CodeLine[] {
+// A deleted line keeps its old number; the others take the new one. A hunk that names no line leaves them without.
+export function patchLines(patch: string): CodeLine[] {
   const lines: CodeLine[] = []
   let old = 0, next = 0, inHunk = false
   for (const line of patch.replace(/\n$/, '').split('\n')) {
-    const start = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line)
+    const start = /^@@(?: -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@.*)?$/.exec(line)
     if (start) {
       old = Number(start[1]); next = Number(start[2]); inHunk = true
       lines.push({n: 0, kind: 'h', text: line})

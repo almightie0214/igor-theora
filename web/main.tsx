@@ -12,6 +12,7 @@ import './console.css'
 import './layout.css'
 import './settings-layout.css'
 import './conversation.css'
+import './steps.css'
 import './markdown.css'
 import { act, listenKeys, tip, useActions } from './actions'
 import { Chat, type CardContent, type VisualActions } from './Chat'
@@ -26,7 +27,7 @@ import { AgentPanel } from './Agents'
 const TerminalView = lazy(() => import('./Terminal').then(m => ({default: m.TerminalView})))
 import { ConversationChanges } from './Changes'
 import { commentKey, type PanelComment } from './Code'
-import { writes, type Conversation, type View } from './conversation'
+import { type Conversation, type View } from './conversation'
 import { readRoute, screenKey, type Section } from './route'
 import { errorText, isStopped, loginNotice, onLoginRequired, type AccountList, type Project, type Task, conversationEndpoint, conversationPath, panelPath, request, taskPath, isRunning, taskEndpoint } from './api'
 import { theme } from './theme'
@@ -457,7 +458,7 @@ function App({desktop}: {desktop: boolean}) {
   }
   // A file or the changes are read again only when the conversation may have changed files:
   // a tool call that can write, a turn ending, or the turn backups changing (a restore).
-  const filesVersion = JSON.stringify([view?.items.findLast(i => i.calls?.some(c => writes(c.name)))?.id, view?.status, view?.turns.length, view?.turns.at(-1)?.seq])
+  const filesVersion = JSON.stringify([view?.items.findLast(i => i.calls?.some(c => ['edit','shell','mcp'].includes(c.kind)))?.id, view?.status, view?.turns.length, view?.turns.at(-1)?.seq])
   // The canvas is read again whenever its board changes, here or in another tab.
   const canvasVersion = view?.canvas.rev ?? 0
   function jumpToWord(seq: number, fromTodos = false) {

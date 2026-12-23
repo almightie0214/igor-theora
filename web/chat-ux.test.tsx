@@ -27,7 +27,7 @@ it('이력에서 아직 읽지 않은 원문까지 이전 페이지를 거슬러
 
 it('한 턴의 진행 글은 한 덩어리로 보이고 한 번에 복사하며, 더 보일 것이 없는 알림은 펼치지 않는다', async () => {
   const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
-  const tools = (id: number) => ({id, kind:'tools', recorded_at:stamp, calls:[{name:'read', summary:'read 원고.txt', exit_code:null, paths:[]}]})
+  const tools = (id: number) => ({id, kind:'tools', recorded_at:stamp, calls:[{id, kind:'read' as const, name:'read', target:'원고.txt'}]})
   const notice = '사람이 대화 모델을 바꿈'
   await open(conversation({items:[human(1,1,'원고를 고쳐 줘'), answer(2,'먼저 원고를 읽습니다.'), tools(3), answer(4,'두 곳을 고쳤습니다.'), tools(5), answer(6,'끝났습니다.'),
     {id:7, kind:'notice', text:notice, recorded_at:stamp}]}))

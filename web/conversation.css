@@ -12,9 +12,9 @@
 .outline-rail span[aria-current]{color:var(--accent-fg)}
 .outline-rail span[aria-current]::before{width:20px;opacity:1}
 .outline-rail .changed::after{content:"";position:absolute;right:0;width:4px;height:4px;border-radius:50%;background:currentColor}
-.passed-word{position:absolute;inset:0 0 auto;z-index:2;padding:0 24px;background:var(--bg);border-bottom:1px solid var(--line);animation:fade var(--t-fast)}
-.passed-word button{display:flex;align-items:center;gap:8px;width:100%;max-width:760px;height:32px;margin:0 auto;padding:0 6px;border:0;border-radius:6px;background:none;color:var(--soft);font-size:13px;text-align:left;cursor:pointer}
-.passed-word button:hover{background:var(--hover);color:var(--ink)}
+.passed-word{position:absolute;inset:0 0 auto;z-index:2;display:flex;align-items:center;gap:2px;padding:0 max(24px,calc(50% - 380px));background:var(--bg);border-bottom:1px solid var(--line);animation:fade var(--t-fast)}
+.passed-word>button:first-child{display:flex;align-items:center;gap:8px;flex:1;min-width:0;height:32px;padding:0 6px;border:0;border-radius:6px;background:none;color:var(--soft);font-size:13px;text-align:left;cursor:pointer}
+.passed-word>button:first-child:hover{background:var(--hover);color:var(--ink)}
 .passed-word span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .passed-word svg.i{color:var(--muted)}
 .selbar{position:absolute;z-index:3;transform:translateX(-50%);display:flex;gap:2px;padding:3px;box-shadow:0 6px 20px rgb(0 0 0/.16);animation:fade var(--t-fast)}
@@ -42,7 +42,8 @@
 @media(pointer:coarse),(max-width:759.98px){
   .chat-bottom{width:44px;height:44px}
   .passed-word{padding:0 12px}
-  .passed-word button{height:44px}
+  .passed-word>button:first-child{height:44px}
+  .passed-word .ib{width:44px;min-width:44px;height:44px}
   .todo-strip button,.turn-path,.turn-summary,.outline-list button{min-height:44px}
 }
 .chat>div,.ccol>div{max-width:760px;margin:0 auto}
@@ -72,15 +73,16 @@
   .msg.me .message-meta time span{display:inline}
   .msg.me .message-meta time span::before{content:" · "}
 }
-.toolsum,.permission-line{display:flex;align-items:center;gap:4px;min-height:28px;margin-bottom:4px;font-size:13px;white-space:nowrap}
-@media (pointer:coarse){.toolsum,.permission-line{min-height:44px}}
-.toolsum{width:fit-content;max-width:100%;padding:0 6px 0 0;border:0;background:none;font:inherit;font-size:13px;line-height:1.6;text-align:left;color:var(--muted);cursor:pointer}
+.toolsum{display:flex;align-items:center;gap:4px;width:fit-content;max-width:100%;min-height:28px;margin-bottom:4px;padding:0 6px 0 0;border:0;background:none;font:inherit;font-size:13px;line-height:1.6;text-align:left;color:var(--muted);cursor:pointer}
 .toolsum>svg.chev{transition:transform var(--t-base)}
 .toolsum[aria-expanded=true]>svg.chev{transform:rotate(90deg)}
-.permission-line{color:var(--soft);overflow:hidden}
-.toolsum code,.permission-line code,.permission-line .reason{overflow:hidden;text-overflow:ellipsis}
-.toolsum code{font:.9em var(--mono)}
-.toolsum span,.toolsum b,.permission-line time{flex:none}
+.toolsum span{min-width:0}
+/* What stays in the conversation however little of the work shows. */
+.flow{display:flex;align-items:center;gap:8px;min-height:28px;margin:0 0 12px;font-size:13px;color:var(--soft)}
+.flow>svg.i{color:var(--muted)}
+.flow>span{flex:none}
+.flow code,.flow>.reason{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.flow code{font:12px/1.6 var(--mono);color:var(--ink)}
 .dayl{font-size:12px;color:var(--muted);text-align:center;margin:4px 0 14px}
 .working{overflow-wrap:anywhere;font-size:13px;color:var(--muted);display:flex;gap:6px;align-items:baseline}
 .working>div{min-width:0}
@@ -165,17 +167,16 @@
 .ctx{width:100%;border:0;background:transparent;text-align:left;cursor:pointer}
 .ctx:disabled{cursor:default;opacity:1}
 .input-error{white-space:pre-wrap;overflow-wrap:anywhere}
-.chat{overflow-anchor:none}
+.chat{overflow-anchor:none;scrollbar-gutter:stable both-edges}
 .chat,.empty{overscroll-behavior:contain}
 .empty{overflow:auto}
 .empty>div{flex-shrink:0}
 .permit pre{overflow:auto;background:var(--recess);border-radius:8px;padding:8px 10px}
-.permit code,.permit pre,.tool-call code{font:12px/1.6 var(--mono)}
+.permit code,.permit pre{font:12px/1.6 var(--mono)}
 .source-text a{color:var(--accent-fg);text-decoration:underline}
-.tool-call,.notice{font-size:13px;color:var(--soft);margin-bottom:8px;overflow-wrap:anywhere}
+.notice{font-size:13px;color:var(--soft);margin-bottom:8px;overflow-wrap:anywhere}
 .notice{white-space:pre-wrap}
 .notice>summary{cursor:pointer}
-.tool-call{padding-left:20px}
 .input-error,[role=alert].input-error{color:var(--err)}
 .thumbs,.thumbs>span{display:flex;align-items:center;gap:4px}
 .thumbs{flex-wrap:wrap}
@@ -296,7 +297,7 @@
   .frame>.sheet{position:absolute;inset:calc(28px + env(safe-area-inset-top)) 0 0;grid-area:auto}
   .sheet .ptab{flex:1}
   .sheet .ptabs .meta{display:none}
-  .toolsum,.permission-line,.ctx,.pickb,.limdot,.stashrow .go,.fname,.todo-list label,.permit label,.permit input:not([type=checkbox]),.card-acts .btn,.folded .go{min-height:44px}
+  .toolsum,.ctx,.pickb,.limdot,.stashrow .go,.fname,.todo-list label,.permit label,.permit input:not([type=checkbox]),.card-acts .btn,.folded .go{min-height:44px}
   .folders li{grid-template-columns:1fr 44px}
 }
 

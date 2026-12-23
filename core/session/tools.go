@@ -9,7 +9,9 @@ import (
 	"io"
 	"math"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -210,7 +212,11 @@ func (s *conversation) executeBuiltin(ctx context.Context, call codex.Item) (Too
 		if openErr != nil {
 			return ToolResult{Text: "error: " + openErr.Error()}, nil, openErr
 		}
+		compare := s.watchChange(call.Name, a.text["path"])
 		result, err = s.workerTool(ctx, e, call.Name, a)
+		if err == nil {
+			s.change = compare(ctx)
+		}
 	}
 	if err != nil {
 		return ToolResult{Text: "error: " + err.Error()}, nil, nil
@@ -254,6 +260,33 @@ func shellResult(res sandbox.Result, done bool, err error) string {
 		out += "\nerror: " + err.Error()
 	}
 	return out
+}
+
+// commandFrame matches the line shellResult puts ahead of a command's output, with why it was stopped.
+var commandFrame = regexp.MustCompile(`(?:^|\n)(?:exit_code=-?\d+|running)(?: stopped=\w+ \(([^\n]*)\))?\nstdout:\n`)
+
+// plainOutput takes the marks for the model off an output: the frame shellResult writes and the source reference.
+func plainOutput(text string, work *WorkFact) string {
+	if work == nil {
+		return text
+	}
+	if work.Action != "shell" {
+		return strings.TrimSuffix(text, work.readReference())
+	}
+	at := commandFrame.FindStringSubmatchIndex(text)
+	if at == nil {
+		return text
+	}
+	stdout, stderr, _ := strings.Cut(text[at[1]:], "\nstderr:\n")
+	parts := []string{text[:at[0]], stdout, stderr}
+	if at[2] >= 0 {
+		parts = append(parts, text[at[2]:at[3]])
+	}
+	parts = slices.DeleteFunc(parts, func(s string) bool { return s == "" })
+	for i := range parts {
+		parts[i] = strings.TrimSuffix(parts[i], "\n")
+	}
+	return strings.Join(parts, "\n")
 }
 
 func (a *arguments) setEnv(value json.RawMessage) error {

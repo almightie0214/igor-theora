@@ -3,7 +3,6 @@ package main_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -74,18 +73,14 @@ func checkConversationRelease(t *testing.T) {
 	}()
 	checkReleaseRecovery(t, path, before)
 	var notice string
-	var calls []json.RawMessage
-	for _, item := range c.view(c.path).Items {
-		calls = append(calls, item.Calls...)
+	v := c.view(c.path)
+	for _, item := range v.Items {
 		if item.Kind == "notice" && strings.Contains(item.Text, "세션 정리 실패") {
 			notice = item.Text
 		}
 	}
-	var call struct {
-		Exit *int `json:"exit_code"`
-	}
-	if len(calls) != 1 || json.Unmarshal(calls[0], &call) != nil || call.Exit == nil || *call.Exit != 0 {
-		t.Fatalf("recorded commands: %s", calls)
+	if calls := toolSteps(v); len(calls) != 1 || calls[0].Exit == nil || *calls[0].Exit != 0 {
+		t.Fatalf("recorded commands: %+v", calls)
 	}
 	if !releaseReported(notice, path) {
 		t.Fatalf("release notice for %s: %q", path, notice)

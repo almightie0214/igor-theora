@@ -1,9 +1,6 @@
 package conversation
 
 import (
-	"cmp"
-	"encoding/json"
-	"fmt"
 	"strings"
 	"time"
 
@@ -88,6 +85,7 @@ func (l *live) recordDelta(ev codex.StreamEvent) {
 }
 
 func (l *live) recordIdle(interrupted bool) {
+	l.steps, l.step = map[string]*Step{}, &Step{}
 	l.mu.Lock()
 	l.stream = nil
 	l.preparing = false
@@ -123,70 +121,11 @@ func (l *live) recordItem(ev session.Event) error {
 		l.mu.Unlock()
 		return err
 	case "function_call":
-		// Each call is recorded as it starts; a call that ended without output leaves no roles behind.
-		l.lastCall, l.lastCallOffset, l.served = *item, ev.Offset, nil
+		l.started(*item, ev.Offset)
 	case "function_call_output":
 		return l.recordTool(ev)
 	}
 	return nil
-}
-
-func (l *live) recordTool(ev session.Event) error {
-	item := ev.Item
-	served := l.served
-	call := l.lastCall
-	if call.CallID != item.CallID {
-		call = codex.Item{Name: item.Name, CallID: item.CallID}
-	}
-	// The question and its answer already occupy one row in the conversation.
-	if call.Name == "ask_human" && !strings.HasPrefix(item.Output, "error:") {
-		return nil
-	}
-	line := callSummary(call)
-	var exit *int
-	if ev.Work != nil {
-		exit = ev.Work.Exit
-	}
-	if exit != nil {
-		line += fmt.Sprintf(" (종료 %d)", *exit)
-		if fault := ev.Work.Fault(); fault != "" {
-			line += " · error: " + short(fault)
-		}
-	} else if data, ok := strings.CutPrefix(item.Output, externalLabel); ok {
-		var result struct{ Found bool }
-		if json.Unmarshal([]byte(data), &result) == nil {
-			line += fmt.Sprintf(" · found=%t", result.Found)
-		}
-	} else if strings.HasPrefix(item.Output, "error:") {
-		line += " · " + short(item.Output)
-	}
-	if strings.HasPrefix(item.Output, "MCP 호출 막힘:") || strings.HasPrefix(item.Output, "네트워크 막힘:") {
-		first, _, _ := strings.Cut(item.Output, "\n")
-		line += " · " + first
-	}
-	data := map[string]any{"name": call.Name, "summary": line, "exit_code": exit, "paths": outputPaths(item.Output)}
-	if visual, ok := l.visual(item); ok {
-		data["visual"] = visual
-	}
-	if len(served) > 0 {
-		data["served"] = served
-	}
-	if l.judgeChanged {
-		data["judge_denials"] = l.judgeDenials
-		l.judgeChanged = false
-	}
-	return l.Store.ConversationEvent(l.c.ID, "tool", "turn", line, data)
-}
-
-// visual names the drawing of a show_visual call that succeeded: its title, and the call's
-// transcript position, from which the console reads the markup.
-func (l *live) visual(output *codex.Item) (map[string]any, bool) {
-	var args struct{ Title string }
-	if l.lastCall.CallID != output.CallID || l.lastCall.Name != "show_visual" || strings.HasPrefix(output.Output, "error:") ||
-		json.Unmarshal([]byte(l.lastCall.Arguments), &args) != nil {
-		return nil, false
-	}
-	return map[string]any{"title": args.Title, "offset": l.lastCallOffset}, true
 }
 
 func outputPaths(output string) []string {
@@ -203,33 +142,4 @@ func outputPaths(output string) []string {
 		}
 	}
 	return paths
-}
-func callSummary(call codex.Item) string {
-	if call.Name == "web_read" || call.Name == "web_search" {
-		var web struct{ URL, Query string }
-		_ = json.Unmarshal([]byte(call.Arguments), &web)
-		if call.Name == "web_search" {
-			return fmt.Sprintf("web_search %q", short(web.Query))
-		}
-		if u, err := webAddress(web.URL); err == nil {
-			return "web_read " + u.Hostname()
-		}
-	}
-	return strings.TrimSpace(call.Name + " " + short(callTarget(call)))
-}
-
-func callTarget(call codex.Item) string {
-	var a struct {
-		Path, Command, CommandLine, TargetFile, AbsolutePath, DirectoryPath, SearchPath, SearchDirectory, Pattern, ID, Title json.RawMessage
-		CommandLineSnake                                                                                                     json.RawMessage `json:"command_line"`
-	}
-	_ = json.Unmarshal([]byte(call.Arguments), &a)
-	data := cmp.Or(string(a.Command), string(a.CommandLine), string(a.CommandLineSnake),
-		string(a.Path), string(a.TargetFile), string(a.AbsolutePath), string(a.DirectoryPath), string(a.SearchPath), string(a.SearchDirectory),
-		string(a.Pattern), string(a.ID), string(a.Title))
-	var s string
-	if json.Unmarshal([]byte(data), &s) != nil {
-		s = data
-	}
-	return s
 }

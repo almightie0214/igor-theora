@@ -194,9 +194,8 @@ func TestClaudeCLIQuestionCard(t *testing.T) {
 	v := c.view(path)
 	askEvent(t, v, "question", first, "answer")
 	askEvent(t, v, "question", second, "canceled")
-	if v.Pending != nil || !slices.ContainsFunc(v.Items, func(i conversation.Item) bool {
-		return slices.ContainsFunc(i.Calls, func(call json.RawMessage) bool { return strings.Contains(string(call), "도구 호출을 끊음") })
-	}) {
+	calls := toolSteps(v)
+	if v.Pending != nil || len(calls) != 2 || calls[0].Status != "stopped" || !strings.Contains(c.toolStep(path, calls[0].ID).Output, "도구 호출을 끊음") {
 		t.Fatalf("%+v", v)
 	}
 }

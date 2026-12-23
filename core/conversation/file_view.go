@@ -10,6 +10,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/linediff"
 )
 
 // FileText is a file as the console shows it: text up to a cap, or a raster image.
@@ -67,7 +68,7 @@ func (e *Engine) File(id, path string) (FileText, error) {
 		out.Image = "data:" + mime.TypeByExtension(ext) + ";base64," + base64.StdEncoding.EncodeToString(data)
 		return out, nil
 	}
-	if isBinary(data) {
+	if linediff.Binary(data) {
 		out.Binary = true
 		return out, nil
 	}

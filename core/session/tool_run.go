@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/linediff"
 )
 
 const readConcurrency = 4
@@ -20,7 +21,9 @@ type toolRun struct {
 	err    error
 	work   *WorkFact
 	image  *codex.Item
+	change *linediff.Change
 	timing *toolTiming
+	cut    bool // nobody waited for its end
 }
 
 func (s *conversation) runTools(ctx context.Context, resp codex.Response, ids []int, last int) (*Report, Reason, error) {
@@ -108,5 +111,6 @@ func (r *toolRun) run(ctx context.Context, s *conversation, call codex.Item) {
 	r.timing = &toolTiming{Start: time.Now().UTC()}
 	r.result, r.report, r.err = s.execute(ctx, call)
 	r.timing.End = time.Now().UTC()
-	r.work, r.image = s.work, s.toolImage
+	r.work, r.image, r.change = s.work, s.toolImage, s.change
+	s.change = nil
 }

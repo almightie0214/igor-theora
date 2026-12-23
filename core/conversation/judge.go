@@ -20,14 +20,15 @@ func (l *live) reviewDecision(ctx context.Context, p Pending, d permission.Decis
 	if d.Effect != "judge" {
 		return d, nil
 	}
-	effect, reason := l.judgeAction(ctx, p, d)
+	r := l.judgeAction(ctx, p, d)
 	if err := ctx.Err(); err != nil {
 		return d, err
 	}
-	if effect == "deny" {
+	l.step.ruled(r)
+	if r.Effect == "deny" {
 		l.judgeDenials++
 		l.judgeChanged = true
-		return permission.Decision{Effect: "deny", Reason: lang.Textf("도구 호출 막힘: %s — %w", p.Tool, reason)}, nil
+		return permission.Decision{Effect: "deny", Reason: lang.Textf("도구 호출 막힘: %s — %w", p.Tool, r.Reason)}, nil
 	}
 	now, err := l.decision(p, mode)
 	if err != nil {
@@ -39,37 +40,34 @@ func (l *live) reviewDecision(ctx context.Context, p Pending, d permission.Decis
 	if now.Effect == "ask" {
 		return now, nil
 	}
-	d.Effect, d.Reason = effect, reason
+	d.Effect, d.Reason = r.Effect, r.Reason
 	return d, nil
 }
 
-func (l *live) judgeAction(ctx context.Context, p Pending, d permission.Decision) (string, *lang.Text) {
+func (l *live) judgeAction(ctx context.Context, p Pending, d permission.Decision) judge.Ruling {
 	action := judge.Action{Tool: p.Tool, Dir: cmp.Or(p.Dir, l.c.Repo)}
 	if p.Action == "shell" {
 		action.Command, action.Env, action.Scope = p.Target, p.Env, p.Scope
 	}
 	checker := l.actionJudge(true)
 	if d.Effect == "read_only" {
-		if ok, reason := checker.ReadOnly(ctx, action); !ok {
-			return "ask", reason
-		}
-		return "allow", nil
+		return checker.ReadOnly(ctx, action)
 	}
 	if l.judgeDenials >= judgeDenialLimit {
-		return "ask", lang.Textf("판정 모델이 %d번 연달아 거부하여 확인이 필요함", judgeDenialLimit)
+		return judge.Ruling{Effect: "ask", Reason: lang.Textf("판정 모델이 %d번 연달아 거부하여 확인이 필요함", judgeDenialLimit)}
 	}
 	if p.Action == "write" {
 		action.Path = d.Path
 		_, err := os.Stat(action.Path)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return "ask", lang.Textf("판정 실패: 대상 파일의 상태를 확인할 수 없음")
+			return judge.Ruling{Effect: "ask", Reason: lang.Textf("판정 실패: 대상 파일의 상태를 확인할 수 없음")}
 		}
 		action.Exists = new(err == nil)
 	}
 	action.Project = l.c.Repo
 	words, err := l.recentJudgeWords(ctx)
 	if err != nil {
-		return "ask", lang.Textf("판정 실패: 최근 대화를 읽을 수 없음 · %w", err)
+		return judge.Ruling{Effect: "ask", Reason: lang.Textf("판정 실패: 최근 대화를 읽을 수 없음 · %w", err)}
 	}
 	action.Conversation = words
 	return checker.ReviewAction(ctx, action)

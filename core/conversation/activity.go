@@ -90,7 +90,7 @@ func toolActivity(l lang.Language, calls []codex.Item) string {
 	text := cmp.Or(toolActions[call.Name], lang.Textf("도구 실행 중")).In(l)
 	switch call.Name {
 	case "read", "edit", "write", "search", "shell":
-		if target := callTarget(call); target != "" {
+		if target := stepTarget(stepKind(call.Name), call); target != "" {
 			return shortLine(text+" · "+target, 80)
 		}
 	}

@@ -1,0 +1,179 @@
+import { useContext, useState, type ReactNode } from 'react'
+import { conversationEndpoint } from './api'
+import { patchLines } from './Changes'
+import { highlight } from './Code'
+import type { ToolCall } from './conversation'
+import { duration } from './detail'
+import { FileLink, OpenFile } from './FileLink'
+import { CopyButton, Icon, IconButton, type Shape } from './icons'
+import { modelLabel } from './ModelPicker'
+import { Output } from './Output'
+import { say } from './text'
+import { useRead } from './useRead'
+
+/** What a call was given and gave back, read when a person opens it. */
+interface Detail { input?: Record<string, unknown>; output: string; patch?: string; truncated?: boolean; files?: string[] }
+
+/** Where the calls were made: the conversation, its project folder, and the change view of the turn when it changed files. */
+export interface Place { conversation: string; repo: string; changes?: (path: string) => void }
+
+const took = (c: ToolCall) => c.start && c.end ? Date.parse(c.end) - Date.parse(c.start) : 0
+/** How long something took, when it is worth saying. */
+function lasted(ms: number) {
+  return ms < 1000 ? '' : ms < 10000 ? say('{seconds}초', {seconds: (ms / 1000).toFixed(1)}) : duration(ms)
+}
+
+/** The web pages calls read, each once. */
+export const pagesOf = (calls: ToolCall[]) => [...new Set(calls.flatMap(c => c.pages ?? []))]
+export const siteOf = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, '') } catch { return url } }
+
+/** What calls did, in a line. It counts what was done and never says what failed. */
+export function deeds(calls: ToolCall[]) {
+  const done = calls.filter(c => !c.status), of = (kind: ToolCall['kind']) => done.filter(c => c.kind === kind)
+  const files = (kind: ToolCall['kind']) => new Set(of(kind).map(c => c.target)).size
+  const counts = [
+    [say('파일 {n}개 고침', {n: files('edit')}), files('edit')],
+    [say('명령 {n}번', {n: of('shell').length}), of('shell').length],
+    [say('파일 {n}개 읽음', {n: files('read')}), files('read')],
+    [say('{n}번 찾음', {n: of('search').length}), of('search').length],
+    [say('웹 {n}곳 읽음', {n: pagesOf(done).length}), pagesOf(done).length],
+    [say('도구 {n}번', {n: of('mcp').length + of('other').length}), of('mcp').length + of('other').length],
+  ] as const
+  return counts.filter(([, n]) => n > 0).map(([words]) => words).join(' · ') || say('도구 {n}번', {n: calls.length})
+}
+
+/** One line of the opened work: a call, edits of one file one after another, or reads and searches that belong together. */
+type Row = {calls: ToolCall[]; group?: boolean}
+function rowsOf(calls: ToolCall[]) {
+  const rows: Row[] = []
+  const looks = (c: ToolCall) => !c.status && (c.kind === 'read' || c.kind === 'search')
+  for (const c of calls) {
+    const row = rows.at(-1), before = row?.calls.at(-1)
+    if (row && before && looks(c) && looks(before)) { row.calls.push(c); row.group = true }
+    else if (row && before && c.kind === 'edit' && before.kind === 'edit' && !c.status && !before.status && c.target === before.target) row.calls.push(c)
+    else rows.push({calls: [c]})
+  }
+  return rows
+}
+
+const toolNames: Record<string, string> = {
+  read: say('읽기'), write: say('쓰기'), edit: say('편집'), search: say('찾기'), shell: say('셸 명령'), shell_output: say('출력 확인'), shell_stop: say('명령 끝냄'),
+  web_search: say('웹 검색'), web_read: say('웹 읽기'), todo: say('할 일'), tell: say('전달'), recall: say('기억'), ask_human: say('질문'),
+  show_visual: say('그림'), canvas_put: say('캔버스'), canvas_remove: say('캔버스'),
+}
+const kindNames: Record<ToolCall['kind'], string> = {read: say('읽기'), search: say('찾기'), edit: say('편집'), shell: say('셸 명령'), web: say('웹'), mcp: 'MCP', other: say('도구')}
+const nameOf = (c: ToolCall) => toolNames[c.name] ?? (c.name.startsWith('task_') ? 'Task' : c.name.startsWith('agent_') || c.kind !== 'other' ? kindNames[c.kind] : c.name)
+const states = {blocked: say('막힘'), stopped: say('멈춤'), failed: say('실패')}
+const shapes: Record<ToolCall['kind'], Shape> = {read: 'fread', search: 'search', edit: 'fedit', shell: 'term', web: 'globe', mcp: 'plug', other: 'plug'}
+
+/** A path as the project names it. One outside keeps its own form. */
+function inProject(path: string, repo: string) {
+  const plain = (s: string) => s.replaceAll('\\', '/'), root = plain(repo).replace(/\/$/, '') + '/'
+  if (plain(path).toLowerCase().startsWith(root.toLowerCase())) return plain(path).slice(root.length)
+  return /^(\w:|[\\/])/.test(path) ? path : plain(path)
+}
+
+const risks: [string, string][] = [['loss', say('되돌릴 수 없는 손실')], ['export', say('자료 내보내기')], ['system', say('시스템과 보호 장치 변경')], ['critical', say('치명적인 작업')], ['asked', say('사람이 시킴')], ['read_only', say('읽기 전용')]]
+const rulings = {allow: say('판정 통과'), deny: say('판정이 막음'), ask: say('판정이 물어봄')}
+type Judge = NonNullable<ToolCall['judge']>
+/** The judge gives scores and no sentence, so the screen shows the same scores. The gravest question shows when it counts. */
+const scoresOf = (judge: Judge) => risks.flatMap(([id, name]) => {
+  const percent = Math.round((judge.scores[id] ?? -1) * 100), risk = id !== 'asked' && id !== 'read_only'
+  return percent < 0 || id === 'critical' && percent < 50 ? [] : [{name, percent, high: risk && percent >= 50}]
+})
+export function Judged({judge, head = true}: {judge: Judge; head?: boolean}) {
+  return <div className="judge"><Icon name="shield"/>{head && <b>{rulings[judge.effect]}</b>}
+    {scoresOf(judge).map(s => <span className={s.high ? 'hi' : undefined} key={s.name}>{s.name} {s.percent}%</span>)}<span>{modelLabel(judge.model, '')}</span></div>
+}
+const Shield = ({judge}: {judge: Judge}) => <span className="wm" title={[rulings[judge.effect], ...scoresOf(judge).map(s => s.name + ' ' + s.percent + '%')].join('\n')}><Icon name="shield"/></span>
+
+function Head({row, open, repo}: {row: Row; open: boolean; repo: string}) {
+  const c = row.calls[0], ms = took(c)
+  const line = (shape: Shape, verb: ReactNode, target: string, ...marks: (string | false | undefined)[]) => {
+    const said = [c.status && states[c.status], ...marks].filter(Boolean).join(' · ')
+    return <><Icon name={shape}/>{verb && <span className="wv">{verb}</span>}{target && <code>{target}</code>}
+      {c.judge && <Shield judge={c.judge}/>}{said && <span className="wm">{said}</span>}</>
+  }
+  if (row.group) return <><Icon name="fread"/><span className="wv">{deeds(row.calls)}</span></>
+  const done = !c.status, shape = shapes[c.kind]
+  switch (c.kind) {
+    case 'read': return line(shape, done ? say('읽음') : nameOf(c), inProject(c.target, repo), !!c.first_line && c.first_line + '–' + c.last_line)
+    case 'search': return line(shape, done ? say('찾음') : nameOf(c), c.target, c.found !== undefined && (c.more ? say('{n}곳 넘음', {n: c.found}) : say('{n}곳', {n: c.found})))
+    case 'shell': return line(shape, <span className="visually-hidden">{nameOf(c)}</span>, open ? c.target : c.target.split('\n')[0],
+      !!c.exit_code && say('종료 {code}', {code: c.exit_code}), !!c.job && say('뒤에서 실행'), lasted(ms))
+    case 'edit': {
+      const sum = (side: 'added' | 'deleted') => row.calls.reduce((n, e) => n + (e.change?.[side] ?? 0), 0)
+      return <>{line(shape, done ? say('고침') : nameOf(c), inProject(c.target, repo))}
+        {sum('added') > 0 && <span className="plus">+{sum('added')}</span>}{sum('deleted') > 0 && <span className="minus">−{sum('deleted')}</span>}</>
+    }
+    case 'web': {
+      const url = /^https?:/.test(c.target)
+      return line(shape, done ? url ? say('웹 읽음') : say('웹에서 찾음') : nameOf(c), url ? siteOf(c.target) : c.target,
+        !url && !!c.pages?.length && say('{n}곳', {n: c.pages.length}), c.model && modelLabel(c.model, ''), lasted(ms))
+    }
+    case 'mcp': {
+      const cut = c.target.indexOf('/')
+      return line(shape, cut > 0 ? c.target.slice(0, cut) : nameOf(c), c.target.slice(cut + 1), lasted(ms))
+    }
+    default: return line(shape, nameOf(c), c.target, lasted(ms))
+  }
+}
+
+/** The lines a call changed. */
+export function Patch({patch, truncated}: {patch: string; truncated?: boolean}) {
+  return <div className="code"><div className="rows">{patchLines(patch).map((l, i) => l.kind === 'h' ? <div className="h" key={i}>{l.text}</div>
+    : <div className={'l ' + l.kind} key={i}><span/><span className="n">{l.n || ''}</span><span>{{a: '+', d: '−', '': ' '}[l.kind]}</span><span>{highlight(l.text)}</span></div>)}
+    {truncated && <div className="h">{say('256KB에서 자름')}</div>}</div></div>
+}
+
+/** What the model that read the web found, in place of the form it answers in. */
+function Found({text}: {text: string}) {
+  type Result = {found?: boolean; title?: string; figures?: {name: string; value: string; unit?: string}[]; items?: string[]; quotes?: {text: string}[]}
+  let result: Result
+  try { result = JSON.parse(text) as Result } catch { return <Output text={text}/> }
+  const {title, figures = [], items = [], quotes = []} = result
+  return <div className="asked">{result.found === false && <p>{say('찾지 못함')}</p>}{title && <p><b>{title}</b></p>}
+    {figures.map((f, i) => <p key={i}>{f.name}: {f.value}{f.unit && ' ' + f.unit}</p>)}
+    {!!items.length && <ul>{items.map((item, i) => <li key={i}>{item}</li>)}</ul>}
+    {quotes.map((q, i) => <blockquote key={i}>{q.text}</blockquote>)}</div>
+}
+export const PageLink = ({url}: {url: string}) => <a className="srcrow" href={url} target="_blank" rel="noreferrer"><span>{siteOf(url)}</span><small>{url}</small></a>
+
+const Values = ({input}: {input?: Record<string, unknown>}) => {
+  const rows = Object.entries(input ?? {}).filter(([, v]) => v !== '' && v != null)
+  return !!rows.length && <dl className="kvs">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{typeof v === 'string' ? v : JSON.stringify(v)}</dd></div>)}</dl>
+}
+
+function Body({call: c, conversation}: {call: ToolCall; conversation: string}) {
+  const read = useRead<Detail>(conversationEndpoint(conversation) + '/steps/' + c.id, 0), d = read?.data
+  if (read?.error) return <span role="alert">{read.error}</span>
+  if (!d) return null
+  const copy = !!d.output.trim() && <CopyButton text={d.output} label={say('결과 복사')}/>
+  const box = () => {
+    if (c.kind === 'edit' && d.patch) return <Patch patch={d.patch} truncated={d.truncated}/>
+    if (c.kind === 'web' && !c.status && c.pages) return <><div className="asked">{String(d.input?.question ?? '')}</div>
+      {!!c.pages.length && <div className="pages">{c.pages.map(url => <PageLink url={url} key={url}/>)}</div>}<Found text={d.output}/></>
+    if (c.kind === 'mcp' || c.kind === 'other') return <><Values input={d.input}/><Output text={d.output}/></>
+    return <>{copy}<Output text={d.output} numbers={c.kind === 'read' && !!c.first_line}/></>
+  }
+  // A judge's no is all there is to say of a call that never ran.
+  return <>{!(c.status === 'blocked' && c.judge) && <div className="wkc">{box()}</div>}
+    {d.files?.map(path => <div className="whole" key={path}><FileLink path={path}>{say('전체 출력 보기')}</FileLink></div>)}
+    {c.judge && <Judged judge={c.judge}/>}</>
+}
+
+function StepRow({row, place}: {row: Row; place: Place}) {
+  const [open, setOpen] = useState(false)
+  const files = useContext(OpenFile), c = row.calls[0], path = !row.group && !c.status && (c.kind === 'read' || c.kind === 'edit') && c.target
+  return <div><div className="wkr"><button type="button" className="wk" aria-expanded={open} onClick={() => setOpen(!open)}><Head row={row} open={open} repo={place.repo}/></button>
+    {open && c.kind === 'shell' && <CopyButton text={c.target} label={say('명령 복사')}/>}
+    {open && path && files && <IconButton name="file" label={say('파일 열기')} onClick={() => files.open(path, c.first_line)}/>}
+    {open && path && c.kind === 'edit' && place.changes && <IconButton name="changes" label={say('변경에서 보기')} onClick={() => place.changes!(inProject(path, place.repo))}/>}</div>
+    {open && <div className="wkb">{row.group ? <Steps calls={row.calls} place={place} apart/> : row.calls.map(call => <Body call={call} conversation={place.conversation} key={call.id}/>)}</div>}</div>
+}
+
+/** The calls of one place in a turn, a line each. apart keeps lines that would otherwise be put together. */
+export function Steps({calls, place, apart}: {calls: ToolCall[]; place: Place; apart?: boolean}) {
+  const rows = apart ? calls.map(c => ({calls: [c]})) : rowsOf(calls)
+  return <div className="wkbox">{rows.map(row => <StepRow row={row} place={place} key={row.calls[0].id}/>)}</div>
+}

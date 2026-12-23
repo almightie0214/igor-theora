@@ -2,17 +2,23 @@ package agentcli
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/linediff"
 )
 
 type ToolCall struct {
 	ToolCallID, Title, Kind, Status string
 	// Only a driver handling a Theora MCP approval can set this, not an ACP title.
-	HostTool            string `json:"-"`
+	HostTool string `json:"-"`
+	// Started is when the driver first heard of the call, and Change what its edit did to its files.
+	Started             time.Time        `json:"-"`
+	Change              *linediff.Change `json:"-"`
 	RawInput, RawOutput json.RawMessage
 	Locations           []struct{ Path string }
 	Content             []struct {
@@ -197,10 +203,14 @@ func (c *client) toolUpdate(data json.RawMessage) error {
 		return nil
 	}
 	if call.Status != "completed" && call.Status != "failed" {
+		if call.Started.IsZero() {
+			call.Started = time.Now().UTC()
+		}
 		c.pending[call.ToolCallID] = call
 		return nil
 	}
 	delete(c.pending, call.ToolCallID)
+	call.Change = call.edited(c.ctx)
 	out := string(call.RawOutput)
 	if out == "" {
 		for _, part := range call.Content {
@@ -215,6 +225,28 @@ func (c *client) toolUpdate(data json.RawMessage) error {
 		out = "error: " + out
 	}
 	return c.turn.Observe(call, out)
+}
+
+var hunkRange = regexp.MustCompile(`(?m)^@@ .*$`)
+
+// edited compares the texts an ACP agent says it replaced. They can be parts of a file, so the lines have no numbers.
+func (t ToolCall) edited(ctx context.Context) *linediff.Change {
+	var all linediff.Change
+	for _, part := range t.Content {
+		if part.Type != "diff" {
+			continue
+		}
+		change, err := linediff.Diff(ctx, []byte(part.OldText), []byte(part.NewText), true)
+		if err != nil {
+			return nil
+		}
+		change.Patch = hunkRange.ReplaceAllString(change.Patch, "@@")
+		all.Join(change)
+	}
+	if all.Patch == "" {
+		return nil
+	}
+	return &all
 }
 
 // ACP's used/size are window occupancy, not a per-turn token receipt.

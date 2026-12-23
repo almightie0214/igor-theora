@@ -68,6 +68,7 @@ func target(call codex.Item, p *Pending) (string, string, error) {
 func (l *live) permit(ctx context.Context, call codex.Item, read func(string) (string, bool)) (string, error) {
 	p := Pending{ID: rand.Text(), Tool: call.Name, arguments: call.Arguments}
 	l.exec.callCtx = ctx
+	l.permitting(call.CallID)
 	action, t, err := target(call, &p)
 	if err != nil {
 		return "error: " + err.Error(), nil
@@ -100,7 +101,7 @@ func (l *live) permit(ctx context.Context, call codex.Item, read func(string) (s
 		return l.permitTask(ctx, p, json.RawMessage(call.Arguments))
 	}
 	if p.Action == "mcp" {
-		return l.permitMCP(ctx, p, json.RawMessage(call.Arguments))
+		return l.step.blocked(l.permitMCP(ctx, p, json.RawMessage(call.Arguments)))
 	}
 	return l.permitCall(ctx, p)
 }
@@ -373,9 +374,9 @@ func (l *live) readDesign(ctx context.Context, path string) ([]byte, error) {
 func (l *live) permitCall(ctx context.Context, p Pending) (string, error) {
 	out, err := l.authorize(ctx, p)
 	if errors.Is(err, errWords) {
-		return "error: " + err.Error(), nil
+		out, err = "error: "+err.Error(), nil
 	}
-	return out, err
+	return l.step.blocked(out, err)
 }
 
 func (l *live) authorize(ctx context.Context, p Pending) (string, error) {

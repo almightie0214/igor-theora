@@ -1,7 +1,8 @@
 import { GrantAccess } from './Sandbox'
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { conversationEndpoint, conversationPath, endReason, errorText, isRunning, isStopped, panelPath, request, taskEndpoint, type Task } from './api'
-import { taskDot, toolName, type Answer, type Item, type Pending, type ToolCall, type View } from './conversation'
+import { taskDot, type Answer, type Item, type Pending, type View } from './conversation'
 import { useNow } from './Quota'
 import { ago, Clock, dayLabel, duration, failureName, stageNames, timeOf, type Detail } from './detail'
 import { VisibleClock } from './VisibleClock'
@@ -12,18 +13,19 @@ import { ImageViewer } from './ImageViewer'
 import { LiveMarkdown, Markdown, ReadAloud } from './Markdown'
 import { toHtml } from './marks'
 import { useMenu } from './menu'
-import { FileLink, OpenFile } from './FileLink'
-import { OutputPath } from './progress'
+import { OpenFile } from './FileLink'
 import { QuestionLine } from './Question'
 import { RestoreTurn } from './RestoreTurn'
 import { VisualFigure, type Visual } from './Render'
 import { Selected } from './Selected'
+import { deeds, Steps } from './Steps'
 import { useRead } from './useRead'
 import { ChatOutline } from './ChatOutline'
 import type { AddComment } from './Code'
 import type { StreamPart } from './events'
 import { copyAndSay } from './Toast'
 import { TurnChanges } from './TurnChanges'
+import { turnRows, type Turn } from './turns'
 import { say } from './text'
 
 export function Withdraw({task,id,refresh}: {task: string; id: number; refresh: () => void}) {
@@ -43,69 +45,6 @@ function Tell({item,conversation,archived,changed,refresh}: {item:Item; conversa
   return <div className="tell"><Icon name="arrow"/><b>{tell.task}</b>{' '}{say('조율자에게 전함')}{' · '}<i className={'dot neu s6 '+(tell.delivered_at ? '' : 'ring')}/>
     {tell.withdrawn ? say('거둠') : tell.delivered_at ? say('{time} 전해짐', {time: timeOf(tell.delivered_at)}) : <>{say('아직 전해지지 않음 · 조율자 다음 요청 때 들어감')}{' '}<Withdraw task={tell.task!} id={tell.message_id!} refresh={refresh}/></>}
     {read?.error && <span role="alert">{read.error}</span>}</div>
-}
-type DisplayCall = ToolCall & {answers?: Answer[]}
-// work: every call of one turn, drawn as its single line. turn: the line a tools item belongs to.
-type DisplayItem = Omit<Item,'calls'> & {calls?: DisplayCall[]; work?: DisplayCall[]; turn?: number}
-
-function foldTools(items: Item[], answerRows: Map<string,number>): DisplayItem[] {
-  // Calls run serially. Only fold an answer once its result is on the loaded pages.
-  const lastTool = items.findLast(it => it.kind === 'tools')?.id ?? 0
-  const shown: DisplayItem[] = []
-  let answers: Answer[] = [], first: Item | undefined
-  // A turn runs from one human word to the next. Its calls gather on one line at its top.
-  let start = 0, work: DisplayItem | undefined
-  for (const it of items) {
-    const data = it.data
-    if (it.kind === 'permission' && data && (answerRows.get(data.id) ?? Infinity) < lastTool) {
-      first ??= it
-      if ('decision' in data) answers.push(data)
-      continue
-    }
-    if (it.kind === 'tools' && it.calls?.length) {
-      const calls: DisplayCall[] = [...it.calls]
-      if (answers.length) calls[0] = {...calls[0], answers}
-      const id = first?.id ?? it.id
-      if (!work) {
-        work = {id, kind: 'work', recorded_at: shown[start]?.recorded_at ?? it.recorded_at, work: [], turn: id}
-        shown.splice(start, 0, work)
-      }
-      work.work!.push(...calls)
-      shown.push({...it, id, recorded_at: first?.recorded_at ?? it.recorded_at, calls, turn: work.turn})
-      answers = []
-      first = undefined
-      continue
-    }
-    shown.push(it)
-    if (it.kind === 'human') { start = shown.length; work = undefined }
-  }
-  return shown
-}
-
-function callParts(c: DisplayCall) {
-  const summary = c.summary.slice(c.name.length)
-  // The engine records these marks in Korean whatever language the screen uses.
-  const resultAt = c.exit_code == null ? summary.search(/ · (?:error:|found=(?:true|false)$|MCP 호출 막힘:|네트워크 막힘:)/) : summary.search(/ \(종료 -?\d+\)(?!.* \(종료 -?\d+\))/s)
-  const target = (resultAt < 0 ? summary : summary.slice(0, resultAt)).trimStart()
-  const result = resultAt < 0 ? '' : summary.slice(resultAt)
-  // A command with an exit code can still carry a worker error after it.
-  const error = result.includes(' · error:')
-  const refused = c.answers?.some(a => a.decision === 'deny' || a.decision === 'words')
-  const redundant = refused && /^ · error: 사람이 거부함/.test(result)
-  // The whole summary already names the exit code.
-  const whole = !((c.exit_code != null && !error) || redundant)
-  return {target, detail: whole ? summary.trimStart() : target, whole}
-}
-function Calls({calls}: {calls: DisplayCall[]}) {
-  return <>{calls.map((c,i) => {
-    const {target, detail, whole} = callParts(c)
-    // A file tool's target is the path it read or wrote.
-    const file = ['read','write','edit'].includes(c.name) && target && !target.endsWith('…')
-    return <div className="tool-call" key={i}><b>{toolName(c.name)}</b> {file ? <><FileLink path={target}/>{detail.slice(target.length)}</> : detail && <code>{detail}</code>}
-      {!!c.exit_code && !whole && <>{' · '}{say('종료 {code}', {code: c.exit_code})}</>}
-      {c.paths?.map((path,j) => <OutputPath key={j} path={path}/>)}
-      {c.answers?.map(a => <span key={a.id}>{a.reason && ' · '+a.reason} · {decisions[a.decision] || a.decision}</span>)}</div>
-  })}</>
 }
 function taskStatus(t: Task) {
   if (t.archived) return say('보관됨')
@@ -132,7 +71,7 @@ function Notice({item,task,open}: {item: Item; task?: Task; open: (id:string) =>
     {!!keys?.length && <div>{say('마지막 검사에서 실패한 항목 · {list}', {list: Array.from(new Set(keys), failureName).join(' · ')})}</div>}
     {task && <button className="btn" onClick={() => open(task.id)}>{say('패널에서 보기')}</button>}</details>
 }
-const decisions: Record<string,string> = {allow_once:say('이번만 허용됨'),deny:say('거부됨'),rule:say('규칙으로 허용됨'),canceled:say('취소됨'),words:say('말을 보냄으로 거부됨')}
+const decisions: Record<string,string> = {allow_once:say('이번만 허용함'),deny:say('거부함'),rule:say('늘 허용함'),canceled:say('취소됨'),words:say('말을 보내 거부함')}
 
 export type CardContent = {id: string; title: string; body: ReactNode}
 export type CardPanelProps = {setCard: (content?: CardContent) => void; openCard: (id: string) => void}
@@ -211,8 +150,11 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
     if (data && 'tool' in data) asks.set(data.id,data)
     else if (data && 'decision' in data) answerRows.set(data.id,id)
   }
-  const shown = foldTools(items,answerRows)
-  const [opened,setOpened] = useState<number[]>([])
+  const rows = useMemo(() => turnRows(items,view.words), [items,view.words])
+  // What the person opened or shut, by every row of the turn: its first one changes as earlier pages come.
+  const [chosen,setChosen] = useState<Record<number,boolean>>({})
+  const isOpen = (turn: Turn) => turn.rows.some(id => chosen[id])
+  const setOpen = (turn: Turn, open: boolean) => setChosen(was => ({...was,...Object.fromEntries(turn.rows.map(id => [id,open]))}))
   const lastPage = useRef(view.items)
   useLayoutEffect(() => {
     const first = view.items[0]?.id
@@ -243,8 +185,7 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
     const box = chat.current, mark = position.current
     if (!box) return
     if (mark) {
-      const group = shown.findLast(it => !it.work && it.id <= mark.id)
-      const node = group && document.getElementById('item-'+group.id)
+      const node = document.getElementById('item-'+mark.id)
       if (node) box.scrollTop += node.getBoundingClientRect().top - mark.top
       position.current = undefined
     } else if (bottom.current) toEnd()
@@ -252,7 +193,11 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
   // A late change card or a resized composer can move the bottom without a scroll event.
   useLayoutEffect(() => {
     const box = chat.current!
+    let height = 0
     const resize = new ResizeObserver(() => {
+      // Shutting what was opened at the end brings the end back without a scroll event.
+      if (box.scrollHeight < height && box.scrollHeight - box.clientHeight - box.scrollTop < 24) bottom.current = true
+      height = box.scrollHeight
       if (bottom.current) toEnd()
       setAway(box.scrollHeight - box.clientHeight - box.scrollTop >= 120)
     })
@@ -279,9 +224,9 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
     let id = anchor.slice(1)
     if (call) {
       const target = Number(call[1])
-      const group = items[0]?.id <= target ? shown.findLast(it => it.kind === 'tools' && it.id <= target) : undefined
-      if (group && !opened.includes(group.turn!)) { setOpened([...opened, group.turn!]); return }
-      id = group ? 'item-' + group.id : ''
+      const row = items[0]?.id <= target ? rows.findLast(r => !r.line && r.item.calls && r.item.id <= target) : undefined
+      if (row && !isOpen(row.turn)) { setOpen(row.turn,true); return }
+      id = row ? 'item-' + row.item.id : ''
     }
     const node = id && document.getElementById(id)
     if (node) {
@@ -293,25 +238,25 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
       highlight.current = () => {clearTimeout(timer); node.classList.remove('jump')}
     }
     else if (more && !error) void previous()
-  },[anchor,jump,view,older,end,error,opened])
-  const latest = view.sent.at(-1) ?? shown.findLast(it => it.kind === 'human' || it.kind === 'assistant')
+  },[anchor,jump,view,older,end,error,chosen])
+  const latest = view.sent.at(-1) ?? items.findLast(it => it.kind === 'human' || it.kind === 'assistant')
   // What the assistant writes between the calls of one turn reads as one passage: one time and one copy, at its end.
   // Unfolded calls or a drawing in between split it.
-  const passage = new Map<DisplayItem, string>(), within = new Set<DisplayItem>()
-  let run: DisplayItem[] = []
+  const passage = new Map<Item, string>(), within = new Set<Item>()
+  let run: Item[] = []
   const closeRun = () => {
     if (run.length) passage.set(run.at(-1)!, run.map(it => it.text || '').join('\n\n'))
     for (const it of run.slice(0, -1)) within.add(it)
     run = []
   }
-  for (const it of shown) {
-    if (it.kind === 'assistant') run.push(it)
-    else if (it.kind !== 'tools' || opened.includes(it.turn!) || visual && it.calls?.some(c => c.visual)) closeRun()
+  for (const {item: it,turn,line} of rows) {
+    if (it.kind === 'assistant' && !line) run.push(it)
+    else if (line || it.kind !== 'tools' || isOpen(turn) || visual && it.calls?.some(c => c.visual)) closeRun()
   }
   closeRun()
-  const lastAnswer = shown.findLast(it => it.kind === 'assistant')
+  const lastAnswer = items.findLast(it => it.kind === 'assistant')
   useActions({copyAnswer: lastAnswer && (() => {const text = passage.get(lastAnswer)!; void copyAndSay(text,toHtml(text))})})
-  function messageMeta(it: DisplayItem) {
+  function messageMeta(it: Item) {
     return <span className="message-meta">
       <time dateTime={it.recorded_at}>{timeOf(it.recorded_at)}{it === latest && <Elapsed at={it.recorded_at}/>}</time>
       <CopyButton text={passage.get(it) ?? it.text ?? ''} label={it.kind === 'human' ? say('내 메시지 복사') : say('답변 복사')}/>
@@ -319,7 +264,7 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
         address={location.origin+conversationPath(view.id)+'#item-'+it.id}/>}
     </span>
   }
-  function content(it: DisplayItem, sent = false) {
+  function content(it: Item, turn?: Turn, sent = false) {
     const t = tasks.find(t => t.id === it.task)
     switch (it.kind) {
       case 'human': return <div className="msg me" id={'word-'+it.seq}>{sent && <i className="dot neu s6 ring" title={say('전달 전')}/>}{messageMeta(it)}<div>{it.text && <Folded><Markdown text={it.text}/></Folded>}
@@ -328,16 +273,11 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
         {it.restorable && <RestoreTurn conversation={view.id} seq={it.seq!} files={it.file_restore} refresh={refresh}/>}</div></div>
       case 'assistant': return within.has(it) ? <div className="msg within"><Markdown text={it.text || ''}/></div>
         : <div className="msg"><Markdown text={it.text || ''}/>{messageMeta(it)}</div>
-      case 'work': {
-        const first = it.work![0], target = callParts(first).target, open = opened.includes(it.turn!)
-        return <button className="toolsum" aria-expanded={open} onClick={() => setOpened(open ? opened.filter(id => id !== it.turn) : [...opened, it.turn!])}>
-          <Icon name="chev" className="chev"/><span>{toolName(first.name)}</span> {target && <code>{target}</code>}
-          {it.work!.length > 1 && <span>{' · '}{say('외 {n}', {n: it.work!.length-1})}</span>}</button>
-      }
       case 'tools': {
-        // A drawing shows whether or not its turn's calls are unfolded.
-        const drawings = (it.calls || []).flatMap(c => c.visual ? [c.visual] : [])
-        return <>{opened.includes(it.turn!) && <Calls calls={it.calls || []}/>}
+        // A drawing shows whether or not its turn is open.
+        const drawings = (it.calls || []).flatMap(c => c.visual ? [{id: c.id, title: c.visual}] : [])
+        const changes = turn?.seq != null && changed.has(turn.seq) ? (path: string) => navigate(panelPath(view.id,'changes',{turn: turn.seq!, path})) : undefined
+        return <>{turn && isOpen(turn) && <Steps calls={it.calls || []} place={{conversation: view.id, repo: view.repo, changes}}/>}
           {visual && drawings.map(v => <div className="msg" key={v.id}><VisualFigure conversation={view.id} visual={v} big={() => visual.open(v)} toCanvas={() => visual.toCanvas(v)}/></div>)}</>
       }
       case 'task': return <button className="tline" onClick={() => open(it.task!)} aria-current={current === it.task || undefined} title={t ? t.title+' · '+taskStatus(t) : it.task}>
@@ -355,11 +295,11 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
       case 'permission': {
         if (it.data && 'decision' in it.data) {
           const a: Answer = it.data, p = asks.get(a.id)
-          return <div className="permission-line">{p?.name ?? it.text} · {decisions[a.decision] || a.decision}
-            <time>{timeOf(it.recorded_at)}</time>{a.reason && <span className="reason">{a.reason}</span>}</div>
+          return <div className="flow"><Icon name={a.decision === 'allow_once' || a.decision === 'rule' ? 'check' : 'close'}/><span>{decisions[a.decision] || a.decision}</span>
+            <code>{!p ? it.text : p.action === 'theora' ? p.name : p.target}</code>{a.reason && <span className="reason">{a.reason}</span>}</div>
         }
         if (it.data && (answerRows.has(it.data.id) || view.pending?.id === it.data.id)) return null
-        return <div className="permission-line">{it.text} · {timeOf(it.recorded_at)}</div>
+        return <div className="flow"><Icon name="shield"/><code>{it.text}</code></div>
       }
       default: return <div>{it.text}</div>
     }
@@ -367,14 +307,24 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
   const working = !view.pending && (view.status === 'working' || view.status === 'preparing')
   const phase = view.sandbox_pending ? say('샌드박스 준비 중') : view.status === 'preparing' ? say('준비 중') : say('작업 중')
   const todo = view.todos.find(t => t.status === 'doing') || view.todos.find(t => t.status === 'todo')
-  let turn: number | undefined
-  const rows = shown.flatMap((it,i) => {
-    if (it.kind === 'human') turn = it.seq
-    const row = <div key={it.work ? 'work-'+it.id : it.id} id={'item-'+(it.work ? 'work-' : '')+it.id}>
-      {(!i || dayLabel(it.recorded_at) !== dayLabel(shown[i-1].recorded_at)) && <div className="dayl">{dayLabel(it.recorded_at)}</div>}{content(it)}</div>
-    if (turn == null || !changed.has(turn) || shown[i+1] && shown[i+1].kind !== 'human') return [row]
-    return [row, <TurnChanges key={'changes-'+turn} conversation={view.id} seq={turn} version={filesVersion} navigate={navigate}/>]
+  const drawn = rows.flatMap(({item: it,turn,line},i) => {
+    const day = (!i || dayLabel(it.recorded_at) !== dayLabel(rows[i-1].item.recorded_at)) && <div className="dayl">{dayLabel(it.recorded_at)}</div>
+    if (line) return [<div key={'turn-'+(turn.seq ?? '')} id={'turn-'+(turn.seq ?? '')}>{day}
+      <button type="button" className="toolsum" aria-expanded={isOpen(turn)} onClick={() => setOpen(turn,!isOpen(turn))}><Icon name="chev" className="chev"/><span>{deeds(turn.calls)}</span></button></div>]
+    const row = <div key={it.id} id={'item-'+it.id}>{day}{content(it,turn)}</div>
+    const last = !rows[i+1] || rows[i+1].turn !== turn
+    if (!last || turn.seq == null || !changed.has(turn.seq)) return [row]
+    return [row, <TurnChanges key={'changes-'+turn.seq} conversation={view.id} seq={turn.seq} version={filesVersion} navigate={navigate}/>]
   })
+  /** Shuts the turn being read and shows the line it was opened with. */
+  const fold = (seq: number) => {
+    const turn = rows.find(r => r.line && r.turn.seq === seq)?.turn
+    return turn && isOpen(turn) ? () => {
+      flushSync(() => setOpen(turn,false))
+      const box = chat.current!, node = document.getElementById('turn-'+seq)!
+      box.scrollTop += node.getBoundingClientRect().top - box.getBoundingClientRect().top - 44
+    } : undefined
+  }
   return <OpenFile.Provider value={openFile && {open: openFile, conversation: view.id, canReveal: view.can_reveal}}>
     <div className="chat-stage">
       <div className="chat" ref={chat} tabIndex={-1} onScroll={({currentTarget:box}) => {
@@ -389,9 +339,10 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
         setAway(distance >= 120)
         if (box.scrollTop < 48) void previous()
       }}>
-        <div>{error && <button className="btn" onClick={previous}>{say('{error} · 다시 읽기', {error})}</button>}
-          {rows}
-          {view.sent.map(it => <div key={'sent-'+it.seq}>{content(it,true)}</div>)}
+        {/* What opens under the pointer grows down from there, so the page does not follow its end. */}
+        <div onClickCapture={e => {if ((e.target as Element).closest('.toolsum,.wk,.hid')) bottom.current = false}}>{error && <button className="btn" onClick={previous}>{say('{error} · 다시 읽기', {error})}</button>}
+          {drawn}
+          {view.sent.map(it => <div key={'sent-'+it.seq}>{content(it,undefined,true)}</div>)}
           {/* Each message the agent writes between tool calls is its own paragraph, with when it began. */}
           {stream.map((p,i) => <div className="msg" key={i}><LiveMarkdown text={p.text}/><ReadAloud text={p.text} ended={p.ended !== undefined}/><span className="message-meta">
             <time dateTime={p.at}>{timeOf(p.at)}</time><CopyButton text={p.text} label={say('답변 복사')}/></span></div>)}
@@ -404,7 +355,7 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
           </div>}
         </div>
       </div>
-      {!!view.words.length && <ChatOutline chat={chat} words={view.words} loaded={humans.length} changed={changed} jump={jumpToWord}/>}
+      {!!view.words.length && <ChatOutline chat={chat} words={view.words} loaded={humans.length} changed={changed} jump={jumpToWord} fold={fold}/>}
       <Selected chat={chat} add={(quote,text='') => addComment({path:'',line:0,turn:'',quote,text})}/>
       {away && <button className="chat-bottom" aria-label={say('맨 아래로')} title={say('맨 아래로')} onClick={follow}>
         <Icon name="down"/>{(working || stream.length > 0) && <i className="dot run"/>}

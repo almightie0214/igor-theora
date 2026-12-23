@@ -1,4 +1,3 @@
-import type { Visual } from './Render'
 import type { UsageTotals } from './api'
 import { isRunning, isStopped, type Task } from './api'
 import type { Target } from './ChatModel'
@@ -46,8 +45,22 @@ export interface Pending {
   repo_init?: {folder: string; files: number; bytes: number; steps: string[]}
 }
 export interface Answer {id: string; decision: string; reason?: string; answers?: Record<string,string[]>; seq?: number}
-/** visual: a show_visual call's drawing, which the chat draws below the calls. */
-export interface ToolCall {name: string; summary: string; exit_code: number | null; paths: string[]; visual?: Visual}
+/** One tool call. What went in and came out is read by its id when a person opens it. */
+export interface ToolCall {
+  id: number; kind: 'read' | 'search' | 'edit' | 'shell' | 'web' | 'mcp' | 'other'; name: string; target: string
+  /** None for a call that did its work. blocked: it was not allowed. stopped: it never ended. */
+  status?: 'blocked' | 'stopped' | 'failed'; start?: string; end?: string
+  /** job: the number of a command left running. */
+  exit_code?: number; job?: number; first_line?: number; last_line?: number
+  /** more: there were more matches than the output holds. */
+  found?: number; more?: boolean; change?: {added: number; deleted: number}
+  /** model: the one that read the web, and pages where. */
+  model?: string; pages?: string[]
+  /** visual: the title of a drawing, which the chat draws below the calls. */
+  visual?: string
+  /** What the judge decided, with a score from 0 to 1 for each question. */
+  judge?: {effect: 'allow' | 'deny' | 'ask'; model: string; scores: Record<string,number>}
+}
 export interface GrantRequest {ticket: string; path: string; tree: boolean}
 export interface Item {
   restorable?: boolean; file_restore?: boolean
@@ -74,12 +87,3 @@ export interface Waiting {seq: number; body: string; images: string[]; files: Wo
 /** A PDF or text file attached to a word: the name the person gave it and the name it is kept under. */
 export interface WordFile {name: string; stored: string}
 export const taskDot = (t: Task) => isRunning(t) ? (t.intervention_stage ? 'warn' : 'run pulse') : isStopped(t) ? 'ring err' : t.end_reason === 'passed' ? 'ok' : 'ring neu'
-/** Whether a tool call can change files: everything but reading, searching, the web and the conversation's own records. */
-export const writes = (name: string) => !['read','search','todo','tell','recall'].includes(name) && !name.startsWith('web_') && !name.startsWith('task_')
-export function toolName(name: string) {
-  const names: Record<string,string> = {read:say('읽기'),write:say('쓰기'),edit:say('편집'),search:say('찾기'),network:say('네트워크'),shell:say('셸'),shell_stop:say('셸'),shell_output:say('셸'),todo:say('할 일'),tell:say('전달'),recall:say('기억')}
-  if (name.startsWith('mcp__')) return 'MCP'
-  if (name.startsWith('task_')) return 'Task'
-  if (name.startsWith('web_')) return say('웹')
-  return names[name] || name
-}

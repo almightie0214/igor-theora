@@ -8,6 +8,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/agentcli"
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -58,6 +59,8 @@ type agentTurn struct {
 	// A reviewer report is not authoritative until the candidate is checked.
 	verdict *codex.Item
 	err     error
+	// native gives each of the agent's own calls one id here, from its permission check to its record.
+	native map[string]string
 }
 
 func (s *conversation) runCLI(ctx context.Context, cmd agentcli.Command, req *codex.Request) (resp codex.Response, err error) {
@@ -71,7 +74,7 @@ func (s *conversation) runCLI(ctx context.Context, cmd agentcli.Command, req *co
 		defer func() { s.builtins = before }()
 		s.builtins = reviewerTools(true)
 	}
-	a := agentTurn{conversation: s, ctx: ctx, dir: dir, tools: s.hostTools(hostOnly), hostOnly: hostOnly}
+	a := agentTurn{conversation: s, ctx: ctx, dir: dir, tools: s.hostTools(hostOnly), hostOnly: hostOnly, native: map[string]string{}}
 	start := len(s.tail)
 	turn := a.turn(cmd, *req)
 	resp, err = cmd.Run(ctx, turn)
@@ -173,6 +176,7 @@ func (a *agentTurn) runCall(ctx context.Context, call codex.Item) agentcli.ToolR
 	if ctx.Err() != nil && a.ctx.Err() == nil {
 		// Record what the agent got: no result.
 		batch[0].result, batch[0].report, batch[0].err, batch[0].image = ToolResult{Text: "error: 에이전트가 결과를 기다리지 않고 도구 호출을 끊음"}, nil, nil, nil
+		batch[0].cut = true
 	}
 	a.cliEnd.Report, a.cliEnd.Reason, a.err = a.finishCall(a.ctx, call, &batch[0], false)
 	out := agentcli.ToolResult{Text: batch[0].result.Text}
@@ -221,7 +225,8 @@ func (a *agentTurn) observeNative(t agentcli.ToolCall, output string) error {
 	}
 	args := cmp.Or(string(t.RawInput), "{}")
 	name := cmp.Or(t.Kind, "other")
-	call := codex.Item{Kind: "function_call", CallID: "call_" + rand.Text(), Name: "agent_" + name, Arguments: args}
+	call := codex.Item{Kind: "function_call", CallID: a.nativeID(t), Name: "agent_" + name, Arguments: args}
+	delete(a.native, t.ToolCallID)
 	a.start(call)
 	if t.Status == "completed" && slices.Contains([]string{"edit", "write", "move", "delete"}, name) {
 		// The native item contains the entire patch. A WorkFact represents one path.
@@ -230,8 +235,21 @@ func (a *agentTurn) observeNative(t agentcli.ToolCall, output string) error {
 		}
 	}
 	result := toolRun{result: ToolResult{Text: output}, work: a.work}
+	if t.Status == "completed" {
+		result.change = t.Change
+	}
+	if !t.Started.IsZero() {
+		result.timing = &toolTiming{Start: t.Started, End: time.Now().UTC()}
+	}
 	_, _, err := a.finishCall(a.ctx, call, &result, false)
 	return err
+}
+
+func (a *agentTurn) nativeID(t agentcli.ToolCall) string {
+	if a.native[t.ToolCallID] == "" {
+		a.native[t.ToolCallID] = "call_" + rand.Text()
+	}
+	return a.native[t.ToolCallID]
 }
 
 func toolPaths(t agentcli.ToolCall) []string {
@@ -379,22 +397,22 @@ func (a *agentTurn) checkNative(t agentcli.ToolCall, name string, args nativeArg
 		return false, nil
 	}
 	if name == "shell" {
-		return a.nativeShell(args, args.Dir, len(paths))
+		return a.nativeShell(t, args, len(paths))
 	}
-	return a.nativeFiles(name, paths)
+	return a.nativeFiles(t, name, paths)
 }
 
-func (a *agentTurn) nativeShell(args nativeArgs, dir string, count int) (bool, error) {
+func (a *agentTurn) nativeShell(t agentcli.ToolCall, args nativeArgs, count int) (bool, error) {
 	if strings.TrimSpace(args.Command) == "" || count > 1 {
 		return false, nil
 	}
 	if a.Role != "assistant" {
-		return a.Role == "implementer" && args.Env == nil && localPath(a.dir, cmp.Or(dir, ".")) && safeCommand(args.Command), nil
+		return a.Role == "implementer" && args.Env == nil && localPath(a.dir, cmp.Or(args.Dir, ".")) && safeCommand(args.Command), nil
 	}
-	return a.permitAssistant("shell", "", dir, args)
+	return a.permitAssistant(t, "shell", "", args)
 }
 
-func (a *agentTurn) nativeFiles(name string, paths []string) (bool, error) {
+func (a *agentTurn) nativeFiles(t agentcli.ToolCall, name string, paths []string) (bool, error) {
 	if len(paths) == 0 || name == "read" && len(paths) != 1 || paths[0] == "" {
 		return false, nil
 	}
@@ -409,20 +427,20 @@ func (a *agentTurn) nativeFiles(name string, paths []string) (bool, error) {
 		return name == "read" || a.Role == "implementer", nil
 	}
 	for _, path := range paths {
-		if ok, err := a.permitAssistant(name, path, "", nativeArgs{}); err != nil || !ok {
+		if ok, err := a.permitAssistant(t, name, path, nativeArgs{}); err != nil || !ok {
 			return false, err
 		}
 	}
 	return true, nil
 }
 
-func (a *agentTurn) permitAssistant(name, path, dir string, args nativeArgs) (bool, error) {
+func (a *agentTurn) permitAssistant(t agentcli.ToolCall, name, path string, args nativeArgs) (bool, error) {
 	if a.Permit == nil {
 		return false, nil
 	}
 	params := map[string]any{"path": path}
 	if name == "shell" {
-		params = map[string]any{"dir": dir, "command": args.Command}
+		params = map[string]any{"dir": args.Dir, "command": args.Command}
 		if args.Env != nil {
 			params["env"] = args.Env
 		}
@@ -431,7 +449,7 @@ func (a *agentTurn) permitAssistant(name, path, dir string, args nativeArgs) (bo
 	if err != nil {
 		return false, err
 	}
-	out, err := a.Permit(a.ctx, codex.Item{Kind: "function_call", Name: name, Arguments: string(data)}, nil)
+	out, err := a.Permit(a.ctx, codex.Item{Kind: "function_call", CallID: a.nativeID(t), Name: name, Arguments: string(data)}, nil)
 	if err != nil || out != "" {
 		return false, err
 	}

@@ -1,7 +1,6 @@
 package main_test
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -25,18 +24,14 @@ func TestConversationShellLeavesChild(t *testing.T) {
 	if out := c.sandboxResult(word); !strings.Contains(out, "exit_code=0") || strings.Contains(out, "error:") || !strings.Contains(out, "출력을 쥔 자식 프로세스") {
 		t.Fatal(out)
 	}
-	var call struct {
-		Summary string
-		Exit    *int `json:"exit_code"`
-	}
 	items := c.view(c.path).Items
 	asked := slices.IndexFunc(items, func(i conversation.Item) bool { return i.Kind == "human" && i.Text == word })
 	tools := slices.IndexFunc(items[asked+1:], func(i conversation.Item) bool { return i.Kind == "tools" })
 	if tools < 0 {
 		t.Fatalf("no tool row: %+v", items)
 	}
-	if err := json.Unmarshal(items[asked+1+tools].Calls[0], &call); err != nil || call.Exit == nil || *call.Exit != 0 || strings.Contains(call.Summary, "error:") {
-		t.Fatalf("recorded command: %+v %v", call, err)
+	if call := items[asked+1+tools].Calls[0]; call.Exit == nil || *call.Exit != 0 || call.Status != "" {
+		t.Fatalf("recorded command: %+v", call)
 	}
 }
 
