@@ -103,6 +103,11 @@ func checkQuestionCard(t *testing.T, s *chatSession) {
 	if len(rows) != 1 || rows[0].Status != "asking" || rows[0].AskID != p.ID || rows[0].AskKind != "question" || rows[0].AskSummary != "표지 · 인쇄" {
 		t.Fatalf("list: %+v", rows)
 	}
+	var notices []struct{ Title, Body string }
+	s.get("/api/push/notices", &notices)
+	if len(notices) != 1 || notices[0].Title != "답 기다림" || !strings.HasSuffix(notices[0].Body, " · 표지 · 인쇄") {
+		t.Fatalf("notice on the phone: %+v", notices)
+	}
 	askEvent(t, v, "question", p.ID, "")
 }
 
