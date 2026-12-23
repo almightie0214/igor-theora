@@ -1,6 +1,7 @@
 package main_test
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -27,7 +28,7 @@ func TestRevealConversationFile(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		program = "explorer.exe"
 	}
-	if err := copyExecutable(os.Args[0], filepath.Join(bin, program)); err != nil {
+	if err := copyWindowProgram(os.Args[0], filepath.Join(bin, program)); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan struct{})
@@ -85,6 +86,22 @@ func checkCopiedPath(t *testing.T, c *testConsole, endpoint, file, repo string) 
 type revealLaunch struct {
 	args   string
 	parent int
+}
+
+// A console program started by the desktop shell gets its console from the default terminal app and
+// does not run until that app answers, which a busy computer delays without limit. A file manager is
+// a window program, so its stand-in is marked as one.
+func copyWindowProgram(src, dst string) error {
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	if runtime.GOOS == "windows" {
+		const headerAt, subsystem, window = 0x3c, 24 + 68, 2
+		header := binary.LittleEndian.Uint32(data[headerAt:])
+		binary.LittleEndian.PutUint16(data[header+subsystem:], window)
+	}
+	return testdir.WriteProgram(dst, data)
 }
 
 // The desktop shell does not inherit the console's environment.
