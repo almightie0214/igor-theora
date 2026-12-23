@@ -36,6 +36,17 @@ type StreamEvent struct {
 	Restart bool
 	// Part marks text that starts another message of the same turn, as a CLI agent writes between tool calls.
 	Part bool
+	// Retry tells of a wait before the request is sent again. Restart follows it.
+	Retry *Retry
+}
+
+// Retry is the wait before one more try. Busy says the provider had too much to do; otherwise
+// it could not be reached or the answer broke off.
+type Retry struct {
+	Busy bool      `json:"busy,omitzero"`
+	At   time.Time `json:"at"`
+	Try  int       `json:"try"`
+	Of   int       `json:"of"`
 }
 
 // Stream runs synchronously on the response reader goroutine. A slow callback delays reads.

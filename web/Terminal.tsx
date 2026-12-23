@@ -9,6 +9,7 @@ import { outside } from './FileLink'
 import { ErrorBand } from './Panel'
 import { Icon, IconButton } from './icons'
 import { SureButton } from './Modal'
+import { connectScreen } from './screen'
 import { offerSelection } from './selection'
 import { markOutput, type Pressed } from './terminalMarks'
 import { useRead } from './useRead'
@@ -17,9 +18,9 @@ import { say } from './text'
 
 /** busy: something it started still runs. end: why the shell ended, with its exit code when that is not 0. */
 interface Shell { n: number; name: string; busy?: boolean; end?: string; exit?: number }
-/** GET /api/conversations/{id}/terminals. run is the console run the numbers are from. */
-interface Terminals { tabs: Shell[]; background: Job[]; run: string }
-/** The open tab: a shell by its number, or a background command's read-only output by its number. */
+/** GET /api/conversations/{id}/terminals. front is the last command a turn waited for. run is the console run the numbers are from. */
+interface Terminals { tabs: Shell[]; background: Job[]; front?: Job | null; run: string }
+/** The open tab: a shell by its number, or a command's read-only output by its number. */
 export interface TerminalChoice { shell: number; job: number }
 
 const keys: [string, string, string][] = [['Esc', '\x1b', 'Esc'], ['Tab', '\t', 'Tab'], ['Ctrl', '', 'Ctrl'],
@@ -29,7 +30,7 @@ const css = (el: Element, name: string) => getComputedStyle(el).getPropertyValue
 const themeOf = (el: Element) => ({background: css(el, '--recess'), foreground: css(el, '--ink'), cursor: css(el, '--ink'),
   cursorAccent: css(el, '--recess'), selectionBackground: css(el, '--sel')})
 
-/** One tab's screen: xterm over the console's WebSocket. A read-only screen shows a background command's output. */
+/** One tab's screen: xterm over the console's WebSocket. A read-only screen shows a command's output. */
 function Screen({url, readOnly, phone, finding, closeFind, press, onEnd}: {
   url: string; readOnly: boolean; phone: boolean; finding: boolean; closeFind: () => void
   press: (e: MouseEvent, link: Pressed) => void; onEnd: (why: string) => void
@@ -55,7 +56,8 @@ function Screen({url, readOnly, phone, finding, closeFind, press, onEnd}: {
     const glyph = probe.getBoundingClientRect().height
     probe.remove()
     const screen = new XTerm({fontFamily: style.fontFamily, fontSize, lineHeight: glyph ? parseFloat(style.lineHeight) / glyph : 1.2, cursorBlink: !readOnly,
-      disableStdin: readOnly, cursorInactiveStyle: 'outline', theme: themeOf(host), scrollback: 5000})
+      disableStdin: readOnly, convertEol: readOnly, // a command prints to a pipe, where a line ends without a return
+      cursorInactiveStyle: 'outline', theme: themeOf(host), scrollback: 5000})
     const fit = new FitAddon()
     screen.loadAddon(fit)
     screen.open(host)
@@ -63,43 +65,17 @@ function Screen({url, readOnly, phone, finding, closeFind, press, onEnd}: {
     marks.current = markOutput(screen, (e, link) => latest.current.press(e, link))
     const recolor = new MutationObserver(() => { screen.options.theme = themeOf(host) })
     recolor.observe(document.documentElement, {attributes: true, attributeFilter: ['class']})
-    let socket: WebSocket, stopped = false, ended = false, retry = 0, delay = 250
-    const open = () => socket?.readyState === WebSocket.OPEN
+    const line = connectScreen(url, {
+      opened: () => { if (!readOnly) line.send(JSON.stringify({cols: screen.cols, rows: screen.rows})) },
+      data: (bytes, first) => { if (first) screen.reset(); screen.write(bytes) },
+      end: why => latest.current.onEnd(why),
+      lost: why => screen.write('\r\n\x1b[2m[' + say('연결 끊김') + why + ' · ' + say('다시 연결하는 중') + ']\x1b[0m\r\n'),
+    })
     send.current = data => {
-      if (!open()) return
       // The console reads a message of at most 1 MiB; a long paste goes in pieces.
       const bytes = new TextEncoder().encode(data)
-      for (let i = 0; i < bytes.length; i += 64 << 10) socket.send(bytes.subarray(i, i + (64 << 10)))
+      for (let i = 0; i < bytes.length; i += 64 << 10) line.send(bytes.subarray(i, i + (64 << 10)))
     }
-    const connect = () => {
-      let first = true
-      clearTimeout(retry)
-      socket = new WebSocket(location.origin.replace(/^http/, 'ws') + url)
-      socket.binaryType = 'arraybuffer'
-      socket.onopen = () => { delay = 250; if (!readOnly) socket.send(JSON.stringify({cols: screen.cols, rows: screen.rows})) }
-      socket.onmessage = e => {
-        if (typeof e.data === 'string') {
-          ended = true
-          latest.current.onEnd(JSON.parse(e.data).end)
-          return
-        }
-        // Each connection starts with the output the console kept.
-        if (first) { screen.reset(); first = false }
-        screen.write(new Uint8Array(e.data))
-      }
-      socket.onclose = e => {
-        if (stopped || ended) return
-        if (e.code === 1013) return connect() // fell behind the output: read the kept output again
-        // A phone drops its connection while asleep. The shell still runs until it ends: attach
-        // again, waiting longer each time, and read the output the console kept.
-        if (delay === 250) screen.write('\r\n\x1b[2m[' + say('연결 끊김') + (e.reason ? ': ' + e.reason : e.code === 1006 ? '' : ' ' + e.code) + ' · ' + say('다시 연결하는 중') + ']\x1b[0m\r\n')
-        retry = window.setTimeout(connect, delay)
-        delay = Math.min(delay * 2, 10000)
-      }
-    }
-    connect()
-    const shown = () => { if (document.visibilityState === 'visible' && !stopped && !ended && socket.readyState === WebSocket.CLOSED) connect() }
-    document.addEventListener('visibilitychange', shown)
     const typed = screen.onData(data => {
       // The phone's Ctrl key applies to the next letter typed.
       if (ctrlNext.current && data.length === 1) {
@@ -108,7 +84,7 @@ function Screen({url, readOnly, phone, finding, closeFind, press, onEnd}: {
       }
       send.current(data)
     })
-    const resized = screen.onResize(({cols, rows}) => { if (open() && !readOnly) socket.send(JSON.stringify({cols, rows})) })
+    const resized = screen.onResize(({cols, rows}) => { if (!readOnly) line.send(JSON.stringify({cols, rows})) })
     const sized = new ResizeObserver(() => { if (host.clientWidth) fit.fit() })
     sized.observe(host)
     // Cells have a size only once xterm has drawn, after the observer's first call.
@@ -117,10 +93,7 @@ function Screen({url, readOnly, phone, finding, closeFind, press, onEnd}: {
     const withdraw = offerSelection(() => screen.getSelection())
     return () => {
       withdraw()
-      stopped = true
-      clearTimeout(retry)
-      document.removeEventListener('visibilitychange', shown)
-      socket.close()
+      line.close()
       sized.disconnect()
       recolor.disconnect()
       typed.dispose()
@@ -161,7 +134,7 @@ function Screen({url, readOnly, phone, finding, closeFind, press, onEnd}: {
       <IconButton name="up" label={say('이전 결과') + ' · Enter'} onClick={() => step(-1)}/>
       <IconButton name="down" label={say('다음 결과') + ' · Shift+Enter'} onClick={() => step(1)}/>
       <IconButton name="close" label={say('닫기')} onClick={closeFind}/></div>}
-    <div className="term" ref={box} role="textbox" aria-label={readOnly ? say('백그라운드 명령 출력 · 읽기 전용') : say('터미널')} aria-multiline="true" aria-readonly={readOnly || undefined}/>
+    <div className="term" ref={box} role="textbox" aria-label={readOnly ? say('명령 출력 · 읽기 전용') : say('터미널')} aria-multiline="true" aria-readonly={readOnly || undefined}/>
     {phone && <div className="keyrow" role="toolbar" aria-label={say('터미널 키')}>{keys.map(([label, seq, name]) =>
       <button key={name} title={name} aria-label={name} disabled={readOnly} {...seq ? {} : {'aria-pressed': ctrl}}
         onMouseDown={e => e.preventDefault()} onClick={() => { if (seq) send.current(seq); else holdCtrl(!ctrl); term.current?.focus() }}>{label}</button>)}</div>}
@@ -180,7 +153,12 @@ export function TerminalView({conversation, version, choice, choose, openFile, c
   const [finding, setFinding] = useState(false)
   const [ended, setEnded] = useState({url: '', why: ''})
   const opening = useRef(false)
-  const shells = list?.data?.tabs || [], jobs = list?.data?.background || []
+  // A command the turn waited for has a tab only once it is chosen. Its output stays on the screen after the next one took its place.
+  const [watched, setWatched] = useState<Job>()
+  const front = list?.data?.front
+  if (front && front.n === choice.job && front !== watched) setWatched(front)
+  const own = watched && watched.n === choice.job && (front?.n === watched.n ? front : {...watched, ended_at: watched.ended_at || 'gone'})
+  const shells = list?.data?.tabs || [], jobs = [...list?.data?.background || [], ...own ? [own] : []]
   // A restarted console numbers its tabs from 1 again. The view keeps the run of the first
   // list it read, so the console ends the open screen, until the person picks a tab of the new run.
   const live = list?.data?.run || ''
@@ -233,7 +211,7 @@ export function TerminalView({conversation, version, choice, choose, openFile, c
   return <div className="pbody flush terminal-view">
     {(list?.error || error) && <ErrorBand stage={say('터미널')} text={error || list!.error!}/>}
     {restarted && <ErrorBand stage={say('터미널')} text={say('콘솔이 다시 켜져 열려 있던 셸은 끝남 · 탭을 누르거나 새 터미널을 연다')}/>}
-    {choice.job > 0 && list?.data && !job && <ErrorBand stage={say('터미널')} text={say('이 백그라운드 명령의 출력이 더는 없음: 세션이 끝났거나 오래된 명령')}/>}
+    {choice.job > 0 && list?.data && !job && <ErrorBand stage={say('터미널')} text={say('이 명령의 출력이 더는 없음: 세션이 끝났거나 오래된 명령')}/>}
     <div className="ttabs" role="tablist" aria-label={say('터미널 탭')}>
       {shells.map(s => <span key={'s' + s.n} className={'ttab' + (s === shell ? ' sel' : '')}>
         <button role="tab" aria-selected={s === shell} title={s.end ? s.name + ' · ' + s.end : s.name} onClick={() => pick({shell: s.n, job: 0})}>
@@ -242,9 +220,9 @@ export function TerminalView({conversation, version, choice, choose, openFile, c
       {jobs.map(j => {
         const state = !j.ended_at ? 'run pulse' : j.exit_code || j.stopped ? 'err' : 'ok'
         return <span key={'j' + j.n} className={'ttab ro' + (j === job ? ' sel' : '')}>
-          <button role="tab" aria-selected={j === job} title={say('백그라운드 명령 출력 · 읽기 전용 · {command}', {command: j.command})} onClick={() => pick({shell: 0, job: j.n})}>
+          <button role="tab" aria-selected={j === job} title={say('명령 출력 · 읽기 전용 · {command}', {command: j.command})} onClick={() => pick({shell: 0, job: j.n})}>
             <i className={'dot s6 ' + state}/><span className="tn">{j.command}</span></button>
-          <JobControls conversation={conversation} job={j} run={live}/></span>
+          {j !== own && <JobControls conversation={conversation} job={j} run={live}/>}</span>
       })}
       <IconButton name="plus" label={say('새 터미널')} onClick={() => void create()}/>
       <IconButton name="search" label={tip(say('터미널에서 찾기'), 'findOutput')} aria-pressed={finding} disabled={!url} onClick={() => setFinding(!finding)}/>

@@ -10,6 +10,7 @@ import { ImageViewer } from './ImageViewer'
 import { useRead } from './useRead'
 import type { CardPanelProps } from './Chat'
 import type { PanelComment } from './Code'
+import { Jobs } from './Jobs'
 import { Permission } from './Permission'
 import { QuestionCard } from './Question'
 import { hasWords, type Draft, type DraftFile } from './draft'
@@ -225,6 +226,7 @@ export function Composer({view,cli,project,projects,conversations,listed,account
   const card = view && ask && {p: ask, conversation: view.id, refresh, setCard, openCard, back: () => {if (!touch) back()},
     folded: ask.id === folded, fold: () => {setFolded(ask.id === folded ? '' : ask.id); if (!touch) back()}}
   const box = <>{card && (ask.kind === 'question' ? <QuestionCard key={ask.id} {...card}/> : <Permission key={ask.id} {...card} repo={view.repo} mode={view.mode}/>)}
+    {view && <Jobs view={view} navigate={navigate}/>}
     {stash.map(aside => <div className="stashrow" key={aside.id}>
       <button type="button" className="go" title={[say('누르면 입력창으로 돌아옵니다'),aside.text.slice(0,300)].filter(Boolean).join('\n')} disabled={busy} onClick={() => {draft.takeBack(aside); back()}}>
         <Icon name={aside.erased ? 'undo' : 'stash'}/><b>{aside.erased ? say('지운 글') : say('치워 둔 글')}</b>

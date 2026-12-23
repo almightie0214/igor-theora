@@ -2,6 +2,7 @@ import type { UsageTotals } from './api'
 import { isRunning, isStopped, type Task } from './api'
 import type { Target } from './ChatModel'
 import type { StreamPart } from './events'
+import type { Job } from './Sandbox'
 import { say } from './text'
 
 export const modes = {default: say('묻기'), auto: say('자동'), full: say('전체 권한')}
@@ -76,7 +77,14 @@ export interface Todo {body: string; status: 'todo' | 'doing' | 'done'; source_s
 export interface TurnStart {seq: number; at: string}
 export interface WordOutline {seq: number; summary: string; answer: string; recorded_at: string}
 export interface View extends Conversation {
-  words: WordOutline[]; activity?: string; working_since?: string; command_output?: string
+  words: WordOutline[]
+  /** What the turn is at. working_since leaves out waits for the person; tokens are what it took so far. */
+  working_since?: string; tokens?: number; activity?: string; kind?: ToolCall['kind']; compacting?: boolean
+  /** The command the turn waits for. Its output can be read once it has a number. */
+  command?: {n?: number; line: string; last?: string}
+  retry?: {busy?: boolean; at: string; try: number; of: number}
+  /** Background commands still running, numbered within this run of the console. */
+  jobs: Job[]; run: string
   can_reveal?: boolean
   items: Item[]; tasks: Task[]; todos: Todo[]; pending: Pending | null; stream: StreamPart[]; turns: TurnStart[]
   /** How many things the person let this conversation do. */

@@ -24,34 +24,52 @@ func (l *live) record(ev session.Event) {
 	case ev.Delta != nil:
 		l.recordDelta(*ev.Delta)
 	case ev.Response != nil:
-		l.leftover(ev.CLICleanupError())
-		if err := l.spend("assistant", *ev.Response); err != nil {
-			l.cancel(err)
-		}
-		if !ev.Memo {
-			l.answeredBy(*ev.Response)
-		}
+		l.recordResponse(ev)
 	case ev.Refused != nil:
 		if err := l.notice(l.c.ID, ev.Refused.Line(), nil); err != nil {
 			l.cancel(err)
 		}
 	case ev.RunningTools != nil:
-		l.setActivity(toolActivity(l.language(), ev.RunningTools))
+		l.working(ev.RunningTools)
+	case ev.Compacting:
+		l.compacting()
 	case ev.Idle:
 		l.recordIdle(ev.Interrupted)
 	case ev.Request != nil && !ev.Memo:
-		l.mu.Lock()
-		l.stream = nil
-		l.preparing = false
-		if l.pending == nil {
-			l.status("working", "일하는 중")
-		}
-		l.mu.Unlock()
+		l.recordRequest()
 	case ev.Item != nil:
 		if err := l.recordItem(ev); err != nil {
 			l.cancel(err)
 		}
 	}
+}
+
+func (l *live) recordResponse(ev session.Event) {
+	l.leftover(ev.CLICleanupError())
+	if err := l.spend("assistant", *ev.Response); err != nil {
+		l.cancel(err)
+	}
+	if !ev.Memo {
+		l.answeredBy(*ev.Response)
+	}
+}
+
+func (l *live) recordRequest() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.stream = nil
+	l.preparing = false
+	l.progress.Compacting = false
+	if l.pending == nil {
+		l.status("working", "일하는 중")
+	}
+}
+
+func (l *live) compacting() {
+	l.mu.Lock()
+	l.progress.Compacting = true
+	l.mu.Unlock()
+	l.progressChanged()
 }
 
 // StreamPart is one message of the reply being written: its words so far and when it began.
@@ -68,6 +86,12 @@ type StreamDelta struct {
 }
 
 func (l *live) recordDelta(ev codex.StreamEvent) {
+	if ev.Retry != nil || ev.Restart {
+		l.retrying(ev.Retry)
+	}
+	if ev.Retry != nil {
+		return
+	}
 	delta := StreamDelta{Restart: ev.Restart, Text: ev.Text}
 	l.mu.Lock()
 	if ev.Restart {

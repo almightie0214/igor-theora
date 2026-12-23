@@ -806,7 +806,7 @@ it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·T
   history.back()
   ;(await element('.gnode[role=button]', 'npm run dev')).click()
   expect(location.pathname + location.search).toBe('/c/spring/panel/terminal?job=7')
-  expect((await element('.ttab.ro.sel [role=tab]', 'npm run dev')).getAttribute('title')).toBe('백그라운드 명령 출력 · 읽기 전용 · npm run dev')
+  expect((await element('.ttab.ro.sel [role=tab]', 'npm run dev')).getAttribute('title')).toBe('명령 출력 · 읽기 전용 · npm run dev')
   await vi.waitFor(() => expect(ConsoleSocket.opened.map(s => new URL(s.url).pathname + new URL(s.url).search)).toEqual(['/api/conversations/spring/background/7/ws?run=r1']))
   await element('.ttab.ro', '이 명령이 끝나야 닫힘')
   ;(await button('npm run dev 끝내기')).click()

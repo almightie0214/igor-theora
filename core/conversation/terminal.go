@@ -44,6 +44,13 @@ func (s *Screen) write(p []byte) {
 	}
 }
 
+// recent is the end of what the screen shows, at most n bytes.
+func (s *Screen) recent(n int) []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.tail[max(0, len(s.tail)-n):])
+}
+
 // finish ends the stream for its watchers; why says how, as the view shows it.
 func (s *Screen) finish(why error) {
 	s.mu.Lock()

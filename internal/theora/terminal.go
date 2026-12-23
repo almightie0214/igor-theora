@@ -54,7 +54,7 @@ func (a *consoleAPI) terminalRoutes(mux *http.ServeMux) {
 				}
 				tabs = append(tabs, tab)
 			}
-			return map[string]any{"tabs": tabs, "background": a.conversations.Background(id), "run": a.conversations.TerminalRun()}, nil
+			return map[string]any{"tabs": tabs, "background": a.conversations.Background(id), "front": a.conversations.Front(id), "run": a.conversations.TerminalRun()}, nil
 		}),
 		"POST /api/conversations/{id}/terminals": a.look(func(r *http.Request) (any, error) {
 			var b struct{ Cols, Rows int }

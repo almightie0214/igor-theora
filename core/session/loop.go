@@ -76,10 +76,12 @@ type Event struct {
 	// A non-nil empty slice marks its end, even on interruption.
 	RunningTools []codex.Item
 	// Offset is the transcript position of an assistant message, a function call or its output.
-	Offset     int64
-	MCP        *MCPStatus
-	Memo       bool
-	Window     *WindowChange
+	Offset int64
+	MCP    *MCPStatus
+	Memo   bool
+	Window *WindowChange
+	// Compacting starts a wait for the notes that take the place of older messages. The next request ends it.
+	Compacting bool
 	Compaction *Compaction
 	// Refused names attachments a provider turned down that left the record.
 	Refused *Refused
@@ -305,7 +307,7 @@ func (s *conversation) nextRequest(ctx context.Context) (codex.Request, error) {
 // modelRequest is the record as the model reads it now, archived as the next request.
 func (s *conversation) modelRequest() codex.Request {
 	req := s.request()
-	if s.Role == "assistant" {
+	if s.Role == "assistant" || s.Role == "reader" {
 		req.Stream = func(delta codex.StreamEvent) { s.record(Event{Delta: &delta}) }
 	}
 	s.record(Event{Request: &req})

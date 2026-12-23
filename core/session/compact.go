@@ -122,6 +122,7 @@ func (s *conversation) replace(ctx context.Context) error {
 		case <-job.ready:
 		default:
 			e.Waited = true
+			s.record(Event{Compacting: true})
 		}
 		s.collectPending()
 		if job.err == nil {
@@ -137,6 +138,7 @@ func (s *conversation) replace(ctx context.Context) error {
 	}
 	if !e.Prefetched {
 		e.Waited = true
+		s.record(Event{Compacting: true})
 		job := s.startMemo(ctx, cut)
 		s.pending = job
 		s.collectPending()

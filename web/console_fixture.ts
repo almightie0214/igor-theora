@@ -47,7 +47,7 @@ function keepDrafts(path: string) {
 export function conversation(fields: Partial<View> = {}) {
   const view: View = {id: 'spring', title: 'Spring planting', repo, status: 'idle', active_at: stamp, usage, unread: false,
     mode: 'default', model: {provider: 'openai', model: 'fixture', effort: 'medium'}, tasks: [], items: [], words: [], todos: [], turns: [], allowed: 0, canvas: {frames: 0, rev: 0},
-    sent: [], waiting: [], stream: [], pending: null, ...fields}
+    sent: [], waiting: [], stream: [], pending: null, jobs: [], run: 'r1', ...fields}
   view.words = fields.words ?? view.items.flatMap(it => it.kind === 'human' ? [{seq: it.seq!, summary: it.text!, answer: '', recorded_at: it.recorded_at}] : [])
   const listed = replies.get('/api/conversations')
   replies.set('/api/conversations', [view, ...(Array.isArray(listed) ? listed.filter((c: View) => c.id !== view.id) : [])])

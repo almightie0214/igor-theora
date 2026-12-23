@@ -115,7 +115,7 @@ function App({desktop}: {desktop: boolean}) {
   const readChat = useCallback(async (path:string, body?:unknown, signal?:AbortSignal) => {
     const stamp = revision.current, outputStamp = outputRevision.current
     const data = await request<View>(path,body,signal)
-    if (!signal?.aborted && currentChat.current === data.id && outputStamp === outputRevision.current) setCommandOutput(data.command_output ?? '')
+    if (!signal?.aborted && currentChat.current === data.id && outputStamp === outputRevision.current) setCommandOutput(data.command?.last ?? '')
     if (!signal?.aborted && currentChat.current === data.id) {
       if (stamp === revision.current) { setLive({id:data.id,parts:data.stream}); recoverStream.current=false }
       // The words went on meanwhile. What had ended before the question is in the answer.
@@ -159,7 +159,7 @@ function App({desktop}: {desktop: boolean}) {
       })
     },
     refreshState: refresh,
-    agents: (tasks, background) => { if (background || chatTaskIds.current.some(id => tasks.has(id))) setAgentsVersion(v => v + 1) },
+    agents: (tasks, background) => { if (background) refreshChat(); if (background || chatTaskIds.current.some(id => tasks.has(id))) setAgentsVersion(v => v + 1) },
     terminals: () => setTerminalsVersion(v => v + 1),
     settings: () => {refreshArchives(); setSettingsVersion(v => v + 1); refreshChat(); refreshDetail()},
     refreshDetail,

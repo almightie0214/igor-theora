@@ -6,7 +6,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -149,15 +151,18 @@ func TestChatToolActivity(t *testing.T) {
 	startedAt := c.view(c.path).WorkingSince
 	nextEvent(t, c.eventsCh, "command_output", "checks 2/5")
 	v := c.view(c.path)
-	if startedAt.IsZero() || !v.WorkingSince.Equal(startedAt) || v.Activity != "명령 실행 중 · node check.cjs" || v.CommandOutput != "checks 2/5" {
+	if startedAt.IsZero() || !v.WorkingSince.Equal(startedAt) || v.Command == nil || v.Command.Line != "node check.cjs" || v.Command.Last != "checks 2/5" {
 		t.Fatalf("running: %+v", v.Progress)
 	}
+	output := dialScreen(t, c.testConsole, "ws"+strings.TrimPrefix(c.base, "http")+c.path+"/background/"+strconv.FormatUint(v.Command.N, 10)+"/ws?run="+v.Run)
+	output.wait(regexp.MustCompile(`^starting\nchecks 2/5\n$`))
 	close(finish)
-	nextEvent(t, c.eventsCh, "sandbox", filepath.Base(c.path))
-	v = c.view(c.path)
-	if v.Activity != "" || v.CommandOutput != "" || !v.WorkingSince.Equal(startedAt) {
-		t.Fatalf("after command: %+v", v.Progress)
+	if why := output.waitEnd(); why != "끝남 · 종료 코드 0" {
+		t.Errorf("end of the live output %q", why)
 	}
+	c.sandboxWait("command to end", func(v conversation.View) bool {
+		return v.Command == nil && (v.Status == "idle" || v.WorkingSince.Equal(startedAt))
+	})
 	if out := c.sandboxResult("Check the project"); !strings.Contains(out, "exit_code=0") || !strings.Contains(out, "starting") || !strings.Contains(out, "checks 2/5") {
 		t.Fatal(out)
 	}

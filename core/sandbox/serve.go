@@ -67,18 +67,18 @@ func Serve(pipe string) error {
 func (s *server) runShell(ctx context.Context, req request) error {
 	res := response{ID: req.ID}
 	var printed io.Writer
-	var preview *outputPreview
+	var foreground *printedOutput
 	send := printer(func(data []byte) { s.respond(response{Printed: req.ID, Data: data}, nil) })
 	if req.Op == "background" {
 		printed = send
-	} else if req.PreviewOutput {
-		preview = &outputPreview{send: send}
-		printed = preview
+	} else if req.PrintOutput {
+		foreground = &printedOutput{send: send}
+		printed = foreground
 	}
 	p, err := startShell(ctx, req, s.env, s.state, printed)
 	if err != nil {
-		if preview != nil {
-			preview.close()
+		if foreground != nil {
+			foreground.close()
 		}
 		return s.respond(res, err)
 	}
@@ -89,8 +89,8 @@ func (s *server) runShell(ctx context.Context, req request) error {
 			s.respond(response{Finished: req.ID, Result: Result{Exit: p.exit, Stopped: p.stopped, Note: p.note}}, nil)
 			return
 		}
-		if preview != nil {
-			preview.close()
+		if foreground != nil {
+			foreground.close()
 		}
 		s.jobs.Delete(req.ID)
 		result, err := p.output()

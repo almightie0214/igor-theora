@@ -56,7 +56,7 @@ func (m *NetworkMemory) Decide(ctx context.Context, host string, port int, decid
 }
 
 type runningCommand struct {
-	preview func([]byte)
+	printed func([]byte)
 	line    string
 	active  bool
 	denied  []string

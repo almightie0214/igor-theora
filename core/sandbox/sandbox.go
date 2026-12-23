@@ -40,8 +40,8 @@ type Env struct {
 }
 
 type Command struct {
-	// Preview receives bounded snapshots of foreground output without consuming the result.
-	Preview                      func([]byte) `json:"-"`
+	// Printed receives a foreground command's output as it prints it, without consuming the result.
+	Printed                      func([]byte) `json:"-"`
 	Line, Dir, OutputFile, Stdin string
 	Env                          map[string]string
 	Timeout, Stall               time.Duration
@@ -88,7 +88,7 @@ type request struct {
 	Op, Path, Pattern, Glob string
 	First, Last             int
 	ContextLines            int
-	PreviewOutput           bool `json:",omitempty"`
+	PrintOutput             bool `json:",omitempty"`
 	Edits                   []Edit
 	Command
 	Folders          Env

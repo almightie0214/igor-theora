@@ -30,6 +30,7 @@ type executor struct {
 	plan           shellPlan
 	network        sandbox.NetworkMemory
 	jobs           []*Job
+	front          *Job // the last command a turn waited for
 	scope          writeScope
 	current        *shellBox
 	boxes          map[*sandbox.Worker]*shellBox
@@ -318,8 +319,13 @@ func (x *executor) Run(ctx context.Context, c sandbox.Command) (sandbox.Result, 
 		return sandbox.Result{}, false, err
 	}
 	defer release()
-	c.Preview = x.l.previewOutput
+	j := x.startFront(w, c.Line)
+	c.Printed = func(data []byte) {
+		j.output.write(data)
+		x.l.lastPrinted(j.output.recent(1 << 10))
+	}
 	res, done, err := w.Run(ctx, c)
+	x.endFront(j, res, done, err)
 	if done && res.Stopped != "" {
 		x.l.leftover(err)
 		if res.Note != "" {

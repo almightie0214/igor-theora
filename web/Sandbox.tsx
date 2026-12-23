@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { conversationEndpoint, errorText, request } from './api'
 import { useDesktop } from './Desktop'
+import { Icon } from './icons'
+import { SureButton } from './Modal'
 import type { GrantRequest } from './conversation'
 import { say } from './text'
 
@@ -34,18 +36,20 @@ export interface Job {
   problem?: string; retiring?: boolean; scope?: string[]
 }
 
-export function JobControls({conversation, job, run}: {conversation: string; job: Job; run: string}) {
+export function JobControls({conversation, job, run, icon}: {conversation: string; job: Job; run: string; icon?: boolean}) {
   const [stopping, setStopping] = useState(false)
   const [error, setError] = useState('')
   if (job.ended_at) return job.problem ? <span className="job-controls"><span role="alert">{job.problem}</span></span> : null
   const paths = job.scope?.join(' · ')
-  return <span className="job-controls">
-    <button aria-label={say('{command} 끝내기', {command: job.command})} disabled={stopping} onClick={async () => {
-      setStopping(true)
-      setError('')
-      try { await request(conversationEndpoint(conversation) + '/background/' + job.n + '/stop?run=' + encodeURIComponent(run), {}) }
-      catch (e) { setError(errorText(e)); setStopping(false) }
-    }}>{stopping ? say('끝내는 중') : say('끝내기#명령')}</button>
+  const stop = async () => {
+    setStopping(true)
+    setError('')
+    try { await request(conversationEndpoint(conversation) + '/background/' + job.n + '/stop?run=' + encodeURIComponent(run), {}) }
+    catch (e) { setError(errorText(e)); setStopping(false) }
+  }
+  return <span className={icon ? 'job-stopper' : 'job-controls'}>
+    {!icon ? <button aria-label={say('{command} 끝내기', {command: job.command})} disabled={stopping} onClick={stop}>{stopping ? say('끝내는 중') : say('끝내기#명령')}</button>
+      : stopping ? <span role="status">{say('끝내는 중')}</span> : <SureButton className="x" name={say('끝내기#명령')} label={<Icon name="stop"/>} sure={say('정말 끝내기')} run={() => void stop()}/>}
     {error || job.problem ? <span role="alert">{error || job.problem}</span> : job.retiring && <span>{say('이 명령이 끝나야 닫힘')}{paths && ' · ' + say('쓰기 범위 {paths}', {paths})}</span>}
   </span>
 }

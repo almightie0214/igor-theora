@@ -64,7 +64,7 @@ const toolNames: Record<string, string> = {
 const kindNames: Record<ToolCall['kind'], string> = {read: say('읽기'), search: say('찾기'), edit: say('편집'), shell: say('셸 명령'), web: say('웹'), mcp: 'MCP', other: say('도구')}
 const nameOf = (c: ToolCall) => toolNames[c.name] ?? (c.name.startsWith('task_') ? 'Task' : c.name.startsWith('agent_') || c.kind !== 'other' ? kindNames[c.kind] : c.name)
 const states = {blocked: say('막힘'), stopped: say('멈춤'), failed: say('실패')}
-const shapes: Record<ToolCall['kind'], Shape> = {read: 'fread', search: 'search', edit: 'fedit', shell: 'term', web: 'globe', mcp: 'plug', other: 'plug'}
+export const shapes: Record<ToolCall['kind'], Shape> = {read: 'fread', search: 'search', edit: 'fedit', shell: 'term', web: 'globe', mcp: 'plug', other: 'plug'}
 
 /** A path as the project names it. One outside keeps its own form. */
 function inProject(path: string, repo: string) {

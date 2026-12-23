@@ -61,6 +61,9 @@ type View struct {
 	// Sent holds the rest, which the session takes as soon as it can. Both join Items when delivered.
 	Waiting []store.HumanWord `json:"waiting"`
 	Sent    []Item            `json:"sent"`
+	// Jobs are the background commands still running. Run is the console run their numbers are from.
+	Jobs []Job  `json:"jobs"`
+	Run  string `json:"run"`
 }
 
 // held reports whether an undelivered word still has a choice of when it goes: during a
@@ -142,7 +145,12 @@ func (e *Engine) snapshot(c *store.Conversation) (*Pending, []StreamPart, Progre
 		pending.Spec = new(*pending.Spec)
 		pending.Spec.Controls = slices.Clone(pending.Spec.Controls)
 	}
-	return pending, append([]StreamPart{}, l.stream...), l.progress
+	now := l.progress
+	now.Tokens = l.turn.NewInput + l.turn.Output
+	if now.Command != nil {
+		now.Command = new(*now.Command)
+	}
+	return pending, append([]StreamPart{}, l.stream...), now
 }
 
 type ListEntry struct {
@@ -204,6 +212,7 @@ func (e *Engine) View(ctx context.Context, id string, before int64, limit int) (
 	}
 	allowed, _ := e.Allowed(id) // Rules that cannot be read say so where they are listed, not over the conversation.
 	v.Allowed = len(allowed)
+	v.Jobs, v.Run = slices.DeleteFunc(e.Background(id), func(j Job) bool { return !j.EndedAt.IsZero() }), e.TerminalRun()
 	v.Todos, err = e.Store.Todos(id)
 	if err != nil {
 		return v, err

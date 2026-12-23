@@ -14,9 +14,22 @@ import (
 
 // Progress lives only for the current turn. WorkingSince excludes waits for a human answer.
 type Progress struct {
-	WorkingSince  time.Time `json:"working_since,omitzero"`
-	Activity      string    `json:"activity,omitempty"`
-	CommandOutput string    `json:"command_output,omitempty"`
+	WorkingSince time.Time `json:"working_since,omitzero"`
+	// Tokens are what the turn took so far: the input no cache held and the output.
+	Tokens int `json:"tokens,omitzero"`
+	// Activity says what the tools are at, and Kind which kind of tool they are, as in Step.
+	Activity   string       `json:"activity,omitempty"`
+	Kind       string       `json:"kind,omitempty"`
+	Command    *Command     `json:"command,omitempty"`
+	Retry      *codex.Retry `json:"retry,omitempty"`
+	Compacting bool         `json:"compacting,omitzero"`
+}
+
+// Command is the shell command the turn waits for. N numbers its output once it runs, and Last is the last line it printed.
+type Command struct {
+	N    uint64 `json:"n,omitzero"`
+	Line string `json:"line"`
+	Last string `json:"last,omitempty"`
 }
 
 func (l *live) resumeWork() {
@@ -32,15 +45,30 @@ func (l *live) progressChanged() {
 	}
 }
 
-func (l *live) setActivity(text string) {
+// working tells what the tools of a turn are at, none for an empty list.
+func (l *live) working(calls []codex.Item) {
+	var now Progress
+	if len(calls) == 1 && calls[0].Name == "shell" {
+		now.Command = &Command{Line: shortLine(stepTarget("shell", calls[0]), 300)}
+	} else if len(calls) > 0 {
+		now.Activity, now.Kind = toolActivity(l.language(), calls), stepKind(calls[0].Name)
+	}
 	l.mu.Lock()
-	changed := l.progress.Activity != text
-	clearOutput := l.progress.CommandOutput != ""
-	l.progress.Activity, l.progress.CommandOutput = text, ""
+	printed := l.progress.Command != nil && l.progress.Command.Last != ""
+	l.progress.Activity, l.progress.Kind, l.progress.Command = now.Activity, now.Kind, now.Command
 	l.mu.Unlock()
-	if clearOutput && l.CommandOutput != nil {
+	if printed && l.CommandOutput != nil {
 		l.CommandOutput(l.c.ID, "")
 	}
+	l.progressChanged()
+}
+
+// retrying tells of a wait before a request is sent again, or with none that it was sent.
+func (l *live) retrying(wait *codex.Retry) {
+	l.mu.Lock()
+	changed := wait != nil || l.progress.Retry != nil
+	l.progress.Retry = wait
+	l.mu.Unlock()
 	if changed {
 		l.progressChanged()
 	}
@@ -49,8 +77,9 @@ func (l *live) setActivity(text string) {
 // Render only a short plain-text line, not terminal controls or binary data.
 var terminalEscape = regexp.MustCompile(`\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\|$))|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]`)
 
-func (l *live) previewOutput(data []byte) {
-	if l.CommandOutput == nil || bytes.IndexByte(data, 0) >= 0 {
+// lastPrinted tells the last line of a command's output.
+func (l *live) lastPrinted(data []byte) {
+	if bytes.IndexByte(data, 0) >= 0 {
 		return
 	}
 	line := strings.TrimSpace(terminalEscape.ReplaceAllString(string(data), ""))
@@ -60,17 +89,20 @@ func (l *live) previewOutput(data []byte) {
 	}
 	line = short(line)
 	l.mu.Lock()
-	changed := l.progress.CommandOutput != line
-	l.progress.CommandOutput = line
-	l.mu.Unlock()
+	c := l.progress.Command
+	changed := c != nil && c.Last != line
 	if changed {
+		c.Last = line
+	}
+	l.mu.Unlock()
+	if changed && l.CommandOutput != nil {
 		l.CommandOutput(l.c.ID, line)
 	}
 }
 
 var toolActions = map[string]*lang.Text{
 	"read": lang.Textf("파일 읽는 중"), "edit": lang.Textf("파일 편집 중"), "write": lang.Textf("파일 쓰는 중"), "search": lang.Textf("검색 중"),
-	"shell": lang.Textf("명령 실행 중"), "shell_output": lang.Textf("명령 출력 확인 중"), "shell_stop": lang.Textf("명령 중지 중"),
+	"shell_output": lang.Textf("명령 출력 확인 중"), "shell_stop": lang.Textf("명령 중지 중"),
 	"web_search": lang.Textf("웹 검색 중"), "web_read": lang.Textf("웹 페이지 읽는 중"), "recall": lang.Textf("대화 기록 찾는 중"),
 	"task_add": lang.Textf("Task 등록 중"), "task_status": lang.Textf("Task 확인 중"), "task_record": lang.Textf("Task 기록 읽는 중"),
 	"task_run": lang.Textf("Task 실행 중"), "task_stop": lang.Textf("Task 중지 중"), "tell": lang.Textf("Task에 말 전하는 중"),
@@ -79,9 +111,6 @@ var toolActions = map[string]*lang.Text{
 }
 
 func toolActivity(l lang.Language, calls []codex.Item) string {
-	if len(calls) == 0 {
-		return ""
-	}
 	if len(calls) > 1 {
 		// Only read and search can run together.
 		return l.Say("파일 읽기·검색 %d건 진행 중", len(calls))
@@ -89,7 +118,7 @@ func toolActivity(l lang.Language, calls []codex.Item) string {
 	call := calls[0]
 	text := cmp.Or(toolActions[call.Name], lang.Textf("도구 실행 중")).In(l)
 	switch call.Name {
-	case "read", "edit", "write", "search", "shell":
+	case "read", "edit", "write", "search", "web_search", "web_read":
 		if target := stepTarget(stepKind(call.Name), call); target != "" {
 			return shortLine(text+" · "+target, 80)
 		}

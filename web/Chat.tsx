@@ -1,11 +1,11 @@
 import { GrantAccess } from './Sandbox'
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { conversationEndpoint, conversationPath, endReason, errorText, isRunning, isStopped, panelPath, request, taskEndpoint, type Task } from './api'
 import { taskDot, type Answer, type Item, type Pending, type Spent, type ToolCall, type View } from './conversation'
 import { useNow } from './Quota'
-import { ago, Clock, dayLabel, duration, failureName, stageNames, timeOf, type Detail } from './detail'
-import { VisibleClock } from './VisibleClock'
+import { ago, dayLabel, failureName, stageNames, timeOf, type Detail } from './detail'
+import { Working } from './Working'
 import { Sources, SpentLine } from './AnswerFoot'
 import { useActions } from './actions'
 import { CopyButton, Icon, IconButton } from './icons'
@@ -79,11 +79,6 @@ export type CardPanelProps = {setCard: (content?: CardContent) => void; openCard
 
 /** What a drawing in the chat can do: open big in the panel, or go on the canvas. */
 export interface VisualActions { open: (v: Visual) => void; toCanvas: (v: Visual) => void }
-
-function WorkTime({since}: {since:string}) {
-  const seconds = Math.max(0,Math.floor((useContext(Clock) - Date.parse(since)) / 1000))
-  return <span role="timer">{duration(seconds * 1000)}</span>
-}
 
 function Elapsed({at}: {at: string}) {
   return <span>{ago(at, useNow())}</span>
@@ -321,7 +316,6 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
     }
   }
   const working = !view.pending && (view.status === 'working' || view.status === 'preparing')
-  const phase = view.sandbox_pending ? say('샌드박스 준비 중') : view.status === 'preparing' ? say('준비 중') : say('작업 중')
   const todo = view.todos.find(t => t.status === 'doing') || view.todos.find(t => t.status === 'todo')
   const drawn = rows.flatMap(({item: it,turn,line},i) => {
     const day = (!i || dayLabel(it.recorded_at) !== dayLabel(rows[i-1].item.recorded_at)) && <div className="dayl">{dayLabel(it.recorded_at)}</div>
@@ -362,13 +356,7 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
           {/* Each message the agent writes between tool calls is its own paragraph, with when it began. */}
           {stream.map((p,i) => <div className="msg" key={i}><LiveMarkdown text={p.text}/><ReadAloud text={p.text} ended={p.ended !== undefined}/><span className="message-meta">
             <time dateTime={p.at}>{timeOf(p.at)}</time><CopyButton text={p.text} label={say('답변 복사')}/></span></div>)}
-          {working && <div className="working">
-            <i className="dot run pulse"/><div>
-              <span className="working-time">{phase}{view.working_since && <> · <VisibleClock active><WorkTime since={view.working_since}/></VisibleClock></>}</span>
-              {!view.sandbox_pending && view.activity && <span role="status"> · {view.activity}</span>}
-              {commandOutput && !view.sandbox_pending && <code dir="auto">{commandOutput}</code>}
-            </div>
-          </div>}
+          {working && <Working view={view} last={commandOutput} navigate={navigate}/>}
         </div>
       </div>
       {!!view.words.length && <ChatOutline chat={chat} words={view.words} loaded={humans.length} changed={changed} jump={jumpToWord} fold={fold}/>}

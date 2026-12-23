@@ -16,48 +16,60 @@ import (
 const shellOutputLimit = 8 << 10
 const shellLogLimit = 1 << 20
 
-// Coalesce both streams on the worker. Short commands finish before the first preview;
-// quiet commands cost no polling. Closing orders the last preview before the final reply.
-type outputPreview struct {
+// printedLimit is the most of a foreground command's output one message carries.
+const printedLimit = 256 << 10
+
+// printedOutput sends what a foreground command prints, gathered for half a second at a time.
+// A command that ends sooner sends nothing and a quiet one costs no polling. Closing sends
+// the rest before the final reply.
+type printedOutput struct {
 	mu    sync.Mutex
 	send  printer
 	timer *time.Timer
-	tail  []byte
+	fresh []byte
+	sent  bool
 }
 
-func (p *outputPreview) Write(data []byte) (int, error) {
+func (p *printedOutput) Write(data []byte) (int, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	const limit = 1024
-	n := len(data)
-	if p.send != nil && n > 0 {
-		data = data[max(0, n-limit):]
-		keep := min(len(p.tail), limit-len(data))
-		p.tail = append(p.tail[:0], p.tail[len(p.tail)-keep:]...)
-		p.tail = append(p.tail, data...)
-		if p.timer == nil {
-			p.timer = time.AfterFunc(500*time.Millisecond, p.flush)
-		}
+	if p.send == nil {
+		return len(data), nil
 	}
-	return n, nil
+	p.fresh = append(p.fresh, data...)
+	if over := len(p.fresh) - printedLimit; over > 0 {
+		p.fresh = p.fresh[:copy(p.fresh, p.fresh[over:])]
+	}
+	if p.timer == nil && len(p.fresh) > 0 {
+		p.timer = time.AfterFunc(500*time.Millisecond, p.flush)
+	}
+	return len(data), nil
 }
 
-func (p *outputPreview) flush() {
+func (p *printedOutput) flush() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.send != nil {
-		p.send(p.tail)
-	}
 	p.timer = nil
+	p.sendLocked()
 }
 
-func (p *outputPreview) close() {
+func (p *printedOutput) sendLocked() {
+	if p.send != nil && len(p.fresh) > 0 {
+		p.send(p.fresh)
+		p.fresh, p.sent = p.fresh[:0], true
+	}
+}
+
+func (p *printedOutput) close() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.send = nil
 	if p.timer != nil {
 		p.timer.Stop()
 	}
+	if p.sent {
+		p.sendLocked()
+	}
+	p.send = nil
 }
 
 type shellOutput struct {

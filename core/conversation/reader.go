@@ -124,6 +124,9 @@ func (l *live) runIsolated(ctx context.Context, usageRole, dir string, s session
 		if e.Refused != nil {
 			l.record(e) // The person reads what this model's provider would not take.
 		}
+		if e.Delta != nil && (e.Delta.Retry != nil || e.Delta.Restart) {
+			l.retrying(e.Delta.Retry)
+		}
 		if e.Response == nil {
 			return
 		}

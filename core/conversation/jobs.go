@@ -37,6 +37,32 @@ func (x *executor) startJob(w *sandbox.Worker, id, n uint64, line string) {
 	x.l.jobsChanged()
 }
 
+// startFront keeps the command the turn waits for, in place of the one before it: its output
+// can be watched while it runs and after it ended, until the next one starts or the session ends.
+func (x *executor) startFront(w *sandbox.Worker, line string) *Job {
+	j := &Job{N: x.l.jobSeq.Add(1), dir: x.plan.dir, Command: line, StartedAt: time.Now(), worker: w, output: &Screen{}}
+	x.l.mu.Lock()
+	x.front = j
+	if c := x.l.progress.Command; c != nil {
+		c.N = j.N
+	}
+	x.l.mu.Unlock()
+	x.l.progressChanged()
+	return j
+}
+
+func (x *executor) endFront(j *Job, end sandbox.Result, done bool, err error) {
+	why := jobEnd(end)
+	if !done && err != nil {
+		why = err
+	}
+	x.l.mu.Lock()
+	j.EndedAt, j.Exit, j.Stopped = time.Now(), end.Exit, end.Stopped
+	x.l.mu.Unlock()
+	j.output.finish(why)
+	x.l.jobsChanged()
+}
+
 func (x *executor) dropJob(w *sandbox.Worker, id uint64) {
 	x.l.mu.Lock()
 	x.jobs = slices.DeleteFunc(x.jobs, func(j *Job) bool {
@@ -110,7 +136,7 @@ func jobEnd(end sandbox.Result) error {
 	return sandbox.StopText(end.Stopped)
 }
 
-// BackgroundOutput is the output of background command n of the conversation's open session.
+// BackgroundOutput is the output of command n of the conversation's open session: a background one or the last the turn waited for.
 func (e *Engine) BackgroundOutput(id string, n uint64) (*Screen, error) {
 	e.mu.Lock()
 	l := e.active[id]
@@ -119,6 +145,9 @@ func (e *Engine) BackgroundOutput(id string, n uint64) (*Screen, error) {
 		l.mu.Lock()
 		defer l.mu.Unlock()
 		if x := l.exec; x != nil {
+			if x.front != nil && x.front.N == n {
+				return x.front.output, nil
+			}
 			if i := slices.IndexFunc(x.jobs, func(j *Job) bool { return j.N == n }); i >= 0 {
 				return x.jobs[i].output, nil
 			}
@@ -156,6 +185,22 @@ func (e *Engine) Background(id string) []Job {
 		}
 	}
 	return jobs
+}
+
+// Front is the last command a turn of the conversation's open session waited for.
+func (e *Engine) Front(id string) *Job {
+	e.mu.Lock()
+	l := e.active[id]
+	e.mu.Unlock()
+	if l == nil {
+		return nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.exec == nil || l.exec.front == nil {
+		return nil
+	}
+	return new(*l.exec.front)
 }
 
 func (e *Engine) StopBackground(id string, n uint64) error {

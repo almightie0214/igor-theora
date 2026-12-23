@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/conversation"
@@ -120,6 +121,25 @@ func TestSRTChatChooseDelivery(t *testing.T) {
 		}
 	}
 	t.Fatal("the interrupted turn lost the deferred word")
+}
+
+// A provider with too much to do makes the turn wait. The screen says until when, and the turn goes on by itself.
+func TestChatBusyProvider(t *testing.T) {
+	t.Parallel()
+	provider := make(chatProvider)
+	s := chatControlled(t, projectRepo(t), provider)
+	const q = "Weigh the paper."
+	s.sendMessage(s.path, q)
+	receive(t, provider, s.events, "conversation request").refuse <- &testdir.HTTPError{Status: http.StatusServiceUnavailable, Body: "busy", Header: http.Header{"Retry-After": {"1"}}}
+	var wait *codex.Retry
+	waitConsole(t, s.events, "the wait before the next try", func() bool { wait = s.view(s.path).Retry; return wait != nil })
+	if !wait.Busy || wait.Try != 1 || wait.Of != 5 || time.Until(wait.At) > time.Second {
+		t.Errorf("wait: %+v", wait)
+	}
+	again := receive(t, provider, s.events, "conversation request")
+	waitConsole(t, s.events, "the wait to end", func() bool { return s.view(s.path).Retry == nil })
+	again.reply <- testdir.Text("120 g/m2.")
+	s.chatFinish(q)
 }
 
 // Behavior 5: withdrawing a waiting word leaves it out of the next conversation request.
