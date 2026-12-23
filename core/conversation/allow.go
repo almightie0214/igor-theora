@@ -197,12 +197,13 @@ func fingerprint(parts ...any) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (p Pending) shellRequest(plan shellPlan) string {
+func (p Pending) shellRequest(plan shellPlan, scope writeScope) string {
 	env := p.Env
 	if len(env) == 0 {
 		env = nil
 	}
-	return fingerprint("shell", p.Target, p.Stdin, env, plan.dir, plan.mode == "full", plan.root, plan.repo)
+	return fingerprint("shell", p.Target, p.Stdin, env, plan.dir, plan.mode == "full",
+		slices.Sorted(slices.Values(scope.Write)), slices.Sorted(slices.Values(scope.Create)))
 }
 
 // sameArguments puts a call's arguments in one form, whatever order their names came in.

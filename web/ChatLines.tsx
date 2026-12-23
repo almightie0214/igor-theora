@@ -41,10 +41,10 @@ export function Switched({item, accounts}: {item: Item; accounts?: AccountList})
 
 /** A call the judge blocked stays in sight however the work is folded, with the way to let it pass once. It opens, so a
  * person can read the whole of what they would let pass. */
-export function Blocked({call, conversation, passed, refresh}: {call: ToolCall; conversation: string; passed: boolean; refresh: () => void}) {
+export function Blocked({call, conversation, answer, refresh}: {call: ToolCall; conversation: string; answer?: {row: number; decision: string}; refresh: () => void}) {
   const [open,setOpen] = useState(false)
   const [busy,setBusy] = useState(false), [error,setError] = useState('')
-  const risk = gravest(call.judge)
+  const risk = gravest(call.judge), passed = answer?.decision === 'allow_once'
   async function pass() {
     setBusy(true); setError('')
     try {
@@ -52,8 +52,8 @@ export function Blocked({call, conversation, passed, refresh}: {call: ToolCall; 
       refresh()
     } catch (err) { setError(errorText(err)); setBusy(false) }
   }
-  // It can be let pass again when nobody used that.
-  useEffect(() => { if (passed) setBusy(false) }, [passed])
+  // The button waits for the row its press adds. That one may already say that nobody used it, and then it can be pressed again.
+  useEffect(() => setBusy(false), [answer?.row])
   return <><div className="flow"><Icon name="shield"/><span>{say('막음')}</span>
     <button type="button" className="what" aria-expanded={open} onClick={() => setOpen(!open)}><code>{call.target}</code></button>
     {!passed && <>{risk && <span className="hi">{risk.name} {risk.percent}%</span>}<button type="button" className="btn" disabled={busy} onClick={() => void pass()}>{say('이번만 허용')}</button></>}</div>

@@ -1113,6 +1113,7 @@ it('판정이 막은 호출은 작업 과정을 접어도 까닭과 함께 보�
   reply('/api/conversations/spring/steps/2/allow', pass)
   allow.click()
   await vi.waitFor(() => expect(pass.mock.calls[0]?.[0].method).toBe('POST'))
+  expect(allow.disabled).toBe(true)
   conversation({items: [...items, {...seedAsk, id: 4, data: {...seedRequest, target: 'rm -rf seeds'}}, {id: 5, kind: 'permission', recorded_at: stamp, data: {id: seedRequest.id, decision: 'allow_once', step: 2}}]})
   sendEvent('permission', {conversation: 'spring'})
   await element('.flow', '이번만 허용함')
@@ -1123,6 +1124,12 @@ it('판정이 막은 호출은 작업 과정을 접어도 까닭과 함께 보�
   await element('.flow', '허용이 쓰이지 않고 끝남')
   ;(await button('이번만 허용')).click()
   await vi.waitFor(() => expect(pass).toHaveBeenCalledTimes(2))
+  // So does one that ended before the console showed it as let pass.
+  conversation({items: [...items, {...seedAsk, id: 6, data: {...seedRequest, target: 'rm -rf seeds'}}, {id: 7, kind: 'permission', recorded_at: stamp, data: {id: seedRequest.id, decision: 'lapsed', step: 2}}]})
+  sendEvent('permission', {conversation: 'spring'})
+  await vi.waitFor(async () => expect((await button('이번만 허용')).disabled).toBe(false))
+  ;(await button('이번만 허용')).click()
+  await vi.waitFor(() => expect(pass).toHaveBeenCalledTimes(3))
 })
 
 it('behavior 84: the shell permission card shows the working directory, supplied environment and scores', async () => {

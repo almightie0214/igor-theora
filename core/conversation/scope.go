@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/judge"
@@ -105,8 +106,12 @@ func (l *live) permitShell(ctx context.Context, p Pending) (string, error) {
 	mode := l.currentMode()
 	plan, d, unplanned := l.shellPlan(ctx, p.Dir, mode)
 	var kept *store.Allowance
+	l.mu.Lock()
+	// Calls run one at a time, so this is what the command runs with.
+	scope, expand := l.exec.scope.expand(plan)
+	l.mu.Unlock()
 	if unplanned == nil {
-		p.Request = p.shellRequest(plan)
+		p.Request = p.shellRequest(plan, scope)
 		var err error
 		if kept, err = l.kept(p); err != nil {
 			return "", err
@@ -119,7 +124,8 @@ func (l *live) permitShell(ctx context.Context, p Pending) (string, error) {
 	if unplanned != nil {
 		return "error: " + unplanned.Error(), nil
 	}
-	effect, judged := l.shellEffect(ctx, &p, plan, d, kept)
+	p.Scope = scope.shown(l.language(), plan, expand)
+	effect, judged := l.shellEffect(ctx, &p, plan, d, kept, expand)
 	if effect == "deny" {
 		l.judgeDenials++
 		l.judgeChanged = true
@@ -140,11 +146,7 @@ func (l *live) permitShell(ctx context.Context, p Pending) (string, error) {
 	return "", nil
 }
 
-func (l *live) shellEffect(ctx context.Context, p *Pending, plan shellPlan, d permission.Decision, kept *store.Allowance) (string, bool) {
-	l.mu.Lock()
-	_, expand := l.exec.scope.expand(plan)
-	l.mu.Unlock()
-	p.Scope = plan.description(l.language(), expand)
+func (l *live) shellEffect(ctx context.Context, p *Pending, plan shellPlan, d permission.Decision, kept *store.Allowance, expand bool) (string, bool) {
 	if kept != nil && !d.Fixed {
 		return "allow", false
 	}
@@ -183,6 +185,20 @@ func (l *live) confirmShell(ctx context.Context, p Pending, plan shellPlan, d pe
 		return "error: " + errBoundaryChanged.Error(), nil
 	}
 	return "", nil
+}
+
+// shown is what the card says of it: the place a yes adds, and the others the conversation can write to already.
+func (s writeScope) shown(l lang.Language, plan shellPlan, expand bool) string {
+	added := plan.description(l, expand)
+	others := slices.DeleteFunc(s.paths(), func(v string) bool { return v == plan.root })
+	if len(others) == 0 {
+		return added
+	}
+	also := l.Say("함께 쓸 수 있는 곳 %s", strings.Join(others, ", "))
+	if added == "" {
+		return also
+	}
+	return added + " · " + also
 }
 
 func (plan shellPlan) description(l lang.Language, expand bool) string {

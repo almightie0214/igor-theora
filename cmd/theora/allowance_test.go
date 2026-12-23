@@ -314,14 +314,27 @@ func TestSRTConversationAllowedRequest(t *testing.T) {
 	passes("Harmless")
 	run("Harmless again", harmless)
 	passes("Harmless again")
+	// Once the sandbox may write to another repository too, the same command could do more than what was allowed.
+	also := projectRepo(t)
+	c.sandboxSend("Elsewhere", testdir.CallReply("shell", "command", "echo elsewhere", "dir", also))
+	c.sandboxAnswer(c.sandboxPending(), "allow_once")
+	passes("Elsewhere")
+	run("Harmless with more to write to", harmless)
+	if p = c.sandboxPending(); !strings.Contains(strings.ToLower(p.Scope), strings.ToLower(also)) {
+		t.Fatalf("card after the sandbox grew: %+v", p)
+	}
+	c.sandboxAnswer(p, "conversation")
+	passes("Harmless with more to write to")
+	run("Harmless there again", harmless)
+	passes("Harmless there again")
 	run("Other", other)
 	if p = c.sandboxPending(); p.Stdin != other {
 		t.Fatalf("card for other input: %+v", p)
 	}
 	c.sandboxAnswer(p, "deny")
 	c.sandboxResult("Other")
-	if list := c.allowed("conversation shell node -", "allow_once shell node -"); list[0].Stdin != harmless {
-		t.Fatalf("allowed: %+v", list[0])
+	if list := c.allowed("conversation shell node -", "allow_once shell echo elsewhere", "conversation shell node -", "allow_once shell node -"); list[0].Stdin != harmless || list[0].Scope != p.Scope || list[2].Scope != "" {
+		t.Fatalf("allowed: %+v", list)
 	}
 	c.restart(false, map[string]testdir.Answer{})
 	run("Harmless after restart", harmless)

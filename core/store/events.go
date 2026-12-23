@@ -53,6 +53,7 @@ type Allowance struct {
 	RecordedAt string `json:"recorded_at"`
 	Name       string `json:"-"`
 	Stdin      string `json:"stdin,omitempty"` // what a shell command reads, which tells apart commands of the same words
+	Scope      string `json:"scope,omitempty"` // where it may write, as the question said
 	// Request is a shell command and where it may write.
 	Request string          `json:"-"`
 	Rule    json.RawMessage `json:"-"` // what it covers, when a rule says so
@@ -61,12 +62,12 @@ type Allowance struct {
 // Allowances reads those still given, the latest first. What the person took back is not among them.
 func (s *Store) Allowances(id string) ([]Allowance, error) {
 	return readRows(s.db, `SELECT q.data->>'id',q.data->>'action',coalesce(q.data->>'$.spec.title',q.data->>'target'),a.data->>'decision',a.recorded_at,a.summary,
-		coalesce(q.data->>'stdin',''),coalesce(q.data->>'request',''),cast(a.data->'rule' AS blob)
+		coalesce(q.data->>'stdin',''),coalesce(q.data->>'scope',''),coalesce(q.data->>'request',''),cast(a.data->'rule' AS blob)
 		FROM events a JOIN events q ON q.id=(SELECT max(e.id) FROM events e WHERE e.conversation_id=a.conversation_id AND e.id<a.id AND e.kind='permission' AND e.role='ask' AND e.data->>'id'=a.data->>'id')
 		WHERE a.conversation_id=? AND a.kind='permission' AND a.role='answer' AND a.data->>'decision' IN ('allow_once','conversation','rule')
 		AND NOT EXISTS(SELECT 1 FROM events t WHERE t.conversation_id=a.conversation_id AND t.id>a.id AND t.kind='permission' AND t.role='answer' AND t.data->>'id'=a.data->>'id')
 		ORDER BY a.id DESC`, func(r *sql.Rows, a *Allowance) error {
-		return r.Scan(&a.ID, &a.Action, &a.Target, &a.Decision, &a.RecordedAt, &a.Name, &a.Stdin, &a.Request, (*[]byte)(&a.Rule))
+		return r.Scan(&a.ID, &a.Action, &a.Target, &a.Decision, &a.RecordedAt, &a.Name, &a.Stdin, &a.Scope, &a.Request, (*[]byte)(&a.Rule))
 	}, id)
 }
 

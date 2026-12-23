@@ -143,12 +143,12 @@ export function Chat({view,accounts,tasks,current,open,openFile,visual,stream,co
   const humans = useMemo(() => items.filter(it => it.kind === 'human' && it.seq != null), [items])
   const changed = useMemo(() => new Set(view.turns.map(t => t.seq)), [view.turns])
   const asks = new Map<string,Pending>()
-  const answerRows = new Map<string,number>(), passed = new Set<number>()
+  const answerRows = new Map<string,number>(), passes = new Map<number,{row: number; decision: string}>()
   for (const {id, data} of items) {
     if (data && 'tool' in data) asks.set(data.id,data)
     else if (data && 'decision' in data) {
       answerRows.set(data.id,id)
-      if (data.step && data.decision === 'allow_once') passed.add(data.step)
+      if (data.step) passes.set(data.step,{row: id, decision: data.decision})
     }
   }
   const {work,think,save} = usePreferences(), hideThoughts = think === 'hide'
@@ -301,7 +301,7 @@ export function Chat({view,accounts,tasks,current,open,openFile,visual,stream,co
         const drawings = (it.calls || []).flatMap(c => c.visual ? [{id: c.id, title: c.visual}] : [])
         const changes = turn?.seq != null && changed.has(turn.seq) ? (path: string) => navigate(panelPath(view.id,'changes',{turn: turn.seq!, path})) : undefined
         return <>{turn && isOpen(turn) && <Steps calls={it.calls || []} place={{conversation: view.id, repo: view.repo, changes}}/>}
-          {(it.calls || []).filter(c => c.request).map(c => <Blocked call={c} conversation={view.id} passed={passed.has(c.id)} refresh={refresh} key={c.id}/>)}
+          {(it.calls || []).filter(c => c.request).map(c => <Blocked call={c} conversation={view.id} answer={passes.get(c.id)} refresh={refresh} key={c.id}/>)}
           {visual && drawings.map(v => <div className="msg" key={v.id}><VisualFigure conversation={view.id} visual={v} big={() => visual.open(v)} toCanvas={() => visual.toCanvas(v)}/></div>)}</>
       }
       case 'task': return <button className="tline" onClick={() => open(it.task!)} aria-current={current === it.task || undefined} title={t ? t.title+' · '+taskStatus(t) : it.task}>

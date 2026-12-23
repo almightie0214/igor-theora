@@ -473,7 +473,7 @@ it('요청 카드는 입력창 위에 떠서 숫자로 고르고 Enter로 보내
 
   // What was allowed is in the mode list, and what still holds can be taken back.
   const rule = {action: 'web', target: 'npm.example.test', effect: 'allow', project: '/orchard'}
-  const once = {id: 'once', decision: 'allow_once', action: 'shell', target: command, stdin: 'what the command reads', recorded_at: stamp}
+  const once = {id: 'once', decision: 'allow_once', action: 'shell', target: command, stdin: 'what the command reads', scope: '함께 쓸 수 있는 곳 /elsewhere', recorded_at: stamp}
   const kept = {id: 'src', decision: 'conversation', action: 'write', target: 'src/**', recorded_at: stamp}
   const drop = vi.fn((_: RequestInit) => {reply('/api/conversations/spring/allowed', [kept, once]); return Response.json({ok: true})})
   const dropKept = vi.fn((_: RequestInit) => {reply('/api/conversations/spring/allowed', [once]); return Response.json({ok: true})})
@@ -497,7 +497,7 @@ it('요청 카드는 입력창 위에 떠서 숫자로 고르고 Enter로 보내
   expect([drop.mock.calls[0][0].method, JSON.parse(String(drop.mock.calls[0][0].body))]).toEqual(['DELETE', rule])
   await takeBack('src/**', 1)
   expect(dropKept.mock.calls[0][0].method).toBe('DELETE')
-  expect(list.textContent).toContain(command + 'what the command reads')
+  expect(list.textContent).toContain(command + 'what the command reads함께 쓸 수 있는 곳 /elsewhere')
 })
 
 it('편집 카드는 바뀔 줄을 보여 주고, 파일과 기간을 정해 계속 허용할 수 있다', async () => {

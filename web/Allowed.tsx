@@ -6,7 +6,7 @@ import { Modal, SureButton } from './Modal'
 import { say } from './text'
 import { useRead } from './useRead'
 
-interface Allowance { id: string; action: string; target: string; stdin?: string; recorded_at: string; decision: 'allow_once' | 'conversation' | 'rule'; rule?: Rule; n?: number }
+interface Allowance { id: string; action: string; target: string; stdin?: string; scope?: string; recorded_at: string; decision: 'allow_once' | 'conversation' | 'rule'; rule?: Rule; n?: number }
 
 /** What the person let this conversation do. What still holds, for the conversation or as a rule, can be taken back. */
 export default function Allowed({conversation, close, changed}: {conversation: string; close: () => void; changed: () => void}) {
@@ -26,7 +26,7 @@ export default function Allowed({conversation, close, changed}: {conversation: s
   }
   const section = (name: string, list: Allowance[]) => !!list.length && <><h3 className="allowed-head">{name}</h3><table className="allowed"><tbody>{list.map(a => <tr key={a.id}>
     <td>{ruleActions[a.action]?.[0] || say('셸 명령')}</td>
-    <td><code>{a.target}</code>{a.stdin && <pre aria-label={say('표준 입력')}>{a.stdin}</pre>}{a.rule?.project && <small>{a.rule.project}</small>}</td>
+    <td><code>{a.target}</code>{a.stdin && <pre aria-label={say('표준 입력')}>{a.stdin}</pre>}{(a.scope || a.rule?.project) && <small>{a.scope || a.rule!.project}</small>}</td>
     <td>{a.decision !== 'allow_once' ? <SureButton label={say('거두기')} sure={say('정말 거두기')} run={() => void takeBack(a)}/> : <time dateTime={a.recorded_at}>{dayLabel(a.recorded_at)} {timeOf(a.recorded_at)}</time>}</td></tr>)}</tbody></table></>
   return <Modal title={say('이 대화에서 허용한 것')} close={close}>
     {section(say('이 대화 동안'), rows.filter(a => a.decision === 'conversation'))}

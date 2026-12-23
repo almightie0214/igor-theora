@@ -64,7 +64,7 @@ func TestSRTConversationWriteScope(t *testing.T) {
 	c.call("PUT", c.path+"/mode", map[string]string{"mode": "default"}, 200)
 	c.sandboxSend("Create in approved repository", testdir.CallReply("shell", "command", "echo scope > note.txt", "dir", filepath.Join(c.repo, "approved")))
 	pending := c.sandboxPending()
-	if pending.Scope != "" {
+	if strings.Contains(pending.Scope, "쓰기 허락") || !strings.Contains(strings.ToLower(pending.Scope), strings.ToLower(other)) {
 		t.Fatal(pending)
 	}
 	c.sandboxAnswer(pending, "allow_once")
