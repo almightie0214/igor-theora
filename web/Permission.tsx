@@ -101,7 +101,7 @@ export function Permission({p, conversation, repo, refresh, setCard, openCard, f
   ]
   const leave = () => {setForm(''); setPicked(0); back()}
   // The number only picks; Enter does it. Escape asks why first, so one stray press refuses nothing.
-  useCardKeys(p.id, key => {
+  useCardKeys(key => {
     if (folded || form || busy) return false
     if (key === 'Enter') options[picked].run()
     else if (key === 'Escape') setForm('deny')

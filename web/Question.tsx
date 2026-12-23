@@ -42,7 +42,7 @@ function Choices({id, q, reply, change, attach, link, next, other, folded, setCa
     else change({...reply, picks: picks.includes(label) ? picks.filter(p => p !== label) : [...picks, label]})
   }
   // A number only picks, and the one after the last goes to an answer of one's own.
-  useCardKeys(id, key => {
+  useCardKeys(key => {
     if (folded) return false
     if (key === 'Tab') return other()
     const option = q.options[Number(key)-1]

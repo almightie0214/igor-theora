@@ -1,4 +1,4 @@
-import { createContext, useContext, useLayoutEffect } from 'react'
+import { createContext, useContext, useLayoutEffect, useRef } from 'react'
 import { inApp } from './Desktop'
 import type { Shape } from './icons'
 import type { Preferences } from './preferences'
@@ -119,36 +119,35 @@ export const act = (id: ActionId, e?: KeyboardEvent) => running.get(id)?.(e)
 /** What the find window and the slash menu can offer now. */
 export const available = () => actionIds.filter(id => running.has(id))
 
-let card: ((key: string) => boolean) | undefined
-let shownCard = {id: '', since: 0}
+/** The card that takes the keys, and when it came into sight. */
+let card: {take: (key: string) => boolean; since: number} | undefined
 /** The card over the message box answers to plain keys while nothing is typed: 1 to 9, Enter, Tab and Escape.
  * It says whether it did something with the key. */
-export function useCardKeys(id: string, take: (key: string) => boolean) {
+export function useCardKeys(take: (key: string) => boolean) {
   const under = useContext(Under)
+  // Each card has its own time: the same request can have one in the overview and one in the conversation underneath.
+  const since = useRef<number>(undefined)
   useLayoutEffect(() => {
-    if (under) return forget(id)
-    card = take
-    if (shownCard.id !== id) shownCard = {id, since: performance.now()}
-    return () => { if (card === take) card = undefined }
+    // A card that comes back into sight is new to the person's hands.
+    if (under) { since.current = undefined; return }
+    const mine = card = {take, since: since.current ??= performance.now()}
+    return () => { if (card === mine) card = undefined }
   })
-  useLayoutEffect(() => () => forget(id), [id])
 }
-/** A card that comes back into use is new to the person's hands. */
-const forget = (id: string) => { if (shownCard.id === id) shownCard = {id: '', since: 0} }
 function forCard(e: KeyboardEvent) {
   const at = e.target as HTMLElement
   const box = at.closest?.('.edit'), side = at.closest?.('.main')
   // The words of the side in use: keys typed there must never answer the card of the other.
   const words = document.querySelector<HTMLTextAreaElement>('main:not([inert]) .main.on .edit textarea, .overview:not([inert]) .edit textarea')?.value
   // A key pressed for something else as the card came must not answer it.
-  if (!card || e.repeat || performance.now() - shownCard.since < 400 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || covered() || side && !side.matches('.on,.overview')) return false
+  if (!card || e.repeat || performance.now() - card.since < 400 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || covered() || side && !side.matches('.on,.overview')) return false
   // A key belongs to what has the focus. The card answers to it only from the card itself, its message box, the row it was
   // opened under, or a part of the screen that does nothing with keys. Escape has already been offered to the rest.
   if (e.key !== 'Escape' && !box && at !== document.body && !at.matches?.('.main,.chat,.nr.open') && !at.closest?.('.ask-card')) return false
   if (words || !box && at.closest?.('input,textarea,select,.term,[popover]')) return false
   // Outside the message box Tab moves the focus, and a button that has it does what it says.
   if (!box && (e.key === 'Tab' || e.key === 'Enter' && at.closest?.('button,a,summary'))) return false
-  if (!card(/^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1] ?? e.key)) return false
+  if (!card.take(/^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1] ?? e.key)) return false
   e.preventDefault()
   e.stopPropagation()
   return true

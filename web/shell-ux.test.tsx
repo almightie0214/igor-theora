@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { button, conversation, element, open, press, reply, stamp, task, visible, write } from './console_fixture'
+import { button, conversation, element, open, press, reply, sendEvent, stamp, task, visible, write } from './console_fixture'
 
 const message = async () => await visible('textarea[aria-label="메시지"]') as HTMLTextAreaElement
 // Opens a conversation beside the one that is shown, which takes it into use.
@@ -299,6 +299,10 @@ it('현황에서는 펼친 대화의 요청에만 답하고, 밑에 깔린 대�
   expect(card.querySelector('.picked')?.textContent).toBe('1이번만 허용')
   key(other)
   await element('.overview .ask-card', '/spring')
+  // The conversation underneath asks the same. Drawing it again must not make the card in sight an old one.
+  sendEvent('command_output', {conversation: 'spring', line: '검사 2/3'})
+  await new Promise(done => setTimeout(done, 50))
+  key(other)
   expect([posts.spring.mock.calls.length, posts.winter.mock.calls.length]).toEqual([0, 0])
   row.click()
   await element('.overview .ask-card', '/winter')
