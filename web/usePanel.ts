@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useActions } from './actions'
 import { conversationEndpoint, panelPath, request } from './api'
+import { findInTree } from './FileTree'
 import { readPage, settle } from './page'
 import { addressFor, keyOf, readScreen } from './route'
 import { change, inUse, itemsOf, lower, moveItem, placeOf, show, shownTab, swapItem, sweep, tall, underOf, type Layout, type Look } from './tabs'
 import { say } from './text'
 import { toast, toastFailure } from './Toast'
+import { forgetTop } from './useScrolled'
 import type { Shell, Shells, Terminals } from './useShells'
 import type { ShutItem } from './useTabs'
 
@@ -84,6 +86,20 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, move,
   /** A view in front already closes the panel, as the same key opened it. */
   const view = (name: string) => conv && (() => inFront && isView(at, name) ? toggle() : turn({open: true, at: [low, ...items].find(item => isView(item, name)) ?? name}))
 
+  const isFile = (item: string) => { const {conversation, view} = readScreen(item); return view === 'file' && conversation === conv }
+  /** Goes to the file that was opened last, or else to the tree alone, and in both to the box that finds files. */
+  function openFiles() {
+    findInTree()
+    if (!inFront || !isFile(at)) turn({open: true, at: [...items, low].findLast(isFile) ?? panelPath(conv, 'file')})
+  }
+  /** Shows a file in the place of another: one the person chose, or the one the model reads. */
+  function swap(item: string, path: string, line = 0, chosen = true) {
+    const to = panelPath(readScreen(item).conversation, 'file', {path, line}), there = [low, ...items].some(other => other !== item && keyOf(other) === keyOf(to))
+    forgetTop(to)
+    const next = there ? change(held(), {open: true, at: to}) : swapItem(held(), item, to)
+    if (chosen) move(next); else settle(next)
+  }
+
   const shellOf = (item: string): Shell | undefined => { const {side, shell} = readScreen(item); return stances[side]?.shells?.shells.find(s => s.n === shell) }
   const isShell = (item: string) => { const {conversation, shell} = readScreen(item); return !!shell && conversation === conv }
   const used = useRef(''), opening = useRef(false)
@@ -146,11 +162,12 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, move,
   useActions(now ? {} : {
     panel: (conv || own || open || stances[side]?.first) && toggle,
     agents: view('agents'), changes: view('changes'), canvas: view('canvas'), todos: view('todos'),
+    files: conv && (() => inFront && isFile(at) ? toggle() : openFiles()), findText: conv && openFiles,
     terminal: conv && (() => void openTerminal(false)), toggleTerminal: conv && (() => void openTerminal(false)), newTerminal: conv && (() => void openTerminal(true)),
     newItem: conv && (() => turn({open: true, at: ''})), nextItem: open && (() => step(1)), prevItem: open && (() => step(-1)),
   })
   return {
-    tab: shown, open, under, card, items, at, low, held, left, toggle, turn, close, tryClose, closeFront: front, shellOf, restart: (item: string) => void restart(item),
+    tab: shown, open, under, card, items, at, low, held, left, toggle, turn, close, tryClose, closeFront: front, shellOf, swap, restart: (item: string) => void restart(item),
     /** Whether the person can choose what to open: only what belongs to a conversation can be. */
     offers: !!conv,
     lost: (gone: (item: string) => boolean) => {

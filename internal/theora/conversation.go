@@ -67,6 +67,9 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 	for route, fn := range map[string]endpoint{
 		"GET /api/projects/branch":        a.projectBranch,
 		"GET /api/projects/files":         a.projectFiles,
+		"GET /api/projects/tree":          a.projectTree,
+		"GET /api/projects/changed":       a.projectChanged,
+		"GET /api/projects/search":        a.projectSearch,
 		"GET /api/conversations/defaults": a.conversationDefaults,
 		"GET /api/words": func(r *http.Request) (any, error) {
 			q := r.URL.Query()

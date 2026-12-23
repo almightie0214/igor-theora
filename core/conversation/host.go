@@ -79,7 +79,7 @@ func (x *executor) ReadLines(path string, first, last int) (string, error) {
 
 func (x *executor) Search(path, pattern, glob string, around int) (*sandbox.SearchResult, error) {
 	l, ctx := x.l, x.callCtx
-	return search(ctx, l.c.Repo, l.Profile, pattern, path, glob, around, func(path string) (bool, error) {
+	return search(ctx, l.c.Repo, l.Profile, pattern, path, glob, around, 0, func(path string) (bool, error) {
 		p := Pending{ID: rand.Text(), Action: "read", Tool: "search", Target: path, Summary: path}
 		out, err := l.authorize(ctx, p)
 		return out == "", err

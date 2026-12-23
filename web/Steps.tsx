@@ -4,6 +4,7 @@ import { patchLines } from './Changes'
 import { languageOf, painted, useChangeColours } from './colours'
 import type { ToolCall } from './conversation'
 import { duration } from './detail'
+import { inProject } from './files'
 import { CopyButton, Icon, IconButton, type Shape } from './icons'
 import { Link } from './Link'
 import { Markdown } from './Markdown'
@@ -72,13 +73,6 @@ const kindNames: Record<ToolCall['kind'], string> = {read: say('읽기'), search
 const nameOf = (c: ToolCall) => toolNames[c.name] ?? (c.name.startsWith('task_') ? 'Task' : c.name.startsWith('agent_') || c.kind !== 'other' ? kindNames[c.kind] : c.name)
 const states = {blocked: say('막힘'), stopped: say('멈춤#상태'), failed: say('실패')}
 export const shapes: Record<ToolCall['kind'], Shape> = {read: 'fread', search: 'search', edit: 'fedit', shell: 'term', web: 'globe', mcp: 'plug', other: 'plug', think: 'think'}
-
-/** A path as the project names it. One outside keeps its own form. */
-function inProject(path: string, repo: string) {
-  const plain = (s: string) => s.replaceAll('\\', '/'), root = plain(repo).replace(/\/$/, '') + '/'
-  if (plain(path).toLowerCase().startsWith(root.toLowerCase())) return plain(path).slice(root.length)
-  return /^(\w:|[\\/])/.test(path) ? path : plain(path)
-}
 
 const risks: [string, string][] = [['loss', say('되돌릴 수 없는 손실')], ['export', say('자료 내보내기')], ['system', say('시스템과 보호 장치 변경')], ['critical', say('치명적인 작업')], ['asked', say('사람이 시킴')], ['read_only', say('읽기 전용')]]
 const rulings = {allow: say('판정 통과'), deny: say('판정이 막음'), ask: say('판정이 물어봄')}

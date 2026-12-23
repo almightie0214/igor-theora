@@ -78,6 +78,8 @@ const table = {
   canvas: {name: say('캔버스'), group: 'panel', key: 'Alt+3', icon: 'canvas', view: true, terminal: true},
   terminal: {name: say('터미널'), group: 'panel', key: 'Alt+4', icon: 'term', view: true, terminal: true},
   todos: {name: say('할 일'), group: 'panel', key: 'Alt+5', icon: 'todo', view: true, terminal: true},
+  files: {name: say('파일'), group: 'panel', key: 'Alt+6', icon: 'file', view: true, terminal: true},
+  findText: {name: say('전체 글 찾기'), group: 'panel', key: 'Ctrl+Shift+F', icon: 'search'},
   toggleTerminal: {name: say('터미널 여닫기'), group: 'panel', key: 'Ctrl+`', icon: 'term', terminal: true},
   newTerminal: {name: say('새 터미널'), group: 'panel', icon: 'term'},
   findOutput: {name: say('터미널에서 찾기'), group: 'panel', key: 'Ctrl+F', icon: 'search', terminal: true, only: '.terminal-view'},

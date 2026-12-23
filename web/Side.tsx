@@ -29,6 +29,7 @@ import { toastFailure } from './Toast'
 import { useChat } from './useChat'
 import { useRead } from './useRead'
 import type { Stance } from './usePanel'
+import { forgetTop } from './useScrolled'
 import { useSeen } from './useSeen'
 import { useShells } from './useShells'
 
@@ -72,6 +73,8 @@ interface SideProps {
   slot: HTMLElement | null; lowSlot: HTMLElement | null
   /** Opens the request that waits in the panel, or a new shell in the place of one that ended. */
   openCard: (id: string) => void; restart: (shell: string) => void
+  /** Shows a file in the place of another in the panel: one the person chose, or the one the model reads. */
+  swap: (item: string, path: string, line?: number, chosen?: boolean) => void
   /** Goes to an address from this side. */
   navigate: (path: string, how?: Partial<Look>, replace?: boolean) => void
   /** Takes out of the panel what is gone. */
@@ -99,7 +102,7 @@ function Part({slot, open, shown, leads, of, children}: {slot: HTMLElement | nul
 }
 
 /** A conversation, a new one or a Task without one, with all that is read for it and the panel's content. */
-export function Side({around, route, draft, pane, panel, repo, selectRepo, finding, setFinding, jump, jumpAgain, slot, lowSlot, openCard, restart, navigate, lost, tell}: SideProps) {
+export function Side({around, route, draft, pane, panel, repo, selectRepo, finding, setFinding, jump, jumpAgain, slot, lowSlot, openCard, restart, swap, navigate, lost, tell}: SideProps) {
   const {phone, now, tasks: allTasks, attention, rows} = around, used = !useContext(Under)
   const conv = route.conversation
   const root = useRef<HTMLElement>(null)
@@ -123,7 +126,11 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
     return () => tell(route.side)
   }, [route.side, told])
 
-  function openFile(path: string, line = 0, to = 0) { navigate(panelPath(conv, 'file', {path, line, to})) }
+  function openFile(path: string, line = 0, to = 0) {
+    const address = panelPath(conv, 'file', {path, line, to})
+    forgetTop(address)
+    navigate(address)
+  }
   const window = useContext(Leads), go = (address: string, apart: boolean) => apart ? window.go(address, true) : navigate(address)
   const files = view && {conversation: conv, here: view.can_reveal, open: openFile}, leads = useLeads({go, files})
   // What a Task says of its files is looked up in the folder of the conversation, so only when both are of one project.
@@ -187,7 +194,7 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   const unknown = around.listed && !(conv ? around.conversations : allTasks).some(i => i.id === (conv || route.id))
   const part = (at: Screen | undefined, {data, error}: Partial<ReturnType<typeof useDetail>>, card?: CardContent) => <SidePanel around={around} view={view} tasks={tasks} front={at}
     detail={data} detailError={error} card={card} shells={shells} chatVersion={version} agentsVersion={agentsVersion} filesVersion={filesVersion} commented={commented} addComment={addComment}
-    navigate={navigate} openFile={openFile} restart={restart} toChat={toChat} jumpToWord={seq => jumpToWord(seq, true)} toCanvas={visualActions.toCanvas}
+    navigate={navigate} openFile={openFile} restart={restart} swap={swap} toChat={toChat} jumpToWord={seq => jumpToWord(seq, true)} toCanvas={visualActions.toCanvas}
     archive={() => around.archive('task', at!.id)} refresh={refresh}/>
   return <Pane {...pane} ref={root}>
     {canvasError && <ErrorBand stage={say('캔버스에 넣기')} text={canvasError}/>}

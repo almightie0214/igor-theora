@@ -436,7 +436,7 @@ function App({desktop}: {desktop: boolean}) {
       : <Side pane={pane} panel={{open: panelOpen, front: fronts[j], low: lows[j], choosing: on && panel.under && !panel.at, card: panel.card?.side === side, shells: own.filter(item => readScreen(item).view === 'terminal')}}
         around={around} route={r} draft={draftFor(r)} repo={newRepo} selectRepo={selectRepo}
         finding={finding?.chat === conversation ? finding : undefined} setFinding={finding => {setFinding(finding); if (finding) setWide(false)}} jump={jump} jumpAgain={() => setJump(j => j + 1)}
-        slot={slot} lowSlot={lowSlot} openCard={id => openCard(side, id)} restart={panel.restart} navigate={to} lost={panel.lost} tell={tell}/>}</Guard></Under>
+        slot={slot} lowSlot={lowSlot} openCard={id => openCard(side, id)} restart={panel.restart} swap={panel.swap} navigate={to} lost={panel.lost} tell={tell}/>}</Guard></Under>
   })
   return <InternationalizationProvider locale={locale} messages={{'ko-KR': koKR}}><Theme theme={theme} mode={mode}><PreferencesContext value={preferences}><Leads value={leads}><Rows value={rows.value}>
     {desktop && <TitleBar controls={{

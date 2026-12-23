@@ -52,14 +52,49 @@
 .panel-view { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; outline: 0 }
 .panel-view[hidden] { display: none }
 .fbar { display: flex; align-items: center; gap: 2px; flex: none; min-width: 0; height: 36px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--line); font-size: 13px }
+.fbar .ib[aria-pressed=true] { background: var(--sel); color: var(--accent-fg) }
 .fbar .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft) }
 .fbar .what.mono { color: var(--muted); font: 12px var(--mono) }
 .crumbs { display: flex; flex: 1; align-items: center; min-width: 0; overflow: hidden; color: var(--muted); font: 12px var(--mono); white-space: nowrap }
-.crumbs > span { min-width: 12px; overflow: hidden; text-overflow: ellipsis }
-.fbar .crumbs b { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: var(--ink); font-weight: 600 }
+.crumbs > :is(span, button) { flex: 0 1 auto; min-width: 12px; overflow: hidden; text-overflow: ellipsis }
+.crumbs button { height: 24px; padding: 0 3px; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; cursor: pointer }
+.crumbs button:hover { background: var(--hover); color: var(--ink) }
+.crumbs i { font-style: normal; opacity: .6 }
+.fbar .crumbs b { flex: none; max-width: 100%; padding: 0 3px; overflow: hidden; text-overflow: ellipsis; color: var(--ink); font-weight: 600 }
 .fbar .dot { margin-right: 6px }
 .fbar .id { flex: none; margin-right: 6px; color: var(--muted); font: 12px var(--mono) }
 .fbar b.what { color: var(--ink); font-weight: 600 }
+
+/* A file and the tree of its project. A narrow panel has the tree over the file. */
+.fmain { display: flex; flex: 1; min-width: 0; min-height: 0 }
+.fcont { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0 }
+.fmain.over > .fcont { display: none }
+.tree { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0 }
+.fmain.beside > .tree { flex: 0 0 220px; border-right: 1px solid var(--line) }
+.treefind { display: flex; align-items: center; gap: 6px; flex: none; height: 34px; padding: 0 4px 0 12px; border-bottom: 1px solid var(--line); color: var(--muted) }
+.treefind input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--ink); font: 13px var(--sans) }
+.treefind > svg { flex: none; width: 14px; height: 14px }
+.treefind .ib { width: 24px; min-width: 24px; height: 24px }
+.tlist { flex: 1; overflow: auto; padding: 4px 0 16px }
+.tlist h4 { margin: 10px 12px 2px; color: var(--muted); font: 500 12px var(--sans) }
+.tlist p.dim { margin: 10px 12px }
+.ftrow { display: flex; align-items: center; gap: 5px; width: 100%; height: 26px; padding: 0 10px 0 8px; border: 0; background: none; color: var(--ink); font: 13px var(--sans); text-align: left; white-space: nowrap; cursor: pointer }
+.ftrow:hover, .hitl:hover { background: var(--hover) }
+.ftrow:focus-visible, .hitl:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: -2px }
+.ftrow.cur { background: var(--sel) }
+.ftrow.ign { opacity: .5 }
+.ftrow svg { flex: none; width: 14px; height: 14px; color: var(--muted) }
+.ftrow .turn { flex: none; width: 12px }
+.ftrow .ell { min-width: 0; overflow: hidden; text-overflow: ellipsis }
+.ftrow small { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 12px }
+.fdot { flex: none; width: 6px; height: 6px; margin-left: auto; border-radius: 50%; background: var(--warn) }
+.fdot.new { background: var(--ok) }
+.hitf { padding: 6px 12px 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); font: 12px var(--mono) }
+.hitf.dim { padding-top: 0; color: var(--muted); font: 12px var(--sans) }
+.hitl { display: flex; gap: 8px; width: 100%; min-height: 22px; padding: 2px 12px; border: 0; background: none; overflow: hidden; color: var(--ink); font: 12px/18px var(--mono); text-align: left; white-space: nowrap; cursor: pointer }
+.hitl b { flex: none; width: 28px; color: var(--muted); font-weight: 400; text-align: right }
+.hitl span { overflow: hidden; text-overflow: ellipsis }
+.tlist mark { border-radius: 2px; background: color-mix(in oklab, var(--warn) 34%, transparent); color: inherit }
 
 .newpage { flex: 1; min-height: 0; overflow: auto; outline: 0 }
 .newin { max-width: 560px; margin: 0 auto; padding: 8px 8px 24px }
@@ -81,4 +116,7 @@
   .openrow .ib { min-width: 40px; height: 44px }
   .fbar { height: 48px }
   .nrow { height: 44px }
+  .treefind, .ftrow { height: 44px }
+  .treefind input { font-size: 16px }
+  .hitl { min-height: 36px; align-items: center }
 }

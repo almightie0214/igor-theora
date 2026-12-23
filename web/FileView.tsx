@@ -1,8 +1,10 @@
-import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Fragment, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { conversationEndpoint } from './api'
 import { CodeLines, type AddComment } from './Code'
 import { languageOf } from './colours'
-import { base, cellsOf, fileShape, getFile, rawUrl, size, type FileText } from './files'
+import type { View } from './conversation'
+import { FileTree, findInTree, reveal, setTree, useTree } from './FileTree'
+import { base, cellsOf, fileShape, getFile, inProject, isAbsolute, rawUrl, size, type FileText } from './files'
 import { Icon, IconButton } from './icons'
 import { Viewer } from './ImageViewer'
 import { Loading } from './Loading'
@@ -13,33 +15,95 @@ import { openUnder } from './PointMenu'
 import { Render } from './Render'
 import { Table } from './Table'
 import { say } from './text'
+import { toast } from './Toast'
 import { useRead } from './useRead'
 
 const table = /\.(csv|tsv)$/i, words = /\.(md|markdown|mdx)$/i, page = /\.(html?|svg)$/i, rows = 2000
 
-/** A file of this computer, to be read. One that is made to be drawn is, with its source one button away. */
-export function FileView({conversation, path, line, version, commented, add, here, changes}: {
-  conversation: string; path: string; line: number; version: string; commented: Set<string>; add: AddComment; here?: boolean
+/** The last file that a model read or changed in a conversation, and the first line it asked for. */
+function lastFile(view?: View) {
+  for (const {calls} of view?.items.toReversed() ?? []) {
+    const call = calls?.findLast(c => (c.kind === 'read' || c.kind === 'edit') && !c.status && c.target)
+    if (call) return call
+  }
+}
+
+/** A file of this computer, to be read, beside the tree of its project. One that is made to be drawn is, with its source one button away.
+ * Without a file there is only the tree. */
+export function FileView({view, conversation, path, line, version, commented, add, swap, changes}: {
+  view?: View; conversation: string; path: string; line: number; version: string; commented: Set<string>; add: AddComment
+  /** Shows another file in the place of this one. */
+  swap: (path: string, line?: number, chosen?: boolean) => void
   /** Shows what the conversation did to the file. */
   changes: () => void
 }) {
-  const read = useRead<FileText>(conversationEndpoint(conversation) + '/file?' + new URLSearchParams({path}), version), file = read?.data
-  const [source, setSource] = useState(!!line)
-  // A line is one of the source.
-  useEffect(() => { if (line) setSource(true) }, [line])
+  const read = useRead<FileText>(path && conversationEndpoint(conversation) + '/file?' + new URLSearchParams({path}), version), file = read?.data
+  // A line is one of the source. What the person chose is of the file they saw.
+  const [chose, choose] = useState({at: '', source: false}), at = path + ':' + line, source = chose.at === at ? chose.source : !!line
   const text = file?.text, whole = text !== undefined && !file!.truncated
-  const drawn = file?.drawn !== undefined || whole && (table.test(path) || words.test(path) || page.test(path)), folders = path.split(/[\\/]/).slice(0, -1)
+  const drawn = file?.drawn !== undefined || whole && (table.test(path) || words.test(path) || page.test(path))
+
+  const box = useRef<HTMLDivElement>(null), tree = useTree(), [wide, setWide] = useState(false)
+  useLayoutEffect(() => {
+    const sized = new ResizeObserver(([{contentRect}]) => setWide(contentRect.width >= 560))
+    sized.observe(box.current!)
+    return () => sized.disconnect()
+  }, [])
+  const beside = !!view && (!path || (tree.shown ?? wide)), covered = beside && !wide
+  const uncover = useEffectEvent(() => { if (covered) setTree({shown: undefined}) })
+  // Another file than the one it lay over is to be seen.
+  useEffect(() => uncover, [path])
+  const repo = view?.repo ?? '', named = view ? inProject(path, repo) : path, folders = named.split(/[\\/]/).slice(0, -1), inside = !!view && !isAbsolute(named)
+  function pick(path: string, line?: number) {
+    follow('')
+    if (covered) { setTree({shown: undefined}); box.current!.closest<HTMLElement>('.panel-view')!.focus() }
+    swap(path, line)
+  }
+
+  // The file that is followed is the one a model went to last, so another that the person opens here is not.
+  const [followed, follow] = useState(''), following = !!path && followed === path
+  const seen = lastFile(view), shown = useRef({id: 0, at: 0})
+  const go = useEffectEvent(() => {
+    if (!seen || covered) return
+    shown.current = {id: seen.id, at: Date.now()}
+    const next = inProject(seen.target, repo)
+    if (next === path) return
+    follow(next)
+    swap(next, seen.first_line, false)
+  })
+  useEffect(() => {
+    if (!following || !seen || seen.id === shown.current.id) return
+    const timer = setTimeout(go, Math.max(0, shown.current.at + 500 - Date.now()))
+    return () => clearTimeout(timer)
+  }, [following, seen?.id])
+  function toggleFollow() {
+    if (following) return follow('')
+    shown.current = {id: 0, at: 0}
+    follow(path)
+    if (view?.status !== 'working') toast(say('모델이 일하면 읽거나 고치는 파일로 바뀝니다'))
+  }
+  const stay = () => { if (following) follow('') }
+
   return <>
     <div className="fbar">
-      <span className="crumbs" title={path}>{folders.length > 0 && <span>{folders.join('/')}/</span>}<b>{base(path)}</b></span>
-      {drawn && <IconButton name={source ? 'eye' : 'code'} label={source ? say('그려 보기') : say('원문 보기')} onClick={() => setSource(!source)}/>}
-      <IconButton name="more" label={say('파일 메뉴')} aria-haspopup="menu" onClick={e => openUnder(e.currentTarget, path, [linesForFile(conversation, path, here)])}/>
+      {view && path && <IconButton name="folders" label={beside ? say('폴더 나무 닫기') : say('폴더 나무')} aria-pressed={beside} onClick={() => beside ? setTree({shown: false}) : findInTree()}/>}
+      <span className="crumbs" title={path}>{inside ? folders.map((name, i) => <Fragment key={i}><button type="button" onClick={() => reveal(repo, folders.slice(0, i + 1).join('/'), true)}>{name}</button><i>/</i></Fragment>)
+        : folders.length > 0 && <span>{folders.join('/')}/</span>}<b>{path ? base(path) : base(repo)}</b></span>
+      {drawn && <IconButton name={source ? 'eye' : 'code'} label={source ? say('그려 보기') : say('원문 보기')} onClick={() => choose({at, source: !source})}/>}
+      {view && path && <IconButton name="locate" label={following ? say('따라가기 끄기') : say('모델이 보는 파일 따라가기')} aria-pressed={following} onClick={toggleFollow}/>}
+      {path && <IconButton name="more" label={say('파일 메뉴')} aria-haspopup="menu" onClick={e => openUnder(e.currentTarget, path, [linesForFile(conversation, path, view?.can_reveal)])}/>}
     </div>
-    {!read && <Loading/>}
-    {read?.error && <div role="alert" className="interp">{read.error}</div>}
-    {file && <Contents key={String(drawn && !source)} conversation={conversation} path={path} file={file} drawn={drawn && !source} changes={changes}>
-      <CodeLines path={path} turn="" text={text} language={languageOf(path)} hit={{line}} commented={commented} add={add} label={path}/>
-    </Contents>}
+    <div className={['fmain', beside && (wide ? 'beside' : 'over')].filter(Boolean).join(' ')} ref={box}>
+      {beside && <FileTree view={view} path={inside ? named : ''} version={version} pick={pick} close={() => { setTree({shown: false}); box.current!.closest<HTMLElement>('.panel-view')!.focus() }}/>}
+      <div className="fcont" onWheel={stay} onTouchMove={stay} onPointerDown={stay}>
+        {!path && <div className="pbody"><div className="instead"><Icon name="file"/><span className="dim">{say('나무에서 파일을 고르세요')}</span></div></div>}
+        {path && !read && <Loading/>}
+        {read?.error && <div role="alert" className="interp">{read.error}</div>}
+        {file && <Contents key={path + (drawn && !source)} conversation={conversation} path={path} file={file} drawn={drawn && !source} changes={changes}>
+          <CodeLines path={path} turn="" text={text} language={languageOf(path)} hit={{line}} commented={commented} add={add} label={path}/>
+        </Contents>}
+      </div>
+    </div>
   </>
 }
 

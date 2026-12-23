@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useRef } from 'react'
 import { AgentPanel } from './Agents'
 import { panelPath, type Task } from './api'
 import { Canvas } from './Canvas'
@@ -16,6 +16,7 @@ import { keyOf, type Screen } from './route'
 import type { Around } from './Side'
 import { say } from './text'
 import { Todos } from './Todos'
+import { useScrolled } from './useScrolled'
 import type { Shells } from './useShells'
 
 // The terminal brings xterm, so it loads when it first shows.
@@ -30,14 +31,16 @@ interface SidePanelProps {
   chatVersion: number; agentsVersion: number; filesVersion: string
   commented: Set<string>; addComment: (c: PanelComment) => void
   navigate: (path: string) => void; openFile: (path: string, line?: number) => void; restart: (shell: string) => void
+  swap: (item: string, path: string, line?: number, chosen?: boolean) => void
   toChat: (call?: number) => void; jumpToWord: (seq: number) => void; toCanvas: VisualActions['toCanvas']
   archive: () => Promise<void>; refresh: () => void
 }
 
 /** What stands in front in the panel, and over it the card that waits for an answer. */
 export function SidePanel({around, view, tasks, front, detail, detailError, card, shells, chatVersion, agentsVersion, filesVersion,
-  commented, addComment, navigate, openFile, restart, toChat, jumpToWord, toCanvas, archive, refresh}: SidePanelProps) {
-  const {phone} = around, conv = view?.id ?? ''
+  commented, addComment, navigate, openFile, restart, swap, toChat, jumpToWord, toCanvas, archive, refresh}: SidePanelProps) {
+  const {phone} = around, conv = view?.id ?? '', box = useRef<HTMLDivElement>(null)
+  useScrolled(box, front?.path ?? '')
   const shown = () => {
     if (!front) return view && <NewTab view={view} changed={around.conversations.find(c => c.id === conv)?.changed} tasks={tasks} shells={shells} navigate={navigate} openFile={openFile}/>
     switch (front.view) {
@@ -46,7 +49,8 @@ export function SidePanel({around, view, tasks, front, detail, detailError, card
       // The canvas is read again whenever its board changes, here or in another tab.
       case 'canvas': return <Canvas conversation={front.conversation} version={view?.canvas.rev ?? 0} frame={front.frame} add={addComment}/>
       case 'visual': return <VisualView conversation={front.conversation} id={front.visual} toCanvas={toCanvas}/>
-      case 'file': return <FileView conversation={front.conversation} path={front.file} line={front.line} version={filesVersion} commented={commented} add={addComment} here={view?.can_reveal}
+      case 'file': return <FileView view={view} conversation={front.conversation} path={front.file} line={front.line} version={filesVersion} commented={commented} add={addComment}
+        swap={(path, line, chosen) => swap(front.path, path, line, chosen)}
         changes={() => navigate(panelPath(front.conversation, 'changes', {file: front.file}))}/>
       case 'changes': return <ConversationChanges conversation={front.conversation} turns={view?.turns || []} turn={front.turn} file={front.file} hit={{line: front.line, deleted: front.old}} version={filesVersion}
         choose={turn => navigate(panelPath(front.conversation, 'changes', {turn: turn === 'all' ? '' : turn}))} openFile={openFile} commented={commented} add={addComment}/>
@@ -58,7 +62,7 @@ export function SidePanel({around, view, tasks, front, detail, detailError, card
   }
   return <>
     {card && <div className="panel-view" tabIndex={-1}><div className="pbody" key={card.id}>{card.body}</div></div>}
-    {/* What it covers stays mounted, so its state survives. */}
-    <div className="panel-view" tabIndex={-1} hidden={!!card} data-item={front && keyOf(front.path)} key={front && [front.conversation, front.view, keyOf(front.path)].join()}>{shown()}</div>
+    {/* What it covers stays mounted, so its state survives. The tree beside a file stays from one file to the next. */}
+    <div className="panel-view" tabIndex={-1} hidden={!!card} data-item={front && keyOf(front.path)} key={front && [front.conversation, front.view, front.view === 'file' ? '' : keyOf(front.path)].join()} ref={box}>{shown()}</div>
   </>
 }

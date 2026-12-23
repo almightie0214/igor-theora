@@ -16,7 +16,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
-func search(ctx context.Context, project, profile, pattern, path, glob string, around int, canRead func(string) (bool, error)) (*sandbox.SearchResult, error) {
+func search(ctx context.Context, project, profile, pattern, path, glob string, around, perFile int, canRead func(string) (bool, error)) (*sandbox.SearchResult, error) {
 	re, err := regexp.Compile(pattern)
 	if err != nil {
 		return nil, lang.Errorf("검색 정규식 오류: %w", err)
@@ -29,7 +29,7 @@ func search(ctx context.Context, project, profile, pattern, path, glob string, a
 	if err != nil {
 		return nil, err
 	}
-	var hits sandbox.SearchResult
+	hits := sandbox.SearchResult{PerFile: perFile}
 	visit := func(name string) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -98,20 +98,13 @@ func searchFiles(ctx context.Context, root string, visit func(string) error) err
 		}
 		root = actual
 	}
-	for dir := root; ; dir = filepath.Dir(dir) {
-		_, err := os.Lstat(filepath.Join(dir, ".git"))
-		if err == nil {
-			err := searchGitFiles(ctx, root, visit)
-			if !gitops.NotRepository(err) || dir == root {
-				return err
-			}
-			break
-		}
-		if !errors.Is(err, os.ErrNotExist) {
+	top, err := gitTop(root)
+	if err != nil {
+		return err
+	}
+	if top != "" {
+		if err := searchGitFiles(ctx, root, visit); !gitops.NotRepository(err) || top == root {
 			return err
-		}
-		if filepath.Dir(dir) == dir {
-			break
 		}
 	}
 	return filepath.WalkDir(root, func(name string, entry fs.DirEntry, err error) error {

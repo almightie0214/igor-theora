@@ -22,10 +22,16 @@ export const rawUrl = (conversation: string, path: string, modified?: number) =>
   conversationEndpoint(conversation) + '/raw?' + new URLSearchParams({path, ...modified && {at: String(modified)}})
 export const getFile = (conversation: string, path: string) => download(base(path), rawUrl(conversation, path))
 
-const absolute = /^(?:[A-Za-z]:[\\/]|[\\/])/
+export const isAbsolute = (path: string) => /^(?:[A-Za-z]:[\\/]|[\\/])/.test(path)
+/** A path as the project names it. One outside keeps its own form. */
+export function inProject(path: string, repo: string) {
+  const plain = (s: string) => s.replaceAll('\\', '/'), root = plain(repo).replace(/\/$/, '') + '/'
+  if (plain(path).toLowerCase().startsWith(root.toLowerCase())) return plain(path).slice(root.length)
+  return isAbsolute(path) ? path : plain(path)
+}
 /** A path that a file names, seen from the folder the file is in. */
 export function pathFrom(folder: string, path: string) {
-  if (absolute.test(path)) return path
+  if (isAbsolute(path)) return path
   const parts = folder.split(/[\\/]/).filter((part, i) => part || !i && folder)
   for (const part of path.split(/[\\/]/)) {
     if (part === '..' && parts.length && parts.at(-1) !== '..') parts.pop()

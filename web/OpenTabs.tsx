@@ -34,6 +34,7 @@ function lookOf(item: string, items: string[], {side, stances, conversations, ta
     const task = tasks.find(t => t.id === at.id)
     return look(at.id, at.id + ' ' + oneLine(task?.title ?? ''), task ? <i className={'dot ' + taskDot(task)}/> : <Icon name="cube"/>)
   }
+  if (at.view === 'file' && !at.file) return look(actions.files.name, tip(actions.files.name, 'files'), <Icon name="folders"/>)
   if (at.view === 'file') {
     const name = base(at.file), twin = items.some(other => { const {view, file} = readScreen(other); return view === 'file' && file !== at.file && base(file) === name })
     return look(twin ? name + ' · ' + (at.file.split(/[\\/]/).at(-2) || '.') : name, at.file + (at.line ? ':' + at.line : ''), <Icon name={fileShape(at.file)}/>)
@@ -70,7 +71,7 @@ export function OpenTabs({panel, known, phone, big, widen, hide}: {
     const lines: Line[][] = [[{name: say('닫기'), icon: 'close', side: keyName('closeTab'), run: () => panel.tryClose(item)},
       ...others.length ? [{name: say('다른 패널 탭 닫기'), run: () => panel.close(...others)}] : []]]
     if (!phone && (items.length > 1 || panel.low)) lines[0].push({name: say('아래에 함께 보기'), icon: 'under', run: () => panel.lower(item, true)})
-    if (view === 'file') lines.push(linesForFile(conversation, file, known.stances[side]?.here))
+    if (view === 'file' && file) lines.push(linesForFile(conversation, file, known.stances[side]?.here))
     if (view === 'terminal') lines.push([{name: say('터미널에서 찾기'), icon: 'search', side: keyName('findOutput'), run: () => {
       if (item !== at || card) panel.turn({open: true, at: item})
       requestAnimationFrame(() => act('findOutput'))

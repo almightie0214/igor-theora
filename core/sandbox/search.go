@@ -18,12 +18,15 @@ type SearchLine struct {
 	Number int
 	Text   string
 	Match  bool
+	More   int `json:",omitempty"` // hits of the same file after this one that PerFile leaves out
 }
 type SearchResult struct {
 	Lines     []SearchLine
 	Skipped   int
 	Truncated bool
-	size      int
+	// PerFile is for a person's eyes: it keeps the first hits of each file, a long line cut to what is around its hit.
+	PerFile int `json:"-"`
+	size    int
 }
 
 // Scan one allowed file. Discard its provisional hits on binary input.
@@ -55,11 +58,7 @@ func (out *SearchResult) Scan(ctx context.Context, path, display string, re *reg
 			out.Skipped++
 			return nil
 		}
-		match := re.Match(raw)
-		if !match && around == 0 {
-			continue
-		}
-		if !w.add(SearchLine{Path: display, Number: n, Text: scanner.Text(), Match: match}) {
+		if !w.next(display, n, raw, re.FindIndex(raw)) {
 			return fs.SkipAll
 		}
 	}
@@ -71,10 +70,43 @@ func (out *SearchResult) Scan(ctx context.Context, path, display string, re *reg
 	return scanner.Err()
 }
 
+// excerpt cuts a line too long to read to the part around its first hit.
+func excerpt(line []byte, hit int) []byte {
+	const most, before = 240, 60
+	if len(line) <= most {
+		return line
+	}
+	from := max(0, hit-before)
+	to := min(len(line), from+most)
+	for from > 0 && !utf8.RuneStart(line[from]) {
+		from--
+	}
+	for to < len(line) && !utf8.RuneStart(line[to]) {
+		to--
+	}
+	return line[from:to]
+}
+
 type searchWindow struct {
 	out             *SearchResult
 	around, through int
+	found           int
 	before          []SearchLine
+}
+
+// next takes one line of the file, with where its first hit is. False ends the search.
+func (w *searchWindow) next(path string, n int, text []byte, hit []int) bool {
+	if hit == nil && w.around == 0 {
+		return true
+	}
+	if w.out.PerFile > 0 && hit != nil {
+		if w.found++; w.found > w.out.PerFile {
+			w.out.Lines[len(w.out.Lines)-1].More++
+			return true
+		}
+		text = excerpt(text, hit[0])
+	}
+	return w.add(SearchLine{Path: path, Number: n, Text: string(text), Match: hit != nil})
 }
 
 // Hold only the preceding context that has not yet been emitted. Intersecting
@@ -112,7 +144,7 @@ func (w *searchWindow) add(line SearchLine) bool {
 
 func (out *SearchResult) emit(line SearchLine) bool {
 	weight := len(line.Path) + len(line.Text) + 24
-	if len(out.Lines) >= 200 || out.size+weight > sourceLimit {
+	if len(out.Lines) >= 200 || out.PerFile == 0 && out.size+weight > sourceLimit {
 		out.Truncated = true
 		return false
 	}

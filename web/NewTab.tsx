@@ -1,22 +1,18 @@
-import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useState, type KeyboardEvent, type ReactNode } from 'react'
 import { act, actions, tip, type ActionId } from './actions'
-import { conversationEndpoint, isRunning, panelPath, taskPath, type Task } from './api'
+import { isRunning, panelPath, taskPath, type Task } from './api'
 import { taskDot, type Changed, type View } from './conversation'
 import { base, fileShape } from './files'
 import { Icon } from './icons'
 import { Link } from './Link'
+import { useMade, type Made } from './useMade'
 import { ErrorBand } from './Panel'
 import { hideSecrets, oneLine } from './Secret'
 import { Lines } from './Summary'
 import { say } from './text'
-import { useRead } from './useRead'
 import type { Shells } from './useShells'
 import { VisibleClock } from './VisibleClock'
 import { WorkTime } from './Working'
-
-/** GET /api/conversations/{id}/overview: what the conversation made and the pages of the web it read, the newest first. */
-interface Made { kind: 'file' | 'visual' | 'canvas'; name: string; id?: number }
-interface Overview { made: Made[]; pages: string[] }
 
 const few = 12, pulse = <i className="dot s6 run pulse"/>
 
@@ -28,11 +24,7 @@ interface NewTabProps {
 /** What the panel can open, while nothing stands in front of it. The arrow keys go from one to the next. */
 export function NewTab({view, changed, tasks, shells, navigate, openFile}: NewTabProps) {
   const [all, setAll] = useState(false)
-  // Read once, and again when a turn has ended.
-  const working = view.status === 'working' || view.status === 'preparing' || view.status === 'asking', was = useRef(working), ended = useRef(0)
-  if (was.current && !working) ended.current++
-  was.current = working
-  const read = useRead<Overview>(conversationEndpoint(view.id) + '/overview', ended.current), {made = [], pages = []} = read?.data ?? {}
+  const read = useMade(view), {made = [], pages = []} = read?.data ?? {}
   const todo = view.todos.filter(t => t.status !== 'done').length
   function step(e: KeyboardEvent<HTMLElement>) {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
@@ -51,7 +43,7 @@ export function NewTab({view, changed, tasks, shells, navigate, openFile}: NewTa
     : <Row key={'canvas' + name} mark={<Icon name="canvas"/>} name={name} about={say('캔버스')} run={() => navigate(panelPath(view.id, 'canvas', {frame: name}))}/>
   return <div className="newpage" onKeyDown={step}><div className="newin">
     <h4>{say('열기')}</h4>
-    {row('findFile', undefined, say('파일'))}
+    {row('files')}
     {row('changes', !!changed?.files && <><Lines changed={changed}/>{' · '}{say('파일 {n}개', {n: changed.files})}</>)}
     {row('newTerminal', undefined, say('터미널'))}
     {row('todos', todo || undefined)}
