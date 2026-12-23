@@ -7,7 +7,7 @@ import { FolderPick } from './FolderPick'
 import { Icon, IconButton, type Shape } from './icons'
 import { useComposerMenu } from './ComposerMenu'
 import { send, useDesktop } from './Desktop'
-import { FileChips } from './FileChips'
+import { FileChips, TextWindow } from './FileChips'
 import { ImageViewer } from './ImageViewer'
 import { Modal } from './Modal'
 import { useRead } from './useRead'
@@ -19,6 +19,7 @@ import { hasWords, type Draft, type DraftFile } from './draft'
 import { Pick } from './Pick'
 import { usePreferences, type Preferences } from './preferences'
 import { ChoiceList } from './SearchList'
+import { selectedWords } from './selection'
 import { say } from './text'
 import { WordBox } from './WordBox'
 
@@ -91,7 +92,9 @@ function WaitingWord({word,conversation,refresh,fail}: {word: Waiting; conversat
     <IconButton name="undo" label={say('거두기')} disabled={busy} onClick={() => void change('withdrawn')}/></div>
 }
 // What a comment chip says, and the form the next words carry it in (the server writes the same).
-const commentLine = (c: PanelComment) => c.canvas ? say('캔버스 {name}', {name: c.canvas}) : c.path+':'+c.line+(c.deleted ? ' '+say('지운 줄') : '')
+const commentLine = (c: PanelComment) => c.canvas ? say('캔버스 {name}', {name: c.canvas}) : c.path ? c.path+':'+c.line+(c.deleted ? ' '+say('지운 줄') : '')
+  : c.text ? say('댓글') : say('인용')
+const commentWords = (c: PanelComment) => [c.quote.trim(),c.text].filter(Boolean).join('\n\n')
 /** What the empty box says: what can be done now, or one more thing to know after every word sent. */
 function hint(send: Preferences['send'], view?: View, ask?: Pending | null) {
   const key = (id: ActionId) => keyName(keyFor(id, send)!)
@@ -103,6 +106,7 @@ function hint(send: Preferences['send'], view?: View, ask?: Pending | null) {
     say('@로 파일을, /로 스킬과 동작을 부릅니다'),
     say('↑ 지난 말 · {key} 지난 말 찾기', {key: key('past')}),
     say('{key}으로 권한 모드를 바꿉니다', {key: key('mode')}),
+    say('대화의 글을 긁으면 인용하거나 댓글을 달 수 있습니다'),
     say('{key}로 쓰던 글을 치워 두고 다른 말을 먼저 할 수 있습니다', {key: key('aside')}),
     say('{key} 단축키 모두 보기', {key: key('keys')}),
   ]
@@ -130,6 +134,7 @@ export function Composer({view,cli,project,projects,conversations,accounts,selec
   const [modesOpen,setModesOpen] = useState(false)
   const [finding,setFinding] = useState(false)
   const [allowed,setAllowed] = useState(false)
+  const [quoted,setQuoted] = useState<PanelComment>()
   // The card folded to one line. The next one comes open.
   const [folded,setFolded] = useState('')
   const repo = cli?.repo || project
@@ -223,6 +228,13 @@ export function Composer({view,cli,project,projects,conversations,accounts,selec
   const modeNames = Object.keys(modes) as Mode[]
   useActions({
     box: () => field.current?.focus(), stop: stoppable && stop, wide: () => {setWide(!wide); back()},
+    quote: !!view && !busy && (() => {
+      const quote = selectedWords()
+      if (!quote) return
+      draft.change({comments: [...draft.comments(),{path:'',line:0,turn:'',quote,text:''}]})
+      getSelection()?.removeAllRanges()
+      back()
+    }),
     past: () => setFinding(true), aside: filled && !busy && draft.putAside,
     mode: !locked && (() => void changeMode(modeNames[(modeNames.indexOf(mode) + 1) % modeNames.length])),
   })
@@ -260,7 +272,7 @@ export function Composer({view,cli,project,projects,conversations,accounts,selec
       onDrop={e => {e.preventDefault(); if (!busy && !fromPage(e.dataTransfer)) void attachments(Array.from(e.dataTransfer.files))}}>
     {menu.list}
     {!!comments.length && <div className="cchips">{comments.map((c,i) => <span className="cchip" key={i}>
-      <button className="go" title={(c.quote.trim() ? c.quote.trim()+'\n' : '')+c.text} onClick={() => openComment(c)}><code>{commentLine(c)}</code><span>· {c.text}</span></button>
+      <button className="go" title={commentWords(c).slice(0,300)} onClick={() => c.path || c.canvas ? openComment(c) : setQuoted(c)}>{!c.path && !c.canvas && <Icon name={c.text ? 'comment' : 'quote'}/>}{c.path ? <code>{commentLine(c)}</code> : <b>{commentLine(c)}</b>}<span>· {(c.text || c.quote).replace(/\s+/g,' ')}</span></button>
       <IconButton name="close" label={say('댓글 빼기')} disabled={busy} onClick={() => draft.change({comments: comments.filter(other => other !== c)})}/></span>)}</div>}
     {!!images.length && <ImageViewer images={images.map(f => ({name: f.name,url: draft.link(f)}))} remove={i => remove(images[i])}/>}
     {!!papers.length && <FileChips files={papers.map(f => ({name: f.name,url: draft.link(f)}))} remove={i => remove(papers[i])}
@@ -290,6 +302,7 @@ export function Composer({view,cli,project,projects,conversations,accounts,selec
   return <div className={(view ? 'ccol' : 'empty') + (wide ? ' wide' : '')}><div>{!view && <><h2>{cli ? say('{id}에 대해 물어보세요', {id: cli.id}) : say('무엇을 할까요?')}</h2>
     {cli && <p className="lead">{say('이 Task는 CLI로 등록해서 붙은 대화가 없습니다. 여기서 말하면 이 Task에 붙은 대화가 시작됩니다.')}</p>}</>}
     {box}{!view && projectLine}{models?.error && <div role="alert">{models.error}</div>}{!chosen && defaults?.error && <div role="alert">{defaults.error}</div>}{(error || draftError) && <div role="alert" className="input-error">{error || draftError}</div>}
-  </div>{allowed && <Suspense fallback={null}><Allowed conversation={view!.id} close={() => {setAllowed(false); back()}} changed={refresh}/></Suspense>}
+  </div>{quoted && <TextWindow file={{name: commentLine(quoted), url: 'data:text/plain;charset=utf-8,'+encodeURIComponent(commentWords(quoted))}} close={() => {setQuoted(undefined); back()}}/>}
+    {allowed && <Suspense fallback={null}><Allowed conversation={view!.id} close={() => {setAllowed(false); back()}} changed={refresh}/></Suspense>}
     {finding && <Suspense fallback={null}><PastWords conversation={view?.id || ''} repo={view ? view.playground ? '' : view.repo : repo} close={() => setFinding(false)} use={words => {setFinding(false); draft.add(words); back()}}/></Suspense>}</div>
 }

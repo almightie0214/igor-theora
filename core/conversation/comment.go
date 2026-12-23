@@ -5,8 +5,9 @@ import (
 	"strings"
 )
 
-// Comment is a comment the person left in the panel: on one line of the file or
-// change view, or on a canvas frame (Canvas names it; Path and Line are then empty).
+// Comment is a comment the person sends ahead of their words: on one line of the file or
+// change view, on a canvas frame (Canvas names it; Path and Line are then empty), or on words
+// they selected (only Quote, and no Text when they just quote them).
 type Comment struct {
 	Canvas string `json:"canvas"`
 	Path   string `json:"path"`
@@ -21,7 +22,11 @@ type Comment struct {
 // String is the comment as the assistant reads it, the one place its form is written.
 func (c Comment) String() string {
 	if c.Canvas != "" {
-		return "[댓글] 캔버스 " + c.Canvas + "\n" + strings.TrimSpace(c.Text)
+		return "[댓글] 캔버스 " + c.Canvas + "\n\n" + strings.TrimSpace(c.Text)
+	}
+	if c.Path == "" {
+		quote := "> " + strings.ReplaceAll(strings.TrimSpace(c.Quote), "\n", "\n> ")
+		return strings.TrimSpace(quote + "\n\n" + strings.TrimSpace(c.Text))
 	}
 	var where []string
 	switch c.Turn {
@@ -38,5 +43,21 @@ func (c Comment) String() string {
 	if len(where) > 0 {
 		head += " (" + strings.Join(where, ", ") + ")"
 	}
-	return head + "\n> " + strings.TrimRight(c.Quote, "\r\n") + "\n" + strings.TrimSpace(c.Text)
+	if quote := strings.TrimRight(c.Quote, "\r\n"); strings.TrimSpace(quote) != "" {
+		head += "\n> " + codeSpan(quote)
+	}
+	// The empty line keeps the text out of the quote where the words are drawn as Markdown.
+	return head + "\n\n" + strings.TrimSpace(c.Text)
+}
+
+// codeSpan marks a line as code, so that Markdown keeps the signs in it.
+func codeSpan(line string) string {
+	fence := "`"
+	for strings.Contains(line, fence) {
+		fence += "`"
+	}
+	if len(fence) > 1 {
+		line = " " + line + " "
+	}
+	return fence + line + fence
 }

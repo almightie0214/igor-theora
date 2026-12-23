@@ -12,6 +12,7 @@ import './console.css'
 import './layout.css'
 import './settings-layout.css'
 import './conversation.css'
+import './markdown.css'
 import { act, listenKeys, tip, useActions } from './actions'
 import { Chat, type CardContent, type VisualActions } from './Chat'
 import { Composer, pageDragType } from './Composer'
@@ -110,8 +111,10 @@ function App({desktop}: {desktop: boolean}) {
     const stamp = revision.current, outputStamp = outputRevision.current
     const data = await request<View>(path,body,signal)
     if (!signal?.aborted && currentChat.current === data.id && outputStamp === outputRevision.current) setCommandOutput(data.command_output ?? '')
-    if (!signal?.aborted && currentChat.current === data.id && stamp === revision.current) {
-      setLive({id:data.id,parts:data.stream}); recoverStream.current=false
+    if (!signal?.aborted && currentChat.current === data.id) {
+      if (stamp === revision.current) { setLive({id:data.id,parts:data.stream}); recoverStream.current=false }
+      // The words went on meanwhile. What had ended before the question is in the answer.
+      else setLive(prev => ({...prev,parts:prev.parts.filter(p => p.ended === undefined || p.ended > stamp)}))
     }
     return data
   },[])
@@ -144,8 +147,11 @@ function App({desktop}: {desktop: boolean}) {
         clearTimeout(recoveryTimer.current)
         recoveryTimer.current=setTimeout(refreshChat,120)
       }
-      const id = currentChat.current
-      setLive(prev => ({id,parts:streamParts(prev.id === id ? prev.parts : [],delta)}))
+      const id = currentChat.current, now = revision.current
+      setLive(prev => {
+        const parts = prev.id === id ? prev.parts : []
+        return {id,parts:delta ? streamParts(parts,delta) : parts.map(p => ({ended:now,...p}))}
+      })
     },
     refreshState: refresh,
     agents: (tasks, background) => { if (background || chatTaskIds.current.some(id => tasks.has(id))) setAgentsVersion(v => v + 1) },
@@ -493,7 +499,7 @@ function App({desktop}: {desktop: boolean}) {
         {(error || detail?.error || seenError || preferences.error) && <div className="banner err" role="alert">{error || detail?.error || seenError || preferences.error}</div>}
         {view && <Chat key={'chat-'+view.id} view={view} tasks={chatTasks} current={panelOpen && !cardOpen ? route.id : ''} openFile={conv ? openFile : undefined} visual={conv ? visualActions : undefined} open={chooseTask}
           filesVersion={filesVersion} navigate={navigate} jumpToWord={jumpToWord}
-          commandOutput={commandOutput} stream={live.id === view.id ? live.parts : view.stream} refresh={refreshAll} anchor={location.hash} jump={jump}/>}
+          commandOutput={commandOutput} stream={live.id === view.id ? live.parts : view.stream} refresh={refreshAll} anchor={location.hash} jump={jump} addComment={addComment}/>}
         {view?.status === 'error' && <div className="ccol err-col"><div><ErrorBand stage={say('대화')} text={view.error || say('대화 오류')}/></div></div>}
         {(!route.conversation || view) && (!route.id || selected && !selected.archived || view) && <Composer version={version} listVersion={listVersion} key={view?.id || selected?.id || 'new'} view={view} cli={view ? undefined : selected}
           conversations={allConversations?.data || convList} accounts={accounts?.data} draft={draft} openComment={openComment}

@@ -1,21 +1,25 @@
 import { GrantAccess } from './Sandbox'
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { conversationEndpoint, endReason, errorText, isRunning, isStopped, panelPath, request, taskEndpoint, type Task } from './api'
+import { conversationEndpoint, conversationPath, endReason, errorText, isRunning, isStopped, panelPath, request, taskEndpoint, type Task } from './api'
 import { taskDot, toolName, type Answer, type Item, type Pending, type ToolCall, type View } from './conversation'
 import { useNow } from './Quota'
 import { ago, Clock, dayLabel, duration, failureName, stageNames, timeOf, type Detail } from './detail'
 import { VisibleClock } from './VisibleClock'
-import { CopyButton, Icon } from './icons'
+import { CopyButton, copyWords, Icon, IconButton, useCopy } from './icons'
 import { FileChips } from './FileChips'
 import { ImageViewer } from './ImageViewer'
-import { Markdown } from './Markdown'
+import { LiveMarkdown, Markdown } from './Markdown'
+import { toHtml } from './marks'
+import { useMenu } from './menu'
 import { FileLink, OpenFile } from './FileLink'
 import { OutputPath } from './progress'
 import { QuestionLine } from './Question'
 import { RestoreTurn } from './RestoreTurn'
 import { VisualFigure, type Visual } from './Render'
+import { Selected } from './Selected'
 import { useRead } from './useRead'
 import { ChatOutline } from './ChatOutline'
+import type { AddComment } from './Code'
 import type { StreamPart } from './events'
 import { TurnChanges } from './TurnChanges'
 import { say } from './text'
@@ -143,7 +147,40 @@ function Elapsed({at}: {at: string}) {
   return <span>{ago(at, useNow())}</span>
 }
 
-export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutput,refresh,anchor,jump,jumpToWord,navigate,filesVersion}: {
+/** Cuts a long message to about 12 lines, with a button for the rest. */
+function Folded({children}: {children: ReactNode}) {
+  const [open,setOpen] = useState(false)
+  const [long,setLong] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const resize = new ResizeObserver(() => {if (box.current) setLong(box.current.scrollHeight > 12*21+30)})
+    resize.observe(box.current!.firstElementChild!)
+    return () => resize.disconnect()
+  },[])
+  return <><div ref={box} className={long && !open ? 'words cut' : 'words'}>{children}</div>
+    {long && <button type="button" className="more" onClick={() => setOpen(!open)}><Icon name={open ? 'up' : 'down'}/>{open ? say('접기') : say('더 보기')}</button>}</>
+}
+
+/** The other ways to copy an answer. last is the newest answer, when this is an older one. */
+function MoreCopies({text,last,address}: {text: string; last?: string; address: string}) {
+  const {show,setShow,box,onKeyDown} = useMenu<HTMLSpanElement>()
+  const {done,failure,copy} = useCopy()
+  const choose = (...words: [string,string?]) => {
+    setShow(false)
+    box.current?.querySelector<HTMLElement>('[aria-haspopup=menu]')?.focus()
+    void copy(() => copyWords(...words))
+  }
+  return <span className="more-copies" ref={box} onKeyDown={onKeyDown}>
+    <IconButton name={done ? 'check' : 'more'} className={done ? 'done' : ''} label={say('다르게 복사')} aria-haspopup="menu" aria-expanded={show} onClick={() => setShow(!show)}/>{failure}
+    {show && <span className="menu on card" role="menu" aria-label={say('다르게 복사')}>
+      <button role="menuitem" onClick={() => choose(text,toHtml(text))}><Icon name="copy"/>{say('서식 있는 글로 복사')}</button>
+      {last !== undefined && <button role="menuitem" onClick={() => choose(last)}><Icon name="copy"/>{say('마지막 답만 복사')}</button>}
+      <button role="menuitem" onClick={() => choose(address)}><Icon name="link"/>{say('메시지 주소 복사')}</button></span>}
+  </span>
+}
+
+export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutput,refresh,anchor,jump,jumpToWord,navigate,filesVersion,addComment}: {
+  addComment: AddComment
   commandOutput: string
   openFile?: (path: string, line?: number) => void; visual?: VisualActions; view: View; tasks: Task[]; current: string; open: (id:string) => void; stream: StreamPart[]; refresh: () => void; anchor: string; jump: number
   jumpToWord: (seq: number) => void; navigate: (path: string) => void; filesVersion: string
@@ -153,6 +190,12 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
   const [error,setError] = useState('')
   const chat = useRef<HTMLDivElement>(null)
   const bottom = useRef(true)
+  const scrolled = useRef(0)
+  function toEnd() {
+    const box = chat.current!
+    box.scrollTop = box.scrollHeight
+    scrolled.current = box.scrollTop
+  }
   const [away,setAway] = useState(false)
   const loading = useRef(false)
   const position = useRef<{id:number; top:number} | undefined>(undefined)
@@ -160,9 +203,6 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
   useEffect(() => () => abort.current.abort(),[])
   const items = useMemo(() => [...older.filter(i => i.id < (view.items[0]?.id ?? Infinity)),...view.items], [older,view.items])
   const humans = useMemo(() => items.filter(it => it.kind === 'human' && it.seq != null), [items])
-  const words = useMemo(() => view.words?.length ? view.words : humans.map(it => ({
-    seq:it.seq!, summary:it.text?.trim().split('\n',1)[0] || it.files?.[0]?.name || say('이미지'), recorded_at:it.recorded_at,
-  })), [view.words,humans])
   const changed = useMemo(() => new Set(view.turns.map(t => t.seq)), [view.turns])
   const asks = new Map<string,Pending>()
   const answerRows = new Map<string,number>()
@@ -183,7 +223,7 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
     }
     lastPage.current = view.items
   },[view.items])
-  const more = !end && (words.length > humans.length || older.length > 0 || view.items.length >= 50)
+  const more = !end && (view.words.length > humans.length || older.length > 0 || view.items.length >= 50)
   async function previous() {
     if (!more || loading.current || !items.length) return
     loading.current = true
@@ -193,7 +233,7 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
       const node = document.getElementById('item-'+before)
       if (node) position.current = {id:before,top:node.getBoundingClientRect().top}
       setOlder(prev => [...page.items,...prev])
-      setEnd(!page.items.length || page.items.length < 50 && humans.length + page.items.filter(it => it.kind === 'human').length >= words.length)
+      setEnd(!page.items.length || page.items.length < 50 && humans.length + page.items.filter(it => it.kind === 'human').length >= view.words.length)
       setError('')
     } catch (err) { if (!abort.current.signal.aborted) setError(errorText(err)) }
     finally { loading.current = false }
@@ -206,13 +246,13 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
       const node = group && document.getElementById('item-'+group.id)
       if (node) box.scrollTop += node.getBoundingClientRect().top - mark.top
       position.current = undefined
-    } else if (bottom.current) box.scrollTop = box.scrollHeight
+    } else if (bottom.current) toEnd()
   },[view,stream,older])
   // A late change card or a resized composer can move the bottom without a scroll event.
   useLayoutEffect(() => {
     const box = chat.current!
     const resize = new ResizeObserver(() => {
-      if (bottom.current) box.scrollTop = box.scrollHeight
+      if (bottom.current) toEnd()
       setAway(box.scrollHeight - box.clientHeight - box.scrollTop >= 120)
     })
     resize.observe(box)
@@ -224,16 +264,16 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
   function follow() {
     jumped.current = jumpKey
     bottom.current = true
-    chat.current!.scrollTop = chat.current!.scrollHeight
+    toEnd()
     setAway(false)
   }
   const highlight = useRef<() => void>(() => {})
   useEffect(() => () => highlight.current(), [])
-  // #word-<seq> is a human word; #call-<event> is a tool call, shown in its turn's opened tool list.
+  // #word-<seq> is a human word; #item-<event> is another message; #call-<event> is a tool call, shown in its turn's opened tool list.
   // A new jump count moves to the same anchor again.
   useEffect(() => {
     const call = /^#call-(\d+)$/.exec(anchor)
-    if (!call && !/^#word-\d+$/.test(anchor)) { jumped.current=''; return }
+    if (!call && !/^#(?:word|item)-\d+$/.test(anchor)) { jumped.current=''; return }
     if (jumped.current === jumpKey) return
     let id = anchor.slice(1)
     if (call) {
@@ -268,16 +308,19 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
     else if (it.kind !== 'tools' || opened.includes(it.turn!) || visual && it.calls?.some(c => c.visual)) closeRun()
   }
   closeRun()
+  const lastAnswer = shown.findLast(it => it.kind === 'assistant')
   function messageMeta(it: DisplayItem) {
     return <span className="message-meta">
       <time dateTime={it.recorded_at}>{timeOf(it.recorded_at)}{it === latest && <Elapsed at={it.recorded_at}/>}</time>
       <CopyButton text={passage.get(it) ?? it.text ?? ''} label={it.kind === 'human' ? say('내 메시지 복사') : say('답변 복사')}/>
+      {it.kind === 'assistant' && <MoreCopies text={passage.get(it) ?? ''} last={it === lastAnswer ? undefined : passage.get(lastAnswer!)}
+        address={location.origin+conversationPath(view.id)+'#item-'+it.id}/>}
     </span>
   }
   function content(it: DisplayItem, sent = false) {
     const t = tasks.find(t => t.id === it.task)
     switch (it.kind) {
-      case 'human': return <div className="msg me" id={'word-'+it.seq}>{sent && <i className="dot neu s6 ring" title={say('전달 전')}/>}{messageMeta(it)}<div>{it.text}
+      case 'human': return <div className="msg me" id={'word-'+it.seq}>{sent && <i className="dot neu s6 ring" title={say('전달 전')}/>}{messageMeta(it)}<div>{it.text && <Folded><Markdown text={it.text}/></Folded>}
         {!!it.images?.length && <ImageViewer images={it.images.map((url,i) => ({url,name:say('붙인 이미지 {n}', {n: i+1})}))}/>}
         {!!it.files?.length && <FileChips files={it.files}/>}
         {it.restorable && <RestoreTurn conversation={view.id} seq={it.seq!} files={it.file_restore} refresh={refresh}/>}</div></div>
@@ -334,7 +377,10 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
     <div className="chat-stage">
       <div className="chat" ref={chat} tabIndex={-1} onScroll={({currentTarget:box}) => {
         const distance = box.scrollHeight - box.clientHeight - box.scrollTop
-        bottom.current = distance < 24
+        // Only a move up leaves the end: what is drawn late, such as a diagram, can have moved the end before this event comes.
+        // The browser itself moves the place it was given by less than a pixel, to fit a scaled screen.
+        if (distance < 24) { bottom.current = true; scrolled.current = box.scrollTop }
+        else if (box.scrollTop < scrolled.current - 1) bottom.current = false
         setAway(distance >= 120)
         if (box.scrollTop < 48) void previous()
       }}>
@@ -342,7 +388,7 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
           {rows}
           {view.sent.map(it => <div key={'sent-'+it.seq}>{content(it,true)}</div>)}
           {/* Each message the agent writes between tool calls is its own paragraph, with when it began. */}
-          {stream.map((p,i) => <div className="msg" key={i}><Markdown text={p.text}/><span className="message-meta">
+          {stream.map((p,i) => <div className="msg" key={i}><LiveMarkdown text={p.text}/><span className="message-meta">
             <time dateTime={p.at}>{timeOf(p.at)}</time><CopyButton text={p.text} label={say('답변 복사')}/></span></div>)}
           {working && <div className="working">
             <i className="dot run pulse"/><div>
@@ -353,7 +399,8 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
           </div>}
         </div>
       </div>
-      {!!words.length && <ChatOutline chat={chat} words={words} loaded={humans.length} changed={changed} jump={jumpToWord}/>}
+      {!!view.words.length && <ChatOutline chat={chat} words={view.words} loaded={humans.length} changed={changed} jump={jumpToWord}/>}
+      <Selected chat={chat} add={(quote,text='') => addComment({path:'',line:0,turn:'',quote,text})}/>
       {away && <button className="chat-bottom" aria-label={say('맨 아래로')} title={say('맨 아래로')} onClick={follow}>
         <Icon name="down"/>{(working || stream.length > 0) && <i className="dot run"/>}
       </button>}

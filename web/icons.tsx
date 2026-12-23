@@ -1,4 +1,4 @@
-import { useState, type ButtonHTMLAttributes, type Ref } from 'react'
+import { useEffect, useState, type ButtonHTMLAttributes, type Ref } from 'react'
 import { IconButton as AstryxIconButton } from '@astryxdesign/core/IconButton'
 
 import {
@@ -9,7 +9,7 @@ import {
   PanelLeft, X, Search, LogIn, Lock, Trash2, Settings,
   User, Box, Shield, Plug, Book, ChartColumn, SlidersHorizontal, Inbox,
   ArrowLeft, SquareTerminal, Layers, Diff, Activity, Check, Clock, Hourglass, Zap, CircleAlert, CircleQuestionMark,
-  ArchiveRestore, Maximize2, Minimize2,
+  ArchiveRestore, Maximize2, Minimize2, WrapText, Quote, Ellipsis, Image, Link, Table, ChartLine, ChartPie, ZoomIn, ZoomOut,
 } from 'lucide-react'
 import { say } from './text'
 
@@ -27,6 +27,7 @@ const shapes = {
   context: Layers, changes: Diff, progress: Activity, check: Check, record: Clock,
   later: Hourglass, fast: Zap, alert: CircleAlert, help: CircleQuestionMark,
   stash: ArchiveRestore, max: Maximize2, min: Minimize2,
+  wrap: WrapText, quote: Quote, more: Ellipsis, image: Image, link: Link, table: Table, line: ChartLine, pie: ChartPie, zoomin: ZoomIn, zoomout: ZoomOut,
 }
 export type Shape = keyof typeof shapes
 
@@ -48,12 +49,32 @@ export function IconButton({name, label, title = label, disabled, className = ''
     size="sm" variant="ghost" icon={<Icon name={name}/>} />
 }
 
-export function CopyButton({text, label}: {text: string; label: string}) {
-  const [failed, setFailed] = useState(false)
-  async function copy() {
-    try { await navigator.clipboard.writeText(text); setFailed(false) }
-    catch { setFailed(true) }
+/** Copies words, with their look for programs that take it. */
+export const copyWords = (text: string, html?: string) => html && typeof ClipboardItem !== 'undefined'
+  ? navigator.clipboard.write([new ClipboardItem({'text/plain': new Blob([text], {type: 'text/plain'}), 'text/html': new Blob([html], {type: 'text/html'})})])
+  : navigator.clipboard.writeText(text)
+
+/** Runs a copy and says for a moment that it is done, or that it failed. */
+export function useCopy() {
+  const [state, setState] = useState<'done' | 'failed'>()
+  useEffect(() => {
+    if (state !== 'done') return
+    const timer = setTimeout(() => setState(undefined), 1200)
+    return () => clearTimeout(timer)
+  }, [state])
+  return {
+    done: state === 'done',
+    failure: state === 'failed' && <span role="status" className="dim">{say('클립보드에 복사할 수 없음')}</span>,
+    async copy(work: () => Promise<void>) {
+      try { await work(); setState('done') }
+      catch { setState('failed') }
+    },
   }
-  return <><IconButton name="copy" label={label} disabled={!text} onClick={copy}/>
-    {failed && <span role="status" className="dim">{say('클립보드에 복사할 수 없음')}</span>}</>
+}
+
+/** Copies the text, or what copy takes, and is a check mark for a moment. */
+export function CopyButton({label, ...what}: {label: string} & ({text: string; html?: () => string} | {copy: () => Promise<void>})) {
+  const {done, failure, copy} = useCopy()
+  return <><IconButton name={done ? 'check' : 'copy'} className={done ? 'done' : ''} label={label} disabled={'text' in what && !what.text}
+    onClick={() => void copy(async () => 'copy' in what ? what.copy() : copyWords(what.text, what.html?.()))}/>{failure}</>
 }

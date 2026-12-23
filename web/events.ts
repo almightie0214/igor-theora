@@ -9,12 +9,12 @@ const detailKinds = [
   'window_refresh', 'memo_model_request', 'memo_model_response', 'memo_window_refresh', 'attachment_refused',
 ]
 
-/** One message of the reply being written: its words so far and when it began. */
-export interface StreamPart { text: string; at: string }
+/** One message of the reply being written: its words so far and when it began. ended is set once it is written:
+ * it stays in sight until the conversation is read with it. */
+export interface StreamPart { text: string; at: string; ended?: number }
 /** What the reply gained. start is set when the words begin another message of the turn. */
 export interface Delta { conversation: string; restart?: boolean; text: string; start?: string }
-export function streamParts(previous: StreamPart[], delta?: Delta): StreamPart[] {
-  if (!delta) return []
+export function streamParts(previous: StreamPart[], delta: Delta): StreamPart[] {
   const parts = delta.restart ? [] : [...previous]
   if (!delta.text) return parts
   if (delta.start || !parts.length) parts.push({text: '', at: delta.start ?? new Date().toISOString()})

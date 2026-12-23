@@ -357,21 +357,25 @@ func (s *Store) PastWords(conversation, repo, query string) ([]PastWord, error) 
 type HumanWordOutline struct {
 	Seq        int    `json:"seq"`
 	Summary    string `json:"summary"`
+	Answer     string `json:"answer"` // how the answer to it starts
 	RecordedAt string `json:"recorded_at"`
 }
 
 // ConversationWords lists delivered words independently of event pagination.
 func (s *Store) ConversationWords(id string) ([]HumanWordOutline, error) {
-	return readRows(s.db, `SELECT seq, body, images, files, recorded_at FROM human_words
-		WHERE conversation_id = ? AND delivery = 'delivered' ORDER BY seq`, func(r *sql.Rows, w *HumanWordOutline) error {
+	return readRows(s.db, `WITH said AS (SELECT data->>'seq' AS seq, id, lead(id,1,9223372036854775807) OVER (ORDER BY id) AS next
+			FROM events WHERE conversation_id = ?1 AND role = 'human')
+		SELECT w.seq, body, images, files, recorded_at, coalesce((SELECT summary FROM events e WHERE e.conversation_id = ?1
+			AND e.role = 'assistant' AND e.kind = 'turn' AND e.id > said.id AND e.id < said.next ORDER BY e.id DESC LIMIT 1), '')
+		FROM human_words w LEFT JOIN said ON said.seq = w.seq
+		WHERE conversation_id = ?1 AND delivery = 'delivered' ORDER BY w.seq`, func(r *sql.Rows, w *HumanWordOutline) error {
 		var body string
 		var images, files []byte
-		if err := r.Scan(&w.Seq, &body, &images, &files, &w.RecordedAt); err != nil {
+		if err := r.Scan(&w.Seq, &body, &images, &files, &w.RecordedAt, &w.Answer); err != nil {
 			return err
 		}
 		if text := strings.TrimSpace(body); text != "" {
-			line, _, _ := strings.Cut(text, "\n")
-			w.Summary = wordSummary(line)
+			w.Summary = wordSummary(ownLine(text))
 			return nil
 		}
 		var word HumanWord
@@ -388,6 +392,21 @@ func (s *Store) ConversationWords(id string) ([]HumanWordOutline, error) {
 		w.Summary = strings.Join(parts, " · ")
 		return nil
 	}, id)
+}
+
+// ownLine is the first line that is not a quote, or the first line of words that only quote.
+func ownLine(text string) string {
+	first := ""
+	for line := range strings.Lines(text) {
+		line = strings.TrimSpace(line)
+		if line != "" && !strings.HasPrefix(line, ">") {
+			return line
+		}
+		if first == "" {
+			first = line
+		}
+	}
+	return first
 }
 
 func wordSummary(line string) string {

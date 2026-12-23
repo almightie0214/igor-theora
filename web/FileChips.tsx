@@ -19,7 +19,7 @@ export function FileChips({files, remove, unfold}: {files: Attached[]; remove?: 
   </div>
 }
 
-function TextWindow({file, close, unfold}: {file: Attached; close: () => void; unfold?: (text: string) => void}) {
+export function TextWindow({file, close, unfold}: {file: Attached; close: () => void; unfold?: (text: string) => void}) {
   const [text, setText] = useState<string>()
   const [error, setError] = useState('')
   useEffect(() => {

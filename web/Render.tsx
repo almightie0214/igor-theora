@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { conversationEndpoint, errorText, request } from './api'
+import { downloadText } from './download'
 import { IconButton } from './icons'
 import { say } from './text'
 
@@ -35,7 +36,7 @@ const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsaf
 // Colours a drawing may use, named as the assistant is told, read from the console's own variables.
 const colours = {bg: 'raised', ink: 'ink', soft: 'soft', muted: 'muted', accent: 'accent-fg', ok: 'ok', warn: 'warn', err: 'err', recess: 'recess'}
 
-function watchTheme(change: () => void) {
+export function watchTheme(change: () => void) {
   const watch = new MutationObserver(change)
   watch.observe(document.documentElement, {attributes: true, attributeFilter: ['class']})
   return () => watch.disconnect()
@@ -75,13 +76,7 @@ export const fileName = (title: string) => title.trim().split(/\s+/).join('-')
 
 /** Downloads a drawing as the page it runs in. */
 export function DownloadButton({visual}: {visual: {title: string; html: string}}) {
-  return <IconButton name="dl" label={say('html 받기')} onClick={() => {
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(new Blob([renderDocument(visual.html)], {type: 'text/html'}))
-    a.download = fileName(visual.title) + '.html'
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
-  }}/>
+  return <IconButton name="dl" label={say('html 받기')} onClick={() => downloadText(fileName(visual.title) + '.html', renderDocument(visual.html), 'text/html')}/>
 }
 
 /** A drawing in the chat, with its three actions. */

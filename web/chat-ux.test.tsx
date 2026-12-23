@@ -6,12 +6,14 @@ const answer = (id: number, text: string) => ({id, text, recorded_at:stamp, kind
 
 it('이력에서 아직 읽지 않은 원문까지 이전 페이지를 거슬러 올라가고, 같은 원문으로 다시 이동한다', async () => {
   const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView')
-  const words = ['작년 계획', '올봄 계획', '여름 계획'].map((summary,i) => ({summary, seq:i+1, recorded_at:stamp}))
+  const words = ['작년 계획', '올봄 계획', '여름 계획'].map((summary,i) => ({summary, answer:'**'+summary+'**입니다', seq:i+1, recorded_at:stamp}))
   reply('/api/conversations/spring?before=101', {items:[human(51,2,'올봄 계획을 적어 줘'), ...Array.from({length:49},(_,i) => answer(52+i, '봄'))]})
   reply('/api/conversations/spring?before=51', {items:[human(1,1,'작년 계획을 보여 줘')]})
   await open(conversation({words, items:[human(101,3,'여름 계획을 적어 줘')]}))
   expect(document.getElementById('word-1')).toBeNull()
   const rail = await button('채팅 이력 바로가기')
+  rail.firstElementChild!.dispatchEvent(new PointerEvent('pointerover', {bubbles:true, pointerType:'mouse'}))
+  expect((await element('[role=tooltip]')).textContent).toBe('작년 계획작년 계획입니다')
   for (let count = 1; count <= 2; count++) {
     rail.click()
     ;(await visible('nav[aria-label="채팅 이력 바로가기"] button','작년 계획')).click()
@@ -122,14 +124,15 @@ it('위에서 답변을 읽다가 맨 아래로 돌아가면 새 답변도 따�
     vi.spyOn(word,'getBoundingClientRect').mockImplementation(() => new DOMRect(0,400+i*400-chat.scrollTop,760,50))
   }
   const rail = await button('채팅 이력 바로가기')
-  rail.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}))
+  rail.click()
   const current = 'nav[aria-label="채팅 이력 바로가기"] button[aria-current]'
   let height = 900
   Object.defineProperties(chat, {scrollHeight:{get:() => height},clientHeight:{value:400}})
-  chat.scrollTop = 380
-  chat.dispatchEvent(new Event('scroll'))
+  for (const top of [500, 380]) {
+    chat.scrollTop = top
+    chat.dispatchEvent(new Event('scroll'))
+  }
   await visible(current,'계획을 보여 줘')
-  rail.dispatchEvent(new MouseEvent('mouseout',{bubbles:true}))
   const down = await button('맨 아래로')
   expect(down.querySelector('.dot')).not.toBeNull()
   sendEvent('delta',{conversation:'spring', text:'봄에는'})
@@ -139,7 +142,6 @@ it('위에서 답변을 읽다가 맨 아래로 돌아가면 새 답변도 따�
   await vi.waitFor(() => expect(down.isConnected).toBe(false))
   expect(chat.scrollTop).toBeGreaterThanOrEqual(height-chat.clientHeight)
   chat.dispatchEvent(new Event('scroll'))
-  rail.click()
   await visible(current,'계절별로 알려 줘')
   height = 1600
   sendEvent('delta',{conversation:'spring', text:' 씨앗을 심어요.'})

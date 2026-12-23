@@ -180,8 +180,12 @@ func (a *consoleAPI) sendWord(r *http.Request) (any, error) {
 	// The comments go ahead of the words, in the form the assistant reads.
 	var blocks []string
 	for _, c := range b.Comments {
-		if (c.Canvas == "") == (c.Path == "" || c.Line < 1) || strings.TrimSpace(c.Text) == "" {
-			return nil, &apiError{400, lang.Errorf("댓글에는 파일과 줄 또는 캔버스 화면, 그리고 내용이 필요함")}
+		needed := c.Text
+		if c.Canvas == "" && c.Path == "" {
+			needed = c.Quote
+		}
+		if c.Canvas != "" && c.Path != "" || c.Path != "" && c.Line < 1 || strings.TrimSpace(needed) == "" {
+			return nil, &apiError{400, lang.Errorf("댓글에는 파일과 줄 또는 캔버스 화면과 내용이 필요하고, 인용에는 고른 글이 필요함")}
 		}
 		blocks = append(blocks, c.String())
 	}

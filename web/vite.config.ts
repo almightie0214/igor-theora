@@ -64,7 +64,12 @@ export default defineConfig(({command}) => ({
     },
   }],
   cacheDir: '.vite',
-  build: { outDir: fileURLToPath(dist), emptyOutDir: false },
+  resolve: {alias: {'elkjs/lib/elk.bundled.js': fileURLToPath(new URL('elk.ts', import.meta.url))}},
+  build: {
+    outDir: fileURLToPath(dist), emptyOutDir: false,
+    // Diagrams are drawn in a page of their own. See diagram.html.
+    rolldownOptions: {input: ['index.html', 'diagram.html'].map(name => fileURLToPath(new URL(name, import.meta.url)))},
+  },
   server: {
     host: '127.0.0.1',
     fs: {allow: ['..']},

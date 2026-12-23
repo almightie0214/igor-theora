@@ -106,7 +106,7 @@ func canvasModel(t *testing.T) string {
 		testdir.Fixed(put("a-b", "<p>a-b</p>")),
 		testdir.Fixed(testdir.Text("Drawn.")),
 		testdir.Check(testdir.CallReply("canvas_remove", "name", "참고 사진"), func(q codex.Request) {
-			if !testdir.ContainsText(q, "[댓글] 캔버스 관계도 초안\n선을 굵게\n\nRemove the photo") {
+			if !testdir.ContainsText(q, "[댓글] 캔버스 관계도 초안\n\n선을 굵게\n\nRemove the photo") {
 				t.Errorf("the canvas comment did not reach the assistant: %+v", q.Items)
 			}
 		}),

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Dialog } from '@astryxdesign/core/Dialog'
 import { conversationEndpoint, errorText, request } from './api'
-import type { AddComment } from './Code'
+import { CommentBubble, type AddComment } from './Code'
 import { Icon, IconButton } from './icons'
 import { Render } from './Render'
 import { useRead } from './useRead'
@@ -34,7 +34,6 @@ export function Canvas({conversation, version, frame, head, add}: {
   const [camera, setCamera] = useState<Camera>({x: 0, y: 0, k: 1})
   const [ease, setEase] = useState(false)
   const [comment, setComment] = useState<{name: string; top: number; left: number}>()
-  const [text, setText] = useState('')
   const [saving, setSaving] = useState(false)
   const board = useRef<HTMLDivElement>(null)
   const pan = useRef<{x: number; y: number; camera: Camera; moved: boolean; frame: string; pointer: number}>(undefined)
@@ -85,12 +84,7 @@ export function Canvas({conversation, version, frame, head, add}: {
   }
   function openComment(name: string, button: HTMLElement) {
     const b = board.current!.getBoundingClientRect(), r = button.closest('.cframe')!.getBoundingClientRect()
-    setText('')
     setComment({name, left: Math.max(8, Math.min(r.right - b.left - 280, b.width - 288)), top: Math.max(8, Math.min(r.top - b.top + 8, b.height - 120))})
-  }
-  function saveComment() {
-    if (comment && text.trim()) add({canvas: comment.name, path: '', line: 0, turn: '', quote: '', text: text.trim()})
-    setComment(undefined)
   }
   const saveButton = <button className="s-text" title={say('프로젝트 폴더에 복사')} disabled={!frames.length} onClick={() => setSaving(true)}><Icon name="save"/>{say('프로젝트에 저장')}</button>
   return <>{head(saveButton)}
@@ -133,15 +127,8 @@ export function Canvas({conversation, version, frame, head, add}: {
         <div className="zoombar"><IconButton name="minus" label={say('축소')} onClick={() => zoom('out')}/>
           <button className="qbtn" title={say('100%로')} aria-label={say('100%로')} onClick={() => zoom('one')}>{Math.round(camera.k * 100)}%</button>
           <IconButton name="plus" label={say('확대')} onClick={() => zoom('in')}/><IconButton name="fit" label={say('전체 보기')} onClick={() => zoom('fit')}/></div>
-        {comment && <div className="cbubble" style={{top: comment.top, left: comment.left}} role="group" aria-label={say('캔버스 {name} 댓글', {name: comment.name})}>
-          <textarea aria-label={say('댓글')} placeholder={say('댓글')} autoFocus value={text} onChange={e => setText(e.target.value)}
-            onKeyDown={e => {
-              if (e.key === 'Escape') { e.preventDefault(); setComment(undefined) }
-              else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); saveComment() }
-            }}/>
-          <div className="row"><span className="dim">{say('캔버스 {name}', {name: comment.name})}</span>
-            <button className="btn" onClick={() => setComment(undefined)}>{say('취소')}</button>
-            <button className="btn primary" disabled={!text.trim()} onClick={saveComment}>{say('댓글')}</button></div></div>}
+        {comment && <CommentBubble key={comment.name} style={{top: comment.top, left: comment.left}} label={say('캔버스 {name} 댓글', {name: comment.name})} where={say('캔버스 {name}', {name: comment.name})}
+          save={text => { add({canvas: comment.name, path: '', line: 0, turn: '', quote: '', text}); setComment(undefined) }} close={() => setComment(undefined)}/>}
       </div>}
     </div>
     {saving && <SaveToProject conversation={conversation} frames={frames} selected={frames.some(f => f.name === selected) ? selected : ''} close={() => setSaving(false)}/>}

@@ -58,10 +58,10 @@ export function WordBox({value, skills, conversation, attach, pasteWords, ref, .
     if (name === over.current) return
     leave()
     over.current = name
-    const show = (words: ReactNode, code = false) => {if (words && over.current === name && el!.isConnected) showTip({at: el!.getBoundingClientRect(), words, code})}
+    const show = (words: ReactNode, look?: 'code-tip') => {if (words && over.current === name && el!.isConnected) showTip({at: el!.getBoundingClientRect(), words, look})}
     if (name.startsWith('/')) show(skills.get(name.slice(1)))
     // A name that leads nowhere has nothing to show.
-    else if (name && conversation) void firstLines(conversation, name.slice(1)).then(words => show(words, true), () => {})
+    else if (name && conversation) void firstLines(conversation, name.slice(1)).then(words => show(words, 'code-tip'), () => {})
   }
   return <div className="edit">
     <div className="mirror" ref={painted} aria-hidden="true">{value.split('\n').map((line, i) => <Line key={i} line={line} skills={skills}/>)}</div>

@@ -58,6 +58,7 @@ const table = {
   past: {name: say('지난 말 찾기'), group: 'box', key: 'Ctrl+R', icon: 'undo', inBox: true},
   aside: {name: say('쓰던 글 치워 두기'), group: 'box', key: 'Ctrl+S', icon: 'stash', inBox: true},
   wide: {name: say('입력창 넓히기'), group: 'box', key: 'Ctrl+E', icon: 'max'},
+  quote: {name: say('고른 글 인용'), group: 'box', key: "Ctrl+'", icon: 'quote', terminal: true},
   mode: {name: say('권한 모드 바꾸기'), group: 'box', key: 'Shift+Tab', icon: 'shield', inBox: true},
   model: {name: say('모델 고르기'), group: 'box', key: 'Ctrl+Shift+M', icon: 'cube'},
   effort: {name: say('추론 수준 바꾸기'), group: 'box', key: 'Ctrl+Shift+E', icon: 'sliders'},
@@ -132,7 +133,7 @@ const ctrlEnter: Partial<Record<ActionId, string>> = {send: 'Ctrl+Enter', later:
 /** An act's key, where the ones that send follow the person's choice. */
 export const keyFor = (id: ActionId, send: Preferences['send']) => send === 'ctrl-enter' && ctrlEnter[id] || actions[id].key
 
-const symbols: Record<string, string> = {Backquote: '`', Comma: ',', Slash: '/', Escape: 'Esc'}
+const symbols: Record<string, string> = {Backquote: '`', Comma: ',', Slash: '/', Quote: "'", Escape: 'Esc'}
 // The place of the key, not the letter it types: a Korean layout types another letter with the same key.
 const pressed = (e: KeyboardEvent) => [(e.ctrlKey || e.metaKey) && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift',
   symbols[e.code] ?? e.code.replace(/^(Key|Digit|Arrow)/, '')].filter(Boolean).join('+')

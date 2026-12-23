@@ -6,6 +6,7 @@ import '@xterm/xterm/css/xterm.css'
 import { conversationEndpoint, errorText, request } from './api'
 import { ErrorBand } from './Panel'
 import { Icon, IconButton } from './icons'
+import { offerSelection } from './selection'
 import { useRead } from './useRead'
 import './terminal.css'
 import { say } from './text'
@@ -99,7 +100,9 @@ function Screen({url, readOnly, phone}: {url: string; readOnly: boolean; phone: 
     // Cells have a size only once xterm has drawn, after the observer's first call.
     const drawn = screen.onRender(() => { drawn.dispose(); if (host.clientWidth) fit.fit() })
     if (!readOnly && !phone) screen.focus()
+    const withdraw = offerSelection(() => screen.getSelection())
     return () => {
+      withdraw()
       stopped = true
       clearTimeout(retry)
       document.removeEventListener('visibilitychange', shown)

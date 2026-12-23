@@ -57,9 +57,9 @@ export interface Item {
 export interface Todo {body: string; status: 'todo' | 'doing' | 'done'; source_seq?: number}
 /** A turn that changed files; its backup holds them as they were before. */
 export interface TurnStart {seq: number; at: string}
-export interface WordOutline {seq: number; summary: string; recorded_at: string}
+export interface WordOutline {seq: number; summary: string; answer: string; recorded_at: string}
 export interface View extends Conversation {
-  words?: WordOutline[]; activity?: string; working_since?: string; command_output?: string
+  words: WordOutline[]; activity?: string; working_since?: string; command_output?: string
   can_reveal?: boolean
   items: Item[]; tasks: Task[]; todos: Todo[]; pending: Pending | null; stream: StreamPart[]; turns: TurnStart[]
   /** How many things the person let this conversation do. */

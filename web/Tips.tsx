@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode, type SyntheticEvent } from 'react'
 
-interface Tip { at: DOMRect; words: ReactNode; code?: boolean; beside?: boolean }
+interface Tip { at: DOMRect; words: ReactNode; look?: 'code-tip' | 'peek'; beside?: boolean }
 
 let shown: Tip | undefined
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -14,6 +14,12 @@ function set(tip?: Tip) {
 }
 export const showTip = (tip: Tip) => set(tip)
 export const hideTip = () => set()
+/** The handlers of an element with a tooltip of its own, shown at once. The search for a title below must not see the event.
+ * Under a finger the tooltip comes with the tap and stays until the next one. */
+export function ownTip(words: ReactNode, more?: Pick<Tip, 'look' | 'beside'>) {
+  const show = (e: SyntheticEvent) => { e.stopPropagation(); showTip({at: e.currentTarget.getBoundingClientRect(), words, ...more}) }
+  return {onPointerOver: show, onPointerLeave: hideTip, onClick: show}
+}
 
 /** The page's one tooltip. It shows any element's title in place of the browser's own, which comes late and small. */
 export function Tips() {
@@ -51,5 +57,5 @@ export function Tips() {
     el.style.left = (beside ? r.right + 12 : Math.max(edge, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - edge))) + 'px'
     el.style.top = (beside ? Math.min(r.top, innerHeight - h - edge) : r.top - h - 7 > 4 ? r.top - h - 7 : r.bottom + 7) + 'px'
   }, [tip])
-  return tip && <div ref={box} popover="manual" role="tooltip" className={tip.code ? 'tip code-tip' : 'tip'}>{tip.words}</div>
+  return tip && <div ref={box} popover="manual" role="tooltip" className={'tip ' + (tip.look ?? '')}>{tip.words}</div>
 }

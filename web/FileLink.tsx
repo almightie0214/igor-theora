@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from 'react'
+import { createContext, useContext, useState, type ReactNode } from 'react'
 import { conversationEndpoint, errorText, request } from './api'
 import { IconButton } from './icons'
 import { useContextMenu } from './menu'
@@ -46,16 +46,17 @@ export function useFileActions(conversation: string, path: string, absolute?: st
   return {copy, reveal, error}
 }
 
-export function FileLink({path, line}: {path: string; line?: number}) {
+/** children are the words that name the file, in place of its path. */
+export function FileLink({path, line, children}: {path: string; line?: number; children?: ReactNode}) {
   const context = useContext(OpenFile)
-  const label = path + (line ? ':' + line : '')
+  const name = path + (line ? ':' + line : ''), label = children ?? name
   const open = () => context?.open(path, line)
   const {show, box, trigger, onKeyDown, choose} = useContextMenu(open)
   const {copy, reveal, error} = useFileActions(context?.conversation ?? '', path)
   if (!context) return <code>{label}</code>
   return <span ref={box} onKeyDown={onKeyDown}>
-    <button className="flink" title={say('패널에서 보기')} {...trigger}>{label}</button>
-    {show && <span className="menu on card file-menu" role="menu" aria-label={label}>
+    <button className="flink" title={children ? name : say('패널에서 보기')} {...trigger}>{label}</button>
+    {show && <span className="menu on card file-menu" role="menu" aria-label={name}>
       <button role="menuitem" onClick={() => choose(open)}>{say('패널에서 보기')}</button>
       <button role="menuitem" onClick={() => choose(copy)}>{say('경로 복사')}</button>
       {context.canReveal && <button role="menuitem" onClick={() => choose(reveal)}>{say('탐색기에서 열기')}</button>}

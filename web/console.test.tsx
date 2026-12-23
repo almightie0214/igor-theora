@@ -317,6 +317,7 @@ it('behavior 81: finding an earlier conversation opens the matching conversation
 
 it('behavior 82: only the open conversation streams and a retry replaces its provisional reply', async () => {
   await open(conversation({status: 'working', stream: [{text: 'Starting', at: stamp}]}))
+  const plain = await (await fetch('/api/conversations/spring')).json()
   await element('main p', 'Starting')
   sendEvent('delta', {conversation: 'winter', text: 'Other conversation'})
   sendEvent('delta', {conversation: 'spring', text: ' the draft'})
@@ -325,6 +326,16 @@ it('behavior 82: only the open conversation streams and a retry replaces its pro
   sendEvent('delta', {conversation: 'spring', restart: true, text: 'Revised reply'})
   await element('main p', 'Revised reply')
   expect(document.querySelector('main')?.textContent).not.toContain('Starting the draft')
+  // The finished reply stays in sight until the conversation has been read with it.
+  let arrive = () => {}
+  reply('/api/conversations/spring', () => new Promise<Response>(resolve => { arrive = () => resolve(Response.json(view)) }))
+  sendEvent('turn', {conversation: 'spring', role: 'assistant'})
+  await new Promise(resolve => setTimeout(resolve, 50))
+  await element('main p', 'Revised reply')
+  const view = {...plain, stream: [], items: [{id: 1, kind: 'assistant', text: 'Revised reply', recorded_at: stamp}]}
+  arrive()
+  await element('#item-1', 'Revised reply')
+  expect(document.querySelectorAll('main .markdown')).toHaveLength(1)
 })
 
 it('behavior 83: an answer renders tables, code and links while script markup remains text', async () => {
@@ -352,6 +363,83 @@ it('behavior 83: an answer renders tables, code and links while script markup re
   expect(steps[2].textContent).toBe('Label each bed')
   expect(lists[0].hasAttribute('start')).toBe(false)
   expect(lists[1].getAttribute('start')).toBe('3')
+})
+
+it('답의 한국어 글과 각주, 할 일 표시, 키, 그림, 긴 코드를 읽기 좋게 보인다', async () => {
+  const key = 'sk-test-0123456789abcdefghij'
+  const code = Array.from({length: 40}, (_, i) => 'line ' + (i + 1)).join('\n')
+  reply('/api/conversations/spring/file', (_: RequestInit, url: URL) => Response.json(url.searchParams.get('path') === 'docs/bed.png'
+    ? {path: '/orchard/docs/bed.png', image: 'data:image/png;base64,AAAA', size: 3} : {error: '파일을 찾지 못했습니다'}, {status: url.searchParams.get('path') === 'docs/bed.png' ? 200 : 404}))
+  await open(conversation({items: [{id: 1, kind: 'assistant', recorded_at: stamp, text: [
+    '**새 대화(New)**를 열고 1~3개나 5~7개를 http://localhost:5173입니다.', '', '- [x] ~~물 주기~~', '- [ ] 거름 주기', '', '키는 ' + key + ' 입니다.[^1]', '',
+    '![밭](docs/bed.png) ![없는 그림](docs/gone.png)', '', '![지도](https://img.example.org/map.png?q=1)', '', '```sh', code, '```', '', '[^1]: 밭 일지에 있습니다.'].join('\n')}]}))
+  const chat = await element('main .markdown', '새 대화')
+  expect(chat.querySelector('strong')?.textContent).toBe('새 대화(New)')
+  expect(chat.querySelector('p')?.textContent).toBe('새 대화(New)를 열고 1~3개나 5~7개를 http://localhost:5173입니다.')
+  expect(chat.querySelector('p a')?.getAttribute('href')).toBe('http://localhost:5173')
+  expect([...chat.querySelectorAll('li')].map(li => [li.querySelector('[role=img]')?.getAttribute('aria-label'), li.textContent])).toEqual([['마침', '물 주기'], ['남음', '거름 주기']])
+  expect(chat.querySelector('del')?.textContent).toBe('물 주기')
+  // A key is there to be copied, but only shown when asked for.
+  const covered = () => [...chat.querySelectorAll('[aria-hidden=true]')].some(node => node.textContent === key)
+  expect(covered()).toBe(true)
+  ;(await button('값 보기')).click()
+  await button('가리기')
+  expect(covered()).toBe(false)
+  expect((await button('1')).title).toBe('밭 일지에 있습니다.')
+  await element('main .markdown', '1. 밭 일지에 있습니다.')
+  // A picture of the project shows at once, one that cannot be read says why, and one on the web is asked for only on a press.
+  await element('main .markdown button img[alt="밭"]')
+  await element('main .markdown p', '없는 그림 · 파일을 찾지 못했습니다')
+  expect(document.querySelector('img[alt="지도"]')).toBeNull()
+  await element('main .markdown code', 'https://img.example.org/map.png?q=1')
+  ;(await button('그림 불러오기')).click()
+  expect((await element('main img[alt="지도"]')).getAttribute('src')).toBe('https://img.example.org/map.png?q=1')
+  const lines = () => chat.querySelector('pre')!.textContent!.match(/line \d+/g)!.length
+  expect(lines()).toBe(20)
+  ;(await button('20줄 더 보기')).click()
+  await button('접기')
+  expect(lines()).toBe(40)
+})
+
+it('답의 표를 정렬하고, 칸을 끌어 골라 복사하고, CSV로 받고, 차트로 바꿔 본다', async () => {
+  await open(conversation({items: [{id: 1, kind: 'assistant', recorded_at: stamp,
+    text: '| 작물 | 수확(kg) | 값 |\n| --- | --- | --- |\n| 감자, 햇것 | 1,200 | $3 |\n| 상추 | 90 | $12.50 |\n| 호박 | 300 | $7 |'}]}))
+  const column = (n: number) => [...document.querySelectorAll('main tbody tr')].map(row => row.children[n].textContent)
+  const head = await button('수확(kg)')
+  head.click()
+  await vi.waitFor(() => expect(column(0)).toEqual(['상추', '호박', '감자, 햇것']))
+  head.click()
+  await vi.waitFor(() => expect(column(1)).toEqual(['1,200', '300', '90']))
+  head.click()
+  await vi.waitFor(() => expect(column(0)).toEqual(['감자, 햇것', '상추', '호박']))
+  const cells = document.querySelectorAll('main tbody td')
+  const mouse = {bubbles: true, pointerType: 'mouse', buttons: 1}
+  cells[1].dispatchEvent(new PointerEvent('pointerdown', mouse))
+  await new Promise(requestAnimationFrame)
+  cells[5].dispatchEvent(new PointerEvent('pointermove', mouse))
+  await new Promise(requestAnimationFrame)
+  await vi.waitFor(() => {
+    const taken = new DataTransfer(), copy = new Event('copy', {bubbles: true, cancelable: true})
+    Object.defineProperty(copy, 'clipboardData', {value: taken})
+    document.dispatchEvent(copy)
+    expect(taken.getData('text/plain')).toBe('1,200\t$3\n90\t$12.50')
+  })
+  const saved: Blob[] = []
+  vi.spyOn(URL, 'createObjectURL').mockImplementation(blob => { saved.push(blob as Blob); return 'blob:table' })
+  const names: string[] = []
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { names.push(this.download) })
+  ;(await button('CSV로 받기')).click()
+  expect(names).toEqual(['표.csv'])
+  expect(await saved[0].text()).toContain('작물,수확(kg),값\r\n"감자, 햇것","1,200",$3\r\n상추,90,$12.50')
+  ;(await button('차트로 보기')).click()
+  const chart = await element('main svg[aria-label="수확(kg)"]', '감자, 햇것')
+  expect(chart.textContent).toContain('1,200')
+  const measure = document.querySelector<HTMLSelectElement>('main select[aria-label="값"]')!
+  expect([...measure.options].map(o => o.text)).toEqual(['수확(kg)', '값'])
+  ;(await button('원')).click()
+  await element('main .markdown', '75%')
+  ;(await button('표로 보기')).click()
+  await element('main td', '감자, 햇것')
 })
 
 it('대화 말풍선과 Task 기록에서 같은 원문의 이미지를 열고 넘겨 보고, Task 기록에서 원문의 파일을 연다', async () => {
@@ -442,7 +530,7 @@ it('작업 중 붙인 이미지를 확인하고 하나를 빼고 나머지를 �
   await vi.waitFor(() => expect(shown()).toEqual(['지도.png']))
   ;(await element('button img[alt="지도.png"]')).closest('button')!.click()
   const single = await element('dialog[aria-label="이미지 보기"]')
-  expect(single.querySelectorAll('button')).toHaveLength(1)
+  expect(single.querySelector('button[aria-label="다음 이미지"]')).toBeNull()
   ;(await button('닫기')).click()
   const now = await button('바로 전달'), later = await button('끝나면 전달')
   expect(now.getAttribute('aria-label')).toBe('바로 전달')
@@ -625,6 +713,26 @@ it('답에 나온 파일:줄을 패널에서 열고, 변경 줄에 단 댓글을
   expect(JSON.parse(String(post.mock.calls[1][0].body)).comments).toEqual(
     [{path: 'web/Panel.tsx', line: 2, turn: 'all', deleted: true, quote: '  old', text: 'Keep old.'}])
   await vi.waitFor(() => expect(document.querySelector('.cchip')).toBeNull())
+  // Words selected in the chat are quoted, or commented on, the same way.
+  const select = async () => {
+    getSelection()!.selectAllChildren(await element('.msg p', 'The label is at'))
+    document.dispatchEvent(new Event('selectionchange'))
+  }
+  const said = 'The label is at web/Panel.tsx:2 now.'
+  await select()
+  ;(await button('댓글')).click()
+  const bubble = await element('[role=group][aria-label="고른 글에 댓글"] textarea') as HTMLTextAreaElement
+  write(bubble, 'Is it?')
+  bubble.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}))
+  await element('.cchip', '댓글· Is it?')
+  await select()
+  window.dispatchEvent(new KeyboardEvent('keydown', {key: "'", code: 'Quote', ctrlKey: true}))
+  await element('.cchip', '인용· ' + said)
+  ;(await button('보내기')).click()
+  await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(3))
+  arrive()
+  expect(JSON.parse(String(post.mock.calls[2][0].body)).comments).toEqual(
+    ['Is it?', ''].map(text => ({path: '', line: 0, turn: '', quote: said, text})))
 })
 
 it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·Task·조각을 카드로 잇고, 카드를 누르면 그 자리로 간다', async () => {
@@ -1249,6 +1357,14 @@ it('쉬는 대화는 제목만 보이고 메시지 시각 옆에서 말과 답�
   ;(await visible('.msg.me .message-meta button[aria-label="내 메시지 복사"]')).click()
   ;(await visible('.msg:not(.me) .message-meta button[aria-label="답변 복사"]')).click()
   expect(copy.mock.calls).toEqual([['Check seeds'], ['**Done**\nNext steps']])
+  ;(await button('다르게 복사')).click()
+  ;(await element('[role=menuitem]', '메시지 주소 복사')).click()
+  await vi.waitFor(() => expect(copy).toHaveBeenLastCalledWith(location.origin + '/c/spring#item-2'))
+  const rich = vi.spyOn(navigator.clipboard, 'write').mockResolvedValue()
+  ;(await button('다르게 복사')).click()
+  ;(await element('[role=menuitem]', '서식 있는 글로 복사')).click()
+  await vi.waitFor(() => expect(rich).toHaveBeenCalledOnce())
+  expect(await (await rich.mock.calls[0][0][0].getType('text/html')).text()).toContain('<strong>Done</strong>')
 })
 
 async function rightClickChat(name: string) {

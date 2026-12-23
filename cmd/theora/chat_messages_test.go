@@ -427,6 +427,10 @@ func TestChatWordOutline(t *testing.T) {
 	s.chatDelivery("기다리는 말", "withdrawn")
 	next.reply <- testdir.Text("확인했습니다.")
 	s.waitReply(s.events, s.path, "확인했습니다.")
+	// The answer stands with the last word it was given after.
+	if words := s.view(s.path).Words; words[1].Answer != "" || words[2].Answer != "" || words[3].Answer != "확인했습니다." {
+		t.Fatalf("answers in the outline: %+v", words)
+	}
 	// A search for past words gives them whole, the latest first and the same ones once.
 	id := strings.TrimPrefix(s.path, "/api/conversations/")
 	s.sendMessage(s.path, "Hello")
