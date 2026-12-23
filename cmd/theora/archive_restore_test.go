@@ -46,6 +46,8 @@ func TestConsoleOpenArchive(t *testing.T) {
 	attached = append(attached, path+"/drafts/files/"+proof[0].Stored)
 	// A label deleted meanwhile does not keep the conversation from opening.
 	label := labelChat(t, c, path)
+	c.call("PUT", path+"/stars", map[string]any{"events": []int64{c.view(path).Items[0].ID}, "on": true}, 200)
+	attached = append(attached, "/api/stars")
 	original := read()
 	c.stop()
 	c = startConsole(t, j.home, j.profile, model)
@@ -87,7 +89,7 @@ func TestConsoleOpenArchive(t *testing.T) {
 	}
 	view := c.view(path)
 	if len(view.Items) < 2 || lastAnswer(view) != "Edition ready." || !slices.EqualFunc(original, read(), bytes.Equal) {
-		t.Fatal("restored words, reply or attachment changed")
+		t.Fatal("restored words, star, reply or attachment changed")
 	}
 	if got := c.call("GET", path+"/drafts", nil, 200); !bytes.Equal(got, unsent) {
 		t.Fatalf("restored words not sent: %s, want %s", got, unsent)

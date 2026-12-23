@@ -25,7 +25,7 @@ export interface Conversation {
   answer?: string; branch?: string; changed?: Changed
   /** Where the person put it: among the pinned, under a label, and in which place there. */
   pinned?: boolean; label?: Label; place?: number
-  active_at: string; draft?: boolean; usage: UsageTotals; elapsed_ms: number; mode: Mode; model: Target
+  created_at: string; opened_at: string; active_at: string; draft?: boolean; usage: UsageTotals; elapsed_ms: number; mode: Mode; model: Target
 }
 export interface Label { id: number; name: string }
 export interface Rule { action: string; target: string; effect: string; project?: string; default?: boolean; locked?: boolean }
@@ -60,6 +60,8 @@ export interface Pending {
 }
 /** step: the blocked call this lets pass, when no card asked. A decision of lapsed after it ended that before the call came again. */
 export interface Answer {id: string; decision: string; reason?: string; answers?: Record<string,string[]>; seq?: number; rule?: Rule | null; step?: number}
+/** What a person decided about something the assistant asked to do. */
+export const decisions: Record<string,string> = {allow_once:say('이번만 허용함'),conversation:say('이 대화 동안 허용함'),rule:say('늘 허용함'),taken_back:say('허용을 거둠'),lapsed:say('허용이 쓰이지 않고 끝남'),deny:say('거부함'),canceled:say('취소됨'),words:say('말을 보내 거부함')}
 /** One tool call. What went in and came out is read by its id when a person opens it. */
 export interface ToolCall {
   /** think: no call but a stretch of the model's thinking, with a summary to open. */
@@ -86,6 +88,7 @@ export interface Answering {provider: string; model: string; account: string}
 /** Why the conversation stopped: how a model request failed, and the accounts that could not answer. */
 export interface Failure {kind?: string; accounts?: {provider: string; account: string; kind: string; opens_at?: string}[]}
 export interface Item {
+  starred?: boolean
   restorable?: boolean; file_restore?: boolean
   id: number; kind: string; text?: string; seq?: number; images?: string[]; files?: {name: string; url: string}[]; task?: string; recorded_at: string
   grants?: GrantRequest[]; message_id?: number; delivered_at?: string; withdrawn?: boolean; calls?: ToolCall[]; data?: Pending | Answer

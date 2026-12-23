@@ -66,6 +66,8 @@ import { readPreference, savePreference } from './layout'
 import { useColumns, useViewWidth } from './useColumns'
 import { useRead } from './useRead'
 import { locale, say } from './text'
+import type { Finding } from './ChatFind'
+import { saveChat } from './exportChat'
 import type { FindKind } from './Find'
 import type { HelpTab } from './Help'
 
@@ -117,6 +119,7 @@ function App({desktop}: {desktop: boolean}) {
   const [listing,setListing] = useState(20)
   const [peek,setPeek] = useState('')
   const [chatVersion,setChatVersion] = useState(0)
+  const [finding, setFinding] = useState<Finding>()
   const refreshChat = () => setChatVersion(v => v+1)
   const currentChat = useRef(route.conversation)
   const unsent = useRead<Unsent[]>('/api/unsent', listVersion)
@@ -126,7 +129,7 @@ function App({desktop}: {desktop: boolean}) {
   const recoverStream = useRef(true)
   const recoveryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const [live,setLive] = useState<{id:string; parts:StreamPart[]}>({id:'',parts:[]})
-  useLayoutEffect(() => {currentChat.current=route.conversation; revision.current++; setCommandOutput(''); recoverStream.current=true; clearTimeout(recoveryTimer.current); setLive({id:route.conversation,parts:[]})},[route.conversation])
+  useLayoutEffect(() => {currentChat.current=route.conversation; revision.current++; setCommandOutput(''); recoverStream.current=true; clearTimeout(recoveryTimer.current); setLive({id:route.conversation,parts:[]}); setFinding(was => was?.chat === route.conversation ? was : undefined)},[route.conversation])
   const readChat = useCallback(async (path:string, body?:unknown, signal?:AbortSignal) => {
     const stamp = revision.current, outputStamp = outputRevision.current
     const data = await request<View>(path,body,signal)
@@ -442,7 +445,7 @@ function App({desktop}: {desktop: boolean}) {
   }
   const standing = route.now ? undefined : attention[conv || route.id]
   useActions({
-    find, findAction: () => toggle('actions'), findFile: !!view && !route.now && (() => toggle('files')),
+    find, findAction: () => toggle('actions'), stars: () => toggle('stars'), save: !!view && !route.now && (() => void saveChat(conv, title || conv).catch(toastFailure)), findFile: !!view && !route.now && (() => toggle('files')),
     project: () => toggle('projects'),
     archive: !!view && !route.now && standing?.state !== 'work' && !standing?.ask && (() => void archive('conversation', view.id).catch(toastFailure)),
     rename: !!view && !route.now && (() => rows.value.rename(conv, 'title')),
@@ -475,6 +478,12 @@ function App({desktop}: {desktop: boolean}) {
     const path = fromTodos ? conversationPath(conv) : location.pathname + location.search
     // Going from word to word is one step back.
     navigate(path + '#word-' + seq, fromTodos ? {panel:false} : {panel:route.panel, card:route.card}, !fromTodos && location.hash.startsWith('#word-'))
+  }
+  /** Opens a conversation at a message. With words it opens the search of the conversation at them. */
+  function openAt(id: string, event: number, query = '') {
+    setFinding(was => query ? {chat: id, query, event, n: (was?.n ?? 0) + 1} : undefined)
+    setJump(j => j + 1)
+    navigate(conversationPath(id) + (query ? '' : '#item-' + event))
   }
   // The agent graph moves the chat: to its end, or to the tool call a reading model served. A phone sheet closes to show it.
   function toChat(call?: number) {
@@ -535,7 +544,7 @@ function App({desktop}: {desktop: boolean}) {
         {(error || detail?.error || seenError || preferences.error) && <div className="banner err" role="alert">{error || detail?.error || seenError || preferences.error}</div>}
         {conv && !view && !chat?.error && <LoadingChat/>}
         {route.archive && <Archive project={project} projects={projects?.data || []} version={resetVersion+archiveVersion} navigate={navigate} refresh={refreshArchives}/>}
-        {view && <Chat key={'chat-'+view.id} view={view} accounts={accounts?.data} tasks={chatTasks} current={panelOpen && !cardOpen ? route.id : ''} openFile={conv ? openFile : undefined} visual={conv ? visualActions : undefined} open={chooseTask}
+        {view && <Chat key={'chat-'+view.id} view={view} finding={finding?.chat === view.id ? finding : undefined} setFinding={setFinding} accounts={accounts?.data} tasks={chatTasks} current={panelOpen && !cardOpen ? route.id : ''} openFile={conv ? openFile : undefined} visual={conv ? visualActions : undefined} open={chooseTask}
           filesVersion={filesVersion} navigate={navigate} jumpToWord={jumpToWord}
           commandOutput={commandOutput} stream={live.id === view.id ? live.parts : view.stream} refresh={refreshAll} anchor={route.hash} jump={jump} addComment={addComment}/>}
         {view?.status === 'error' && <div className="ccol err-col"><div><ChatError view={view} accounts={accounts?.data} version={version} refresh={refreshAll}/></div></div>}
@@ -576,7 +585,7 @@ function App({desktop}: {desktop: boolean}) {
       </SettingsModal>}
       {over && <Suspense fallback={null}>{over === 'keys' || over === 'guide' ? <Help tab={over} choose={setOver} ask={ask} close={() => setOver('')}/> :
         over === 'projects' ? <Projects projects={projects?.data || []} chosen={project} none={{name: say('모든 프로젝트'), icon: 'folders'}} pick={selectProject} close={() => setOver('')}/> :
-        <Find start={over} conversations={convList} tasks={scoped} projects={projects?.data || []} repo={view?.repo || ''} openFile={openFile} close={() => setOver('')} navigate={navigate}/>}</Suspense>}
+        <Find start={over} conversations={convList} live={attention} here={view?.playground ? '' : repo} openAt={openAt} tasks={scoped} projects={projects?.data || []} repo={view?.repo || ''} openFile={openFile} close={() => setOver('')} navigate={navigate}/>}</Suspense>}
       <Tips/>
       {rows.over}
     </div>

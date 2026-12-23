@@ -11,6 +11,8 @@ export function withSecrets(text: string, draw: (text: string) => ReactNode): Re
   return parts.length === 1 ? draw(text) : parts.map((part, i) => i % 2 ? <Secret key={i} text={part}/> : <Fragment key={i}>{draw(part)}</Fragment>)
 }
 
+export const hideSecrets = (text: string) => text.replace(new RegExp(keys, 'g'), '••••••••')
+
 function Secret({text}: {text: string}) {
   const [shown, setShown] = useState(false)
   const label = shown ? say('가리기') : say('값 보기')

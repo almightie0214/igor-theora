@@ -1,4 +1,4 @@
-import { Fragment, useId, useLayoutEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Icon, type Shape } from './icons'
 import { say } from './text'
 
@@ -15,33 +15,40 @@ export interface Found {
 }
 
 /** The arrows move the mark and Enter takes the marked row, while the focus stays where it is. */
-function useRows(rows: Found[], fresh: boolean) {
+function useRows(rows: Found[], fresh: boolean, onMark?: (id?: string) => void) {
   const id = useId()
   const [marked, setMarked] = useState('')
   const start = fresh ? rows.findIndex(r => r.on) : 0
   const at = Math.max(0, rows.findIndex(r => r.id === marked), marked ? 0 : start)
   const active = rows[at] && id + '-' + at
-  useLayoutEffect(() => { if (active) document.getElementById(active)?.scrollIntoView({block: 'nearest'}) }, [active])
+  // A row the pointer is on is in sight already.
+  const pointed = useRef('')
+  useLayoutEffect(() => { if (active && rows[at].id !== pointed.current) document.getElementById(active)?.scrollIntoView({block: 'nearest'}) }, [active])
+  const current = rows[at]?.id
+  useEffect(() => onMark?.(current), [current])
   function onKeyDown(e: KeyboardEvent) {
     if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229 || !rows.length) return
     const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
+    pointed.current = ''
     if (step) setMarked(rows[(at + step + rows.length) % rows.length].id)
     else if (e.key === 'Enter') rows[at].run()
     else return
     e.preventDefault()
   }
   const options = rows.map((r, i) => <Fragment key={r.id}>{r.head}
-    <div role="option" className={r.on ? 'pick-row on' : 'pick-row'} id={id + '-' + i} aria-selected={i === at} aria-current={r.on || undefined} title={r.title} onClick={r.run}>
+    <div role="option" className={r.on ? 'pick-row on' : 'pick-row'} id={id + '-' + i} aria-selected={i === at} aria-current={r.on || undefined} title={r.title} onClick={r.run} onMouseMove={() => {if (i !== at) {pointed.current = r.id; setMarked(r.id)}}}>
       {r.icon && <Icon name={r.icon}/>}{r.tall ? <span className="names"><span className="ell">{r.name}</span><small>{r.detail}</small></span> :
         <><span className="ell">{r.name}</span>{r.detail && <small>{r.detail}</small>}</>}{r.side && <span className="sub">{r.side}</span>}</div></Fragment>)
   return {id, active, onKeyDown, options, restart: () => setMarked('')}
 }
 
 /** A search box over a list. */
-export function SearchList({label, placeholder, query, setQuery, rows, none = say('찾은 것이 없습니다'), children}: {
+export function SearchList({label, placeholder, query, setQuery, rows, none = say('찾은 것이 없습니다'), onMark, children}: {
+  /** Told of the marked row. */
+  onMark?: (id?: string) => void
   label: string; placeholder: string; query: string; setQuery: (query: string) => void; rows: Found[]; none?: string; children?: ReactNode
 }) {
-  const {id, active, onKeyDown, options, restart} = useRows(rows, !query)
+  const {id, active, onKeyDown, options, restart} = useRows(rows, !query, onMark)
   return <>
     <div className="search-line"><Icon name="search"/><input data-autofocus role="combobox" aria-label={label} placeholder={placeholder} spellCheck={false}
       aria-expanded aria-controls={id} aria-activedescendant={active} aria-autocomplete="list" value={query} onKeyDown={onKeyDown}

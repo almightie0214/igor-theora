@@ -91,6 +91,19 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 }
 .login-required { display: grid; place-items: center; padding: 16px }
 
+/* ---------- the line that finds words in what lies under it ---------- */
+.tfind { position: absolute; top: 2px; right: 8px; z-index: 4; display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 4px 0 10px; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 18px rgb(0 0 0/.16) }
+.tfind input { width: 150px; margin-left: 6px; border: 0; outline: 0; background: none; color: var(--ink); font: 13px var(--sans) }
+.tfind span { min-width: 34px; text-align: right; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums }
+.cfind { top: 6px; right: 18px }
+.cfind span { text-align: center }
+::highlight(found) { background: color-mix(in oklab, var(--warn) 34%, transparent) }
+::highlight(here) { background: var(--warn); color: var(--bg) }
+@media (max-width: 759.98px) {
+  .cfind { left: 6px; right: 6px; top: 4px; height: 44px }
+  .cfind input { flex: 1; min-width: 0; font-size: 16px }
+}
+
 /* ---------- windows with a search box: finding, and what picks from a list ---------- */
 .keys { display: inline-flex; gap: 3px; margin-left: auto; flex: none }
 .keys kbd { min-width: 20px; padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; text-align: center; font: 11px var(--sans); color: var(--soft); background: var(--raised) }
@@ -104,6 +117,7 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 .search-line { display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 12px; border-bottom: 1px solid var(--line); flex: none; color: var(--muted) }
 .search-line input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--ink); font: 14px var(--sans) }
 .find-kinds { display: flex; gap: 2px; padding: 6px 8px 2px; flex: none; overflow-x: auto; scrollbar-width: none }
+.find-kinds .gap { flex: 1 }
 .find-kinds button { height: 26px; padding: 0 9px; border: 0; border-radius: 6px; background: none; font-size: 12px; color: var(--soft); cursor: pointer; white-space: nowrap }
 .find-kinds button:hover { background: var(--hover) }
 .find-kinds button[aria-pressed=true] { background: var(--sel); color: var(--ink) }
@@ -131,6 +145,22 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 .guide-row { width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: var(--ink); font-size: 13px; text-align: left; cursor: pointer }
 .guide-row:hover { background: var(--hover) }
 .guide-row small { display: block; color: var(--muted); font-size: 12px }
+/* What a row leads to stands beside the list where there is room. */
+.find-body { display: flex; min-height: 0 }
+.find-main { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0 }
+.find-win.astryx-dialog:has(.find-peek) { width: min(960px, calc(100vw - 24px)) }
+.find-body:has(.find-peek) .find-main { flex: 0 0 560px }
+.find-peek { flex: 1; min-width: 0; padding: 14px 16px; border-left: 1px solid var(--line); overflow: auto; font-size: 13px; line-height: 1.6; color: var(--soft) }
+.find-peek b { display: block; margin-bottom: 8px; color: var(--ink) }
+.find-peek > div { margin-bottom: 8px; overflow-wrap: anywhere }
+.find-peek .mine { padding: 6px 10px; border-radius: 8px; background: var(--recess); color: var(--ink) }
+.find-peek .dim { display: flex; align-items: center; gap: 6px; font-size: 12px }
+.find-peek .dim svg { width: 13px; height: 13px }
+.find-win mark { background: color-mix(in oklab, var(--warn) 34%, transparent); color: inherit; border-radius: 2px }
+.find-main .names { line-height: 18px }
+.find-main .names small { font: 12px var(--sans) }
+.find-filters { padding-top: 0 }
+@media (max-width: 759.98px) { .find-main .find-kinds button { height: 36px } }
 .find-win hr { width: auto; margin: 4px 8px; border: 0; border-top: 1px solid var(--line) }
 .find-win > div > .input-error { margin: 0; padding: 8px 14px }
 .pick-row .names { display: flex; flex-direction: column; flex: 1; min-width: 0; padding: 6px 0; line-height: 17px }

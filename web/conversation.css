@@ -63,7 +63,17 @@
 .more-copies>.ib[aria-expanded=false]:not(.done){opacity:0}
 .msg:is(:hover,:focus-within) .more-copies>.ib{opacity:1}
 @media(hover:none){.more-copies>.ib[aria-expanded=false]{opacity:1}}
-.more-copies .menu{left:0;bottom:calc(100% + 4px);box-shadow:0 6px 20px rgb(0 0 0/.16)}
+.more-copies .menu{position:fixed;box-shadow:0 6px 20px rgb(0 0 0/.16)}
+/* A star that is set stays in sight. */
+.message-meta .ib.starb{opacity:0}
+.msg:is(:hover,:focus-within) .starb,.message-meta .ib.starb[aria-pressed=true]{opacity:1}
+.frame .message-meta .ib.starb[aria-pressed=true]{color:var(--warn)}
+.starb[aria-pressed=true] svg{fill:currentColor}
+@media(hover:none){.message-meta .ib.starb{opacity:1}}
+@media(max-width:759.98px){
+  .msg:not(.me) .starb{display:none}
+  .msg:not(.me) .starb[aria-pressed=true]{display:grid;width:20px;min-width:20px;pointer-events:none}
+}
 .message-meta .tm{white-space:nowrap;cursor:default}
 .message-meta .tm::before{content:"· "}
 .srcs{position:relative;display:flex;flex-wrap:wrap;gap:4px;margin:0 0 6px}

@@ -19,7 +19,7 @@ type itemTable struct{ name, owner string }
 
 func itemTables(id string) []itemTable {
 	if strings.HasPrefix(id, "C-") {
-		return []itemTable{{"conversations", "id"}, {"human_words", "conversation_id"}, {"pins", "conversation_id"}, {"snoozes", "conversation_id"}, {"labeled", "conversation_id"}, {"orders", "conversation_id"}, {"drafts", "conversation_id"}, {"todos", "conversation_id"}, {"events", "conversation_id"}, {"usage", "conversation_id"}}
+		return []itemTable{{"conversations", "id"}, {"human_words", "conversation_id"}, {"pins", "conversation_id"}, {"snoozes", "conversation_id"}, {"labeled", "conversation_id"}, {"orders", "conversation_id"}, {"drafts", "conversation_id"}, {"todos", "conversation_id"}, {"events", "conversation_id"}, {"stars", "conversation_id"}, {"usage", "conversation_id"}}
 	}
 	return []itemTable{{"tasks", "id"}, {"rounds", "task_id"}, {"pieces", "task_id"}, {"piece_rounds", "task_id"}, {"sessions", "task_id"}, {"handoffs", "task_id"},
 		{"decisions", "task_id"}, {"events", "task_id"}, {"usage", "task_id"}, {"messages", "task_id"}, {"landings", "task_id"}}
@@ -122,7 +122,8 @@ func unchangedItem(tx *sql.Tx, item ArchiveItem) error {
 	return nil
 }
 
-func (s *Store) ArchiveRows(item ArchiveItem, save func(io.WriterTo) (string, error)) error {
+// ArchiveRows moves the rows of an item into its archive, which save writes. What was said in a conversation stays to be found.
+func (s *Store) ArchiveRows(item ArchiveItem, said []Said, save func(io.WriterTo) (string, error)) error {
 	snapshot := archiveSnapshot{db: s.db, item: item}
 	packHash, err := save(&snapshot)
 	if err != nil {
@@ -147,6 +148,9 @@ func (s *Store) ArchiveRows(item ArchiveItem, save func(io.WriterTo) (string, er
  (SELECT task_id FROM conversations WHERE id=?1)) WHERE id=?1`, item.ID); err != nil {
 			return err
 		}
+		if err := keepSaid(tx, item.ID, said); err != nil {
+			return err
+		}
 		for _, t := range slices.Backward(itemTables(item.ID)) {
 			if _, err := tx.Exec("DELETE FROM "+t.name+" WHERE "+t.owner+"=?", item.ID); err != nil {
 				return err
@@ -159,6 +163,9 @@ func (s *Store) ArchiveRows(item ArchiveItem, save func(io.WriterTo) (string, er
 func (s *Store) RestoreRows(id string, in io.Reader) error {
 	return s.write(func(tx *sql.Tx) error {
 		if err := changedOne(tx.Exec("UPDATE item_lifetimes SET archived_at=NULL,pack_hash=NULL,opened_at=?,repo=NULL,title=NULL,status=NULL,linked_item=NULL WHERE id=?", stamp(), id)); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("DELETE FROM archived_texts WHERE conversation_id=?", id); err != nil {
 			return err
 		}
 		dec := json.NewDecoder(in)

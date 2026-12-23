@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import { conversationEndpoint, errorText, request } from './api'
-import { IconButton } from './icons'
+import { copyLater, IconButton } from './icons'
 import { useContextMenu } from './menu'
 import { say } from './text'
 
@@ -16,14 +16,7 @@ function usePathCopy(base: string, path: string, absolute?: string) {
     setError('')
     try {
       if (absolute) { await navigator.clipboard.writeText(absolute); return }
-      const resolved = request<{path: string}>(base + '/file-path?' + new URLSearchParams({path}))
-      // Safari requires write() during the click, before the server responds.
-      if (typeof ClipboardItem === 'undefined') {
-        await navigator.clipboard.writeText((await resolved).path)
-      } else {
-        const text = resolved.then(file => new Blob([file.path], {type: 'text/plain'}))
-        await navigator.clipboard.write([new ClipboardItem({'text/plain': text})])
-      }
+      await copyLater(request<{path: string}>(base + '/file-path?' + new URLSearchParams({path})).then(file => file.path))
     } catch (e) { setError(say('클립보드에 복사할 수 없음 · {error}', {error: errorText(e)})) }
   }
   return {copy, error, setError}

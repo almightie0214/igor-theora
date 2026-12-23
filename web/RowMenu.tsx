@@ -3,6 +3,7 @@ import { request } from './api'
 import { untilText, type Item } from './attention'
 import type { Label } from './conversation'
 import { timeOf } from './detail'
+import { copyChat, saveChat } from './exportChat'
 import { Icon, IconButton, type Shape } from './icons'
 import { useFloating, useMenu, type Point } from './menu'
 import { Summary } from './Summary'
@@ -17,8 +18,8 @@ export const rowOf = (id: string, place: Place) => document.querySelector<HTMLEl
 /** Where conversations go in the list. What is left out stays; label 0 takes the label off. */
 export interface Placing { pinned?: boolean; label?: number; /** The whole part of the list they are put in. */ order?: string[] }
 
-export type Page = 'snooze' | 'label'
-const pages: Record<Page, string> = {snooze: say('나중에 다시 보기'), label: say('꼬리표')}
+export type Page = 'snooze' | 'label' | 'export'
+const pages: Record<Page, string> = {snooze: say('나중에 다시 보기'), label: say('꼬리표'), export: say('내보내기')}
 
 /** A line of the menu. One with a page opens more lines in its place. */
 export type Choice = {name: string; icon: Shape; side?: string} & ({run: () => unknown; page?: undefined} | {page: Page})
@@ -60,6 +61,8 @@ export function RowMenu({id, rows, place, at, first, choices, put, snooze, close
       {groups.flatMap((group, i) => [i > 0 && <hr key={i}/>, ...group.map(line)])}
       {page && <button type="button" role="menuitem" className="back" onClick={() => setPage(undefined)}><Icon name="back"/><span className="tt">{pages[page]}</span></button>}
       {page === 'snooze' && times().map(([name, icon, until]) => line({name, icon, side: until === 'answer' ? undefined : timeOf(until), run: () => snooze(id, until)}))}
+      {page === 'export' && line({name: say('마크다운으로 저장'), icon: 'export', run: () => saveChat(id, title)})}
+      {page === 'export' && line({name: say('마크다운으로 복사'), icon: 'copy', run: () => copyChat(id, title)})}
       {page === 'label' && <Labels now={item?.chat?.label?.id} labeled={rows.some(i => i.chat?.label)} ready={start} choose={choose} set={label => put(rows.filter(i => i.chat).map(i => i.id), {label})}/>}
     </div>
   </div>

@@ -38,6 +38,7 @@ type Item struct {
 	Spent       *Spent          `json:"spent,omitempty"`
 	Compacted   *Sizes          `json:"compacted,omitempty"`
 	Switched    *Switch         `json:"switched,omitempty"`
+	Starred     bool            `json:"starred,omitzero"`
 }
 
 // FileLink names a file a person attached and where the console reads it.
@@ -251,6 +252,10 @@ func (e *Engine) View(ctx context.Context, id string, before int64, limit int) (
 }
 func (e *Engine) page(ctx context.Context, c store.Conversation, before int64, limit int) ([]Item, error) {
 	out := []Item{}
+	stars, err := e.Store.Stars(c.ID)
+	if err != nil {
+		return nil, err
+	}
 	for {
 		batch := min(max(limit, 16), 200)
 		rows, err := e.Store.ConversationEvents(c.ID, before, batch)
@@ -272,6 +277,7 @@ func (e *Engine) page(ctx context.Context, c store.Conversation, before int64, l
 			if err != nil {
 				return nil, err
 			}
+			item.Starred = slices.Contains(stars, item.ID)
 			out = append(out, item)
 		}
 		if len(rows) < batch {

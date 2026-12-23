@@ -219,6 +219,22 @@ CREATE TABLE IF NOT EXISTS events (
     UNIQUE (conversation_id, sequence)
 );
 
+CREATE TABLE IF NOT EXISTS stars (
+    event_id INTEGER PRIMARY KEY NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id)
+);
+CREATE INDEX IF NOT EXISTS conversation_stars ON stars(conversation_id);
+-- What was said in archived conversations, so that it is found without opening the archives.
+CREATE TABLE IF NOT EXISTS archived_texts (
+    event_id INTEGER PRIMARY KEY NOT NULL,
+    conversation_id TEXT NOT NULL REFERENCES item_lifetimes(id) ON DELETE CASCADE,
+    role TEXT NOT NULL,
+    body TEXT NOT NULL,
+    recorded_at TEXT NOT NULL,
+    starred INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS archived_conversation_texts ON archived_texts(conversation_id);
+
 CREATE INDEX IF NOT EXISTS conversation_events ON events(conversation_id,kind,id);
 CREATE INDEX IF NOT EXISTS conversation_role_events ON events(conversation_id,role,id) WHERE conversation_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS session_events ON events(task_id, transcript_path, kind, id);

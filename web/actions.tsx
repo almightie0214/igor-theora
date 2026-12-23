@@ -35,6 +35,7 @@ const table = {
   next: {name: say('다음 확인할 대화로'), group: 'move', key: 'Alt+N', icon: 'next', terminal: true},
   prevChat: {name: say('이전 대화'), group: 'move', key: 'Alt+Up', icon: 'up'},
   nextChat: {name: say('다음 대화'), group: 'move', key: 'Alt+Down', icon: 'down'},
+  findHere: {name: say('대화에서 찾기'), group: 'move', key: 'Ctrl+F', icon: 'search'},
   prevWord: {name: say('이전 내 메시지'), group: 'move', key: 'Alt+PageUp', icon: 'up'},
   nextWord: {name: say('다음 내 메시지'), group: 'move', key: 'Alt+PageDown', icon: 'down'},
   nextArea: {name: say('다음 화면 영역'), group: 'move', key: 'F6', terminal: true},
@@ -42,6 +43,7 @@ const table = {
   rename: {name: say('대화 이름 바꾸기'), group: 'move', key: 'F2', icon: 'pencil'},
   unsettle: {name: say('확인 필요로 바꾸기'), group: 'move', icon: 'unread'},
   snooze: {name: say('나중에 다시 보기'), group: 'move', icon: 'alarm'},
+  save: {name: say('마크다운으로 저장'), group: 'move', icon: 'export'},
   archive: {name: say('이 대화 보관'), group: 'move', icon: 'archive'},
   now: {name: say('현황 여닫기'), group: 'screen', key: 'Alt+0', icon: 'canvas', terminal: true},
   side: {name: say('옆 막대 여닫기'), group: 'screen', key: 'Ctrl+B', icon: 'side'},
@@ -55,6 +57,7 @@ const table = {
   todos: {name: say('할 일'), group: 'screen', key: 'Alt+5', icon: 'todo', view: true, terminal: true},
   allSteps: {name: say('작업 과정 모두 펼치기'), group: 'screen', key: 'Ctrl+D', icon: 'rows'},
   archived: {name: say('보관함'), group: 'screen', icon: 'archive'},
+  stars: {name: say('별표한 메시지'), group: 'screen', icon: 'star'},
   settings: {name: say('설정'), group: 'screen', key: 'Ctrl+,', icon: 'gear', window: true},
   notices: {name: say('알림 설정'), group: 'screen', icon: 'bell'},
   keys: {name: say('단축키 안내'), group: 'screen', key: 'Ctrl+/', icon: 'help', window: true},
@@ -159,7 +162,7 @@ const symbols: Record<string, string> = {Backquote: '`', Comma: ',', Slash: '/',
 // The place of the key, not the letter it types: a Korean layout types another letter with the same key.
 const pressed = (e: KeyboardEvent) => [(e.ctrlKey || e.metaKey) && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift',
   symbols[e.code] ?? e.code.replace(/^(Key|Digit|Arrow)/, '')].filter(Boolean).join('+')
-const byKey = new Map(actionIds.flatMap(id => actions[id].key && !actions[id].told ? [[actions[id].key, id]] : []))
+const keyed = actionIds.filter(id => actions[id].key && !actions[id].told)
 const covered = () => !!document.querySelector('dialog[open]')
 
 /** The console's one key listener. */
@@ -170,13 +173,15 @@ export function listenKeys() {
     const at = e.target as Element
     const typing = at.closest?.('input,textarea,select')
     const key = pressed(e)
-    const id = e.key === '?' && !typing ? 'keys' : byKey.get(key)
+    // A part of the screen has the first say on a key.
+    const mine = keyed.filter(id => actions[id].key === key && (!actions[id].only || at.closest?.(actions[id].only)))
+    const id = e.key === '?' && !typing ? 'keys' : mine.find(id => actions[id].only) ?? mine[0]
     if (!id) forCard(e)
     // A control that names the key as its own gets it, as a reorder handle does.
     if (!id || at.getAttribute?.('aria-keyshortcuts')?.replaceAll('Arrow', '').split(' ').includes(key)) return
     const action = actions[id]
-    if (at.closest?.('.term') && !action.terminal || !action.window && covered() || action.only && !at.closest?.(action.only)) return
-    // One the screen cannot do now still keeps the browser from printing or opening its own list.
+    if (at.closest?.('.term') && !action.terminal || !action.window && covered() || id === 'findHere' && !running.has(id)) return
+    // One the screen cannot do now still keeps the browser from printing or opening its own list. Only its search helps where no conversation is open.
     e.preventDefault()
     e.stopPropagation()
     if (e.repeat) return

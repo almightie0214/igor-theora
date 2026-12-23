@@ -58,7 +58,7 @@ func archiveGit(ctx context.Context, dir string, args ...string) error {
 	return nil
 }
 
-func (p archivePaths) save(ctx context.Context, db *store.Store, item store.ArchiveItem, deferPrune bool) (err error) {
+func (p archivePaths) save(ctx context.Context, db *store.Store, item store.ArchiveItem, said []store.Said, deferPrune bool) (err error) {
 	dirs, err := p.sources()
 	if err != nil {
 		return err
@@ -81,7 +81,7 @@ func (p archivePaths) save(ctx context.Context, db *store.Store, item store.Arch
 			return err
 		}
 	}
-	err = db.ArchiveRows(item, func(rows io.WriterTo) (string, error) {
+	err = db.ArchiveRows(item, said, func(rows io.WriterTo) (string, error) {
 		f, err := os.Create(filepath.Join(p.stage, "rows.jsonl"))
 		if err != nil {
 			return "", err
@@ -328,7 +328,11 @@ func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, au
 	if err = fileio.EnsurePrivateDirectory(filepath.Join(a.home, "archive")); err != nil {
 		return err
 	}
-	err = p.save(ctx, a.db, item, automatic)
+	said, err := a.conversations.Said(ctx, p.id, func(store.Said) bool { return true })
+	if err != nil {
+		return err
+	}
+	err = p.save(ctx, a.db, item, said, automatic)
 	a.attend(p.id)
 	if err != nil || p.isTask() {
 		return err

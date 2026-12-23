@@ -227,6 +227,7 @@ export function useRows({items, desktop, shown, fold, hideErrors, navigate, arch
       }},
       at.until ? {name: say('지금 다시 보기'), icon: 'alarm', run: () => bring(id)} : {name: say('나중에 다시 보기'), icon: 'alarm', page: 'snooze'},
       {name: say('꼬리표'), icon: 'tag', side: chat.label?.name, page: 'label'},
+      {name: say('내보내기'), icon: 'export', page: 'export'},
       {name: say('고르기'), icon: 'todo', run: () => picks.pick(id)},
       ...!desktop && !sheet ? [{name: say('새 탭으로 열기'), icon: 'ext', run: () => { window.open(conversationPath(id), '_blank', 'noopener') }} satisfies Choice] : [],
     ], isIdle(item!) ? [{name: say('대화 보관'), icon: 'archive', run: () => putAway(id)}] : []]

@@ -1,41 +1,89 @@
 import { useState } from 'react'
 import { Dialog } from '@astryxdesign/core/Dialog'
 import { act, actionName, actions, available, keyOf, Keys, offered } from './actions'
-import { conversationPath, projectName, taskPath, type Project, type Task } from './api'
+import { conversationEndpoint, conversationPath, projectName, taskPath, type Project, type Task } from './api'
+import type { Attentions } from './attention'
+import { unmarked } from './ChatOutline'
 import type { Conversation } from './conversation'
 import { useNow } from './Quota'
-import { relative } from './detail'
+import { ago, relative } from './detail'
+import { Icon } from './icons'
 import { usePreferences } from './preferences'
 import { sections } from './route'
 import { SearchList, type Found } from './SearchList'
 import { say } from './text'
+import { useViewWidth } from './useColumns'
 import { useFiles } from './useFiles'
+import { useRead } from './useRead'
+import { useSettled } from './useSettled'
 
-export type FindKind = 'all' | 'chats' | 'tasks' | 'files' | 'actions'
+export type FindKind = 'all' | 'chats' | 'tasks' | 'files' | 'stars' | 'actions'
+
+/** A part of a message: the words that were found and what stands around them, or how it starts. */
+interface Excerpt { conversation: string; event: number; role: 'human' | 'assistant'; at: string; before: string; hit?: string; after?: string }
+interface Excerpts { found: Excerpt[]; error?: string }
+const Words = ({of: {before, hit, after = ''}}: {of: Excerpt}) => <>{unmarked(before)}{hit && <mark>{hit}</mark>}{unmarked(after)}</>
 
 const has = (words: string, query: string) => words.toLowerCase().includes(query)
 
-export default function Find({start, tasks, conversations, projects, repo, openFile, close, navigate}: {
-  start: FindKind; conversations: Conversation[]; tasks: Task[]; projects: Project[]
+// What chats are narrowed by and in which order they come stays until the page is loaded again.
+let narrowed = {waiting: false, archived: false, here: false, made: false}
+
+/** What the marked row leads to: the messages around the one that was found, or the last answer. */
+function Peek({chat, event, query}: {chat: Conversation; event?: number; query: string}) {
+  const now = useNow()
+  const read = useRead<Excerpt[]>(conversationEndpoint(chat.id) + '/around?' + new URLSearchParams(event ? {event: String(event), q: query} : {}), 0)
+  return <div className="find-peek"><b>{chat.title || chat.id}</b>
+    {read?.error && <p role="alert">{read.error}</p>}
+    {read?.data?.map(x => <div key={x.event} className={x.role === 'human' ? 'mine' : ''}><Words of={x}/></div>)}
+    <div className="dim"><Icon name="record"/>{ago(chat.active_at || chat.opened_at, now)}</div></div>
+}
+
+export default function Find({start, tasks, conversations, live, projects, here, repo, openFile, openAt, close, navigate}: {
+  start: FindKind; conversations: Conversation[]; tasks: Task[]; projects: Project[]; live: Attentions
+  /** The project on the screen, empty without one. */
+  here: string
   /** The open conversation's folder. Without a conversation there is no panel to open a file in. */
   repo: string; openFile: (path: string) => void; close: () => void; navigate: (path: string) => void
+  openAt: (id: string, event: number, query?: string) => void
 }) {
   const {save} = usePreferences()
-  const now = useNow()
+  const now = useNow(), wide = useViewWidth() >= 900
   const [kind, setKind] = useState(start)
   const [typed, setTyped] = useState('')
+  const [marked, setMarked] = useState<string>()
+  const [narrow, setNarrow] = useState(narrowed)
+  narrowed = narrow
   // The window stays when another find key is pressed over it.
   const [from, setFrom] = useState(start)
   if (from !== start) {setFrom(start); setKind(start); setTyped('')}
-  const query = typed.trim().toLowerCase()
+  const query = typed.trim().toLowerCase(), settled = useSettled(query)
   const wanted = (k: FindKind) => kind === k || kind === 'all'
   const files = useFiles(repo && wanted('files') && (query || kind === 'files') ? repo : '', query)
   // What is found under all kinds together shows the first few of each.
   const few = <T,>(list: T[]) => kind === 'all' ? list.slice(0, 4) : list
-  const rows: Found[] = []
-  if (wanted('chats')) rows.push(...few(conversations.filter(c => has(c.title || c.id, query) && (query || !c.archived))).map((c): Found => ({
-    id: c.id, icon: 'comment', name: c.title || c.id, detail: projectName(projects, c.playground ? '' : c.repo),
-    side: c.archived ? say('보관됨') : relative(c.active_at, now), run: () => navigate(conversationPath(c.id))})))
+  const by = kind === 'chats' ? narrow : {waiting: false, archived: false, here: false, made: false}
+  const homeOf = (c: Conversation) => c.playground ? '' : c.repo
+  const inside = wanted('chats') && query.length > 1
+  const texts = useRead<Excerpts>(inside && settled === query ? '/api/find?' + new URLSearchParams({q: query, limit: kind === 'all' ? '3' : '30', ...by.here && {project: here},
+    ...by.waiting && {waiting: '1'}, ...by.archived && {archived: '1'}, ...by.made && {made: '1'}}) : '', 0)
+  const stars = useRead<Excerpts>(kind === 'stars' ? '/api/stars?' + new URLSearchParams({q: settled}) : '', 0)
+  const searching = inside && !texts || kind === 'stars' && !stars
+  const chatOf = (id: string) => conversations.find(c => c.id === id)
+  const rows: (Found & {chat?: string; event?: number})[] = []
+  if (wanted('chats')) {
+    const chats = conversations.filter(c => has(c.title || c.id, query) && (by.archived ? c.archived : query || !c.archived)
+      && (!by.waiting || live[c.id]?.state === 'wait') && (!by.here || homeOf(c) === here))
+    if (by.made) chats.sort((a, b) => b.created_at.localeCompare(a.created_at))
+    rows.push(...few(chats).map(c => ({
+      id: c.id, chat: c.id, icon: c.archived ? 'archive' as const : 'comment' as const, name: c.title || c.id, detail: projectName(projects, homeOf(c)),
+      side: c.archived ? say('보관됨') : relative(c.active_at, now), run: () => navigate(conversationPath(c.id))})))
+  }
+  const said = (x: Excerpt, head?: boolean) => ({
+    id: 'said:' + x.event, chat: x.conversation, event: x.event, tall: true, name: chatOf(x.conversation)?.title || x.conversation, detail: <Words of={x}/>, side: relative(x.at, now),
+    head: head && <div className="pick-group">{say('내용')}</div>})
+  if (inside) rows.push(...(texts?.data?.found ?? []).map((x, i) => ({...said(x, !i), icon: x.role === 'human' ? 'user' as const : 'comment' as const, run: () => openAt(x.conversation, x.event, query)})))
+  if (kind === 'stars') rows.push(...(stars?.data?.found ?? []).filter(x => !settled || x.hit || has(chatOf(x.conversation)?.title ?? '', settled)).map(x => ({...said(x), icon: 'star' as const, run: () => openAt(x.conversation, x.event)})))
   if (query && kind === 'all' || kind === 'tasks') rows.push(...few(tasks.filter(t => has(t.id + ' ' + t.title, query))).map((t): Found => ({
     id: t.id, icon: 'later', name: t.id + ' ' + t.title, detail: projectName(projects, t.repo),
     side: t.archived ? say('보관됨') : relative(t.ended_at || t.last_event_at || t.registered_at, now), run: () => navigate(taskPath(t.id, t.origin_conversation))})))
@@ -53,19 +101,29 @@ export default function Find({start, tasks, conversations, projects, repo, openF
     ].filter(r => has(r.name, query)))
   }
   const kinds: [FindKind, string][] = [['all', say('전체')], ['chats', say('대화')], ...tasks.length ? [['tasks', 'Task'] as [FindKind, string]] : [],
-    ...repo ? [['files', say('파일#여럿')] as [FindKind, string]] : [], ['actions', say('동작')]]
+    ...repo ? [['files', say('파일#여럿')] as [FindKind, string]] : [], ['stars', say('별표')], ['actions', say('동작')]]
   function type(value: string) {
     const command = value.startsWith('>')
     if (command) setKind('actions')
     setTyped(command ? value.slice(1) : value)
   }
+  const row = rows.find(r => r.id === marked), chat = wide && row?.chat ? chatOf(row.chat) : undefined
+  const errors = [files?.error, texts?.error, texts?.data?.error, stars?.error, stars?.data?.error].filter(error => error)
+  const toggle = (name: 'waiting' | 'archived' | 'here', label: string) => <button aria-pressed={narrow[name]} onClick={() => setNarrow(n => ({...n, [name]: !n[name]}))}>{label}</button>
   // The window goes first, so what is chosen can take the focus.
   return <Dialog isOpen className="find-win" aria-label={say('찾기')} onOpenChange={open => {if (!open) close()}}>
-    <SearchList label={say('찾기')} placeholder={say('대화, 파일, 동작 찾기')} query={typed} setQuery={type} rows={rows.map(r => ({...r, run: () => {close(); requestAnimationFrame(r.run)}}))}>
-      <div className="find-kinds" role="group" aria-label={say('찾을 것')} onMouseDown={e => e.preventDefault()}>
-        {kinds.map(([id, name]) => <button key={id} aria-pressed={id === kind} onClick={() => setKind(id)}>{name}</button>)}
-        <span className="gap"/><button onClick={() => act('project')}>{say('프로젝트')} <kbd>{keyOf('project')}</kbd></button></div>
-    </SearchList>
-    {files?.error && <p className="pick-none" role="alert">{files.error}</p>}
+    <div className="find-body"><div className="find-main">
+      <SearchList label={say('찾기')} placeholder={say('대화, 파일, 동작 찾기')} query={typed} setQuery={type} onMark={setMarked} rows={rows.map(r => ({...r, run: () => {close(); requestAnimationFrame(r.run)}}))}
+        none={searching ? say('찾는 중…') : undefined}>
+        <div className="find-kinds" role="group" aria-label={say('찾을 것')} onMouseDown={e => e.preventDefault()}>
+          {kinds.map(([id, name]) => <button key={id} aria-pressed={id === kind} onClick={() => setKind(id)}>{name}</button>)}
+          <span className="gap"/><button onClick={() => act('project')}>{say('프로젝트')} <kbd>{keyOf('project')}</kbd></button></div>
+        {kind === 'chats' && <div className="find-kinds find-filters" role="group" aria-label={say('거르기와 순서')} onMouseDown={e => e.preventDefault()}>
+          {toggle('waiting', say('확인 필요'))}{toggle('archived', say('보관한 것'))}{toggle('here', say('이 프로젝트'))}
+          <span className="gap"/>{[false, true].map(made => <button key={String(made)} aria-pressed={narrow.made === made} onClick={() => setNarrow(n => ({...n, made}))}>{made ? say('만든 순') : say('마지막 답 순')}</button>)}</div>}
+      </SearchList>
+      {errors.length > 0 && <p className="pick-none" role="alert">{errors.join('\n')}</p>}
+    </div>
+    {chat && <Peek key={row!.id} chat={chat} event={row!.event} query={settled}/>}</div>
   </Dialog>
 }

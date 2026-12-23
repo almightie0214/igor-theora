@@ -6,7 +6,9 @@ import { Icon, IconButton } from './icons'
 import { say } from './text'
 import { hideTip, ownTip } from './Tips'
 
-const bare = (text: string) => text.replace(/[*`#>|]/g,'').replace(/\s+/g,' ').trim()
+/** Takes the marks of Markdown out of a piece of text. */
+export const unmarked = (text: string) => text.replace(/[*`#>|]/g,'').replace(/\s+/g,' ')
+const bare = (text: string) => unmarked(text).trim()
 
 /** Finds the way in a long chat: a rail with a tick for each word of the person, the list of them, and a line at the top
  * with the word whose answer is being read once it has scrolled away. */

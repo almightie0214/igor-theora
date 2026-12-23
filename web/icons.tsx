@@ -2,7 +2,7 @@ import { useEffect, useState, type ButtonHTMLAttributes, type ComponentProps, ty
 import { IconButton as AstryxIconButton } from '@astryxdesign/core/IconButton'
 
 import {
-  Plus, Terminal, Network, Folder, File, Pin, PinOff, Folders, ListChecks, ListPlus, Pencil, GripVertical,
+  Plus, Terminal, Network, Folder, File, FileDown, Pin, PinOff, Folders, ListChecks, ListPlus, Pencil, GripVertical,
   Eye, EyeOff, Code, Expand, Download, LayoutDashboard, SquarePlus, Minus, Scan,
   MessageSquare, Save, ArrowUp, SquarePen, ArrowRight, Undo2, Paperclip, Square,
   Play, ChevronRight, ChevronLeft, ChevronDown, ChevronUp, RefreshCw, Copy, PanelRight,
@@ -22,7 +22,7 @@ const shapes = {
   plus: Plus, term: Terminal, graph: Network, folder: Folder, file: File, pin: Pin, unpin: PinOff, folders: Folders,
   todo: ListChecks, pencil: Pencil, grip: GripVertical, eye: Eye, eyeOff: EyeOff, code: Code,
   expand: Expand, dl: Download, canvas: LayoutDashboard, tocanvas: SquarePlus, minus: Minus,
-  fit: Scan, comment: MessageSquare, save: Save, send: ArrowUp, newc: SquarePen,
+  fit: Scan, comment: MessageSquare, save: Save, export: FileDown, send: ArrowUp, newc: SquarePen,
   arrow: ArrowRight, undo: Undo2, clip: Paperclip, stop: Square, play: Play,
   chev: ChevronRight, left: ChevronLeft, down: ChevronDown, up: ChevronUp, refresh: RefreshCw,
   copy: Copy, panel: PanelRight, panelOn: PanelRightOn, side: PanelLeft, sideOn: PanelLeftOn, close: X, search: Search,
@@ -60,6 +60,13 @@ export function IconButton({name, label, title = label, disabled, className = ''
 export const copyWords = (text: string, html?: string) => html && typeof ClipboardItem !== 'undefined'
   ? navigator.clipboard.write([new ClipboardItem({'text/plain': new Blob([text], {type: 'text/plain'}), 'text/html': new Blob([html], {type: 'text/html'})})])
   : navigator.clipboard.writeText(text)
+
+/** Copies words that are still being read. Safari takes them only when the write begins with the press. */
+export async function copyLater(words: Promise<string>) {
+  if (typeof ClipboardItem === 'undefined') return navigator.clipboard.writeText(await words)
+  try { await navigator.clipboard.write([new ClipboardItem({'text/plain': words.then(text => new Blob([text], {type: 'text/plain'}))})]) }
+  catch (e) { await words; throw e }
+}
 
 /** Runs a copy and says for a moment that it is done, or that it failed. */
 export function useCopy() {

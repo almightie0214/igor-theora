@@ -2,19 +2,19 @@ import { GrantAccess } from './Sandbox'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { conversationEndpoint, conversationPath, endReason, errorText, isRunning, isStopped, panelPath, request, taskEndpoint, type AccountList, type Task } from './api'
-import { taskDot, type Answer, type Item, type Pending, type Spent, type ToolCall, type View } from './conversation'
+import { decisions, taskDot, type Answer, type Item, type Pending, type Spent, type ToolCall, type View } from './conversation'
 import { Blocked, Packed, Switched } from './ChatLines'
 import { useNow } from './Quota'
 import { ago, dayLabel, failureName, stageNames, timeOf, type Detail } from './detail'
 import { Working } from './Working'
 import { Sources, SpentLine } from './AnswerFoot'
-import { useActions, useOffers } from './actions'
+import { act, useActions, useOffers } from './actions'
 import { CopyButton, Icon, IconButton } from './icons'
 import { FileChips } from './FileChips'
 import { ImageViewer } from './ImageViewer'
 import { LiveMarkdown, Markdown, ReadAloud } from './Markdown'
 import { toHtml } from './marks'
-import { useMenu } from './menu'
+import { useFloating, useMenu } from './menu'
 import { OpenFile } from './FileLink'
 import { QuestionLine } from './Question'
 import { RestoreTurn } from './RestoreTurn'
@@ -22,11 +22,12 @@ import { VisualFigure, type Visual } from './Render'
 import { Selected } from './Selected'
 import { deeds, pagesOf, Steps } from './Steps'
 import { useRead } from './useRead'
+import { ChatFind, type Finding } from './ChatFind'
 import { ChatOutline } from './ChatOutline'
 import type { AddComment } from './Code'
 import type { StreamPart } from './events'
 import { usePreferences, workLevels } from './preferences'
-import { copyAndSay, toast } from './Toast'
+import { copyAndSay, toast, toastFailure } from './Toast'
 import { TurnChanges } from './TurnChanges'
 import { turnRows, type Turn } from './turns'
 import { say } from './text'
@@ -74,8 +75,6 @@ function Notice({item,task,open}: {item: Item; task?: Task; open: (id:string) =>
     {!!keys?.length && <div>{say('마지막 검사에서 실패한 항목 · {list}', {list: Array.from(new Set(keys), failureName).join(' · ')})}</div>}
     {task && <button className="btn" onClick={() => open(task.id)}>{say('패널에서 보기')}</button>}</details>
 }
-const decisions: Record<string,string> = {allow_once:say('이번만 허용함'),conversation:say('이 대화 동안 허용함'),rule:say('늘 허용함'),taken_back:say('허용을 거둠'),lapsed:say('허용이 쓰이지 않고 끝남'),deny:say('거부함'),canceled:say('취소됨'),words:say('말을 보내 거부함')}
-
 export type CardContent = {id: string; title: string; body: ReactNode}
 export type CardPanelProps = {setCard: (content?: CardContent) => void; openCard: (id: string) => void}
 
@@ -101,24 +100,32 @@ function Folded({children}: {children: ReactNode}) {
 }
 
 /** The other ways to copy an answer. last is the newest answer, when this is an older one. */
-function MoreCopies({text,last,address}: {text: string; last?: string; address: string}) {
+function MoreCopies({text,last,address,starred,star}: {text: string; last?: string; address: string; starred: boolean; star: () => void}) {
   const {show,setShow,box,onKeyDown} = useMenu<HTMLSpanElement>()
+  const button = useRef({x: 0, y: 0})
+  useFloating(show, box, button.current, () => box.current?.closest('.chat'), () => setShow(false))
   const choose = (...words: [string,string?]) => {
     setShow(false)
     box.current?.querySelector<HTMLElement>('[aria-haspopup=menu]')?.focus()
     void copyAndSay(...words)
   }
   return <span className="more-copies" ref={box} onKeyDown={onKeyDown}>
-    <IconButton name="more" label={say('다르게 복사')} aria-haspopup="menu" aria-expanded={show} onClick={() => setShow(!show)}/>
+    <IconButton name="more" label={say('다르게 복사')} aria-haspopup="menu" aria-expanded={show} onClick={e => {
+      const {left,bottom} = e.currentTarget.getBoundingClientRect()
+      button.current = {x: left, y: bottom+4}
+      setShow(!show)
+    }}/>
     {show && <span className="menu on card" role="menu" aria-label={say('다르게 복사')}>
+      {/* A phone has no room for one more button under an answer. */}
+      {matchMedia('(max-width: 759.98px)').matches && <button role="menuitem" onClick={() => {setShow(false); star()}}><Icon name="star"/>{starred ? say('별표 떼기') : say('별표')}</button>}
       <button role="menuitem" onClick={() => choose(text,toHtml(text))}><Icon name="copy"/>{say('서식 있는 글로 복사')}</button>
       {last !== undefined && <button role="menuitem" onClick={() => choose(last)}><Icon name="copy"/>{say('마지막 답만 복사')}</button>}
       <button role="menuitem" onClick={() => choose(address)}><Icon name="link"/>{say('메시지 주소 복사')}</button></span>}
   </span>
 }
 
-export function Chat({view,accounts,tasks,current,open,openFile,visual,stream,commandOutput,refresh,anchor,jump,jumpToWord,navigate,filesVersion,addComment}: {
-  addComment: AddComment
+export function Chat({view,finding,setFinding,accounts,tasks,current,open,openFile,visual,stream,commandOutput,refresh,anchor,jump,jumpToWord,navigate,filesVersion,addComment}: {
+  addComment: AddComment; finding?: Finding; setFinding: (finding?: Finding) => void
   commandOutput: string
   openFile?: (path: string, line?: number) => void; visual?: VisualActions; view: View; accounts?: AccountList; tasks: Task[]; current: string; open: (id:string) => void; stream: StreamPart[]; refresh: () => void; anchor: string; jump: number
   jumpToWord: (seq: number) => void; navigate: (path: string) => void; filesVersion: string
@@ -175,16 +182,16 @@ export function Chat({view,accounts,tasks,current,open,openFile,visual,stream,co
     lastPage.current = view.items
   },[view.items])
   const more = !end && (view.words.length > humans.length || older.length > 0 || view.items.length >= 50)
-  async function previous() {
+  async function previous(limit = 50) {
     if (!more || loading.current || !items.length) return
     loading.current = true
     try {
       const before = items[0].id
-      const page = await request<View>(conversationEndpoint(view.id)+'?before='+before,undefined,abort.current.signal)
+      const page = await request<View>(conversationEndpoint(view.id)+'?before='+before+(limit === 50 ? '' : '&limit='+limit),undefined,abort.current.signal)
       const top = rows.find(r => !r.line)?.item.id, node = top && document.getElementById('item-'+top)
       if (node) position.current = {id:top,top:node.getBoundingClientRect().top}
       setOlder(prev => [...page.items,...prev])
-      setEnd(!page.items.length || page.items.length < 50 && humans.length + page.items.filter(it => it.kind === 'human').length >= view.words.length)
+      setEnd(!page.items.length || page.items.length < limit && humans.length + page.items.filter(it => it.kind === 'human').length >= view.words.length)
       setError('')
     } catch (err) { if (!abort.current.signal.aborted) setError(errorText(err)) }
     finally { loading.current = false }
@@ -250,10 +257,10 @@ export function Chat({view,accounts,tasks,current,open,openFile,visual,stream,co
   const latest = view.sent.at(-1) ?? items.findLast(it => it.kind === 'human' || it.kind === 'assistant')
   // What the assistant writes between the calls of one turn reads as one passage: one time and one copy, at its end.
   // Unfolded calls, a drawing or a blocked call in between split it.
-  const passage = new Map<Item, string>(), within = new Set<Item>()
+  const passage = new Map<Item, Item[]>(), within = new Set<Item>()
   let run: Item[] = []
   const closeRun = () => {
-    if (run.length) passage.set(run.at(-1)!, run.map(it => it.text || '').join('\n\n'))
+    if (run.length) passage.set(run.at(-1)!, run)
     for (const it of run.slice(0, -1)) within.add(it)
     run = []
   }
@@ -274,14 +281,27 @@ export function Chat({view,accounts,tasks,current,open,openFile,visual,stream,co
     else if (line || it.kind !== 'tools' || isOpen(turn) || it.calls?.some(c => visual && c.visual || c.request)) closeRun()
   }
   closeRun()
+  const textOf = (it?: Item) => it ? (passage.get(it) ?? [it]).map(part => part.text || '').join('\n\n') : ''
   const lastAnswer = items.findLast(it => it.kind === 'assistant')
-  useActions({copyAnswer: lastAnswer && (() => {const text = passage.get(lastAnswer)!; void copyAndSay(text,toHtml(text))})})
+  // What was starred here since the page read it.
+  const [stars,setStars] = useState<Record<number,boolean>>({})
+  const isStarred = (it: Item) => stars[it.id] ?? !!it.starred
+  async function star(it: Item) {
+    const starred = (passage.get(it) ?? [it]).filter(isStarred), on = !starred.length, events = on ? [it.id] : starred.map(part => part.id)
+    const show = (on: boolean) => setStars(was => ({...was,...Object.fromEntries(events.map(id => [id,on]))}))
+    show(on)
+    try { await request(conversationEndpoint(view.id)+'/stars',{events,on},undefined,'PUT') }
+    catch (err) { show(!on); toastFailure(err) }
+  }
+  useActions({copyAnswer: lastAnswer && (() => {const text = textOf(lastAnswer); void copyAndSay(text,toHtml(text))})})
   function messageMeta(it: Item) {
+    const starred = (passage.get(it) ?? [it]).some(isStarred)
     return <span className="message-meta">
       <time dateTime={it.recorded_at}>{timeOf(it.recorded_at)}{it === latest && <Elapsed at={it.recorded_at}/>}</time>
       {ends.has(it) && <SpentLine spent={ends.get(it)!.spent} model/>}
-      <CopyButton text={passage.get(it) ?? it.text ?? ''} label={it.kind === 'human' ? say('내 메시지 복사') : say('답변 복사')}/>
-      {it.kind === 'assistant' && <MoreCopies text={passage.get(it) ?? ''} last={it === lastAnswer ? undefined : passage.get(lastAnswer!)}
+      {it.id > 0 && <IconButton name="star" className="starb" label={starred ? say('별표 떼기') : say('별표')} aria-pressed={starred} onClick={() => void star(it)}/>}
+      <CopyButton text={textOf(it)} label={it.kind === 'human' ? say('내 메시지 복사') : say('답변 복사')}/>
+      {it.kind === 'assistant' && <MoreCopies text={textOf(it)} last={it === lastAnswer ? undefined : textOf(lastAnswer)} starred={starred} star={() => void star(it)}
         address={location.origin+conversationPath(view.id)+'#item-'+it.id}/>}
     </span>
   }
@@ -355,6 +375,10 @@ export function Chat({view,accounts,tasks,current,open,openFile,visual,stream,co
     redraw(() => {setTurned(!turned); setChosen({})})
     toast(allOpen ? say('작업 과정을 접었습니다') : say('작업 과정을 모두 펼쳤습니다'))
   })})
+  useActions({findHere: () => {
+    const picked = getSelection()!.toString().trim()
+    setFinding({chat: view.id, query: picked && !picked.includes('\n') && picked.length < 200 ? picked : finding?.query ?? '', n: (finding?.n ?? 0) + 1})
+  }})
   useOffers(() => workLevels.map(([id,name]) => ({id: 'work:'+id, icon: 'rows', name: say('작업 과정: {name}', {name}),
     run: () => redraw(() => {setTurned(false); setChosen({}); void save({work: id})})})))
   /** Shuts the turn being read and shows the line it was opened with. */
@@ -381,7 +405,7 @@ export function Chat({view,accounts,tasks,current,open,openFile,visual,stream,co
         if (box.scrollTop < 48) void previous()
       }}>
         {/* What opens under the pointer grows down from there, so the page does not follow its end. */}
-        <div onClickCapture={e => {if ((e.target as Element).closest('.toolsum,.wk,.hid,.packed')) bottom.current = false}}>{error && <button className="btn" onClick={previous}>{say('{error} · 다시 읽기', {error})}</button>}
+        <div onClickCapture={e => {if ((e.target as Element).closest('.toolsum,.wk,.hid,.packed')) bottom.current = false}}>{error && <button className="btn" onClick={() => void previous()}>{say('{error} · 다시 읽기', {error})}</button>}
           {drawn}
           {view.sent.map(it => <div key={'sent-'+it.seq}>{content(it,undefined,true)}</div>)}
           {/* Each message the agent writes between tool calls is its own paragraph, with when it began. */}
@@ -392,6 +416,18 @@ export function Chat({view,accounts,tasks,current,open,openFile,visual,stream,co
       </div>
       {!!view.words.length && <ChatOutline chat={chat} words={view.words} loaded={humans.length} changed={changed} jump={jumpToWord} fold={fold}/>}
       <Selected chat={chat} add={(quote,text='') => addComment({path:'',line:0,turn:'',quote,text})}/>
+      {finding && <ChatFind key={finding.n} chat={chat} finding={finding} first={items[0]?.id ?? 0} more={more} load={() => void previous(200)} close={() => {
+        setFinding()
+        if (!matchMedia('(pointer: coarse)').matches) act('box')
+      }} reveal={range => {
+        const box = chat.current!, place = range.getBoundingClientRect(), {top,bottom: end,height} = box.getBoundingClientRect()
+        // Earlier items just came in, and the place that was read is not held for this one.
+        const moved = position.current
+        position.current = undefined
+        if (!moved && place.top >= top+60 && place.bottom <= end-30) return
+        bottom.current = false
+        box.scrollTop += place.top-top-height/3
+      }}/>}
       {away && <button className="chat-bottom" aria-label={say('맨 아래로')} title={say('맨 아래로')} onClick={follow}>
         <Icon name="down"/>{(working || stream.length > 0) && <i className="dot run"/>}
       </button>}

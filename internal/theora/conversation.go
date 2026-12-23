@@ -128,6 +128,7 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 		mux.HandleFunc(route, a.jsonHandler(fn))
 	}
 	a.draftRoutes(mux)
+	a.findRoutes(mux)
 	a.placeRoutes(mux)
 	mux.HandleFunc("GET /api/conversations/{id}/images/{name}", a.conversationImage)
 	mux.HandleFunc("GET /api/conversations/{id}/files/{name}", a.conversationFile)
