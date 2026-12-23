@@ -57,9 +57,10 @@ type consoleAPI struct {
 	mcpTests               map[string]mcpTest
 	mcpLogging, mcpStates  map[string]*mcpLoginWait
 	lastPushFailure        *pushFailure
-	notices                map[string]Notice // what the phones were told of and still waits
-	touched                time.Time         // when the person last touched a screen
-	workChanged            chan struct{}     // work may have begun or ended, or how long the PC stays awake was chosen
+	notices                map[string]Notice             // what the phones were told of and still waits
+	telling                map[string]context.CancelFunc // ends what tells of an item, used under the lock of the states only
+	touched                time.Time                     // when the person last touched a screen
+	workChanged            chan struct{}                 // work may have begun or ended, or how long the PC stays awake was chosen
 }
 
 const firstConsolePort = 7317
@@ -201,7 +202,7 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 	if client != nil {
 		pushClient.Transport = client.Transport
 	}
-	api := &consoleAPI{output: output, db: db, home: home, executable: executable, profile: profile, addr: addr, changed: make(chan struct{}), streams: map[chan string]bool{}, notices: map[string]Notice{}, workChanged: make(chan struct{}, 1), client: &pushClient, providerClient: client}
+	api := &consoleAPI{output: output, db: db, home: home, executable: executable, profile: profile, addr: addr, changed: make(chan struct{}), streams: map[chan string]bool{}, notices: map[string]Notice{}, telling: map[string]context.CancelFunc{}, workChanged: make(chan struct{}, 1), client: &pushClient, providerClient: client}
 	ctx, cancel := context.WithCancel(ctx)
 	api.ctx = ctx
 	if err := api.openConversations(ctx); err != nil {

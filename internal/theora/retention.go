@@ -192,7 +192,7 @@ func (a *consoleAPI) restoreItem(ctx context.Context, item store.ArchiveItem) er
 	if err = p.restore(ctx, a.db, item.PackHash); err != nil {
 		return lang.Errorf("%s 되살리기 실패: %w", item.ID, err)
 	}
-	a.attend(item.ID)
+	a.attended(a.conversations.Restored(item.ID))
 	return nil
 }
 

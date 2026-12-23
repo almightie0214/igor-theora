@@ -24,8 +24,10 @@ func (a *consoleAPI) publishAttention(changed map[string]conversation.AttentionC
 	a.send(attentionFrame(false, items), stirred)
 }
 
-func (a *consoleAPI) attend(ids ...string) {
-	if err := a.conversations.Attend(ids...); err != nil && a.ctx.Err() == nil {
+func (a *consoleAPI) attend(id string) { a.attended(a.conversations.Attend(id)) }
+
+func (a *consoleAPI) attended(err error) {
+	if err != nil && a.ctx.Err() == nil {
 		a.output.report(lang.Textf("대화 상태 확인 실패"), err)
 	}
 }

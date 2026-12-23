@@ -20,20 +20,20 @@ type Attention struct {
 	Line  string `json:"line,omitempty"`
 	Ask   string `json:"ask,omitempty"`   // the open question, which only an answer settles
 	Until string `json:"until,omitempty"` // when a conversation the person put off comes back: a time, or answer. Until then it does not wait
-	news  int64  // the event that told the person something: the open question, the error or the last answer. 0 at work
+	news  int64  // what last told the person something: the event of the open question, the error or the last answer, or the end of the Task
 }
 
 // AttentionChange is what an item showed before and shows now, nil when it was not there or is gone.
-type AttentionChange struct{ Before, Now *Attention }
+type AttentionChange struct {
+	Before, Now *Attention
+	// News says that the item waits for something the person was not told of, or that the time came which the person put it
+	// off to. What waits again by the person's own act is no news.
+	News bool
+}
 
 // Stirred reports more than a new line or time.
 func (c AttentionChange) Stirred() bool {
 	return c.Before == nil || c.Now == nil || c.Before.State != c.Now.State || c.Before.Kind != c.Now.Kind || c.Before.Ask != c.Now.Ask
-}
-
-// Waits reports that the item began to wait for the person, or waits for something new.
-func (c AttentionChange) Waits() bool {
-	return c.Now != nil && c.Now.State == "wait" && (c.Before == nil || c.Before.State != "wait" || c.Before.Since != c.Now.Since || c.Before.Ask != c.Now.Ask)
 }
 
 // Attentions is what every live conversation and Task shows now.
@@ -44,7 +44,12 @@ func (e *Engine) Attentions() map[string]Attention {
 }
 
 // Attend works out again what the given conversations and Tasks show and tells what changed.
-func (e *Engine) Attend(ids ...string) error {
+func (e *Engine) Attend(ids ...string) error { return e.attend(ids, false) }
+
+// Restored attends to an item that came back from the archive. What it told before is no news.
+func (e *Engine) Restored(id string) error { return e.attend([]string{id}, true) }
+
+func (e *Engine) attend(ids []string, restored bool) error {
 	if len(ids) == 0 {
 		return nil
 	}
@@ -64,11 +69,16 @@ func (e *Engine) Attend(ids ...string) error {
 	}
 	for id, a := range now {
 		before, had := e.attention[id]
+		fresh := a.news > before.news
+		if a.Ask != "" {
+			fresh = a.Ask != before.Ask
+		}
+		a.news = max(a.news, before.news) // At work it tells nothing, and what it told stays told.
 		if before == a {
 			continue
 		}
 		e.attention[id] = a
-		change := AttentionChange{Now: &a}
+		change := AttentionChange{Now: &a, News: a.State == "wait" && !restored && (fresh || came(before.Until))}
 		if had {
 			change.Before = &before
 		}
@@ -252,7 +262,7 @@ func taskAttention(language lang.Language, t store.TaskSummary) Attention {
 	if t.End == nil {
 		return Attention{State: "seen", Since: t.CreatedAt}
 	}
-	a := Attention{State: "seen", Since: t.End.RecordedAt, Line: store.Line(t.End.Reason, 300)}
+	a := Attention{State: "seen", Since: t.End.RecordedAt, Line: store.Line(t.End.Reason, 300), news: t.End.ID}
 	if t.End.Kind == "landing" {
 		a.Line = store.Line(t.End.Choice, 300)
 	}

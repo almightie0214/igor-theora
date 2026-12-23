@@ -42,6 +42,7 @@ type TaskSummary struct {
 
 // TaskEnd is the last landing or stop of a Task. Unseen says that nobody has looked at it and no conversation reports it.
 type TaskEnd struct {
+	ID                               int64
 	Kind, Choice, Reason, RecordedAt string
 	Unseen                           bool
 }
@@ -51,7 +52,7 @@ func (s *Store) summaries(db queryer, clause string, args ...any) ([]TaskSummary
 		(SELECT coalesce(max(number),0) FROM rounds WHERE task_id=t.id),
 		`+taskTotals+`,
 		(SELECT count(*) FROM decisions WHERE task_id=t.id AND notified=0),
-		(SELECT json_object('Kind',kind,'Choice',choice,'Reason',reason,'RecordedAt',recorded_at,'Unseen',json(iif(notified=0,'true','false'))) FROM decisions WHERE task_id=t.id AND kind IN ('landing','stop') ORDER BY id DESC LIMIT 1)
+		(SELECT json_object('ID',id,'Kind',kind,'Choice',choice,'Reason',reason,'RecordedAt',recorded_at,'Unseen',json(iif(notified=0,'true','false'))) FROM decisions WHERE task_id=t.id AND kind IN ('landing','stop') ORDER BY id DESC LIMIT 1)
 		 ,coalesce(t.title,''),
  (SELECT nullif(choice,'reset') FROM decisions WHERE task_id=t.id AND kind='intervention' ORDER BY rowid DESC LIMIT 1),
  (SELECT recorded_at FROM events WHERE task_id=t.id AND kind='task_status' AND summary='등록함' ORDER BY id LIMIT 1),

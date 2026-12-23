@@ -2,6 +2,7 @@ package theora
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"maps"
 	"net/http"
@@ -43,17 +44,26 @@ func (a *consoleAPI) attentionChanged(changed map[string]conversation.AttentionC
 		if c.Stirred() {
 			a.checkAwake()
 		}
-		if c.Waits() {
-			a.wg.Go(func() { a.tell(id, *c.Now) })
+		if !c.News && c.Now != nil && c.Now.State == "wait" {
+			continue
+		}
+		if stop := a.telling[id]; stop != nil {
+			stop()
+			delete(a.telling, id)
+		}
+		if c.News {
+			ctx, stop := context.WithCancel(a.ctx)
+			a.telling[id] = stop
+			a.wg.Go(func() { defer stop(); a.tell(ctx, id, *c.Now) })
 		}
 	}
 }
 
 // tell reaches the person outside the screen. Only an answer can wait: for the person to see it by themselves, and with
 // the phones until they have left the screen.
-func (a *consoleAPI) tell(id string, at conversation.Attention) {
+func (a *consoleAPI) tell(ctx context.Context, id string, at conversation.Attention) {
 	answer := at.Kind == "answer"
-	if answer && !a.stillWaits(id, at, answerDelay) {
+	if answer && !stillWaits(ctx, answerDelay) {
 		return
 	}
 	n, err := a.noticeOf(id, at)
@@ -71,22 +81,21 @@ func (a *consoleAPI) tell(id string, at conversation.Attention) {
 		if left <= 0 {
 			break
 		}
-		if !a.stillWaits(id, at, left) {
+		if !stillWaits(ctx, left) {
 			return
 		}
 	}
 	a.push(n)
 }
 
-// stillWaits reports, after the time, whether the item waits for the person as it did.
-func (a *consoleAPI) stillWaits(id string, at conversation.Attention, after time.Duration) bool {
+// stillWaits reports, after the time, whether what is to be told still waits: its end cancels the context.
+func stillWaits(ctx context.Context, after time.Duration) bool {
 	select {
-	case <-a.ctx.Done():
+	case <-ctx.Done():
 		return false
 	case <-time.After(after):
+		return true
 	}
-	now := a.conversations.Attentions()[id]
-	return now.State == "wait" && now.Since == at.Since && now.Ask == at.Ask
 }
 
 func (a *consoleAPI) noticeOf(id string, at conversation.Attention) (Notice, error) {
