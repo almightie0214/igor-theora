@@ -56,7 +56,7 @@ class Draft {
   begins?: Start
   /** Words aside that go for good once the way back has passed. */
   private leaving = new Set<number>()
-  /** A new conversation has a number while the server keeps its words, and a Task if it is about one. */
+  /** A new conversation has a number once the server has kept its words, and a Task if it is about one. */
   constructor(private path: string, public number = 0, readonly task?: string) {}
 
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener) } }
@@ -71,12 +71,11 @@ class Draft {
     this.queue = this.queue.then(work).then(() => { if (this.state.error) this.set({error: ''}) }, e => this.set({error: errorText(e)}))
   }
 
-  private numbered(number = 0) {
-    if (this.task === undefined || number === this.number) return
+  /** The number stays when the box is emptied. With it goes the address, which the person may have open beside that of another box. */
+  private numbered(number?: number) {
+    if (this.task === undefined || !number || number === this.number) return
     const was = this.number
     this.number = number
-    // What was just emptied is the empty box from here on.
-    if (!number) starts = [...starts.filter(d => d !== this), this]
     this.set({})
     // The address follows the number, so a reload finds the words again.
     if (!this.task) renamed(startPath(was), startPath(number))
@@ -101,7 +100,7 @@ class Draft {
 
   /** Reads what another device or an earlier visit left. Words typed here and not saved yet stay, and the others wait aside. */
   load = () => this.run(async () => {
-    const {input, stash, start} = await request<Kept>(this.path + (this.number ? '?box=' + this.number : this.task ? '?task=' + encodeURIComponent(this.task) : ''))
+    const {input, stash, start} = await request<Kept>(this.path + (this.task ? '?task=' + encodeURIComponent(this.task) : this.number ? '?box=' + this.number : ''))
     this.numbered(input.id)
     if (start && JSON.stringify(this.state.start) === this.chosen) {
       this.chosen = JSON.stringify(start)
@@ -216,7 +215,6 @@ class Draft {
       const {words} = this.state
       await post(words)
       this.kept = JSON.stringify(none)
-      this.numbered()
       if (!stay) this.restart()
       // What was added while the words were on their way stays for the next ones.
       const now = this.state.words, text = words.text.trimEnd()
@@ -241,11 +239,11 @@ export function draftOf(conversation: string) {
   return draft
 }
 
-let starts: Draft[] = []
-/** The words for a new conversation by their number, or by the Task it is about. Zero is the box the server keeps
- * nothing of: an empty one, or one whose words it does not have yet. */
+const starts: Draft[] = []
+/** The words for a new conversation by their number, or by the Task it is about. Zero is the one box the server has not
+ * numbered yet: an empty one, or one whose words it does not have. */
 export function startOf(number: number, task = '') {
-  let draft = starts.findLast(d => d.task === task && (task || d.number === number))
+  let draft = starts.find(d => d.task === task && (task || d.number === number))
   if (!draft) starts.push(draft = new Draft('/api/drafts', number, task))
   return draft
 }

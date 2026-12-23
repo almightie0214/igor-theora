@@ -84,9 +84,11 @@ if (page.layout) settle(page.layout)
 
 /** Shows what this window or the last of its kind showed, without what is gone, and then the address the person asked for. */
 export function begin(exists: (address: string) => boolean, last?: unknown) {
-  const from = reloaded ? kept!.layout : last, fits = isLayout(from), gone = (address: string) => !exists(address), panel = history.state?.panel
+  const from = reloaded ? kept!.layout : last, fits = isLayout(from), panel = history.state?.panel
+  // A new conversation without words is an empty one, not one that is gone.
+  const gone = (address: string) => !readScreen(address).start && !exists(address)
   let layout = fits ? shut(from, gone).layout : blank
-  if (!covered() && here() !== '/' && (!own() || exists(readScreen(here()).side))) layout = go(layout, here(), own() ? panel && panelWithout(panel, gone) : panelOf(here()))
+  if (!covered() && here() !== '/' && (!own() || !gone(readScreen(here()).side))) layout = go(layout, here(), own() ? panel && panelWithout(panel, gone) : panelOf(here()))
   // Tabs that could not be read stay on the server until the person goes somewhere here.
   saved = JSON.stringify(fits ? from : layout)
   settle(layout)
