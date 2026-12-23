@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"regexp"
 	"strings"
 	"time"
@@ -229,7 +230,11 @@ func (c *client) permit(active bool, t ToolCall) (bool, error) {
 	}
 	c.busy.Store(true)
 	defer c.busy.Store(false)
-	return c.turn.Permit(t)
+	allow, err := c.turn.Permit(c.alive, t)
+	if c.alive.Err() != nil && c.ctx.Err() == nil {
+		return false, io.EOF
+	}
+	return allow, err
 }
 func (c *client) update(data json.RawMessage) error {
 	var u struct {

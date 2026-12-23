@@ -41,7 +41,7 @@ func (w *Worker) receive(dec *json.Decoder, reader *os.File) {
 			continue
 		}
 		if c := w.commands[res.Finished]; c != nil {
-			c.active = false
+			c.end()
 		}
 		finished := w.finished
 		ch := w.pending[res.ID]
@@ -65,13 +65,13 @@ func (w *Worker) send(req request) (<-chan response, error) {
 	}
 	switch req.Op {
 	case "run", "background":
-		cmd := &runningCommand{line: req.Line, active: true}
+		cmd := &runningCommand{line: req.Line, ended: make(chan struct{})}
 		if req.PrintOutput {
 			cmd.printed = req.Printed
 		}
 		w.commands[req.ID] = cmd
 	case "spawn":
-		w.commands[req.ID] = &runningCommand{line: strings.Join(req.Argv, " "), active: true}
+		w.commands[req.ID] = &runningCommand{line: strings.Join(req.Argv, " "), ended: make(chan struct{})}
 	}
 	w.pending[req.ID] = ch
 	w.mu.Unlock()

@@ -125,7 +125,9 @@ func (e *failure) classify() error {
 }
 
 type client struct {
-	ctx       context.Context
+	ctx context.Context
+	// alive also ends with the CLI's process: whatever it asked has nobody to read the answer then.
+	alive     context.Context
 	writer    *json.Encoder
 	reader    *bufio.Scanner
 	sendMu    sync.Mutex
@@ -212,12 +214,16 @@ func (c *client) connect(cmd Command, dir string, stall time.Duration, fn func(*
 	if err != nil {
 		return lang.Errorf("%w: %s 실행 실패: %w", codex.ErrProviderUnavailable, cmd.Provider.ID, err)
 	}
-	finished, watched := make(chan struct{}), make(chan struct{})
+	alive, gone := context.WithCancel(ctx)
+	c.alive = alive
+	var result sandbox.ManagedExit
+	finished, watched, exited := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	go func() { defer close(watched); c.watch(stop, finished) }()
+	go func() { defer close(exited); defer gone(); result = <-exit }()
 	err = fn(c)
 	close(finished)
 	stop()
-	result := <-exit
+	<-exited
 	<-watched
 	if ctx.Err() != nil {
 		err = ctx.Err()

@@ -25,19 +25,23 @@ type networkEntry struct {
 	ready  chan struct{}
 	allow  bool
 	reason string
+	void   bool // whoever asked went away before it was decided
 }
 
 func (m *NetworkMemory) Decide(ctx context.Context, host string, port int, decide func() (bool, string)) (bool, string) {
 	key := net.JoinHostPort(host, strconv.Itoa(port))
 	m.mu.Lock()
-	if entry := m.entries[key]; entry != nil {
+	for entry := m.entries[key]; entry != nil; entry = m.entries[key] {
 		m.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return false, ctx.Err().Error()
 		case <-entry.ready:
-			return entry.allow, entry.reason
+			if !entry.void {
+				return entry.allow, entry.reason
+			}
 		}
+		m.mu.Lock()
 	}
 	if m.entries == nil {
 		m.entries = make(map[string]*networkEntry)
@@ -48,6 +52,7 @@ func (m *NetworkMemory) Decide(ctx context.Context, host string, port int, decid
 	entry.allow, entry.reason = decide()
 	m.mu.Lock()
 	if ctx.Err() != nil {
+		entry.void = true
 		delete(m.entries, key)
 	}
 	close(entry.ready)
@@ -68,8 +73,24 @@ func (m *NetworkMemory) Forget(match func(host string) bool) {
 type runningCommand struct {
 	printed func([]byte)
 	line    string
-	active  bool
+	ended   chan struct{}
 	denied  []string
+}
+
+func (c *runningCommand) active() bool {
+	select {
+	case <-c.ended:
+		return false
+	default:
+		return true
+	}
+}
+
+// end lets go of what waits for the command. The caller holds the worker's lock.
+func (c *runningCommand) end() {
+	if c.active() {
+		close(c.ended)
+	}
 }
 
 // joinNotes puts the client's blocked connections before the worker's own note:
@@ -85,6 +106,7 @@ func (w *Worker) commandResult(id uint64, result *Result, done bool) {
 		result.Note = joinNotes(result.Note, c.denied)
 		c.denied = nil
 		if done {
+			c.end()
 			delete(w.commands, id)
 		}
 	}
@@ -137,7 +159,7 @@ func (w *Worker) answerNetwork(ctx context.Context, q networkQuery, policy netwo
 	var lines []string
 	for _, id := range slices.Sorted(maps.Keys(w.commands)) {
 		c := w.commands[id]
-		if c.active {
+		if c.active() {
 			active = append(active, c)
 			lines = append(lines, c.line)
 		}
@@ -145,7 +167,20 @@ func (w *Worker) answerNetwork(ctx context.Context, q networkQuery, policy netwo
 	w.mu.Unlock()
 	allow, reason := false, "접속 판정 없음"
 	if policy != nil {
-		allow, reason = policy(ctx, q.Host, q.Port, lines)
+		// The launcher does not say which command connects, so the question stays while any of them can use the answer.
+		asked, close := context.WithCancel(ctx)
+		go func() {
+			defer close()
+			for _, c := range active {
+				select {
+				case <-c.ended:
+				case <-asked.Done():
+					return
+				}
+			}
+		}()
+		allow, reason = policy(asked, q.Host, q.Port, lines)
+		close()
 	}
 	w.mu.Lock()
 	if !allow {

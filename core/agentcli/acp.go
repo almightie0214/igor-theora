@@ -18,9 +18,9 @@ type Turn struct {
 	Request             codex.Request
 	Tools               []codex.ToolSpec
 	Stall               time.Duration
-	// Invoke's context ends when the agent stops waiting for that call.
+	// The context of Invoke and Permit ends when the agent stops waiting for that call.
 	Invoke  func(ctx context.Context, name, args string) (ToolResult, error)
-	Permit  func(ToolCall) (bool, error)
+	Permit  func(context.Context, ToolCall) (bool, error)
 	Observe func(ToolCall, string) error
 	// Said takes the words the agent wrote before a tool call, ahead of that call.
 	Said func(string) error

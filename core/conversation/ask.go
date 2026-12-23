@@ -76,6 +76,9 @@ func (l *live) ask(ctx context.Context, p *Pending) (string, error) {
 		return "", ctx.Err()
 	}
 	defer func() { <-l.askSlot }()
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	ans := make(chan askResult, 1)
 	summary, status := p.Summary, "답 기다림"
 	record := *p
@@ -112,7 +115,6 @@ func (l *live) ask(ctx context.Context, p *Pending) (string, error) {
 		}
 		err := l.Store.ConversationEvent(l.c.ID, "answer", p.Kind, "물음 취소", map[string]string{"id": p.ID, "decision": "canceled"})
 		l.closeAsk()
-		l.resumeWork()
 		return "", errors.Join(ctx.Err(), err)
 	}
 }
@@ -147,21 +149,23 @@ func (l *live) finishAsk(decision string, data map[string]any, reply askResult) 
 	if err := l.Store.ConversationEvent(l.c.ID, "answer", p.Kind, text, data); err != nil {
 		return err
 	}
+	asked := l.answer
+	l.closeAsk()
+	asked <- reply
+	return nil
+}
+
+// closeAsk forgets the open ask and the files attached for its answer, and the conversation goes on as it was: at work, or
+// resting when a background command had asked. The caller holds the live session lock.
+func (l *live) closeAsk() {
+	l.dropDraftFiles(filepath.Join(l.c.Dir, draftFolder), store.HumanWord{Files: l.pending.attached})
+	l.pending, l.answer = nil, nil
 	l.resumeWork()
 	if l.idle {
 		l.status("idle", "기다림")
 	} else {
 		l.status("working", "일하는 중")
 	}
-	l.answer <- reply
-	l.closeAsk()
-	return nil
-}
-
-// closeAsk forgets the open ask and the files attached for its answer. The caller holds the live session lock.
-func (l *live) closeAsk() {
-	l.dropDraftFiles(filepath.Join(l.c.Dir, draftFolder), store.HumanWord{Files: l.pending.attached})
-	l.pending, l.answer = nil, nil
 }
 
 func (e *Engine) Reply(id, pid string, a Answer) error {

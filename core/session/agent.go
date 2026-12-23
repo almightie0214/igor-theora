@@ -304,7 +304,7 @@ func toolPaths(t agentcli.ToolCall) []string {
 	return paths
 }
 
-func (a *agentTurn) permission(t agentcli.ToolCall) (bool, error) {
+func (a *agentTurn) permission(ctx context.Context, t agentcli.ToolCall) (bool, error) {
 	if a.cliEnd.Reason != "" || a.err != nil || a.verdict != nil {
 		return false, nil
 	}
@@ -321,7 +321,7 @@ func (a *agentTurn) permission(t agentcli.ToolCall) (bool, error) {
 	if a.hostOnly || a.Role == "orchestrator" || a.Role == "reader" {
 		return false, nil
 	}
-	return a.nativePermission(t)
+	return a.nativePermission(ctx, t)
 }
 
 // nativeCall is what an agent CLI gave its own tool. args keeps all of it, with the command and the folder under the
@@ -376,7 +376,7 @@ func NativeShell(input string) (string, error) {
 	return c.shell()
 }
 
-func (a *agentTurn) nativePermission(t agentcli.ToolCall) (bool, error) {
+func (a *agentTurn) nativePermission(ctx context.Context, t agentcli.ToolCall) (bool, error) {
 	call, ok := readNative(string(t.RawInput))
 	name := strings.ToLower(t.Kind)
 	switch name {
@@ -392,27 +392,27 @@ func (a *agentTurn) nativePermission(t agentcli.ToolCall) (bool, error) {
 	if !ok || call.command != "" && name != "shell" {
 		return false, nil
 	}
-	ok, err := a.checkNative(t, name, call)
+	ok, err := a.checkNative(ctx, t, name, call)
 	if ok && a.Role == "assistant" && name != "read" && a.BeforeNativeChange != nil {
-		if err = a.BeforeNativeChange(a.ctx); err != nil {
+		if err = a.BeforeNativeChange(ctx); err != nil {
 			return false, errors.Join(lang.Errorf("변경 전 백업 실패"), err)
 		}
 	}
 	return ok, err
 }
 
-func (a *agentTurn) checkNative(t agentcli.ToolCall, name string, call nativeCall) (bool, error) {
+func (a *agentTurn) checkNative(ctx context.Context, t agentcli.ToolCall, name string, call nativeCall) (bool, error) {
 	paths := toolPaths(t)
 	if strings.EqualFold(t.Kind, "move") {
 		return false, nil
 	}
 	if name == "shell" {
-		return a.nativeShell(t, call, len(paths))
+		return a.nativeShell(ctx, t, call, len(paths))
 	}
-	return a.nativeFiles(t, name, paths)
+	return a.nativeFiles(ctx, t, name, paths)
 }
 
-func (a *agentTurn) nativeShell(t agentcli.ToolCall, call nativeCall, count int) (bool, error) {
+func (a *agentTurn) nativeShell(ctx context.Context, t agentcli.ToolCall, call nativeCall, count int) (bool, error) {
 	if strings.TrimSpace(call.command) == "" || count > 1 {
 		return false, nil
 	}
@@ -424,10 +424,10 @@ func (a *agentTurn) nativeShell(t agentcli.ToolCall, call nativeCall, count int)
 	if err != nil {
 		return false, err
 	}
-	return a.permitAssistant(t, "shell", args)
+	return a.permitAssistant(ctx, t, "shell", args)
 }
 
-func (a *agentTurn) nativeFiles(t agentcli.ToolCall, name string, paths []string) (bool, error) {
+func (a *agentTurn) nativeFiles(ctx context.Context, t agentcli.ToolCall, name string, paths []string) (bool, error) {
 	if len(paths) == 0 || name == "read" && len(paths) != 1 || paths[0] == "" {
 		return false, nil
 	}
@@ -446,18 +446,18 @@ func (a *agentTurn) nativeFiles(t agentcli.ToolCall, name string, paths []string
 		if err != nil {
 			return false, err
 		}
-		if ok, err := a.permitAssistant(t, name, string(args)); err != nil || !ok {
+		if ok, err := a.permitAssistant(ctx, t, name, string(args)); err != nil || !ok {
 			return false, err
 		}
 	}
 	return true, nil
 }
 
-func (a *agentTurn) permitAssistant(t agentcli.ToolCall, name, args string) (bool, error) {
+func (a *agentTurn) permitAssistant(ctx context.Context, t agentcli.ToolCall, name, args string) (bool, error) {
 	if a.Permit == nil {
 		return false, nil
 	}
-	out, err := a.Permit(a.ctx, codex.Item{Kind: "function_call", CallID: a.nativeID(t), Name: name, Arguments: args},
+	out, err := a.Permit(ctx, codex.Item{Kind: "function_call", CallID: a.nativeID(t), Name: name, Arguments: args},
 		Aid{Change: func(context.Context) *linediff.Change { return t.Change }, Agent: a.agent})
 	if err != nil || out != "" {
 		return false, err
