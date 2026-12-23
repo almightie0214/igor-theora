@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"cmp"
+	"errors"
 	"maps"
 	"strings"
 	"time"
@@ -122,27 +123,27 @@ func (e *Engine) Snooze(id, until string) error {
 
 // Follow attends to what changed in the store after the cursor and moves it. A Task whose process died is stopped here
 // first. A waiting Task is read again without a new event, for theora status can show it to the person elsewhere, and so is
-// a conversation whose time came while the PC slept.
+// a conversation whose time came while the PC slept. A Task that cannot be stopped is told of and holds up nothing else.
 func (e *Engine) Follow(after int64) (int64, error) {
-	dead, err := e.Store.DeadRuns()
-	if err != nil {
-		return after, err
-	}
-	for _, id := range dead {
+	open, failed := e.Store.OpenRuns()
+	for _, id := range open {
 		if err := taskloop.EndDeadRun(e.Store, id); err != nil {
-			return after, err
+			failed = errors.Join(failed, lang.Errorf("Task %s 멈춤 기록 실패: %w", id, err))
 		}
 	}
 	ids, next, err := e.Store.ChangedItems(after)
 	if err != nil {
-		return after, err
+		return after, errors.Join(failed, err)
 	}
 	for id, a := range e.Attentions() {
 		if a.State == "wait" && strings.HasPrefix(id, "T-") || came(a.Until) {
 			ids = append(ids, id)
 		}
 	}
-	return next, e.Attend(ids...)
+	if err := e.Attend(ids...); err != nil {
+		return after, errors.Join(failed, err)
+	}
+	return next, failed
 }
 
 // See marks what the conversations and Tasks last told as seen.

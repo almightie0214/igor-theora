@@ -38,7 +38,7 @@ type consoleAPI struct {
 	profile                string
 	mu                     sync.Mutex
 	changed                chan struct{}
-	waitErr                error
+	watchErr               error // why the screens may be late, written by watch only
 	client                 *http.Client
 	judgeProblems          judge.Problems
 	providerClient         *http.Client
@@ -341,28 +341,57 @@ func publishPort(f *os.File, port uint16) error {
 	return f.Truncate(int64(1 + len(data)))
 }
 
+// watch keeps what the screens show in step with the store. What fails is told and tried again, and the rest goes on.
 func (a *consoleAPI) watch(ctx context.Context, seen int64) {
 	var stages map[string]string
 	// From zero, a notice that came while no console ran is reported when this one starts.
 	var notices int64
-	for ctx.Err() == nil {
+	for {
 		notices = a.reportTasks(notices)
-		err := a.db.WaitChange(ctx)
-		if err == nil {
-			stages, err = a.publishStages(stages)
-		}
-		if err == nil {
-			seen, err = a.conversations.Follow(seen)
-		}
-		a.mu.Lock()
-		a.waitErr = err
-		close(a.changed)
-		a.changed = make(chan struct{})
-		a.mu.Unlock()
-		if err != nil {
+		wait := a.waitChange(ctx)
+		if ctx.Err() != nil {
 			return
 		}
+		var stage, follow error
+		stages, stage = a.publishStages(stages)
+		seen, follow = a.conversations.Follow(seen)
+		a.followed(errors.Join(wait, stage, follow))
 	}
+}
+
+// waitChange waits until the store changed. After a failure it waits no longer than until the next try, also for a store
+// that cannot tell of its changes.
+func (a *consoleAPI) waitChange(ctx context.Context) error {
+	if a.watchErr == nil {
+		return a.db.WaitChange(ctx)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	err := a.db.WaitChange(ctx)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return nil
+	}
+	if err != nil {
+		<-ctx.Done()
+	}
+	return err
+}
+
+// followed lets the screens read what is new, and shows them why it may be late once for each reason.
+func (a *consoleAPI) followed(err error) {
+	a.mu.Lock()
+	before := a.watchErr
+	a.watchErr = err
+	close(a.changed)
+	a.changed = make(chan struct{})
+	a.mu.Unlock()
+	if fmt.Sprint(before) == fmt.Sprint(err) {
+		return
+	}
+	if err != nil {
+		a.output.report(lang.Textf("상태 갱신 실패, 5초마다 다시 시도함"), err)
+	}
+	a.settingsChanged()
 }
 
 // reportTasks wakes each conversation whose commissioned Task landed or stopped and that has not
@@ -381,10 +410,10 @@ func (a *consoleAPI) reportTasks(after int64) int64 {
 	return next
 }
 
-func (a *consoleAPI) subscription() (<-chan struct{}, error) {
+func (a *consoleAPI) nextChange() <-chan struct{} {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.changed, a.waitErr
+	return a.changed
 }
 
 // noFrameNavigation lets no frame of a console page load a URL. Drawings are srcdoc frames, which

@@ -99,7 +99,7 @@ func (a *consoleAPI) startDetached(ctx context.Context, id string) error {
 			if a.ctx.Err() != nil {
 				return
 			}
-			if err := taskloop.EndDeadRun(a.db, id); err != nil && !errors.Is(err, store.ErrTaskMissing) {
+			if err := taskloop.EndDeadRun(a.db, id); err != nil {
 				a.output.report(lang.Textf("Task %s 멈춤 기록 실패", id), err)
 			}
 			return

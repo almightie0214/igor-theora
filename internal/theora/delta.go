@@ -53,7 +53,7 @@ func (a *consoleAPI) settingsChanged() {
 func (a *consoleAPI) publishStages(previous map[string]string) (map[string]string, error) {
 	current, err := a.db.StageStarts()
 	if err != nil {
-		return nil, err
+		return previous, err
 	}
 	notify := func(id string) {
 		data, _ := json.Marshal(map[string]string{"task": id})

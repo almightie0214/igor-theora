@@ -205,7 +205,7 @@ function App({desktop}: {desktop: boolean}) {
   const repos = [...new Set([...allTasks.map(t => t.repo), ...convList.map(c => c.repo)])].sort()
   const projects = useRead<Project[]>('/api/projects', JSON.stringify([resetVersion, repos]))
   const accounts = useRead<AccountList>('/api/accounts', version)
-  const health = useRead<{cleaning: boolean; cleanup_error?: string; port_error?: string; grants?: GrantRequest[]}>('/api/health', resetVersion+archiveVersion)
+  const health = useRead<{cleaning: boolean; cleanup_error?: string; port_error?: string; notification_error?: string; grants?: GrantRequest[]}>('/api/health', resetVersion+archiveVersion)
   const listedState = allTasks.find(t => t.id === openTask)?.display_status
   const detail = useRead<Detail>(openTask ? taskEndpoint(openTask) : '', JSON.stringify([detailVersion, listedState]), undefined, true)
   const lastDetail = useRef<Detail | undefined>(undefined)
@@ -423,6 +423,7 @@ function App({desktop}: {desktop: boolean}) {
   const notices = <>
     <DesktopStatus/>
     {health?.data?.port_error && <ErrorBand stage={say('콘솔 포트')} text={health.data.port_error}/>}
+    {health?.data?.notification_error && <ErrorBand stage={say('상태 갱신')} text={health.data.notification_error}/>}
   </>
   const closePanel = !desktop && <IconButton name="close" label={say('패널 닫기')} title={tip(say('패널 닫기'), 'panel')} onClick={togglePanel}/>
   const views = useMemo(() => conversationViews(conv, view), [conv, view])

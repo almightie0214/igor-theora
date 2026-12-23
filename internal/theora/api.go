@@ -1,6 +1,7 @@
 package theora
 
 import (
+	"cmp"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -168,11 +169,7 @@ func (a *consoleAPI) routes() http.Handler {
 	})
 }
 func (a *consoleAPI) health(*http.Request) (any, error) {
-	_, err := a.subscription()
-	if first := a.db.NotificationError(); first != nil {
-		err = first
-	}
-	data := map[string]any{"ok": err == nil}
+	data := map[string]any{}
 	if a.portErr != nil {
 		data["port_error"] = a.language().Error(a.portErr)
 	}
@@ -184,8 +181,9 @@ func (a *consoleAPI) health(*http.Request) (any, error) {
 		data["cleanup_error"] = a.language().Error(cleanErr)
 		data["grants"] = grants
 	}
+	err := cmp.Or(a.db.NotificationError(), a.watchErr)
 	a.mu.Unlock()
-	if err != nil {
+	if data["ok"] = err == nil; err != nil {
 		data["notification_error"] = a.language().Error(err)
 	}
 	return data, nil

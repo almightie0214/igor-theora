@@ -28,11 +28,7 @@ func (a *consoleAPI) events(w http.ResponseWriter, r *http.Request) {
 		a.respond(w, nil, err)
 		return
 	}
-	changed, err := a.subscription()
-	if err != nil {
-		a.respond(w, nil, err)
-		return
-	}
+	changed := a.nextChange()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	controller := http.NewResponseController(w)
@@ -56,9 +52,7 @@ func (a *consoleAPI) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for controller.Flush() == nil && waitForChange(r.Context(), changed, updates, ping.C, w, controller) {
-		if changed, err = a.subscription(); err != nil {
-			return
-		}
+		changed = a.nextChange()
 		if after, err = a.sendEvents(w, after); err != nil {
 			return
 		}

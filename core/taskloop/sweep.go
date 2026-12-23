@@ -58,8 +58,15 @@ func Sweep(home string, db *store.Store) (*StaleWorkspaces, error) {
 }
 
 // EndDeadRun stops a Task whose process died before it could record its end. A run that is starting holds the lock and stays.
+// A Task taken away meanwhile has no end to record.
 func EndDeadRun(db *store.Store, id string) error {
+	if running, err := db.Running(id); running || err != nil {
+		return err
+	}
 	release, held, err := db.TryLockTask(id)
+	if errors.Is(err, store.ErrTaskMissing) {
+		return nil
+	}
 	if !held {
 		return err
 	}
