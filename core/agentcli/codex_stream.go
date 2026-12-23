@@ -104,6 +104,7 @@ type codexEvent struct {
 	Changes                         []codexChange
 	Error                           *turnError
 	WillRetry                       bool
+	SummaryIndex                    int
 	TokenUsage                      json.RawMessage
 }
 
@@ -113,7 +114,7 @@ func (s *codexStream) handle(msg packet) error {
 		switch msg.Method {
 		case "account/rateLimits/updated":
 			return s.rateUpdate(msg.Params)
-		case "turn/started", "turn/completed", "error", "item/agentMessage/delta", "item/started", "item/completed", "item/fileChange/patchUpdated", "thread/tokenUsage/updated":
+		case "turn/started", "turn/completed", "error", "item/agentMessage/delta", "item/reasoning/summaryTextDelta", "item/reasoning/summaryPartAdded", "item/started", "item/completed", "item/fileChange/patchUpdated", "thread/tokenUsage/updated":
 		default:
 			return nil
 		}
@@ -160,6 +161,8 @@ func (s *codexStream) updateTurn(method string, p codexEvent) error {
 			s.split, s.message = true, p.ItemID
 		}
 		s.say(p.Delta)
+	case "item/reasoning/summaryTextDelta", "item/reasoning/summaryPartAdded":
+		s.summary(p, method == "item/reasoning/summaryPartAdded")
 	case "item/started", "item/completed":
 		return s.item(p.Item, method == "item/completed")
 	case "item/fileChange/patchUpdated":
@@ -171,24 +174,46 @@ func (s *codexStream) updateTurn(method string, p codexEvent) error {
 			s.problem = p.Error.classify()
 		}
 	case "turn/completed":
-		s.done = true
-		s.active = false
-		if len(p.Turn.TokenUsage) > 0 {
-			s.tokens(p.Turn.TokenUsage)
-		} else if len(p.TokenUsage) > 0 {
-			s.tokens(p.TokenUsage)
-		}
-		if p.Turn.Error != nil {
-			return p.Turn.Error.classify()
-		}
-		if s.problem != nil {
-			return s.problem
-		}
-		if p.Turn.Status != "completed" {
-			return lang.Errorf("Codex 턴 종료: %s", p.Turn.Status)
-		}
+		return s.turnEnded(p)
 	}
 	return nil
+}
+
+func (s *codexStream) turnEnded(p codexEvent) error {
+	s.done = true
+	s.active = false
+	if len(p.Turn.TokenUsage) > 0 {
+		s.tokens(p.Turn.TokenUsage)
+	} else if len(p.TokenUsage) > 0 {
+		s.tokens(p.TokenUsage)
+	}
+	if p.Turn.Error != nil {
+		return p.Turn.Error.classify()
+	}
+	if s.problem != nil {
+		return s.problem
+	}
+	if p.Turn.Status != "completed" {
+		return lang.Errorf("Codex 턴 종료: %s", p.Turn.Status)
+	}
+	return nil
+}
+
+// summary adds words of a summary of the thinking, or the gap ahead of its next part.
+func (s *codexStream) summary(p codexEvent, part bool) {
+	if part && p.SummaryIndex > 0 {
+		s.thinking.Add(s.turn.Request.Stream, "\n\n")
+	} else {
+		s.thinking.Add(s.turn.Request.Stream, p.Delta)
+	}
+}
+
+func (s *codexStream) reasoning(completed bool) {
+	if completed {
+		s.thinking.End(s.turn.Request.Stream)
+	} else {
+		s.thinking.Add(s.turn.Request.Stream, "")
+	}
 }
 
 type tokenCounts struct {
@@ -312,6 +337,9 @@ func (s *codexStream) item(item codexItem, completed bool) error {
 	call := ToolCall{ToolCallID: item.ID, Status: item.Status}
 	var out string
 	switch item.Type {
+	case "reasoning":
+		s.reasoning(completed)
+		return nil
 	case "agentMessage":
 		if completed && item.Phase != "commentary" {
 			s.final = item.Text

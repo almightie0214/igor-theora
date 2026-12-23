@@ -102,6 +102,9 @@ func TestACPPermissionsAndCancellation(t *testing.T) {
 	if order := c.turnOrder(path); p.Action != "write" || p.Target != "note.txt" || !slices.Equal(order, []string{"checking", "tools", "permission", "permission"}) || c.streamText(path) != "" {
 		t.Fatal(p, order, c.streamText(path))
 	}
+	if got := c.thoughts(path); !slices.Equal(got, []string{"weighing"}) {
+		t.Errorf("thinking before the call: %q", got)
+	}
 	chat.sandboxAnswer(p, "deny")
 	c.waitReply(events, path, "denied")
 	c.sendMessage(path, "interrupt-now")

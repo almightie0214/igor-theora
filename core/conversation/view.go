@@ -303,7 +303,7 @@ func (it *Item) addCall(row store.Event) error {
 	if err := json.Unmarshal(row.Data, &step); err != nil {
 		return err
 	}
-	it.ID = row.ID
+	it.ID, step.Text = row.ID, ""
 	it.Calls = append(it.Calls, step)
 	return nil
 }

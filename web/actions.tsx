@@ -50,6 +50,7 @@ const table = {
   canvas: {name: say('캔버스'), group: 'screen', key: 'Alt+3', icon: 'canvas', view: true, terminal: true},
   terminal: {name: say('터미널'), group: 'screen', key: 'Alt+4', icon: 'term', view: true, terminal: true},
   todos: {name: say('할 일'), group: 'screen', key: 'Alt+5', icon: 'todo', view: true, terminal: true},
+  allSteps: {name: say('작업 과정 모두 펼치기'), group: 'screen', key: 'Ctrl+D', icon: 'rows'},
   settings: {name: say('설정'), group: 'screen', key: 'Ctrl+,', icon: 'gear', window: true},
   keys: {name: say('단축키 안내'), group: 'screen', key: 'Ctrl+/', icon: 'help', window: true},
   guide: {name: say('사용 안내'), group: 'screen', icon: 'book', window: true},

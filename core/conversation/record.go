@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"errors"
 	"strings"
 	"time"
 
@@ -36,7 +37,7 @@ func (l *live) record(ev session.Event) {
 	case ev.Idle:
 		l.recordIdle(ev.Interrupted)
 	case ev.Request != nil && !ev.Memo:
-		l.recordRequest()
+		l.recordRequest(ev.Request.Thoughts)
 	case ev.Item != nil:
 		if err := l.recordItem(ev); err != nil {
 			l.cancel(err)
@@ -49,17 +50,25 @@ func (l *live) recordResponse(ev session.Event) {
 	if err := l.spend("assistant", *ev.Response); err != nil {
 		l.cancel(err)
 	}
-	if !ev.Memo {
-		l.answeredBy(*ev.Response)
+	if ev.Memo {
+		return
+	}
+	l.answeredBy(*ev.Response)
+	if ev.Err == nil {
+		if err := l.keepThoughts(); err != nil {
+			l.cancel(err)
+		}
 	}
 }
 
-func (l *live) recordRequest() {
+func (l *live) recordRequest(thoughts bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.stream = nil
 	l.preparing = false
 	l.progress.Compacting = false
+	l.forget()
+	l.thoughts.wanted = thoughts
 	if l.pending == nil {
 		l.status("working", "일하는 중")
 	}
@@ -89,13 +98,17 @@ func (l *live) recordDelta(ev codex.StreamEvent) {
 	if ev.Retry != nil || ev.Restart {
 		l.retrying(ev.Retry)
 	}
-	if ev.Retry != nil {
+	if ev.Thought != nil {
+		l.thought(*ev.Thought)
+	}
+	if ev.Retry != nil || ev.Thought != nil {
 		return
 	}
 	delta := StreamDelta{Restart: ev.Restart, Text: ev.Text}
 	l.mu.Lock()
 	if ev.Restart {
 		l.stream = nil
+		l.forget()
 	}
 	if ev.Text != "" {
 		if ev.Part || len(l.stream) == 0 {
@@ -119,6 +132,7 @@ func (l *live) recordIdle(interrupted bool) {
 	l.idle, l.stopped = true, interrupted
 	l.turnEnded(interrupted)
 	l.progress = Progress{}
+	l.forget()
 	if l.pending == nil {
 		l.status("idle", "기다림")
 	}
@@ -141,13 +155,16 @@ func (l *live) recordHuman(word session.Message, newTurn bool) {
 
 func (l *live) recordItem(ev session.Event) error {
 	item := ev.Item
+	if err := l.keepThoughts(); err != nil {
+		return err
+	}
 	switch item.Kind {
 	case "message":
 		err := l.Store.ConversationEvent(l.c.ID, "assistant", "turn", short(item.Text), map[string]int64{"offset": ev.Offset})
 		l.mu.Lock()
 		l.stream = nil
 		l.mu.Unlock()
-		return err
+		return errors.Join(err, l.keepThoughts())
 	case "function_call":
 		l.started(*item, ev.Offset)
 	case "function_call_output":

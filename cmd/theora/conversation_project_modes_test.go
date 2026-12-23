@@ -669,8 +669,7 @@ func (c repoInitChat) checkRestore(register string) {
 	checkChanges(t, c.testConsole, c.path, strconv.Itoa(seq(register)), seq(register), seq(next), "README.md +1 -1", "ignored.bin +1 -1")
 	checkPatch(t, c.testConsole, c.path, strconv.Itoa(seq(register)), "README.md", "@@ -1,1 +1,1 @@\n-before\n\\ No newline at end of file\n+after registration\n\\ No newline at end of file\n")
 	checkChanges(t, c.testConsole, c.path, strconv.Itoa(seq(next)), seq(next), 0, "README.md +1 -1")
-	first := view.Items[slices.IndexFunc(view.Items, func(i conversation.Item) bool { return i.Kind == "human" && i.Restorable })].Seq
-	checkChanges(t, c.testConsole, c.path, "all", first, 0, "README.md +1 -1", "empty.txt +1 -0", "ignored.bin +1 -1")
+	checkChanges(t, c.testConsole, c.path, "all", view.Turns[0].Seq, 0, "README.md +1 -1", "empty.txt +1 -0", "ignored.bin +1 -1")
 	checkPatch(t, c.testConsole, c.path, "all", "README.md", "@@ -1,1 +1,1 @@\n-before\n\\ No newline at end of file\n+next turn\n\\ No newline at end of file\n")
 	for _, turn := range []struct {
 		word, content string

@@ -88,6 +88,16 @@ func (b *contentBlock) streamText(stream codex.Stream, text string) {
 	}
 }
 
+// begin tells the stream what the block opens with. A thinking block often opens empty.
+func (b *contentBlock) begin(thinking *codex.Thinking, stream codex.Stream) {
+	switch b.Type {
+	case "text":
+		stream.Text(b.Text)
+	case "thinking", "redacted_thinking":
+		thinking.Add(stream, b.Thinking)
+	}
+}
+
 func (b *contentBlock) item() (codex.Item, bool) {
 	switch b.Type {
 	case "text":
@@ -138,14 +148,15 @@ func decodeMessages(r io.Reader, stream codex.Stream) (codex.Response, error) {
 	var result codex.Response
 	var usage MessageUsage
 	blocks := make(map[int]*contentBlock)
+	var thinking codex.Thinking
 	err := codex.Frames(r, func(name, data string) (bool, error) {
-		return applyMessageEvent(&result, &usage, blocks, name, data, stream)
+		return applyMessageEvent(&result, &usage, blocks, &thinking, name, data, stream)
 	})
 	result.Usage = usage.Normalized()
 	return result, err
 }
 
-func applyMessageEvent(result *codex.Response, usage *MessageUsage, blocks map[int]*contentBlock, name, data string, stream codex.Stream) (bool, error) {
+func applyMessageEvent(result *codex.Response, usage *MessageUsage, blocks map[int]*contentBlock, thinking *codex.Thinking, name, data string, stream codex.Stream) (bool, error) {
 	switch name {
 	case "message_start", "content_block_start", "content_block_delta", "content_block_stop", "message_delta", "message_stop", "error":
 	default:
@@ -160,16 +171,17 @@ func applyMessageEvent(result *codex.Response, usage *MessageUsage, blocks map[i
 		applyMessageStart(result, usage, event)
 	case "content_block_start":
 		blocks[event.Index] = &event.Block
-		event.Block.streamText(stream, event.Block.Text)
+		event.Block.begin(thinking, stream)
 	case "content_block_delta":
 		if block := blocks[event.Index]; block != nil {
-			applyBlockDelta(block, event, stream)
+			applyBlockDelta(block, event, thinking, stream)
 		}
 	case "content_block_stop":
 		if block := blocks[event.Index]; block != nil {
 			if item, ok := block.item(); ok {
 				result.Items = append(result.Items, item)
 			}
+			thinking.End(stream)
 			delete(blocks, event.Index)
 		}
 	case "message_delta":
@@ -196,7 +208,7 @@ func applyMessageStart(result *codex.Response, usage *MessageUsage, event messag
 	usage.Merge(event.Message.Usage)
 }
 
-func applyBlockDelta(block *contentBlock, event messageEvent, stream codex.Stream) {
+func applyBlockDelta(block *contentBlock, event messageEvent, thinking *codex.Thinking, stream codex.Stream) {
 	switch event.Delta.Type {
 	case "text_delta":
 		block.Text += event.Delta.Text
@@ -205,6 +217,7 @@ func applyBlockDelta(block *contentBlock, event messageEvent, stream codex.Strea
 		block.Arguments += event.Delta.JSON
 	case "thinking_delta":
 		block.Thinking += event.Delta.Thinking
+		thinking.Add(stream, event.Delta.Thinking)
 	case "signature_delta":
 		block.Signature += event.Delta.Signature
 	}

@@ -80,7 +80,7 @@ func TestConsoleOpenArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	view := c.view(path)
-	if len(view.Items) < 2 || view.Items[len(view.Items)-1].Text != "Edition ready." || !slices.EqualFunc(original, read(), bytes.Equal) {
+	if len(view.Items) < 2 || lastAnswer(view) != "Edition ready." || !slices.EqualFunc(original, read(), bytes.Equal) {
 		t.Fatal("restored words, reply or attachment changed")
 	}
 	c.checkUnsent(path, unsent)

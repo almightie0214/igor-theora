@@ -120,6 +120,9 @@ func TestClaudeCLIApprovalAndInterrupt(t *testing.T) {
 	if card.Action != "write" || card.Target != "approved.txt" || !slices.Equal(order, []string{"checking", "tools", "asking", "permission"}) || c.streamText(path) != "" {
 		t.Fatal(card, order, c.streamText(path))
 	}
+	if got := c.thoughts(path); !slices.Equal(got, []string{"weighing"}) {
+		t.Errorf("thinking before the call: %q", got)
+	}
 	chat.sandboxAnswer(card, "allow_once")
 	c.waitReply(events, path, "approved")
 	if data, err := os.ReadFile(filepath.Join(repo, "approved.txt")); err != nil || string(data) != "allowed" {

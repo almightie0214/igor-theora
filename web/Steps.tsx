@@ -6,8 +6,10 @@ import type { ToolCall } from './conversation'
 import { duration } from './detail'
 import { FileLink, OpenFile } from './FileLink'
 import { CopyButton, Icon, IconButton, type Shape } from './icons'
+import { Markdown } from './Markdown'
 import { modelLabel } from './ModelPicker'
 import { Output } from './Output'
+import { usePreferences } from './preferences'
 import { say } from './text'
 import { useRead } from './useRead'
 
@@ -27,6 +29,7 @@ function lasted(ms: number) {
 export const pagesOf = (calls: ToolCall[]) => [...new Set(calls.flatMap(c => c.pages ?? []))]
 export const siteOf = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, '') } catch { return url } }
 
+const thought = (calls: ToolCall[]) => say('{s} 생각함', {s: duration(Math.max(1000, calls.reduce((ms, c) => ms + took(c), 0)))})
 /** What calls did, in a line. It counts what was done and never says what failed. */
 export function deeds(calls: ToolCall[]) {
   const done = calls.filter(c => !c.status), of = (kind: ToolCall['kind']) => done.filter(c => c.kind === kind)
@@ -39,7 +42,9 @@ export function deeds(calls: ToolCall[]) {
     [say('웹 {n}곳 읽음', {n: pagesOf(done).length}), pagesOf(done).length],
     [say('도구 {n}번', {n: of('mcp').length + of('other').length}), of('mcp').length + of('other').length],
   ] as const
-  return counts.filter(([, n]) => n > 0).map(([words]) => words).join(' · ') || say('도구 {n}번', {n: calls.length})
+  const thoughts = of('think')
+  return counts.filter(([, n]) => n > 0).map(([words]) => words).join(' · ')
+    || (thoughts.length < calls.length ? say('도구 {n}번', {n: calls.length - thoughts.length}) : thought(thoughts))
 }
 
 /** One line of the opened work: a call, edits of one file one after another, or reads and searches that belong together. */
@@ -61,10 +66,10 @@ const toolNames: Record<string, string> = {
   web_search: say('웹 검색'), web_read: say('웹 읽기'), todo: say('할 일'), tell: say('전달'), recall: say('기억'), ask_human: say('질문'),
   show_visual: say('그림'), canvas_put: say('캔버스'), canvas_remove: say('캔버스'),
 }
-const kindNames: Record<ToolCall['kind'], string> = {read: say('읽기'), search: say('찾기'), edit: say('편집'), shell: say('셸 명령'), web: say('웹'), mcp: 'MCP', other: say('도구')}
+const kindNames: Record<ToolCall['kind'], string> = {read: say('읽기'), search: say('찾기'), edit: say('편집'), shell: say('셸 명령'), web: say('웹'), mcp: 'MCP', other: say('도구'), think: say('생각')}
 const nameOf = (c: ToolCall) => toolNames[c.name] ?? (c.name.startsWith('task_') ? 'Task' : c.name.startsWith('agent_') || c.kind !== 'other' ? kindNames[c.kind] : c.name)
 const states = {blocked: say('막힘'), stopped: say('멈춤'), failed: say('실패')}
-export const shapes: Record<ToolCall['kind'], Shape> = {read: 'fread', search: 'search', edit: 'fedit', shell: 'term', web: 'globe', mcp: 'plug', other: 'plug'}
+export const shapes: Record<ToolCall['kind'], Shape> = {read: 'fread', search: 'search', edit: 'fedit', shell: 'term', web: 'globe', mcp: 'plug', other: 'plug', think: 'think'}
 
 /** A path as the project names it. One outside keeps its own form. */
 function inProject(path: string, repo: string) {
@@ -115,6 +120,7 @@ function Head({row, open, repo}: {row: Row; open: boolean; repo: string}) {
       const cut = c.target.indexOf('/')
       return line(shape, cut > 0 ? c.target.slice(0, cut) : nameOf(c), c.target.slice(cut + 1), lasted(ms))
     }
+    case 'think': return line(shape, thought([c]), '')
     default: return line(shape, nameOf(c), c.target, lasted(ms))
   }
 }
@@ -148,6 +154,7 @@ function Body({call: c, conversation}: {call: ToolCall; conversation: string}) {
   const read = useRead<Detail>(conversationEndpoint(conversation) + '/steps/' + c.id, 0), d = read?.data
   if (read?.error) return <span role="alert">{read.error}</span>
   if (!d) return null
+  if (c.kind === 'think') return <div className="think"><Markdown text={d.output}/></div>
   const copy = !!d.output.trim() && <CopyButton text={d.output} label={say('결과 복사')}/>
   const box = () => {
     if (c.kind === 'edit' && d.patch) return <Patch patch={d.patch} truncated={d.truncated}/>
@@ -163,8 +170,9 @@ function Body({call: c, conversation}: {call: ToolCall; conversation: string}) {
 }
 
 function StepRow({row, place}: {row: Row; place: Place}) {
-  const [open, setOpen] = useState(false)
-  const files = useContext(OpenFile), c = row.calls[0], path = !row.group && !c.status && (c.kind === 'read' || c.kind === 'edit') && c.target
+  const [chosen, setOpen] = useState<boolean>()
+  const {think} = usePreferences()
+  const files = useContext(OpenFile), c = row.calls[0], open = chosen ?? (c.kind === 'think' && think === 'open'), path = !row.group && !c.status && (c.kind === 'read' || c.kind === 'edit') && c.target
   return <div><div className="wkr"><button type="button" className="wk" aria-expanded={open} onClick={() => setOpen(!open)}><Head row={row} open={open} repo={place.repo}/></button>
     {open && c.kind === 'shell' && <CopyButton text={c.target} label={say('명령 복사')}/>}
     {open && path && files && <IconButton name="file" label={say('파일 열기')} onClick={() => files.open(path, c.first_line)}/>}

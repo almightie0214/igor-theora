@@ -20,6 +20,8 @@ type Console struct {
 	Smooth    bool     `json:"smooth"`    // new words fade in
 	Wrap      bool     `json:"wrap"`      // code wraps
 	Sound     bool     `json:"sound"`     // a sound when the person is needed
+	Work      string   `json:"work"`      // what a turn did: answer (only the answer), line or open
+	Think     string   `json:"think"`     // summaries of the thinking: hide, fold or open
 	Favorites []string `json:"favorites"` // projects listed first
 }
 
@@ -27,7 +29,7 @@ func consolePath(home string) string { return filepath.Join(home, "config", "con
 
 // ReadConsole gives the first choices until the person changes one.
 func ReadConsole(home string) (Console, error) {
-	c := Console{Theme: "system", Send: "enter", Reveal: "word", Smooth: true, Favorites: []string{}}
+	c := Console{Theme: "system", Send: "enter", Reveal: "word", Smooth: true, Work: "line", Think: "fold", Favorites: []string{}}
 	_, err := fileio.ReadJSON(consolePath(home), &c, true)
 	if errors.Is(err, os.ErrNotExist) {
 		err = nil
@@ -40,7 +42,8 @@ func SaveConsole(home string, c Console) error {
 	for _, choice := range []struct {
 		value string
 		known []string
-	}{{c.Theme, []string{"light", "dark", "system"}}, {c.Send, []string{"enter", "ctrl-enter"}}, {c.Reveal, []string{"letter", "word", "paragraph"}}} {
+	}{{c.Theme, []string{"light", "dark", "system"}}, {c.Send, []string{"enter", "ctrl-enter"}}, {c.Reveal, []string{"letter", "word", "paragraph"}},
+		{c.Work, []string{"answer", "line", "open"}}, {c.Think, []string{"hide", "fold", "open"}}} {
 		if !slices.Contains(choice.known, choice.value) {
 			return lang.Errorf("알 수 없는 화면 설정: %q", choice.value)
 		}

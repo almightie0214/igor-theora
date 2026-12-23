@@ -52,6 +52,7 @@ type Session struct {
 	Interrupt                 <-chan struct{}
 	Permit                    func(context.Context, codex.Item, func(string) (string, bool)) (string, error)
 	BeforeReceive             func() ([]Message, error)
+	Thoughts                  bool // The assistant's requests ask for a summary of the thinking.
 	// Select the assistant provider and external reader at the beginning of a turn.
 	BeginAssistantTurn func(*Session) error
 	// BeforeTurnEnd may hold an assistant turn open once: a notice it returns goes to the model
@@ -80,7 +81,7 @@ type Event struct {
 	MCP    *MCPStatus
 	Memo   bool
 	Window *WindowChange
-	// Compacting starts a wait for the notes that take the place of older messages. The next request ends it.
+	// Compacting starts a conversation's wait for the notes that take the place of older messages. The next request ends it.
 	Compacting bool
 	Compaction *Compaction
 	// Refused names attachments a provider turned down that left the record.
@@ -309,6 +310,7 @@ func (s *conversation) modelRequest() codex.Request {
 	req := s.request()
 	if s.Role == "assistant" || s.Role == "reader" {
 		req.Stream = func(delta codex.StreamEvent) { s.record(Event{Delta: &delta}) }
+		req.Thoughts = s.Thoughts
 	}
 	s.record(Event{Request: &req})
 	return req

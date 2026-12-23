@@ -22,7 +22,13 @@ type Progress struct {
 	Kind       string       `json:"kind,omitempty"`
 	Command    *Command     `json:"command,omitempty"`
 	Retry      *codex.Retry `json:"retry,omitempty"`
+	Thinking   *Thinking    `json:"thinking,omitempty"`
 	Compacting bool         `json:"compacting,omitzero"`
+}
+
+// Thinking says the model thinks now. Title is the last heading of its summary, from a model that sends one meanwhile.
+type Thinking struct {
+	Title string `json:"title,omitempty"`
 }
 
 // Command is the shell command the turn waits for. N numbers its output once it runs, and Last is the last line it printed.

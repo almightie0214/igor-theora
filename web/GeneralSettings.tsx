@@ -4,7 +4,7 @@ import { errorText, request } from './api'
 import { byteSize } from './detail'
 import { keyName } from './actions'
 import { LiveMarkdown } from './Markdown'
-import { usePreferences, type Preferences } from './preferences'
+import { usePreferences, workLevels, type Preferences } from './preferences'
 import { beep } from './sound'
 import { useRead } from './useRead'
 import './settings.css'
@@ -113,14 +113,16 @@ function AnswerPreview() {
 }
 
 function ChatSettings() {
-  const {send, reveal, smooth, wrap, sound, save} = usePreferences()
-  const choice = <K extends 'send' | 'reveal'>(name: string, key: K, value: Preferences[K], choices: [Preferences[K], string][]) =>
+  const {send, work, think, reveal, smooth, wrap, sound, save} = usePreferences()
+  const choice = <K extends 'send' | 'work' | 'think' | 'reveal'>(name: string, key: K, value: Preferences[K], choices: [Preferences[K], string][]) =>
     <div className="s-row">{name}<div className="s-seg s-end" role="group" aria-label={name}>{choices.map(([id, label]) =>
       <button key={id} aria-pressed={value === id} onClick={() => save({[key]: id})}>{label}</button>)}</div></div>
   const check = (name: string, on: boolean, change: (on: boolean) => void) => <label className="s-row"><span>{name}</span>
     <input className="s-end" type="checkbox" checked={on} onChange={e => change(e.target.checked)}/></label>
   return <section className="s-group"><div className="s-head"><h2>{say('대화')}</h2></div>
     {choice(say('보내기'), 'send', send, [['enter', keyName('Enter')], ['ctrl-enter', keyName('Ctrl+Enter')]])}
+    {choice(say('작업 과정'), 'work', work, workLevels)}
+    {choice(say('생각'), 'think', think, [['hide', say('숨기기')], ['fold', say('접기')], ['open', say('펴기')]])}
     {choice(say('답이 나타나는 단위'), 'reveal', reveal, [['letter', say('글자')], ['word', say('낱말')], ['paragraph', say('문단')]])}
     {check(say('부드럽게 떠오르기'), smooth, smooth => void save({smooth}))}
     {check(say('코드 줄바꿈'), wrap, wrap => void save({wrap}))}

@@ -28,6 +28,16 @@ func consoleChat(t *testing.T) *testConsole {
 	return startConsole(t, home, profile, model)
 }
 
+// lastAnswer is the newest answer a conversation shows.
+func lastAnswer(v conversation.View) string {
+	for _, i := range slices.Backward(v.Items) {
+		if i.Kind == "assistant" {
+			return i.Text
+		}
+	}
+	return ""
+}
+
 func consoleChatReply(c *testConsole, repo, title string) conversation.View {
 	c.t.Helper()
 	ctx, cancel := context.WithCancel(c.t.Context())
@@ -37,7 +47,7 @@ func consoleChatReply(c *testConsole, repo, title string) conversation.View {
 	var view conversation.View
 	waitConsole(c.t, events, "edition reply", func() bool {
 		view = c.view(path)
-		return view.Status == "idle" && len(view.Items) > 0 && view.Items[len(view.Items)-1].Text == "Edition ready."
+		return view.Status == "idle" && lastAnswer(view) == "Edition ready."
 	})
 	return view
 }

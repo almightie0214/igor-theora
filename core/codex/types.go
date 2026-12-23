@@ -38,6 +38,15 @@ type StreamEvent struct {
 	Part bool
 	// Retry tells of a wait before the request is sent again. Restart follows it.
 	Retry *Retry
+	// Thought tells that the model thinks or stopped thinking.
+	Thought *Thought
+}
+
+// Thought holds the next piece of the thinking's summary, or all of it when Done.
+// Many models send no summary, or only send it at the end.
+type Thought struct {
+	Text string
+	Done bool
 }
 
 // Retry is the wait before one more try. Busy says the provider had too much to do; otherwise
@@ -58,6 +67,36 @@ func (s Stream) Text(text string) {
 	}
 }
 
+// Thinking tells a stream of one stretch of thinking after another.
+type Thinking struct {
+	on   bool
+	text string
+}
+
+// Add begins a stretch, with or without words, or adds words to the one that is on.
+func (t *Thinking) Add(s Stream, text string) {
+	if t.on && text == "" {
+		return
+	}
+	t.on = true
+	t.text += text
+	if s != nil {
+		s(StreamEvent{Thought: &Thought{Text: text}})
+	}
+}
+
+// End ends the stretch, if one is on.
+func (t *Thinking) End(s Stream) {
+	if !t.on {
+		return
+	}
+	text := t.text
+	*t = Thinking{}
+	if s != nil {
+		s(StreamEvent{Thought: &Thought{Text: text, Done: true}})
+	}
+}
+
 type Request struct {
 	Destination                        Destination `json:"-"`
 	Stream                             Stream      `json:"-"`
@@ -70,6 +109,8 @@ type Request struct {
 	Preferred         Destination
 	Route             Route `json:"-"`
 	DeveloperContract bool  `json:"-"`
+	// Thoughts asks for a summary of the thinking, for a person to read.
+	Thoughts bool `json:"-"`
 	// Once reports a transient failure instead of retrying it, for a request whose
 	// failure only leaves something unknown.
 	Once bool

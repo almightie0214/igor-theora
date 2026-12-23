@@ -70,10 +70,15 @@ func encodeRequest(req codex.Request) ([]byte, error) {
 	if req.Instructions != "" {
 		system = append(system, map[string]any{"type": "text", "text": req.Instructions})
 	}
+	// The summary changes neither the answer nor its cost, but the answer can start later.
+	display := "omitted"
+	if req.Thoughts {
+		display = "summarized"
+	}
 	body := map[string]any{
 		"model": req.Model, "max_tokens": 64000, "stream": true,
 		"messages": messages, "tools": tools,
-		"thinking": map[string]any{"type": "adaptive", "display": "omitted",
+		"thinking": map[string]any{"type": "adaptive", "display": display,
 			"block_binding": map[string]string{"prefix_mismatch_behavior": "drop_block"}},
 	}
 	if len(system) > 0 {

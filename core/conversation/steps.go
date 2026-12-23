@@ -17,8 +17,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/session"
 )
 
-// Step is one tool call as the conversation keeps and shows it. What went in and came out stays in the
-// transcript, at Call and Output.
+// Step is one tool call as the conversation keeps and shows it, or one stretch of thinking. What went into a
+// call and came out stays in the transcript, at Call and Output.
 type Step struct {
 	ID     int64  `json:"id,omitzero"` // the event's id, given when it is read
 	Kind   string `json:"kind"`
@@ -42,6 +42,7 @@ type Step struct {
 	Judge  *judge.Ruling `json:"judge,omitempty"`
 	Served []string      `json:"served,omitempty"` // the roles whose model served the call
 	Denied *int          `json:"judge_denials,omitempty"`
+	Text   string        `json:"text,omitempty"` // the summary of the thinking, sent when a person opens it
 	Call   int64         `json:"call"`
 	Output int64         `json:"output"`
 }
@@ -245,11 +246,14 @@ func (e *Engine) step(id string, event int64) (string, Step, error) {
 	return filepath.Join(c.Dir, "transcript.jsonl"), step, err
 }
 
-// Step reads one tool call's input and output.
+// Step reads one tool call's input and output, or the summary of the thinking.
 func (e *Engine) Step(ctx context.Context, id string, event int64) (StepDetail, error) {
 	path, step, err := e.step(id, event)
 	if err != nil {
 		return StepDetail{}, err
+	}
+	if step.Kind == "think" {
+		return StepDetail{Output: step.Text}, nil
 	}
 	call, err := session.ReadItemAt(ctx, path, step.Call)
 	if err != nil {

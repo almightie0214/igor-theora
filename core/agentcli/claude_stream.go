@@ -21,7 +21,7 @@ type claudeStream struct {
 	usage   claude.MessageUsage
 }
 type claudeBlock struct {
-	Type, Text string
+	Type, Text, Thinking string
 }
 type claudeMessage struct {
 	Content []claudeBlock
@@ -109,6 +109,8 @@ func (s *claudeStream) handle(p claudePacket) error {
 			return s.block(event.Block, true)
 		case "content_block_delta":
 			return s.block(event.Delta, true)
+		case "content_block_stop":
+			s.thinking.End(s.turn.Request.Stream)
 		}
 	case "assistant":
 		return s.assistant(p)
@@ -152,6 +154,10 @@ func (s *claudeStream) result(p claudePacket) error {
 
 func (s *claudeStream) block(b claudeBlock, partial bool) error {
 	switch b.Type {
+	case "thinking", "redacted_thinking", "thinking_delta":
+		if partial { // The whole block follows its parts.
+			s.thinking.Add(s.turn.Request.Stream, b.Thinking)
+		}
 	case "text_delta", "text":
 		if !partial && s.partial {
 			return nil

@@ -4,6 +4,7 @@ import type { View } from './conversation'
 import { Clock, compact, duration } from './detail'
 import { Icon, IconButton } from './icons'
 import { colored } from './Output'
+import { usePreferences } from './preferences'
 import { connectScreen } from './screen'
 import { shapes } from './Steps'
 import { VisibleClock } from './VisibleClock'
@@ -44,8 +45,8 @@ function LiveOutput({url}: {url: string}) {
 export function Working({view, last, navigate}: {view: View; last: string; navigate: (path: string) => void}) {
   // Stays open for the next command of the turn.
   const [open, setOpen] = useState(false)
-  const {command, retry} = view
-  const phase = view.sandbox_pending ? say('샌드박스 준비 중') : view.status === 'preparing' ? say('준비 중') : view.compacting ? say('컨텍스트 압축 중') : say('작업 중')
+  const {command, retry, thinking} = view, {think} = usePreferences()
+  const phase = view.sandbox_pending ? say('샌드박스 준비 중') : view.status === 'preparing' ? say('준비 중') : view.compacting ? say('컨텍스트 압축 중') : thinking ? say('생각 중') : say('작업 중')
   return <div className="working"><i className="dot run pulse"/><div><VisibleClock active>
     <span className="working-time"><span role="status">{phase}</span>{view.working_since && <> · <WorkTime since={view.working_since}/></>}{!!view.tokens && ' · ' + say('토큰 {n}', {n: compact(view.tokens)})}</span>
     {retry ? <div className="now"><Icon name="refresh"/><RetryLine {...retry}/></div>
@@ -54,6 +55,7 @@ export function Working({view, last, navigate}: {view: View; last: string; navig
           {open && !!command.n && <IconButton name="max" label={say('터미널에서 보기')} onClick={() => navigate(panelPath(view.id, 'terminal', {job: command.n!}))}/>}</div>
         {open && command.n ? <LiveOutput key={command.n} url={conversationEndpoint(view.id) + '/background/' + command.n + '/ws?run=' + encodeURIComponent(view.run)}/>
           : last && <code className="last" dir="auto">{last}</code>}</>
-      : view.activity && !view.sandbox_pending && <div className="now"><Icon name={shapes[view.kind || 'other']}/><span>{view.activity}</span></div>}
+      : view.activity && !view.sandbox_pending ? <div className="now"><Icon name={shapes[view.kind || 'other']}/><span>{view.activity}</span></div>
+      : thinking?.title && think !== 'hide' && <div className="now"><Icon name="think"/><span>{thinking.title}</span></div>}
   </VisibleClock></div></div>
 }

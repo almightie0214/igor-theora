@@ -137,8 +137,37 @@ func (r *Response) markOutput(tool bool) {
 
 func decodeResponses(r io.Reader, stream Stream) (Response, error) {
 	var result Response
-	err := Frames(r, func(name, data string) (bool, error) { return applyEvent(&result, name, data, stream) })
+	var thinking Thinking
+	err := Frames(r, func(name, data string) (bool, error) {
+		thinking.event(eventName(name, data), data, stream)
+		return applyEvent(&result, name, data, stream)
+	})
 	return result, err
+}
+
+// event follows a reasoning item. Its summary comes in parts, each with a heading of its own.
+func (t *Thinking) event(name, data string, stream Stream) {
+	var event struct {
+		Delta string
+		Index int `json:"summary_index"`
+		Item  struct{ Type string }
+	}
+	switch name {
+	case "response.output_item.added", "response.output_item.done", "response.reasoning_summary_part.added", "response.reasoning_summary_text.delta":
+		if json.Unmarshal([]byte(data), &event) != nil {
+			return // applyEvent reports it.
+		}
+	}
+	switch {
+	case name == "response.reasoning_summary_text.delta":
+		t.Add(stream, event.Delta)
+	case name == "response.reasoning_summary_part.added" && event.Index > 0:
+		t.Add(stream, "\n\n")
+	case name == "response.output_item.added" && event.Item.Type == "reasoning":
+		t.Add(stream, "")
+	case name == "response.output_item.done" && event.Item.Type == "reasoning":
+		t.End(stream)
+	}
 }
 
 func eventName(name, data string) string {

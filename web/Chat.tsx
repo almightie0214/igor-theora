@@ -7,7 +7,7 @@ import { useNow } from './Quota'
 import { ago, dayLabel, failureName, stageNames, timeOf, type Detail } from './detail'
 import { Working } from './Working'
 import { Sources, SpentLine } from './AnswerFoot'
-import { useActions } from './actions'
+import { useActions, useOffers } from './actions'
 import { CopyButton, Icon, IconButton } from './icons'
 import { FileChips } from './FileChips'
 import { ImageViewer } from './ImageViewer'
@@ -24,7 +24,8 @@ import { useRead } from './useRead'
 import { ChatOutline } from './ChatOutline'
 import type { AddComment } from './Code'
 import type { StreamPart } from './events'
-import { copyAndSay } from './Toast'
+import { usePreferences, workLevels } from './preferences'
+import { copyAndSay, toast } from './Toast'
 import { TurnChanges } from './TurnChanges'
 import { turnRows, type Turn } from './turns'
 import { say } from './text'
@@ -146,10 +147,17 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
     if (data && 'tool' in data) asks.set(data.id,data)
     else if (data && 'decision' in data) answerRows.set(data.id,id)
   }
-  const rows = useMemo(() => turnRows(items,view.words), [items,view.words])
+  const {work,think,save} = usePreferences(), hideThoughts = think === 'hide'
+  const rows = useMemo(() => turnRows(items,view.words,hideThoughts), [items,view.words,hideThoughts])
+  // Ctrl+D turns this conversation from the way the person set to the other one, until it is pressed again.
+  const [turned,setTurned] = useState(false)
+  const allOpen = (work === 'open') !== turned
   // What the person opened or shut, by every row of the turn: its first one changes as earlier pages come.
   const [chosen,setChosen] = useState<Record<number,boolean>>({})
-  const isOpen = (turn: Turn) => turn.rows.some(id => chosen[id])
+  const isOpen = (turn: Turn) => {
+    const own = turn.rows.map(id => chosen[id]).filter(open => open !== undefined)
+    return own.length ? own.includes(true) : allOpen
+  }
   const setOpen = (turn: Turn, open: boolean) => setChosen(was => ({...was,...Object.fromEntries(turn.rows.map(id => [id,open]))}))
   const lastPage = useRef(view.items)
   useLayoutEffect(() => {
@@ -169,8 +177,8 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
     try {
       const before = items[0].id
       const page = await request<View>(conversationEndpoint(view.id)+'?before='+before,undefined,abort.current.signal)
-      const node = document.getElementById('item-'+before)
-      if (node) position.current = {id:before,top:node.getBoundingClientRect().top}
+      const top = rows.find(r => !r.line)?.item.id, node = top && document.getElementById('item-'+top)
+      if (node) position.current = {id:top,top:node.getBoundingClientRect().top}
       setOlder(prev => [...page.items,...prev])
       setEnd(!page.items.length || page.items.length < 50 && humans.length + page.items.filter(it => it.kind === 'human').length >= view.words.length)
       setError('')
@@ -319,6 +327,7 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
   const todo = view.todos.find(t => t.status === 'doing') || view.todos.find(t => t.status === 'todo')
   const drawn = rows.flatMap(({item: it,turn,line},i) => {
     const day = (!i || dayLabel(it.recorded_at) !== dayLabel(rows[i-1].item.recorded_at)) && <div className="dayl">{dayLabel(it.recorded_at)}</div>
+    if (line && work === 'answer' && !isOpen(turn)) return []
     if (line) return [<div key={'turn-'+(turn.seq ?? '')} id={'turn-'+(turn.seq ?? '')}>{day}
       <button type="button" className="toolsum" aria-expanded={isOpen(turn)} onClick={() => setOpen(turn,!isOpen(turn))}><Icon name="chev" className="chev"/><span>{deeds(turn.calls)}</span></button></div>]
     const row = <div key={it.id} id={'item-'+it.id}>{day}{content(it,turn)}</div>
@@ -326,6 +335,21 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
     if (!last || turn.seq == null || !changed.has(turn.seq)) return [row]
     return [row, <TurnChanges key={'changes-'+turn.seq} conversation={view.id} seq={turn.seq} version={filesVersion} navigate={navigate}/>]
   })
+  /** Opens or shuts work all over the page while the place being read stays. */
+  const redraw = (change: () => void) => {
+    const box = chat.current!, top = box.getBoundingClientRect().top, atEnd = bottom.current
+    const mark = [...box.querySelectorAll('.msg,.flow')].find(node => node.getBoundingClientRect().bottom > top + 4)
+    const was = mark?.getBoundingClientRect().top
+    flushSync(change)
+    if (atEnd) toEnd()
+    else if (mark) box.scrollTop += mark.getBoundingClientRect().top - was!
+  }
+  useActions({allSteps: rows.some(r => r.line) && (() => {
+    redraw(() => {setTurned(!turned); setChosen({})})
+    toast(allOpen ? say('작업 과정을 접었습니다') : say('작업 과정을 모두 펼쳤습니다'))
+  })})
+  useOffers(() => workLevels.map(([id,name]) => ({id: 'work:'+id, icon: 'rows', name: say('작업 과정: {name}', {name}),
+    run: () => redraw(() => {setTurned(false); setChosen({}); void save({work: id})})})))
   /** Shuts the turn being read and shows the line it was opened with. */
   const fold = (seq: number) => {
     const turn = rows.find(r => r.line && r.turn.seq === seq)?.turn

@@ -125,9 +125,14 @@ func (c *client) update(data json.RawMessage) error {
 		return nil
 	}
 	switch u.SessionUpdate {
-	case "agent_message_chunk":
+	case "agent_message_chunk", "agent_thought_chunk":
 		var block struct{ Type, Text string }
-		if json.Unmarshal(u.Content, &block) == nil && block.Type == "text" && block.Text != "" {
+		if json.Unmarshal(u.Content, &block) != nil || block.Type != "text" || block.Text == "" {
+			return nil
+		}
+		if u.SessionUpdate == "agent_thought_chunk" {
+			c.thinking.Add(c.turn.Request.Stream, block.Text)
+		} else {
 			c.say(block.Text)
 		}
 	case "usage_update":
@@ -142,6 +147,7 @@ func (c *client) update(data json.RawMessage) error {
 // say adds the agent's words to the turn's text and its live stream. Several messages the agent writes
 // between two tool calls each start their own paragraph instead of running into the last.
 func (c *client) say(text string) {
+	c.thinking.End(c.turn.Request.Stream)
 	if c.resp.Timing.FirstOutput.IsZero() {
 		c.resp.Timing.FirstOutput = time.Now().UTC()
 	}
@@ -157,6 +163,7 @@ func (c *client) say(text string) {
 
 // toolBegins notes a tool call of the agent starting.
 func (c *client) toolBegins() error {
+	c.thinking.End(c.turn.Request.Stream)
 	if c.resp.Timing.FirstTool.IsZero() {
 		c.resp.Timing.FirstTool = time.Now().UTC()
 	}
@@ -178,6 +185,7 @@ func (c *client) flush() error {
 // closing is the turn's last message: the words after its last tool call. own is the agent's
 // copy of its last message, used when those words did not stream and were not handed over already.
 func (c *client) closing(own string) []codex.Item {
+	c.thinking.End(c.turn.Request.Stream)
 	text := c.text.String()
 	if text == "" && !strings.HasSuffix(c.said, own) {
 		text = own

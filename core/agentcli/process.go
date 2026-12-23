@@ -139,6 +139,7 @@ type client struct {
 	pending   map[string]ToolCall
 	resp      codex.Response
 	text      strings.Builder
+	thinking  codex.Thinking
 	// The agent began another message since the last words; the next words start a new paragraph.
 	split bool
 	// The words last handed over before a tool call.

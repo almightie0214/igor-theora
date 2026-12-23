@@ -48,7 +48,8 @@ export interface Pending {
 export interface Answer {id: string; decision: string; reason?: string; answers?: Record<string,string[]>; seq?: number}
 /** One tool call. What went in and came out is read by its id when a person opens it. */
 export interface ToolCall {
-  id: number; kind: 'read' | 'search' | 'edit' | 'shell' | 'web' | 'mcp' | 'other'; name: string; target: string
+  /** think: no call but a stretch of the model's thinking, with a summary to open. */
+  id: number; kind: 'read' | 'search' | 'edit' | 'shell' | 'web' | 'mcp' | 'other' | 'think'; name: string; target: string
   /** None for a call that did its work. blocked: it was not allowed. stopped: it never ended. */
   status?: 'blocked' | 'stopped' | 'failed'; start?: string; end?: string
   /** job: the number of a command left running. */
@@ -80,6 +81,8 @@ export interface View extends Conversation {
   words: WordOutline[]
   /** What the turn is at. working_since leaves out waits for the person; tokens are what it took so far. */
   working_since?: string; tokens?: number; activity?: string; kind?: ToolCall['kind']; compacting?: boolean
+  /** The model thinks now. title: the last heading of its summary, from a model that sends one meanwhile. */
+  thinking?: {title?: string}
   /** The command the turn waits for. Its output can be read once it has a number. */
   command?: {n?: number; line: string; last?: string}
   retry?: {busy?: boolean; at: string; try: number; of: number}

@@ -113,6 +113,13 @@ func (s *conversation) compactReview(ctx context.Context, cause error) error {
 	return s.replace(ctx)
 }
 
+// compacting tells a person who watches the conversation why it waits. A Task keeps only the compaction itself.
+func (s *conversation) compacting() {
+	if s.Role == "assistant" {
+		s.record(Event{Compacting: true})
+	}
+}
+
 func (s *conversation) replace(ctx context.Context) error {
 	cut := s.recent
 	e := Compaction{InputTokens: s.input}
@@ -122,7 +129,7 @@ func (s *conversation) replace(ctx context.Context) error {
 		case <-job.ready:
 		default:
 			e.Waited = true
-			s.record(Event{Compacting: true})
+			s.compacting()
 		}
 		s.collectPending()
 		if job.err == nil {
@@ -138,7 +145,7 @@ func (s *conversation) replace(ctx context.Context) error {
 	}
 	if !e.Prefetched {
 		e.Waited = true
-		s.record(Event{Compacting: true})
+		s.compacting()
 		job := s.startMemo(ctx, cut)
 		s.pending = job
 		s.collectPending()

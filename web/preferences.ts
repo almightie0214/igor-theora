@@ -1,6 +1,6 @@
 import { createContext, use, useCallback, useEffect, useMemo, useState } from 'react'
 import { errorText, request } from './api'
-import { language } from './text'
+import { language, say } from './text'
 import type { Mode } from './theme'
 import { useRead } from './useRead'
 
@@ -8,13 +8,18 @@ import { useRead } from './useRead'
 export interface Preferences {
   theme: Mode; language: string; grouped: boolean; favorites: string[]
   send: 'enter' | 'ctrl-enter'; reveal: 'letter' | 'word' | 'paragraph'; smooth: boolean; wrap: boolean; sound: boolean
+  /** What a turn did: only its answer, one line, or all of it. */
+  work: 'answer' | 'line' | 'open'
+  /** Summaries of the model's thinking. Hidden ones are not asked for. */
+  think: 'hide' | 'fold' | 'open'
 }
+export const workLevels: [Preferences['work'], string][] = [['answer', say('답만')], ['line', say('한 줄로')], ['open', say('펼침')]]
 interface Saved extends Preferences { languages: {id: string; name: string}[] }
 
 // The server writes the theme into the page, so the first paint has it. Without one the page follows the system.
 const page = document.documentElement.classList
 const first: Saved = {theme: page.contains('dark') ? 'dark' : page.contains('light') ? 'light' : 'system', language, languages: [],
-  grouped: false, favorites: [], send: 'enter', reveal: 'word', smooth: true, wrap: false, sound: false}
+  grouped: false, favorites: [], send: 'enter', reveal: 'word', smooth: true, wrap: false, sound: false, work: 'line', think: 'fold'}
 
 export function useSavedPreferences(version: number) {
   const read = useRead<Saved>('/api/settings/console', version)

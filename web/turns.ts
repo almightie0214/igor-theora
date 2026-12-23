@@ -5,12 +5,15 @@ export interface Turn { seq?: number; rows: number[]; calls: ToolCall[] }
 /** An item as the chat draws it: the turn's one line, or an event with the turn it belongs to. */
 export type Row = {item: Item; turn: Turn; line?: boolean}
 
-/** Puts one line for all the calls of a turn at its top. The first item may belong to a word on an earlier page. */
-export function turnRows(items: Item[], words: WordOutline[]): Row[] {
+/** Puts one line for all the calls of a turn at its top. The first item may belong to a word on an earlier page.
+ * What the model thought is left out for a person who hides it. */
+export function turnRows(items: Item[], words: WordOutline[], hideThoughts: boolean): Row[] {
   const rows: Row[] = []
   const known = items.find(it => it.kind === 'human' && it.seq != null)?.seq
   let start = 0, turn: Turn = {seq: known === undefined ? words.at(-1)?.seq : words[words.findIndex(w => w.seq === known) - 1]?.seq, rows: [], calls: []}
-  for (const item of items) {
+  for (const it of items) {
+    const item = hideThoughts && it.calls ? {...it, calls: it.calls.filter(c => c.kind !== 'think')} : it
+    if (item.calls && !item.calls.length) continue
     if (item.kind === 'human') turn = {seq: item.seq, rows: [], calls: []}
     if (item.calls?.length) {
       if (!turn.rows.length) rows.splice(start, 0, {item: rows[start]?.item ?? item, turn, line: true})

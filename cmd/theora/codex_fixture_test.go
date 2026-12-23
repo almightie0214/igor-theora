@@ -310,6 +310,10 @@ func (a *fixtureAgent) codexApproval(kind, id, want string, p wire) {
 }
 
 func (a *fixtureAgent) codexCards() {
+	a.codexNotify("item/started", wire{"item": wire{"id": "r0", "type": "reasoning"}})
+	a.codexNotify("item/reasoning/summaryPartAdded", wire{"itemId": "r0", "summaryIndex": 0})
+	a.codexNotify("item/reasoning/summaryTextDelta", wire{"itemId": "r0", "delta": "weighing", "summaryIndex": 0})
+	a.codexNotify("item/completed", wire{"item": wire{"id": "r0", "type": "reasoning", "summary": []string{"weighing"}}})
 	// Two agent messages in one turn, as around a tool call.
 	a.codexNotify("item/agentMessage/delta", wire{"delta": "check", "itemId": "m0"})
 	a.codexNotify("item/agentMessage/delta", wire{"delta": "ing", "itemId": "m0"})

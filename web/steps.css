@@ -13,6 +13,9 @@
 .wk .plus+.minus{margin-left:-2px}
 .wkb{margin:2px 0 10px 28px;min-width:0}
 .wkb .wkbox{margin:0}
+.think{padding:2px 0 2px 12px;border-left:2px solid var(--line);color:var(--soft);font-size:13px;line-height:1.65}
+.think :is(p,ul,ol){margin:0 0 6px}
+.think>:last-child>:last-child,.think>:last-child{margin-bottom:0}
 /* one box for a command, a change, a result */
 .wkc{position:relative;border:1px solid var(--line);border-radius:8px;background:var(--recess);overflow:hidden}
 .wkc+.wkc,.wkb>.wkc:not(:first-child){margin-top:6px}

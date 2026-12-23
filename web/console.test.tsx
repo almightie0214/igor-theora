@@ -1022,6 +1022,64 @@ it('한 턴이 한 일은 말 아래 한 줄로 세어 보이고, 누르면 원�
   await vi.waitFor(() => expect(lines()).toEqual(shut))
 })
 
+it('생각은 생각한 자리에 접혀 있다가 누르면 읽히고, 작업 과정을 어디까지 볼지는 설정과 Ctrl+D로 바꾼다', async () => {
+  const settings = {theme: 'system', send: 'enter', reveal: 'word', smooth: true, favorites: [], language: 'ko', languages: [], work: 'line', think: 'fold'}
+  const put = vi.fn((body: object) => Object.assign(settings, body))
+  reply('/api/settings/console', (req: RequestInit) => { if (req.method === 'PUT') put(JSON.parse(String(req.body))); return Response.json(settings) })
+  const from = (s: number) => new Date(Date.parse(stamp) + s * 1000).toISOString()
+  const items: Item[] = [
+    {id: 1, kind: 'human', seq: 1, text: 'Sort the seeds.', recorded_at: stamp},
+    {id: 2, kind: 'tools', recorded_at: stamp, calls: [call(2, 'think', '', {start: from(0), end: from(12)}), call(3, 'read', '/orchard/seeds.txt')]},
+    {id: 4, kind: 'assistant', text: 'They are sorted.', recorded_at: stamp},
+    {id: 5, kind: 'human', seq: 2, text: 'Is basil in?', recorded_at: stamp},
+    {id: 6, kind: 'tools', recorded_at: stamp, calls: [call(6, 'think', '', {start: from(20), end: from(20.2)})]},
+    {id: 7, kind: 'assistant', text: 'Yes.', recorded_at: stamp}]
+  const shown = {turns: [], items, status: 'working' as const, working_since: stamp, thinking: {title: 'Looking for basil'}}
+  opens(2, {output: '**Reading the list**\n\nFourteen lines.'})
+  await open(conversation(shown))
+  const sums = () => [...document.querySelectorAll('.toolsum')].map(told)
+  const steps = () => [...document.querySelectorAll('.wk')].map(told)
+  // What the model is at now, and a turn where it only thought.
+  await element('.working [role=status]', '생각 중')
+  await element('.working .now', 'Looking for basil')
+  await vi.waitFor(() => expect(sums()).toEqual(['파일 1개 읽음', '1초 생각함']))
+  ;(await element('.toolsum', '파일 1개 읽음')).click()
+  const line = await element('.wk', '12초 생각함')
+  expect(steps()).toEqual(['12초 생각함', '읽음seeds.txt'])
+  line.click()
+  await element('.think strong', 'Reading the list')
+  line.click()
+  await vi.waitFor(() => expect(document.querySelector('.think')).toBeNull())
+
+  const flip = () => document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'd', code: 'KeyD', ctrlKey: true, bubbles: true, cancelable: true}))
+  // One key opens every turn, whatever was opened by hand, and shuts them again. The browser keeps no bookmark.
+  expect(flip()).toBe(false)
+  await vi.waitFor(() => expect(steps()).toEqual(['12초 생각함', '읽음seeds.txt', '1초 생각함']))
+  flip()
+  await vi.waitFor(() => expect(steps()).toEqual([]))
+
+  const run = async (name: string) => {
+    window.dispatchEvent(new KeyboardEvent('keydown', {key: 'k', code: 'KeyK', ctrlKey: true}))
+    write(await visible('[role=combobox][aria-label="찾기"]') as HTMLInputElement, name)
+    ;(await visible('[role=option]', name)).click()
+  }
+  await run('작업 과정: 답만')
+  await vi.waitFor(() => expect(sums()).toEqual([]))
+  expect(put).toHaveBeenLastCalledWith({work: 'answer'})
+  expect((await element('.chat .msg', 'They are sorted.')).textContent).toContain('They are sorted.')
+  await run('작업 과정: 펼침')
+  await vi.waitFor(() => expect(steps()).toHaveLength(3))
+
+  await run('설정 · 일반')
+  ;(await element('[aria-label="생각"] button', '펴기')).click()
+  await element('.think strong', 'Reading the list')
+  ;(await element('[aria-label="생각"] button', '숨기기')).click()
+  await vi.waitFor(() => expect(steps()).toEqual(['읽음seeds.txt']))
+  expect(sums()).toEqual(['파일 1개 읽음'])
+  expect(document.querySelector('.working .now')).toBeNull()
+  expect(settings).toMatchObject({work: 'open', think: 'hide'})
+})
+
 it('권한 답은 대화에 한 줄로 남고 그 명령은 턴의 한 줄에 더해진다', async () => {
   const items: Item[] = [{id: 1, kind: 'tools', recorded_at: stamp, calls: [call(1, 'read', '/orchard/seeds.txt')]}, seedAsk, seedAnswer(4, 'allow_once')]
   await open(conversation({items, status: 'working'}))
