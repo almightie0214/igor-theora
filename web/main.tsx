@@ -24,7 +24,7 @@ import { theme } from './theme'
 import { Tips } from './Tips'
 import { Toast, toast, toastFailure } from './Toast'
 import { ring } from './sound'
-import { connectEvents, type ChatHooks } from './events'
+import { connectEvents, rereadChats } from './events'
 import { Side, type Around, type Kept, type Stance } from './Side'
 import { Sidebar } from './Sidebar'
 import { ErrorBand } from './Panel'
@@ -111,11 +111,6 @@ function App({desktop}: {desktop: boolean}) {
   const openTask = route.panel !== false ? route.id : ''
   const currentTask = useRef(openTask)
   useLayoutEffect(() => { currentTask.current = openTask }, [openTask])
-  const watched = useRef<{id: string; hooks: ChatHooks} | undefined>(undefined)
-  const [watch] = useState(() => (id: string, hooks: ChatHooks) => {
-    watched.current = {id, hooks}
-    return () => { if (watched.current?.hooks === hooks) watched.current = undefined }
-  })
   const refresh = () => setVersion(v => v + 1)
   const refreshDetail = () => setDetailVersion(v => v + 1)
   const refreshArchives = () => {
@@ -126,19 +121,14 @@ function App({desktop}: {desktop: boolean}) {
   const refreshAll = () => {refresh(); refreshDetail(); setListVersion(v=>v+1)}
   useEffect(() => connectEvents({
     currentTask: () => currentTask.current,
-    currentConversation: () => watched.current?.id || '',
-    conversations: affected => {setListVersion(v => v+1); if (affected.has(watched.current?.id ?? '')) watched.current?.hooks.reread()},
-    commandOutput: line => watched.current?.hooks.commandOutput(line),
-    stream: delta => watched.current?.hooks.stream(delta),
+    conversations: () => setListVersion(v => v+1),
     refreshState: refresh,
     attention: (items, whole) => setAttention(last => Object.fromEntries(Object.entries({...whole ? {} : last, ...items}).filter(([, at]) => at)) as Attentions),
     sound: ring,
-    agents: (tasks, background) => watched.current?.hooks.agents(tasks, background),
-    terminals: () => watched.current?.hooks.terminals(),
-    settings: () => {refreshArchives(); setSettingsVersion(v => v + 1); watched.current?.hooks.reread(); refreshDetail()},
+    settings: () => {refreshArchives(); setSettingsVersion(v => v + 1); rereadChats(); refreshDetail()},
     refreshDetail,
-    reset: () => { setResetVersion(v => v + 1); refreshAll(); watched.current?.hooks.reread() },
-    connection: state => {if (state !== 'open') watched.current?.hooks.broken(); setDisconnected(state === 'error')},
+    reset: () => { setResetVersion(v => v + 1); refreshAll(); rereadChats() },
+    connection: state => setDisconnected(state === 'error'),
   }), [])
   useEffect(listenKeys, [])
   useLayoutEffect(() => {
@@ -316,7 +306,7 @@ function App({desktop}: {desktop: boolean}) {
     navigate(conversationPath(id) + (query ? '' : '#item-' + event))
   }
   const around: Around = {desktop, phone, drawer, visible, now: route.now, items, conversations: convList, tasks: allTasks, projects: projects?.data || [], accounts: accounts?.data, attention,
-    listed: !!conversations?.data && !!projects?.data, version, listVersion, detailVersion, connectionError, rows, watch, refresh: refreshAll, seenError: setSeenError, archive, answered}
+    listed: !!conversations?.data && !!projects?.data, version, listVersion, detailVersion, connectionError, rows, refresh: refreshAll, seenError: setSeenError, archive, answered}
   const [slot, setSlot] = useState<HTMLElement | null>(null)
   const cardClose = useRef<HTMLButtonElement>(null), opener = useRef<HTMLElement>(null)
   // A phone sheet makes the conversation inert: while the card sheet is open focus is in it, and when it closes focus

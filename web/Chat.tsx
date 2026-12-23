@@ -135,6 +135,8 @@ export function Chat({view,finding,setFinding,accounts,tasks,current,open,openFi
   const [end,setEnd] = useState(false)
   const [error,setError] = useState('')
   const chat = useRef<HTMLDivElement>(null)
+  // A message is looked for in its own conversation: another beside it has the same numbers.
+  const placeOf = (name: string) => chat.current!.querySelector<HTMLElement>('[data-at="' + name + '"]')
   const bottom = useRef(true)
   const scrolled = useRef({top: 0, height: 0})
   function toEnd() {
@@ -189,7 +191,7 @@ export function Chat({view,finding,setFinding,accounts,tasks,current,open,openFi
     try {
       const before = items[0].id
       const page = await request<View>(conversationEndpoint(view.id)+'?before='+before+(limit === 50 ? '' : '&limit='+limit),undefined,abort.current.signal)
-      const top = rows.find(r => !r.line)?.item.id, node = top && document.getElementById('item-'+top)
+      const top = rows.find(r => !r.line)?.item.id, node = top && placeOf('item-'+top)
       if (node) position.current = {id:top,top:node.getBoundingClientRect().top}
       setOlder(prev => [...page.items,...prev])
       setEnd(!page.items.length || page.items.length < limit && humans.length + page.items.filter(it => it.kind === 'human').length >= view.words.length)
@@ -201,7 +203,7 @@ export function Chat({view,finding,setFinding,accounts,tasks,current,open,openFi
     const box = chat.current, mark = position.current
     if (!box) return
     if (mark) {
-      const node = document.getElementById('item-'+mark.id)
+      const node = placeOf('item-'+mark.id)
       if (node) box.scrollTop += node.getBoundingClientRect().top - mark.top
       position.current = undefined
     } else if (bottom.current) toEnd()
@@ -244,7 +246,7 @@ export function Chat({view,finding,setFinding,accounts,tasks,current,open,openFi
       if (row && !isOpen(row.turn)) { setOpen(row.turn,true); return }
       id = row ? 'item-' + row.item.id : ''
     }
-    const node = id && document.getElementById(id)
+    const node = id && placeOf(id)
     if (node) {
       bottom.current=false; jumped.current=jumpKey
       highlight.current()
@@ -309,7 +311,7 @@ export function Chat({view,finding,setFinding,accounts,tasks,current,open,openFi
   function content(it: Item, turn?: Turn, sent = false) {
     const t = tasks.find(t => t.id === it.task)
     switch (it.kind) {
-      case 'human': return <div className="msg me" id={'word-'+it.seq}>{sent && <i className="dot neu s6 ring" title={say('전달 전')}/>}{messageMeta(it)}<div>{it.text && <Folded><Markdown text={it.text}/></Folded>}
+      case 'human': return <div className="msg me" data-at={'word-'+it.seq}>{sent && <i className="dot neu s6 ring" title={say('전달 전')}/>}{messageMeta(it)}<div>{it.text && <Folded><Markdown text={it.text}/></Folded>}
         {!!it.images?.length && <ImageViewer images={it.images.map((url,i) => ({url,name:say('붙인 이미지 {n}', {n: i+1})}))}/>}
         {!!it.files?.length && <FileChips files={it.files}/>}
         {it.restorable && <RestoreTurn conversation={view.id} seq={it.seq!} files={it.file_restore} refresh={refresh}/>}</div></div>
@@ -356,9 +358,9 @@ export function Chat({view,finding,setFinding,accounts,tasks,current,open,openFi
   const drawn = rows.flatMap(({item: it,turn,line},i) => {
     const day = (!i || dayLabel(it.recorded_at) !== dayLabel(rows[i-1].item.recorded_at)) && <div className="dayl">{dayLabel(it.recorded_at)}</div>
     if (line && work === 'answer' && !isOpen(turn)) return []
-    if (line) return [<div key={'turn-'+(turn.seq ?? '')} id={'turn-'+(turn.seq ?? '')}>{day}
+    if (line) return [<div key={'turn-'+(turn.seq ?? '')} data-at={'turn-'+(turn.seq ?? '')}>{day}
       <button type="button" className="toolsum" aria-expanded={isOpen(turn)} onClick={() => setOpen(turn,!isOpen(turn))}><Icon name="chev" className="chev"/><span>{deeds(turn.calls)}</span></button></div>]
-    const row = <div key={it.id} id={'item-'+it.id}>{day}{content(it,turn)}</div>
+    const row = <div key={it.id} data-at={'item-'+it.id}>{day}{content(it,turn)}</div>
     const last = !rows[i+1] || rows[i+1].turn !== turn
     if (!last || turn.seq == null || !changed.has(turn.seq)) return [row]
     return [row, <TurnChanges key={'changes-'+turn.seq} conversation={view.id} seq={turn.seq} version={filesVersion} navigate={navigate}/>]
@@ -387,7 +389,7 @@ export function Chat({view,finding,setFinding,accounts,tasks,current,open,openFi
     const turn = rows.find(r => r.line && r.turn.seq === seq)?.turn
     return turn && isOpen(turn) ? () => {
       flushSync(() => setOpen(turn,false))
-      const box = chat.current!, node = document.getElementById('turn-'+seq)!
+      const box = chat.current!, node = placeOf('turn-'+seq)!
       box.scrollTop += node.getBoundingClientRect().top - box.getBoundingClientRect().top - 44
     } : undefined
   }

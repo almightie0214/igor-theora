@@ -86,7 +86,7 @@ export function ChatFind({chat, finding, first, more, load, reveal, close}: {
   useLayoutEffect(() => {
     const at = look()
     if (seek === undefined) return
-    const list = places.current, event = typeof seek === 'number' ? document.getElementById('item-' + seek) : null
+    const list = places.current, event = typeof seek === 'number' ? chat.current!.querySelector('[data-at="item-' + seek + '"]') : null
     const to = seek === 'last' ? list.length - 1 : seek === 'before' ? at - 1 : seek === 'first' ? earlier === 0 ? 0 : -1 : list.findIndex(p => event?.contains(p.root))
     if (list[to]) { setSeek(undefined); go(to) }
     else if (event) {

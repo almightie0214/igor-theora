@@ -24,8 +24,8 @@ export function ChatOutline({chat, words, loaded, changed, jump, fold}: {
   const list = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
     const box = chat.current!
-    const nodes = box.querySelectorAll<HTMLElement>('[id^="word-"]')
-    const seqOf = (node: HTMLElement) => Number(node.id.slice(5))
+    const nodes = box.querySelectorAll<HTMLElement>('[data-at^="word-"]')
+    const seqOf = (node: HTMLElement) => Number(node.dataset.at!.slice(5))
     function track() {
       // Find the first visible word without measuring every turn on each scroll.
       const {top,bottom} = box.getBoundingClientRect()
@@ -71,7 +71,7 @@ export function ChatOutline({chat, words, loaded, changed, jump, fold}: {
     const seqs = words.map(w => w.seq)
     let to = at.current === undefined ? -1 : seqs.indexOf(at.current) + by
     if (at.current === undefined) {
-      const above = (seq: number) => (document.getElementById('word-'+seq)?.getBoundingClientRect().top ?? -Infinity) < top + height/2
+      const above = (seq: number) => (box.querySelector('[data-at="word-'+seq+'"]')?.getBoundingClientRect().top ?? -Infinity) < top + height/2
       to = by < 0 ? seqs.findLastIndex(above) : seqs.findIndex(seq => !above(seq))
     }
     if (seqs[to] === undefined) return

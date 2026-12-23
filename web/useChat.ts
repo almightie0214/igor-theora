@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { conversationEndpoint, request } from './api'
 import type { View } from './conversation'
-import { streamParts, type ChatHooks, type StreamPart } from './events'
+import { streamParts, watchChat, type StreamPart } from './events'
 import { useRead } from './useRead'
 
 /** Reads a conversation and what goes on in it while it is on the screen. Its reader is made anew for another one. */
-export function useChat(id: string, watch: (id: string, hooks: ChatHooks) => () => void) {
+export function useChat(id: string) {
   const [version, setVersion] = useState(0)
   const [agentsVersion, setAgentsVersion] = useState(0)
   const [terminalsVersion, setTerminalsVersion] = useState(0)
@@ -32,7 +32,7 @@ export function useChat(id: string, watch: (id: string, hooks: ChatHooks) => () 
   useEffect(() => { tasks.current = view?.tasks.map(t => t.id) || [] }, [view])
   useEffect(() => {
     if (!id) return
-    const leave = watch(id, {
+    const leave = watchChat(id, {
       reread: refresh,
       commandOutput: line => { outputRevision.current++; setCommandOutput(line) },
       stream: delta => {

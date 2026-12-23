@@ -10,17 +10,17 @@ it('이력에서 아직 읽지 않은 원문까지 이전 페이지를 거슬러
   reply('/api/conversations/spring?before=101', {items:[human(51,2,'올봄 계획을 적어 줘'), ...Array.from({length:49},(_,i) => answer(52+i, '봄'))]})
   reply('/api/conversations/spring?before=51', {items:[human(1,1,'작년 계획을 보여 줘')]})
   await open(conversation({words, items:[human(101,3,'여름 계획을 적어 줘')]}))
-  expect(document.getElementById('word-1')).toBeNull()
+  expect(document.querySelector('[data-at="word-1"]')).toBeNull()
   const rail = await button('채팅 이력 바로가기')
   for (let count = 1; count <= 2; count++) {
     rail.click()
     ;(await visible('nav[aria-label="채팅 이력 바로가기"] button','작년 계획')).click()
-    const target = await element('#word-1.jump','작년 계획을 보여 줘')
+    const target = await element('[data-at="word-1"].jump','작년 계획을 보여 줘')
     await vi.waitFor(() => expect(scroll.mock.contexts.filter(node => node === target)).toHaveLength(count))
     expect(scroll).toHaveBeenCalledWith({block:'center',behavior:'smooth'})
     expect(location.hash).toBe('#word-1')
   }
-  await element('#word-2','올봄 계획을 적어 줘')
+  await element('[data-at="word-2"]','올봄 계획을 적어 줘')
 })
 
 it('한 턴의 진행 글은 한 덩어리로 보이고 한 번에 복사하며, 더 보일 것이 없는 알림은 펼치지 않는다', async () => {
@@ -96,7 +96,7 @@ it('답변 바로 뒤에서 턴의 변경 합계를 보고 턴 전체 또는 파
   entry.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape', bubbles:true}))
   await vi.waitFor(() => expect(entry.isConnected).toBe(false))
   expect(document.activeElement).toBe(rail)
-  const summary = await element('#item-10 + .turn-changes button','파일 2개')
+  const summary = await element('[data-at="item-10"] + .turn-changes button','파일 2개')
   expect(summary.textContent).toContain('+10')
   expect(summary.textContent).toContain('−5')
   expect(document.querySelectorAll('.chat .turn-changes')).toHaveLength(1)

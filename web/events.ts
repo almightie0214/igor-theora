@@ -39,22 +39,25 @@ export interface ChatHooks {
   broken(): void
 }
 
+/** The conversations on the screen, each once. */
+const shown = new Map<string, ChatHooks>()
+/** Tells a conversation what goes on in it, until what this returns is called. */
+export function watchChat(id: string, hooks: ChatHooks) {
+  shown.set(id, hooks)
+  return () => { if (shown.get(id) === hooks) shown.delete(id) }
+}
+export const rereadChats = () => shown.forEach(chat => chat.reread())
+
 type Hooks = {
-  settings?(): void
-  currentConversation?(): string
-  conversations?(affected: Set<string>): void
-  stream?(delta?: Delta): void
-  commandOutput(line:string): void
+  settings(): void
+  /** Conversations changed that the lists tell of. */
+  conversations(): void
   currentTask(): string
   refreshState(taskIds: Set<string>): void
   /** What the conversations and Tasks named show now, null for one that is gone. whole: these are all there are. */
   attention(items: Record<string, Attention | null>, whole: boolean): void
   /** Something the person wants to hear of. */
   sound(told: {kind: NoticeKind; at: string}): void
-  /** Tasks whose sessions, pieces or status changed, and whether the current conversation's background commands did. */
-  agents?(taskIds: Set<string>, background: boolean): void
-  /** The current conversation's shell tabs or background commands changed. */
-  terminals?(): void
   refreshDetail(): void
   reset(): void
   connection(state: 'connecting' | 'open' | 'error'): void
@@ -72,8 +75,8 @@ export function connectEvents(hooks: Hooks) {
   let dirtyState = new Set<string>()
   let conversations = new Set<string>()
   let agentTasks = new Set<string>()
-  let background = false
-  let terminals = false
+  let background = new Set<string>()
+  let terminals = new Set<string>()
   let resetPending = false
 
   function schedule() {
@@ -92,18 +95,17 @@ export function connectEvents(hooks: Hooks) {
       detailTimer = undefined
     }
     if (conversations.size) {
-      hooks.conversations?.(conversations)
+      hooks.conversations()
+      for (const id of conversations) shown.get(id)?.reread()
       conversations = new Set()
     }
-    if (agentTasks.size || background) {
-      hooks.agents?.(agentTasks, background)
+    if (agentTasks.size || background.size) {
+      for (const [id, chat] of shown) chat.agents(agentTasks, background.has(id))
       agentTasks = new Set()
-      background = false
+      background = new Set()
     }
-    if (terminals) {
-      hooks.terminals?.()
-      terminals = false
-    }
+    for (const id of terminals) shown.get(id)?.terminals()
+    terminals = new Set()
     if (resetPending) {
       resetPending = false
       hooks.reset()
@@ -129,6 +131,7 @@ export function connectEvents(hooks: Hooks) {
 
   function interrupted() {
     reconnecting = true
+    shown.forEach(chat => chat.broken())
   }
 
   function close() {
@@ -166,25 +169,26 @@ export function connectEvents(hooks: Hooks) {
         return
       }
       if (event.type === 'settings') {
-        hooks.settings?.()
+        hooks.settings()
         return
       }
       if (event.type === 'background' || event.type === 'terminal') {
-        if (JSON.parse(event.data).conversation === hooks.currentConversation?.()) {
-          if (event.type === 'background') background = true
-          terminals = true
+        const {conversation} = JSON.parse(event.data)
+        if (shown.has(conversation)) {
+          if (event.type === 'background') background.add(conversation)
+          terminals.add(conversation)
           schedule()
         }
         return
       }
       if (event.type === 'command_output') {
         const {conversation, line} = JSON.parse(event.data)
-        if (conversation === hooks.currentConversation?.()) hooks.commandOutput(line)
+        shown.get(conversation)?.commandOutput(line)
         return
       }
       if (event.type === 'delta') {
         const delta: Delta = JSON.parse(event.data)
-        if (delta.conversation === hooks.currentConversation?.()) hooks.stream?.(delta)
+        shown.get(delta.conversation)?.stream(delta)
         return
       }
       if (event.type === 'list') {
@@ -199,9 +203,8 @@ export function connectEvents(hooks: Hooks) {
         // Without a cursor the stream starts at the server tip, so reread the snapshot once.
         if (first) resetPending = true
         else if (reconnecting) {
-          hooks.settings?.()
+          hooks.settings()
           dirtyTask = hooks.currentTask()
-          conversations.add(hooks.currentConversation?.() || '')
         }
         reconnecting = false
         hooks.connection('open')
@@ -211,9 +214,9 @@ export function connectEvents(hooks: Hooks) {
         const {task, conversation, role} = JSON.parse(event.data)
         if (conversation) {
           conversations.add(conversation)
-          if (conversation === hooks.currentConversation?.() && (event.type === 'turn' && role === 'assistant' || event.type === 'status' && role !== 'asking')) hooks.stream?.()
+          if (event.type === 'turn' && role === 'assistant' || event.type === 'status' && role !== 'asking') shown.get(conversation)?.stream()
         }
-        if (event.type === 'message') conversations.add(hooks.currentConversation?.() || '')
+        if (event.type === 'message') for (const id of shown.keys()) conversations.add(id)
         if (stateKinds.includes(event.type)) dirtyState.add(task)
         if (task && (event.type === 'session' || stateKinds.includes(event.type))) agentTasks.add(task)
         if (task === hooks.currentTask()) dirtyTask = task

@@ -11,7 +11,6 @@ import { Composer } from './Composer'
 import type { Conversation } from './conversation'
 import type { Detail } from './detail'
 import type { Draft } from './draft'
-import type { ChatHooks } from './events'
 import { saveChat } from './exportChat'
 import { LoadingChat } from './Loading'
 import { ErrorBand } from './Panel'
@@ -37,7 +36,6 @@ export interface Around {
   listed: boolean
   version: number; listVersion: number; detailVersion: number; connectionError: string
   rows: ReturnType<typeof useRows>
-  watch: (id: string, hooks: ChatHooks) => () => void
   refresh: () => void; seenError: (error: string) => void
   archive: (kind: 'task' | 'conversation', id: string) => Promise<void>
   /** The card of the side in use has been answered. */
@@ -71,7 +69,7 @@ export function Side({around, route, draft, repo, selectRepo, kept, keep, dismis
   const {desktop, phone, now, tasks: allTasks, attention, rows} = around
   const conv = route.conversation
   const root = useRef<HTMLElement>(null)
-  const {view, error, live, commandOutput, refresh: refreshChat, version, agentsVersion, terminalsVersion} = useChat(conv, around.watch)
+  const {view, error, live, commandOutput, refresh: refreshChat, version, agentsVersion, terminalsVersion} = useChat(conv)
   const openTask = route.panel !== false ? route.id : ''
   const listedState = allTasks.find(t => t.id === openTask)?.display_status
   const detail = useRead<Detail>(openTask ? taskEndpoint(openTask) : '', JSON.stringify([around.detailVersion, listedState]), undefined, true)

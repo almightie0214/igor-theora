@@ -350,7 +350,7 @@ it('대화 말풍선과 Task 기록에서 같은 원문의 이미지를 열고 �
   const images = names.map(name => '/api/conversations/spring/images/'+encodeURIComponent(name))
   taskDetails({origin:{conversation_id:'spring', words:[{seq:1, body:'인쇄 원고', recorded_at:stamp, images:names, files:[{name:'교정 메모.txt', stored:'memo.txt'}]}]}})
   await open(conversation({tasks:[task], items:[{id:1, kind:'human', seq:1, text:'인쇄 원고', recorded_at:stamp, images}]}))
-  const bubble = await element('#word-1','인쇄 원고')
+  const bubble = await element('[data-at="word-1"]','인쇄 원고')
   expect(bubble.querySelector('time')?.getAttribute('datetime')).toBe(stamp)
   expect(bubble.querySelector('a[target="_blank"]')).toBeNull()
   const first = bubble.querySelector<HTMLButtonElement>('button.thumbnail')!
@@ -451,7 +451,7 @@ it('PDF와 텍스트 파일을 붙여 보내고, 읽지 못하는 형식은 이�
   reply('/api/conversations/spring/messages',post)
   const kept = {name:'지난 계획.pdf', url:'/api/conversations/spring/files/kept.pdf'}
   await open(conversation({items:[{id:1, kind:'human', seq:1, text:'이대로 갑니다', recorded_at:stamp, files:[kept]}]}))
-  const link = await element('#word-1 a','지난 계획.pdf')
+  const link = await element('[data-at="word-1"] a','지난 계획.pdf')
   expect(link.getAttribute('href')).toBe(kept.url)
   expect(link.getAttribute('target')).toBe('_blank')
   const note = '씨앗 목록\n상추, 바질\n'
