@@ -165,10 +165,6 @@ option{background:var(--raised);color:var(--ink)}
 
 .grip{position:absolute;left:0;top:0;bottom:0;width:8px;cursor:col-resize;z-index:3;outline:0}
 .grip:hover,.grip:focus-visible,.dragging .grip{background:linear-gradient(var(--accent-fg),var(--accent-fg)) left/2px 100% no-repeat}
-.phead{display:flex;align-items:center;gap:4px;height:44px;padding:0 8px 0 10px;border-bottom:1px solid var(--line);flex:none;min-width:0}
-.tpick{flex:1;min-width:0;display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;white-space:nowrap}
-.tpick .id{font:12px var(--mono);color:var(--muted);flex:none}
-.tpick .tt{font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .ptabs{container:task-tabs / inline-size;display:flex;gap:2px;padding:0 8px;height:40px;align-items:center;border-bottom:1px solid var(--line);flex:none}
 .ptab{white-space:nowrap;height:28px;min-width:28px;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 6px;border:0;border-radius:6px;background:transparent;color:var(--muted);cursor:pointer;font-size:13px}
 .ptab:hover{background:var(--hover);color:var(--ink)}
@@ -176,7 +172,6 @@ option{background:var(--raised);color:var(--ink)}
 @container task-tabs (max-width: 40rem){.ptab > svg{display:none}}
 .ptabs .meta{margin-left:auto;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .pbody{flex:1;overflow:auto;padding:12px 14px 24px;min-height:0}
-.route-panel:not([hidden]){display:contents}
 .menu{position:absolute;z-index:5;padding:4px;display:none;animation:fade var(--t-base);min-width:200px}
 .menu.on{display:block}
 .menu button{display:flex;width:100%;height:32px;align-items:center;gap:8px;padding:0 10px;border:0;border-radius:6px;background:transparent;cursor:pointer;font-size:13px;color:var(--ink);text-align:left;white-space:nowrap}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef } from 'react'
 import { type Detail, type Piece, type Session } from './detail'
 import { PanelTabs } from './PanelTabs'
 import { pieceLabels } from './progress'
@@ -11,8 +11,8 @@ import { Icon } from './icons'
 import { ReviewHistory } from './Reviews'
 import { say } from './text'
 
-export function PieceView({ quick, detail, piece, selected, sessions, current, back, choose, chooseSession, version }: {
-  quick: ReactNode; detail: Detail; piece?: Piece; selected: string; sessions: Session[]; current?: Session
+export function PieceView({ detail, piece, selected, sessions, current, back, choose, chooseSession, version }: {
+  detail: Detail; piece?: Piece; selected: string; sessions: Session[]; current?: Session
   back: () => void; choose: (tab: string) => void; chooseSession: (id: number) => void; version: number
 }) {
   const button = useRef<HTMLButtonElement>(null)
@@ -28,11 +28,10 @@ export function PieceView({ quick, detail, piece, selected, sessions, current, b
   const label = piece ? say('회차 {list}', {list: spans.join(', ')}) : say('진행')
   const status = piece?.status || ''
   const tone = {running: 'run', done: 'ok', asking: 'warn', error: 'err', blocked: 'err'}[status] || 'neu'
-  return <div className="piece-cover"><div className="phead">
+  return <div className="piece-cover"><div className="fbar">
     <button ref={button} className="piece-back" title={say('{label}으로 돌아가기', {label})} aria-label={say('{label}으로 돌아가기', {label})} onClick={back}><Icon name="back"/>{label}</button>
     {piece && <><span className="mono">{piece.id}</span><strong className="piece-title" title={piece.description}>{piece.description}</strong>
     <span className={'pill ' + tone}><i className={'dot' + (status === 'running' ? ' pulse' : '')}/>{pieceLabels[status] || status}</span></>}</div>
-    {quick}
     {piece ? <>{hasTokens(piece.usage) && <div className="usage">{say('조각 전체')}{' '}<TokenUsage usage={piece.usage}/></div>}<Usage s={current}/>
       {(piece.report?.summary || piece.report?.detail || !!piece.report?.reviews?.length) && <div className="piece-report interp">
         {[piece.report.summary, piece.report.detail].filter(Boolean).join('\n')}

@@ -37,8 +37,8 @@ func (a *consoleAPI) terminalRoutes(mux *http.ServeMux) {
 			if err != nil {
 				return nil, &apiError{400, lang.Errorf("명령 번호가 숫자가 아님")}
 			}
-			if run := r.URL.Query().Get("run"); run != "" && run != a.conversations.TerminalRun() {
-				return nil, &apiError{409, lang.Errorf("콘솔이 다시 시작됨")}
+			if err := a.checkRun(r); err != nil {
+				return nil, err
 			}
 			return okResult(a.conversations.StopBackground(r.PathValue("id"), n))
 		},
@@ -65,12 +65,15 @@ func (a *consoleAPI) terminalRoutes(mux *http.ServeMux) {
 			if err != nil {
 				return nil, err
 			}
-			return shellTab{N: tab.N, Name: tab.Name}, nil
+			return map[string]any{"n": tab.N, "run": a.conversations.TerminalRun()}, nil
 		}),
 		"DELETE /api/conversations/{id}/terminals/{n}": func(r *http.Request) (any, error) {
 			n, err := strconv.Atoi(r.PathValue("n"))
 			if err != nil {
 				return nil, &apiError{400, lang.Errorf("탭 번호가 숫자가 아님")}
+			}
+			if err := a.checkRun(r); err != nil {
+				return nil, err
 			}
 			return okResult(a.conversations.CloseTerminal(r.PathValue("id"), n))
 		},
@@ -99,6 +102,15 @@ func (a *consoleAPI) terminalRoutes(mux *http.ServeMux) {
 		}
 		return out, nil, nil
 	}))
+}
+
+// checkRun refuses a request that names a shell or a command of another run of the console:
+// their numbers start again with each run.
+func (a *consoleAPI) checkRun(r *http.Request) error {
+	if run := r.URL.Query().Get("run"); run != "" && run != a.conversations.TerminalRun() {
+		return &apiError{409, lang.Errorf("콘솔이 다시 시작됨")}
+	}
+	return nil
 }
 
 // screenSocket streams a screen over a WebSocket: the kept output, then what follows. Binary

@@ -341,11 +341,6 @@
 .registration-spec li::marker{color:var(--muted)}
 .registration-spec code{font:.9em var(--mono)}
 .registration-why{margin:12px 0 8px;color:var(--soft)}
-.task-picker{position:relative;flex:1;min-width:0}
-.tpick{width:100%;cursor:pointer;border:0;background:transparent;border-radius:6px}
-.tpick:hover{background:var(--hover)}
-.task-picker .menu{top:100%;left:0;max-width:min(360px,85vw);max-height:50vh;overflow:auto}
-.task-picker .menu button{overflow:hidden;text-overflow:ellipsis}
 .todo-list{padding-inline-start:20px;list-style:decimal}
 .todo-list li{margin-bottom:6px;border-bottom:1px solid var(--line);padding:4px}
 .todo-list label{display:inline-flex;align-items:center;gap:6px}

@@ -1,28 +1,22 @@
-import { JobControls, type Job } from './Sandbox'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { Terminal as XTerm } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
-import { tip, useActions } from './actions'
-import { conversationEndpoint, errorText, request } from './api'
-import { ErrorBand } from './Panel'
+import { useActions } from './actions'
+import { conversationEndpoint } from './api'
 import { Icon, IconButton } from './icons'
-import { SureButton } from './Modal'
 import { asksOut, Leads, linesFor, nameOf, open } from './open'
 import { openMenu } from './PointMenu'
+import { JobControls } from './Sandbox'
 import { connectScreen } from './screen'
+import { hideSecrets, oneLine } from './Secret'
 import { offerSelection } from './selection'
 import { markOutput } from './terminalMarks'
-import { useRead } from './useRead'
+import type { Shells } from './useShells'
+import { VisibleClock } from './VisibleClock'
+import { WorkTime } from './Working'
 import './terminal.css'
 import { say } from './text'
-
-/** busy: something it started still runs. end: why the shell ended, with its exit code when that is not 0. */
-interface Shell { n: number; name: string; busy?: boolean; end?: string; exit?: number }
-/** GET /api/conversations/{id}/terminals. front is the last command a turn waited for. run is the console run the numbers are from. */
-interface Terminals { tabs: Shell[]; background: Job[]; front?: Job | null; run: string }
-/** The open tab: a shell by its number, or a command's read-only output by its number. */
-export interface TerminalChoice { shell: number; job: number }
 
 const keys: [string, string, string][] = [['Esc', '\x1b', 'Esc'], ['Tab', '\t', 'Tab'], ['Ctrl', '', 'Ctrl'],
   ['←', '\x1b[D', say('왼쪽')], ['↑', '\x1b[A', say('위')], ['↓', '\x1b[B', say('아래')], ['→', '\x1b[C', say('오른쪽')]]
@@ -153,90 +147,23 @@ function Screen({url, readOnly, phone, finding, closeFind, onEnd}: {
   </>
 }
 
-/** §8 the panel's terminal view: the conversation's shells, then its background commands' output, read-only. */
-export function TerminalView({conversation, version, choice, choose, phone}: {
-  conversation: string; version: string; choice: TerminalChoice; choose: (c: TerminalChoice) => void
-  phone: boolean
+/** One shell of a conversation, or what one command of its assistant prints, which takes no words. */
+export function TerminalView({conversation, run, shell, job, shells, phone, restart}: {
+  conversation: string; run: string; shell: number; job: number; shells?: Shells; phone: boolean
+  /** Puts a new shell in the place of one that ended. */
+  restart: () => void
 }) {
-  const endpoint = conversationEndpoint(conversation) + '/terminals'
-  const [changed, setChanged] = useState(0)
-  const list = useRead<Terminals>(endpoint, version + '/' + changed)
-  const [error, setError] = useState('')
   const [finding, setFinding] = useState(false)
-  const [ended, setEnded] = useState({url: '', why: ''})
-  const opening = useRef(false)
-  // A command the turn waited for has a tab only once it is chosen. Its output stays on the screen after the next one took its place.
-  const [watched, setWatched] = useState<Job>()
-  const front = list?.data?.front
-  if (front && front.n === choice.job && front !== watched) setWatched(front)
-  const own = watched && watched.n === choice.job && (front?.n === watched.n ? front : {...watched, ended_at: watched.ended_at || 'gone'})
-  const shells = list?.data?.tabs || [], jobs = [...list?.data?.background || [], ...own ? [own] : []]
-  // A restarted console numbers its tabs from 1 again. The view keeps the run of the first
-  // list it read, so the console ends the open screen, until the person picks a tab of the new run.
-  const live = list?.data?.run || ''
-  const [attached, setAttached] = useState('')
-  if (!attached && live) setAttached(live)
-  const run = attached || live
-  const restarted = !!attached && !!live && attached !== live
-  const pick = (c: TerminalChoice) => { setAttached(live); setFinding(false); choose(c) }
-  const job = jobs.find(j => j.n === choice.job)
-  const shell = job ? undefined : shells.find(s => s.n === choice.shell) || shells[0]
-  const create = async () => {
-    if (opening.current) return
-    opening.current = true
-    setError('')
-    try {
-      const tab = await request<Shell>(endpoint, {cols: 100, rows: 30})
-      setChanged(v => v + 1)
-      pick({shell: tab.n, job: 0})
-      return true
-    } catch (e) { setError(errorText(e)) }
-    finally { opening.current = false }
-  }
-  // The view always has a shell to type in, unless it opened on a command's output.
-  const empty = !!list?.data && !shells.length && !choice.job && !restarted
-  useEffect(() => { if (empty) void create() }, [empty]) // eslint-disable-line react-hooks/exhaustive-deps
-  const remove = async (n: number) => {
-    setError('')
-    try {
-      await request(endpoint + '/' + n, undefined, undefined, 'DELETE')
-      setChanged(v => v + 1)
-      return true
-    } catch (e) { setError(errorText(e)) }
-  }
-  const close = async (n: number) => {
-    if (await remove(n) && shell?.n === n) pick({shell: shells.find(s => s.n !== n)?.n || 0, job: 0})
-  }
-  const restart = async () => {
-    const old = shell
-    if (await create() && old?.end) await remove(old.n)
-  }
-  const path = job ? conversationEndpoint(conversation) + '/background/' + job.n + '/ws' : shell ? endpoint + '/' + shell.n + '/ws' : ''
-  const url = path && run ? path + '?run=' + encodeURIComponent(run) : ''
-  const why = shell?.end || (ended.url === url ? ended.why : '')
-  useActions({findOutput: !!url && (() => setFinding(true))})
+  const [ended, setEnded] = useState('')
+  const url = conversationEndpoint(conversation) + (job ? '/background/' + job : '/terminals/' + shell) + '/ws?run=' + encodeURIComponent(run)
+  const command = shells?.jobs.find(j => j.n === job), own = shells?.shells.find(s => s.n === shell), why = own?.end || ended
+  useActions({findOutput: () => setFinding(true)})
   return <div className="pbody flush terminal-view">
-    {(list?.error || error) && <ErrorBand stage={say('터미널')} text={error || list!.error!}/>}
-    {restarted && <ErrorBand stage={say('터미널')} text={say('콘솔이 다시 켜져 열려 있던 셸은 끝남 · 탭을 누르거나 새 터미널을 연다')}/>}
-    {choice.job > 0 && list?.data && !job && <ErrorBand stage={say('터미널')} text={say('이 명령의 출력이 더는 없음: 세션이 끝났거나 오래된 명령')}/>}
-    <div className="ttabs" role="tablist" aria-label={say('터미널 탭')}>
-      {shells.map(s => <span key={'s' + s.n} className={'ttab' + (s === shell ? ' sel' : '')}>
-        <button role="tab" aria-selected={s === shell} title={s.end ? s.name + ' · ' + s.end : s.name} onClick={() => pick({shell: s.n, job: 0})}>
-          {s.busy && <i className="dot s6 run"/>}{s.name}</button>
-        <SureButton className="x" name={say('{name} 탭 닫기', {name: s.name})} label={<Icon name="close"/>} sure={s.busy ? say('도는 중 · 닫기') : ''} run={() => void close(s.n)}/></span>)}
-      {jobs.map(j => {
-        const state = !j.ended_at ? 'run pulse' : j.exit_code || j.stopped ? 'err' : 'ok'
-        return <span key={'j' + j.n} className={'ttab ro' + (j === job ? ' sel' : '')}>
-          <button role="tab" aria-selected={j === job} title={say('명령 출력 · 읽기 전용 · {command}', {command: j.command})} onClick={() => pick({shell: 0, job: j.n})}>
-            <i className={'dot s6 ' + state}/><span className="tn">{j.command}</span></button>
-          {j !== own && <JobControls conversation={conversation} job={j} run={live}/>}</span>
-      })}
-      <IconButton name="plus" label={say('새 터미널')} onClick={() => void create()}/>
-      <IconButton name="search" label={tip(say('터미널에서 찾기'), 'findOutput')} aria-pressed={finding} disabled={!url} onClick={() => setFinding(!finding)}/>
-    </div>
-    {url ? <Screen key={url} url={url} readOnly={!!job} phone={phone} finding={finding} closeFind={() => setFinding(false)}
-      onEnd={why => setEnded({url, why})}/> : <div className="term"/>}
-    {why && <div className="tend"><i className={'dot s6 ' + ((job ? job.exit_code || job.stopped : shell?.exit) ? 'err' : 'ok')}/>{why}
-      {!job && <button type="button" className="btn" onClick={() => void restart()}><Icon name="refresh"/>{say('다시 시작')}</button>}</div>}
+    {command && <VisibleClock active={!command.ended_at}><div className="fbar"><i className={'dot s6 ' + (!command.ended_at ? 'run pulse' : command.exit_code || command.stopped ? 'err' : 'ok')}/>
+      <code className="what mono" title={hideSecrets(command.command)}>{oneLine(command.command)}</code>{!command.ended_at && <WorkTime since={command.started_at}/>}
+      <JobControls conversation={conversation} job={command} run={run}/></div></VisibleClock>}
+    <div className="screen"><Screen url={url} readOnly={!!job} phone={phone} finding={finding} closeFind={() => setFinding(false)} onEnd={setEnded}/></div>
+    {why && <div className="tend"><i className={'dot s6 ' + ((job ? command?.exit_code || command?.stopped : own?.exit) ? 'err' : 'ok')}/>{why}
+      {!job && <button type="button" className="btn" onClick={restart}><Icon name="refresh"/>{say('다시 시작')}</button>}</div>}
   </div>
 }

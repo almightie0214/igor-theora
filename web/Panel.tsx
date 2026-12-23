@@ -7,6 +7,7 @@ import { Elapsed, timeOf, type Detail } from './detail'
 import { VisibleClock } from './VisibleClock'
 import { Withdraw } from './Chat'
 import { conversationEndpoint, conversationPath } from './api'
+import { taskDot } from './conversation'
 import { FileChips } from './FileChips'
 import { ImageViewer } from './ImageViewer'
 import { CopyButton, IconButton } from './icons'
@@ -65,19 +66,15 @@ function RecordTab({ detail, refresh }: { detail: Detail; refresh: () => void })
 interface PanelProps {
   accounts: Account[]
   detail: Detail
-  picker: ReactNode
-  quick: ReactNode
   route: { conversation:string; tab: string; piece: string; session: string | null }
   version: number
   navigate: (path: string) => void
-  /** The buttons at the end of its head. */
-  tools: ReactNode
   connectionError: string
   refresh: () => void
   archive: () => Promise<void>
 }
 
-export function Panel({ accounts, detail, route, version, navigate, tools, connectionError, refresh, picker, quick, archive }: PanelProps) {
+export function Panel({ accounts, detail, route, version, navigate, connectionError, refresh, archive }: PanelProps) {
   const task = detail.summary
   const path = taskPath(task.id,route.conversation)
   const active = isRunning(task)
@@ -129,10 +126,10 @@ export function Panel({ accounts, detail, route, version, navigate, tools, conne
     navigate(base + (tab === (route.piece ? 'log' : 'progress') ? '' : '/' + tab) + session)
   }
   const chooseSession = (id: number, tab = selected) => navigate(base + '/' + tab + '?session=' + id)
-  if (route.piece) return <VisibleClock active={active}><PieceView key={route.piece} {...{quick, detail, piece, sessions, current, selected, version, choose, chooseSession}}
+  if (route.piece) return <VisibleClock active={active}><PieceView key={route.piece} {...{detail, piece, sessions, current, selected, version, choose, chooseSession}}
     back={() => navigate(path)}/></VisibleClock>
   return <VisibleClock active={active}>
-    <div className="phead">{picker}
+    <div className="fbar"><i className={'dot ' + taskDot(task)}/><span className="id">{task.id}</span><b className="what" title={task.title}>{task.title}</b>
       {(sending || active || (canStart(task) && (!detail.review?.id || detail.review.stale || detail.landing_pending))) && <IconButton name={sending ? 'later' : active ? 'stop' : 'play'}
         label={sending ? (sending.action === 'run' ? say('시작 중') : say('멈추는 중')) : active ? say('멈춤…') : say('시작')}
         disabled={!!sending || archiving} onClick={() => active ? setConfirm(true) : changeRun('run')}/>}
@@ -141,9 +138,7 @@ export function Panel({ accounts, detail, route, version, navigate, tools, conne
         try { await archive() }
         catch (e) { setActionError({stage:say('보관'), text:errorText(e)}) }
         finally { setArchiving(false) }
-      }}/>}
-      {tools}</div>
-    {quick}
+      }}/>}</div>
     <PanelTabs selected={selected} choose={choose}>
       {(task.round > 0 || elapsed || used) && <div className="meta task-meta">
         {(task.round > 0 || elapsed) && <span>{task.round > 0 && <>{say('회차 {n}', {n: task.round})}</>}{task.round > 0 && elapsed && ' · '}{elapsed}</span>}

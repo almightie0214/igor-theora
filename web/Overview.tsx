@@ -74,7 +74,7 @@ function Reply({conversation, sent}: {conversation: string; sent: () => void}) {
     {(error || unsaved) && <div role="alert">{error || unsaved}</div>}</>
 }
 
-interface Around { accounts?: AccountList; version: number; navigate: (path: string, state?: {card: string}) => void; refresh: () => void }
+interface Around { accounts?: AccountList; version: number; navigate: (path: string, how?: {card: string}) => void; refresh: () => void }
 
 /** What stands under an open row: the card to answer, the whole answer, the error, or what is being done. */
 function OpenedChat({item: {id, at}, answered, sent, close, link, ...around}: Around & {item: Item; answered: () => void; sent: () => void; close: () => void; link: ReactNode}) {
@@ -84,7 +84,7 @@ function OpenedChat({item: {id, at}, answered, sent, close, link, ...around}: Ar
   const last = view.items.findLast(it => it.kind === 'assistant' && it.text)?.text, asked = view.items.findLast(it => it.kind === 'human')?.text
   if (view.pending) {
     const card = {p: view.pending, conversation: id, refresh: answered, back: () => {}, folded: false, fold: close, setCard: () => {},
-      openCard: (card: string) => around.navigate(conversationPath(id), {card})}
+      openCard: (card: string) => around.navigate(conversationPath(id), {card: conversationPath(id) + '#' + card})}
     return <div className="iopen">{last && <div className="said">{withSecrets(last)}</div>}
       {view.pending.kind === 'question' ? <QuestionCard key={view.pending.id} {...card}/> : <Permission key={view.pending.id} {...card} repo={view.repo}/>}
       <div className="oacts">{link}</div></div>

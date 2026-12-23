@@ -89,10 +89,8 @@ export function VisualFigure({conversation, visual, big, toCanvas}: {conversatio
 }
 
 /** A drawing opened big in the panel. */
-export function VisualView({conversation, id, head, toCanvas}: {
-  conversation: string; id: number; head: (title: string, extra: ReactNode) => ReactNode; toCanvas: (v: Visual) => void
-}) {
+export function VisualView({conversation, id, toCanvas}: {conversation: string; id: number; toCanvas: (v: Visual) => void}) {
   const read = useDrawing(conversation, id), drawing = read?.drawing
-  return <>{head(drawing?.title || say('시각화'), drawing && <><IconButton name="tocanvas" label={say('캔버스에 넣기')} onClick={() => toCanvas(drawing)}/><DownloadButton visual={drawing}/></>)}
+  return <><div className="fbar"><span className="what">{drawing?.title}</span>{drawing && <><IconButton name="tocanvas" label={say('캔버스에 넣기')} onClick={() => toCanvas(drawing)}/><DownloadButton visual={drawing}/></>}</div>
     <div className="pbody">{drawing ? <Render html={drawing.html} title={drawing.title} size="fit"/> : <Pending error={read?.error}/>}</div></>
 }

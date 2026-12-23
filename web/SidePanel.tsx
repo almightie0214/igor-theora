@@ -1,7 +1,6 @@
-import { lazy, memo, Suspense, useMemo, type ReactNode, type Ref } from 'react'
-import { tip } from './actions'
+import { lazy, memo, Suspense, type ReactNode } from 'react'
 import { AgentPanel } from './Agents'
-import { panelPath, type Task } from './api'
+import { panelPath } from './api'
 import { Canvas } from './Canvas'
 import { ConversationChanges } from './Changes'
 import type { CardContent, VisualActions } from './Chat'
@@ -9,74 +8,59 @@ import type { PanelComment } from './Code'
 import type { View } from './conversation'
 import type { Detail } from './detail'
 import { FileView } from './FileView'
-import { IconButton } from './icons'
 import { Loading } from './Loading'
+import { NewTab } from './NewTab'
 import { Panel } from './Panel'
-import { VisualView, type Visual } from './Render'
-import type { Route } from './route'
+import { VisualView } from './Render'
+import { keyOf, type Screen } from './route'
 import type { Around } from './Side'
 import { say } from './text'
 import { Todos } from './Todos'
-import { conversationViews, fileChoice, PanelQuick, taskChoice, viewChoice, visualChoice, ViewPicker, type PanelChoice } from './ViewPicker'
+import type { Shells } from './useShells'
 
 // The terminal brings xterm, so it loads when it first shows.
 const TerminalView = lazy(() => import('./Terminal').then(m => ({default: m.TerminalView})))
-// While the panel slides shut it keeps showing what it showed when it was last open.
-const Keep = memo(({children}: {open: boolean; children: ReactNode}) => children, (_, next) => !next.open)
+/** While the panel slides shut it keeps showing what it showed when it was last open. */
+export const Keep = memo(({children}: {open: boolean; children: ReactNode}) => children, (_, next) => !next.open)
 
 interface SidePanelProps {
-  around: Around; route: Route; view?: View; tasks: Task[]; files: string[]; visuals: Visual[]
-  /** The Task the panel shows, or why it could not be read. */
+  around: Around; view?: View
+  /** What stands in front, or none on the page that lists what can be opened. */
+  front?: Screen
+  /** The Task that stands in front, or why it could not be read. */
   detail?: Detail; detailError?: string
-  open: boolean; card?: CardContent; cardClose: Ref<HTMLButtonElement>; under: boolean
-  chatVersion: number; agentsVersion: number; terminalsVersion: number; filesVersion: string
+  card?: CardContent; shells?: Shells
+  chatVersion: number; agentsVersion: number; filesVersion: string
   commented: Set<string>; addComment: (c: PanelComment) => void
-  navigate: (path: string) => void; choose: (key: string) => void; openFile: (path: string, line?: number) => void; toggle: () => void
+  navigate: (path: string) => void; openFile: (path: string, line?: number) => void; restart: (shell: string) => void
   toChat: (call?: number) => void; jumpToWord: (seq: number) => void; toCanvas: VisualActions['toCanvas']
   archive: () => Promise<void>; refresh: () => void
 }
 
-/** What the panel shows of a conversation or a Task: one of its views, and over it the card that waits for an answer. */
-export function SidePanel({around, route, view, tasks, files, visuals, detail, detailError, open, card, cardClose, under, chatVersion, agentsVersion, terminalsVersion, filesVersion,
-  commented, addComment, navigate, choose, openFile, toggle, toChat, jumpToWord, toCanvas, archive, refresh}: SidePanelProps) {
-  const {desktop, phone} = around, conv = route.conversation
-  const views = useMemo(() => conversationViews(conv, view), [conv, view])
-  const choices = [views, tasks.map(taskChoice), [...files.map(fileChoice), ...visuals.map(visualChoice)]].filter(group => group.length)
-  const widening = around.big ? say('패널 되돌리기') : say('패널 넓히기')
-  const tools = (ref?: Ref<HTMLButtonElement>) => <>{!phone && <IconButton name={around.big ? 'min' : 'max'} label={widening} title={tip(widening, 'bigPanel')} aria-pressed={around.big} onClick={around.widen}/>}
-    {!desktop && <IconButton ref={ref} name="close" label={say('패널 닫기')} title={tip(say('패널 닫기'), 'panel')} onClick={toggle}/>}</>
-  const quick = conv && !card && <PanelQuick views={views} current={route.id ? '' : route.view || 'todos'} choose={choose}/>
-  const picker = (current: PanelChoice) => <ViewPicker current={current} groups={choices} choose={choose}/>
-  const head = (current: PanelChoice, extra?: ReactNode) => <><header className="phead">{picker(current)}{extra}{tools()}</header>{quick}</>
+/** What stands in front in the panel, and over it the card that waits for an answer. */
+export function SidePanel({around, view, front, detail, detailError, card, shells, chatVersion, agentsVersion, filesVersion,
+  commented, addComment, navigate, openFile, restart, toChat, jumpToWord, toCanvas, archive, refresh}: SidePanelProps) {
+  const {phone} = around, conv = view?.id ?? ''
   const shown = () => {
-    switch (route.view) {
-      case 'terminal': return <>{head(viewChoice('terminal'))}
-        <Suspense><TerminalView key={conv} conversation={conv} version={chatVersion + '/' + terminalsVersion} phone={phone} choice={{shell: route.shell, job: route.job}}
-          choose={({shell, job}) => navigate(panelPath(conv, 'terminal', {shell, job}))}/></Suspense></>
-      case 'agents': return <>{head(viewChoice('agents'))}
-        {view && <AgentPanel view={view} version={chatVersion + '/' + agentsVersion} compact={phone} chat={toChat} go={navigate}/>}</>
+    if (!front) return view && <NewTab changed={around.conversations.find(c => c.id === conv)?.changed} todo={view.todos.filter(t => t.status !== 'done').length} frames={view.canvas.frames}/>
+    switch (front.view) {
+      case 'terminal': return <Suspense><TerminalView conversation={front.conversation} run={front.run} shell={front.shell} job={front.job} shells={shells} phone={phone} restart={() => restart(front.path)}/></Suspense>
+      case 'agents': return view && <AgentPanel view={view} version={chatVersion + '/' + agentsVersion} compact={phone} chat={toChat} go={navigate}/>
       // The canvas is read again whenever its board changes, here or in another tab.
-      case 'canvas': return <Canvas key={conv} conversation={conv} version={view?.canvas.rev ?? 0} frame={route.frame} add={addComment}
-        head={extra => head(viewChoice('canvas'), extra)}/>
-      case 'visual': return <VisualView key={route.visual} conversation={conv} id={route.visual}
-        head={(title, extra) => head(visualChoice({id: route.visual, title}), extra)} toCanvas={toCanvas}/>
-      case 'file': return <FileView key={route.file} conversation={conv} path={route.file} line={route.line} version={filesVersion} commented={commented} add={addComment}
-        here={view?.can_reveal} head={extra => head(fileChoice(route.file), extra)}/>
-      case 'changes': return <>{head(viewChoice('changes'))}
-        <ConversationChanges conversation={conv} turns={view?.turns || []} turn={route.turn} file={route.file} hit={{line: route.line, deleted: route.old}} version={filesVersion}
-          choose={turn => navigate(panelPath(conv, 'changes', {turn: turn === 'all' ? '' : turn}))} openFile={openFile} commented={commented} add={addComment}/></>
+      case 'canvas': return <Canvas conversation={front.conversation} version={view?.canvas.rev ?? 0} frame={front.frame} add={addComment}/>
+      case 'visual': return <VisualView conversation={front.conversation} id={front.visual} toCanvas={toCanvas}/>
+      case 'file': return <FileView conversation={front.conversation} path={front.file} line={front.line} version={filesVersion} commented={commented} add={addComment} here={view?.can_reveal}/>
+      case 'changes': return <ConversationChanges conversation={front.conversation} turns={view?.turns || []} turn={front.turn} file={front.file} hit={{line: front.line, deleted: front.old}} version={filesVersion}
+        choose={turn => navigate(panelPath(front.conversation, 'changes', {turn: turn === 'all' ? '' : turn}))} openFile={openFile} commented={commented} add={addComment}/>
+      case 'todos': return <Todos id={front.conversation} items={view?.todos || []} refresh={refresh} jump={jumpToWord}/>
     }
-    if (route.view === 'todos' || !route.id) return <>{head(viewChoice('todos'))}
-      <Todos key={view?.id} id={view?.id || ''} items={view?.todos || []} refresh={refresh} jump={jumpToWord}/></>
-    if (detail) return <Panel accounts={around.accounts?.accounts || []} key={route.id} quick={quick} picker={picker(taskChoice(detail.summary))} detail={detail} route={route} version={around.detailVersion}
-      navigate={navigate} archive={archive} tools={tools()} connectionError={around.connectionError} refresh={refresh}/>
-    return <><header className="phead"><span className="panel-load" role="status">{detailError}</span>{tools()}</header>{quick}{!detailError && <Loading label={say('Task를 읽는 중…')}/>}</>
+    if (detail) return <Panel accounts={around.accounts?.accounts || []} detail={detail} route={front} version={around.detailVersion}
+      navigate={navigate} archive={archive} connectionError={around.connectionError} refresh={refresh}/>
+    return detailError ? <div className="pbody"><div role="alert" className="interp">{detailError}</div></div> : <Loading label={say('Task를 읽는 중…')}/>
   }
-  return <Keep open={open}>
-    {card && <><header className="phead"><b className="card-title">{card.title}</b>{tools(cardClose)}</header>
-      {conv && <PanelQuick views={views} current="" choose={choose}/>}
-      <div className="pbody" key={card.id}>{card.body}</div></>}
-    {/* The view stays mounted under the card so its state survives. */}
-    {under && <div className="route-panel" hidden={!!card}>{shown()}</div>}
-  </Keep>
+  return <>
+    {card && <div className="panel-view" tabIndex={-1}><div className="pbody" key={card.id}>{card.body}</div></div>}
+    {/* What it covers stays mounted, so its state survives. */}
+    <div className="panel-view" tabIndex={-1} hidden={!!card} key={front && [front.conversation, front.view, keyOf(front.path)].join()}>{shown()}</div>
+  </>
 }

@@ -26,8 +26,33 @@ export function readScreen(address: string) {
   const archive = path === '/archive', start = Number(/^\/new\/(\d+)$/.exec(path)?.[1]) || 0
   const side = !match && !archive && !start ? '' : conversation ? conversationPath(conversation) : id ? taskPath(id) : archive ? '/archive' : startPath(start)
   return {side, path: id || view ? path + search : side, archive, start, hash, conversation, id, piece, view,
-    file: view ? query.get('path') || '' : '', frame: query.get('frame') || '', visual: Number(query.get('id')) || 0, shell: Number(query.get('shell')) || 0, job: Number(query.get('job')) || 0, line: Number(query.get('line')) || 0, to: Number(query.get('to')) || 0, old: query.get('old') === '1', turn: query.get('turn') || 'all',
+    file: view ? query.get('path') || '' : '', frame: query.get('frame') || '', visual: Number(query.get('id')) || 0, name: query.get('name') || '', shell: Number(query.get('shell')) || 0, job: Number(query.get('job')) || 0, run: query.get('run') || '', line: Number(query.get('line')) || 0, to: Number(query.get('to')) || 0, old: query.get('old') === '1', turn: query.get('turn') || 'all',
     tab: match?.[3] || match?.[5] || (piece ? 'log' : 'progress'), session: query.get('session')}
 }
-/** What a side shows. The panel is undefined until the person opened or closed it, and shut while it belongs to another side. */
-export type Route = ReturnType<typeof readScreen> & {panel?: boolean; card?: string}
+export type Screen = ReturnType<typeof readScreen>
+
+const shared = ['agents', 'changes', 'todos', 'canvas']
+/** Whether something in the panel is a view of the whole conversation, which shows the same of another one, and not one thing of it. */
+export const isShared = (item: string) => shared.includes(item.split('?')[0])
+/** What an address opens in the panel, as the panel keeps it: a view of the conversation without its address, where `of` names the one
+ * that the rest of it is meant of, and anything else with it. Empty when it opens nothing: a terminal is one shell or one command. */
+export function itemOf(address: string) {
+  const {conversation, id, view, path, shell, job} = readScreen(address)
+  if (!isShared(view)) return id || shell || job || view && view !== 'terminal' ? path : ''
+  const asked = new URLSearchParams(path.split('?')[1])
+  if (asked.size) asked.set('of', conversation)
+  return view + (asked.size ? '?' + asked : '')
+}
+/** The address of something in the panel beside a side. */
+export function addressFor(item: string, side: string) {
+  if (!isShared(item)) return item
+  const [view, search] = item.split('?'), asked = new URLSearchParams(search), of = asked.get('of')
+  asked.delete('of')
+  return side + '/panel/' + view + (asked.size && (!of || conversationPath(of) === side) ? '?' + asked : '')
+}
+/** Names what something in the panel is, whatever place in it is asked for. */
+export function keyOf(item: string) {
+  if (!item || isShared(item)) return item.split('?')[0]
+  const {side, id, view, file, visual, shell, job, run} = readScreen(item)
+  return JSON.stringify([side, id, view, file, visual, shell, job, run])
+}

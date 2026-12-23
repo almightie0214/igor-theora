@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Dialog } from '@astryxdesign/core/Dialog'
 import { conversationEndpoint, errorText, request } from './api'
 import { CommentBubble, type AddComment } from './Code'
@@ -26,8 +26,8 @@ function fit(board: HTMLElement, r: Box, pad: number): Camera {
 }
 
 /** The conversation's canvas: drag to move around, wheel or buttons to zoom, press a frame to see it alone and comment on it. */
-export function Canvas({conversation, version, frame, head, add}: {
-  conversation: string; version: number; frame: string; head: (extra: ReactNode) => ReactNode; add: AddComment
+export function Canvas({conversation, version, frame, add}: {
+  conversation: string; version: number; frame: string; add: AddComment
 }) {
   const read = useRead<{frames: Frame[]}>(conversationEndpoint(conversation) + '/canvas', version)
   const frames = read?.data?.frames || []
@@ -87,8 +87,9 @@ export function Canvas({conversation, version, frame, head, add}: {
     const b = board.current!.getBoundingClientRect(), r = button.closest('.cframe')!.getBoundingClientRect()
     setComment({name, left: Math.max(8, Math.min(r.right - b.left - 280, b.width - 288)), top: Math.max(8, Math.min(r.top - b.top + 8, b.height - 120))})
   }
-  const saveButton = <button className="s-text" title={say('프로젝트 폴더에 복사')} disabled={!frames.length} onClick={() => setSaving(true)}><Icon name="save"/>{say('프로젝트에 저장')}</button>
-  return <>{head(saveButton)}
+  const save = <button className="s-text" title={say('프로젝트 폴더에 복사')} disabled={!frames.length} onClick={() => setSaving(true)}><Icon name="save"/>{say('프로젝트에 저장')}</button>
+  return <>
+    <div className="fbar"><span className="what">{say('화면 {n}개', {n: frames.length})}</span>{save}</div>
     <div className="pbody flush">
       {read?.error && <div role="alert" className="interp">{read.error}</div>}
       {!read && <Loading/>}

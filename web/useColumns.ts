@@ -13,13 +13,14 @@ export function useViewWidth() {
   return width
 }
 
+const firstPanel = 440
 /** The widths of the sidebar and the panel beside the conversation, and whether the sidebar is in sight. It is not while the
  * person keeps to the conversation alone. */
 export function useColumns(viewWidth: number, phone: boolean, panelOpen: boolean, pair: boolean, alone: boolean) {
   const [collapsed, setCollapsed] = useState(false)
   const [drawer, setDrawer] = useState(false)
   const [dragging, setDragging] = useState<'' | 'side' | 'panel'>('')
-  const [preferred, setPreferred] = useState(() => Number(readPreference('theora.panel.width')) || 500)
+  const [preferred, setPreferred] = useState(() => Number(readPreference('theora.panel.width')) || firstPanel)
   const [sideWidth, setSideWidth] = useState(() => sideClamp(Number(readPreference('theora.side.width')) || 288))
   // The sidebar turns into a drawer when it would squeeze the conversation below its minimum beside the panel,
   // and dragging it stops where it would.
@@ -91,5 +92,5 @@ export function useColumns(viewWidth: number, phone: boolean, panelOpen: boolean
     collapse: () => overlay ? setDrawer(false) : setCollapsed(true),
     style: {'--sw': sidebarWidth + 'px', '--side-w': sideWidth + 'px', '--pw': width + 'px'} as CSSProperties,
     sideGrip: grip('side', say('옆 막대 폭 (끌거나 ←/→)'), say('끌어서 옆 막대 폭 바꾸기 · 두 번 누르면 288'), sideMin, fitSide(sideMax), sideWidth, resizeSide, 288),
-    panelGrip: grip('panel', say('패널 폭 (끌거나 ←/→)'), say('끌어서 패널 폭 바꾸기 · 두 번 누르면 500'), panelMin, fitPanel(760), width, resizePanel, 500)}
+    panelGrip: grip('panel', say('패널 폭 (끌거나 ←/→)'), say('끌어서 패널 폭 바꾸기 · 두 번 누르면 440'), panelMin, fitPanel(760), width, resizePanel, firstPanel)}
 }

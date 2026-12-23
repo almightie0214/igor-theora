@@ -510,15 +510,12 @@ it('답에 나온 파일:줄을 패널에서 열고, 변경 줄에 단 댓글을
   sendEvent('delta', {conversation: 'spring', text: 'Still writing'})
   await new Promise(resolve => setTimeout(resolve, 50))
   expect(jumps).toBe(0)
-  // The chosen view is in the address: reloading shows the same file, and the menu lists the graph, the changes view, the terminal and the file.
+  // The chosen view is in the address: reloading shows the same file.
   await open(location.pathname + location.search)
   await element('.code .l.hit', 'two')
-  ;(await button('보기 고르기: web/Panel.tsx')).click()
-  const menu = await element('[role=menu][aria-label="패널 보기"]')
-  expect([...menu.querySelectorAll('[role=menuitem]')].map(item => item.textContent)).toEqual(['관계도', '변경', '터미널', 'web/Panel.tsx'])
   reply('/api/conversations/spring/diff?turn=all', {from: 1, to: 0, files: [{path: 'web/Panel.tsx', added: 1, deleted: 1}]})
   reply('/api/conversations/spring/diff?turn=all&file=web%2FPanel.tsx', {patch: '@@ -2,1 +2,1 @@\n-  old\n+two\n', truncated: false})
-  ;(await element('[role=menuitem]', '변경')).click()
+  window.dispatchEvent(new KeyboardEvent('keydown', {key: '2', code: 'Digit2', altKey: true}))
   ;(await element('.dfile button', 'web/Panel.tsx')).click()
   // The removed and the added line share number 2: the comment marks only the side it was made on.
   await comment(await element('.code .l.a'), 'Say two.')
@@ -594,17 +591,17 @@ it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·T
   await element('.wk', 'example.test')
   ;(await element('.gnode[role=button]', 'p1 · 구현자')).click()
   expect(location.pathname).toBe('/c/spring/task/T-12/piece/p1')
-  // A background command opens its output as a read-only tab of the terminal view; no shell starts for it.
+  // A background command opens its output, which takes no words; no shell starts for it.
   const terminals = vi.fn((options?: RequestInit) => Response.json(options?.method === 'POST' ? {n: 1, name: 'PowerShell'} : {tabs: [], background: graph.background, run: 'r1'}))
   reply('/api/conversations/spring/terminals', terminals)
   history.back()
   ;(await element('.gnode[role=button]', 'npm run dev')).click()
-  expect(location.pathname + location.search).toBe('/c/spring/panel/terminal?job=7')
-  expect((await element('.ttab.ro.sel [role=tab]', 'npm run dev')).getAttribute('title')).toBe('명령 출력 · 읽기 전용 · npm run dev')
+  expect(location.pathname + location.search).toBe('/c/spring/panel/terminal?job=7&run=r1')
+  await element('.otab.on [role=tab]', 'npm run dev')
   await vi.waitFor(() => expect(ConsoleSocket.opened.map(s => new URL(s.url).pathname + new URL(s.url).search)).toEqual(['/api/conversations/spring/background/7/ws?run=r1']))
-  await element('.ttab.ro', '이 명령이 끝나야 닫힘')
+  await element('.terminal-view .fbar', '이 명령이 끝나야 닫힘')
   ;(await button('npm run dev 끝내기')).click()
-  await element('.ttab.ro [role=alert]', '종료 실패')
+  await element('.terminal-view .fbar [role=alert]', '종료 실패')
   expect(stop).toHaveBeenCalledTimes(2)
   const socket = ConsoleSocket.opened[0]
   socket.receive(new TextEncoder().encode('VITE ready in 412 ms\r\n'))
@@ -624,12 +621,12 @@ it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·T
   expect((await element('.term[role=textbox]')).getAttribute('aria-readonly')).toBe('true')
   expect([...socket.sent, ...again.sent]).toEqual([])
   expect(terminals.mock.calls.every(([options]) => options?.method !== 'POST')).toBe(true)
-  // A restarted console numbers from 1 again: the view says so and attaches to no tab of the
-  // new run, nor opens a shell, until the person picks a tab.
+  // A restarted console numbers from 1 again: what was open leaves the panel, and nothing of the
+  // new run is attached to or started until the person asks.
   const restarted = vi.fn((options?: RequestInit) => Response.json(options?.method === 'POST' ? {n: 1, name: 'PowerShell'} : {tabs: [{n: 1, name: 'PowerShell'}], background: graph.background, run: 'r2'}))
   reply('/api/conversations/spring/terminals', restarted)
   sendEvent('terminal', {conversation: 'spring'})
-  await element('.terminal-view', '콘솔이 다시 켜져')
+  await vi.waitFor(() => expect(document.querySelector('.otabs')?.textContent).not.toContain('npm run dev'))
   expect(ConsoleSocket.opened.map(s => new URL(s.url).search)).toEqual(['?run=r1', '?run=r1'])
   expect(restarted.mock.calls.every(([options]) => options?.method !== 'POST')).toBe(true)
 })
@@ -647,14 +644,12 @@ it('채팅의 그림을 크게 보거나 캔버스에 넣은 뒤 캔버스 화�
   expect((await element('.chat figure.vis .vh')).textContent).toBe('턴별 바뀐 줄')
 
   ;(await button('크게')).click()
-  expect(location.pathname + location.search).toBe('/c/spring/panel/visual?id=2')
+  expect(location.pathname + location.search).toBe('/c/spring/panel/visual?id=2&name=' + encodeURIComponent('턴별 바뀐 줄').replaceAll('%20', '+'))
   await element('.panel .pbody iframe.rend')
   await element('.chat figure.vis iframe.rend')
   // The drawing's markup is read once, however many places draw it.
   expect(drawing).toHaveBeenCalledOnce()
-  ;(await button('보기 고르기: 턴별 바뀐 줄')).click()
-  const menu = await element('[role=menu][aria-label="패널 보기"]')
-  expect([...menu.querySelectorAll('[role=menuitem]')].map(item => item.textContent)).toEqual(['관계도', '캔버스', '터미널', '턴별 바뀐 줄'])
+  await element('.otab.on [role=tab]', '턴별 바뀐 줄')
 
   const frames = [{name: '관계도 초안', file: '관계도-초안.html', kind: 'html', x: 0, y: 0, w: 420, h: 280, html: '<p>draft</p>'},
     {name: '턴별 바뀐 줄', file: '턴별-바뀐-줄.html', kind: 'html', x: 480, y: 0, w: 420, h: 280, html: chart},
@@ -814,7 +809,7 @@ it.each([
   expect(card.querySelector('h3')?.textContent?.trim()).toBe(spec.title)
   expect(card.querySelector('.registration-outcome')?.getAttribute('title')).toBe(spec.outcome)
   expect(card.textContent?.trim()).toBe(spec.title + spec.outcome + '1' + approve + '2거부…패널에서 보기')
-  await visible('aside .phead',spec.title)
+  await visible('aside .otab.on',spec.title)
   expect(document.querySelectorAll('aside button[aria-label="패널 닫기"]')).toHaveLength(1)
   const panel = await visible('aside .pbody','완료 기준')
   for (const value of [spec.outcome,'sorted 자동 검사','legible 리뷰','범위 밖','fruit prices','제약','offline','설계서','design.md',
@@ -853,19 +848,19 @@ it.each([
 it('등록 명세를 닫거나 다른 것을 고른 상태를 대화마다 유지하고 답한 뒤 보던 Task로 돌아간다', async () => {
   const linked = {...task, origin_conversation:'spring'}
   const fields = {tasks:[linked], items:[{id:1,kind:'task',task:task.id,recorded_at:stamp}]}
-  const cardShown = (title = 'Seed catalog') => document.querySelector('aside:not([inert])')?.querySelector('.phead')?.textContent?.includes(title)
+  const cardShown = (title = 'Seed catalog') => document.querySelector('aside:not([inert])')?.querySelector('.otab.on')?.textContent?.includes(title)
   const taskPage = conversation({...fields, pending:registration}) + taskDetails({summary:linked})
   await open(taskPage)
-  await visible('aside .phead','Seed catalog')
+  await visible('aside .otab.on','Seed catalog')
   ;(await element('nav button',task.id)).click()
   await visible('aside .ptabs')
   expect(cardShown()).toBeFalsy()
   ;(await button('패널에서 보기')).click()
-  await visible('aside .phead','Seed catalog')
+  await visible('aside .otab.on','Seed catalog')
   ;(await element('.tline',task.id)).click()
   await visible('aside .ptabs')
   ;(await button('패널에서 보기')).click()
-  await visible('aside .phead','Seed catalog')
+  await visible('aside .otab.on','Seed catalog')
   reply('/api/conversations/spring/asks/register', () => {conversation(fields); return Response.json({ok:true})})
   ;(await button('등록')).click()
   await visible('aside .ptabs')
@@ -877,9 +872,9 @@ it('등록 명세를 닫거나 다른 것을 고른 상태를 대화마다 유�
   conversation({id:'autumn', title:'Autumn harvest', pending:autumn})
   conversation({...fields, pending:registration})
   await open(taskPage)
-  await visible('aside .phead','Seed catalog')
+  await visible('aside .otab.on','Seed catalog')
   ;(await element('main button[aria-label="패널 닫기"]')).click()
-  expect((await element('aside[inert]')).querySelector('.phead')?.textContent).toContain('Seed catalog')
+  expect((await element('aside[inert]')).querySelector('.otab.on')?.textContent).toContain('Seed catalog')
   history.back()
   await visible('aside .ptabs')
   expect(cardShown()).toBeFalsy()
@@ -888,17 +883,17 @@ it('등록 명세를 닫거나 다른 것을 고른 상태를 대화마다 유�
   await element('main h1','다시 읽은 대화')
   expect(cardShown()).toBeFalsy()
   ;(await element('nav button','Autumn harvest')).click()
-  await visible('aside .phead','Cider press')
+  await visible('aside .otab.on','Cider press')
   ;(await element('aside button[aria-label="패널 닫기"]')).click()
   await element('aside[inert]')
   ;(await button('패널 열기')).click()
-  await visible('aside .phead','Cider press')
+  await visible('aside .otab.on','Cider press')
   ;(await element('aside button[aria-label="패널 닫기"]')).click()
   await element('aside[inert]')
   ;(await element('nav button','다시 읽은 대화')).click()
   await element('.permit','Seed catalog')
   ;(await button('패널에서 보기')).click()
-  await visible('aside .phead','Seed catalog')
+  await visible('aside .otab.on','Seed catalog')
 
   conversation(fields)
   await open(taskPage)
@@ -906,7 +901,7 @@ it('등록 명세를 닫거나 다른 것을 고른 상태를 대화마다 유�
   await visible('[role="tab"][aria-selected="true"]','기록')
   conversation({...fields, pending:registration})
   sendEvent('permission',{conversation:'spring'})
-  await visible('aside .phead','Seed catalog')
+  await visible('aside .otab.on','Seed catalog')
   history.back()
   await visible('[role="tab"][aria-selected="true"]','진행')
   expect(cardShown()).toBeFalsy()
@@ -922,17 +917,17 @@ it('등록 명세를 닫거나 다른 것을 고른 상태를 대화마다 유�
   opener.focus()
   const entries = history.length
   opener.click()
-  await visible('aside.sheet .phead','Seed catalog')
+  await visible('aside.sheet .otab.on','Seed catalog')
   expect(history.length).toBe(entries + 1)
-  expect(document.activeElement).toBe(document.querySelector('aside.sheet .phead button[aria-label="패널 닫기"]'))
+  expect(document.activeElement).toBe(document.querySelector('aside.sheet .openrow button[aria-label="패널 닫기"]'))
   history.back()
   await element('aside.sheet[inert]')
   expect(location.pathname).toBe('/c/spring')
   expect(document.activeElement).toBe(opener)
   history.forward()
-  await visible('aside.sheet .phead','Seed catalog')
-  expect(document.activeElement).toBe(document.querySelector('aside.sheet .phead button[aria-label="패널 닫기"]'))
-  ;(await element('aside.sheet .phead button[aria-label="패널 닫기"]')).click()
+  await visible('aside.sheet .otab.on','Seed catalog')
+  expect(document.activeElement).toBe(document.querySelector('aside.sheet .openrow button[aria-label="패널 닫기"]'))
+  ;(await element('aside.sheet .openrow button[aria-label="패널 닫기"]')).click()
   await element('aside.sheet[inert]')
   expect(document.activeElement).toBe(opener)
 })
@@ -997,8 +992,8 @@ it('behavior 87: opening and reopening a piece URL selects that piece and its re
   async function check(url: string) {
     await open(url)
     await element('aside', 'Garden labels')
-    await element('.phead', '회차 1–2')
-    expect((await element('[role="tab"][aria-selected="true"]')).getAttribute('aria-label')).toBe('변경')
+    await element('.piece-cover .fbar', '회차 1–2')
+    expect((await element('.ptab[aria-selected="true"]')).getAttribute('aria-label')).toBe('변경')
     await element('[role="tabpanel"]', 'basil.txt')
     expect((await element('[role="tabpanel"] time')).getAttribute('datetime')).toBe(stamp)
   }
@@ -1292,7 +1287,7 @@ it('미리보기가 있는 질문은 가리킨 선택지의 미리보기를 패�
   const shows = async (label: string) => {
     const pre = await element('aside:not([inert]) pre', art(label))
     expect(pre.textContent).toBe(art(label))
-    expect(pre.closest('aside')?.querySelector('.phead')?.textContent).toBe(label)
+    expect(pre.closest('aside')?.querySelector('.otab.on')?.textContent).toBe(label)
   }
   const closed = async () => {
     await element('aside[inert]')

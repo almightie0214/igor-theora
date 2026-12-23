@@ -1,18 +1,5 @@
-/* §8 terminal view: the prototype's tab strip, screen and phone key row. */
-.terminal-view { position: relative; }
-.terminal-view .ttabs { display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 8px; border-bottom: 1px solid var(--line); flex: none; overflow-x: auto; scrollbar-width: none; }
-.ttab { height: 28px; display: inline-flex; align-items: center; border-radius: 6px; color: var(--muted); font-size: 13px; white-space: nowrap; flex: none; }
-.ttab:hover { background: var(--hover); color: var(--ink); }
-.ttab.sel { background: var(--sel); color: var(--ink); font-weight: 500; }
-.ttab > button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; height: 100%; display: inline-flex; align-items: center; gap: 6px; padding: 0 4px 0 10px; border-radius: 6px; }
-.ttab > button.x { width: 22px; padding: 0; justify-content: center; color: var(--muted); }
-.ttab > button.x:hover { color: var(--ink); background: var(--press); }
-.ttab > button.x.sure { width: auto; padding: 0 8px; background: color-mix(in oklab, var(--err) var(--tint), transparent); color: var(--err); }
-.ttabs > .ib:last-child { margin-left: auto; position: sticky; right: 0; background: var(--bg); box-shadow: 8px 0 var(--bg); }
-.ttabs > .ib:last-child:hover { background: var(--press); }
-.ttab.ro > button { padding-right: 10px; }
-/* A command can be long; its whole line is in the tab's title. */
-.ttab .tn { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }
+/* The panel's terminal: the screen, what lies over it and the phone's key row. */
+.terminal-view .screen { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
 /* xterm reads its font size and row height from here; the fit addon subtracts the padding of .xterm itself. */
 .terminal-view .term { flex: 1; min-height: 0; background: var(--recess); font: 12px/1.55 var(--mono); overflow: hidden; }
 .terminal-view .term .xterm { height: 100%; padding: 8px 10px; }
@@ -23,15 +10,11 @@
 .term-marks .link { border-bottom: 1px solid var(--line-strong); }
 .term-marks .hit { background: color-mix(in oklab, var(--warn) 34%, transparent); border-radius: 2px; }
 .term-marks .here { background: color-mix(in oklab, var(--warn) 55%, transparent); outline: 1px solid var(--warn); }
-/* It floats over the tab strip, so it hides no output. */
 .tend { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 8px 4px 12px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); background: var(--raised); flex: none; }
 .tend .btn { margin-left: auto; }
 .keyrow { display: flex; gap: 4px; padding: 6px; border-top: 1px solid var(--line); background: var(--raised); flex: none; }
 .keyrow button { flex: 1; min-width: 0; height: 44px; border: 0; border-radius: 8px; background: var(--press); color: var(--ink); font: 13px var(--sans); cursor: pointer; padding: 0; }
 .keyrow button[aria-pressed=true] { background: var(--accent); color: var(--on-accent); }
 .keyrow button:disabled { color: var(--muted); cursor: default; }
-.sheet .terminal-view .ttabs { height: 48px; padding: 0 4px; }
-.sheet .ttab { height: 44px; }
-.sheet .ttab > button.x { width: 36px; }
 .sheet .tfind { left: 4px; right: 4px; height: 44px; }
 .sheet .tfind input { flex: 1; min-width: 0; font-size: 16px; }

@@ -1,8 +1,11 @@
-import { readScreen, type Route } from './route'
+import { addressFor, isShared, itemOf, keyOf, readScreen, type Screen } from './route'
 
-/** What the person opened in the panel and the request card over it, or that they closed it. */
-export interface Panel { open: boolean; path: string; card?: string }
-/** One tab: the addresses of its sides from the left, the one in use, and its panel once the person opened or closed it. */
+/** What the window goes back to: whether the panel is open, what stands in front, empty for the page that lists what can be opened, and
+ * the request card over it, as the address of its conversation with the card behind a #. Without `open` nobody opened or closed it. */
+export interface Look { open?: boolean; at: string; card?: string }
+/** The panel of a tab, with all that is open in it from the left. What belongs to a conversation beside which it is not shown stays, out of sight. */
+export interface Panel extends Look { items: string[] }
+/** One tab: the addresses of its sides from the left, the one in use, and its panel. */
 export interface Tab { sides: string[]; on: number; panel?: Panel }
 /** The tabs of a window and the one it shows. */
 export interface Layout { tabs: Tab[]; at: number }
@@ -13,11 +16,13 @@ export const narrow = () => innerWidth < 760
 /** Whether what was kept somewhere is a layout this console can show. */
 export function isLayout(value: unknown): value is Layout {
   const {tabs, at} = (value ?? {}) as Partial<Layout>
-  const known = (path: unknown) => typeof path === 'string' && !!readScreen(path).side
+  const known = (path: unknown) => typeof path === 'string' && readScreen(path).side === path
   const sides = Array.isArray(tabs) ? tabs.flatMap(tab => tab?.sides) : []
-  return Array.isArray(tabs) && !!tabs[at!] && new Set(sides).size === sides.length && sides.every(side => known(side) && readScreen(side).side === side)
-    && tabs.every(({sides, on, panel}) => Array.isArray(sides) && sides.length < 3 && !!sides[on] && (!panel || typeof panel.open === 'boolean' && known(panel.path)))
+  return Array.isArray(tabs) && !!tabs[at!] && new Set(sides).size === sides.length && sides.every(known)
+    && tabs.every(({sides, on, panel}) => Array.isArray(sides) && sides.length < 3 && !!sides[on] && (!panel || isPanel(panel)))
 }
+const isPanel = ({open, items, at}: Partial<Panel>) => [undefined, true, false].includes(open) && Array.isArray(items)
+  && items.every(item => typeof item === 'string' && (isShared(item) || itemOf(item) === item)) && (at === '' || items.includes(at!))
 
 /** Finds the tab and the side that have an address. An address is open in one place at most. */
 export function placeOf({tabs}: Layout, side: string): [number, number] | undefined {
@@ -26,92 +31,131 @@ export function placeOf({tabs}: Layout, side: string): [number, number] | undefi
 export const shownTab = ({tabs, at}: Layout) => tabs[at]
 export const inUse = (layout: Layout) => { const {sides, on} = shownTab(layout); return sides[on] }
 
-/** The address of the page: that of the side in use, with what its panel shows. */
-export function addressOf(layout: Layout) {
-  const {panel} = shownTab(layout), side = inUse(layout)
-  return panel?.open && readScreen(panel.path).side === side ? panel.path : side
+/** Whether something in the panel can be seen beside the sides of a tab. */
+const seen = ({sides, on}: Tab, item: string) => isShared(item) ? sides[on].startsWith('/c/') : !!item && sides.includes(readScreen(item).side)
+export const itemsOf = (tab: Tab) => tab.panel?.items.filter(item => seen(tab, item)) ?? []
+/** What a side has in front in the panel. */
+export function frontOf({sides, on, panel}: Tab, i: number): Screen | undefined {
+  if (!panel?.open || !panel.at || (isShared(panel.at) ? i !== on : readScreen(panel.at).side !== sides[i])) return
+  return readScreen(addressFor(panel.at, sides[i]))
 }
-
-export function routeOf({sides, panel}: Tab, i: number, hash = ''): Route {
-  const own = panel && readScreen(panel.path).side === sides[i] ? panel : undefined
-  return {...readScreen((own?.path ?? sides[i]) + hash), panel: own ? own.open : panel || sides.length > 1 ? false : undefined, card: own?.card}
-}
+/** The address of the page: that of the side in use, with what it has in front in the panel. */
+export const addressOf = (layout: Layout) => frontOf(shownTab(layout), shownTab(layout).on)?.path ?? inUse(layout)
 
 /** What an address opens in the panel, if it names something for it. */
-export function panelOf(address: string, {panel, card}: {panel?: boolean; card?: string} = {}): Panel | undefined {
-  const {id, view, path} = readScreen(address), named = !!(id || view)
-  return named || panel !== undefined || card ? {open: panel ?? named, path, ...card && {card}} : undefined
+export function lookOf(address: string): Look | undefined {
+  const at = itemOf(address)
+  return at ? {open: true, at} : undefined
 }
 
-/** A view of the whole conversation, not of one thing in it. */
-const whole = (path: string) => ['agents', 'changes', 'todos', 'canvas', 'terminal'].includes(readScreen(path).view)
+/** What takes the place of something in front: what stands on its right, or else on its left. */
+function nextTo(items: string[], at: string, can: (item: string) => boolean) {
+  const i = items.indexOf(at)
+  return items.slice(i + 1).find(can) ?? items.slice(0, Math.max(0, i)).findLast(can) ?? ''
+}
 
-/** Fits the panel of a tab to the side in use after that or its content changed. */
-function follow(tab: Tab): Tab {
-  const {panel, sides, on} = tab, to = sides[on]
-  if (!panel) return tab
-  const {side, view} = readScreen(panel.path)
-  if (side === to) return tab
+/** Fits the panel of a tab to its sides after they or the one in use changed. */
+function follow(was: Tab, tab: Tab): Tab {
+  const {panel, sides, on} = tab
+  if (!panel || was.on === on && was.sides.join() === sides.join()) return tab
   // On a phone the panel covers the conversation the person asked for.
-  if (narrow()) return {...tab, panel: undefined}
-  if (sides.includes(side) && (panel.card || panel.open && !whole(panel.path))) return tab
-  if (!panel.open) return {...tab, panel: {open: false, path: to}}
-  const next = !whole(panel.path) ? '' : to.startsWith('/c/') ? to + '/panel/' + view : to.startsWith('/task/') ? to : ''
-  return {...tab, panel: next ? {open: true, path: next} : undefined}
+  if (narrow()) return {...tab, panel: {...panel, open: undefined, card: undefined}}
+  const {open, items, at} = panel, card = panel.card && sides.includes(panel.card.split('#')[0]) ? panel.card : undefined
+  if (open === false || open && !at && sides[on].startsWith('/c/')) return {...tab, panel: {...panel, card}}
+  const front = seen(tab, at) ? at : nextTo(items, at, item => seen(tab, item))
+  return {...tab, panel: {...panel, card, open: !!front || undefined, at: front || at}}
 }
 
-/** Goes to an address: to where it is open, or else it takes the place of what `from` or the side in use shows. A panel
- * that is given becomes the one of the tab, and null leaves it as if it had never been opened or closed. */
-export function go(layout: Layout, address: string, panel?: Panel | null, from = inUse(layout)): Layout {
+const most = 30
+/** Shows something in the panel of a tab: what is open there already comes to the front, and anything else stands on the right of what was
+ * there. What is left out stays as it is, but the card. Null shows it as it was before anyone opened it. */
+export function show(tab: Tab, how: Partial<Look> | null): Tab {
+  const {open, items, at} = tab.panel ?? {items: [], at: ''}
+  if (!how) return tab.panel ? {...tab, panel: {items, at, open: itemsOf(tab).length ? false : undefined}} : tab
+  const front = how.at ?? (!how.open || seen(tab, at) ? at : nextTo(items, at, item => seen(tab, item)))
+  const same = items.findIndex(item => keyOf(item) === keyOf(front)), here = items.indexOf(at)
+  const next = !front ? items : same < 0 ? items.toSpliced(here < 0 ? items.length : here + 1, 0, front) : items.with(same, front)
+  // A shell would go on with nothing left to find it by.
+  const spare = next.length > most ? next.filter(item => item !== front && !readScreen(item).shell) : [], gone = spare.find(item => !seen(tab, item)) ?? spare[0]
+  return {...tab, panel: {open: how.open ?? open, items: gone ? next.filter(item => item !== gone) : next, at: front, card: how.card}}
+}
+
+/** Shows something in the panel of the tab in sight. */
+export const change = (layout: Layout, how: Partial<Look> | null): Layout => ({...layout, tabs: layout.tabs.with(layout.at, show(shownTab(layout), how))})
+
+/** Goes to an address: to where it is open, or else it takes the place of what `from` or the side in use shows. */
+export function go(layout: Layout, address: string, how?: Partial<Look> | null, from = inUse(layout)): Layout {
   const {side} = readScreen(address)
   if (!side) return layout
   const [at, i] = placeOf(layout, side) ?? placeOf(layout, from) ?? [layout.at, shownTab(layout).on]
   const was = layout.tabs[at]
   // The panel of a side can show something else while the person uses the other side.
-  const on = side === from && at === layout.at && panel && !whole(panel.path) ? was.on : i
-  const tab: Tab = {...was, sides: was.sides.with(i, side), on, ...panel !== undefined && {panel: panel ?? undefined}}
-  return {tabs: layout.tabs.with(at, follow(tab)), at}
+  const on = side === from && at === layout.at && how && !isShared(how.at ?? '') ? was.on : i
+  const tab = follow(was, {...was, sides: was.sides.with(i, side), on})
+  return {tabs: layout.tabs.with(at, how === undefined ? tab : show(tab, how)), at}
 }
 
 /** Opens an address in a tab of its own on the right of the one shown or in the place given, unless it is open already. */
 export function addTab(layout: Layout, address: string, at = layout.at + 1): Layout {
-  const {side} = readScreen(address)
-  return !side || placeOf(layout, side) ? go(layout, address, panelOf(address)) : {tabs: layout.tabs.toSpliced(at, 0, {sides: [side], on: 0, panel: panelOf(address)}), at}
+  const {side} = readScreen(address), look = lookOf(address), tab = {sides: [side], on: 0}
+  return !side || placeOf(layout, side) ? go(layout, address, look) : {tabs: layout.tabs.toSpliced(at, 0, look ? show(tab, look) : tab), at}
 }
 
 /** Uses a side that is open. */
-export const pick = ({tabs}: Layout, at: number, on: number): Layout => ({tabs: tabs.with(at, follow({...tabs[at], on})), at})
+export const pick = ({tabs}: Layout, at: number, on: number): Layout => ({tabs: tabs.with(at, follow(tabs[at], {...tabs[at], on})), at})
 
 /** Whether something is open in the panel of a tab, or a request card over it. */
-export const holdsPanel = ({panel}: Tab) => !!panel && (panel.open || !!panel.card)
+export const holdsPanel = ({panel}: Tab) => !!panel && (!!panel.open || !!panel.card)
 
 /** Shows an address on the left (0) or the right (1) of the tab that is shown. It leaves the tab it was open in, and takes the
  * place of what stood there. Two sides of one tab change places. `other` stands beside one that was alone in the tab. */
 export function split(layout: Layout, address: string, i: number, other: string): Layout {
-  const {side} = readScreen(address), tab = shownTab(layout), was = tab.sides.indexOf(side), panel = panelOf(address)
+  const {side} = readScreen(address), tab = shownTab(layout), was = tab.sides.indexOf(side), look = lookOf(address)
   const rest = was < 0 ? tab.sides.at(i ? 0 : -1)! : tab.sides[1 - was] ?? other, sides = i ? [rest, side] : [side, rest]
   const {tabs, at} = shut(layout, one => sides.includes(one) && !tab.sides.includes(one)).layout
-  return {tabs: tabs.with(at, follow({...tab, sides, on: i, ...panel && {panel}})), at}
+  const next = follow(tab, {...tab, sides, on: i})
+  return {tabs: tabs.with(at, look ? show(next, look) : next), at}
 }
 
+/** Puts what stands in one place of a list before what stands in another. */
+const put = <T,>(list: T[], from: number, to: number) => list.toSpliced(from, 1).toSpliced(to > from ? to - 1 : to, 0, list[from])
 /** Puts a tab before the one with a number. */
 export function moveTab({tabs, at}: Layout, from: number, to: number): Layout {
-  const next = tabs.toSpliced(from, 1).toSpliced(to > from ? to - 1 : to, 0, tabs[from])
+  const next = put(tabs, from, to)
   return {tabs: next, at: next.indexOf(tabs[at])}
 }
+/** Puts something in the panel before another, or behind the last. */
+export function moveItem({tabs, at}: Layout, item: string, to?: string): Layout {
+  const {panel} = tabs[at]
+  return !panel ? {tabs, at} : {tabs: tabs.with(at, {...tabs[at], panel: {...panel, items: put(panel.items, panel.items.indexOf(item), to === undefined ? panel.items.length : panel.items.indexOf(to))}}), at}
+}
 
-/** A tab that was closed, or lost a side or what its panel showed, as it was, where it was, and whether the window showed it. */
+/** Puts something else in the place of what is open in the panel. */
+export function swapItem({tabs, at}: Layout, item: string, to: string): Layout {
+  const {panel} = tabs[at]
+  return !panel ? {tabs, at} : {tabs: tabs.with(at, {...tabs[at], panel: {...panel, items: panel.items.map(one => one === item ? to : one), at: panel.at === item ? to : panel.at}}), at}
+}
+
+/** A tab that was closed, or lost a side or something in its panel, as it was, where it was, and whether the window showed it. */
 export interface Shut { tab: Tab; at: number; shown: boolean }
 
-/** A panel, closed when what it shows is gone. */
-export const panelWithout = (panel: Panel, gone: (address: string) => boolean): Panel => gone(panel.path) ? {...panel, open: false, path: readScreen(panel.path).side} : panel
+/** A tab without what is gone from its panel, which closes with the last thing in it. */
+export function drop(tab: Tab, gone: (item: string) => boolean): Tab {
+  const {panel} = tab
+  if (!panel?.items.some(gone)) return tab
+  const items = panel.items.filter(item => !gone(item))
+  if (!panel.at || items.includes(panel.at)) return {...tab, panel: {...panel, items}}
+  const at = nextTo(panel.items, panel.at, item => seen(tab, item) && !gone(item))
+  return {...tab, panel: {...panel, items, at, open: panel.open && !!at}}
+}
+
+/** Takes what is gone out of the panels of all tabs. */
+export const sweep = ({tabs, at}: Layout, gone: (item: string) => boolean): Layout => ({tabs: tabs.map(tab => drop(tab, gone)), at})
 
 /** A tab without the addresses that are gone, which its sides and its panel can both have. */
 export function without(tab: Tab, gone: (address: string) => boolean): Tab {
-  const sides = tab.sides.filter(side => !gone(side))
-  const left = sides.length === tab.sides.length ? tab : !sides.length ? {...tab, sides} : follow({...tab, sides, on: Math.max(0, sides.indexOf(tab.sides[tab.on]))})
-  const panel = left.panel && panelWithout(left.panel, gone)
-  return panel === left.panel ? left : {...left, panel}
+  const left = drop(tab, gone), sides = tab.sides.filter(side => !gone(side))
+  return sides.length === tab.sides.length ? left : !sides.length ? {...left, sides} : follow(tab, {...left, sides, on: Math.max(0, sides.indexOf(tab.sides[tab.on]))})
 }
 
 /** Closes what is gone, and the tabs that have no side left. The tab on the right takes the place of one the window showed, or else the one on the left. */
@@ -138,9 +182,9 @@ export function reopen(layout: Layout, {tab, at, shown}: Shut): Layout {
 export function rename(layout: Layout, from: string, to: string): Layout {
   if (from === to || !placeOf(layout, from)) return layout
   const twice = inUse(layout) === to, left = shut(layout, side => side === to).layout
-  const [at, i] = placeOf(left, from)!, tab = left.tabs[at]
-  const {panel} = tab, own = panel && readScreen(panel.path).side === from
+  const [at, i] = placeOf(left, from)!, tab = left.tabs[at], {panel} = tab
   // A Task keeps its own address behind that of its conversation.
-  const path = own && (from.startsWith('/task/') ? to + panel.path : to + panel.path.slice(from.length))
-  return {tabs: left.tabs.with(at, {...tab, sides: tab.sides.with(i, to), ...path && {panel: {...panel, path}}}), at: twice ? at : left.at}
+  const moves = (item: string) => item.startsWith('/task/') && readScreen(item).side === from, moved = (item: string) => moves(item) ? to + item : item
+  const items = panel?.items.filter(item => !panel.items.some(other => moves(other) && keyOf(moved(other)) === keyOf(item))).map(moved)
+  return {tabs: left.tabs.with(at, {...tab, sides: tab.sides.with(i, to), ...panel && {panel: {...panel, items: items!, at: moved(panel.at)}}}), at: twice ? at : left.at}
 }

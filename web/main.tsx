@@ -18,16 +18,19 @@ import { act, listenKeys, tip, Under, useActions } from './actions'
 import { Busy, listed, listItems, queueOf, Standing, type Attentions } from './attention'
 import { pageDragType } from './Attachments'
 import type { Conversation } from './conversation'
-import { readOver, readScreen, type Route, type Section } from './route'
-import { begin, cover, leftAt, look, readPage, renamed, settle, usePage, visit } from './page'
-import { addTab, blank, go, holdsPanel, inUse, panelOf, panelWithout, pick, placeOf, reopen, routeOf, shownTab, shut, type Layout } from './tabs'
+import { readOver, readScreen, type Screen, type Section } from './route'
+import { barring, begin, cover, leftAt, look, readPage, renamed, settle, usePage, visit } from './page'
+import { addTab, blank, frontOf, go, holdsPanel, inUse, lookOf, pick, reopen, shownTab, shut, type Layout, type Look } from './tabs'
 import { loginNotice, onLoginRequired, type AccountList, type Project, type Task, conversationEndpoint, conversationPath, panelPath, request, taskPath, taskEndpoint } from './api'
 import { theme } from './theme'
 import { Tips } from './Tips'
 import { Toast, toast, toastFailure } from './Toast'
 import { ring } from './sound'
 import { connectEvents, rereadChats } from './events'
-import { Side, type Around, type Kept, type Stance } from './Side'
+import { Side, type Around } from './Side'
+import { Keep } from './SidePanel'
+import { OpenTabs } from './OpenTabs'
+import { focusPanel, usePanel, type Stance } from './usePanel'
 import { Sidebar } from './Sidebar'
 import { ErrorBand } from './Panel'
 import { LoadingChat } from './Loading'
@@ -76,7 +79,8 @@ function moveArea(by: number) {
   const areas = [...document.querySelectorAll<HTMLElement>('.side, .chat, .cbox textarea, .panel')].filter(a => !a.closest('[inert]'))
   const at = areas.findIndex(a => a.contains(document.activeElement))
   const area = areas[((at < 0 && by < 0 ? 0 : at) + by + areas.length) % areas.length]
-  const first = area?.matches('.side, .panel') && (area.querySelector<HTMLElement>('.term textarea, [aria-current=page]') || area.querySelector<HTMLElement>('button, input, textarea, select'))
+  const first = area?.matches('.panel') ? area.querySelector<HTMLElement>('.panel-view:not([hidden]) .term textarea') || area.querySelector<HTMLElement>('.panel-view:not([hidden])')
+    : area?.matches('.side') && (area.querySelector<HTMLElement>('[aria-current=page]') || area.querySelector<HTMLElement>('button, input, textarea, select'))
   ;(first || area)?.focus({preventScroll: true})
 }
 
@@ -85,15 +89,13 @@ function onVisibility(update: () => void) {
   return () => document.removeEventListener('visibilitychange', update)
 }
 
-const nothing: Kept = {files: [], visuals: []}
-
-const draftFor = ({conversation, start, id}: Route) => conversation ? draftOf(conversation) : startOf(start, id)
+const draftFor = ({conversation, start, id}: Screen) => conversation ? draftOf(conversation) : startOf(start, id)
 /** Names what a side shows as long as it is the same, also when a new conversation gets its number. */
-const sideKey = (route: Route) => route.conversation || route.id || (route.archive ? route.side : draftFor(route).key)
+const sideKey = (route: Screen) => route.conversation || route.id || (route.archive ? route.side : draftFor(route).key)
 
 function App({desktop}: {desktop: boolean}) {
   const {layout, now, settings: settingsPage, hash} = usePage()
-  const tab = shownTab(layout ?? blank), routes = tab.sides.map((_, j) => routeOf(tab, j, j === tab.on ? hash : '')), route = routes[tab.on]
+  const tab = shownTab(layout ?? blank), routes = tab.sides.map((side, j) => ({...readScreen(side), hash: j === tab.on ? hash : ''})), route = routes[tab.on]
   const [project, setProject] = useState('')
   // The folder a new conversation starts in: the last chosen, an empty string for no project, or none chosen yet.
   const [draftRepo,setDraftRepo] = useState(() => readPreference('theora.project'))
@@ -104,11 +106,13 @@ function App({desktop}: {desktop: boolean}) {
   const plain = () => {setAlone(false); setWide(false)}
   // What the sides on the screen tell of themselves.
   const [stances, setStances] = useState<Record<string, Stance>>({})
-  const panelOpen = Object.values(stances).some(s => s.panel), cardOpen = Object.values(stances).some(s => s.card)
+  const zen = alone && !phone
+  const panel = usePanel({layout: layout ?? blank, now, phone, zen, plain, unhide: () => setAlone(false), stances, move: next => move(next), remember: (...closed) => tabs.remember(...closed)})
+  const panelOpen = panel.open, cardOpen = !!panel.card, fronts = tab.sides.map((_, j) => frontOf(panel.tab, j))
   useEffect(() => { if (!panelOpen) setWide(false) }, [panelOpen])
-  const zen = alone && !phone, big = wide && panelOpen && !zen && !phone && !now, panelShown = panelOpen && !zen
+  const big = wide && panelOpen && !zen && !phone && !now, panelShown = panelOpen && !zen
   /** Two conversations stand beside each other, unless the person keeps to one for a while. */
-  const roomy = !!tab.sides[1] && !phone && !big && pairFits(viewWidth, holdsPanel(tab)), pair = roomy && !zen
+  const roomy = !!tab.sides[1] && !phone && !big && pairFits(viewWidth, panelOpen || holdsPanel(tab)), pair = roomy && !zen
   const visible = useSyncExternalStore(onVisibility, () => !document.hidden)
   // The window over the screen: a kind of finding, or a part of the help.
   const [over, setOver] = useState<'' | 'projects' | FindKind | HelpTab>('')
@@ -131,8 +135,7 @@ function App({desktop}: {desktop: boolean}) {
   const unsent = useRead<Unsent[]>('/api/unsent', listVersion)
   const conv = route.conversation
   useLayoutEffect(() => setFinding(was => was?.chat === conv ? was : undefined), [conv])
-  const openTask = route.panel !== false ? route.id : ''
-  const panelTask = routes.find(r => r.panel !== false && r.id)?.id ?? '', currentTask = useRef(panelTask)
+  const openTask = fronts[tab.on]?.id ?? '', panelTask = fronts.find(front => front?.id)?.id ?? '', currentTask = useRef(panelTask)
   useLayoutEffect(() => { currentTask.current = panelTask }, [panelTask])
   const refresh = () => setVersion(v => v + 1)
   const refreshDetail = () => setDetailVersion(v => v + 1)
@@ -173,7 +176,7 @@ function App({desktop}: {desktop: boolean}) {
   const projects = useRead<Project[]>('/api/projects', JSON.stringify([resetVersion, repos]))
   const accounts = useRead<AccountList>('/api/accounts', version)
   const health = useRead<{cleaning: boolean; cleanup_error?: string; port_error?: string; notification_error?: string; grants?: GrantRequest[]}>('/api/health', resetVersion+archiveVersion)
-  const chat = convList.find(c => c.id === conv), task = allTasks.find(t => t.id === route.id)
+  const chat = convList.find(c => c.id === conv), task = allTasks.find(t => t.id === (openTask || route.id))
   const scoped = project ? allTasks.filter(t => t.repo === project) : allTasks
   const appErrors = useDesktop()?.errors
   // Errors of the app that were settled and can still be brought back.
@@ -187,24 +190,13 @@ function App({desktop}: {desktop: boolean}) {
     document.title = [items.some(i => i.at.state === 'work') && '●', count > 0 && '(' + count + ')', 'Theora'].filter(Boolean).join(' ')
   }, [items])
   useEffect(() => showWaiting(count), [count])
-  // Cards the person moved away from. In memory only and never pruned: a handful of short ids per page session.
-  const [dismissed, setDismissed] = useState(() => new Set<string>())
-  /** The person goes somewhere. A card waiting in what they leave, or one they put something else over, does not come back by itself. */
+  /** The person goes somewhere. */
   function move(next: Layout, hash = '', replace = false) {
-    leftCard(next)
+    panel.left(next)
     visit(next, hash, replace)
     // A place in the conversation is not to be seen under the panel.
     if (hash) setWide(false)
     setOver(''); setPeek(''); columns.setDrawer(false)
-  }
-  function leftCard(next: Layout) {
-    const {layout} = readPage(), was = shownTab(layout!), is = shownTab(next)
-    const covered = next.at === layout!.at && is.on === was.on && is.panel !== was.panel
-    const left = routes.flatMap((r, j) => {
-      const {waiting} = stances[sideKey(r)] ?? {}
-      return waiting && (!placeOf(next, r.side) || j === was.on && covered && is.panel?.card !== waiting) ? [waiting] : []
-    })
-    if (left.length) setDismissed(prev => new Set([...prev, ...left]))
   }
   /** A Task shows beside the conversation it came from, as long as that one is not archived. */
   function beside(address: string) {
@@ -231,24 +223,28 @@ function App({desktop}: {desktop: boolean}) {
     columns.setDrawer(false)
     // The person pressed the key that opens a new conversation from any program.
     if (layout && history.state?.tab) return void openNew(undefined, true, true)
-    const {panel} = history.state ?? {}, over = readOver()
+    const last = history.state?.panel as Look | null | undefined, over = readOver()
     if (over.now || over.settings || !layout) return look()
     const {path, side} = readScreen(location.pathname + location.search)
     // Going back must not bring back what was archived. What the app or a notice asked for the person chose.
     const archived = [...convList, ...allTasks].filter(i => i.archived).map(i => i.id), stored = (address: string) => names(address, archived)
-    if (panel !== undefined && stored(side)) { toast(side.startsWith('/task/') ? say('보관한 Task입니다') : say('보관한 대화입니다')); return settle(layout) }
-    move(go(layout, beside(path), panel === undefined ? panelOf(beside(path)) : panel && panelWithout(panel, stored)), location.hash, true)
+    if (last !== undefined && stored(side)) { toast(side.startsWith('/task/') ? say('보관한 Task입니다') : say('보관한 대화입니다')); return settle(layout) }
+    const {shell, side: of} = readScreen(last?.at ?? ''), {shells} = stances[of] ?? {}
+    if (shell && shells && !shells.shells.some(s => s.n === shell)) { toast(say('끝난 터미널입니다')); return settle(layout) }
+    move(go(layout, beside(path), last === undefined ? lookOf(beside(path)) : last && barring(last, stored)), location.hash, true)
   })
   useEffect(() => {
     window.addEventListener('popstate', pop)
     return () => window.removeEventListener('popstate', pop)
   }, [])
-  function navigate(address: string, state?: {panel?:boolean; card?:string}, replace = false, from?: string) {
+  /** Goes to an address, or changes what the panel shows beside it. */
+  function navigate(address: string, change?: Partial<Look>, replace = false, from?: string) {
     const {layout} = readPage(), over = readOver(address)
     if (over.now || over.settings || !layout) { cover(address); return columns.setDrawer(false) }
-    const to = beside(address), panel = panelOf(to, state)
-    move(go(layout, to, panel, from), readScreen(to).hash, replace)
-    if (panel && (panel.open || panel.card)) setAlone(false)
+    const to = beside(address), how = change ?? lookOf(to), {side, hash} = readScreen(to)
+    move(go(how && shownTab(layout).sides.includes(side) ? panel.held() : layout, to, how, from), hash, replace)
+    if (how && (how.open || how.card)) setAlone(false)
+    if (how?.open) focusPanel()
   }
   // The overview lies over the screen that is open, which comes back as it was when the overview is closed.
   const before = useRef<Element | null>(null)
@@ -280,8 +276,6 @@ function App({desktop}: {desktop: boolean}) {
     if (id) navigate(conversationPath(id))
     ;(id ? draftOf(id) : await openNew()).take(files)
   }
-  // Files and drawings opened from a conversation, while this tab lives.
-  const [kept, setKept] = useState<Record<string,Kept>>({})
   useEffect(() => {
     for (const side of layout?.tabs.flatMap(tab => tab.sides) ?? []) renamed(side, readScreen(beside(side)).side)
   }, [layout, tasks?.data, conversations?.data])
@@ -335,7 +329,7 @@ function App({desktop}: {desktop: boolean}) {
     return {id: sideKey(screen), label: chat?.label?.id, at: attention[conversation || id],
       name: conversation ? oneLine(chat?.title || conversation) : id ? oneLine(allTasks.find(t => t.id === id)?.title || id) : archive ? say('보관함') : say('새 대화')}
   }
-  const tabs = useTabs({layout: layout ?? blank, now, phone, zen, big, plain, unasked: panelOpen && !cardOpen ? {open: true, path: panelPath(conv, 'todos')} : undefined, move, left: leftCard, beside, uncover, openNew: () => void openNew(undefined, true), exists, about})
+  const tabs = useTabs({layout: layout ?? blank, now, phone, zen, big, plain, held: panel.held, move, left: panel.left, beside, uncover, openNew: () => void openNew(undefined, true), exists, about})
   const leads = useLeads({go: (address, apart) => { if (apart && tabs.open) tabs.open(address); else navigate(address) }})
   // One tab tells the name of a side that has no room.
   const tabBar = !phone && layout && (layout.tabs.length > 1 || !!tab.sides[1] && !pair && !now && !zen) && <Guard name={say('탭')} of={JSON.stringify(layout)}><TabBar {...tabs.bar} pair={pair && !now}/></Guard>
@@ -356,6 +350,7 @@ function App({desktop}: {desktop: boolean}) {
     if (to) navigate(conversationPath(to.id))
   }
   const togglePanel = !now && (conv || route.id || panelOpen) ? () => act('panel') : undefined
+  const inPanel = () => panelShown && !!document.activeElement?.closest('.panel')
   function widen() {
     setWide(!big)
     setAlone(false)
@@ -368,6 +363,7 @@ function App({desktop}: {desktop: boolean}) {
     next,
     prevArea: () => moveArea(-1), nextArea: () => moveArea(1),
     side: sideVisible ? collapse : openSidebar,
+    closeTab: !phone && (() => { if (now) uncover(); else if (inPanel()) panel.closeFront(); else tabs.close() }),
     focus: !phone && (() => {setAlone(!zen); setWide(false)}), bigPanel: !phone && togglePanel && widen,
     archived: () => navigate('/archive'), settings: () => navigate('/settings/general'), notices: () => navigate('/settings/notify'), keys: () => toggle('keys'), guide: () => toggle('guide'),
   })
@@ -389,6 +385,11 @@ function App({desktop}: {desktop: boolean}) {
     listed: !!conversations?.data && !!tasks?.data && !!projects?.data, version, listVersion, detailVersion, connectionError, rows, refresh: refreshAll, seenError: setSeenError, archive, answered}
   const [slot, setSlot] = useState<HTMLElement | null>(null)
   const cardClose = useRef<HTMLButtonElement>(null), opener = useRef<HTMLElement>(null)
+  function openCard(side: string, id: string) {
+    if (panel.card?.id === id && !zen) return
+    if (phone) opener.current = document.activeElement as HTMLElement
+    navigate(side, {card: side + '#' + id}, false, side)
+  }
   // A phone sheet makes the conversation inert: while the card sheet is open focus is in it, and when it closes focus
   // returns to the button that opened it. Leaving phone width forgets that button.
   useLayoutEffect(() => {
@@ -424,18 +425,19 @@ function App({desktop}: {desktop: boolean}) {
     {health?.data?.cleanup_error && <div><ErrorBand stage={say('자료 정리')} text={health.data.cleanup_error}/>{health.data.grants?.map(g => <div key={g.ticket} className="cleanup-grant source-text"><code>{g.path}</code><GrantAccess {...g}/></div>)}</div>}
     {error && <div className="banner err" role="alert">{error}</div>}
   </>
+  const tell = (side: string, stance?: Stance) => setStances(({[side]: _, ...rest}) => stance ? {...rest, [side]: stance} : rest)
   const sides = tab.sides.map((side, j) => {
     const r = routes[j], on = j === tab.on, {conversation} = r
-    // A side without room is still there while the panel shows something of it.
-    if (!on && !pair && (!holdsPanel(tab) || readScreen(tab.panel!.path).side !== side)) return undefined
+    const own = panel.items.filter(item => readScreen(item).side === side)
+    // A side without room is still there while the panel has something of it.
+    if (!on && !pair && !(panelOpen && own.length) && panel.card?.side !== side) return undefined
     const pane = {on, use: () => use(j), hidden: !on && !pair, head: pair && <PaneHead of={about(side)} close={() => tabs.closeSide(j)}>{!j && cleaning}</PaneHead>}
-    const to = (address: string, state?: {panel?: boolean; card?: string}, replace?: boolean) => navigate(address, state, replace, side)
+    const to = (address: string, how?: Partial<Look>, replace?: boolean) => navigate(address, how, replace, side)
     return <Under key={sideKey(r)} value={now || !on}><Guard name={say('대화')}>{r.archive ? <Pane {...pane}><Archive project={project} projects={projects?.data || []} version={resetVersion+archiveVersion} navigate={to} refresh={refreshArchives}/></Pane>
-      : <Side pane={pane} alone={!tab.sides[1]} taken={!!tab.panel?.open && readScreen(tab.panel.path).side !== side} around={around} route={r} draft={draftFor(r)} repo={newRepo} selectRepo={selectRepo}
-        kept={kept[conversation] ?? nothing} keep={change => setKept(now => ({...now, [conversation]: {...now[conversation] ?? nothing, ...change}}))} dismissed={dismissed}
+      : <Side pane={pane} panel={{open: panelOpen, front: fronts[j], choosing: on && panel.under && !panel.at, card: panel.card?.side === side, shells: own.filter(item => readScreen(item).view === 'terminal')}}
+        around={around} route={r} draft={draftFor(r)} repo={newRepo} selectRepo={selectRepo}
         finding={finding?.chat === conversation ? finding : undefined} setFinding={finding => {setFinding(finding); if (finding) setWide(false)}} jump={jump} jumpAgain={() => setJump(j => j + 1)}
-        slot={slot} cardClose={cardClose} opener={opener} navigate={to} settle={(address, state) => settle(go(readPage().layout!, address, panelOf(address, state), side))}
-        tell={stance => setStances(({[sideKey(r)]: _, ...rest}) => stance ? {...rest, [sideKey(r)]: stance} : rest)}/>}</Guard></Under>
+        slot={slot} openCard={id => openCard(side, id)} restart={panel.restart} navigate={to} lost={panel.lost} tell={tell}/>}</Guard></Under>
   })
   return <InternationalizationProvider locale={locale} messages={{'ko-KR': koKR}}><Theme theme={theme} mode={mode}><PreferencesContext value={preferences}><Leads value={leads}><Rows value={rows.value}>
     {desktop && <TitleBar controls={{
@@ -475,6 +477,7 @@ function App({desktop}: {desktop: boolean}) {
         <div className="grab"/>
         {phone && panelOpen && notices}
         {panelShown && !big && !phone && <div {...columns.panelGrip}/>}
+        <Guard name={say('패널')}><Keep open={panelOpen}>{panelOpen && <OpenTabs panel={panel} known={{side: route.side, stances, conversations: convList, tasks: allTasks}} phone={phone} big={big} widen={widen} hide={!desktop && cardClose}/>}</Keep></Guard>
         <div className="panel-slot" ref={setSlot}/>
       </aside>
       {now && <Guard name={say('현황')} close={uncover}><Overview items={listed(scopedItems, listing).filter(i => !i.at.until)} live={attention} open={peek} setOpen={setPeek} inert={drawer} projects={projects?.data || []} repo={newRepo} selectRepo={selectRepo} write={async text => { (await openNew()).add(text) }}

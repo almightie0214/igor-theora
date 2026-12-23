@@ -5,7 +5,7 @@ import type { Preferences } from './preferences'
 import type { Found } from './SearchList'
 import { say } from './text'
 
-export const groups = {move: say('이동'), tabs: say('탭'), screen: say('화면'), box: say('입력창'), card: say('카드')}
+export const groups = {move: say('이동'), tabs: say('탭'), screen: say('화면'), panel: say('패널'), box: say('입력창'), card: say('카드')}
 
 export interface Action {
   name: string
@@ -59,15 +59,6 @@ const table = {
   otherSide: {name: say('다른 쪽으로'), group: 'screen', key: 'Alt+\\', icon: 'cols', terminal: true},
   focus: {name: say('집중 보기'), group: 'screen', key: 'Alt+Z', icon: 'focus', terminal: true},
   side: {name: say('옆 막대 여닫기'), group: 'screen', key: 'Ctrl+B', icon: 'side'},
-  panel: {name: say('패널 여닫기'), group: 'screen', key: 'Ctrl+J', icon: 'panel'},
-  bigPanel: {name: say('패널 넓히기'), group: 'screen', key: 'Alt+J', icon: 'max', terminal: true},
-  toggleTerminal: {name: say('터미널 여닫기'), group: 'screen', key: 'Ctrl+`', icon: 'term', terminal: true},
-  findOutput: {name: say('터미널에서 찾기'), group: 'screen', key: 'Ctrl+F', icon: 'search', terminal: true, only: '.terminal-view'},
-  agents: {name: say('관계도'), group: 'screen', key: 'Alt+1', icon: 'graph', view: true, terminal: true},
-  changes: {name: say('변경'), group: 'screen', key: 'Alt+2', icon: 'changes', view: true, terminal: true},
-  canvas: {name: say('캔버스'), group: 'screen', key: 'Alt+3', icon: 'canvas', view: true, terminal: true},
-  terminal: {name: say('터미널'), group: 'screen', key: 'Alt+4', icon: 'term', view: true, terminal: true},
-  todos: {name: say('할 일'), group: 'screen', key: 'Alt+5', icon: 'todo', view: true, terminal: true},
   allSteps: {name: say('작업 과정 모두 펼치기'), group: 'screen', key: 'Ctrl+D', icon: 'rows'},
   archived: {name: say('보관함'), group: 'screen', icon: 'archive'},
   stars: {name: say('별표한 메시지'), group: 'screen', icon: 'star'},
@@ -77,6 +68,19 @@ const table = {
   guide: {name: say('사용 안내'), group: 'screen', icon: 'book', window: true},
   recheck: {name: say('한도 다시 조회'), group: 'screen', icon: 'refresh'},
   copyAnswer: {name: say('마지막 답 복사'), group: 'screen', icon: 'copy'},
+  panel: {name: say('패널 여닫기'), group: 'panel', key: 'Ctrl+J', icon: 'panel'},
+  bigPanel: {name: say('패널 넓히기'), group: 'panel', key: 'Alt+J', icon: 'max', terminal: true},
+  newItem: {name: say('새 패널 탭'), group: 'panel', key: 'Alt+P', icon: 'plus', terminal: true},
+  nextItem: {name: say('다음 패널 탭'), group: 'panel', key: 'Alt+.', icon: 'arrow', terminal: true},
+  prevItem: {name: say('이전 패널 탭'), group: 'panel', key: 'Alt+,', icon: 'back', terminal: true},
+  agents: {name: say('관계도'), group: 'panel', key: 'Alt+1', icon: 'graph', view: true, terminal: true},
+  changes: {name: say('변경'), group: 'panel', key: 'Alt+2', icon: 'changes', view: true, terminal: true},
+  canvas: {name: say('캔버스'), group: 'panel', key: 'Alt+3', icon: 'canvas', view: true, terminal: true},
+  terminal: {name: say('터미널'), group: 'panel', key: 'Alt+4', icon: 'term', view: true, terminal: true},
+  todos: {name: say('할 일'), group: 'panel', key: 'Alt+5', icon: 'todo', view: true, terminal: true},
+  toggleTerminal: {name: say('터미널 여닫기'), group: 'panel', key: 'Ctrl+`', icon: 'term', terminal: true},
+  newTerminal: {name: say('새 터미널'), group: 'panel', icon: 'term'},
+  findOutput: {name: say('터미널에서 찾기'), group: 'panel', key: 'Ctrl+F', icon: 'search', terminal: true, only: '.terminal-view'},
   box: {name: say('입력창으로 가기'), group: 'box', key: 'Ctrl+I', icon: 'pencil'},
   send: {name: say('보내기'), group: 'box', key: 'Enter', told: true},
   later: {name: say('끝나면 전달'), group: 'box', key: 'Ctrl+Enter', told: true},
@@ -180,7 +184,7 @@ const ctrlEnter: Partial<Record<ActionId, string>> = {send: 'Ctrl+Enter', later:
 /** An act's key, where the ones that send follow the person's choice. */
 export const keyFor = (id: ActionId, send: Preferences['send']) => send === 'ctrl-enter' && ctrlEnter[id] || keyNow(id)
 
-const symbols: Record<string, string> = {Backquote: '`', Comma: ',', Slash: '/', Quote: "'", Backslash: '\\', Escape: 'Esc'}
+const symbols: Record<string, string> = {Backquote: '`', Comma: ',', Period: '.', Slash: '/', Quote: "'", Backslash: '\\', Escape: 'Esc'}
 // The place of the key, not the letter it types: a Korean layout types another letter with the same key.
 export const pressed = (e: KeyboardEvent) => [(e.ctrlKey || e.metaKey) && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift',
   symbols[e.code] ?? e.code.replace(/^(Key|Digit|Arrow)/, '')].filter(Boolean).join('+')

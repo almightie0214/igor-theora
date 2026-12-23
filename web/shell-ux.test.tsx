@@ -57,7 +57,7 @@ it('줄 시작에서 사용 중인 스킬을 넣고 다음 줄의 빠른 명령�
   const list = await visible('[role=listbox][aria-label="스킬 및 명령"]','문서 작성')
   expect(list.textContent).toContain('터미널 보기')
   expect(list.textContent).toContain('/kit:review')
-  expect(list.textContent).not.toMatch(/\/off|변경 보기|캔버스 보기|할 일 보기/)
+  expect(list.textContent).not.toMatch(/\/off/)
   press(input,'Escape')
   await vi.waitFor(() => expect(list.isConnected).toBe(false))
   expect(input.value).toBe('/')
@@ -67,43 +67,9 @@ it('줄 시작에서 사용 중인 스킬을 넣고 다음 줄의 빠른 명령�
   write(input,input.value + '초안\n/터미널보')
   await visible('[role=option]','터미널 보기')
   press(input,'Enter')
-  await visible('.phead','터미널')
-  expect(location.pathname).toBe('/c/spring/panel/terminal')
+  await visible('.otab.on [role=tab]','셸')
+  expect(location.pathname + location.search).toBe('/c/spring/panel/terminal?shell=1&run=one')
   expect(input.value).toBe('/pdf 초안\n')
-})
-
-it('패널에서 변경 턴과 미완료 할 일, 캔버스 화면 수를 보고 한 번에 변경으로 전환한다', async () => {
-  reply('/api/conversations/spring/diff?turn=all',{from:1,to:0,files:[]})
-  await open(conversation({turns:[{seq:1,at:stamp},{seq:2,at:stamp}], canvas:{frames:3,rev:1},
-    todos:[{body:'자료',status:'done'},{body:'작성',status:'doing'}]}))
-  const quick = '[role=navigation][aria-label="패널 빠른 전환"]'
-  await visible(quick + ' button[aria-current=page]','할 일1')
-  await visible(quick + ' button','캔버스3')
-  ;(await visible(quick + ' button','변경2')).click()
-  await visible(quick + ' button[aria-current=page]','변경2')
-  await visible('.phead','변경')
-  expect(location.pathname).toBe('/c/spring/panel/changes')
-})
-
-it('찾기 창에서 패널을 바꾸고 화면 모드와 설정을 연다', async () => {
-  await open(conversation({todos:[{body:'기록',status:'todo'}]}))
-  async function run(name:string) {
-    window.dispatchEvent(new KeyboardEvent('keydown',{key:'k',code:'KeyK',ctrlKey:true}))
-    write(await visible('[role=combobox][aria-label="찾기"]') as HTMLInputElement,name)
-    ;(await visible('[role=option]',name)).click()
-  }
-  await run('할 일 보기')
-  await vi.waitFor(() => expect(location.pathname).toBe('/c/spring/panel/todos'))
-  await run('패널 여닫기')
-  await element('aside[inert]')
-  await run('옆 막대 여닫기')
-  await visible('[aria-label="옆 막대 열기"]')
-  await run('화면 모드: 다크')
-  await element('html.dark')
-  await run('설정 · 일반')
-  await visible('.set-nav [aria-current]','일반')
-  expect(location.pathname).toBe('/settings/general')
-  expect((await button('다크')).getAttribute('aria-pressed')).toBe('true')
 })
 
 it('쓰던 글은 대화를 바꾸거나 다시 열어도 남고, 화살표를 눌러도 보낸 말로 바뀌지 않는다', async () => {

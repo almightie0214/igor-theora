@@ -54,7 +54,7 @@ export function Working({view, last, navigate}: {view: View; last: string; navig
     {retry ? <div className="now"><Icon name="refresh"/><RetryLine {...retry}/></div>
       : command && !view.sandbox_pending ? <>
         <div className="nowcmd"><button type="button" className="now" aria-expanded={open} disabled={!command.n} title={command.line} onClick={() => setOpen(!open)}><Icon name="term"/><code>{command.line}</code></button>
-          {open && !!command.n && <IconButton name="max" label={say('터미널에서 보기')} onClick={() => navigate(panelPath(view.id, 'terminal', {job: command.n!}))}/>}</div>
+          {open && !!command.n && <IconButton name="max" label={say('터미널에서 보기')} onClick={() => navigate(panelPath(view.id, 'terminal', {job: command.n!, run: view.run}))}/>}</div>
         {open && command.n ? <LiveOutput key={command.n} url={conversationEndpoint(view.id) + '/background/' + command.n + '/ws?run=' + encodeURIComponent(view.run)}/>
           : last && <code className="last" dir="auto">{hideSecrets(last)}</code>}</>
       : view.activity && !view.sandbox_pending ? <div className="now"><Icon name={shapes[view.kind || 'other']}/><span>{view.activity}</span></div>

@@ -13,7 +13,7 @@ func (a *consoleAPI) layoutRoutes(mux *http.ServeMux) {
 		"GET": func(_ *http.Request, screen string) (any, error) { return a.db.Layout(screen) },
 		"PUT": func(r *http.Request, screen string) (any, error) {
 			var body json.RawMessage
-			if err := decode(r, &body, 64<<10); err != nil {
+			if err := decode(r, &body, 256<<10); err != nil {
 				return nil, err
 			}
 			return okResult(a.db.SaveLayout(screen, body))

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { request } from './api'
 import { readOver, readScreen } from './route'
-import { addressOf, blank, go, inUse, isLayout, narrow, panelOf, panelWithout, rename, shownTab, shut, type Layout } from './tabs'
+import { addressOf, blank, go, inUse, isLayout, lookOf, narrow, rename, shownTab, shut, type Layout, type Look } from './tabs'
 import { toastFailure } from './Toast'
 
 // The window: its layout once that is known, what lies over it, and the place in the conversation the address names.
@@ -22,7 +22,7 @@ const screen = reloaded ? kept!.screen : narrow() ? 'phone' : alone ? '' : 'wide
 /** Where the tabs are read that a window of this kind was last left with, empty when this one starts without them. */
 export const leftAt = reloaded || alone ? '' : '/api/layouts/' + screen
 
-let page: Page = {...readOver(), hash: location.hash, layout: alone ? go(blank, here(), panelOf(here())) : undefined}
+let page: Page = {...readOver(), hash: location.hash, layout: alone ? go(blank, here(), lookOf(here())) : undefined}
 const listeners = new Set<() => void>()
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
 export const readPage = () => page
@@ -49,7 +49,8 @@ function save() {
 document.addEventListener('visibilitychange', () => { if (document.hidden && waiting) save() })
 
 function show(layout: Layout, hash: string, replace: boolean) {
-  const url = addressOf(layout) + hash, state = {panel: shownTab(layout).panel ?? null}
+  const {open, at = '', card} = shownTab(layout).panel ?? {}
+  const url = addressOf(layout) + hash, state: {panel: Look | null} = {panel: open === undefined && !card ? null : {open, at, card}}
   if (here() + location.hash !== url || JSON.stringify(history.state) !== JSON.stringify(state)) history[replace ? 'replaceState' : 'pushState'](state, '', url)
   put(layout)
 }
@@ -82,13 +83,16 @@ export function cover(path: string) {
 // The window finds these tabs again after a reload, and the address is one it can go back to.
 if (page.layout) settle(page.layout)
 
+/** What the window goes back to, with the panel closed when what it showed is gone. */
+export const barring = (look: Look, gone: (address: string) => boolean): Partial<Look> => gone(look.at) ? {open: false} : look
+
 /** Shows what this window or the last of its kind showed, without what is gone, and then the address the person asked for. */
 export function begin(exists: (address: string) => boolean, last?: unknown) {
-  const from = reloaded ? kept!.layout : last, fits = isLayout(from), panel = history.state?.panel
+  const from = reloaded ? kept!.layout : last, fits = isLayout(from), panel = history.state?.panel as Look | null | undefined
   // A new conversation without words is an empty one, not one that is gone.
   const gone = (address: string) => !readScreen(address).start && !exists(address)
   let layout = fits ? shut(from, gone).layout : blank
-  if (!covered() && here() !== '/' && (!own() || !gone(readScreen(here()).side))) layout = go(layout, here(), own() ? panel && panelWithout(panel, gone) : panelOf(here()))
+  if (!covered() && here() !== '/' && (!own() || !gone(readScreen(here()).side))) layout = go(layout, here(), own() ? panel && barring(panel, gone) : lookOf(here()))
   // Tabs that could not be read stay on the server until the person goes somewhere here.
   saved = JSON.stringify(fits ? from : layout)
   settle(layout)

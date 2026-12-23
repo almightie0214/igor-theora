@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState } from 'react'
 import { conversationEndpoint } from './api'
 import { CodeLines, type AddComment } from './Code'
 import { IconButton } from './icons'
@@ -14,8 +14,8 @@ const size = (n: number) => n < 1024 ? n + 'B' : n < 1 << 20 ? Math.round(n / 10
 
 /** A file the chat named, read-only, with its line highlighted. A whole HTML or SVG file is drawn by the renderer,
  * with its source one button away. */
-export function FileView({conversation, path, line, version, commented, add, here, head}: {
-  conversation: string; path: string; line: number; version: string; commented: Set<string>; add: AddComment; here?: boolean; head: (extra: ReactNode) => ReactNode
+export function FileView({conversation, path, line, version, commented, add, here}: {
+  conversation: string; path: string; line: number; version: string; commented: Set<string>; add: AddComment; here?: boolean
 }) {
   const read = useRead<FileText>(conversationEndpoint(conversation) + '/file?' + new URLSearchParams({path}), version)
   const file = read?.data
@@ -23,10 +23,10 @@ export function FileView({conversation, path, line, version, commented, add, her
   const [source, setSource] = useState(!!line)
   const drawable = /\.(html?|svg)$/i.test(path) && file?.text !== undefined && !file.binary && !file.truncated
   const toggle = drawable && <IconButton name={source ? 'eye' : 'code'} label={source ? say('그린 화면 보기') : say('원문 보기')} onClick={() => setSource(!source)}/>
-  const header = <>{head(<>{toggle}
+  const header = <div className="fbar"><span className="what mono" title={path}>{path}</span>{toggle}
     <IconButton name="copy" label={say('경로 복사')} onClick={() => void copyPath(conversationEndpoint(conversation), path)}/>
     {here && <IconButton name="folder" label={say('탐색기에서 보기')} onClick={() => void showInFolder(conversation, path)}/>}
-  </>)}</>
+  </div>
   if (drawable && !source) return <>{header}<div className="pbody flush"><Render html={file.text!} title={path}/></div></>
   return <>{header}<div className="pbody fview">
     {!read && <Loading/>}

@@ -23,6 +23,8 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 .mid { display: flex; flex-direction: column; min-width: 0; min-height: 0; grid-column: 2; grid-row: 1 }
 /* The sides draw into the panel, which keeps its own parts apart from theirs. */
 .panel-slot { display: contents }
+/* While it slides open or shut its parts are as wide as they will be, so that no line breaks anew and no place in them moves. */
+.frame:not(.big) > .panel:not(.sheet) > .openrow, .frame:not(.big) > .panel:not(.sheet) > .panel-slot > * { min-width: calc(var(--pw) - 1px) }
 .frame > .panel { grid-column: 3; grid-row: 1 }
 /* What the overview lies over keeps its place and its scroll, and paints nothing. */
 .frame.covered > :is(.mid, .panel) { visibility: hidden }
@@ -53,7 +55,6 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 .head:has(.cleaning) .crumb { flex-shrink: 1 }
 .head .crumb { overflow: hidden; max-width: 35%; text-overflow: ellipsis }
 .visually-hidden { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
-.panel-load { flex: 1; min-width: 0; overflow-wrap: anywhere }
 .grip { touch-action: none }
 .grab { display: none }
 .frame .ib { width: 28px; height: 28px; min-width: 28px; padding: 0; border: 0; border-radius: 6px; box-shadow: none; background: transparent; color: var(--soft) }
@@ -74,7 +75,6 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
   }
   .closed .panel { transform: translateY(100%); transition: transform var(--t-slow) ease-out, visibility 0s var(--t-slow) }
   .grab { display: block }
-  .panel .phead { height: 52px; padding: 0 4px 0 6px }
   .panel .ptabs { height: 48px; padding-inline: 4px }
   .panel .pbody { padding: 10px 10px calc(16px + env(safe-area-inset-bottom)) }
   .panel .pbody.flush { padding: 0 0 env(safe-area-inset-bottom) }
@@ -82,11 +82,11 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
   @keyframes sheet-enter { from { transform: translateY(100%) } }
 }
 @media (pointer: coarse), (max-width: 759.98px) {
-  .frame .ib, .frame :is(.srow,.tpick,.btn,.ptab,.fchip,.proj,.projbtn,.step,.menu button,summary,.qbtn,.cchip,.cchip .go) { min-height: 44px }
+  .frame .ib, .frame :is(.srow,.btn,.ptab,.fchip,.proj,.projbtn,.step,.menu button,summary,.qbtn,.cchip,.cchip .go) { min-height: 44px }
   .frame .ib, .frame .ptab, .frame .fold { min-width: 44px }
   .frame .task-scroll .srow { padding-left: 52px }
   .frame .task-scroll .srow.sub { padding-left: 64px }
-  .frame .proj, .frame .head, .frame .ptabs, .frame .phead { height: auto; min-height: 48px }
+  .frame .proj, .frame .head, .frame .ptabs { height: auto; min-height: 48px }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important }

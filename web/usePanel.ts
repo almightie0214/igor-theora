@@ -1,0 +1,158 @@
+import { useEffect, useRef, useState } from 'react'
+import { useActions } from './actions'
+import { conversationEndpoint, panelPath, request } from './api'
+import { readPage, settle } from './page'
+import { addressFor, readScreen } from './route'
+import { change, inUse, itemsOf, moveItem, placeOf, show, shownTab, swapItem, sweep, type Layout, type Look } from './tabs'
+import { say } from './text'
+import { toast, toastFailure } from './Toast'
+import type { Shell, Shells, Terminals } from './useShells'
+import type { ShutItem } from './useTabs'
+
+/** What a side tells the window of itself. */
+export interface Stance {
+  /** What it shows has been read, and its files are on this computer. */
+  ready: boolean; here: boolean
+  /** What opens beside it by itself, as the panel keeps it, empty for nothing. */
+  first: string
+  /** The request that waits for an answer, and what of it the panel can show. */
+  waiting?: string; card?: {id: string; title: string}
+  /** The steps left to do. */
+  todo: number
+  shells?: Shells
+}
+
+/** What is open takes the focus, but not from under a finger: a phone would bring up its keys. */
+export function focusPanel() {
+  if (matchMedia('(pointer: coarse)').matches) return
+  requestAnimationFrame(() => {
+    const box = document.querySelector<HTMLElement>('.panel:not([inert]) .panel-view:not([hidden])')
+    if (box && !box.contains(document.activeElement)) (box.querySelector<HTMLElement>('.term textarea') ?? box).focus({preventScroll: true})
+  })
+}
+
+const isView = (item: string, view: string) => item.split('?')[0] === view
+
+/** The panel beside the sides of the tab in sight: what is open in it, and what a person does with that. */
+export function usePanel({layout, now, phone, zen, plain, unhide, stances, move, remember}: {
+  layout: Layout; now: boolean; phone: boolean
+  /** The person keeps to the conversation alone, and the ways back: to all of the tab, and only to the panel beside it. */
+  zen: boolean; plain: () => void; unhide: () => void
+  stances: Record<string, Stance>; move: (next: Layout) => void; remember: (...closed: ShutItem[]) => void
+}) {
+  const tab = shownTab(layout), {sides, on, panel} = tab, side = sides[on], one = !sides[1], conv = readScreen(side).conversation
+  // Cards the person moved away from. In memory only and never pruned: a handful of short ids per page session.
+  const [dismissed, setDismissed] = useState(() => new Set<string>())
+  const cards = sides.flatMap(side => { const {card} = stances[side] ?? {}; return card ? [{...card, side, key: side + '#' + card.id}] : [] })
+  const card = cards.find(({id, key}) => panel?.card === key || one && !phone && !dismissed.has(id))
+  // Until the person opens or closes something, what belongs beside the one conversation is there by itself.
+  const own = panel?.open === undefined && one && (!phone || !conv) ? stances[side]?.first ?? '' : ''
+  const shown = own ? show(tab, {open: true, at: own, card: panel?.card}) : tab
+  const under = !!shown.panel?.open, open = under || !!card, items = itemsOf(shown), at = under ? shown.panel!.at : ''
+  const inFront = under && !card && !zen
+
+  /** The layout, where what opened by itself is kept like the rest: the person is about to change it, and going back shows it again. */
+  function held() {
+    const layout = readPage().layout!
+    if (!own || shownTab(layout) !== tab) return layout
+    settle({...layout, tabs: layout.tabs.with(layout.at, shown)})
+    return readPage().layout!
+  }
+  function turn(how: Partial<Look>) {
+    move(change(held(), how))
+    if (how.open || how.card) unhide()
+    if (how.open) focusPanel()
+  }
+  /** A card that waits in what the person leaves, or that they put something else over, does not come back by itself. */
+  function left(next: Layout) {
+    const layout = readPage().layout!, was = shownTab(layout), is = shownTab(next)
+    const covered = next.at === layout.at && is.on === was.on && is.panel !== was.panel
+    const gone = was.sides.flatMap((side, j) => {
+      const {waiting} = stances[side] ?? {}
+      return waiting && (!placeOf(next, side) || j === was.on && covered && is.panel?.card !== side + '#' + waiting) ? [waiting] : []
+    })
+    if (gone.length) setDismissed(was => new Set([...was, ...gone]))
+  }
+  function toggle() {
+    if (zen && open) return plain()
+    if (open) return turn({open: false})
+    const {first} = stances[side] ?? {}, waits = cards.find(card => card.side === side)
+    turn(items.length ? {open: true} : first ? {open: true, at: first} : waits ? {card: waits.key} : {open: true, at: ''})
+  }
+  /** A view in front already closes the panel, as the same key opened it. */
+  const view = (name: string) => conv && (() => inFront && isView(at, name) ? toggle() : turn({open: true, at: items.find(item => isView(item, name)) ?? name}))
+
+  const shellOf = (item: string): Shell | undefined => { const {side, shell} = readScreen(item); return stances[side]?.shells?.shells.find(s => s.n === shell) }
+  const isShell = (item: string) => { const {conversation, shell} = readScreen(item); return !!shell && conversation === conv }
+  const used = useRef(''), opening = useRef(false)
+  if (isShell(at)) used.current = at
+  const terminalPath = (n: number, run: string) => panelPath(conv, 'terminal', {shell: n, run})
+  const make = () => request<{n: number; run: string}>(conversationEndpoint(conv) + '/terminals', {cols: 100, rows: 30})
+  /** Opens a new shell, or else goes to the one the person was in last or to one that still lives. */
+  async function openTerminal(fresh: boolean) {
+    if (!fresh && inFront && isShell(at)) return toggle()
+    const last = fresh ? undefined : items.find(item => item === used.current) ?? items.findLast(isShell)
+    if (last) return turn({open: true, at: last})
+    if (opening.current) return
+    opening.current = true
+    try {
+      const list = fresh ? undefined : await request<Terminals>(conversationEndpoint(conv) + '/terminals'), live = list?.tabs.find(s => !s.end)
+      const {n, run} = live ? {n: live.n, run: list!.run} : await make()
+      if (inUse(readPage().layout!) === side) turn({open: true, at: terminalPath(n, run)})
+    } catch (e) { toastFailure(e) }
+    finally { opening.current = false }
+  }
+  const end = (item: string) => { const {conversation, shell, run} = readScreen(item); return request(conversationEndpoint(conversation) + '/terminals/' + shell + '?' + new URLSearchParams({run}), undefined, undefined, 'DELETE') }
+  /** A new shell in the place of one that ended. */
+  async function restart(item: string) {
+    try {
+      const {n, run} = await make()
+      settle(swapItem(readPage().layout!, item, terminalPath(n, run)))
+      await end(item)
+    } catch (e) { toastFailure(e) }
+  }
+  /** Closes what is open. A shell ends with its tab. */
+  async function close(...these: string[]) {
+    const gone: string[] = []
+    await Promise.all(these.map(async item => {
+      try { if (shellOf(item)) await end(item); gone.push(item) }
+      catch (e) { toastFailure(e) }
+    }))
+    const layout = held(), items = shownTab(layout).panel?.items ?? [], within = !!document.activeElement?.closest('.panel')
+    remember(...gone.filter(item => !readScreen(item).shell).map(item => ({address: addressFor(item, side), before: items[items.indexOf(item) + 1]})))
+    settle(sweep(layout, item => gone.includes(item)))
+    if (within) focusPanel()
+  }
+  /** Closes one unless its shell still runs something, which only its own button does. */
+  function tryClose(item: string) {
+    const shell = shellOf(item)
+    if (shell?.busy) toast(say('도는 중이라 닫지 않았습니다. ×를 두 번 누르면 끝냅니다 · {name}', {name: shell.name}))
+    else void close(item)
+  }
+  const front = () => card ? turn({}) : at ? tryClose(at) : turn({open: items.length > 0})
+  function step(by: number) {
+    const i = items.indexOf(at)
+    if (items.length) turn({open: true, at: items[i < 0 ? by < 0 ? items.length - 1 : 0 : (i + by + items.length) % items.length]})
+  }
+  // An answered request leaves nothing over the panel to come back to.
+  useEffect(() => {
+    const [of, id] = panel?.card?.split('#') ?? [], stance = of && stances[of]
+    if (stance && stance.ready && stance.waiting !== id) settle(change(readPage().layout!, {}))
+  }, [panel?.card, stances])
+  useActions(now ? {} : {
+    panel: (conv || own || open || stances[side]?.first) && toggle,
+    agents: view('agents'), changes: view('changes'), canvas: view('canvas'), todos: view('todos'),
+    terminal: conv && (() => void openTerminal(false)), toggleTerminal: conv && (() => void openTerminal(false)), newTerminal: conv && (() => void openTerminal(true)),
+    newItem: conv && (() => turn({open: true, at: ''})), nextItem: open && (() => step(1)), prevItem: open && (() => step(-1)),
+  })
+  return {
+    tab: shown, open, under, card, items, at, held, left, toggle, turn, close, tryClose, closeFront: front, shellOf, restart: (item: string) => void restart(item),
+    /** Whether the person can choose what to open: only what belongs to a conversation can be. */
+    offers: !!conv,
+    lost: (gone: (item: string) => boolean) => {
+      const {layout} = readPage()
+      if (layout?.tabs.some(tab => tab.panel?.items.some(gone))) settle(sweep(layout, gone))
+    },
+    order: (item: string, before?: string) => settle(moveItem(held(), item, before)),
+  }
+}
