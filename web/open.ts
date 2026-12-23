@@ -35,7 +35,9 @@ export function targetOf(text: string): Target | undefined {
 export interface Here { editors: Editor[]; editor?: Editor; programs: string[]; choose: (id: string) => Promise<void> }
 export interface Editor { id: string; name: string }
 /** The conversation the paths on a part of the screen are of, and how one opens in its panel. */
-export interface Files { conversation: string; here?: Here; /** The folder of the text that names them, if it is itself a file. */ folder?: string; open: (path: string, line?: number, to?: number) => void; openFolder: (path: string) => void }
+export interface Files { conversation: string; here?: Here; /** The folder of the text that names them, if it is itself a file. */ folder?: string; open: (path: string, line?: number, to?: number) => void; openFolder: (path: string) => void; shells: Shells }
+/** What can be done with the shells of the conversation: a new one of a kind opens, a command is put in one, one gets a name, or a new one takes the place of one that ended. */
+export interface Shells { open: (kind: string) => void; put: (command: string) => void; rename: (item: string) => void; restart: (item: string) => void }
 /** Where links lead from a part of the screen. Without files a path there is only words. */
 interface Lead { go: (address: string, apart: boolean) => void; files?: Files }
 export const Leads = createContext<Lead>({go() {}})
@@ -44,7 +46,8 @@ export function useLeads(now: Lead): Lead {
   const latest = useRef(now), {conversation, here} = now.files ?? {}
   latest.current = now
   return useMemo(() => ({go: (...to) => latest.current.go(...to),
-    files: conversation === undefined ? undefined : {conversation, here, open: (...to) => latest.current.files?.open(...to), openFolder: path => latest.current.files?.openFolder(path)}}), [conversation, here])
+    files: conversation === undefined ? undefined : {conversation, here, open: (...to) => latest.current.files?.open(...to), openFolder: path => latest.current.files?.openFolder(path),
+      shells: {open: kind => latest.current.files?.shells.open(kind), put: command => latest.current.files?.shells.put(command), rename: item => latest.current.files?.shells.rename(item), restart: item => latest.current.files?.shells.restart(item)}}}), [conversation, here])
 }
 
 /** Opens a page in the person's own browser. */

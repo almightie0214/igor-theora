@@ -33,6 +33,7 @@ type Console struct {
 	NotifyWords bool   `json:"notify_words"` // notices carry the name and the line
 
 	Editor  string `json:"editor"`  // the program that opens text outside the console: one of Editors, empty for the first there is
+	Shell   string `json:"shell"`   // what a new terminal starts, by its id; empty for the first there is
 	Looking bool   `json:"looking"` // words carry the name of the file in front in the panel, and the lines in sight
 
 	AfterAnswer  string `json:"after_answer"`  // once a card is answered in its conversation: stay there or go to the next

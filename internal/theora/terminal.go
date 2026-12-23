@@ -16,11 +16,13 @@ import (
 
 // shellTab is a shell tab as the terminal view lists it.
 type shellTab struct {
-	N    int    `json:"n"`
-	Name string `json:"name"`
-	Busy bool   `json:"busy,omitempty"` // something the shell started still runs
-	End  string `json:"end,omitempty"`  // why the shell ended, once it has
-	Exit int    `json:"exit,omitempty"`
+	N      int    `json:"n"`
+	Name   string `json:"name"`
+	Shell  string `json:"shell"`             // its kind, by id
+	Hidden bool   `json:"hidden,omitempty"`  // nobody can tell what it runs
+	Run    string `json:"running,omitempty"` // the first of what the shell started that still runs
+	End    string `json:"end,omitempty"`     // why the shell ended, once it has
+	Exit   int    `json:"exit,omitempty"`
 }
 
 // terminalRoutes serve the panel's terminal view: the conversation's shell tabs, and its
@@ -46,37 +48,59 @@ func (a *consoleAPI) terminalRoutes(mux *http.ServeMux) {
 			id := r.PathValue("id")
 			tabs := []shellTab{}
 			for _, t := range a.conversations.Terminals(id) {
-				tab := shellTab{N: t.N, Name: t.Name}
+				tab := shellTab{N: t.N, Name: t.Name(), Shell: t.Shell}
 				if end := t.Ended(); end != nil {
 					tab.End, tab.Exit = a.language().Error(end), t.Exit()
 				} else {
-					tab.Busy = t.Busy()
+					tab.Run, tab.Hidden = t.Running(), t.Hidden()
 				}
 				tabs = append(tabs, tab)
 			}
 			return map[string]any{"tabs": tabs, "background": a.conversations.Background(id), "front": a.conversations.Front(id), "run": a.conversations.TerminalRun()}, nil
 		}),
 		"POST /api/conversations/{id}/terminals": a.look(func(r *http.Request) (any, error) {
-			var b struct{ Cols, Rows int }
+			var b struct {
+				Cols, Rows int
+				Shell      string
+			}
 			if err := decode(r, &b, 1024); err != nil {
 				return nil, err
 			}
-			tab, err := a.conversations.OpenTerminal(r.PathValue("id"), b.Cols, b.Rows)
+			tab, err := a.conversations.OpenTerminal(r.PathValue("id"), b.Shell, b.Cols, b.Rows)
+			if errors.Is(err, conversation.ErrNoShell) {
+				return nil, &apiError{404, err}
+			}
 			if err != nil {
 				return nil, err
 			}
 			return map[string]any{"n": tab.N, "run": a.conversations.TerminalRun()}, nil
 		}),
-		"DELETE /api/conversations/{id}/terminals/{n}": func(r *http.Request) (any, error) {
-			n, err := strconv.Atoi(r.PathValue("n"))
+		"PUT /api/conversations/{id}/terminals/{n}": func(r *http.Request) (any, error) {
+			n, err := a.shellNumber(r)
 			if err != nil {
-				return nil, &apiError{400, lang.Errorf("탭 번호가 숫자가 아님")}
-			}
-			if err := a.checkRun(r); err != nil {
 				return nil, err
 			}
-			return okResult(a.conversations.CloseTerminal(r.PathValue("id"), n))
+			var b struct{ Name string }
+			if err := decode(r, &b, 4096); err != nil {
+				return nil, err
+			}
+			return okResult(a.conversations.NameTerminal(r.PathValue("id"), n, b.Name))
 		},
+		"DELETE /api/conversations/{id}/terminals/{n}": func(r *http.Request) (any, error) {
+			n, err := a.shellNumber(r)
+			if err != nil {
+				return nil, err
+			}
+			err = a.conversations.CloseTerminal(r.PathValue("id"), n, r.URL.Query().Has("anyway"))
+			if errors.Is(err, conversation.ErrRunning) {
+				return nil, &apiError{409, err}
+			}
+			return okResult(err)
+		},
+		"GET /api/conversations/{id}/commands": a.look(func(r *http.Request) (any, error) {
+			commands, err := a.conversations.ProjectCommands(r.PathValue("id"))
+			return map[string]any{"commands": commands}, clientError(err)
+		}),
 	} {
 		mux.HandleFunc(route, a.jsonHandler(fn))
 	}
@@ -102,6 +126,15 @@ func (a *consoleAPI) terminalRoutes(mux *http.ServeMux) {
 		}
 		return out, nil, nil
 	}))
+}
+
+// shellNumber reads which shell of this run of the console a request names.
+func (a *consoleAPI) shellNumber(r *http.Request) (int, error) {
+	n, err := strconv.Atoi(r.PathValue("n"))
+	if err != nil {
+		return 0, &apiError{400, lang.Errorf("탭 번호가 숫자가 아님")}
+	}
+	return n, a.checkRun(r)
 }
 
 // checkRun refuses a request that names a shell or a command of another run of the console:

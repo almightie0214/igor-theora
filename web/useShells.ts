@@ -4,8 +4,8 @@ import { readScreen } from './route'
 import type { Job } from './Sandbox'
 import { useRead } from './useRead'
 
-/** busy: something it started still runs. end: why the shell ended, with its exit code when that is not 0. */
-export interface Shell { n: number; name: string; busy?: boolean; end?: string; exit?: number }
+/** shell: its kind, by id. running: the first of what it started that still runs, or hidden when nobody can tell. end: why the shell ended, with its exit code when that is not 0. */
+export interface Shell { n: number; name: string; shell: string; running?: string; hidden?: true; end?: string; exit?: number }
 /** GET /api/conversations/{id}/terminals. front is the last command a turn waited for. run is the console run the numbers are from. */
 export interface Terminals { tabs: Shell[]; background: Job[]; front?: Job | null; run: string }
 /** The shells of a conversation and the commands of its assistant. */

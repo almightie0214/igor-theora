@@ -7,13 +7,14 @@ import { Icon, IconButton } from './icons'
 import { useHere } from './useHere'
 import { useLongPress } from './menu'
 import { SureButton } from './Modal'
+import { NameBox } from './NameBox'
 import { linesForFile } from './open'
 import { openMenu, type Line } from './PointMenu'
 import { isShared, readScreen } from './route'
 import { oneLine } from './Secret'
 import { say } from './text'
 import { hideTip } from './Tips'
-import type { Stance, usePanel } from './usePanel'
+import { focusPanel, type Stance, type usePanel } from './usePanel'
 import './opentabs.css'
 
 type Panel = ReturnType<typeof usePanel>
@@ -46,7 +47,7 @@ function lookOf(item: string, items: string[], {side, stances, conversations, ta
     return look(name, name, <i className={'dot s6 ' + (!job || !job.ended_at ? 'run pulse' : job.exit_code || job.stopped ? 'err' : 'ok')}/>)
   }
   const shell = shells?.shells.find(s => s.n === at.shell), name = shell?.name ?? say('터미널')
-  return look(name, shell?.end ? name + ' · ' + shell.end : name, shell?.busy ? <i className="dot s6 run pulse"/> : shell?.end ? <i className="dot s6 ring neu"/> : <Icon name="term"/>)
+  return look(name, shell?.end || shell?.running ? name + ' · ' + (shell.end || shell.running) : name, shell?.running ? <i className="dot s6 run pulse"/> : shell?.end ? <i className="dot s6 ring neu"/> : <Icon name="term"/>)
 }
 
 /** What is open in the panel, in one row over what stands in front. */
@@ -68,12 +69,12 @@ export function OpenTabs({panel, known, phone, big, widen, hide}: {
   function menu(tab: HTMLElement, x: number, y: number) {
     const i = Number(tab.dataset.item), item = items[i]
     if (!item) return
-    const {conversation, side, view, file} = readScreen(isShared(item) ? '/' : item), others = items.filter(other => other !== item && !panel.shellOf(other)?.busy)
+    const {conversation, side, view, file} = readScreen(isShared(item) ? '/' : item), others = items.filter(other => other !== item && !panel.sureOf(other))
     const lines: Line[][] = [[{name: say('닫기'), icon: 'close', side: keyName('closeTab'), run: () => panel.tryClose(item)},
       ...others.length ? [{name: say('다른 패널 탭 닫기'), run: () => panel.close(...others)}] : []]]
     if (!phone && (items.length > 1 || panel.low)) lines[0].push({name: say('아래에 함께 보기'), icon: 'under', run: () => panel.lower(item, true)})
     if (view === 'file' && file) lines.push(linesForFile(conversation, file, known.stances[side]?.here ? here : undefined))
-    if (view === 'terminal') lines.push([{name: say('터미널에서 찾기'), icon: 'search', side: keyName('findOutput'), run: () => {
+    if (view === 'terminal') lines.push([...panel.shellOf(item) ? [{name: say('이름 바꾸기'), icon: 'pencil', side: keyName('renameTerminal'), run: () => panel.shells.rename(item)} satisfies Line] : [], {name: say('터미널에서 찾기'), icon: 'search', side: keyName('findOutput'), run: () => {
       if (item !== at || card) panel.turn({open: true, at: item})
       requestAnimationFrame(() => act('findOutput'))
     }}])
@@ -107,8 +108,8 @@ export function OpenTabs({panel, known, phone, big, widen, hide}: {
         {close(card.title, '', panel.closeFront)}</div>}
       {items.map((item, i) => {
         const {name, title, mark, count} = looks[i], on = item === at && !card, shell = panel.shellOf(item)
-        return <div key={item} role="presentation" data-item={i} draggable={!phone}
-          className={['otab', on && 'on', held === item && 'drag', held && (spot === i ? 'before' : spot === items.length && i === spot - 1 && 'after')].filter(Boolean).join(' ')}
+        return <div key={item} role="presentation" data-item={i} draggable={!phone && panel.naming !== item}
+          className={['otab', on && 'on', held === item && 'drag', shell && 'shell', held && (spot === i ? 'before' : spot === items.length && i === spot - 1 && 'after')].filter(Boolean).join(' ')}
           onContextMenu={press.contextMenu} onPointerDown={press.start} onPointerMove={press.move} onPointerUp={press.cancel} onPointerCancel={press.cancel} {...middle(item)}
           onDragStart={e => {
             hideTip()
@@ -117,8 +118,9 @@ export function OpenTabs({panel, known, phone, big, widen, hide}: {
             // Changing the tab while the browser takes its picture would end the drag.
             setTimeout(() => setHeld(item))
           }} onDragEnd={() => { setHeld(undefined); setSpot(undefined) }}>
-          <button type="button" className="oname" role="tab" aria-selected={on} aria-haspopup="menu" title={title} onClick={() => pick(item)}>{mark}<span className="ell">{name}</span>{!!count && <span className="badge">{count}</span>}</button>
-          {close(name, shell?.busy ? say('도는 중 · 닫기') : '', () => void panel.close(item))}
+          {panel.naming === item ? <TabName panel={panel} name={name}/>
+            : <button type="button" className="oname" role="tab" aria-selected={on} aria-haspopup="menu" title={title} onClick={() => pick(item)}>{mark}<span className="ell">{name}</span>{!!count && <span className="badge">{count}</span>}</button>}
+          {close(name, panel.sureOf(item), () => void panel.close(item))}
         </div>
       })}
       {offers && <IconButton name="plus" className="newtab" label={say('새 패널 탭')} title={tip(say('새 패널 탭'), 'newItem')} aria-pressed={!at && !card} onClick={() => act('newItem')}/>}
@@ -132,11 +134,15 @@ export function OpenTabs({panel, known, phone, big, widen, hide}: {
   </>
 }
 
+/** Gives a shell a name. An empty one brings the first back. */
+const TabName = ({panel: {naming, name: save, shells}, name}: {panel: Panel; name: string}) =>
+  <NameBox name={name} label={say('터미널 이름')} save={next => save(naming, next)} done={back => { shells.rename(''); if (back) focusPanel(naming) }}/>
+
 /** The head of what stands under the one in front. */
 export function UnderHead({panel, known}: {panel: Panel; known: Known}) {
-  const {low} = panel, {name, title, mark, count} = lookOf(low, [low, ...panel.items], known), busy = panel.shellOf(low)?.busy
-  return <header className="underhead">{mark}<b title={title}>{name}</b>{!!count && <span className="badge">{count}</span>}<span className="gap"/>
+  const {low} = panel, {name, title, mark, count} = lookOf(low, [low, ...panel.items], known)
+  return <header className="underhead">{mark}{panel.naming === low ? <TabName panel={panel} name={name}/> : <b title={title}>{name}</b>}{!!count && <span className="badge">{count}</span>}<span className="gap"/>
     <IconButton name="up" label={say('위로')} onClick={() => panel.lower(low, false)}/>
-    <SureButton className="x" name={say('닫기') + ' · ' + name} label={<Icon name="close"/>} sure={busy ? say('도는 중 · 닫기') : ''} run={() => void panel.close(low)}/>
+    <SureButton className="x" name={say('닫기') + ' · ' + name} label={<Icon name="close"/>} sure={panel.sureOf(low)} run={() => void panel.close(low)}/>
   </header>
 }

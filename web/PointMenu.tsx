@@ -8,7 +8,7 @@ import { toastFailure } from './Toast'
 export interface Line { name: string; icon?: Shape; side?: ReactNode; chosen?: boolean; /** Another menu can open where this one was. */ run: (at: Point) => unknown }
 
 export const MenuLine = ({name, icon, side, chosen, press}: Omit<Line, 'run'> & {press: () => void}) => <button type="button" role={chosen === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={chosen} onClick={press}>
-  {icon ? <Icon name={icon}/> : <svg className="i" width="16" height="16"/>}<span className="tt">{name}</span>{side && <span className="r">{side}</span>}</button>
+  {icon ? <Icon name={icon}/> : <svg className="i" width="16" height="16"/>}<span className="tt">{name}</span>{(side || chosen) && <span className="r">{side || <Icon name="check"/>}</span>}</button>
 
 interface Open { name: string; at: Point; groups: Line[][] }
 let shown: Open | undefined

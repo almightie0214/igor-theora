@@ -11,6 +11,7 @@ import { FileView } from './FileView'
 import { Loading } from './Loading'
 import { NewTab } from './NewTab'
 import { Panel } from './Panel'
+import type { Line } from './PointMenu'
 import { VisualView } from './Render'
 import { keyOf, type Screen } from './route'
 import type { Around } from './Side'
@@ -33,7 +34,7 @@ interface SidePanelProps {
   card?: CardContent; shells?: Shells
   chatVersion: number; agentsVersion: number; filesVersion: string
   commented: Set<string>; addComment: (c: PanelComment) => void; mention: (words: string) => void
-  navigate: (path: string) => void; openFile: (path: string, line?: number) => void; restart: (shell: string) => void
+  navigate: (path: string) => void; openFile: (path: string, line?: number) => void; shellLines: (open: (kind: string) => void) => Line[]
   swap: (item: string, path: string, line?: number, chosen?: boolean) => void
   toChat: (call?: number) => void; jumpToWord: (seq: number) => void; toCanvas: VisualActions['toCanvas']
   archive: () => Promise<void>; refresh: () => void
@@ -41,13 +42,13 @@ interface SidePanelProps {
 
 /** What stands in front in the panel, and over it the card that waits for an answer. */
 export function SidePanel({around, view, tasks, front, low = false, detail, detailError, card, shells, chatVersion, agentsVersion, filesVersion,
-  commented, addComment, mention, navigate, openFile, restart, swap, toChat, jumpToWord, toCanvas, archive, refresh}: SidePanelProps) {
+  commented, addComment, mention, navigate, openFile, shellLines, swap, toChat, jumpToWord, toCanvas, archive, refresh}: SidePanelProps) {
   const {phone} = around, conv = view?.id ?? '', box = useRef<HTMLDivElement>(null)
   useScrolled(box, front?.path ?? '')
   const shown = () => {
-    if (!front) return view && <NewTab view={view} changed={living(around.conversations.find(c => c.id === conv))?.changed} tasks={tasks} shells={shells} navigate={navigate} openFile={openFile}/>
+    if (!front) return view && <NewTab view={view} changed={living(around.conversations.find(c => c.id === conv))?.changed} tasks={tasks} shells={shells} navigate={navigate} openFile={openFile} shellLines={shellLines}/>
     switch (front.view) {
-      case 'terminal': return <Suspense><TerminalView conversation={front.conversation} run={front.run} shell={front.shell} job={front.job} shells={shells} phone={phone} restart={() => restart(front.path)}/></Suspense>
+      case 'terminal': return <Suspense><TerminalView conversation={front.conversation} run={front.run} shell={front.shell} job={front.job} shells={shells} phone={phone} item={front.path}/></Suspense>
       case 'agents': return view && <AgentPanel view={view} version={chatVersion + '/' + agentsVersion} compact={phone} chat={toChat} go={navigate}/>
       // The canvas is read again whenever its board changes, here or in another tab.
       case 'canvas': return <Canvas conversation={front.conversation} version={view?.canvas.rev ?? 0} frame={front.frame} add={addComment}/>

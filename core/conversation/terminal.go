@@ -1,13 +1,16 @@
 package conversation
 
 import (
+	"cmp"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -111,17 +114,31 @@ func (s *Screen) Ended() error { s.mu.Lock(); defer s.mu.Unlock(); return s.end 
 // unique in the conversation for the console's life. A tab whose shell ended stays, with
 // why, until the person closes it.
 type TerminalTab struct {
-	N    int
-	Name string
+	N int
 	*Screen
 	term    *sandbox.Terminal
-	busy    atomic.Bool
+	Shell   string                 // its kind, by id
+	first   string                 // its name until the person gives it one
+	name    atomic.Pointer[string] // the one the person gave it
+	running atomic.Pointer[string]
 	looking atomic.Bool // a look at what runs is due
 	changed func()
 }
 
-// Busy says whether something the shell started still runs.
-func (t *TerminalTab) Busy() bool { return t.busy.Load() }
+func (t *TerminalTab) Name() string {
+	if name := t.name.Load(); name != nil {
+		return *name
+	}
+	return t.first
+}
+
+// Running names what the shell started that still runs.
+func (t *TerminalTab) Running() string {
+	if name := t.running.Load(); name != nil {
+		return *name
+	}
+	return ""
+}
 
 // Exit is the shell's exit code, once Ended says it ended.
 func (t *TerminalTab) Exit() int { return t.term.Exit() }
@@ -134,13 +151,25 @@ func (t *TerminalTab) look() {
 	}
 	time.AfterFunc(300*time.Millisecond, func() {
 		t.looking.Store(false)
-		// When it cannot be told, closing the tab asks first.
-		busy, err := t.term.Busy()
-		if busy = busy || err != nil; t.busy.Swap(busy) != busy {
-			t.changed()
-		}
+		t.see()
 	})
 }
+
+// see learns what runs now. When it cannot be told, the shell stands for it, so that closing
+// the tab asks first.
+func (t *TerminalTab) see() string {
+	running, err := t.term.Running()
+	if err != nil {
+		running = t.first
+	}
+	if was := t.running.Swap(&running); running != "" && was == nil || was != nil && *was != running {
+		t.changed()
+	}
+	return running
+}
+
+// Hidden says that nobody can tell from here what the shell runs.
+func (t *TerminalTab) Hidden() bool { return t.term.Opaque }
 
 func (t *TerminalTab) Input(p []byte) error {
 	t.look()
@@ -163,12 +192,18 @@ type terminals struct {
 func (e *Engine) TerminalRun() string { return e.terms.run }
 
 // OpenTerminal starts a shell tab in the conversation's project folder, outside any sandbox.
-func (e *Engine) OpenTerminal(id string, cols, rows int) (*TerminalTab, error) {
+// Without a shell named it is the first this computer has.
+func (e *Engine) OpenTerminal(id, shell string, cols, rows int) (*TerminalTab, error) {
 	c, err := e.Store.Conversation(id)
 	if err != nil {
 		return nil, err
 	}
-	term, err := sandbox.StartTerminal(e.Worker, c.Repo, cols, rows)
+	shells := sandbox.Shells()
+	i := slices.IndexFunc(shells, func(s sandbox.Shell) bool { return shell == "" || s.ID == shell })
+	if i < 0 {
+		return nil, fmt.Errorf("%w: %s", ErrNoShell, sandbox.ShellTitle(shell, ""))
+	}
+	term, err := sandbox.StartTerminal(e.Worker, shells[i], c.Repo, cols, rows)
 	if err != nil {
 		return nil, lang.Errorf("셸을 띄우지 못함: %w", err)
 	}
@@ -179,9 +214,9 @@ func (e *Engine) OpenTerminal(id string, cols, rows int) (*TerminalTab, error) {
 		return nil, errors.Join(err, term.Close())
 	}
 	e.terms.last[id]++
-	tab := &TerminalTab{N: e.terms.last[id], Name: term.Name, Screen: &Screen{}, term: term, changed: func() { e.terminalsChanged(id) }}
-	if tab.N > 1 {
-		tab.Name += " " + strconv.Itoa(tab.N)
+	tab := &TerminalTab{N: e.terms.last[id], Shell: shells[i].ID, first: term.Name, Screen: &Screen{}, term: term, changed: func() { e.terminalsChanged(id) }}
+	for n := 2; slices.ContainsFunc(e.terms.tabs[id], func(t *TerminalTab) bool { return t.first == tab.first }); n++ {
+		tab.first = term.Name + " " + strconv.Itoa(n)
 	}
 	e.terms.tabs[id] = append(e.terms.tabs[id], tab)
 	e.terms.mu.Unlock()
@@ -224,7 +259,7 @@ func (e *Engine) Terminal(id string, n int) (*TerminalTab, error) {
 	}
 	names := make([]string, len(tabs))
 	for i, t := range tabs {
-		names[i] = strconv.Itoa(t.N) + " " + t.Name
+		names[i] = strconv.Itoa(t.N) + " " + t.Name()
 	}
 	if len(names) == 0 {
 		return nil, lang.Errorf("열린 터미널 탭이 없음")
@@ -232,8 +267,40 @@ func (e *Engine) Terminal(id string, n int) (*TerminalTab, error) {
 	return nil, lang.Errorf("터미널 탭 %d 없음. 열린 탭: %s", n, strings.Join(names, ", "))
 }
 
+// NameTerminal gives a shell tab a name, or its first one back for none.
+func (e *Engine) NameTerminal(id string, n int, name string) error {
+	tab, err := e.Terminal(id, n)
+	if err != nil {
+		return err
+	}
+	name = strings.Join(strings.FieldsFunc(name, func(r rune) bool { return unicode.IsControl(r) || unicode.IsSpace(r) }), " ")
+	if utf8.RuneCountInString(name) > 80 {
+		return lang.Errorf("이름은 80자까지")
+	}
+	if name == "" {
+		tab.name.Store(nil)
+	} else {
+		tab.name.Store(&name)
+	}
+	e.terminalsChanged(id)
+	return nil
+}
+
+// ErrNoShell says that this computer does not have the shell a person chose, ErrRunning that a shell
+// was not closed because something it started still runs.
+var (
+	ErrNoShell = lang.Errorf("셸을 찾지 못했습니다")
+	ErrRunning = lang.Errorf("도는 중이라 닫지 않았습니다")
+)
+
 // CloseTerminal ends a shell tab: the shell and every process it started, and removes it.
-func (e *Engine) CloseTerminal(id string, n int) error {
+// While something runs in it, it does so only when told anyway.
+func (e *Engine) CloseTerminal(id string, n int, anyway bool) error {
+	if tab, err := e.Terminal(id, n); err == nil && !anyway && tab.Ended() == nil {
+		if running := tab.see(); running != "" || tab.Hidden() {
+			return fmt.Errorf("%w: %s", ErrRunning, cmp.Or(running, tab.Name()))
+		}
+	}
 	e.terms.mu.Lock()
 	tabs := e.terms.tabs[id]
 	i := slices.IndexFunc(tabs, func(t *TerminalTab) bool { return t.N == n })
@@ -286,7 +353,7 @@ func (e *Engine) CloseTerminals(id string) {
 
 func terminalClose(t *TerminalTab) error {
 	if err := t.term.Close(); err != nil {
-		return lang.Errorf("탭 %d %s: %w", t.N, t.Name, err)
+		return lang.Errorf("탭 %d %s: %w", t.N, t.Name(), err)
 	}
 	return nil
 }

@@ -1,15 +1,19 @@
-import { useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useContext, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { act, actions, tip, type ActionId } from './actions'
 import { isRunning, panelPath, taskPath, type Task } from './api'
 import { taskDot, type Changed, type View } from './conversation'
 import { base, fileShape } from './files'
-import { Icon } from './icons'
+import { Icon, IconButton } from './icons'
 import { Link } from './Link'
-import { useMade, type Made } from './useMade'
+import { Leads } from './open'
 import { ErrorBand } from './Panel'
+import { openUnder, type Line } from './PointMenu'
+import { usePreferences } from './preferences'
 import { hideSecrets, oneLine } from './Secret'
+import { commandLines } from './shellMenu'
 import { Lines } from './Summary'
 import { say } from './text'
+import { useMade, type Made } from './useMade'
 import type { Shells } from './useShells'
 import { VisibleClock } from './VisibleClock'
 import { WorkTime } from './Working'
@@ -19,12 +23,18 @@ const few = 12, pulse = <i className="dot s6 run pulse"/>
 interface NewTabProps {
   view: View; changed?: Changed; tasks: Task[]; shells?: Shells
   navigate: (path: string) => void; openFile: (path: string) => void
+  shellLines: (open: (kind: string) => void) => Line[]
 }
 
 /** What the panel can open, while nothing stands in front of it. The arrow keys go from one to the next. */
-export function NewTab({view, changed, tasks, shells, navigate, openFile}: NewTabProps) {
+export function NewTab({view, changed, tasks, shells, navigate, openFile, shellLines}: NewTabProps) {
   const [all, setAll] = useState(false)
   const read = useMade(view), {made = [], pages = []} = read?.data ?? {}
+  const {shell: kind, shells: kinds} = usePreferences(), leads = useContext(Leads).files!
+  async function choose(pressed: Element) {
+    const commands = await commandLines(view.id, leads.shells)
+    openUnder(pressed, say('셸 고르기'), [shellLines(leads.shells.open), commands])
+  }
   const todo = view.todos.filter(t => t.status !== 'done').length
   function step(e: KeyboardEvent<HTMLElement>) {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
@@ -34,7 +44,7 @@ export function NewTab({view, changed, tasks, shells, navigate, openFile}: NewTa
   }
   const row = (id: ActionId, about?: ReactNode, name = actions[id].name) => <Row mark={<Icon name={actions[id].icon!}/>} name={name} title={actions[id].key && tip(name, id)} about={about} run={() => act(id)}/>
   const running = [
-    ...(shells?.shells ?? []).filter(s => !s.end).map(s => <Row key={'shell' + s.n} mark={s.busy ? pulse : <i className="dot s6 ok"/>} name={s.name} run={() => navigate(panelPath(view.id, 'terminal', {shell: s.n, run: shells!.run}))}/>),
+    ...(shells?.shells ?? []).filter(s => !s.end).map(s => <Row key={'shell' + s.n} mark={s.running ? pulse : <i className="dot s6 ok"/>} name={s.name} about={s.running} run={() => navigate(panelPath(view.id, 'terminal', {shell: s.n, run: shells!.run}))}/>),
     ...view.jobs.map(j => <Row key={'job' + j.n} mark={pulse} name={oneLine(j.command)} about={<WorkTime since={j.started_at}/>} run={() => navigate(panelPath(view.id, 'terminal', {job: j.n, run: view.run}))}/>),
     ...tasks.filter(isRunning).map(t => <Row key={t.id} mark={<i className={'dot s6 ' + taskDot(t)}/>} name={t.id + ' ' + t.title} about={t.started_at && <WorkTime since={t.started_at}/>} run={() => navigate(taskPath(t.id, view.id))}/>),
   ]
@@ -45,7 +55,8 @@ export function NewTab({view, changed, tasks, shells, navigate, openFile}: NewTa
     <h4>{say('열기')}</h4>
     {row('files')}
     {row('changes', !!changed?.files && <><Lines changed={changed}/>{' · '}{say('파일 {n}개', {n: changed.files})}</>)}
-    {row('newTerminal', undefined, say('터미널'))}
+    <div className="nduo">{row('newTerminal', kinds.find(k => k.id === (kind || kinds[0].id))?.name, say('터미널'))}
+      {kinds.length > 0 && <IconButton name="down" label={say('셸 고르기')} aria-haspopup="menu" onClick={e => void choose(e.currentTarget)}/>}</div>
     {row('todos', todo || undefined)}
     {row('canvas', view.canvas.frames > 0 && say('화면 {n}개', {n: view.canvas.frames}))}
     {row('agents')}

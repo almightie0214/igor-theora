@@ -5,6 +5,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
 type languageChoice struct {
@@ -15,6 +16,19 @@ type languageChoice struct {
 type consoleChoices struct {
 	config.Console
 	Language lang.Language `json:"language"`
+}
+
+type shellChoice struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+func (a *consoleAPI) shells() []shellChoice {
+	shells := []shellChoice{}
+	for _, s := range sandbox.Shells() {
+		shells = append(shells, shellChoice{s.ID, sandbox.ShellTitle(s.ID, a.language())})
+	}
+	return shells
 }
 
 func (a *consoleAPI) consoleChoices() (consoleChoices, error) {
@@ -34,7 +48,8 @@ func (a *consoleAPI) consoleSettings(*http.Request) (any, error) {
 		// What this computer can open files with, for a screen on it.
 		Editors  []config.Editor `json:"editors"`
 		Programs []string        `json:"programs"`
-	}{choices, languages, installedEditors(), programFiles}, err
+		Shells   []shellChoice   `json:"shells"`
+	}{choices, languages, installedEditors(), programFiles, a.shells()}, err
 }
 
 // saveConsoleSettings changes the settings the body names and leaves the rest.

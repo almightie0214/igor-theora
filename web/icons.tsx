@@ -10,7 +10,7 @@ import {
   User, Box, Shield, Plug, Book, ChartColumn, SlidersHorizontal, Inbox,
   ArrowLeft, SquareTerminal, Layers, Diff, Activity, Check, Clock, Hourglass, Zap, CircleAlert, CircleQuestionMark,
   Brain, Globe, FileText, FilePenLine, ChevronsDownUp, ArrowRightLeft, ListTree,
-  ArchiveRestore, SquareKanban, Maximize2, Minimize2, WrapText, Quote, Ellipsis, Image, Link, Table, ChartLine, ChartPie, ZoomIn, ZoomOut, Star, GitBranch, Archive, StepForward, Bell, Mail, ExternalLink, AlarmClock, Tag, Columns2, Rows2, ScanLine, Music, Film, FolderOpen, Locate,
+  ArchiveRestore, SquareKanban, Maximize2, Minimize2, WrapText, Quote, Ellipsis, Image, Link, Table, ChartLine, ChartPie, ZoomIn, ZoomOut, Star, GitBranch, Archive, StepForward, Bell, Mail, ExternalLink, AlarmClock, Tag, Columns2, Rows2, ScanLine, Music, Film, FolderOpen, Locate, ClipboardPaste,
 } from 'lucide-react'
 import { say } from './text'
 
@@ -34,7 +34,7 @@ const shapes = {
   stash: ArchiveRestore, max: Maximize2, min: Minimize2,
   wrap: WrapText, quote: Quote, more: Ellipsis, image: Image, link: Link, table: Table, board: SquareKanban, line: ChartLine, pie: ChartPie, zoomin: ZoomIn, zoomout: ZoomOut,
   think: Brain, globe: Globe, fread: FileText, fedit: FilePenLine, fold: ChevronsDownUp, rows: ListTree, swap: ArrowRightLeft,
-  star: Star, branch: GitBranch, archive: Archive, next: StepForward, bell: Bell, unread: Mail, ext: ExternalLink, alarm: AlarmClock, tag: Tag, cols: Columns2, under: Rows2, music: Music, film: Film, openf: FolderOpen, locate: Locate, focus: ScanLine,
+  star: Star, branch: GitBranch, archive: Archive, next: StepForward, bell: Bell, unread: Mail, ext: ExternalLink, alarm: AlarmClock, tag: Tag, cols: Columns2, under: Rows2, music: Music, film: Film, openf: FolderOpen, locate: Locate, focus: ScanLine, paste: ClipboardPaste,
 }
 export type Shape = keyof typeof shapes
 

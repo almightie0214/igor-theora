@@ -5,6 +5,9 @@ import { findInTree } from './FileTree'
 import { readPage, settle } from './page'
 import { addressFor, keyOf, readScreen } from './route'
 import { change, inUse, itemsOf, lower, moveItem, placeOf, show, shownTab, swapItem, sweep, tall, underOf, type Layout, type Look } from './tabs'
+import { openMenu, type Line } from './PointMenu'
+import type { usePreferences } from './preferences'
+import { commandText, typeInto } from './typing'
 import { say } from './text'
 import { toast, toastFailure } from './Toast'
 import { forgetTop } from './useScrolled'
@@ -37,11 +40,11 @@ const onResize = (tell: () => void) => { window.addEventListener('resize', tell)
 const isView = (item: string, view: string) => item.split('?')[0] === view
 
 /** The panel beside the sides of the tab in sight: what is open in it, and what a person does with that. */
-export function usePanel({layout, now, phone, zen, plain, unhide, stances, move, remember}: {
+export function usePanel({layout, now, phone, zen, plain, unhide, stances, preferences, move, remember}: {
   layout: Layout; now: boolean; phone: boolean
   /** The person keeps to the conversation alone, and the ways back: to all of the tab, and only to the panel beside it. */
   zen: boolean; plain: () => void; unhide: () => void
-  stances: Record<string, Stance>; move: (next: Layout) => void; remember: (...closed: ShutItem[]) => void
+  stances: Record<string, Stance>; preferences: ReturnType<typeof usePreferences>; move: (next: Layout) => void; remember: (...closed: ShutItem[]) => void
 }) {
   const tab = shownTab(layout), {sides, on, panel} = tab, side = sides[on], one = !sides[1], conv = readScreen(side).conversation
   // Cards the person moved away from. In memory only and never pruned: a handful of short ids per page session.
@@ -103,31 +106,55 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, move,
   }
 
   const shellOf = (item: string): Shell | undefined => { const {side, shell} = readScreen(item); return stances[side]?.shells?.shells.find(s => s.n === shell) }
+  /** What its × says before the second press, where closing would end what a shell runs. */
+  const sureOf = (item: string) => { const shell = shellOf(item); return !shell || shell.end ? '' : shell.running ? say('도는 중 · 닫기') : shell.hidden ? say('정말 닫기') : '' }
   const isShell = (item: string) => { const {conversation, shell} = readScreen(item); return !!shell && conversation === conv }
   const used = useRef(''), opening = useRef(false)
   if (isShell(at)) used.current = at
   else if (isShell(low)) used.current = low
   const terminalPath = (n: number, run: string) => panelPath(conv, 'terminal', {shell: n, run})
-  const make = () => request<{n: number; run: string}>(conversationEndpoint(conv) + '/terminals', {cols: 100, rows: 30})
-  /** Opens a new shell, or else goes to the one the person was in last or to one that still lives. */
-  async function openTerminal(fresh: boolean) {
-    if (!fresh && inFront && isShell(at)) return toggle()
-    const last = fresh ? undefined : [low, ...items].find(item => item === used.current) ?? items.findLast(isShell)
-    if (last) return turn({open: true, at: last})
+  const {shell: kind, shells: kinds, save} = preferences
+  /** The shells of this computer. The one the person takes is also the next new one. */
+  const shellLines = (open: (kind: string) => void): Line[] => kinds.map(({id, name}) => ({name, icon: 'term', chosen: id === (kind || kinds[0].id), run: async () => { await save({shell: id}); open(id) }}))
+  const make = (shell = kind) => request<{n: number; run: string}>(conversationEndpoint(conv) + '/terminals', {cols: 100, rows: 30, shell})
+  const lastShell = () => [low, ...items].find(item => item === used.current) ?? items.findLast(isShell)
+  /** Opens a new shell with a command in it, or without one goes to a shell that still lives. */
+  async function openTerminal(fresh: boolean, shell = kind, command = '') {
     if (opening.current) return
     opening.current = true
     try {
       const list = fresh ? undefined : await request<Terminals>(conversationEndpoint(conv) + '/terminals'), live = list?.tabs.find(s => !s.end)
-      const {n, run} = live ? {n: live.n, run: list!.run} : await make()
-      if (inUse(readPage().layout!) === side) turn({open: true, at: terminalPath(n, run)})
+      if (!live && shell && kinds.length && !kinds.some(k => k.id === shell)) {
+        toastFailure(new Error(say('고른 셸을 찾지 못했습니다. 다른 셸을 고르세요')))
+        return openMenu(say('셸 고르기'), {x: innerWidth / 2 - 110, y: innerHeight / 3}, [shellLines(id => void openTerminal(true, id, command))])
+      }
+      const {n, run} = live ? {n: live.n, run: list!.run} : await make(shell), item = terminalPath(n, run)
+      if (command) typeInto(readScreen(item), command)
+      if (inUse(readPage().layout!) === side) turn({open: true, at: item})
     } catch (e) { toastFailure(e) }
     finally { opening.current = false }
   }
-  const end = (item: string) => { const {conversation, shell, run} = readScreen(item); return request(conversationEndpoint(conversation) + '/terminals/' + shell + '?' + new URLSearchParams({run}), undefined, undefined, 'DELETE') }
+  /** Goes to the shell the person was in last. */
+  function toTerminal() {
+    const last = lastShell()
+    if (inFront && isShell(at)) toggle()
+    else if (last) turn({open: true, at: last})
+    else void openTerminal(false)
+  }
+  /** Puts a command in the shell the person was in last, or in a new one while something runs there. Running it is left to the person. */
+  function putCommand(text: string) {
+    const last = lastShell(), shell = last && shellOf(last), command = commandText(text)
+    if (!last || !shell || shell.end || shell.running) return void openTerminal(true, kind, command)
+    typeInto(readScreen(last), command)
+    turn({open: true, at: last})
+  }
+  const [naming, setNaming] = useState('')
+  const shellAt = (item: string, query?: Record<string, string>) => { const {conversation, shell, run} = readScreen(item); return conversationEndpoint(conversation) + '/terminals/' + shell + '?' + new URLSearchParams({run, ...query}) }
+  const end = (item: string, anyway = false) => request(shellAt(item, anyway ? {anyway: '1'} : {}), undefined, undefined, 'DELETE')
   /** A new shell in the place of one that ended. */
   async function restart(item: string) {
     try {
-      const {n, run} = await make()
+      const {n, run} = await make(shellOf(item)?.shell)
       settle(swapItem(readPage().layout!, item, terminalPath(n, run)))
       await end(item)
     } catch (e) { toastFailure(e) }
@@ -136,7 +163,8 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, move,
   async function close(...these: string[]) {
     const gone: string[] = []
     await Promise.all(these.map(async item => {
-      try { if (shellOf(item)) await end(item); gone.push(item) }
+      // What the person was told runs in it ends with it. Of anything else the server tells first.
+      try { const shell = shellOf(item); if (shell) await end(item, !!sureOf(item)); gone.push(item) }
       catch (e) { toastFailure(e) }
     }))
     const layout = held(), items = shownTab(layout).panel?.items ?? [], within = !!document.activeElement?.closest('.panel')
@@ -147,7 +175,8 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, move,
   /** Closes one unless its shell still runs something, which only its own button does. */
   function tryClose(item: string) {
     const shell = shellOf(item)
-    if (shell?.busy) toast(say('도는 중이라 닫지 않았습니다. ×를 두 번 누르면 끝냅니다 · {name}', {name: shell.name}))
+    if (shell?.running) toast(say('도는 중이라 닫지 않았습니다. ×를 두 번 누르면 끝냅니다 · {name}', {name: shell.running}))
+    else if (sureOf(item)) toast(say('안에서 도는 것이 보이지 않아 닫지 않았습니다. ×를 두 번 누르면 끝냅니다 · {name}', {name: shell!.name}))
     else void close(item)
   }
   /** Closes the part of the panel that has the focus. */
@@ -165,11 +194,15 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, move,
     panel: (conv || own || open || stances[side]?.first) && toggle,
     agents: view('agents'), changes: view('changes'), canvas: view('canvas'), todos: view('todos'),
     files: conv && (() => inFront && isFile(at) ? toggle() : openFiles()), findText: conv && openFiles,
-    terminal: conv && (() => void openTerminal(false)), toggleTerminal: conv && (() => void openTerminal(false)), newTerminal: conv && (() => void openTerminal(true)),
+    terminal: conv && toTerminal, toggleTerminal: conv && toTerminal, newTerminal: conv && (() => void openTerminal(true)),
+    renameTerminal: under && lastShell() && (() => { const tab = document.activeElement?.closest<HTMLElement>('.otab.shell'); setNaming(tab ? items[Number(tab.dataset.item)] : lastShell()!) }),
     newItem: conv && (() => turn({open: true, at: ''})), nextItem: open && (() => step(1)), prevItem: open && (() => step(-1)),
   })
   return {
-    tab: shown, open, under, card, items, at, low, held, left, toggle, turn, close, tryClose, closeFront: front, shellOf, swap, toFiles, restart: (item: string) => void restart(item),
+    tab: shown, open, under, card, items, at, low, held, left, toggle, turn, close, tryClose, closeFront: front, shellOf, sureOf, swap, toFiles, shellLines,
+    shells: {open: (kind: string) => void openTerminal(true, kind), put: putCommand, rename: setNaming, restart: (item: string) => void restart(item)},
+    /** The shell that gets a name. */
+    naming, name: (item: string, name: string) => request(shellAt(item), {name}, undefined, 'PUT'),
     /** Whether the person can choose what to open: only what belongs to a conversation can be. */
     offers: !!conv,
     lost: (gone: (item: string) => boolean) => {

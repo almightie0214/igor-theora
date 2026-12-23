@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { archivedConversation, button, conversation, element, open, press, reply, sendEvent, stamp, task, visible, write } from './console_fixture'
+import { archivedConversation, button, ConsoleSocket, conversation, element, open, press, reply, sendEvent, stamp, task, visible, write } from './console_fixture'
 
 const message = async () => await visible('textarea[aria-label="메시지"]') as HTMLTextAreaElement
 // Opens a conversation beside the one that is shown, which takes it into use.
@@ -48,8 +48,8 @@ it('메시지 중간에서 파일과 대화, 터미널을 참조해 보낸다', 
 
 it('줄 시작에서 사용 중인 스킬을 넣고 다음 줄의 빠른 명령으로 터미널을 연다', async () => {
   reply('/api/skills', {skills:[{name:'pdf',description:'문서 작성',on:true},{name:'off',on:false}],plugins:[{name:'kit',on:true,skills:[{name:'review'}]}]})
-  reply('/api/conversations/spring/terminals',{tabs:[{name:'셸',n:1}],background:[],run:'one'})
-  await open(conversation())
+  reply('/api/conversations/spring/terminals',{tabs:[{name:'셸',n:1,shell:'bash'}],background:[],run:'one'})
+  await open(conversation({items:[{id:1,kind:'assistant',text:'```sh\ngit push --force\u001b[201~\r\n```',recorded_at:stamp}]}))
   const input = await message()
   write(input,'본문 /pdf')
   expect(document.querySelector('[aria-label="스킬 및 명령"]')).toBeNull()
@@ -70,6 +70,11 @@ it('줄 시작에서 사용 중인 스킬을 넣고 다음 줄의 빠른 명령�
   await visible('.otab.on [role=tab]','셸')
   expect(location.pathname + location.search).toBe('/c/spring/panel/terminal?shell=1&run=one')
   expect(input.value).toBe('/pdf 초안\n')
+  // A command from an answer waits in the shell until the person presses Enter.
+  const shell = await vi.waitFor(() => { const [screen] = ConsoleSocket.opened; expect(screen).toBeDefined(); return screen }), typed = () => shell.sent.filter(data => typeof data !== 'string').map(data => new TextDecoder().decode(data as Uint8Array)).join('')
+  shell.receive(new TextEncoder().encode('PS> '))
+  ;(await element('.cb [aria-label="터미널에 넣기"]')).click()
+  await vi.waitFor(() => expect(typed()).toBe('git push --force[201~'), 3000)
 })
 
 it('쓰던 글은 대화를 바꾸거나 다시 열어도 남고, 화살표를 눌러도 보낸 말로 바뀌지 않는다', async () => {

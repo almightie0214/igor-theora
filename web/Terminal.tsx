@@ -2,16 +2,19 @@ import { useContext, useEffect, useRef, useState } from 'react'
 import { Terminal as XTerm } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
-import { useActions } from './actions'
+import { keyOf as keyName, useActions } from './actions'
 import { conversationEndpoint } from './api'
 import { Icon, IconButton } from './icons'
 import { asksOut, Leads, linesFor, nameOf, open } from './open'
-import { openMenu } from './PointMenu'
+import { openMenu, type Line } from './PointMenu'
 import { JobControls } from './Sandbox'
 import { connectScreen } from './screen'
 import { hideSecrets, oneLine } from './Secret'
 import { offerSelection } from './selection'
+import { commandLines } from './shellMenu'
 import { markOutput } from './terminalMarks'
+import { copyAndSay, toast, toastFailure } from './Toast'
+import { onTyped, typedFor, type Place } from './typing'
 import type { Shells } from './useShells'
 import { VisibleClock } from './VisibleClock'
 import { WorkTime } from './Working'
@@ -28,14 +31,15 @@ const themeOf = (el: Element) => ({background: css(el, '--recess'), foreground: 
   scrollbarSliderBackground: css(el, '--ink') + '2b', scrollbarSliderHoverBackground: css(el, '--ink') + '57', scrollbarSliderActiveBackground: css(el, '--ink') + '57'})
 
 /** One tab's screen: xterm over the console's WebSocket. A read-only screen shows a command's output. */
-function Screen({url, readOnly, phone, finding, closeFind, onEnd}: {
+function Screen({url, readOnly, phone, finding, closeFind, onEnd, shell, menu}: {
   url: string; readOnly: boolean; phone: boolean; finding: boolean; closeFind: () => void; onEnd: (why: string) => void
+  shell: Place; /** What the menu offers after the words of the screen. */ menu: () => Promise<Line[][]>
 }) {
   const box = useRef<HTMLDivElement>(null)
   const term = useRef<XTerm>(null)
   const marks = useRef<ReturnType<typeof markOutput>>(null)
-  const leads = useContext(Leads), latest = useRef({leads, onEnd})
-  latest.current = {leads, onEnd}
+  const leads = useContext(Leads), latest = useRef({leads, onEnd, menu})
+  latest.current = {leads, onEnd, menu}
   const [words, setWords] = useState('')
   const [at, setAt] = useState([0, 0])
   const send = useRef<(data: string) => void>(() => {})
@@ -59,20 +63,39 @@ function Screen({url, readOnly, phone, finding, closeFind, onEnd}: {
     screen.open(host)
     term.current = screen
     marks.current = markOutput(screen, (e, link) => { if (e.button !== 2) open(link, latest.current.leads, asksOut(e)) })
-    // Off a link the right button does what the terminal itself makes of it.
-    const menu = (e: MouseEvent) => {
-      const link = marks.current?.linkAt({x: e.clientX, y: e.clientY})
-      if (!link) return
+    const rightButton = async (e: MouseEvent) => {
+      const at = {x: e.clientX, y: e.clientY}, link = marks.current?.linkAt(at), words = screen.getSelection()
       e.preventDefault()
       e.stopPropagation()
-      openMenu(nameOf(link), {x: e.clientX, y: e.clientY}, linesFor(link, latest.current.leads))
+      if (link) return openMenu(hideSecrets(nameOf(link)), at, linesFor(link, latest.current.leads))
+      const own: Line[] = words ? [{name: say('복사'), icon: 'copy', run: () => copyAndSay(words)}] : []
+      if (!readOnly) own.push({name: say('붙여넣기'), icon: 'paste', run: () => navigator.clipboard.readText().then(text => screen.paste(text), () => toastFailure(new Error(say('클립보드를 읽을 수 없습니다. Ctrl+V로 붙여 넣으세요'))))})
+      openMenu(readOnly ? say('명령 출력 · 읽기 전용') : say('터미널'), at, [own, ...await latest.current.menu()])
     }
-    host.addEventListener('contextmenu', menu, true)
+    host.addEventListener('contextmenu', rightButton, true)
     const recolor = new MutationObserver(() => { screen.options.theme = themeOf(host) })
     recolor.observe(document.documentElement, {attributes: true, attributeFilter: ['class']})
+    // A command waits until the shell asks for one: its prompt stands, and nothing more comes. One that never shows a prompt gets it all the same.
+    const began = performance.now()
+    let due = 0, asks = false
+    function put() {
+      const command = !readOnly && typedFor(shell)
+      if (!command) return
+      // Each line would run as it comes, unless the shell tells what is pasted from what is typed.
+      if (command.includes('\n') && !screen.modes.bracketedPasteMode) void copyAndSay(command, undefined, say('여러 줄이라 복사만 했습니다'))
+      else { screen.paste(command); toast(say('터미널에 넣었습니다. Enter를 누르면 실행됩니다')) }
+    }
+    const soon = () => {
+      clearTimeout(due)
+      if (!asks) due = window.setTimeout(() => {
+        asks = screen.buffer.active.cursorX > 0 || performance.now() - began > 5000
+        if (asks) put(); else soon()
+      }, 300)
+    }
+    const typed = onTyped(() => { if (asks) put() })
     const line = connectScreen(url, {
       opened: () => { if (!readOnly) line.send(JSON.stringify({cols: screen.cols, rows: screen.rows})) },
-      data: (bytes, first) => { if (first) screen.reset(); screen.write(bytes) },
+      data: (bytes, first) => { if (first) screen.reset(); screen.write(bytes, soon) },
       end: why => latest.current.onEnd(why),
       lost: why => screen.write('\r\n\x1b[2m[' + say('연결 끊김') + why + ' · ' + say('다시 연결하는 중') + ']\x1b[0m\r\n'),
     })
@@ -81,7 +104,7 @@ function Screen({url, readOnly, phone, finding, closeFind, onEnd}: {
       const bytes = new TextEncoder().encode(data)
       for (let i = 0; i < bytes.length; i += 64 << 10) line.send(bytes.subarray(i, i + (64 << 10)))
     }
-    const typed = screen.onData(data => {
+    const entered = screen.onData(data => {
       // The phone's Ctrl key applies to the next letter typed.
       if (ctrlNext.current && data.length === 1) {
         holdCtrl(false)
@@ -98,18 +121,20 @@ function Screen({url, readOnly, phone, finding, closeFind, onEnd}: {
     const withdraw = offerSelection(() => screen.getSelection())
     return () => {
       withdraw()
-      host.removeEventListener('contextmenu', menu, true)
+      host.removeEventListener('contextmenu', rightButton, true)
       line.close()
       sized.disconnect()
       recolor.disconnect()
-      typed.dispose()
+      typed()
+      clearTimeout(due)
+      entered.dispose()
       resized.dispose()
       drawn.dispose()
       marks.current?.dispose()
       screen.dispose()
       marks.current = term.current = null
     }
-  }, [url, readOnly, phone])
+  }, [url, readOnly, phone]) // The address names the shell.
   useEffect(() => {
     if (!finding) return
     // A command can print without a pause: count again at most five times a second.
@@ -148,11 +173,14 @@ function Screen({url, readOnly, phone, finding, closeFind, onEnd}: {
 }
 
 /** One shell of a conversation, or what one command of its assistant prints, which takes no words. */
-export function TerminalView({conversation, run, shell, job, shells, phone, restart}: {
+export function TerminalView({conversation, run, shell, job, shells, phone, item}: {
   conversation: string; run: string; shell: number; job: number; shells?: Shells; phone: boolean
-  /** Puts a new shell in the place of one that ended. */
-  restart: () => void
+  /** Its place in the panel. */
+  item: string
 }) {
+  const leads = useContext(Leads).files
+  const menu = async (): Promise<Line[][]> => [[...!job && leads ? [{name: say('이름 바꾸기'), icon: 'pencil', run: () => leads.shells.rename(item)} satisfies Line] : [],
+    {name: say('터미널에서 찾기'), icon: 'search', side: keyName('findOutput'), run: () => setFinding(true)}], job || !leads ? [] : await commandLines(conversation, leads.shells)]
   const [finding, setFinding] = useState(false)
   const [ended, setEnded] = useState('')
   const url = conversationEndpoint(conversation) + (job ? '/background/' + job : '/terminals/' + shell) + '/ws?run=' + encodeURIComponent(run)
@@ -162,8 +190,8 @@ export function TerminalView({conversation, run, shell, job, shells, phone, rest
     {command && <VisibleClock active={!command.ended_at}><div className="fbar"><i className={'dot s6 ' + (!command.ended_at ? 'run pulse' : command.exit_code || command.stopped ? 'err' : 'ok')}/>
       <code className="what mono" title={hideSecrets(command.command)}>{oneLine(command.command)}</code>{!command.ended_at && <WorkTime since={command.started_at}/>}
       <JobControls conversation={conversation} job={command} run={run}/></div></VisibleClock>}
-    <div className="screen"><Screen url={url} readOnly={!!job} phone={phone} finding={finding} closeFind={() => setFinding(false)} onEnd={setEnded}/></div>
+    <div className="screen"><Screen url={url} readOnly={!!job} phone={phone} finding={finding} closeFind={() => setFinding(false)} onEnd={setEnded} shell={{conversation, run, shell}} menu={menu}/></div>
     {why && <div className="tend"><i className={'dot s6 ' + ((job ? command?.exit_code || command?.stopped : own?.exit) ? 'err' : 'ok')}/>{why}
-      {!job && <button type="button" className="btn" onClick={restart}><Icon name="refresh"/>{say('다시 시작')}</button>}</div>}
+      {!job && <button type="button" className="btn" onClick={() => leads?.shells.restart(item)}><Icon name="refresh"/>{say('다시 시작')}</button>}</div>}
   </div>
 }

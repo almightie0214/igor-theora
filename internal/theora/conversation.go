@@ -87,6 +87,17 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 		}),
 		"POST /api/conversations/{id}/reveal":   a.revealFile,
 		"GET /api/conversations/{id}/file-path": a.look(a.filePath),
+		"POST /api/conversations/{id}/file": a.look(func(r *http.Request) (any, error) {
+			var b struct{ Path, Text string }
+			if err := decode(r, &b, 4<<20); err != nil {
+				return nil, err
+			}
+			err := a.conversations.NewFile(r.PathValue("id"), b.Path, b.Text)
+			if errors.Is(err, conversation.ErrFileExists) {
+				return nil, &apiError{409, err}
+			}
+			return okResult(err)
+		}),
 		"GET /api/conversations/{id}/file": a.look(func(r *http.Request) (any, error) {
 			f, err := a.conversations.File(r.PathValue("id"), r.URL.Query().Get("path"))
 			return f, clientError(err)

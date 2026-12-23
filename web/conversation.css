@@ -283,6 +283,9 @@
 }
 .modal-head{display:flex;align-items:center;justify-content:space-between;margin:0 0 6px}
 .modal-head h3{font-size:14px;font-weight:600;margin:0}
+.savef { display: flex; flex-wrap: wrap; gap: 6px }
+.savef input { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--raised); color: var(--ink); font: 13px var(--mono) }
+.savef p { flex: 0 0 100%; margin: 0; min-height: 18px; color: var(--err); font-size: 12px }
 .fhead{display:flex;align-items:center;gap:6px}
 .fpath{flex:1;min-width:0;font:12px var(--mono);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left}
 .folders{display:flex;flex-direction:column;min-height:0;padding:8px}

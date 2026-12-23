@@ -106,7 +106,10 @@ function App({desktop}: {desktop: boolean}) {
   // What the sides on the screen tell of themselves.
   const [stances, setStances] = useState<Record<string, Stance>>({})
   const zen = alone && !phone
-  const panel = usePanel({layout: layout ?? blank, now, phone, zen, plain, unhide: () => setAlone(false), stances, move: next => move(next), remember: (...closed) => tabs.remember(...closed)})
+  const [settingsVersion, setSettingsVersion] = useState(0)
+  const preferences = useSavedPreferences(settingsVersion)
+  const mode = preferences.theme
+  const panel = usePanel({layout: layout ?? blank, now, phone, zen, plain, unhide: () => setAlone(false), stances, preferences, move: next => move(next), remember: (...closed) => tabs.remember(...closed)})
   const panelOpen = panel.open, cardOpen = !!panel.card, fronts = tab.sides.map((_, j) => frontOf(panel.tab, j)), lows = tab.sides.map((_, j) => partOf(panel.tab, panel.low, j))
   useEffect(() => { if (!panelOpen) setWide(false) }, [panelOpen])
   const big = wide && panelOpen && !zen && !phone && !now, panelShown = panelOpen && !zen
@@ -117,9 +120,6 @@ function App({desktop}: {desktop: boolean}) {
   const [over, setOver] = useState<'' | 'projects' | FindKind | HelpTab>('')
   const [resetVersion, setResetVersion] = useState(0)
   const [archiveVersion, setArchiveVersion] = useState(0)
-  const [settingsVersion, setSettingsVersion] = useState(0)
-  const preferences = useSavedPreferences(settingsVersion)
-  const mode = preferences.theme
   const [version, setVersion] = useState(0)
   const [detailVersion, setDetailVersion] = useState(0)
   const [disconnected, setDisconnected] = useState(false)
@@ -433,10 +433,10 @@ function App({desktop}: {desktop: boolean}) {
     const pane = {on, use: () => use(j), hidden: !on && !pair, head: pair && <PaneHead of={about(side)} close={() => tabs.closeSide(j)}>{!j && cleaning}</PaneHead>}
     const to = (address: string, how?: Partial<Look>, replace?: boolean) => navigate(address, how, replace, side)
     return <Under key={sideKey(r)} value={now || !on}><Guard name={say('대화')}>{r.archive ? <Pane {...pane}><Archive project={project} projects={projects?.data || []} version={resetVersion+archiveVersion} navigate={to} refresh={refreshArchives}/></Pane>
-      : <Side pane={pane} panel={{open: panelOpen, front: fronts[j], low: lows[j], choosing: on && panel.under && !panel.at, card: panel.card?.side === side, shells: own.filter(item => readScreen(item).view === 'terminal'), toFiles: panel.toFiles}}
+      : <Side pane={pane} panel={{open: panelOpen, front: fronts[j], low: lows[j], choosing: on && panel.under && !panel.at, card: panel.card?.side === side, shells: own.filter(item => readScreen(item).view === 'terminal'), toFiles: panel.toFiles, opens: panel.shells, shellLines: panel.shellLines}}
         around={around} route={r} draft={draftFor(r)} repo={newRepo} selectRepo={selectRepo}
         finding={finding?.chat === conversation ? finding : undefined} setFinding={finding => {setFinding(finding); if (finding) setWide(false)}} jump={jump} jumpAgain={() => setJump(j => j + 1)}
-        slot={slot} lowSlot={lowSlot} openCard={id => openCard(side, id)} restart={panel.restart} swap={panel.swap} navigate={to} lost={panel.lost} tell={tell}/>}</Guard></Under>
+        slot={slot} lowSlot={lowSlot} openCard={id => openCard(side, id)} swap={panel.swap} navigate={to} lost={panel.lost} tell={tell}/>}</Guard></Under>
   })
   return <InternationalizationProvider locale={locale} messages={{'ko-KR': koKR}}><Theme theme={theme} mode={mode}><PreferencesContext value={preferences}><Leads value={leads}><Rows value={rows.value}>
     {desktop && <TitleBar controls={{

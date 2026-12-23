@@ -17,7 +17,7 @@ import { reveal } from './FileTree'
 import { Guard } from './Guard'
 import { copyLink } from './address'
 import { LoadingChat } from './Loading'
-import { Leads, openHere, useLeads } from './open'
+import { Leads, openHere, useLeads, type Shells } from './open'
 import { ErrorBand } from './Panel'
 import { Pane, type PaneProps } from './Panes'
 import type { Screen } from './route'
@@ -26,6 +26,7 @@ import { canWait, isIdle, type useRows } from './rows'
 import { SidePanel } from './SidePanel'
 import { Keep } from './PanelBox'
 import type { Look } from './tabs'
+import type { Line } from './PointMenu'
 import { say } from './text'
 import { toast, toastFailure } from './Toast'
 import { useChat } from './useChat'
@@ -64,6 +65,7 @@ export interface Front {
   shells: string[]
   /** Shows the folder tree, beside the file opened last. */
   toFiles: () => void
+  opens: Shells; shellLines: (open: (kind: string) => void) => Line[]
 }
 
 interface SideProps {
@@ -77,7 +79,7 @@ interface SideProps {
   /** Where the panel's content goes, in front and under it. */
   slot: HTMLElement | null; lowSlot: HTMLElement | null
   /** Opens the request that waits in the panel, or a new shell in the place of one that ended. */
-  openCard: (id: string) => void; restart: (shell: string) => void
+  openCard: (id: string) => void
   /** Shows a file in the place of another in the panel: one the person chose, or the one the model reads. */
   swap: (item: string, path: string, line?: number, chosen?: boolean) => void
   /** Goes to an address from this side. */
@@ -107,7 +109,7 @@ function Part({slot, open, shown, leads, of, children}: {slot: HTMLElement | nul
 }
 
 /** A conversation, a new one or a Task without one, with all that is read for it and the panel's content. */
-export function Side({around, route, draft, pane, panel, repo, selectRepo, finding, setFinding, jump, jumpAgain, slot, lowSlot, openCard, restart, swap, navigate, lost, tell}: SideProps) {
+export function Side({around, route, draft, pane, panel, repo, selectRepo, finding, setFinding, jump, jumpAgain, slot, lowSlot, openCard, swap, navigate, lost, tell}: SideProps) {
   const {phone, now, tasks: allTasks, attention, rows} = around, used = !useContext(Under)
   const conv = route.conversation
   const root = useRef<HTMLElement>(null)
@@ -145,7 +147,7 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
     } else if (here) void openHere(conv, path, 'folder')
     else toast(say('프로젝트 밖의 폴더라 볼 수 없습니다'))
   }
-  const here = useHere(view?.can_reveal), files = view && {conversation: conv, here, open: openFile, openFolder}, leads = useLeads({go, files})
+  const here = useHere(view?.can_reveal), files = view && {conversation: conv, here, open: openFile, openFolder, shells: panel.opens}, leads = useLeads({go, files})
   // What a Task says of its files is looked up in the folder of the conversation, so only when both are of one project.
   const filesFor = (task: string) => task && allTasks.find(t => t.id === task)?.repo !== view?.repo ? undefined : files
   const frontLeads = useLeads({go, files: filesFor(openTask)}), lowLeads = useLeads({go, files: filesFor(lowTask)})
@@ -218,7 +220,7 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   const unknown = around.listed && !(conv ? around.conversations : allTasks).some(i => i.id === (conv || route.id))
   const part = (at: Screen | undefined, {data, error}: Partial<ReturnType<typeof useDetail>>, card?: CardContent) => <SidePanel around={around} view={view} tasks={tasks} front={at} low={!!at && at === low}
     detail={data} detailError={error} card={card} shells={shells} chatVersion={version} agentsVersion={agentsVersion} filesVersion={filesVersion} commented={commented} addComment={addComment} mention={mention}
-    navigate={navigate} openFile={openFile} restart={restart} swap={swap} toChat={toChat} jumpToWord={seq => jumpToWord(seq, true)} toCanvas={visualActions.toCanvas}
+    navigate={navigate} openFile={openFile} shellLines={panel.shellLines} swap={swap} toChat={toChat} jumpToWord={seq => jumpToWord(seq, true)} toCanvas={visualActions.toCanvas}
     archive={() => around.archive('task', at!.id)} refresh={refresh}/>
   return <Pane {...pane} ref={root}>
     {canvasError && <ErrorBand stage={say('캔버스에 넣기')} text={canvasError}/>}

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"sync"
 	"unsafe"
 
@@ -16,6 +18,7 @@ type terminalSys struct {
 	// mu keeps Resize off the console once the shell's end closed it: it is 0 then.
 	mu           sync.Mutex
 	console, job windows.Handle
+	shell        uint32
 	in, out      *os.File
 }
 
@@ -24,13 +27,9 @@ func KeepTerminal(string) (int, error) {
 	return 0, lang.Errorf("Windows 터미널은 job이 셸의 프로세스를 정리한다")
 }
 
-// StartTerminal runs PowerShell 7 if it is installed, else Windows PowerShell, on a
-// pseudo console in a job that kills what is left when the shell or this process ends.
-func StartTerminal(_, dir string, cols, rows int) (*Terminal, error) {
-	shell := "powershell.exe"
-	if path, err := exec.LookPath("pwsh.exe"); err == nil {
-		shell = path
-	}
+// StartTerminal runs a shell on a pseudo console in a job that kills what is left when
+// the shell or this process ends.
+func StartTerminal(_ string, shell Shell, dir string, cols, rows int) (*Terminal, error) {
 	var inR, inW, outR, outW windows.Handle
 	if err := windows.CreatePipe(&inR, &inW, nil, 0); err != nil {
 		return nil, err
@@ -40,7 +39,7 @@ func StartTerminal(_, dir string, cols, rows int) (*Terminal, error) {
 		windows.CloseHandle(inW)
 		return nil, err
 	}
-	t := &Terminal{Name: "PowerShell", done: make(chan struct{}), terminalSys: terminalSys{in: os.NewFile(uintptr(inW), "terminal-in"), out: os.NewFile(uintptr(outR), "terminal-out")}}
+	t := &Terminal{Name: shell.tab(), Opaque: shell.opaque, done: make(chan struct{}), terminalSys: terminalSys{in: os.NewFile(uintptr(inW), "terminal-in"), out: os.NewFile(uintptr(outR), "terminal-out")}}
 	err := windows.CreatePseudoConsole(size(cols, rows), inR, outW, 0, &t.console)
 	// The console holds its own copies of its ends.
 	windows.CloseHandle(inR)
@@ -52,8 +51,8 @@ func StartTerminal(_, dir string, cols, rows int) (*Terminal, error) {
 		windows.ClosePseudoConsole(t.console)
 		return nil, errors.Join(err, t.in.Close(), t.out.Close())
 	}
-	cmd := exec.Command(shell, "-NoLogo")
-	cmd.Dir = dir
+	cmd := exec.Command(shell.path, shell.args...)
+	cmd.Dir, cmd.Env = dir, append(os.Environ(), shell.env...)
 	info, err := createJobProcess(cmd, t.job, nil, t.console, 0)
 	if err != nil {
 		windows.CloseHandle(t.job)
@@ -61,6 +60,7 @@ func StartTerminal(_, dir string, cols, rows int) (*Terminal, error) {
 		return nil, errors.Join(err, t.in.Close(), t.out.Close())
 	}
 	windows.CloseHandle(info.Thread)
+	t.shell = info.ProcessId
 	go func() {
 		windows.WaitForSingleObject(info.Process, windows.INFINITE)
 		var code uint32
@@ -93,19 +93,54 @@ func (t *Terminal) Resize(cols, rows int) error {
 	return windows.ResizePseudoConsole(t.console, size(cols, rows))
 }
 
-// Busy says whether something the shell started still runs. Only those join the job beside the shell.
-func (t *Terminal) Busy() (bool, error) {
+// Running names what the shell started that still runs, the first of it, and is empty when nothing
+// does. Only those join the job beside the shell. Of an opaque shell it knows nothing.
+func (t *Terminal) Running() (string, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.console == 0 {
-		return false, nil // the shell ended
+		return "", nil // the shell ended
 	}
 	var in struct {
-		userTime, kernelTime, periodUserTime, periodKernelTime int64
-		pageFaults, processes, active, terminated              uint32
+		assigned, listed uint32
+		ids              [256]uintptr
 	}
-	err := windows.QueryInformationJobObject(t.job, windows.JobObjectBasicAccountingInformation, uintptr(unsafe.Pointer(&in)), uint32(unsafe.Sizeof(in)), nil)
-	return in.active > 1, err
+	err := windows.QueryInformationJobObject(t.job, windows.JobObjectBasicProcessIdList, uintptr(unsafe.Pointer(&in)), uint32(unsafe.Sizeof(in)), nil)
+	if err != nil && !errors.Is(err, windows.ERROR_MORE_DATA) {
+		return "", err
+	}
+	if t.Opaque {
+		return "", nil
+	}
+	copies := ""
+	for _, id := range in.ids[:in.listed] {
+		name := processName(uint32(id))
+		switch {
+		// The host of a program with a console of its own ends with that program.
+		case uint32(id) == t.shell || name == "" || name == "conhost":
+		case name == t.Name:
+			copies = name // Git Bash starts a program from a copy of itself, which stays beside it.
+		default:
+			return name, nil
+		}
+	}
+	return copies, nil
+}
+
+// processName is the name of a process's program, empty when the process has ended.
+func processName(id uint32) string {
+	process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, id)
+	if err != nil {
+		return ""
+	}
+	defer windows.CloseHandle(process)
+	path := make([]uint16, windows.MAX_LONG_PATH)
+	size := uint32(len(path))
+	if windows.QueryFullProcessImageName(process, 0, &path[0], &size) != nil {
+		return ""
+	}
+	name := filepath.Base(windows.UTF16ToString(path[:size]))
+	return strings.TrimSuffix(name, filepath.Ext(name))
 }
 
 func (t *Terminal) release() error {

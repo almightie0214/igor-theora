@@ -60,7 +60,7 @@ func (d Definition) validate() error {
 	if len(d.Checks) == 0 {
 		return errors.New("gate requires at least one check")
 	}
-	for _, cmd := range d.commands() {
+	for _, cmd := range d.Commands() {
 		if strings.TrimSpace(cmd) == "" {
 			return errors.New("empty gate command")
 		}
@@ -75,7 +75,8 @@ func (d Definition) validate() error {
 	return nil
 }
 
-func (d Definition) commands() []string {
+// Commands lists the commands that prepare and then those that check.
+func (d Definition) Commands() []string {
 	commands := slices.Clone(d.Prepare)
 	for _, c := range d.Checks {
 		commands = append(commands, c.Run)

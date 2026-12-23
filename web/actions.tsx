@@ -24,7 +24,7 @@ export interface Action {
   /** The part of the screen that has the focus reads this key itself; the list only tells of it. */
   told?: true
   /** The key is this act's only while the focus is in this part of the screen; elsewhere it is the browser's. */
-  only?: '.edit' | '.terminal-view'
+  only?: '.edit' | '.terminal-view' | '.otab.shell'
 }
 
 /** Every act a person can start with a key or by name. The keys, their list, the find window, the slash menu and the
@@ -82,6 +82,7 @@ const table = {
   findText: {name: say('전체 글 찾기'), group: 'panel', key: 'Ctrl+Shift+F', icon: 'search'},
   toggleTerminal: {name: say('터미널 여닫기'), group: 'panel', key: 'Ctrl+`', icon: 'term', terminal: true},
   newTerminal: {name: say('새 터미널'), group: 'panel', icon: 'term'},
+  renameTerminal: {name: say('터미널 이름 바꾸기'), group: 'panel', key: 'F2', icon: 'pencil', only: '.otab.shell'},
   findOutput: {name: say('터미널에서 찾기'), group: 'panel', key: 'Ctrl+F', icon: 'search', terminal: true, only: '.terminal-view'},
   box: {name: say('입력창으로 가기'), group: 'box', key: 'Ctrl+I', icon: 'pencil'},
   send: {name: say('보내기'), group: 'box', key: 'Enter', told: true},

@@ -6,7 +6,8 @@ import "sync"
 // Read gives its screen output and Write types into it. When the shell exits or the
 // terminal closes, every process the shell started ends with it.
 type Terminal struct {
-	Name string // the shell as a tab names it
+	Name   string // the shell as a tab names it
+	Opaque bool   // what it runs cannot be seen from here
 	terminalSys
 	done  chan struct{}
 	exit  int // published by closing done

@@ -11,6 +11,7 @@ import { useLongPress, type Point } from './menu'
 import { openOutside } from './open'
 import { RowMenu, rowOf, snoozed, type Choice, type Page, type Place, type Placing } from './RowMenu'
 import './rows.css'
+import { NameBox } from './NameBox'
 import { say } from './text'
 import { toast, toastFailure } from './Toast'
 import { usePicks } from './usePicks'
@@ -77,26 +78,13 @@ export function RowButton({id, place}: {id: string; place: 'side' | 'now'}) {
   }}/>
 }
 
-/** Changes the name of a conversation where it stands. Leaving the box keeps the new name, Escape the old one. */
+/** Changes the name of a conversation where it stands. */
 export function Rename({id, title, place}: {id: string; title: string; place: Place}) {
   const {name, named} = useContext(Rows)
-  const box = useRef<HTMLInputElement>(null)
-  const over = useRef(false)
-  useLayoutEffect(() => box.current!.select(), [])
-  async function end(save: boolean, back: boolean) {
-    if (over.current) return
-    over.current = true
-    const next = box.current!.value.trim()
-    if (save && next && next !== title) await name(id, next).catch(toastFailure)
+  return <NameBox name={title} label={say('대화 이름')} save={async next => { if (next) await name(id, next) }} done={back => {
     named()
     if (back) requestAnimationFrame(() => place === 'title' ? act('box') : rowOf(id, place)?.focus())
-  }
-  return <input className="rename" ref={box} defaultValue={title} aria-label={say('대화 이름')} autoComplete="off" onClick={e => e.stopPropagation()} onBlur={() => void end(true, false)}
-    onKeyDown={e => {
-      if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229 || e.key !== 'Enter' && e.key !== 'Escape') return
-      e.preventDefault()
-      void end(e.key === 'Enter', true)
-    }}/>
+  }}/>
 }
 
 interface Around {

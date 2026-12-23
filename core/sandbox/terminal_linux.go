@@ -2,13 +2,13 @@ package sandbox
 
 import (
 	"bytes"
-	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"os/signal"
-	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -25,14 +25,10 @@ type terminalSys struct {
 	failed error // what KeepTerminal could not clean up, published by closing done
 }
 
-// StartTerminal runs $SHELL on a pseudo terminal under worker's KeepTerminal, the leader
+// StartTerminal runs a shell on a pseudo terminal under worker's KeepTerminal, the leader
 // of a new session. Closing the terminal hangs it up, and KeepTerminal ends everything.
-func StartTerminal(worker, dir string, cols, rows int) (*Terminal, error) {
-	shell, err := exec.LookPath(cmp.Or(os.Getenv("SHELL"), "/bin/sh"))
-	if err != nil {
-		return nil, err
-	}
-	cmd := exec.Command(worker, "terminal", shell)
+func StartTerminal(worker string, shell Shell, dir string, cols, rows int) (*Terminal, error) {
+	cmd := exec.Command(worker, "terminal", shell.path)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "TERM=xterm-256color")
 	// KeepTerminal's own errors; the shell writes to the terminal.
@@ -56,7 +52,7 @@ func StartTerminal(worker, dir string, cols, rows int) (*Terminal, error) {
 		cmd.Wait()
 		return nil, err
 	}
-	t := &Terminal{Name: filepath.Base(shell), done: make(chan struct{}),
+	t := &Terminal{Name: shell.tab(), done: make(chan struct{}),
 		terminalSys: terminalSys{pty: os.NewFile(uintptr(fd), "/dev/ptmx"), keeper: cmd.Process.Pid}}
 	go func() {
 		cmd.Wait()
@@ -212,30 +208,32 @@ func (t *Terminal) Resize(cols, rows int) error {
 func (t *Terminal) Read(p []byte) (int, error)  { return t.pty.Read(p) }
 func (t *Terminal) Write(p []byte) (int, error) { return t.pty.Write(p) }
 
-// Busy says whether something the shell started still runs: a child of the shell, or an
-// orphan KeepTerminal adopted beside it.
-func (t *Terminal) Busy() (bool, error) {
+// Running names what the shell started that still runs, the first of it, and is empty when nothing
+// does: a child of the shell, or an orphan KeepTerminal adopted beside it.
+func (t *Terminal) Running() (string, error) {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
-		return false, err
+		return "", err
 	}
-	parents := map[int]int{}
+	parents, names, kept := map[int]int{}, map[int]string{}, []int{}
 	for _, entry := range entries {
 		if pid, err := strconv.Atoi(entry.Name()); err == nil {
-			if state, parent, _, err := processStat(pid); err == nil && state != "Z" {
-				parents[pid] = parent
+			if state, parent, name, err := processStat(pid); err == nil && state != "Z" {
+				parents[pid], names[pid] = parent, name
+				if parent == t.keeper {
+					kept = append(kept, pid)
+				}
 			}
 		}
 	}
-	kept := 0
-	for _, parent := range parents {
-		if parent == t.keeper {
-			kept++
-		} else if parents[parent] == t.keeper {
-			return true, nil
+	slices.Sort(kept)
+	// The shell is the first the keeper started.
+	for _, pid := range slices.Sorted(maps.Keys(parents)) {
+		if len(kept) > 0 && (parents[pid] == kept[0] || parents[pid] == t.keeper && pid != kept[0]) {
+			return names[pid], nil
 		}
 	}
-	return kept > 1, nil
+	return "", nil
 }
 
 // release closes the terminal; the hangup has KeepTerminal end everything and exit.
