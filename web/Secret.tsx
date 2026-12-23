@@ -6,12 +6,17 @@ import { say } from './text'
 // The server hides keys by the same pattern in the short texts it makes. A digit tells a key from a long name such as sk-some-long-name.
 const keys = new RegExp(pattern.trim(), 'g'), isKey = (text: string) => /^AKIA|\d/.test(text)
 
-/** Draws a text with its keys and tokens under dots. Only the look changes: copying the words takes the key as it is. */
-export function withSecrets(text: string, draw: (text: string) => ReactNode = text => text): ReactNode {
+/** Draws a text with its keys and tokens under dots, and the words between with `draw`, which is told where they stand. Only the look changes: copying the words takes the key as it is. */
+export function withSecrets(text: string, draw: (text: string, from: number) => ReactNode = text => text): ReactNode {
   const parts: string[] = []
   let from = 0
   for (const {0: key, index} of text.matchAll(keys)) if (isKey(key)) { parts.push(text.slice(from, index), key); from = index + key.length }
-  return from ? [...parts, text.slice(from)].map((part, i) => i % 2 ? <Secret key={i} text={part}/> : <Fragment key={i}>{draw(part)}</Fragment>) : draw(text)
+  if (!from) return draw(text, 0)
+  let at = 0
+  return [...parts, text.slice(from)].map((part, i) => {
+    at += part.length
+    return i % 2 ? <Secret key={i} text={part}/> : <Fragment key={i}>{draw(part, at - part.length)}</Fragment>
+  })
 }
 
 /** The same where there is no place for the button that shows a key: in a line that is a button itself, or in a file. */

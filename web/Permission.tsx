@@ -29,7 +29,7 @@ function Asked({p}: {p: Pending}) {
     {p.reason ? <div>{p.reason}</div> : p.rule && !p.rule.default && <div>{ruleActions[p.rule.action][0]} <code>{p.rule.target}</code>{' '}{say('묻기 규칙')}</div>}
     {change ? <><div className="diffhead"><Link className="" to={{kind: 'file', path: p.target}}>{p.target}</Link>
       <span className="plus">+{change.added}</span><span className="minus">−{change.deleted}</span></div>
-      {change.patch && <Patch patch={change.patch} truncated={change.truncated}/>}</> : <pre>{words}</pre>}
+      {change.patch && <Patch path={p.target} patch={change.patch} truncated={change.truncated}/>}</> : <pre>{words}</pre>}
     {p.action === 'shell' && <Given p={p}/>}
     {p.judge && <Judged judge={p.judge} head={false}/>}
   </>

@@ -54,6 +54,9 @@
 .fbar { display: flex; align-items: center; gap: 2px; flex: none; min-width: 0; height: 36px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--line); font-size: 13px }
 .fbar .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft) }
 .fbar .what.mono { color: var(--muted); font: 12px var(--mono) }
+.crumbs { display: flex; flex: 1; align-items: center; min-width: 0; overflow: hidden; color: var(--muted); font: 12px var(--mono); white-space: nowrap }
+.crumbs > span { min-width: 12px; overflow: hidden; text-overflow: ellipsis }
+.fbar .crumbs b { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: var(--ink); font-weight: 600 }
 .fbar .dot { margin-right: 6px }
 .fbar .id { flex: none; margin-right: 6px; color: var(--muted); font: 12px var(--mono) }
 .fbar b.what { color: var(--ink); font-weight: 600 }

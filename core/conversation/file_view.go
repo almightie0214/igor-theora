@@ -1,9 +1,9 @@
 package conversation
 
 import (
-	"encoding/base64"
+	"errors"
 	"io"
-	"mime"
+	"os"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
@@ -13,17 +13,33 @@ import (
 	"github.com/almightie0214/igor-theora/core/linediff"
 )
 
-// FileText is a file as the console shows it: text up to a cap, or a raster image.
+// FileText is a file as the console shows it: its text up to a cap, or the type under
+// which a browser shows the file itself.
 type FileText struct {
-	Path      string `json:"path"`
-	Text      string `json:"text,omitempty"`
-	Image     string `json:"image,omitempty"`
+	Path string `json:"path"`
+	Text string `json:"text,omitempty"`
+	// Drawn is a notebook as Markdown, with the pictures its cells made.
+	Drawn     string `json:"drawn,omitempty"`
+	Type      string `json:"type,omitempty"`
 	Binary    bool   `json:"binary,omitzero"`
 	Size      int64  `json:"size"`
+	Modified  int64  `json:"modified"` // Unix milliseconds
 	Truncated bool   `json:"truncated"`
+	Gone      bool   `json:"gone,omitzero"`
 }
 
 const fileLimit = 512 << 10
+
+// shownTypes are the files a browser shows without running anything in them.
+var shownTypes = map[string]string{
+	".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
+	".mp3": "audio/mpeg", ".wav": "audio/wav", ".flac": "audio/flac", ".m4a": "audio/mp4", ".ogg": "audio/ogg", ".opus": "audio/ogg",
+	".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime",
+	pdfExt: "application/pdf",
+}
+
+// ShownType tells the type under which a browser may show a file, empty when it may only download it.
+func ShownType(path string) string { return shownTypes[strings.ToLower(filepath.Ext(path))] }
 
 // FilePath resolves a name relative to the conversation or task project without reading the file.
 func (e *Engine) FilePath(id, path string) (string, error) {
@@ -53,21 +69,33 @@ func (e *Engine) File(id, path string) (FileText, error) {
 	}
 	out.Path = path
 	f, info, err := fileio.OpenRegular(path)
+	if errors.Is(err, os.ErrNotExist) {
+		out.Gone = true
+		return out, nil
+	}
 	if err != nil {
 		return out, err
 	}
 	defer f.Close()
-	out.Size = info.Size()
-	data, err := io.ReadAll(io.LimitReader(f, fileLimit))
+	out.Size, out.Modified, out.Type = info.Size(), info.ModTime().UnixMilli(), ShownType(path)
+	if out.Type != "" {
+		return out, nil
+	}
+	notebook := strings.EqualFold(filepath.Ext(path), notebookExt)
+	limit := int64(fileLimit)
+	if notebook {
+		limit = MaxAttachment
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit))
 	if err != nil {
 		return out, err
 	}
-	out.Truncated = out.Size > int64(len(data))
-	ext := strings.ToLower(filepath.Ext(path))
-	if image := map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true}[ext]; image && !out.Truncated {
-		out.Image = "data:" + mime.TypeByExtension(ext) + ";base64," + base64.StdEncoding.EncodeToString(data)
-		return out, nil
+	if notebook && out.Size <= limit {
+		// One that is no notebook is shown as the text it is.
+		out.Drawn, _ = drawNotebook(data)
 	}
+	data = data[:min(len(data), fileLimit)]
+	out.Truncated = out.Size > int64(len(data))
 	if linediff.Binary(data) {
 		out.Binary = true
 		return out, nil

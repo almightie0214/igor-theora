@@ -46,7 +46,8 @@ export function SidePanel({around, view, tasks, front, detail, detailError, card
       // The canvas is read again whenever its board changes, here or in another tab.
       case 'canvas': return <Canvas conversation={front.conversation} version={view?.canvas.rev ?? 0} frame={front.frame} add={addComment}/>
       case 'visual': return <VisualView conversation={front.conversation} id={front.visual} toCanvas={toCanvas}/>
-      case 'file': return <FileView conversation={front.conversation} path={front.file} line={front.line} version={filesVersion} commented={commented} add={addComment} here={view?.can_reveal}/>
+      case 'file': return <FileView conversation={front.conversation} path={front.file} line={front.line} version={filesVersion} commented={commented} add={addComment} here={view?.can_reveal}
+        changes={() => navigate(panelPath(front.conversation, 'changes', {file: front.file}))}/>
       case 'changes': return <ConversationChanges conversation={front.conversation} turns={view?.turns || []} turn={front.turn} file={front.file} hit={{line: front.line, deleted: front.old}} version={filesVersion}
         choose={turn => navigate(panelPath(front.conversation, 'changes', {turn: turn === 'all' ? '' : turn}))} openFile={openFile} commented={commented} add={addComment}/>
       case 'todos': return <Todos id={front.conversation} items={view?.todos || []} refresh={refresh} jump={jumpToWord}/>

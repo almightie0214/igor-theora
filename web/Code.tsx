@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { painted, useChangeColours } from './colours'
 import { Icon } from './icons'
 import { say } from './text'
 
@@ -13,22 +14,6 @@ export type AddComment = (comment: PanelComment) => void
 
 /** One shown line: n is the line number a comment refers to; kind a/d marks added and deleted lines, h a hunk header. */
 export interface CodeLine { n: number; kind: '' | 'a' | 'd' | 'h'; text: string }
-
-// ponytail: one small tokenizer for every language (comments, strings, tags, keywords, numbers); a grammar per language if colouring needs more.
-const tokens = /(\/\/.*$|<!--.*?-->|^\s*#\s.*$)|('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`)|(<\/?[A-Za-z][\w.-]*)|\b(import|from|export|function|const|let|var|return|if|else|type|interface|new|await|async|try|catch|for|of|in|range|true|false|null|nil|package|func|struct|class|def|switch|case|default|break|continue|go|defer)\b|\b(\d+(?:\.\d+)?)\b/g
-const tokenClass = ['hl-comment', 'hl-string', 'hl-tag', 'hl-word', 'hl-number']
-export function highlight(text: string): ReactNode[] {
-  const out: ReactNode[] = []
-  let last = 0
-  for (const m of text.matchAll(tokens)) {
-    if (m.index > last) out.push(text.slice(last, m.index))
-    const group = m.slice(1).findIndex(Boolean)
-    out.push(<span key={m.index} className={tokenClass[group]}>{m[0]}</span>)
-    last = m.index + m[0].length
-  }
-  if (last < text.length) out.push(text.slice(last))
-  return out
-}
 
 const signs = {'': ' ', a: '+', d: '−', h: ''}
 
@@ -49,9 +34,14 @@ export function CommentBubble({label, where, className = '', style, save, close}
       <button className="btn primary" disabled={!text.trim()} onClick={send}>{say('댓글')}</button></div></div>
 }
 
-export function CodeLines({path, turn, lines, hit, commented, add, label}: {
-  path: string; turn: string; lines: CodeLine[]; hit?: LineHit; commented: Set<string>; add: AddComment; label: string
+export function CodeLines({path, turn, text, lines: given, language, hit, commented, add, label}: {
+  path: string; turn: string
+  /** The text of a file, or else the lines of a change. */
+  text?: string; lines?: CodeLine[]
+  language: string; hit?: LineHit; commented: Set<string>; add: AddComment; label: string
 }) {
+  const lines = useMemo(() => given ?? (text ?? '').replace(/\n$/, '').split('\n').map((text, i): CodeLine => ({n: i + 1, kind: '', text})), [given, text])
+  const colours = useChangeColours(lines, language)
   const at = (l: CodeLine) => ({path, turn, line: l.n, deleted: l.kind === 'd'})
   const box = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState<{line: CodeLine; top: number}>()
@@ -70,7 +60,7 @@ export function CodeLines({path, turn, lines, hit, commented, add, label}: {
       ? <div className="h" key={i}>{l.text}</div>
       : <div key={i} className={['l', l.kind, l.n === hit?.line && (l.kind === 'd') === !!hit.deleted ? 'hit' : '', commented.has(commentKey(at(l))) ? 'hasc' : ''].join(' ')}>
         <button className="cadd" title={say('이 줄에 댓글')} aria-label={say('{path} {n}줄에 댓글', {path, n: l.n})} onClick={e => start(l, e.currentTarget.parentElement!)}><Icon name="plus"/></button>
-        <span className="n">{l.n}</span><span>{signs[l.kind]}</span><span>{highlight(l.text)}</span></div>)}</div></div>
+        <span className="n">{l.n}</span><span>{signs[l.kind]}</span><span>{painted(l.text, colours[i])}</span></div>)}</div></div>
     {open && <CommentBubble key={open.line.kind + open.line.n} style={{top: open.top}} label={say('{path}:{n} 댓글', {path, n: open.line.n})} where={path + ':' + open.line.n}
       save={text => { add({...at(open.line), quote: open.line.text, text}); setOpen(undefined) }} close={() => setOpen(undefined)}/>}
   </>

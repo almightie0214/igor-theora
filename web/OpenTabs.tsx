@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent, typ
 import { act, actions, keyOf as keyName, tip, type ActionId } from './actions'
 import { conversationPath, type Task } from './api'
 import { taskDot, type Conversation } from './conversation'
+import { base, fileShape } from './files'
 import { Icon, IconButton } from './icons'
 import { useLongPress } from './menu'
 import { SureButton } from './Modal'
@@ -18,7 +19,6 @@ type Panel = ReturnType<typeof usePanel>
 export interface Known { side: string; stances: Record<string, Stance>; conversations: Conversation[]; tasks: Task[] }
 interface Look { name: string; title: string; mark: ReactNode; count?: number }
 
-const base = (path: string) => path.split(/[\\/]/).pop()!
 /** How something in the panel is told from the rest. */
 function lookOf(item: string, items: string[], {side, stances, conversations, tasks}: Known): Look {
   if (isShared(item)) {
@@ -36,7 +36,7 @@ function lookOf(item: string, items: string[], {side, stances, conversations, ta
   }
   if (at.view === 'file') {
     const name = base(at.file), twin = items.some(other => { const {view, file} = readScreen(other); return view === 'file' && file !== at.file && base(file) === name })
-    return look(twin ? name + ' · ' + (at.file.split(/[\\/]/).at(-2) || '.') : name, at.file + (at.line ? ':' + at.line : ''), <Icon name="file"/>)
+    return look(twin ? name + ' · ' + (at.file.split(/[\\/]/).at(-2) || '.') : name, at.file + (at.line ? ':' + at.line : ''), <Icon name={fileShape(at.file)}/>)
   }
   if (at.view === 'visual') return look(at.name || say('시각화'), at.name || say('시각화'), <Icon name="expand"/>)
   if (at.job) {

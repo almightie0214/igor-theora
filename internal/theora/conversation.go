@@ -135,6 +135,7 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 	a.placeRoutes(mux)
 	mux.HandleFunc("GET /api/conversations/{id}/images/{name}", a.conversationImage)
 	mux.HandleFunc("GET /api/conversations/{id}/files/{name}", a.conversationFile)
+	mux.HandleFunc("GET /api/conversations/{id}/raw", a.rawFile)
 }
 
 func decode(r *http.Request, v any, maxBytes int64) error {

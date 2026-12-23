@@ -699,18 +699,6 @@ it('채팅의 그림을 크게 보거나 캔버스에 넣은 뒤 캔버스 화�
   await vi.waitFor(() => expect(document.querySelector('dialog[open]')).toBeNull())
 })
 
-it('HTML 파일은 렌더러로 그린 화면으로 열고 아이콘 하나로 원문과 오간다', async () => {
-  reply('/api/conversations/spring/file', {path: 'docs/sketch.html', text: '<p>Sketch</p>\n', size: 14, truncated: false})
-  await open(conversation() + '/panel/file?path=docs%2Fsketch.html')
-  const frame = await element('.panel .pbody.flush iframe.rend') as HTMLIFrameElement
-  expect(frame.getAttribute('srcdoc')).toContain('<p>Sketch</p>')
-  ;(await button('원문 보기')).click()
-  await element('.code .l', '<p>Sketch</p>')
-  expect(document.querySelector('.panel iframe.rend')).toBeNull()
-  ;(await button('그린 화면 보기')).click()
-  await element('.panel iframe.rend')
-})
-
 const seedCommand = 'sort seeds.txt'
 const seedRequest = {id: 'sort-seeds', kind: 'permission' as const, tool: 'shell', action: 'shell', target: seedCommand, name: '셸 ' + seedCommand, summary: '', rule: null}
 const seedAsk: Item = {id: 3, kind: 'permission', data: seedRequest, recorded_at: stamp}

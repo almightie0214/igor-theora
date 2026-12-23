@@ -1,6 +1,7 @@
 import { createContext, useMemo, useRef } from 'react'
 import { conversationEndpoint, errorText, request } from './api'
 import { inApp, send } from './Desktop'
+import { getFile } from './files'
 import { copyLater } from './icons'
 import { copyLink, readLink } from './address'
 import type { Line } from './PointMenu'
@@ -28,7 +29,7 @@ export function targetOf(text: string): Target | undefined {
 }
 
 /** The conversation the paths on a part of the screen are of, and how one opens in its panel. */
-export interface Files { conversation: string; /** This screen is on the computer that has them. */ here?: boolean; open: (path: string, line?: number, to?: number) => void }
+export interface Files { conversation: string; /** This screen is on the computer that has them. */ here?: boolean; /** The folder of the text that names them, if it is itself a file. */ folder?: string; open: (path: string, line?: number, to?: number) => void }
 /** Where links lead from a part of the screen. Without files a path there is only words. */
 interface Lead { go: (address: string, apart: boolean) => void; files?: Files }
 export const Leads = createContext<Lead>({go() {}})
@@ -81,7 +82,8 @@ export function linesFor(to: Target, leads: Lead): Line[][] {
 /** What can be done with a file wherever its name stands. */
 export const linesForFile = (conversation: string, path: string, here?: boolean): Line[] => [
   ...here ? [{name: say('탐색기에서 보기'), icon: 'folder', run: () => showInFolder(conversation, path)} satisfies Line] : [],
-  {name: say('경로 복사'), icon: 'copy', run: () => copyPath(conversationEndpoint(conversation), path)}]
+  {name: say('경로 복사'), icon: 'copy', run: () => copyPath(conversationEndpoint(conversation), path)},
+  {name: say('받기'), icon: 'dl', run: () => getFile(conversation, path)}]
 
 export const showInFolder = (conversation: string, path: string) => request(conversationEndpoint(conversation) + '/reveal', {path})
   .catch(e => toastFailure(new Error(say('탐색기에서 열 수 없음 · {error}', {error: errorText(e)}))))

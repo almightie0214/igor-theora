@@ -2,6 +2,7 @@ import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { act, actions, tip, type ActionId } from './actions'
 import { conversationEndpoint, isRunning, panelPath, taskPath, type Task } from './api'
 import { taskDot, type Changed, type View } from './conversation'
+import { base, fileShape } from './files'
 import { Icon } from './icons'
 import { Link } from './Link'
 import { ErrorBand } from './Panel'
@@ -18,8 +19,6 @@ interface Made { kind: 'file' | 'visual' | 'canvas'; name: string; id?: number }
 interface Overview { made: Made[]; pages: string[] }
 
 const few = 12, pulse = <i className="dot s6 run pulse"/>
-const base = (path: string) => path.split(/[\\/]/).pop()!
-export const isImage = (path: string) => /\.(png|jpe?g|gif|webp|svg|bmp|ico|avif)$/i.test(path)
 
 interface NewTabProps {
   view: View; changed?: Changed; tasks: Task[]; shells?: Shells
@@ -47,7 +46,7 @@ export function NewTab({view, changed, tasks, shells, navigate, openFile}: NewTa
     ...view.jobs.map(j => <Row key={'job' + j.n} mark={pulse} name={oneLine(j.command)} about={<WorkTime since={j.started_at}/>} run={() => navigate(panelPath(view.id, 'terminal', {job: j.n, run: view.run}))}/>),
     ...tasks.filter(isRunning).map(t => <Row key={t.id} mark={<i className={'dot s6 ' + taskDot(t)}/>} name={t.id + ' ' + t.title} about={t.started_at && <WorkTime since={t.started_at}/>} run={() => navigate(taskPath(t.id, view.id))}/>),
   ]
-  const thing = ({kind, name, id}: Made) => kind === 'file' ? <Row key={'file' + name} mark={<Icon name={isImage(name) ? 'image' : 'file'}/>} name={base(name)} about={name} title={name} run={() => openFile(name)}/>
+  const thing = ({kind, name, id}: Made) => kind === 'file' ? <Row key={'file' + name} mark={<Icon name={fileShape(name)}/>} name={base(name)} about={name} title={name} run={() => openFile(name)}/>
     : kind === 'visual' ? <Row key={'visual' + id} mark={<Icon name="expand"/>} name={name} about={say('시각화')} run={() => navigate(panelPath(view.id, 'visual', {id: id!, name}))}/>
     : <Row key={'canvas' + name} mark={<Icon name="canvas"/>} name={name} about={say('캔버스')} run={() => navigate(panelPath(view.id, 'canvas', {frame: name}))}/>
   return <div className="newpage" onKeyDown={step}><div className="newin">

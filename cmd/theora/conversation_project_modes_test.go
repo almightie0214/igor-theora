@@ -275,7 +275,7 @@ func checkFileView(t *testing.T, c *testConsole, path, draft string) {
 	if got := open(filepath.Join(dir, "data.bin")); !got.Binary || got.Text != "" {
 		t.Fatalf("binary file: %+v", got)
 	}
-	if got := open(filepath.Join(dir, "dot.png")); got.Image != "data:image/png;base64,iVBORw0K" {
+	if got := open(filepath.Join(dir, "dot.png")); got.Type != "image/png" || got.Text != "" {
 		t.Fatalf("image: %+v", got)
 	}
 	// Links and junctions are followed to local files only.
@@ -287,7 +287,9 @@ func checkFileView(t *testing.T, c *testConsole, path, draft string) {
 		}
 	}
 	for _, file := range append(refused, dir) {
-		c.call("GET", path+"/file?path="+url.QueryEscape(file), nil, 400)
+		for _, route := range []string{"/file", "/raw"} {
+			c.call("GET", path+route+"?path="+url.QueryEscape(file), nil, 400)
+		}
 	}
 }
 

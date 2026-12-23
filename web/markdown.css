@@ -61,7 +61,7 @@
 /* tables */
 .tbw{position:relative;margin:2px 0 10px}
 .tbw .tools{display:flex;align-items:center;height:26px;opacity:0;transition:opacity var(--t-fast)}
-.tbw:is(:hover,:focus-within) .tools,.tools.on{opacity:1}
+.tbw:is(:hover,:focus-within,.whole) .tools,.tools.on{opacity:1}
 .frame .tbw .tools .ib{width:26px;min-width:26px;height:26px;color:var(--muted)}
 .frame .tbw .tools .ib[aria-pressed=true]{color:var(--accent-fg)}
 .tools select{height:24px;margin-right:4px;border:0;border-radius:6px;background:transparent;color:var(--soft);font:12px var(--sans);cursor:pointer}
@@ -79,8 +79,9 @@
 .md-table .mid{text-align:center;justify-content:center}
 @media(pointer:fine){.md-table table{user-select:none}}
 .kv{display:none}
+
 @container (max-width:460px){
-  .md-table{display:none}
+  .tbw:not(.whole) .md-table{display:none}
   .kv{display:grid;gap:8px}
   .kv dl{display:grid;gap:2px;margin:0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:13px}
   .kv dl>div{display:flex;gap:12px}

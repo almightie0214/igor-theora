@@ -49,6 +49,7 @@ func TestRevealConversationFile(t *testing.T) {
 	}
 	checkCopiedPath(t, c, path, file, view.Repo)
 	checkRemoteReveal(t, c, path)
+	checkRawPage(t, c, path, view.Repo)
 	c.call("POST", path+"/reveal", map[string]string{"path": "missing.txt"}, 404)
 	c.call("POST", path+"/reveal", map[string]string{"path": "docs"}, 400)
 	// Keep the file manager open through the next exclusive conversation read.
@@ -80,6 +81,21 @@ func checkCopiedPath(t *testing.T, c *testConsole, endpoint, file, repo string) 
 	c.get(endpoint+"/file-path?path="+url.QueryEscape(file), &copied)
 	if want := filepath.Join(repo, file); !strings.EqualFold(copied.Path, want) {
 		t.Fatalf("copied path %q, want %q", copied.Path, want)
+	}
+}
+
+// A page of the project opened at the console's address could call the console.
+func checkRawPage(t *testing.T, c *testConsole, endpoint, repo string) {
+	t.Helper()
+	testdir.Write(t, filepath.Join(repo, "docs/page.html"), "<script>fetch('/api/conversations')</script>")
+	resp, err := c.client.Get(c.base + endpoint + "/raw?path=docs/page.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if h := resp.Header; resp.StatusCode != 200 || h.Get("Content-Type") != "application/octet-stream" || !strings.HasPrefix(h.Get("Content-Disposition"), "attachment") ||
+		h.Get("Content-Security-Policy") != "sandbox" || h.Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("page of the project is served as %v", h)
 	}
 }
 

@@ -1,7 +1,7 @@
-import { useContext, useState, type ReactNode } from 'react'
+import { useContext, useMemo, useState, type ReactNode } from 'react'
 import { conversationEndpoint } from './api'
 import { patchLines } from './Changes'
-import { highlight } from './Code'
+import { languageOf, painted, useChangeColours } from './colours'
 import type { ToolCall } from './conversation'
 import { duration } from './detail'
 import { CopyButton, Icon, IconButton, type Shape } from './icons'
@@ -130,9 +130,10 @@ function Head({row, open, repo}: {row: Row; open: boolean; repo: string}) {
 }
 
 /** The lines a call changed. */
-export function Patch({patch, truncated}: {patch: string; truncated?: boolean}) {
-  return <div className="code"><div className="rows">{patchLines(patch).map((l, i) => l.kind === 'h' ? <div className="h" key={i}>{l.text}</div>
-    : <div className={'l ' + l.kind} key={i}><span/><span className="n">{l.n || ''}</span><span>{{a: '+', d: '−', '': ' '}[l.kind]}</span><span>{highlight(l.text)}</span></div>)}
+export function Patch({path, patch, truncated}: {path: string; patch: string; truncated?: boolean}) {
+  const lines = useMemo(() => patchLines(patch), [patch]), colours = useChangeColours(lines, languageOf(path))
+  return <div className="code"><div className="rows">{lines.map((l, i) => l.kind === 'h' ? <div className="h" key={i}>{l.text}</div>
+    : <div className={'l ' + l.kind} key={i}><span/><span className="n">{l.n || ''}</span><span>{{a: '+', d: '−', '': ' '}[l.kind]}</span><span>{painted(l.text, colours[i])}</span></div>)}
     {truncated && <div className="h">{say('256KB에서 자름')}</div>}</div></div>
 }
 
@@ -174,7 +175,7 @@ export function Body({call: c, conversation}: {call: ToolCall; conversation: str
   if (c.kind === 'think') return <div className="think"><Markdown text={d.output}/></div>
   const copy = !!d.output.trim() && <CopyButton text={d.output} label={say('결과 복사')}/>
   const box = () => {
-    if (c.kind === 'edit' && d.patch) return <Patch patch={d.patch} truncated={d.truncated}/>
+    if (c.kind === 'edit' && d.patch) return <Patch path={c.target} patch={d.patch} truncated={d.truncated}/>
     if (c.kind === 'web' && !c.status && c.pages) return <><div className="asked">{String(d.input?.question ?? '')}</div>
       {!!c.pages.length && <div className="pages">{c.pages.map(url => <PageLink url={url} key={url}/>)}</div>}<Found text={d.output}/></>
     if (c.kind === 'mcp' || c.kind === 'other') return <><Values input={d.input}/><Output text={d.output}/></>

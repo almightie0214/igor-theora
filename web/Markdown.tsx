@@ -3,11 +3,12 @@ import { useAnnounce } from '@astryxdesign/core/hooks'
 import type { MarkedToken, Token, Tokens } from 'marked'
 import { conversationEndpoint } from './api'
 import { CodeBlock, Live } from './CodeBlock'
+import { pathFrom, rawUrl, type FileText } from './files'
 import { Icon } from './icons'
 import { Viewer } from './ImageViewer'
 import { Link } from './Link'
 import { read, settled, type Formula as FormulaToken, type Note, type NoteRef } from './marks'
-import { Leads, links, targetOf } from './open'
+import { Leads, links, targetOf, type Target } from './open'
 import { usePreferences, type Preferences } from './preferences'
 import { hideSecrets, withSecrets } from './Secret'
 import { Table, type Cell } from './Table'
@@ -40,6 +41,10 @@ function Links({text}: {text: string}) {
   return <>{out}<Words key={last} text={text.slice(last)}/></>
 }
 
+function plainPath(address: string) {
+  try { return decodeURI(address) } catch { return address /* The name holds a bare percent sign. */ }
+}
+
 function CodeSpan({text}: {text: string}) {
   const linked = useContext(Linked), to = linked || hideSecrets(text) !== text ? undefined : targetOf(text)
   if (to) return <Link to={to}/>
@@ -48,7 +53,8 @@ function CodeSpan({text}: {text: string}) {
 }
 
 function Anchor({token}: {token: Tokens.Link}) {
-  const to = targetOf(token.href), words = <Inline tokens={token.tokens}/>
+  const {files} = useContext(Leads), file = files?.folder !== undefined && !/^(?:[a-z][\w+.-]+:|#)/i.test(token.href)
+  const to: Target | undefined = file ? {kind: 'file', path: pathFrom(files!.folder!, plainPath(token.href.replace(/[?#].*/, '')))} : targetOf(token.href), words = <Inline tokens={token.tokens}/>
   return to ? <Link to={to}><Linked value={true}>{words}</Linked></Link> : words
 }
 
@@ -59,10 +65,12 @@ function Drawn({url, name}: {url: string; name: string}) {
 }
 /** A picture file of this computer. One that cannot be shown stays a link, with the reason. */
 function LocalPicture({path, name}: {path: string; name: string}) {
-  const conversation = useContext(Leads).files?.conversation
-  const file = useRead<{image?: string; text?: string}>(conversation ? conversationEndpoint(conversation) + '/file?' + new URLSearchParams({path}) : '', 0)
-  const url = file?.data?.image ?? (/\.svg$/i.test(path) && file?.data?.text && 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(file.data.text))
-  return url ? <Drawn url={url} name={name}/> : <>{file && <Icon name="image"/>} <Link to={{kind: 'file', path}}>{name || undefined}</Link>{file?.error && <span className="dim"> · {file.error}</span>}</>
+  const {conversation = '', folder} = useContext(Leads).files ?? {}
+  if (folder !== undefined) path = pathFrom(folder, path)
+  const file = useRead<FileText>(conversation && conversationEndpoint(conversation) + '/file?' + new URLSearchParams({path}), 0), {type = '', text, modified} = file?.data ?? {}
+  const url = type.startsWith('image/') ? rawUrl(conversation, path, modified) : /\.svg$/i.test(path) && text && 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(text)
+  const wrong = file?.error || file?.data?.gone && say('파일이 없습니다')
+  return url ? <Drawn url={url} name={name}/> : <>{file && <Icon name="image"/>} <Link to={{kind: 'file', path}}>{name || undefined}</Link>{wrong && <span className="dim"> · {wrong}</span>}</>
 }
 /** Asking for a picture tells its address to whoever keeps it, and a model misled by a text could write a secret there.
  * So one on the web comes only when the person asks for it. */
@@ -75,9 +83,7 @@ function Picture({token}: {token: Tokens.Image}) {
   const {href, text} = token
   if (/^https?:/i.test(href)) return <WebPicture url={href} name={text}/>
   if (/^data:image\//i.test(href)) return <Drawn url={href} name={text}/>
-  let path = href.replace(/^file:\/\/\/?(?=[A-Za-z]:|\/)/i, '')
-  try { path = decodeURI(path) } catch { /* The name holds a bare percent sign. */ }
-  return <LocalPicture path={path} name={text}/>
+  return <LocalPicture path={plainPath(href.replace(/^file:\/\/\/?(?=[A-Za-z]:|\/)/i, ''))} name={text}/>
 }
 
 function NoteMark({id}: {id: string}) {

@@ -36,9 +36,9 @@ const placeOf = (e: PointerEvent): Place | undefined => {
 }
 const between = (n: number, a: number, b: number) => n >= Math.min(a, b) && n <= Math.max(a, b)
 
-/** A table of an answer: its heads sort it, dragging over cells picks them for Ctrl+C, and its numbers can be a chart.
- * A narrow place shows each row as a list of names and values. */
-export function Table({head, rows, align}: {head: Cell[]; rows: Cell[][]; align: (string | null)[]}) {
+/** A table of an answer or a file: its heads sort it, dragging over cells picks them for Ctrl+C, and its numbers can be a chart.
+ * A narrow place shows each row as a list of names and values, unless the table is to stay whole. */
+export function Table({head, rows, align, whole}: {head: Cell[]; rows: Cell[][]; align: (string | null)[]; whole?: boolean}) {
   const [sort, setSort] = useState<{column: number; down: boolean}>()
   const [kind, setKind] = useState<ChartKind>()
   const [picked, setPicked] = useState<{from: Place; to: Place}>()
@@ -70,7 +70,7 @@ export function Table({head, rows, align}: {head: Cell[]; rows: Cell[][]; align:
   const sorted = (column: number) => setSort(sort?.column !== column ? {column, down: false} : sort.down ? undefined : {column, down: true})
   const side = (column: number) => columns[column] || align[column] === 'right' ? 'amount' : align[column] === 'center' ? 'mid' : undefined
   const all = [head, ...rows]
-  return <div className="tbw">
+  return <div className={whole ? 'tbw whole' : 'tbw'}>
     <div className={kind ? 'tools on' : 'tools'}>{kind ? <>
       {measures.length > 1 && <select aria-label={say('값')} value={measure} onChange={e => setChosen(Number(e.target.value))}>
         {measures.map(i => <option key={i} value={i}>{head[i].text}</option>)}</select>}
@@ -95,6 +95,6 @@ export function Table({head, rows, align}: {head: Cell[]; rows: Cell[][]; align:
           const to = e.buttons === 1 && picked && placeOf(e)
           if (to && String(to) !== String(picked.to)) setPicked({...picked, to})
         }}>{shown.map((row, r) => <tr key={r}>{row.map((cell, c) => <td key={c} className={[side(c), inPick(r, c) && 'incell'].filter(Boolean).join(' ')}>{cell.body}</td>)}</tr>)}</tbody></table></div>
-        <div className="kv">{shown.map((row, r) => <dl key={r}>{row.map((cell, c) => <div key={c}><dt>{head[c].text}</dt><dd>{cell.body}</dd></div>)}</dl>)}</div></div>}
+        {!whole && <div className="kv">{shown.map((row, r) => <dl key={r}>{row.map((cell, c) => <div key={c}><dt>{head[c].text}</dt><dd>{cell.body}</dd></div>)}</dl>)}</div>}</div>}
   </div>
 }

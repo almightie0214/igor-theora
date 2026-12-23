@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { conversationEndpoint, taskEndpoint } from './api'
 import { CodeLines, type AddComment, type CodeLine, type LineHit } from './Code'
+import { languageOf } from './colours'
 import { Icon, IconButton } from './icons'
 import { rowTime, timeOf } from './detail'
 import { useRead } from './useRead'
@@ -95,7 +96,7 @@ function ConversationPatch({ path, file, turn, version, hit, commented, add }: {
   const read = useRead<Patch>(path + '&' + new URLSearchParams({file}), version)
   const lines = useMemo(() => read?.data?.patch ? patchLines(read.data.patch) : [], [read?.data?.patch])
   return <>{!read && <Loading/>}{read?.error && <div role="alert" className="interp">{read.error}</div>}
-    {!!lines.length && <CodeLines path={file} turn={turn} lines={lines} hit={hit} commented={commented} add={add} label={say('{file} 변경', {file})}/>}
+    {!!lines.length && <CodeLines path={file} turn={turn} lines={lines} language={languageOf(file)} hit={hit} commented={commented} add={add} label={say('{file} 변경', {file})}/>}
     {read?.data?.truncated && <div className="dim">{say('256KB에서 자름')}</div>}</>
 }
 
