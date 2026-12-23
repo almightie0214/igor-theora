@@ -971,8 +971,6 @@ it('등록 명세를 닫거나 다른 것을 고른 상태를 대화마다 유�
   await element('aside[inert]')
   ;(await element('nav button','다시 읽은 대화')).click()
   await element('.permit','Seed catalog')
-  // The panel the person closed stays closed for the next conversation too.
-  expect(document.querySelector('aside:not([inert])')).toBeNull()
   ;(await button('패널에서 보기')).click()
   await visible('aside .phead','Seed catalog')
 

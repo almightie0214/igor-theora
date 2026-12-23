@@ -175,8 +175,15 @@ it('새 대화를 눌러도 쓰던 글은 서버에 남고, 저장하지 못했�
     if (refuse) return Response.json({error: '저장하지 못했습니다'}, {status: 500})
     const {input} = JSON.parse(String(options.body))
     saved.push(input.text)
-    return Response.json({input: {...input, id: 7}, stash: []})
+    return Response.json({input: {...input, id: input.id || 6 + saved.length}, stash: []})
   })
+  let arrive = (_: Response) => {}
+  const model = {provider: 'openai', model: 'fixture', effort: 'medium'}
+  conversation({id: 'summer', title: 'Summer harvest'})
+  reply('/api/models/used', {models: [{...model, used: true, context_window: 100000, efforts: ['medium']}], problems: {}})
+  reply('/api/conversations/defaults', {mode: 'default', model})
+  const lists = await (await fetch('/api/conversations')).json()
+  reply('/api/conversations', (options: RequestInit) => options.method === 'POST' ? new Promise<Response>(resolve => {arrive = resolve}) : Response.json(lists))
   await open('/')
   write(await message(), '감자 심기')
   ;(await element('.srow', '새 대화')).click()
@@ -186,6 +193,18 @@ it('새 대화를 눌러도 쓰던 글은 서버에 남고, 저장하지 못했�
   ;(await element('.srow', '새 대화')).click()
   await vi.waitFor(async () => expect((await message()).value).toBe(''))
   expect(saved).toEqual(['감자 심기'])
+  // Words the server does not have stay on the screen, too, when a new conversation sent before them leaves an empty box behind.
+  write(await message(), '당근 심기')
+  await vi.waitFor(() => expect(location.pathname).toBe('/new/8'), {timeout: 2000})
+  press(await message(), 'Enter')
+  await vi.waitFor(async () => expect((await message()).readOnly).toBe(true))
+  window.dispatchEvent(new KeyboardEvent('keydown', {key: 't', code: 'KeyT', altKey: true, bubbles: true, cancelable: true}))
+  await vi.waitFor(async () => expect((await message()).value).toBe(''))
+  refuse = true
+  write(await message(), '비료 사기')
+  arrive(Response.json({id: 'summer'}))
+  await element('.tab', 'Summer harvest')
+  expect((await message()).value).toBe('비료 사기')
 })
 
 it('보내는 동안 다른 대화에 다녀와도 입력창은 닫혀 있다', async () => {
