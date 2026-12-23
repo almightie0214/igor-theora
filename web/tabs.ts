@@ -123,14 +123,15 @@ export function shut(layout: Layout, gone: (address: string) => boolean): {layou
   return {layout: tabs.length ? {tabs, at: Math.min(at, tabs.length - 1)} : blank, closed}
 }
 
-/** Puts back what was closed, except what has been opened elsewhere since. It takes the place of what is left of the tab, or of the empty tab that came when no other was left. */
-export function reopen(layout: Layout, {tab, at}: Shut): Layout {
+/** Puts back what was closed, except what has been opened elsewhere since. It takes the place of what is left of the tab, or of an empty tab that is alone.
+ * The window keeps to the tab it shows, unless it showed the closed one or its own gives way. */
+export function reopen(layout: Layout, {tab, at, shown}: Shut): Layout {
   const left = layout.tabs.findIndex(({sides}) => sides.every(side => tab.sides.includes(side)) || layout.tabs.length === 1 && sides.length === 1 && sides[0] === '/')
   const rest = left < 0 ? layout.tabs : layout.tabs.toSpliced(left, 1)
   const back = without(tab, side => rest.some(other => other.sides.includes(side)))
-  if (!back.sides.length) return go(layout, tab.sides[tab.on])
-  const place = left < 0 ? Math.min(at, rest.length) : left
-  return {tabs: rest.toSpliced(place, 0, back), at: place}
+  if (!back.sides.length) return shown ? go(layout, tab.sides[tab.on]) : layout
+  const place = left < 0 ? Math.min(at, rest.length) : left, tabs = rest.toSpliced(place, 0, back)
+  return {tabs, at: shown || left === layout.at ? place : tabs.indexOf(shownTab(layout))}
 }
 
 /** An address became another by itself. The side that has it follows, also out of sight, and takes the place of one that had the new address already. */

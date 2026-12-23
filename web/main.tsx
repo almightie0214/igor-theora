@@ -313,7 +313,7 @@ function App({desktop}: {desktop: boolean}) {
   function leave(ids: string[]) {
     const {layout, closed} = shut(readPage().layout!, address => names(address, ids))
     settle(layout)
-    return () => settle(closed.reduce((layout, one) => { const back = reopen(layout, one); return one.shown ? back : {...back, at: placeOf(back, inUse(layout))![0]} }, readPage().layout!))
+    return () => settle(closed.reduce(reopen, readPage().layout!))
   }
   async function archive(kind: 'task' | 'conversation', id: string) {
     const endpoint = kind === 'task' ? taskEndpoint(id) : conversationEndpoint(id)

@@ -38,7 +38,7 @@ export function useTabs({layout, now, phone, zen, big, plain, unasked, move, lef
   function back() {
     while (closed.current.length) {
       const one = closed.current.pop()!, tab = without(one.tab, address => !exists(address))
-      if (tab.sides.length) return move(reopen(readPage().layout!, {...one, tab}))
+      if (tab.sides.length) return move(reopen(readPage().layout!, {...one, tab, shown: true}))
     }
     toast(say('다시 열 탭이 없습니다'))
   }
