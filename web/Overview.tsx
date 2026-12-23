@@ -21,6 +21,8 @@ import { QuestionCard } from './Question'
 import { canSettle, Rename, RowButton, Rows, useRow } from './rows'
 import { say } from './text'
 import { useRead } from './useRead'
+import { Lines } from './Summary'
+import { useViewWidth } from './useColumns'
 import { useStored } from './useStored'
 import { VisibleClock } from './VisibleClock'
 
@@ -128,12 +130,19 @@ function NewWork({repo, projects, chosen, write, refresh}: {repo: string; projec
       pick={value => { chosen(value); back() }} close={back}/></Suspense>}</>
 }
 
-function Row({item, open, press, children}: {item: Item; open: boolean; press: () => void; children: ReactNode}) {
+interface RowProps {item: Item; open: boolean; press: () => void; children: ReactNode}
+
+/** What a row of the table and a card of the board do alike. */
+function useEntry({item, open, press}: RowProps) {
   const {picks} = useContext(Rows), picked = picks.rows.some(i => i.id === item.id)
-  return <tr className={'nr' + (open ? ' open' : '') + (picked ? ' picked' : '')} data-now={item.id} tabIndex={0} aria-expanded={open} aria-selected={picks.picking ? picked : undefined} aria-keyshortcuts={item.chat && 'F2'} onClick={e => { if (!picks.press(item.id, 'now', e)) press() }}
-    onMouseDown={e => { if (e.shiftKey) e.preventDefault() }} {...useRow(item.id, 'now', !!item.chat)}>
-    {children}<td className="ra"><RowButton id={item.id} place="now"/></td></tr>
+  return {className: 'nr' + (open ? ' open' : '') + (picked ? ' picked' : ''), 'data-now': item.id, tabIndex: 0, 'aria-expanded': open, 'aria-selected': picks.picking ? picked : undefined, 'aria-keyshortcuts': item.chat && 'F2',
+    onClick: (e: MouseEvent) => { if (!picks.press(item.id, 'now', e)) press() },
+    onMouseDown: (e: MouseEvent) => { if (e.shiftKey) e.preventDefault() }, ...useRow(item.id, 'now', !!item.chat)}
 }
+
+const Row = (props: RowProps) => <tr {...useEntry(props)}>{props.children}<td className="ra"><RowButton id={props.item.id} place="now"/></td></tr>
+
+const Card = ({under, ...props}: RowProps & {under: ReactNode}) => <div className="bcard"><div role="treeitem" {...useEntry(props)}>{props.children}</div>{under}<RowButton id={props.item.id} place="now"/></div>
 
 /** Every conversation and Task by its state, where the person answers without opening them.
  * It lies over the screen it was opened from, which stays as it was. */
@@ -157,6 +166,8 @@ export function Overview({items, live, open, setOpen, projects, repo, selectRepo
   useEffect(() => open.startsWith('app-') ? () => tellApp('seen-error ' + open.slice(4)) : undefined, [open])
   const [[by, way], setSort] = useStored<[Column | '', number]>('theora.now.sort', ['', 1])
   const [folded, setFolded] = useStored<Item['at']['state'][]>('theora.now.folded', [])
+  const [view, setView] = useStored<'table' | 'board'>('theora.now.view', 'table')
+  const phone = useViewWidth() < 760, board = !phone && view === 'board'
   const {navigate} = around
   // An open row stays where it was opened until it is closed: looking settles it, and its work may end meanwhile.
   const [kept, setKept] = useState<Item['at']>()
@@ -173,9 +184,9 @@ export function Overview({items, live, open, setOpen, projects, repo, selectRepo
   const groups = (['wait', 'work', 'seen'] as const).map(state => {
     const rows = items.filter(i => place(i).state === state).sort((a, b) => (state === 'wait' ? byWait : byLatest)(place(a), place(b)))
     if (state === 'work') rows.push(...items.filter(i => place(i).state !== 'work').flatMap(running))
-    if (by) rows.sort(compare)
+    if (by && !board) rows.sort(compare)
     return {state, rows: rows.flatMap(item => [{item, under: false}, ...state === 'work' && item.chat ? running(item).map(item => ({item, under: true})) : []])}
-  }).filter(g => g.rows.length)
+  }).filter(g => board || g.rows.length)
   const rowsNow = () => [...box.current!.querySelectorAll<HTMLElement>('.nr')]
   function show(id: string) {
     const at = rowsNow().findIndex(row => row.dataset.now === (id || open))
@@ -216,31 +227,43 @@ export function Overview({items, live, open, setOpen, projects, repo, selectRepo
     if (!picks.press(item.id, 'now', e)) navigate(path(item))
   }
   function opened(item: Item) {
+    if (!item.chat && !item.task) return <div className="iopen"><div>{item.at.line}</div></div>
     const link = <a href={path(item)} onClick={e => go(e, item)}>{item.chat ? say('대화 열기 →') : say('{task} 보기 →', {task: item.id})}</a>
     return item.chat ? <OpenedChat {...around} item={item} answered={answered} sent={close} close={close} link={link}/> : <div className="iopen"><div>{item.at.line}</div><div className="oacts">{link}</div></div>
   }
   const sortBy = (column: Column) => setSort(by !== column ? [column, starts(column)] : way === starts(column) ? [column, -way] : ['', 1])
   const width = Object.keys(columns).length + 2
+  const shown = (state: Item['at']['state'], rows: {item: Item}[]) => rows.filter(({item}) => item.at.state === state).length || ''
+  function sweep(state: Item['at']['state'], rows: {item: Item}[]) {
+    const looked = rows.map(({item}) => item).filter(canSettle), idle = rows.map(({item}) => item).filter(i => i.chat && i.at.state === 'seen')
+    if (state === 'wait' && looked.length) return <button type="button" className="btn" onClick={() => settle(looked)}>{say('모두 확인함으로')}</button>
+    if (state === 'seen' && idle.length) return <button type="button" className="btn" onClick={() => archive(idle)}>{say('모두 보관')}</button>
+  }
+  const name = (item: Item) => <div>{picks.picking && items.includes(item) && !item.id.startsWith('app-') && <Tick id={item.id}/>}<Dot at={item.at}/>{renaming?.id === item.id && renaming.place === 'now' ? <Rename id={item.id} title={item.title} place="now"/> : item.chat || item.task
+    ? <button type="button" className="nmb" tabIndex={-1} onClick={e => go(e, item)}>{item.task && <><span className="task-id">{item.id}</span> </>}{item.title}</button> : <span className="nmb">{item.title}</span>}</div>
+  const line = (item: Item) => archiving.includes(item.id) ? say('보관 중') : item.at.line
+  const toggle = (item: Item) => () => show(item.id === open ? '' : item.id)
   return <main className="main overview" tabIndex={-1} ref={main} inert={inert} aria-label={say('현황')}>
     {children}
-    <div className="nowbar">{picks.picking && !inert ? <PickBar/> : <NewWork {...{repo, projects}} chosen={selectRepo} write={write} refresh={around.refresh}/>}</div>
+    <div className="nowbar">{picks.picking && !inert ? <PickBar/> : <NewWork {...{repo, projects}} chosen={selectRepo} write={write} refresh={around.refresh}/>}
+      {!phone && <div className="s-seg views" role="group" aria-label={say('보기 방식')}>{(['table', 'board'] as const).map(v => <IconButton key={v} name={v} label={v === 'table' ? say('표#보기') : say('보드')} aria-pressed={v === view} onClick={() => setView(v)}/>)}</div>}</div>
     <div className="nowbody" ref={box}><VisibleClock active={items.some(i => i.at.state === 'work')}>
-      {groups.length ? <div className="ntable"><table><thead><tr>{(Object.entries(columns) as [Column, string][]).map(([column, name]) =>
+      {board ? <div className="nowboard">{groups.map(({state, rows}) => <section key={state}><div className="shead section"><span>{states[state]} <span className="n">{shown(state, rows)}</span></span>{sweep(state, rows)}</div>
+        <div role="tree" aria-label={states[state]}>{rows.map(({item}) => <Card key={item.id} item={item} open={item.id === open} press={toggle(item)} under={item.id === open && opened(item)}>
+          {name(item)}{item.id !== open && line(item) && <p className={code(item.at)}>{line(item)}</p>}
+          <small>{project(item)}{item.chat?.changed?.files ? <>{' · '}<Lines changed={item.chat.changed}/></> : null}</small></Card>)}</div></section>)}</div>
+      : groups.length ? <div className="ntable"><table><thead><tr>{(Object.entries(columns) as [Column, string][]).map(([column, name]) =>
         <th key={column} className={count(column)} aria-sort={by !== column ? 'none' : way > 0 ? 'ascending' : 'descending'}><button type="button" onClick={() => sortBy(column)}>{name}{by === column && <Icon name={way > 0 ? 'up' : 'down'}/>}</button></th>)}<th colSpan={2}/></tr></thead>
         {groups.map(({state, rows}) => {
-          const shut = folded.includes(state), n = rows.filter(({item}) => item.at.state === state).length
-          const looked = rows.map(({item}) => item).filter(canSettle), idle = rows.map(({item}) => item).filter(i => i.chat && i.at.state === 'seen')
+          const shut = folded.includes(state)
           return <tbody key={state}><tr className="grp"><th colSpan={width} scope="rowgroup"><div><button type="button" className="sfold" aria-expanded={!shut} onClick={() => setFolded(shut ? folded.filter(s => s !== state) : [...folded, state])}>
-            {states[state]}<span className="n">{n || ''}</span><Icon name={shut ? 'chev' : 'down'}/></button>
-            {state === 'wait' && looked.length > 0 && <button type="button" className="btn" onClick={() => settle(looked)}>{say('모두 확인함으로')}</button>}
-            {state === 'seen' && idle.length > 0 && <button type="button" className="btn" onClick={() => archive(idle)}>{say('모두 보관')}</button>}</div></th></tr>
+            {states[state]}<span className="n">{shown(state, rows)}</span><Icon name={shut ? 'chev' : 'down'}/></button>{sweep(state, rows)}</div></th></tr>
             {!shut && rows.map(({item, under}) => <Fragment key={item.id}>
-              <Row item={item} open={item.id === open} press={() => show(item.id === open ? '' : item.id)}>
-                <td className={'nm' + (under ? ' under' : '')}><div>{picks.picking && items.includes(item) && !item.id.startsWith('app-') && <Tick id={item.id}/>}<Dot at={item.at}/>{renaming?.id === item.id && renaming.place === 'now' ? <Rename id={item.id} title={item.title} place="now"/> : item.chat || item.task
-                  ? <button type="button" className="nmb" tabIndex={-1} onClick={e => go(e, item)}>{item.task && <><span className="task-id">{item.id}</span> </>}{item.title}</button> : <span className="nmb">{item.title}</span>}</div></td>
+              <Row item={item} open={item.id === open} press={toggle(item)}>
+                <td className={'nm' + (under ? ' under' : '')}>{name(item)}</td>
                 <td className="c">{project(item)}</td><td className="c">{model(item)}</td><td className="c amount"><Took item={item}/></td><td className="c amount">{tokens(item) > 0 && compact(tokens(item))}</td>
-                <td className={'says' + code(item.at)}>{archiving.includes(item.id) ? say('보관 중') : item.at.line}</td></Row>
-              {item.id === open && <tr className="openrow"><td colSpan={width}>{item.chat || item.task ? opened(item) : <div className="iopen"><div>{item.at.line}</div></div>}</td></tr>}
+                <td className={'says' + code(item.at)}>{line(item)}</td></Row>
+              {item.id === open && <tr className="openrow"><td colSpan={width}>{opened(item)}</td></tr>}
             </Fragment>)}</tbody>
         })}</table></div> : <p className="dim nonow">{say('조건에 맞는 대화가 없습니다')}</p>}
     </VisibleClock></div>

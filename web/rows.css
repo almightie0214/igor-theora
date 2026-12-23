@@ -42,7 +42,7 @@
 .task-scroll section.takes { background: var(--hover); border-radius: 8px }
 /* rows being picked, and the bar that tells how many and what can be done to them */
 .conv.picked .srow, .ntable .nr.picked { background: var(--sel) }
-:is(.srow, .nm) .tick { width: 16px; height: 16px; transform: none }
+:is(.srow, .nm, .bcard) .tick { width: 16px; height: 16px; transform: none }
 .srow .tick { margin-left: -24px }
 .nm .tick { margin-right: 8px }
 .srow .tick.on svg.i { color: var(--on-accent) }
