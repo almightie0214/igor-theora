@@ -11,6 +11,8 @@ import { toast } from './Toast'
 
 interface Around {
   layout: Layout; now: boolean; phone: boolean
+  /** The other side and what else the person hid for a while, and the way back to all of it. */
+  zen: boolean; big: boolean; plain: () => void
   /** What the panel shows without the person having opened it. */
   unasked?: Panel
   /** Goes somewhere for the person, or tells that they leave what is no longer there. */
@@ -22,7 +24,7 @@ interface Around {
 }
 
 /** What a person does to the tabs of the window. A phone has none. */
-export function useTabs({layout, now, phone, unasked, move, left, beside, uncover, openNew, exists, about}: Around) {
+export function useTabs({layout, now, phone, zen, big, plain, unasked, move, left, beside, uncover, openNew, exists, about}: Around) {
   // The last ten that were closed, to be opened again as long as this page lives.
   const closed = useRef<Shut[]>([])
   function close(gone: (side: string) => boolean) {
@@ -50,6 +52,7 @@ export function useTabs({layout, now, phone, unasked, move, left, beside, uncove
     if (!other && (!to || !tab.sides[1] && readScreen(to).side === inUse(layout))) return toast(say('나란히 볼 다른 대화가 없습니다'))
     const next = split({...layout, tabs: layout.tabs.with(layout.at, {...tab, panel: tab.panel ?? unasked})}, to, i, other)
     move(next, readScreen(to).hash)
+    plain()
     if (!pairFits(innerWidth, holdsPanel(shownTab(next)))) toast(say('창이 좁아 한쪽만 보입니다. 넓히면 함께 보입니다'))
     requestAnimationFrame(() => act('box'))
   }
@@ -77,8 +80,9 @@ export function useTabs({layout, now, phone, unasked, move, left, beside, uncove
     }
   }, [])
   useActions(phone ? {} : {newTab: () => openNew(true), closeTab: now ? uncover : () => closeTab(layout.at), reopenTab: back,
-    split: () => { if (tab.sides[1]) { closeSide(1 - tab.on); if (now) uncover() } else openBeside() },
+    split: () => { if (!tab.sides[1]) openBeside(); else if (zen || big) plain(); else { closeSide(1 - tab.on); if (now) uncover() } },
     otherSide: !!tab.sides[1] && (() => {
+      if (zen) plain()
       move(pick(layout, layout.at, 1 - tab.on))
       requestAnimationFrame(() => act('box'))
     })})

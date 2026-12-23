@@ -18,3 +18,17 @@
 .dropzone { position: absolute; inset-block: 0; z-index: 5; pointer-events: none; display: grid; place-items: center; border: 6px solid transparent; font-weight: 600; color: var(--ink) }
 .dropzone::before { content: ""; position: absolute; inset: 0; border-radius: 10px; background: var(--sel); outline: 2px solid var(--accent-fg); outline-offset: -2px }
 .dropzone span { z-index: 1; padding: 4px 12px; border-radius: 8px; background: var(--raised); font-size: 13px }
+
+/* The panel over the whole width. The message box is the same one, under it. */
+.frame.big { grid-template-columns: var(--sw) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto }
+.big > .side-wrap { grid-row: 1 / 3 }
+.frame.big > .panel { grid-column: 2; grid-row: 1; border-left: 0 }
+.big > .mid { grid-row: 2; border-top: 1px solid var(--line); padding-top: 8px }
+.big > .mid > .head, .big > .mid :is(.chat-stage, .err-col), .big .empty :is(h2, .lead, .ctx, .steps, .ideas, .recents) { display: none }
+.big .empty { padding: 0 24px 14px }
+.big .ask-card { max-height: 42vh; overflow: auto }
+.big .wide .edit { flex: none; height: 42vh }
+.standline { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 8px; margin-bottom: 4px; border: 0; border-radius: 6px; background: none; color: var(--soft); font: 13px var(--sans); text-align: left; cursor: pointer }
+.standline:hover { background: var(--hover) }
+.standline b { flex: none; font-weight: 600; color: var(--ink) }
+.standline span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }

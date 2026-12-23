@@ -42,10 +42,12 @@ export function SidePanel({around, route, view, tasks, files, visuals, detail, d
   const {desktop, phone} = around, conv = route.conversation
   const views = useMemo(() => conversationViews(conv, view), [conv, view])
   const choices = [views, tasks.map(taskChoice), [...files.map(fileChoice), ...visuals.map(visualChoice)]].filter(group => group.length)
-  const closing = !desktop && <IconButton name="close" label={say('패널 닫기')} title={tip(say('패널 닫기'), 'panel')} onClick={toggle}/>
+  const widening = around.big ? say('패널 되돌리기') : say('패널 넓히기')
+  const tools = (ref?: Ref<HTMLButtonElement>) => <>{!phone && <IconButton name={around.big ? 'min' : 'max'} label={widening} title={tip(widening, 'bigPanel')} aria-pressed={around.big} onClick={around.widen}/>}
+    {!desktop && <IconButton ref={ref} name="close" label={say('패널 닫기')} title={tip(say('패널 닫기'), 'panel')} onClick={toggle}/>}</>
   const quick = conv && !card && <PanelQuick views={views} current={route.id ? '' : route.view || 'todos'} choose={choose}/>
   const picker = (current: PanelChoice) => <ViewPicker current={current} groups={choices} choose={choose}/>
-  const head = (current: PanelChoice, extra?: ReactNode) => <><header className="phead">{picker(current)}{extra}{closing}</header>{quick}</>
+  const head = (current: PanelChoice, extra?: ReactNode) => <><header className="phead">{picker(current)}{extra}{tools()}</header>{quick}</>
   const shown = () => {
     switch (route.view) {
       case 'terminal': return <>{head(viewChoice('terminal'))}
@@ -67,12 +69,11 @@ export function SidePanel({around, route, view, tasks, files, visuals, detail, d
     if (route.view === 'todos' || !route.id) return <>{head(viewChoice('todos'))}
       <Todos key={view?.id} id={view?.id || ''} items={view?.todos || []} refresh={refresh} jump={jumpToWord}/></>
     if (detail) return <Panel accounts={around.accounts?.accounts || []} key={route.id} quick={quick} picker={picker(taskChoice(detail.summary))} detail={detail} route={route} version={around.detailVersion}
-      navigate={navigate} archive={archive} close={desktop ? undefined : toggle} connectionError={around.connectionError} refresh={refresh}/>
-    return <><header className="phead"><span className="panel-load" role="status">{detailError}</span>{closing}</header>{quick}{!detailError && <Loading label={say('Task를 읽는 중…')}/>}</>
+      navigate={navigate} archive={archive} tools={tools()} connectionError={around.connectionError} refresh={refresh}/>
+    return <><header className="phead"><span className="panel-load" role="status">{detailError}</span>{tools()}</header>{quick}{!detailError && <Loading label={say('Task를 읽는 중…')}/>}</>
   }
   return <Keep open={open}>
-    {card && <><header className="phead"><b className="card-title">{card.title}</b>
-      {!desktop && <IconButton ref={cardClose} name="close" label={say('패널 닫기')} onClick={toggle}/>}</header>
+    {card && <><header className="phead"><b className="card-title">{card.title}</b>{tools(cardClose)}</header>
       {conv && <PanelQuick views={views} current="" choose={choose}/>}
       <div className="pbody" key={card.id}>{card.body}</div></>}
     {/* The view stays mounted under the card so its state survives. */}

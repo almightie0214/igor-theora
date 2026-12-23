@@ -32,6 +32,8 @@ export interface Around {
   desktop: boolean; phone: boolean; drawer: boolean; visible: boolean
   /** The overview lies over the screen. */
   now: boolean
+  /** The person keeps to the conversation alone, or has the panel over it. Both are left with `plain`. */
+  zen: boolean; big: boolean; plain: () => void; widen: () => void
   items: Item[]; conversations: Conversation[]; tasks: Task[]; projects: Project[]; accounts?: AccountList; attention: Attentions
   /** The conversations and projects have been read. */
   listed: boolean
@@ -97,7 +99,7 @@ export function Side({around, route, draft, pane, alone, taken, repo, selectRepo
   useEffect(() => { if (used && view && route.card && route.card !== waiting) settle(route.path, {panel: viewOpen}) }, [used, view, route.card])
 
   function openCard(id: string) {
-    if (cardOpen && card.id === id) return
+    if (cardOpen && card.id === id && !around.zen) return
     if (phone) opener.current = document.activeElement as HTMLElement
     navigate(route.path, {panel: viewOpen, card: id})
   }
@@ -117,6 +119,7 @@ export function Side({around, route, draft, pane, alone, taken, repo, selectRepo
   }
   function togglePanel() {
     const id = route.id || defaultTask?.id || ''
+    if (around.zen && (panelOpen || taken)) return around.plain()
     // A view closes in place so opening the panel again shows it; a Task closes to the conversation.
     if (panelOpen || taken) navigate(route.view ? route.path : route.side, {panel: false})
     else if (route.view) navigate(route.path, {panel: true})
@@ -157,7 +160,7 @@ export function Side({around, route, draft, pane, alone, taken, repo, selectRepo
   useEffect(() => {
     if (!now && !phone && view && !route.id && !route.hash && route.panel === undefined && !route.view && defaultTask) settle(taskPath(defaultTask.id, conv))
   }, [view, route, phone, now])
-  useSeen(around.visible && used ? [!(phone && (panelOpen || around.drawer)) && view?.id, viewOpen && !cardOpen && selected && openTask] : [], attention, around.seenError)
+  useSeen(around.visible && used ? [!(phone && (panelOpen || around.drawer)) && !around.big && view?.id, viewOpen && !cardOpen && !around.zen && selected && openTask] : [], attention, around.seenError)
   const [panelMounted, setPanelMounted] = useState(panelOpen)
   useEffect(() => {
     if (panelOpen) { setPanelMounted(true); return }
@@ -177,6 +180,7 @@ export function Side({around, route, draft, pane, alone, taken, repo, selectRepo
   function toChat(call?: number) {
     if (call) jumpAgain()
     navigate(route.side + (call ? '#call-' + call : ''), phone ? {panel: false} : {})
+    around.plain()
     const box = root.current?.querySelector('.chat')
     if (!call && box) box.scrollTop = box.scrollHeight
   }
@@ -201,13 +205,14 @@ export function Side({around, route, draft, pane, alone, taken, repo, selectRepo
     {canvasError && <ErrorBand stage={say('캔버스에 넣기')} text={canvasError}/>}
     {failed && <div className="banner err" role="alert">{unknown ? say('이 콘솔에 없는 주소입니다') : failed}</div>}
     {conv && !view && !error && <LoadingChat/>}
-    {view && <Chat view={view} shown={!pane.hidden} news={attention[conv]?.state === 'wait'} finding={finding} setFinding={setFinding} accounts={around.accounts} tasks={tasks} current={panelOpen && !cardOpen ? route.id : ''} openFile={openFile} visual={visualActions} open={chooseTask}
+    {view && <Chat view={view} shown={!pane.hidden && !around.big} news={attention[conv]?.state === 'wait'} finding={finding} setFinding={setFinding} accounts={around.accounts} tasks={tasks} current={panelOpen && !cardOpen ? route.id : ''} openFile={openFile} visual={visualActions} open={chooseTask}
       filesVersion={filesVersion} navigate={navigate} jumpToWord={jumpToWord}
       commandOutput={commandOutput} stream={live} refresh={refresh} anchor={route.hash} jump={jump} addComment={addComment}/>}
     {view?.status === 'error' && <div className="ccol err-col"><div><ChatError view={view} accounts={around.accounts} version={around.version} refresh={refresh}/></div></div>}
     {(!conv || view) && (!route.id || selected && !selected.archived || view) && <Composer version={around.version} listVersion={around.listVersion} key={view ? conv : selected?.id || draft.key} view={view} cli={view ? undefined : selected}
       conversations={around.conversations} listed={around.listed} accounts={around.accounts} draft={draft} openComment={openComment}
-      projects={around.projects} project={view?.repo || selected?.repo || (start.repo ?? repo)} selectRepo={chosen => { selectRepo(chosen); draft.choose({repo: chosen}) }} navigate={navigate} refresh={refresh} setCard={setCard} openCard={openCard} answered={() => around.answered(route.side)}/>}
+      projects={around.projects} project={view?.repo || selected?.repo || (start.repo ?? repo)} selectRepo={chosen => { selectRepo(chosen); draft.choose({repo: chosen}) }} navigate={navigate} refresh={refresh} setCard={setCard} openCard={openCard} answered={() => around.answered(route.side)}
+      standing={around.big ? attention[conv] : undefined} unfold={around.plain}/>}
     {slot && (panelOpen || panelMounted && !taken) && createPortal(<Under value={now}><SidePanel around={around} route={route} view={view} tasks={tasks} files={kept.files} visuals={kept.visuals}
       detail={panelDetail} detailError={detail?.error} open={panelOpen} card={cardOpen ? card : undefined} cardClose={cardClose} under={viewOpen}
       chatVersion={version} agentsVersion={agentsVersion} terminalsVersion={terminalsVersion} filesVersion={filesVersion} commented={commented} addComment={addComment}

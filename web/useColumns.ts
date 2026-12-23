@@ -13,8 +13,9 @@ export function useViewWidth() {
   return width
 }
 
-/** The widths of the sidebar and the panel beside the conversation, and whether the sidebar is in sight. */
-export function useColumns(viewWidth: number, phone: boolean, panelOpen: boolean, pair: boolean) {
+/** The widths of the sidebar and the panel beside the conversation, and whether the sidebar is in sight. It is not while the
+ * person keeps to the conversation alone. */
+export function useColumns(viewWidth: number, phone: boolean, panelOpen: boolean, pair: boolean, alone: boolean) {
   const [collapsed, setCollapsed] = useState(false)
   const [drawer, setDrawer] = useState(false)
   const [dragging, setDragging] = useState<'' | 'side' | 'panel'>('')
@@ -25,10 +26,10 @@ export function useColumns(viewWidth: number, phone: boolean, panelOpen: boolean
   const room = roomFor(pair), sideRoom = panelOpen || pair ? viewWidth - (panelOpen ? panelMin : 0) - room : sideMax
   const fitSide = (value: number) => sideClamp(Math.min(value, sideRoom))
   const overlay = phone || sideWidth > sideRoom
-  const sidebarWidth = collapsed || overlay ? 0 : sideWidth
+  const sidebarWidth = alone || collapsed || overlay ? 0 : sideWidth
   const fitPanel = (value: number) => panelWidth(value, viewWidth, sidebarWidth, room), width = fitPanel(preferred)
-  const sideVisible = overlay ? drawer : !collapsed
-  useEscape(overlay && drawer, () => setDrawer(false))
+  const sideVisible = !alone && (overlay ? drawer : !collapsed)
+  useEscape(overlay && sideVisible, () => setDrawer(false))
   function resizePanel(value: number) {
     const next = fitPanel(value)
     setPreferred(next)
@@ -85,7 +86,7 @@ export function useColumns(viewWidth: number, phone: boolean, panelOpen: boolean
       setDragging(which)
     },
   })
-  return {overlay, drawer: overlay && drawer, setDrawer, sideVisible, dragging,
+  return {overlay, drawer: overlay && sideVisible, setDrawer, sideVisible, dragging,
     openSidebar: () => overlay ? setDrawer(true) : setCollapsed(false),
     collapse: () => overlay ? setDrawer(false) : setCollapsed(true),
     style: {'--sw': sidebarWidth + 'px', '--side-w': sideWidth + 'px', '--pw': width + 'px'} as CSSProperties,

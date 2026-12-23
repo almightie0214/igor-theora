@@ -3,6 +3,7 @@ import { keyFor, keyName, tip, Under, useActions, useOffers, type ActionId } fro
 import { conversationEndpoint, conversationPath, errorText, request, startPath, taskPath, type AccountList, type Project, type Task } from './api'
 import { modeHelp, modes, type Mode, type Conversation, type Pending, type View, type Waiting } from './conversation'
 import { availableModel, ChatModel, useChatModels, type Target } from './ChatModel'
+import { Dot, states, type Attention } from './attention'
 import { Icon, IconButton, type Shape } from './icons'
 import { useComposerMenu } from './ComposerMenu'
 import { Attachments, takesFiles } from './Attachments'
@@ -74,13 +75,15 @@ const modeIcons: Record<Mode, Shape> = {default: 'shield', auto: 'fast', full: '
 // A paste over either goes beside the words as a file: it would bury what the person says about it.
 const longLines = 20, longLetters = 2000
 
-export function Composer({view,cli,project,projects,conversations,listed,accounts,selectRepo,navigate,refresh,version,listVersion,draft,openComment,setCard,openCard,answered}: CardPanelProps & {
+export function Composer({view,cli,project,projects,conversations,listed,accounts,selectRepo,navigate,refresh,version,listVersion,draft,openComment,setCard,openCard,answered,standing,unfold}: CardPanelProps & {
   conversations: Conversation[]; accounts?: AccountList
   /** The conversations and projects have been read. */
   listed: boolean
   view?: View; cli?: Task; draft: Draft; openComment: (c: PanelComment) => void; version:number; listVersion:number; project: string; selectRepo: (repo:string) => void; projects: Project[]; navigate: (path: string) => void; refresh: () => void
   /** The card over the message box has been answered. */
   answered: () => void
+  /** What goes on in the conversation while the panel lies over it, and the way back to it. */
+  standing?: Attention; unfold: () => void
 }) {
   const {words, stash, error: draftError, sending: busy, start} = useDraft(draft)
   const {text,files,comments} = words
@@ -217,7 +220,9 @@ export function Composer({view,cli,project,projects,conversations,listed,account
   const ask = view?.pending
   const card = view && ask && {p: ask, conversation: view.id, refresh: () => {refresh(); answered()}, setCard, openCard, back: () => {if (!touch) back()},
     folded: ask.id === folded, fold: () => {setFolded(ask.id === folded ? '' : ask.id); if (!touch) back()}}
-  const box = <>{card && (ask.kind === 'question' ? <QuestionCard key={ask.id} {...card}/> : <Permission key={ask.id} {...card} repo={view.repo}/>)}
+  const box = <>{standing && !card && standing.state !== 'seen' && <button type="button" className="standline" title={say('누르면 패널이 줄고 대화가 보입니다')} onClick={() => {unfold(); back()}}>
+      <Dot at={standing}/><b>{standing.kind === 'error' ? say('오류') : standing.kind === 'answer' && standing.state === 'wait' ? say('답이 왔습니다') : states[standing.state]}</b><span>{oneLine(standing.line ?? '')}</span></button>}
+    {card && (ask.kind === 'question' ? <QuestionCard key={ask.id} {...card}/> : <Permission key={ask.id} {...card} repo={view.repo}/>)}
     {view && <Jobs view={view} navigate={navigate}/>}
     {stash.map(aside => <div className="stashrow" key={aside.id}>
       <button type="button" className="go" title={[say('누르면 입력창으로 돌아옵니다'),firstWords(aside.text)].filter(Boolean).join('\n')} disabled={busy} onClick={() => {draft.takeBack(aside); back()}}>

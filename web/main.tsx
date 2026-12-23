@@ -95,8 +95,16 @@ function App({desktop}: {desktop: boolean}) {
   const [draftRepo,setDraftRepo] = useState(() => readPreference('theora.project'))
   function chooseRepo(repo:string) {setDraftRepo(repo); savePreference('theora.project',repo)}
   const viewWidth = useViewWidth(), phone = viewWidth < 760
-  /** Two conversations stand beside each other. */
-  const pair = !!tab.sides[1] && !phone && pairFits(viewWidth, holdsPanel(tab))
+  // The conversation alone, or the panel over it. Neither changes what the tab holds.
+  const [alone, setAlone] = useState(false), [wide, setWide] = useState(false)
+  const plain = () => {setAlone(false); setWide(false)}
+  // What the sides on the screen tell of themselves.
+  const [stances, setStances] = useState<Record<string, Stance>>({})
+  const panelOpen = Object.values(stances).some(s => s.panel), cardOpen = Object.values(stances).some(s => s.card)
+  useEffect(() => { if (!panelOpen) setWide(false) }, [panelOpen])
+  const zen = alone && !phone, big = wide && panelOpen && !zen && !phone && !now, panelShown = panelOpen && !zen
+  /** Two conversations stand beside each other, unless the person keeps to one for a while. */
+  const roomy = !!tab.sides[1] && !phone && !big && pairFits(viewWidth, holdsPanel(tab)), pair = roomy && !zen
   const visible = useSyncExternalStore(onVisibility, () => !document.hidden)
   // The window over the screen: a kind of finding, or a part of the help.
   const [over, setOver] = useState<'' | 'projects' | FindKind | HelpTab>('')
@@ -174,15 +182,14 @@ function App({desktop}: {desktop: boolean}) {
     const count = items.filter(i => i.at.state === 'wait').length
     document.title = [items.some(i => i.at.state === 'work') && '●', count > 0 && '(' + count + ')', 'Theora'].filter(Boolean).join(' ')
   }, [items])
-  // What the sides on the screen tell of themselves.
-  const [stances, setStances] = useState<Record<string, Stance>>({})
-  const panelOpen = Object.values(stances).some(s => s.panel), cardOpen = Object.values(stances).some(s => s.card)
   // Cards the person moved away from. In memory only and never pruned: a handful of short ids per page session.
   const [dismissed, setDismissed] = useState(() => new Set<string>())
   /** The person goes somewhere. A card waiting in what they leave, or one they put something else over, does not come back by itself. */
   function move(next: Layout, hash = '', replace = false) {
     leftCard(next)
     visit(next, hash, replace)
+    // A place in the conversation is not to be seen under the panel.
+    if (hash) setWide(false)
     setOver(''); setPeek(''); columns.setDrawer(false)
   }
   function leftCard(next: Layout) {
@@ -224,8 +231,9 @@ function App({desktop}: {desktop: boolean}) {
   function navigate(address: string, state?: {panel?:boolean; card?:string}, replace = false, from?: string) {
     const {layout} = readPage(), over = readOver(address)
     if (over.now || over.settings || !layout) { cover(address); return columns.setDrawer(false) }
-    const to = beside(address)
-    move(go(layout, to, panelOf(to, state), from), readScreen(to).hash, replace)
+    const to = beside(address), panel = panelOf(to, state)
+    move(go(layout, to, panel, from), readScreen(to).hash, replace)
+    if (panel && (panel.open || panel.card)) setAlone(false)
   }
   // The overview lies over the screen that is open, which comes back as it was when the overview is closed.
   const before = useRef<Element | null>(null)
@@ -268,10 +276,11 @@ function App({desktop}: {desktop: boolean}) {
     alive.current = live
     if (layout && gone.length) leave(gone)
   }, [tasks?.data, conversations?.data])
-  const columns = useColumns(viewWidth, phone, panelOpen, pair)
+  const columns = useColumns(viewWidth, phone, panelOpen && !big, roomy, zen)
   const [seenError,setSeenError] = useState('')
   useSeen(visible && now ? [peek] : [], attention, setSeenError)
-  const {drawer, sideVisible, openSidebar, collapse} = columns
+  const {drawer, sideVisible, collapse} = columns
+  const openSidebar = () => {setAlone(false); columns.openSidebar()}
   const toggle = (next: 'projects' | FindKind | HelpTab) => { columns.setDrawer(false); setOver(v => v === next ? '' : next) }
   const find = () => toggle('all')
   function selectProject(repo: string) {
@@ -310,9 +319,9 @@ function App({desktop}: {desktop: boolean}) {
     return {id: conversation || id || side, label: chat?.label?.id, at: attention[conversation || id],
       name: conversation ? oneLine(chat?.title || conversation) : id ? oneLine(allTasks.find(t => t.id === id)?.title || id) : archive ? say('보관함') : say('새 대화')}
   }
-  const tabs = useTabs({layout: layout ?? blank, now, phone, unasked: panelOpen && !cardOpen ? {open: true, path: panelPath(conv, 'todos')} : undefined, move, left: leftCard, beside, uncover, openNew: () => void openNew(undefined, true), exists, about})
+  const tabs = useTabs({layout: layout ?? blank, now, phone, zen, big, plain, unasked: panelOpen && !cardOpen ? {open: true, path: panelPath(conv, 'todos')} : undefined, move, left: leftCard, beside, uncover, openNew: () => void openNew(undefined, true), exists, about})
   // One tab tells the name of a side that has no room.
-  const tabBar = !phone && layout && (layout.tabs.length > 1 || !!tab.sides[1] && !pair && !now) && <TabBar {...tabs.bar} pair={pair && !now}/>
+  const tabBar = !phone && layout && (layout.tabs.length > 1 || !!tab.sides[1] && !pair && !now && !zen) && <TabBar {...tabs.bar} pair={pair && !now}/>
   function projectOf(side: string) {
     const {conversation, id, start} = readScreen(side), repo = (convList.find(c => c.id === conversation) ?? allTasks.find(t => t.id === id) ?? unsent?.data?.find(u => u.id === start))?.repo
     return projects?.data?.find(p => p.repo === repo)?.name ?? ''
@@ -330,6 +339,11 @@ function App({desktop}: {desktop: boolean}) {
     if (to) navigate(conversationPath(to.id))
   }
   const togglePanel = !now && (conv || route.id || panelOpen) ? () => act('panel') : undefined
+  function widen() {
+    setWide(!big)
+    setAlone(false)
+    if (!panelOpen) act('panel')
+  }
   useActions({
     find, findAction: () => toggle('actions'), stars: () => toggle('stars'), findFile: !!chat && !now && (() => toggle('files')),
     project: () => toggle('projects'),
@@ -337,6 +351,7 @@ function App({desktop}: {desktop: boolean}) {
     next,
     prevArea: () => moveArea(-1), nextArea: () => moveArea(1),
     side: sideVisible ? collapse : openSidebar,
+    focus: !phone && (() => {setAlone(!zen); setWide(false)}), bigPanel: !phone && togglePanel && widen,
     archived: () => navigate('/archive'), settings: () => navigate('/settings/general'), notices: () => navigate('/settings/notify'), keys: () => toggle('keys'), guide: () => toggle('guide'),
   })
   // A question for the assistant goes in the message box, after what is there; the person sends it.
@@ -350,9 +365,10 @@ function App({desktop}: {desktop: boolean}) {
   function openAt(id: string, event: number, query = '') {
     setFinding(was => query ? {chat: id, query, event, n: (was?.n ?? 0) + 1} : undefined)
     setJump(j => j + 1)
+    setWide(false)
     navigate(conversationPath(id) + (query ? '' : '#item-' + event))
   }
-  const around: Around = {desktop, phone, drawer, visible, now: now, items, conversations: convList, tasks: allTasks, projects: projects?.data || [], accounts: accounts?.data, attention,
+  const around: Around = {desktop, phone, drawer, visible, now, zen, big, plain, widen, items, conversations: convList, tasks: allTasks, projects: projects?.data || [], accounts: accounts?.data, attention,
     listed: !!conversations?.data && !!tasks?.data && !!projects?.data, version, listVersion, detailVersion, connectionError, rows, refresh: refreshAll, seenError: setSeenError, archive, answered}
   const [slot, setSlot] = useState<HTMLElement | null>(null)
   const cardClose = useRef<HTMLButtonElement>(null), opener = useRef<HTMLElement>(null)
@@ -400,18 +416,18 @@ function App({desktop}: {desktop: boolean}) {
     return <Under key={sideKey(r)} value={now || !on}>{r.archive ? <Pane {...pane}><Archive project={project} projects={projects?.data || []} version={resetVersion+archiveVersion} navigate={to} refresh={refreshArchives}/></Pane>
       : <Side pane={pane} alone={!tab.sides[1]} taken={!!tab.panel?.open && readScreen(tab.panel.path).side !== side} around={around} route={r} draft={draftFor(r)} repo={newRepo} selectRepo={selectRepo}
         kept={kept[conversation] ?? nothing} keep={change => setKept(now => ({...now, [conversation]: {...now[conversation] ?? nothing, ...change}}))} dismissed={dismissed}
-        finding={finding?.chat === conversation ? finding : undefined} setFinding={setFinding} jump={jump} jumpAgain={() => setJump(j => j + 1)}
+        finding={finding?.chat === conversation ? finding : undefined} setFinding={finding => {setFinding(finding); if (finding) setWide(false)}} jump={jump} jumpAgain={() => setJump(j => j + 1)}
         slot={slot} cardClose={cardClose} opener={opener} navigate={to} settle={(address, state) => settle(go(readPage().layout!, address, panelOf(address, state), side))}
         tell={stance => setStances(({[sideKey(r)]: _, ...rest}) => stance ? {...rest, [sideKey(r)]: stance} : rest)}/>}</Under>
   })
   return <InternationalizationProvider locale={locale} messages={{'ko-KR': koKR}}><Theme theme={theme} mode={mode}><PreferencesContext value={preferences}><Rows value={rows.value}>
     {desktop && <TitleBar controls={{
       sideVisible, toggleSide:sideVisible ? collapse : openSidebar, find,
-      panelOpen, togglePanel,
+      panelOpen: panelShown, togglePanel,
       panelButton:cardClose, tabs:tabBar, drop:tabDrop,
       ...!tabBar && (now || !pair) && {title:now ? say('현황') : route.archive ? say('보관함') : titleTask?.title ?? title, rename:renaming, standing}, waiting:queue.length, next,
     }}/>}
-    <div className={['frame', panelOpen ? '' : 'closed', sideVisible ? '' : 'side-hidden', now ? 'covered' : '', columns.overlay ? 'overlay-side' : '', columns.dragging ? 'dragging' : ''].join(' ')}
+    <div className={['frame', panelShown ? '' : 'closed', big ? 'big' : '', sideVisible ? '' : 'side-hidden', now ? 'covered' : '', columns.overlay ? 'overlay-side' : '', columns.dragging ? 'dragging' : ''].join(' ')}
       style={columns.style}
       onDragStart={e => e.dataTransfer.setData(pageDragType, '')}>
       {drawer && <div className="drawer-shade" onClick={collapse}/>}
@@ -432,16 +448,16 @@ function App({desktop}: {desktop: boolean}) {
           <div className="meta">{chat && !phone && !pair && <>{taskCount > 0 && <span>{say('Task {n}개', {n: taskCount})}</span>}<TokenUsage usage={chat.usage}/></>}
             {(!desktop || phone) && <NextButton waiting={queue.length} next={next}/>}
             {!desktop && phone && <IconButton name="search" label={say('찾기')} title={tip(say('찾기'), 'find')} onClick={find}/>}
-            {!desktop && !route.archive && (phone || route.id || conv) && <IconButton name={panelOpen ? 'panelOn' : 'panel'} label={panelOpen ? say('패널 닫기') : say('패널 열기')} title={tip(panelOpen ? say('패널 닫기') : say('패널 열기'), 'panel')} aria-expanded={panelOpen} onClick={() => act('panel')}/>}</div>
+            {!desktop && !route.archive && (phone || route.id || conv) && <IconButton name={panelShown ? 'panelOn' : 'panel'} label={panelShown ? say('패널 닫기') : say('패널 열기')} title={tip(panelShown ? say('패널 닫기') : say('패널 열기'), 'panel')} aria-expanded={panelShown} onClick={() => act('panel')}/>}</div>
         </header>}
         {!(phone && panelOpen) && notices}
         {errors}
         {!layout ? <LoadingChat/> : <Panes pair={pair} drop={tabs.beside}>{sides}</Panes>}
       </main>
-      <aside className={phone ? 'panel sheet' : 'panel'} aria-label={say('패널')} inert={!panelOpen || drawer || now}>
+      <aside className={phone ? 'panel sheet' : 'panel'} aria-label={say('패널')} inert={!panelShown || drawer || now}>
         <div className="grab"/>
         {phone && panelOpen && notices}
-        {panelOpen && !phone && <div {...columns.panelGrip}/>}
+        {panelShown && !big && !phone && <div {...columns.panelGrip}/>}
         <div className="panel-slot" ref={setSlot}/>
       </aside>
       {now && <Overview items={listed(scopedItems, listing).filter(i => !i.at.until)} live={attention} open={peek} setOpen={setPeek} inert={drawer} projects={projects?.data || []} repo={newRepo} selectRepo={selectRepo} write={async text => { (await openNew()).add(text) }}

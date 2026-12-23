@@ -70,13 +70,14 @@ interface PanelProps {
   route: { conversation:string; tab: string; piece: string; session: string | null }
   version: number
   navigate: (path: string) => void
-  close?: () => void
+  /** The buttons at the end of its head. */
+  tools: ReactNode
   connectionError: string
   refresh: () => void
   archive: () => Promise<void>
 }
 
-export function Panel({ accounts, detail, route, version, navigate, close, connectionError, refresh, picker, quick, archive }: PanelProps) {
+export function Panel({ accounts, detail, route, version, navigate, tools, connectionError, refresh, picker, quick, archive }: PanelProps) {
   const task = detail.summary
   const path = taskPath(task.id,route.conversation)
   const active = isRunning(task)
@@ -141,7 +142,7 @@ export function Panel({ accounts, detail, route, version, navigate, close, conne
         catch (e) { setActionError({stage:say('보관'), text:errorText(e)}) }
         finally { setArchiving(false) }
       }}/>}
-      {close && <IconButton name="close" label={say('패널 닫기')} onClick={close} />}</div>
+      {tools}</div>
     {quick}
     <PanelTabs selected={selected} choose={choose}>
       {(task.round > 0 || elapsed || used) && <div className="meta task-meta">
