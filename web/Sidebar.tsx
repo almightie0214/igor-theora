@@ -12,11 +12,12 @@ import { Icon, IconButton } from './icons'
 import { sections, type Section } from './route'
 import { QuotaBars, useNow } from './Quota'
 import { say } from './text'
+import { toast } from './Toast'
 
 interface Props {
   archive: (id: string) => Promise<void>
   conversations: Conversation[]; conversation: string; inbox: boolean
-  project: string; projects: Project[]; selectProject: (project: string) => void
+  project: string; projects: Project[]
   tasks: Task[]; accounts: Account[]; providers: AccountProvider[]; current: string; unread: number
   navigate: (path: string) => void; collapse?: () => void; find?: () => void
 }
@@ -32,11 +33,15 @@ function QuotaMenu({accounts, providers, navigate}: {accounts: Account[]; provid
   const [checking, setChecking] = useState(false)
   const [failure, setFailure] = useState('')
   const [failures, setFailures] = useState<Record<string, string>>({})
+  useActions({recheck: !checking && (() => void recheck().then(done => {if (done) toast(say('한도를 다시 조회했습니다')); else setOpen(true)}))})
   // The new limits arrive through the settings event the server sends after asking the providers.
   async function recheck() {
     setChecking(true); setFailure('')
-    try { setFailures((await request<{errors: Record<string, string>}>('/api/accounts/refresh', {})).errors || {}) }
-    catch (e) { setFailure(errorText(e)) }
+    try {
+      const errors = (await request<{errors: Record<string, string>}>('/api/accounts/refresh', {})).errors || {}
+      setFailures(errors)
+      return !Object.keys(errors).length
+    } catch (e) { setFailure(errorText(e)); return false }
     finally { setChecking(false) }
   }
   useEffect(() => {
@@ -104,7 +109,7 @@ function TaskRow({task: t, current, sub, open}: {task: Task; current: string; su
   </button>
 }
 
-const activeChat = (c: Conversation) => ['working','preparing','asking'].includes(c.status)
+export const activeChat = (c: Conversation) => ['working','preparing','asking'].includes(c.status)
 
 function ConversationRow({c, current, dot, label, navigate, archive, children}: Pick<Props, 'navigate' | 'archive'> & {
   c: Conversation; current: boolean; dot: string; label: string; children: ReactNode
@@ -122,9 +127,10 @@ function ConversationRow({c, current, dot, label, navigate, archive, children}: 
     finally { setBusy(false) }
   }
   // The server's list event moves the row, here and on the other screens.
+  const pinTo = (pinned: boolean) => request(conversationEndpoint(c.id) + '/pin', {pinned}, undefined, 'PUT')
   const togglePin = () => {
     setError('')
-    request(conversationEndpoint(c.id) + '/pin', {pinned: !c.pinned}, undefined, 'PUT').catch(e => setError(errorText(e)))
+    pinTo(!c.pinned).then(() => {if (c.pinned) toast(say('고정을 풀었습니다'), () => pinTo(true))}, e => setError(errorText(e)))
   }
   return <>
     <div className="conv" ref={box} onKeyDown={onKeyDown}>
@@ -137,8 +143,8 @@ function ConversationRow({c, current, dot, label, navigate, archive, children}: 
       </button>
       <IconButton className="pin" name={c.pinned ? 'unpin' : 'pin'} label={(c.title || c.id) + ' ' + pin} title={pin} aria-pressed={!!c.pinned} disabled={busy} onClick={togglePin}/>
       {show && <span className="menu on card archive-menu" role="menu" aria-label={c.title || c.id}>
-        <button role="menuitem" onClick={() => choose(togglePin)}>{pin}</button>
-        <button role="menuitem" onClick={() => choose(archiveChat)}>{say('대화 보관')}</button>
+        <button role="menuitem" onClick={() => choose(togglePin)}><Icon name={c.pinned ? 'unpin' : 'pin'}/>{pin}</button>
+        <button role="menuitem" onClick={() => choose(archiveChat)}><Icon name="archive"/>{say('대화 보관')}</button>
       </span>}
     </div>
     {error && <ErrorBand stage={say('대화')} text={error}/>}
@@ -154,6 +160,8 @@ export function Sidebar(props: Props) {
   const [filter, setFilter] = useState<keyof typeof filters>('all')
   const {grouped, save} = usePreferences()
   const [closed, setClosed] = useState<Record<string, boolean>>({})
+  // How many of the latest conversations are listed. The ones that need a look stay whatever their age.
+  const [listing, setListing] = useState(20)
   const scoped = project ? tasks.filter(t => t.repo === project) : tasks
   // The same link the conversation's own Task list uses, so a Task for another project still sits under the conversation that registered it.
   const rows = props.conversations.filter(c => !c.archived).map(c => ({c, kids: tasks.filter(t => t.origin_conversation === c.id || t.id === c.task).sort((a,b) => taskNumber(a) - taskNumber(b))}))
@@ -168,7 +176,7 @@ export function Sidebar(props: Props) {
   const canGroup = !project && new Set(rows.map(r => groupOf(r.c))).size > 1
   const attention = rows.filter(({c,kids}) => c.unread || c.status === 'asking' || c.status === 'error' || kids.some(isStopped))
   const shown = filter === 'attention' ? attention : filter === 'active' ? rows.filter(({c,kids}) => activeChat(c) || kids.some(isRunning)) :
-    rows.filter(({c,kids}, i) => i < 20 || c.pinned || c.id === props.conversation || kids.some(needsLook))
+    rows.filter(({c,kids}, i) => i < listing || c.pinned || c.id === props.conversation || kids.some(needsLook))
   const pinned = shown.filter(r => r.c.pinned)
   const regular = shown.filter(r => !r.c.pinned)
   const groups = new Map<string, typeof rows>()
@@ -202,9 +210,8 @@ export function Sidebar(props: Props) {
   }
   return <nav className="side" aria-label={say('옆 막대')}>
     <div className="proj">{props.collapse && <IconButton name="side" label={say('옆 막대 접기')} title={tip(say('옆 막대 접기'), 'side')} onClick={props.collapse} />}
-      <label className="pick"><select aria-label={say('프로젝트 고르기')} value={project} onChange={e => props.selectProject(e.target.value)}>
-        <option value="">{say('전체')}</option>{props.projects.map(p => <option key={p.repo} value={p.repo}>{p.name}</option>)}
-      </select></label>
+      <button type="button" className="projbtn" aria-haspopup="dialog" title={tip(say('프로젝트 고르기'), 'project')} onClick={() => act('project')}>
+        <Icon name="folder"/><span>{project ? projectName(props.projects, project) : say('모든 프로젝트')}</span></button>
       {canGroup && <IconButton name="folders" label={say('프로젝트별 묶기')} aria-pressed={grouped} onClick={() => save({grouped: !grouped})}/>}
     </div>
     <button className={'srow big ' + (!current && !props.conversation && !props.inbox ? 'cur' : '')} onClick={() => navigate('/')}><Icon name="newc"/><span className="t">{say('새 대화')}</span></button>
@@ -228,6 +235,7 @@ export function Sidebar(props: Props) {
         </button>
         {!closed[repo] && list.map(row)}
       </Fragment>) : regular.map(row)}
+      {filter === 'all' && rows.length > Math.max(listing, shown.length) && <button className="srow older" onClick={() => setListing(listing + 20)}>{say('이전 대화 더 보기')}</button>}
       {!shown.length && filter !== 'all' && <p className="dim" role="status">{say('조건에 맞는 대화가 없습니다')}</p>}
     </div>
     <div className="sfoot"><QuotaMenu accounts={props.accounts} providers={props.providers} navigate={navigate}/></div>

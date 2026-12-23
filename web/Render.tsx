@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactN
 import { conversationEndpoint, errorText, request } from './api'
 import { downloadText } from './download'
 import { IconButton } from './icons'
+import { Loading } from './Loading'
 import { say } from './text'
 
 /** A drawing the assistant made with show_visual: the conversation view names it by event id and title. */
@@ -28,7 +29,7 @@ function useDrawing(conversation: string, id: number) {
 }
 
 function Pending({error}: {error?: string}) {
-  return error ? <div role="alert" className="interp">{error}</div> : <div className="dim" role="status">{say('읽는 중…')}</div>
+  return error ? <div role="alert" className="interp">{error}</div> : <Loading/>
 }
 
 // No network, no console cookies or API: an opaque origin (no allow-same-origin) and a policy that only runs inline code.

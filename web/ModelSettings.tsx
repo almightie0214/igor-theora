@@ -7,6 +7,7 @@ import { OrderHandle, reordered } from './SettingsControls'
 import { byCompany, checkUsedModels, connections, UsedModels, useUsedModels, type UsedModel } from './UsedModels'
 import { ContextDialog, ModelPicker, modelLabel, providerWindow, sameModel, shortWindow, type Model, type Target } from './ModelPicker'
 import './models.css'
+import { Loading } from './Loading'
 import { say } from './text'
 
 const roles = ['orchestrator','implementer','reviewer','reader','assistant','judge'] as const
@@ -220,7 +221,7 @@ export function ModelSettings({version, refresh, accounts}: {version: number; re
     <UsedModels list={used} providers={providers} refresh={refresh}/>
     {result?.error && <p className="banner err" role="alert">{result.error}</p>}
     {catalog?.error && <p className="banner err" role="alert">{catalog.error}</p>}
-    {!settings || !displayed ? !result?.error && <p role="status">{say('모델 설정을 읽는 중…')}</p> : <>
+    {!settings || !displayed ? !result?.error && <Loading label={say('모델 설정을 읽는 중…')}/> : <>
       {roles.map(role => <ModelGroup key={role} role={role} targets={displayed[role]} providers={providers} models={models}
         used={used?.data?.models.filter(m => m.used)} usedFailure={used?.error} place={(next,original) => place(role,next,original)}
         problems={settings.judge_problems} skipped={settings.target_problems?.[role]} error={errors[role]} edit={(kind,original) => setEditing({kind,role,original})}

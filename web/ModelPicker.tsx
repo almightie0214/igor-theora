@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { errorText, request, type AccountProvider } from './api'
 import { IconButton } from './icons'
 import { SettingsDialog } from './SettingsControls'
+import { Loading } from './Loading'
 import { say } from './text'
 
 export type Target = {provider: string; model: string; effort: string; service_tier?: string; context_window?: number}
@@ -109,7 +110,7 @@ export function ModelPicker({title, original, providers, models, targets, change
         <div className="model-options-head"><h3>{p.name}</h3>
           <IconButton name="refresh" label={say('{name} 모델 다시 조회', {name: p.name})} disabled={p.loading} onClick={() => void load(p.id)}/></div>
         {p.error && <p role="alert" className="model-error">{p.error}</p>}
-        {p.loading && <p role="status" className="s-note">{say('모델 목록을 읽는 중…')}</p>}
+        {p.loading && <Loading label={say('모델 목록을 읽는 중…')}/>}
         <div role="listbox" aria-label={say('{name} 모델', {name: p.name})}>{filtered.map(m => option(m.model,modelLabel(m.model,p.id),m.context_window))}</div>
       </section>
     })}

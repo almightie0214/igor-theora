@@ -1,4 +1,5 @@
 import { createContext, createElement, Fragment, lazy, memo, Suspense, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useAnnounce } from '@astryxdesign/core/hooks'
 import type { MarkedToken, Token, Tokens } from 'marked'
 import { conversationEndpoint } from './api'
 import { CodeBlock, Live } from './CodeBlock'
@@ -146,6 +147,22 @@ export const Markdown = memo(function Markdown({text}: {text: string}) {
   return <Notes value={notes}><div className="markdown"><Blocks tokens={tokens}/>
     {!!notes.length && <div className="fnotes">{notes.map(note => <div key={note.id} data-note={note.id}>{note.id}. <Inline tokens={note.tokens}/></div>)}</div>}</div></Notes>
 })
+
+/** Tells a screen reader the answer being written a paragraph at a time: letter by letter it would never finish a sentence. */
+export function ReadAloud({text, ended}: {text: string; ended: boolean}) {
+  const announce = useAnnounce()
+  // Paragraphs that came before this page did are not read out.
+  const told = useRef(Math.max(0, text.lastIndexOf('\n\n')))
+  useEffect(() => {
+    // A reply begun again replaces the words told so far.
+    if (text.length < told.current) told.current = 0
+    const end = ended ? text.length : text.lastIndexOf('\n\n')
+    if (end <= told.current) return
+    announce(read(text.slice(told.current, end)).map(token => plain([token])).join('\n').trim())
+    told.current = end
+  }, [text, ended, announce])
+  return null
+}
 
 const pace = {letter: 28, word: 55, paragraph: 100}
 /** Where the shown words end next. The further the model is ahead, the longer the step, so the screen never falls far behind. */

@@ -5,10 +5,11 @@ import { taskDot, toolName, type Answer, type Item, type Pending, type ToolCall,
 import { useNow } from './Quota'
 import { ago, Clock, dayLabel, duration, failureName, stageNames, timeOf, type Detail } from './detail'
 import { VisibleClock } from './VisibleClock'
-import { CopyButton, copyWords, Icon, IconButton, useCopy } from './icons'
+import { useActions } from './actions'
+import { CopyButton, Icon, IconButton } from './icons'
 import { FileChips } from './FileChips'
 import { ImageViewer } from './ImageViewer'
-import { LiveMarkdown, Markdown } from './Markdown'
+import { LiveMarkdown, Markdown, ReadAloud } from './Markdown'
 import { toHtml } from './marks'
 import { useMenu } from './menu'
 import { FileLink, OpenFile } from './FileLink'
@@ -21,6 +22,7 @@ import { useRead } from './useRead'
 import { ChatOutline } from './ChatOutline'
 import type { AddComment } from './Code'
 import type { StreamPart } from './events'
+import { copyAndSay } from './Toast'
 import { TurnChanges } from './TurnChanges'
 import { say } from './text'
 
@@ -164,14 +166,13 @@ function Folded({children}: {children: ReactNode}) {
 /** The other ways to copy an answer. last is the newest answer, when this is an older one. */
 function MoreCopies({text,last,address}: {text: string; last?: string; address: string}) {
   const {show,setShow,box,onKeyDown} = useMenu<HTMLSpanElement>()
-  const {done,failure,copy} = useCopy()
   const choose = (...words: [string,string?]) => {
     setShow(false)
     box.current?.querySelector<HTMLElement>('[aria-haspopup=menu]')?.focus()
-    void copy(() => copyWords(...words))
+    void copyAndSay(...words)
   }
   return <span className="more-copies" ref={box} onKeyDown={onKeyDown}>
-    <IconButton name={done ? 'check' : 'more'} className={done ? 'done' : ''} label={say('다르게 복사')} aria-haspopup="menu" aria-expanded={show} onClick={() => setShow(!show)}/>{failure}
+    <IconButton name="more" label={say('다르게 복사')} aria-haspopup="menu" aria-expanded={show} onClick={() => setShow(!show)}/>
     {show && <span className="menu on card" role="menu" aria-label={say('다르게 복사')}>
       <button role="menuitem" onClick={() => choose(text,toHtml(text))}><Icon name="copy"/>{say('서식 있는 글로 복사')}</button>
       {last !== undefined && <button role="menuitem" onClick={() => choose(last)}><Icon name="copy"/>{say('마지막 답만 복사')}</button>}
@@ -309,6 +310,7 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
   }
   closeRun()
   const lastAnswer = shown.findLast(it => it.kind === 'assistant')
+  useActions({copyAnswer: lastAnswer && (() => {const text = passage.get(lastAnswer)!; void copyAndSay(text,toHtml(text))})})
   function messageMeta(it: DisplayItem) {
     return <span className="message-meta">
       <time dateTime={it.recorded_at}>{timeOf(it.recorded_at)}{it === latest && <Elapsed at={it.recorded_at}/>}</time>
@@ -388,7 +390,7 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
           {rows}
           {view.sent.map(it => <div key={'sent-'+it.seq}>{content(it,true)}</div>)}
           {/* Each message the agent writes between tool calls is its own paragraph, with when it began. */}
-          {stream.map((p,i) => <div className="msg" key={i}><LiveMarkdown text={p.text}/><span className="message-meta">
+          {stream.map((p,i) => <div className="msg" key={i}><LiveMarkdown text={p.text}/><ReadAloud text={p.text} ended={p.ended !== undefined}/><span className="message-meta">
             <time dateTime={p.at}>{timeOf(p.at)}</time><CopyButton text={p.text} label={say('답변 복사')}/></span></div>)}
           {working && <div className="working">
             <i className="dot run pulse"/><div>

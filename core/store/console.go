@@ -16,8 +16,10 @@ type Project struct {
 	Name string `json:"name"`
 }
 
+// Projects lists the one used last first.
 func (s *Store) Projects() ([]Project, error) {
-	return readRows(s.db, "SELECT repo FROM tasks UNION SELECT repo FROM conversations UNION SELECT repo FROM item_lifetimes WHERE archived_at IS NOT NULL ORDER BY repo", func(r *sql.Rows, p *Project) error {
+	return readRows(s.db, `SELECT coalesce(t.repo,c.repo,i.repo) AS project FROM item_lifetimes i LEFT JOIN tasks t ON t.id=i.id LEFT JOIN conversations c ON c.id=i.id
+ WHERE project IS NOT NULL GROUP BY project ORDER BY max(i.opened_at) DESC,project`, func(r *sql.Rows, p *Project) error {
 		err := r.Scan(&p.Repo)
 		p.Name = filepath.Base(p.Repo)
 		return err

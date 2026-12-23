@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState, type PointerEvent, type ReactNode 
 import { downloadText } from './download'
 import { CopyButton, Icon, IconButton, type Shape } from './icons'
 import { say } from './text'
+import { toast } from './Toast'
 
 const Chart = lazy(() => import('./Chart'))
 
@@ -55,8 +56,10 @@ export function Table({head, rows, align}: {head: Cell[]; rows: Cell[][]; align:
     if (!picked) return
     const copy = (e: ClipboardEvent) => {
       if (String(getSelection())) return
-      e.clipboardData!.setData('text/plain', tabbed(shown.map((row, r) => row.filter((_, c) => inPick(r, c))).filter(row => row.length)))
+      const cells = shown.map((row, r) => row.filter((_, c) => inPick(r, c))).filter(row => row.length)
+      e.clipboardData!.setData('text/plain', tabbed(cells))
       e.preventDefault()
+      toast(say('칸 {n}개를 복사했습니다', {n: cells.flat().length}))
     }
     const drop = () => setPicked(undefined)
     document.addEventListener('copy', copy)

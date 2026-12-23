@@ -213,25 +213,10 @@
 }
 .modal-head{display:flex;align-items:center;justify-content:space-between;margin:0 0 6px}
 .modal-head h3{font-size:14px;font-weight:600;margin:0}
-/* project chooser: a bordered path field, then one two-line row per choice (name, then where it is) */
-.project-list{display:flex;flex-direction:column;gap:2px;font-size:13px}
-.project-pick{display:flex;flex-direction:column;align-items:flex-start;gap:1px;width:100%;padding:7px 10px;border:0;border-radius:8px;background:transparent;color:var(--ink);text-align:left;cursor:pointer;font:inherit}
-.project-pick:hover,.project-pick:focus-visible{background:var(--hover)}
-.project-pick.cur{background:var(--sel)}
-.project-pick b{font-weight:500;line-height:18px}
-.project-pick small{font-size:12px;line-height:16px;color:var(--muted);overflow-wrap:anywhere}
-.project-pick .project-repo{font-family:var(--mono);font-size:11.5px}
-.project-list>.input-error{margin:0 2px 6px;font-size:12px}
-.project-list>button~.folders{border-top:1px solid var(--line);margin-top:6px;padding-top:6px}
-.project-path{display:flex;align-items:center;gap:6px;margin-bottom:8px;padding-bottom:10px;border-bottom:1px solid var(--line)}
-.project-path input{flex:1;min-width:0;height:32px;padding:0 10px;border:1px solid var(--line-strong);border-radius:6px;background:var(--raised);color:var(--ink);font:13px var(--sans)}
-.project-path input::placeholder{color:var(--muted)}
-.project-path input:focus{outline:2px solid var(--accent-fg);outline-offset:-1px}
-.project-path .btn:disabled{opacity:.5;cursor:default}
-.project-path~.folders{border-bottom:1px solid var(--line);margin-bottom:6px;padding-bottom:6px}
 .fhead{display:flex;align-items:center;gap:6px}
 .fpath{flex:1;min-width:0;font:12px var(--mono);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left}
-.folders ul{list-style:none;margin:4px 0 0;padding:0;max-height:50dvh;overflow:auto}
+.folders{display:flex;flex-direction:column;min-height:0;padding:8px}
+.folders ul{list-style:none;margin:4px 0 0;padding:0;overflow:auto}
 .folders li{display:grid;grid-template-columns:1fr 28px;align-items:center}
 .fname{flex:1;min-width:0;display:flex;align-items:center;gap:6px;height:28px;padding:0 4px;border:0;border-radius:6px;background:transparent;color:var(--soft);text-align:left;cursor:pointer;font:inherit;font-size:13px}
 .fname:hover{background:var(--hover)}
@@ -306,7 +291,7 @@
   .frame>.sheet{position:absolute;inset:calc(28px + env(safe-area-inset-top)) 0 0;grid-area:auto}
   .sheet .ptab{flex:1}
   .sheet .ptabs .meta{display:none}
-  .toolsum,.permission-line,.ctx,.pickb,.limdot,.stashrow .go,.project-list button,.fname,.todo-list label,.permit label,.permit input:not([type=checkbox]),.card-acts .btn,.folded .go{min-height:44px}
+  .toolsum,.permission-line,.ctx,.pickb,.limdot,.stashrow .go,.fname,.todo-list label,.permit label,.permit input:not([type=checkbox]),.card-acts .btn,.folded .go{min-height:44px}
   .folders li{grid-template-columns:1fr 44px}
 }
 

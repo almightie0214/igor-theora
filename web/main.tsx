@@ -31,8 +31,11 @@ import { readRoute, screenKey, type Section } from './route'
 import { errorText, isStopped, loginNotice, onLoginRequired, type AccountList, type Project, type Task, conversationEndpoint, conversationPath, panelPath, request, taskPath, isRunning, taskEndpoint } from './api'
 import { theme } from './theme'
 import { Tips } from './Tips'
+import { Toast, toast } from './Toast'
+import { beep } from './sound'
+import { Loading, LoadingChat } from './Loading'
 import { connectEvents, streamParts, type StreamPart } from './events'
-import { Sidebar } from './Sidebar'
+import { activeChat, Sidebar } from './Sidebar'
 import { Panel, ErrorBand } from './Panel'
 import { PermissionSettings } from './PermissionSettings'
 import { ModelSettings } from './ModelSettings'
@@ -59,6 +62,7 @@ import type { HelpTab } from './Help'
 
 const Find = lazy(() => import('./Find'))
 const Help = lazy(() => import('./Help'))
+const Projects = lazy(() => import('./Projects'))
 // While the panel slides shut it keeps showing what it showed when it was last open.
 const Keep = memo(({children}: {open: boolean; children: ReactNode}) => children, (_, next) => !next.open)
 
@@ -84,7 +88,7 @@ function App({desktop}: {desktop: boolean}) {
   const [collapsed, setCollapsed] = useState(false)
   const [drawer, setDrawer] = useState(false)
   // The window over the screen: a kind of finding, or a part of the help.
-  const [over, setOver] = useState<'' | FindKind | HelpTab>('')
+  const [over, setOver] = useState<'' | 'projects' | FindKind | HelpTab>('')
   const [dragging, setDragging] = useState<'' | 'side' | 'panel'>('')
   const [preferred, setPreferred] = useState(() => Number(readPreference('theora.panel.width')) || 500)
   const [sideWidth, setSideWidth] = useState(() => sideClamp(Number(readPreference('theora.side.width')) || 288))
@@ -200,6 +204,15 @@ function App({desktop}: {desktop: boolean}) {
     const count = appUnread + allTasks.reduce((n, t) => n + (t.unread || 0), 0)
     document.title = [(allConversations?.data || convList).some(c => c.status === 'asking') && '!', allTasks.some(isRunning) && '●', count > 0 && '(' + count + ')', 'Theora'].filter(Boolean).join(' ')
   }, [appUnread,tasks?.data,conversations?.data,allConversations?.data])
+  // Tells by ear that a conversation has begun to wait for the person.
+  const everyChat = project ? allConversations?.data : conversations?.data
+  const asking = everyChat?.filter(c => c.status === 'asking').map(c => c.id).join('\n')
+  const asked = useRef(asking)
+  useEffect(() => {
+    const before = asked.current?.split('\n')
+    asked.current = asking
+    if (preferences.sound && before && asking?.split('\n').some(id => id && !before.includes(id))) beep()
+  }, [asking])
   const phone = viewWidth < 760
   const chatTasks = view ? view.tasks.map(t => allTasks.find(row => row.id === t.id) || t) : selected ? [selected] : []
   // An archived Task opens only when the person picks it: opening restores it.
@@ -330,8 +343,13 @@ function App({desktop}: {desktop: boolean}) {
   useEscape(overlaySide && drawer, () => setDrawer(false))
   const openSidebar = () => { if (overlaySide) setDrawer(true); else setCollapsed(false) }
   const collapse = () => overlaySide ? setDrawer(false) : setCollapsed(true)
-  const toggle = (next: FindKind | HelpTab) => { setDrawer(false); setOver(v => v === next ? '' : next) }
+  const toggle = (next: 'projects' | FindKind | HelpTab) => { setDrawer(false); setOver(v => v === next ? '' : next) }
   const find = () => toggle('all')
+  function selectProject(repo: string) {
+    setOver(''); setProject(repo)
+    if (repo) chooseRepo(repo)
+    if (repo && repo !== (view?.repo || selected?.repo) && !route.inbox) navigate('/')
+  }
   const drag = useRef({ x: 0, width: 0, pointer: -1 })
   function resize(value: number) {
     const next = panelWidth(value, viewWidth, sidebarWidth)
@@ -382,14 +400,22 @@ function App({desktop}: {desktop: boolean}) {
   const error = tasks?.error || projects?.error || accounts?.error || conversations?.error || chat?.error
   const repo = view?.repo || selected?.repo || project || (draftRepo ?? projects?.data?.[0]?.repo ?? '')
   const repoName = view?.playground ? say('플레이그라운드') : projects?.data?.find(p => p.repo === repo)?.name || repo.split(/[\\/]/).pop()
-  const chatTitle = view?.title || route.conversation || (route.id ? route.id+' '+(selected?.title || '') : say('새 대화'))
+  const chatTitle = view?.title || everyChat?.find(c => c.id === conv)?.title || route.conversation || (route.id ? route.id+' '+(selected?.title || '') : say('새 대화'))
   const titleTask = !conv || (phone && routeOpen && !cardOpen) ? selected : undefined
   const refreshAll = () => {refresh(); refreshChat(); refreshDetail(); setListVersion(v=>v+1)}
   async function archive(kind: 'task' | 'conversation', id: string) {
-    await request((kind === 'task' ? taskEndpoint(id) : conversationEndpoint(id)) + '/archive', {})
-    const current = readRoute()
-    if ((kind === 'task' ? current.id : current.conversation) === id) navigate('/')
+    const endpoint = kind === 'task' ? taskEndpoint(id) : conversationEndpoint(id)
+    await request(endpoint + '/archive', {})
+    const current = readRoute(), here = location.pathname + location.search
+    const shown = (kind === 'task' ? current.id : current.conversation) === id
+    if (shown) navigate('/')
     refreshArchives()
+    toast(kind === 'task' ? say('{id} Task를 보관했습니다', {id}) : say('‘{name}’ 대화를 보관했습니다', {name: (allConversations?.data || convList).find(c => c.id === id)?.title || id}), async () => {
+      // Opening an archived one brings it back.
+      await request(endpoint)
+      refreshArchives()
+      if (shown) navigate(here)
+    })
   }
   const cleanupError = health?.data?.cleanup_error && <div><ErrorBand stage={say('자료 정리')} text={health.data.cleanup_error}/>{health.data.grants?.map(g => <div key={g.ticket} className="cleanup-grant source-text"><code>{g.path}</code><GrantAccess {...g}/></div>)}</div>
   const notices = <>
@@ -413,6 +439,8 @@ function App({desktop}: {desktop: boolean}) {
   const nextStopped = stopped[(stopped.findIndex(t => t.id === route.id) + 1) % stopped.length]
   useActions({
     find, findAction: () => toggle('actions'), findFile: !!view && (() => toggle('files')),
+    project: () => toggle('projects'),
+    archive: !!view && !activeChat(view) && (() => void archive('conversation', view.id).catch(e => toast(errorText(e)))),
     newChat: () => navigate('/'), inbox: () => navigate('/inbox'),
     nextStopped: nextStopped && (() => navigate(taskPath(nextStopped.id, nextStopped.origin_conversation))),
     prevArea: () => moveArea(-1), nextArea: () => moveArea(1),
@@ -463,7 +491,7 @@ function App({desktop}: {desktop: boolean}) {
       <Todos key={view?.id} id={view?.id || ''} items={view?.todos || []} refresh={refreshAll} jump={seq => jumpToWord(seq,true)}/></> :
     panelDetail ? <Panel accounts={accounts?.data?.accounts || []} key={route.id} quick={quick} picker={picker(taskChoice(panelDetail.summary))} detail={panelDetail} route={route} version={detailVersion}
       navigate={navigate} archive={() => archive('task',route.id)} close={desktop ? undefined : togglePanel} connectionError={connectionError} refresh={refreshAll}/> :
-    <><header className="phead"><span className="panel-load" role="status">{detail?.error || say('Task를 읽는 중…')}</span>{closePanel}</header>{quick}</>
+    <><header className="phead"><span className="panel-load" role="status">{detail?.error}</span>{closePanel}</header>{quick}{!detail?.error && <Loading label={say('Task를 읽는 중…')}/>}</>
   return <InternationalizationProvider locale={locale} messages={{'ko-KR': koKR}}><Theme theme={theme} mode={mode}><PreferencesContext value={preferences}>
     {desktop && <TitleBar controls={{
       sideVisible, toggleSide:sideVisible ? collapse : openSidebar, find,
@@ -477,7 +505,6 @@ function App({desktop}: {desktop: boolean}) {
       <div className="side-wrap" inert={!sideVisible}>
         <Sidebar archive={id => archive('conversation', id)} conversations={convList} conversation={route.conversation} inbox={route.inbox} project={project} projects={projects?.data || []} tasks={allTasks}
           accounts={accounts?.data?.accounts || []} providers={accounts?.data?.providers || []} current={route.id} unread={unread}
-          selectProject={repo => { setProject(repo); if (repo) chooseRepo(repo); if (repo && repo !== (view?.repo || selected?.repo) && !route.inbox) navigate('/') }}
           navigate={navigate} collapse={desktop ? undefined : collapse} find={desktop ? undefined : find} />
       </div>
       {sideVisible && !overlaySide && <div className="side-grip" role="separator" aria-label={say('옆 막대 폭 (끌거나 ←/→)')} aria-orientation="vertical"
@@ -497,12 +524,13 @@ function App({desktop}: {desktop: boolean}) {
         {cleanupError}
         {canvasError && <ErrorBand stage={say('캔버스에 넣기')} text={canvasError}/>}
         {(error || detail?.error || seenError || preferences.error) && <div className="banner err" role="alert">{error || detail?.error || seenError || preferences.error}</div>}
+        {conv && !view && !chat?.error && <LoadingChat/>}
         {view && <Chat key={'chat-'+view.id} view={view} tasks={chatTasks} current={panelOpen && !cardOpen ? route.id : ''} openFile={conv ? openFile : undefined} visual={conv ? visualActions : undefined} open={chooseTask}
           filesVersion={filesVersion} navigate={navigate} jumpToWord={jumpToWord}
           commandOutput={commandOutput} stream={live.id === view.id ? live.parts : view.stream} refresh={refreshAll} anchor={location.hash} jump={jump} addComment={addComment}/>}
         {view?.status === 'error' && <div className="ccol err-col"><div><ErrorBand stage={say('대화')} text={view.error || say('대화 오류')}/></div></div>}
         {(!route.conversation || view) && (!route.id || selected && !selected.archived || view) && <Composer version={version} listVersion={listVersion} key={view?.id || selected?.id || 'new'} view={view} cli={view ? undefined : selected}
-          conversations={allConversations?.data || convList} accounts={accounts?.data} draft={draft} openComment={openComment}
+          conversations={allConversations?.data || convList} listed={!!conversations?.data && !!projects?.data} accounts={accounts?.data} draft={draft} openComment={openComment}
           projects={projects?.data || []} project={repo} selectRepo={chosen => {chooseRepo(chosen); if (project) setProject(chosen)}} navigate={navigate} refresh={refreshAll} setCard={setCard} openCard={openCard}/>}
       </main> : <div className="main" inert={overlaySide && drawer}>
         {notices}
@@ -537,9 +565,11 @@ function App({desktop}: {desktop: boolean}) {
           <GeneralSettings version={resetVersion+archiveVersion} refresh={refreshArchives}/>}
       </SettingsModal>}
       {over && <Suspense fallback={null}>{over === 'keys' || over === 'guide' ? <Help tab={over} choose={setOver} ask={ask} close={() => setOver('')}/> :
+        over === 'projects' ? <Projects projects={projects?.data || []} chosen={project} none={{name: say('모든 프로젝트'), icon: 'folders'}} pick={selectProject} close={() => setOver('')}/> :
         <Find start={over} conversations={convList} tasks={scoped} projects={projects?.data || []} repo={view?.repo || ''} openFile={openFile} close={() => setOver('')} navigate={navigate}/>}</Suspense>}
       <Tips/>
     </div>
+    <Toast/>
   </PreferencesContext></Theme></InternationalizationProvider>
 }
 // Only the main window's login carries this fragment. Keep it in that top-level

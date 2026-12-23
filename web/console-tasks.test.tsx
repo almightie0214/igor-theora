@@ -99,9 +99,8 @@ it('프로젝트 전체 시작과 정지는 확인한 Task만 처리하고 실�
   await open('/')
   await element('nav button', task.title)
   expect(document.querySelector('nav [aria-label="Task 전체 시작"], nav [aria-label="Task 전체 정지"]')).toBeNull()
-  const project = await element('select[aria-label="프로젝트 고르기"]') as HTMLSelectElement
-  project.value = task.repo
-  project.dispatchEvent(new Event('change', {bubbles: true}))
+  ;(await button('모든 프로젝트')).click()
+  ;(await element('[role=option]', task.repo)).click()
   ;(await button('Task 전체 시작')).click()
   let dialog = await element('dialog', retry.id)
   expect(dialog.textContent).toContain(task.title)

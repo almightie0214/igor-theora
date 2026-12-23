@@ -326,12 +326,16 @@ it('behavior 82: only the open conversation streams and a retry replaces its pro
   sendEvent('delta', {conversation: 'spring', restart: true, text: 'Revised reply'})
   await element('main p', 'Revised reply')
   expect(document.querySelector('main')?.textContent).not.toContain('Starting the draft')
+  // A screen reader hears each paragraph once it is whole.
+  sendEvent('delta', {conversation: 'spring', text: '\n\n**Second** part'})
+  await element('[aria-live=polite]', 'Revised reply')
   // The finished reply stays in sight until the conversation has been read with it.
   let arrive = () => {}
   reply('/api/conversations/spring', () => new Promise<Response>(resolve => { arrive = () => resolve(Response.json(view)) }))
   sendEvent('turn', {conversation: 'spring', role: 'assistant'})
   await new Promise(resolve => setTimeout(resolve, 50))
   await element('main p', 'Revised reply')
+  await element('[aria-live=polite]', 'Second part')
   const view = {...plain, stream: [], items: [{id: 1, kind: 'assistant', text: 'Revised reply', recorded_at: stamp}]}
   arrive()
   await element('#item-1', 'Revised reply')
@@ -1309,13 +1313,17 @@ it('사이드바는 대화 아래에 그 대화의 Task를 묶어 보이고, 대
   }))})
   for (let i = 0; i < 20; i++) conversation({id: 'later' + i, title: 'Later ' + i})
   await open('/')
+  await button('이전 대화 더 보기')
   const row = await element('nav button', running.id)
   expect(Array.from(row.children, node => node.textContent)).toEqual([running.id, running.title, '회차 2', ''])
   // One list: the Task no conversation holds first, then each conversation with its Tasks in the order they were registered.
   // Past the newest twenty conversations, only the one with a running Task stays.
   expect(Array.from(document.querySelectorAll('.task-scroll .shead, .task-scroll .srow'), node =>
     (node.classList.contains('sub') ? '- ' : '') + (node.querySelector('.task-id') || node.querySelector('.t') || node).textContent)
-    .filter(text => !text.startsWith('Later'))).toEqual(['대화 없는 Task', stopped.id, '대화', 'Spring planting', '- T-6', '- T-8', '- T-10'])
+    .filter(text => !text.startsWith('Later'))).toEqual(['대화 없는 Task', stopped.id, '대화', 'Spring planting', '- T-6', '- T-8', '- T-10', '이전 대화 더 보기'])
+  ;(await button('이전 대화 더 보기')).click()
+  await element('nav button', 'Old notes')
+  expect(document.querySelector('nav')?.textContent).not.toContain('이전 대화 더 보기')
   expect((await element('nav button', kept.id)).textContent).toContain('보관됨')
   const ended = await element('nav button', stopped.id)
   expect(ended.children).toHaveLength(4)
@@ -1393,6 +1401,17 @@ it('읽던 화면을 유지하면서 목록에서 우클릭한 다른 대화만 
   ;(await element('nav [role=menuitem]', '대화 보관')).click()
   await vi.waitFor(() => expect(document.querySelector('nav')?.textContent).not.toContain('Winter'))
   expect(location.pathname).toBe(chat)
+  // Opening an archived conversation brings it back, and so does the notice.
+  reply('/api/conversations/winter', () => {
+    conversation({id:'winter', title:'Winter'})
+    return Response.json({})
+  })
+  await element('[role=status]', '‘Winter’ 대화를 보관했습니다')
+  ;(await button('실행 취소')).click()
+  await element('nav button', 'Winter')
+  await rightClickChat('Winter')
+  ;(await element('nav [role=menuitem]', '대화 보관')).click()
+  await vi.waitFor(() => expect(document.querySelector('nav')?.textContent).not.toContain('Winter'))
   await element('nav .srow.cur','Spring planting')
   ;(await element('nav button','찾기')).click()
   write(await element('[role=combobox][aria-label="찾기"]') as HTMLInputElement,'win')
@@ -1753,16 +1772,14 @@ it('새 대화에서 전체 권한을 고르면 그 대화를 만들 때 적용�
   const modes = await choices('권한 모드')
   expect(modes.map(row => row.textContent)).toEqual(['묻기','자동','전체 권한'])
   expect(modes.at(-1)!.title).toContain('격리 없이 사용자 권한으로 실행')
-  // A typed or pasted path picks in one press; outside the Windows app the folder list opens from 찾아보기.
+  // A typed or pasted path can be opened as it stands; outside the Windows app the folder list opens in the same window.
   reply('/api/folders?path=%2Fwork', {path:'/work', parent:'/', folders:[]})
   ;(await element('button.ctx')).click()
-  const path = await element('input[aria-label="폴더 경로"]') as HTMLInputElement
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(path, ' /work ')
-  path.dispatchEvent(new Event('input', {bubbles:true}))
-  ;(await button('열기')).click()
+  write(await element('[role=combobox][aria-label="프로젝트 찾기"]') as HTMLInputElement, ' /work ')
+  ;(await element('[role=option]', '/work 열기')).click()
   await element('button.ctx b','work')
   ;(await element('button.ctx')).click()
-  ;(await button('찾아보기…')).click()
+  ;(await element('[role=option]', '다른 폴더 열기…')).click()
   ;(await button('notes 고르기')).click()
   await element('button.ctx b','notes')
   modes.at(-1)!.click()
@@ -1801,13 +1818,13 @@ it('프로젝트 없이 새 대화를 시작하고, Windows 앱에서는 시스�
     window.theoraDesktop = {quit:false, startup:false, repairing:'', helper:'', registration:'', connectionError:''}
     window.dispatchEvent(new Event('theora-desktop'))
     ctx.click()
-    ;(await button('찾아보기…')).click()
+    ;(await element('[role=option]', '다른 폴더 열기…')).click()
     await vi.waitFor(() => expect(sent).toContain('pick-folder '))
     expect(document.querySelector('.folders')).toBeNull()
     window.dispatchEvent(new CustomEvent('theora-folder', {detail:{path:'C:\\work\\book'}}))
     await element('button.ctx b','book')
     ;(await element('button.ctx')).click()
-    ;(await button('플레이그라운드 프로젝트 없이 이 대화만의 빈 폴더에서 시작')).click()
+    ;(await element('[role=option]', '프로젝트 없이 이 대화만의 빈 폴더에서 시작')).click()
     await element('button.ctx b','플레이그라운드')
     const input = await element('textarea[aria-label="메시지"]') as HTMLTextAreaElement
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, '실험해 보자')

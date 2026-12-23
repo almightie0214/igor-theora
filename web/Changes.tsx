@@ -7,6 +7,7 @@ import { rowTime, timeOf } from './detail'
 import { useRead } from './useRead'
 import type { TurnStart } from './conversation'
 import { useMenu } from './menu'
+import { Loading } from './Loading'
 import { say } from './text'
 
 type Counts = { at?: string; path: string; added: number | null; deleted: number | null; large?: boolean }
@@ -47,7 +48,7 @@ function TaskPatch({ path, file }: { path: string; file: string }) {
     }
     return groups
   }, [patch])
-  return <>{!snap && <div className="dim" role="status">{say('읽는 중…')}</div>}{snap?.error && <div role="alert" className="interp">{snap.error}</div>}
+  return <>{!snap && <Loading/>}{snap?.error && <div role="alert" className="interp">{snap.error}</div>}
     {!!blocks.length && <div className="hunk" role="region" aria-label={say('{file} 변경', {file})}>{blocks.map((b, i) =>
       <div className={b.kind} key={i}>{b.kind !== 'h' && <><span className="n">{b.numbers.join('\n')}</span><span>{b.signs.join('\n')}</span></>}
         <span>{b.lines.join('\n')}</span></div>)}</div>}
@@ -79,7 +80,7 @@ export function Changes({ task, piece, version }: { task: string; piece: string;
   const path = taskEndpoint(task) + '/diff' + (piece ? '?' + new URLSearchParams({piece}) : '')
   const read = useRead<Comparison>(path, version)
   const diff = read?.data
-  return <>{!read && <div role="status" className="dim">{say('읽는 중…')}</div>}{read?.error && <div role="alert" className="interp">{read.error}</div>}
+  return <>{!read && <Loading/>}{read?.error && <div role="alert" className="interp">{read.error}</div>}
     {diff?.base && diff.end && <Files key={diff.base + ':' + diff.end} files={diff.files}
       summary={<><span className="mono" title={diff.base}>{diff.base.slice(0, 7)}</span> → <span className="mono" title={diff.end}>{diff.end.slice(0, 7)}</span></>}
       patch={file => <TaskPatch path={path + (path.includes('?') ? '&' : '?') + new URLSearchParams({file})} file={file}/>}
@@ -93,7 +94,7 @@ function ConversationPatch({ path, file, turn, version, hit, commented, add }: {
 }) {
   const read = useRead<Patch>(path + '&' + new URLSearchParams({file}), version)
   const lines = useMemo(() => read?.data?.patch ? patchLines(read.data.patch) : [], [read?.data?.patch])
-  return <>{!read && <div className="dim" role="status">{say('읽는 중…')}</div>}{read?.error && <div role="alert" className="interp">{read.error}</div>}
+  return <>{!read && <Loading/>}{read?.error && <div role="alert" className="interp">{read.error}</div>}
     {!!lines.length && <CodeLines path={file} turn={turn} lines={lines} hit={hit} commented={commented} add={add} label={say('{file} 변경', {file})}/>}
     {read?.data?.truncated && <div className="dim">{say('256KB에서 자름')}</div>}</>
 }
@@ -118,7 +119,7 @@ export function ConversationChanges({ conversation, turns, turn, file, hit, vers
           {name(t.seq)}{t.at && <span className="r">{timeOf(t.at)}</span>}</button>)}</div>}
     </div>
     <div className="pbody">
-      {!read && <div className="dim" role="status">{say('읽는 중…')}</div>}{read?.error && <div role="alert" className="interp">{read.error}</div>}
+      {!read && <Loading/>}{read?.error && <div role="alert" className="interp">{read.error}</div>}
       {diff?.files && <Files key={turn} files={diff.files} open={file}
         patch={f => <ConversationPatch path={path} file={f} turn={turn} version={version} hit={f === file ? hit : undefined} commented={commented} add={add}/>}
         actions={f => <IconButton name="file" label={say('파일 보기')} className="ib-sm" onClick={() => openFile(f)}/>}/>}

@@ -3,13 +3,10 @@ import { keyFor, keyName, tip, useActions, useOffers, type ActionId } from './ac
 import { conversationEndpoint, conversationPath, errorText, request, taskPath, type AccountList, type Project, type Task } from './api'
 import { modeHelp, modes, type Mode, type Conversation, type Pending, type View, type Waiting } from './conversation'
 import { availableModel, ChatModel, useChatModels, type Target } from './ChatModel'
-import { FolderPick } from './FolderPick'
 import { Icon, IconButton, type Shape } from './icons'
 import { useComposerMenu } from './ComposerMenu'
-import { send, useDesktop } from './Desktop'
 import { FileChips, TextWindow } from './FileChips'
 import { ImageViewer } from './ImageViewer'
-import { Modal } from './Modal'
 import { useRead } from './useRead'
 import type { CardPanelProps } from './Chat'
 import type { PanelComment } from './Code'
@@ -17,55 +14,17 @@ import { Permission } from './Permission'
 import { QuestionCard } from './Question'
 import { hasWords, type Draft, type DraftFile } from './draft'
 import { Pick } from './Pick'
+import { Branch } from './Branch'
 import { usePreferences, type Preferences } from './preferences'
 import { ChoiceList } from './SearchList'
 import { selectedWords } from './selection'
+import { Start } from './Start'
 import { say } from './text'
 import { WordBox } from './WordBox'
 
 const PastWords = lazy(() => import('./PastWords'))
 const Allowed = lazy(() => import('./Allowed'))
-
-/** Picks the folder a new conversation works in: a typed or pasted path, the system's folder dialog in the
- * Windows app (the folder list elsewhere), a recent project, or none. One press picks. */
-function ProjectChooser({repo, projects, select, close}: {repo: string; projects: Project[]; select: (repo: string) => void; close: () => void}) {
-  const app = useDesktop()
-  const [path,setPath] = useState('')
-  const [error,setError] = useState('')
-  const [browsing,setBrowsing] = useState(false)
-  const [waiting,setWaiting] = useState(false)
-  useEffect(() => {
-    const receive = (event: Event) => {
-      const reply = (event as CustomEvent<{path: string; error?: string}>).detail
-      setWaiting(false)
-      if (reply.error) setError(reply.error)
-      else if (reply.path) select(reply.path)
-    }
-    window.addEventListener('theora-folder', receive)
-    return () => window.removeEventListener('theora-folder', receive)
-  },[select])
-  async function open(value: string) {
-    setError('')
-    try {select((await request<{path: string}>('/api/folders?path='+encodeURIComponent(value.trim()))).path)}
-    catch (err) {setError(errorText(err))}
-  }
-  function browse() {
-    setError('')
-    if (app) {setWaiting(true); send('pick-folder '+repo)}
-    else setBrowsing(!browsing)
-  }
-  return <Modal title={say('프로젝트')} close={close}><div className="project-list">
-    <form className="project-path" onSubmit={e => {e.preventDefault(); if (path.trim()) void open(path)}}>
-      <input aria-label={say('폴더 경로')} placeholder={say('폴더 경로를 입력하거나 붙여넣기')} autoFocus spellCheck={false} value={path} onChange={e => setPath(e.target.value)}/>
-      <button className="btn" type="submit" disabled={!path.trim()}>{say('열기')}</button>
-      <button className="btn" type="button" disabled={waiting} aria-expanded={app ? undefined : browsing} onClick={browse}>{say('찾아보기…')}</button>
-    </form>
-    {error && <div role="alert" className="input-error">{error}</div>}
-    {browsing && <FolderPick repo={repo} pick={select}/>}
-    <button className="project-pick" onClick={() => select('')}><b>{say('플레이그라운드')}</b> <small>{say('프로젝트 없이 이 대화만의 빈 폴더에서 시작')}</small></button>
-    {projects.map(p => <button key={p.repo} className={'project-pick' + (p.repo === repo ? ' cur' : '')} onClick={() => select(p.repo)}><b>{p.name}</b> <small className="project-repo">{p.repo}</small></button>)}
-  </div></Modal>
-}
+const Projects = lazy(() => import('./Projects'))
 
 const maxBytes = 10*1024*1024
 // The server names a stored picture after what it is.
@@ -117,8 +76,10 @@ const modeIcons: Record<Mode, Shape> = {default: 'shield', auto: 'fast', full: '
 // A paste over either goes beside the words as a file: it would bury what the person says about it.
 const longLines = 20, longLetters = 2000
 
-export function Composer({view,cli,project,projects,conversations,accounts,selectRepo,navigate,refresh,version,listVersion,draft,openComment,setCard,openCard}: CardPanelProps & {
+export function Composer({view,cli,project,projects,conversations,listed,accounts,selectRepo,navigate,refresh,version,listVersion,draft,openComment,setCard,openCard}: CardPanelProps & {
   conversations: Conversation[]; accounts?: AccountList
+  /** The conversations and projects have been read. */
+  listed: boolean
   view?: View; cli?: Task; draft: Draft; openComment: (c: PanelComment) => void; version:number; listVersion:number; project: string; selectRepo: (repo:string) => void; projects: Project[]; navigate: (path: string) => void; refresh: () => void
 }) {
   const {words, stash, error: draftError} = useSyncExternalStore(draft.subscribe,draft.read)
@@ -249,7 +210,8 @@ export function Composer({view,cli,project,projects,conversations,accounts,selec
   function type(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229 || menu.handleKey(e)) return
     const ctrl = e.ctrlKey || e.metaKey
-    if (e.key === 'Enter' && !touch) {
+    if (e.key === 'Escape' && wide) {e.preventDefault(); setWide(false)}
+    else if (e.key === 'Enter' && !touch) {
       const goes = sendKey === 'enter' ? !e.shiftKey && (ctrl ? 'later' : 'now') : ctrl && (e.shiftKey ? 'later' : 'now')
       if (goes) {e.preventDefault(); void send(working && goes === 'later')}
     } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.altKey && !ctrl && !e.shiftKey && recall(e.key === 'ArrowUp' ? -1 : 1)) e.preventDefault()
@@ -296,12 +258,16 @@ export function Composer({view,cli,project,projects,conversations,accounts,selec
       {(!working || filled) && <IconButton name="send" className="send" disabled={needsModel} label={sendLabel} title={label(sendLabel,'send')} onClick={() => void send()}/>}
     </div></div></>
   const projectLine = <><button className="ctx" aria-haspopup="dialog" disabled={!!cli} onClick={() => setChoosing(true)}>
-    <b>{repo.split(/[\\/]/).pop() || say('플레이그라운드')}</b>{branch?.data?.branch && <><span>·</span><span>⎇ {branch.data.branch}</span></>}
+    <b>{repo.split(/[\\/]/).pop() || say('플레이그라운드')}</b>{branch?.data?.branch && <><span>·</span><Branch name={branch.data.branch}/></>}
     <span className="p">{repo || say('프로젝트 없이 이 대화만의 빈 폴더에서 시작')}</span></button>
-    {choosing && <ProjectChooser repo={repo} projects={projects} select={select} close={() => setChoosing(false)}/>}</>
+    {choosing && <Suspense fallback={null}><Projects projects={projects} chosen={repo} none={{name: say('플레이그라운드'), detail: say('프로젝트 없이 이 대화만의 빈 폴더에서 시작'), icon: 'cube'}}
+      pick={value => {select(value); back()}} close={() => {setChoosing(false); back()}}/></Suspense>}</>
   return <div className={(view ? 'ccol' : 'empty') + (wide ? ' wide' : '')}><div>{!view && <><h2>{cli ? say('{id}에 대해 물어보세요', {id: cli.id}) : say('무엇을 할까요?')}</h2>
     {cli && <p className="lead">{say('이 Task는 CLI로 등록해서 붙은 대화가 없습니다. 여기서 말하면 이 Task에 붙은 대화가 시작됩니다.')}</p>}</>}
-    {box}{!view && projectLine}{models?.error && <div role="alert">{models.error}</div>}{!chosen && defaults?.error && <div role="alert">{defaults.error}</div>}{(error || draftError) && <div role="alert" className="input-error">{error || draftError}</div>}
+    {box}{!view && projectLine}
+    {!view && !cli && listed && accounts && models?.data && <Start accounts={accounts} models={models.data.models.length} projects={projects} conversations={conversations}
+      words={text} suggest={words => {draft.change({text: words}); back()}} selectRepo={value => {select(value); back()}} chooseProject={() => setChoosing(true)} navigate={navigate}/>}
+    {models?.error && <div role="alert">{models.error}</div>}{!chosen && defaults?.error && <div role="alert">{defaults.error}</div>}{(error || draftError) && <div role="alert" className="input-error">{error || draftError}</div>}
   </div>{quoted && <TextWindow file={{name: commentLine(quoted), url: 'data:text/plain;charset=utf-8,'+encodeURIComponent(commentWords(quoted))}} close={() => {setQuoted(undefined); back()}}/>}
     {allowed && <Suspense fallback={null}><Allowed conversation={view!.id} close={() => {setAllowed(false); back()}} changed={refresh}/></Suspense>}
     {finding && <Suspense fallback={null}><PastWords conversation={view?.id || ''} repo={view ? view.playground ? '' : view.repo : repo} close={() => setFinding(false)} use={words => {setFinding(false); draft.add(words); back()}}/></Suspense>}</div>

@@ -443,6 +443,13 @@ func (c repoInitChat) checkRegisteredRepositories(view conversation.View, start 
 			t.Fatalf("missing %s in conversation or project list", repo)
 		}
 	}
+	// The project worked in last comes first.
+	at := func(repo string) int {
+		return slices.IndexFunc(projects, func(p store.Project) bool { return p.Repo == fileio.NormalizedPath(repo) })
+	}
+	if !slices.IsSortedFunc(repos, func(a, b string) int { return at(b) - at(a) }) {
+		t.Fatalf("projects not listed by their last use: %+v", projects)
+	}
 	if _, err := os.Stat(filepath.Join(start, ".git")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("start folder .git: %v", err)
 	}

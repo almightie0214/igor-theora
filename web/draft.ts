@@ -1,5 +1,7 @@
 import { errorText, request, conversationEndpoint } from './api'
 import type { PanelComment } from './Code'
+import { say } from './text'
+import { toast } from './Toast'
 
 /** A file attached to words not sent yet. It went to the server when it was attached. */
 export interface DraftFile { name: string; stored: string }
@@ -23,6 +25,8 @@ class Draft {
   private queue = Promise.resolve()
   /** The words the server has. */
   private kept = JSON.stringify(none)
+  /** Words aside that go for good once the way back has passed. */
+  private leaving = new Set<number>()
   constructor(private path: string) {}
 
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener) } }
@@ -30,6 +34,7 @@ class Draft {
   comments = () => this.state.words.comments
   private set(change: Partial<typeof this.state>) {
     this.state = {...this.state, ...change}
+    this.state.stash = this.state.stash.filter(aside => !this.leaving.has(aside.id))
     this.listeners.forEach(listener => listener())
   }
   private run(work: () => Promise<void>) {
@@ -101,7 +106,20 @@ class Draft {
     const {words} = this.state
     this.replace(wordsOf(aside), {drop: id, ...hasWords(words) ? {stash: words} : {}})
   }
-  drop = (aside: Aside) => this.run(() => this.put({drop: aside.id}))
+  /** Takes words aside out of sight. The server deletes them and their files only when the notice has gone without being undone. */
+  drop = (aside: Aside) => {
+    this.leaving.add(aside.id)
+    this.set({})
+    toast(aside.erased ? say('지운 글을 버렸습니다') : say('치워 둔 글을 지웠습니다'), () => { this.leaving.delete(aside.id); this.load() },
+      () => this.run(async () => {
+        try { await this.put({drop: aside.id}) }
+        catch (e) {
+          this.leaving.delete(aside.id)
+          this.set({stash: [...this.state.stash, aside]})
+          throw e
+        }
+      }))
+  }
 
   attach = (file: File) => request<DraftFile>(this.path + '/files?name=' + encodeURIComponent(file.name), file)
   link = (file: DraftFile) => this.path + '/files/' + file.stored

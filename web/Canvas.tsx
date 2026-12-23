@@ -5,6 +5,7 @@ import { CommentBubble, type AddComment } from './Code'
 import { Icon, IconButton } from './icons'
 import { Render } from './Render'
 import { useRead } from './useRead'
+import { Loading } from './Loading'
 import { say } from './text'
 
 interface Frame { name: string; file: string; kind: 'html' | 'svg' | 'png'; x: number; y: number; w: number; h: number; html?: string; image?: string; error?: string }
@@ -90,7 +91,7 @@ export function Canvas({conversation, version, frame, head, add}: {
   return <>{head(saveButton)}
     <div className="pbody flush">
       {read?.error && <div role="alert" className="interp">{read.error}</div>}
-      {!read && <div className="dim" role="status">{say('읽는 중…')}</div>}
+      {!read && <Loading/>}
       {read?.data && !frames.length && <div className="dim fnote">{say('캔버스에 화면이 없음')}</div>}
       {!!frames.length && <div className="board" ref={board}
         onPointerDown={e => {

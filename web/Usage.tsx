@@ -5,6 +5,7 @@ import { compact } from './detail'
 import { hitRate, reported, usageStatus } from './TokenUsage'
 import { useRead } from './useRead'
 import './settings.css'
+import { Loading } from './Loading'
 import { locale, say } from './text'
 
 type Row = {key: string; provider?: string; kind?: 'task' | 'conversation'; title?: string; repo?: string; usage: UsageTotals}
@@ -103,6 +104,6 @@ export function Usage({project, version, providers, accounts}: {project: string;
           <Cache u={r.usage}/><Reported n={r.usage.output} unknown={r.usage.unknown ?? 0} calls={r.usage.calls}/><Rate u={r.usage}/></tr>
       })}
     </tbody></table></div>}
-    {!report && !result?.error && <p role="status">{say('토큰 분석을 읽는 중…')}</p>}
+    {!report && !result?.error && <Loading label={say('토큰 분석을 읽는 중…')}/>}
   </>
 }

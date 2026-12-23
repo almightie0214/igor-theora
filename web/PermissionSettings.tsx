@@ -6,6 +6,7 @@ import { Icon, IconButton } from './icons'
 import { SettingsDialog } from './SettingsControls'
 import { useRead } from './useRead'
 import './permissions.css'
+import { Loading } from './Loading'
 import { say } from './text'
 
 const effects: Record<string, [string, string]> = {allow: [say('허용'), 'ok'], ask: [say('묻기'), 'warn'], deny: [say('거부'), 'err']}
@@ -77,7 +78,7 @@ export function PermissionSettings({projects}: {projects: Project[]}) {
       <button className="s-text" disabled={!data} onClick={() => setAdding(true)}><Icon name="plus"/>{say('규칙 추가')}</button></div></div>
     {result?.error && <p className="banner err" role="alert">{result.error}</p>}
     {error && <p className="banner err" role="alert">{error}</p>}
-    {!data ? !result?.error && <p role="status">{say('권한을 읽는 중…')}</p> : <>
+    {!data ? !result?.error && <Loading label={say('권한을 읽는 중…')}/> : <>
       {Object.entries(groups).map(([key, group]) => {
         const rows = entries.filter(({rule}) => groupOf(rule) === key)
         if (!rows.length) return null

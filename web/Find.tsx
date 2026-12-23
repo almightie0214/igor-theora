@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Dialog } from '@astryxdesign/core/Dialog'
-import { act, actionName, actions, available, Keys, offered } from './actions'
+import { act, actionName, actions, available, keyOf, Keys, offered } from './actions'
 import { conversationPath, projectName, taskPath, type Project, type Task } from './api'
 import type { Conversation } from './conversation'
 import { useNow } from './Quota'
@@ -63,7 +63,8 @@ export default function Find({start, tasks, conversations, projects, repo, openF
   return <Dialog isOpen className="find-win" aria-label={say('찾기')} onOpenChange={open => {if (!open) close()}}>
     <SearchList label={say('찾기')} placeholder={say('대화, 파일, 동작 찾기')} query={typed} setQuery={type} rows={rows.map(r => ({...r, run: () => {close(); requestAnimationFrame(r.run)}}))}>
       <div className="find-kinds" role="group" aria-label={say('찾을 것')} onMouseDown={e => e.preventDefault()}>
-        {kinds.map(([id, name]) => <button key={id} aria-pressed={id === kind} onClick={() => setKind(id)}>{name}</button>)}</div>
+        {kinds.map(([id, name]) => <button key={id} aria-pressed={id === kind} onClick={() => setKind(id)}>{name}</button>)}
+        <span className="gap"/><button onClick={() => act('project')}>{say('프로젝트')} <kbd>{keyOf('project')}</kbd></button></div>
     </SearchList>
     {files?.error && <p className="pick-none" role="alert">{files.error}</p>}
   </Dialog>

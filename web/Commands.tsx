@@ -3,6 +3,7 @@ import { request } from './api'
 import { rowTime, type Session } from './detail'
 import { OutputPath } from './progress'
 import { commandResult, filters, matches, sessionPath, type Filter, type ShellCommand, type Transcript } from './transcript'
+import { Loading } from './Loading'
 import { useRead } from './useRead'
 import { say } from './text'
 
@@ -30,8 +31,9 @@ function SessionRead({task, s, version, receive}: {
   const commands = snap?.data
   useEffect(() => { if (commands) receive(s.id, commands) }, [s.id, commands, receive])
   useEffect(() => () => receive(s.id), [s.id, receive])
-  const notice = snap?.error || (!commands ? say('읽는 중…') : '')
-  return notice ? <div role="status" className="dim">{s.piece + ' · ' + say('세션 {id}', {id: s.id}) + ' · ' + notice}</div> : null
+  const name = s.piece + ' · ' + say('세션 {id}', {id: s.id}) + ' · '
+  if (snap?.error) return <div role="status" className="dim">{name + snap.error}</div>
+  return commands ? null : <Loading label={name + say('읽는 중…')} lines={[72]}/>
 }
 
 function CommandRow({c, piece}: {c: ShellCommand; piece?: string | null}) {

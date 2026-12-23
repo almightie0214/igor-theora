@@ -5,6 +5,7 @@ import { useFileActions } from './FileLink'
 import { IconButton } from './icons'
 import { Render } from './Render'
 import { useRead } from './useRead'
+import { Loading } from './Loading'
 import { say } from './text'
 
 interface FileText { path: string; text?: string; image?: string; binary?: boolean; size: number; truncated: boolean }
@@ -29,7 +30,7 @@ export function FileView({conversation, path, line, version, commented, add, can
   </>)}{error && <div role="alert" className="interp">{error}</div>}</>
   if (drawable && !source) return <>{header}<div className="pbody flush"><Render html={file.text!} title={path}/></div></>
   return <>{header}<div className="pbody fview">
-    {!read && <div className="dim" role="status">{say('읽는 중…')}</div>}
+    {!read && <Loading/>}
     {read?.error && <div role="alert" className="interp">{read.error}</div>}
     {file?.image && <img className="fimage" src={file.image} alt={path}/>}
     {file?.binary && <div className="dim fnote">{say('이진 파일 · {size}', {size: size(file.size)})}</div>}

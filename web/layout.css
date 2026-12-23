@@ -51,9 +51,6 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
   .task-scroll .srow {height:auto;padding-block:6px}
   .task-scroll .srow .t {white-space:normal;overflow:visible;overflow-wrap:anywhere}
 }
-.proj .pick { min-width: 0; justify-content: flex-start }
-.pick select { min-width: 0; max-width: 100%; padding: 0 }
-.proj .pick select:hover { background: transparent }
 .cleaning { display: inline-flex; flex: none; gap: 6px; align-items: center; white-space: nowrap; color: var(--muted); font-size: 12px }
 .head:has(.cleaning) .crumb { flex-shrink: 1 }
 .head .crumb { overflow: hidden; max-width: 35%; text-overflow: ellipsis }
@@ -63,7 +60,7 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 .grab { display: none }
 .frame .ib { width: 28px; height: 28px; min-width: 28px; padding: 0; border: 0; border-radius: 6px; box-shadow: none; background: transparent; color: var(--soft) }
 .frame .ib:hover { color: var(--ink); background: var(--hover) }
-:where(.frame, [role=dialog]) :focus-visible { outline: 2px solid var(--accent-fg); outline-offset: -2px }
+:where(.frame, .toast, [role=dialog]) :focus-visible { outline: 2px solid var(--accent-fg); outline-offset: -2px }
 @media (max-width: 759.98px) {
   .frame, .frame.closed { grid-template-columns: 0 minmax(0, 1fr) 0 }
   .frame { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) }
@@ -82,11 +79,11 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
   .panel .phead { height: 52px; padding: 0 4px 0 6px }
   .panel .ptabs { height: 48px; padding-inline: 4px }
   .panel .pbody { padding: 10px 10px calc(16px + env(safe-area-inset-bottom)) }
-  .empty { padding: 0 16px 48px }
+  .empty { padding: 24px 16px 48px }
   @keyframes sheet-enter { from { transform: translateY(100%) } }
 }
 @media (pointer: coarse), (max-width: 759.98px) {
-  .frame .ib, .frame :is(.srow,.project-fold,.tpick,.btn,.ptab,.fchip,.proj,.pick,.pick select,.menu button,summary,.qbtn,.cchip,.cchip .go) { min-height: 44px }
+  .frame .ib, .frame :is(.srow,.project-fold,.tpick,.btn,.ptab,.fchip,.proj,.projbtn,.step,.menu button,summary,.qbtn,.cchip,.cchip .go) { min-height: 44px }
   .frame .ib, .frame .ptab, .frame .fold { min-width: 44px }
   .frame .task-scroll .srow { padding-left: 52px }
   .frame .task-scroll .srow.sub { padding-left: 64px }
@@ -137,7 +134,30 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 .guide-row { width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: var(--ink); font-size: 13px; text-align: left; cursor: pointer }
 .guide-row:hover { background: var(--hover) }
 .guide-row small { display: block; color: var(--muted); font-size: 12px }
+.find-win hr { width: auto; margin: 4px 8px; border: 0; border-top: 1px solid var(--line) }
+.find-win > div > .input-error { margin: 0; padding: 8px 14px }
+.pick-row .names { display: flex; flex-direction: column; flex: 1; min-width: 0; padding: 6px 0; line-height: 17px }
+.pick-row .ib { opacity: 0 }
+.pick-row:is(:hover, [aria-selected=true], :focus-within) .ib, .pick-row .ib[aria-pressed=true] { opacity: 1 }
+.pick-row .ib[aria-pressed=true] svg.i { color: var(--accent-fg); fill: currentColor }
+.pick-row .plain { font: 12px var(--sans) }
 @media (max-width: 759px) { .pick-row { min-height: 44px } }
+@media (hover: none) { .pick-row .ib { opacity: 1 } }
+
+/* ---------- what stands in for what is being read, and what was just done ---------- */
+.loading { padding: 12px 14px; animation: fade var(--t-base) .15s backwards }
+.sk { display: block; height: 14px; margin: 0 0 10px; border-radius: 6px; background: linear-gradient(90deg, var(--press) 25%, var(--hover) 45%, var(--press) 65%) 0 0/300% 100%; animation: sk 1.4s linear infinite }
+.sk.me { width: 46%; height: 42px; margin: 0 0 22px auto; border-radius: 12px }
+.sk.me.short { width: 30%; margin-top: 22px }
+@keyframes sk { from { background-position: 120% 0 } to { background-position: -60% 0 } }
+.chat .loading { padding-inline: 0 }
+.cbox.waits { height: 88px }
+.toast { position: fixed; left: 12px; bottom: 52px; z-index: 45; display: flex; align-items: center; gap: 6px; max-width: min(420px, calc(100vw - 24px)); height: 40px; padding: 0 6px 0 14px; border-radius: 10px; background: var(--ink); color: var(--bg); font-size: 13px; box-shadow: 0 8px 24px rgb(0 0 0/.22); animation: pop var(--t-base) ease-out }
+.toast:not(:has(button)) { padding-right: 14px }
+.toast span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.toast button { flex: none; height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: color-mix(in oklab, var(--bg) 16%, transparent); color: inherit; font: 500 13px var(--sans); cursor: pointer }
+.toast button:hover { background: color-mix(in oklab, var(--bg) 26%, transparent) }
+@media (max-width: 759.98px) { .toast { top: 58px; bottom: auto } }
 .file-head { padding-right: 8px; color: var(--ink) }
 .file-head b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .file-text { margin: 0; padding: 12px 16px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.6 var(--mono) }

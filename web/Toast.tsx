@@ -1,0 +1,48 @@
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { errorText } from './api'
+import { copyWords } from './icons'
+import { say } from './text'
+
+interface Notice { text: string; undo?: () => unknown; gone?: () => void }
+let shown: Notice | undefined
+const listeners = new Set<() => void>()
+function show(next?: Notice) {
+  const last = shown
+  shown = next
+  listeners.forEach(listener => listener())
+  last?.gone?.()
+}
+const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
+
+/** Says in the corner what was just done, with a way back where there is one. What can only be done for good waits in gone:
+ * it runs when the notice leaves without being undone. */
+export const toast = (text: string, undo?: () => unknown, gone?: () => void) => show({text, undo, gone})
+
+/** Copies words where no button can show that it was done. */
+export const copyAndSay = (...words: Parameters<typeof copyWords>) =>
+  copyWords(...words).then(() => toast(say('복사했습니다')), () => toast(say('클립보드에 복사할 수 없음')))
+
+export function Toast() {
+  const notice = useSyncExternalStore(subscribe, () => shown)
+  const [held, setHeld] = useState(false)
+  useEffect(() => {
+    if (!notice || held) return
+    const timer = setTimeout(() => show(), notice.undo ? 6000 : 2600)
+    return () => clearTimeout(timer)
+  }, [notice, held])
+  useEffect(() => {
+    const leave = () => show()
+    window.addEventListener('pagehide', leave)
+    return () => window.removeEventListener('pagehide', leave)
+  }, [])
+  async function undo() {
+    const back = shown?.undo
+    if (shown) shown.gone = undefined
+    setHeld(false)
+    show()
+    try { await back?.() } catch (e) { toast(errorText(e)) }
+  }
+  return <div role="status">{notice && <div className="toast" onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}
+    onFocus={() => setHeld(true)} onBlur={() => setHeld(false)}>
+    <span>{notice.text}</span>{notice.undo && <button type="button" onClick={() => void undo()}>{say('실행 취소')}</button>}</div>}</div>
+}

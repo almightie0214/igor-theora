@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { button, choices, conversation, element, open, reply, stamp, task, visible, write } from './console_fixture'
+import { button, choices, conversation, element, open, reply, sendEvent, stamp, task, visible, write } from './console_fixture'
 
 function press(input: HTMLElement, key: string) {
   input.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles:true, cancelable:true}))
@@ -115,6 +115,79 @@ it('대화를 고정하면 스무 개 밖에서도 남고 확인할 대화와 �
   await visible('.project-fold','house')
   ;(await button('겨울 고정 해제')).click()
   await vi.waitFor(() => expect(document.querySelector('.task-scroll')?.textContent).not.toContain('겨울'))
+  await element('[role=status]','고정을 풀었습니다')
+  ;(await button('실행 취소')).click()
+  await visible('.conv .srow','겨울')
+})
+
+it('프로젝트 창에서 이름이나 경로로 찾아 고르고, 별표한 프로젝트는 위에 온다', async () => {
+  const chat = conversation()
+  const house = {id:'house',title:'온실 온도',repo:'/house',active_at:stamp,status:'idle'}
+  reply('/api/projects',[{repo:task.repo,name:'Orchard'},{repo:'/house',name:'온실'}])
+  reply('/api/conversations?project=%2Fhouse',[house])
+  await open(chat)
+  ;(await button('모든 프로젝트')).click()
+  await element('dialog [role=option]','/house · main')
+  const rows = () => Array.from(document.querySelectorAll('dialog [role=option]'), row => (row.querySelector('.ell') ?? row).textContent)
+  expect(rows()).toEqual(['모든 프로젝트','Orchard','온실','다른 폴더 열기…'])
+  ;(await button('온실 즐겨찾기')).click()
+  await vi.waitFor(() => expect(rows()).toEqual(['모든 프로젝트','온실','Orchard','다른 폴더 열기…']))
+  const find = await element('dialog [role=combobox]') as HTMLInputElement
+  write(find,'HOUSE')
+  await vi.waitFor(() => expect(rows()).toEqual(['온실','다른 폴더 열기…']))
+  press(find,'Enter')
+  await button('온실')
+  await vi.waitFor(() => expect(document.querySelector('.task-scroll')?.textContent).toMatch(/온실 온도/))
+  expect(document.querySelector('.task-scroll')?.textContent).not.toContain('Spring planting')
+  // The project picked is also where a new conversation starts.
+  expect(location.pathname).toBe('/')
+  await element('button.ctx b','house')
+})
+
+it('처음에는 계정과 모델, 프로젝트를 갖추는 단계를 보이고, 다 갖추면 예시와 최근 것에서 시작한다', async () => {
+  reply('/api/projects',[])
+  await open('/')
+  const steps = () => Array.from(document.querySelectorAll('.step'), step => (step.querySelector('[role=img]') ? '✓ ' : '') + step.childNodes[1].textContent)
+  await vi.waitFor(() => expect(steps()).toEqual(['계정 연결','모델 켜기','프로젝트 열기']))
+  ;(await element('.step','계정 연결')).click()
+  await vi.waitFor(() => expect(location.pathname).toBe('/settings/accounts'))
+  reply('/api/accounts',{accounts:[{id:'a',provider:'openai',name:'a',logged_in:true}],providers:[]})
+  reply('/api/models/used',{models:[{provider:'openai',model:'fixture',used:true,efforts:['medium']}],problems:{}})
+  await open('/')
+  await vi.waitFor(() => expect(steps()).toEqual(['✓ 계정 연결','✓ 모델 켜기','프로젝트 열기']))
+  ;(await element('.step','프로젝트 열기')).click()
+  await element('dialog [role=option]','다른 폴더 열기…')
+  reply('/api/projects',[{repo:task.repo,name:'Orchard'}])
+  const chat = conversation()
+  await open('/')
+  const idea = '실패하는 시험을 고쳐 줘'
+  ;(await button(idea)).click()
+  await vi.waitFor(async () => expect((await message()).value).toBe(idea))
+  expect(steps()).toEqual([])
+  ;(await element('[aria-label="최근 프로젝트"] button','Orchardmain')).click()
+  await element('button.ctx b','orchard')
+  ;(await element('[aria-label="최근 대화"] button','Spring planting')).click()
+  await vi.waitFor(() => expect(location.pathname).toBe(chat))
+})
+
+it('일반에서 소리를 켜면 대화가 확인을 기다리기 시작할 때 소리가 나고, 답이 나타나는 단위를 고른다', async () => {
+  const played = vi.fn()
+  vi.stubGlobal('AudioContext', class {
+    currentTime = 0
+    createOscillator = () => ({frequency: {}, connect: (next: unknown) => next, start: played, stop() {}})
+    createGain = () => ({gain: {setValueAtTime() {}, exponentialRampToValueAtTime() {}}, connect() {}})
+  })
+  conversation({status:'asking'})
+  await open('/settings/general')
+  ;(await element('label','확인이 필요할 때 소리')).querySelector('input')!.click()
+  await vi.waitFor(() => expect(played).toHaveBeenCalledTimes(1))
+  ;(await button('문단')).click()
+  await element('[aria-label="답이 나타나는 단위"] [aria-pressed=true]','문단')
+  sendEvent('list',{})
+  conversation({id:'winter',title:'겨울',status:'asking'})
+  sendEvent('list',{})
+  await visible('.conv .srow','겨울')
+  await vi.waitFor(() => expect(played).toHaveBeenCalledTimes(2))
 })
 
 it('찾기 창에서 패널을 바꾸고 화면 모드와 설정을 연다', async () => {
@@ -249,6 +322,16 @@ it('쓰던 글을 치워 두거나 한 번에 지워도 다시 열어 되찾고,
   ;(await element('.stashrow .go', '지운 글')).click()
   await vi.waitFor(async () => expect((await message()).value).toBe(long))
   await vi.waitFor(() => expect(aside()).toEqual(['치워 둔 글상추부터 심을까', '치워 둔 글토마토']))
+  // Words aside go for good only when the notice leaves without being undone.
+  ;(await button('지우기')).click()
+  await vi.waitFor(() => expect(aside()).toHaveLength(1))
+  ;(await button('실행 취소')).click()
+  await vi.waitFor(() => expect(aside()).toHaveLength(2))
+  ;(await button('지우기')).click()
+  await element('[role=status]', '치워 둔 글을 지웠습니다')
+  window.dispatchEvent(new Event('pagehide'))
+  await open(chat)
+  await vi.waitFor(() => expect(aside()).toEqual(['치워 둔 글토마토']))
   // A step the server refuses leaves the words where they were.
   reply('/api/conversations/spring/drafts', () => Response.json({error: '저장하지 못했습니다'}, {status: 500}))
   await boxKey('KeyS', {ctrlKey: true})

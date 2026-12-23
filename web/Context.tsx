@@ -5,6 +5,7 @@ import { Modal } from './Modal'
 import { ago, Clock, type Session } from './detail'
 import { sessionPath, type Transcript } from './transcript'
 import { useRead } from './useRead'
+import { Loading } from './Loading'
 import { say } from './text'
 
 
@@ -49,7 +50,7 @@ export function Context({ task, s, version }: { task: string; s: Session; versio
   const read = useRead<Transcript>(sessionPath(task, s) + '/transcript', s.ended_at || version)
   const view = read?.data
   return <>{read?.error && <div role="alert" className="interp">{read.error}</div>}
-    {!read && <div role="status" className="dim">{say('읽는 중…')}</div>}
+    {!read && <Loading/>}
     {view && <Breakdown view={view}/>}
     {view?.compacted_at && <time className="dim" dateTime={view.compacted_at}>{say('{when} 압축됨', {when: ago(view.compacted_at)})}</time>}</>
 }

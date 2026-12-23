@@ -6,6 +6,7 @@ import { CustomProviders } from './CustomProviders'
 import { Icon, IconButton } from './icons'
 import { OrderHandle, reordered, SettingsDialog } from './SettingsControls'
 import { QuotaBars, useNow } from './Quota'
+import { Loading } from './Loading'
 import { say } from './text'
 
 function rejectionReason(raw:string) {
@@ -140,7 +141,7 @@ export function Accounts({data,error,refresh,version}: {data?:AccountList; error
     <IconButton name="refresh" label={say('한도·잔액 다시 조회')} disabled={busy} onClick={quotas}/>
     <button className="s-text" disabled={!data} onClick={add}><Icon name="plus"/>{say('계정 추가')}</button></div></div>
     {(error || data?.order_error || failure) && <div className="banner err" role="alert">{error || data?.order_error || failure}</div>}
-    {!data && !error && <p role="status">{say('계정을 읽는 중…')}</p>}
+    {!data && !error && <Loading label={say('계정을 읽는 중…')}/>}
     <CustomProviders version={version} refresh={refresh}/>
     {[...new Set(providers.map(p => p.group))].map(group => {
       // Calls try a company's accounts in this order, whichever provider each signs in to.

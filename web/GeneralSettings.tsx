@@ -1,8 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AlertDialog } from '@astryxdesign/core/AlertDialog'
 import { errorText, request } from './api'
 import { byteSize } from './detail'
-import { usePreferences } from './preferences'
+import { keyName } from './actions'
+import { LiveMarkdown } from './Markdown'
+import { usePreferences, type Preferences } from './preferences'
+import { beep } from './sound'
 import { useRead } from './useRead'
 import './settings.css'
 import { DesktopSettings } from './Desktop'
@@ -68,6 +71,7 @@ export function GeneralSettings({version, refresh}: {version: number; refresh: (
       {!!preferences.languages.length && <div className="s-row">{say('언어')}<div className="s-seg s-end" role="group" aria-label={say('언어')}>
         {preferences.languages.map(l => <button key={l.id} aria-pressed={language === l.id} onClick={() => preferences.save({language: l.id})}>{l.name}</button>)}</div></div>}
     </section>
+    <ChatSettings/>
     <DesktopSettings/>
     <section className="s-group"><div className="s-head"><h2>{say('대화 샌드박스')}</h2></div>
       {sandbox?.error && <p role="alert" className="banner err">{sandbox.error}</p>}
@@ -98,6 +102,31 @@ export function GeneralSettings({version, refresh}: {version: number; refresh: (
       title={say('선택한 {n}건을 지울까요?', {n: ids.length})} description={say('지운 보관본은 되살릴 수 없습니다.')}
       cancelLabel={say('취소')} actionLabel={say('지우기')} isActionLoading={busy} onAction={remove}/>
   </>
+}
+
+const sample = say('이렇게 **나타납니다**. 문장이 끝날 때까지 `기호`가 번쩍이지 않습니다.') + '\n\n' + say('다음 문단은 이어서 나옵니다.')
+/** Writes a short answer the way the choices above make it. */
+function AnswerPreview() {
+  const [text, setText] = useState('')
+  useEffect(() => setText(sample), [])
+  return <div className="answer-preview" aria-hidden="true"><LiveMarkdown text={text}/></div>
+}
+
+function ChatSettings() {
+  const {send, reveal, smooth, wrap, sound, save} = usePreferences()
+  const choice = <K extends 'send' | 'reveal'>(name: string, key: K, value: Preferences[K], choices: [Preferences[K], string][]) =>
+    <div className="s-row">{name}<div className="s-seg s-end" role="group" aria-label={name}>{choices.map(([id, label]) =>
+      <button key={id} aria-pressed={value === id} onClick={() => save({[key]: id})}>{label}</button>)}</div></div>
+  const check = (name: string, on: boolean, change: (on: boolean) => void) => <label className="s-row"><span>{name}</span>
+    <input className="s-end" type="checkbox" checked={on} onChange={e => change(e.target.checked)}/></label>
+  return <section className="s-group"><div className="s-head"><h2>{say('대화')}</h2></div>
+    {choice(say('보내기'), 'send', send, [['enter', keyName('Enter')], ['ctrl-enter', keyName('Ctrl+Enter')]])}
+    {choice(say('답이 나타나는 단위'), 'reveal', reveal, [['letter', say('글자')], ['word', say('낱말')], ['paragraph', say('문단')]])}
+    {check(say('부드럽게 떠오르기'), smooth, smooth => void save({smooth}))}
+    {check(say('코드 줄바꿈'), wrap, wrap => void save({wrap}))}
+    {check(say('확인이 필요할 때 소리'), sound, sound => {if (sound) beep(); void save({sound})})}
+    <AnswerPreview key={reveal + smooth}/>
+  </section>
 }
 
 function SandboxIdle({seconds, refresh}: {seconds: number; refresh: () => void}) {
