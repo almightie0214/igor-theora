@@ -30,6 +30,7 @@ function Asked({p}: {p: Pending}) {
     {change ? <><div className="diffhead">{files ? <button type="button" onClick={() => files.open(p.target)}>{p.target}</button> : <code>{p.target}</code>}
       <span className="plus">+{change.added}</span><span className="minus">−{change.deleted}</span></div>
       {change.patch && <Patch patch={change.patch} truncated={change.truncated}/>}</> : <pre>{words}</pre>}
+    {p.stdin && <pre aria-label={say('표준 입력')}>{p.stdin}</pre>}
     {p.env && Object.keys(p.env).length > 0 && <pre aria-label={say('모델이 준 환경 변수')}>{Object.entries(p.env).map(([name,value]) => `${name}=${value}`).join('\n')}</pre>}
     {p.dir && <div className="where"><code>{p.dir}</code></div>}
     {p.scope && <div className="where">{p.scope}</div>}

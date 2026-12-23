@@ -44,8 +44,8 @@ func (s *conversation) runAssistant(ctx context.Context) (Result, error) {
 	}
 }
 
-// awaitMessage starts the next turn with the first message the caller sends: a human word,
-// or a harness notice the human expects an answer to.
+// awaitMessage starts the next turn with the first messages the caller sends: human words,
+// or harness notices the human expects an answer to.
 func (s *conversation) awaitMessage(ctx context.Context) error {
 	s.record(Event{Idle: true, Interrupted: s.interrupted})
 	s.interrupted = false
@@ -57,7 +57,7 @@ func (s *conversation) awaitMessage(ctx context.Context) error {
 			if !ok {
 				s.Interrupt = nil
 			}
-		case m, ok := <-s.Inbox:
+		case messages, ok := <-s.Inbox:
 			if !ok {
 				s.Inbox = nil
 				continue
@@ -67,19 +67,18 @@ func (s *conversation) awaitMessage(ctx context.Context) error {
 			case <-s.Interrupt:
 			default:
 			}
-			if m.Compact {
+			if messages[0].Compact {
 				if err := s.compactIdle(ctx); err != nil {
 					return err
 				}
 				s.record(Event{Idle: true})
 				continue
 			}
-			s.appendMessage(m)
-			if s.log.err != nil {
-				return s.log.err
+			for _, m := range messages {
+				s.appendMessage(m)
+				s.waiting = false
 			}
-			s.waiting = false
-			return nil
+			return s.log.err
 		}
 	}
 }

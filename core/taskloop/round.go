@@ -120,12 +120,12 @@ func (r *run) coordinate() (string, error) {
 	}
 	s := session.Session{Role: "orchestrator", Provider: r.opts.roles.Orchestrator, Contract: orchestratorContract + "\n" + changeRestrictions, TaskBrief: r.task.brief(), Tools: session.Tools{Harness: r.tools()}}
 	checkpoint := r.coordinator
-	inbox := make(chan session.Message, 2)
+	inbox := make(chan []session.Message, 2)
 	if r.notice != "" {
-		inbox <- session.Message{From: "harness", Text: r.notice}
+		inbox <- []session.Message{{From: "harness", Text: r.notice}}
 	}
 	if r.previous != nil && r.previous.SpecNotice != "" {
-		inbox <- session.Message{From: "harness", Instruction: true, Text: r.previous.SpecNotice}
+		inbox <- []session.Message{{From: "harness", Instruction: true, Text: r.previous.SpecNotice}}
 	}
 	close(inbox)
 	s.Inbox = inbox

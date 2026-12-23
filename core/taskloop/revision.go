@@ -140,8 +140,8 @@ func (r *run) pieceSession(id string, report *pieceReport, notice session.Messag
 		checkpoint = store.Checkpoint{}
 	}
 	if notice.Text != "" {
-		inbox := make(chan session.Message, 1)
-		inbox <- notice
+		inbox := make(chan []session.Message, 1)
+		inbox <- []session.Message{notice}
 		s.Inbox = inbox
 	}
 	return checkpoint, nil

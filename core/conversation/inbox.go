@@ -9,9 +9,9 @@ import (
 	"github.com/almightie0214/igor-theora/core/session"
 )
 
-// take takes the waiting words, or with all also those meant for after the turn.
-func (l *live) take(all bool) ([]session.Message, error) {
-	words, err := l.Store.TakeWords(l.c.ID, all)
+// take takes the waiting words, or with all also those meant for after the turn. The words of an idle session open a turn.
+func (l *live) take(all, opens bool) ([]session.Message, error) {
+	words, err := l.Store.TakeWords(l.c.ID, all, opens)
 	if err != nil {
 		return nil, err
 	}
@@ -37,9 +37,9 @@ func (l *live) take(all bool) ([]session.Message, error) {
 	return result, nil
 }
 
-// feed wakes an idle session with the first waiting word, or with news of its own when no word waits. The rest go with that turn's first model call. During a turn words are taken just before each model call, so a
-// change made while a word waits always applies.
-func (l *live) feed(ctx context.Context, inbox chan<- session.Message) {
+// feed wakes an idle session with the waiting words, or with news of its own when no word waits. During a turn words are
+// taken just before each model call, so a change made while a word waits always applies.
+func (l *live) feed(ctx context.Context, inbox chan<- []session.Message) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -59,7 +59,7 @@ func (l *live) feed(ctx context.Context, inbox chan<- session.Message) {
 		select {
 		case <-ctx.Done():
 			return
-		case inbox <- messages[0]:
+		case inbox <- messages:
 		}
 	}
 }
@@ -70,14 +70,14 @@ func (l *live) due() (messages []session.Message, err error) {
 	if !l.idle {
 		return nil, nil
 	}
-	if messages, err = l.take(!l.stopped); err == nil && len(messages) == 0 {
+	if messages, err = l.take(!l.stopped, true); err == nil && len(messages) == 0 {
 		messages, err = l.news()
 	}
 	switch {
 	case err != nil:
 		return nil, err
 	case len(messages) > 0:
-		l.stopped, l.taken = false, messages[1:]
+		l.stopped = false
 	case l.packing:
 		l.packing, l.tidying = false, true
 		messages = []session.Message{{Compact: true}}
@@ -112,19 +112,14 @@ func (l *live) unfinishedTodos() (string, error) {
 }
 
 func (l *live) beforeReceive() ([]session.Message, error) {
-	l.mu.Lock()
-	result := l.taken
-	l.taken = nil
-	l.mu.Unlock()
-	now, err := l.take(false)
+	words, err := l.take(false, false)
 	if err != nil {
 		return nil, err
 	}
-	result = append(result, now...)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	notices, err := l.notices()
-	return append(result, notices...), err
+	return append(words, notices...), err
 }
 
 // notices takes the harness notices the session has not received yet. Callers hold l.mu.
@@ -133,9 +128,6 @@ func (l *live) notices() ([]session.Message, error) {
 	var result []session.Message
 	for _, v := range notices {
 		result = append(result, session.Message{From: "harness", Text: v.Text, Seq: int(v.ID)})
-		if v.Request != "" {
-			l.letThrough[v.Request] = true
-		}
 		l.noticeThrough = v.ID
 	}
 	return result, err
@@ -148,12 +140,5 @@ func (l *live) news() ([]session.Message, error) {
 	if err != nil || !due {
 		return nil, err
 	}
-	messages, err := l.notices()
-	if len(l.letThrough) == 0 { // Leave for a call goes on with what the person asked for.
-		l.turnTexts = []string{}
-	}
-	for _, m := range messages {
-		l.turnTexts = append(l.turnTexts, m.Text)
-	}
-	return messages, err
+	return l.notices()
 }

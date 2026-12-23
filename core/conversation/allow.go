@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math"
 	"slices"
 
 	"github.com/almightie0214/igor-theora/core/judge"
@@ -82,15 +83,20 @@ func (e *Engine) TakeBack(id, ask string) error {
 	if l == nil || list[i].Action != "web" {
 		return nil
 	}
+	// An answer to a card reads the rules under l.mu, so neither lock is held while the other is taken here.
 	e.settings.Lock()
-	defer e.settings.Unlock()
 	rules, err := e.loadRules()
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if err == nil && l.exec != nil {
-		l.exec.network.Forget(func(host string) bool { return rules.Matches(*list[i].Rule, l.c.Repo, "web", host) })
+	e.settings.Unlock()
+	if err != nil {
+		return err
 	}
-	return err
+	l.mu.Lock()
+	x := l.exec
+	l.mu.Unlock()
+	if x != nil {
+		x.network.Forget(func(host string) bool { return rules.Matches(*list[i].Rule, l.c.Repo, "web", host) })
+	}
+	return nil
 }
 
 // keeping says how long the person may allow what the card asks.
@@ -184,19 +190,19 @@ func (l *live) kept(p Pending) (*store.Allowance, error) {
 	return nil, nil
 }
 
-// fingerprint names a request by what the judge sees of it, so that the same one is known when it comes again.
+// fingerprint names a request by all that makes it do what it does, so that the same one is known when it comes again.
 func fingerprint(parts ...any) string {
 	data, _ := json.Marshal(parts) // text, maps of text and JSON always encode
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
 
-func (p Pending) shellRequest() string {
+func (p Pending) shellRequest(plan shellPlan) string {
 	env := p.Env
 	if len(env) == 0 {
 		env = nil
 	}
-	return fingerprint("shell", p.Target, p.Dir, env)
+	return fingerprint("shell", p.Target, p.Stdin, env, plan.dir, plan.mode == "full", plan.root, plan.repo)
 }
 
 // sameArguments puts a call's arguments in one form, whatever order their names came in.
@@ -214,10 +220,11 @@ func sameArguments(args json.RawMessage) any {
 // A step the judge blocks keeps the request, so the person can.
 func (l *live) review(request string, ask func() judge.Ruling) judge.Ruling {
 	l.mu.Lock()
-	free := l.letThrough[request]
-	delete(l.letThrough, request)
+	heard := l.noticeThrough
 	l.mu.Unlock()
-	if free {
+	if free, err := l.Store.UseLeave(l.c.ID, request, heard); err != nil {
+		return judge.Ruling{Effect: "deny", Reason: lang.Textf("판정 실패: 한 번 허용한 것을 읽을 수 없음 · %w", err)}
+	} else if free {
 		return judge.Ruling{Effect: "allow"}
 	}
 	r := ask()
@@ -226,6 +233,16 @@ func (l *live) review(request string, ask func() judge.Ruling) judge.Ruling {
 		l.step.Request = request
 	}
 	return r
+}
+
+// endLeave ends the leave nobody used: what the assistant has heard of, which was for the turn that ends, or all of it.
+// Callers hold l.mu.
+func (l *live) endLeave(all bool) error {
+	through := l.noticeThrough
+	if all {
+		through = math.MaxInt64
+	}
+	return l.Store.EndLeave(l.c.ID, through)
 }
 
 // AllowStep lets one call the judge blocked pass once. The assistant hears of it, in a turn of its own when none runs,

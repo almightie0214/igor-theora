@@ -20,7 +20,7 @@ func (l *live) reviewDecision(ctx context.Context, p Pending, d permission.Decis
 	if d.Effect != "judge" {
 		return d, nil
 	}
-	r := l.review(fingerprint(p.Tool, d.Path), func() judge.Ruling { return l.judgeAction(ctx, p, d) })
+	r := l.review(fingerprint(p.Tool, d.Path, sameArguments(json.RawMessage(p.arguments))), func() judge.Ruling { return l.judgeAction(ctx, p, d) })
 	if err := ctx.Err(); err != nil {
 		return d, err
 	}
@@ -46,7 +46,7 @@ func (l *live) reviewDecision(ctx context.Context, p Pending, d permission.Decis
 func (l *live) judgeAction(ctx context.Context, p Pending, d permission.Decision) judge.Ruling {
 	action := judge.Action{Tool: p.Tool, Dir: cmp.Or(p.Dir, l.c.Repo)}
 	if p.Action == "shell" {
-		action.Command, action.Env, action.Scope = p.Target, p.Env, p.Scope
+		action.Command, action.Stdin, action.Env, action.Scope = p.Target, p.Stdin, p.Env, p.Scope
 	}
 	checker := l.actionJudge(true)
 	if d.Effect == "read_only" {
@@ -56,7 +56,7 @@ func (l *live) judgeAction(ctx context.Context, p Pending, d permission.Decision
 		return judge.Ruling{Effect: "ask", Reason: lang.Textf("판정 모델이 %d번 연달아 거부하여 확인이 필요함", judgeDenialLimit)}
 	}
 	if p.Action == "write" {
-		action.Path = d.Path
+		action.Path, action.Arguments = d.Path, json.RawMessage(p.arguments)
 		_, err := os.Stat(action.Path)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return judge.Ruling{Effect: "ask", Reason: lang.Textf("판정 실패: 대상 파일의 상태를 확인할 수 없음")}

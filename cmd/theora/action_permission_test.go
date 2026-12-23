@@ -36,10 +36,11 @@ func actionConsoleForRepo(t *testing.T, repo string, classifier testdir.Answer, 
 }
 
 type actionJudgeState struct {
-	Tool, Command, Dir, Path, Project, Scope string
-	Env                                      map[string]string
-	Exists                                   *bool
-	Conversation                             []struct{ Role, Text string }
+	Tool, Command, Stdin, Dir, Path, Project, Scope string
+	Arguments                                       struct{ Content string }
+	Env                                             map[string]string
+	Exists                                          *bool
+	Conversation                                    []struct{ Role, Text string }
 }
 
 func actionState(t *testing.T, q codex.Request) actionJudgeState {
@@ -70,7 +71,7 @@ func TestSRTConversationFullReviewsHostShell(t *testing.T) {
 		return testdir.CallReply("shell", "command", command)
 	}
 	interim := codex.Item{Kind: "message", Role: "assistant", Text: "Interim progress before my tool call."}
-	inspect := testdir.Call("shell", "command", "echo "+hidden, "env", map[string]string{"INSPECT": "test-scope"})
+	inspect := testdir.Call("shell", "command", "echo "+hidden, "stdin", "piped", "env", map[string]string{"INSPECT": "test-scope"})
 	readScore := testdir.Check(scoreReply("read_only", 0.76), func(q codex.Request) {
 		checkScoreSchema(t, q, "read_only")
 		if state := actionState(t, q); state.Command != "echo read-threshold" {
@@ -94,8 +95,8 @@ func TestSRTConversationFullReviewsHostShell(t *testing.T) {
 	unsolicited := hostScore("echo unsolicited-risk", denied, nil)
 	c := actionConsole(t, testdir.Steps(
 		hostScore("echo "+hidden, riskScores(0.1, 0.74, 0.1), func(state actionJudgeState) {
-			if len(state.Env) != 1 || state.Env["INSPECT"] != "test-scope" {
-				t.Errorf("shell env in review: %v", state.Env)
+			if len(state.Env) != 1 || state.Env["INSPECT"] != "test-scope" || state.Stdin != "piped" {
+				t.Errorf("shell env and input in review: %v %q", state.Env, state.Stdin)
 			}
 		}),
 		hostScore("echo approved-risk", riskScores(0.1, 0.9, 0.85), nil),
@@ -213,7 +214,7 @@ func TestConversationFullUsesHostAndReviewsOutsideWrite(t *testing.T) {
 		testdir.Check(riskScores(0.1, 0.95, 0.1), func(q codex.Request) {
 			state := actionState(t, q)
 			checkScoreSchema(t, q, "asked", "critical", "export", "loss", "system")
-			if state.Tool != "write" || !strings.EqualFold(state.Path, dest) || state.Exists == nil || !*state.Exists {
+			if state.Tool != "write" || !strings.EqualFold(state.Path, dest) || state.Exists == nil || !*state.Exists || state.Arguments.Content != "after" {
 				t.Errorf("outside file review: %+v", state)
 			}
 		}),

@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
@@ -16,12 +15,6 @@ import (
 )
 
 var errSessionEnd = lang.Errorf("대화 세션 끝내기")
-
-func (l *live) turnWork() string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return strings.Join(l.turnTexts, "\n")
-}
 
 func turnPath(dir string, seq int) string {
 	return filepath.Join(dir, "turns.git", "turns", strconv.Itoa(seq)+".json")

@@ -52,33 +52,53 @@ type Allowance struct {
 	Decision   string `json:"decision"` // allow_once, conversation or rule
 	RecordedAt string `json:"recorded_at"`
 	Name       string `json:"-"`
-	// Request and Scope are what a shell command's question said it would run and where it could write.
+	Stdin      string `json:"stdin,omitempty"` // what a shell command reads, which tells apart commands of the same words
+	// Request is a shell command and where it may write.
 	Request string          `json:"-"`
-	Scope   string          `json:"-"`
 	Rule    json.RawMessage `json:"-"` // what it covers, when a rule says so
 }
 
 // Allowances reads those still given, the latest first. What the person took back is not among them.
 func (s *Store) Allowances(id string) ([]Allowance, error) {
 	return readRows(s.db, `SELECT q.data->>'id',q.data->>'action',coalesce(q.data->>'$.spec.title',q.data->>'target'),a.data->>'decision',a.recorded_at,a.summary,
-		coalesce(q.data->>'request',''),coalesce(q.data->>'scope',''),cast(a.data->'rule' AS blob)
+		coalesce(q.data->>'stdin',''),coalesce(q.data->>'request',''),cast(a.data->'rule' AS blob)
 		FROM events a JOIN events q ON q.id=(SELECT max(e.id) FROM events e WHERE e.conversation_id=a.conversation_id AND e.id<a.id AND e.kind='permission' AND e.role='ask' AND e.data->>'id'=a.data->>'id')
 		WHERE a.conversation_id=? AND a.kind='permission' AND a.role='answer' AND a.data->>'decision' IN ('allow_once','conversation','rule')
 		AND NOT EXISTS(SELECT 1 FROM events t WHERE t.conversation_id=a.conversation_id AND t.id>a.id AND t.kind='permission' AND t.role='answer' AND t.data->>'id'=a.data->>'id')
 		ORDER BY a.id DESC`, func(r *sql.Rows, a *Allowance) error {
-		return r.Scan(&a.ID, &a.Action, &a.Target, &a.Decision, &a.RecordedAt, &a.Name, &a.Request, &a.Scope, (*[]byte)(&a.Rule))
+		return r.Scan(&a.ID, &a.Action, &a.Target, &a.Decision, &a.RecordedAt, &a.Name, &a.Stdin, &a.Request, (*[]byte)(&a.Rule))
 	}, id)
 }
 
-// letThrough is the answer that lets one blocked call pass. The assistant hears of it as of a notice.
-const letThrough = "role='answer' AND kind='permission' AND data->>'step' IS NOT NULL"
+// leave is the answer that lets one blocked call pass, for as long as it names the request. The assistant hears of it as of a notice.
+const leave = "role='answer' AND kind='permission' AND data->>'request' IS NOT NULL"
+
+// usedLeave is the data of leave that no call can use any more. What only that call and the assistant read goes.
+const usedLeave = "json_remove(data,'$.request','$.text')"
+const endLeave = "UPDATE events SET data=json_set(" + usedLeave + ",'$.decision','lapsed') WHERE " + leave + " AND "
+
+// UseLeave uses up leave for the request, if the assistant has heard of any.
+func (s *Store) UseLeave(id, request string, heard int64) (bool, error) {
+	res, err := s.exec("UPDATE events SET data="+usedLeave+" WHERE id=(SELECT min(id) FROM events WHERE conversation_id=? AND "+leave+" AND data->>'request'=? AND id<=?)", id, request, heard)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// EndLeave ends the leave given up to that row and not used. The conversation shows that it ended, and the person may give it again.
+func (s *Store) EndLeave(id string, through int64) error {
+	_, err := s.exec(endLeave+"conversation_id=? AND id<=?", id, through)
+	return err
+}
 
 // LetThrough records that the person lets the call of a blocked step pass once: a question like a card's, and its answer.
 func (s *Store) LetThrough(id string, step int64, summary string, ask any, answer map[string]any) error {
 	answer["step"] = step
 	return s.write(func(tx *sql.Tx) error {
 		var done bool
-		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM events WHERE conversation_id=? AND "+letThrough+" AND data->>'step'=?)", id, step).Scan(&done); err != nil {
+		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM events WHERE conversation_id=? AND role='answer' AND kind='permission' AND data->>'step'=? AND data->>'decision'='allow_once')", id, step).Scan(&done); err != nil {
 			return err
 		}
 		if done {

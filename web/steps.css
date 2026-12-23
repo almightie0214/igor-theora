@@ -18,6 +18,7 @@
 .think>:last-child>:last-child,.think>:last-child{margin-bottom:0}
 /* one box for a command, a change, a result */
 .wkc{position:relative;border:1px solid var(--line);border-radius:8px;background:var(--recess);overflow:hidden}
+.wkc:empty{display:none}
 .wkc+.wkc,.wkb>.wkc:not(:first-child){margin-top:6px}
 .wkc>*+*{border-top:1px solid var(--line)}
 .wkc>:is(.ib+*,.hid,.hid+.out){border-top:0}

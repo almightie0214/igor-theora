@@ -1,9 +1,10 @@
-import { Fragment, useState } from 'react'
-import { accountTitle, conversationEndpoint, type AccountList } from './api'
-import type { Item } from './conversation'
+import { Fragment, useEffect, useState } from 'react'
+import { accountTitle, conversationEndpoint, errorText, request, type AccountList } from './api'
+import type { Item, ToolCall } from './conversation'
 import { compact } from './detail'
 import { Icon } from './icons'
 import { modelLabel } from './ModelPicker'
+import { Body, gravest } from './Steps'
 import { useRead } from './useRead'
 import { say } from './text'
 
@@ -36,4 +37,26 @@ export function Switched({item, accounts}: {item: Item; accounts?: AccountList})
   const name = from.account === to.account ? (at: typeof from) => modelLabel(at.model,at.provider) : (at: typeof from) => accountTitle(accounts,at)
   const why = window ? say('{window} 한도', {window}) : kind && (reasons[kind] || say('요청 실패'))
   return <div className="flow"><Icon name="swap"/><span>{name(from)} → {name(to)}</span>{why && <span className="dim">{why}</span>}</div>
+}
+
+/** A call the judge blocked stays in sight however the work is folded, with the way to let it pass once. It opens, so a
+ * person can read the whole of what they would let pass. */
+export function Blocked({call, conversation, passed, refresh}: {call: ToolCall; conversation: string; passed: boolean; refresh: () => void}) {
+  const [open,setOpen] = useState(false)
+  const [busy,setBusy] = useState(false), [error,setError] = useState('')
+  const risk = gravest(call.judge)
+  async function pass() {
+    setBusy(true); setError('')
+    try {
+      await request(conversationEndpoint(conversation)+'/steps/'+call.id+'/allow',{})
+      refresh()
+    } catch (err) { setError(errorText(err)); setBusy(false) }
+  }
+  // It can be let pass again when nobody used that.
+  useEffect(() => { if (passed) setBusy(false) }, [passed])
+  return <><div className="flow"><Icon name="shield"/><span>{say('막음')}</span>
+    <button type="button" className="what" aria-expanded={open} onClick={() => setOpen(!open)}><code>{call.target}</code></button>
+    {!passed && <>{risk && <span className="hi">{risk.name} {risk.percent}%</span>}<button type="button" className="btn" disabled={busy} onClick={() => void pass()}>{say('이번만 허용')}</button></>}</div>
+    {open && <div className="wkb"><Body call={call} conversation={conversation}/></div>}
+    {error && <div role="alert" className="input-error">{error}</div>}</>
 }

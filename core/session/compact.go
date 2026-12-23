@@ -10,6 +10,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/linediff"
+	"github.com/almightie0214/igor-theora/core/provider"
 )
 
 const memoPercent = 75
@@ -25,7 +26,6 @@ type conversation struct {
 	reviewStart                int // Transcript id of the evidence for the current review.
 	replayedReview             *Report
 	mcpServers                 []*mcpServer
-	cancel                     context.CancelCauseFunc
 	builtins                   []tool
 	head                       codex.Request
 	memory, tail, images       []codex.Item
@@ -191,9 +191,14 @@ func (s *conversation) replace(ctx context.Context, asked bool) error {
 		return nil
 	}
 	if failure != nil {
-		if s.input <= s.limit() { // Nothing has to go, so without the notes it all stays.
+		// Nothing has to go before the next request, or at all while it fits, so without the notes it stays.
+		if s.waiting || s.input <= s.limit() {
 			s.record(Event{Compaction: &e, Err: failure})
 			return s.log.err
+		}
+		// No account could answer that request either.
+		if errors.Is(failure, provider.ErrAllBlocked) {
+			return failure
 		}
 		e.MemoError = failure.Error()
 	}

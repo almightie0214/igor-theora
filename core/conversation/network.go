@@ -74,8 +74,11 @@ func (x *executor) decideNetwork(ctx context.Context, host string, port int, com
 	allow, reason := x.network.Decide(ctx, host, port, func() (bool, string) {
 		mode := l.currentMode()
 		if mode == "auto" {
-			checker := l.actionJudge(false)
-			return checker.Network(ctx, l.turnWork(), commands, host, port)
+			work, err := l.Store.TurnWords(l.c.ID)
+			if err != nil {
+				return false, err.Error()
+			}
+			return l.actionJudge(false).Network(ctx, work, commands, host, port)
 		}
 		p := Pending{Kind: "permission", ID: rand.Text(), Action: "web", Tool: "network", Target: host, Summary: fmt.Sprintf("%s:%d\n%s", host, port, strings.Join(commands, "\n"))}
 		out, err := l.ask(ctx, &p)
@@ -116,7 +119,11 @@ func (l *live) permitMCP(ctx context.Context, p Pending, args json.RawMessage) (
 			return out, err
 		}
 	} else {
-		r := l.review(fingerprint(p.Target, sameArguments(args)), func() judge.Ruling { return l.actionJudge(true).MCP(ctx, l.turnWork(), p.Target, args) })
+		work, err := l.Store.TurnWords(l.c.ID)
+		if err != nil {
+			return "", err
+		}
+		r := l.review(fingerprint(p.Target, sameArguments(args)), func() judge.Ruling { return l.actionJudge(true).MCP(ctx, work, p.Target, args) })
 		if r.Effect == "deny" {
 			return blocked + r.Reason.Error(), nil
 		}

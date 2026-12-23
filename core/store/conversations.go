@@ -170,9 +170,12 @@ func (s *Store) Conversations(project string) ([]Conversation, error) {
 	return rows, err
 }
 
-// ResetConversationStatus closes turns left behind when the previous console died.
-func (s *Store) ResetConversationStatus() error {
+// EndLeftTurns closes turns left behind when the previous console died, with the leave given for them.
+func (s *Store) EndLeftTurns() error {
 	return s.write(func(tx *sql.Tx) error {
+		if _, err := tx.Exec(endLeave + "conversation_id IN (SELECT id FROM conversations)"); err != nil {
+			return err
+		}
 		type interrupted struct{ id, activeAt string }
 		turns, err := readRows(tx, `SELECT id,active_at FROM conversations c WHERE coalesce(
 			(SELECT role FROM events WHERE conversation_id=c.id AND kind='status' ORDER BY id DESC LIMIT 1),'preparing') NOT IN ('idle','error')`,
@@ -215,18 +218,24 @@ func (s *Store) SetConversationModel(id string, model config.ChatTarget) error {
 	return changedOne(s.exec("UPDATE conversations SET model=? WHERE id=?", jsonText{model}, id))
 }
 
-// AddHumanWord takes the words out of the message box.
-func (s *Store) AddHumanWord(id string, word HumanWord) (int, error) {
+// SendWord adds the words in the message box and empties it.
+func (s *Store) SendWord(id string, word HumanWord) (int, error) {
 	var seq int
-	err := s.write(func(tx *sql.Tx) error {
-		var err error
-		if seq, err = addWord(tx, id, word, stamp()); err != nil {
-			return err
-		}
-		return emptyBox(tx, id)
+	err := s.write(func(tx *sql.Tx) (err error) {
+		seq, err = addWord(tx, id, word, stamp())
+		return errors.Join(err, emptyBox(tx, id))
 	})
 	return seq, err
 }
+
+// AddWord adds words that were not in the message box, which keeps what it holds.
+func (s *Store) AddWord(id string, word HumanWord) error {
+	return s.write(func(tx *sql.Tx) error {
+		_, err := addWord(tx, id, word, stamp())
+		return err
+	})
+}
+
 func addWord(tx *sql.Tx, id string, word HumanWord, at string) (int, error) {
 	if word.empty() {
 		return 0, lang.Errorf("말이 비어 있음")
@@ -270,8 +279,8 @@ func (s *Store) PendingWords(id string) ([]HumanWord, error) {
 
 // TakeWords marks pending words delivered and places them in the conversation at this
 // point, in send order. It decides in one transaction against SetWordDelivery, so a
-// change either applies before the word is taken or is refused.
-func (s *Store) TakeWords(id string, all bool) ([]HumanWord, error) {
+// change either applies before the word is taken or is refused. With opens the first word opens a turn.
+func (s *Store) TakeWords(id string, all, opens bool) ([]HumanWord, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, err
@@ -286,12 +295,25 @@ func (s *Store) TakeWords(id string, all bool) ([]HumanWord, error) {
 		if _, err := tx.Exec("UPDATE human_words SET delivery='delivered' WHERE conversation_id=? AND seq=?", id, w.Seq); err != nil {
 			return nil, err
 		}
-		if err := conversationEvent(tx, id, "human", "turn", w.Body, at, map[string]int{"seq": w.Seq}); err != nil {
+		data := struct {
+			Seq   int  `json:"seq"`
+			Opens bool `json:"opens,omitzero"`
+		}{w.Seq, opens && i == 0}
+		if err := conversationEvent(tx, id, "human", "turn", w.Body, at, data); err != nil {
 			return nil, err
 		}
 		words[i].Delivery = "delivered"
 	}
 	return words, s.commit(tx)
+}
+
+// TurnWords is what the person asked for in the turn. A turn that a notice began goes on with the words of the one before.
+func (s *Store) TurnWords(id string) (string, error) {
+	words, err := readRows(s.db, `SELECT w.body FROM events e JOIN human_words w ON w.conversation_id=e.conversation_id AND w.seq=e.data->>'seq'
+ WHERE e.conversation_id=?1 AND e.role='human' AND e.kind='turn'
+ AND e.id>=(SELECT max(id) FROM events WHERE conversation_id=?1 AND role='human' AND kind='turn' AND data->>'opens') ORDER BY e.id`,
+		func(r *sql.Rows, w *string) error { return r.Scan(w) }, id)
+	return strings.Join(words, "\n"), err
 }
 
 // ReturnWords puts back taken words missing from delivered, the words the transcript

@@ -123,7 +123,7 @@ func rejectAnswers(t *testing.T, s *chatSession, path string) {
 }
 
 // Behavior: an answer of one's own takes files, which the model reads right after it. A file attached and left out goes
-// when the question closes, and none can be attached any more.
+// when the question closes, and none can be attached any more. What the person writes in the message box meanwhile stays.
 func TestSRTChatAnswerWithFiles(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
@@ -136,6 +136,8 @@ func TestSRTChatAnswerWithFiles(t *testing.T) {
 		return f
 	}
 	picture, note, left := attach("cover.png", string(chatPicture(t).Data), 200), attach("list.txt", "a map and an index", 200), attach("left.txt", "not this one", 200)
+	box := map[string]any{"text": "half written", "files": s.attach(s.path, codex.File{Name: "own.txt", Data: []byte("kept")})}
+	s.call("PUT", s.path+"/drafts", map[string]any{"input": box}, 200)
 	qs := cardQuestions()
 	s.call("POST", path, conversation.Answer{Decision: "answer", Answers: map[string][]string{qs[0].Question: {"이 그림처럼"}, qs[1].Question: {}},
 		Files: map[string][]store.WordFile{qs[0].Question: {picture}, qs[1].Question: {note}}}, 200)
@@ -153,6 +155,9 @@ func TestSRTChatAnswerWithFiles(t *testing.T) {
 	shown := askEvent(t, s.view(s.path), "question", filepath.Base(path), "answer").Answers
 	if !reflect.DeepEqual(shown, map[string][]string{qs[0].Question: {"이 그림처럼", "cover.png"}, qs[1].Question: {"list.txt"}}) {
 		t.Fatalf("recorded answer: %v", shown)
+	}
+	if d := s.drafts(s.path).Input; d.Text != "half written" || len(d.Files) != 1 || string(s.call("GET", s.path+"/drafts/files/"+d.Files[0].Stored, nil, 200)) != "kept" {
+		t.Fatalf("message box after the answer: %+v", d)
 	}
 	for _, f := range []store.WordFile{picture, note, left} {
 		s.call("GET", s.path+"/drafts/files/"+f.Stored, nil, 404)

@@ -126,7 +126,9 @@ func (l *live) recordIdle(interrupted bool) {
 	l.mu.Lock()
 	l.stream = nil
 	l.preparing = false
-	clear(l.letThrough)
+	if err := l.endLeave(interrupted && !l.tidying); err != nil {
+		l.cancel(err)
+	}
 	l.idle = true
 	if !l.tidying { // Words held for the end of a stopped turn stay held.
 		l.stopped = interrupted
@@ -149,9 +151,7 @@ func (l *live) recordHuman(word session.Message, newTurn bool) {
 	l.mu.Lock()
 	if newTurn || l.turnSeq == 0 {
 		l.turnSeq = word.Seq
-		l.turnTexts = nil
 	}
-	l.turnTexts = append(l.turnTexts, word.Text)
 	l.mu.Unlock()
 }
 

@@ -152,7 +152,7 @@ const Values = ({input}: {input?: Record<string, unknown>}) => {
   return !!rows.length && <dl className="kvs">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{typeof v === 'string' ? v : JSON.stringify(v)}</dd></div>)}</dl>
 }
 
-function Body({call: c, conversation}: {call: ToolCall; conversation: string}) {
+export function Body({call: c, conversation}: {call: ToolCall; conversation: string}) {
   const read = useRead<Detail>(conversationEndpoint(conversation) + '/steps/' + c.id, 0), d = read?.data
   if (read?.error) return <span role="alert">{read.error}</span>
   if (!d) return null
@@ -165,8 +165,8 @@ function Body({call: c, conversation}: {call: ToolCall; conversation: string}) {
     if (c.kind === 'mcp' || c.kind === 'other') return <><Values input={d.input}/><Output text={d.output}/></>
     return <>{copy}<Output text={d.output} numbers={c.kind === 'read' && !!c.first_line}/></>
   }
-  // A judge's no is all there is to say of a call that never ran.
-  return <>{!(c.status === 'blocked' && c.judge) && <div className="wkc">{box()}</div>}
+  // A call the judge blocked never ran, so there is only what it was given.
+  return <><div className="wkc">{c.status === 'blocked' && c.judge ? <Values input={d.input}/> : box()}</div>
     {d.files?.map(path => <div className="whole" key={path}><FileLink path={path}>{say('전체 출력 보기')}</FileLink></div>)}
     {c.judge && <Judged judge={c.judge}/>}</>
 }

@@ -3,6 +3,7 @@ package judge
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -18,8 +19,10 @@ type Action struct {
 	Tool         string            `json:"tool"`
 	Dir          string            `json:"dir"`
 	Command      string            `json:"command,omitempty"`
+	Stdin        string            `json:"stdin,omitempty"`
 	Env          map[string]string `json:"env,omitempty"`
 	Path         string            `json:"path,omitempty"`
+	Arguments    json.RawMessage   `json:"arguments,omitempty"` // what a file tool would write
 	Project      string            `json:"project,omitempty"`
 	Exists       *bool             `json:"exists,omitempty"`
 	Conversation []Word            `json:"conversation,omitempty"`

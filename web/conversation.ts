@@ -41,7 +41,8 @@ export interface Pending {
   name?: string
   // Go sends an empty list as null.
   spec?: {controls?: import('./api').Controls; repo: string; title: string; outcome: string; criteria: {text: string; verify: string}[] | null; out_of_scope: string[] | null; constraints: string[] | null; base: string; design?: string[] | null}
-  human_words?: number[]; reason?: string; env?: Record<string,string>; dir?: string; scope?: string
+  /** stdin: what a command reads, which can be a whole script. */
+  human_words?: number[]; reason?: string; stdin?: string; env?: Record<string,string>; dir?: string; scope?: string
   /** How long it can be allowed; without it only this once. */
   keep?: 'conversation' | 'always'
   /** What a file tool would change, and the scores that led to the question. */
@@ -49,7 +50,7 @@ export interface Pending {
   contract_name?: string; contract_text?: string; gate_text?: string
   repo_init?: {folder: string; files: number; bytes: number; steps: string[]}
 }
-/** step: the blocked call this lets pass, when no card asked. */
+/** step: the blocked call this lets pass, when no card asked. A decision of lapsed ended that before the call came again. */
 export interface Answer {id: string; decision: string; reason?: string; answers?: Record<string,string[]>; seq?: number; rule?: Rule | null; step?: number}
 /** One tool call. What went in and came out is read by its id when a person opens it. */
 export interface ToolCall {

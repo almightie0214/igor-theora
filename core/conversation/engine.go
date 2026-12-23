@@ -92,7 +92,6 @@ type Engine struct {
 }
 type live struct {
 	turnSeq      int
-	turnTexts    []string
 	backedUp     int
 	fileTurn     bool
 	judgeDenials int
@@ -120,17 +119,14 @@ type live struct {
 	model           config.ChatTarget // guarded by Engine.mu
 	answered        codex.Destination // what answered last by that model's choice, guarded by Engine.mu
 	posted          bool
-	noticeThrough   int64
-	// letThrough holds the blocked requests the person lets pass once, from when the assistant hears of it to the turn's end.
-	letThrough map[string]bool
+	noticeThrough   int64 // the last notice, or leave for a blocked call, that the assistant has heard of
 	// idle: the session waits for a human word. stopped: the human stopped the last turn,
-	// so words held for its end stay held. taken: words that go with the next model call.
+	// so words held for its end stay held.
 	preparing     bool
 	idle, stopped bool
 	// packing: the person asked to compact, and the next request or the idle session does. tidying: the idle session does.
 	packing, tidying bool
 	context          *session.ContextSize // after the last response of this session
-	taken            []session.Message
 
 	exec *executor // published and retired under live.mu
 }
@@ -326,7 +322,7 @@ func (e *Engine) Send(id, text string, files []store.WordFile, later bool) error
 	if err != nil {
 		return err
 	}
-	seq, err := e.Store.AddHumanWord(id, w)
+	seq, err := e.Store.SendWord(id, w)
 	if err != nil {
 		return errors.Join(err, discardWord(c.Dir, made))
 	}
@@ -413,7 +409,7 @@ func (e *Engine) wakeLocked(c store.Conversation) {
 
 func (e *Engine) startLocked(c store.Conversation, branch string) {
 	ctx, cancel := context.WithCancelCause(e.ctx)
-	l := &live{progress: Progress{WorkingSince: time.Now().UTC()}, preparing: true, steps: map[string]*Step{}, step: &Step{}, letThrough: map[string]bool{}, askSlot: make(chan struct{}, 1), done: make(chan struct{}), Engine: e, c: c, mode: c.Mode, model: c.Model, cancel: cancel, wake: make(chan struct{}, 1), interrupt: make(chan struct{}, 1), packing: e.packing[c.ID]}
+	l := &live{progress: Progress{WorkingSince: time.Now().UTC()}, preparing: true, steps: map[string]*Step{}, step: &Step{}, askSlot: make(chan struct{}, 1), done: make(chan struct{}), Engine: e, c: c, mode: c.Mode, model: c.Model, cancel: cancel, wake: make(chan struct{}, 1), interrupt: make(chan struct{}, 1), packing: e.packing[c.ID]}
 	delete(e.packing, c.ID)
 	e.active[c.ID] = l
 	e.wg.Go(func() {
@@ -424,12 +420,19 @@ func (e *Engine) startLocked(c store.Conversation, branch string) {
 		if errors.Is(context.Cause(ctx), errSessionEnd) {
 			err = errSessionEnd
 		}
-		if e.ctx.Err() != nil || errors.Is(err, errSessionEnd) {
-			l.status("idle", "기다림")
-		} else if err != nil {
-			l.mu.Lock()
+		over := e.ctx.Err() != nil || errors.Is(err, errSessionEnd)
+		l.mu.Lock()
+		// A turn that failed can go on, and then hears of the leave it has not heard of.
+		if failed := l.endLeave(over); failed != nil {
+			e.Report(lang.Textf("쓰지 않은 허락을 끝내지 못함"), failed)
+		}
+		if !over {
 			l.turnEnded(false)
-			l.mu.Unlock()
+		}
+		l.mu.Unlock()
+		if over {
+			l.status("idle", "기다림")
+		} else {
 			l.status("error", e.language().Error(err), failureOf(err))
 		}
 		delete(e.active, c.ID)
@@ -487,7 +490,7 @@ func (l *live) run(ctx context.Context, branch string) error {
 	life := ctx
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	inbox := make(chan session.Message)
+	inbox := make(chan []session.Message)
 	spec.Inbox = inbox
 	done := make(chan struct{})
 	go func() { defer close(done); l.feed(ctx, inbox) }()

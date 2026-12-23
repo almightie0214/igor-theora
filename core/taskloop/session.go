@@ -49,8 +49,8 @@ func (r *run) reviewSession(ctx context.Context, piece string, s session.Session
 	}
 	// A changed specification may require a new verdict on the same snapshot.
 	s.ReviewTurn = fmt.Sprintf("%x/%s", sha256.Sum256([]byte(s.TaskBrief)), s.ReviewTurn)
-	inbox := make(chan session.Message, 1)
-	inbox <- session.Message{From: "harness", Text: s.ReviewPrompt}
+	inbox := make(chan []session.Message, 1)
+	inbox <- []session.Message{{From: "harness", Text: s.ReviewPrompt}}
 	s.Inbox = inbox
 	return r.session(ctx, piece, s, nil, checkpoint)
 }

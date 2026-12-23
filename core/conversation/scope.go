@@ -103,17 +103,21 @@ func (l *live) readsOnly(ctx context.Context, p *Pending) bool {
 
 func (l *live) permitShell(ctx context.Context, p Pending) (string, error) {
 	mode := l.currentMode()
-	kept, err := l.kept(p)
-	if err != nil {
-		return "", err
+	plan, d, unplanned := l.shellPlan(ctx, p.Dir, mode)
+	var kept *store.Allowance
+	if unplanned == nil {
+		p.Request = p.shellRequest(plan)
+		var err error
+		if kept, err = l.kept(p); err != nil {
+			return "", err
+		}
 	}
 	if mode == "default" && kept == nil && l.readsOnly(ctx, &p) {
 		l.exec.plan = shellPlan{mode: mode, dir: p.Dir}
 		return "", nil
 	}
-	plan, d, err := l.shellPlan(ctx, p.Dir, mode)
-	if err != nil {
-		return "error: " + err.Error(), nil
+	if unplanned != nil {
+		return "error: " + unplanned.Error(), nil
 	}
 	effect, judged := l.shellEffect(ctx, &p, plan, d, kept)
 	if effect == "deny" {
@@ -141,8 +145,7 @@ func (l *live) shellEffect(ctx context.Context, p *Pending, plan shellPlan, d pe
 	_, expand := l.exec.scope.expand(plan)
 	l.mu.Unlock()
 	p.Scope = plan.description(l.language(), expand)
-	// What the person allowed for the conversation is this command writing where the card said.
-	if kept != nil && !d.Fixed && (p.Scope == "" || p.Scope == kept.Scope) {
+	if kept != nil && !d.Fixed {
 		return "allow", false
 	}
 	if d.Effect == "ask" {

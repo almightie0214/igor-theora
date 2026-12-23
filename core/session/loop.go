@@ -48,8 +48,8 @@ type Session struct {
 	ReviewTurn, ReviewPrompt  string // Durable review identity and the evidence for this turn.
 	Transcript                string
 	Resume                    bool
-	IndexedThrough            int64 // Last assistant text offset already indexed by the caller.
-	Inbox                     <-chan Message
+	IndexedThrough            int64            // Last assistant text offset already indexed by the caller.
+	Inbox                     <-chan []Message // Messages sent together enter the record together.
 	Interrupt                 <-chan struct{}
 	Permit                    func(context.Context, codex.Item, Aid) (string, error)
 	BeforeReceive             func() ([]Message, error)
@@ -142,8 +142,8 @@ func Run(ctx context.Context, spec Session) (Result, error) {
 	}
 	s := conversation{Session: spec}
 	s.Compact = cmp.Or(s.Compact, config.DefaultCompact)
-	ctx, s.cancel = context.WithCancelCause(ctx)
-	defer s.cancel(nil)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	if s.Tools.OpenExecutor != nil {
 		s.Tools.OpenExecutor = sync.OnceValues(s.Tools.OpenExecutor)
 	}
@@ -171,28 +171,14 @@ func Run(ctx context.Context, spec Session) (Result, error) {
 	if ctx.Err() == nil {
 		s.checkMCP()
 	}
-	s.cancel(nil)
-	if blocked := s.finalProviderError(ctx); blocked != nil {
-		result.Reason, result.Report, err = Failed, nil, blocked
-	}
+	cancel()
+	s.collectPending()
 	result.Destination = s.lastReply
 	result.Usage = s.usage.Usage
 	if err = errors.Join(err, s.finishBackground(), s.log.err, s.log.file.Close()); err != nil && result.Reason != Canceled {
 		result.Reason = Failed
 	}
 	return result, err
-}
-
-func (s *conversation) finalProviderError(ctx context.Context) error {
-	pending := s.pending
-	s.collectPending()
-	if pending != nil && errors.Is(pending.err, provider.ErrAllBlocked) {
-		return pending.err
-	}
-	if cause := context.Cause(ctx); errors.Is(cause, provider.ErrAllBlocked) {
-		return cause
-	}
-	return nil
 }
 
 func (s *conversation) run(ctx context.Context) (Result, error) {
@@ -257,13 +243,17 @@ func (s *conversation) exchange(ctx context.Context, req codex.Request) (codex.R
 }
 
 func (s *conversation) overflow(ctx context.Context, resp codex.Response, cause error) (Reason, error) {
-	if s.refresh(ctx, resp) {
+	changed, err := s.refresh(ctx, resp)
+	if changed {
 		// The overflow proves this request is at least the new window.
 		s.input = max(s.input, resp.Usage.Input, s.window)
 		return "", nil
 	}
 	if ctx.Err() != nil {
 		return Canceled, ctx.Err()
+	}
+	if err != nil {
+		return Failed, err
 	}
 	if s.ReviewTurn != "" {
 		if err := s.compactReview(ctx, cause); err != nil {
@@ -355,9 +345,6 @@ func (s *conversation) call(ctx context.Context, req codex.Request, run provider
 	start := time.Now().UTC()
 	resp, err := s.Provider.Exchange(ctx, req, run)
 	resp.Timing.Start, resp.Timing.End = start, time.Now().UTC()
-	if errors.Is(err, provider.ErrAllBlocked) {
-		s.cancel(err)
-	}
 	if err == nil && resp.Status == "failed" {
 		err = codex.FailedResponseError(resp)
 	}
@@ -408,9 +395,11 @@ func (s *conversation) receive() error {
 	}
 	for {
 		select {
-		case m, ok := <-s.Inbox:
+		case messages, ok := <-s.Inbox:
 			if ok {
-				s.appendMessage(m)
+				for _, m := range messages {
+					s.appendMessage(m)
+				}
 				continue
 			}
 			s.Inbox = nil
@@ -477,22 +466,23 @@ type WindowChange struct {
 func (w *WindowChange) changed(err error) bool { return err == nil && w.New > 0 && w.Old != w.New }
 func (s *conversation) windowEvent(ctx context.Context, resp codex.Response, memo bool) Event {
 	old, size, err := s.Provider.RefreshWindow(ctx, resp.Provider, resp.Model)
-	if errors.Is(err, provider.ErrAllBlocked) {
-		s.cancel(err)
-	}
 	return Event{Window: &WindowChange{resp.Provider, resp.Model, old, size}, Err: err, Memo: memo}
 }
 
-func (s *conversation) refresh(ctx context.Context, resp codex.Response) bool {
+// refresh asks again for the size of the model's window. It fails only when no account may ask.
+func (s *conversation) refresh(ctx context.Context, resp codex.Response) (changed bool, err error) {
 	event := s.windowEvent(ctx, resp, false)
 	s.record(event)
+	if errors.Is(event.Err, provider.ErrAllBlocked) {
+		return false, event.Err
+	}
 	if !event.Window.changed(event.Err) {
-		return false
+		return false, nil
 	}
 	s.log.add("overflow_window", event.Window.New, nil)
 	s.window = event.Window.New
 	s.pin = destination(resp)
-	return true
+	return true, nil
 }
 
 // ids are the transcript lines recordModel gave resp.Items, so a call event carries its offset.

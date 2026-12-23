@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { flushSync } from 'react-dom'
 import { conversationEndpoint, conversationPath, endReason, errorText, isRunning, isStopped, panelPath, request, taskEndpoint, type AccountList, type Task } from './api'
 import { taskDot, type Answer, type Item, type Pending, type Spent, type ToolCall, type View } from './conversation'
-import { Packed, Switched } from './ChatLines'
+import { Blocked, Packed, Switched } from './ChatLines'
 import { useNow } from './Quota'
 import { ago, dayLabel, failureName, stageNames, timeOf, type Detail } from './detail'
 import { Working } from './Working'
@@ -20,7 +20,7 @@ import { QuestionLine } from './Question'
 import { RestoreTurn } from './RestoreTurn'
 import { VisualFigure, type Visual } from './Render'
 import { Selected } from './Selected'
-import { deeds, pagesOf, Steps, gravest } from './Steps'
+import { deeds, pagesOf, Steps } from './Steps'
 import { useRead } from './useRead'
 import { ChatOutline } from './ChatOutline'
 import type { AddComment } from './Code'
@@ -74,7 +74,7 @@ function Notice({item,task,open}: {item: Item; task?: Task; open: (id:string) =>
     {!!keys?.length && <div>{say('마지막 검사에서 실패한 항목 · {list}', {list: Array.from(new Set(keys), failureName).join(' · ')})}</div>}
     {task && <button className="btn" onClick={() => open(task.id)}>{say('패널에서 보기')}</button>}</details>
 }
-const decisions: Record<string,string> = {allow_once:say('이번만 허용함'),conversation:say('이 대화 동안 허용함'),rule:say('늘 허용함'),taken_back:say('허용을 거둠'),deny:say('거부함'),canceled:say('취소됨'),words:say('말을 보내 거부함')}
+const decisions: Record<string,string> = {allow_once:say('이번만 허용함'),conversation:say('이 대화 동안 허용함'),rule:say('늘 허용함'),taken_back:say('허용을 거둠'),lapsed:say('허용이 쓰이지 않고 끝남'),deny:say('거부함'),canceled:say('취소됨'),words:say('말을 보내 거부함')}
 
 export type CardContent = {id: string; title: string; body: ReactNode}
 export type CardPanelProps = {setCard: (content?: CardContent) => void; openCard: (id: string) => void}
@@ -117,22 +117,6 @@ function MoreCopies({text,last,address}: {text: string; last?: string; address: 
   </span>
 }
 
-/** A call the judge blocked stays in sight however the work is folded, with the way to let it pass once. */
-function Blocked({call, conversation, passed, refresh}: {call: ToolCall; conversation: string; passed: boolean; refresh: () => void}) {
-  const [busy,setBusy] = useState(false), [error,setError] = useState('')
-  const risk = gravest(call.judge)
-  async function pass() {
-    setBusy(true); setError('')
-    try {
-      await request(conversationEndpoint(conversation)+'/steps/'+call.id+'/allow',{})
-      refresh()
-    } catch (err) { setError(errorText(err)); setBusy(false) }
-  }
-  return <><div className="flow"><Icon name="shield"/><span>{say('막음')}</span><code title={call.target}>{call.target}</code>
-    {!passed && <>{risk && <span className="hi">{risk.name} {risk.percent}%</span>}<button type="button" className="btn" disabled={busy} onClick={() => void pass()}>{say('이번만 허용')}</button></>}</div>
-    {error && <div role="alert" className="input-error">{error}</div>}</>
-}
-
 export function Chat({view,accounts,tasks,current,open,openFile,visual,stream,commandOutput,refresh,anchor,jump,jumpToWord,navigate,filesVersion,addComment}: {
   addComment: AddComment
   commandOutput: string
@@ -164,7 +148,7 @@ export function Chat({view,accounts,tasks,current,open,openFile,visual,stream,co
     if (data && 'tool' in data) asks.set(data.id,data)
     else if (data && 'decision' in data) {
       answerRows.set(data.id,id)
-      if (data.step) passed.add(data.step)
+      if (data.step && data.decision === 'allow_once') passed.add(data.step)
     }
   }
   const {work,think,save} = usePreferences(), hideThoughts = think === 'hide'

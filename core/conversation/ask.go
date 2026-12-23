@@ -27,9 +27,10 @@ type Pending struct {
 	Tool         string             `json:"tool"`
 	Name         string             `json:"name,omitempty"`
 	Keep         string             `json:"keep,omitempty"`    // how long it can be allowed: conversation or always
-	Request      string             `json:"request,omitempty"` // a shell command, known when it comes again
+	Request      string             `json:"request,omitempty"` // a shell command and where it may write, known when it comes again
 	Summary      string             `json:"summary"`
 	Reason       string             `json:"reason,omitempty"`
+	Stdin        string             `json:"stdin,omitempty"`
 	Env          map[string]string  `json:"env,omitempty"`
 	Dir          string             `json:"dir,omitempty"`
 	Spec         *taskloop.Task     `json:"spec,omitempty"`

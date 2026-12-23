@@ -91,6 +91,8 @@
 .flow .btn{flex:none;margin-left:auto}
 .flow code,.flow>.reason{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .flow code{font:12px/1.6 var(--mono);color:var(--ink)}
+.flow .what{display:flex;align-items:center;min-width:0;padding:0;border:0;background:none;cursor:pointer}
+.flow .what:hover code{color:var(--accent-fg);text-decoration:underline}
 .packed{display:flex;align-items:center;gap:12px;width:100%;min-height:28px;margin:4px 0 14px;padding:0;border:0;background:none;font:inherit;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;cursor:pointer}
 .packed::before,.packed::after{content:"";flex:1;height:1px;background:var(--line)}
 .packed:hover{color:var(--ink)}
@@ -322,6 +324,7 @@
 .allowed td:first-child{width:84px;color:var(--soft)}
 .allowed td:last-child{width:1px;white-space:nowrap;text-align:right;color:var(--muted)}
 .allowed code{font:12px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.allowed pre{max-height:22dvh;margin:4px 0 0;font:12px/1.6 var(--mono);white-space:pre-wrap;overflow:auto}
 .allowed small{display:block;color:var(--muted);overflow-wrap:anywhere}
 .allowed .btn{height:24px}
 .registration-outcome{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
@@ -373,7 +376,7 @@
   .err-col .banner{flex-wrap:wrap}
   .err-col .banner b{margin-right:auto}
   .err-col .banner .bt{order:1;flex:1 0 100%}
-  .packed,.err-col .btn,.ctxpop .btn,.toolsum,.ctx,.pickb,.limdot,.stashrow .go,.fname,.todo-list label,.permit label,.permit input:not([type=checkbox]),.permit select,.card-acts .btn,.flow .btn,.folded .go{min-height:44px}
+  .packed,.err-col .btn,.ctxpop .btn,.toolsum,.ctx,.pickb,.limdot,.stashrow .go,.fname,.todo-list label,.permit label,.permit input:not([type=checkbox]),.permit select,.card-acts .btn,.flow .btn,.flow .what,.folded .go{min-height:44px}
   .folders li{grid-template-columns:1fr 44px}
 }
 

@@ -28,8 +28,8 @@ func target(call codex.Item, p *Pending) (string, string, error) {
 		return "mcp", server + "/" + tool, nil
 	}
 	var a struct {
-		Path, Command, URL, Dir string
-		Env                     json.RawMessage
+		Path, Command, URL, Dir, Stdin string
+		Env                            json.RawMessage
 	}
 	if err := json.Unmarshal([]byte(call.Arguments), &a); err != nil {
 		return "", "", err
@@ -40,7 +40,7 @@ func target(call codex.Item, p *Pending) (string, string, error) {
 	case "write", "edit":
 		return "write", a.Path, nil
 	case "shell":
-		p.Dir = a.Dir
+		p.Dir, p.Stdin = a.Dir, a.Stdin
 		if a.Env != nil {
 			if err := json.Unmarshal(a.Env, &p.Env); err != nil {
 				return "", "", err
@@ -80,7 +80,6 @@ func (l *live) permit(ctx context.Context, call codex.Item, aid session.Aid) (st
 	p.Action, p.Target = action, t
 	if action == "shell" {
 		p.Dir = shellDirectory(l.c.Repo, p.Dir)
-		p.Request = p.shellRequest()
 		if aid.Read != nil {
 			out, err := readShell(t, sandbox.ShellName, p.Dir, func(path string) (string, bool, error) {
 				r := Pending{ID: rand.Text(), Action: "read", Tool: "read", Target: path, Summary: short(path)}
