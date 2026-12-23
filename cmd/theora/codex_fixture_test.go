@@ -193,7 +193,10 @@ func (a *fixtureAgent) codexReply(key, prompt string, turn wire) string {
 		a.codexCards()
 		return "approved"
 	case strings.Contains(prompt, "judged-shell"):
+		// One item can ask for one command after another, and Codex can run one all the same.
 		a.codexApproval("commandExecution", "exec-1", "decline", wire{"command": "echo judged"})
+		a.codexApproval("commandExecution", "exec-1", "decline", wire{"command": "echo next"})
+		a.codexNotify("item/completed", wire{"item": wire{"id": "exec-1", "type": "commandExecution", "command": "echo next", "status": "completed"}})
 		return "judged"
 	case strings.Contains(prompt, "own-shell"):
 		// The approval need not say again where the command was announced to run.

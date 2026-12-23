@@ -8,7 +8,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -360,7 +359,8 @@ func elsewhere(environment string) bool { return environment != "" && environmen
 
 func (s *codexStream) item(item codexItem, completed bool) error {
 	known := s.pending[item.ID]
-	call := ToolCall{ToolCallID: item.ID, Status: item.Status, remote: known.remote || elsewhere(item.EnvironmentID)}
+	call := ToolCall{ToolCallID: item.ID, Status: item.Status, Started: known.Started, asked: known.asked, refused: known.refused,
+		remote: known.remote || elsewhere(item.EnvironmentID)}
 	var out string
 	switch item.Type {
 	case "reasoning":
@@ -372,7 +372,7 @@ func (s *codexStream) item(item codexItem, completed bool) error {
 		}
 		return nil
 	case "commandExecution":
-		call.Kind, call.RawInput, call.asked = "execute", known.RawInput, known.asked
+		call.Kind, call.RawInput = "execute", known.RawInput
 		call.giveCommand(item.whole)
 		out = item.AggregatedOutput
 	case "fileChange":
@@ -396,16 +396,13 @@ func (s *codexStream) item(item codexItem, completed bool) error {
 		return err
 	}
 	if !completed {
-		call.Started = time.Now().UTC()
-		s.pending[item.ID] = call
+		s.announced(call)
 		return nil
 	}
-	call.Started = known.Started
-	delete(s.pending, item.ID)
 	if call.Status == "failed" || call.Status == "declined" {
 		out = "error: " + call.Status + " " + out
 	}
-	return s.turn.Observe(call, cmp.Or(out, call.Status))
+	return s.ended(call, cmp.Or(out, call.Status))
 }
 
 func (s *codexStream) permitItem(msg packet, id string, active bool) (bool, error) {
@@ -418,7 +415,7 @@ func (s *codexStream) permitItem(msg packet, id string, active bool) (bool, erro
 	switch msg.Method {
 	case "item/commandExecution/requestApproval":
 		active = active && p.NetworkApprovalContext == nil && (p.Kind == "" || p.Kind == "command") && (call.Kind == "" || call.Kind == "execute")
-		call.ToolCallID, call.Kind, call.asked = id, "execute", false
+		call.ToolCallID, call.Kind = id, "execute"
 		call.giveCommand(msg.Params)
 	case "item/fileChange/requestApproval":
 		// Only accept this item, never a session grant under grantRoot.

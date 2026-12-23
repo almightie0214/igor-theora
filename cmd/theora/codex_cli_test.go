@@ -191,7 +191,10 @@ func TestCodexCLIShellIsItsOwn(t *testing.T) {
 		t.Fatalf("card in auto mode: %+v", card)
 	}
 	chat.sandboxAnswer(card, "deny")
+	chat.sandboxAnswer(chat.sandboxPending(), "deny")
 	c.waitReply(events, path, "judged")
+	steps := toolSteps(c.view(path))
+	checkSaid(t, steps[len(steps)-3:], "shell echo judged · blocked", "shell echo next · blocked", "shell echo next")
 }
 
 func TestCodexCLIReader(t *testing.T) {

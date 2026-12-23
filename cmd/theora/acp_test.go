@@ -250,7 +250,7 @@ func TestACPActionJudge(t *testing.T) {
 // and in the list of what was allowed, and it passes once.
 func TestACPBlockedCallAllowed(t *testing.T) {
 	t.Parallel()
-	scripts := []string{"console.log(101)", "console.log(202)"}
+	scripts := []string{"console.log(101)", "console.log(202)", "console.log(303)"}
 	var judged atomic.Int32
 	c := actionConsole(t, testdir.Check(riskScores(0.1, 0.9, 0.1), func(q codex.Request) {
 		if state := actionState(t, q); state.Command != "node -" || state.Stdin != scripts[judged.Add(1)-1] {
@@ -258,8 +258,11 @@ func TestACPBlockedCallAllowed(t *testing.T) {
 		}
 	}))
 	c.path = c.createWithModel(c.repo, "run it", "full", addAgent(c.testConsole, "blocked"))
-	c.waitReply(c.eventsCh, c.path, "both blocked")
+	c.waitReply(c.eventsCh, c.path, "all blocked")
 	steps := toolSteps(c.view(c.path))
+	if len(steps) != len(scripts) {
+		t.Fatalf("lines: %+v", steps)
+	}
 	for i, script := range scripts {
 		if d := c.toolStep(c.path, steps[i].ID); steps[i].Status != "blocked" || !strings.Contains(string(d.Input), script) {
 			t.Errorf("blocked line %d: %+v %s", i, steps[i], d.Input)
@@ -267,13 +270,13 @@ func TestACPBlockedCallAllowed(t *testing.T) {
 	}
 	c.call("POST", fmt.Sprintf("%s/steps/%d/allow", c.path, steps[0].ID), nil, 200)
 	c.waitReply(c.eventsCh, c.path, "ran it")
-	ran := toolSteps(c.view(c.path))[2]
+	ran := toolSteps(c.view(c.path))[len(steps)]
 	if d := c.toolStep(c.path, ran.ID); ran.Kind != "shell" || ran.Status != "" || !strings.Contains(string(d.Input), scripts[0]) {
 		t.Errorf("line of the call that ran: %+v %s", ran, d.Input)
 	}
 	var list []conversation.Allowed
 	c.get(c.path+"/allowed", &list)
-	if len(list) != 1 || list[0].Target != "node -" || list[0].Stdin != scripts[0] || judged.Load() != 2 {
+	if len(list) != 1 || list[0].Target != "node -" || list[0].Stdin != scripts[0] || int(judged.Load()) != len(scripts) {
 		t.Errorf("allowed: %+v, judged %d times", list, judged.Load())
 	}
 }

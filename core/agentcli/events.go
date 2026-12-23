@@ -1,6 +1,7 @@
 package agentcli
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -26,20 +27,26 @@ type ToolCall struct {
 		Type, Path, OldText, NewText string
 		Content                      struct{ Text string }
 	}
-	// asked says that the CLI asked permission for the call, so that its arguments are those that were judged.
-	asked bool
+	// asked is the call as the CLI last asked permission for it: what was judged, whatever the CLI says of it later.
+	asked *ToolCall
+	// refused says that the call asked for was not let run, which the conversation has already.
+	refused bool
 	// remote says that the command runs in another environment of Codex, which no permission covers.
 	remote bool
 }
 
 // give adds to the arguments of the call. A CLI tells them in parts: as it announces the call, asks permission and tells its
-// end. A part adds to the ones before or corrects them, and takes none away. What was judged stays.
+// end. A part adds to the ones before or corrects them, and takes none away. Arguments that are no object cannot be put
+// together with others: they stay, and as nothing can tell what would run, no permission covers them.
 func (t *ToolCall) give(args json.RawMessage) {
-	if len(args) == 0 || string(args) == "null" || t.asked && len(t.RawInput) > 0 {
+	if len(args) == 0 || string(args) == "null" {
 		return
 	}
-	var known, more map[string]json.RawMessage
-	if json.Unmarshal(t.RawInput, &known) != nil || known == nil || json.Unmarshal(args, &more) != nil {
+	known, more := map[string]json.RawMessage{}, map[string]json.RawMessage{}
+	if len(t.RawInput) > 0 && json.Unmarshal(t.RawInput, &known) != nil {
+		return
+	}
+	if json.Unmarshal(args, &more) != nil {
 		t.RawInput = args
 		return
 	}
@@ -48,7 +55,7 @@ func (t *ToolCall) give(args json.RawMessage) {
 			known[name] = value
 		}
 	}
-	t.RawInput, _ = json.Marshal(known) // it was JSON before
+	t.RawInput, _ = json.Marshal(known) // it was JSON before, and has one form now
 }
 
 // told is the call with what one more ACP message says of it, which may be only a part.
@@ -62,9 +69,6 @@ func (t ToolCall) told(data json.RawMessage) (ToolCall, error) {
 	args := next.RawInput
 	next.RawInput = t.RawInput
 	next.give(args)
-	if t.asked {
-		next.Kind = t.Kind
-	}
 	if next.RawOutput == nil {
 		next.RawOutput = t.RawOutput
 	}
@@ -138,9 +142,7 @@ func (c *client) asking(patch json.RawMessage) (ToolCall, bool) {
 	if json.Unmarshal(patch, &key) != nil {
 		return ToolCall{}, false
 	}
-	known := c.pending[key.ToolCallID]
-	known.asked = false // it may ask again, for something else
-	call, err := known.told(patch)
+	call, err := c.pending[key.ToolCallID].told(patch)
 	call.Change = call.edited(c.ctx)
 	return call, err == nil
 }
@@ -161,13 +163,60 @@ func (c *client) hook(active bool, msg packet, p params) (object, error) {
 	return result, nil
 }
 
-// ask asks permission for a call of the CLI's own tool, which stays from then on as it was asked for.
+// ask asks permission for a call of the CLI's own tool. One that is not let run ends there. So does one let run when the CLI
+// asks for something else under its id: what was judged and what ran are the same in every line of the conversation.
 func (c *client) ask(active bool, t ToolCall) (bool, error) {
-	if active && t.ToolCallID != "" {
-		t.asked = true
-		c.pending[t.ToolCallID] = t
+	if !active || t.ToolCallID == "" {
+		return c.permit(active, t)
 	}
-	return c.permit(active, t)
+	if before := t.asked; before != nil && (t.refused || before.Kind != t.Kind || !bytes.Equal(before.RawInput, t.RawInput)) {
+		if err := c.lost(c.pending[t.ToolCallID]); err != nil {
+			return false, err
+		}
+		if !t.Started.IsZero() {
+			t.Started = time.Now().UTC()
+		}
+	}
+	t.asked, t.refused = nil, false
+	asked := t
+	t.asked = &asked
+	c.pending[t.ToolCallID] = t
+	allow, err := c.permit(active, t)
+	if err != nil || allow {
+		return allow, err
+	}
+	t.refused = true
+	c.pending[t.ToolCallID] = t
+	return false, c.turn.Observe(asked, "error: 허용되지 않아 실행하지 않음")
+}
+
+// announced keeps a call the CLI told of until it tells its end.
+func (c *client) announced(t ToolCall) {
+	if t.Started.IsZero() {
+		t.Started = time.Now().UTC()
+	}
+	c.pending[t.ToolCallID] = t
+}
+
+// ended records how a call came out. A refused call is in the conversation already, unless the CLI ran it all the same.
+func (c *client) ended(t ToolCall, out string) error {
+	delete(c.pending, t.ToolCallID)
+	if t.refused && t.Status != "completed" {
+		return nil
+	}
+	if t.asked != nil {
+		t.Kind, t.RawInput = t.asked.Kind, t.asked.RawInput
+	}
+	return c.turn.Observe(t, out)
+}
+
+// lost records a call whose end the CLI does not tell. Theora's own tools, which a CLI may ask for without announcing them,
+// are recorded where they run.
+func (c *client) lost(t ToolCall) error {
+	if t.Started.IsZero() && (t.Kind == "other" || t.Kind == "mcp") {
+		return nil
+	}
+	return c.ended(t, "결과 확인 불가")
 }
 
 func (c *client) permit(active bool, t ToolCall) (bool, error) {
@@ -278,13 +327,9 @@ func (c *client) toolUpdate(data json.RawMessage) error {
 		return nil
 	}
 	if call.Status != "completed" && call.Status != "failed" {
-		if call.Started.IsZero() {
-			call.Started = time.Now().UTC()
-		}
-		c.pending[call.ToolCallID] = call
+		c.announced(call)
 		return nil
 	}
-	delete(c.pending, call.ToolCallID)
 	call.Change = call.edited(c.ctx)
 	out := string(call.RawOutput)
 	if out == "" {
@@ -299,7 +344,7 @@ func (c *client) toolUpdate(data json.RawMessage) error {
 	if call.Status == "failed" {
 		out = "error: " + out
 	}
-	return c.turn.Observe(call, out)
+	return c.ended(call, out)
 }
 
 var hunkRange = regexp.MustCompile(`(?m)^@@ .*$`)
@@ -324,12 +369,10 @@ func (t ToolCall) edited(ctx context.Context) *linediff.Change {
 	return &all
 }
 
-// unfinished records the calls that were announced and whose end the CLI did not tell.
+// unfinished records the calls whose end the CLI did not tell before the turn's.
 func (c *client) unfinished(err error) error {
 	for _, call := range c.pending {
-		if !call.Started.IsZero() {
-			err = errors.Join(err, c.turn.Observe(call, "결과 확인 불가"))
-		}
+		err = errors.Join(err, c.lost(call))
 	}
 	return err
 }

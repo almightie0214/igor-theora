@@ -1115,15 +1115,19 @@ it('판정이 막은 호출은 작업 과정을 접어도 까닭과 함께 보�
   allow.click()
   await vi.waitFor(() => expect(pass.mock.calls[0]?.[0].method).toBe('POST'))
   expect(allow.disabled).toBe(true)
-  conversation({items: [...items, {...seedAsk, id: 4, data: {...seedRequest, target: 'rm -rf seeds'}}, {id: 5, kind: 'permission', recorded_at: stamp, data: {id: seedRequest.id, decision: 'allow_once', step: 2}}]})
+  const answered: Item[] = [...items, {...seedAsk, id: 4, data: {...seedRequest, target: 'rm -rf seeds'}}, {id: 5, kind: 'permission', recorded_at: stamp, data: {id: seedRequest.id, decision: 'allow_once', step: 2}}]
+  conversation({items: answered})
   sendEvent('permission', {conversation: 'spring'})
   await element('.flow', '이번만 허용함')
   expect([...document.querySelectorAll('.flow')].map(told)).toEqual(['막음rm -rf seeds', '이번만 허용함rm -rf seeds'])
-  // What ended unused says so, and the person can let it pass again, though a long turn has pushed the answer off the page.
+  // What ended unused says so, and the person can let it pass again, also when a long turn has pushed the answer off the page.
   const lapsed: Item = {id: 60, kind: 'permission', text: '셸 rm -rf seeds', recorded_at: stamp, data: {id: seedRequest.id, decision: 'lapsed', step: 2}}
-  conversation({items: [...items, lapsed]})
+  conversation({items: [...answered, lapsed]})
   sendEvent('permission', {conversation: 'spring'})
   await element('.flow', '허용이 쓰이지 않고 끝남')
+  expect((await button('이번만 허용')).disabled).toBe(false)
+  conversation({items: [...items, lapsed]})
+  sendEvent('permission', {conversation: 'spring'})
   ;(await button('이번만 허용')).click()
   await vi.waitFor(() => expect(pass).toHaveBeenCalledTimes(2))
   // So does one that ended before the console showed it as let pass.

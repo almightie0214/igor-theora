@@ -420,8 +420,9 @@ func (a *fixtureAgent) assistant(prompt string) {
 	}
 }
 
-// blockedCall tells its commands in parts: what one says is corrected as it asks permission, and the other is asked for by its
-// command alone. Once allowed, it asks for the first without having announced it.
+// blockedCall tells its commands in parts. The first is corrected as it asks permission, the next is announced under the same id
+// and asked for by its command alone, and the last it says nothing more of. Once allowed, it asks for the first without having
+// announced it.
 func (a *fixtureAgent) blockedCall(allowed bool) {
 	script := func(n int) wire { return wire{"command": "node -", "stdin": fmt.Sprintf("console.log(%d)", n)} }
 	if allowed {
@@ -432,11 +433,11 @@ func (a *fixtureAgent) blockedCall(allowed bool) {
 	}
 	a.update(wire{"sessionUpdate": "tool_call", "toolCallId": "corrected", "kind": "execute", "status": "pending", "rawInput": script(100)})
 	a.requestPermission(wire{"toolCallId": "corrected", "rawInput": script(101)}, "no")
+	a.update(wire{"sessionUpdate": "tool_call_update", "toolCallId": "corrected", "status": "pending", "rawInput": script(202)})
+	a.requestPermission(wire{"toolCallId": "corrected", "rawInput": wire{"command": "node -"}}, "no")
 	a.update(wire{"sessionUpdate": "tool_call_update", "toolCallId": "corrected", "status": "failed", "rawInput": script(100)})
-	a.update(wire{"sessionUpdate": "tool_call", "toolCallId": "short", "kind": "execute", "status": "pending", "rawInput": script(202)})
-	a.requestPermission(wire{"toolCallId": "short", "rawInput": wire{"command": "node -"}}, "no")
-	a.update(wire{"sessionUpdate": "tool_call_update", "toolCallId": "short", "status": "failed"})
-	a.text("both blocked")
+	a.requestPermission(wire{"toolCallId": "silent", "kind": "execute", "rawInput": script(303)}, "no")
+	a.text("all blocked")
 }
 func (a *fixtureAgent) park() {
 	cmd := exec.Command(os.Args[0], "descendant")
@@ -491,7 +492,10 @@ func (a *fixtureAgent) work() {
 	a.permission("execute", wire{"command": "rm -rf /"}, "no")
 	a.permission("execute", wire{"command": "pwd"}, "yes")
 	a.permission("execute", wire{"command": "pwd", "Env": wire{"PATH": "."}}, "no")
+	a.update(wire{"sessionUpdate": "tool_call", "toolCallId": "look-env", "kind": "execute", "status": "pending", "rawInput": wire{"command": "pwd", "env": wire{"PATH": "."}}})
+	a.requestPermission(wire{"toolCallId": "look-env", "rawInput": wire{"command": "pwd"}}, "no")
 	a.update(wire{"sessionUpdate": "tool_call", "toolCallId": "look", "kind": "execute", "status": "pending", "rawInput": wire{"command": "pwd", "env": wire{"PATH": "."}}})
+	a.update(wire{"sessionUpdate": "tool_call_update", "toolCallId": "look", "status": "in_progress", "rawInput": []string{"pwd"}})
 	a.requestPermission(wire{"toolCallId": "look", "rawInput": wire{"command": "pwd"}}, "no")
 	a.permission("edit", wire{"path": "edition.txt"}, "yes")
 	mustFixture(os.WriteFile("edition.txt", []byte("approved"), 0644))
