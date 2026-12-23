@@ -31,7 +31,10 @@ func (a *consoleAPI) consoleSettings(*http.Request) (any, error) {
 	return struct {
 		consoleChoices
 		Languages []languageChoice `json:"languages"`
-	}{choices, languages}, err
+		// What this computer can open files with, for a screen on it.
+		Editors  []config.Editor `json:"editors"`
+		Programs []string        `json:"programs"`
+	}{choices, languages, installedEditors(), programFiles}, err
 }
 
 // saveConsoleSettings changes the settings the body names and leaves the rest.

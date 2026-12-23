@@ -3,11 +3,15 @@ package theora
 import (
 	"errors"
 	"os/exec"
+	"path/filepath"
 	"runtime"
+	"strings"
+	"unsafe"
 
 	"github.com/go-ole/go-ole"
 	"github.com/go-ole/go-ole/oleutil"
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 
 	"github.com/almightie0214/igor-theora/core/lang"
 )
@@ -21,7 +25,43 @@ func openFileManager(path string) error {
 	return shellOpen(exe, `/select,"`+path+`"`)
 }
 
+// The separator keeps a program of the same name from being meant.
+func openFolder(path string) error { return shellOpen(strings.TrimRight(path, `\`)+`\`, "") }
+
+func openProgram(path string) error { return shellOpen(path, "") }
+
+func openAddress(href string) error { return shellOpen(href, "") }
+
 func OpenBrowser(href string) error { return shellOpen(href, "") }
+
+func openText(path string) error { return shellOpen(textProgram(), `"`+path+`"`) }
+
+var queryAssociation = windows.NewLazySystemDLL("shlwapi.dll").NewProc("AssocQueryStringW")
+
+// textProgram is the program for .txt files. One from the Store has no path to start it by, and
+// Notepad has one that leads to its own.
+func textProgram() string {
+	const executable = 2 // ASSOCSTR_EXECUTABLE
+	ending, verb := windows.StringToUTF16Ptr(".txt"), windows.StringToUTF16Ptr("open")
+	out := make([]uint16, 1<<15)
+	size := uint32(len(out))
+	hr, _, _ := queryAssociation.Call(0, executable, uintptr(unsafe.Pointer(ending)), uintptr(unsafe.Pointer(verb)), uintptr(unsafe.Pointer(&out[0])), uintptr(unsafe.Pointer(&size)))
+	if program := windows.UTF16ToString(out); hr == 0 && strings.EqualFold(filepath.Ext(program), ".exe") && !strings.Contains(strings.ToLower(program), `\windowsapps\`) {
+		return program
+	}
+	return "notepad.exe"
+}
+
+// opensAddresses tells whether a program registered itself for a scheme.
+func opensAddresses(scheme string) bool {
+	key, err := registry.OpenKey(registry.CLASSES_ROOT, scheme+`\shell\open\command`, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer key.Close()
+	command, _, err := key.GetStringValue("")
+	return err == nil && command != ""
+}
 
 // Shell.Application created in this process would still launch children
 // in our job. Ask the running desktop's own Application to do the launch.

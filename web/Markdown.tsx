@@ -34,7 +34,7 @@ function Links({text}: {text: string}) {
   let last = 0
   for (const m of linked ? [] : text.matchAll(links)) {
     const to = targetOf(m[0])
-    if (!to || to.kind === 'file' && !files) continue
+    if (!to || (to.kind === 'file' || to.kind === 'folder') && !files) continue
     out.push(<Words key={last} text={text.slice(last, m.index)}/>, <Link key={'at' + m.index} to={to}/>)
     last = m.index + m[0].length
   }

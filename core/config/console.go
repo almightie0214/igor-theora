@@ -32,12 +32,22 @@ type Console struct {
 	NotifyWhen  string `json:"notify_when"`  // back: only while the console is not in front, or always
 	NotifyWords bool   `json:"notify_words"` // notices carry the name and the line
 
-	Looking bool `json:"looking"` // words carry the name of the file in front in the panel, and the lines in sight
+	Editor  string `json:"editor"`  // the program that opens text outside the console: one of Editors, empty for the first there is
+	Looking bool   `json:"looking"` // words carry the name of the file in front in the panel, and the lines in sight
 
 	AfterAnswer  string `json:"after_answer"`  // once a card is answered in its conversation: stay there or go to the next
 	ArchiveAfter int    `json:"archive_after"` // days unopened until a conversation or Task is archived; 0 never
 	Awake        string `json:"awake"`         // while something is at work the PC does not fall asleep: on power, always or never
 }
+
+// Editor is a program that opens a file at a line. ID is the scheme of its addresses.
+type Editor struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// Editors are the ones the console knows how to ask.
+var Editors = []Editor{{"vscode", "VS Code"}, {"vscode-insiders", "VS Code Insiders"}, {"cursor", "Cursor"}, {"windsurf", "Windsurf"}, {"zed", "Zed"}, {"idea", "IntelliJ IDEA"}}
 
 // NoticeWays is how the person hears of something outside the screen.
 type NoticeWays struct {
@@ -70,6 +80,11 @@ func SaveConsole(home string, c Console) error {
 	for _, row := range c.Rows {
 		choices = append(choices, choice{row, []string{"line", "proj", "branch", "stat"}})
 	}
+	editors := []string{""}
+	for _, e := range Editors {
+		editors = append(editors, e.ID)
+	}
+	choices = append(choices, choice{c.Editor, editors})
 	for _, choice := range choices {
 		if !slices.Contains(choice.known, choice.value) {
 			return lang.Errorf("알 수 없는 화면 설정: %q", choice.value)

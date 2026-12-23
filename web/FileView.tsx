@@ -10,7 +10,7 @@ import { Viewer } from './ImageViewer'
 import { Loading } from './Loading'
 import { useLooking } from './looking'
 import { Markdown } from './Markdown'
-import { Leads, linesForFile } from './open'
+import { Leads, linesForFile, openHere } from './open'
 import { Pdf } from './Pdf'
 import { openUnder } from './PointMenu'
 import { Render } from './Render'
@@ -58,7 +58,7 @@ export function FileView({view, conversation, path, line, to, low, version, comm
   const uncover = useEffectEvent(() => { if (covered) setTree({shown: undefined}) })
   // Another file than the one it lay over is to be seen.
   useEffect(() => uncover, [path])
-  const repo = view?.repo ?? '', named = view ? inProject(path, repo) : path, folders = named.split(/[\\/]/).slice(0, -1), inside = !!view && !isAbsolute(named)
+  const {here} = useContext(Leads).files ?? {}, repo = view?.repo ?? '', named = view ? inProject(path, repo) : path, folders = named.split(/[\\/]/).slice(0, -1), inside = !!view && !isAbsolute(named)
   useLooking(box, conversation, file && !file.gone && !covered ? named : '', low)
   function pick(path: string, line?: number) {
     follow('')
@@ -97,7 +97,7 @@ export function FileView({view, conversation, path, line, to, low, version, comm
         : folders.length > 0 && <span>{folders.join('/')}/</span>}<b>{path ? base(path) : base(repo)}</b></span>
       {drawn && <IconButton name={source ? 'eye' : 'code'} label={source ? say('그려 보기') : say('원문 보기')} onClick={() => choose({at, source: !source})}/>}
       {view && path && <IconButton name="locate" label={following ? say('따라가기 끄기') : say('모델이 보는 파일 따라가기')} aria-pressed={following} onClick={toggleFollow}/>}
-      {path && <IconButton name="more" label={say('파일 메뉴')} aria-haspopup="menu" onClick={e => openUnder(e.currentTarget, path, [linesForFile(conversation, path, view?.can_reveal)])}/>}
+      {path && <IconButton name="more" label={say('파일 메뉴')} aria-haspopup="menu" onClick={e => openUnder(e.currentTarget, path, [linesForFile(conversation, path, here, line)])}/>}
     </div>
     <div className={['fmain', beside && (wide ? 'beside' : 'over')].filter(Boolean).join(' ')} ref={box}>
       {beside && <FileTree view={view} path={inside ? named : ''} version={version} pick={pick} close={() => { setTree({shown: false}); box.current!.closest<HTMLElement>('.panel-view')!.focus() }}/>}
@@ -119,7 +119,7 @@ const Instead = ({mark, name, note, children}: {mark: string; name: string; note
 
 function Contents({conversation, path, file, drawn, changes, children}: {conversation: string; path: string; file: FileText; drawn: boolean; changes: () => void; children: ReactNode}) {
   const url = rawUrl(conversation, path, file.modified), {type = '', text = ''} = file
-  const [silent, setSilent] = useState(false)
+  const [silent, setSilent] = useState(false), {here} = useContext(Leads).files ?? {}
   if (file.gone) return <Instead mark={path} name={say('파일이 없습니다')}><button type="button" className="btn" onClick={changes}>{say('변경에서 보기')}</button></Instead>
   if (type.startsWith('image/')) return <div className="pbody"><Picture url={url} name={base(path)} bytes={file.size}/></div>
   if (type === 'application/pdf') return <div className="pbody flush"><Pdf url={url} name={base(path)}/></div>
@@ -129,6 +129,7 @@ function Contents({conversation, path, file, drawn, changes, children}: {convers
     return <div className="pbody"><div className="instead">{type.startsWith('audio/') ? <audio {...player}/> : <video {...player}/>}</div></div>
   }
   if (file.binary || type) return <Instead mark={path} name={base(path)} note={size(file.size)}>
+    {here?.programs.includes(/\.(\w+)$/.exec(path)?.[1].toLowerCase() ?? '') && <button type="button" className="btn" onClick={() => openHere(conversation, path, here)}><Icon name="ext"/>{say('기본 프로그램으로 열기')}</button>}
     <button type="button" className="btn" onClick={() => getFile(conversation, path)}><Icon name="dl"/>{say('받기')}</button></Instead>
   if (drawn && page.test(path)) return <div className="pbody flush"><Render html={text} title={path}/></div>
   if (drawn && table.test(path)) return <div className="pbody doc"><Cells text={text} separator={/\.tsv$/i.test(path) ? '\t' : ','}/></div>

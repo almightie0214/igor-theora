@@ -4,6 +4,7 @@ import { conversationPath, type Task } from './api'
 import { living, taskDot, type Conversation } from './conversation'
 import { base, fileShape } from './files'
 import { Icon, IconButton } from './icons'
+import { useHere } from './useHere'
 import { useLongPress } from './menu'
 import { SureButton } from './Modal'
 import { linesForFile } from './open'
@@ -54,7 +55,7 @@ export function OpenTabs({panel, known, phone, big, widen, hide}: {
   /** The button that closes the panel, which the app has in its own bar. */
   hide?: Ref<HTMLButtonElement> | false
 }) {
-  const {items, at, card, offers} = panel, box = useRef<HTMLDivElement>(null)
+  const {items, at, card, offers} = panel, here = useHere(true), box = useRef<HTMLDivElement>(null)
   const [held, setHeld] = useState<string>()
   // The number of the one that what is dragged would stand before, which can be one past the last.
   const [spot, setSpot] = useState<number>()
@@ -71,7 +72,7 @@ export function OpenTabs({panel, known, phone, big, widen, hide}: {
     const lines: Line[][] = [[{name: say('닫기'), icon: 'close', side: keyName('closeTab'), run: () => panel.tryClose(item)},
       ...others.length ? [{name: say('다른 패널 탭 닫기'), run: () => panel.close(...others)}] : []]]
     if (!phone && (items.length > 1 || panel.low)) lines[0].push({name: say('아래에 함께 보기'), icon: 'under', run: () => panel.lower(item, true)})
-    if (view === 'file' && file) lines.push(linesForFile(conversation, file, known.stances[side]?.here))
+    if (view === 'file' && file) lines.push(linesForFile(conversation, file, known.stances[side]?.here ? here : undefined))
     if (view === 'terminal') lines.push([{name: say('터미널에서 찾기'), icon: 'search', side: keyName('findOutput'), run: () => {
       if (item !== at || card) panel.turn({open: true, at: item})
       requestAnimationFrame(() => act('findOutput'))

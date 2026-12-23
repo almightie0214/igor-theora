@@ -5,7 +5,7 @@ import { useFloating, useMenu, type Point } from './menu'
 import { toastFailure } from './Toast'
 
 /** A line of a menu, with what stands at its end. */
-export interface Line { name: string; icon?: Shape; side?: ReactNode; chosen?: boolean; run: () => unknown }
+export interface Line { name: string; icon?: Shape; side?: ReactNode; chosen?: boolean; /** Another menu can open where this one was. */ run: (at: Point) => unknown }
 
 export const MenuLine = ({name, icon, side, chosen, press}: Omit<Line, 'run'> & {press: () => void}) => <button type="button" role={chosen === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={chosen} onClick={press}>
   {icon ? <Icon name={icon}/> : <svg className="i" width="16" height="16"/>}<span className="tt">{name}</span>{side && <span className="r">{side}</span>}</button>
@@ -55,7 +55,7 @@ function Opened({name, at, groups}: Open) {
   async function choose(run: Line['run']) {
     show()
     back()
-    try { await run() } catch (e) { toastFailure(e) }
+    try { await run(at) } catch (e) { toastFailure(e) }
   }
   return <div ref={box} onKeyDown={e => { onKeyDown(e); if (e.key === 'Escape') back() }}>
     <div className={'menu on card rowmenu' + (sheet ? ' sheetpop' : '')} role="menu" aria-label={name}>

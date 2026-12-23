@@ -87,10 +87,12 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, move,
   const view = (name: string) => conv && (() => inFront && isView(at, name) ? toggle() : turn({open: true, at: [low, ...items].find(item => isView(item, name)) ?? name}))
 
   const isFile = (item: string) => { const {conversation, view} = readScreen(item); return view === 'file' && conversation === conv }
-  /** Goes to the file that was opened last, or else to the tree alone, and in both to the box that finds files. */
+  /** Goes to the file that was opened last, or else to the tree alone. */
+  const toFiles = () => { if (!inFront || !isFile(at)) turn({open: true, at: [...items, low].findLast(isFile) ?? panelPath(conv, 'file')}) }
+  /** The same, and to the box that finds files. */
   function openFiles() {
     findInTree()
-    if (!inFront || !isFile(at)) turn({open: true, at: [...items, low].findLast(isFile) ?? panelPath(conv, 'file')})
+    toFiles()
   }
   /** Shows a file in the place of another: one the person chose, or the one the model reads. */
   function swap(item: string, path: string, line = 0, chosen = true) {
@@ -167,7 +169,7 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, move,
     newItem: conv && (() => turn({open: true, at: ''})), nextItem: open && (() => step(1)), prevItem: open && (() => step(-1)),
   })
   return {
-    tab: shown, open, under, card, items, at, low, held, left, toggle, turn, close, tryClose, closeFront: front, shellOf, swap, restart: (item: string) => void restart(item),
+    tab: shown, open, under, card, items, at, low, held, left, toggle, turn, close, tryClose, closeFront: front, shellOf, swap, toFiles, restart: (item: string) => void restart(item),
     /** Whether the person can choose what to open: only what belongs to a conversation can be. */
     offers: !!conv,
     lost: (gone: (item: string) => boolean) => {

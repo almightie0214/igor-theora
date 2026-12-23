@@ -50,17 +50,23 @@ func TestRevealConversationFile(t *testing.T) {
 	checkCopiedPath(t, c, path, file, view.Repo)
 	checkRemoteReveal(t, c, path)
 	checkRawPage(t, c, path, view.Repo)
-	c.call("POST", path+"/reveal", map[string]string{"path": "missing.txt"}, 404)
-	c.call("POST", path+"/reveal", map[string]string{"path": "docs"}, 400)
+	c.call("POST", path+"/reveal", map[string]string{"path": "missing.txt", "as": "folder"}, 404)
+	// Told to open one of these, the system would run it.
+	for _, script := range []string{"run.bat", "run.js"} {
+		testdir.Write(t, filepath.Join(repo, script), "exit")
+		if body := c.call("POST", path+"/reveal", map[string]string{"path": script, "as": "program"}, 400); !strings.Contains(string(body), "실행될 수 있어") {
+			t.Fatal(string(body))
+		}
+	}
 	// Keep the file manager open through the next exclusive conversation read.
 	if !hasDesktopShell() {
-		body := c.call("POST", path+"/reveal", map[string]string{"path": file}, 400)
+		body := c.call("POST", path+"/reveal", map[string]string{"path": file, "as": "folder"}, 400)
 		if !strings.Contains(string(body), "Windows 바탕 화면 셸") {
 			t.Fatal(string(body))
 		}
 		return
 	}
-	c.call("POST", path+"/reveal", map[string]string{"path": file}, 200)
+	c.call("POST", path+"/reveal", map[string]string{"path": file, "as": "folder"}, 200)
 	want := filepath.Dir(full)
 	if runtime.GOOS == "windows" {
 		want = "/select," + full
@@ -193,5 +199,5 @@ func checkRemoteReveal(t *testing.T, c *testConsole, path string) {
 	if err := json.NewDecoder(resp.Body).Decode(&view); err != nil || view.CanReveal == nil || *view.CanReveal {
 		t.Fatalf("remote view should disable reveal: %+v, %v", view, err)
 	}
-	remote("POST", path+"/reveal", strings.NewReader(`{"path":"docs/first draft.txt"}`), 403)
+	remote("POST", path+"/reveal", strings.NewReader(`{"path":"docs/first draft.txt","as":"folder"}`), 403)
 }

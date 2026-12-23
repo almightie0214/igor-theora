@@ -195,7 +195,7 @@ beforeEach(() => {
   ])
   keepDrafts('/api')
   let settings = {theme: 'system', group: 'none', rows: [], send: 'enter', reveal: 'word', smooth: true, wrap: false, notify: {ask: {notice: true, sound: false}, done: {notice: true, sound: false}}, notify_when: 'back', notify_words: true, favorites: [],
-    language: 'ko', languages: [{id: 'ko', name: '한국어'}, {id: 'en', name: 'English'}]}
+    language: 'ko', languages: [{id: 'ko', name: '한국어'}, {id: 'en', name: 'English'}], editor: '', editors: [], programs: []}
   vi.stubGlobal('EventSource', ConsoleEvents)
   inflight = 0
   ConsoleSocket.opened = []

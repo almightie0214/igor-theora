@@ -1,5 +1,6 @@
 import { createContext, use, useCallback, useEffect, useMemo, useState } from 'react'
 import { errorText, request } from './api'
+import type { Editor } from './open'
 import type { NoticeKind } from './sound'
 import { language, say } from './text'
 import type { Mode } from './theme'
@@ -25,19 +26,21 @@ export interface Preferences {
   awake: 'power' | 'always' | 'never'
   /** Words carry the name of the file in front in the panel, and the lines in sight. */
   looking: boolean
+  /** The editor that opens text outside the console, by its id; none is the first there is. */
+  editor: string
   /** What a turn did: only its answer, one line, or all of it. */
   work: 'answer' | 'line' | 'open'
   /** Summaries of the model's thinking. Hidden ones are not asked for. */
   think: 'hide' | 'fold' | 'open'
 }
 export const workLevels: [Preferences['work'], string][] = [['answer', say('답만')], ['line', say('한 줄로')], ['open', say('펼침')]]
-interface Saved extends Preferences { languages: {id: string; name: string}[] }
+interface Saved extends Preferences { languages: {id: string; name: string}[]; /** What this computer opens files with. */ editors: Editor[]; programs: string[] }
 
 // The server writes the theme into the page, so the first paint has it. Without one the page follows the system.
 const page = document.documentElement.classList
 const first: Saved = {theme: page.contains('dark') ? 'dark' : page.contains('light') ? 'light' : 'system', language, languages: [],
   group: 'none', rows: [], favorites: [], send: 'enter', reveal: 'word', smooth: true, wrap: false, work: 'line', think: 'fold',
-  notify: {ask: {notice: true, sound: false}, done: {notice: true, sound: false}}, notify_when: 'back', notify_words: true, after_answer: 'stay', archive_after: 7, awake: 'power', looking: true}
+  notify: {ask: {notice: true, sound: false}, done: {notice: true, sound: false}}, notify_when: 'back', notify_words: true, after_answer: 'stay', archive_after: 7, awake: 'power', looking: true, editor: '', editors: [], programs: []}
 
 export function useSavedPreferences(version: number) {
   const read = useRead<Saved>('/api/settings/console', version)

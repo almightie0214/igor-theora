@@ -12,10 +12,12 @@ import type { Conversation } from './conversation'
 import type { Detail } from './detail'
 import type { Draft } from './draft'
 import { saveChat } from './exportChat'
+import { isAbsolute, inProject } from './files'
+import { reveal } from './FileTree'
 import { Guard } from './Guard'
 import { copyLink } from './address'
 import { LoadingChat } from './Loading'
-import { Leads, useLeads } from './open'
+import { Leads, openHere, useLeads } from './open'
 import { ErrorBand } from './Panel'
 import { Pane, type PaneProps } from './Panes'
 import type { Screen } from './route'
@@ -27,6 +29,7 @@ import type { Look } from './tabs'
 import { say } from './text'
 import { toast, toastFailure } from './Toast'
 import { useChat } from './useChat'
+import { useHere } from './useHere'
 import { useRead } from './useRead'
 import type { Stance } from './usePanel'
 import { forgetTop } from './useScrolled'
@@ -59,6 +62,8 @@ export interface Front {
   low?: Screen
   /** The shells and commands of this side that are open in it. */
   shells: string[]
+  /** Shows the folder tree, beside the file opened last. */
+  toFiles: () => void
 }
 
 interface SideProps {
@@ -132,7 +137,15 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
     navigate(address)
   }
   const window = useContext(Leads), go = (address: string, apart: boolean) => apart ? window.go(address, true) : navigate(address)
-  const files = view && {conversation: conv, here: view.can_reveal, open: openFile}, leads = useLeads({go, files})
+  function openFolder(path: string) {
+    const named = inProject(path, view!.repo).replace(/[\\/]+$/, '').replaceAll('\\', '/')
+    if (!isAbsolute(named)) {
+      reveal(view!.repo, named, true)
+      panel.toFiles()
+    } else if (here) void openHere(conv, path, 'folder')
+    else toast(say('프로젝트 밖의 폴더라 볼 수 없습니다'))
+  }
+  const here = useHere(view?.can_reveal), files = view && {conversation: conv, here, open: openFile, openFolder}, leads = useLeads({go, files})
   // What a Task says of its files is looked up in the folder of the conversation, so only when both are of one project.
   const filesFor = (task: string) => task && allTasks.find(t => t.id === task)?.repo !== view?.repo ? undefined : files
   const frontLeads = useLeads({go, files: filesFor(openTask)}), lowLeads = useLeads({go, files: filesFor(lowTask)})

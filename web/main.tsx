@@ -433,7 +433,7 @@ function App({desktop}: {desktop: boolean}) {
     const pane = {on, use: () => use(j), hidden: !on && !pair, head: pair && <PaneHead of={about(side)} close={() => tabs.closeSide(j)}>{!j && cleaning}</PaneHead>}
     const to = (address: string, how?: Partial<Look>, replace?: boolean) => navigate(address, how, replace, side)
     return <Under key={sideKey(r)} value={now || !on}><Guard name={say('대화')}>{r.archive ? <Pane {...pane}><Archive project={project} projects={projects?.data || []} version={resetVersion+archiveVersion} navigate={to} refresh={refreshArchives}/></Pane>
-      : <Side pane={pane} panel={{open: panelOpen, front: fronts[j], low: lows[j], choosing: on && panel.under && !panel.at, card: panel.card?.side === side, shells: own.filter(item => readScreen(item).view === 'terminal')}}
+      : <Side pane={pane} panel={{open: panelOpen, front: fronts[j], low: lows[j], choosing: on && panel.under && !panel.at, card: panel.card?.side === side, shells: own.filter(item => readScreen(item).view === 'terminal'), toFiles: panel.toFiles}}
         around={around} route={r} draft={draftFor(r)} repo={newRepo} selectRepo={selectRepo}
         finding={finding?.chat === conversation ? finding : undefined} setFinding={finding => {setFinding(finding); if (finding) setWide(false)}} jump={jump} jumpAgain={() => setJump(j => j + 1)}
         slot={slot} lowSlot={lowSlot} openCard={id => openCard(side, id)} restart={panel.restart} swap={panel.swap} navigate={to} lost={panel.lost} tell={tell}/>}</Guard></Under>
@@ -463,7 +463,7 @@ function App({desktop}: {desktop: boolean}) {
           {!desktop && !headTabs && !pair && renaming || <h1 className={headTabs || pair || desktop && (route.archive || (titleTask ?? chat)?.title) ? 'visually-hidden' : 'ttl'}>{chatTitle}</h1>}
           {!desktop && !phone && !headTabs && !pair && <Standing at={standing}/>}
           {!pair && cleaning}
-          <div className="meta">{chat && !phone && !pair && <>{taskCount > 0 && <span>{say('Task {n}개', {n: taskCount})}</span>}<TokenUsage usage={chat.usage}/></>}
+          <div className="meta">{chat && !phone && !pair && <>{taskCount > 0 && <span>{say('Task {n}개', {n: taskCount})}</span>}{!chat.archived && <TokenUsage usage={chat.usage}/>}</>}
             {(!desktop || phone) && <NextButton waiting={queue.length} next={next}/>}
             {!desktop && phone && <IconButton name="search" label={say('찾기')} title={tip(say('찾기'), 'find')} onClick={find}/>}
             {!desktop && !route.archive && (phone || route.id || conv) && <IconButton name={panelShown ? 'panelOn' : 'panel'} label={panelShown ? say('패널 닫기') : say('패널 열기')} title={tip(panelShown ? say('패널 닫기') : say('패널 열기'), 'panel')} aria-expanded={panelShown} onClick={() => act('panel')}/>}</div>

@@ -1,16 +1,16 @@
 import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
-import { conversationEndpoint } from './api'
 import type { View } from './conversation'
 import { base, fileShape } from './files'
 import { Icon, IconButton, type Shape } from './icons'
 import { useLongPress } from './menu'
-import { asksOut, copyPath, Leads, linesForFile, open } from './open'
+import { asksOut, Leads, linesForFile, linesForFolder, open } from './open'
 import { useMade } from './useMade'
 import { openMenu } from './PointMenu'
 import { hideSecrets } from './Secret'
 import { say } from './text'
 import { useRead } from './useRead'
 import { useFiles } from './useFiles'
+import { toast } from './Toast'
 import { useSettled } from './useSettled'
 
 /** The tree beside a file, as long as this page lives. */
@@ -21,10 +21,10 @@ interface Tree {
   open: ReadonlySet<string>
   /** What is looked for. */
   words: string
-  /** A row to bring into sight, and how often the box over the rows was asked for. */
-  to: string; asked: number
+  /** A row to bring into sight, whether the person asked for it, and how often the box over the rows was asked for. */
+  to: string; wanted: boolean; asked: number
 }
-let tree: Tree = {open: new Set(), words: '', to: '', asked: 0}, answered = 0
+let tree: Tree = {open: new Set(), words: '', to: '', wanted: false, asked: 0}, answered = 0
 const told = new Set<() => void>()
 const subscribe = (tell: () => void) => { told.add(tell); return () => { told.delete(tell) } }
 export function setTree(next: Partial<Tree>) { tree = {...tree, ...next}; told.forEach(tell => tell()) }
@@ -38,7 +38,7 @@ const foldersOf = (path: string) => path.split('/').slice(0, -1).map((_, i, part
 export function reveal(repo: string, path: string, folder = false) {
   const open = new Set(tree.open)
   for (const dir of foldersOf(folder ? path + '/' : path)) open.add(repo + '/' + dir)
-  setTree({open, to: path, ...folder && {shown: true, words: ''}})
+  setTree({open, to: path, wanted: folder, ...folder && {shown: true, words: ''}})
 }
 
 /** What is known of paths, seen from each row: a folder has the mark of what is in it. A path that ends with a slash stands for all in it. */
@@ -85,7 +85,7 @@ export function FileTree({view, path, version, pick, close}: {
   view: View; /** The file that is open, as the project names it. */ path: string; version: string
   pick: (path: string, line?: number) => void; close: () => void
 }) {
-  const {repo} = view, {open: opened, words, to, asked} = useTree(), leads = useContext(Leads), files = leads.files!
+  const {repo} = view, {open: opened, words, to, wanted, asked} = useTree(), leads = useContext(Leads), files = leads.files!
   const box = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null)
   const isOpen = (dir: string) => opened.has(repo + '/' + dir)
   const dirs = [...opened].filter(at => at.startsWith(repo + '/')).map(at => at.slice(repo.length + 1)).filter(dir => foldersOf(dir).every(isOpen))
@@ -99,10 +99,11 @@ export function FileTree({view, path, version, pick, close}: {
   useEffect(() => { if (path) reveal(repo, path) }, [repo, path])
   useLayoutEffect(() => {
     const row = to && [...box.current!.querySelectorAll<HTMLElement>('.ftrow')].find(row => row.dataset.path === to)
-    if (!row) return
-    row.scrollIntoView({block: 'nearest'})
+    if (row) row.scrollIntoView({block: 'nearest'})
+    else if (to && wanted && read?.data) toast(say('폴더를 찾을 수 없습니다') + ' · ' + to)
+    else return
     setTree({to: ''})
-  }, [to, folders])
+  }, [to, wanted, folders, read?.data])
   useEffect(() => {
     if (asked === answered) return
     answered = asked
@@ -112,8 +113,8 @@ export function FileTree({view, path, version, pick, close}: {
 
   function menu(row: HTMLElement, x: number, y: number) {
     const {path = '', line, dir} = row.dataset
-    openMenu(path, {x, y}, dir ? [[{name: say('경로 복사'), icon: 'copy', run: () => copyPath(conversationEndpoint(view.id), path)}]]
-      : [[{name: say('새 패널 탭으로'), icon: 'panel', run: () => files.open(path, Number(line) || 0)}], linesForFile(view.id, path, files.here)])
+    openMenu(path, {x, y}, dir ? [linesForFolder(files, path)]
+      : [[{name: say('새 패널 탭으로'), icon: 'panel', run: () => files.open(path, Number(line) || 0)}], linesForFile(view.id, path, files.here, Number(line) || 0)])
   }
   const press = useLongPress<HTMLButtonElement>(menu)
   const holds = {onContextMenu: press.contextMenu, onPointerDown: press.start, onPointerMove: press.move, onPointerUp: press.cancel, onPointerCancel: press.cancel}
