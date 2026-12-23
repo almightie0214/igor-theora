@@ -72,13 +72,16 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 			q := r.URL.Query()
 			return a.db.PastWords(q.Get("conversation"), q.Get("repo"), q.Get("q"))
 		},
-		"GET /api/conversations":                a.listConversations,
-		"PUT /api/conversations/{id}/model":     a.changeModel,
-		"GET /api/folders":                      a.folders,
-		"POST /api/conversations":               a.createConversation,
-		"GET /api/conversations/{id}":           a.open(a.conversationView),
-		"GET /api/conversations/{id}/diff":      a.look(a.conversationDiff),
-		"GET /api/conversations/{id}/agents":    a.look(a.conversationAgents),
+		"GET /api/conversations":             a.listConversations,
+		"PUT /api/conversations/{id}/model":  a.changeModel,
+		"GET /api/folders":                   a.folders,
+		"POST /api/conversations":            a.createConversation,
+		"GET /api/conversations/{id}":        a.open(a.conversationView),
+		"GET /api/conversations/{id}/diff":   a.look(a.conversationDiff),
+		"GET /api/conversations/{id}/agents": a.look(a.conversationAgents),
+		"GET /api/conversations/{id}/overview": a.look(func(r *http.Request) (any, error) {
+			return a.conversations.Overview(r.Context(), r.PathValue("id"))
+		}),
 		"POST /api/conversations/{id}/reveal":   a.revealFile,
 		"GET /api/conversations/{id}/file-path": a.look(a.filePath),
 		"GET /api/conversations/{id}/file": a.look(func(r *http.Request) (any, error) {

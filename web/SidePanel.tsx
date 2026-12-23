@@ -1,6 +1,6 @@
 import { lazy, memo, Suspense, type ReactNode } from 'react'
 import { AgentPanel } from './Agents'
-import { panelPath } from './api'
+import { panelPath, type Task } from './api'
 import { Canvas } from './Canvas'
 import { ConversationChanges } from './Changes'
 import type { CardContent, VisualActions } from './Chat'
@@ -24,7 +24,7 @@ const TerminalView = lazy(() => import('./Terminal').then(m => ({default: m.Term
 export const Keep = memo(({children}: {open: boolean; children: ReactNode}) => children, (_, next) => !next.open)
 
 interface SidePanelProps {
-  around: Around; view?: View
+  around: Around; view?: View; tasks: Task[]
   /** What stands in front, or none on the page that lists what can be opened. */
   front?: Screen
   /** The Task that stands in front, or why it could not be read. */
@@ -38,11 +38,11 @@ interface SidePanelProps {
 }
 
 /** What stands in front in the panel, and over it the card that waits for an answer. */
-export function SidePanel({around, view, front, detail, detailError, card, shells, chatVersion, agentsVersion, filesVersion,
+export function SidePanel({around, view, tasks, front, detail, detailError, card, shells, chatVersion, agentsVersion, filesVersion,
   commented, addComment, navigate, openFile, restart, toChat, jumpToWord, toCanvas, archive, refresh}: SidePanelProps) {
   const {phone} = around, conv = view?.id ?? ''
   const shown = () => {
-    if (!front) return view && <NewTab changed={around.conversations.find(c => c.id === conv)?.changed} todo={view.todos.filter(t => t.status !== 'done').length} frames={view.canvas.frames}/>
+    if (!front) return view && <NewTab view={view} changed={around.conversations.find(c => c.id === conv)?.changed} tasks={tasks} shells={shells} navigate={navigate} openFile={openFile}/>
     switch (front.view) {
       case 'terminal': return <Suspense><TerminalView conversation={front.conversation} run={front.run} shell={front.shell} job={front.job} shells={shells} phone={phone} restart={() => restart(front.path)}/></Suspense>
       case 'agents': return view && <AgentPanel view={view} version={chatVersion + '/' + agentsVersion} compact={phone} chat={toChat} go={navigate}/>

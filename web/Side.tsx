@@ -185,7 +185,7 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
       conversations={around.conversations} listed={around.listed} accounts={around.accounts} draft={draft} openComment={openComment}
       projects={around.projects} project={view?.repo || selected?.repo || (start.repo ?? repo)} selectRepo={chosen => { selectRepo(chosen); draft.choose({repo: chosen}) }} navigate={navigate} refresh={refresh} setCard={setCard} openCard={openCard} answered={() => around.answered(route.side)}
       standing={around.big ? attention[conv] : undefined} unfold={around.plain}/>}
-    {slot && (mine || panelMounted && !panel.open) && createPortal(<Under value={now}><Leads value={panelLeads}><Guard name={say('패널')} of={[front?.path, panel.card].join()}><Keep open={panel.open}><SidePanel around={around} view={view} front={front}
+    {slot && (mine || panelMounted && !panel.open) && createPortal(<Under value={now}><Leads value={panelLeads}><Guard name={say('패널')} of={[front?.path, panel.card].join()}><Keep open={panel.open}><SidePanel around={around} view={view} tasks={tasks} front={front}
       detail={panelDetail} detailError={detail?.error} card={panel.card ? card : undefined} shells={shells} chatVersion={version} agentsVersion={agentsVersion} filesVersion={filesVersion} commented={commented} addComment={addComment}
       navigate={navigate} openFile={openFile} restart={restart} toChat={toChat} jumpToWord={seq => jumpToWord(seq, true)} toCanvas={visualActions.toCanvas}
       archive={() => around.archive('task', openTask)} refresh={refresh}/></Keep></Guard></Leads></Under>, slot)}

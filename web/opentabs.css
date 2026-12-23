@@ -50,6 +50,9 @@
 .nrow:hover { background: var(--hover) }
 .nrow svg { flex: none; width: 15px; height: 15px; color: var(--muted) }
 .nrow .ell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.nrow:not(button) { text-decoration: none }
+.nrow > .dot { margin: 0 4px }
+.nrow.all { padding-left: 31px; color: var(--muted) }
 .nrow .sub { margin-left: auto; min-width: 0; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums }
 
 @media (max-width: 759.98px) {

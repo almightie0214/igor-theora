@@ -29,6 +29,11 @@ func (s *Store) ConversationEvents(id string, before int64, limit int) ([]Event,
 	return s.events("conversation_id=?1 AND kind IN ('turn','permission','question') AND (?2=0 OR id<?2) ORDER BY id DESC LIMIT ?3", id, before, limit)
 }
 
+// DrawnAndRead gives the calls of a conversation that drew something in it or read the web, the newest first.
+func (s *Store) DrawnAndRead(id string) ([]Event, error) {
+	return s.events(`conversation_id=? AND kind='turn' AND role='tool' AND (data->>'kind'='web' OR data->>'visual'<>'') ORDER BY id DESC LIMIT 300`, id)
+}
+
 // Keep the last five human words and the final visible reply between each pair.
 func (s *Store) RecentConversationWords(id string) ([]Event, error) {
 	return s.events(`id IN (

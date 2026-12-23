@@ -27,7 +27,7 @@ export function focusPanel() {
   if (matchMedia('(pointer: coarse)').matches) return
   requestAnimationFrame(() => {
     const box = document.querySelector<HTMLElement>('.panel:not([inert]) .panel-view:not([hidden])')
-    if (box && !box.contains(document.activeElement)) (box.querySelector<HTMLElement>('.term textarea') ?? box).focus({preventScroll: true})
+    if (box && !box.contains(document.activeElement)) (box.querySelector<HTMLElement>('.term textarea, .nrow') ?? box).focus({preventScroll: true})
   })
 }
 
