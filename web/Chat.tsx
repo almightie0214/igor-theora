@@ -22,6 +22,7 @@ import { RestoreTurn } from './RestoreTurn'
 import { VisualFigure, type Visual } from './Render'
 import { Selected } from './Selected'
 import { deeds, pagesOf, Steps } from './Steps'
+import { usePlace } from './usePlace'
 import { useRead } from './useRead'
 import { ChatFind, type Finding } from './ChatFind'
 import { ChatOutline } from './ChatOutline'
@@ -125,7 +126,9 @@ function MoreCopies({text,last,address,starred,star}: {text: string; last?: stri
   </span>
 }
 
-export function Chat({view,finding,setFinding,accounts,tasks,current,open,openFile,visual,stream,commandOutput,refresh,anchor,jump,jumpToWord,navigate,filesVersion,addComment}: {
+export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,open,openFile,visual,stream,commandOutput,refresh,anchor,jump,jumpToWord,navigate,filesVersion,addComment}: {
+  /** Whether it is in sight, and whether something in it waits for the person. */
+  shown: boolean; news: boolean
   addComment: AddComment; finding?: Finding; setFinding: (finding?: Finding) => void
   commandOutput: string
   openFile?: (path: string, line?: number) => void; visual?: VisualActions; view: View; accounts?: AccountList; tasks: Task[]; current: string; open: (id:string) => void; stream: StreamPart[]; refresh: () => void; anchor: string; jump: number
@@ -208,6 +211,8 @@ export function Chat({view,finding,setFinding,accounts,tasks,current,open,openFi
       position.current = undefined
     } else if (bottom.current) toEnd()
   },[view,stream,older])
+  usePlace(view.id, {chat, bottom, shown, first: items[0]?.id ?? 0, free: !anchor && !finding && !news, load: () => void previous(200),
+    last: items.findLast(it => ['human','assistant','question','permission'].includes(it.kind))?.id ?? 0})
   // A late change card or a resized composer can move the bottom without a scroll event.
   useLayoutEffect(() => {
     const box = chat.current!

@@ -51,6 +51,7 @@ import { Rename, Rows, useRows } from './rows'
 import { TokenUsage } from './TokenUsage'
 import { IconButton } from './icons'
 import { oneLine } from './Secret'
+import { Recent } from './Recent'
 import { TabBar, type About } from './TabBar'
 import { useTabs } from './useTabs'
 import { pairFits, readPreference, savePreference } from './layout'
@@ -312,6 +313,10 @@ function App({desktop}: {desktop: boolean}) {
   const tabs = useTabs({layout: layout ?? blank, now, phone, unasked: panelOpen && !cardOpen ? {open: true, path: panelPath(conv, 'todos')} : undefined, move, left: leftCard, beside, uncover, openNew: () => void openNew(undefined, true), exists, about})
   // One tab tells the name of a side that has no room.
   const tabBar = !phone && layout && (layout.tabs.length > 1 || !!tab.sides[1] && !pair && !now) && <TabBar {...tabs.bar} pair={pair && !now}/>
+  function projectOf(side: string) {
+    const {conversation, id, start} = readScreen(side), repo = (convList.find(c => c.id === conversation) ?? allTasks.find(t => t.id === id) ?? unsent?.data?.find(u => u.id === start))?.repo
+    return projects?.data?.find(p => p.repo === repo)?.name ?? ''
+  }
   const rows = useRows({items, desktop, openTab: tabs.open, openBeside: tabs.beside, tabChoices: tabs.choices, shown: now ? [] : [conv, openTask], fold: ids => { if (ids.includes(peek)) setPeek('') }, navigate, leave, refresh: refreshArchives,
     archive: id => archive('conversation', id), hideErrors: (ids, hide) => setSettledErrors(now => hide ? [...now, ...ids] : now.filter(id => !ids.includes(id)))})
   const queue = queueOf(scopedItems).filter(i => now || i.id !== (conv || openTask))
@@ -459,6 +464,7 @@ function App({desktop}: {desktop: boolean}) {
       {over && <Suspense fallback={null}>{over === 'keys' || over === 'guide' ? <Help tab={over} choose={setOver} ask={ask} close={() => setOver('')}/> :
         over === 'projects' ? <Projects projects={projects?.data || []} chosen={project} none={{name: say('모든 프로젝트'), icon: 'folders'}} pick={selectProject} close={() => setOver('')}/> :
         <Find start={over} conversations={convList} live={attention} here={chat?.playground ? '' : repo} openAt={openAt} tasks={scoped} projects={projects?.data || []} repo={chat?.repo || ''} openFile={path => navigate(panelPath(conv, 'file', {path}))} close={() => setOver('')} navigate={navigate}/>}</Suspense>}
+      {!phone && layout && <Recent here={now ? '' : route.side} exists={exists} about={about} project={projectOf} go={navigate}/>}
       <Tips/>
       {rows.over}
     </div>

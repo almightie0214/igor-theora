@@ -1327,6 +1327,7 @@
   "쓰지 않는 규칙": "Ignored rules",
   "쓰지 않은 허락을 끝내지 못함": "Couldn't end unused permission",
   "아래": "Down",
+  "아직 오간 대화가 없습니다": "No other conversation to go back to yet",
   "아직 전해지지 않음": "Not delivered yet",
   "아직 전해지지 않음 · 조율자 다음 요청 때 들어감": "Not delivered yet · goes in with the coordinator's next request",
   "안 돌림": "Not run",
@@ -1787,6 +1788,7 @@
     "other": "{n} findings"
   },
   "지정하면 이 모델을 쓰는 모든 역할에 적용됩니다.": "A value set here applies to every role that uses this model.",
+  "직전 대화로": "Previous conversation",
   "직접 쓰기": "Write my own",
   "직접 쓰기는 화면이 붙임": "The console adds the \"Write my own\" option itself",
   "직접 입력": "Enter manually",
@@ -1841,6 +1843,7 @@
   "최근 대화": "Recent chats",
   "최근 커밋에서 문제가 될 만한 곳을 찾아 줘": "Look for problems in the recent commits",
   "최근 프로젝트": "Recent projects",
+  "최근에 본 대화": "Recent conversations",
   "최대화": "Maximize",
   "최소화": "Minimize",
   "추가": "Add",

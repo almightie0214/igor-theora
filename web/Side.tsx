@@ -201,7 +201,7 @@ export function Side({around, route, draft, pane, alone, taken, repo, selectRepo
     {canvasError && <ErrorBand stage={say('캔버스에 넣기')} text={canvasError}/>}
     {failed && <div className="banner err" role="alert">{unknown ? say('이 콘솔에 없는 주소입니다') : failed}</div>}
     {conv && !view && !error && <LoadingChat/>}
-    {view && <Chat view={view} finding={finding} setFinding={setFinding} accounts={around.accounts} tasks={tasks} current={panelOpen && !cardOpen ? route.id : ''} openFile={openFile} visual={visualActions} open={chooseTask}
+    {view && <Chat view={view} shown={!pane.hidden} news={attention[conv]?.state === 'wait'} finding={finding} setFinding={setFinding} accounts={around.accounts} tasks={tasks} current={panelOpen && !cardOpen ? route.id : ''} openFile={openFile} visual={visualActions} open={chooseTask}
       filesVersion={filesVersion} navigate={navigate} jumpToWord={jumpToWord}
       commandOutput={commandOutput} stream={live} refresh={refresh} anchor={route.hash} jump={jump} addComment={addComment}/>}
     {view?.status === 'error' && <div className="ccol err-col"><div><ChatError view={view} accounts={around.accounts} version={around.version} refresh={refresh}/></div></div>}

@@ -51,6 +51,7 @@ const table = {
   newTab: {name: say('새 탭'), group: 'tabs', key: 'Alt+T', app: 'Ctrl+T', icon: 'plus', terminal: true},
   closeTab: {name: say('탭 닫기'), group: 'tabs', key: 'Alt+W', app: 'Ctrl+W', icon: 'close', terminal: true},
   reopenTab: {name: say('닫은 탭 다시 열기'), group: 'tabs', key: 'Alt+Shift+T', app: 'Ctrl+Shift+T', icon: 'undo', terminal: true},
+  lastChat: {name: say('직전 대화로'), group: 'tabs', key: 'Alt+`', app: 'Ctrl+Tab', icon: 'swap', terminal: 'both'},
   nthTab: {name: say('몇 번째 탭으로'), group: 'tabs', app: 'Ctrl+1~9', told: true},
   now: {name: say('현황 여닫기'), group: 'screen', key: 'Alt+0', icon: 'canvas', terminal: true},
   split: {name: say('나란히 보기 여닫기'), group: 'screen', key: 'Ctrl+\\', icon: 'cols'},
@@ -98,19 +99,20 @@ export const actionName = ({name, view}: Action) => view ? say('{name} 보기', 
 /** The overview lies over this part of the screen, which takes no keys and offers nothing until it is in sight again. */
 export const Under = createContext(false)
 
-const running = new Map<ActionId, () => void>()
+const running = new Map<ActionId, (e?: KeyboardEvent) => void>()
 
-/** The part of the screen that calls this does these acts while it is there. One it cannot do now is left empty. */
-export function useActions(handlers: Partial<Record<ActionId, (() => void) | false | '' | undefined>>) {
+/** The part of the screen that calls this does these acts while it is there. One it cannot do now is left empty.
+ * One that was started with a key gets the event. */
+export function useActions(handlers: Partial<Record<ActionId, ((e?: KeyboardEvent) => void) | false | '' | undefined>>) {
   const under = useContext(Under)
   useLayoutEffect(() => {
     if (under) return
-    const mine = (Object.entries(handlers) as [ActionId, (() => void) | false][]).filter(([, run]) => run) as [ActionId, () => void][]
+    const mine = (Object.entries(handlers) as [ActionId, ((e?: KeyboardEvent) => void) | false][]).filter(([, run]) => run) as [ActionId, (e?: KeyboardEvent) => void][]
     for (const [id, run] of mine) running.set(id, run)
     return () => { for (const [id, run] of mine) if (running.get(id) === run) running.delete(id) }
   })
 }
-export const act = (id: ActionId) => running.get(id)?.()
+export const act = (id: ActionId, e?: KeyboardEvent) => running.get(id)?.(e)
 /** What the find window and the slash menu can offer now. */
 export const available = () => actionIds.filter(id => running.has(id))
 
@@ -183,10 +185,24 @@ const pressed = (e: KeyboardEvent) => [(e.ctrlKey || e.metaKey) && 'Ctrl', e.alt
 const keyed = actionIds.filter(id => actions[id].key && !actions[id].told)
 const covered = () => !!document.querySelector('dialog[open]')
 
+let holder: ((e: KeyboardEvent) => void) | undefined
+/** While a list is open that lasts as long as a key is held, every key is its own. */
+export function useHeldKeys(take?: (e: KeyboardEvent) => void) {
+  useLayoutEffect(() => {
+    holder = take
+    return () => { holder = undefined }
+  })
+}
+
 /** The console's one key listener. */
 export function listenKeys() {
   // These come before the rest of the page: the terminal would send most of them to its shell.
   function press(e: KeyboardEvent) {
+    if (holder) {
+      e.preventDefault()
+      e.stopPropagation()
+      return holder(e)
+    }
     if (e.isComposing || e.keyCode === 229 || e.key === 'Escape') return
     const at = e.target as Element
     const typing = at.closest?.('input,textarea,select')
@@ -204,7 +220,7 @@ export function listenKeys() {
     e.stopPropagation()
     if (e.repeat) return
     const focused = document.activeElement !== document.body
-    act(id)
+    act(id, e)
     // What closed or left the screen had the focus: typing goes on in the message box.
     if (focused) requestAnimationFrame(() => {
       const now = document.activeElement
