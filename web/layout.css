@@ -79,6 +79,7 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
   .panel .phead { height: 52px; padding: 0 4px 0 6px }
   .panel .ptabs { height: 48px; padding-inline: 4px }
   .panel .pbody { padding: 10px 10px calc(16px + env(safe-area-inset-bottom)) }
+  .panel .pbody.flush { padding: 0 0 env(safe-area-inset-bottom) }
   .empty { padding: 24px 16px 48px }
   @keyframes sheet-enter { from { transform: translateY(100%) } }
 }
@@ -106,7 +107,7 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 .help-win.astryx-dialog { width: min(760px, calc(100vw - 24px)); max-height: min(640px, 86dvh) }
 .search-line { display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 12px; border-bottom: 1px solid var(--line); flex: none; color: var(--muted) }
 .search-line input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--ink); font: 14px var(--sans) }
-.find-kinds { display: flex; gap: 2px; padding: 6px 8px 2px; flex: none; overflow-x: auto }
+.find-kinds { display: flex; gap: 2px; padding: 6px 8px 2px; flex: none; overflow-x: auto; scrollbar-width: none }
 .find-kinds button { height: 26px; padding: 0 9px; border: 0; border-radius: 6px; background: none; font-size: 12px; color: var(--soft); cursor: pointer; white-space: nowrap }
 .find-kinds button:hover { background: var(--hover) }
 .find-kinds button[aria-pressed=true] { background: var(--sel); color: var(--ink) }

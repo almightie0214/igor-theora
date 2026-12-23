@@ -518,6 +518,7 @@ function App({desktop}: {desktop: boolean}) {
           <h1 className={desktop && (titleTask ?? view)?.title ? 'visually-hidden' : 'ttl'}>{chatTitle}</h1>
           {health?.data?.cleaning && <span className="cleaning" role="status"><i className="dot run pulse"/>{say('샌드박스 정리 중')}</span>}
           <div className="meta">{view && !phone && <>{chatTasks.length > 0 && <span>{say('Task {n}개', {n: chatTasks.length})}</span>}<TokenUsage usage={view.usage}/></>}
+            {!desktop && phone && <IconButton name="search" label={say('찾기')} title={tip(say('찾기'), 'find')} onClick={find}/>}
             {!desktop && (phone || route.id || route.conversation) && <IconButton name="panel" label={panelOpen ? say('패널 닫기') : say('패널 열기')} title={tip(panelOpen ? say('패널 닫기') : say('패널 열기'), 'panel')} aria-expanded={panelOpen} onClick={togglePanel}/>}</div>
         </header>
         {!(phone && panelOpen) && notices}

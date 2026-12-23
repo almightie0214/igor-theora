@@ -34,7 +34,7 @@ export const sessionPath = (task: string, s: Session) => taskEndpoint(task) + '/
 export const filters = {all: say('전체'), failed: say('실패'), running: say('도는 중'), cut: say('잘림')}
 export type Filter = keyof typeof filters
 
-const stopLabels: Record<string, string> = {stalled: say('무진전'), timeout: say('시간 초과'), canceled: say('취소')}
+const stopLabels: Record<string, string> = {stalled: say('무진전'), timeout: say('시간 초과'), canceled: say('취소됨')}
 
 export function commandResult(c: ShellCommand) {
   if (c.not_run) return say('안 돌림')

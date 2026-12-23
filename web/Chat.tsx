@@ -191,11 +191,11 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
   const [error,setError] = useState('')
   const chat = useRef<HTMLDivElement>(null)
   const bottom = useRef(true)
-  const scrolled = useRef(0)
+  const scrolled = useRef({top: 0, height: 0})
   function toEnd() {
     const box = chat.current!
     box.scrollTop = box.scrollHeight
-    scrolled.current = box.scrollTop
+    scrolled.current = {top: box.scrollTop, height: box.scrollHeight}
   }
   const [away,setAway] = useState(false)
   const loading = useRef(false)
@@ -379,10 +379,13 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
     <div className="chat-stage">
       <div className="chat" ref={chat} tabIndex={-1} onScroll={({currentTarget:box}) => {
         const distance = box.scrollHeight - box.clientHeight - box.scrollTop
-        // Only a move up leaves the end: what is drawn late, such as a diagram, can have moved the end before this event comes.
+        // Only a move up by the person leaves the end. What is drawn late, such as a diagram, moves the end too: a page that
+        // gets shorter pulls the place up with it and can be longer again before this event comes.
         // The browser itself moves the place it was given by less than a pixel, to fit a scaled screen.
-        if (distance < 24) { bottom.current = true; scrolled.current = box.scrollTop }
-        else if (box.scrollTop < scrolled.current - 1) bottom.current = false
+        const redrawn = box.scrollHeight !== scrolled.current.height
+        if (distance < 24) bottom.current = true
+        else if (!redrawn && box.scrollTop < scrolled.current.top - 1) bottom.current = false
+        if (distance < 24 || redrawn) scrolled.current = {top: box.scrollTop, height: box.scrollHeight}
         setAway(distance >= 120)
         if (box.scrollTop < 48) void previous()
       }}>

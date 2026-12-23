@@ -17,7 +17,7 @@
 @media (max-width:759.98px) {
   .set-dlg.astryx-dialog {width:100vw;height:100dvh;border-radius:0;border:0}
   .set-dlg > div {grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
-  .set-side {flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line);padding:8px;margin-right:48px}
+  .set-side {flex-direction:row;overflow-x:auto;scrollbar-width:none;border-right:0;border-bottom:1px solid var(--line);padding:8px;margin-right:48px}
   .set-side h1 {display:none}
   .set-nav {flex-direction:row}
   .set-nav button {white-space:nowrap;flex:none}

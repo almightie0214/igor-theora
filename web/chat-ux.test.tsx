@@ -147,10 +147,15 @@ it('위에서 답변을 읽다가 맨 아래로 돌아가면 새 답변도 따�
   sendEvent('delta',{conversation:'spring', text:' 씨앗을 심어요.'})
   await element('.chat p','봄에는 씨앗을 심어요.')
   expect(chat.scrollTop).toBeGreaterThanOrEqual(height-chat.clientHeight)
+  // A page that gets shorter pulls the place up, and can be longer again before the browser tells.
+  chat.scrollTop = 1000
+  height = 1700
+  chat.dispatchEvent(new Event('scroll'))
   // Words the agent writes after a tool call are another message: its own paragraph, with when it began.
   const later = '2026-12-01T12:05:00Z'
   sendEvent('delta',{conversation:'spring', text:'여름에는 물을 줘요.', start:later})
   const next = await element('.chat .msg p','여름에는 물을 줘요.')
   expect(next.closest('.msg')!.querySelector('time')!.getAttribute('datetime')).toBe(later)
+  expect(chat.scrollTop).toBeGreaterThanOrEqual(height-chat.clientHeight)
   expect(Array.from(document.querySelectorAll('.chat .msg:not(.me) p'),p => p.textContent).slice(-2)).toEqual(['봄에는 씨앗을 심어요.','여름에는 물을 줘요.'])
 })

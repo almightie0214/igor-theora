@@ -30,7 +30,7 @@ export function ErrorBand({ stage, text, passing }: { stage: string; text: strin
 
 const actors: Record<string, string> = {orchestrator: roleName('orchestrator'), harness: say('하네스'), provider: say('모델 제공자')}
 const kinds = {
-  decision: [say('결정'), 'info'], intervention: [say('개입'), 'warn'], stop: [say('멈춤'), 'err'], landing: [say('착륙'), 'ok'],
+  decision: [say('결정'), 'info'], intervention: [say('개입'), 'warn'], stop: [say('멈춤#상태'), 'err'], landing: [say('착륙'), 'ok'],
 }
 function RecordTab({ detail, refresh }: { detail: Detail; refresh: () => void }) {
   type Entry = { time: string; key: string; decision?: Decision; message?: Detail['messages'][number] }

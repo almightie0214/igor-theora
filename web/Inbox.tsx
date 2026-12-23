@@ -13,7 +13,7 @@ const categories = {
   all: { label: say('전체'), dot: '' },
   intervention: { label: say('개입'), dot: 'warn' },
   landing: { label: say('착륙'), dot: 'ok' },
-  stop: { label: say('멈춤'), dot: 'err' },
+  stop: { label: say('멈춤#상태'), dot: 'err' },
   error: {label:say('앱 오류'),dot:'err'},
   unread: { label: say('안 읽음'), dot: '' },
 } as const;

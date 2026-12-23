@@ -23,7 +23,7 @@ interface Node {
 }
 
 const mark = (model: string) => (model[0] || '?').toUpperCase()
-const words: Record<State, string> = {run: say('도는 중'), done: say('끝남'), fail: say('멈춤'), '': ''}
+const words: Record<State, string> = {run: say('도는 중'), done: say('끝남'), fail: say('멈춤#상태'), '': ''}
 const roleNames: Record<string, string> = {reader: say('읽는 모델')}
 const readerOrder = ['reader', 'judge', 'design-review']
 

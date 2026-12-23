@@ -45,7 +45,7 @@ export function JobControls({conversation, job, run}: {conversation: string; job
       setError('')
       try { await request(conversationEndpoint(conversation) + '/background/' + job.n + '/stop?run=' + encodeURIComponent(run), {}) }
       catch (e) { setError(errorText(e)); setStopping(false) }
-    }}>{stopping ? say('끝내는 중') : say('끝내기')}</button>
+    }}>{stopping ? say('끝내는 중') : say('끝내기#명령')}</button>
     {error || job.problem ? <span role="alert">{error || job.problem}</span> : job.retiring && <span>{say('이 명령이 끝나야 닫힘')}{paths && ' · ' + say('쓰기 범위 {paths}', {paths})}</span>}
   </span>
 }

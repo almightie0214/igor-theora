@@ -97,7 +97,7 @@ export function conversationState(c: Conversation, stopped = false, running: Tas
 }
 
 export function taskState(t: Task) {
-  return t.archived ? say('보관됨') : isRunning(t) ? (t.intervention_stage ? say('무진전 신호') : say('진행 중')) : isStopped(t) ? say('멈춤') : isWaiting(t) ? say('대기') : say('착륙')
+  return t.archived ? say('보관됨') : isRunning(t) ? (t.intervention_stage ? say('무진전 신호') : say('진행 중')) : isStopped(t) ? say('멈춤#상태') : isWaiting(t) ? say('대기') : say('착륙')
 }
 
 function TaskRow({task: t, current, sub, open}: {task: Task; current: string; sub?: boolean; open: () => void}) {

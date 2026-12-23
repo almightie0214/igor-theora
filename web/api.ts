@@ -136,7 +136,7 @@ const endReasons: Record<string, string> = {
   review_ready:say('검토 후 반영 대기'), review_stale:say('기준 변경 · 재검증 필요'), discarded:say('후보 폐기'),
   token_limit:say('토큰 상한 도달'), cost_limit:say('비용 상한 도달'), time_limit:say('실행 시간 상한 도달'),
   price_missing:say('모델 단가 필요'), usage_pending:say('사용량 확인 대기'), usage_unknown:say('사용량 복구 불가'),
-  interrupted: say('끊김'), canceled: say('멈춤'), error: say('오류로 멈춤'), passed: say('착륙'), no_progress: say('진전이 없어 멈춤'), all_blocked: say('사용할 계정이 없어 멈춤'), landing_failed: say('착륙 실패')}
+  interrupted: say('끊김'), canceled: say('멈춤#상태'), error: say('오류로 멈춤'), passed: say('착륙'), no_progress: say('진전이 없어 멈춤'), all_blocked: say('사용할 계정이 없어 멈춤'), landing_failed: say('착륙 실패')}
 export const errorText = (e: unknown) => e instanceof Error ? e.message : String(e)
 export const endReason = (code: string) => endReasons[code] || code
 export const isRunning = (task: Task) => ['running', 'landing'].includes(task.display_status)
