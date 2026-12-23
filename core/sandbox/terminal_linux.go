@@ -30,7 +30,7 @@ type terminalSys struct {
 func StartTerminal(worker string, shell Shell, dir string, cols, rows int) (*Terminal, error) {
 	cmd := exec.Command(worker, "terminal", shell.path)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "TERM=xterm-256color")
+	cmd.Env = append(append(os.Environ(), "TERM=xterm-256color"), shell.env...)
 	// KeepTerminal's own errors; the shell writes to the terminal.
 	var failed strings.Builder
 	cmd.Stderr = &failed

@@ -2,7 +2,7 @@
 .terminal-view .screen { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
 /* xterm reads its font size and row height from here; the fit addon subtracts the padding of .xterm itself. */
 .terminal-view .term { flex: 1; min-height: 0; background: var(--recess); font: 12px/1.55 var(--mono); overflow: hidden; }
-.terminal-view .term .xterm { height: 100%; padding: 8px 10px; }
+.terminal-view .term .xterm { height: 100%; padding: 8px 10px 8px 18px; }
 .terminal-view .term .xterm-viewport { background: var(--recess) !important; }
 /* Over the cells of the output: what can be pressed, and what is looked for. The terminal under it takes the pointer. */
 .term-marks { position: absolute; inset: 0; pointer-events: none; }
@@ -18,3 +18,12 @@
 .keyrow button:disabled { color: var(--muted); cursor: default; }
 .sheet .tfind { left: 4px; right: 4px; height: 44px; }
 .sheet .tfind input { flex: 1; min-width: 0; font-size: 16px; }
+/* A command that ended: a dot in the margin beside it, and a button on the end of one that failed. */
+.tcmd { pointer-events: none; }
+.tcmd button { pointer-events: auto; cursor: pointer; }
+.tdot { position: absolute; top: 0; left: -17px; display: grid; place-items: center; width: 18px; height: 100%; padding: 0; border: 0; background: none; }
+.tdot::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--line-strong); }
+.tdot.bad::after { background: var(--err); }
+.tdot:is(:hover, :focus-visible)::after { outline: 3px solid var(--press); }
+.tdot.here::before { content: ""; position: absolute; top: 0; left: 0; width: 100vw; height: 100%; background: var(--hover); pointer-events: none; }
+.twhy { position: absolute; right: 4px; bottom: -2px; height: 22px; min-height: 0; padding: 0 8px; border: 1px solid var(--line-strong); background: var(--raised); font: 12px var(--sans); white-space: nowrap; }

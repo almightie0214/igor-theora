@@ -1,22 +1,25 @@
-import type { IBuffer, Terminal } from '@xterm/xterm'
+import type { IBuffer, IBufferLine, Terminal } from '@xterm/xterm'
 import type { Point } from './menu'
 import { links, targetOf, type Target } from './open'
 
 /** Cells side by side in one row of the output. */
 interface Strip { x: number; y: number; width: number }
 
+/** How many cells of a row hold its words. A wide letter that had no room at the end of the row left its last cell empty. */
+export const filled = (row: IBufferLine, goesOn?: boolean) => goesOn && !row.getCell(row.length - 1)!.getChars() ? row.length - 1 : row.length
+
 /** What the pattern finds in the line of output that has row y, and the row after that line: a long one goes on over several. */
 function inLine(buffer: IBuffer, y: number, pattern: RegExp) {
   let from = y, end = y + 1, text = ''
   while (from > 0 && buffer.getLine(from)?.isWrapped) from--
   while (buffer.getLine(end)?.isWrapped) end++
-  for (let row = from; row < end; row++) text += buffer.getLine(row)?.translateToString() ?? ''
+  for (let row = from; row < end; row++) { const line = buffer.getLine(row); if (line) text += line.translateToString(false, 0, filled(line, row + 1 < end)) }
   const matches = [...text.matchAll(pattern)]
   // A wide letter takes two cells and an accented one can be several units long, so a place in the text is not yet a cell.
   const cells: Strip[] = []
   if (matches.length) for (let row = from; row < end; row++) {
     const line = buffer.getLine(row)!
-    for (let x = 0; x < line.length; x++) {
+    for (let x = 0; x < filled(line, row + 1 < end); x++) {
       const cell = line.getCell(x)!, width = cell.getWidth()
       if (width) for (let n = cell.getChars().length || 1; n; n--) cells.push({x, y: row, width})
     }

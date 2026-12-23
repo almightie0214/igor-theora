@@ -21,13 +21,13 @@ func Shells() []Shell {
 	system := filepath.Join(os.Getenv("SystemRoot"), "System32")
 	if found, err := exec.LookPath("pwsh.exe"); err == nil {
 		// One from the Store is an alias, which only a start can follow.
-		shells = append(shells, Shell{ID: "pwsh", path: found, args: []string{"-NoLogo"}})
+		shells = append(shells, Shell{ID: "pwsh", path: found, args: []string{"-NoLogo", "-NoExit", "-Command", powershellMarks}})
 	}
-	add(Shell{ID: "powershell", path: filepath.Join(system, `WindowsPowerShell\v1.0\powershell.exe`), args: []string{"-NoLogo"}})
+	add(Shell{ID: "powershell", path: filepath.Join(system, `WindowsPowerShell\v1.0\powershell.exe`), args: []string{"-NoLogo", "-NoExit", "-Command", powershellMarks}})
 	add(Shell{ID: "cmd", path: filepath.Join(system, "cmd.exe")})
 	if dir := gitFolder(); dir != "" {
 		// bin\bash.exe only starts this one and stays beside it.
-		add(Shell{ID: "bash", path: filepath.Join(dir, `usr\bin\bash.exe`), args: []string{"--login", "-i"}, env: []string{"MSYSTEM=MINGW64", "CHERE_INVOKING=1"}})
+		add(Shell{ID: "bash", path: filepath.Join(dir, `usr\bin\bash.exe`), args: []string{"--login", "-i"}, env: append([]string{"MSYSTEM=MINGW64", "CHERE_INVOKING=1"}, bashMarks...)})
 	}
 	for _, name := range distributions() {
 		add(Shell{ID: wslShell + name, path: filepath.Join(system, "wsl.exe"), args: []string{"-d", name}, opaque: true})

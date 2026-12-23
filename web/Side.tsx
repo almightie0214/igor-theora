@@ -171,9 +171,10 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   const commented = useMemo(() => new Set(comments.flatMap(c => Array.from({length: Math.max(1, (c.to ?? 0) - c.line + 1)}, (_, i) => commentKey({...c, line: c.line + i})))), [comments])
   // Another side comes into use only when the page is drawn again.
   const toBox = () => requestAnimationFrame(() => act('box'))
-  const addComment = (c: PanelComment) => {
+  /** ask: what the message then says, unless the person has begun one. */
+  const addComment = (c: PanelComment, ask = '') => {
     if (!pane.on) pane.use()
-    draft.change({comments: [...comments, c]})
+    draft.change({comments: [...comments, c], ...ask && !draft.read().words.text.trim() && {text: ask}})
     // The box is under the panel there.
     if (phone && panel.open) toast(say('입력창에 붙였습니다'))
     else toBox()

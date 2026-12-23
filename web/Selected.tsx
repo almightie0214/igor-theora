@@ -1,12 +1,9 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { tip } from './actions'
-import { CommentBubble } from './Code'
-import { Icon } from './icons'
-import { say } from './text'
+import { SelectBar } from './SelectBar'
 
 interface Picked { quote: string; left: number; top: number }
 
-/** What can be done with words selected in the chat or a file: put them in the next message, alone or with a comment. */
+/** Offers what can be done with words selected in the chat or a file. */
 export function Selected({chat, add}: {chat: RefObject<HTMLDivElement | null>; add: (quote: string, text?: string) => void}) {
   const [picked, setPicked] = useState<Picked>()
   const [writing, setWriting] = useState(false)
@@ -52,9 +49,5 @@ export function Selected({chat, add}: {chat: RefObject<HTMLDivElement | null>; a
     setPicked(undefined)
     if (text !== undefined) add(quote, text)
   }
-  if (writing) return <CommentBubble className="over-words" style={place} label={say('고른 글에 댓글')} save={done} close={() => done()}/>
-  // Pressing a button must not take the selection away first.
-  return <div className="selbar card" style={place} role="toolbar" aria-label={say('고른 글')} onPointerDown={e => e.preventDefault()} onMouseDown={e => e.preventDefault()}>
-    <button type="button" className="btn" title={tip(say('인용'), 'quote')} onClick={() => done('')}><Icon name="quote"/>{say('인용')}</button>
-    <button type="button" className="btn" onClick={() => setWriting(true)}><Icon name="comment"/>{say('댓글')}</button></div>
+  return <SelectBar place={place} add={done} close={() => done()} write={setWriting}/>
 }

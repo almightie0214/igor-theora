@@ -10,7 +10,7 @@ export interface Line { name: string; icon?: Shape; side?: ReactNode; chosen?: b
 export const MenuLine = ({name, icon, side, chosen, press}: Omit<Line, 'run'> & {press: () => void}) => <button type="button" role={chosen === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={chosen} onClick={press}>
   {icon ? <Icon name={icon}/> : <svg className="i" width="16" height="16"/>}<span className="tt">{name}</span>{(side || chosen) && <span className="r">{side || <Icon name="check"/>}</span>}</button>
 
-interface Open { name: string; at: Point; groups: Line[][] }
+interface Open { name: string; at: Point; groups: Line[][]; note?: string }
 let shown: Open | undefined
 const listeners = new Set<() => void>()
 function show(next?: Open) {
@@ -19,15 +19,15 @@ function show(next?: Open) {
 }
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
 
-/** Opens a menu where the pointer is, about what the name says. Groups without lines are left out, and without any there is no menu. */
-export function openMenu(name: string, at: Point, groups: Line[][]) {
+/** Opens a menu where the pointer is, about what the name says, with a note over it. Groups without lines are left out, and without any there is no menu. */
+export function openMenu(name: string, at: Point, groups: Line[][], note?: string) {
   const lines = groups.filter(group => group.length)
-  if (lines.length) show({name, at, groups: lines})
+  if (lines.length) show({name, at, groups: lines, note})
 }
 /** Opens it under what was pressed. */
-export function openUnder(pressed: Element, name: string, groups: Line[][]) {
+export function openUnder(pressed: Element, name: string, groups: Line[][], note?: string) {
   const {left, bottom} = pressed.getBoundingClientRect()
-  openMenu(name, {x: left, y: bottom + 4}, groups)
+  openMenu(name, {x: left, y: bottom + 4}, groups, note)
 }
 
 /** The one such menu of the window. */
@@ -37,7 +37,7 @@ export function PointMenu() {
   // Nothing outside a window that is open over the page can be seen or pressed.
   return menu && window ? createPortal(menu, window) : menu
 }
-function Opened({name, at, groups}: Open) {
+function Opened({name, at, groups, note}: Open) {
   const [sheet] = useState(() => matchMedia('(hover: none), (max-width: 759.98px)').matches)
   const {show: stays, setShow, box, onKeyDown} = useMenu(true)
   // What had the focus has it again when the menu closes.
@@ -60,6 +60,7 @@ function Opened({name, at, groups}: Open) {
   return <div ref={box} onKeyDown={e => { onKeyDown(e); if (e.key === 'Escape') back() }}>
     <div className={'menu on card rowmenu' + (sheet ? ' sheetpop' : '')} role="menu" aria-label={name}>
       {sheet && <div className="about">{name}</div>}
+      {note && <div className="note">{note}</div>}
       {groups.flatMap((group, i) => [i > 0 && <hr key={i}/>, ...group.map(({run, ...line}) => <MenuLine key={line.name} {...line} press={() => choose(run)}/>)])}
     </div>
   </div>

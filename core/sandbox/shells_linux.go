@@ -18,7 +18,11 @@ func Shells() []Shell {
 		if err != nil || !filepath.IsAbs(found) || slices.ContainsFunc(shells, func(s Shell) bool { return filepath.Base(s.path) == filepath.Base(found) }) {
 			continue
 		}
-		shells = append(shells, Shell{ID: found, path: found})
+		shell := Shell{ID: found, path: found}
+		if filepath.Base(found) == "bash" {
+			shell.env = bashMarks
+		}
+		shells = append(shells, shell)
 	}
 	return shells
 }
