@@ -45,7 +45,9 @@ type View struct {
 	Items []Item                   `json:"items"`
 	Words []store.HumanWordOutline `json:"words"`
 	Progress
-	Pending *Pending     `json:"pending"`
+	Pending *Pending `json:"pending"`
+	// Allowed counts what the person let this conversation do.
+	Allowed int          `json:"allowed"`
 	Stream  []StreamPart `json:"stream"`
 	Todos   []store.Todo `json:"todos"`
 	// Turns lists the turns that changed files, for the conversation's change view.
@@ -196,6 +198,8 @@ func (e *Engine) View(ctx context.Context, id string, before int64, limit int) (
 	if err != nil {
 		return v, err
 	}
+	allowed, _ := e.Allowed(id) // Rules that cannot be read say so where they are listed, not over the conversation.
+	v.Allowed = len(allowed)
 	v.Todos, err = e.Store.Todos(id)
 	if err != nil {
 		return v, err

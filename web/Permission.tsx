@@ -1,9 +1,9 @@
 import { ControlFields } from './Controls'
-import { createElement, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { CardPanelProps } from './Chat'
+import { createElement, useLayoutEffect, useState, type KeyboardEvent } from 'react'
+import { useCardKeys } from './actions'
+import { AskCard, Num, type AskProps } from './AskCard'
 import { conversationEndpoint, errorText, request } from './api'
 import { modes, ruleActions, type Mode, type Pending } from './conversation'
-import { Modal } from './Modal'
 import { byteSize } from './detail'
 import { locale, say } from './text'
 
@@ -53,50 +53,68 @@ function Specification({p, repo, mode}: {p: Pending; repo: string; mode: Mode}) 
     {p.gate_text && <details className="blk"><summary>{say('검사 정의 · theora.gate.json')}</summary><pre className="blkbody source-text">{p.gate_text}</pre></details>}
   </div>
 }
-export function Permission({p, conversation, repo, mode, refresh, setCard, openCard}: CardPanelProps & {p: Pending; conversation: string; repo: string; mode: Mode; refresh: () => void}) {
+export function Permission({p, conversation, repo, mode, refresh, setCard, openCard, folded, fold, back}: AskProps & {repo: string; mode: Mode}) {
   const [controls,setControls] = useState(p.spec?.controls)
-  const [form,setForm] = useState('')
+  // What the row under the card asks for: which answer, why not, or the rule.
+  const [form,setForm] = useState<'' | 'deny' | 'rule'>('')
+  const [picked,setPicked] = useState(0)
   const [target,setTarget] = useState(() => ruleTarget(p))
   const [local,setLocal] = useState(true)
   const [reason,setReason] = useState('')
   const [error,setError] = useState('')
   const [busy,setBusy] = useState(false)
-  const title = useRef<HTMLHeadingElement>(null)
   useLayoutEffect(() => {
     if (!p.spec) return
     setCard({id:p.id, title:p.spec.title, body:<Specification p={p} repo={repo} mode={mode}/>})
     return () => setCard(undefined)
   }, [p, repo, mode, setCard])
-  useEffect(() => { if (document.activeElement === document.body) title.current?.focus({preventScroll:true}) }, [])
   async function reply(decision: string) {
     setBusy(true); setError('')
     try {
       await request(conversationEndpoint(conversation)+'/asks/'+encodeURIComponent(p.id), {decision, ...(decision === 'allow_once' && controls ? {controls} : {}),
         ...(decision === 'deny' ? {reason} : {}), ...(decision === 'rule' ? {rule:{action:p.action,target,effect:'allow',project:local ? repo : ''}} : {})})
       refresh()
+      back()
     } catch (err) { setError(errorText(err)); setBusy(false) }
   }
-  return <section className="card permit" aria-labelledby={'permit-'+p.id}>
-    <h3 tabIndex={-1} ref={title} id={'permit-'+p.id}><i className="dot warn"/> {p.spec ? p.spec.title : <>{say('허락 기다림 · {name}', {name: p.name || ''})}</>}</h3>
+  const options = [
+    {name: p.repo_init ? say('저장소 만들고 등록') : p.tool === 'task_add' ? say('등록') : say('이번만 허용'), run: () => void reply('allow_once')},
+    ...!['shell','mcp','write'].includes(p.action) && p.tool !== 'task_add' && !p.reason && !p.rule?.locked ? [{name: say('규칙으로 허용…'), run: () => setForm('rule')}] : [],
+    {name: say('거부…'), run: () => setForm('deny')},
+  ]
+  const leave = () => {setForm(''); setPicked(0); back()}
+  // The number only picks; Enter does it. Escape asks why first, so one stray press refuses nothing.
+  useCardKeys(p.id, key => {
+    if (folded || form || busy) return false
+    if (key === 'Enter') options[picked].run()
+    else if (key === 'Escape') setForm('deny')
+    else if (options[Number(key)-1]) setPicked(Number(key)-1)
+    else return false
+    return true
+  })
+  const rowKeys = (decision: string) => (e: KeyboardEvent) => {
+    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+    if (e.key === 'Escape') leave()
+    else if (e.key === 'Enter' && !busy && (decision === 'deny' || target.trim())) void reply(decision)
+    else return
+    e.preventDefault()
+  }
+  return <AskCard p={p} className="permit" folded={folded} fold={fold} line={p.spec ? p.spec.outcome : p.action === 'shell' ? p.target : p.reason || p.scope}
+    title={p.spec ? p.spec.title : say('허락 기다림 · {name}', {name: p.action === 'shell' ? say('셸 명령') : p.name || ''})}>
     {p.spec ? p.spec.outcome && <div className="registration-outcome" title={p.spec.outcome}>{p.spec.outcome}</div> : <>
       <Why p={p} mode={mode}/>
-      {/* The name shortens a long command; the card shows it whole. */}
       {p.action === 'shell' ? <pre>{p.target}</pre> : p.summary && (p.summary.length > 90 ? <details><summary>{say('인자 요약')}</summary><pre>{p.summary}</pre></details> : <pre>{p.summary}</pre>)}
     </>}
     {controls && <ControlFields value={controls} update={setControls} policies/>}
-    <fieldset disabled={busy}><div className="permit-actions">
-      <button className="btn" onClick={() => reply('allow_once')}>{p.repo_init ? say('저장소 만들고 등록') : p.tool === 'task_add' ? say('등록') : say('이번만 허용')}</button>
-      <button className="btn" onClick={() => setForm('deny')}>{say('거부…')}</button>
-      {p.spec && <button className="btn" onClick={() => openCard(p.id)}>{say('패널에서 보기')}</button>}
-      {!['shell','mcp','write'].includes(p.action) && p.tool !== 'task_add' && !p.reason && !p.rule?.locked && <button className="btn" onClick={() => setForm('rule')}>{say('규칙으로 허용…')}</button>}
-    </div></fieldset>
+    <fieldset className="card-acts" disabled={busy}>
+      {!form && <>{options.map(({name,run},i) => <button type="button" key={name} className={'btn'+(i === picked ? ' picked' : '')} onClick={run}><Num n={i+1}/>{name}</button>)}
+        {p.spec && <button type="button" className="btn" onClick={() => openCard(p.id)}>{say('패널에서 보기')}</button>}</>}
+      {form === 'deny' && <><input autoFocus aria-label={say('거부 이유')} placeholder={say('거부 이유 · 비워 두어도 됩니다')} value={reason} onChange={e => setReason(e.target.value)} onKeyDown={rowKeys('deny')}/>
+        <button type="button" className="btn" onClick={leave}>{say('취소')}</button><button type="button" className="btn sure" onClick={() => reply('deny')}>{say('거부')}</button></>}
+      {form === 'rule' && <><span>{ruleActions[p.action]?.[0] || p.action}</span><input autoFocus aria-label={say('규칙 대상')} value={target} onChange={e => setTarget(e.target.value)} onKeyDown={rowKeys('rule')}/>
+        <label><input type="checkbox" checked={local} onChange={e => setLocal(e.target.checked)}/>{' '}{say('이 프로젝트만')}</label>
+        <button type="button" className="btn" onClick={leave}>{say('취소')}</button><button type="button" className="btn picked" disabled={!target.trim()} onClick={() => reply('rule')}>{say('규칙으로 허용')}</button></>}
+    </fieldset>
     {error && <div role="alert">{error}</div>}
-    {form === 'deny' && <Modal title={say('거부')} close={() => setForm('')}><fieldset className="permit-fields" disabled={busy}>
-      <input aria-label={say('거부 이유')} placeholder={say('거부 이유')} data-autofocus value={reason} onChange={e => setReason(e.target.value)}/>
-      <button className="btn" onClick={() => reply('deny')}>{say('거부 보내기')}</button></fieldset>{error && <div role="alert">{error}</div>}</Modal>}
-    {form === 'rule' && <Modal title={say('규칙으로 허용')} close={() => setForm('')}><fieldset className="permit-fields" disabled={busy}><span>{p.action}</span>
-      <input aria-label={say('규칙 대상')} data-autofocus value={target} onChange={e => setTarget(e.target.value)}/>
-      <label><input type="checkbox" checked={local} onChange={e => setLocal(e.target.checked)}/>{' '}{say('이 프로젝트만')}</label>
-      <button className="btn" disabled={!target.trim()} onClick={() => reply('rule')}>{say('저장')}</button></fieldset>{error && <div role="alert">{error}</div>}</Modal>}
-  </section>
+  </AskCard>
 }

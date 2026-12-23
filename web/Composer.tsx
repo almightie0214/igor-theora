@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
 import { keyFor, keyName, tip, useActions, useOffers, type ActionId } from './actions'
 import { conversationEndpoint, conversationPath, errorText, request, taskPath, type AccountList, type Project, type Task } from './api'
-import { modeHelp, modes, type Mode, type Conversation, type View, type Waiting } from './conversation'
+import { modeHelp, modes, type Mode, type Conversation, type Pending, type View, type Waiting } from './conversation'
 import { availableModel, ChatModel, useChatModels, type Target } from './ChatModel'
 import { FolderPick } from './FolderPick'
 import { Icon, IconButton, type Shape } from './icons'
@@ -11,7 +11,10 @@ import { FileChips } from './FileChips'
 import { ImageViewer } from './ImageViewer'
 import { Modal } from './Modal'
 import { useRead } from './useRead'
+import type { CardPanelProps } from './Chat'
 import type { PanelComment } from './Code'
+import { Permission } from './Permission'
+import { QuestionCard } from './Question'
 import { hasWords, type Draft, type DraftFile } from './draft'
 import { Pick } from './Pick'
 import { usePreferences, type Preferences } from './preferences'
@@ -20,6 +23,7 @@ import { say } from './text'
 import { WordBox } from './WordBox'
 
 const PastWords = lazy(() => import('./PastWords'))
+const Allowed = lazy(() => import('./Allowed'))
 
 /** Picks the folder a new conversation works in: a typed or pasted path, the system's folder dialog in the
  * Windows app (the folder list elsewhere), a recent project, or none. One press picks. */
@@ -89,8 +93,10 @@ function WaitingWord({word,conversation,refresh,fail}: {word: Waiting; conversat
 // What a comment chip says, and the form the next words carry it in (the server writes the same).
 const commentLine = (c: PanelComment) => c.canvas ? say('캔버스 {name}', {name: c.canvas}) : c.path+':'+c.line+(c.deleted ? ' '+say('지운 줄') : '')
 /** What the empty box says: what can be done now, or one more thing to know after every word sent. */
-function hint(send: Preferences['send'], view?: View) {
+function hint(send: Preferences['send'], view?: View, ask?: Pending | null) {
   const key = (id: ActionId) => keyName(keyFor(id, send)!)
+  if (ask) return ask.kind === 'permission' ? say('숫자로 고르기 · Enter 보내기 · Esc 거부 이유 적기')
+    : ask.questions!.length > 1 ? say('숫자로 고르기 · Enter 다음 · Tab 다음 질문') : say('숫자로 고르기 · Enter 보내기')
   if (view && isWorking(view)) return say('{now} 바로 전달 · {later} 끝나면 전달 · Esc 멈춤', {now: key('send'), later: key('later')})
   const tips = [
     say('메시지 · Task에 전할 말도 여기에'),
@@ -107,7 +113,7 @@ const modeIcons: Record<Mode, Shape> = {default: 'shield', auto: 'fast', full: '
 // A paste over either goes beside the words as a file: it would bury what the person says about it.
 const longLines = 20, longLetters = 2000
 
-export function Composer({view,cli,project,projects,conversations,accounts,selectRepo,navigate,refresh,version,listVersion,draft,openComment}: {
+export function Composer({view,cli,project,projects,conversations,accounts,selectRepo,navigate,refresh,version,listVersion,draft,openComment,setCard,openCard}: CardPanelProps & {
   conversations: Conversation[]; accounts?: AccountList
   view?: View; cli?: Task; draft: Draft; openComment: (c: PanelComment) => void; version:number; listVersion:number; project: string; selectRepo: (repo:string) => void; projects: Project[]; navigate: (path: string) => void; refresh: () => void
 }) {
@@ -123,6 +129,9 @@ export function Composer({view,cli,project,projects,conversations,accounts,selec
   const [wide,setWide] = useState(false)
   const [modesOpen,setModesOpen] = useState(false)
   const [finding,setFinding] = useState(false)
+  const [allowed,setAllowed] = useState(false)
+  // The card folded to one line. The next one comes open.
+  const [folded,setFolded] = useState('')
   const repo = cli?.repo || project
   const menu = useComposerMenu({text, setText: draft.type, repo, conversations, view})
   const branch = useRead<{branch:string}>(!view && repo ? '/api/projects/branch?repo='+encodeURIComponent(repo) : '',0)
@@ -236,7 +245,11 @@ export function Composer({view,cli,project,projects,conversations,accounts,selec
   const label = (name: string, id: ActionId) => touch ? undefined : tip(name,id,keyFor(id,sendKey))
   const sendLabel = working ? say('바로 전달') : say('보내기')
   const wideLabel = wide ? say('입력창 되돌리기') : say('입력창 넓히기')
-  const box = <>{stash.map(aside => <div className="stashrow" key={aside.id}>
+  const ask = view?.pending
+  const card = view && ask && {p: ask, conversation: view.id, refresh, setCard, openCard, back: () => {if (!touch) back()},
+    folded: ask.id === folded, fold: () => {setFolded(ask.id === folded ? '' : ask.id); if (!touch) back()}}
+  const box = <>{card && (ask.kind === 'question' ? <QuestionCard key={ask.id} {...card}/> : <Permission key={ask.id} {...card} repo={view.repo} mode={view.mode}/>)}
+    {stash.map(aside => <div className="stashrow" key={aside.id}>
       <button type="button" className="go" title={[say('누르면 입력창으로 돌아옵니다'),aside.text.slice(0,300)].filter(Boolean).join('\n')} disabled={busy} onClick={() => {draft.takeBack(aside); back()}}>
         <Icon name={aside.erased ? 'undo' : 'stash'}/><b>{aside.erased ? say('지운 글') : say('치워 둔 글')}</b>
         <span>{aside.text.replace(/\s+/g,' ') || say('붙인 것 {n}개', {n: aside.files.length + aside.comments.length})}</span></button>
@@ -253,12 +266,13 @@ export function Composer({view,cli,project,projects,conversations,accounts,selec
     {!!papers.length && <FileChips files={papers.map(f => ({name: f.name,url: draft.link(f)}))} remove={i => remove(papers[i])}
       unfold={(i,words) => {remove(papers[i]); draft.add(words); back()}}/>}
     <WordBox {...menu.input} value={text} skills={menu.skills} conversation={view?.id} aria-label={say('메시지')} disabled={busy}
-      placeholder={touch ? view || cli ? say('메시지 · Task에 전할 말도 여기에') : say('설계, 질문, Task 등록') : hint(sendKey,view)}
+      placeholder={touch ? view || cli ? say('메시지 · Task에 전할 말도 여기에') : say('설계, 질문, Task 등록') : hint(sendKey,view,ask?.id === folded ? null : ask)}
       attach={list => void attachments(list)} pasteWords={attachWords} onChange={e => {shown.current = null; menu.input.onChange(e)}}
       onBlur={() => {menu.input.onBlur(); draft.save()}} onKeyDown={type}/>
     <div className="row"><span className="mode-now" aria-live="polite"><Pick label={say('권한 모드')} value={modes[mode]} title={label(say('권한 모드'),'mode')} className="modes" disabled={locked} open={modesOpen} setOpen={setModesOpen}>
-      <ChoiceList label={say('권한 모드')} rows={modeNames.map(m => ({id: m, name: modes[m], icon: modeIcons[m], on: m === mode, [touch ? 'detail' : 'title']: modeHelp[m],
-        run: () => {setModesOpen(false); void changeMode(m); back()}}))}/></Pick></span>
+      <ChoiceList label={say('권한 모드')} rows={[...modeNames.map(m => ({id: m, name: modes[m], icon: modeIcons[m], on: m === mode, [touch ? 'detail' : 'title']: modeHelp[m],
+        run: () => {setModesOpen(false); void changeMode(m); back()}})),
+        ...view?.allowed ? [{id: 'allowed', head: <hr/>, name: say('이 대화에서 허용한 것'), side: view.allowed, run: () => {setModesOpen(false); setAllowed(true)}}] : []]}/></Pick></span>
       <ChatModel value={model} models={models?.data?.models || []} conversations={conversations} accounts={accounts} disabled={locked} save={value => void changeModel(value)} back={back}/>
       <input type="file" hidden multiple ref={input}
         onChange={e => {void attachments(Array.from(e.target.files || [])); e.target.value=''}}/>
@@ -276,5 +290,6 @@ export function Composer({view,cli,project,projects,conversations,accounts,selec
   return <div className={(view ? 'ccol' : 'empty') + (wide ? ' wide' : '')}><div>{!view && <><h2>{cli ? say('{id}에 대해 물어보세요', {id: cli.id}) : say('무엇을 할까요?')}</h2>
     {cli && <p className="lead">{say('이 Task는 CLI로 등록해서 붙은 대화가 없습니다. 여기서 말하면 이 Task에 붙은 대화가 시작됩니다.')}</p>}</>}
     {box}{!view && projectLine}{models?.error && <div role="alert">{models.error}</div>}{!chosen && defaults?.error && <div role="alert">{defaults.error}</div>}{(error || draftError) && <div role="alert" className="input-error">{error || draftError}</div>}
-  </div>{finding && <Suspense fallback={null}><PastWords conversation={view?.id || ''} repo={view ? view.playground ? '' : view.repo : repo} close={() => setFinding(false)} use={words => {setFinding(false); draft.add(words); back()}}/></Suspense>}</div>
+  </div>{allowed && <Suspense fallback={null}><Allowed conversation={view!.id} close={() => {setAllowed(false); back()}} changed={refresh}/></Suspense>}
+    {finding && <Suspense fallback={null}><PastWords conversation={view?.id || ''} repo={view ? view.playground ? '' : view.repo : repo} close={() => setFinding(false)} use={words => {setFinding(false); draft.add(words); back()}}/></Suspense>}</div>
 }

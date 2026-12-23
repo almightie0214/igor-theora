@@ -23,6 +23,12 @@ type Rule struct {
 	Default bool   `json:"default,omitzero"`
 }
 
+// Same reports whether both rule the same thing, wherever each came from.
+func (r Rule) Same(other Rule) bool {
+	r.Locked, r.Default, other.Locked, other.Default = false, false, false, false
+	return r == other
+}
+
 type Decision struct {
 	Effect  string `json:"effect"`
 	Rule    *Rule  `json:"rule,omitempty"`

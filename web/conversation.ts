@@ -62,6 +62,8 @@ export interface View extends Conversation {
   words?: WordOutline[]; activity?: string; working_since?: string; command_output?: string
   can_reveal?: boolean
   items: Item[]; tasks: Task[]; todos: Todo[]; pending: Pending | null; stream: StreamPart[]; turns: TurnStart[]
+  /** How many things the person let this conversation do. */
+  allowed: number
   /** How many frames the conversation's canvas holds, and its revision, which changes with every put or removal. */
   canvas: {frames: number; rev: number}
   /** waiting: words that can still go now or at the turn's end. sent: words the session takes as soon as it can. */

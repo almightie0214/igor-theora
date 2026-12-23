@@ -9,12 +9,14 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
@@ -131,6 +133,29 @@ func TestSRTConversationInstall(t *testing.T) {
 	}
 }
 
+// The conversation lists what it was allowed. A rule taken back from there leaves the list; saved again elsewhere, it is back.
+func (c *sandboxChat) takeBackRule() {
+	c.t.Helper()
+	allowed := func(want ...string) []conversation.Allowed {
+		c.t.Helper()
+		var list []conversation.Allowed
+		c.get(c.path+"/allowed", &list)
+		got := []string{}
+		for _, a := range list {
+			got = append(got, a.Action+" "+a.Target)
+		}
+		if n := c.view(c.path).Allowed; !slices.Equal(got, want) || n != len(want) {
+			c.t.Fatalf("allowed %q, counted %d, want %q", got, n, want)
+		}
+		return list
+	}
+	const once = "shell node download.cjs"
+	rule := allowed("web node-dist.test", once)[0]
+	c.call("DELETE", "/api/permissions/"+strconv.Itoa(rule.N), rule.Rule, 200)
+	allowed(once)
+	c.call("POST", "/api/permissions", rule.Rule, 200)
+}
+
 // Behavior F3: saving a network card allows the same host in a fresh conversation.
 func TestSRTConversationNetworkCard(t *testing.T) {
 	t.Parallel()
@@ -156,6 +181,9 @@ func TestSRTConversationNetworkCard(t *testing.T) {
 		}
 		if got := c.sandboxResult("Download package"); !strings.Contains(got, "fixture package") {
 			t.Fatal(got)
+		}
+		if i == 0 {
+			c.takeBackRule()
 		}
 	}
 	if hits.Load() != 2 {

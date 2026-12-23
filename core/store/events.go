@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"strings"
 )
 
@@ -40,6 +41,23 @@ func (s *Store) RecentConversationWords(id string) ([]Event, error) {
 			AND e.role='assistant' AND e.id>pairs.id AND e.id<pairs.next_id)
 		FROM pairs WHERE next_id IS NOT NULL
 	) ORDER BY id`, id)
+}
+
+// Allowance is something a person let a conversation do when it asked. Rule is the rule they made of it.
+type Allowance struct {
+	Action     string          `json:"action"`
+	Target     string          `json:"target"`
+	RecordedAt string          `json:"recorded_at"`
+	Rule       json.RawMessage `json:"-"`
+}
+
+// Allowances reads them, the latest first. One card is asked at a time, so an answer's question is the row before it.
+func (s *Store) Allowances(id string) ([]Allowance, error) {
+	const asked = "(SELECT coalesce(q.data->>'$.%s',q.data->>'target') FROM events q WHERE q.conversation_id=a.conversation_id AND q.kind='permission' AND q.id<a.id ORDER BY q.id DESC LIMIT 1)"
+	return readRows(s.db, "SELECT "+fmt.Sprintf(asked, "action")+","+fmt.Sprintf(asked, "spec.title")+`,a.recorded_at,cast(a.data->'rule' AS blob)
+		FROM events a WHERE a.conversation_id=? AND a.kind='permission' AND a.role='answer' AND a.data->>'decision' IN ('allow_once','rule') ORDER BY a.id DESC`, func(r *sql.Rows, a *Allowance) error {
+		return r.Scan(&a.Action, &a.Target, &a.RecordedAt, (*[]byte)(&a.Rule))
+	}, id)
 }
 
 func (s *Store) LastActionDenials(id string) (int, error) {

@@ -180,7 +180,13 @@ func (l *live) answerPermission(p *Pending, a Answer) error {
 			if !r.Matches(*a.Rule, l.c.Repo, p.Action, p.Target) {
 				return lang.Errorf("이번 호출에 맞지 않는 규칙")
 			}
-			return r.Add(*a.Rule)
+			if err := r.Add(*a.Rule); err != nil {
+				return err
+			}
+			// The record keeps the rule as it was saved.
+			rules := r.List()
+			*a.Rule = rules[len(rules)-1]
+			return nil
 		}); err != nil {
 			return err
 		}

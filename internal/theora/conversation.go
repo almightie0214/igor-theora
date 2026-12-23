@@ -110,6 +110,7 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 		"PUT /api/conversations/{id}/todos":                a.changeTodos,
 		"PUT /api/conversations/{id}/pin":                  a.look(a.pinConversation),
 		"POST /api/conversations/{id}/seen":                func(r *http.Request) (any, error) { return okResult(a.db.SeeConversation(r.PathValue("id"))) },
+		"GET /api/conversations/{id}/allowed":              func(r *http.Request) (any, error) { return a.conversations.Allowed(r.PathValue("id")) },
 		"GET /api/permissions":                             func(*http.Request) (any, error) { return a.conversations.Permissions() },
 		"POST /api/permissions":                            a.addRule,
 		"DELETE /api/permissions/{n}":                      a.deleteRule,

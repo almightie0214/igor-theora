@@ -4,7 +4,7 @@ import type { Preferences } from './preferences'
 import type { Found } from './SearchList'
 import { say } from './text'
 
-export const groups = {move: say('이동'), screen: say('화면'), box: say('입력창')}
+export const groups = {move: say('이동'), screen: say('화면'), box: say('입력창'), card: say('카드')}
 
 export interface Action {
   name: string
@@ -61,6 +61,9 @@ const table = {
   mode: {name: say('권한 모드 바꾸기'), group: 'box', key: 'Shift+Tab', icon: 'shield', inBox: true},
   model: {name: say('모델 고르기'), group: 'box', key: 'Ctrl+Shift+M', icon: 'cube'},
   effort: {name: say('추론 수준 바꾸기'), group: 'box', key: 'Ctrl+Shift+E', icon: 'sliders'},
+  pick: {name: say('선택지 고르기'), group: 'card', key: '1~9', told: true},
+  answer: {name: say('고른 것 보내기'), group: 'card', key: 'Enter', told: true},
+  refuse: {name: say('거부 이유 적기'), group: 'card', key: 'Esc', told: true},
 } satisfies Record<string, Action>
 export type ActionId = keyof typeof table
 export const actions: Record<ActionId, Action> = table
@@ -80,6 +83,31 @@ export function useActions(handlers: Partial<Record<ActionId, (() => void) | fal
 export const act = (id: ActionId) => running.get(id)?.()
 /** What the find window and the slash menu can offer now. */
 export const available = () => actionIds.filter(id => running.has(id))
+
+let card: ((key: string) => boolean) | undefined
+let shownCard = {id: '', since: 0}
+/** The card over the message box answers to plain keys while nothing is typed: 1 to 9, Enter, Tab and Escape.
+ * It says whether it did something with the key. */
+export function useCardKeys(id: string, take: (key: string) => boolean) {
+  useLayoutEffect(() => {
+    card = take
+    if (shownCard.id !== id) shownCard = {id, since: performance.now()}
+    return () => { if (card === take) card = undefined }
+  })
+}
+function forCard(e: KeyboardEvent) {
+  const at = e.target as HTMLElement
+  const box = at.closest?.('.edit')
+  // A key pressed for something else as the card came must not answer it.
+  if (!card || e.repeat || performance.now() - shownCard.since < 400 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || covered()) return false
+  if (box ? (at as HTMLTextAreaElement).value : at.closest?.('input,textarea,select,.term,[popover]')) return false
+  // Elsewhere Tab moves the focus, and a button that has it does what it says.
+  if (!box && (e.key === 'Tab' || e.key === 'Enter' && at.closest?.('button,a,summary'))) return false
+  if (!card(/^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1] ?? e.key)) return false
+  e.preventDefault()
+  e.stopPropagation()
+  return true
+}
 
 const offers = new Set<() => Found[]>()
 /** Choices the find window offers by name, such as every model. They are not acts: each would need a name of its own. */
@@ -120,6 +148,7 @@ export function listenKeys() {
     const typing = at.closest?.('input,textarea,select')
     const key = pressed(e)
     const id = e.key === '?' && !typing ? 'keys' : byKey.get(key)
+    if (!id) forCard(e)
     // A control that names the key as its own gets it, as a reorder handle does.
     if (!id || at.getAttribute?.('aria-keyshortcuts')?.replaceAll('Arrow', '').split(' ').includes(key)) return
     const action = actions[id]
@@ -139,7 +168,7 @@ export function listenKeys() {
   // Escape comes last: whatever floats over the page closes on it first and says so.
   function escape(e: KeyboardEvent) {
     if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.repeat || covered()) return
-    if ((e.target as Element).closest?.('.term,select') || !running.has('stop')) return
+    if ((e.target as Element).closest?.('.term,select') || forCard(e) || !running.has('stop')) return
     e.preventDefault()
     act('stop')
   }

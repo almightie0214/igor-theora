@@ -38,7 +38,7 @@ export function Todos({id,items,refresh,jump}: {id:string; items:Todo[]; refresh
       <label><input type="checkbox" aria-label={say('{body} 완료', {body: t.body})} checked={t.status==='done'} onChange={() => save(draft.map((x,j) => i===j ? {...x,status:x.status==='done' ? 'todo' : 'done'} : x))}/>
         </label><input type="text" aria-label={say('할 일 {n}', {n: i+1})} value={t.body} onChange={e => void save(draft.map((x,j) => i===j ? {...x,body:e.target.value} : x))}/>
       <select aria-label={say('할 일 {n} 상태', {n: i+1})} value={t.status} onChange={e => void save(draft.map((x,j) => i===j ? {...x,status:e.target.value as Todo['status']} : x))}>
-        <option value="todo">{say('할 일')}</option><option value="doing">{say('하는 중')}</option><option value="done">{say('끝')}</option></select>
+        <option value="todo">{say('할 일#상태')}</option><option value="doing">{say('하는 중')}</option><option value="done">{say('끝')}</option></select>
       {t.source_seq != null && <button className="btn" onClick={() => jump(t.source_seq!)}>{say('원문 {source_seq}', {source_seq: t.source_seq})}</button>}</li>)}</ol>
     {error && <div role="alert">{error} <button className="btn" onClick={() => save(draft)}>{say('다시 저장')}</button></div>}</div>
 }

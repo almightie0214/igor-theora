@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { button, conversation, element, open, reply, stamp, task, visible, write } from './console_fixture'
+import { button, choices, conversation, element, open, reply, stamp, task, visible, write } from './console_fixture'
 
 function press(input: HTMLElement, key: string) {
   input.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles:true, cancelable:true}))
@@ -315,4 +315,98 @@ it('Ctrl+Enter로 보내기를 고르면 Enter는 줄바꿈이고, 일하는 중
     expect(JSON.parse(String(post.mock.lastCall![0].body))).toMatchObject({text: '물 주기', later})
   }
   expect(post).toHaveBeenCalledTimes(2)
+})
+
+it('요청 카드는 입력창 위에 떠서 숫자로 고르고 Enter로 보내며, Esc는 거부 이유를 먼저 묻는다', async () => {
+  const command = 'npm config set registry https://npm.example.test/'
+  const asked = {id: 'npmrc', kind: 'permission' as const, tool: 'read', action: 'read', target: '/home/kim/.npmrc', name: '읽기 .npmrc', summary: '', rule: null}
+  const post = vi.fn((_: RequestInit) => Response.json({ok: true}))
+  const stop = vi.fn(() => Response.json({ok: true}))
+  reply('/api/conversations/spring/asks/npmrc', post)
+  reply('/api/conversations/spring/interrupt', stop)
+  await open(conversation({status: 'asking', items: [{id: 1, kind: 'permission', recorded_at: stamp, data: asked}], pending: asked}))
+  const card = await element('.ask-card', '허락 기다림 · 읽기 .npmrc')
+  expect(document.querySelector('.chat')!.textContent).not.toContain('.npmrc')
+  const picked = () => card.querySelector('.picked')?.textContent
+  expect(picked()).toBe('1이번만 허용')
+  expect((await message()).placeholder).toBe('숫자로 고르기 · Enter 보내기 · Esc 거부 이유 적기')
+  // A key already on its way as the card came is not an answer to it.
+  await boxKey('Enter', {key: 'Enter'})
+  await vi.waitFor(async () => {await boxKey('Digit2', {key: '2'}); expect(picked()).toBe('2규칙으로 허용…')})
+  expect(post).not.toHaveBeenCalled()
+  await boxKey('Enter', {key: 'Enter'})
+  const target = await element('input[aria-label="규칙 대상"]')
+  target.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}))
+  await vi.waitFor(() => expect(picked()).toBe('1이번만 허용'))
+  // With words in the box the keys are the person's own again, and Escape stops the work.
+  write(await message(), '다른 말')
+  expect(await boxKey('Digit3', {key: '3'})).toBe(true)
+  expect(picked()).toBe('1이번만 허용')
+  await boxKey('Escape', {key: 'Escape'})
+  await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce())
+  write(await message(), '')
+  // Folded, it is one line and leaves the keys alone.
+  ;(await button('접기')).click()
+  expect((await element('.ask-card.folded .go')).textContent).toContain('허락 기다림 · 읽기 .npmrc')
+  await vi.waitFor(async () => expect((await message()).placeholder).not.toContain('거부 이유'))
+  expect(await boxKey('Digit3', {key: '3'})).toBe(true)
+  ;(await button('펴기')).click()
+  await boxKey('Escape', {key: 'Escape'})
+  const why = await element('input[aria-label="거부 이유"]') as HTMLInputElement
+  expect(post).not.toHaveBeenCalled()
+  write(why, '레지스트리는 그대로 둬')
+  why.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}))
+  await vi.waitFor(() => expect(post).toHaveBeenCalledOnce())
+  expect(JSON.parse(String(post.mock.calls[0][0].body))).toEqual({decision: 'deny', reason: '레지스트리는 그대로 둬'})
+  expect(stop).toHaveBeenCalledOnce()
+
+  // What was allowed is in the mode list, and a rule made here can be taken back.
+  const rule = {action: 'web', target: 'npm.example.test', effect: 'allow', project: '/orchard'}
+  const once = {action: 'shell', target: command, recorded_at: stamp}
+  const drop = vi.fn((_: RequestInit) => {reply('/api/conversations/spring/allowed', [once]); return Response.json({ok: true})})
+  reply('/api/conversations/spring/allowed', [{action: 'web', target: 'npm.example.test', recorded_at: stamp, rule, n: 7}, once])
+  reply('/api/permissions/7', drop)
+  await open(conversation({allowed: 2}))
+  ;(await choices('권한 모드')).at(-1)!.click()
+  const list = await element('dialog[aria-label="이 대화에서 허용한 것"]', command)
+  ;(await button('거두기')).click()
+  expect(drop).not.toHaveBeenCalled()
+  ;(await button('정말 거두기')).click()
+  await vi.waitFor(() => expect(list.querySelectorAll('tr')).toHaveLength(1))
+  expect([drop.mock.calls[0][0].method, JSON.parse(String(drop.mock.calls[0][0].body))]).toEqual(['DELETE', rule])
+  expect(list.textContent).toContain(command)
+})
+
+it('질문 카드는 숫자로 고르고 Enter와 Tab으로 다음 질문에 가며, 마지막 답에서 보낸다', async () => {
+  const option = (label: string) => ({label, description: label + ' 설명'})
+  const questions = [
+    {header: '표지', question: '어떤 표지?', options: [option('파랑'), option('초록')]},
+    {header: '인쇄', question: '무엇을 인쇄?', multiSelect: true, options: [option('지도'), option('목차')]},
+  ]
+  const pending = {id: 'print', kind: 'question' as const, tool: 'ask_human', summary: '표지 · 인쇄', questions, rule: null, action: '', target: ''}
+  const post = vi.fn((_: RequestInit) => Response.json({ok: true}))
+  reply('/api/conversations/spring/asks/print', post)
+  await open(conversation({status: 'asking', ask_kind: 'question', pending}))
+  const on = () => Array.from(document.querySelectorAll('.question-row.selected b'), b => b.textContent)
+  await vi.waitFor(async () => {await boxKey('Digit2', {key: '2'}); expect(on()).toEqual(['초록'])})
+  await element('.ask-card h3', '1/2')
+  await boxKey('Tab', {key: 'Tab'})
+  await element('.ask-card h3', '2/2')
+  await boxKey('Tab', {key: 'Tab'})
+  await element('.ask-card h3', '1/2')
+  expect(on()).toEqual(['초록'])
+  await boxKey('Enter', {key: 'Enter'})
+  await element('.ask-card h3', '2/2')
+  await boxKey('Digit1', {key: '1'})
+  await vi.waitFor(() => expect(on()).toEqual(['지도']))
+  await boxKey('Digit2', {key: '2'})
+  await vi.waitFor(() => expect(on()).toEqual(['지도', '목차']))
+  await boxKey('Digit3', {key: '3'})
+  const own = document.activeElement as HTMLTextAreaElement
+  expect(own.getAttribute('aria-label')).toBe('직접 쓰기')
+  write(own, '색인')
+  expect(post).not.toHaveBeenCalled()
+  press(own, 'Enter')
+  await vi.waitFor(() => expect(post).toHaveBeenCalledOnce())
+  expect(JSON.parse(String(post.mock.calls[0][0].body))).toEqual({decision: 'answer', answers: {'어떤 표지?': ['초록'], '무엇을 인쇄?': ['지도', '목차', '색인']}})
 })

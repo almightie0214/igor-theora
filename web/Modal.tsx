@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Dialog } from '@astryxdesign/core/Dialog'
 import { Icon, IconButton } from './icons'
 import { say } from './text'
@@ -9,6 +9,18 @@ export function Modal({title, close, children}: {title: string; close: () => voi
     <div className="modal-head"><h3>{title}</h3><IconButton name="close" label={say('닫기')} onClick={close}/></div>
     {children}
   </Dialog>
+}
+
+/** Something small that cannot be undone takes a second press in the same place, and lets go after three seconds. */
+export function SureButton({label, sure, run}: {label: string; sure: string; run: () => void}) {
+  const [asked, setAsked] = useState(false)
+  useEffect(() => {
+    if (!asked) return
+    const timer = setTimeout(() => setAsked(false), 3000)
+    return () => clearTimeout(timer)
+  }, [asked])
+  return <button type="button" className={asked ? 'btn sure' : 'btn'} onBlur={() => setAsked(false)}
+    onClick={e => {if (!asked) setAsked(true); else if (e.detail < 2) run()}}>{asked ? sure : label}</button>
 }
 
 export function ConfirmAction({title,description,action,close,confirm}: {

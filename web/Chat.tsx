@@ -11,10 +11,9 @@ import { ImageViewer } from './ImageViewer'
 import { Markdown } from './Markdown'
 import { FileLink, OpenFile } from './FileLink'
 import { OutputPath } from './progress'
-import { QuestionCard, QuestionLine } from './Question'
+import { QuestionLine } from './Question'
 import { RestoreTurn } from './RestoreTurn'
 import { VisualFigure, type Visual } from './Render'
-import { Permission } from './Permission'
 import { useRead } from './useRead'
 import { ChatOutline } from './ChatOutline'
 import type { StreamPart } from './events'
@@ -144,7 +143,7 @@ function Elapsed({at}: {at: string}) {
   return <span>{ago(at, useNow())}</span>
 }
 
-export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutput,refresh,anchor,jump,jumpToWord,navigate,filesVersion,setCard,openCard}: CardPanelProps & {
+export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutput,refresh,anchor,jump,jumpToWord,navigate,filesVersion}: {
   commandOutput: string
   openFile?: (path: string, line?: number) => void; visual?: VisualActions; view: View; tasks: Task[]; current: string; open: (id:string) => void; stream: StreamPart[]; refresh: () => void; anchor: string; jump: number
   jumpToWord: (seq: number) => void; navigate: (path: string) => void; filesVersion: string
@@ -254,11 +253,6 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
     }
     else if (more && !error) void previous()
   },[anchor,jump,view,older,end,error,opened])
-  function pendingCard(p: Pending) {
-    return p.kind === 'question'
-      ? <QuestionCard key={p.id} p={p} conversation={view.id} refresh={refresh} setCard={setCard} openCard={openCard}/>
-      : <Permission key={p.id} p={p} conversation={view.id} repo={view.repo} mode={view.mode} refresh={refresh} setCard={setCard} openCard={openCard}/>
-  }
   const latest = view.sent.at(-1) ?? shown.findLast(it => it.kind === 'human' || it.kind === 'assistant')
   // What the assistant writes between the calls of one turn reads as one passage: one time and one copy, at its end.
   // Unfolded calls or a drawing in between split it.
@@ -310,8 +304,8 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
         const data = it.data
         if (!data) return null
         if ('decision' in data) return <QuestionLine questions={asks.get(data.id)?.questions} answer={data} at={it.recorded_at}/>
-        if (view.pending?.id === data.id) return pendingCard(view.pending)
-        return answerRows.has(data.id) ? null : <QuestionLine questions={data.questions} at={it.recorded_at}/>
+        // The card over the message box asks it; here it is told once it is answered.
+        return answerRows.has(data.id) || view.pending?.id === data.id ? null : <QuestionLine questions={data.questions} at={it.recorded_at}/>
       }
       case 'permission': {
         if (it.data && 'decision' in it.data) {
@@ -319,8 +313,7 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
           return <div className="permission-line">{p?.name ?? it.text} · {decisions[a.decision] || a.decision}
             <time>{timeOf(it.recorded_at)}</time>{a.reason && <span className="reason">{a.reason}</span>}</div>
         }
-        if (view.pending && it.data?.id === view.pending.id) return pendingCard(view.pending)
-        if (answerRows.has(it.data?.id || '')) return null
+        if (it.data && (answerRows.has(it.data.id) || view.pending?.id === it.data.id)) return null
         return <div className="permission-line">{it.text} · {timeOf(it.recorded_at)}</div>
       }
       default: return <div>{it.text}</div>
@@ -358,7 +351,6 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,commandOutp
               {commandOutput && !view.sandbox_pending && <code dir="auto">{commandOutput}</code>}
             </div>
           </div>}
-          {view.pending && !asks.has(view.pending.id) && pendingCard(view.pending)}
         </div>
       </div>
       {!!words.length && <ChatOutline chat={chat} words={words} loaded={humans.length} changed={changed} jump={jumpToWord}/>}

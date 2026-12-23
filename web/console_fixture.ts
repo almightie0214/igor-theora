@@ -46,7 +46,7 @@ function keepDrafts(path: string) {
 // Serve a conversation, its list entry beside other served conversations and its read receipt, and return its browser address.
 export function conversation(fields: Partial<View> = {}) {
   const view: View = {id: 'spring', title: 'Spring planting', repo, status: 'idle', active_at: stamp, usage, unread: false,
-    mode: 'default', model: {provider: 'openai', model: 'fixture', effort: 'medium'}, tasks: [], items: [], words: [], todos: [], turns: [], canvas: {frames: 0, rev: 0},
+    mode: 'default', model: {provider: 'openai', model: 'fixture', effort: 'medium'}, tasks: [], items: [], words: [], todos: [], turns: [], allowed: 0, canvas: {frames: 0, rev: 0},
     sent: [], waiting: [], stream: [], pending: null, ...fields}
   const listed = replies.get('/api/conversations')
   replies.set('/api/conversations', [view, ...(Array.isArray(listed) ? listed.filter((c: View) => c.id !== view.id) : [])])
@@ -133,9 +133,11 @@ export function visible(selector: string, text = '') {
     !node.closest('[inert],[hidden]') && node.textContent?.includes(text)), 'visible ' + selector + ' ' + text)
 }
 // Find a console action by its visible or accessible label.
+// What a button says, without the marks only the eye gets.
+const said = (node: HTMLElement) => [...node.childNodes].filter(n => !(n instanceof Element) || n.getAttribute('aria-hidden') !== 'true').map(n => n.textContent).join('').trim()
 export function button(label: string) {
   return find(() => Array.from(document.querySelectorAll('button')).find(node =>
-    node.getAttribute('aria-label') === label || node.textContent?.trim() === label), label)
+    node.getAttribute('aria-label') === label || said(node) === label), label)
 }
 // Open one of the message box's choices and read its rows, each with what it does when picked.
 export async function choices(name: string) {
