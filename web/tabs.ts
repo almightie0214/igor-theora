@@ -100,31 +100,36 @@ export function moveTab({tabs, at}: Layout, from: number, to: number): Layout {
   return {tabs: next, at: next.indexOf(tabs[at])}
 }
 
-/** A tab that was closed or lost a side, as it was, where it was, and whether the window showed it. */
+/** A tab that was closed, or lost a side or what its panel showed, as it was, where it was, and whether the window showed it. */
 export interface Shut { tab: Tab; at: number; shown: boolean }
 
-/** A tab with some of its sides. */
-export function only(tab: Tab, stays: (side: string) => boolean): Tab {
-  const sides = tab.sides.filter(stays)
-  return sides.length === tab.sides.length || !sides.length ? {...tab, sides} : follow({...tab, sides, on: Math.max(0, sides.indexOf(tab.sides[tab.on]))})
+/** A panel, closed when what it shows is gone. */
+export const panelWithout = (panel: Panel, gone: (address: string) => boolean): Panel => gone(panel.path) ? {...panel, open: false, path: readScreen(panel.path).side} : panel
+
+/** A tab without the addresses that are gone, which its sides and its panel can both have. */
+export function without(tab: Tab, gone: (address: string) => boolean): Tab {
+  const sides = tab.sides.filter(side => !gone(side))
+  const left = sides.length === tab.sides.length ? tab : !sides.length ? {...tab, sides} : follow({...tab, sides, on: Math.max(0, sides.indexOf(tab.sides[tab.on]))})
+  const panel = left.panel && panelWithout(left.panel, gone)
+  return panel === left.panel ? left : {...left, panel}
 }
 
-/** Closes sides, and the tabs that have none left. The tab on the right takes the place of one the window showed, or else the one on the left. */
-export function shut(layout: Layout, gone: (side: string) => boolean): {layout: Layout; closed: Shut[]} {
-  const closed = layout.tabs.flatMap((tab, at) => tab.sides.some(gone) ? [{tab, at, shown: at === layout.at}] : [])
+/** Closes what is gone, and the tabs that have no side left. The tab on the right takes the place of one the window showed, or else the one on the left. */
+export function shut(layout: Layout, gone: (address: string) => boolean): {layout: Layout; closed: Shut[]} {
+  const left = layout.tabs.map(tab => without(tab, gone))
+  const closed = layout.tabs.flatMap((tab, at) => left[at] === tab ? [] : [{tab, at, shown: at === layout.at}])
   if (!closed.length) return {layout, closed}
-  const left = layout.tabs.map(tab => only(tab, side => !gone(side)))
   const at = left.slice(0, layout.at).filter(tab => tab.sides.length).length, tabs = left.filter(tab => tab.sides.length)
   return {layout: tabs.length ? {tabs, at: Math.min(at, tabs.length - 1)} : blank, closed}
 }
 
-/** Puts back what was closed, except what has been opened elsewhere since. */
+/** Puts back what was closed, except what has been opened elsewhere since. It takes the place of what is left of the tab, or of the empty tab that came when no other was left. */
 export function reopen(layout: Layout, {tab, at}: Shut): Layout {
-  const alone = layout.tabs.findIndex(({sides}) => sides.length === 1 && (tab.sides.includes(sides[0]) || layout.tabs.length === 1 && sides[0] === '/'))
-  const rest = alone < 0 ? layout.tabs : layout.tabs.toSpliced(alone, 1)
-  const back = only(tab, side => !rest.some(other => other.sides.includes(side)))
+  const left = layout.tabs.findIndex(({sides}) => sides.every(side => tab.sides.includes(side)) || layout.tabs.length === 1 && sides.length === 1 && sides[0] === '/')
+  const rest = left < 0 ? layout.tabs : layout.tabs.toSpliced(left, 1)
+  const back = without(tab, side => rest.some(other => other.sides.includes(side)))
   if (!back.sides.length) return go(layout, tab.sides[tab.on])
-  const place = alone < 0 ? Math.min(at, rest.length) : alone
+  const place = left < 0 ? Math.min(at, rest.length) : left
   return {tabs: rest.toSpliced(place, 0, back), at: place}
 }
 

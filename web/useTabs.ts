@@ -5,7 +5,7 @@ import { readScreen } from './route'
 import type { Choice } from './RowMenu'
 import { useTabDrop, type About } from './TabBar'
 import { readPage, readRecent, settle } from './page'
-import { addTab, holdsPanel, inUse, moveTab, only, pick, placeOf, reopen, shownTab, shut, split, type Layout, type Panel, type Shut } from './tabs'
+import { addTab, holdsPanel, inUse, moveTab, pick, placeOf, reopen, shownTab, shut, split, without, type Layout, type Panel, type Shut } from './tabs'
 import { say } from './text'
 import { toast } from './Toast'
 
@@ -20,7 +20,7 @@ interface Around {
   /** The address a Task has beside its conversation. */
   beside: (address: string) => string
   uncover: () => void; openNew: (add: true) => void
-  exists: (side: string) => boolean; about: (side: string) => About
+  exists: (address: string) => boolean; about: (side: string) => About
 }
 
 /** What a person does to the tabs of the window. A phone has none. */
@@ -28,7 +28,7 @@ export function useTabs({layout, now, phone, zen, big, plain, unasked, move, lef
   // The last ten that were closed, to be opened again as long as this page lives.
   const closed = useRef<Shut[]>([])
   function close(gone: (side: string) => boolean) {
-    const {layout, closed: these} = shut(readPage().layout!, gone)
+    const {layout, closed: these} = shut(readPage().layout!, address => gone(readScreen(address).side))
     // The first of them comes back first: each remembers its place among the ones before it.
     closed.current = [...closed.current, ...these.filter(({tab}) => tab.sides.some(side => side !== '/')).reverse()].slice(-10)
     left(layout)
@@ -37,7 +37,7 @@ export function useTabs({layout, now, phone, zen, big, plain, unasked, move, lef
   const closeTab = (at: number) => close(side => layout.tabs[at].sides.includes(side))
   function back() {
     while (closed.current.length) {
-      const one = closed.current.pop()!, tab = only(one.tab, exists)
+      const one = closed.current.pop()!, tab = without(one.tab, address => !exists(address))
       if (tab.sides.length) return move(reopen(readPage().layout!, {...one, tab}))
     }
     toast(say('다시 열 탭이 없습니다'))

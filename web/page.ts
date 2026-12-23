@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { request } from './api'
 import { readOver, readScreen } from './route'
-import { addressOf, blank, go, inUse, isLayout, narrow, panelOf, rename, shownTab, shut, type Layout } from './tabs'
+import { addressOf, blank, go, inUse, isLayout, narrow, panelOf, panelWithout, rename, shownTab, shut, type Layout } from './tabs'
 import { toastFailure } from './Toast'
 
 // The window: its layout once that is known, what lies over it, and the place in the conversation the address names.
@@ -83,10 +83,10 @@ export function cover(path: string) {
 if (page.layout) settle(page.layout)
 
 /** Shows what this window or the last of its kind showed, without what is gone, and then the address the person asked for. */
-export function begin(exists: (side: string) => boolean, last?: unknown) {
-  const from = reloaded ? kept!.layout : last, fits = isLayout(from)
-  let layout = fits ? shut(from, side => !exists(side)).layout : blank
-  if (!covered() && here() !== '/' && (!own() || exists(readScreen(here()).side))) layout = go(layout, here(), own() ? history.state.panel : panelOf(here()))
+export function begin(exists: (address: string) => boolean, last?: unknown) {
+  const from = reloaded ? kept!.layout : last, fits = isLayout(from), gone = (address: string) => !exists(address), panel = history.state?.panel
+  let layout = fits ? shut(from, gone).layout : blank
+  if (!covered() && here() !== '/' && (!own() || exists(readScreen(here()).side))) layout = go(layout, here(), own() ? panel && panelWithout(panel, gone) : panelOf(here()))
   // Tabs that could not be read stay on the server until the person goes somewhere here.
   saved = JSON.stringify(fits ? from : layout)
   settle(layout)

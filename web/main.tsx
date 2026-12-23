@@ -20,7 +20,7 @@ import { pageDragType } from './Attachments'
 import type { Conversation } from './conversation'
 import { readOver, readScreen, type Route, type Section } from './route'
 import { begin, cover, leftAt, look, readPage, renamed, settle, usePage, visit } from './page'
-import { addTab, blank, go, holdsPanel, inUse, panelOf, pick, placeOf, reopen, routeOf, shownTab, shut, type Layout } from './tabs'
+import { addTab, blank, go, holdsPanel, inUse, panelOf, panelWithout, pick, placeOf, reopen, routeOf, shownTab, shut, type Layout } from './tabs'
 import { loginNotice, onLoginRequired, type AccountList, type Project, type Task, conversationEndpoint, conversationPath, panelPath, request, taskPath, taskEndpoint } from './api'
 import { theme } from './theme'
 import { Tips } from './Tips'
@@ -209,10 +209,12 @@ function App({desktop}: {desktop: boolean}) {
     const origin = !conversation && id && convList.find(c => c.id === allTasks.find(t => t.id === id)?.origin_conversation)
     return origin && !origin.archived ? conversationPath(origin.id) + address : address
   }
-  const exists = (side: string) => {
-    const {conversation, id, start} = readScreen(side)
-    return conversation ? convList.some(c => c.id === conversation && !c.archived) : id ? allTasks.some(t => t.id === id && !t.archived) : !start || !!unsent?.data?.some(u => u.id === start)
+  /** Whether all that an address names is there. */
+  const exists = (address: string) => {
+    const {conversation, id, start} = readScreen(address)
+    return (!conversation || convList.some(c => c.id === conversation && !c.archived)) && (!id || allTasks.some(t => t.id === id && !t.archived)) && (!start || !!unsent?.data?.some(u => u.id === start))
   }
+  const names = (address: string, ids: string[]) => { const {conversation, id} = readScreen(address); return ids.includes(conversation) || ids.includes(id) }
   const last = useRead<unknown>(leftAt, 0)
   const read = !!conversations?.data && !!tasks?.data && !!unsent?.data && (!leftAt || !!last)
   useLayoutEffect(() => {
@@ -229,9 +231,10 @@ function App({desktop}: {desktop: boolean}) {
     const {panel} = history.state ?? {}, over = readOver()
     if (over.now || over.settings || !layout) return look()
     const {path, side} = readScreen(location.pathname + location.search)
-    // Going back must not bring an archived conversation back. What the app or a notice asked for the person chose.
-    if (panel !== undefined && convList.some(c => c.archived && conversationPath(c.id) === side)) { toast(say('보관한 대화입니다')); return settle(layout) }
-    move(go(layout, beside(path), panel === undefined ? panelOf(beside(path)) : panel), location.hash, true)
+    // Going back must not bring back what was archived. What the app or a notice asked for the person chose.
+    const archived = [...convList, ...allTasks].filter(i => i.archived).map(i => i.id), stored = (address: string) => names(address, archived)
+    if (panel !== undefined && stored(side)) { toast(side.startsWith('/task/') ? say('보관한 Task입니다') : say('보관한 대화입니다')); return settle(layout) }
+    move(go(layout, beside(path), panel === undefined ? panelOf(beside(path)) : panel && panelWithout(panel, stored)), location.hash, true)
   })
   useEffect(() => {
     window.addEventListener('popstate', pop)
@@ -308,7 +311,7 @@ function App({desktop}: {desktop: boolean}) {
   const repoName = chat?.playground ? say('플레이그라운드') : projects?.data?.find(p => p.repo === repo)?.name || repo.split(/[\\/]/).pop()
   /** Closes what shows one of these, also under the overview. Returns the way back. */
   function leave(ids: string[]) {
-    const {layout, closed} = shut(readPage().layout!, side => { const {conversation, id} = readScreen(side); return ids.includes(conversation || id) })
+    const {layout, closed} = shut(readPage().layout!, address => names(address, ids))
     settle(layout)
     return () => settle(closed.reduce((layout, one) => { const back = reopen(layout, one); return one.shown ? back : {...back, at: placeOf(back, inUse(layout))![0]} }, readPage().layout!))
   }
