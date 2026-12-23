@@ -47,6 +47,7 @@ type consoleAPI struct {
 	retentionErr           error
 	portErr                error
 	rolesMu                sync.Mutex
+	consoleSettingsMu      sync.Mutex
 	wg                     sync.WaitGroup
 	catalogMu              sync.Mutex
 	catalogJobs            map[string]*catalogJob

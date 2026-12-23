@@ -22,6 +22,19 @@ export const task: Task = {id: 'T-12', title: 'Harvest report', repo, base: 'mai
 let replies: Map<string, unknown>
 let inflight = 0
 
+// Keep the words not sent yet as the server does: a save replaces them, and a file is stored under the extension of its kind.
+function keepDrafts(path: string) {
+  let input = {text: '', files: [], comments: []}
+  replies.set(path + '/drafts', (options: RequestInit) => {
+    if (options.method === 'PUT') input = JSON.parse(String(options.body)).input
+    return Response.json({input, stash: []})
+  })
+  replies.set(path + '/drafts/files', (_: RequestInit, url: URL) => {
+    const name = url.searchParams.get('name')!
+    return Response.json({name, stored: 'stored-' + name})
+  })
+}
+
 // Serve a conversation, its list entry beside other served conversations and its read receipt, and return its browser address.
 export function conversation(fields: Partial<View> = {}) {
   const view: View = {id: 'spring', title: 'Spring planting', repo, status: 'idle', active_at: stamp, usage, unread: false,
@@ -31,6 +44,13 @@ export function conversation(fields: Partial<View> = {}) {
   replies.set('/api/conversations', [view, ...(Array.isArray(listed) ? listed.filter((c: View) => c.id !== view.id) : [])])
   replies.set('/api/conversations/' + view.id, view)
   replies.set('/api/conversations/' + view.id + '/seen', {})
+  if (!replies.has('/api/conversations/' + view.id + '/drafts')) keepDrafts('/api/conversations/' + view.id)
+  replies.set('/api/conversations/' + view.id + '/pin', (options: RequestInit) => {
+    const {pinned} = JSON.parse(String(options.body))
+    replies.set('/api/conversations', (replies.get('/api/conversations') as View[]).map(c => c.id === view.id ? {...c, pinned} : c))
+    sendEvent('list', {})
+    return Response.json({ok: true})
+  })
   return '/c/' + view.id
 }
 
@@ -117,19 +137,28 @@ export async function open(path: string) {
   document.body.innerHTML = '<div id="root"></div>'
   vi.resetModules()
   await import('./main')
-  // Ready once the event stream has replayed and the reads it started have answered and been drawn.
-  await vi.waitFor(() => expect(!!connection?.ready && inflight === 0 && !!document.querySelector('nav .quota-menu')).toBe(true), {timeout: 3000, interval: 5})
+  // Ready once the event stream has replayed and the reads it starts in the next frame have answered and been drawn.
+  await vi.waitFor(() => expect(connection?.ready).toBe(true), {timeout: 3000, interval: 5})
+  await new Promise(requestAnimationFrame)
+  await new Promise(resolve => setTimeout(resolve))
+  await vi.waitFor(() => expect(inflight === 0 && !!document.querySelector('nav .quota-menu')).toBe(true), {timeout: 3000, interval: 5})
 }
 
 const browser = (window as unknown as {happyDOM: {setViewport(size: {width: number}): void}}).happyDOM
 beforeEach(() => {
   browser.setViewport({width: 1440})
   replies = new Map<string, unknown>([
-    ['/api/settings/providers', {custom_providers:[]}], ['/api/settings/console', {language: 'ko', languages: [{id: 'ko', name: '한국어'}, {id: 'en', name: 'English'}]}],
+    ['/api/settings/providers', {custom_providers:[]}], ['/api/settings/console', (options: RequestInit) => {
+      if (options.method === 'PUT') settings = {...settings, ...JSON.parse(String(options.body))}
+      return Response.json(settings)
+    }],
     ['/api/tasks', []], ['/api/conversations', []], ['/api/accounts', {accounts: []}], ['/api/health', {ok:true}],
     ['/api/projects', [{repo, name: 'Orchard'}]], ['/api/projects/branch', {branch: 'main'}],
     ['/api/models/used', {models: [], problems: {}, effort_candidates: []}], ['/api/conversations/defaults', {mode: 'default',model:null}], ['/api/permissions', {rules: []}],
   ])
+  keepDrafts('/api')
+  let settings = {theme: 'system', grouped: false, send: 'enter', reveal: 'word', smooth: true, wrap: false, sound: false, favorites: [],
+    language: 'ko', languages: [{id: 'ko', name: '한국어'}, {id: 'en', name: 'English'}]}
   vi.stubGlobal('EventSource', ConsoleEvents)
   inflight = 0
   ConsoleSocket.opened = []
@@ -145,9 +174,11 @@ beforeEach(() => {
     } finally { queueMicrotask(() => {inflight--}) }
   })
 })
-afterEach(() => {
+afterEach(async () => {
   page.root?.unmount()
   page.root = undefined
+  // Leaving the page saves the words left in the message box.
+  await new Promise(resolve => setTimeout(resolve))
   document.body.replaceChildren()
   localStorage.clear()
   document.documentElement.classList.remove('dark', 'light')

@@ -41,6 +41,11 @@ func (a *consoleAPI) publishTerminals(id string) {
 	a.publish("event: terminal\ndata: " + string(data) + "\n\n")
 }
 
+// publishList tells every screen that a conversation's row changed without a new event in it.
+func (a *consoleAPI) publishList() {
+	a.publish("event: list\ndata: {}\n\n")
+}
+
 func (a *consoleAPI) settingsChanged() {
 	a.publish("event: settings\ndata: {}\n\n")
 }

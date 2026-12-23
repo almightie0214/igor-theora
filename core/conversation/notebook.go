@@ -97,7 +97,7 @@ func (w *notebookWords) picture(forms map[string]json.RawMessage) bool {
 		}
 		pictured = true
 		data, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(string(encoded)), ""))
-		if err != nil || len(data) > maxAttachment || http.DetectContentType(data) != mime {
+		if err != nil || len(data) > MaxAttachment || http.DetectContentType(data) != mime {
 			w.text.WriteString("[출력 그림: 읽지 못함]\n")
 			continue
 		}

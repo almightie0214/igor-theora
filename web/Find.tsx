@@ -4,15 +4,16 @@ import { createStaticSource } from '@astryxdesign/core/Typeahead'
 import type { Conversation } from './conversation'
 import { conversationPath, isStopped, panelPath, taskPath, type Task } from './api'
 import { sections } from './route'
-import type { Mode } from './theme'
+import { usePreferences } from './preferences'
 import type { PanelChoice } from './ViewPicker'
 import { say } from './text'
 
-export default function Find({tasks, conversations, current, close, navigate, conv, views, sideVisible, toggleSide, panelOpen, togglePanel, changeTheme}: {
+export default function Find({tasks, conversations, current, close, navigate, conv, views, sideVisible, toggleSide, panelOpen, togglePanel}: {
   conv: string; views: PanelChoice[]; sideVisible: boolean; toggleSide: () => void
-  panelOpen: boolean; togglePanel?: () => void; changeTheme: (mode: Mode) => void
+  panelOpen: boolean; togglePanel?: () => void
   conversations: Conversation[]; tasks: Task[]; current: string; close: () => void; navigate: (path: string) => void
 }) {
+  const {save} = usePreferences()
   const stopped = tasks.filter(isStopped)
   const next = stopped[(stopped.findIndex(t => t.id === current) + 1) % stopped.length]
   const canToggle = !!togglePanel
@@ -34,7 +35,7 @@ export default function Find({tasks, conversations, current, close, navigate, co
     close()
     if (id === 'side') toggleSide()
     else if (id === 'panel') togglePanel?.()
-    else if (id === 'system' || id === 'light' || id === 'dark') changeTheme(id)
+    else if (id === 'system' || id === 'light' || id === 'dark') void save({theme: id})
     else navigate(id === 'next' && next ? taskPath(next.id,next.origin_conversation) : id)
   }
   return <CommandPalette isOpen label={say('찾기')} value="" searchSource={source}

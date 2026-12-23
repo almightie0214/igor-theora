@@ -130,8 +130,8 @@ func (p archivePaths) allowed(name string) bool {
 }
 
 // conversationFolders are the folders of a conversation whose files go into its archive:
-// what the person attached and the canvas.
-var conversationFolders = []string{"images", "files", "canvas"}
+// what the person attached, also to words not sent yet, and the canvas.
+var conversationFolders = []string{"images", "files", "canvas", "drafts"}
 
 func taskArchiveFile(f string) bool {
 	if strings.HasPrefix(f, "transcript-") {

@@ -27,7 +27,7 @@ import { commentKey, type PanelComment } from './Code'
 import { writes, type Conversation, type View } from './conversation'
 import { readRoute, screenKey, type Section } from './route'
 import { errorText, loginNotice, onLoginRequired, type AccountList, type Project, type Task, conversationEndpoint, conversationPath, panelPath, request, taskPath, isRunning, taskEndpoint } from './api'
-import { theme, type Mode } from './theme'
+import { theme } from './theme'
 import { connectEvents, streamParts, type StreamPart } from './events'
 import { Sidebar } from './Sidebar'
 import { Panel, ErrorBand } from './Panel'
@@ -37,7 +37,9 @@ import { Accounts } from './Accounts'
 import { Usage } from './Usage'
 import { DesktopStatus, useDesktop } from './Desktop'
 import { TitleBar } from './TitleBar'
-import { GeneralSettings, type ConsoleSettings } from './GeneralSettings'
+import { GeneralSettings } from './GeneralSettings'
+import { PreferencesContext, useSavedPreferences } from './preferences'
+import { draftOf } from './draft'
 import { SettingsModal } from './Settings'
 import { McpSettings } from './McpSettings'
 import { SkillSettings } from './SkillSettings'
@@ -47,7 +49,7 @@ import type { Detail } from './detail'
 import { IconButton } from './icons'
 import { mainMin, panelMin, panelWidth, readPreference, savePreference, sideClamp, sideMax, sideMin } from './layout'
 import { useRead } from './useRead'
-import { language, locale, say } from './text'
+import { locale, say } from './text'
 
 const Find = lazy(() => import('./Find'))
 // While the panel slides shut it keeps showing what it showed when it was last open.
@@ -69,14 +71,11 @@ function App({desktop}: {desktop: boolean}) {
   const [dragging, setDragging] = useState<'' | 'side' | 'panel'>('')
   const [preferred, setPreferred] = useState(() => Number(readPreference('theora.panel.width')) || 500)
   const [sideWidth, setSideWidth] = useState(() => sideClamp(Number(readPreference('theora.side.width')) || 288))
-  const [mode, setMode] = useState<Mode>(() => {
-    const value = readPreference('theora.theme')
-    return value === 'light' || value === 'dark' ? value : 'system'
-  })
-  function changeTheme(value: Mode) { setMode(value); savePreference('theora.theme', value) }
   const [resetVersion, setResetVersion] = useState(0)
   const [archiveVersion, setArchiveVersion] = useState(0)
   const [settingsVersion, setSettingsVersion] = useState(0)
+  const preferences = useSavedPreferences(settingsVersion)
+  const mode = preferences.theme
   const [version, setVersion] = useState(0)
   const [detailVersion, setDetailVersion] = useState(0)
   const [disconnected, setDisconnected] = useState(false)
@@ -174,9 +173,6 @@ function App({desktop}: {desktop: boolean}) {
   const projects = useRead<Project[]>('/api/projects', JSON.stringify([resetVersion, repos]))
   const accounts = useRead<AccountList>('/api/accounts', version)
   const health = useRead<{cleaning: boolean; cleanup_error?: string; port_error?: string; grants?: GrantRequest[]}>('/api/health', resetVersion+archiveVersion)
-  const settings = useRead<ConsoleSettings>('/api/settings/console', settingsVersion)
-  // The page's sentences are fixed when it loads, so a language chosen here or on another device loads it again.
-  useEffect(() => { if (settings?.data && settings.data.language !== language) location.reload() }, [settings?.data])
   const listedState = allTasks.find(t => t.id === openTask)?.display_status
   const detail = useRead<Detail>(openTask ? taskEndpoint(openTask) : '', JSON.stringify([detailVersion, listedState]), undefined, true)
   const lastDetail = useRef<Detail | undefined>(undefined)
@@ -280,12 +276,11 @@ function App({desktop}: {desktop: boolean}) {
       navigate(panelPath(conv,'canvas',{frame:v.title.trim()}))
     },
   }
-  // Line comments wait above the composer until the next words carry them; kept per conversation like the draft.
-  const [comments, setComments] = useState<Record<string,PanelComment[]>>({})
-  const chatComments = comments[conv] || []
-  const commented = useMemo(() => new Set(chatComments.map(commentKey)), [chatComments])
-  const setChatComments = (change: (list: PanelComment[]) => PanelComment[]) => setComments(prev => ({...prev, [conv]: change(prev[conv] || [])}))
-  const addComment = (c: PanelComment) => setChatComments(list => [...list, c])
+  // Line comments wait above the composer with the rest of the draft until the next words carry them.
+  const draft = draftOf(conv)
+  const comments = useSyncExternalStore(draft.subscribe, draft.comments)
+  const commented = useMemo(() => new Set(comments.map(commentKey)), [comments])
+  const addComment = (c: PanelComment) => draft.change({comments: [...comments, c]})
   useEffect(() => {
     if (!route.screen) return
     const origin = !route.conversation && selected?.origin_conversation
@@ -428,7 +423,7 @@ function App({desktop}: {desktop: boolean}) {
     panelDetail ? <Panel accounts={accounts?.data?.accounts || []} key={route.id} quick={quick} picker={picker(taskChoice(panelDetail.summary))} detail={panelDetail} route={route} version={detailVersion}
       navigate={navigate} archive={() => archive('task',route.id)} close={desktop ? undefined : togglePanel} connectionError={connectionError} refresh={refreshAll}/> :
     <><header className="phead"><span className="panel-load" role="status">{detail?.error || say('Task를 읽는 중…')}</span>{closePanel}</header>{quick}</>
-  return <InternationalizationProvider locale={locale} messages={{'ko-KR': koKR}}><Theme theme={theme} mode={mode}>
+  return <InternationalizationProvider locale={locale} messages={{'ko-KR': koKR}}><Theme theme={theme} mode={mode}><PreferencesContext value={preferences}>
     {desktop && <TitleBar controls={{
       sideVisible, toggleSide:sideVisible ? collapse : openSidebar, find,
       panelOpen, togglePanel:panelToggle,
@@ -460,13 +455,13 @@ function App({desktop}: {desktop: boolean}) {
         {!(phone && panelOpen) && notices}
         {cleanupError}
         {canvasError && <ErrorBand stage={say('캔버스에 넣기')} text={canvasError}/>}
-        {(error || detail?.error || seenError) && <div className="banner err" role="alert">{error || detail?.error || seenError}</div>}
+        {(error || detail?.error || seenError || preferences.error) && <div className="banner err" role="alert">{error || detail?.error || seenError || preferences.error}</div>}
         {view && <Chat key={'chat-'+view.id} view={view} tasks={chatTasks} current={panelOpen && !cardOpen ? route.id : ''} openFile={conv ? openFile : undefined} visual={conv ? visualActions : undefined} open={chooseTask}
           setCard={setCard} openCard={openCard} filesVersion={filesVersion} navigate={navigate} jumpToWord={jumpToWord}
           commandOutput={commandOutput} stream={live.id === view.id ? live.parts : view.stream} refresh={refreshAll} anchor={location.hash} jump={jump}/>}
         {view?.status === 'error' && <div className="ccol err-col"><div><ErrorBand stage={say('대화')} text={view.error || say('대화 오류')}/></div></div>}
         {(!route.conversation || view) && (!route.id || selected && !selected.archived || view) && <Composer version={version} listVersion={listVersion} key={view?.id || selected?.id || 'new'} view={view} cli={view ? undefined : selected}
-          conversations={allConversations?.data || convList} views={views} comments={chatComments} setComments={setChatComments} openComment={openComment}
+          conversations={allConversations?.data || convList} views={views} draft={draft} openComment={openComment}
           projects={projects?.data || []} project={repo} selectRepo={chosen => {chooseRepo(chosen); if (project) setProject(chosen)}} navigate={navigate} refresh={refreshAll}/>}
       </main> : <div className="main" inert={overlaySide && drawer}>
         {notices}
@@ -498,13 +493,13 @@ function App({desktop}: {desktop: boolean}) {
           settingsPage === 'permissions' ? <PermissionSettings projects={projects?.data || []}/> :
           settingsPage === 'mcp' ? <McpSettings version={settingsVersion}/> :
           settingsPage === 'skills' ? <SkillSettings version={settingsVersion}/> :
-          <GeneralSettings settings={settings} saved={() => setSettingsVersion(v => v + 1)} mode={mode} setMode={changeTheme} version={resetVersion+archiveVersion} refresh={refreshArchives}/>}
+          <GeneralSettings version={resetVersion+archiveVersion} refresh={refreshArchives}/>}
       </SettingsModal>}
       {finding && <Suspense fallback={null}><Find conversations={convList} tasks={scoped} current={route.id} close={() => setFinding(false)} navigate={navigate}
         conv={conv} views={views} sideVisible={sideVisible} toggleSide={sideVisible ? collapse : openSidebar}
-        panelOpen={panelOpen} togglePanel={panelToggle} changeTheme={changeTheme}/></Suspense>}
+        panelOpen={panelOpen} togglePanel={panelToggle}/></Suspense>}
     </div>
-  </Theme></InternationalizationProvider>
+  </PreferencesContext></Theme></InternationalizationProvider>
 }
 // Only the main window's login carries this fragment. Keep it in that top-level
 // browsing context across reloads, never in shared storage or subsequent links.

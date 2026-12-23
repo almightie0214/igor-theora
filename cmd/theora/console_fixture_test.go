@@ -97,7 +97,9 @@ func (c *testConsole) call(method, path string, body any, want int) []byte {
 
 func (c *testConsole) request(method, path string, body any, want int) ([]byte, error) {
 	var buf bytes.Buffer
-	if body != nil {
+	if raw, ok := body.([]byte); ok {
+		buf.Write(raw)
+	} else if body != nil {
 		if err := json.NewEncoder(&buf).Encode(body); err != nil {
 			return nil, err
 		}

@@ -157,6 +157,12 @@ export function connectEvents(hooks: Hooks) {
         if (delta.conversation === hooks.currentConversation?.()) hooks.stream?.(delta)
         return
       }
+      if (event.type === 'list') {
+        // A conversation's row changed without an event of its own: pinned, or words left in its box.
+        conversations.add('')
+        schedule()
+        return
+      }
       const first = !cursor
       cursor = event.lastEventId
       if (event.type === 'ready') {
@@ -184,7 +190,7 @@ export function connectEvents(hooks: Hooks) {
       }
       if (conversations.size || agentTasks.size || resetPending || dirtyState.size || (dirtyTask && detailTimer === undefined)) schedule()
     }
-    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'delta', 'command_output', 'sandbox', 'background', 'terminal', 'session', 'turn', 'permission', 'question', 'status', 'todo', 'reset', 'ready']) {
+    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'list', 'delta', 'command_output', 'sandbox', 'background', 'terminal', 'session', 'turn', 'permission', 'question', 'status', 'todo', 'reset', 'ready']) {
       source.addEventListener(kind, receive as EventListener)
     }
     schedule()

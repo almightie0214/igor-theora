@@ -48,8 +48,13 @@ func (a *consoleAPI) serveConsoleFile(w http.ResponseWriter, r *http.Request) {
 	content, ok := file.(io.ReadSeeker)
 	if !ok {
 		name = index
-		// The first paint already has the chosen language.
-		content = bytes.NewReader(bytes.Replace(indexHTML, []byte(`lang="ko"`), []byte(`lang="`+string(a.language())+`"`), 1))
+		// The first paint already has the chosen language and theme. Without a class the page follows the system.
+		choices, _ := a.consoleChoices() // the settings request the page makes shows why a file cannot be read
+		tag := `lang="` + string(choices.Language) + `"`
+		if choices.Theme != "system" {
+			tag += ` class="` + choices.Theme + `"`
+		}
+		content = bytes.NewReader(bytes.Replace(indexHTML, []byte(`lang="ko"`), []byte(tag), 1))
 	}
 	if strings.HasPrefix(name, "assets/") {
 		w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")

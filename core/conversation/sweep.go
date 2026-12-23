@@ -44,7 +44,7 @@ func (e *Engine) recordSandboxNotice(id, line string, tickets ...string) {
 // are clear, host workers can serve the model while grants are reclaimed.
 func (e *Engine) Sweep(ctx context.Context, other error) {
 	projects := filepath.Join(e.Home, "projects")
-	folders := e.sweepWorkers(projects)
+	folders := errors.Join(sweepDrafts(e.newDrafts(), e.Store), e.sweepFolders(projects))
 	close(e.foldersReady)
 	stale, err := taskloop.Sweep(e.Home, e.Store)
 	startup := errors.Join(other, folders, err, snapshot.Sweep(ctx, projects))
@@ -202,7 +202,8 @@ func (e *Engine) sweepBox(ctx context.Context, name string, stall time.Duration)
 	e.cleanupBox(ctx, name, r, false, stall)
 }
 
-func (e *Engine) sweepWorkers(root string) error {
+// sweepFolders clears what a stopped console left in the conversation folders.
+func (e *Engine) sweepFolders(root string) error {
 	info, err := os.Lstat(root)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -235,6 +236,7 @@ func (e *Engine) sweepWorkers(root string) error {
 			for _, kind := range []string{"workers", "readers"} {
 				e.removeStaleFolder(filepath.Join(dir, kind))
 			}
+			err = errors.Join(err, sweepDrafts(filepath.Join(dir, draftFolder), e.Store))
 			return fs.SkipDir
 		}
 		return nil

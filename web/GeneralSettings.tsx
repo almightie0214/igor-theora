@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { AlertDialog } from '@astryxdesign/core/AlertDialog'
 import { errorText, request } from './api'
 import { byteSize } from './detail'
-import type { Mode } from './theme'
+import { usePreferences } from './preferences'
 import { useRead } from './useRead'
 import './settings.css'
 import { DesktopSettings } from './Desktop'
@@ -32,19 +32,11 @@ function RetentionDays({days, save}: {days: number; save: (days: number) => Prom
   </form>
 }
 
-/** What the person chose for the screens, the same on every device. */
-export interface ConsoleSettings { language: string; languages: {id: string; name: string}[] }
-
 /** The screen, and the archives with when each goes; checked ones are deleted after a confirmation. */
-export function GeneralSettings({settings, saved, mode, setMode, version, refresh}: {settings: ReturnType<typeof useRead<ConsoleSettings>>; saved: () => void; mode: Mode; setMode: (m: Mode) => void; version: number; refresh: () => void}) {
+export function GeneralSettings({version, refresh}: {version: number; refresh: () => void}) {
+  const preferences = usePreferences()
   const sandbox = useRead<{idle_seconds: number}>('/api/sandbox/settings', version)
   const result = useRead<{items: ArchiveItem[]; days: number}>('/api/archives', version)
-  const [saveError, setSaveError] = useState('')
-  async function save(change: Partial<ConsoleSettings>) {
-    setSaveError('')
-    try { await request('/api/settings/console', change, undefined, 'PUT'); saved() }
-    catch (err) { setSaveError(errorText(err)) }
-  }
   const [picked, setPicked] = useState<string[]>([])
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -69,12 +61,12 @@ export function GeneralSettings({settings, saved, mode, setMode, version, refres
   }
   return <>
     <section className="s-group"><div className="s-head"><h2>{say('화면')}</h2></div>
-      {(settings?.error || saveError) && <p role="alert" className="banner err">{settings?.error || saveError}</p>}
+      {preferences.error && <p role="alert" className="banner err">{preferences.error}</p>}
       <div className="s-row">{say('화면 모드')}<div className="s-seg s-end" role="group" aria-label={say('화면 모드')}>
-        {(['light', 'dark', 'system'] as const).map((value, i) => <button key={value} aria-pressed={mode === value}
-          onClick={() => setMode(value)}>{[say('라이트'), say('다크'), say('시스템')][i]}</button>)}</div></div>
-      {settings?.data && <div className="s-row">{say('언어')}<div className="s-seg s-end" role="group" aria-label={say('언어')}>
-        {settings.data.languages.map(l => <button key={l.id} aria-pressed={language === l.id} onClick={() => save({language: l.id})}>{l.name}</button>)}</div></div>}
+        {(['light', 'dark', 'system'] as const).map((value, i) => <button key={value} aria-pressed={preferences.theme === value}
+          onClick={() => preferences.save({theme: value})}>{[say('라이트'), say('다크'), say('시스템')][i]}</button>)}</div></div>
+      {!!preferences.languages.length && <div className="s-row">{say('언어')}<div className="s-seg s-end" role="group" aria-label={say('언어')}>
+        {preferences.languages.map(l => <button key={l.id} aria-pressed={language === l.id} onClick={() => preferences.save({language: l.id})}>{l.name}</button>)}</div></div>}
     </section>
     <DesktopSettings/>
     <section className="s-group"><div className="s-head"><h2>{say('대화 샌드박스')}</h2></div>

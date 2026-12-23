@@ -37,7 +37,10 @@ type Conversation struct {
 	Status string            `json:"status"`
 	Error  string            `json:"error,omitempty"`
 	Unread bool              `json:"unread"`
-	Usage  UsageTotals       `json:"usage"`
+	Pinned bool              `json:"pinned,omitzero"`
+	// Draft marks words left in the message box.
+	Draft bool        `json:"draft,omitzero"`
+	Usage UsageTotals `json:"usage"`
 }
 
 // HumanWord.Delivery is now or later while the word waits for the assistant's next model
@@ -125,6 +128,9 @@ func (s *Store) CreateConversation(repo, task, parentDir, mode string, model con
 		if _, err := addWord(tx, c.ID, first, c.CreatedAt); err != nil {
 			return err
 		}
+		if err := emptyBox(tx, ""); err != nil {
+			return err
+		}
 		if task != "" {
 			if err := recordPriorTaskNotices(tx, c.ID, task); err != nil {
 				return err
@@ -142,12 +148,13 @@ const conversationColumns = `SELECT c.id,repo,coalesce(task_id,''),title,created
  coalesce(c.archived_status,(SELECT role FROM events WHERE conversation_id=c.id AND kind='status' ORDER BY id DESC LIMIT 1),'preparing'),
  coalesce((SELECT CASE WHEN role='error' THEN summary END FROM events WHERE conversation_id=c.id AND kind='status' ORDER BY id DESC LIMIT 1),''),
  coalesce((SELECT role='assistant' AND recorded_at>c.seen_at FROM events WHERE conversation_id=c.id AND kind='turn' AND role IN ('assistant','human') ORDER BY id DESC LIMIT 1),0),
+ EXISTS(SELECT 1 FROM pins WHERE conversation_id=c.id),EXISTS(SELECT 1 FROM drafts WHERE conversation_id=c.id AND place='input'),
  (SELECT ` + usageTotals + ` FROM usage WHERE conversation_id=c.id),opened_at,archived FROM conversation_list c`
 
 func readConversations(db queryer, query, key string) ([]Conversation, error) {
 	return readRows(db, conversationColumns+query, func(r *sql.Rows, c *Conversation) error {
 		var model []byte
-		if err := r.Scan(&c.ID, &c.Repo, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &model, &c.Dir, &c.Status, &c.Error, &c.Unread, &c.Usage, &c.OpenedAt, &c.Archived); err != nil {
+		if err := r.Scan(&c.ID, &c.Repo, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &model, &c.Dir, &c.Status, &c.Error, &c.Unread, &c.Pinned, &c.Draft, &c.Usage, &c.OpenedAt, &c.Archived); err != nil {
 			return err
 		}
 		return json.Unmarshal(model, &c.Model)
@@ -209,12 +216,15 @@ func (s *Store) SetConversationModel(id string, model config.ChatTarget) error {
 	return changedOne(s.exec("UPDATE conversations SET model=? WHERE id=?", jsonText{model}, id))
 }
 
+// AddHumanWord takes the words out of the message box.
 func (s *Store) AddHumanWord(id string, word HumanWord) (int, error) {
 	var seq int
 	err := s.write(func(tx *sql.Tx) error {
 		var err error
-		seq, err = addWord(tx, id, word, stamp())
-		return err
+		if seq, err = addWord(tx, id, word, stamp()); err != nil {
+			return err
+		}
+		return emptyBox(tx, id)
 	})
 	return seq, err
 }

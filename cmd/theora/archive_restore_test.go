@@ -39,6 +39,8 @@ func TestConsoleOpenArchive(t *testing.T) {
 		}
 		return kept
 	}
+	proof, unsent := c.leaveUnsent(path)
+	attached = append(attached, proof)
 	original := read()
 	c.stop()
 	c = startConsole(t, j.home, j.profile, model)
@@ -81,12 +83,32 @@ func TestConsoleOpenArchive(t *testing.T) {
 	if len(view.Items) < 2 || view.Items[len(view.Items)-1].Text != "Edition ready." || !slices.EqualFunc(original, read(), bytes.Equal) {
 		t.Fatal("restored words, reply or attachment changed")
 	}
+	c.checkUnsent(path, unsent)
 	for _, pack := range []string{chatPack, taskPack} {
 		if _, err = os.Stat(pack); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("pack after restore %s: %v", pack, err)
 		}
 	}
 }
+
+// leaveUnsent pins the conversation and leaves words in its message box and others with a file aside.
+// It returns the file's link and all the words.
+func (c *testConsole) leaveUnsent(path string) (link, unsent string) {
+	c.t.Helper()
+	c.call("PUT", path+"/pin", map[string]bool{"pinned": true}, 200)
+	proof := c.attach(path, codex.File{Name: "proof.txt", Data: []byte("Second proof\n")})
+	left := c.call("PUT", path+"/drafts", map[string]any{"input": map[string]string{"text": "Is the"}, "stash": map[string]any{"text": "Compare it with this proof", "files": proof}}, 200)
+	return path + "/drafts/files/" + proof[0].Stored, string(left)
+}
+
+func (c *testConsole) checkUnsent(path, want string) {
+	c.t.Helper()
+	pinned := c.view(path).Pinned
+	if got := string(c.call("GET", path+"/drafts", nil, 200)); !pinned || got != want {
+		c.t.Fatalf("restored pin %v and words not sent: %s, want %s", pinned, got, want)
+	}
+}
+
 func checkArchivedResume(t *testing.T) {
 	t.Parallel()
 	j := deepHomeJob(t)
@@ -153,8 +175,8 @@ func archiveChat(t *testing.T, c *testConsole, repo string) (string, []string) {
 	defer cancel()
 	events := c.events(ctx, "")
 	c.listChatModels("openai")
-	data := c.call("POST", "/api/conversations", map[string]any{"model": modelTarget("openai", "chat"), "repo": repo, "text": "Read the attached edition", "images": []codex.Image{{Mime: "image/png", Data: png}},
-		"files": []codex.File{{Name: "edition.txt", Data: []byte("First edition\n")}}}, 200)
+	data := c.call("POST", "/api/conversations", map[string]any{"model": modelTarget("openai", "chat"), "repo": repo, "text": "Read the attached edition",
+		"files": c.attach("/api", codex.File{Name: "cover.png", Data: png}, codex.File{Name: "edition.txt", Data: []byte("First edition\n")})}, 200)
 	if err = json.Unmarshal(data, &created); err != nil {
 		t.Fatal(err)
 	}

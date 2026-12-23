@@ -79,6 +79,22 @@ CREATE TABLE IF NOT EXISTS human_words (
     recorded_at TEXT NOT NULL,
     PRIMARY KEY(conversation_id,seq)
 );
+CREATE TABLE IF NOT EXISTS pins (
+    conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id),
+    pinned_at TEXT NOT NULL
+);
+-- Words not sent yet: left in the message box (input), put aside (stash), or cleared from the box in one go (erased).
+-- Those for the next new conversation have no conversation_id.
+CREATE TABLE IF NOT EXISTS drafts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id TEXT REFERENCES conversations(id),
+    place TEXT NOT NULL CHECK(place IN ('input','stash','erased')),
+    body TEXT NOT NULL,
+    files TEXT NOT NULL,
+    comments TEXT NOT NULL,
+    saved_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS conversation_drafts ON drafts(conversation_id,place);
 CREATE TABLE IF NOT EXISTS todos (
     conversation_id TEXT NOT NULL REFERENCES conversations(id),
     position INTEGER NOT NULL,

@@ -37,6 +37,7 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 .task-scroll .srow.sub { padding-left: 44px }
 .conv { position: relative; display: flex; align-items: center }
 .conv .srow { flex: 1 }
+.conv .pen { width: 13px; height: 13px; color: var(--muted) }
 .conv .pin { opacity: 0 }
 .conv:is(:hover,:focus-within) .pin, .conv .pin[aria-pressed=true] { opacity: 1 }
 @media (hover: none) { .conv .pin { opacity: 1 } }

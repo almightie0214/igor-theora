@@ -210,8 +210,8 @@ func (e *Engine) Close() {
 }
 
 // Create starts a conversation in mode, or inherits the last conversation's mode.
-func (e *Engine) Create(ctx context.Context, repo, task, mode string, model config.ChatTarget, text string, images []codex.Image, files []codex.File) (store.Conversation, error) {
-	w, err := prepareWord(text, images, files)
+func (e *Engine) Create(ctx context.Context, repo, task, mode string, model config.ChatTarget, text string, files []store.WordFile) (store.Conversation, error) {
+	w, err := prepareWord(text, files)
 	if err != nil {
 		return store.Conversation{}, err
 	}
@@ -219,14 +219,14 @@ func (e *Engine) Create(ctx context.Context, repo, task, mode string, model conf
 		return store.Conversation{}, lang.Errorf("알 수 없는 권한 모드")
 	}
 	if strings.TrimSpace(repo) == "" {
-		return e.createPlayground(ctx, task, mode, model, w, images, files)
+		return e.createPlayground(ctx, task, mode, model, w)
 	}
-	return e.create(ctx, repo, task, mode, model, w, images, files)
+	return e.create(ctx, repo, task, mode, model, w)
 }
 
 // createPlayground starts a conversation without a project in a new empty Git repository of its own,
 // so the sandboxed shell may change any file in it. Permanent deletion of the conversation removes it.
-func (e *Engine) createPlayground(ctx context.Context, task, mode string, model config.ChatTarget, w store.HumanWord, images []codex.Image, files []codex.File) (store.Conversation, error) {
+func (e *Engine) createPlayground(ctx context.Context, task, mode string, model config.ChatTarget, w store.HumanWord) (store.Conversation, error) {
 	if task != "" {
 		return store.Conversation{}, lang.Errorf("Task에 붙은 대화는 Task의 프로젝트에서 엽니다")
 	}
@@ -247,7 +247,7 @@ func (e *Engine) createPlayground(ctx context.Context, task, mode string, model 
 	}
 	var c store.Conversation
 	if err == nil {
-		c, err = e.create(ctx, dir, task, mode, model, w, images, files)
+		c, err = e.create(ctx, dir, task, mode, model, w)
 	}
 	if err != nil {
 		if e := fileio.RemoveAll(dir); e != nil {
@@ -257,7 +257,7 @@ func (e *Engine) createPlayground(ctx context.Context, task, mode string, model 
 	return c, err
 }
 
-func (e *Engine) create(ctx context.Context, repo, task, mode string, model config.ChatTarget, w store.HumanWord, images []codex.Image, files []codex.File) (store.Conversation, error) {
+func (e *Engine) create(ctx context.Context, repo, task, mode string, model config.ChatTarget, w store.HumanWord) (store.Conversation, error) {
 	root, branch, err := e.resolveProject(ctx, repo)
 	if err != nil {
 		return store.Conversation{}, err
@@ -271,8 +271,10 @@ func (e *Engine) create(ctx context.Context, repo, task, mode string, model conf
 	if err := e.ctx.Err(); err != nil {
 		return store.Conversation{}, err
 	}
-	c, err := e.Store.CreateConversation(root, task, filepath.Join(e.Home, "projects", key, "conversations"), mode, model, w, func(dir string) error { return saveWord(dir, w, images, files) })
+	drafts := e.newDrafts()
+	c, err := e.Store.CreateConversation(root, task, filepath.Join(e.Home, "projects", key, "conversations"), mode, model, w, func(dir string) error { return saveWord(dir, w, drafts) })
 	if err == nil {
+		e.dropDraftFiles(drafts, w)
 		e.startLocked(c, branch)
 	} else if c.Dir != "" {
 		err = errors.Join(err, discardWord(c.Dir, w))
@@ -281,8 +283,8 @@ func (e *Engine) create(ctx context.Context, repo, task, mode string, model conf
 }
 
 // Send stores a human word. A later word waits until the assistant's current turn ends.
-func (e *Engine) Send(id, text string, images []codex.Image, files []codex.File, later bool) error {
-	w, err := prepareWord(text, images, files)
+func (e *Engine) Send(id, text string, files []store.WordFile, later bool) error {
+	w, err := prepareWord(text, files)
 	if err != nil {
 		return err
 	}
@@ -303,13 +305,15 @@ func (e *Engine) Send(id, text string, images []codex.Image, files []codex.File,
 			return err
 		}
 	}
-	if err = saveWord(c.Dir, w, images, files); err != nil {
+	drafts := filepath.Join(c.Dir, draftFolder)
+	if err = saveWord(c.Dir, w, drafts); err != nil {
 		return err
 	}
 	seq, err := e.Store.AddHumanWord(id, w)
 	if err != nil {
 		return errors.Join(err, discardWord(c.Dir, w))
 	}
+	e.dropDraftFiles(drafts, w)
 	if !later {
 		if err := e.closeAskWithWords(id, seq); err != nil {
 			return err

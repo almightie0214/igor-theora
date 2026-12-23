@@ -169,7 +169,7 @@ func TestACPOfficial(t *testing.T) {
 		t.Fatalf("effort-combined model leaked into catalog: %s", models)
 	}
 	c.call("PUT", path+"/model", modelTarget("grok-cli", "grok-test"), 200)
-	c.call("POST", path+"/messages", wire{"text": "image?", "images": []codex.Image{chatPicture(t)}}, 200)
+	c.call("POST", path+"/messages", wire{"text": "image?", "files": c.attach(path, codex.File{Name: "picture", Data: chatPicture(t).Data})}, 200)
 	c.waitReply(events, path, "image received")
 	var usage store.UsageReport
 	c.get("/api/usage?by=model", &usage)

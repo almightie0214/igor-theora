@@ -181,7 +181,8 @@ func (e *Engine) AttachedFile(id, name string) (mime string, data []byte, err er
 	if err != nil {
 		return "", nil, err
 	}
-	return readFile(c.Dir, name)
+	data, err = readAttached(filepath.Join(c.Dir, fileFolder), name)
+	return storedMime(name), data, err
 }
 func (e *Engine) View(ctx context.Context, id string, before int64, limit int) (View, error) {
 	var v View

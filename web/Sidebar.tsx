@@ -1,9 +1,9 @@
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Account, AccountProvider, Project, Task } from './api'
 import { taskDot, type Conversation } from './conversation'
-import { accountName, errorText, isRunning, isStopped, request, taskPath, conversationPath } from './api'
+import { accountName, conversationEndpoint, errorText, isRunning, isStopped, request, taskPath, conversationPath } from './api'
+import { usePreferences } from './preferences'
 import { useContextMenu } from './menu'
-import { readPreference, savePreference } from './layout'
 import { ErrorBand } from './Panel'
 import { relative } from './detail'
 import { ProjectTaskActions } from './ProjectTaskActions'
@@ -104,12 +104,12 @@ function TaskRow({task: t, current, sub, open}: {task: Task; current: string; su
 
 const activeChat = (c: Conversation) => ['working','preparing','asking'].includes(c.status)
 
-function ConversationRow({c, current, dot, label, navigate, archive, pinned, togglePin, children}: Pick<Props, 'navigate' | 'archive'> & {
-  c: Conversation; current: boolean; dot: string; label: string; pinned: boolean; togglePin: () => void; children: ReactNode
+function ConversationRow({c, current, dot, label, navigate, archive, children}: Pick<Props, 'navigate' | 'archive'> & {
+  c: Conversation; current: boolean; dot: string; label: string; children: ReactNode
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const pin = pinned ? say('고정 해제') : say('상단 고정')
+  const pin = c.pinned ? say('고정 해제') : say('상단 고정')
   const {show, box, trigger, onKeyDown, choose} = useContextMenu<HTMLDivElement>(() => navigate(conversationPath(c.id)), !activeChat(c) && !busy)
   const status = busy ? say('보관 중') : label
   async function archiveChat() {
@@ -119,30 +119,28 @@ function ConversationRow({c, current, dot, label, navigate, archive, pinned, tog
     catch (e) { setError(errorText(e)) }
     finally { setBusy(false) }
   }
+  // The server's list event moves the row, here and on the other screens.
+  const togglePin = () => {
+    setError('')
+    request(conversationEndpoint(c.id) + '/pin', {pinned: !c.pinned}, undefined, 'PUT').catch(e => setError(errorText(e)))
+  }
   return <>
     <div className="conv" ref={box} onKeyDown={onKeyDown}>
       {children}
       <button className={'srow ' + (current ? 'cur' : '')} aria-current={current ? 'page' : undefined} {...trigger}>
         <span className="t">{c.title || c.id}</span>
+        {c.draft && !current && <span className="r" title={say('보내지 않은 글이 있습니다')}><Icon name="pencil" className="pen"/></span>}
         {status && <span className="r">{status}</span>}
         {dot && <span className={'dot ' + dot}/>}
       </button>
-      <IconButton className="pin" name={pinned ? 'unpin' : 'pin'} label={(c.title || c.id) + ' ' + pin} title={pin} aria-pressed={pinned} disabled={busy} onClick={togglePin}/>
+      <IconButton className="pin" name={c.pinned ? 'unpin' : 'pin'} label={(c.title || c.id) + ' ' + pin} title={pin} aria-pressed={!!c.pinned} disabled={busy} onClick={togglePin}/>
       {show && <span className="menu on card archive-menu" role="menu" aria-label={c.title || c.id}>
         <button role="menuitem" onClick={() => choose(togglePin)}>{pin}</button>
         <button role="menuitem" onClick={() => choose(archiveChat)}>{say('대화 보관')}</button>
       </span>}
     </div>
-    {error && <ErrorBand stage={say('보관')} text={error}/>}
+    {error && <ErrorBand stage={say('대화')} text={error}/>}
   </>
-}
-
-function readPins(): Set<string> {
-  try {
-    const value = JSON.parse(readPreference('theora.pinned') || '[]')
-    if (Array.isArray(value)) return new Set(value.filter(id => typeof id === 'string'))
-  } catch { /* Ignore malformed preferences. */ }
-  return new Set()
 }
 
 const filters = {all:say('전체'), active:say('진행 중'), attention:say('확인 필요')} as const
@@ -151,20 +149,9 @@ const filters = {all:say('전체'), active:say('진행 중'), attention:say('확
 export function Sidebar(props: Props) {
   const {tasks, project, current, navigate} = props
   const [folds, setFolds] = useState<Record<string, boolean>>({})
-  const [pins, setPins] = useState(readPins)
   const [filter, setFilter] = useState<keyof typeof filters>('all')
-  const [grouped, setGrouped] = useState(() => readPreference('theora.sidebar.grouped') === 'true')
+  const {grouped, save} = usePreferences()
   const [closed, setClosed] = useState<Record<string, boolean>>({})
-  function togglePin(id: string) {
-    const next = new Set(pins)
-    if (!next.delete(id)) next.add(id)
-    setPins(next)
-    savePreference('theora.pinned', JSON.stringify([...next]))
-  }
-  function toggleGroups() {
-    setGrouped(!grouped)
-    savePreference('theora.sidebar.grouped', String(!grouped))
-  }
   const scoped = project ? tasks.filter(t => t.repo === project) : tasks
   // The same link the conversation's own Task list uses, so a Task for another project still sits under the conversation that registered it.
   const rows = props.conversations.filter(c => !c.archived).map(c => ({c, kids: tasks.filter(t => t.origin_conversation === c.id || t.id === c.task).sort((a,b) => taskNumber(a) - taskNumber(b))}))
@@ -179,9 +166,9 @@ export function Sidebar(props: Props) {
   const canGroup = !project && new Set(rows.map(r => groupOf(r.c))).size > 1
   const attention = rows.filter(({c,kids}) => c.unread || c.status === 'asking' || c.status === 'error' || kids.some(isStopped))
   const shown = filter === 'attention' ? attention : filter === 'active' ? rows.filter(({c,kids}) => activeChat(c) || kids.some(isRunning)) :
-    rows.filter(({c,kids}, i) => i < 20 || pins.has(c.id) || c.id === props.conversation || kids.some(needsLook))
-  const pinned = shown.filter(r => pins.has(r.c.id))
-  const regular = shown.filter(r => !pins.has(r.c.id))
+    rows.filter(({c,kids}, i) => i < 20 || c.pinned || c.id === props.conversation || kids.some(needsLook))
+  const pinned = shown.filter(r => r.c.pinned)
+  const regular = shown.filter(r => !r.c.pinned)
   const groups = new Map<string, typeof rows>()
   if (grouped && canGroup) for (const row of regular) {
     const repo = groupOf(row.c)
@@ -198,8 +185,7 @@ export function Sidebar(props: Props) {
     // A folded conversation with nothing of its own to say shows what its Tasks are doing.
     const [dot, label] = conversationState(c, !open && kids.some(isStopped), open ? [] : kids.filter(isRunning))
     return <Fragment key={c.id}>
-      <ConversationRow c={c} current={props.conversation === c.id} dot={dot} label={label} navigate={navigate} archive={props.archive}
-        pinned={pins.has(c.id)} togglePin={() => togglePin(c.id)}>
+      <ConversationRow c={c} current={props.conversation === c.id} dot={dot} label={label} navigate={navigate} archive={props.archive}>
         {kids.length > 0 && <button className="fold" aria-expanded={open} aria-label={open ? say('{name} Task 접기', {name}) : say('{name} Task 펴기', {name})}
           onClick={() => setFolds({...folds, [c.id]: !open})}><Icon name={open ? 'down' : 'chev'}/></button>}
       </ConversationRow>
@@ -211,7 +197,7 @@ export function Sidebar(props: Props) {
       <label className="pick"><select aria-label={say('프로젝트 고르기')} value={project} onChange={e => props.selectProject(e.target.value)}>
         <option value="">{say('전체')}</option>{props.projects.map(p => <option key={p.repo} value={p.repo}>{p.name}</option>)}
       </select></label>
-      {canGroup && <IconButton name="folders" label={say('프로젝트별 묶기')} aria-pressed={grouped} onClick={toggleGroups}/>}
+      {canGroup && <IconButton name="folders" label={say('프로젝트별 묶기')} aria-pressed={grouped} onClick={() => save({grouped: !grouped})}/>}
     </div>
     <button className={'srow big ' + (!current && !props.conversation && !props.inbox ? 'cur' : '')} onClick={() => navigate('/')}><Icon name="newc"/><span className="t">{say('새 대화')}</span></button>
     {props.find && <button className="srow" onClick={props.find}><Icon name="search"/><span className="t">{say('찾기')}</span><kbd className="kbd">Ctrl K</kbd></button>}

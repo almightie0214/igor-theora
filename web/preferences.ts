@@ -1,0 +1,41 @@
+import { createContext, use, useCallback, useEffect, useMemo, useState } from 'react'
+import { errorText, request } from './api'
+import { language } from './text'
+import type { Mode } from './theme'
+import { useRead } from './useRead'
+
+/** What the person chose for the screens, the same on every device. */
+export interface Preferences {
+  theme: Mode; language: string; grouped: boolean; favorites: string[]
+  send: 'enter' | 'ctrl-enter'; reveal: 'letter' | 'word' | 'paragraph'; smooth: boolean; wrap: boolean; sound: boolean
+}
+interface Saved extends Preferences { languages: {id: string; name: string}[] }
+
+// The server writes the theme into the page, so the first paint has it. Without one the page follows the system.
+const page = document.documentElement.classList
+const first: Saved = {theme: page.contains('dark') ? 'dark' : page.contains('light') ? 'light' : 'system', language, languages: [],
+  grouped: false, favorites: [], send: 'enter', reveal: 'word', smooth: true, wrap: false, sound: false}
+
+export function useSavedPreferences(version: number) {
+  const read = useRead<Saved>('/api/settings/console', version)
+  const [values, setValues] = useState(first)
+  const [failure, setFailure] = useState('')
+  useEffect(() => { if (read?.data) setValues(read.data) }, [read?.data])
+  // The page's sentences are fixed when it loads, so a language chosen here or on another device loads it again.
+  useEffect(() => { if (values.language !== language) location.reload() }, [values.language])
+  // The screen changes at once; what the server could not save goes back.
+  const save = useCallback(async (change: Partial<Preferences>) => {
+    setFailure('')
+    if (!change.language) setValues(v => ({...v, ...change}))
+    try { setValues(await request<Saved>('/api/settings/console', change, undefined, 'PUT')) }
+    catch (e) {
+      setFailure(errorText(e))
+      setValues(read?.data ?? first)
+    }
+  }, [read?.data])
+  const error = failure || read?.error || ''
+  return useMemo(() => ({...values, error, save}), [values, error, save])
+}
+
+export const PreferencesContext = createContext<ReturnType<typeof useSavedPreferences>>({...first, error: '', save: async () => {}})
+export const usePreferences = () => use(PreferencesContext)

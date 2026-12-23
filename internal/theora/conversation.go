@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/judge"
@@ -105,6 +104,7 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 		"POST /api/conversations/{id}/asks/{pid}":          a.replyAsk,
 		"PUT /api/conversations/{id}/mode":                 a.changeMode,
 		"PUT /api/conversations/{id}/todos":                a.changeTodos,
+		"PUT /api/conversations/{id}/pin":                  a.look(a.pinConversation),
 		"POST /api/conversations/{id}/seen":                func(r *http.Request) (any, error) { return okResult(a.db.SeeConversation(r.PathValue("id"))) },
 		"GET /api/permissions":                             func(*http.Request) (any, error) { return a.conversations.Permissions() },
 		"POST /api/permissions":                            a.addRule,
@@ -113,6 +113,7 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 	} {
 		mux.HandleFunc(route, a.jsonHandler(fn))
 	}
+	a.draftRoutes(mux)
 	mux.HandleFunc("GET /api/conversations/{id}/images/{name}", a.conversationImage)
 	mux.HandleFunc("GET /api/conversations/{id}/files/{name}", a.conversationFile)
 }
@@ -137,9 +138,8 @@ func clientError(err error) error {
 }
 
 type wordBody struct {
-	Text   string        `json:"text"`
-	Images []codex.Image `json:"images"`
-	Files  []codex.File  `json:"files"`
+	Text  string           `json:"text"`
+	Files []store.WordFile `json:"files"` // attached before with attachFile
 }
 
 func (a *consoleAPI) createConversation(r *http.Request) (any, error) {
@@ -148,7 +148,7 @@ func (a *consoleAPI) createConversation(r *http.Request) (any, error) {
 		Repo, Task, Mode string
 		Model            config.ChatTarget
 	}
-	if err := decode(r, &b, 80<<20); err != nil {
+	if err := decode(r, &b, 4<<20); err != nil {
 		return nil, err
 	}
 	if err := a.checkChatModel(r.Context(), &b.Model); err != nil {
@@ -156,7 +156,7 @@ func (a *consoleAPI) createConversation(r *http.Request) (any, error) {
 	}
 	b.Model.ContextWindow = 0
 	b.Model.Thresholds = nil
-	c, err := a.conversations.Create(r.Context(), b.Repo, b.Task, b.Mode, b.Model, b.Text, b.Images, b.Files)
+	c, err := a.conversations.Create(r.Context(), b.Repo, b.Task, b.Mode, b.Model, b.Text, b.Files)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, &apiError{400, err}
 	}
@@ -169,7 +169,7 @@ func (a *consoleAPI) sendWord(r *http.Request) (any, error) {
 		Later    bool                   `json:"later"`
 		Comments []conversation.Comment `json:"comments"`
 	}
-	if err := decode(r, &b, 80<<20); err != nil {
+	if err := decode(r, &b, 4<<20); err != nil {
 		return nil, err
 	}
 	// The comments go ahead of the words, in the form the assistant reads.
@@ -183,7 +183,7 @@ func (a *consoleAPI) sendWord(r *http.Request) (any, error) {
 	if strings.TrimSpace(b.Text) != "" {
 		blocks = append(blocks, b.Text)
 	}
-	return okResult(a.conversations.Send(r.PathValue("id"), strings.Join(blocks, "\n\n"), b.Images, b.Files, b.Later))
+	return okResult(a.conversations.Send(r.PathValue("id"), strings.Join(blocks, "\n\n"), b.Files, b.Later))
 }
 func (a *consoleAPI) conversationDiff(r *http.Request) (any, error) {
 	q := r.URL.Query()

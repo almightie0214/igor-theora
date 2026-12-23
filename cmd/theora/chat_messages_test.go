@@ -110,9 +110,9 @@ func chatPicture(t *testing.T) codex.Image {
 	return codex.Image{Mime: "image/png", Data: buf.Bytes()}
 }
 
-func (s *chatSession) chatPicture(question string, pic codex.Image, want int) {
+func (s *chatSession) chatPicture(question string, pic codex.Image) {
 	s.t.Helper()
-	s.call("POST", s.path+"/messages", map[string]any{"text": question, "images": []codex.Image{pic}}, want)
+	s.call("POST", s.path+"/messages", map[string]any{"text": question, "files": s.attach(s.path, codex.File{Name: "picture", Data: pic.Data})}, 200)
 }
 
 // Behavior 1: browsing project folders shows selectable repositories and refuses links to protected folders.
@@ -142,7 +142,7 @@ func TestSRTChatImageQuestion(t *testing.T) {
 	provider := make(chatProvider)
 	s := chatControlled(t, projectRepo(t), provider)
 	const q = "What color is the pixel?"
-	s.chatPicture(q, pic, 200)
+	s.chatPicture(q, pic)
 	req := receive(t, provider, s.events, "image question")
 	if !slices.ContainsFunc(req.input.Items, func(item codex.Item) bool {
 		return item.Role == "user" && item.Text == q && slices.ContainsFunc(item.Images, func(img codex.Image) bool {
@@ -167,7 +167,7 @@ func TestSRTChatImageQuestion(t *testing.T) {
 	if err := encoder.Encode(&large, image.NewGray16(image.Rect(0, 0, 2560, 2048))); err != nil {
 		t.Fatal(err)
 	}
-	s.chatPicture(q, codex.Image{Mime: "image/png", Data: large.Bytes()}, 400)
+	s.call("POST", s.path+"/drafts/files?name=large.png", large.Bytes(), 400)
 }
 
 // Asking about attached files gets an answer drawn from them. A PDF reaches the model whole, a text
@@ -201,11 +201,7 @@ func TestSRTChatFileQuestion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	attach := func(want int, files ...codex.File) string {
-		t.Helper()
-		return string(s.call("POST", s.path+"/messages", map[string]any{"text": q, "files": files}, want))
-	}
-	attach(200, codex.File{Name: `C:\garden\plan.pdf`, Data: plan}, codex.File{Name: "seeds.txt", Data: saved}, codex.File{Name: "harvest.ipynb", Data: notebook})
+	s.call("POST", s.path+"/messages", map[string]any{"text": q, "files": s.attach(s.path, codex.File{Name: `C:\garden\plan.pdf`, Data: plan}, codex.File{Name: "seeds.txt", Data: saved}, codex.File{Name: "harvest.ipynb", Data: notebook})}, 200)
 	received := func(req codex.Request) bool {
 		return slices.ContainsFunc(req.Items, func(item codex.Item) bool {
 			return item.Role == "user" && strings.HasPrefix(item.Text, q) &&
@@ -245,7 +241,7 @@ func TestSRTChatFileQuestion(t *testing.T) {
 		"empty.txt":  {nil, "빈 파일"},
 		"long.log":   {bytes.Repeat([]byte("a"), 256<<10+1), "256KiB"},
 	} {
-		if refusal := attach(400, codex.File{Name: name, Data: tc.data}); !strings.Contains(refusal, name) || !strings.Contains(refusal, tc.reason) {
+		if refusal := string(s.call("POST", s.path+"/drafts/files?name="+name, tc.data, 400)); !strings.Contains(refusal, name) || !strings.Contains(refusal, tc.reason) {
 			t.Errorf("refusal of %s = %s", name, refusal)
 		}
 	}
@@ -412,8 +408,7 @@ func TestChatWordOutline(t *testing.T) {
 	s.chatDelivery("거둘 말", "withdrawn")
 	s.chatQueue(line, false)
 	s.call("POST", s.path+"/messages", map[string]any{
-		"images": []codex.Image{chatPicture(t)},
-		"files":  []codex.File{{Name: "note.txt", Data: []byte("note")}},
+		"files": s.attach(s.path, codex.File{Name: "picture", Data: chatPicture(t).Data}, codex.File{Name: "note.txt", Data: []byte("note")}),
 	}, 200)
 	s.chatQueue("기다리는 말", true)
 	req.reply <- testdir.CallReply("read", "path", "CLAUDE.md")

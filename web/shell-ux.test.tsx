@@ -142,3 +142,31 @@ it('Ctrl+K로 패널을 바꾸고 테마와 설정을 연다', async () => {
   expect(location.pathname).toBe('/settings/general')
   expect((await button('다크')).getAttribute('aria-pressed')).toBe('true')
 })
+
+it('쓰던 글은 대화를 바꾸거나 다시 열어도 남고, 남은 대화는 옆 막대에 연필이 보인다', async () => {
+  conversation({id:'winter', title:'겨울', draft:true})
+  const chat = conversation()
+  await open(chat)
+  const box = () => element('textarea[aria-label="메시지"]') as Promise<HTMLTextAreaElement>
+  const write = async (text: string) => {
+    const input = await box()
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, text)
+    input.dispatchEvent(new Event('input', {bubbles:true}))
+  }
+  await write('상추부터 심을까')
+  const files = new DataTransfer()
+  files.items.add(new File(['씨앗'],'메모.txt',{type:'text/plain'}))
+  const input = await element('input[type=file]') as HTMLInputElement
+  input.files = files.files
+  input.dispatchEvent(new Event('change',{bubbles:true}))
+  await element('.cbox .cchip','메모.txt')
+  const winter = await visible('.conv .srow','겨울')
+  expect(winter.querySelector('[title="보내지 않은 글이 있습니다"]')).not.toBeNull()
+  winter.click()
+  await vi.waitFor(async () => expect((await box()).value).toBe(''))
+  ;(await visible('.conv .srow','Spring planting')).click()
+  await vi.waitFor(async () => expect((await box()).value).toBe('상추부터 심을까'))
+  await open(chat)
+  await vi.waitFor(async () => expect((await box()).value).toBe('상추부터 심을까'))
+  await element('.cbox .cchip','메모.txt')
+})

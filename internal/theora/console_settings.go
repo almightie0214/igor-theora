@@ -12,24 +12,44 @@ type languageChoice struct {
 	Name string        `json:"name"`
 }
 
+type consoleChoices struct {
+	config.Console
+	Language lang.Language `json:"language"`
+}
+
+func (a *consoleAPI) consoleChoices() (consoleChoices, error) {
+	console, err := config.ReadConsole(a.home)
+	return consoleChoices{console, a.language()}, err
+}
+
 func (a *consoleAPI) consoleSettings(*http.Request) (any, error) {
+	choices, err := a.consoleChoices()
 	var languages []languageChoice
 	for _, l := range lang.Languages() {
 		languages = append(languages, languageChoice{l, l.Name()})
 	}
-	return map[string]any{"language": a.language(), "languages": languages}, nil
+	return struct {
+		consoleChoices
+		Languages []languageChoice `json:"languages"`
+	}{choices, languages}, err
 }
 
 // saveConsoleSettings changes the settings the body names and leaves the rest.
 func (a *consoleAPI) saveConsoleSettings(r *http.Request) (any, error) {
-	body := struct {
-		Language lang.Language `json:"language"`
-	}{a.language()}
-	if err := decode(r, &body, 1024); err != nil {
+	a.consoleSettingsMu.Lock()
+	defer a.consoleSettingsMu.Unlock()
+	choices, err := a.consoleChoices()
+	if err != nil {
 		return nil, err
 	}
-	if err := config.SaveLanguage(a.home, body.Language); err != nil {
-		return nil, &apiError{400, err}
+	if err := decode(r, &choices, 1<<20); err != nil {
+		return nil, err
+	}
+	if err := config.SaveConsole(a.home, choices.Console); err != nil {
+		return nil, clientError(err)
+	}
+	if err := config.SaveLanguage(a.home, choices.Language); err != nil {
+		return nil, clientError(err)
 	}
 	a.settingsChanged()
 	return a.consoleSettings(r)

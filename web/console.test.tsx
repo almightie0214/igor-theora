@@ -450,9 +450,7 @@ it('작업 중 붙인 이미지를 확인하고 하나를 빼고 나머지를 �
   expect(later.parentElement?.textContent).not.toContain('Enter')
   later.click()
   await vi.waitFor(() => expect(post).toHaveBeenCalledOnce())
-  expect(JSON.parse(String(post.mock.calls[0][0].body))).toEqual({
-    text:'', later:true, images:[{mime:'image/png',data:thumb.getAttribute('src')!.split(',')[1]}],
-  })
+  expect(JSON.parse(String(post.mock.calls[0][0].body))).toEqual({text:'', later:true, files:[{name:'지도.png',stored:'stored-지도.png'}]})
 })
 
 it('PDF와 텍스트 파일을 붙여 보내고, 읽지 못하는 형식은 이유와 함께 붙지 않으며, 보낸 파일은 말풍선에서 연다', async () => {
@@ -468,24 +466,31 @@ it('PDF와 텍스트 파일을 붙여 보내고, 읽지 못하는 형식은 이�
   files.items.add(new File(['%PDF-1.7\n'],'설계.pdf',{type:'application/pdf'}))
   files.items.add(new File([note],'메모.txt',{type:'text/plain'}))
   files.items.add(new File([new Uint8Array([0x50,0x4b,3,4,0,0xff])],'표.xlsx'))
-  files.items.add(new File(['x'.repeat(256*1024+1)],'긴 기록.log'))
+  files.items.add(new File(['x'.repeat(10*1024*1024+1)],'긴 기록.log'))
   files.items.add(new File(['임시'],'임시.md'))
+  const uploaded: Record<string,unknown> = {}
+  reply('/api/conversations/spring/drafts/files', (req: RequestInit, url: URL) => {
+    const name = url.searchParams.get('name')!
+    uploaded[name] = req.body
+    return name === '표.xlsx' ? Response.json({error:'표.xlsx: 붙일 수 없음'},{status:400}) : Response.json({name,stored:'stored-'+name})
+  })
   const input = await element('input[type=file]') as HTMLInputElement
   expect(input.hasAttribute('accept')).toBe(false)
   input.files = files.files
   input.dispatchEvent(new Event('change',{bubbles:true}))
   const refused = (await element('.input-error','표.xlsx')).textContent
-  expect(refused).toContain('표.xlsx · 이미지(PNG/JPEG/GIF/WebP), PDF, 텍스트 파일만 붙일 수 있습니다')
-  expect(refused).toContain('긴 기록.log · 텍스트 파일은 256KiB까지 붙일 수 있습니다')
+  expect(refused).toContain('표.xlsx: 붙일 수 없음')
+  expect(refused).toContain('긴 기록.log · 파일 하나는 10MiB까지 붙일 수 있습니다')
+  expect(await (uploaded['메모.txt'] as File).text()).toBe(note)
+  expect(uploaded).not.toHaveProperty('긴 기록.log')
   const chips = () => Array.from(document.querySelectorAll('.cbox .cchip'), chip => chip.textContent)
   expect(chips()).toEqual(['설계.pdf','메모.txt','임시.md'])
   ;(await button('임시.md 빼기')).click()
   await vi.waitFor(() => expect(chips()).toEqual(['설계.pdf','메모.txt']))
   ;(await button('보내기')).click()
   await vi.waitFor(() => expect(post).toHaveBeenCalledOnce())
-  expect(JSON.parse(String(post.mock.calls[0][0].body))).toEqual({text:'', images:[], later:false, files:[
-    {name:'설계.pdf', data:btoa('%PDF-1.7\n')},
-    {name:'메모.txt', data:btoa(String.fromCharCode(...new TextEncoder().encode(note)))},
+  expect(JSON.parse(String(post.mock.calls[0][0].body))).toEqual({text:'', later:false, files:[
+    {name:'설계.pdf', stored:'stored-설계.pdf'}, {name:'메모.txt', stored:'stored-메모.txt'},
   ]})
   await vi.waitFor(() => expect(chips()).toEqual([]))
 })
@@ -614,7 +619,7 @@ it('답에 나온 파일:줄을 패널에서 열고, 변경 줄에 단 댓글을
   await vi.waitFor(() => expect(post).toHaveBeenCalledOnce())
   await comment(await element('.code .l.d'), 'Keep old.')
   arrive()
-  expect(JSON.parse(String(post.mock.calls[0][0].body))).toEqual({text: 'Go on.', images: [], later: false,
+  expect(JSON.parse(String(post.mock.calls[0][0].body))).toEqual({text: 'Go on.', files: [], later: false,
     comments: [{path: 'web/Panel.tsx', line: 2, turn: 'all', deleted: false, quote: 'two', text: 'Say two.'}]})
   await vi.waitFor(() => expect([...document.querySelectorAll('.cchip')].map(c => c.textContent)).toEqual(['web/Panel.tsx:2 지운 줄· Keep old.']))
   ;(await button('보내기')).click()

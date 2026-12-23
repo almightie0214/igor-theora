@@ -2,6 +2,7 @@ package main_test
 
 import (
 	"encoding/json"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,8 +10,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/conversation"
+	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -160,6 +163,18 @@ func (c *testConsole) turnOrder(path string) []string {
 		}
 	}
 	return order
+}
+
+// attach uploads files as the message box does, for the next words sent to the conversation at path or, under /api, to a new one.
+func (c *testConsole) attach(path string, files ...codex.File) []store.WordFile {
+	c.t.Helper()
+	kept := make([]store.WordFile, len(files))
+	for i, f := range files {
+		if err := json.Unmarshal(c.call("POST", path+"/drafts/files?name="+url.QueryEscape(f.Name), f.Data, 200), &kept[i]); err != nil {
+			c.t.Fatal(err)
+		}
+	}
+	return kept
 }
 
 func (c *testConsole) sendMessage(path, text string) {

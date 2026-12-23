@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { conversationEndpoint, conversationPath, errorText, request, taskPath, type Project, type Task } from './api'
 import { modeHelp, modes, type Mode, type Conversation, type View, type Waiting } from './conversation'
 import { availableModel, ChatModel, useChatModels, type Target } from './ChatModel'
@@ -12,6 +12,7 @@ import { ImageViewer } from './ImageViewer'
 import { Modal } from './Modal'
 import { useRead } from './useRead'
 import type { PanelComment } from './Code'
+import type { Draft, DraftFile } from './draft'
 import { say } from './text'
 
 /** Picks the folder a new conversation works in: a typed or pasted path, the system's folder dialog in the
@@ -55,46 +56,14 @@ function ProjectChooser({repo, projects, select, close}: {repo: string; projects
   </div></Modal>
 }
 
-const pictures = ['image/png','image/jpeg','image/gif','image/webp']
-const maxBytes = 10*1024*1024, maxText = 256*1024
+const maxBytes = 10*1024*1024
+// The server names a stored picture after what it is.
+const isPicture = (f: DraftFile) => /\.(png|jpg|gif|webp)$/.test(f.stored)
 
 /** Marks a drag that starts in the console. Only files dragged in from outside attach: a picture dragged within the
  * page (a thumbnail, the viewer) carries itself as a file, and dropping it here would attach a copy. */
 export const pageDragType = 'application/x-theora-page'
 const fromPage = (data: DataTransfer) => Array.from(data.types).includes(pageDragType)
-interface Attachment {mime: string; url: string; name: string}
-/** A file that goes as a file: a PDF, or text the server keeps as UTF-8. data is its base64. */
-interface FileAttachment {name: string; data: string}
-function read<T>(file: File, start: (reader: FileReader) => void, result: (reader: FileReader) => T): Promise<T> {
-  return new Promise((resolve,reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(result(reader))
-    reader.onerror = () => reject(new Error(say('{name} 읽기 실패', {name: file.name})))
-    start(reader)
-  })
-}
-/** Whether the bytes are text the server takes: UTF-8, or UTF-16 that starts with a byte order mark. */
-function isText(bytes: Uint8Array) {
-  const utf16 = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : ''
-  if (utf16 && bytes.length % 2) return false
-  try {return !new TextDecoder(utf16 || 'utf-8',{fatal:true}).decode(bytes).includes('\0')}
-  catch {return false}
-}
-/** Reads a file to attach: one of the four picture types as a picture, anything else as a PDF or text. The server
- * decides the same way by content; checking here says so before the words are sent. */
-async function attach(file: File): Promise<Attachment | FileAttachment> {
-  if (file.size > maxBytes) throw new Error(say('{name} · 파일 하나는 10MiB까지 붙일 수 있습니다', {name: file.name}))
-  if (pictures.includes(file.type)) return read(file,r => r.readAsDataURL(file),r => ({url:String(r.result),mime:file.type,name:file.name}))
-  const bytes = await read(file,r => r.readAsArrayBuffer(file),r => new Uint8Array(r.result as ArrayBuffer))
-  if (!bytes.length) throw new Error(say('{name} · 빈 파일은 붙일 수 없습니다', {name: file.name}))
-  const pdf = String.fromCharCode(...bytes.subarray(0,5)) === '%PDF-'
-  if (!pdf && !isText(bytes)) throw new Error(say('{name} · 이미지(PNG/JPEG/GIF/WebP), PDF, 텍스트 파일만 붙일 수 있습니다', {name: file.name}))
-  // A notebook's size is judged by the server, which sends its cells without the pictures inside.
-  if (!pdf && bytes.length > maxText && !/\.ipynb$/i.test(file.name)) throw new Error(say('{name} · 텍스트 파일은 256KiB까지 붙일 수 있습니다. 더 큰 파일은 프로젝트 폴더에 두고 경로를 알려 주세요', {name: file.name}))
-  let binary = ''
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i,i+0x8000))
-  return {name:file.name,data:btoa(binary)}
-}
 // A waiting word: when it goes, or withdraw it. It leaves the list once delivered.
 function WaitingWord({word,conversation,refresh,fail}: {word: Waiting; conversation: string; refresh: () => void; fail: (error: string) => void}) {
   const [busy,setBusy] = useState(false)
@@ -113,19 +82,19 @@ function WaitingWord({word,conversation,refresh,fail}: {word: Waiting; conversat
 }
 // What a comment chip says, and the form the next words carry it in (the server writes the same).
 const commentLine = (c: PanelComment) => c.canvas ? say('캔버스 {name}', {name: c.canvas}) : c.path+':'+c.line+(c.deleted ? ' '+say('지운 줄') : '')
-export function Composer({view,cli,project,projects,conversations,views,selectRepo,navigate,refresh,version,listVersion,comments=[],setComments,openComment}: {
+export function Composer({view,cli,project,projects,conversations,views,selectRepo,navigate,refresh,version,listVersion,draft,openComment}: {
   conversations: Conversation[]; views: PanelChoice[]
-  view?: View; cli?: Task; comments?: PanelComment[]; setComments: (change: (list: PanelComment[]) => PanelComment[]) => void; openComment: (c: PanelComment) => void; version:number; listVersion:number; project: string; selectRepo: (repo:string) => void; projects: Project[]; navigate: (path: string) => void; refresh: () => void
+  view?: View; cli?: Task; draft: Draft; openComment: (c: PanelComment) => void; version:number; listVersion:number; project: string; selectRepo: (repo:string) => void; projects: Project[]; navigate: (path: string) => void; refresh: () => void
 }) {
-  const [text,setText] = useState('')
-  const [images,setImages] = useState<Attachment[]>([])
-  const [files,setFiles] = useState<FileAttachment[]>([])
+  const {words: {text,files,comments},error: draftError} = useSyncExternalStore(draft.subscribe,draft.read)
+  const filled = !!text.trim() || files.length > 0 || comments.length > 0
+  const images = files.filter(isPicture), papers = files.filter(f => !isPicture(f))
   const [error,setError] = useState('')
   const [busy,setBusy] = useState(false)
   const [reading,setReading] = useState(0)
   const [choosing,setChoosing] = useState(false)
   const repo = cli?.repo || project
-  const menu = useComposerMenu({text, setText, repo, conversations, view, views, navigate})
+  const menu = useComposerMenu({text, setText: text => draft.change({text}), repo, conversations, view, views, navigate})
   const branch = useRead<{branch:string}>(!view && repo ? '/api/projects/branch?repo='+encodeURIComponent(repo) : '',0)
   const [modeBusy,setModeBusy] = useState(false)
   const defaults = useRead<{mode:Mode;model:Target|null}>(view ? '' : '/api/conversations/defaults',version+listVersion)
@@ -138,30 +107,38 @@ export function Composer({view,cli,project,projects,conversations,views,selectRe
   const input = useRef<HTMLInputElement>(null)
   const alive = useRef(true)
   useEffect(() => { alive.current = true; return () => {alive.current = false} },[])
+  // The words are saved when the person leaves the box, and read again when they come back: another device may have changed them.
+  useEffect(() => {
+    const look = () => document.hidden ? draft.save() : draft.load()
+    draft.load()
+    document.addEventListener('visibilitychange',look)
+    return () => {document.removeEventListener('visibilitychange',look); draft.save()}
+  },[draft])
   function select(value: string) {
     selectRepo(value); setChoosing(false); setError('')
   }
   async function attachments(list: File[]) {
     setReading(n => n+1)
-    const results = await Promise.allSettled(list.map(async file => attach(file)))
+    // The server refuses a larger file by breaking the upload off, and the browser would show only that.
+    const results = await Promise.allSettled(list.map(async file => {
+      if (file.size > maxBytes) throw new Error(say('{name} · 파일 하나는 10MiB까지 붙일 수 있습니다', {name: file.name}))
+      return draft.attach(file)
+    }))
     setReading(n => n-1)
     setError(results.flatMap(r => r.status === 'rejected' ? [errorText(r.reason)] : []).join('\n'))
-    const added = results.flatMap(r => r.status === 'fulfilled' ? [r.value] : [])
-    setImages(prev => [...prev,...added.filter((a): a is Attachment => 'url' in a)])
-    setFiles(prev => [...prev,...added.filter((a): a is FileAttachment => 'data' in a)])
+    draft.change({files: [...draft.read().words.files,...results.flatMap(r => r.status === 'fulfilled' ? [r.value] : [])]})
   }
+  const remove = (file: DraftFile) => {if (!busy) draft.change({files: files.filter(f => f !== file)})}
   async function send(later = false) {
-    if (needsModel || busy || modeBusy || !view && !chosen && !defaults?.data || reading || !text.trim() && !images.length && !files.length && !comments.length) return
+    if (needsModel || busy || modeBusy || !view && !chosen && !defaults?.data || reading || !filled) return
     setBusy(true); setError('')
-    const word = {text,images:images.map(i => ({mime:i.mime,data:i.url.slice(i.url.indexOf(',')+1)})),...files.length ? {files} : {}}
     try {
-      if (view) await request(conversationEndpoint(view.id)+'/messages',{...word,...comments.length ? {comments} : {},later})
-      else {
-        const c = await request<Conversation>('/api/conversations',{repo,task:cli?.id || '',mode,model,...word})
+      await draft.send(async ({text,files,comments}) => {
+        if (view) return request(conversationEndpoint(view.id)+'/messages',{text,files,...comments.length ? {comments} : {},later})
+        const c = await request<Conversation>('/api/conversations',{repo,task:cli?.id || '',mode,model,text,files})
         if (alive.current) navigate(cli ? taskPath(cli.id,c.id) : conversationPath(c.id))
-      }
-      // Comments added while the words were on their way stay for the next ones.
-      setText(''); setImages([]); setFiles([]); if (view) setComments(list => list.filter(c => !comments.includes(c))); refresh()
+      })
+      refresh()
     } catch (err) {setError(errorText(err))}
     finally {setBusy(false)}
   }
@@ -180,7 +157,6 @@ export function Composer({view,cli,project,projects,conversations,views,selectRe
     finally {setModeBusy(false)}
   }
   const working = view?.status === 'working' || view?.status === 'asking'
-  const filled = !!text.trim() || images.length > 0 || files.length > 0 || comments.length > 0
   // A touch keyboard's Enter is a line break; the buttons send.
   const touch = matchMedia('(pointer: coarse)').matches
   const sendLabel = working ? say('바로 전달') : say('보내기')
@@ -191,11 +167,11 @@ export function Composer({view,cli,project,projects,conversations,views,selectRe
     {menu.list}
     {!!comments.length && <div className="cchips">{comments.map((c,i) => <span className="cchip" key={i}>
       <button className="go" title={(c.quote.trim() ? c.quote.trim()+'\n' : '')+c.text} onClick={() => openComment(c)}><code>{commentLine(c)}</code><span>· {c.text}</span></button>
-      <IconButton name="close" label={say('댓글 빼기')} disabled={busy} onClick={() => setComments(list => list.filter((_,j) => j !== i))}/></span>)}</div>}
-    {!!images.length && <ImageViewer images={images} remove={i => {if (!busy) setImages(images.filter((_,j) => j !== i))}}/>}
-    {!!files.length && <FileChips files={files} remove={i => {if (!busy) setFiles(files.filter((_,j) => j !== i))}}/>}
+      <IconButton name="close" label={say('댓글 빼기')} disabled={busy} onClick={() => draft.change({comments: comments.filter(other => other !== c)})}/></span>)}</div>}
+    {!!images.length && <ImageViewer images={images.map(f => ({name: f.name,url: draft.link(f)}))} remove={i => remove(images[i])}/>}
+    {!!papers.length && <FileChips files={papers.map(f => ({name: f.name,url: draft.link(f)}))} remove={i => remove(papers[i])}/>}
     <textarea {...menu.input} aria-label={say('메시지')} disabled={busy} placeholder={view || cli ? say('메시지 · Task에 전할 말도 여기에') : say('설계, 질문, Task 등록')}
-      value={text} onPaste={e => {if (e.clipboardData.files.length) {e.preventDefault(); void attachments(Array.from(e.clipboardData.files))}}}
+      value={text} onBlur={() => {menu.input.onBlur(); draft.save()}} onPaste={e => {if (e.clipboardData.files.length) {e.preventDefault(); void attachments(Array.from(e.clipboardData.files))}}}
       onKeyDown={e => {
         if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229 || menu.handleKey(e)) return
         if (e.key === 'Enter' && !touch && !e.shiftKey) {e.preventDefault(); void send(working && (e.ctrlKey || e.metaKey))}
@@ -217,6 +193,6 @@ export function Composer({view,cli,project,projects,conversations,views,selectRe
     {choosing && <ProjectChooser repo={repo} projects={projects} select={select} close={() => setChoosing(false)}/>}</>
   return <div className={view ? 'ccol' : 'empty'}><div>{!view && <><h2>{cli ? say('{id}에 대해 물어보세요', {id: cli.id}) : say('무엇을 할까요?')}</h2>
     {cli && <p className="lead">{say('이 Task는 CLI로 등록해서 붙은 대화가 없습니다. 여기서 말하면 이 Task에 붙은 대화가 시작됩니다.')}</p>}</>}
-    {box}{!view && projectLine}{models?.error && <div role="alert">{models.error}</div>}{!chosen && defaults?.error && <div role="alert">{defaults.error}</div>}{error && <div role="alert" className="input-error">{error}</div>}
+    {box}{!view && projectLine}{models?.error && <div role="alert">{models.error}</div>}{!chosen && defaults?.error && <div role="alert">{defaults.error}</div>}{(error || draftError) && <div role="alert" className="input-error">{error || draftError}</div>}
   </div></div>
 }
