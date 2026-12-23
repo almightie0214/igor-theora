@@ -55,13 +55,13 @@ func (l *live) answeredBy(resp codex.Response) {
 	l.mu.Unlock()
 }
 
-// turnEnded tells the conversation what the turn took. A turn no model answered has nothing
-// to tell unless the person stopped it. Callers hold l.mu.
-func (l *live) turnEnded(stopped bool) {
+// turnEnded tells the conversation what the turn took, and whether there was anything to tell: a turn
+// no model answered has nothing unless the person stopped it. Callers hold l.mu.
+func (l *live) turnEnded(stopped bool) bool {
 	spent := l.turn
 	l.turn = Spent{}
 	if spent.Model == "" && !stopped {
-		return
+		return false
 	}
 	spent.Stopped = stopped
 	if since := l.progress.WorkingSince; !since.IsZero() {
@@ -70,4 +70,5 @@ func (l *live) turnEnded(stopped bool) {
 	if err := l.Store.ConversationEvent(l.c.ID, "done", "turn", "", turnRow{spent, l.context}); err != nil {
 		l.cancel(err)
 	}
+	return true
 }

@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"time"
@@ -128,6 +129,7 @@ func (l *live) recordIdle(interrupted bool) {
 	l.preparing = false
 	stopped := interrupted && !l.tidying
 	answered := !interrupted && !l.tidying && l.turn.Model != ""
+	touched := l.touched()
 	if err := l.Store.EndLeave(l.c.ID, stopped); err != nil {
 		l.cancel(err)
 	}
@@ -136,7 +138,7 @@ func (l *live) recordIdle(interrupted bool) {
 		l.stopped = interrupted
 	}
 	l.tidying = false
-	l.turnEnded(interrupted)
+	told := l.turnEnded(interrupted)
 	l.progress = Progress{}
 	l.forget()
 	if stopped { // The person who stopped it has seen what it wrote so far.
@@ -149,7 +151,10 @@ func (l *live) recordIdle(interrupted bool) {
 	}
 	l.mu.Unlock()
 	if answered {
-		l.nameIt()
+		l.beside(l.name)
+	}
+	if told {
+		l.beside(func(ctx context.Context) { l.left(ctx, l.c, touched) })
 	}
 	select {
 	case l.wake <- struct{}{}:

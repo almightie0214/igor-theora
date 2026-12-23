@@ -24,7 +24,7 @@ import (
 )
 
 func (a *consoleAPI) openConversations(ctx context.Context) error {
-	opts := conversation.Options{Report: a.output.report, Home: a.home, Profile: a.profile, Store: a.db, Worker: filepath.Join(filepath.Dir(a.executable), workerName), Delta: a.publishDelta, ProgressChanged: a.progressChanged, CommandOutput: a.publishCommandOutput, JobsChanged: a.publishJobs, TerminalsChanged: a.publishTerminals, CleanupChanged: a.settingsChanged, Named: a.publishList, AttentionChanged: a.attentionChanged,
+	opts := conversation.Options{Report: a.output.report, Home: a.home, Profile: a.profile, Store: a.db, Worker: filepath.Join(filepath.Dir(a.executable), workerName), Delta: a.publishDelta, ProgressChanged: a.progressChanged, CommandOutput: a.publishCommandOutput, JobsChanged: a.publishJobs, TerminalsChanged: a.publishTerminals, CleanupChanged: a.settingsChanged, Listed: a.publishList, AttentionChanged: a.attentionChanged,
 		RunTask:  a.startDetached,
 		StopTask: a.signalStop,
 		TaskStatus: func(ctx context.Context, id string) (string, error) {

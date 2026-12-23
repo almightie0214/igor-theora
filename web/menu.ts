@@ -7,13 +7,14 @@ export function useMenu<T extends HTMLElement = HTMLDivElement>(open = false) {
   const box = useRef<T>(null)
   useEffect(() => {
     if (!show) return
-    box.current?.querySelector<HTMLElement>('[role=menuitem][aria-current=true], [role=menuitem]')?.focus()
+    const first = box.current?.querySelector<HTMLElement>('[role^=menuitem]:is([aria-current=true], [aria-checked=true])') ?? box.current?.querySelector<HTMLElement>('[role^=menuitem]')
+    first?.focus()
     const outside = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setShow(false) }
     document.addEventListener('pointerdown', outside)
     return () => document.removeEventListener('pointerdown', outside)
   }, [show])
   function onKeyDown(e: KeyboardEvent) {
-    const items = [...box.current!.querySelectorAll<HTMLElement>('[role=menuitem]')]
+    const items = [...box.current!.querySelectorAll<HTMLElement>('[role^=menuitem]')]
     const at = items.indexOf(document.activeElement as HTMLElement)
     const to = {ArrowDown: at + 1, ArrowUp: at - 1 + items.length, Home: 0, End: items.length - 1}[e.key]
     if (e.key === 'Escape') {

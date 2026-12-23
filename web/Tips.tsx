@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode, type SyntheticEvent } from 'react'
 
-interface Tip { at: DOMRect; words: ReactNode; look?: 'code-tip' | 'peek'; beside?: boolean }
+interface Tip { at: DOMRect; words: ReactNode; look?: 'code-tip' | 'peek' | 'peek sum'; beside?: boolean }
 
 let shown: Tip | undefined
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -12,7 +12,11 @@ function set(tip?: Tip) {
   shown = tip
   listeners.forEach(listener => listener())
 }
-export const showTip = (tip: Tip) => set(tip)
+export function showTip(tip: Tip, wait = 0) {
+  if (!wait) return set(tip)
+  set()
+  timer = setTimeout(() => set(tip), wait)
+}
 export const hideTip = () => set()
 /** The handlers of an element with a tooltip of its own, shown at once. The search for a title below must not see the event.
  * Under a finger the tooltip comes with the tap and stays until the next one. */

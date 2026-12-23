@@ -12,6 +12,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/snapshot"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 var errSessionEnd = lang.Errorf("대화 세션 끝내기")
@@ -198,7 +199,15 @@ func (e *Engine) RestoreTurn(ctx context.Context, id string, seq int) error {
 		}
 	}
 	e.projects.Lock()
-	defer e.projects.Unlock()
+	err = e.restoreFrom(ctx, c, seq, path, files)
+	e.projects.Unlock()
+	if err == nil {
+		e.left(ctx, c, true)
+	}
+	return err
+}
+
+func (e *Engine) restoreFrom(ctx context.Context, c store.Conversation, seq int, path string, files bool) error {
 	if files {
 		return e.restoreFileTurn(c.Repo, path)
 	}

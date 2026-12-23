@@ -1,10 +1,13 @@
-import { useContext, type ReactNode } from 'react'
+import { Fragment, useContext, useRef, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
 import { conversationPath, type Task } from './api'
 import { Dot, type Attention, type Item } from './attention'
 import type { Conversation } from './conversation'
 import { Icon } from './icons'
+import { usePreferences } from './preferences'
 import { Rename, RowButton, Rows, useRow } from './rows'
+import { Lines, Summary } from './Summary'
 import { say } from './text'
+import { hideTip, showTip } from './Tips'
 
 export function TaskRow({task: t, at, current, sub, open}: {task: Task; at: Attention; current: boolean; sub?: boolean; open: () => void}) {
   return <div className="conv" {...useRow(t.id, 'side', false)}>
@@ -16,19 +19,53 @@ export function TaskRow({task: t, at, current, sub, open}: {task: Task; at: Atte
   </div>
 }
 
-/** A conversation is one line. What it asks the person stands under its title. */
-export function ConversationRow({item: {id, title, at}, chat: c, current, navigate, children}: {
-  item: Item; chat: Conversation; current: boolean; navigate: (path: string) => void; children: ReactNode
+/** What it is about, beside a row the pointer rests on or the keys stopped at. */
+function useSummary(item: Item) {
+  const {menu, renaming} = useContext(Rows)
+  const over = useRef(false)
+  function come(row: Element, wait: number) {
+    if (over.current || menu || renaming) return
+    over.current = true
+    const {x, y, width, height} = row.getBoundingClientRect()
+    showTip({at: new DOMRect(x, y - 6, width - 2, height), words: <Summary item={item}/>, look: 'peek sum', beside: true}, wait)
+  }
+  function go() {
+    if (!over.current) return
+    over.current = false
+    hideTip()
+  }
+  return {
+    onPointerOver(e: PointerEvent) {
+      if (e.pointerType !== 'mouse') return
+      // What has a title of its own shows that instead.
+      if ((e.target as Element).closest('[title]')) return go()
+      e.stopPropagation()
+      come(e.currentTarget, 400)
+    },
+    onPointerLeave: go,
+    onFocus(e: FocusEvent) { if (e.currentTarget.matches(':focus-visible') && !matchMedia('(hover: none)').matches) come(e.currentTarget, 500) },
+    onBlur: go,
+  }
+}
+
+/** A conversation is one line. What it asks the person stands under its title, and then what the person chose to see of each. */
+export function ConversationRow({item, chat: c, project, current, navigate, children}: {
+  item: Item; chat: Conversation; project: string; current: boolean; navigate: (path: string) => void; children: ReactNode
 }) {
-  const {renaming, archiving} = useContext(Rows)
-  const row = useRow(id, 'side', true), named = renaming?.id === id && renaming.place === 'side'
+  const {id, title, at} = item
+  const {renaming, archiving} = useContext(Rows), {rows} = usePreferences()
+  const row = useRow(id, 'side', true), summary = useSummary(item), named = renaming?.id === id && renaming.place === 'side'
+  const line = (at.ask || rows.includes('line')) && at.line
+  const facts = [rows.includes('proj') && project, rows.includes('branch') && c.branch && <span className="branch"><Icon name="branch"/>{c.branch}</span>,
+    rows.includes('stat') && !!c.changed?.files && <Lines changed={c.changed}/>].filter(Boolean)
   return <div className="conv" {...row}>
     {named ? <Rename id={id} title={title} place="side"/>
-      : <button className={'srow' + (current ? ' cur' : '') + (at.ask ? ' two' : '')} data-side={id} aria-current={current ? 'page' : undefined} aria-keyshortcuts="F2" onClick={() => navigate(conversationPath(id))}>
+      : <button className={'srow' + (current ? ' cur' : '') + (line || facts.length ? ' two' : '')} data-side={id} aria-current={current ? 'page' : undefined} aria-keyshortcuts="F2" onClick={() => navigate(conversationPath(id))} {...summary}>
         <span className="t">{title}</span>
         {c.draft && !current && <span className="r" title={say('보내지 않은 글이 있습니다')}><Icon name="pencil" className="pen"/></span>}
         {archiving.includes(id) ? <span className="r">{say('보관 중')}</span> : <Dot at={at}/>}
-        {at.ask && <span className={'l2' + (at.kind === 'permission' ? ' mono' : '')}>{at.line}</span>}
+        {line && <span className={'l2' + (at.kind === 'permission' ? ' mono' : '')}>{line}</span>}
+        {facts.length > 0 && <span className="l2">{facts.map((fact, i) => <Fragment key={i}>{i > 0 && <span className="sep">·</span>}{fact}</Fragment>)}</span>}
       </button>}
     {children}
     {!named && <span className="rowacts"><RowButton id={id} place="side"/></span>}

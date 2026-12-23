@@ -7,7 +7,9 @@ import { useRead } from './useRead'
 
 /** What the person chose for the screens, the same on every device. */
 export interface Preferences {
-  theme: Mode; language: string; grouped: boolean; favorites: string[]
+  theme: Mode; language: string; favorites: string[]
+  /** What the list beside the screens groups conversations by, and what stands under each title. */
+  group: 'none' | 'project' | 'date' | 'state'; rows: ('line' | 'proj' | 'branch' | 'stat')[]
   send: 'enter' | 'ctrl-enter'; reveal: 'letter' | 'word' | 'paragraph'; smooth: boolean; wrap: boolean
   /** What tells the person outside the screen: a notice of the system, a sound of the console. */
   notify: Record<NoticeKind, {notice: boolean; sound: boolean}>
@@ -26,7 +28,7 @@ interface Saved extends Preferences { languages: {id: string; name: string}[] }
 // The server writes the theme into the page, so the first paint has it. Without one the page follows the system.
 const page = document.documentElement.classList
 const first: Saved = {theme: page.contains('dark') ? 'dark' : page.contains('light') ? 'light' : 'system', language, languages: [],
-  grouped: false, favorites: [], send: 'enter', reveal: 'word', smooth: true, wrap: false, work: 'line', think: 'fold',
+  group: 'none', rows: [], favorites: [], send: 'enter', reveal: 'word', smooth: true, wrap: false, work: 'line', think: 'fold',
   notify: {ask: {notice: true, sound: false}, done: {notice: true, sound: false}}, notify_when: 'back', notify_words: true}
 
 export function useSavedPreferences(version: number) {

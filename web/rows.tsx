@@ -6,6 +6,7 @@ import { send as tellApp } from './Desktop'
 import { Icon, IconButton, type Shape } from './icons'
 import { useFloating, useLongPress, useMenu, type Point } from './menu'
 import './rows.css'
+import { Summary } from './Summary'
 import { say } from './text'
 import { toast, toastFailure } from './Toast'
 
@@ -195,7 +196,7 @@ function RowMenu({item, place, at, choices, close}: {item: Item; place: Place; a
   const groups = choices(item, sheet).filter(group => group.length)
   return <div ref={box} onKeyDown={e => { onKeyDown(e); if (e.key === 'Escape') back() }}>
     <div className={'menu on card rowmenu' + (sheet ? ' sheetpop' : '')} role="menu" aria-label={item.title}>
-      {sheet && <div className="about">{item.task && <span className="task-id">{item.id} </span>}{item.title}</div>}
+      {sheet && (item.chat ? <Summary item={item}/> : <div className="about">{item.task && <span className="task-id">{item.id} </span>}{item.title}</div>)}
       {groups.map((group, i) => <Group key={i} first={!i}>{group.map(c => <button type="button" role="menuitem" key={c.icon + c.name} onClick={() => choose(c.run)}><Icon name={c.icon}/><span className="tt">{c.name}</span>{c.key && !sheet && <span className="r">{c.key}</span>}</button>)}</Group>)}
     </div>
   </div>

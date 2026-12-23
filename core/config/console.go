@@ -14,7 +14,8 @@ import (
 // Console is how the person wants the console to look and act, the same on every device.
 type Console struct {
 	Theme     string   `json:"theme"`     // light, dark, or system
-	Grouped   bool     `json:"grouped"`   // the sidebar groups conversations by project
+	Group     string   `json:"group"`     // what the sidebar groups conversations by: none, project, date or state
+	Rows      []string `json:"rows"`      // what stands under each title in the sidebar: line, proj, branch, stat
 	Send      string   `json:"send"`      // the key that sends: enter or ctrl-enter
 	Reveal    string   `json:"reveal"`    // how a reply appears: by letter, word or paragraph
 	Smooth    bool     `json:"smooth"`    // new words fade in
@@ -41,7 +42,7 @@ func consolePath(home string) string { return filepath.Join(home, "config", "con
 
 // ReadConsole gives the first choices until the person changes one.
 func ReadConsole(home string) (Console, error) {
-	c := Console{Theme: "system", Send: "enter", Reveal: "word", Smooth: true, Work: "line", Think: "fold", Favorites: []string{}, NotifyWhen: "back", NotifyWords: true}
+	c := Console{Theme: "system", Group: "none", Rows: []string{}, Send: "enter", Reveal: "word", Smooth: true, Work: "line", Think: "fold", Favorites: []string{}, NotifyWhen: "back", NotifyWords: true}
 	c.Notify.Ask.Notice, c.Notify.Done.Notice = true, true
 	_, err := fileio.ReadJSON(consolePath(home), &c, true)
 	if errors.Is(err, os.ErrNotExist) {
@@ -52,11 +53,16 @@ func ReadConsole(home string) (Console, error) {
 
 // SaveConsole also drops the favorites whose folder is gone.
 func SaveConsole(home string, c Console) error {
-	for _, choice := range []struct {
+	type choice struct {
 		value string
 		known []string
-	}{{c.Theme, []string{"light", "dark", "system"}}, {c.Send, []string{"enter", "ctrl-enter"}}, {c.Reveal, []string{"letter", "word", "paragraph"}},
-		{c.Work, []string{"answer", "line", "open"}}, {c.Think, []string{"hide", "fold", "open"}}, {c.NotifyWhen, []string{"back", "always"}}} {
+	}
+	choices := []choice{{c.Theme, []string{"light", "dark", "system"}}, {c.Group, []string{"none", "project", "date", "state"}}, {c.Send, []string{"enter", "ctrl-enter"}}, {c.Reveal, []string{"letter", "word", "paragraph"}},
+		{c.Work, []string{"answer", "line", "open"}}, {c.Think, []string{"hide", "fold", "open"}}, {c.NotifyWhen, []string{"back", "always"}}}
+	for _, row := range c.Rows {
+		choices = append(choices, choice{row, []string{"line", "proj", "branch", "stat"}})
+	}
+	for _, choice := range choices {
 		if !slices.Contains(choice.known, choice.value) {
 			return lang.Errorf("알 수 없는 화면 설정: %q", choice.value)
 		}

@@ -6,10 +6,12 @@ import { Icon, IconButton } from './icons'
 import { usePreferences } from './preferences'
 import { ProjectTaskActions } from './ProjectTaskActions'
 import { QuotaMenu } from './QuotaMenu'
+import { sections } from './sections'
 import { ConversationRow, TaskRow } from './SideRow'
 import './sidebar.css'
 import { say } from './text'
 import { useStored } from './useStored'
+import { ViewMenu } from './ViewMenu'
 
 interface Props {
   items: Item[]; live: Attentions; conversation: string; now: boolean
@@ -17,6 +19,8 @@ interface Props {
   listing: number; more: () => void
   project: string; projects: Project[]
   accounts: Account[]; providers: AccountProvider[]; current: string; unread: number
+  /** Opens a new conversation in the project. */
+  start: (repo: string) => void
   navigate: (path: string) => void; collapse?: () => void; find?: () => void
 }
 
@@ -24,7 +28,7 @@ export function Sidebar(props: Props) {
   const {items, live, project, current, conversation, navigate} = props
   const [folds, setFolds] = useState<Record<string, boolean>>({})
   const [filter, setFilter] = useState<'' | 'wait' | 'work'>('')
-  const {grouped, save} = usePreferences()
+  const {group} = usePreferences()
   const [closed, setClosed] = useStored<Record<string, boolean>>('theora.side.folded', {})
   // While the pointer is over the list its rows keep the places of the states it had then: a row must not move away under a click.
   const [held, setHeld] = useState<Attentions>()
@@ -33,16 +37,8 @@ export function Sidebar(props: Props) {
   const recent = new Set(latest(items, props.listing))
   const shown = passing.filter(i => filter || recent.has(i) || place(i).state !== 'seen' || i.id === conversation || i.id === current)
   const chats = shown.filter(i => i.chat), loose = shown.filter(i => i.task)
-  const pinned = chats.filter(i => i.chat!.pinned), regular = chats.filter(i => !i.chat!.pinned)
-  // Conversations started without a project group together, whatever folder each has.
-  const groupOf = (i: Item) => i.chat!.playground ? '' : i.repo
-  const canGroup = !project && new Set(items.filter(i => i.chat).map(groupOf)).size > 1
-  const groups = new Map<string, Item[]>()
-  for (const i of regular) {
-    const key = grouped && canGroup ? groupOf(i) : ''
-    groups.set(key, [...groups.get(key) ?? [], i])
-  }
-  const listed = [...pinned, ...[...groups].flatMap(([repo, list]) => closed[repo] ? [] : list)].map(i => i.id)
+  const parts = sections(chats, group, props.projects, place)
+  const listed = parts.flatMap(p => closed[p.key] ? [] : p.items).map(i => i.id)
   function step(by: number) {
     const at = listed.indexOf(conversation)
     navigate(conversationPath(listed[((at < 0 && by < 0 ? 0 : at) + by + listed.length) % listed.length]))
@@ -54,23 +50,24 @@ export function Sidebar(props: Props) {
   function row(item: Item) {
     const {id, title, kids} = item, open = folds[id] ?? conversation === id
     return <Fragment key={id}>
-      <ConversationRow item={item} chat={item.chat!} current={conversation === id} navigate={navigate}>
+      <ConversationRow item={item} chat={item.chat!} project={projectName(props.projects, item.chat!.playground ? '' : item.repo)} current={conversation === id} navigate={navigate}>
         {kids.length > 0 && <button className="fold" aria-expanded={open} aria-label={open ? say('{name} Task 접기', {name: title}) : say('{name} Task 펴기', {name: title})}
           onClick={() => setFolds({...folds, [id]: !open})}><Icon name={open ? 'down' : 'chev'}/></button>}
       </ConversationRow>
       {open && kids.map(t => <TaskRow key={t.id} task={t} at={shows(live, t)} current={t.id === page} sub open={() => navigate(taskPath(t.id, id))}/>)}
     </Fragment>
   }
-  const section = (key: string, name: string, list: Item[], rows: ReactNode) => list.length > 0 && <section key={key}>
+  const section = (key: string, name: string, list: Item[], rows: ReactNode, repo?: string) => list.length > 0 && <section key={key}>
     <div className="shead section"><button type="button" className="sfold" aria-expanded={!closed[key]} onClick={() => setClosed({...closed, [key]: !closed[key]})}>
-      <span>{name}</span>{closed[key] && <span className="n">{list.length}</span>}<Icon name={closed[key] ? 'chev' : 'down'}/></button></div>
+      <span>{name}</span>{closed[key] && <span className="n">{list.length}</span>}<Icon name={closed[key] ? 'chev' : 'down'}/></button>
+      {repo !== undefined && <IconButton name="plus" label={say('{name}에서 새 대화', {name})} onClick={() => props.start(repo)}/>}</div>
     {!closed[key] && rows}</section>
   return <nav className="side" aria-label={say('옆 막대')}>
     <div className="proj">{props.collapse && <IconButton name="sideOn" label={say('옆 막대 접기')} title={tip(say('옆 막대 접기'), 'side')} onClick={props.collapse} />}
       <button type="button" className="projbtn" aria-haspopup="dialog" title={tip(say('프로젝트 고르기'), 'project')} onClick={() => act('project')}>
         <Icon name="folder"/><span>{project ? projectName(props.projects, project) : say('모든 프로젝트')}</span></button>
       {project && <ProjectTaskActions key={project} tasks={items.flatMap(i => i.task ?? i.kids).filter(t => t.repo === project)}/>}
-      {canGroup && <IconButton name="folders" label={say('프로젝트별 묶기')} aria-pressed={grouped} onClick={() => save({grouped: !grouped})}/>}
+      <ViewMenu/>
     </div>
     <button className={'srow big ' + (!current && !conversation && !props.now ? 'cur' : '')} onClick={() => navigate('/')}><Icon name="newc"/><span className="t">{say('새 대화')}</span></button>
     {props.find && <button className="srow" onClick={props.find}><Icon name="search"/><span className="t">{say('찾기')}</span><kbd className="kbd">{keyOf('find', ' ')}</kbd></button>}
@@ -81,8 +78,7 @@ export function Sidebar(props: Props) {
     </div>
     <div className="task-scroll" style={{'--task-id-width': idWidth + 'ch'} as CSSProperties}
       onPointerEnter={e => { if (e.pointerType === 'mouse') setHeld(Object.fromEntries(items.map(i => [i.id, i.at]))) }} onPointerLeave={() => setHeld(undefined)}>
-      {section('pins', say('고정됨'), pinned, pinned.map(row))}
-      {[...groups].map(([repo, list]) => section(repo, grouped && canGroup ? projectName(props.projects, repo) : say('대화'), list, list.map(row)))}
+      {parts.map(p => section(p.key, p.name, p.items, p.items.map(row), p.repo))}
       {section('tasks', 'Task', loose, loose.map(i => <TaskRow key={i.id} task={i.task!} at={i.at} current={i.id === page} open={() => navigate(taskPath(i.id))}/>))}
       {!filter && shown.length < items.length && items.length > props.listing && <button className="srow older" onClick={props.more}>{say('이전 대화 더 보기')}</button>}
       {!chats.length && !loose.length && filter && <p className="dim" role="status">{say('조건에 맞는 대화가 없습니다')}</p>}

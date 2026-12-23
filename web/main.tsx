@@ -487,7 +487,7 @@ function App({desktop}: {desktop: boolean}) {
       <div className="side-wrap" inert={!sideVisible}>
         <Sidebar items={scopedItems} live={attention} conversation={route.now ? '' : route.conversation} now={route.now} listing={listing} more={() => setListing(listing + 20)} project={project} projects={projects?.data || []}
           accounts={accounts?.data?.accounts || []} providers={accounts?.data?.providers || []} current={route.now ? '' : route.id} unread={unread}
-          navigate={navigate} collapse={desktop ? undefined : collapse} find={desktop ? undefined : find} />
+          start={repo => { chooseRepo(repo); navigate('/') }} navigate={navigate} collapse={desktop ? undefined : collapse} find={desktop ? undefined : find} />
       </div>
       {sideVisible && !columns.overlay && <div {...columns.sideGrip}/>}
       <Under value={route.now}><main className="main" inert={drawer || route.now || phone && panelOpen}>

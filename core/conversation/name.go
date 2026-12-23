@@ -21,7 +21,7 @@ func (l *live) name(ctx context.Context) {
 		}
 		if title := checker.Title(ctx, words, answer); title != "" {
 			if err = l.Store.NameConversation(l.c.ID, was, title); err == nil {
-				l.Named()
+				l.Listed()
 			}
 		}
 	}

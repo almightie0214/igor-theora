@@ -45,7 +45,7 @@ type Options struct {
 	// TerminalsChanged tells that a shell tab of the conversation opened or ended.
 	TerminalsChanged func(id string)
 	CleanupChanged   func()
-	Named            func() // a conversation was given a title
+	Listed           func() // what the lists show of a conversation changed without an event
 	TaskStatus       func(context.Context, string) (string, error)
 	RunTask          func(context.Context, string) error
 	StopTask         func(id string) error
@@ -70,6 +70,7 @@ type Engine struct {
 	settings                sync.Mutex
 	rules                   *permission.Rules
 	projects                sync.Mutex
+	leaving                 sync.Mutex // orders what ended turns leave for the lists
 	heads                   map[string]string
 	blocked                 error
 	foldersReady, swept     chan struct{}
@@ -116,8 +117,8 @@ type live struct {
 	stream          []StreamPart
 	thoughts        thoughts
 	progress        Progress
-	turn            Spent  // what the turn took so far
-	nameIt          func() // gives the conversation a title in the background
+	turn            Spent                       // what the turn took so far
+	beside          func(func(context.Context)) // runs work of the session that the next turn does not wait for
 	pausedAt        time.Time
 	cancel          context.CancelCauseFunc
 	approvedTask    *taskArgs
@@ -439,8 +440,8 @@ func (e *Engine) startLocked(c store.Conversation, branch string) {
 		if failed := l.Store.EndLeave(l.c.ID, over); failed != nil {
 			e.Report(lang.Textf("쓰지 않은 허락을 끝내지 못함"), failed)
 		}
-		if !over {
-			l.turnEnded(false)
+		if !over && l.turnEnded(false) {
+			e.wg.Go(func() { e.left(e.ctx, c, l.touched()) })
 		}
 		l.mu.Unlock()
 		if over && !errors.Is(err, errConsoleOff) {
@@ -503,7 +504,7 @@ func (l *live) run(ctx context.Context, branch string) error {
 	spec.Inbox = inbox
 	var beside sync.WaitGroup
 	beside.Go(func() { l.feed(ctx, inbox) })
-	l.nameIt = func() { beside.Go(func() { l.name(ctx) }) }
+	l.beside = func(work func(context.Context)) { beside.Go(func() { work(ctx) }) }
 	result, err := session.Run(ctx, spec)
 	stop()
 	beside.Wait()

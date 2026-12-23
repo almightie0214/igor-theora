@@ -13,6 +13,7 @@ export const modeHelp: Record<Mode,string> = {
   full: say('격리 없이 사용자 권한으로 실행합니다. 셸과 시작 위치 밖 파일 수정은 판정 모델이 확인합니다. 치명적인 작업은 묻습니다.'),
 }
 export type Mode = keyof typeof modes
+export interface Changed { added: number; deleted: number; files: number; /** Of the first two. */ names: string[] }
 export interface Conversation {
   /** Only in the list of live conversations. */
   attention?: Attention
@@ -20,6 +21,8 @@ export interface Conversation {
   // playground: started without a project, in an empty folder of its own (repo).
   playground?: boolean
   id: string; repo: string; title: string; task?: string; status: string; error?: string
+  /** How its last reply starts, and what the last turn left: the branch and what the conversation changed so far. */
+  answer?: string; branch?: string; changed?: Changed
   active_at: string; pinned?: boolean; draft?: boolean; usage: UsageTotals; elapsed_ms: number; mode: Mode; model: Target
 }
 export interface Rule { action: string; target: string; effect: string; project?: string; default?: boolean; locked?: boolean }

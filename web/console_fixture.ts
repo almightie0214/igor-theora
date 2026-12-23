@@ -188,7 +188,7 @@ beforeEach(() => {
     ['/api/models/used', {models: [], problems: {}, effort_candidates: []}], ['/api/conversations/defaults', {mode: 'default',model:null}], ['/api/permissions', {rules: []}],
   ])
   keepDrafts('/api')
-  let settings = {theme: 'system', grouped: false, send: 'enter', reveal: 'word', smooth: true, wrap: false, notify: {ask: {notice: true, sound: false}, done: {notice: true, sound: false}}, notify_when: 'back', notify_words: true, favorites: [],
+  let settings = {theme: 'system', group: 'none', rows: [], send: 'enter', reveal: 'word', smooth: true, wrap: false, notify: {ask: {notice: true, sound: false}, done: {notice: true, sound: false}}, notify_when: 'back', notify_words: true, favorites: [],
     language: 'ko', languages: [{id: 'ko', name: '한국어'}, {id: 'en', name: 'English'}]}
   vi.stubGlobal('EventSource', ConsoleEvents)
   inflight = 0
