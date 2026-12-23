@@ -527,7 +527,7 @@ function App({desktop}: {desktop: boolean}) {
       onDragStart={e => e.dataTransfer.setData(pageDragType, '')}>
       {drawer && <div className="drawer-shade" onClick={collapse}/>}
       <div className="side-wrap" inert={!sideVisible}>
-        <Sidebar items={scopedItems} live={attention} conversation={route.now ? '' : route.conversation} now={route.now} archive={!route.now && route.archive} picks={rows.value.picks.picking && (!route.now || drawer)} listing={listing} more={() => setListing(listing + 20)} project={project} projects={projects?.data || []}
+        <Sidebar items={scopedItems} all={items} live={attention} conversation={route.now ? '' : route.conversation} now={route.now} archive={!route.now && route.archive} picks={rows.value.picks.picking && (!route.now || drawer)} listing={listing} more={() => setListing(listing + 20)} project={project} projects={projects?.data || []}
           accounts={accounts?.data?.accounts || []} providers={accounts?.data?.providers || []} current={route.now ? '' : route.id} unread={unread}
           start={repo => { if (repo !== undefined) chooseRepo(repo); void openNew(repo) }} unsent={unsent?.data ?? []} written={starting && !route.now ? route.start : -1} attach={(id, files) => void attachTo(id, files)} navigate={navigate} collapse={desktop ? undefined : collapse} find={desktop ? undefined : find} />
       </div>

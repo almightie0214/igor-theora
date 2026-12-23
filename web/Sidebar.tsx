@@ -20,7 +20,9 @@ import { useStored } from './useStored'
 import { ViewMenu } from './ViewMenu'
 
 interface Props {
-  items: Item[]; live: Attentions; conversation: string; now: boolean; archive: boolean
+  /** Those of the project, and those of every project. */
+  items: Item[]; all: Item[]
+  live: Attentions; conversation: string; now: boolean; archive: boolean
   /** Rows are picked here, not in the overview over the screen. */
   picks: boolean
   /** How many of the latest are listed. */
@@ -53,7 +55,8 @@ export function Sidebar(props: Props) {
   const later: Section = {key: 'later', name: say('나중에'), items: chats.filter(i => i.at.until)}
   const parts = sections(chats.filter(i => !i.at.until), group, props.projects, place)
   const {put} = useContext(Rows)
-  const drag = useDragging(parts, (ids, to) => void put(ids, to).catch(toastFailure), () => setHeld(undefined))
+  const whole = (key: string) => sections(props.all.filter(i => i.chat).sort((a, b) => byState(place(a), place(b))), group, props.projects, place).find(p => p.key === key)!.items.map(i => i.id)
+  const drag = useDragging(parts, whole, (ids, to) => void put(ids, to).catch(toastFailure), () => setHeld(undefined))
   const files = useFileDrop(props.attach)
   const [removed, setRemoved] = useState<number[]>([])
   const unsent = filter ? [] : props.unsent.filter(u => (!project || u.repo === project) && !removed.includes(u.id))

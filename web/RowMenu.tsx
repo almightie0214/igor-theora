@@ -16,7 +16,7 @@ export type Place = 'side' | 'now' | 'title' | 'bar'
 export const rowOf = (id: string, place: Place) => document.querySelector<HTMLElement>(`[data-${place}="${id}"]`)
 
 /** Where conversations go in the list. What is left out stays; label 0 takes the label off. */
-export interface Placing { pinned?: boolean; label?: number; /** The whole part of the list they are put in. */ order?: string[] }
+export interface Placing { pinned?: boolean; label?: number; /** All that is in the part of the list they are put in, also what the list does not show. */ order?: string[] }
 
 export type Page = 'snooze' | 'label' | 'export'
 const pages: Record<Page, string> = {snooze: say('나중에 다시 보기'), label: say('꼬리표'), export: say('내보내기')}

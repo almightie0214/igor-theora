@@ -224,6 +224,11 @@ func restoreRow(tx *sql.Tx, row archiveRow, columns map[string][]string) error {
 			marks[i] = "(SELECT id FROM item_lifetimes WHERE id=?)"
 		}
 	}
+	if row.Table == "orders" { // The others were put in order without it since: it goes before the one now in its place.
+		if _, err := tx.Exec("UPDATE orders SET place=place+1 WHERE place>=?", row.Values["place"]); err != nil {
+			return err
+		}
+	}
 	query := "INSERT INTO " + row.Table + " SELECT " + strings.Join(marks, ",")
 	if row.Table == "labeled" { // The label may be gone since.
 		query += " WHERE EXISTS(SELECT 1 FROM labels WHERE id=?)"

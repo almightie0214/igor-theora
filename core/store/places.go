@@ -14,7 +14,7 @@ type Label struct {
 }
 
 // Placing says where conversations go in the list. What is left out stays. Label 0 takes the label off, and Order is
-// the whole part of the list they were put in, as the person left it.
+// all of the part of the list they were put in, as the person left it, also what the screen did not show.
 type Placing struct {
 	Pinned *bool    `json:"pinned"`
 	Label  *int64   `json:"label"`

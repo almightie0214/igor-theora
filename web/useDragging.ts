@@ -5,8 +5,9 @@ import type { Section } from './sections'
 import { hideTip } from './Tips'
 
 /** Rows dragged to another place in the list. Among the pinned and under a label the person's own order holds; elsewhere
- * time and state put them in order, so there a row can only stop being pinned or lose its label. */
-export function useDragging(parts: Section[], put: (ids: string[], to: Placing) => void, over: () => void) {
+ * time and state put them in order, so there a row can only stop being pinned or lose its label. The parts are what is
+ * shown, and whole tells all that is in one: what is left out of the list keeps its place between the others. */
+export function useDragging(parts: Section[], whole: (key: string) => string[], put: (ids: string[], to: Placing) => void, over: () => void) {
   const [held, setHeld] = useState('')
   const [spot, setSpot] = useState<{part?: Section; row?: string; after?: boolean}>()
   function find(e: DragEvent) {
@@ -22,8 +23,8 @@ export function useDragging(parts: Section[], put: (ids: string[], to: Placing) 
     const {part, row, after} = find(e)
     if (!held || !takes(part)) return
     e.preventDefault()
-    const order = part?.own ? part.items.map(i => i.id).filter(id => id !== held) : undefined
-    if (order) order.splice(row && row !== held ? order.indexOf(row) + Number(after) : row ? part!.items.findIndex(i => i.id === held) : order.length, 0, held)
+    const all = part?.own ? whole(part.key) : undefined, order = all?.filter(id => id !== held)
+    if (order) order.splice(row && row !== held ? order.indexOf(row) + Number(after) : row ? all!.indexOf(held) : order.length, 0, held)
     const label = /^label:(\d+)$/.exec(part?.key ?? '')
     put([held], {pinned: part?.key === 'pins', order, ...label && {label: Number(label[1])}})
   }

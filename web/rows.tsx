@@ -222,7 +222,7 @@ export function useRows({items, desktop, shown, fold, hideErrors, navigate, arch
       {name: say('이름 바꾸기'), icon: 'pencil', side: sheet ? undefined : keyOf('rename'), run: () => setRenaming({id, place: menu!.place})},
       {name: chat.pinned ? say('고정 풀기') : say('고정'), icon: chat.pinned ? 'unpin' : 'pin', run: async () => {
         await put([id], {pinned: !chat.pinned})
-        const order = chat.place === undefined ? undefined : items.filter(i => i.chat?.pinned).sort((a, b) => (a.chat!.place ?? 1e9) - (b.chat!.place ?? 1e9)).map(i => i.id)
+        const order = chat.place === undefined ? undefined : items.filter(i => i.chat?.pinned && i.chat.place !== undefined).sort((a, b) => a.chat!.place! - b.chat!.place!).map(i => i.id)
         if (chat.pinned) toast(say('고정을 풀었습니다'), () => put([id], {pinned: true, order}))
       }},
       at.until ? {name: say('지금 다시 보기'), icon: 'alarm', run: () => bring(id)} : {name: say('나중에 다시 보기'), icon: 'alarm', page: 'snooze'},
