@@ -19,7 +19,8 @@ import { Busy, listed, listItems, queueOf, Standing, type Attentions } from './a
 import { pageDragType } from './Attachments'
 import type { Conversation } from './conversation'
 import { readOver, readScreen, type Section } from './route'
-import { addTab, begin, blank, cover, go, look, inUse, panelOf, placeOf, readPage, rename, reopen, routeOf, settle, shownTab, shut, usePage, visit, type Layout } from './tabs'
+import { begin, cover, leftAt, look, readPage, settle, usePage, visit } from './page'
+import { addTab, blank, go, inUse, panelOf, placeOf, rename, reopen, routeOf, shownTab, shut, type Layout } from './tabs'
 import { loginNotice, onLoginRequired, type AccountList, type Project, type Task, conversationEndpoint, conversationPath, panelPath, request, taskPath, taskEndpoint } from './api'
 import { theme } from './theme'
 import { Tips } from './Tips'
@@ -190,8 +191,9 @@ function App({desktop}: {desktop: boolean}) {
     const {conversation, id, start} = readScreen(side)
     return conversation ? convList.some(c => c.id === conversation && !c.archived) : id ? allTasks.some(t => t.id === id && !t.archived) : !start || !!unsent?.data?.some(u => u.id === start)
   }
-  const read = !!conversations?.data && !!tasks?.data && !!unsent?.data
-  useLayoutEffect(() => { if (!layout && read) begin(exists) }, [read])
+  const last = useRead<unknown>(leftAt, 0)
+  const read = !!conversations?.data && !!tasks?.data && !!unsent?.data && (!leftAt || !!last)
+  useLayoutEffect(() => { if (!layout && read) begin(exists, last?.data) }, [read])
   const pop = useEffectEvent(() => {
     setOver('')
     columns.setDrawer(false)
@@ -247,6 +249,13 @@ function App({desktop}: {desktop: boolean}) {
     const next = layout?.tabs.flatMap(tab => tab.sides).reduce((next, side) => rename(next, side, readScreen(beside(side)).side), layout)
     if (next && next !== layout) settle(next)
   }, [layout, tasks?.data, conversations?.data])
+  // One that was archived or deleted, here or elsewhere, leaves with its row. One just brought back stays, though the list at hand does not have it yet.
+  const alive = useRef<string[]>([])
+  useEffect(() => {
+    const live = [...convList, ...allTasks].filter(i => !i.archived).map(i => i.id), gone = alive.current.filter(id => !live.includes(id))
+    alive.current = live
+    if (layout && gone.length) leave(gone)
+  }, [tasks?.data, conversations?.data])
   const columns = useColumns(viewWidth, phone, panelOpen)
   const [seenError,setSeenError] = useState('')
   useSeen(visible && now ? [peek] : [], attention, setSeenError)
@@ -261,7 +270,7 @@ function App({desktop}: {desktop: boolean}) {
     else if (!hasWords(draft.read().words)) draft.choose({repo})
   }
   const connectionError = disconnected ? say('다시 연결 중… (놓친 사건만 받음)') : ''
-  const error = tasks?.error || projects?.error || accounts?.error || conversations?.error || unsent?.error || seenError || preferences.error
+  const error = tasks?.error || projects?.error || accounts?.error || conversations?.error || unsent?.error || last?.error || seenError || preferences.error
   const newRepo = project || (draftRepo ?? projects?.data?.[0]?.repo ?? '')
   const repo = chat?.repo || task?.repo || (start.repo ?? newRepo)
   const selectRepo = (chosen: string) => {chooseRepo(chosen); if (project) setProject(chosen)}
@@ -327,7 +336,7 @@ function App({desktop}: {desktop: boolean}) {
     navigate(conversationPath(id) + (query ? '' : '#item-' + event))
   }
   const around: Around = {desktop, phone, drawer, visible, now: now, items, conversations: convList, tasks: allTasks, projects: projects?.data || [], accounts: accounts?.data, attention,
-    listed: !!conversations?.data && !!projects?.data, version, listVersion, detailVersion, connectionError, rows, refresh: refreshAll, seenError: setSeenError, archive, answered}
+    listed: !!conversations?.data && !!tasks?.data && !!projects?.data, version, listVersion, detailVersion, connectionError, rows, refresh: refreshAll, seenError: setSeenError, archive, answered}
   const [slot, setSlot] = useState<HTMLElement | null>(null)
   const cardClose = useRef<HTMLButtonElement>(null), opener = useRef<HTMLElement>(null)
   // A phone sheet makes the conversation inert: while the card sheet is open focus is in it, and when it closes focus

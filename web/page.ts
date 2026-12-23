@@ -1,0 +1,85 @@
+import { useSyncExternalStore } from 'react'
+import { request } from './api'
+import { readOver, readScreen } from './route'
+import { addressOf, blank, go, inUse, isLayout, narrow, panelOf, rename, shownTab, shut, type Layout } from './tabs'
+import { toastFailure } from './Toast'
+
+// The window: its layout once that is known, what lies over it, and the place in the conversation the address names.
+interface Page { layout?: Layout; now: boolean; settings?: ReturnType<typeof readOver>['settings']; hash: string }
+const here = () => location.pathname + location.search
+const covered = () => { const {now, settings} = readOver(); return now || !!settings }
+/** Whether the page wrote the entry of the visited pages that is open, and not the person or the app. */
+const own = () => !!history.state && 'panel' in history.state
+
+/** What this window finds after a reload: its tabs, and as which kind of window it keeps them on the server, empty when it does not. */
+interface Kept { layout: Layout; screen: 'wide' | 'phone' | '' }
+const key = 'theora.layout'
+const kept = JSON.parse(sessionStorage.getItem(key) ?? 'null') as Kept | null
+const reloaded = isLayout(kept?.layout)
+// A wide window opened at one address is for a look at that alone, and does not take the place of the tabs of another.
+const alone = !reloaded && !covered() && location.pathname !== '/' && !history.state
+const screen = reloaded ? kept!.screen : narrow() ? 'phone' : alone ? '' : 'wide'
+/** Where the tabs are read that a window of this kind was last left with, empty when this one starts without them. */
+export const leftAt = reloaded || alone ? '' : '/api/layouts/' + screen
+
+let page: Page = {...readOver(), hash: location.hash, layout: alone ? go(blank, here(), panelOf(here())) : undefined}
+const listeners = new Set<() => void>()
+const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
+export const readPage = () => page
+export const usePage = () => useSyncExternalStore(subscribe, readPage)
+/** Reads the address again after it changed. */
+export function look(layout = page.layout) {
+  page = {...readOver(), hash: location.hash, layout}
+  listeners.forEach(listener => listener())
+}
+
+// What the server has, as far as this window knows, and the save that waits for the person to stop going from one to another.
+let saved = '', waiting = 0
+function save() {
+  clearTimeout(waiting)
+  waiting = 0
+  const body = JSON.stringify(page.layout)
+  if (!page.layout || body === saved) return
+  request('/api/layouts/' + screen, page.layout, undefined, 'PUT', true).then(() => { saved = body }, toastFailure)
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden && waiting) save() })
+
+function show(layout: Layout, hash: string, replace: boolean) {
+  const url = addressOf(layout) + hash, state = {panel: shownTab(layout).panel ?? null}
+  if (here() + location.hash !== url || JSON.stringify(history.state) !== JSON.stringify(state)) history[replace ? 'replaceState' : 'pushState'](state, '', url)
+  put(layout)
+}
+function put(layout: Layout) {
+  sessionStorage.setItem(key, JSON.stringify({layout, screen} satisfies Kept))
+  if (screen) {
+    clearTimeout(waiting)
+    waiting = window.setTimeout(save, 1000)
+  }
+  look(layout)
+}
+/** The person moved. */
+export const visit = (layout: Layout, hash = '', replace = false) => show(layout, hash, replace)
+/** Something changed without the person having gone anywhere. */
+export function settle(layout: Layout) {
+  if (covered()) put(layout)
+  else show(layout, page.layout && inUse(page.layout) === inUse(layout) ? location.hash : '', true)
+}
+export function renamed(from: string, to: string) { if (page.layout) settle(rename(page.layout, from, to)) }
+/** Opens the overview or the settings over the tabs. */
+export function cover(path: string) {
+  if (location.pathname !== path) history.pushState({panel: null}, '', path)
+  look()
+}
+
+// The window finds these tabs again after a reload, and the address is one it can go back to.
+if (page.layout) settle(page.layout)
+
+/** Shows what this window or the last of its kind showed, without what is gone, and then the address the person asked for. */
+export function begin(exists: (side: string) => boolean, last?: unknown) {
+  const from = reloaded ? kept!.layout : last, fits = isLayout(from)
+  let layout = fits ? shut(from, side => !exists(side)).layout : blank
+  if (!covered() && here() !== '/' && (!own() || exists(readScreen(here()).side))) layout = go(layout, here(), own() ? history.state.panel : panelOf(here()))
+  // Tabs that could not be read stay on the server until the person goes somewhere here.
+  saved = JSON.stringify(fits ? from : layout)
+  settle(layout)
+}

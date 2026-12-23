@@ -1,5 +1,4 @@
-import { useSyncExternalStore } from 'react'
-import { readOver, readScreen, type Route } from './route'
+import { readScreen, type Route } from './route'
 
 /** What the person opened in the panel and the request card over it, or that they closed it. */
 export interface Panel { open: boolean; path: string; card?: string }
@@ -9,7 +8,16 @@ export interface Tab { sides: string[]; on: number; panel?: Panel }
 export interface Layout { tabs: Tab[]; at: number }
 
 export const blank: Layout = {tabs: [{sides: ['/'], on: 0}], at: 0}
-const narrow = () => innerWidth < 760
+export const narrow = () => innerWidth < 760
+
+/** Whether what was kept somewhere is a layout this console can show. */
+export function isLayout(value: unknown): value is Layout {
+  const {tabs, at} = (value ?? {}) as Partial<Layout>
+  const known = (path: unknown) => typeof path === 'string' && !!readScreen(path).side
+  const sides = Array.isArray(tabs) ? tabs.flatMap(tab => tab?.sides) : []
+  return Array.isArray(tabs) && !!tabs[at!] && new Set(sides).size === sides.length && sides.every(side => known(side) && readScreen(side).side === side)
+    && tabs.every(({sides, on, panel}) => Array.isArray(sides) && sides.length < 3 && !!sides[on] && (!panel || typeof panel.open === 'boolean' && known(panel.path)))
+}
 
 /** Finds the tab and the side that have an address. An address is open in one place at most. */
 export function placeOf({tabs}: Layout, side: string): [number, number] | undefined {
@@ -117,56 +125,4 @@ export function rename(layout: Layout, from: string, to: string): Layout {
   // A Task keeps its own address behind that of its conversation.
   const path = own && (from.startsWith('/task/') ? to + panel.path : to + panel.path.slice(from.length))
   return {tabs: left.tabs.with(at, {...tab, sides: tab.sides.with(i, to), ...path && {panel: {...panel, path}}}), at: twice ? at : left.at}
-}
-
-// The window: its layout once that is known, what lies over it, and the place in the conversation the address names.
-interface Page { layout?: Layout; now: boolean; settings?: ReturnType<typeof readOver>['settings']; hash: string }
-const key = 'theora.layout'
-const kept = sessionStorage.getItem(key)
-const here = () => location.pathname + location.search
-const covered = () => { const {now, settings} = readOver(); return now || !!settings }
-/** Whether the page wrote the entry of the visited pages that is open, and not the person or the app. */
-const own = () => !!history.state && 'panel' in history.state
-let page: Page = {...readOver(), hash: location.hash, layout: kept ? undefined : covered() ? blank : go(blank, here(), panelOf(here()))}
-const listeners = new Set<() => void>()
-const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
-export const readPage = () => page
-export const usePage = () => useSyncExternalStore(subscribe, readPage)
-/** Reads the address again after it changed. */
-export function look(layout = page.layout) {
-  page = {...readOver(), hash: location.hash, layout}
-  listeners.forEach(listener => listener())
-}
-
-function show(layout: Layout, hash: string, replace: boolean) {
-  const url = addressOf(layout) + hash, state = {panel: shownTab(layout).panel ?? null}
-  if (here() + location.hash !== url || JSON.stringify(history.state) !== JSON.stringify(state)) history[replace ? 'replaceState' : 'pushState'](state, '', url)
-  put(layout)
-}
-function put(layout: Layout) {
-  sessionStorage.setItem(key, JSON.stringify(layout))
-  look(layout)
-}
-/** The person moved. */
-export const visit = (layout: Layout, hash = '', replace = false) => show(layout, hash, replace)
-/** Something changed without the person having gone anywhere. */
-export function settle(layout: Layout) {
-  if (covered()) put(layout)
-  else show(layout, page.layout && inUse(page.layout) === inUse(layout) ? location.hash : '', true)
-}
-export function renamed(from: string, to: string) { if (page.layout) settle(rename(page.layout, from, to)) }
-/** Opens the overview or the settings over the tabs. */
-export function cover(path: string) {
-  if (location.pathname !== path) history.pushState({panel: null}, '', path)
-  look()
-}
-
-// The window finds these tabs again after a reload, and the address is one it can go back to.
-if (page.layout) settle(page.layout)
-
-/** Shows what the window showed before it was read again, without what is gone, and then the address the person asked for. */
-export function begin(exists: (side: string) => boolean) {
-  let layout = shut(JSON.parse(kept!), side => !exists(side)).layout
-  if (!covered() && here() !== '/' && (!own() || exists(readScreen(here()).side))) layout = go(layout, here(), own() ? history.state.panel : panelOf(here()))
-  settle(layout)
 }

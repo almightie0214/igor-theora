@@ -123,6 +123,11 @@ CREATE TABLE IF NOT EXISTS starts (
     mode TEXT NOT NULL,
     model TEXT NOT NULL CHECK(json_valid(model))
 );
+-- The tabs a window of this kind was last left with, for the next one that opens without an address.
+CREATE TABLE IF NOT EXISTS layouts (
+    screen TEXT PRIMARY KEY NOT NULL CHECK(screen IN ('wide','phone')),
+    body TEXT NOT NULL CHECK(json_valid(body))
+);
 CREATE TABLE IF NOT EXISTS todos (
     conversation_id TEXT NOT NULL REFERENCES conversations(id),
     position INTEGER NOT NULL,

@@ -3,7 +3,7 @@ import { errorText, request, conversationEndpoint, startPath } from './api'
 import type { Target } from './ChatModel'
 import type { PanelComment } from './Code'
 import type { Mode } from './conversation'
-import { renamed } from './tabs'
+import { renamed } from './page'
 import { say } from './text'
 import { toast } from './Toast'
 

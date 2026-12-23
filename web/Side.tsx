@@ -184,9 +184,11 @@ export function Side({around, route, draft, repo, selectRepo, kept, keep, dismis
     panel: (conv || route.id || panelOpen) && togglePanel, toggleTerminal: !!conv && toggleTerminal,
     ...Object.fromEntries(conversationViews(conv, view).map(({key}) => [key, () => chooseView(key)])),
   })
+  const failed = error || detail?.error
+  const unknown = around.listed && !(conv ? around.conversations : allTasks).some(i => i.id === (conv || route.id))
   return <section className="main on" ref={root}>
     {canvasError && <ErrorBand stage={say('캔버스에 넣기')} text={canvasError}/>}
-    {(error || detail?.error) && <div className="banner err" role="alert">{error || detail?.error}</div>}
+    {failed && <div className="banner err" role="alert">{unknown ? say('이 콘솔에 없는 주소입니다') : failed}</div>}
     {conv && !view && !error && <LoadingChat/>}
     {view && <Chat view={view} finding={finding} setFinding={setFinding} accounts={around.accounts} tasks={tasks} current={panelOpen && !cardOpen ? route.id : ''} openFile={openFile} visual={visualActions} open={chooseTask}
       filesVersion={filesVersion} navigate={navigate} jumpToWord={jumpToWord}
