@@ -39,11 +39,6 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 .conv { position: relative; display: flex; align-items: center }
 .conv .srow { flex: 1 }
 .conv .pen { width: 13px; height: 13px; color: var(--muted) }
-.conv .pin { opacity: 0 }
-.conv:is(:hover,:focus-within) .pin, .conv .pin[aria-pressed=true] { opacity: 1 }
-@media (hover: none) { .conv .pin { opacity: 1 } }
-.conv:has(.archive-menu) .srow { background: var(--hover) }
-.menu.archive-menu { box-shadow: 0 6px 20px rgb(0 0 0/.16) }
 .fold { position: absolute; inset: 0 auto 0 4px; width: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; display: grid; place-items: center }
 .fold:hover { background: var(--hover); color: var(--ink) }
 /* muted text on a selected row drops below 4.5:1 in light mode */

@@ -1,4 +1,4 @@
-// Package judge decides whether the trusted task or human request authorizes an action.
+// Package judge asks the judge models whether the trusted task or human request authorizes an action, and what to call a conversation.
 package judge
 
 import (
@@ -87,19 +87,34 @@ func (c Checker) Network(ctx context.Context, work string, commands []string, ho
 }
 
 // evaluate's text says why there are no scores, or which targets failed before the one that gave them.
-func (c Checker) evaluate(ctx context.Context, state any, questions map[string]question) (scores, config.Target, *lang.Text) {
+func (c Checker) evaluate(ctx context.Context, state any, questions map[string]question) (values scores, by config.Target, detail *lang.Text) {
+	by, detail = c.first(ctx, func(t config.Target) (err error) {
+		values, err = c.score(ctx, t, state, questions)
+		return err
+	})
+	return values, by, detail
+}
+
+// errOnlyJudges passes over a model that scores and cannot write.
+var errOnlyJudges = errors.New("judge-only model")
+
+// first asks the judge models in turn until one answers. Its text says why none did, or which failed before that one.
+func (c Checker) first(ctx context.Context, ask func(config.Target) error) (config.Target, *lang.Text) {
 	roles, err := provider.ReadCheckedRoles(c.Home)
 	if err != nil {
-		return nil, config.Target{}, lang.Textf("판정 실패: %w", err)
+		return config.Target{}, lang.Textf("판정 실패: %w", err)
 	}
 	if len(roles.Judge) == 0 {
-		return nil, config.Target{}, lang.Textf("판정 실패: 판정 대상 없음")
+		return config.Target{}, lang.Textf("판정 실패: 판정 대상 없음")
 	}
 	var failures lang.List
 	for _, t := range roles.Judge {
-		values, err := c.score(ctx, t, state, questions)
+		err := ask(t)
+		if err == errOnlyJudges {
+			continue
+		}
 		if ctx.Err() != nil {
-			return nil, config.Target{}, lang.Textf("판정 취소됨")
+			return config.Target{}, lang.Textf("판정 취소됨")
 		}
 		id := t.Provider + "/" + t.Model
 		if err != nil {
@@ -124,11 +139,11 @@ func (c Checker) evaluate(ctx context.Context, state any, questions map[string]q
 			c.Problems.latest.Delete(id)
 		}
 		if len(failures) > 0 {
-			return values, t, lang.Textf("앞선 판정 실패: %w", failures)
+			return t, lang.Textf("앞선 판정 실패: %w", failures)
 		}
-		return values, t, nil
+		return t, nil
 	}
-	return nil, config.Target{}, lang.Textf("판정 실패: %w", failures)
+	return config.Target{}, lang.Textf("판정 실패: %w", failures)
 }
 
 type scores map[string]*float64

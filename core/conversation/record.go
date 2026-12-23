@@ -127,6 +127,7 @@ func (l *live) recordIdle(interrupted bool) {
 	l.stream = nil
 	l.preparing = false
 	stopped := interrupted && !l.tidying
+	answered := !interrupted && !l.tidying && l.turn.Model != ""
 	if err := l.Store.EndLeave(l.c.ID, stopped); err != nil {
 		l.cancel(err)
 	}
@@ -147,6 +148,9 @@ func (l *live) recordIdle(interrupted bool) {
 		l.status("idle", "기다림")
 	}
 	l.mu.Unlock()
+	if answered {
+		l.nameIt()
+	}
 	select {
 	case l.wake <- struct{}{}:
 	default:

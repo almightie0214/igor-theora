@@ -17,6 +17,7 @@ import './overview.css'
 import { Permission } from './Permission'
 import { usePreferences } from './preferences'
 import { QuestionCard } from './Question'
+import { canSettle, Rename, RowButton, Rows, useRow } from './rows'
 import { say } from './text'
 import { useRead } from './useRead'
 import { useStored } from './useStored'
@@ -128,16 +129,24 @@ function NewWork({repo, projects, chosen, navigate, refresh}: {repo: string; pro
       pick={value => { chosen(value); back() }} close={back}/></Suspense>}</>
 }
 
+function Row({item, open, press, children}: {item: Item; open: boolean; press: () => void; children: ReactNode}) {
+  return <tr className={'nr' + (open ? ' open' : '')} data-now={item.id} tabIndex={0} aria-expanded={open} aria-keyshortcuts={item.chat && 'F2'} onClick={press} {...useRow(item.id, 'now', !!item.chat)}>
+    {children}<td className="ra"><RowButton id={item.id} place="now"/></td></tr>
+}
+
 /** Every conversation and Task by its state, where the person answers without opening them.
  * It lies over the screen it was opened from, which stays as it was. */
-export function Overview({items, live, open, setOpen, projects, repo, selectRepo, inert, children, ...around}: Around & {
+export function Overview({items, live, open, setOpen, projects, repo, selectRepo, settle, archive, inert, children, ...around}: Around & {
   items: Item[]; live: Attentions; projects: Project[]
   /** The row that is open. What it only tells counts as seen from then on. */
   open: string; setOpen: (id: string) => void
   /** Where new work starts, unless another project is picked here. */
   repo: string; selectRepo: (repo: string) => void
+  /** Marks all of these as seen, and archives those that are conversations. */
+  settle: (rows: Item[]) => void; archive: (rows: Item[]) => void
   inert: boolean; children: ReactNode
 }) {
+  const {renaming, archiving} = useContext(Rows)
   const main = useRef<HTMLElement>(null)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => main.current?.focus(), [])
@@ -208,23 +217,26 @@ export function Overview({items, live, open, setOpen, projects, repo, selectRepo
     return item.chat ? <OpenedChat {...around} item={item} answered={answered} sent={close} close={close} link={link}/> : <div className="iopen"><div>{item.at.line}</div><div className="oacts">{link}</div></div>
   }
   const sortBy = (column: Column) => setSort(by !== column ? [column, starts(column)] : way === starts(column) ? [column, -way] : ['', 1])
-  const width = Object.keys(columns).length + 1
+  const width = Object.keys(columns).length + 2
   return <main className="main overview" tabIndex={-1} ref={main} inert={inert} aria-label={say('현황')}>
     {children}
     <div className="nowbar"><NewWork {...{repo, projects, navigate}} chosen={selectRepo} refresh={around.refresh}/></div>
     <div className="nowbody" ref={box}><VisibleClock active={items.some(i => i.at.state === 'work')}>
       {groups.length ? <div className="ntable"><table><thead><tr>{(Object.entries(columns) as [Column, string][]).map(([column, name]) =>
-        <th key={column} className={count(column)} aria-sort={by !== column ? 'none' : way > 0 ? 'ascending' : 'descending'}><button type="button" onClick={() => sortBy(column)}>{name}{by === column && <Icon name={way > 0 ? 'up' : 'down'}/>}</button></th>)}<th/></tr></thead>
+        <th key={column} className={count(column)} aria-sort={by !== column ? 'none' : way > 0 ? 'ascending' : 'descending'}><button type="button" onClick={() => sortBy(column)}>{name}{by === column && <Icon name={way > 0 ? 'up' : 'down'}/>}</button></th>)}<th colSpan={2}/></tr></thead>
         {groups.map(({state, rows}) => {
           const shut = folded.includes(state), n = rows.filter(({item}) => item.at.state === state).length
+          const looked = rows.map(({item}) => item).filter(canSettle), idle = rows.map(({item}) => item).filter(i => i.chat && i.at.state === 'seen')
           return <tbody key={state}><tr className="grp"><th colSpan={width} scope="rowgroup"><div><button type="button" className="sfold" aria-expanded={!shut} onClick={() => setFolded(shut ? folded.filter(s => s !== state) : [...folded, state])}>
-            {states[state]}<span className="n">{n || ''}</span><Icon name={shut ? 'chev' : 'down'}/></button></div></th></tr>
+            {states[state]}<span className="n">{n || ''}</span><Icon name={shut ? 'chev' : 'down'}/></button>
+            {state === 'wait' && looked.length > 0 && <button type="button" className="btn" onClick={() => settle(looked)}>{say('모두 확인함으로')}</button>}
+            {state === 'seen' && idle.length > 0 && <button type="button" className="btn" onClick={() => archive(idle)}>{say('모두 보관')}</button>}</div></th></tr>
             {!shut && rows.map(({item, under}) => <Fragment key={item.id}>
-              <tr className={'nr' + (item.id === open ? ' open' : '')} data-now={item.id} tabIndex={0} aria-expanded={item.id === open} onClick={() => show(item.id === open ? '' : item.id)}>
-                <td className={'nm' + (under ? ' under' : '')}><div><Dot at={item.at}/>{item.chat || item.task
+              <Row item={item} open={item.id === open} press={() => show(item.id === open ? '' : item.id)}>
+                <td className={'nm' + (under ? ' under' : '')}><div><Dot at={item.at}/>{renaming?.id === item.id && renaming.place === 'now' ? <Rename id={item.id} title={item.title} place="now"/> : item.chat || item.task
                   ? <button type="button" className="nmb" tabIndex={-1} onClick={e => go(e, item)}>{item.task && <><span className="task-id">{item.id}</span> </>}{item.title}</button> : <span className="nmb">{item.title}</span>}</div></td>
                 <td className="c">{project(item)}</td><td className="c">{model(item)}</td><td className="c amount"><Took item={item}/></td><td className="c amount">{tokens(item) > 0 && compact(tokens(item))}</td>
-                <td className={'says' + code(item.at)}>{item.at.line}</td></tr>
+                <td className={'says' + code(item.at)}>{archiving.includes(item.id) ? say('보관 중') : item.at.line}</td></Row>
               {item.id === open && <tr className="openrow"><td colSpan={width}>{item.chat || item.task ? opened(item) : <div className="iopen"><div>{item.at.line}</div></div>}</td></tr>}
             </Fragment>)}</tbody>
         })}</table></div> : <p className="dim nonow">{say('조건에 맞는 대화가 없습니다')}</p>}

@@ -37,6 +37,11 @@
 .ntable .says { max-width: 0; width: 40%; color: var(--muted) }
 .ntable .says.mono { font: 11.5px var(--mono) }
 .ntable .amount { text-align: right; font-variant-numeric: tabular-nums }
+.ntable .ra { padding: 0 4px; text-align: right }
+.frame .ntable .ra .ib { width: 26px; min-width: 26px; height: 26px }
+@media (hover: hover) { .ntable .nr:not(:hover, :focus-within) .ra .ib:not([aria-expanded=true]) { opacity: 0 } }
+@media (hover: none) { .ntable .ra .ib { display: none } }
+.frame .grp .btn { min-height: 0; height: 22px; padding: 0 6px; font-size: 12px }
 .nmb { overflow: hidden; text-overflow: ellipsis; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; white-space: nowrap }
 button.nmb { cursor: pointer }
 button.nmb:hover { text-decoration: underline; text-underline-offset: 3px }
@@ -66,6 +71,8 @@ button.nmb:hover { text-decoration: underline; text-underline-offset: 3px }
   .ntable .nm { max-width: none; font-size: 14px }
   .ntable .nr .under { padding-left: 16px }
   .ntable .nr .says { grid-column: 1; width: auto; max-width: none; padding-left: 15px }
+  .ntable .nr .ra { grid-column: 2; grid-row: 1 / 3; align-self: center }
+  .frame .grp .btn { min-height: 32px }
   .iopen { padding: 4px 4px 12px 15px }
   .reply textarea, .newwork input { min-height: 44px; font-size: 16px }
   .reply textarea { padding-block: 12px }

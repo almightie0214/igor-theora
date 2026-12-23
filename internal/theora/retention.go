@@ -62,6 +62,56 @@ func (a *consoleAPI) holdItem(id string, shared bool) func() {
 	}
 }
 
+func (a *consoleAPI) archiveRoutes(mux *http.ServeMux) {
+	for route, fn := range map[string]endpoint{
+		"POST /api/tasks/{id}/archive":         a.whenReady(a.archiveRequest),
+		"POST /api/conversations/{id}/archive": a.whenReady(a.archiveRequest),
+		"GET /api/archives":                    a.archives,
+		"PUT /api/archives/settings":           a.archiveSettings,
+		"POST /api/archives": a.whenReady(a.changeArchives(func(ctx context.Context, item store.ArchiveItem) error {
+			return a.archiveItem(ctx, item, false)
+		})),
+		"POST /api/archives/restore": a.changeArchives(a.restoreItem),
+		"POST /api/archives/delete":  a.deleteArchives,
+	} {
+		mux.HandleFunc(route, a.jsonHandler(fn))
+	}
+}
+
+// changeArchives archives or restores several items and says which ones it did. One at work or waiting for an answer
+// stays as it is, and a failure of one does not keep the others from going.
+func (a *consoleAPI) changeArchives(change func(context.Context, store.ArchiveItem) error) endpoint {
+	one := func(ctx context.Context, id string) error {
+		defer a.lockItem(id)()
+		item, err := a.db.ArchiveItem(id)
+		if err != nil {
+			return err
+		}
+		return change(ctx, item)
+	}
+	return func(r *http.Request) (any, error) {
+		var body itemList
+		if err := decode(r, &body, 1<<20); err != nil {
+			return nil, err
+		}
+		var failed lang.List
+		done := []string{}
+		for _, id := range body.IDs {
+			if err := one(r.Context(), id); err == nil {
+				done = append(done, id)
+			} else if !errors.Is(err, errActive) {
+				failed = append(failed, err)
+			}
+		}
+		a.settingsChanged()
+		result := map[string]any{"done": done}
+		if len(failed) > 0 {
+			result["error"] = a.language().Error(failed)
+		}
+		return result, nil
+	}
+}
+
 func (a *consoleAPI) archives(r *http.Request) (any, error) {
 	days, err := a.db.ArchiveDays()
 	if err != nil {
@@ -131,15 +181,25 @@ func (a *consoleAPI) openItem(r *http.Request) error {
 	if refresh {
 		return &apiError{409, lang.Errorf("보관된 항목")}
 	}
+	err = a.restoreItem(r.Context(), item)
+	if err == nil {
+		a.settingsChanged()
+	}
+	return err
+}
+
+func (a *consoleAPI) restoreItem(ctx context.Context, item store.ArchiveItem) error {
+	if item.ArchivedAt == "" {
+		return nil
+	}
 	p, err := itemPaths(a.home, item)
 	if err != nil {
 		return err
 	}
-	if err = p.restore(r.Context(), a.db, item.PackHash); err != nil {
+	if err = p.restore(ctx, a.db, item.PackHash); err != nil {
 		return lang.Errorf("%s 되살리기 실패: %w", item.ID, err)
 	}
 	a.attend(item.ID)
-	a.settingsChanged()
 	return nil
 }
 

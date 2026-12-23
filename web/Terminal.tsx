@@ -27,8 +27,10 @@ const keys: [string, string, string][] = [['Esc', '\x1b', 'Esc'], ['Tab', '\t', 
   ['←', '\x1b[D', say('왼쪽')], ['↑', '\x1b[A', say('위')], ['↓', '\x1b[B', say('아래')], ['→', '\x1b[C', say('오른쪽')]]
 
 const css = (el: Element, name: string) => getComputedStyle(el).getPropertyValue(name).trim()
+// The terminal draws its own scrollbar: the letters' colour in the strengths the page's bars have, as two hex digits after it.
 const themeOf = (el: Element) => ({background: css(el, '--recess'), foreground: css(el, '--ink'), cursor: css(el, '--ink'),
-  cursorAccent: css(el, '--recess'), selectionBackground: css(el, '--sel')})
+  cursorAccent: css(el, '--recess'), selectionBackground: css(el, '--sel'),
+  scrollbarSliderBackground: css(el, '--ink') + '2b', scrollbarSliderHoverBackground: css(el, '--ink') + '57', scrollbarSliderActiveBackground: css(el, '--ink') + '57'})
 
 /** One tab's screen: xterm over the console's WebSocket. A read-only screen shows a command's output. */
 function Screen({url, readOnly, phone, finding, closeFind, press, onEnd}: {

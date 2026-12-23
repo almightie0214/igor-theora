@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -58,6 +59,22 @@ func (a *consoleAPI) attachFile(r *http.Request) (any, error) {
 		f, err = a.conversations.AttachFile(r.Context(), r.PathValue("id"), name, data)
 	}
 	return f, clientError(err)
+}
+
+func (a *consoleAPI) renameConversation(r *http.Request) (any, error) {
+	var b struct{ Title string }
+	if err := decode(r, &b, 4096); err != nil {
+		return nil, err
+	}
+	title := strings.Join(strings.Fields(b.Title), " ")
+	if title == "" {
+		return nil, &apiError{400, lang.Errorf("대화 이름이 비어 있습니다")}
+	}
+	err := a.db.RenameConversation(r.PathValue("id"), title)
+	if err == nil {
+		a.publishList()
+	}
+	return okResult(err)
 }
 
 func (a *consoleAPI) pinConversation(r *http.Request) (any, error) {

@@ -71,6 +71,8 @@ interface Controls {
   togglePanel?: () => void
   panelButton: Ref<HTMLButtonElement>
   title?: string
+  /** The box the title is being changed in, which takes its place. */
+  rename?: ReactNode
   standing?: Attention
   /** How many the button beside the search goes round. */
   waiting: number
@@ -113,8 +115,9 @@ export function TitleBar({controls}: {controls?: Controls}) {
       <TitleButton label={say('뒤로')} disabled={!window.navigation?.canGoBack} onClick={() => history.back()}><Icon name="back"/></TitleButton>
       <TitleButton label={say('앞으로')} disabled={!window.navigation?.canGoForward} onClick={() => history.forward()}><Icon name="arrow"/></TitleButton>
     </>}
+    {controls?.rename}
     <div data-region="caption">
-      {app?.stopping ? <strong role="status">{app.stopping}</strong> : controls?.title && <><strong>{controls.title}</strong><Standing at={controls.standing}/></>}
+      {app?.stopping ? <strong role="status">{app.stopping}</strong> : controls?.title && <>{!controls.rename && <strong>{controls.title}</strong>}<Standing at={controls.standing}/></>}
     </div>
     {controls && <>
       <NextButton {...controls}/>

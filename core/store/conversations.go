@@ -100,9 +100,7 @@ func (s *Store) CreateConversation(repo, task, parentDir, mode string, model con
 	}
 	c.Repo = fileio.NormalizedPath(repo)
 	c.Task, c.Mode, c.Model, c.Status = task, mode, model, "preparing"
-	title, _, _ := strings.Cut(first.Body, "\n")
-	runes := []rune(strings.TrimSuffix(title, "\r"))
-	c.Title = string(runes[:min(40, len(runes))])
+	c.Title = firstTitle(first.Body)
 	err = s.write(func(tx *sql.Tx) error {
 		if mode == "" {
 			if err := tx.QueryRow("SELECT coalesce((SELECT mode" + latestConversation + "),'default')").Scan(&c.Mode); err != nil {
@@ -152,8 +150,7 @@ func (s *Store) CreateConversation(repo, task, parentDir, mode string, model con
 
 const conversationColumns = `SELECT c.id,c.repo,coalesce(c.task_id,''),c.title,c.created_at,c.active_at,c.seen_at,c.mode,c.model,c.dir,
  coalesce(c.archived_status,s.role,'preparing'),iif(s.role='error',s.summary,''),coalesce(s.recorded_at,c.created_at),coalesce(a.summary,''),
- iif(s.role='error',s.recorded_at>c.seen_at,coalesce(a.recorded_at>c.seen_at,0) AND NOT EXISTS(
-  SELECT 1 FROM events WHERE conversation_id=c.id AND role='human' AND kind='turn' AND id>a.id)),
+ iif(s.role='error',s.recorded_at>c.seen_at,coalesce(a.recorded_at>c.seen_at,0)),
  EXISTS(SELECT 1 FROM pins WHERE conversation_id=c.id),EXISTS(SELECT 1 FROM drafts WHERE conversation_id=c.id AND place='input'),
  (SELECT ` + usageTotals + ` FROM usage WHERE conversation_id=c.id),
  (SELECT coalesce(sum(data->>'$.ms'),0) FROM events WHERE conversation_id=c.id AND role='done'),c.opened_at,c.archived FROM conversation_list c

@@ -1,6 +1,7 @@
 package main_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -122,6 +123,10 @@ func checkQuestionCard(t *testing.T, s *chatSession, told notice) {
 	s.call("POST", "/api/seen", map[string]any{"ids": []string{v.ID}}, 200)
 	if again := s.waitAttention(s.events, s.path, "wait"); again != at {
 		t.Fatalf("list after a look: %+v", again)
+	}
+	// Archiving many at once leaves it out.
+	if out := s.call("POST", "/api/archives", map[string]any{"ids": []string{v.ID}}, 200); string(bytes.TrimSpace(out)) != `{"done":[]}` {
+		t.Fatalf("archived a question: %s", out)
 	}
 	if told != (notice{"/c/" + v.ID, "답을 기다림 · " + v.Title, at.Line}) {
 		t.Fatalf("notice outside the console: %+v", told)

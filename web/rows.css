@@ -1,0 +1,21 @@
+/* What the rows of the list beside the screens and of the overview have in common: the button, the menu and the name being changed. */
+.rowacts { position: absolute; right: 2px; top: 2px; display: none; border-radius: 6px }
+.frame .rowacts .ib { width: 24px; min-width: 24px; height: 24px }
+.conv:has(.rowacts [aria-expanded=true]) .srow { background: var(--hover) }
+@media (hover: hover) {
+  .rowacts { display: flex }
+  .conv:not(:hover, :focus-within) .rowacts { opacity: 0 }
+  .conv:is(:hover, :focus-within) .srow:has(~ .rowacts) > :is(.r, .dot, .bang) { visibility: hidden }
+  .conv:is(:hover, :focus-within) .srow:has(~ .rowacts) .t { margin-right: 28px }
+}
+.menu.rowmenu { position: fixed; z-index: 40; min-width: 216px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 8px); overflow: auto; box-shadow: 0 8px 28px rgb(0 0 0/.18) }
+.rowmenu .r { font-variant-numeric: tabular-nums }
+/* On a phone it comes up from the bottom edge, with what it is about above it. */
+.menu.rowmenu.sheetpop { inset: auto 0 0 !important; max-width: none; max-height: 86dvh; padding-bottom: env(safe-area-inset-bottom); border-radius: 16px 16px 0 0; box-shadow: 0 -10px 40px rgb(0 0 0/.3) }
+.sheetpop .about { padding: 14px 16px 8px; border-bottom: 1px solid var(--line); font-size: 15px; font-weight: 600; overflow-wrap: anywhere }
+.rename { width: 100%; height: 28px; margin: 0; padding: 0 8px 0 31px; border: 1px solid var(--accent-fg); border-radius: 6px; background: var(--raised); color: var(--ink); font: 13px var(--sans); outline: 0 }
+.titlebar .rename { width: min(420px, 40vw); padding: 0 8px; user-select: text }
+.head .rename { width: min(420px, 100%); padding: 0 8px }
+.ptop .rename { flex: 1; min-width: 0; height: 36px; padding: 0 8px }
+.ntable .rename { height: 26px; padding: 0 6px }
+@media (max-width: 759.98px) { .conv .rename { height: 44px } }

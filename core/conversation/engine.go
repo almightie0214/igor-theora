@@ -45,6 +45,7 @@ type Options struct {
 	// TerminalsChanged tells that a shell tab of the conversation opened or ended.
 	TerminalsChanged func(id string)
 	CleanupChanged   func()
+	Named            func() // a conversation was given a title
 	TaskStatus       func(context.Context, string) (string, error)
 	RunTask          func(context.Context, string) error
 	StopTask         func(id string) error
@@ -115,7 +116,8 @@ type live struct {
 	stream          []StreamPart
 	thoughts        thoughts
 	progress        Progress
-	turn            Spent // what the turn took so far
+	turn            Spent  // what the turn took so far
+	nameIt          func() // gives the conversation a title in the background
 	pausedAt        time.Time
 	cancel          context.CancelCauseFunc
 	approvedTask    *taskArgs
@@ -499,11 +501,12 @@ func (l *live) run(ctx context.Context, branch string) error {
 	defer stop()
 	inbox := make(chan []session.Message)
 	spec.Inbox = inbox
-	done := make(chan struct{})
-	go func() { defer close(done); l.feed(ctx, inbox) }()
+	var beside sync.WaitGroup
+	beside.Go(func() { l.feed(ctx, inbox) })
+	l.nameIt = func() { beside.Go(func() { l.name(ctx) }) }
 	result, err := session.Run(ctx, spec)
 	stop()
-	<-done
+	beside.Wait()
 	if cause := context.Cause(life); cause != nil {
 		return cause
 	}

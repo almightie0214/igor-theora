@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -63,6 +64,11 @@ func ModelHandler(t *testing.T, answer Answer) http.HandlerFunc {
 		// Like a provider without an effort catalog, accept every measured level.
 		if req.Instructions == codex.ProbeInstructions {
 			WriteModelResponse(t, w, Text("OK"))
+			return
+		}
+		// A judge model also names a conversation after its first answer, which no test's script counts.
+		if strings.HasPrefix(req.Instructions, "대화 하나의 제목을 짓는다.") {
+			WriteModelResponse(t, w, Text("Named"))
 			return
 		}
 		res, err := answer(r, req)

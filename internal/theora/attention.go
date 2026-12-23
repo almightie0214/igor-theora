@@ -35,13 +35,23 @@ func (a *consoleAPI) progressChanged(id string) {
 	a.attend(id)
 }
 
-// seeItems marks conversations and Tasks as seen.
+type itemList struct {
+	IDs []string `json:"ids"`
+}
+
+// seeItems marks conversations and Tasks as seen, and unseeItems has them wait for the person again.
 func (a *consoleAPI) seeItems(r *http.Request) (any, error) {
-	var body struct {
-		IDs []string `json:"ids"`
-	}
+	return changeItems(r, a.conversations.See)
+}
+
+func (a *consoleAPI) unseeItems(r *http.Request) (any, error) {
+	return changeItems(r, a.conversations.Unsee)
+}
+
+func changeItems(r *http.Request, change func(ids ...string) error) (any, error) {
+	var body itemList
 	if err := decode(r, &body, 1<<20); err != nil {
 		return nil, err
 	}
-	return okResult(a.conversations.See(body.IDs...))
+	return okResult(change(body.IDs...))
 }

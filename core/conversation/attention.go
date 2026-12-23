@@ -109,6 +109,14 @@ func (e *Engine) See(ids ...string) error {
 	return e.Attend(ids...)
 }
 
+// Unsee has the last answer of the conversations and the last end of the Tasks wait for the person again.
+func (e *Engine) Unsee(ids ...string) error {
+	if err := e.Store.Unsee(ids); err != nil {
+		return err
+	}
+	return e.Attend(ids...)
+}
+
 // readAttention reads the items of ids and those that show the same news, or all of them without any.
 func (e *Engine) readAttention(ids []string) (map[string]Attention, error) {
 	conversations, tasks, err := e.Store.Attended(ids)

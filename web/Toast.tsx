@@ -3,7 +3,7 @@ import { errorText } from './api'
 import { copyWords } from './icons'
 import { say } from './text'
 
-interface Notice { text: string; undo?: () => unknown; gone?: () => void }
+interface Notice { text: string; undo?: () => unknown; gone?: () => void; failed?: true }
 let shown: Notice | undefined
 const listeners = new Set<() => void>()
 function show(next?: Notice) {
@@ -18,6 +18,9 @@ const subscribe = (listener: () => void) => { listeners.add(listener); return ()
  * it runs when the notice leaves without being undone. */
 export const toast = (text: string, undo?: () => unknown, gone?: () => void) => show({text, undo, gone})
 
+/** Says why something asked for was not done. */
+export const toastFailure = (e: unknown) => show({text: errorText(e), failed: true})
+
 /** Copies words where no button can show that it was done. */
 export const copyAndSay = (...words: Parameters<typeof copyWords>) =>
   copyWords(...words).then(() => toast(say('복사했습니다')), () => toast(say('클립보드에 복사할 수 없음')))
@@ -27,7 +30,7 @@ export function Toast() {
   const [held, setHeld] = useState(false)
   useEffect(() => {
     if (!notice || held) return
-    const timer = setTimeout(() => show(), notice.undo ? 6000 : 2600)
+    const timer = setTimeout(() => show(), notice.undo || notice.failed ? 6000 : 2600)
     return () => clearTimeout(timer)
   }, [notice, held])
   useEffect(() => {
@@ -40,7 +43,7 @@ export function Toast() {
     if (shown) shown.gone = undefined
     setHeld(false)
     show()
-    try { await back?.() } catch (e) { toast(errorText(e)) }
+    try { await back?.() } catch (e) { toastFailure(e) }
   }
   return <div role="status">{notice && <div className="toast" onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}
     onFocus={() => setHeld(true)} onBlur={() => setHeld(false)}>

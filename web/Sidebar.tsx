@@ -12,7 +12,6 @@ import { say } from './text'
 import { useStored } from './useStored'
 
 interface Props {
-  archive: (id: string) => Promise<void>
   items: Item[]; live: Attentions; conversation: string; now: boolean
   /** How many of the latest are listed. */
   listing: number; more: () => void
@@ -55,7 +54,7 @@ export function Sidebar(props: Props) {
   function row(item: Item) {
     const {id, title, kids} = item, open = folds[id] ?? conversation === id
     return <Fragment key={id}>
-      <ConversationRow item={item} chat={item.chat!} current={conversation === id} navigate={navigate} archive={props.archive}>
+      <ConversationRow item={item} chat={item.chat!} current={conversation === id} navigate={navigate}>
         {kids.length > 0 && <button className="fold" aria-expanded={open} aria-label={open ? say('{name} Task 접기', {name: title}) : say('{name} Task 펴기', {name: title})}
           onClick={() => setFolds({...folds, [id]: !open})}><Icon name={open ? 'down' : 'chev'}/></button>}
       </ConversationRow>

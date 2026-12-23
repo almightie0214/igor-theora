@@ -75,6 +75,7 @@ func (a *consoleAPI) routes() http.Handler {
 	mux := http.NewServeMux()
 	a.conversationRoutes(mux)
 	a.terminalRoutes(mux)
+	a.archiveRoutes(mux)
 	mux.HandleFunc("GET /api/desktop/events", a.output.stream)
 	mux.HandleFunc("POST /api/desktop/shutdown", a.shutdownConsole)
 	routes := map[string]endpoint{
@@ -111,16 +112,12 @@ func (a *consoleAPI) routes() http.Handler {
 		"GET /api/projects":                             a.projects,
 		"GET /api/tasks":                                a.listTasks,
 		"GET /api/tasks/{id}":                           a.open(func(r *http.Request) (any, error) { return a.db.ConsoleDetail(r.Context(), r.PathValue("id")) }),
-		"POST /api/tasks/{id}/archive":                  a.whenReady(a.archiveRequest),
-		"POST /api/conversations/{id}/archive":          a.whenReady(a.archiveRequest),
-		"GET /api/archives":                             a.archives,
-		"PUT /api/archives/settings":                    a.archiveSettings,
-		"POST /api/archives/delete":                     a.deleteArchives,
 		"GET /api/tasks/{id}/sessions/{sid}/transcript": a.transcript,
 		"GET /api/tasks/{id}/sessions/{sid}/reports":    a.reports,
 		"GET /api/tasks/{id}/file-path":                 a.look(a.filePath),
 		"GET /api/tasks/{id}/diff":                      a.diff,
 		"POST /api/seen":                                a.seeItems,
+		"POST /api/unseen":                              a.unseeItems,
 		"POST /api/tasks/{id}/run": func(r *http.Request) (any, error) {
 			return map[string]bool{"ok": true}, a.startDetached(r.Context(), r.PathValue("id"))
 		},

@@ -35,7 +35,7 @@ import { keepUnder, readRoute, readUnder, screenKey, type Section } from './rout
 import { errorText, loginNotice, onLoginRequired, type AccountList, type Project, type Task, conversationEndpoint, conversationPath, panelPath, request, taskPath, isRunning, taskEndpoint } from './api'
 import { theme } from './theme'
 import { Tips } from './Tips'
-import { Toast, toast } from './Toast'
+import { Toast, toast, toastFailure } from './Toast'
 import { ring } from './sound'
 import { Loading, LoadingChat } from './Loading'
 import { connectEvents, streamParts, type StreamPart } from './events'
@@ -55,6 +55,7 @@ import { McpSettings } from './McpSettings'
 import { SkillSettings } from './SkillSettings'
 import { NotifySettings } from './NotifySettings'
 import { Overview } from './Overview'
+import { canWait, Rename, Rows, useRows } from './rows'
 import { TokenUsage } from './TokenUsage'
 import type { Detail } from './detail'
 import { IconButton } from './icons'
@@ -206,7 +207,9 @@ function App({desktop}: {desktop: boolean}) {
   const selected = detail?.data?.summary || allTasks.find(t => t.id === route.id)
   const scoped = project ? allTasks.filter(t => t.repo === project) : allTasks
   const appErrors = useDesktop()?.errors
-  const items = useMemo(() => listItems(convList, allTasks, appErrors || [], attention), [conversations?.data, tasks?.data, appErrors, attention])
+  // Errors of the app that were settled and can still be brought back.
+  const [settledErrors, setSettledErrors] = useState<string[]>([])
+  const items = useMemo(() => listItems(convList, allTasks, appErrors || [], attention).filter(i => !settledErrors.includes(i.id)), [conversations?.data, tasks?.data, appErrors, attention, settledErrors])
   const scopedItems = project ? items.filter(i => i.repo === project) : items
   const unread = scopedItems.filter(i => i.at.state === 'wait').length
   // Every project counts here: a browser tab stands for the whole console.
@@ -358,28 +361,37 @@ function App({desktop}: {desktop: boolean}) {
   const repo = view?.repo || selected?.repo || newRepo
   const selectRepo = (chosen: string) => {chooseRepo(chosen); if (project) setProject(chosen)}
   const repoName = view?.playground ? say('플레이그라운드') : projects?.data?.find(p => p.repo === repo)?.name || repo.split(/[\\/]/).pop()
-  const chatTitle = view?.title || convList.find(c => c.id === conv)?.title || route.conversation || (route.id ? route.id+' '+(selected?.title || '') : say('새 대화'))
+  const title = convList.find(c => c.id === conv)?.title || view?.title
+  const chatTitle = title || route.conversation || (route.id ? route.id+' '+(selected?.title || '') : say('새 대화'))
   const titleTask = !conv || (phone && routeOpen && !cardOpen) ? selected : undefined
   const refreshAll = () => {refresh(); refreshChat(); refreshDetail(); setListVersion(v=>v+1)}
-  async function archive(kind: 'task' | 'conversation', id: string) {
-    const endpoint = kind === 'task' ? taskEndpoint(id) : conversationEndpoint(id)
-    await request(endpoint + '/archive', {})
+  /** Leaves the screen that shows one of these, also under the overview. Returns the way back. */
+  function leave(ids: string[]) {
     const current = readRoute(), here = current.now ? readUnder().path : location.pathname + location.search
-    const shown = (kind === 'task' ? current.id : current.conversation) === id
+    if (!ids.includes(current.conversation) && !ids.includes(current.id)) return () => {}
     const show = (path: string) => {
       if (!readRoute().now) return navigate(path)
       keepUnder({path, state:{}})
       applyRoute()
     }
-    if (shown) show('/')
+    show('/')
+    return () => show(here)
+  }
+  async function archive(kind: 'task' | 'conversation', id: string) {
+    const endpoint = kind === 'task' ? taskEndpoint(id) : conversationEndpoint(id)
+    await request(endpoint + '/archive', {})
+    const back = leave([id])
     refreshArchives()
     toast(kind === 'task' ? say('{id} Task를 보관했습니다', {id}) : say('‘{name}’ 대화를 보관했습니다', {name: convList.find(c => c.id === id)?.title || id}), async () => {
       // Opening an archived one brings it back.
       await request(endpoint)
       refreshArchives()
-      if (shown) show(here)
+      back()
     })
   }
+  const rows = useRows({items, desktop, shown: route.now ? [] : [conv, openTask], fold: ids => { if (ids.includes(peek)) setPeek('') }, navigate, leave, refresh: refreshArchives,
+    archive: id => archive('conversation', id), hideErrors: (ids, hide) => setSettledErrors(now => hide ? [...now, ...ids] : now.filter(id => !ids.includes(id)))})
+  const renaming = rows.value.renaming?.place === 'title' && rows.value.renaming.id === conv && <Rename id={conv} title={title || ''} place="title"/>
   const cleanupError = health?.data?.cleanup_error && <div><ErrorBand stage={say('자료 정리')} text={health.data.cleanup_error}/>{health.data.grants?.map(g => <div key={g.ticket} className="cleanup-grant source-text"><code>{g.path}</code><GrantAccess {...g}/></div>)}</div>
   const notices = <>
     <DesktopStatus/>
@@ -408,13 +420,15 @@ function App({desktop}: {desktop: boolean}) {
   useActions({
     find, findAction: () => toggle('actions'), findFile: !!view && !route.now && (() => toggle('files')),
     project: () => toggle('projects'),
-    archive: !!view && !route.now && standing?.state !== 'work' && !standing?.ask && (() => void archive('conversation', view.id).catch(e => toast(errorText(e)))),
+    archive: !!view && !route.now && standing?.state !== 'work' && !standing?.ask && (() => void archive('conversation', view.id).catch(toastFailure)),
+    rename: !!view && !route.now && (() => rows.value.rename(conv, 'title')),
+    unsettle: !route.now && items.some(i => i.id === (conv || openTask) && canWait(i)) && (() => void rows.unsettle([conv || openTask]).catch(toastFailure)),
     newChat: () => navigate('/'), now: toggleNow,
     next,
     prevArea: () => moveArea(-1), nextArea: () => moveArea(1),
     side: sideVisible ? collapse : openSidebar, panel: panelToggle, toggleTerminal: !!conv && !route.now && toggleTerminal,
     ...!route.now && Object.fromEntries(views.map(v => [v.key, () => chooseView(v.key)])),
-    settings: () => navigate('/settings/general'), keys: () => toggle('keys'), guide: () => toggle('guide'),
+    settings: () => navigate('/settings/general'), notices: () => navigate('/settings/notify'), keys: () => toggle('keys'), guide: () => toggle('guide'),
   })
   // A question for the assistant goes in the message box, after what is there; the person sends it.
   function ask(question: string, about: File) {
@@ -460,18 +474,18 @@ function App({desktop}: {desktop: boolean}) {
     panelDetail ? <Panel accounts={accounts?.data?.accounts || []} key={route.id} quick={quick} picker={picker(taskChoice(panelDetail.summary))} detail={panelDetail} route={route} version={detailVersion}
       navigate={navigate} archive={() => archive('task',route.id)} close={desktop ? undefined : togglePanel} connectionError={connectionError} refresh={refreshAll}/> :
     <><header className="phead"><span className="panel-load" role="status">{detail?.error}</span>{closePanel}</header>{quick}{!detail?.error && <Loading label={say('Task를 읽는 중…')}/>}</>
-  return <InternationalizationProvider locale={locale} messages={{'ko-KR': koKR}}><Theme theme={theme} mode={mode}><PreferencesContext value={preferences}>
+  return <InternationalizationProvider locale={locale} messages={{'ko-KR': koKR}}><Theme theme={theme} mode={mode}><PreferencesContext value={preferences}><Rows value={rows.value}>
     {desktop && <TitleBar controls={{
       sideVisible, toggleSide:sideVisible ? collapse : openSidebar, find,
       panelOpen, togglePanel:panelToggle,
-      panelButton:cardClose, title:route.now ? say('현황') : (titleTask ?? view)?.title, standing, waiting:queue.length, next,
+      panelButton:cardClose, title:route.now ? say('현황') : titleTask?.title ?? title, rename:renaming, standing, waiting:queue.length, next,
     }}/>}
     <div className={['frame', panelOpen ? '' : 'closed', sideVisible ? '' : 'side-hidden', route.now ? 'covered' : '', columns.overlay ? 'overlay-side' : '', columns.dragging ? 'dragging' : ''].join(' ')}
       style={columns.style}
       onDragStart={e => e.dataTransfer.setData(pageDragType, '')}>
       {drawer && <div className="drawer-shade" onClick={collapse}/>}
       <div className="side-wrap" inert={!sideVisible}>
-        <Sidebar archive={id => archive('conversation', id)} items={scopedItems} live={attention} conversation={route.now ? '' : route.conversation} now={route.now} listing={listing} more={() => setListing(listing + 20)} project={project} projects={projects?.data || []}
+        <Sidebar items={scopedItems} live={attention} conversation={route.now ? '' : route.conversation} now={route.now} listing={listing} more={() => setListing(listing + 20)} project={project} projects={projects?.data || []}
           accounts={accounts?.data?.accounts || []} providers={accounts?.data?.providers || []} current={route.now ? '' : route.id} unread={unread}
           navigate={navigate} collapse={desktop ? undefined : collapse} find={desktop ? undefined : find} />
       </div>
@@ -479,7 +493,7 @@ function App({desktop}: {desktop: boolean}) {
       <Under value={route.now}><main className="main" inert={drawer || route.now || phone && panelOpen}>
         <header className={phone ? 'ptop' : 'head'}>{!desktop && !sideVisible && <IconButton name="side" label={say('옆 막대 열기')} title={tip(say('옆 막대 열기'), 'side')} onClick={openSidebar}/>}
           {(!phone || desktop) && repoName && <span className="crumb">{repoName}</span>}
-          <h1 className={desktop && (titleTask ?? view)?.title ? 'visually-hidden' : 'ttl'}>{chatTitle}</h1>
+          {!desktop && renaming || <h1 className={desktop && (titleTask ?? view)?.title ? 'visually-hidden' : 'ttl'}>{chatTitle}</h1>}
           {!desktop && !phone && <Standing at={standing}/>}
           {health?.data?.cleaning && <span className="cleaning" role="status"><Busy/>{say('샌드박스 정리 중')}</span>}
           <div className="meta">{view && !phone && <>{chatTasks.length > 0 && <span>{say('Task {n}개', {n: chatTasks.length})}</span>}<TokenUsage usage={view.usage}/></>}
@@ -514,6 +528,7 @@ function App({desktop}: {desktop: boolean}) {
         </Keep>}
       </aside></Under>
       {route.now && <Overview items={listed(scopedItems, listing)} live={attention} open={peek} setOpen={setPeek} inert={drawer} projects={projects?.data || []} repo={newRepo} selectRepo={selectRepo}
+        settle={list => void rows.settleAll(list).catch(toastFailure)} archive={list => void rows.archiveAll(list).catch(toastFailure)}
         accounts={accounts?.data} version={version} navigate={navigate} refresh={refreshAll}>
         {!desktop && (phone || !sideVisible) && <header className={phone ? 'ptop' : 'head'}>{!sideVisible && <IconButton name="side" label={say('옆 막대 열기')} title={tip(say('옆 막대 열기'), 'side')} onClick={openSidebar}/>}<h1 className="ttl">{say('현황')}</h1></header>}
         {notices}
@@ -534,9 +549,10 @@ function App({desktop}: {desktop: boolean}) {
         over === 'projects' ? <Projects projects={projects?.data || []} chosen={project} none={{name: say('모든 프로젝트'), icon: 'folders'}} pick={selectProject} close={() => setOver('')}/> :
         <Find start={over} conversations={convList} tasks={scoped} projects={projects?.data || []} repo={view?.repo || ''} openFile={openFile} close={() => setOver('')} navigate={navigate}/>}</Suspense>}
       <Tips/>
+      {rows.rowMenu}
     </div>
     <Toast/>
-  </PreferencesContext></Theme></InternationalizationProvider>
+  </Rows></PreferencesContext></Theme></InternationalizationProvider>
 }
 // Only the main window's login carries this fragment. Keep it in that top-level
 // browsing context across reloads, never in shared storage or subsequent links.
