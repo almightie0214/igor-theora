@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { conversationEndpoint, request } from './api'
 import type { View } from './conversation'
 import { streamParts, watchChat, type StreamPart } from './events'
+import { withoutNext } from './NextWords'
 import { useRead } from './useRead'
 
 /** Reads a conversation and what goes on in it while it is on the screen. Its reader is made anew for another one. */
@@ -54,5 +55,6 @@ export function useChat(id: string) {
     })
     return () => { clearTimeout(recoveryTimer.current); leave() }
   }, [id])
-  return {view, error: chat?.error, live: live ?? view?.stream ?? [], commandOutput, refresh, version, agentsVersion, terminalsVersion, reviewVersion}
+  const parts = live ?? view?.stream, shown = useMemo(() => parts?.map(p => ({...p, text: withoutNext(p.text)})) ?? [], [parts])
+  return {view, error: chat?.error, live: shown, commandOutput, refresh, version, agentsVersion, terminalsVersion, reviewVersion}
 }

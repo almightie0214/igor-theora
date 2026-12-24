@@ -40,13 +40,13 @@ interface SidePanelProps {
   commented: Set<string>; addComment: (c: PanelComment, ask?: string) => void; mention: (words: string) => void
   navigate: (path: string) => void; openFile: (path: string, line?: number) => void; shellLines: (open: (kind: string) => void) => Line[]
   swap: (item: string, path: string, line?: number, chosen?: boolean) => void
-  toChat: (call?: number) => void; jumpToWord: (seq: number) => void; toCanvas: VisualActions['toCanvas']
+  toChat: (call?: number) => void; jumpToWord: (seq: number) => void; visual: VisualActions
   archive: () => Promise<void>; refresh: () => void; asking: Asking; models: ChatModels
 }
 
 /** What stands in front in the panel, and over it the card that waits for an answer. */
 export function SidePanel({around, view, tasks, front, low = false, detail, detailError, card, shells, chatVersion, agentsVersion, filesVersion, reviewVersion,
-  commented, addComment, mention, navigate, openFile, shellLines, swap, toChat, jumpToWord, toCanvas, archive, refresh, asking, models}: SidePanelProps) {
+  commented, addComment, mention, navigate, openFile, shellLines, swap, toChat, jumpToWord, visual, archive, refresh, asking, models}: SidePanelProps) {
   const {phone} = around, conv = view?.id ?? '', box = useRef<HTMLDivElement>(null)
   useScrolled(box, front?.path ?? '')
   const shown = () => {
@@ -56,7 +56,7 @@ export function SidePanel({around, view, tasks, front, low = false, detail, deta
       case 'agents': return view && <AgentPanel view={view} version={chatVersion + '/' + agentsVersion} compact={phone} chat={toChat} go={navigate}/>
       // The canvas is read again whenever its board changes, here or in another tab.
       case 'canvas': return <Canvas conversation={front.conversation} version={view?.canvas.rev ?? 0} frame={front.frame} add={addComment}/>
-      case 'visual': return <VisualView conversation={front.conversation} id={front.visual} toCanvas={toCanvas}/>
+      case 'visual': return <VisualView conversation={front.conversation} id={front.visual} pick={visual.pick} toCanvas={visual.toCanvas}/>
       case 'plan': return <PlanView conversation={front.conversation} event={front.plan} commented={commented} add={addComment}
         choose={id => navigate(panelPath(front.conversation, 'plan', {id}))}/>
       case 'file': return <FileView view={view} conversation={front.conversation} path={front.file} line={front.line} to={front.to} low={low} version={filesVersion} commented={commented} add={addComment} mention={mention}

@@ -170,7 +170,8 @@ func (l *live) recordItem(ev session.Event) error {
 	}
 	switch item.Kind {
 	case "message":
-		err := l.Store.ConversationEvent(l.c.ID, "assistant", "turn", store.Line(item.Text, 140), map[string]int64{"offset": ev.Offset})
+		text, _ := splitNext(item.Text)
+		err := l.Store.ConversationEvent(l.c.ID, "assistant", "turn", store.Line(text, 140), map[string]int64{"offset": ev.Offset})
 		l.mu.Lock()
 		l.stream = nil
 		l.mu.Unlock()

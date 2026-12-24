@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -122,6 +123,10 @@ func readTodos(db queryer, id string) ([]Todo, error) {
 func (s *Store) Todos(id string) ([]Todo, error) { return readTodos(s.db, id) }
 func (s *Store) SetTodos(id string, items []Todo, human bool) error {
 	return s.write(func(tx *sql.Tx) error {
+		before, err := readTodos(tx, id)
+		if err != nil {
+			return err
+		}
 		if err := putTodos(tx, id, items); err != nil {
 			return err
 		}
@@ -132,8 +137,24 @@ func (s *Store) SetTodos(id string, items []Todo, human bool) error {
 				return err
 			}
 		}
-		return conversationEvent(tx, id, role, "todo", fmt.Sprintf("할 일 %d개", len(items)), stamp(), items)
+		if err := conversationEvent(tx, id, role, "todo", fmt.Sprintf("할 일 %d개", len(items)), stamp(), items); err != nil {
+			return err
+		}
+		if title := begun(before, items); title != "" && !human {
+			return conversationEvent(tx, id, "chapter", "turn", title, stamp(), struct{}{})
+		}
+		return nil
 	})
+}
+
+// begun is the one of several things to do that the assistant turned to. The chat shows it as the title of what follows.
+func begun(before, after []Todo) string {
+	for _, t := range after {
+		if len(after) > 1 && t.Status == "doing" && !slices.ContainsFunc(before, func(was Todo) bool { return was.Status == "doing" && was.Body == t.Body }) {
+			return t.Body
+		}
+	}
+	return ""
 }
 
 func putTodos(tx *sql.Tx, id string, items []Todo) error {

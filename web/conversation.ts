@@ -103,8 +103,11 @@ export interface GrantRequest {ticket: string; path: string; tree: boolean}
 export interface Answering {provider: string; model: string; account: string}
 /** Why the conversation stopped: how a model request failed, and the accounts that could not answer. */
 export interface Failure {kind?: string; /** An account that could have answered cannot be held to reading. */ held?: boolean; accounts?: {provider: string; account: string; kind: string; opens_at?: string}[]; /** What brings back the files that were being put back. */ undo?: number}
+/** What the person may want to say after an answer. apart: it is about something else, for a conversation of its own. */
+export interface NextWord { text: string; apart?: boolean }
 export interface Item {
   starred?: boolean
+  next?: NextWord[]
   id: number; kind: string; text?: string; looking?: string; seq?: number; images?: string[]; files?: {name: string; url: string}[]; task?: string; recorded_at: string
   grants?: GrantRequest[]; message_id?: number; delivered_at?: string; withdrawn?: boolean; calls?: ToolCall[]; data?: Pending | Answer
   /** The end of a turn. */
@@ -121,8 +124,8 @@ export interface Item {
 export interface Todo {body: string; status: 'todo' | 'doing' | 'done'; source_seq?: number}
 /** A turn that changed files; its backup holds them as they were before. */
 export interface TurnStart {seq: number; at: string}
-/** starts: it began a turn, to which the person can go back. */
-export interface WordOutline {seq: number; summary: string; answer: string; recorded_at: string; starts?: boolean}
+/** starts: it began a turn, to which the person can go back. chapters: the things to do that the assistant turned to after it. */
+export interface WordOutline {seq: number; summary: string; answer: string; recorded_at: string; starts?: boolean; chapters?: {event: number; title: string}[]}
 export interface View extends LiveConversation {
   words: WordOutline[]
   /** What the turn is at. working_since leaves out waits for the person; tokens are what it took so far. */

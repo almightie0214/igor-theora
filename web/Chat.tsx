@@ -3,7 +3,7 @@ import type { Target } from './ChatModel'
 import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { conversationEndpoint, conversationPath, endReason, errorText, isRunning, isStopped, panelPath, request, taskEndpoint, type AccountList, type Task } from './api'
-import { decisions, taskDot, type Answer, type Item, type Pending, type Spent, type ToolCall, type View } from './conversation'
+import { decisions, taskDot, type Answer, type Item, type NextWord, type Pending, type Spent, type ToolCall, type View } from './conversation'
 import { ForkedOff, forkLines, forkOff, Forks } from './fork'
 import { Blocked, Fresh, Packed, Switched } from './ChatLines'
 import { useNow } from './Quota'
@@ -33,6 +33,7 @@ import { usePlace } from './usePlace'
 import { useRead } from './useRead'
 import { ChatFind, type Finding } from './ChatFind'
 import { ChatOutline } from './ChatOutline'
+import { NextWords } from './NextWords'
 import type { AddComment } from './Code'
 import type { StreamPart } from './events'
 import { usePreferences, workLevels } from './preferences'
@@ -90,10 +91,10 @@ function Notice({item,task,open}: {item: Item; task?: Task; open: (id:string) =>
 export type CardContent = {id: string; title: string; body: ReactNode}
 export type CardPanelProps = {setCard: (content?: CardContent) => void; openCard: (id: string) => void}
 
-/** What a drawing in the chat can do: open big in the panel, or go on the canvas. */
 /** Opens a question on the side, about words if there are any. `barred` says why nothing can be asked. */
 export interface Asking { ask: (quote?: string) => void; barred: string }
-export interface VisualActions { open: (v: Visual) => void; toCanvas: (v: Visual) => void }
+/** What a drawing in the chat can do: put what the person picks in it in the message box, open big in the panel, or go on the canvas. */
+export interface VisualActions { pick: (v: Visual, text: string) => void; open: (v: Visual) => void; toCanvas: (v: Visual) => void }
 
 function Elapsed({at}: {at: string}) {
   return <span>{ago(at, useNow())}</span>
@@ -122,13 +123,13 @@ const AnswerMenu = ({text,last,address,starred,star,again,on,note}: {text: strin
     ...last === undefined ? [] : [{name: say('마지막 답만 복사'), icon: 'copy', run: () => copyAndSay(last)} satisfies Line],
     {name: say('메시지 주소 복사'), icon: 'link', run: () => copyLink(address)}]], note)}/>
 
-export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,open,visual,stream,commandOutput,refresh,anchor,jump,jumpToWord,navigate,filesVersion,addComment,asking}: {
+export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,open,visual,stream,commandOutput,refresh,anchor,jump,jumpTo,navigate,filesVersion,addComment,asking,take}: {
   /** Whether it is in sight, and whether something in it waits for the person. */
   shown: boolean; news: boolean
-  addComment: AddComment; asking: Asking; finding?: Finding; setFinding: (finding?: Finding) => void
+  addComment: AddComment; asking: Asking; take: (word: NextWord) => void; finding?: Finding; setFinding: (finding?: Finding) => void
   commandOutput: string
   visual?: VisualActions; view: View; accounts?: AccountList; tasks: Task[]; current: string; open: (id:string) => void; stream: StreamPart[]; refresh: () => void; anchor: string; jump: number
-  jumpToWord: (seq: number) => void; navigate: (path: string) => void; filesVersion: string
+  jumpTo: (place: string) => void; navigate: (path: string) => void; filesVersion: string
 }) {
   const {go} = useContext(Leads)
   const [older,setOlder] = useState<Item[]>([])
@@ -289,7 +290,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
       }
     }
     if (it.kind === 'assistant' && !line) run.push(it)
-    else if (line || it.kind !== 'tools' || isOpen(turn) || it.calls?.some(c => visual && c.visual || c.request)) closeRun()
+    else if (line || it.kind !== 'tools' && it.kind !== 'chapter' || isOpen(turn) || it.calls?.some(c => visual && c.visual || c.request)) closeRun()
   }
   closeRun()
   const textOf = (it?: Item) => it ? (passage.get(it) ?? [it]).map(part => part.text || '').join('\n\n') : ''
@@ -315,6 +316,8 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
   const again: Line[] = working || view.pending || !lastWord || (answered ? answered.seq !== lastWord.seq : items.some(it => it.seq === lastWord.seq)) ? [] : [
     {name: say('다시 받기'), icon: 'refresh', run: () => answerAgain()}, {name: say('다른 모델로 다시 받기'), icon: 'cube', side: <Icon name="chev"/>, run: () => setPicking('model')}]
   const knows = !working && !view.pending && items.findLast(it => it.kind === 'assistant' || it.kind === 'fresh')?.kind === 'assistant'
+  // How to go on stands under the last answer until something is said after it.
+  const next = !working && !view.pending && !view.sent.length && items.findLast(it => ['human','assistant','fresh','rewind'].includes(it.kind))?.next
   useActions({carry: knows && !!view.context && (() => void forkOff(view.id,undefined,go).catch(toastFailure)), fresh: knows && (() => void startFresh(view.id).catch(toastFailure))})
   function messageMeta(it: Item) {
     const starred = (passage.get(it) ?? [it]).some(isStarred)
@@ -352,7 +355,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
         const changes = turn?.seq != null && changed.has(turn.seq) ? (path: string) => navigate(panelPath(view.id,'changes',{range: 'turn:' + turn.seq!, path})) : undefined
         return <>{turn && isOpen(turn) && <Steps calls={it.calls || []} place={{conversation: view.id, repo: view.repo, changes}}/>}
           {(it.calls || []).filter(c => c.request).map(c => <Blocked call={c} conversation={view.id} answer={passes.get(c.id)} refresh={refresh} key={c.id}/>)}
-          {visual && drawings.map(v => <div className="msg" key={v.id}><VisualFigure conversation={view.id} visual={v} big={() => visual.open(v)} toCanvas={() => visual.toCanvas(v)}/></div>)}</>
+          {visual && drawings.map(v => <div className="msg" key={v.id}><VisualFigure conversation={view.id} visual={v} pick={text => visual.pick(v,text)} big={() => visual.open(v)} toCanvas={() => visual.toCanvas(v)}/></div>)}</>
       }
       case 'task': return <button className="tline" onClick={() => open(it.task!)} aria-current={current === it.task || undefined} title={t ? t.title+' · '+taskStatus(t) : it.task}>
         <i className={'dot '+(t ? taskDot(t) : 'ring neu')}/><b>{it.task}</b><span className="tt"><span>{t?.title}</span>{t && t.repo !== view.repo && <span className="task-project"> · {t.repo.split(/[\\/]/).pop()}</span>}</span>
@@ -361,6 +364,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
       case 'notice': return <Notice item={it} task={tasks.find(t => it.text?.startsWith(t.id+' '))} open={open}/>
       case 'compact': return <Packed item={it} conversation={view.id}/>
       case 'switch': return <Switched item={it} accounts={accounts}/>
+      case 'chapter': return <div className="chapter">{hideSecrets(it.text ?? '')}</div>
       case 'fresh': return <Fresh item={it} conversation={view.id}/>
       case 'rewind': return <Rewound item={it} conversation={view.id}/>
       case 'question': {
@@ -446,6 +450,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
         {/* What opens under the pointer grows down from there, so the page does not follow its end. */}
         <div onClickCapture={e => {if ((e.target as Element).closest('.toolsum,.wk,.hid,.packed')) bottom.current = false}}>{error && <button className="btn" onClick={() => void previous()}>{say('{error} · 다시 읽기', {error})}</button>}
           {drawn}
+          {next && <NextWords words={next} take={take}/>}
           {view.sent.map(it => <div key={'sent-'+it.seq}>{content(it,undefined,true)}</div>)}
           {/* Each message the agent writes between tool calls is its own paragraph, with when it began. */}
           {stream.map((p,i) => <div className="msg" key={i}><LiveMarkdown text={p.text}/><ReadAloud text={p.text} ended={p.ended !== undefined}/><span className="message-meta">
@@ -453,7 +458,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
           {working && <Working view={view} last={commandOutput} navigate={navigate}/>}
         </div>
       </div>
-      {!!view.words.length && <ChatOutline chat={chat} words={view.words} loaded={humans.length} changed={changed} jump={jumpToWord} fold={fold}/>}
+      {!!view.words.length && <ChatOutline chat={chat} words={view.words} loaded={humans.length} changed={changed} jump={jumpTo} fold={fold}/>}
       <Selected chat={chat} add={(quote,text='') => addComment({path:'',line:0,range:'',quote,text})} ask={asking.ask}/>
       {finding && <ChatFind key={finding.n} chat={chat} finding={finding} first={items[0]?.id ?? 0} more={more} load={() => void previous(200)} close={() => {
         setFinding()

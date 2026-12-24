@@ -10,13 +10,14 @@ import { hideTip, ownTip } from './Tips'
 export const unmarked = (text: string) => text.replace(/[*`#>|]/g,'').replace(/\s+/g,' ')
 const bare = (text: string) => unmarked(text).trim()
 
-/** Finds the way in a long chat: a rail with a tick for each word of the person, the list of them, and a line at the top
+/** Finds the way in a long chat: a rail with a tick for each word of the person and a short one for each thing to do begun after it, the list of them, and a line at the top
  * with the word whose answer is being read once it has scrolled away. */
-export function ChatOutline({chat, words, loaded, changed, jump, fold}: {
-  chat: RefObject<HTMLDivElement | null>; words: WordOutline[]; loaded: number; changed: Set<number>; jump: (seq: number) => void
+export function ChatOutline({chat, words, loaded, changed, jump: jumpTo, fold}: {
+  chat: RefObject<HTMLDivElement | null>; words: WordOutline[]; loaded: number; changed: Set<number>; jump: (place: string) => void
   /** What shuts the work of a word's answer, when it is open. */
   fold: (seq: number) => (() => void) | undefined
 }) {
+  const jump = (seq: number) => jumpTo('word-'+seq)
   const [open,setOpen] = useState(false)
   const [active,setActive] = useState<number>()
   const [passed,setPassed] = useState<number>()
@@ -79,10 +80,13 @@ export function ChatOutline({chat, words, loaded, changed, jump, fold}: {
     jump(seqs[to])
   }
   useActions({prevWord: () => step(-1), nextWord: () => step(1)})
-  const ticks = useMemo(() => words.map(({seq,summary,answer}) => {
-    const {onPointerOver,onPointerLeave} = ownTip(<><b>{bare(summary)}</b>{bare(answer)}</>, {look:'peek',beside:true})
-    return <span key={seq} data-seq={seq} aria-current={seq === active ? 'location' : undefined} className={changed.has(seq) ? 'changed' : ''} onPointerOver={onPointerOver} onPointerLeave={onPointerLeave}/>
-  }), [words,active,changed])
+  const ticks = useMemo(() => {
+    // A press goes there.
+    const tip = (...about: Parameters<typeof ownTip>) => {const {onPointerOver,onPointerLeave} = ownTip(...about); return {onPointerOver,onPointerLeave}}
+    return words.flatMap(({seq,summary,answer,chapters}) => [
+      <span key={seq} data-place={'word-'+seq} aria-current={seq === active ? 'location' : undefined} className={changed.has(seq) ? 'changed' : ''} {...tip(<><b>{bare(summary)}</b>{bare(answer)}</>, {look:'peek',beside:true})}/>,
+      ...chapters?.map(({event,title}) => <i key={'c'+event} data-place={'item-'+event} {...tip(title, {beside:true})}/>) ?? []])
+  }, [words,active,changed])
   function close() {
     rail.current?.focus({preventScroll:true})
     setOpen(false)
@@ -96,10 +100,10 @@ export function ChatOutline({chat, words, loaded, changed, jump, fold}: {
     <button ref={rail} className="outline-rail" aria-label={say('채팅 이력 바로가기')} aria-expanded={open}
       onFocus={e => {if (e.currentTarget.matches(':focus-visible')) setOpen(true)}}
       onClick={e => {
-        const tick = (e.target as Element).closest<HTMLElement>('[data-seq]')
+        const tick = (e.target as Element).closest<HTMLElement>('[data-place]')
         if (!tick) return setOpen(!open)
         hideTip()
-        jump(Number(tick.dataset.seq))
+        jumpTo(tick.dataset.place!)
       }}>
       {ticks}
     </button>

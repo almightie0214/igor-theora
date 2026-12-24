@@ -154,7 +154,7 @@ function Asked({home, id, around, models, add}: Asking & {id: string; add: (c: P
     }
     if (it.kind === 'human') { said = []; return [mine(it, 'item' + it.id)] }
     if (it.kind === 'assistant') { said.push(it.text ?? ''); return [<div className="msg" key={it.id}><Markdown text={it.text ?? ''}/></div>] }
-    if (it.kind === 'tools') return (it.calls ?? []).flatMap(c => c.visual ? [<div className="msg" key={c.id}><VisualFigure conversation={id} visual={{id: c.id, title: c.visual}}/></div>] : [])
+    if (it.kind === 'tools') return (it.calls ?? []).flatMap(c => c.visual ? [<div className="msg" key={c.id}><VisualFigure conversation={id} visual={{id: c.id, title: c.visual}} pick={text => draft.pick(c.visual!, c.id, text)}/></div>] : [])
     return spent ? [...spent.stopped ? [<div className="flow" key={it.id}><Icon name="stop"/><span>{say('사용자가 멈춤')}</span></div>] : [], ...foot()] : []
   })
   return <div className="side-question">

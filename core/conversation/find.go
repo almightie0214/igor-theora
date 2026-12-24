@@ -43,7 +43,7 @@ func (e *Engine) readSaid(ctx context.Context, m *store.Said) error {
 		return ctx.Err()
 	}
 	item, err := session.ReadItemAt(ctx, filepath.Join(m.Dir, "transcript.jsonl"), m.Offset)
-	m.Text = item.Text
+	m.Text, _ = splitNext(item.Text)
 	return err
 }
 

@@ -114,7 +114,7 @@ func (l *live) visualTools() []session.HarnessTool {
 		return json.Unmarshal(raw, &a)
 	}
 	return []session.HarnessTool{
-		harness("show_visual", "채팅 안에 그림을 보인다. title은 120자 이하 한 줄이다. html은 문서 조각(SVG 포함)이며 외부 주소·네트워크를 쓸 수 없다. 색은 var(--ink), var(--muted), var(--accent), var(--ok), var(--err), var(--line), var(--bg)를 쓴다.",
+		harness("show_visual", "채팅 안에 그림을 보인다. title은 120자 이하 한 줄이다. html은 문서 조각(SVG 포함)이며 외부 주소·네트워크를 쓸 수 없다. 색은 var(--ink), var(--muted), var(--accent), var(--ok), var(--err), var(--line), var(--bg)를 쓴다. 사람이 만져 보고 고르게 하려면 단추나 입력이 부르는 스크립트에서 theora.pick('글')을 부른다. 그 글(2,000자까지)이 사람의 입력창에 붙고, 사람이 보내야 온다. 다시 부르면 앞의 것과 바뀐다.",
 			map[string]any{"title": str, "html": str}, []string{"title", "html"}, func(_ context.Context, raw json.RawMessage) (string, error) {
 				if err := parse(raw); err != nil {
 					return "", err

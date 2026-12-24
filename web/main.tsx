@@ -386,7 +386,7 @@ function App({desktop}: {desktop: boolean}) {
     navigate(conversationPath(id) + (query ? '' : '#item-' + event))
   }
   const around: Around = {desktop, phone, drawer, visible, now, zen, big, plain, widen, items, conversations: convList, tasks: allTasks, projects: projects?.data || [], accounts: accounts?.data, attention,
-    listed: !!conversations?.data && !!tasks?.data && !!projects?.data, version, listVersion, detailVersion, connectionError, rows, refresh: refreshAll, seenError: setSeenError, archive, answered}
+    listed: !!conversations?.data && !!tasks?.data && !!projects?.data, version, listVersion, detailVersion, connectionError, rows, refresh: refreshAll, seenError: setSeenError, archive, answered, openNew}
   const [slot, setSlot] = useState<HTMLElement | null>(null), [lowSlot, setLowSlot] = useState<HTMLElement | null>(null)
   const cardClose = useRef<HTMLButtonElement>(null), opener = useRef<HTMLElement>(null)
   function openCard(side: string, id: string) {

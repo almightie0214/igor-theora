@@ -12,7 +12,7 @@ import (
 // view, on a file of a change (only Path and Range), on a canvas frame or another picture (Canvas or Picture names it;
 // Path and Line are then empty), or on words they selected (only Quote, and no Text when they just quote them). Of names the
 // conversation when the words are an answer in another one, Side says that it was a question on the side, and Plan is the plan
-// they are of.
+// they are of. With Pick the text is what the person picked in Picture, a drawing with that event.
 type Comment struct {
 	Canvas  string `json:"canvas"`
 	Picture string `json:"picture"`
@@ -28,6 +28,7 @@ type Comment struct {
 	Of      string `json:"of"`
 	Side    bool   `json:"side"`
 	Plan    int64  `json:"plan"` // the event that offered the plan they are of
+	Pick    int64  `json:"pick"`
 }
 
 // Spot is a point of a picture, or a box in it when it has a size, in hundredths of the picture's width and height.
@@ -63,14 +64,7 @@ func (c Comment) Valid() bool {
 // String is the comment as the assistant reads it, the one place its form is written.
 func (c Comment) String() string {
 	if c.Canvas != "" || c.Picture != "" {
-		head := "[댓글] 캔버스 " + c.Canvas
-		if c.Picture != "" {
-			head = "[댓글] 그림 " + c.Picture
-		}
-		if c.At != nil {
-			head += " (" + c.At.String() + ")"
-		}
-		return head + "\n\n" + strings.TrimSpace(c.Text)
+		return c.drawing() + "\n\n" + strings.TrimSpace(c.Text)
 	}
 	if c.Path == "" {
 		head := ""
@@ -106,6 +100,21 @@ func (c Comment) String() string {
 	}
 	// The empty line keeps the text out of the quote where the words are drawn as Markdown.
 	return strings.TrimSpace(head + "\n\n" + strings.TrimSpace(c.Text))
+}
+
+// drawing names the canvas frame or the picture a comment is about.
+func (c Comment) drawing() string {
+	head := "[댓글] 캔버스 " + c.Canvas
+	if c.Picture != "" {
+		head = "[댓글] 그림 " + c.Picture
+	}
+	if c.Pick != 0 {
+		head = "[그림 ‘" + c.Picture + "’에서 고른 것]"
+	}
+	if c.At != nil {
+		head += " (" + c.At.String() + ")"
+	}
+	return head
 }
 
 // rangeName tells the assistant what a change compares.

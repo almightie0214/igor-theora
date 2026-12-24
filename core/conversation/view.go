@@ -23,6 +23,7 @@ type Item struct {
 	ID         int64           `json:"id"`
 	Kind       string          `json:"kind"`
 	Text       string          `json:"text,omitempty"`
+	Next       []Next          `json:"next,omitempty"`
 	Looking    string          `json:"looking,omitempty"`
 	Images     []string        `json:"images,omitempty"`
 	Files      []FileLink      `json:"files,omitempty"`
@@ -395,7 +396,7 @@ func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Eve
 		if err != nil {
 			return it, err
 		}
-		it.Text = msg.Text
+		it.Text, it.Next = splitNext(msg.Text)
 	case "tell":
 		it.Task, it.MessageID = data.Task, data.MessageID
 		at, err := e.Store.MessageDelivered(it.Task, it.MessageID)

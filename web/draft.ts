@@ -170,6 +170,11 @@ class Draft {
       this.change({files: [...this.state.words.files, file]})
     })
   }
+  /** Adds what the person picked in a drawing, in place of what they picked there before. Nothing takes it out again. */
+  pick = (picture: string, event: number, text: string) => {
+    const comments = this.comments(), at = comments.findIndex(c => c.pick === event), picked = text.trim() ? [{path: '', line: 0, range: '', quote: '', picture, pick: event, text}] : []
+    this.change({comments: at < 0 ? [...comments, ...picked] : comments.toSpliced(at, 1, ...picked)})
+  }
   /** Adds the name of something to the words, which go on after it. */
   mention = (name: string) => {
     const {text} = this.state.words

@@ -11,6 +11,8 @@
 .outline-rail span::before{content:"";width:12px;height:2px;border-radius:2px;background:currentColor;opacity:.5;transition:width var(--t-fast)}
 .outline-rail span[aria-current]{color:var(--accent-fg)}
 .outline-rail span[aria-current]::before{width:20px;opacity:1}
+.outline-rail i{flex:0 1 7px;min-height:3px;display:flex;align-items:center}
+.outline-rail i::before{content:"";width:6px;height:2px;border-radius:2px;background:var(--muted);opacity:.38}
 .outline-rail .changed::after{content:"";position:absolute;right:0;width:4px;height:4px;border-radius:50%;background:currentColor}
 .passed-word{position:absolute;inset:0 0 auto;z-index:2;display:flex;align-items:center;gap:2px;padding:0 max(24px,calc(50% - 380px));background:var(--bg);border-bottom:1px solid var(--line);animation:fade var(--t-fast)}
 .passed-word>button:first-child{display:flex;align-items:center;gap:8px;flex:1;min-width:0;height:32px;padding:0 6px;border:0;border-radius:6px;background:none;color:var(--soft);font-size:13px;text-align:left;cursor:pointer}
@@ -131,6 +133,12 @@
 .kept h4{margin:8px 0 2px;font-size:12px;font-weight:600;color:var(--muted)}
 .kept h4:first-child{margin-top:0}
 .kept ul{margin:0;padding-left:18px;list-style:disc}
+.chapter{margin:6px 0 8px;padding-top:6px;font-size:13px;font-weight:600;color:var(--soft)}
+.next-words{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}
+.next-words button{display:inline-flex;align-items:center;gap:6px;max-width:100%;min-height:30px;padding:4px 12px;border:1px solid var(--line-strong);border-radius:15px;background:none;color:var(--soft);font:inherit;font-size:13px;line-height:1.45;text-align:left;cursor:pointer}
+.next-words button:hover{background:var(--hover);color:var(--ink)}
+.next-words svg.i{width:14px;height:14px;flex:none}
+@media(pointer:coarse){.next-words button{min-height:40px;border-radius:20px}}
 .dayl{font-size:12px;color:var(--muted);text-align:center;margin:4px 0 14px}
 .working{margin-top:8px;font-size:13px;color:var(--muted);display:flex;gap:6px;align-items:baseline}
 .working>div{flex:1;min-width:0}

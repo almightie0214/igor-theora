@@ -207,7 +207,7 @@ func (w *way) read(e Event) error {
 }
 
 // forked are the rows of a turn that a fork shows too, and what in them says where the transcript has something.
-var forked = map[string][]string{"human": {}, "assistant": {"offset"}, "tool": {"call", "output"}, "done": {}, "compact": {"offset"}, "switch": {}, "fresh": {}}
+var forked = map[string][]string{"human": {}, "assistant": {"offset"}, "tool": {"call", "output"}, "done": {}, "compact": {"offset"}, "switch": {}, "fresh": {}, "chapter": {}}
 
 // move turns the data of a row into what the fork has, if the part goes as far.
 func (p Part) move(tx *sql.Tx, id string, e *Event) (there bool, err error) {

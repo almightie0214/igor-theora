@@ -48,6 +48,7 @@ function Gone({item: it, conversation}: {item: Item; conversation: string}) {
     case 'assistant': return <div className="msg"><Markdown text={it.text ?? ''}/>{meta}</div>
     case 'tools': return <div className="flow"><Icon name="rows"/><span>{deeds(it.calls ?? [])}</span></div>
     case 'rewind': return <Rewound item={it} conversation={conversation}/>
+    case 'chapter': return <div className="chapter">{hideSecrets(it.text ?? '')}</div>
     case 'fresh': return <Fresh item={it} conversation={conversation}/>
     case 'compact': return <Packed item={it} conversation={conversation}/>
     case 'switch': return <Switched item={it}/>

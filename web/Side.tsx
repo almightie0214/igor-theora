@@ -10,7 +10,7 @@ import type { Finding } from './ChatFind'
 import { commentKey, type PanelComment } from './Code'
 import { changesPath } from './comparison'
 import { Composer } from './Composer'
-import type { Conversation } from './conversation'
+import type { Conversation, NextWord } from './conversation'
 import type { Detail } from './detail'
 import type { Draft } from './draft'
 import { saveChat } from './exportChat'
@@ -58,6 +58,8 @@ export interface Around {
   rows: ReturnType<typeof useRows>
   refresh: () => void; seenError: (error: string) => void
   archive: (kind: 'task' | 'conversation', id: string) => Promise<void>
+  /** Opens an empty box for a new conversation in the folder. */
+  openNew: (repo: string) => Promise<Draft>
   /** The card of a side has been answered. */
   answered: (side: string) => void
 }
@@ -177,6 +179,11 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   }
   const [canvasError, setCanvasError] = useState('')
   const visualActions: VisualActions = {
+    pick: (v, text) => {
+      draft.pick(v.title, v.id, text)
+      // The box is under the panel there.
+      if (phone && panel.open) toast(say('입력창에 붙였습니다'))
+    },
     open: v => navigate(panelPath(conv, 'visual', {id: v.id, name: v.title})),
     toCanvas: async v => {
       setCanvasError('')
@@ -198,6 +205,12 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
     if (phone && panel.open) toast(say('입력창에 붙였습니다'))
     else toBox()
   }
+  const take = async ({text, apart}: NextWord) => {
+    if (apart) return (await around.openNew(view!.playground ? '' : view!.repo)).add(text)
+    if (!pane.on) pane.use()
+    draft.add(text)
+    toBox()
+  }
   const asking = {barred, ask: (quote = '') => {
     if (barred) return toast(barred)
     if (quote) askAbout(conv, quote)
@@ -215,10 +228,10 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   // A file or the changes are read again only when the conversation may have changed files:
   // a tool call that can write, a turn ending, the turn backups changing (a restore), or a person taking a change back.
   const filesVersion = JSON.stringify([view?.items.findLast(i => i.calls?.some(c => ['edit', 'shell', 'mcp'].includes(c.kind)))?.id, view?.status, view?.turns.length, view?.turns.at(-1)?.seq, filesChanged])
-  function jumpToWord(seq: number, fromTodos = false) {
+  function jumpTo(place: string, fromTodos = false) {
     jumpAgain()
     // Going from word to word is one step back.
-    navigate(route.side + '#word-' + seq, fromTodos && phone ? {open: false} : undefined, !fromTodos && route.hash.startsWith('#word-'))
+    navigate(route.side + '#' + place, fromTodos && phone ? {open: false} : undefined, !fromTodos && /^#(word|item)-/.test(route.hash))
   }
   // The agent graph moves the chat: to its end, or to the tool call a reading model served. A phone sheet closes to show it.
   function toChat(call?: number) {
@@ -246,15 +259,15 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   const unknown = around.listed && !(conv ? around.conversations : allTasks).some(i => i.id === (conv || route.id))
   const part = (at: Screen | undefined, {data, error}: Partial<ReturnType<typeof useDetail>>, card?: CardContent) => <SidePanel around={around} view={view} tasks={tasks} front={at} low={!!at && at === low}
     detail={data} detailError={error} card={card} shells={shells} chatVersion={version} agentsVersion={agentsVersion} filesVersion={filesVersion} reviewVersion={reviewVersion} commented={commented} addComment={addComment} mention={mention}
-    navigate={navigate} openFile={openFile} shellLines={panel.shellLines} swap={swap} toChat={toChat} jumpToWord={seq => jumpToWord(seq, true)} toCanvas={visualActions.toCanvas}
+    navigate={navigate} openFile={openFile} shellLines={panel.shellLines} swap={swap} toChat={toChat} jumpToWord={seq => jumpTo('word-' + seq, true)} visual={visualActions}
     archive={() => around.archive('task', at!.id)} refresh={refresh} asking={asking} models={models}/>
   return <PictureComments value={onPicture}><Pane {...pane} ref={root}>
     {canvasError && <ErrorBand stage={say('캔버스에 넣기')} text={canvasError}/>}
     {failed && <div className="banner err" role="alert">{unknown ? say('이 콘솔에 없는 주소입니다') : failed}</div>}
     {conv && !view && !error && <LoadingChat/>}
     {view && <Leads value={leads}><Chat view={view} shown={!pane.hidden && !around.big} news={attention[conv]?.state === 'wait'} finding={finding} setFinding={setFinding} accounts={around.accounts} tasks={tasks} current={panel.card ? '' : openTask} visual={visualActions} open={id => navigate(taskPath(id, conv))}
-      filesVersion={filesVersion} navigate={navigate} jumpToWord={jumpToWord}
-      commandOutput={commandOutput} stream={live} refresh={refresh} anchor={route.hash} jump={jump} addComment={addComment} asking={asking}/></Leads>}
+      filesVersion={filesVersion} navigate={navigate} jumpTo={jumpTo}
+      commandOutput={commandOutput} stream={live} refresh={refresh} anchor={route.hash} jump={jump} addComment={addComment} asking={asking} take={word => void take(word)}/></Leads>}
     {view?.status === 'error' && <div className="ccol err-col"><div><ChatError view={view} accounts={around.accounts} version={around.version} refresh={refresh}/></div></div>}
     {(!conv || view) && (!route.id || selected && !selected.archived || view) && <Composer runInShell={panel.runCommand} version={around.version} listVersion={around.listVersion} key={view ? conv : selected?.id || draft.key} view={view} cli={view ? undefined : selected}
       conversations={around.conversations} listed={around.listed} accounts={around.accounts} models={models} draft={draft} openComment={openComment}
