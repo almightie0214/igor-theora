@@ -37,13 +37,15 @@ func openIndex(project string) (projectIndex, error) {
 
 func (x projectIndex) name(file string) string { return path.Join(x.prefix, file) }
 
+// git changes what is staged, also when the one who asked no longer waits: Git that is ended in the middle leaves its lock,
+// which keeps out every other Git until someone deletes it.
 func (x projectIndex) git(ctx context.Context, input *bytes.Buffer, args ...string) ([]byte, error) {
-	return projectGit(ctx, x.top, input, append([]string{"--literal-pathspecs"}, args...)...)
+	return projectGit(context.WithoutCancel(ctx), x.top, input, append([]string{"--literal-pathspecs"}, args...)...)
 }
 
 // entry reads what is staged of a file.
 func (x projectIndex) entry(ctx context.Context, file string) (indexEntry, error) {
-	out, err := x.git(ctx, nil, "ls-files", "--stage", "-z", "--", x.name(file))
+	out, err := readProjectGit(ctx, x.top, nil, "--literal-pathspecs", "ls-files", "--stage", "-z", "--", x.name(file))
 	head, _, ok := strings.Cut(string(out), "\t")
 	if err != nil || !ok {
 		return indexEntry{}, err
@@ -96,7 +98,7 @@ func (x projectIndex) stagedRuns(ctx context.Context, f fileLines, staged indexE
 	}
 	var text []byte
 	if staged.Blob != "" {
-		if text, err = x.git(ctx, nil, "cat-file", "blob", staged.Blob); err != nil {
+		if text, err = readProjectGit(ctx, x.top, nil, "cat-file", "blob", staged.Blob); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -177,8 +179,8 @@ func (x projectIndex) restage(ctx context.Context, file string, record undoFile)
 	}
 	if blob := record.Staged.Blob; blob != "" {
 		// Git throws away what nothing names after a while.
-		if _, err := x.git(ctx, nil, "cat-file", "-e", blob); err != nil {
-			return ctx.Err()
+		if _, err := readProjectGit(ctx, x.top, nil, "cat-file", "-e", blob); err != nil {
+			return nil
 		}
 	}
 	return x.put(ctx, file, *record.Staged)

@@ -166,15 +166,13 @@ func (e *Engine) Commit(ctx context.Context, id string, wish CommitWish) (Commit
 		stop()
 		return CommitEnd{}, err
 	}
-	if run.files, run.all, err = e.gather(ctx, d, index, wish); err != nil {
-		stop()
-		e.commits.finish(index, "")
-		return CommitEnd{}, err
-	}
 	e.wg.Go(func() {
 		defer stop()
 		var failed string
 		run.end, failed, run.err = e.runCommit(life, d, index, run, wish)
+		if run.err != nil && ctx.Err() != nil {
+			failed = strings.TrimSpace(failed + "\n\n" + e.language().Error(run.err)) // The one who asked no longer waits.
+		}
 		e.commits.finish(index, failed)
 		close(run.done)
 		e.FilesChanged(c.Repo)
@@ -221,6 +219,13 @@ func (e *Engine) gather(ctx context.Context, d *gitChanges, index projectIndex, 
 
 func (e *Engine) runCommit(ctx context.Context, d *gitChanges, index projectIndex, run *committing, wish CommitWish) (end CommitEnd, failed string, err error) {
 	after := context.WithoutCancel(ctx)
+	run.files, run.all, err = e.gather(ctx, d, index, wish)
+	if ctx.Err() != nil && err != nil {
+		return CommitEnd{Stopped: true}, "", nil
+	}
+	if err != nil {
+		return end, "", err
+	}
 	before, err := commitID(after, d.dir, "HEAD")
 	if err != nil {
 		return end, "", err

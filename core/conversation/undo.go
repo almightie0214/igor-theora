@@ -185,6 +185,7 @@ func (e *Engine) Undo(ctx context.Context, id string, n int) error {
 }
 
 func (e *Engine) bringBack(ctx context.Context, c store.Conversation, n int) error {
+	ctx = context.WithoutCancel(ctx) // as takeBack
 	e.projects.Lock()
 	defer e.projects.Unlock()
 	data, err := fileio.ReadFile(undoPath(c.Dir, n))

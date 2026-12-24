@@ -73,6 +73,8 @@ func (e *Engine) Discard(ctx context.Context, id string, d Discard) (int, error)
 func projectFolder(c store.Conversation) string { return cmp.Or(physical(c.Repo), c.Repo) }
 
 func (e *Engine) takeBack(ctx context.Context, c store.Conversation, s fileSides, hunk *int) (int, error) {
+	// Half of it would be left if it ended with the request.
+	ctx = context.WithoutCancel(ctx)
 	project := projectFolder(c)
 	e.projects.Lock()
 	defer e.projects.Unlock()
