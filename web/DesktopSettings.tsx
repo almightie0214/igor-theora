@@ -1,32 +1,9 @@
 import { useEffect, useState } from 'react'
-import { Keys, pressed, useHeldKeys } from './actions'
-import { send, useDesktop, type Desktop } from './Desktop'
-import { IconButton } from './icons'
+import { send, useDesktop } from './Desktop'
 import { CheckSetting, Setting } from './Setting'
 import { settingRows } from './settingRows'
 import { SettingsDialog } from './SettingsControls'
 import { say } from './text'
-
-// One key more than a letter would take it from every other program, as Ctrl+C.
-const reachable = /^(?:Ctrl\+Alt\+Shift|Ctrl\+Alt|Ctrl\+Shift|Alt\+Shift)\+(?:[A-Z\d]|F[1-9]|F1[0-2])$/
-
-function Hotkey({hotkey, hotkeyError}: Desktop) {
-  const [taking, setTaking] = useState(false), [refused, setRefused] = useState(false)
-  useHeldKeys(taking ? e => {
-    if (/^(?:Control|Alt|Shift|Meta)$/.test(e.key)) return
-    setTaking(false)
-    if (e.key === 'Escape') return
-    const key = pressed(e), fits = reachable.test(key)
-    setRefused(!fits)
-    if (fits) send('hotkey ' + key)
-  } : undefined)
-  const problem = refused ? say('Ctrl, Alt, Shift 가운데 둘 이상과 글자, 숫자, F1~F12 가운데 하나를 함께 누르세요') : hotkeyError
-  return <><Setting of="hotkey"><span className="s-end hotkey">
-    <button type="button" className="s-text" aria-label={settingRows.hotkey.name} aria-pressed={taking} onClick={() => setTaking(true)} onBlur={() => setTaking(false)}>
-      {taking ? say('누를 키를 누르세요') : hotkey ? <Keys of={hotkey}/> : say('안 함#키')}</button>
-    {hotkey && !taking && <IconButton name="close" label={say('끄기')} onClick={() => {setRefused(false); send('hotkey off')}}/>}</span></Setting>
-    {problem && !taking && <p role="alert">{problem}</p>}</>
-}
 
 function PhoneLogin() {
   const [reply, setReply] = useState<{image?:string;error?:string}>()
@@ -54,7 +31,6 @@ export function DesktopSettings() {
     <section className="s-group"><div className="s-head"><h2>{say('앱')}</h2></div>
       <CheckSetting of="quit" note={app.quit ? say('모든 Task와 콘솔을 종료합니다.') : say('닫아도 콘솔과 Task는 계속 실행됩니다.')} on={app.quit} change={on => send(on ? 'quit-on' : 'quit-off')}/>
       <CheckSetting of="startup" on={app.startup} change={on => send(on ? 'startup-on' : 'startup-off')}/>
-      <Hotkey {...app}/>
       {app.error && <p role="alert">{app.error}</p>}
       <Setting of="browser"><button className="s-text s-end" onClick={() => send('browser')}>{say('열기')}</button></Setting>
       <Setting of="phone"><button className="s-text s-end" aria-expanded={phone} onClick={() => showPhone(!phone)}>{phone ? say('닫기') : say('QR 코드 보기')}</button></Setting>

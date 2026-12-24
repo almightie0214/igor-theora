@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 
@@ -20,6 +21,7 @@ type Console struct {
 	Diff      string        `json:"diff"`      // what marks added and removed lines: green and red, or blue and orange
 	Group     string        `json:"group"`     // what the sidebar groups conversations by: none, project, date, state or label
 	Rows      []string      `json:"rows"`      // what stands under each title in the sidebar: line, proj, branch, stat
+	Keys      ShortcutKeys  `json:"keys"`      // the keys the person gave to the console's acts
 	Send      string        `json:"send"`      // the key that sends: enter or ctrl-enter
 	Reveal    string        `json:"reveal"`    // how a reply appears: by letter, word or paragraph
 	Smooth    bool          `json:"smooth"`    // new words fade in
@@ -45,6 +47,24 @@ type Console struct {
 	Awake        string `json:"awake"`         // while something is at work the PC does not fall asleep: on power, always or never
 }
 
+// ShortcutKeys are by the name of the act. One without a choice has the key the console gave it.
+type ShortcutKeys map[string]ShortcutKey
+
+// ShortcutKey names places of keys, as Ctrl+Shift+K; empty for no key. App works in the Windows app alone, for one a browser keeps to itself.
+type ShortcutKey struct {
+	Key *string `json:"key,omitempty"`
+	App *string `json:"app,omitempty"`
+}
+
+// UnmarshalJSON takes the place of what was there, so a choice the person took back goes.
+func (k *ShortcutKeys) UnmarshalJSON(data []byte) error {
+	keys := map[string]ShortcutKey{}
+	*k = keys
+	return json.Unmarshal(data, &keys)
+}
+
+var keyShape = regexp.MustCompile(`^(?:(?:Ctrl\+)?(?:Alt\+)?(?:Shift\+)?[!-~]{1,16})?$`)
+
 // Editor is a program that opens a file at a line. ID is the scheme of its addresses.
 type Editor struct {
 	ID   string `json:"id"`
@@ -63,7 +83,7 @@ type NoticeWays struct {
 func consolePath(home string) string { return filepath.Join(home, "config", "console.json") }
 
 func firstConsole(l lang.Language) Console {
-	c := Console{Language: l, Theme: "system", Accent: "blue", Diff: "green", Group: "none", Rows: []string{}, Send: "enter", Reveal: "word", Smooth: true, Work: "line", Think: "fold", Favorites: []string{}, NotifyWhen: "back", NotifyWords: true, Looking: true, AfterAnswer: "stay", ArchiveAfter: 7, Awake: "power"}
+	c := Console{Language: l, Theme: "system", Accent: "blue", Diff: "green", Group: "none", Rows: []string{}, Keys: ShortcutKeys{}, Send: "enter", Reveal: "word", Smooth: true, Work: "line", Think: "fold", Favorites: []string{}, NotifyWhen: "back", NotifyWords: true, Looking: true, AfterAnswer: "stay", ArchiveAfter: 7, Awake: "power"}
 	c.Notify.Ask.Notice, c.Notify.Done.Notice = true, true
 	return c
 }
@@ -103,6 +123,13 @@ func (c Console) check() error {
 	for _, choice := range choices {
 		if !slices.Contains(choice.known, choice.value) {
 			return lang.Errorf("알 수 없는 화면 설정: %q", choice.value)
+		}
+	}
+	for _, k := range c.Keys {
+		for _, key := range []*string{k.Key, k.App} {
+			if key != nil && !keyShape.MatchString(*key) {
+				return lang.Errorf("알 수 없는 화면 설정: %q", *key)
+			}
 		}
 	}
 	return nil

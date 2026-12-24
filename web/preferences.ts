@@ -1,4 +1,5 @@
 import { createContext, use, useCallback, useEffect, useMemo, useState } from 'react'
+import type { KeyChoices } from './actions'
 import { errorText, request } from './api'
 import type { Editor } from './open'
 import type { NoticeKind } from './sound'
@@ -14,6 +15,8 @@ export interface Preferences {
   accent: Accent; diff: 'green' | 'blue'
   /** What the list beside the screens groups conversations by, and what stands under each title. */
   group: 'none' | 'project' | 'date' | 'state' | 'label'; rows: ('line' | 'proj' | 'branch' | 'stat')[]
+  /** The keys the person gave to acts. */
+  keys: KeyChoices
   send: 'enter' | 'ctrl-enter'; reveal: 'letter' | 'word' | 'paragraph'; smooth: boolean; wrap: boolean
   /** What tells the person outside the screen: a notice of the system, a sound of the console. */
   notify: Record<NoticeKind, {notice: boolean; sound: boolean}>
@@ -47,7 +50,7 @@ interface Saved extends Preferences { languages: {id: string; name: string}[]; /
 const {classList: page, dataset: colours} = document.documentElement
 const first: Saved = {theme: page.contains('dark') ? 'dark' : page.contains('light') ? 'light' : 'system', language, languages: [],
   accent: colours.accent as Accent ?? 'blue', diff: colours.diff as Saved['diff'] ?? 'green',
-  group: 'none', rows: [], favorites: [], send: 'enter', reveal: 'word', smooth: true, wrap: false, work: 'line', think: 'fold',
+  group: 'none', rows: [], favorites: [], keys: {}, send: 'enter', reveal: 'word', smooth: true, wrap: false, work: 'line', think: 'fold',
   notify: {ask: {notice: true, sound: false}, done: {notice: true, sound: false}}, notify_when: 'back', notify_words: true, after_answer: 'stay', archive_after: 7, delete_after: 0, awake: 'power', looking: true, editor: '', editors: [], programs: [], shell: '', shells: []}
 
 export function useSavedPreferences(version: number) {

@@ -1,5 +1,5 @@
 import { useContext, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { act, actions, tip, type ActionId } from './actions'
+import { act, actions, keyNow, tip, type ActionId } from './actions'
 import { isRunning, panelPath, taskPath, type Task } from './api'
 import { Dot, type Attentions } from './attention'
 import type { Asking } from './Chat'
@@ -46,7 +46,7 @@ export function NewTab({view, changed, tasks, shells, live, asking, navigate, op
     const rows = [...e.currentTarget.querySelectorAll<HTMLElement>('.nrow')], at = rows.indexOf(document.activeElement as HTMLElement), by = e.key === 'ArrowDown' ? 1 : -1
     rows[at < 0 && by < 0 ? rows.length - 1 : (at + by + rows.length) % rows.length].focus()
   }
-  const row = (id: ActionId, about?: ReactNode, name = actions[id].name, off = '') => <Row mark={<Icon name={actions[id].icon!}/>} name={name} off={off} title={off || actions[id].key && tip(name, id)} about={about} run={() => act(id)}/>
+  const row = (id: ActionId, about?: ReactNode, name = actions[id].name, off = '') => <Row mark={<Icon name={actions[id].icon!}/>} name={name} off={off} title={off || keyNow(id) && tip(name, id)} about={about} run={() => act(id)}/>
   const running = [
     ...(shells?.shells ?? []).filter(s => !s.end).map(s => <Row key={'shell' + s.n} mark={s.running ? pulse : <i className="dot s6 ok"/>} name={s.name} about={s.running} run={() => navigate(panelPath(view.id, 'terminal', {shell: s.n, run: shells!.run}))}/>),
     ...view.jobs.map(j => <Row key={'job' + j.n} mark={pulse} name={oneLine(j.command)} about={<WorkTime since={j.started_at}/>} run={() => navigate(panelPath(view.id, 'terminal', {job: j.n, run: view.run}))}/>),

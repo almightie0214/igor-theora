@@ -53,7 +53,7 @@ func (d *desktop) startHotkey() {
 	key := hotkeyOf(d.settings)
 	if d.bindHotkey(key) != nil {
 		d.hotkeyTaken(key)
-		d.report(lang.Errorf("%s 키를 다른 프로그램이 쓰고 있어 어디서나 새 대화를 열 수 없습니다. 설정의 일반에서 바꾸거나 끄세요.", key))
+		d.report(lang.Errorf("%s 키를 다른 프로그램이 쓰고 있어 어디서나 새 대화를 열 수 없습니다. 도움말의 단축키 목록에서 바꾸거나 끄세요.", key))
 	}
 }
 

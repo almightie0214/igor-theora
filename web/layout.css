@@ -121,7 +121,7 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 :is(.find-win, .help-win) > div { display: flex; flex-direction: column; min-height: 0; max-height: inherit }
 :is(.find-win, .help-win)::backdrop { background: rgb(0 0 0/.28) }
 .find-win.astryx-dialog { width: min(600px, calc(100vw - 24px)); max-height: min(560px, 76dvh); margin: min(14vh, 120px) auto auto }
-.help-win.astryx-dialog { width: min(760px, calc(100vw - 24px)); max-height: min(640px, 86dvh) }
+.help-win.astryx-dialog { width: min(860px, calc(100vw - 24px)); height: min(640px, 86dvh) }
 .search-line { display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 12px; border-bottom: 1px solid var(--line); flex: none; color: var(--muted) }
 .search-line input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--ink); font: 14px var(--sans) }
 .find-kinds { display: flex; gap: 2px; padding: 6px 8px 2px; flex: none; overflow-x: auto; scrollbar-width: none }
@@ -146,10 +146,22 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 .find-note { margin: 0; padding: 10px 14px 0; font-size: 13px; color: var(--muted) }
 .help-win header { display: flex; align-items: center; padding: 8px 8px 8px 12px; border-bottom: 1px solid var(--line); flex: none }
 .help-win header .find-kinds { flex: 1; padding: 0 }
-.key-groups { columns: 2 300px; column-gap: 32px; padding: 6px 20px 20px; overflow: auto }
+.key-list { flex: 1; min-height: 0; overflow: auto }
+.key-groups { columns: 2 300px; column-gap: 32px; padding: 6px 20px 20px }
+.key-line .keys { display: inline-flex }
 .key-groups section { break-inside: avoid; padding-top: 12px }
 .key-groups h3 { margin: 0 0 4px; font-size: 13px; font-weight: 700 }
-.key-line { display: flex; align-items: center; gap: 8px; min-height: 28px; border-bottom: 1px solid var(--line) }
+.key-line { display: flex; align-items: center; gap: 8px; min-height: 32px; border-bottom: 1px solid var(--line) }
+.key-line > span:first-child { flex: 1; min-width: 0 }
+.key-line.fixed .keys { padding: 0 6px; opacity: .5 }
+.key-line small[role=alert] { color: var(--err); text-align: right }
+.key-pick { display: inline-flex; align-items: center; justify-content: flex-end; min-width: 44px; height: 28px; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: 12px var(--sans); cursor: pointer; flex: none }
+.key-pick:hover { background: var(--hover) }
+.key-pick[aria-pressed=true] { background: var(--sel); color: var(--accent-fg) }
+.key-pick small { color: var(--muted) }
+.key-groups > p { margin: 0; padding: 18px; text-align: center; color: var(--muted) }
+.help-win .set-find { flex: 1; min-width: 0; margin: 0 8px }
+@media (max-width: 759.98px) { .help-win header { flex-wrap: wrap } .help-win .set-find { order: 1; flex: 0 0 100%; height: 44px; margin: 8px 0 0 } .help-win .set-find input { height: 44px; font-size: 16px } }
 .guide { padding: 8px 20px 20px; overflow: auto; display: grid; gap: 4px }
 .guide form { display: flex; gap: 6px; margin: 2px 10px 8px }
 .guide input { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--raised); color: var(--ink); font: 13px var(--sans) }

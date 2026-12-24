@@ -14,7 +14,7 @@ import './settings-layout.css'
 import './conversation.css'
 import './steps.css'
 import './markdown.css'
-import { act, listenKeys, tip, Under, useActions } from './actions'
+import { act, listenKeys, tip, Under, useActions, useKeys } from './actions'
 import { Busy, listed, listItems, queueOf, Standing, type Attentions } from './attention'
 import { pageDragType } from './Attachments'
 import { living, type Conversation } from './conversation'
@@ -111,6 +111,7 @@ function App({desktop}: {desktop: boolean}) {
   const zen = alone && !phone
   const [settingsVersion, setSettingsVersion] = useState(0)
   const preferences = useSavedPreferences(settingsVersion)
+  useKeys(preferences.keys)
   const mode = preferences.theme
   const panel = usePanel({layout: layout ?? blank, now, phone, zen, plain, unhide: () => setAlone(false), stances, preferences, move: next => move(next), remember: (...closed) => tabs.remember(...closed)})
   const panelOpen = panel.open, cardOpen = !!panel.card, fronts = tab.sides.map((_, j) => frontOf(panel.tab, j)), lows = tab.sides.map((_, j) => partOf(panel.tab, panel.low, j))

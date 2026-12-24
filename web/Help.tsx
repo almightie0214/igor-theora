@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { Dialog } from '@astryxdesign/core/Dialog'
-import { actionIds, actionName, actions, groups, keyFor, keyNow, Keys } from './actions'
-import { IconButton } from './icons'
-import { usePreferences } from './preferences'
+import { keyName, pressed, useHeldKeys } from './actions'
+import { Icon, IconButton } from './icons'
+import { AllBack, KeyList } from './KeyList'
 import { say } from './text'
+import { useViewWidth } from './useColumns'
 import readme from '../README.md?raw'
 
 const topics = [
@@ -18,17 +19,19 @@ export type HelpTab = 'keys' | 'guide'
 // The assistant does not know the console it runs in, so a question takes along what the README tells the person who uses it.
 const manual = () => new File(readme.split(/^(?=## )/m).filter(part => /^## (모델 연결|Task 운영 통제|시작하기|콘솔 접속과 종료)/.test(part)), say('Theora 사용 안내') + '.md')
 
-/** The shortcuts, read from the one list of acts, and a short guide whose questions go to the message box. */
+/** The shortcuts, found by name or by the key itself, and a short guide whose questions go to the message box. */
 export default function Help({tab, choose, ask, close}: {tab: HelpTab; choose: (tab: HelpTab) => void; ask: (question: string, about: File) => void; close: () => void}) {
-  const {send} = usePreferences()
-  const [question, setQuestion] = useState('')
+  const [question, setQuestion] = useState(''), [query, setQuery] = useState(''), [finding, setFinding] = useState(false)
+  const phone = useViewWidth() < 760
+  // In the search box a key with Ctrl or Alt is what is looked for.
+  useHeldKeys(finding ? e => !/^(?:Control|Alt|Shift|Meta)$/.test(e.key) && (e.ctrlKey || e.metaKey || e.altKey || /^F\d+$/.test(e.key)) && setQuery(keyName(pressed(e))) : undefined)
   return <Dialog isOpen className="help-win" aria-label={say('도움말')} onOpenChange={open => {if (!open) close()}}>
     <header><div className="find-kinds" role="group" aria-label={say('도움말')}>{([['keys', say('단축키')], ['guide', say('사용 안내')]] as const).map(([id, name]) =>
-      <button key={id} aria-pressed={id === tab} data-autofocus={id === tab || undefined} onClick={() => choose(id)}>{name}</button>)}</div>
+      <button key={id} aria-pressed={id === tab} data-autofocus={(phone || tab === 'guide') && id === tab || undefined} onClick={() => choose(id)}>{name}</button>)}</div>
+      {tab === 'keys' && <><label className="set-find"><Icon name="search"/><input data-autofocus={!phone || undefined} aria-label={say('단축키 찾기')} placeholder={phone ? say('이름으로 찾기') : say('이름을 치거나 키를 누르세요')} autoComplete="off" spellCheck={false}
+        value={query} onFocus={() => setFinding(true)} onBlur={() => setFinding(false)} onChange={e => setQuery(e.target.value)}/></label>{!phone && <AllBack/>}</>}
       <IconButton name="close" label={say('닫기')} onClick={close}/></header>
-    {tab === 'keys' ? <div className="key-groups">{Object.entries(groups).map(([group, name]) => <section key={group}><h3>{name}</h3>
-      {actionIds.filter(id => actions[id].group === group && keyNow(id)).map(id => <div className="key-line" key={id}><span>{actionName(actions[id])}</span><Keys of={keyFor(id, send)!}/></div>)}
-    </section>)}</div> :
+    {tab === 'keys' ? <KeyList query={query}/> :
       <div className="guide">
         <form onSubmit={e => {e.preventDefault(); if (question.trim()) ask(question.trim(), manual())}}>
           <input aria-label={say('도우미에게 묻기')} placeholder={say('도우미에게 묻기')} value={question} onChange={e => setQuestion(e.target.value)}/>

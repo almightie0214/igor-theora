@@ -12,14 +12,14 @@ export interface Action {
   /** The section of the shortcut list, which shows the ones with a key. */
   group: keyof typeof groups
   key?: string
-  /** Another key in the Windows app, for one that a browser keeps to itself. */
+  /** Another key in the Windows app, for one that a browser keeps to itself. The terminal keeps it unless it gives up both. */
   app?: string
   icon?: Shape
   /** A panel view: the panel's own lists show the bare name. */
   view?: true
   /** Also runs while a window covers the screen. */
   window?: true
-  /** The terminal gives this key up, or both keys. */
+  /** The terminal gives the key up, or both keys. */
   terminal?: true | 'both'
   /** The part of the screen that has the focus reads this key itself; the list only tells of it. */
   told?: true
@@ -67,7 +67,7 @@ const table = {
   zoomReset: {name: say('화면 원래 크기로'), group: 'screen', app: 'Ctrl+0', terminal: 'both', window: true},
   settings: {name: say('설정'), group: 'screen', key: 'Ctrl+,', icon: 'gear', window: true},
   notices: {name: say('알림 설정'), group: 'screen', icon: 'bell'},
-  keys: {name: say('단축키 안내'), group: 'screen', key: 'Ctrl+/', icon: 'help', window: true},
+  keys: {name: say('단축키'), group: 'screen', key: 'Ctrl+/', icon: 'help', window: true},
   guide: {name: say('사용 안내'), group: 'screen', icon: 'book', window: true},
   recheck: {name: say('한도 다시 조회'), group: 'screen', icon: 'refresh'},
   copyAnswer: {name: say('마지막 답 복사'), group: 'screen', icon: 'copy'},
@@ -192,12 +192,23 @@ const mac = /Mac/.test(navigator.platform)
 const shown: Record<string, string> = {'=': '+', '-': '−', Up: '↑', Down: '↓', PageUp: 'PgUp', PageDown: 'PgDn', ...mac ? {Ctrl: '⌘'} : {}}
 const parts = (key: string) => key.split('+').map(part => shown[part] || part)
 export const Keys = ({of}: {of: string}) => <span className="keys">{parts(of).map(part => <kbd key={part}>{part}</kbd>)}</span>
+
+/** The keys the person gave to acts, empty for none. One without a choice has the key of the list above. */
+export type KeyChoices = Partial<Record<ActionId, Pick<Action, 'key' | 'app'>>>
+let chosen: KeyChoices = {}
+/** The tooltips and the lists read the keys as they are drawn, so this comes before them. */
+export const useKeys = (choices: KeyChoices) => { chosen = choices }
+/** Both keys of an act: a key that is its own everywhere takes the place of the one it had in the app alone. */
+export function keysOf(id: ActionId): Pick<Action, 'key' | 'app'> {
+  const {key, app} = actions[id], own = chosen[id]
+  return {key: own?.key ?? key, app: own?.app ?? (own?.key === undefined ? app : undefined)}
+}
 /** The key that works where the page is shown. */
-export const keyNow = (id: ActionId) => inApp() && actions[id].app || actions[id].key
+export const keyNow = (id: ActionId) => inApp() && keysOf(id).app || keysOf(id).key || ''
 /** A button's tooltip: what it does and the key that does the same. */
-export const tip = (label: string, id: ActionId, key = keyNow(id)!) => label + ' · ' + keyName(key)
+export const tip = (label: string, id: ActionId, key = keyNow(id)) => key ? label + ' · ' + keyName(key) : label
 export const keyName = (key: string, join = '+') => parts(key).join(join)
-export const keyOf = (id: ActionId, join?: string) => keyName(keyNow(id)!, join)
+export const keyOf = (id: ActionId, join?: string) => keyName(keyNow(id), join)
 
 const ctrlEnter: Partial<Record<ActionId, string>> = {send: 'Ctrl+Enter', later: 'Ctrl+Shift+Enter', stay: 'Ctrl+Shift+Enter', newline: 'Enter'}
 /** An act's key, where the ones that send follow the person's choice. */
@@ -208,12 +219,11 @@ const symbols: Record<string, string> = {Backquote: '`', Comma: ',', Period: '.'
 // The plus stands over the equals sign, and Ctrl with either means the same.
 export const pressed = (e: KeyboardEvent) => [(e.ctrlKey || e.metaKey) && 'Ctrl', e.altKey && 'Alt', e.shiftKey && e.code !== 'Equal' && 'Shift',
   symbols[e.code] ?? e.code.replace(/^(Key|Digit|Arrow)/, '')].filter(Boolean).join('+')
-const keyed = actionIds.filter(id => (actions[id].key || actions[id].app) && !actions[id].told)
 const covered = () => !!document.querySelector('dialog[open]')
 
-let holder: ((e: KeyboardEvent) => void) | undefined
-/** While a part of the screen gives this, every key is its own: a list that is open as long as a key is held, or a setting that takes the next key. */
-export function useHeldKeys(take?: (e: KeyboardEvent) => void) {
+let holder: ((e: KeyboardEvent) => unknown) | undefined
+/** While a part of the screen gives this, every key is its own but those it answers false to: a list that is open as long as a key is held, or a setting that takes the next key. */
+export function useHeldKeys(take?: (e: KeyboardEvent) => unknown) {
   useLayoutEffect(() => {
     if (!take) return
     holder = take
@@ -225,23 +235,22 @@ export function useHeldKeys(take?: (e: KeyboardEvent) => void) {
 export function listenKeys() {
   // These come before the rest of the page: the terminal would send most of them to its shell.
   function press(e: KeyboardEvent) {
-    if (holder) {
+    if (holder && holder(e) !== false) {
       e.preventDefault()
-      e.stopPropagation()
-      return holder(e)
+      return e.stopPropagation()
     }
     if (e.isComposing || e.keyCode === 229 || e.key === 'Escape') return
     const at = e.target as Element
     const typing = at.closest?.('input,textarea,select')
     const key = pressed(e)
     // A part of the screen has the first say on a key.
-    const mine = keyed.filter(id => (actions[id].key === key || actions[id].app === key && inApp()) && (!actions[id].only || at.closest?.(actions[id].only)))
+    const mine = actionIds.filter(id => !actions[id].told && (keysOf(id).key === key || keysOf(id).app === key && inApp()) && (!actions[id].only || at.closest?.(actions[id].only)))
     const id = e.key === '?' && !typing ? 'keys' : mine.find(id => actions[id].only) ?? mine[0]
     if (!id) forCard(e)
     // A control that names the key as its own gets it, as a reorder handle does.
     if (!id || at.getAttribute?.('aria-keyshortcuts')?.replaceAll('Arrow', '').split(' ').includes(key)) return
     const action = actions[id]
-    if (at.closest?.('.term') && !(action.terminal && action.key === key || action.terminal === 'both') || !action.window && covered() || id === 'findHere' && !running.has(id)) return
+    if (at.closest?.('.term') && !(action.terminal && action.app !== key || action.terminal === 'both') || !action.window && covered() || id === 'findHere' && !running.has(id)) return
     // One the screen cannot do now still keeps the browser from printing or opening its own list. Only its search helps where no conversation is open.
     e.preventDefault()
     e.stopPropagation()
