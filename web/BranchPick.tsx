@@ -43,7 +43,7 @@ function Branches({repo, label, close}: {repo: string; label: string; close: () 
     id: name, name, icon: 'branch', on: name === branch, side: others.includes(name) && say('원격'), run: () => name === branch ? close() : void change(name)}))
   if (words && git && !branches.includes(words)) rows.push({id: 'new ', name: say('새 브랜치 {name}', {name: words}), icon: 'plus', run: () => void change(words, true)})
   return <>
-    <SearchList label={label} placeholder={say('브랜치 찾기나 새 이름')} query={query} setQuery={value => { setError(''); setQuery(value) }} rows={rows} none={git || error ? undefined : say('불러오는 중…')}/>
+    <SearchList label={label} placeholder={say('브랜치 찾기나 새 이름')} query={query} setQuery={value => { setError(''); setQuery(value) }} rows={rows} none={git ? undefined : error ? '' : say('불러오는 중…')}/>
     {error && <pre className="hook" role="alert">{error}</pre>}
   </>
 }
