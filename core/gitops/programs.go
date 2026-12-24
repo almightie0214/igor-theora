@@ -34,13 +34,13 @@ var (
 var programKey = regexp.MustCompile(`^(filter|hook)\.|^core\.(askpass|fsmonitor|gitproxy)$|^diff\.external$|^protocol\.(.*\.)?allow$|^(diff|guitool|merge)tool\..*\.path$|^lfs\.(.*\.)?(extension|customtransfer|standalonetransferagent)(\.|$)|(command|cmd|program|hook|helper|driver|textconv|vcs|uploadpack|receivepack)$`)
 
 // routeKey matches the settings that send Git's requests, with the passwords the person's Git keeps, over another server or
-// to one that it does not check.
-var routeKey = regexp.MustCompile(`^http\.(.*\.)?(curloptresolve|proxy|schannelusesslcainfo|ssl(cainfo|capath|verify))$|^remote\..*\.proxy$`)
+// to one that it does not check, or have it write what a server sends over any file.
+var routeKey = regexp.MustCompile(`^http\.(.*\.)?(cookiefile|curloptresolve|proxy|savecookies|schannelusesslcainfo|ssl(cainfo|capath|verify))$|^remote\..*\.proxy$`)
 
 // programWord is in every text that sets a key that checkSettings refuses: Git takes the names of sections and settings
 // only as they are.
 var (
-	programWord = regexp.MustCompile(`(?i)filter|hook|askpass|fsmonitor|proxy|external|protocol|tool|lfs|command|cmd|program|helper|driver|textconv|vcs|pack|include|resolve|ssl|worktree`)
+	programWord = regexp.MustCompile(`(?i)filter|hook|askpass|fsmonitor|proxy|external|protocol|tool|lfs|command|cmd|program|helper|driver|textconv|vcs|pack|include|resolve|ssl|cookie|worktree`)
 	includeWord = regexp.MustCompile(`(?i)include`)
 )
 
@@ -176,7 +176,7 @@ func (p *places) checkSettings(ctx context.Context) error {
 				continue
 			}
 		}
-		return lang.Errorf("이 저장소의 Git 설정 `%s`이 모델이 쓸 수 있던 파일(%s)에 적혀 있습니다. 프로그램을 실행하거나, 보내는 길이나 작업 폴더를 바꾸는 설정이라 이 저장소에서는 그 설정이 듣는 일을 하지 않습니다. 내용을 살펴보고 그 파일에서 지우세요. 직접 정한 프로그램이나 프록시이면 git config --global로 옮기세요", s.key, filepath.Clean(s.file))
+		return lang.Errorf("이 저장소의 Git 설정 `%s`이 모델이 쓸 수 있던 파일(%s)에 적혀 있습니다. 프로그램을 실행하거나, 보내는 길이나 파일을 쓰는 자리를 바꾸는 설정이라 이 저장소에서는 그 설정이 듣는 일을 하지 않습니다. 내용을 살펴보고 그 파일에서 지우세요. 직접 정한 프로그램이나 프록시이면 git config --global로 옮기세요", s.key, filepath.Clean(s.file))
 	}
 	return nil
 }
