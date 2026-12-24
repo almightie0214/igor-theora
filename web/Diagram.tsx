@@ -9,9 +9,13 @@ import { say } from './text'
 let page: Promise<Window> | undefined
 /** The page that draws. It is made with the first diagram and stays: loading it is the slow part. */
 function drawingPage() {
-  return page ??= new Promise<Window>((resolve, reject) => {
+  // The console lets no frame go to an address, so that a drawing cannot take its own elsewhere: this one gets its words.
+  return page ??= fetch('/diagram.html').then(async answer => {
+    if (!answer.ok) throw new Error('HTTP ' + answer.status)
+    return answer.text()
+  }).then(words => new Promise<Window>((resolve, reject) => {
     const frame = document.createElement('iframe')
-    frame.src = '/diagram.html'
+    frame.srcdoc = words
     frame.className = 'drawing-page'
     frame.tabIndex = -1
     frame.setAttribute('aria-hidden', 'true')
@@ -23,7 +27,7 @@ function drawingPage() {
     // Its script has run by then, and its message is on the way.
     frame.onload = () => setTimeout(() => { reject(new Error(say('도표를 그리는 화면을 열지 못했습니다'))) }, 1000)
     document.body.append(frame)
-  }).catch(e => { page = undefined; throw e })
+  })).catch(e => { page = undefined; throw e })
 }
 
 const style = (name: string) => getComputedStyle(document.documentElement).getPropertyValue('--' + name).trim()

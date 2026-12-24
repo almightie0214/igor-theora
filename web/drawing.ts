@@ -6,14 +6,14 @@ export interface DiagramReply { id: number; svg?: string; error?: string }
 // These would ask for the layout engine that is left out. See elk.ts.
 const placed = Object.fromEntries(['flowchart', 'state', 'class', 'er', 'requirement', 'usecase', 'cynefin', 'block'].map(kind => [kind, {layout: 'dagre'}]))
 
-/** Runs in a page of its own, which reaches nothing outside: it takes the text of a diagram and gives back its picture. */
+/** Runs in a page of its own, which has no address and reaches nothing outside: it takes the text of a diagram and gives back its picture. */
 let work = Promise.resolve()
 addEventListener('message', ({data, origin}: MessageEvent<DiagramRequest>) => {
-  if (origin !== location.origin) return
+  if (origin !== self.origin) return
   // The look belongs to the whole library, so one diagram is drawn at a time.
   work = work.then(async () => parent.postMessage({id: data.id, ...await draw(data)} satisfies DiagramReply, origin))
 })
-parent.postMessage('ready', location.origin)
+parent.postMessage('ready', self.origin)
 
 async function draw({id, code, look}: DiagramRequest) {
   try {
