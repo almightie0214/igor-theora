@@ -78,19 +78,31 @@ var errMoved = lang.Errorf("그사이 바뀌어 그대로 두었습니다")
 // exchange puts now in the place of was, and the way back is the same road the other way. On either, change shows the setting
 // that is saved by then and saves what it is made into. One that someone changed meanwhile stays.
 func exchange[T any](was, now T, change func(context.Context, func(saved *T) error) error) way {
+	same := func(a, b T) bool {
+		one, err1 := json.Marshal(a)
+		other, err2 := json.Marshal(b)
+		return err1 == nil && err2 == nil && bytes.Equal(one, other)
+	}
 	put := func(ctx context.Context, from, to T) error {
 		return change(ctx, func(saved *T) error {
-			before, err1 := json.Marshal(from)
-			found, err2 := json.Marshal(*saved)
-			if err := errors.Join(err1, err2); err != nil || !bytes.Equal(before, found) {
-				return cmp.Or(err, errMoved)
+			if !same(*saved, from) {
+				return errMoved
 			}
 			*saved = to
 			return nil
 		})
 	}
 	return func(ctx context.Context) (func(context.Context) error, error) {
-		return func(ctx context.Context) error { return put(ctx, now, was) }, put(ctx, was, now)
+		err := put(ctx, was, now)
+		if in := err == nil; !in {
+			if !errors.Is(err, errMoved) { // It may be saved, though it did not take effect.
+				_ = change(ctx, func(saved *T) error { in = same(*saved, now); return errMoved })
+			}
+			if !in {
+				return nil, err
+			}
+		}
+		return func(ctx context.Context) error { return put(ctx, now, was) }, err
 	}
 }
 
@@ -429,7 +441,7 @@ func (a *consoleAPI) importSettings(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	a.moved = movedImport{id: rand.Text()}
+	var backs []movedBack
 	done, left := 0, []movedLeft{}
 	for _, line := range lines {
 		if line.Held != "" || !slices.Contains(body.Take, line.ID) {
@@ -437,10 +449,12 @@ func (a *consoleAPI) importSettings(r *http.Request) (any, error) {
 		}
 		failed := len(left)
 		for _, take := range line.take {
-			if back, err := take(r.Context()); err != nil {
+			back, err := take(r.Context())
+			if err != nil {
 				left = append(left, movedLeft{line.Kind, line.Name, a.language().Error(err)})
-			} else {
-				a.moved.backs = append(a.moved.backs, movedBack{line, back})
+			}
+			if back != nil {
+				backs = append(backs, movedBack{line, back})
 			}
 		}
 		if len(left) == failed {
@@ -448,7 +462,8 @@ func (a *consoleAPI) importSettings(r *http.Request) (any, error) {
 		}
 	}
 	answer := map[string]any{"done": done, "left": left}
-	if len(a.moved.backs) > 0 {
+	if len(backs) > 0 { // One that put nothing in leaves the way back of the last that did.
+		a.moved = movedImport{rand.Text(), backs}
 		answer["import"] = a.moved.id
 	}
 	return answer, nil

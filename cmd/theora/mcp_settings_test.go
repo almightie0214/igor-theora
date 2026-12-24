@@ -217,6 +217,7 @@ func (c *testConsole) expectImport(path, file string) {
 	// What the person wrote since then is not taken back with the rest.
 	c.call("PUT", "/api/mcp/figma", map[string]any{"from": "figma", "command": []string{"npx"}, "env": map[string]string{"FIGMA_KEY": "mine"}}, 200)
 	c.call("PUT", "/api/settings/prices", map[string]any{"provider": "openai", "model": "m", "price": map[string]string{"input": "7", "cached_input": "1", "cache_write": "1", "output": "1"}}, 200)
+	c.call("POST", "/api/settings/moved", map[string]any{"text": file, "take": []string{}}, 200) // It puts nothing in, so the way back stays.
 	left := string(c.call("POST", "/api/settings/moved/return", map[string]any{"import": brought.Import}, 200))
 	now := string(c.call("GET", "/api/settings/moved", nil, 200))
 	if s := readMCPFile(t, path)["figma"]; fmt.Sprint(s["env"]) != "map[FIGMA_KEY:mine]" || !strings.Contains(now, `"input":"7"`) || strings.Contains(now, "openai/n") || !strings.Contains(now, `"rows":["line"]`) ||
@@ -408,7 +409,8 @@ func TestConsoleMCPLogin(t *testing.T) {
 	desk, other := newAuthDesk(t), newAuthDesk(t)
 	c := startConsole(t, home, profile, "")
 	c.waitCleanup()
-	c.call("PUT", "/api/mcp/desk", map[string]any{"url": desk.url}, 200)
+	var brought struct{ Import string }
+	json.Unmarshal(c.call("POST", "/api/settings/moved", map[string]any{"text": `{"theora_settings":1,"mcp":{"desk":{"url":"` + desk.url + `"}}}`, "take": []string{"mcp:desk"}}, 200), &brought)
 	c.expectRowTest("desk", desk.url, "login")
 
 	// A login waits for the person without a limit, and a cancel or a new login replaces the wait.
@@ -421,6 +423,9 @@ func TestConsoleMCPLogin(t *testing.T) {
 	c.expectNoLogin(c.base + "/mcp/oauth/callback?code=code-1&state=guess")
 
 	link := c.mcpLogin("desk")
+	// The server came in with settings of another computer, and taking them back leaves it once someone logged in.
+	c.call("POST", "/api/settings/moved/return", map[string]any{"import": brought.Import}, 200)
+	c.call("PUT", "/api/mcp/desk/on", map[string]any{"on": true}, 200)
 	tokens := filepath.Join(profile, ".theora", "secrets", "mcp-oauth", "desk.json")
 	if data, err := os.ReadFile(tokens); err != nil || !strings.Contains(string(data), "access-1") || !strings.Contains(string(data), desk.url) {
 		t.Fatalf("saved login: %s %v", data, err)

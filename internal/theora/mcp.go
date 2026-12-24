@@ -318,8 +318,8 @@ func (a *consoleAPI) deleteMCP(r *http.Request) (any, error) {
 
 // savedMCP is a server as its file has it, valid or not, with none for one that is not there.
 type savedMCP struct {
-	Server json.RawMessage
-	On     bool
+	Server       json.RawMessage
+	On, LoggedIn bool
 }
 
 // changeMCP puts another server, or none, in the place of a saved one. The login of the one before goes.
@@ -342,7 +342,8 @@ func (a *consoleAPI) changeMCPFile(name string, change func(*savedMCP) error) er
 	if err != nil {
 		return clientError(err)
 	}
-	s := savedMCP{servers[name], servers[name] != nil && on(name)}
+	loaded, _ := config.LoadMCP(a.profile) // One that cannot be used has no login.
+	s := savedMCP{Server: servers[name], On: servers[name] != nil && on(name), LoggedIn: loaded[name].Login != nil}
 	if err := change(&s); err != nil {
 		return err
 	}
