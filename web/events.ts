@@ -1,5 +1,6 @@
 import { request } from './api'
 import type { Attention } from './attention'
+import { listenBehind } from './behind'
 import { tellProject } from './projectEvents'
 import type { NoticeKind } from './sound'
 
@@ -70,7 +71,7 @@ type Hooks = {
 }
 
 export function connectEvents(hooks: Hooks) {
-  let stream: EventSource | null = null
+  let stream: EventSource | null = null, behind: (() => void) | undefined, gone = false
   let cursor = ''
   let reconnecting = false
 
@@ -146,6 +147,8 @@ export function connectEvents(hooks: Hooks) {
   function close() {
     stream?.close()
     stream = null
+    behind?.()
+    behind = undefined
     if (frame !== undefined) cancelAnimationFrame(frame)
     frame = undefined
     clearTimeout(detailTimer)
@@ -153,11 +156,21 @@ export function connectEvents(hooks: Hooks) {
     interrupted()
   }
 
+  function hear(type: string, data: string) {
+    if (type === 'sound') return hooks.sound(JSON.parse(data))
+    const {items, whole} = JSON.parse(data)
+    hooks.attention(items, whole)
+  }
+
   // In the background a tab hears only of new states and of sounds. A phone hears nothing: its battery counts, and it gets notices.
   function open() {
-    if (stream || document.hidden && matchMedia('(hover: none)').matches) return
+    if (gone) return
+    if (document.hidden) {
+      if (!matchMedia('(hover: none)').matches) behind = listenBehind(hear)
+      return
+    }
     hooks.connection('connecting')
-    const source = new EventSource(document.hidden ? '/api/events?only=attention' : cursor ? '/api/events?after=' + cursor : '/api/events')
+    const source = new EventSource(cursor ? '/api/events?after=' + cursor : '/api/events')
     stream = source
     source.onerror = () => {
       if (stream !== source) return
@@ -168,15 +181,7 @@ export function connectEvents(hooks: Hooks) {
     }
     const receive = (event: MessageEvent<string>) => {
       if (stream !== source) return
-      if (event.type === 'attention') {
-        const {items, whole} = JSON.parse(event.data)
-        hooks.attention(items, whole)
-        return
-      }
-      if (event.type === 'sound') {
-        hooks.sound(JSON.parse(event.data))
-        return
-      }
+      if (event.type === 'attention' || event.type === 'sound') return hear(event.type, event.data)
       if (event.type === 'settings') {
         hooks.settings()
         return
@@ -260,10 +265,21 @@ export function connectEvents(hooks: Hooks) {
     open()
   }
 
+  // A browser keeps a page that was left, to go back to. Until then it is of no use to anyone.
+  function turn(e: PageTransitionEvent) {
+    if (!e.persisted) return
+    gone = e.type === 'pagehide'
+    visibility()
+  }
+
   document.addEventListener('visibilitychange', visibility)
+  window.addEventListener('pagehide', turn)
+  window.addEventListener('pageshow', turn)
   open()
   return () => {
     document.removeEventListener('visibilitychange', visibility)
+    window.removeEventListener('pagehide', turn)
+    window.removeEventListener('pageshow', turn)
     close()
   }
 }
