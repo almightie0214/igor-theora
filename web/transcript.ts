@@ -1,3 +1,4 @@
+import type { Worth } from './Prices'
 import { taskEndpoint } from './api'
 import type { Session } from './detail'
 import { say } from './text'
@@ -32,6 +33,8 @@ export interface Transcript {
   context_window: number
   compact_limit: number
   compacted_at?: string
+  /** What the conversation cost, once any model has a price. */
+  worth?: Worth
 }
 
 const headNames: Record<string, string> = {contract: say('계약'), tools: say('Theora 도구'), task: say('Task 설계서'), project: say('프로젝트 정보'), user_memory: say('사용자 기억'),

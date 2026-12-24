@@ -121,9 +121,7 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 		"PUT /api/conversations/{id}/words":               a.open(a.orderWords),
 		"PUT /api/conversations/{id}/words/{seq}":         a.open(a.changeWord),
 		"GET /api/conversations/{id}/compactions/{event}": a.look(byEvent(a.conversations.Compacted)),
-		"GET /api/conversations/{id}/context": a.look(func(r *http.Request) (any, error) {
-			return a.conversations.ContextParts(r.Context(), r.PathValue("id"))
-		}),
+		"GET /api/conversations/{id}/context":             a.look(a.contextParts),
 		"GET /api/conversations/{id}/context/text": a.look(func(r *http.Request) (any, error) {
 			q := r.URL.Query()
 			text, err := a.conversations.ContextText(r.Context(), r.PathValue("id"), q.Get("kind"), q.Get("name"))

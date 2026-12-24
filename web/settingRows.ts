@@ -28,6 +28,7 @@ const table = {
   servers: {section: 'mcp', name: say('MCP 서버'), words: say('도구 연결 로그')},
   skills: {section: 'skills', name: say('스킬과 플러그인'), words: say('명령 훅')},
   usage: {section: 'tokens', name: say('토큰 사용량'), words: say('토큰 통계 그래프')},
+  price: {section: 'tokens', name: say('모델 단가'), words: say('값 비용 가격 돈 달러')},
   csv: {section: 'tokens', name: say('CSV로 받기'), words: say('엑셀 내려받기 표 저장')},
   push: {section: 'notify', name: say('이 기기로 받기'), words: say('푸시 알림'), here: () => !inApp()},
   notifyWhen: {section: 'notify', name: say('알림을 보내는 때'), words: say('언제 창이 뒤에')},

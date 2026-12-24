@@ -5,6 +5,7 @@ import { IconButton } from './icons'
 import { useNow } from './Quota'
 import { compact } from './detail'
 import { downloadText } from './download'
+import { dollars, PriceDialog, uncostly, type Price, type Worth } from './Prices'
 import { hitRate, reported, usageStatus } from './TokenUsage'
 import { UsageDays, dayBefore, dayKey, dayName } from './UsageDays'
 import { useRead } from './useRead'
@@ -12,8 +13,8 @@ import './settings.css'
 import { Loading } from './Loading'
 import { say } from './text'
 
-type Row = {key: string; provider?: string; kind?: 'task' | 'conversation'; title?: string; repo?: string; archived?: boolean; usage: UsageTotals}
-type Report = {rows: Row[]; total: UsageTotals}
+type Row = {key: string; provider?: string; kind?: 'task' | 'conversation'; title?: string; repo?: string; archived?: boolean; usage: UsageTotals; worth?: Worth; /** A model paid by the token, and the price written down for it. */ payable?: boolean; price?: Price}
+type Report = {rows: Row[]; total: UsageTotals; /** There once any model has a price. */ worth?: Worth; wrong_prices?: Record<string, string>}
 
 const groupings = {provider: say('프로바이더'), model: say('모델'), account: say('계정'), role: say('역할'), owner: say('대화·Task'), date: say('날짜')} as const
 type Grouping = keyof typeof groupings
@@ -70,12 +71,22 @@ export function Usage({project, version, providers, accounts}: {project: string;
       case 'date': return [dayName.format(new Date(r.key + 'T00:00')), r.key === today ? say('오늘') : '']
     }
   }
-  const total = report?.total
+  const total = report?.total, worth = report?.worth
+  const [pricing, setPricing] = useState<{provider: string; model: string; price?: Price; wrong?: boolean}>()
+  // A model has the button that writes its price down even before any has one.
+  const priced = !!worth || !!report?.rows.some(r => r.payable)
+  const cost = (r: Row) => {
+    const text = r.worth && (r.price || r.worth.usd || r.worth.uncounted && !r.worth.unpriced) ? dollars(r.worth.usd) : ''
+    if (!r.payable) return text
+    const open = () => setPricing({provider: r.provider!, model: r.key, price: r.price})
+    return r.price ? <button type="button" className="s-text" title={say('단가 고치기')} onClick={open}>{text || dollars(0)}</button> :
+      <button type="button" className="s-text" onClick={open}>{say('단가 적기')}</button>
+  }
   /** The table as it is shown. What no call reported stays empty, since 0 would say that there was none. */
   function save() {
     const figure = (n: number, unknown: number, calls: number) => unknown === calls ? '' : n
-    downloadText('theora-usage-' + today + '.csv', csv([[groupings[by], say('구분'), say('호출'), say('입력'), say('새 입력'), say('캐시 적중'), say('캐시 쓰기'), say('출력')],
-      ...report!.rows.map(r => [by === 'date' ? r.key : name(r)[0], name(r)[1], r.usage.calls, figure(r.usage.input, r.usage.unknown ?? 0, r.usage.calls), r.usage.new_input,
+    downloadText('theora-usage-' + today + '.csv', csv([[groupings[by], say('구분'), ...worth ? [say('값(달러)')] : [], say('호출'), say('입력'), say('새 입력'), say('캐시 적중'), say('캐시 쓰기'), say('출력')],
+      ...report!.rows.map(r => [by === 'date' ? r.key : name(r)[0], name(r)[1], ...worth ? [r.worth?.usd ? Number(r.worth.usd.toFixed(6)) : ''] : [], r.usage.calls, figure(r.usage.input, r.usage.unknown ?? 0, r.usage.calls), r.usage.new_input,
         figure(r.usage.cached_input, r.usage.cache_unknown, r.usage.calls), figure(r.usage.cache_write, r.usage.cache_write_unknown, r.usage.calls), figure(r.usage.output, r.usage.unknown ?? 0, r.usage.calls)])]), 'text/csv')
   }
   return <>
@@ -90,14 +101,19 @@ export function Usage({project, version, providers, accounts}: {project: string;
       <div><small>{say('출력')}</small><b><Count n={total.output}/></b></div>
       <div><small>{say('캐시 적중률')}</small><b>{hitRate(total)}</b><span title={reported(total.cached_input, total.cache_unknown, total.calls).title}>{reported(total.cached_input, total.cache_unknown, total.calls).text}</span></div>
       <div><small>{say('새 입력 (캐시 제외)')}</small><b><Count n={total.new_input}/></b></div>
+      {worth && <div><small>{say('값#돈')}</small><b>{dollars(worth.usd)}</b></div>}
     </div>}
+    {worth && uncostly(worth) && <p className="s-note">{say('값#돈') + ': ' + uncostly(worth)}</p>}
+    {Object.entries(report?.wrong_prices ?? {}).map(([model, why]) => <p className="banner err" role="alert" key={model}>{say('{model}의 단가를 읽을 수 없어 값에서 뺐습니다: {why}', {model, why})}{' '}
+      <button type="button" className="s-text" onClick={() => setPricing({provider: model.slice(0, model.indexOf('/')), model: model.slice(model.indexOf('/') + 1), wrong: true})}>{say('단가 고치기')}</button></p>)}
     {bars?.error && <p className="banner err" role="alert">{bars.error}</p>}
     {bars?.data && <UsageDays now={now} days={days} rows={bars.data.rows} day={day} choose={setPicked}/>}
     <div className="s-head"><div className="s-seg" role="group" aria-label={say('묶는 기준')}>{Object.entries(groupings).map(([id, label]) =>
       <button key={id} aria-pressed={by === id} onClick={() => setBy(id as Grouping)}>{label}</button>)}</div>
       <div className="s-end"><IconButton name="dl" data-setting="csv" label={say('CSV로 받기')} disabled={!report?.rows.length} onClick={save}/></div></div>
-    {report && total && <div className="usage-scroll"><table className="usage-table" aria-label={say('{name}별 토큰 분석', {name: groupings[by]})}><thead><tr>
+    {report && total && <div className="usage-scroll" data-setting="price"><table className="usage-table" aria-label={say('{name}별 토큰 분석', {name: groupings[by]})}><thead><tr>
       <th scope="col">{groupings[by]}{day && <small>{dayName.format(start)}</small>}</th>
+      {priced && <th scope="col"><abbr title={say('API 키로 쓴 것만, 적은 단가로 셈함')}>{say('값#돈')}</abbr></th>}
       <th scope="col"><abbr title={say('새 입력 + 캐시 적중 + 캐시 쓰기')}>{say('입력')}</abbr></th>
       <th scope="col"><abbr title={say('캐시를 쓰지 않은 입력')}>{say('새 입력')}</abbr></th>
       <th scope="col"><abbr title={say('캐시에서 읽은 입력 (보고하지 않는 호출은 —)')}>{say('캐시 적중')}</abbr></th>
@@ -105,16 +121,18 @@ export function Usage({project, version, providers, accounts}: {project: string;
       <th scope="col">{say('출력')}</th>
       <th scope="col"><abbr title={say('캐시 적중 ÷ 입력')}>{say('적중률')}</abbr></th>
     </tr></thead><tbody>
-      <tr className="total"><td>{say('합계')}</td><td><Count n={total.input}/></td><td><Count n={total.new_input}/></td>
+      <tr className="total"><td>{say('합계')}</td>{priced && <td title={worth && uncostly(worth)}>{worth && dollars(worth.usd)}</td>}<td><Count n={total.input}/></td><td><Count n={total.new_input}/></td>
         <Cache u={total}/><td><Count n={total.output}/></td><Rate u={total}/></tr>
       {report.rows.map(r => {
         const [title, sub] = name(r)
         return <tr key={r.provider + '/' + r.key}><td className="usage-name" title={usageStatus(r.usage)}><b>{title}</b>{sub && <small>{sub}</small>}
           <span className="share" title={say('입력 비중')}><i style={{width: (total.input ? r.usage.input / total.input * 100 : 0) + '%'}}/></span></td>
+          {priced && <td title={r.worth && uncostly(r.worth)}>{cost(r)}</td>}
           <Reported n={r.usage.input} unknown={r.usage.unknown ?? 0} calls={r.usage.calls}/><td><Count n={r.usage.new_input}/></td>
           <Cache u={r.usage}/><Reported n={r.usage.output} unknown={r.usage.unknown ?? 0} calls={r.usage.calls}/><Rate u={r.usage}/></tr>
       })}
     </tbody></table></div>}
+    {pricing && <PriceDialog {...pricing} close={() => setPricing(undefined)}/>}
     {!report && !result?.error && <Loading label={say('토큰 분석을 읽는 중…')}/>}
   </>
 }

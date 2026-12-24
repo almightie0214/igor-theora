@@ -4,6 +4,7 @@ import { readPreference, savePreference } from './layout'
 import { Icon, IconButton } from './icons'
 import { useRead } from './useRead'
 import { matches, modelLabel, shortWindow } from './ModelPicker'
+import type { Price } from './Prices'
 import { settingRows } from './settingRows'
 import { say } from './text'
 
@@ -11,6 +12,8 @@ export type UsedModel = {
   // efforts: null when the provider's list does not say, [] when the model takes none.
   transport?: 'cli'|'direct'; isolation?: AccountProvider['isolation']; provider: string; model: string; endpoint?: string; context_window?: number; efforts: string[] | null; service_tiers?: string[]; used: boolean; roles?: string[]
   // The company whose accounts all try the model in one order; via is how those that answer it connect.
+  /** What the person wrote down for it. */
+  price?: Price
   group?: string; group_name?: string; via?: ('cli'|'direct')[]
 }
 export type UsedModelList = {models: UsedModel[]; problems: Record<string,string>; effort_candidates: string[]}

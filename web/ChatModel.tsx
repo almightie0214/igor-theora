@@ -5,6 +5,7 @@ import type { Conversation } from './conversation'
 import { IconButton } from './icons'
 import { modelLabel, shortWindow } from './ModelPicker'
 import { Pick } from './Pick'
+import { priceWords } from './Prices'
 import { until, useNow, type QuotaWindow } from './Quota'
 import { ChoiceList, SearchList, type Found } from './SearchList'
 import { showTip } from './Tips'
@@ -63,7 +64,7 @@ export function chatModels(models: UsedModel[], chosen: Target | undefined, conv
   const known = current?.efforts ?? []
   const target = (m: UsedModel): Target => ({provider: m.provider, model: m.model, endpoint: m.endpoint, effort: effortFor(m.efforts ?? [], m.efforts?.includes('') ? '' : value?.effort ?? 'medium')})
   const row = ({model, same}: CompanyModel, place = '', m = reads && same.find(isHeld) || model): Found => ({
-    id: place + key(m), name: modelLabel(m.model, m.provider), side: shortWindow(m.context_window), on: !!value && key(m) === key(value),
+    id: place + key(m), name: modelLabel(m.model, m.provider), side: [m.price && priceWords(m.price), shortWindow(m.context_window)].filter(Boolean).join(' · '), on: !!value && key(m) === key(value),
     title: [key(m), connections(same), m.transport === 'cli' && m.isolation !== 'theora-srt' && say('에이전트 자체 격리 · 제공자 보고가 없으면 사용량 확인 불가')].filter(Boolean).join(' · '),
     off: reads && !isHeld(m) ? whyLoose(m) : undefined,
     run: () => save(target(m)),

@@ -24,7 +24,7 @@ func TestTaskProviderCost(t *testing.T) {
 			settings := map[string]any{
 				"roles":         allRoles(modelTarget(provider, "chat")),
 				"task_defaults": map[string]string{"max_cost_usd": "0.000010"},
-				"task_prices":   map[string]any{provider + "/planner": map[string]string{"date": "2026-12-20", "input": "1", "cached_input": "0.5", "cache_write": "3", "output": "2"}},
+				"prices":        map[string]any{provider + "/planner": map[string]string{"date": "2026-12-20", "input": "1", "cached_input": "0.5", "cache_write": "3", "output": "2"}},
 			}
 			testdir.WriteJSON(t, filepath.Join(home, "config", "theora.json"), settings)
 			if provider == "custom:local" {

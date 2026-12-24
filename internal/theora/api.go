@@ -79,6 +79,7 @@ func (a *consoleAPI) routes() http.Handler {
 	a.archiveRoutes(mux)
 	a.layoutRoutes(mux)
 	a.problemRoutes(mux)
+	a.usageRoutes(mux)
 	a.memoryRoutes(mux)
 	a.skillRoutes(mux)
 	mux.HandleFunc("GET /api/desktop/events", a.output.stream)
@@ -120,7 +121,6 @@ func (a *consoleAPI) routes() http.Handler {
 		"PUT /api/settings/roles":       a.saveRoles,
 		"GET /api/settings/providers":   a.providerSettings,
 		"PUT /api/settings/providers":   a.saveProviders,
-		"GET /api/usage":                a.usageReport,
 		"GET /api/models":               a.models,
 		"POST /api/models/refresh":      a.refreshModels,
 		"GET /api/models/used":          a.usedModels,

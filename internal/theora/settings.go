@@ -5,13 +5,11 @@ import (
 	"errors"
 	"net/http"
 	"os"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/provider"
-	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func configuredRoles(home string) (config.Roles, error) {
@@ -121,22 +119,4 @@ func (a *consoleAPI) saveRoles(r *http.Request) (any, error) {
 		return nil, lang.Errorf("역할 설정을 저장했지만 다시 적용하지 못했습니다: %w", err)
 	}
 	return body, nil
-}
-
-func (a *consoleAPI) usageReport(r *http.Request) (any, error) {
-	query := r.URL.Query()
-	var since, until time.Time
-	for name, at := range map[string]*time.Time{"since": &since, "until": &until} {
-		if value := query.Get(name); value != "" {
-			var err error
-			if *at, err = time.Parse(time.RFC3339, value); err != nil {
-				return nil, &apiError{400, lang.Errorf("%s에 RFC3339 시각이 필요합니다", name)}
-			}
-		}
-	}
-	report, err := a.db.UsageReport(query.Get("project"), since, until, query.Get("by"))
-	if errors.Is(err, store.ErrUsageGroup) {
-		return nil, &apiError{400, lang.Errorf("by에 provider·model·account·role·owner·date 중 하나가 필요합니다")}
-	}
-	return report, err
 }

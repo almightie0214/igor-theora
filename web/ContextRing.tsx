@@ -8,6 +8,7 @@ import { CopyButton, Icon } from './icons'
 import { Loading } from './Loading'
 import { Modal } from './Modal'
 import { withSecrets } from './Secret'
+import { dollars, uncostly } from './Prices'
 import { say } from './text'
 import { toast } from './Toast'
 import { contextParts, headName, leftOut, type HeadPart, type Transcript } from './transcript'
@@ -32,7 +33,7 @@ interface Shown {of: HeadPart; name: string}
 function Parts({view, close, show}: {view: View; close: () => void; show: (part: Shown) => void}) {
   const {tokens, window, limit} = view.context!, url = conversationEndpoint(view.id)
   const read = useRead<Transcript>(url + '/context', tokens)
-  const parts = read?.data && contextParts(read.data)
+  const parts = read?.data && contextParts(read.data), worth = read?.data?.worth
   const little = !!parts && parts.at(-1)!.tokens < worthwhile, idle = !parts || little || view.compacting
   const [keep, setKeep] = useState('')
   const goOn = (id: ActionId) => <button type="button" className="pick-row" disabled={!available().includes(id)} onClick={() => {close(); act(id)}}><Icon name={actions[id].icon!}/><span>{actions[id].name}</span></button>
@@ -43,7 +44,8 @@ function Parts({view, close, show}: {view: View; close: () => void; show: (part:
       <div className="ctxbar" aria-hidden="true">{parts.map((p, i) => p.tokens > 0 && <i key={i} className={'part-' + i} style={{width: 100 * p.tokens / Math.max(limit, tokens) + '%'}}/>)}</div>
       <ul>{parts.map((p, i) => p.tokens > 0 && <Fragment key={i}><li><i className={'part-' + i}/>{p.parts.length === 1 ? opener(p.parts[0].of, p.name) : <span>{p.name}</span>}<span>{say('약')} {compact(p.tokens)}</span></li>
         {p.parts.length > 1 && p.parts.map(({of, tokens}) => <li className="sub" key={of.kind + of.name}>{opener(of, headName(of))}<span>{say('약')} {compact(tokens)}</span></li>)}</Fragment>)}</ul>
-      {leftOut(read!.data!).map(line => <p key={line}>{line}</p>)}</>}
+      {leftOut(read!.data!).map(line => <p key={line}>{line}</p>)}
+      {!!worth && (!!worth.usd || !!uncostly(worth)) && <p>{[say('이 대화 {usd}', {usd: dollars(worth.usd)}), uncostly(worth)].filter(Boolean).join(' · ')}</p>}</>}
     <hr/><form onSubmit={e => {e.preventDefault(); close(); void pack(view.id, keep)}}>
       <input value={keep} maxLength={2000} disabled={idle} placeholder={say('꼭 남길 것(비워도 됨)')} aria-label={say('압축할 때 꼭 남길 것')} onChange={e => setKeep(e.target.value)}/>
       <button className="pick-row" disabled={idle} title={little ? say('압축할 대화가 아직 적습니다') : undefined}><Icon name="fold"/><span>{actions.pack.name}</span></button></form>

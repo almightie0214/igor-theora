@@ -1,5 +1,5 @@
 /* usage: four totals, one grouping, a table of right-aligned figures */
-.usage-tiles { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin:8px 0 16px }
+.usage-tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(118px,1fr)); gap:8px; margin:8px 0 16px }
 .usage-tiles > div { background:var(--raised); border:1px solid var(--line); border-radius:8px; padding:8px 10px; min-width:0 }
 .usage-tiles small { display:block}
 .usage-tiles b {  font-variant-numeric:tabular-nums }
@@ -17,6 +17,8 @@
 .usage-axis:not(.each) span:first-child { text-align:left }
 .usage-axis:not(.each) span:last-child { display:flex; justify-content:flex-end }
 .usage-table th small { margin-left:6px }
+.usage-table td .s-text { margin-right:-6px }
+.rates { display:grid; grid-template-columns:1fr 1fr; gap:0 12px }
 .usage-scroll { overflow-x:auto }
 .usage-table { width:100%; table-layout:auto; border-collapse:collapse }
 .usage-table th { text-align:right; padding:0 0 4px 10px; white-space:nowrap; border-bottom:1px solid var(--line); vertical-align:bottom }

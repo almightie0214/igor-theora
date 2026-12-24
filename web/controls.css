@@ -12,6 +12,6 @@
 .control-totals div { display:flex; gap:12px; justify-content:space-between; flex-wrap:wrap; }
 .control-totals dt { color:var(--soft); }
 .control-totals dd { margin:0; }
-.task-control p { margin-block:8px; }
+.task-control p { margin-block:8px; font-size:inherit; }
 .task-control .btn.accept { background:var(--ink); color:var(--raised); height:auto; padding-block:6px; }
 .task-control .btn.accept:hover { opacity:.86; }

@@ -2,6 +2,7 @@ import { useContext, useState } from 'react'
 import { endReason, errorText, isRunning, request, taskEndpoint, type Controls } from './api'
 import { Clock, type Detail } from './detail'
 import './controls.css'
+import { PriceDialog } from './Prices'
 import { say } from './text'
 
 export function ControlFields({value,update,policies}: {value:Controls; update:(v:Controls)=>void; policies?:boolean}) {
@@ -34,6 +35,8 @@ export function TaskControls({detail,refresh}: {detail:Detail;refresh:()=>void})
   const [busy, setBusy] = useState(false)
   const [discard, setDiscard] = useState(false)
   const [error, setError] = useState('')
+  const [pricing, setPricing] = useState(''), [written, setWritten] = useState<string[]>([])
+  const unpriced = meter?.no_price?.filter(m => !written.includes(m)) ?? []
   const path = taskEndpoint(task.id)
   const editable = !pending && !isRunning(task) && !['passed','no_progress','discarded','usage_unknown'].includes(task.end_reason)
   async function act(action:'apply'|'discard'|'limits'|'diff'|'run') {
@@ -63,8 +66,10 @@ export function TaskControls({detail,refresh}: {detail:Detail;refresh:()=>void})
       <div><dt>{say('실행 시간')}{meter?.estimated?' ' + say('(추정 포함)'):''}</dt><dd>{say('{seconds}초', {seconds: ((meter?.elapsed_ns??0)/1e9 + current/1000).toFixed(1)})} / {policy.max_seconds?say('{seconds}초', {seconds: policy.max_seconds}):say('제한 없음')}</dd></div>
     </dl>
     {meter?.limits?.length ? <p>{meter.limits.map(endReason).join(' · ')}</p> : null}
-    {editable && <details><summary>{say('상한 변경')}</summary>
+    {editable && <details open={task.end_reason === 'price_missing' || undefined}><summary>{say('상한 변경')}</summary>
       <ControlFields value={values} update={update}/>
+      {unpriced.length > 0 && <p>{say('비용 상한에는 쓰는 모델마다 단가가 필요합니다.')} {unpriced.map(m => <button type="button" className="btn" key={m} onClick={() => setPricing(m)}>{say('{model} 단가 적기', {model: m})}</button>)}</p>}
+      {pricing && <PriceDialog provider={pricing.slice(0, pricing.indexOf('/'))} model={pricing.slice(pricing.indexOf('/') + 1)} close={saved => {if (saved) setWritten(w => [...w, pricing]); setPricing('')}}/>}
       <button className="btn" disabled={busy} onClick={()=>act('limits')}>{say('상한 저장')}</button></details>}
     {editable && review?.id && <>
       <p>{say('검토 번호')}{' '}<code>{review.id}</code></p>

@@ -83,7 +83,8 @@ func decisionScores(id string, data []byte, q map[string]question, ids []string)
 	values := scores{}
 	switch id {
 	case "google":
-		result.Usage.Input, result.Usage.Output = result.Usage.Total, nil
+		// Its answer is paid by the input alone and has no output to count.
+		result.Usage.Input, result.Usage.Output = result.Usage.Total, new(int)
 		for i, id := range ids {
 			values[id] = result.Answers["q"+strconv.Itoa(i)].Noul
 		}

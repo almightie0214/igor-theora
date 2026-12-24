@@ -1,7 +1,6 @@
 package config
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"math"
@@ -23,14 +22,6 @@ type Controls struct {
 	Landing  string `json:"landing_mode"`
 	Conflict string `json:"on_check_conflict"`
 }
-type Price struct {
-	Date   string `json:"date"`
-	Input  string `json:"input"`
-	Cached string `json:"cached_input"`
-	Write  string `json:"cache_write"`
-	Output string `json:"output"`
-}
-type Prices map[string]Price
 
 var decimal = regexp.MustCompile(`^[0-9]+(\.[0-9]{1,6})?$`)
 
@@ -80,10 +71,11 @@ func (c *Controls) Merge(raw json.RawMessage) error {
 	*c = next
 	return nil
 }
+
+// TaskSettings are the limits a Task starts with and the prices it keeps. A price that is wrong is as if there were none.
 func TaskSettings(home string) (Controls, Prices, error) {
 	var file struct {
 		Defaults json.RawMessage `json:"task_defaults"`
-		Prices   json.RawMessage `json:"task_prices"`
 	}
 	c := Controls{Cost: "0", Landing: "auto", Conflict: "auto"}
 	_, err := fileio.ReadJSON(filepath.Join(home, "config", "theora.json"), &file, false)
@@ -93,24 +85,6 @@ func TaskSettings(home string) (Controls, Prices, error) {
 	if err = c.Merge(file.Defaults); err != nil {
 		return c, nil, err
 	}
-	prices := Prices{}
-	if file.Prices != nil {
-		d := json.NewDecoder(bytes.NewReader(file.Prices))
-		d.DisallowUnknownFields()
-		if err = d.Decode(&prices); err != nil || prices == nil {
-			return c, nil, lang.Errorf("task_prices 단가 형식 오류")
-		}
-	}
-	for key, p := range prices {
-		provider, model, _ := strings.Cut(key, "/")
-		if _, err = time.Parse("2006-01-02", p.Date); err != nil || provider == "" || model == "" {
-			return c, nil, lang.Errorf("제공자/모델 또는 기준일 오류: %s", key)
-		}
-		for _, s := range []string{p.Input, p.Cached, p.Write, p.Output} {
-			if _, err = Micros(s); err != nil {
-				return c, nil, err
-			}
-		}
-	}
-	return c, prices, nil
+	prices, _, err := ReadPrices(home)
+	return c, prices, err
 }

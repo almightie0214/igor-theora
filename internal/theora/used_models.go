@@ -30,6 +30,8 @@ type usedModel struct {
 	GroupName string `json:"group_name"`
 	// Via is how the accounts that answer the model connect (direct, cli), as the order tries them.
 	Via []string `json:"via"`
+	// Price is what the person wrote down for it.
+	Price *config.Price `json:"price,omitempty"`
 }
 
 type usedCatalog struct {
@@ -85,6 +87,15 @@ func (a *consoleAPI) readUsedModels(ctx context.Context, mode lookup) (*usedCata
 		return nil, err
 	}
 	c.serve()
+	prices, _, err := config.ReadPrices(a.home)
+	if err != nil {
+		return nil, err
+	}
+	for i, m := range c.Models {
+		if price, ok := prices[m.Provider+"/"+m.Model]; ok && provider.Payable(m.Provider) {
+			c.Models[i].Price = &price
+		}
+	}
 	return c, nil
 }
 
