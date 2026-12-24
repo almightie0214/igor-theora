@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -62,7 +63,7 @@ func (r *Repo) scanInto(ctx context.Context, inv *inventory, restoring map[strin
 	if err != nil {
 		return err
 	}
-	buf := make([]byte, 64<<10)
+	var unread []unreadFile
 	for _, name := range inv.keep(files, skip) {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -72,11 +73,14 @@ func (r *Repo) scanInto(ctx context.Context, inv *inventory, restoring map[strin
 			inv.remove = append(inv.remove, name)
 			continue
 		}
-		if err := inv.scanFile(filepath.Join(r.work, filepath.FromSlash(name)), name, types[name], restoring != nil, buf); err != nil {
+		f := unreadFile{name: name, path: filepath.Join(r.work, filepath.FromSlash(name))}
+		if read, err := inv.scanFile(&f, types[name], restoring != nil); err != nil {
 			return err
+		} else if read {
+			unread = append(unread, f)
 		}
 	}
-	return nil
+	return inv.read(ctx, unread)
 }
 
 // walk reads the work directory one depth at a time, so the new directories of
@@ -138,45 +142,87 @@ func (inv *inventory) keep(names []string, skip map[string]bool) []string {
 	})
 }
 
-func (inv *inventory) scanFile(path, name string, d fs.DirEntry, restoring bool, buf []byte) error {
-	info, err := d.Info()
-	if err != nil {
-		return err
+// unreadFile is a file of which only its content is not known yet.
+type unreadFile struct {
+	name, path, mode string
+	info             fs.FileInfo
+}
+
+// scanFile tells whether the file is to be read.
+func (inv *inventory) scanFile(f *unreadFile, d fs.DirEntry, restoring bool) (read bool, err error) {
+	if f.info, err = d.Info(); err != nil {
+		return false, err
 	}
-	mode := "100644"
-	switch {
-	case info.Mode()&os.ModeSymlink != 0:
-		mode = "120000"
-	case !info.Mode().IsRegular():
+	f.mode = "100644"
+	switch mode := f.info.Mode(); {
+	case mode&os.ModeSymlink != 0:
+		f.mode = "120000"
+	case !mode.IsRegular():
 		if restoring {
-			inv.remove = append(inv.remove, name)
-			return nil
+			inv.remove = append(inv.remove, f.name)
+			return false, nil
 		}
-		return fmt.Errorf("unsupported file type at %q: %s", name, info.Mode())
-	case info.Mode().Perm()&0100 != 0:
-		mode = "100755"
+		return false, fmt.Errorf("unsupported file type at %q: %s", f.name, mode)
+	case mode.Perm()&0100 != 0:
+		f.mode = "100755"
 	}
-	if id, ok := inv.stamps.known(name, mode, info); ok {
-		inv.files[name] = entry{mode, id}
-		return nil
+	id, known := inv.stamps.known(f.name, f.mode, f.info)
+	if known {
+		inv.files[f.name] = entry{f.mode, id}
 	}
-	f, size, err := content(path, mode)
+	return !known, nil
+}
+
+// readers is how many files are read at once. Windows Defender holds a file that Git just checked out for some milliseconds
+// when it is first opened: 4,000 of them took 13.2 seconds one after another, and 1.4 with eight at once.
+const readers = 8
+
+func (inv *inventory) read(ctx context.Context, files []unreadFile) (err error) {
+	var mu sync.Mutex // of files, inv and err
+	var wg sync.WaitGroup
+	for range min(readers, len(files)) {
+		wg.Go(func() {
+			buf := make([]byte, 64<<10)
+			mu.Lock()
+			defer mu.Unlock()
+			for err == nil && len(files) > 0 {
+				f := files[0]
+				files = files[1:]
+				mu.Unlock()
+				id, failed := f.blobID(ctx, buf)
+				mu.Lock()
+				if failed != nil {
+					err = cmp.Or(err, failed)
+					return
+				}
+				inv.files[f.name] = entry{f.mode, id}
+				inv.stamps.record(f.name, f.mode, f.info, id)
+			}
+		})
+	}
+	wg.Wait()
+	return err
+}
+
+func (f unreadFile) blobID(ctx context.Context, buf []byte) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	r, size, err := content(f.path, f.mode)
 	if err != nil {
-		return err
+		return "", err
 	}
 	h := sha1.New() // Git SHA-1 blob identity includes the header.
 	fmt.Fprintf(h, "blob %d\x00", size)
-	n, err := io.CopyBuffer(h, struct{ io.Reader }{f}, buf)
-	f.Close()
+	n, err := io.CopyBuffer(h, struct{ io.Reader }{r}, buf)
+	r.Close()
 	if err != nil {
-		return err
+		return "", err
 	}
 	if n != size {
-		return fmt.Errorf("file changed during snapshot: %q", name)
+		return "", fmt.Errorf("file changed during snapshot: %q", f.name)
 	}
-	inv.files[name] = entry{mode, hex.EncodeToString(h.Sum(nil))}
-	inv.stamps.record(name, mode, info, inv.files[name].oid)
-	return nil
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // UpdateFile keeps a worker's temporary file and rename out of concurrent
