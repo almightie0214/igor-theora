@@ -2144,6 +2144,7 @@
   "커밋({n}개)": "Commit ({n})",
   "커밋을 멈췄습니다": "Stopped the commit",
   "커밋하는 중…": "Committing…",
+  "커밋하는 중에 콘솔을 끝냄: %s": "The console closed during a commit: %s",
   "커밋하는 중입니다. 끝난 뒤에 다시 누르세요": "A commit is under way. Press again when it has ended",
   "커밋할 것이 없습니다": "There is nothing to commit",
   "커밋했습니다 · {id} {title}": "Committed · {id} {title}",
@@ -2478,5 +2479,7 @@
   "회차 {n}→{number}": "Round {n}→{number}",
   "후보 폐기": "Candidate discarded",
   "훅 %s": "Hook %s",
-  "훅 SessionStart(%s)": "Hook SessionStart (%s)"
+  "훅 SessionStart(%s)": "Hook SessionStart (%s)",
+  "훅을 멈춘 뒤 내용이 달라졌고, 커밋하기 전 내용은 남기지 못한 파일이 있습니다. 확인하세요.\n%s": "Some files changed while the hooks were being stopped, and what they held before the commit was not kept. Please check them.\n%s",
+  "훅을 멈춘 뒤 내용이 달라진 파일이 있습니다. 커밋하기 전 내용은 변경 메뉴의 ‘되돌린 것’에서 되살릴 수 있습니다.\n%s": "Some files changed while the hooks were being stopped. You can bring back what they held before the commit from the reverted changes in the menu of changes.\n%s"
 }

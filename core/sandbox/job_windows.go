@@ -65,6 +65,10 @@ func (j *runningJob) stop() (string, error) {
 	return "", j.kill(0)
 }
 
+// interrupt can do nothing here. A program without a terminal takes no Ctrl+C from the shell that Git runs hooks with: that
+// shell ignores it then, and so does all that it starts.
+func (processGroup) interrupt(time.Duration) error { return nil }
+
 func (job processGroup) kill(limit time.Duration) error {
 	h := windows.Handle(job)
 	if err := windows.TerminateJobObject(h, 1); err != nil {

@@ -12,6 +12,41 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
+// stopHook ends a commit while its hook has put aside what the person wrote, as hooks do that check only what is staged.
+// The person can bring it back.
+func (s *chatSession) stopHook(repo, path, mine string) {
+	s.t.Helper()
+	hook := filepath.Join(repo, ".git", "hooks", "pre-commit")
+	testdir.Write(s.t, hook, "#!/bin/sh\ngit checkout -- .\necho put aside\nsleep 60\n")
+	defer os.Remove(hook)
+	if err := os.Chmod(hook, 0755); err != nil {
+		s.t.Fatal(err)
+	}
+	var list struct{ Next conversation.NextCommit }
+	s.get(s.path+"/diff?range=work", &list)
+	ended := make(chan error, 1)
+	go func() {
+		_, err := s.request("POST", s.path+"/commit", map[string]any{"message": "stopped", "sum": list.Next.Sum}, 200)
+		ended <- err
+	}()
+	waitConsole(s.t, s.events, "the hook", func() bool {
+		s.get(s.path+"/diff?range=work", &list)
+		return list.Next.Running != nil && *list.Next.Running == "put aside"
+	})
+	s.call("POST", s.path+"/commit/stop", nil, 200)
+	if err := <-ended; err != nil {
+		s.t.Fatal(err)
+	}
+	var kept struct{ Undos []conversation.Undo }
+	if s.get(s.path+"/undo", &kept); len(kept.Undos) != 1 {
+		s.t.Fatalf("kept of what the hook put aside: %+v", kept.Undos)
+	}
+	s.call("POST", fmt.Sprintf("%s/undo/%d", s.path, kept.Undos[0].N), nil, 200)
+	if got, err := os.ReadFile(path); err != nil || string(got) != mine {
+		s.t.Errorf("brought back: %v\n%s", err, got)
+	}
+}
+
 // A commit holds what the person chose and nothing else, and no branch is switched under a model at work.
 func TestChatCommit(t *testing.T) {
 	t.Parallel()
@@ -62,6 +97,7 @@ func TestChatCommit(t *testing.T) {
 		t.Error("committed something other than what the screen showed")
 	}
 	s.call("POST", s.path+"/stage", map[string]any{"range": "work", "path": name, "hunk": 1, "sum": file.Sum, "on": true}, 200)
+	s.stopHook(repo, filepath.Join(repo, name), both)
 	commit(200)
 	if got := git("show", "HEAD:"+name) + "\n"; got != book("line 3", "chosen now") {
 		t.Errorf("committed:\n%s", got)

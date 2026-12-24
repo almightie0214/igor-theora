@@ -98,6 +98,46 @@ func saveUndo(dir string, u Undo, f undoFile) (int, error) {
 	return u.N, fileio.WriteFile(path, bytes.Join([][]byte{head, body}, []byte("\n")), 0600)
 }
 
+// keepChanged writes down what the person's changes were before hooks that were stopped, where these left something else:
+// some put aside what is not staged while they work. It tells which.
+func (e *Engine) keepChanged(c store.Conversation, project string, files []gitEntry) (string, error) {
+	var kept, lost []string
+	for _, f := range files {
+		path := diskPath(project, f.Path)
+		now, err := diskState(path)
+		if err != nil {
+			return "", err
+		}
+		if now.holds(f.now) {
+			continue
+		}
+		if !f.now.held && !f.now.missing {
+			lost = append(lost, f.Path)
+			continue
+		}
+		left, err := captureTurnFile(path)
+		if err != nil {
+			return "", err
+		}
+		was := turnFile{Data: f.now.data, Mode: filePerm(f.now.mode), Missing: f.now.missing}
+		if f.now.mode == linkMode {
+			was = turnFile{Link: string(f.now.data)}
+		}
+		if _, err := saveUndo(c.Dir, Undo{Path: f.Path}, undoFile{File: was, Left: contentName(left)}); err != nil {
+			return "", err
+		}
+		kept = append(kept, f.Path)
+	}
+	var said []string
+	if len(kept) > 0 {
+		said = append(said, e.language().Say("훅을 멈춘 뒤 내용이 달라진 파일이 있습니다. 커밋하기 전 내용은 변경 메뉴의 ‘되돌린 것’에서 되살릴 수 있습니다.\n%s", strings.Join(kept, "\n")))
+	}
+	if len(lost) > 0 {
+		said = append(said, e.language().Say("훅을 멈춘 뒤 내용이 달라졌고, 커밋하기 전 내용은 남기지 못한 파일이 있습니다. 확인하세요.\n%s", strings.Join(lost, "\n")))
+	}
+	return strings.Join(said, "\n\n"), nil
+}
+
 // dropUndos keeps the last ones.
 func dropUndos(dir string) error {
 	list, err := undoNumbers(dir)

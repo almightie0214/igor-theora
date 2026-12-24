@@ -25,15 +25,16 @@ type CommitWish struct {
 	Amend   bool   `json:"amend"` // it takes the place of the last one
 }
 
-// CommitEnd is how a commit went. Without a commit it says why in NextCommit.Failed, unless the person stopped it.
+// CommitEnd is how a commit went. NextCommit.Failed says why there is none, or what hooks that were stopped left behind.
 type CommitEnd struct {
 	*Commit
 	Stopped bool `json:"stopped,omitzero"`
 }
 
 const (
-	commitStall = 5 * time.Minute // without a byte read or written by the hooks
-	hookOutput  = 64 << 10        // of the end of what they print
+	commitStall = 5 * time.Minute  // without a byte read or written by the hooks
+	hookTidy    = 10 * time.Second // for hooks that are stopped to put back what they put aside
+	hookOutput  = 64 << 10         // of the end of what they print
 )
 
 var (
@@ -51,6 +52,10 @@ type commits struct {
 
 // committing is a commit whose hooks may take their time. It goes on when nobody waits for it.
 type committing struct {
+	c     store.Conversation
+	files []gitEntry // what was not committed before
+	all   bool       // nothing of it was staged
+
 	stop context.CancelFunc
 	done chan struct{}
 	end  CommitEnd
@@ -156,13 +161,12 @@ func (e *Engine) Commit(ctx context.Context, id string, wish CommitWish) (Commit
 		return CommitEnd{}, err
 	}
 	life, stop := context.WithCancel(e.ctx)
-	run := &committing{stop: stop, done: make(chan struct{}), say: func(line string) { e.CommitLine(c.Repo, line) }}
+	run := &committing{c: c, stop: stop, done: make(chan struct{}), say: func(line string) { e.CommitLine(c.Repo, line) }}
 	if err := e.commits.begin(index, run); err != nil {
 		stop()
 		return CommitEnd{}, err
 	}
-	all, err := e.gather(ctx, d, index, wish)
-	if err != nil {
+	if run.files, run.all, err = e.gather(ctx, d, index, wish); err != nil {
 		stop()
 		e.commits.finish(index, "")
 		return CommitEnd{}, err
@@ -170,7 +174,7 @@ func (e *Engine) Commit(ctx context.Context, id string, wish CommitWish) (Commit
 	e.wg.Go(func() {
 		defer stop()
 		var failed string
-		run.end, failed, run.err = e.runCommit(life, d, index, run, wish, all)
+		run.end, failed, run.err = e.runCommit(life, d, index, run, wish)
 		e.commits.finish(index, failed)
 		close(run.done)
 		e.FilesChanged(c.Repo)
@@ -185,61 +189,69 @@ func (e *Engine) Commit(ctx context.Context, id string, wish CommitWish) (Commit
 }
 
 // gather makes sure that a commit holds what the person saw, and stages it all when nothing was.
-func (e *Engine) gather(ctx context.Context, d *gitChanges, index projectIndex, wish CommitWish) (all bool, err error) {
+func (e *Engine) gather(ctx context.Context, d *gitChanges, index projectIndex, wish CommitWish) (files []gitEntry, all bool, err error) {
 	e.projects.Lock()
 	defer e.projects.Unlock()
-	files, err := d.files(ctx)
+	files, err = d.entries(ctx)
 	if err != nil {
-		return false, err
+		return nil, false, err
 	}
 	s, err := index.stage(ctx)
 	if err != nil {
-		return false, err
+		return nil, false, err
 	}
-	if s.next(files).Sum != wish.Sum {
-		return false, ErrStale
+	if s.next(filesOf(files)).Sum != wish.Sum {
+		return nil, false, ErrStale
 	}
 	if wish.Amend {
 		if last, err := index.last(ctx); err != nil || last.Pushed {
-			return false, cmp.Or(err, errPushed)
+			return nil, false, cmp.Or(err, errPushed)
 		}
 	}
 	if len(s.files) > 0 {
-		return false, nil // Git itself refuses while files in conflict are left.
+		return files, false, nil // Git itself refuses while files in conflict are left.
 	}
 	for _, name := range s.conflicts {
 		if err := settled(diskPath(index.top, name)); err != nil {
-			return false, fmt.Errorf("%s: %w", name, err)
+			return nil, false, fmt.Errorf("%s: %w", name, err)
 		}
 	}
-	return true, index.add(ctx, index.prefix)
+	return files, true, index.add(ctx, index.prefix)
 }
 
-func (e *Engine) runCommit(ctx context.Context, d *gitChanges, index projectIndex, run *committing, wish CommitWish, all bool) (end CommitEnd, failed string, err error) {
+func (e *Engine) runCommit(ctx context.Context, d *gitChanges, index projectIndex, run *committing, wish CommitWish) (end CommitEnd, failed string, err error) {
 	after := context.WithoutCancel(ctx)
 	before, err := commitID(after, d.dir, "HEAD")
 	if err != nil {
 		return end, "", err
 	}
 	cause := run.git(ctx, d.dir, wish)
-	// A hook that runs after the commit cannot take it back.
-	now, err := commitID(after, d.dir, "HEAD")
-	if err == nil && now != before {
-		last, err := index.last(after)
-		return CommitEnd{Commit: &last.Commit}, "", err
+	stalled := errors.Is(cause, sandbox.ErrStalled)
+	if ctx.Err() != nil || stalled {
+		if failed, err = e.keepChanged(run.c, d.dir, run.files); failed != "" && e.ctx.Err() != nil {
+			e.Report(lang.Textf("커밋하는 중에 콘솔을 끝냄: %s", d.dir), errors.New(failed)) // No screen is left to say it.
+		}
 	}
-	if all {
+	// A hook that runs after the commit cannot take it back.
+	now, headErr := commitID(after, d.dir, "HEAD")
+	err = errors.Join(err, headErr)
+	if headErr == nil && now != before {
+		last, lastErr := index.last(after)
+		return CommitEnd{Commit: &last.Commit}, failed, errors.Join(err, lastErr)
+	}
+	if run.all {
 		// Nothing was staged before.
 		_, resetErr := projectGit(after, index.top, nil, "reset", "--quiet", "--", ":/")
 		err = errors.Join(err, resetErr)
 	}
 	if ctx.Err() != nil {
-		return CommitEnd{Stopped: true}, "", err
+		return CommitEnd{Stopped: true}, failed, err
 	}
-	if failed = strings.TrimSpace(printed(run.output)); failed == "" || errors.Is(cause, sandbox.ErrStalled) {
-		failed = strings.TrimSpace(failed + "\n\n" + e.language().Error(cause))
+	said := strings.TrimSpace(printed(run.output))
+	if said == "" || stalled {
+		said = strings.TrimSpace(said + "\n\n" + e.language().Error(cause))
 	}
-	return end, failed, err
+	return end, strings.TrimSpace(said + "\n\n" + failed), err
 }
 
 func (c *committing) git(ctx context.Context, dir string, wish CommitWish) error {
@@ -259,7 +271,7 @@ func (c *committing) git(ctx context.Context, dir string, wish CommitWish) error
 		return err
 	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = message, c, c
-	done, err := sandbox.StartManaged(ctx, cmd, commitStall, nil)
+	done, err := sandbox.StartManaged(ctx, cmd, commitStall, nil, hookTidy)
 	message.Close()
 	if err != nil {
 		input.Close()

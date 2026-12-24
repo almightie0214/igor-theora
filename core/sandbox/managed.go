@@ -17,8 +17,10 @@ type ManagedExit struct{ Err, Cleanup error }
 
 // StartManaged runs a host program, not an srt worker. Use the same atomic
 // process-group/job membership for every child, including stdio bridges.
+// When ctx ends or the program stalls, everything is interrupted where that is possible and has the time of tidy to end
+// by itself. What is left then is ended by force.
 // The returned channel closes only after the entire tree has been stopped.
-func StartManaged(ctx context.Context, cmd *exec.Cmd, stall time.Duration, busy *atomic.Bool) (<-chan ManagedExit, error) {
+func StartManaged(ctx context.Context, cmd *exec.Cmd, stall time.Duration, busy *atomic.Bool, tidy time.Duration) (<-chan ManagedExit, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -33,7 +35,7 @@ func StartManaged(ctx context.Context, cmd *exec.Cmd, stall time.Duration, busy 
 		a := activity{since: time.Now(), limit: stall}
 		tick := time.NewTicker(a.interval())
 		defer tick.Stop()
-		var cause error
+		var cause, cleanup error
 	loop:
 		for {
 			select {
@@ -59,7 +61,10 @@ func StartManaged(ctx context.Context, cmd *exec.Cmd, stall time.Duration, busy 
 				}
 			}
 		}
-		cleanup := j.kill(stall)
+		if tidy > 0 && (ctx.Err() != nil || errors.Is(cause, ErrStalled)) {
+			cleanup = j.interrupt(tidy)
+		}
+		cleanup = errors.Join(cleanup, j.kill(stall))
 		<-exit.done
 		done <- ManagedExit{cause, errors.Join(cleanup, j.close())}
 	}()

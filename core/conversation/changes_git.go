@@ -248,11 +248,15 @@ func (d *gitChanges) loose(ctx context.Context, path string) (fileLines, state, 
 
 func (d *gitChanges) files(ctx context.Context) ([]ChangedFile, error) {
 	list, err := d.entries(ctx)
+	return filesOf(list), err
+}
+
+func filesOf(list []gitEntry) []ChangedFile {
 	files := make([]ChangedFile, len(list))
 	for i, e := range list {
 		files[i] = e.ChangedFile
 	}
-	return files, err
+	return files
 }
 
 func (d *gitChanges) lines(ctx context.Context, path string) (fileLines, error) {

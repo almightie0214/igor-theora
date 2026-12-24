@@ -208,7 +208,7 @@ func (c *client) connect(cmd Command, dir string, stall time.Duration, fn func(*
 	c.reader.Buffer(nil, 32<<20)
 	life, stop := context.WithCancel(context.WithoutCancel(ctx))
 	defer stop()
-	exit, err := sandbox.StartManaged(life, proc, cmp.Or(stall, 30*time.Second), &c.busy)
+	exit, err := sandbox.StartManaged(life, proc, cmp.Or(stall, 30*time.Second), &c.busy, 0)
 	r.Close()
 	w.Close()
 	if err != nil {

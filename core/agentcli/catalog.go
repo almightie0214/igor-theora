@@ -31,7 +31,7 @@ func (cmd Command) run(ctx context.Context, out io.Writer, args ...string) error
 			p.Stdin = os.Stdin
 		}
 	}
-	exit, err := sandbox.StartManaged(ctx, p, limit, nil)
+	exit, err := sandbox.StartManaged(ctx, p, limit, nil, 0)
 	if err != nil {
 		return err
 	}
