@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -182,7 +183,8 @@ func checkLongCopy(t *testing.T, run, name string) {
 	}
 }
 
-// Behavior 37: restoring remote write access lets the same Task finish its pending landing.
+// Behavior 37: restoring remote write access lets the same Task finish its pending landing. A hook that a model could have
+// set in the repository that receives it on this PC does not run.
 func TestLandingAfterWriteAccessReturns(t *testing.T) {
 	t.Parallel()
 	f := newTask(t)
@@ -196,9 +198,19 @@ func TestLandingAfterWriteAccessReturns(t *testing.T) {
 		t.Fatal("missing candidate for retry")
 	}
 	f.gitAt(origin, "config", "--unset", "receive.hideRefs")
+	ran := filepath.Join(f.root, "ran")
+	hooks := testdir.New(t)
+	if err := testdir.WriteProgram(filepath.Join(hooks, "pre-receive"), []byte("#!/bin/sh\necho ran > '"+filepath.ToSlash(ran)+"'\n")); err != nil {
+		t.Fatal(err)
+	}
+	f.gitAt(origin, "config", "core.hooksPath", hooks)
+	testdir.WriteJSON(t, filepath.Join(f.opts.Home, "data", "sandbox-folders.json"), map[string][]string{fileio.NormalizedPath(origin): {}})
 	f.finish()
 	if remote := f.gitAt(origin, "rev-parse", "main"); remote != candidate {
 		t.Fatalf("remote %s, pending commit %s", remote, candidate)
+	}
+	if _, err := os.Stat(ran); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a hook that a model could have written ran: %v", err)
 	}
 }
 

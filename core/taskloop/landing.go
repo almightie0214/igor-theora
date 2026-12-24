@@ -315,10 +315,10 @@ func (r *run) finishLanding(ctx context.Context, t targetBase, localDone bool) e
 	complete := r.landing
 	complete.Complete = true
 	note := r.landing.Summary()
-	if hooks, e := gitops.SkippedHooks(ctx, r.task.Repo); e != nil {
+	if hooks, e := gitops.SkippedHooks(ctx, r.task.Repo, t.address); e != nil {
 		return errors.Join(err, e)
-	} else if hooks != "" {
-		note += ", 저장소 훅은 돌리지 않음(모델이 쓸 수 있던 폴더 " + hooks + ")"
+	} else if len(hooks) > 0 {
+		note += ", 저장소 훅은 돌리지 않음(모델이 고치거나 정했을 수 있는 폴더 " + strings.Join(hooks, ", ") + ")"
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()

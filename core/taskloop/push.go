@@ -21,7 +21,15 @@ func (r *run) pushOnce(ctx context.Context, t targetBase) (sent, rejected bool) 
 	l := r.landing
 	name := "theora-" + rand.Text()
 	key := "remote." + name
-	cmd, err := gitops.ProjectCommand(ctx, r.task.Repo, "-c", key+".url="+t.address, "-c", key+".pushurl="+t.address, "push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no", "--force-with-lease="+l.Target.Ref+":"+t.remote, "--", name, l.Commit+":"+l.Target.Ref)
+	args := []string{"-c", key + ".url=" + t.address, "-c", key + ".pushurl=" + t.address, "push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no", "--force-with-lease=" + l.Target.Ref + ":" + t.remote}
+	receive, err := gitops.ReceivePack(ctx, r.task.Repo, t.address)
+	if err != nil {
+		return false, true
+	}
+	if receive != "" {
+		args = append(args, receive)
+	}
+	cmd, err := gitops.ProjectCommand(ctx, r.task.Repo, append(args, "--", name, l.Commit+":"+l.Target.Ref)...)
 	if err != nil {
 		return false, true
 	}

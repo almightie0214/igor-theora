@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 	"net/url"
@@ -59,7 +60,8 @@ func verifyURL(ctx context.Context, repo, address string) (string, error) {
 	if e != nil || direct != address {
 		return "", lang.Errorf("전송 주소가 다시 치환됩니다")
 	}
-	return address, nil
+	_, e = gitops.ReceivePack(ctx, repo, address)
+	return address, e
 }
 func (r *run) destination(ctx context.Context, expected string) (string, error) {
 	address, err := r.pushAddress(ctx)
@@ -119,7 +121,10 @@ func (r *run) recoveryTarget(ctx context.Context) (targetBase, error) {
 	}
 	t.origin = true
 	address, err := r.pushAddress(ctx)
-	if err != nil || digest(address) != target.AddressHash {
+	if err != nil {
+		return t, err
+	}
+	if digest(address) != target.AddressHash {
 		return t, errDestination
 	}
 	t.address = address

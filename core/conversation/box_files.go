@@ -193,7 +193,7 @@ func (e *Engine) openToModel(r boxRecord, denied []string) error {
 			denied = append(denied, names...)
 		}
 	}
-	return gitops.OpenToModel(r.paths(), denied)
+	return gitops.OpenToModel(append(r.paths(), r.folders().Roots()...), denied)
 }
 
 // marks lists the placeholders in a folder that open sandboxes still need.

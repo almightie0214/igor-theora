@@ -63,11 +63,15 @@ const LongPaths = "core.longpaths=true"
 // paths to read the source's refs and objects past MAX_PATH. exe is the Git
 // that serves; config adds more settings for it.
 func UploadPack(exe string, config ...string) string {
-	opt := "--upload-pack='" + strings.ReplaceAll(exe, "'", `'\''`) + "' -c " + LongPaths
+	return otherSide("upload-pack", exe, config...)
+}
+
+func otherSide(name, exe string, config ...string) string {
+	opt := "--" + name + "='" + strings.ReplaceAll(exe, "'", `'\''`) + "' -c " + LongPaths
 	for _, c := range config {
 		opt += " -c " + c
 	}
-	return opt + " upload-pack"
+	return opt + " " + name
 }
 
 // EmptyTree names the empty tree in the object format of oid.
