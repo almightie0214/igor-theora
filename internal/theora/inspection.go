@@ -41,7 +41,7 @@ func (a *consoleAPI) transcript(r *http.Request) (any, error) {
 		}
 		ended = !live
 	}
-	return session.ReadTranscript(r.Context(), path, ended)
+	return session.ReadTranscript(r.Context(), path, ended, nil)
 }
 
 type datedFile struct {

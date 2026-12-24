@@ -48,6 +48,7 @@ type Session struct {
 	ReviewTurn, ReviewPrompt  string // Durable review identity and the evidence for this turn.
 	Transcript                string
 	Resume                    bool
+	Rewind                    *Rewind          // One the transcript has no row of yet.
 	IndexedThrough            int64            // Last assistant text offset already indexed by the caller.
 	Inbox                     <-chan []Message // Messages sent together enter the record together.
 	Interrupt                 <-chan struct{}
@@ -92,6 +93,8 @@ type Event struct {
 	Context *ContextSize
 	// Refused names attachments a provider turned down that left the record.
 	Refused *Refused
+	// Rewound follows the row of the session's Rewind, once the transcript holds it.
+	Rewound bool
 	// Received follows the messages BeforeReceive handed over, once the transcript holds them.
 	Received bool
 	Request  *codex.Request

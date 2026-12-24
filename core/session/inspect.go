@@ -68,10 +68,20 @@ func inspectRows(ctx context.Context, path string, visit func(inspectionRow) err
 	return nil
 }
 
-func ReadTranscript(ctx context.Context, path string, ended bool) (Transcript, error) {
+// ReadTranscript measures what the model reads now, with the Rewind the transcript has no row of yet.
+func ReadTranscript(ctx context.Context, path string, ended bool, pending *Rewind) (Transcript, error) {
+	trail, err := readTrail(ctx, path, pending)
+	if err != nil {
+		return Transcript{}, err
+	}
 	s := inspection{instructions: map[int]int{}, requested: map[string]int{}, background: map[uint64]int{}, polls: map[string]uint64{}}
 	s.Commands = []shellCommand{}
-	err := inspectRows(ctx, path, s.consume)
+	err = inspectRows(ctx, path, func(row inspectionRow) error {
+		if trail.passed(row.ID) {
+			return nil
+		}
+		return s.consume(row)
+	})
 	for _, item := range s.tail {
 		s.TailBytes += item.bytes
 	}
@@ -105,7 +115,7 @@ func (s *inspection) consume(row inspectionRow) error {
 		return json.Unmarshal(row.Item, &s.ContextWindow)
 	case "instructions", "tool":
 		return s.headerSize(row)
-	case "task_brief", "project_instructions", "head", "model", "agent_words", "agent_call", "tool_output", "harness", "human", "status", "memory":
+	case "task_brief", "project_instructions", "head", "model", "agent_words", "agent_call", "tool_output", "harness", "human", "rewind", "status", "memory":
 	default:
 		return nil
 	}

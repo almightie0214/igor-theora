@@ -2,6 +2,7 @@ package session
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -50,7 +51,9 @@ func (s *conversation) open(mcpWarnings string) error {
 		s.started = time.Now()
 		s.writeHead()
 		s.log.add("session", sessionHeader{s.head.RunID, s.Role, s.started}, nil)
-		err = s.log.err
+		if err = s.log.err; err == nil && s.Rewind != nil { // The process stopped before it wrote anything.
+			s.record(Event{Rewound: true})
+		}
 	}
 	if err != nil {
 		return errors.Join(err, f.Close())
@@ -70,7 +73,10 @@ type replay struct {
 	response  codex.Response
 }
 
-func (s *conversation) restore() error {
+func (s *conversation) restore() (err error) {
+	if s.log.trail, err = readTrail(context.Background(), s.Transcript, s.Rewind); err != nil {
+		return err
+	}
 	r := replay{conversation: s}
 	reader := bufio.NewReader(s.log.file)
 	var end int64
@@ -105,8 +111,16 @@ func (s *conversation) restore() error {
 		}
 		end += int64(len(line))
 		s.log.ends = append(s.log.ends, end)
+		if s.log.trail.passed(row.ID) {
+			continue
+		}
 		if err := r.read(row); err != nil {
 			return fmt.Errorf("transcript line %d: %w", row.ID, err)
+		}
+	}
+	if s.Rewind != nil {
+		if err := r.rewind(); err != nil {
+			return err
 		}
 	}
 	return r.completeRestore()
@@ -183,21 +197,41 @@ func (r *replay) readRecord(row transcriptRow) error {
 	case "window":
 		return json.Unmarshal(row.Item, &r.window)
 	case "overflow_window":
-		if err := json.Unmarshal(row.Item, &r.window); err != nil {
-			return err
-		}
-		r.pin = destination(r.response)
-		r.input = max(r.input, r.response.Usage.Input, r.window)
-		r.prepared = false
+		return r.readOverflow(row)
 	case "refused":
 		return r.readRefusal(row)
 	case "turn_end":
 		r.waiting = true
+	case "rewind":
+		return r.readRewind(row)
 	case "status", "memo_request", "memo_response":
 		// These are available to recall but do not enter the live tail.
 	default:
 		return r.readItem(row)
 	}
+	return nil
+}
+
+// readOverflow has the conversation compacted for the model whose window the last request did not fit.
+func (r *replay) readOverflow(row transcriptRow) error {
+	if err := json.Unmarshal(row.Item, &r.window); err != nil {
+		return err
+	}
+	r.pin = destination(r.response)
+	r.input = max(r.input, r.response.Usage.Input, r.window)
+	r.prepared = false
+	return nil
+}
+
+func (r *replay) readRewind(row transcriptRow) error {
+	var item codex.Item
+	if err := json.Unmarshal(row.Item, &item); err != nil {
+		return err
+	}
+	if row.Rewind == nil {
+		return fmt.Errorf("transcript row %d does not say where the conversation went back to", row.ID)
+	}
+	r.turnBack(row.ID, item, row.Rewind.Again)
 	return nil
 }
 

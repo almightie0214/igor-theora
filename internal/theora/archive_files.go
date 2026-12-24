@@ -121,13 +121,18 @@ func (p archivePaths) allowed(name string) bool {
 	if len(parts) < 3 || parts[0] != "conversations" || parts[1] != p.id {
 		return false
 	}
-	switch parts[2] {
-	case "turns.git":
+	switch {
+	case parts[2] == "turns.git":
 		return len(parts) > 3
-	case "transcript.jsonl", "transcript.history.md", conversation.ReviewFile:
-		return len(parts) == 3
+	case len(parts) == 3:
+		return conversationArchiveFile(parts[2])
 	}
 	return slices.Contains(conversationFolders, parts[2]) && len(parts) == 4
+}
+
+// A part of the conversation the person went back over has a history of its own.
+func conversationArchiveFile(f string) bool {
+	return f == "transcript.jsonl" || f == conversation.ReviewFile || strings.HasPrefix(f, "transcript.history.") && strings.HasSuffix(f, ".md")
 }
 
 // conversationFolders are the folders of a conversation whose files go into its archive:

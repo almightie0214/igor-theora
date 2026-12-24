@@ -51,7 +51,7 @@ func (e *Engine) ContextParts(ctx context.Context, id string) (session.Transcrip
 	if err != nil {
 		return session.Transcript{}, err
 	}
-	return session.ReadTranscript(ctx, filepath.Join(c.Dir, "transcript.jsonl"), false)
+	return session.ReadTranscript(ctx, filepath.Join(c.Dir, "transcript.jsonl"), false, nil)
 }
 
 // Compact puts notes in the place of the older messages: at once when the conversation waits for the person, else

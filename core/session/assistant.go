@@ -171,24 +171,24 @@ func (s *conversation) finishInterrupted() {
 	s.log.add("turn_end", interrupted.Error(), nil)
 }
 
-// Delivered returns every human word and the last harness notice written to this transcript.
-// Human words can arrive out of order when some wait for the end of a turn.
+// Delivered returns every human word and the last harness notice written to this transcript, also those the person went
+// back over: they were heard. Human words can arrive out of order when some wait for the end of a turn.
 func Delivered(ctx context.Context, path string) (human []int, notice int64, err error) {
 	for line, err := range transcriptLines(ctx, path) {
 		if err != nil {
 			return nil, 0, err
 		}
-		var row struct {
-			Source string
-			Seq    int
+		source := rowSource(line)
+		if source != "human" && source != "harness" {
+			continue
 		}
+		var row struct{ Seq int }
 		if err := json.Unmarshal(line, &row); err != nil {
 			return nil, 0, err
 		}
-		switch row.Source {
-		case "human":
+		if source == "human" {
 			human = append(human, row.Seq)
-		case "harness":
+		} else {
 			notice = max(notice, int64(row.Seq))
 		}
 	}
