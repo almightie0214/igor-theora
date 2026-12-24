@@ -38,19 +38,18 @@ func TestChatCompact(t *testing.T) {
 	s.sendMessage(s.path, linen)
 	receive(t, provider, s.events, linen).reply <- using(testdir.Text("Covered."), 40000, 0, 10)
 	s.chatFinish(linen)
-	const keep = "The spine stays blue."
-	s.call("POST", s.path+"/compact", map[string]any{"keep": keep}, 200)
+	s.call("POST", s.path+"/compact", map[string]any{}, 200)
 	noted := receive(t, provider, s.events, "notes")
-	if !isMemo(noted.input) || !testdir.ContainsText(noted.input, keep) {
-		t.Fatal("the compaction asked for no notes, or did not say what they are to keep")
+	if !isMemo(noted.input) {
+		t.Fatal("the compaction asked for no notes")
 	}
 	noted.reply <- notes("Covers are linen.")
 	waitConsole(t, s.events, "the compaction", func() bool { v := s.view(s.path); return v.Status == "idle" && len(lines(v, "compact")) == 1 })
 	const ask = "Read the contract."
 	s.sendMessage(s.path, ask)
 	req := receive(t, provider, s.events, ask)
-	if !testdir.ContainsText(req.input, "Covers are linen.") || !testdir.ContainsText(req.input, keep) || testdir.HasMessage(req.input, "assistant", "Ready.") {
-		t.Fatal("the request does not hold the notes, with what the person had them keep, in the place of the older messages")
+	if !testdir.ContainsText(req.input, "Covers are linen.") || testdir.HasMessage(req.input, "assistant", "Ready.") {
+		t.Fatal("the request does not hold the notes in the place of the older messages")
 	}
 	req.reply <- using(testdir.Text("Read."), 8000, 0, 10)
 	s.chatFinish(ask)
