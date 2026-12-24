@@ -70,30 +70,30 @@ func Load(home, profile string) (*Rules, error) {
 		return nil, err
 	}
 	r := &Rules{home: home, file: filepath.Join(home, "config", "permissions.json"), profile: profile, lockPaths: make(map[string]string)}
-	targets := []string{filepath.Join(home, "data", "sandbox-parent.id"), filepath.Join(home, "data", "sandbox-records", "**"), filepath.Join(home, "archive", "**"), filepath.Join(home, "config", "console-token"), filepath.Join(secrets, "**"), "~/.codex/auth.json", "~/.claude/.credentials.json"}
-	for _, name := range config.ProfileSecrets {
-		targets = append(targets, "~/"+name+"/**") // ** also matches the path itself, so files work too
-	}
-	for _, target := range targets {
-		name := Absolute("", profile, target)
-		root, tree := strings.CutSuffix(folded(name), "/**")
-		if real, err := physical(filepath.FromSlash(root)); err == nil && folded(real) != root {
-			if tree {
-				real = filepath.Join(real, "**")
-			}
+	lock := func(effect, target string, actions ...string) {
+		if real := realTarget(Absolute("", profile, target)); real != "" {
 			r.lockPaths[target] = real
 		}
-		for _, action := range []string{"read", "write"} {
-			r.entries = append(r.entries, Rule{Action: action, Target: target, Effect: "deny", Locked: true})
+		for _, action := range actions {
+			r.entries = append(r.entries, Rule{Action: action, Target: target, Effect: effect, Locked: true})
 		}
+	}
+	secret := []string{filepath.Join(home, "data", "sandbox-parent.id"), filepath.Join(home, "data", "sandbox-records", "**"), filepath.Join(home, "archive", "**"), filepath.Join(home, "config", "console-token"), filepath.Join(secrets, "**"), "~/.codex/auth.json", "~/.claude/.credentials.json"}
+	for _, name := range config.ProfileSecrets {
+		secret = append(secret, "~/"+name+"/**") // ** also matches the path itself, so files work too
+	}
+	for _, target := range secret {
+		lock("deny", target, "read", "write")
 	}
 	state, err := fileio.SandboxStateParent()
 	if err != nil {
 		return nil, err
 	}
-	r.entries = append(r.entries, Rule{Action: "write", Target: filepath.Join(state, "**"), Effect: "deny", Locked: true})
+	lock("deny", filepath.Join(state, "**"), "write")
+	// The settings hold these rules, the accounts and what runs on its own. Only the person changes them, on the screen.
+	lock("deny", filepath.Join(home, "config", "**"), "write")
 	// Turn manifests are authority for a later restore, so tools cannot edit them.
-	r.entries = append(r.entries, Rule{Action: "write", Target: filepath.Join(home, "projects", "*", "conversations", "*", "turns.git", "**"), Effect: "deny", Locked: true})
+	lock("deny", filepath.Join(home, "projects", "*", "conversations", "*", "turns.git", "**"), "write")
 	r.entries = append(r.entries, Rule{Action: "theora", Target: "task_add", Effect: "ask", Locked: true})
 	r.entries = append(r.entries, Rule{Action: "write", Target: "**/.git", Effect: "ask", Locked: true})
 	for _, entry := range gitEntries {
@@ -103,6 +103,16 @@ func Load(home, profile string) (*Rules, error) {
 		return nil, err
 	}
 	return r, nil
+}
+
+// realTarget gives the target's own place when a link leads to its folder, and nothing otherwise.
+func realTarget(target string) string {
+	folder, _, _ := strings.Cut(target, string(filepath.Separator)+"*")
+	real, err := physical(folder)
+	if err != nil || folded(real) == folded(folder) {
+		return ""
+	}
+	return real + strings.TrimPrefix(target, folder)
 }
 
 func defaults() []Rule {
