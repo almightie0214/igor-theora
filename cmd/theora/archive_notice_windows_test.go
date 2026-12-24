@@ -117,7 +117,7 @@ func checkNoticeDuringArchive(t *testing.T, publish bool) {
 	file, want, text := attachment, http.StatusBadRequest, "보관 중 자료가 바뀜"
 	if publish {
 		file = oneArchivePath(t, j.home, "data", "sandbox-records", "repos-*.json")
-		want, text = http.StatusOK, `"ok":true`
+		want, text = http.StatusOK, `"sides":0`
 	}
 	resume, checkResult := pauseArchive(t, c, first, file, want, text)
 	defer resume()

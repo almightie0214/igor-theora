@@ -94,8 +94,8 @@ func (a *consoleAPI) archiveRoutes(mux *http.ServeMux) {
 	}
 }
 
-// changeArchives archives or restores several items and says which ones it did, and how many questions on the side went. One at work or waiting for an answer
-// stays as it is, and a failure of one does not keep the others from going.
+// changeArchives archives or restores several items and says which ones it did, and how many questions on the side went.
+// One at work or waiting for an answer stays as it is, and a failure of one does not keep the others from going.
 func (a *consoleAPI) changeArchives(change func(context.Context, store.ArchiveItem) (int, error)) endpoint {
 	one := func(ctx context.Context, id string) (int, error) {
 		defer a.lockItem(id)()
@@ -168,7 +168,7 @@ func (a *consoleAPI) archiveRequest(r *http.Request) (any, error) {
 	if errors.Is(err, errActive) {
 		return nil, &apiError{409, err}
 	}
-	return map[string]int{"sides": sides}, err
+	return map[string]int{"sides": sides}, clientError(err)
 }
 
 // Called with the item locked through the subsequent detail read or message write.
