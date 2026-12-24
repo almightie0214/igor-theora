@@ -1,14 +1,13 @@
 import { useEffect, useEffectEvent, useRef } from 'react'
 import { act, keyOf, useActions } from './actions'
 import { pairFits } from './layout'
-import { itemOf, readScreen } from './route'
+import { readScreen } from './route'
 import type { Choice } from './RowMenu'
 import { useTabDrop, type About } from './TabBar'
 import { readPage, readRecent, settle } from './page'
-import { addTab, holdsPanel, inUse, moveItem, moveTab, pick, placeOf, reopen, shownTab, shut, split, without, type Layout, type Shut } from './tabs'
+import { addTab, holdsPanel, inUse, moveTab, pick, placeOf, reopen, shownTab, shut, split, without, type Layout, type Shut } from './tabs'
 import { say } from './text'
 import { toast } from './Toast'
-import { focusPanel } from './usePanel'
 
 interface Around {
   layout: Layout; now: boolean; phone: boolean
@@ -16,6 +15,8 @@ interface Around {
   zen: boolean; big: boolean; plain: () => void
   /** The layout, with what opened in the panel by itself kept in it. */
   held: () => Layout
+  /** Opens again what was closed in the panel. */
+  reopenItem: (one: ShutItem) => Promise<void>
   /** Goes somewhere for the person, or tells that they leave what is no longer there. */
   move: (next: Layout, hash?: string) => void; left: (next: Layout) => void
   /** The address a Task has beside its conversation. */
@@ -28,7 +29,7 @@ interface Around {
 export interface ShutItem { address: string; before?: string }
 
 /** What a person does to the tabs of the window. A phone has none. */
-export function useTabs({layout, now, phone, zen, big, plain, held, move, left, beside, uncover, openNew, exists, about}: Around) {
+export function useTabs({layout, now, phone, zen, big, plain, held, reopenItem, move, left, beside, uncover, openNew, exists, about}: Around) {
   // The last ten that were closed, to be opened again as long as this page lives.
   const closed = useRef<(Shut | ShutItem)[]>([])
   const remember = (...these: (Shut | ShutItem)[]) => { closed.current = [...closed.current, ...these].slice(-10) }
@@ -46,9 +47,7 @@ export function useTabs({layout, now, phone, zen, big, plain, held, move, left, 
       const one = closed.current.pop()!
       if ('address' in one) {
         if (!exists(one.address)) continue
-        const next = addTab(held(), one.address)
-        move(one.before && shownTab(next).panel!.items.includes(one.before) ? moveItem(next, itemOf(one.address), one.before) : next)
-        return focusPanel()
+        return void reopenItem(one)
       }
       const tab = without(one.tab, address => !exists(address))
       if (tab.sides.length) return move(reopen(readPage().layout!, {...one, tab, shown: true}))

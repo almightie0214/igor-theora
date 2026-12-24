@@ -145,6 +145,8 @@ export interface View extends LiveConversation {
   rewind?: number
   /** The conversation this one forked off, with the message there to go to, and those that forked off answers of this one. */
   origin?: Origin; forks: Fork[]
+  /** Its questions on the side. */
+  sides: SideQuestion[]
   /** How many things the person let this conversation do. */
   allowed: number
   /** How many frames the conversation's canvas holds, and its revision, which changes with every put or removal. */
@@ -155,6 +157,7 @@ export interface View extends LiveConversation {
 /** carried: this one goes on from all of the other, which is compacted first while compacts says so. */
 export interface Origin {id: string; title: string; event: number; carried?: boolean; compacts?: boolean}
 export interface Fork {id: string; title: string; answer: number}
+export interface SideQuestion {id: string; title: string; at: string}
 /** A word the assistant has not received: before its next model call (now) or after its turn (later). */
 export interface Waiting {seq: number; body: string; images: string[]; files: WordFile[]; delivery: 'now' | 'later'}
 /** A PDF or text file attached to a word: the name the person gave it and the name it is kept under. */

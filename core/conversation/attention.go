@@ -20,6 +20,7 @@ type Attention struct {
 	Line  string `json:"line,omitempty"`
 	Ask   string `json:"ask,omitempty"`   // the open question, which only an answer settles
 	Until string `json:"until,omitempty"` // when a conversation the person put off comes back: a time, or answer. Until then it does not wait
+	side  bool   // a question on the side, which shows it where it was asked and tells the person nowhere else
 	news  int64  // what last told the person something: the event of the open question, the error or the last answer, or the end of the Task
 }
 
@@ -78,7 +79,7 @@ func (e *Engine) attend(ids []string, restored bool) error {
 			continue
 		}
 		e.attention[id] = a
-		change := AttentionChange{Now: &a, News: a.State == "wait" && !restored && (fresh || came(before.Until))}
+		change := AttentionChange{Now: &a, News: a.State == "wait" && !a.side && !restored && (fresh || came(before.Until))}
 		if had {
 			change.Before = &before
 		}
@@ -197,6 +198,7 @@ func (e *Engine) readAttention(ids []string) (map[string]Attention, error) {
 				return nil, err
 			}
 		}
+		a.side = c.Side
 		now[c.ID] = a
 	}
 	return now, nil

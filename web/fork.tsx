@@ -36,7 +36,7 @@ export const forkLines = (view: View, it: Item, text: string, go: Go): Line[] =>
 /** Tells over a conversation which one it forked off. */
 export function ForkedOff({origin}: {origin: Origin}) {
   const {go} = useContext(Leads)
-  return <button type="button" className="forked-off" onClick={() => go(conversationPath(origin.id) + '#item-' + origin.event, false)}>
+  return <button type="button" className="forked-off" onClick={() => go(conversationPath(origin.id) + (origin.event ? '#item-' + origin.event : ''), false)}>
     <Icon name={origin.carried ? 'fold' : 'branch'}/><span>{origin.carried ? say('‘{name}’에서 이어받음', {name: origin.title}) : say('‘{name}’에서 갈라 나옴', {name: origin.title})}
       {origin.compacts && ' · ' + say('다음 말을 보내면 앞의 대화를 먼저 압축합니다')}</span></button>
 }

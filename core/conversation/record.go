@@ -143,7 +143,7 @@ func (l *live) recordIdle(interrupted bool) {
 		l.status("idle", "기다림")
 	}
 	l.mu.Unlock()
-	if answered {
+	if answered && !l.c.Side {
 		l.beside(l.name)
 	}
 	if told {

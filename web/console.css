@@ -104,6 +104,8 @@ svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-widt
 /* icon buttons */
 .ib{width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;flex:none;border:0;border-radius:6px;background:transparent;color:var(--soft);cursor:pointer;padding:0}
 .ib:hover{background:var(--hover);color:var(--ink)} .ib[aria-pressed=true]{color:var(--accent-fg)}
+.ib.news{position:relative}
+.ib.news::after{content:"";position:absolute;top:50%;left:50%;width:7px;height:7px;margin:-11px 0 0 5px;border-radius:50%;background:var(--accent-fg);box-shadow:0 0 0 2px var(--bg)}
 
 .btn{height:28px;padding:0 10px;border-radius:6px;border:0;background:transparent;cursor:pointer;font-size:13px;color:var(--soft);display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .btn:hover,.btn:active{background:var(--hover)}

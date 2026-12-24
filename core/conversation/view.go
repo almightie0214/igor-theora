@@ -63,6 +63,8 @@ type View struct {
 	// Origin is the conversation this one forked off. Forks are those that forked off answers of this one.
 	Origin *store.Origin `json:"origin,omitempty"`
 	Forks  []store.Fork  `json:"forks"`
+	// Sides are its questions on the side.
+	Sides []store.SideQuestion `json:"sides"`
 	// Allowed counts what the person let this conversation do.
 	Allowed int          `json:"allowed"`
 	Stream  []StreamPart `json:"stream"`
@@ -230,7 +232,7 @@ func (e *Engine) View(ctx context.Context, id string, before int64, limit int) (
 	if v.Rewind, err = e.Store.LastRewind(id); err != nil {
 		return v, err
 	}
-	if v.Origin, v.Forks, err = e.Store.Related(id); err != nil {
+	if err := e.related(&v); err != nil {
 		return v, err
 	}
 	v.Tasks, err = e.Store.ConversationTasks(id)
@@ -262,6 +264,13 @@ func (e *Engine) View(ctx context.Context, id string, before int64, limit int) (
 	}
 	v.Items, err = e.page(ctx, c, before, limit)
 	return v, err
+}
+
+func (e *Engine) related(v *View) (err error) {
+	if v.Origin, v.Forks, err = e.Store.Related(v.ID); err == nil {
+		v.Sides, err = e.Store.SideQuestions(v.ID)
+	}
+	return err
 }
 
 // unheard lists the words that the assistant has not received: those that can still go at another time, and the others.

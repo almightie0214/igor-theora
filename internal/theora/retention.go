@@ -68,24 +68,26 @@ func (a *consoleAPI) archiveRoutes(mux *http.ServeMux) {
 		"POST /api/conversations/{id}/archive": a.whenReady(a.archiveRequest),
 		"GET /api/archives":                    a.archives,
 		"PUT /api/archives/settings":           a.archiveSettings,
-		"POST /api/archives": a.whenReady(a.changeArchives(func(ctx context.Context, item store.ArchiveItem) error {
+		"POST /api/archives": a.whenReady(a.changeArchives(func(ctx context.Context, item store.ArchiveItem) (int, error) {
 			return a.archiveItem(ctx, item, false)
 		})),
-		"POST /api/archives/restore": a.changeArchives(a.restoreItem),
-		"POST /api/archives/delete":  a.deleteArchives,
+		"POST /api/archives/restore": a.changeArchives(func(ctx context.Context, item store.ArchiveItem) (int, error) {
+			return 0, a.restoreItem(ctx, item)
+		}),
+		"POST /api/archives/delete": a.deleteArchives,
 	} {
 		mux.HandleFunc(route, a.jsonHandler(fn))
 	}
 }
 
-// changeArchives archives or restores several items and says which ones it did. One at work or waiting for an answer
+// changeArchives archives or restores several items and says which ones it did, and how many questions on the side went. One at work or waiting for an answer
 // stays as it is, and a failure of one does not keep the others from going.
-func (a *consoleAPI) changeArchives(change func(context.Context, store.ArchiveItem) error) endpoint {
-	one := func(ctx context.Context, id string) error {
+func (a *consoleAPI) changeArchives(change func(context.Context, store.ArchiveItem) (int, error)) endpoint {
+	one := func(ctx context.Context, id string) (int, error) {
 		defer a.lockItem(id)()
 		item, err := a.db.ArchiveItem(id)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		return change(ctx, item)
 	}
@@ -95,16 +97,16 @@ func (a *consoleAPI) changeArchives(change func(context.Context, store.ArchiveIt
 			return nil, err
 		}
 		var failed lang.List
-		done := []string{}
+		done, sides := []string{}, 0
 		for _, id := range body.IDs {
-			if err := one(r.Context(), id); err == nil {
-				done = append(done, id)
+			if gone, err := one(r.Context(), id); err == nil {
+				done, sides = append(done, id), sides+gone
 			} else if !errors.Is(err, errActive) {
 				failed = append(failed, err)
 			}
 		}
 		a.settingsChanged()
-		result := map[string]any{"done": done}
+		result := map[string]any{"done": done, "sides": sides}
 		if len(failed) > 0 {
 			result["error"] = a.language().Error(failed)
 		}
@@ -144,7 +146,7 @@ func (a *consoleAPI) archiveRequest(r *http.Request) (any, error) {
 	if strings.HasPrefix(r.URL.Path, "/api/tasks/") != (archiveKind(item.ID) == "task") {
 		return nil, sql.ErrNoRows
 	}
-	err = a.archiveItem(r.Context(), item, false)
+	sides, err := a.archiveItem(r.Context(), item, false)
 	a.settingsChanged()
 	if _, ok := errors.AsType[*apiError](err); ok {
 		return nil, err
@@ -152,7 +154,7 @@ func (a *consoleAPI) archiveRequest(r *http.Request) (any, error) {
 	if errors.Is(err, errActive) {
 		return nil, &apiError{409, err}
 	}
-	return okResult(err)
+	return map[string]int{"sides": sides}, err
 }
 
 // Called with the item locked through the subsequent detail read or message write.
@@ -374,7 +376,7 @@ func (a *consoleAPI) retain(ctx context.Context, p archivePaths, item store.Arch
 	// What still waits for the person stays, however long ago it was opened, and so does what the person put off.
 	now := a.conversations.Attentions()[item.ID]
 	if after > 0 && time.Since(opened) >= time.Duration(after)*24*time.Hour && now.State != "wait" && now.Until == "" {
-		err = a.archiveItem(ctx, item, true)
+		_, err = a.archiveItem(ctx, item, true)
 		if errors.Is(err, errActive) {
 			return nil
 		}

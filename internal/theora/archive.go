@@ -293,24 +293,25 @@ func (a *consoleAPI) discard(p archivePaths, item store.ArchiveItem) error {
 
 var errActive = lang.Errorf("실행 중인 항목은 보관할 수 없습니다")
 
-func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, automatic bool) (err error) {
+// archiveItem tells how many questions on the side go with the conversation: those are not kept.
+func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, automatic bool) (sides int, err error) {
 	p, err := itemPaths(a.home, item)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if p.isTask() {
 		release, ok, e := a.db.TryLockTask(p.id)
 		if e != nil {
-			return e
+			return 0, e
 		}
 		if !ok {
-			return errActive
+			return 0, errActive
 		}
 		defer func() { err = errors.Join(err, release()) }()
 	} else {
 		finish := a.conversations.PrepareArchive(p.id, automatic)
 		if finish == nil {
-			return errActive
+			return 0, errActive
 		}
 		defer func() {
 			// A failed wake cannot undo an already published archive.
@@ -324,27 +325,33 @@ func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, au
 		}()
 	}
 	if err = checkPending(a.db, p.id); err != nil {
-		return err
+		return 0, err
 	}
 	if item.ArchivedAt != "" {
-		return lang.Errorf("%s 이미 보관됨", p.id)
+		return 0, lang.Errorf("%s 이미 보관됨", p.id)
 	}
 	if err = fileio.EnsurePrivateDirectory(filepath.Join(a.home, "archive")); err != nil {
-		return err
+		return 0, err
 	}
 	said, err := a.conversations.Said(ctx, p.id, func(store.Said) bool { return true })
 	if err != nil {
-		return err
+		return 0, err
+	}
+	asked, err := a.db.SideQuestions(p.id)
+	if err != nil {
+		return 0, err
 	}
 	err = p.save(ctx, a.db, item, said, automatic)
 	a.attend(p.id)
 	if err != nil || p.isTask() {
-		return err
+		return 0, err
 	}
 	// An archived conversation keeps no shell; the item lock keeps new tabs from opening.
 	// The archive stands if a shell is not cleaned up; that shows as the conversation's notice.
 	a.conversations.CloseTerminals(p.id)
-	return nil
+	// One that cannot be removed now goes when the console starts next.
+	a.wg.Go(a.conversations.RemoveSides)
+	return len(asked), nil
 }
 
 func archiveKind(id string) string {

@@ -1,8 +1,11 @@
 import { useContext, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { act, actions, tip, type ActionId } from './actions'
 import { isRunning, panelPath, taskPath, type Task } from './api'
+import { Dot, type Attentions } from './attention'
+import type { Asking } from './Chat'
 import { changesPath } from './comparison'
 import { taskDot, type Changed, type View } from './conversation'
+import { timeOf } from './detail'
 import { base, fileShape } from './files'
 import { Icon, IconButton } from './icons'
 import { Link } from './Link'
@@ -22,13 +25,13 @@ import { WorkTime } from './Working'
 const few = 12, pulse = <i className="dot s6 run pulse"/>
 
 interface NewTabProps {
-  view: View; changed?: Changed; tasks: Task[]; shells?: Shells
+  view: View; changed?: Changed; tasks: Task[]; shells?: Shells; live: Attentions; asking: Asking
   navigate: (path: string) => void; openFile: (path: string) => void
   shellLines: (open: (kind: string) => void) => Line[]
 }
 
 /** What the panel can open, while nothing stands in front of it. The arrow keys go from one to the next. */
-export function NewTab({view, changed, tasks, shells, navigate, openFile, shellLines}: NewTabProps) {
+export function NewTab({view, changed, tasks, shells, live, asking, navigate, openFile, shellLines}: NewTabProps) {
   const [all, setAll] = useState(false)
   const read = useMade(view), {made = [], pages = []} = read?.data ?? {}
   const {shell: kind, shells: kinds} = usePreferences(), leads = useContext(Leads).files!
@@ -43,7 +46,7 @@ export function NewTab({view, changed, tasks, shells, navigate, openFile, shellL
     const rows = [...e.currentTarget.querySelectorAll<HTMLElement>('.nrow')], at = rows.indexOf(document.activeElement as HTMLElement), by = e.key === 'ArrowDown' ? 1 : -1
     rows[at < 0 && by < 0 ? rows.length - 1 : (at + by + rows.length) % rows.length].focus()
   }
-  const row = (id: ActionId, about?: ReactNode, name = actions[id].name) => <Row mark={<Icon name={actions[id].icon!}/>} name={name} title={actions[id].key && tip(name, id)} about={about} run={() => act(id)}/>
+  const row = (id: ActionId, about?: ReactNode, name = actions[id].name, off = '') => <Row mark={<Icon name={actions[id].icon!}/>} name={name} off={off} title={off || actions[id].key && tip(name, id)} about={about} run={() => act(id)}/>
   const running = [
     ...(shells?.shells ?? []).filter(s => !s.end).map(s => <Row key={'shell' + s.n} mark={s.running ? pulse : <i className="dot s6 ok"/>} name={s.name} about={s.running} run={() => navigate(panelPath(view.id, 'terminal', {shell: s.n, run: shells!.run}))}/>),
     ...view.jobs.map(j => <Row key={'job' + j.n} mark={pulse} name={oneLine(j.command)} about={<WorkTime since={j.started_at}/>} run={() => navigate(panelPath(view.id, 'terminal', {job: j.n, run: view.run}))}/>),
@@ -62,6 +65,9 @@ export function NewTab({view, changed, tasks, shells, navigate, openFile, shellL
     {row('todos', todo || undefined)}
     {row('canvas', view.canvas.frames > 0 && say('화면 {n}개', {n: view.canvas.frames}))}
     {row('agents')}
+    {row('question', undefined, say('새 곁질문'), asking.barred)}
+    {view.sides.length > 0 && <><h4>{say('곁질문')}</h4>{view.sides.map(({id, title, at}) =>
+      <Row key={id} mark={live[id] && live[id].state !== 'seen' ? <Dot at={live[id]}/> : <Icon name="ask"/>} name={title} about={<time dateTime={at}>{timeOf(at)}</time>} run={() => navigate(panelPath(view.id, 'side', {chat: id}))}/>)}</>}
     {running.length > 0 && <VisibleClock active><h4>{say('도는 것')}</h4>{running}</VisibleClock>}
     {made.length > 0 && <><h4>{say('만든 것')}</h4>{(all ? made : made.slice(0, few)).map(thing)}
       {!all && made.length > few && <button type="button" className="nrow all" onClick={() => setAll(true)}>{say('모두 보기 · {n}', {n: made.length})}</button>}</>}
@@ -73,6 +79,6 @@ export function NewTab({view, changed, tasks, shells, navigate, openFile, shellL
   </div></div>
 }
 
-function Row({mark, name, title, about, run}: {mark: ReactNode; name: string; title?: string; about?: ReactNode; run: () => void}) {
-  return <button type="button" className="nrow" title={title} onClick={run}>{mark}<span className="ell">{name}</span>{about && <span className="sub">{about}</span>}</button>
+function Row({mark, name, title, off, about, run}: {mark: ReactNode; name: string; title?: string; /** Why it cannot be opened. */ off?: string; about?: ReactNode; run: () => void}) {
+  return <button type="button" className="nrow" title={title} disabled={!!off} onClick={run}>{mark}<span className="ell">{name}</span>{about && <span className="sub">{about}</span>}</button>
 }

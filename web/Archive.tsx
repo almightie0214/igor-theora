@@ -11,7 +11,9 @@ import { useRead } from './useRead'
 interface Archived extends Named { project: string; kind: 'task' | 'conversation'; archived_at: string }
 
 /** Archives these conversations and Tasks, or brings them back. One at work or waiting for an answer stays where it is. */
-export const moveArchive = (to: 'in' | 'out', ids: string[]) => request<{done: string[]; error?: string}>(to === 'in' ? '/api/archives' : '/api/archives/restore', {ids})
+export const moveArchive = (to: 'in' | 'out', ids: string[]) => request<{done: string[]; sides: number; error?: string}>(to === 'in' ? '/api/archives' : '/api/archives/restore', {ids})
+/** What goes with archived conversations: their questions on the side are not kept. */
+export const withSides = (told: string, sides: number) => sides ? told + ' · ' + say('곁질문 {n}개는 지웁니다', {n: sides}) : told
 export const eraseArchived = (ids: string[]) => request('/api/archives/delete', {ids})
 
 /** What was archived, the last first. Opening one brings it back. */

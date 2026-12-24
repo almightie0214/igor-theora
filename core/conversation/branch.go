@@ -139,7 +139,7 @@ func (e *Engine) attendedIn(asked func(dir string) bool) (here []string, convers
 		}
 		return !in
 	}
-	conversations = slices.DeleteFunc(conversations, func(c store.Conversation) bool { return apart(c.Repo) })
+	conversations = slices.DeleteFunc(conversations, func(c store.Conversation) bool { return c.Side || apart(c.Repo) })
 	tasks = slices.DeleteFunc(tasks, func(t store.TaskSummary) bool { return apart(t.Repo) })
 	return here, conversations, tasks, err
 }

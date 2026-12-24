@@ -95,7 +95,7 @@ func (e *Engine) SetModel(id string, t config.ChatTarget) error {
 	if err != nil {
 		return err
 	}
-	if c.Planning {
+	if c.Planning || c.Side {
 		if err := checkHeld(t); err != nil {
 			return err
 		}

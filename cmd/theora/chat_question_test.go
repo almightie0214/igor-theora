@@ -130,7 +130,7 @@ func checkQuestionCard(t *testing.T, s *chatSession, told notice) {
 		t.Fatalf("list after a look: %+v", again)
 	}
 	// Archiving many at once leaves it out.
-	if out := s.call("POST", "/api/archives", map[string]any{"ids": []string{v.ID}}, 200); string(bytes.TrimSpace(out)) != `{"done":[]}` {
+	if out := s.call("POST", "/api/archives", map[string]any{"ids": []string{v.ID}}, 200); string(bytes.TrimSpace(out)) != `{"done":[],"sides":0}` {
 		t.Fatalf("archived a question: %s", out)
 	}
 	if told != (notice{"/c/" + v.ID, "답을 기다림 · " + v.Title, at.Line}) {

@@ -31,7 +31,7 @@ func (e *Engine) Fork(ctx context.Context, id string, answer int64) (fork string
 	if err != nil {
 		return "", err
 	}
-	return e.fork(ctx, c, store.Fork{Answer: answer}, offset)
+	return e.fork(ctx, c, store.Fork{Answer: answer}, session.Until{Answer: offset}, forkedHere)
 }
 
 // Carry makes a conversation that goes on from all of another, which it compacts before the first request.
@@ -50,13 +50,13 @@ func (e *Engine) Carry(ctx context.Context, id string) (fork string, err error) 
 	if err != nil {
 		return "", err
 	}
-	return e.fork(ctx, c, store.Fork{Answer: answer, Carried: true}, 0)
+	return e.fork(ctx, c, store.Fork{Answer: answer, Carried: true}, session.Until{}, forkedHere)
 }
 
 var errAtWork = lang.Errorf("답이 끝난 뒤에 할 수 있습니다")
 
-// fork copies the transcript up to the answer at an offset, or with 0 all of it.
-func (e *Engine) fork(ctx context.Context, c store.Conversation, f store.Fork, offset int64) (id string, err error) {
+// fork copies the first part of a conversation. The assistant hears text where it leaves the other one.
+func (e *Engine) fork(ctx context.Context, c store.Conversation, f store.Fork, until session.Until, text string) (id string, err error) {
 	// A long transcript takes a while, and the database waits for no copying.
 	dir, err := os.MkdirTemp(filepath.Dir(c.Dir), forkFolder)
 	if err != nil {
@@ -72,7 +72,7 @@ func (e *Engine) fork(ctx context.Context, c store.Conversation, f store.Fork, o
 			return "", err
 		}
 	}
-	part, err := session.Fork(ctx, filepath.Join(c.Dir, "transcript.jsonl"), filepath.Join(dir, "transcript.jsonl"), offset, forkedHere)
+	part, err := session.Fork(ctx, filepath.Join(c.Dir, "transcript.jsonl"), filepath.Join(dir, "transcript.jsonl"), until, text)
 	if err != nil {
 		return "", err
 	}

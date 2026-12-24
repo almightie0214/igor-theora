@@ -17,9 +17,9 @@ import (
 
 // Part is what a conversation goes on from: the first part of the transcript of another.
 type Part struct {
-	Heard []int                      // the words of the person that the model goes by
-	Last  int                        // the highest number of a word in it
-	At    func(int64) (int64, error) // where a row begins that began at this offset
+	Heard []int                     // the words of the person that the model goes by
+	Last  int                       // the highest number of a word in it
+	At    func(int64) (int64, bool) // where a row begins that began at this offset, if it is in it
 }
 
 // Origin is the conversation that another forked off, and the message there to go to.
@@ -39,6 +39,8 @@ type Fork struct {
 	Answer int64  `json:"answer"`
 	// Carried takes all of the other over, to be compacted.
 	Carried bool `json:"-"`
+	// Asked begins a question on the side, which takes over as much as its part has.
+	Asked *Asked `json:"-"`
 }
 
 // AnswerOffset is where the transcript has an answer, also one that the person went back over.
@@ -60,20 +62,22 @@ func (s *Store) LastAnswer(id string) (event int64, err error) {
 	return event, err
 }
 
-// Fork makes a conversation that goes on from an answer of another and waits for the person. It takes over no leave, and
-// nothing that says where the other stands in the lists.
+// Fork makes a conversation that goes on from another, and waits for the person unless it is made for what they ask. It
+// takes over no leave, and nothing that says where the other stands in the lists.
 func (s *Store) Fork(from Conversation, f Fork, part Part, prepare func(dir string) error) (id string, err error) {
 	err = s.write(func(tx *sql.Tx) error {
 		through := f.Answer
-		if f.Carried {
+		if f.Carried || f.Asked != nil {
 			through = math.MaxInt64
 		}
-		way, err := wayTo(tx, from.ID, through)
+		way, err := part.way(tx, from.ID, through, f.Asked != nil)
 		if err != nil {
 			return err
 		}
-		title, err := nextTitle(tx, from.Title)
-		if err != nil {
+		title, model := "", from.Model
+		if f.Asked != nil {
+			f.Answer, title, model = way.answer, firstTitle(cmp.Or(f.Asked.Text, f.Asked.Word.Body)), f.Asked.Model
+		} else if title, err = nextTitle(tx, from.Title); err != nil {
 			return err
 		}
 		at := stamp()
@@ -82,7 +86,7 @@ func (s *Store) Fork(from Conversation, f Fork, part Part, prepare func(dir stri
 		}
 		dir := filepath.Join(filepath.Dir(from.Dir), id)
 		if _, err := tx.Exec(`INSERT INTO conversations(id,repo,task_id,title,created_at,active_at,seen_at,mode,model,dir,registered_through)
- VALUES(?,?,nullif(?,''),?,?,?,?,?,?,?,?)`, id, from.Repo, from.Task, title, at, at, at, from.Mode, jsonText{from.Model}, dir, way.registered); err != nil {
+ VALUES(?,?,nullif(?,''),?,?,?,?,?,?,?,?)`, id, from.Repo, from.Task, title, at, at, at, from.Mode, jsonText{model}, dir, way.registered); err != nil {
 			return err
 		}
 		if _, err := tx.Exec("INSERT INTO forks(conversation_id,origin_conversation,answer,carried,unsaved) VALUES(?,?,?,?,?)", id, from.ID, f.Answer, f.Carried, jsonText{slices.Compact(way.unsaved)}); err != nil {
@@ -91,20 +95,19 @@ func (s *Store) Fork(from Conversation, f Fork, part Part, prepare func(dir stri
 		if err := copyWords(tx, from.ID, id, part); err != nil {
 			return err
 		}
-		for i, e := range way.rows {
-			data, err := part.moved(tx, from.ID, e)
-			if err != nil {
-				return err
-			}
-			if _, err := tx.Exec("INSERT INTO events(conversation_id,sequence,role,kind,summary,data,recorded_at) VALUES(?,?,?,?,?,?,?)", id, i+1, e.Role, e.Kind, e.Summary, data, e.RecordedAt); err != nil {
-				return err
-			}
+		if err := way.write(tx, id); err != nil {
+			return err
 		}
 		if err := turnTodosBack(tx, id, math.MaxInt64, new(Rewind)); err != nil {
 			return err
 		}
 		if err := rest(tx, id, "idle", "기다림", nil); err != nil {
 			return err
+		}
+		if f.Asked != nil {
+			if err := f.Asked.begin(tx, id, at); err != nil {
+				return err
+			}
 		}
 		return prepare(dir)
 	})
@@ -114,6 +117,8 @@ func (s *Store) Fork(from Conversation, f Fork, part Part, prepare func(dir stri
 // way is what a fork takes over of the rows that the screen shows.
 type way struct {
 	rows []Event
+	// answer is the last one among them.
+	answer int64
 	// registered is the last word that a Task had been made of by then.
 	registered int
 	// unsaved are the turns that changed files. Their backups stay with the other conversation.
@@ -122,8 +127,9 @@ type way struct {
 	turn, word, asked int
 }
 
-// wayTo reads what the screen showed up to an answer when it was the last, with the end of its turn, as far as a fork shows it too.
-func wayTo(tx *sql.Tx, id string, answer int64) (way, error) {
+// way reads what the screen showed up to an answer when it was the last, with the end of its turn, as far as a fork shows it
+// too. With cut it ends at the first row of which the part has nothing, for the turn goes on.
+func (p Part) way(tx *sql.Tx, id string, answer int64, cut bool) (way, error) {
 	// Of what the person went back over, the answer's own part and those set apart later were still there.
 	const path = `WITH path AS (SELECT id,role,kind,summary,recorded_at,data FROM events WHERE conversation_id=?1
  UNION ALL SELECT id,role,kind,summary,recorded_at,data FROM rewound WHERE conversation_id=?1 AND rewind>=coalesce((SELECT rewind FROM rewound WHERE id=?2),9223372036854775807))
@@ -131,16 +137,48 @@ func wayTo(tx *sql.Tx, id string, answer int64) (way, error) {
 	all, err := readRows(tx, path, func(r *sql.Rows, e *Event) error {
 		return r.Scan(&e.ID, &e.Role, &e.Kind, &e.Summary, &e.RecordedAt, (*[]byte)(&e.Data))
 	}, id, answer)
+	if err != nil {
+		return way{}, err
+	}
 	w := way{unsaved: []int{}}
-	for i := 0; err == nil && i < len(all); i++ {
-		if e := all[i]; e.Kind == "status" || e.Kind == "todo" || e.Kind == "turn" && forked[e.Role] != nil {
+	for _, e := range all {
+		if e.Kind == "status" || e.Kind == "todo" || e.Kind == "turn" && forked[e.Role] != nil {
+			there, err := p.move(tx, id, &e)
+			if err != nil {
+				return w, err
+			}
+			if !there && cut {
+				break
+			}
+			if !there {
+				return w, fmt.Errorf("the first part of %s has nothing of its event %d", id, e.ID)
+			}
 			w.rows = append(w.rows, e)
+			if e.Role == "assistant" {
+				w.answer = e.ID
+			}
 		}
-		if all[i].Data != nil && all[i].Kind != "todo" {
-			err = w.read(all[i])
+		if e.Data != nil && e.Kind != "todo" {
+			if err := w.read(e); err != nil {
+				return w, err
+			}
 		}
 	}
-	return w, err
+	return w, nil
+}
+
+// write gives a conversation the rows as its first.
+func (w way) write(tx *sql.Tx, id string) error {
+	for i, e := range w.rows {
+		var data any
+		if e.Data != nil {
+			data = string(e.Data)
+		}
+		if _, err := tx.Exec("INSERT INTO events(conversation_id,sequence,role,kind,summary,data,recorded_at) VALUES(?,?,?,?,?,?,?)", id, i+1, e.Role, e.Kind, e.Summary, data, e.RecordedAt); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (w *way) read(e Event) error {
@@ -171,46 +209,49 @@ func (w *way) read(e Event) error {
 // forked are the rows of a turn that a fork shows too, and what in them says where the transcript has something.
 var forked = map[string][]string{"human": {}, "assistant": {"offset"}, "tool": {"call", "output"}, "done": {}, "compact": {"offset"}, "switch": {}, "fresh": {}}
 
-// moved is the data of a row as the fork has it.
-func (p Part) moved(tx *sql.Tx, id string, e Event) (any, error) {
-	if e.Data == nil {
-		return nil, nil
-	}
-	if e.Kind != "turn" {
-		return string(e.Data), nil
+// move turns the data of a row into what the fork has, if the part goes as far.
+func (p Part) move(tx *sql.Tx, id string, e *Event) (there bool, err error) {
+	if e.Data == nil || e.Kind != "turn" {
+		return true, nil
 	}
 	var data map[string]json.RawMessage
 	if err := json.Unmarshal(e.Data, &data); err != nil {
-		return nil, err
+		return false, err
 	}
 	for _, name := range forked[e.Role] {
 		var offset int64
 		if err := json.Unmarshal(data[name], &offset); err != nil {
-			return nil, err
+			return false, err
 		}
 		if offset == 0 { // A stretch of thinking has no call.
 			continue
 		}
-		at, err := p.At(offset)
-		if err != nil {
-			return nil, err
+		at, ok := p.At(offset)
+		if !ok {
+			return false, nil
 		}
 		data[name] = json.RawMessage(strconv.FormatInt(at, 10))
 	}
 	switch e.Role {
+	case "human":
+		var seq int
+		if err := json.Unmarshal(data["seq"], &seq); err != nil || seq > p.Last {
+			return false, err
+		}
 	case "done":
 		delete(data, "changed") // The fork has changed nothing yet.
 	case "compact":
 		// How much the model took in after it is in the usage of the other conversation.
 		to, err := inputAfter(tx, id, e.RecordedAt)
 		if err != nil {
-			return nil, err
+			return false, err
 		}
 		if to != nil {
 			data["to"] = json.RawMessage(strconv.Itoa(*to))
 		}
 	}
-	return jsonText{data}, nil
+	e.Data, err = json.Marshal(data)
+	return err == nil, err
 }
 
 // copyWords keeps the numbers: the transcript names the words by them. What the model does not go by was taken back, or
@@ -255,7 +296,7 @@ func (s *Store) Related(id string) (origin *Origin, forks []Fork, err error) {
 	if len(origins) > 0 {
 		origin = &origins[0]
 	}
-	forks, err = readRows(s.db, "SELECT c.id,c.title,f.answer FROM forks f JOIN conversations c ON c.id=f.conversation_id WHERE f.origin_conversation=? ORDER BY c.created_at", func(r *sql.Rows, f *Fork) error { return r.Scan(&f.ID, &f.Title, &f.Answer) }, id)
+	forks, err = readRows(s.db, "SELECT c.id,c.title,f.answer FROM forks f JOIN conversations c ON c.id=f.conversation_id WHERE f.origin_conversation=? AND c.id"+notOnSide+" ORDER BY c.created_at", func(r *sql.Rows, f *Fork) error { return r.Scan(&f.ID, &f.Title, &f.Answer) }, id)
 	return origin, forks, err
 }
 
@@ -271,6 +312,6 @@ func (s *Store) CompactsFirst(id string) (first bool, err error) {
 
 // HasConversations tells whether any conversation is of a project folder, archived or not.
 func (s *Store) HasConversations(repo string) (used bool, err error) {
-	err = s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM conversation_list WHERE repo=?)", repo).Scan(&used)
+	err = s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM conversation_list WHERE repo=? AND id"+notOnSide+")", repo).Scan(&used)
 	return used, err
 }

@@ -25,6 +25,9 @@ type Tools struct {
 	CauseFindings []Finding // Fixed findings the cause checker must verify.
 	Stall         time.Duration
 	Harness       []HarnessTool
+	// Missing answers for the tools that the assistant had when the transcript began and Harness has not. It goes on
+	// seeing them, so that what the model keeps of the conversation still holds. Without it they are gone.
+	Missing func(context.Context, json.RawMessage) (ToolResult, error)
 }
 
 type ToolResult struct {

@@ -4,7 +4,8 @@ import { panelPath, type Task } from './api'
 import { Canvas } from './Canvas'
 import { changesPath } from './comparison'
 import { ConversationChanges } from './ConversationChanges'
-import type { CardContent, VisualActions } from './Chat'
+import type { Asking, CardContent, VisualActions } from './Chat'
+import type { ChatModels } from './ChatModel'
 import type { PanelComment } from './Code'
 import { living, type View } from './conversation'
 import type { Detail } from './detail'
@@ -17,6 +18,7 @@ import type { Line } from './PointMenu'
 import { VisualView } from './Render'
 import { keyOf, type Screen } from './route'
 import type { Around } from './Side'
+import { SideQuestion } from './SideQuestion'
 import { Selected } from './Selected'
 import { say } from './text'
 import { Todos } from './Todos'
@@ -39,16 +41,16 @@ interface SidePanelProps {
   navigate: (path: string) => void; openFile: (path: string, line?: number) => void; shellLines: (open: (kind: string) => void) => Line[]
   swap: (item: string, path: string, line?: number, chosen?: boolean) => void
   toChat: (call?: number) => void; jumpToWord: (seq: number) => void; toCanvas: VisualActions['toCanvas']
-  archive: () => Promise<void>; refresh: () => void
+  archive: () => Promise<void>; refresh: () => void; asking: Asking; models: ChatModels
 }
 
 /** What stands in front in the panel, and over it the card that waits for an answer. */
 export function SidePanel({around, view, tasks, front, low = false, detail, detailError, card, shells, chatVersion, agentsVersion, filesVersion, reviewVersion,
-  commented, addComment, mention, navigate, openFile, shellLines, swap, toChat, jumpToWord, toCanvas, archive, refresh}: SidePanelProps) {
+  commented, addComment, mention, navigate, openFile, shellLines, swap, toChat, jumpToWord, toCanvas, archive, refresh, asking, models}: SidePanelProps) {
   const {phone} = around, conv = view?.id ?? '', box = useRef<HTMLDivElement>(null)
   useScrolled(box, front?.path ?? '')
   const shown = () => {
-    if (!front) return view && <NewTab view={view} changed={living(around.conversations.find(c => c.id === conv))?.changed} tasks={tasks} shells={shells} navigate={navigate} openFile={openFile} shellLines={shellLines}/>
+    if (!front) return view && <NewTab view={view} changed={living(around.conversations.find(c => c.id === conv))?.changed} live={around.attention} asking={asking} tasks={tasks} shells={shells} navigate={navigate} openFile={openFile} shellLines={shellLines}/>
     switch (front.view) {
       case 'terminal': return <Suspense><TerminalView conversation={front.conversation} run={front.run} shell={front.shell} job={front.job} shells={shells} phone={phone} item={front.path} add={(quote, text = '', ask) => addComment({path: '', line: 0, range: '', quote, text}, ask)}/></Suspense>
       case 'agents': return view && <AgentPanel view={view} version={chatVersion + '/' + agentsVersion} compact={phone} chat={toChat} go={navigate}/>
@@ -62,6 +64,7 @@ export function SidePanel({around, view, tasks, front, low = false, detail, deta
         changes={() => navigate(changesPath(front.conversation, 'work', {path: front.file}))}/>
       case 'changes': return <ConversationChanges view={view} conversation={front.conversation} range={front.range} file={front.file} hit={{line: front.line, to: front.to, deleted: front.old}} version={filesVersion} reviewVersion={reviewVersion} accounts={around.accounts} phone={phone} big={around.big}
         choose={range => navigate(changesPath(front.conversation, range))} openFile={openFile} commented={commented} add={addComment} mention={mention}/>
+      case 'side': return view && <SideQuestion home={view} id={front.chat} around={around} models={models} add={addComment}/>
       case 'todos': return <Todos id={front.conversation} items={view?.todos || []} refresh={refresh} jump={jumpToWord}/>
     }
     if (detail) return <Panel accounts={around.accounts?.accounts || []} detail={detail} route={front} version={around.detailVersion}
@@ -72,6 +75,6 @@ export function SidePanel({around, view, tasks, front, low = false, detail, deta
     {card && <div className="panel-view" tabIndex={-1}><div className="pbody" key={card.id}>{card.body}</div></div>}
     {/* What it covers stays mounted, so its state survives. The tree beside a file stays from one file to the next. */}
     <div className="panel-view" tabIndex={-1} hidden={!!card} data-view={front?.view} data-item={front && keyOf(front.path)} key={front && [front.conversation, front.view, front.view === 'file' ? '' : keyOf(front.path)].join()} ref={box}>{shown()}
-      {(front?.view === 'file' || front?.view === 'changes' || front?.view === 'plan') && <Selected chat={box} add={(quote, text = '') => addComment({path: '', line: 0, range: '', quote, text, ...front.plan && {plan: front.plan}})}/>}</div>
+      {(front?.view === 'file' || front?.view === 'changes' || front?.view === 'plan') && <Selected chat={box} add={(quote, text = '') => addComment({path: '', line: 0, range: '', quote, text, ...front.plan && {plan: front.plan}})} ask={asking.ask}/>}</div>
   </>
 }

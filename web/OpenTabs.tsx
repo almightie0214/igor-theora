@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent, type ReactNode, type Ref } from 'react'
 import { act, actions, keyOf as keyName, tip, type ActionId } from './actions'
 import { conversationPath, type Task } from './api'
+import { Dot, type Attentions } from './attention'
 import { living, taskDot, type Conversation } from './conversation'
 import { base, fileShape } from './files'
 import { Icon, IconButton } from './icons'
@@ -18,17 +19,17 @@ import { focusPanel, type Stance, type usePanel } from './usePanel'
 import './opentabs.css'
 
 type Panel = ReturnType<typeof usePanel>
-export interface Known { side: string; stances: Record<string, Stance>; conversations: Conversation[]; tasks: Task[] }
+export interface Known { side: string; stances: Record<string, Stance>; conversations: Conversation[]; tasks: Task[]; attention: Attentions }
 interface Look { name: string; title: string; mark: ReactNode; count?: number }
 
 /** How something in the panel is told from the rest. */
-function lookOf(item: string, items: string[], {side, stances, conversations, tasks}: Known): Look {
+function lookOf(item: string, items: string[], {side, stances, conversations, tasks, attention}: Known): Look {
   if (isShared(item)) {
     const view = item.split('?')[0] as ActionId, {name, icon} = actions[view]
     return {name, title: tip(name, view), mark: <Icon name={icon!}/>,
       count: view === 'changes' ? living(conversations.find(c => conversationPath(c.id) === side))?.changed?.files : view === 'todos' ? stances[side]?.todo : undefined}
   }
-  const at = readScreen(item), {shells} = stances[at.side] ?? {}
+  const at = readScreen(item), {shells, sides} = stances[at.side] ?? {}
   // Of two that stand beside each other, one can be of the conversation that is not in use.
   const of = at.side !== side && conversations.find(c => c.id === at.conversation)?.title
   const look = (name: string, title: string, mark: ReactNode): Look => ({name, title: of ? title + '\n' + oneLine(of) : title, mark})
@@ -40,6 +41,10 @@ function lookOf(item: string, items: string[], {side, stances, conversations, ta
   if (at.view === 'file') {
     const name = base(at.file), twin = items.some(other => { const {view, file} = readScreen(other); return view === 'file' && file !== at.file && base(file) === name })
     return look(twin ? name + ' · ' + (at.file.split(/[\\/]/).at(-2) || '.') : name, at.file + (at.line ? ':' + at.line : ''), <Icon name={fileShape(at.file)}/>)
+  }
+  if (at.view === 'side') {
+    const name = oneLine(sides?.find(({id}) => id === at.chat)?.title ?? '') || say('곁질문'), shows = attention[at.chat]
+    return look(name, say('곁질문') + (at.chat ? ' · ' + name : ''), shows && shows.state !== 'seen' ? <Dot at={shows}/> : <Icon name="ask"/>)
   }
   if (at.view === 'plan') return look(say('계획'), say('계획'), <Icon name="plan"/>)
   if (at.view === 'visual') return look(at.name || say('시각화'), at.name || say('시각화'), <Icon name="expand"/>)

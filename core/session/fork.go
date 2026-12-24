@@ -2,12 +2,12 @@ package session
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -27,24 +27,54 @@ type Part struct {
 }
 
 // At is where the row begins now that began at an offset of the whole transcript.
-func (p Part) At(offset int64) (int64, error) {
+func (p Part) At(offset int64) (int64, bool) {
 	at, ok := p.moved[offset]
-	if !ok {
-		return 0, fmt.Errorf("no row of the first part begins at %d", offset)
-	}
-	return at, nil
+	return at, ok
 }
 
-// Fork begins the transcript at to with what the one at from holds, up to an answer by the offset of its row or with 0
-// all. The model hears text next. The requests stay out: nothing reads them to go on, and they are nearly all of the file.
-func Fork(ctx context.Context, from, to string, answer int64, text string) (p Part, err error) {
-	last := math.MaxInt
-	if answer != 0 {
-		row, err := readRowAt(ctx, from, answer)
+// Until is where a fork leaves the other conversation.
+type Until struct {
+	Answer int64     // the offset of the row of an answer, or 0 to go on from as much as can be
+	Began  time.Time // when the turn at work did, if any: what came of its last request is not whole yet
+}
+
+func (u Until) row(ctx context.Context, path string) (last int, err error) {
+	if u.Answer != 0 {
+		row, err := readRowAt(ctx, path, u.Answer)
+		return row.ID, err
+	}
+	var asked []byte
+	before := 0
+	for line, err := range transcriptLines(ctx, path) {
 		if err != nil {
-			return p, err
+			return 0, err
 		}
-		last = row.ID
+		if rowSource(line) == "model_request" && !bytes.HasSuffix(bytes.TrimSpace(line), []byte(`"memo":true}`)) {
+			asked, before = line[:min(len(line), 120)], last
+		}
+		last++
+	}
+	if u.Began.IsZero() || asked == nil {
+		return last, nil
+	}
+	_, rest, _ := bytes.Cut(asked, []byte(`"at":"`))
+	at, _, _ := bytes.Cut(rest, []byte{'"'})
+	when, err := time.Parse(time.RFC3339Nano, string(at))
+	if err != nil {
+		return 0, fmt.Errorf("transcript line %d: %w", before+1, err)
+	}
+	if when.Before(u.Began) { // The turn has asked the model nothing yet.
+		return last, nil
+	}
+	return before, nil
+}
+
+// Fork begins the transcript at to with the first part of the one at from. The model hears text next. The requests stay
+// out: nothing reads them to go on, and they are nearly all of the file.
+func Fork(ctx context.Context, from, to string, until Until, text string) (p Part, err error) {
+	last, err := until.row(ctx, from)
+	if err != nil {
+		return p, err
 	}
 	f, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {

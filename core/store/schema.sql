@@ -266,6 +266,12 @@ CREATE INDEX IF NOT EXISTS forked_off ON forks(origin_conversation);
 CREATE TABLE IF NOT EXISTS planning (
     conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id)
 );
+-- The conversations in which the person asks something on the side of the one that they forked off. They only read, and no
+-- list of conversations has them. One that was closed goes after a while.
+CREATE TABLE IF NOT EXISTS side_questions (
+    conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id),
+    closed_at TEXT
+);
 -- What was said in archived conversations, so that it is found without opening the archives.
 CREATE TABLE IF NOT EXISTS archived_texts (
     event_id INTEGER PRIMARY KEY NOT NULL,

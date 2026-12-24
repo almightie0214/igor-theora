@@ -2,18 +2,17 @@ import { lazy, Suspense, useContext, useEffect, useRef, useState, type KeyboardE
 import { keyFor, keyName, tip, Under, useActions, useOffers, type ActionId } from './actions'
 import { conversationEndpoint, conversationPath, errorText, request, startPath, taskPath, type AccountList, type Project, type Task } from './api'
 import { leaveHelp, leaveIcons, leaveOf, leaves, type Conversation, type Leave, type Mode, type Pending, type View, type Waiting } from './conversation'
-import { availableModel, ChatModel, looseModel, useChatModels, type Target } from './ChatModel'
+import { availableModel, ChatModel, looseModel, type ChatModels, type Target } from './ChatModel'
 import { Dot, states, type Attention } from './attention'
 import { Icon, IconButton } from './icons'
 import { useComposerMenu } from './ComposerMenu'
 import { Attachments, takesFiles } from './Attachments'
 import { TextWindow } from './FileChips'
-import { spotName } from './Pin'
 import { oneLine, firstWords } from './Secret'
 import { useRead } from './useRead'
 import type { CardPanelProps } from './Chat'
-import { rangeOf, type PanelComment } from './Code'
-import { rangeName } from './comparison'
+import type { PanelComment } from './Code'
+import { commentLine, commentWords } from './comments'
 import { ContextRing } from './ContextRing'
 import { Jobs } from './Jobs'
 import { lookedAt, useLookedAt } from './looking'
@@ -53,10 +52,6 @@ function WaitingWord({word,conversation,refresh,fail}: {word: Waiting; conversat
         onClick={() => {if (word.delivery !== value) void change(value)}}>{label}</button>)}</span>
     <IconButton name="undo" label={say('거두기')} disabled={busy} onClick={() => void change('withdrawn')}/></div>
 }
-// What a comment chip says, and the form the next words carry it in (the server writes the same).
-const commentLine = (c: PanelComment) => c.canvas || c.picture ? (c.picture ?? say('캔버스 {name}', {name: c.canvas!}))+(c.at ? ' · '+spotName(c.at) : '') : c.path ? c.path+(c.line ? ':'+rangeOf(c.line,c.to) : ' · '+rangeName(c.range))+(c.deleted ? ' '+say('지운 줄') : '')
-  : c.plan ? say('계획') : c.of ? say('‘{name}’의 답', {name: c.of.length > 20 ? c.of.slice(0,20)+'…' : c.of}) : c.text ? say('댓글') : say('인용')
-const commentWords = (c: PanelComment) => [c.quote.trim(),c.text].filter(Boolean).join('\n\n')
 /** What the empty box says: what can be done now, or one more thing to know after every word sent. */
 function hint(send: Preferences['send'], view?: View, ask?: Pending | null) {
   const key = (id: ActionId) => keyName(keyFor(id, send)!)
@@ -87,8 +82,8 @@ const isWorking = (view?: View) => view?.status === 'working' || view?.status ==
 // A paste over either goes beside the words as a file: it would bury what the person says about it.
 const longLines = 20, longLetters = 2000
 
-export function Composer({view,cli,project,projects,conversations,listed,accounts,selectRepo,navigate,refresh,version,listVersion,draft,openComment,setCard,openCard,answered,standing,unfold}: CardPanelProps & {
-  conversations: Conversation[]; accounts?: AccountList
+export function Composer({view,cli,project,projects,conversations,listed,accounts,models,selectRepo,navigate,refresh,version,listVersion,draft,openComment,setCard,openCard,answered,standing,unfold}: CardPanelProps & {
+  conversations: Conversation[]; accounts?: AccountList; models: ChatModels
   /** The conversations and projects have been read. */
   listed: boolean
   view?: View; cli?: Task; draft: Draft; openComment: (c: PanelComment) => void; version:number; listVersion:number; project: string; selectRepo: (repo:string) => void; projects: Project[]; navigate: (path: string) => void; refresh: () => void
@@ -97,14 +92,8 @@ export function Composer({view,cli,project,projects,conversations,listed,account
   /** What goes on in the conversation while the panel lies over it, and the way back to it. */
   standing?: Attention; unfold: () => void
 }) {
-  const {words, stash, error: draftError, sending: busy, start} = useDraft(draft)
+  const {words, stash, error: draftError, sending: busy, start} = useDraft(draft, view?.rewind)
   const {text,files,comments} = words
-  // Going back in the conversation fills the box on every screen.
-  const rewound = useRef(view?.rewind)
-  useEffect(() => {
-    if (rewound.current !== view?.rewind) draft.load()
-    rewound.current = view?.rewind
-  }, [draft,view?.rewind])
   const filled = hasWords(words)
   const {send: sendKey, looking} = usePreferences()
   const [error,setError] = useState('')
@@ -127,7 +116,6 @@ export function Composer({view,cli,project,projects,conversations,listed,account
   const defaults = useRead<{mode:Mode;model:Target|null}>(view ? '' : '/api/conversations/defaults',version+listVersion)
   const newMode = start.mode || defaults?.data?.mode || ''
   const leave = leaveOf(view ?? {mode: newMode || 'default', planning: start.planning})
-  const models = useChatModels(version)
   const model = view ? view.model : availableModel(models?.data?.models,start.model ?? defaults?.data?.model)
   useEffect(() => { if (!view) draft.begins = {repo, task: cli?.id || '', mode: newMode, planning: !!start.planning, model: model ?? null} })
   const loose = looseModel(models?.data?.models ?? [], model)

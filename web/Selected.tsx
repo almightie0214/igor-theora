@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
+import { Icon } from './icons'
 import { SelectBar } from './SelectBar'
+import { say } from './text'
 
 interface Picked { quote: string; left: number; top: number }
 
 /** Offers what can be done with words selected in the chat or a file. */
-export function Selected({chat, add}: {chat: RefObject<HTMLDivElement | null>; add: (quote: string, text?: string) => void}) {
+export function Selected({chat, add, ask}: {chat: RefObject<HTMLDivElement | null>; add: (quote: string, text?: string) => void; /** Asks about them on the side. */ ask: (quote: string) => void}) {
   const [picked, setPicked] = useState<Picked>()
   const [writing, setWriting] = useState(false)
   const held = useRef(false)
@@ -49,5 +51,6 @@ export function Selected({chat, add}: {chat: RefObject<HTMLDivElement | null>; a
     setPicked(undefined)
     if (text !== undefined) add(quote, text)
   }
-  return <SelectBar place={place} add={done} close={() => done()} write={setWriting}/>
+  return <SelectBar place={place} add={done} close={() => done()} write={setWriting}>
+    <button type="button" className="btn" onClick={() => { done(); ask(quote) }}><Icon name="ask"/>{say('곁질문')}</button></SelectBar>
 }

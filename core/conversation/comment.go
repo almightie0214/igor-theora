@@ -11,7 +11,8 @@ import (
 // Comment is a comment the person sends ahead of their words: on lines of the file or change
 // view, on a file of a change (only Path and Range), on a canvas frame or another picture (Canvas or Picture names it;
 // Path and Line are then empty), or on words they selected (only Quote, and no Text when they just quote them). Of names the
-// conversation when the words are an answer in another one, and Plan the plan they are of.
+// conversation when the words are an answer in another one, Side says that it was a question on the side, and Plan is the plan
+// they are of.
 type Comment struct {
 	Canvas  string `json:"canvas"`
 	Picture string `json:"picture"`
@@ -25,6 +26,7 @@ type Comment struct {
 	Quote   string `json:"quote"`
 	Text    string `json:"text"`
 	Of      string `json:"of"`
+	Side    bool   `json:"side"`
 	Plan    int64  `json:"plan"` // the event that offered the plan they are of
 }
 
@@ -72,9 +74,12 @@ func (c Comment) String() string {
 	}
 	if c.Path == "" {
 		head := ""
-		if c.Of != "" {
+		switch {
+		case c.Side:
+			head = "[곁질문의 답]\n\n"
+		case c.Of != "":
 			head = "[다른 대화 ‘" + c.Of + "’에서 모델이 한 답]\n\n"
-		} else if c.Plan != 0 {
+		case c.Plan != 0:
 			head = "[계획에 단 댓글]\n\n"
 		}
 		return strings.TrimSpace(head + quoted(strings.TrimSpace(c.Quote)) + "\n\n" + strings.TrimSpace(c.Text))

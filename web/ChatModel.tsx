@@ -49,7 +49,10 @@ export function useChatModels(version: number) {
   return result && {...result, data:ordered}
 }
 
-/** What a conversation can use: its models by company, the last ones first, and what the model in use takes. reads: it only reads, which not every model can be held to. */
+export type ChatModels = ReturnType<typeof useChatModels>
+
+/** What a conversation can use: its models by company, the last ones first, and what the model in use takes. reads: it only reads,
+ * which not every model can be held to. `held` is one that can: the one in use, or else the one used last. */
 export function chatModels(models: UsedModel[], chosen: Target | undefined, conversations: Conversation[], save: (t: Target) => void, reads = false) {
   const current = chosen && models.find(m => key(m) === key(chosen))
   const value = chosen?.endpoint && current?.endpoint !== chosen.endpoint ? undefined : chosen
@@ -58,17 +61,19 @@ export function chatModels(models: UsedModel[], chosen: Target | undefined, conv
   // Every account of a company tries a model any of its providers lists, so a company shows each model once.
   const groups = byCompany(listed, m => m === current)
   const known = current?.efforts ?? []
+  const target = (m: UsedModel): Target => ({provider: m.provider, model: m.model, endpoint: m.endpoint, effort: effortFor(m.efforts ?? [], m.efforts?.includes('') ? '' : value?.effort ?? 'medium')})
   const row = ({model, same}: CompanyModel, place = '', m = reads && same.find(isHeld) || model): Found => ({
     id: place + key(m), name: modelLabel(m.model, m.provider), side: shortWindow(m.context_window), on: !!value && key(m) === key(value),
     title: [key(m), connections(same), m.transport === 'cli' && m.isolation !== 'theora-srt' && say('에이전트 자체 격리 · 제공자 보고가 없으면 사용량 확인 불가')].filter(Boolean).join(' · '),
     off: reads && !isHeld(m) ? whyLoose(m) : undefined,
-    run: () => save({provider: m.provider, model: m.model, endpoint: m.endpoint, effort: effortFor(m.efforts ?? [], m.efforts?.includes('') ? '' : value?.effort ?? 'medium')}),
+    run: () => save(target(m)),
   })
   const entries = groups.flatMap(g => g.models)
   const recent = [...value ? [value] : [], ...conversations.filter(c => !c.archived).sort((a, b) => b.active_at.localeCompare(a.active_at)).map(c => c.model)]
     .map(t => entries.find(e => e.same.some(m => key(m) === key(t)))).filter(e => e !== undefined)
+  const held = value && current && isHeld(current) ? value : [...recent, ...entries].flatMap(e => e.same.filter(m => offered(m) && isHeld(m))).map(target)[0]
   return {
-    value, groups: groups.map(g => ({...g, rows: g.models.map(e => row(e))})),
+    value, held, groups: groups.map(g => ({...g, rows: g.models.map(e => row(e))})),
     recent: [...new Set(recent)].slice(0, 3).map(e => row(e, 'recent:')),
     efforts: !value ? [] : known.includes(value.effort) ? known : [...known, value.effort],
     fast: !!value && !!current?.service_tiers?.includes('priority'),

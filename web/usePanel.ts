@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useActions } from './actions'
 import { conversationEndpoint, panelPath, request } from './api'
+import type { SideQuestion } from './conversation'
 import { findInTree } from './FileTree'
 import { readPage, settle } from './page'
-import { addressFor, keyOf, readScreen } from './route'
-import { change, inUse, itemsOf, lower, moveItem, placeOf, show, shownTab, swapItem, sweep, tall, underOf, type Layout, type Look } from './tabs'
+import { addressFor, itemOf, keyOf, readScreen } from './route'
+import { addTab, change, inUse, itemsOf, lower, moveItem, placeOf, show, shownTab, swapItem, sweep, tall, underOf, type Layout, type Look } from './tabs'
 import { openMenu, type Line } from './PointMenu'
 import type { usePreferences } from './preferences'
 import { commandText, typeInto } from './typing'
@@ -27,6 +28,8 @@ export interface Stance {
   /** The steps left to do. */
   todo: number
   shells?: Shells
+  /** Its questions on the side, and why no other can be asked. */
+  sides: SideQuestion[]; barred: string
 }
 
 /** What is open takes the focus, but not from under a finger: a phone would bring up its keys. Without `item` it is the one in front. */
@@ -34,7 +37,7 @@ export function focusPanel(item?: string) {
   if (matchMedia('(pointer: coarse)').matches) return
   requestAnimationFrame(() => {
     const shown = [...document.querySelectorAll<HTMLElement>('.panel:not([inert]) .panel-view:not([hidden])')], box = shown.find(view => view.dataset.item === (item && keyOf(item))) ?? shown[0]
-    if (box && !box.contains(document.activeElement)) (box.querySelector<HTMLElement>('.term textarea, .nrow') ?? box).focus({preventScroll: true})
+    if (box && !box.contains(document.activeElement)) (box.querySelector<HTMLElement>('.term textarea, .side-box textarea, .nrow') ?? box).focus({preventScroll: true})
   })
 }
 
@@ -161,17 +164,29 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, prefe
       await end(item)
     } catch (e) { toastFailure(e) }
   }
-  /** Closes what is open. A shell ends with its tab. */
+  const endSide = (chat: string, closed: boolean) => request(conversationEndpoint(chat) + '/side', {closed}, undefined, 'PUT')
+  /** Opens again what was closed, where it was. */
+  async function reopen({address, before}: ShutItem) {
+    const {chat} = readScreen(address)
+    try { if (chat) await endSide(chat, false) } catch (e) { return toastFailure(e) }
+    const next = addTab(held(), address)
+    move(before && shownTab(next).panel!.items.includes(before) ? moveItem(next, itemOf(address), before) : next)
+    focusPanel()
+  }
+  /** Closes what is open. A shell ends with its tab, and so does a question on the side after a while. */
   async function close(...these: string[]) {
     const gone: string[] = []
     await Promise.all(these.map(async item => {
+      const shell = shellOf(item), {chat} = readScreen(item)
       // What the person was told runs in it ends with it. Of anything else the server tells first.
-      try { const shell = shellOf(item); if (shell) await end(item, !!sureOf(item)); gone.push(item) }
+      try { if (shell) await end(item, !!sureOf(item)); if (chat) await endSide(chat, true); gone.push(item) }
       catch (e) { toastFailure(e) }
     }))
     const layout = held(), items = shownTab(layout).panel?.items ?? [], within = !!document.activeElement?.closest('.panel')
-    remember(...gone.filter(item => !readScreen(item).shell).map(item => ({address: addressFor(item, side), before: items[items.indexOf(item) + 1]})))
+    const shut = gone.filter(item => !readScreen(item).shell).map(item => ({address: addressFor(item, side), before: items[items.indexOf(item) + 1]})), asked = shut.filter(({address}) => readScreen(address).chat)
+    remember(...shut)
     settle(sweep(layout, item => gone.includes(item)))
+    if (asked.length) toast(say('곁질문을 닫았습니다. 10분 뒤에 지웁니다'), async () => { for (const one of asked) await reopen(one) })
     if (within) focusPanel()
   }
   /** Closes one unless its shell still runs something, which only its own button does. */
@@ -199,7 +214,15 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, prefe
     const [of, id] = panel?.card?.split('#') ?? [], stance = of && stances[of]
     if (stance && stance.ready && stance.waiting !== id) settle(change(readPage().layout!, {}))
   }, [panel?.card, stances])
+  /** Opens a question that is not asked yet, or goes on in the one in front. */
+  function question() {
+    const {barred} = stances[side] ?? {}, box = inFront && readScreen(at).view === 'side' && document.querySelector<HTMLElement>('.panel .side-box textarea')
+    if (box && box !== document.activeElement) box.focus()
+    else if (barred) toast(barred)
+    else turn({open: true, at: panelPath(conv, 'side')})
+  }
   useActions(now ? {} : {
+    question: conv && question,
     panel: (conv || own || open || stances[side]?.first) && toggle,
     agents: view('agents'), changes: view('changes'), canvas: view('canvas'), todos: view('todos'),
     files: conv && (() => inFront && isFile(at) ? toggle() : openFiles()), findText: conv && openFiles,
@@ -208,7 +231,7 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, prefe
     newItem: conv && (() => turn({open: true, at: ''})), nextItem: open && (() => step(1)), prevItem: open && (() => step(-1)),
   })
   return {
-    tab: shown, open, under, card, items, at, low, held, left, toggle, turn, close, tryClose, closeFront: front, shellOf, sureOf, swap, toFiles, shellLines,
+    tab: shown, open, under, card, items, at, low, held, left, toggle, turn, close, reopen, tryClose, closeFront: front, shellOf, sureOf, swap, toFiles, shellLines,
     shells: {open: (kind: string) => void openTerminal(true, kind), put: putCommand, rename: setNaming, restart: (item: string) => void restart(item)},
     /** The shell that gets a name. */
     naming, name: (item: string, name: string) => request(shellAt(item), {name}, undefined, 'PUT'),

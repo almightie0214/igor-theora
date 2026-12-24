@@ -21,8 +21,8 @@ func (l *live) take(all bool) ([]session.Message, error) {
 		if w.Looking != "" {
 			m.Text = strings.TrimSpace(w.Body + "\n\n[보고 있는 것] " + codeSpan(w.Looking))
 		}
-		if l.planning {
-			m.Text = strings.TrimSpace(m.Text + "\n\n" + planMark)
+		if only := l.readsLocked(); only != nil {
+			m.Text = strings.TrimSpace(m.Text + "\n\n" + only.mark)
 		}
 		for _, name := range w.Images {
 			img, err := readImage(l.c.Dir, name)
@@ -99,8 +99,12 @@ func (l *live) due() (messages []session.Message, err error) {
 }
 
 // unfinishedTodos holds a reply open once when it would end with the to-do list unfinished: the harness cannot tell
-// what is done, so the assistant settles the list. Items that truly remain stay, and the reply says why.
+// what is done, so the assistant settles the list. Items that truly remain stay, and the reply says why. The list of a
+// question on the side is that of the other conversation.
 func (l *live) unfinishedTodos() (string, error) {
+	if l.c.Side {
+		return "", nil
+	}
 	todos, err := l.Store.Todos(l.c.ID)
 	if err != nil {
 		return "", err

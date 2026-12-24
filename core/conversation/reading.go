@@ -18,12 +18,15 @@ type onlyReading struct {
 	tools   []string
 	mcp     bool   // the person is asked of each call
 	refusal string // what the assistant hears of the rest
+	mark    string // goes with the person's words meanwhile
 }
 
 var readers = []string{"read", "search", "recall", "web_read", "web_search", "shell", "shell_output", "task_status", "task_record", "show_visual"}
 
 var planning = &onlyReading{append(slices.Clip(readers), "todo", "ask_human", "canvas_put", "canvas_remove", "plan"), true,
-	"error: 계획 모드라 실행하지 않았다. 필요하면 계획에 적어라."}
+	"error: 계획 모드라 실행하지 않았다. 필요하면 계획에 적어라.", planMark}
+
+var onSide = &onlyReading{readers, false, "error: 곁질문에서는 읽기만 한다. 실행하지 않았다.", sideMark}
 
 // reads is what the conversation is held to now, nil for nothing.
 func (l *live) reads() *onlyReading {
@@ -33,7 +36,10 @@ func (l *live) reads() *onlyReading {
 }
 
 func (l *live) readsLocked() *onlyReading {
-	if l.planning {
+	switch {
+	case l.c.Side:
+		return onSide
+	case l.planning:
 		return planning
 	}
 	return nil

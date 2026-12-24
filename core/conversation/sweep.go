@@ -61,7 +61,7 @@ func (e *Engine) recordSandboxNotice(id string, line *lang.Text, tickets ...stri
 // are clear, host workers can serve the model while grants are reclaimed.
 func (e *Engine) Sweep(ctx context.Context, other error) {
 	projects := filepath.Join(e.Home, "projects")
-	folders := errors.Join(sweepDrafts(e.newDrafts(), e.Store), e.sweepFolders(projects))
+	folders := errors.Join(sweepDrafts(e.newDrafts(), e.Store), e.removeSides(time.Now()), e.sweepFolders(projects))
 	close(e.foldersReady)
 	stale, err := taskloop.Sweep(e.Home, e.Store)
 	startup := errors.Join(other, folders, err, snapshot.Sweep(ctx, projects))

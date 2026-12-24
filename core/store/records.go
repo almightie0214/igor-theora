@@ -43,7 +43,7 @@ func (d Decision) insert(tx *sql.Tx, task string) error {
 	if ends {
 		var err error
 		if conversations, err = readRows(tx, `SELECT id FROM conversations
- WHERE task_id=?1 OR id=(SELECT origin_conversation FROM tasks WHERE id=?1)`, func(r *sql.Rows, id *string) error {
+ WHERE (task_id=?1 OR id=(SELECT origin_conversation FROM tasks WHERE id=?1)) AND id`+notOnSide, func(r *sql.Rows, id *string) error {
 			return r.Scan(id)
 		}, task); err != nil {
 			return err

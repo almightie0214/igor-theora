@@ -5,7 +5,7 @@ export const sections = {accounts:say('계정'), models:say('모델'), permissio
 export type Section = keyof typeof sections
 export const isSection = (s: string | null): s is Section => !!s && Object.hasOwn(sections,s)
 /** A conversation view the panel shows instead of a Task. */
-export type PanelView = 'agents' | 'changes' | 'todos' | 'file' | 'canvas' | 'visual' | 'terminal' | 'plan'
+export type PanelView = 'agents' | 'changes' | 'todos' | 'file' | 'canvas' | 'visual' | 'terminal' | 'plan' | 'side'
 
 /** What lies over the screen, by the address of the page. */
 export function readOver(path = location.pathname) {
@@ -17,7 +17,7 @@ export function readOver(path = location.pathname) {
  * `side` is the address without what the panel shows, empty for none of these, and `path` the whole without the place in the conversation. */
 export function readScreen(address: string) {
   const {pathname: path, search, hash} = new URL(address, location.origin)
-  const match = /^(?:\/c\/([^/]+))?(?:\/task\/([^/]+)(?:\/(record|log|context|report|changes)|\/piece\/([^/]+)(?:\/(changes|context|report))?)?|\/panel\/(agents|changes|todos|file|canvas|visual|terminal|plan))?\/?$/.exec(path)
+  const match = /^(?:\/c\/([^/]+))?(?:\/task\/([^/]+)(?:\/(record|log|context|report|changes)|\/piece\/([^/]+)(?:\/(changes|context|report))?)?|\/panel\/(agents|changes|todos|file|canvas|visual|terminal|plan|side))?\/?$/.exec(path)
   const decode = (s?: string) => decodeURIComponent(s || '')
   let conversation = '', id = '', piece = ''
   try { [conversation,id,piece] = [match?.[1],match?.[2],match?.[4]].map(decode) } catch { /* Invalid escape. */ }
@@ -26,7 +26,7 @@ export function readScreen(address: string) {
   const archive = path === '/archive', start = Number(/^\/new\/(\d+)$/.exec(path)?.[1]) || 0
   const side = !match && !archive && !start ? '' : conversation ? conversationPath(conversation) : id ? taskPath(id) : archive ? '/archive' : startPath(start)
   return {side, path: id || view ? path + search : side, archive, start, hash, conversation, id, piece, view,
-    file: view ? query.get('path') || '' : '', frame: query.get('frame') || '', visual: view === 'visual' ? item : 0, plan: view === 'plan' ? item : 0, name: query.get('name') || '', shell: Number(query.get('shell')) || 0, job: Number(query.get('job')) || 0, run: query.get('run') || '', line: Number(query.get('line')) || 0, to: Number(query.get('to')) || 0, old: query.get('old') === '1', range: query.get('range') || 'all',
+    file: view ? query.get('path') || '' : '', frame: query.get('frame') || '', visual: view === 'visual' ? item : 0, plan: view === 'plan' ? item : 0, name: query.get('name') || '', shell: Number(query.get('shell')) || 0, job: Number(query.get('job')) || 0, run: query.get('run') || '', chat: view === 'side' ? query.get('chat') || '' : '', line: Number(query.get('line')) || 0, to: Number(query.get('to')) || 0, old: query.get('old') === '1', range: query.get('range') || 'all',
     tab: match?.[3] || match?.[5] || (piece ? 'log' : 'progress'), session: query.get('session')}
 }
 export type Screen = ReturnType<typeof readScreen>
@@ -53,6 +53,6 @@ export function addressFor(item: string, side: string) {
 /** Names what something in the panel is, whatever place in it is asked for, or whichever plan of a conversation. */
 export function keyOf(item: string) {
   if (!item || isShared(item)) return item.split('?')[0]
-  const {side, id, view, file, visual, shell, job, run} = readScreen(item)
-  return JSON.stringify([side, id, view, file, visual, shell, job, run])
+  const {side, id, view, file, visual, shell, job, run, chat} = readScreen(item)
+  return JSON.stringify([side, id, view, file, visual, shell, job, run, chat])
 }

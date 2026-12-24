@@ -31,6 +31,8 @@ type Conversation struct {
 	Mode       string `json:"mode"`
 	// Planning holds it to reading, whatever the mode, which holds again after.
 	Planning bool `json:"planning,omitzero"`
+	// Side is a question on the side of the conversation it forked off, which only reads.
+	Side bool `json:"side,omitzero"`
 	// Model answers this conversation; the console changes it per conversation.
 	Model  config.ChatTarget `json:"model"`
 	Dir    string            `json:"-"`
@@ -84,7 +86,7 @@ func (w HumanWord) empty() bool {
 }
 
 // Conversation numbers increase on creation, even if the wall clock changes.
-const latestConversation = " FROM conversations JOIN item_lifetimes USING(id) WHERE archived_at IS NULL ORDER BY length(id) DESC,id DESC LIMIT 1"
+const latestConversation = " FROM conversations JOIN item_lifetimes USING(id) WHERE archived_at IS NULL AND id" + notOnSide + " ORDER BY length(id) DESC,id DESC LIMIT 1"
 
 func (s *Store) ConversationDefaults() (string, *config.ChatTarget, error) {
 	var mode string
@@ -165,7 +167,7 @@ func (s *Store) CreateConversation(b Beginning, parentDir string, first HumanWor
 	return c, err
 }
 
-const conversationColumns = `SELECT c.id,c.repo,coalesce(c.task_id,''),c.title,c.created_at,c.active_at,c.seen_at,c.mode,EXISTS(SELECT 1 FROM planning WHERE conversation_id=c.id),c.model,c.dir,
+const conversationColumns = `SELECT c.id,c.repo,coalesce(c.task_id,''),c.title,c.created_at,c.active_at,c.seen_at,c.mode,EXISTS(SELECT 1 FROM planning WHERE conversation_id=c.id),EXISTS(SELECT 1 FROM side_questions WHERE conversation_id=c.id),c.model,c.dir,
  coalesce(c.archived_status,s.role,'preparing'),iif(s.role='error',s.summary,''),coalesce(iif(s.role='idle',(SELECT recorded_at FROM events WHERE conversation_id=c.id AND kind='status' AND role='idle'
   AND id>coalesce((SELECT max(id) FROM events WHERE conversation_id=c.id AND kind='status' AND role NOT IN ('idle','asking')),0) ORDER BY id LIMIT 1),s.recorded_at),c.created_at),
  coalesce(s.id,0),coalesce(a.id,0),coalesce(a.summary,''),
@@ -184,7 +186,7 @@ const conversationColumns = `SELECT c.id,c.repo,coalesce(c.task_id,''),c.title,c
 func readConversations(db queryer, query string, keys ...any) ([]Conversation, error) {
 	return readRows(db, conversationColumns+query, func(r *sql.Rows, c *Conversation) error {
 		var model, changed, label []byte
-		if err := r.Scan(&c.ID, &c.Repo, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &c.Planning, &model, &c.Dir, &c.Status, &c.Error, &c.StatusAt, &c.StatusID, &c.AnswerID, &c.Answer, &c.Unread, &c.Pinned, &c.Draft, &c.Usage, &c.Elapsed, &c.OpenedAt, &c.Archived, &c.Branch, &changed, &label, &c.Place, &c.Until, &c.PutOffAt); err != nil {
+		if err := r.Scan(&c.ID, &c.Repo, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &c.Planning, &c.Side, &model, &c.Dir, &c.Status, &c.Error, &c.StatusAt, &c.StatusID, &c.AnswerID, &c.Answer, &c.Unread, &c.Pinned, &c.Draft, &c.Usage, &c.Elapsed, &c.OpenedAt, &c.Archived, &c.Branch, &changed, &label, &c.Place, &c.Until, &c.PutOffAt); err != nil {
 			return err
 		}
 		return errors.Join(json.Unmarshal(model, &c.Model), json.Unmarshal(changed, &c.Changed), json.Unmarshal(label, &c.Label))
@@ -192,11 +194,12 @@ func readConversations(db queryer, query string, keys ...any) ([]Conversation, e
 }
 
 func (s *Store) Conversations() ([]Conversation, error) {
-	return readConversations(s.db, " ORDER BY c.active_at DESC,c.id")
+	return readConversations(s.db, " WHERE c.id"+notOnSide+" ORDER BY c.active_at DESC,c.id")
 }
 
-// Attended reads the live conversations and Tasks among ids, or all of them without any. A Task brings the
-// conversations that commissioned it or are about it, and a conversation its Tasks.
+// Attended reads the live conversations and Tasks among ids, or all of them without any. A Task brings the conversations
+// that commissioned it or are about it, and a conversation its Tasks. Questions on the side are among them, which only the
+// panel of their conversation shows.
 func (s *Store) Attended(ids []string) ([]Conversation, []TaskSummary, error) {
 	conversations, err := readConversations(s.db, ` WHERE NOT c.archived AND (?1='null' OR c.id IN (SELECT value FROM json_each(?1)) OR c.task_id IN (SELECT value FROM json_each(?1))
  OR c.id IN (SELECT origin_conversation FROM tasks WHERE id IN (SELECT value FROM json_each(?1))))`, jsonText{ids})
@@ -422,7 +425,7 @@ type PastWord struct {
 // conversation or repo takes all of them.
 func (s *Store) PastWords(conversation, repo, query string) ([]PastWord, error) {
 	return readRows(s.db, `SELECT c.id, c.title, w.body FROM human_words w JOIN conversations c ON c.id=w.conversation_id
- WHERE trim(w.body)!='' AND (?1='' OR c.id=?1) AND (?2='' OR c.repo=?2) AND instr(lower(w.body),lower(?3))
+ WHERE trim(w.body)!='' AND c.id`+notOnSide+` AND (?1='' OR c.id=?1) AND (?2='' OR c.repo=?2) AND instr(lower(w.body),lower(?3))
  GROUP BY w.body ORDER BY max(w.recorded_at) DESC, w.seq DESC LIMIT 200`, func(r *sql.Rows, w *PastWord) error {
 		return r.Scan(&w.Conversation, &w.Title, &w.Text)
 	}, conversation, repo, query)

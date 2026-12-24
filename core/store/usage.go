@@ -85,7 +85,7 @@ var usageGroups = map[string]string{
 	"model":    "u.model,u.provider,'','',''",
 	"account":  "u.account,u.provider,'','',''",
 	"role":     "u.role,'','','',''",
-	"owner":    "coalesce(u.task_id,u.conversation_id),'',iif(u.task_id IS NULL,'conversation','task'),coalesce(t.spec->>'title',c.title,''),coalesce(t.repo,c.repo,'')",
+	"owner":    "coalesce(u.task_id,c.id),'',iif(u.task_id IS NULL,'conversation','task'),coalesce(t.spec->>'title',c.title,''),coalesce(t.repo,c.repo,'')",
 	"date":     "date(u.recorded_at,'localtime'),'','','',''",
 }
 
@@ -109,7 +109,7 @@ func (s *Store) UsageReport(project string, since time.Time, by string) (UsageRe
 	}
 	query := `WITH grouped(key,group_provider,kind,title,repo,provider,input,cached_input,cache_write,output) AS (
  SELECT ` + columns + `,u.provider,u.input,u.cached_input,u.cache_write,u.output
- FROM usage u LEFT JOIN tasks t ON t.id=u.task_id LEFT JOIN conversations c ON c.id=u.conversation_id
+ FROM usage u LEFT JOIN tasks t ON t.id=u.task_id LEFT JOIN conversations c ON c.id=coalesce((SELECT f.origin_conversation FROM forks f JOIN side_questions USING(conversation_id) WHERE conversation_id=u.conversation_id),u.conversation_id)
  WHERE (?1='' OR coalesce(t.repo,c.repo)=?1) AND u.recorded_at>=?2)
 SELECT key,group_provider,kind,max(title),max(repo),` + usageTotals + `,(SELECT ` + usageTotals + ` FROM grouped)
 FROM grouped GROUP BY key,group_provider,kind ORDER BY ` + order + ` LIMIT 500`

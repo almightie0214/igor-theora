@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { act, keyOf } from './actions'
 import { conversationEndpoint, conversationPath, isRunning, request, taskEndpoint, taskPath } from './api'
-import { eraseArchived, moveArchive } from './Archive'
+import { eraseArchived, moveArchive, withSides } from './Archive'
 import type { Item } from './attention'
 import { send as tellApp } from './Desktop'
 import { Erase } from './Erase'
@@ -158,11 +158,11 @@ export function useRows({items, desktop, shown, fold, hideErrors, navigate, arch
   async function archiveAll(rows: Item[]) {
     const ids = rows.filter(i => i.chat).map(i => i.id)
     fold(ids)
-    const {done, error} = await moveArchive('in', ids), left = ids.length - done.length
+    const {done, sides, error} = await moveArchive('in', ids), left = ids.length - done.length
     const back = leave(done)
     refresh()
     if (error) return toastFailure(error)
-    toast(left ? say('{n}개를 보관했습니다 · 작업 중이거나 답을 기다리는 {left}개는 남겼습니다', {n: done.length, left}) : say('{n}개를 보관했습니다', {n: done.length}), done.length ? async () => {
+    toast(withSides(left ? say('{n}개를 보관했습니다 · 작업 중이거나 답을 기다리는 {left}개는 남겼습니다', {n: done.length, left}) : say('{n}개를 보관했습니다', {n: done.length}), sides), done.length ? async () => {
       const {error} = await moveArchive('out', done)
       refresh()
       back()

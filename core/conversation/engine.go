@@ -586,12 +586,17 @@ func (l *live) configure(ctx context.Context, branch string, worker *executor, s
 	if !s.Resume {
 		s.Brief += l.pluginInput(ctx, worker, settings.Stall)
 	}
+	s.Tools.OpenExecutor = func() (session.Executor, error) { return worker, nil }
+	s.Tools.Harness, s.Tools.Stall = l.tools(), settings.Stall
+	if l.c.Side {
+		s.Tools.Missing = l.notOnSide
+		return nil
+	}
 	servers, warnings := config.LoadMCP(l.Profile)
 	for name, problem := range warnings {
 		s.Brief += "\nMCP " + name + ": " + problem.Error()
 	}
-	s.Tools.OpenExecutor = func() (session.Executor, error) { return worker, nil }
-	s.Tools.Harness, s.Tools.MCP, s.Tools.Stall = l.tools(), servers, settings.Stall
+	s.Tools.MCP = servers
 	return nil
 }
 
@@ -606,6 +611,10 @@ func (e *Engine) Interrupt(ctx context.Context, id string) (returned bool, err e
 func (e *Engine) interrupt(id string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	return e.interruptLocked(id)
+}
+
+func (e *Engine) interruptLocked(id string) error {
 	l := e.active[id]
 	if l == nil {
 		_, err := e.Store.Conversation(id)

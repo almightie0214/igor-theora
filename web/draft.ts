@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { errorText, request, conversationEndpoint, startPath } from './api'
 import type { Target } from './ChatModel'
 import type { PanelComment } from './Code'
@@ -263,13 +263,18 @@ export async function emptyStart(repo?: string) {
 export type { Draft }
 
 /** What a box shows of a draft. The words are saved when the person leaves it, and read again when they come back:
- * another device may have changed them. */
-export function useDraft(draft: Draft) {
+ * another device may have changed them. They change as well when the conversation goes back: `rewind` is the last time it did. */
+export function useDraft(draft: Draft, rewind?: number) {
   useEffect(() => {
     const look = () => document.hidden ? draft.save() : draft.load()
     draft.load()
     document.addEventListener('visibilitychange', look)
     return () => { document.removeEventListener('visibilitychange', look); draft.save() }
   }, [draft])
+  const last = useRef(rewind)
+  useEffect(() => {
+    if (last.current !== rewind) draft.load()
+    last.current = rewind
+  }, [draft, rewind])
   return useSyncExternalStore(draft.subscribe, draft.read)
 }

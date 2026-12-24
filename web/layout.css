@@ -9,7 +9,7 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
   display: grid;
   grid-template-columns: var(--sw) minmax(0, 1fr) var(--pw);
   grid-template-rows: minmax(0, 1fr); /* All of the height, whatever else is put in the frame: a menu, a notice. */
-  overflow: hidden;
+  overflow: clip; /* Not to be scrolled either, as it would be for a box that gets the focus in a panel still sliding in. */
   transition: grid-template-columns var(--t-slow) ease-out;
 }
 .frame.closed { grid-template-columns: var(--sw) minmax(0, 1fr) 0px }

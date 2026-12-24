@@ -52,7 +52,7 @@ import { McpSettings } from './McpSettings'
 import { SkillSettings } from './SkillSettings'
 import { NotifySettings } from './NotifySettings'
 import { Overview } from './Overview'
-import { Archive } from './Archive'
+import { Archive, withSides } from './Archive'
 import { Rename, Rows, useRows } from './rows'
 import { TokenUsage } from './TokenUsage'
 import { IconButton } from './icons'
@@ -229,8 +229,9 @@ function App({desktop}: {desktop: boolean}) {
     // Going back must not bring back what was archived. What the app or a notice asked for the person chose.
     const archived = [...convList, ...allTasks].filter(i => i.archived).map(i => i.id), stored = (address: string) => names(address, archived)
     if (last !== undefined && stored(side)) { toast(side.startsWith('/task/') ? say('보관한 Task입니다') : say('보관한 대화입니다')); return settle(layout) }
-    const {shell, side: of} = readScreen(last?.at ?? ''), {shells} = stances[of] ?? {}
+    const {shell, chat: asked, side: of} = readScreen(last?.at ?? ''), {shells, sides} = stances[of] ?? {}
     if (shell && shells && !shells.shells.some(s => s.n === shell)) { toast(say('끝난 터미널입니다')); return settle(layout) }
+    if (asked && sides && !sides.some(({id}) => id === asked)) { toast(say('닫은 곁질문입니다')); return settle(layout) }
     move(go(layout, beside(path), last === undefined ? lookOf(beside(path)) : last && barring(last, stored)), location.hash, true)
   })
   useEffect(() => {
@@ -314,10 +315,10 @@ function App({desktop}: {desktop: boolean}) {
   }
   async function archive(kind: 'task' | 'conversation', id: string) {
     const endpoint = kind === 'task' ? taskEndpoint(id) : conversationEndpoint(id)
-    await request(endpoint + '/archive', {})
+    const {sides} = await request<{sides: number}>(endpoint + '/archive', {})
     const back = leave([id])
     refreshArchives()
-    toast(kind === 'task' ? say('{id} Task를 보관했습니다', {id}) : say('‘{name}’ 대화를 보관했습니다', {name: convList.find(c => c.id === id)?.title || id}), async () => {
+    toast(withSides(kind === 'task' ? say('{id} Task를 보관했습니다', {id}) : say('‘{name}’ 대화를 보관했습니다', {name: convList.find(c => c.id === id)?.title || id}), sides), async () => {
       // Opening an archived one brings it back.
       await request(endpoint)
       refreshArchives()
@@ -329,7 +330,7 @@ function App({desktop}: {desktop: boolean}) {
     return {id: sideKey(screen), label: living(chat)?.label?.id, at: attention[conversation || id],
       name: conversation ? oneLine(chat?.title || conversation) : id ? oneLine(allTasks.find(t => t.id === id)?.title || id) : archive ? say('보관함') : say('새 대화')}
   }
-  const tabs = useTabs({layout: layout ?? blank, now, phone, zen, big, plain, held: panel.held, move, left: panel.left, beside, uncover, openNew: () => void openNew(undefined, true), exists, about})
+  const tabs = useTabs({layout: layout ?? blank, now, phone, zen, big, plain, held: panel.held, reopenItem: panel.reopen, move, left: panel.left, beside, uncover, openNew: () => void openNew(undefined, true), exists, about})
   const leads = useLeads({go: (address, apart) => { if (apart && tabs.open) tabs.open(address); else navigate(address) }})
   // One tab tells the name of a side that has no room.
   const tabBar = !phone && layout && (layout.tabs.length > 1 || !!tab.sides[1] && !pair && !now && !zen) && <Guard name={say('탭')} of={JSON.stringify(layout)}><TabBar {...tabs.bar} pair={pair && !now}/></Guard>
@@ -350,6 +351,9 @@ function App({desktop}: {desktop: boolean}) {
     if (to) navigate(conversationPath(to.id))
   }
   const togglePanel = !now && (conv || route.id || panelOpen) ? () => act('panel') : undefined
+  // What a question on the side came to is told where the way to it is.
+  const sideNews = !panelShown && panel.items.some(item => attention[readScreen(item).chat]?.state === 'wait')
+  const panelLabel = panelShown ? say('패널 닫기') : say('패널 열기') + (sideNews ? ' · ' + say('확인할 곁질문이 있습니다') : '')
   const inPanel = () => panelShown && !!document.activeElement?.closest('.panel')
   function widen() {
     setWide(!big)
@@ -442,7 +446,7 @@ function App({desktop}: {desktop: boolean}) {
   return <InternationalizationProvider locale={locale} messages={{'ko-KR': koKR}}><Theme theme={theme} mode={mode}><PreferencesContext value={preferences}><Leads value={leads}><Rows value={rows.value}>
     {desktop && <TitleBar controls={{
       sideVisible, toggleSide:sideVisible ? collapse : openSidebar, find,
-      panelOpen: panelShown, togglePanel,
+      panelOpen: panelShown, togglePanel, panelLabel, panelNews: sideNews,
       panelButton:cardClose, tabs:tabBar, drop:tabDrop,
       ...!tabBar && (now || !pair) && {title:now ? say('현황') : route.archive ? say('보관함') : titleTask?.title ?? title, rename:renaming, standing}, waiting:queue.length, next,
     }}/>}
@@ -467,7 +471,7 @@ function App({desktop}: {desktop: boolean}) {
           <div className="meta">{chat && !phone && !pair && <>{taskCount > 0 && <span>{say('Task {n}개', {n: taskCount})}</span>}{!chat.archived && <TokenUsage usage={chat.usage}/>}</>}
             {(!desktop || phone) && <NextButton waiting={queue.length} next={next}/>}
             {!desktop && phone && <IconButton name="search" label={say('찾기')} title={tip(say('찾기'), 'find')} onClick={find}/>}
-            {!desktop && !route.archive && (phone || route.id || conv) && <IconButton name={panelShown ? 'panelOn' : 'panel'} label={panelShown ? say('패널 닫기') : say('패널 열기')} title={tip(panelShown ? say('패널 닫기') : say('패널 열기'), 'panel')} aria-expanded={panelShown} onClick={() => act('panel')}/>}</div>
+            {!desktop && !route.archive && (phone || route.id || conv) && <IconButton name={panelShown ? 'panelOn' : 'panel'} className={sideNews ? 'news' : ''} label={panelLabel} title={tip(panelLabel, 'panel')} aria-expanded={panelShown} onClick={() => act('panel')}/>}</div>
         </header>}
         {!(phone && panelOpen) && notices}
         {errors}
@@ -477,7 +481,7 @@ function App({desktop}: {desktop: boolean}) {
         <div className="grab"/>
         {phone && panelOpen && notices}
         {panelShown && !big && !phone && <div {...columns.panelGrip}/>}
-        <PanelBox panel={panel} known={{side: route.side, stances, conversations: convList, tasks: allTasks}} phone={phone} big={big} widen={widen} hide={!desktop && cardClose} front={setSlot} under={setLowSlot}/>
+        <PanelBox panel={panel} known={{side: route.side, stances, conversations: convList, tasks: allTasks, attention}} phone={phone} big={big} widen={widen} hide={!desktop && cardClose} front={setSlot} under={setLowSlot}/>
       </aside>
       {now && <Guard name={say('현황')} close={uncover}><Overview items={listed(scopedItems, listing).filter(i => !i.at.until)} live={attention} open={peek} setOpen={setPeek} inert={drawer} projects={projects?.data || []} repo={newRepo} selectRepo={selectRepo} write={async text => { (await openNew()).add(text) }}
         settle={list => void rows.settleAll(list).catch(toastFailure)} archive={list => void rows.archiveAll(list).catch(toastFailure)}

@@ -69,6 +69,9 @@ interface Controls {
   find: () => void
   panelOpen: boolean
   togglePanel?: () => void
+  panelLabel: string
+  /** Something in it, closed as it is, waits for the person. */
+  panelNews: boolean
   panelButton: Ref<HTMLButtonElement>
   title?: string
   /** The box the title is being changed in, or the open tabs, which take its place. */
@@ -128,8 +131,8 @@ export function TitleBar({controls}: {controls?: Controls}) {
     {controls && <>
       <NextButton {...controls}/>
       <TitleButton label={say('찾기')} title={tip(say('찾기'), 'find')} onClick={controls.find}><Icon name="search"/></TitleButton>
-      {controls.togglePanel && <TitleButton ref={controls.panelButton} label={controls.panelOpen ? say('패널 닫기') : say('패널 열기')}
-        title={tip(controls.panelOpen ? say('패널 닫기') : say('패널 열기'), 'panel')} aria-expanded={controls.panelOpen} onClick={controls.togglePanel}><Icon name={controls.panelOpen ? 'panelOn' : 'panel'}/></TitleButton>}
+      {controls.togglePanel && <TitleButton ref={controls.panelButton} className={controls.panelNews ? 'ib news' : 'ib'} label={controls.panelLabel}
+        title={tip(controls.panelLabel, 'panel')} aria-expanded={controls.panelOpen} onClick={controls.togglePanel}><Icon name={controls.panelOpen ? 'panelOn' : 'panel'}/></TitleButton>}
     </>}
     <WindowButton action="minimize" label={say('최소화')}><Icon name="minus"/></WindowButton>
     <WindowButton action="maximize" label={maximizeLabel}><Icon name={restore ? 'copy' : 'stop'}/></WindowButton>

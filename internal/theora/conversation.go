@@ -151,6 +151,7 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 	a.commitRoutes(mux)
 	a.rewindRoutes(mux)
 	a.planRoutes(mux)
+	a.sideRoutes(mux)
 	a.reviewRoutes(mux)
 	mux.HandleFunc("GET /api/conversations/{id}/images/{name}", a.conversationImage)
 	mux.HandleFunc("GET /api/conversations/{id}/files/{name}", a.conversationFile)

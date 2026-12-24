@@ -11,6 +11,9 @@ import (
 // left notes on the row of the turn that ended what the lists show without asking Git: the branch and, when the turn
 // may have changed files, what the conversation changed since it began. The next turn does not wait for it.
 func (e *Engine) left(ctx context.Context, c store.Conversation, touched bool) {
+	if c.Side { // No list shows it.
+		return
+	}
 	e.leaving.Lock() // The later turn reads the files later and keeps the last word.
 	defer e.leaving.Unlock()
 	branch, err := e.ProjectBranch(ctx, c.Repo)

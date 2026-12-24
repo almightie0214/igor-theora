@@ -5,6 +5,7 @@ import { conversationEndpoint, conversationPath, errorText, isRunning, panelPath
 import type { Attentions, Item } from './attention'
 import { Chat, type CardContent, type VisualActions } from './Chat'
 import { ChatError } from './ChatError'
+import { useChatModels } from './ChatModel'
 import type { Finding } from './ChatFind'
 import { commentKey, type PanelComment } from './Code'
 import { changesPath } from './comparison'
@@ -23,10 +24,11 @@ import { ErrorBand } from './Panel'
 import { waitingPlan } from './Plan'
 import { Pane, type PaneProps } from './Panes'
 import { useFilesChanged } from './projectEvents'
-import type { Screen } from './route'
+import { readScreen, type Screen } from './route'
 import { rowOf } from './RowMenu'
 import { canWait, isIdle, type useRows } from './rows'
 import { SidePanel } from './SidePanel'
+import { askAbout, noQuestion } from './SideQuestion'
 import { Keep } from './PanelBox'
 import { PictureComments, type Spot } from './Pin'
 import type { Look } from './tabs'
@@ -127,10 +129,19 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   const defaultTask = useRef('')
   if (!tasks.some(t => t.id === defaultTask.current && !t.archived)) defaultTask.current = (tasks.find(isRunning) || tasks.findLast(t => !t.archived))?.id ?? ''
   const shells = useShells(conv, panel.open && (choosing || panel.shells.length > 0), version + '/' + terminalsVersion, panel.shells, lost)
+  const models = useChatModels(around.version), barred = noQuestion(models, view)
+  // One closed on another screen leaves this one too. One that was just asked can be missing from a list that was read before.
+  const asked = view?.sides.map(({id}) => id).join(), last = useRef<string[]>(undefined)
+  useEffect(() => {
+    if (asked === undefined) return
+    const now = asked.split(','), was = last.current
+    last.current = now
+    lost(item => { const {conversation, chat} = readScreen(item); return conversation === conv && !!chat && !now.includes(chat) && (!was || was.includes(chat)) })
+  }, [asked])
   const [card, setCard] = useState<CardContent>()
   const todo = view?.todos.filter(t => t.status !== 'done').length ?? 0
   const stance: Stance = {ready: !!view, here: !!view?.can_reveal, first: !conv ? route.id && route.path : defaultTask.current ? taskPath(defaultTask.current, conv) : view?.todos.length ? 'todos' : '',
-    waiting: view?.pending?.id, plan: waitingPlan(view), card: card && {id: card.id, title: card.title}, todo, shells}
+    waiting: view?.pending?.id, plan: waitingPlan(view), card: card && {id: card.id, title: card.title}, todo, shells, sides: view?.sides ?? [], barred}
   const told = JSON.stringify(stance)
   useLayoutEffect(() => {
     tell(route.side, JSON.parse(told))
@@ -184,6 +195,11 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
     if (phone && panel.open) toast(say('입력창에 붙였습니다'))
     else toBox()
   }
+  const asking = {barred, ask: (quote = '') => {
+    if (barred) return toast(barred)
+    if (quote) askAbout(conv, quote)
+    navigate(panelPath(conv, 'side'))
+  }}
   const onPicture = (picture: string, at: Spot, text: string) => addComment({picture, at, path: '', line: 0, range: '', quote: '', text})
   function mention(name: string) {
     if (!pane.on) pane.use()
@@ -191,7 +207,7 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
     if (phone) navigate(route.side, {open: false})
     else toBox()
   }
-  useSeen(around.visible && used ? [!(phone && (panel.open || around.drawer)) && !around.big && view?.id, openTask && !panel.card && !around.zen && openTask, lowTask && !around.zen && lowTask] : [], attention, around.seenError)
+  useSeen(around.visible && used ? [!(phone && (panel.open || around.drawer)) && !around.big && view?.id, openTask && !panel.card && !around.zen && openTask, lowTask && !around.zen && lowTask, !panel.card && !around.zen && front?.chat, !around.zen && low?.chat] : [], attention, around.seenError)
   const refresh = () => { around.refresh(); refreshChat() }
   // A file or the changes are read again only when the conversation may have changed files:
   // a tool call that can write, a turn ending, the turn backups changing (a restore), or a person taking a change back.
@@ -228,17 +244,17 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   const part = (at: Screen | undefined, {data, error}: Partial<ReturnType<typeof useDetail>>, card?: CardContent) => <SidePanel around={around} view={view} tasks={tasks} front={at} low={!!at && at === low}
     detail={data} detailError={error} card={card} shells={shells} chatVersion={version} agentsVersion={agentsVersion} filesVersion={filesVersion} reviewVersion={reviewVersion} commented={commented} addComment={addComment} mention={mention}
     navigate={navigate} openFile={openFile} shellLines={panel.shellLines} swap={swap} toChat={toChat} jumpToWord={seq => jumpToWord(seq, true)} toCanvas={visualActions.toCanvas}
-    archive={() => around.archive('task', at!.id)} refresh={refresh}/>
+    archive={() => around.archive('task', at!.id)} refresh={refresh} asking={asking} models={models}/>
   return <PictureComments value={onPicture}><Pane {...pane} ref={root}>
     {canvasError && <ErrorBand stage={say('캔버스에 넣기')} text={canvasError}/>}
     {failed && <div className="banner err" role="alert">{unknown ? say('이 콘솔에 없는 주소입니다') : failed}</div>}
     {conv && !view && !error && <LoadingChat/>}
     {view && <Leads value={leads}><Chat view={view} shown={!pane.hidden && !around.big} news={attention[conv]?.state === 'wait'} finding={finding} setFinding={setFinding} accounts={around.accounts} tasks={tasks} current={panel.card ? '' : openTask} visual={visualActions} open={id => navigate(taskPath(id, conv))}
       filesVersion={filesVersion} navigate={navigate} jumpToWord={jumpToWord}
-      commandOutput={commandOutput} stream={live} refresh={refresh} anchor={route.hash} jump={jump} addComment={addComment}/></Leads>}
+      commandOutput={commandOutput} stream={live} refresh={refresh} anchor={route.hash} jump={jump} addComment={addComment} asking={asking}/></Leads>}
     {view?.status === 'error' && <div className="ccol err-col"><div><ChatError view={view} accounts={around.accounts} version={around.version} refresh={refresh}/></div></div>}
     {(!conv || view) && (!route.id || selected && !selected.archived || view) && <Composer version={around.version} listVersion={around.listVersion} key={view ? conv : selected?.id || draft.key} view={view} cli={view ? undefined : selected}
-      conversations={around.conversations} listed={around.listed} accounts={around.accounts} draft={draft} openComment={openComment}
+      conversations={around.conversations} listed={around.listed} accounts={around.accounts} models={models} draft={draft} openComment={openComment}
       projects={around.projects} project={view?.repo || selected?.repo || (start.repo ?? repo)} selectRepo={chosen => { selectRepo(chosen); draft.choose({repo: chosen}) }} navigate={navigate} refresh={refresh} setCard={setCard} openCard={openCard} answered={() => around.answered(route.side)}
       standing={around.big ? attention[conv] : undefined} unfold={around.plain}/>}
     <Under value={now}>

@@ -98,10 +98,10 @@ const pictureLines = (name: string, png: () => Promise<Blob>): Line[] => [
   {name: say('클립보드에 복사'), icon: 'copy', run: () => copyPicture(png()).then(() => toast(say('그림을 복사했습니다')))}]
 
 /** A drawing in the chat, with its three actions. */
-export function VisualFigure({conversation, visual, big, toCanvas}: {conversation: string; visual: Visual; big: () => void; toCanvas: () => void}) {
+export function VisualFigure({conversation, visual, big, toCanvas}: {conversation: string; visual: Visual; big?: () => void; toCanvas?: () => void}) {
   const read = useDrawing(conversation, visual.id)
   return <figure className="vis"><div className="vh"><span className="t">{visual.title}</span>
-    <IconButton name="expand" label={say('크게')} onClick={big}/><IconButton name="tocanvas" label={say('캔버스에 넣기')} onClick={toCanvas}/>{read?.drawing && <GetDrawing {...read.drawing}/>}</div>
+    {big && <IconButton name="expand" label={say('크게')} onClick={big}/>}{toCanvas && <IconButton name="tocanvas" label={say('캔버스에 넣기')} onClick={toCanvas}/>}{read?.drawing && <GetDrawing {...read.drawing}/>}</div>
     {read?.drawing ? <Render html={read.drawing.html} title={visual.title} size="fit"/> : <Pending error={read?.error}/>}</figure>
 }
 

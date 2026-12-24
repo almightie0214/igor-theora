@@ -11,7 +11,7 @@ import { ago, dayLabel, failureName, stageNames, timeOf, type Detail } from './d
 import { hideSecrets, oneLine, withSecrets } from './Secret'
 import { Working } from './Working'
 import { Sources, SpentLine } from './AnswerFoot'
-import { act, useActions, useOffers } from './actions'
+import { act, keyOf, useActions, useOffers } from './actions'
 import { CopyButton, Icon, IconButton } from './icons'
 import { FileChips } from './FileChips'
 import { ImageViewer } from './ImageViewer'
@@ -91,6 +91,8 @@ export type CardContent = {id: string; title: string; body: ReactNode}
 export type CardPanelProps = {setCard: (content?: CardContent) => void; openCard: (id: string) => void}
 
 /** What a drawing in the chat can do: open big in the panel, or go on the canvas. */
+/** Opens a question on the side, about words if there are any. `barred` says why nothing can be asked. */
+export interface Asking { ask: (quote?: string) => void; barred: string }
 export interface VisualActions { open: (v: Visual) => void; toCanvas: (v: Visual) => void }
 
 function Elapsed({at}: {at: string}) {
@@ -112,18 +114,18 @@ function Folded({children}: {children: ReactNode}) {
 }
 
 /** What else can be done with an answer. last is the newest answer, when this is an older one. again gets another in its place, and on goes on from it elsewhere. */
-const AnswerMenu = ({text,last,address,starred,star,again,on}: {text: string; last?: string; address: string; starred: boolean; star: () => void; again: Line[]; on: Line[]}) =>
+const AnswerMenu = ({text,last,address,starred,star,again,on,note}: {text: string; last?: string; address: string; starred: boolean; star: () => void; again: Line[]; on: Line[]; /** Why something of it cannot be done. */ note?: string}) =>
   <IconButton name="more" className="more-copies" label={say('답 메뉴')} aria-haspopup="menu" onClick={e => openUnder(e.currentTarget, say('답 메뉴'), [again, on, [
     // A phone has no room for one more button under an answer.
     ...matchMedia('(max-width: 759.98px)').matches ? [{name: starred ? say('별표 떼기') : say('별표'), icon: 'star', run: star} satisfies Line] : [],
     {name: say('서식 있는 글로 복사'), icon: 'copy', run: () => copyAndSay(text,toHtml(text))},
     ...last === undefined ? [] : [{name: say('마지막 답만 복사'), icon: 'copy', run: () => copyAndSay(last)} satisfies Line],
-    {name: say('메시지 주소 복사'), icon: 'link', run: () => copyLink(address)}]])}/>
+    {name: say('메시지 주소 복사'), icon: 'link', run: () => copyLink(address)}]], note)}/>
 
-export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,open,visual,stream,commandOutput,refresh,anchor,jump,jumpToWord,navigate,filesVersion,addComment}: {
+export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,open,visual,stream,commandOutput,refresh,anchor,jump,jumpToWord,navigate,filesVersion,addComment,asking}: {
   /** Whether it is in sight, and whether something in it waits for the person. */
   shown: boolean; news: boolean
-  addComment: AddComment; finding?: Finding; setFinding: (finding?: Finding) => void
+  addComment: AddComment; asking: Asking; finding?: Finding; setFinding: (finding?: Finding) => void
   commandOutput: string
   visual?: VisualActions; view: View; accounts?: AccountList; tasks: Task[]; current: string; open: (id:string) => void; stream: StreamPart[]; refresh: () => void; anchor: string; jump: number
   jumpToWord: (seq: number) => void; navigate: (path: string) => void; filesVersion: string
@@ -322,7 +324,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
       {starts.some(w => w.seq === it.seq) && <IconButton name="pencil" className="penb" label={say('고쳐 다시 보내기')} onClick={() => void goBack(it.seq!)}/>}
       {it.id > 0 && <IconButton name="star" className="starb" label={starred ? say('별표 떼기') : say('별표')} aria-pressed={starred} onClick={() => void star(it)}/>}
       <CopyButton text={textOf(it)} label={it.kind === 'human' ? say('내 메시지 복사') : say('답변 복사')}/>
-      {it.kind === 'assistant' && <AnswerMenu again={it === lastAnswer ? again : []} on={forkLines(view,it,textOf(it),go)} text={textOf(it)} last={it === lastAnswer ? undefined : textOf(lastAnswer)} starred={starred} star={() => void star(it)}
+      {it.kind === 'assistant' && <AnswerMenu again={it === lastAnswer ? again : []} on={[...forkLines(view,it,textOf(it),go),{name: say('곁질문'), icon: 'ask', side: keyOf('question'), off: !!asking.barred, run: () => asking.ask()}]} note={asking.barred} text={textOf(it)} last={it === lastAnswer ? undefined : textOf(lastAnswer)} starred={starred} star={() => void star(it)}
         address={conversationPath(view.id)+'#item-'+it.id}/>}
     </span>
   }
@@ -452,7 +454,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
         </div>
       </div>
       {!!view.words.length && <ChatOutline chat={chat} words={view.words} loaded={humans.length} changed={changed} jump={jumpToWord} fold={fold}/>}
-      <Selected chat={chat} add={(quote,text='') => addComment({path:'',line:0,range:'',quote,text})}/>
+      <Selected chat={chat} add={(quote,text='') => addComment({path:'',line:0,range:'',quote,text})} ask={asking.ask}/>
       {finding && <ChatFind key={finding.n} chat={chat} finding={finding} first={items[0]?.id ?? 0} more={more} load={() => void previous(200)} close={() => {
         setFinding()
         if (!matchMedia('(pointer: coarse)').matches) act('box')

@@ -28,7 +28,7 @@ function inGit({branch, branches, commits, work}: ProjectGit, matches: (value: s
 export function useComposerMenu({text, setText, repo, conversations, view}: Props) {
   const id = useId()
   const field = useRef<HTMLTextAreaElement>(null)
-  const caret = useRef<number | null>(null)
+  const chosen = useRef<{caret: number; action?: ActionId}>(undefined)
   const [end, setEnd] = useState(-1)
   const [selected, setSelected] = useState('')
   const match = end < 0 ? null : /(?:^|\s)(@\S*)$|(?:^|\n)(\/\S*)$/.exec(text.slice(0, end))
@@ -72,10 +72,13 @@ export function useComposerMenu({text, setText, repo, conversations, view}: Prop
   const active = options[index] && id + '-' + index
   useLayoutEffect(() => { if (active) document.getElementById(active)?.scrollIntoView({block:'nearest'}) }, [active, token])
   useLayoutEffect(() => {
-    if (caret.current === null) return
+    if (!chosen.current) return
+    const {caret, action} = chosen.current
+    chosen.current = undefined
     field.current?.focus()
-    field.current?.setSelectionRange(caret.current, caret.current)
-    caret.current = null
+    field.current?.setSelectionRange(caret, caret)
+    // Last, as it can take the focus somewhere else.
+    if (action) act(action)
   }, [text])
   function track(e: SyntheticEvent<HTMLTextAreaElement>) {
     const input = e.currentTarget
@@ -84,10 +87,9 @@ export function useComposerMenu({text, setText, repo, conversations, view}: Prop
   }
   function choose(option: Option) {
     const prefix = text.slice(0, end - token.length) + (option.action ? '' : (option.insert || option.label) + ' ')
-    caret.current = prefix.length
+    chosen.current = {caret: prefix.length, action: option.action}
     setEnd(-1)
     setText(prefix + text.slice(end))
-    if (option.action) act(option.action)
   }
   function handleKey(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (!token || e.shiftKey || !['Escape','ArrowUp','ArrowDown','Enter','Tab'].includes(e.key)) return false

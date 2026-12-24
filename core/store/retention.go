@@ -32,7 +32,7 @@ func scanItem(row interface{ Scan(...any) error }, item *ArchiveItem) error {
 }
 
 func (s *Store) RetentionItems() ([]ArchiveItem, error) {
-	return readRows(s.db, retentionSQL+" ORDER BY i.id", func(r *sql.Rows, item *ArchiveItem) error { return scanItem(r, item) })
+	return readRows(s.db, retentionSQL+" WHERE i.id"+notOnSide+" ORDER BY i.id", func(r *sql.Rows, item *ArchiveItem) error { return scanItem(r, item) })
 }
 
 func (s *Store) ArchiveItem(id string) (ArchiveItem, error) {

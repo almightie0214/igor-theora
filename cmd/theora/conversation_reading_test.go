@@ -15,8 +15,9 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-// While a conversation only plans, nothing it calls writes a file or registers a Task, whatever its mode, not even a command
-// that the judge takes for one that only reads. It does once the person lets the plan begin.
+// While a conversation only plans, or is a question on the side of one, nothing it calls writes a file or registers a Task,
+// whatever its mode, not even a command that the judge takes for one that only reads. It does once the person lets the plan
+// begin, or makes the question a conversation of its own.
 func TestSRTConversationReadsOnly(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
@@ -29,10 +30,11 @@ func TestSRTConversationReadsOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	write := testdir.CallReply("write", "path", "made.txt", "content", "made")
+	calls := map[string]codex.Response{"Write": write, "Shell": testdir.CallReply("shell", "command", "echo made > made.txt"), "Task": proposeOtherRepo("")}
 	for _, mode := range []string{"auto", "full"} {
 		c.call("PUT", c.path+"/mode", wire{"mode": mode}, 200)
 		c.call("PUT", c.path+"/mode", wire{"planning": true}, 200)
-		c.changesNothing(map[string]codex.Response{"Write": write, "Shell": testdir.CallReply("shell", "command", "echo made > made.txt"), "Task": proposeOtherRepo("")})
+		c.changesNothing(calls)
 	}
 
 	c.sandboxSend("Plan", testdir.CallReply("plan", "title", "Make a file", "body", "Write made.txt."))
@@ -41,6 +43,24 @@ func TestSRTConversationReadsOnly(t *testing.T) {
 	c.sandboxResult("Plan")
 	if data, err := os.ReadFile(filepath.Join(c.repo, "made.txt")); err != nil || string(data) != "made" {
 		t.Fatalf("after approval: %q, %v", data, err)
+	}
+
+	if err := os.Remove(filepath.Join(c.repo, "made.txt")); err != nil {
+		t.Fatal(err)
+	}
+	var side struct{ ID string }
+	if err := json.Unmarshal(c.call("POST", c.path+"/side", wire{"text": "Aside", "model": modelTarget("openai", "chat")}, 200), &side); err != nil {
+		t.Fatal(err)
+	}
+	receive(t, c.provider, c.eventsCh, "question on the side").reply <- write
+	c.path = "/api/conversations/" + side.ID
+	c.sandboxResult("Aside")
+	c.changesNothing(calls)
+	c.call("POST", c.path+"/grow", nil, 200)
+	c.sandboxSend("Grown", write)
+	c.sandboxResult("Grown")
+	if data, err := os.ReadFile(filepath.Join(c.repo, "made.txt")); err != nil || string(data) != "made" {
+		t.Fatalf("after growing: %q, %v", data, err)
 	}
 }
 

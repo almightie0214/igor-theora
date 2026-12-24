@@ -2,7 +2,7 @@ import type { Attention } from './attention'
 import { say } from './text'
 const roleNames: Record<string, string> = {
   orchestrator: say('조율자'), implementer: say('구현자'), reviewer: say('리뷰어'), assistant: say('대화#역할'), reader: say('읽기'),
-  judge: say('판정'), 'design-review': say('설계 판정'), review: say('변경 검토'),
+  judge: say('판정'), 'design-review': say('설계 판정'), review: say('변경 검토'), side: say('곁질문'),
 }
 
 export function roleName(role: string, piece?: string | null) {

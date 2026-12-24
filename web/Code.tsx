@@ -12,7 +12,7 @@ import { usePicked, type Picked } from './usePicked'
  * picture names it, at says where on it; path and line are then empty), on words selected anywhere (only quote, and no text when they are just quoted; of names the conversation when they are an answer in another, plan the version of the plan they are of) or on a file
  * of a change (without a line; the words after it say what of it). range is '' outside the change view, which compares it;
  * deleted marks lines the change removed, numbered as they were before the change. */
-export interface PanelComment { path: string; line: number; to?: number; range: string; deleted?: boolean; quote: string; text: string; canvas?: string; picture?: string; at?: Spot; of?: string; plan?: number }
+export interface PanelComment { path: string; line: number; to?: number; range: string; deleted?: boolean; quote: string; text: string; canvas?: string; picture?: string; at?: Spot; of?: string; side?: boolean; plan?: number }
 /** The line a comment or a link points at, or the lines up to another: their numbers on one side of a change. */
 export interface LineHit { line: number; to?: number; deleted?: boolean }
 export const commentKey = (c: Pick<PanelComment, 'path' | 'line' | 'range' | 'deleted' | 'canvas' | 'plan'> & {quote?: string}) =>

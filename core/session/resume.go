@@ -247,6 +247,19 @@ func (r *replay) readRefusal(row transcriptRow) error {
 	return nil
 }
 
+func (r *replay) keepMissing() {
+	if r.Tools.Missing == nil {
+		return
+	}
+	now := r.toolSpecs()
+	r.Tools.Harness = slices.Clip(r.Tools.Harness)
+	for _, spec := range r.head.Tools {
+		if !slices.ContainsFunc(now, func(t codex.ToolSpec) bool { return t.Name == spec.Name }) {
+			r.Tools.Harness = append(r.Tools.Harness, HarnessTool{ToolSpec: spec, Run: r.Tools.Missing})
+		}
+	}
+}
+
 func (r *replay) bind(data json.RawMessage) error {
 	var h sessionHeader
 	if err := json.Unmarshal(data, &h); err != nil {
@@ -263,6 +276,7 @@ func (r *replay) bind(data json.RawMessage) error {
 		if err != nil {
 			return err
 		}
+		r.keepMissing()
 		r.head.Tools = r.toolSpecs()
 		if r.Contract != "" {
 			r.head.Instructions = r.instructions()
