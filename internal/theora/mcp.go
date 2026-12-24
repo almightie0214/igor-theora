@@ -43,6 +43,7 @@ type mcpRow struct {
 	// State is idle, ok, fail, login, logging, in, relogin, or err for an entry that cannot be used.
 	State  string `json:"state"`
 	Detail string `json:"detail,omitempty"`
+	err    error  // what Detail begins with
 	// Offers are the tools that the model gets, and Size how many characters tell it of them. Both are left out when not known.
 	Offers []session.MCPTool `json:"offers,omitempty"`
 	Size   int               `json:"size,omitempty"`
@@ -57,6 +58,7 @@ func launch(s config.MCPServer) string {
 type mcpList struct {
 	Servers []mcpRow `json:"servers"`
 	Error   string   `json:"error,omitempty"`
+	err     error
 }
 
 func (a *consoleAPI) listMCP(*http.Request) (any, error) { return a.readMCP(), nil }
@@ -64,7 +66,8 @@ func (a *consoleAPI) listMCP(*http.Request) (any, error) { return a.readMCP(), n
 func (a *consoleAPI) readMCP() mcpList {
 	servers, invalid := config.LoadMCP(a.profile)
 	on, unread := config.IsTurnedOn(a.home, config.MCPKind)
-	list := mcpList{Servers: []mcpRow{}, Error: a.language().Error(cmp.Or(invalid["mcp.json"], unread))}
+	wrong := cmp.Or(invalid["mcp.json"], unread)
+	list := mcpList{Servers: []mcpRow{}, Error: a.language().Error(wrong), err: wrong}
 	a.mcpMu.Lock()
 	defer a.mcpMu.Unlock()
 	for _, name := range slices.Sorted(maps.Keys(servers)) {
@@ -76,7 +79,7 @@ func (a *consoleAPI) readMCP() mcpList {
 	dir, _ := config.SecretsDir(a.profile)
 	for _, name := range slices.Sorted(maps.Keys(invalid)) {
 		if name != "mcp.json" {
-			list.Servers = append(list.Servers, mcpRow{Name: name, On: on(name), State: "err", Detail: strings.Replace(a.language().Error(invalid[name]), filepath.Join(dir, "mcp.json"), "mcp.json", 1)})
+			list.Servers = append(list.Servers, mcpRow{Name: name, On: on(name), State: "err", err: invalid[name], Detail: strings.Replace(a.language().Error(invalid[name]), filepath.Join(dir, "mcp.json"), "mcp.json", 1)})
 		}
 	}
 	return list
@@ -105,6 +108,7 @@ func (a *consoleAPI) mcpRow(name string, s config.MCPServer) mcpRow {
 		row.State = "relogin"
 	case tested:
 		row.State, row.Detail = a.probeState(test.probe)
+		row.err = test.probe.Err
 	}
 	if tested && test.probe.Err == nil {
 		row.Offers = slices.DeleteFunc(slices.Clone(test.probe.Tools), func(t session.MCPTool) bool { return len(s.Tools) > 0 && !slices.Contains(s.Tools, t.Name) })

@@ -26,7 +26,8 @@ type check struct {
 	Problem string `json:"problem,omitempty"`
 	// Mend is what the Windows app can do for the sandbox: register or profile.
 	Mend string   `json:"mend,omitempty"`
-	more []string // what else the report says
+	err  error    // what Problem says, when an error is the problem
+	more []error  // what else the report says
 	own  []string // names of the person, which the report hides
 }
 
@@ -64,7 +65,7 @@ func (a *consoleAPI) checks(ctx context.Context) []check {
 	for i := range list {
 		group.Go(func() {
 			if err := look[i](ctx, &list[i]); err != nil {
-				list[i].Problem = l.Error(err)
+				list[i].Problem, list[i].err = l.Error(err), err
 			}
 		})
 	}
@@ -77,10 +78,10 @@ func (a *consoleAPI) checkFiles(_ context.Context, c *check) error {
 	c.Value = a.language().Say("%d개", files)
 	names := make([]string, len(unread))
 	for i, f := range unread {
-		names[i], c.more = f.Name, append(c.more, f.Reason)
+		names[i], c.more = f.Name, append(c.more, f.err)
 	}
 	if len(names) > 0 {
-		return lang.Errorf("%s · 읽지 못함", strings.Join(names, ", "))
+		c.Problem = a.language().Say("%s · 읽지 못함", strings.Join(names, ", "))
 	}
 	return nil
 }
@@ -120,7 +121,7 @@ func checkNode(ctx context.Context, c *check) (err error) {
 
 // noList leaves the reason to the report. The files of settings have a line of their own, and what the line opens tells it too.
 func (c *check) noList(err error) error {
-	c.more = append(c.more, err.Error())
+	c.more = append(c.more, err)
 	return lang.Errorf("목록을 읽지 못함")
 }
 
@@ -146,13 +147,13 @@ func (a *consoleAPI) checkAccounts(ctx context.Context, c *check) error {
 		}
 		switch {
 		case account.AuthError != "" && strings.HasPrefix(account.Provider, "acp:"):
-			broken, c.more = append(broken, name+" "+l.Say("연결 실패")), append(c.more, account.AuthError)
+			broken, c.more = append(broken, name+" "+l.Say("연결 실패")), append(c.more, account.err)
 		case account.AuthError != "":
-			broken, c.more = append(broken, l.Say("%s 인증 파일 오류", name)), append(c.more, account.AuthError)
+			broken, c.more = append(broken, l.Say("%s 인증 파일 오류", name)), append(c.more, account.err)
 		case !account.LoggedIn || account.Rejection != nil:
 			broken = append(broken, l.Say("%s 로그인 필요", name))
-			if account.Rejection != nil {
-				c.more = append(c.more, account.Rejection.Reason)
+			if account.Rejection != nil && account.Rejection.Status != 0 {
+				c.more = append(c.more, lang.Errorf("HTTP %d", account.Rejection.Status))
 			}
 		}
 	}
@@ -165,7 +166,7 @@ func (a *consoleAPI) checkAccounts(ctx context.Context, c *check) error {
 func (a *consoleAPI) checkMCP(_ context.Context, c *check) error {
 	l, list := a.language(), a.readMCP()
 	if list.Error != "" {
-		return c.noList(errors.New(list.Error))
+		return c.noList(list.err)
 	}
 	n, broken := 0, []string{}
 	for _, row := range list.Servers {
@@ -175,8 +176,8 @@ func (a *consoleAPI) checkMCP(_ context.Context, c *check) error {
 		n++
 		if words := map[string]string{"fail": l.Say("연결 실패"), "err": l.Say("쓸 수 없는 항목"), "login": l.Say("로그인 필요"), "relogin": l.Say("다시 로그인 필요")}[row.State]; words != "" {
 			broken = append(broken, row.Name+" "+words)
-			if row.Detail != "" {
-				c.more = append(c.more, row.Name+": "+row.Detail)
+			if row.err != nil {
+				c.more = append(c.more, lang.Errorf("%s: %w", ownName(row.Name), row.err))
 			}
 		}
 	}

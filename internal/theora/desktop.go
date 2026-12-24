@@ -21,6 +21,7 @@ type DesktopEvent struct {
 	Sequence   uint64    `json:",omitempty"`
 	Error      string    `json:",omitempty"`
 	PortNotice string    `json:",omitempty"`
+	err        error     // what Error says
 }
 
 type consoleOutput struct {
@@ -64,7 +65,7 @@ func (o *consoleOutput) report(text *lang.Text, err error) {
 func (o *consoleOutput) failureNotice(err error) {
 	text := config.Language(o.home).Error(err)
 	fmt.Fprintln(o.terminal, text)
-	o.publish(DesktopEvent{Error: text})
+	o.publish(DesktopEvent{Error: text, err: err})
 }
 
 func (o *consoleOutput) startClosing() {

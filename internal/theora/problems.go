@@ -22,6 +22,7 @@ type unreadFile struct {
 	Name   string `json:"name"`
 	Path   string `json:"path"`
 	Reason string `json:"reason"`
+	err    error
 }
 
 func (a *consoleAPI) problemRoutes(mux *http.ServeMux) {
@@ -52,7 +53,7 @@ func (a *consoleAPI) unreadSettings() (all int, files []unreadFile) {
 	}
 	for _, file := range settings {
 		if err := file.read(); err != nil {
-			files = append(files, unreadFile{file.name, filepath.Join(file.folder, file.name), a.language().Error(err)})
+			files = append(files, unreadFile{file.name, filepath.Join(file.folder, file.name), a.language().Error(err), err})
 		}
 	}
 	return len(settings), files

@@ -11,9 +11,11 @@ import { toast, toastFailure } from './Toast'
 /** One thing that a file has. changes: the settings or roles that would be others than now. held: why it does not come in. */
 interface Line {
   id: string; kind: 'console' | 'provider' | 'roles' | 'price' | 'mcp' | 'memory'; name?: string; changes?: string[]
-  runs?: string; price?: Price; size?: number; needs_key?: boolean; held?: string
+  runs?: string; price?: Price; size?: number; incomplete?: boolean; held?: string
 }
-const goes = [say('화면 설정과 단축키'), say('역할마다 쓸 모델, 쓰지 않는 모델'), say('단가'), say('사용자 지정 제공자 (키 빼고)'), say('MCP 서버 (비밀 칸 빼고)'), say('사용자 기억')]
+const goes = [say('화면 설정과 단축키'), say('역할마다 쓸 모델, 쓰지 않는 모델'), say('단가'), say('사용자 지정 제공자'), say('MCP 서버'), say('사용자 기억 (적힌 그대로)')]
+const stays = [say('계정과 키, 권한 규칙, 폰 알림 등록'), say('MCP 서버의 환경 변수 값과 토큰'), say('명령의 인자 (옵션과 패키지의 이름은 들어감)'), say('주소에서 서버 이름 뒤의 것 (/v1, /mcp 같은 흔한 경로는 들어감)'),
+  say('이 PC에만 맞는 것: 즐겨찾기한 폴더, 편집기와 셸, 보관본 지우기')]
 const kinds: Record<Line['kind'], string> = {console: say('화면 설정과 단축키'), provider: say('사용자 지정 제공자'), roles: say('역할마다 쓸 모델'), price: say('단가'), mcp: say('MCP 서버'), memory: say('사용자 기억')}
 const roles: Record<string, string> = {assistant: say('대화 대체'), orchestrator: say('설계'), implementer: say('구현'), reviewer: say('검토'), reader: say('읽기'), judge: say('판정'), unused: say('쓰지 않는 모델')}
 /** The settings by their names in the file. Those without a line of their own have a name here. */
@@ -21,11 +23,11 @@ const ids: Record<string, SettingId> = {theme: 'theme', accent: 'accent', diff: 
   archive_after: 'archiveAfter', awake: 'awake', notify: 'notifyKinds', notify_when: 'notifyWhen', notify_words: 'notifyWords', keys: 'keys'}
 const others: Record<string, string> = {group: say('옆 막대를 묶는 기준'), rows: say('옆 막대에 보일 것'), looking: say('보고 있는 파일 알리기')}
 
-function does({kind, changes = [], runs, price, size = 0, needs_key}: Line) {
+function does({kind, changes = [], runs, price, size = 0, incomplete}: Line) {
   if (kind === 'console') return [say('바꿈'), changes.map(name => ids[name] ? settingRows[ids[name]].name : others[name] ?? name).join(', ')]
   if (kind === 'roles') return [say('바꿈'), changes.map(name => roles[name] ?? name).join(', ')]
   if (kind === 'memory') return [say('지금 글 아래에 붙임'), say('{n}자', {n: size.toLocaleString()})]
-  return [say('더함'), price ? say('입력 {i} · 출력 {o}', {i: '$' + price.input, o: '$' + price.output}) : runs, needs_key && say('키를 넣어야 함')]
+  return [say('더함'), price ? say('입력 {i} · 출력 {o}', {i: '$' + price.input, o: '$' + price.output}) : runs, incomplete && say('빠진 칸을 채워야 함')]
 }
 
 export function MoveSettings() {
@@ -58,7 +60,7 @@ function Give({close}: {close: () => void}) {
   return <Dialog isOpen width={440} className="mdlg" aria-label={title} onOpenChange={open => { if (!open) close() }}>
     <header><h2>{title}</h2></header>
     <div className="mb"><h3>{say('들어가는 것')}</h3><ul className="s-list">{goes.map(name => <li key={name}>{name}</li>)}</ul>
-      <h3>{say('들어가지 않는 것')}</h3><p className="dim">{say('계정과 키, MCP 서버의 비밀 칸, 권한 규칙, 폰 알림 등록, 이 PC에만 맞는 것(즐겨찾기한 폴더, 편집기와 셸, 보관본 지우기)')}</p>
+      <h3>{say('들어가지 않는 것')}</h3><ul className="s-list">{stays.map(name => <li key={name}>{name}</li>)}</ul>
       {error && <pre className="errt"><span className="e">{error}</span></pre>}</div>
     <footer><button type="button" className="btn" onClick={close}>{say('취소')}</button><button type="button" className="btn primary" onClick={() => void save()}>{say('파일로 받기')}</button></footer>
   </Dialog>

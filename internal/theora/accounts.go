@@ -25,6 +25,7 @@ type consoleAccount struct {
 	Email     string              `json:"email,omitempty"`
 	LoggedIn  bool                `json:"logged_in"`
 	Rejection *provider.Rejection `json:"rejection,omitempty"`
+	err       error               // what AuthError says
 }
 
 type accountProvider struct {
@@ -112,7 +113,7 @@ func accountRows(l lang.Language, db *store.Store, roles config.Roles, accounts 
 		if err != nil {
 			return nil, err
 		}
-		rows = append(rows, consoleAccount{AccountSnapshot: s, Name: info.Name, AuthError: l.Error(info.AuthError), Kind: info.Kind, Email: info.Email, LoggedIn: info.AuthError == nil && (info.Kind != "cli" || rejected == nil), Rejection: rejected})
+		rows = append(rows, consoleAccount{AccountSnapshot: s, Name: info.Name, AuthError: l.Error(info.AuthError), err: info.AuthError, Kind: info.Kind, Email: info.Email, LoggedIn: info.AuthError == nil && (info.Kind != "cli" || rejected == nil), Rejection: rejected})
 		seen[info.Provider] = true
 	}
 	for _, targets := range roles.All() {

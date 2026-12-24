@@ -108,6 +108,15 @@ func (t *Text) In(l Language) string {
 	return l.Say(t.format, t.args...)
 }
 
+// With is the same sentence with other values in it.
+func (t *Text) With(change func(any) any) *Text {
+	args := make([]any, len(t.args))
+	for i, arg := range t.args {
+		args[i] = change(arg)
+	}
+	return Textf(t.format, args...)
+}
+
 func (t *Text) Error() string { return t.korean.Error() }
 func (t *Text) Unwrap() error { return t.korean }
 

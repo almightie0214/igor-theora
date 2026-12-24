@@ -8,7 +8,6 @@ import (
 	"maps"
 	"net/http"
 	"reflect"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -44,7 +43,7 @@ type movedConsole struct {
 	DeleteAfter *int `json:"delete_after,omitempty"`
 }
 
-// movedServer has its keys empty. The person writes them in the file or in the console.
+// movedServer has its keys empty, and a mask for what else may hold one. The person writes them in the file or in the console.
 type movedServer struct {
 	External *bool             `json:"external,omitempty"`
 	Command  []string          `json:"command,omitempty"`
@@ -60,13 +59,14 @@ type movedLine struct {
 	Kind string `json:"kind"` // console, provider, roles, price, mcp or memory
 	Name string `json:"name,omitempty"`
 	// Changes are the settings or the roles that would be others than now.
-	Changes  []string      `json:"changes,omitempty"`
-	Runs     string        `json:"runs,omitempty"` // the command or the address
-	Price    *config.Price `json:"price,omitempty"`
-	Size     int           `json:"size,omitempty"`
-	NeedsKey bool          `json:"needs_key,omitempty"`
-	Held     string        `json:"held,omitempty"` // why it does not come in
-	take     func(context.Context) (back func(context.Context) error, err error)
+	Changes []string      `json:"changes,omitempty"`
+	Runs    string        `json:"runs,omitempty"` // the command or the address
+	Price   *config.Price `json:"price,omitempty"`
+	Size    int           `json:"size,omitempty"`
+	// Incomplete tells that the file left out what the person has to write in.
+	Incomplete bool   `json:"incomplete,omitempty"`
+	Held       string `json:"held,omitempty"` // why it does not come in
+	take       func(context.Context) (back func(context.Context) error, err error)
 }
 
 func (a *consoleAPI) exportSettings(*http.Request) (any, error) {
@@ -88,12 +88,14 @@ func (a *consoleAPI) exportSettings(*http.Request) (any, error) {
 		return nil, clientError(err)
 	}
 	for i := range providers.Custom {
-		providers.Custom[i].Args = hideArgs(providers.Custom[i].Args)
+		p := &providers.Custom[i]
+		p.BaseURL = shownAddress(p.BaseURL, mask)
+		p.Args = shownCommand(append([]string{p.Command}, p.Args...), mask)[1:]
 	}
 	file.Providers, file.Roles, file.Unused, file.Prices, file.Memory = providers.Custom, &roles, append([]config.ModelName{}, unused...), prices, guides[0].Text
 	file.MCP = map[string]movedServer{}
 	for name, s := range servers {
-		moved := movedServer{External: s.External, Command: hideArgs(s.Command), Env: map[string]string{}, URL: hideKeys(s.URL, mask), Tools: s.Tools}
+		moved := movedServer{External: s.External, Command: shownCommand(s.Command, mask), Env: map[string]string{}, URL: shownAddress(s.URL, mask), Tools: s.Tools}
 		for key := range s.Env {
 			moved.Env[key] = ""
 		}
@@ -103,20 +105,6 @@ func (a *consoleAPI) exportSettings(*http.Request) (any, error) {
 		file.MCP[name] = moved
 	}
 	return file, nil
-}
-
-var keyFlag = regexp.MustCompile(`(?i)^-.*(?:key|token|secret|password)$`)
-
-func hideArgs(args []string) []string {
-	args = slices.Clone(args)
-	for i, arg := range args {
-		if i > 0 && keyFlag.MatchString(args[i-1]) {
-			args[i] = mask
-		} else {
-			args[i] = hideKeys(arg, mask)
-		}
-	}
-	return args
 }
 
 func readMoved(text string) (file movedSettings, err error) {
@@ -236,7 +224,7 @@ func (a *consoleAPI) movedProviders(file movedSettings) ([]movedLine, error) {
 	var lines []movedLine
 	for _, p := range file.Providers {
 		line := movedLine{ID: "provider:" + p.ID, Kind: "provider", Name: p.ID, Runs: cmp.Or(p.BaseURL, commandLine(append([]string{p.Command}, p.Args...)))}
-		line.NeedsKey = strings.Contains(line.Runs, mask)
+		line.Incomplete = strings.Contains(line.Runs, mask)
 		if slices.ContainsFunc(have.Custom, func(own config.CustomProvider) bool { return own.ID == p.ID }) {
 			line.Held = a.language().Say("이미 있음")
 		}
@@ -353,7 +341,7 @@ func (a *consoleAPI) movedMCP(file movedSettings) ([]movedLine, error) {
 			s.Token = *moved.Token
 		}
 		line := movedLine{ID: "mcp:" + name, Kind: "mcp", Name: name, Runs: cmp.Or(s.URL, commandLine(s.Command))}
-		line.NeedsKey = strings.Contains(line.Runs, mask) || moved.Token != nil && s.Token == "" || slices.Contains(slices.Collect(maps.Values(s.Env)), "")
+		line.Incomplete = strings.Contains(line.Runs, mask) || moved.Token != nil && s.Token == "" || slices.Contains(slices.Collect(maps.Values(s.Env)), "")
 		if row := a.mcpImport(name, s, nil); row.Taken {
 			line.Held = a.language().Say("이미 있음")
 		} else {

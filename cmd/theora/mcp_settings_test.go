@@ -165,16 +165,23 @@ func (c *testConsole) expectServersOff(profile, path string) {
 	t := c.t
 	t.Helper()
 	// A server of another tool comes in with its keys, turned off until the person has seen its command.
-	testdir.Write(t, filepath.Join(profile, ".claude.json"), `{"mcpServers":{"figma":{"command":"npx","args":["figma-mcp"],"env":{"FIGMA_KEY":"secret-2"}}}}`)
+	testdir.Write(t, filepath.Join(profile, ".claude.json"), `{"mcpServers":{"figma":{"command":"npx","args":["figma-mcp","secret 3"],"env":{"FIGMA_KEY":"secret-2"}}}}`)
 	c.call("POST", "/api/mcp/external", map[string]any{"tool": "Claude Code", "names": []string{"figma"}}, 200)
 	if r, s := c.mcpRows()["figma"], readMCPFile(t, path)["figma"]; r.On || fmt.Sprint(s["env"]) != "map[FIGMA_KEY:secret-2]" {
 		t.Fatalf("server of another tool: %+v, saved %v", r, s)
 	}
 	c.call("PUT", "/api/mcp/figma/on", map[string]any{"on": true}, 200)
+	failing := map[string]any{"name": "failing", "from": "failing", "command": []string{"node", "-e", "console.error('secret 4'); process.exit(3)"}}
+	c.call("PUT", "/api/mcp/failing", map[string]any{"command": failing["command"]}, 200)
+	c.mcpTest(failing)
+	c.call("PUT", "/api/mcp/wiki", map[string]any{"url": "https://wiki.example.com/secret-5/mcp?secret=6"}, 200)
 	file := string(c.call("GET", "/api/settings/moved", nil, 200))
-	if strings.Contains(file, "secret-") {
-		t.Fatalf("the settings to move hold a key: %s", file)
+	if report := string(c.call("GET", "/api/report", nil, 200)); strings.Contains(file+report, "secret") ||
+		!strings.Contains(file, "figma-mcp") || !strings.Contains(file, "https://wiki.example.com") || !strings.Contains(report, "failing 연결 실패") {
+		t.Fatalf("the settings to move or the report hold a secret: %s %s", file, report)
 	}
+	c.call("DELETE", "/api/mcp/wiki", nil, 200)
+	c.call("DELETE", "/api/mcp/failing", nil, 200)
 
 	c.call("DELETE", "/api/mcp/figma", nil, 200)
 	// So does one from the settings of another computer, though it was on there.
