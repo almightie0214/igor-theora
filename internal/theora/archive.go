@@ -333,11 +333,14 @@ func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, au
 	if err = fileio.EnsurePrivateDirectory(filepath.Join(a.home, "archive")); err != nil {
 		return 0, err
 	}
-	said, err := a.conversations.Said(ctx, p.id, func(store.Said) bool { return true })
+	asked, err := a.db.SideQuestions(p.id)
 	if err != nil {
 		return 0, err
 	}
-	asked, err := a.db.SideQuestions(p.id)
+	if automatic && len(asked) > 0 {
+		return 0, errActive // They would go with it, and nobody is there to be told.
+	}
+	said, err := a.conversations.Said(ctx, p.id, func(store.Said) bool { return true })
 	if err != nil {
 		return 0, err
 	}

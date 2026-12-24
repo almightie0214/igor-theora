@@ -92,11 +92,15 @@ func TestSRTConsoleArchivesInactiveItems(t *testing.T) {
 	chat := filepath.Base(path)
 	// Nobody has looked at what this one answers, so it stays however old it is.
 	other := c.createConversation(j.repo, "Keep this conversation open")
-	c.call("POST", "/api/seen", map[string]any{"ids": []string{chat, j.id, second.id}}, 200)
+	// What the person asked on the side of this one would go with it.
+	asked, _ := archiveChat(t, c, j.repo)
+	c.call("POST", asked+"/side", map[string]any{"text": "Aside", "model": modelTarget("openai", "chat")}, 200)
+	asked = filepath.Base(asked)
+	c.call("POST", "/api/seen", map[string]any{"ids": []string{chat, asked, j.id, second.id}}, 200)
 	c.stop()
 	holdPolicyTask(t, active)
 	db := policyDB(t, j.home)
-	for _, id := range []string{chat, j.id, second.id, active.id, filepath.Base(other)} {
+	for _, id := range []string{chat, asked, j.id, second.id, active.id, filepath.Base(other)} {
 		policyAge(t, db, "opened_at", id, 8)
 	}
 	repo := oneArchivePath(t, j.home, "projects", "*", "internal.git")
@@ -149,7 +153,7 @@ func TestSRTConsoleArchivesInactiveItems(t *testing.T) {
 	checkArchiveGitCalls(t, trace, 2)
 	checkArchivePacks(t, j.home, j.id, second.id, chat)
 	checkPolicyList(t, c, "/api/tasks", map[string]bool{j.id: true, second.id: true, active.id: false, recent: false})
-	checkPolicyList(t, c, "/api/conversations", map[string]bool{chat: true, filepath.Base(other): false})
+	checkPolicyList(t, c, "/api/conversations", map[string]bool{chat: true, asked: false, filepath.Base(other): false})
 	for _, pattern := range []string{filepath.Join("runs", j.id+"-*"), filepath.Join("conversations", chat)} {
 		files, err := filepath.Glob(filepath.Join(j.home, "projects", "*", pattern))
 		if err != nil || len(files) != 0 {
