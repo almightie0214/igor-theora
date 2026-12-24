@@ -43,12 +43,12 @@ export const copyPatch = (address: string, count: number, file = '') => {
 }
 
 /** One file of a comparison: its name and how much of it changed, and what when it is open. */
-export function FileRow({file, known, open, flat, hit, toggle, seen, mark, ...shown}: Shown & {
+export function FileRow({file, known, open, flat, hit, toggle, seen, mark, note, ...shown}: Shown & {
   file: ChangedFile; known?: Known; open: boolean; /** Its folder stands over it. */ flat?: boolean; hit?: LineHit; toggle: () => void
-  seen?: boolean; /** Marks what changed in it as seen, or lets go of that. */ mark?: () => void
+  seen?: boolean; /** Marks what changed in it as seen, or lets go of that. */ mark?: () => void; note?: string
 }) {
   const {path, kind} = file, name = path.split('/').pop()!, {conversation, range, address, add, openFile, here, tool, review} = shown, picture = !!file.picture && !inPatch(file)
-  const said = file.conflict ? say('충돌') : kind && (range.startsWith('since:') ? {new: say('되살아남'), gone: say('지워짐')} : {new: say('새 파일'), gone: say('지움')})[kind], back = discardWords(range)
+  const said = file.conflict ? say('충돌') : kind && (/^(since|undo):/.test(range) ? {new: say('되살아남'), gone: say('지워짐')} : {new: say('새 파일'), gone: say('지움')})[kind], back = discardWords(range)
   const menu = add && openFile && ((pressed: Element) => openUnder(pressed, path, [
     [{name: say('이 파일에 대해 묻기'), icon: 'comment', run: () => add({path, line: 0, range, quote: '', text: ''})},
       ...inPatch(file) ? [{name: say('패치 복사'), icon: 'copy' as const, run: () => copyPatch(address, 1, path)}] : [],
@@ -57,7 +57,7 @@ export function FileRow({file, known, open, flat, hit, toggle, seen, mark, ...sh
       ...tool && !kind ? [{name: say('바깥 비교 도구로 열기'), icon: 'cols' as const, side: tool, run: () => compareOutside(conversation, path)}] : []]]))
   return <section className={seen ? 'df seen' : 'df'} data-file={path} data-open={open}>
     <div className="dh">{staging(range) && <Staged conversation={conversation} range={range} file={file}/>}<button type="button" className="dn" aria-expanded={open} title={path} onClick={toggle}><Icon name={open ? 'down' : 'chev'}/>
-      {!flat && <span className="dir">{path.slice(0, -name.length)}</span>}<b>{name}</b>{said && <span className="dim">{said}</span>}</button>
+      {!flat && <span className="dir">{path.slice(0, -name.length)}</span>}<b>{name}</b>{said && <span className="dim">{said}</span>}</button>{note && <span className="noted">{note}</span>}
       {file.large ? <span className="dim">{say('2MB 넘음')}</span> : !inPatch(file) ? !file.picture && <span className="dim">{say('이진')}</span>
         : <Counts of={[file]}/>}
       {mark && <IconButton name="check" className="seenb" label={seen ? say('본 표시 풀기') : say('봤음')} aria-pressed={!!seen} onClick={mark}/>}

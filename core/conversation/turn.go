@@ -17,24 +17,28 @@ import (
 
 var errSessionEnd = lang.Errorf("대화 세션 끝내기")
 
-func turnPath(dir string, seq int) string {
-	return filepath.Join(dir, "turns.git", "turns", strconv.Itoa(seq)+".json")
+func turnPath(dir, name string) string {
+	return filepath.Join(dir, "turns.git", "turns", name+".json")
 }
 
-func turnBackupPath(dir string, seq int) (string, bool, error) {
-	path := turnPath(dir, seq)
-	for _, files := range []bool{false, true} {
-		p := path
-		if files {
-			p = fileTurnPath(dir, seq)
-		}
-		if _, err := os.Stat(p); err == nil {
-			return p, files, nil
+// backupsNamed finds the backups of a name: a turn has one, and a copy may have both kinds.
+func backupsNamed(dir, name string) (list []backup, err error) {
+	seq, _ := strconv.Atoi(name)
+	for _, files := range []bool{true, false} {
+		b := backup{name, seq, files}
+		if _, err := os.Stat(b.path(dir)); err == nil {
+			list = append(list, b)
 		} else if !errors.Is(err, os.ErrNotExist) {
-			return "", false, err
+			return nil, err
 		}
 	}
-	return "", false, nil
+	return list, nil
+}
+
+// restorable tells whether a turn has a backup, and whether it is one of single files.
+func restorable(dir string, seq int) (ok, files bool, err error) {
+	list, err := backupsNamed(dir, strconv.Itoa(seq))
+	return len(list) > 0, len(list) > 0 && list[0].files, err
 }
 
 // backupTurn tries once per turn, before its first change. A failed backup
@@ -75,18 +79,29 @@ func (l *live) backupTurn(ctx context.Context) error {
 }
 
 func (l *live) prepareTurnBackup(ctx context.Context, seq int) (files bool, err error) {
-	path, files, err := turnBackupPath(l.c.Dir, seq)
-	if err != nil || path != "" {
+	saved, files, err := restorable(l.c.Dir, seq)
+	if err != nil || saved {
 		return files, err
 	}
-	root, branch, err := l.resolveProject(ctx, l.c.Repo)
+	whole, err := l.wholeCheckout(ctx, l.c.Repo)
+	if err != nil || !whole {
+		return !whole, err
+	}
+	protect, err := l.protectedPaths(l.c.Repo)
 	if err != nil {
 		return false, err
 	}
-	if branch == "" || root != l.c.Repo {
-		return true, nil
+	excludes, err := snapshot.IgnoredFolders(ctx, l.c.Repo, protect...)
+	if err != nil {
+		return false, err
 	}
-	return false, l.captureTurn(ctx, seq)
+	return false, capture(ctx, l.c, strconv.Itoa(seq), excludes, true)
+}
+
+// wholeCheckout tells whether a project is all of what a repository checks out, so that its backup takes the Git too.
+func (e *Engine) wholeCheckout(ctx context.Context, repo string) (bool, error) {
+	root, branch, err := e.resolveProject(ctx, repo)
+	return branch != "" && root == repo, err
 }
 
 // loseTurn tells the human once that the current turn has no backup. The
@@ -97,18 +112,10 @@ func (l *live) loseTurn(cause error) error {
 	return l.notice(l.c.ID, lang.Textf("이 턴은 되돌릴 수 없음 · 턴 백업 실패: %w", cause), map[string]any{"lost_turn": l.backedUp})
 }
 
-// captureTurn removes the refs of a capture that did not finish, so the
-// failed turn keeps no partial backup. The turn record is written last.
-func (l *live) captureTurn(ctx context.Context, seq int) (err error) {
-	protect, err := l.protectedPaths(l.c.Repo)
-	if err != nil {
-		return err
-	}
-	excludes, err := snapshot.IgnoredFolders(ctx, l.c.Repo, protect...)
-	if err != nil {
-		return err
-	}
-	r, err := snapshot.Open(ctx, l.c.Repo, filepath.Join(l.c.Dir, "turns.git"), "refs/snapshots/"+strconv.Itoa(seq), excludes)
+// capture saves a project under a name, with its Git when it is a whole checkout. It removes the refs of a capture that did
+// not finish, so that no partial backup is kept. The record is written last.
+func capture(ctx context.Context, c store.Conversation, name string, excludes []string, whole bool) (err error) {
+	r, err := snapshot.Open(ctx, c.Repo, filepath.Join(c.Dir, "turns.git"), "refs/snapshots/"+name, excludes)
 	if err != nil {
 		return err
 	}
@@ -116,11 +123,15 @@ func (l *live) captureTurn(ctx context.Context, seq int) (err error) {
 		if err == nil {
 			return
 		}
-		if drop := r.DropTurn(context.WithoutCancel(ctx), seq); drop != nil {
+		if drop := snapshot.DropTurn(context.WithoutCancel(ctx), filepath.Join(c.Dir, "turns.git"), name); drop != nil {
 			err = lang.Errorf("%w · 남은 백업 정리 실패: %w", err, drop)
 		}
 	}()
-	turn, err := r.CaptureTurn(ctx, seq)
+	take := r.CaptureFiles
+	if whole {
+		take = func(ctx context.Context) (snapshot.Turn, error) { return r.CaptureTurn(ctx, name) }
+	}
+	turn, err := take(ctx)
 	if err != nil {
 		return err
 	}
@@ -129,7 +140,7 @@ func (l *live) captureTurn(ctx context.Context, seq int) (err error) {
 	if err != nil {
 		return err
 	}
-	dest := turnPath(l.c.Dir, seq)
+	dest := turnPath(c.Dir, name)
 	if err := os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
 		return err
 	}
@@ -170,89 +181,4 @@ func (e *Engine) protectedPaths(repo string) ([]string, error) {
 		protect = append(protect, rel)
 	}
 	return protect, nil
-}
-
-// RestoreTurn ends the worker before restoring, including any background jobs.
-func (e *Engine) RestoreTurn(ctx context.Context, id string, seq int) error {
-	c, err := e.Store.Conversation(id)
-	if err != nil {
-		return err
-	}
-	path, files, err := turnBackupPath(c.Dir, seq)
-	if err != nil {
-		return err
-	}
-	if path == "" {
-		return os.ErrNotExist
-	}
-	if _, _, err := e.freeIndex(projectFolder(c)); err != nil {
-		return err
-	}
-	e.mu.Lock()
-	l := e.active[id]
-	if l != nil {
-		l.cancel(errSessionEnd)
-	}
-	e.mu.Unlock()
-	if l != nil {
-		select {
-		case <-l.done:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
-	// Half of it would be left if it ended with the request, and Git's locks with it.
-	ctx = context.WithoutCancel(ctx)
-	e.projects.Lock()
-	err = e.restoreAndUnstage(ctx, c, seq, path, files)
-	e.projects.Unlock()
-	if err == nil {
-		e.changedFiles(ctx, c)
-	}
-	return err
-}
-
-// restoreAndUnstage also takes the files that a restore changes out of what is staged: the next commit would bring back what
-// the person took back. What is staged of other files stays.
-func (e *Engine) restoreAndUnstage(ctx context.Context, c store.Conversation, seq int, path string, files bool) error {
-	index, git, err := e.freeIndex(projectFolder(c))
-	if err != nil {
-		return err
-	}
-	var changed []ChangedFile
-	if git {
-		d, err := e.turnDifference(c, "since", strconv.Itoa(seq))
-		if err != nil {
-			return err
-		}
-		if changed, err = d.files(ctx); err != nil {
-			return err
-		}
-	}
-	if err := e.restoreFrom(ctx, c, seq, path, files); err != nil {
-		return err
-	}
-	if err := index.leave(ctx, changed); err != nil {
-		return lang.Errorf("턴은 되돌렸지만 되돌린 파일을 스테이지에서 내리지 못함: %w", err)
-	}
-	return nil
-}
-
-func (e *Engine) restoreFrom(ctx context.Context, c store.Conversation, seq int, path string, files bool) error {
-	if files {
-		return e.restoreFileTurn(c.Repo, path)
-	}
-	data, err := fileio.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	var turn snapshot.Turn
-	if err := json.Unmarshal(data, &turn); err != nil {
-		return err
-	}
-	r, err := snapshot.Open(ctx, c.Repo, filepath.Join(c.Dir, "turns.git"), "refs/snapshots/"+strconv.Itoa(seq), turn.Excludes)
-	if err != nil {
-		return err
-	}
-	return r.RestoreTurn(ctx, seq, turn)
 }

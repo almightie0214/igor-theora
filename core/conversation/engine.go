@@ -73,7 +73,7 @@ type Engine struct {
 	cancel                  context.CancelFunc
 	mu                      sync.Mutex
 	active                  map[string]*live
-	archiving               map[string]bool // under mu; true means a wake arrived during the archive
+	halted                  map[string]bool // under mu; conversations that start no session for now, true when one was to start
 	packing                 map[string]bool // under mu; conversations to compact once a session runs again
 	wg                      sync.WaitGroup
 	settings                sync.Mutex
@@ -216,7 +216,7 @@ func New(ctx context.Context, options Options) (*Engine, error) {
 	e.pendingCleanup = make(map[string]error)
 	e.activeRecords = make(map[string]*shellBox)
 	e.retained = make(map[string]*repoGrants)
-	e.archiving = make(map[string]bool)
+	e.halted = make(map[string]bool)
 	e.packing = make(map[string]bool)
 	e.staleFolders = make(map[string]bool)
 	e.reviews.runs = make(map[string]*reviewRun)
@@ -419,8 +419,8 @@ func (e *Engine) Retry(id string) error {
 
 // wakeLocked lets the conversation's session pick up a word or notice that may go now.
 func (e *Engine) wakeLocked(c store.Conversation) {
-	if _, busy := e.archiving[c.ID]; busy {
-		e.archiving[c.ID] = true
+	if _, busy := e.halted[c.ID]; busy {
+		e.halted[c.ID] = true
 		return
 	}
 	l := e.active[c.ID]

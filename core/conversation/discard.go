@@ -117,7 +117,7 @@ func (e *Engine) takeBack(ctx context.Context, c store.Conversation, s fileSides
 		}
 		return 0, err
 	}
-	e.dropUndos(c)
+	e.dropUndos(ctx, c)
 	return n, nil
 }
 
@@ -137,18 +137,23 @@ func (e *Engine) freeIndex(project string) (index projectIndex, git bool, err er
 // restorablePath finds the file of a change on the disk and checks that it may be written, as a turn's restore does.
 func (e *Engine) restorablePath(project, name string) (string, error) {
 	path := diskPath(project, name)
-	if local := filepath.FromSlash(name); filepath.IsLocal(local) {
-		// The folder may have gone with the file. No link leads out of the project here.
-		root, err := os.OpenRoot(project)
-		if err != nil {
-			return "", err
-		}
-		err = errors.Join(root.MkdirAll(filepath.Dir(local), 0755), root.Close())
-		if err != nil {
-			return "", err
-		}
+	if err := makeFolder(project, name); err != nil {
+		return "", err
 	}
 	return path, e.checkRestore(project, path)
+}
+
+// makeFolder makes the folder of a file in the project, which may have gone with it. No link leads out of the project here.
+func makeFolder(project, name string) error {
+	local := filepath.FromSlash(name)
+	if !filepath.IsLocal(local) {
+		return nil
+	}
+	root, err := os.OpenRoot(project)
+	if err != nil {
+		return err
+	}
+	return errors.Join(root.MkdirAll(filepath.Dir(local), 0755), root.Close())
 }
 
 // undone is what a file holds without a change, or without one hunk of it. Lines that came later stay.

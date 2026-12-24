@@ -57,7 +57,7 @@ func (s *chatSession) stopHook(repo, path, mine string) {
 	var kept struct{ Undos []conversation.Undo }
 	s.get(s.path+"/undo", &kept)
 	for _, undo := range kept.Undos[1:] {
-		s.call("POST", fmt.Sprintf("%s/undo/%d", s.path, undo.N), nil, 200)
+		s.call("POST", fmt.Sprintf("%s/undo/%d", s.path, undo.N), map[string]any{}, 200)
 	}
 	if got, err := os.ReadFile(path); err != nil || string(got) != mine {
 		s.t.Errorf("brought back: %v\n%s", err, got)

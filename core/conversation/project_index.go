@@ -23,6 +23,8 @@ type indexEntry struct {
 // may be a folder of.
 type projectIndex struct{ top, prefix string }
 
+const submoduleMode = "160000"
+
 func openIndex(project string) (projectIndex, error) {
 	top, err := gitTop(project)
 	if err != nil {
@@ -190,4 +192,63 @@ func (x projectIndex) restage(ctx context.Context, file string, record undoFile)
 		}
 	}
 	return x.put(ctx, file, *record.Staged)
+}
+
+// held reads what is staged, or as in the last commit, of files that a restore changes, and of those that a copy tells of.
+// One with a conflict is left out: nothing of it is committed before the person settles it.
+func (x projectIndex) held(ctx context.Context, changed []ChangedFile, back *undoTurn) (map[string]indexEntry, error) {
+	files := map[string]indexEntry{}
+	for _, f := range changed {
+		files[x.name(f.Path)] = indexEntry{}
+	}
+	if back != nil && back.Top == x.repository() {
+		for name := range back.Index {
+			files[name] = indexEntry{}
+		}
+	}
+	out, err := readProjectGit(ctx, x.top, nil, "ls-files", "--stage", "-z")
+	for line := range strings.SplitSeq(string(out), "\x00") {
+		head, name, _ := strings.Cut(line, "\t")
+		if _, asked := files[name]; !asked {
+			continue
+		}
+		if parts := strings.Split(head, " "); len(parts) == 3 && parts[2] == "0" {
+			files[name] = indexEntry{parts[0], parts[1]}
+		} else {
+			delete(files, name)
+		}
+	}
+	return files, err
+}
+
+// holdAgain puts entries back as held read them.
+func (x projectIndex) holdAgain(ctx context.Context, files map[string]indexEntry) error {
+	// Git throws away what nothing names after a while.
+	var ids, gone, there bytes.Buffer
+	for _, f := range files {
+		if f.Blob != "" && f.Mode != submoduleMode {
+			ids.WriteString(f.Blob + "\n")
+		}
+	}
+	known, err := readProjectGit(ctx, x.top, &ids, "cat-file", "--batch-check")
+	if err != nil {
+		return err
+	}
+	lost := map[string]bool{}
+	for line := range strings.Lines(string(known)) {
+		if id, ok := strings.CutSuffix(strings.TrimSpace(line), " missing"); ok {
+			lost[id] = true
+		}
+	}
+	for name, f := range files {
+		if f.Blob == "" {
+			gone.WriteString(name + "\x00")
+		} else if !lost[f.Blob] {
+			there.WriteString(f.Mode + " " + f.Blob + "\t" + name + "\x00")
+		}
+	}
+	if _, err = x.git(ctx, &gone, "update-index", "--force-remove", "-z", "--stdin"); err == nil {
+		_, err = x.git(ctx, &there, "update-index", "--replace", "-z", "--index-info")
+	}
+	return err
 }

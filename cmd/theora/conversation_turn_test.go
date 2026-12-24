@@ -334,7 +334,58 @@ func countText(items []codex.Item, text string) int {
 	return n
 }
 
-// Restore both sides of the first commit, including a commit only HEAD names.
+// restoreTwice goes back to the start of a turn, brings back what was there right before, and goes back again.
+func restoreTwice(c *testConsole, path string, seq int, read func() string) {
+	c.t.Helper()
+	before := read()
+	c.call("POST", fmt.Sprintf("%s/turns/%d/restore", path, seq), nil, 200)
+	c.call("POST", lastUndo(c, path), map[string]any{}, 200)
+	if after := read(); after != before {
+		c.t.Fatalf("brought back:\n%s\nbefore the restore:\n%s", after, before)
+	}
+	c.call("POST", fmt.Sprintf("%s/turns/%d/restore", path, seq), nil, 200)
+}
+
+func lastUndo(c *testConsole, path string) string {
+	c.t.Helper()
+	var kept struct{ Undos []conversation.Undo }
+	c.get(path+"/undo", &kept)
+	if len(kept.Undos) == 0 {
+		c.t.Fatal("nothing to bring back")
+	}
+	return fmt.Sprintf("%s/undo/%d", path, kept.Undos[0].N)
+}
+
+// keepsWrittenSince brings back a copy over what the person wrote since, which must not be lost, and goes back to nothing
+// when what is there now cannot be kept first.
+func keepsWrittenSince(t *testing.T, c *sandboxChat, seq int) {
+	t.Helper()
+	path := filepath.Join(c.repo, "note")
+	check := func(want string) {
+		t.Helper()
+		if got, err := os.ReadFile(path); err != nil || string(got) != want {
+			t.Fatalf("note = %q, want %q: %v", got, want, err)
+		}
+	}
+	undo := lastUndo(c.testConsole, c.path)
+	testdir.Write(t, path, "written since")
+	c.call("POST", undo, map[string]any{}, 409)
+	check("written since")
+	c.call("POST", undo, map[string]any{"sure": true}, 200)
+	undo = lastUndo(c.testConsole, c.path)
+	c.call("POST", undo, map[string]any{}, 200)
+	check("written since")
+	n, err := strconv.Atoi(undo[strings.LastIndexByte(undo, '/')+1:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	backup := oneArchivePath(t, c.home, "projects", "*", "conversations", filepath.Base(c.path), "turns.git")
+	testdir.Write(t, filepath.Join(backup, "turns", fmt.Sprintf("u%d.json", n+2), "in the way"), "")
+	c.call("POST", fmt.Sprintf("%s/turns/%d/restore", c.path, seq), nil, 400)
+	check("written since")
+}
+
+// Restore both sides of the first commit, including a commit only HEAD names. What a restore took back comes back whole.
 func TestSRTConversationRestoreHead(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
@@ -350,17 +401,24 @@ func TestSRTConversationRestoreHead(t *testing.T) {
 	}
 	git("symbolic-ref", "HEAD", "refs/heads/new")
 	c.sandboxOpen()
+	seq := 0
 	restore := func(word string, change func()) {
 		t.Helper()
 		c.sandboxSend(word, testdir.CallReply("write", "path", "note", "content", word))
 		c.sandboxResult(word)
-		seq := restorableWord(t, c, word)
+		seq = restorableWord(t, c, word)
 		change()
-		c.call("POST", fmt.Sprintf("%s/turns/%d/restore", c.path, seq), nil, 200)
+		restoreTwice(c.testConsole, c.path, seq, func() string {
+			return git("status", "--porcelain=v2", "--branch", "--untracked-files=all") + git("for-each-ref") + git("stash", "list") + git("diff") + git("diff", "--cached")
+		})
 	}
 	restore("Before first commit", func() {
 		git("add", "note")
 		git("commit", "-m", "first")
+		testdir.Write(t, filepath.Join(c.repo, "note"), "half")
+		testdir.Write(t, filepath.Join(c.repo, "new"), "staged")
+		git("add", "note", "new")
+		testdir.Write(t, filepath.Join(c.repo, "note"), "all")
 	})
 	if got := git("symbolic-ref", "HEAD"); got != "refs/heads/new" {
 		t.Fatal(got)
@@ -399,4 +457,5 @@ func TestSRTConversationRestoreHead(t *testing.T) {
 	if git("branch", "--list", "later") != "" {
 		t.Fatal("branch created during the turn survived restore")
 	}
+	keepsWrittenSince(t, c, seq)
 }

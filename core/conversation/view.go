@@ -98,7 +98,7 @@ func (e *Engine) held(c store.Conversation) func(store.HumanWord) bool {
 // which also delivers events for unrelated conversations.
 func (e *Engine) PrepareArchive(id string, automatic bool) (finish func() error) {
 	e.mu.Lock()
-	if _, busy := e.archiving[id]; busy {
+	if _, busy := e.halted[id]; busy {
 		e.mu.Unlock()
 		return nil
 	}
@@ -117,7 +117,7 @@ func (e *Engine) PrepareArchive(id string, automatic bool) (finish func() error)
 		l.cancel(errSessionEnd)
 		l.mu.Unlock()
 	}
-	e.archiving[id] = false
+	e.halted[id] = false
 	delete(e.packing, id)
 	e.mu.Unlock()
 	e.StopReview(id)
@@ -128,18 +128,21 @@ func (e *Engine) PrepareArchive(id string, automatic bool) (finish func() error)
 		// cleanupResult retains the error and actions in the live console.
 		e.Report(lang.Textf("보관 중 저장소 쓰기 권한 회수 실패"), err)
 	}
-	return func() error {
-		e.mu.Lock()
-		pending := e.archiving[id]
-		delete(e.archiving, id)
-		e.mu.Unlock()
-		if pending && e.ctx.Err() == nil {
-			// Wake re-reads the live row. A failed archive must not lose
-			// a notice already consumed by the watcher's cursor.
-			return e.Wake(id)
-		}
-		return nil
+	return func() error { return e.goOn(id) }
+}
+
+// goOn lets a conversation start sessions again, and the one that was to start meanwhile.
+func (e *Engine) goOn(id string) error {
+	e.mu.Lock()
+	pending := e.halted[id]
+	delete(e.halted, id)
+	e.mu.Unlock()
+	if pending && e.ctx.Err() == nil {
+		// Wake re-reads the live row. A failed archive must not lose
+		// a notice already consumed by the watcher's cursor.
+		return e.Wake(id)
 	}
+	return nil
 }
 
 func (e *Engine) snapshot(c *store.Conversation) (*Pending, []StreamPart, Progress) {
@@ -353,8 +356,7 @@ func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Eve
 		if err != nil {
 			return it, err
 		}
-		path, files, err := turnBackupPath(c.Dir, w.Seq)
-		it.Restorable, it.FileRestore = path != "", files
+		it.Restorable, it.FileRestore, err = restorable(c.Dir, w.Seq)
 		return humanItem(c.ID, w, it), err
 	case "assistant":
 		msg, err := session.ReadItemAt(ctx, filepath.Join(c.Dir, "transcript.jsonl"), data.Offset)

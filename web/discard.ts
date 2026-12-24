@@ -1,9 +1,10 @@
-import { conversationEndpoint, request } from './api'
+import { useSyncExternalStore } from 'react'
+import { conversationEndpoint, request, statusOf } from './api'
 import { say } from './text'
 import { toast } from './Toast'
 
-/** GET /api/conversations/{id}/undo, the last first. */
-export interface Undo { n: number; at: string; path: string; /** Where the hunk was; without it, all of the file. */ line?: number }
+/** Something that was taken back: a file, a hunk of it, or without a path all files, before they went back to the start of a turn or came back themselves. */
+export interface Undo { n: number; path?: string; /** Where the hunk was; without it, all of the file. */ line?: number; turn?: number }
 
 const nameOf = (path: string) => path.split('/').pop()!
 
@@ -17,8 +18,25 @@ export async function discard(conversation: string, range: string, {path, sum}: 
   const {undo} = await request<{undo: number}>(conversationEndpoint(conversation) + '/discard', {range, path, sum, hunk})
   toast(range === 'work' ? say('버렸습니다 · {file}', {file: nameOf(path)}) : say('되돌렸습니다 · {file}', {file: nameOf(path)}), () => bringBack(conversation, {n: undo, path}))
 }
-export async function bringBack(conversation: string, {n, path}: {n: number; path: string}) {
-  await request(conversationEndpoint(conversation) + '/undo/' + n, {})
-  toast(say('되살렸습니다 · {file}', {file: nameOf(path)}))
+/** Unless the person is sure, all files come back only when nothing changed since. Otherwise a window shows what would. */
+export async function bringBack(conversation: string, undo: Undo, sure = false) {
+  const {n, path} = undo
+  try { await request(conversationEndpoint(conversation) + '/undo/' + n, {sure}) } catch (e) {
+    if (path || sure || statusOf(e) !== 409) throw e
+    return askToBring({conversation, undo})
+  }
+  toast(path ? say('되살렸습니다 · {file}', {file: nameOf(path)}) : say('파일을 되살렸습니다'))
 }
-export const undoName = ({path, line}: Undo) => nameOf(path) + (line ? ':' + line : '')
+export const undoName = ({path, line, turn}: Undo) => path ? nameOf(path) + (line ? ':' + line : '')
+  : turn ? say('턴 {t} 전으로 되돌리기 전의 파일', {t: turn}) : say('되살리기 전의 파일')
+
+/** Files that are to come back though they changed since. */
+export interface Asked { conversation: string; undo: Undo }
+let asked: Asked | undefined
+const listeners = new Set<() => void>()
+export function askToBring(next?: Asked) {
+  asked = next
+  listeners.forEach(listener => listener())
+}
+const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
+export const useAsked = () => useSyncExternalStore(subscribe, () => asked)

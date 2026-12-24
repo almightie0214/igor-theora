@@ -5,10 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
@@ -22,8 +20,8 @@ type turnFile struct {
 	Missing bool        `json:"missing,omitzero"`
 }
 
-func fileTurnPath(dir string, seq int) string {
-	return filepath.Join(dir, "turns.git", "turns", strconv.Itoa(seq)+".files.json")
+func fileTurnPath(dir, name string) string {
+	return filepath.Join(dir, "turns.git", "turns", name+".files.json")
 }
 
 // Resolve only the parent. A worker replaces the named file entry, including a
@@ -91,7 +89,7 @@ func (x *executor) writeTurnFile(path string, create bool, write func(string) er
 	if err != nil {
 		return err
 	}
-	manifest := fileTurnPath(l.c.Dir, l.backedUp)
+	manifest := fileTurnPath(l.c.Dir, strconv.Itoa(l.backedUp))
 	previous, saved, err := saveTurnFile(manifest, dest)
 	if errors.Is(err, errNotFile) {
 		return err
@@ -145,23 +143,6 @@ func saveTurnFile(manifest, dest string) (previous []byte, saved bool, err error
 		return nil, false, err
 	}
 	return previous, true, fileio.WriteFile(manifest, data, 0600)
-}
-
-func (e *Engine) restoreFileTurn(project, manifest string) error {
-	var files map[string]turnFile
-	if _, err := fileio.ReadJSON(manifest, &files, false); err != nil {
-		return err
-	}
-	paths := slices.Sorted(maps.Keys(files))
-	if err := e.checkRestore(project, paths...); err != nil {
-		return err
-	}
-	for _, path := range paths {
-		if err := files[path].restore(path); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // checkRestore finds out before any file is written that each is still where it was, may be written, and is a file.

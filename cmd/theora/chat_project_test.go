@@ -316,14 +316,14 @@ func (s *chatSession) takeChangeBack(turn int, name, path string, checkFile func
 	if staged := git("cat-file", "blob", ":"+name); staged != committed+"\nmy own line" {
 		s.t.Errorf("the next commit would bring back what was discarded, or take back what is committed:\n%s", staged)
 	}
-	s.call("POST", undo, nil, 200)
+	s.call("POST", undo, map[string]any{}, 200)
 	checkFile(mine)
 	if staged := git("cat-file", "blob", ":"+name); staged != mine {
 		s.t.Errorf("staged after the undo:\n%s", staged)
 	}
 	undo = discard(change.Sum, 200)
 	testdir.Write(s.t, path, "written since")
-	s.call("POST", undo, nil, 409)
+	s.call("POST", undo, map[string]any{}, 409)
 	checkFile("written since")
 	const over = "draft\nred cover\nby the editor\nend"
 	testdir.Write(s.t, path, over)

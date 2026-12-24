@@ -240,7 +240,7 @@ func (e *Engine) runCommit(ctx context.Context, d *gitChanges, index projectInde
 	cause := run.git(ctx, d.dir, wish)
 	stalled := errors.Is(cause, sandbox.ErrStalled)
 	if ctx.Err() != nil || stalled {
-		if failed, err = e.keepChanged(run.c, d.dir, run.files); failed != "" && e.ctx.Err() != nil {
+		if failed, err = e.keepChanged(after, run.c, d.dir, run.files); failed != "" && e.ctx.Err() != nil {
 			e.Report(lang.Textf("커밋하는 중에 콘솔을 끝냄: %s", d.dir), errors.New(failed)) // No screen is left to say it.
 		}
 	}

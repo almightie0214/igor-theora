@@ -263,7 +263,8 @@ func (a *consoleAPI) restoreTurn(r *http.Request) (any, error) {
 	if err != nil || seq < 1 {
 		return nil, &apiError{400, lang.Errorf("잘못된 턴 순번")}
 	}
-	return okResult(a.conversations.RestoreTurn(r.Context(), r.PathValue("id"), seq))
+	undo, err := a.conversations.RestoreTurn(r.Context(), r.PathValue("id"), seq)
+	return map[string]int{"undo": undo}, clientError(err)
 }
 func (a *consoleAPI) changeDelivery(r *http.Request) (any, error) {
 	seq, err := strconv.Atoi(r.PathValue("seq"))

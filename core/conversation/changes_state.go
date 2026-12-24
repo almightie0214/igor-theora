@@ -87,13 +87,13 @@ func loadSource(ctx context.Context, c store.Conversation, b backup) (source, er
 	s := source{files: map[string]state{}, git: !b.files}
 	if b.files {
 		saved := map[string]turnFile{}
-		_, err := fileio.ReadJSON(fileTurnPath(c.Dir, b.seq), &saved, false)
+		_, err := fileio.ReadJSON(b.path(c.Dir), &saved, false)
 		for path, f := range saved {
 			s.files[displayPath(c.Repo, path)] = savedState(f)
 		}
 		return s, err
 	}
-	if _, err := fileio.ReadJSON(turnPath(c.Dir, b.seq), &s.turn, false); err != nil {
+	if _, err := fileio.ReadJSON(b.path(c.Dir), &s.turn, false); err != nil {
 		return s, err
 	}
 	listed, err := snapshot.SavedFiles(ctx, filepath.Join(c.Dir, "turns.git"), s.turn.Tree)

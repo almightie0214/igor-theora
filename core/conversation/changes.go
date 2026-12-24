@@ -25,9 +25,19 @@ type TurnStart struct {
 	At  string `json:"at"`
 }
 
+// backup is what a project held at one point: before the first change of a turn, or right before all of it was put back,
+// which a copy keeps. A Git snapshot speaks for every file of the project, and one of files for those alone that change.
 type backup struct {
-	seq   int
-	files bool // turns/<seq>.files.json, otherwise a Git snapshot turns/<seq>.json
+	name  string // the number of the turn, or u and that of the copy
+	seq   int    // of the turn; 0 for a copy
+	files bool   // turns/<name>.files.json, otherwise a Git snapshot turns/<name>.json
+}
+
+func (b backup) path(dir string) string {
+	if b.files {
+		return fileTurnPath(dir, b.name)
+	}
+	return turnPath(dir, b.name)
 }
 
 func backups(dir string) ([]backup, error) {
@@ -51,7 +61,7 @@ func backups(dir string) ([]backup, error) {
 		if err != nil || seq < 1 {
 			continue
 		}
-		list = append(list, backup{seq, files})
+		list = append(list, backup{name, seq, files})
 	}
 	slices.SortFunc(list, func(a, b backup) int { return a.seq - b.seq })
 	return list, nil
@@ -146,6 +156,7 @@ var errTooLarge = lang.Errorf("파일이 너무 큼")
 //	all             the start of the first turn and now
 //	turn:<number>   the start of a turn and of the next one
 //	since:<number>  now and the start of a turn, as going back to it would change the files
+//	undo:<number>   now and a copy of what the files held, as bringing that back would change them
 //	work, staged    the last commit and the files now, or what is staged
 //	commit:<id>     a commit and the one before it
 //	base:<branch>   where the branch in use left another, and the files now
@@ -155,8 +166,16 @@ func (e *Engine) difference(ctx context.Context, id, between string) (difference
 		return nil, err
 	}
 	kind, name, _ := strings.Cut(between, ":")
-	if kind == "all" || kind == "turn" || kind == "since" {
+	switch kind {
+	case "all", "turn", "since":
 		return e.turnDifference(c, kind, name)
+	case "undo":
+		n, _ := strconv.Atoi(name)
+		list, err := backupsNamed(c.Dir, copyName(n))
+		if err != nil {
+			return nil, err
+		}
+		return e.goingBack(c, list)
 	}
 	d, err := gitDifference(ctx, c.Repo, kind, name)
 	if err != nil {
@@ -257,11 +276,19 @@ func (e *Engine) turnDifference(c store.Conversation, kind, name string) (differ
 			return nil, os.ErrNotExist
 		}
 		d.j = d.i + 1
-		if d.back = kind == "since"; d.back {
-			d.list = list[:d.j] // A turn's backup alone is what a restore reads.
+		if kind == "since" {
+			return e.goingBack(c, list[d.i:d.j]) // A turn's backup alone is what a restore reads.
 		}
 	}
 	return d, nil
+}
+
+// goingBack compares the files now with what backups would put back.
+func (e *Engine) goingBack(c store.Conversation, to []backup) (*turnChanges, error) {
+	if len(to) == 0 {
+		return nil, os.ErrNotExist
+	}
+	return &turnChanges{e: e, c: c, list: to, j: len(to), back: true}, nil
 }
 
 // read compares one file, or all of them, and gives those that differ with what each side holds.

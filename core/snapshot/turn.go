@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
@@ -23,9 +22,9 @@ type Turn struct {
 	Excludes                                            []string
 }
 
-// CaptureTurn saves all refs, including refs outside heads and tags. A detached
+// CaptureTurn saves all refs under a name, including refs outside heads and tags. A detached
 // HEAD can be unreachable from those refs, so fetch it explicitly too.
-func (r *Repo) CaptureTurn(ctx context.Context, seq int) (Turn, error) {
+func (r *Repo) CaptureTurn(ctx context.Context, name string) (Turn, error) {
 	t := Turn{Work: r.work}
 	out, err := readWorktreeGit(ctx, r.work, nil, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-object-format", "--verify", "--quiet", "HEAD")
 	// With an unborn branch Git still prints all three repository fields.
@@ -50,14 +49,20 @@ func (r *Repo) CaptureTurn(ctx context.Context, seq int) (Turn, error) {
 	if err != nil {
 		return t, err
 	}
-	prefix := strconv.Itoa(seq)
-	args := []string{"fetch", "--quiet", r.uploadPack(), "--atomic", "--no-tags", "--prune", "--no-recurse-submodules", "--no-write-fetch-head", "--", r.work, "+refs/*:refs/turns/" + prefix + "/*"}
+	args := []string{"fetch", "--quiet", r.uploadPack(), "--atomic", "--no-tags", "--prune", "--no-recurse-submodules", "--no-write-fetch-head", "--", r.work, "+refs/*:refs/turns/" + name + "/*"}
 	if t.Head != "" {
-		args = append(args, "+HEAD:refs/turn-heads/"+prefix)
+		args = append(args, "+HEAD:refs/turn-heads/"+name)
 	}
 	if _, err = store.output(ctx, args...); err != nil {
 		return t, err
 	}
+	t.Tree, err = r.Snapshot(ctx)
+	return t, err
+}
+
+// CaptureFiles saves the files alone, of a folder that has no repository now.
+func (r *Repo) CaptureFiles(ctx context.Context) (t Turn, err error) {
+	t.Work = r.work
 	t.Tree, err = r.Snapshot(ctx)
 	return t, err
 }
@@ -109,10 +114,16 @@ func (r *Repo) projectStore() *Repo {
 	return &sub
 }
 
-// DropTurn deletes the refs a failed CaptureTurn may have written for seq, so
-// a turn that cannot be restored keeps no partial backup.
-func (r *Repo) DropTurn(ctx context.Context, seq int) error {
-	prefix := strconv.Itoa(seq)
+// DropTurn deletes the refs that a store keeps under a name, also those a failed CaptureTurn may have written, so that a turn
+// that cannot be restored keeps no partial backup.
+func DropTurn(ctx context.Context, dir, name string) error {
+	r, err := comparisonRepo(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
 	stores := []*Repo{r}
 	if _, err := os.Lstat(filepath.Join(r.dir, "project.git")); err == nil {
 		stores = append(stores, r.projectStore())
@@ -120,11 +131,8 @@ func (r *Repo) DropTurn(ctx context.Context, seq int) error {
 		return err
 	}
 	var errs []error
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.known.setTip("", false)
 	for _, s := range stores {
-		refs, err := s.output(ctx, "for-each-ref", "--format=delete %(refname)", "refs/turns/"+prefix+"/", "refs/turn-heads/"+prefix, r.ref)
+		refs, err := s.output(ctx, "for-each-ref", "--format=delete %(refname)", "refs/turns/"+name+"/", "refs/turn-heads/"+name, "refs/snapshots/"+name)
 		if err == nil && len(refs) > 0 {
 			args := []string{"update-ref", "--stdin"}
 			cmd := s.command(ctx, args...)
@@ -141,12 +149,15 @@ func (r *Repo) DropTurn(ctx context.Context, seq int) error {
 }
 
 // RestoreTurn puts the files, HEAD and refs back as they were. Of the refs it leaves those that spared names.
-func (r *Repo) RestoreTurn(ctx context.Context, seq int, t Turn) error {
+func (r *Repo) RestoreTurn(ctx context.Context, name string, t Turn) error {
 	if fileio.NormalizedPath(r.work) != fileio.NormalizedPath(t.Work) {
 		return lang.Errorf("작업 폴더의 실제 경로가 바뀜: %s", r.work)
 	}
 	if err := checkID(t.Tree); err != nil {
 		return err
+	}
+	if t.GitDir == "" {
+		return r.Restore(ctx, t.Tree)
 	}
 	remade, err := r.restoreGitDir(ctx, t)
 	if err != nil {
@@ -159,21 +170,7 @@ func (r *Repo) RestoreTurn(ctx context.Context, seq int, t Turn) error {
 	if err != nil {
 		return err
 	}
-	prefix := strconv.Itoa(seq)
-	var spared []string
-	if !remade { // Of a repository that is gone, all comes back.
-		if spared, err = r.spared(ctx, store, prefix, t); err != nil {
-			return err
-		}
-	}
-	args := []string{"fetch", "--quiet", r.uploadPack(), "--atomic", "--prune", "--update-head-ok", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--", store.dir, "+refs/turns/" + prefix + "/*:refs/*"}
-	for _, name := range spared {
-		args = append(args, "^refs/turns/"+prefix+"/"+name)
-	}
-	if t.Head != "" {
-		args = append(args, "refs/turn-heads/"+prefix)
-	}
-	if err := r.projectGit(ctx, t, args...); err != nil {
+	if err := r.restoreRefs(ctx, store, name, t, remade); err != nil {
 		return err
 	}
 	if t.Branch != "" {
@@ -193,11 +190,33 @@ func (r *Repo) RestoreTurn(ctx context.Context, seq int, t Turn) error {
 	return nil
 }
 
+// restoreRefs takes the refs from the backup, all but the spared. Of a repository that was made anew all come back, and what
+// is left of one that broke stays.
+func (r *Repo) restoreRefs(ctx context.Context, store *Repo, name string, t Turn, remade bool) error {
+	args := []string{"fetch", "--quiet", r.uploadPack(), "--atomic", "--update-head-ok", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head"}
+	var spared []string
+	if !remade {
+		var err error
+		if spared, err = r.spared(ctx, store, name, t); err != nil {
+			return err
+		}
+		args = append(args, "--prune")
+	}
+	args = append(args, "--", store.dir, "+refs/turns/"+name+"/*:refs/*")
+	for _, ref := range spared {
+		args = append(args, "^refs/turns/"+name+"/"+ref)
+	}
+	if t.Head != "" {
+		args = append(args, "refs/turn-heads/"+name)
+	}
+	return r.projectGit(ctx, t, args...)
+}
+
 // spared names, without their refs/, the refs that belong to more than this checkout, so that a restore neither moves nor
 // deletes them: what the person put aside with git stash, whose list is in no ref and would be lost; what the remotes
 // have; the branches that other checkouts are on; and those of Theora's own checkouts. The branch that this one is on, and
 // the one it goes back to, are its own.
-func (r *Repo) spared(ctx context.Context, store *Repo, prefix string, t Turn) ([]string, error) {
+func (r *Repo) spared(ctx context.Context, store *Repo, backup string, t Turn) ([]string, error) {
 	on, err := headBranch(t.GitDir)
 	if err != nil {
 		return nil, err
@@ -226,7 +245,7 @@ func (r *Repo) spared(ctx context.Context, store *Repo, prefix string, t Turn) (
 	if err != nil {
 		return nil, err
 	}
-	saved, err := store.output(ctx, "for-each-ref", "--format=%(refname:lstrip=3)", "refs/turns/"+prefix+"/heads/theora/")
+	saved, err := store.output(ctx, "for-each-ref", "--format=%(refname:lstrip=3)", "refs/turns/"+backup+"/heads/theora/")
 	for name := range strings.FieldsSeq(string(here) + "\n" + string(saved)) {
 		if ref := "refs/" + name; ref != on && ref != t.Branch && !slices.Contains(names, name) {
 			names = append(names, name)

@@ -200,7 +200,11 @@ func TestSRTConversationRestoresFilesWithoutGit(t *testing.T) {
 	check(added, "new file")
 	first := view.Items[i].Seq
 	commentAndCompare(s, provider, draft, added, first)
-	c.call("POST", fmt.Sprintf("%s/turns/%d/restore", path, first), nil, 200)
+	restoreTwice(c, path, first, func() string {
+		check(draft, "final")
+		check(added, "new file")
+		return ""
+	})
 	check(draft, "before")
 	if _, err := os.Stat(filepath.Join(repo, added)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("created file after restore: %v", err)

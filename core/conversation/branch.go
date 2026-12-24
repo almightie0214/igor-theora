@@ -9,6 +9,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 // AtWork is a conversation or Task that a model works on.
@@ -103,36 +104,44 @@ func (x projectIndex) leavable(ctx context.Context) error {
 
 // inRepository names the projects that lie in a repository, and what a model works on there.
 func (e *Engine) inRepository(index projectIndex) (here []string, busy []AtWork, err error) {
-	conversations, tasks, err := e.Store.Attended(nil)
-	if err != nil {
-		return nil, nil, err
-	}
-	known := map[string]bool{}
-	inside := func(repo string) bool {
-		in, ok := known[repo]
-		if !ok {
-			// One whose folder is gone lies nowhere.
-			if dir, err := fileio.ResolveLinks(repo); err == nil {
-				at, err := openIndex(dir)
-				in = err == nil && at.repository() == index.repository()
-			}
-			if known[repo] = in; in {
-				here = append(here, repo)
-			}
-		}
-		return in
-	}
+	here, conversations, tasks, err := e.attendedIn(index.sameRepository)
 	for _, c := range conversations {
-		if inside(c.Repo) && e.working(c.ID) {
+		if e.working(c.ID) {
 			busy = append(busy, AtWork{c.ID, c.Title})
 		}
 	}
 	for _, t := range tasks {
-		if inside(t.Repo) && (t.Display == "running" || t.Display == "landing") {
+		if t.Display == "running" || t.Display == "landing" {
 			busy = append(busy, AtWork{t.ID, t.Title})
 		}
 	}
-	return here, busy, nil
+	return here, busy, err
+}
+
+func (x projectIndex) sameRepository(dir string) bool {
+	at, err := openIndex(dir)
+	return err == nil && at.repository() == x.repository()
+}
+
+// attendedIn finds the live conversations and Tasks of the projects whose folder is the one asked for, and names these.
+func (e *Engine) attendedIn(asked func(dir string) bool) (here []string, conversations []store.Conversation, tasks []store.TaskSummary, err error) {
+	conversations, tasks, err = e.Store.Attended(nil)
+	known := map[string]bool{}
+	apart := func(repo string) bool {
+		in, ok := known[repo]
+		if !ok {
+			// One whose folder is gone lies nowhere.
+			dir, err := fileio.ResolveLinks(repo)
+			in = err == nil && asked(dir)
+			if known[repo] = in; in {
+				here = append(here, repo)
+			}
+		}
+		return !in
+	}
+	conversations = slices.DeleteFunc(conversations, func(c store.Conversation) bool { return apart(c.Repo) })
+	tasks = slices.DeleteFunc(tasks, func(t store.TaskSummary) bool { return apart(t.Repo) })
+	return here, conversations, tasks, err
 }
 
 // working tells whether a turn of a conversation goes on, also while it waits for an answer.

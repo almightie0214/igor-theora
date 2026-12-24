@@ -19,6 +19,14 @@ func (a *consoleAPI) commitRoutes(mux *http.ServeMux) {
 			list, err := a.conversations.Undos(r.PathValue("id"))
 			return map[string]any{"undos": list}, err
 		}),
+		"GET /api/conversations/{id}/undo/{n}": a.look(func(r *http.Request) (any, error) {
+			n, err := strconv.Atoi(r.PathValue("n"))
+			if err != nil {
+				return nil, os.ErrNotExist
+			}
+			back, err := a.conversations.CopyBack(r.Context(), r.PathValue("id"), n)
+			return back, clientError(err)
+		}),
 		"POST /api/conversations/{id}/undo/{n}": a.look(a.undoDiscard),
 		"POST /api/conversations/{id}/stage": a.look(func(r *http.Request) (any, error) {
 			var b conversation.Staging
@@ -91,7 +99,13 @@ func (a *consoleAPI) undoDiscard(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, os.ErrNotExist
 	}
-	return map[string]bool{"ok": true}, movedError(a.conversations.Undo(r.Context(), r.PathValue("id"), n))
+	var b struct {
+		Sure bool `json:"sure"` // also when the project changed since
+	}
+	if err := decode(r, &b, 1<<10); err != nil {
+		return nil, err
+	}
+	return map[string]bool{"ok": true}, movedError(a.conversations.Undo(r.Context(), r.PathValue("id"), n, b.Sure))
 }
 
 // movedError tells a screen that its files are no longer what it shows apart from what cannot be done.

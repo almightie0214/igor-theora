@@ -63,11 +63,20 @@
 .imgd .laid::after { content: ""; position: absolute; top: 0; bottom: 0; left: var(--cut); width: 2px; background: var(--accent-fg); pointer-events: none; }
 .imgd .laid input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
 .imgd .laid:focus-within { outline: 2px solid var(--accent-fg); }
-/* What going back to a turn changes, in its window. */
-.since { max-height: min(48dvh, 480px); overflow: auto; border-top: 1px solid var(--line); }
-.since .dh { background: var(--raised); }
-.since-note { margin: 0 0 10px; color: var(--soft); font-size: 13px; line-height: 1.55; }
-.since-sum { margin: 0 0 8px; font-size: 13px; }
+/* What going back changes, in its window. */
+.goback { max-height: min(60dvh, 560px); overflow: auto; font-size: 13px; line-height: 1.55; }
+.goback p { margin: 0 0 10px; color: var(--soft); }
+.goback h4 { margin: 14px 0 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.goback h4:first-of-type { margin-top: 4px; }
+.goback ul { margin: 0; padding: 0; list-style: none; }
+.goback li { display: flex; align-items: flex-start; gap: 8px; min-height: 24px; }
+.goback li svg.i { flex: none; width: 14px; height: 14px; margin-top: 4px; color: var(--muted); }
+.goback li code { margin-right: 4px; color: var(--soft); font: 12px var(--mono); overflow-wrap: anywhere; }
+.goback .since { padding: 8px 10px; border: 1px solid var(--warn); border-radius: 8px; color: var(--ink); }
+.goback .going-sum { margin: 6px 0 4px; }
+.goback .going { border-top: 1px solid var(--line); }
+.goback .dh { background: var(--raised); }
+.noted { flex: none; color: var(--warn); font-size: 12px; white-space: nowrap; }
 /* Where nothing hovers they stand over the hunk, not on it. */
 @media (hover: none), (max-width: 759.98px) { .hkacts { height: auto; opacity: 1; } .hkacts .btn { margin-bottom: 2px; } }
 @media (max-width: 759.98px) {
