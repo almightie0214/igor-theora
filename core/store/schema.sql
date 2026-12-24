@@ -257,6 +257,7 @@ CREATE TABLE IF NOT EXISTS forks (
     conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id),
     origin_conversation TEXT REFERENCES item_lifetimes(id) ON DELETE SET NULL,
     answer INTEGER NOT NULL,
+    carried INTEGER NOT NULL CHECK(carried IN (0,1)), -- it goes on from all of the other, compacted before the first request
     unsaved TEXT NOT NULL -- the turns before it that changed files, for it has no backups of them
 );
 CREATE INDEX IF NOT EXISTS forked_off ON forks(origin_conversation);

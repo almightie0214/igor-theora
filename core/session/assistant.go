@@ -68,7 +68,7 @@ func (s *conversation) awaitMessage(ctx context.Context) error {
 			default:
 			}
 			if messages[0].Compact {
-				if err := s.compactIdle(ctx); err != nil {
+				if err := s.compactIdle(ctx, messages[0].Text); err != nil {
 					return err
 				}
 				s.record(Event{Idle: true})

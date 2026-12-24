@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -34,12 +35,16 @@ func (p Part) At(offset int64) (int64, error) {
 	return at, nil
 }
 
-// Fork begins the transcript at to with what the one at from holds up to an answer, by the offset of its row. The model
-// hears text next. The requests stay out: nothing reads them to go on, and they are nearly all of the file.
+// Fork begins the transcript at to with what the one at from holds, up to an answer by the offset of its row or with 0
+// all. The model hears text next. The requests stay out: nothing reads them to go on, and they are nearly all of the file.
 func Fork(ctx context.Context, from, to string, answer int64, text string) (p Part, err error) {
-	last, err := readRowAt(ctx, from, answer)
-	if err != nil {
-		return p, err
+	last := math.MaxInt
+	if answer != 0 {
+		row, err := readRowAt(ctx, from, answer)
+		if err != nil {
+			return p, err
+		}
+		last = row.ID
 	}
 	f, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
@@ -47,7 +52,7 @@ func Fork(ctx context.Context, from, to string, answer int64, text string) (p Pa
 	}
 	defer func() { err = errors.Join(err, f.Close()) }()
 	out := bufio.NewWriter(f)
-	rows, err := p.copyRows(ctx, from, last.ID, out)
+	rows, err := p.copyRows(ctx, from, last, out)
 	if err != nil {
 		return p, err
 	}
@@ -62,7 +67,7 @@ func Fork(ctx context.Context, from, to string, answer int64, text string) (p Pa
 	if err := p.follow(ctx, to); err != nil {
 		return p, err
 	}
-	return p, copyHistory(from, to, last.ID, p.historyEnd)
+	return p, copyHistory(from, to, last, p.historyEnd)
 }
 
 // copyRows writes the rows up to the one numbered last, and tells how many. The size of the model's window follows its answer.

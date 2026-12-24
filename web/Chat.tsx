@@ -4,8 +4,8 @@ import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef
 import { flushSync } from 'react-dom'
 import { conversationEndpoint, conversationPath, endReason, errorText, isRunning, isStopped, panelPath, request, taskEndpoint, type AccountList, type Task } from './api'
 import { decisions, taskDot, type Answer, type Item, type Pending, type Spent, type ToolCall, type View } from './conversation'
-import { ForkedOff, forkLines, Forks } from './fork'
-import { Blocked, Packed, Switched } from './ChatLines'
+import { ForkedOff, forkLines, forkOff, Forks } from './fork'
+import { Blocked, Fresh, Packed, Switched } from './ChatLines'
 import { useNow } from './Quota'
 import { ago, dayLabel, failureName, stageNames, timeOf, type Detail } from './detail'
 import { hideSecrets, oneLine, withSecrets } from './Secret'
@@ -23,7 +23,7 @@ import { useOwnWords } from './OwnWords'
 import { Leads } from './open'
 import { openUnder, type Line } from './PointMenu'
 import { QuestionLine } from './Question'
-import { askBack } from './rewind'
+import { askBack, startFresh } from './rewind'
 import { Rewound } from './Rewound'
 import { VisualFigure, type Visual } from './Render'
 import { Selected } from './Selected'
@@ -310,6 +310,8 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
   const answered = items.slice(0,items.indexOf(lastAnswer!)).findLast(it => it.spent || starts.some(w => w.seq === it.seq))
   const again: Line[] = working || view.pending || !lastWord || (answered ? answered.seq !== lastWord.seq : items.some(it => it.seq === lastWord.seq)) ? [] : [
     {name: say('다시 받기'), icon: 'refresh', run: () => answerAgain()}, {name: say('다른 모델로 다시 받기'), icon: 'cube', side: <Icon name="chev"/>, run: () => setPicking('model')}]
+  const knows = !working && !view.pending && items.findLast(it => it.kind === 'assistant' || it.kind === 'fresh')?.kind === 'assistant'
+  useActions({carry: knows && !!view.context && (() => void forkOff(view.id,undefined,go).catch(toastFailure)), fresh: knows && (() => void startFresh(view.id).catch(toastFailure))})
   function messageMeta(it: Item) {
     const starred = (passage.get(it) ?? [it]).some(isStarred)
     return <span className="message-meta">
@@ -355,6 +357,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
       case 'notice': return <Notice item={it} task={tasks.find(t => it.text?.startsWith(t.id+' '))} open={open}/>
       case 'compact': return <Packed item={it} conversation={view.id}/>
       case 'switch': return <Switched item={it} accounts={accounts}/>
+      case 'fresh': return <Fresh item={it} conversation={view.id}/>
       case 'rewind': return <Rewound item={it} conversation={view.id}/>
       case 'question': {
         const data = it.data

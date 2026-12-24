@@ -27,6 +27,9 @@ type Origin struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
 	Event int64  `json:"event"`
+	// Carried is a conversation that goes on from all of the other. Compacts is that it still has to be compacted for it.
+	Carried  bool `json:"carried,omitzero"`
+	Compacts bool `json:"compacts,omitzero"`
 }
 
 // Fork is a conversation that forked off an answer of another.
@@ -34,6 +37,8 @@ type Fork struct {
 	ID     string `json:"id"`
 	Title  string `json:"title"`
 	Answer int64  `json:"answer"`
+	// Carried takes all of the other over, to be compacted.
+	Carried bool `json:"-"`
 }
 
 // AnswerOffset is where the transcript has an answer, also one that the person went back over.
@@ -46,11 +51,24 @@ func (s *Store) AnswerOffset(id string, answer int64) (offset int64, err error) 
 	return offset, err
 }
 
+// LastAnswer is the last message of the assistant that it still goes by.
+func (s *Store) LastAnswer(id string) (event int64, err error) {
+	err = s.db.QueryRow("SELECT coalesce(max(id),0) FROM events WHERE conversation_id=? AND role='assistant' AND kind='turn'", id).Scan(&event)
+	if err == nil && event == 0 {
+		err = lang.Errorf("아직 답이 없습니다")
+	}
+	return event, err
+}
+
 // Fork makes a conversation that goes on from an answer of another and waits for the person. It takes over no leave, and
 // nothing that says where the other stands in the lists.
-func (s *Store) Fork(from Conversation, answer int64, part Part, prepare func(dir string) error) (id string, err error) {
+func (s *Store) Fork(from Conversation, f Fork, part Part, prepare func(dir string) error) (id string, err error) {
 	err = s.write(func(tx *sql.Tx) error {
-		way, err := wayTo(tx, from.ID, answer)
+		through := f.Answer
+		if f.Carried {
+			through = math.MaxInt64
+		}
+		way, err := wayTo(tx, from.ID, through)
 		if err != nil {
 			return err
 		}
@@ -67,7 +85,7 @@ func (s *Store) Fork(from Conversation, answer int64, part Part, prepare func(di
  VALUES(?,?,nullif(?,''),?,?,?,?,?,?,?,?)`, id, from.Repo, from.Task, title, at, at, at, from.Mode, jsonText{from.Model}, dir, way.registered); err != nil {
 			return err
 		}
-		if _, err := tx.Exec("INSERT INTO forks(conversation_id,origin_conversation,answer,unsaved) VALUES(?,?,?,?)", id, from.ID, answer, jsonText{slices.Compact(way.unsaved)}); err != nil {
+		if _, err := tx.Exec("INSERT INTO forks(conversation_id,origin_conversation,answer,carried,unsaved) VALUES(?,?,?,?,?)", id, from.ID, f.Answer, f.Carried, jsonText{slices.Compact(way.unsaved)}); err != nil {
 			return err
 		}
 		if err := copyWords(tx, from.ID, id, part); err != nil {
@@ -118,7 +136,7 @@ func wayTo(tx *sql.Tx, id string, answer int64) (way, error) {
 		if e := all[i]; e.Kind == "status" || e.Kind == "todo" || e.Kind == "turn" && forked[e.Role] != nil {
 			w.rows = append(w.rows, e)
 		}
-		if all[i].Data != nil {
+		if all[i].Data != nil && all[i].Kind != "todo" {
 			err = w.read(all[i])
 		}
 	}
@@ -151,7 +169,7 @@ func (w *way) read(e Event) error {
 }
 
 // forked are the rows of a turn that a fork shows too, and what in them says where the transcript has something.
-var forked = map[string][]string{"human": {}, "assistant": {"offset"}, "tool": {"call", "output"}, "done": {}, "compact": {"offset"}, "switch": {}}
+var forked = map[string][]string{"human": {}, "assistant": {"offset"}, "tool": {"call", "output"}, "done": {}, "compact": {"offset"}, "switch": {}, "fresh": {}}
 
 // moved is the data of a row as the fork has it.
 func (p Part) moved(tx *sql.Tx, id string, e Event) (any, error) {
@@ -227,8 +245,10 @@ func nextTitle(tx *sql.Tx, title string) (string, error) {
 // Related is what a conversation forked off, or nil, and what forked off it. The message to go to in the first is the
 // answer, or the row that has it folded.
 func (s *Store) Related(id string) (origin *Origin, forks []Fork, err error) {
-	origins, err := readRows(s.db, `SELECT o.id,o.title,(WITH RECURSIVE up(id) AS (SELECT f.answer UNION ALL SELECT rewind FROM rewound JOIN up USING(id)) SELECT max(id) FROM up)
- FROM forks f JOIN conversation_list o ON o.id=f.origin_conversation WHERE f.conversation_id=?`, func(r *sql.Rows, o *Origin) error { return r.Scan(&o.ID, &o.Title, &o.Event) }, id)
+	origins, err := readRows(s.db, `SELECT o.id,o.title,(WITH RECURSIVE up(id) AS (SELECT f.answer UNION ALL SELECT rewind FROM rewound JOIN up USING(id)) SELECT max(id) FROM up),f.carried,`+compactsFirst+`
+ FROM forks f JOIN conversation_list o ON o.id=f.origin_conversation WHERE f.conversation_id=?`, func(r *sql.Rows, o *Origin) error {
+		return r.Scan(&o.ID, &o.Title, &o.Event, &o.Carried, &o.Compacts)
+	}, id)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -237,6 +257,16 @@ func (s *Store) Related(id string) (origin *Origin, forks []Fork, err error) {
 	}
 	forks, err = readRows(s.db, "SELECT c.id,c.title,f.answer FROM forks f JOIN conversations c ON c.id=f.conversation_id WHERE f.origin_conversation=? ORDER BY c.created_at", func(r *sql.Rows, f *Fork) error { return r.Scan(&f.ID, &f.Title, &f.Answer) }, id)
 	return origin, forks, err
+}
+
+// Its rows from before are of when the other conversation wrote them.
+const compactsFirst = `(f.carried AND NOT EXISTS(SELECT 1 FROM events e JOIN conversations c ON c.id=e.conversation_id
+ WHERE c.id=f.conversation_id AND e.role IN ('compact','assistant','tool') AND e.recorded_at>=c.created_at))`
+
+// CompactsFirst tells whether a conversation that goes on from all of another has yet to be compacted for it.
+func (s *Store) CompactsFirst(id string) (first bool, err error) {
+	err = s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM forks f WHERE f.conversation_id=? AND "+compactsFirst+")", id).Scan(&first)
+	return first, err
 }
 
 // HasConversations tells whether any conversation is of a project folder, archived or not.

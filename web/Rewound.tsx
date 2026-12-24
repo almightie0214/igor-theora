@@ -1,7 +1,7 @@
 import { useContext, useState } from 'react'
 import { conversationEndpoint } from './api'
 import { forkOff } from './fork'
-import { Packed, Switched } from './ChatLines'
+import { Fresh, Packed, Switched } from './ChatLines'
 import { decisions, type Item } from './conversation'
 import { timeOf } from './detail'
 import { FileChips } from './FileChips'
@@ -48,6 +48,7 @@ function Gone({item: it, conversation}: {item: Item; conversation: string}) {
     case 'assistant': return <div className="msg"><Markdown text={it.text ?? ''}/>{meta}</div>
     case 'tools': return <div className="flow"><Icon name="rows"/><span>{deeds(it.calls ?? [])}</span></div>
     case 'rewind': return <Rewound item={it} conversation={conversation}/>
+    case 'fresh': return <Fresh item={it} conversation={conversation}/>
     case 'compact': return <Packed item={it} conversation={conversation}/>
     case 'switch': return <Switched item={it}/>
     case 'permission': return it.data && 'decision' in it.data ? <div className="flow"><Icon name="shield"/><span>{decisions[it.data.decision] || it.data.decision}</span><code>{hideSecrets(it.text ?? '')}</code></div> : null

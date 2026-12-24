@@ -13,6 +13,7 @@ import (
 // Rewind is the row a person left by going back to before one of their words.
 type Rewind struct {
 	ID    int64  `json:"-"`
+	Fresh bool   `json:"-"` // it only has the assistant begin without all of it: the words stay, as in store.Fresh
 	Seq   int    `json:"seq"`
 	Again bool   `json:"again,omitzero"`    // the word stays, and the assistant answers it again
 	Words int    `json:"words"`             // how many of theirs were gone back over
@@ -49,7 +50,7 @@ type Rewinding struct {
 
 var (
 	// ErrMovedOn says that the conversation went on after a person went back.
-	ErrMovedOn = lang.Errorf("다음 말을 보낸 뒤에는 되감기를 취소할 수 없습니다")
+	ErrMovedOn = lang.Errorf("다음 말을 보낸 뒤에는 취소할 수 없습니다")
 	// ErrNotBare says that something had come of the words.
 	ErrNotBare = lang.Errorf("이미 답하기 시작했습니다")
 )
@@ -188,17 +189,22 @@ func (s *Store) describe(tx *sql.Tx, id string, from int64, back bool, r *Rewind
 	if err != nil {
 		return err
 	}
-	if len(tasks) > 0 {
-		r.Text += "\n되감은 부분에서 등록한 Task는 그대로 있다."
-	}
-	for _, t := range tasks {
-		r.Text += "\n- " + t.ID + " " + t.Title + " (" + t.Display + ")"
-	}
+	r.Text += tellTasks("되감은 부분에서 등록한 Task는 그대로 있다.", tasks)
 	notices, err := readRows(tx, "SELECT data->>'text' FROM events WHERE "+goneOver+" AND "+taskNotice+" ORDER BY id", func(r *sql.Rows, t *string) error { return r.Scan(t) }, id, from)
 	if len(notices) > 0 {
 		r.Text += "\n되감은 부분에서 온 Task 통보:\n- " + strings.Join(notices, "\n- ")
 	}
 	return err
+}
+
+func tellTasks(head string, tasks []TaskSummary) (text string) {
+	for _, t := range tasks {
+		text += "\n- " + t.ID + " " + t.Title + " (" + t.Display + ")"
+	}
+	if text != "" {
+		text = "\n" + head + text
+	}
+	return text
 }
 
 // takeWords withdraws the words that are gone back over and those that wait. It gives what the message box gets of them:
@@ -354,21 +360,19 @@ func settle(tx *sql.Tx, id string) error {
 	return rest(tx, id, role, summary, kept)
 }
 
-const lastRewind = "conversation_id=? AND role='rewind' ORDER BY id DESC LIMIT 1"
-
 // LastRewind is the row of the last time a person went back, or 0.
 func (s *Store) LastRewind(id string) (event int64, err error) {
-	err = s.db.QueryRow("SELECT coalesce((SELECT id FROM events WHERE "+lastRewind+"),0)", id).Scan(&event)
+	err = s.db.QueryRow("SELECT coalesce(max(id),0) FROM events WHERE conversation_id=? AND role='rewind'", id).Scan(&event)
 	return event, err
 }
 
-// OpenRewind is the last time a person went back when the assistant has not heard of it, or nil.
+// OpenRewind is the last time a person went back, or had the assistant begin anew, when it has not heard of it, or nil.
 func (s *Store) OpenRewind(id string) (*Rewind, error) { return openRewind(s.db, id) }
 
 func openRewind(db queryer, id string) (*Rewind, error) {
-	rows, err := readRows(db, "SELECT id,data FROM events WHERE "+lastRewind, func(r *sql.Rows, w *Rewind) error {
+	rows, err := readRows(db, "SELECT id,role='fresh',data FROM events WHERE conversation_id=? AND role IN ('rewind','fresh') ORDER BY id DESC LIMIT 1", func(r *sql.Rows, w *Rewind) error {
 		var data []byte
-		if err := r.Scan(&w.ID, &data); err != nil {
+		if err := r.Scan(&w.ID, &w.Fresh, &data); err != nil {
 			return err
 		}
 		return json.Unmarshal(data, w)
@@ -379,13 +383,52 @@ func openRewind(db queryer, id string) (*Rewind, error) {
 	return &rows[0], nil
 }
 
-// RewindHeard notes that the transcript has the last rewind.
+// RewindHeard notes that the transcript has the last rewind, which one before it went no further than.
 func (s *Store) RewindHeard(id string) error {
-	_, err := s.exec("UPDATE events SET data=json_set(data,'$.heard',json('true')) WHERE id=(SELECT id FROM events WHERE "+lastRewind+")", id)
+	_, err := s.exec("UPDATE events SET data=json_set(data,'$.heard',json('true')) WHERE conversation_id=? AND role IN ('rewind','fresh') AND data->>'heard' IS NULL", id)
 	return err
 }
 
-// UndoRewind brings back what a person went back over. The message box is emptied when it still holds what it got then,
+// Fresh has the assistant begin without what was said until now, which the screen keeps, and gives the row that says so.
+func (s *Store) Fresh(id string) (event int64, err error) {
+	err = s.write(func(tx *sql.Tx) error {
+		var answered bool
+		if err := tx.QueryRow("SELECT coalesce((SELECT role='assistant' FROM events WHERE conversation_id=? AND kind='turn' AND role IN ('assistant','fresh') ORDER BY id DESC LIMIT 1),0)", id).Scan(&answered); err != nil {
+			return err
+		}
+		if !answered {
+			return lang.Errorf("비울 맥락이 없습니다")
+		}
+		r := Rewind{Text: "사람이 맥락을 새로 시작했다. 이 대화에서 앞서 오간 말과 한 일은 화면에만 남아 있고 너는 모른다. 파일과 허락한 것은 그대로다."}
+		todos, err := readTodos(tx, id)
+		if err != nil {
+			return err
+		}
+		if len(todos) > 0 {
+			list, err := json.Marshal(todos)
+			if err != nil {
+				return err
+			}
+			r.Text += "\n화면의 할 일 목록: " + string(list)
+		}
+		tasks, err := s.summaries(tx, "WHERE origin_conversation=? ORDER BY created_at,id", id)
+		if err != nil {
+			return err
+		}
+		tasks = slices.DeleteFunc(tasks, func(t TaskSummary) bool { return t.Ended != nil })
+		r.Text += tellTasks("이 대화에서 등록한 Task가 끝나지 않았다.", tasks)
+		if err := conversationEvent(tx, id, "fresh", "turn", "", stamp(), r); err != nil {
+			return err
+		}
+		if err := tx.QueryRow("SELECT max(id) FROM events WHERE conversation_id=?", id).Scan(&event); err != nil {
+			return err
+		}
+		return settle(tx, id)
+	})
+	return event, err
+}
+
+// UndoRewind brings back what a person went back over, or had the assistant begin without. The message box is emptied when it still holds what it got then,
 // which box makes again; it gives that, for its files.
 func (s *Store) UndoRewind(id string, event int64, box func([]HumanWord) Draft) (gone Draft, err error) {
 	err = s.write(func(tx *sql.Tx) error {
@@ -398,6 +441,9 @@ func (s *Store) UndoRewind(id string, event int64, box func([]HumanWord) Draft) 
 		}
 		if _, err := tx.Exec("DELETE FROM events WHERE conversation_id=?1 AND (id=?2 OR id>?2 AND kind='status')", id, event); err != nil {
 			return err
+		}
+		if r.Fresh {
+			return settle(tx, id)
 		}
 		for _, query := range []string{
 			"INSERT INTO events(id,conversation_id,data,sequence,recorded_at,role,kind,summary) SELECT id,conversation_id,data,sequence,recorded_at,role,kind,summary FROM rewound WHERE conversation_id=? AND rewind=?",

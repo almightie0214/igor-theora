@@ -106,7 +106,7 @@ export interface Item {
   compacted?: {from: number; to?: number}
   /** Another account answered. kind says why the one before could not, and window which of its limits was full. */
   switched?: {from: Answering; to: Answering; kind?: string; window?: string}
-  /** The person went back over what stood here: so many of their words, with files put back. undo: the copy of what those held. open: it can be undone. again: to have the word before it answered again. */
+  /** The person went back over what stood here: so many of their words, with files put back. undo: the copy of what those held. open: it can be undone. again: to have the word before it answered again. A fresh item has it too: the assistant only begins without what stands before. */
   rewound?: {again?: boolean; words: number; files: number; undo?: number; open?: boolean}
 }
 export interface Todo {body: string; status: 'todo' | 'doing' | 'done'; source_seq?: number}
@@ -135,7 +135,7 @@ export interface View extends LiveConversation {
   /** The last time the person went back: the message box holds other words after that, and after it is undone. */
   rewind?: number
   /** The conversation this one forked off, with the message there to go to, and those that forked off answers of this one. */
-  origin?: {id: string; title: string; event: number}; forks: Fork[]
+  origin?: Origin; forks: Fork[]
   /** How many things the person let this conversation do. */
   allowed: number
   /** How many frames the conversation's canvas holds, and its revision, which changes with every put or removal. */
@@ -143,6 +143,8 @@ export interface View extends LiveConversation {
   /** waiting: words that can still go now or at the turn's end. sent: words the session takes as soon as it can. */
   waiting: Waiting[]; sent: Item[]
 }
+/** carried: this one goes on from all of the other, which is compacted first while compacts says so. */
+export interface Origin {id: string; title: string; event: number; carried?: boolean; compacts?: boolean}
 export interface Fork {id: string; title: string; answer: number}
 /** A word the assistant has not received: before its next model call (now) or after its turn (later). */
 export interface Waiting {seq: number; body: string; images: string[]; files: WordFile[]; delivery: 'now' | 'later'}

@@ -27,6 +27,7 @@ func (x *executor) claimFolders(ctx context.Context) error {
 
 // Local MCP servers may start concurrently. A canceled wait must not
 // prevent a later turn of this session from opening the host worker.
+// Once it runs, only shutdown closes it: a session that ends stops its background commands through it first.
 func (x *executor) ensureHost(ctx context.Context) error {
 	if err := x.claimFolders(ctx); err != nil {
 		return err
@@ -38,13 +39,17 @@ func (x *executor) ensureHost(ctx context.Context) error {
 	}
 	l := x.l
 	dir := filepath.Join(l.c.Dir, "workers", time.Now().UTC().Format("20060102T150405.000000000"))
-	worker, err := sandbox.StartHost(x.life, l.Worker, l.c.Repo, dir, x.stall)
+	life, cancel := context.WithCancel(context.WithoutCancel(x.life))
+	end := context.AfterFunc(x.life, cancel)
+	worker, err := sandbox.StartHost(life, l.Worker, l.c.Repo, dir, x.stall)
+	end()
 	if err != nil {
+		cancel()
 		drop := fileio.RemoveAll(dir)
 		l.leftover(drop)
 		return errors.Join(err, drop)
 	}
-	x.host, x.hostDir = worker, dir
+	x.host, x.hostDir, x.endHost = worker, dir, cancel
 	x.watchJobs(worker)
 	return nil
 }

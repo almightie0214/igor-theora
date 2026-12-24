@@ -105,12 +105,16 @@ func (s *conversation) prepare(ctx context.Context) error {
 	if s.window != 0 && s.external == "" {
 		limit := s.limit()
 		if !s.prepared {
-			if err := s.replace(ctx, s.CompactAsked != nil && s.CompactAsked()); err != nil {
+			asked, keep := false, ""
+			if s.CompactAsked != nil {
+				asked, keep = s.CompactAsked()
+			}
+			if err := s.replace(ctx, asked, keep); err != nil {
 				return err
 			}
 		}
 		if s.input <= limit && float64(s.input) >= float64(limit)*memoPercent/100 && s.pending == nil && len(s.tail) > 0 {
-			s.pending = s.startMemo(ctx, len(s.tail))
+			s.pending = s.startMemo(ctx, len(s.tail), "")
 		}
 	}
 	s.prepared = false
@@ -118,11 +122,11 @@ func (s *conversation) prepare(ctx context.Context) error {
 }
 
 // compactIdle compacts the finished turns while the assistant waits for the person, who may stop it.
-func (s *conversation) compactIdle(ctx context.Context) error {
+func (s *conversation) compactIdle(ctx context.Context, keep string) error {
 	if s.window == 0 || s.external != "" {
 		return nil
 	}
-	stopped, err := s.interruptible(ctx, func(ctx context.Context) error { return s.replace(ctx, true) })
+	stopped, err := s.interruptible(ctx, func(ctx context.Context) error { return s.replace(ctx, true, keep) })
 	if stopped {
 		return s.log.err
 	}
@@ -141,7 +145,7 @@ func (s *conversation) compactReview(ctx context.Context, cause error) error {
 		return lang.Errorf("리뷰 자료가 모델의 컨텍스트 창을 넘습니다: %w", cause)
 	}
 	s.input = max(s.input, s.limit()+1)
-	return s.replace(ctx, false)
+	return s.replace(ctx, false, "")
 }
 
 // compacting tells a person who watches the conversation why it waits. A Task keeps only the compaction itself.
@@ -151,8 +155,9 @@ func (s *conversation) compacting() {
 	}
 }
 
-// replace puts notes in the place of the messages before the last response, once they take too much or the person asked.
-func (s *conversation) replace(ctx context.Context, asked bool) error {
+// replace puts notes in the place of the messages before the last response, once they take too much or the person asked,
+// who may have said what the notes are to keep.
+func (s *conversation) replace(ctx context.Context, asked bool, keep string) error {
 	due := func() bool { return asked || s.input > s.limit() } // Waiting for notes may find a larger window.
 	if !due() {
 		return nil
@@ -169,7 +174,7 @@ func (s *conversation) replace(ctx context.Context, asked bool) error {
 			s.compacting()
 		}
 		s.collectPending()
-		if note, failure = job.note, job.err; failure == nil {
+		if note, failure = job.note, job.err; failure == nil && keep == "" { // Else these know nothing of the wish.
 			cut, e.Prefetched = job.cut, true
 		}
 	}
@@ -179,7 +184,7 @@ func (s *conversation) replace(ctx context.Context, asked bool) error {
 	if !e.Prefetched {
 		e.Waited = true
 		s.compacting()
-		job := s.startMemo(ctx, cut)
+		job := s.startMemo(ctx, cut, keep)
 		s.pending = job
 		s.collectPending()
 		note, failure = job.note, job.err
@@ -202,10 +207,10 @@ func (s *conversation) replace(ctx context.Context, asked bool) error {
 		}
 		e.MemoError = failure.Error()
 	}
-	return s.commitMemory(cut, note, &e)
+	return s.commitMemory(cut, note, keep, &e)
 }
 
-func (s *conversation) commitMemory(cut int, note *memo, e *Compaction) error {
+func (s *conversation) commitMemory(cut int, note *memo, keep string, e *Compaction) error {
 	seg := segment{First: s.ids[0], Last: s.ids[cut-1], Note: s.compacted.Note, Instructions: s.ledger(s.ids[cut-1]), MemoError: e.MemoError}
 	background := s.backgroundFacts()
 	for _, f := range background {
@@ -218,6 +223,9 @@ func (s *conversation) commitMemory(cut int, note *memo, e *Compaction) error {
 	if note != nil {
 		seg.Note = note.Memo
 		seg.Dropped = seg.updateLedger(note.Instructions)
+	}
+	if keep != "" && (note == nil || len(note.Keep) == 0) {
+		seg.Note.Keep = append(slices.Clip(seg.Note.Keep), keep) // The model left it out.
 	}
 	if s.Role == "implementer" {
 		seg.includeFindings(s.Tools.Findings)

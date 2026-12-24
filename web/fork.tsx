@@ -1,7 +1,7 @@
 import { useContext } from 'react'
 import { act } from './actions'
 import { conversationEndpoint, conversationPath, request } from './api'
-import type { Fork, Item, View } from './conversation'
+import type { Fork, Item, Origin, View } from './conversation'
 import { draftOf } from './draft'
 import { Icon } from './icons'
 import { Leads } from './open'
@@ -11,8 +11,8 @@ import { toastFailure } from './Toast'
 
 type Go = (address: string, apart: boolean) => void
 
-/** Opens a new conversation that goes on from an answer. */
-export async function forkOff(conversation: string, answer: number, go: Go) {
+/** Opens a new conversation that goes on from an answer, or without one from all, which it compacts first. */
+export async function forkOff(conversation: string, answer: number | undefined, go: Go) {
   const {id} = await request<{id: string}>(conversationEndpoint(conversation) + '/fork', {answer})
   go(conversationPath(id), true)
 }
@@ -34,10 +34,11 @@ export const forkLines = (view: View, it: Item, text: string, go: Go): Line[] =>
   ...view.origin && it.recorded_at > view.created_at ? [{name: say('원래 대화에 붙이기'), icon: 'back', run: () => handBack(view, text, go).catch(toastFailure)} satisfies Line] : []]
 
 /** Tells over a conversation which one it forked off. */
-export function ForkedOff({origin}: {origin: NonNullable<View['origin']>}) {
+export function ForkedOff({origin}: {origin: Origin}) {
   const {go} = useContext(Leads)
   return <button type="button" className="forked-off" onClick={() => go(conversationPath(origin.id) + '#item-' + origin.event, false)}>
-    <Icon name="branch"/><span>{say('‘{name}’에서 갈라 나옴', {name: origin.title})}</span></button>
+    <Icon name={origin.carried ? 'fold' : 'branch'}/><span>{origin.carried ? say('‘{name}’에서 이어받음', {name: origin.title}) : say('‘{name}’에서 갈라 나옴', {name: origin.title})}
+      {origin.compacts && ' · ' + say('다음 말을 보내면 앞의 대화를 먼저 압축합니다')}</span></button>
 }
 
 /** Tells under an answer which conversations forked off there. */

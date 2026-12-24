@@ -17,7 +17,7 @@ import (
 // Rewind goes back to an earlier point of the conversation. Rows are never taken out of a transcript: a row says after
 // which one the conversation goes on, and those between are off its path.
 type Rewind struct {
-	Word  int    // the person's words it goes back to
+	Word  int    // the person's words it goes back to, or 0 for the first that the transcript has
 	Again bool   // the model answers them again; without it the conversation goes on before them
 	Text  string // what the model hears of it
 }
@@ -40,6 +40,14 @@ type trail struct {
 
 func (t trail) passed(id int) bool {
 	return slices.ContainsFunc(t.gaps, func(g gap) bool { return g.after < id && id < g.before })
+}
+
+// from is the last row that stays, given that of the words.
+func (w Rewind) from(row int) int {
+	if w.Again {
+		return row
+	}
+	return row - 1
 }
 
 // rowSource reads what a row is without the rest of it: a request can take megabytes.
@@ -70,11 +78,8 @@ func readTrail(ctx context.Context, path string, pending *Rewind) (t trail, err 
 		switch {
 		case row.Rewind != nil:
 			turns = append(turns, gap{row.Rewind.Back, row.ID})
-		case source == "human" && row.Seq == pending.Word:
-			t.back = row.ID - 1
-			if pending.Again {
-				t.back = row.ID
-			}
+		case row.Seq == pending.Word || pending.Word == 0 && t.back == 0:
+			t.back = pending.from(row.ID)
 		}
 	}
 	t.next++

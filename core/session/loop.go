@@ -30,7 +30,7 @@ type Message struct {
 	Files       []codex.File
 	Seq         int
 	Instruction bool // The sender intends this message to enter the instruction ledger.
-	Compact     bool // Between turns, compacts the finished ones. It carries no words.
+	Compact     bool // Between turns, compacts the finished ones. Its text is what the notes are to keep.
 }
 type Session struct {
 	Role                      string
@@ -60,8 +60,8 @@ type Session struct {
 	// BeforeTurnEnd may hold an assistant turn open once: a notice it returns goes to the model
 	// instead of ending the turn. A turn the human stopped ends without it.
 	BeforeTurnEnd func() (string, error)
-	// CompactAsked takes the person's wish to compact before the next request, once.
-	CompactAsked func() bool
+	// CompactAsked takes the person's wish to compact before the next request, once, and what the notes are to keep.
+	CompactAsked func() (asked bool, keep string)
 
 	// Both callbacks run synchronously. Their arguments are read-only.
 	Record    func(Event)

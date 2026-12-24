@@ -58,3 +58,14 @@ export async function undoBack(conversation: string, row: number, undo?: number,
   }
   toast(say('되감기를 취소했습니다'))
 }
+
+/** Has the assistant go on without what was said until now, which stays on the screen. */
+export async function startFresh(conversation: string) {
+  const {event, stopped} = await request<{event: number; stopped: number}>(conversationEndpoint(conversation) + '/fresh', {})
+  if (!matchMedia('(pointer: coarse)').matches) act('box')
+  toast(stopped ? say('맥락을 새로 시작합니다 · 뒤에서 돌던 명령 {n}개를 끝냈습니다', {n: stopped}) : say('맥락을 새로 시작합니다'), () => undoFresh(conversation, event))
+}
+export async function undoFresh(conversation: string, row: number) {
+  await request(conversationEndpoint(conversation) + '/rewound/' + row + '/undo', {})
+  toast(say('앞의 대화를 알고 이어 갑니다'))
+}

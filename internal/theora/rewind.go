@@ -53,15 +53,24 @@ func (a *consoleAPI) rewindRoutes(mux *http.ServeMux) {
 				return map[string]bool{"ok": true}, movedError(a.conversations.UndoRewind(ctx, id, event, b.Files, b.Sure))
 			})(r)
 		}),
+		"POST /api/conversations/{id}/fresh": a.open(func(r *http.Request) (any, error) {
+			event, stopped, err := a.conversations.Fresh(r.Context(), r.PathValue("id"))
+			return map[string]int64{"event": event, "stopped": int64(stopped)}, clientError(err)
+		}),
 		"POST /api/conversations/{id}/fork": a.look(func(r *http.Request) (any, error) {
 			var b struct {
-				Answer int64 `json:"answer"` // its last message that comes along
+				Answer int64 `json:"answer"` // its last message that comes along, or none for all
 			}
 			if err := decode(r, &b, 1<<10); err != nil {
 				return nil, err
 			}
 			id := r.PathValue("id")
-			fork, err := a.conversations.Fork(r.Context(), id, b.Answer)
+			fork, err := "", error(nil)
+			if b.Answer == 0 {
+				fork, err = a.conversations.Carry(r.Context(), id)
+			} else {
+				fork, err = a.conversations.Fork(r.Context(), id, b.Answer)
+			}
 			if err != nil {
 				return nil, clientError(err)
 			}

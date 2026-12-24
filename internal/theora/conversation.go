@@ -121,10 +121,7 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 		"GET /api/conversations/{id}/context": a.look(func(r *http.Request) (any, error) {
 			return a.conversations.ContextParts(r.Context(), r.PathValue("id"))
 		}),
-		"POST /api/conversations/{id}/compact": a.look(func(r *http.Request) (any, error) {
-			later, err := a.conversations.Compact(r.PathValue("id"))
-			return map[string]bool{"later": later}, clientError(err)
-		}),
+		"POST /api/conversations/{id}/compact": a.look(a.compact),
 		"POST /api/conversations/{id}/retry": a.open(func(r *http.Request) (any, error) {
 			return okResult(a.conversations.Retry(r.PathValue("id")))
 		}),
@@ -181,6 +178,18 @@ func clientError(err error) error {
 type wordBody struct {
 	Text  string           `json:"text"`
 	Files []store.WordFile `json:"files"` // attached before with attachFile
+}
+
+// compact has the notes keep what the person says.
+func (a *consoleAPI) compact(r *http.Request) (any, error) {
+	var b struct {
+		Keep string `json:"keep"`
+	}
+	if err := decode(r, &b, 1<<16); err != nil {
+		return nil, err
+	}
+	later, err := a.conversations.Compact(r.PathValue("id"), strings.TrimSpace(b.Keep))
+	return map[string]bool{"later": later}, clientError(err)
 }
 
 func (a *consoleAPI) createConversation(r *http.Request) (any, error) {

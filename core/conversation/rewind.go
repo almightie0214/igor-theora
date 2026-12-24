@@ -149,6 +149,24 @@ func (e *Engine) backTo(c store.Conversation, seq int) ([]backup, error) {
 	return list, err
 }
 
+// Fresh has the assistant go on without what was said until now. The screen keeps it, and the person can take this back
+// while the assistant has not heard of it. stopped tells how many commands ended with the session.
+func (e *Engine) Fresh(ctx context.Context, id string) (event int64, stopped int, err error) {
+	c, err := e.Store.Conversation(id)
+	if err != nil {
+		return 0, 0, err
+	}
+	if e.working(id) || c.Status == "asking" {
+		return 0, 0, errAtWork
+	}
+	jobs := slices.DeleteFunc(e.Background(id), func(j Job) bool { return !j.EndedAt.IsZero() })
+	_, err = e.goBack(ctx, c, goingTo{}, func(Undo, int) (err error) {
+		event, err = e.Store.Fresh(id)
+		return err
+	})
+	return event, len(jobs), err
+}
+
 // UndoRewind takes a Rewind back while the assistant has not heard of it. sure brings the files back also when they
 // changed since.
 func (e *Engine) UndoRewind(ctx context.Context, id string, event int64, files, sure bool) error {
@@ -422,11 +440,13 @@ type GoneBack struct {
 	Open  bool `json:"open,omitzero"` // it can be taken back
 }
 
-func (it *Item) wentBack(data []byte) error {
+func (e *Engine) wentBack(id string, event store.Event) (*GoneBack, error) {
 	var r store.Rewind
-	err := json.Unmarshal(data, &r)
-	it.Rewound = &GoneBack{r.Again, r.Words, r.Files, r.Undo, !r.Heard && !r.Again}
-	return err
+	if err := json.Unmarshal(event.Data, &r); err != nil {
+		return nil, err
+	}
+	open, err := e.Store.OpenRewind(id)
+	return &GoneBack{r.Again, r.Words, r.Files, r.Undo, !r.Again && open != nil && open.ID == event.ID}, err
 }
 
 // Rewound reads what a person went back over.
@@ -446,11 +466,6 @@ func (e *Engine) Rewound(ctx context.Context, id string, event int64) ([]Item, e
 	for _, row := range rows {
 		if items, err = e.addRow(ctx, c, items, row); err != nil {
 			return nil, err
-		}
-	}
-	for i := range items {
-		if items[i].Rewound != nil {
-			items[i].Rewound.Open = false
 		}
 	}
 	return chronological(items), nil

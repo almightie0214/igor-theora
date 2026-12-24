@@ -516,7 +516,7 @@ func (s *Store) ConversationFailure(id string) (data []byte, err error) {
 
 // LastTurnOrCompaction reads the row the conversation's last turn or compaction left, whichever came later.
 func (s *Store) LastTurnOrCompaction(id string) (data []byte, err error) {
-	err = s.db.QueryRow("SELECT data FROM events WHERE conversation_id=? AND role IN ('done','compact') ORDER BY id DESC LIMIT 1", id).Scan(&data)
+	err = s.db.QueryRow("SELECT data FROM events WHERE conversation_id=? AND role IN ('done','compact','fresh') ORDER BY id DESC LIMIT 1", id).Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -30,6 +31,32 @@ func (e *Engine) Fork(ctx context.Context, id string, answer int64) (fork string
 	if err != nil {
 		return "", err
 	}
+	return e.fork(ctx, c, store.Fork{Answer: answer}, offset)
+}
+
+// Carry makes a conversation that goes on from all of another, which it compacts before the first request.
+func (e *Engine) Carry(ctx context.Context, id string) (fork string, err error) {
+	c, err := e.Store.Conversation(id)
+	if err != nil {
+		return "", err
+	}
+	if e.working(id) {
+		return "", errAtWork
+	}
+	if err := e.compactable(id); err != nil {
+		return "", err
+	}
+	answer, err := e.Store.LastAnswer(id)
+	if err != nil {
+		return "", err
+	}
+	return e.fork(ctx, c, store.Fork{Answer: answer, Carried: true}, 0)
+}
+
+var errAtWork = lang.Errorf("답이 끝난 뒤에 할 수 있습니다")
+
+// fork copies the transcript up to the answer at an offset, or with 0 all of it.
+func (e *Engine) fork(ctx context.Context, c store.Conversation, f store.Fork, offset int64) (id string, err error) {
 	// A long transcript takes a while, and the database waits for no copying.
 	dir, err := os.MkdirTemp(filepath.Dir(c.Dir), forkFolder)
 	if err != nil {
@@ -49,7 +76,7 @@ func (e *Engine) Fork(ctx context.Context, id string, answer int64) (fork string
 	if err != nil {
 		return "", err
 	}
-	return e.Store.Fork(c, answer, store.Part{Heard: part.Heard, Last: part.Last, At: part.At}, func(to string) error {
+	return e.Store.Fork(c, f, store.Part{Heard: part.Heard, Last: part.Last, At: part.At}, func(to string) error {
 		if err := clearFolder(to); err != nil {
 			return err
 		}

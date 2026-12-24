@@ -4,21 +4,30 @@ import type { Item, ToolCall } from './conversation'
 import { compact } from './detail'
 import { Icon } from './icons'
 import { modelLabel } from './ModelPicker'
+import { undoFresh } from './rewind'
 import { hideSecrets } from './Secret'
 import { Body, gravest } from './Steps'
 import { useRead } from './useRead'
 import { say } from './text'
+import { toastFailure } from './Toast'
 
 /** What a compaction kept of the work so far, in the model's words. */
-interface Memo {remaining: string[] | null; findings: string[] | null; blockers: string[] | null; decisions: string[] | null; discarded: string[] | null}
+interface Memo {keep?: string[]; remaining: string[] | null; findings: string[] | null; blockers: string[] | null; decisions: string[] | null; discarded: string[] | null}
 
 function Kept({path}: {path: string}) {
   const read = useRead<Memo>(path, 0), memo = read?.data
   if (read?.error) return <div className="kept" role="alert">{read.error}</div>
   if (!memo) return null
-  const parts = ([[say('남은 일'),memo.remaining],[say('알아낸 것'),memo.findings],[say('막힌 것'),memo.blockers],[say('정한 것'),memo.decisions],[say('버린 길'),memo.discarded]] as const)
+  const parts = ([[say('꼭 남길 것'),memo.keep],[say('남은 일'),memo.remaining],[say('알아낸 것'),memo.findings],[say('막힌 것'),memo.blockers],[say('정한 것'),memo.decisions],[say('버린 길'),memo.discarded]] as const)
     .filter(([,list]) => list?.length)
   return <div className="kept">{parts.length ? parts.map(([name,list]) => <Fragment key={name}><h4>{name}</h4><ul>{list!.map((x,i) => <li key={i}>{x}</li>)}</ul></Fragment>) : say('따로 적어 둔 것이 없습니다')}</div>
+}
+
+/** From where on the assistant does not know what stands above. */
+export function Fresh({item, conversation}: {item: Item; conversation: string}) {
+  const [busy,setBusy] = useState(false)
+  return <div className="anew"><span>{say('여기서부터 앞의 대화를 모르고 시작함')}</span>
+    {item.rewound!.open && <button type="button" className="btn" disabled={busy} onClick={() => {setBusy(true); void undoFresh(conversation,item.id).catch(toastFailure).finally(() => setBusy(false))}}>{say('실행 취소')}</button>}</div>
 }
 
 /** Where older messages gave way to the notes about them, which a click opens. */

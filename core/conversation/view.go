@@ -397,7 +397,7 @@ func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Eve
 		it.Delivered = at
 	case "task":
 		it.Task = data.Task
-	case "done", "compact", "switch", "rewind":
+	case "done", "compact", "switch", "rewind", "fresh":
 		err := e.line(c.ID, event, &it)
 		return it, err
 	case "notice":

@@ -17,8 +17,8 @@ func (e *Engine) line(id string, event store.Event, it *Item) (err error) {
 	switch event.Role {
 	case "done":
 		err = json.Unmarshal(event.Data, &it.Spent)
-	case "rewind":
-		err = it.wentBack(event.Data)
+	case "rewind", "fresh":
+		it.Rewound, err = e.wentBack(id, event)
 	case "switch":
 		err = json.Unmarshal(event.Data, &it.Switched)
 	case "compact":

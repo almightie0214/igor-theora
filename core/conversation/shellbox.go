@@ -22,6 +22,7 @@ type executor struct {
 	hostMu         sync.Mutex
 	host           *sandbox.Worker
 	hostDir        string
+	endHost        context.CancelFunc
 	folders        sync.Once
 	releaseFolders func()
 	l              *live
@@ -286,6 +287,7 @@ func (x *executor) shutdown() {
 	if x.host != nil {
 		x.endJobs(x.host, 0, sandbox.Result{Stopped: "closed"})
 		x.l.leftover(errors.Join(x.host.Close(), fileio.RemoveAll(x.hostDir)))
+		x.endHost()
 	}
 	if x.releaseFolders != nil {
 		x.releaseFolders()

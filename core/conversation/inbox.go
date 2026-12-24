@@ -81,9 +81,9 @@ func (l *live) due() (messages []session.Message, err error) {
 		return nil, err
 	case len(messages) > 0:
 		l.stopped = false
-	case l.packing:
-		l.packing, l.tidying = false, true
-		messages = []session.Message{{Compact: true}}
+	case l.packing.asked:
+		messages = []session.Message{{Compact: true, Text: l.packing.keep}}
+		l.packing, l.tidying = packing{}, true
 	default:
 		return nil, nil
 	}

@@ -73,8 +73,8 @@ type Engine struct {
 	cancel                  context.CancelFunc
 	mu                      sync.Mutex
 	active                  map[string]*live
-	halted                  map[string]bool // under mu; conversations that start no session for now, true when one was to start
-	packing                 map[string]bool // under mu; conversations to compact once a session runs again
+	halted                  map[string]bool    // under mu; conversations that start no session for now, true when one was to start
+	packing                 map[string]packing // under mu; conversations to compact once a session runs again
 	wg                      sync.WaitGroup
 	settings                sync.Mutex
 	rules                   *permission.Rules
@@ -143,10 +143,10 @@ type live struct {
 	// so words held for its end stay held.
 	preparing     bool
 	idle, stopped bool
-	state         string // the status last recorded
-	// packing: the person asked to compact, and the next request or the idle session does. tidying: the idle session does.
-	packing, tidying bool
-	context          *session.ContextSize // after the last response of this session
+	state         string               // the status last recorded
+	packing       packing              // the next request compacts, or the idle session
+	tidying       bool                 // the idle session does
+	context       *session.ContextSize // after the last response of this session
 
 	exec *executor // published and retired under live.mu
 }
@@ -217,7 +217,7 @@ func New(ctx context.Context, options Options) (*Engine, error) {
 	e.activeRecords = make(map[string]*shellBox)
 	e.retained = make(map[string]*repoGrants)
 	e.halted = make(map[string]bool)
-	e.packing = make(map[string]bool)
+	e.packing = make(map[string]packing)
 	e.staleFolders = make(map[string]bool)
 	e.reviews.runs = make(map[string]*reviewRun)
 	e.idleSeconds.Store(seconds)

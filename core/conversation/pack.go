@@ -1,7 +1,6 @@
 package conversation
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"path/filepath"
@@ -58,45 +57,63 @@ func (e *Engine) ContextParts(ctx context.Context, id string) (session.Transcrip
 	return session.ReadTranscript(ctx, filepath.Join(c.Dir, "transcript.jsonl"), false, back)
 }
 
+// packing is the person's wish to compact, and what the notes are to keep.
+type packing struct {
+	asked bool
+	keep  string
+}
+
 // Compact puts notes in the place of the older messages: at once when the conversation waits for the person, else
 // before its next request. later tells which.
-func (e *Engine) Compact(id string) (later bool, err error) {
+func (e *Engine) Compact(id, keep string) (later bool, err error) {
 	c, err := e.Store.Conversation(id)
 	if err != nil {
 		return false, err
 	}
-	if size, err := e.context(id); err != nil || size == nil {
-		return false, cmp.Or(err, lang.Errorf("압축할 대화가 없음"))
+	if err := e.compactable(id); err != nil {
+		return false, err
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	l := e.active[id]
 	if l == nil {
 		// A session starts with a word, so that a compaction does not go on with work that was cut.
-		e.packing[id] = true
+		e.packing[id] = packing{true, keep}
 		return true, nil
 	}
 	l.mu.Lock()
-	l.packing, later = true, !l.idle
+	l.packing, later = packing{true, keep}, !l.idle
 	l.mu.Unlock()
 	e.wakeLocked(c)
 	return later, nil
 }
 
-func (l *live) compactAsked() bool {
+// compactable refuses a conversation that Theora keeps no messages of to compact: a CLI keeps its own.
+func (e *Engine) compactable(id string) error {
+	size, err := e.context(id)
+	if err == nil && size == nil {
+		err = lang.Errorf("압축할 대화가 없음")
+	}
+	return err
+}
+
+func (l *live) compactAsked() (bool, string) {
 	l.mu.Lock()
-	defer l.mu.Unlock()
-	asked := l.packing
-	l.packing = false
-	return asked
+	wish := l.packing
+	l.packing = packing{}
+	l.mu.Unlock()
+	if !wish.asked {
+		var err error
+		wish.asked, err = l.Store.CompactsFirst(l.c.ID)
+		l.recorded(err)
+	}
+	return wish.asked, wish.keep
 }
 
 func (l *live) compacting() {
 	l.mu.Lock()
 	l.progress.Compacting = true
-	if l.tidying {
-		l.status("working", "컨텍스트 압축 중")
-	}
+	l.status("working", "컨텍스트 압축 중") // Also when it comes before the first request of a turn.
 	l.mu.Unlock()
 	l.progressChanged()
 }

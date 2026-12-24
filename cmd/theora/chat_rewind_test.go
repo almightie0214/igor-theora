@@ -82,7 +82,7 @@ func TestChatRewind(t *testing.T) {
 	covering.reply <- using(testdir.Text("Covered."), 40000, 0, 10)
 	s.chatFinish(cloth)
 
-	s.call("POST", s.path+"/compact", nil, 200)
+	s.call("POST", s.path+"/compact", map[string]any{}, 200)
 	receive(t, provider, s.events, "notes").reply <- notes("Covers are cloth.")
 	waitConsole(t, s.events, "the compaction", func() bool { v := s.view(s.path); return v.Status == "idle" && len(lines(v, "compact")) == 1 })
 	const press, leather = "Press it.", "Cover it in leather."

@@ -113,7 +113,7 @@ func (seg segment) summary(path string) string {
 		name    string
 		entries []string
 	}{
-		{"남은 일", seg.Note.Remaining}, {"안 닫힌 지적", seg.Note.Findings}, {"막힌 것", seg.Note.Blockers}, {"버린 접근", seg.Note.Discarded}, {"지킬 결정", seg.Note.Decisions},
+		{"꼭 남길 것", seg.Note.Keep}, {"남은 일", seg.Note.Remaining}, {"안 닫힌 지적", seg.Note.Findings}, {"막힌 것", seg.Note.Blockers}, {"버린 접근", seg.Note.Discarded}, {"지킬 결정", seg.Note.Decisions},
 	} {
 		for _, v := range part.entries {
 			fmt.Fprintf(&b, "%s: %s\n", part.name, oneLine(v))
