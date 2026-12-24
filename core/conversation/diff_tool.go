@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"os/exec"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/gitops"
@@ -47,9 +46,6 @@ func (e *Engine) CompareOutside(ctx context.Context, id, path string) (git strin
 		return "", nil, err
 	}
 	dir := d.(*gitChanges).dir
-	if err = gitops.CheckPrograms(ctx, dir); err != nil {
-		return "", nil, err
-	}
 	name, window, err := diffTool(ctx, dir)
 	if err != nil {
 		return "", nil, err
@@ -57,12 +53,13 @@ func (e *Engine) CompareOutside(ctx context.Context, id, path string) (git strin
 	if name == "" {
 		return "", nil, lang.Errorf("Git 설정에 비교 도구(diff.tool)가 없습니다")
 	}
-	if git, err = exec.LookPath("git"); err != nil {
-		return "", nil, err
-	}
 	args = []string{"-C", dir, "--literal-pathspecs", "difftool", "--no-prompt", "--ignore-submodules=dirty"}
 	if window {
 		args = append(args, "--gui")
 	}
-	return git, append(args, "HEAD", "--", path), nil
+	cmd, err := gitops.ProjectCommand(ctx, dir, append(args, "HEAD", "--", path)...)
+	if err != nil {
+		return "", nil, err
+	}
+	return cmd.Path, cmd.Args[1:], nil
 }
