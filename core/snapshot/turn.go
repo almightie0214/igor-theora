@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -38,14 +39,11 @@ func (r *Repo) CaptureTurn(ctx context.Context, seq int) (Turn, error) {
 		return t, lang.Errorf("Git 작업 폴더 형식 오류")
 	}
 	t.GitDir, t.CommonDir, t.Format = lines[0], lines[1], lines[2]
-	head, readErr := os.ReadFile(filepath.Join(t.GitDir, "HEAD"))
+	branch, readErr := headBranch(t.GitDir)
 	if readErr != nil {
 		return t, readErr
 	}
-	ref := strings.TrimSpace(string(head))
-	if target, ok := strings.CutPrefix(ref, "ref: "); ok {
-		t.Branch = target
-	} else if err != nil {
+	if t.Branch = branch; branch == "" && err != nil {
 		return t, err
 	}
 	store, err := r.refStore(ctx, t.Format)
@@ -62,6 +60,16 @@ func (r *Repo) CaptureTurn(ctx context.Context, seq int) (Turn, error) {
 	}
 	t.Tree, err = r.Snapshot(ctx)
 	return t, err
+}
+
+// headBranch names the branch a checkout is on, none when its HEAD is detached.
+func headBranch(gitDir string) (string, error) {
+	head, err := os.ReadFile(filepath.Join(gitDir, "HEAD"))
+	branch, ok := strings.CutPrefix(strings.TrimSpace(string(head)), "ref: ")
+	if !ok {
+		branch = ""
+	}
+	return branch, err
 }
 
 // uploadPack also shows refs that the source's configuration hides from
@@ -132,6 +140,7 @@ func (r *Repo) DropTurn(ctx context.Context, seq int) error {
 	return errors.Join(errs...)
 }
 
+// RestoreTurn puts the files, HEAD and refs back as they were. Of the refs it leaves those that spared names.
 func (r *Repo) RestoreTurn(ctx context.Context, seq int, t Turn) error {
 	if fileio.NormalizedPath(r.work) != fileio.NormalizedPath(t.Work) {
 		return lang.Errorf("작업 폴더의 실제 경로가 바뀜: %s", r.work)
@@ -139,7 +148,8 @@ func (r *Repo) RestoreTurn(ctx context.Context, seq int, t Turn) error {
 	if err := checkID(t.Tree); err != nil {
 		return err
 	}
-	if err := r.restoreGitDir(ctx, t); err != nil {
+	remade, err := r.restoreGitDir(ctx, t)
+	if err != nil {
 		return err
 	}
 	if err := r.checkTrusted(ctx, t); err != nil {
@@ -150,7 +160,16 @@ func (r *Repo) RestoreTurn(ctx context.Context, seq int, t Turn) error {
 		return err
 	}
 	prefix := strconv.Itoa(seq)
+	var spared []string
+	if !remade { // Of a repository that is gone, all comes back.
+		if spared, err = r.spared(ctx, store, prefix, t); err != nil {
+			return err
+		}
+	}
 	args := []string{"fetch", "--quiet", r.uploadPack(), "--atomic", "--prune", "--update-head-ok", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--", store.dir, "+refs/turns/" + prefix + "/*:refs/*"}
+	for _, name := range spared {
+		args = append(args, "^refs/turns/"+prefix+"/"+name)
+	}
 	if t.Head != "" {
 		args = append(args, "refs/turn-heads/"+prefix)
 	}
@@ -172,6 +191,48 @@ func (r *Repo) RestoreTurn(ctx context.Context, seq int, t Turn) error {
 		return lang.Errorf("브랜치·ref·HEAD·인덱스는 되돌렸고 파일은 다 되돌리지 못함: %w", err)
 	}
 	return nil
+}
+
+// spared names, without their refs/, the refs that belong to more than this checkout, so that a restore neither moves nor
+// deletes them: what the person put aside with git stash, whose list is in no ref and would be lost; what the remotes
+// have; the branches that other checkouts are on; and those of Theora's own checkouts. The branch that this one is on, and
+// the one it goes back to, are its own.
+func (r *Repo) spared(ctx context.Context, store *Repo, prefix string, t Turn) ([]string, error) {
+	on, err := headBranch(t.GitDir)
+	if err != nil {
+		return nil, err
+	}
+	list, err := readWorktreeGit(ctx, r.work, nil, "worktree", "list", "--porcelain")
+	if err != nil {
+		return nil, err
+	}
+	names := []string{"stash", "remotes/*"}
+	folder, own := "", false
+	for line := range strings.Lines(string(list)) {
+		key, value, _ := strings.Cut(strings.TrimSpace(line), " ")
+		switch {
+		case key == "worktree":
+			folder = value
+		case key != "branch":
+		case value == on && !own:
+			own = true
+		case value == t.Branch:
+			return nil, lang.Errorf("돌아갈 브랜치 %s을 다른 작업 폴더가 쓰고 있어 되돌리지 않았습니다: %s", strings.TrimPrefix(value, "refs/heads/"), folder)
+		default:
+			names = append(names, strings.TrimPrefix(value, "refs/"))
+		}
+	}
+	here, err := readWorktreeGit(ctx, r.work, nil, "for-each-ref", "--format=%(refname:lstrip=1)", "refs/heads/theora/")
+	if err != nil {
+		return nil, err
+	}
+	saved, err := store.output(ctx, "for-each-ref", "--format=%(refname:lstrip=3)", "refs/turns/"+prefix+"/heads/theora/")
+	for name := range strings.FieldsSeq(string(here) + "\n" + string(saved)) {
+		if ref := "refs/" + name; ref != on && ref != t.Branch && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return names, err
 }
 
 // checkTrusted asks the person's Git whether it still trusts the checkout. The
@@ -214,40 +275,41 @@ func (r *Repo) projectGit(ctx context.Context, t Turn, args ...string) error {
 	return nil
 }
 
-func (r *Repo) restoreGitDir(ctx context.Context, t Turn) error {
+// restoreGitDir tells whether it made the repository anew.
+func (r *Repo) restoreGitDir(ctx context.Context, t Turn) (remade bool, err error) {
 	dot := filepath.Join(r.work, ".git")
 	linked := fileio.NormalizedPath(t.GitDir) != fileio.NormalizedPath(dot)
 	info, err := os.Lstat(dot)
 	if err == nil {
 		if info.IsDir() == linked || !info.IsDir() && !info.Mode().IsRegular() {
-			return lang.Errorf("Git 폴더가 바뀜: %s", dot)
+			return false, lang.Errorf("Git 폴더가 바뀜: %s", dot)
 		}
 		if linked {
 			pointer, err := os.ReadFile(dot)
 			if err != nil {
-				return err
+				return false, err
 			}
 			dest, ok := strings.CutPrefix(strings.TrimSpace(string(pointer)), "gitdir: ")
 			if !filepath.IsAbs(dest) {
 				dest = filepath.Join(r.work, dest)
 			}
 			if !ok || fileio.NormalizedPath(dest) != fileio.NormalizedPath(t.GitDir) {
-				return lang.Errorf("Git 연결이 바뀜: %s", dot)
+				return false, lang.Errorf("Git 연결이 바뀜: %s", dot)
 			}
 		}
 		return r.repairGitDir(ctx, t)
 	}
 	if !errors.Is(err, os.ErrNotExist) {
-		return err
+		return false, err
 	}
 	if linked {
 		if _, err := os.Stat(t.GitDir); err != nil {
-			return err
+			return false, err
 		}
-		if err := r.repairGitDir(ctx, t); err != nil {
-			return err
+		if _, err := r.repairGitDir(ctx, t); err != nil {
+			return false, err
 		}
-		return fileio.WriteFile(dot, []byte("gitdir: "+filepath.ToSlash(t.GitDir)+"\n"), 0600)
+		return false, fileio.WriteFile(dot, []byte("gitdir: "+filepath.ToSlash(t.GitDir)+"\n"), 0600)
 	}
 	return r.repairGitDir(ctx, t)
 }

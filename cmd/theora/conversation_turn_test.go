@@ -371,11 +371,28 @@ func TestSRTConversationRestoreHead(t *testing.T) {
 	git("checkout", "--force", "--detach", "main")
 	git("commit", "--allow-empty", "-m", "detached")
 	head := git("rev-parse", "HEAD")
+	git("branch", "theora/task")
+	git("update-ref", "refs/remotes/origin/main", head)
+	other := filepath.Join(testdir.New(t), "other")
+	var put, elsewhere string
 	restore("Detached commit", func() {
 		git("checkout", "main")
 		git("branch", "later")
+		testdir.Write(t, filepath.Join(c.repo, "note"), "put aside by the person")
+		git("stash", "push", "--include-untracked")
+		put = git("rev-parse", "stash@{0}")
+		git("worktree", "add", "-b", "elsewhere", other)
+		if _, err := testdir.Git(other, "commit", "--allow-empty", "-m", "elsewhere"); err != nil {
+			t.Fatal(err)
+		}
+		elsewhere = git("rev-parse", "elsewhere")
+		git("update-ref", "refs/remotes/origin/main", elsewhere)
+		git("branch", "--force", "theora/task", elsewhere)
 	})
 	checkRefs(t, c.repo, head, "HEAD")
+	// What is not of this folder alone stays: what the person put aside, what a remote has, and the work of other folders.
+	checkRefs(t, c.repo, put, "stash@{0}")
+	checkRefs(t, c.repo, elsewhere, "elsewhere", "theora/task", "refs/remotes/origin/main")
 	if got := git("rev-parse", "--abbrev-ref", "HEAD"); got != "HEAD" {
 		t.Fatal(got)
 	}

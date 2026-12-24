@@ -935,6 +935,7 @@
   "도표 “{words}”": "Diagram “{words}”",
   "도표를 그리는 화면을 열지 못했습니다": "Couldn't open the page that draws diagrams",
   "도표를 그리지 못함 · {error}": "Couldn't draw the diagram · {error}",
+  "돌아갈 브랜치 %s을 다른 작업 폴더가 쓰고 있어 되돌리지 않았습니다: %s": "The branch to go back to, %s, is in use in another folder, so nothing was restored: %s",
   "동작": "Actions",
   "동작 찾기": "Find action",
   "되돌렸습니다 · {file}": "Reverted · {file}",
