@@ -106,7 +106,6 @@ type Engine struct {
 	attention   map[string]Attention // what each live item was last told to show
 	alarm       *time.Timer          // for the conversation put off until the earliest time
 	rewording   rewording
-	idleSeconds atomic.Int64
 	commits     commits
 	reviews     reviews
 	jobSeq      atomic.Uint64 // numbers background commands across sessions
@@ -211,10 +210,6 @@ func New(ctx context.Context, options Options) (*Engine, error) {
 	if err := options.Store.EndLeftTurns(func(t store.LeftTurn) (string, any) { return options.leftTurn(ctx, t) }); err != nil {
 		return nil, err
 	}
-	seconds, err := options.Store.SandboxIdleSeconds()
-	if err != nil {
-		return nil, err
-	}
 	ctx, cancel := context.WithCancel(ctx)
 	e := &Engine{Options: options, ctx: ctx, cancel: cancel, active: make(map[string]*live), heads: make(map[string]string), boxes: make(map[string]int),
 		terms: terminals{tabs: map[string][]*TerminalTab{}, last: map[string]int{}, run: rand.Text()}}
@@ -226,7 +221,7 @@ func New(ctx context.Context, options Options) (*Engine, error) {
 	e.packing = make(map[string]packing)
 	e.staleFolders = make(map[string]bool)
 	e.reviews.runs = make(map[string]*reviewRun)
-	e.idleSeconds.Store(seconds)
+	var err error
 	if e.attention, err = e.readAttention(nil); err != nil {
 		return nil, err
 	}

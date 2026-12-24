@@ -3,8 +3,6 @@ package conversation
 import (
 	"context"
 	"fmt"
-	"math"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -153,29 +151,4 @@ func (e *Engine) AddRule(rule permission.Rule) error {
 }
 func (e *Engine) DeleteRule(n int, expected permission.Rule) error {
 	return e.changeRule(func(r *permission.Rules) error { return r.Delete(n, expected) })
-}
-
-func (e *Engine) SetSandboxIdleSeconds(seconds int64) error {
-	if seconds < 1 || seconds > math.MaxInt64/int64(time.Second) {
-		return lang.Errorf("대기 시간은 1초 이상이어야 합니다")
-	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if err := e.Store.SetSandboxIdleSeconds(seconds); err != nil {
-		return err
-	}
-	e.idleSeconds.Store(seconds)
-	for _, l := range e.active {
-		l.mu.Lock()
-		if x := l.exec; x != nil {
-			for _, b := range x.boxes {
-				if b.timer != nil {
-					b.disarm()
-					x.armLocked(b)
-				}
-			}
-		}
-		l.mu.Unlock()
-	}
-	return nil
 }

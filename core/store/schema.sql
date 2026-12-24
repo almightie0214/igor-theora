@@ -18,16 +18,6 @@ CREATE TABLE IF NOT EXISTS item_sequences (
     last_number INTEGER NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS sandbox_settings (
-    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
-    idle_seconds INTEGER NOT NULL CHECK(idle_seconds>0)
-);
-
-CREATE TABLE IF NOT EXISTS archive_settings (
-    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
-    days INTEGER NOT NULL CHECK(days>0)
-);
-
 CREATE TABLE IF NOT EXISTS tasks (
     id TEXT PRIMARY KEY NOT NULL,
     repo TEXT NOT NULL,

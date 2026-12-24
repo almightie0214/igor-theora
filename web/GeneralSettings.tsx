@@ -3,33 +3,14 @@ import { errorText, request } from './api'
 import { keyName } from './actions'
 import { LiveMarkdown } from './Markdown'
 import { usePreferences, workLevels, type Preferences } from './preferences'
-import { useRead } from './useRead'
 import './settings.css'
 import { DesktopSettings } from './DesktopSettings'
-import { language, say, sayWith } from './text'
-
-function RetentionDays({days, save}: {days: number; save: (days: number) => Promise<void>}) {
-  const [enabled, setEnabled] = useState(days > 0)
-  const [value, setValue] = useState(String(days || 30))
-  const [busy, setBusy] = useState(false)
-  const next = enabled ? Number(value) : 0
-  return <form className="s-row archive-days" onSubmit={async e => {
-    e.preventDefault()
-    setBusy(true)
-    try { await save(next) } finally { setBusy(false) }
-  }}>
-    <label className="archive-auto">{say('자동 정리')}<input type="checkbox" aria-label={say('자동 정리')} checked={enabled} disabled={busy}
-      onChange={e => setEnabled(e.target.checked)}/></label>
-    {enabled && <label className="s-muted">{sayWith('보관 후 {days}일 뒤 지움', {days: <input type="number" aria-label={say('보관 일수')} min="1" step="1" required
-      value={value} disabled={busy} onChange={e => setValue(e.target.value)}/>})}</label>}
-    {next !== days && <button className="s-text" disabled={busy}>{say('저장')}</button>}
-  </form>
-}
+import { ConfirmAction } from './Modal'
+import { language, say } from './text'
 
 /** The screen, the conversations, and what is put away or deleted by itself. */
-export function GeneralSettings({version, refresh}: {version: number; refresh: () => void}) {
+export function GeneralSettings() {
   const preferences = usePreferences()
-  const sandbox = useRead<{idle_seconds: number}>('/api/sandbox/settings', version)
   return <>
     <section className="s-group"><div className="s-head"><h2>{say('화면')}</h2></div>
       {preferences.error && <p role="alert" className="banner err">{preferences.error}</p>}
@@ -41,28 +22,38 @@ export function GeneralSettings({version, refresh}: {version: number; refresh: (
     </section>
     <ChatSettings/>
     <DesktopSettings/>
-    <section className="s-group"><div className="s-head"><h2>{say('대화 샌드박스')}</h2></div>
-      {sandbox?.error && <p role="alert" className="banner err">{sandbox.error}</p>}
-      {sandbox?.data && <SandboxIdle key={sandbox.data.idle_seconds} seconds={sandbox.data.idle_seconds} refresh={refresh}/>}
-    </section>
-    <Cleanup version={version} refresh={refresh}/>
+    <Cleanup/>
   </>
 }
 
-function Cleanup({version, refresh}: {version: number; refresh: () => void}) {
-  const archives = useRead<{days: number}>('/api/archives', version)
-  const [error, setError] = useState('')
-  const days = archives?.data?.days
+function Cleanup() {
   return <section className="s-group"><div className="s-head"><h2>{say('정리와 전원')}</h2></div>
     <Choice name={say('열지 않은 대화 보관')} of="archive_after" choices={[[0, say('안 함')], ...([7, 14, 30] as const).map(n => [n, say('{n}일', {n})] as [typeof n, string])]}/>
+    <DeleteAfter/>
     <Choice name={say('작업 중 PC가 잠들지 않게')} of="awake" choices={[['power', say('전원 연결 때만')], ['always', say('늘')], ['never', say('안 함')]]}/>
-    {(error || archives?.error) && <p role="alert" className="banner err">{error || archives?.error}</p>}
-    {days !== undefined && <RetentionDays key={days} days={days} save={async next => {
-      setError('')
-      try { await request('/api/archives/settings', {days: next}, undefined, 'PUT'); refresh() }
-      catch (err) { setError(errorText(err)) }
-    }}/>}
   </section>
+}
+
+/** Archives that are older than what the person picks go at once, so these are counted and asked for first. */
+function DeleteAfter() {
+  const {delete_after: days, save} = usePreferences()
+  const [old, setOld] = useState<{days: Preferences['delete_after']; count: number}>()
+  const [error, setError] = useState('')
+  async function choose(next: Preferences['delete_after']) {
+    setError('')
+    try {
+      const count = next && (await request<{archived_at: string}[]>('/api/archives')).filter(i => Date.now() - Date.parse(i.archived_at) >= next * 864e5).length
+      if (count) setOld({days: next, count})
+      else void save({delete_after: next})
+    } catch (e) { setError(errorText(e)) }
+  }
+  return <><div className="s-row">{say('보관본 지우기')}<div className="s-seg s-end" role="group" aria-label={say('보관본 지우기')}>
+    {([[0, say('안 함')], [30, say('{n}일', {n: 30})], [90, say('{n}일', {n: 90})], [365, say('1년')]] as const).map(([value, label]) =>
+      <button key={value} aria-pressed={days === value} onClick={() => void choose(value)}>{label}</button>)}</div></div>
+    {error && <p role="alert">{error}</p>}
+    {old && <ConfirmAction title={say('보관본 {n}개를 지울까요?', {n: old.count})} action="delete" label={say('지우고 저장')} close={() => setOld(undefined)}
+      description={<p>{say('{n}일이 지난 보관본 {c}개가 지금 지워집니다. 되돌릴 수 없습니다.', {n: old.days, c: old.count})}</p>} confirm={() => void save({delete_after: old.days})}/>}
+  </>
 }
 
 const sample = say('이렇게 **나타납니다**. 문장이 끝날 때까지 `기호`가 번쩍이지 않습니다.') + '\n\n' + say('다음 문단은 이어서 나옵니다.')
@@ -93,24 +84,4 @@ function ChatSettings() {
     {check(say('코드 줄바꿈'), wrap, wrap => void save({wrap}))}
     <AnswerPreview key={reveal + smooth}/>
   </section>
-}
-
-function SandboxIdle({seconds, refresh}: {seconds: number; refresh: () => void}) {
-  const [value, setValue] = useState(String(seconds))
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  return <form className="s-row archive-days" onSubmit={async e => {
-    e.preventDefault()
-    setBusy(true)
-    setError('')
-    try { await request('/api/sandbox/settings', {idle_seconds: Number(value)}, undefined, 'PUT'); refresh() }
-    catch (e) { setError(errorText(e)) }
-    finally { setBusy(false) }
-  }}>
-    {say('마지막 명령 후 닫기')}<label className="s-end"><input type="number" required min="1" step="1" aria-label={say('샌드박스 대기 시간(초)')}
-      value={value} disabled={busy} onChange={e => setValue(e.target.value)}/>{say('초')}</label>
-    {Number(value) > 0 && Number(value) % 60 === 0 && <small>{say('{value}분', {value: Number(value) / 60})}</small>}
-    {Number(value) !== seconds && <button className="s-text" disabled={busy}>{say('저장')}</button>}
-    {error && <span role="alert">{error}</span>}
-  </form>
 }

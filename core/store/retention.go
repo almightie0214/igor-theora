@@ -54,21 +54,6 @@ func (s *Store) DeleteArchived(id string) error {
 	})
 }
 
-func (s *Store) ArchiveDays() (int, error) {
-	var days int
-	err := s.db.QueryRow("SELECT coalesce((SELECT days FROM archive_settings),0)").Scan(&days)
-	return days, err
-}
-
-func (s *Store) SetArchiveDays(days int) error {
-	if days == 0 {
-		_, err := s.exec("DELETE FROM archive_settings")
-		return err
-	}
-	_, err := s.exec("INSERT INTO archive_settings VALUES(1,?) ON CONFLICT(singleton) DO UPDATE SET days=excluded.days", days)
-	return err
-}
-
 // SQLite reuses checkpointed frames while a console connection stays open. Reclaim
 // the high-water allocation at maintenance time without capping the writer.
 func (s *Store) Checkpoint() error {

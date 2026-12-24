@@ -1116,7 +1116,7 @@ it('보관함과 고른 대화에서 지우기 전에 이름을 보이고 확인
   conversation({id: 'busy', title: '물 주는 중', status: 'working'})
   conversation({id: 'winter', title: '겨울'})
   reply('/api/archives', (options: RequestInit) => {
-    if (options.method !== 'POST') return Response.json({items: stored, days: 30})
+    if (options.method !== 'POST') return Response.json(stored)
     // It began to work after the person was asked.
     return Response.json({done: JSON.parse(String(options.body)).ids.filter((id: string) => id !== 'busy')})
   })

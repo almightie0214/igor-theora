@@ -43,11 +43,10 @@ type consoleAPI struct {
 	judgeProblems          judge.Problems
 	providerClient         *http.Client
 	retaining              map[string]*itemLock
-	archivePolicyMu        sync.Mutex
 	retentionErr           error
 	portErr                error
 	rolesMu                sync.Mutex
-	consoleSettingsMu      sync.Mutex
+	consoleSettingsMu      sync.Mutex // also from reading how long archives are kept until one is deleted
 	wg                     sync.WaitGroup
 	catalogMu              sync.Mutex
 	catalogJobs            map[string]*catalogJob

@@ -498,7 +498,7 @@ function App({desktop}: {desktop: boolean}) {
           settingsPage === 'mcp' ? <McpSettings version={settingsVersion}/> :
           settingsPage === 'skills' ? <SkillSettings version={settingsVersion}/> :
           settingsPage === 'notify' ? <NotifySettings/> :
-          <GeneralSettings version={resetVersion+archiveVersion} refresh={refreshArchives}/>}
+          <GeneralSettings/>}
       </Guard></SettingsModal>}
       {over && <Guard name={over === 'keys' || over === 'guide' ? say('도움말') : say('찾기')} of={over} close={() => setOver('')}><Suspense fallback={null}>{over === 'keys' || over === 'guide' ? <Help tab={over} choose={setOver} ask={ask} close={() => setOver('')}/> :
         over === 'projects' ? <Projects projects={projects?.data || []} chosen={project} none={{name: say('모든 프로젝트'), icon: 'folders'}} pick={selectProject} close={() => setOver('')}/> :

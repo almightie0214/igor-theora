@@ -10,6 +10,8 @@ import (
 	"path"
 	"strings"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/config"
 )
 
 //go:embed all:console/dist
@@ -49,7 +51,7 @@ func (a *consoleAPI) serveConsoleFile(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		name = index
 		// The first paint already has the chosen language and theme. Without a class the page follows the system.
-		choices, _ := a.consoleChoices() // the settings request the page makes shows why a file cannot be read
+		choices, _ := config.ReadConsole(a.home) // the settings request the page makes shows why a file cannot be read
 		tag := `lang="` + string(choices.Language) + `"`
 		if choices.Theme != "system" {
 			tag += ` class="` + choices.Theme + `"`

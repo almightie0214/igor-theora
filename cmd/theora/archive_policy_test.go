@@ -129,10 +129,10 @@ func TestSRTConsoleArchivesInactiveItems(t *testing.T) {
 	}
 	c = restartDuringArchive(t, j, model, repo, other, recent, run, oneArchivePath(t, j.home, "projects", "*", "runs", second.id+"-*"))
 	c.waitResult("automatic archive and Git cleanup", func() bool {
-		var state struct{ Items []struct{ ID string } }
-		c.get("/api/archives", &state)
+		var items []struct{ ID string }
+		c.get("/api/archives", &items)
 		var archived []string
-		for _, item := range state.Items {
+		for _, item := range items {
 			archived = append(archived, item.ID)
 		}
 		if !slices.Contains(archived, second.id) || !slices.Contains(archived, chat) {
@@ -340,44 +340,36 @@ func TestConsoleArchiveExpiry(t *testing.T) {
 	for _, id := range ids {
 		c.call("POST", "/api/tasks/"+id+"/archive", nil, 200)
 	}
-	policyAge(t, db, "archived_at", ids[0], 8)
+	policyAge(t, db, "archived_at", ids[0], 31)
 	policyAge(t, db, "archived_at", ids[1], 3)
 	c.stop()
 	c = startConsole(t, home, profile, "")
-	var settings struct {
-		Days  int
-		Items []struct {
-			ID         string
-			ArchivedAt string `json:"archived_at"`
-		}
+	var items []struct {
+		ID         string
+		ArchivedAt string `json:"archived_at"`
 	}
-	c.get("/api/archives", &settings)
-	if settings.Days != 0 || len(settings.Items) != 5 {
-		t.Fatalf("default archive settings: %+v", settings)
+	c.get("/api/archives", &items)
+	if len(items) != 5 {
+		t.Fatalf("archives kept by default: %+v", items)
 	}
-	for _, item := range settings.Items {
+	for _, item := range items {
 		at, err := time.Parse(time.RFC3339Nano, item.ArchivedAt)
-		if err != nil || (item.ID == ids[0]) != (time.Since(at) > 7*24*time.Hour) {
+		if err != nil || (item.ID == ids[0]) != (time.Since(at) > 30*24*time.Hour) {
 			t.Fatalf("archive %s: archived at %q", item.ID, item.ArchivedAt)
 		}
 	}
 	checkArchivePacks(t, home, ids...)
-	c.call("PUT", "/api/archives/settings", map[string]int{"days": 7}, 200)
+	c.call("PUT", "/api/settings/console", map[string]int{"delete_after": 30}, 200)
 	checkArchivePacks(t, home, ids[1:]...)
 	checkPolicyList(t, c, "/api/tasks", map[string]bool{ids[1]: true, ids[2]: true, ids[3]: true, ids[4]: true})
-	policyAge(t, db, "archived_at", ids[1], 8)
+	policyAge(t, db, "archived_at", ids[1], 31)
 	c.stop()
 	c = startConsole(t, home, profile, "")
 	c.waitResult("expired archive removal", func() bool {
-		var state struct{ Items []struct{ ID string } }
-		c.get("/api/archives", &state)
-		return len(state.Items) == 3
+		c.get("/api/archives", &items)
+		return len(items) == 3
 	})
 	checkArchivePacks(t, home, ids[2:]...)
-	c.get("/api/archives", &settings)
-	if settings.Days != 7 {
-		t.Fatalf("saved archive age: %d", settings.Days)
-	}
 	c.call("POST", "/api/archives/delete", map[string][]string{"ids": {ids[2]}}, 200)
 	checkArchivePacks(t, home, ids[3:]...)
 	checkPolicyList(t, c, "/api/tasks", map[string]bool{ids[3]: true, ids[4]: true})

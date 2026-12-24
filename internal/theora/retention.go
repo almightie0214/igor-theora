@@ -81,7 +81,6 @@ func (a *consoleAPI) archiveRoutes(mux *http.ServeMux) {
 		"POST /api/tasks/{id}/archive":         a.whenReady(a.archiveRequest),
 		"POST /api/conversations/{id}/archive": a.whenReady(a.archiveRequest),
 		"GET /api/archives":                    a.archives,
-		"PUT /api/archives/settings":           a.archiveSettings,
 		"POST /api/archives": a.whenReady(a.changeArchives(func(ctx context.Context, item store.ArchiveItem) (int, error) {
 			return a.archiveItem(ctx, item, false)
 		})),
@@ -129,10 +128,6 @@ func (a *consoleAPI) changeArchives(change func(context.Context, store.ArchiveIt
 }
 
 func (a *consoleAPI) archives(r *http.Request) (any, error) {
-	days, err := a.db.ArchiveDays()
-	if err != nil {
-		return nil, err
-	}
 	rows, err := a.db.RetentionItems()
 	if err != nil {
 		return nil, err
@@ -147,7 +142,7 @@ func (a *consoleAPI) archives(r *http.Request) (any, error) {
 		}
 		items = append(items, archivedEntry{row.ID, row.Title, row.Repo, archiveKind(row.ID), row.ArchivedAt})
 	}
-	return map[string]any{"items": items, "days": days}, nil
+	return items, nil
 }
 
 func (a *consoleAPI) archiveRequest(r *http.Request) (any, error) {
@@ -248,25 +243,6 @@ func (a *consoleAPI) open(fn endpoint) endpoint {
 		}
 		return fn(r)
 	}
-}
-func (a *consoleAPI) archiveSettings(r *http.Request) (any, error) {
-	var body struct {
-		Days *int `json:"days"`
-	}
-	if err := decode(r, &body, 1024); err != nil {
-		return nil, err
-	}
-	if body.Days == nil || *body.Days < 0 {
-		return nil, &apiError{400, lang.Errorf("0 이상의 보관 일수가 필요합니다")}
-	}
-	a.archivePolicyMu.Lock()
-	err := a.db.SetArchiveDays(*body.Days)
-	a.archivePolicyMu.Unlock()
-	if err != nil {
-		return nil, err
-	}
-	defer a.settingsChanged()
-	return okResult(a.sweepItems(r.Context(), false))
 }
 
 func (a *consoleAPI) deleteArchives(r *http.Request) (any, error) {
@@ -398,22 +374,20 @@ func (a *consoleAPI) retain(ctx context.Context, p archivePaths, item store.Arch
 	}
 	return nil
 }
+
+// expire deletes nothing while the settings cannot be read. The sweep of the day tells that they cannot.
 func (a *consoleAPI) expire(p archivePaths, item store.ArchiveItem) error {
-	at := item.ArchivedAt
-	a.archivePolicyMu.Lock()
-	defer a.archivePolicyMu.Unlock()
-	days, err := a.db.ArchiveDays()
-	if err != nil {
-		return err
-	}
-	if days == 0 {
+	a.consoleSettingsMu.Lock()
+	defer a.consoleSettingsMu.Unlock()
+	console, err := config.ReadConsole(a.home)
+	if err != nil || console.DeleteAfter == 0 {
 		return nil
 	}
-	archived, err := time.Parse(time.RFC3339Nano, at)
+	archived, err := time.Parse(time.RFC3339Nano, item.ArchivedAt)
 	if err != nil {
 		return err
 	}
-	if int(time.Since(archived)/(24*time.Hour)) >= days {
+	if int(time.Since(archived)/(24*time.Hour)) >= console.DeleteAfter {
 		return a.discard(p, item)
 	}
 	return nil

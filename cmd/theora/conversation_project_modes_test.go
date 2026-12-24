@@ -55,16 +55,6 @@ func TestConversationInheritsLatestDefaults(t *testing.T) {
 	}
 
 	defaults("default", nil)
-	const settings = "/api/sandbox/settings"
-	var sandbox struct {
-		Seconds int `json:"idle_seconds"`
-	}
-	c.get(settings, &sandbox)
-	if sandbox.Seconds != 600 {
-		t.Fatal(sandbox)
-	}
-	c.call("PUT", settings, map[string]int{"idle_seconds": 0}, 400)
-	c.call("PUT", settings, map[string]int{"idle_seconds": 35}, 200)
 	firstRepo, otherRepo := projectRepo(t), projectRepo(t)
 	c.call("POST", "/api/conversations", map[string]string{"repo": firstRepo, "text": "Hello"}, 400)
 	first := open(firstRepo, "", "default")
@@ -94,10 +84,6 @@ func TestConversationInheritsLatestDefaults(t *testing.T) {
 	c.stop()
 	c = startConsole(t, home, profile, model)
 	c.waitCleanup()
-	c.get(settings, &sandbox)
-	if sandbox.Seconds != 35 {
-		t.Fatal(sandbox)
-	}
 	c.call("POST", last+"/archive", nil, 200)
 	defaults("full", &chat)
 	c.call("DELETE", "/api/accounts/openai", nil, 200)

@@ -107,7 +107,7 @@ func checkNoticeDuringArchive(t *testing.T, publish bool) {
 	// An ACL restore can open the file and break the oplock before the
 	// archive reaches it. Let the worker exit with the repository grant
 	// still held, so the archive itself triggers the break.
-	c.call("PUT", "/api/sandbox/settings", map[string]int{"idle_seconds": 1}, 200)
+	c.goBack(first, startedTurn(t, c.view(first), "Use this repository."), "talk", 200)
 	waitBoxes(t, j.home, j.profile, 0)
 	testdir.CheckKeptRepo(t, j.repo)
 	id := filepath.Base(first)

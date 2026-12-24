@@ -40,17 +40,19 @@ type executor struct {
 	starting       context.CancelFunc
 }
 
+// idleBox is how long a sandbox in which nothing runs waits for the next command, which would else wait for a new one.
+const idleBox = 10 * time.Minute
+
 type shellBox struct {
-	refresh   atomic.Bool // the next command needs a fresh grant after an approval
-	cancel    context.CancelFunc
-	worker    *sandbox.Worker
-	record    boxRecord
-	held      heldGit
-	name      string
-	scope     writeScope
-	timer     *time.Timer
-	busy      int
-	idleSince time.Time
+	refresh atomic.Bool // the next command needs a fresh grant after an approval
+	cancel  context.CancelFunc
+	worker  *sandbox.Worker
+	record  boxRecord
+	held    heldGit
+	name    string
+	scope   writeScope
+	timer   *time.Timer
+	busy    int
 }
 
 func (x *executor) acquire(ctx context.Context, p shellPlan) (*sandbox.Worker, func(), error) {
@@ -229,14 +231,8 @@ func (x *executor) idleLocked(b *shellBox) {
 	if b.timer != nil {
 		return
 	}
-	b.idleSince = time.Now()
-	x.armLocked(b)
-}
-
-func (x *executor) armLocked(b *shellBox) {
-	delay := time.Duration(x.l.idleSeconds.Load())*time.Second - time.Since(b.idleSince)
 	var timer *time.Timer
-	timer = time.AfterFunc(delay, func() {
+	timer = time.AfterFunc(idleBox, func() {
 		x.l.mu.Lock()
 		if b.timer != timer {
 			x.l.mu.Unlock()

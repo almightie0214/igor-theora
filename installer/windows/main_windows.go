@@ -240,11 +240,7 @@ func apply(grant, attempted bool) error {
 	for _, dir := range config.PrivateDirs(home) {
 		errs = append(errs, fileio.EnsurePrivateDirectory(dir))
 	}
-	if _, err := os.Stat(filepath.Join(home, "config", "language.json")); errors.Is(err, os.ErrNotExist) {
-		// The app opens in setup's language until the person chooses another.
-		errs = append(errs, config.SaveLanguage(home, language))
-	}
-	errs = append(errs, p.configure())
+	errs = append(errs, config.FirstLanguage(home, language), p.configure())
 	if grant && err == nil && current.Current() && current.User.Profile.State == "none" {
 		errs = append(errs, run(payload, helper, sandbox.ProfileGrantArgs(home)...))
 	}

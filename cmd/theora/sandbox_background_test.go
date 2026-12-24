@@ -3,6 +3,7 @@ package main_test
 import (
 	"fmt"
 	"net/http"
+	"os"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -82,7 +83,7 @@ const timer = setInterval(() => {
    console.log("final line")
    console.error("build failed")
    process.exitCode = 7
- } else if (fs.existsSync("expanded")) console.log("New output")
+ } else if (fs.existsSync("expanded")) process.stdout.write("New output\n", () => fs.writeFileSync("seen", ""))
 },100)
 `)
 	c.sandboxOpen()
@@ -106,14 +107,19 @@ const timer = setInterval(() => {
 		t.Fatalf("old sandbox: %+v", j)
 	}
 	testdir.Write(t, filepath.Join(c.repo, "expanded"), "yes")
-	c.call("PUT", "/api/sandbox/settings", map[string]int{"idle_seconds": 1}, 200)
-	waitBoxes(t, c.home, c.profile, 1)
+	waitDirectory(t, c.repo, "new output of the preview", func() int {
+		if _, err := os.Stat(filepath.Join(c.repo, "seen")); err != nil {
+			return 1
+		}
+		return 0
+	})
 	c.sandboxSend(question, testdir.CallReply("shell_output", "id", previewJob))
 	if got := c.sandboxResult(question); !strings.Contains(got, "Preview ready") || !strings.Contains(got, "New output") || !strings.Contains(got, "running") {
 		t.Fatalf("preview output: %s", got)
 	}
-	c.call("PUT", "/api/sandbox/settings", map[string]int{"idle_seconds": 600}, 200)
+	left := 1 // the sandbox of the second command
 	if end == "full" {
+		left = 0
 		c.call("PUT", c.path+"/mode", map[string]string{"mode": "full"}, 200)
 	} else if end == "exit" {
 		testdir.Write(t, filepath.Join(c.repo, "finish"), "yes")
@@ -121,7 +127,7 @@ const timer = setInterval(() => {
 		c.call("POST", c.path+"/background/1/stop", nil, 200)
 	}
 	waitConsole(t, c.eventsCh, "old preview stopped", func() bool { return !previewGraphJob(c).EndedAt.IsZero() })
-	waitBoxes(t, c.home, c.profile, 0)
+	waitBoxes(t, c.home, c.profile, left)
 	if end == "exit" {
 		checkFinalOutput(t, c)
 	}
@@ -172,7 +178,6 @@ func TestStopBackground(t *testing.T) {
 			}
 			if via == "panel" {
 				c.call("POST", c.path+"/background/1/stop?run=stale", nil, 409)
-				c.call("PUT", "/api/sandbox/settings", map[string]int{"idle_seconds": 600}, 200)
 				c.call("POST", c.path+"/background/1/stop", nil, 200)
 			} else {
 				c.sandboxSend(question, testdir.CallReply("shell_stop", "id", previewJob))

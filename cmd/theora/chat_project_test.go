@@ -437,7 +437,7 @@ func TestChatRecallMissingWord(t *testing.T) {
 					t.Errorf("missing notice for %s", name)
 				}
 			}
-			if strings.Contains(q.Instructions, `config\language.json`) || !testdir.ContainsText(q, "언어 ") {
+			if !testdir.ContainsText(q, "언어 ") {
 				t.Error("expected the language in the opening request")
 			}
 		}),

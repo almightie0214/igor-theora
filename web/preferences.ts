@@ -22,6 +22,8 @@ export interface Preferences {
   after_answer: 'stay' | 'next'
   /** Days unopened until a conversation or Task is archived; 0 never. */
   archive_after: 0 | 7 | 14 | 30
+  /** Days archived until it is deleted; 0 never. */
+  delete_after: 0 | 30 | 90 | 365
   /** While something is at work the PC does not fall asleep. */
   awake: 'power' | 'always' | 'never'
   /** Words carry the name of the file in front in the panel, and the lines in sight. */
@@ -42,7 +44,7 @@ interface Saved extends Preferences { languages: {id: string; name: string}[]; /
 const page = document.documentElement.classList
 const first: Saved = {theme: page.contains('dark') ? 'dark' : page.contains('light') ? 'light' : 'system', language, languages: [],
   group: 'none', rows: [], favorites: [], send: 'enter', reveal: 'word', smooth: true, wrap: false, work: 'line', think: 'fold',
-  notify: {ask: {notice: true, sound: false}, done: {notice: true, sound: false}}, notify_when: 'back', notify_words: true, after_answer: 'stay', archive_after: 7, awake: 'power', looking: true, editor: '', editors: [], programs: [], shell: '', shells: []}
+  notify: {ask: {notice: true, sound: false}, done: {notice: true, sound: false}}, notify_when: 'back', notify_words: true, after_answer: 'stay', archive_after: 7, delete_after: 0, awake: 'power', looking: true, editor: '', editors: [], programs: [], shell: '', shells: []}
 
 export function useSavedPreferences(version: number) {
   const read = useRead<Saved>('/api/settings/console', version)

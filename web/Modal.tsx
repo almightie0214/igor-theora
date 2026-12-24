@@ -24,8 +24,8 @@ export function SureButton({label, name, sure, className = 'btn', run}: {label: 
     onBlur={() => setAsked(false)} onClick={e => {if (sure && !asked) return setAsked(true); if (!sure || e.detail < 2) { setAsked(false); run() }}}>{asked ? sure : label}</button>
 }
 
-export function ConfirmAction({title,description,action,close,confirm}: {
-  title:string; description:ReactNode; action:'stop'|'delete'; close:()=>void; confirm:()=>void
+export function ConfirmAction({title,description,action,label = action === 'stop' ? say('멈춤') : say('지우기'),close,confirm}: {
+  title:string; description:ReactNode; action:'stop'|'delete'; label?:string; close:()=>void; confirm:()=>void
 }) {
   return <Dialog isOpen className="s-dialog stop-dialog" width={420} role="alertdialog" aria-label={title}
     onOpenChange={open => {if (!open) close()}}
@@ -36,7 +36,7 @@ export function ConfirmAction({title,description,action,close,confirm}: {
     <div className="s-dialog-body">{description}</div>
     <footer><small>{say('Enter = 취소 · Esc = 닫기')}</small>
       <button className="s-text" data-autofocus onClick={close}>{say('취소')}</button>
-      <button className="s-text danger" onClick={() => {close(); confirm()}}><Icon name={action === 'stop' ? 'stop' : 'trash'}/>{action === 'stop' ? say('멈춤') : say('지우기')}</button>
+      <button className="s-text danger" onClick={() => {close(); confirm()}}><Icon name={action === 'stop' ? 'stop' : 'trash'}/>{label}</button>
     </footer>
   </Dialog>
 }

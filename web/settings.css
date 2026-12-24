@@ -21,13 +21,6 @@
   .usage-table { min-width:520px }
 }
 
-/* general: when archives go, and when the sandbox closes */
-.archive-days { gap:12px; flex-wrap:wrap }
-.archive-days label { display:inline-flex; align-items:center; gap:6px }
-.archive-days input[type=checkbox] { margin:0 }
-.archive-days input[type=number] { width:52px }
-.archive-auto {flex:1;justify-content:space-between}
-
 .desktop-repair { overflow-wrap:anywhere }
 
 /* Two checks for each kind of notice. */

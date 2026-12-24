@@ -89,22 +89,6 @@ func (a *consoleAPI) routes() http.Handler {
 			}
 			return okResult(err)
 		},
-		"GET /api/sandbox/settings": func(*http.Request) (any, error) {
-			seconds, err := a.db.SandboxIdleSeconds()
-			return map[string]int64{"idle_seconds": seconds}, err
-		},
-		"PUT /api/sandbox/settings": func(r *http.Request) (any, error) {
-			var body struct {
-				Seconds int64 `json:"idle_seconds"`
-			}
-			if err := decode(r, &body, 1024); err != nil {
-				return nil, err
-			}
-			if err := a.conversations.SetSandboxIdleSeconds(body.Seconds); err != nil {
-				return nil, &apiError{400, err}
-			}
-			return okResult(nil)
-		},
 		"GET /api/health":                               a.health,
 		"GET /api/push/key":                             a.pushKey,
 		"GET /api/push/notices":                         a.phoneNotices,

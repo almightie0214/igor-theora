@@ -4,6 +4,7 @@ import './archive.css'
 import { ago } from './detail'
 import { Erase, type Named } from './Erase'
 import { Icon, IconButton } from './icons'
+import { usePreferences } from './preferences'
 import { say } from './text'
 import { toast, toastFailure } from './Toast'
 import { useRead } from './useRead'
@@ -18,15 +19,16 @@ export const eraseArchived = (ids: string[]) => request('/api/archives/delete', 
 
 /** What was archived, the last first. Opening one brings it back. */
 export function Archive({project, projects, version, navigate, refresh}: {project: string; projects: Project[]; version: number; navigate: (path: string) => void; refresh: () => void}) {
-  const read = useRead<{items: Archived[]; days: number}>('/api/archives', version)
+  const read = useRead<Archived[]>('/api/archives', version)
   const [title, setTitle] = useState('')
   const [picked, setPicked] = useState<string[]>([])
   const [erasing, setErasing] = useState<Archived[]>()
-  const items = (read?.data?.items ?? []).filter(i => (!project || i.project === project) && i.title.toLowerCase().includes(title.trim().toLowerCase()))
+  const items = (read?.data ?? []).filter(i => (!project || i.project === project) && i.title.toLowerCase().includes(title.trim().toLowerCase()))
     .sort((a, b) => b.archived_at.localeCompare(a.archived_at))
   // What the filter hides is not deleted unseen.
   const chosen = items.filter(i => picked.includes(i.id))
-  const left = (at: string) => Math.max(1, read!.data!.days - Math.floor((Date.now() - Date.parse(at)) / 864e5))
+  const {delete_after: days} = usePreferences()
+  const left = (at: string) => Math.max(1, days - Math.floor((Date.now() - Date.parse(at)) / 864e5))
   async function restore(ids: string[]) {
     const {done, error} = await moveArchive('out', ids)
     refresh()
@@ -48,7 +50,7 @@ export function Archive({project, projects, version, navigate, refresh}: {projec
       <button type="button" className="go" onClick={() => navigate(i.kind === 'task' ? taskPath(i.id) : conversationPath(i.id))}>{i.kind === 'task' && <><span className="task-id">{i.id}</span> </>}{i.title || i.id}</button>
       <span className="aproj">{projectName(projects, i.project)}</span>
       <span className="awhen">{say('{when} 보관', {when: ago(i.archived_at)})}</span>
-      {read!.data!.days > 0 && <span className="awhen">{say('{n}일 뒤 지움', {n: left(i.archived_at)})}</span>}
+      {days > 0 && <span className="awhen">{say('{n}일 뒤 지움', {n: left(i.archived_at)})}</span>}
       <IconButton name="undo" label={say('되살리기')} onClick={() => void restore([i.id]).catch(toastFailure)}/>
       <IconButton name="trash" label={say('지우기')} onClick={() => setErasing([i])}/>
     </div>)}
