@@ -80,6 +80,7 @@ func (a *consoleAPI) routes() http.Handler {
 	a.layoutRoutes(mux)
 	a.problemRoutes(mux)
 	a.memoryRoutes(mux)
+	a.skillRoutes(mux)
 	mux.HandleFunc("GET /api/desktop/events", a.output.stream)
 	mux.HandleFunc("POST /api/desktop/shutdown", a.shutdownConsole)
 	routes := map[string]endpoint{
@@ -135,13 +136,6 @@ func (a *consoleAPI) routes() http.Handler {
 		"POST /api/mcp/external":        a.whenReady(a.takeMCP),
 		"POST /api/mcp/{name}/login":    a.whenReady(a.loginMCP),
 		"DELETE /api/mcp/{name}/login":  a.cancelLoginMCP,
-		"GET /api/skills":               a.listSkills,
-		"POST /api/skills":              a.whenReady(a.installSkill),
-		"GET /api/skills/external":      a.externalSkills,
-		"DELETE /api/skills/{name}":     a.deleteItem(config.SkillKind),
-		"PUT /api/skills/{name}":        a.toggleItem(config.SkillKind),
-		"PUT /api/plugins/{name}":       a.toggleItem(config.PluginKind),
-		"DELETE /api/plugins/{name}":    a.deleteItem(config.PluginKind),
 	}
 	a.accountRoutes(mux)
 	a.controlRoutes(mux)

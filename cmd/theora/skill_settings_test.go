@@ -179,7 +179,18 @@ func (c *testConsole) installSources(s skillSources, profile string) {
 	c.installRefused(filepath.Join(profile, ".ssh"), "폴더를 열 수 없음")
 	c.installRefused(profile, "비밀 경로")
 	c.call("POST", "/api/skills", map[string]string{"source": s.kit}, 200)
-	c.call("POST", "/api/skills", map[string]string{"source": s.guard}, 200)
+	// Looking tells what a plugin would run, and installs nothing.
+	var look struct {
+		ID         string
+		StartHooks []string `json:"start_hooks"`
+	}
+	if err := json.Unmarshal(c.call("POST", "/api/skills/look", map[string]string{"source": s.guard}, 200), &look); err != nil || !slices.Contains(look.StartHooks, "echo blocked > hook-must-not-write.txt") {
+		c.t.Fatalf("look: %+v %v", look, err)
+	}
+	if list := c.skillList().summary(); strings.Contains(list, "guard") {
+		c.t.Fatalf("installed by looking: %s", list)
+	}
+	c.call("POST", "/api/skills", map[string]string{"look": look.ID}, 200)
 	c.call("POST", "/api/skills", map[string]string{"source": "file://" + filepath.ToSlash(s.repo), "path": "skills/notes"}, 200)
 	c.call("PUT", "/api/plugins/review-kit", map[string]bool{"on": false}, 200)
 	c.call("PUT", "/api/plugins/missing", map[string]bool{"on": false}, 404)

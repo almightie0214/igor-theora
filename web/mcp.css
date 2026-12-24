@@ -27,6 +27,7 @@
 .mdlg .btn:disabled{opacity:.5;cursor:default}
 .mdlg .s-field input,.mdlg .s-field textarea{outline-color:var(--accent-fg);font-family:var(--sans)}
 .mdlg .s-field .mono-in{font-family:var(--mono)}
+.mdlg .s-field ::placeholder{color:var(--muted)}
 .mdlg .s-field textarea{height:52px;padding:6px 8px;font-family:var(--mono);resize:none}
 .mdlg .s-field textarea.big{height:150px}
 .mdlg .xbox{height:76px}

@@ -103,6 +103,7 @@ const table = {
   carry: {name: say('새 대화로 이어받기'), group: 'box', icon: 'arrow'},
   fresh: {name: say('맥락만 새로 시작'), group: 'box', icon: 'newc'},
   learn: {name: say('배운 것 기억에 남기기'), group: 'box', icon: 'book'},
+  skill: {name: say('스킬로 만들기'), group: 'box', icon: 'puzzle'},
   aside: {name: say('쓰던 글 치워 두기'), group: 'box', key: 'Ctrl+S', icon: 'stash', only: '.edit'},
   wide: {name: say('입력창 넓히기'), group: 'box', key: 'Ctrl+E', icon: 'max'},
   quote: {name: say('고른 글 인용'), group: 'box', key: "Ctrl+'", icon: 'quote', terminal: true},

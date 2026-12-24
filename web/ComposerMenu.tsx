@@ -28,7 +28,7 @@ function inGit({branch, branches, commits, work}: ProjectGit, matches: (value: s
 }
 
 // What does something to the conversation comes right after the skills. The rest keep the order of the list of keys.
-const first: ActionId[] = ['rewind', 'question', 'plan', 'carry', 'fresh', 'learn']
+const first: ActionId[] = ['rewind', 'question', 'plan', 'carry', 'fresh', 'learn', 'skill']
 
 export function useComposerMenu({text, setText, repo, conversations, view, command}: Props) {
   const id = useId()

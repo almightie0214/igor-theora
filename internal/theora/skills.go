@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -45,7 +46,8 @@ func (a *consoleAPI) listSkills(*http.Request) (any, error) {
 		plugins = append(plugins, row)
 	}
 	// The size is how many characters a new conversation gets of them.
-	list := map[string]any{"skills": skills, "plugins": plugins, "size": utf8.RuneCountInString(conversation.SkillText(a.home))}
+	list := map[string]any{"skills": skills, "plugins": plugins, "size": utf8.RuneCountInString(conversation.SkillText(a.home)),
+		"dir": config.SkillKind.Dir(a.home), "ready": config.ReadySkills()}
 	if err != nil {
 		list["error"] = l.Error(err)
 	}
@@ -58,30 +60,53 @@ type installed struct {
 	Skipped []string        `json:"skipped,omitempty"`
 }
 
-// installSkill copies a skill or plugin from a folder on this computer or from a Git address into the home.
-// Path picks a folder inside the source. The source is never changed.
+func (a *consoleAPI) skillRoutes(mux *http.ServeMux) {
+	for path, fn := range map[string]endpoint{
+		"GET /api/skills":              a.listSkills,
+		"POST /api/skills":             a.whenReady(a.installSkill),
+		"POST /api/skills/look":        a.whenReady(a.lookAtSkill),
+		"DELETE /api/skills/look/{id}": a.dropLook,
+		"GET /api/skills/external":     a.externalSkills,
+		"GET /api/skills/{name}/text":  a.itemTexts(config.SkillKind),
+		"DELETE /api/skills/{name}":    a.deleteItem(config.SkillKind),
+		"PUT /api/skills/{name}":       a.toggleItem(config.SkillKind),
+		"GET /api/plugins/{name}/text": a.itemTexts(config.PluginKind),
+		"DELETE /api/plugins/{name}":   a.deleteItem(config.PluginKind),
+		"PUT /api/plugins/{name}":      a.toggleItem(config.PluginKind),
+	} {
+		mux.HandleFunc(path, a.jsonHandler(fn))
+	}
+}
+
+// installSkill copies a skill or plugin into the home: from a folder on this computer or a Git address, from what the
+// person looked at before, or from those that come with Theora. The source is never changed.
 func (a *consoleAPI) installSkill(r *http.Request) (any, error) {
 	var body struct {
-		Source string `json:"source"`
-		Path   string `json:"path,omitempty"`
+		skillSource
+		Look  string `json:"look,omitempty"`
+		Ready string `json:"ready,omitempty"`
 	}
 	if err := decode(r, &body, 1<<16); err != nil {
 		return nil, err
 	}
-	body.Source, body.Path = strings.TrimSpace(body.Source), strings.Trim(filepath.ToSlash(strings.TrimSpace(body.Path)), "/")
-	if body.Source == "" {
-		return nil, &apiError{400, lang.Errorf("폴더 경로나 Git 주소를 넣으세요")}
-	}
-	if body.Path != "" && !filepath.IsLocal(filepath.FromSlash(body.Path)) {
-		return nil, &apiError{400, lang.Errorf("하위 폴더는 원본 안의 상대 경로여야 함: %s", body.Path)}
-	}
-	stage := filepath.Join(a.home, config.SkillInstalls, rand.Text())
-	if err := os.MkdirAll(stage, 0700); err != nil {
+	stage, err := a.stage(cmp.Or(body.Look, rand.Text()))
+	if err != nil {
 		return nil, err
 	}
-	result, err := a.installFrom(r.Context(), stage, body.Source, filepath.FromSlash(body.Path))
-	if cleanErr := fileio.RemoveAll(stage); cleanErr != nil {
-		err = errors.Join(err, lang.Errorf("설치 임시 폴더를 지우지 못함 (%s): %w", stage, cleanErr))
+	var skipped []string
+	switch {
+	case body.Look != "":
+	case slices.Contains(config.ReadySkills(), body.Ready):
+		err = config.CopyReadySkill(body.Ready, filepath.Join(stage, "copy", body.Ready))
+	default:
+		skipped, err = a.fetch(r.Context(), stage, body.skillSource)
+	}
+	result := installed{Skipped: skipped}
+	if err == nil {
+		err = a.installStaged(stage, &result)
+	}
+	if body.Look == "" || err == nil { // The window of a look that could not be installed is still open.
+		err = errors.Join(err, dropStage(stage))
 	}
 	if result.Name != "" {
 		a.settingsChanged()
@@ -89,40 +114,93 @@ func (a *consoleAPI) installSkill(r *http.Request) (any, error) {
 	return result, err
 }
 
-func (a *consoleAPI) installFrom(ctx context.Context, stage, source, sub string) (installed, error) {
+// skillSource is a folder on this computer or a Git address. Path picks a folder inside it.
+type skillSource struct {
+	Source string `json:"source"`
+	Path   string `json:"path,omitempty"`
+}
+
+// stage is the folder in which one that is being installed waits, under copy and its name.
+func (a *consoleAPI) stage(id string) (string, error) {
+	if err := config.ValidItemName(id); err != nil {
+		return "", &apiError{400, err}
+	}
+	return filepath.Join(a.home, config.SkillInstalls, id), nil
+}
+
+func dropStage(stage string) error {
+	if err := fileio.RemoveAll(stage); err != nil {
+		return lang.Errorf("설치 임시 폴더를 지우지 못함 (%s): %w", stage, err)
+	}
+	return nil
+}
+
+// fetch copies the source into the stage and tells which links it left out.
+func (a *consoleAPI) fetch(ctx context.Context, stage string, from skillSource) ([]string, error) {
+	source, sub := strings.TrimSpace(from.Source), filepath.FromSlash(strings.Trim(filepath.ToSlash(strings.TrimSpace(from.Path)), "/"))
+	if source == "" {
+		return nil, &apiError{400, lang.Errorf("폴더 경로나 Git 주소를 넣으세요")}
+	}
+	if sub != "" && !filepath.IsLocal(sub) {
+		return nil, &apiError{400, lang.Errorf("하위 폴더는 원본 안의 상대 경로여야 함: %s", from.Path)}
+	}
+	if err := os.MkdirAll(stage, 0700); err != nil {
+		return nil, err
+	}
 	src, fallback, err := a.resolveSource(ctx, stage, source)
 	if err != nil {
-		return installed{}, err
+		return nil, err
 	}
 	if sub != "" {
 		src, fallback = filepath.Join(src, sub), filepath.Base(sub)
 	}
-	kind, name, err := readSource(src, fallback)
+	_, name, err := readSource(src, fallback)
 	if err != nil {
-		return installed{}, &apiError{400, err}
+		return nil, &apiError{400, err}
 	}
-	copied := filepath.Join(stage, "copy")
-	skipped, err := copyTree(src, copied)
+	return copyTree(src, filepath.Join(stage, "copy", name))
+}
+
+// staged finds what waits in a stage.
+func staged(stage string) (dir string, kind config.ItemKind, name string, err error) {
+	names, err := config.ReadOptionalDir(filepath.Join(stage, "copy"))
 	if err != nil {
-		return installed{}, err
+		return "", "", "", err
+	}
+	if len(names) != 1 {
+		return "", "", "", &apiError{404, lang.Errorf("살펴본 것이 남아 있지 않습니다. 다시 살펴보세요")}
+	}
+	dir = filepath.Join(stage, "copy", names[0].Name())
+	kind, name, err = readSource(dir, names[0].Name())
+	if err != nil {
+		err = &apiError{400, err}
+	}
+	return dir, kind, name, err
+}
+
+func (a *consoleAPI) installStaged(stage string, result *installed) error {
+	dir, kind, name, err := staged(stage)
+	if err != nil {
+		return err
 	}
 	a.skillsMu.Lock()
 	defer a.skillsMu.Unlock()
 	parent := kind.Dir(a.home)
 	entries, err := config.ReadOptionalDir(parent)
 	if err != nil {
-		return installed{}, err
+		return err
 	}
 	if existing := taken(entries, name); existing != "" {
-		return installed{}, &apiError{409, lang.Errorf("이미 설치됨 · %s", existing)}
+		return &apiError{409, lang.Errorf("이미 설치됨 · %s", existing)}
 	}
 	if err := os.MkdirAll(parent, 0700); err != nil {
-		return installed{}, err
+		return err
 	}
-	if err := fileio.Rename(copied, filepath.Join(parent, name)); err != nil {
-		return installed{}, err
+	if err := fileio.Rename(dir, filepath.Join(parent, name)); err != nil {
+		return err
 	}
-	return installed{Kind: kind, Name: name, Skipped: skipped}, clientError(config.SetTurnedOn(a.home, kind, name, true))
+	result.Kind, result.Name = kind, name
+	return clientError(config.SetTurnedOn(a.home, kind, name, true))
 }
 
 // resolveSource finds the folder to install: a local folder as it is, otherwise a shallow clone of the Git address.

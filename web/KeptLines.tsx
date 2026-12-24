@@ -3,7 +3,7 @@ import { request } from './api'
 import type { ToolCall } from './conversation'
 import { Icon } from './icons'
 import { guidePath } from './memory'
-import type { SkillList } from './SkillSettings'
+import { skillPath, type SkillList } from './SkillSettings'
 import { say } from './text'
 import { toastFailure } from './Toast'
 import { useRead } from './useRead'
@@ -11,7 +11,7 @@ import { useRead } from './useRead'
 function KeptSkill({name, added, go}: {name: string; added: string; go: (address: string) => void}) {
   const [version, setVersion] = useState(0), skill = useRead<SkillList>('/api/skills', version)?.data?.skills.find(s => s.name === name)
   return <div className="flow"><Icon name="puzzle"/><span>{say('스킬에 적음')}</span><code>{name}</code><span className="plus">{added}</span>
-    {skill && (skill.on ? <button type="button" className="btn" onClick={() => go('/settings/skills')}>{say('보기')}</button>
+    {skill && (skill.on ? <button type="button" className="btn" onClick={() => go(skillPath(name))}>{say('보기')}</button>
       : <button type="button" className="btn" onClick={() => request('/api/skills/' + encodeURIComponent(name), {on: true}, undefined, 'PUT').catch(toastFailure).finally(() => setVersion(n => n + 1))}>{say('켜기')}</button>)}</div>
 }
 

@@ -1,5 +1,7 @@
 /* Skill rows reuse the settings row actions. */
 .kmain{flex:1;min-width:0}
+button.kmain{padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+button.kmain:hover .kname{text-decoration:underline;text-underline-offset:3px}
 .kname{overflow-wrap:anywhere}
 .kdesc{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
 .krow .kname {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -19,3 +21,14 @@
 .skill-choice .kmain{padding-top:0}
 .skill-choice.off{cursor:default}
 .skill-choice .kname .plugin-tag{margin-left:6px}
+/* What a source has in it, and the skills that come with Theora: a name on the left, what it is on the right. */
+.skill-look>div{display:flex;align-items:center;gap:12px;min-height:40px;padding:6px 0;border-bottom:1px solid var(--line)}
+.skill-look p{margin:0 0 4px;font-size:13px}
+.skill-look>div>span:first-child{flex:1;min-width:0}
+.skill-look>div>span:last-child:not(:first-child){max-width:65%;color:var(--muted);overflow-wrap:anywhere;text-align:right}
+.skill-look small{display:block;font-size:12px;color:var(--muted)}
+.skill-look h3 small{display:inline}
+.skill-look .runs{display:block}
+.skill-look .runs code{display:block;margin-top:4px;padding:6px 8px;border-radius:6px;background:var(--recess);font:12px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.s-text-page .read h3{margin:12px 0 4px;font-size:13px;font-weight:600}
+.s-text-page .read section+section{margin-top:12px;border-top:1px solid var(--line)}

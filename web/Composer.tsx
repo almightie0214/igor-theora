@@ -9,6 +9,7 @@ import { useComposerMenu } from './ComposerMenu'
 import { Attachments, takesFiles } from './Attachments'
 import { TextWindow } from './FileChips'
 import { LeaveOut } from './LeaveOut'
+import type { SkillList } from './SkillSettings'
 import { oneLine, firstWords } from './Secret'
 import { useRead } from './useRead'
 import type { CardPanelProps } from './Chat'
@@ -216,6 +217,10 @@ export function Composer({view,runInShell,cli,project,projects,conversations,lis
     past: () => setFinding(true), aside: filled && !busy && draft.putAside,
     mode: !locked && (() => void changeMode(open[(open.indexOf(leave) + 1) % open.length])),
     learn: !!view && !busy && (() => {draft.add(say('이번 대화에서 앞으로도 지킬 것을 골라 줘. 먼저 보여 주고, 내가 좋다고 하면 기억 파일에 써 줘.')); back()}),
+    skill: !!view && !busy && (() => {
+      request<SkillList>('/api/skills').then(({dir}) => draft.add(say('이 대화에서 한 일을 스킬로 만들어 줘. `{dir}`에 영문 이름으로 폴더를 만들고, 그 안 `SKILL.md`의 앞머리에 name과 description을 넣고, 다시 할 때 따라 할 순서를 적어 줘.', {dir}))).catch(e => setError(errorText(e)))
+      back()
+    }),
     plan: !locked && leave !== 'plan' && (() => {void changeMode('plan'); back()}),
   })
   useOffers(() => locked ? [] : open.map(m => ({id: 'mode:' + m, icon: leaveIcons[m], name: say('권한 모드: {name}', {name: leaves[m]}), run: () => void changeMode(m)})))

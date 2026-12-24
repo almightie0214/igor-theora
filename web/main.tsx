@@ -506,7 +506,7 @@ function App({desktop}: {desktop: boolean}) {
           settingsPage === 'memory' ? <MemorySettings version={settingsVersion} open={/^#text-(.+)/.exec(hash)?.[1] ?? ''} projects={projects?.data || []} start={repo} go={navigate}
             talk={async (repo, text) => { chooseRepo(repo); (await openNew(repo)).add(text) }}/> :
           settingsPage === 'mcp' ? <McpSettings version={settingsVersion}/> :
-          settingsPage === 'skills' ? <SkillSettings version={settingsVersion}/> :
+          settingsPage === 'skills' ? <SkillSettings version={settingsVersion} open={/^#text-(.+)/.exec(hash)?.[1] ?? ''} go={navigate} talk={async words => (await openNew(repo)).add(words)}/> :
           settingsPage === 'notify' ? <NotifySettings/> :
           <GeneralSettings/>}
       </Guard></SettingsModal>}
