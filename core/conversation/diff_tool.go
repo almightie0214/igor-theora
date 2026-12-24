@@ -57,7 +57,7 @@ func (e *Engine) CompareOutside(ctx context.Context, id, path string) (git strin
 	if git, err = exec.LookPath("git"); err != nil {
 		return "", nil, err
 	}
-	args = []string{"-C", dir, "--literal-pathspecs", "difftool", "--no-prompt"}
+	args = []string{"-C", dir, "--literal-pathspecs", "difftool", "--no-prompt", "--ignore-submodules=dirty"}
 	if window {
 		args = append(args, "--gui")
 	}

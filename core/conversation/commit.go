@@ -216,7 +216,7 @@ func (e *Engine) gather(ctx context.Context, d *gitChanges, index projectIndex, 
 			return nil, false, fmt.Errorf("%s: %w", name, err)
 		}
 	}
-	return files, true, index.add(ctx, index.prefix)
+	return files, true, index.add(ctx, files...)
 }
 
 func (e *Engine) runCommit(ctx context.Context, d *gitChanges, index projectIndex, run *committing, wish CommitWish) (end CommitEnd, failed string, err error) {

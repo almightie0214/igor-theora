@@ -786,6 +786,7 @@
   "다르게 복사": "More ways to copy",
   "다르게 쓰기": "Other uses",
   "다르게 커밋": "Other ways to commit",
+  "다른 Git 저장소라 커밋하지 않는 폴더: {names}": "Folders left out of commits because each is a Git repository of its own: {names}",
   "다른 Task의 ref: %q": "Ref of another Task: %q",
   "다른 Windows 사용자의 Theora가 있습니다.": "Another Windows user has Theora installed.",
   "다른 도구에서 가져오기": "Import from other tools",

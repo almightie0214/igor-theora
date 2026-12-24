@@ -25,6 +25,8 @@ type NextCommit struct {
 	Staged int    `json:"staged"`
 	// Sum names what it would hold. It is another one as soon as that changes.
 	Sum string `json:"sum"`
+	// Apart are folders that no commit takes: each is a repository of its own.
+	Apart []string `json:"apart,omitempty"`
 	// Running is the last line that the commit under way printed.
 	Running *string `json:"running,omitempty"`
 	Failed  string  `json:"failed,omitempty"` // what the last one said that did not go through
@@ -85,16 +87,18 @@ func (e *Engine) Uncommitted(ctx context.Context, id, between string) ([]Changed
 	if err != nil {
 		return nil, NextCommit{}, err
 	}
-	files, err := d.files(ctx)
+	work := d.(*gitChanges)
+	files, err := work.files(ctx)
 	if err != nil {
 		return nil, NextCommit{}, err
 	}
-	index, err := openIndex(d.(*gitChanges).dir)
+	index, err := openIndex(work.dir)
 	if err != nil {
 		return nil, NextCommit{}, err
 	}
 	s, err := index.stage(ctx)
 	next := s.next(files)
+	next.Apart = work.apart
 	if between == "staged" && next.Staged == 0 {
 		next.Files = 0
 	}
@@ -169,12 +173,24 @@ func (s Staging) do(ctx context.Context, d *gitChanges, index projectIndex, f gi
 			return err
 		}
 	}
-	return index.add(ctx, index.name(s.Path))
+	return index.add(ctx, f)
 }
 
-// add stages files or folders as they are on the disk, also what is gone.
-func (x projectIndex) add(ctx context.Context, name string) error {
-	_, err := x.git(ctx, nil, "add", "--all", "--", name)
+// add stages files as they are on the disk, also what is gone. Of a submodule it takes the commit in use there. git add
+// would take repositories in the folder too, and run what their settings name.
+func (x projectIndex) add(ctx context.Context, files ...gitEntry) error {
+	var there, gone bytes.Buffer
+	for _, f := range files {
+		names := &there
+		if f.Kind == "gone" || f.now.missing {
+			names = &gone // Its folder may be a link now, which --remove does not pass.
+		}
+		names.WriteString(x.name(f.Path) + "\x00")
+	}
+	_, err := x.git(ctx, &there, "update-index", "--add", "--remove", "--replace", "-z", "--stdin")
+	if err == nil {
+		_, err = x.git(ctx, &gone, "update-index", "--force-remove", "-z", "--stdin")
+	}
 	return err
 }
 

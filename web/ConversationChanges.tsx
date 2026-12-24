@@ -107,6 +107,7 @@ export function ConversationChanges({view, conversation, range, file: asked, hit
       {asides.map(([kind, name]) => aside[kind].length > 0 && <div key={kind}>
         <button type="button" className="bunch" aria-expanded={isShown(kind)} onClick={() => setFolds({...folds, ['#' + kind]: !isShown(kind)})}><Icon name={isShown(kind) ? 'down' : 'chev'}/>{name(aside[kind].length)}<Counts of={aside[kind]}/></button>
         {isShown(kind) && aside[kind].map(file => row(file))}</div>)}
+      {read?.data?.next?.apart && <p className="apart dim">{say('다른 Git 저장소라 커밋하지 않는 폴더: {names}', {names: read.data.next.apart.join(', ')})}</p>}
     </div>
     {view && read?.data?.next && <Commit conversation={conversation} repo={view.repo} next={read.data.next}/>}
   </div>

@@ -31,6 +31,8 @@ type gitChanges struct {
 	now     bool
 	// uncommitted: what changed since the last commit, of which some may be staged.
 	uncommitted bool
+	// apart are the folders that entries left out: repositories of their own, whose files are not the project's.
+	apart []string
 }
 
 var commitName = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
@@ -157,9 +159,13 @@ func (d *gitChanges) entries(ctx context.Context, paths ...string) ([]gitEntry, 
 		return list, nil
 	}
 	loose, err := readProjectGit(ctx, d.dir, nil, append([]string{"--literal-pathspecs", "ls-files", "-z", "--others", "--exclude-standard", "--"}, paths...)...)
+	d.apart = nil
 	for _, path := range strings.Split(string(loose), "\x00") {
-		// A folder is a repository of its own.
-		if path == "" || strings.HasSuffix(path, "/") || known[path] {
+		if strings.HasSuffix(path, "/") {
+			d.apart = append(d.apart, path)
+			continue
+		}
+		if path == "" || known[path] {
 			continue
 		}
 		var f fileLines

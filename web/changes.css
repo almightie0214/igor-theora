@@ -8,6 +8,7 @@
 .chead .ib[aria-pressed=true] { background: var(--sel); color: var(--accent-fg); }
 .panel .pbody.changed { padding: 0; }
 .dh { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 6px 0 4px; background: var(--bg); border-bottom: 1px solid var(--line); font-size: 13px; }
+.changed > .apart { margin: 8px 12px; overflow-wrap: anywhere; }
 .dh > .dim { flex: none; font-size: 12px; }
 .dn { display: flex; align-items: center; flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; color: var(--ink); font: 12px var(--mono); text-align: left; white-space: nowrap; cursor: pointer; }
 .dn svg.i { flex: none; width: 12px; height: 12px; margin: 0 5px 0 4px; color: var(--muted); }

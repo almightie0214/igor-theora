@@ -20,6 +20,8 @@ export interface FileChange extends ChangedFile { patch: string; truncated?: boo
 /** What a commit would hold now: what is staged, or without any of it all. */
 export interface NextCommit {
   branch: string; files: number; staged: number; sum: string
+  /** Folders that no commit takes: each is a repository of its own. */
+  apart?: string[]
   /** What the commit under way said last. */
   running?: string
   /** Why the last one did not go through. */

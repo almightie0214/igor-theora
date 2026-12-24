@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -104,6 +105,16 @@ func TestChatCommit(t *testing.T) {
 	}
 	if left, err := os.ReadFile(filepath.Join(repo, name)); err != nil || string(left) != both {
 		t.Errorf("left in the folder: %v\n%s", err, left)
+	}
+
+	// With nothing staged it takes the changes that the screen lists, and no repository of another that lies in the folder.
+	if err := testdir.Seed(filepath.Join(repo, "refs"), map[string]string{"theirs.txt": "theirs"}); err != nil {
+		t.Fatal(err)
+	}
+	read("/diff?range=work", &list)
+	commit(200)
+	if got := git("show", "--format=", "--name-only", "HEAD"); got != name || !slices.Equal(list.Next.Apart, []string{"refs/"}) {
+		t.Errorf("committed %q, left out %q", got, list.Next.Apart)
 	}
 
 	const question = "Who wrote the book?"
