@@ -108,17 +108,17 @@ func (r *run) recordCleanupFailure(operation string, err error) error {
 }
 
 // An implementer shares the build cache, but each session owns its shell output and MCP logs.
-func (r *run) implementerSession(piece string, s session.Session, report *pieceReport, checkpoint store.Checkpoint) (res session.Result, err error) {
+func (r *run) implementerSession(ctx context.Context, piece string, s session.Session, report *pieceReport, checkpoint store.Checkpoint) (res session.Result, err error) {
 	state, err := os.MkdirTemp(filepath.Dir(r.work), "state-")
 	if err != nil {
-		return res, r.startFailure(r.ctx, err)
+		return res, r.startFailure(ctx, err)
 	}
 	defer func() { err = errors.Join(err, fileio.RemoveAll(state)) }()
-	w, err := r.workerWithDeny(r.ctx, r.work, r.cache, state, false, nil)
+	w, err := r.workerWithDeny(ctx, r.work, r.cache, state, false, nil)
 	if err != nil {
 		return res, err
 	}
-	return r.runImplementer(r.ctx, piece, s, report, checkpoint, w)
+	return r.runImplementer(ctx, piece, s, report, checkpoint, w)
 }
 
 func (r *run) runImplementer(ctx context.Context, piece string, s session.Session, report *pieceReport, checkpoint store.Checkpoint, w Worker) (res session.Result, err error) {

@@ -302,6 +302,9 @@ func (r *run) execute(ctx context.Context) (result Result, err error) {
 			fmt.Fprintln(r.opts.Progress, result.CleanupError)
 		}
 	}()
+	if err = r.hearWords(); err != nil {
+		return result, err
+	}
 	if err = r.restoreNetwork(ctx); err != nil {
 		return result, err
 	}

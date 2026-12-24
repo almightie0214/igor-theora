@@ -17,7 +17,7 @@ const flagNames: Record<string, string> = {
   gate: say('gate 정의·명령·테스트 헬퍼'), unchecked: say('검사 경로 밖'),
 }
 export const pieceLabels: Record<string, string> = {
-  running: say('진행 중'), done: say('완료'), blocked: say('막힘'), error: say('오류'), canceled: say('취소됨'), asking: say('질문 중'),
+  running: say('진행 중'), done: say('완료'), blocked: say('막힘'), error: say('오류'), canceled: say('취소됨'), stopped: say('멈춤#상태'), asking: say('질문 중'),
 }
 
 function Pill({ tone, children }: { tone: string; children: ReactNode }) {

@@ -42,8 +42,11 @@ func (s *Store) RegisterRun(id, dir, ref, workspace string) error {
 
 // The live run owns the signal. There is no durable request to carry
 // over to a later run of the same Task.
-func (s *Store) RequestStop(id string) (bool, error) {
-	event, err := fileio.OpenEventSender(s.home, "stop", id)
+func (s *Store) RequestStop(id string) (bool, error) { return s.signalRun("stop", id) }
+
+// signalRun reports whether a live run of the Task was there to get the signal.
+func (s *Store) signalRun(purpose, id string) (bool, error) {
+	event, err := fileio.OpenEventSender(s.home, purpose, id)
 	if err != nil || event == nil {
 		return false, err
 	}

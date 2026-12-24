@@ -3,6 +3,8 @@ package taskloop
 import (
 	"context"
 	"slices"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
 type pieceEvent struct {
@@ -11,9 +13,40 @@ type pieceEvent struct {
 
 func (r *run) publishLocked(id, text string) {
 	r.pending = append(r.pending, pieceEvent{id, text})
+	r.wakeLocked()
+}
+
+func (r *run) wakeLocked() {
 	close(r.changed)
 	r.changed = make(chan struct{})
 }
+
+// hearWords wakes the orchestrator from its wait when the person says something to the Task.
+func (r *run) hearWords() error {
+	told, err := fileio.CreateEvent(r.opts.Home, "told", r.task.ID, false)
+	if err != nil {
+		return err
+	}
+	r.workers.Go(func() {
+		defer told.Close()
+		for {
+			if err := told.Wait(r.ctx); err != nil {
+				if r.ctx.Err() != nil {
+					return
+				}
+				if err := r.decide("decision", "harness", "사람의 말을 듣지 못함", "조각이 끝나거나 물을 때 전함", err.Error()); err != nil {
+					r.abort(err)
+				}
+				return
+			}
+			r.mu.Lock()
+			r.wakeLocked()
+			r.mu.Unlock()
+		}
+	})
+	return nil
+}
+
 func (r *run) wait(ctx context.Context, id string) toolResult {
 	for {
 		r.mu.Lock()
@@ -26,10 +59,16 @@ func (r *run) wait(ctx context.Context, id string) toolResult {
 		}
 		p := r.findLocked(id)
 		waiting := (id == "" && r.activeLocked()) || (p != nil && p.Report == nil)
-		changed := r.changed
+		changed, running := r.changed, r.runningLocked()
 		r.mu.Unlock()
 		if !waiting {
 			return reject("no pending event or active piece to wait for")
+		}
+		// What the person said follows this result, as it does any other.
+		if told, err := r.opts.Store.Told(r.task.ID); err != nil {
+			return output("", err)
+		} else if told {
+			return output(jsonText(map[string]any{"human": "사람의 말이 와 있습니다. 이 결과에 이어서 전합니다.", "running": running}), nil)
 		}
 		select {
 		case <-ctx.Done():
@@ -41,6 +80,10 @@ func (r *run) wait(ctx context.Context, id string) toolResult {
 
 func (r *run) ask(ctx context.Context, p *piece, question string) toolResult {
 	r.mu.Lock()
+	if err := ctx.Err(); err != nil { // stopped meanwhile
+		r.mu.Unlock()
+		return output("", err)
+	}
 	ch := make(chan string, 1)
 	p.Question, p.Status, p.reply = question, "asking", ch
 	err := r.opts.Store.PieceStatus(r.task.ID, p.ID, p.Status)

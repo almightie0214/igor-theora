@@ -17,6 +17,7 @@ type Said struct {
 	From     string            `json:"from"`
 	To       string            `json:"to"`
 	Text     string            `json:"text"`
+	Stop     bool              `json:"stop,omitempty"` // the piece was stopped, for what the text says
 	Findings []session.Finding `json:"findings,omitempty"`
 }
 
@@ -56,7 +57,7 @@ func ReadSaid(ctx context.Context, paths []string) ([]Said, error) {
 }
 
 func (w *saidWords) tell(row session.Row, from, to, text string, findings []session.Finding) {
-	w.said = append(w.said, Said{row.At.Format(time.RFC3339Nano), from, to, strings.TrimSpace(text), findings})
+	w.said = append(w.said, Said{At: row.At.Format(time.RFC3339Nano), From: from, To: to, Text: strings.TrimSpace(text), Findings: findings})
 }
 
 // called takes what a call tells at once: with some the output comes only when a piece has something to say.
@@ -73,6 +74,9 @@ func (w *saidWords) called(row session.Row) {
 		w.tell(row, "orchestrator", args.Piece, args.Text+"\n\n"+args.Reason, nil)
 	case "fix":
 		w.tell(row, "orchestrator", args.Piece, "", slices.DeleteFunc(slices.Clone(w.found), func(f session.Finding) bool { return !slices.Contains(args.Findings, f.Number) }))
+	case "stop":
+		w.tell(row, "orchestrator", args.Piece, args.Reason, nil)
+		w.said[before].Stop = true
 	case "review":
 		w.tell(row, "orchestrator", "reviewer", args.Focus, nil)
 	}

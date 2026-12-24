@@ -13,7 +13,7 @@ import { useRead } from './useRead'
 import './said.css'
 
 /** What one part of a Task told another. The parts are the orchestrator, the reviewer, the pieces and the person. */
-interface Word { at: string; from: string; to: string; text: string; findings?: Finding[] }
+interface Word { at: string; from: string; to: string; text: string; stop?: boolean; findings?: Finding[] }
 
 const partName = (id: string) => id === 'person' ? say('나') : isRole(id) ? roleName(id) : pieceName(id)
 
@@ -40,5 +40,5 @@ export function SaidList({detail, between, version}: {detail: Detail; between: s
   return <WordsOnly>{read?.error && <ErrorBand stage={say('주고받은 말')} text={read.error}/>}{!read && <Loading/>}
     {read && !words.length && <p className="dim">{say('아직 주고받은 말이 없습니다')}</p>}
     {words.map((w, i) => <div className="said-row" key={i}><time dateTime={w.at}>{timeOf(w.at)}</time><span className="who">{partName(w.from)} → {partName(w.to)}</span>
-      <div>{w.text && <Folded><Markdown text={w.text}/></Folded>}{w.findings?.length ? <Findings findings={w.findings}/> : !w.text && say('지적 없음')}</div></div>)}</WordsOnly>
+      <div>{w.stop && <b>{say('조각을 멈춤')}</b>}{w.text && <Folded><Markdown text={w.text}/></Folded>}{w.findings?.length ? <Findings findings={w.findings}/> : !w.text && say('지적 없음')}</div></div>)}</WordsOnly>
 }

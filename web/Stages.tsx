@@ -17,15 +17,16 @@ import './stages.css'
 export function Strip({detail}: {detail: Detail}) {
   const {summary: task, pieces, stage} = detail, live = isRunning(task), over = task.end_reason === 'passed'
   const at = over ? steps.length : task.needs_approval || detail.landing_pending || task.end_reason === 'review_ready' ? 4 : stepOf(stage?.name, pieces.length)
+  const parts = pieces.filter(p => p.status !== 'stopped')
   const facts: ReactNode[] = [task.round > 0 && say('회차 {n}', {n: task.round}),
-    pieces.length > 0 && say('조각 {n}개 중 {m}개', {n: pieces.length, m: pieces.filter(p => p.status === 'done').length}),
+    parts.length > 0 && say('조각 {n}개 중 {m}개', {n: parts.length, m: parts.filter(p => p.status === 'done').length}),
     task.started_at && (live || task.ended_at) && <Elapsed start={task.started_at} end={task.ended_at}/>, hasTokens(task.usage) && <TokenUsage usage={task.usage}/>].filter(Boolean)
   return <div className="strip"><ol>{steps.map((name, i) => <li key={name} className={i === at ? 'at' : i < at ? 'over' : ''} aria-current={i === at ? 'step' : undefined}>
     {i < at ? <Icon name="check"/> : i === at && <i className={'dot ' + taskDot(task)}/>}{name}</li>)}</ol>
     {facts.length > 0 && <span className="facts">{facts.map((fact, i) => <span key={i}>{fact}</span>)}</span>}</div>
 }
 
-const pieceDot = (p: Piece, live: boolean) => p.status === 'done' ? 'ok' : p.status === 'running' ? live ? 'run pulse' : 'ring neu' : p.status === 'asking' ? live ? 'warn' : 'ring neu' : p.status === 'canceled' ? 'ring neu' : 'err'
+const pieceDot = (p: Piece, live: boolean) => p.status === 'done' ? 'ok' : p.status === 'running' ? live ? 'run pulse' : 'ring neu' : p.status === 'asking' ? live ? 'warn' : 'ring neu' : p.status === 'canceled' || p.status === 'stopped' ? 'ring neu' : 'err'
 
 /** The steps and the pieces of a Task. */
 function Stages({detail, open}: {detail: Detail; open: (piece: string) => void}) {

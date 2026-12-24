@@ -51,7 +51,7 @@ function tree(view: View, data: Agents, open: (id: string) => boolean, chat: (ca
     const orchestrators = t.sessions.filter(s => s.role === 'orchestrator'), orchestrator = orchestrators.at(-1)
     const pieces = t.pieces.map(p => {
       const implementer = last('implementer', p.id)
-      const state: State = p.status === 'running' || p.status === 'asking' ? (live ? 'run' : 'fail') : p.status === 'done' ? 'done' : 'fail'
+      const state: State = p.status === 'running' || p.status === 'asking' ? (live ? 'run' : 'fail') : p.status === 'done' ? 'done' : p.status === 'stopped' ? '' : 'fail'
       return node({key: t.id + '/' + p.id, mark: mark(implementer?.model || ''), name: pieceName(p.id), sub: [implementer?.model, p.reviews > 0 && say('리뷰 {reviews}', {reviews: p.reviews})].filter(Boolean).join(' · '),
         state, go: () => go(piecePath(p.id)), hint: say('누르면 대화 보기'), said: () => go(path + '/record?said=' + encodeURIComponent(p.id))})
     })

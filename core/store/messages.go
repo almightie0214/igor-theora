@@ -45,7 +45,20 @@ func (s *Store) tell(conversation, task, body string) (string, int64, error) {
 		}
 		return conversationEvent(tx, conversation, "tell", "turn", fmt.Sprintf("%s 메시지 %d", task, mid), stamp(), map[string]any{"task": task, "message_id": mid})
 	})
-	return status, mid, err
+	if err != nil {
+		return "", 0, err
+	}
+	// Without a run they wait for the next one.
+	if _, err := s.signalRun("told", task); err != nil {
+		return status, mid, lang.Errorf("말은 적었지만 조율자를 깨우지 못했습니다. 조각이 끝나거나 물을 때 전해집니다: %w", err)
+	}
+	return status, mid, nil
+}
+
+// Told reports whether the person said something that the Task was not given yet.
+func (s *Store) Told(task string) (told bool, err error) {
+	err = s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM messages WHERE task_id=? AND delivered_at IS NULL)", task).Scan(&told)
+	return told, err
 }
 
 func (s *Store) MessageDelivered(task string, mid int64) (*string, error) {

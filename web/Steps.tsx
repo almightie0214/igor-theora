@@ -67,7 +67,7 @@ function rowsOf(calls: ToolCall[]) {
 const toolNames: Record<string, string> = {
   read: say('읽기'), write: say('쓰기'), edit: say('편집'), search: say('찾기'), shell: say('셸 명령'), shell_output: say('출력 확인'), shell_stop: say('명령 끝냄'),
   web_search: say('웹 검색'), web_read: say('웹 읽기'), todo: say('할 일'), tell: say('전달'), recall: say('기억'), past: say('지난 대화 찾기'), ask_human: say('질문'),
-  ask: say('질문'), report: say('보고'), verdict: say('판정'), spawn: say('조각에 맡김'), wait: say('조각을 기다림'), answer: say('조각에 답함'), fix: say('고치게 함'), review: say('리뷰를 맡김'),
+  ask: say('질문'), report: say('보고'), verdict: say('판정'), spawn: say('조각에 맡김'), wait: say('조각을 기다림'), answer: say('조각에 답함'), fix: say('고치게 함'), stop: say('조각을 멈춤'), review: say('리뷰를 맡김'),
   decide: say('결정'), rollback: say('되돌림'), propose_done: say('후보를 냄'), handoff: say('인계 적음'),
   show_visual: say('그림'), canvas_put: say('캔버스'), canvas_remove: say('캔버스'), nothing_to_report: say('볼 것 없음'),
 }

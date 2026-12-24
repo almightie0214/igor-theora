@@ -104,8 +104,8 @@ func readWaitReports(c store.Checkpoint, received map[string]int) error {
 
 func collectWaitReport(source string, item codex.Item, waits map[string]bool, received map[string]int) {
 	if item.Kind == "function_call" && (source == "model" || source == "agent_call") {
-		// Tools with wait=true can deliver the same piece event as wait.
-		waits[item.CallID] = item.Name == "wait" || item.Name == "answer" || item.Name == "spawn" || item.Name == "fix"
+		// Tools with wait=true can deliver the same piece event as wait, and stop that of its piece.
+		waits[item.CallID] = item.Name == "wait" || item.Name == "answer" || item.Name == "spawn" || item.Name == "fix" || item.Name == "stop"
 	}
 	if source == "tool_output" && item.Kind == "function_call_output" && waits[item.CallID] {
 		var p pieceCompletion

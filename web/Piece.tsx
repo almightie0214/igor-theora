@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { roleName } from './api'
+import { isRunning, roleName } from './api'
 import { unmarked } from './ChatOutline'
 import { pieceName, type Detail, type Piece, type Session } from './detail'
 import { PanelTabs } from './PanelTabs'
@@ -10,6 +10,7 @@ import { Reports } from './Reports'
 import { Changes } from './Changes'
 import { Icon } from './icons'
 import { ReviewHistory } from './Reviews'
+import { StopPiece } from './StopPiece'
 import { Talk, TellTask } from './Talk'
 import { say } from './text'
 
@@ -33,7 +34,8 @@ export function PieceView({ detail, role, piece, selected, sessions, current, ba
   return <div className="piece-cover"><div className="fbar">
     <button ref={button} className="piece-back" title={say('{label}으로 돌아가기', {label})} aria-label={say('{label}으로 돌아가기', {label})} onClick={back}><Icon name="back"/>{label}</button>
     {piece && <><span className="piece-no">{pieceName(piece.id)}</span><strong className="piece-title" title={piece.description}>{unmarked(piece.description)}</strong>
-    <span className={'pill ' + tone}><i className={'dot' + (status === 'running' ? ' pulse' : '')}/>{pieceLabels[status] || status}</span></>}
+    <span className={'pill ' + tone}><i className={'dot' + (status === 'running' ? ' pulse' : '')}/>{pieceLabels[status] || status}</span>
+    {isRunning(detail.summary) && (status === 'running' || status === 'asking') && <StopPiece task={detail.summary.id} piece={piece}/>}</>}
     {role && <strong className="piece-title">{roleName(role)}</strong>}</div>
     {piece || role ? <>{piece && hasTokens(piece.usage) && <div className="usage">{say('조각 전체')}{' '}<TokenUsage usage={piece.usage}/></div>}<Usage s={current}/>
       {piece && selected !== 'talk' && (piece.report?.summary || piece.report?.detail || !!piece.report?.reviews?.length) && <div className="piece-report interp">

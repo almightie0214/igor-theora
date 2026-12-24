@@ -9,6 +9,7 @@
 .strip .facts{font-size:12px;font-variant-numeric:tabular-nums}
 .strip .facts>span+span::before{content:" · "}
 .strip .token-usage{font:inherit}
+.strip .token-usage>span{width:auto}
 .task-card{margin:0 0 14px;border:1px solid var(--line);border-radius:8px;background:var(--raised)}
 .task-card .tline-row{display:flex;align-items:center}
 .task-card .tline-row>.ib{flex:none;margin-left:2px}

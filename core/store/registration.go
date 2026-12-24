@@ -129,7 +129,7 @@ func (s *Store) removeArchivedTaskLock(tx *sql.Tx, id string) error {
 	if errors.Is(err, os.ErrNotExist) {
 		err = nil
 	}
-	return errors.Join(err, fileio.RemoveEvent(s.home, "stop", id))
+	return errors.Join(err, fileio.RemoveEvent(s.home, "stop", id), fileio.RemoveEvent(s.home, "told", id))
 }
 
 func (s *Store) Running(id string) (bool, error) {

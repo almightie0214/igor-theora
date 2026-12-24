@@ -63,3 +63,4 @@ pre.tail .e { color: var(--err) }
 .context-color.color-4 { background: var(--accent-fg) }
 .context-color.color-6 { background: var(--press) }
 .report-row { display: grid; grid-template-columns: 11ch minmax(0,1fr); gap: 8px; padding: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere }
+.piece-no { flex: none; margin-right: 6px; color: var(--soft) }
