@@ -87,6 +87,8 @@ svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .menu-pop .item{display:flex;align-items:center;gap:8px;height:clamp(24px,4dvh,34px);padding:0 8px;width:100%;text-align:left;font-size:13px;color:var(--soft);background:none;border:0;border-radius:6px;cursor:pointer}
 .menu-pop .item:hover,.menu-pop .item:focus-visible{background:var(--hover);color:var(--ink)}
 .menu-pop .item svg.i{color:var(--muted)}
+.menu-pop .item.mend{height:auto;align-items:flex-start;padding:6px 8px;color:var(--err);line-height:1.45}
+.menu-pop .item.mend svg.i{color:inherit;margin-top:2px}
 /* quota windows: kind and what is left sit inside one 20px bar; the reset time beside it */
 .quota-grid{display:grid;grid-template-columns:minmax(120px,1fr) minmax(6.5em,max-content);align-items:center;gap:4px 10px;font-size:12px;color:var(--soft)}
 .qbar{position:relative;height:20px;border-radius:5px;background:var(--bar-track);overflow:hidden;display:flex;align-items:center;justify-content:space-between;padding:0 7px;gap:8px;white-space:nowrap}
@@ -225,6 +227,9 @@ pre.tail{margin:0;background:var(--recess);border-radius:8px;padding:8px 10px;fo
 .banner.err{--c:var(--err)}
 .banner b{font-weight:600;flex:none}
 .banner .bt{flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.banner.unread{flex-wrap:wrap;padding-block:8px}
+.banner.unread .bt{flex-basis:300px}
+.banner.unread small{display:block;color:var(--soft)}
 
 
 /* record tab */

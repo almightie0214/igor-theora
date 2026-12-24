@@ -47,6 +47,7 @@ import { GeneralSettings } from './GeneralSettings'
 import { PreferencesContext, useSavedPreferences } from './preferences'
 import { draftOf, emptyStart, hasWords, startOf, type Unsent } from './draft'
 import { PaneHead, Pane, Panes } from './Panes'
+import { ProblemBanners, type Problems } from './Problems'
 import { SettingsModal } from './Settings'
 import { McpSettings } from './McpSettings'
 import { SkillSettings } from './SkillSettings'
@@ -176,6 +177,8 @@ function App({desktop}: {desktop: boolean}) {
   const projects = useRead<Project[]>('/api/projects', JSON.stringify([resetVersion, repos]))
   const accounts = useRead<AccountList>('/api/accounts', version)
   const health = useRead<{cleaning: boolean; cleanup_error?: string; port_error?: string; notification_error?: string; grants?: GrantRequest[]}>('/api/health', resetVersion+archiveVersion)
+  // A file mended by hand tells nobody, so opening its section looks again.
+  const problems = useRead<Problems>('/api/problems', JSON.stringify([resetVersion, settingsVersion, settingsPage]))
   const chat = convList.find(c => c.id === conv), task = allTasks.find(t => t.id === (openTask || route.id))
   const scoped = project ? allTasks.filter(t => t.repo === project) : allTasks
   const appErrors = useDesktop()?.errors
@@ -456,7 +459,7 @@ function App({desktop}: {desktop: boolean}) {
       {drawer && <div className="drawer-shade" onClick={collapse}/>}
       <div className="side-wrap" inert={!sideVisible}>
         <Guard name={say('옆 막대')}><Sidebar items={scopedItems} all={items} live={attention} conversation={now ? '' : conv} now={now} archive={!now && route.archive} picks={rows.value.picks.picking && (!now || drawer)} listing={listing} more={() => setListing(listing + 20)} project={project} projects={projects?.data || []}
-          accounts={accounts?.data?.accounts || []} providers={accounts?.data?.providers || []} current={now ? '' : route.id} unread={unread}
+          accounts={accounts?.data?.accounts || []} providers={accounts?.data?.providers || []} problems={problems?.data} current={now ? '' : route.id} unread={unread}
           start={repo => { if (repo !== undefined) chooseRepo(repo); void openNew(repo) }} unsent={unsent?.data ?? []} written={starting && !now ? exists(route.side) ? route.start : 0 : -1} attach={(id, files) => void attachTo(id, files)} navigate={navigate} collapse={desktop ? undefined : collapse} find={desktop ? undefined : find} /></Guard>
       </div>
       {sideVisible && !columns.overlay && <div {...columns.sideGrip}/>}
@@ -490,7 +493,7 @@ function App({desktop}: {desktop: boolean}) {
         {notices}
         {errors}
       </Overview></Guard>}
-      {settingsPage && <SettingsModal section={settingsPage} choose={(s: Section) => navigate('/settings/'+s)} close={uncover}><Guard name={say('설정')} of={settingsPage}>
+      {settingsPage && <SettingsModal section={settingsPage} choose={(s: Section) => navigate('/settings/'+s)} close={uncover}><ProblemBanners section={settingsPage} problems={problems?.data}/><Guard name={say('설정')} of={settingsPage}>
         {settingsPage === 'accounts' ? <Accounts version={version} data={accounts?.data} error={accounts?.error} refresh={refresh}/> :
           settingsPage === 'models' ? <ModelSettings version={version} accounts={accounts?.data} refresh={refresh}/> :
           settingsPage === 'tokens' ? <Usage project={project} version={version+listVersion} providers={accounts?.data?.providers || []} accounts={accounts?.data?.accounts || []}/> :

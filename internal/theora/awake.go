@@ -24,8 +24,9 @@ func (a *consoleAPI) keepAwake(ctx context.Context) {
 	}()
 	for {
 		var look <-chan time.Time
-		console, err := config.ReadConsole(a.home)
-		want := err == nil && console.Awake != "never" && a.atWork()
+		console, unread := config.ReadConsole(a.home)
+		var err error
+		want := unread == nil && console.Awake != "never" && a.atWork()
 		if want && console.Awake == "power" {
 			look, want = time.After(powerCheck), pluggedIn()
 		}

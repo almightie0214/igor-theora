@@ -1,6 +1,7 @@
 package theora
 
 import (
+	"cmp"
 	"context"
 	"flag"
 	"fmt"
@@ -232,7 +233,7 @@ func execute(ctx context.Context, args []string, home, profile string, db *store
 			filter = args[1]
 		}
 		roles, err := provider.Load(home, profile, os.Stderr, client, db)
-		if err != nil {
+		if err = cmp.Or(err, roles.Unread); err != nil {
 			return err
 		}
 		return roles.RefreshModels(ctx, config.Language(home), filter, out)

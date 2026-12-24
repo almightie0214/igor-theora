@@ -305,10 +305,7 @@ func (a *consoleAPI) testMCP(r *http.Request) (any, error) {
 // probeMCP launches a command server through a host worker, as a conversation does.
 // The worker's folder holds the server's stderr log and goes when the test ends.
 func (a *consoleAPI) probeMCP(r *http.Request, name string, s config.MCPServer) (session.MCPProbe, error) {
-	settings, err := config.ReadSettings(a.home, sandbox.DefaultStall)
-	if err != nil {
-		return session.MCPProbe{}, err
-	}
+	settings, _ := config.ReadSettings(a.home, sandbox.DefaultStall)
 	if s.URL != "" {
 		return session.ProbeMCP(r.Context(), name, s, nil, settings.Stall), nil
 	}

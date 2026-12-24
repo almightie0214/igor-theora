@@ -72,13 +72,9 @@ func (e *Engine) Sweep(ctx context.Context, other error) {
 	e.boxMu.Lock()
 	defer e.boxMu.Unlock()
 	e.staleTasks = stale
-	settings, err := config.ReadSettings(e.Home, sandbox.DefaultStall)
-	if err != nil {
-		e.cleanupResult(e.records(), err)
-	} else {
-		e.releaseTaskGrants(ctx, settings.Stall)
-		e.scanBoxes(ctx, settings.Stall)
-	}
+	settings, _ := config.ReadSettings(e.Home, sandbox.DefaultStall)
+	e.releaseTaskGrants(ctx, settings.Stall)
+	e.scanBoxes(ctx, settings.Stall)
 	// Only a finished sweep admits new sandboxes. On shutdown, waiters
 	// are canceled and the watcher must still recover unfinished work.
 	if ctx.Err() == nil {
@@ -157,11 +153,7 @@ func (e *Engine) scanBoxes(ctx context.Context, stall time.Duration) {
 func (e *Engine) retryCleanup(ctx context.Context, stall time.Duration) {
 	e.retryFolders()
 	if stall == 0 {
-		settings, err := config.ReadSettings(e.Home, sandbox.DefaultStall)
-		if err != nil {
-			e.cleanupResult(e.records(), err)
-			return
-		}
+		settings, _ := config.ReadSettings(e.Home, sandbox.DefaultStall)
 		stall = settings.Stall
 	}
 	e.releaseTaskGrants(ctx, stall)

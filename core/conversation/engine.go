@@ -506,10 +506,7 @@ func (l *live) run(ctx context.Context, branch string) error {
 	if err := l.Store.ReturnWords(l.c.ID, seq); err != nil {
 		return err
 	}
-	settings, err := config.ReadSettings(l.Home, sandbox.DefaultStall)
-	if err != nil {
-		return err
-	}
+	settings, _ := config.ReadSettings(l.Home, sandbox.DefaultStall) // the settings screen tells of a file that cannot be read
 	x := &executor{stall: settings.Stall, l: l, life: ctx, callCtx: ctx, boxes: make(map[*sandbox.Worker]*shellBox)}
 	l.mu.Lock()
 	l.exec = x

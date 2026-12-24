@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
@@ -36,8 +37,8 @@ const newChat = "/"
 
 var hotkeys = regexp.MustCompile(`^(?:Ctrl\+Alt\+Shift|Ctrl\+Alt|Ctrl\+Shift|Alt\+Shift)\+(?:[A-Z0-9]|F[1-9]|F1[0-2])$`)
 
-// hotkey is the key that opens a new conversation from any program, empty when the person turned it off.
-func (p preferences) hotkey() string {
+// hotkeyOf is the key that opens a new conversation from any program, empty when the person turned it off.
+func hotkeyOf(p config.Desktop) string {
 	switch p.Hotkey {
 	case "":
 		return "Ctrl+Alt+T"
@@ -49,7 +50,7 @@ func (p preferences) hotkey() string {
 
 // startHotkey tells when the key does nothing, for the person would press it in vain.
 func (d *desktop) startHotkey() {
-	key := d.settings.hotkey()
+	key := hotkeyOf(d.settings)
 	if d.bindHotkey(key) != nil {
 		d.hotkeyTaken(key)
 		d.report(lang.Errorf("%s 키를 다른 프로그램이 쓰고 있어 어디서나 새 대화를 열 수 없습니다. 설정의 일반에서 바꾸거나 끄세요.", key))
@@ -62,7 +63,7 @@ func (d *desktop) changeHotkey(key string) {
 	}
 	p := d.settings
 	p.Hotkey = key
-	if d.bindHotkey(p.hotkey()) != nil {
+	if d.bindHotkey(hotkeyOf(p)) != nil {
 		d.hotkeyTaken(key)
 	} else {
 		d.hotkeyError = ""

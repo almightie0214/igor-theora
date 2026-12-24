@@ -116,10 +116,7 @@ func (a *consoleAPI) noticeOf(id string, at conversation.Attention) (Notice, err
 // announce tells this PC as the person chose: the open screens by sound, the Windows app by a notice. It gives the notice
 // as the person wants to read it, and whether they want one at all.
 func (a *consoleAPI) announce(n Notice, ask bool) (Notice, bool) {
-	choices, err := config.ReadConsole(a.home)
-	if err != nil {
-		a.output.report(lang.Textf("알림 설정 읽기 실패"), err)
-	}
+	choices, _ := config.ReadConsole(a.home)
 	l, kind, ways, wordless := a.language(), "done", choices.Notify.Done, lang.Textf("끝난 일이 있습니다")
 	if ask {
 		kind, ways, wordless = "ask", choices.Notify.Ask, lang.Textf("답을 기다리는 대화가 있습니다")

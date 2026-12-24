@@ -24,6 +24,13 @@ var programFiles = []string{
 	"mp3", "wav", "flac", "m4a", "ogg", "mp4", "webm", "mov", "mkv", "avi",
 }
 
+func (a *consoleAPI) onThisPC(r *http.Request) error {
+	if r.Host != a.addr {
+		return &apiError{403, lang.Errorf("원격에서는 이 PC의 프로그램을 열 수 없음")}
+	}
+	return nil
+}
+
 func (a *consoleAPI) filePath(r *http.Request) (any, error) {
 	path, err := a.conversations.FilePath(r.PathValue("id"), r.URL.Query().Get("path"))
 	return map[string]string{"path": path}, clientError(err)
@@ -33,8 +40,8 @@ func (a *consoleAPI) filePath(r *http.Request) (any, error) {
 // file manager, text in the person's editor, another file in its own program, or its change in the one that
 // their Git compares with. It answers which it was.
 func (a *consoleAPI) revealFile(r *http.Request) (any, error) {
-	if r.Host != a.addr {
-		return nil, &apiError{403, lang.Errorf("원격에서는 이 PC의 프로그램을 열 수 없음")}
+	if err := a.onThisPC(r); err != nil {
+		return nil, err
 	}
 	var body struct {
 		Path, As string
@@ -110,10 +117,7 @@ func isFolder(path string) (bool, error) {
 // openEditor opens text in the editor the person chose, or else the first that this computer has.
 // Without any it is the program for plain text: told only to open the file, Windows would run a script.
 func (a *consoleAPI) openEditor(path string, line int) error {
-	c, err := config.ReadConsole(a.home)
-	if err != nil {
-		return err
-	}
+	c, _ := config.ReadConsole(a.home)
 	editors := installedEditors()
 	if len(editors) == 0 {
 		return openText(path)

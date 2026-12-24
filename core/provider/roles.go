@@ -28,11 +28,15 @@ type Roles struct {
 	Orchestrator, Implementer, Reviewer, Reader *Role
 	assistant, judge                            *Role
 	pool                                        *accounts
+	Unread                                      error // why theora.json gives no roles; the models of conversations still answer
 }
 
 // Chat binds the model a conversation chose.
 func (roles Roles) Chat(t config.ChatTarget) (*Role, error) {
 	p, ok := roles.pool.providers.Find(t.Provider)
+	if !ok && roles.Unread != nil {
+		return nil, roles.Unread
+	}
 	if !ok || p.EndpointKey() != t.Endpoint {
 		return nil, lang.Errorf("%s 제공자가 사라졌거나 주소 또는 규격이 바뀌었습니다. 대화 모델을 다시 고르세요", t.Provider)
 	}
@@ -55,13 +59,15 @@ func Load(home, profile string, progress io.Writer, client *http.Client, states 
 	if states == nil {
 		return Roles{}, fmt.Errorf("provider account state store is required")
 	}
-	registry, err := Providers(home)
-	if err != nil {
-		return Roles{}, err
+	var configured config.Roles
+	registry, unread := Providers(home)
+	if unread != nil {
+		registry = slices.Clone(codex.Providers)
+	} else if configured, unread = registry.readCheckedRoles(home); errors.Is(unread, os.ErrNotExist) {
+		unread = nil
 	}
-	configured, err := registry.readCheckedRoles(home)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return Roles{}, err
+	if unread != nil {
+		configured = config.Roles{}
 	}
 	if client == nil {
 		client = codex.NewHTTPClient(120 * time.Second)
@@ -83,8 +89,10 @@ func Load(home, profile string, progress io.Writer, client *http.Client, states 
 	for _, a := range signedIn {
 		providers = append(providers, a.Provider)
 	}
-	if err := states.ApplyModelWindows(context.Background(), registry, providers); err != nil {
-		return Roles{}, err
+	if unread == nil {
+		if err := states.ApplyModelWindows(context.Background(), registry, providers); err != nil {
+			return Roles{}, err
+		}
 	}
 	pool := &accounts{providers: registry, dir: dir, http: client, files: make(map[string]*account), states: states, report: report}
 	bind := func(name string, targets []config.Target) *Role {
@@ -96,7 +104,7 @@ func Load(home, profile string, progress io.Writer, client *http.Client, states 
 	return Roles{
 		Orchestrator: bind("orchestrator", configured.Orchestrator), Implementer: bind("implementer", configured.Implementer),
 		Reviewer: bind("reviewer", configured.Reviewer), Reader: bind("reader", configured.Reader),
-		assistant: bind("assistant", configured.Assistant), judge: bind("judge", configured.Judge), pool: pool,
+		assistant: bind("assistant", configured.Assistant), judge: bind("judge", configured.Judge), pool: pool, Unread: unread,
 	}, nil
 }
 

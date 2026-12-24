@@ -375,7 +375,7 @@ func (a *consoleAPI) retain(ctx context.Context, p archivePaths, item store.Arch
 	return nil
 }
 
-// expire deletes nothing while the settings cannot be read. The sweep of the day tells that they cannot.
+// expire deletes nothing while the settings cannot be read, which the settings screen tells.
 func (a *consoleAPI) expire(p archivePaths, item store.ArchiveItem) error {
 	a.consoleSettingsMu.Lock()
 	defer a.consoleSettingsMu.Unlock()
@@ -400,10 +400,7 @@ func (a *consoleAPI) sweepItems(ctx context.Context, sweep bool) error {
 	var errs []error
 	after := 0
 	if sweep {
-		var console config.Console
-		if console, err = config.ReadConsole(a.home); err != nil {
-			errs = append(errs, err)
-		} else {
+		if console, err := config.ReadConsole(a.home); err == nil {
 			after = console.ArchiveAfter
 		}
 	}

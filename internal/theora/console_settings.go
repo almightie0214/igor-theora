@@ -27,7 +27,7 @@ func (a *consoleAPI) shells() []shellChoice {
 }
 
 func (a *consoleAPI) consoleSettings(*http.Request) (any, error) {
-	console, err := config.ReadConsole(a.home)
+	console, _ := config.ReadConsole(a.home) // problems tells of a file that cannot be read
 	var languages []languageChoice
 	for _, l := range lang.Languages() {
 		languages = append(languages, languageChoice{l, l.Name()})
@@ -39,7 +39,7 @@ func (a *consoleAPI) consoleSettings(*http.Request) (any, error) {
 		Editors  []config.Editor `json:"editors"`
 		Programs []string        `json:"programs"`
 		Shells   []shellChoice   `json:"shells"`
-	}{console, languages, installedEditors(), programFiles, a.shells()}, err
+	}{console, languages, installedEditors(), programFiles, a.shells()}, nil
 }
 
 // saveConsoleSettings changes the settings the body names and leaves the rest. Archives that are now too old go at once.
@@ -62,11 +62,31 @@ func (a *consoleAPI) changeConsole(change func(*config.Console) error) (was, now
 	a.consoleSettingsMu.Lock()
 	defer a.consoleSettingsMu.Unlock()
 	if was, err = config.ReadConsole(a.home); err != nil {
-		return was, now, err
+		return was, now, &apiError{http.StatusConflict, lang.Errorf("화면 설정을 읽지 못해 저장하지 않았습니다: %w", err)}
 	}
 	now = was
 	if err = change(&now); err == nil {
 		err = clientError(config.SaveConsole(a.home, now))
 	}
 	return was, now, err
+}
+
+// rewriteConsoleSettings puts the first choices in the place of a file that cannot be read, and only of such a one.
+func (a *consoleAPI) rewriteConsoleSettings(r *http.Request) (any, error) {
+	if err := a.rewriteConsole(); err != nil {
+		return nil, err
+	}
+	a.checkAwake()
+	a.settingsChanged()
+	return a.consoleSettings(r)
+}
+
+func (a *consoleAPI) rewriteConsole() error {
+	a.consoleSettingsMu.Lock()
+	defer a.consoleSettingsMu.Unlock()
+	first, err := config.ReadConsole(a.home)
+	if err == nil {
+		return &apiError{http.StatusConflict, lang.Errorf("화면 설정을 읽을 수 있어 다시 쓰지 않았습니다")}
+	}
+	return config.SaveConsole(a.home, first)
 }

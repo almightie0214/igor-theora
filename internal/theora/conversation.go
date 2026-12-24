@@ -2,6 +2,7 @@ package theora
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -62,7 +63,8 @@ func (a *consoleAPI) loadConversationRoles() error {
 	}
 	checker := judge.Checker{Home: a.home, Roles: roles, Problems: &a.judgeProblems}
 	a.conversations.SetProviders(chat, reader, design, checker, err)
-	return err
+	a.rolesUnread = roles.Unread != nil
+	return cmp.Or(err, roles.Unread)
 }
 func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 	for route, fn := range map[string]endpoint{

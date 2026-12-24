@@ -5,12 +5,13 @@ import { Icon, IconButton } from './icons'
 import { QuotaBars, useNow } from './Quota'
 import { sections, type Section } from './route'
 import { say } from './text'
+import { problemLines, type Problems } from './Problems'
 import { toast } from './Toast'
 
 const sectionIcons: Record<Section, Parameters<typeof Icon>[0]['name']> = {accounts:'user', models:'cube', permissions:'shield', mcp:'plug', skills:'book', tokens:'chart', notify:'bell', general:'sliders'}
 
 /** The quota panel shares the settings menu's lifetime but scrolls independently. */
-export function QuotaMenu({accounts, providers, navigate}: {accounts: Account[]; providers: AccountProvider[]; navigate: (path: string) => void}) {
+export function QuotaMenu({accounts, providers, problems: found, navigate}: {accounts: Account[]; providers: AccountProvider[]; problems?: Problems; navigate: (path: string) => void}) {
   const [open, setOpen] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
@@ -45,7 +46,8 @@ export function QuotaMenu({accounts, providers, navigate}: {accounts: Account[];
   const names = Object.fromEntries(providers.map(p => [p.id, p.name]))
   const groups = [...new Set(limited.map(q => q.a.provider))]
   // The button marks only what a person must fix; a spent limit needs nothing, as roles move to their next model.
-  const problems = accounts.flatMap(a => a.auth_error ? [say('{name} 인증 파일 오류', {name: accountName(a)})] : !a.logged_in ? [say('{name} 로그인 없음', {name: names[a.provider] || a.provider})] : [])
+  const mend = problemLines(found)
+  const problems = [...mend.map(([told]) => told), ...accounts.flatMap(a => a.auth_error ? [say('{name} 인증 파일 오류', {name: accountName(a)})] : !a.logged_in ? [say('{name} 로그인 없음', {name: names[a.provider] || a.provider})] : [])]
   return <div className="quota-menu">
     <button ref={button} className="srow quota" aria-haspopup="menu" aria-expanded={open} title={problems.join(' · ') || say('설정')} onClick={() => setOpen(!open)}>
       <Icon name="gear"/>{say('설정')}
@@ -53,6 +55,7 @@ export function QuotaMenu({accounts, providers, navigate}: {accounts: Account[];
     </button>
     {open && <div ref={menu} className="menu-pop">
       <div role="menu" aria-label={say('설정')}>
+        {mend.map(([told, section]) => <button key={told} className="item mend" role="menuitem" onClick={() => { setOpen(false); button.current?.focus(); navigate('/settings/' + section) }}><Icon name="alert"/><span>{told}</span></button>)}
         {Object.entries(sections).map(([id, label]) => <button key={id} className="item" role="menuitem" onClick={() => {
           setOpen(false)
           button.current?.focus()

@@ -7,7 +7,6 @@ import (
 	"log"
 	"net/url"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,31 +23,20 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-type preferences struct {
-	X, Y, Width, Height    int
-	Maximised, QuitOnClose bool
-	// Empty for the usual key, or off.
-	Hotkey string
-}
-
 const runKey = `Software\Microsoft\Windows\CurrentVersion\Run`
 
-func (d *desktop) configPath() string { return filepath.Join(d.home, "config", "desktop.json") }
-func (d *desktop) load() error {
-	var p preferences
-	if _, err := fileio.ReadJSON(d.configPath(), &p, true); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	d.settings = p
-	return nil
-}
-func (d *desktop) save(p preferences) {
+// save leaves a file that cannot be read as it is, for the person to mend.
+func (d *desktop) save(p config.Desktop) {
 	if p == d.settings {
 		return
 	}
-	data, err := json.Marshal(p)
+	_, err := config.ReadDesktop(d.home)
+	var data []byte
 	if err == nil {
-		err = fileio.WriteFile(d.configPath(), data, 0600)
+		data, err = json.Marshal(p)
+	}
+	if err == nil {
+		err = fileio.WriteFile(config.DesktopPath(d.home), data, 0600)
 	}
 	if err != nil {
 		d.report(lang.Errorf("앱 설정 저장 실패 · %w", err))
@@ -278,7 +266,7 @@ func (d *desktop) render() {
 	helper, problem := config.AdminProgram("theora-admin.exe")
 	state := map[string]any{"maximised": d.window.IsMaximised(), "connectionError": d.connectionError, "quit": d.settings.QuitOnClose, "startup": auto, "errors": d.errors, "helper": helper, "repairing": d.repairing, "registration": d.registration}
 	state["portNotice"] = d.portNotice
-	state["hotkey"], state["hotkeyError"] = d.settings.hotkey(), d.hotkeyError
+	state["hotkey"], state["hotkeyError"] = hotkeyOf(d.settings), d.hotkeyError
 	if err != nil {
 		state["error"] = d.language().Error(err)
 	}

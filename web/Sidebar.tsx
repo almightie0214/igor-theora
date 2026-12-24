@@ -7,6 +7,7 @@ import { Icon, IconButton } from './icons'
 import { usePreferences } from './preferences'
 import { PickBar } from './PickBar'
 import { ProjectTaskActions } from './ProjectTaskActions'
+import type { Problems } from './Problems'
 import { QuotaMenu } from './QuotaMenu'
 import { LabelMark } from './RowMenu'
 import { Rows } from './rows'
@@ -28,7 +29,7 @@ interface Props {
   /** How many of the latest are listed. */
   listing: number; more: () => void
   project: string; projects: Project[]
-  accounts: Account[]; providers: AccountProvider[]; current: string; unread: number
+  accounts: Account[]; providers: AccountProvider[]; problems?: Problems; current: string; unread: number
   /** Opens a new conversation, in the project if one is given. */
   start: (repo?: string) => void
   /** The new conversations not sent yet, and the number of the one on the screen: 0 is an empty box, -1 none of them. */
@@ -116,6 +117,6 @@ export function Sidebar(props: Props) {
       {!filter && <button className={'srow older' + (props.archive ? ' cur' : '')} aria-current={props.archive ? 'page' : undefined} onClick={() => navigate('/archive')}>{say('보관함')}</button>}
       {!chats.length && !loose.length && filter && <p className="dim" role="status">{say('조건에 맞는 대화가 없습니다')}</p>}
     </div>
-    <div className="sfoot">{props.picks ? <PickBar/> : <QuotaMenu accounts={props.accounts} providers={props.providers} navigate={navigate}/>}</div>
+    <div className="sfoot">{props.picks ? <PickBar/> : <QuotaMenu accounts={props.accounts} providers={props.providers} problems={props.problems} navigate={navigate}/>}</div>
   </nav>
 }

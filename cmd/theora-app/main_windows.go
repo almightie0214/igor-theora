@@ -66,7 +66,7 @@ type desktop struct {
 	loaded            bool
 	session           *theora.DesktopSession
 	window            *application.WebviewWindow
-	settings          preferences
+	settings          config.Desktop
 	errors            []appError
 	errorID           int
 	notices           chan<- theora.Notice
@@ -207,7 +207,7 @@ func (d *desktop) connect() {
 	}
 	d.session = session
 	d.portNotice = ""
-	if err := d.load(); err != nil {
+	if d.settings, err = config.ReadDesktop(d.home); err != nil {
 		d.report(err)
 	} else {
 		d.startHotkey()

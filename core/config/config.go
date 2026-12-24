@@ -103,7 +103,7 @@ type Settings struct {
 	Compact int
 }
 
-// ReadSettings reads theora.json once; stall is used when no limit is set.
+// ReadSettings reads theora.json once; stall is used when no limit is set. With an error it gives the first values.
 func ReadSettings(home string, stall time.Duration) (Settings, error) {
 	var file struct {
 		Minutes *float64 `json:"no_progress_minutes"` // fractions allowed, e.g. 0.5
@@ -114,20 +114,21 @@ func ReadSettings(home string, stall time.Duration) (Settings, error) {
 	if errors.Is(err, os.ErrNotExist) {
 		err = nil
 	}
+	first := Settings{Stall: stall, Compact: DefaultCompact}
 	if err != nil {
-		return Settings{}, err
+		return first, err
 	}
-	s := Settings{Stall: stall, Compact: DefaultCompact}
+	s := first
 	if file.Compact != nil {
 		if *file.Compact < 1 || *file.Compact > 100 {
-			return Settings{}, fmt.Errorf("%s: compaction_percent must be between 1 and 100", path)
+			return first, fmt.Errorf("%s: compaction_percent must be between 1 and 100", path)
 		}
 		s.Compact = *file.Compact
 	}
 	if n := file.Minutes; n != nil && *n != 0 {
 		stall := *n * float64(time.Minute)
 		if *n < 0 || stall >= math.MaxInt64 || stall < float64(time.Millisecond) {
-			return Settings{}, fmt.Errorf("%s: no_progress_minutes must be a nonnegative duration in minutes", path)
+			return first, fmt.Errorf("%s: no_progress_minutes must be a nonnegative duration in minutes", path)
 		}
 		s.Stall = time.Duration(stall)
 	}

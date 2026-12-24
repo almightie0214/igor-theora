@@ -46,6 +46,7 @@ type consoleAPI struct {
 	retentionErr           error
 	portErr                error
 	rolesMu                sync.Mutex
+	rolesUnread            bool       // theora.json could not be read when the models were last bound
 	consoleSettingsMu      sync.Mutex // also from reading how long archives are kept until one is deleted
 	wg                     sync.WaitGroup
 	catalogMu              sync.Mutex

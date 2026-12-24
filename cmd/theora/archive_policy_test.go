@@ -167,6 +167,41 @@ func TestSRTConsoleArchivesInactiveItems(t *testing.T) {
 	}
 }
 
+// checkUnreadableExpiry checks that a settings file with a part that means nothing deletes no archive, whatever the rest of
+// it says, and that the first choices take the place of no file that can be read.
+func checkUnreadableExpiry(t *testing.T, home, profile string, ids []string) {
+	t.Helper()
+	settings := filepath.Join(home, "config", "console.json")
+	saved, err := os.ReadFile(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The sweep drops this one last.
+	last := filepath.Join(filepath.Dir(oneArchivePath(t, home, "archive", "*", ids[0]+".tar.gz")), "T-999.tar.gz.delete")
+	for path, text := range map[string]string{settings: `{"delete_after":30,"theme":"dusk"}`, last: ""} {
+		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := startConsole(t, home, profile, "")
+	defer c.stop()
+	c.waitResult("sweep without settings", func() bool { _, err := os.Stat(last); return os.IsNotExist(err) })
+	checkArchivePacks(t, home, ids...)
+	c.call("PUT", "/api/settings/console", map[string]int{"delete_after": 30}, 409)
+	checkArchivePacks(t, home, ids...)
+	var problems struct{ Files []struct{ Name string } }
+	if c.get("/api/problems", &problems); len(problems.Files) != 1 || problems.Files[0].Name != "console.json" {
+		t.Fatalf("unreadable files: %+v", problems)
+	}
+	if err := os.WriteFile(settings, saved, 0600); err != nil {
+		t.Fatal(err)
+	}
+	c.call("POST", "/api/settings/console/rewrite", map[string]any{}, 409)
+	if now, err := os.ReadFile(settings); err != nil || !slices.Equal(now, saved) {
+		t.Fatalf("settings after a refused rewrite: %s, %v", now, err)
+	}
+}
+
 func taskRefs(t *testing.T, repo, id string) string {
 	t.Helper()
 	refs, err := testdir.Git(repo, "for-each-ref", "--format=%(refname)", "refs/theora/"+id+"/")
@@ -364,6 +399,7 @@ func TestConsoleArchiveExpiry(t *testing.T) {
 	checkPolicyList(t, c, "/api/tasks", map[string]bool{ids[1]: true, ids[2]: true, ids[3]: true, ids[4]: true})
 	policyAge(t, db, "archived_at", ids[1], 31)
 	c.stop()
+	checkUnreadableExpiry(t, home, profile, ids[1:])
 	c = startConsole(t, home, profile, "")
 	c.waitResult("expired archive removal", func() bool {
 		c.get("/api/archives", &items)

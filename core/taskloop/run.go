@@ -2,6 +2,7 @@
 package taskloop
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -404,7 +405,7 @@ func (opts *Options) configure() error {
 	}
 	opts.stall, opts.compact = settings.Stall, settings.Compact
 	opts.roles, err = provider.Load(opts.Home, opts.Profile, opts.Progress, opts.Client, opts.Store)
-	if err != nil {
+	if err = cmp.Or(err, opts.roles.Unread); err != nil {
 		return err
 	}
 	if opts.roles.Orchestrator == nil {
