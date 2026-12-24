@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type SyntheticEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type SyntheticEvent } from 'react'
 import { act, actionName, actions, available, keyNow, Keys, type ActionId } from './actions'
 import { rangeName, type ProjectGit } from './comparison'
 import type { Conversation, View } from './conversation'
@@ -15,6 +15,8 @@ interface Option {
 interface Props {
   text: string; setText: (value: string) => void; repo: string; conversations: Conversation[]
   view?: View
+  /** A command for the shell names nothing of this. */
+  command: boolean
 }
 
 /** What of the Git of a project can be named in a message. */
@@ -25,13 +27,16 @@ function inGit({branch, branches, commits, work}: ProjectGit, matches: (value: s
     ...branches.filter(matches).slice(0, most).map((name): Option => ({icon: 'branch', label: name, detail: name === branch ? say('지금 브랜치') : say('브랜치'), insert: say('브랜치') + ' ' + name}))]
 }
 
-export function useComposerMenu({text, setText, repo, conversations, view}: Props) {
+// What does something to the conversation comes right after the skills. The rest keep the order of the list of keys.
+const first: ActionId[] = ['rewind', 'question', 'plan', 'carry', 'fresh', 'learn']
+
+export function useComposerMenu({text, setText, repo, conversations, view, command}: Props) {
   const id = useId()
   const field = useRef<HTMLTextAreaElement>(null)
   const chosen = useRef<{caret: number; action?: ActionId}>(undefined)
   const [end, setEnd] = useState(-1)
   const [selected, setSelected] = useState('')
-  const match = end < 0 ? null : /(?:^|\s)(@\S*)$|(?:^|\n)(\/\S*)$/.exec(text.slice(0, end))
+  const match = end < 0 || command ? null : /(?:^|\s)(@\S*)$|(?:^|\n)(\/\S*)$/.exec(text.slice(0, end))
   const token = match?.[1] || match?.[2] || ''
   const query = token.slice(1)
   const reference = token.startsWith('@')
@@ -62,7 +67,8 @@ export function useComposerMenu({text, setText, repo, conversations, view}: Prop
       if (matches(name) || matches(about)) options.push({icon:'book', label:'/' + name, detail:about})
     }
     // The person is in the message box already, and moves to another screen from outside it.
-    for (const id of available()) {
+    const can = available()
+    for (const id of [...first.filter(id => can.includes(id)), ...can.filter(id => !first.includes(id))]) {
       const action = actions[id], name = actionName(action)
       if (action.group !== 'move' && id !== 'box' && matches(name.replaceAll(' ', ''))) options.push({icon:action.icon || 'arrow', label:name, action:id})
     }
@@ -73,11 +79,13 @@ export function useComposerMenu({text, setText, repo, conversations, view}: Prop
   useLayoutEffect(() => { if (active) document.getElementById(active)?.scrollIntoView({block:'nearest'}) }, [active, token])
   useLayoutEffect(() => {
     if (!chosen.current) return
-    const {caret, action} = chosen.current
-    chosen.current = undefined
     field.current?.focus()
-    field.current?.setSelectionRange(caret, caret)
-    // Last, as it can take the focus somewhere else.
+    field.current?.setSelectionRange(chosen.current.caret, chosen.current.caret)
+  }, [text])
+  // Last, as it can take the focus somewhere else, and as the message box offers its own acts anew in each layout effect.
+  useEffect(() => {
+    const action = chosen.current?.action
+    chosen.current = undefined
     if (action) act(action)
   }, [text])
   function track(e: SyntheticEvent<HTMLTextAreaElement>) {

@@ -102,8 +102,8 @@ func TestSRTChatChooseDelivery(t *testing.T) {
 	t.Fatal("the interrupted turn lost the deferred word")
 }
 
-// Behavior 5: withdrawing a waiting word leaves it out of the next conversation request.
-func TestSRTChatWithdrawWord(t *testing.T) {
+// Behavior 5: a waiting word the person withdraws never arrives, and the others arrive in the order and the words they give them.
+func TestSRTChatChangeWaitingWords(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	provider := make(chatProvider)
@@ -113,12 +113,25 @@ func TestSRTChatWithdrawWord(t *testing.T) {
 	const withdrawn = "Discard the entire draft."
 	s.chatQueue(withdrawn, true)
 	s.chatDelivery(withdrawn, "withdrawn")
-	const keep = "Keep the draft and summarize it."
+	const keep, last = "Keep the draft and summarize it.", "List the open questions."
 	s.chatQueue(keep, true)
+	s.chatQueue(last, true)
+	waiting := s.view(s.path).Waiting
+	s.call("PUT", s.path+"/words", map[string][]int{"order": {waiting[1].Seq, waiting[0].Seq}}, 200)
+	// The words moved: the one to summarize the draft has the later number now.
+	word := fmt.Sprintf("%s/words/%d", s.path, waiting[1].Seq)
+	s.call("PUT", word, map[string]bool{"rewording": true}, 200)
 	working.reply <- testdir.Text("I have read it.")
 	next := receive(t, provider, s.events, "conversation request")
-	if !testdir.HasMessage(next.input, "user", keep) || testdir.HasMessage(next.input, "user", withdrawn) {
-		t.Fatal("next request did not preserve the remaining word alone")
+	if !testdir.HasMessage(next.input, "user", last) || testdir.HasMessage(next.input, "user", keep) || testdir.HasMessage(next.input, "user", withdrawn) {
+		t.Fatal("the next request did not get the first of the remaining words alone")
 	}
-	next.reply <- testdir.Text("Draft summary.")
+	next.reply <- testdir.Text("No open questions.")
+	const changed = "Keep the draft and shorten it."
+	s.call("PUT", word, map[string]string{"was": keep, "text": changed}, 200)
+	after := receive(t, provider, s.events, "conversation request")
+	if !testdir.HasMessage(after.input, "user", changed) || testdir.HasMessage(after.input, "user", keep) {
+		t.Fatal("the word did not arrive as the person changed it")
+	}
+	after.reply <- testdir.Text("A shorter draft.")
 }

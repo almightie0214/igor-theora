@@ -11,7 +11,9 @@ import (
 
 // take takes the waiting words, or with all also those meant for after the turn. Callers hold l.mu.
 func (l *live) take(all bool) ([]session.Message, error) {
-	words, err := l.Store.TakeWords(l.c.ID, all)
+	l.rewording.Lock()
+	words, err := l.Store.TakeWords(l.c.ID, all, l.rewording.first(l.c.ID))
+	l.rewording.Unlock()
 	if err != nil {
 		return nil, err
 	}

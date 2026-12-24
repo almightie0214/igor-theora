@@ -34,6 +34,7 @@ import { PictureComments, type Spot } from './Pin'
 import type { Look } from './tabs'
 import type { Line } from './PointMenu'
 import { say } from './text'
+import type { Run } from './typing'
 import { toast, toastFailure } from './Toast'
 import { useChat } from './useChat'
 import { useHere } from './useHere'
@@ -72,6 +73,8 @@ export interface Front {
   /** Shows the folder tree, beside the file opened last. */
   toFiles: () => void
   opens: Shells; shellLines: (open: (kind: string) => void) => Line[]
+  /** Runs a command in a shell of this side. */
+  runCommand: (command: string, from: Run) => void
 }
 
 interface SideProps {
@@ -253,7 +256,7 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
       filesVersion={filesVersion} navigate={navigate} jumpToWord={jumpToWord}
       commandOutput={commandOutput} stream={live} refresh={refresh} anchor={route.hash} jump={jump} addComment={addComment} asking={asking}/></Leads>}
     {view?.status === 'error' && <div className="ccol err-col"><div><ChatError view={view} accounts={around.accounts} version={around.version} refresh={refresh}/></div></div>}
-    {(!conv || view) && (!route.id || selected && !selected.archived || view) && <Composer version={around.version} listVersion={around.listVersion} key={view ? conv : selected?.id || draft.key} view={view} cli={view ? undefined : selected}
+    {(!conv || view) && (!route.id || selected && !selected.archived || view) && <Composer runInShell={panel.runCommand} version={around.version} listVersion={around.listVersion} key={view ? conv : selected?.id || draft.key} view={view} cli={view ? undefined : selected}
       conversations={around.conversations} listed={around.listed} accounts={around.accounts} models={models} draft={draft} openComment={openComment}
       projects={around.projects} project={view?.repo || selected?.repo || (start.repo ?? repo)} selectRepo={chosen => { selectRepo(chosen); draft.choose({repo: chosen}) }} navigate={navigate} refresh={refresh} setCard={setCard} openCard={openCard} answered={() => around.answered(route.side)}
       standing={around.big ? attention[conv] : undefined} unfold={around.plain}/>}

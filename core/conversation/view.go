@@ -84,8 +84,8 @@ type View struct {
 }
 
 // held reports whether an undelivered word still has a choice of when it goes: during a
-// turn, for the end of a turn the human stopped, and when no session runs to take it. A
-// session that is preparing or waiting takes the rest at once, so they read as sent.
+// turn, for the end of a turn the human stopped, while the person changes one before it, and when no session runs to take
+// it. A session that is preparing or waiting takes the rest at once, so they read as sent.
 func (e *Engine) held(c store.Conversation) func(store.HumanWord) bool {
 	e.mu.Lock()
 	l := e.active[c.ID]
@@ -97,7 +97,12 @@ func (e *Engine) held(c store.Conversation) func(store.HumanWord) bool {
 	stopped := l.stopped
 	l.mu.Unlock()
 	turn := c.Status == "working" || c.Status == "asking"
-	return func(w store.HumanWord) bool { return turn || stopped && w.Delivery == "later" }
+	e.rewording.Lock()
+	first := e.rewording.first(c.ID)
+	e.rewording.Unlock()
+	return func(w store.HumanWord) bool {
+		return turn || w.Delivery == "later" && (stopped || first != 0 && w.Seq >= first)
+	}
 }
 
 // PrepareArchive reserves this conversation through publication and cleanup.

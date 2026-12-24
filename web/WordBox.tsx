@@ -35,8 +35,10 @@ const Line = memo(function Line({line, skills}: {line: string; skills: Skills}) 
 
 /** The text box, with the same words painted behind it. The browser's own box takes the typing, so Korean input and
  * undo work as in any other; its letters are clear and only its caret shows. */
-export function WordBox({value, skills, conversation, attach, pasteWords, ref, ...props}: Omit<ComponentProps<'textarea'>, 'value' | 'ref' | 'onPaste'> & {
+export function WordBox({value, skills, command, conversation, attach, pasteWords, ref, ...props}: Omit<ComponentProps<'textarea'>, 'value' | 'ref' | 'onPaste'> & {
   value: string; skills: Skills; ref: RefObject<HTMLTextAreaElement | null>
+  /** The words are a command, where no mark means anything. */
+  command?: boolean
   /** The conversation whose files a reference names. */
   conversation?: string
   attach: (files: File[]) => void
@@ -66,7 +68,7 @@ export function WordBox({value, skills, conversation, attach, pasteWords, ref, .
     else if (name && conversation) void firstLines(conversation, name.slice(1)).then(words => show(words, 'code-tip'), () => {})
   }
   return <div className="edit">
-    <div className="mirror" ref={painted} aria-hidden="true">{value.split('\n').map((line, i) => <Line key={i} line={line} skills={skills}/>)}</div>
+    <div className="mirror" ref={painted} aria-hidden="true">{command ? value + '\n' : value.split('\n').map((line, i) => <Line key={i} line={line} skills={skills}/>)}</div>
     <textarea {...props} ref={ref} value={value} onScroll={follow} onPointerMove={hover} onPointerLeave={leave} onPaste={e => {
       if (props.readOnly) return
       const text = e.clipboardData.getData('text/plain'), html = fromHtml(e.clipboardData.getData('text/html'))

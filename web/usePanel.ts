@@ -8,7 +8,7 @@ import { addressFor, itemOf, keyOf, readScreen } from './route'
 import { addTab, change, inUse, itemsOf, lower, moveItem, placeOf, show, shownTab, swapItem, sweep, tall, underOf, type Layout, type Look } from './tabs'
 import { openMenu, type Line } from './PointMenu'
 import type { usePreferences } from './preferences'
-import { commandText, typeInto } from './typing'
+import { busy, commandText, typeInto, type Run, type Typed } from './typing'
 import { say } from './text'
 import { toast, toastFailure } from './Toast'
 import { forgetTop } from './useScrolled'
@@ -75,6 +75,11 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, prefe
     if (how.open || how.card) unhide()
     if (how.open) focusPanel(how.at)
   }
+  /** Shows one while the person goes on where they are. */
+  function put(item: string) {
+    move(change(held(), {open: true, at: item}))
+    unhide()
+  }
   /** A card that waits in what the person leaves, or that they put something else over, does not come back by itself. */
   function left(next: Layout) {
     const layout = readPage().layout!, was = shownTab(layout), is = shownTab(next)
@@ -121,23 +126,43 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, prefe
   const {shell: kind, shells: kinds, save} = preferences
   /** The shells of this computer. The one the person takes is also the next new one. */
   const shellLines = (open: (kind: string) => void): Line[] => kinds.map(({id, name}) => ({name, icon: 'term', chosen: id === (kind || kinds[0].id), run: async () => { await save({shell: id}); open(id) }}))
-  const make = (shell = kind) => request<{n: number; run: string}>(conversationEndpoint(conv) + '/terminals', {cols: 100, rows: 30, shell})
+  const make = (shell = kind) => request<{n: number; run: string; hidden: boolean}>(conversationEndpoint(conv) + '/terminals', {cols: 100, rows: 30, shell})
   const lastShell = () => [low, ...items].find(item => item === used.current) ?? items.findLast(isShell)
-  /** Opens a new shell with a command in it, or without one goes to a shell that still lives. */
-  async function openTerminal(fresh: boolean, shell = kind, command = '') {
-    if (opening.current) return
+  /** Opens a new shell with a command in it, or without one goes to a shell that still lives. Tells whether it opened. */
+  async function openTerminal(fresh: boolean, shell = kind, typed?: Typed) {
+    if (opening.current) return false
     opening.current = true
     try {
       const list = fresh ? undefined : await request<Terminals>(conversationEndpoint(conv) + '/terminals'), live = list?.tabs.find(s => !s.end)
       if (!live && shell && kinds.length && !kinds.some(k => k.id === shell)) {
         toastFailure(new Error(say('고른 셸을 찾지 못했습니다. 다른 셸을 고르세요')))
-        return openMenu(say('셸 고르기'), {x: innerWidth / 2 - 110, y: innerHeight / 3}, [shellLines(id => void openTerminal(true, id, command))])
+        // One to run stays in the message box.
+        openMenu(say('셸 고르기'), {x: innerWidth / 2 - 110, y: innerHeight / 3}, [shellLines(id => void openTerminal(true, id, typed?.run ? undefined : typed))])
+        return false
       }
-      const {n, run} = live ? {n: live.n, run: list!.run} : await make(shell), item = terminalPath(n, run)
-      if (command) typeInto(readScreen(item), command)
-      if (inUse(readPage().layout!) === side) turn({open: true, at: item})
-    } catch (e) { toastFailure(e) }
+      const {n, run, hidden} = live ? {n: live.n, run: list!.run} : await make(shell), item = terminalPath(n, run)
+      give(item, typed, hidden)
+      return true
+    } catch (e) { toastFailure(e); return false }
     finally { opening.current = false }
+  }
+  /** Goes to a shell with what it gets to type. */
+  function give(item: string, typed?: Typed, hidden = false) {
+    const runs = typed?.run && !hidden
+    // It could be typed into a program that runs there, unseen from here.
+    if (typed) typeInto(readScreen(item), runs || !typed.run ? typed : {command: typed.command, told: say('도는 것을 알 수 없는 셸이라 넣기만 했습니다')})
+    if (inUse(readPage().layout!) !== side) return
+    if (runs) put(item); else turn({open: true, at: item})
+  }
+  /** Runs a command of the person's in the shell they were in last, or in a new one while something runs there. */
+  async function runCommand(text: string, from: Run) {
+    const elsewhere = async () => { if (!await openTerminal(true, kind, typed)) from.back() }, typed: Typed = {command: commandText(text), run: {...from, elsewhere}}
+    try {
+      const {tabs, run} = await request<Terminals>(conversationEndpoint(conv) + '/terminals'), last = lastShell(), at = last && readScreen(last)
+      const shell = at ? tabs.find(s => at.run === run && s.n === at.shell) : tabs.findLast(s => !s.end), item = shell && terminalPath(shell.n, run)
+      if (!item || shell.end || shell.running || busy(readScreen(item))) return void elsewhere()
+      give(item, typed, shell.hidden)
+    } catch (e) { toastFailure(e); from.back() }
   }
   /** Goes to the shell the person was in last. */
   function toTerminal() {
@@ -149,9 +174,8 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, prefe
   /** Puts a command in the shell the person was in last, or in a new one while something runs there. Running it is left to the person. */
   function putCommand(text: string) {
     const last = lastShell(), shell = last && shellOf(last), command = commandText(text)
-    if (!last || !shell || shell.end || shell.running) return void openTerminal(true, kind, command)
-    typeInto(readScreen(last), command)
-    turn({open: true, at: last})
+    if (!last || !shell || shell.end || shell.running) return void openTerminal(true, kind, {command})
+    give(last, {command})
   }
   const [naming, setNaming] = useState('')
   const shellAt = (item: string, query?: Record<string, string>) => { const {conversation, shell, run} = readScreen(item); return conversationEndpoint(conversation) + '/terminals/' + shell + '?' + new URLSearchParams({run, ...query}) }
@@ -233,6 +257,7 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, prefe
   return {
     tab: shown, open, under, card, items, at, low, held, left, toggle, turn, close, reopen, tryClose, closeFront: front, shellOf, sureOf, swap, toFiles, shellLines,
     shells: {open: (kind: string) => void openTerminal(true, kind), put: putCommand, rename: setNaming, restart: (item: string) => void restart(item)},
+    runCommand,
     /** The shell that gets a name. */
     naming, name: (item: string, name: string) => request(shellAt(item), {name}, undefined, 'PUT'),
     /** Whether the person can choose what to open: only what belongs to a conversation can be. */

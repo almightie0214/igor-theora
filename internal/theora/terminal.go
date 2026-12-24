@@ -73,7 +73,7 @@ func (a *consoleAPI) terminalRoutes(mux *http.ServeMux) {
 			if err != nil {
 				return nil, err
 			}
-			return map[string]any{"n": tab.N, "run": a.conversations.TerminalRun()}, nil
+			return map[string]any{"n": tab.N, "run": a.conversations.TerminalRun(), "hidden": tab.Hidden()}, nil
 		}),
 		"PUT /api/conversations/{id}/terminals/{n}": func(r *http.Request) (any, error) {
 			n, err := a.shellNumber(r)

@@ -9,10 +9,12 @@ export interface Ran { command: string; exit: number; /** How long it took, wher
 interface Typed { at: IMarker; x: number }
 interface Block extends Ran { at: IMarker; dot?: HTMLElement; parts: IDisposable[] }
 
+interface Heard { began?: (command: string) => void; ended?: (command: Ran) => void }
+
 /** Draws a dot beside every command that ended, and on the end of one that failed a button that asks why. */
-export function followCommands(screen: Terminal, pressed: (command: Ran, dot: Element) => void, ask?: (command: Ran) => void) {
+export function followCommands(screen: Terminal, pressed: (command: Ran, dot: Element) => void, ask?: (command: Ran) => void, heard: Heard = {}) {
   // Where words are typed: after the prompt, and again after the shorter one of each further line.
-  let typed: Typed[] = [], running: {at: IMarker; from: IMarker; command: string} | undefined, blocks: Block[] = [], here: Block | undefined
+  let typed: Typed[] = [], running: {at: IMarker; from: IMarker; command: string} | undefined, blocks: Block[] = [], here: Block | undefined, newest: Ran | undefined
   const marker = (by = 0) => screen.registerMarker(by), buffer = () => screen.buffer.normal
 
   /** The words of the screen from one place to the row before another. A long line that goes on over several rows is one. */
@@ -29,18 +31,21 @@ export function followCommands(screen: Terminal, pressed: (command: Ran, dot: El
   function began(told?: string) {
     const from = marker(), lines = typed.filter(({at}) => !at.isDisposed)
     const command = told ?? lines.map(({at, x}, i) => words(at.line, x, lines[i + 1]?.at.line ?? from.line)).join('\n')
-    if (lines.length && command.trim()) running = {at: lines[0].at, from, command: command.trim()}
     typed = []
+    if (!lines.length || !command.trim()) return
+    running = {at: lines[0].at, from, command: command.trim()}
+    heard.began?.(running.command)
   }
   function ended(exit: number, ms?: number) {
     if (!running) return
     const {at, from, command} = running, to = marker(), x = buffer().cursorX
     running = undefined
     // One that emptied the screen has no place on it any more.
-    if (at.isDisposed || at.line >= to.line && x === 0) return
+    if (at.isDisposed || at.line >= to.line && x === 0) return tell({command, exit, ms, output: () => ''})
     // What has left the top of the screen for good is not there to copy.
     const block: Block = {at, command, exit, ms, parts: [at, from, to], output: () => to.isDisposed ? '' : words(Math.max(0, from.line), 0, to.line, x)}
     blocks.push(block)
+    tell(block)
     at.onDispose(() => { blocks = blocks.filter(b => b !== block); if (here === block) here = undefined })
     draw(block, at, 'left', () => {
       const dot = document.createElement('button')
@@ -57,6 +62,10 @@ export function followCommands(screen: Terminal, pressed: (command: Ran, dot: El
       why.onclick = () => ask(block)
       return why
     })
+  }
+  function tell(ran: Ran) {
+    newest = ran
+    heard.ended?.(ran)
   }
   function draw(block: Block, marker: IMarker, anchor: 'left' | 'right', make: () => HTMLElement) {
     const place = screen.registerDecoration({marker, anchor, layer: 'top'})
@@ -106,12 +115,21 @@ export function followCommands(screen: Terminal, pressed: (command: Ran, dot: El
     },
     /** Whether the shell marks its commands. */
     any: () => blocks.length > 0,
+    /** What stands after the prompt, where the shell marks that. */
+    typed() {
+      const at = typed.at(-1)
+      if (!at || at.at.isDisposed) return
+      return words(at.at.line, at.x, buffer().baseY + buffer().cursorY, buffer().cursorX).trim()
+    },
+    running: () => running?.command,
+    /** The last run of a command, once it ended. */
+    last: (command: string) => newest?.command === command ? newest : blocks.findLast(block => block.command === command),
     leave: () => mark(),
     clear() {
       for (const {parts} of blocks) for (const part of parts) part.dispose()
       blocks = []
       typed = []
-      running = here = undefined
+      running = here = newest = undefined
     },
     dispose: () => mine.dispose(),
   }

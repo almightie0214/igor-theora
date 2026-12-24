@@ -174,8 +174,12 @@
 /* words the assistant has not received, above the composer */
 .waiting{display:flex;flex-direction:column;gap:4px;margin-bottom:6px}
 .wrow{display:flex;align-items:center;gap:6px;min-height:32px;padding:0 2px 0 10px;border:1px solid var(--line);border-radius:8px;background:var(--raised);font-size:13px;color:var(--soft)}
-.wrow .wt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
-.wrow [role=group]{display:flex;gap:2px;flex:none}
+.wrow:has(.s-grip){padding-left:2px}
+.wrow:focus-within{border-color:var(--line-strong)}
+.wrow .wt{flex:1;min-width:0;height:28px;padding:0;border:0;background:none;font:inherit;text-align:left;cursor:text;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+.wrow textarea{flex:1;min-width:0;max-height:30vh;margin:5px 0;padding:0;border:0;outline:0;resize:none;background:none;color:var(--ink);font:13px/20px var(--sans);field-sizing:content;overflow-y:auto}
+.wrow :is([role=group],.done){display:flex;gap:2px;flex:none}
+.wrow:has(.done) [role=group],.wrow:has(.done) .done ~ .ib{display:none}
 .ccol{flex:none;padding:0 24px 14px}
 .ccol.err-col{padding-bottom:0}
 .composer-menu{position:absolute;bottom:calc(100% + 6px);left:0;right:0;z-index:2;max-height:min(300px,36dvh);padding:4px;overflow:auto;overscroll-behavior:contain;box-shadow:0 6px 20px var(--line)}
@@ -192,6 +196,10 @@
 .edit{position:relative}
 .edit :is(textarea,.mirror){display:block;width:100%;margin:0;padding:0;border:0;font:14px/1.5 var(--sans);letter-spacing:normal;tab-size:4;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal;min-height:44px;max-height:40vh;scrollbar-gutter:stable}
 .edit textarea{position:relative;outline:0;background:transparent;resize:none;color:transparent;caret-color:var(--ink);field-sizing:content;overflow-y:auto}
+/* a command for the shell */
+.cbox.command > svg.i{position:absolute;margin-top:3px;color:var(--ok)}
+.cbox.command .edit{margin-left:24px}
+.cbox.command .edit :is(textarea,.mirror){font:13px/21px var(--mono)}
 .edit textarea::placeholder{color:var(--muted)}
 .edit textarea::selection{background:color-mix(in oklab,var(--accent-fg) 28%,transparent);color:transparent}
 .edit .mirror{position:absolute;inset:0;overflow:hidden;color:var(--ink);pointer-events:none}
@@ -401,6 +409,7 @@
   .cbox .row{gap:0}
   .ctxring{width:36px;height:44px}
   .edit :is(textarea,.mirror){min-height:40px;padding-top:8px}
+  .cbox.command>svg.i{margin-top:11px}
   .frame>.sheet{position:absolute;inset:calc(28px + env(safe-area-inset-top)) 0 0;grid-area:auto}
   .sheet .ptab{flex:1}
   .sheet .ptabs .meta{display:none}

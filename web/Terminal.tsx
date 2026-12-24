@@ -4,6 +4,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import { keyOf as keyName, useActions } from './actions'
 import { conversationEndpoint } from './api'
+import { ranComment } from './comments'
 import { duration } from './detail'
 import { FindBar } from './FindBar'
 import { Icon } from './icons'
@@ -15,10 +16,10 @@ import { hideSecrets, oneLine } from './Secret'
 import { SelectBar } from './SelectBar'
 import { offerSelection } from './selection'
 import { commandLines } from './shellMenu'
-import { followCommands } from './terminalCommands'
+import { followCommands, type Ran } from './terminalCommands'
 import { markOutput } from './terminalMarks'
 import { copyAndSay, toast, toastFailure } from './Toast'
-import { onTyped, typedFor, type Place } from './typing'
+import { busy, endErrand, errandOf, onTyped, sendErrand, typedFor, type Place } from './typing'
 import type { Shells } from './useShells'
 import { VisibleClock } from './VisibleClock'
 import { WorkTime } from './Working'
@@ -88,7 +89,23 @@ function Screen({url, readOnly, phone, finding, closeFind, onEnd, shell, menu, a
       {name: say('다시 넣기'), icon: 'term', run: () => latest.current.leads.files?.shells.put(ran.command)}]],
       [say('종료 코드 {code}', {code: ran.exit}), ran.ms !== undefined && (ran.ms < 10_000 ? say('{seconds}초', {seconds: (ran.ms / 1000).toFixed(1)}) : duration(ran.ms))].filter(Boolean).join(' · ')),
       // The words can hold a secret, so sending them is left to the person.
-      ran => latest.current.add(hideSecrets([ran.command, say('종료 코드 {code}', {code: ran.exit}), ran.output().split('\n').slice(-40).join('\n')].join('\n')), '', say('이 명령이 왜 실패했는지 봐 줘')))
+      ran => latest.current.add(ranComment(ran).quote, '', say('이 명령이 왜 실패했는지 봐 줘')),
+      {began: command => { const errand = !replaying && errandOf(shell); if (errand && !errand.began) Object.assign(errand, {command, began: true}) },
+        ended: ran => { if (!replaying) comeBack(ran) }})
+    // What the console kept is drawn again first. It can hold older runs of the same command.
+    let replaying = false
+    function comeBack(ran?: Ran) {
+      const errand = errandOf(shell)
+      if (!ran || ran.command !== errand?.command) return
+      endErrand(shell)
+      errand.ended(ran)
+    }
+    function again() {
+      const errand = errandOf(shell), running = commands.running()
+      replaying = false
+      if (errand && !errand.began && running) Object.assign(errand, {command: running, began: true})
+      if (errand && running !== errand.command) comeBack(commands.last(errand.command))
+    }
     screen.attachCustomKeyEventHandler(e => {
       if (!e.ctrlKey || e.shiftKey || e.altKey || e.key !== 'ArrowUp' && e.key !== 'ArrowDown' || !commands.any() || screen.buffer.active.type === 'alternate') return true
       e.preventDefault()
@@ -114,11 +131,22 @@ function Screen({url, readOnly, phone, finding, closeFind, onEnd, shell, menu, a
     const began = performance.now()
     let due = 0, asks = false
     function put() {
-      const command = !readOnly && typedFor(shell)
-      if (!command) return
+      const typed = !readOnly && typedFor(shell)
+      if (!typed) return
+      const {command, run, told = say('터미널에 넣었습니다. Enter를 누르면 실행됩니다')} = typed, before = commands.typed()
       // Each line would run as it comes, unless the shell tells what is pasted from what is typed.
-      if (command.includes('\n') && !screen.modes.bracketedPasteMode) void copyAndSay(command, undefined, say('여러 줄이라 복사만 했습니다'))
-      else { screen.paste(command); toast(say('터미널에 넣었습니다. Enter를 누르면 실행됩니다')) }
+      if (command.includes('\n') && !screen.modes.bracketedPasteMode) {
+        if (!run) return void copyAndSay(command, undefined, say('여러 줄이라 복사만 했습니다'))
+        run.back()
+        return toast(say('이 셸은 여러 줄을 한꺼번에 받지 못합니다. 한 줄로 고쳐 실행하세요'))
+      }
+      // What the person began to type in the shell would run with it.
+      if (run && before) return run.elsewhere()
+      screen.paste(command)
+      if (!run) return toast(told)
+      if (before === undefined) toast(say('끝난 것을 알리지 않는 셸 · 출력은 긁어 붙이세요'))
+      else sendErrand(shell, {command, ended: run.ended})
+      send.current('\r')
     }
     const soon = () => {
       clearTimeout(due)
@@ -130,8 +158,11 @@ function Screen({url, readOnly, phone, finding, closeFind, onEnd, shell, menu, a
     const typed = onTyped(() => { if (asks) put() })
     const line = connectScreen(url, {
       opened: () => { if (!readOnly) line.send(JSON.stringify({cols: screen.cols, rows: screen.rows})) },
-      data: (bytes, first) => { if (first) { commands.clear(); screen.reset() } screen.write(bytes, soon) },
-      end: why => latest.current.onEnd(why),
+      data: (bytes, first) => {
+        if (first) { replaying = true; commands.clear(); screen.reset() }
+        screen.write(bytes, () => { if (first) again(); soon() })
+      },
+      end: why => { endErrand(shell); typedFor(shell)?.run?.back(); latest.current.onEnd(why) },
       lost: why => screen.write('\r\n\x1b[2m[' + say('연결 끊김') + why + ' · ' + say('다시 연결하는 중') + ']\x1b[0m\r\n'),
     })
     send.current = data => {
@@ -153,7 +184,7 @@ function Screen({url, readOnly, phone, finding, closeFind, onEnd, shell, menu, a
     sized.observe(host)
     // Cells have a size only once xterm has drawn, after the observer's first call.
     const drawn = screen.onRender(() => { drawn.dispose(); if (host.clientWidth) fit.fit() })
-    if (!readOnly && !phone) screen.focus()
+    if (!readOnly && !phone && !busy(shell)) screen.focus()
     const withdraw = offerSelection(() => hideSecrets(screen.getSelection()))
     return () => {
       withdraw()

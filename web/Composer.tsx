@@ -1,7 +1,7 @@
 import { lazy, Suspense, useContext, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { keyFor, keyName, tip, Under, useActions, useOffers, type ActionId } from './actions'
 import { conversationEndpoint, conversationPath, errorText, request, startPath, taskPath, type AccountList, type Project, type Task } from './api'
-import { leaveHelp, leaveIcons, leaveOf, leaves, type Conversation, type Leave, type Mode, type Pending, type View, type Waiting } from './conversation'
+import { leaveHelp, leaveIcons, leaveOf, leaves, type Conversation, type Leave, type Mode, type Pending, type View } from './conversation'
 import { availableModel, ChatModel, looseModel, type ChatModels, type Target } from './ChatModel'
 import { Dot, states, type Attention } from './attention'
 import { Icon, IconButton } from './icons'
@@ -12,7 +12,7 @@ import { oneLine, firstWords } from './Secret'
 import { useRead } from './useRead'
 import type { CardPanelProps } from './Chat'
 import type { PanelComment } from './Code'
-import { commentLine, commentWords } from './comments'
+import { commentLine, commentWords, ranComment } from './comments'
 import { ContextRing } from './ContextRing'
 import { Jobs } from './Jobs'
 import { lookedAt, useLookedAt } from './looking'
@@ -29,6 +29,8 @@ import { putLines, selectedWords } from './selection'
 import { Start } from './Start'
 import { renamed } from './page'
 import { say } from './text'
+import type { Run } from './typing'
+import { WaitingWords } from './WaitingWords'
 import { WordBox } from './WordBox'
 import { toast } from './Toast'
 
@@ -36,22 +38,6 @@ const PastWords = lazy(() => import('./PastWords'))
 const Allowed = lazy(() => import('./Allowed'))
 const Projects = lazy(() => import('./Projects'))
 
-// A waiting word: when it goes, or withdraw it. It leaves the list once delivered.
-function WaitingWord({word,conversation,refresh,fail}: {word: Waiting; conversation: string; refresh: () => void; fail: (error: string) => void}) {
-  const [busy,setBusy] = useState(false)
-  async function change(delivery: string) {
-    setBusy(true); fail('')
-    try {await request(conversationEndpoint(conversation)+'/words/'+word.seq,{delivery},undefined,'PUT')}
-    catch (err) {fail(errorText(err))}
-    finally {setBusy(false); refresh()}
-  }
-  const text = oneLine(word.body) + (word.images.length ? ' · '+say('이미지 {n}', {n: word.images.length}) : '') + (word.files.length ? ' · '+say('파일 {n}', {n: word.files.length}) : '')
-  return <div className="wrow"><i className="dot neu s6 ring"/><span className="wt" title={firstWords(word.body)}>{text}</span>
-    <span role="group" aria-label={say('전달 시점')}>{([['now',say('바로')],['later',say('끝나면')]] as const).map(([value,label]) =>
-      <button key={value} className={'fchip'+(word.delivery === value ? ' cur' : '')} aria-pressed={word.delivery === value} disabled={busy}
-        onClick={() => {if (word.delivery !== value) void change(value)}}>{label}</button>)}</span>
-    <IconButton name="undo" label={say('거두기')} disabled={busy} onClick={() => void change('withdrawn')}/></div>
-}
 /** What the empty box says: what can be done now, or one more thing to know after every word sent. */
 function hint(send: Preferences['send'], view?: View, ask?: Pending | null) {
   const key = (id: ActionId) => keyName(keyFor(id, send)!)
@@ -66,6 +52,9 @@ function hint(send: Preferences['send'], view?: View, ask?: Pending | null) {
     say('{key}으로 권한 모드를 바꿉니다', {key: key('mode')}),
     say('대화의 글을 긁으면 인용하거나 댓글을 달 수 있습니다'),
     say('{key}로 쓰던 글을 치워 두고 다른 말을 먼저 할 수 있습니다', {key: key('aside')}),
+    say('!로 시작하면 터미널에서 명령을 실행합니다'),
+    say('{key} 하던 일은 두고 따로 묻기', {key: key('question')}),
+    say('{key} 보낸 말로 되감기', {key: key('rewind')}),
     say('{key} 단축키 모두 보기', {key: key('keys')}),
   ]
   return view ? tips[(view.words?.length || 0) % tips.length] : say('설계, 질문, Task 등록')
@@ -82,11 +71,11 @@ const isWorking = (view?: View) => view?.status === 'working' || view?.status ==
 // A paste over either goes beside the words as a file: it would bury what the person says about it.
 const longLines = 20, longLetters = 2000
 
-export function Composer({view,cli,project,projects,conversations,listed,accounts,models,selectRepo,navigate,refresh,version,listVersion,draft,openComment,setCard,openCard,answered,standing,unfold}: CardPanelProps & {
+export function Composer({view,runInShell,cli,project,projects,conversations,listed,accounts,models,selectRepo,navigate,refresh,version,listVersion,draft,openComment,setCard,openCard,answered,standing,unfold}: CardPanelProps & {
   conversations: Conversation[]; accounts?: AccountList; models: ChatModels
   /** The conversations and projects have been read. */
   listed: boolean
-  view?: View; cli?: Task; draft: Draft; openComment: (c: PanelComment) => void; version:number; listVersion:number; project: string; selectRepo: (repo:string) => void; projects: Project[]; navigate: (path: string) => void; refresh: () => void
+  view?: View; /** Runs a command in a shell of this conversation. */ runInShell: (command: string, from: Run) => void; cli?: Task; draft: Draft; openComment: (c: PanelComment) => void; version:number; listVersion:number; project: string; selectRepo: (repo:string) => void; projects: Project[]; navigate: (path: string) => void; refresh: () => void
   /** The card over the message box has been answered. */
   answered: () => void
   /** What goes on in the conversation while the panel lies over it, and the way back to it. */
@@ -107,7 +96,9 @@ export function Composer({view,cli,project,projects,conversations,listed,account
   // The card folded to one line. The next one comes open.
   const [folded,setFolded] = useState('')
   const repo = cli?.repo || project
-  const menu = useComposerMenu({text, setText: draft.type, repo, conversations, view})
+  // A shell belongs to a conversation, so before the first word it is one like any other.
+  const command = !!view && text.startsWith('!')
+  const menu = useComposerMenu({text, setText: draft.type, repo, conversations, view, command})
   // Every reading is a git call: when the page opens, and after a turn or what a person did here, which may have switched it.
   const on = view ? !view.playground && view.repo : repo
   const changed = useFilesChanged(on || '')
@@ -141,6 +132,7 @@ export function Composer({view,cli,project,projects,conversations,listed,account
   }
   const remove = (file: DraftFile) => {if (!busy) draft.change({files: files.filter(f => f !== file)})}
   async function send(how: '' | 'later' | 'stay' = '') {
+    if (command && text.slice(1).trim()) return runCommand()
     if (needsModel || busy || modeBusy || !view && !newMode || reading || !filled) return
     setError('')
     try {
@@ -157,6 +149,14 @@ export function Composer({view,cli,project,projects,conversations,listed,account
       if (alive.current) setError(errorText(err))
       else toast(errorText(err))
     }
+  }
+  /** What the person has the shell do they did themselves. The assistant hears of it with the next words, from what it printed. */
+  function runCommand() {
+    draft.change({text: ''})
+    runInShell(text.slice(1), {back: () => draft.change({text: [text, draft.read().words.text].filter(Boolean).join('\n')}), ended: ran => {
+      draft.change({comments: [...draft.comments(), ranComment(ran)]})
+      if (!field.current?.isConnected || matchMedia('(max-width: 759.98px)').matches) toast(say('입력창에 붙였습니다'))
+    }})
   }
   async function changeMode(value: Leave) {
     if (value === 'plan' && loose) return toast(loose)
@@ -214,6 +214,7 @@ export function Composer({view,cli,project,projects,conversations,listed,account
     }),
     past: () => setFinding(true), aside: filled && !busy && draft.putAside,
     mode: !locked && (() => void changeMode(open[(open.indexOf(leave) + 1) % open.length])),
+    learn: !!view && !busy && (() => {draft.add(say('이번 대화에서 앞으로도 지킬 것을 골라 줘. 먼저 보여 주고, 내가 좋다고 하면 기억 파일에 써 줘.')); back()}),
     plan: !locked && leave !== 'plan' && (() => {void changeMode('plan'); back()}),
   })
   useOffers(() => locked ? [] : open.map(m => ({id: 'mode:' + m, icon: leaveIcons[m], name: say('권한 모드: {name}', {name: leaves[m]}), run: () => void changeMode(m)})))
@@ -236,7 +237,7 @@ export function Composer({view,cli,project,projects,conversations,listed,account
   const label = (name: string, id: ActionId) => touch ? undefined : tip(name,id,keyFor(id,sendKey))
   // Only on the screen of a new conversation can the next one be written right away.
   const staying = !view && !cli
-  const sendLabel = working ? say('바로 전달') : say('보내기')
+  const sendLabel = command ? say('터미널에서 실행') : working ? say('바로 전달') : say('보내기')
   const wideLabel = wide ? say('입력창 되돌리기') : say('입력창 넓히기')
   const ask = view?.pending
   const card = view && ask && {p: ask, conversation: view.id, refresh: () => {refresh(); answered()}, setCard, openCard, back: () => {if (!touch) back()},
@@ -250,16 +251,15 @@ export function Composer({view,cli,project,projects,conversations,listed,account
         <Icon name={aside.erased ? 'undo' : 'stash'}/><b>{aside.erased ? say('지운 글') : say('치워 둔 글')}</b>
         <span>{oneLine(aside.text) || say('붙인 것 {n}개', {n: aside.files.length + aside.comments.length})}</span></button>
       <IconButton name="trash" label={say('지우기')} disabled={busy} onClick={() => draft.drop(aside)}/></div>)}
-    {!!view?.waiting.length && <div className="waiting" role="list" aria-label={say('전달 대기')}>
-    {view.waiting.map(w => <div role="listitem" key={w.seq}><WaitingWord word={w} conversation={view.id} refresh={refresh} fail={setError}/></div>)}</div>}
-    <div className="cbox" {...takesFiles(list => {if (!busy) void attachments(list)})}>
+    {!!view?.waiting.length && <WaitingWords view={view} refresh={refresh} fail={setError} keep={draft.add}/>}
+    <div className={'cbox' + (command ? ' command' : '')} {...takesFiles(list => {if (!busy) void attachments(list)})}>
     {menu.list}
     {view && <Looking conversation={view.id}/>}
     {!!comments.length && <div className="cchips">{comments.map((c,i) => <span className="cchip" key={i}>
       <button className="go" title={firstWords(commentLine(c)+'\n\n'+commentWords(c))} onClick={() => c.path || c.canvas || c.plan ? openComment(c) : setQuoted(c)}>{!c.path && !c.canvas && <Icon name={c.text ? 'comment' : 'quote'}/>}{c.path ? <code>{commentLine(c)}</code> : <b>{commentLine(c)}</b>}{!!(c.text || c.quote) && <span>· {oneLine(c.text || c.quote)}</span>}</button>
       <IconButton name="close" label={say('댓글 빼기')} disabled={busy} onClick={() => draft.change({comments: comments.filter(other => other !== c)})}/></span>)}</div>}
     <Attachments files={files} link={draft.link} remove={remove} unfold={(file,words) => {remove(file); draft.add(words); back()}}/>
-    <WordBox {...menu.input} value={text} skills={menu.skills} conversation={view?.id} aria-label={say('메시지')} readOnly={busy}
+    {command && <Icon name="term"/>}<WordBox {...menu.input} value={text} command={command} skills={menu.skills} conversation={view?.id} aria-label={say('메시지')} readOnly={busy}
       placeholder={(touch || under) && ask?.kind === 'plan' ? say('고칠 것이 있으면 여기에') : touch || under ? view || cli ? say('메시지 · Task에 전할 말도 여기에') : say('설계, 질문, Task 등록') : hint(sendKey,view,ask?.id === folded ? null : ask)}
       attach={list => void attachments(list)} pasteWords={attachWords} onChange={e => {shown.current = null; menu.input.onChange(e)}}
       onBlur={() => {menu.input.onBlur(); draft.save()}} onKeyDown={type}/>
@@ -276,7 +276,7 @@ export function Composer({view,cli,project,projects,conversations,listed,account
       <IconButton name={wide ? 'min' : 'max'} label={wideLabel} title={label(wideLabel,'wide')} aria-pressed={wide} onClick={() => {setWide(!wide); back()}}/>
       <IconButton name="clip" label={say('파일 붙이기')} title={say('파일 붙이기 · 이미지, PDF, 텍스트')} onClick={() => {if (!busy) input.current?.click()}}/>
       {stoppable && <IconButton name="stop" label={say('응답 멈춤')} title={label(say('응답 멈춤'),'stop')} onClick={stop}/>}
-      {working && filled && <IconButton name="later" label={say('끝나면 전달')} title={label(say('끝나면 전달'),'later')} onClick={() => void send('later')}/>}
+      {working && filled && !command && <IconButton name="later" label={say('끝나면 전달')} title={label(say('끝나면 전달'),'later')} onClick={() => void send('later')}/>}
       {staying && filled && <IconButton name="keep" label={say('보내고 여기 남기')} title={label(say('보내고 여기 남기'),'stay')} disabled={needsModel} onClick={() => void send('stay')}/>}
       {(!working || filled) && <IconButton name="send" className="send" disabled={needsModel} label={sendLabel} title={label(sendLabel,'send')} onClick={() => void send()}/>}
     </div></div></>

@@ -10,6 +10,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 // commitRoutes are what a person does with the Git of a project.
@@ -111,7 +112,7 @@ func (a *consoleAPI) undoDiscard(r *http.Request) (any, error) {
 
 // movedError tells a screen that what it shows changed meanwhile apart from what cannot be done.
 func movedError(err error) error {
-	if _, loose := errors.AsType[conversation.NotHeldError](err); loose || slices.ContainsFunc([]error{conversation.ErrStale, conversation.ErrChangedAgain, conversation.ErrChangedSinceUndo, conversation.ErrNewWord}, func(moved error) bool { return errors.Is(err, moved) }) {
+	if _, loose := errors.AsType[conversation.NotHeldError](err); loose || slices.ContainsFunc([]error{conversation.ErrStale, conversation.ErrChangedAgain, conversation.ErrChangedSinceUndo, conversation.ErrNewWord, conversation.ErrWordsChanging, store.ErrWordGone}, func(moved error) bool { return errors.Is(err, moved) }) {
 		return &apiError{409, err}
 	}
 	return clientError(err)

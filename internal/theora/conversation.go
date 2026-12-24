@@ -116,7 +116,8 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 		"PUT /api/conversations/{id}/canvas/{frame}":      a.look(a.placeFrame),
 		"POST /api/conversations/{id}/canvas/save":        a.look(a.saveCanvas),
 		"POST /api/conversations/{id}/messages":           a.onlyToWhatIsThere(a.sendWord),
-		"PUT /api/conversations/{id}/words/{seq}":         a.open(a.changeDelivery),
+		"PUT /api/conversations/{id}/words":               a.open(a.orderWords),
+		"PUT /api/conversations/{id}/words/{seq}":         a.open(a.changeWord),
 		"GET /api/conversations/{id}/compactions/{event}": a.look(byEvent(a.conversations.Compacted)),
 		"GET /api/conversations/{id}/context": a.look(func(r *http.Request) (any, error) {
 			return a.conversations.ContextParts(r.Context(), r.PathValue("id"))
@@ -266,16 +267,40 @@ func (a *consoleAPI) conversationAgents(r *http.Request) (any, error) {
 		Background []conversation.Job `json:"background"`
 	}{agents, a.conversations.TerminalRun(), a.conversations.Background(id)}, nil
 }
-func (a *consoleAPI) changeDelivery(r *http.Request) (any, error) {
+func (a *consoleAPI) changeWord(r *http.Request) (any, error) {
 	seq, err := strconv.Atoi(r.PathValue("seq"))
 	if err != nil {
 		return nil, &apiError{400, lang.Errorf("잘못된 말 순번")}
 	}
-	var b struct{ Delivery string }
-	if err := decode(r, &b, 1024); err != nil {
+	var b struct {
+		Delivery  string  `json:"delivery"`
+		Rewording bool    `json:"rewording"`
+		Was       string  `json:"was"`
+		Text      *string `json:"text"`
+	}
+	if err := decode(r, &b, 1<<20); err != nil {
 		return nil, err
 	}
-	return okResult(a.conversations.SetDelivery(r.PathValue("id"), seq, b.Delivery))
+	id := r.PathValue("id")
+	switch {
+	case b.Rewording:
+		err = a.conversations.KeepWord(id, seq)
+	case b.Text != nil:
+		err = a.conversations.LetWordGo(id, seq, b.Was, *b.Text)
+	default:
+		err = a.conversations.SetDelivery(id, seq, b.Delivery)
+	}
+	return map[string]bool{"ok": true}, movedError(err)
+}
+
+func (a *consoleAPI) orderWords(r *http.Request) (any, error) {
+	var b struct {
+		Order []int `json:"order"`
+	}
+	if err := decode(r, &b, 64<<10); err != nil {
+		return nil, err
+	}
+	return map[string]bool{"ok": true}, movedError(a.conversations.OrderWords(r.PathValue("id"), b.Order))
 }
 func (a *consoleAPI) replyAsk(r *http.Request) (any, error) {
 	var ans conversation.Answer

@@ -103,6 +103,7 @@ type Engine struct {
 	attentionMu sync.Mutex
 	attention   map[string]Attention // what each live item was last told to show
 	alarm       *time.Timer          // for the conversation put off until the earliest time
+	rewording   rewording
 	idleSeconds atomic.Int64
 	commits     commits
 	reviews     reviews
@@ -373,26 +374,6 @@ func (e *Engine) Send(id, text, looking string, files []store.WordFile, later bo
 	}
 	e.wakeLocked(c)
 	return nil
-}
-
-// SetDelivery changes when a waiting word goes, or withdraws it.
-func (e *Engine) SetDelivery(id string, seq int, delivery string) error {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if err := e.ctx.Err(); err != nil {
-		return err
-	}
-	if err := e.Store.SetWordDelivery(id, seq, delivery); err != nil || delivery != "now" {
-		return err
-	}
-	if err := e.closeAskWithWords(id, seq); err != nil {
-		return err
-	}
-	c, err := e.Store.Conversation(id)
-	if err == nil {
-		e.wakeLocked(c)
-	}
-	return err
 }
 
 // Wake lets the conversation's session report a Task notice it has not answered.
