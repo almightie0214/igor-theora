@@ -19,7 +19,8 @@ export const stateOf = ({sum, staged}: ChangedFile) => sum + (staged ? ' ' + sta
 export interface FileChange extends ChangedFile { patch: string; truncated?: boolean; total: number; hunks?: number[] }
 /** What a commit would hold now: what is staged, or without any of it all. */
 export interface NextCommit {
-  branch: string; files: number; staged: number; sum: string
+  branch: string; /** The branch is the start of a commit's id: it is on none. */ detached?: boolean
+  files: number; staged: number; sum: string
   /** Folders that no commit takes: each is a repository of its own. */
   apart?: string[]
   /** What the commit under way said last. */

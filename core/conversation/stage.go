@@ -20,9 +20,11 @@ type FileStage struct {
 
 // NextCommit is what a commit would hold now: what is staged, or without any of it all changes of the project.
 type NextCommit struct {
-	Branch string `json:"branch"`
-	Files  int    `json:"files"`
-	Staged int    `json:"staged"`
+	Branch string `json:"branch"` // the start of the commit's id when Detached: it is on none
+	// Detached says that no branch will name the commit.
+	Detached bool `json:"detached,omitempty"`
+	Files    int  `json:"files"`
+	Staged   int  `json:"staged"`
 	// Sum names what it would hold. It is another one as soon as that changes.
 	Sum string `json:"sum"`
 	// Apart are folders that no commit takes: each is a repository of its own.
@@ -35,6 +37,7 @@ type NextCommit struct {
 // stage is what git status tells of the next commit.
 type stage struct {
 	last, branch string
+	detached     bool
 	files        map[string]stagedFile // by their names from the top
 	conflicts    []string
 }
@@ -59,14 +62,14 @@ func (x projectIndex) stage(ctx context.Context) (stage, error) {
 		}
 	}
 	if s.branch == "(detached)" && len(s.last) > 12 {
-		s.branch = s.last[:12]
+		s.branch, s.detached = s.last[:12], true
 	}
 	return s, err
 }
 
 // next tells what a commit would hold: files are the ones of the project that changed since the last.
 func (s stage) next(files []ChangedFile) NextCommit {
-	n := NextCommit{Branch: s.branch, Staged: len(s.files), Files: len(files)}
+	n := NextCommit{Branch: s.branch, Detached: s.detached, Staged: len(s.files), Files: len(files)}
 	parts := []string{s.last}
 	if n.Staged == 0 {
 		for _, f := range files {

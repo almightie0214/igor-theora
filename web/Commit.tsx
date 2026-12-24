@@ -60,7 +60,7 @@ export function Commit({conversation, repo, next}: {conversation: string; repo: 
     }}]], off || undefined)
   }
   return <section className="commit" aria-label={say('커밋')}>
-    <div className="crow"><BranchPick repo={repo} branch={next.branch}/><span className="gap"/>
+    <div className="crow"><BranchPick repo={repo} branch={next.branch} detached={next.detached}/><span className="gap"/>
       {running ? <><span className="dim said" role="status">{hideSecrets(line || say('커밋하는 중…'))}</span><IconButton name="stop" label={say('커밋 멈추기')} onClick={() => void stop()}/></>
         : next.staged > 0 && <span className="dim">{say('스테이지에 파일 {n}개', {n: next.staged})}</span>}</div>
     {next.failed && !running && <pre className="hook" role="alert">{withSecrets(next.failed)}</pre>}

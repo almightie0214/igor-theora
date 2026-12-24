@@ -43,6 +43,11 @@ func (e *Engine) SwitchBranch(ctx context.Context, repo, name string, create boo
 	if err != nil || len(busy) > 0 {
 		return busy, err
 	}
+	if !create {
+		if err := index.leavable(ctx); err != nil {
+			return nil, err
+		}
+	}
 	cmd, err := gitops.ProjectCommand(ctx, index.top, args...)
 	if err != nil {
 		return nil, err
@@ -79,6 +84,21 @@ func switchTo(ctx context.Context, top, name string, create bool) ([]string, err
 		return append(command, "--track", name), nil
 	}
 	return nil, lang.Errorf("%s 브랜치가 없습니다", name)
+}
+
+// leavable refuses to go from commits that nothing names: made on no branch, they are found by nobody after that, and Git
+// deletes them some day. A new branch from here keeps them.
+func (x projectIndex) leavable(ctx context.Context) error {
+	branch, err := readProjectGit(ctx, x.top, nil, "branch", "--show-current")
+	if err != nil || len(branch) > 0 {
+		return err
+	}
+	named, err := readProjectGit(ctx, x.top, nil, "for-each-ref", "--count=1", "--contains=HEAD", "refs/heads", "refs/remotes", "refs/tags")
+	if err != nil || len(named) > 0 {
+		return err
+	}
+	id, err := readProjectGit(ctx, x.top, nil, "rev-parse", "--short", "HEAD")
+	return errors.Join(err, lang.Errorf("지금 커밋(%s)은 어느 브랜치에도 없어 여기서 떠나면 찾을 수 없게 됩니다. 새 이름을 적어 여기서 브랜치를 먼저 만드세요", strings.TrimSpace(string(id))))
 }
 
 // inRepository names the projects that lie in a repository, and what a model works on there.

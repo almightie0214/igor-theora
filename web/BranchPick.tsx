@@ -10,9 +10,9 @@ import { say } from './text'
 import { toast } from './Toast'
 import { useRead } from './useRead'
 
-/** The branch a project is on. Pressed, it offers the others and a new one. */
-export function BranchPick({repo, branch, className = ''}: {repo: string; branch: string; className?: string}) {
-  const [open, setOpen] = useState(false), label = say('브랜치 고르기')
+/** The branch a project is on, or the commit when it is on none. Pressed, it offers the others and a new one. */
+export function BranchPick({repo, branch: at, detached, className = ''}: {repo: string; branch: string; detached?: boolean; className?: string}) {
+  const [open, setOpen] = useState(false), label = say('브랜치 고르기'), branch = detached ? say('브랜치 아님 · {id}', {id: at}) : at
   return <Popover label={label} placement="above" padding={0} hasCloseButton={false} isOpen={open} onOpenChange={setOpen} className="pick-pop branches" content={open && <Branches repo={repo} label={label} close={() => setOpen(false)}/>}>
     {trigger => <button type="button" className={'branch ' + className} aria-label={label + ': ' + branch} title={branch} {...trigger}><Icon name="branch"/><span className="ell">{branch}</span></button>}
   </Popover>
