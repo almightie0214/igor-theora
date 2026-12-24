@@ -18,7 +18,7 @@ import { act, listenKeys, tip, Under, useActions } from './actions'
 import { Busy, listed, listItems, queueOf, Standing, type Attentions } from './attention'
 import { pageDragType } from './Attachments'
 import { living, type Conversation } from './conversation'
-import { readOver, readScreen, type Screen, type Section } from './route'
+import { readOver, readScreen, type Screen } from './route'
 import { barring, begin, cover, leftAt, look, readPage, renamed, settle, usePage, visit } from './page'
 import { addTab, blank, frontOf, partOf, go, holdsPanel, inUse, lookOf, pick, reopen, shownTab, shut, type Layout, type Look } from './tabs'
 import { loginNotice, onLoginRequired, type AccountList, type Project, type Task, conversationEndpoint, conversationPath, panelPath, request, taskPath, taskEndpoint } from './api'
@@ -493,7 +493,7 @@ function App({desktop}: {desktop: boolean}) {
         {notices}
         {errors}
       </Overview></Guard>}
-      {settingsPage && <SettingsModal section={settingsPage} choose={(s: Section) => navigate('/settings/'+s)} close={uncover}><ProblemBanners section={settingsPage} problems={problems?.data}/><Guard name={say('설정')} of={settingsPage}>
+      {settingsPage && <SettingsModal section={settingsPage} line={hash.slice(1)} go={navigate} close={uncover}><ProblemBanners section={settingsPage} problems={problems?.data}/><Guard name={say('설정')} of={settingsPage}>
         {settingsPage === 'accounts' ? <Accounts version={version} data={accounts?.data} error={accounts?.error} refresh={refresh}/> :
           settingsPage === 'models' ? <ModelSettings version={version} accounts={accounts?.data} refresh={refresh}/> :
           settingsPage === 'tokens' ? <Usage project={project} version={version+listVersion} providers={accounts?.data?.providers || []} accounts={accounts?.data?.accounts || []}/> :

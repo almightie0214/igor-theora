@@ -11,6 +11,7 @@ import { Icon } from './icons'
 import { readLink } from './address'
 import { usePreferences } from './preferences'
 import { sections } from './route'
+import { findSettings, placeOf, settingPath, settingRows } from './settingRows'
 import { SearchList, type Found } from './SearchList'
 import { say } from './text'
 import { useViewWidth } from './useColumns'
@@ -101,7 +102,8 @@ export default function Find({start, tasks, every, conversations, live, projects
       ...([['system', say('시스템')], ['light', say('라이트')], ['dark', say('다크')]] as const).map(([theme, name]): Found =>
         ({id: 'theme:' + theme, icon: 'eye', name: say('화면 모드: {name}', {name}), run: () => void save({theme})})),
       ...offered(),
-    ].filter(r => has(r.name, query)))
+    ].filter(r => has(r.name, query)), ...findSettings(query).rows.filter(id => id !== 'keys').slice(0, 8).map((id): Found =>
+      ({id: 'line:' + id, icon: 'gear', name: settingRows[id].name, detail: say('설정 · {name}', {name: placeOf(id)}), run: () => navigate(settingPath(id))})))
   }
   // A pasted address leads to one place.
   const linked = link && (link.conversation ? conversations.find(c => c.id === link.conversation) : every.find(t => t.id === link.id))

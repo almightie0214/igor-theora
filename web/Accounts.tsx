@@ -137,7 +137,7 @@ export function Accounts({data,error,refresh,version}: {data?:AccountList; error
     else setBalance(a.account)
   }
   const add = () => setStep({page:'providers'})
-  return <section aria-label={say('계정')}><div className="s-head"><div className="s-end">
+  return <section aria-label={say('계정')} data-setting="accounts"><div className="s-head"><div className="s-end">
     <IconButton name="refresh" label={say('한도·잔액 다시 조회')} disabled={busy} onClick={quotas}/>
     <button className="s-text" disabled={!data} onClick={add}><Icon name="plus"/>{say('계정 추가')}</button></div></div>
     {(error || data?.order_error || failure) && <div className="banner err" role="alert">{error || data?.order_error || failure}</div>}

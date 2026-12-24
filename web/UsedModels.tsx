@@ -4,6 +4,7 @@ import { readPreference, savePreference } from './layout'
 import { Icon, IconButton } from './icons'
 import { useRead } from './useRead'
 import { matches, modelLabel, shortWindow } from './ModelPicker'
+import { settingRows } from './settingRows'
 import { say } from './text'
 
 export type UsedModel = {
@@ -83,7 +84,7 @@ export function UsedModels({list, providers, refresh}: {list?: {data?: UsedModel
     try {await request(path + '/refresh', {})} catch (e) {setRefreshError(errorText(e))} finally {setRefreshing(false); refresh()}
   }
   return <>
-    <div className="s-head"><h2>{say('사용 모델')}</h2><small>{say('대화와 역할이 고를 수 있는 모델')}</small></div>
+    <div className="s-head" data-setting="used"><h2>{settingRows.used.name}</h2><small>{say('대화와 역할이 고를 수 있는 모델')}</small></div>
     <div className="um-bar">{data && <Picker data={data} name={name} refresh={refresh}/>}<IconButton name="refresh" label={say('모델 목록 다시 조회')} disabled={refreshing}
       onClick={() => void lookUp()}/></div>
     {list?.error && <p className="model-error" role="alert">{list.error}</p>}

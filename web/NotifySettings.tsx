@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { errorText, request } from './api'
 import { useDesktop } from './Desktop'
 import { usePreferences } from './preferences'
+import { CheckSetting, ChoiceSetting, Setting } from './Setting'
 import { chime, type NoticeKind } from './sound'
 import { say } from './text'
 import { toast } from './Toast'
@@ -62,8 +63,7 @@ function ThisDevice() {
     } catch (e) { setError(errorText(e)) }
     finally { setBusy(false) }
   }
-  return <label className="s-row"><span>{say('이 기기로 받기')}</span>{(unavailable || error) && <small role="status">{unavailable || error}</small>}
-    <input className="s-end" type="checkbox" checked={enabled && !unavailable} disabled={!!unavailable || busy} onChange={e => void change(e.target.checked)}/></label>
+  return <CheckSetting of="push" note={(unavailable || error) && <span role="status">{unavailable || error}</span>} on={enabled && !unavailable} disabled={!!unavailable || busy} change={on => void change(on)}/>
 }
 
 const kinds: [NoticeKind, string, string][] = [['ask', say('답을 기다릴 때'), say('허락, 질문')], ['done', say('끝났을 때'), say('답, 오류, Task 결과')]]
@@ -87,13 +87,11 @@ export function NotifySettings() {
     {error && <p role="alert" className="banner err">{error}</p>}
     {/* The Windows app shows the notices itself. */}
     {!useDesktop() && <ThisDevice/>}
-    <div className="s-row">{say('언제')}<div className="s-seg s-end" role="group" aria-label={say('언제')}>{([['back', say('창이 뒤에 있을 때만')], ['always', say('늘')]] as const).map(([value, name]) =>
-      <button key={value} aria-pressed={notify_when === value} onClick={() => save({notify_when: value})}>{name}</button>)}</div></div>
-    <label className="s-row"><span>{say('대화 이름과 내용 넣기')}</span><small>{say('끄면 종류만 보입니다')}</small>
-      <input className="s-end" type="checkbox" checked={notify_words} onChange={e => save({notify_words: e.target.checked})}/></label>
-    <div className="s-row">{say('시험 알림')}<button type="button" className="btn s-end" disabled={busy} onClick={() => void test()}>{say('보내기')}</button></div>
+    <ChoiceSetting of="notifyWhen" value={notify_when} choices={[['back', say('창이 뒤에 있을 때만')], ['always', say('늘')]]} choose={notify_when => void save({notify_when})}/>
+    <CheckSetting of="notifyWords" note={say('끄면 종류만 보입니다')} on={notify_words} change={notify_words => void save({notify_words})}/>
+    <Setting of="notifyTest"><button type="button" className="btn s-end" disabled={busy} onClick={() => void test()}>{say('보내기')}</button></Setting>
   </section>
-  <section className="s-group"><table className="notify-kinds"><thead><tr><th/>{Object.values(ways).map(name => <th key={name} scope="col">{name}</th>)}</tr></thead>
+  <section className="s-group" data-setting="notifyKinds"><table className="notify-kinds"><thead><tr><th/>{Object.values(ways).map(name => <th key={name} scope="col">{name}</th>)}</tr></thead>
     <tbody>{kinds.map(([kind, name, what]) => <tr key={kind}><th scope="row">{name}<small>{what}</small></th>{(['notice', 'sound'] as const).map(way =>
       <td key={way}><input type="checkbox" aria-label={name + ' · ' + ways[way]} checked={notify[kind][way]} onChange={e => change(kind, way, e.target.checked)}/></td>)}</tr>)}</tbody></table></section></>
 }

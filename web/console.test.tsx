@@ -1466,7 +1466,7 @@ it('MCP 호출을 한 번 허용하고 권한 설정과 서버 연결 시험에�
   await openSection('권한')
   await element('li','MCP는 거부 규칙만')
   await element('li','쓰기 허용은')
-  expect(document.querySelector('.set-dlg form, .set-dlg input')).toBeNull()
+  expect(document.querySelector('.set-pane form, .set-pane input')).toBeNull()
   const add = await button('규칙 추가')
   add.focus()
   add.click()

@@ -9,7 +9,7 @@ export type PanelView = 'agents' | 'changes' | 'todos' | 'file' | 'canvas' | 'vi
 
 /** What lies over the screen, by the address of the page. */
 export function readOver(path = location.pathname) {
-  const section = /^\/settings\/([^/]+)\/?$/.exec(path)?.[1] ?? null
+  const section = /^\/settings\/([^/]+)\/?$/.exec(path.split('#')[0])?.[1] ?? null
   return {now: path === '/now', settings: isSection(section) ? section : undefined}
 }
 

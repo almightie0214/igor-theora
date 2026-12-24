@@ -160,7 +160,7 @@ export function SkillSettings({version}: {version: number}) {
   ] : []
   rows.sort((a, b) => a.name.localeCompare(b.name, 'en', {sensitivity: 'base'}))
   return <section aria-label={say('스킬/플러그인')}>
-    <div className="s-head"><span className="s-end">
+    <div className="s-head" data-setting="skills"><span className="s-end">
       <button className="s-text" onClick={() => setDialog('import')}><Icon name="dl"/>{say('가져오기')}</button>
       <button className="s-text" onClick={() => setDialog('add')}><Icon name="plus"/>{say('추가')}</button></span></div>
     {error && <div className="banner err" role="alert">{error}</div>}

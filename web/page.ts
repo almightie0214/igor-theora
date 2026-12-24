@@ -76,7 +76,12 @@ export function renamed(from: string, to: string) {
 }
 /** Opens the overview or the settings over the tabs. */
 export function cover(path: string) {
-  if (location.pathname !== path) history.pushState({panel: null}, '', path)
+  if (location.pathname + location.hash !== path) history.pushState({panel: null}, '', path)
+  look()
+}
+/** The line of the settings that the address names has been shown, so naming it again shows it again. */
+export function arrived() {
+  history.replaceState(history.state, '', location.pathname)
   look()
 }
 

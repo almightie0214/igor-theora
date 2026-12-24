@@ -70,7 +70,7 @@ export function Usage({project, version, providers, accounts}: {project: string;
   }
   const total = report?.total
   return <>
-    <div className="s-head"><div className="s-end">
+    <div className="s-head" data-setting="usage"><div className="s-end">
       <select className="s-quiet" aria-label={say('기간')} value={days} onChange={e => setDays(Number(e.target.value))}>
         {periods.map(([label, value]) => <option key={value} value={value}>{label}</option>)}
       </select></div></div>

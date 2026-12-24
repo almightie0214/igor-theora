@@ -194,7 +194,7 @@ export function McpSettings({version}: {version: number}) {
   }
   const error = list?.error || list?.data?.error || failure
   return <section aria-label="MCP">
-    <div className="s-head"><span className="s-end"><button className="s-text" onClick={() => setForm(blank())}><Icon name="plus"/>{say('추가')}</button></span></div>
+    <div className="s-head" data-setting="servers"><span className="s-end"><button className="s-text" onClick={() => setForm(blank())}><Icon name="plus"/>{say('추가')}</button></span></div>
     {error && <div className="banner err" role="alert">{error}</div>}
     {list?.data?.servers.map(r => {
       const state = testing.has(r.name) ? 'test' : r.state

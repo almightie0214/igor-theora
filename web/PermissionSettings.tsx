@@ -74,7 +74,7 @@ export function PermissionSettings({projects}: {projects: Project[]}) {
   }
   const entries = data?.rules.map((rule,index) => ({rule,index})) || []
   return <>
-    <div className="s-head"><div className="s-end">
+    <div className="s-head" data-setting="rules"><div className="s-end">
       <button className="s-text" disabled={!data} onClick={() => setAdding(true)}><Icon name="plus"/>{say('규칙 추가')}</button></div></div>
     {result?.error && <p className="banner err" role="alert">{result.error}</p>}
     {error && <p className="banner err" role="alert">{error}</p>}

@@ -217,7 +217,7 @@ export function ModelSettings({version, refresh, accounts}: {version: number; re
     })
     close()
   }
-  return <div className="model-settings">
+  return <div className="model-settings" data-setting="roles">
     <UsedModels list={used} providers={providers} refresh={refresh}/>
     {result?.error && <p className="banner err" role="alert">{result.error}</p>}
     {catalog?.error && <p className="banner err" role="alert">{catalog.error}</p>}
