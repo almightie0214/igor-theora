@@ -8,6 +8,7 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 .frame {
   display: grid;
   grid-template-columns: var(--sw) minmax(0, 1fr) var(--pw);
+  grid-template-rows: minmax(0, 1fr); /* All of the height, whatever else is put in the frame: a menu, a notice. */
   overflow: hidden;
   transition: grid-template-columns var(--t-slow) ease-out;
 }
