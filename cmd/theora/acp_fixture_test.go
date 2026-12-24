@@ -135,7 +135,7 @@ func (a *fixtureAgent) start() bool {
 	args := strings.Join(os.Args[1:], " ")
 	switch a.cli {
 	case "agy":
-		marker := filepath.Join(os.Getenv("THEORA_HOME"), "signed-in")
+		marker := filepath.Join(os.Getenv("THEORA_HOME"), "data", "signed-in")
 		switch args {
 		case "login --status":
 			if _, err := os.Stat(marker); err != nil {
@@ -425,7 +425,7 @@ func (a *fixtureAgent) park() {
 	}
 	mustFixture(a.input.Decode(&msg))
 	insist(msg.Method == "session/cancel" && msg.Params.SessionID == "external-42", msg.Method)
-	mustFixture(os.WriteFile(filepath.Join(os.Getenv("THEORA_HOME"), "cancelled"), []byte(a.host.URL), 0600))
+	mustFixture(os.WriteFile(filepath.Join(os.Getenv("THEORA_HOME"), "data", "cancelled"), []byte(a.host.URL), 0600))
 	time.Sleep(time.Minute)
 }
 func (a *fixtureAgent) isolated() {

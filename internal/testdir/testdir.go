@@ -19,6 +19,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/taskloop"
 )
@@ -229,8 +230,11 @@ func Home(t *testing.T) (home, profile string) {
 	if err := createProfile(profile); err != nil {
 		t.Fatal(err)
 	}
-	// Wait before checking grants and removing this test's directories.
-	t.Cleanup(func() { waitHomeProcesses(t, home) })
+	// Wait before checking the home and the grants and removing this test's directories.
+	t.Cleanup(func() {
+		waitHomeProcesses(t, home)
+		checkOwnPlaces(t, home, profile)
+	})
 	if _, err := taskloop.PrepareHome(home); err != nil {
 		t.Fatal(err)
 	}
@@ -242,6 +246,32 @@ func Home(t *testing.T) (home, profile string) {
 		}
 	}
 	return home, profile
+}
+
+// checkOwnPlaces fails for whatever Theora made in its home that a conversation's tools may write, other than what
+// conversations are to keep there. A new place belongs in config.OwnPlaces.
+func checkOwnPlaces(t *testing.T, home, profile string) {
+	t.Helper()
+	rules, err := permission.Load(home, profile)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	for _, pattern := range []string{"*", "projects/*/*"} {
+		places, err := filepath.Glob(filepath.Join(home, pattern))
+		if err != nil {
+			t.Error(err)
+		}
+		for _, place := range places {
+			switch filepath.Base(place) {
+			case "memory", "memory.md", "plugins", "projects", "skills", "theora-work":
+				continue
+			}
+			if got := rules.Decide("", "full", "write", place).Effect; got != "deny" {
+				t.Errorf("a conversation's tools may write %s: %s", place, got)
+			}
+		}
+	}
 }
 
 // Write creates the parent directories and writes a text fixture with private permissions.

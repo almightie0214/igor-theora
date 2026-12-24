@@ -109,7 +109,7 @@ func TestACPPermissionsAndCancellation(t *testing.T) {
 	waitConsole(t, events, "descendant ready", func() bool { addr = c.streamText(path); return strings.HasPrefix(addr, "127.0.0.1:") })
 	c.call("POST", path+"/interrupt", nil, 200)
 	waitConsole(t, events, "agent interrupted", func() bool { return c.view(path).Status == "idle" })
-	data, err := os.ReadFile(filepath.Join(home, "cancelled"))
+	data, err := os.ReadFile(filepath.Join(home, "data", "cancelled"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +176,7 @@ func TestACPOfficial(t *testing.T) {
 	if usage.Total.Subscriptions != 2 || usage.Total.Input != 172 || usage.Total.Output != 32 {
 		t.Fatal(usage.Total)
 	}
-	if err := os.Remove(filepath.Join(home, "signed-in")); err != nil {
+	if err := os.Remove(filepath.Join(home, "data", "signed-in")); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Contains(c.call("GET", "/api/accounts", nil, 200), []byte("agy 로그인 상태 확인 실패")) {

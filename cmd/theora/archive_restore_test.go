@@ -163,7 +163,7 @@ func deepHomeJob(t *testing.T) *consoleJob {
 	}
 	run := filepath.Join(home, "projects", key, "runs", "T-1-20060102T150405.000000000Z")
 	if pad := 205 - len(run); pad > 1 {
-		home = filepath.Join(home, strings.Repeat("h", pad-1))
+		home = filepath.Join(testdir.New(t), strings.Repeat("h", pad-1))
 		if _, err = taskloop.PrepareHome(home); err != nil {
 			t.Fatal(err)
 		}
