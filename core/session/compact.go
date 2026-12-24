@@ -67,6 +67,8 @@ type ContextSize struct {
 	Tokens int `json:"tokens"`
 	Window int `json:"window"`
 	Limit  int `json:"limit"`
+	// CachedUntil is when the provider forgets it, and the next request pays for all of it again. Unset when not known.
+	CachedUntil time.Time `json:"cached_until,omitzero"`
 }
 
 type segment struct {
@@ -87,7 +89,10 @@ func (s *conversation) contextSize() {
 	if s.Role != "assistant" {
 		return
 	}
-	size := ContextSize{s.input, s.window, s.limit()}
+	size := ContextSize{Tokens: s.input, Window: s.window, Limit: s.limit()}
+	if kept := provider.CacheKept(s.pin.Provider, s.pin.Model); kept > 0 {
+		size.CachedUntil = time.Now().Add(kept).UTC()
+	}
 	if s.external != "" || s.input == 0 || s.window == 0 {
 		size = ContextSize{}
 	}

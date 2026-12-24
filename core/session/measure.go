@@ -9,8 +9,10 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-// Measurements contain no prompt, file path, command, tool payload or model text.
-type requestMeasure struct {
+// RequestMeasure is one answer of a model with the calls it made. Its JSON has no prompt, file path, command, tool
+// payload or model text.
+type RequestMeasure struct {
+	Provider     string               `json:"-"`
 	ID           int                  `json:"id"`
 	Memo         bool                 `json:"memo,omitempty"`
 	Failed       bool                 `json:"failed,omitempty"`
@@ -22,10 +24,12 @@ type requestMeasure struct {
 	Output       *int                 `json:"output_tokens"`
 	Reasoning    *int                 `json:"reasoning_tokens"`
 	MessageBytes int                  `json:"message_bytes"`
-	Tools        []*callMeasure       `json:"tools,omitempty"`
+	Tools        []*CallMeasure       `json:"tools,omitempty"`
 }
 
-type callMeasure struct {
+type CallMeasure struct {
+	Call      codex.Item   `json:"-"`
+	Exit      *int         `json:"-"`
 	FileID    int          `json:"file_id,omitempty"`
 	FirstLine int          `json:"first_line,omitempty"`
 	LastLine  int          `json:"last_line,omitempty"`
@@ -70,12 +74,12 @@ func elapsedMicros(start, end time.Time) *int64 {
 	return new(end.Sub(start).Microseconds())
 }
 
-func measureResponse(row transcriptRow, calls map[string]*callMeasure) (requestMeasure, error) {
+func measureResponse(row transcriptRow, calls map[string]*CallMeasure) (RequestMeasure, error) {
 	var r codex.Response
 	if err := json.Unmarshal(row.Exchange, &r); err != nil {
-		return requestMeasure{}, err
+		return RequestMeasure{}, err
 	}
-	m := requestMeasure{ID: row.ID, Memo: row.Memo, Failed: row.Error != "" || r.Status == "failed", Model: r.Model,
+	m := RequestMeasure{Provider: r.Provider, ID: row.ID, Memo: row.Memo, Failed: row.Error != "" || r.Status == "failed", Model: r.Model,
 		Timing: r.Timing, Elapsed: elapsedMicros(r.Timing.Start, r.Timing.End), Reasoning: r.ReasoningTokens}
 	if r.Usage.Known.Input {
 		m.Input = &r.Usage.Input
@@ -91,10 +95,7 @@ func measureResponse(row transcriptRow, calls map[string]*callMeasure) (requestM
 		case "message":
 			m.MessageBytes += len(item.Text)
 		case "function_call":
-			v := &callMeasure{Name: item.Name, Arguments: len(item.Arguments)}
-			if item.Name == "edit" || item.Name == "write" {
-				v.Edit = editSizes(item.Arguments)
-			}
+			v := measureCall(item)
 			m.Tools = append(m.Tools, v)
 			if !row.Memo && !m.Failed {
 				calls[item.CallID] = v
@@ -104,14 +105,25 @@ func measureResponse(row transcriptRow, calls map[string]*callMeasure) (requestM
 	return m, nil
 }
 
+func measureCall(item codex.Item) *CallMeasure {
+	v := &CallMeasure{Call: item, Name: item.Name, Arguments: len(item.Arguments)}
+	if item.Name == "edit" || item.Name == "write" {
+		v.Edit = editSizes(item.Arguments)
+	}
+	return v
+}
+
 // Correlate successful file operations within one transcript without exporting paths.
-func (v *callMeasure) observeOutput(row transcriptRow, output string, files map[string]int) {
+func (v *CallMeasure) observeOutput(row transcriptRow, output string, files map[string]int) {
 	v.Output = new(len(output))
 	v.Timing = row.Timing
 	if t := row.Timing; t != nil {
 		v.Elapsed = elapsedMicros(t.Start, t.End)
 	}
 	w := row.Work
+	if w != nil {
+		v.Exit = w.Exit
+	}
 	if w == nil || w.Path == "" || (w.Action != "read" && w.Action != "changed") {
 		return
 	}
@@ -122,40 +134,75 @@ func (v *callMeasure) observeOutput(row transcriptRow, output string, files map[
 	v.FirstLine, v.LastLine = w.FirstLine, w.LastLine
 }
 
-// Measure joins tool outputs to model responses by call id. A memo can arrive
-// between a tool call and its output, and an interrupted tool may have no timing.
+// Measure writes what Measurements reads.
 func Measure(ctx context.Context, path string, out io.Writer) error {
-	results := []requestMeasure{}
-	calls := make(map[string]*callMeasure)
-	files := make(map[string]int)
+	results, err := Measurements(ctx, path)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(out).Encode(results)
+}
+
+// Measurements joins tool outputs to model responses by call id. A memo can arrive
+// between a tool call and its output, and an interrupted tool may have no timing.
+// The calls of an agent CLI come before the answer they belong to; those whose answer never came stand in one of their own.
+func Measurements(ctx context.Context, path string) ([]RequestMeasure, error) {
+	m := measuring{results: []RequestMeasure{}, calls: make(map[string]*CallMeasure), files: make(map[string]int)}
 	for line, err := range transcriptLines(ctx, path) {
 		if err != nil {
-			return err
+			return nil, err
+		}
+		// Requests are nearly all of the file, and nothing of them is measured.
+		source := rowSource(line)
+		if source != "model_response" && source != "agent_call" && source != "tool_output" {
+			continue
 		}
 		var row transcriptRow
 		if err := json.Unmarshal(line, &row); err != nil {
-			return err
+			return nil, err
 		}
-		switch row.Source {
-		case "model_response":
-			if !row.Memo {
-				clear(calls)
-			}
-			m, err := measureResponse(row, calls)
-			if err != nil {
-				return err
-			}
-			results = append(results, m)
-		case "tool_output":
-			var item codex.Item
-			if err := json.Unmarshal(row.Item, &item); err != nil {
-				return err
-			}
-			if v := calls[item.CallID]; v != nil {
-				v.observeOutput(row, item.Output, files)
-				delete(calls, item.CallID)
-			}
+		if err := m.take(row); err != nil {
+			return nil, err
 		}
 	}
-	return json.NewEncoder(out).Encode(results)
+	if len(m.agent) > 0 {
+		m.results = append(m.results, RequestMeasure{Tools: m.agent})
+	}
+	return m.results, nil
+}
+
+type measuring struct {
+	results []RequestMeasure
+	calls   map[string]*CallMeasure
+	agent   []*CallMeasure // calls of the turn an agent CLI is in
+	files   map[string]int
+}
+
+func (m *measuring) take(row transcriptRow) error {
+	if row.Source == "model_response" {
+		if !row.Memo {
+			clear(m.calls)
+		}
+		answer, err := measureResponse(row, m.calls)
+		if err != nil {
+			return err
+		}
+		if !row.Memo {
+			answer.Tools, m.agent = append(m.agent, answer.Tools...), nil
+		}
+		m.results = append(m.results, answer)
+		return nil
+	}
+	var item codex.Item
+	if err := json.Unmarshal(row.Item, &item); err != nil {
+		return err
+	}
+	if row.Source == "agent_call" {
+		v := measureCall(item)
+		m.agent, m.calls[item.CallID] = append(m.agent, v), v
+	} else if v := m.calls[item.CallID]; v != nil {
+		v.observeOutput(row, item.Output, m.files)
+		delete(m.calls, item.CallID)
+	}
+	return nil
 }

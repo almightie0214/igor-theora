@@ -1,8 +1,11 @@
 package provider
 
 import (
+	"math/big"
 	"strings"
+	"time"
 
+	"github.com/almightie0214/igor-theora/core/claude"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 )
@@ -27,6 +30,22 @@ func Countable(id string, u codex.Usage, p config.Price) (counts, cache bool) {
 	}
 	writes := u.Known.CacheWrite || implicitCacheWrites(id)
 	return counts, read && writes && u.CachedInput >= 0 && u.CacheWrite >= 0 && u.CachedInput <= u.Input-u.CacheWrite
+}
+
+// CacheKept is how long a provider keeps what a model took in for the next request, or zero when that is not known.
+func CacheKept(id, model string) time.Duration {
+	if id == "claude" || id == "anthropic" {
+		return claude.CacheKept
+	}
+	return codex.CacheKept(id, model)
+}
+
+// Reread is what it costs to read tokens that no cache holds any more, which a provider that bills cache writes writes again.
+func Reread(id string, tokens int, p config.Price) *big.Rat {
+	if implicitCacheWrites(id) {
+		return p.Cost(tokens, 0, 0, 0)
+	}
+	return p.Cost(0, 0, tokens, 0)
 }
 
 // Compatible APIs use the same accounting as their native protocols. The

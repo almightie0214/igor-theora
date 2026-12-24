@@ -234,7 +234,7 @@ func (e *Engine) View(ctx context.Context, id string, before int64, limit int) (
 			return v, err
 		}
 	}
-	if v.Context, err = e.context(id); err != nil {
+	if v.Context, err = e.Context(id); err != nil {
 		return v, err
 	}
 	if v.Rewind, err = e.Store.LastRewind(id); err != nil {

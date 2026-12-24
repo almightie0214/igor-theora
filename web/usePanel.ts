@@ -248,7 +248,7 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, prefe
   useActions(now ? {} : {
     question: conv && question,
     panel: (conv || own || open || stances[side]?.first) && toggle,
-    agents: view('agents'), changes: view('changes'), canvas: view('canvas'), todos: view('todos'),
+    agents: view('agents'), changes: view('changes'), canvas: view('canvas'), todos: view('todos'), time: view('time'),
     files: conv && (() => inFront && isFile(at) ? toggle() : openFiles()), findText: conv && openFiles,
     terminal: conv && toTerminal, toggleTerminal: conv && toTerminal, newTerminal: conv && (() => void openTerminal(true)),
     renameTerminal: under && lastShell() && (() => { const tab = document.activeElement?.closest<HTMLElement>('.otab.shell'); setNaming(tab ? items[Number(tab.dataset.item)] : lastShell()!) }),

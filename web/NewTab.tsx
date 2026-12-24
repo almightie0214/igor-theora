@@ -65,6 +65,7 @@ export function NewTab({view, changed, tasks, shells, live, asking, navigate, op
     {row('todos', todo || undefined)}
     {row('canvas', view.canvas.frames > 0 && say('화면 {n}개', {n: view.canvas.frames}))}
     {row('agents')}
+    {row('time')}
     {row('question', undefined, say('새 곁질문'), asking.barred)}
     {view.sides.length > 0 && <><h4>{say('곁질문')}</h4>{view.sides.map(({id, title, at}) =>
       <Row key={id} mark={live[id] && live[id].state !== 'seen' ? <Dot at={live[id]}/> : <Icon name="ask"/>} name={title} about={<time dateTime={at}>{timeOf(at)}</time>} run={() => navigate(panelPath(view.id, 'side', {chat: id}))}/>)}</>}

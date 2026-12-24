@@ -1,6 +1,6 @@
 import { lazy, Suspense, useRef } from 'react'
 import { AgentPanel } from './Agents'
-import { panelPath, type Task } from './api'
+import { conversationEndpoint, panelPath, type Task } from './api'
 import { Canvas } from './Canvas'
 import { changesPath } from './comparison'
 import { ConversationChanges } from './ConversationChanges'
@@ -21,6 +21,7 @@ import type { Around } from './Side'
 import { SideQuestion } from './SideQuestion'
 import { Selected } from './Selected'
 import { say } from './text'
+import { Times } from './Times'
 import { Todos } from './Todos'
 import { useScrolled } from './useScrolled'
 import type { Shells } from './useShells'
@@ -64,6 +65,7 @@ export function SidePanel({around, view, tasks, front, low = false, detail, deta
         changes={() => navigate(changesPath(front.conversation, 'work', {path: front.file}))}/>
       case 'changes': return <ConversationChanges view={view} conversation={front.conversation} range={front.range} file={front.file} hit={{line: front.line, to: front.to, deleted: front.old}} version={filesVersion} reviewVersion={reviewVersion} accounts={around.accounts} phone={phone} big={around.big}
         choose={range => navigate(changesPath(front.conversation, range))} openFile={openFile} commented={commented} add={addComment} mention={mention}/>
+      case 'time': return <Times address={conversationEndpoint(front.conversation) + '/spans'} version={view?.status ?? ''}/>
       case 'side': return view && <SideQuestion home={view} id={front.chat} around={around} models={models} add={addComment}/>
       case 'todos': return <Todos id={front.conversation} items={view?.todos || []} refresh={refresh} jump={jumpToWord}/>
     }

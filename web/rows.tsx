@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { act, keyOf } from './actions'
-import { conversationEndpoint, conversationPath, isRunning, request, taskEndpoint, taskPath } from './api'
+import { conversationEndpoint, conversationPath, isRunning, panelPath, request, taskEndpoint, taskPath } from './api'
 import { eraseArchived, moveArchive, withSides } from './Archive'
 import type { Item } from './attention'
 import { send as tellApp } from './Desktop'
@@ -234,6 +234,7 @@ export function useRows({items, desktop, shown, fold, hideErrors, navigate, arch
       at.until ? {name: say('지금 다시 보기'), icon: 'alarm', run: () => bring(id)} : {name: say('나중에 다시 보기'), icon: 'alarm', page: 'snooze'},
       {name: say('꼬리표'), icon: 'tag', side: chat.label?.name, page: 'label'},
       {name: say('내보내기'), icon: 'export', page: 'export'},
+      {name: say('걸린 시간'), icon: 'record', run: () => navigate(panelPath(id, 'time'))},
       {name: say('고르기'), icon: 'todo', run: () => picks.pick(id)},
       ...elsewhere,
       ...!desktop && !sheet ? [{name: say('브라우저 새 탭으로 열기'), icon: 'ext', run: () => openOutside(address)} satisfies Choice] : [],

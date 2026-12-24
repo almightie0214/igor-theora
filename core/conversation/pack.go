@@ -10,8 +10,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/session"
 )
 
-// context is how full the model was at its last answer, or nil when that is not known.
-func (e *Engine) context(id string) (*session.ContextSize, error) {
+// Context is how full the model was at its last answer, or nil when that is not known.
+func (e *Engine) Context(id string) (*session.ContextSize, error) {
 	e.mu.Lock()
 	l := e.active[id]
 	e.mu.Unlock()
@@ -104,7 +104,7 @@ func (e *Engine) Compact(id, keep string) (later bool, err error) {
 
 // compactable refuses a conversation that Theora keeps no messages of to compact: a CLI keeps its own.
 func (e *Engine) compactable(id string) error {
-	size, err := e.context(id)
+	size, err := e.Context(id)
 	if err == nil && size == nil {
 		err = lang.Errorf("압축할 대화가 없음")
 	}

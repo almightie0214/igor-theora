@@ -236,6 +236,7 @@
 .ctxring circle{fill:none;stroke-width:3;stroke:var(--line-strong);opacity:.45}
 .ctxring circle+circle{stroke:var(--soft);opacity:1;stroke-linecap:round}
 .ctxring.full circle+circle{stroke:var(--warn)}
+.ctxring.cold circle+circle{stroke:var(--info);stroke-linecap:butt}
 .ctxpop{width:min(330px,calc(100vw - 16px));padding:12px 14px 8px;font-size:13px}
 .ctxpop .big{display:flex;align-items:baseline;gap:8px}
 .ctxpop .big b{font-size:15px;font-weight:600}
@@ -253,6 +254,7 @@
 .ctxpop li button:hover{background:var(--hover);text-decoration:underline;text-underline-offset:3px}
 .ctxpop li>span:last-child{flex:none}
 .ctxpop p{margin:0 0 8px;font-size:12px;line-height:1.5;color:var(--muted)}
+.ctxpop .cold{color:var(--ink)}
 .part-text{position:relative}
 .part-text>.ib{position:absolute;top:4px;right:4px}
 .part-text pre{max-height:min(560px,calc(100dvh - 160px));margin:0;padding:10px 40px 10px 12px;overflow:auto;border-radius:8px;background:var(--recess);font:12px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}

@@ -19,6 +19,7 @@ import { Context, SessionPicker } from './Context'
 import { Changes } from './Changes'
 import { PieceView } from './Piece'
 import { ReviewHistory } from './Reviews'
+import { Times } from './Times'
 import './panel.css'
 import './inspection.css'
 import { withSecrets } from './Secret'
@@ -148,7 +149,7 @@ export function Panel({ accounts, detail, route, version, navigate, connectionEr
             <TokenUsage usage={r.usage}/></div>)}</div></details>}</div>}</PanelTabs>
     <div className="pbody" id="panel-body" key={selected} role="tabpanel" aria-labelledby={'tab-' + selected}>
       {actionError && actionError.text !== task.stop_reason && <ErrorBand stage={actionError.stage} text={actionError.text}/>}
-      {selected === 'record' && <RecordTab detail={detail} refresh={refresh} />}
+      {selected === 'record' && <><Times fold address={taskEndpoint(task.id) + '/spans'} version={[task.status, detail.rounds.length, detail.sessions.length].join()} detail={detail}/><RecordTab detail={detail} refresh={refresh}/></>}
       {selected === 'progress' && <>
         {connectionError && <ErrorBand passing stage={say('연결')} text={connectionError} />}
         {detail.controls && <TaskControls key={task.id + detail.review?.id + JSON.stringify(detail.controls)} detail={detail} refresh={refresh}/>}

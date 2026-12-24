@@ -150,7 +150,7 @@ export interface View extends LiveConversation {
   can_reveal?: boolean
   failure?: Failure | null
   /** What the last request took in, what its model can take and where Theora compacts. Missing when not known. */
-  context?: {tokens: number; window: number; limit: number}
+  context?: {tokens: number; window: number; limit: number; /** When the provider forgets it, left out when that is not known. */ cached_until?: string}
   items: Item[]; tasks: Task[]; todos: Todo[]; pending: Pending | null; stream: StreamPart[]; turns: TurnStart[]
   /** The last time the person went back: the message box holds other words after that, and after it is undone. */
   rewind?: number

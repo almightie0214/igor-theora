@@ -34,7 +34,7 @@ export interface Transcript {
   compact_limit: number
   compacted_at?: string
   /** What the conversation cost, once any model has a price. */
-  worth?: Worth
+  worth?: Worth; /** What reading all of it again costs. */ reread_usd?: number
 }
 
 const headNames: Record<string, string> = {contract: say('계약'), tools: say('Theora 도구'), task: say('Task 설계서'), project: say('프로젝트 정보'), user_memory: say('사용자 기억'),

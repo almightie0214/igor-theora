@@ -141,6 +141,8 @@ func (a *consoleAPI) contextParts(r *http.Request) (any, error) {
 	answer := struct {
 		session.Transcript
 		Worth *worth `json:"worth,omitempty"`
+		// Reread is what the next word costs when the provider has forgotten all of it.
+		Reread float64 `json:"reread_usd,omitzero"`
 	}{Transcript: parts}
 	prices, _, err := config.ReadPrices(a.home)
 	if err != nil || len(prices) == 0 {
@@ -153,6 +155,17 @@ func (a *consoleAPI) contextParts(r *http.Request) (any, error) {
 	answer.Worth = &worth{}
 	for _, c := range calls {
 		answer.Worth.add(prices, c)
+	}
+	c, err := a.db.Conversation(id)
+	if err != nil {
+		return nil, err
+	}
+	size, err := a.conversations.Context(id)
+	if err != nil {
+		return nil, err
+	}
+	if price, ok := prices[c.Model.Provider+"/"+c.Model.Model]; ok && size != nil && provider.Payable(c.Model.Provider) {
+		answer.Reread, _ = provider.Reread(c.Model.Provider, size.Tokens, price).Float64()
 	}
 	return answer, nil
 }

@@ -493,7 +493,8 @@ func responsesBody(req Request, endpoint string) ([]byte, error) {
 	case "openai":
 		openAICache(req, input, body)
 	case "coral":
-		body["prompt_cache_options"] = map[string]string{"ttl": "30m"}
+		ttl, _ := cacheKept(endpoint, req.Model)
+		body["prompt_cache_options"] = map[string]string{"ttl": ttl}
 	}
 	return json.Marshal(body)
 }

@@ -74,6 +74,7 @@ export function taskDetails(fields: Partial<Detail> = {}) {
     messages: [], stage: null, landing: null, provider_switches: [], ...fields}
   replies.set('/api/tasks', [detail.summary])
   replies.set('/api/tasks/' + detail.summary.id, detail)
+  replies.set('/api/tasks/' + detail.summary.id + '/spans', {spans: []})
   return '/task/' + detail.summary.id
 }
 

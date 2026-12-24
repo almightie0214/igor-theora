@@ -80,6 +80,7 @@ func (a *consoleAPI) routes() http.Handler {
 	a.layoutRoutes(mux)
 	a.problemRoutes(mux)
 	a.usageRoutes(mux)
+	a.spanRoutes(mux)
 	a.memoryRoutes(mux)
 	a.skillRoutes(mux)
 	mux.HandleFunc("GET /api/desktop/events", a.output.stream)
