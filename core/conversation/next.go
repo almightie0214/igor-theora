@@ -35,7 +35,8 @@ func splitNext(text string) (string, []Next) {
 	var next []Next
 	for _, line := range lines {
 		line = strings.TrimSpace(line)
-		if words := listMark.ReplaceAllString(line, ""); words != "" && len(next) < 3 {
+		// What begins with ! the message box runs in the person's terminal, outside of the sandbox.
+		if words := listMark.ReplaceAllString(line, ""); words != "" && words[0] != '!' && len(next) < 3 {
 			next = append(next, Next{words, strings.HasPrefix(line, "+ ")})
 		}
 	}
