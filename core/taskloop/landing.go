@@ -190,7 +190,7 @@ func (r *run) recoverLanding(ctx context.Context, t targetBase) error {
 		}
 		r.landing.Push = "pushed"
 	}
-	if err := r.recoverLocal(ctx); err != nil {
+	if err := r.folder("").recover(ctx); err != nil {
 		return err
 	}
 	done, err := userAncestor(ctx, r.task.Repo, l.Commit, t.local)
@@ -307,7 +307,7 @@ func (r *run) finishLanding(ctx context.Context, t targetBase, localDone bool) e
 			r.landing.Worktree = "로컬 갱신 보류: " + err.Error()
 		}
 	}
-	if _, e := os.Stat(r.journal()); !errors.Is(e, os.ErrNotExist) {
+	if _, e := os.Stat(r.folder("").journal()); !errors.Is(e, os.ErrNotExist) {
 		return errors.Join(err, e, lang.Errorf("로컬 갱신 일지 복구가 필요합니다"))
 	}
 	if !t.origin && err != nil {
