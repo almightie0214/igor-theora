@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -122,7 +123,7 @@ func (e *Engine) compare(ctx context.Context, c store.Conversation, list []backu
 	if err != nil || first == nil || len(cmpr.end) > 0 && cmpr.end[len(cmpr.end)-1].git {
 		return cmpr, err
 	}
-	return cmpr, e.scanNow(ctx, cmpr, first.turn, file)
+	return cmpr, e.scanNow(ctx, cmpr, *first, file)
 }
 
 // loadStart reads the range's backups and returns its first Git backup, if any. Later
@@ -182,10 +183,11 @@ func (cmpr *comparison) resolved() bool {
 // scanNow lists the work tree for the end of a Git range, with the start backup's
 // exclusions. One file's patch reads only that file: the list it came from already
 // showed that Git keeps it.
-func (e *Engine) scanNow(ctx context.Context, cmpr *comparison, start snapshot.Turn, file string) error {
-	cmpr.now = &source{files: map[string]state{}, git: true, turn: snapshot.Turn{Excludes: start.Excludes}}
+func (e *Engine) scanNow(ctx context.Context, cmpr *comparison, start source, file string) error {
+	excludes := start.turn.Excludes
+	cmpr.now = &source{files: map[string]state{}, git: true, turn: snapshot.Turn{Excludes: excludes}}
 	if file != "" {
-		if !snapshot.Covers(start.Excludes, file) {
+		if !snapshot.Covers(excludes, file) {
 			return nil
 		}
 		s, err := diskState(filepath.Join(cmpr.c.Repo, filepath.FromSlash(file)))
@@ -195,12 +197,14 @@ func (e *Engine) scanNow(ctx context.Context, cmpr *comparison, start snapshot.T
 		return err
 	}
 	dir := filepath.Join(cmpr.c.Dir, "turns.git")
-	r, err := snapshot.Open(ctx, cmpr.c.Repo, dir, "refs/snapshots/compare", start.Excludes)
+	r, err := snapshot.Open(ctx, cmpr.c.Repo, dir, "refs/snapshots/compare", excludes)
 	if err != nil {
 		return err
 	}
+	r.Project(maps.Keys(start.files))
 	cache, _ := e.stats.LoadOrStore(cmpr.c.Repo, &snapshot.StatCache{})
 	listed, err := r.WorkFiles(ctx, cache.(*snapshot.StatCache))
+	cmpr.now.turn.Excludes = r.Excludes()
 	for p, f := range listed {
 		path := filepath.Join(cmpr.c.Repo, filepath.FromSlash(p))
 		if f.Mode != linkMode {

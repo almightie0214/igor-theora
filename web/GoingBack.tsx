@@ -102,11 +102,12 @@ function Rewinding({conversation, seq, words, again, ...back}: Back & {conversat
 }
 
 /** What going back leaves as it is. */
-function Stays({look: {files, shell, mcp, tasks, rules}, what}: {look: Look; what: What}) {
+function Stays({look: {files, kept, shell, mcp, tasks, rules}, what}: {look: Look; what: What}) {
   const left = [
     what === 'talk' && files.length > 0 && <Line icon="file" key="files">{say('파일 {n}개는 지금 그대로 둡니다', {n: files.length})}</Line>,
     what === 'files' && <Line icon="comment" key="talk">{say('말과 답은 그대로 남습니다')}</Line>,
-    shell.count > 0 && <Line icon="term" key="shell">{say('셸 명령 {n}개가 파일 말고 다른 것을 바꿨으면 그대로 남습니다', {n: shell.count})}{shell.first.map((line, i) => <code className="ln" key={i}>{hideSecrets(line)}</code>)}{more(shell.count - shell.first.length)}</Line>,
+    what !== 'talk' && kept.count > 0 && <Line icon="file" key="kept">{say('Git이 무시하거나, 다른 저장소의 것이거나, 프로젝트 밖에 있는 파일 {n}개는 지금 그대로 둡니다', {n: kept.count})}{kept.first.map((name, i) => <code className="ln" key={i}>{name}</code>)}{more(kept.count - kept.first.length)}</Line>,
+    shell.count > 0 && <Line icon="term" key="shell">{say('셸 명령 {n}개가 이 프로젝트의 파일 말고 다른 것을 바꿨으면 그대로 남습니다', {n: shell.count})}{shell.first.map((line, i) => <code className="ln" key={i}>{hideSecrets(line)}</code>)}{more(shell.count - shell.first.length)}</Line>,
     mcp.count > 0 && <Line icon="plug" key="mcp">{say('MCP로 한 일 {n}개', {n: mcp.count})} {mcp.first.map((name, i) => <code key={i}>{name}</code>)}{more(mcp.count - mcp.first.length)}</Line>,
     ...tasks.map(({id, title}) => <Line icon="cube" key={id}>{id} {title} <span className="dim">{say('계속 돕니다')}</span></Line>),
     ...rules.map((rule, i) => <Line icon="shield" key={'rule' + i}>{say('설정에 남는 규칙')} <code>{hideSecrets(rule)}</code></Line>),

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"iter"
 	"os"
 	"path/filepath"
 	"slices"
@@ -92,11 +93,15 @@ func (l *live) prepareTurnBackup(ctx context.Context, seq int) (files bool, err 
 	if err != nil {
 		return false, err
 	}
-	excludes, err := snapshot.IgnoredFolders(ctx, l.c.Repo, protect...)
+	tracked, err := snapshot.TrackedFiles(ctx, l.c.Repo)
 	if err != nil {
 		return false, err
 	}
-	return false, capture(ctx, l.c, strconv.Itoa(seq), excludes, true)
+	excludes, err := snapshot.OutsideFolders(ctx, l.c.Repo, tracked, protect...)
+	if err != nil {
+		return false, err
+	}
+	return false, capture(ctx, l.c, strconv.Itoa(seq), excludes, slices.Values(tracked), true)
 }
 
 // wholeCheckout tells whether a project is all of what a repository checks out, so that its backup takes the Git too.
@@ -115,7 +120,7 @@ func (l *live) loseTurn(cause error) error {
 
 // capture saves a project under a name, with its Git when it is a whole checkout. It removes the refs of a capture that did
 // not finish, so that no partial backup is kept. The record is written last.
-func capture(ctx context.Context, c store.Conversation, name string, excludes []string, whole bool) (err error) {
+func capture(ctx context.Context, c store.Conversation, name string, excludes []string, files iter.Seq[string], whole bool) (err error) {
 	r, err := snapshot.Open(ctx, c.Repo, filepath.Join(c.Dir, "turns.git"), "refs/snapshots/"+name, excludes)
 	if err != nil {
 		return err
@@ -128,6 +133,7 @@ func capture(ctx context.Context, c store.Conversation, name string, excludes []
 			err = lang.Errorf("%w · 남은 백업 정리 실패: %w", err, drop)
 		}
 	}()
+	r.Project(files)
 	take := r.CaptureFiles
 	if whole {
 		take = func(ctx context.Context) (snapshot.Turn, error) { return r.CaptureTurn(ctx, name) }
@@ -136,7 +142,6 @@ func capture(ctx context.Context, c store.Conversation, name string, excludes []
 	if err != nil {
 		return err
 	}
-	turn.Excludes = excludes
 	data, err := json.Marshal(turn)
 	if err != nil {
 		return err

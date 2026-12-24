@@ -9,9 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"iter"
 	"maps"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -30,6 +33,7 @@ type Repo struct {
 	local               map[string]bool
 	ignores             *baseIgnores // nil until SetExportBase
 	excludes            map[string]bool
+	held                map[string]bool // set by Project
 	memo                *runMemo
 	known               *storeMemo // shared by the copies of one Open
 }
@@ -305,6 +309,31 @@ func pathKey(name string) string {
 		return strings.ToLower(name)
 	}
 	return name
+}
+
+// Project tells r that it works on a project's own folder, and names the files of the project. A repository in a folder
+// that holds none of them is not the project's but a checkout of its own, in which somebody else may be at work: r leaves
+// it alone as if it were excluded. A submodule is the project's.
+func (r *Repo) Project(files iter.Seq[string]) { r.held = foldersOf(files) }
+
+// Excludes names what r leaves alone, with the repositories that it found.
+func (r *Repo) Excludes() []string { return slices.Sorted(maps.Keys(r.excludes)) }
+
+// foldersOf gives files, submodules among them, and the folders they are in.
+func foldersOf(files iter.Seq[string]) map[string]bool {
+	held := map[string]bool{}
+	for p := range files {
+		for p != "" && p != "." && !held[pathKey(p)] {
+			held[pathKey(p)] = true
+			p = path.Dir(p)
+		}
+	}
+	return held
+}
+
+// apart tells that a folder with these entries is a repository of its own, by what the project holds.
+func apart(dir string, entries []fs.DirEntry, held map[string]bool) bool {
+	return dir != "." && !held[pathKey(dir)] && slices.ContainsFunc(entries, func(d fs.DirEntry) bool { return strings.EqualFold(d.Name(), ".git") })
 }
 
 // Covers reports whether a snapshot taken with these exclusions speaks for the

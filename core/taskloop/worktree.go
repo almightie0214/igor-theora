@@ -3,12 +3,12 @@ package taskloop
 import (
 	"context"
 	"errors"
-	"github.com/almightie0214/igor-theora/core/fileio"
-
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 )
@@ -67,7 +67,11 @@ type folderBackup struct {
 }
 
 func (r *run) capture(ctx context.Context, dir string) (b folderBackup, err error) {
-	excludes, err := snapshot.IgnoredFolders(ctx, dir)
+	tracked, err := snapshot.TrackedFiles(ctx, dir)
+	if err != nil {
+		return b, err
+	}
+	excludes, err := snapshot.OutsideFolders(ctx, dir, tracked)
 	if err != nil {
 		return b, err
 	}
@@ -77,6 +81,7 @@ func (r *run) capture(ctx context.Context, dir string) (b folderBackup, err erro
 	if err != nil {
 		return b, err
 	}
+	b.repo.Project(slices.Values(tracked))
 	b.raw, err = b.repo.Snapshot(ctx)
 	if err != nil {
 		return b, err

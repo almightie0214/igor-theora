@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -57,6 +58,7 @@ func (r *Repo) CaptureTurn(ctx context.Context, name string) (Turn, error) {
 		return t, err
 	}
 	t.Tree, err = r.Snapshot(ctx)
+	t.Excludes = r.Excludes()
 	return t, err
 }
 
@@ -64,6 +66,7 @@ func (r *Repo) CaptureTurn(ctx context.Context, name string) (Turn, error) {
 func (r *Repo) CaptureFiles(ctx context.Context) (t Turn, err error) {
 	t.Work = r.work
 	t.Tree, err = r.Snapshot(ctx)
+	t.Excludes = r.Excludes()
 	return t, err
 }
 
@@ -153,9 +156,11 @@ func (r *Repo) RestoreTurn(ctx context.Context, name string, t Turn) error {
 	if fileio.NormalizedPath(r.work) != fileio.NormalizedPath(t.Work) {
 		return lang.Errorf("작업 폴더의 실제 경로가 바뀜: %s", r.work)
 	}
-	if err := checkID(t.Tree); err != nil {
+	saved, err := r.tree(ctx, t.Tree)
+	if err != nil {
 		return err
 	}
+	r.Project(maps.Keys(saved))
 	if t.GitDir == "" {
 		return r.Restore(ctx, t.Tree)
 	}

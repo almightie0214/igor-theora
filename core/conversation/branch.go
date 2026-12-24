@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -121,6 +122,30 @@ func (e *Engine) inRepository(index projectIndex) (here []string, busy []AtWork,
 func (x projectIndex) sameRepository(dir string) bool {
 	at, err := openIndex(dir)
 	return err == nil && at.repository() == x.repository()
+}
+
+// sharesFiles tells whether one of two folders is in a submodule of the other's repository, whose files go back with it.
+func (x projectIndex) sharesFiles(dir string) bool {
+	at, err := openIndex(dir)
+	return err == nil && (x.hasSubmodule(at.top) || at.hasSubmodule(x.top))
+}
+
+// hasSubmodule tells whether a repository is a submodule, or in one.
+func (x projectIndex) hasSubmodule(top string) bool {
+	for top != "" && top != x.top && inside(x.top, top) {
+		rel, err := filepath.Rel(x.top, top)
+		if err != nil {
+			return false
+		}
+		e, err := projectIndex{x.top, "."}.entry(context.Background(), filepath.ToSlash(rel))
+		if err == nil && e.Mode == submoduleMode {
+			return true
+		}
+		if top, err = gitTop(filepath.Dir(top)); err != nil {
+			return false
+		}
+	}
+	return false
 }
 
 // attendedIn finds the live conversations and Tasks of the projects whose folder is the one asked for, and names these.

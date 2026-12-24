@@ -98,6 +98,14 @@ func (r *Repo) walk(ctx context.Context, inv *inventory) ([]string, map[string]f
 			if err != nil {
 				return nil, nil, err
 			}
+			if r.held != nil && apart(dir, entries, r.held) {
+				r.excludes[pathKey(dir)] = true
+				inv.protected = append(inv.protected, dir)
+				continue
+			}
+			if dir != "." {
+				inv.dirs = append(inv.dirs, dir)
+			}
 			for _, d := range entries {
 				name := path.Join(dir, d.Name())
 				switch {
@@ -116,7 +124,6 @@ func (r *Repo) walk(ctx context.Context, inv *inventory) ([]string, map[string]f
 			return nil, nil, err
 		}
 		level = inv.keep(dirs, skip)
-		inv.dirs = append(inv.dirs, level...)
 	}
 	return files, types, nil
 }

@@ -16,29 +16,27 @@ import (
 	"github.com/almightie0214/igor-theora/core/gitops"
 )
 
+// TrackedFiles lists what the index of a checkout holds.
+func TrackedFiles(ctx context.Context, dir string) ([]string, error) {
+	out, err := readWorktreeGit(ctx, dir, nil, "ls-files", "-z")
+	return strings.Split(string(out), "\x00"), err
+}
+
+// OutsideFolders adds to exclude the folders that a backup of a checkout leaves out: what Git ignores, and repositories that
+// are not the project's, as Repo.Project says.
 // Ask about directories before descending. A directory containing only
 // ignored files can itself be unignored, so ls-files --directory is ambiguous.
-func IgnoredFolders(ctx context.Context, dir string, exclude ...string) ([]string, error) {
+func OutsideFolders(ctx context.Context, dir string, tracked []string, exclude ...string) ([]string, error) {
 	root, err := os.Open(dir)
 	if err != nil {
 		return nil, err
 	}
 	defer root.Close()
-	tracked, err := readWorktreeGit(ctx, dir, nil, "ls-files", "-z")
-	if err != nil {
-		return nil, err
-	}
-	indexed := map[string]bool{}
-	for p := range strings.SplitSeq(string(tracked), "\x00") {
-		for p != "" && p != "." {
-			indexed[fileio.NormalizedPath(p)] = true
-			p = path.Dir(p)
-		}
-	}
+	indexed := foldersOf(slices.Values(tracked))
 	excludes := slices.Clone(exclude)
 	pruned := map[string]bool{}
 	for _, name := range exclude {
-		pruned[fileio.NormalizedPath(name)] = true
+		pruned[pathKey(filepath.ToSlash(filepath.Clean(name)))] = true
 	}
 	ignoredDirs := map[string]bool{}
 	for level := []string{"."}; len(level) > 0; {
@@ -57,7 +55,7 @@ func IgnoredFolders(ctx context.Context, dir string, exclude ...string) ([]strin
 		ignoredDirs = skipped
 		level = nil
 		for _, name := range dirs {
-			if skipped[name] && !indexed[fileio.NormalizedPath(name)] {
+			if skipped[name] && !indexed[pathKey(name)] {
 				excludes = append(excludes, name)
 			} else {
 				level = append(level, name)
@@ -73,19 +71,23 @@ func backupChildren(root *os.File, parents []string, ignored, indexed, pruned ma
 		if err != nil {
 			return nil, nil, err
 		}
+		if apart(parent, entries, indexed) {
+			excluded = append(excluded, parent)
+			continue
+		}
 		for _, d := range entries {
-			if fileio.NormalizedPath(d.Name()) == ".git" {
+			if strings.EqualFold(d.Name(), ".git") {
 				continue
 			}
 			name := path.Join(parent, d.Name())
-			if pruned[fileio.NormalizedPath(name)] {
+			if pruned[pathKey(name)] {
 				continue
 			}
 			junction, err := fileio.IsJunction(filepath.Join(root.Name(), parent), d)
 			if err != nil {
 				return nil, nil, err
 			}
-			if junction || ignored[parent] && !indexed[fileio.NormalizedPath(name)] {
+			if junction || ignored[parent] && !indexed[pathKey(name)] {
 				excluded = append(excluded, name)
 				continue
 			}

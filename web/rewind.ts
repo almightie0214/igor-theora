@@ -17,6 +17,8 @@ export interface Look {
   files: (ChangedFile & {other?: boolean})[]; git: Moves
   /** Why the files cannot go back. */
   stuck?: string
+  /** Files that a tool wrote and no backup holds. */
+  kept: Ran
   shell: Ran; mcp: Ran; tasks: Task[]; rules: string[]
   jobs: string[]; working: boolean
   /** Something is lost or stays, which the person is to see first. */

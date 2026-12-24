@@ -263,6 +263,8 @@ type turnChanges struct {
 	list []backup
 	i, j int
 	back bool // from the end to the start
+	// outside are the folders that a comparison of the whole project left out.
+	outside []string
 }
 
 func (e *Engine) turnDifference(c store.Conversation, kind, name string) (difference, error) {
@@ -304,6 +306,9 @@ func (d *turnChanges) read(ctx context.Context, path string, limit int64) (paths
 	cmpr, err := d.e.compare(ctx, d.c, d.list, d.i, d.j, path)
 	if err != nil {
 		return nil, nil, nil, nil, err
+	}
+	if cmpr.now != nil {
+		d.outside = cmpr.now.turn.Excludes
 	}
 	if start, end, err = cmpr.states(); err != nil {
 		return nil, nil, nil, nil, err

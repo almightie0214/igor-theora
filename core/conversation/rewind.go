@@ -270,7 +270,9 @@ type RewindLook struct {
 	Git   snapshot.Moves `json:"git"`
 	// Stuck says why the files cannot be put back.
 	Stuck string `json:"stuck,omitempty"`
-	// What stays as it is: commands and calls that may have changed more than the files, Tasks, and rules in the settings.
+	// What stays as it is: files that a tool wrote and no backup holds, commands and calls that may have changed more than
+	// the files, Tasks, and rules in the settings.
+	Kept  ran                 `json:"kept"`
 	Shell ran                 `json:"shell"`
 	MCP   ran                 `json:"mcp"`
 	Tasks []store.TaskSummary `json:"tasks"`
@@ -306,7 +308,7 @@ func (e *Engine) LookBack(ctx context.Context, id string, seq int) (look RewindL
 	if err != nil {
 		return look, err
 	}
-	look = RewindLook{Files: []backFile{}, Shell: ran{First: []string{}}, MCP: ran{First: []string{}}, Tasks: []store.TaskSummary{}, Rules: []string{}, Jobs: []string{}}
+	look = RewindLook{Files: []backFile{}, Kept: ran{First: []string{}}, Shell: ran{First: []string{}}, MCP: ran{First: []string{}}, Tasks: []store.TaskSummary{}, Rules: []string{}, Jobs: []string{}}
 	if look.Last, err = e.Store.LastWord(id); err != nil {
 		return look, err
 	}
@@ -330,7 +332,7 @@ func (e *Engine) LookBack(ctx context.Context, id string, seq int) (look RewindL
 	if err := e.lookAtFiles(ctx, c, seq, wrote, &look); err != nil {
 		return look, err
 	}
-	look.Ask = len(look.Files)+look.Shell.Count+look.MCP.Count+len(look.Tasks)+len(look.Rules)+len(look.Jobs) > 0 || look.Git.Moved || look.Stuck != ""
+	look.Ask = len(look.Files)+look.Kept.Count+look.Shell.Count+look.MCP.Count+len(look.Tasks)+len(look.Rules)+len(look.Jobs) > 0 || look.Git.Moved || look.Stuck != ""
 	return look, nil
 }
 
@@ -413,6 +415,9 @@ func (e *Engine) lookAtFiles(ctx context.Context, c store.Conversation, seq int,
 	for _, f := range files {
 		look.Files = append(look.Files, backFile{f, !slices.Contains(wrote, f.Path)})
 	}
+	if err := look.keeps(d, wrote); err != nil {
+		return err
+	}
 	slices.SortStableFunc(look.Files, func(a, b backFile) int {
 		switch {
 		case a.Other == b.Other:
@@ -427,6 +432,29 @@ func (e *Engine) lookAtFiles(ctx context.Context, c store.Conversation, seq int,
 	}
 	if err := e.mayGoBack(c); err != nil && (len(look.Files) > 0 || look.Git.Moved) {
 		look.Stuck = e.language().Error(err)
+	}
+	return nil
+}
+
+// keeps names the files that a tool wrote and the backup of a whole project does not hold: what Git ignores, those of other
+// repositories, and those outside the project.
+func (look *RewindLook) keeps(d *turnChanges, wrote []string) error {
+	if !slices.ContainsFunc(d.list, func(b backup) bool { return !b.files }) {
+		return nil
+	}
+	files, err := savedFiles(d.c.Dir, d.list)
+	if err != nil {
+		return err
+	}
+	saved := map[string]bool{}
+	for path := range files {
+		saved[displayPath(d.c.Repo, path)] = true
+	}
+	slices.Sort(wrote)
+	for _, path := range slices.Compact(wrote) {
+		if !saved[path] && !snapshot.Covers(d.outside, path) {
+			look.Kept.add(path)
+		}
 	}
 	return nil
 }

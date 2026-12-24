@@ -200,6 +200,10 @@
   "Git을 사용할 수 없습니다. 설치 프로그램을 다시 실행하세요 · %s": "Git is not available. Run the installer again · %s",
   "Git을 설치하세요.\n\nwinget install --id Git.Git -e --source winget\n\nhttps://git-scm.com/download/win\n\n설치가 끝나면 자동으로 시작합니다. 확인: 지금 다시 확인, 취소: 시작 중단.\nfind git executable: %w": "Install Git.\n\nwinget install --id Git.Git -e --source winget\n\nhttps://git-scm.com/download/win\n\nTheora starts by itself when the installation finishes. OK: check again now, Cancel: stop starting.\nfind git executable: %w",
   "Git의 답을 읽을 수 없음: %q": "Cannot read the answer of Git: %q",
+  "Git이 무시하거나, 다른 저장소의 것이거나, 프로젝트 밖에 있는 파일 {n}개는 지금 그대로 둡니다": {
+    "one": "{n} file that Git ignores, that belongs to another repository, or that lies outside the project stays as it is",
+    "other": "{n} files that Git ignores, that belong to other repositories, or that lie outside the project stay as they are"
+  },
   "Git이 무시하는 파일을 확인하지 못함: %s": "Could not check which files Git ignores: %s",
   "Git이 이 저장소를 열지 않았습니다. 저장소를 만든 계정이 지금 사용자가 아닙니다. 격리된 셸에서 모델이 만든 저장소도 그렇습니다. 저장소 설정(.git/config)과 훅은 프로그램을 실행할 수 있으니 먼저 살펴보고, 믿을 수 있으면 터미널에서 실행하세요: %s": "Git did not open this repository: another account created it. So it is with a repository a model made in the isolated shell. Its settings (.git/config) and hooks can run programs, so look at them first. If you trust it, run this in a terminal: %s",
   "Git이 추적하는 %q 파일이나 상위 폴더는 exclude로 제외할 수 없습니다": "%q is tracked by Git, so exclude cannot leave out the file or a folder above it",
@@ -1513,9 +1517,9 @@
   "셸": "Shell",
   "셸 고르기": "Choose a shell",
   "셸 명령": "Shell command",
-  "셸 명령 {n}개가 파일 말고 다른 것을 바꿨으면 그대로 남습니다": {
-    "one": "Anything other than files that {n} shell command changed stays",
-    "other": "Anything other than files that {n} shell commands changed stays"
+  "셸 명령 {n}개가 이 프로젝트의 파일 말고 다른 것을 바꿨으면 그대로 남습니다": {
+    "one": "What {n} shell command changed besides the files of this project stays",
+    "other": "What {n} shell commands changed besides the files of this project stays"
   },
   "셸을 띄우지 못함: %w": "Could not start the shell: %w",
   "셸을 찾지 못했습니다": "The shell was not found",

@@ -430,6 +430,17 @@ func TestSRTConversationRestoreHead(t *testing.T) {
 		return out
 	}
 	git("symbolic-ref", "HEAD", "refs/heads/new")
+	// Others work in these two folders of the project, one of which is made only after the backup.
+	own, other := filepath.Join(c.repo, "own"), filepath.Join(c.repo, ".claude", "worktrees", "other")
+	if err := testdir.Seed(own, map[string]string{"chapter": "old"}); err != nil {
+		t.Fatal(err)
+	}
+	elsewhereStays := func(dir string) {
+		t.Helper()
+		if data, err := os.ReadFile(filepath.Join(dir, "chapter")); err != nil || string(data) != "written since" {
+			t.Fatalf("the file of another checkout in the project: %q %v", data, err)
+		}
+	}
 	c.sandboxOpen()
 	seq := 0
 	restore := func(word string, change func()) {
@@ -454,7 +465,12 @@ func TestSRTConversationRestoreHead(t *testing.T) {
 		testdir.Write(t, filepath.Join(c.repo, "new"), "staged")
 		git("add", "note", "new")
 		testdir.Write(t, filepath.Join(c.repo, "note"), "all")
+		testdir.Write(t, filepath.Join(own, "chapter"), "written since")
 	})
+	elsewhereStays(own)
+	if err := os.RemoveAll(own); err != nil {
+		t.Fatal(err)
+	}
 	if got := git("symbolic-ref", "HEAD"); got != "refs/heads/new" {
 		t.Fatal(got)
 	}
@@ -466,7 +482,6 @@ func TestSRTConversationRestoreHead(t *testing.T) {
 	head := git("rev-parse", "HEAD")
 	git("branch", "theora/task")
 	git("update-ref", "refs/remotes/origin/main", head)
-	other := filepath.Join(testdir.New(t), "other")
 	var put, elsewhere string
 	restore("Detached commit", func() {
 		git("checkout", "main")
@@ -475,6 +490,7 @@ func TestSRTConversationRestoreHead(t *testing.T) {
 		git("stash", "push", "--include-untracked")
 		put = git("rev-parse", "stash@{0}")
 		git("worktree", "add", "-b", "elsewhere", other)
+		testdir.Write(t, filepath.Join(other, "chapter"), "written since")
 		if _, err := testdir.Git(other, "commit", "--allow-empty", "-m", "elsewhere"); err != nil {
 			t.Fatal(err)
 		}
@@ -486,6 +502,7 @@ func TestSRTConversationRestoreHead(t *testing.T) {
 	// What is not of this folder alone stays: what the person put aside, what a remote has, and the work of other folders.
 	checkRefs(t, c.repo, put, "stash@{0}")
 	checkRefs(t, c.repo, elsewhere, "elsewhere", "theora/task", "refs/remotes/origin/main")
+	elsewhereStays(other)
 	if got := git("rev-parse", "--abbrev-ref", "HEAD"); got != "HEAD" {
 		t.Fatal(got)
 	}

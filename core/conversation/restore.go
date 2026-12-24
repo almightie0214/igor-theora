@@ -120,7 +120,7 @@ func (e *Engine) mayGoBack(c store.Conversation) error {
 	}
 	_, conversations, tasks, err := e.attendedIn(func(dir string) bool {
 		if git {
-			return index.sameRepository(dir)
+			return index.sameRepository(dir) || index.sharesFiles(dir)
 		}
 		return inside(dir, project) || inside(project, dir)
 	})
@@ -280,8 +280,12 @@ func (e *Engine) keepNow(ctx context.Context, c store.Conversation, to goingTo, 
 			continue
 		}
 		var turn snapshot.Turn
-		if turn, err = readTurn(c.Dir, b); err == nil {
-			err = capture(ctx, c, name, turn.Excludes, whole)
+		if turn, err = readTurn(c.Dir, b); err != nil {
+			continue
+		}
+		var saved map[string]snapshot.File
+		if saved, err = snapshot.SavedFiles(ctx, filepath.Join(c.Dir, "turns.git"), turn.Tree); err == nil {
+			err = capture(ctx, c, name, turn.Excludes, maps.Keys(saved), whole)
 		}
 	}
 	if err == nil && len(files) > 0 {
