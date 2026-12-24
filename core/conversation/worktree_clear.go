@@ -145,9 +145,13 @@ func (e *Engine) ClearWorktree(ctx context.Context, id string) (err error) {
 func (e *Engine) ArchiveWorktree(ctx context.Context, id string) (done func(archived bool) error, files int, err error) {
 	ctx = context.WithoutCancel(ctx)
 	nothing := func(bool) error { return nil }
-	c, err := e.Store.Conversation(id)
-	if err != nil || c.Worktree == nil {
+	all, err := e.Store.Worktrees()
+	if err != nil || !slices.ContainsFunc(all, func(w store.HeldWorktree) bool { return w.ID == id }) {
 		return nothing, 0, err
+	}
+	c, err := e.Store.Conversation(id)
+	if err != nil {
+		return nil, 0, err
 	}
 	in, err := e.worksIn(c.Worktree.Folder)
 	if err != nil {
