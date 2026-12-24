@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -114,6 +115,49 @@ func came(until string) bool {
 	return err == nil && !time.Now().Before(at)
 }
 
+// SetDaily has Digest run every day at a time of the clock, as 09:00, or never without one.
+func (e *Engine) SetDaily(clock string) {
+	e.attentionMu.Lock()
+	defer e.attentionMu.Unlock()
+	if clock == e.daily {
+		return
+	}
+	e.daily, e.dailyAt = clock, nextDaily(clock, time.Now())
+	e.setAlarm(0)
+}
+
+// nextDaily is the first time after now at which a clock shows it, zero without one.
+func nextDaily(clock string, now time.Time) time.Time {
+	at, err := time.Parse(config.DailyClock, clock)
+	if err != nil {
+		return time.Time{}
+	}
+	next := time.Date(now.Year(), now.Month(), now.Day(), at.Hour(), at.Minute(), 0, 0, time.Local)
+	if !next.After(now) {
+		next = next.AddDate(0, 0, 1)
+	}
+	return next
+}
+
+// dayOver reports that the time of the digest is here, once a day. A day on which nothing ran then goes without.
+func (e *Engine) dayOver() bool {
+	e.attentionMu.Lock()
+	defer e.attentionMu.Unlock()
+	now, at := time.Now(), e.dailyAt
+	e.dailyAt = nextDaily(e.daily, now)
+	return !at.IsZero() && !now.Before(at) && now.Sub(at) <= tooLate
+}
+
+// Waiting counts what waits for the person in the lists.
+func (e *Engine) Waiting() (n int) {
+	for _, a := range e.Attentions() {
+		if a.State == "wait" && !a.side {
+			n++
+		}
+	}
+	return n
+}
+
 // wind sets the alarm again after something other than what the lists show changed what may go.
 func (e *Engine) wind() {
 	e.attentionMu.Lock()
@@ -127,7 +171,7 @@ func (e *Engine) setAlarm(wait time.Duration) {
 	if e.alarm != nil {
 		e.alarm.Stop()
 	}
-	var next time.Time
+	next := e.dailyAt
 	for id, a := range e.attention {
 		if a.Goes != "" && !e.mayGo(id) {
 			a.Goes = ""
@@ -185,6 +229,11 @@ func (e *Engine) ring() {
 		if err != nil && e.ctx.Err() == nil {
 			wait = lookAgain
 			e.Report(lang.Textf("%s: 정한 때에 할 일을 하지 못함", id), err)
+		}
+	}
+	if e.dayOver() {
+		if err := e.Digest(); err != nil {
+			e.Report(lang.Textf("하루 정리를 알리지 못함"), err)
 		}
 	}
 	e.attentionMu.Lock()

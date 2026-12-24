@@ -34,6 +34,7 @@ const table = {
   notifyWhen: {section: 'notify', name: say('알림을 보내는 때'), words: say('언제 창이 뒤에')},
   notifyWords: {section: 'notify', name: say('대화 이름과 내용 넣기'), words: say('개인정보 알림')},
   notifyTest: {section: 'notify', name: say('시험 알림'), words: say('테스트 보내기')},
+  daily: {section: 'notify', name: say('하루 정리'), words: say('요약 아침 매일 알림 시각')},
   notifyKinds: {section: 'notify', name: say('알림과 소리'), words: say('종류 끝났을 때 기다릴 때')},
   theme: {section: 'general', name: say('화면 모드'), words: say('다크 라이트 어두운 밝은 테마 dark light')},
   accent: {section: 'general', name: say('강조 색'), words: say('테마 색상 컬러 color')},

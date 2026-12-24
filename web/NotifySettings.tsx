@@ -3,6 +3,7 @@ import { errorText, request } from './api'
 import { useDesktop } from './Desktop'
 import { usePreferences } from './preferences'
 import { CheckSetting, ChoiceSetting, Setting } from './Setting'
+import { settingRows } from './settingRows'
 import { chime, type NoticeKind } from './sound'
 import { say } from './text'
 import { toast } from './Toast'
@@ -67,11 +68,12 @@ function ThisDevice() {
 }
 
 const kinds: [NoticeKind, string, string][] = [['ask', say('답을 기다릴 때'), say('허락, 질문')], ['done', say('끝났을 때'), say('답, 오류, Task 결과')]]
+const hours = Array.from({length: 24}, (_, hour) => String(hour).padStart(2, '0') + ':00')
 const ways = {notice: say('알림'), sound: say('소리')}
 
 /** What tells the person that something waits while they look elsewhere. */
 export function NotifySettings() {
-  const {notify, notify_when, notify_words, error, save} = usePreferences()
+  const {notify, notify_when, notify_words, daily, error, save} = usePreferences()
   const [busy, setBusy] = useState(false)
   async function test() {
     setBusy(true)
@@ -91,6 +93,9 @@ export function NotifySettings() {
     <CheckSetting of="notifyWords" note={say('끄면 종류만 보입니다')} on={notify_words} change={notify_words => void save({notify_words})}/>
     <Setting of="notifyTest"><button type="button" className="btn s-end" disabled={busy} onClick={() => void test()}>{say('보내기')}</button></Setting>
   </section>
+  <section className="s-group"><Setting of="daily" note={say('확인할 것과 끝난 일의 수를 하루 한 번 알립니다')}>
+    <select className="s-quiet s-end" aria-label={settingRows.daily.name} value={daily} onChange={e => void save({daily: e.target.value})}>
+      <option value="">{say('안 함')}</option>{[...new Set([...hours, ...daily ? [daily] : []])].toSorted().map(at => <option key={at}>{at}</option>)}</select></Setting></section>
   <section className="s-group" data-setting="notifyKinds"><table className="notify-kinds"><thead><tr><th/>{Object.values(ways).map(name => <th key={name} scope="col">{name}</th>)}</tr></thead>
     <tbody>{kinds.map(([kind, name, what]) => <tr key={kind}><th scope="row">{name}<small>{what}</small></th>{(['notice', 'sound'] as const).map(way =>
       <td key={way}><input type="checkbox" aria-label={name + ' · ' + ways[way]} checked={notify[kind][way]} onChange={e => change(kind, way, e.target.checked)}/></td>)}</tr>)}</tbody></table></section></>

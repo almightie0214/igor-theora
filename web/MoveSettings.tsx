@@ -22,7 +22,7 @@ const kinds: Record<Line['kind'], string> = {console: say('화면 설정과 단�
 const roles: Record<string, string> = {assistant: say('대화 대체'), orchestrator: say('설계'), implementer: say('구현'), reviewer: say('검토'), reader: say('읽기'), judge: say('판정'), unused: say('쓰지 않는 모델')}
 /** The settings by their names in the file. Those without a line of their own have a name here. */
 const ids: Record<string, SettingId> = {theme: 'theme', accent: 'accent', diff: 'diff', language: 'language', send: 'send', after_answer: 'afterAnswer', work: 'work', think: 'think', reveal: 'reveal', smooth: 'smooth', wrap: 'wrap',
-  archive_after: 'archiveAfter', awake: 'awake', notify: 'notifyKinds', notify_when: 'notifyWhen', notify_words: 'notifyWords', keys: 'keys'}
+  archive_after: 'archiveAfter', awake: 'awake', notify: 'notifyKinds', notify_when: 'notifyWhen', notify_words: 'notifyWords', daily: 'daily', keys: 'keys'}
 const others: Record<string, string> = {group: say('옆 막대를 묶는 기준'), rows: say('옆 막대에 보일 것'), looking: say('보고 있는 파일 알리기')}
 
 /** Names the lines under each reason once. */

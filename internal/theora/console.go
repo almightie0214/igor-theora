@@ -216,6 +216,8 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 	api.mcpTests, api.mcpLogging, api.mcpStates = map[string]mcpTest{}, map[string]*mcpLoginWait{}, map[string]*mcpLoginWait{}
 	api.wg.Go(func() { api.watch(ctx, seen) })
 	api.wg.Go(func() { api.keepAwake(ctx) })
+	console, _ := config.ReadConsole(home) // the settings screen tells of a file that cannot be read
+	api.conversations.SetDaily(console.Daily)
 	return api, token, func() {
 		api.catalogMu.Lock()
 		cancel()

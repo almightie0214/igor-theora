@@ -49,7 +49,6 @@ func (a *consoleAPI) saveConsoleSettings(r *http.Request) (any, error) {
 		return nil, err
 	}
 	defer a.settingsChanged()
-	a.checkAwake()
 	if now.DeleteAfter != was.DeleteAfter {
 		if err := a.sweepItems(r.Context(), false); err != nil {
 			return nil, lang.Errorf("설정은 저장했지만 보관본을 지우지 못했습니다: %w", err)
@@ -66,9 +65,17 @@ func (a *consoleAPI) changeConsole(change func(*config.Console) error) (was, now
 	}
 	now = was.Clone()
 	if err = change(&now); err == nil {
-		err = clientError(config.SaveConsole(a.home, now))
+		if err = clientError(config.SaveConsole(a.home, now)); err == nil {
+			a.followConsole(now)
+		}
 	}
 	return was, now, err
+}
+
+// followConsole has what runs by itself go by the settings.
+func (a *consoleAPI) followConsole(now config.Console) {
+	a.checkAwake()
+	a.conversations.SetDaily(now.Daily)
 }
 
 // rewriteConsoleSettings puts the first choices in the place of a file that cannot be read, and only of such a one.
@@ -76,7 +83,8 @@ func (a *consoleAPI) rewriteConsoleSettings(r *http.Request) (any, error) {
 	if err := a.rewriteConsole(); err != nil {
 		return nil, err
 	}
-	a.checkAwake()
+	now, _ := config.ReadConsole(a.home)
+	a.followConsole(now)
 	a.settingsChanged()
 	return a.consoleSettings(r)
 }

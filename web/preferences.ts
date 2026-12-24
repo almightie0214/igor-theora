@@ -24,6 +24,8 @@ export interface Preferences {
   notify_when: 'back' | 'always'
   /** Notices carry the name and the line of the conversation. */
   notify_words: boolean
+  /** When a notice counts what waits and what ended, as 09:00; empty never. */
+  daily: string
   /** Once a card is answered in its conversation: stay there or go to the next that waits. */
   after_answer: 'stay' | 'next'
   /** Days unopened until a conversation or Task is archived; 0 never. */
@@ -51,7 +53,7 @@ const {classList: page, dataset: colours} = document.documentElement
 const first: Saved = {theme: page.contains('dark') ? 'dark' : page.contains('light') ? 'light' : 'system', language, languages: [],
   accent: colours.accent as Accent ?? 'blue', diff: colours.diff as Saved['diff'] ?? 'green',
   group: 'none', rows: [], favorites: [], keys: {}, send: 'enter', reveal: 'word', smooth: true, wrap: false, work: 'line', think: 'fold',
-  notify: {ask: {notice: true, sound: false}, done: {notice: true, sound: false}}, notify_when: 'back', notify_words: true, after_answer: 'stay', archive_after: 7, delete_after: 0, awake: 'power', looking: true, editor: '', editors: [], programs: [], shell: '', shells: []}
+  notify: {ask: {notice: true, sound: false}, done: {notice: true, sound: false}}, notify_when: 'back', notify_words: true, daily: '', after_answer: 'stay', archive_after: 7, delete_after: 0, awake: 'power', looking: true, editor: '', editors: [], programs: [], shell: '', shells: []}
 
 export function useSavedPreferences(version: number) {
   const read = useRead<Saved>('/api/settings/console', version)

@@ -61,6 +61,8 @@ type Options struct {
 	Hold func(ctx context.Context, id string) (release func(), err error)
 	// AttentionChanged tells what conversations and Tasks show now, nil for one that is gone.
 	AttentionChanged func(map[string]AttentionChange)
+	// Digest tells the person once a day what waits and what ended. See SetDaily.
+	Digest func() error
 }
 
 type Engine struct {
@@ -107,6 +109,8 @@ type Engine struct {
 	attentionMu sync.Mutex
 	attention   map[string]Attention // what each live item was last told to show
 	alarm       *time.Timer          // see setAlarm
+	daily       string               // the time of the clock at which Digest runs
+	dailyAt     time.Time            // when that is next
 	rewording   rewording
 	commits     commits
 	reviews     reviews

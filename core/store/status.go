@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/lang"
 )
@@ -230,6 +231,14 @@ func unsee(tx *sql.Tx, ids []string) error {
 	}
 	_, err := tx.Exec(`UPDATE decisions SET notified=0 WHERE id IN (SELECT max(id) FROM decisions WHERE kind IN ('landing','stop') AND task_id IN (SELECT value FROM json_each(?)) GROUP BY task_id)`, jsonText{ids})
 	return err
+}
+
+// EndedTasks counts the Tasks that ended well after a time and those that stopped short, but neither the ones that the
+// person stopped nor the ones that wait for a review.
+func (s *Store) EndedTasks(after time.Time) (landed, stopped int, err error) {
+	err = s.db.QueryRow(`SELECT count(*) FILTER (WHERE end_reason='passed'),count(*) FILTER (WHERE end_reason NOT IN ('passed','canceled','review_ready','review_stale')) FROM tasks
+ WHERE status='stopped' AND (SELECT max(recorded_at) FROM decisions WHERE task_id=tasks.id AND kind IN ('landing','stop'))>?`, after.UTC().Format(stampLayout)).Scan(&landed, &stopped)
+	return landed, stopped, err
 }
 
 func (s *Store) NotifyDecisions(task string, through int64) error {

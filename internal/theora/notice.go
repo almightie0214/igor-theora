@@ -24,6 +24,8 @@ const (
 	handsOn = time.Minute
 	// testNoticeID is the notice that shows the person what notices look like.
 	testNoticeID = "test"
+	// digestNoticeID is the notice that the person asked for at a time of the day.
+	digestNoticeID = "digest"
 )
 
 // Notice tells the person outside the console that a conversation or a Task waits for them. A newer one of the same item
@@ -145,12 +147,44 @@ func (a *consoleAPI) testNotice(*http.Request) (any, error) {
 	return okResult(nil)
 }
 
-// phoneNotices is what the service worker shows after a push: what was told and still waits, the latest last.
+// digest counts what waits for the person and what ended since the day before. It says nothing when there is nothing, or
+// while the settings cannot be read.
+func (a *consoleAPI) digest() error {
+	if _, err := config.ReadConsole(a.home); err != nil {
+		return err
+	}
+	landed, stopped, err := a.db.EndedTasks(time.Now().AddDate(0, 0, -1))
+	if err != nil {
+		return err
+	}
+	l, waiting := a.language(), a.conversations.Waiting()
+	var said []string
+	for _, count := range []struct {
+		n    int
+		text string
+	}{{waiting, l.Say("확인 필요 %d", waiting)}, {landed, l.Say("끝난 Task %d", landed)}, {stopped, l.Say("멈춘 Task %d", stopped)}} {
+		if count.n > 0 {
+			said = append(said, count.text)
+		}
+	}
+	if len(said) == 0 {
+		return nil
+	}
+	n := Notice{ID: digestNoticeID, Path: "/now", Title: l.Say("하루 정리"), Body: strings.Join(said, " · "), Always: true}
+	a.output.publish(DesktopEvent{Notice: &n})
+	a.push(n)
+	return nil
+}
+
+// phoneNotices is what the service worker shows after a push: what was told and still waits, and the last digest, the
+// latest last.
 func (a *consoleAPI) phoneNotices(*http.Request) (any, error) {
 	now := a.conversations.Attentions()
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	maps.DeleteFunc(a.notices, func(id string, _ Notice) bool { return id != testNoticeID && now[id].State != "wait" })
+	maps.DeleteFunc(a.notices, func(id string, _ Notice) bool {
+		return id != testNoticeID && id != digestNoticeID && now[id].State != "wait"
+	})
 	return slices.SortedFunc(maps.Values(a.notices), func(a, b Notice) int { return a.At.Compare(b.At) }), nil
 }
 

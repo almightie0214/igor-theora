@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -36,6 +37,7 @@ type Console struct {
 	} `json:"notify"`
 	NotifyWhen  string `json:"notify_when"`  // back: only while the console is not in front, or always
 	NotifyWords bool   `json:"notify_words"` // notices carry the name and the line
+	Daily       string `json:"daily"`        // when a notice counts what waits and what ended, as 09:00; empty never
 
 	Editor  string `json:"editor"`  // the program that opens text outside the console: one of Editors, empty for the first there is
 	Shell   string `json:"shell"`   // what a new terminal starts, by its id; empty for the first there is
@@ -46,6 +48,9 @@ type Console struct {
 	DeleteAfter  int    `json:"delete_after"`  // days archived until it is deleted; 0 never
 	Awake        string `json:"awake"`         // while something is at work the PC does not fall asleep: on power, always or never
 }
+
+// DailyClock is how Console.Daily is written.
+const DailyClock = "15:04"
 
 // ShortcutKeys are by the name of the act. One without a choice has the key the console gave it.
 type ShortcutKeys map[string]ShortcutKey
@@ -136,6 +141,9 @@ func (c Console) check() error {
 		if !slices.Contains(choice.known, choice.value) {
 			return lang.Errorf("알 수 없는 화면 설정: %q", choice.value)
 		}
+	}
+	if _, err := time.Parse(DailyClock, c.Daily); c.Daily != "" && err != nil {
+		return lang.Errorf("알 수 없는 화면 설정: %q", c.Daily)
 	}
 	for _, k := range c.Keys {
 		for _, key := range []*string{k.Key, k.App} {

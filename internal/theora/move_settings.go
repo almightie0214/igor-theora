@@ -190,7 +190,6 @@ func (a *consoleAPI) movedConsole(file movedSettings) ([]movedLine, error) {
 	line.Changes = changedFields(now, next)
 	line.take = []way{exchange(now, next, func(_ context.Context, change func(*config.Console) error) error {
 		_, _, err := a.changeConsole(change)
-		a.checkAwake()
 		a.settingsChanged()
 		return err
 	})}
