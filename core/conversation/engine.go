@@ -427,9 +427,9 @@ func (l *live) ended(err error, anew bool) {
 		l.status("idle", "기다림")
 		l.runEnds("stopped", "")
 	} else {
-		why := l.language().Error(err)
-		l.status("error", why, failureOf(err))
-		l.runEnds("failed", why)
+		line, f := why(l.language(), err)
+		l.status("error", line, f)
+		l.runEnds("failed", line)
 	}
 }
 

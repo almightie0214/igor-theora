@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -131,6 +132,46 @@ type failure struct {
 	Accounts []provider.BlockedAccount `json:"accounts,omitempty"`
 	Undo     int                       `json:"undo,omitzero"` // the copy that brings back files that were being put back
 	Held     bool                      `json:"held,omitzero"` // other accounts were left out, for nothing may change now
+	Raw      string                    `json:"raw,omitempty"` // what the provider said, when the reason is told in other words
+}
+
+// why tells in a line why a session ended, for the lists, the notices and the schedules, with what there is to do about it.
+func why(language lang.Language, err error) (string, failure) {
+	f, raw := failureOf(err), language.Error(err)
+	if line := blockedLine(language, f.Accounts); line != "" {
+		f.Raw = raw
+		return line, f
+	}
+	return raw, f
+}
+
+// blockedLine tells what keeps the accounts from answering. What passes by itself comes first.
+func blockedLine(language lang.Language, accounts []provider.BlockedAccount) string {
+	var opens time.Time
+	kinds := map[string]bool{}
+	for _, a := range accounts {
+		kinds[a.Kind] = true
+		if !a.OpensAt.IsZero() && (opens.IsZero() || a.OpensAt.Before(opens)) {
+			opens = a.OpensAt
+		}
+	}
+	switch {
+	case len(accounts) == 0:
+		return ""
+	case kinds["quota"] && opens.IsZero():
+		return language.Say("계정의 한도가 찼습니다")
+	case kinds["quota"]:
+		layout := "15:04"
+		if opens.Local().YearDay() != time.Now().YearDay() {
+			layout = "01-02 15:04"
+		}
+		return language.Say("계정의 한도가 찼습니다 · %s에 풀림", opens.Local().Format(layout))
+	case kinds["credit"]:
+		return language.Say("계정의 잔액이 부족합니다")
+	case kinds["access"]:
+		return language.Say("이 모델을 쓸 권한이 있는 계정이 없습니다")
+	}
+	return language.Say("답할 수 있는 계정이 없습니다. 다시 로그인하세요")
 }
 
 func failureOf(err error) (f failure) {

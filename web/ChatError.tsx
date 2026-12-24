@@ -64,7 +64,7 @@ export function useChatError({view, accounts, version, refresh}: Stopped) {
     catch (e) {setError(errorText(e))}
     finally {setBusy(false)}
   }
-  const raw = view.error || say('대화 오류')
+  const raw = failure?.raw || view.error || say('대화 오류')
   if (view.resumes) return {
     raw, resumes: true, stage: '', text: error || say('{time}에 이어 합니다', {time: soon(view.resumes)}),
     button: <button type="button" className="btn" disabled={busy} onClick={() => void retry('/retry','DELETE')}>{say('취소')}</button>,

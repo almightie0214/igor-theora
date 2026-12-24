@@ -123,7 +123,7 @@ export interface Spent {provider?: string; model?: string; effort?: string; ms: 
 export interface GrantRequest {ticket: string; path: string; tree: boolean}
 export interface Answering {provider: string; model: string; account: string}
 /** Why the conversation stopped: how a model request failed, and the accounts that could not answer. */
-export interface Failure {kind?: string; /** An account that could have answered cannot be held to reading. */ held?: boolean; accounts?: {provider: string; account: string; kind: string; opens_at?: string}[]; /** What brings back the files that were being put back. */ undo?: number}
+export interface Failure {kind?: string; /** What the provider said, when the reason is told in other words. */ raw?: string; /** An account that could have answered cannot be held to reading. */ held?: boolean; accounts?: {provider: string; account: string; kind: string; opens_at?: string}[]; /** What brings back the files that were being put back. */ undo?: number}
 /** What the person may want to say after an answer. apart: it is about something else, for a conversation of its own. */
 export interface NextWord { text: string; apart?: boolean }
 export interface Item {
