@@ -289,7 +289,7 @@ func (r *run) runGate(ctx context.Context, candidate, conflict string) (gate.Ver
 		}
 		in.PreviousTimes = &times.Times
 	}
-	return gate.Run(ctx, in, r.gateDeps("후보 판정", "검사"))
+	return gate.Run(ctx, in, r.gateDeps("후보 판정", atChecks))
 }
 
 // Retain batches from the preceding gate and final review and the latest local

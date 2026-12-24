@@ -11,26 +11,51 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+// stage is what a Task does now: the name that is stored, which the screen puts in the language of the person,
+// and what the log of the run calls it.
+type stage struct{ name, label string }
+
+var (
+	atDefinition  = stage{"definition", "검사 정의 확인"}
+	atWorkspace   = stage{"workspace", "작업 환경 준비"}
+	atPieces      = stage{"pieces", "조각 진행"}
+	atPieceReview = stage{"piece_review", "조각 리뷰"}
+	atCauses      = stage{"causes", "원인 확인"}
+	atReview      = stage{"review", "최종 리뷰"}
+	atChecks      = stage{"checks", "검사"}
+	atCatchUp     = stage{"catch_up", "따라잡기"}
+	atLanding     = stage{"landing", "착륙"}
+)
+
+type activeStage struct {
+	store.TaskStage
+	label string
+}
+
 type taskStages struct {
 	mu     sync.Mutex
-	active []*store.TaskStage
+	active []*activeStage
 }
 
 // Removing an older stage cannot replace the visible stage or bring an
 // already finished background check back later.
-func (r *run) enterStage(name string, sessionID int64, check string) func() {
+func (r *run) enterStage(at stage, sessionID int64, check string) func() {
 	stages := &r.stages
 	stages.mu.Lock()
-	stage := &store.TaskStage{Name: name, Started: time.Now(), SessionID: sessionID, Check: check}
-	publish := func(current *store.TaskStage) {
-		if err := r.opts.Store.SetTaskStage(r.task.ID, current); err != nil {
+	entered := &activeStage{store.TaskStage{Name: at.name, Started: time.Now(), SessionID: sessionID, Check: check}, at.label}
+	publish := func(current *activeStage) {
+		var stored *store.TaskStage
+		if current != nil {
+			stored = &current.TaskStage
+		}
+		if err := r.opts.Store.SetTaskStage(r.task.ID, stored); err != nil {
 			r.abort(err)
 			return
 		}
 		if current == nil {
 			return
 		}
-		line := time.Now().Format("15:04:05") + " " + current.Name
+		line := time.Now().Format("15:04:05") + " " + current.label
 		if current.Check != "" {
 			line += " " + strings.Join(strings.Fields(current.Check), " ")
 		}
@@ -39,16 +64,16 @@ func (r *run) enterStage(name string, sessionID int64, check string) func() {
 		}
 		fmt.Fprintln(r.opts.Progress, line)
 	}
-	stages.active = append(stages.active, stage)
-	publish(stage)
+	stages.active = append(stages.active, entered)
+	publish(entered)
 	stages.mu.Unlock()
 	return func() {
 		stages.mu.Lock()
 		defer stages.mu.Unlock()
-		i := slices.Index(stages.active, stage)
+		i := slices.Index(stages.active, entered)
 		stages.active = slices.Delete(stages.active, i, i+1)
 		if i == len(stages.active) {
-			var previous *store.TaskStage
+			var previous *activeStage
 			if i > 0 {
 				previous = stages.active[i-1]
 			}
@@ -57,18 +82,17 @@ func (r *run) enterStage(name string, sessionID int64, check string) func() {
 	}
 }
 
-func sessionStage(s session.Session, piece string) string {
-	switch s.Role {
-	case "orchestrator":
-		return "조각 진행"
-	case "reviewer":
-		if piece == "" {
-			return "최종 리뷰"
-		}
-		if s.Tools.CauseFindings != nil {
-			return "원인 확인"
-		}
-		return "조각 리뷰"
+// sessionStage is the stage a session makes, and none for a piece at work: the orchestrator that waits for it has one.
+func sessionStage(s session.Session, piece string) stage {
+	switch {
+	case s.Role == "orchestrator":
+		return atPieces
+	case s.Role != "reviewer":
+		return stage{}
+	case piece == "":
+		return atReview
+	case s.Tools.CauseFindings != nil:
+		return atCauses
 	}
-	return ""
+	return atPieceReview
 }

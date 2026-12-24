@@ -66,7 +66,7 @@ func TestSRTProcessDetachedTask(t *testing.T) {
 		}
 		var detail struct{ Stage *struct{ Name string } }
 		c.get("/api/tasks/"+tasks[0].ID, &detail)
-		return detail.Stage != nil && detail.Stage.Name == "검사 정의 확인"
+		return detail.Stage != nil && detail.Stage.Name == "definition"
 	})
 	releaseDefinition()
 	waitEvent(t, started, events.stream, events.activity, "detached Task to start planning")

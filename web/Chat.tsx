@@ -2,7 +2,7 @@ import { GrantAccess } from './Sandbox'
 import type { Target } from './ChatModel'
 import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { conversationEndpoint, conversationPath, endReason, errorText, isRunning, isStopped, nothingToChange, panelPath, request, taskEndpoint, type AccountList, type Task } from './api'
+import { conversationEndpoint, conversationPath, endReason, errorText, isRunning, isStopped, nothingToChange, panelPath, request, taskEndpoint, taskPath, type AccountList, type Task } from './api'
 import { decisions, taskDot, type Answer, type Item, type NextWord, type Pending, type Spent, type ToolCall, type View } from './conversation'
 import { ForkedOff, forkLines, forkOff, Forks } from './fork'
 import { Blocked, Fresh, Kept, Packed, Refused, ScheduledBy, Switched } from './ChatLines'
@@ -29,6 +29,7 @@ import { askBack, startFresh } from './rewind'
 import { Rewound } from './Rewound'
 import { VisualFigure, type Visual } from './Render'
 import { Selected } from './Selected'
+import { TaskCard } from './Stages'
 import { deeds, pagesOf, Steps } from './Steps'
 import { usePlace } from './usePlace'
 import { useRead } from './useRead'
@@ -364,9 +365,9 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
           {(it.calls || []).filter(c => refused(turn, c)).map(c => <Refused call={c} key={c.id}/>)}
           {visual && drawings.map(v => <div className="msg" key={v.id}><VisualFigure conversation={view.id} visual={v} pick={text => visual.pick(v,text)} big={() => visual.open(v)} toCanvas={() => visual.toCanvas(v)}/></div>)}</>
       }
-      case 'task': return <button className="tline" onClick={() => open(it.task!)} aria-current={current === it.task || undefined} title={t ? t.title+' · '+taskStatus(t) : it.task}>
+      case 'task': return <TaskCard id={it.task!} task={t} open={piece => navigate(taskPath(it.task!, view.id) + '/piece/' + encodeURIComponent(piece))}><button className="tline" onClick={() => open(it.task!)} aria-current={current === it.task || undefined} title={t ? t.title+' · '+taskStatus(t) : it.task}>
         <i className={'dot '+(t ? taskDot(t) : 'ring neu')}/><b>{it.task}</b><span className="tt"><span>{t?.title}</span>{t && t.repo !== view.project && <span className="task-project"> · <span className="priv">{t.repo.split(/[\\/]/).pop()}</span></span>}</span>
-        <span className="st">{t && taskStatus(t)}</span><time className="when">{timeOf(t?.ended_at || it.recorded_at)}</time><Icon name="panel"/></button>
+        <span className="st">{t && taskStatus(t)}</span><time className="when">{timeOf(t?.ended_at || it.recorded_at)}</time><Icon name="panel"/></button></TaskCard>
       case 'tell': return <Tell item={it} conversation={view.id} archived={it.id < view.items[0].id} changed={t?.last_event_at || view.active_at} refresh={refresh}/>
       case 'notice': return <Notice item={it} task={tasks.find(t => it.text?.startsWith(t.id+' '))} open={open}/>
       case 'compact': return <Packed item={it}><Kept path={conversationEndpoint(view.id)+'/compactions/'+it.id}/></Packed>

@@ -10,6 +10,12 @@ func (s *Store) TranscriptPath(task string, id int64) (path string, ended bool, 
 	return
 }
 
+// RoleTranscripts are the transcripts of the sessions a role had in a Task, the oldest first.
+func (s *Store) RoleTranscripts(task, role string) ([]string, error) {
+	return readRows(s.db, "SELECT checkpoint_path FROM sessions WHERE task_id=? AND role=? GROUP BY checkpoint_path ORDER BY min(id)",
+		func(r *sql.Rows, path *string) error { return r.Scan(path) }, task, role)
+}
+
 type PieceSpan struct {
 	Base, End, StartAt, At string
 	Transcripts            []string

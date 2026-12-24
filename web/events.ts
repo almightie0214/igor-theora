@@ -52,6 +52,15 @@ export function watchChat(id: string, hooks: ChatHooks) {
   shown.set(id, hooks)
   return () => { if (shown.get(id) === hooks) shown.delete(id) }
 }
+
+/** What shows more of a Task than its line, besides the panel. */
+const watchers = new Map<() => void, string>()
+/** Tells when something in a Task changed, until what this returns is called. */
+export function watchTask(id: string, reread: () => void) {
+  watchers.set(reread, id)
+  return () => { watchers.delete(reread) }
+}
+
 export const rereadChats = () => shown.forEach(chat => chat.reread())
 
 type Hooks = {
@@ -80,7 +89,7 @@ export function connectEvents(hooks: Hooks) {
   let frame: number | undefined
   let detailTimer: ReturnType<typeof setTimeout> | undefined
   let lastDetail = -Infinity
-  let dirtyTask = ''
+  let dirtyTasks = new Set<string>()
   let dirtyState = new Set<string>()
   let conversations = new Set<string>()
   let agentTasks = new Set<string>()
@@ -98,7 +107,7 @@ export function connectEvents(hooks: Hooks) {
     const ids = dirtyState
     dirtyState = new Set()
     if (resetPending) {
-      dirtyTask = ''
+      dirtyTasks = new Set()
       lastDetail = Date.now()
       clearTimeout(detailTimer)
       detailTimer = undefined
@@ -121,25 +130,28 @@ export function connectEvents(hooks: Hooks) {
       resetPending = false
       tellProject()
       hooks.reset()
+      watchers.forEach((_, reread) => reread())
     } else if (ids.size) {
       hooks.refreshState(ids)
     }
-    if (hooks.currentTasks().includes(dirtyTask)) {
-      const remaining = lastDetail + 1000 - Date.now()
-      if (remaining <= 0) {
-        dirtyTask = ''
-        lastDetail = Date.now()
-        hooks.refreshDetail()
-      } else if (detailTimer === undefined) {
-        detailTimer = setTimeout(() => {
-          detailTimer = undefined
-          schedule()
-        }, remaining)
-      }
-    } else {
-      dirtyTask = ''
+    if (!dirtyTasks.size) return
+    const remaining = lastDetail + 1000 - Date.now()
+    if (remaining > 0) {
+      detailTimer ??= setTimeout(() => {
+        detailTimer = undefined
+        schedule()
+      }, remaining)
+      return
     }
+    const ready = dirtyTasks
+    dirtyTasks = new Set()
+    lastDetail = Date.now()
+    if (hooks.currentTasks().some(id => ready.has(id))) hooks.refreshDetail()
+    for (const [reread, id] of watchers) if (ready.has(id)) reread()
   }
+
+  /** The Tasks on the screen that are read again when something in them changes. */
+  const seen = () => new Set([...hooks.currentTasks(), ...watchers.values()])
 
   function interrupted() {
     reconnecting = true
@@ -239,7 +251,7 @@ export function connectEvents(hooks: Hooks) {
           hooks.settings()
           tellProject()
           shown.forEach(chat => chat.back())
-          dirtyTask = hooks.currentTasks()[0] ?? ''
+          dirtyTasks = seen()
         }
         reconnecting = false
         hooks.connection('open')
@@ -254,9 +266,9 @@ export function connectEvents(hooks: Hooks) {
         if (event.type === 'message') for (const id of shown.keys()) conversations.add(id)
         if (stateKinds.includes(event.type)) dirtyState.add(task)
         if (task && (event.type === 'session' || stateKinds.includes(event.type))) agentTasks.add(task)
-        if (hooks.currentTasks().includes(task)) dirtyTask = task
+        if (task && seen().has(task)) dirtyTasks.add(task)
       }
-      if (conversations.size || agentTasks.size || resetPending || dirtyState.size || (dirtyTask && detailTimer === undefined)) schedule()
+      if (conversations.size || agentTasks.size || resetPending || dirtyState.size || (dirtyTasks.size && detailTimer === undefined)) schedule()
     }
     for (const kind of [...stateKinds, ...detailKinds, 'settings', 'schedules', 'attention', 'sound', 'list', 'delta', 'command_output', 'sandbox', 'background', 'terminal', 'files', 'commit', 'review', 'canvas', 'session', 'turn', 'permission', 'question', 'plan', 'status', 'todo', 'reset', 'ready']) {
       source.addEventListener(kind, receive as EventListener)

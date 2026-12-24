@@ -562,11 +562,11 @@ it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·T
   reply('/api/tasks', taskList)
   await open(path + '/panel/agents')
   const names = () => [...document.querySelectorAll('.gnode .tx b')].map(b => b.textContent)
-  await element('.gnode', 'p1 · 구현자')
+  await element('.gnode', '조각 1')
   // The ended Task starts folded; the running one shows its coordinator and piece.
-  expect(names()).toEqual(['대화 도우미', 'npm run dev', '읽는 모델', 'T-12 Harvest report', '조율자', 'p1 · 구현자', '리뷰어', 'T-11 Shell output'])
+  expect(names()).toEqual(['대화 도우미', 'npm run dev', '읽는 모델', 'T-12 Harvest report', '조율자', '조각 1', '리뷰어', 'T-11 Shell output'])
   expect((await element('.gnode', '대화 도우미')).textContent).toContain('claude-opus-5-5 · 묻기')
-  expect((await element('.gnode', 'p1 · 구현자')).textContent).toContain('gpt-6.2-astra')
+  expect((await element('.gnode', '조각 1')).textContent).toContain('gpt-6.2-astra')
   // The graph reads again for its own Tasks' sessions and its own background commands, not for another Task.
   await element('.job-stop', '이 명령이 끝나야 닫힘 · 쓰기 범위 /orchard')
   const stop = vi.fn(() => Response.json({error: '종료 실패'}, {status: 500}))
@@ -588,7 +588,7 @@ it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·T
   ;(await element('.gnode[role=button]', '읽는 모델')).click()
   expect(location.hash).toBe('#call-5')
   await element('.wk', 'example.test')
-  ;(await element('.gnode[role=button]', 'p1 · 구현자')).click()
+  ;(await element('.gnode[role=button]', '조각 1')).click()
   expect(location.pathname).toBe('/c/spring/task/T-12/piece/p1')
   // A background command opens its output, which takes no words; no shell starts for it.
   const terminals = vi.fn((options?: RequestInit) => Response.json(options?.method === 'POST' ? {n: 1, name: 'PowerShell'} : {tabs: [], background: graph.background, run: 'r1'}))
@@ -919,7 +919,7 @@ it('등록 명세를 닫거나 다른 것을 고른 상태를 대화마다 유�
   expect(document.activeElement).toBe(opener)
 })
 
-const worker = {id: 4, role: 'implementer', piece: 'sorting', started_at: stamp, ended_at: stamp,
+const worker = {id: 4, role: 'implementer', model: 'gpt-6-sol', piece: 'sorting', started_at: stamp, ended_at: stamp,
   usage}
 const sessionAPI = '/api/tasks/' + task.id + '/sessions/'
 
@@ -1047,7 +1047,7 @@ it('Behavior H4: 지금 단계를 누르면 그 세션의 컨텍스트가 열린
   const planner = {...worker, id: 11, role: 'orchestrator', piece: null}
   const summary = {...task, status: 'running', display_status: 'running'}
   const path = taskDetails({summary, sessions: [planner, worker],
-    stage: {name: '조각 진행', started_at: new Date(Date.now()-3000).toISOString(), session_id: planner.id,
+    stage: {name: 'pieces', started_at: new Date(Date.now()-3000).toISOString(), session_id: planner.id,
       check_name: null, last_tool: {name: 'read'}, context_usage: 0.25}})
   reply(sessionAPI + '11/transcript', {head: [{kind: 'contract', bytes: 1}, {kind: 'brief', bytes: 1}],
     context_tokens: 250, context_window: 1000, memo_bytes: 0, tail_bytes: 0, compact_limit: 800, compacted_at: null, commands: []})

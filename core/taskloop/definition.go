@@ -15,13 +15,13 @@ import (
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
-func (r *run) gateDeps(checkLabel, stageName string) gate.Deps {
+func (r *run) gateDeps(label string, at stage) gate.Deps {
 	return gate.Deps{
 		Repo: r.store, Workspace: filepath.Dir(r.work), RunDir: r.dir, Stall: r.opts.stall,
 		Start: r.startWorker, Session: r.gateSession, Network: r.networkFacts,
-		EnterCheck: func(command string) func() { return r.enterStage(stageName, 0, command) },
+		EnterCheck: func(command string) func() { return r.enterStage(at, 0, command) },
 		RecordCheck: func(c gate.CheckResult) error {
-			stage := checkLabel + " · " + c.Stage
+			stage := label + " · " + c.Stage
 			if err := r.event("", "harness", "check", fmt.Sprintf("%s: %s (%s)", stage, c.Command, sandbox.Outcome(c.Exit, c.Stopped)), c.Output); err != nil {
 				return err
 			}
@@ -30,20 +30,17 @@ func (r *run) gateDeps(checkLabel, stageName string) gate.Deps {
 	}
 }
 
-const definitionStage = "검사 정의 확인"
-
 func (r *run) prepareWorkspace() error {
 	if len(r.definition.Prepare) == 0 {
 		return nil
 	}
-	const stage = "작업 환경 준비"
-	defer r.enterStage(stage, 0, "")()
+	defer r.enterStage(atWorkspace, 0, "")()
 	state := filepath.Join(r.cache, "prepare-state")
 	w, err := r.workerWithDeny(r.ctx, r.work, r.cache, state, false, nil)
 	if err != nil {
 		return err
 	}
-	d := r.gateDeps(stage, stage)
+	d := r.gateDeps(atWorkspace.label, atWorkspace)
 	err = d.PrepareWorkspace(r.ctx, w, r.cache, r.definition)
 	if err = errors.Join(err, w.Close(), fileio.RemoveAll(state)); err != nil {
 		return err
@@ -93,7 +90,7 @@ func (r *run) verifyDefinition(ctx context.Context, digest string) (err error) {
 	if err != nil || passed {
 		return err
 	}
-	defer r.enterStage(definitionStage, 0, "")()
+	defer r.enterStage(atDefinition, 0, "")()
 	release, err := r.lockProjectFile(ctx, "definition.lock")
 	if err != nil {
 		return err
@@ -103,8 +100,8 @@ func (r *run) verifyDefinition(ctx context.Context, digest string) (err error) {
 	if err != nil || passed {
 		return err
 	}
-	if err := gate.VerifyDefinition(ctx, r.base, r.definition, r.gateDeps(definitionStage, definitionStage)); err != nil {
+	if err := gate.VerifyDefinition(ctx, r.base, r.definition, r.gateDeps(atDefinition.label, atDefinition)); err != nil {
 		return err
 	}
-	return r.decide("decision", "harness", definitionStage, "통과 "+digest, "깨끗한 base 사본에서 준비 명령과 모든 검사를 통과함")
+	return r.decide("decision", "harness", atDefinition.label, "통과 "+digest, "깨끗한 base 사본에서 준비 명령과 모든 검사를 통과함")
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { roleName } from './api'
-import { type Detail, type Piece, type Session } from './detail'
+import { unmarked } from './ChatOutline'
+import { pieceName, type Detail, type Piece, type Session } from './detail'
 import { PanelTabs } from './PanelTabs'
 import { pieceLabels } from './progress'
 import { hasTokens, TokenUsage } from './TokenUsage'
@@ -11,9 +12,6 @@ import { Icon } from './icons'
 import { ReviewHistory } from './Reviews'
 import { Talk, TellTask } from './Talk'
 import { say } from './text'
-
-/** Who of a Task has a view of its own besides the pieces, in place of the number of a piece. */
-export const isRole = (piece: string) => piece === 'orchestrator' || piece === 'reviewer'
 
 export function PieceView({ detail, role, piece, selected, sessions, current, back, choose, chooseSession, version }: {
   detail: Detail; role?: string; piece?: Piece; selected: string; sessions: Session[]; current?: Session
@@ -34,7 +32,7 @@ export function PieceView({ detail, role, piece, selected, sessions, current, ba
   const tone = {running: 'run', done: 'ok', asking: 'warn', error: 'err', blocked: 'err'}[status] || 'neu'
   return <div className="piece-cover"><div className="fbar">
     <button ref={button} className="piece-back" title={say('{label}으로 돌아가기', {label})} aria-label={say('{label}으로 돌아가기', {label})} onClick={back}><Icon name="back"/>{label}</button>
-    {piece && <><span className="mono">{piece.id}</span><strong className="piece-title" title={piece.description}>{piece.description}</strong>
+    {piece && <><span className="piece-no">{pieceName(piece.id)}</span><strong className="piece-title" title={piece.description}>{unmarked(piece.description)}</strong>
     <span className={'pill ' + tone}><i className={'dot' + (status === 'running' ? ' pulse' : '')}/>{pieceLabels[status] || status}</span></>}
     {role && <strong className="piece-title">{roleName(role)}</strong>}</div>
     {piece || role ? <>{piece && hasTokens(piece.usage) && <div className="usage">{say('조각 전체')}{' '}<TokenUsage usage={piece.usage}/></div>}<Usage s={current}/>

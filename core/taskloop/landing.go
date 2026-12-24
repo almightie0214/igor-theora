@@ -120,7 +120,7 @@ func (r *run) catchAndJudge(ctx context.Context, p proposal) toolResult {
 }
 
 func (r *run) landLocked(ctx context.Context) (again bool, err error) {
-	defer r.enterStage("착륙", 0, "")()
+	defer r.enterStage(atLanding, 0, "")()
 	release, err := r.lockProjectFile(ctx, "landing.lock")
 	if err != nil {
 		return false, err

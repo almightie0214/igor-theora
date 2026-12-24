@@ -71,7 +71,7 @@ func (r *run) snapshotCommit(ctx context.Context, oid string, original string) (
 }
 
 func (r *run) catchUp(ctx context.Context, h baseHeads) ([]string, error) {
-	defer r.enterStage("따라잡기", 0, "")()
+	defer r.enterStage(atCatchUp, 0, "")()
 	candidate, err := r.store.Snapshot(ctx)
 	if err != nil {
 		return nil, err

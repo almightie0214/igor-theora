@@ -94,6 +94,8 @@ export interface Session {
   piece: string | null
   started_at: string
   ended_at: string | null
+  /** What answered last in it. */
+  model: string | null
   usage: UsageTotals
 }
 
@@ -116,6 +118,21 @@ export interface Detail {
   landing: Landing | null
   provider_switches: { id: number; recorded_at: string; summary: string; attempt_accounts: string[] }[]
 }
+
+/** Who of a Task has a view of its own besides the pieces, in place of the number of a piece. */
+export const isRole = (piece: string) => piece === 'orchestrator' || piece === 'reviewer'
+export const pieceNumber = (id: string) => id.replace(/^p(?=\d+$)/, '')
+export const pieceName = (id: string) => say('조각 {n}#번호', {n: pieceNumber(id)})
+
+/** The steps of the way of a Task. */
+export const steps = [say('나누기'), say('구현'), say('검사'), say('리뷰'), say('반영')]
+/** What a Task does now, by its name on the server: what the screen calls it and the step it belongs to. Without a step it is the one that the pieces tell. */
+const stages: Record<string, {name: string; step?: number}> = {
+  definition: {name: say('검사 정의 확인'), step: 0}, workspace: {name: say('작업 환경 준비')}, pieces: {name: say('조각 진행')}, piece_review: {name: say('조각 리뷰')}, causes: {name: say('원인 확인')},
+  checks: {name: say('검사'), step: 2}, review: {name: say('최종 리뷰'), step: 3}, catch_up: {name: say('따라잡기'), step: 4}, landing: {name: say('착륙'), step: 4},
+}
+export const stageName = (stage: string) => stages[stage]?.name ?? stage
+export const stepOf = (stage: string | undefined, pieces: number) => stages[stage ?? '']?.step ?? (pieces ? 1 : 0)
 
 const compactNumber = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
 export const compact = (n: number) => compactNumber.format(n).replace('K', 'k')

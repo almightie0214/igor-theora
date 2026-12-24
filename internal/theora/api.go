@@ -111,6 +111,7 @@ func (a *consoleAPI) routes() http.Handler {
 		"GET /api/tasks/{id}/sessions/{sid}/reports":    a.reports,
 		"GET /api/tasks/{id}/sessions/{sid}/talk":       a.talk,
 		"GET /api/tasks/{id}/sessions/{sid}/steps/{at}": a.talkStep,
+		"GET /api/tasks/{id}/said":                      a.said,
 		"POST /api/tasks/{id}/messages":                 a.tellTask,
 		"GET /api/tasks/{id}/file-path":                 a.look(a.filePath),
 		"GET /api/tasks/{id}/diff":                      a.diff,

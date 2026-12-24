@@ -40,7 +40,7 @@ const contextRatio = `(SELECT 1.0*u.input/nullif(m.context_window,0) FROM usage 
 const sessionEvents = ` FROM events e WHERE e.task_id=s.task_id AND e.transcript_path=s.checkpoint_path`
 
 const consoleSessions = `SELECT json_object('id',s.id,'role',s.role,'piece',s.piece_id,'started_at',started_at,'ended_at',ended_at,
- 'usage',` + sessionTotals + `) FROM sessions s WHERE s.task_id=? ORDER BY s.id`
+ 'model',(SELECT model FROM usage WHERE session_id=s.id ORDER BY rowid DESC LIMIT 1),'usage',` + sessionTotals + `) FROM sessions s WHERE s.task_id=? ORDER BY s.id`
 
 const pieceRounds = `(SELECT json_group_array(round ORDER BY round) FROM piece_rounds WHERE task_id=p.task_id AND piece_id=p.id)`
 

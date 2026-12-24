@@ -73,13 +73,17 @@ function Told({item, name, path}: {item: Item; name: string; path: string}) {
 const Word = ({from, at, text}: {from: string; at: string; text: string}) => <div className="msg me"><span className="message-meta">
   <time dateTime={at}>{timeOf(at)}</time><b>{from}</b></span><div><Folded><Markdown text={text}/></Folded></div></div>
 
+/** Holds words of a Task. The files they name are in its copy of the project, which no panel opens. */
+export function WordsOnly({children}: {children: ReactNode}) {
+  const {go} = useContext(Leads), leads = useMemo(() => ({go}), [go])
+  return <Leads value={leads}>{children}</Leads>
+}
+
 /** What a session of a Task was told, wrote and did, as a conversation shows it. words are what the orchestrator gave the piece to do. */
 export function Talk({task, s, version, words, changes}: {task: string; s: Session; version: number; words?: string; changes?: () => void}) {
   const path = sessionPath(task, s), read = useTalk(path, s.ended_at || version), {think} = usePreferences()
   const items = read?.data?.items, ended = !!s.ended_at
   const {rows, took} = useMemo(() => rowsOf(items ?? [], ended, think === 'hide'), [items, ended, think])
-  // The files it names are in the copy of the Task, which no panel opens.
-  const {go} = useContext(Leads), leads = useMemo(() => ({go}), [go])
   const box = useRef<HTMLDivElement>(null), bottom = useRef(true)
   const body = () => box.current!.closest<HTMLElement>('.pbody')!
   useEffect(() => {
@@ -102,9 +106,9 @@ export function Talk({task, s, version, words, changes}: {task: string; s: Sessi
         {took.has(it) && <SpentLine spent={took.get(it)!} model/>}<CopyButton text={it.text ?? ''} label={say('답변 복사')}/></span></div>
     }
   }
-  return <Leads value={leads}><div className="talk" ref={box}>{read?.error && <div role="alert" className="interp">{read.error}</div>}
+  return <WordsOnly><div className="talk" ref={box}>{read?.error && <div role="alert" className="interp">{read.error}</div>}
     {!read && <Loading/>}{items && !rows.length && <p className="dim">{say('아직 한 일이 없습니다')}</p>}
-    {rows.map(it => <div key={it.id}>{drawn(it)}</div>)}</div></Leads>
+    {rows.map(it => <div key={it.id}>{drawn(it)}</div>)}</div></WordsOnly>
 }
 
 /** Words of the person to the orchestrator of a Task, which passes on what a piece needs of them. */

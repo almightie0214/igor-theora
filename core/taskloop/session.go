@@ -75,8 +75,8 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 		r.abort(err)
 		return session.Result{}, err
 	}
-	if name := sessionStage(s, piece); name != "" {
-		defer r.enterStage(name, checkpoint.ID, "")()
+	if at := sessionStage(s, piece); at.name != "" {
+		defer r.enterStage(at, checkpoint.ID, "")()
 	}
 	s.Contract = strings.TrimSpace(s.Contract) + "\n\n" + taskGuidance
 	if runtime.GOOS == "windows" && (s.Role == "implementer" || s.Role == "reviewer") {

@@ -1,0 +1,9 @@
+/* What the parts of a Task told each other. */
+.said-top{display:flex;align-items:center;gap:8px;min-height:36px;margin-bottom:8px}
+.said-row{display:grid;grid-template-columns:40px 120px minmax(0,1fr);gap:0 10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px;line-height:1.55}
+.said-row time{padding-top:1px;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.said-row .who{padding-top:1px;color:var(--soft);font-size:12px}
+.said-row :is(p,ul,ol){margin:0 0 6px}
+.said-row>div>:last-child,.said-row :is(p,ul,ol):last-child{margin-bottom:0}
+.said-row .review-findings{padding:0;list-style:none;white-space:normal}
+@media (max-width:759.98px){.said-row{grid-template-columns:40px minmax(0,1fr)}.said-row>div{grid-column:1/-1;margin-top:4px}}

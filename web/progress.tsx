@@ -3,7 +3,7 @@ import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { Findings } from './Reviews'
 import { CopyButton, Icon, IconButton } from './icons'
 import { endReason, isRunning, isStopped, nothingToChange, roleName, type Account, type Decision } from './api'
-import { byteSize, Elapsed, duration, failureName, stageNames, timeOf, type Check, type Detail, type Landing, type Piece, type Round, type Verdict } from './detail'
+import { byteSize, Elapsed, duration, failureName, pieceName, pieceNumber, stageName, stageNames, timeOf, type Check, type Detail, type Landing, type Piece, type Round, type Verdict } from './detail'
 import { hideSecrets, oneLine, withSecrets } from './Secret'
 import { say } from './text'
 
@@ -65,7 +65,7 @@ function Now({ detail, openContext }: { detail: Detail; openContext: (id: number
   const stop = task.display_status === 'stopped' && decisions.findLast(decision => decision.kind === 'stop')
   if (!isRunning(task) && !stopped) return null
   const stageLine = current && <>
-    <span>{current.name}</span> · <time dateTime={current.started_at}><Elapsed start={current.started_at} end={null}/></time>
+    <span>{stageName(current.name)}</span> · <time dateTime={current.started_at}><Elapsed start={current.started_at} end={null}/></time>
     {current.check_name && <span className="mono" title={current.check_name}>{current.check_name}</span>}
     {current.last_tool && <span className="mono" title={current.last_tool.name}>{current.last_tool.name}</span>}
     <Meter ratio={current.context_usage} />
@@ -106,8 +106,8 @@ function Pieces({ pieces, round, live, navigate, path: taskURL }: { pieces: Piec
       const command = last && oneLine(piece.last_command?.summary || piece.commands?.at(-1)?.command || '')
       const path = taskURL + '/piece/' + encodeURIComponent(piece.id)
       return <Fragment key={piece.id}><tr className="piece-row" onClick={() => navigate(path)}><td className="c-dot"><i className={'dot ' + tone} title={label} /></td>
-        <td className="id" title={piece.id}><a className="piece-link" id={last ? 'piece-' + piece.id : undefined} href={path} aria-label={say('{id} 조각 상세 열기', {id: piece.id})}
-          onClick={e => { e.preventDefault(); e.stopPropagation(); navigate(path) }}>{piece.id}</a></td>
+        <td className="id" title={piece.id}><a className="piece-link" id={last ? 'piece-' + piece.id : undefined} href={path} aria-label={say('{name} 열기', {name: pieceName(piece.id)})}
+          onClick={e => { e.preventDefault(); e.stopPropagation(); navigate(path) }}>{pieceNumber(piece.id)}</a></td>
         <td className="piece-desc"><div title={piece.description}>{piece.description}</div>
           <div className="piece-command mono" title={[label, command].filter(Boolean).join(' · ')}>{label}{last && !!piece.report?.reviews?.length && ' · ' + say('리뷰 {n}회', {n: piece.report.reviews.length})}{command && ' · ' + command}</div></td>
         <td className="num">{elapsed}</td><td className="piece-context">{last && <Meter ratio={piece.context_usage} />}{usage && <TokenUsage usage={usage}/>}</td>

@@ -2,7 +2,7 @@ import { JobControls, type Job } from './Sandbox'
 import { Fragment, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { conversationEndpoint, endReason, isRunning, isStopped, nothingToChange, panelPath, roleName, taskPath, type Task } from './api'
 import { leaveOf, leaves, type View } from './conversation'
-import { Elapsed, timeOf } from './detail'
+import { Elapsed, pieceName, timeOf } from './detail'
 import { Icon } from './icons'
 import { ErrorBand } from './Panel'
 import { VisibleClock } from './VisibleClock'
@@ -19,7 +19,7 @@ export interface Agents { run: string; roles: RoleModel[]; tasks: AgentTask[]; b
 type State = 'run' | 'done' | 'fail' | ''
 interface Node {
   key: string; mark: string; name: string; sub: ReactNode; state: State; word: string
-  job?: Job; go?: () => void; hint?: string; kids: Node[]; fold?: boolean // fold: a Task, its sessions behind +/−
+  job?: Job; go?: () => void; hint?: string; /** Opens what it and the orchestrator said to each other. */ said?: () => void; kids: Node[]; fold?: boolean // fold: a Task, its sessions behind +/−
 }
 
 const mark = (model: string) => (model[0] || '?').toUpperCase()
@@ -52,8 +52,8 @@ function tree(view: View, data: Agents, open: (id: string) => boolean, chat: (ca
     const pieces = t.pieces.map(p => {
       const implementer = last('implementer', p.id)
       const state: State = p.status === 'running' || p.status === 'asking' ? (live ? 'run' : 'fail') : p.status === 'done' ? 'done' : 'fail'
-      return node({key: t.id + '/' + p.id, mark: mark(implementer?.model || ''), name: say('{id} · 구현자', {id: p.id}), sub: [implementer?.model, p.reviews > 0 && say('리뷰 {reviews}', {reviews: p.reviews})].filter(Boolean).join(' · '),
-        state, go: () => go(piecePath(p.id)), hint: say('누르면 조각 상세')})
+      return node({key: t.id + '/' + p.id, mark: mark(implementer?.model || ''), name: pieceName(p.id), sub: [implementer?.model, p.reviews > 0 && say('리뷰 {reviews}', {reviews: p.reviews})].filter(Boolean).join(' · '),
+        state, go: () => go(piecePath(p.id)), hint: say('누르면 대화 보기'), said: () => go(path + '/record?said=' + encodeURIComponent(p.id))})
     })
     const reviewer = last('reviewer', null)
     const state: State = live ? 'run' : t.end_reason === 'passed' ? 'done' : isStopped(t) ? 'fail' : ''
@@ -63,7 +63,7 @@ function tree(view: View, data: Agents, open: (id: string) => boolean, chat: (ca
       kids: !orchestrator || !open(t.id) ? [] : [node({key: t.id + '/o', mark: mark(orchestrator.model), name: roleName('orchestrator'),
         sub: [orchestrator.model, say('세션 {n}', {n: orchestrators.length})].filter(Boolean).join(' · '), state: session(orchestrator), go: () => go(piecePath('orchestrator')), hint: say('누르면 대화 보기'),
         kids: [...pieces, ...reviewer ? [node({key: t.id + '/reviewer', mark: mark(reviewer.model), name: roleName('reviewer'), sub: reviewer.model,
-          state: session(reviewer), go: () => go(piecePath('reviewer')), hint: say('누르면 대화 보기')})] : []]})],
+          state: session(reviewer), go: () => go(piecePath('reviewer')), hint: say('누르면 대화 보기'), said: () => go(path + '/record?said=reviewer')})] : []]})],
     })
   })
   return node({key: 'root', mark: mark(assistant), name: say('대화 도우미'), sub: assistant + ' · ' + leaves[leaveOf(view)],
@@ -111,6 +111,7 @@ export function AgentGraph({view, data, compact, chat, go}: {view: View; data: A
           <span className="mi">{n.mark}</span>
           <span className="tx"><b>{n.name}</b><span>{n.sub}</span></span>
           <span className="st">{stat}{n.word}</span></div>
+        {n.said && <button type="button" className="wire" style={{left: x - GX, top: y, width: GX, height: H}} title={say('조율자와 주고받은 말')} aria-label={say('{name}와 조율자가 주고받은 말', {name: n.name})} onClick={n.said}><Icon name="comment"/></button>}
         {n.job && (!n.job.ended_at || n.job.problem) && <div className="job-stop" style={{left: x, top: y + H + 3, width: W, height: H + 6}}>
           <JobControls job={n.job} conversation={view.id} run={data.run}/></div>}
         {n.fold && data.tasks.find(t => t.id === n.key)?.sessions.some(s => s.role === 'orchestrator') &&

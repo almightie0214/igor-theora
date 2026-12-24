@@ -27,7 +27,7 @@ export function readScreen(address: string) {
   const side = !match && !archive && !start && !compare ? '' : conversation ? conversationPath(conversation) : id ? taskPath(id) : archive ? '/archive' : compare ? path : startPath(start)
   return {side, path: id || view ? path + search : side, archive, compare, start, hash, conversation, id, piece, view,
     file: view ? query.get('path') || '' : '', frame: query.get('frame') || '', visual: view === 'visual' ? item : 0, plan: view === 'plan' ? item : 0, name: query.get('name') || '', shell: Number(query.get('shell')) || 0, job: Number(query.get('job')) || 0, run: query.get('run') || '', chat: view === 'side' ? query.get('chat') || '' : '', line: Number(query.get('line')) || 0, to: Number(query.get('to')) || 0, old: query.get('old') === '1', range: query.get('range') || 'all',
-    tab: match?.[3] || match?.[5] || (piece ? 'talk' : 'progress'), session: query.get('session')}
+    tab: match?.[3] || match?.[5] || (piece ? 'talk' : 'progress'), session: query.get('session'), /** What was said in a Task: all of it when empty, or between the orchestrator and one part. */ said: query.get('said')}
 }
 export type Screen = ReturnType<typeof readScreen>
 

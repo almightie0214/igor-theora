@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ConfirmAction } from './Modal'
 import { canStart, endReason, errorText, isRunning, request, roleName, taskEndpoint, taskPath, type Account, type Decision } from './api'
 import { hasTokens, TokenUsage } from './TokenUsage'
-import { Elapsed, timeOf, type Detail } from './detail'
+import { Elapsed, isRole, pieceName, timeOf, type Detail } from './detail'
 import { VisibleClock } from './VisibleClock'
 import { Withdraw } from './Chat'
 import { conversationEndpoint, conversationPath } from './api'
@@ -17,8 +17,10 @@ import { Commands } from './Commands'
 import { Reports } from './Reports'
 import { Context, SessionPicker } from './Context'
 import { Changes } from './Changes'
-import { isRole, PieceView } from './Piece'
+import { PieceView } from './Piece'
 import { ReviewHistory } from './Reviews'
+import { RecordFilter, SaidList } from './Said'
+import { Strip } from './Stages'
 import { Times } from './Times'
 import './panel.css'
 import './inspection.css'
@@ -58,7 +60,7 @@ function RecordTab({ detail, refresh }: { detail: Detail; refresh: () => void })
       <div className="txt source-text">{decision ? <>{decision.kind === 'stop' ? (decision.choice !== 'canceled' && endReason(decision.choice)) : withSecrets(decision.choice)}
         <DecisionReason decision={decision}/></> : <>{withSecrets(message?.body ?? '')} {message?.conversation_id && <a href={conversationPath(message.conversation_id)}>{message.conversation_title || message.conversation_id}</a>}</>}</div></div>
   })}
-    {detail.pieces.map(p => !!p.report?.reviews?.length && <details key={p.id} className="blk"><summary>{say('{id} · {description} · 리뷰 {n}회', {id: p.id, description: p.description, n: p.report.reviews.length})}</summary>
+    {detail.pieces.map(p => !!p.report?.reviews?.length && <details key={p.id} className="blk"><summary>{say('{id} · {description} · 리뷰 {n}회', {id: pieceName(p.id), description: p.description, n: p.report.reviews.length})}</summary>
       <div className="blkbody"><ReviewHistory reviews={p.report.reviews}/></div></details>)}
     {!!pending.length && <div className="queue"><div className="qh"><i className="dot ring neu" />{say('아직 전해지지 않음')}{' · '}{isRunning(detail.summary) ? say('조율자 다음 요청 때 들어감') : say('다음 실행의 첫 요청 때 들어감')}</div>
     {pending.map(m => <div className="qi source-text" key={m.id}>{withSecrets(m.body)} <Withdraw task={detail.summary.id} id={m.id} refresh={refresh}/></div>)}</div>}</>
@@ -67,7 +69,7 @@ function RecordTab({ detail, refresh }: { detail: Detail; refresh: () => void })
 interface PanelProps {
   accounts: Account[]
   detail: Detail
-  route: { conversation:string; tab: string; piece: string; session: string | null }
+  route: { conversation:string; tab: string; piece: string; session: string | null; said: string | null }
   version: number
   navigate: (path: string) => void
   connectionError: string
@@ -150,9 +152,11 @@ export function Panel({ accounts, detail, route, version, navigate, connectionEr
             <TokenUsage usage={r.usage}/></div>)}</div></details>}</div>}</PanelTabs>
     <div className="pbody" id="panel-body" key={selected} role="tabpanel" aria-labelledby={'tab-' + selected}>
       {actionError && actionError.text !== task.stop_reason && <ErrorBand stage={actionError.stage} text={actionError.text}/>}
-      {selected === 'record' && <><Times fold address={taskEndpoint(task.id) + '/spans'} version={[task.status, detail.rounds.length, detail.sessions.length].join()} detail={detail}/><RecordTab detail={detail} refresh={refresh}/></>}
+      {selected === 'record' && <RecordFilter said={route.said} choose={said => navigate(path + '/record' + (said === null ? '' : '?said=' + encodeURIComponent(said)))}/>}
+      {selected === 'record' && (route.said !== null ? <SaidList detail={detail} between={route.said} version={version}/> : <><Times fold address={taskEndpoint(task.id) + '/spans'} version={[task.status, detail.rounds.length, detail.sessions.length].join()} detail={detail}/><RecordTab detail={detail} refresh={refresh}/></>)}
       {selected === 'progress' && <>
         {connectionError && <ErrorBand passing stage={say('연결')} text={connectionError} />}
+        <Strip detail={detail}/>
         {detail.controls && <TaskControls key={task.id + detail.review?.id + JSON.stringify(detail.controls)} detail={detail} refresh={refresh}/>}
         <Progress accounts={accounts} detail={detail} path={path} navigate={navigate} returnPiece={previousPiece.current} openContext={id => chooseSession(id, 'context')}/></>}
       {selected === 'log' && <Commands task={task.id} sessions={sessions.filter(s => s.role === 'implementer')} version={version}/>}

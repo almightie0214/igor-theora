@@ -76,6 +76,15 @@ func (a *consoleAPI) talkStep(r *http.Request) (any, error) {
 	return conversation.TalkStep(r.Context(), path, at)
 }
 
+// said is what the parts of a Task told each other through the orchestrator.
+func (a *consoleAPI) said(r *http.Request) (any, error) {
+	paths, err := a.db.RoleTranscripts(r.PathValue("id"), "orchestrator")
+	if err != nil {
+		return nil, err
+	}
+	return conversation.ReadSaid(r.Context(), paths)
+}
+
 // tellTask puts words to the orchestrator of a Task, from no conversation.
 func (a *consoleAPI) tellTask(r *http.Request) (any, error) {
 	var b struct{ Text string }
