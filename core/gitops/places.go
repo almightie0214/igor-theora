@@ -203,7 +203,7 @@ func (p *places) hooks(ctx context.Context) (dir string, own bool) {
 	if err != nil {
 		return "", false // The command that asks fails on this repository too, and says why.
 	}
-	dir, err = realPath(strings.TrimSpace(out))
+	dir, err = realPath(strings.TrimSuffix(out, "\n"))
 	if err != nil || !p.own(dir) {
 		return dir, false
 	}

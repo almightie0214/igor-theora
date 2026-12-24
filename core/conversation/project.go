@@ -56,15 +56,15 @@ func (e *Engine) resolveProject(ctx context.Context, path string) (string, strin
 		}
 		return "", "", lang.Errorf("Git 작업 폴더를 확인할 수 없음 (%s): %w", path, err)
 	}
-	root, head, ok := strings.Cut(strings.TrimSpace(string(out)), "\n")
-	if !ok {
+	lines := strings.Split(string(out), "\n")
+	if len(lines) != 3 { // One for each path and the end, or a folder's name has such a sign.
 		return "", "", lang.Errorf("Git HEAD 경로를 찾을 수 없음")
 	}
 	// Preserve the registered project spelling when it is a linked directory.
 	if !git {
-		key = fileio.NormalizedPath(strings.TrimSpace(root))
+		key = fileio.NormalizedPath(lines[0])
 	}
-	e.heads[key] = strings.TrimSpace(head)
+	e.heads[key] = lines[1]
 	branch, err := currentBranch(e.heads[key])
 	return key, branch, err
 }

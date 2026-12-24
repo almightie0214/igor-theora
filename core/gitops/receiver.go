@@ -75,11 +75,18 @@ func (p *places) chosen(ctx context.Context) (bool, error) {
 	return mine, err
 }
 
+// lineBreak is one in an address, also as Git reads it from its number. It would put words of the address among the
+// answers of Git and SSH, which are read by the line.
+var lineBreak = regexp.MustCompile(`(?i)[\r\n]|%0[ad]`)
+
 var notNative = regexp.MustCompile(`protocol '[^']*' is not supported`)
 
 // reach asks Git how it would connect to an address: "file" for a path that it serves itself, and an empty protocol for one
 // that it leaves to another program, as with HTTP.
 func (p *places) reach(ctx context.Context, address string) (protocol, host, path string, err error) {
+	if lineBreak.MatchString(address) {
+		return "", "", "", lang.Errorf("push 주소에 줄바꿈이 들어 있어 보내지 않습니다")
+	}
 	out, err := p.git(ctx, "fetch-pack", "--diag-url", address)
 	if err != nil {
 		if notNative.MatchString(err.Error()) {

@@ -226,14 +226,14 @@ func (r *Repo) spared(ctx context.Context, store *Repo, backup string, t Turn) (
 	if err != nil {
 		return nil, err
 	}
-	list, err := readWorktreeGit(ctx, r.work, nil, "worktree", "list", "--porcelain")
+	list, err := readWorktreeGit(ctx, r.work, nil, "worktree", "list", "--porcelain", "-z")
 	if err != nil {
 		return nil, err
 	}
 	names := []string{"stash", "remotes/*"}
 	folder, own := "", false
-	for line := range strings.Lines(string(list)) {
-		key, value, _ := strings.Cut(strings.TrimSpace(line), " ")
+	for line := range strings.SplitSeq(string(list), "\x00") {
+		key, value, _ := strings.Cut(line, " ")
 		switch {
 		case key == "worktree":
 			folder = value
@@ -266,8 +266,8 @@ func (r *Repo) checkTrusted(ctx context.Context, t Turn) error {
 	if err != nil {
 		return err
 	}
-	if fileio.NormalizedPath(strings.TrimSpace(string(out))) != fileio.NormalizedPath(t.GitDir) {
-		return lang.Errorf("Git 폴더가 바뀜: %s", strings.TrimSpace(string(out)))
+	if dir := strings.TrimSuffix(string(out), "\n"); fileio.NormalizedPath(dir) != fileio.NormalizedPath(t.GitDir) {
+		return lang.Errorf("Git 폴더가 바뀜: %s", dir)
 	}
 	return nil
 }
@@ -313,7 +313,7 @@ func (r *Repo) restoreGitDir(ctx context.Context, t Turn) (remade bool, err erro
 			if err != nil {
 				return false, err
 			}
-			dest, ok := strings.CutPrefix(strings.TrimSpace(string(pointer)), "gitdir: ")
+			dest, ok := strings.CutPrefix(strings.TrimRight(string(pointer), "\r\n"), "gitdir: ")
 			if !filepath.IsAbs(dest) {
 				dest = filepath.Join(r.work, dest)
 			}

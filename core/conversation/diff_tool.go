@@ -23,7 +23,7 @@ func diffTool(ctx context.Context, dir string) (name string, err error) {
 	if top, err := gitTop(dir); err != nil || top == "" {
 		return "", err
 	}
-	cmd, err := gitops.ProjectCommand(ctx, dir, "config", "--show-scope", "--get-regexp", `^diff\.(gui)?tool$`)
+	cmd, err := gitops.ProjectCommand(ctx, dir, "config", "-z", "--show-scope", "--get-regexp", `^diff\.(gui)?tool$`)
 	if err != nil {
 		return "", err
 	}
@@ -32,9 +32,9 @@ func diffTool(ctx context.Context, dir string) (name string, err error) {
 		return "", nil // Neither is set.
 	}
 	window := false
-	for line := range strings.Lines(string(out)) {
-		scope, setting, _ := strings.Cut(strings.TrimSpace(line), "\t")
-		key, value, _ := strings.Cut(setting, " ")
+	for fields := strings.Split(string(out), "\x00"); len(fields) > 1; fields = fields[2:] {
+		scope := fields[0]
+		key, value, _ := strings.Cut(fields[1], "\n")
 		if gui := key == "diff.guitool"; scope != "local" && scope != "worktree" && (gui || !window) {
 			name, window = value, gui
 		}

@@ -236,7 +236,7 @@ func (p *places) checkSettings(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			if top, err = realPath(strings.TrimSpace(top)); err == nil && top == p.top {
+			if top, err = realPath(strings.TrimSuffix(top, "\n")); err == nil && top == p.top {
 				continue
 			}
 		}
