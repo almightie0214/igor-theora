@@ -112,22 +112,13 @@ func (a *consoleAPI) exportSettings(*http.Request) (any, error) {
 	if err := errors.Join(err1, err2, err3, err4, err5, invalid["mcp.json"]); err != nil {
 		return nil, clientError(err)
 	}
-	for i := range providers.Custom {
-		p := &providers.Custom[i]
-		p.BaseURL = shownAddress(p.BaseURL, mask)
-		p.Args = shownCommand(append([]string{p.Command}, p.Args...), mask)[1:]
+	for i, p := range providers.Custom {
+		providers.Custom[i] = shownProvider(p, mask)
 	}
 	file.Providers, file.Roles, file.Unused, file.Prices, file.Memory = providers.Custom, &roles, append([]config.ModelName{}, unused...), prices, guides[0].Text
 	file.MCP = map[string]movedServer{}
 	for name, s := range servers {
-		moved := movedServer{External: s.External, Command: shownCommand(s.Command, mask), Env: map[string]string{}, URL: shownAddress(s.URL, mask), Tools: s.Tools}
-		for key := range s.Env {
-			moved.Env[key] = ""
-		}
-		if s.Token != "" {
-			moved.Token = new("")
-		}
-		file.MCP[name] = moved
+		file.MCP[name] = shownServer(s, mask)
 	}
 	return file, nil
 }

@@ -18,6 +18,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
@@ -122,16 +123,38 @@ func (o outgoing) value(v any) any {
 }
 
 var (
-	// program is the first word of a command, unless a whole command line was written there.
-	program = regexp.MustCompile(`(?i)^(?:\S+|[a-z]:\\[^"]*\.(?:exe|cmd|bat|com))$`)
 	// valueless is a word of a command that carries no value: the name of an option, or what programs call their own parts.
 	valueless = regexp.MustCompile(`^(?:-[A-Za-z]|--[a-z][a-z-]*|/[cC]|npx|uvx|bunx|acp|mcp|run|serve|start|stdio)$`)
 	// fetcher runs a package whose name follows.
-	fetcher     = regexp.MustCompile(`(?i)(?:^|[\\/])(?:npx|uvx|bunx)(?:\.cmd|\.exe)?$`)
+	fetcher     = regexp.MustCompile(`(?i)^(?:npx|uvx|bunx)(?:\.cmd|\.exe)?$`)
 	packageName = regexp.MustCompile(`^@?[\w.-]+(?:/[\w.-]+)?(?:(?:@|==)[\w.-]+)?$`)
 	// commonPath has only words that the addresses of such services share.
 	commonPath = regexp.MustCompile(`^(?:/(?:api|beta|mcp|openai|sse|v\d{1,2}))*/?$`)
 )
+
+// shownServer is the only way by which a server goes into a file of settings. The values of its variables and its token
+// are empty there. The names of the variables are such, or the server would be none that is read.
+func shownServer(s config.MCPServer, sign string) movedServer {
+	shown := movedServer{External: s.External, Command: shownCommand(s.Command, sign), Env: map[string]string{}, URL: shownAddress(s.URL, sign), Tools: s.Tools}
+	for name := range s.Env {
+		shown.Env[name] = ""
+	}
+	if s.Token != "" {
+		shown.Token = new("")
+	}
+	return shown
+}
+
+// shownProvider has an agent or an address of the person's go the way of a server.
+func shownProvider(p config.CustomProvider, sign string) config.CustomProvider {
+	if p.Command == "" {
+		p.BaseURL = shownServer(config.MCPServer{URL: p.BaseURL}, sign).URL
+		return p
+	}
+	command := shownServer(config.MCPServer{Command: append([]string{p.Command}, p.Args...)}, sign).Command
+	p.Command, p.Args = command[0], command[1:]
+	return p
+}
 
 // shownCommand keeps of a command which program it starts, its options, and the package that npx and the like fetch.
 func shownCommand(args []string, sign string) []string {
@@ -139,16 +162,25 @@ func shownCommand(args []string, sign string) []string {
 	fetches := false
 	for i, arg := range args {
 		switch {
-		case i == 0 && program.MatchString(arg) || valueless.MatchString(arg):
-			fetches = fetcher.MatchString(arg) || fetches && (arg == "-y" || arg == "--yes")
+		case valueless.MatchString(arg) || fetches && packageName.MatchString(arg):
 			shown[i] = arg
-		case fetches && packageName.MatchString(arg):
-			fetches, shown[i] = false, arg
+		case i == 0:
+			shown[i] = shownProgram(arg, sign)
 		default:
-			fetches, shown[i] = false, sign
+			shown[i] = sign
 		}
+		fetches = fetcher.MatchString(shown[i]) || fetches && (arg == "-y" || arg == "--yes")
 	}
 	return shown
+}
+
+// shownProgram keeps the name of a program that is on this computer, without its folder. What leads to none may be a whole
+// command line that was written there.
+func shownProgram(program, sign string) string {
+	if _, err := exec.LookPath(program); err != nil {
+		return sign
+	}
+	return filepath.Base(program)
 }
 
 // shownAddress keeps of an address the server it leads to. A name and password, a path of its own and a query go.

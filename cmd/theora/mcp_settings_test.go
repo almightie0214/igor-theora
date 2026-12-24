@@ -183,13 +183,16 @@ func (c *testConsole) expectNoSecrets() string {
 	c.call("PUT", "/api/mcp/failing", map[string]any{"command": failing["command"]}, 200)
 	c.mcpTest(failing)
 	c.call("PUT", "/api/mcp/wiki", map[string]any{"url": "https://wiki.example.com/secret-5/mcp?secret=6"}, 200)
+	c.call("PUT", "/api/settings/providers", map[string]any{"custom_providers": []any{map[string]any{"id": "acp:whole", "command": "my-agent --key secret-7"}}}, 200)
+	c.call("PUT", "/api/mcp/pieces", map[string]any{"command": []string{"npx"}, "env": map[string]string{"KEY": "-----BEGIN KEY-----", "secret/8+": ""}}, 400)
 	file := string(c.call("GET", "/api/settings/moved", nil, 200))
 	if report := string(c.call("GET", "/api/report", nil, 200)); strings.Contains(file+report, "secret") ||
-		!strings.Contains(file, "figma-mcp") || !strings.Contains(file, "https://wiki.example.com") || !strings.Contains(report, "failing 연결 실패") {
+		!strings.Contains(file, "figma-mcp") || !strings.Contains(file, "https://wiki.example.com") || !strings.Contains(file, "acp:whole") || !strings.Contains(report, "failing 연결 실패") {
 		c.t.Fatalf("the settings to move or the report hold a secret: %s %s", file, report)
 	}
 	c.call("DELETE", "/api/mcp/wiki", nil, 200)
 	c.call("DELETE", "/api/mcp/failing", nil, 200)
+	c.call("PUT", "/api/settings/providers", map[string]any{"custom_providers": []any{}}, 200)
 	return file
 }
 

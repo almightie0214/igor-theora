@@ -32,10 +32,16 @@ const loginWords: Record<string, string> = {login: say('로그인 필요 · 저�
 const quote = (arg: string) => /[\s"]/.test(arg) || !arg ? JSON.stringify(arg) : arg
 const argv = (line: string) => [...line.matchAll(/"((?:[^"\\]|\\.)*)"|(\S+)/g)].map(m => m[2] ?? JSON.parse('"' + m[1] + '"'))
 const envText = (env?: Record<string, string>) => Object.entries(env || {}).map(([k, v]) => k + '=' + v).join('\n')
-const envMap = (text: string) => Object.fromEntries(text.split('\n').filter(l => l.trim()).map(l => {
-  const at = l.indexOf('=')
-  return at < 0 ? [l.trim(), ''] : [l.slice(0, at).trim(), l.slice(at + 1)]
-}))
+/** Reads name=value lines. A value in quotes goes on until the same quote ends a line, so that a key of many lines is one value. */
+function envMap(text: string) {
+  const env: Record<string, string> = {}, entry = /\s*(?:([^\s=]+)[ \t]*=(?:[ \t]*(["'])([^]*?)\2[ \t]*|(?![ \t]*["'])(.*))(?=\n|$)|$)/y
+  while (entry.lastIndex < text.length) {
+    const from = entry.lastIndex, found = entry.exec(text)
+    if (!found) throw new Error(say('환경 변수의 {n}번째 줄을 읽을 수 없습니다. 이름=값으로 적고, 여러 줄인 값은 이름="값"처럼 따옴표로 묶으세요', {n: text.slice(0, from + text.slice(from).search(/\S/)).split('\n').length}))
+    if (found[1]) env[found[1]] = found[3] ?? found[4]
+  }
+  return env
+}
 function target(s: Server) {
   if (s.url) return s.url + (s.token ? ' · ' + say('토큰#인증') + ' ' + mask : '')
   if (!s.command) return ''

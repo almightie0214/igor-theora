@@ -16,7 +16,7 @@ interface Line {
 /** A line that did not come in or go back. */
 interface Left { kind: Line['kind']; name?: string; error: string }
 const goes = [say('화면 설정과 단축키'), say('역할마다 쓸 모델, 쓰지 않는 모델'), say('단가'), say('사용자 지정 제공자'), say('MCP 서버'), say('사용자 기억 (적힌 그대로)')]
-const stays = [say('계정과 키, 권한 규칙, 폰 알림 등록'), say('MCP 서버의 환경 변수 값과 토큰'), say('명령의 인자 (옵션과 패키지의 이름은 들어감)'), say('주소에서 서버 이름 뒤의 것 (/v1, /mcp 같은 흔한 경로는 들어감)'),
+const stays = [say('계정과 키, 권한 규칙, 폰 알림 등록'), say('MCP 서버의 환경 변수 값과 토큰'), say('명령에서 프로그램의 폴더와 인자 (옵션과 패키지의 이름은 들어감)'), say('주소에서 서버 이름 뒤의 것 (/v1, /mcp 같은 흔한 경로는 들어감)'),
   say('이 PC에만 맞는 것: 즐겨찾기한 폴더, 편집기와 셸, 보관본 지우기')]
 const kinds: Record<Line['kind'], string> = {console: say('화면 설정과 단축키'), provider: say('사용자 지정 제공자'), roles: say('역할마다 쓸 모델'), price: say('단가'), mcp: say('MCP 서버'), memory: say('사용자 기억')}
 const roles: Record<string, string> = {assistant: say('대화 대체'), orchestrator: say('설계'), implementer: say('구현'), reviewer: say('검토'), reader: say('읽기'), judge: say('판정'), unused: say('쓰지 않는 모델')}

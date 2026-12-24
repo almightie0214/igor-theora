@@ -32,7 +32,11 @@ type MCPServer struct {
 	Login *MCPLogin `json:"-"`
 }
 
-var serverName = regexp.MustCompile(`^[a-z0-9-]{1,16}$`)
+var (
+	serverName = regexp.MustCompile(`^[a-z0-9-]{1,16}$`)
+	// variableName is wide enough for what programs call their variables. The first line of a key in lines is none.
+	variableName = regexp.MustCompile(`^[\pL_][\pL\pN_.:/@()-]*$`)
+)
 
 // ValidateMCP checks one entry the way LoadMCP does.
 func ValidateMCP(name string, s MCPServer) error {
@@ -52,10 +56,19 @@ func (s MCPServer) validate() error {
 	if len(s.Command) > 0 && strings.TrimSpace(s.Command[0]) == "" {
 		return lang.Errorf("명령이 비었음")
 	}
+	for name := range s.Env {
+		if !variableName.MatchString(name) { // It may be a piece of a key, so the error does not say it.
+			return lang.Errorf("환경 변수의 이름이 될 수 없는 것이 있음 · 여러 줄인 값은 따옴표로 묶어야 함")
+		}
+	}
 	if s.URL == "" {
 		return nil
 	}
-	u, err := url.Parse(s.URL)
+	return checkMCPAddress(s.URL)
+}
+
+func checkMCPAddress(address string) error {
+	u, err := url.Parse(address)
 	if err != nil || u.Hostname() == "" || u.User != nil || u.Scheme != "https" && u.Scheme != "http" {
 		return lang.Errorf("주소를 읽을 수 없음")
 	}
