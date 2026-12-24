@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -184,11 +185,20 @@ func checkLongCopy(t *testing.T, run, name string) {
 }
 
 // Behavior 37: restoring remote write access lets the same Task finish its pending landing. A hook that a model could have
-// set in the repository that receives it on this PC does not run.
+// set in the repository that receives it on this PC does not run, however the address names that repository.
 func TestLandingAfterWriteAccessReturns(t *testing.T) {
 	t.Parallel()
 	f := newTask(t)
 	origin := f.remote()
+	address := filepath.VolumeName(origin) + "../" + filepath.Base(origin) // From the drive's current folder on.
+	if runtime.GOOS != "windows" {
+		link := filepath.Join(testdir.New(t), "link")
+		if err := os.Symlink(f.task.Repo, link); err != nil {
+			t.Fatal(err)
+		}
+		address = link + "/../" + filepath.Base(origin)
+	}
+	f.git("config", "remote.origin.url", address)
 	f.gitAt(origin, "config", "receive.hideRefs", "refs/heads/main")
 	if err := f.run(); err == nil {
 		t.Fatal("landing unexpectedly succeeded")
@@ -211,6 +221,9 @@ func TestLandingAfterWriteAccessReturns(t *testing.T) {
 	}
 	if _, err := os.Stat(ran); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a hook that a model could have written ran: %v", err)
+	}
+	if !strings.Contains(f.log.String(), hooks) {
+		t.Fatalf("the landing does not name the hooks it left out:\n%s", f.log.String())
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -153,4 +154,24 @@ func replaceLinkPart(path string) (string, bool, error) {
 			return path, false, nil
 		}
 	}
+}
+
+// diskPath gives the name that the disk has for a path, and whether that is the only one. A drive may stand for a folder of
+// another, and a share for one of this PC.
+func diskPath(path string) (string, bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", false
+	}
+	defer f.Close()
+	name := make([]uint16, windows.MAX_LONG_PATH)
+	n, err := windows.GetFinalPathNameByHandle(windows.Handle(f.Fd()), &name[0], uint32(len(name)), 0)
+	if err != nil || int(n) >= len(name) {
+		return "", false
+	}
+	path = windows.UTF16ToString(name[:n])
+	if share, ok := strings.CutPrefix(path, `\\?\UNC\`); ok {
+		return `\\` + share, false
+	}
+	return strings.TrimPrefix(path, `\\?\`), true
 }

@@ -43,6 +43,9 @@ func (r *run) pushAddress(ctx context.Context) (string, error) {
 	if !filepath.IsAbs(address) && !strings.Contains(address, ":") {
 		address = filepath.Join(repo, address)
 	}
+	if address, _, e = gitops.PushTo(ctx, repo, address); e != nil {
+		return "", e
+	}
 	return verifyURL(ctx, repo, address)
 }
 func verifyURL(ctx context.Context, repo, address string) (string, error) {
@@ -60,8 +63,7 @@ func verifyURL(ctx context.Context, repo, address string) (string, error) {
 	if e != nil || direct != address {
 		return "", lang.Errorf("전송 주소가 다시 치환됩니다")
 	}
-	_, e = gitops.ReceivePack(ctx, repo, address)
-	return address, e
+	return address, nil
 }
 func (r *run) destination(ctx context.Context, expected string) (string, error) {
 	address, err := r.pushAddress(ctx)

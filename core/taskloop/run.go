@@ -88,6 +88,7 @@ type run struct {
 	startBase                      string // the base branch's commit when this process started the run
 	heads                          baseHeads
 	landing                        store.Landing
+	skippedHooks                   []string // folders of hooks that landing left out, as far as it got
 	landingErr                     error
 	noProgressDetail               string
 	agents, claude                 string

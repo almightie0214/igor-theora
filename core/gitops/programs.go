@@ -2,8 +2,6 @@ package gitops
 
 import (
 	"context"
-	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -66,7 +64,7 @@ func policy(ctx context.Context, repo string, args []string) (options, env []str
 	case err != nil || slices.Contains(pressed, name):
 		return options, nil, err
 	case slices.Contains(hooked, name):
-		if hooks, own := places.hooks(ctx); own {
+		if hooks, own := places.trusted(ctx); own {
 			return append(options, "-c", "core.hooksPath="+filepath.ToSlash(hooks)), nil, nil
 		}
 	}
@@ -80,60 +78,6 @@ func CheckPrograms(ctx context.Context, repo string) error {
 		return err
 	}
 	return places.checkSettings(ctx)
-}
-
-// ReceivePack gives the option for a push from a folder to an address, empty for none. To a repository on this PC Git
-// starts the receiving side itself and tells it none of the settings of the command. What may run there is up to the
-// repository that receives, by the same rule.
-func ReceivePack(ctx context.Context, repo, address string) (string, error) {
-	path, ok := localAddress(repo, address)
-	if !ok {
-		return "", nil
-	}
-	p, err := findReceiver(path)
-	if err == nil && p != nil {
-		err = p.checkSettings(ctx)
-	}
-	if err != nil {
-		return "", err
-	}
-	if p != nil {
-		if _, own := p.hooks(ctx); own {
-			return "", nil
-		}
-	}
-	exe, err := Executable()
-	return otherSide("receive-pack", exe, noHooks), err
-}
-
-// SkippedHooks names the folders of hooks that Theora does not run by itself when it lands on a repository and pushes to an
-// address, empty for none.
-func SkippedHooks(ctx context.Context, repo, address string) ([]string, error) {
-	var skipped []string
-	p, err := findPlaces(repo)
-	if err == nil {
-		skipped, err = p.skipped(ctx, skipped)
-	}
-	if path, ok := localAddress(repo, address); ok && err == nil {
-		if p, err = findReceiver(path); p != nil && err == nil {
-			skipped, err = p.skipped(ctx, skipped)
-		}
-	}
-	return skipped, err
-}
-
-func (p *places) skipped(ctx context.Context, folders []string) ([]string, error) {
-	hooks, own := p.hooks(ctx)
-	entries, err := os.ReadDir(hooks)
-	if own || errors.Is(err, fs.ErrNotExist) {
-		return folders, nil
-	}
-	if !slices.Contains(folders, hooks) && slices.ContainsFunc(entries, func(entry os.DirEntry) bool {
-		return entry.Type().IsRegular() && filepath.Ext(entry.Name()) != ".sample"
-	}) {
-		folders = append(folders, hooks)
-	}
-	return folders, err
 }
 
 // doubtful tells whether the text of the settings names what may be a program from elsewhere.
@@ -172,7 +116,7 @@ func (p *places) checkSettings(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			if top, err = PhysicalPath(strings.TrimSpace(top)); err == nil && top == p.top {
+			if top, err = realPath(strings.TrimSpace(top)); err == nil && top == p.top {
 				continue
 			}
 		}

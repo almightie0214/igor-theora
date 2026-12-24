@@ -18,3 +18,7 @@ func physicalPath(path string) (string, error) {
 	}
 	return filepath.EvalSymlinks(abs)
 }
+
+// diskPath gives the name that the disk has for a path, and whether that is the only one. A folder that the person has
+// mounted a second time elsewhere is not told apart.
+func diskPath(path string) (string, bool) { return path, true }

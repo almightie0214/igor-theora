@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,9 +29,11 @@ type places struct {
 	repo string
 	// folder is the Git folder that receives a push, which Git is told of instead of looking for it.
 	folder string
-	kept   keptFiles
-	all    []place
-	top    string // the checkout that Git takes, going no further up
+	// strange tells that a model may have chosen this repository, so that nothing in it counts as the person's.
+	strange bool
+	kept    keptFiles
+	all     []place
+	top     string // the checkout that Git takes, going no further up
 }
 
 // findPlaces lists the checkouts from a folder up. Git may turn down one that a model made, so all count.
@@ -41,7 +42,7 @@ func findPlaces(repo string) (*places, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir, err := PhysicalPath(repo)
+	dir, err := realPath(repo)
 	if err != nil {
 		return nil, err
 	}
@@ -66,57 +67,16 @@ func findPlaces(repo string) (*places, error) {
 	}
 }
 
-// localAddress gives the path of an address that Git serves on this PC itself.
-func localAddress(repo, address string) (path string, ok bool) {
-	if path, ok = strings.CutPrefix(address, "file://"); ok {
-		if plain, err := url.PathUnescape(path); err == nil {
-			path = plain
-		}
-		if drive := strings.TrimPrefix(path, "/"); filepath.VolumeName(drive) != "" {
-			path = drive
-		}
-		return path, true
-	}
-	if filepath.IsAbs(address) {
-		return address, true
-	}
-	if host, _, remote := strings.Cut(address, ":"); address == "" || remote && !strings.Contains(host, "/") {
-		return "", false
-	}
-	return filepath.Join(repo, address), true
-}
-
-// findReceiver finds the repository that a path names, trying what Git tries, and nil for none.
-func findReceiver(path string) (*places, error) {
-	kept, err := written()
+// realPath gives the physical path under the one name that the disk itself has for it, whatever drive or share led there.
+func realPath(path string) (string, error) {
+	path, err := PhysicalPath(path)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	for _, end := range []string{"/.git", "", ".git/.git", ".git"} {
-		found := place{}
-		base, name := filepath.Split(filepath.Clean(path) + filepath.FromSlash(end))
-		if base, err = kept.follow(&found, "", base); err != nil {
-			continue
-		}
-		folder, err := kept.gitFolder(&found, base, name)
-		if err != nil {
-			continue
-		}
-		if _, err = os.Stat(filepath.Join(folder, "HEAD")); err != nil {
-			continue
-		}
-		if err = kept.read(&found, folder); err != nil {
-			return nil, err
-		}
-		p, err := findPlaces(folder)
-		if err != nil {
-			return nil, err
-		}
-		found.top = folder
-		p.folder, p.all = folder, append([]place{found}, p.all...)
-		return p, nil
+	if disk, _ := diskPath(path); disk != "" {
+		path = disk
 	}
-	return nil, nil
+	return path, nil
 }
 
 // gitFolder finds the Git folder by a name in a folder: the one there, or the one that a file there names.
@@ -179,7 +139,7 @@ func (k keptFiles) follow(found *place, dir, name string) (string, error) {
 		}
 		name = strings.TrimLeftFunc(name, separator)
 		if name == "" {
-			return PhysicalPath(dir)
+			return realPath(dir)
 		}
 		part := name
 		if end := strings.IndexFunc(name, separator); end >= 0 {
@@ -200,7 +160,7 @@ func (k keptFiles) follow(found *place, dir, name string) (string, error) {
 		if links++; links > 40 {
 			return "", lang.Errorf("링크가 끝없이 이어짐: %s", filepath.Join(dir, part))
 		}
-		if dir, err = PhysicalPath(dir); err != nil {
+		if dir, err = realPath(dir); err != nil {
 			return "", err
 		}
 		if !k.own(filepath.Join(dir, part)) {
@@ -213,6 +173,9 @@ func (k keptFiles) follow(found *place, dir, name string) (string, error) {
 // own tells whether a file or hooks folder, by its physical path, is one that no model could have written. In a
 // checkout that is only what its Git folder holds for Git: the rest came there with commits, tools and Tasks too.
 func (p *places) own(file string) bool {
+	if p.strange {
+		return false
+	}
 	for _, found := range p.all {
 		if slices.Contains(found.settings, file) || file == found.hooks {
 			// Behind a link that a model may have turned, only what the sandbox kept from it will do.
@@ -279,7 +242,7 @@ func (p *places) hooks(ctx context.Context) (dir string, own bool) {
 	if err != nil {
 		return "", false // The command that asks fails on this repository too, and says why.
 	}
-	dir, err = PhysicalPath(strings.TrimSpace(out))
+	dir, err = realPath(strings.TrimSpace(out))
 	if err != nil || !p.own(dir) {
 		return dir, false
 	}
@@ -336,7 +299,7 @@ func written() (keptFiles, error) {
 	if err != nil {
 		return nil, err
 	}
-	if home, err = PhysicalPath(home); err == nil {
+	if home, err = realPath(home); err == nil {
 		if kept == nil {
 			kept = keptFiles{}
 		}
@@ -361,11 +324,11 @@ func OpenToModel(folders []string, files []string) error {
 		}
 	}
 	for _, folder := range folders {
-		folder = fileio.NormalizedPath(folder)
+		folder, _ = diskName(folder)
 		before, known := kept[folder]
 		now := []string{}
 		for _, file := range files {
-			file = fileio.NormalizedPath(file)
+			file, _ = diskName(file)
 			if within(folder, file) && !slices.Contains(now, file) && (!known || slices.Contains(before, file)) {
 				now = append(now, file)
 			}
@@ -383,10 +346,22 @@ func OpenToModel(folders []string, files []string) error {
 	return fileio.WriteFile(path, data, 0600)
 }
 
+// diskName gives the name that these have for a file, and false when a model may have written the same file under another.
+func diskName(file string) (string, bool) {
+	dir, one := diskPath(filepath.Dir(file))
+	if dir == "" {
+		dir = filepath.Dir(file)
+	}
+	return fileio.NormalizedPath(filepath.Join(dir, filepath.Base(file))), one
+}
+
 func (k keptFiles) own(file string) bool {
-	file = fileio.NormalizedPath(file)
+	name, one := diskName(file)
+	if !one {
+		return k.somewhere(file)
+	}
 	for folder, files := range k {
-		if within(folder, file) && !slices.Contains(files, file) {
+		if within(folder, name) && !slices.Contains(files, name) {
 			return false
 		}
 	}
@@ -394,9 +369,9 @@ func (k keptFiles) own(file string) bool {
 }
 
 func (k keptFiles) somewhere(file string) bool {
-	file = fileio.NormalizedPath(file)
+	name, _ := diskName(file)
 	for _, files := range k {
-		if slices.Contains(files, file) {
+		if slices.Contains(files, name) {
 			return true
 		}
 	}
