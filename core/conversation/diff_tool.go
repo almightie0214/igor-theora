@@ -15,34 +15,36 @@ func (e *Engine) DiffTool(ctx context.Context, id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	name, _, err := diffTool(ctx, projectFolder(c))
-	return name, err
+	return diffTool(ctx, projectFolder(c))
 }
 
-func diffTool(ctx context.Context, dir string) (name string, window bool, err error) {
+// diffTool reads only the person's own settings: the program starts outside the sandbox, and the repository may be anyone's.
+func diffTool(ctx context.Context, dir string) (name string, err error) {
 	if top, err := gitTop(dir); err != nil || top == "" {
-		return "", false, err
+		return "", err
 	}
-	cmd, err := gitops.ProjectCommand(ctx, dir, "config", "--get-regexp", `^diff\.(gui)?tool$`)
+	cmd, err := gitops.ProjectCommand(ctx, dir, "config", "--show-scope", "--get-regexp", `^diff\.(gui)?tool$`)
 	if err != nil {
-		return "", false, err
+		return "", err
 	}
 	out, err := cmd.Output()
 	if cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == 1 {
-		return "", false, nil // Neither is set.
+		return "", nil // Neither is set.
 	}
+	window := false
 	for line := range strings.Lines(string(out)) {
-		key, value, _ := strings.Cut(strings.TrimSpace(line), " ")
-		if gui := key == "diff.guitool"; gui || !window {
+		scope, setting, _ := strings.Cut(strings.TrimSpace(line), "\t")
+		key, value, _ := strings.Cut(setting, " ")
+		if gui := key == "diff.guitool"; scope != "local" && scope != "worktree" && (gui || !window) {
 			name, window = value, gui
 		}
 	}
-	return name, window, err
+	return name, err
 }
 
 // inTool starts the person's program for git diff as git difftool does. The settings and variables that Git hands on to
 // all that it starts would go on to that program, which stays open for a commit too, so it takes them back first.
-const inTool = "unset GIT_CONFIG_PARAMETERS GIT_LITERAL_PATHSPECS GIT_PAGER; GIT_DIFFTOOL_NO_PROMPT=true GIT_MERGETOOL_GUI=%t git-difftool--helper"
+const inTool = "unset GIT_CONFIG_PARAMETERS GIT_LITERAL_PATHSPECS GIT_PAGER; GIT_DIFFTOOL_NO_PROMPT=true GIT_DIFF_TOOL='%s' git-difftool--helper"
 
 // CompareOutside is the command that shows what changed in a file since the last commit in that program.
 func (e *Engine) CompareOutside(ctx context.Context, id, path string) (git string, args []string, err error) {
@@ -51,14 +53,15 @@ func (e *Engine) CompareOutside(ctx context.Context, id, path string) (git strin
 		return "", nil, err
 	}
 	dir := d.(*gitChanges).dir
-	name, window, err := diffTool(ctx, dir)
+	name, err := diffTool(ctx, dir)
 	if err != nil {
 		return "", nil, err
 	}
 	if name == "" {
-		return "", nil, lang.Errorf("Git 설정에 비교 도구(diff.tool)가 없습니다")
+		return "", nil, lang.Errorf("Git 전역 설정에 비교 도구(diff.tool)가 없습니다")
 	}
-	cmd, err := gitops.ProjectCommand(ctx, dir, "-C", dir, "--literal-pathspecs", "--no-pager", "-c", "diff.external="+fmt.Sprintf(inTool, window),
+	cmd, err := gitops.ProjectCommand(ctx, dir, "-C", dir, "--literal-pathspecs", "--no-pager",
+		"-c", "diff.external="+fmt.Sprintf(inTool, strings.ReplaceAll(name, "'", `'\''`)),
 		"diff", "--ext-diff", "--ignore-submodules=dirty", "HEAD", "--", path)
 	if err != nil {
 		return "", nil, err
