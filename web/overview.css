@@ -70,7 +70,7 @@ button.nmb:hover { text-decoration: underline; text-underline-offset: 3px }
 @media (hover: none) { .bcard > .ib { display: none } }
 .nowbar .views { flex-wrap: nowrap; margin-left: auto }
 
-.ntable .openrow td { height: auto; padding: 4px 0 0; border: 0; white-space: normal }
+.ntable .unfolded td { height: auto; padding: 4px 0 0; border: 0; white-space: normal }
 .iopen { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 4px 8px 12px 23px; font-size: 13px; color: var(--soft) }
 .iopen > * { max-width: 100%; overflow-wrap: anywhere }
 .iopen > :is(.told, .reply, .card, .said, .loading) { width: 100%; max-width: 640px; box-sizing: border-box }
@@ -86,7 +86,7 @@ button.nmb:hover { text-decoration: underline; text-underline-offset: 3px }
   .frame > .overview { grid-column: 1 / -1 }
   .newwork { max-width: none }
   .ntable { padding: 0 8px 12px }
-  .ntable :is(table, tbody, .grp, .grp th, .openrow, .openrow td) { display: block }
+  .ntable :is(table, tbody, .grp, .grp th, .unfolded, .unfolded td) { display: block }
   .ntable thead, .ntable .nr .c { display: none }
   .ntable .grp th { top: 0 }
   .ntable .nr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: center; min-height: 56px; padding: 6px 4px; border-top: 1px solid var(--line) }

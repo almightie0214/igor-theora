@@ -270,7 +270,7 @@ export function Overview({items, live, open, setOpen, projects, repo, selectRepo
                 <td className={'nm' + (under ? ' under' : '')}>{name(item)}</td>
                 <td className="c"><span className="priv">{project(item)}</span></td><td className="c">{model(item)}</td><td className="c amount">{!item.members && <Took item={item}/>}</td><td className="c amount">{!item.members && tokens(item) > 0 && compact(tokens(item))}</td>
                 <td className={'says' + code(item.at)}><span className="priv">{line(item)}</span></td></Row>
-              {item.id === open && !item.members && <tr className="openrow"><td colSpan={width}>{opened(item)}</td></tr>}
+              {item.id === open && !item.members && <tr className="unfolded"><td colSpan={width}>{opened(item)}</td></tr>}
             </Fragment>)}</tbody>
         })}</table></div> : <p className="dim nonow">{say('조건에 맞는 대화가 없습니다')}</p>}
     </VisibleClock></div>
