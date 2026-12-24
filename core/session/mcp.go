@@ -45,6 +45,7 @@ func (s MCPStatus) Detail() string {
 
 type mcpServer struct {
 	name     string
+	opened   config.MCPServer
 	external bool
 	ctx      context.Context
 	watch    mcpWatch
@@ -60,8 +61,8 @@ func (s *conversation) startMCP(ctx context.Context, e Executor) (string, func()
 
 	for _, name := range slices.Sorted(maps.Keys(s.Tools.MCP)) {
 		life, cancel := context.WithCancelCause(ctx)
-		c := &mcpServer{name: name, ctx: life, watch: mcpWatch{stall: cmp.Or(s.Tools.Stall, sandbox.DefaultStall), cancel: cancel}}
 		server := s.Tools.MCP[name]
+		c := &mcpServer{name: name, opened: server, ctx: life, watch: mcpWatch{stall: cmp.Or(s.Tools.Stall, sandbox.DefaultStall), cancel: cancel}}
 		c.external = s.Role == "assistant" && (server.External == nil || *server.External)
 		c.stderr.prefix = "[mcp " + name + "] "
 		c.stderr.progress = s.Tools.MCPProgress
@@ -203,9 +204,8 @@ func (c *mcpServer) pipeError() error {
 }
 
 func (c *mcpServer) call(ctx context.Context, s *conversation, name string, args json.RawMessage) string {
-	exited := func(err error) string { return fmt.Sprintf("error: mcp server %s exited: %v", c.name, err) }
-	if err := cmp.Or(context.Cause(c.ctx), c.pipeError()); err != nil {
-		return exited(c.failure(s, err))
+	if refused := c.refusal(s); refused != "" {
+		return refused
 	}
 	params := &mcp.CallToolParams{Name: name, Arguments: args}
 	token := rand.Text()
@@ -218,7 +218,7 @@ func (c *mcpServer) call(ctx context.Context, s *conversation, name string, args
 	cancel()
 	c.watch.stop()
 	if cause := context.Cause(c.ctx); cause != nil {
-		return exited(c.failure(s, cause))
+		return c.exited(c.failure(s, cause))
 	}
 	if err != nil {
 		if ctx.Err() != nil {
@@ -227,7 +227,7 @@ func (c *mcpServer) call(ctx context.Context, s *conversation, name string, args
 		if _, ok := errors.AsType[*jsonrpc.Error](err); ok && c.pipeError() == nil {
 			return "error: " + err.Error()
 		}
-		return exited(c.failure(s, cmp.Or(c.pipeError(), err)))
+		return c.exited(c.failure(s, cmp.Or(c.pipeError(), err)))
 	}
 	if c.external {
 		return externalOutput(result)
@@ -235,16 +235,42 @@ func (c *mcpServer) call(ctx context.Context, s *conversation, name string, args
 	return s.mcpResult(name, result)
 }
 
+// refusal tells why the server cannot be called now, empty while it can. The connection to one that the person took away
+// is closed.
+func (c *mcpServer) refusal(s *conversation) string {
+	if c.err == nil && s.Tools.CheckMCP != nil {
+		err := s.Tools.CheckMCP(c.name, c.opened)
+		if errors.Is(err, config.ErrMCPWithdrawn) {
+			c.failure(s, err)
+		} else if err != nil {
+			return "error: " + err.Error()
+		}
+	}
+	if err := cmp.Or(c.err, context.Cause(c.ctx), c.pipeError()); err != nil {
+		return c.exited(c.failure(s, err))
+	}
+	return ""
+}
+
+func (c *mcpServer) exited(err error) string {
+	return fmt.Sprintf("error: mcp server %s exited: %v", c.name, err)
+}
+
 // Publish terminal failures on the session goroutine, including between tool calls.
 func (s *conversation) checkMCP() {
 	for _, c := range s.mcpServers {
-		if err := c.pipeError(); c.err == nil && err != nil {
-			failure := c.failure(s, err).Error()
-			if c.external {
-				failure = "연결 종료"
-			}
-			s.appendItem("harness", message("MCP "+c.name+": "+failure))
+		if c.err != nil {
+			continue
 		}
+		c.refusal(s)
+		if c.err == nil {
+			continue
+		}
+		failure := c.err.Error()
+		if c.external && !errors.Is(c.err, config.ErrMCPWithdrawn) {
+			failure = "연결 종료"
+		}
+		s.appendItem("harness", message("MCP "+c.name+": "+failure))
 	}
 }
 

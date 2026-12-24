@@ -16,9 +16,11 @@ import (
 )
 
 type Tools struct {
-	ExternalMCP   func(ctx context.Context, question, output string) (string, error)
-	OpenExecutor  func() (Executor, error)
-	MCP           map[string]config.MCPServer
+	ExternalMCP  func(ctx context.Context, question, output string) (string, error)
+	OpenExecutor func() (Executor, error)
+	MCP          map[string]config.MCPServer
+	// CheckMCP tells why a server the session opened may not be called now. It is asked before every request and call.
+	CheckMCP      func(name string, opened config.MCPServer) error
 	MCPProgress   func(string) // May be called concurrently by starting servers.
 	Review        bool
 	Findings      []Finding // Assigned to the implementer, or supplied as the reviewer's previous findings.

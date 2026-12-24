@@ -581,6 +581,7 @@ func (l *live) configure(ctx context.Context, branch string, worker *executor, s
 		s.Brief += "\nMCP " + name + ": " + problem.Error()
 	}
 	s.Tools.MCP = servers
+	s.Tools.CheckMCP = func(name string, opened config.MCPServer) error { return config.CheckMCP(l.Profile, name, opened) }
 	return nil
 }
 

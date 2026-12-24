@@ -1398,6 +1398,7 @@
   "사람이 대화 모델을 %s/%s(%s)에서 %s/%s(%s)로 바꿈 · 말과 도구 결과는 이어지고, %s의 추론 기록은 %s에 넘어가지 않음": "Chat model changed from %s/%s (%s) to %s/%s (%s) · messages and tool results carry on; %s's reasoning does not go to %s",
   "사람이 멈춤": "Stopped by the user",
   "사람이 시킴": "You asked for it",
+  "사람이 이 서버를 지우거나 고쳐 더 부를 수 없음": "The person removed or changed this server, so it can no longer be called",
   "사람이 이번 턴에 시킨 호출로 판정되지 않음 (%.2f, %s)": "Not judged to be a call the user asked for this turn (%.2f, %s)",
   "사람이 허락하지 않고 말을 보냄. 바로 뒤의 사람 말을 읽는다.": "The user sent a message instead of approving. Read the user message that follows.",
   "사소함": "Minor",

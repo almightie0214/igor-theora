@@ -49,6 +49,10 @@ func (r *run) recordMCP(piece, role, path string, status session.MCPStatus) erro
 	return r.decide("decision", "harness", strings.TrimSpace(piece+" MCP 설정"), "MCP "+status.Name+" 제외 후 계속", status.Detail())
 }
 
+func (r *run) checkMCP(name string, opened config.MCPServer) error {
+	return config.CheckMCP(r.opts.Profile, name, opened)
+}
+
 func (r *run) liveMCP() map[string]config.MCPServer {
 	r.mu.Lock()
 	defer r.mu.Unlock()

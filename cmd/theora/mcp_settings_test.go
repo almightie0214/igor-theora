@@ -402,12 +402,14 @@ func TestConsoleMCPLogin(t *testing.T) {
 }
 
 // Behavior M3: a server added, edited and removed in the MCP settings changes the tools of the next
-// conversation; a server whose login refresh was refused leaves only itself out.
+// conversation; a server whose login refresh was refused leaves only itself out. A conversation that has the
+// removed server open cannot call it.
 func TestSRTChatMCPSettings(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	home, profile := configuredHome(t)
-	desk := testdir.Server(t, deskRPC(t, make(chan string, 8)))
+	calls := make(chan string, 8)
+	desk := testdir.Server(t, deskRPC(t, calls))
 	repo := projectRepo(t) // removed after the console stops
 	offered := func(lookup, reserve bool) testdir.Answer {
 		return testdir.Check(testdir.Text("Ready."), func(q codex.Request) {
@@ -416,7 +418,9 @@ func TestSRTChatMCPSettings(t *testing.T) {
 			}
 		})
 	}
-	c := startConsole(t, home, profile, testdir.ModelServer(t, testdir.Steps(offered(true, false), offered(true, true), offered(false, false))))
+	lookup := testdir.Call("mcp__desk__lookup")
+	c := startConsole(t, home, profile, testdir.ModelServer(t, testdir.Steps(offered(true, false), offered(true, true), offered(false, false),
+		testdir.Fixed(testdir.Reply(lookup)), chatToolReply(t, lookup.CallID, testdir.Text("Gone."), "지우거나 고쳐"))))
 	c.waitCleanup()
 	s := &chatSession{testConsole: c, events: c.events(t.Context(), "")}
 	path := filepath.Join(profile, ".theora", "secrets", "mcp.json")
@@ -427,9 +431,14 @@ func TestSRTChatMCPSettings(t *testing.T) {
 		token["expiry"] = time.Now().Add(-time.Hour).Format(time.RFC3339)
 	})
 	vault.set(func() { vault.refusal = 400 })
+	var open string
 	for i, change := range []func(){
-		func() { c.call("PUT", "/api/mcp/desk", map[string]any{"url": desk, "tools": []string{"lookup"}}, 200) },
-		func() { c.call("PUT", "/api/mcp/desk", map[string]any{"from": "desk", "url": desk}, 200) },
+		func() {
+			c.call("PUT", "/api/mcp/desk", map[string]any{"url": desk, "external": false, "tools": []string{"lookup"}}, 200)
+		},
+		func() {
+			c.call("PUT", "/api/mcp/desk", map[string]any{"from": "desk", "url": desk, "external": false}, 200)
+		},
 		func() { c.call("DELETE", "/api/mcp/desk", nil, 200) },
 	} {
 		change()
@@ -439,5 +448,16 @@ func TestSRTChatMCPSettings(t *testing.T) {
 		question := fmt.Sprintf("Hello %d", i)
 		s.path = c.createConversation(repo, question)
 		s.chatFinish(question)
+		if i == 1 {
+			open = s.path
+		}
+	}
+	s.path = open
+	s.sendMessage(open, "Look up")
+	s.chatFinish("Look up")
+	select {
+	case name := <-calls:
+		t.Fatalf("the removed server got %s", name)
+	default:
 	}
 }

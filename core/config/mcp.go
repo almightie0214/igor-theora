@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -10,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -137,6 +139,24 @@ func LoadMCP(profile string) (map[string]MCPServer, map[string]error) {
 		}
 	}
 	return servers, errs
+}
+
+// ErrMCPWithdrawn: the person took away a server that a session has open.
+var ErrMCPWithdrawn = lang.Errorf("사람이 이 서버를 지우거나 고쳐 더 부를 수 없음")
+
+// CheckMCP tells why a session may not call a server it opened. Whatever the person changed of the entry may be what
+// keeps the model from something, so a changed one is as good as gone until a session opens it anew.
+func CheckMCP(profile, name string, opened MCPServer) error {
+	servers, problems := LoadMCP(profile)
+	if err := cmp.Or(problems["mcp.json"], problems[name]); err != nil {
+		return err
+	}
+	now, ok := servers[name]
+	now.Login, opened.Login = nil, nil // Its token changes by itself.
+	if !ok || !reflect.DeepEqual(now, opened) {
+		return ErrMCPWithdrawn
+	}
+	return nil
 }
 
 func decodeServer(raw json.RawMessage, s *MCPServer) error {

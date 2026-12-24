@@ -14,8 +14,8 @@ import (
 
 func (c *mcpServer) harness(s *conversation, e Executor, name string, spec codex.ToolSpec) (HarnessTool, error) {
 	permit := func(ctx context.Context, args json.RawMessage) (string, error) {
-		if s.Role != "assistant" {
-			return "", nil
+		if refused := c.refusal(s); refused != "" || s.Role != "assistant" {
+			return refused, nil
 		}
 		return s.permitOne(ctx, codex.Item{Name: spec.Name, Arguments: string(args)}, Aid{})
 	}

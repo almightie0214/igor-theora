@@ -147,7 +147,7 @@ func (r *run) workPiece(p *piece, report *pieceReport, findings []session.Findin
 		s.Brief = brief + "\n\n# Handoff\n" + jsonText(report)
 	}
 	for {
-		s.Tools.MCP = r.liveMCP()
+		s.Tools.MCP, s.Tools.CheckMCP = r.liveMCP(), r.checkMCP
 		res, err = r.implementerSession(p.ID, s, report, checkpoint)
 		checkpoint = store.Checkpoint{}
 		s.Inbox = nil
