@@ -2,6 +2,7 @@ package snapshot
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -9,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
@@ -151,7 +151,7 @@ func DropTurn(ctx context.Context, dir, name string) error {
 	return errors.Join(errs...)
 }
 
-// RestoreTurn puts the files, HEAD and refs back as they were. Of the refs it leaves those that spared names.
+// RestoreTurn puts the files, HEAD and refs back as they were. Of the refs it leaves those that spared tells.
 func (r *Repo) RestoreTurn(ctx context.Context, name string, t Turn) error {
 	if fileio.NormalizedPath(r.work) != fileio.NormalizedPath(t.Work) {
 		return lang.Errorf("작업 폴더의 실제 경로가 바뀜: %s", r.work)
@@ -195,33 +195,53 @@ func (r *Repo) RestoreTurn(ctx context.Context, name string, t Turn) error {
 	return nil
 }
 
-// restoreRefs takes the refs from the backup, all but the spared. Of a repository that was made anew all come back, and what
-// is left of one that broke stays.
+// restoreRefs takes the refs from the backup, all but the spared. It changes only those that it found to be others, and
+// none when one of them moved meanwhile, so that what someone else makes in the repository now is safe. Of a repository
+// that was made anew all come back, and what is left of one that broke stays.
 func (r *Repo) restoreRefs(ctx context.Context, store *Repo, name string, t Turn, remade bool) error {
-	args := []string{"fetch", "--quiet", r.uploadPack(), "--atomic", "--update-head-ok", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head"}
-	var spared []string
+	stays := func(string) bool { return false }
 	if !remade {
 		var err error
-		if spared, err = r.spared(ctx, store, name, t); err != nil {
+		if stays, err = r.spared(ctx, t); err != nil {
 			return err
 		}
-		args = append(args, "--prune")
 	}
-	args = append(args, "--", store.dir, "+refs/turns/"+name+"/*:refs/*")
-	for _, ref := range spared {
-		args = append(args, "^refs/turns/"+name+"/"+ref)
+	now, then, err := r.refs(ctx, store, name, stays)
+	if err != nil {
+		return err
 	}
+	var saved, moves strings.Builder
 	if t.Head != "" {
-		args = append(args, "refs/turn-heads/"+name)
+		saved.WriteString("refs/turn-heads/" + name + "\n")
 	}
-	return r.projectGit(ctx, t, args...)
+	for ref, id := range then {
+		fmt.Fprintf(&saved, "refs/turns/%s/%s\n", name, ref) // Its commits may be gone from under a ref that did not move.
+		if now[ref] != id {
+			fmt.Fprintf(&moves, "update refs/%s %s %s\n", ref, id, cmp.Or(now[ref], strings.Repeat("0", len(id))))
+		}
+	}
+	for ref, id := range now {
+		if then[ref] == "" && !remade {
+			fmt.Fprintf(&moves, "delete refs/%s %s\n", ref, id)
+		}
+	}
+	if saved.Len() > 0 {
+		if err := r.projectGitWith(ctx, t, saved.String(), "fetch", "--quiet", r.uploadPack(), "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--stdin", "--", store.dir); err != nil {
+			return err
+		}
+	}
+	if moves.Len() == 0 {
+		return nil
+	}
+	return r.projectGitWith(ctx, t, moves.String(), "update-ref", "--stdin")
 }
 
-// spared names, without their refs/, the refs that belong to more than this checkout, so that a restore neither moves nor
-// deletes them: what the person put aside with git stash, whose list is in no ref and would be lost; what the remotes
+// spared tells which refs, named without their refs/, belong to more than this checkout, so that a restore neither moves
+// nor deletes them: what the person put aside with git stash, whose list is in no ref and would be lost; what the remotes
 // have; the branches that other checkouts are on; and those of Theora's own checkouts. The branch that this one is on, and
-// the one it goes back to, are its own.
-func (r *Repo) spared(ctx context.Context, store *Repo, backup string, t Turn) ([]string, error) {
+// the one it goes back to, are its own. A linked checkout has no more than these two: who made another is not to be told
+// from the repository, which it shares.
+func (r *Repo) spared(ctx context.Context, t Turn) (func(ref string) bool, error) {
 	on, err := headBranch(t.GitDir)
 	if err != nil {
 		return nil, err
@@ -230,7 +250,7 @@ func (r *Repo) spared(ctx context.Context, store *Repo, backup string, t Turn) (
 	if err != nil {
 		return nil, err
 	}
-	names := []string{"stash", "remotes/*"}
+	others := map[string]bool{"refs/stash": true}
 	folder, own := "", false
 	for line := range strings.SplitSeq(string(list), "\x00") {
 		key, value, _ := strings.Cut(line, " ")
@@ -243,20 +263,17 @@ func (r *Repo) spared(ctx context.Context, store *Repo, backup string, t Turn) (
 		case value == t.Branch:
 			return nil, lang.Errorf("돌아갈 브랜치 %s을 다른 작업 폴더가 쓰고 있어 되돌리지 않았습니다: %s", strings.TrimPrefix(value, "refs/heads/"), folder)
 		default:
-			names = append(names, strings.TrimPrefix(value, "refs/"))
+			others[value] = true
 		}
 	}
-	here, err := readWorktreeGit(ctx, r.work, nil, "for-each-ref", "--format=%(refname:lstrip=1)", "refs/heads/theora/")
-	if err != nil {
-		return nil, err
-	}
-	saved, err := store.output(ctx, "for-each-ref", "--format=%(refname:lstrip=3)", "refs/turns/"+backup+"/heads/theora/")
-	for name := range strings.FieldsSeq(string(here) + "\n" + string(saved)) {
-		if ref := "refs/" + name; ref != on && ref != t.Branch && !slices.Contains(names, name) {
-			names = append(names, name)
+	linked := fileio.NormalizedPath(t.GitDir) != fileio.NormalizedPath(t.CommonDir)
+	return func(ref string) bool {
+		ref = "refs/" + ref
+		if others[ref] || ref == on || ref == t.Branch {
+			return others[ref]
 		}
-	}
-	return names, err
+		return linked || strings.HasPrefix(ref, "refs/remotes/") || strings.HasPrefix(ref, "refs/heads/theora/")
+	}, nil
 }
 
 // checkTrusted asks the person's Git whether it still trusts the checkout. The
@@ -288,10 +305,15 @@ func (r *Repo) restoreIndex(ctx context.Context, t Turn) error {
 // would, with their configuration and hooks. The recorded directories are named
 // explicitly because restore may run after the checkout lost its .git.
 func (r *Repo) projectGit(ctx context.Context, t Turn, args ...string) error {
+	return r.projectGitWith(ctx, t, "", args...)
+}
+
+func (r *Repo) projectGitWith(ctx context.Context, t Turn, input string, args ...string) error {
 	cmd, err := gitops.ProjectCommand(ctx, r.work, append([]string{"-c", "maintenance.auto=false", "-c", "fetch.writeCommitGraph=false", "-c", "core.logAllRefUpdates=false", "--no-replace-objects"}, args...)...)
 	if err != nil {
 		return err
 	}
+	cmd.Stdin = strings.NewReader(input)
 	cmd.Env = append(cmd.Env, "GIT_DIR="+t.GitDir, "GIT_COMMON_DIR="+t.CommonDir, "GIT_WORK_TREE="+r.work)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return gitops.CommandError(args, err, out)

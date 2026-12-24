@@ -79,16 +79,11 @@ func (r *Repo) TurnMoves(ctx context.Context, name string, t Turn) (m Moves, err
 
 // pointers reads those of the project and of a saved turn, but of the refs that a restore leaves.
 func (r *Repo) pointers(ctx context.Context, store *Repo, name string, t Turn) (now, then pointers, err error) {
-	spared, err := r.spared(ctx, store, name, t)
+	stays, err := r.spared(ctx, t)
 	if err != nil {
 		return now, then, err
 	}
-	now.refs, err = refsOf(spared)(readWorktreeGit(ctx, r.work, nil, "for-each-ref", "--format=%(objectname) %(refname:lstrip=1)"))
-	if err != nil {
-		return now, then, err
-	}
-	then.refs, err = refsOf(spared)(store.output(ctx, "for-each-ref", "--format=%(objectname) %(refname:lstrip=3)", "refs/turns/"+name+"/"))
-	if err != nil {
+	if now.refs, then.refs, err = r.refs(ctx, store, name, stays); err != nil {
 		return now, then, err
 	}
 	then.head, then.branch = t.Head, t.Branch
@@ -96,18 +91,24 @@ func (r *Repo) pointers(ctx context.Context, store *Repo, name string, t Turn) (
 	return now, then, err
 }
 
-// refsOf reads what each ref names, but of those that a restore leaves.
-func refsOf(spared []string) func([]byte, error) (map[string]string, error) {
-	return func(out []byte, err error) (map[string]string, error) {
+// refs reads what those of the project and of a saved turn name, but of those that a restore leaves.
+func (r *Repo) refs(ctx context.Context, store *Repo, name string, stays func(ref string) bool) (now, then map[string]string, err error) {
+	read := func(out []byte, err error) (map[string]string, error) {
 		refs := map[string]string{}
 		for line := range strings.Lines(string(out)) {
 			id, ref, _ := strings.Cut(strings.TrimSpace(line), " ")
-			if !slices.Contains(spared, ref) && !strings.HasPrefix(ref, "remotes/") {
+			if !stays(ref) {
 				refs[ref] = id
 			}
 		}
 		return refs, err
 	}
+	now, err = read(readWorktreeGit(ctx, r.work, nil, "for-each-ref", "--format=%(objectname) %(refname:lstrip=1)"))
+	if err != nil {
+		return nil, nil, err
+	}
+	then, err = read(store.output(ctx, "for-each-ref", "--format=%(objectname) %(refname:lstrip=3)", "refs/turns/"+name+"/"))
+	return now, then, err
 }
 
 // checkedOut tells the commit and the branch that the project is on, each empty when there is none.
