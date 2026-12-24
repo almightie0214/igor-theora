@@ -19,7 +19,7 @@ func (r *Rules) fileRequest(q request) (request, bool) {
 	case strings.HasPrefix(name, "~/"):
 		name = r.profile + name[1:]
 	case !filepath.IsAbs(name):
-		name = q.project + "/" + name
+		name = q.Folder + "/" + name
 	}
 	q.target = filepath.Clean(name)
 	actual, err := resolveLinuxPath(name)

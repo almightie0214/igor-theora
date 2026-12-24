@@ -268,7 +268,7 @@ func checkOwnPlaces(t *testing.T, home, profile string) {
 			case "memory", "memory.md", "plugins", "projects", "skills", "theora-work":
 				continue
 			}
-			if got := rules.Decide("", "full", "write", place).Effect; got != "deny" {
+			if got := rules.Decide(permission.Place{}, "full", "write", place).Effect; got != "deny" {
 				t.Errorf("a conversation's tools may write %s: %s", place, got)
 			}
 		}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/permission"
 )
 
 type Folder struct {
@@ -41,7 +42,7 @@ func (e *Engine) Folders(path string) (FolderList, error) {
 		return FolderList{}, err
 	}
 	locked := func(name string) bool {
-		d := rules.Decide("", "auto", "read", name)
+		d := rules.Decide(permission.Place{}, "auto", "read", name)
 		return d.Effect == "deny" && d.Rule != nil && d.Rule.Locked
 	}
 	if locked(path) {

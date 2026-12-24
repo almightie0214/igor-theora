@@ -13,6 +13,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/core/taskloop"
 )
@@ -64,7 +65,7 @@ func (e *Engine) Guides(repo string) ([]Guide, error) {
 		if err := g.read(); err != nil {
 			return nil, err
 		}
-		g.Barred = rules.Decide(repo, "default", "read", g.Path).Effect != "allow"
+		g.Barred = rules.Decide(permission.At(repo), "default", "read", g.Path).Effect != "allow"
 	}
 	return guides, nil
 }

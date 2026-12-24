@@ -75,10 +75,10 @@ func folderOf(c store.Conversation) string { return cmp.Or(physical(c.Folder), c
 func (e *Engine) takeBack(ctx context.Context, c store.Conversation, s fileSides, hunk *int) (int, error) {
 	// Half of it would be left if it ended with the request.
 	ctx = context.WithoutCancel(ctx)
-	project := folderOf(c)
+	folder := folderOf(c)
 	e.projects.Lock()
 	defer e.projects.Unlock()
-	path, err := e.restorablePath(project, s.Path)
+	path, err := e.restorablePath(c, s.Path)
 	if err != nil {
 		return 0, err
 	}
@@ -94,7 +94,7 @@ func (e *Engine) takeBack(ctx context.Context, c store.Conversation, s fileSides
 		return 0, err
 	}
 	record := undoFile{File: now, Left: contentName(next)}
-	index, git, err := e.freeIndex(project)
+	index, git, err := e.freeIndex(folder)
 	if err == nil && git && filepath.IsLocal(filepath.FromSlash(s.Path)) {
 		if s.staged != nil {
 			err = index.unstage(ctx, s, hunk, &record)
@@ -121,10 +121,10 @@ func (e *Engine) takeBack(ctx context.Context, c store.Conversation, s fileSides
 	return n, nil
 }
 
-// freeIndex opens what is staged in a project whose files are about to change. A commit under way refuses: its hooks work on
+// freeIndex opens what is staged in a folder whose files are about to change. A commit under way refuses: its hooks work on
 // them. Without a repository there is neither.
-func (e *Engine) freeIndex(project string) (index projectIndex, git bool, err error) {
-	index, err = openIndex(project)
+func (e *Engine) freeIndex(folder string) (index projectIndex, git bool, err error) {
+	index, err = openIndex(folder)
 	if errors.Is(err, errNoRepository) {
 		return index, false, nil
 	}
@@ -135,21 +135,22 @@ func (e *Engine) freeIndex(project string) (index projectIndex, git bool, err er
 }
 
 // restorablePath finds the file of a change on the disk and checks that it may be written, as a turn's restore does.
-func (e *Engine) restorablePath(project, name string) (string, error) {
-	path := diskPath(project, name)
-	if err := makeFolder(project, name); err != nil {
+func (e *Engine) restorablePath(c store.Conversation, name string) (string, error) {
+	folder := folderOf(c)
+	path := diskPath(folder, name)
+	if err := makeFolder(folder, name); err != nil {
 		return "", err
 	}
-	return path, e.checkRestore(project, path)
+	return path, e.checkRestore(c, path)
 }
 
-// makeFolder makes the folder of a file in the project, which may have gone with it. No link leads out of the project here.
-func makeFolder(project, name string) error {
+// makeFolder makes the folder of a file in the one that holds them all, which may have gone with it. No link leads out here.
+func makeFolder(folder, name string) error {
 	local := filepath.FromSlash(name)
 	if !filepath.IsLocal(local) {
 		return nil
 	}
-	root, err := os.OpenRoot(project)
+	root, err := os.OpenRoot(folder)
 	if err != nil {
 		return err
 	}

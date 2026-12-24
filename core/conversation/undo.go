@@ -110,11 +110,11 @@ func saveUndo(dir string, u Undo, record any) (int, error) {
 
 // keepChanged writes down what the person's changes were before hooks that were stopped, where these left something else:
 // some put aside what is not staged while they work. It tells which.
-func (e *Engine) keepChanged(ctx context.Context, c store.Conversation, project string, files []gitEntry) (string, error) {
+func (e *Engine) keepChanged(ctx context.Context, c store.Conversation, folder string, files []gitEntry) (string, error) {
 	var kept, lost []string
 	at := undoTime()
 	for _, f := range files {
-		path := diskPath(project, f.Path)
+		path := diskPath(folder, f.Path)
 		now, err := diskState(path)
 		if err != nil {
 			return "", err
@@ -337,12 +337,12 @@ func (e *Engine) bringBack(ctx context.Context, c store.Conversation, n int) err
 	if err := json.Unmarshal(body, &f); err != nil {
 		return err
 	}
-	project := folderOf(c)
-	index, git, err := e.freeIndex(project)
+	folder := folderOf(c)
+	index, git, err := e.freeIndex(folder)
 	if err != nil {
 		return err
 	}
-	path, err := e.restorablePath(project, u.Path)
+	path, err := e.restorablePath(c, u.Path)
 	if err != nil {
 		return err
 	}

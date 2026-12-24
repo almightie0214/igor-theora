@@ -29,7 +29,14 @@ var (
 	// hooks from the common folder; commondir and gitdir are always there, and
 	// git worktree prune deletes the folder when gitdir names no checkout.
 	linkedFolder = gitKind{read: []string{"config.worktree", "commondir", "gitdir"}, fill: []string{"config.worktree"}}
+	// The repository's folder as the sandbox of a linked checkout sees it, which writes only in the folders of
+	// sharedFolders there.
+	sharedFolder = gitKind{read: []string{"objects/info/alternates"}, fill: []string{"objects/info/alternates"}}
 )
+
+// sharedFolders are what Git writes for a commit in a linked checkout, out of what the checkouts of a repository share.
+// Git works there without the rest: it deletes no branch or tag, packs nothing and changes no settings.
+var sharedFolders = []string{"objects", "refs", "logs", "reftable", "lfs", "rr-cache"}
 
 // gitEntries are every locked Git entry, as the locked rules name them.
 var gitEntries = []string{"config", "config.worktree", "commondir", "gitdir", "hooks/**", "objects/info/alternates"}
@@ -81,10 +88,88 @@ func GitNames(folder string) (names []string, err error) {
 		}
 		return nil
 	})
-	if len(names) == 0 {
-		names = []string{filepath.Join(folder, ".git")} // A link file, whose folder is outside the sandbox's writes.
+	if dot := filepath.Join(folder, ".git"); !slices.Contains(names, filepath.Join(dot, "config")) {
+		names = append(names, dot) // A link file, or none yet.
 	}
 	return names, err
+}
+
+// Link is where the .git file of a linked checkout leads.
+type Link struct {
+	Own    string // its own Git folder
+	Shared string // the folder of the repository, which its checkouts share
+}
+
+// ReadLink reads the .git file of a checkout, if it has one. Shared is empty unless that repository knows the checkout, so
+// that a .git file which a model wrote opens no other repository to it.
+func ReadLink(folder string) (link Link, err error) {
+	dot := filepath.Join(folder, ".git")
+	if info, err := os.Lstat(dot); errors.Is(err, fs.ErrNotExist) || err == nil && !info.Mode().IsRegular() {
+		return link, nil
+	} else if err != nil {
+		return link, err
+	}
+	if link.Own, err = namedIn(folder, dot); err != nil {
+		return link, err
+	}
+	shared, err := namedIn(link.Own, filepath.Join(link.Own, "commondir"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return link, nil // A submodule, or its folder is gone.
+	} else if err != nil {
+		return link, err
+	}
+	back, err := namedIn(link.Own, filepath.Join(link.Own, "gitdir"))
+	if err == nil && sameFile(back, dot) && sameFile(filepath.Dir(link.Own), filepath.Join(shared, "worktrees")) {
+		link.Shared = shared
+	}
+	return link, nil
+}
+
+// namedIn gives the path that a file of Git's names, which may be relative to a folder.
+func namedIn(folder, file string) (string, error) {
+	text, err := os.ReadFile(file)
+	if err != nil {
+		return "", err
+	}
+	path := filepath.FromSlash(strings.TrimPrefix(strings.TrimRight(string(text), "\r\n"), "gitdir: "))
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(folder, path)
+	}
+	return filepath.Clean(path), nil
+}
+
+func sameFile(a, b string) bool {
+	one, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	other, err := os.Stat(b)
+	return err == nil && os.SameFile(one, other)
+}
+
+// GitWrites lists the folders outside a linked checkout that Git must write for a commit in it. One that a link stands for
+// is left out, since it may lead anywhere.
+func GitWrites(folder string) (folders []string, err error) {
+	link, err := ReadLink(folder)
+	if err != nil || link.Shared == "" {
+		return nil, err
+	}
+	if link.Shared, err = physical(link.Shared); err != nil {
+		return nil, err
+	}
+	if link.Own, err = physical(link.Own); err != nil {
+		return nil, err
+	}
+	for _, name := range sharedFolders {
+		path := filepath.Join(link.Shared, name)
+		if info, err := os.Lstat(path); err != nil || !info.IsDir() {
+			continue
+		}
+		if real, err := physical(path); err == nil && folded(real) == folded(path) {
+			folders = append(folders, path)
+		}
+	}
+	return append(folders, link.Own), nil
 }
 
 // GitPlaceholders lists the locked Git entries missing from the Git folders under
@@ -111,15 +196,21 @@ func GitPlaceholders(folder string) (missing []string, err error) {
 }
 
 // gitFolders visits a repository's Git folder and the Git folders Git reads inside
-// it, and none in a folder with a .git link or without Git: linked checkouts' folders under worktrees, and submodules' folders under
-// modules with their own. It never looks inside refs, logs or objects, whose
+// it: linked checkouts' folders under worktrees, and submodules' folders under modules with their own. For a linked checkout
+// that is its own folder and the repository's. In a folder without Git there is none. It never looks inside refs, logs or objects, whose
 // folders can hold a HEAD or an objects folder of their own (a branch objects/x).
 func gitFolders(repo string, visit func(dir string, kind gitKind) error) error {
 	root := filepath.Join(repo, ".git")
 	if info, err := os.Lstat(root); errors.Is(err, fs.ErrNotExist) {
 		return nil
-	} else if err != nil || !info.IsDir() {
+	} else if err != nil {
 		return err
+	} else if !info.IsDir() {
+		link, err := ReadLink(repo)
+		if err != nil || link.Shared == "" {
+			return err
+		}
+		return errors.Join(visit(link.Own, linkedFolder), visit(link.Shared, sharedFolder))
 	}
 	var repository, modules func(dir string) error
 	repository = func(dir string) error {

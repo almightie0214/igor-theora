@@ -52,7 +52,7 @@ func HostWithin(host, parent string) bool {
 
 // Network applies domain rules before an interactive or model decision.
 func (r *Rules) Network(project, host string) (bool, string, bool) {
-	q, ok := r.request(project, "web", host)
+	q, ok := r.request(At(project), "web", host)
 	if !ok || host == "web_search" {
 		return false, "잘못된 호스트 이름", true
 	}

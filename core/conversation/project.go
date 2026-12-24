@@ -240,7 +240,7 @@ func (l *live) optionalText(path string) (text string, missing, barred bool, err
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		return "", true, false, nil
 	}
-	if rules.Decide(l.c.Project, l.c.Mode, "read", path).Effect != "allow" {
+	if rules.Decide(placeOf(l.c), l.c.Mode, "read", path).Effect != "allow" {
 		return "", false, true, nil
 	}
 	b, err := fileio.ReadFile(path)

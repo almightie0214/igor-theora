@@ -5,6 +5,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/gitops"
@@ -86,13 +87,38 @@ func matchComponent(glob, name string) bool {
 	return ok
 }
 
+// nameFile gives the names that rules may know the file by: its own, and in a linked checkout those that the same file has
+// in the project, whose paths the person's rules hold.
+func (q *request) nameFile() {
+	q.names, q.shown = []string{q.actual}, []string{q.target}
+	if q.Folder == q.Project {
+		return
+	}
+	folder, err := physical(q.Folder)
+	if err != nil {
+		return
+	}
+	if rel := under(folder, q.actual); rel != "" {
+		q.names = append(q.names, filepath.Join(q.Project, rel))
+		if project, err := physical(q.Project); err == nil {
+			q.names = append(q.names, filepath.Join(project, rel))
+		}
+	}
+	for _, folder := range []string{q.Folder, folder} {
+		if rel := under(folder, q.target); rel != "" {
+			q.shown = append(q.shown, filepath.Join(q.Project, rel))
+		}
+	}
+}
+
 func (r *Rules) fileMatches(rule Rule, q request) bool {
-	glob := Absolute(q.project, r.profile, rule.Target)
+	glob := Absolute(q.Project, r.profile, rule.Target)
+	matches := func(name string) bool { return matchPath(glob, name, false) }
 	if alias := r.lockPaths[rule.Target]; rule.Locked && alias != "" && matchPath(alias, q.actual, false) {
 		return true
 	}
 	// Follow links for grants. Restrictions also apply to the visible name.
-	return matchPath(glob, q.actual, false) || rule.Effect != "allow" && q.target != q.actual && matchPath(glob, q.target, false)
+	return slices.ContainsFunc(q.names, matches) || rule.Effect != "allow" && slices.ContainsFunc(q.shown, matches)
 }
 
 // conflict tells whether the rule lets pass what the lock does not. One that is as strict or stricter holds beside it.

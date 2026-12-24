@@ -11,6 +11,8 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
+type example struct{ mode, action, target, want string }
+
 // Decision table: classify requests in the selected project.
 func TestPermissionDecisions(t *testing.T) {
 	t.Parallel()
@@ -40,7 +42,6 @@ func TestPermissionDecisions(t *testing.T) {
 	if err := rules.Add(permission.Rule{Action: "read", Target: filepath.Join(home, "archive", "**"), Effect: "allow"}); err == nil {
 		t.Error("a rule loosened one that always applies")
 	}
-	type example struct{ mode, action, target, want string }
 	cases := []example{
 		{"default", "write", "draft.txt", "ask"},
 		{"default", "read", protected, "deny"},
@@ -102,12 +103,28 @@ func TestPermissionDecisions(t *testing.T) {
 
 	}
 	cases = append(cases, example{"auto", "read", filepath.Join(link, "private.txt"), "deny"})
+	checkLinkedDecisions(t, rules, project)
 	for _, c := range cases {
 		t.Run(c.mode+" "+c.action+" "+c.target, func(t *testing.T) {
-			d := rules.Decide(project, c.mode, c.action, c.target)
+			d := rules.Decide(permission.At(project), c.mode, c.action, c.target)
 			if d.Effect != c.want {
 				t.Errorf("decision = %s, want %s", d.Effect, c.want)
 			}
 		})
+	}
+}
+
+// checkLinkedDecisions asks from a linked checkout, whose files the rules know by their places in the project.
+func checkLinkedDecisions(t *testing.T, rules *permission.Rules, project string) {
+	t.Helper()
+	linked := testdir.New(t)
+	for _, c := range []example{
+		{"full", "write", filepath.Join(linked, "docs", "private.txt"), "deny"},
+		{"full", "write", filepath.Join(linked, "docs", "draft.txt"), "allow"},
+		{"full", "write", filepath.Join(project, "docs", "draft.txt"), "judge"},
+	} {
+		if d := rules.Decide(permission.Place{Project: project, Folder: linked}, c.mode, c.action, c.target); d.Effect != c.want {
+			t.Errorf("%s %s = %s, want %s", c.action, c.target, d.Effect, c.want)
+		}
 	}
 }

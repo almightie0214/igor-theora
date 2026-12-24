@@ -120,8 +120,8 @@ func (e *Engine) haltLocked(id string) (ended func()) {
 
 // mayGoBack refuses to change the files of a project under a commit, another conversation at work or a Task that lands.
 func (e *Engine) mayGoBack(c store.Conversation) error {
-	project := folderOf(c)
-	index, git, err := e.freeIndex(project)
+	folder := folderOf(c)
+	index, git, err := e.freeIndex(folder)
 	if err != nil {
 		return err
 	}
@@ -129,7 +129,7 @@ func (e *Engine) mayGoBack(c store.Conversation) error {
 		if git {
 			return index.sameRepository(dir) || index.sharesFiles(dir)
 		}
-		return inside(dir, project) || inside(project, dir)
+		return inside(dir, folder) || inside(folder, dir)
 	})
 	if err != nil {
 		return err
@@ -157,7 +157,7 @@ func (e *Engine) putBack(ctx context.Context, c store.Conversation, to goingTo, 
 	}
 	files, err := savedFiles(c.Dir, to.list)
 	if err == nil {
-		err = e.mayRestoreFiles(folderOf(c), files)
+		err = e.mayRestoreFiles(c, files)
 	}
 	if err != nil {
 		return undo, 0, err
@@ -356,8 +356,7 @@ func (e *Engine) restoreAll(ctx context.Context, c store.Conversation, list []ba
 		}
 		break
 	}
-	project := folderOf(c)
-	if err := e.mayRestoreFiles(project, files); err != nil {
+	if err := e.mayRestoreFiles(c, files); err != nil {
 		return err
 	}
 	for _, path := range slices.Sorted(maps.Keys(files)) {
@@ -398,17 +397,18 @@ func openTurn(ctx context.Context, c store.Conversation, b backup) (*snapshot.Re
 }
 
 // mayRestoreFiles finds out before any file is written that all may be, and makes the folders that are gone.
-func (e *Engine) mayRestoreFiles(project string, files map[string]turnFile) error {
+func (e *Engine) mayRestoreFiles(c store.Conversation, files map[string]turnFile) error {
+	folder := folderOf(c)
 	var paths []string
 	for _, path := range slices.Sorted(maps.Keys(files)) {
 		if _, err := os.Stat(filepath.Dir(path)); files[path].Missing && absent(err) {
 			delete(files, path) // It is gone with its folder.
 			continue
 		}
-		if err := makeFolder(project, displayPath(project, path)); err != nil {
+		if err := makeFolder(folder, displayPath(folder, path)); err != nil {
 			return err
 		}
 		paths = append(paths, path)
 	}
-	return e.checkRestore(project, paths...)
+	return e.checkRestore(c, paths...)
 }

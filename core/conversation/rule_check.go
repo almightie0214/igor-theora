@@ -43,7 +43,7 @@ func (e *Engine) CheckRules(repo, mode string, plans bool, action, target string
 	if err != nil {
 		return RuleCheck{}, err
 	}
-	d := rules.Decide(repo, mode, action, target)
+	d := rules.Decide(permission.At(repo), mode, action, target)
 	c := RuleCheck{Effect: d.Effect, Rule: d.Rule, Reason: d.Reason.In(e.language()), Path: d.Path, Outside: d.Outside}
 	c.Linked = d.Path != "" && d.Path != permission.Absolute(repo, e.Profile, target)
 	if plans && d.Effect != "deny" {

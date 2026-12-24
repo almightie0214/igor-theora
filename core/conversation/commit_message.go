@@ -164,5 +164,5 @@ func (e *Engine) readable(c store.Conversation, path string) (bool, error) {
 	e.settings.Lock()
 	rules, err := e.loadRules()
 	e.settings.Unlock()
-	return err == nil && rules.Decide(c.Project, c.Mode, "read", path).Effect == "allow", err
+	return err == nil && rules.Decide(placeOf(c), c.Mode, "read", path).Effect == "allow", err
 }

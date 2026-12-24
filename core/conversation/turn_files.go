@@ -11,6 +11,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 type turnFile struct {
@@ -26,9 +27,9 @@ func fileTurnPath(dir, name string) string {
 
 // Resolve only the parent. A worker replaces the named file entry, including a
 // symlink at the leaf. Keep the input's component order while resolving its parent.
-func turnFilePath(project, path string) (string, error) {
+func turnFilePath(folder, path string) (string, error) {
 	if !filepath.IsAbs(path) {
-		path = project + string(filepath.Separator) + path
+		path = folder + string(filepath.Separator) + path
 	}
 	parent, name := filepath.Split(path)
 	if name == "" || name == "." || name == ".." {
@@ -157,7 +158,8 @@ func saveTurnFile(manifest, dest string) (previous []byte, saved bool, err error
 }
 
 // checkRestore finds out before any file is written that each is still where it was, may be written, and is a file.
-func (e *Engine) checkRestore(project string, paths ...string) error {
+func (e *Engine) checkRestore(c store.Conversation, paths ...string) error {
+	folder := folderOf(c)
 	e.settings.Lock()
 	rules, err := e.loadRules()
 	e.settings.Unlock()
@@ -165,11 +167,11 @@ func (e *Engine) checkRestore(project string, paths ...string) error {
 		return err
 	}
 	for _, path := range paths {
-		dest, err := turnFilePath(project, path)
+		dest, err := turnFilePath(folder, path)
 		if err != nil {
 			return err
 		}
-		if fileio.NormalizedPath(dest) != fileio.NormalizedPath(path) || rules.Decide(project, "full", "write", path).Effect == "deny" {
+		if fileio.NormalizedPath(dest) != fileio.NormalizedPath(path) || rules.Decide(placeOf(c), "full", "write", path).Effect == "deny" {
 			return lang.Errorf("되돌릴 파일의 위치 또는 권한이 바뀜: %s", path)
 		}
 		info, err := os.Lstat(path)

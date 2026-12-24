@@ -510,17 +510,31 @@ func TestSRTConversationRestoreHead(t *testing.T) {
 		t.Fatal("branch created during the turn survived restore")
 	}
 	keepsWrittenSince(t, c, seq)
-	// A folder that shares its repository goes back on its own branch alone.
 	c.repo = other
 	c.sandboxOpen()
+	checkLinkedRestore(t, c.repo, elsewhere, restore)
+}
+
+// checkLinkedRestore sees a folder that shares its repository go back on its own branch alone.
+func checkLinkedRestore(t *testing.T, linked, before string, restore func(word string, change func())) {
+	t.Helper()
 	var since string
 	restore("Linked folder", func() {
+		var errs []error
+		git := func(args ...string) string {
+			out, err := testdir.Git(linked, args...)
+			errs = append(errs, err)
+			return out
+		}
 		git("commit", "--allow-empty", "-m", "since")
 		since = git("rev-parse", "HEAD")
 		git("branch", "--force", "main", since)
 		git("branch", "made", since)
 		git("tag", "made", since)
+		if err := errors.Join(errs...); err != nil {
+			t.Fatal(err)
+		}
 	})
-	checkRefs(t, c.repo, elsewhere, "HEAD", "refs/heads/elsewhere")
-	checkRefs(t, c.repo, since, "main", "refs/heads/made", "refs/tags/made")
+	checkRefs(t, linked, before, "HEAD", "refs/heads/elsewhere")
+	checkRefs(t, linked, since, "main", "refs/heads/made", "refs/tags/made")
 }

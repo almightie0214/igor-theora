@@ -522,5 +522,5 @@ func (l *live) decision(p Pending, mode string) (permission.Decision, error) {
 	if err != nil {
 		return permission.Decision{}, err
 	}
-	return rules.Decide(l.c.Project, mode, p.Action, p.Target), nil
+	return rules.Decide(placeOf(l.c), mode, p.Action, p.Target), nil
 }

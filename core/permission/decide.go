@@ -23,16 +23,30 @@ func priority(effect string) int {
 	return 0
 }
 
+// Place is where a request comes from: the project that the person made the rules for, and the folder in which its files are
+// changed. They differ in a linked checkout of the project.
+type Place struct{ Project, Folder string }
+
+// At is the place of work done in the project itself.
+func At(project string) Place { return Place{Project: project, Folder: project} }
+
 type request struct {
-	project, action, target, actual string
-	reason                          *lang.Text
+	Place
+	action, target, actual string
+	// names are what a rule that lets a file through goes by, and shown what one that holds it back also does.
+	names, shown []string
+	reason       *lang.Text
 }
 
-func (r *Rules) request(project, action, target string) (request, bool) {
-	q := request{project: project, action: action, target: target}
+func (r *Rules) request(at Place, action, target string) (request, bool) {
+	q := request{Place: at, action: action, target: target}
 	switch action {
 	case "read", "write":
-		return r.fileRequest(q)
+		q, ok := r.fileRequest(q)
+		if ok {
+			q.nameFile()
+		}
+		return q, ok
 	case "web":
 		if target != "web_search" {
 			var err error
@@ -44,7 +58,7 @@ func (r *Rules) request(project, action, target string) (request, bool) {
 }
 
 func (r *Rules) matches(rule Rule, q request) bool {
-	if rule.Action != q.action || rule.Project != "" && folded(rule.Project) != folded(q.project) {
+	if rule.Action != q.action || rule.Project != "" && folded(rule.Project) != folded(q.Project) {
 		return false
 	}
 	switch q.action {
@@ -62,22 +76,22 @@ func (r *Rules) matches(rule Rule, q request) bool {
 	}
 }
 
-func (r *Rules) Matches(rule Rule, project, action, target string) bool {
+func (r *Rules) Matches(rule Rule, at Place, action, target string) bool {
 	if rule.Action != action || rule.normalizeHost() != nil {
 		return false
 	}
-	q, ok := r.request(project, action, target)
+	q, ok := r.request(at, action, target)
 	return ok && q.reason == nil && r.matches(rule, q)
 }
 
-func (r *Rules) Decide(project, mode, action, target string) Decision {
-	q, ok := r.request(project, action, target)
+func (r *Rules) Decide(at Place, mode, action, target string) Decision {
+	q, ok := r.request(at, action, target)
 	if !ok {
 		return Decision{Effect: "deny"}
 	}
 	d := r.decide(mode, q)
 	d.Path = q.actual
-	d.Outside = (action == "read" || action == "write") && r.outsideProject(q)
+	d.Outside = (action == "read" || action == "write") && r.outside(q)
 	if action == "write" && d.Effect != "deny" && d.Outside {
 		if d.Rule == nil && q.reason == nil {
 			d.Effect = Unruled(mode)
@@ -91,10 +105,10 @@ func (r *Rules) Decide(project, mode, action, target string) Decision {
 	return d
 }
 
-func (r *Rules) outsideProject(q request) bool {
+func (r *Rules) outside(q request) bool {
 	// Harness files, including memories, live outside the writable worktree even
 	// when the installation sits directly under the checkout.
-	return q.reason != nil || !within(q.project, q.actual) || !within(q.project, q.target) || within(q.project, r.home) && within(r.home, q.actual)
+	return q.reason != nil || !within(q.Folder, q.actual) || !within(q.Folder, q.target) || within(q.Folder, r.home) && within(r.home, q.actual)
 }
 
 // rank orders the rules that match one request: a locked one, then those the person made, then the defaults. Among
@@ -152,11 +166,16 @@ func modeDecision(mode string, q request) Decision {
 	return Decision{Effect: "ask"}
 }
 
-func within(project, name string) bool {
-	root, err := physical(project)
-	if err != nil {
-		return false
+func within(folder, name string) bool {
+	root, err := physical(folder)
+	return err == nil && under(root, name) != ""
+}
+
+// under gives a path below a folder relative to it, and nothing for one that is elsewhere.
+func under(folder, name string) string {
+	rel, err := filepath.Rel(folder, name)
+	if err != nil || !filepath.IsLocal(rel) {
+		return ""
 	}
-	rel, err := filepath.Rel(root, name)
-	return err == nil && filepath.IsLocal(rel)
+	return rel
 }

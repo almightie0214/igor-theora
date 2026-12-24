@@ -51,6 +51,11 @@ func (s writeScope) expand(p shellPlan) (writeScope, bool) {
 	return s, true
 }
 
+// placeOf is where the permission rules look at what a conversation does.
+func placeOf(c store.Conversation) permission.Place {
+	return permission.Place{Project: c.Project, Folder: c.Folder}
+}
+
 func inside(parent, child string) bool {
 	rel, err := filepath.Rel(parent, child)
 	return err == nil && filepath.IsLocal(rel)

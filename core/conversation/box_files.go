@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -140,14 +139,33 @@ func (l *live) boxPolicy(home string, scope writeScope, policy *sandbox.Policy) 
 	record.Dir = filepath.Join(parent, "theora-sandbox-"+l.c.ID+"-"+rand.Text())
 	record.Marks = make(map[string][]string)
 	folders, err := l.gitFolders(record.writeScope)
+	if err != nil {
+		return record, err
+	}
 	for _, folder := range folders {
-		missing, err := permission.GitPlaceholders(folder)
-		if err != nil {
+		if record.Marks[folder], err = l.marksIn(folder); err != nil {
 			return record, err
 		}
-		record.Marks[folder] = append(l.marks(folder), missing...)
 	}
+	record.Write, err = withGitWrites(record.Write)
 	return record, err
+}
+
+// withGitWrites adds what Git must write elsewhere for a commit in the linked checkouts among some folders.
+func withGitWrites(folders []string) ([]string, error) {
+	all := slices.Clone(folders)
+	for _, folder := range folders {
+		dirs, err := permission.GitWrites(folder)
+		if err != nil {
+			return nil, err
+		}
+		for _, dir := range dirs {
+			if !slices.ContainsFunc(all, func(other string) bool { return inside(other, dir) }) {
+				all = append(all, dir)
+			}
+		}
+	}
+	return all, nil
 }
 
 // gitFolders lists the folders in a scope whose Git settings the sandbox leaves alone: its roots, and the projects that
@@ -160,7 +178,7 @@ func (e *Engine) gitFolders(scope writeScope) ([]string, error) {
 		if err != nil {
 			continue // Its folder is gone.
 		}
-		if !slices.Contains(folders, dir) && slices.ContainsFunc(scope.Write, func(root string) bool { return inside(root, dir) }) {
+		if !slices.ContainsFunc(folders, func(root string) bool { return sameDirectory(root, dir) }) && slices.ContainsFunc(scope.Write, func(root string) bool { return inside(root, dir) }) {
 			folders = append(folders, dir)
 		}
 	}
@@ -196,11 +214,30 @@ func (e *Engine) openToModel(r boxRecord, denied []string) error {
 	return gitops.OpenToModel(append(r.paths(), r.folders().Roots()...), denied)
 }
 
-// marks lists the placeholders in a folder that open sandboxes still need.
-func (e *Engine) marks(folder string) (marks []string) {
+// marksIn lists the placeholders that a folder's Git needs: the missing ones, and those that other open sandboxes made,
+// also for another checkout of the same repository.
+func (e *Engine) marksIn(folder string) ([]string, error) {
+	names, err := permission.GitNames(folder)
+	if err != nil {
+		return nil, err
+	}
+	missing, err := permission.GitPlaceholders(folder)
+	for _, list := range [][]string{names, missing} { // One name for a file, whichever checkout led to it.
+		for i := range list {
+			list[i] = fileio.NormalizedPath(list[i])
+		}
+	}
+	made := slices.DeleteFunc(e.marks(), func(mark string) bool { return !slices.Contains(names, mark) })
+	return append(made, missing...), err
+}
+
+// marks lists the placeholders that open sandboxes still need.
+func (e *Engine) marks() (marks []string) {
 	for _, box := range e.activeRecords {
 		if box != nil {
-			marks = append(marks, box.record.Marks[folder]...)
+			for _, made := range box.record.Marks {
+				marks = append(marks, made...)
+			}
 		}
 	}
 	slices.Sort(marks)
@@ -216,16 +253,15 @@ func (r boxRecord) holdGit() (held heldGit, err error) {
 	for folder := range r.Marks {
 		dot := filepath.Join(folder, ".git")
 		paths := []string{dot, filepath.Join(dot, "objects", "info")}
-		if info, err := os.Lstat(dot); err == nil && info.Mode().IsRegular() {
-			text, err := os.ReadFile(dot)
-			if err != nil {
-				return held, err
-			}
-			linked := strings.TrimSpace(strings.TrimPrefix(string(text), "gitdir:"))
-			if !filepath.IsAbs(linked) {
-				linked = filepath.Join(folder, linked)
-			}
-			paths = []string{dot, linked}
+		link, err := permission.ReadLink(folder)
+		if err != nil {
+			return held, err
+		}
+		if link.Own != "" {
+			paths = []string{dot, link.Own}
+		}
+		if link.Shared != "" {
+			paths = append(paths, filepath.Join(link.Shared, "objects", "info"))
 		}
 		for _, path := range paths {
 			f, err := os.Open(path)
@@ -379,9 +415,9 @@ func (e *Engine) cleanupBox(ctx context.Context, name string, r boxRecord, faile
 			roots = append(roots, root)
 		}
 	}
+	needed := e.marks()
 	var marks []string
-	for folder, made := range r.Marks {
-		needed := e.marks(folder)
+	for _, made := range r.Marks {
 		marks = append(marks, slices.DeleteFunc(slices.Clone(made), func(mark string) bool { return slices.Contains(needed, mark) })...)
 	}
 	err := sandbox.Forget(ctx, stall, roots...)
