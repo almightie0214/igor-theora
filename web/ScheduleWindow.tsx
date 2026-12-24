@@ -19,7 +19,7 @@ const key = (t: {provider: string; model: string}) => t.provider + '/' + t.model
 function Models({models, value, set}: {models: UsedModel[]; value?: Target; set: (model: Target) => void}) {
   const groups = byCompany(models.filter(offered)).map(g => ({...g, models: g.models.map(({model, same}) => same.find(m => value && key(m) === key(value)) ?? same.find(isHeld) ?? model)}))
   const picked = value && models.find(m => key(m) === key(value)), efforts = value ? [...new Set([...picked?.efforts ?? [], value.effort])] : []
-  return <div className="s-field"><label htmlFor="schedule-model">{say('모델')}</label><div>
+  return <div className="s-field"><label htmlFor="schedule-model">{say('모델#하나')}</label><div>
     <select id="schedule-model" value={value && key(value)} onChange={e => set(asTarget(groups.flatMap(g => g.models).find(m => key(m) === e.target.value)!, value?.effort))}>
       {value && !picked && <option value={key(value)}>{modelLabel(value.model, value.provider)}</option>}
       {groups.map(g => <optgroup key={g.id} label={g.name}>{g.models.map(m => <option key={key(m)} value={key(m)} disabled={!isHeld(m)}>{modelLabel(m.model, m.provider)}{!isHeld(m) && ' · ' + say('읽기만 하게 할 수 없음')}</option>)}</optgroup>)}</select>
@@ -62,7 +62,7 @@ export function ScheduleWindow({of, repo, projects, close, saved}: {of?: Schedul
     <header><h2>{title}</h2><IconButton name="close" label={say('닫기')} onClick={close}/></header>
     <div className="mb">{task ? <><p>{say('Task 예약입니다. 명세를 바꾸려면 대화에서 새로 만들어 달라고 하고 이것은 지우세요.')}</p><Specified spec={of!.spec!}/></> : <><label className="s-field">{say('보낼 말')}<textarea ref={box} data-autofocus value={body} placeholder={say('차례마다 새 대화에 보낼 말')} onChange={e => setBody(e.target.value)}/></label>
       {!of && <div className="ideas">{ideas.map(idea => <button type="button" key={idea} onClick={() => setBody(idea)}>{idea}</button>)}</div>}
-      <div className="pair"><label className="s-field">{say('프로젝트')}<select value={folder} onChange={e => setFolder(e.target.value)}>
+      <div className="pair"><label className="s-field">{say('프로젝트#하나')}<select value={folder} onChange={e => setFolder(e.target.value)}>
         {folder && !projects.some(p => p.repo === folder) && <option value={folder}>{projectName(projects, folder)}</option>}{projects.map(p => <option key={p.repo} value={p.repo}>{p.name}</option>)}</select></label>
         <Models models={models ?? []} value={model || undefined} set={setModel}/></div></>}
       <div className="s-field">{say('언제')}<div className="s-seg" role="group" aria-label={say('언제')}>{units.map(([unit, name]) => <button type="button" key={unit} aria-pressed={every.unit === unit} onClick={() => set({unit})}>{name}</button>)}</div>

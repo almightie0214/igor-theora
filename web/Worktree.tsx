@@ -39,7 +39,7 @@ function MakeAgain({id, done}: {id: string; done?: () => void}) {
 }
 
 /** Stands for the files of a worktree that was cleared. */
-export const Cleared = ({id}: {id: string}) => <div className="cleared-worktree"><Icon name="folders"/><p>{say('작업 사본을 치웠습니다')}</p><MakeAgain id={id}/></div>
+export const Cleared = ({id}: {id: string}) => <div className="instead"><Icon name="folders"/><b>{say('작업 사본을 치웠습니다')}</b><MakeAgain id={id}/></div>
 
 function Worktree({view, branch, close}: {view: View; branch: string; close: () => void}) {
   const {folder, origin, state} = view.worktree!, made = state === 'made', here = useHere(view.can_reveal)
@@ -48,7 +48,7 @@ function Worktree({view, branch, close}: {view: View; branch: string; close: () 
   if (others) return <Branches repo={view.folder} label={say('브랜치 고르기')} close={close}/>
   const files = work?.data?.files ?? [], error = git?.error || work?.error
   const go = (run: () => unknown) => () => { close(); void Promise.resolve(run()).catch(toastFailure) }
-  return <div className="worktree"><b>{branch}</b><div className="path">{folder}</div>
+  return <div className="worktree"><b>{branch}</b><div className="path priv">{folder}</div>
     {state === 'cleared' ? <><p>{say('작업 사본을 치웠습니다. 말을 보내면 다시 만듭니다.')}</p><MakeAgain id={view.id} done={close}/></> : <p>{[origin && say('{b}에서 시작', {b: origin}), git?.data && say('커밋 {n}개', {n: git.data.ahead ?? 0}), work?.data && say('커밋 안 한 파일 {n}개', {n: files.length})].filter(Boolean).join(' · ')} <Counts of={files}/></p>}
     {state === 'new' && <p>{say('말을 보내면 만듭니다')}</p>}
     {error && <div role="alert">{error}</div>}

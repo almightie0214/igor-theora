@@ -26,10 +26,10 @@ export function Where({repo, branch, apart, set, version, back}: Chosen & {/** A
   const compares = apart?.models && say('비교할 때는 늘 새 작업 사본에서 합니다. 한 폴더에서 함께 고치면 견줄 수 없습니다')
   const pick = (to: Apart | null) => () => { setOpen(false); set(to); back() }
   return <>
-    <Popover label={label} placement="below" padding={0} hasCloseButton={false} isOpen={open} onOpenChange={setOpen} className="pick-pop where" content={open && <ChoiceList label={label} rows={[
+    <Popover label={label} placement="below" padding={0} hasCloseButton={false} isOpen={open} onOpenChange={setOpen} className="pick-pop workplace" content={open && <ChoiceList label={label} rows={[
       {id: 'project', name: say('프로젝트 폴더'), detail: compares || say('파일을 바로 고칩니다'), off: compares, tall: true, icon: 'folder', on: !apart, run: pick(null)},
       {id: 'apart', name: say('새 작업 사본'), detail: off || say('따로 꺼낸 폴더에서 고치고, 끝나면 가져옵니다'), off, tall: true, icon: 'folders', on: !!apart, run: pick(apart ?? {branch: '', changes: false})}]}/>}>
-      {trigger => <button type="button" className="ctx where" aria-label={label + ': ' + now} title={label} {...trigger}><Icon name={apart ? 'folders' : 'folder'}/><span>{now}</span></button>}
+      {trigger => <button type="button" className="ctx workplace" aria-label={label + ': ' + now} title={label} {...trigger}><Icon name={apart ? 'folders' : 'folder'}/><span>{now}</span></button>}
     </Popover>
     {!apart ? branch && <BranchPick repo={repo} branch={branch} className="ctx"/> : <>
       <From git={git} error={read?.error} apart={apart} branch={branch} set={apart => { set(apart); back() }}/>

@@ -149,6 +149,7 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 .pick-row[aria-disabled=true] { cursor: default }
 .pick-row[aria-disabled=true] :is(svg, .ell) { opacity: .5 }
 .pick-row.on { background: var(--sel) }
+.pick-row.on :is(small, .sub) { color: var(--soft) }
 .pick-list:focus { outline: 0 }
 .pick-group { padding: 10px 8px 3px; font-size: 12px; font-weight: 600; color: var(--soft) }
 .pick-group:first-child { padding-top: 6px }

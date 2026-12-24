@@ -4,7 +4,7 @@ import { say } from './text'
 
 const taskTabs = ['progress', 'record', 'log', 'context', 'report', 'changes'] as const
 const pieceTabs = ['talk', 'changes', 'context', 'report'] as const
-const labels = {talk: say('대화'), progress: say('진행'), record: say('기록'), log: say('명령#여럿'), context: say('컨텍스트'), report: say('보고'), changes: say('변경')}
+const labels = {talk: say('대화#하나'), progress: say('진행'), record: say('기록'), log: say('명령#여럿'), context: say('컨텍스트'), report: say('보고'), changes: say('변경')}
 
 export function PanelTabs({ selected, piece, choose, children }: {
   selected: string; /** What of a Task the tabs are of. The orchestrator and the reviewer change no files. */ piece?: 'piece' | 'role'; choose: (tab: string) => void; children?: ReactNode

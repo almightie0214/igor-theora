@@ -457,16 +457,19 @@
   .sheet .ptab{flex:1}
   .sheet .ptabs .meta{display:none}
   .flow{flex-wrap:wrap}
-  /* The words of a failure go under its name and buttons. */
-  .err-col .banner{flex-wrap:wrap}
-  .err-col .banner b{margin-right:auto}
-  .err-col .banner .bt{order:1;flex:1 0 100%}
   .packed,.err-col .btn,.ctxpop :is(input,.pick-row),.toolsum,.ctx,.pickb,.limdot,.stashrow .go,.fname,.todo-list label,.permit label,.permit input:not([type=checkbox]),.permit select,.card-acts .btn,.flow .btn,.flow .what,.folded .go{min-height:44px}
   .ctxpop li button{min-height:32px}
   .put-in label{min-height:44px}
   .folders li{grid-template-columns:1fr 44px}
 }
 
+/* The words of a failure go under its name and buttons where the chat is narrow: on a phone, and beside a panel. */
+.err-col{container-type:inline-size}
+@container (max-width:600px){
+  .err-col .banner{flex-wrap:wrap}
+  .err-col .banner b{margin-right:auto}
+  .err-col .banner .bt{order:1;flex:1 0 100%}
+}
 .question-header,.question-choice small{font-size:12px;color:var(--muted)}
 .question-block>p{margin:0 0 4px;font-size:var(--chat-size)}
 .question-row{display:flex;align-items:center;border-radius:8px}
