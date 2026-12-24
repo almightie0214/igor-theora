@@ -779,18 +779,19 @@ it('behavior 84: the shell permission card shows the working directory, input an
 
 const catalogRepo = '/orchard/seed-catalog'
 const registration: Pending = {id:'register', kind:'permission', tool:'task_add', action:'theora', target:'task_add', name:'Task 등록 · Seed catalog', summary:'',
-  reason:'등록 승인 필요', rule:{action:'theora', target:'task_add', effect:'ask', locked:true}, dir:'/working', human_words:[2,5],
-  spec:{repo:task.repo, title:'Seed catalog', outcome:'sort the catalog\nby season', base:'main',
+  reason:'등록 승인 필요', rule:{action:'theora', target:'task_add', effect:'ask', locked:true}, dir:'/working',
+  tasks:[{human_words:[2,5], spec:{repo:task.repo, title:'Seed catalog', outcome:'sort the catalog\nby season', base:'main',
     criteria:[{text:'sorted',verify:'auto'}, {text:'legible',verify:'review'}], out_of_scope:['fruit prices'], constraints:['offline'], design:['design.md']},
-  contract_name:'AGENTS.md', contract_text:'Keep the seed catalog sorted.', gate_text:'{"checks":[{"run":"npm test"}]}'}
+  contract_name:'AGENTS.md', contract_text:'Keep the seed catalog sorted.', gate_text:'{"checks":[{"run":"npm test"}]}'}]}
+const asked = registration.tasks![0]
 it.each([
   [task.repo, undefined, ''], [catalogRepo, undefined, ''], [catalogRepo, 59_454_259, '56.7MB'],
 ] as const)('behavior 85: the registration card shows what approval does (%s, %s bytes)', async (repo, bytes, size) => {
   const newRepo = bytes !== undefined
   const steps = ['이 폴더에 git 저장소를 만듦 (git init, 브랜치 main)', '폴더의 파일을 첫 커밋으로 담음 · .gitignore가 빼는 파일은 담지 않음 · 정션 1개는 담지 않음', '원격은 만들지 않음 · push하지 않음']
-  const spec = {...registration.spec!, repo}
-  const contract = newRepo ? '' : registration.contract_text!
-  await open(conversation({pending:{...registration, spec, contract_text:contract, repo_init:newRepo ? {folder:repo, files:1234, bytes, steps} : undefined}}))
+  const spec = {...asked.spec, repo}
+  const contract = newRepo ? '' : asked.contract_text!
+  await open(conversation({pending:{...registration, tasks:[{...asked, spec, contract_text:contract, repo_init:newRepo ? {folder:repo, files:1234, bytes, steps} : undefined}]}}))
   const card = await element('.permit')
   const approve = newRepo ? '저장소 만들고 등록' : '등록'
   expect(card.querySelector('h3')?.textContent?.trim()).toBe(spec.title)
@@ -805,7 +806,7 @@ it.each([
   }
   if (repo !== task.repo) expect(panel.textContent).toContain(repo)
   else expect(panel.textContent).not.toContain(repo)
-  for (const [file, text] of [['AGENTS.md',contract],['theora.gate.json',registration.gate_text!]]) {
+  for (const [file, text] of [['AGENTS.md',contract],['theora.gate.json',asked.gate_text!]]) {
     const summary = await visible('aside details:not([open]) summary',file)
     summary.click()
     await visible('aside details[open] summary',file)
@@ -855,7 +856,7 @@ it('등록 명세를 닫거나 다른 것을 고른 상태를 대화마다 유�
   ;(await element('aside button[aria-label="패널 닫기"]')).click()
   expect((await element('aside[inert]')).querySelector('.ptabs')).not.toBeNull()
 
-  const autumn = {...registration, id:'register-autumn', spec:{...registration.spec!, title:'Cider press'}}
+  const autumn = {...registration, id:'register-autumn', tasks:[{...asked, spec:{...asked.spec, title:'Cider press'}}]}
   conversation({id:'autumn', title:'Autumn harvest', pending:autumn})
   conversation({...fields, pending:registration})
   await open(taskPage)

@@ -92,7 +92,7 @@ func commissionStoppingTask(t *testing.T) commissioned {
 	c.path = console.createConversation(projectRepo(t), "Hello")
 	c.chatReady(c.provider)
 	c.sendMessage(c.path, "Register the cover Task and write a handover note.")
-	c.register = testdir.Call("task_add", "title", "Book cover", "repo", repo, "base", "main", "outcome", "Produce a cover",
+	c.register = taskAdd("title", "Book cover", "repo", repo, "base", "main", "outcome", "Produce a cover",
 		"criteria", []map[string]string{{"text": "The cover is ready", "verify": "review"}},
 		"out_of_scope", []string{"Printing"})
 	c.write = testdir.Call("write", "path", "handover.txt", "content", "Cover commissioned.")

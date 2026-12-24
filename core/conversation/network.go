@@ -29,6 +29,8 @@ func (l *live) actionJudge(call bool) judge.Checker {
 }
 
 func (l *live) serve(role string) {
+	l.mu.Lock() // Specifications are looked at together.
+	defer l.mu.Unlock()
 	if !slices.Contains(l.step.Served, role) {
 		l.step.Served = append(l.step.Served, role)
 	}

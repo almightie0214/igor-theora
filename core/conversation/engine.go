@@ -149,7 +149,7 @@ type live struct {
 	beside          func(func(context.Context)) // runs work of the session that the next turn does not wait for
 	pausedAt        time.Time
 	cancel          context.CancelCauseFunc
-	approvedTask    *taskArgs
+	approvedTasks   []Registration  // of the card that the person allowed
 	approvedPlan    *store.Schedule // that the person let the assistant make
 	mode            string
 	planning        bool              // the conversation only reads

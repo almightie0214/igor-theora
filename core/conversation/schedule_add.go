@@ -1,7 +1,6 @@
 package conversation
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -38,7 +37,7 @@ func (l *live) scheduleTool() session.HarnessTool {
 		}, "unit"),
 		"repo": map[string]any{"type": "string", "description": "프로젝트 폴더. 생략하면 이 대화의 프로젝트다."},
 		"say":  str,
-		"task": map[string]any{"type": "object", "description": "task_add와 같은 인자. repo와 human_words는 넣지 않는다."},
+		"task": map[string]any{"type": "object", "description": "task_add의 tasks 하나와 같은 모양. repo와 human_words는 넣지 않는다."},
 	}, []string{"name", "every"}, l.addSchedule)
 }
 
@@ -64,11 +63,11 @@ func (l *live) permitSchedule(ctx context.Context, p Pending, args json.RawMessa
 	if out, err := l.permitCall(ctx, p); out != "" || err != nil {
 		return out, err
 	}
-	if p.Spec != nil {
-		if err := l.confirmTaskContract(ctx, p, *p.Spec); err != nil {
+	if len(p.Tasks) > 0 {
+		if err := l.confirmTask(ctx, p.Tasks[0]); err != nil {
 			return "error: " + err.Error(), nil
 		}
-		spec, err := json.Marshal(p.Spec.StoredSpec())
+		spec, err := json.Marshal(p.Tasks[0].Spec.StoredSpec())
 		if err != nil {
 			return "", err
 		}
@@ -80,9 +79,7 @@ func (l *live) permitSchedule(ctx context.Context, p Pending, args json.RawMessa
 
 func (l *live) previewSchedule(ctx context.Context, p *Pending, raw json.RawMessage) (s store.Schedule, err error) {
 	var a scheduleArgs
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.DisallowUnknownFields()
-	if err := d.Decode(&a); err != nil {
+	if err := decodeOnly(raw, &a); err != nil {
 		return s, err
 	}
 	if a.Name = store.Line(a.Name, 80); a.Name == "" {
@@ -103,18 +100,19 @@ func (l *live) previewSchedule(ctx context.Context, p *Pending, raw json.RawMess
 	l.mu.Unlock()
 	s = store.Schedule{Kind: "ask", Name: a.Name, Project: repo, Body: a.Say, Model: model, Every: a.Every}
 	if len(a.Task) > 0 {
-		task, err := parseTask(a.Task)
-		if err != nil {
+		var task taskArgs
+		if err := decodeOnly(a.Task, &task); err != nil {
 			return s, err
 		}
 		if task.Repo != "" || len(task.Words) > 0 {
 			return s, lang.Errorf("task에 repo와 human_words를 넣지 않음. 프로젝트는 repo에 적는다")
 		}
 		task.Repo = repo
-		if err := l.previewTask(ctx, p, &task); err != nil {
+		p.Tasks = l.previewTasks(ctx, []taskArgs{task})
+		if err := p.Tasks[0].refused; err != nil {
 			return s, err
 		}
-		s.Kind, s.Project, s.Model = "task", task.Repo, config.ChatTarget{}
+		s.Kind, s.Project, s.Model = "task", p.Tasks[0].Spec.Repo, config.ChatTarget{}
 	}
 	next, err := l.checkSchedule(ctx, &s)
 	p.Schedule = &Schedule{Schedule: s, Next: next}

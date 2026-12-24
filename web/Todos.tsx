@@ -3,17 +3,19 @@ import { Icon, IconButton } from './icons'
 import { OrderHandle, reordered } from './SettingsControls'
 import { conversationEndpoint, errorText, request } from './api'
 import type { Todo } from './conversation'
-import { oneLine } from './Secret'
+import { oneLine, withSecrets } from './Secret'
 import { say } from './text'
 import { toast } from './Toast'
 
-export function Todos({id,items,refresh,jump}: {id:string; items:Todo[]; refresh:()=>void; jump:(seq:number)=>void}) {
+export function Todos({id,items,refresh,jump,write}: {id:string; items:Todo[]; refresh:()=>void; jump:(seq:number)=>void; /** Puts words in the message box. */ write:(text:string)=>void}) {
   const [draft,setDraft] = useState(items)
   const writing = useRef(false)
   const queued = useRef<Todo[] | null>(null)
   const unsaved = useRef(false)
   const [error,setError] = useState('')
   const [added,setAdded] = useState('')
+  // The bodies of those to do as Tasks, while the person picks them.
+  const [picked,setPicked] = useState<string[]>()
   const latest = useRef(draft)
   latest.current=draft
   useEffect(() => {if (!unsaved.current) setDraft(items)},[items])
@@ -42,7 +44,16 @@ export function Todos({id,items,refresh,jump}: {id:string; items:Todo[]; refresh
     void save(draft.filter((_,j) => j!==i))
     toast(say('할 일을 지웠습니다'),() => save(latest.current.toSpliced(i,0,draft[i])))
   }
+  if (picked) {
+    const chosen = draft.filter(t => t.status!=='done' && picked.includes(t.body)).map(t => t.body)
+    return <div className="pbody"><div className="todo-pick"><b>{say('{n}개 골랐습니다',{n:chosen.length})}</b>
+      {chosen.length>0 && <button type="button" className="btn picked" onClick={() => {setPicked(undefined); write(say('할 일 가운데 다음을 저마다 Task로 등록해 줘:')+'\n'+chosen.map(body => '- '+body).join('\n'))}}>{say('Task로 돌리기({n}개)',{n:chosen.length})}</button>}
+      <IconButton name="close" label={say('고르기 끝내기')} onClick={() => setPicked(undefined)}/></div>
+      <ol className="todo-list">{draft.map((t,i) => <li key={i}><label><input type="checkbox" disabled={t.status==='done'} checked={t.status!=='done' && picked.includes(t.body)}
+        onChange={e => setPicked(e.target.checked ? [...picked,t.body] : picked.filter(body => body!==t.body))}/><span>{withSecrets(t.body)}</span></label></li>)}</ol></div>
+  }
   return <div className="pbody">
+    {id && draft.some(t => t.status!=='done' && t.body.trim()) && <div className="todo-pick"><button type="button" className="btn" onClick={() => setPicked([])}>{say('고르기')}</button></div>}
     <ol className="todo-list">{draft.map((t,i) => <li key={i} data-order-row>
       <OrderHandle label={say('할 일 {n} 순서 변경', {n: i+1})} index={i} count={draft.length} move={move}/>
       <label><input type="checkbox" aria-label={say('{body} 완료', {body: oneLine(t.body)})} checked={t.status==='done'} onChange={() => save(draft.map((x,j) => i===j ? {...x,status:x.status==='done' ? 'todo' : 'done'} : x))}/>

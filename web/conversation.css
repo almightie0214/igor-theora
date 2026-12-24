@@ -400,6 +400,23 @@
 .planned>div{display:grid;grid-template-columns:72px minmax(0,1fr);gap:0 10px}
 .planned dt{color:var(--muted)}
 .planned dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.registering{margin:4px 0 8px}
+.registering>div{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;min-height:32px;border-top:1px solid var(--line)}
+.registering input{flex:none;margin:0;accent-color:var(--accent)}
+.registering button{flex:1;min-width:0;padding:4px 0;border:0;overflow:hidden;background:none;color:var(--ink);font:inherit;text-align:start;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.registering button:hover{text-decoration:underline}
+.registering small{color:var(--muted);font-size:12px}
+.registering p{flex-basis:100%;margin:0 0 6px 24px;white-space:pre-wrap;overflow-wrap:anywhere}
+.registering p,.registration-spec .refused{color:var(--err);font-size:12px}
+.registration-spec .refused{white-space:pre-wrap}
+/* However many Tasks there are, the answers stay in sight. */
+.permit .card-acts{position:sticky;bottom:0;background:var(--raised)}
+.permit summary{padding-block:4px;color:var(--soft);cursor:pointer}
+.todo-pick{display:flex;align-items:center;justify-content:flex-end;gap:8px;min-height:36px}
+.todo-pick b{flex:1;font-weight:600}
+.todo-list label span{overflow-wrap:anywhere}
+.todo-list li:has(input:disabled){opacity:.5}
+@media (max-width:759.98px){.registering>div{min-height:44px}.registering button{min-height:44px}.registering input{width:22px;height:22px}.todo-pick{min-height:44px}}
 .registration-spec{overflow-wrap:anywhere;line-height:1.65;max-width:46em}
 .registration-spec h3{font-size:15px;font-weight:600;margin:20px 0 6px}
 .registration-spec h3:first-child{margin-top:0}

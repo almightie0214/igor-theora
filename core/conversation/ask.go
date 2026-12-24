@@ -14,34 +14,28 @@ import (
 	"github.com/almightie0214/igor-theora/core/linediff"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/store"
-	"github.com/almightie0214/igor-theora/core/taskloop"
 )
 
 type Pending struct {
-	Scope        string             `json:"scope,omitempty"`
-	Kind         string             `json:"kind"`
-	Questions    []Question         `json:"questions,omitempty"`
-	ID           string             `json:"id"`
-	Action       string             `json:"action"`
-	Target       string             `json:"target"`
-	Rule         *permission.Rule   `json:"rule"`
-	Tool         string             `json:"tool"`
-	Name         string             `json:"name,omitempty"`
-	Keep         string             `json:"keep,omitempty"`    // how long it can be allowed: conversation or always
-	Request      string             `json:"request,omitempty"` // a shell command with all it was given, who runs it and where it may write, known when it comes again
-	Summary      string             `json:"summary"`
-	Reason       string             `json:"reason,omitempty"`
-	Stdin        string             `json:"stdin,omitempty"`
-	Env          map[string]string  `json:"env,omitempty"`
-	Dir          string             `json:"dir,omitempty"`
-	Spec         *taskloop.Task     `json:"spec,omitempty"`
-	Schedule     *Schedule          `json:"schedule,omitempty"` // to make, of the Task of Spec if there is one
-	Words        []int              `json:"human_words,omitempty"`
-	ContractName string             `json:"contract_name,omitempty"`
-	GateText     string             `json:"gate_text,omitempty"`
-	ContractText string             `json:"contract_text,omitempty"`
-	RepoInit     *taskloop.RepoInit `json:"repo_init,omitempty"`
-	contractID   string
+	Scope     string            `json:"scope,omitempty"`
+	Kind      string            `json:"kind"`
+	Questions []Question        `json:"questions,omitempty"`
+	ID        string            `json:"id"`
+	Action    string            `json:"action"`
+	Target    string            `json:"target"`
+	Rule      *permission.Rule  `json:"rule"`
+	Tool      string            `json:"tool"`
+	Name      string            `json:"name,omitempty"`
+	Keep      string            `json:"keep,omitempty"`    // how long it can be allowed: conversation or always
+	Request   string            `json:"request,omitempty"` // a shell command with all it was given, who runs it and where it may write, known when it comes again
+	Summary   string            `json:"summary"`
+	Reason    string            `json:"reason,omitempty"`
+	Stdin     string            `json:"stdin,omitempty"`
+	Env       map[string]string `json:"env,omitempty"`
+	Dir       string            `json:"dir,omitempty"`
+	Tasks     []Registration    `json:"tasks,omitempty"`
+	Schedule  *Schedule         `json:"schedule,omitempty"`    // to make, of the Task of Tasks if there is one
+	Words     []int             `json:"human_words,omitempty"` // that the Tasks rest on, which counts them as registered
 	// Change is what a file tool would do, and Judge the scores that led to the question. Only the open card shows them.
 	Change *linediff.Change `json:"change,omitempty"`
 	Judge  *judge.Ruling    `json:"judge,omitempty"`
@@ -60,6 +54,7 @@ type Answer struct {
 	Answers  map[string][]string         `json:"answers,omitempty"`
 	Files    map[string][]store.WordFile `json:"files,omitempty"` // by question, attached before with AttachToAsk
 	Decision string                      `json:"decision"`
+	Skip     []int                       `json:"skip,omitempty"` // the Tasks of the card that the person took out
 	Reason   string                      `json:"reason,omitempty"`
 	Rule     *permission.Rule            `json:"rule,omitempty"`
 	Mode     string                      `json:"mode,omitempty"`     // to begin the plan in
@@ -218,7 +213,7 @@ func (l *live) answerPermission(p *Pending, a Answer) error {
 	var output string
 	switch a.Decision {
 	case "allow_once":
-		if err := p.approveTask(a); err != nil {
+		if err := p.approveTasks(a); err != nil {
 			return err
 		}
 	case "deny":
@@ -237,13 +232,4 @@ func (l *live) answerPermission(p *Pending, a Answer) error {
 		*p.under = l.boundsLocked()
 	}
 	return l.finishAsk(a.Decision, map[string]any{"reason": a.Reason, "rule": a.Rule}, askResult{text: output})
-}
-
-func (p *Pending) approveTask(a Answer) error {
-	if p.Spec != nil && a.Controls != nil {
-		if err := p.Spec.SetControls(a.Controls); err != nil {
-			return err
-		}
-	}
-	return nil
 }

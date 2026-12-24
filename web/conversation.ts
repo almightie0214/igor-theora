@@ -68,23 +68,30 @@ export interface Question {
   header: string; question: string; multiSelect?: boolean
   options: {label: string; description: string; preview?: string}[]
 }
+/** A Task on a card that asks to register it. */
+export interface Registration {
+  // Go sends an empty list as null.
+  spec: {controls?: import('./api').Controls; repo: string; title: string; outcome: string; criteria: {text: string; verify: string}[] | null; out_of_scope: string[] | null; constraints: string[] | null; base: string; design?: string[] | null}
+  human_words?: number[]; contract_name?: string; contract_text?: string; gate_text?: string
+  repo_init?: {folder: string; files: number; bytes: number; steps: string[]}
+  /** Why it cannot be registered, while others of the card can. */
+  refused?: string
+}
 export interface Pending {
   kind: AskKind; questions?: Question[]
   id: string; action: string; target: string; tool: string; rule: Rule | null; summary: string
   /** What a permission ask is for, in words; a question has none. */
   name?: string
-  // Go sends an empty list as null.
-  spec?: {controls?: import('./api').Controls; repo: string; title: string; outcome: string; criteria: {text: string; verify: string}[] | null; out_of_scope: string[] | null; constraints: string[] | null; base: string; design?: string[] | null}
   /** stdin: what a command reads, which can be a whole script. */
-  human_words?: number[]; reason?: string; stdin?: string; env?: Record<string,string>; dir?: string; scope?: string
+  reason?: string; stdin?: string; env?: Record<string,string>; dir?: string; scope?: string
   /** How long it can be allowed; without it only this once. */
   keep?: 'conversation' | 'always'
   /** What a file tool would change, and the scores that led to the question. */
   change?: {added: number; deleted: number; patch?: string; truncated?: boolean}; judge?: ToolCall['judge']
-  contract_name?: string; contract_text?: string; gate_text?: string
-  /** What it asks to make, of the Task of spec if there is one. */
+  /** The Tasks that it asks to register. */
+  tasks?: Registration[]
+  /** What it asks to make, of the Task of tasks if there is one. */
   schedule?: Schedule
-  repo_init?: {folder: string; files: number; bytes: number; steps: string[]}
 }
 /** step: the blocked call this lets pass, when no card asked. A decision of lapsed after it ended that before the call came again. */
 export interface Answer {id: string; decision: string; reason?: string; answers?: Record<string,string[]>; seq?: number; rule?: Rule | null; step?: number; /** Where the plan began. */ conversation?: string}

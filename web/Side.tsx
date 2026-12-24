@@ -225,6 +225,8 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
     if (phone) navigate(route.side, {open: false})
     else toBox()
   }
+  // The box is under the panel on a phone.
+  const write = (text: string) => { void take({text}); if (phone) navigate(route.side, {open: false}) }
   useSeen(around.visible && used ? [!(phone && (panel.open || around.drawer)) && !around.big && view?.id, openTask && !panel.card && !around.zen && openTask, lowTask && !around.zen && lowTask, !panel.card && !around.zen && front?.chat, !around.zen && low?.chat] : [], attention, around.seenError)
   const refresh = () => { around.refresh(); refreshChat() }
   // A file or the changes are read again only when the conversation may have changed files:
@@ -260,7 +262,7 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   const failed = error || detail.error, compared = comparedWith(around.conversations, view).length
   const unknown = around.listed && !(conv ? around.conversations : allTasks).some(i => i.id === (conv || route.id))
   const part = (at: Screen | undefined, {data, error}: Partial<ReturnType<typeof useDetail>>, card?: CardContent) => <SidePanel around={around} view={view} tasks={tasks} front={at} low={!!at && at === low}
-    detail={data} detailError={error} card={card} shells={shells} chatVersion={version} agentsVersion={agentsVersion} filesVersion={filesVersion} reviewVersion={reviewVersion} commented={commented} addComment={addComment} mention={mention}
+    detail={data} detailError={error} card={card} shells={shells} chatVersion={version} agentsVersion={agentsVersion} filesVersion={filesVersion} reviewVersion={reviewVersion} commented={commented} addComment={addComment} mention={mention} write={write}
     navigate={navigate} openFile={openFile} shellLines={panel.shellLines} swap={swap} toChat={toChat} jumpToWord={seq => jumpTo('word-' + seq, true)} visual={visualActions}
     archive={() => around.archive('task', at!.id)} refresh={refresh} asking={asking} models={models}/>
   return <PictureComments value={onPicture}><Pane {...pane} ref={root}>

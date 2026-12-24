@@ -175,12 +175,16 @@ func (e *Engine) snapshot(c *store.Conversation) (*Pending, []StreamPart, Progre
 	defer l.mu.Unlock()
 	c.SandboxPending = l.pending == nil && l.exec != nil && l.exec.starting != nil
 	pending := l.pending
-	if pending != nil && pending.Spec != nil {
-		// Approval replaces the controls on the live specification. Readers
-		// keep an independent struct and the immutable values from this instant.
+	if pending != nil && len(pending.Tasks) > 0 {
+		// Approval replaces the controls on the live specifications. Readers
+		// keep independent structs and the immutable values from this instant.
 		pending = new(*pending)
-		pending.Spec = new(*pending.Spec)
-		pending.Spec.Controls = slices.Clone(pending.Spec.Controls)
+		pending.Tasks = slices.Clone(pending.Tasks)
+		for i, r := range pending.Tasks {
+			r.Spec = new(*r.Spec)
+			r.Spec.Controls = slices.Clone(r.Spec.Controls)
+			pending.Tasks[i] = r
+		}
 	}
 	now := l.progress
 	now.Tokens = l.turn.NewInput + l.turn.Output

@@ -117,14 +117,16 @@ func stepTarget(kind string, call codex.Item) string {
 			return s
 		}
 	}
-	// One Codex edit can change several files.
-	var changes []struct{ Path string }
-	_ = json.Unmarshal(args["changes"], &changes)
-	paths := make([]string, len(changes))
-	for i, c := range changes {
-		paths[i] = c.Path
+	// One Codex edit can change several files, and one registration be of several Tasks.
+	var names []string
+	for _, key := range []string{"changes", "tasks"} {
+		var many []struct{ Path, Title string }
+		_ = json.Unmarshal(args[key], &many)
+		for _, one := range many {
+			names = append(names, cmp.Or(one.Path, one.Title))
+		}
 	}
-	return strings.Join(paths, ", ")
+	return strings.Join(names, ", ")
 }
 
 // started notes a call the session is about to run.

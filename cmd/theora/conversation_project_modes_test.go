@@ -329,7 +329,7 @@ func proposeOtherRepo(repo string) codex.Response {
 	if repo != "" {
 		args = append(args, "repo", repo, "deny_read", []string{"private"})
 	}
-	return testdir.CallReply("task_add", args...)
+	return testdir.Reply(taskAdd(args...))
 }
 
 func (c repoInitChat) checkOtherRepoRefusals(req chatRequest, start, file, home string) chatRequest {
@@ -365,8 +365,8 @@ func (c repoInitChat) approveOtherRepo(req chatRequest, given, repo, word string
 	judge.reply <- testdir.CallReply("verdict", "missing", []string{})
 	ask := taskApprovalCard(c.testConsole, c.events, c.path, "Contract "+filepath.Base(repo))
 	repo = fileio.NormalizedPath(repo)
-	p := c.view(c.path).Pending
-	if p.Spec == nil || p.Spec.Repo != repo || !slices.Equal(p.Spec.DenyRead, []string{filepath.Join(repo, "private")}) {
+	p := c.view(c.path).Pending.Tasks[0]
+	if p.Spec.Repo != repo || !slices.Equal(p.Spec.DenyRead, []string{filepath.Join(repo, "private")}) {
 		t.Fatalf("registration card for %s: %+v", given, p.Spec)
 	}
 	if init != (p.RepoInit != nil) || p.RepoInit != nil && p.RepoInit.Folder != repo {
@@ -469,8 +469,8 @@ func (c repoInitChat) resultFor(want string) string {
 func (c repoInitChat) propose(word string) {
 	c.t.Helper()
 	c.sendMessage(c.path, word)
-	receive(c.t, c.provider, c.events, word).reply <- testdir.CallReply("task_add", "title", "Index publication", "base", repoInitBranch,
-		"outcome", "Publish the index", "criteria", []map[string]string{{"text": "The index is complete", "verify": "review"}}, "out_of_scope", []string{"Editing chapters"})
+	receive(c.t, c.provider, c.events, word).reply <- testdir.Reply(taskAdd("title", "Index publication", "base", repoInitBranch,
+		"outcome", "Publish the index", "criteria", []map[string]string{{"text": "The index is complete", "verify": "review"}}, "out_of_scope", []string{"Editing chapters"}))
 }
 
 func (c repoInitChat) ask() string {
@@ -596,7 +596,7 @@ func (c repoInitChat) checkPreview() {
 		files++
 		size += len(target)
 	}
-	setup := c.view(c.path).Pending.RepoInit
+	setup := c.view(c.path).Pending.Tasks[0].RepoInit
 	if setup == nil || !strings.EqualFold(setup.Folder, c.repo) || setup.Files != files || setup.Bytes != int64(size) ||
 		!slices.Equal(setup.Steps, []string{"이 폴더에 git 저장소를 만듦 (git init, 브랜치 publication)", stage, "원격은 만들지 않음 · push하지 않음"}) {
 		c.t.Fatalf("repository preview: %+v", setup)

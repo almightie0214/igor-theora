@@ -18,7 +18,8 @@ import (
 //go:embed design.md
 var designContract string
 
-func (l *live) reviewDesign(ctx context.Context, a *taskArgs) error {
+// reviewDesign has a model look for what the specification leaves open. Its folder is its own, for several are looked at together.
+func (l *live) reviewDesign(ctx context.Context, folder string, a *taskArgs) error {
 	if !slices.ContainsFunc(a.OutOfScope, func(s string) bool { return strings.TrimSpace(s) != "" }) {
 		return lang.Errorf("out_of_scope에 하지 않을 일을 하나 이상 적어야 함")
 	}
@@ -45,7 +46,7 @@ func (l *live) reviewDesign(ctx context.Context, a *taskArgs) error {
 	}
 	var missing []string
 	s := session.Session{Provider: judge, Contract: designContract, Brief: string(brief), Tools: session.Tools{Harness: []session.HarnessTool{verdictTool(&missing)}}}
-	if err := l.runIsolated(ctx, "design-review", filepath.Join(l.c.Dir, "readers", "judges"), s); err != nil {
+	if err := l.runIsolated(ctx, "design-review", filepath.Join(l.c.Dir, "readers", "judges", folder), s); err != nil {
 		return lang.Errorf("설계 판정 실패: %w", err)
 	}
 	if len(missing) > 0 {

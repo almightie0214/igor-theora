@@ -9,8 +9,25 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-func taskProposal() codex.Response {
-	return testdir.CallReply("task_add", "title", "Index publication", "base", "main", "outcome", "Publish the index", "criteria", []map[string]string{{"text": "The index is complete", "verify": "review"}}, "out_of_scope", []string{"Editing chapters"})
+// taskAdd asks to register one Task of the fields.
+func taskAdd(fields ...any) codex.Item {
+	return testdir.Call("task_add", "tasks", []any{taskSpec(fields...)})
+}
+
+func taskSpec(fields ...any) map[string]any {
+	spec := map[string]any{}
+	for i := 0; i < len(fields); i += 2 {
+		spec[fields[i].(string)] = fields[i+1]
+	}
+	return spec
+}
+
+func taskProposal(more ...string) codex.Response {
+	var tasks []any
+	for _, title := range append([]string{"Index publication"}, more...) {
+		tasks = append(tasks, taskSpec("title", title, "base", "main", "outcome", "Publish the index", "criteria", []map[string]string{{"text": "The index is complete", "verify": "review"}}, "out_of_scope", []string{"Editing chapters"}))
+	}
+	return testdir.CallReply("task_add", "tasks", tasks)
 }
 
 // Behavior 19: asking for work with an incomplete specification brings a question about the missing criterion before approval.

@@ -11,21 +11,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
-	"github.com/almightie0214/igor-theora/core/taskloop"
 )
-
-type taskArgs struct {
-	taskloop.Task
-	Words []int `json:"human_words"`
-}
-
-func parseTask(raw json.RawMessage) (taskArgs, error) {
-	var a taskArgs
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.DisallowUnknownFields()
-	err := d.Decode(&a)
-	return a, err
-}
 
 type toolArgs struct {
 	ID, Text string
@@ -68,14 +54,7 @@ func object(props map[string]any, required ...string) map[string]any {
 func (l *live) tools() []session.HarnessTool {
 	str := map[string]string{"type": "string"}
 	withID := map[string]any{"id": str}
-	criterion := object(map[string]any{"text": str, "verify": map[string]any{"type": "string", "enum": []string{"auto", "review"}}}, "text", "verify")
-	props := map[string]any{"title": map[string]any{"type": "string", "maxLength": 80, "description": "한 줄 제목"}, "outcome": str, "base": str, "criteria": array(criterion), "human_words": array(map[string]string{"type": "integer"})}
-	props["repo"] = map[string]string{"type": "string", "description": "Task를 등록할 프로젝트의 폴더. 생략하면 대화의 프로젝트 폴더다. 그 폴더가 속한 git 저장소에 등록한다. 상대 경로는 프로젝트 폴더 기준이다."}
-	for _, k := range []string{"out_of_scope", "constraints", "deny_read", "design"} {
-		props[k] = array(str)
-	}
-	props["exclude"] = map[string]any{"type": "array", "items": str, "description": "작업 폴더 맨 위부터의 경로. `.gitignore`가 무시하는 경로는 이미 빠지므로 적지 않는다."}
-	ts := []session.HarnessTool{l.questionTool(), l.planTool(), l.pastTool(), harness("task_add", "확인한 명세와 사람 원문으로 Task를 등록하고 실행한다.\nGit 저장소가 아니면 base는 만들 브랜치 이름(보통 main)이다.", props, []string{"title", "outcome", "base", "criteria", "out_of_scope"}, l.addTask), l.scheduleTool()}
+	ts := []session.HarnessTool{l.questionTool(), l.planTool(), l.pastTool(), l.taskTool(), l.scheduleTool()}
 	todo := object(map[string]any{"body": str, "status": map[string]any{"type": "string", "enum": []string{"todo", "doing", "done"}}, "source_seq": map[string]string{"type": "integer"}}, "body", "status")
 	for _, t := range []struct {
 		name, description string
@@ -162,21 +141,6 @@ func (l *live) visualTools() []session.HarnessTool {
 }
 func (l *live) todo(_ context.Context, a toolArgs) (string, error) {
 	return "할 일 목록을 저장함", l.Store.SetTodos(l.c.ID, a.Items, false)
-}
-func (l *live) addTask(ctx context.Context, _ json.RawMessage) (string, error) {
-	a := l.approvedTask
-	l.approvedTask = nil
-	if a == nil {
-		return "", lang.Errorf("승인된 Task가 없음")
-	}
-	id, err := l.Store.AddConversationTask(l.c.ID, a.Repo, a.Base, a.StoredSpec(), a.Words)
-	if err != nil {
-		return "", err
-	}
-	if err = l.RunTask(ctx, id); err != nil {
-		return "", lang.Errorf("%s 등록, 실행 실패: %w", id, err)
-	}
-	return id + " 등록, 실행 시작", nil
 }
 func (l *live) tell(_ context.Context, a toolArgs) (string, error) {
 	if strings.TrimSpace(a.Text) == "" {

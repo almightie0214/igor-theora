@@ -1,7 +1,6 @@
 package conversation
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"crypto/rand"
@@ -20,7 +19,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
-	"github.com/almightie0214/igor-theora/core/taskloop"
 )
 
 func (e *Engine) target(call codex.Item, p *Pending) (string, string, error) {
@@ -149,7 +147,7 @@ func (l *live) permitNow(ctx context.Context, call codex.Item, aid session.Aid) 
 	}
 	switch call.Name {
 	case "task_add":
-		return l.permitTask(ctx, p, json.RawMessage(call.Arguments))
+		return l.permitTasks(ctx, p, json.RawMessage(call.Arguments))
 	case "schedule_add":
 		return l.permitSchedule(ctx, p, json.RawMessage(call.Arguments))
 	}
@@ -207,8 +205,16 @@ func (l *live) describe(p *Pending) {
 	case p.Schedule != nil:
 		p.Name = name + " · " + p.Schedule.Name
 		return
-	case p.Spec != nil:
-		p.Name = name + " · " + p.Spec.Title
+	case len(p.Tasks) > 0:
+		p.Name = name + " · " + p.Tasks[0].Spec.Title
+		if more := len(p.Tasks) - 1; more > 0 {
+			p.Name = name + " · " + language.Say("%s 외 %d개", p.Tasks[0].Spec.Title, more)
+		}
+		for i, r := range p.Tasks {
+			if r.refused != nil {
+				p.Tasks[i].Refused = language.Error(r.refused)
+			}
+		}
 		return
 	case p.Action == "theora":
 		p.Name = name
@@ -291,158 +297,6 @@ func shellDirectory(project, dir string) string {
 		return resolved
 	}
 	return dir
-}
-
-func (l *live) permitTask(ctx context.Context, p Pending, args json.RawMessage) (string, error) {
-	l.approvedTask = nil
-	a, err := parseTask(args)
-	if err != nil {
-		return "error: " + err.Error(), nil
-	}
-	if err := l.previewTask(ctx, &p, &a); err != nil {
-		return "error: " + err.Error(), nil
-	}
-	if out, err := l.permitCall(ctx, p); out != "" || err != nil {
-		return out, err
-	}
-	if err := l.confirmTaskContract(ctx, p, a.Task); err != nil {
-		return "error: " + err.Error(), nil
-	}
-	l.approvedTask = &a
-	return "", nil
-}
-
-func (l *live) previewTask(ctx context.Context, p *Pending, a *taskArgs) error {
-	if a.Controls != nil {
-		return lang.Errorf("Task 통제 설정은 사용자만 지정할 수 있습니다")
-	}
-	if err := a.SetDefaults(l.Home); err != nil {
-		return err
-	}
-	path := cmp.Or(a.Repo, l.c.Project)
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(l.c.Project, path)
-	}
-	root, branch, err := l.resolveProject(ctx, path)
-	if err != nil {
-		return err
-	}
-	a.Repo = root
-	for i, path := range a.DenyRead {
-		if !filepath.IsAbs(path) {
-			a.DenyRead[i] = filepath.Join(root, path)
-		}
-	}
-	if branch == "" {
-		protected, err := l.protectedPaths(root)
-		if err != nil {
-			return err
-		}
-		if len(protected) != 0 {
-			return lang.Errorf("프로젝트 안에 보호 경로가 있어 저장소를 만들 수 없음 (예: %s)", protected[0])
-		}
-		p.RepoInit, err = a.PlanRepoInit(ctx)
-		if err != nil {
-			return err
-		}
-	}
-	if err := a.Prepare(ctx, func(path string) ([]byte, error) { return l.readDesign(ctx, path) }, p.RepoInit != nil); err != nil {
-		return err
-	}
-	if err := p.loadRegistration(ctx, a.Task); err != nil {
-		return err
-	}
-	if err := l.reviewDesign(ctx, a); err != nil {
-		return err
-	}
-	p.Spec, p.Words = &a.Task, a.Words
-	return nil
-}
-
-func (p *Pending) loadRegistration(ctx context.Context, a taskloop.Task) error {
-	missing := lang.Errorf("base %s에 프로젝트 계약(AGENTS.md 또는 CLAUDE.md)이 없음. 사람과 계약(언어, 구조, 빌드·검사 명령, 코드 스타일, 관례)을 정해 AGENTS.md로 base에 커밋한 뒤 다시 등록", a.Base)
-	if p.RepoInit != nil {
-		missing = lang.Errorf("폴더 루트에 프로젝트 계약(AGENTS.md 또는 CLAUDE.md)이 없음. 사람과 계약(언어, 구조, 빌드·검사 명령, 코드 스타일, 관례)을 정해 AGENTS.md로 폴더 루트에 작성한 뒤 다시 등록")
-		var err error
-		p.ContractName, p.ContractText, p.contractID, err = localContract(a.Repo)
-		if err != nil {
-			return err
-		}
-		if p.ContractName != "" {
-			p.GateText, err = a.ReadFolderGate()
-			return err
-		}
-	} else {
-		reg, err := a.ReadRegistration(ctx, contractLimit+1, contractNames...)
-		if err != nil {
-			return err
-		}
-		if reg.ContractName != "" {
-			p.ContractName, p.contractID = reg.ContractName, reg.Contract.ID
-			p.ContractText, err = readContractPreview(bytes.NewReader(reg.Contract.Data))
-			if err != nil {
-				return err
-			}
-			p.GateText, err = reg.GateText(ctx)
-			return err
-		}
-	}
-	return missing
-}
-
-func (p Pending) confirmTaskDefinition(text string, err error) error {
-	if err != nil {
-		return lang.Errorf("승인 대기 중 바뀐 검사 정의를 읽지 못함. 확인한 뒤 다시 등록: %w", err)
-	}
-	if text != p.GateText {
-		return lang.Errorf("승인 대기 중 검사 정의가 바뀜. 확인한 뒤 다시 등록")
-	}
-	return nil
-}
-
-func (l *live) confirmTaskContract(ctx context.Context, p Pending, a taskloop.Task) error {
-	if p.RepoInit != nil {
-		name, _, id, err := localContract(a.Repo)
-		if err != nil {
-			return err
-		}
-		if name != p.ContractName || id != p.contractID {
-			return lang.Errorf("승인 대기 중 폴더의 프로젝트 계약이 바뀜. 확인한 뒤 다시 등록")
-		}
-		if err := p.confirmTaskDefinition(a.ReadFolderGate()); err != nil {
-			return err
-		}
-		if a.Repo == l.c.Folder {
-			if err := l.backupTurn(ctx); err != nil {
-				return err
-			}
-		}
-		l.projects.Lock()
-		defer l.projects.Unlock()
-		if err := l.stillLet(); err != nil {
-			return err
-		}
-		if err := p.RepoInit.Create(ctx); err != nil {
-			return err
-		}
-		reg, err := a.ReadRegistration(ctx, 0, p.ContractName)
-		if err != nil {
-			return err
-		}
-		if reg.ContractName == "" {
-			return lang.Errorf("첫 커밋에 프로젝트 계약 파일이 없음 (%s). Git 제외 규칙을 확인하고 계약을 커밋한 뒤 다시 등록", p.ContractName)
-		}
-		_, err = reg.GateText(ctx)
-		return err
-	}
-	reg, err := a.ReadRegistration(ctx, 0, contractNames...)
-	if err != nil {
-		return err
-	}
-	if reg.ContractName != p.ContractName || reg.Contract.ID != p.contractID {
-		return lang.Errorf("승인 대기 중 base의 프로젝트 계약이 바뀜. 확인한 뒤 다시 등록")
-	}
-	return p.confirmTaskDefinition(reg.GateText(ctx))
 }
 
 func (l *live) readDesign(ctx context.Context, path string) ([]byte, error) {
