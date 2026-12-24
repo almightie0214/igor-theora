@@ -112,13 +112,12 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 		"POST /api/conversations/{id}/steps/{event}/allow": a.open(byEvent(func(_ context.Context, id string, event int64) (any, error) {
 			return okResult(a.conversations.AllowStep(id, event))
 		})),
-		"POST /api/conversations/{id}/canvas":              a.look(a.putCanvas),
-		"PUT /api/conversations/{id}/canvas/{frame}":       a.look(a.placeFrame),
-		"POST /api/conversations/{id}/canvas/save":         a.look(a.saveCanvas),
-		"POST /api/conversations/{id}/turns/{seq}/restore": a.open(a.restoreTurn),
-		"POST /api/conversations/{id}/messages":            a.open(a.sendWord),
-		"PUT /api/conversations/{id}/words/{seq}":          a.open(a.changeDelivery),
-		"GET /api/conversations/{id}/compactions/{event}":  a.look(byEvent(a.conversations.Compacted)),
+		"POST /api/conversations/{id}/canvas":             a.look(a.putCanvas),
+		"PUT /api/conversations/{id}/canvas/{frame}":      a.look(a.placeFrame),
+		"POST /api/conversations/{id}/canvas/save":        a.look(a.saveCanvas),
+		"POST /api/conversations/{id}/messages":           a.onlyToWhatIsThere(a.sendWord),
+		"PUT /api/conversations/{id}/words/{seq}":         a.open(a.changeDelivery),
+		"GET /api/conversations/{id}/compactions/{event}": a.look(byEvent(a.conversations.Compacted)),
 		"GET /api/conversations/{id}/context": a.look(func(r *http.Request) (any, error) {
 			return a.conversations.ContextParts(r.Context(), r.PathValue("id"))
 		}),
@@ -150,6 +149,7 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 	a.findRoutes(mux)
 	a.placeRoutes(mux)
 	a.commitRoutes(mux)
+	a.rewindRoutes(mux)
 	a.reviewRoutes(mux)
 	mux.HandleFunc("GET /api/conversations/{id}/images/{name}", a.conversationImage)
 	mux.HandleFunc("GET /api/conversations/{id}/files/{name}", a.conversationFile)
@@ -257,14 +257,6 @@ func (a *consoleAPI) conversationAgents(r *http.Request) (any, error) {
 		Run        string             `json:"run"`
 		Background []conversation.Job `json:"background"`
 	}{agents, a.conversations.TerminalRun(), a.conversations.Background(id)}, nil
-}
-func (a *consoleAPI) restoreTurn(r *http.Request) (any, error) {
-	seq, err := strconv.Atoi(r.PathValue("seq"))
-	if err != nil || seq < 1 {
-		return nil, &apiError{400, lang.Errorf("잘못된 턴 순번")}
-	}
-	undo, err := a.conversations.RestoreTurn(r.Context(), r.PathValue("id"), seq)
-	return map[string]int{"undo": undo}, clientError(err)
 }
 func (a *consoleAPI) changeDelivery(r *http.Request) (any, error) {
 	seq, err := strconv.Atoi(r.PathValue("seq"))

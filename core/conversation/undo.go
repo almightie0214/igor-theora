@@ -269,7 +269,10 @@ func (e *Engine) bringCopyBack(ctx context.Context, c store.Conversation, u Undo
 			return ErrChangedSinceUndo
 		}
 	}
-	_, err = e.goBack(ctx, c, goingTo{list: list, copy: &kept, from: u})
+	if len(list) == 0 {
+		return os.ErrNotExist
+	}
+	_, err = e.goBack(ctx, c, goingTo{list: list, copy: &kept, from: u}, nil)
 	return err
 }
 

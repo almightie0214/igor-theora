@@ -4,7 +4,7 @@ import { IconButton as AstryxIconButton } from '@astryxdesign/core/IconButton'
 import {
   Plus, Terminal, Network, Folder, File, FileDown, Pin, PinOff, Folders, ListChecks, ListPlus, Pencil, GripVertical,
   Eye, EyeOff, Code, Expand, Download, LayoutDashboard, SquarePlus, Minus, Scan,
-  MessageSquare, Save, ArrowUp, SquarePen, ArrowRight, Undo2, Paperclip, Square,
+  MessageSquare, Save, ArrowUp, SquarePen, ArrowRight, Undo2, History, Paperclip, Square,
   Play, ChevronRight, ChevronLeft, ChevronDown, ChevronUp, RefreshCw, Copy, PanelRight,
   PanelLeft, X, Search, LogIn, Lock, Trash2, Settings,
   User, Box, Shield, Plug, Book, ChartColumn, SlidersHorizontal, Inbox,
@@ -23,7 +23,7 @@ const shapes = {
   todo: ListChecks, pencil: Pencil, grip: GripVertical, eye: Eye, eyeOff: EyeOff, code: Code,
   expand: Expand, dl: Download, canvas: LayoutDashboard, tocanvas: SquarePlus, minus: Minus,
   fit: Scan, comment: MessageSquare, save: Save, export: FileDown, send: ArrowUp, newc: SquarePen,
-  arrow: ArrowRight, undo: Undo2, clip: Paperclip, stop: Square, play: Play,
+  arrow: ArrowRight, undo: Undo2, rewind: History, clip: Paperclip, stop: Square, play: Play,
   chev: ChevronRight, left: ChevronLeft, down: ChevronDown, up: ChevronUp, refresh: RefreshCw,
   copy: Copy, panel: PanelRight, panelOn: PanelRightOn, side: PanelLeft, sideOn: PanelLeftOn, close: X, search: Search,
   login: LogIn, lock: Lock, trash: Trash2, gear: Settings,

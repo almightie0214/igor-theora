@@ -48,7 +48,7 @@ export function Working({view, last, navigate}: {view: View; last: string; navig
   // Stays open for the next command of the turn.
   const [open, setOpen] = useState(false)
   const {command, retry, thinking} = view, {think} = usePreferences()
-  const phase = view.sandbox_pending ? say('샌드박스 준비 중') : view.status === 'preparing' ? say('준비 중') : view.compacting ? say('컨텍스트 압축 중') : thinking ? say('생각 중') : say('작업 중')
+  const phase = view.sandbox_pending ? say('샌드박스 준비 중') : view.status === 'preparing' ? say('준비 중') : view.status === 'rewinding' ? say('되감는 중') : view.compacting ? say('컨텍스트 압축 중') : thinking ? say('생각 중') : say('작업 중')
   return <div className="working"><Busy/><div><VisibleClock active>
     <span className="working-time"><span role="status">{phase}</span>{view.working_since && <> · <WorkTime since={view.working_since}/></>}{!!view.tokens && ' · ' + say('토큰 {n}', {n: compact(view.tokens)})}</span>
     {retry ? <div className="now"><Icon name="refresh"/><RetryLine {...retry}/></div>

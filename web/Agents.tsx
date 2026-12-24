@@ -30,7 +30,7 @@ const readerOrder = ['reader', 'judge', 'design-review', 'review']
 /** The conversation's agents as a tree: background commands, reading models, then Tasks with their sessions. */
 function tree(view: View, data: Agents, open: (id: string) => boolean, chat: (call?: number) => void, go: (path: string) => void): Node {
   const assistant = data.roles.find(r => r.role === 'assistant')?.model || view.model.model
-  const busy = ['working', 'preparing', 'asking'].includes(view.status)
+  const busy = ['working', 'preparing', 'asking', 'rewinding'].includes(view.status)
   const node = (n: Partial<Node> & Pick<Node, 'key' | 'name' | 'sub'>): Node =>
     ({mark: '?', state: '', word: words[n.state || ''], kids: [], ...n})
   const jobs = data.background.map(j => {

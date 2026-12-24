@@ -237,6 +237,21 @@ CREATE TABLE IF NOT EXISTS stars (
     conversation_id TEXT NOT NULL REFERENCES conversations(id)
 );
 CREATE INDEX IF NOT EXISTS conversation_stars ON stars(conversation_id);
+-- What a person went back over, row by row as it was in events, under the event of their going back. It returns there when
+-- they take that back.
+CREATE TABLE IF NOT EXISTS rewound (
+    id INTEGER PRIMARY KEY NOT NULL,
+    rewind INTEGER NOT NULL,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id),
+    data TEXT,
+    sequence INTEGER NOT NULL,
+    recorded_at TEXT NOT NULL,
+    role TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    starred INTEGER NOT NULL,
+    UNIQUE (conversation_id, sequence)
+);
 -- What was said in archived conversations, so that it is found without opening the archives.
 CREATE TABLE IF NOT EXISTS archived_texts (
     event_id INTEGER PRIMARY KEY NOT NULL,

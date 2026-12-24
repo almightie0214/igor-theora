@@ -95,10 +95,11 @@ export interface Spent {provider?: string; model?: string; effort?: string; ms: 
 export interface GrantRequest {ticket: string; path: string; tree: boolean}
 export interface Answering {provider: string; model: string; account: string}
 /** Why the conversation stopped: how a model request failed, and the accounts that could not answer. */
-export interface Failure {kind?: string; accounts?: {provider: string; account: string; kind: string; opens_at?: string}[]}
+export interface Failure {kind?: string; accounts?: {provider: string; account: string; kind: string; opens_at?: string}[]; /** What brings back the files that were being put back. */ undo?: number}
 export interface Item {
   starred?: boolean
-  restorable?: boolean; file_restore?: boolean
+  /** A word that began a turn, to which the person can go back. */
+  starts?: boolean
   id: number; kind: string; text?: string; looking?: string; seq?: number; images?: string[]; files?: {name: string; url: string}[]; task?: string; recorded_at: string
   grants?: GrantRequest[]; message_id?: number; delivered_at?: string; withdrawn?: boolean; calls?: ToolCall[]; data?: Pending | Answer
   /** The end of a turn. */
@@ -107,6 +108,8 @@ export interface Item {
   compacted?: {from: number; to?: number}
   /** Another account answered. kind says why the one before could not, and window which of its limits was full. */
   switched?: {from: Answering; to: Answering; kind?: string; window?: string}
+  /** The person went back over what stood here: so many of their words, with files put back. undo: the copy of what those held. open: it can be undone. */
+  rewound?: {words: number; files: number; undo?: number; open?: boolean}
 }
 export interface Todo {body: string; status: 'todo' | 'doing' | 'done'; source_seq?: number}
 /** A turn that changed files; its backup holds them as they were before. */
@@ -130,6 +133,8 @@ export interface View extends LiveConversation {
   /** What the last request took in, what its model can take and where Theora compacts. Missing when not known. */
   context?: {tokens: number; window: number; limit: number}
   items: Item[]; tasks: Task[]; todos: Todo[]; pending: Pending | null; stream: StreamPart[]; turns: TurnStart[]
+  /** The last time the person went back: the message box holds other words after that, and after it is undone. */
+  rewind?: number
   /** How many things the person let this conversation do. */
   allowed: number
   /** How many frames the conversation's canvas holds, and its revision, which changes with every put or removal. */

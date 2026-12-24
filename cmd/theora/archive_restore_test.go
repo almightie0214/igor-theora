@@ -40,6 +40,12 @@ func TestConsoleOpenArchive(t *testing.T) {
 		}
 		return kept
 	}
+	// So are the words that the person went back over.
+	events := c.events(t.Context(), "")
+	c.sendMessage(path, "Read it again")
+	(&chatSession{testConsole: c, events: events, path: path}).chatFinish("Read it again")
+	back := c.goBack(path, startedTurn(t, c.view(path), "Read it again"), "both", 200)
+	attached = append(attached, fmt.Sprintf("%s/rewound/%d", path, back.Rewind))
 	// Words not sent yet, in the box and aside, are kept too.
 	proof := c.attach(path, codex.File{Name: "proof.txt", Data: []byte("Second proof\n")})
 	unsent := c.call("PUT", path+"/drafts", map[string]any{"input": map[string]string{"text": "Is the"}, "stash": map[string]any{"text": "Compare it with this proof", "files": proof}}, 200)
@@ -94,10 +100,21 @@ func TestConsoleOpenArchive(t *testing.T) {
 	if got := c.call("GET", path+"/drafts", nil, 200); !bytes.Equal(got, unsent) {
 		t.Fatalf("restored words not sent: %s, want %s", got, unsent)
 	}
-	for _, pack := range []string{chatPack, taskPack} {
-		if _, err = os.Stat(pack); !errors.Is(err, os.ErrNotExist) {
+	checkPacksGone(t, c, path, chatPack, taskPack)
+}
+
+// checkPacksGone checks that what was opened has no pack any more, and that a conversation leaves nothing once it is deleted.
+func checkPacksGone(t *testing.T, c *testConsole, path string, packs ...string) {
+	t.Helper()
+	for _, pack := range packs {
+		if _, err := os.Stat(pack); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("pack after restore %s: %v", pack, err)
 		}
+	}
+	c.call("POST", path+"/archive", nil, 200)
+	c.call("POST", "/api/archives/delete", map[string][]string{"ids": {filepath.Base(path)}}, 200)
+	if n := policyRows(t, policyDB(t, c.home), "SELECT count(*) FROM rewound"); n != 0 {
+		t.Fatalf("rows of a deleted conversation: %d", n)
 	}
 }
 

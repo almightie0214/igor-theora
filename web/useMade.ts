@@ -9,7 +9,7 @@ interface Overview { made: Made[]; pages: string[] }
 
 /** Reads it once, and again when a turn has ended. */
 export function useMade(view: View) {
-  const working = view.status === 'working' || view.status === 'preparing' || view.status === 'asking', was = useRef(working), ended = useRef(0)
+  const working = ['working', 'preparing', 'asking', 'rewinding'].includes(view.status), was = useRef(working), ended = useRef(0)
   if (was.current && !working) ended.current++
   was.current = working
   return useRead<Overview>(conversationEndpoint(view.id) + '/overview', ended.current)

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { conversationEndpoint, request, statusOf } from './api'
+import type { Back } from './rewind'
 import { say } from './text'
 import { toast } from './Toast'
 
@@ -23,18 +24,19 @@ export async function bringBack(conversation: string, undo: Undo, sure = false) 
   const {n, path} = undo
   try { await request(conversationEndpoint(conversation) + '/undo/' + n, {sure}) } catch (e) {
     if (path || sure || statusOf(e) !== 409) throw e
-    return askToBring({conversation, undo})
+    return ask({conversation, undo})
   }
   toast(path ? say('되살렸습니다 · {file}', {file: nameOf(path)}) : say('파일을 되살렸습니다'))
 }
 export const undoName = ({path, line, turn}: Undo) => path ? nameOf(path) + (line ? ':' + line : '')
   : turn ? say('턴 {t} 전으로 되돌리기 전의 파일', {t: turn}) : say('되살리기 전의 파일')
 
-/** Files that are to come back though they changed since. */
-export interface Asked { conversation: string; undo: Undo }
+/** What the person decides on in a window first: files that are to come back though they changed since, with the row of the
+ * conversation that comes back with them, or a turn to go back to. */
+export type Asked = {conversation: string} & ({undo: Undo; row?: number} | Back)
 let asked: Asked | undefined
 const listeners = new Set<() => void>()
-export function askToBring(next?: Asked) {
+export function ask(next?: Asked) {
   asked = next
   listeners.forEach(listener => listener())
 }

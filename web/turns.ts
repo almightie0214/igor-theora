@@ -14,14 +14,15 @@ export function turnRows(items: Item[], words: WordOutline[], hideThoughts: bool
   for (const it of items) {
     const item = hideThoughts && it.calls ? {...it, calls: it.calls.filter(c => c.kind !== 'think')} : it
     if (item.calls && !item.calls.length) continue
-    if (item.kind === 'human') turn = {seq: item.seq, rows: [], calls: []}
+    const begins = item.kind === 'human' || item.kind === 'rewind'
+    if (begins) turn = {seq: item.seq, rows: [], calls: []}
     if (item.calls?.length) {
       if (!turn.rows.length) rows.splice(start, 0, {item: rows[start]?.item ?? item, turn, line: true})
       turn.rows.push(item.id)
       turn.calls.push(...item.calls)
     }
     rows.push({item, turn})
-    if (item.kind === 'human') start = rows.length
+    if (begins) start = rows.length
   }
   return rows
 }

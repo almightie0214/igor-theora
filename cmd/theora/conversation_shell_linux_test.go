@@ -77,9 +77,7 @@ func TestConversationWriteWithoutFileBackup(t *testing.T) {
 	if len(notices) != 1 || !strings.Contains(notices[0].Text, "locked.txt") {
 		t.Fatalf("lost turn notices: %+v", notices)
 	}
-	if slices.ContainsFunc(v.Items, func(i conversation.Item) bool { return i.Kind == "human" && i.Text == word && i.Restorable }) {
-		t.Fatal("a turn without backup offers to restore")
-	}
+	stuckTurn(t, c.testConsole, c.path, word)
 	records, err := filepath.Glob(filepath.Join(home, "projects", "*", "conversations", filepath.Base(c.path), "turns.git", "turns", "*"))
 	if err != nil || len(records) != 0 {
 		t.Fatalf("file backups after the failed turn: %v %v", records, err)

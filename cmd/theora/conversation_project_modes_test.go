@@ -181,10 +181,7 @@ func TestSRTConversationRestoresFilesWithoutGit(t *testing.T) {
 	}
 	result.reply <- testdir.Text("Draft revised.")
 	view := s.chatFinish(edit)
-	i := slices.IndexFunc(view.Items, func(i conversation.Item) bool { return i.Kind == "human" && i.Text == edit })
-	if i < 0 || !view.Items[i].Restorable || !view.Items[i].FileRestore {
-		t.Fatal("missing file restore action for the edit turn")
-	}
+	first := changedTurn(t, view, edit)
 	check := func(name, want string) {
 		t.Helper()
 		entries, err := os.ReadDir(repo)
@@ -198,14 +195,15 @@ func TestSRTConversationRestoresFilesWithoutGit(t *testing.T) {
 	}
 	check(draft, "after")
 	check(added, "new file")
-	first := view.Items[i].Seq
 	commentAndCompare(s, provider, draft, added, first)
 	restoreTwice(c, path, first, func() string {
 		check(draft, "final")
 		check(added, "new file")
+		check("empty.txt", "filled")
 		return ""
 	})
 	check(draft, "before")
+	check("empty.txt", "") // the turn after it changed this one
 	if _, err := os.Stat(filepath.Join(repo, added)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("created file after restore: %v", err)
 	}
@@ -600,8 +598,7 @@ func (c repoInitChat) checkApproval() {
 
 func (c repoInitChat) checkPreview() {
 	c.t.Helper()
-	// empty.txt, filled by a turn after the restored one, keeps its content.
-	files, size := 6, 1000000+len(c.contract)+len("before")+len("filled")+len("ignored.bin\n")+len(plainGate)
+	files, size := 6, 1000000+len(c.contract)+len("before")+len("ignored.bin\n")+len(plainGate)
 	stage := "폴더의 파일을 첫 커밋으로 담음 · .gitignore가 빼는 파일은 담지 않음"
 	if runtime.GOOS == "windows" {
 		stage += " · 정션 1개는 담지 않음"
@@ -656,17 +653,10 @@ func (c repoInitChat) checkRestore(register string) {
 	checkChanges(t, c.testConsole, c.path, "turn:"+strconv.Itoa(seq(register)), seq(register), "README.md +1 -1", "ignored.bin +1 -1")
 	checkPatch(t, c.testConsole, c.path, "turn:"+strconv.Itoa(seq(register)), "README.md", "@@ -1,1 +1,1 @@\n-before\n\\ No newline at end of file\n+after registration\n\\ No newline at end of file\n")
 	checkChanges(t, c.testConsole, c.path, "turn:"+strconv.Itoa(seq(next)), seq(next), "README.md +1 -1")
-	checkChanges(t, c.testConsole, c.path, "all", view.Turns[0].Seq, "README.md +1 -1", "empty.txt +1 -0", "ignored.bin +1 -1")
+	checkChanges(t, c.testConsole, c.path, "all", view.Turns[0].Seq, "README.md +1 -1", "ignored.bin +1 -1")
 	checkPatch(t, c.testConsole, c.path, "all", "README.md", "@@ -1,1 +1,1 @@\n-before\n\\ No newline at end of file\n+next turn\n\\ No newline at end of file\n")
-	for _, turn := range []struct {
-		word, content string
-		files         bool
-	}{{next, "after registration", false}, {register, "before", true}} {
-		i := slices.IndexFunc(view.Items, func(i conversation.Item) bool { return i.Kind == "human" && i.Text == turn.word })
-		if i < 0 || !view.Items[i].Restorable || view.Items[i].FileRestore != turn.files {
-			t.Fatalf("wrong restore action for %q", turn.word)
-		}
-		c.call("POST", fmt.Sprintf("%s/turns/%d/restore", c.path, view.Items[i].Seq), nil, 200)
+	for _, turn := range []struct{ word, content string }{{next, "after registration"}, {register, "before"}} {
+		c.goBack(c.path, changedTurn(t, view, turn.word), "files", 200)
 		data, err := os.ReadFile(filepath.Join(c.repo, "README.md"))
 		if err != nil || string(data) != turn.content || c.git("branch", "--show-current") != repoInitBranch {
 			t.Fatalf("restored %q with the approved repository: %q (%v)", turn.word, data, err)

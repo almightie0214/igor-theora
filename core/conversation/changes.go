@@ -78,7 +78,9 @@ func turnStarts(dir string, words []store.HumanWordOutline) ([]TurnStart, error)
 	}
 	out := make([]TurnStart, 0, len(list))
 	for _, b := range list {
-		out = append(out, TurnStart{b.seq, times[b.seq]})
+		if at, ok := times[b.seq]; ok { // The person did not go back over it.
+			out = append(out, TurnStart{b.seq, at})
+		}
 	}
 	return out, nil
 }
@@ -271,14 +273,17 @@ func (e *Engine) turnDifference(c store.Conversation, kind, name string) (differ
 	d := &turnChanges{e: e, c: c, list: list, j: len(list)}
 	if kind != "all" {
 		seq, err := strconv.Atoi(name)
+		if err == nil && kind == "since" {
+			if list, err = e.backTo(c, seq); err != nil {
+				return nil, err
+			}
+			return e.goingBack(c, list)
+		}
 		d.i = slices.IndexFunc(list, func(b backup) bool { return b.seq == seq })
 		if err != nil || d.i < 0 {
 			return nil, os.ErrNotExist
 		}
 		d.j = d.i + 1
-		if kind == "since" {
-			return e.goingBack(c, list[d.i:d.j]) // A turn's backup alone is what a restore reads.
-		}
 	}
 	return d, nil
 }

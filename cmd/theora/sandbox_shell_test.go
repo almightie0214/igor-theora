@@ -190,7 +190,7 @@ func checkShellReadHook(t *testing.T, c *sandboxChat, readFiles, readSecret stri
 	view := c.view(c.path)
 	calls := toolSteps(view)
 	if !slices.ContainsFunc(calls, func(s conversation.Step) bool { return s.Name == "shell" && s.Target == readFiles && s.Status == "" }) ||
-		!slices.ContainsFunc(calls, func(s conversation.Step) bool { return s.Target == readSecret && s.Status == "blocked" }) || slices.ContainsFunc(view.Items, func(i conversation.Item) bool { return i.Restorable }) {
+		!slices.ContainsFunc(calls, func(s conversation.Step) bool { return s.Target == readSecret && s.Status == "blocked" }) || len(view.Turns) != 0 {
 		t.Fatal("read hook must preserve the shell call without backing up the turn")
 	}
 }

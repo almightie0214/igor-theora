@@ -3,9 +3,11 @@ import { AccountDialog, type AddStep } from './AccountDialog'
 import { accountTitle, conversationEndpoint, errorText, request, subscriptionName, type Account, type AccountList } from './api'
 import type { Failure, View } from './conversation'
 import { dayLabel, timeOf } from './detail'
+import { bringBack } from './discard'
 import { ErrorBand } from './Panel'
 import { useNow } from './Quota'
 import { say } from './text'
+import { toastFailure } from './Toast'
 
 type Stuck = NonNullable<Failure['accounts']>[number]
 
@@ -60,8 +62,9 @@ export function useChatError({view, accounts, version, refresh}: Stopped) {
   const raw = view.error || say('대화 오류')
   return {
     raw, text: error || (stuck.length ? told(stuck,accounts) : raw),
-    stage: login && !stuck.some(s => s.kind !== 'auth') ? say('로그인') : failure?.kind && failure.kind !== 'console' ? say('모델 요청') : say('대화#하나'),
-    button: <button type="button" className="btn" disabled={busy} onClick={() => login ? setStep(signIn(accounts,refused?.provider ?? view.model.provider,accounts.accounts.find(a => a.account === refused?.account))) : void retry()}>
+    stage: login && !stuck.some(s => s.kind !== 'auth') ? say('로그인') : failure?.kind && !['console','rewind'].includes(failure.kind) ? say('모델 요청') : say('대화#하나'),
+    button: failure?.kind === 'rewind' ? failure.undo && <button type="button" className="btn" onClick={() => void bringBack(view.id,{n: failure.undo!}).then(refresh,toastFailure)}>{say('파일 되살리기')}</button>
+      : <button type="button" className="btn" disabled={busy} onClick={() => login ? setStep(signIn(accounts,refused?.provider ?? view.model.provider,accounts.accounts.find(a => a.account === refused?.account))) : void retry()}>
       {login ? say('다시 로그인') : say('다시 시도')}</button>,
     dialog: step && <AccountDialog initial={step} login={accounts?.login} version={version} refresh={refresh} providers={accounts!.providers} close={() => setStep(undefined)}
       registered={() => {setStep(undefined); refresh()}}/>,

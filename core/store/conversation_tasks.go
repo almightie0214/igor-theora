@@ -122,16 +122,8 @@ func readTodos(db queryer, id string) ([]Todo, error) {
 func (s *Store) Todos(id string) ([]Todo, error) { return readTodos(s.db, id) }
 func (s *Store) SetTodos(id string, items []Todo, human bool) error {
 	return s.write(func(tx *sql.Tx) error {
-		if _, err := tx.Exec("DELETE FROM todos WHERE conversation_id=?", id); err != nil {
+		if err := putTodos(tx, id, items); err != nil {
 			return err
-		}
-		for i, item := range items {
-			if strings.TrimSpace(item.Body) == "" {
-				return lang.Errorf("할 일 본문이 비어 있음")
-			}
-			if _, err := tx.Exec("INSERT INTO todos(conversation_id,position,body,status,source_seq) VALUES(?,?,?,?,?)", id, i+1, item.Body, item.Status, item.SourceSeq); err != nil {
-				return err
-			}
 		}
 		role := "assistant"
 		if human {
@@ -140,8 +132,23 @@ func (s *Store) SetTodos(id string, items []Todo, human bool) error {
 				return err
 			}
 		}
-		return conversationEvent(tx, id, role, "todo", fmt.Sprintf("할 일 %d개", len(items)), stamp(), nil)
+		return conversationEvent(tx, id, role, "todo", fmt.Sprintf("할 일 %d개", len(items)), stamp(), items)
 	})
+}
+
+func putTodos(tx *sql.Tx, id string, items []Todo) error {
+	if _, err := tx.Exec("DELETE FROM todos WHERE conversation_id=?", id); err != nil {
+		return err
+	}
+	for i, item := range items {
+		if strings.TrimSpace(item.Body) == "" {
+			return lang.Errorf("할 일 본문이 비어 있음")
+		}
+		if _, err := tx.Exec("INSERT INTO todos(conversation_id,position,body,status,source_seq) VALUES(?,?,?,?,?)", id, i+1, item.Body, item.Status, item.SourceSeq); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func recordNotice(tx *sql.Tx, id, text string) error {

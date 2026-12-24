@@ -10,7 +10,6 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
-	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -244,12 +243,7 @@ func TestConversationFullUsesHostAndReviewsOutsideWrite(t *testing.T) {
 	if !errors.Is(err, os.ErrNotExist) && (err != nil || len(entries) != 0) {
 		t.Fatalf("full mode sandbox folders = %v, %v", entries, err)
 	}
-	v := c.view(c.path)
-	if !slices.ContainsFunc(v.Items, func(i conversation.Item) bool {
-		return i.Kind == "human" && i.Text == "Run shell" && i.Restorable && !i.FileRestore
-	}) {
-		t.Fatal("missing Git turn backup after full shell")
-	}
+	restorableWord(t, c, "Run shell")
 	c.sandboxSend("Create folder", testdir.CallReply("shell", "command", "echo created > note.txt", "dir", "missing-folder"))
 	if out := c.sandboxResult("Create folder"); !strings.Contains(out, "exit_code=0") {
 		t.Fatal(out)

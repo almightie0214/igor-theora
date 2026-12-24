@@ -37,20 +37,21 @@ func (x projectIndex) follow(ctx context.Context, file string, now, next turnFil
 	return nil
 }
 
-// leave takes files out of what is staged.
-func (x projectIndex) leave(ctx context.Context, files []ChangedFile) error {
-	if len(files) == 0 {
-		return nil
-	}
+// leave takes files out of what is staged after a project was put back: those that this changed, and what nobody staged
+// but looks so, because the commit moved that the index is compared with.
+func (x projectIndex) leave(ctx context.Context, changed []ChangedFile, was stage) error {
 	s, err := x.stage(ctx)
 	if err != nil {
 		return err
 	}
-	var names bytes.Buffer
-	for _, f := range files {
-		if _, on := s.files[x.name(f.Path)]; on {
-			names.WriteString(x.name(f.Path) + "\x00")
+	for name := range was.files {
+		if !slices.ContainsFunc(changed, func(f ChangedFile) bool { return x.name(f.Path) == name }) {
+			delete(s.files, name)
 		}
+	}
+	var names bytes.Buffer
+	for name := range s.files {
+		names.WriteString(name + "\x00")
 	}
 	if names.Len() > 0 {
 		_, err = x.git(ctx, &names, "reset", "--quiet", "--pathspec-from-file=-", "--pathspec-file-nul")

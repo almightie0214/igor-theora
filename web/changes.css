@@ -65,13 +65,17 @@
 .imgd .laid:focus-within { outline: 2px solid var(--accent-fg); }
 /* What going back changes, in its window. */
 .goback { max-height: min(60dvh, 560px); overflow: auto; font-size: 13px; line-height: 1.55; }
+.goback .s-seg { margin: 0 0 10px; }
+.goback .s-seg button:disabled { opacity: .45; background: none; cursor: default; }
 .goback p { margin: 0 0 10px; color: var(--soft); }
 .goback h4 { margin: 14px 0 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
 .goback h4:first-of-type { margin-top: 4px; }
 .goback ul { margin: 0; padding: 0; list-style: none; }
 .goback li { display: flex; align-items: flex-start; gap: 8px; min-height: 24px; }
 .goback li svg.i { flex: none; width: 14px; height: 14px; margin-top: 4px; color: var(--muted); }
+.goback li .dim { color: var(--muted); font-size: 12px; }
 .goback li code { margin-right: 4px; color: var(--soft); font: 12px var(--mono); overflow-wrap: anywhere; }
+.goback li .ln { display: block; }
 .goback .since { padding: 8px 10px; border: 1px solid var(--warn); border-radius: 8px; color: var(--ink); }
 .goback .going-sum { margin: 6px 0 4px; }
 .goback .going { border-top: 1px solid var(--line); }

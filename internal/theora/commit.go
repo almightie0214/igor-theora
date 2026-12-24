@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 
 	"github.com/almightie0214/igor-theora/core/conversation"
@@ -108,9 +109,9 @@ func (a *consoleAPI) undoDiscard(r *http.Request) (any, error) {
 	return map[string]bool{"ok": true}, movedError(a.conversations.Undo(r.Context(), r.PathValue("id"), n, b.Sure))
 }
 
-// movedError tells a screen that its files are no longer what it shows apart from what cannot be done.
+// movedError tells a screen that what it shows changed meanwhile apart from what cannot be done.
 func movedError(err error) error {
-	if errors.Is(err, conversation.ErrStale) || errors.Is(err, conversation.ErrChangedAgain) || errors.Is(err, conversation.ErrChangedSinceUndo) {
+	if slices.ContainsFunc([]error{conversation.ErrStale, conversation.ErrChangedAgain, conversation.ErrChangedSinceUndo, conversation.ErrNewWord}, func(moved error) bool { return errors.Is(err, moved) }) {
 		return &apiError{409, err}
 	}
 	return clientError(err)

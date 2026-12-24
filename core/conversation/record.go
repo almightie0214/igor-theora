@@ -20,9 +20,7 @@ func (l *live) record(ev session.Event) {
 	case ev.Response != nil:
 		l.recordResponse(ev)
 	case ev.Refused != nil:
-		if err := l.notice(l.c.ID, ev.Refused.Line(), nil); err != nil {
-			l.cancel(err)
-		}
+		l.recorded(l.notice(l.c.ID, ev.Refused.Line(), nil))
 	case ev.RunningTools != nil:
 		l.working(ev.RunningTools)
 	case ev.Compacting:
@@ -31,30 +29,33 @@ func (l *live) record(ev session.Event) {
 		l.compacted(ev)
 	case ev.Context != nil:
 		l.fills(*ev.Context)
+	case ev.Rewound:
+		l.recorded(l.Store.RewindHeard(l.c.ID))
 	case ev.Idle:
 		l.recordIdle(ev.Interrupted)
 	case ev.Request != nil && !ev.Memo:
 		l.recordRequest(ev.Request.Thoughts)
 	case ev.Item != nil:
-		if err := l.recordItem(ev); err != nil {
-			l.cancel(err)
-		}
+		l.recorded(l.recordItem(ev))
+	}
+}
+
+// recorded ends the session when what it did was not written down.
+func (l *live) recorded(err error) {
+	if err != nil {
+		l.cancel(err)
 	}
 }
 
 func (l *live) recordResponse(ev session.Event) {
 	l.leftover(ev.CLICleanupError())
-	if err := l.spend("assistant", *ev.Response); err != nil {
-		l.cancel(err)
-	}
+	l.recorded(l.spend("assistant", *ev.Response))
 	if ev.Memo {
 		return
 	}
 	l.answeredBy(*ev.Response)
 	if ev.Err == nil {
-		if err := errors.Join(l.switched(*ev.Response), l.keepThoughts()); err != nil {
-			l.cancel(err)
-		}
+		l.recorded(errors.Join(l.switched(*ev.Response), l.keepThoughts()))
 	}
 }
 

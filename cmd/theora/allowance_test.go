@@ -95,6 +95,16 @@ func TestConversationAllowedForItself(t *testing.T) {
 			t.Errorf("%s = %q, want %q", name, data, want)
 		}
 	}
+	// Going back in the conversation neither gives again what was taken back nor keeps what was allowed since.
+	for _, before := range []string{"Write hook", "Write fourth"} {
+		c.goBack(c.path, startedTurn(t, c.view(c.path), before), "talk", 200)
+		c.allowed()
+		write("Write fourth", "docs/fourth.md")
+		p = c.sandboxPending()
+		c.answerFor(p, "conversation", "docs/**", 200)
+		c.sandboxResult("Write fourth")
+		c.allowed("conversation write docs/**")
+	}
 }
 
 // A person lets one call the judge blocked pass: the assistant hears of it at once, makes the call again and goes on.
@@ -166,8 +176,8 @@ func TestConversationLetsBlockedCallPass(t *testing.T) {
 	c.sandboxResult("Replace it again")
 	saved("after")
 	c.call("POST", fmt.Sprintf("%s/steps/%d/allow", c.path, toolSteps(c.view(c.path))[2].ID), nil, 400)
-	// The person can give it again. It also ends, though the assistant has not heard of it, when the person stops the answer
-	// or the console is killed.
+	// The person can give it again. It also ends, though the assistant has not heard of it, when the person stops the answer,
+	// the console is killed or the person goes back in the conversation.
 	c.lapsed(1)
 	all := blocked()
 	again = fmt.Sprintf("%s/steps/%d/allow", c.path, all[len(all)-1].ID)
@@ -178,13 +188,14 @@ func TestConversationLetsBlockedCallPass(t *testing.T) {
 			c.testConsole = startConsole(t, c.home, c.profile, testdir.ModelServer(t, testdir.ByModel(map[string]testdir.Answer{"chat": c.provider.chatServe, "action-judge": denied})))
 			c.eventsCh = c.events(t.Context(), "")
 		},
+		func() { c.goBack(c.path, startedTurn(t, c.view(c.path), "Wait 2"), "talk", 200) },
 	} {
 		word := fmt.Sprint("Wait ", i)
 		c.sendMessage(c.path, word)
 		receive(t, c.provider, c.eventsCh, word)
 		c.call("POST", again, nil, 200)
 		end()
-		c.lapsed(2 + i)
+		c.lapsed(min(2+i, 3)) // Going back takes the leave with it.
 	}
 	c.sandboxSend("Replace it at last", write("again"))
 	c.sandboxResult("Replace it at last")

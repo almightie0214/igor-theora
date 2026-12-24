@@ -19,27 +19,27 @@ import (
 )
 
 type Item struct {
-	Grants      []GrantRequest  `json:"grants,omitempty"`
-	Restorable  bool            `json:"restorable,omitzero"`
-	FileRestore bool            `json:"file_restore,omitzero"`
-	ID          int64           `json:"id"`
-	Kind        string          `json:"kind"`
-	Text        string          `json:"text,omitempty"`
-	Looking     string          `json:"looking,omitempty"`
-	Images      []string        `json:"images,omitempty"`
-	Files       []FileLink      `json:"files,omitempty"`
-	Seq         int             `json:"seq,omitzero"`
-	RecordedAt  string          `json:"recorded_at"`
-	Data        json.RawMessage `json:"data,omitempty"`
-	Task        string          `json:"task,omitempty"`
-	MessageID   int64           `json:"message_id,omitzero"`
-	Delivered   *string         `json:"delivered_at"`
-	Withdrawn   bool            `json:"withdrawn,omitzero"`
-	Calls       []Step          `json:"calls,omitempty"`
-	Spent       *Spent          `json:"spent,omitempty"`
-	Compacted   *Sizes          `json:"compacted,omitempty"`
-	Switched    *Switch         `json:"switched,omitempty"`
-	Starred     bool            `json:"starred,omitzero"`
+	Grants     []GrantRequest  `json:"grants,omitempty"`
+	Starts     bool            `json:"starts,omitzero"` // a word that began a turn, to which the person can go back
+	ID         int64           `json:"id"`
+	Kind       string          `json:"kind"`
+	Text       string          `json:"text,omitempty"`
+	Looking    string          `json:"looking,omitempty"`
+	Images     []string        `json:"images,omitempty"`
+	Files      []FileLink      `json:"files,omitempty"`
+	Seq        int             `json:"seq,omitzero"`
+	RecordedAt string          `json:"recorded_at"`
+	Data       json.RawMessage `json:"data,omitempty"`
+	Task       string          `json:"task,omitempty"`
+	MessageID  int64           `json:"message_id,omitzero"`
+	Delivered  *string         `json:"delivered_at"`
+	Withdrawn  bool            `json:"withdrawn,omitzero"`
+	Calls      []Step          `json:"calls,omitempty"`
+	Spent      *Spent          `json:"spent,omitempty"`
+	Compacted  *Sizes          `json:"compacted,omitempty"`
+	Switched   *Switch         `json:"switched,omitempty"`
+	Rewound    *GoneBack       `json:"rewound,omitempty"`
+	Starred    bool            `json:"starred,omitzero"`
 }
 
 // FileLink names a file a person attached and where the console reads it.
@@ -58,6 +58,8 @@ type View struct {
 	Failure json.RawMessage `json:"failure,omitempty"`
 	// Context is how full the model is, left out when that is not known.
 	Context *session.ContextSize `json:"context,omitempty"`
+	// Rewind is the last time the person went back. The message box holds other words after that, and after it is undone.
+	Rewind int64 `json:"rewind,omitzero"`
 	// Allowed counts what the person let this conversation do.
 	Allowed int          `json:"allowed"`
 	Stream  []StreamPart `json:"stream"`
@@ -222,6 +224,9 @@ func (e *Engine) View(ctx context.Context, id string, before int64, limit int) (
 	if v.Context, err = e.context(id); err != nil {
 		return v, err
 	}
+	if v.Rewind, err = e.Store.LastRewind(id); err != nil {
+		return v, err
+	}
 	v.Tasks, err = e.Store.ConversationTasks(id)
 	if err != nil {
 		return v, err
@@ -268,6 +273,10 @@ func (e *Engine) page(ctx context.Context, c store.Conversation, before int64, l
 	if err != nil {
 		return nil, err
 	}
+	starts, err := e.Store.TurnStarts(c.ID)
+	if err != nil {
+		return nil, err
+	}
 	for {
 		batch := min(max(limit, 16), 200)
 		rows, err := e.Store.ConversationEvents(c.ID, before, batch)
@@ -276,27 +285,35 @@ func (e *Engine) page(ctx context.Context, c store.Conversation, before int64, l
 		}
 		for _, row := range rows {
 			before = row.ID
-			if row.Role == "tool" && len(out) > 0 && out[len(out)-1].Kind == "tools" {
-				if err := out[len(out)-1].addCall(row); err != nil {
-					return nil, err
-				}
-				continue
-			}
-			if len(out) >= limit {
+			if len(out) >= limit && !joins(out, row) {
 				return chronological(out), nil
 			}
-			item, err := e.item(ctx, c, row)
-			if err != nil {
+			if out, err = e.addRow(ctx, c, out, row); err != nil {
 				return nil, err
 			}
+			item := &out[len(out)-1]
 			item.Starred = slices.Contains(stars, item.ID)
-			out = append(out, item)
+			item.Starts = item.Kind == "human" && slices.Contains(starts, item.Seq)
 		}
 		if len(rows) < batch {
 			return chronological(out), nil
 		}
 	}
 }
+
+// joins tells that a row belongs to the last item: tool calls that follow each other are one.
+func joins(items []Item, row store.Event) bool {
+	return row.Role == "tool" && len(items) > 0 && items[len(items)-1].Kind == "tools"
+}
+
+func (e *Engine) addRow(ctx context.Context, c store.Conversation, items []Item, row store.Event) ([]Item, error) {
+	if joins(items, row) {
+		return items, items[len(items)-1].addCall(row)
+	}
+	item, err := e.item(ctx, c, row)
+	return append(items, item), err
+}
+
 func chronological(items []Item) []Item {
 	slices.Reverse(items)
 	for i := range items {
@@ -356,8 +373,7 @@ func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Eve
 		if err != nil {
 			return it, err
 		}
-		it.Restorable, it.FileRestore, err = restorable(c.Dir, w.Seq)
-		return humanItem(c.ID, w, it), err
+		return humanItem(c.ID, w, it), nil
 	case "assistant":
 		msg, err := session.ReadItemAt(ctx, filepath.Join(c.Dir, "transcript.jsonl"), data.Offset)
 		if err != nil {
@@ -377,7 +393,7 @@ func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Eve
 		it.Delivered = at
 	case "task":
 		it.Task = data.Task
-	case "done", "compact", "switch":
+	case "done", "compact", "switch", "rewind":
 		err := e.line(c.ID, event, &it)
 		return it, err
 	case "notice":

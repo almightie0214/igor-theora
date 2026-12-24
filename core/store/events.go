@@ -26,7 +26,7 @@ func (s *Store) Events(after int64, limit int) ([]Event, error) {
 }
 
 func (s *Store) ConversationEvents(id string, before int64, limit int) ([]Event, error) {
-	return s.events("conversation_id=?1 AND kind IN ('turn','permission','question') AND (?2=0 OR id<?2) ORDER BY id DESC LIMIT ?3", id, before, limit)
+	return s.events("conversation_id=?1 AND kind IN ('turn','permission','question') AND (?2=0 OR id<?2) AND NOT (role='rewind' AND coalesce(data->>'bare',0)) ORDER BY id DESC LIMIT ?3", id, before, limit)
 }
 
 // DrawnAndRead gives the calls of a conversation that drew something in it or read the web, the newest first.

@@ -202,7 +202,7 @@ func (l *live) beginTurn(s *session.Session) error {
 }
 
 func New(ctx context.Context, options Options) (*Engine, error) {
-	if err := options.Store.EndLeftTurns(config.Language(options.Home).Error(errConsoleOff), failureOf(errConsoleOff)); err != nil {
+	if err := options.Store.EndLeftTurns(func(t store.LeftTurn) (string, any) { return options.leftTurn(ctx, t) }); err != nil {
 		return nil, err
 	}
 	seconds, err := options.Store.SandboxIdleSeconds()
@@ -504,6 +504,12 @@ func (l *live) run(ctx context.Context, branch string) error {
 	l.noticeThrough = notice
 	spec.Resume = err == nil
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if spec.Rewind, err = l.goesBack(l.c.ID); err == nil && !spec.Resume {
+		spec.Rewind, err = nil, l.Store.RewindHeard(l.c.ID) // Nothing was written that it goes back over.
+	}
+	if err != nil {
 		return err
 	}
 	// Words are taken before the transcript is written; a crash between the two returns them.

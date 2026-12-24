@@ -34,7 +34,7 @@ import { Sidebar } from './Sidebar'
 import { ErrorBand } from './Panel'
 import { LoadingChat } from './Loading'
 import { Leads, useLeads } from './open'
-import { BringBack } from './GoingBack'
+import { Going } from './GoingBack'
 import { PointMenu } from './PointMenu'
 import { PermissionSettings } from './PermissionSettings'
 import { ModelSettings } from './ModelSettings'
@@ -503,7 +503,7 @@ function App({desktop}: {desktop: boolean}) {
       <Tips/>
       {rows.over}
       <PointMenu/>
-      <BringBack/>
+      <Going/>
     </div>
     <Toast/>
   </Rows></Leads></PreferencesContext></Theme></InternationalizationProvider>

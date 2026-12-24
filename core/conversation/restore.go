@@ -49,41 +49,47 @@ func (u undoTurn) left() (list []backup) {
 
 var errRestoring = lang.Errorf("이 대화의 파일을 이미 되돌리는 중입니다")
 
-// RestoreTurn puts the files of a project back as they were before a turn, and with a Git backup its branches too.
-// It gives the number of what brings them back.
-func (e *Engine) RestoreTurn(ctx context.Context, id string, seq int) (int, error) {
-	c, err := e.Store.Conversation(id)
-	if err != nil {
-		return 0, err
-	}
-	list, err := backupsNamed(c.Dir, strconv.Itoa(seq))
-	if err != nil {
-		return 0, err
-	}
-	return e.goBack(ctx, c, goingTo{list: list, turn: seq})
-}
-
-// goBack ends the session, with the commands it left running, before it puts the files back. What they hold now is kept
-// for Undo first.
-func (e *Engine) goBack(ctx context.Context, c store.Conversation, to goingTo) (undo int, err error) {
-	if len(to.list) == 0 {
-		return 0, os.ErrNotExist
-	}
+// goBack ends the session, with the commands it left running, before it puts the files back, if it goes to some. What they
+// hold now is kept for Undo first. Then talk changes the conversation, given the copy and how many files went back.
+func (e *Engine) goBack(ctx context.Context, c store.Conversation, to goingTo, talk func(Undo, int) error) (undo Undo, err error) {
 	// Half of it would be left if it ended with the request, and Git's locks with it.
 	ctx = context.WithoutCancel(ctx)
-	if err := e.mayGoBack(c); err != nil {
-		return 0, err
+	if len(to.list) > 0 {
+		if err := e.mayGoBack(c); err != nil {
+			return undo, err
+		}
 	}
 	if !e.halt(c.ID) {
-		return 0, errRestoring
+		return undo, errRestoring
+	}
+	files := 0
+	if len(to.list) > 0 {
+		undo, files, err = e.filesBack(ctx, c, to)
+	}
+	if err == nil && talk != nil {
+		if err = talk(undo, files); err != nil && undo.N != 0 {
+			err = lang.Errorf("파일은 되돌렸고 대화는 그대로임: %w", err)
+		}
+	}
+	if err != nil || talk == nil {
+		err = errors.Join(err, e.Store.Settle(c.ID))
+	}
+	if undo.N != 0 {
+		e.FilesChanged(c.Repo)
+	}
+	e.left(ctx, c, true)
+	return undo, errors.Join(err, e.goOn(c.ID))
+}
+
+func (e *Engine) filesBack(ctx context.Context, c store.Conversation, to goingTo) (undo Undo, files int, err error) {
+	if err := e.Store.ConversationEvent(c.ID, "rewinding", "status", "되감는 중"); err != nil {
+		return undo, 0, err
 	}
 	// A Git folder that broke is one that a restore repairs. The files are kept without it.
 	whole, _ := e.wholeCheckout(ctx, c.Repo)
 	e.projects.Lock()
-	undo, err = e.putBack(ctx, c, to, whole)
-	e.projects.Unlock()
-	e.changedFiles(ctx, c)
-	return undo, errors.Join(err, e.goOn(c.ID))
+	defer e.projects.Unlock()
+	return e.putBack(ctx, c, to, whole)
 }
 
 // halt ends the session of a conversation, which starts none before goOn. It refuses one that is halted.
@@ -136,10 +142,10 @@ func (e *Engine) mayGoBack(c store.Conversation) error {
 
 // putBack changes the files, and takes those that it changes out of what is staged: the next commit would bring back what
 // the person took back. What is staged of other files stays. A copy also brings back what was staged of them.
-func (e *Engine) putBack(ctx context.Context, c store.Conversation, to goingTo, whole bool) (undo int, err error) {
+func (e *Engine) putBack(ctx context.Context, c store.Conversation, to goingTo, whole bool) (undo Undo, count int, err error) {
 	if to.copy != nil {
 		if _, err := os.Stat(undoPath(c.Dir, to.from.N)); err != nil {
-			return 0, err // Another screen brought it back.
+			return undo, 0, err // Another screen brought it back.
 		}
 	}
 	files, err := savedFiles(c.Dir, to.list)
@@ -147,36 +153,64 @@ func (e *Engine) putBack(ctx context.Context, c store.Conversation, to goingTo, 
 		err = e.mayRestoreFiles(projectFolder(c), files)
 	}
 	if err != nil {
-		return 0, err
+		return undo, 0, err
 	}
-	index, kept, changed, err := e.stagedNow(ctx, c, to)
+	changed, err := e.changing(ctx, c, to.list)
 	if err != nil {
-		return 0, err
+		return undo, 0, err
+	}
+	if same, err := nothingBack(ctx, c, to, whole, changed); same || err != nil {
+		return undo, 0, err
+	}
+	index, kept, was, err := e.stagedNow(ctx, c, to, changed)
+	if err != nil {
+		return undo, 0, err
 	}
 	if undo, err = e.keepNow(ctx, c, to, files, whole, kept); err != nil {
-		return 0, lang.Errorf("지금 파일을 떠 두지 못해 되돌리지 않았습니다: %w", err)
+		return Undo{}, 0, lang.Errorf("지금 파일을 떠 두지 못해 되돌리지 않았습니다: %w", err)
 	}
 	if err := e.restoreAll(ctx, c, to.list, files); err != nil {
-		return undo, err
+		return undo, 0, err
 	}
-	err = index.leave(ctx, changed)
-	if err == nil && to.copy != nil && kept.Top != "" && to.copy.Top == kept.Top {
-		err = index.holdAgain(ctx, to.copy.Index)
-	}
-	if err != nil {
-		return undo, lang.Errorf("파일은 되돌렸고 스테이지는 맞추지 못함: %w", err)
-	}
-	if to.copy != nil {
-		if err := dropUndo(ctx, c.Dir, to.from, *to.copy, true); err != nil {
-			e.Report(lang.Textf("되살린 기록을 지우지 못함"), err)
+	if was != nil {
+		if err := index.leave(ctx, changed, *was); err != nil {
+			return undo, len(changed), lang.Errorf("파일은 되돌렸고 스테이지는 맞추지 못함: %w", err)
 		}
 	}
+	if to.copy != nil {
+		err = e.copyBack(ctx, c, to, index, kept.Top)
+	}
 	e.dropUndos(ctx, c)
-	return undo, nil
+	return undo, len(changed), err
 }
 
-// stagedNow reads what is staged of the files that going back changes, for the copy made before it.
-func (e *Engine) stagedNow(ctx context.Context, c store.Conversation, to goingTo) (index projectIndex, kept undoTurn, changed []ChangedFile, err error) {
+// copyBack stages again what was staged when a copy was made, and forgets the copy that came back.
+func (e *Engine) copyBack(ctx context.Context, c store.Conversation, to goingTo, index projectIndex, top string) error {
+	if top != "" && to.copy.Top == top {
+		if err := index.holdAgain(ctx, to.copy.Index); err != nil {
+			return lang.Errorf("파일은 되돌렸고 스테이지는 맞추지 못함: %w", err)
+		}
+	}
+	if err := dropUndo(ctx, c.Dir, to.from, *to.copy, true); err != nil {
+		e.Report(lang.Textf("되살린 기록을 지우지 못함"), err)
+	}
+	return nil
+}
+
+// nothingBack tells that a project is as it would be put back already, so that no copy is made of it. A copy always comes
+// back, for it goes with that.
+func nothingBack(ctx context.Context, c store.Conversation, to goingTo, whole bool, changed []ChangedFile) (bool, error) {
+	git := slices.ContainsFunc(to.list, func(b backup) bool { return !b.files })
+	if to.copy != nil || len(changed) > 0 || git && !whole {
+		return false, nil
+	}
+	moves, err := movesOf(ctx, c, to.list)
+	return !moves.Moved, err
+}
+
+// stagedNow reads what is staged, if the project has Git, and for the copy what the index holds of the files that going
+// back changes.
+func (e *Engine) stagedNow(ctx context.Context, c store.Conversation, to goingTo, changed []ChangedFile) (index projectIndex, kept undoTurn, was *stage, err error) {
 	index, git, err := e.freeIndex(projectFolder(c))
 	if index.prefix != "." && slices.ContainsFunc(to.list, func(b backup) bool { return !b.files }) {
 		git = false // The repository of the project is gone, and this is one around it.
@@ -184,12 +218,12 @@ func (e *Engine) stagedNow(ctx context.Context, c store.Conversation, to goingTo
 	if err != nil || !git {
 		return index, kept, nil, err
 	}
-	if changed, err = e.changing(ctx, c, to.list); err != nil {
+	kept.Top = index.repository()
+	if kept.Index, err = index.held(ctx, changed, to.copy); err != nil {
 		return index, kept, nil, err
 	}
-	kept.Top = index.repository()
-	kept.Index, err = index.held(ctx, changed, to.copy)
-	return index, kept, changed, err
+	s, err := index.stage(ctx)
+	return index, kept, &s, err
 }
 
 // changing lists the files that going back changes.
@@ -230,15 +264,15 @@ func savedFiles(dir string, list []backup) (map[string]turnFile, error) {
 }
 
 // keepNow writes down what a project holds before it is put back, by the same means and of the same files.
-func (e *Engine) keepNow(ctx context.Context, c store.Conversation, to goingTo, files map[string]turnFile, whole bool, kept undoTurn) (int, error) {
+func (e *Engine) keepNow(ctx context.Context, c store.Conversation, to goingTo, files map[string]turnFile, whole bool, kept undoTurn) (undo Undo, err error) {
 	n, err := nextUndo(c.Dir)
 	if err != nil {
-		return 0, err
+		return undo, err
 	}
 	name := copyName(n)
 	// One of this number was never finished.
 	if err := dropBackup(ctx, c.Dir, name); err != nil {
-		return 0, err
+		return undo, err
 	}
 	for _, b := range to.list {
 		kept.Left = append(kept.Left, filepath.Base(b.path(c.Dir)))
@@ -253,13 +287,14 @@ func (e *Engine) keepNow(ctx context.Context, c store.Conversation, to goingTo, 
 	if err == nil && len(files) > 0 {
 		err = keepFiles(fileTurnPath(c.Dir, name), files)
 	}
+	undo = Undo{N: n, At: undoTime(), Turn: to.turn}
 	if err == nil {
-		_, err = saveUndo(c.Dir, Undo{N: n, At: undoTime(), Turn: to.turn}, kept)
+		_, err = saveUndo(c.Dir, undo, kept)
 	}
 	if err != nil {
 		err = errors.Join(err, dropBackup(ctx, c.Dir, name))
 	}
-	return n, err
+	return undo, err
 }
 
 func keepFiles(manifest string, files map[string]turnFile) (err error) {
@@ -324,9 +359,16 @@ func (e *Engine) restoreAll(ctx context.Context, c store.Conversation, list []ba
 
 // moves tells what the Git backup among some would change in the project's Git.
 func (e *Engine) moves(ctx context.Context, c store.Conversation, list []backup) (snapshot.Moves, error) {
-	i := slices.IndexFunc(list, func(b backup) bool { return !b.files })
-	if whole, err := e.wholeCheckout(ctx, c.Repo); i < 0 || err != nil || !whole {
+	if whole, err := e.wholeCheckout(ctx, c.Repo); err != nil || !whole {
 		return snapshot.Moves{}, nil // It is made anew.
+	}
+	return movesOf(ctx, c, list)
+}
+
+func movesOf(ctx context.Context, c store.Conversation, list []backup) (snapshot.Moves, error) {
+	i := slices.IndexFunc(list, func(b backup) bool { return !b.files })
+	if i < 0 {
+		return snapshot.Moves{}, nil
 	}
 	r, turn, err := openTurn(ctx, c, list[i])
 	if err != nil {

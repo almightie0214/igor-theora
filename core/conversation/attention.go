@@ -228,7 +228,7 @@ func (e *Engine) conversationAttention(language lang.Language, c store.Conversat
 	switch {
 	case pending != nil:
 		return Attention{State: "wait", Kind: pending.Kind, Since: c.StatusAt, Line: pending.line(), Ask: pending.ID, news: c.StatusID}
-	case c.SandboxPending || c.Status == "working" || c.Status == "preparing" || c.Status == "asking":
+	case c.SandboxPending || c.Status == "working" || c.Status == "preparing" || c.Status == "asking" || c.Status == "rewinding":
 		since := c.StatusAt
 		if !progress.WorkingSince.IsZero() {
 			since = progress.WorkingSince.UTC().Format(time.RFC3339Nano)

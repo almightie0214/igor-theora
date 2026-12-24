@@ -17,6 +17,8 @@ func (e *Engine) line(id string, event store.Event, it *Item) (err error) {
 	switch event.Role {
 	case "done":
 		err = json.Unmarshal(event.Data, &it.Spent)
+	case "rewind":
+		err = it.wentBack(event.Data)
 	case "switch":
 		err = json.Unmarshal(event.Data, &it.Switched)
 	case "compact":
@@ -107,8 +109,9 @@ var errConsoleOff = lang.Errorf("콘솔이 꺼져 중단됨")
 
 // failure is why a session ended. The console offers what to do next from it.
 type failure struct {
-	Kind     string                    `json:"kind,omitempty"` // as in codex.FailureDetail, or console; none for the rest
+	Kind     string                    `json:"kind,omitempty"` // as in codex.FailureDetail, or console or rewind; none for the rest
 	Accounts []provider.BlockedAccount `json:"accounts,omitempty"`
+	Undo     int                       `json:"undo,omitzero"` // the copy that brings back files that were being put back
 }
 
 func failureOf(err error) (f failure) {

@@ -99,6 +99,12 @@ export function Composer({view,cli,project,projects,conversations,listed,account
 }) {
   const {words, stash, error: draftError, sending: busy, start} = useDraft(draft)
   const {text,files,comments} = words
+  // Going back in the conversation fills the box on every screen.
+  const rewound = useRef(view?.rewind)
+  useEffect(() => {
+    if (rewound.current !== view?.rewind) draft.load()
+    rewound.current = view?.rewind
+  }, [draft,view?.rewind])
   const filled = hasWords(words)
   const {send: sendKey, looking} = usePreferences()
   const [error,setError] = useState('')

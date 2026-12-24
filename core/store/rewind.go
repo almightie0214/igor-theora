@@ -1,0 +1,389 @@
+package store
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+
+	"github.com/almightie0214/igor-theora/core/lang"
+)
+
+// Rewind is the row a person left by going back to before one of their words.
+type Rewind struct {
+	ID    int64  `json:"-"`
+	Seq   int    `json:"seq"`
+	Words int    `json:"words"`             // how many of theirs were gone back over
+	Files int    `json:"files"`             // how many files were put back
+	Undo  int    `json:"undo,omitzero"`     // the copy of what they held
+	At    string `json:"undo_at,omitempty"` // when it was made: a number is given again once its copy came back
+	Text  string `json:"text"`              // what the assistant hears of it
+	Heard bool   `json:"heard,omitzero"`    // it did, so that this cannot be taken back
+	Bare  bool   `json:"bare,omitzero"`     // nothing had come of the words
+	// Taken is every word that left the conversation or the wait. Todos is the list as it was, and TodosHeard that the
+	// assistant knew it.
+	Taken      []takenWord `json:"taken"`
+	Todos      []Todo      `json:"todos"`
+	TodosHeard bool        `json:"todos_heard"`
+}
+
+type takenWord struct {
+	Seq      int    `json:"seq"`
+	Delivery string `json:"delivery"`     // as it was
+	Box      bool   `json:"box,omitzero"` // it went into the message box
+}
+
+// Rewinding is what a person goes back to, and with which files.
+type Rewinding struct {
+	Seq         int
+	Back        bool // the files are as they were then
+	Files, Undo int  // as in Rewind
+	At          string
+	// Box makes what the message box gets of the words.
+	Box func([]HumanWord) (Draft, error)
+}
+
+// ErrMovedOn says that the conversation went on after a person went back.
+var ErrMovedOn = lang.Errorf("다음 말을 보낸 뒤에는 되감기를 취소할 수 없습니다")
+
+// A word begins a turn when none is at work and no other word came with it. asking is no sign: a card also waits between turns.
+const beginsTurn = `h.role='human' AND h.kind='turn' AND coalesce((SELECT role FROM events e WHERE e.conversation_id=h.conversation_id AND e.sequence<h.sequence
+ AND e.role IN ('human','working','idle','error','preparing','done') AND e.kind IN ('turn','status') ORDER BY sequence DESC LIMIT 1),'') NOT IN ('human','working')`
+
+// TurnStarts lists the words that began a turn. A person can go back to these.
+func (s *Store) TurnStarts(id string) ([]int, error) {
+	return readRows(s.db, "SELECT data->>'seq' FROM events h WHERE conversation_id=? AND "+beginsTurn, func(r *sql.Rows, seq *int) error { return r.Scan(seq) }, id)
+}
+
+// LastWord is the number of the person's last word, delivered or not.
+func (s *Store) LastWord(id string) (seq int, err error) {
+	err = s.db.QueryRow("SELECT coalesce(max(seq),0) FROM human_words WHERE conversation_id=?", id).Scan(&seq)
+	return seq, err
+}
+
+// Since reads what the conversation did from a word on.
+func (s *Store) Since(id string, seq int) ([]Event, error) {
+	from, err := startOf(s.db, id, seq)
+	if err != nil {
+		return nil, err
+	}
+	return s.events("conversation_id=? AND id>=? ORDER BY id", id, from)
+}
+
+func startOf(db queryer, id string, seq int) (int64, error) {
+	rows, err := readRows(db, "SELECT id FROM events h WHERE conversation_id=? AND data->>'seq'=? AND "+beginsTurn, func(r *sql.Rows, n *int64) error { return r.Scan(n) }, id, seq)
+	if err == nil && len(rows) == 0 {
+		err = lang.Errorf("턴을 시작한 말로만 되감을 수 있습니다")
+	}
+	if err != nil {
+		return 0, err
+	}
+	return rows[0], nil
+}
+
+// What goes with the word at ?2. An answer stays that ends what the person allowed before it. A Task notice that came with
+// the word would start a turn of its own once the answer to it is gone.
+const goneOver = `events.conversation_id=?1 AND (events.id>=?2 AND NOT (role='answer' AND EXISTS(SELECT 1 FROM events a WHERE a.conversation_id=?1 AND a.id<?2 AND a.role='answer' AND a.data->>'id'=events.data->>'id'))
+ OR events.id<?2 AND ` + taskNotice + ` AND NOT EXISTS(SELECT 1 FROM events a WHERE a.conversation_id=?1 AND a.role='assistant' AND a.kind='turn' AND a.id>events.id AND a.id<?2))`
+
+// Rewind takes a word and what came after it out of the conversation, which waits for the person then.
+func (s *Store) Rewind(id string, to Rewinding) (event int64, err error) {
+	err = s.write(func(tx *sql.Tx) error {
+		from, err := startOf(tx, id, to.Seq)
+		if err != nil {
+			return err
+		}
+		if err := errors.Join(endLeave(tx, stamp(), "conversation_id=?", id), endRewinding(tx, id)); err != nil {
+			return err
+		}
+		r := Rewind{Seq: to.Seq, Files: to.Files, Undo: to.Undo, At: to.At}
+		if err := s.describe(tx, id, from, to.Back, &r); err != nil {
+			return err
+		}
+		box, err := takeWords(tx, id, from, &r)
+		if err != nil {
+			return err
+		}
+		if err := turnTodosBack(tx, id, from, &r); err != nil {
+			return err
+		}
+		if err := conversationEvent(tx, id, "rewind", "turn", "", stamp(), r); err != nil {
+			return err
+		}
+		if err := tx.QueryRow("SELECT max(id) FROM events WHERE conversation_id=?", id).Scan(&event); err != nil {
+			return err
+		}
+		if err := setApart(tx, id, from, event); err != nil {
+			return err
+		}
+		words, err := to.Box(box)
+		if err != nil {
+			return err
+		}
+		return errors.Join(fillAgain(tx, id, words), rest(tx, id, "idle", "기다림", nil))
+	})
+	return event, err
+}
+
+// describe tells whether anything had come of the words, and what the assistant hears.
+func (s *Store) describe(tx *sql.Tx, id string, from int64, back bool, r *Rewind) error {
+	if err := tx.QueryRow("SELECT count(*) FILTER (WHERE role='human')=1 AND count(*) FILTER (WHERE role IN ('assistant','ask','rewind','task','tell','compact') OR role='tool' AND data->>'kind'<>'think' OR "+taskNotice+")=0 FROM events WHERE "+goneOver+" AND kind<>'status'", id, from).Scan(&r.Bare); err != nil {
+		return err
+	}
+	r.Text = "사람이 대화를 여기로 되감았다. 파일은 되돌리지 않았으므로 앞에서 읽은 내용과 다를 수 있다."
+	if back {
+		r.Text = "사람이 대화를 여기로 되감았다. 파일은 그때로 되돌렸다."
+	}
+	tasks, err := s.summaries(tx, "WHERE id IN (SELECT data->>'task' FROM events WHERE "+goneOver+" AND role='task' AND kind='turn') ORDER BY created_at,id", id, from)
+	if err != nil {
+		return err
+	}
+	if len(tasks) > 0 {
+		r.Text += "\n되감은 부분에서 등록한 Task는 그대로 있다."
+	}
+	for _, t := range tasks {
+		r.Text += "\n- " + t.ID + " " + t.Title + " (" + t.Display + ")"
+	}
+	notices, err := readRows(tx, "SELECT data->>'text' FROM events WHERE "+goneOver+" AND "+taskNotice+" ORDER BY id", func(r *sql.Rows, t *string) error { return r.Scan(t) }, id, from)
+	if len(notices) > 0 {
+		r.Text += "\n되감은 부분에서 온 Task 통보:\n- " + strings.Join(notices, "\n- ")
+	}
+	return err
+}
+
+// takeWords withdraws the words that are gone back over and those that wait. It gives what the message box gets of them:
+// all that the person said in the first of the turns, and what waits.
+func takeWords(tx *sql.Tx, id string, from int64, r *Rewind) (box []HumanWord, err error) {
+	first, err := readRows(tx, `SELECT data->>'seq' FROM events WHERE conversation_id=?1 AND id>=?2 AND role='human' AND kind='turn'
+ AND id<coalesce((SELECT min(id) FROM events h WHERE conversation_id=?1 AND id>?2 AND `+beginsTurn+`),9223372036854775807)`, func(r *sql.Rows, seq *int) error { return r.Scan(seq) }, id, from)
+	if err != nil {
+		return nil, err
+	}
+	words, err := readRows(tx, wordColumns+`WHERE conversation_id=?1 AND (delivery IN ('now','later')
+ OR seq IN (SELECT data->>'seq' FROM events WHERE conversation_id=?1 AND id>=?2 AND role='human' AND kind='turn')) ORDER BY seq`, readWord, id, from)
+	for _, w := range words {
+		waits := w.Delivery != "delivered"
+		taken := takenWord{w.Seq, w.Delivery, waits || slices.Contains(first, w.Seq)}
+		r.Taken = append(r.Taken, taken)
+		if !waits {
+			r.Words++
+		}
+		if taken.Box {
+			box = append(box, w)
+		}
+	}
+	if err == nil {
+		err = deliver(tx, id, r.Taken, func(takenWord) string { return "withdrawn" })
+	}
+	return box, err
+}
+
+func deliver(tx *sql.Tx, id string, words []takenWord, as func(takenWord) string) error {
+	for _, w := range words {
+		if _, err := tx.Exec("UPDATE human_words SET delivery=? WHERE conversation_id=? AND seq=?", as(w), id, w.Seq); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// turnTodosBack puts back the list as it was when the word came. One that was not written down stays.
+func turnTodosBack(tx *sql.Tx, id string, from int64, r *Rewind) error {
+	if err := tx.QueryRow("SELECT NOT todos_changed FROM conversations WHERE id=?", id).Scan(&r.TodosHeard); err != nil {
+		return err
+	}
+	var err error
+	if r.Todos, err = readTodos(tx, id); err != nil {
+		return err
+	}
+	var role string
+	list := []byte("[]")
+	err = tx.QueryRow("SELECT role,data FROM events WHERE conversation_id=? AND kind='todo' AND id<? ORDER BY id DESC LIMIT 1", id, from).Scan(&role, &list)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) || list == nil {
+		return err
+	}
+	var items []Todo
+	if err := json.Unmarshal(list, &items); err != nil {
+		return err
+	}
+	return restoreTodos(tx, id, items, role != "human")
+}
+
+func restoreTodos(tx *sql.Tx, id string, items []Todo, heard bool) error {
+	if err := putTodos(tx, id, items); err != nil {
+		return err
+	}
+	_, err := tx.Exec("UPDATE conversations SET todos_changed=? WHERE id=?", !heard, id)
+	return err
+}
+
+// setApart moves the rows, with their stars.
+func setApart(tx *sql.Tx, id string, from, event int64) error {
+	if _, err := tx.Exec(`INSERT INTO rewound(id,rewind,conversation_id,data,sequence,recorded_at,role,kind,summary,starred)
+ SELECT id,?3,conversation_id,data,sequence,recorded_at,role,kind,summary,EXISTS(SELECT 1 FROM stars WHERE event_id=events.id) FROM events WHERE id<?3 AND `+goneOver, id, from, event); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("DELETE FROM events WHERE id IN (SELECT id FROM rewound WHERE conversation_id=? AND rewind=?)", id, event); err != nil {
+		return err
+	}
+	// The assistant is not to hear of the end of leave that it knows nothing of any more.
+	_, err := tx.Exec("UPDATE events SET data=json_remove(data,'$.text') WHERE conversation_id=? AND id>=? AND role='answer'", id, from)
+	return err
+}
+
+// fillAgain puts words that were sent into the message box, and aside what it held.
+func fillAgain(tx *sql.Tx, id string, words Draft) error {
+	now, err := readDrafts(tx, id, 0)
+	if err != nil {
+		return err
+	}
+	if _, err := putDraft(tx, id, "stash", 0, now.Input); err != nil {
+		return err
+	}
+	_, err = fillBox(tx, id, words, nil)
+	return err
+}
+
+// rest records that the conversation is at rest, after an act of the person, who is there and sees it.
+func rest(tx *sql.Tx, id, role, summary string, data any) error {
+	if err := conversationEvent(tx, id, role, "status", summary, stamp(), data); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("DELETE FROM snoozes WHERE conversation_id=?", id); err != nil {
+		return err
+	}
+	_, err := tx.Exec("UPDATE conversations SET seen_at=active_at WHERE id=?", id)
+	return err
+}
+
+func endRewinding(tx *sql.Tx, id string) error {
+	_, err := tx.Exec("DELETE FROM events WHERE conversation_id=? AND kind='status' AND role='rewinding'", id)
+	return err
+}
+
+// Settle has a conversation whose files were put back rest as it did before.
+func (s *Store) Settle(id string) error {
+	return s.write(func(tx *sql.Tx) error { return settle(tx, id) })
+}
+
+func settle(tx *sql.Tx, id string) error {
+	if err := endRewinding(tx, id); err != nil {
+		return err
+	}
+	var role, summary string
+	var data []byte
+	if err := tx.QueryRow("SELECT role,summary,data FROM events WHERE conversation_id=? AND kind='status' ORDER BY id DESC LIMIT 1", id).Scan(&role, &summary, &data); err != nil {
+		return err
+	}
+	var kept any
+	if data != nil {
+		kept = json.RawMessage(data)
+	}
+	var failure struct{ Kind string }
+	if role == "error" && json.Unmarshal(data, &failure) == nil && failure.Kind == "rewind" {
+		role, summary, kept = "idle", "기다림", nil // The files that it left halfway are whole again.
+	}
+	return rest(tx, id, role, summary, kept)
+}
+
+const lastRewind = "conversation_id=? AND role='rewind' ORDER BY id DESC LIMIT 1"
+
+// LastRewind is the row of the last time a person went back, or 0.
+func (s *Store) LastRewind(id string) (event int64, err error) {
+	err = s.db.QueryRow("SELECT coalesce((SELECT id FROM events WHERE "+lastRewind+"),0)", id).Scan(&event)
+	return event, err
+}
+
+// OpenRewind is the last time a person went back when the assistant has not heard of it, or nil.
+func (s *Store) OpenRewind(id string) (*Rewind, error) { return openRewind(s.db, id) }
+
+func openRewind(db queryer, id string) (*Rewind, error) {
+	rows, err := readRows(db, "SELECT id,data FROM events WHERE "+lastRewind, func(r *sql.Rows, w *Rewind) error {
+		var data []byte
+		if err := r.Scan(&w.ID, &data); err != nil {
+			return err
+		}
+		return json.Unmarshal(data, w)
+	}, id)
+	if err != nil || len(rows) == 0 || rows[0].Heard {
+		return nil, err
+	}
+	return &rows[0], nil
+}
+
+// RewindHeard notes that the transcript has the last rewind.
+func (s *Store) RewindHeard(id string) error {
+	_, err := s.exec("UPDATE events SET data=json_set(data,'$.heard',json('true')) WHERE id=(SELECT id FROM events WHERE "+lastRewind+")", id)
+	return err
+}
+
+// UndoRewind brings back what a person went back over. The message box is emptied when it still holds what it got then,
+// which box makes again; it gives that, for its files.
+func (s *Store) UndoRewind(id string, event int64, box func([]HumanWord) Draft) (gone Draft, err error) {
+	err = s.write(func(tx *sql.Tx) error {
+		r, err := openRewind(tx, id)
+		if err != nil {
+			return err
+		}
+		if r == nil || r.ID != event {
+			return ErrMovedOn
+		}
+		if _, err := tx.Exec("DELETE FROM events WHERE conversation_id=?1 AND (id=?2 OR id>?2 AND kind='status')", id, event); err != nil {
+			return err
+		}
+		for _, query := range []string{
+			"INSERT INTO events(id,conversation_id,data,sequence,recorded_at,role,kind,summary) SELECT id,conversation_id,data,sequence,recorded_at,role,kind,summary FROM rewound WHERE conversation_id=? AND rewind=?",
+			"INSERT INTO stars(event_id,conversation_id) SELECT id,conversation_id FROM rewound WHERE conversation_id=? AND rewind=? AND starred",
+			"DELETE FROM rewound WHERE conversation_id=? AND rewind=?",
+		} {
+			if _, err := tx.Exec(query, id, event); err != nil {
+				return err
+			}
+		}
+		if err := deliver(tx, id, r.Taken, func(w takenWord) string { return w.Delivery }); err != nil {
+			return err
+		}
+		if err := restoreTodos(tx, id, r.Todos, r.TodosHeard); err != nil {
+			return err
+		}
+		if gone, err = r.unfill(tx, id, box); err != nil {
+			return err
+		}
+		return settle(tx, id)
+	})
+	return gone, err
+}
+
+func (r *Rewind) unfill(tx *sql.Tx, id string, box func([]HumanWord) Draft) (Draft, error) {
+	var seqs []int
+	for _, w := range r.Taken {
+		if w.Box {
+			seqs = append(seqs, w.Seq)
+		}
+	}
+	words, err := readRows(tx, wordColumns+"WHERE conversation_id=? AND seq IN (SELECT value FROM json_each(?)) ORDER BY seq", readWord, id, jsonText{seqs})
+	if err != nil {
+		return Draft{}, err
+	}
+	now, err := readDrafts(tx, id, 0)
+	got := box(words)
+	if err != nil || now.Input.Text != got.Text || !slices.Equal(now.Input.Files, got.Files) || string(now.Input.Comments) != "[]" {
+		return Draft{}, err
+	}
+	return got, emptyBox(tx, id, 0)
+}
+
+// Rewound reads what a person went back over, the last first.
+func (s *Store) Rewound(id string, event int64) ([]Event, error) {
+	return readRows(s.db, "SELECT id,role,kind,summary,recorded_at,cast(data as blob) FROM rewound WHERE conversation_id=? AND rewind=? AND kind IN ('turn','permission','question') ORDER BY id DESC", func(r *sql.Rows, e *Event) error {
+		e.Conversation = id
+		return r.Scan(&e.ID, &e.Role, &e.Kind, &e.Summary, &e.RecordedAt, (*[]byte)(&e.Data))
+	}, id, event)
+}
+
+// TurnsWithoutBackup lists the turns that no backup was made of, also those that were gone back over.
+func (s *Store) TurnsWithoutBackup(id string) ([]int, error) {
+	const lost = " WHERE conversation_id=?1 AND role='notice' AND kind='turn' AND data->>'lost_turn' IS NOT NULL"
+	return readRows(s.db, "SELECT data->>'lost_turn' FROM events"+lost+" UNION SELECT data->>'lost_turn' FROM rewound"+lost, func(r *sql.Rows, seq *int) error { return r.Scan(seq) }, id)
+}

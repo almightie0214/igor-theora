@@ -260,11 +260,7 @@ func TestChatEditFile(t *testing.T) {
 	receive(t, provider, s.events, "successful batch").reply <- testdir.Text("Updated.")
 	view := s.chatFinish(third)
 	checkFile("draft\ngreen cover\nby the editor\nend")
-	at := slices.IndexFunc(view.Items, func(i conversation.Item) bool { return i.Kind == "human" && i.Text == third && i.Restorable })
-	if at < 0 {
-		t.Fatal("missing restore action for the batch edit")
-	}
-	turn := view.Items[at].Seq
+	turn := changedTurn(t, view, third)
 	const fourth = "Write down who did it."
 	s.sendMessage(s.path, fourth)
 	receive(t, provider, s.events, "conversation request").reply <- testdir.CallReply("write", "path", "credits.txt", "content", "the editor\n")
@@ -272,7 +268,7 @@ func TestChatEditFile(t *testing.T) {
 	s.chatFinish(fourth)
 
 	s.takeChangeBack(turn, name, path, checkFile)
-	s.call("POST", fmt.Sprintf("%s/turns/%d/restore", s.path, turn), nil, 200)
+	s.goBack(s.path, turn, "files", 200)
 	checkFile("draft\nblue cover\nby the author\nend")
 	if staged, err := testdir.Git(repo, "diff", "--cached", "--name-only"); err != nil || staged != "" {
 		t.Errorf("the next commit would bring back what was restored: %v\n%s", err, staged)

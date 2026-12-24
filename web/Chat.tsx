@@ -17,9 +17,11 @@ import { Link } from './Link'
 import { fileNamed } from './looking'
 import { LiveMarkdown, Markdown, ReadAloud } from './Markdown'
 import { toHtml } from './marks'
+import { useOwnWords } from './OwnWords'
 import { openUnder, type Line } from './PointMenu'
 import { QuestionLine } from './Question'
-import { RestoreTurn } from './RestoreTurn'
+import { askBack } from './rewind'
+import { Rewound } from './Rewound'
 import { VisualFigure, type Visual } from './Render'
 import { Selected } from './Selected'
 import { deeds, pagesOf, Steps } from './Steps'
@@ -162,17 +164,22 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
     return own.length ? own.includes(true) : allOpen
   }
   const setOpen = (turn: Turn, open: boolean) => setChosen(was => ({...was,...Object.fromEntries(turn.rows.map(id => [id,open]))}))
-  const lastPage = useRef(view.items)
+  const lastPage = useRef(view.items), lastRewind = useRef(view.rewind)
   useLayoutEffect(() => {
     const first = view.items[0]?.id
-    if (first && lastPage.current !== view.items) {
+    if (lastRewind.current !== view.rewind) {
+      // Some of what was read before may be gone, or back. The person goes on from the end.
+      setOlder([]); setEnd(false)
+      bottom.current = true
+    } else if (first && lastPage.current !== view.items) {
       const shifted = lastPage.current.filter(it => it.id < first)
       // A disjoint snapshot follows a large replay. Its before cursor can recover the gap.
       if (shifted.length === lastPage.current.length) { setOlder([]); setEnd(false) }
       else if (shifted.length) setOlder(prev => [...prev,...shifted])
     }
     lastPage.current = view.items
-  },[view.items])
+    lastRewind.current = view.rewind
+  },[view.items,view.rewind])
   const more = !end && (view.words.length > humans.length || older.length > 0 || view.items.length >= 50)
   async function previous(limit = 50) {
     if (!more || loading.current || !items.length) return
@@ -288,25 +295,32 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
     catch (err) { show(!on); toastFailure(err) }
   }
   useActions({copyAnswer: lastAnswer && (() => {const text = textOf(lastAnswer); void copyAndSay(text,toHtml(text))})})
+  const goBack = (seq: number, what?: 'files') => askBack(view.id,seq,view.words.find(w => w.seq === seq)?.summary ?? '',what).catch(toastFailure)
   function messageMeta(it: Item) {
     const starred = (passage.get(it) ?? [it]).some(isStarred)
     return <span className="message-meta">
       <time dateTime={it.recorded_at}>{timeOf(it.recorded_at)}{it === latest && <Elapsed at={it.recorded_at}/>}</time>
       {ends.has(it) && <SpentLine spent={ends.get(it)!.spent} model/>}
+      {it.starts && <IconButton name="pencil" className="penb" label={say('고쳐 다시 보내기')} onClick={() => void goBack(it.seq!)}/>}
       {it.id > 0 && <IconButton name="star" className="starb" label={starred ? say('별표 떼기') : say('별표')} aria-pressed={starred} onClick={() => void star(it)}/>}
       <CopyButton text={textOf(it)} label={it.kind === 'human' ? say('내 메시지 복사') : say('답변 복사')}/>
       {it.kind === 'assistant' && <MoreCopies text={textOf(it)} last={it === lastAnswer ? undefined : textOf(lastAnswer)} starred={starred} star={() => void star(it)}
         address={conversationPath(view.id)+'#item-'+it.id}/>}
     </span>
   }
+  const ownWords = useOwnWords(place => {
+    const it = items.find(it => 'word-'+it.seq === place)
+    return it ? [...it.starts ? [{name: say('고쳐 다시 보내기'), icon: 'pencil' as const, run: () => goBack(it.seq!)}] : [],
+      {name: isStarred(it) ? say('별표 떼기') : say('별표'), icon: 'star', run: () => star(it)}, {name: say('복사'), icon: 'copy', run: () => copyAndSay(it.text ?? '')}] : []
+  })
   function content(it: Item, turn?: Turn, sent = false) {
     const t = tasks.find(t => t.id === it.task)
     switch (it.kind) {
-      case 'human': return <div className="msg me" data-at={'word-'+it.seq}>{sent && <i className="dot neu s6 ring" title={say('전달 전')}/>}{messageMeta(it)}<div>{it.text && <Folded><Markdown text={it.text}/></Folded>}
+      case 'human': return <div className="msg me" data-at={'word-'+it.seq} {...ownWords}>{sent && <i className="dot neu s6 ring" title={say('전달 전')}/>}{messageMeta(it)}<div>{it.text && <Folded><Markdown text={it.text}/></Folded>}
         {!!it.images?.length && <ImageViewer images={it.images.map((url,i) => ({url,name:say('붙인 이미지 {n}', {n: i+1}),about:say('“{words}”에 붙인 이미지 {n}', {words: oneLine(it.text ?? '').slice(0,40), n: i+1})}))}/>}
         {!!it.files?.length && <FileChips files={it.files}/>}
         {it.looking && <div className="looked" title={say('보내면서 보고 있던 것')}><Icon name="eye"/><Link to={fileNamed(it.looking)} className="flink">{it.looking}</Link></div>}
-        {it.restorable && <RestoreTurn conversation={view.id} seq={it.seq!} files={it.file_restore} refresh={refresh}/>}</div></div>
+</div></div>
       case 'assistant': return within.has(it) ? <div className="msg within"><Markdown text={it.text || ''}/></div>
         : <div className="msg"><Markdown text={it.text || ''}/>{!!ends.get(it)?.pages.length && <Sources pages={ends.get(it)!.pages}/>}{messageMeta(it)}</div>
       case 'done': return it.spent!.stopped ? <div className="flow"><Icon name="stop"/><span>{say('사용자가 멈춤')}</span>
@@ -326,6 +340,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
       case 'notice': return <Notice item={it} task={tasks.find(t => it.text?.startsWith(t.id+' '))} open={open}/>
       case 'compact': return <Packed item={it} conversation={view.id}/>
       case 'switch': return <Switched item={it} accounts={accounts}/>
+      case 'rewind': return <Rewound item={it} conversation={view.id}/>
       case 'question': {
         const data = it.data
         if (!data) return null
@@ -345,7 +360,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
       default: return <div>{it.text}</div>
     }
   }
-  const working = !view.pending && (view.status === 'working' || view.status === 'preparing')
+  const working = !view.pending && ['working','preparing','rewinding'].includes(view.status)
   const todo = view.todos.find(t => t.status === 'doing') || view.todos.find(t => t.status === 'todo')
   const drawn = rows.flatMap(({item: it,turn,line},i) => {
     const day = (!i || dayLabel(it.recorded_at) !== dayLabel(rows[i-1].item.recorded_at)) && <div className="dayl">{dayLabel(it.recorded_at)}</div>
@@ -355,7 +370,8 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
     const row = <div key={it.id} data-at={'item-'+it.id}>{day}{content(it,turn)}</div>
     const last = !rows[i+1] || rows[i+1].turn !== turn
     if (!last || turn.seq == null || !changed.has(turn.seq)) return [row]
-    return [row, <TurnChanges key={'changes-'+turn.seq} conversation={view.id} seq={turn.seq} version={filesVersion} navigate={navigate}/>]
+    return [row, <TurnChanges key={'changes-'+turn.seq} conversation={view.id} seq={turn.seq} version={filesVersion} navigate={navigate}
+      back={() => void goBack(turn.seq!,'files')}/>]
   })
   /** Opens or shuts work all over the page while the place being read stays. */
   const redraw = (change: () => void) => {
