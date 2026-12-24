@@ -48,6 +48,29 @@ func (s *chatSession) stopHook(repo, path, mine string) {
 	}
 }
 
+// keepIgnored tries a branch that has a file of its own where the person keeps the only copy of one that Git ignores.
+func (s *chatSession) keepIgnored(repo string) {
+	s.t.Helper()
+	now, err := testdir.Git(repo, "branch", "--show-current")
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	const mine = "my only copy"
+	key := filepath.Join(repo, "key.env")
+	testdir.Write(s.t, key, "long ago")
+	for _, args := range [][]string{{"switch", "-c", "old"}, {"add", "key.env"}, {"commit", "-m", "with the key"}, {"switch", strings.TrimSpace(now)}} {
+		if out, err := testdir.Git(repo, args...); err != nil {
+			s.t.Fatal(out, err)
+		}
+	}
+	testdir.Write(s.t, filepath.Join(repo, ".git", "info", "exclude"), "*.env\n")
+	testdir.Write(s.t, key, mine)
+	s.call("POST", "/api/projects/branch", map[string]any{"repo": repo, "name": "old"}, 400)
+	if got, err := os.ReadFile(key); err != nil || string(got) != mine {
+		s.t.Errorf("written over: %q %v", got, err)
+	}
+}
+
 // A commit holds what the person chose and nothing else, and no branch is switched under a model at work.
 func TestChatCommit(t *testing.T) {
 	t.Parallel()
@@ -134,6 +157,7 @@ func TestChatCommit(t *testing.T) {
 	}
 	pending.reply <- testdir.Text("The editor.")
 	s.chatFinish(question)
+	s.keepIgnored(repo)
 	if busy := change(); busy != 0 || git("branch", "--show-current") != "draft" {
 		t.Errorf("not switched, %d at work", busy)
 	}

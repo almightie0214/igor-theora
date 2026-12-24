@@ -56,13 +56,16 @@ func (e *Engine) SwitchBranch(ctx context.Context, repo, name string, create boo
 	return nil, nil
 }
 
-// switchTo names the branch for git switch. A name that is none never reaches it.
+// switchTo names the branch for git switch. A name that is none never reaches it. Of a file that Git ignores the only copy
+// may be here, so Git must not write over one. Without --quiet it lists what is not committed, for which it runs Git in the
+// submodules too, with their settings.
 func switchTo(ctx context.Context, top, name string, create bool) ([]string, error) {
+	command := []string{"switch", "--quiet", "--no-overwrite-ignore"}
 	if create {
 		if _, err := readProjectGit(ctx, top, nil, "check-ref-format", "refs/heads/"+name); err != nil || strings.HasPrefix(name, "-") {
 			return nil, errors.Join(ctx.Err(), lang.Errorf("브랜치 이름으로 쓸 수 없습니다: %s", name))
 		}
-		return []string{"switch", "--create", name}, nil
+		return append(command, "--create", name), nil
 	}
 	refs, err := readProjectGit(ctx, top, nil, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes")
 	if err != nil {
@@ -70,10 +73,10 @@ func switchTo(ctx context.Context, top, name string, create bool) ([]string, err
 	}
 	list := strings.Split(string(refs), "\n")
 	if slices.Contains(list, "refs/heads/"+name) {
-		return []string{"switch", "--no-guess", name}, nil
+		return append(command, "--no-guess", name), nil
 	}
 	if slices.Contains(list, "refs/remotes/"+name) {
-		return []string{"switch", "--track", name}, nil
+		return append(command, "--track", name), nil
 	}
 	return nil, lang.Errorf("%s 브랜치가 없습니다", name)
 }
