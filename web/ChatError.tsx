@@ -55,19 +55,20 @@ export function useChatError({view, accounts, version, refresh}: Stopped) {
   const blocked = (a: Account) => stuck.some(s => s.kind !== 'auth' && s.provider === a.provider && s.account === a.account && !(Date.parse(s.opens_at ?? '') <= now))
   const ready = accounts?.accounts.some(a => a.logged_in && !a.auth_error && !a.rejection && groups.includes(group(a.provider)) && !blocked(a))
   const login = !!accounts && (failure?.kind === 'auth' || !!refused) && !ready
-  async function retry() {
+  async function retry(how = '/retry') {
     setBusy(true); setError('')
-    try {await request(conversationEndpoint(view.id)+'/retry',{}); refresh()}
+    try {await request(conversationEndpoint(view.id)+how,{}); refresh()}
     catch (e) {setError(errorText(e))}
     finally {setBusy(false)}
   }
   const raw = view.error || say('대화 오류')
   return {
     raw, text: error || (stuck.length ? told(stuck,accounts) + (failure?.held ? ' ' + say('읽기만 하는 동안에는 명령을 스스로 실행하는 연결로 넘어가지 않습니다.') : '') : raw),
-    stage: login && !stuck.some(s => s.kind !== 'auth') ? say('로그인') : failure?.kind && !['console','rewind'].includes(failure.kind) ? say('모델 요청') : say('대화#하나'),
+    stage: login && !stuck.some(s => s.kind !== 'auth') ? say('로그인') : failure?.kind && !['console','rewind','folder'].includes(failure.kind) ? say('모델 요청') : say('대화#하나'),
     button: failure?.kind === 'rewind' ? failure.undo && <button type="button" className="btn" onClick={() => void bringBack(view.id,{n: failure.undo!}).then(refresh,toastFailure)}>{say('파일 되살리기')}</button>
-      : <button type="button" className="btn" disabled={busy} onClick={() => login ? setStep(signIn(accounts,refused?.provider ?? view.model.provider,accounts.accounts.find(a => a.account === refused?.account))) : void retry()}>
-      {login ? say('다시 로그인') : say('다시 시도')}</button>,
+      : <>{failure?.kind === 'folder' && <button type="button" className="btn" disabled={busy} onClick={() => void retry('/in-project')}>{say('프로젝트 폴더에서 하기')}</button>}
+      <button type="button" className="btn" disabled={busy} onClick={() => login ? setStep(signIn(accounts,refused?.provider ?? view.model.provider,accounts.accounts.find(a => a.account === refused?.account))) : void retry()}>
+      {login ? say('다시 로그인') : say('다시 시도')}</button></>,
     dialog: step && <AccountDialog initial={step} login={accounts?.login} version={version} refresh={refresh} providers={accounts!.providers} close={() => setStep(undefined)}
       registered={() => {setStep(undefined); refresh()}}/>,
   }

@@ -1,0 +1,21 @@
+/* Where a conversation works: chosen before its first words, and told under its message box after them. */
+.ctx.where, .ctx.carry { flex: none; gap: 6px; }
+.ctx.carry[aria-checked=true] { color: var(--ink); }
+.ctx.carry .sw { margin: 0; transform: scale(.8); pointer-events: none; }
+.pick-pop.where { width: min(320px, calc(100vw - 16px)); }
+.pick-pop.where small { font: 12px/1.45 var(--sans); white-space: normal; }
+.works-here { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; margin: 2px 0 0; padding: 0 4px; color: var(--muted); font-size: 12px; line-height: 24px; }
+.works-here button { max-width: 100%; padding: 0 2px; overflow: hidden; border: 0; border-radius: 4px; background: none; color: var(--accent-fg); font: inherit; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.works-here button:hover { text-decoration: underline; text-underline-offset: 3px; }
+button.branch-now { min-height: 28px; border: 0; border-radius: 6px; background: none; cursor: pointer; }
+button.branch-now:is(:hover, [aria-expanded=true]) { background: var(--hover); color: var(--ink); }
+.worktree { padding: 12px; font-size: 13px; line-height: 1.5; }
+.worktree b { font: 600 13px/1.5 var(--mono); overflow-wrap: anywhere; }
+.worktree .path { margin: 2px 0 8px; color: var(--muted); font: 12px/1.5 var(--mono); overflow-wrap: anywhere; }
+.worktree p { margin: 0; font-size: inherit; font-variant-numeric: tabular-nums; }
+.worktree hr { margin: 10px -12px 6px; border: 0; border-top: 1px solid var(--line); }
+.worktree .menu { position: static; display: block; min-width: 0; margin: 0 -6px; padding: 0; animation: none; }
+@media (max-width: 759.98px) {
+  .works-here { font-size: 13px; line-height: 32px; }
+  .ctx.where, .ctx.carry, .worktree .menu button { min-height: 44px; }
+}

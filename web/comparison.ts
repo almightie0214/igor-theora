@@ -40,6 +40,10 @@ export interface ProjectGit {
   work: number; staged: number
   /** What a model works on there. The branch stays as long as there is some. */
   busy?: AtWork[]
+  /** The branches that other folders are on, with the conversation whose worktree the folder is, if any. */
+  elsewhere?: (AtWork & {branch: string; folder: string})[]
+  /** How many commits there are since the worktree of a conversation began. */
+  ahead?: number
 }
 
 /** The address of the changes of a conversation, or of a file or a line in them. */

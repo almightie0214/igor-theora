@@ -168,13 +168,21 @@ func withGitWrites(folders []string) ([]string, error) {
 	return all, nil
 }
 
-// gitFolders lists the folders in a scope whose Git settings the sandbox leaves alone: its roots, and the projects that
-// lie in them.
+// gitFolders lists the folders in a scope whose Git settings the sandbox leaves alone: its roots, and the projects and
+// worktrees that lie in them.
 func (e *Engine) gitFolders(scope writeScope) ([]string, error) {
 	folders := scope.paths()
 	projects, err := e.Store.Projects()
+	worktrees, listed := e.Store.Worktrees()
+	checkouts := make([]string, 0, len(projects)+len(worktrees))
 	for _, p := range projects {
-		dir, err := gitops.PhysicalPath(p.Repo)
+		checkouts = append(checkouts, p.Repo)
+	}
+	for _, w := range worktrees {
+		checkouts = append(checkouts, w.Folder)
+	}
+	for _, checkout := range checkouts {
+		dir, err := gitops.PhysicalPath(checkout)
 		if err != nil {
 			continue // Its folder is gone.
 		}
@@ -182,7 +190,7 @@ func (e *Engine) gitFolders(scope writeScope) ([]string, error) {
 			folders = append(folders, dir)
 		}
 	}
-	return folders, err
+	return folders, errors.Join(err, listed)
 }
 
 // openToModel tells Theora's own Git which files in a scope a model can write from now on: all but those the sandbox

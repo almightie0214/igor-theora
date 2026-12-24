@@ -23,14 +23,16 @@ type Conversation struct {
 	OpenedAt   string `json:"opened_at"`
 	ID         string `json:"id"`
 	// Project is the folder that the person chose, whose rules and memory hold. Folder is where the files are that it works on.
-	Project   string `json:"project"`
-	Folder    string `json:"folder"`
-	Task      string `json:"task,omitempty"`
-	Title     string `json:"title"`
-	CreatedAt string `json:"created_at"`
-	ActiveAt  string `json:"active_at"`
-	SeenAt    string `json:"seen_at"`
-	Mode      string `json:"mode"`
+	Project string `json:"project"`
+	Folder  string `json:"folder"`
+	// Worktree is the one that Folder is, nil for the folder of the project.
+	Worktree  *Worktree `json:"worktree,omitempty"`
+	Task      string    `json:"task,omitempty"`
+	Title     string    `json:"title"`
+	CreatedAt string    `json:"created_at"`
+	ActiveAt  string    `json:"active_at"`
+	SeenAt    string    `json:"seen_at"`
+	Mode      string    `json:"mode"`
 	// Planning holds it to reading, whatever the mode, which holds again after.
 	Planning bool `json:"planning,omitzero"`
 	// Side is a question on the side of the conversation it forked off, which only reads.
@@ -117,7 +119,7 @@ func (s *Store) CreateConversation(b Beginning, parentDir string, first HumanWor
 		return c, err
 	}
 	c.Project = fileio.NormalizedPath(project)
-	c.Folder = c.Project
+	c.worksIn(nil)
 	c.Task, c.Mode, c.Planning, c.Model, c.Status = b.Task, b.Mode, b.Planning, b.Model, "preparing"
 	c.Title = cmp.Or(b.Title, firstTitle(first.Body))
 	err = s.write(func(tx *sql.Tx) error {
@@ -146,7 +148,7 @@ func (s *Store) CreateConversation(b Beginning, parentDir string, first HumanWor
 		if _, err := tx.Exec(`INSERT INTO conversations(id,repo,task_id,title,created_at,active_at,seen_at,mode,model,dir) VALUES(?,?,nullif(?,''),?,?,?,?,?,?,?)`, c.ID, c.Project, c.Task, c.Title, c.CreatedAt, c.ActiveAt, c.SeenAt, c.Mode, jsonText{c.Model}, c.Dir); err != nil {
 			return err
 		}
-		if err := b.keep(tx, c.ID); err != nil {
+		if err := b.keep(tx, &c); err != nil {
 			return err
 		}
 		if _, err := addWord(tx, c.ID, first, c.CreatedAt); err != nil {
@@ -179,20 +181,30 @@ const conversationColumns = `SELECT c.id,c.repo,coalesce(c.task_id,''),c.title,c
  coalesce((SELECT data->>'$.branch' FROM events WHERE conversation_id=c.id AND role='done' AND data->>'$.branch' IS NOT NULL ORDER BY id DESC LIMIT 1),''),
  coalesce((SELECT data->'$.changed' FROM events WHERE conversation_id=c.id AND role='done' AND data->'$.changed' IS NOT NULL ORDER BY id DESC LIMIT 1),'null'),
  coalesce((SELECT json_object('id',id,'name',name) FROM labeled JOIN labels ON id=label_id WHERE conversation_id=c.id),'null'),
- (SELECT place FROM orders WHERE conversation_id=c.id),coalesce(z.until,''),coalesce(z.last_event,0) FROM conversation_list c
+ (SELECT place FROM orders WHERE conversation_id=c.id),coalesce(z.until,''),coalesce(z.last_event,0),
+ coalesce((SELECT json_object('folder',folder,'branch',branch,'base',base,'origin',origin,'made',json(iif(made_at IS NULL,'false','true'))) FROM worktrees WHERE conversation_id=c.id),'null') FROM conversation_list c
  LEFT JOIN snoozes z ON z.conversation_id=c.id
  LEFT JOIN events s ON s.id=(SELECT max(id) FROM events WHERE conversation_id=c.id AND kind='status')
  LEFT JOIN events a ON a.id=(SELECT max(id) FROM events WHERE conversation_id=c.id AND role='assistant' AND kind='turn')`
 
 func readConversations(db queryer, query string, keys ...any) ([]Conversation, error) {
 	return readRows(db, conversationColumns+query, func(r *sql.Rows, c *Conversation) error {
-		var model, changed, label []byte
-		if err := r.Scan(&c.ID, &c.Project, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &c.Planning, &c.Side, &model, &c.Dir, &c.Status, &c.Error, &c.StatusAt, &c.StatusID, &c.AnswerID, &c.Answer, &c.Unread, &c.Pinned, &c.Draft, &c.Usage, &c.Elapsed, &c.OpenedAt, &c.Archived, &c.Branch, &changed, &label, &c.Place, &c.Until, &c.PutOffAt); err != nil {
+		var model, changed, label, worktree []byte
+		if err := r.Scan(&c.ID, &c.Project, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &c.Planning, &c.Side, &model, &c.Dir, &c.Status, &c.Error, &c.StatusAt, &c.StatusID, &c.AnswerID, &c.Answer, &c.Unread, &c.Pinned, &c.Draft, &c.Usage, &c.Elapsed, &c.OpenedAt, &c.Archived, &c.Branch, &changed, &label, &c.Place, &c.Until, &c.PutOffAt, &worktree); err != nil {
 			return err
 		}
-		c.Folder = c.Project
-		return errors.Join(json.Unmarshal(model, &c.Model), json.Unmarshal(changed, &c.Changed), json.Unmarshal(label, &c.Label))
+		var w *Worktree
+		err := errors.Join(json.Unmarshal(model, &c.Model), json.Unmarshal(changed, &c.Changed), json.Unmarshal(label, &c.Label), json.Unmarshal(worktree, &w))
+		c.worksIn(w)
+		return err
 	}, keys...)
+}
+
+func (c *Conversation) worksIn(w *Worktree) {
+	c.Folder = c.Project
+	if c.Worktree = w; w != nil {
+		c.Folder = fileio.NormalizedPath(w.Folder)
+	}
 }
 
 func (s *Store) Conversations() ([]Conversation, error) {

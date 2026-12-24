@@ -270,7 +270,7 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
       commandOutput={commandOutput} stream={live} refresh={refresh} anchor={route.hash} jump={jump} addComment={addComment} asking={asking} take={word => void take(word)}/></Leads>}
     {view?.status === 'error' && <div className="ccol err-col"><div><ChatError view={view} accounts={around.accounts} version={around.version} refresh={refresh}/></div></div>}
     {(!conv || view) && (!route.id || selected && !selected.archived || view) && <Composer runInShell={panel.runCommand} version={around.version} listVersion={around.listVersion} key={view ? conv : selected?.id || draft.key} view={view} cli={view ? undefined : selected}
-      conversations={around.conversations} listed={around.listed} accounts={around.accounts} models={models} draft={draft} openComment={openComment}
+      conversations={around.conversations} live={attention} listed={around.listed} accounts={around.accounts} models={models} draft={draft} openComment={openComment}
       projects={around.projects} project={view?.project || selected?.repo || (start.project ?? repo)} selectRepo={chosen => { selectRepo(chosen); draft.choose({project: chosen}) }} navigate={navigate} refresh={refresh} setCard={setCard} openCard={openCard} answered={() => around.answered(route.side)}
       standing={around.big ? attention[conv] : undefined} unfold={around.plain}/>}
     <Under value={now}>

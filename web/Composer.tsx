@@ -3,7 +3,7 @@ import { keyFor, keyName, tip, Under, useActions, useOffers, type ActionId } fro
 import { conversationEndpoint, conversationPath, errorText, request, startPath, taskPath, type AccountList, type Project, type Task } from './api'
 import { leaveHelp, leaveIcons, leaveOf, leaves, type Conversation, type Leave, type Mode, type Pending, type View } from './conversation'
 import { availableModel, ChatModel, looseModel, type ChatModels, type Target } from './ChatModel'
-import { Dot, states, type Attention } from './attention'
+import { Dot, states, type Attention, type Attentions } from './attention'
 import { Icon, IconButton } from './icons'
 import { useComposerMenu } from './ComposerMenu'
 import { Attachments, takesFiles } from './Attachments'
@@ -24,6 +24,8 @@ import { attachAll, hasWords, useDraft, type Draft, type DraftFile } from './dra
 import { Pick } from './Pick'
 import { PlanCard } from './Plan'
 import { BranchPick } from './BranchPick'
+import { Where, WorksHere } from './Where'
+import { WorktreeButton } from './Worktree'
 import { usePreferences, type Preferences } from './preferences'
 import { useFilesChanged } from './projectEvents'
 import { ChoiceList } from './SearchList'
@@ -73,8 +75,8 @@ const isWorking = (view?: View) => view?.status === 'working' || view?.status ==
 // A paste over either goes beside the words as a file: it would bury what the person says about it.
 const longLines = 20, longLetters = 2000
 
-export function Composer({view,runInShell,cli,project,projects,conversations,listed,accounts,models,selectRepo,navigate,refresh,version,listVersion,draft,openComment,setCard,openCard,answered,standing,unfold}: CardPanelProps & {
-  conversations: Conversation[]; accounts?: AccountList; models: ChatModels
+export function Composer({view,runInShell,cli,project,projects,conversations,live,listed,accounts,models,selectRepo,navigate,refresh,version,listVersion,draft,openComment,setCard,openCard,answered,standing,unfold}: CardPanelProps & {
+  conversations: Conversation[]; /** What each of them shows now. */ live: Attentions; accounts?: AccountList; models: ChatModels
   /** The conversations and projects have been read. */
   listed: boolean
   view?: View; /** Runs a command in a shell of this conversation. */ runInShell: (command: string, from: Run) => void; cli?: Task; draft: Draft; openComment: (c: PanelComment) => void; version:number; listVersion:number; project: string; selectRepo: (repo:string) => void; projects: Project[]; navigate: (path: string) => void; refresh: () => void
@@ -97,7 +99,7 @@ export function Composer({view,runInShell,cli,project,projects,conversations,lis
   const [quoted,setQuoted] = useState<PanelComment>()
   // The card folded to one line. The next one comes open.
   const [folded,setFolded] = useState('')
-  const repo = cli?.repo || project, left = start.left_out ?? []
+  const repo = cli?.repo || project, left = start.left_out ?? [], apart = repo ? start.apart ?? null : null
   // A shell belongs to a conversation, so before the first word it is one like any other.
   const command = !!view && text.startsWith('!')
   const menu = useComposerMenu({text, setText: draft.type, repo: view?.folder ?? repo, conversations, view, command})
@@ -110,13 +112,14 @@ export function Composer({view,runInShell,cli,project,projects,conversations,lis
   const newMode = start.mode || defaults?.data?.mode || ''
   const leave = leaveOf(view ?? {mode: newMode || 'default', planning: start.planning})
   const model = view ? view.model : availableModel(models?.data?.models,start.model ?? defaults?.data?.model)
-  useEffect(() => { if (!view) draft.begins = {project: repo, task: cli?.id || '', mode: newMode, planning: !!start.planning, model: model ?? null, left_out: left} })
+  useEffect(() => { if (!view) draft.begins = {project: repo, task: cli?.id || '', mode: newMode, planning: !!start.planning, model: model ?? null, left_out: left, apart} })
   const loose = looseModel(models?.data?.models ?? [], model)
   const needsModel = !view && !model
   const input = useRef<HTMLInputElement>(null)
   const alive = useRef(true)
   useEffect(() => { alive.current = true; return () => {alive.current = false} },[])
   function select(value: string) {
+    if (value !== repo) draft.choose({apart: null})
     selectRepo(value); setChoosing(false); setError('')
   }
   async function attachments(list: File[]) {
@@ -141,7 +144,7 @@ export function Composer({view,runInShell,cli,project,projects,conversations,lis
       const seen = view && lookedAt(view.id)
       await draft.send(async ({text,files,comments}) => {
         if (view) return request(conversationEndpoint(view.id)+'/messages',{text,files,...comments.length ? {comments} : {},...looking && seen ? {looking: seen} : {},later: how === 'later'})
-        const c = await request<Conversation>('/api/conversations',{project:repo,task:cli?.id || '',mode:newMode,planning:start.planning,model,left_out:left,text,files,box:draft.number})
+        const c = await request<Conversation>('/api/conversations',{project:repo,task:cli?.id || '',mode:newMode,planning:start.planning,model,left_out:left,apart,text,files,box:draft.number})
         if (how === 'stay') toast(say('시작했습니다'))
         else renamed(cli ? taskPath(cli.id) : startPath(draft.number), conversationPath(c.id))
       }, how === 'stay')
@@ -250,7 +253,7 @@ export function Composer({view,runInShell,cli,project,projects,conversations,lis
     folded: ask.id === folded, fold: () => {setFolded(ask.id === folded ? '' : ask.id); if (!touch) back()}}
   const box = <>{standing && !card && standing.state !== 'seen' && <button type="button" className="standline" title={say('누르면 패널이 줄고 대화가 보입니다')} onClick={() => {unfold(); back()}}>
       <Dot at={standing}/><b>{standing.kind === 'error' ? say('오류') : standing.kind === 'answer' && standing.state === 'wait' ? say('답이 왔습니다') : states[standing.state]}</b><span>{oneLine(standing.line ?? '')}</span></button>}
-    {card && (ask.kind === 'question' ? <QuestionCard key={ask.id} {...card}/> : ask.kind === 'plan' ? <PlanCard key={ask.id} {...card} view={view} navigate={navigate}/> : <Permission key={ask.id} {...card} repo={view.project}/>)}
+    {card && (ask.kind === 'question' ? <QuestionCard key={ask.id} {...card}/> : ask.kind === 'plan' ? <PlanCard key={ask.id} {...card} view={view} navigate={navigate}/> : <Permission key={ask.id} {...card} view={view}/>)}
     {view && <Jobs view={view} navigate={navigate}/>}
     {stash.map(aside => <div className="stashrow" key={aside.id}>
       <button type="button" className="go" title={[say('누르면 입력창으로 돌아옵니다'),firstWords(aside.text)].filter(Boolean).join('\n')} disabled={busy} onClick={() => {draft.takeBack(aside); back()}}>
@@ -277,7 +280,7 @@ export function Composer({view,runInShell,cli,project,projects,conversations,lis
       <input type="file" hidden multiple ref={input}
         onChange={e => {void attachments(Array.from(e.target.files || [])); e.target.value=''}}/>
       <span className="gap"/>
-      {view && branch && <span className="branch-now" title={branch}><Icon name="branch"/><span>{branch}</span></span>}
+      {view && (view.worktree ? <WorktreeButton view={view} branch={branch || view.worktree.branch}/> : branch && <BranchPick repo={view.folder} branch={branch} className="branch-now"/>)}
       {view && <ContextRing view={view}/>}
       <IconButton name={wide ? 'min' : 'max'} label={wideLabel} title={label(wideLabel,'wide')} aria-pressed={wide} onClick={() => {setWide(!wide); back()}}/>
       <IconButton name="clip" label={say('파일 붙이기')} title={say('파일 붙이기 · 이미지, PDF, 텍스트')} onClick={() => {if (!busy) input.current?.click()}}/>
@@ -286,10 +289,11 @@ export function Composer({view,runInShell,cli,project,projects,conversations,lis
       {staying && filled && <IconButton name="keep" label={say('보내고 여기 남기')} title={label(say('보내고 여기 남기'),'stay')} disabled={needsModel} onClick={() => void send('stay')}/>}
       {(!working || filled) && <IconButton name="send" className="send" disabled={needsModel} label={sendLabel} title={label(sendLabel,'send')} onClick={() => void send()}/>}
     </div></div></>
-  const projectLine = <><div className={branch ? 'ctx-lines two' : 'ctx-lines'}><button className="ctx" aria-haspopup="dialog" disabled={!!cli} onClick={() => setChoosing(true)}>
+  const projectLine = <><div className={repo ? 'ctx-lines two' : 'ctx-lines'}><button className="ctx" aria-haspopup="dialog" disabled={!!cli} onClick={() => setChoosing(true)}>
     <b className={repo && 'priv'}>{repo.split(/[\\/]/).pop() || say('플레이그라운드')}</b>
-    <span className={repo ? 'p priv' : 'p'}>{repo || say('프로젝트 없이 이 대화만의 빈 폴더에서 시작')}</span></button>{branch && <BranchPick repo={repo} branch={branch} className="ctx"/>}
+    <span className={repo ? 'p priv' : 'p'}>{repo || say('프로젝트 없이 이 대화만의 빈 폴더에서 시작')}</span></button>{repo && <Where repo={repo} branch={branch} apart={apart} set={apart => draft.choose({apart})} version={changed} back={back}/>}
     <LeaveOut repo={repo} left={left} set={left_out => draft.choose({left_out})}/></div>
+    {repo && branch && !apart && <WorksHere conversations={conversations} live={live} repo={repo} set={() => {draft.choose({apart: {branch: '', changes: false}}); back()}}/>}
     {choosing && <Suspense fallback={null}><Projects projects={projects} chosen={repo} none={{name: say('플레이그라운드'), detail: say('프로젝트 없이 이 대화만의 빈 폴더에서 시작'), icon: 'cube'}}
       pick={value => {select(value); back()}} close={() => {setChoosing(false); back()}}/></Suspense>}</>
   return <div className={(view ? 'ccol' : 'empty') + (wide ? ' wide' : '')}><div>{!view && <><h2>{cli ? say('{id}에 대해 물어보세요', {id: cli.id}) : say('무엇을 할까요?')}</h2>

@@ -1,9 +1,12 @@
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import { Popover } from '@astryxdesign/core/Popover'
-import { errorText, request } from './api'
+import { conversationPath, errorText, request } from './api'
 import './commit.css'
 import type { AtWork, ProjectGit } from './comparison'
+import { base } from './files'
 import { Icon } from './icons'
+import { hidden } from './look'
+import { Leads } from './open'
 import { SearchList, type Found } from './SearchList'
 import { oneLine } from './Secret'
 import { say } from './text'
@@ -18,9 +21,16 @@ export function BranchPick({repo, branch: at, detached, className = ''}: {repo: 
   </Popover>
 }
 
-function Branches({repo, label, close}: {repo: string; label: string; close: () => void}) {
+/** The branches by what is typed. One of a remote that is here too is reached by its name here. */
+export function branchRows({branches, remotes}: ProjectGit, words: string, of: (name: string) => Pick<Found, 'run'> & Partial<Found>): Found[] {
+  const others = remotes.filter(name => !branches.includes(name.slice(name.indexOf('/') + 1)))
+  return [...branches, ...others].filter(name => name.toLowerCase().includes(words.toLowerCase())).slice(0, 200).map(name => ({id: name, name, icon: 'branch', side: others.includes(name) && say('원격'), ...of(name)}))
+}
+
+export function Branches({repo, label, close}: {repo: string; label: string; close: () => void}) {
   const read = useRead<ProjectGit>('/api/projects/git?' + new URLSearchParams({repo}), 0), git = read?.data
   const [query, setQuery] = useState(''), [met, setMet] = useState<AtWork[]>(), [failed, setError] = useState(''), [going, setGoing] = useState(false), error = failed || read?.error
+  const {go} = useContext(Leads)
   const busy = met ?? git?.busy ?? [], words = query.trim()
   async function change(name: string, create = false) {
     if (going) return
@@ -36,12 +46,14 @@ function Branches({repo, label, close}: {repo: string; label: string; close: () 
   }
   if (busy.length) return <div className="at-work" role="status"><b>{say('지금은 브랜치를 바꾸지 않습니다')}</b><p>{say('같은 폴더에서 일하는 중입니다. 바꾸면 그 파일이 통째로 달라집니다.')}</p>
     <ul>{busy.map(({id, title}) => <li key={id}>{oneLine(title)}</li>)}</ul></div>
-  const {branches = [], remotes = [], branch = ''} = git ?? {}
-  // One of a remote that is here too is reached by its name here.
-  const others = remotes.filter(name => !branches.includes(name.slice(name.indexOf('/') + 1)))
-  const rows: Found[] = [...branches, ...others].filter(name => name.toLowerCase().includes(words.toLowerCase())).slice(0, 200).map(name => ({
-    id: name, name, icon: 'branch', on: name === branch, side: others.includes(name) && say('원격'), run: () => name === branch ? close() : void change(name)}))
-  if (words && git && !branches.includes(words)) rows.push({id: 'new ', name: say('새 브랜치 {name}', {name: words}), icon: 'plus', run: () => void change(words, true)})
+  const rows = git ? branchRows(git, words, name => {
+    // Git lets only one folder be on a branch.
+    const held = git.elsewhere?.find(e => e.branch === name)
+    if (held?.id) return {tall: true, detail: say('{name}의 작업 사본에서 쓰는 중 · 그 대화로 가기', {name: hidden(oneLine(held.title))}), run: () => { close(); go(conversationPath(held.id), false) }}
+    if (held) return {tall: true, detail: say('다른 작업 폴더에서 쓰는 중'), title: held.folder, side: hidden(base(held.folder)), off: say('다른 작업 폴더에서 쓰는 중') + ' · ' + held.folder, run: () => {}}
+    return {on: name === git.branch, run: () => name === git.branch ? close() : void change(name)}
+  }) : []
+  if (words && git && !git.branches.includes(words)) rows.push({id: 'new ', name: say('새 브랜치 {name}', {name: words}), icon: 'plus', run: () => void change(words, true)})
   return <>
     <SearchList label={label} placeholder={say('브랜치 찾기나 새 이름')} query={query} setQuery={value => { setError(''); setQuery(value) }} rows={rows} none={git ? undefined : error ? '' : say('불러오는 중…')}/>
     {error && <pre className="hook" role="alert">{error}</pre>}

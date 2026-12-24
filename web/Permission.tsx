@@ -6,11 +6,18 @@ import { conversationEndpoint, errorText, request } from './api'
 import { ruleActions, type Pending } from './conversation'
 import { byteSize } from './detail'
 import { Link } from './Link'
+import { inProject } from './files'
 import { Given, Judged, Patch } from './Steps'
 import { locale, say } from './text'
 
-/** What the card first offers to allow: the same thing again, or everything in the folder that is searched. */
-const ownTarget = (p: Pending) => (p.tool === 'search' || p.tool === 'past') && p.action === 'read' ? p.target.replace(/[\\/]+$/,'') + '/**' : p.target
+/** What the card first offers to allow: the same thing again, or everything in the folder that is searched. A file of a
+ * worktree goes by where the project has it, for a rule outlives the worktree. */
+function ownTarget(p: Pending, {project, folder}: Worker) {
+  if (p.action !== 'read' && p.action !== 'write') return p.target
+  const own = project === folder ? p.target : inProject(p.target, folder), target = own === p.target ? own : project + '/' + own
+  return p.tool === 'search' || p.tool === 'past' ? target.replace(/[\\/]+$/,'') + '/**' : target
+}
+type Worker = {project: string; folder: string}
 
 /** Why a Task registration asks, and where it was asked. */
 function Why({p}: {p: Pending}) {
@@ -66,12 +73,13 @@ function Specification({p, repo}: {p: Pending; repo: string}) {
 }
 type Form = '' | 'deny' | 'keep'
 const spans = ['conversation','project','everywhere'] as const
-export function Permission({p, conversation, repo, refresh, setCard, openCard, folded, fold, back}: AskProps & {repo: string}) {
+export function Permission({p, conversation, view, refresh, setCard, openCard, folded, fold, back}: AskProps & {view: Worker}) {
+  const repo = view.project
   const [controls,setControls] = useState(p.spec?.controls)
   // What the row under the card asks for: which answer, why not, or what to allow for how long.
   const [form,setForm] = useState<Form>('')
   const [picked,setPicked] = useState(0)
-  const [target,setTarget] = useState(() => ownTarget(p))
+  const [target,setTarget] = useState(() => ownTarget(p, view))
   const [span,setSpan] = useState<typeof spans[number]>('conversation')
   const [reason,setReason] = useState('')
   const [error,setError] = useState('')

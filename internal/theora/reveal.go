@@ -37,8 +37,8 @@ func (a *consoleAPI) filePath(r *http.Request) (any, error) {
 }
 
 // revealFile opens a file or a folder outside the console: a folder and what cannot be opened in the
-// file manager, text in the person's editor, another file in its own program, or its change in the one that
-// their Git compares with. It answers which it was.
+// file manager, text, and a folder that is asked for there, in the person's editor, another file in its
+// own program, or its change in the one that their Git compares with. It answers which it was.
 func (a *consoleAPI) revealFile(r *http.Request) (any, error) {
 	if err := a.onThisPC(r); err != nil {
 		return nil, err
@@ -91,11 +91,14 @@ func (a *consoleAPI) revealFile(r *http.Request) (any, error) {
 		return nil, err
 	}
 	switch {
-	case folder:
+	case folder && (body.As != "editor" || len(installedEditors()) == 0):
 		body.As, err = "folder", openFolder(path)
 	case body.As == "folder":
 		err = openFileManager(path)
 	case body.As == "editor":
+		if folder { // An editor tells one by its last letter.
+			path += "/"
+		}
 		err = a.openEditor(path, body.Line)
 	case !slices.Contains(programFiles, strings.ToLower(strings.TrimPrefix(filepath.Ext(path), "."))):
 		return nil, &apiError{400, lang.Errorf("실행될 수 있어 기본 프로그램으로 열지 않음: %s", filepath.Base(path))}

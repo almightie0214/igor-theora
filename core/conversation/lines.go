@@ -127,7 +127,7 @@ var errConsoleOff = lang.Errorf("콘솔이 꺼져 중단됨")
 
 // failure is why a session ended. The console offers what to do next from it.
 type failure struct {
-	Kind     string                    `json:"kind,omitempty"` // as in codex.FailureDetail, or console or rewind; none for the rest
+	Kind     string                    `json:"kind,omitempty"` // as in codex.FailureDetail, or console, rewind or folder; none for the rest
 	Accounts []provider.BlockedAccount `json:"accounts,omitempty"`
 	Undo     int                       `json:"undo,omitzero"` // the copy that brings back files that were being put back
 	Held     bool                      `json:"held,omitzero"` // other accounts were left out, for nothing may change now
@@ -143,6 +143,9 @@ func failureOf(err error) (f failure) {
 	f.Held = errors.Is(err, provider.ErrNoneHeld)
 	if errors.Is(err, errConsoleOff) {
 		f.Kind = "console"
+	}
+	if _, ok := errors.AsType[noFolder](err); ok {
+		f.Kind = "folder"
 	}
 	return f
 }

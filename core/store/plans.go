@@ -15,16 +15,29 @@ type Beginning struct {
 	Model         config.ChatTarget
 	LeftOut       LeftOut
 	Box           int64 // the number that its words were kept under until now, if any
+	// Apart is the worktree it is to have, and Worktree makes room for that one under the number of the conversation.
+	Apart    *Apart
+	Worktree func(id string) (Worktree, error)
 }
 
 // keep writes what only some conversations have.
-func (b Beginning) keep(tx *sql.Tx, id string) error {
+func (b Beginning) keep(tx *sql.Tx, c *Conversation) error {
 	if b.Planning {
-		if _, err := tx.Exec("INSERT INTO planning(conversation_id) VALUES(?)", id); err != nil {
+		if _, err := tx.Exec("INSERT INTO planning(conversation_id) VALUES(?)", c.ID); err != nil {
 			return err
 		}
 	}
-	return b.LeftOut.write(tx, id)
+	if b.Worktree != nil {
+		w, err := b.Worktree(c.ID)
+		if err != nil {
+			return err
+		}
+		if err := w.write(tx, c.ID); err != nil {
+			return err
+		}
+		c.worksIn(&w)
+	}
+	return b.LeftOut.write(tx, c.ID)
 }
 
 // SetConversationMode changes what the person lets a conversation do, which ends its planning.

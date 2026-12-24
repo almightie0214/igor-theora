@@ -30,6 +30,13 @@ type Start struct {
 	Planning bool               `json:"planning"`
 	Model    *config.ChatTarget `json:"model"`
 	LeftOut  LeftOut            `json:"left_out"`
+	Apart    *Apart             `json:"apart,omitempty"` // not in the folder of the project
+}
+
+// Apart has a new conversation begin in a worktree of its own.
+type Apart struct {
+	Branch  string `json:"branch"`  // where it starts, empty for what the project has checked out
+	Changes bool   `json:"changes"` // with what is not committed there
 }
 
 // Drafts are the words left in a conversation's message box and those put aside.
@@ -91,12 +98,13 @@ func readDrafts(db queryer, conversation string, box int64) (Drafts, error) {
 	if err := rows.Err(); err != nil || d.Input.ID == 0 {
 		return d, err
 	}
-	starts, err := readRows(db, "SELECT repo,coalesce(task_id,''),mode,planning,model,left_out FROM starts WHERE draft_id=?", func(r *sql.Rows, s *Start) error {
-		var model, left []byte
-		if err := r.Scan(&s.Project, &s.Task, &s.Mode, &s.Planning, &model, &left); err != nil {
+	starts, err := readRows(db, `SELECT repo,coalesce(task_id,''),mode,planning,model,left_out,
+ coalesce((SELECT json_object('branch',branch,'changes',json(iif(changes,'true','false'))) FROM start_places p WHERE p.draft_id=s.draft_id),'null') FROM starts s WHERE draft_id=?`, func(r *sql.Rows, s *Start) error {
+		var model, left, apart []byte
+		if err := r.Scan(&s.Project, &s.Task, &s.Mode, &s.Planning, &model, &left, &apart); err != nil {
 			return err
 		}
-		return errors.Join(json.Unmarshal(model, &s.Model), json.Unmarshal(left, &s.LeftOut))
+		return errors.Join(json.Unmarshal(model, &s.Model), json.Unmarshal(left, &s.LeftOut), json.Unmarshal(apart, &s.Apart))
 	}, d.Input.ID)
 	if len(starts) > 0 {
 		d.Start = &starts[0]
@@ -153,6 +161,9 @@ func fillBox(tx *sql.Tx, conversation string, d Draft, start *Start) (int64, err
 	box, err := putDraft(tx, conversation, "input", box, d)
 	if err == nil && box != 0 && conversation == "" && start != nil {
 		_, err = tx.Exec("INSERT INTO starts(draft_id,repo,task_id,mode,planning,model,left_out) VALUES(?,?,nullif(?,''),?,?,?,?)", box, start.Project, start.Task, start.Mode, start.Planning, jsonText{start.Model}, jsonText{start.LeftOut})
+		if err == nil && start.Apart != nil {
+			_, err = tx.Exec("INSERT INTO start_places(draft_id,branch,changes) VALUES(?,?,?)", box, start.Apart.Branch, start.Apart.Changes)
+		}
 	}
 	return box, err
 }

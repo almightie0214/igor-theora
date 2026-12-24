@@ -16,13 +16,13 @@ import (
 
 // Record the pinned checkout before adding local files. A base entry wins
 // even if the target index now calls the same path untracked and ignored.
-func (r *run) checkoutPaths(work *os.Root) (map[string]bool, error) {
+func checkoutPaths(work *os.Root, excluded func(name string) bool) (map[string]bool, error) {
 	dirs := make(map[string]bool)
 	err := fs.WalkDir(work.FS(), ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if r.store.Excluded(name) {
+		if excluded(name) {
 			if fileio.NormalizedPath(d.Name()) != ".git" {
 				if err := work.RemoveAll(name); err != nil {
 					return err
@@ -39,32 +39,34 @@ func (r *run) checkoutPaths(work *os.Root) (map[string]bool, error) {
 	return dirs, err
 }
 
-func (r *run) prepareLocalFiles(ctx context.Context, work *os.Root) error {
-	base, err := r.checkoutPaths(work)
+// CopyLocalFiles puts the files that a repository ignores, such as a .env, into another checkout of it, and names them. It
+// leaves out the folders that the repository ignores, and what is excluded.
+func CopyLocalFiles(ctx context.Context, repo string, work *os.Root, excluded func(name string) bool) (copied []string, err error) {
+	base, err := checkoutPaths(work, excluded)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	inside, err := userValue(ctx, r.task.Repo, "rev-parse", "--is-inside-work-tree")
+	inside, err := userValue(ctx, repo, "rev-parse", "--is-inside-work-tree")
 	if err != nil || inside != "true" {
-		return err
+		return nil, err
 	}
-	index, err := indexEntries(ctx, r.task.Repo)
+	index, err := indexEntries(ctx, repo)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	source, err := os.Open(r.task.Repo)
+	source, err := os.Open(repo)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer source.Close()
 	for dirs := []string{"."}; len(dirs) > 0; {
-		candidates, err := r.localCandidates(source, dirs, index, base)
+		candidates, err := localCandidates(source, dirs, index, base, excluded)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		ignored, err := ignoredPaths(ctx, r.task.Repo, candidates)
+		ignored, err := ignoredPaths(ctx, repo, candidates)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		dirs = nil
 		for name, dir := range candidates {
@@ -73,13 +75,13 @@ func (r *run) prepareLocalFiles(ctx context.Context, work *os.Root) error {
 				dirs = append(dirs, name)
 			case !dir && ignored[name]:
 				if err := copyLocalFile(source, work, name, base); err != nil {
-					return err
+					return nil, err
 				}
-				r.localFiles = append(r.localFiles, name)
+				copied = append(copied, name)
 			}
 		}
 	}
-	return nil
+	return copied, nil
 }
 
 // A gitlink belongs to another repository. An indexed ordinary file can
@@ -100,7 +102,7 @@ func indexEntries(ctx context.Context, repo string) (map[string]bool, error) {
 
 // Ask Git about each directory before reading its children. Git for Windows
 // can traverse junctions when told to enumerate the whole tree itself.
-func (r *run) localCandidates(source *os.File, dirs []string, index, base map[string]bool) (map[string]bool, error) {
+func localCandidates(source *os.File, dirs []string, index, base map[string]bool, excluded func(name string) bool) (map[string]bool, error) {
 	candidates := make(map[string]bool)
 	for _, dir := range dirs {
 		entries, err := fileio.ReadLocalDir(source, dir)
@@ -115,7 +117,7 @@ func (r *run) localCandidates(source *os.File, dirs []string, index, base map[st
 			key := fileio.NormalizedPath(name)
 			gitlink, tracked := index[key]
 			baseDir, exists := base[key]
-			if gitlink || r.store.Excluded(name) {
+			if gitlink || excluded(name) {
 				continue
 			}
 			if (exists && !baseDir) || (!d.IsDir() && (tracked || exists)) {

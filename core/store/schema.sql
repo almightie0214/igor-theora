@@ -122,6 +122,12 @@ CREATE TABLE IF NOT EXISTS starts (
     model TEXT NOT NULL CHECK(json_valid(model)),
     left_out TEXT NOT NULL CHECK(json_valid(left_out))
 );
+-- Those of them that begin in a new worktree, with the branch it starts from and whether it takes over what is not committed.
+CREATE TABLE IF NOT EXISTS start_places (
+    draft_id INTEGER PRIMARY KEY REFERENCES drafts(id) ON DELETE CASCADE,
+    branch TEXT NOT NULL,
+    changes INTEGER NOT NULL CHECK(changes IN (0,1))
+);
 -- The tabs a window of this kind was last left with, for the next one that opens without an address.
 CREATE TABLE IF NOT EXISTS layouts (
     screen TEXT PRIMARY KEY NOT NULL CHECK(screen IN ('wide','phone')),
@@ -261,6 +267,15 @@ CREATE TABLE IF NOT EXISTS planning (
 CREATE TABLE IF NOT EXISTS left_out (
     conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id),
     names TEXT NOT NULL CHECK(json_valid(names))
+);
+-- The conversations that work in a folder checked out of their project for them alone. The others work in the project's.
+CREATE TABLE IF NOT EXISTS worktrees (
+    conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id),
+    folder TEXT NOT NULL,
+    branch TEXT NOT NULL,
+    base TEXT NOT NULL, -- the commit it began at
+    origin TEXT NOT NULL, -- the branch that led there then
+    made_at TEXT -- without it the folder may lack files, and nobody has written in it
 );
 -- The conversations in which the person asks something on the side of the one that they forked off. They only read, and no
 -- list of conversations has them. One that was closed goes after a while.

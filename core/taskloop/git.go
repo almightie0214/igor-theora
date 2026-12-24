@@ -214,11 +214,13 @@ func (r *run) checkoutBase(ctx context.Context) error {
 func (r *run) prepareTree(ctx context.Context, root *os.Root, pinned checkout) error {
 	if pinned.Base != "" {
 		r.base, r.localFiles = pinned.Base, pinned.Local
-		if _, err := r.checkoutPaths(root); err != nil {
+		if _, err := checkoutPaths(root, r.store.Excluded); err != nil {
 			return err
 		}
-	} else if err := r.prepareLocalFiles(ctx, root); err != nil {
+	} else if copied, err := CopyLocalFiles(ctx, r.task.Repo, root, r.store.Excluded); err != nil {
 		return err
+	} else {
+		r.localFiles = copied
 	}
 	// Pin the base first: no snapshot or restore records or removes what its
 	// ignore rules skip, such as a dependency folder left by an earlier run.

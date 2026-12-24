@@ -95,6 +95,9 @@ func (s *Store) Fork(from Conversation, f Fork, part Part, prepare func(dir stri
 		if err := way.takeOver(tx, from.ID, id, part); err != nil {
 			return err
 		}
+		if _, err := tx.Exec("INSERT INTO worktrees(conversation_id,folder,branch,base,origin,made_at) SELECT ?,folder,branch,base,origin,made_at FROM worktrees WHERE conversation_id=?", id, from.ID); err != nil {
+			return err
+		}
 		if err := rest(tx, id, "idle", "기다림", nil); err != nil {
 			return err
 		}

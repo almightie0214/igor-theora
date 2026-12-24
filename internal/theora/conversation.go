@@ -131,6 +131,9 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 		"POST /api/conversations/{id}/retry": a.open(func(r *http.Request) (any, error) {
 			return okResult(a.conversations.Retry(r.PathValue("id")))
 		}),
+		"POST /api/conversations/{id}/in-project": a.open(func(r *http.Request) (any, error) {
+			return okResult(clientError(a.conversations.WorkInProject(r.Context(), r.PathValue("id"))))
+		}),
 		"POST /api/conversations/{id}/interrupt": a.look(func(r *http.Request) (any, error) {
 			returned, err := a.conversations.Interrupt(r.Context(), r.PathValue("id"))
 			return map[string]bool{"returned": returned}, clientError(err)
@@ -205,6 +208,7 @@ func (a *consoleAPI) createConversation(r *http.Request) (any, error) {
 		Planning            bool
 		Model               config.ChatTarget
 		LeftOut             store.LeftOut `json:"left_out"`
+		Apart               *store.Apart  // the worktree it is to have, if not the folder of the project
 		Box                 int64         // the number the words were kept under until now, if any
 	}
 	if err := decode(r, &b, 4<<20); err != nil {
@@ -215,7 +219,7 @@ func (a *consoleAPI) createConversation(r *http.Request) (any, error) {
 	}
 	b.Model.ContextWindow = 0
 	b.Model.Thresholds = nil
-	c, err := a.conversations.Create(r.Context(), store.Beginning{Project: b.Project, Task: b.Task, Mode: b.Mode, Planning: b.Planning, Model: b.Model, LeftOut: b.LeftOut, Box: b.Box}, b.Text, b.Files)
+	c, err := a.conversations.Create(r.Context(), store.Beginning{Project: b.Project, Task: b.Task, Mode: b.Mode, Planning: b.Planning, Model: b.Model, LeftOut: b.LeftOut, Apart: b.Apart, Box: b.Box}, b.Text, b.Files)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, &apiError{400, err}
 	}

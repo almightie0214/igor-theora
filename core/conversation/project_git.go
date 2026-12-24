@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 // ProjectGit is what the Git of a project tells: the branch in use, the others, the latest commits
@@ -24,6 +27,17 @@ type ProjectGit struct {
 	Staged  int      `json:"staged"` // of these, the ones with something staged
 	// Busy is what a model works on in the repository. Its branch stays as long as there is some.
 	Busy []AtWork `json:"busy,omitempty"`
+	// Elsewhere are the branches that other checkouts of the repository are on. Git lets no other folder have those.
+	Elsewhere []BranchElsewhere `json:"elsewhere,omitempty"`
+	// Ahead counts the commits since the worktree of a conversation began.
+	Ahead int `json:"ahead,omitzero"`
+}
+
+// BranchElsewhere is a branch that another folder is on, with the conversation that the folder is a worktree of, if any.
+type BranchElsewhere struct {
+	Branch string `json:"branch"`
+	Folder string `json:"folder"`
+	AtWork
 }
 
 type Commit struct {
@@ -63,6 +77,9 @@ func (e *Engine) ProjectGit(ctx context.Context, repo string) (ProjectGit, error
 	for line := range strings.Lines(string(refs)) {
 		out.name(strings.TrimSuffix(line, "\n"))
 	}
+	if err := e.otherCheckouts(ctx, index.top, &out); err != nil {
+		return out, err
+	}
 	if out.Base == "" {
 		if i := slices.IndexFunc(out.Branches, func(name string) bool { return name == "main" || name == "master" }); i >= 0 {
 			out.Base = out.Branches[i]
@@ -73,6 +90,44 @@ func (e *Engine) ProjectGit(ctx context.Context, repo string) (ProjectGit, error
 	}
 	out.Commits, err = lastCommits(ctx, dir)
 	return out, err
+}
+
+// otherCheckouts reads what the other folders of the repository are on, and where the worktree of a conversation began.
+func (e *Engine) otherCheckouts(ctx context.Context, top string, out *ProjectGit) error {
+	list, err := gitops.Checkouts(ctx, top)
+	if err != nil {
+		return err
+	}
+	made, err := e.Store.Worktrees()
+	if err != nil {
+		return err
+	}
+	for _, c := range list {
+		i := slices.IndexFunc(made, func(w store.HeldWorktree) bool {
+			return fileio.NormalizedPath(w.Folder) == fileio.NormalizedPath(c.Folder)
+		})
+		if !sameDirectory(c.Folder, top) {
+			if name, ok := strings.CutPrefix(c.Branch, "refs/heads/"); ok {
+				at := BranchElsewhere{Branch: name, Folder: c.Folder}
+				if i >= 0 {
+					at.AtWork = AtWork{made[i].ID, made[i].Title}
+				}
+				out.Elsewhere = append(out.Elsewhere, at)
+			}
+		} else if i >= 0 {
+			if from := made[i].Origin; slices.Contains(out.Branches, from) || slices.Contains(out.Remotes, from) {
+				out.Base = from
+			}
+			count, err := readProjectGit(ctx, top, nil, "rev-list", "--count", made[i].Base+"..HEAD")
+			if err != nil {
+				return err
+			}
+			if out.Ahead, err = strconv.Atoi(strings.TrimSpace(string(count))); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func lastCommits(ctx context.Context, dir string) ([]Commit, error) {

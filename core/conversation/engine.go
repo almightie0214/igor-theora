@@ -319,6 +319,25 @@ func (e *Engine) create(ctx context.Context, b store.Beginning, w store.HumanWor
 	if err != nil {
 		return store.Conversation{}, err
 	}
+	folder := filepath.Join(e.Home, "projects", key, "conversations")
+	var apart *newWorktree
+	if b.Apart != nil {
+		if apart, err = e.planWorktree(ctx, root, branch, folder, *b.Apart); err != nil {
+			return store.Conversation{}, err
+		}
+		b.Worktree = apart.take
+	}
+	b.Project = root
+	c, err := e.begin(b, folder, branch, w, apart)
+	if apart != nil {
+		if left := apart.end(err == nil); left != nil {
+			e.Report(lang.Textf("새 작업 사본을 만들며 쓴 폴더를 지우지 못함"), left)
+		}
+	}
+	return c, err
+}
+
+func (e *Engine) begin(b store.Beginning, folder, branch string, w store.HumanWord, apart *newWorktree) (store.Conversation, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if err := e.ctx.Err(); err != nil {
@@ -326,10 +345,12 @@ func (e *Engine) create(ctx context.Context, b store.Beginning, w store.HumanWor
 	}
 	drafts := e.newDrafts()
 	var made []string
-	b.Project = root
-	c, err := e.Store.CreateConversation(b, filepath.Join(e.Home, "projects", key, "conversations"), w, func(dir string) (err error) {
-		if err = clearFolder(dir); err == nil {
-			made, err = saveWord(dir, w, drafts)
+	c, err := e.Store.CreateConversation(b, folder, w, func(dir string) (err error) {
+		if err = clearFolder(dir); err != nil {
+			return err
+		}
+		if made, err = saveWord(dir, w, drafts); err == nil && apart != nil {
+			err = apart.begin(dir)
 		}
 		return err
 	})
@@ -506,6 +527,9 @@ func (l *live) run(ctx context.Context, branch string) error {
 	l.mu.Lock()
 	l.status("preparing", "준비 중")
 	l.mu.Unlock()
+	if err := l.ensureFolder(ctx); err != nil {
+		return err
+	}
 	spec := session.Session{Role: "assistant", WorkDir: l.c.Folder, Worker: l.Worker, Profile: l.Profile, Transcript: filepath.Join(l.c.Dir, "transcript.jsonl"),
 		Permit: l.permit, Interrupt: l.interrupt, Record: l.record, BeforeReceive: l.beforeReceive, BeginAssistantTurn: l.beginTurn, BeforeTurnEnd: l.unfinishedTodos, CompactAsked: l.compactAsked}
 	if err := l.beginTurn(&spec); err != nil {
@@ -586,6 +610,7 @@ func (l *live) configure(ctx context.Context, branch string, worker *executor, s
 			first.add("skills", "", skillInput(l.Home))
 			l.pluginInput(ctx, worker, settings.Stall, &first)
 		}
+		first.add("worktree", "", l.worktreeInput())
 		s.Brief, s.Sections, s.LeftOut = first.text.String(), first.sections, first.leftOut
 	}
 	s.Compact = settings.Compact

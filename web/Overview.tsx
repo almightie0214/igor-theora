@@ -87,7 +87,7 @@ function OpenedChat({item: {id, at}, answered, sent, close, link, ...around}: Ar
     const card = {p: view.pending, conversation: id, refresh: answered, back: () => {}, folded: false, fold: close, setCard: () => {},
       openCard: (card: string) => around.navigate(conversationPath(id), {card: conversationPath(id) + '#' + card})}
     return <div className="iopen">{last && <div className="said">{withSecrets(last)}</div>}
-      {view.pending.kind === 'question' ? <QuestionCard key={view.pending.id} {...card}/> : view.pending.kind === 'plan' ? <PlanCard key={view.pending.id} {...card} view={view} navigate={around.navigate}/> : <Permission key={view.pending.id} {...card} repo={view.project}/>}
+      {view.pending.kind === 'question' ? <QuestionCard key={view.pending.id} {...card}/> : view.pending.kind === 'plan' ? <PlanCard key={view.pending.id} {...card} view={view} navigate={around.navigate}/> : <Permission key={view.pending.id} {...card} view={view}/>}
       <div className="oacts">{link}</div></div>
   }
   const reply = <Reply conversation={id} sent={sent}/>

@@ -190,7 +190,7 @@ func (l *live) writeFirstInput(branch string, s *session.Session, f *firstInput)
 	parent := filepath.Dir(filepath.Dir(c.Dir))
 	var b strings.Builder
 	fmt.Fprintf(&b, "프로젝트 %s\n경로 %s\n", filepath.Base(c.Project), c.Project)
-	if branch != "" {
+	if branch != "" && c.Worktree == nil { // The last part tells of a worktree.
 		fmt.Fprintf(&b, "브랜치 %s\n", branch)
 	}
 	fmt.Fprintf(&b, "언어 %s\n", config.Language(home))

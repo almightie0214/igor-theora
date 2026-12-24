@@ -9,27 +9,19 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 )
 
 func (r *run) actualFolder(ctx context.Context) (string, error) {
-	out, err := userGit(ctx, r.task.Repo, nil, nil, "worktree", "list", "--porcelain", "-z")
-	if err != nil {
-		return "", err
-	}
-	for block := range strings.SplitSeq(string(out), "\x00\x00") {
-		var dir string
-		for line := range strings.SplitSeq(block, "\x00") {
-			if value, ok := strings.CutPrefix(line, "worktree "); ok {
-				dir = filepath.FromSlash(value)
-			}
-			if line == "branch refs/heads/"+r.task.Base {
-				return dir, nil
-			}
+	checkouts, err := gitops.Checkouts(ctx, r.task.Repo)
+	for _, c := range checkouts {
+		if c.Branch == "refs/heads/"+r.task.Base {
+			return c.Folder, err
 		}
 	}
-	return "", nil
+	return "", err
 }
 
 func (r *run) updateLocal(ctx context.Context, old string) (string, error) {

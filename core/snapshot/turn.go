@@ -151,19 +151,29 @@ func DropTurn(ctx context.Context, dir, name string) error {
 	return errors.Join(errs...)
 }
 
+// RestoreFiles puts the files alone into the folder, also when it is not the one that they were taken from.
+func (r *Repo) RestoreFiles(ctx context.Context, t Turn) error {
+	saved, err := r.tree(ctx, t.Tree)
+	if err != nil {
+		return err
+	}
+	r.Project(maps.Keys(saved))
+	return r.Restore(ctx, t.Tree)
+}
+
 // RestoreTurn puts the files, HEAD and refs back as they were. Of the refs it leaves those that spared tells.
 func (r *Repo) RestoreTurn(ctx context.Context, name string, t Turn) error {
 	if fileio.NormalizedPath(r.work) != fileio.NormalizedPath(t.Work) {
 		return lang.Errorf("작업 폴더의 실제 경로가 바뀜: %s", r.work)
+	}
+	if t.GitDir == "" {
+		return r.RestoreFiles(ctx, t)
 	}
 	saved, err := r.tree(ctx, t.Tree)
 	if err != nil {
 		return err
 	}
 	r.Project(maps.Keys(saved))
-	if t.GitDir == "" {
-		return r.Restore(ctx, t.Tree)
-	}
 	remade, err := r.restoreGitDir(ctx, t)
 	if err != nil {
 		return err
@@ -246,24 +256,20 @@ func (r *Repo) spared(ctx context.Context, t Turn) (func(ref string) bool, error
 	if err != nil {
 		return nil, err
 	}
-	list, err := readWorktreeGit(ctx, r.work, nil, "worktree", "list", "--porcelain", "-z")
+	checkouts, err := gitops.Checkouts(ctx, r.work)
 	if err != nil {
 		return nil, err
 	}
-	others := map[string]bool{"refs/stash": true}
-	folder, own := "", false
-	for line := range strings.SplitSeq(string(list), "\x00") {
-		key, value, _ := strings.Cut(line, " ")
+	others, own := map[string]bool{"refs/stash": true}, false
+	for _, c := range checkouts {
 		switch {
-		case key == "worktree":
-			folder = value
-		case key != "branch":
-		case value == on && !own:
+		case c.Branch == "":
+		case c.Branch == on && !own:
 			own = true
-		case value == t.Branch:
-			return nil, lang.Errorf("돌아갈 브랜치 %s을 다른 작업 폴더가 쓰고 있어 되돌리지 않았습니다: %s", strings.TrimPrefix(value, "refs/heads/"), folder)
+		case c.Branch == t.Branch:
+			return nil, lang.Errorf("돌아갈 브랜치 %s을 다른 작업 폴더가 쓰고 있어 되돌리지 않았습니다: %s", strings.TrimPrefix(c.Branch, "refs/heads/"), c.Folder)
 		default:
-			others[value] = true
+			others[c.Branch] = true
 		}
 	}
 	linked := fileio.NormalizedPath(t.GitDir) != fileio.NormalizedPath(t.CommonDir)
