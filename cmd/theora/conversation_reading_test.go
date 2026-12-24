@@ -183,7 +183,7 @@ func TestCodexCLIStaysOutOfPlanning(t *testing.T) {
 				t.Fatal("answered while planning: ", item.Text)
 			}
 		}
-		return v.Status == "error" && strings.Contains(v.Error, "usage_limit_reached")
+		return v.Status == "error" && strings.Contains(v.Error, "한도가 찼습니다")
 	})
 	c.call("PUT", path+"/model", asCodex("astra"), 409)
 	c.call("PUT", path+"/mode", wire{"mode": "full"}, 200)
