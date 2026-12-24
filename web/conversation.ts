@@ -139,6 +139,8 @@ export interface View extends LiveConversation {
   jobs: Job[]; run: string
   /** The review of its changes that runs. */
   reviewing?: Reviewing
+  /** The MCP servers that it cannot call before the person logs in. */
+  logins?: string[]
   can_reveal?: boolean
   failure?: Failure | null
   /** What the last request took in, what its model can take and where Theora compacts. Missing when not known. */

@@ -52,7 +52,9 @@ type Options struct {
 	// run: one started or ended.
 	ReviewChanged func(id string, run bool)
 	// CanvasChanged tells that a person moved a frame of the canvas, which no event of the conversation says.
-	CanvasChanged  func(id string)
+	CanvasChanged func(id string)
+	// MCPConnected takes how a session's connection to a server went, or why it ended.
+	MCPConnected   func(server config.MCPServer, status session.MCPStatus)
 	CleanupChanged func()
 	Listed         func() // what the lists show of a conversation changed without an event
 	TaskStatus     func(context.Context, string) (string, error)
@@ -154,8 +156,7 @@ type live struct {
 	context       *session.ContextSize // after the last response of this session
 
 	exec *executor // published and retired under live.mu
-	// opened tells how each MCP server that the person did not take away since was opened, nil for a session that opens none.
-	opened map[string]string
+	mcp  mcpServers
 }
 
 func (e *Engine) SetProviders(chat func(config.ChatTarget) (session.Provider, error), reader, design session.Provider, checker judge.Checker, err error) {
@@ -581,26 +582,7 @@ func (l *live) configure(ctx context.Context, branch string, worker *executor, s
 		s.Tools.Missing = l.notOnSide
 		return nil
 	}
-	l.mu.Lock()
-	servers, warnings := config.MCPTurnedOn(l.Home, l.Profile)
-	l.opened = map[string]string{}
-	for name, s := range servers {
-		l.opened[name] = s.Key()
-	}
-	l.mu.Unlock()
-	for name, problem := range warnings {
-		s.Brief += "\nMCP " + name + ": " + problem.Error()
-	}
-	s.Tools.MCP = servers
-	s.Tools.CheckMCP = func(name string, opened config.MCPServer) error {
-		err := config.CheckMCP(l.Home, l.Profile, name, opened)
-		if errors.Is(err, config.ErrMCPWithdrawn) { // The session closes it, and does not open it again.
-			l.mu.Lock()
-			delete(l.opened, name)
-			l.mu.Unlock()
-		}
-		return err
-	}
+	l.openMCP(s)
 	return nil
 }
 

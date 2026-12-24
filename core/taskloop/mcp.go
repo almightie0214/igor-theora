@@ -15,7 +15,7 @@ func (r *run) loadMCP() error {
 	r.mcp, invalid = config.MCPTurnedOn(r.opts.Home, r.opts.Profile)
 	r.mcpDropped = map[string]bool{}
 	for _, name := range slices.Sorted(maps.Keys(invalid)) {
-		status := session.MCPStatus{Name: name, Error: invalid[name].Error()}
+		status := session.MCPStatus{Name: name, MCPProbe: session.MCPProbe{Err: invalid[name]}}
 		r.mcpWarnings += "\n" + status.String()
 		if err := r.recordMCP("", "harness", "", status); err != nil {
 			return err
@@ -28,7 +28,7 @@ func (r *run) recordMCP(piece, role, path string, status session.MCPStatus) erro
 	if err := r.event(piece, role, "mcp", status.String(), path); err != nil {
 		return err
 	}
-	if status.Error == "" {
+	if status.Err == nil {
 		if r.liveMCP()[status.Name].URL != "" {
 			r.mcpProgress(status.String())
 		}

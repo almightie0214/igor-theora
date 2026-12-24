@@ -34,6 +34,7 @@ import { useRead } from './useRead'
 import { ChatFind, type Finding } from './ChatFind'
 import { ChatOutline } from './ChatOutline'
 import { NextWords } from './NextWords'
+import { McpLogins } from './McpLogins'
 import type { AddComment } from './Code'
 import type { StreamPart } from './events'
 import { usePreferences, workLevels } from './preferences'
@@ -456,6 +457,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
           {stream.map((p,i) => <div className="msg" key={i}><LiveMarkdown text={p.text}/><ReadAloud text={p.text} ended={p.ended !== undefined}/><span className="message-meta">
             <time dateTime={p.at}>{timeOf(p.at)}</time><CopyButton text={p.text} label={say('답변 복사')}/></span></div>)}
           {working && <Working view={view} last={commandOutput} navigate={navigate}/>}
+          <McpLogins names={view.logins}/>
         </div>
       </div>
       {!!view.words.length && <ChatOutline chat={chat} words={view.words} loaded={humans.length} changed={changed} jump={jumpTo} fold={fold}/>}

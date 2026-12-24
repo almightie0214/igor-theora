@@ -22,16 +22,19 @@ import (
 type mcpListRow struct {
 	Name   string
 	Env    map[string]string
+	On     bool
 	State  string
-	Count  *int
 	Detail string
+	Offers []mcpOffer
 }
+
+type mcpOffer struct{ Name string }
 
 // summary is what a person reads in a row: its state, tool count and detail.
 func (r mcpListRow) summary() string {
 	count := "-"
-	if r.Count != nil {
-		count = fmt.Sprint(*r.Count)
+	if r.Offers != nil {
+		count = fmt.Sprint(len(r.Offers))
 	}
 	return strings.TrimSpace(r.State + " " + count + " " + r.Detail)
 }
@@ -49,7 +52,7 @@ func (c *testConsole) mcpRows() map[string]mcpListRow {
 
 type mcpTestResult struct {
 	State  string
-	Tools  []string
+	Tools  []mcpOffer
 	Stderr []string
 	Error  string
 }
@@ -61,6 +64,24 @@ func (c *testConsole) mcpTest(server map[string]any) mcpTestResult {
 		c.t.Fatal(err)
 	}
 	return res
+}
+
+// pasted reads the preview of pasted servers: each with its address and what keeps it out.
+func (c *testConsole) pasted(text string) (said string) {
+	c.t.Helper()
+	var preview struct {
+		Servers []struct {
+			Name, Problem string
+			Server        struct{ URL string }
+		}
+	}
+	if err := json.Unmarshal(c.call("POST", "/api/mcp/import", map[string]string{"text": text}, 200), &preview); err != nil {
+		c.t.Fatal(err)
+	}
+	for _, s := range preview.Servers {
+		said += fmt.Sprintf("%s(%s%s) ", s.Name, s.Server.URL, s.Problem)
+	}
+	return said
 }
 
 func readMCPFile(t *testing.T, path string) map[string]map[string]any {
@@ -84,7 +105,7 @@ func TestConsoleMCPSettings(t *testing.T) {
 	c := startConsole(t, home, profile, "")
 	c.waitCleanup()
 
-	if res := c.mcpTest(map[string]any{"name": "desk", "url": desk}); fmt.Sprint(res.State, res.Tools) != "ok[lookup reserve]" {
+	if res := c.mcpTest(map[string]any{"name": "desk", "url": desk}); fmt.Sprint(res.State, res.Tools) != "ok[{lookup} {reserve}]" {
 		t.Fatalf("desk test: %+v", res)
 	}
 	failed := c.mcpTest(map[string]any{"name": "bad", "command": []string{"node", "-e", "console.error('cannot start: missing key'); process.exit(3)"}})
@@ -125,25 +146,20 @@ func TestConsoleMCPSettings(t *testing.T) {
 		t.Fatalf("edit: %v", servers)
 	}
 
-	var preview struct {
-		Servers []struct {
-			Name, Problem string
-			Server        struct{ URL string }
-		}
-	}
 	pasted := `{"mcpServers":{"linear":{"type":"http","url":"https://mcp.linear.app/mcp"},"github":{"command":"npx","args":["x"]},"notes":{"type":"http"}}}`
-	if err := json.Unmarshal(c.call("POST", "/api/mcp/import", map[string]string{"text": pasted}, 200), &preview); err != nil {
-		t.Fatal(err)
-	}
-	got := ""
-	for _, s := range preview.Servers {
-		got += fmt.Sprintf("%s(%s%s) ", s.Name, s.Server.URL, s.Problem)
-	}
-	if got != "linear(https://mcp.linear.app/mcp) github(이름 겹침) notes(url 없음) " {
-		t.Fatalf("preview: %+v", preview)
+	if got := c.pasted(pasted); got != "linear(https://mcp.linear.app/mcp) github(이름 겹침) notes(url 없음) " {
+		t.Fatalf("preview: %s", got)
 	}
 	c.call("POST", "/api/mcp/import", map[string]string{"text": "{"}, 400)
 
+	// A server of another tool comes in with its keys, turned off until the person has seen its command.
+	testdir.Write(t, filepath.Join(profile, ".claude.json"), `{"mcpServers":{"figma":{"command":"npx","args":["figma-mcp"],"env":{"FIGMA_KEY":"secret-2"}}}}`)
+	c.call("POST", "/api/mcp/external", map[string]any{"tool": "Claude Code", "names": []string{"figma"}}, 200)
+	if r, s := c.mcpRows()["figma"], readMCPFile(t, path)["figma"]; r.On || fmt.Sprint(s["env"]) != "map[FIGMA_KEY:secret-2]" {
+		t.Fatalf("server of another tool: %+v, saved %v", r, s)
+	}
+
+	c.call("DELETE", "/api/mcp/figma", nil, 200)
 	c.call("DELETE", "/api/mcp/desk", nil, 200)
 	c.call("DELETE", "/api/mcp/broken", nil, 200)
 	if servers := readMCPFile(t, path); fmt.Sprint(slices.Sorted(maps.Keys(servers))) != "[github]" {
@@ -350,7 +366,7 @@ func TestConsoleMCPLogin(t *testing.T) {
 	if data, err := os.ReadFile(tokens); err != nil || !strings.Contains(string(data), "access-1") || !strings.Contains(string(data), desk.url) {
 		t.Fatalf("saved login: %s %v", data, err)
 	}
-	if r := c.mcpRows()["desk"]; r.summary() != "in 2" {
+	if r := c.mcpRows()["desk"]; r.summary() != "ok 2" {
 		t.Fatalf("row after login: %+v", r)
 	}
 	c.expectNoLogin(link)

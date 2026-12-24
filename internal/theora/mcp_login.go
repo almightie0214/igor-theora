@@ -82,11 +82,14 @@ func (a *consoleAPI) loginMCP(r *http.Request) (any, error) {
 		}
 		cancel()
 		a.mcpMu.Lock()
-		if a.mcpLogging[name] == w {
+		current := a.mcpLogging[name] == w
+		if current {
 			delete(a.mcpLogging, name)
-			a.mcpTests[name] = mcpTest{launch(s), p}
 		}
 		a.mcpMu.Unlock()
+		if current {
+			a.mcpConnected(name, s, p)
+		}
 		w.err = p.Err
 		close(w.done)
 		a.settingsChanged()

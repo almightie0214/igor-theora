@@ -12,7 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func (c *mcpServer) harness(s *conversation, e Executor, name string, spec codex.ToolSpec) (HarnessTool, error) {
+func (c *mcpServer) harness(s *conversation, e Executor, name string, spec codex.ToolSpec, field string) HarnessTool {
 	permit := func(ctx context.Context, args json.RawMessage) (string, error) {
 		if refused := c.refusal(s); refused != "" || s.Role != "assistant" {
 			return refused, nil
@@ -29,14 +29,8 @@ func (c *mcpServer) harness(s *conversation, e Executor, name string, spec codex
 				return ToolResult{Text: "error: " + err.Error()}, nil
 			}
 			return ToolResult{Text: string(formatted)}, nil
-		}}, nil
+		}}
 	}
-	field, schema, err := questionSchema(spec.Parameters)
-	if err != nil {
-		return HarnessTool{}, err
-	}
-	spec.Description = ""
-	spec.Parameters = schema
 	return HarnessTool{ToolSpec: spec, Verbatim: true, Run: func(ctx context.Context, args json.RawMessage) (ToolResult, error) {
 		if s.Tools.ExternalMCP == nil {
 			return ToolResult{Text: "error: 외부 자료를 읽지 못함: provider: roles.reader 설정 없음"}, nil
@@ -60,7 +54,7 @@ func (c *mcpServer) harness(s *conversation, e Executor, name string, spec codex
 			return ToolResult{Text: "error: 외부 자료를 읽지 못함: " + err.Error()}, nil
 		}
 		return ToolResult{Text: text}, nil
-	}}, nil
+	}}
 }
 
 func questionSchema(raw json.RawMessage) (string, json.RawMessage, error) {

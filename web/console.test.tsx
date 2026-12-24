@@ -1491,36 +1491,39 @@ it('MCP 호출을 한 번 허용하고 권한 설정과 서버 연결 시험에�
   expect(row.textContent).toContain('허용')
 
   const warning = '샌드박스 정리 중입니다. 잠시 뒤에 다시 시도하세요.'
-  const desk = {name:'desk',command:['node','desk.cjs'],state:'idle'}
-  const remote = {name:'remote',url:'https://example.test/mcp',state:'login'}
+  const desk = {name:'desk',on:true,command:['node','desk.cjs'],state:'idle'}
+  const remote = {name:'remote',on:true,url:'https://example.test/mcp',state:'login'}
   reply('/api/health',{cleaning:true})
   reply('/api/mcp',() => Response.json({servers:[desk,remote]}))
   reply('/api/mcp/test',() => Response.json({error:warning},{status:409}))
   await open('/settings/mcp')
-  ;(await button('desk 시험')).click()
-  await visible('.set-dlg [role=alert]',warning)
+  ;(await button('desk 아직 연결하지 않음')).click()
+  ;(await button('다시 연결')).click()
+  await visible('.mdlg [role=alert]',warning)
   reply('/api/health',{cleaning:false})
   sendEvent('settings',{})
   reply('/api/mcp/test',() => {
     desk.state = 'ok'
     return Response.json({state:'ok',tools:[]})
   })
-  ;(await button('desk 시험')).click()
-  await visible('.mrow','연결됨')
+  ;(await button('다시 연결')).click()
+  await visible('.mrow','연결됨 · 도구 0개')
   expect(document.body.textContent).not.toContain(warning)
+  ;(await button('닫기')).click()
 
   vi.spyOn(window,'open').mockReturnValue(null)
+  ;(await button('remote 로그인 필요')).click()
   for (const [action,state] of [['로그인','logging'],['로그인 취소','login']]) {
     const reason = action + ' 요청 실패'
     reply('/api/mcp/remote/login',() => Response.json({error:reason},{status:500}))
-    ;(await button('remote '+action)).click()
-    await visible('.set-dlg [role=alert]',reason)
+    ;(await button(action)).click()
+    await visible('.mdlg [role=alert]',reason)
     reply('/api/mcp/remote/login',() => {
       remote.state = state
       return Response.json({})
     })
-    ;(await button('remote '+action)).click()
-    await button(state === 'logging' ? 'remote 로그인 취소' : 'remote 로그인')
+    ;(await button(action)).click()
+    await button(state === 'logging' ? '로그인 취소' : '로그인')
     expect(document.body.textContent).not.toContain(reason)
   }
 })

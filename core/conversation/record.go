@@ -29,6 +29,8 @@ func (l *live) record(ev session.Event) {
 		l.compacted(ev)
 	case ev.Context != nil:
 		l.fills(*ev.Context)
+	case ev.MCP != nil:
+		l.connected(*ev.MCP)
 	case ev.Rewound:
 		l.recorded(l.Store.RewindHeard(l.c.ID))
 	case ev.Idle:

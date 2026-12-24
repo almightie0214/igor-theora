@@ -3,7 +3,8 @@ import { ConfirmAction } from './Modal'
 import { Dialog } from '@astryxdesign/core/Dialog'
 import { errorText, request } from './api'
 import { Icon, IconButton } from './icons'
-import { openLater } from './open'
+import { logIn } from './McpLogins'
+import { OtherTools, takeServers, type Tool } from './McpTools'
 import { useRead } from './useRead'
 import './mcp.css'
 import { say } from './text'
@@ -11,13 +12,21 @@ import { say } from './text'
 interface Server {
   name: string; command?: string[]; env?: Record<string, string>; url?: string; token?: string; tools?: string[]; external?: boolean
 }
-interface Row extends Server { on: boolean; state: string; count?: number; detail?: string }
-interface TestResult { state: string; tools: string[] | null; stderr: string[] | null; error?: string }
+/** offers: the tools that the model gets, which size characters tell it of. Both are left out when not known. */
+interface Row extends Server { on: boolean; state: string; detail?: string; offers?: Offer[]; size?: number }
+interface Offer { name: string; description: string }
+interface TestResult { state: string; tools: Offer[] | null; stderr: string[] | null; error?: string }
 interface Pasted { name: string; server: Server; problem?: string; taken?: boolean }
 
 const mask = '••••'
-const states: Record<string, [string, string]> = {ok: ['ok', say('연결됨')], idle: ['ring neu', say('시험 안 함')], test: ['run pulse', say('시험 중')], err: ['err', say('오류')],
-  fail: ['err', say('시험 실패')], login: ['warn', say('로그인 필요')], logging: ['run pulse', say('로그인 중')], in: ['ok', say('로그인됨')], relogin: ['warn', say('다시 로그인 필요')]}
+const states: Record<string, [string, string]> = {ok: ['ok', say('연결됨')], idle: ['neu', say('아직 연결하지 않음')], test: ['run pulse', say('연결하는 중')], err: ['err', say('쓸 수 없는 항목')],
+  fail: ['err', say('연결 실패')], login: ['warn', say('로그인 필요')], logging: ['run pulse', say('로그인 중')], in: ['ok', say('로그인됨')], relogin: ['warn', say('다시 로그인 필요')]}
+const standing = (r: Row): [string, string] => {
+  if (!r.on) return ['neu', say('꺼짐')]
+  const [dot, word] = states[r.state] || states.idle
+  return [dot, r.state === 'ok' ? word + ' · ' + say('도구 {n}개', {n: r.offers?.length ?? 0}) : word]
+}
+const sizeWord = (r: Row) => r.size ? say('모델에게 가는 도구 글 {n}자', {n: r.size.toLocaleString()}) : ''
 const loginWords: Record<string, string> = {login: say('로그인 필요 · 저장한 뒤 목록에서 로그인하세요'), relogin: say('다시 로그인 필요 · 목록에서 로그인하세요')}
 
 const quote = (arg: string) => /[\s"]/.test(arg) || !arg ? JSON.stringify(arg) : arg
@@ -37,7 +46,7 @@ const pastedText = (s: Server) => s.command?.length ? s.command.map(quote).join(
 
 interface Form {
   from?: string; name: string; kind: 'cmd' | 'url'; target: string; env: string; token: string; ext: boolean
-  saved?: string[]; tools?: {n: string; on: boolean}[]; err?: string; stderr?: string[]; testing?: boolean
+  saved?: string[]; tools?: {n: string; what: string; on: boolean}[]; err?: string; stderr?: string[]; testing?: boolean
 }
 const blank = (): Form => ({name: '', kind: 'cmd', target: '', env: '', token: '', ext: true})
 const fromRow = (r: Row): Form => ({from: r.name, name: r.name, kind: r.url ? 'url' : 'cmd', target: r.url || (r.command || []).map(quote).join(' '),
@@ -80,7 +89,7 @@ function ServerForm({f, set, test}: {f: Form; set: (f: Form) => void; test: () =
         onChange={e => set({...f, tools: f.tools!.map(t => ({...t, on: e.target.checked}))})}/>{say('모두')}</label>}</div>
     <div className="tres">{f.err || f.stderr ? <pre className="errt">{f.stderr?.length ? <>{say('stderr 마지막 줄')}{'\n'}<span className="e">{f.stderr.join('\n')}</span></> : <span className="e">{f.err}</span>}</pre>
       : f.tools && <div className="grid2">{f.tools.map((t, i) => <label className="ck" key={t.n}><input type="checkbox" checked={t.on}
-        onChange={e => set({...f, tools: f.tools!.map((x, j) => j === i ? {...x, on: e.target.checked} : x)})}/><code>{t.n}</code></label>)}</div>}</div>
+        onChange={e => set({...f, tools: f.tools!.map((x, j) => j === i ? {...x, on: e.target.checked} : x)})}/><code title={t.what}>{t.n}</code></label>)}</div>}</div>
   </>
 }
 
@@ -101,10 +110,13 @@ function PasteForm({text, setText, rows, error, picks, setPicks}: {text: string;
 
 function ServerDialog({initial, close, saved}: {initial: Form; close: () => void; saved: () => void}) {
   const [f, set] = useState(initial)
-  const [tab, setTab] = useState<'form' | 'paste'>('form')
+  const [tab, setTab] = useState<'form' | 'paste' | 'tool'>('form')
   const [text, setText] = useState('')
   const [pasted, setPasted] = useState<{rows: Pasted[]; error: string}>({rows: [], error: ''})
   const [picks, setPicks] = useState(new Set<string>())
+  const [tools, setTools] = useState<Tool[]>()
+  const [taken, setTaken] = useState(new Set<string>())
+  const [refused, setRefused] = useState('')
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     if (tab !== 'paste' || !text.trim()) { setPasted({rows: [], error: ''}); return }
@@ -124,14 +136,15 @@ function ServerDialog({initial, close, saved}: {initial: Form; close: () => void
     try {
       const r = await request<TestResult>('/api/mcp/test', server(f))
       const on = (n: string) => !f.saved?.length || f.saved.includes(n)
-      set({...f, testing: false, tools: r.state === 'ok' ? (r.tools || []).map(n => ({n, on: on(n)})) : undefined,
+      set({...f, testing: false, tools: r.state === 'ok' ? (r.tools || []).map(t => ({n: t.name, what: t.description, on: on(t.name)})) : undefined,
         err: r.state === 'ok' ? undefined : loginWords[r.state] || r.error, stderr: r.state === 'fail' ? r.stderr || [] : undefined})
     } catch (e) { set({...f, testing: false, err: errorText(e)}) }
   }
   async function save() {
     setBusy(true)
     try {
-      if (tab === 'paste') {
+      if (tab === 'tool') await takeServers(tools!, taken)
+      else if (tab === 'paste') {
         for (const r of chosen) await request('/api/mcp/' + encodeURIComponent(r.name), r.server, undefined, 'PUT')
       } else {
         const s = server(f)
@@ -141,18 +154,39 @@ function ServerDialog({initial, close, saved}: {initial: Form; close: () => void
       }
       saved()
     } catch (e) {
-      if (tab === 'paste') setPasted({rows: pasted.rows, error: errorText(e)})
+      if (tab === 'tool') setRefused(errorText(e))
+      else if (tab === 'paste') setPasted({rows: pasted.rows, error: errorText(e)})
       else set({...f, err: errorText(e), stderr: undefined, tools: undefined})
     } finally { setBusy(false) }
   }
   const title = initial.from ? say('{name} 고치기', {name: initial.from}) : say('MCP 서버 추가')
   return <Dialog isOpen width={520} className="mdlg" aria-label={title} onOpenChange={open => { if (!open) close() }}>
-    <header><h2>{title}</h2>{!initial.from && <div className="s-seg" role="tablist" aria-label={say('추가 방식')}>{([['form', say('직접 입력')], ['paste', say('붙여넣기')]] as const).map(([k, l]) =>
+    <header><h2>{title}</h2>{!initial.from && <div className="s-seg" role="tablist" aria-label={say('추가 방식')}>{([['form', say('직접 입력')], ['paste', say('붙여넣기')], ['tool', say('다른 도구에서')]] as const).map(([k, l]) =>
       <button key={k} type="button" role="tab" aria-pressed={tab === k} aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}</div>}</header>
     <div className="mb">{tab === 'paste' ? <PasteForm text={text} setText={setText} rows={pasted.rows} error={pasted.error} picks={picks} setPicks={setPicks}/>
+      : tab === 'tool' ? <OtherTools tools={tools} setTools={setTools} taken={taken} setTaken={setTaken} refused={refused}/>
       : <ServerForm f={f} set={set} test={test}/>}</div>
     <footer><button type="button" className="btn" onClick={close}>{say('취소')}</button>
-      <button type="button" className="btn primary" disabled={busy || tab === 'paste' && !chosen.length} onClick={save}>{tab === 'paste' ? say('저장 {n}', {n: chosen.length}) : say('저장')}</button></footer>
+      <button type="button" className="btn primary" disabled={busy || tab === 'paste' && !chosen.length || tab === 'tool' && !taken.size} onClick={save}>{tab === 'tool' ? say('가져오기') : tab === 'paste' ? say('저장 {n}', {n: chosen.length}) : say('저장')}</button></footer>
+  </Dialog>
+}
+
+/** What is known of a server from its last connection. */
+function ServerStatus({r, failure, close, connect, login, cancelLogin}: {r: Row; failure: string; close: () => void; connect: () => void; login: () => void; cancelLogin: () => void}) {
+  const [dot, word] = standing(r)
+  return <Dialog isOpen width={520} className="mdlg" aria-label={r.name} onOpenChange={open => { if (!open) close() }}>
+    <header><h2>{r.name} <small><span className={'dot ' + dot}/>{word}</small></h2></header>
+    <div className="mb mseen">
+      {failure && <div className="banner err" role="alert">{failure}</div>}
+      {r.detail && <><h3>{r.state === 'err' ? say('mcp.json의 문제') : say('마지막 연결의 오류 출력')}</h3><pre className="errt"><span className="e">{r.detail}</span></pre></>}
+      {r.on && (r.state === 'login' || r.state === 'relogin') && <p>{say('이 서버는 로그인해야 연결됩니다.')}</p>}
+      {r.state === 'logging' && <p>{say('새로 열린 창에서 로그인하세요.')}</p>}
+      {!!r.offers?.length && <ul>{r.offers.map(t => <li key={t.name}>{t.name}{t.description && <small>{t.description}</small>}</li>)}</ul>}
+    </div>
+    <footer><span className="dim">{sizeWord(r)}</span><button type="button" className="btn" onClick={close}>{say('닫기')}</button>
+      {!r.on || r.state === 'err' ? null : r.state === 'login' || r.state === 'relogin' ? <button type="button" className="btn primary" onClick={login}>{say('로그인')}</button>
+        : r.state === 'logging' ? <><button type="button" className="btn" onClick={login}>{say('다시 로그인')}</button><button type="button" className="btn" onClick={cancelLogin}>{say('로그인 취소')}</button></>
+        : <button type="button" className="btn" disabled={r.state === 'test'} onClick={connect}>{say('다시 연결')}</button>}</footer>
   </Dialog>
 }
 
@@ -161,63 +195,38 @@ export function McpSettings({version}: {version: number}) {
   const list = useRead<{servers: Row[]; error?: string}>('/api/mcp', version + local)
   const [form, setForm] = useState<Form>()
   const [remove, setRemove] = useState<string>()
+  const [seen, setSeen] = useState<string>()
   const [testing, setTesting] = useState(new Set<string>())
   const [failure, setFailure] = useState('')
-  const reload = () => setLocal(v => v + 1)
-  async function testRow(r: Row) {
-    setTesting(prev => new Set(prev).add(r.name))
-    try {
-      await request('/api/mcp/test', {name: r.name, from: r.name, command: r.command, env: r.env, url: r.url, token: r.token})
-      setFailure('')
-    } catch (e) { setFailure(errorText(e)) }
-    finally { setTesting(prev => { const next = new Set(prev); next.delete(r.name); return next }); reload() }
-  }
-  async function turn(r: Row) {
-    try { await request('/api/mcp/' + encodeURIComponent(r.name) + '/on', {on: !r.on}, undefined, 'PUT'); setFailure('') }
+  /** Tries something and reads the servers again. */
+  async function attempt(run: () => Promise<unknown>) {
+    try { await run(); setFailure('') }
     catch (e) { setFailure(errorText(e)) }
-    reload()
+    setLocal(v => v + 1)
   }
-  async function login(name: string) {
-    const go = openLater()
-    try {
-      const r = await request<{url?: string}>('/api/mcp/' + encodeURIComponent(name) + '/login', {})
-      setFailure('')
-      go(r.url)
-    } catch (e) { go(); setFailure(errorText(e)) }
-    reload()
+  const put = (name: string, rest: string, body?: unknown, method = 'PUT') => request('/api/mcp/' + encodeURIComponent(name) + rest, body, undefined, method)
+  async function connect({name, command, env, url, token, tools, external}: Row) {
+    setTesting(prev => new Set(prev).add(name))
+    await attempt(() => request('/api/mcp/test', {name, from: name, command, env, url, token, tools, external}))
+    setTesting(prev => { const next = new Set(prev); next.delete(name); return next })
   }
-  async function cancelLogin(name: string) {
-    try { await request('/api/mcp/' + encodeURIComponent(name) + '/login', undefined, undefined, 'DELETE'); setFailure('') }
-    catch (e) { setFailure(errorText(e)) }
-    reload()
-  }
-  async function del() {
-    if (!remove) return
-    try { await request('/api/mcp/' + encodeURIComponent(remove), undefined, undefined, 'DELETE'); setFailure('') }
-    catch (e) { setFailure(errorText(e)) }
-    setRemove(undefined); reload()
-  }
-  const error = list?.error || list?.data?.error || failure
+  const servers = list?.data?.servers.map(r => testing.has(r.name) ? {...r, state: 'test', detail: undefined} : r), shown = servers?.find(r => r.name === seen)
+  const error = list?.error || list?.data?.error || !shown && failure
   return <section aria-label="MCP">
     <div className="s-head" data-setting="servers"><span className="s-end"><button className="s-text" onClick={() => setForm(blank())}><Icon name="plus"/>{say('추가')}</button></span></div>
     {error && <div className="banner err" role="alert">{error}</div>}
-    {list?.data?.servers.map(r => {
-      const state = testing.has(r.name) ? 'test' : r.state
-      const [dot, word] = states[state] || states.idle
-      const t = target(r)
+    {servers?.map(r => {
+      const [dot, word] = standing(r), t = target(r)
       return <div className={'s-row mrow' + (r.on ? '' : ' off')} key={r.name}><span className="mn" title={r.name}>{r.name}</span><span className="mt" title={t}>{t}</span>
-        <span className="mtools">{r.count != null ? say('도구 {count}', {count: r.count}) : ''}</span><span className="mst"><span className={'dot ' + dot}/>{word}</span>
-        <span className="s-end">{state === 'logging' && <button className="s-text" aria-label={say('{name} 로그인 취소', {name: r.name})} onClick={() => cancelLogin(r.name)}>{say('취소')}</button>}
-          {(state === 'login' || state === 'relogin' || state === 'logging') && <button className="s-text" title={say('새 탭에서 로그인')}
-            aria-label={state === 'logging' ? say('{name} 다시 로그인', {name: r.name}) : say('{name} 로그인', {name: r.name})} onClick={() => login(r.name)}><Icon name="login"/>{state === 'logging' ? say('다시 로그인') : say('로그인')}</button>}
-          <span className="s-hide">{r.state !== 'err' && <><IconButton name="play" label={say('{name} 시험', {name: r.name})} disabled={state === 'test'} onClick={() => testRow(r)}/>
-            <IconButton name="pencil" label={say('{name} 고치기', {name: r.name})} onClick={() => setForm(fromRow(r))}/></>}
-            <IconButton name="trash" label={say('{name} 지우기', {name: r.name})} onClick={() => setRemove(r.name)}/></span>
-          <button type="button" className="sw" role="switch" aria-checked={r.on} aria-label={r.on ? say('{name} 끄기', {name: r.name}) : say('{name} 켜기', {name: r.name})} onClick={() => void turn(r)}/></span>
-        {r.detail && (r.state === 'err' || r.state === 'fail') && <div className="merr">{r.detail}</div>}</div>
+        <span className="s-hide">{r.state !== 'err' && <IconButton name="pencil" label={say('{name} 고치기', {name: r.name})} onClick={() => setForm(fromRow(r))}/>}
+          <IconButton name="trash" label={say('{name} 지우기', {name: r.name})} onClick={() => setRemove(r.name)}/></span>
+        <button type="button" className="mst" title={r.on ? sizeWord(r) : undefined} aria-label={r.name + ' ' + word} onClick={() => setSeen(r.name)}><span className={'dot ' + dot}/>{word}</button>
+        <button type="button" className="sw" role="switch" aria-checked={r.on} aria-label={r.on ? say('{name} 끄기', {name: r.name}) : say('{name} 켜기', {name: r.name})} onClick={() => void attempt(() => put(r.name, '/on', {on: !r.on}))}/></div>
     })}
-    {form && <ServerDialog initial={form} close={() => setForm(undefined)} saved={() => { setForm(undefined); reload() }}/>}
-    {remove && <ConfirmAction action="delete" close={() => setRemove(undefined)} confirm={del}
+    {shown && <ServerStatus r={shown} failure={failure} close={() => { setSeen(undefined); setFailure('') }} connect={() => void connect(shown)} login={() => void attempt(() => logIn(shown.name))}
+      cancelLogin={() => void attempt(() => put(shown.name, '/login', undefined, 'DELETE'))}/>}
+    {form && <ServerDialog initial={form} close={() => setForm(undefined)} saved={() => { setForm(undefined); setLocal(v => v + 1) }}/>}
+    {remove && <ConfirmAction action="delete" close={() => setRemove(undefined)} confirm={async () => { await attempt(() => put(remove, '', undefined, 'DELETE')); setRemove(undefined) }}
       title={say('{name}를 지울까요?', {name: remove})} description={say('적어 둔 키도 함께 지웁니다. 잠시 쓰지 않으려면 끄세요.')}/>}
   </section>
 }

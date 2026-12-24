@@ -130,6 +130,8 @@ func (a *consoleAPI) routes() http.Handler {
 		"DELETE /api/mcp/{name}":        a.whenReady(a.deleteMCP),
 		"POST /api/mcp/test":            a.testMCP,
 		"POST /api/mcp/import":          a.importMCP,
+		"GET /api/mcp/external":         a.externalMCP,
+		"POST /api/mcp/external":        a.whenReady(a.takeMCP),
 		"POST /api/mcp/{name}/login":    a.whenReady(a.loginMCP),
 		"DELETE /api/mcp/{name}/login":  a.cancelLoginMCP,
 		"GET /api/skills":               a.listSkills,

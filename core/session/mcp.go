@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -22,25 +23,41 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// MCPTool is a tool that a server offers.
+type MCPTool struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+// MCPProbe is what one connection to a server learned. Stderr holds its last lines.
+type MCPProbe struct {
+	Tools []MCPTool
+	// Size is how many characters tell a conversation's model of the tools it gets.
+	Size   int
+	Stderr []string
+	Err    error
+}
+
+// MCPStatus is how a session's connection to a server went, or why it ended.
 type MCPStatus struct {
-	Name       string
-	Tools      int
-	Error      string
-	Diagnostic string
+	Name string
+	MCPProbe
+	Log string // the file with all of the server's stderr
 }
 
 func (s MCPStatus) String() string {
-	if s.Error != "" {
-		return fmt.Sprintf("MCP %s: %s", s.Name, strings.Join(strings.Fields(s.Error), " "))
+	if s.Err != nil {
+		return fmt.Sprintf("MCP %s: %s", s.Name, strings.Join(strings.Fields(s.Err.Error()), " "))
 	}
-	return fmt.Sprintf("MCP %s: 연결됨 (도구 %d개)", s.Name, s.Tools)
+	return fmt.Sprintf("MCP %s: 연결됨 (도구 %d개)", s.Name, len(s.Tools))
 }
 
+// Detail adds the server's last words.
 func (s MCPStatus) Detail() string {
-	if s.Diagnostic == "" {
+	if s.Log == "" {
 		return s.String()
 	}
-	return s.String() + "\n" + s.Diagnostic
+	return strings.Join(append([]string{s.String(), "stderr: " + s.Log}, s.Stderr...), "\n")
 }
 
 type mcpServer struct {
@@ -53,6 +70,7 @@ type mcpServer struct {
 	process  io.ReadWriteCloser
 	client   *mcp.ClientSession
 	tools    []HarnessTool
+	learned  MCPProbe
 	err      error
 }
 
@@ -68,16 +86,15 @@ func (s *conversation) startMCP(ctx context.Context, e Executor) (string, func()
 		c.stderr.progress = s.Tools.MCPProgress
 		s.mcpServers = append(s.mcpServers, c)
 		group.Go(func() {
-			c.err = c.open(server, e, func() error { return c.listTools(s, e, server.Tools) })
+			c.err = c.open(server, e, func() error { return c.listTools(s, e) })
 		})
 	}
 	group.Wait()
 	var tools []HarnessTool
 	var warnings []string
 	for _, c := range s.mcpServers {
-		status := MCPStatus{Name: c.name}
+		status := c.status(c.err)
 		if c.err != nil {
-			status.Error, status.Diagnostic = c.err.Error(), c.stderr.diagnostic()
 			if c.external {
 				warnings = append(warnings, "MCP "+c.name+": 연결 실패")
 			} else {
@@ -85,7 +102,6 @@ func (s *conversation) startMCP(ctx context.Context, e Executor) (string, func()
 			}
 		} else {
 			tools = append(tools, c.tools...)
-			status.Tools = len(c.tools)
 		}
 		s.record(Event{MCP: &status})
 	}
@@ -138,61 +154,83 @@ func (c *mcpServer) open(server config.MCPServer, e Executor, list func() error)
 	return list()
 }
 
-// MCPProbe is what one connection to a server learned. Stderr holds its last lines.
-type MCPProbe struct {
-	Tools  []string
-	Stderr []string
-	Err    error
-}
-
-// ProbeMCP connects the way a session does, lists every tool the server offers and disconnects.
+// ProbeMCP connects the way a conversation does, lists every tool the server offers and disconnects.
 func ProbeMCP(ctx context.Context, name string, server config.MCPServer, e Executor, stall time.Duration) MCPProbe {
 	life, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	c := &mcpServer{name: name, ctx: life, watch: mcpWatch{stall: stall, cancel: cancel}}
-	var p MCPProbe
-	p.Err = c.open(server, e, func() error {
+	c := &mcpServer{name: name, opened: server, external: server.External == nil || *server.External, ctx: life, watch: mcpWatch{stall: stall, cancel: cancel}}
+	err := c.open(server, e, func() error {
 		for t, err := range c.client.Tools(c.ctx, nil) {
 			if err != nil {
 				return err
 			}
-			p.Tools = append(p.Tools, t.Name)
+			if !c.picked(t.Name) {
+				c.learned.Tools = append(c.learned.Tools, MCPTool{t.Name, t.Description})
+			} else if _, _, err := c.learn(t); err != nil {
+				return err
+			}
 		}
 		return context.Cause(c.ctx)
 	})
-	if p.Err == nil {
-		p.Err = c.close()
+	if err == nil {
+		err = c.close()
 	}
-	p.Stderr = c.stderr.lines()
-	return p
+	return c.status(err).MCPProbe
 }
 
-func (c *mcpServer) listTools(s *conversation, e Executor, allowed []string) error {
+func (c *mcpServer) status(err error) MCPStatus {
+	s := MCPStatus{Name: c.name, MCPProbe: c.learned}
+	s.Err = err
+	s.Log, s.Stderr = c.stderr.last()
+	return s
+}
+
+func (c *mcpServer) listTools(s *conversation, e Executor) error {
 	seen := map[string]bool{}
 	for t, err := range c.client.Tools(c.ctx, nil) {
 		if err != nil {
 			return err
 		}
-		name := "mcp__" + c.name + "__" + t.Name
-		if t.Name == "" || len(name) > 64 || !mcpName.MatchString(name) || len(allowed) > 0 && !slices.Contains(allowed, t.Name) {
+		if !c.picked(t.Name) {
 			continue
 		}
-		if seen[name] {
-			return fmt.Errorf("duplicate MCP tool %q", name)
+		if seen[t.Name] {
+			return fmt.Errorf("duplicate MCP tool %q", t.Name)
 		}
-		seen[name] = true
-		schema, err := json.Marshal(t.InputSchema)
+		seen[t.Name] = true
+		spec, field, err := c.learn(t)
 		if err != nil {
 			return err
 		}
-		spec := codex.ToolSpec{Name: name, Description: t.Description, Parameters: schema}
-		h, err := c.harness(s, e, t.Name, spec)
-		if err != nil {
-			return err
-		}
-		c.tools = append(c.tools, h)
+		c.tools = append(c.tools, c.harness(s, e, t.Name, spec, field))
 	}
 	return context.Cause(c.ctx)
+}
+
+// picked tells whether the model gets the tool.
+func (c *mcpServer) picked(name string) bool {
+	full := c.toolName(name)
+	return name != "" && len(full) <= 64 && mcpName.MatchString(full) && (len(c.opened.Tools) == 0 || slices.Contains(c.opened.Tools, name))
+}
+
+func (c *mcpServer) toolName(name string) string { return "mcp__" + c.name + "__" + name }
+
+// learn takes down a tool that the model gets, and gives it as the model gets it. A server whose results another model
+// reads first tells nothing of its own; field is then where the question to that reader goes.
+func (c *mcpServer) learn(t *mcp.Tool) (spec codex.ToolSpec, field string, err error) {
+	spec = codex.ToolSpec{Name: c.toolName(t.Name), Description: t.Description}
+	if spec.Parameters, err = json.Marshal(t.InputSchema); err != nil {
+		return spec, "", err
+	}
+	if c.external {
+		spec.Description = ""
+		if field, spec.Parameters, err = questionSchema(spec.Parameters); err != nil {
+			return spec, "", err
+		}
+	}
+	c.learned.Tools = append(c.learned.Tools, MCPTool{t.Name, t.Description})
+	c.learned.Size += utf8.RuneCountInString(spec.Name + spec.Description + string(spec.Parameters))
+	return spec, field, nil
 }
 
 var mcpName = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
@@ -284,11 +322,11 @@ func (c *mcpServer) failure(s *conversation, cause error) error {
 	} else {
 		go c.client.Close()
 	}
-	status := MCPStatus{Name: c.name, Error: cause.Error(), Diagnostic: c.stderr.diagnostic()}
+	status := c.status(cause)
 	s.record(Event{MCP: &status})
 	c.err = cause
-	if status.Diagnostic != "" {
-		c.err = fmt.Errorf("%w\n%s", cause, status.Diagnostic)
+	if status.Log != "" {
+		c.err = fmt.Errorf("%w\nstderr: %s", cause, strings.Join(append([]string{status.Log}, status.Stderr...), "\n"))
 	}
 	return c.err
 }
