@@ -360,7 +360,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
           {visual && drawings.map(v => <div className="msg" key={v.id}><VisualFigure conversation={view.id} visual={v} pick={text => visual.pick(v,text)} big={() => visual.open(v)} toCanvas={() => visual.toCanvas(v)}/></div>)}</>
       }
       case 'task': return <button className="tline" onClick={() => open(it.task!)} aria-current={current === it.task || undefined} title={t ? t.title+' · '+taskStatus(t) : it.task}>
-        <i className={'dot '+(t ? taskDot(t) : 'ring neu')}/><b>{it.task}</b><span className="tt"><span>{t?.title}</span>{t && t.repo !== view.repo && <span className="task-project"> · {t.repo.split(/[\\/]/).pop()}</span>}</span>
+        <i className={'dot '+(t ? taskDot(t) : 'ring neu')}/><b>{it.task}</b><span className="tt"><span>{t?.title}</span>{t && t.repo !== view.repo && <span className="task-project"> · <span className="priv">{t.repo.split(/[\\/]/).pop()}</span></span>}</span>
         <span className="st">{t && taskStatus(t)}</span><time className="when">{timeOf(t?.ended_at || it.recorded_at)}</time><Icon name="panel"/></button>
       case 'tell': return <Tell item={it} conversation={view.id} archived={it.id < view.items[0].id} changed={t?.last_event_at || view.active_at} refresh={refresh}/>
       case 'notice': return <Notice item={it} task={tasks.find(t => it.text?.startsWith(t.id+' '))} open={open}/>

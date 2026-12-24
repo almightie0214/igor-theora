@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode, type SyntheticEvent } from 'react'
+import { lookNow } from './look'
 
 interface Tip { at: DOMRect; words: ReactNode; look?: 'code-tip' | 'peek' | 'peek sum'; beside?: boolean }
 
@@ -42,6 +43,8 @@ export function Tips() {
       el.title = ''
       const {title} = held
       set()
+      // It would say what is painted over.
+      if (lookNow().hide && (el.closest('.priv') || el.querySelector('.priv'))) return
       timer = setTimeout(() => { if (el.isConnected) showTip({at: el.getBoundingClientRect(), words: title, beside: el.matches('[role=option]')}) }, 280)
     }
     document.addEventListener('pointerover', over)

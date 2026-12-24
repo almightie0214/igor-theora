@@ -287,8 +287,8 @@ export function Composer({view,runInShell,cli,project,projects,conversations,lis
       {(!working || filled) && <IconButton name="send" className="send" disabled={needsModel} label={sendLabel} title={label(sendLabel,'send')} onClick={() => void send()}/>}
     </div></div></>
   const projectLine = <><div className={branch ? 'ctx-lines two' : 'ctx-lines'}><button className="ctx" aria-haspopup="dialog" disabled={!!cli} onClick={() => setChoosing(true)}>
-    <b>{repo.split(/[\\/]/).pop() || say('플레이그라운드')}</b>
-    <span className="p">{repo || say('프로젝트 없이 이 대화만의 빈 폴더에서 시작')}</span></button>{branch && <BranchPick repo={repo} branch={branch} className="ctx"/>}
+    <b className={repo && 'priv'}>{repo.split(/[\\/]/).pop() || say('플레이그라운드')}</b>
+    <span className={repo ? 'p priv' : 'p'}>{repo || say('프로젝트 없이 이 대화만의 빈 폴더에서 시작')}</span></button>{branch && <BranchPick repo={repo} branch={branch} className="ctx"/>}
     <LeaveOut repo={repo} left={left} set={left_out => draft.choose({left_out})}/></div>
     {choosing && <Suspense fallback={null}><Projects projects={projects} chosen={repo} none={{name: say('플레이그라운드'), detail: say('프로젝트 없이 이 대화만의 빈 폴더에서 시작'), icon: 'cube'}}
       pick={value => {select(value); back()}} close={() => {setChoosing(false); back()}}/></Suspense>}</>

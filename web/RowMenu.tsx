@@ -59,7 +59,7 @@ export function RowMenu({id, rows, place, at, first, choices, put, snooze, close
   const groups = page ? [] : choices(sheet).filter(group => group.length)
   return <div ref={box} onKeyDown={e => { onKeyDown(e); if (e.key === 'Escape') back() }}>
     <div className={'menu on card rowmenu' + (sheet ? ' sheetpop' : '')} role="menu" aria-label={title}>
-      {sheet && !page && (item?.chat ? <Summary item={item}/> : <div className="about">{item?.task && <span className="task-id">{item.id} </span>}{title}</div>)}
+      {sheet && !page && (item?.chat ? <Summary item={item}/> : <div className="about">{item?.task && <span className="task-id">{item.id} </span>}<span className={item && 'priv'}>{title}</span></div>)}
       {groups.flatMap((group, i) => [i > 0 && <hr key={i}/>, ...group.map(line)])}
       {page && <button type="button" role="menuitem" className="back" onClick={() => setPage(undefined)}><Icon name="back"/><span className="tt">{pages[page]}</span></button>}
       {page === 'snooze' && times().map(([name, icon, until]) => line({name, icon, side: until === 'answer' ? undefined : timeOf(until), run: () => snooze(id, until)}))}

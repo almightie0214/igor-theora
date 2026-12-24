@@ -16,7 +16,7 @@ import { hideTip, showTip } from './Tips'
 export function TaskRow({task: t, at, current, sub, open}: {task: Task; at: Attention; current: boolean; sub?: boolean; open: () => void}) {
   return <div className="conv" data-place={taskPath(t.id, t.origin_conversation)} {...useRow(t.id, 'side', false)}>
     <button className={'srow' + (sub ? ' sub' : '') + (current ? ' cur' : '')} data-side={t.id} title={t.id + ' ' + t.title} aria-current={current ? 'page' : undefined} onClick={open}>
-      <span className="task-id">{t.id}</span><span className="t">{t.title}</span>
+      <span className="task-id">{t.id}</span><span className={current ? 't' : 't priv'}>{t.title}</span>
       {t.archived ? <span className="r">{say('보관됨')}</span> : <Dot at={at}/>}
     </button>
     <span className="rowacts"><RowButton id={t.id} place="side"/></span>
@@ -28,7 +28,7 @@ export function UnsentRow({words: {id, text, attached, task}, project, current, 
   const place = task ? taskPath(task) : startPath(id)
   return <div className="conv" data-place={place}>
     <button className={'srow' + (current ? ' cur' : '')} aria-current={current ? 'page' : undefined} onClick={() => navigate(place)}>
-      <Icon name="pencil" className="pen"/><span className="t">{oneLine(text) || say('붙인 것 {n}개', {n: attached})}</span><span className="r">{project}</span></button>
+      <Icon name="pencil" className="pen"/><span className={current ? 't' : 't priv'}>{oneLine(text) || say('붙인 것 {n}개', {n: attached})}</span><span className="r priv">{project}</span></button>
     <span className="rowacts"><IconButton name="trash" label={say('지우기')} onClick={remove}/></span>
   </div>
 }
@@ -73,7 +73,7 @@ export function ConversationRow({item, chat: c, project, current, mark, navigate
   const {renaming, archiving, picks} = useContext(Rows), {group, rows} = usePreferences()
   const row = useRow(id, 'side', true), summary = useSummary(item), named = renaming?.id === id && renaming.place === 'side'
   const line = (at.ask || rows.includes('line')) && at.line
-  const facts = [rows.includes('proj') && project, rows.includes('branch') && c.branch && <span className="branch"><Icon name="branch"/>{c.branch}</span>,
+  const facts = [rows.includes('proj') && project && <span className="priv">{project}</span>, rows.includes('branch') && c.branch && <span className="branch"><Icon name="branch"/>{c.branch}</span>,
     rows.includes('stat') && !!c.changed?.files && <Lines changed={c.changed}/>].filter(Boolean)
   const picked = picks.rows.some(i => i.id === id)
   return <div className={'conv' + mark + (picked ? ' picked' : '')} data-row={id} data-place={conversationPath(id)} data-files={id} draggable={!named && matchMedia('(hover: hover)').matches} {...row}>
@@ -82,7 +82,7 @@ export function ConversationRow({item, chat: c, project, current, mark, navigate
         onClick={e => { if (!picks.press(id, 'side', e)) navigate(conversationPath(id)) }} {...summary}>
         {picks.picking && <Tick id={id}/>}
         {c.label && (group !== 'label' || c.pinned) && <LabelMark id={c.label.id}/>}
-        <span className="t">{title}</span>
+        <span className={current ? 't' : 't priv'}>{title}</span>
         {c.draft && !current && <span className="r" title={say('보내지 않은 글이 있습니다')}><Icon name="pencil" className="pen"/></span>}
         {archiving.includes(id) ? <span className="r">{say('보관 중')}</span> : at.until ? <span className="r">{untilText(at.until)}</span> : <Dot at={at}/>}
         {line && <span className={'l2' + (at.kind === 'permission' ? ' mono' : '')}>{line}</span>}

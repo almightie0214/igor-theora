@@ -10,7 +10,7 @@ import { say } from './text'
 import type { Skills } from './WordBox'
 
 interface Option {
-  icon: Shape; label: string; detail?: string; insert?: string; action?: ActionId
+  icon: Shape; label: string; detail?: string; insert?: string; action?: ActionId; /** Another conversation, whose name is not for others who look at the screen. */ priv?: true
 }
 interface Props {
   text: string; setText: (value: string) => void; repo: string; conversations: Conversation[]
@@ -57,7 +57,7 @@ export function useComposerMenu({text, setText, repo, conversations, view, comma
     let recent = 0
     for (const c of conversations) {
       if (c.archived || c.id === view?.id || !matches(c.title || c.id) && !matches(c.id)) continue
-      options.push({icon:'comment', label:'@' + (c.title || c.id), detail:say('대화#하나'), insert:'@'+say('대화#하나')+':'+c.id+'('+c.title+')'})
+      options.push({icon:'comment', priv:true, label:'@' + (c.title || c.id), detail:say('대화#하나'), insert:'@'+say('대화#하나')+':'+c.id+'('+c.title+')'})
       if (++recent === 10) break
     }
     if (view && matches(say('터미널'))) options.push({icon:'term', label:say('@터미널')})
@@ -116,7 +116,7 @@ export function useComposerMenu({text, setText, repo, conversations, view, comma
   const list = token && <div className="composer-menu card" onMouseDown={e => e.preventDefault()}>
     <div role="listbox" id={id} aria-label={reference ? say('문맥 참조') : say('스킬 및 명령')}>
       {options.map((o,i) => <div role="option" key={key(o)} id={id + '-' + i} aria-selected={index === i} title={o.detail ? o.label + ' · ' + o.detail : o.label}
-        onClick={() => choose(o)}><Icon name={o.icon}/><span>{o.label}</span>{o.detail && <span className="dim">{o.detail}</span>}{o.action && keyNow(o.action) && <Keys of={keyNow(o.action)!}/>}</div>)}
+        onClick={() => choose(o)}><Icon name={o.icon}/><span className={o.priv && 'priv'}>{o.label}</span>{o.detail && <span className="dim">{o.detail}</span>}{o.action && keyNow(o.action) && <Keys of={keyNow(o.action)!}/>}</div>)}
     </div>
     {error ? <p role="alert">{error}</p> : loading ? <p role="status">{say('불러오는 중…')}</p> : !options.length && <p role="status">{say('맞는 항목이 없습니다')}</p>}
   </div>

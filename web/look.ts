@@ -9,6 +9,8 @@ const first = {
   font: '', mono: '',
   /** The letters of a terminal, in pixels. */
   terminal: 12,
+  /** What names the person's work, or tells what it costs, is painted over while others look at the screen: all that has the class priv. */
+  hide: false,
 }
 export type Look = typeof first
 export const ownFont = {font: 'Pretendard', mono: 'JetBrains Mono'}
@@ -28,6 +30,7 @@ function draw() {
   put('--term-size', look.terminal + 'px')
   put('--own-sans', look.font && JSON.stringify(look.font))
   put('--own-mono', look.mono && JSON.stringify(look.mono))
+  root.toggleAttribute('data-hide', look.hide)
   for (const tell of readers) tell()
 }
 draw()
@@ -42,6 +45,8 @@ export function setLook(change: Partial<Look>) {
   draw()
 }
 export const lookNow = () => look
+/** A name for a sentence that is no element of its own. */
+export const hidden = (name: string) => look.hide ? '••••' : name
 export const useLook = () => useSyncExternalStore(tell => { readers.add(tell); return () => { readers.delete(tell) } }, lookNow)
 
 /** Whether this device has the font. A browser can say yes to any name, but without the font two others beside it show, each at its own width. */

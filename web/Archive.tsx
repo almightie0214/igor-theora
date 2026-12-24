@@ -47,8 +47,8 @@ export function Archive({project, projects, version, navigate, refresh}: {projec
     {read?.error && <p className="banner err" role="alert">{read.error}</p>}
     {items.map(i => <div key={i.id} className={'arow' + (picked.includes(i.id) ? ' picked' : '')}>
       <input type="checkbox" checked={picked.includes(i.id)} aria-label={i.title || i.id} onChange={e => setPicked(e.target.checked ? [...picked, i.id] : picked.filter(id => id !== i.id))}/>
-      <button type="button" className="go" onClick={() => navigate(i.kind === 'task' ? taskPath(i.id) : conversationPath(i.id))}>{i.kind === 'task' && <><span className="task-id">{i.id}</span> </>}{i.title || i.id}</button>
-      <span className="aproj">{projectName(projects, i.project)}</span>
+      <button type="button" className="go" onClick={() => navigate(i.kind === 'task' ? taskPath(i.id) : conversationPath(i.id))}>{i.kind === 'task' && <><span className="task-id">{i.id}</span> </>}<span className="priv">{i.title || i.id}</span></button>
+      <span className="aproj"><span className="priv">{projectName(projects, i.project)}</span></span>
       <span className="awhen">{say('{when} 보관', {when: ago(i.archived_at)})}</span>
       {days > 0 && <span className="awhen">{say('{n}일 뒤 지움', {n: left(i.archived_at)})}</span>}
       <IconButton name="undo" label={say('되살리기')} onClick={() => void restore([i.id]).catch(toastFailure)}/>

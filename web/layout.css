@@ -116,6 +116,16 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 .keys { display: inline-flex; gap: 3px; margin-left: auto; flex: none }
 .keys kbd { min-width: 20px; padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; text-align: center; font: 11px var(--sans); color: var(--soft); background: var(--raised) }
 @media (pointer: coarse) { .keys { display: none } }
+/* while the screen is shared: painted over and not blurred, so that a picture of the screen tells nothing */
+[data-hide] :is(.priv, .priv *) { color: transparent !important; border-color: transparent !important; text-shadow: none; user-select: none }
+[data-hide] .priv { background: color-mix(in oklab, var(--ink) 13%, transparent) !important; border-radius: 4px }
+[data-hide] .priv * { background: none !important }
+[data-hide] .priv :is(img, svg, i), [data-hide] .conv:not(:has(.srow.cur)) .l2 { visibility: hidden }
+[data-hide] .ntable .says { text-overflow: clip }
+.sfoot:has(> .ib) { display: flex; align-items: center }
+.sfoot:has(> .ib) > .quota-menu { flex: 1; min-width: 0 }
+[data-hide] select.priv option { color: var(--ink) !important; background: var(--raised) !important }
+
 .find-win.astryx-dialog, .help-win.astryx-dialog { --astryx-dialog-padding-inline: 0px; --astryx-dialog-padding-block-start: 0px; --astryx-dialog-padding-block-end: 0px;
   padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); color: var(--ink); box-shadow: 0 16px 48px rgb(0 0 0/.24); font: 13px/1.5 var(--sans); overflow: hidden }
 :is(.find-win, .help-win) > div { display: flex; flex-direction: column; min-height: 0; max-height: inherit }

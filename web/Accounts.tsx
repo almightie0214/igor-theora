@@ -26,8 +26,8 @@ function AccountUsage({a,now,add,balance,connected,busy}: {a:Account; now:number
   if (!a.logged_in) return <div className="account-state">{say('계정 없음')}<button className="s-text" onClick={add}>{say('추가')}</button></div>
   return <>{!!a.windows?.length && <QuotaBars windows={a.windows} now={now}/>}
     {a.provider === 'anthropic' ? <button className="account-state account-balance" onClick={balance} disabled={busy} title={say('잔액 조회 설정')}>
-      {connected && a.credits ? <>{say('잔액')}{' '}<b>{a.credits}</b></> : busy ? say('잔액 조회 중…') : say('잔액 조회')}</button>
-      : a.credits && <div className="account-state">{say('잔액')}{' '}<b>{a.credits}</b></div>}</>
+      {connected && a.credits ? <>{say('잔액')}{' '}<b className="priv">{a.credits}</b></> : busy ? say('잔액 조회 중…') : say('잔액 조회')}</button>
+      : a.credits && <div className="account-state">{say('잔액')}{' '}<b className="priv">{a.credits}</b></div>}</>
 }
 
 function accountStep(p:AccountProvider):AddStep {
@@ -68,11 +68,11 @@ function AccountIdentity({account:a, provider, organization, refresh}: {account:
           e.currentTarget.value = label
           e.currentTarget.blur()
         }
-      }}/> : a.account && (a.kind !== 'cli' || provider.multi_account) ? <button className="account-name" title={say('{label} 이름 바꾸기', {label})} disabled={saving}
-        onClick={() => {setError(''); setEditing(true)}}>{label}</button> : <b>{label}</b>}
+      }}/> : a.account && (a.kind !== 'cli' || provider.multi_account) ? <button className="account-name priv" title={say('{label} 이름 바꾸기', {label})} disabled={saving}
+        onClick={() => {setError(''); setEditing(true)}}>{label}</button> : <b className="priv">{label}</b>}
     {a.logged_in && info && <small className="account-info">{info}</small>}
-    {organization && organization !== label && <small>{organization}</small>}
-    {a.logged_in && a.email && <small className="account-mail"><span className="account-email" title={visible ? a.email : undefined}>{visible ? a.email : maskEmail(a.email)}</span>
+    {organization && organization !== label && <small><span className="priv">{organization}</span></small>}
+    {a.logged_in && a.email && <small className="account-mail"><span className="account-email priv" title={visible ? a.email : undefined}>{visible ? a.email : maskEmail(a.email)}</span>
       <button className="email-toggle" aria-label={toggle} title={toggle}
         onClick={() => setVisible(!visible)}><Icon name={visible ? 'eyeOff' : 'eye'}/></button></small>}
     {error && <div role="alert">{error}</div>}

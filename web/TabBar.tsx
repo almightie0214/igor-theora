@@ -16,7 +16,7 @@ import './tabs.css'
 export interface About { id: string; name: string; label?: number; at?: Attention }
 
 /** The mark of the label, the state while there is something to say, and the name. */
-export const Named = ({of: {name, label, at}}: {of: About}) => <>{label && <LabelMark id={label}/>}{at && <Dot at={at}/>}<span className="ell">{name}</span></>
+export const Named = ({of: {name, label, at}, open}: {of: About; /** Its screen shows it all, also when others look on. */ open?: boolean}) => <>{label && <LabelMark id={label}/>}{at && <Dot at={at}/>}<span className={open ? 'ell' : 'ell priv'}>{name}</span></>
 
 /** Tabs dragged to another place among the tabs, and rows of the lists dragged there to be opened. A tab is held by what its first
  * side shows: the tabs can change while the person drags. */
@@ -101,7 +101,7 @@ export function TabBar({layout: {tabs, at}, covered, pair, about, drop: {held, h
                     e.preventDefault()
                     const {left, bottom} = e.currentTarget.getBoundingClientRect()
                     open(of.id, 'tab', {x: left, y: bottom})
-                  }}><Named of={of}/></button>}</Fragment>
+                  }}><Named of={of} open={here}/></button>}</Fragment>
           })}
           <button type="button" className="x" aria-label={say('탭 닫기') + ' · ' + about(sides[on]).name} title={tip(say('탭 닫기'), 'closeTab')} onClick={() => close(i)}><Icon name="close"/></button>
         </div>

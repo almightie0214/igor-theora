@@ -35,9 +35,9 @@ let narrowed = {waiting: false, archived: false, here: false, made: false}
 function Peek({chat, event, query}: {chat: Conversation; event?: number; query: string}) {
   const now = useNow()
   const read = useRead<Excerpt[]>(conversationEndpoint(chat.id) + '/around?' + new URLSearchParams(event ? {event: String(event), q: query} : {}), 0)
-  return <div className="find-peek"><b>{chat.title || chat.id}</b>
+  return <div className="find-peek"><b className="priv">{chat.title || chat.id}</b>
     {read?.error && <p role="alert">{read.error}</p>}
-    {read?.data?.map(x => <div key={x.event} className={x.role === 'human' ? 'mine' : ''}><Words of={x}/></div>)}
+    {read?.data?.map(x => <div key={x.event} className={x.role === 'human' ? 'mine priv' : 'priv'}><Words of={x}/></div>)}
     <div className="dim"><Icon name="record"/>{ago(living(chat)?.active_at || chat.opened_at, now)}</div></div>
 }
 
@@ -80,16 +80,16 @@ export default function Find({start, tasks, every, conversations, live, projects
       && (!by.waiting || live[c.id]?.state === 'wait') && (!by.here || homeOf(c) === here))
     if (by.made) chats.sort((a, b) => b.created_at.localeCompare(a.created_at))
     rows.push(...few(chats).map(c => ({
-      id: c.id, chat: c.id, icon: c.archived ? 'archive' as const : 'comment' as const, name: c.title || c.id, detail: projectName(projects, homeOf(c)),
+      id: c.id, chat: c.id, priv: true, icon: c.archived ? 'archive' as const : 'comment' as const, name: c.title || c.id, detail: projectName(projects, homeOf(c)),
       side: c.archived ? say('보관됨') : relative(c.active_at, now), place: conversationPath(c.id), run: () => navigate(conversationPath(c.id))})))
   }
   const said = (x: Excerpt, head?: boolean) => ({
-    id: 'said:' + x.event, chat: x.conversation, event: x.event, tall: true, name: chatOf(x.conversation)?.title || x.conversation, detail: <Words of={x}/>, side: relative(x.at, now),
+    id: 'said:' + x.event, chat: x.conversation, event: x.event, tall: true, priv: true, name: chatOf(x.conversation)?.title || x.conversation, detail: <Words of={x}/>, side: relative(x.at, now),
     head: head && <div className="pick-group">{say('내용')}</div>})
   if (inside) rows.push(...(texts?.data?.found ?? []).map((x, i) => ({...said(x, !i), icon: x.role === 'human' ? 'user' as const : 'comment' as const, run: () => openAt(x.conversation, x.event, query)})))
   if (kind === 'stars') rows.push(...(stars?.data?.found ?? []).filter(x => !settled || x.hit || has(chatOf(x.conversation)?.title ?? '', settled)).map(x => ({...said(x), icon: 'star' as const, run: () => openAt(x.conversation, x.event)})))
   if (query && kind === 'all' || kind === 'tasks') rows.push(...few(tasks.filter(t => has(t.id + ' ' + t.title, query))).map((t): Found => ({
-    id: t.id, icon: 'later', name: t.id + ' ' + t.title, detail: projectName(projects, t.repo),
+    id: t.id, priv: true, icon: 'later', name: t.id + ' ' + t.title, detail: projectName(projects, t.repo),
     side: t.archived ? say('보관됨') : relative(t.ended_at || t.last_event_at || t.registered_at, now), place: taskPath(t.id, t.origin_conversation), run: () => navigate(taskPath(t.id, t.origin_conversation))})))
   rows.push(...few((files?.data?.files || []).filter(f => !f.dir)).map((f): Found => ({
     id: 'file:' + f.path, icon: 'file', name: f.path.split('/').pop()!, detail: f.path, run: () => openFile(f.path)})))
@@ -107,7 +107,7 @@ export default function Find({start, tasks, every, conversations, live, projects
   }
   // A pasted address leads to one place.
   const linked = link && (link.conversation ? conversations.find(c => c.id === link.conversation) : every.find(t => t.id === link.id))
-  if (link) rows.splice(0, rows.length, ...linked ? [{id: linked.id, chat: link.conversation, icon: 'link' as const, name: link.conversation ? linked.title || linked.id : linked.id + ' ' + linked.title,
+  if (link) rows.splice(0, rows.length, ...linked ? [{id: linked.id, priv: true, chat: link.conversation, icon: 'link' as const, name: link.conversation ? linked.title || linked.id : linked.id + ' ' + linked.title,
     detail: projectName(projects, 'playground' in linked && linked.playground ? '' : linked.repo), side: linked.archived && say('보관됨'), place: link.path, run: () => navigate(link.path)}] : [])
   const kinds: [FindKind, string][] = [['all', say('전체')], ['chats', say('대화')], ...tasks.length ? [['tasks', 'Task'] as [FindKind, string]] : [],
     ...repo ? [['files', say('파일#여럿')] as [FindKind, string]] : [], ['stars', say('별표#여럿')], ['actions', say('동작')]]

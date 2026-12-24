@@ -49,7 +49,7 @@ function Differences({mine, theirs, close, take}: {mine: string; theirs: string;
   </SettingsDialog>
 }
 
-function MemoryText({guide, repo, note, here, back, saved}: {guide: Guide; repo: string; note: string; here: boolean; back: () => void; /** What it holds was saved, or could not be. */ saved: () => void}) {
+function MemoryText({guide, repo, note, here, back, saved}: {guide: Guide; repo: string; note: ReactNode; here: boolean; back: () => void; /** What it holds was saved, or could not be. */ saved: () => void}) {
   const mine = useWritten()[repo], text = mine?.text ?? guide.text, clash = !!mine && mine.state !== 'saved' && mine.hash !== guide.hash
   const [comparing, setComparing] = useState(false), box = useRef<HTMLTextAreaElement>(null), name = nameOf(guide), shown = useRef(false)
   const others = useRead<{tool: string; path: string; text: string}[]>(repo ? '' : '/api/memory/external', 0)?.data ?? []
@@ -113,8 +113,8 @@ export function MemorySettings({version, open, projects, start, go, talk}: {
   const shown = guides.find(g => g.name === open && (memories.includes(g) || g.at))
   if (shown) return memories.includes(shown)
     ? <MemoryText key={of(shown)} guide={shown} repo={of(shown)} here={here} back={back} saved={() => setLocal(n => n + 1)}
-        note={shown.name === 'user' ? say('모든 프로젝트의 새 대화에 들어갑니다') : project + ' · ' + say('새 대화부터 들어갑니다')}/>
-    : <SettingText title={shown.name} note={project} back={back} end={<button type="button" className="s-text" onClick={() => talk(repo, say('{file}를 고쳐 줘. 바꿀 것: ', {file: shown.name}))}><Icon name="comment"/>{say('대화로 고치기')}</button>}>
+        note={shown.name === 'user' ? say('모든 프로젝트의 새 대화에 들어갑니다') : <><span className="priv">{project}</span> · {say('새 대화부터 들어갑니다')}</>}/>
+    : <SettingText title={shown.name} note={<span className="priv">{project}</span>} back={back} end={<button type="button" className="s-text" onClick={() => talk(repo, say('{file}를 고쳐 줘. 바꿀 것: ', {file: shown.name}))}><Icon name="comment"/>{say('대화로 고치기')}</button>}>
         <div className="read"><Markdown text={shown.text}/></div></SettingText>
   const memory = (g: Guide, id: SettingId) => {
     const mine = written[of(g)], text = mine?.state === 'saved' ? mine.text : g.text
@@ -124,7 +124,7 @@ export function MemorySettings({version, open, projects, start, go, talk}: {
   return <section ref={list}>
     {read.error && <div className="banner err" role="alert">{read.error}</div>}
     <section className="s-group"><div className="s-head"><h2>{say('모든 대화')}</h2><small>{say('말투, 선호처럼 늘 알릴 것. 새 대화부터 들어갑니다')}</small></div>{memory(guides[0], 'memuser')}</section>
-    {repo && <section className="s-group"><div className="s-head"><h2>{say('프로젝트')}</h2><span className="s-end"><select className="s-quiet" aria-label={say('프로젝트')} value={repo} onChange={e => setRepo(e.target.value)}>
+    {repo && <section className="s-group"><div className="s-head"><h2>{say('프로젝트')}</h2><span className="s-end"><select className="s-quiet priv" aria-label={say('프로젝트')} value={repo} onChange={e => setRepo(e.target.value)}>
       {projects.map(p => <option key={p.repo} value={p.repo}>{p.name}</option>)}</select></span></div>
       {memory(guides[1], 'memproj')}
       {files.map((g, i) => g.at ? <div key={g.name} data-text={g.name}><TextRow of={i ? undefined : 'agents'} name={<code>{g.name}</code>} bad={barred(g)} end={characters(g.text)} open={() => go(guidePath(g.name))}/></div>

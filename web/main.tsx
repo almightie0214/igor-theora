@@ -65,6 +65,7 @@ import { Recent } from './Recent'
 import { TabBar, type About } from './TabBar'
 import { useTabs } from './useTabs'
 import { pairFits, readPreference, savePreference } from './layout'
+import { hidden, lookNow, setLook } from './look'
 import { useColumns, useViewWidth } from './useColumns'
 import { useRead } from './useRead'
 import { useSeen } from './useSeen'
@@ -327,7 +328,7 @@ function App({desktop}: {desktop: boolean}) {
     const {sides} = await request<{sides: number}>(endpoint + '/archive', {})
     const back = leave([id])
     refreshArchives()
-    toast(withSides(kind === 'task' ? say('{id} Task를 보관했습니다', {id}) : say('‘{name}’ 대화를 보관했습니다', {name: convList.find(c => c.id === id)?.title || id}), sides), async () => {
+    toast(withSides(kind === 'task' ? say('{id} Task를 보관했습니다', {id}) : say('‘{name}’ 대화를 보관했습니다', {name: hidden(convList.find(c => c.id === id)?.title || id)}), sides), async () => {
       // Opening an archived one brings it back.
       await request(endpoint)
       refreshArchives()
@@ -378,7 +379,7 @@ function App({desktop}: {desktop: boolean}) {
     side: sideVisible ? collapse : openSidebar,
     closeTab: !phone && (() => { if (now) uncover(); else if (inPanel()) panel.closeFront(); else tabs.close() }),
     focus: !phone && (() => {setAlone(!zen); setWide(false)}), bigPanel: !phone && togglePanel && widen,
-    archived: () => navigate('/archive'), settings: () => navigate('/settings/general'), notices: () => navigate('/settings/notify'), keys: () => toggle('keys'), guide: () => toggle('guide'),
+    archived: () => navigate('/archive'), settings: () => navigate('/settings/general'), hide: () => setLook({hide: !lookNow().hide}), notices: () => navigate('/settings/notify'), keys: () => toggle('keys'), guide: () => toggle('guide'),
   })
   // A question for the assistant goes in the message box, after what is there; the person sends it.
   function ask(question: string, about: File) {
@@ -473,7 +474,7 @@ function App({desktop}: {desktop: boolean}) {
         {/* Over the archive the app's title bar says everything this row would, and beside each other the sides tell their names themselves. */}
         {!(desktop && !phone && (route.archive || pair)) && <header className={phone ? 'ptop' : 'head'} {...tabDrop}>{sideButton}
           {!now && headTabs}
-          {(!phone || desktop) && !headTabs && !pair && repoName && !route.archive && <span className="crumb">{repoName}</span>}
+          {(!phone || desktop) && !headTabs && !pair && repoName && !route.archive && <span className={living(chat)?.playground ? 'crumb' : 'crumb priv'}>{repoName}</span>}
           {!desktop && !headTabs && !pair && renaming || <h1 className={headTabs || pair || desktop && (route.archive || (titleTask ?? chat)?.title) ? 'visually-hidden' : 'ttl'}>{chatTitle}</h1>}
           {!desktop && !phone && !headTabs && !pair && <Standing at={standing}/>}
           {!pair && cleaning}

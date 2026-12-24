@@ -5,6 +5,7 @@ import type { Failure, View } from './conversation'
 import { dayLabel, timeOf } from './detail'
 import { bringBack } from './discard'
 import { ErrorBand } from './Panel'
+import { hidden, useLook } from './look'
 import { useNow } from './Quota'
 import { say } from './text'
 import { toastFailure } from './Toast'
@@ -26,8 +27,8 @@ function why(stuck: Stuck, account: Account | undefined, name: string) {
 function told(stuck: Stuck[], list?: AccountList) {
   const first = stuck.filter(s => s.opens_at).toSorted((a,b) => Date.parse(a.opens_at!) - Date.parse(b.opens_at!))[0]
   if (stuck.length > 1 && first && stuck.every(s => s.kind === 'quota'))
-    return say('모든 계정의 한도가 찼습니다. {time}에 {name} 계정이 가장 먼저 풀립니다.', {time: at(first.opens_at!), name: accountTitle(list,first)})
-  return stuck.map(s => why(s, list?.accounts.find(a => a.provider === s.provider && a.account === s.account), accountTitle(list,s))).join(' ')
+    return say('모든 계정의 한도가 찼습니다. {time}에 {name} 계정이 가장 먼저 풀립니다.', {time: at(first.opens_at!), name: hidden(accountTitle(list,first))})
+  return stuck.map(s => why(s, list?.accounts.find(a => a.provider === s.provider && a.account === s.account), hidden(accountTitle(list,s)))).join(' ')
 }
 
 /** Where a person signs in again, by how the account connects. */
@@ -46,6 +47,7 @@ export function useChatError({view, accounts, version, refresh}: Stopped) {
   const [busy,setBusy] = useState(false)
   const [error,setError] = useState('')
   const now = useNow()
+  useLook()
   const failure = view.failure, stuck = failure?.accounts ?? []
   const refused = stuck.find(s => s.kind === 'auth')
   const group = (provider: string) => accounts?.providers.find(p => p.id === provider)?.group

@@ -44,7 +44,7 @@ const reasons: Record<string,string> = {quota: say('한도'), auth: say('로그�
 /** Another account answers from here on. */
 export function Switched({item, accounts}: {item: Item; accounts?: AccountList}) {
   const {from,to,kind,window} = item.switched!
-  const name = from.account === to.account ? (at: typeof from) => modelLabel(at.model,at.provider) : (at: typeof from) => accountTitle(accounts,at)
+  const name = (at: typeof from) => from.account === to.account ? modelLabel(at.model,at.provider) : <span className="priv">{accountTitle(accounts,at)}</span>
   const why = window ? say('{window} 한도', {window}) : kind && (reasons[kind] || say('요청 실패'))
   return <div className="flow"><Icon name="swap"/><span>{name(from)} → {name(to)}</span>{why && <span className="dim">{why}</span>}</div>
 }

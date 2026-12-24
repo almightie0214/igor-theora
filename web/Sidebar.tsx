@@ -4,6 +4,7 @@ import { byState, listed as latest, shows, states, type Attentions, type Item } 
 import { act, keyOf, tip, useActions } from './actions'
 import { startOf, type Unsent } from './draft'
 import { Icon, IconButton } from './icons'
+import { setLook, useLook } from './look'
 import { usePreferences } from './preferences'
 import { PickBar } from './PickBar'
 import { ProjectTaskActions } from './ProjectTaskActions'
@@ -90,13 +91,14 @@ export function Sidebar(props: Props) {
   }
   const section = ({key, name, items, repo, label}: Pick<Section, 'key' | 'name' | 'repo' | 'label'> & {items: unknown[]}, rows: ReactNode) => items.length > 0 && <section key={key} data-part={key} className={drag.takes(key) ? 'takes' : undefined}>
     <div className="shead section"><button type="button" className="sfold" aria-expanded={!closed[key]} onClick={() => setClosed({...closed, [key]: !closed[key]})}>
-      <span>{label && <LabelMark id={label}/>}{name}</span>{closed[key] && <span className="n">{items.length}</span>}<Icon name={closed[key] ? 'chev' : 'down'}/></button>
+      <span>{label && <LabelMark id={label}/>}<span className={repo || label ? 'priv' : undefined}>{name}</span></span>{closed[key] && <span className="n">{items.length}</span>}<Icon name={closed[key] ? 'chev' : 'down'}/></button>
       {repo !== undefined && <IconButton name="plus" label={say('{name}에서 새 대화', {name})} onClick={() => props.start(repo)}/>}</div>
     {!closed[key] && rows}</section>
+  const hiding = useLook().hide
   return <nav className="side" aria-label={say('옆 막대')} {...files.handlers}>
     <div className="proj">{props.collapse && <IconButton name="sideOn" label={say('옆 막대 접기')} title={tip(say('옆 막대 접기'), 'side')} onClick={props.collapse} />}
       <button type="button" className="projbtn" aria-haspopup="dialog" title={tip(say('프로젝트 고르기'), 'project')} onClick={() => act('project')}>
-        <Icon name="folder"/><span>{project ? projectName(props.projects, project) : say('모든 프로젝트')}</span></button>
+        <Icon name="folder"/><span className={project ? 'priv' : undefined}>{project ? projectName(props.projects, project) : say('모든 프로젝트')}</span></button>
       {project && <ProjectTaskActions key={project} tasks={items.flatMap(i => i.task ?? i.kids).filter(t => t.repo === project)}/>}
       <ViewMenu/>
     </div>
@@ -117,6 +119,7 @@ export function Sidebar(props: Props) {
       {!filter && <button className={'srow older' + (props.archive ? ' cur' : '')} aria-current={props.archive ? 'page' : undefined} onClick={() => navigate('/archive')}>{say('보관함')}</button>}
       {!chats.length && !loose.length && filter && <p className="dim" role="status">{say('조건에 맞는 대화가 없습니다')}</p>}
     </div>
-    <div className="sfoot">{props.picks ? <PickBar/> : <QuotaMenu accounts={props.accounts} providers={props.providers} problems={props.problems} navigate={navigate}/>}</div>
+    <div className="sfoot">{props.picks ? <PickBar/> : <><QuotaMenu accounts={props.accounts} providers={props.providers} problems={props.problems} navigate={navigate}/>
+      {hiding && <IconButton name="eyeOff" label={say('가리기 끄기')} onClick={() => setLook({hide: false})}/>}</>}</div>
   </nav>
 }

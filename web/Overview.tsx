@@ -124,7 +124,7 @@ function NewWork({repo, projects, chosen, write, refresh}: {repo: string; projec
   }
   const back = () => { setChoosing(false); requestAnimationFrame(() => box.current?.focus()) }
   return <><form className="newwork" onSubmit={e => { e.preventDefault(); void start() }}>
-    <button type="button" className="pickb" aria-haspopup="dialog" onClick={() => setChoosing(true)}><Icon name="folder"/><span>{repo ? projectName(projects, repo) : say('플레이그라운드')}</span></button>
+    <button type="button" className="pickb" aria-haspopup="dialog" onClick={() => setChoosing(true)}><Icon name="folder"/><span className={repo && 'priv'}>{repo ? projectName(projects, repo) : say('플레이그라운드')}</span></button>
     <input ref={box} value={text} readOnly={busy} placeholder={say('새 일 시작하기')} aria-label={say('새 일 시작하기')} autoComplete="off" onChange={e => setText(e.target.value)}/>
     <IconButton name="send" className="send" label={say('시작')} onClick={() => void start()}/></form>
     {error && <span role="alert">{error}</span>}
@@ -242,7 +242,7 @@ export function Overview({items, live, open, setOpen, projects, repo, selectRepo
     if (state === 'seen' && idle.length) return <button type="button" className="btn" onClick={() => archive(idle)}>{say('모두 보관')}</button>
   }
   const name = (item: Item) => <div>{picks.picking && items.includes(item) && !item.id.startsWith('app-') && <Tick id={item.id}/>}<Dot at={item.at}/>{renaming?.id === item.id && renaming.place === 'now' ? <Rename id={item.id} title={item.title} place="now"/> : item.chat || item.task
-    ? <button type="button" className="nmb" tabIndex={-1} onClick={e => go(e, item)}>{item.task && <><span className="task-id">{item.id}</span> </>}{item.title}</button> : <span className="nmb">{item.title}</span>}</div>
+    ? <button type="button" className="nmb" tabIndex={-1} onClick={e => go(e, item)}>{item.task && <><span className="task-id">{item.id}</span> </>}<span className="priv">{item.title}</span></button> : <span className="nmb priv">{item.title}</span>}</div>
   const line = (item: Item) => archiving.includes(item.id) ? say('보관 중') : item.at.line
   const toggle = (item: Item) => () => show(item.id === open ? '' : item.id)
   return <main className="main overview" tabIndex={-1} ref={main} inert={inert} aria-label={say('현황')}>
@@ -252,8 +252,8 @@ export function Overview({items, live, open, setOpen, projects, repo, selectRepo
     <div className="nowbody" ref={box}><VisibleClock active={items.some(i => i.at.state === 'work')}>
       {board ? <div className="nowboard">{groups.map(({state, rows}) => <section key={state}><div className="shead section"><span>{states[state]} <span className="n">{shown(state, rows)}</span></span>{sweep(state, rows)}</div>
         <div role="tree" aria-label={states[state]}>{rows.map(({item}) => <Card key={item.id} item={item} open={item.id === open} press={toggle(item)} under={item.id === open && opened(item)}>
-          {name(item)}{item.id !== open && line(item) && <p className={code(item.at)}>{line(item)}</p>}
-          <small>{project(item)}{item.chat?.changed?.files ? <>{' · '}<Lines changed={item.chat.changed}/></> : null}</small></Card>)}</div></section>)}</div>
+          {name(item)}{item.id !== open && line(item) && <p className={code(item.at)}><span className="priv">{line(item)}</span></p>}
+          <small><span className="priv">{project(item)}</span>{item.chat?.changed?.files ? <>{' · '}<Lines changed={item.chat.changed}/></> : null}</small></Card>)}</div></section>)}</div>
       : groups.length ? <div className="ntable"><table><thead><tr>{(Object.entries(columns) as [Column, string][]).map(([column, name]) =>
         <th key={column} className={count(column)} aria-sort={by !== column ? 'none' : way > 0 ? 'ascending' : 'descending'}><button type="button" onClick={() => sortBy(column)}>{name}{by === column && <Icon name={way > 0 ? 'up' : 'down'}/>}</button></th>)}<th colSpan={2}/></tr></thead>
         {groups.map(({state, rows}) => {
@@ -263,8 +263,8 @@ export function Overview({items, live, open, setOpen, projects, repo, selectRepo
             {!shut && rows.map(({item, under}) => <Fragment key={item.id}>
               <Row item={item} open={item.id === open} press={toggle(item)}>
                 <td className={'nm' + (under ? ' under' : '')}>{name(item)}</td>
-                <td className="c">{project(item)}</td><td className="c">{model(item)}</td><td className="c amount"><Took item={item}/></td><td className="c amount">{tokens(item) > 0 && compact(tokens(item))}</td>
-                <td className={'says' + code(item.at)}>{line(item)}</td></Row>
+                <td className="c"><span className="priv">{project(item)}</span></td><td className="c">{model(item)}</td><td className="c amount"><Took item={item}/></td><td className="c amount">{tokens(item) > 0 && compact(tokens(item))}</td>
+                <td className={'says' + code(item.at)}><span className="priv">{line(item)}</span></td></Row>
               {item.id === open && <tr className="openrow"><td colSpan={width}>{opened(item)}</td></tr>}
             </Fragment>)}</tbody>
         })}</table></div> : <p className="dim nonow">{say('조건에 맞는 대화가 없습니다')}</p>}

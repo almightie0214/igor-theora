@@ -71,15 +71,15 @@ export function Usage({project, version, providers, accounts}: {project: string;
       case 'date': return [dayName.format(new Date(r.key + 'T00:00')), r.key === today ? say('오늘') : '']
     }
   }
-  const total = report?.total, worth = report?.worth
+  const total = report?.total, worth = report?.worth, hides = by === 'account' || by === 'owner' ? 'priv' : undefined
   const [pricing, setPricing] = useState<{provider: string; model: string; price?: Price; wrong?: boolean}>()
   // A model has the button that writes its price down even before any has one.
   const priced = !!worth || !!report?.rows.some(r => r.payable)
   const cost = (r: Row) => {
     const text = r.worth && (r.price || r.worth.usd || r.worth.uncounted && !r.worth.unpriced) ? dollars(r.worth.usd) : ''
-    if (!r.payable) return text
+    if (!r.payable) return text && <span className="priv">{text}</span>
     const open = () => setPricing({provider: r.provider!, model: r.key, price: r.price})
-    return r.price ? <button type="button" className="s-text" title={say('단가 고치기')} onClick={open}>{text || dollars(0)}</button> :
+    return r.price ? <button type="button" className="s-text" title={say('단가 고치기')} onClick={open}><span className="priv">{text || dollars(0)}</span></button> :
       <button type="button" className="s-text" onClick={open}>{say('단가 적기')}</button>
   }
   /** The table as it is shown. What no call reported stays empty, since 0 would say that there was none. */
@@ -101,7 +101,7 @@ export function Usage({project, version, providers, accounts}: {project: string;
       <div><small>{say('출력')}</small><b><Count n={total.output}/></b></div>
       <div><small>{say('캐시 적중률')}</small><b>{hitRate(total)}</b><span title={reported(total.cached_input, total.cache_unknown, total.calls).title}>{reported(total.cached_input, total.cache_unknown, total.calls).text}</span></div>
       <div><small>{say('새 입력 (캐시 제외)')}</small><b><Count n={total.new_input}/></b></div>
-      {worth && <div><small>{say('값#돈')}</small><b>{dollars(worth.usd)}</b></div>}
+      {worth && <div><small>{say('값#돈')}</small><b className="priv">{dollars(worth.usd)}</b></div>}
     </div>}
     {worth && uncostly(worth) && <p className="s-note">{say('값#돈') + ': ' + uncostly(worth)}</p>}
     {Object.entries(report?.wrong_prices ?? {}).map(([model, why]) => <p className="banner err" role="alert" key={model}>{say('{model}의 단가를 읽을 수 없어 값에서 뺐습니다: {why}', {model, why})}{' '}
@@ -121,11 +121,11 @@ export function Usage({project, version, providers, accounts}: {project: string;
       <th scope="col">{say('출력')}</th>
       <th scope="col"><abbr title={say('캐시 적중 ÷ 입력')}>{say('적중률')}</abbr></th>
     </tr></thead><tbody>
-      <tr className="total"><td>{say('합계')}</td>{priced && <td title={worth && uncostly(worth)}>{worth && dollars(worth.usd)}</td>}<td><Count n={total.input}/></td><td><Count n={total.new_input}/></td>
+      <tr className="total"><td>{say('합계')}</td>{priced && <td title={worth && uncostly(worth)}>{worth && <span className="priv">{dollars(worth.usd)}</span>}</td>}<td><Count n={total.input}/></td><td><Count n={total.new_input}/></td>
         <Cache u={total}/><td><Count n={total.output}/></td><Rate u={total}/></tr>
       {report.rows.map(r => {
         const [title, sub] = name(r)
-        return <tr key={r.provider + '/' + r.key}><td className="usage-name" title={usageStatus(r.usage)}><b>{title}</b>{sub && <small>{sub}</small>}
+        return <tr key={r.provider + '/' + r.key}><td className="usage-name" title={usageStatus(r.usage)}><b className={hides}>{title}</b>{sub && <small className={by === 'owner' ? hides : undefined}>{sub}</small>}
           <span className="share" title={say('입력 비중')}><i style={{width: (total.input ? r.usage.input / total.input * 100 : 0) + '%'}}/></span></td>
           {priced && <td title={r.worth && uncostly(r.worth)}>{cost(r)}</td>}
           <Reported n={r.usage.input} unknown={r.usage.unknown ?? 0} calls={r.usage.calls}/><td><Count n={r.usage.new_input}/></td>

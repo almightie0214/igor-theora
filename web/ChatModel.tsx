@@ -3,6 +3,7 @@ import { tip, useActions, useOffers } from './actions'
 import { accountName, type AccountList } from './api'
 import type { Conversation } from './conversation'
 import { IconButton } from './icons'
+import { hidden, useLook } from './look'
 import { modelLabel, shortWindow } from './ModelPicker'
 import { Pick } from './Pick'
 import { priceWords } from './Prices'
@@ -102,13 +103,13 @@ export function companyLimits(list?: AccountList) {
 
 /** What is about to run out, the least first: one line a window. Empty when nothing is. */
 function lowLimits(limits: Limits) {
-  const lines = [...limits.values()].flatMap(c => c.accounts.flatMap(a => a.windows.map(w => ({left: percent(w), text: [c.name, c.accounts.length > 1 && a.name, w.label].filter(Boolean).join(' ')}))))
+  const lines = [...limits.values()].flatMap(c => c.accounts.flatMap(a => a.windows.map(w => ({left: percent(w), text: [c.name, c.accounts.length > 1 && hidden(a.name), w.label].filter(Boolean).join(' ')}))))
     .filter(l => l.left <= low).toSorted((a, b) => a.left - b.left)
   return lines.length ? [say('남은 한도'), ...lines.map(l => l.text + ' ' + l.left + '%')] : []
 }
 
 function CompanyLimits({company, now}: {company: Company; now: number}) {
-  return <div className="limits">{company.accounts.map(a => <div className="limit-account" key={a.id}>{company.accounts.length > 1 && <span className="who">{a.name}</span>}
+  return <div className="limits">{company.accounts.map(a => <div className="limit-account" key={a.id}>{company.accounts.length > 1 && <span className="who priv">{a.name}</span>}
     <span className="limit-windows">{a.windows.map((w, i) => <span key={i} className={percent(w) <= low ? 'low' : ''}>{w.label}<i className="limit-bar"><i style={{width: percent(w) + '%'}}/></i><b>{percent(w)}%</b>{until(w.resets_at, now)}</span>)}</span></div>)}</div>
 }
 
@@ -135,6 +136,7 @@ export function ChatModel({value: chosen, models, conversations, accounts, disab
   const [open, setOpen] = useState<'' | 'model' | 'effort'>('')
   const {value, groups, recent, efforts, fast} = chatModels(models, chosen, conversations, save, reads)
   const limits = useMemo(() => companyLimits(accounts), [accounts])
+  useLook()
   const warning = lowLimits(limits)
   const choose = (show: boolean) => {if (show) checkUsedModels(); setOpen(show ? 'model' : '')}
   // The list goes first, so the focus it gives back does not take the message box's.

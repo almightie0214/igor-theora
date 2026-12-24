@@ -42,7 +42,7 @@ function AddRule({projects, close, saved}: {projects: Project[]; close: () => vo
     <label className="s-field">{say('대상')}<input className="rule-input" data-autofocus placeholder={actions[draft.action][1]} required value={draft.target}
       onChange={e => {const target = e.target.value; setDraft(d => ({...d, target}))}} onKeyDown={e => {if (e.key === 'Enter' && draft.target.trim()) void save()}}/></label>
     <div className="s-field">{say('결과')}<Choices label={say('결과')} values={choices.map(([key, [name]]) => [key, name])} value={draft.effect} set={effect => setDraft(d => ({...d, effect}))}/></div>
-    <label className="s-field">{say('범위')}<select className="rule-input" value={draft.project} onChange={e => {const project = e.target.value; setDraft(d => ({...d, project}))}}>
+    <label className="s-field">{say('범위')}<select className={draft.project ? 'rule-input priv' : 'rule-input'} value={draft.project} onChange={e => {const project = e.target.value; setDraft(d => ({...d, project}))}}>
       <option value="">{say('모든 프로젝트')}</option>{projects.map(p => <option key={p.repo} value={p.repo}>{p.name}</option>)}
     </select></label>
     {error && <p role="alert">{error}</p>}
@@ -82,7 +82,7 @@ export function PermissionSettings({projects, at}: {projects: Project[]; at: Sta
             <td className="rule-effect"><span className="rule-mark"><i className={'dot '+ruleEffects[rule.effect][1]}/>{ruleEffects[rule.effect][0]}</span></td>
             <td className="rule-action">{actions[rule.action][0]}</td>
             <td className="rule-target" title={rule.target}><code><bdi dir="ltr">{rule.target}</bdi></code></td>
-            <td className="rule-scope" title={rule.project}>{rule.project && (projects.find(p => p.repo === rule.project)?.name || rule.project.split(/[\\/]/).pop())}</td>
+            <td className="rule-scope" title={rule.project}>{rule.project && <span className="priv">{projects.find(p => p.repo === rule.project)?.name || rule.project.split(/[\\/]/).pop()}</span>}</td>
             <td className="rule-end">{!rule.locked && <IconButton name="trash" className="s-hide" label={say('{target} 규칙 지우기', {target: rule.target})} onClick={() => setRemove({rule,index})}/>}</td>
           </tr>)}</tbody></table></section>
       })}

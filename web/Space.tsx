@@ -55,7 +55,7 @@ function Largest({tasks, room, projects, archive, go, close}: {tasks: boolean; r
   return <Dialog isOpen width={640} className="mdlg" aria-label={title} onOpenChange={open => { if (!open) close(!!gone.length) }}>
     <header><h2>{title}</h2></header>
     <div className="mb"><ul className="s-list">{room.items!.filter(i => !gone.includes(i.id)).map(i => <li key={i.id}>
-      <span>{tasks && <span className="task-id">{i.id}</span>}{i.title || i.id}<small>{projectName(projects, i.repo)}</small></span><span>{byteSize(i.size)}</span>
+      <span>{tasks && <span className="task-id">{i.id}</span>}<span className="priv">{i.title || i.id}</span><small><span className="priv">{projectName(projects, i.repo)}</span></small></span><span>{byteSize(i.size)}</span>
       <button type="button" className="btn" onClick={() => go(tasks ? taskPath(i.id) : conversationPath(i.id))}>{say('열기')}</button>
       <button type="button" className="btn" disabled={!!busy} onClick={() => void put(i)}>{say('보관')}</button></li>)}</ul>
       {!!room.shared && <p className="dim">{say('프로젝트마다 Task들이 함께 쓰는 저장소 {size}는 목록에 없습니다. Task를 보관하면 줄어듭니다.', {size: byteSize(room.shared)})}</p>}</div>

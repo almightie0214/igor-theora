@@ -53,8 +53,8 @@ function Parts({view, cold, close, show}: {view: View; cold: string; close: () =
       <ul>{parts.map((p, i) => p.tokens > 0 && <Fragment key={i}><li><i className={'part-' + i}/>{p.parts.length === 1 ? opener(p.parts[0].of, p.name) : <span>{p.name}</span>}<span>{say('약')} {compact(p.tokens)}</span></li>
         {p.parts.length > 1 && p.parts.map(({of, tokens}) => <li className="sub" key={of.kind + of.name}>{opener(of, headName(of))}<span>{say('약')} {compact(tokens)}</span></li>)}</Fragment>)}</ul>
       {leftOut(read!.data!).map(line => <p key={line}>{line}</p>)}
-      {cold && <p className="cold">{cold}{!!reread && ' ' + say('약 {usd}', {usd: dollars(reread)})}</p>}
-      {!!worth && (!!worth.usd || !!uncostly(worth)) && <p>{[say('이 대화 {usd}', {usd: dollars(worth.usd)}), uncostly(worth)].filter(Boolean).join(' · ')}</p>}</>}
+      {cold && <p className="cold">{cold}{!!reread && <> <span className="priv">{say('약 {usd}', {usd: dollars(reread)})}</span></>}</p>}
+      {!!worth && (!!worth.usd || !!uncostly(worth)) && <p><span className="priv">{say('이 대화 {usd}', {usd: dollars(worth.usd)})}</span>{uncostly(worth) && ' · ' + uncostly(worth)}</p>}</>}
     <hr/><form onSubmit={e => {e.preventDefault(); close(); void pack(view.id, keep)}}>
       <input value={keep} maxLength={2000} disabled={idle} placeholder={say('꼭 남길 것(비워도 됨)')} aria-label={say('압축할 때 꼭 남길 것')} onChange={e => setKeep(e.target.value)}/>
       <button className="pick-row" disabled={idle} title={little ? say('압축할 대화가 아직 적습니다') : undefined}><Icon name="fold"/><span>{actions.pack.name}</span></button></form>

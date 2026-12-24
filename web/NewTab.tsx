@@ -51,7 +51,7 @@ export function NewTab({view, changed, tasks, shells, live, asking, navigate, op
     ...(shells?.shells ?? []).filter(s => !s.end).map(s => <Row key={'shell' + s.n} mark={s.running ? pulse : <i className="dot s6 ok"/>} name={s.name} about={s.running} run={() => navigate(panelPath(view.id, 'terminal', {shell: s.n, run: shells!.run}))}/>),
     ...view.jobs.map(j => <Row key={'job' + j.n} mark={pulse} name={oneLine(j.command)} about={<WorkTime since={j.started_at}/>} run={() => navigate(panelPath(view.id, 'terminal', {job: j.n, run: view.run}))}/>),
     ...view.reviewing ? [<Row key="review" mark={pulse} name={say('변경 검토')} about={<WorkTime since={view.reviewing.at}/>} run={() => navigate(changesPath(view.id, view.reviewing!.range))}/>] : [],
-    ...tasks.filter(isRunning).map(t => <Row key={t.id} mark={<i className={'dot s6 ' + taskDot(t)}/>} name={t.id + ' ' + t.title} about={t.started_at && <WorkTime since={t.started_at}/>} run={() => navigate(taskPath(t.id, view.id))}/>),
+    ...tasks.filter(isRunning).map(t => <Row key={t.id} mark={<i className={'dot s6 ' + taskDot(t)}/>} priv name={t.id + ' ' + t.title} about={t.started_at && <WorkTime since={t.started_at}/>} run={() => navigate(taskPath(t.id, view.id))}/>),
   ]
   const thing = ({kind, name, id}: Made) => kind === 'file' ? <Row key={'file' + name} mark={<Icon name={fileShape(name)}/>} name={base(name)} about={name} title={name} run={() => openFile(name)}/>
     : kind === 'visual' ? <Row key={'visual' + id} mark={<Icon name="expand"/>} name={name} about={say('시각화')} run={() => navigate(panelPath(view.id, 'visual', {id: id!, name}))}/>
@@ -80,6 +80,6 @@ export function NewTab({view, changed, tasks, shells, live, asking, navigate, op
   </div></div>
 }
 
-function Row({mark, name, title, off, about, run}: {mark: ReactNode; name: string; title?: string; /** Why it cannot be opened. */ off?: string; about?: ReactNode; run: () => void}) {
-  return <button type="button" className="nrow" title={title} disabled={!!off} onClick={run}>{mark}<span className="ell">{name}</span>{about && <span className="sub">{about}</span>}</button>
+function Row({mark, name, priv, title, off, about, run}: {mark: ReactNode; name: string; /** Not for others who look at the screen. */ priv?: true; title?: string; /** Why it cannot be opened. */ off?: string; about?: ReactNode; run: () => void}) {
+  return <button type="button" className="nrow" title={title} disabled={!!off} onClick={run}>{mark}<span className={priv ? 'ell priv' : 'ell'}>{name}</span>{about && <span className="sub">{about}</span>}</button>
 }

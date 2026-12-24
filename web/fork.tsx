@@ -37,7 +37,7 @@ export const forkLines = (view: View, it: Item, text: string, go: Go): Line[] =>
 export function ForkedOff({origin}: {origin: Origin}) {
   const {go} = useContext(Leads)
   return <button type="button" className="forked-off" onClick={() => go(conversationPath(origin.id) + (origin.event ? '#item-' + origin.event : ''), false)}>
-    <Icon name={origin.carried ? 'fold' : 'branch'}/><span>{origin.carried ? say('‘{name}’에서 이어받음', {name: origin.title}) : say('‘{name}’에서 갈라 나옴', {name: origin.title})}
+    <Icon name={origin.carried ? 'fold' : 'branch'}/><span><span className="priv">{origin.carried ? say('‘{name}’에서 이어받음', {name: origin.title}) : say('‘{name}’에서 갈라 나옴', {name: origin.title})}</span>
       {origin.compacts && ' · ' + say('다음 말을 보내면 앞의 대화를 먼저 압축합니다')}</span></button>
 }
 
@@ -45,5 +45,5 @@ export function ForkedOff({origin}: {origin: Origin}) {
 export function Forks({of}: {of: Fork[]}) {
   const {go} = useContext(Leads)
   return of.map(({id, title}) => <button type="button" className="forks" key={id} onClick={() => go(conversationPath(id), false)}>
-    <Icon name="branch"/><span>{say('갈라 나감')} · {title}</span></button>)
+    <Icon name="branch"/><span>{say('갈라 나감')} · <span className="priv">{title}</span></span></button>)
 }

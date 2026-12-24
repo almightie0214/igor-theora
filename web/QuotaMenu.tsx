@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState } from 'react'
 import { accountName, errorText, request, type Account, type AccountProvider } from './api'
 import { act, useActions } from './actions'
 import { Icon, IconButton } from './icons'
+import { hidden } from './look'
 import { QuotaBars, useNow } from './Quota'
 import { sections, type Section } from './route'
 import { say } from './text'
@@ -47,7 +48,7 @@ export function QuotaMenu({accounts, providers, problems: found, navigate}: {acc
   const groups = [...new Set(limited.map(q => q.a.provider))]
   // The button marks only what a person must fix; a spent limit needs nothing, as roles move to their next model.
   const mend = problemLines(found)
-  const problems = [...mend.map(([told]) => told), ...accounts.flatMap(a => a.auth_error ? [a.provider.startsWith('acp:') ? accountName(a) + ' ' + say('연결 실패') : say('{name} 인증 파일 오류', {name: accountName(a)})] : !a.logged_in ? [say('{name} 로그인 없음', {name: names[a.provider] || a.provider})] : [])]
+  const problems = [...mend.map(([told]) => told), ...accounts.flatMap(a => a.auth_error ? [a.provider.startsWith('acp:') ? hidden(accountName(a)) + ' ' + say('연결 실패') : say('{name} 인증 파일 오류', {name: hidden(accountName(a))})] : !a.logged_in ? [say('{name} 로그인 없음', {name: names[a.provider] || a.provider})] : [])]
   return <div className="quota-menu">
     <button ref={button} className="srow quota" aria-haspopup="menu" aria-expanded={open} title={problems.join(' · ') || say('설정')} onClick={() => setOpen(!open)}>
       <Icon name="gear"/>{say('설정')}
@@ -67,7 +68,7 @@ export function QuotaMenu({accounts, providers, problems: found, navigate}: {acc
         <h3>{say('사용량')}<IconButton name="refresh" className={checking ? 'spin' : ''} label={say('한도 다시 조회')} disabled={checking} onClick={() => void recheck()}/></h3>
         {failure && <p className="quota-error" role="alert">{failure}</p>}
         {groups.map(p => <Fragment key={p}><h4>{names[p] || p}</h4>{limited.filter(q => q.a.provider === p).map(q =>
-          <div className="acct" key={q.a.account}><div className="acct-name">{accountName(q.a)}</div><QuotaBars windows={q.windows} now={now} short/>
+          <div className="acct" key={q.a.account}><div className="acct-name"><span className="priv">{accountName(q.a)}</span></div><QuotaBars windows={q.windows} now={now} short/>
             {failures[q.a.account] && <p className="quota-error" role="alert">{failures[q.a.account]}</p>}</div>)}</Fragment>)}
       </section>}
     </div>}

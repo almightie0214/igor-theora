@@ -12,6 +12,8 @@ export interface Found {
   on?: boolean
   /** Why it cannot be picked now. */
   off?: string
+  /** Its name and detail are painted over while others look at the screen. */
+  priv?: boolean
   /** What picking it means, for the pointer that rests on it. */
   title?: string
   /** The address it opens, for the middle button, which opens it in a tab of its own. */
@@ -20,6 +22,7 @@ export interface Found {
   head?: ReactNode
 }
 
+const priv = (r: Found) => r.priv ? ' priv' : ''
 const take = (r: Found) => { if (r.off) toast(r.off); else r.run() }
 
 /** The arrows move the mark and Enter takes the marked row, while the focus stays where it is. */
@@ -45,8 +48,8 @@ function useRows(rows: Found[], fresh: boolean, onMark?: (id?: string) => void) 
   }
   const options = rows.map((r, i) => <Fragment key={r.id}>{r.head}
     <div role="option" className={r.on ? 'pick-row on' : 'pick-row'} id={id + '-' + i} aria-selected={i === at} aria-current={r.on || undefined} aria-disabled={!!r.off || undefined} title={r.off ?? (r.title && firstWords(r.title))} data-place={r.place} onClick={() => take(r)} onMouseMove={() => {if (i !== at) {pointed.current = r.id; setMarked(r.id)}}}>
-      {r.icon && <Icon name={r.icon}/>}{r.tall ? <span className="names"><span className="ell">{oneLine(r.name)}</span><small>{r.detail}</small></span> :
-        <><span className="ell">{oneLine(r.name)}</span>{r.detail && <small>{r.detail}</small>}</>}{r.side && <span className="sub">{r.side}</span>}</div></Fragment>)
+      {r.icon && <Icon name={r.icon}/>}{r.tall ? <span className="names"><span className={'ell' + priv(r)}>{oneLine(r.name)}</span><small className={priv(r)}>{r.detail}</small></span> :
+        <><span className={'ell' + priv(r)}>{oneLine(r.name)}</span>{r.detail && <small className={priv(r)}>{r.detail}</small>}</>}{r.side && <span className="sub">{r.side}</span>}</div></Fragment>)
   return {id, active, onKeyDown, options, restart: () => setMarked('')}
 }
 

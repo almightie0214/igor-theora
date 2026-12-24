@@ -66,7 +66,7 @@ export function BalanceDialog({account, logins, close, refresh, registered}: Pro
   const locked = busy || waiting
   function connection(login:ConsoleLogin) {
     const names = login.organizations.map(o => o.name || o.uuid).join(', ')
-    return <div className="s-row" key={login.id}><small>{names}</small>
+    return <div className="s-row" key={login.id}><small><span className="priv">{names}</span></small>
       <button className="s-text danger s-end" aria-label={say('{names} 잔액 연결 해제', {names})} disabled={locked} onClick={() => void remove(login.id)}>{say('연결 해제')}</button></div>
   }
   return <SettingsDialog title={account ? say('{name} 잔액 조회', {name: accountName(account)}) : say('잔액 연결 관리')} close={() => {if (!locked) close()}} footer={<>

@@ -50,7 +50,7 @@ export function StateSettings({projects, problems, archive, go}: {projects: Proj
       {Object.entries(names).map(([name, title]) => {
         const check = checks?.data?.find(c => c.name === name)
         return <div className="s-row s-check" key={name} data-setting={name === 'files' ? 'check' : name === 'sandbox' ? 'sandbox' : undefined}><span>{title}</span>
-          {check?.problem ? <small role="alert">{check.problem}</small> : <small>{check?.value}</small>}
+          {check?.problem ? <small role="alert"><span className={name === 'accounts' ? 'priv' : undefined}>{check.problem}</span></small> : <small>{check?.value}</small>}
           {check && mends(check)}</div>
       })}</section>
     <Space version={round} projects={projects} archive={archive} go={go}/>

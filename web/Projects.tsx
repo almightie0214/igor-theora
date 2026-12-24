@@ -43,7 +43,7 @@ export default function Projects({projects, chosen, none, pick, close}: {
   }
   function row({repo, name}: Project): Found {
     const {branch, error} = branches[repo] || {}, liked = favorites.includes(repo)
-    return {id: repo, icon: 'folder', name, on: repo === chosen, title: error, tall: true, run: () => pick(repo),
+    return {id: repo, priv: true, icon: 'folder', name, on: repo === chosen, title: error, tall: true, run: () => pick(repo),
       detail: <>{repo}{branch ? <> · <Branch name={branch}/></> : error && ' · ' + error}</>,
       side: <span onClick={e => e.stopPropagation()}><IconButton name="star" label={liked ? say('{name} 즐겨찾기 빼기', {name}) : say('{name} 즐겨찾기', {name})} title={liked ? say('즐겨찾기 빼기') : say('즐겨찾기')}
         aria-pressed={liked} onClick={() => void save({favorites: liked ? favorites.filter(f => f !== repo) : [...favorites, repo]})}/></span>}

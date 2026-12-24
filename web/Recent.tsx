@@ -54,6 +54,6 @@ export function Recent({here, exists, about, project, go}: {
   }, [open])
   return open && drawn && <div className="recent" role="listbox" aria-label={say('최근에 본 대화')} onMouseDown={e => e.preventDefault()}>
     {open.list.map((side, i) => <div key={side} role="option" className="pick-row" aria-selected={i === open.at} onClick={() => leave(side)}>
-      <Named of={about(side)}/><span className="sub">{project(side)}</span></div>)}
+      <Named of={about(side)}/><span className="sub priv">{project(side)}</span></div>)}
   </div>
 }

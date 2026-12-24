@@ -32,8 +32,8 @@ export function Start({accounts, models, projects, conversations, words, suggest
   return <>
     <div className="ideas">{ideas.map(idea => <button type="button" key={idea} onClick={() => suggest(!words || ideas.includes(words) ? idea : words.trimEnd() + '\n' + idea)}>{idea}</button>)}</div>
     <div className="recents">
-      {list(say('최근 대화'), chats.map(c => <button type="button" className="srow" key={c.id} onClick={() => navigate(conversationPath(c.id))}><span className="t">{c.title || c.id}</span><span className="r">{relative(c.active_at, now)}</span></button>))}
-      {list(say('최근 프로젝트'), recent.map(p => <button type="button" className="srow" key={p.repo} title={p.repo} onClick={() => selectRepo(p.repo)}><span className="t">{p.name}</span>
-        {branches[p.repo]?.branch && <span className="r"><Branch name={branches[p.repo].branch!}/></span>}</button>))}
+      {list(say('최근 대화'), chats.map(c => <button type="button" className="srow" key={c.id} onClick={() => navigate(conversationPath(c.id))}><span className="t priv">{c.title || c.id}</span><span className="r">{relative(c.active_at, now)}</span></button>))}
+      {list(say('최근 프로젝트'), recent.map(p => <button type="button" className="srow" key={p.repo} title={p.repo} onClick={() => selectRepo(p.repo)}><span className="t priv">{p.name}</span>
+        {branches[p.repo]?.branch && <span className="r priv"><Branch name={branches[p.repo].branch!}/></span>}</button>))}
     </div></>
 }

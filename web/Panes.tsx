@@ -30,7 +30,7 @@ export function Pane({on, use, hidden, head, ref, children}: PaneProps & {ref?: 
 export function PaneHead({of, children, close}: {of: About; children?: ReactNode; close: () => void}) {
   const {open, renaming} = useContext(Rows)
   return <header className="pane-head" onContextMenu={e => { e.preventDefault(); open(of.id, 'title', {x: e.clientX, y: e.clientY}) }}>
-    {renaming?.place === 'title' && renaming.id === of.id ? <Rename id={of.id} title={of.name} place="title"/> : <b title={of.name}><Named of={of}/></b>}
+    {renaming?.place === 'title' && renaming.id === of.id ? <Rename id={of.id} title={of.name} place="title"/> : <b title={of.name}><Named of={of} open/></b>}
     <span className="gap"/>{children}
     <IconButton name="close" label={say('이쪽 닫기')} onClick={close}/>
   </header>

@@ -69,6 +69,7 @@ const table = {
   notices: {name: say('알림 설정'), group: 'screen', icon: 'bell'},
   keys: {name: say('단축키'), group: 'screen', key: 'Ctrl+/', icon: 'help', window: true},
   guide: {name: say('사용 안내'), group: 'screen', icon: 'book', window: true},
+  hide: {name: say('화면 공유용으로 가리기'), group: 'screen', icon: 'eyeOff', window: true},
   recheck: {name: say('한도 다시 조회'), group: 'screen', icon: 'refresh'},
   copyAnswer: {name: say('마지막 답 복사'), group: 'screen', icon: 'copy'},
   panel: {name: say('패널 여닫기'), group: 'panel', key: 'Ctrl+J', icon: 'panel'},

@@ -42,7 +42,7 @@ export function RuleTest({projects, at, close}: {projects: Project[]; at: Standi
     <div className="s-field">{say('동작')}<Choices label={say('동작')} values={Object.keys(examples).map(key => [key, ruleActions[key][0]])} value={action} set={setAction}/></div>
     <label className="s-field">{say('대상')}<input className="rule-input" data-autofocus spellCheck={false} autoComplete="off" placeholder={examples[action]} value={target}
       onChange={e => setTarget(e.target.value)} onKeyDown={e => {if (e.key === 'Enter' && !e.nativeEvent.isComposing) setAsked(typed)}}/></label>
-    <label className="s-field">{say('프로젝트')}<select className="rule-input" value={repo} onChange={e => setRepo(e.target.value)}>
+    <label className="s-field">{say('프로젝트')}<select className="rule-input priv" value={repo} onChange={e => setRepo(e.target.value)}>
       {!projects.some(p => p.repo === repo) && <option value={repo}>{repo}</option>}{projects.map(p => <option key={p.repo} value={p.repo}>{p.name}</option>)}</select></label>
     <div className="s-field">{say('권한 모드')}<Choices label={say('권한 모드')} values={[...Object.entries(modes), ['plan', leaves.plan]]} value={leave} set={key => setLeave(key as Leave)}/></div>
     <div className="rule-verdict" aria-live="polite">{read?.error ? <small role="alert">{read.error}</small> : !check ? <small>{typed ? '' : say('대상을 적으면 여기에 결과가 보입니다')}</small> : <>
