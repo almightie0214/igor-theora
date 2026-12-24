@@ -1,6 +1,6 @@
 import { JobControls, type Job } from './Sandbox'
 import { Fragment, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { conversationEndpoint, endReason, isRunning, isStopped, panelPath, roleName, taskPath, type Task } from './api'
+import { conversationEndpoint, endReason, isRunning, isStopped, nothingToChange, panelPath, roleName, taskPath, type Task } from './api'
 import { leaveOf, leaves, type View } from './conversation'
 import { Elapsed, timeOf } from './detail'
 import { Icon } from './icons'
@@ -58,7 +58,7 @@ function tree(view: View, data: Agents, open: (id: string) => boolean, chat: (ca
     const reviewer = last('reviewer', null)
     const state: State = live ? 'run' : t.end_reason === 'passed' ? 'done' : isStopped(t) ? 'fail' : ''
     return node({key: t.id, mark: 'T', name: t.id + ' ' + t.title, fold: true,
-      sub: [t.ended_at && endReason(t.end_reason), t.round > 0 && say('회차 {n}', {n: t.round})].filter(Boolean).join(' · ') || say('기다림'), state,
+      sub: [t.ended_at && (t.unchanged ? nothingToChange : endReason(t.end_reason)), t.round > 0 && say('회차 {n}', {n: t.round})].filter(Boolean).join(' · ') || say('기다림'), state,
       go: () => go(path), hint: say('누르면 Task 보기'),
       kids: !orchestrator || !open(t.id) ? [] : [node({key: t.id + '/o', mark: mark(orchestrator.model), name: roleName('orchestrator'),
         sub: [orchestrator.model, say('세션 {n}', {n: orchestrators.length})].filter(Boolean).join(' · '), state: session(orchestrator), go: () => go(path), hint: say('누르면 Task 진행 탭'),

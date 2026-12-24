@@ -2,7 +2,7 @@ import { GrantAccess } from './Sandbox'
 import type { Target } from './ChatModel'
 import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { conversationEndpoint, conversationPath, endReason, errorText, isRunning, isStopped, panelPath, request, taskEndpoint, type AccountList, type Task } from './api'
+import { conversationEndpoint, conversationPath, endReason, errorText, isRunning, isStopped, nothingToChange, panelPath, request, taskEndpoint, type AccountList, type Task } from './api'
 import { decisions, taskDot, type Answer, type Item, type NextWord, type Pending, type Spent, type ToolCall, type View } from './conversation'
 import { ForkedOff, forkLines, forkOff, Forks } from './fork'
 import { Blocked, Fresh, Packed, Refused, ScheduledBy, Switched } from './ChatLines'
@@ -69,7 +69,7 @@ function Tell({item,conversation,archived,changed,refresh}: {item:Item; conversa
 function taskStatus(t: Task) {
   if (t.archived) return say('보관됨')
   if (isStopped(t)) return [endReason(t.end_reason || t.display_status), t.stop_reason, say('회차 {n}', {n: t.round})].filter(Boolean).join(' · ')
-  if (t.end_reason === 'passed') return say('착륙 · 회차 {n}', {n: t.round})
+  if (t.end_reason === 'passed') return t.unchanged ? nothingToChange : say('착륙 · 회차 {n}', {n: t.round})
   if (!isRunning(t)) return say('대기')
   return [say('진행 중'),say('회차 {n}', {n: t.round}), stageNames[t.intervention_stage || ''] || t.intervention_stage].filter(Boolean).join(' · ')
 }
@@ -78,7 +78,7 @@ function Notice({item,task,open}: {item: Item; task?: Task; open: (id:string) =>
   const landing = task && item.text?.startsWith(task.id) && /^\S+ 착륙/.test(item.text) && detail?.data?.landing
   const failed = detail?.data?.rounds.findLast(r => r.verdict?.Checks?.some(c => c.failure_keys?.length))
   const keys = failed?.verdict?.Checks?.flatMap(c => c.failure_keys || [])
-  const summary = landing ? [say('{id} 착륙', {id: task!.id}),landing.base_branch+' '+landing.commit_hash.slice(0,7),landing.push_result,say('회차 {n}', {n: landing.round})].join(' · ') : item.text
+  const summary = task?.unchanged ? task.id + ' ' + nothingToChange : landing ? [say('{id} 착륙', {id: task!.id}),landing.base_branch+' '+landing.commit_hash.slice(0,7),landing.push_result,say('회차 {n}', {n: landing.round})].join(' · ') : item.text
   const grants = item.grants
   if (grants?.length) return <div className="notice source-text">{summary}
     {grants.map(g => <div key={g.ticket}><code>{g.path}</code><GrantAccess {...g}/></div>)}

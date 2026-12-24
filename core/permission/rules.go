@@ -43,6 +43,8 @@ func (r *Rule) decision() Decision {
 	d := Decision{Effect: r.Effect, Rule: r, Fixed: r.Locked}
 	if r.Locked && r.Effect == "ask" {
 		switch {
+		case r.Target == "schedule_add":
+			d.Reason = lang.Textf("예약을 만드는 데는 승인이 필요함")
 		case r.Action != "write":
 			d.Reason = lang.Textf("Task 등록에는 승인이 필요함")
 		case strings.HasPrefix(r.Target, gitTarget):
@@ -102,7 +104,9 @@ func Load(home, profile string) (*Rules, error) {
 	for _, kind := range []config.ItemKind{config.SkillKind, config.PluginKind} {
 		lock("ask", filepath.Join(kind.Dir(home), "**"), "write")
 	}
-	r.entries = append(r.entries, Rule{Action: "theora", Target: "task_add", Effect: "ask", Locked: true})
+	for _, tool := range []string{"task_add", "schedule_add"} {
+		r.entries = append(r.entries, Rule{Action: "theora", Target: tool, Effect: "ask", Locked: true})
+	}
 	r.entries = append(r.entries, Rule{Action: "write", Target: gitTarget, Effect: "ask", Locked: true})
 	for _, entry := range gitEntries {
 		r.entries = append(r.entries, Rule{Action: "write", Target: gitTarget + "/**/" + entry, Effect: "ask", Locked: true})

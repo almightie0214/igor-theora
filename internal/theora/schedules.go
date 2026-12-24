@@ -63,11 +63,12 @@ func (a *consoleAPI) saveSchedule(r *http.Request, id int64) (any, error) {
 	if err := decode(r, &s, 1<<20); err != nil {
 		return nil, err
 	}
-	if err := a.checkChatModel(r.Context(), &s.Model); err != nil {
-		return nil, err
+	if s.Model.Model != "" { // Those of Tasks have none.
+		if err := a.checkChatModel(r.Context(), &s.Model); err != nil {
+			return nil, err
+		}
 	}
-	s.Model.ContextWindow, s.Model.Thresholds = 0, nil
-	s.ID = id
+	s.ID, s.Kind = id, "ask" // The assistant makes those of Tasks.
 	id, err := a.conversations.SaveSchedule(r.Context(), s)
 	return map[string]int64{"id": id}, clientError(err)
 }

@@ -35,6 +35,7 @@ type Pending struct {
 	Env          map[string]string  `json:"env,omitempty"`
 	Dir          string             `json:"dir,omitempty"`
 	Spec         *taskloop.Task     `json:"spec,omitempty"`
+	Schedule     *Schedule          `json:"schedule,omitempty"` // to make, of the Task of Spec if there is one
 	Words        []int              `json:"human_words,omitempty"`
 	ContractName string             `json:"contract_name,omitempty"`
 	GateText     string             `json:"gate_text,omitempty"`

@@ -65,6 +65,7 @@ func TestPermissionDecisions(t *testing.T) {
 		{"default", "theora", "task_stop", "allow"},
 		{"default", "theora", "task_run", "ask"},
 		{"full", "theora", "task_add", "ask"},
+		{"full", "theora", "schedule_add", "ask"},
 		{"default", "web", "docs.test", "allow"},
 		{"default", "web", "ask.docs.test", "ask"},
 		{"default", "web", "github.com", "ask"},

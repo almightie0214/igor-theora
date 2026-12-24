@@ -45,6 +45,8 @@ export interface Task {
   status: string
   display_status: string
   end_reason: string
+  /** It is over and there was nothing to change: nothing was committed or pushed. */
+  unchanged?: boolean
   round: number
   intervention_stage: string | null
   usage: UsageTotals
@@ -155,6 +157,7 @@ const endReasons: Record<string, string> = {
 export const statusOf = (e: unknown) => e instanceof Error && 'status' in e ? e.status : undefined
 export const errorText = (e: unknown) => e instanceof Error ? e.message : String(e)
 export const endReason = (code: string) => endReasons[code] || code
+export const nothingToChange = say('바꿀 것이 없었음')
 export const isRunning = (task: Task) => ['running', 'landing'].includes(task.display_status)
 export const isStopped = (task: Task) => task.display_status === 'interrupted' ||
   (task.display_status === 'stopped' && task.end_reason !== 'passed')

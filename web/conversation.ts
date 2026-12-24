@@ -5,6 +5,7 @@ import type { Target } from './ChatModel'
 import type { StreamPart } from './events'
 import type { Job } from './Sandbox'
 import type { Shape } from './icons'
+import type { Schedule } from './schedule'
 import { say } from './text'
 import type { Reviewing } from './useReview'
 
@@ -81,6 +82,8 @@ export interface Pending {
   /** What a file tool would change, and the scores that led to the question. */
   change?: {added: number; deleted: number; patch?: string; truncated?: boolean}; judge?: ToolCall['judge']
   contract_name?: string; contract_text?: string; gate_text?: string
+  /** What it asks to make, of the Task of spec if there is one. */
+  schedule?: Schedule
   repo_init?: {folder: string; files: number; bytes: number; steps: string[]}
 }
 /** step: the blocked call this lets pass, when no card asked. A decision of lapsed after it ended that before the call came again. */

@@ -147,8 +147,11 @@ func (l *live) permitNow(ctx context.Context, call codex.Item, aid session.Aid) 
 		}
 		return l.permitShell(ctx, p)
 	}
-	if call.Name == "task_add" {
+	switch call.Name {
+	case "task_add":
 		return l.permitTask(ctx, p, json.RawMessage(call.Arguments))
+	case "schedule_add":
+		return l.permitSchedule(ctx, p, json.RawMessage(call.Arguments))
 	}
 	if p.Action == "mcp" {
 		p.fixed = only != nil
@@ -163,7 +166,8 @@ var askTools = map[string]*lang.Text{
 	"network": lang.Textf("네트워크"), "web_read": lang.Textf("웹 읽기"), "web_search": lang.Textf("웹 검색"), "mcp": lang.Textf("MCP"),
 	"task_add": lang.Textf("Task 등록"), "task_run": lang.Textf("Task 다시 실행"), "task_stop": lang.Textf("Task 멈춤"), "task_status": lang.Textf("Task 상태 보기"),
 	"task_record": lang.Textf("Task 기록 읽기"), "tell": lang.Textf("Task에 말 전하기"), "todo": lang.Textf("할 일 목록 바꾸기"),
-	"canvas_put": lang.Textf("캔버스에 넣을 파일 읽기"), "past": lang.Textf("다른 프로젝트의 지난 대화 찾기"),
+	"schedule_add": lang.Textf("예약 만들기"),
+	"canvas_put":   lang.Textf("캔버스에 넣을 파일 읽기"), "past": lang.Textf("다른 프로젝트의 지난 대화 찾기"),
 }
 
 // askLabels name the harness tools' arguments on a permission card, in the
@@ -200,6 +204,9 @@ func (l *live) describe(p *Pending) {
 	argsErr := json.Unmarshal([]byte(cmp.Or(p.arguments, "{}")), &args)
 	var id string
 	switch {
+	case p.Schedule != nil:
+		p.Name = name + " · " + p.Schedule.Name
+		return
 	case p.Spec != nil:
 		p.Name = name + " · " + p.Spec.Title
 		return

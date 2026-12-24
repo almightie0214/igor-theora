@@ -171,7 +171,7 @@ func (r *run) landAt(ctx context.Context, t targetBase) (bool, error) {
 	}
 	var err error
 	r.ready, err = r.preflight(ctx, t)
-	if err != nil || r.ready {
+	if err != nil || r.ready || r.landing.Complete {
 		return false, err
 	}
 	return r.publish(ctx, t)
@@ -313,8 +313,6 @@ func (r *run) finishLanding(ctx context.Context, t targetBase, localDone bool) e
 	if !t.origin && err != nil {
 		return r.rejectLanding(err)
 	}
-	complete := r.landing
-	complete.Complete = true
 	note := r.landing.Summary()
 	if len(r.skippedHooks) > 0 {
 		note += ", 저장소 훅은 돌리지 않음(모델이 고치거나 정했을 수 있는 폴더 " + strings.Join(r.skippedHooks, ", ") + ")"
@@ -322,19 +320,29 @@ func (r *run) finishLanding(ctx context.Context, t targetBase, localDone bool) e
 	if r.recovering() && t.origin {
 		note += ", push는 앞서 멈춘 실행이 해서 그때 훅을 돌렸는지는 모름"
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	d := r.newDecision("landing", "harness", "착륙", note, "착륙 단계별 처리 결과")
-	if recordErr := r.opts.Store.SaveLanding(r.task.ID, fileio.NormalizedPath(r.task.Repo), r.task.Base, r.round, complete, new(store.Decision(d))); recordErr != nil {
+	if recordErr := r.landed(note, "착륙 단계별 처리 결과"); recordErr != nil {
 		return errors.Join(err, recordErr)
 	}
-	r.landing = complete
-	r.decisions = append(r.decisions, d)
-	r.notifyDecision(d)
 	if t.origin {
 		return nil
 	}
 	return err
+}
+
+// landed writes down that the Task is over.
+func (r *run) landed(note, reason string) error {
+	complete := r.landing
+	complete.Complete = true
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d := r.newDecision("landing", "harness", "착륙", note, reason)
+	if err := r.opts.Store.SaveLanding(r.task.ID, fileio.NormalizedPath(r.task.Repo), r.task.Base, r.round, complete, new(store.Decision(d))); err != nil {
+		return err
+	}
+	r.landing = complete
+	r.decisions = append(r.decisions, d)
+	r.notifyDecision(d)
+	return nil
 }
 
 func (r *run) makeLanding(ctx context.Context, a approval) error {

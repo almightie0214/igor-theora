@@ -593,7 +593,8 @@ func worktreeInput(c store.Conversation) string {
 	}
 	text := "일하는 폴더는 " + w.Folder + "이다. " + c.Project + "의 작업 사본이고 브랜치는 " + w.Branch + "이다. 원래 폴더의 파일은 고치지 않는다. " +
 		"Git이 무시하는 폴더(예: node_modules)는 없으니 필요하면 설치한다. .env처럼 Git이 무시하는 파일을 고친 것은 원래 폴더로 옮겨지지 않으니 고쳤으면 사람에게 말한다. " +
-		"셸에서 브랜치·태그 지우기, git config, git gc는 되지 않는다. 커밋 뒤에 packed-refs.lock을 만들지 못했다고 나와도 커밋은 된 것이다.\n"
+		"셸에서 브랜치·태그 지우기, git config, git gc는 되지 않는다. 커밋 뒤에 packed-refs.lock을 만들지 못했다고 나와도 커밋은 된 것이다. " +
+		"Task를 등록할 때 base는 원래 폴더가 꺼내 놓은 브랜치로 한다. 이 작업 사본의 변경은 Task에 들어가지 않는다.\n"
 	if _, err := os.Stat(filepath.Join(w.Folder, ".gitmodules")); err == nil {
 		text += "하위 모듈의 폴더는 비어 있다.\n"
 	}

@@ -106,6 +106,14 @@ func (r *run) preflight(ctx context.Context, t targetBase) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	held, err := r.git.value(ctx, r.exportDir(), "rev-parse", r.parent+"^{tree}")
+	if err != nil {
+		return false, err
+	}
+	if a.Tree == held {
+		r.landing = store.Landing{Target: a.Target, Push: store.Unchanged}
+		return false, r.landed(store.NothingToChange, "커밋하거나 push하지 않음")
+	}
 	if r.needsReview() {
 		if r.opts.Approval == "" {
 			r.candidateReview = a

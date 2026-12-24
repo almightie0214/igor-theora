@@ -320,7 +320,7 @@ CREATE TABLE IF NOT EXISTS schedule_runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     schedule INTEGER NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
     at TEXT NOT NULL,
-    result TEXT NOT NULL CHECK(result IN ('running','answered','nothing','stopped','skipped','missed','failed')),
+    result TEXT NOT NULL CHECK(result IN ('running','answered','nothing','landed','unchanged','stopped','skipped','missed','failed')),
     reason TEXT NOT NULL,
     count INTEGER NOT NULL DEFAULT 1,
     item TEXT REFERENCES item_lifetimes(id) ON DELETE SET NULL,
@@ -451,6 +451,17 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
 CREATE TRIGGER IF NOT EXISTS task_progress AFTER INSERT ON events WHEN new.task_id IS NOT NULL
 BEGIN
     UPDATE item_lifetimes SET opened_at=max(opened_at,new.recorded_at) WHERE id=new.task_id;
+END;
+
+-- The turn of a schedule goes as the Task goes that it began.
+CREATE TRIGGER IF NOT EXISTS scheduled_task AFTER UPDATE OF status,end_reason ON tasks
+BEGIN
+    UPDATE schedule_runs SET
+        result=CASE WHEN new.status<>'stopped' THEN 'running'
+            ELSE coalesce((SELECT iif(push_result='unchanged','unchanged','landed') FROM landings WHERE task_id=new.id AND complete=1),'stopped') END,
+        reason=iif(new.status='stopped' AND NOT EXISTS(SELECT 1 FROM landings WHERE task_id=new.id AND complete=1),coalesce(new.end_reason,''),''),
+        ended_at=iif(new.status='stopped',strftime('%Y-%m-%dT%H:%M:%f000000Z','now'),NULL)
+    WHERE item=new.id;
 END;
 
 CREATE TRIGGER IF NOT EXISTS word_sent AFTER INSERT ON human_words

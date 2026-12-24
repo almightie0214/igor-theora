@@ -2,7 +2,7 @@ import { TokenUsage } from './TokenUsage'
 import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { Findings } from './Reviews'
 import { CopyButton, Icon, IconButton } from './icons'
-import { endReason, isRunning, isStopped, type Account, type Decision } from './api'
+import { endReason, isRunning, isStopped, nothingToChange, type Account, type Decision } from './api'
 import { byteSize, Elapsed, duration, failureName, stageNames, timeOf, type Check, type Detail, type Landing, type Piece, type Round, type Verdict } from './detail'
 import { hideSecrets, oneLine, withSecrets } from './Secret'
 import { say } from './text'
@@ -32,6 +32,7 @@ function Meter({ ratio, label = '' }: { ratio: number | null; label?: string }) 
 }
 
 function LandingStatus({ landing }: { landing: Landing }) {
+  if (landing.push_result === 'unchanged') return <div className="nowrow"><Pill tone="ok">{nothingToChange}</Pill><span className="dim">{say('커밋하거나 push하지 않음')}</span></div>
   const push = landing.push_result === 'pushed' ? say('성공') : landing.push_result === 'no_origin' ? say('origin 없음') : landing.push_result
   return <>
     <div className="nowrow"><span className="lbl">{say('착륙')}</span><Pill tone={landing.complete ? 'ok' : 'warn'}>
@@ -164,7 +165,7 @@ function RoundCard({ detail, round, pieces, live, stopReason, navigate, returnPi
   const running = live && !round.ended_at
   const [open, setOpen] = useState(running || pieces.some(p => p.id === returnPiece && p.rounds.at(-1) === round.number))
   const landed = detail.landing?.complete && detail.landing.round === round.number
-  const label = v ? (v.Pass ? (landed ? say('통과 · 착륙') : say('통과')) : say('미달')) : running ? say('진행 중') : say('종료')
+  const label = v ? (v.Pass ? (landed && detail.landing!.push_result !== 'unchanged' ? say('통과 · 착륙') : say('통과')) : say('미달')) : running ? say('진행 중') : say('종료')
   const cause = v?.Reason || (!v && !running ? stopReason : '')
   return <><details className={'round' + (running ? ' active-round' : '')} open={open}
     onToggle={event => setOpen(event.currentTarget.open)}>
@@ -200,7 +201,7 @@ export function Progress({ accounts, detail, navigate, returnPiece, path, openCo
     {rounds.toReversed().map(round => <RoundCard path={path} key={round.number + ':' + (round.ended_at ?? task.display_status)} detail={detail} round={round} navigate={navigate} returnPiece={returnPiece} live={isRunning(task)}
       stopReason={round.number === task.round && isStopped(task) ? stopReason : ''} pieces={detail.pieces.filter(p => p.rounds.includes(round.number))} />)}
     {landing && <div className="land"><i className={'dot ' + (landing.complete ? 'ok' : 'warn')} />
-      {landing.complete ? say('착륙') : say('착륙 기록')}{' · '}{say('회차 {n} · {time}', {n: landing.round, time: timeOf(landing.recorded_at)})}
+      {landing.push_result === 'unchanged' ? nothingToChange : landing.complete ? say('착륙') : say('착륙 기록')}{' · '}{say('회차 {n} · {time}', {n: landing.round, time: timeOf(landing.recorded_at)})}
       {landing.complete ? <span className="mono" title={landing.commit_hash}>{landing.commit_hash.slice(0, 7)}</span> : <LandingStatus landing={landing} />}</div>}
   </>
 }

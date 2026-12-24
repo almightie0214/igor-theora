@@ -16,6 +16,14 @@ type Target struct {
 	Expected    string `json:"expected"`
 	Local       string `json:"local"`
 }
+
+// Unchanged is the push of a Task whose result is what the branch already holds: it has no commit either.
+// NothingToChange says so where the Task tells how it ended.
+const (
+	Unchanged       = "unchanged"
+	NothingToChange = "바꿀 것이 없었음"
+)
+
 type Landing struct {
 	Target   Target `json:"targets"`
 	Complete bool   `json:"-"`
@@ -27,6 +35,9 @@ type Landing struct {
 
 // Summary names each landing step once and leaves out steps with no value.
 func (l Landing) Summary() string {
+	if l.Push == Unchanged {
+		return NothingToChange
+	}
 	push := map[string]string{"pushed": "성공", "no_origin": "origin 없음"}[l.Push]
 	parts := []string{"commit " + l.Commit, "push " + cmp.Or(push, l.Push)}
 	if l.Worktree != "" {

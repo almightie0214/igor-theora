@@ -150,6 +150,7 @@ type live struct {
 	pausedAt        time.Time
 	cancel          context.CancelCauseFunc
 	approvedTask    *taskArgs
+	approvedPlan    *store.Schedule // that the person let the assistant make
 	mode            string
 	planning        bool              // the conversation only reads
 	held            *heldTurn         // the turn that a schedule began, nil for a session with a person

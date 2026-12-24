@@ -12,12 +12,13 @@ import (
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
-// Schedule is what runs by itself at set times: Body is said in a new conversation each time.
+// Schedule is what runs by itself at set times. Each time Body is said in a new conversation (ask), or a new Task begins
+// with the specification that it holds as JSON (task).
 type Schedule struct {
 	ID      int64             `json:"id"`
 	Kind    string            `json:"kind"`
 	Name    string            `json:"name"`
-	Project string            `json:"repo"` // empty for a playground of its own each time
+	Project string            `json:"repo"`
 	Body    string            `json:"body"`
 	Model   config.ChatTarget `json:"model"`
 	Every   Every             `json:"every"`
@@ -93,15 +94,16 @@ type Run struct {
 	ID       int64  `json:"id"`
 	Schedule int64  `json:"-"`
 	At       string `json:"at"` // the time that it was for
-	// Result is running, answered, nothing when there was nothing to tell, stopped by the person, skipped, missed or failed.
+	// Result is running, answered, nothing when there was nothing to tell, stopped, skipped, missed or failed, and landed or
+	// unchanged for a Task.
 	Result   string      `json:"result"`
 	Reason   string      `json:"reason,omitempty"`
 	Count    int         `json:"count"`          // the turns that were missed in a row
-	Item     string      `json:"item,omitempty"` // the conversation that it began
+	Item     string      `json:"item,omitempty"` // the conversation or Task that it began
 	Blocked  int         `json:"blocked"`        // the calls that nobody was there to allow
 	Started  string      `json:"started_at"`
 	Ended    string      `json:"ended_at,omitempty"`
-	Archived bool        `json:"archived,omitzero"` // the conversation is
+	Archived bool        `json:"archived,omitzero"` // the item is
 	Usage    UsageTotals `json:"usage"`
 	name     string      // of the schedule
 }
@@ -177,16 +179,33 @@ const keptRuns = 30
 // Runs lists the last turns of a schedule, the latest first.
 func (s *Store) Runs(schedule int64) ([]Run, error) {
 	return readRows(s.db, `SELECT id,at,result,reason,count,coalesce(item,''),blocked,started_at,coalesce(ended_at,''),
- EXISTS(SELECT 1 FROM item_lifetimes i WHERE i.id=r.item AND i.archived_at IS NOT NULL),(SELECT `+usageTotals+` FROM usage WHERE conversation_id=r.item)
+ EXISTS(SELECT 1 FROM item_lifetimes i WHERE i.id=r.item AND i.archived_at IS NOT NULL),(SELECT `+usageTotals+` FROM usage WHERE conversation_id=r.item OR task_id=r.item)
  FROM schedule_runs r WHERE schedule=? ORDER BY id DESC LIMIT ?`, func(r *sql.Rows, v *Run) error {
 		return r.Scan(&v.ID, &v.At, &v.Result, &v.Reason, &v.Count, &v.Item, &v.Blocked, &v.Started, &v.Ended, &v.Archived, &v.Usage)
 	}, schedule, keptRuns)
 }
 
-// ScheduleRuns tells whether a turn of the schedule is at work.
-func (s *Store) ScheduleRuns(id int64) (busy bool, err error) {
-	err = s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM schedule_runs WHERE schedule=? AND result='running')", id).Scan(&busy)
-	return busy, err
+// OpenTurn is the conversation or Task of a turn that is not over, empty for none. A Task that stopped can still go on.
+func (s *Store) OpenTurn(schedule int64) (item string, err error) {
+	err = s.db.QueryRow(`SELECT r.item FROM schedule_runs r LEFT JOIN tasks t ON t.id=r.item WHERE r.schedule=?
+ AND iif(t.id IS NULL,r.result='running',r.result NOT IN ('landed','unchanged') AND coalesce(t.end_reason,'') NOT IN ('no_progress','discarded','usage_unknown'))
+ ORDER BY r.id DESC LIMIT 1`, schedule).Scan(&item)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return item, err
+}
+
+// AddScheduledTask registers the Task of a turn and writes the turn down with it.
+func (s *Store) AddScheduledTask(r Run, repo, base string, spec any) (id string, err error) {
+	err = s.write(func(tx *sql.Tx) error {
+		if id, err = addTask(tx, repo, base, spec, "", nil); err != nil {
+			return err
+		}
+		r.Item = id
+		return r.write(tx)
+	})
+	return id, err
 }
 
 // AddRun writes down a turn that began nothing, for a reason.
@@ -218,15 +237,15 @@ func (r Run) begin(tx *sql.Tx, c *Conversation) error {
 	return r.write(tx)
 }
 
-// EndRun writes down how the turn came out that a schedule began in a conversation. One that failed can still go on, and
-// nobody is there then either.
-func (s *Store) EndRun(conversation, result, reason, answer string) error {
+// EndRun writes down how the turn came out that a schedule began in a conversation, or that its Task did not begin. A
+// conversation that failed can still go on, and nobody is there then either.
+func (s *Store) EndRun(item, result, reason, answer string) error {
 	return s.write(func(tx *sql.Tx) error {
-		if _, err := tx.Exec("UPDATE scheduled SET held=? WHERE conversation_id=?", result == "failed", conversation); err != nil {
+		if _, err := tx.Exec("UPDATE scheduled SET held=? WHERE conversation_id=?", result == "failed", item); err != nil {
 			return err
 		}
 		_, err := tx.Exec(`UPDATE schedule_runs SET result=?2,reason=?3,answer=?4,ended_at=?5,
- blocked=(SELECT count(*) FROM events WHERE conversation_id=?1 AND role='tool' AND data->>'status'='blocked') WHERE item=?1`, conversation, result, reason, answer, stamp())
+ blocked=(SELECT count(*) FROM events WHERE conversation_id=?1 AND role='tool' AND data->>'status'='blocked') WHERE item=?1`, item, result, reason, answer, stamp())
 		return err
 	})
 }

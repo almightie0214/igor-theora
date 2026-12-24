@@ -39,6 +39,8 @@ type TaskSummary struct {
 	Model        string  `json:"model"`
 	Elapsed      int64   `json:"elapsed_ms"`
 	RunningSince *string `json:"-"`
+	// Unchanged is that it is over and there was nothing to change.
+	Unchanged bool `json:"unchanged,omitzero"`
 }
 
 // TaskEnd is the last landing or stop of a Task. Unseen says that nobody has looked at it and no conversation reports it.
@@ -70,7 +72,9 @@ func (s *Store) summaries(db queryer, clause string, args ...any) ([]TaskSummary
 		if err := r.Scan(&t.ID, &t.Origin, &t.Status, &t.Reason, &t.Repo, &t.Base, &t.Dir, &t.Round, &t.Usage, &t.Unseen, &end, &t.Title, &t.Stage, &t.Registered, &t.Started, &t.Ended, &t.LastEvent, &t.Stop, &t.CreatedAt, &t.OpenedAt, &t.Archived, &t.Pending, &t.NeedsApproval, &t.Model, &t.Elapsed, &t.RunningSince); err != nil || end == nil {
 			return err
 		}
-		return json.Unmarshal(end, &t.End)
+		err := json.Unmarshal(end, &t.End)
+		t.Unchanged = err == nil && t.End.Choice == NothingToChange
+		return err
 	}, args...)
 	if err != nil {
 		return nil, err
@@ -101,6 +105,18 @@ func (s *Store) taskDisplay(t *TaskSummary) error {
 }
 
 func (s *Store) Tasks() ([]TaskSummary, error) { return s.summaries(s.db, "ORDER BY id") }
+
+// TaskSummary is one of them. One that is archived has little to tell.
+func (s *Store) TaskSummary(id string) (TaskSummary, error) {
+	list, err := s.summaries(s.db, "WHERE id=?", id)
+	if err == nil && len(list) == 0 {
+		err = sql.ErrNoRows
+	}
+	if err != nil {
+		return TaskSummary{}, err
+	}
+	return list[0], nil
+}
 
 // TaskTitle returns a Task's title, or sql.ErrNoRows when there is no such Task.
 func (s *Store) TaskTitle(id string) (string, error) {

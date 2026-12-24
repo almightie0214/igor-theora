@@ -3,10 +3,12 @@ import { createElement, useLayoutEffect, useState, type KeyboardEvent } from 're
 import { useCardKeys } from './actions'
 import { AskCard, Num, type AskProps } from './AskCard'
 import { conversationEndpoint, errorText, request } from './api'
-import { ruleActions, type Pending } from './conversation'
+import { ruleActions, type Pending, type View } from './conversation'
 import { byteSize } from './detail'
 import { Link } from './Link'
 import { inProject } from './files'
+import { briefly } from './schedule'
+import { Planned } from './ScheduleCard'
 import { Given, Judged, Patch } from './Steps'
 import { locale, say } from './text'
 
@@ -17,7 +19,7 @@ function ownTarget(p: Pending, {project, folder}: Worker) {
   const own = project === folder ? p.target : inProject(p.target, folder), target = own === p.target ? own : project + '/' + own
   return p.tool === 'search' || p.tool === 'past' ? target.replace(/[\\/]+$/,'') + '/**' : target
 }
-type Worker = {project: string; folder: string}
+type Worker = Pick<View, 'project' | 'folder' | 'worktree'>
 
 /** Why a Task registration asks, and where it was asked. */
 function Why({p}: {p: Pending}) {
@@ -102,7 +104,7 @@ export function Permission({p, conversation, view, refresh, setCard, openCard, f
   // The same command or the same tool is all that can be meant by the first two; the rest can be drawn wider.
   const own = p.action === 'shell' || p.action === 'mcp' || p.action === 'theora', always = p.keep === 'always'
   const options = [
-    {name: p.repo_init ? say('저장소 만들고 등록') : p.tool === 'task_add' ? say('등록') : say('이번만 허용'), run: () => void reply('allow_once')},
+    {name: p.repo_init ? say('저장소 만들고 등록') : p.schedule ? say('예약 만들기') : p.tool === 'task_add' ? say('등록') : say('이번만 허용'), run: () => void reply('allow_once')},
     ...p.keep ? [own && !always ? {name: say('이 대화 동안 허용'), run: () => void reply('keep')}
       : {name: always ? say('계속 허용…') : say('이 대화 동안 허용…'), run: () => setForm('keep')}] : [],
     {name: say('거부…'), run: () => setForm('deny')},
@@ -124,9 +126,11 @@ export function Permission({p, conversation, view, refresh, setCard, openCard, f
     else return
     e.preventDefault()
   }
-  return <AskCard p={p} className="permit" folded={folded} fold={fold} line={p.spec ? p.spec.outcome : p.target}
-    title={p.spec ? p.spec.title : say('허락 기다림 · {name}', {name: p.action === 'shell' ? say('셸 명령') : p.tool === 'past' ? p.name || '' : p.action === 'read' ? say('읽기') : p.action === 'write' ? say('편집') : p.name || ''})}>
-    {p.spec ? p.spec.outcome && <div className="registration-outcome" title={p.spec.outcome}>{p.spec.outcome}</div> : <Asked p={p}/>}
+  return <AskCard p={p} className="permit" folded={folded} fold={fold} line={p.schedule ? p.schedule.name + ' · ' + briefly(p.schedule.every) : p.spec ? p.spec.outcome : p.target}
+    title={p.schedule ? p.spec ? say('Task 예약을 만들까요?') : say('예약을 만들까요?') : p.spec ? p.spec.title : say('허락 기다림 · {name}', {name: p.action === 'shell' ? say('셸 명령') : p.tool === 'past' ? p.name || '' : p.action === 'read' ? say('읽기') : p.action === 'write' ? say('편집') : p.name || ''})}>
+    {p.schedule ? <Planned s={p.schedule} spec={p.spec} review={controls?.landing_mode === 'review'}/>
+      : p.spec ? p.spec.outcome && <div className="registration-outcome" title={p.spec.outcome}>{p.spec.outcome}</div> : <Asked p={p}/>}
+    {p.spec?.repo === repo && view.worktree?.state === 'made' && <p className="dim">{say('이 대화의 작업 사본에 있는 변경은 Task에 들어가지 않습니다.')}</p>}
     {controls && <ControlFields value={controls} update={setControls} policies/>}
     <fieldset className="card-acts" disabled={busy}>
       {!form && <>{options.map(({name,run},i) => <button type="button" key={name} className={'btn'+(i === picked ? ' picked' : '')} onClick={run}><Num n={i+1}/>{name}</button>)}

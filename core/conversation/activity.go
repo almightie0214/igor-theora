@@ -112,7 +112,8 @@ var toolActions = map[string]*lang.Text{
 	"shell_output": lang.Textf("명령 출력 확인 중"), "shell_stop": lang.Textf("명령 중지 중"),
 	"web_search": lang.Textf("웹 검색 중"), "web_read": lang.Textf("웹 페이지 읽는 중"), "recall": lang.Textf("대화 기록 찾는 중"), "past": lang.Textf("지난 대화 찾는 중"),
 	"task_add": lang.Textf("Task 등록 중"), "task_status": lang.Textf("Task 확인 중"), "task_record": lang.Textf("Task 기록 읽는 중"),
-	"task_run": lang.Textf("Task 실행 중"), "task_stop": lang.Textf("Task 중지 중"), "tell": lang.Textf("Task에 말 전하는 중"),
+	"schedule_add": lang.Textf("예약 만드는 중"),
+	"task_run":     lang.Textf("Task 실행 중"), "task_stop": lang.Textf("Task 중지 중"), "tell": lang.Textf("Task에 말 전하는 중"),
 	"ask_human": lang.Textf("답변 기다리는 중"), "plan": lang.Textf("계획 승인 기다리는 중"), "todo": lang.Textf("할 일 정리 중"), "show_visual": lang.Textf("그림 표시 중"),
 	"canvas_put": lang.Textf("캔버스에 화면 넣는 중"), "canvas_remove": lang.Textf("캔버스에서 화면 빼는 중"),
 }

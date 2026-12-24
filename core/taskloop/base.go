@@ -139,6 +139,33 @@ type targetBase struct {
 	address       string
 }
 
+const originRef = "refs/remotes/origin/"
+
+func hasOrigin(ctx context.Context, repo string) (bool, error) {
+	remotes, err := userGit(ctx, repo, nil, nil, "remote")
+	return slices.Contains(strings.Split(strings.TrimSpace(string(remotes)), "\n"), "origin"), err
+}
+
+func fetchBase(ctx context.Context, repo, base string) error {
+	_, err := userGit(ctx, repo, nil, nil, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--refmap=", "origin", "+refs/heads/"+base+":"+originRef+base)
+	return err
+}
+
+// onOrigin refuses a branch that the origin does not have, for a Task lands there too. One seen there before is taken as there.
+func onOrigin(ctx context.Context, repo, base string) error {
+	origin, err := hasOrigin(ctx, repo)
+	if err != nil || !origin {
+		return err
+	}
+	if _, err := userGit(ctx, repo, nil, nil, "show-ref", "--verify", "--quiet", originRef+base); err == nil {
+		return nil
+	}
+	if err := fetchBase(ctx, repo, base); err != nil {
+		return lang.Errorf("origin에서 %s 브랜치를 가져올 수 없어 Task를 등록할 수 없음. 먼저 push하거나 다른 브랜치를 고른다: %w", base, err)
+	}
+	return nil
+}
+
 func (r *run) target(ctx context.Context) (targetBase, error) {
 	var t targetBase
 	repo := r.task.Repo
@@ -148,20 +175,14 @@ func (r *run) target(ctx context.Context) (targetBase, error) {
 	}
 	t.local = local
 	t.heads.Local = local
-	remotes, err := userGit(ctx, repo, nil, nil, "remote")
-	if err != nil {
+	t.origin, err = hasOrigin(ctx, repo)
+	if err != nil || !t.origin {
 		return t, err
 	}
-	t.origin = slices.Contains(strings.Split(strings.TrimSpace(string(remotes)), "\n"), "origin")
-	if !t.origin {
-		return t, nil
-	}
-	remoteRef := "refs/remotes/origin/" + r.task.Base
-	_, err = userGit(ctx, repo, nil, nil, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--refmap=", "origin", "+refs/heads/"+r.task.Base+":"+remoteRef)
-	if err != nil {
+	if err := fetchBase(ctx, repo, r.task.Base); err != nil {
 		return t, lang.Errorf("origin의 대상 브랜치를 가져올 수 없습니다")
 	}
-	t.remote, err = userValue(ctx, repo, "rev-parse", "--verify", remoteRef)
+	t.remote, err = userValue(ctx, repo, "rev-parse", "--verify", originRef+r.task.Base)
 	if err == nil {
 		t.address, err = r.destination(ctx, t.remote)
 	}

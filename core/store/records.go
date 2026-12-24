@@ -49,7 +49,11 @@ func (d Decision) insert(tx *sql.Tx, task string) error {
 			return err
 		}
 	}
-	notified := !ends || canceled || len(conversations) > 0
+	notified, err := d.quiet(tx, task)
+	if err != nil {
+		return err
+	}
+	notified = notified || !ends || canceled || len(conversations) > 0
 	if err := changedOne(tx.Exec(insertDecision, task, d.Kind, d.Round, d.Actor, d.Situation, d.Choice, d.Reason, d.RecordedAt, notified)); err != nil {
 		return err
 	}
@@ -68,6 +72,14 @@ func (d Decision) insert(tx *sql.Tx, task string) error {
 		}
 	}
 	return nil
+}
+
+// quiet tells that a Task which a schedule began had nothing to change. Nobody is told of a turn like that.
+func (d Decision) quiet(tx *sql.Tx, task string) (began bool, err error) {
+	if d.Choice == NothingToChange {
+		err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM schedule_runs WHERE item=?)", task).Scan(&began)
+	}
+	return began, err
 }
 
 func (s *Store) Event(task string, round int, piece, role, kind, summary, transcript string, data any) error {

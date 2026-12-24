@@ -16,6 +16,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
+	"github.com/almightie0214/igor-theora/core/taskloop"
 )
 
 const (
@@ -32,8 +33,12 @@ var (
 	// gets a session that they are asked in.
 	errHeldOver = lang.Errorf("예약의 차례 끝남")
 	errAlone    = lang.Errorf("예약이 연 차례라 물어볼 사람이 없어 하지 않았다. 필요하면 답에 적어라.")
-	errRunning  = lang.Errorf("앞 차례가 아직 도는 중")
 )
+
+// notOverError is why a turn does not run: the one before it is not over.
+type notOverError struct{ error }
+
+func (e notOverError) Unwrap() error { return e.error }
 
 // heldTurn is the turn that a schedule began. Nobody is there: it only reads, and what would be asked is refused.
 type heldTurn struct {
@@ -139,8 +144,9 @@ func spokenTime(at string) string {
 // Schedule is a schedule with what the list shows of it.
 type Schedule struct {
 	store.Schedule
-	Next string      `json:"next,omitempty"` // when it runs next, empty for one that is off or over
-	Runs []store.Run `json:"runs"`
+	Next string          `json:"next,omitempty"` // when it runs next, empty for one that is off or over
+	Spec json.RawMessage `json:"spec,omitempty"` // of its Task
+	Runs []store.Run     `json:"runs,omitzero"`
 }
 
 func (e *Engine) Schedules() ([]Schedule, error) {
@@ -154,7 +160,15 @@ func (e *Engine) Schedules() ([]Schedule, error) {
 		if err != nil {
 			return nil, err
 		}
+		for i := range runs {
+			if err := e.followTask(&runs[i]); err != nil {
+				return nil, err
+			}
+		}
 		v := Schedule{Schedule: s, Runs: runs}
+		if s.Kind == "task" {
+			v.Spec, v.Body = json.RawMessage(s.Body), ""
+		}
 		if next := s.Every.Next(s.Since); !s.Paused && !next.IsZero() {
 			v.Next = store.Timed(next)
 		}
@@ -163,30 +177,56 @@ func (e *Engine) Schedules() ([]Schedule, error) {
 	return shown, nil
 }
 
-// SaveSchedule makes a schedule, or changes the one of its number.
+// followTask has a turn whose Task lost its process say so, for nothing wrote that down.
+func (e *Engine) followTask(r *store.Run) error {
+	if r.Result != "running" || !strings.HasPrefix(r.Item, "T-") {
+		return nil
+	}
+	t, err := e.Store.TaskSummary(r.Item)
+	if err == nil && t.Display == "interrupted" {
+		r.Result, r.Reason = "stopped", t.Display
+	}
+	return err
+}
+
+// SaveSchedule makes a schedule, or changes the one of its number. What a Task does is changed by none but the assistant,
+// which makes another.
 func (e *Engine) SaveSchedule(ctx context.Context, s store.Schedule) (id int64, err error) {
-	if s.Body = strings.TrimSpace(s.Body); s.Body == "" {
-		return 0, lang.Errorf("보낼 말을 적어 주세요")
-	}
-	if _, err := e.NextTurn(s.Every); err != nil {
-		return 0, err
-	}
 	if s.ID != 0 {
-		if _, err := e.Store.Schedule(s.ID); err != nil {
+		was, err := e.Store.Schedule(s.ID)
+		if err != nil {
 			return 0, err
 		}
+		if s.Kind = was.Kind; s.Kind == "task" {
+			s.Project, s.Body, s.Model = was.Project, was.Body, was.Model
+		}
+		if s.Name == "" && s.Body == was.Body {
+			s.Name = was.Name
+		}
 	}
-	if err := e.canRun(s.Model); err != nil {
+	if _, err := e.checkSchedule(ctx, &s); err != nil {
 		return 0, err
 	}
-	if s.Project, _, err = e.resolveProject(ctx, s.Project); err != nil {
-		return 0, err
-	}
-	s.Kind = "ask"
 	if id, err = e.Store.SaveSchedule(s); err != nil {
 		return 0, err
 	}
 	return id, e.reschedule()
+}
+
+// checkSchedule tells why a schedule could not run, and otherwise when it would run next.
+func (e *Engine) checkSchedule(ctx context.Context, s *store.Schedule) (next string, err error) {
+	if next, err = e.NextTurn(s.Every); err != nil || s.Kind == "task" {
+		return next, err
+	}
+	if s.Body = strings.TrimSpace(s.Body); s.Body == "" {
+		return "", lang.Errorf("보낼 말을 적어 주세요")
+	}
+	s.Model.ContextWindow, s.Model.Thresholds = 0, nil
+	if err := e.canRun(s.Model); err != nil {
+		return "", err
+	}
+	s.Project, _, err = e.resolveProject(ctx, s.Project)
+	return next, err
 }
 
 // NextTurn is when a schedule of that kind would run next.
@@ -306,13 +346,13 @@ func (e *Engine) catchUp(s store.Schedule, now time.Time) error {
 		return nil
 	}
 	_, err := e.takeTurn(s, last)
-	if errors.Is(err, errRunning) {
-		err = e.Store.AddRun(store.Run{Schedule: s.ID, At: store.Timed(last), Result: "skipped", Reason: e.language().Error(errRunning), Count: 1})
+	if before, ok := errors.AsType[notOverError](err); ok {
+		err = e.Store.AddRun(store.Run{Schedule: s.ID, At: store.Timed(last), Result: "skipped", Reason: e.language().Error(before), Count: 1})
 	}
 	return err
 }
 
-// RunSchedule has a turn now, whatever the time, and gives the conversation that it began.
+// RunSchedule has a turn now, whatever the time, and gives the conversation or Task that it began.
 func (e *Engine) RunSchedule(id int64) (string, error) {
 	s, err := e.Store.Schedule(id)
 	if err != nil {
@@ -322,46 +362,89 @@ func (e *Engine) RunSchedule(id int64) (string, error) {
 	return item, errors.Join(err, e.reschedule())
 }
 
-// takeTurn begins the turn of a schedule in a conversation of its own. One that cannot begin is told of and written down.
+// checkBefore tells why the next turn cannot run while the one before is not over: two would do the same.
+func (e *Engine) checkBefore(s store.Schedule) error {
+	item, err := e.Store.OpenTurn(s.ID)
+	if err != nil || item == "" {
+		return err
+	}
+	if !strings.HasPrefix(item, "T-") {
+		return notOverError{lang.Errorf("앞 차례가 아직 도는 중")}
+	}
+	t, err := e.Store.TaskSummary(item)
+	switch {
+	case err != nil:
+		return err
+	case t.Display == "running" || t.Display == "landing":
+		return notOverError{lang.Errorf("앞 차례의 Task가 아직 도는 중 · %s", item)}
+	case t.NeedsApproval:
+		return notOverError{lang.Errorf("앞 차례의 Task가 검토를 기다림 · %s", item)}
+	}
+	return notOverError{lang.Errorf("앞 차례의 Task가 멈춰 있음 · %s", item)}
+}
+
+// takeTurn begins the turn of a schedule, in a conversation of its own or as a Task. One that cannot begin is told of and
+// written down.
 func (e *Engine) takeTurn(s store.Schedule, at time.Time) (string, error) {
 	e.turning.Lock()
 	defer e.turning.Unlock()
-	busy, err := e.Store.ScheduleRuns(s.ID)
+	if err := e.checkBefore(s); err != nil {
+		return "", err
+	}
+	item, err := e.beginTurnOf(s, at)
+	if err == nil || e.ctx.Err() != nil {
+		return item, err
+	}
+	why := e.language().Error(err)
+	if item != "" { // The Task is there, but no process works on it.
+		err = e.Store.EndRun(item, "failed", why, "")
+	} else {
+		err = e.Store.AddRun(store.Run{Schedule: s.ID, At: store.Timed(at), Result: "failed", Reason: why, Count: 1})
+	}
 	if err != nil {
 		return "", err
 	}
-	if busy {
-		return "", errRunning
-	}
-	c, err := e.beginTurnOf(s, at)
-	if err == nil || e.ctx.Err() != nil {
-		return c.ID, err
-	}
-	why := e.language().Error(err)
-	if err := e.Store.AddRun(store.Run{Schedule: s.ID, At: store.Timed(at), Result: "failed", Reason: why, Count: 1}); err != nil {
-		return "", err
-	}
 	e.RunFailed(s, why)
-	return "", nil
+	return item, nil
 }
 
-func (e *Engine) beginTurnOf(s store.Schedule, at time.Time) (c store.Conversation, err error) {
+func (e *Engine) beginTurnOf(s store.Schedule, at time.Time) (item string, err error) {
 	// Nobody would see that what the person forbade could not be read.
 	if _, err := config.ReadSettings(e.Home, sandbox.DefaultStall); err != nil {
-		return c, err
+		return "", err
 	}
 	e.settings.Lock()
 	_, err = e.loadRules()
 	e.settings.Unlock()
 	if err != nil {
-		return c, err
+		return "", err
+	}
+	if s.Kind == "task" {
+		return e.registerAgain(s, at)
 	}
 	if err := e.canRun(s.Model); err != nil {
-		return c, err
+		return "", err
 	}
 	w, err := prepareWord(s.Body, "", nil)
 	if err != nil {
-		return c, err
+		return "", err
 	}
-	return e.create(e.ctx, store.Beginning{Project: s.Project, Title: s.Name, Mode: "default", Model: s.Model, Run: s.Turn(at)}, w)
+	c, err := e.create(e.ctx, store.Beginning{Project: s.Project, Title: s.Name, Mode: "default", Model: s.Model, Run: s.Turn(at)}, w)
+	return c.ID, err
+}
+
+// registerAgain registers the Task of a schedule once more, as the person let it be registered, and starts it.
+func (e *Engine) registerAgain(s store.Schedule, at time.Time) (string, error) {
+	if _, err := existingFolder(s.Project); err != nil {
+		return "", err
+	}
+	g, err := taskloop.Again(e.ctx, json.RawMessage(s.Body))
+	if err != nil {
+		return "", err
+	}
+	id, err := e.Store.AddScheduledTask(*s.Turn(at), g.Repo, g.Base, g.StoredSpec())
+	if err != nil {
+		return "", err
+	}
+	return id, e.RunTask(e.ctx, id)
 }

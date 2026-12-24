@@ -158,10 +158,7 @@ func (g *Task) Prepare(ctx context.Context, read func(string) ([]byte, error), n
 	if newRepo {
 		_, err = userGit(ctx, g.Repo, nil, nil, "check-ref-format", "--branch", g.Base)
 	} else {
-		var commit string
-		if commit, err = validateBase(ctx, *g); err == nil {
-			err = refuseLFS(ctx, g.Repo, commit)
-		}
+		err = g.checkBase(ctx)
 	}
 	if err != nil {
 		return err
@@ -183,6 +180,27 @@ func (g *Task) Prepare(ctx context.Context, read func(string) ([]byte, error), n
 	}
 	g.designFiles = files
 	return nil
+}
+
+func (g *Task) checkBase(ctx context.Context) error {
+	commit, err := validateBase(ctx, *g)
+	if err != nil {
+		return err
+	}
+	if err := refuseLFS(ctx, g.Repo, commit); err != nil {
+		return err
+	}
+	return onOrigin(ctx, g.Repo, g.Base)
+}
+
+// Again reads a specification that was stored, to register it once more, and checks that a Task can still begin from its
+// branch.
+func Again(ctx context.Context, stored json.RawMessage) (*Task, error) {
+	g := &Task{}
+	if err := g.restoreSpec(stored); err != nil {
+		return nil, err
+	}
+	return g, g.checkBase(ctx)
 }
 
 func (g Task) validate() error {

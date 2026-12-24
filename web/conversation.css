@@ -396,6 +396,10 @@
 .allowed pre{max-height:22dvh;margin:4px 0 0;font:12px/1.6 var(--mono);white-space:pre-wrap;overflow:auto}
 .allowed .btn{height:24px}
 .registration-outcome{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.planned{display:grid;gap:4px;max-height:40dvh;margin:0 0 6px;overflow:auto}
+.planned>div{display:grid;grid-template-columns:72px minmax(0,1fr);gap:0 10px}
+.planned dt{color:var(--muted)}
+.planned dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .registration-spec{overflow-wrap:anywhere;line-height:1.65;max-width:46em}
 .registration-spec h3{font-size:15px;font-weight:600;margin:20px 0 6px}
 .registration-spec h3:first-child{margin-top:0}
