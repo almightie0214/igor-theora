@@ -48,6 +48,9 @@ type Step struct {
 	Text    string   `json:"text,omitempty"` // the summary of the thinking, sent when a person opens it
 	Call    int64    `json:"call"`
 	Output  int64    `json:"output"`
+	// Kept is what later conversations take in that the call wrote, told when the step is read: user or project for a
+	// memory, skill/ and a name for one of skills/.
+	Kept string `json:"kept,omitempty"`
 }
 
 type stepChange struct {

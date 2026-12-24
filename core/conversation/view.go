@@ -420,7 +420,11 @@ func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Eve
 		it.Grants = e.access.active(data.Grants)
 	case "tool":
 		it.Kind = "tools"
-		return it, it.addCall(event)
+		err := it.addCall(event)
+		for i := range it.Calls {
+			it.Calls[i].Kept = e.remembers(c, it.Calls[i])
+		}
+		return it, err
 	default:
 		it.Text = event.Summary
 	}

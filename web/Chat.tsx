@@ -40,6 +40,7 @@ import type { StreamPart } from './events'
 import { usePreferences, workLevels } from './preferences'
 import { copyLink } from './address'
 import { copyAndSay, toast, toastFailure } from './Toast'
+import { KeptLines } from './KeptLines'
 import { TurnChanges } from './TurnChanges'
 import { turnRows, type Turn } from './turns'
 import { say } from './text'
@@ -397,8 +398,10 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
       <button type="button" className="toolsum" aria-expanded={isOpen(turn)} onClick={() => setOpen(turn,!isOpen(turn))}><Icon name="chev" className="chev"/><span>{deeds(turn.calls)}</span></button></div>]
     const row = <div key={it.id} data-at={'item-'+it.id}>{day}{content(it,turn)}</div>
     const last = !rows[i+1] || rows[i+1].turn !== turn
-    if (!last || turn.seq == null || !changed.has(turn.seq)) return [row]
-    return [row, <TurnChanges key={'changes-'+turn.seq} conversation={view.id} seq={turn.seq} version={filesVersion} navigate={navigate}
+    if (!last) return [row]
+    const kept = <KeptLines key={'kept-'+(turn.seq ?? '')} calls={turn.calls} go={navigate}/>
+    if (turn.seq == null || !changed.has(turn.seq)) return [row, kept]
+    return [row, kept, <TurnChanges key={'changes-'+turn.seq} conversation={view.id} seq={turn.seq} version={filesVersion} navigate={navigate}
       back={() => void goBack(turn.seq!,'files')}/>]
   })
   /** Opens or shuts work all over the page while the place being read stays. */

@@ -79,6 +79,7 @@ func (a *consoleAPI) routes() http.Handler {
 	a.archiveRoutes(mux)
 	a.layoutRoutes(mux)
 	a.problemRoutes(mux)
+	a.memoryRoutes(mux)
 	mux.HandleFunc("GET /api/desktop/events", a.output.stream)
 	mux.HandleFunc("POST /api/desktop/shutdown", a.shutdownConsole)
 	routes := map[string]endpoint{

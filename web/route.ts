@@ -1,7 +1,7 @@
 import { conversationPath, startPath, taskPath } from './api'
 import { say } from './text'
 
-export const sections = {accounts:say('계정'), models:say('모델'), permissions:say('권한'), mcp:'MCP', skills:say('스킬/플러그인'), tokens:say('토큰 분석'), notify:say('알림'), general:say('일반')} as const
+export const sections = {accounts:say('계정'), models:say('모델'), permissions:say('권한'), memory:say('기억과 지침'), mcp:'MCP', skills:say('스킬/플러그인'), tokens:say('토큰 분석'), notify:say('알림'), general:say('일반')} as const
 export type Section = keyof typeof sections
 export const isSection = (s: string | null): s is Section => !!s && Object.hasOwn(sections,s)
 /** A conversation view the panel shows instead of a Task. */

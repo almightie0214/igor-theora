@@ -50,6 +50,7 @@ import { draftOf, emptyStart, hasWords, startOf, type Unsent } from './draft'
 import { PaneHead, Pane, Panes } from './Panes'
 import { ProblemBanners, type Problems } from './Problems'
 import { SettingsModal } from './Settings'
+import { MemorySettings } from './MemorySettings'
 import { McpSettings } from './McpSettings'
 import { SkillSettings } from './SkillSettings'
 import { NotifySettings } from './NotifySettings'
@@ -502,6 +503,8 @@ function App({desktop}: {desktop: boolean}) {
           settingsPage === 'models' ? <ModelSettings version={version} accounts={accounts?.data} refresh={refresh}/> :
           settingsPage === 'tokens' ? <Usage project={project} version={version+listVersion} providers={accounts?.data?.providers || []} accounts={accounts?.data?.accounts || []}/> :
           settingsPage === 'permissions' ? <PermissionSettings projects={projects?.data || []}/> :
+          settingsPage === 'memory' ? <MemorySettings version={settingsVersion} open={/^#text-(.+)/.exec(hash)?.[1] ?? ''} projects={projects?.data || []} start={repo} go={navigate}
+            talk={async (repo, text) => { chooseRepo(repo); (await openNew(repo)).add(text) }}/> :
           settingsPage === 'mcp' ? <McpSettings version={settingsVersion}/> :
           settingsPage === 'skills' ? <SkillSettings version={settingsVersion}/> :
           settingsPage === 'notify' ? <NotifySettings/> :

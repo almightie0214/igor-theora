@@ -1,0 +1,25 @@
+/* a line that opens a text */
+.s-open {border-bottom:1px solid var(--line)}
+.set-pane .s-open > .s-row {width:100%;margin:0;padding:0;border:0;background:none;color:var(--ink);text-align:left;cursor:pointer}
+.s-open > .s-row:hover {background:var(--hover)}
+.s-open > .s-row > svg.i {flex:none;width:14px;height:14px;color:var(--muted)}
+.set-pane .s-open > small[role=alert] {display:block;margin:-4px 0 6px;color:var(--err)}
+.set-pane .s-row > small[role=alert] {color:var(--err)}
+
+/* a text takes the whole right side, and scrolls in its own box */
+.set-main:has(.s-text-page) {display:flex;flex-direction:column;overflow:hidden}
+.set-main:has(.s-text-page) .set-pane {display:flex;flex-direction:column;flex:1;width:100%;min-height:0}
+.set-pane .s-text-page {display:flex;flex-direction:column;flex:1;min-height:0}
+.set-pane .s-text-page .s-head {padding-right:32px}
+.s-text-page .s-head h2 {flex:0 1 auto;min-width:64px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.set-pane .s-text-page .s-head > small {flex:0 1000 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.set-pane .s-text-page textarea {flex:1;min-height:0;width:100%;resize:none;margin-top:8px;padding:12px 14px;border:0;border-radius:8px;background:var(--recess);color:var(--ink);font:13px/1.6 var(--sans);outline:0}
+.s-text-page textarea:focus {box-shadow:inset 0 0 0 1px var(--line-strong)}
+.s-text-page textarea::placeholder {color:var(--muted)}
+.s-text-page .read {flex:1;min-height:0;overflow:auto;margin-top:8px;padding:8px 14px 16px;border-radius:8px;background:var(--recess)}
+.memory-clash {display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:32px;margin-top:4px;color:var(--err)}
+.memory-diff {margin:0 0 4px;padding:8px 12px;border-radius:8px;background:var(--recess);overflow:auto;font:12px/1.6 var(--mono);white-space:pre-wrap}
+@media (max-width:759.98px) {
+  .set-pane .s-text-page .s-head {padding-right:0}
+  .set-pane .s-text-page textarea {font-size:16px}
+}

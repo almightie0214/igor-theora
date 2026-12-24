@@ -158,7 +158,7 @@ func (l *live) firstInput(branch string) (brief, agents, claude string, err erro
 	if c.Task != "" {
 		fmt.Fprintf(&b, "연결된 Task %s\n", c.Task)
 	}
-	for _, p := range []struct{ title, path string }{{"사용자 기억", filepath.Join(home, "memory", "user.md")}, {"프로젝트 기억", filepath.Join(parent, "memory.md")}} {
+	for _, p := range []struct{ title, path string }{{"사용자 기억", userMemoryPath(home)}, {"프로젝트 기억", projectMemoryPath(parent)}} {
 		fmt.Fprintf(&b, "%s 경로 %s\n", p.title, p.path)
 		body, missing, err := l.optionalText(p.path)
 		if err != nil {

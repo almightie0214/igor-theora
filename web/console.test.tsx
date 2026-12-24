@@ -162,7 +162,7 @@ it('좌하단 메뉴에서 남은 비율을 보고 계정 구역을 열어 순�
   ;(await button('한도 다시 조회')).click()
   await element('.quota-panel .acct [role="alert"]','한도 조회 실패 · 401')
   expect(quotas.mock.calls[0][0].method).toBe('POST')
-  expect(document.querySelectorAll('[role="menuitem"]')).toHaveLength(9)
+  expect(document.querySelectorAll('[role="menuitem"]')).toHaveLength(10)
   await element('[role="menuitem"]','토큰 분석')
   expect(location.pathname).toBe('/')
   ;(await element('[role="menu"] [role="menuitem"]','계정')).click()

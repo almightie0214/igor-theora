@@ -96,6 +96,8 @@ export interface ToolCall {
   judge?: {effect: 'allow' | 'deny' | 'ask'; model: string; scores: Record<string,number>}
   /** Set when the judge blocked it and the person can let it pass once, and scope with where a command would have written. */
   request?: string; scope?: string
+  /** What later conversations take in that it wrote: user or project for a memory, skill/ and a name for a skill. */
+  kept?: string
 }
 /** What a turn took. new_input is the input no cache held; stopped: the person ended the turn. */
 export interface Spent {provider?: string; model?: string; effort?: string; ms: number; new_input: number; cached_input: number; output: number; stopped?: boolean}

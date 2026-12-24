@@ -230,6 +230,15 @@ func TestShellAndOutsideWrite(t *testing.T) {
 	if data, err := os.ReadFile(memo); err != nil || string(data) != "before" {
 		t.Errorf("memory = %s, %v", data, err)
 	}
+	// What the person writes over the text they read does not go over what came after it.
+	var read struct{ Guides []conversation.Guide }
+	c.get("/api/memory", &read)
+	mine := map[string]string{"text": "mine", "hash": read.Guides[0].Hash}
+	testdir.Write(t, memo, "between")
+	c.call("PUT", "/api/memory", mine, 409)
+	if data, err := os.ReadFile(memo); err != nil || string(data) != "between" {
+		t.Errorf("memory after a late save = %s, %v", data, err)
+	}
 	c.sandboxSend("Write outside", outside())
 	c.sandboxAnswer(c.sandboxPending(), "allow_once")
 	c.sandboxResult("Write outside")
