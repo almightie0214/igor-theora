@@ -128,7 +128,7 @@ func TestSRTCreateUnderPlainFolder(t *testing.T) {
 		t.Fatal(got)
 	}
 	checkScopeFile(t, c.repo, "new/a.txt")
-	for _, name := range []string{"child/blocked", "second/.git/hooks/post-commit", ".git/config"} {
+	for _, name := range []string{"child/blocked", "second/.git/hooks/post-commit"} {
 		c.sandboxSend(name, testdir.CallReply("shell", "command", "echo blocked > "+name))
 		if got := c.sandboxResult(name); strings.Contains(got, "exit_code=0") {
 			t.Fatal(got)

@@ -3,7 +3,6 @@ package gitops
 import (
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -20,23 +19,10 @@ func NotRepository(err error) bool {
 	return ok && exit.ExitCode() == 128 && strings.HasPrefix(string(exit.Stderr), "fatal: not a git repository (or any")
 }
 
-// HasGit tells whether a folder is the top of a checkout: it holds a Git folder, or a file that links to one. An empty
-// .git folder is none to Git either: Theora leaves one where a sandbox may not make a repository.
+// HasGit tells whether a folder is the top of a checkout: it holds a Git folder, or a file that links to one.
 func HasGit(dir string) (bool, error) {
-	name := filepath.Join(dir, ".git")
-	info, err := os.Lstat(name)
+	_, err := os.Lstat(filepath.Join(dir, ".git"))
 	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil || !info.IsDir() {
-		return err == nil, err
-	}
-	f, err := os.Open(name)
-	if err != nil {
-		return false, err
-	}
-	defer f.Close()
-	if _, err = f.Readdirnames(1); err == io.EOF {
 		return false, nil
 	}
 	return err == nil, err

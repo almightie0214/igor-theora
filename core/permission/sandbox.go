@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
@@ -37,7 +36,7 @@ var gitEntries = []string{"config", "config.worktree", "commondir", "gitdir", "h
 
 // placeholderText is what Git reads as if the entry were absent. A commondir
 // naming its own folder changes nothing but how rev-parse prints it; Git cannot
-// read an empty one. Other placeholders are empty files, or an empty hooks or .git folder.
+// read an empty one. Other placeholders are empty files, or an empty hooks folder.
 var placeholderText = map[string]string{"commondir": "."}
 
 // SandboxPaths gives the sandbox the same protection as the locked rules, as
@@ -83,22 +82,17 @@ func GitNames(folder string) (names []string, err error) {
 		return nil
 	})
 	if len(names) == 0 {
-		// A link file, whose folder is outside the sandbox's writes, or the placeholder of a folder that is no repository.
-		names = []string{filepath.Join(folder, ".git")}
+		names = []string{filepath.Join(folder, ".git")} // A link file, whose folder is outside the sandbox's writes.
 	}
 	return names, err
 }
 
 // GitPlaceholders lists the locked Git entries missing from the Git folders under
-// a folder, or its .git when it is no repository: a sandbox that could make one
-// there would choose the programs that Git runs for the person. A sandbox can only
-// protect a name that exists, and Git creates its own files in its folders, so the
-// caller records these, makes them with MakePlaceholders, and removes them with
-// RemovePlaceholders once no sandbox needs them.
+// a folder. A sandbox can only protect a name that exists, and Git creates its own
+// files in its folders, so the caller records these, makes them with
+// MakePlaceholders, and removes them with RemovePlaceholders once no sandbox needs
+// them.
 func GitPlaceholders(folder string) (missing []string, err error) {
-	if _, err := os.Lstat(filepath.Join(folder, ".git")); errors.Is(err, fs.ErrNotExist) {
-		return []string{filepath.Join(folder, ".git")}, nil
-	}
 	err = gitFolders(folder, func(dir string, kind gitKind) error {
 		for _, entry := range kind.fill {
 			path := filepath.Join(dir, filepath.FromSlash(strings.TrimSuffix(entry, "/**")))
@@ -122,10 +116,9 @@ func GitPlaceholders(folder string) (missing []string, err error) {
 // folders can hold a HEAD or an objects folder of their own (a branch objects/x).
 func gitFolders(repo string, visit func(dir string, kind gitKind) error) error {
 	root := filepath.Join(repo, ".git")
-	if has, err := gitops.HasGit(repo); err != nil || !has {
-		return err
-	}
-	if info, err := os.Lstat(root); err != nil || !info.IsDir() {
+	if info, err := os.Lstat(root); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil || !info.IsDir() {
 		return err
 	}
 	var repository, modules func(dir string) error
@@ -182,7 +175,7 @@ func isRepository(dir string) bool {
 func MakePlaceholders(paths []string) error {
 	for _, path := range paths {
 		var err error
-		if name := filepath.Base(path); name == "hooks" || name == ".git" {
+		if filepath.Base(path) == "hooks" {
 			err = os.Mkdir(path, 0o755)
 		} else {
 			err = createFile(path, placeholderText[filepath.Base(path)])
@@ -217,7 +210,7 @@ func RemovePlaceholders(paths []string) error {
 
 func removePlaceholder(path string) error {
 	base := filepath.Base(path)
-	if base != ".git" && !slices.ContainsFunc(gitEntries, func(e string) bool { return pathpkg.Base(strings.TrimSuffix(e, "/**")) == base }) {
+	if !slices.ContainsFunc(gitEntries, func(e string) bool { return pathpkg.Base(strings.TrimSuffix(e, "/**")) == base }) {
 		return lang.Errorf("Git 자리표시가 아님")
 	}
 	info, err := os.Lstat(path)
