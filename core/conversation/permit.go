@@ -78,15 +78,27 @@ func hostOf(address string) (string, error) {
 	return permission.NormalizeHost(u.Hostname())
 }
 
+// permit decides about every tool call. The judge and the person take their time, and the person may hold the conversation to
+// something else meanwhile. What was let run before that is decided again.
 func (l *live) permit(ctx context.Context, call codex.Item, aid session.Aid) (string, error) {
-	p := Pending{ID: rand.Text(), Tool: call.Name, arguments: call.Arguments, change: aid.Change, agent: aid.Agent}
+	for {
+		l.under = l.bounds()
+		out, err := l.permitNow(ctx, call, aid)
+		if out != "" || err != nil || l.stillLet() == nil {
+			return out, err
+		}
+	}
+}
+
+func (l *live) permitNow(ctx context.Context, call codex.Item, aid session.Aid) (string, error) {
+	p := Pending{ID: rand.Text(), Tool: call.Name, arguments: call.Arguments, change: aid.Change, agent: aid.Agent, under: &l.under}
 	l.exec.callCtx = ctx
 	l.permitting(call.CallID)
 	action, t, err := l.target(call, &p)
 	if err != nil {
 		return "error: " + err.Error(), nil
 	}
-	only := l.reads()
+	only := l.under.only
 	if only != nil && !only.runs(call.Name, action, aid.Agent.ID) {
 		return l.step.blocked(only.refusal, nil)
 	}
@@ -113,7 +125,7 @@ func (l *live) permit(ctx context.Context, call codex.Item, aid session.Aid) (st
 			}
 		}
 		if only != nil {
-			return l.permitReading(ctx, p, only)
+			return l.permitReading(ctx, p)
 		}
 		return l.permitShell(ctx, p)
 	}
@@ -382,6 +394,9 @@ func (l *live) confirmTaskContract(ctx context.Context, p Pending, a taskloop.Ta
 		}
 		l.projects.Lock()
 		defer l.projects.Unlock()
+		if err := l.stillLet(); err != nil {
+			return err
+		}
 		if err := p.RepoInit.Create(ctx); err != nil {
 			return err
 		}

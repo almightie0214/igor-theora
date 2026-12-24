@@ -139,6 +139,7 @@ type live struct {
 	approvedTask    *taskArgs
 	mode            string
 	planning        bool              // the conversation only reads
+	under           bounds            // what the call at work was let run under
 	loose           string            // the agent that has the turn, when it runs commands of its own
 	model           config.ChatTarget // guarded by Engine.mu
 	answered        codex.Destination // what answered last by that model's choice, guarded by Engine.mu

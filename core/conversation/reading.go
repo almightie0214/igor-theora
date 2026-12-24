@@ -29,10 +29,29 @@ var planning = &onlyReading{append(slices.Clip(readers), "todo", "ask_human", "c
 var onSide = &onlyReading{readers, false, "error: 곁질문에서는 읽기만 한다. 실행하지 않았다.", sideMark}
 
 // reads is what the conversation is held to now, nil for nothing.
-func (l *live) reads() *onlyReading {
+func (l *live) reads() *onlyReading { return l.bounds().only }
+
+// bounds is what the person holds a conversation to: its mode, and whether it only reads.
+type bounds struct {
+	mode string
+	only *onlyReading
+}
+
+func (l *live) bounds() bounds {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.readsLocked()
+	return l.boundsLocked()
+}
+
+func (l *live) boundsLocked() bounds { return bounds{l.mode, l.readsLocked()} }
+
+// stillLet checks just before the call at work changes something that the person holds the conversation to no other bounds
+// than those it was let run under.
+func (l *live) stillLet() error {
+	if l.bounds() != l.under {
+		return errBoundaryChanged
+	}
+	return nil
 }
 
 func (l *live) readsLocked() *onlyReading {
@@ -51,16 +70,15 @@ func (r *onlyReading) runs(tool, action, agent string) bool {
 }
 
 // permitReading lets a command run that the judge finds to change nothing, whatever the mode. It could not either way.
-func (l *live) permitReading(ctx context.Context, p Pending, only *onlyReading) (string, error) {
-	mode := l.currentMode()
+func (l *live) permitReading(ctx context.Context, p Pending) (string, error) {
 	if !l.readsOnly(ctx, &p) {
-		refusal := only.refusal
+		refusal := l.under.only.refusal
 		if p.why != nil {
 			refusal += " 까닭: " + p.why.Error()
 		}
 		return l.step.blocked(refusal, nil)
 	}
-	l.exec.plan = shellPlan{mode: mode, dir: p.Dir, reading: true}
+	l.exec.plan = shellPlan{mode: l.under.mode, dir: p.Dir, reading: true}
 	return "", nil
 }
 

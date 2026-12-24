@@ -72,12 +72,16 @@ func (x *executor) decideNetwork(ctx context.Context, host string, port int, com
 		return true, "사람이 이 대화 동안 허용함"
 	}
 	allow, reason := x.network.Decide(ctx, host, port, func() (bool, string) {
-		if l.currentMode() != "default" { // With full leave only a command that changes nothing is in a sandbox.
+		for mode := l.currentMode(); mode != "default"; { // With full leave only a command that changes nothing is in a sandbox.
 			work, err := l.turnWords()
 			if err != nil {
 				return false, err.Error()
 			}
-			return l.actionJudge(false).Network(ctx, work, commands, host, port)
+			allow, reason := l.actionJudge(false).Network(ctx, work, commands, host, port)
+			was := mode
+			if mode = l.currentMode(); !allow || mode == was { // The person may have changed it while the judge looked.
+				return allow, reason
+			}
 		}
 		p := Pending{Kind: "permission", ID: rand.Text(), Action: "web", Tool: "network", Target: host, Summary: fmt.Sprintf("%s:%d\n%s", host, port, strings.Join(commands, "\n"))}
 		out, err := l.ask(ctx, &p)
@@ -104,7 +108,7 @@ func (l *live) turnWords() (string, error) {
 }
 
 func (l *live) permitMCP(ctx context.Context, p Pending, args json.RawMessage) (string, error) {
-	mode := l.currentMode()
+	mode := l.under.mode
 	d, err := l.decision(p, mode)
 	if err != nil {
 		return "", err

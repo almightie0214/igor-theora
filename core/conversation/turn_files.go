@@ -70,6 +70,9 @@ func (x *executor) writeTurnFile(path string, create bool, write func(string) er
 	if err := l.backupTurn(x.callCtx); err != nil {
 		return err
 	}
+	if err := l.stillLet(); err != nil {
+		return err
+	}
 	if create {
 		name := path
 		if !filepath.IsAbs(name) {
@@ -83,8 +86,16 @@ func (x *executor) writeTurnFile(path string, create bool, write func(string) er
 	if !l.fileTurn {
 		return write(path)
 	}
+	return l.writeSaved(path, write)
+}
+
+// writeSaved keeps the file as it was before the turn's first change to it.
+func (l *live) writeSaved(path string, write func(string) error) error {
 	l.projects.Lock()
 	defer l.projects.Unlock()
+	if err := l.stillLet(); err != nil {
+		return err
+	}
 	dest, err := turnFilePath(l.c.Repo, path)
 	if err != nil {
 		return err

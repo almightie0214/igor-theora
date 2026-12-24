@@ -58,8 +58,8 @@ func (x *executor) acquire(ctx context.Context, p shellPlan) (*sandbox.Worker, f
 		return nil, nil, err
 	}
 	l := x.l
-	if l.currentMode() != p.mode {
-		return nil, nil, errBoundaryChanged
+	if err := l.stillLet(); err != nil {
+		return nil, nil, err
 	}
 	if err := x.prepareDir(ctx, p); err != nil {
 		return nil, nil, err
@@ -77,7 +77,7 @@ func (x *executor) acquire(ctx context.Context, p shellPlan) (*sandbox.Worker, f
 			return nil, nil, err
 		}
 		l.mu.Lock()
-		if l.mode != p.mode || ctx.Err() != nil || x.life.Err() != nil {
+		if l.boundsLocked() != l.under || ctx.Err() != nil || x.life.Err() != nil {
 			l.mu.Unlock()
 			x.closeWorkers(next)
 			return nil, nil, errBoundaryChanged

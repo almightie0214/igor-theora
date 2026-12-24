@@ -52,6 +52,7 @@ type Pending struct {
 	fixed     bool // the person answers this one each time
 	change    func(context.Context) *linediff.Change
 	attached  []store.WordFile // files for the answer, which wait with the drafts until the question closes
+	under     *bounds          // of the call at work: what the person answers, they answer under the bounds of then
 }
 type Answer struct {
 	Controls json.RawMessage             `json:"controls,omitempty"`
@@ -223,6 +224,9 @@ func (l *live) answerPermission(p *Pending, a Answer) error {
 		}
 	default:
 		return lang.Errorf("알 수 없는 권한 답")
+	}
+	if p.under != nil {
+		*p.under = l.boundsLocked()
 	}
 	return l.finishAsk(a.Decision, map[string]any{"reason": a.Reason, "rule": a.Rule}, askResult{text: output})
 }

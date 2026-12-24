@@ -122,7 +122,7 @@ func (l *live) writeScope(plan shellPlan) (writeScope, bool) {
 }
 
 func (l *live) permitShell(ctx context.Context, p Pending) (string, error) {
-	mode := l.currentMode()
+	mode := l.under.mode
 	plan, d, unplanned := l.shellPlan(ctx, p, mode)
 	var kept *store.Allowance
 	scope, expand := l.writeScope(plan)
@@ -199,7 +199,7 @@ func (l *live) confirmShell(ctx context.Context, p Pending, plan shellPlan, d pe
 			return out, err
 		}
 	}
-	now, check, err := l.shellPlan(ctx, p, plan.mode)
+	now, check, err := l.shellPlan(ctx, p, l.under.mode)
 	if err != nil || now != plan || changedBoundary(d, check) || check.Effect == "ask" && effect != "ask" {
 		return "error: " + errBoundaryChanged.Error(), nil
 	}
