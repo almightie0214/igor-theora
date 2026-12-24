@@ -10,6 +10,9 @@ import (
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
+// ErrStalled ends a program that reads and writes nothing for too long.
+var ErrStalled = lang.Errorf("입출력 진전 없음")
+
 type ManagedExit struct{ Err, Cleanup error }
 
 // StartManaged runs a host program, not an srt worker. Use the same atomic
@@ -51,7 +54,7 @@ func StartManaged(ctx context.Context, cmd *exec.Cmd, stall time.Duration, busy 
 					break loop
 				}
 				if stuck {
-					cause = lang.Errorf("CLI 입출력 진전 없음")
+					cause = ErrStalled
 					break loop
 				}
 			}

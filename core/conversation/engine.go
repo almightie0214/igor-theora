@@ -44,8 +44,10 @@ type Options struct {
 	JobsChanged     func(id string) // a background command of the conversation started or ended
 	// TerminalsChanged tells that a shell tab of the conversation opened or ended.
 	TerminalsChanged func(id string)
-	// FilesChanged tells that a person changed files of the conversation's project here.
-	FilesChanged   func(id string)
+	// FilesChanged tells that a person changed files of a project here, or what is staged of them.
+	FilesChanged func(repo string)
+	// CommitLine tells the last line that the commit under way in a project printed.
+	CommitLine     func(repo, line string)
 	CleanupChanged func()
 	Listed         func() // what the lists show of a conversation changed without an event
 	TaskStatus     func(context.Context, string) (string, error)
@@ -97,6 +99,7 @@ type Engine struct {
 	attention   map[string]Attention // what each live item was last told to show
 	alarm       *time.Timer          // for the conversation put off until the earliest time
 	idleSeconds atomic.Int64
+	commits     commits
 	jobSeq      atomic.Uint64 // numbers background commands across sessions
 }
 type live struct {

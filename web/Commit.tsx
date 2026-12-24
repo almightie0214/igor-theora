@@ -1,0 +1,76 @@
+import { useRef, useState } from 'react'
+import { act } from './actions'
+import { conversationEndpoint, request } from './api'
+import { BranchPick } from './BranchPick'
+import type { NextCommit } from './comparison'
+import { Icon, IconButton } from './icons'
+import { dropPreference, readPreference, savePreference } from './layout'
+import { openUnder } from './PointMenu'
+import { useCommitLine } from './projectEvents'
+import { hideSecrets, withSecrets } from './Secret'
+import { say } from './text'
+import { toast, toastFailure } from './Toast'
+
+/** GET /api/conversations/{id}/commit: the one before, without an id when there is none. */
+interface LastCommit { id: string; message: string; pushed: boolean }
+
+/** Commits what is staged, or without any of it all, as the person's own Git would. Words that nobody has read are never committed. */
+export function Commit({conversation, repo, next}: {conversation: string; repo: string; next: NextCommit}) {
+  const draft = 'theora.commit.' + repo, base = conversationEndpoint(conversation) + '/commit'
+  const [message, setMessage] = useState(() => readPreference(draft) ?? ''), [amended, setAmended] = useState<LastCommit>()
+  const [doing, setDoing] = useState<'' | 'write' | 'commit'>(''), box = useRef<HTMLTextAreaElement>(null)
+  const line = useCommitLine(repo, next.running), running = doing === 'commit' || line !== undefined, busy = running || !!doing
+  const count = next.staged || next.files, ready = !busy && (count > 0 || !!amended)
+  function type(words: string) {
+    setMessage(words)
+    if (words) savePreference(draft, words); else dropPreference(draft)
+  }
+  async function write() {
+    const was = message
+    setDoing('write')
+    try {
+      const {text} = await request<{text: string}>(base + '/message', {amend: !!amended})
+      type(text)
+      if (was.trim()) toast(say('커밋 메시지를 새로 썼습니다'), () => type(was))
+      box.current?.focus()
+    } catch (e) { toastFailure(e) }
+    finally { setDoing('') }
+  }
+  async function commit() {
+    if (!ready) return
+    if (!message.trim()) return write()
+    setDoing('commit')
+    try {
+      const end = await request<{id?: string; title?: string; stopped?: boolean}>(base, {message, sum: next.sum, amend: !!amended})
+      if (end.id) {
+        type('')
+        setAmended(undefined)
+        toast(say('커밋했습니다 · {id} {title}', {id: end.id, title: end.title ?? ''}))
+      } else if (end.stopped) toast(say('커밋을 멈췄습니다'))
+    } catch (e) { toastFailure(e) }
+    finally { setDoing('') }
+  }
+  const stop = () => request(base + '/stop', {}).catch(toastFailure)
+  async function others(pressed: Element) {
+    const last = await request<LastCommit>(base), off = !last.id ? say('아직 커밋이 없습니다') : last.pushed ? say('직전 커밋이 원격에 이미 있어 고칠 수 없습니다') : ''
+    openUnder(pressed, say('다르게 커밋'), [[{name: say('직전 커밋에 덧붙이기'), icon: 'commit', chosen: !!amended, off: !!off, run: () => {
+      setAmended(amended ? undefined : last)
+      if (!amended && !message.trim()) type(last.message)
+      else if (amended && message === amended.message) type('')
+    }}]], off || undefined)
+  }
+  return <section className="commit" aria-label={say('커밋')}>
+    <div className="crow"><BranchPick repo={repo} branch={next.branch}/><span className="gap"/>
+      {running ? <><span className="dim said" role="status">{hideSecrets(line || say('커밋하는 중…'))}</span><IconButton name="stop" label={say('커밋 멈추기')} onClick={() => void stop()}/></>
+        : next.staged > 0 && <span className="dim">{say('스테이지에 파일 {n}개', {n: next.staged})}</span>}</div>
+    {next.failed && !running && <pre className="hook" role="alert">{withSecrets(next.failed)}</pre>}
+    <div className="cmsg"><textarea ref={box} rows={2} value={message} readOnly={busy} placeholder={say('커밋 메시지')} aria-label={say('커밋 메시지')} spellCheck={false} onChange={e => type(e.target.value)} onKeyDown={e => {
+      if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void commit() }
+      else if (e.key === 'Escape') { e.preventDefault(); act('box') }
+    }}/><IconButton name="write" label={say('메시지 써 주기')} className={doing === 'write' ? 'pulse' : ''} aria-busy={doing === 'write'} disabled={busy || !count && !amended} onClick={() => void write()}/></div>
+    <div className="crow"><span className="gap"/><div className="nbtn">
+      <button type="button" className="btn" aria-disabled={!ready} title={say('커밋 · {keys}', {keys: 'Ctrl+Enter'})} onClick={() => void commit()}>{amended ? say('직전 커밋에 덧붙이기') : next.staged ? say('커밋({n}개)', {n: count}) : say('모두 커밋({n}개)', {n: count})}</button>
+      <button type="button" className="btn" aria-disabled={busy} aria-label={say('다르게 커밋')} title={say('다르게 커밋')} aria-haspopup="menu" onClick={e => { if (!busy) void others(e.currentTarget).catch(toastFailure) }}><Icon name="down"/></button></div></div>
+  </section>
+}

@@ -19,3 +19,7 @@ export function readPreference(key: string) {
 export function savePreference(key: string, value: string) {
   try { localStorage.setItem(key, value) } catch { /* Keep the setting for this visit. */ }
 }
+
+export function dropPreference(key: string) {
+  try { localStorage.removeItem(key) } catch { /* It was not kept. */ }
+}

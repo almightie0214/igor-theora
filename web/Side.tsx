@@ -20,6 +20,7 @@ import { LoadingChat } from './Loading'
 import { Leads, openHere, useLeads, type Shells } from './open'
 import { ErrorBand } from './Panel'
 import { Pane, type PaneProps } from './Panes'
+import { useFilesChanged } from './projectEvents'
 import type { Screen } from './route'
 import { rowOf } from './RowMenu'
 import { canWait, isIdle, type useRows } from './rows'
@@ -113,7 +114,7 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   const {phone, now, tasks: allTasks, attention, rows} = around, used = !useContext(Under)
   const conv = route.conversation
   const root = useRef<HTMLElement>(null)
-  const {view, error, live, commandOutput, refresh: refreshChat, version, agentsVersion, terminalsVersion, filesChanged} = useChat(conv)
+  const {view, error, live, commandOutput, refresh: refreshChat, version, agentsVersion, terminalsVersion} = useChat(conv), filesChanged = useFilesChanged(view?.repo ?? '')
   const {front, low, choosing} = panel, openTask = front?.id ?? '', lowTask = low?.id ?? ''
   const detail = useDetail(openTask, around), lowDetail = useDetail(lowTask, around)
   // Without a conversation the side itself is a Task.

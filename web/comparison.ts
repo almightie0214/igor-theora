@@ -9,15 +9,31 @@ export interface ChangedFile {
   made?: boolean
   /** Names what both sides hold: another one as soon as either changes. */
   sum: string
+  /** That the next commit holds something of it: all there is now, or less. Another blob as soon as it holds more or less. */
+  staged?: {all: boolean; blob: string}
 }
-/** What happened to it. `total` counts the lines it has now. */
-export interface FileChange extends ChangedFile { patch: string; truncated?: boolean; total: number }
+/** Names a file as it is, and what of it is staged. */
+export const stateOf = ({sum, staged}: ChangedFile) => sum + (staged ? ' ' + staged.blob : '')
+/** What happened to it. `total` counts the lines it has now, and `hunks` tells which of them the next commit holds as they are. */
+export interface FileChange extends ChangedFile { patch: string; truncated?: boolean; total: number; hunks?: number[] }
+/** What a commit would hold now: what is staged, or without any of it all. */
+export interface NextCommit {
+  branch: string; files: number; staged: number; sum: string
+  /** What the commit under way said last. */
+  running?: string
+  /** Why the last one did not go through. */
+  failed?: string
+}
+/** A conversation or a Task that a model works on. */
+export interface AtWork { id: string; title: string }
 /** GET /api/projects/git: nothing of a project that is in no repository. */
 export interface ProjectGit {
   branch: string; commit: string; branches: string[]; remotes: string[]; base?: string
   commits: {id: string; title: string; at: string}[]
   /** How many files are not committed, and of how many something is staged. */
   work: number; staged: number
+  /** What a model works on there. The branch stays as long as there is some. */
+  busy?: AtWork[]
 }
 
 /** Names what a comparison is of. The server reads the same words: Engine.difference. */

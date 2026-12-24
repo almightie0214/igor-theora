@@ -4,7 +4,8 @@ import { conversationEndpoint } from './api'
 import { copyPatch, FileRow } from './ChangedFile'
 import './changes.css'
 import { Counts } from './Changes'
-import { asideOf, inPatch, type ChangedFile } from './comparison'
+import { Commit } from './Commit'
+import { asideOf, inPatch, stateOf, type ChangedFile, type NextCommit } from './comparison'
 import { ChangesHead } from './ChangesHead'
 import type { AddComment, LineHit } from './Code'
 import type { View } from './conversation'
@@ -36,7 +37,7 @@ export function ConversationChanges({view, conversation, range, file: asked, hit
   choose: (range: string) => void; openFile: (path: string) => void; commented: Set<string>; add: AddComment; mention: (words: string) => void
 }) {
   const address = conversationEndpoint(conversation) + '/diff?' + new URLSearchParams({range})
-  const read = useRead<{files: ChangedFile[]}>(address, version), files = read?.data?.files ?? none
+  const read = useRead<{files: ChangedFile[]; next?: NextCommit}>(address, version), files = read?.data?.files ?? none
   const [folds, setFolds] = useKept<Record<string, boolean>>('changes ' + address, {}), [tree, setTree] = useKept('tree of changes ' + conversation, false)
   const {list, main, aside} = useMemo(() => arrange(files, tree), [files, tree])
   // Whether there are many is settled when they are first seen, so that one more does not fold the rest.
@@ -66,14 +67,15 @@ export function ConversationChanges({view, conversation, range, file: asked, hit
   const [words, find] = useState<string>(), wanted = words?.trim() ?? ''
   const shown = list.filter(f => { const kind = asideOf(f); return !kind || isShown(kind) })
   const known = useFileChanges(address, wanted ? list.filter(inPatch) : shown, path => !!wanted || isOpen(files.find(f => f.path === path)!))
-  const {count, at, hit: found, step} = useChangeFind(box, list, known, wanted, open), looking = !!wanted && list.some(f => inPatch(f) && known[f.path]?.sum !== f.sum)
+  const {count, at, hit: found, step} = useChangeFind(box, list, known, wanted, open), looking = !!wanted && list.some(f => inPatch(f) && known[f.path]?.state !== stateOf(f))
   const hunk = useHunks(box, open), look = () => find(words ?? '')
   useActions({findChange: look, nextHunk: () => hunk(1), prevHunk: () => hunk(-1)})
   useAsked(box, address, asked, !hit?.line && !!files.length && shown.every(f => !isOpen(f) || !!known[f.path]))
 
-  const {here} = useContext(Leads).files ?? {}, foldAll = (on: boolean) => setFolds(Object.fromEntries([...list.map(f => f.path), '#tests', '#made'].map(key => [key, on])))
+  const {here} = useContext(Leads).files ?? {}, tool = useRead<{tool: string}>(here && range === 'work' ? conversationEndpoint(conversation) + '/diff-tool' : '', 0)?.data?.tool
+  const foldAll = (on: boolean) => setFolds(Object.fromEntries([...list.map(f => f.path), '#tests', '#made'].map(key => [key, on])))
   const row = (file: ChangedFile, flat = false) => <FileRow key={address + file.path} file={file} known={known[file.path]} open={isOpen(file)} flat={flat} hit={file.path === asked ? hit : undefined}
-    toggle={() => setFolds({...folds, [file.path]: !isOpen(file)})} conversation={conversation} range={range} address={address} two={two} commented={commented} add={add} mention={mention} here={here} openFile={openFile}
+    toggle={() => setFolds({...folds, [file.path]: !isOpen(file)})} conversation={conversation} range={range} address={address} two={two} commented={commented} add={add} mention={mention} here={here} tool={tool} openFile={openFile}
     find={wanted ? {words: wanted, here: found?.path === file.path ? found : undefined} : undefined}/>
   return <div className="changes-view" ref={box}>
     <ChangesHead conversation={conversation} repo={view?.repo ?? ''} turns={view?.turns ?? []} range={range} files={files} choose={choose} two={two} toggleTwo={phone ? undefined : toggleTwo} tree={tree} toggleTree={() => setTree(!tree)} more={[
@@ -89,7 +91,9 @@ export function ConversationChanges({view, conversation, range, file: asked, hit
       {asides.map(([kind, name]) => aside[kind].length > 0 && <div key={kind}>
         <button type="button" className="bunch" aria-expanded={isShown(kind)} onClick={() => setFolds({...folds, ['#' + kind]: !isShown(kind)})}><Icon name={isShown(kind) ? 'down' : 'chev'}/>{name(aside[kind].length)}<Counts of={aside[kind]}/></button>
         {isShown(kind) && aside[kind].map(file => row(file))}</div>)}
-    </div></div>
+    </div>
+    {view && read?.data?.next && <Commit conversation={conversation} repo={view.repo} next={read.data.next}/>}
+  </div>
 }
 
 /** Brings the file that was asked for into sight, once: again as long as what is over it is still being read, until the person moves. */

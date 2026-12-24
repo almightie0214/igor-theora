@@ -113,6 +113,9 @@ export const openHere = (conversation: string, path: string, by: Here | 'folder'
     if (done.as !== as) toast(say('편집기로 열 수 없는 파일이라 탐색기에서 고르기만 합니다') + ' · ' + base(path))
   }, e => toastFailure(new Error(say('열 수 없음 · {error}', {error: errorText(e)}))))
 }
+/** Shows what changed in a file since the last commit in the program that the person's Git compares with. */
+export const compareOutside = (conversation: string, path: string) =>
+  request(conversationEndpoint(conversation) + '/reveal', {path, as: 'compare'}).catch(e => toastFailure(new Error(say('열 수 없음 · {error}', {error: errorText(e)}))))
 /** Copies the path of a file on the computer that has it. */
 export const copyPath = (endpoint: string, path: string) =>
   copyLater(request<{path: string}>(endpoint + '/file-path?' + new URLSearchParams({path})).then(file => file.path))

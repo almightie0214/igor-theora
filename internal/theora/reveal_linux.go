@@ -24,6 +24,8 @@ func openFolder(path string) error      { return start("xdg-open", path) }
 func openProgram(path string) error     { return start("xdg-open", path) }
 func openAddress(href string) error     { return start("xdg-open", href) }
 
+func openCommand(program string, args []string) error { return start(program, args...) }
+
 func openText(path string) error {
 	program := opener("text/plain")
 	if program == "" {

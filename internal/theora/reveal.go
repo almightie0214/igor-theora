@@ -30,7 +30,8 @@ func (a *consoleAPI) filePath(r *http.Request) (any, error) {
 }
 
 // revealFile opens a file or a folder outside the console: a folder and what cannot be opened in the
-// file manager, text in the person's editor, another file in its own program. It answers which it was.
+// file manager, text in the person's editor, another file in its own program, or its change in the one that
+// their Git compares with. It answers which it was.
 func (a *consoleAPI) revealFile(r *http.Request) (any, error) {
 	if r.Host != a.addr {
 		return nil, &apiError{403, lang.Errorf("원격에서는 이 PC의 프로그램을 열 수 없음")}
@@ -41,6 +42,13 @@ func (a *consoleAPI) revealFile(r *http.Request) (any, error) {
 	}
 	if err := decode(r, &body, 1<<20); err != nil {
 		return nil, err
+	}
+	if body.As == "compare" {
+		git, args, err := a.conversations.CompareOutside(r.Context(), r.PathValue("id"), body.Path)
+		if err == nil {
+			err = openCommand(git, args)
+		}
+		return map[string]string{"as": body.As}, clientError(err)
 	}
 	if !slices.Contains([]string{"folder", "editor", "program"}, body.As) {
 		return nil, &apiError{400, lang.Errorf("알 수 없는 여는 방법: %q", body.As)}

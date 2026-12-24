@@ -1,0 +1,103 @@
+package theora
+
+import (
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+
+	"github.com/almightie0214/igor-theora/core/conversation"
+	"github.com/almightie0214/igor-theora/core/lang"
+)
+
+// commitRoutes are what a person does with the Git of a project.
+func (a *consoleAPI) commitRoutes(mux *http.ServeMux) {
+	for route, fn := range map[string]endpoint{
+		"POST /api/conversations/{id}/discard": a.look(a.discardChange),
+		"GET /api/conversations/{id}/undo": a.look(func(r *http.Request) (any, error) {
+			list, err := a.conversations.Undos(r.PathValue("id"))
+			return map[string]any{"undos": list}, err
+		}),
+		"POST /api/conversations/{id}/undo/{n}": a.look(a.undoDiscard),
+		"POST /api/conversations/{id}/stage": a.look(func(r *http.Request) (any, error) {
+			var b conversation.Staging
+			if err := decode(r, &b, 64<<10); err != nil {
+				return nil, err
+			}
+			return map[string]bool{"ok": true}, movedError(a.conversations.Stage(r.Context(), r.PathValue("id"), b))
+		}),
+		"GET /api/conversations/{id}/commit": a.look(func(r *http.Request) (any, error) {
+			last, err := a.conversations.LastCommit(r.Context(), r.PathValue("id"))
+			return last, clientError(err)
+		}),
+		"POST /api/conversations/{id}/commit": a.look(func(r *http.Request) (any, error) {
+			var b conversation.CommitWish
+			if err := decode(r, &b, 256<<10); err != nil {
+				return nil, err
+			}
+			end, err := a.conversations.Commit(r.Context(), r.PathValue("id"), b)
+			return end, movedError(err)
+		}),
+		"POST /api/conversations/{id}/commit/stop": a.look(func(r *http.Request) (any, error) {
+			return okResult(a.conversations.StopCommit(r.PathValue("id")))
+		}),
+		"POST /api/conversations/{id}/commit/message": a.look(func(r *http.Request) (any, error) {
+			var b struct {
+				Amend bool `json:"amend"`
+			}
+			if err := decode(r, &b, 1<<10); err != nil {
+				return nil, err
+			}
+			text, err := a.conversations.CommitMessage(r.Context(), r.PathValue("id"), b.Amend)
+			return map[string]string{"text": text}, clientError(err)
+		}),
+		"GET /api/conversations/{id}/diff-tool": a.look(func(r *http.Request) (any, error) {
+			name, err := a.conversations.DiffTool(r.Context(), r.PathValue("id"))
+			return map[string]string{"tool": name}, clientError(err)
+		}),
+		"POST /api/projects/branch": a.switchBranch,
+	} {
+		mux.HandleFunc(route, a.jsonHandler(fn))
+	}
+}
+
+func (a *consoleAPI) switchBranch(r *http.Request) (any, error) {
+	var b struct {
+		Repo   string `json:"repo"`
+		Name   string `json:"name"`
+		Create bool   `json:"create"`
+	}
+	if err := decode(r, &b, 64<<10); err != nil {
+		return nil, err
+	}
+	if !filepath.IsAbs(b.Repo) {
+		return nil, &apiError{400, lang.Errorf("프로젝트 절대 경로가 필요함")}
+	}
+	busy, err := a.conversations.SwitchBranch(r.Context(), b.Repo, b.Name, b.Create)
+	return map[string]any{"busy": busy}, clientError(err)
+}
+
+func (a *consoleAPI) discardChange(r *http.Request) (any, error) {
+	var b conversation.Discard
+	if err := decode(r, &b, 64<<10); err != nil {
+		return nil, err
+	}
+	n, err := a.conversations.Discard(r.Context(), r.PathValue("id"), b)
+	return map[string]int{"undo": n}, movedError(err)
+}
+func (a *consoleAPI) undoDiscard(r *http.Request) (any, error) {
+	n, err := strconv.Atoi(r.PathValue("n"))
+	if err != nil {
+		return nil, os.ErrNotExist
+	}
+	return map[string]bool{"ok": true}, movedError(a.conversations.Undo(r.Context(), r.PathValue("id"), n))
+}
+
+// movedError tells a screen that its files are no longer what it shows apart from what cannot be done.
+func movedError(err error) error {
+	if errors.Is(err, conversation.ErrStale) || errors.Is(err, conversation.ErrChangedAgain) || errors.Is(err, conversation.ErrChangedSinceUndo) {
+		return &apiError{409, err}
+	}
+	return clientError(err)
+}

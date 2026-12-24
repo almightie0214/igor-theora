@@ -28,6 +28,10 @@ func openFileManager(path string) error {
 // The separator keeps a program of the same name from being meant.
 func openFolder(path string) error { return shellOpen(strings.TrimRight(path, `\`)+`\`, "") }
 
+func openCommand(program string, args []string) error {
+	return shellOpen(program, windows.ComposeCommandLine(args))
+}
+
 func openProgram(path string) error { return shellOpen(path, "") }
 
 func openAddress(href string) error { return shellOpen(href, "") }

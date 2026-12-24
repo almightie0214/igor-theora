@@ -5,9 +5,9 @@ import { useFloating, useMenu, type Point } from './menu'
 import { toastFailure } from './Toast'
 
 /** A line of a menu, with what stands at its end. */
-export interface Line { name: string; icon?: Shape; side?: ReactNode; chosen?: boolean; /** Another menu can open where this one was. */ run: (at: Point) => unknown }
+export interface Line { name: string; icon?: Shape; side?: ReactNode; chosen?: boolean; /** It cannot be taken now. The note says why. */ off?: boolean; /** Another menu can open where this one was. */ run: (at: Point) => unknown }
 
-export const MenuLine = ({name, icon, side, chosen, press}: Omit<Line, 'run'> & {press: () => void}) => <button type="button" role={chosen === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={chosen} onClick={press}>
+export const MenuLine = ({name, icon, side, chosen, off, press}: Omit<Line, 'run'> & {press: () => void}) => <button type="button" role={chosen === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={chosen} disabled={off} onClick={press}>
   {icon ? <Icon name={icon}/> : <svg className="i" width="16" height="16"/>}<span className="tt">{name}</span>{(side || chosen) && <span className="r">{side}{chosen && <Icon name="check"/>}</span>}</button>
 
 interface Open { /** Another one each time, also in the same place. */ n: number; name: string; at: Point; groups: Line[][]; note?: string }

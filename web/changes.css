@@ -11,6 +11,12 @@
 .dh > .dim { flex: none; font-size: 12px; }
 .dn { display: flex; align-items: center; flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; color: var(--ink); font: 12px var(--mono); text-align: left; white-space: nowrap; cursor: pointer; }
 .dn svg.i { flex: none; width: 12px; height: 12px; margin: 0 5px 0 4px; color: var(--muted); }
+.stg { display: grid; flex: none; place-items: center; align-self: stretch; width: 28px; padding: 0; border: 0; background: none; cursor: pointer; }
+.stg > span { display: grid; place-items: center; width: 16px; height: 16px; box-sizing: border-box; border: 1.5px solid var(--line-strong); border-radius: 4px; background: var(--raised); color: var(--on-accent); }
+.stg[aria-checked=true] > span { border-color: var(--accent); background: var(--accent); }
+.stg[aria-checked=mixed] > span { border-color: var(--accent); background: linear-gradient(var(--accent), var(--accent)) center/8px 2px no-repeat, var(--raised); }
+.stg svg.i { width: 11px; height: 11px; stroke-width: 3; }
+.stg:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: -4px; border-radius: 6px; }
 .dn .dir, .dn b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .dn .dir { flex-shrink: 4; color: var(--muted); }
 .dn b { font-weight: 600; }
@@ -61,15 +67,17 @@
 .since .dh { background: var(--raised); }
 .since-note { margin: 0 0 10px; color: var(--soft); font-size: 13px; line-height: 1.55; }
 .since-sum { margin: 0 0 8px; font-size: 13px; }
-@media (hover: none) { .hkacts { opacity: 1; } }
+/* Where nothing hovers they stand over the hunk, not on it. */
+@media (hover: none), (max-width: 759.98px) { .hkacts { height: auto; opacity: 1; } .hkacts .btn { margin-bottom: 2px; } }
 @media (max-width: 759.98px) {
-  .hkacts { opacity: 1; }
   .hkacts .btn { height: 36px; }
   .chead { height: 48px; }
   .chead .qbtn { height: 44px; }
   .dh, .bunch { height: 44px; }
   .changed .dh .ib { width: 40px; min-width: 40px; height: 40px; }
   .dgap { height: 36px; }
+  .stg { width: 40px; }
+  .stg > span { width: 20px; height: 20px; }
   .changes-view > .tfind { margin: 4px 6px; height: 44px; }
   .changes-view > .tfind input { flex: 1; min-width: 0; font-size: 16px; }
 }

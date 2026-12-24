@@ -95,7 +95,7 @@ func (e *Engine) takeBack(ctx context.Context, c store.Conversation, s fileSides
 	var index projectIndex
 	if s.staged != nil {
 		if index, err = openIndex(project); err == nil {
-			err = index.unstage(ctx, s, hunk, &record)
+			err = errors.Join(e.commits.free(index), index.unstage(ctx, s, hunk, &record))
 		}
 		if err != nil {
 			return 0, err
@@ -180,23 +180,23 @@ func (s fileSides) without(ctx context.Context, now string, hunk *int) ([]byte, 
 	if err != nil {
 		return nil, err
 	}
-	runs, err := s.runs(hunk)
+	hunks, err := s.hunks(hunk)
 	if err != nil {
 		return nil, err
 	}
 	places, lines := placesOf(kept), slices.Collect(strings.Lines(now))
-	for _, r := range slices.Backward(runs) {
+	for _, r := range slices.Backward(runsOf(s.lines, hunks, '+')) {
 		from, err := r.find(places, len(lines))
 		if err != nil {
 			return nil, err
 		}
-		old := slices.Clone(r.old)
+		old := r.lines
 		for i, line := range old {
 			if text, ok := strings.CutSuffix(line, "\n"); ok && end != "" {
 				old[i] = strings.TrimSuffix(text, "\r") + end
 			}
 		}
-		lines = slices.Replace(lines, from, from+r.count, old...)
+		lines = slices.Replace(lines, from, from+r.to-r.from, old...)
 	}
 	// A line that was the last may have none of its own.
 	for i := range len(lines) - 1 {
@@ -212,50 +212,56 @@ func crlf(text string) bool {
 	return strings.HasSuffix(line, "\r")
 }
 
-// changeRun is a run of lines of a change: count lines from at on, in the file after it, came in place of the old ones.
-type changeRun struct {
-	at, count int
-	old       []string
+// lineRun is a run of lines of a change: the lines from..to of one side stand in place of others on the other side.
+type lineRun struct {
+	from, to int
+	lines    []string // the others
 }
 
-// runs lists the runs of one hunk, or of all.
-func (s fileSides) runs(hunk *int) ([]changeRun, error) {
-	hunks := linediff.Hunks(s.lines, hunkLines)
-	if hunk != nil {
-		if *hunk < 0 || *hunk >= len(hunks) {
-			return nil, ErrStale
-		}
-		hunks = hunks[*hunk : *hunk+1]
-	}
-	var runs []changeRun
+// runsOf lists the runs of some hunks, by the lines of the side that has the marked ones: '+' after the change, '-' before it.
+func runsOf(lines []linediff.Line, hunks [][2]int, side byte) (runs []lineRun) {
 	at, open := 0, false
-	for i, l := range s.lines {
+	for i, l := range lines {
 		if l.Kind == ' ' {
 			at, open = at+1, false
 			continue
 		}
 		if slices.ContainsFunc(hunks, func(h [2]int) bool { return i >= h[0] && i < h[1] }) {
 			if !open {
-				runs, open = append(runs, changeRun{at: at}), true
+				runs, open = append(runs, lineRun{from: at, to: at}), true
 			}
 			r := &runs[len(runs)-1]
-			if l.Kind == '-' {
-				r.old = append(r.old, l.Text)
+			if l.Kind == side {
+				r.to++
 			} else {
-				r.count++
+				r.lines = append(r.lines, l.Text)
 			}
 		}
-		if l.Kind == '+' {
+		if l.Kind == side {
 			at++
 		}
 	}
-	return runs, nil
+	return runs
+}
+
+// hunks gives one hunk of a file, or all.
+func (f fileLines) hunks(hunk *int) ([][2]int, error) {
+	all := linediff.Hunks(f.lines, hunkLines)
+	if hunk == nil {
+		return all, nil
+	}
+	if *hunk < 0 || *hunk >= len(all) {
+		return nil, ErrStale
+	}
+	return all[*hunk : *hunk+1], nil
 }
 
 // line tells where a hunk begins to change the file, counted from 1.
 func (s fileSides) line(hunk *int) int {
-	if runs, err := s.runs(hunk); hunk != nil && err == nil && len(runs) > 0 {
-		return runs[0].at + 1
+	if hunks, err := s.hunks(hunk); hunk != nil && err == nil {
+		if runs := runsOf(s.lines, hunks, '+'); len(runs) > 0 {
+			return runs[0].from + 1
+		}
 	}
 	return 0
 }
@@ -279,25 +285,25 @@ func placesOf(kept []linediff.Line) []int {
 }
 
 // find tells where the lines of a run stand now, together and as they were.
-func (r changeRun) find(places []int, lines int) (int, error) {
-	again := func(i int) error { return lang.Errorf("%d번째 줄은 %w", r.at+i+1, ErrChangedAgain) }
-	for i := range r.count {
-		if p := places[r.at+i]; p < 0 || p != places[r.at]+i {
+func (r lineRun) find(places []int, lines int) (int, error) {
+	again := func(i int) error { return lang.Errorf("%d번째 줄은 %w", r.from+i+1, ErrChangedAgain) }
+	for i := range r.to - r.from {
+		if p := places[r.from+i]; p < 0 || p != places[r.from]+i {
 			return 0, again(i)
 		}
 	}
-	if r.count > 0 {
-		return places[r.at], nil
+	if r.to > r.from {
+		return places[r.from], nil
 	}
 	// Lines that went leave a place between two that must still be side by side.
 	from, to := 0, lines
-	if r.at > 0 {
-		from = places[r.at-1] + 1
+	if r.from > 0 {
+		from = places[r.from-1] + 1
 	}
-	if r.at < len(places) {
-		to = places[r.at]
+	if r.from < len(places) {
+		to = places[r.from]
 	}
-	if from != to || r.at > 0 && from == 0 {
+	if from != to || r.from > 0 && from == 0 {
 		return 0, again(0)
 	}
 	return from, nil
@@ -305,8 +311,6 @@ func (r changeRun) find(places []int, lines int) (int, error) {
 
 // changedFiles tells the screens of a conversation that a person changed its files here, and the lists what it changed so far.
 func (e *Engine) changedFiles(ctx context.Context, c store.Conversation) {
-	if e.FilesChanged != nil {
-		e.FilesChanged(c.ID)
-	}
+	e.FilesChanged(c.Repo)
 	e.left(ctx, c, true)
 }

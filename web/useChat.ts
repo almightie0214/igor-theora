@@ -9,7 +9,6 @@ export function useChat(id: string) {
   const [version, setVersion] = useState(0)
   const [agentsVersion, setAgentsVersion] = useState(0)
   const [terminalsVersion, setTerminalsVersion] = useState(0)
-  const [filesChanged, setFilesChanged] = useState(0)
   const [commandOutput, setCommandOutput] = useState('')
   const [live, setLive] = useState<StreamPart[]>()
   const revision = useRef(0), outputRevision = useRef(0)
@@ -47,10 +46,9 @@ export function useChat(id: string) {
       },
       agents: (changed, background) => { if (background) refresh(); if (background || tasks.current.some(task => changed.has(task))) setAgentsVersion(v => v + 1) },
       terminals: () => setTerminalsVersion(v => v + 1),
-      files: () => setFilesChanged(v => v + 1),
       broken: () => { recoverStream.current = true },
     })
     return () => { clearTimeout(recoveryTimer.current); leave() }
   }, [id])
-  return {view, error: chat?.error, live: live ?? view?.stream ?? [], commandOutput, refresh, version, agentsVersion, terminalsVersion, filesChanged}
+  return {view, error: chat?.error, live: live ?? view?.stream ?? [], commandOutput, refresh, version, agentsVersion, terminalsVersion}
 }

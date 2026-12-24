@@ -84,6 +84,8 @@ type ChangedFile struct {
 	Made    bool   `json:"made,omitzero"`    // it says that a program wrote it
 	// Sum names what both sides hold. It is another one as soon as either changes.
 	Sum string `json:"sum"`
+	// Staged is what of it the next commit holds, among those that are not committed.
+	Staged *FileStage `json:"staged,omitempty"`
 }
 
 // sumOf names both sides of a change by their modes and Git blobs, so that ranges with the same change agree.
@@ -105,6 +107,8 @@ type FileChange struct {
 	Patch     string `json:"patch"`
 	Truncated bool   `json:"truncated,omitzero"`
 	Total     int    `json:"total"` // the lines of the file after the change, or of one that is gone before it
+	// Hunks tells which of them the next commit holds as they are, in a file that it holds in part.
+	Hunks []int `json:"hunks,omitempty"`
 }
 
 // fileLines is a file of a comparison with every line of both sides.
@@ -112,6 +116,7 @@ type fileLines struct {
 	ChangedFile
 	mode  string // the change of its mode, as Git writes it
 	lines []linediff.Line
+	on    []int // the hunks that are staged
 }
 
 // difference compares two points of a project: turn backups, or what its Git knows.
@@ -179,6 +184,7 @@ func (e *Engine) FileChange(ctx context.Context, id, between, path string, whole
 		around, limit = len(f.lines), 0
 	}
 	out.ChangedFile = f.ChangedFile
+	out.Hunks = f.on
 	out.Patch, out.Truncated = linediff.Write(f.lines, around, limit)
 	out.Patch = f.mode + out.Patch
 	count := linediff.Count(f.lines)

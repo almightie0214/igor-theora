@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 
@@ -21,6 +22,8 @@ type ProjectGit struct {
 	Commits []Commit `json:"commits"`
 	Work    int      `json:"work"`   // files that are not committed
 	Staged  int      `json:"staged"` // of these, the ones with something staged
+	// Busy is what a model works on in the repository. Its branch stays as long as there is some.
+	Busy []AtWork `json:"busy,omitempty"`
 }
 
 type Commit struct {
@@ -36,7 +39,14 @@ func (e *Engine) ProjectGit(ctx context.Context, repo string) (ProjectGit, error
 	if err != nil {
 		return out, err
 	}
-	if top, err := gitTop(dir); err != nil || top == "" {
+	index, err := openIndex(dir)
+	if errors.Is(err, errNoRepository) {
+		return out, nil
+	}
+	if err == nil {
+		_, out.Busy, err = e.inRepository(index)
+	}
+	if err != nil {
 		return out, err
 	}
 	status, err := readProjectGit(ctx, dir, nil, "status", "--porcelain=v2", "--branch", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=dirty", "--", ".")
@@ -61,15 +71,21 @@ func (e *Engine) ProjectGit(ctx context.Context, repo string) (ProjectGit, error
 	if out.Commit == "" {
 		return out, nil
 	}
+	out.Commits, err = lastCommits(ctx, dir)
+	return out, err
+}
+
+func lastCommits(ctx context.Context, dir string) ([]Commit, error) {
+	list := []Commit{}
 	log, err := readProjectGit(ctx, dir, nil, "log", "-z", "--max-count=30", "--no-show-signature", "--format=%h%n%cI%n%s")
 	for entry := range strings.SplitSeq(string(log), "\x00") {
 		if parts := strings.SplitN(strings.TrimSpace(entry), "\n", 3); len(parts) == 3 {
-			out.Commits = append(out.Commits, Commit{ID: parts[0], At: parts[1], Title: parts[2]})
+			list = append(list, Commit{ID: parts[0], At: parts[1], Title: parts[2]})
 		} else if len(parts) == 2 {
-			out.Commits = append(out.Commits, Commit{ID: parts[0], At: parts[1]})
+			list = append(list, Commit{ID: parts[0], At: parts[1]})
 		}
 	}
-	return out, err
+	return list, err
 }
 
 // count reads one entry of git status: something about the branch, or a file that is not committed.

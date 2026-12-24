@@ -258,7 +258,10 @@ func gitTop(dir string) (string, error) {
 
 // readProjectGit reads what the project's Git says without writing to the repository.
 func readProjectGit(ctx context.Context, dir string, input *bytes.Buffer, args ...string) ([]byte, error) {
-	cmd, err := gitops.ProjectCommand(ctx, dir, append([]string{"-c", "core.fsmonitor=false", "--no-optional-locks"}, args...)...)
+	return projectGit(ctx, dir, input, append([]string{"--no-optional-locks"}, args...)...)
+}
+func projectGit(ctx context.Context, dir string, input *bytes.Buffer, args ...string) ([]byte, error) {
+	cmd, err := gitops.ProjectCommand(ctx, dir, append([]string{"-c", "core.fsmonitor=false"}, args...)...)
 	if err != nil {
 		return nil, err
 	}

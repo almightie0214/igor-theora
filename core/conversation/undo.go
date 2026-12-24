@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -174,7 +175,7 @@ func (e *Engine) bringBack(ctx context.Context, c store.Conversation, n int) err
 	if f.Staged != nil {
 		index, err := openIndex(project)
 		if err == nil {
-			err = index.restage(ctx, u.Path, f)
+			err = cmp.Or(e.commits.free(index), index.restage(ctx, u.Path, f))
 		}
 		if err != nil {
 			return lang.Errorf("파일은 되살렸고 스테이지에는 다시 올리지 못함: %w", err)

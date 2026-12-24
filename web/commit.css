@@ -1,0 +1,36 @@
+/* What is committed next, under the changes, and the branch it goes to. */
+.commit { flex: none; display: grid; gap: 6px; padding: 6px 10px 10px; border-top: 1px solid var(--line); background: var(--bg); }
+.crow { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 28px; font-size: 12px; }
+.crow .gap { flex: 1; }
+.crow .said { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
+.crow .branch { min-width: 40px; height: 28px; margin-left: -6px; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: var(--soft); font: 12px var(--mono); cursor: pointer; }
+.crow .branch:is(:hover, [aria-expanded=true]) { background: var(--hover); color: var(--ink); }
+button.branch .ell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.branch svg.i { flex: none; }
+button.branch.ctx { gap: 4px; }
+.cmsg { display: flex; align-items: flex-start; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--raised); }
+.cmsg:focus-within { border-color: var(--accent-fg); }
+.cmsg textarea { flex: 1; min-width: 0; min-height: 53px; max-height: min(30dvh, 220px); padding: 7px 10px; border: 0; outline: 0; background: none; color: var(--ink); font: 13px/1.5 var(--sans); resize: none; overflow-y: auto; field-sizing: content; }
+.cmsg .ib { flex: none; margin: 4px; }
+.cmsg .ib.pulse svg { animation: pulse 1s ease-in-out infinite alternate; }
+.frame pre.hook[role=alert] { color: var(--ink); }
+.hook { max-height: 160px; margin: 0; padding: 8px 10px; overflow: auto; border-radius: 8px; background: color-mix(in oklab, var(--err) 8%, var(--recess)); font: 12px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.nbtn { display: flex; gap: 1px; }
+.nbtn .btn { background: var(--sel); color: var(--ink); }
+.nbtn .btn[aria-disabled=true] { opacity: .5; cursor: default; }
+.nbtn .btn:first-child { border-radius: 6px 0 0 6px; }
+.nbtn .btn:last-child { padding: 0 5px; border-radius: 0 6px 6px 0; }
+.nbtn .btn svg.i { width: 13px; height: 13px; }
+.pick-pop.branches { width: min(360px, calc(100vw - 16px)); }
+.pick-pop.branches .pick-list { max-height: min(320px, calc(100dvh - 180px)); }
+.pick-pop.branches .hook { margin: 4px 8px 8px; }
+.at-work { padding: 12px 14px; font-size: 13px; line-height: 1.55; }
+.at-work p { margin: 4px 0 8px; color: var(--soft); }
+.at-work ul { margin: 0; padding: 0; list-style: none; }
+.at-work li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 759.98px) {
+  .commit { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+  .crow .branch, .nbtn .btn { height: 44px; }
+  .cmsg textarea { font-size: 16px; }
+  .cmsg .ib { width: 40px; min-width: 40px; height: 44px; margin: 0; }
+}

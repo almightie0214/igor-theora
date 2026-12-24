@@ -20,8 +20,9 @@ import { Permission } from './Permission'
 import { QuestionCard } from './Question'
 import { attachAll, hasWords, useDraft, type Draft, type DraftFile } from './draft'
 import { Pick } from './Pick'
-import { Branch } from './Branch'
+import { BranchPick } from './BranchPick'
 import { usePreferences, type Preferences } from './preferences'
+import { useFilesChanged } from './projectEvents'
 import { ChoiceList } from './SearchList'
 import { putLines, selectedWords } from './selection'
 import { Start } from './Start'
@@ -111,9 +112,10 @@ export function Composer({view,cli,project,projects,conversations,listed,account
   const [folded,setFolded] = useState('')
   const repo = cli?.repo || project
   const menu = useComposerMenu({text, setText: draft.type, repo, conversations, view})
-  // Every reading is a git call: when the page opens, and after a turn, which may have switched it.
+  // Every reading is a git call: when the page opens, and after a turn or what a person did here, which may have switched it.
   const on = view ? !view.playground && view.repo : repo
-  const branch = useRead<{branch:string}>(on ? '/api/projects/branch?repo='+encodeURIComponent(on) : '',view?.items.findLast(it => it.kind === 'done')?.id || 0)?.data?.branch
+  const changed = useFilesChanged(on || '')
+  const branch = useRead<{branch:string}>(on ? '/api/projects/branch?repo='+encodeURIComponent(on) : '',(view?.items.findLast(it => it.kind === 'done')?.id || 0) + '/' + changed)?.data?.branch
   const [modeBusy,setModeBusy] = useState(false)
   const defaults = useRead<{mode:Mode;model:Target|null}>(view ? '' : '/api/conversations/defaults',version+listVersion)
   const newMode = start.mode || defaults?.data?.mode || ''
@@ -271,8 +273,8 @@ export function Composer({view,cli,project,projects,conversations,listed,account
       {(!working || filled) && <IconButton name="send" className="send" disabled={needsModel} label={sendLabel} title={label(sendLabel,'send')} onClick={() => void send()}/>}
     </div></div></>
   const projectLine = <><button className="ctx" aria-haspopup="dialog" disabled={!!cli} onClick={() => setChoosing(true)}>
-    <b>{repo.split(/[\\/]/).pop() || say('플레이그라운드')}</b>{branch && <><span>·</span><Branch name={branch}/></>}
-    <span className="p">{repo || say('프로젝트 없이 이 대화만의 빈 폴더에서 시작')}</span></button>
+    <b>{repo.split(/[\\/]/).pop() || say('플레이그라운드')}</b>
+    <span className="p">{repo || say('프로젝트 없이 이 대화만의 빈 폴더에서 시작')}</span></button>{branch && <BranchPick repo={repo} branch={branch} className="ctx"/>}
     {choosing && <Suspense fallback={null}><Projects projects={projects} chosen={repo} none={{name: say('플레이그라운드'), detail: say('프로젝트 없이 이 대화만의 빈 폴더에서 시작'), icon: 'cube'}}
       pick={value => {select(value); back()}} close={() => {setChoosing(false); back()}}/></Suspense>}</>
   return <div className={(view ? 'ccol' : 'empty') + (wide ? ' wide' : '')}><div>{!view && <><h2>{cli ? say('{id}에 대해 물어보세요', {id: cli.id}) : say('무엇을 할까요?')}</h2>

@@ -1,5 +1,6 @@
 import { request } from './api'
 import type { Attention } from './attention'
+import { tellProject } from './projectEvents'
 import type { NoticeKind } from './sound'
 
 const stateKinds = ['decision', 'piece', 'round_end', 'task_status', 'landing', 'message']
@@ -34,8 +35,6 @@ export interface ChatHooks {
   agents(taskIds: Set<string>, background: boolean): void
   /** Its shell tabs or background commands changed. */
   terminals(): void
-  /** A person changed files of its project here. */
-  files(): void
   reread(): void
   /** The stream broke off, and words may have been missed. */
   broken(): void
@@ -109,10 +108,11 @@ export function connectEvents(hooks: Hooks) {
     }
     for (const id of terminals) shown.get(id)?.terminals()
     terminals = new Set()
-    for (const id of files) shown.get(id)?.files()
+    for (const repo of files) tellProject(repo)
     files = new Set()
     if (resetPending) {
       resetPending = false
+      tellProject()
       hooks.reset()
     } else if (ids.size) {
       hooks.refreshState(ids)
@@ -177,11 +177,16 @@ export function connectEvents(hooks: Hooks) {
         hooks.settings()
         return
       }
-      if (event.type === 'background' || event.type === 'terminal' || event.type === 'files') {
+      if (event.type === 'files' || event.type === 'commit') {
+        const {repo, line} = JSON.parse(event.data)
+        if (event.type === 'commit') return tellProject(repo, line)
+        files.add(repo)
+        return schedule()
+      }
+      if (event.type === 'background' || event.type === 'terminal') {
         const {conversation} = JSON.parse(event.data)
         if (shown.has(conversation)) {
-          if (event.type === 'files') files.add(conversation)
-          else terminals.add(conversation)
+          terminals.add(conversation)
           if (event.type === 'background') background.add(conversation)
           schedule()
         }
@@ -229,7 +234,7 @@ export function connectEvents(hooks: Hooks) {
       }
       if (conversations.size || agentTasks.size || resetPending || dirtyState.size || (dirtyTask && detailTimer === undefined)) schedule()
     }
-    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'attention', 'sound', 'list', 'delta', 'command_output', 'sandbox', 'background', 'terminal', 'files', 'session', 'turn', 'permission', 'question', 'status', 'todo', 'reset', 'ready']) {
+    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'attention', 'sound', 'list', 'delta', 'command_output', 'sandbox', 'background', 'terminal', 'files', 'commit', 'session', 'turn', 'permission', 'question', 'status', 'todo', 'reset', 'ready']) {
       source.addEventListener(kind, receive as EventListener)
     }
     schedule()

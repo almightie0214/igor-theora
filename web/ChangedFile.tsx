@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { request } from './api'
+import { conversationEndpoint, request } from './api'
 import { Counts } from './Changes'
 import { hunksOf, inPatch, type ChangedFile, type FileChange, type Gap } from './comparison'
 import { CodeLines, type AddComment, type CodeLine, type LineHit, type Part } from './Code'
@@ -9,7 +9,7 @@ import { copyLater, Icon, IconButton } from './icons'
 import { Loading } from './Loading'
 import type { Point } from './menu'
 import { SureButton } from './Modal'
-import { linesForFile, type Here } from './open'
+import { compareOutside, linesForFile, type Here } from './open'
 import { Pictures } from './Pictures'
 import { openMenu, openUnder } from './PointMenu'
 import { say } from './text'
@@ -23,6 +23,8 @@ export interface Shown {
   /** Where the comparison is read. */
   address: string
   two: boolean; commented: Set<string>; here?: Here
+  /** The program that the person's Git compares files with, on the computer that has them. */
+  tool?: string
   /** Not where the change is only looked at. */
   add?: AddComment; mention?: (words: string) => void; openFile?: (path: string) => void
   find?: {words: string; here?: {line: CodeLine; from: number}}
@@ -40,21 +42,34 @@ export const copyPatch = (address: string, count: number, file = '') => {
 export function FileRow({file, known, open, flat, hit, toggle, ...shown}: Shown & {
   file: ChangedFile; known?: Known; open: boolean; /** Its folder stands over it. */ flat?: boolean; hit?: LineHit; toggle: () => void
 }) {
-  const {path, kind} = file, name = path.split('/').pop()!, {conversation, range, address, add, openFile, here} = shown
+  const {path, kind} = file, name = path.split('/').pop()!, {conversation, range, address, add, openFile, here, tool} = shown
   const said = kind && (range.startsWith('since:') ? {new: say('되살아남'), gone: say('지워짐')} : {new: say('새 파일'), gone: say('지움')})[kind], back = discardWords(range)
   const menu = add && openFile && ((pressed: Element) => openUnder(pressed, path, [
     [{name: say('이 파일에 대해 묻기'), icon: 'comment', run: () => add({path, line: 0, range, quote: '', text: ''})},
       ...inPatch(file) ? [{name: say('패치 복사'), icon: 'copy' as const, run: () => copyPatch(address, 1, path)}] : [],
       ...canDiscard(range) ? [{name: back.name, icon: 'undo' as const, run: (at: Point) => openMenu(path, at, [[{name: back.sure, icon: 'undo', run: () => discard(conversation, range, file)}]])}] : []],
-    kind === 'gone' ? [] : [{name: say('패널에서 열기'), icon: 'panel', run: () => openFile(path)}, ...linesForFile(conversation, path, here)]]))
+    kind === 'gone' ? [] : [{name: say('패널에서 열기'), icon: 'panel', run: () => openFile(path)}, ...linesForFile(conversation, path, here),
+      ...tool && !kind ? [{name: say('바깥 비교 도구로 열기'), icon: 'cols' as const, side: tool, run: () => compareOutside(conversation, path)}] : []]]))
   return <section className="df" data-file={path} data-open={open}>
-    <div className="dh"><button type="button" className="dn" aria-expanded={open} title={path} onClick={toggle}><Icon name={open ? 'down' : 'chev'}/>
+    <div className="dh">{staging(range) && <Staged conversation={conversation} range={range} file={file}/>}<button type="button" className="dn" aria-expanded={open} title={path} onClick={toggle}><Icon name={open ? 'down' : 'chev'}/>
       {!flat && <span className="dir">{path.slice(0, -name.length)}</span>}<b>{name}</b>{said && <span className="dim">{said}</span>}</button>
       {file.large ? <span className="dim">{say('2MB 넘음')}</span> : !inPatch(file) ? !file.picture && <span className="dim">{say('이진')}</span>
         : <Counts of={[file]}/>}
       {menu && <IconButton name="more" label={say('파일 메뉴')} aria-haspopup="menu" onClick={e => menu(e.currentTarget)}/>}</div>
     {open && (file.picture && !inPatch(file) ? <Pictures conversation={conversation} range={range} file={file}/> : <Change file={file} known={known} hit={hit} {...shown}/>)}
   </section>
+}
+
+/** Whether some of a comparison can be staged from it. */
+const staging = (range: string) => range === 'work' || range === 'staged'
+const stage = (conversation: string, range: string, {path, sum}: ChangedFile, on: boolean, hunk?: number) =>
+  request(conversationEndpoint(conversation) + '/stage', {range, path, sum, hunk, on}).catch(toastFailure)
+
+/** The box before a file: whether the next commit holds none, some or all of what changed in it. */
+function Staged({conversation, range, file}: {conversation: string; range: string; file: ChangedFile}) {
+  const all = range === 'staged' || !!file.staged?.all, label = all ? say('스테이지에서 내리기') : say('스테이지에 올리기')
+  return <button type="button" className="stg" role="checkbox" aria-checked={all || (file.staged ? 'mixed' : false)} aria-label={say('스테이지에 올리기') + ' · ' + file.path} title={label}
+    onClick={() => void stage(conversation, range, file, !all)}><span>{all && <Icon name="check"/>}</span></button>
 }
 
 function Change({file, known, hit, ...shown}: Shown & {file: ChangedFile; known?: Known; hit?: LineHit}) {
@@ -66,7 +81,7 @@ function Change({file, known, hit, ...shown}: Shown & {file: ChangedFile; known?
 }
 
 /** The hunks of a file, with what lies between them one press away. */
-function Lines({change, hit, conversation, address, here: _, openFile: __, ...code}: Shown & {change: FileChange; hit?: LineHit}) {
+function Lines({change, hit, conversation, address, here: _, tool: __, openFile: ___, ...code}: Shown & {change: FileChange; hit?: LineHit}) {
   const {path} = change, {hunks, gaps} = hunksOf(change)
   const holds = ({from, count}: Gap) => !!hit?.line && !hit.deleted && hit.line >= from && hit.line < from + count
   const [chosen, choose] = useState<ReadonlyMap<number, boolean>>(new Map()), isOpen = (gap: Gap) => chosen.get(gap.from) ?? holds(gap)
@@ -84,11 +99,14 @@ function Lines({change, hit, conversation, address, here: _, openFile: __, ...co
     })
     return {lines, places}
   }, [hunks, gaps, unfolded, whole])
-  const back = canDiscard(code.range) && discardWords(code.range)
+  const back = canDiscard(code.range) && discardWords(code.range), staged = staging(code.range) && !change.kind
   const parts = places.map(({from, to, gap}, i): Part => {
     if (!gap) {
       const hunk = places.slice(0, i).filter(place => !place.gap).length
-      return {key: i, from, to, hunk: true, over: back && <div className="hkacts"><SureButton key={change.sum} label={back.name} sure={back.sure} run={() => discard(conversation, code.range, change, hunk).catch(toastFailure)}/></div>}
+      const on = code.range === 'staged' || !!change.hunks?.includes(hunk)
+      return {key: i, from, to, hunk: true, over: (back || staged) && <div className="hkacts">
+        {staged && <button type="button" className="btn" onClick={() => void stage(conversation, code.range, change, !on, hunk)}>{on ? say('내리기') : say('올리기')}</button>}
+        {back && <SureButton key={change.sum} label={back.name} sure={back.sure} run={() => discard(conversation, code.range, change, hunk).catch(toastFailure)}/>}</div>}
     }
     const on = isOpen(gap)
     return {key: i, from, to, over: <button type="button" className="dgap" aria-expanded={on} onClick={() => choose(new Map(chosen).set(gap.from, !on))}>

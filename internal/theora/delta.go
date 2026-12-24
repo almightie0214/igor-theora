@@ -24,6 +24,12 @@ func (a *consoleAPI) publishCommandOutput(id, line string) {
 	a.publish("event: command_output\ndata: " + string(data) + "\n\n")
 }
 
+// publishCommitLine tells what the hooks of a commit print.
+func (a *consoleAPI) publishCommitLine(repo, line string) {
+	data, _ := json.Marshal(map[string]string{"repo": repo, "line": line})
+	a.publish("event: commit\ndata: " + string(data) + "\n\n")
+}
+
 func (a *consoleAPI) publishSandbox(id string) {
 	data, _ := json.Marshal(map[string]string{"conversation": id})
 	a.publish("event: sandbox\ndata: " + string(data) + "\n\n")
@@ -41,9 +47,9 @@ func (a *consoleAPI) publishTerminals(id string) {
 	a.publish("event: terminal\ndata: " + string(data) + "\n\n")
 }
 
-// publishFiles tells the screens of a conversation that a person changed its files here.
-func (a *consoleAPI) publishFiles(id string) {
-	data, _ := json.Marshal(map[string]string{"conversation": id})
+// publishFiles tells the screens of a project that a person changed its files here.
+func (a *consoleAPI) publishFiles(repo string) {
+	data, _ := json.Marshal(map[string]string{"repo": repo})
 	a.publish("event: files\ndata: " + string(data) + "\n\n")
 }
 

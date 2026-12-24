@@ -2,9 +2,11 @@ package conversation
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -26,15 +28,22 @@ func openIndex(project string) (projectIndex, error) {
 	if err != nil {
 		return projectIndex{}, err
 	}
+	if top == "" {
+		return projectIndex{}, errNoRepository
+	}
 	prefix, err := filepath.Rel(top, project)
 	return projectIndex{top, filepath.ToSlash(prefix)}, err
 }
 
 func (x projectIndex) name(file string) string { return path.Join(x.prefix, file) }
 
+func (x projectIndex) git(ctx context.Context, input *bytes.Buffer, args ...string) ([]byte, error) {
+	return projectGit(ctx, x.top, input, append([]string{"--literal-pathspecs"}, args...)...)
+}
+
 // entry reads what is staged of a file.
 func (x projectIndex) entry(ctx context.Context, file string) (indexEntry, error) {
-	out, err := readProjectGit(ctx, x.top, nil, "--literal-pathspecs", "ls-files", "--stage", "-z", "--", x.name(file))
+	out, err := x.git(ctx, nil, "ls-files", "--stage", "-z", "--", x.name(file))
 	head, _, ok := strings.Cut(string(out), "\t")
 	if err != nil || !ok {
 		return indexEntry{}, err
@@ -46,37 +55,96 @@ func (x projectIndex) entry(ctx context.Context, file string) (indexEntry, error
 	return indexEntry{parts[0], parts[1]}, nil
 }
 
-var errConflict = lang.Errorf("충돌이 남은 파일입니다. 충돌을 먼저 푸세요")
+var (
+	errConflict     = lang.Errorf("충돌이 남은 파일입니다. 충돌을 먼저 푸세요")
+	errNoRepository = lang.Errorf("Git 저장소가 아닙니다")
+)
 
 // put stages a file as an entry tells it.
 func (x projectIndex) put(ctx context.Context, file string, e indexEntry) error {
-	line := e.Mode + " " + e.Blob
 	if e == (indexEntry{}) {
-		line = "0 " + strings.Repeat("0", 40)
+		_, err := x.git(ctx, nil, "update-index", "--force-remove", "--", x.name(file))
+		return err
 	}
-	_, err := readProjectGit(ctx, x.top, bytes.NewBufferString(line+"\t"+x.name(file)+"\x00"), "update-index", "-z", "--index-info")
+	_, err := x.git(ctx, bytes.NewBufferString(e.Mode+" "+e.Blob+"\t"+x.name(file)+"\x00"), "update-index", "-z", "--index-info")
 	return err
 }
 
-// apply stages a patch, or takes it back out. It reports false when what is staged has no place for it.
-func (x projectIndex) apply(ctx context.Context, patch string, back bool) (bool, error) {
-	args := []string{"-c", "apply.ignoreWhitespace=no", "apply", "--cached", "--whitespace=nowarn"}
-	if back {
-		args = append(args, "--reverse")
+// putHunk stages one hunk of a change since the last commit, or takes it out. What was staged of its lines before gives way.
+func (x projectIndex) putHunk(ctx context.Context, f fileLines, last indexEntry, hunk int, on bool) error {
+	staged, err := x.entry(ctx, f.Path)
+	if err != nil {
+		return err
 	}
-	if _, err := readProjectGit(ctx, x.top, bytes.NewBufferString(patch), append(args, "--check", "-")...); err != nil {
-		return false, ctx.Err()
+	text, err := x.withHunk(ctx, f, staged, hunk, on)
+	if err != nil {
+		return err
 	}
-	_, err := readProjectGit(ctx, x.top, bytes.NewBufferString(patch), append(args, "-")...)
-	return err == nil, err
+	blob, err := x.git(ctx, bytes.NewBufferString(text), "hash-object", "-w", "--stdin")
+	if err != nil {
+		return err
+	}
+	return x.put(ctx, f.Path, indexEntry{cmp.Or(staged.Mode, last.Mode), strings.TrimSpace(string(blob))})
 }
 
-// hunkPatch writes one hunk of a file for git apply.
-func (x projectIndex) hunkPatch(s fileSides, hunk int) string {
-	hunks, _ := linediff.Write(s.lines, hunkLines, 0)
-	name := x.name(s.Path)
-	text := strings.Split("\n"+strings.TrimSuffix(hunks, "\n"), "\n@@")[hunk+1]
-	return "diff --git a/" + name + " b/" + name + "\n--- a/" + name + "\t\n+++ b/" + name + "\t\n@@" + text + "\n"
+// stagedRuns tells what is staged of a file, by the lines of the last commit.
+func (x projectIndex) stagedRuns(ctx context.Context, f fileLines, staged indexEntry) (last []string, runs []lineRun, err error) {
+	for _, l := range f.lines {
+		if l.Kind != '+' {
+			last = append(last, l.Text)
+		}
+	}
+	var text []byte
+	if staged.Blob != "" {
+		if text, err = x.git(ctx, nil, "cat-file", "blob", staged.Blob); err != nil {
+			return nil, nil, err
+		}
+	}
+	lines, err := linediff.Lines(ctx, []byte(strings.Join(last, "")), text)
+	return last, runsOf(lines, [][2]int{{0, len(lines)}}, '-'), err
+}
+
+func (x projectIndex) withHunk(ctx context.Context, f fileLines, staged indexEntry, hunk int, on bool) (string, error) {
+	hunks, err := f.hunks(&hunk)
+	if err != nil {
+		return "", err
+	}
+	lines, runs, err := x.stagedRuns(ctx, f, staged)
+	if err != nil {
+		return "", err
+	}
+	mine := runsOf(f.lines, hunks, '-')
+	runs = slices.DeleteFunc(runs, func(r lineRun) bool { return touches(mine, r) })
+	if on {
+		runs = append(runs, mine...)
+	}
+	slices.SortFunc(runs, func(a, b lineRun) int { return b.from - a.from })
+	for _, r := range runs {
+		lines = slices.Replace(lines, r.from, r.to, r.lines...)
+	}
+	return strings.Join(lines, ""), nil
+}
+
+// touches tells whether a run lies where a hunk does, or next to it.
+func touches(hunk []lineRun, r lineRun) bool {
+	return len(hunk) > 0 && r.from <= hunk[len(hunk)-1].to && r.to >= hunk[0].from
+}
+
+// stagedHunks tells which hunks of a change since the last commit are staged as they are now.
+func (x projectIndex) stagedHunks(ctx context.Context, f fileLines, staged indexEntry) ([]int, error) {
+	_, runs, err := x.stagedRuns(ctx, f, staged)
+	if err != nil {
+		return nil, err
+	}
+	var on []int
+	for i, hunk := range linediff.Hunks(f.lines, hunkLines) {
+		mine := runsOf(f.lines, [][2]int{hunk}, '-')
+		there := slices.DeleteFunc(slices.Clone(runs), func(r lineRun) bool { return !touches(mine, r) })
+		if slices.EqualFunc(mine, there, func(a, b lineRun) bool { return a.from == b.from && a.to == b.to && slices.Equal(a.lines, b.lines) }) {
+			on = append(on, i)
+		}
+	}
+	return on, nil
 }
 
 // unstage takes a change that a person discards out of what is staged too: the next commit would bring it back.
@@ -93,7 +161,7 @@ func (x projectIndex) unstage(ctx context.Context, s fileSides, hunk *int, recor
 		record.Staged, record.LeftStaged = &staged, *s.staged
 		return nil
 	}
-	if done, err := x.apply(ctx, x.hunkPatch(s, *hunk), true); err != nil || !done {
+	if err := x.putHunk(ctx, s.fileLines, *s.staged, *hunk, false); err != nil {
 		return err
 	}
 	record.Staged = &staged
@@ -109,7 +177,7 @@ func (x projectIndex) restage(ctx context.Context, file string, record undoFile)
 	}
 	if blob := record.Staged.Blob; blob != "" {
 		// Git throws away what nothing names after a while.
-		if _, err := readProjectGit(ctx, x.top, nil, "cat-file", "-e", blob); err != nil {
+		if _, err := x.git(ctx, nil, "cat-file", "-e", blob); err != nil {
 			return ctx.Err()
 		}
 	}

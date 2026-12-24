@@ -28,6 +28,8 @@ type gitChanges struct {
 	// between is what git diff compares. With the files now, those Git does not know yet come too.
 	between []string
 	now     bool
+	// uncommitted: what changed since the last commit, of which some may be staged.
+	uncommitted bool
 }
 
 var commitName = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
@@ -42,7 +44,7 @@ func gitDifference(ctx context.Context, repo, kind, name string) (difference, er
 		return nil, err
 	}
 	if top == "" {
-		return nil, lang.Errorf("Git 저장소가 아닙니다")
+		return nil, errNoRepository
 	}
 	switch kind {
 	case "work", "staged":
@@ -50,7 +52,7 @@ func gitDifference(ctx context.Context, repo, kind, name string) (difference, er
 		if kind == "staged" {
 			return &gitChanges{dir: dir, between: []string{"--cached", last}}, err
 		}
-		return &gitChanges{dir: dir, between: []string{last}, now: true}, err
+		return &gitChanges{dir: dir, between: []string{last}, now: true, uncommitted: true}, err
 	case "commit":
 		if !commitName.MatchString(name) {
 			return nil, os.ErrNotExist
@@ -257,7 +259,23 @@ func (d *gitChanges) lines(ctx context.Context, path string) (fileLines, error) 
 	if err != nil || len(list) != 1 {
 		return fileLines{ChangedFile: ChangedFile{FileCount: snapshot.FileCount{Path: path}}}, err
 	}
-	return d.linesOf(ctx, list[0])
+	f, err := d.linesOf(ctx, list[0])
+	if err != nil || !d.uncommitted || f.Kind != "" || f.lines == nil {
+		return f, err
+	}
+	index, err := openIndex(d.dir)
+	if err != nil {
+		return f, err
+	}
+	staged, err := index.entry(ctx, path)
+	if errors.Is(err, errConflict) {
+		return f, nil
+	}
+	if err != nil || staged == (indexEntry{given(list[0].mode[0]), given(list[0].blob[0])}) {
+		return f, err
+	}
+	f.on, err = index.stagedHunks(ctx, f, staged)
+	return f, err
 }
 
 func (d *gitChanges) linesOf(ctx context.Context, e gitEntry) (fileLines, error) {
