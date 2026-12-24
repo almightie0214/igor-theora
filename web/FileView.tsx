@@ -123,7 +123,7 @@ function Contents({conversation, path, file, drawn, changes, children}: {convers
   const url = rawUrl(conversation, path, file.modified), {type = '', text = ''} = file
   const [silent, setSilent] = useState(false), {here} = useContext(Leads).files ?? {}
   if (file.gone) return <Instead mark={path} name={say('파일이 없습니다')}><button type="button" className="btn" onClick={changes}>{say('변경에서 보기')}</button></Instead>
-  if (type.startsWith('image/')) return <div className="pbody"><Picture url={url} name={base(path)} bytes={file.size}/></div>
+  if (type.startsWith('image/')) return <div className="pbody"><Picture url={url} path={path} bytes={file.size}/></div>
   if (type === 'application/pdf') return <div className="pbody flush"><Pdf url={url} name={base(path)}/></div>
   if (/^(audio|video)\//.test(type) && !silent) {
     // The browser may not know how the sound or the pictures are packed.
@@ -153,11 +153,12 @@ function Cells({text, separator}: {text: string; separator: string}) {
   return <>{body.length > rows && <p className="dim">{say('앞 {n}줄까지 보입니다', {n: rows.toLocaleString()})}</p>}<Table whole head={row(head)} rows={body.slice(0, rows).map(row)} align={[]}/></>
 }
 
-function Picture({url, name, bytes}: {url: string; name: string; bytes: number}) {
+function Picture({url, path, bytes}: {url: string; path: string; bytes: number}) {
+  const name = base(path)
   const [big, setBig] = useState(false)
   const [dots, setDots] = useState('')
   return <figure className="fpicture"><button type="button" aria-label={say('크게')} title={say('크게')} onClick={() => setBig(true)}>
     <img src={url} alt={name} onLoad={e => setDots(e.currentTarget.naturalWidth + ' × ' + e.currentTarget.naturalHeight)}/></button>
     <figcaption>{[dots, size(bytes)].filter(Boolean).join(' · ')}</figcaption>
-    {big && <Viewer images={[{url, name}]} close={() => setBig(false)}/>}</figure>
+    {big && <Viewer images={[{url, name, about: path}]} close={() => setBig(false)}/>}</figure>
 }

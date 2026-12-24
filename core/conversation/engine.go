@@ -50,7 +50,9 @@ type Options struct {
 	CommitLine func(repo, line string)
 	// ReviewChanged tells that the review of a conversation's changes, or what the person marked in them, is another one.
 	// run: one started or ended.
-	ReviewChanged  func(id string, run bool)
+	ReviewChanged func(id string, run bool)
+	// CanvasChanged tells that a person moved a frame of the canvas, which no event of the conversation says.
+	CanvasChanged  func(id string)
 	CleanupChanged func()
 	Listed         func() // what the lists show of a conversation changed without an event
 	TaskStatus     func(context.Context, string) (string, error)

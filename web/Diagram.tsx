@@ -4,6 +4,7 @@ import type { DiagramReply, DiagramRequest } from './drawing'
 import { CopyButton, IconButton } from './icons'
 import { Viewer } from './ImageViewer'
 import { watchTheme } from './Render'
+import { oneLine } from './Secret'
 import { say } from './text'
 
 let page: Promise<Window> | undefined
@@ -79,6 +80,6 @@ export default function Diagram({code}: {code: string}) {
       {picture && <IconButton name="expand" label={say('크게 보기')} onClick={() => setBig(true)}/>}</div>
     {error && <p role="alert">{say('도표를 그리지 못함 · {error}', {error})}</p>}
     {error || asCode ? <pre tabIndex={0}><code>{code}</code></pre> : <div className="draw">{picture && <img src={picture} alt={say('도표')}/>}</div>}
-    {big && <Viewer images={[{url: picture!, name: say('도표')}]} paper close={() => setBig(false)}/>}
+    {big && <Viewer images={[{url: picture!, name: say('도표'), about: say('도표 “{words}”', {words: oneLine(code).slice(0, 60)})}]} paper close={() => setBig(false)}/>}
   </div>
 }

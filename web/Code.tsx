@@ -3,15 +3,16 @@ import { tip } from './actions'
 import { pairsOf, placesIn } from './comparison'
 import { painted, useChangeColours, type Piece } from './colours'
 import { Icon } from './icons'
+import type { Spot } from './Pin'
 import { offerLines } from './selection'
 import { say } from './text'
 import { usePicked, type Picked } from './usePicked'
 
-/** A comment sent ahead of the next words: on lines of the file or change view, on a canvas frame (canvas names it;
- * path and line are then empty), on words selected anywhere (only quote, and no text when they are just quoted) or on a file
+/** A comment sent ahead of the next words: on lines of the file or change view, on a canvas frame or another picture (canvas or
+ * picture names it, at says where on it; path and line are then empty), on words selected anywhere (only quote, and no text when they are just quoted) or on a file
  * of a change (without a line; the words after it say what of it). range is '' outside the change view, which compares it;
  * deleted marks lines the change removed, numbered as they were before the change. */
-export interface PanelComment { path: string; line: number; to?: number; range: string; deleted?: boolean; quote: string; text: string; canvas?: string }
+export interface PanelComment { path: string; line: number; to?: number; range: string; deleted?: boolean; quote: string; text: string; canvas?: string; picture?: string; at?: Spot }
 /** The line a comment or a link points at, or the lines up to another: their numbers on one side of a change. */
 export interface LineHit { line: number; to?: number; deleted?: boolean }
 export const commentKey = (c: {path: string; line: number; range: string; deleted?: boolean; canvas?: string}) => [c.range, c.path, c.line, c.deleted ? 'd' : '', c.canvas ?? ''].join('\n')

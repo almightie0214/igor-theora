@@ -27,6 +27,7 @@ import { rowOf } from './RowMenu'
 import { canWait, isIdle, type useRows } from './rows'
 import { SidePanel } from './SidePanel'
 import { Keep } from './PanelBox'
+import { PictureComments, type Spot } from './Pin'
 import type { Look } from './tabs'
 import type { Line } from './PointMenu'
 import { say } from './text'
@@ -181,6 +182,7 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
     if (phone && panel.open) toast(say('입력창에 붙였습니다'))
     else toBox()
   }
+  const onPicture = (picture: string, at: Spot, text: string) => addComment({picture, at, path: '', line: 0, range: '', quote: '', text})
   function mention(name: string) {
     if (!pane.on) pane.use()
     draft.mention(name)
@@ -225,7 +227,7 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
     detail={data} detailError={error} card={card} shells={shells} chatVersion={version} agentsVersion={agentsVersion} filesVersion={filesVersion} reviewVersion={reviewVersion} commented={commented} addComment={addComment} mention={mention}
     navigate={navigate} openFile={openFile} shellLines={panel.shellLines} swap={swap} toChat={toChat} jumpToWord={seq => jumpToWord(seq, true)} toCanvas={visualActions.toCanvas}
     archive={() => around.archive('task', at!.id)} refresh={refresh}/>
-  return <Pane {...pane} ref={root}>
+  return <PictureComments value={onPicture}><Pane {...pane} ref={root}>
     {canvasError && <ErrorBand stage={say('캔버스에 넣기')} text={canvasError}/>}
     {failed && <div className="banner err" role="alert">{unknown ? say('이 콘솔에 없는 주소입니다') : failed}</div>}
     {conv && !view && !error && <LoadingChat/>}
@@ -241,5 +243,5 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
       <Part slot={slot} open={panel.open} shown={!!front || choosing || panel.card} leads={frontLeads} of={[front?.path, panel.card].join()}>{part(front, detail, panel.card ? card : undefined)}</Part>
       <Part slot={lowSlot} open={panel.open} shown={!!low} leads={lowLeads} of={low?.path}>{part(low, lowDetail)}</Part>
     </Under>
-  </Pane>
+  </Pane></PictureComments>
 }

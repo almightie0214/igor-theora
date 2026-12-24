@@ -6,7 +6,7 @@ import { decisions, taskDot, type Answer, type Item, type Pending, type Spent, t
 import { Blocked, Packed, Switched } from './ChatLines'
 import { useNow } from './Quota'
 import { ago, dayLabel, failureName, stageNames, timeOf, type Detail } from './detail'
-import { hideSecrets, withSecrets } from './Secret'
+import { hideSecrets, oneLine, withSecrets } from './Secret'
 import { Working } from './Working'
 import { Sources, SpentLine } from './AnswerFoot'
 import { act, useActions, useOffers } from './actions'
@@ -303,7 +303,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
     const t = tasks.find(t => t.id === it.task)
     switch (it.kind) {
       case 'human': return <div className="msg me" data-at={'word-'+it.seq}>{sent && <i className="dot neu s6 ring" title={say('전달 전')}/>}{messageMeta(it)}<div>{it.text && <Folded><Markdown text={it.text}/></Folded>}
-        {!!it.images?.length && <ImageViewer images={it.images.map((url,i) => ({url,name:say('붙인 이미지 {n}', {n: i+1})}))}/>}
+        {!!it.images?.length && <ImageViewer images={it.images.map((url,i) => ({url,name:say('붙인 이미지 {n}', {n: i+1}),about:say('“{words}”에 붙인 이미지 {n}', {words: oneLine(it.text ?? '').slice(0,40), n: i+1})}))}/>}
         {!!it.files?.length && <FileChips files={it.files}/>}
         {it.looking && <div className="looked" title={say('보내면서 보고 있던 것')}><Icon name="eye"/><Link to={fileNamed(it.looking)} className="flink">{it.looking}</Link></div>}
         {it.restorable && <RestoreTurn conversation={view.id} seq={it.seq!} files={it.file_restore} refresh={refresh}/>}</div></div>

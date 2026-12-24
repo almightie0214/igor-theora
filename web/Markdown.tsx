@@ -58,10 +58,11 @@ function Anchor({token}: {token: Tokens.Link}) {
   return to ? <Link to={to}><Linked value={true}>{words}</Linked></Link> : words
 }
 
-function Drawn({url, name}: {url: string; name: string}) {
+/** about is what a comment on it calls it. */
+function Drawn({url, name, about}: {url: string; name: string; about?: string}) {
   const [big, setBig] = useState(false)
   return <><button type="button" className="local-img" onClick={() => setBig(true)}><img src={url} alt={name || say('그림')} referrerPolicy="no-referrer"/></button>
-    {big && <Viewer images={[{url, name: name || say('그림')}]} close={() => setBig(false)}/>}</>
+    {big && <Viewer images={[{url, name: name || say('그림'), about}]} close={() => setBig(false)}/>}</>
 }
 /** A picture file of this computer. One that cannot be shown stays a link, with the reason. */
 function LocalPicture({path, name}: {path: string; name: string}) {
@@ -70,13 +71,13 @@ function LocalPicture({path, name}: {path: string; name: string}) {
   const file = useRead<FileText>(conversation && conversationEndpoint(conversation) + '/file?' + new URLSearchParams({path}), 0), {type = '', text, modified} = file?.data ?? {}
   const url = type.startsWith('image/') ? rawUrl(conversation, path, modified) : /\.svg$/i.test(path) && text && 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(text)
   const wrong = file?.error || file?.data?.gone && say('파일이 없습니다')
-  return url ? <Drawn url={url} name={name}/> : <>{file && <Icon name="image"/>} <Link to={{kind: 'file', path}}>{name || undefined}</Link>{wrong && <span className="dim"> · {wrong}</span>}</>
+  return url ? <Drawn url={url} name={name} about={path}/> : <>{file && <Icon name="image"/>} <Link to={{kind: 'file', path}}>{name || undefined}</Link>{wrong && <span className="dim"> · {wrong}</span>}</>
 }
 /** Asking for a picture tells its address to whoever keeps it, and a model misled by a text could write a secret there.
  * So one on the web comes only when the person asks for it. */
 function WebPicture({url, name}: {url: string; name: string}) {
   const [wanted, setWanted] = useState(false)
-  return wanted ? <Drawn url={url} name={name}/> : <span className="remote-img"><Icon name="image"/><code title={url}>{url}</code>
+  return wanted ? <Drawn url={url} name={name} about={url}/> : <span className="remote-img"><Icon name="image"/><code title={url}>{url}</code>
     <button type="button" className="btn" onClick={() => setWanted(true)}>{say('그림 불러오기')}</button></span>
 }
 function Picture({token}: {token: Tokens.Image}) {

@@ -7,26 +7,44 @@ import (
 )
 
 // Comment is a comment the person sends ahead of their words: on lines of the file or change
-// view, on a file of a change (only Path and Range), on a canvas frame (Canvas names it; Path and Line are then empty), or on words they
-// selected (only Quote, and no Text when they just quote them).
+// view, on a file of a change (only Path and Range), on a canvas frame or another picture (Canvas or Picture names it;
+// Path and Line are then empty), or on words they selected (only Quote, and no Text when they just quote them).
 type Comment struct {
-	Canvas string `json:"canvas"`
-	Path   string `json:"path"`
-	Line   int    `json:"line"`
-	To     int    `json:"to"`    // the last line, when there are more than one
-	Range  string `json:"range"` // set for the change view: what it compares, see Engine.difference
+	Canvas  string `json:"canvas"`
+	Picture string `json:"picture"`
+	At      *Spot  `json:"at"` // the part of the frame or the picture that it is on; nil is all of it
+	Path    string `json:"path"`
+	Line    int    `json:"line"`
+	To      int    `json:"to"`    // the last line, when there are more than one
+	Range   string `json:"range"` // set for the change view: what it compares, see Engine.difference
 	// Deleted marks lines the change removed; Line and To are then their numbers before the change.
 	Deleted bool   `json:"deleted"`
 	Quote   string `json:"quote"`
 	Text    string `json:"text"`
 }
 
+// Spot is a point of a picture, or a box in it when it has a size, in hundredths of the picture's width and height.
+type Spot struct {
+	X int `json:"x"`
+	Y int `json:"y"`
+	W int `json:"w"`
+	H int `json:"h"`
+}
+
+func (s Spot) String() string {
+	at := fmt.Sprintf("왼쪽 %d%%, 위 %d%%", s.X, s.Y)
+	if s.W > 0 || s.H > 0 {
+		at += fmt.Sprintf(", 폭 %d%%, 높이 %d%%", s.W, s.H)
+	}
+	return at
+}
+
 // Valid tells whether a comment says what it is about, and something of it. One on a whole file of a change may say nothing:
 // the words after it do.
 func (c Comment) Valid() bool {
 	switch {
-	case c.Canvas != "":
-		return c.Path == "" && strings.TrimSpace(c.Text) != ""
+	case c.Canvas != "" || c.Picture != "":
+		return c.Path == "" && strings.TrimSpace(c.Text) != "" && (c.At == nil || min(c.At.X, c.At.Y, c.At.W, c.At.H) >= 0 && max(c.At.X+c.At.W, c.At.Y+c.At.H) <= 100)
 	case c.Path == "":
 		return strings.TrimSpace(c.Quote) != ""
 	case c.Line == 0:
@@ -37,8 +55,15 @@ func (c Comment) Valid() bool {
 
 // String is the comment as the assistant reads it, the one place its form is written.
 func (c Comment) String() string {
-	if c.Canvas != "" {
-		return "[댓글] 캔버스 " + c.Canvas + "\n\n" + strings.TrimSpace(c.Text)
+	if c.Canvas != "" || c.Picture != "" {
+		head := "[댓글] 캔버스 " + c.Canvas
+		if c.Picture != "" {
+			head = "[댓글] 그림 " + c.Picture
+		}
+		if c.At != nil {
+			head += " (" + c.At.String() + ")"
+		}
+		return head + "\n\n" + strings.TrimSpace(c.Text)
 	}
 	if c.Path == "" {
 		return strings.TrimSpace(quoted(strings.TrimSpace(c.Quote)) + "\n\n" + strings.TrimSpace(c.Text))

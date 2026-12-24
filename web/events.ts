@@ -201,6 +201,10 @@ export function connectEvents(hooks: Hooks) {
         shown.get(conversation)?.review(run)
         return
       }
+      if (event.type === 'canvas') {
+        shown.get(JSON.parse(event.data).conversation)?.reread()
+        return
+      }
       if (event.type === 'command_output') {
         const {conversation, line} = JSON.parse(event.data)
         shown.get(conversation)?.commandOutput(line)
@@ -245,7 +249,7 @@ export function connectEvents(hooks: Hooks) {
       }
       if (conversations.size || agentTasks.size || resetPending || dirtyState.size || (dirtyTask && detailTimer === undefined)) schedule()
     }
-    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'attention', 'sound', 'list', 'delta', 'command_output', 'sandbox', 'background', 'terminal', 'files', 'commit', 'review', 'session', 'turn', 'permission', 'question', 'status', 'todo', 'reset', 'ready']) {
+    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'attention', 'sound', 'list', 'delta', 'command_output', 'sandbox', 'background', 'terminal', 'files', 'commit', 'review', 'canvas', 'session', 'turn', 'permission', 'question', 'status', 'todo', 'reset', 'ready']) {
       source.addEventListener(kind, receive as EventListener)
     }
     schedule()

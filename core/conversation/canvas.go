@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -33,17 +34,24 @@ const (
 	canvasLimit = 4 << 20
 	frameW      = 420
 	frameH      = 280
+	// A frame stays large enough to be taken hold of, and on a board that can be shown whole.
+	frameLeastW, frameLeastH, boardEdge = 120, 80, 20000
 )
 
 // Frame is one screen on the board. Name is what people and the assistant call it; File is
-// the name Theora made for its content, <stem>.<html|svg|png>, unique on the board; X, Y, W, H place it.
+// the name Theora made for its content, <stem>.<html|svg|png>, unique on the board.
 type Frame struct {
-	Name string  `json:"name"`
-	File string  `json:"file"`
-	X    float64 `json:"x"`
-	Y    float64 `json:"y"`
-	W    float64 `json:"w"`
-	H    float64 `json:"h"`
+	Name string `json:"name"`
+	File string `json:"file"`
+	Place
+}
+
+// Place is where a frame lies on the board and how large it is, in pixels.
+type Place struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+	W float64 `json:"w"`
+	H float64 `json:"h"`
 }
 
 // CanvasFrame is a frame as the console draws it: markup for html and svg, a data URL for
@@ -213,8 +221,7 @@ func (e *Engine) PutCanvas(id, name, kind string, data []byte) (string, error) {
 		old := ""
 		i := frameIndex(b, name)
 		if i < 0 {
-			x, y := freeSlot(b.Frames)
-			b.Frames = append(b.Frames, Frame{Name: name, File: fileStem(b.Frames, name) + "." + kind, X: x, Y: y, W: frameW, H: frameH})
+			b.Frames = append(b.Frames, Frame{Name: name, File: fileStem(b.Frames, name) + "." + kind, Place: freeSlot(b.Frames)})
 			i = len(b.Frames) - 1
 		} else if f := &b.Frames[i]; kindOf(f.File) != kind {
 			old, f.File = f.File, strings.TrimSuffix(f.File, filepath.Ext(f.File))+"."+kind
@@ -236,14 +243,36 @@ func (e *Engine) PutCanvas(id, name, kind string, data []byte) (string, error) {
 	})
 }
 
-// freeSlot is the first cell of a two-column grid that no frame starts at.
-func freeSlot(frames []Frame) (float64, float64) {
+// freeSlot is the first cell of a two-column grid that no frame reaches into, wherever the person put them.
+func freeSlot(frames []Frame) Place {
 	for n := 0; ; n++ {
-		x, y := float64(n%2*(frameW+60)), float64(n/2*(frameH+70))
-		if !slices.ContainsFunc(frames, func(f Frame) bool { return f.X == x && f.Y == y }) {
-			return x, y
+		at := Place{X: float64(n % 2 * (frameW + 60)), Y: float64(n / 2 * (frameH + 70)), W: frameW, H: frameH}
+		if !slices.ContainsFunc(frames, func(f Frame) bool {
+			return f.X < at.X+at.W && at.X < f.X+f.W && f.Y < at.Y+at.H && at.Y < f.Y+f.H
+		}) {
+			return at
 		}
 	}
+}
+
+// PlaceFrame puts a frame where the person dropped it, in the size they gave it. Every frame has a place of its own,
+// so this holds whatever else happened to the board meanwhile.
+func (e *Engine) PlaceFrame(id, name string, at Place) error {
+	if at.W < frameLeastW || at.H < frameLeastH || max(math.Abs(at.X), math.Abs(at.Y), at.W, at.H) > boardEdge {
+		return lang.Errorf("캔버스 화면을 둘 수 없는 자리나 크기임")
+	}
+	err := e.withBoard(id, func(_ store.Conversation, root *os.Root, b *board) error {
+		i := frameIndex(b, name)
+		if i < 0 {
+			return lang.Errorf("캔버스에 %q 화면이 없음", name)
+		}
+		b.Frames[i].Place = at
+		return writeBoard(root, b)
+	})
+	if err == nil && e.CanvasChanged != nil {
+		e.CanvasChanged(id)
+	}
+	return err
 }
 
 // RemoveCanvas drops a frame and its file.

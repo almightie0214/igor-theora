@@ -157,14 +157,16 @@ summary:has(.token-usage) .round-count { min-width: 0; overflow: hidden; text-ov
 .cchip { display: inline-flex; align-items: center; height: 28px; padding: 0 2px 0 0; border-radius: 6px; background: var(--sel); font-size: 12px; color: var(--ink); max-width: 100%; min-width: 0; }
 .cchip .go { border: 0; background: none; cursor: pointer; height: 28px; padding: 0 4px 0 8px; display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 340px; color: var(--ink); font-size: 12px; border-radius: 6px 0 0 6px; }
 .cchip .go:hover { background: var(--hover); }
-.cchip .go code { font: 12px var(--mono); flex: none; }
-.cchip .go b { font-weight: 500; flex: none; }
+/* The name leaves room for the words. */
+.cchip .go :is(code, b) { flex: none; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cchip .go code { font: 12px var(--mono); }
+.cchip .go b { font-weight: 500; }
 .cchip .go span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); }
 /* A file chip shows only the file's name, which shortens. */
 .cchips.files { margin: 4px 0 0; }
 .cchips.files .go { text-decoration: none; padding-right: 8px; }
 .cchips.files span.go { cursor: default; }
-.cchips.files .go code { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cchips.files .go code { flex: 0 1 auto; max-width: none; }
 /* Touch keeps its 44px targets (layout.css). */
 @media (pointer: fine) and (min-width: 760px) { .frame :is(.ib.ib-sm, .cchip .ib) { width: 24px; min-width: 24px; height: 24px; } }
 @media (max-width: 759.98px) { .linebar { height: 48px; margin-bottom: -50px; } .frame .linebar .btn { height: 40px; min-height: 40px; } }
@@ -189,14 +191,27 @@ iframe.rend { display: block; width: 100%; border: 0; height: 200px; background:
 .world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .world.ease { transition: transform var(--t-slow) ease-out; }
 .cframe { position: absolute; }
-.cframe .cn { position: absolute; bottom: 100%; left: 0; font-size: 12px; color: var(--muted); padding-bottom: 4px; white-space: nowrap; }
-.cframe .cb { width: 100%; height: 100%; border-radius: 6px; overflow: hidden; background: var(--raised); box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+/* What is said and pressed on a frame stays as large at every size of the board. */
+.ctop { position: absolute; bottom: 100%; left: 0; display: flex; align-items: center; gap: 2px; box-sizing: border-box; width: calc(var(--w) * var(--k) * 1px); height: 28px; padding-bottom: 4px; transform: scale(calc(1 / var(--k))); transform-origin: 0 100%; cursor: grab; }
+.board.pinning .ctop { pointer-events: none; }
+.ctop .cn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
+.frame .ctop .ib { flex: none; width: 24px; min-width: 24px; height: 24px; min-height: 24px; }
+.ctop .ib:not(.cplus) { opacity: 0; }
+.cframe:is(:hover, :focus-within, .sel) .ctop .ib { opacity: 1; }
+.corner { position: absolute; right: -5px; bottom: -5px; width: 14px; height: 14px; border-radius: 4px; transform: scale(calc(1 / var(--k))); cursor: nwse-resize; }
+.cframe:hover .corner { background: var(--raised); border: 1px solid var(--line-strong); box-sizing: border-box; }
+.pinning .corner { display: none; }
+.cframe .cb { position: relative; width: 100%; height: 100%; border-radius: 6px; overflow: hidden; background: var(--raised); box-shadow: 0 1px 4px rgba(0,0,0,.3); }
 .cframe iframe.rend { pointer-events: none; height: 100%; }
 .cframe img { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 .cframe.sel .cb { outline: 2px solid var(--accent-fg); outline-offset: 3px; }
 .cframe.sel .cn { color: var(--accent-fg); }
-.frame .cframe .cplus { position: absolute; right: 0; bottom: 100%; margin-bottom: 2px; width: 24px; min-width: 24px; height: 24px; min-height: 24px; padding: 0; border: 0; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); border-radius: 6px; cursor: pointer; }
-.cframe .cplus:hover { background: var(--accent); filter: brightness(1.08); }
+.frame .ctop .cplus { display: grid; place-items: center; background: var(--accent); color: var(--on-accent); cursor: pointer; }
+.frame .ctop .cplus:hover { background: var(--accent); filter: brightness(1.08); }
+/* a place on a picture */
+.pins { position: absolute; inset: 0; z-index: 2; cursor: crosshair; touch-action: none; user-select: none; outline: 2px solid var(--accent-fg); outline-offset: -2px; }
+.pinbox { position: absolute; box-sizing: border-box; border: 2px solid var(--accent-fg); border-radius: 3px; background: var(--sel); opacity: .75; pointer-events: none; }
+.pinbox.dot { width: 14px !important; height: 14px !important; margin: -7px 0 0 -7px; transform: scale(calc(1 / var(--k, 1))); border-color: #fff; border-radius: 50%; background: var(--accent-fg); opacity: 1; }
 .zoombar { position: absolute; right: 10px; bottom: 10px; display: flex; align-items: center; gap: 2px; padding: 2px; background: var(--raised); border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.25); cursor: default; }
 .zoombar .qbtn { font: 12px var(--mono); color: var(--soft); min-width: 48px; justify-content: center; }
 .board .cbubble { right: auto; width: 280px; }

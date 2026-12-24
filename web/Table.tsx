@@ -1,8 +1,9 @@
-import { lazy, Suspense, useEffect, useState, type PointerEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { downloadText } from './download'
 import { CopyButton, Icon, IconButton, type Shape } from './icons'
+import { asPng, copyPicture, pictureFrom, savePicture } from './picture'
 import { say } from './text'
-import { toast } from './Toast'
+import { toast, toastFailure } from './Toast'
 
 const Chart = lazy(() => import('./Chart'))
 
@@ -43,7 +44,7 @@ export function Table({head, rows, align, whole}: {head: Cell[]; rows: Cell[][];
   const [kind, setKind] = useState<ChartKind>()
   const [picked, setPicked] = useState<{from: Place; to: Place}>()
   const columns = head.map((_, i) => numbers(rows, i)), measures = columns.flatMap((values, i) => values ? [i] : [])
-  const [chosen, setChosen] = useState<number>()
+  const [chosen, setChosen] = useState<number>(), box = useRef<HTMLDivElement>(null)
   const measure = chosen ?? measures.find(i => i > 0) ?? measures[0]
   const order = rows.map((_, i) => i)
   if (sort) {
@@ -70,13 +71,17 @@ export function Table({head, rows, align, whole}: {head: Cell[]; rows: Cell[][];
   const sorted = (column: number) => setSort(sort?.column !== column ? {column, down: false} : sort.down ? undefined : {column, down: true})
   const side = (column: number) => columns[column] || align[column] === 'right' ? 'amount' : align[column] === 'center' ? 'mid' : undefined
   const all = [head, ...rows]
-  return <div className={whole ? 'tbw whole' : 'tbw'}>
+  // As it is drawn now, on the ground it stands on.
+  const chart = () => asPng(pictureFrom(box.current!.querySelector<HTMLElement>('.chart')!), getComputedStyle(document.body).backgroundColor)
+  return <div className={whole ? 'tbw whole' : 'tbw'} ref={box}>
     <div className={kind ? 'tools on' : 'tools'}>{kind ? <>
       {measures.length > 1 && <select aria-label={say('값')} value={measure} onChange={e => setChosen(Number(e.target.value))}>
         {measures.map(i => <option key={i} value={i}>{head[i].text}</option>)}</select>}
       {kinds.map(([id, icon, name]) => (id !== 'pie' || columns[measure!]!.every(n => n >= 0)) &&
         <IconButton key={id} name={icon} label={name} aria-pressed={kind === id} onClick={() => setKind(id)}/>)}
       <IconButton name="table" label={say('표로 보기')} onClick={() => setKind(undefined)}/>
+      <CopyButton label={say('이미지 복사')} copy={() => copyPicture(chart())}/>
+      <IconButton name="dl" label={say('PNG로 저장')} onClick={() => void savePicture(head[measure!].text, chart()).catch(toastFailure)}/>
     </> : <>
       {measure !== undefined && <IconButton name="chart" label={say('차트로 보기')} onClick={() => setKind(/^\d{1,4}[-/.]\d{1,2}\b/.test(rows[0][0].text) ? 'line' : 'bar')}/>}
       <CopyButton text={tabbed(all)} html={() => asHtml(all)} label={say('표 복사')}/>

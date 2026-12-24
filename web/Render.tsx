@@ -3,7 +3,10 @@ import { conversationEndpoint, errorText, request } from './api'
 import { downloadText } from './download'
 import { IconButton } from './icons'
 import { Loading } from './Loading'
+import { asPng, copyPicture, pictureOf, savePicture } from './picture'
+import { openUnder, type Line } from './PointMenu'
 import { say } from './text'
+import { toast } from './Toast'
 
 /** A drawing the assistant made with show_visual: the conversation view names it by event id and title. */
 export interface Visual { id: number; title: string }
@@ -43,14 +46,19 @@ export function watchTheme(change: () => void) {
   return () => watch.disconnect()
 }
 
-/** The document a drawing runs in: the theme as CSS variables, then the drawing, then a script that reports its height. */
-export function renderDocument(html: string, noScroll = false) {
+/** The theme as CSS variables, and the words as they are without a style of their own. */
+function drawingLook() {
   const style = getComputedStyle(document.documentElement)
   const vars = Object.entries(colours).map(([name, from]) => `--${name}:${style.getPropertyValue('--' + from).trim()}`).join(';')
   const dark = document.documentElement.classList.contains('dark')
+  return `:root{${vars};--line:color-mix(in oklab,var(--ink) ${style.getPropertyValue('--line-mix').trim() || '14%'},transparent);color-scheme:${dark ? 'dark' : 'light'}}`
+    + ':root,body{background:var(--bg);color:var(--ink);font:13px/1.5 "Malgun Gothic",system-ui,sans-serif}'
+}
+
+/** The document a drawing runs in: the look, then the drawing, then a script that reports its height. */
+export function renderDocument(html: string, noScroll = false) {
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}">`
-    + `<style>:root{${vars};--line:color-mix(in oklab,var(--ink) ${style.getPropertyValue('--line-mix').trim() || '14%'},transparent);color-scheme:${dark ? 'dark' : 'light'}}`
-    + `html,body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.5 "Malgun Gothic",system-ui,sans-serif}body{display:flow-root}${noScroll ? 'html{overflow:hidden}' : ''}</style></head>`
+    + `<style>${drawingLook()}html,body{margin:0}body{display:flow-root}${noScroll ? 'html{overflow:hidden}' : ''}</style></head>`
     + `<body>${html}<script>const post=()=>parent.postMessage({rendH:Math.ceil(document.body.getBoundingClientRect().height)},'*');new ResizeObserver(post).observe(document.body);post()</script></body></html>`
 }
 
@@ -75,22 +83,31 @@ export function Render({html, title, size}: {html: string; title: string; size?:
 
 export const fileName = (title: string) => title.trim().split(/\s+/).join('-')
 
-/** Downloads a drawing as the page it runs in. */
-export function DownloadButton({visual}: {visual: {title: string; html: string}}) {
-  return <IconButton name="dl" label={say('html 받기')} onClick={() => downloadText(fileName(visual.title) + '.html', renderDocument(visual.html), 'text/html')}/>
+/** Gets a drawing out: one that is a picture by itself as PNG, any other as the page it runs in, which no browser turns into a picture.
+ * width is the one it is shown at. */
+export function GetDrawing({title, html = '', image, width = 640}: {title: string; html?: string; image?: string; width?: number}) {
+  return <IconButton name="dl" label={say('내보내기')} aria-haspopup="menu" onClick={e => {
+    const url = image ?? pictureOf(html, width, drawingLook()), name = fileName(title)
+    const page: Line = {name: say('HTML로 저장'), icon: 'dl', run: () => downloadText(name + '.html', renderDocument(html), 'text/html')}
+    openUnder(e.currentTarget, title, [url ? pictureLines(name, () => asPng(url)) : [], image ? [] : [page]])
+  }}/>
 }
+/** What can be done with a picture. It is drawn when a line is pressed. */
+const pictureLines = (name: string, png: () => Promise<Blob>): Line[] => [
+  {name: say('PNG로 저장'), icon: 'dl', run: () => savePicture(name, png())},
+  {name: say('클립보드에 복사'), icon: 'copy', run: () => copyPicture(png()).then(() => toast(say('그림을 복사했습니다')))}]
 
 /** A drawing in the chat, with its three actions. */
 export function VisualFigure({conversation, visual, big, toCanvas}: {conversation: string; visual: Visual; big: () => void; toCanvas: () => void}) {
   const read = useDrawing(conversation, visual.id)
   return <figure className="vis"><div className="vh"><span className="t">{visual.title}</span>
-    <IconButton name="expand" label={say('크게')} onClick={big}/><IconButton name="tocanvas" label={say('캔버스에 넣기')} onClick={toCanvas}/>{read?.drawing && <DownloadButton visual={read.drawing}/>}</div>
+    <IconButton name="expand" label={say('크게')} onClick={big}/><IconButton name="tocanvas" label={say('캔버스에 넣기')} onClick={toCanvas}/>{read?.drawing && <GetDrawing {...read.drawing}/>}</div>
     {read?.drawing ? <Render html={read.drawing.html} title={visual.title} size="fit"/> : <Pending error={read?.error}/>}</figure>
 }
 
 /** A drawing opened big in the panel. */
 export function VisualView({conversation, id, toCanvas}: {conversation: string; id: number; toCanvas: (v: Visual) => void}) {
   const read = useDrawing(conversation, id), drawing = read?.drawing
-  return <><div className="fbar"><span className="what">{drawing?.title}</span>{drawing && <><IconButton name="tocanvas" label={say('캔버스에 넣기')} onClick={() => toCanvas(drawing)}/><DownloadButton visual={drawing}/></>}</div>
+  return <><div className="fbar"><span className="what">{drawing?.title}</span>{drawing && <><IconButton name="tocanvas" label={say('캔버스에 넣기')} onClick={() => toCanvas(drawing)}/><GetDrawing {...drawing}/></>}</div>
     <div className="pbody">{drawing ? <Render html={drawing.html} title={drawing.title} size="fit"/> : <Pending error={read?.error}/>}</div></>
 }

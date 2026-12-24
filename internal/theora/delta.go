@@ -54,6 +54,12 @@ func (a *consoleAPI) publishReview(id string, run bool) {
 	a.publish("event: review\ndata: " + string(data) + "\n\n")
 }
 
+// publishCanvas tells the screens of a conversation that a frame of its canvas lies elsewhere.
+func (a *consoleAPI) publishCanvas(id string) {
+	data, _ := json.Marshal(map[string]string{"conversation": id})
+	a.publish("event: canvas\ndata: " + string(data) + "\n\n")
+}
+
 // publishFiles tells the screens of a project that a person changed its files here.
 func (a *consoleAPI) publishFiles(repo string) {
 	data, _ := json.Marshal(map[string]string{"repo": repo})

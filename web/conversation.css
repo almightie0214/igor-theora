@@ -271,6 +271,9 @@
 .viewer-stage.zoomed{overflow:auto;display:grid;place-items:safe center;touch-action:auto}
 .viewer-stage img.paper{background:var(--raised);padding:12px;width:min(1400px,100%);height:100%}
 .viewer-caption{position:absolute;left:0;right:0;bottom:20px;text-align:center;font-size:13px;color:#bbb}
+.viewer-over{position:absolute}
+.image-viewer .viewer-bar .ib[aria-pressed=true]{background:rgb(255 255 255/.22)}
+.image-viewer .cbubble{right:auto;width:280px}
 .viewer-caption b{color:#fff;font-weight:500;margin-left:10px}
 .viewer-caption span+b{margin-left:10px} .viewer-caption b:first-child{margin-left:0}
 .viewer-stage{touch-action:pan-y pinch-zoom}

@@ -24,7 +24,7 @@ import (
 )
 
 func (a *consoleAPI) openConversations(ctx context.Context) error {
-	opts := conversation.Options{Report: a.output.report, Home: a.home, Profile: a.profile, Store: a.db, Worker: filepath.Join(filepath.Dir(a.executable), workerName), Delta: a.publishDelta, ProgressChanged: a.progressChanged, CommandOutput: a.publishCommandOutput, JobsChanged: a.publishJobs, TerminalsChanged: a.publishTerminals, FilesChanged: a.publishFiles, CommitLine: a.publishCommitLine, ReviewChanged: a.publishReview, CleanupChanged: a.settingsChanged, Listed: a.publishList, AttentionChanged: a.attentionChanged,
+	opts := conversation.Options{Report: a.output.report, Home: a.home, Profile: a.profile, Store: a.db, Worker: filepath.Join(filepath.Dir(a.executable), workerName), Delta: a.publishDelta, ProgressChanged: a.progressChanged, CommandOutput: a.publishCommandOutput, JobsChanged: a.publishJobs, TerminalsChanged: a.publishTerminals, FilesChanged: a.publishFiles, CommitLine: a.publishCommitLine, ReviewChanged: a.publishReview, CanvasChanged: a.publishCanvas, CleanupChanged: a.settingsChanged, Listed: a.publishList, AttentionChanged: a.attentionChanged,
 		RunTask:  a.startDetached,
 		StopTask: a.signalStop,
 		TaskStatus: func(ctx context.Context, id string) (string, error) {
@@ -113,6 +113,7 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 			return okResult(a.conversations.AllowStep(id, event))
 		})),
 		"POST /api/conversations/{id}/canvas":              a.look(a.putCanvas),
+		"PUT /api/conversations/{id}/canvas/{frame}":       a.look(a.placeFrame),
 		"POST /api/conversations/{id}/canvas/save":         a.look(a.saveCanvas),
 		"POST /api/conversations/{id}/turns/{seq}/restore": a.open(a.restoreTurn),
 		"POST /api/conversations/{id}/messages":            a.open(a.sendWord),
@@ -414,6 +415,15 @@ func (a *consoleAPI) putCanvas(r *http.Request) (any, error) {
 		return nil, err
 	}
 	return okResult(a.conversations.PutVisual(r.Context(), r.PathValue("id"), b.Visual))
+}
+
+// placeFrame moves a frame of the canvas, or gives it another size.
+func (a *consoleAPI) placeFrame(r *http.Request) (any, error) {
+	var at conversation.Place
+	if err := decode(r, &at, 1<<10); err != nil {
+		return nil, err
+	}
+	return okResult(a.conversations.PlaceFrame(r.PathValue("id"), r.PathValue("frame"), at))
 }
 
 // byEvent serves a reader of something a conversation keeps under an event id.
