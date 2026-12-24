@@ -146,11 +146,15 @@ func capture(ctx context.Context, c store.Conversation, name string, excludes []
 	if err != nil {
 		return err
 	}
+	return writeTurn(c.Dir, name, turn)
+}
+
+func writeTurn(dir, name string, turn snapshot.Turn) error {
 	data, err := json.Marshal(turn)
 	if err != nil {
 		return err
 	}
-	dest := turnPath(c.Dir, name)
+	dest := turnPath(dir, name)
 	if err := os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
 		return err
 	}

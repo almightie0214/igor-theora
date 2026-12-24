@@ -41,6 +41,8 @@ type Fork struct {
 	Carried bool `json:"-"`
 	// Asked begins a question on the side, which takes over as much as its part has.
 	Asked *Asked `json:"-"`
+	// Worktree makes room for one of its own. Without it the fork works in the same folder.
+	Worktree func(id string) (Worktree, error) `json:"-"`
 }
 
 // AnswerOffset is where the transcript has an answer, also one that the person went back over.
@@ -51,6 +53,19 @@ func (s *Store) AnswerOffset(id string, answer int64) (offset int64, err error) 
 		err = lang.Errorf("답에서만 새 대화로 갈라 나갈 수 있습니다")
 	}
 	return offset, err
+}
+
+// LastWordBefore is the last word that the assistant had read at an answer. settled is that it changed nothing after that
+// answer until the person said something else.
+func (s *Store) LastWordBefore(id string, answer int64) (seq int, settled bool, err error) {
+	err = s.db.QueryRow(`WITH said AS (SELECT id,role,kind,data FROM events WHERE conversation_id=?1 UNION ALL SELECT id,role,kind,data FROM rewound WHERE conversation_id=?1),
+ words AS (SELECT id,data->>'seq' AS seq FROM said WHERE role='human' AND kind='turn')
+ SELECT (SELECT max(seq) FROM words WHERE id<?2), NOT EXISTS(SELECT 1 FROM said WHERE role='tool' AND data->>'kind' IN ('edit','shell','mcp') AND id>?2 AND id<ifnull((SELECT min(id) FROM words WHERE id>?2),id+1))
+ FROM events WHERE conversation_id=?1 AND id=?2`, id, answer).Scan(&seq, &settled)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = lang.Errorf("되감은 답이라 그때의 파일을 알 수 없습니다")
+	}
+	return seq, settled, err
 }
 
 // LastAnswer is the last message of the assistant that it still goes by.
@@ -95,7 +110,7 @@ func (s *Store) Fork(from Conversation, f Fork, part Part, prepare func(dir stri
 		if err := way.takeOver(tx, from.ID, id, part); err != nil {
 			return err
 		}
-		if _, err := tx.Exec("INSERT INTO worktrees(conversation_id,folder,branch,base,origin,made_at) SELECT ?,folder,branch,base,origin,made_at FROM worktrees WHERE conversation_id=?", id, from.ID); err != nil {
+		if err := f.workIn(tx, from.ID, id); err != nil {
 			return err
 		}
 		if err := rest(tx, id, "idle", "기다림", nil); err != nil {
@@ -109,6 +124,18 @@ func (s *Store) Fork(from Conversation, f Fork, part Part, prepare func(dir stri
 		return prepare(dir)
 	})
 	return id, err
+}
+
+func (f Fork) workIn(tx *sql.Tx, from, id string) error {
+	if f.Worktree == nil {
+		_, err := tx.Exec("INSERT INTO worktrees(conversation_id,folder,branch,base,origin,made_at) SELECT ?,folder,branch,base,origin,made_at FROM worktrees WHERE conversation_id=?", id, from)
+		return err
+	}
+	w, err := f.Worktree(id)
+	if err != nil {
+		return err
+	}
+	return w.write(tx, id)
 }
 
 func (w *way) takeOver(tx *sql.Tx, from, id string, part Part) error {

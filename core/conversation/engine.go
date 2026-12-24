@@ -77,8 +77,9 @@ type Engine struct {
 	cancel                  context.CancelFunc
 	mu                      sync.Mutex
 	active                  map[string]*live
-	halted                  map[string]bool    // under mu; conversations that start no session for now, true when one was to start
-	packing                 map[string]packing // under mu; conversations to compact once a session runs again
+	making                  map[string]chan struct{} // under mu; folders of worktrees that are being made or removed
+	halted                  map[string]bool          // under mu; conversations that start no session for now, true when one was to start
+	packing                 map[string]packing       // under mu; conversations to compact once a session runs again
 	wg                      sync.WaitGroup
 	settings                sync.Mutex
 	rules                   *permission.Rules
@@ -223,6 +224,7 @@ func New(ctx context.Context, options Options) (*Engine, error) {
 	e.activeRecords = make(map[string]*shellBox)
 	e.retained = make(map[string]*repoGrants)
 	e.halted = make(map[string]bool)
+	e.making = make(map[string]chan struct{})
 	e.packing = make(map[string]packing)
 	e.staleFolders = make(map[string]bool)
 	e.reviews.runs = make(map[string]*reviewRun)

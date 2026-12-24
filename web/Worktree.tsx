@@ -26,18 +26,19 @@ export function WorktreeButton({view, branch}: {view: View; branch: string}) {
 }
 
 function Worktree({view, branch, close}: {view: View; branch: string; close: () => void}) {
-  const {folder, origin} = view.worktree!, here = useHere(view.can_reveal)
+  const {folder, origin, made} = view.worktree!, here = useHere(view.can_reveal)
   const [others, setOthers] = useState(false)
-  const git = useRead<ProjectGit>('/api/projects/git?' + new URLSearchParams({repo: view.folder}), 0), work = useRead<{files: ChangedFile[]}>(conversationEndpoint(view.id) + '/diff?range=work', 0)
+  const git = useRead<ProjectGit>(made ? '/api/projects/git?' + new URLSearchParams({repo: view.folder}) : '', 0), work = useRead<{files: ChangedFile[]}>(made ? conversationEndpoint(view.id) + '/diff?range=work' : '', 0)
   if (others) return <Branches repo={view.folder} label={say('브랜치 고르기')} close={close}/>
   const files = work?.data?.files ?? [], error = git?.error || work?.error
   const go = (run: () => unknown) => () => { close(); void Promise.resolve(run()).catch(toastFailure) }
   return <div className="worktree"><b>{branch}</b><div className="path">{folder}</div>
     <p>{[origin && say('{b}에서 시작', {b: origin}), git?.data && say('커밋 {n}개', {n: git.data.ahead ?? 0}), work?.data && say('커밋 안 한 파일 {n}개', {n: files.length})].filter(Boolean).join(' · ')} <Counts of={files}/></p>
+    {!made && <p>{say('말을 보내면 만듭니다')}</p>}
     {error && <div role="alert">{error}</div>}
-    <hr/><div className="menu" role="menu" aria-label={say('작업 사본')}>
+    {made && <><hr/><div className="menu" role="menu" aria-label={say('작업 사본')}>
       {!narrow() && here?.editor && <MenuLine name={say('편집기로 열기')} icon="ext" side={here.editor.name} press={go(() => openHere(view.id, folder, here))}/>}
       {!narrow() && available().includes('newTerminal') && <MenuLine name={say('터미널 열기')} icon="term" press={go(() => act('newTerminal'))}/>}
       <MenuLine name={say('경로 복사')} icon="copy" press={go(() => copyAndSay(folder, undefined, say('경로를 복사했습니다') + ' · ' + folder))}/>
-      <MenuLine name={say('다른 브랜치로…')} icon="branch" press={() => setOthers(true)}/></div></div>
+      <MenuLine name={say('다른 브랜치로…')} icon="branch" press={() => setOthers(true)}/></div></>}</div>
 }

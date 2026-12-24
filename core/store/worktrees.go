@@ -1,6 +1,9 @@
 package store
 
-import "database/sql"
+import (
+	"cmp"
+	"database/sql"
+)
 
 // Worktree is a folder checked out of a project for one conversation, which works there and not in the project's.
 type Worktree struct {
@@ -22,10 +25,10 @@ func (w Worktree) write(tx *sql.Tx, conversation string) error {
 	return err
 }
 
-// SetWorktreeMade tells whether the folder of a conversation has all its files.
-func (s *Store) SetWorktreeMade(conversation string, made bool) error {
-	at := sql.NullString{String: stamp(), Valid: made}
-	return changedOne(s.exec("UPDATE worktrees SET made_at=? WHERE conversation_id=?", at, conversation))
+// SetWorktreeMade tells whether a folder has all its files, to every conversation that works in it.
+func (s *Store) SetWorktreeMade(folder string, made bool) error {
+	_, err := s.exec("UPDATE worktrees SET made_at=? WHERE folder=?", sql.NullString{String: stamp(), Valid: made}, folder)
+	return err
 }
 
 // Worktrees lists those of all conversations.
@@ -35,7 +38,14 @@ func (s *Store) Worktrees() ([]HeldWorktree, error) {
 	})
 }
 
-// DropWorktree has a conversation work in the folder of the project, as long as its own was never made.
-func (s *Store) DropWorktree(conversation string) error {
-	return changedOne(s.exec("DELETE FROM worktrees WHERE conversation_id=? AND made_at IS NULL", conversation))
+// DropWorktree has the conversations of a folder work in that of the project, as long as theirs was never made.
+func (s *Store) DropWorktree(folder string) error {
+	result, err := s.exec("DELETE FROM worktrees WHERE folder=? AND made_at IS NULL", folder)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil || n == 0 {
+		return cmp.Or(err, sql.ErrNoRows)
+	}
+	return nil
 }

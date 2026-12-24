@@ -70,6 +70,12 @@ func (r *Repo) CaptureFiles(ctx context.Context) (t Turn, err error) {
 	return t, err
 }
 
+// CopyFiles takes over the files that another store keeps under a name.
+func (r *Repo) CopyFiles(ctx context.Context, from, name string) error {
+	_, err := r.output(ctx, "fetch", "--quiet", r.uploadPack(), "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--", from, "+refs/snapshots/"+name+":"+r.ref)
+	return err
+}
+
 // headBranch names the branch a checkout is on, none when its HEAD is detached.
 func headBranch(gitDir string) (string, error) {
 	head, err := os.ReadFile(filepath.Join(gitDir, "HEAD"))

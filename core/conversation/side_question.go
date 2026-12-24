@@ -39,7 +39,7 @@ func (e *Engine) AskOnSide(ctx context.Context, id, words, text string, model co
 	if err != nil {
 		return "", err
 	}
-	side, err = e.fork(ctx, c, store.Fork{Asked: &store.Asked{Word: word, Text: text, Model: model}}, session.Until{Began: e.workingSince(id)}, askedHere)
+	side, err = e.fork(ctx, c, store.Fork{Asked: &store.Asked{Word: word, Text: text, Model: model}}, session.Until{Began: e.workingSince(id)}, askedHere, false)
 	if errors.Is(err, os.ErrNotExist) {
 		err = lang.Errorf("대화를 시작하는 중입니다. 잠시 뒤에 물어보세요")
 	}

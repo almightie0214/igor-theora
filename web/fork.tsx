@@ -11,9 +11,10 @@ import { toastFailure } from './Toast'
 
 type Go = (address: string, apart: boolean) => void
 
-/** Opens a new conversation that goes on from an answer, or without one from all, which it compacts first. */
-export async function forkOff(conversation: string, answer: number | undefined, go: Go) {
-  const {id} = await request<{id: string}>(conversationEndpoint(conversation) + '/fork', {answer})
+/** Opens a new conversation that goes on from an answer, or without one from all, which it compacts first. apart: in a
+ * worktree of its own, with the files as they were then. */
+export async function forkOff(conversation: string, answer: number | undefined, go: Go, apart = false) {
+  const {id} = await request<{id: string}>(conversationEndpoint(conversation) + '/fork', {answer, apart})
   go(conversationPath(id), true)
 }
 
@@ -31,6 +32,7 @@ async function handBack({origin, title}: View, quote: string, go: Go) {
 /** What the menu of an answer offers for other conversations. Only what this one added goes back to the one it forked off. */
 export const forkLines = (view: View, it: Item, text: string, go: Go): Line[] => [
   {name: say('여기서 새 대화로'), icon: 'branch', run: () => forkOff(view.id, it.id, go).catch(toastFailure)},
+  ...view.playground ? [] : [{name: say('새 작업 사본에서'), icon: 'folders', run: () => forkOff(view.id, it.id, go, true).catch(toastFailure)} satisfies Line],
   ...view.origin && it.recorded_at > view.created_at ? [{name: say('원래 대화에 붙이기'), icon: 'back', run: () => handBack(view, text, go).catch(toastFailure)} satisfies Line] : []]
 
 /** Tells over a conversation which one it forked off. */

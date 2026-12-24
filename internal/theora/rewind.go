@@ -60,6 +60,7 @@ func (a *consoleAPI) rewindRoutes(mux *http.ServeMux) {
 		"POST /api/conversations/{id}/fork": a.look(func(r *http.Request) (any, error) {
 			var b struct {
 				Answer int64 `json:"answer"` // its last message that comes along, or none for all
+				Apart  bool  `json:"apart"`  // in a worktree of its own
 			}
 			if err := decode(r, &b, 1<<10); err != nil {
 				return nil, err
@@ -69,7 +70,7 @@ func (a *consoleAPI) rewindRoutes(mux *http.ServeMux) {
 			if b.Answer == 0 {
 				fork, err = a.conversations.Carry(r.Context(), id)
 			} else {
-				fork, err = a.conversations.Fork(r.Context(), id, b.Answer)
+				fork, err = a.conversations.Fork(r.Context(), id, b.Answer, b.Apart)
 			}
 			if err != nil {
 				return nil, clientError(err)
