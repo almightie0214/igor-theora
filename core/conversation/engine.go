@@ -491,7 +491,7 @@ func (l *live) run(ctx context.Context, branch string) error {
 	l.status("preparing", "준비 중")
 	l.mu.Unlock()
 	spec := session.Session{Role: "assistant", WorkDir: l.c.Repo, Worker: l.Worker, Profile: l.Profile, Transcript: filepath.Join(l.c.Dir, "transcript.jsonl"),
-		Permit: l.permit, BeforeNativeChange: l.backupTurn, Interrupt: l.interrupt, Record: l.record, BeforeReceive: l.beforeReceive, BeginAssistantTurn: l.beginTurn, BeforeTurnEnd: l.unfinishedTodos, CompactAsked: l.compactAsked}
+		Permit: l.permit, Interrupt: l.interrupt, Record: l.record, BeforeReceive: l.beforeReceive, BeginAssistantTurn: l.beginTurn, BeforeTurnEnd: l.unfinishedTodos, CompactAsked: l.compactAsked}
 	if err := l.beginTurn(&spec); err != nil {
 		return err
 	}

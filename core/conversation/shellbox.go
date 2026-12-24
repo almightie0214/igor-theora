@@ -58,9 +58,6 @@ func (x *executor) acquire(ctx context.Context, p shellPlan) (*sandbox.Worker, f
 		return nil, nil, err
 	}
 	l := x.l
-	if err := l.stillLet(); err != nil {
-		return nil, nil, err
-	}
 	if err := x.prepareDir(ctx, p); err != nil {
 		return nil, nil, err
 	}
@@ -171,15 +168,16 @@ func (x *executor) nextScopeLocked(p shellPlan) (writeScope, bool) {
 	return scope, changed
 }
 
+// prepareDir opens the worker that a command without a sandbox runs in, or that makes its folder. As the worker takes a while
+// to start, what the person holds the conversation to is looked at after that.
 func (x *executor) prepareDir(ctx context.Context, p shellPlan) error {
-	if !p.missing && !p.bare() {
-		return nil
+	if p.missing || p.bare() {
+		if err := x.ensureHost(ctx); err != nil {
+			return err
+		}
 	}
-	if err := x.ensureHost(ctx); err != nil {
+	if err := x.l.stillLet(); err != nil || !p.missing {
 		return err
-	}
-	if !p.missing {
-		return nil
 	}
 	dir := p.dir
 	if !p.bare() {

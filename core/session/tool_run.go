@@ -80,16 +80,15 @@ func (s *conversation) nextBatch(ctx context.Context, calls []codex.Item, incomp
 		s.record(Event{RunningTools: calls[:n]})
 		defer s.record(Event{RunningTools: []codex.Item{}})
 	}
-	batch := make([]toolRun, n)
-	for i := range batch {
-		text, err := s.permitTool(ctx, calls[i])
-		batch[i].result.Text, batch[i].err = text, err
-		if err != nil {
-			batch = batch[:i+1]
-			break
-		}
+	refused, err := s.permitTools(ctx, calls[:n])
+	if err != nil {
+		return []toolRun{{err: err}}
 	}
-	if n == 1 {
+	batch := make([]toolRun, len(refused))
+	for i, text := range refused {
+		batch[i].result.Text = text
+	}
+	if len(batch) == 1 {
 		batch[0].run(ctx, s, calls[0])
 		return batch
 	}

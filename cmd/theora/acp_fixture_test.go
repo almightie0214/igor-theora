@@ -389,6 +389,9 @@ func (a *fixtureAgent) assistant(prompt string) {
 		a.permission("execute", wire{"command": "pwd"}, "yes")
 		a.permission("execute", wire{"CommandLine": "pwd"}, "yes")
 		a.text("judged")
+	case strings.Contains(prompt, "change-one"):
+		a.permission("edit", wire{"path": "note.txt"}, "yes")
+		a.text("allowed")
 	case a.scenario == "cards":
 		// Words before a tool call and after it are separate messages.
 		a.text("checking")

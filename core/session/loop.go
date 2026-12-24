@@ -35,7 +35,6 @@ type Message struct {
 type Session struct {
 	Role                      string
 	Worker                    string
-	BeforeNativeChange        func(context.Context) error
 	WorkDir                   string // Workspace used for repository-relative change records.
 	Profile                   string // the user profile ~ stands for in the assistant's paths
 	Provider                  Provider
@@ -52,7 +51,7 @@ type Session struct {
 	IndexedThrough            int64            // Last assistant text offset already indexed by the caller.
 	Inbox                     <-chan []Message // Messages sent together enter the record together.
 	Interrupt                 <-chan struct{}
-	Permit                    func(context.Context, codex.Item, Aid) (string, error)
+	Permit                    func(context.Context, []Ask) ([]string, error)
 	BeforeReceive             func() ([]Message, error)
 	Thoughts                  bool // The assistant's requests ask for a summary of the thinking.
 	// Select the assistant provider and external reader at the beginning of a turn.

@@ -78,14 +78,32 @@ func hostOf(address string) (string, error) {
 	return permission.NormalizeHost(u.Hostname())
 }
 
-// permit decides about every tool call. The judge and the person take their time, and the person may hold the conversation to
-// something else meanwhile. What was let run before that is decided again.
-func (l *live) permit(ctx context.Context, call codex.Item, aid session.Aid) (string, error) {
+// permit decides about every tool call, and gives the refusals of those that run together, empty for one that may. The judge,
+// the person and a backup take their time, and the person may hold the conversation to something else meanwhile. What was let
+// run before that is decided again.
+func (l *live) permit(ctx context.Context, asks []session.Ask) ([]string, error) {
+	refused := make([]string, len(asks))
 	for {
-		l.under = l.bounds()
-		out, err := l.permitNow(ctx, call, aid)
-		if out != "" || err != nil || l.stillLet() == nil {
-			return out, err
+		began := l.bounds()
+		l.under = began
+		for i, a := range asks {
+			if refused[i] != "" {
+				continue
+			}
+			var err error
+			refused[i], err = l.permitNow(ctx, a.Call, a.Aid)
+			if err != nil || refused[i] != "" && a.Agent.ID != "" { // An agent asks once for all the files that it changes.
+				return refused, err
+			}
+		}
+		if a := asks[0]; a.Agent.ID != "" && a.Call.Name != "read" { // What Theora runs itself does so where it changes something.
+			if err := l.backupTurn(ctx); err != nil {
+				return nil, err
+			}
+		}
+		// The person's answer counts under what holds when they give it, for the call that they answered.
+		if l.stillLet() == nil && (len(asks) == 1 || l.under == began) {
+			return refused, nil
 		}
 	}
 }

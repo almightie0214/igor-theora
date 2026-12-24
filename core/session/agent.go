@@ -392,16 +392,6 @@ func (a *agentTurn) nativePermission(ctx context.Context, t agentcli.ToolCall) (
 	if !ok || call.command != "" && name != "shell" {
 		return false, nil
 	}
-	ok, err := a.checkNative(ctx, t, name, call)
-	if ok && a.Role == "assistant" && name != "read" && a.BeforeNativeChange != nil {
-		if err = a.BeforeNativeChange(ctx); err != nil {
-			return false, errors.Join(lang.Errorf("변경 전 백업 실패"), err)
-		}
-	}
-	return ok, err
-}
-
-func (a *agentTurn) checkNative(ctx context.Context, t agentcli.ToolCall, name string, call nativeCall) (bool, error) {
 	paths := toolPaths(t)
 	if strings.EqualFold(t.Kind, "move") {
 		return false, nil
@@ -424,7 +414,7 @@ func (a *agentTurn) nativeShell(ctx context.Context, t agentcli.ToolCall, call n
 	if err != nil {
 		return false, err
 	}
-	return a.permitAssistant(ctx, t, "shell", args)
+	return a.permitAssistant(ctx, t, "shell", []string{args})
 }
 
 func (a *agentTurn) nativeFiles(ctx context.Context, t agentcli.ToolCall, name string, paths []string) (bool, error) {
@@ -441,26 +431,26 @@ func (a *agentTurn) nativeFiles(ctx context.Context, t agentcli.ToolCall, name s
 	if a.Role != "assistant" {
 		return name == "read" || a.Role == "implementer", nil
 	}
-	for _, path := range paths {
+	files := make([]string, len(paths))
+	for i, path := range paths {
 		args, err := json.Marshal(map[string]string{"path": path})
 		if err != nil {
 			return false, err
 		}
-		if ok, err := a.permitAssistant(ctx, t, name, string(args)); err != nil || !ok {
-			return false, err
-		}
+		files[i] = string(args)
 	}
-	return true, nil
+	return a.permitAssistant(ctx, t, name, files)
 }
 
-func (a *agentTurn) permitAssistant(ctx context.Context, t agentcli.ToolCall, name, args string) (bool, error) {
+func (a *agentTurn) permitAssistant(ctx context.Context, t agentcli.ToolCall, name string, args []string) (bool, error) {
 	if a.Permit == nil {
 		return false, nil
 	}
-	out, err := a.Permit(ctx, codex.Item{Kind: "function_call", CallID: a.nativeID(t), Name: name, Arguments: args},
-		Aid{Change: func(context.Context) *linediff.Change { return t.Change }, Agent: a.agent})
-	if err != nil || out != "" {
-		return false, err
+	asks := make([]Ask, len(args))
+	for i := range args {
+		asks[i] = Ask{codex.Item{Kind: "function_call", CallID: a.nativeID(t), Name: name, Arguments: args[i]},
+			Aid{Change: func(context.Context) *linediff.Change { return t.Change }, Agent: a.agent}}
 	}
-	return true, nil
+	refused, err := a.Permit(ctx, asks)
+	return err == nil && !slices.ContainsFunc(refused, func(out string) bool { return out != "" }), err
 }
