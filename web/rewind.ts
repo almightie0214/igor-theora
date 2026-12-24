@@ -33,7 +33,7 @@ export const filesGo = ({files, git, stuck}: Look) => !stuck && (files.length > 
 
 /** Goes back to the start of a turn. A window asks first when something is lost by that or stays. */
 export async function askBack(conversation: string, {seq, summary: words}: Pick<WordOutline, 'seq' | 'summary'>, what: What = 'both', again?: Again) {
-  const look = await lookBack(conversation, seq), back = {seq, words, look, again, what: filesGo(look) ? what : 'talk' as const}
+  const look = await lookBack(conversation, seq), back = {seq, words, look, again, what: filesGo(look) || what === 'files' ? what : 'talk' as const}
   if (what === 'files' && !filesGo(look) && !look.stuck) return toast(say('그 뒤로 바뀐 파일이 없습니다'))
   return look.ask ? ask({conversation, ...back}) : goBack(conversation, back)
 }

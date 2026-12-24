@@ -76,7 +76,7 @@ function WordEdit({word, change, keep, fail, end}: {
       if (next === was) fail(errorText(e))
       else {
         keep(next)
-        toast((e as {status?: number}).status === 409 ? say('이미 전달한 말이라 고친 글을 입력창에 두었습니다') : errorText(e))
+        toast((e as {status?: number}).status === 409 ? say('더는 기다리지 않는 말이라 고친 글을 입력창에 두었습니다') : errorText(e))
       }
     }
     end(body, focus)

@@ -66,7 +66,9 @@
 /* What going back changes, in its window. */
 .goback { max-height: min(60dvh, 560px); overflow: auto; font-size: 13px; line-height: 1.55; }
 .goback .s-seg { margin: 0 0 10px; }
-.goback .s-seg button:disabled { opacity: .45; background: none; cursor: default; }
+.goback .s-seg button:disabled { opacity: .45; cursor: default; }
+.goback .s-seg button:disabled:not([aria-pressed=true]) { background: none; }
+.goback ~ .modal-actions .btn:disabled { opacity: .5; cursor: default; }
 .goback p { margin: 0 0 10px; color: var(--soft); }
 .goback h4 { margin: 14px 0 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
 .goback h4:first-of-type { margin-top: 4px; }

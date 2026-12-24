@@ -18,7 +18,7 @@ export interface Moves { moved?: boolean; lost: Commits; back: Commits; /** Bran
 interface Commits { list?: {id: string; title: string; remote?: boolean}[]; count?: number }
 
 /** The window that shows what going back changes before it is done. It stays when run gives false. */
-function Window({title, action, run, children}: {title: string; action: string; run: () => Promise<unknown>; children: ReactNode}) {
+function Window({title, action, off = false, run, children}: {title: string; action: string; off?: boolean; run: () => Promise<unknown>; children: ReactNode}) {
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
   async function go() {
     setBusy(true)
@@ -29,8 +29,8 @@ function Window({title, action, run, children}: {title: string; action: string; 
   return <Modal title={title} width={760} close={() => {if (!busy) ask()}}>
     <div className="goback">{children}</div>
     {error && <p role="alert">{error}</p>}
-    <div className="modal-actions"><button type="button" className="btn" disabled={busy} onClick={() => ask()}>{say('취소')}</button>
-      <button type="button" className="btn primary" disabled={busy} data-autofocus onClick={() => void go()}>{busy ? say('되돌리는 중') : action}</button></div>
+    <div className="modal-actions"><button type="button" className="btn" disabled={busy} data-autofocus={off || undefined} onClick={() => ask()}>{say('취소')}</button>
+      <button type="button" className="btn primary" disabled={busy || off} data-autofocus={!off || undefined} onClick={() => void go()}>{busy ? say('되돌리는 중') : action}</button></div>
   </Modal>
 }
 
@@ -76,7 +76,9 @@ export function Going() {
 /** Going back to the start of a turn. */
 function Rewinding({conversation, seq, words, again, ...back}: Back & {conversation: string}) {
   const [look, setLook] = useState(back.look), [chosen, choose] = useState(back.what), [late, setLate] = useState(false)
-  const {files, git, stuck} = look, goes = filesGo(look), what = goes ? chosen : 'talk'
+  const {files, git, stuck} = look, goes = filesGo(look)
+  // Who asked for the files alone does not get the conversation instead.
+  const what = goes || chosen === 'files' ? chosen : 'talk', off = what === 'files' && !goes
   const own = useMemo(() => new Set(files.filter(file => file.other).map(file => file.path)), [files])
   async function run() {
     try { await goBack(conversation, {seq, what, look, again}) } catch (e) {
@@ -87,14 +89,14 @@ function Rewinding({conversation, seq, words, again, ...back}: Back & {conversat
     }
   }
   return <Window title={again ? say('답 다시 받기') : say('‘{words}’ 앞으로 되감기', {words: words.length > 26 ? words.slice(0, 26) + '…' : words})}
-    action={again ? say('되감고 다시 받기') : what === 'files' ? say('되돌리기') : say('되감기')} run={run}>
+    action={again ? say('되감고 다시 받기') : what === 'files' ? say('되돌리기') : say('되감기')} off={off} run={run}>
     {late && <p className="since" role="alert">{say('다른 기기에서 새 말을 보냈습니다. 목록을 다시 읽었으니 보고 한 번 더 누르세요.')}</p>}
     {(goes || stuck) && <Choice of={again ? ['both', 'talk'] : ['both', 'talk', 'files']} what={what} stuck={stuck} choose={choose}/>}
     {stuck && <p>{stuck}</p>}
-    {what !== 'talk' && <><h4>{say('되돌리는 것')}</h4>
+    {!off && what !== 'talk' && <><h4>{say('되돌리는 것')}</h4>
       <Changing conversation={conversation} range={'since:' + seq} files={files} git={git} marked={own} note={say('직접 고쳤거나 셸이 바꿈')}/></>}
-    <Stays look={look} what={what}/>
-    {(look.working || look.jobs.length > 0) && <><h4>{say('멈추는 것')}</h4>
+    {!off && <Stays look={look} what={what}/>}
+    {!off && (look.working || look.jobs.length > 0) && <><h4>{say('멈추는 것')}</h4>
       <ul>{look.working && <Line icon="stop">{say('하던 일')}</Line>}{look.jobs.map((job, i) => <Line icon="stop" key={i}><code>{hideSecrets(job)}</code></Line>)}</ul></>}
   </Window>
 }

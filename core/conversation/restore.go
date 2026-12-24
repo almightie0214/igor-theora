@@ -129,12 +129,12 @@ func (e *Engine) mayGoBack(c store.Conversation) error {
 	}
 	for _, other := range conversations {
 		if other.ID != c.ID && e.working(other.ID) {
-			return lang.Errorf("같은 폴더에서 다른 대화가 일하는 중이라 파일을 되돌리지 않았습니다: %s", other.Title)
+			return lang.Errorf("같은 폴더에서 다른 대화가 일하는 중이라 파일을 되돌릴 수 없습니다: %s", other.Title)
 		}
 	}
 	for _, t := range tasks {
 		if t.Display == "landing" {
-			return lang.Errorf("같은 폴더에 Task를 반영하는 중이라 파일을 되돌리지 않았습니다: %s", t.Title)
+			return lang.Errorf("같은 폴더에 Task를 반영하는 중이라 파일을 되돌릴 수 없습니다: %s", t.Title)
 		}
 	}
 	return nil
