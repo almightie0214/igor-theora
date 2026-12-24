@@ -74,10 +74,13 @@ func otherSide(name, exe string, config ...string) string {
 	return opt + " " + name
 }
 
+// EmptyTree256 names the empty tree in a repository whose object format is SHA-256.
+const EmptyTree256 = "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"
+
 // EmptyTree names the empty tree in the object format of oid.
 func EmptyTree(oid string) string {
 	if len(oid) == 64 {
-		return "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"
+		return EmptyTree256
 	}
 	return "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 }
@@ -109,6 +112,11 @@ func Executable() (string, error) {
 
 var alternateQuote = strings.NewReplacer("\\", "\\\\", "\"", "\\\"", "\n", "\\n", "\r", "\\r", "\t", "\\t")
 
+// Alternate names an object store in a list of those that a repository borrows from.
+func Alternate(path string) string {
+	return `"` + alternateQuote.Replace(filepath.ToSlash(path)) + `"`
+}
+
 // PackFrom readies cmd, a `pack-objects --revs <objects>/pack/pack` run, to
 // write every object revs (rev-list arguments, "--not" allowed) name into one
 // pack of the store objects, reading them also from the store source. The
@@ -116,6 +124,6 @@ var alternateQuote = strings.NewReplacer("\\", "\\\\", "\"", "\\\"", "\n", "\\n"
 // the destination shares no objects with the source afterwards.
 func PackFrom(cmd *exec.Cmd, objects, source string, revs ...string) {
 	cmd.Env = append(slices.Clip(cmd.Env), "GIT_OBJECT_DIRECTORY="+objects,
-		`GIT_ALTERNATE_OBJECT_DIRECTORIES="`+alternateQuote.Replace(filepath.ToSlash(source))+`"`)
+		"GIT_ALTERNATE_OBJECT_DIRECTORIES="+Alternate(source))
 	cmd.Stdin = strings.NewReader(strings.Join(revs, "\n") + "\n")
 }

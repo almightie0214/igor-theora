@@ -124,7 +124,7 @@ func (r *Repo) projectStore() *Repo {
 	sub.dir = filepath.Join(r.dir, "project.git")
 	sub.env = nil
 	sub.known = nil // another store: its ref and listings are its own
-	sub.setEnv()
+	sub.setEnv(gitops.EmptyTree256)
 	return &sub
 }
 

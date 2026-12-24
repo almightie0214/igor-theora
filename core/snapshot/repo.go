@@ -241,7 +241,7 @@ func resolveRepo(workDir, gitDir string) (*Repo, error) {
 }
 
 func (r *Repo) initStore(ctx context.Context) error {
-	r.setEnv()
+	r.setEnv(gitops.EmptyTree(""))
 	marker := filepath.Join(r.dir, "snapshot-empty-config")
 	info, err := os.Lstat(marker)
 	if errors.Is(err, os.ErrNotExist) {
@@ -279,7 +279,9 @@ func (r *Repo) publishStore(ctx context.Context) (err error) {
 	return fileio.WriteFile(marker, nil, 0600)
 }
 
-func (r *Repo) setEnv() {
+// setEnv takes the empty tree in the object format of the store. Git that it starts in the project's repository, which has
+// the same, heeds it too.
+func (r *Repo) setEnv(empty string) {
 	dir := r.dir
 	config := filepath.Join(dir, "snapshot-empty-config")
 	// Allowlist the host environment. In particular no inherited GIT_* setting
@@ -291,7 +293,7 @@ func (r *Repo) setEnv() {
 	}
 	r.env = append(r.env, "GIT_DIR="+dir, "GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_GLOBAL="+config, "GIT_ATTR_NOSYSTEM=1", "LC_ALL=C",
-		"GIT_ATTR_SOURCE="+gitops.EmptyTree(""), // the store is SHA-1
+		"GIT_ATTR_SOURCE="+empty,
 		"HOME="+dir, "USERPROFILE="+dir, "XDG_CONFIG_HOME="+dir)
 }
 

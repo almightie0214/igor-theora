@@ -33,7 +33,7 @@ func comparisonRepo(dir string) (*Repo, error) {
 		return nil, err
 	}
 	r := &Repo{dir: dir, git: git}
-	r.setEnv()
+	r.setEnv(gitops.EmptyTree(""))
 	return r, nil
 }
 
