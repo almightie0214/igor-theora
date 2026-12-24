@@ -64,7 +64,7 @@ func (a *consoleAPI) changeConsole(change func(*config.Console) error) (was, now
 	if was, err = config.ReadConsole(a.home); err != nil {
 		return was, now, &apiError{http.StatusConflict, lang.Errorf("화면 설정을 읽지 못해 저장하지 않았습니다: %w", err)}
 	}
-	now = was
+	now = was.Clone()
 	if err = change(&now); err == nil {
 		err = clientError(config.SaveConsole(a.home, now))
 	}

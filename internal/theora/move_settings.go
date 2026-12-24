@@ -180,7 +180,7 @@ func (a *consoleAPI) movedConsole(file movedSettings) ([]movedLine, error) {
 		*c = next.Console
 		return nil
 	}
-	next := now
+	next := now.Clone()
 	if err := into(&next); err != nil {
 		return nil, err
 	}

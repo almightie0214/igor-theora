@@ -80,6 +80,18 @@ type NoticeWays struct {
 	Sound  bool `json:"sound"`
 }
 
+// Clone shares no list or map with c, so that reading other choices over one leaves the other as it was.
+func (c Console) Clone() (own Console) {
+	data, err := json.Marshal(c)
+	if err == nil {
+		err = json.Unmarshal(data, &own)
+	}
+	if err != nil {
+		panic(err) // Only strings, numbers and truths are in it.
+	}
+	return own
+}
+
 func consolePath(home string) string { return filepath.Join(home, "config", "console.json") }
 
 func firstConsole(l lang.Language) Console {
