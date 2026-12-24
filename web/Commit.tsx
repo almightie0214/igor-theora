@@ -17,7 +17,7 @@ interface LastCommit { id: string; message: string; pushed: boolean }
 interface Draft { message: string; amended?: LastCommit }
 
 /** Commits what is staged, or without any of it all, as the person's own Git would. Words that nobody has read are never committed. */
-export function Commit({conversation, repo, next}: {conversation: string; repo: string; next: NextCommit}) {
+export function Commit({conversation, repo, next, pull}: {conversation: string; repo: string; next: NextCommit; /** Whether what the worktree holds can be brought into the project's folder now, unset where there is none. */ pull?: boolean}) {
   const key = 'theora.commit.' + repo, base = conversationEndpoint(conversation) + '/commit'
   const [{message, amended}, setDraft] = useState<Draft>(() => JSON.parse(readPreference(key) ?? '{"message":""}'))
   const [doing, setDoing] = useState<'' | 'write' | 'commit'>(''), box = useRef<HTMLTextAreaElement>(null)
@@ -71,7 +71,7 @@ export function Commit({conversation, repo, next}: {conversation: string; repo: 
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void commit() }
       else if (e.key === 'Escape') { e.preventDefault(); act('box') }
     }}/><IconButton name="write" label={say('메시지 써 주기')} className={doing === 'write' ? 'pulse' : ''} aria-busy={doing === 'write'} disabled={busy || !count && !amended} onClick={() => void write()}/></div>
-    <div className="crow"><span className="gap"/><div className="nbtn">
+    <div className="crow">{pull !== undefined && <button type="button" className="btn" disabled={!pull} title={say('프로젝트 폴더로 가져오기')} onClick={() => act('pull')}>{say('가져오기#사본')}</button>}<span className="gap"/><div className="nbtn">
       <button type="button" className="btn" aria-disabled={!ready} title={say('커밋 · {keys}', {keys: 'Ctrl+Enter'})} onClick={() => void commit()}>{label}</button>
       <button type="button" className="btn" aria-disabled={busy} aria-label={say('다르게 커밋')} title={say('다르게 커밋')} aria-haspopup="menu" onClick={e => { if (!busy) void others(e.currentTarget).catch(toastFailure) }}><Icon name="down"/></button></div></div>
   </section>

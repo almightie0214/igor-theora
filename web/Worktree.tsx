@@ -11,6 +11,7 @@ import type { View } from './conversation'
 import { Icon } from './icons'
 import { openHere } from './open'
 import { MenuLine } from './PointMenu'
+import { PullAgain } from './Pull'
 import { narrow } from './tabs'
 import { say } from './text'
 import { copyAndSay, toastFailure } from './Toast'
@@ -51,7 +52,7 @@ function Worktree({view, branch, close}: {view: View; branch: string; close: () 
     {state === 'cleared' ? <><p>{say('작업 사본을 치웠습니다. 말을 보내면 다시 만듭니다.')}</p><MakeAgain id={view.id} done={close}/></> : <p>{[origin && say('{b}에서 시작', {b: origin}), git?.data && say('커밋 {n}개', {n: git.data.ahead ?? 0}), work?.data && say('커밋 안 한 파일 {n}개', {n: files.length})].filter(Boolean).join(' · ')} <Counts of={files}/></p>}
     {state === 'new' && <p>{say('말을 보내면 만듭니다')}</p>}
     {error && <div role="alert">{error}</div>}
-    {made && <><hr/><div className="menu" role="menu" aria-label={say('작업 사본')}>
+    {made && <><PullAgain view={view} close={close}/><hr/><div className="menu" role="menu" aria-label={say('작업 사본')}>
       {!narrow() && here?.editor && <MenuLine name={say('편집기로 열기')} icon="ext" side={here.editor.name} press={go(() => openHere(view.id, folder, here))}/>}
       {!narrow() && available().includes('newTerminal') && <MenuLine name={say('터미널 열기')} icon="term" press={go(() => act('newTerminal'))}/>}
       <MenuLine name={say('경로 복사')} icon="copy" press={go(() => copyAndSay(folder, undefined, say('경로를 복사했습니다') + ' · ' + folder))}/>

@@ -22,6 +22,7 @@ import { toHtml } from './marks'
 import { useOwnWords } from './OwnWords'
 import { Leads } from './open'
 import { openUnder, type Line } from './PointMenu'
+import { canPull } from './Pull'
 import { PlanLine } from './Plan'
 import { QuestionLine } from './Question'
 import { askBack, startFresh } from './rewind'
@@ -154,7 +155,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
   useEffect(() => () => abort.current.abort(),[])
   const items = useMemo(() => [...older.filter(i => i.id < (view.items[0]?.id ?? Infinity)),...view.items], [older,view.items])
   const humans = useMemo(() => items.filter(it => it.kind === 'human' && it.seq != null), [items])
-  const changed = useMemo(() => new Set(view.turns.map(t => t.seq)), [view.turns])
+  const changed = useMemo(() => new Set(view.turns.map(t => t.seq)), [view.turns]), lastChanged = view.turns.at(-1)?.seq
   const asks = new Map<string,Pending>()
   const answerRows = new Map<string,number>(), answers = new Map<string,Answer>(), passes = new Map<number,{row: number; decision: string}>()
   for (const {id, data} of items) {
@@ -402,7 +403,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
     const kept = <KeptLines key={'kept-'+(turn.seq ?? '')} calls={turn.calls} go={navigate}/>
     if (turn.seq == null || !changed.has(turn.seq)) return [row, kept]
     return [row, kept, <TurnChanges key={'changes-'+turn.seq} conversation={view.id} seq={turn.seq} version={filesVersion} navigate={navigate}
-      back={() => void goBack(turn.seq!,'files')}/>]
+      back={() => void goBack(turn.seq!,'files')} pull={turn.seq === lastChanged && canPull(view) ? () => act('pull') : undefined}/>]
   })
   /** Opens or shuts work all over the page while the place being read stays. */
   const redraw = (change: () => void) => {

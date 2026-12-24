@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/lang"
 )
@@ -57,15 +58,19 @@ func (s *Store) AnswerOffset(id string, answer int64) (offset int64, err error) 
 
 // LastWordBefore is the last word that the assistant had read at an answer. settled is that it changed nothing after that
 // answer until the person said something else.
-func (s *Store) LastWordBefore(id string, answer int64) (seq int, settled bool, err error) {
+func (s *Store) LastWordBefore(id string, answer int64) (seq int, settled bool, at time.Time, err error) {
+	var told string
 	err = s.db.QueryRow(`WITH said AS (SELECT id,role,kind,data FROM events WHERE conversation_id=?1 UNION ALL SELECT id,role,kind,data FROM rewound WHERE conversation_id=?1),
  words AS (SELECT id,data->>'seq' AS seq FROM said WHERE role='human' AND kind='turn')
- SELECT (SELECT max(seq) FROM words WHERE id<?2), NOT EXISTS(SELECT 1 FROM said WHERE role='tool' AND data->>'kind' IN ('edit','shell','mcp') AND id>?2 AND id<ifnull((SELECT min(id) FROM words WHERE id>?2),id+1))
- FROM events WHERE conversation_id=?1 AND id=?2`, id, answer).Scan(&seq, &settled)
+ SELECT (SELECT max(seq) FROM words WHERE id<?2), NOT EXISTS(SELECT 1 FROM said WHERE role='tool' AND data->>'kind' IN ('edit','shell','mcp') AND id>?2 AND id<ifnull((SELECT min(id) FROM words WHERE id>?2),id+1)),recorded_at
+ FROM events WHERE conversation_id=?1 AND id=?2`, id, answer).Scan(&seq, &settled, &told)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = lang.Errorf("되감은 답이라 그때의 파일을 알 수 없습니다")
 	}
-	return seq, settled, err
+	if err == nil {
+		at, err = time.Parse(time.RFC3339Nano, told)
+	}
+	return seq, settled, at, err
 }
 
 // LastAnswer is the last message of the assistant that it still goes by.

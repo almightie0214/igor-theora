@@ -1,7 +1,7 @@
 import { lazy, Suspense, useContext, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { keyFor, keyName, tip, Under, useActions, useOffers, type ActionId } from './actions'
 import { conversationEndpoint, conversationPath, errorText, request, startPath, taskPath, type AccountList, type Project, type Task } from './api'
-import { leaveHelp, leaveIcons, leaveOf, leaves, type Conversation, type Leave, type Mode, type Pending, type View } from './conversation'
+import { leaveHelp, leaveIcons, leaveOf, leaves, type Conversation, type Leave, type Mode, type Pending, type View, isWorking } from './conversation'
 import { availableModel, ChatModel, looseModel, type ChatModels, type Target } from './ChatModel'
 import { Dot, states, type Attention, type Attentions } from './attention'
 import { Icon, IconButton } from './icons'
@@ -34,6 +34,7 @@ import { Start } from './Start'
 import { renamed } from './page'
 import { say } from './text'
 import type { Run } from './typing'
+import { PullRow, PullWindow, canPull } from './Pull'
 import { WaitingWords } from './WaitingWords'
 import { WordBox } from './WordBox'
 import { toast } from './Toast'
@@ -71,7 +72,6 @@ function Looking({conversation}: {conversation: string}) {
       title={looking ? say('보내면 이 한 줄이 말에 붙습니다. 누르면 끕니다') : say('보고 있는 것을 말에 붙이지 않습니다. 누르면 켭니다')}/>
     {looking && <code title={name}>{name.split(/[\\/]/).pop()}</code>}</div>
 }
-const isWorking = (view?: View) => view?.status === 'working' || view?.status === 'asking'
 // A paste over either goes beside the words as a file: it would bury what the person says about it.
 const longLines = 20, longLetters = 2000
 
@@ -96,6 +96,7 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
   const [modesOpen,setModesOpen] = useState(false)
   const [finding,setFinding] = useState(false)
   const [allowed,setAllowed] = useState(false)
+  const [pulling,setPulling] = useState(false)
   const [quoted,setQuoted] = useState<PanelComment>()
   // The card folded to one line. The next one comes open.
   const [folded,setFolded] = useState('')
@@ -217,7 +218,7 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
       getSelection()?.removeAllRanges()
       back()
     }),
-    past: () => setFinding(true), aside: filled && !busy && draft.putAside,
+    pull: canPull(view) && (() => setPulling(true)), past: () => setFinding(true), aside: filled && !busy && draft.putAside,
     mode: !locked && (() => void changeMode(open[(open.indexOf(leave) + 1) % open.length])),
     learn: !!view && !busy && (() => {draft.add(say('이번 대화에서 앞으로도 지킬 것을 골라 줘. 먼저 보여 주고, 내가 좋다고 하면 기억 파일에 써 줘.')); back()}),
     skill: !!view && !busy && (() => {
@@ -260,6 +261,7 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
         <Icon name={aside.erased ? 'undo' : 'stash'}/><b>{aside.erased ? say('지운 글') : say('치워 둔 글')}</b>
         <span>{oneLine(aside.text) || say('붙인 것 {n}개', {n: aside.files.length + aside.comments.length})}</span></button>
       <IconButton name="trash" label={say('지우기')} disabled={busy} onClick={() => draft.drop(aside)}/></div>)}
+    {view && <PullRow view={view}/>}
     {!!view?.waiting.length && <WaitingWords view={view} refresh={refresh} fail={setError} keep={draft.add}/>}
     <div className={'cbox' + (command ? ' command' : '')} {...takesFiles(list => {if (!busy) void attachments(list)})}>
     {menu.list}
@@ -303,6 +305,7 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
       words={text} suggest={words => {draft.change({text: words}); back()}} selectRepo={value => {select(value); back()}} chooseProject={() => setChoosing(true)} navigate={navigate}/>}
     {models?.error && <div role="alert">{models.error}</div>}{!start.mode && defaults?.error && <div role="alert">{defaults.error}</div>}{(error || draftError) && <div role="alert" className="input-error">{error || draftError}</div>}
   </div>{quoted && <TextWindow file={{name: commentLine(quoted), url: 'data:text/plain;charset=utf-8,'+encodeURIComponent(commentWords(quoted))}} close={() => {setQuoted(undefined); back()}}/>}
+    {pulling && view && <PullWindow view={view} navigate={navigate} close={() => {setPulling(false); if (!touch) back()}}/>}
     {allowed && <Suspense fallback={null}><Allowed conversation={view!.id} close={() => {setAllowed(false); back()}} changed={refresh}/></Suspense>}
     {finding && <Suspense fallback={null}><PastWords conversation={view?.id || ''} repo={view ? view.playground ? '' : view.project : repo} close={() => setFinding(false)} use={words => {setFinding(false); draft.add(words); back()}}/></Suspense>}</div>
 }

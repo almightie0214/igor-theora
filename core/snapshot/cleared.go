@@ -27,7 +27,7 @@ func (r *Repo) CaptureCheckout(ctx context.Context, name string) (Turn, error) {
 	if t.Staged, err = r.ownGit(ctx, "commit-tree", tree, "-p", t.Head, "-m", "staged"); err != nil {
 		return t, err
 	}
-	if _, err := store.output(ctx, "fetch", "--quiet", r.uploadPack("uploadpack.allowAnySHA1InWant=true"), "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--update-shallow", "--", r.work, "+"+t.Staged+":refs/turn-heads/"+name); err != nil {
+	if err := store.takeCommit(ctx, r.work, t.Staged, "refs/turn-heads/"+name); err != nil {
 		return t, err
 	}
 	t.Tree, err = r.Snapshot(ctx)
@@ -61,11 +61,27 @@ func (r *Repo) CopyTurn(ctx context.Context, from, name string, t Turn) error {
 	if err != nil {
 		return err
 	}
-	return fetch(store, headStore(from, t), "+refs/turn-heads/"+name+":refs/turn-heads/"+strings.TrimPrefix(r.ref, "refs/snapshots/"))
+	return fetch(store, HeadStore(from, t.Format), "+refs/turn-heads/"+name+":refs/turn-heads/"+strings.TrimPrefix(r.ref, "refs/snapshots/"))
 }
 
-func headStore(dir string, t Turn) string {
-	if t.Format == "sha256" {
+// takeCommit takes a commit, with all that came before it, over from another repository.
+func (r *Repo) takeCommit(ctx context.Context, from, commit, ref string) error {
+	_, err := r.output(ctx, "fetch", "--quiet", r.uploadPack("uploadpack.allowAnySHA1InWant=true"), "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--update-shallow", "--", from, "+"+commit+":"+ref)
+	return err
+}
+
+// KeepCommit keeps a commit of a repository with that object format under a ref.
+func (r *Repo) KeepCommit(ctx context.Context, from, commit, ref, format string) error {
+	store, err := r.refStore(ctx, format)
+	if err != nil {
+		return err
+	}
+	return store.takeCommit(ctx, from, commit, ref)
+}
+
+// HeadStore is where a store in dir keeps the commits of a project with that object format.
+func HeadStore(dir, format string) string {
+	if format == "sha256" {
 		return filepath.Join(dir, "project.git")
 	}
 	return dir
@@ -74,7 +90,7 @@ func headStore(dir string, t Turn) string {
 // ReturnCheckout brings the commits of a checkout that a store keeps under a name back to the repository of a project,
 // which may have dropped them.
 func ReturnCheckout(ctx context.Context, project, store, name string, t Turn) error {
-	args := []string{"-c", "maintenance.auto=false", "-c", "fetch.writeCommitGraph=false", "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--", headStore(store, t), "refs/turn-heads/" + name}
+	args := []string{"-c", "maintenance.auto=false", "-c", "fetch.writeCommitGraph=false", "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--", HeadStore(store, t.Format), "refs/turn-heads/" + name}
 	cmd, err := gitops.ProjectCommand(ctx, project, args...)
 	if err != nil {
 		return err

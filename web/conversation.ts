@@ -148,6 +148,8 @@ export interface View extends LiveConversation {
   jobs: Job[]; run: string
   /** The review of its changes that runs. */
   reviewing?: Reviewing
+  /** Waits for the assistant to merge both sides before the worktree comes into the project's folder, or tells why it did not. */
+  pulling?: {failed?: string}
   /** The MCP servers that it cannot call before the person logs in. */
   logins?: string[]
   can_reveal?: boolean
@@ -177,3 +179,4 @@ export interface Waiting {seq: number; body: string; images: string[]; files: Wo
 /** A PDF or text file attached to a word: the name the person gave it and the name it is kept under. */
 export interface WordFile {name: string; stored: string}
 export const taskDot = (t: Task) => isRunning(t) ? (t.intervention_stage ? 'warn' : 'run pulse') : isStopped(t) ? 'ring err' : t.end_reason === 'passed' ? 'ok' : 'ring neu'
+export const isWorking = (view?: View) => view?.status === 'working' || view?.status === 'asking'

@@ -86,13 +86,14 @@ func (r *run) mergeUserChanges(ctx context.Context, f localFolder, old, work str
 type localFolder struct {
 	git      localGit
 	dir      string
-	branch   string       // the full name of the one that it has to be on
-	objects  string       // a repository of Theora's with the commits, which takes the trees that are made on the way
-	store    string       // the snapshot repository that keeps what was in the folder
-	ref      string       // what the names of its refs in there begin with
-	scratch  string       // for temporary files and the journal
-	allowed  func() error // asked before anything is changed
-	progress io.Writer    // hears of a hook that failed
+	branch   string                  // the full name of the one that it has to be on
+	objects  string                  // a repository of Theora's with the commits, which takes the trees that are made on the way
+	store    string                  // the snapshot repository that keeps what was in the folder
+	ref      string                  // what the names of its refs in there begin with
+	scratch  string                  // for temporary files and the journal
+	allowed  func() error            // asked before anything is changed
+	progress io.Writer               // hears of a hook that failed
+	settle   func(localUpdate) error // writes down what came of an update once the folder holds it, nil for nothing
 }
 
 type folderBackup struct {
@@ -281,6 +282,9 @@ func (f localFolder) reapply(ctx context.Context, plan localUpdate, b folderBack
 	err = f.apply(ctx, plan, b.repo)
 	if errors.Is(err, snapshot.ErrWorktreeChanged) {
 		return true, "", nil
+	}
+	if err == nil && plan.Commit != plan.Base {
+		f.merged(ctx)
 	}
 	return false, merged.action, err
 }

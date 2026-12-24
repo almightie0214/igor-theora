@@ -72,3 +72,35 @@ func (inv *inventory) keepUntouchedDirectories() {
 	}
 	slices.Sort(inv.remove)
 }
+
+// Without gives the tree of a snapshot with what changed between two others taken back. It names the files that changed
+// again since, and then gives none.
+func (r *Repo) Without(ctx context.Context, now, from, to string) (tree string, changed []string, err error) {
+	var list [3]map[string]entry
+	for i, id := range []string{now, from, to} {
+		if list[i], err = r.tree(ctx, id); err != nil {
+			return "", nil, err
+		}
+	}
+	files, names := maps.Clone(list[0]), maps.Clone(list[1])
+	maps.Copy(names, list[2])
+	for name := range names {
+		was, before := list[1][name], list[2][name]
+		if was == before {
+			continue
+		}
+		if files[name] != was {
+			changed = append(changed, name)
+		} else if before != (entry{}) {
+			files[name] = before
+		} else {
+			delete(files, name)
+		}
+	}
+	if len(changed) > 0 {
+		slices.Sort(changed)
+		return "", changed, nil
+	}
+	tree, err = r.writeTree(ctx, files)
+	return tree, nil, err
+}

@@ -82,6 +82,8 @@ type View struct {
 	Run  string `json:"run"`
 	// Reviewing is the review of its changes that runs.
 	Reviewing *Reviewing `json:"reviewing,omitempty"`
+	// Pulling is a pull that waits for the assistant to merge first, or that failed after.
+	Pulling *Pulling `json:"pulling,omitempty"`
 	// Logins names the MCP servers that its session cannot call before the person logs in.
 	Logins []string `json:"logins,omitempty"`
 }
@@ -250,7 +252,7 @@ func (e *Engine) View(ctx context.Context, id string, before int64, limit int) (
 	allowed, _ := e.Allowed(id) // Rules that cannot be read say so where they are listed, not over the conversation.
 	v.Allowed = len(allowed)
 	v.Jobs, v.Run = slices.DeleteFunc(e.Background(id), func(j Job) bool { return !j.EndedAt.IsZero() }), e.TerminalRun()
-	v.Reviewing, v.Logins = e.Reviewing(id), e.logins(id)
+	v.Reviewing, v.Pulling, v.Logins = e.Reviewing(id), e.Pulling(id), e.logins(id)
 	v.Todos, err = e.Store.Todos(id)
 	if err != nil {
 		return v, err

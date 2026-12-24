@@ -68,7 +68,7 @@ func (e *Engine) MayClear(folder string) error {
 			return lang.Errorf("뒤에서 도는 명령이 있어 치울 수 없습니다")
 		}
 	}
-	return merging(folder)
+	return stays(folder)
 }
 
 func (e *Engine) worksIn(folder string) ([]store.HeldWorktree, error) {
@@ -78,19 +78,28 @@ func (e *Engine) worksIn(folder string) ([]store.HeldWorktree, error) {
 	}), err
 }
 
-func merging(folder string) error {
+func stays(folder string) error {
+	on, err := merging(folder)
+	if on {
+		return ErrMerging
+	}
+	return err
+}
+
+// merging tells whether a merge, or what is like one, was begun in a checkout and is not finished.
+func merging(folder string) (bool, error) {
 	link, err := permission.ReadLink(folder)
 	if err != nil {
-		return err
+		return false, err
 	}
 	for _, name := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "BISECT_LOG"} {
 		if _, err := os.Lstat(filepath.Join(link.Own, name)); err == nil {
-			return ErrMerging
+			return true, nil
 		} else if !errors.Is(err, os.ErrNotExist) {
-			return err
+			return false, err
 		}
 	}
-	return nil
+	return false, nil
 }
 
 // ClearWorktree removes the folder that a conversation has for itself, and keeps what is in there for when the work goes on.
@@ -187,7 +196,7 @@ func (e *Engine) putAway(ctx context.Context, c store.Conversation, in []store.H
 			return nil, 0, err
 		}
 	}
-	if err := merging(folder); err != nil {
+	if err := stays(folder); err != nil {
 		return nil, 0, err
 	}
 	for _, w := range in {

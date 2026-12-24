@@ -133,7 +133,7 @@ func (l *live) recordIdle(interrupted bool) {
 		l.stopped = interrupted
 	}
 	l.tidying = false
-	told := l.turnEnded(interrupted)
+	told, seq := l.turnEnded(interrupted), l.turnSeq
 	l.progress = Progress{}
 	l.forget()
 	if stopped { // The person who stopped it has seen what it wrote so far.
@@ -145,6 +145,7 @@ func (l *live) recordIdle(interrupted bool) {
 		l.status("idle", "기다림")
 	}
 	l.mu.Unlock()
+	l.pullAfter(l.c.ID, seq, !interrupted)
 	if answered && !l.c.Side {
 		l.beside(l.name)
 	}

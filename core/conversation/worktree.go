@@ -91,7 +91,7 @@ func (e *Engine) planFork(ctx context.Context, c store.Conversation, answer int6
 	if whole, err := e.wholeCheckout(ctx, c.Project); err != nil || !whole {
 		return nil, cmp.Or(err, lang.Errorf("Git 저장소가 아니어서 작업 사본을 만들 수 없습니다"))
 	}
-	seq, settled, err := e.Store.LastWordBefore(c.ID, answer)
+	seq, settled, at, err := e.Store.LastWordBefore(c.ID, answer)
 	if err != nil {
 		return nil, err
 	}
@@ -102,25 +102,37 @@ func (e *Engine) planFork(ctx context.Context, c store.Conversation, answer int6
 	if err != nil {
 		return nil, err
 	}
+	if err := e.keepThen(ctx, c, n, seq, dir); err != nil || c.Worktree == nil {
+		return n, err
+	}
+	pull, err := e.pullOf(c)
+	if err != nil {
+		return nil, err
+	}
+	return n, pull.Inherit(ctx, dir, n.Base, at)
+}
+
+// keepThen keeps the files that a conversation had before the words after a number.
+func (e *Engine) keepThen(ctx context.Context, c store.Conversation, n *newWorktree, seq int, dir string) error {
 	later, err := e.backupAfter(c, seq)
 	if err == nil && later == nil {
 		if err := e.keepLatest(ctx, c, n, dir); err != nil {
-			return nil, err
+			return err
 		}
 		later, err = e.backupAfter(c, seq) // A turn may have begun to change files meanwhile.
 	}
 	if err != nil || later == nil {
-		return n, err
+		return err
 	}
 	turn, err := readTurn(c.Dir, *later)
 	if err == nil && turn.Head == "" {
 		err = errFilesUnknown
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
 	n.Base, n.Origin = turn.Head, strings.TrimPrefix(turn.Branch, "refs/heads/")
-	return n, copyKept(ctx, c, later.name, filesAlone(turn), dir)
+	return copyKept(ctx, c, later.name, filesAlone(turn), dir)
 }
 
 // backupAfter finds the backup that holds all files as they were after a turn. None says that they have not changed since.
@@ -374,6 +386,13 @@ func (e *Engine) makeWorktree(ctx context.Context, c store.Conversation, kept *s
 	}
 	if kept != nil {
 		if err := restoreKept(ctx, c); err != nil {
+			return err
+		}
+		pull, err := e.pullOf(c)
+		if err != nil {
+			return err
+		}
+		if err := pull.Begin(ctx); err != nil {
 			return err
 		}
 	}

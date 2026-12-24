@@ -113,6 +113,7 @@ type Engine struct {
 	rewording   rewording
 	commits     commits
 	reviews     reviews
+	pulls       pulls
 	jobSeq      atomic.Uint64 // numbers background commands across sessions
 }
 type live struct {
@@ -231,6 +232,7 @@ func New(ctx context.Context, options Options) (*Engine, error) {
 	e.packing = make(map[string]packing)
 	e.staleFolders = make(map[string]bool)
 	e.reviews.runs = make(map[string]*reviewRun)
+	e.pulls.waiting = make(map[string]*waitingPull)
 	var err error
 	if e.attention, err = e.readAttention(nil); err != nil {
 		return nil, err
@@ -501,6 +503,7 @@ func (l *live) ended(err error, anew bool) {
 	if !over && !anew && l.turnEnded(false) {
 		l.wg.Go(func() { l.left(l.ctx, l.c, l.touched()) })
 	}
+	l.pullAfter(l.c.ID, l.turnSeq, false)
 	if (over || anew) && !errors.Is(err, errConsoleOff) {
 		l.status("idle", "기다림")
 	} else {

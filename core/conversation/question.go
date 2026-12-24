@@ -144,7 +144,7 @@ func (l *live) answerQuestion(p *Pending, a Answer) error {
 		if err != nil {
 			return err
 		}
-		if err := l.Store.AddWord(l.c.ID, w); err != nil {
+		if _, err := l.Store.AddWord(l.c.ID, w); err != nil {
 			return errors.Join(err, discardWord(l.c.Dir, made))
 		}
 	}

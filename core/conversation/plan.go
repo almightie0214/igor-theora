@@ -171,7 +171,7 @@ func (l *live) answerPlan(p *Pending, a Answer) (after func(), err error) {
 		return nil, err
 	}
 	if len(a.Comments) > 0 {
-		if err := l.Store.AddWord(l.c.ID, word); err != nil {
+		if _, err := l.Store.AddWord(l.c.ID, word); err != nil {
 			return after, err
 		}
 	}

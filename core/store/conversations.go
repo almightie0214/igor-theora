@@ -295,11 +295,12 @@ func (s *Store) SendWord(id string, word HumanWord) (int, error) {
 }
 
 // AddWord adds words that were not in the message box, which keeps what it holds.
-func (s *Store) AddWord(id string, word HumanWord) error {
-	return s.write(func(tx *sql.Tx) error {
-		_, err := addWord(tx, id, word, stamp())
+func (s *Store) AddWord(id string, word HumanWord) (seq int, err error) {
+	err = s.write(func(tx *sql.Tx) (err error) {
+		seq, err = addWord(tx, id, word, stamp())
 		return err
 	})
+	return seq, err
 }
 
 func addWord(tx *sql.Tx, id string, word HumanWord, at string) (int, error) {

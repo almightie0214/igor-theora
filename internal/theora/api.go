@@ -76,6 +76,7 @@ func (a *consoleAPI) routes() http.Handler {
 	mux := http.NewServeMux()
 	a.conversationRoutes(mux)
 	a.worktreeRoutes(mux)
+	a.pullRoutes(mux)
 	a.terminalRoutes(mux)
 	a.archiveRoutes(mux)
 	a.layoutRoutes(mux)

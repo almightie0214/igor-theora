@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -91,6 +92,14 @@ func (e *Engine) fork(ctx context.Context, c store.Conversation, f store.Fork, u
 				err = errors.Join(err, w.end(false))
 			}
 		}()
+	} else if c.Worktree != nil {
+		pull, err := e.pullOf(c)
+		if err != nil {
+			return "", err
+		}
+		if err := pull.Inherit(ctx, dir, c.Worktree.Base, time.Now()); err != nil {
+			return "", err
+		}
 	}
 	part, err := session.Fork(ctx, filepath.Join(c.Dir, "transcript.jsonl"), filepath.Join(dir, "transcript.jsonl"), until, text)
 	if err != nil {

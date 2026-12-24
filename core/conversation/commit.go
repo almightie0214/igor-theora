@@ -19,9 +19,10 @@ import (
 
 // CommitWish asks for a commit with what the screen shows of it.
 type CommitWish struct {
-	Message string `json:"message"`
-	Sum     string `json:"sum"`   // of NextCommit
-	Amend   string `json:"amend"` // the id of the last one, which it takes the place of
+	Message string   `json:"message"`
+	Sum     string   `json:"sum"`   // of NextCommit
+	Amend   string   `json:"amend"` // the id of the last one, which it takes the place of
+	only    []string // files that it takes whole and alone, whatever is staged
 }
 
 // CommitEnd is how a commit went. NextCommit.Failed says why there is none, or what hooks that were stopped left behind.
@@ -155,7 +156,11 @@ func (e *Engine) Commit(ctx context.Context, id string, wish CommitWish) (Commit
 	if err != nil {
 		return CommitEnd{}, err
 	}
-	d := compared.(*gitChanges)
+	return e.commitIn(ctx, c, compared.(*gitChanges), wish)
+}
+
+// commitIn commits in the folder of c, which may be that of the project of a conversation with a worktree.
+func (e *Engine) commitIn(ctx context.Context, c store.Conversation, d *gitChanges, wish CommitWish) (CommitEnd, error) {
 	d.counts = nil // It needs what the files hold: see keepChanged.
 	index, err := openIndex(d.dir)
 	if err != nil {
@@ -213,6 +218,11 @@ func (e *Engine) gather(ctx context.Context, d *gitChanges, index projectIndex, 
 			return nil, false, errPushed
 		}
 	}
+	if len(wish.only) > 0 {
+		// Git commits a file by its name only when it knows of it.
+		loose := slices.DeleteFunc(slices.Clone(files), func(f gitEntry) bool { return !f.loose || !slices.Contains(wish.only, f.Path) })
+		return files, false, index.add(ctx, loose...)
+	}
 	if len(s.files) > 0 {
 		return files, false, nil // Git itself refuses while files in conflict are left.
 	}
@@ -251,11 +261,7 @@ func (e *Engine) runCommit(ctx context.Context, d *gitChanges, index projectInde
 		last, lastErr := index.last(after)
 		return CommitEnd{Commit: &last.Commit}, failed, errors.Join(err, lastErr)
 	}
-	if run.all {
-		// Nothing was staged before.
-		_, resetErr := projectGit(after, index.top, nil, "reset", "--quiet", "--", ":/")
-		err = errors.Join(err, resetErr)
-	}
+	err = errors.Join(err, run.unstage(after, index, wish))
 	if ctx.Err() != nil {
 		return CommitEnd{Stopped: true}, failed, err
 	}
@@ -266,11 +272,30 @@ func (e *Engine) runCommit(ctx context.Context, d *gitChanges, index projectInde
 	return end, strings.TrimSpace(said + "\n\n" + failed), err
 }
 
+// unstage puts back what was staged only for the commit.
+func (c *committing) unstage(ctx context.Context, index projectIndex, wish CommitWish) (err error) {
+	if c.all { // Nothing was staged before.
+		_, err = projectGit(ctx, index.top, nil, "reset", "--quiet", "--", ":/")
+	}
+	for _, f := range c.files {
+		if f.loose && slices.Contains(wish.only, f.Path) {
+			err = errors.Join(err, index.put(ctx, f.Path, indexEntry{}))
+		}
+	}
+	return err
+}
+
 func (c *committing) git(ctx context.Context, dir string, wish CommitWish) error {
 	// Its tidying would be cut short with the hooks' programs.
 	args := []string{"-c", "gc.auto=0", "-c", "maintenance.auto=false", "commit", "--file=-"}
 	if wish.Amend != "" {
 		args = append(args, "--amend")
+	}
+	if len(wish.only) > 0 {
+		args = append(args, "--only", "--")
+		for _, name := range wish.only {
+			args = append(args, ":(top,literal)"+name)
+		}
 	}
 	cmd, err := gitops.ProjectCommand(ctx, dir, args...)
 	if err != nil {

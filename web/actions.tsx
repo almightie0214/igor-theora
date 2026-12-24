@@ -109,6 +109,7 @@ const table = {
   aside: {name: say('쓰던 글 치워 두기'), group: 'box', key: 'Ctrl+S', icon: 'stash', only: '.edit'},
   wide: {name: say('입력창 넓히기'), group: 'box', key: 'Ctrl+E', icon: 'max'},
   quote: {name: say('고른 글 인용'), group: 'box', key: "Ctrl+'", icon: 'quote', terminal: true},
+  pull: {name: say('프로젝트 폴더로 가져오기'), group: 'box', icon: 'arrow'},
   mode: {name: say('권한 모드 바꾸기'), group: 'box', key: 'Shift+Tab', icon: 'shield', only: '.edit'},
   plan: {name: say('계획 모드'), group: 'box', icon: 'plan'},
   model: {name: say('모델 고르기'), group: 'box', key: 'Ctrl+Shift+M', icon: 'cube'},

@@ -15,6 +15,7 @@ import { Icon } from './icons'
 import { readPreference, savePreference } from './layout'
 import { Loading } from './Loading'
 import { Leads } from './open'
+import { canPull } from './Pull'
 import { ReviewHead, reviewOf, ReviewPick } from './Review'
 import { say } from './text'
 import { toast } from './Toast'
@@ -120,7 +121,7 @@ export function ConversationChanges({view, conversation, range, file: asked, hit
         {isShown(kind) && <>{cut(kind).map(file => row(file))}{more(kind)}</>}</div>)}
       {read?.data?.next?.apart && <p className="apart dim">{say('다른 Git 저장소라 커밋하지 않는 폴더: {names}', {names: read.data.next.apart.join(', ')})}</p>}
     </div>
-    {view && read?.data?.next && <Commit conversation={conversation} repo={view.folder} next={read.data.next}/>}
+    {view && read?.data?.next && <Commit conversation={conversation} repo={view.folder} next={read.data.next} pull={view.worktree && canPull(view)}/>}
   </div>
 }
 

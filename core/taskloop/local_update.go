@@ -72,7 +72,7 @@ func (r *run) localAllowed() error {
 	return r.opts.budget.allowed()
 }
 
-// apply can be undone from the journal until it is through.
+// apply can be undone from the journal until it is through. What settle fails to write down stays to be done with the journal.
 func (f localFolder) apply(ctx context.Context, p localUpdate, s *snapshot.Repo) error {
 	if err := f.allowed(); err != nil {
 		return err
@@ -105,14 +105,19 @@ func (f localFolder) apply(ctx context.Context, p localUpdate, s *snapshot.Repo)
 		}
 		return err
 	}
-	if err = os.Remove(f.journal()); err != nil || p.Commit == p.Base {
-		return err
+	if f.settle != nil {
+		if err = f.settle(p); err != nil {
+			return err
+		}
 	}
-	_, err = userGit(ctx, p.Dir, nil, nil, "hook", "run", "--ignore-missing", "post-merge", "--", "0")
-	if err != nil {
+	return os.Remove(f.journal())
+}
+
+// merged tells the hooks of the person that new commits came.
+func (f localFolder) merged(ctx context.Context) {
+	if _, err := userGit(ctx, f.dir, nil, nil, "hook", "run", "--ignore-missing", "post-merge", "--", "0"); err != nil {
 		fmt.Fprintln(f.progress, err)
 	}
-	return nil
 }
 
 func (f localFolder) advance(ctx context.Context, p localUpdate, s *snapshot.Repo) error {
