@@ -185,6 +185,9 @@ func (e *Engine) RestoreTurn(ctx context.Context, id string, seq int) error {
 	if path == "" {
 		return os.ErrNotExist
 	}
+	if _, _, err := e.freeIndex(projectFolder(c)); err != nil {
+		return err
+	}
 	e.mu.Lock()
 	l := e.active[id]
 	if l != nil {
@@ -199,7 +202,9 @@ func (e *Engine) RestoreTurn(ctx context.Context, id string, seq int) error {
 		}
 	}
 	e.projects.Lock()
-	err = e.restoreFrom(ctx, c, seq, path, files)
+	if _, _, err = e.freeIndex(projectFolder(c)); err == nil {
+		err = e.restoreFrom(ctx, c, seq, path, files)
+	}
 	e.projects.Unlock()
 	if err == nil {
 		e.changedFiles(ctx, c)

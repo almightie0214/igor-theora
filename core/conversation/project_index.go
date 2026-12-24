@@ -59,6 +59,7 @@ func (x projectIndex) entry(ctx context.Context, file string) (indexEntry, error
 
 var (
 	errConflict     = lang.Errorf("충돌이 남은 파일입니다. 충돌을 먼저 푸세요")
+	errMixed        = lang.Errorf("이 변경이 스테이지에 다른 변경과 섞여 올라 있어 되돌리지 않았습니다. 먼저 스테이지에서 내리세요")
 	errNoRepository = lang.Errorf("Git 저장소가 아닙니다")
 )
 
@@ -121,10 +122,15 @@ func (x projectIndex) withHunk(ctx context.Context, f fileLines, staged indexEnt
 		runs = append(runs, mine...)
 	}
 	slices.SortFunc(runs, func(a, b lineRun) int { return b.from - a.from })
+	return replaced(lines, runs), nil
+}
+
+// replaced puts the lines of runs, the last of them first, in place of those they stand for.
+func replaced(lines []string, runs []lineRun) string {
 	for _, r := range runs {
 		lines = slices.Replace(lines, r.from, r.to, r.lines...)
 	}
-	return strings.Join(lines, ""), nil
+	return joined(lines, "\n")
 }
 
 // touches tells whether a run lies where a hunk does, or next to it.
@@ -142,7 +148,7 @@ func (x projectIndex) stagedHunks(ctx context.Context, f fileLines, staged index
 	for i, hunk := range linediff.Hunks(f.lines, hunkLines) {
 		mine := runsOf(f.lines, [][2]int{hunk}, '-')
 		there := slices.DeleteFunc(slices.Clone(runs), func(r lineRun) bool { return !touches(mine, r) })
-		if slices.EqualFunc(mine, there, func(a, b lineRun) bool { return a.from == b.from && a.to == b.to && slices.Equal(a.lines, b.lines) }) {
+		if slices.EqualFunc(mine, there, lineRun.same) {
 			on = append(on, i)
 		}
 	}

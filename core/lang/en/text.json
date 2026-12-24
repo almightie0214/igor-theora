@@ -1682,6 +1682,7 @@
   "이 묶음의 현재 계정을 중복 없이 모두 지정하세요": "List every current account in this group exactly once",
   "이 범위로 가기": "Go to these changes",
   "이 범위의 변경은 되돌릴 수 없습니다": "Changes of this range cannot be reverted",
+  "이 변경이 스테이지에 다른 변경과 섞여 올라 있어 되돌리지 않았습니다. 먼저 스테이지에서 내리세요": "This change is staged together with others, so it was not reverted. Unstage it first",
   "이 부분을 그리지 못했습니다 · {error}": "This part could not be drawn · {error}",
   "이 브라우저는 PDF를 그리지 못합니다": "This browser cannot show a PDF",
   "이 브라우저는 시스템 알림을 지원하지 않습니다.": "This browser does not support system notifications.",

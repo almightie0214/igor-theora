@@ -94,14 +94,16 @@ func (e *Engine) takeBack(ctx context.Context, c store.Conversation, s fileSides
 		return 0, err
 	}
 	record := undoFile{File: now, Left: contentName(next)}
-	var index projectIndex
-	if s.staged != nil {
-		if index, err = openIndex(project); err == nil {
-			err = errors.Join(e.commits.free(index), index.unstage(ctx, s, hunk, &record))
+	index, git, err := e.freeIndex(project)
+	if err == nil && git && filepath.IsLocal(filepath.FromSlash(s.Path)) {
+		if s.staged != nil {
+			err = index.unstage(ctx, s, hunk, &record)
+		} else {
+			err = index.follow(ctx, s.Path, now, next, &record)
 		}
-		if err != nil {
-			return 0, err
-		}
+	}
+	if err != nil {
+		return 0, err
 	}
 	n, err := saveUndo(c.Dir, Undo{Path: s.Path, Line: s.line(hunk)}, record)
 	if err == nil {
@@ -119,6 +121,19 @@ func (e *Engine) takeBack(ctx context.Context, c store.Conversation, s fileSides
 		e.Report(lang.Textf("오래된 되돌리기 기록을 지우지 못함"), err)
 	}
 	return n, nil
+}
+
+// freeIndex opens what is staged in a project whose files are about to change. A commit under way refuses: its hooks work on
+// them. Without a repository there is neither.
+func (e *Engine) freeIndex(project string) (index projectIndex, git bool, err error) {
+	index, err = openIndex(project)
+	if errors.Is(err, errNoRepository) {
+		return index, false, nil
+	}
+	if err == nil {
+		err = e.commits.free(index)
+	}
+	return index, true, err
 }
 
 // restorablePath finds the file of a change on the disk and checks that it may be written, as a turn's restore does.
@@ -200,13 +215,17 @@ func (s fileSides) without(ctx context.Context, now string, hunk *int) ([]byte, 
 		}
 		lines = slices.Replace(lines, from, from+r.to-r.from, old...)
 	}
-	// A line that was the last may have none of its own.
+	return []byte(joined(lines, cmp.Or(end, "\n"))), nil
+}
+
+// joined makes a text of lines. One that was the last may have no end of its own.
+func joined(lines []string, end string) string {
 	for i := range len(lines) - 1 {
 		if !strings.HasSuffix(lines[i], "\n") {
-			lines[i] += cmp.Or(end, "\n")
+			lines[i] += end
 		}
 	}
-	return []byte(strings.Join(lines, "")), nil
+	return strings.Join(lines, "")
 }
 
 func crlf(text string) bool {
@@ -218,6 +237,10 @@ func crlf(text string) bool {
 type lineRun struct {
 	from, to int
 	lines    []string // the others
+}
+
+func (r lineRun) same(o lineRun) bool {
+	return r.from == o.from && r.to == o.to && slices.Equal(r.lines, o.lines)
 }
 
 // runsOf lists the runs of some hunks, by the lines of the side that has the marked ones: '+' after the change, '-' before it.
