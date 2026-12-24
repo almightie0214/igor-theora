@@ -2223,6 +2223,7 @@
   "터미널에서 찾기": "Find in terminal",
   "턴 {t}": "Turn {t}",
   "턴 백업 실패: %w": "Could not back up the turn: %w",
+  "턴은 되돌렸지만 되돌린 파일을 스테이지에서 내리지 못함: %w": "The turn was restored, but its files could not be unstaged: %w",
   "테스트 감소": "Fewer tests",
   "토큰": "Tokens",
   "토큰 {n}": "{n} tokens",

@@ -274,6 +274,9 @@ func TestChatEditFile(t *testing.T) {
 	s.takeChangeBack(turn, name, path, checkFile)
 	s.call("POST", fmt.Sprintf("%s/turns/%d/restore", s.path, turn), nil, 200)
 	checkFile("draft\nblue cover\nby the author\nend")
+	if staged, err := testdir.Git(repo, "diff", "--cached", "--name-only"); err != nil || staged != "" {
+		t.Errorf("the next commit would bring back what was restored: %v\n%s", err, staged)
+	}
 }
 
 // takeChangeBack takes the edit of a turn back as a person does. What they wrote in the file since stays, or the edit does.

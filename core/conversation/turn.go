@@ -201,15 +201,41 @@ func (e *Engine) RestoreTurn(ctx context.Context, id string, seq int) error {
 			return ctx.Err()
 		}
 	}
+	// Half of it would be left if it ended with the request, and Git's locks with it.
+	ctx = context.WithoutCancel(ctx)
 	e.projects.Lock()
-	if _, _, err = e.freeIndex(projectFolder(c)); err == nil {
-		err = e.restoreFrom(ctx, c, seq, path, files)
-	}
+	err = e.restoreAndUnstage(ctx, c, seq, path, files)
 	e.projects.Unlock()
 	if err == nil {
 		e.changedFiles(ctx, c)
 	}
 	return err
+}
+
+// restoreAndUnstage also takes the files that a restore changes out of what is staged: the next commit would bring back what
+// the person took back. What is staged of other files stays.
+func (e *Engine) restoreAndUnstage(ctx context.Context, c store.Conversation, seq int, path string, files bool) error {
+	index, git, err := e.freeIndex(projectFolder(c))
+	if err != nil {
+		return err
+	}
+	var changed []ChangedFile
+	if git {
+		d, err := e.turnDifference(c, "since", strconv.Itoa(seq))
+		if err != nil {
+			return err
+		}
+		if changed, err = d.files(ctx); err != nil {
+			return err
+		}
+	}
+	if err := e.restoreFrom(ctx, c, seq, path, files); err != nil {
+		return err
+	}
+	if err := index.leave(ctx, changed); err != nil {
+		return lang.Errorf("턴은 되돌렸지만 되돌린 파일을 스테이지에서 내리지 못함: %w", err)
+	}
+	return nil
 }
 
 func (e *Engine) restoreFrom(ctx context.Context, c store.Conversation, seq int, path string, files bool) error {

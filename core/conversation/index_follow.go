@@ -44,6 +44,27 @@ func (x projectIndex) follow(ctx context.Context, file string, now, next turnFil
 	return nil
 }
 
+// leave takes files out of what is staged.
+func (x projectIndex) leave(ctx context.Context, files []ChangedFile) error {
+	if len(files) == 0 {
+		return nil
+	}
+	s, err := x.stage(ctx)
+	if err != nil {
+		return err
+	}
+	var names bytes.Buffer
+	for _, f := range files {
+		if _, on := s.files[x.name(f.Path)]; on {
+			names.WriteString(x.name(f.Path) + "\x00")
+		}
+	}
+	if names.Len() > 0 {
+		_, err = x.git(ctx, &names, "reset", "--quiet", "--pathspec-from-file=-", "--pathspec-file-nul")
+	}
+	return err
+}
+
 // without is what is staged of a file when a change goes that took it from next to now.
 func (x projectIndex) without(ctx context.Context, file string, last, staged indexEntry, now, next turnFile) (indexEntry, error) {
 	was, err := x.write(ctx, file, now)
@@ -69,8 +90,8 @@ func (x projectIndex) committed(ctx context.Context, file string) (indexEntry, e
 	}
 	out, err := readProjectGit(ctx, x.top, nil, "--literal-pathspecs", "ls-tree", "-z", last, "--", x.name(file))
 	head, _, _ := strings.Cut(string(out), "\t")
-	parts := strings.Split(head, " ") // the mode, the kind and the blob
-	if err != nil || len(parts) != 3 {
+	parts := strings.Split(head, " ") // the mode, the kind and the id
+	if err != nil || len(parts) != 3 || parts[1] != "blob" {
 		return indexEntry{}, err
 	}
 	return indexEntry{parts[0], parts[2]}, nil
