@@ -22,6 +22,8 @@ export interface Stance {
   first: string
   /** The request that waits for an answer, and what of it the panel can show. */
   waiting?: string; card?: {id: string; title: string}
+  /** The address of a plan that waits for an answer. */
+  plan?: string
   /** The steps left to do. */
   todo: number
   shells?: Shells
@@ -185,6 +187,13 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, prefe
     const i = items.indexOf(at)
     if (items.length) turn({open: true, at: items[i < 0 ? by < 0 ? items.length - 1 : 0 : (i + by + items.length) % items.length]})
   }
+  // A plan that waits comes to the front beside the one conversation, once: what the person puts there after it stays.
+  const [offered] = useState(() => new Set<string>()), plan = one && !phone ? stances[side]?.plan : ''
+  useEffect(() => {
+    if (!plan || offered.has(plan)) return
+    offered.add(plan)
+    settle(change(readPage().layout!, {open: true, at: plan}))
+  }, [plan, offered])
   // An answered request leaves nothing over the panel to come back to.
   useEffect(() => {
     const [of, id] = panel?.card?.split('#') ?? [], stance = of && stances[of]

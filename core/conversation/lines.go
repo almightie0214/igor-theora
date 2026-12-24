@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -11,6 +12,19 @@ import (
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+// asked is a row of a question, a plan or an ask for leave, or of its answer.
+func (e *Engine) asked(id string, event store.Event, it Item) (Item, error) {
+	it.Kind, it.Text, it.Data = event.Kind, event.Summary, event.Data
+	var err error
+	if event.Kind == "plan" && event.Role == "ask" {
+		it.Version, err = e.planned(id, event.ID)
+		if errors.Is(err, os.ErrNotExist) { // The person went back over it.
+			err = nil
+		}
+	}
+	return it, err
+}
 
 // line fills in what the session itself tells between the messages.
 func (e *Engine) line(id string, event store.Event, it *Item) (err error) {
@@ -116,6 +130,7 @@ type failure struct {
 	Kind     string                    `json:"kind,omitempty"` // as in codex.FailureDetail, or console or rewind; none for the rest
 	Accounts []provider.BlockedAccount `json:"accounts,omitempty"`
 	Undo     int                       `json:"undo,omitzero"` // the copy that brings back files that were being put back
+	Held     bool                      `json:"held,omitzero"` // other accounts were left out, for nothing may change now
 }
 
 func failureOf(err error) (f failure) {
@@ -125,6 +140,7 @@ func failureOf(err error) (f failure) {
 	if blocked, ok := errors.AsType[*provider.Blocked](err); ok {
 		f.Accounts = blocked.Accounts
 	}
+	f.Held = errors.Is(err, provider.ErrNoneHeld)
 	if errors.Is(err, errConsoleOff) {
 		f.Kind = "console"
 	}

@@ -120,6 +120,8 @@ type Request struct {
 	DeveloperContract bool        `json:"-"`
 	// Thoughts asks for a summary of the thinking, for a person to read.
 	Thoughts bool `json:"-"`
+	// ReadOnly leaves out the agents that run commands of their own: nothing may change by this request.
+	ReadOnly bool
 	// Once reports a transient failure instead of retrying it, for a request whose
 	// failure only leaves something unknown.
 	Once bool

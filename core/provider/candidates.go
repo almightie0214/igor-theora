@@ -16,16 +16,19 @@ type candidate struct {
 
 // candidates are the role's targets in order, each tried on every account that can answer it
 // in its group's order. An account answered by another target before is not tried again.
-func (r *Role) candidates(ctx context.Context, order orderDoc, req codex.Request) ([]candidate, error) {
-	var list []candidate
+func (r *Role) candidates(ctx context.Context, order orderDoc, req codex.Request) (list []candidate, loose bool, err error) {
 	seen := map[[3]string]bool{}
 	pinned := -1
 	for _, t := range r.targets {
 		serving, err := r.accounts.serving(ctx, order, t, r.name == "judge")
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		for _, c := range serving {
+			if p, _ := r.accounts.providers.Find(c.target.Provider); req.ReadOnly && !p.Held() {
+				loose = true
+				continue
+			}
 			key := [3]string{c.target.Provider, c.target.Model, c.file.key}
 			if seen[key] {
 				continue
@@ -42,7 +45,7 @@ func (r *Role) candidates(ctx context.Context, order orderDoc, req codex.Request
 		copy(list[1:pinned+1], list[:pinned])
 		list[0] = first
 	}
-	return list, nil
+	return list, loose, nil
 }
 
 // serving lists the accounts that can answer t, in the order of t's group. A provider in the

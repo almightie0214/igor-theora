@@ -20,6 +20,7 @@ import { copyLink } from './address'
 import { LoadingChat } from './Loading'
 import { Leads, openHere, useLeads, type Shells } from './open'
 import { ErrorBand } from './Panel'
+import { waitingPlan } from './Plan'
 import { Pane, type PaneProps } from './Panes'
 import { useFilesChanged } from './projectEvents'
 import type { Screen } from './route'
@@ -129,7 +130,7 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   const [card, setCard] = useState<CardContent>()
   const todo = view?.todos.filter(t => t.status !== 'done').length ?? 0
   const stance: Stance = {ready: !!view, here: !!view?.can_reveal, first: !conv ? route.id && route.path : defaultTask.current ? taskPath(defaultTask.current, conv) : view?.todos.length ? 'todos' : '',
-    waiting: view?.pending?.id, card: card && {id: card.id, title: card.title}, todo, shells}
+    waiting: view?.pending?.id, plan: waitingPlan(view), card: card && {id: card.id, title: card.title}, todo, shells}
   const told = JSON.stringify(stance)
   useLayoutEffect(() => {
     tell(route.side, JSON.parse(told))
@@ -156,6 +157,7 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   const frontLeads = useLeads({go, files: filesFor(openTask)}), lowLeads = useLeads({go, files: filesFor(lowTask)})
   function openComment(c: PanelComment) {
     if (c.canvas) return navigate(panelPath(conv, 'canvas', {frame: c.canvas}))
+    if (c.plan) return navigate(panelPath(conv, 'plan', {id: c.plan}))
     if (c.range) navigate(changesPath(conv, c.range, {path: c.path, line: c.line, to: c.to ?? 0, old: c.deleted ? 1 : 0}))
     else openFile(c.path, c.line, c.to)
   }

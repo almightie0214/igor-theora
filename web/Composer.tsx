@@ -1,10 +1,10 @@
 import { lazy, Suspense, useContext, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { keyFor, keyName, tip, Under, useActions, useOffers, type ActionId } from './actions'
 import { conversationEndpoint, conversationPath, errorText, request, startPath, taskPath, type AccountList, type Project, type Task } from './api'
-import { modeHelp, modes, type Mode, type Conversation, type Pending, type View, type Waiting } from './conversation'
-import { availableModel, ChatModel, useChatModels, type Target } from './ChatModel'
+import { leaveHelp, leaveIcons, leaveOf, leaves, type Conversation, type Leave, type Mode, type Pending, type View, type Waiting } from './conversation'
+import { availableModel, ChatModel, looseModel, useChatModels, type Target } from './ChatModel'
 import { Dot, states, type Attention } from './attention'
-import { Icon, IconButton, type Shape } from './icons'
+import { Icon, IconButton } from './icons'
 import { useComposerMenu } from './ComposerMenu'
 import { Attachments, takesFiles } from './Attachments'
 import { TextWindow } from './FileChips'
@@ -21,6 +21,7 @@ import { Permission } from './Permission'
 import { QuestionCard } from './Question'
 import { attachAll, hasWords, useDraft, type Draft, type DraftFile } from './draft'
 import { Pick } from './Pick'
+import { PlanCard } from './Plan'
 import { BranchPick } from './BranchPick'
 import { usePreferences, type Preferences } from './preferences'
 import { useFilesChanged } from './projectEvents'
@@ -54,12 +55,12 @@ function WaitingWord({word,conversation,refresh,fail}: {word: Waiting; conversat
 }
 // What a comment chip says, and the form the next words carry it in (the server writes the same).
 const commentLine = (c: PanelComment) => c.canvas || c.picture ? (c.picture ?? say('캔버스 {name}', {name: c.canvas!}))+(c.at ? ' · '+spotName(c.at) : '') : c.path ? c.path+(c.line ? ':'+rangeOf(c.line,c.to) : ' · '+rangeName(c.range))+(c.deleted ? ' '+say('지운 줄') : '')
-  : c.of ? say('‘{name}’의 답', {name: c.of.length > 20 ? c.of.slice(0,20)+'…' : c.of}) : c.text ? say('댓글') : say('인용')
+  : c.plan ? say('계획') : c.of ? say('‘{name}’의 답', {name: c.of.length > 20 ? c.of.slice(0,20)+'…' : c.of}) : c.text ? say('댓글') : say('인용')
 const commentWords = (c: PanelComment) => [c.quote.trim(),c.text].filter(Boolean).join('\n\n')
 /** What the empty box says: what can be done now, or one more thing to know after every word sent. */
 function hint(send: Preferences['send'], view?: View, ask?: Pending | null) {
   const key = (id: ActionId) => keyName(keyFor(id, send)!)
-  if (ask) return ask.kind === 'permission' ? say('숫자로 고르기 · Enter 보내기 · Esc 거부 이유 적기')
+  if (ask) return ask.kind === 'plan' ? say('Enter 승인 · 고칠 것이 있으면 여기에') : ask.kind === 'permission' ? say('숫자로 고르기 · Enter 보내기 · Esc 거부 이유 적기')
     : ask.questions!.length > 1 ? say('숫자로 고르기 · Enter 다음 · Tab 다음 질문') : ask.questions![0].options.length ? say('숫자로 고르기 · Enter 보내기')
     : say('여기에 써도 답이 됩니다 · {key} 보내기', {key: key('send')})
   if (view && isWorking(view)) return say('{now} 바로 전달 · {later} 끝나면 전달 · Esc 멈춤', {now: key('send'), later: key('later')})
@@ -83,7 +84,6 @@ function Looking({conversation}: {conversation: string}) {
     {looking && <code title={name}>{name.split(/[\\/]/).pop()}</code>}</div>
 }
 const isWorking = (view?: View) => view?.status === 'working' || view?.status === 'asking'
-const modeIcons: Record<Mode, Shape> = {default: 'shield', auto: 'fast', full: 'alert'}
 // A paste over either goes beside the words as a file: it would bury what the person says about it.
 const longLines = 20, longLetters = 2000
 
@@ -126,10 +126,11 @@ export function Composer({view,cli,project,projects,conversations,listed,account
   const [modeBusy,setModeBusy] = useState(false)
   const defaults = useRead<{mode:Mode;model:Target|null}>(view ? '' : '/api/conversations/defaults',version+listVersion)
   const newMode = start.mode || defaults?.data?.mode || ''
-  const mode = view?.mode || newMode || 'default'
+  const leave = leaveOf(view ?? {mode: newMode || 'default', planning: start.planning})
   const models = useChatModels(version)
   const model = view ? view.model : availableModel(models?.data?.models,start.model ?? defaults?.data?.model)
-  useEffect(() => { if (!view) draft.begins = {repo, task: cli?.id || '', mode: newMode, model: model ?? null} })
+  useEffect(() => { if (!view) draft.begins = {repo, task: cli?.id || '', mode: newMode, planning: !!start.planning, model: model ?? null} })
+  const loose = looseModel(models?.data?.models ?? [], model)
   const needsModel = !view && !model
   const input = useRef<HTMLInputElement>(null)
   const alive = useRef(true)
@@ -158,7 +159,7 @@ export function Composer({view,cli,project,projects,conversations,listed,account
       const seen = view && lookedAt(view.id)
       await draft.send(async ({text,files,comments}) => {
         if (view) return request(conversationEndpoint(view.id)+'/messages',{text,files,...comments.length ? {comments} : {},...looking && seen ? {looking: seen} : {},later: how === 'later'})
-        const c = await request<Conversation>('/api/conversations',{repo,task:cli?.id || '',mode,model,text,files,box:draft.number})
+        const c = await request<Conversation>('/api/conversations',{repo,task:cli?.id || '',mode:newMode,planning:start.planning,model,text,files,box:draft.number})
         if (how === 'stay') toast(say('시작했습니다'))
         else renamed(cli ? taskPath(cli.id) : startPath(draft.number), conversationPath(c.id))
       }, how === 'stay')
@@ -169,10 +170,12 @@ export function Composer({view,cli,project,projects,conversations,listed,account
       else toast(errorText(err))
     }
   }
-  async function changeMode(value: Mode) {
-    if (!view) return draft.choose({mode: value})
+  async function changeMode(value: Leave) {
+    if (value === 'plan' && loose) return toast(loose)
+    const chosen = value === 'plan' ? {planning: true} : {mode: value, planning: false}
+    if (!view) return draft.choose(chosen)
     setModeBusy(true); setError('')
-    try {await request(conversationEndpoint(view.id)+'/mode',{mode:value},undefined,'PUT'); refresh()}
+    try {await request(conversationEndpoint(view.id)+'/mode',chosen,undefined,'PUT'); refresh()}
     catch (err) {setError(errorText(err))}
     finally {setModeBusy(false)}
   }
@@ -210,7 +213,8 @@ export function Composer({view,cli,project,projects,conversations,listed,account
     return true
   }
   const locked = modeBusy || busy
-  const modeNames = Object.keys(modes) as Mode[]
+  // The model in use may not be one that can be held to reading.
+  const names = Object.keys(leaves) as Leave[], open = names.filter(name => name !== 'plan' || !loose)
   useActions({
     box: () => field.current?.focus(), stop: stoppable && stop, wide: () => {setWide(!wide); back()},
     quote: !!view && !busy && (() => {
@@ -221,9 +225,10 @@ export function Composer({view,cli,project,projects,conversations,listed,account
       back()
     }),
     past: () => setFinding(true), aside: filled && !busy && draft.putAside,
-    mode: !locked && (() => void changeMode(modeNames[(modeNames.indexOf(mode) + 1) % modeNames.length])),
+    mode: !locked && (() => void changeMode(open[(open.indexOf(leave) + 1) % open.length])),
+    plan: !locked && leave !== 'plan' && (() => {void changeMode('plan'); back()}),
   })
-  useOffers(() => locked ? [] : modeNames.map(m => ({id: 'mode:' + m, icon: modeIcons[m], name: say('권한 모드: {name}', {name: modes[m]}), run: () => void changeMode(m)})))
+  useOffers(() => locked ? [] : open.map(m => ({id: 'mode:' + m, icon: leaveIcons[m], name: say('권한 모드: {name}', {name: leaves[m]}), run: () => void changeMode(m)})))
   // A touch keyboard's Enter is a line break; the buttons send.
   const touch = matchMedia('(pointer: coarse)').matches, under = useContext(Under)
   // Opening a conversation leaves the person ready to type. A touch keyboard would cover what they came to read.
@@ -250,7 +255,7 @@ export function Composer({view,cli,project,projects,conversations,listed,account
     folded: ask.id === folded, fold: () => {setFolded(ask.id === folded ? '' : ask.id); if (!touch) back()}}
   const box = <>{standing && !card && standing.state !== 'seen' && <button type="button" className="standline" title={say('누르면 패널이 줄고 대화가 보입니다')} onClick={() => {unfold(); back()}}>
       <Dot at={standing}/><b>{standing.kind === 'error' ? say('오류') : standing.kind === 'answer' && standing.state === 'wait' ? say('답이 왔습니다') : states[standing.state]}</b><span>{oneLine(standing.line ?? '')}</span></button>}
-    {card && (ask.kind === 'question' ? <QuestionCard key={ask.id} {...card}/> : <Permission key={ask.id} {...card} repo={view.repo}/>)}
+    {card && (ask.kind === 'question' ? <QuestionCard key={ask.id} {...card}/> : ask.kind === 'plan' ? <PlanCard key={ask.id} {...card} view={view} navigate={navigate}/> : <Permission key={ask.id} {...card} repo={view.repo}/>)}
     {view && <Jobs view={view} navigate={navigate}/>}
     {stash.map(aside => <div className="stashrow" key={aside.id}>
       <button type="button" className="go" title={[say('누르면 입력창으로 돌아옵니다'),firstWords(aside.text)].filter(Boolean).join('\n')} disabled={busy} onClick={() => {draft.takeBack(aside); back()}}>
@@ -263,18 +268,18 @@ export function Composer({view,cli,project,projects,conversations,listed,account
     {menu.list}
     {view && <Looking conversation={view.id}/>}
     {!!comments.length && <div className="cchips">{comments.map((c,i) => <span className="cchip" key={i}>
-      <button className="go" title={firstWords(commentLine(c)+'\n\n'+commentWords(c))} onClick={() => c.path || c.canvas ? openComment(c) : setQuoted(c)}>{!c.path && !c.canvas && <Icon name={c.text ? 'comment' : 'quote'}/>}{c.path ? <code>{commentLine(c)}</code> : <b>{commentLine(c)}</b>}{!!(c.text || c.quote) && <span>· {oneLine(c.text || c.quote)}</span>}</button>
+      <button className="go" title={firstWords(commentLine(c)+'\n\n'+commentWords(c))} onClick={() => c.path || c.canvas || c.plan ? openComment(c) : setQuoted(c)}>{!c.path && !c.canvas && <Icon name={c.text ? 'comment' : 'quote'}/>}{c.path ? <code>{commentLine(c)}</code> : <b>{commentLine(c)}</b>}{!!(c.text || c.quote) && <span>· {oneLine(c.text || c.quote)}</span>}</button>
       <IconButton name="close" label={say('댓글 빼기')} disabled={busy} onClick={() => draft.change({comments: comments.filter(other => other !== c)})}/></span>)}</div>}
     <Attachments files={files} link={draft.link} remove={remove} unfold={(file,words) => {remove(file); draft.add(words); back()}}/>
     <WordBox {...menu.input} value={text} skills={menu.skills} conversation={view?.id} aria-label={say('메시지')} readOnly={busy}
-      placeholder={touch || under ? view || cli ? say('메시지 · Task에 전할 말도 여기에') : say('설계, 질문, Task 등록') : hint(sendKey,view,ask?.id === folded ? null : ask)}
+      placeholder={(touch || under) && ask?.kind === 'plan' ? say('고칠 것이 있으면 여기에') : touch || under ? view || cli ? say('메시지 · Task에 전할 말도 여기에') : say('설계, 질문, Task 등록') : hint(sendKey,view,ask?.id === folded ? null : ask)}
       attach={list => void attachments(list)} pasteWords={attachWords} onChange={e => {shown.current = null; menu.input.onChange(e)}}
       onBlur={() => {menu.input.onBlur(); draft.save()}} onKeyDown={type}/>
-    <div className="row"><span className="mode-now" aria-live="polite"><Pick label={say('권한 모드')} value={modes[mode]} title={label(say('권한 모드'),'mode')} className="modes" disabled={locked} open={modesOpen} setOpen={setModesOpen}>
-      <ChoiceList label={say('권한 모드')} rows={[...modeNames.map(m => ({id: m, name: modes[m], icon: modeIcons[m], on: m === mode, [touch ? 'detail' : 'title']: modeHelp[m],
+    <div className="row"><span className="mode-now" aria-live="polite"><Pick label={say('권한 모드')} value={leaves[leave]} title={label(say('권한 모드'),'mode')} className="modes" disabled={locked} open={modesOpen} setOpen={setModesOpen}>
+      <ChoiceList label={say('권한 모드')} rows={[...names.map(m => ({id: m, name: leaves[m], icon: leaveIcons[m], on: m === leave, ...m === 'plan' && loose ? {off: loose, detail: loose, tall: true} : {[touch ? 'detail' : 'title']: leaveHelp[m]},
         run: () => {setModesOpen(false); void changeMode(m); back()}})),
         ...view?.allowed ? [{id: 'allowed', head: <hr/>, name: say('이 대화에서 허용한 것'), side: view.allowed, run: () => {setModesOpen(false); setAllowed(true)}}] : []]}/></Pick></span>
-      <ChatModel value={model} models={models?.data?.models || []} conversations={conversations} accounts={accounts} disabled={locked} save={value => void changeModel(value)} back={back}/>
+      <ChatModel value={model} models={models?.data?.models || []} conversations={conversations} accounts={accounts} disabled={locked} reads={leave === 'plan'} save={value => void changeModel(value)} back={back}/>
       <input type="file" hidden multiple ref={input}
         onChange={e => {void attachments(Array.from(e.target.files || [])); e.target.value=''}}/>
       <span className="gap"/>

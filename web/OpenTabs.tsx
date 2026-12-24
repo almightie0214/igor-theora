@@ -41,6 +41,7 @@ function lookOf(item: string, items: string[], {side, stances, conversations, ta
     const name = base(at.file), twin = items.some(other => { const {view, file} = readScreen(other); return view === 'file' && file !== at.file && base(file) === name })
     return look(twin ? name + ' · ' + (at.file.split(/[\\/]/).at(-2) || '.') : name, at.file + (at.line ? ':' + at.line : ''), <Icon name={fileShape(at.file)}/>)
   }
+  if (at.view === 'plan') return look(say('계획'), say('계획'), <Icon name="plan"/>)
   if (at.view === 'visual') return look(at.name || say('시각화'), at.name || say('시각화'), <Icon name="expand"/>)
   if (at.job) {
     const job = shells?.jobs.find(j => j.n === at.job), name = job ? oneLine(job.command) : say('명령')

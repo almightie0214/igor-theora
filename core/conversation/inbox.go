@@ -9,7 +9,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/session"
 )
 
-// take takes the waiting words, or with all also those meant for after the turn.
+// take takes the waiting words, or with all also those meant for after the turn. Callers hold l.mu.
 func (l *live) take(all bool) ([]session.Message, error) {
 	words, err := l.Store.TakeWords(l.c.ID, all)
 	if err != nil {
@@ -20,6 +20,9 @@ func (l *live) take(all bool) ([]session.Message, error) {
 		m := session.Message{From: "human", Instruction: true, Text: w.Body, Seq: w.Seq}
 		if w.Looking != "" {
 			m.Text = strings.TrimSpace(w.Body + "\n\n[보고 있는 것] " + codeSpan(w.Looking))
+		}
+		if l.planning {
+			m.Text = strings.TrimSpace(m.Text + "\n\n" + planMark)
 		}
 		for _, name := range w.Images {
 			img, err := readImage(l.c.Dir, name)
@@ -115,12 +118,12 @@ func (l *live) unfinishedTodos() (string, error) {
 }
 
 func (l *live) beforeReceive() ([]session.Message, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	words, err := l.take(false)
 	if err != nil {
 		return nil, err
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
 	notices, err := l.notices()
 	return append(words, notices...), err
 }

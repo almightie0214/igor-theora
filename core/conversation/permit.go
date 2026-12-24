@@ -48,7 +48,7 @@ func target(call codex.Item, p *Pending) (string, string, error) {
 			}
 		}
 		return "shell", a.Command, nil
-	case "shell_output", "shell_stop", "recall", "ask_human", "show_visual", "canvas_remove":
+	case "shell_output", "shell_stop", "recall", "ask_human", "plan", "show_visual", "canvas_remove":
 		return "", "", nil
 	case "canvas_put":
 		if a.Path == "" {
@@ -75,6 +75,10 @@ func (l *live) permit(ctx context.Context, call codex.Item, aid session.Aid) (st
 	if err != nil {
 		return "error: " + err.Error(), nil
 	}
+	only := l.reads()
+	if only != nil && !only.runs(call.Name, action, aid.Agent.ID) {
+		return l.step.blocked(only.refusal, nil)
+	}
 	if action == "" {
 		return "", nil
 	}
@@ -97,12 +101,16 @@ func (l *live) permit(ctx context.Context, call codex.Item, aid session.Aid) (st
 				return out, err
 			}
 		}
+		if only != nil {
+			return l.permitReading(ctx, p, only)
+		}
 		return l.permitShell(ctx, p)
 	}
 	if call.Name == "task_add" {
 		return l.permitTask(ctx, p, json.RawMessage(call.Arguments))
 	}
 	if p.Action == "mcp" {
+		p.fixed = only != nil
 		return l.step.blocked(l.permitMCP(ctx, p, json.RawMessage(call.Arguments)))
 	}
 	return l.permitCall(ctx, p)

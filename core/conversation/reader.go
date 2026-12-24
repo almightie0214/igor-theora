@@ -85,9 +85,13 @@ func (l *live) readExternal(ctx context.Context, r *reading, brief string, tools
 	if err != nil {
 		return "", err
 	}
+	reader := l.reader
+	if l.reads() != nil {
+		reader = held{reader}
+	}
 	search := len(tools) > 0 && tools[0].Builtin == "web_search"
 	step := l.step
-	s := session.Session{Provider: l.reader, Brief: brief, Contract: readerContract, Tools: session.Tools{Harness: append(tools, result)}, Record: func(e session.Event) {
+	s := session.Session{Provider: reader, Brief: brief, Contract: readerContract, Tools: session.Tools{Harness: append(tools, result)}, Record: func(e session.Event) {
 		if e.Response != nil {
 			step.Model = cmp.Or(e.Response.Model, step.Model)
 		}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // ErrAllBlocked says that no account can answer this request or the next: none is signed in, or each is blocked.
@@ -22,11 +23,16 @@ var ErrAllBlocked = errors.New("all provider accounts blocked")
 // errWholeTurns is why an agent CLI cannot answer a request beside the turn, as one for notes.
 var errWholeTurns = errors.New("an agent CLI answers whole turns only")
 
+// ErrNoneHeld says that a request that must change nothing had no other account left than those of agents that run
+// commands of their own.
+var ErrNoneHeld = lang.Errorf("읽기만 하게 막을 수 있는 계정이 없습니다")
+
 // Blocked is ErrAllBlocked with the accounts that could not answer, for a person to choose what to do.
 type Blocked struct {
 	Accounts []BlockedAccount
 	last     error
 	open     bool // an account was left out that can answer another request
+	loose    bool // one was, for its agent runs commands of its own
 }
 
 type BlockedAccount struct {
@@ -220,10 +226,11 @@ func (r *Role) Exchange(ctx context.Context, req codex.Request, run RunCLI) (res
 	skipped := map[string]bool{}
 	// A target its model's list refuses is skipped once, for every account, and shown as an attempt.
 	refused := map[[2]string]bool{}
-	list, err := r.candidates(ctx, order, req)
+	list, loose, err := r.candidates(ctx, order, req)
 	if err != nil {
 		return codex.Response{}, err
 	}
+	blocked.loose = loose
 	for _, candidate := range list {
 		t, f := candidate.target, candidate.file
 		req.Model, req.Effort, req.ServiceTier = t.Model, t.Effort, t.ServiceTier
@@ -287,6 +294,12 @@ func exhaustedTargets(ctx context.Context, last error, blocked *Blocked) error {
 		return ctx.Err()
 	}
 	switch {
+	case blocked.loose && last == nil:
+		return ErrNoneHeld
+	case blocked.loose && blocked.last == nil:
+		return fmt.Errorf("%w: %w", ErrNoneHeld, last)
+	case blocked.loose:
+		return fmt.Errorf("%w: %w", ErrNoneHeld, blocked)
 	case blocked.open && last == nil:
 		return errWholeTurns
 	case last == nil:

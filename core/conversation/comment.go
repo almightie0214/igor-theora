@@ -4,12 +4,14 @@ import (
 	"fmt"
 	"path"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // Comment is a comment the person sends ahead of their words: on lines of the file or change
 // view, on a file of a change (only Path and Range), on a canvas frame or another picture (Canvas or Picture names it;
 // Path and Line are then empty), or on words they selected (only Quote, and no Text when they just quote them). Of names the
-// conversation when the words are an answer in another one.
+// conversation when the words are an answer in another one, and Plan the plan they are of.
 type Comment struct {
 	Canvas  string `json:"canvas"`
 	Picture string `json:"picture"`
@@ -23,6 +25,7 @@ type Comment struct {
 	Quote   string `json:"quote"`
 	Text    string `json:"text"`
 	Of      string `json:"of"`
+	Plan    int64  `json:"plan"` // the event that offered the plan they are of
 }
 
 // Spot is a point of a picture, or a box in it when it has a size, in hundredths of the picture's width and height.
@@ -71,6 +74,8 @@ func (c Comment) String() string {
 		head := ""
 		if c.Of != "" {
 			head = "[다른 대화 ‘" + c.Of + "’에서 모델이 한 답]\n\n"
+		} else if c.Plan != 0 {
+			head = "[계획에 단 댓글]\n\n"
 		}
 		return strings.TrimSpace(head + quoted(strings.TrimSpace(c.Quote)) + "\n\n" + strings.TrimSpace(c.Text))
 	}
@@ -147,4 +152,19 @@ func codeSpan(line string) string {
 		line = " " + line + " "
 	}
 	return fence + line + fence
+}
+
+// WithComments puts comments ahead of the words they go with, in the form the assistant reads.
+func WithComments(comments []Comment, text string) (string, error) {
+	var blocks []string
+	for _, c := range comments {
+		if !c.Valid() {
+			return "", lang.Errorf("댓글에는 파일과 줄 또는 캔버스 화면과 내용이 필요하고, 인용에는 고른 글이 필요함")
+		}
+		blocks = append(blocks, c.String())
+	}
+	if strings.TrimSpace(text) != "" {
+		blocks = append(blocks, text)
+	}
+	return strings.Join(blocks, "\n\n"), nil
 }

@@ -7,7 +7,7 @@ import { say } from './text'
 /** What a conversation or a Task shows, as the server worked it out. The screens only read it. */
 export interface Attention {
   state: 'wait' | 'work' | 'seen'
-  kind?: 'permission' | 'question' | 'answer' | 'error' | 'task' | 'work'
+  kind?: 'permission' | 'question' | 'plan' | 'answer' | 'error' | 'task' | 'work'
   since?: string; line?: string
   /** The open question or permission: only an answer settles it. */
   ask?: string

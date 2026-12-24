@@ -1379,7 +1379,7 @@ it('새 대화에서 전체 권한을 고르면 그 대화를 만들 때 적용�
   await open('/')
   await button('권한 모드: 자동')
   const modes = await choices('권한 모드')
-  expect(modes.map(row => row.textContent)).toEqual(['묻기','자동','전체 권한'])
+  expect(modes.map(row => row.textContent)).toEqual(['계획','묻기','자동','전체 권한'])
   expect(modes.at(-1)!.title).toContain('격리 없이 사용자 권한으로 실행')
   // A typed or pasted path can be opened as it stands; outside the Windows app the folder list opens in the same window.
   reply('/api/folders?path=%2Fwork', {path:'/work', parent:'/', folders:[]})

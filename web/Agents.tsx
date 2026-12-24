@@ -1,7 +1,7 @@
 import { JobControls, type Job } from './Sandbox'
 import { Fragment, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { conversationEndpoint, endReason, isRunning, isStopped, panelPath, roleName, taskPath, type Task } from './api'
-import { modes, type View } from './conversation'
+import { leaveOf, leaves, type View } from './conversation'
 import { Elapsed, timeOf } from './detail'
 import { Icon } from './icons'
 import { ErrorBand } from './Panel'
@@ -66,7 +66,7 @@ function tree(view: View, data: Agents, open: (id: string) => boolean, chat: (ca
           state: session(reviewer), go: () => go(path), hint: say('누르면 Task 진행 탭')})] : []]})],
     })
   })
-  return node({key: 'root', mark: mark(assistant), name: say('대화 도우미'), sub: assistant + ' · ' + modes[view.mode],
+  return node({key: 'root', mark: mark(assistant), name: say('대화 도우미'), sub: assistant + ' · ' + leaves[leaveOf(view)],
     state: busy ? 'run' : view.status === 'error' ? 'fail' : '',
     word: view.sandbox_pending ? say('샌드박스 준비 중') : {working: say('작업 중'), preparing: say('준비 중'), asking: say('묻는 중'), error: say('오류')}[view.status] || '',
     go: () => chat(), hint: say('누르면 대화 맨 아래로'), kids: [...jobs, ...readers, ...tasks]})

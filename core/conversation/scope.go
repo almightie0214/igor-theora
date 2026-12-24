@@ -28,10 +28,14 @@ type shellPlan struct {
 	mode, dir, root string
 	agent           string // the agent CLI that runs the command itself
 	repo, missing   bool
+	reading         bool // nothing may be written
 }
 
+// bare says that the command runs in no sandbox.
+func (p shellPlan) bare() bool { return p.mode == "full" && !p.reading }
+
 // free says that no sandbox of Theora's holds the command.
-func (p shellPlan) free() bool { return p.mode == "full" || p.agent != "" }
+func (p shellPlan) free() bool { return p.bare() || p.agent != "" }
 
 func (s writeScope) expand(p shellPlan) (writeScope, bool) {
 	if p.root == "" || p.repo && slices.Contains(s.Write, p.root) || !p.repo && slices.Contains(s.Create, p.root) {

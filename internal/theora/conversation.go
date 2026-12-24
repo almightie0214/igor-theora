@@ -150,6 +150,7 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 	a.placeRoutes(mux)
 	a.commitRoutes(mux)
 	a.rewindRoutes(mux)
+	a.planRoutes(mux)
 	a.reviewRoutes(mux)
 	mux.HandleFunc("GET /api/conversations/{id}/images/{name}", a.conversationImage)
 	mux.HandleFunc("GET /api/conversations/{id}/files/{name}", a.conversationFile)
@@ -196,6 +197,7 @@ func (a *consoleAPI) createConversation(r *http.Request) (any, error) {
 	var b struct {
 		wordBody
 		Repo, Task, Mode string
+		Planning         bool
 		Model            config.ChatTarget
 		Box              int64 // the number the words were kept under until now, if any
 	}
@@ -207,11 +209,11 @@ func (a *consoleAPI) createConversation(r *http.Request) (any, error) {
 	}
 	b.Model.ContextWindow = 0
 	b.Model.Thresholds = nil
-	c, err := a.conversations.Create(r.Context(), b.Repo, b.Task, b.Mode, b.Model, b.Text, b.Files, b.Box)
+	c, err := a.conversations.Create(r.Context(), store.Beginning{Repo: b.Repo, Task: b.Task, Mode: b.Mode, Planning: b.Planning, Model: b.Model, Box: b.Box}, b.Text, b.Files)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, &apiError{400, err}
 	}
-	return c, clientError(err)
+	return c, movedError(err)
 }
 
 func (a *consoleAPI) sendWord(r *http.Request) (any, error) {
@@ -224,18 +226,11 @@ func (a *consoleAPI) sendWord(r *http.Request) (any, error) {
 	if err := decode(r, &b, 4<<20); err != nil {
 		return nil, err
 	}
-	// The comments go ahead of the words, in the form the assistant reads.
-	var blocks []string
-	for _, c := range b.Comments {
-		if !c.Valid() {
-			return nil, &apiError{400, lang.Errorf("댓글에는 파일과 줄 또는 캔버스 화면과 내용이 필요하고, 인용에는 고른 글이 필요함")}
-		}
-		blocks = append(blocks, c.String())
+	text, err := conversation.WithComments(b.Comments, b.Text)
+	if err != nil {
+		return nil, &apiError{400, err}
 	}
-	if strings.TrimSpace(b.Text) != "" {
-		blocks = append(blocks, b.Text)
-	}
-	return okResult(a.conversations.Send(r.PathValue("id"), strings.Join(blocks, "\n\n"), b.Looking, b.Files, b.Later))
+	return okResult(a.conversations.Send(r.PathValue("id"), text, b.Looking, b.Files, b.Later))
 }
 func (a *consoleAPI) conversationDiff(r *http.Request) (any, error) {
 	q := r.URL.Query()
@@ -289,12 +284,22 @@ func (a *consoleAPI) replyAsk(r *http.Request) (any, error) {
 	return okResult(a.conversations.Reply(r.PathValue("id"), r.PathValue("pid"), ans))
 }
 func (a *consoleAPI) changeMode(r *http.Request) (any, error) {
-	var b struct{ Mode string }
+	var b struct {
+		Mode     string
+		Planning bool // in the mode that it has
+	}
 	if err := decode(r, &b, 1024); err != nil {
 		return nil, err
 	}
-	if err := a.conversations.SetMode(r.PathValue("id"), b.Mode); err != nil {
-		return okResult(err)
+	id := r.PathValue("id")
+	var err error
+	if b.Planning {
+		err = a.conversations.StartPlanning(id)
+	} else {
+		err = a.conversations.SetMode(id, b.Mode)
+	}
+	if err != nil {
+		return nil, movedError(err)
 	}
 	a.settingsChanged()
 	return okResult(nil)
@@ -323,7 +328,7 @@ func (a *consoleAPI) changeModel(r *http.Request) (any, error) {
 	if err := a.chosenModel(r.Context(), &b); err != nil {
 		return nil, err
 	}
-	return okResult(a.conversations.SetModel(r.PathValue("id"), b))
+	return map[string]bool{"ok": true}, movedError(a.conversations.SetModel(r.PathValue("id"), b))
 }
 
 // chosenModel checks a model that a person picked for a conversation, and leaves out what only a role has.

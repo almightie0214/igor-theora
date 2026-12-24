@@ -12,6 +12,7 @@ import { FileView } from './FileView'
 import { Loading } from './Loading'
 import { NewTab } from './NewTab'
 import { Panel } from './Panel'
+import { PlanView } from './Plan'
 import type { Line } from './PointMenu'
 import { VisualView } from './Render'
 import { keyOf, type Screen } from './route'
@@ -54,6 +55,8 @@ export function SidePanel({around, view, tasks, front, low = false, detail, deta
       // The canvas is read again whenever its board changes, here or in another tab.
       case 'canvas': return <Canvas conversation={front.conversation} version={view?.canvas.rev ?? 0} frame={front.frame} add={addComment}/>
       case 'visual': return <VisualView conversation={front.conversation} id={front.visual} toCanvas={toCanvas}/>
+      case 'plan': return <PlanView conversation={front.conversation} event={front.plan} commented={commented} add={addComment}
+        choose={id => navigate(panelPath(front.conversation, 'plan', {id}))}/>
       case 'file': return <FileView view={view} conversation={front.conversation} path={front.file} line={front.line} to={front.to} low={low} version={filesVersion} commented={commented} add={addComment} mention={mention}
         swap={(path, line, chosen) => swap(front.path, path, line, chosen)}
         changes={() => navigate(changesPath(front.conversation, 'work', {path: front.file}))}/>
@@ -69,6 +72,6 @@ export function SidePanel({around, view, tasks, front, low = false, detail, deta
     {card && <div className="panel-view" tabIndex={-1}><div className="pbody" key={card.id}>{card.body}</div></div>}
     {/* What it covers stays mounted, so its state survives. The tree beside a file stays from one file to the next. */}
     <div className="panel-view" tabIndex={-1} hidden={!!card} data-view={front?.view} data-item={front && keyOf(front.path)} key={front && [front.conversation, front.view, front.view === 'file' ? '' : keyOf(front.path)].join()} ref={box}>{shown()}
-      {(front?.view === 'file' || front?.view === 'changes') && <Selected chat={box} add={(quote, text = '') => addComment({path: '', line: 0, range: '', quote, text})}/>}</div>
+      {(front?.view === 'file' || front?.view === 'changes' || front?.view === 'plan') && <Selected chat={box} add={(quote, text = '') => addComment({path: '', line: 0, range: '', quote, text, ...front.plan && {plan: front.plan}})}/>}</div>
   </>
 }

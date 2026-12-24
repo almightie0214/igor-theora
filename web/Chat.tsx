@@ -22,6 +22,7 @@ import { toHtml } from './marks'
 import { useOwnWords } from './OwnWords'
 import { Leads } from './open'
 import { openUnder, type Line } from './PointMenu'
+import { PlanLine } from './Plan'
 import { QuestionLine } from './Question'
 import { askBack, startFresh } from './rewind'
 import { Rewound } from './Rewound'
@@ -150,11 +151,12 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
   const humans = useMemo(() => items.filter(it => it.kind === 'human' && it.seq != null), [items])
   const changed = useMemo(() => new Set(view.turns.map(t => t.seq)), [view.turns])
   const asks = new Map<string,Pending>()
-  const answerRows = new Map<string,number>(), passes = new Map<number,{row: number; decision: string}>()
+  const answerRows = new Map<string,number>(), answers = new Map<string,Answer>(), passes = new Map<number,{row: number; decision: string}>()
   for (const {id, data} of items) {
     if (data && 'tool' in data) asks.set(data.id,data)
     else if (data && 'decision' in data) {
       answerRows.set(data.id,id)
+      answers.set(data.id,data)
       if (data.step) passes.set(data.step,{row: id, decision: data.decision})
     }
   }
@@ -211,7 +213,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
     } else if (bottom.current) toEnd()
   },[view,stream,older])
   const held = usePlace(view.id, {chat, bottom, shown, first: items[0]?.id ?? 0, free: !anchor && !finding && !news, load: () => void previous(200),
-    last: items.findLast(it => ['human','assistant','question','permission'].includes(it.kind))?.id ?? 0})
+    last: items.findLast(it => ['human','assistant','question','permission','plan'].includes(it.kind))?.id ?? 0})
   // A late change card or a resized composer can move the bottom without a scroll event.
   useLayoutEffect(() => {
     const box = chat.current!
@@ -366,6 +368,8 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
         // The card over the message box asks it; here it is told once it is answered.
         return answerRows.has(data.id) || view.pending?.id === data.id ? null : <QuestionLine questions={data.questions} at={it.recorded_at}/>
       }
+      // What the person answered stands in the line of the plan.
+      case 'plan': return it.data && 'tool' in it.data ? <PlanLine item={it} conversation={view.id} answer={answers.get(it.data.id)} go={navigate}/> : null
       case 'permission': {
         if (it.data && 'decision' in it.data) {
           const a: Answer = it.data, p = asks.get(a.id)

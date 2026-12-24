@@ -25,6 +25,9 @@ export const toastFailure = (e: unknown) => show({text: errorText(e), failed: tr
 export const copyAndSay = (text: string, html?: string, told = say('복사했습니다')) =>
   copyWords(text, html).then(() => toast(told), () => toast(say('클립보드에 복사할 수 없음')))
 
+/** Puts it over whatever is open: an open list would hide it. */
+const over = (e: HTMLElement | null) => e?.showPopover?.()
+
 export function Toast() {
   const notice = useSyncExternalStore(subscribe, () => shown)
   const [held, setHeld] = useState(false)
@@ -45,7 +48,7 @@ export function Toast() {
     show()
     try { await back?.() } catch (e) { toastFailure(e) }
   }
-  return <div role="status">{notice && <div className="toast" onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}
+  return <div role="status">{notice && <div className="toast" popover="manual" ref={over} onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}
     onFocus={() => setHeld(true)} onBlur={() => setHeld(false)}>
     <span>{notice.text}</span>{notice.undo && <button type="button" onClick={() => void undo()}>{say('실행 취소')}</button>}</div>}</div>
 }

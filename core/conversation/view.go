@@ -38,6 +38,7 @@ type Item struct {
 	Compacted  *Sizes          `json:"compacted,omitempty"`
 	Switched   *Switch         `json:"switched,omitempty"`
 	Rewound    *GoneBack       `json:"rewound,omitempty"`
+	Version    int             `json:"version,omitzero"` // of a plan
 	Starred    bool            `json:"starred,omitzero"`
 }
 
@@ -353,11 +354,8 @@ func (it *Item) addCall(row store.Event) error {
 
 func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Event) (Item, error) {
 	it := Item{ID: event.ID, Kind: event.Role, RecordedAt: event.RecordedAt}
-	if event.Kind == "permission" || event.Kind == "question" {
-		it.Kind = event.Kind
-		it.Text = event.Summary
-		it.Data = event.Data
-		return it, nil
+	if event.Kind != "turn" {
+		return e.asked(c.ID, event, it)
 	}
 	var data struct {
 		Offset    int64

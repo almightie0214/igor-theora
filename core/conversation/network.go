@@ -72,8 +72,7 @@ func (x *executor) decideNetwork(ctx context.Context, host string, port int, com
 		return true, "사람이 이 대화 동안 허용함"
 	}
 	allow, reason := x.network.Decide(ctx, host, port, func() (bool, string) {
-		mode := l.currentMode()
-		if mode == "auto" {
+		if l.currentMode() != "default" { // With full leave only a command that changes nothing is in a sandbox.
 			work, err := l.turnWords()
 			if err != nil {
 				return false, err.Error()
@@ -114,10 +113,12 @@ func (l *live) permitMCP(ctx context.Context, p Pending, args json.RawMessage) (
 	if d.Effect == "deny" {
 		return blocked + "거부 규칙 mcp " + d.Rule.Target, nil
 	}
-	if kept, err := l.kept(p); err != nil || kept != nil {
-		return "", err
+	if !p.fixed {
+		if kept, err := l.kept(p); err != nil || kept != nil {
+			return "", err
+		}
 	}
-	if mode != "auto" && mode != "full" {
+	if p.fixed || mode == "default" {
 		p.Kind = "permission"
 		out, err := l.ask(ctx, &p)
 		if errors.Is(err, errWords) {

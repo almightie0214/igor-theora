@@ -19,6 +19,14 @@ const effortFor = (efforts: string[], wanted: string) => efforts.includes(wanted
 // A conversation needs the model's context size, from its list or a role.
 const offered = (m: UsedModel) => m.used && (m.transport === 'cli' || !!m.context_window)
 
+const isHeld = (m: UsedModel) => m.transport !== 'cli' || m.isolation === 'theora-srt'
+const whyLoose = (m: UsedModel) => say('{model}의 CLI 연결은 Theora를 거치지 않고 명령을 실행할 수 있어 읽기만 하게 막을 수 없습니다', {model: modelLabel(m.model, m.provider)})
+/** Why a model cannot answer while a conversation only reads. */
+export const looseModel = (models: UsedModel[], target?: Target) => {
+  const model = target && models.find(m => key(m) === key(target))
+  return model && !isHeld(model) ? whyLoose(model) : ''
+}
+
 export function availableModel(models: UsedModel[] | undefined, target?: Target | null) {
   return target && models?.some(m => offered(m) && key(m) === key(target) && m.endpoint === target.endpoint) ? target : undefined
 }
@@ -41,8 +49,8 @@ export function useChatModels(version: number) {
   return result && {...result, data:ordered}
 }
 
-/** What a conversation can use: its models by company, the last ones first, and what the model in use takes. */
-export function chatModels(models: UsedModel[], chosen: Target | undefined, conversations: Conversation[], save: (t: Target) => void) {
+/** What a conversation can use: its models by company, the last ones first, and what the model in use takes. reads: it only reads, which not every model can be held to. */
+export function chatModels(models: UsedModel[], chosen: Target | undefined, conversations: Conversation[], save: (t: Target) => void, reads = false) {
   const current = chosen && models.find(m => key(m) === key(chosen))
   const value = chosen?.endpoint && current?.endpoint !== chosen.endpoint ? undefined : chosen
   const listed = models.filter(m => offered(m) || m === current)
@@ -50,9 +58,10 @@ export function chatModels(models: UsedModel[], chosen: Target | undefined, conv
   // Every account of a company tries a model any of its providers lists, so a company shows each model once.
   const groups = byCompany(listed, m => m === current)
   const known = current?.efforts ?? []
-  const row = ({model:m, same}: CompanyModel, place = ''): Found => ({
+  const row = ({model, same}: CompanyModel, place = '', m = reads && same.find(isHeld) || model): Found => ({
     id: place + key(m), name: modelLabel(m.model, m.provider), side: shortWindow(m.context_window), on: !!value && key(m) === key(value),
     title: [key(m), connections(same), m.transport === 'cli' && m.isolation !== 'theora-srt' && say('에이전트 자체 격리 · 제공자 보고가 없으면 사용량 확인 불가')].filter(Boolean).join(' · '),
+    off: reads && !isHeld(m) ? whyLoose(m) : undefined,
     run: () => save({provider: m.provider, model: m.model, endpoint: m.endpoint, effort: effortFor(m.efforts ?? [], m.efforts?.includes('') ? '' : value?.effort ?? 'medium')}),
   })
   const entries = groups.flatMap(g => g.models)
@@ -112,13 +121,13 @@ export function ModelList({groups: companies, recent, head = say('최근'), limi
 }
 
 /** The model that answers, what is about to run out, how hard the model thinks and whether it goes first. */
-export function ChatModel({value: chosen, models, conversations, accounts, disabled, save, back}: {
-  value?: Target; models: UsedModel[]; conversations: Conversation[]; accounts?: AccountList; disabled: boolean; save: (t: Target) => void
+export function ChatModel({value: chosen, models, conversations, accounts, disabled, reads, save, back}: {
+  value?: Target; models: UsedModel[]; conversations: Conversation[]; accounts?: AccountList; disabled: boolean; reads: boolean; save: (t: Target) => void
   /** Gives the focus back to the message box. */
   back: () => void
 }) {
   const [open, setOpen] = useState<'' | 'model' | 'effort'>('')
-  const {value, groups, recent, efforts, fast} = chatModels(models, chosen, conversations, save)
+  const {value, groups, recent, efforts, fast} = chatModels(models, chosen, conversations, save, reads)
   const limits = useMemo(() => companyLimits(accounts), [accounts])
   const warning = lowLimits(limits)
   const choose = (show: boolean) => {if (show) checkUsedModels(); setOpen(show ? 'model' : '')}

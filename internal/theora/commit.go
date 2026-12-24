@@ -111,7 +111,7 @@ func (a *consoleAPI) undoDiscard(r *http.Request) (any, error) {
 
 // movedError tells a screen that what it shows changed meanwhile apart from what cannot be done.
 func movedError(err error) error {
-	if slices.ContainsFunc([]error{conversation.ErrStale, conversation.ErrChangedAgain, conversation.ErrChangedSinceUndo, conversation.ErrNewWord}, func(moved error) bool { return errors.Is(err, moved) }) {
+	if _, loose := errors.AsType[conversation.NotHeldError](err); loose || slices.ContainsFunc([]error{conversation.ErrStale, conversation.ErrChangedAgain, conversation.ErrChangedSinceUndo, conversation.ErrNewWord}, func(moved error) bool { return errors.Is(err, moved) }) {
 		return &apiError{409, err}
 	}
 	return clientError(err)

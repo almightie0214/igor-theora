@@ -14,37 +14,25 @@ import (
 	"github.com/almightie0214/igor-theora/core/session"
 )
 
-// SetMode changes one conversation's mode.
+// SetMode changes one conversation's mode, and ends its planning.
 func (e *Engine) SetMode(id, mode string) error {
 	if !permission.ValidMode(mode) {
 		return lang.Errorf("알 수 없는 권한 모드")
 	}
 	e.mu.Lock()
 	l := e.active[id]
+	after := func() {}
+	var err error
 	if l != nil {
 		l.mu.Lock()
-	}
-	var boxes []*shellBox
-	var x *executor
-	err := e.Store.SetConversationMode(id, mode)
-	if l != nil {
-		if err == nil {
-			l.mode = mode
-			if mode == "full" && l.exec != nil {
-				x = l.exec
-				boxes = x.detachAllLocked()
-			}
-		}
+		after, err = l.setMode(mode)
 		l.mu.Unlock()
+	} else if err = e.Store.SetConversationMode(id, mode); mode == "full" {
+		after = func() { e.fullLeave(id) }
 	}
 	e.mu.Unlock()
-	if x != nil {
-		x.closeBoxes(boxes)
-	}
-	if err == nil && mode == "full" {
-		if cleanup := e.releaseRepos(id); cleanup != nil {
-			e.recordSandboxNotice(id, lang.Textf("저장소 쓰기 권한 회수 실패: %w", cleanup), e.access.cleanupTickets(cleanup)...)
-		}
+	if err == nil {
+		after()
 	}
 	return err
 }
@@ -74,8 +62,9 @@ func (m chatModel) Exchange(ctx context.Context, req codex.Request, run provider
 		if req.Preferred.Provider != t.Provider || req.Preferred.Model != t.Model {
 			req.Preferred = codex.Destination{}
 		}
+		req.ReadOnly = m.l.reads() != nil
 		var res codex.Response
-		if res, err = p.Exchange(ctx, req, run); err == nil || ctx.Err() != nil {
+		if res, err = p.Exchange(ctx, req, m.l.answering(run)); err == nil || ctx.Err() != nil {
 			return res, err
 		}
 		return res, fmt.Errorf("%s/%s: %w", t.Provider, t.Model, err)
@@ -105,6 +94,11 @@ func (e *Engine) SetModel(id string, t config.ChatTarget) error {
 	c, err := e.Store.Conversation(id)
 	if err != nil {
 		return err
+	}
+	if c.Planning {
+		if err := checkHeld(t); err != nil {
+			return err
+		}
 	}
 	if err = e.Store.SetConversationModel(id, t); err != nil {
 		return err

@@ -67,7 +67,10 @@ func (s *conversation) runCLI(ctx context.Context, cmd agentcli.Command, req *co
 	if err != nil {
 		return resp, err
 	}
-	hostOnly := cmd.Provider.Isolation() == "theora-srt"
+	hostOnly := cmd.Provider.Held()
+	if req.ReadOnly && !hostOnly {
+		return resp, errors.Join(lang.Errorf("%s의 도구는 읽기만 하게 막을 수 없습니다", cmd.Provider.Name), finish())
+	}
 	if !hostOnly && s.Role == "reviewer" {
 		before := s.builtins
 		defer func() { s.builtins = before }()

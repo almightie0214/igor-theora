@@ -2,6 +2,7 @@ import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type Key
 import { Icon, type Shape } from './icons'
 import { oneLine, firstWords } from './Secret'
 import { say } from './text'
+import { toast } from './Toast'
 
 export interface Found {
   id: string; name: string; icon?: Shape; detail?: ReactNode; side?: ReactNode; run: () => void
@@ -9,6 +10,8 @@ export interface Found {
   tall?: boolean
   /** The one in use now. */
   on?: boolean
+  /** Why it cannot be picked now. */
+  off?: string
   /** What picking it means, for the pointer that rests on it. */
   title?: string
   /** The address it opens, for the middle button, which opens it in a tab of its own. */
@@ -16,6 +19,8 @@ export interface Found {
   /** Shown over the first of a group. */
   head?: ReactNode
 }
+
+const take = (r: Found) => { if (r.off) toast(r.off); else r.run() }
 
 /** The arrows move the mark and Enter takes the marked row, while the focus stays where it is. */
 function useRows(rows: Found[], fresh: boolean, onMark?: (id?: string) => void) {
@@ -34,12 +39,12 @@ function useRows(rows: Found[], fresh: boolean, onMark?: (id?: string) => void) 
     const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
     pointed.current = ''
     if (step) setMarked(rows[(at + step + rows.length) % rows.length].id)
-    else if (e.key === 'Enter') rows[at].run()
+    else if (e.key === 'Enter') take(rows[at])
     else return
     e.preventDefault()
   }
   const options = rows.map((r, i) => <Fragment key={r.id}>{r.head}
-    <div role="option" className={r.on ? 'pick-row on' : 'pick-row'} id={id + '-' + i} aria-selected={i === at} aria-current={r.on || undefined} title={r.title && firstWords(r.title)} data-place={r.place} onClick={r.run} onMouseMove={() => {if (i !== at) {pointed.current = r.id; setMarked(r.id)}}}>
+    <div role="option" className={r.on ? 'pick-row on' : 'pick-row'} id={id + '-' + i} aria-selected={i === at} aria-current={r.on || undefined} aria-disabled={!!r.off || undefined} title={r.off ?? (r.title && firstWords(r.title))} data-place={r.place} onClick={() => take(r)} onMouseMove={() => {if (i !== at) {pointed.current = r.id; setMarked(r.id)}}}>
       {r.icon && <Icon name={r.icon}/>}{r.tall ? <span className="names"><span className="ell">{oneLine(r.name)}</span><small>{r.detail}</small></span> :
         <><span className="ell">{oneLine(r.name)}</span>{r.detail && <small>{r.detail}</small>}</>}{r.side && <span className="sub">{r.side}</span>}</div></Fragment>)
   return {id, active, onKeyDown, options, restart: () => setMarked('')}

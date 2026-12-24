@@ -136,6 +136,8 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 .pick-row .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
 .pick-row small { color: var(--muted); font: 11.5px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
 .pick-row .sub { margin-left: auto; flex: none; color: var(--muted); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums }
+.pick-row[aria-disabled=true] { cursor: default }
+.pick-row[aria-disabled=true] :is(svg, .ell) { opacity: .5 }
 .pick-row.on { background: var(--sel) }
 .pick-list:focus { outline: 0 }
 .pick-group { padding: 10px 8px 3px; font-size: 12px; font-weight: 600; color: var(--soft) }
@@ -188,9 +190,9 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 @keyframes sk { from { background-position: 120% 0 } to { background-position: -60% 0 } }
 .chat .loading { padding-inline: 0 }
 .cbox.waits { height: 88px }
-.toast { position: fixed; left: 12px; bottom: 52px; z-index: 45; display: flex; align-items: center; gap: 6px; max-width: min(420px, calc(100vw - 24px)); height: 40px; padding: 0 6px 0 14px; border-radius: 10px; background: var(--ink); color: var(--bg); font-size: 13px; box-shadow: 0 8px 24px rgb(0 0 0/.22); animation: pop var(--t-base) ease-out }
+.toast { position: fixed; inset: auto auto 52px 12px; margin: 0; display: flex; align-items: center; gap: 6px; max-width: min(420px, calc(100vw - 24px)); min-height: 40px; box-sizing: border-box; padding: 6px 6px 6px 14px; border: 0; border-radius: 10px; background: var(--ink); color: var(--bg); font-size: 13px; box-shadow: 0 8px 24px rgb(0 0 0/.22); animation: pop var(--t-base) ease-out }
 .toast:not(:has(button)) { padding-right: 14px }
-.toast span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.toast span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; line-height: 18px; overflow-wrap: anywhere }
 .toast button { flex: none; height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: color-mix(in oklab, var(--bg) 16%, transparent); color: inherit; font: 500 13px var(--sans); cursor: pointer }
 .toast button:hover { background: color-mix(in oklab, var(--bg) 26%, transparent) }
 @media (max-width: 759.98px) { .toast { top: 58px; bottom: auto } }
@@ -207,6 +209,8 @@ object.pdf { flex: 1; width: 100%; min-height: 0; border: 0 }
 .pick-pop .search-line { height: 40px }
 .pick-pop .pick-row { min-height: 30px }
 .pick-pop:not(.models) .pick-list { min-width: 200px }
+.pick-pop.modes .names { max-width: 320px }
+.pick-pop.modes .names small { font: 12px/1.45 var(--sans); white-space: normal }
 @media (hover: none) { .pick-pop.modes .pick-list { width: min(340px, calc(100vw - 16px)) }
   .pick-pop.modes .pick-row { flex-wrap: wrap; padding-block: 8px }
   .pick-pop.modes small { flex-basis: 100%; padding-left: 24px; white-space: normal; font: 12px/1.45 var(--sans) } }

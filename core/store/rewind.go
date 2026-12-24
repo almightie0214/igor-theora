@@ -489,7 +489,7 @@ func (r *Rewind) unfill(tx *sql.Tx, id string, box func([]HumanWord) Draft) (Dra
 
 // Rewound reads what a person went back over, the last first.
 func (s *Store) Rewound(id string, event int64) ([]Event, error) {
-	return readRows(s.db, "SELECT id,role,kind,summary,recorded_at,cast(data as blob) FROM rewound WHERE conversation_id=? AND rewind=? AND kind IN ('turn','permission','question') ORDER BY id DESC", func(r *sql.Rows, e *Event) error {
+	return readRows(s.db, "SELECT id,role,kind,summary,recorded_at,cast(data as blob) FROM rewound WHERE conversation_id=? AND rewind=? AND kind IN ('turn','permission','question','plan') ORDER BY id DESC", func(r *sql.Rows, e *Event) error {
 		e.Conversation = id
 		return r.Scan(&e.ID, &e.Role, &e.Kind, &e.Summary, &e.RecordedAt, (*[]byte)(&e.Data))
 	}, id, event)

@@ -23,10 +23,11 @@ func (d Draft) empty() bool {
 
 // Start is where a new conversation begins.
 type Start struct {
-	Repo  string             `json:"repo"`
-	Task  string             `json:"task"`
-	Mode  string             `json:"mode"` // this and the model are empty until the screen knows them
-	Model *config.ChatTarget `json:"model"`
+	Repo     string             `json:"repo"`
+	Task     string             `json:"task"`
+	Mode     string             `json:"mode"` // this and the model are empty until the screen knows them
+	Planning bool               `json:"planning"`
+	Model    *config.ChatTarget `json:"model"`
 }
 
 // Drafts are the words left in a conversation's message box and those put aside.
@@ -88,9 +89,9 @@ func readDrafts(db queryer, conversation string, box int64) (Drafts, error) {
 	if err := rows.Err(); err != nil || d.Input.ID == 0 {
 		return d, err
 	}
-	starts, err := readRows(db, "SELECT repo,coalesce(task_id,''),mode,model FROM starts WHERE draft_id=?", func(r *sql.Rows, s *Start) error {
+	starts, err := readRows(db, "SELECT repo,coalesce(task_id,''),mode,planning,model FROM starts WHERE draft_id=?", func(r *sql.Rows, s *Start) error {
 		var model []byte
-		if err := r.Scan(&s.Repo, &s.Task, &s.Mode, &model); err != nil {
+		if err := r.Scan(&s.Repo, &s.Task, &s.Mode, &s.Planning, &model); err != nil {
 			return err
 		}
 		return json.Unmarshal(model, &s.Model)
@@ -149,7 +150,7 @@ func fillBox(tx *sql.Tx, conversation string, d Draft, start *Start) (int64, err
 	}
 	box, err := putDraft(tx, conversation, "input", box, d)
 	if err == nil && box != 0 && conversation == "" && start != nil {
-		_, err = tx.Exec("INSERT INTO starts(draft_id,repo,task_id,mode,model) VALUES(?,?,nullif(?,''),?,?)", box, start.Repo, start.Task, start.Mode, jsonText{start.Model})
+		_, err = tx.Exec("INSERT INTO starts(draft_id,repo,task_id,mode,planning,model) VALUES(?,?,nullif(?,''),?,?,?)", box, start.Repo, start.Task, start.Mode, start.Planning, jsonText{start.Model})
 	}
 	return box, err
 }

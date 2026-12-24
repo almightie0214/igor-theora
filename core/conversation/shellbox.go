@@ -64,7 +64,7 @@ func (x *executor) acquire(ctx context.Context, p shellPlan) (*sandbox.Worker, f
 	if err := x.prepareDir(ctx, p); err != nil {
 		return nil, nil, err
 	}
-	if p.mode == "full" {
+	if p.bare() {
 		return x.host, func() {}, nil
 	}
 	l.mu.Lock()
@@ -155,8 +155,12 @@ func (x *executor) launch(ctx context.Context, p shellPlan, scope writeScope, po
 	return next, nil
 }
 
-// Approval survives idleness, but a read-only command never re-grants it.
+// Approval survives idleness, but a read-only command never re-grants it. While nothing may be written, what was approved
+// does not hold either: such a command gets a sandbox of its own, and the one before ends with what runs in it.
 func (x *executor) nextScopeLocked(p shellPlan) (writeScope, bool) {
+	if p.reading {
+		return writeScope{}, x.current != nil && len(x.current.scope.paths()) > 0
+	}
 	if p.root == "" {
 		return writeScope{}, false
 	}
@@ -168,7 +172,7 @@ func (x *executor) nextScopeLocked(p shellPlan) (writeScope, bool) {
 }
 
 func (x *executor) prepareDir(ctx context.Context, p shellPlan) error {
-	if !p.missing && p.mode != "full" {
+	if !p.missing && !p.bare() {
 		return nil
 	}
 	if err := x.ensureHost(ctx); err != nil {
@@ -178,7 +182,7 @@ func (x *executor) prepareDir(ctx context.Context, p shellPlan) error {
 		return nil
 	}
 	dir := p.dir
-	if p.mode != "full" {
+	if !p.bare() {
 		home, err := filepath.EvalSymlinks(x.l.Home)
 		if err != nil {
 			return err
@@ -309,8 +313,10 @@ func (x *executor) EditMany(path string, edits []sandbox.Edit) error {
 }
 
 func (x *executor) command(ctx context.Context, c *sandbox.Command) (*sandbox.Worker, func(), error) {
-	if err := x.l.backupTurn(ctx); err != nil {
-		return nil, nil, err
+	if !x.plan.reading { // Nothing changes, so the turn is still as it began.
+		if err := x.l.backupTurn(ctx); err != nil {
+			return nil, nil, err
+		}
 	}
 	c.Dir = x.plan.dir
 	return x.acquire(ctx, x.plan)

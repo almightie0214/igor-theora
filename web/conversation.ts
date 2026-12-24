@@ -4,11 +4,18 @@ import { isRunning, isStopped, type Task } from './api'
 import type { Target } from './ChatModel'
 import type { StreamPart } from './events'
 import type { Job } from './Sandbox'
+import type { Shape } from './icons'
 import { say } from './text'
 import type { Reviewing } from './useReview'
 
 export const modes = {default: say('묻기'), auto: say('자동'), full: say('전체 권한')}
-export const modeHelp: Record<Mode,string> = {
+/** What the person lets a conversation do: only to plan, or one of the modes. */
+export const leaves = {plan: say('계획'), ...modes}
+export type Leave = keyof typeof leaves
+export const leaveOf = ({mode, planning}: {mode: Mode; planning?: boolean}): Leave => planning ? 'plan' : mode
+export const leaveIcons: Record<Leave,Shape> = {plan: 'plan', default: 'shield', auto: 'fast', full: 'alert'}
+export const leaveHelp: Record<Leave,string> = {
+  plan: say('읽기만 하면서 계획을 씁니다. 승인하면 고치기 시작합니다'),
   default: say('파일 수정은 묻습니다. 셸은 읽기 전용 판정이면 바로 실행하고, 그 밖에는 새로 쓸 범위와 명령을 보여 주고 묻습니다.'),
   auto: say('격리 안에서 셸을 실행합니다. 시작 위치 안과 해당 저장소에는 바로 쓸 수 있습니다. 그 밖으로 셸 쓰기 범위를 넓히거나 시작 위치 밖 파일을 수정할 때는 판정 모델이 확인합니다. 치명적인 작업은 묻습니다.'),
   full: say('격리 없이 사용자 권한으로 실행합니다. 셸과 시작 위치 밖 파일 수정은 판정 모델이 확인합니다. 치명적인 작업은 묻습니다.'),
@@ -32,7 +39,7 @@ export interface LiveConversation extends Named {
   answer?: string; branch?: string; changed?: Changed
   /** Where the person put it: among the pinned, under a label, and in which place there. */
   pinned?: boolean; label?: Label; place?: number
-  active_at: string; draft?: boolean; usage: UsageTotals; elapsed_ms: number; mode: Mode; model: Target
+  active_at: string; draft?: boolean; usage: UsageTotals; elapsed_ms: number; mode: Mode; /** It only reads until the person lets a plan begin. */ planning?: boolean; model: Target
 }
 /** One that is not archived. */
 export const living = (c?: Conversation) => c?.archived ? undefined : c
@@ -46,7 +53,7 @@ export const ruleActions: Record<string, [string, string]> = {
   mcp: ['MCP', say('서버/도구 예 · github/search')],
   theora: ['Theora', say('Theora 도구 이름 예 · task_status')],
 }
-type AskKind = 'permission' | 'question'
+type AskKind = 'permission' | 'question' | 'plan'
 export interface Question {
   header: string; question: string; multiSelect?: boolean
   options: {label: string; description: string; preview?: string}[]
@@ -68,7 +75,7 @@ export interface Pending {
   repo_init?: {folder: string; files: number; bytes: number; steps: string[]}
 }
 /** step: the blocked call this lets pass, when no card asked. A decision of lapsed after it ended that before the call came again. */
-export interface Answer {id: string; decision: string; reason?: string; answers?: Record<string,string[]>; seq?: number; rule?: Rule | null; step?: number}
+export interface Answer {id: string; decision: string; reason?: string; answers?: Record<string,string[]>; seq?: number; rule?: Rule | null; step?: number; /** Where the plan began. */ conversation?: string}
 /** What a person decided about something the assistant asked to do. */
 export const decisions: Record<string,string> = {allow_once:say('이번만 허용함'),conversation:say('이 대화 동안 허용함'),rule:say('늘 허용함'),taken_back:say('허용을 거둠'),lapsed:say('허용이 쓰이지 않고 끝남'),deny:say('거부함'),canceled:say('취소됨'),words:say('말을 보내 거부함')}
 /** One tool call. What went in and came out is read by its id when a person opens it. */
@@ -95,13 +102,15 @@ export interface Spent {provider?: string; model?: string; effort?: string; ms: 
 export interface GrantRequest {ticket: string; path: string; tree: boolean}
 export interface Answering {provider: string; model: string; account: string}
 /** Why the conversation stopped: how a model request failed, and the accounts that could not answer. */
-export interface Failure {kind?: string; accounts?: {provider: string; account: string; kind: string; opens_at?: string}[]; /** What brings back the files that were being put back. */ undo?: number}
+export interface Failure {kind?: string; /** An account that could have answered cannot be held to reading. */ held?: boolean; accounts?: {provider: string; account: string; kind: string; opens_at?: string}[]; /** What brings back the files that were being put back. */ undo?: number}
 export interface Item {
   starred?: boolean
   id: number; kind: string; text?: string; looking?: string; seq?: number; images?: string[]; files?: {name: string; url: string}[]; task?: string; recorded_at: string
   grants?: GrantRequest[]; message_id?: number; delivered_at?: string; withdrawn?: boolean; calls?: ToolCall[]; data?: Pending | Answer
   /** The end of a turn. */
   spent?: Spent
+  /** Which one of a plan it is, from 1. */
+  version?: number
   /** Input tokens before and after a compaction; to is unknown until the model answers. */
   compacted?: {from: number; to?: number}
   /** Another account answered. kind says why the one before could not, and window which of its limits was full. */

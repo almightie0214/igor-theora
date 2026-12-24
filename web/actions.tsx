@@ -102,10 +102,12 @@ const table = {
   wide: {name: say('입력창 넓히기'), group: 'box', key: 'Ctrl+E', icon: 'max'},
   quote: {name: say('고른 글 인용'), group: 'box', key: "Ctrl+'", icon: 'quote', terminal: true},
   mode: {name: say('권한 모드 바꾸기'), group: 'box', key: 'Shift+Tab', icon: 'shield', only: '.edit'},
+  plan: {name: say('계획 모드'), group: 'box', icon: 'plan'},
   model: {name: say('모델 고르기'), group: 'box', key: 'Ctrl+Shift+M', icon: 'cube'},
   effort: {name: say('추론 수준 바꾸기'), group: 'box', key: 'Ctrl+Shift+E', icon: 'sliders'},
   pick: {name: say('선택지 고르기'), group: 'card', key: '1~9', told: true},
   answer: {name: say('고른 것 보내기'), group: 'card', key: 'Enter', told: true},
+  approve: {name: say('계획 승인'), group: 'card', key: 'Enter', told: true},
   refuse: {name: say('거부 이유 적기'), group: 'card', key: 'Esc', told: true},
 } satisfies Record<string, Action>
 export type ActionId = keyof typeof table

@@ -8,7 +8,7 @@ import { toast } from './Toast'
 const endings: Record<string, string> = {typescript: 'ts', javascript: 'js', python: 'py', bash: 'sh', shell: 'sh', zsh: 'sh', console: 'sh', powershell: 'ps1', pwsh: 'ps1', golang: 'go', rust: 'rs', markdown: 'md', yml: 'yaml', csharp: 'cs', kotlin: 'kt', ruby: 'rb', text: 'txt'}
 
 /** Asks where in the project words become a new file. One that is there already stays as it is. */
-export function SaveFile({text, lang, files, close}: {text: string; lang: string; files: Files; close: () => void}) {
+export function SaveFile({text, lang = '', name = 'new.' + (endings[lang] ?? (/^[a-z0-9]{1,8}$/.test(lang) ? lang : 'txt')), files, close}: {text: string; lang?: string; /** The path it offers. */ name?: string; files: Files; close: () => void}) {
   const box = useRef<HTMLInputElement>(null)
   const [error, setError] = useState(''), [busy, setBusy] = useState(false)
   async function save(e: FormEvent) {
@@ -26,7 +26,7 @@ export function SaveFile({text, lang, files, close}: {text: string; lang: string
   return <Modal title={say('새 파일로 저장')} close={close}>
     <form className="savef" onSubmit={e => void save(e)}>
       <input ref={box} className="mono" aria-label={say('프로젝트 안의 경로')} data-autofocus autoFocus autoComplete="off" spellCheck={false}
-        defaultValue={'new.' + (endings[lang] ?? (/^[a-z0-9]{1,8}$/.test(lang) ? lang : 'txt'))} onFocus={e => e.target.setSelectionRange(0, e.target.value.lastIndexOf('.'))} onChange={() => setError('')}/>
+        defaultValue={name} onFocus={e => e.target.setSelectionRange(e.target.value.lastIndexOf('/') + 1, e.target.value.lastIndexOf('.'))} onChange={() => setError('')}/>
       <button className="btn" disabled={busy}>{say('저장')}</button>
       <p role="alert">{error}</p>
     </form>

@@ -135,6 +135,8 @@ type live struct {
 	cancel          context.CancelCauseFunc
 	approvedTask    *taskArgs
 	mode            string
+	planning        bool              // the conversation only reads
+	loose           string            // the agent that has the turn, when it runs commands of its own
 	model           config.ChatTarget // guarded by Engine.mu
 	answered        codex.Destination // what answered last by that model's choice, guarded by Engine.mu
 	posted          bool
@@ -246,24 +248,29 @@ func (e *Engine) Close() {
 }
 
 // Create starts a conversation in mode, or inherits the last conversation's mode. The words leave the box of that number.
-func (e *Engine) Create(ctx context.Context, repo, task, mode string, model config.ChatTarget, text string, files []store.WordFile, box int64) (store.Conversation, error) {
+func (e *Engine) Create(ctx context.Context, b store.Beginning, text string, files []store.WordFile) (store.Conversation, error) {
 	w, err := prepareWord(text, "", files)
 	if err != nil {
 		return store.Conversation{}, err
 	}
-	if mode != "" && !permission.ValidMode(mode) {
+	if b.Mode != "" && !permission.ValidMode(b.Mode) {
 		return store.Conversation{}, lang.Errorf("알 수 없는 권한 모드")
 	}
-	if strings.TrimSpace(repo) == "" {
-		return e.createPlayground(ctx, task, mode, model, w, box)
+	if b.Planning {
+		if err := checkHeld(b.Model); err != nil {
+			return store.Conversation{}, err
+		}
 	}
-	return e.create(ctx, repo, task, mode, model, w, box)
+	if strings.TrimSpace(b.Repo) == "" {
+		return e.createPlayground(ctx, b, w)
+	}
+	return e.create(ctx, b, w)
 }
 
 // createPlayground starts a conversation without a project in a new empty Git repository of its own,
 // so the sandboxed shell may change any file in it. Permanent deletion of the conversation removes it.
-func (e *Engine) createPlayground(ctx context.Context, task, mode string, model config.ChatTarget, w store.HumanWord, box int64) (store.Conversation, error) {
-	if task != "" {
+func (e *Engine) createPlayground(ctx context.Context, b store.Beginning, w store.HumanWord) (store.Conversation, error) {
+	if b.Task != "" {
 		return store.Conversation{}, lang.Errorf("Task에 붙은 대화는 Task의 프로젝트에서 엽니다")
 	}
 	parent := config.PlaygroundDir(e.Profile)
@@ -283,7 +290,8 @@ func (e *Engine) createPlayground(ctx context.Context, task, mode string, model 
 	}
 	var c store.Conversation
 	if err == nil {
-		c, err = e.create(ctx, dir, task, mode, model, w, box)
+		b.Repo = dir
+		c, err = e.create(ctx, b, w)
 	}
 	if err != nil {
 		if e := fileio.RemoveAll(dir); e != nil {
@@ -293,8 +301,8 @@ func (e *Engine) createPlayground(ctx context.Context, task, mode string, model 
 	return c, err
 }
 
-func (e *Engine) create(ctx context.Context, repo, task, mode string, model config.ChatTarget, w store.HumanWord, box int64) (store.Conversation, error) {
-	root, branch, err := e.resolveProject(ctx, repo)
+func (e *Engine) create(ctx context.Context, b store.Beginning, w store.HumanWord) (store.Conversation, error) {
+	root, branch, err := e.resolveProject(ctx, b.Repo)
 	if err != nil {
 		return store.Conversation{}, err
 	}
@@ -309,7 +317,8 @@ func (e *Engine) create(ctx context.Context, repo, task, mode string, model conf
 	}
 	drafts := e.newDrafts()
 	var made []string
-	c, err := e.Store.CreateConversation(root, task, filepath.Join(e.Home, "projects", key, "conversations"), mode, model, w, box, func(dir string) (err error) {
+	b.Repo = root
+	c, err := e.Store.CreateConversation(b, filepath.Join(e.Home, "projects", key, "conversations"), w, func(dir string) (err error) {
 		if err = clearFolder(dir); err == nil {
 			made, err = saveWord(dir, w, drafts)
 		}
@@ -439,7 +448,7 @@ func (e *Engine) wakeLocked(c store.Conversation) {
 
 func (e *Engine) startLocked(c store.Conversation, branch string) {
 	ctx, cancel := context.WithCancelCause(e.ctx)
-	l := &live{progress: Progress{WorkingSince: time.Now().UTC()}, preparing: true, steps: map[string]*Step{}, step: &Step{}, askSlot: make(chan struct{}, 1), done: make(chan struct{}), Engine: e, c: c, mode: c.Mode, model: c.Model, cancel: cancel, wake: make(chan struct{}, 1), interrupt: make(chan struct{}, 1), packing: e.packing[c.ID]}
+	l := &live{progress: Progress{WorkingSince: time.Now().UTC()}, preparing: true, steps: map[string]*Step{}, step: &Step{}, askSlot: make(chan struct{}, 1), done: make(chan struct{}), Engine: e, c: c, mode: c.Mode, planning: c.Planning, model: c.Model, cancel: cancel, wake: make(chan struct{}, 1), interrupt: make(chan struct{}, 1), packing: e.packing[c.ID]}
 	delete(e.packing, c.ID)
 	e.active[c.ID] = l
 	e.wg.Go(func() {
@@ -475,7 +484,7 @@ func (e *Engine) startLocked(c store.Conversation, branch string) {
 		}
 		// A word sent to a session that then ended is answered by a new one.
 		if words, err := e.Store.PendingWords(c.ID); err != nil || len(words) > 0 {
-			c.Mode, c.Model = l.mode, l.model
+			c.Mode, c.Planning, c.Model = l.mode, l.planning, l.model
 			e.wakeLocked(c)
 		}
 	})

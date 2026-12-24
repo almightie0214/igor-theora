@@ -227,7 +227,7 @@ func (e *Engine) conversationAttention(language lang.Language, c store.Conversat
 	pending, _, progress := e.snapshot(&c)
 	switch {
 	case pending != nil:
-		return Attention{State: "wait", Kind: pending.Kind, Since: c.StatusAt, Line: pending.line(), Ask: pending.ID, news: c.StatusID}
+		return Attention{State: "wait", Kind: pending.Kind, Since: c.StatusAt, Line: pending.line(language), Ask: pending.ID, news: c.StatusID}
 	case c.SandboxPending || c.Status == "working" || c.Status == "preparing" || c.Status == "asking" || c.Status == "rewinding":
 		since := c.StatusAt
 		if !progress.WorkingSince.IsZero() {
@@ -276,11 +276,13 @@ func taskAttention(language lang.Language, t store.TaskSummary) Attention {
 }
 
 // line is what the person decides on: the question, the command or the file, or else what the tool would do.
-func (p *Pending) line() string {
+func (p *Pending) line(l lang.Language) string {
 	text := p.Name
 	switch {
 	case p.Kind == "question":
 		text = p.Questions[0].Question
+	case p.Kind == "plan":
+		text = l.Say("계획 · %s", p.Name)
 	case p.Action == "shell" || p.Action == "write":
 		text = p.Target
 	}

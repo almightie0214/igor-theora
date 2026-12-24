@@ -44,6 +44,7 @@ type Pending struct {
 	// Change is what a file tool would do, and Judge the scores that led to the question. Only the open card shows them.
 	Change *linediff.Change `json:"change,omitempty"`
 	Judge  *judge.Ruling    `json:"judge,omitempty"`
+	Call   int64            `json:"call,omitzero"` // where the transcript has the plan
 	// arguments is the model's call and why is the reason to ask; ask turns them into Name, Summary and Reason.
 	arguments string
 	agent     codex.Provider // the agent CLI that runs the call by itself, if one does
@@ -59,6 +60,8 @@ type Answer struct {
 	Decision string                      `json:"decision"`
 	Reason   string                      `json:"reason,omitempty"`
 	Rule     *permission.Rule            `json:"rule,omitempty"`
+	Mode     string                      `json:"mode,omitempty"`     // to begin the plan in
+	Comments []Comment                   `json:"comments,omitempty"` // on the plan
 }
 
 var errWords = lang.Errorf("사람이 허락하지 않고 말을 보냄. 바로 뒤의 사람 말을 읽는다.")
@@ -131,8 +134,11 @@ func (e *Engine) closeAskWithWords(id string, seq int) error {
 		return nil
 	}
 	reply := askResult{err: errWords}
-	if l.pending.Kind == "question" {
+	switch l.pending.Kind {
+	case "question":
 		reply = askResult{text: "사람이 고르지 않고 말을 보냄. 바로 뒤의 사람 말을 답으로 읽는다."}
+	case "plan":
+		reply = askResult{text: "사람이 계획을 승인하지 않고 말을 보냄. 바로 뒤의 사람 말대로 계획을 고쳐 plan으로 다시 낸다."}
 	}
 	return l.finishAsk("words", map[string]any{"seq": seq}, reply)
 }
@@ -175,16 +181,28 @@ func (e *Engine) Reply(id, pid string, a Answer) error {
 	if l == nil {
 		return lang.Errorf("기다리는 물음이 없음")
 	}
+	after, err := l.answerAsk(pid, a)
+	if after != nil {
+		after()
+	}
+	return err
+}
+
+// answerAsk returns what there is to do once the lock is off.
+func (l *live) answerAsk(pid string, a Answer) (after func(), err error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	p := l.pending
 	if p == nil || p.ID != pid {
-		return lang.Errorf("기다리는 물음이 없음")
+		return nil, lang.Errorf("기다리는 물음이 없음")
 	}
-	if p.Kind == "question" {
-		return l.answerQuestion(p, a)
+	switch p.Kind {
+	case "question":
+		return nil, l.answerQuestion(p, a)
+	case "plan":
+		return l.answerPlan(p, a)
 	}
-	return l.answerPermission(p, a)
+	return nil, l.answerPermission(p, a)
 }
 
 func (l *live) answerPermission(p *Pending, a Answer) error {

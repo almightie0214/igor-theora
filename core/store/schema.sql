@@ -128,6 +128,7 @@ CREATE TABLE IF NOT EXISTS starts (
     repo TEXT NOT NULL,
     task_id TEXT REFERENCES item_lifetimes(id) ON DELETE SET NULL,
     mode TEXT NOT NULL,
+    planning INTEGER NOT NULL CHECK(planning IN (0,1)),
     model TEXT NOT NULL CHECK(json_valid(model))
 );
 -- The tabs a window of this kind was last left with, for the next one that opens without an address.
@@ -261,6 +262,10 @@ CREATE TABLE IF NOT EXISTS forks (
     unsaved TEXT NOT NULL -- the turns before it that changed files, for it has no backups of them
 );
 CREATE INDEX IF NOT EXISTS forked_off ON forks(origin_conversation);
+-- The conversations that only read until the person lets a plan begin, or picks another mode.
+CREATE TABLE IF NOT EXISTS planning (
+    conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id)
+);
 -- What was said in archived conversations, so that it is found without opening the archives.
 CREATE TABLE IF NOT EXISTS archived_texts (
     event_id INTEGER PRIMARY KEY NOT NULL,

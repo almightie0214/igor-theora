@@ -166,8 +166,8 @@ func (l *live) recordTool(ev session.Event) error {
 	if step == nil || step.Name == "" {
 		return nil // The turn ended before this call's turn came, so it never ran.
 	}
-	// The question and its answer already occupy one row in the conversation.
-	if step.Name == "ask_human" && !strings.HasPrefix(item.Output, "error:") {
+	// A question and its answer already occupy a row in the conversation, as a plan does.
+	if (step.Name == "ask_human" || step.Name == "plan") && !strings.HasPrefix(item.Output, "error:") {
 		return nil
 	}
 	step.ended(ev)

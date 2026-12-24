@@ -1,5 +1,6 @@
 import { conversationEndpoint, request } from './api'
 import { decisions, type Item, type Pending, type View } from './conversation'
+import { planEnds } from './Plan'
 import { downloadText } from './download'
 import { copyLater } from './icons'
 import { hideSecrets } from './Secret'
@@ -39,6 +40,7 @@ async function markdown(id: string, title: string) {
     else if (it.kind === 'notice') parts.push(aside(it.text ?? ''))
     else if (data && 'tool' in data) asked.set(data.id, data)
     else if (data?.answers) parts.push(...Object.entries(data.answers).map(([question, answers]) => aside(question + '\n' + answers.map(a => '✓ ' + a).join('\n'))))
+    else if (it.kind === 'plan' && data) parts.push(aside([say('계획'), asked.get(data.id)?.name, planEnds[data.decision]].filter(Boolean).join(' · ')))
     else if (it.kind === 'permission' && data) parts.push(aside(`${decisions[data.decision]} \`${asked.get(data.id)?.target ?? it.text}\``))
     if (it.kind === 'human' || it.kind === 'assistant') speaker = it.kind
   }

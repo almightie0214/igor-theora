@@ -29,6 +29,8 @@ type Conversation struct {
 	ActiveAt   string `json:"active_at"`
 	SeenAt     string `json:"seen_at"`
 	Mode       string `json:"mode"`
+	// Planning holds it to reading, whatever the mode, which holds again after.
+	Planning bool `json:"planning,omitzero"`
 	// Model answers this conversation; the console changes it per conversation.
 	Model  config.ChatTarget `json:"model"`
 	Dir    string            `json:"-"`
@@ -101,27 +103,27 @@ func (s *Store) ConversationDefaults() (string, *config.ChatTarget, error) {
 	return mode, &model, nil
 }
 
-func (s *Store) CreateConversation(repo, task, parentDir, mode string, model config.ChatTarget, first HumanWord, box int64, prepare func(dir string) error) (Conversation, error) {
+func (s *Store) CreateConversation(b Beginning, parentDir string, first HumanWord, prepare func(dir string) error) (Conversation, error) {
 	var c Conversation
 	if first.empty() {
 		return c, lang.Errorf("첫 말이 비어 있음")
 	}
-	repo, err := filepath.Abs(repo)
+	repo, err := filepath.Abs(b.Repo)
 	if err != nil {
 		return c, err
 	}
 	c.Repo = fileio.NormalizedPath(repo)
-	c.Task, c.Mode, c.Model, c.Status = task, mode, model, "preparing"
-	c.Title = firstTitle(first.Body)
+	c.Task, c.Mode, c.Planning, c.Model, c.Status = b.Task, b.Mode, b.Planning, b.Model, "preparing"
+	c.Title = cmp.Or(b.Title, firstTitle(first.Body))
 	err = s.write(func(tx *sql.Tx) error {
-		if mode == "" {
+		if b.Mode == "" {
 			if err := tx.QueryRow("SELECT coalesce((SELECT mode" + latestConversation + "),'default')").Scan(&c.Mode); err != nil {
 				return err
 			}
 		}
-		if task != "" {
+		if b.Task != "" {
 			var taskRepo string
-			if err := tx.QueryRow("SELECT repo FROM tasks WHERE id=?", task).Scan(&taskRepo); err != nil {
+			if err := tx.QueryRow("SELECT repo FROM tasks WHERE id=?", b.Task).Scan(&taskRepo); err != nil {
 				return err
 			}
 			if taskRepo != c.Repo {
@@ -136,17 +138,22 @@ func (s *Store) CreateConversation(repo, task, parentDir, mode string, model con
 		}
 		c.Dir = filepath.Join(parentDir, c.ID)
 		c.ActiveAt, c.SeenAt, c.OpenedAt = c.CreatedAt, c.CreatedAt, c.CreatedAt
-		if _, err := tx.Exec(`INSERT INTO conversations(id,repo,task_id,title,created_at,active_at,seen_at,mode,model,dir) VALUES(?,?,nullif(?,''),?,?,?,?,?,?,?)`, c.ID, c.Repo, task, c.Title, c.CreatedAt, c.ActiveAt, c.SeenAt, c.Mode, jsonText{model}, c.Dir); err != nil {
+		if _, err := tx.Exec(`INSERT INTO conversations(id,repo,task_id,title,created_at,active_at,seen_at,mode,model,dir) VALUES(?,?,nullif(?,''),?,?,?,?,?,?,?)`, c.ID, c.Repo, c.Task, c.Title, c.CreatedAt, c.ActiveAt, c.SeenAt, c.Mode, jsonText{c.Model}, c.Dir); err != nil {
 			return err
+		}
+		if b.Planning {
+			if _, err := tx.Exec("INSERT INTO planning(conversation_id) VALUES(?)", c.ID); err != nil {
+				return err
+			}
 		}
 		if _, err := addWord(tx, c.ID, first, c.CreatedAt); err != nil {
 			return err
 		}
-		if err := emptyBox(tx, "", box); err != nil {
+		if err := emptyBox(tx, "", b.Box); err != nil {
 			return err
 		}
-		if task != "" {
-			if err := recordPriorTaskNotices(tx, c.ID, task); err != nil {
+		if b.Task != "" {
+			if err := recordPriorTaskNotices(tx, c.ID, b.Task); err != nil {
 				return err
 			}
 		}
@@ -158,7 +165,7 @@ func (s *Store) CreateConversation(repo, task, parentDir, mode string, model con
 	return c, err
 }
 
-const conversationColumns = `SELECT c.id,c.repo,coalesce(c.task_id,''),c.title,c.created_at,c.active_at,c.seen_at,c.mode,c.model,c.dir,
+const conversationColumns = `SELECT c.id,c.repo,coalesce(c.task_id,''),c.title,c.created_at,c.active_at,c.seen_at,c.mode,EXISTS(SELECT 1 FROM planning WHERE conversation_id=c.id),c.model,c.dir,
  coalesce(c.archived_status,s.role,'preparing'),iif(s.role='error',s.summary,''),coalesce(iif(s.role='idle',(SELECT recorded_at FROM events WHERE conversation_id=c.id AND kind='status' AND role='idle'
   AND id>coalesce((SELECT max(id) FROM events WHERE conversation_id=c.id AND kind='status' AND role NOT IN ('idle','asking')),0) ORDER BY id LIMIT 1),s.recorded_at),c.created_at),
  coalesce(s.id,0),coalesce(a.id,0),coalesce(a.summary,''),
@@ -177,7 +184,7 @@ const conversationColumns = `SELECT c.id,c.repo,coalesce(c.task_id,''),c.title,c
 func readConversations(db queryer, query string, keys ...any) ([]Conversation, error) {
 	return readRows(db, conversationColumns+query, func(r *sql.Rows, c *Conversation) error {
 		var model, changed, label []byte
-		if err := r.Scan(&c.ID, &c.Repo, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &model, &c.Dir, &c.Status, &c.Error, &c.StatusAt, &c.StatusID, &c.AnswerID, &c.Answer, &c.Unread, &c.Pinned, &c.Draft, &c.Usage, &c.Elapsed, &c.OpenedAt, &c.Archived, &c.Branch, &changed, &label, &c.Place, &c.Until, &c.PutOffAt); err != nil {
+		if err := r.Scan(&c.ID, &c.Repo, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &c.Planning, &model, &c.Dir, &c.Status, &c.Error, &c.StatusAt, &c.StatusID, &c.AnswerID, &c.Answer, &c.Unread, &c.Pinned, &c.Draft, &c.Usage, &c.Elapsed, &c.OpenedAt, &c.Archived, &c.Branch, &changed, &label, &c.Place, &c.Until, &c.PutOffAt); err != nil {
 			return err
 		}
 		return errors.Join(json.Unmarshal(model, &c.Model), json.Unmarshal(changed, &c.Changed), json.Unmarshal(label, &c.Label))
@@ -255,9 +262,6 @@ func (s *Store) Conversation(id string) (Conversation, error) {
 		return Conversation{}, err
 	}
 	return rows[0], nil
-}
-func (s *Store) SetConversationMode(id, mode string) error {
-	return changedOne(s.exec("UPDATE conversations SET mode=? WHERE id=?", mode, id))
 }
 func (s *Store) SetConversationModel(id string, model config.ChatTarget) error {
 	return changedOne(s.exec("UPDATE conversations SET model=? WHERE id=?", jsonText{model}, id))
