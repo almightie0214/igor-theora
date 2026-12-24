@@ -4,11 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
-	"strings"
-
-	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // A repository names programs that Git runs: hooks, and the filters and commands in its settings. The person's own Git
@@ -25,21 +21,6 @@ var (
 	// hooked commands run by themselves with the repository's hooks, unless a model could have written these. All others
 	// run without hooks.
 	hooked = []string{"apply", "fetch", "hook", "push", "read-tree", "symbolic-ref", "update-ref"}
-)
-
-// programKey matches the settings, as git config --list prints their names, that make a command Theora uses run a
-// program. It opens no editor or pager, and runs no merge driver but Git's own.
-var programKey = regexp.MustCompile(`^(filter|hook)\.|^core\.(askpass|fsmonitor|gitproxy)$|^diff\.external$|^protocol\.(.*\.)?allow$|^(diff|guitool|merge)tool\..*\.path$|^lfs\.(.*\.)?(extension|customtransfer|standalonetransferagent)(\.|$)|(command|cmd|program|hook|helper|driver|textconv|vcs|uploadpack|receivepack)$`)
-
-// routeKey matches the settings that send Git's requests, with the passwords the person's Git keeps, over another server or
-// to one that it does not check, or have it write what a server sends over any file.
-var routeKey = regexp.MustCompile(`^http\.(.*\.)?(cookiefile|curloptresolve|proxy|savecookies|schannelusesslcainfo|ssl(cainfo|capath|verify))$|^remote\..*\.proxy$`)
-
-// programWord is in every text that sets a key that checkSettings refuses: Git takes the names of sections and settings
-// only as they are.
-var (
-	programWord = regexp.MustCompile(`(?i)filter|hook|askpass|fsmonitor|proxy|external|protocol|tool|lfs|command|cmd|program|helper|driver|textconv|vcs|pack|include|resolve|ssl|cookie|worktree`)
-	includeWord = regexp.MustCompile(`(?i)include`)
 )
 
 const noHooks = "core.hooksPath=" + os.DevNull
@@ -78,49 +59,4 @@ func CheckPrograms(ctx context.Context, repo string) error {
 		return err
 	}
 	return places.checkSettings(ctx)
-}
-
-// doubtful tells whether the text of the settings names what may be a program from elsewhere.
-func (p *places) doubtful() (bool, error) {
-	for _, found := range p.all {
-		for _, file := range found.settings {
-			text, err := os.ReadFile(file)
-			word := programWord
-			if p.own(file) {
-				word = includeWord
-			}
-			if err != nil || word.Match(text) {
-				return true, err
-			}
-		}
-	}
-	return false, nil
-}
-
-// checkSettings refuses a repository in which a model may have set what Git runs, where it sends to, or that the checkout
-// lies elsewhere. It starts Git to read the settings only when it must.
-func (p *places) checkSettings(ctx context.Context) error {
-	if doubt, err := p.doubtful(); err != nil || !doubt {
-		return err
-	}
-	settings, err := p.list(ctx)
-	if err != nil {
-		return err
-	}
-	for _, s := range settings {
-		if s.own || !s.personal() {
-			continue
-		}
-		if s.key == "core.worktree" { // Git sets it itself in a submodule.
-			top, err := p.git(ctx, "rev-parse", "--path-format=absolute", "--show-toplevel")
-			if err != nil {
-				return err
-			}
-			if top, err = realPath(strings.TrimSpace(top)); err == nil && top == p.top {
-				continue
-			}
-		}
-		return lang.Errorf("이 저장소의 Git 설정 `%s`이 모델이 쓸 수 있던 파일(%s)에 적혀 있습니다. 프로그램을 실행하거나, 보내는 길이나 파일을 쓰는 자리를 바꾸는 설정이라 이 저장소에서는 그 설정이 듣는 일을 하지 않습니다. 내용을 살펴보고 그 파일에서 지우세요. 직접 정한 프로그램이나 프록시이면 git config --global로 옮기세요", s.key, filepath.Clean(s.file))
-	}
-	return nil
 }

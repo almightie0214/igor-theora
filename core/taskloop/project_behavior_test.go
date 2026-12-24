@@ -184,8 +184,9 @@ func checkLongCopy(t *testing.T, run, name string) {
 	}
 }
 
-// Behavior 37: restoring remote write access lets the same Task finish its pending landing. A hook that a model could have
-// set in the repository that receives it on this PC does not run, however the address names that repository.
+// Behavior 37: restoring remote write access lets the same Task finish its pending landing. It waits while the repository
+// has a setting that a model could have written and that could give a password away. A hook that a model could have set in
+// the repository that receives it on this PC does not run, however the address names that repository.
 func TestLandingAfterWriteAccessReturns(t *testing.T) {
 	t.Parallel()
 	f := newTask(t)
@@ -208,13 +209,20 @@ func TestLandingAfterWriteAccessReturns(t *testing.T) {
 		t.Fatal("missing candidate for retry")
 	}
 	f.gitAt(origin, "config", "--unset", "receive.hideRefs")
+	folders := filepath.Join(f.opts.Home, "data", "sandbox-folders.json")
+	testdir.WriteJSON(t, folders, map[string][]string{fileio.NormalizedPath(f.task.Repo): {}})
+	f.git("config", "credential.trace", filepath.Join(f.task.Repo, "passwords.txt"))
+	if err := f.run(); err == nil || !strings.Contains(err.Error(), "credential.trace") {
+		t.Fatalf("a setting that a model could have written was taken: %v", err)
+	}
+	f.git("config", "--unset", "credential.trace")
 	ran := filepath.Join(f.root, "ran")
 	hooks := testdir.New(t)
 	if err := testdir.WriteProgram(filepath.Join(hooks, "pre-receive"), []byte("#!/bin/sh\necho ran > '"+filepath.ToSlash(ran)+"'\n")); err != nil {
 		t.Fatal(err)
 	}
 	f.gitAt(origin, "config", "core.hooksPath", hooks)
-	testdir.WriteJSON(t, filepath.Join(f.opts.Home, "data", "sandbox-folders.json"), map[string][]string{fileio.NormalizedPath(origin): {}})
+	testdir.WriteJSON(t, folders, map[string][]string{fileio.NormalizedPath(origin): {}})
 	f.finish()
 	if remote := f.gitAt(origin, "rev-parse", "main"); remote != candidate {
 		t.Fatalf("remote %s, pending commit %s", remote, candidate)

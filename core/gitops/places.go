@@ -193,45 +193,6 @@ func (p *places) own(file string) bool {
 	return p.kept.own(file)
 }
 
-// setting is one that a repository gives, by its name as Git prints it. own tells that no model could have written it.
-type setting struct {
-	key, value, file string
-	own              bool
-}
-
-// personal tells whether Git may follow the setting only when the person made it.
-func (s setting) personal() bool {
-	if s.key == "core.fsmonitor" && (s.value == "true" || s.value == "false") {
-		return false
-	}
-	return programKey.MatchString(s.key) || routeKey.MatchString(s.key) || s.key == "core.worktree"
-}
-
-// list reads the settings of the repository itself, in the order that Git takes them.
-func (p *places) list(ctx context.Context) ([]setting, error) {
-	out, err := p.git(ctx, "config", "--list", "-z", "--show-scope", "--show-origin")
-	if err != nil {
-		return nil, err
-	}
-	var settings []setting
-	fields := strings.Split(out, "\x00")
-	for i := 0; i+2 < len(fields); i += 3 {
-		if fields[i] != "local" && fields[i] != "worktree" {
-			continue
-		}
-		s := setting{file: strings.TrimPrefix(fields[i+1], "file:")}
-		s.key, s.value, _ = strings.Cut(fields[i+2], "\n")
-		if !filepath.IsAbs(s.file) {
-			s.file = filepath.Join(p.top, s.file)
-		}
-		var way place
-		physical, err := p.kept.follow(&way, "", s.file)
-		s.own = err == nil && !way.linked && p.own(physical)
-		settings = append(settings, s)
-	}
-	return settings, nil
-}
-
 // hooks finds the folder Git takes the repository's hooks from and whether no model could have written it, nor the setting
 // that names it. Git names it, as the person's own settings may move it.
 func (p *places) hooks(ctx context.Context) (dir string, own bool) {
