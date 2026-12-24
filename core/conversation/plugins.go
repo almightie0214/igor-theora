@@ -18,15 +18,16 @@ import (
 // pluginInput gives a new conversation the always-on parts of each plugin that is on: the text of its
 // rules/*.md and what its SessionStart hooks print. Hooks never borrow a conversation's write grants.
 // A rule or hook that fails is named in the input and shown to the person; the rest still apply.
-func (l *live) pluginInput(ctx context.Context, x *executor, stall time.Duration) string {
+func (l *live) pluginInput(ctx context.Context, x *executor, stall time.Duration, first *firstInput) {
 	_, plugins, _ := config.LoadSkills(l.Home) // skillInput already reports a list that cannot be read
 	var boxes []*shellBox
 	defer func() { x.closeWorkers(boxes...) }()
-	var b strings.Builder
+	title := "# 켠 플러그인의 규칙\n아래는 사람이 켠 플러그인이 이 대화에 넣은 지시다. 항상 따른다.\n"
 	for _, p := range plugins {
 		if !p.On {
 			continue
 		}
+		var b strings.Builder
 		for _, path := range p.Rules {
 			text, err := ruleText(path)
 			if err != nil {
@@ -35,36 +36,40 @@ func (l *live) pluginInput(ctx context.Context, x *executor, stall time.Duration
 			}
 			fmt.Fprintf(&b, "## %s 규칙 %s\n%s\n", p.Name, filepath.Base(path), strings.TrimSpace(text))
 		}
-		if len(p.StartHooks) == 0 {
-			continue
+		boxes = append(boxes, l.runStartHooks(ctx, x, p, stall, &b)...)
+		if b.Len() > 0 {
+			first.add("plugin", p.Name, title+b.String())
+			title = ""
 		}
-		// The proxy identifies a sandbox. Keep each plugin's proxy alive
-		// through the last hook so late requests retain the plugin name.
-		access := &hookAccess{x: x, plugin: p.Name}
-		box, err := x.launch(ctx, shellPlan{}, writeScope{}, sandbox.Policy{Network: access.decide})
+	}
+}
+
+func (l *live) runStartHooks(ctx context.Context, x *executor, p config.Plugin, stall time.Duration, b *strings.Builder) []*shellBox {
+	if len(p.StartHooks) == 0 {
+		return nil
+	}
+	// The proxy identifies a sandbox. Keep each plugin's proxy alive
+	// through the last hook so late requests retain the plugin name.
+	access := &hookAccess{x: x, plugin: p.Name}
+	box, err := x.launch(ctx, shellPlan{}, writeScope{}, sandbox.Policy{Network: access.decide})
+	if err != nil {
+		return nil
+	}
+	for _, line := range p.StartHooks {
+		access.mu.Lock()
+		access.active = true
+		access.mu.Unlock()
+		out, err := l.startHook(ctx, box.worker, p, line, stall)
+		access.finish()
 		if err != nil {
+			l.pluginNotice(lang.Textf("플러그인 %s 시작 훅 실패 (%s): %w", p.Name, line, err))
 			continue
 		}
-		boxes = append(boxes, box)
-		for _, line := range p.StartHooks {
-			access.mu.Lock()
-			access.active = true
-			access.mu.Unlock()
-			out, err := l.startHook(ctx, box.worker, p, line, stall)
-			access.finish()
-			if err != nil {
-				l.pluginNotice(lang.Textf("플러그인 %s 시작 훅 실패 (%s): %w", p.Name, line, err))
-				continue
-			}
-			if out != "" {
-				fmt.Fprintf(&b, "## %s 시작 훅\n%s\n", p.Name, out)
-			}
+		if out != "" {
+			fmt.Fprintf(b, "## %s 시작 훅\n%s\n", p.Name, out)
 		}
 	}
-	if b.Len() == 0 {
-		return ""
-	}
-	return "# 켠 플러그인의 규칙\n아래는 사람이 켠 플러그인이 이 대화에 넣은 지시다. 항상 따른다.\n" + b.String()
+	return []*shellBox{box}
 }
 
 func ruleText(path string) (string, error) {

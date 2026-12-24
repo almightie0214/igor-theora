@@ -1049,7 +1049,7 @@ it('Behavior H4: 지금 단계를 누르면 그 세션의 컨텍스트가 열린
   const path = taskDetails({summary, sessions: [planner, worker],
     stage: {name: '조각 진행', started_at: new Date(Date.now()-3000).toISOString(), session_id: planner.id,
       check_name: null, last_tool: {name: 'read'}, context_usage: 0.25}})
-  reply(sessionAPI + '11/transcript', {head: {contract_bytes: 1, tool_bytes: 0, input_bytes: 1},
+  reply(sessionAPI + '11/transcript', {head: [{kind: 'contract', bytes: 1}, {kind: 'brief', bytes: 1}],
     context_tokens: 250, context_window: 1000, memo_bytes: 0, tail_bytes: 0, compact_limit: 800, compacted_at: null, commands: []})
   for (const width of [1440, 390]) {
     setWidth(width)
@@ -1076,11 +1076,11 @@ it('Behavior H4: 지금 단계를 누르면 그 세션의 컨텍스트가 열린
 
 it('컨텍스트에서 토큰 수와 항목별 토큰 추정치를 읽는다', async () => {
   const path = taskDetails({sessions: [worker]})
-  reply(sessionAPI + '4/transcript', {head: {contract_bytes: 20, tool_bytes: 10, input_bytes: 30},
+  reply(sessionAPI + '4/transcript', {head: [{kind: 'contract', bytes: 20}, {kind: 'tools', bytes: 10}, {kind: 'file', name: 'AGENTS.md', bytes: 10}, {kind: 'brief', bytes: 20}],
     context_tokens: 400, context_window: 1000, memo_bytes: 20, tail_bytes: 20, compact_limit: 800, compacted_at: stamp, commands: []})
   await open(path + '/context')
   const panel = await element('[role="tabpanel"]', '남은 공간')
-  for (const text of ['계약', '도구 정의', '첫 입력', '압축 메모', '대화 원문', '자동 압축 여유분', '40%', '압축됨']) {
+  for (const text of ['계약', '도구 정의', '첫 입력', 'AGENTS.md', '압축 메모', '대화 원문', '자동 압축 여유분', '40%', '압축됨']) {
     expect(panel.textContent).toContain(text)
   }
   expect(panel.textContent).toMatch(/약\s*120/)

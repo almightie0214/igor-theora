@@ -185,6 +185,7 @@ func TestSRTPluginNetwork(t *testing.T) {
 		return testdir.CallReply("submit_scores", "needed", 1, "carries_data", 0), nil
 	}, proxy...)
 	testdir.Write(t, filepath.Join(c.home, "plugins", "example", "hooks", "hooks.json"), `{"hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"node hook-network.cjs"}]}]}}`)
+	turnOnPlugins(t, c.home, "example")
 	testdir.Write(t, filepath.Join(c.repo, "hook-network.cjs"), testdir.FetchHosts([]string{"registry.npmjs.org", "allowed-hook.test", "github.com", "unlisted-hook.test"}))
 	c.call("POST", "/api/permissions", permission.Rule{Action: "web", Effect: "allow", Target: "allowed-hook.test"}, 200)
 	c.call("POST", "/api/permissions", permission.Rule{Action: "web", Effect: "deny", Target: "github.com"}, 200)

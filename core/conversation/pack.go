@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/session"
@@ -55,6 +56,19 @@ func (e *Engine) ContextParts(ctx context.Context, id string) (session.Transcrip
 		return session.Transcript{}, err
 	}
 	return session.ReadTranscript(ctx, filepath.Join(c.Dir, "transcript.jsonl"), false, back)
+}
+
+// ContextText is what the model reads of one part of what every request begins with.
+func (e *Engine) ContextText(ctx context.Context, id, kind, name string) (string, error) {
+	t, err := e.ContextParts(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	i := slices.IndexFunc(t.Head, func(p session.HeadPart) bool { return p.Kind == kind && p.Name == name })
+	if i < 0 {
+		return "", errNoStep
+	}
+	return t.Head[i].Text, nil
 }
 
 // packing is the person's wish to compact, and what the notes are to keep.

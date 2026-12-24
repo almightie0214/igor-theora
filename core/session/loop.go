@@ -41,6 +41,8 @@ type Session struct {
 	Tools                     Tools
 	Contract                  string
 	AgentsMD, ClaudeMD, Brief string
+	Sections                  []Section // What Brief is made of, if the one who wrote it tells.
+	LeftOut                   []LeftOut
 	TaskBrief                 string // Registered specification, including the captured design documents.
 	Compact                   int
 	ReviewPatchBytes          int    // Length of the Git patch at the end of ReviewPrompt.
@@ -552,7 +554,9 @@ func (s *conversation) writeHead() {
 		}
 	}
 	if s.Brief != "" {
-		add("head", s.Brief)
+		item := message(s.Brief)
+		s.head.Items = append(s.head.Items, item)
+		s.log.writeEntry(entry[any]{Source: "head", Item: item, Sections: s.Sections, LeftOut: s.LeftOut})
 	}
 }
 

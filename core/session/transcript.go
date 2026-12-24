@@ -43,6 +43,8 @@ type entry[T any] struct {
 	Timing           *toolTiming      `json:"timing,omitempty"`
 	Work             *WorkFact        `json:"work,omitempty"`
 	Change           *linediff.Change `json:"change,omitempty"` // the lines a file tool changed, for the conversation's screen
+	Sections         []Section        `json:"sections,omitempty"`
+	LeftOut          []LeftOut        `json:"left_out,omitempty"`
 }
 
 func (t *transcript) add(source string, item any, work *WorkFact) int {

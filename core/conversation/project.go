@@ -16,6 +16,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/session"
 )
 
 func (e *Engine) resolveProject(ctx context.Context, path string) (string, string, error) {
@@ -143,10 +144,34 @@ func currentBranch(head string) (string, error) {
 	return branch, nil
 }
 
-func (l *live) firstInput(branch string) (brief, agents, claude string, err error) {
+// firstInput is what the assistant reads before the first word, with what each stretch of it came from.
+type firstInput struct {
+	text     strings.Builder
+	sections []session.Section
+	leftOut  []session.LeftOut
+}
+
+func (f *firstInput) add(kind, name, text string) {
+	if text != "" {
+		f.text.WriteString(text)
+		f.sections = append(f.sections, session.Section{Kind: kind, Name: name, Bytes: len(text)})
+	}
+}
+
+// read takes a file in whole. One that a rule bars is told apart from one that is not there.
+func (l *live) read(f *firstInput, kind, name, path string) (text string, missing bool, err error) {
+	text, missing, barred, err := l.optionalText(path)
+	if barred {
+		f.leftOut = append(f.leftOut, session.LeftOut{Kind: kind, Name: name, Why: "rule"})
+	}
+	return text, missing, err
+}
+
+// writeFirstInput gives a new conversation its first input, but for what its plugins add.
+func (l *live) writeFirstInput(branch string, s *session.Session, f *firstInput) error {
 	home, c := l.Home, l.c
 	if err := os.MkdirAll(filepath.Join(home, "memory"), 0700); err != nil {
-		return "", "", "", err
+		return err
 	}
 	parent := filepath.Dir(filepath.Dir(c.Dir))
 	var b strings.Builder
@@ -158,49 +183,47 @@ func (l *live) firstInput(branch string) (brief, agents, claude string, err erro
 	if c.Task != "" {
 		fmt.Fprintf(&b, "연결된 Task %s\n", c.Task)
 	}
-	for _, p := range []struct{ title, path string }{{"사용자 기억", userMemoryPath(home)}, {"프로젝트 기억", projectMemoryPath(parent)}} {
-		fmt.Fprintf(&b, "%s 경로 %s\n", p.title, p.path)
-		body, missing, err := l.optionalText(p.path)
+	for i, text := range []*string{&s.AgentsMD, &s.ClaudeMD} {
+		name := contractNames[i]
+		body, missing, err := l.read(f, "file", name, filepath.Join(c.Repo, name))
 		if err != nil {
-			return "", "", "", err
+			return err
 		}
-		if body != "" {
-			fmt.Fprintf(&b, "# %s\n%s\n", p.title, body)
-		} else if missing {
-			fmt.Fprintf(&b, "(%s 파일 없음; 읽을 필요 없음)\n", p.title)
-		}
-	}
-	b.WriteString(skillInput(home))
-	for i, name := range contractNames {
-		body, missing, err := l.optionalText(filepath.Join(c.Repo, name))
-		if err != nil {
-			return "", "", "", err
-		}
-		if missing {
+		if *text = body; missing {
 			fmt.Fprintf(&b, "(%s 파일 없음; 읽을 필요 없음)\n", name)
 		}
-		if i == 0 {
-			agents = body
-		} else {
-			claude = body
-		}
 	}
-	return b.String(), agents, claude, nil
+	f.add("project", "", b.String())
+	for _, p := range []struct{ kind, title, path string }{{"user_memory", "사용자 기억", userMemoryPath(home)}, {"project_memory", "프로젝트 기억", projectMemoryPath(parent)}} {
+		body, missing, err := l.read(f, p.kind, "", p.path)
+		if err != nil {
+			return err
+		}
+		text := p.title + " 경로 " + p.path + "\n"
+		if body != "" {
+			text += "# " + p.title + "\n" + body + "\n"
+		} else if missing {
+			text += "(" + p.title + " 파일 없음; 읽을 필요 없음)\n"
+		}
+		f.add(p.kind, "", text)
+	}
+	f.add("skills", "", skillInput(home))
+	return nil
 }
 
-func (l *live) optionalText(path string) (text string, missing bool, err error) {
+func (l *live) optionalText(path string) (text string, missing, barred bool, err error) {
 	l.settings.Lock()
 	rules, err := l.loadRules()
 	l.settings.Unlock()
 	if err != nil {
-		return "", false, err
+		return "", false, false, err
+	}
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return "", true, false, nil
 	}
 	if rules.Decide(l.c.Repo, l.c.Mode, "read", path).Effect != "allow" {
-		return "", false, nil
+		return "", false, true, nil
 	}
 	b, err := fileio.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return "", true, nil
-	}
-	return string(b), false, err
+	return string(b), false, false, err
 }

@@ -2,6 +2,7 @@ package session
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -47,6 +48,9 @@ func (s *conversation) open(mcpWarnings string) error {
 	} else {
 		if mcpWarnings != "" {
 			s.Brief += "\n" + mcpWarnings
+			if s.Sections != nil {
+				s.Sections = append(s.Sections, Section{Kind: "mcp", Bytes: len(mcpWarnings) + 1})
+			}
 		}
 		s.started = time.Now()
 		s.writeHead()
@@ -65,8 +69,9 @@ type transcriptRow = exchangeRow[json.RawMessage]
 
 type replay struct {
 	*conversation
-	taskBrief string       // Latest registered specification recorded in this transcript.
-	remaining []codex.Item // Items in the response envelope still awaiting numbered rows.
+	taskBrief string           // Latest registered specification recorded in this transcript.
+	tools     []codex.ToolSpec // The latest recorded, which the session may have others than now.
+	remaining []codex.Item     // Items in the response envelope still awaiting numbered rows.
 	calls     []codex.Item
 	cutReason string // The first interrupted tool in this reply, including a prior recovery.
 	nudge     bool
@@ -139,7 +144,35 @@ func (r *replay) completeRestore() error {
 	}
 	r.finish()
 	r.restoreTaskBrief()
+	if err := r.recordTools(); err != nil {
+		return err
+	}
 	return s.log.err
+}
+
+func (r *replay) readTools(row transcriptRow) error {
+	if row.Source == "tools" {
+		return json.Unmarshal(row.Item, &r.tools)
+	}
+	var tool codex.ToolSpec
+	if err := json.Unmarshal(row.Item, &tool); err != nil {
+		return err
+	}
+	r.head.Tools, r.tools = append(r.head.Tools, tool), append(r.tools, tool)
+	return nil
+}
+
+// recordTools keeps the transcript telling what the model is given, after the session opened with other tools.
+func (r *replay) recordTools() error {
+	then, err := json.Marshal(r.tools)
+	if err != nil {
+		return err
+	}
+	now, err := json.Marshal(r.head.Tools)
+	if err == nil && !bytes.Equal(then, now) {
+		r.log.add("tools", r.head.Tools, nil)
+	}
+	return err
 }
 
 func (r *replay) restoreTaskBrief() {
@@ -177,12 +210,8 @@ func (r *replay) readRecord(row transcriptRow) error {
 		return json.Unmarshal(row.Item, &r.head.Instructions)
 	case "head", "task_brief", "project_instructions":
 		return r.readHead(row)
-	case "tool":
-		var tool codex.ToolSpec
-		if err := json.Unmarshal(row.Item, &tool); err != nil {
-			return err
-		}
-		r.head.Tools = append(r.head.Tools, tool)
+	case "tool", "tools":
+		return r.readTools(row)
 	case "session":
 		return r.bind(row.Item)
 	case "model_request":

@@ -10,11 +10,8 @@ import (
 )
 
 type Transcript struct {
-	Head struct {
-		ContractBytes int `json:"contract_bytes"`
-		ToolBytes     int `json:"tool_bytes"`
-		InputBytes    int `json:"input_bytes"`
-	} `json:"head"`
+	Head          []HeadPart     `json:"head"`
+	LeftOut       []LeftOut      `json:"left_out,omitempty"`
 	ContextTokens *int           `json:"context_tokens"`
 	ContextWindow int            `json:"context_window"`
 	MemoBytes     int            `json:"memo_bytes"`
@@ -28,12 +25,12 @@ type itemSize struct{ id, bytes int }
 
 type inspection struct {
 	Transcript
-	briefBytes, compact int
-	tail                []itemSize
-	instructions        map[int]int
-	requested           map[string]int
-	background          map[uint64]int
-	polls               map[string]uint64
+	compact      int
+	tail         []itemSize
+	instructions map[int]int
+	requested    map[string]int
+	background   map[uint64]int
+	polls        map[string]uint64
 }
 
 type inspectionRow struct {
@@ -113,9 +110,11 @@ func (s *inspection) consume(row inspectionRow) error {
 		return nil
 	case "window", "overflow_window":
 		return json.Unmarshal(row.Item, &s.ContextWindow)
-	case "instructions", "tool":
-		return s.headerSize(row)
-	case "task_brief", "project_instructions", "head", "model", "agent_words", "agent_call", "tool_output", "harness", "human", "rewind", "fork", "status", "memory":
+	case "instructions", "tool", "tools":
+		return s.headRow(row)
+	case "task_brief", "project_instructions", "head":
+		return s.firstItem(row)
+	case "model", "agent_words", "agent_call", "tool_output", "harness", "human", "rewind", "fork", "status", "memory":
 	default:
 		return nil
 	}
@@ -128,13 +127,6 @@ func (s *inspection) consumeItem(row inspectionRow) error {
 		return err
 	}
 	switch row.Source {
-	case "task_brief":
-		s.Head.InputBytes += len(item.Text) - s.briefBytes
-		s.briefBytes = len(item.Text)
-	case "project_instructions":
-		s.Head.ContractBytes += len(item.Text)
-	case "head":
-		s.Head.InputBytes += len(item.Text)
 	case "memory":
 		if row.Segment == nil {
 			return errors.New("missing compaction data")
@@ -155,22 +147,6 @@ func (s *inspection) consumeItem(row inspectionRow) error {
 				s.instructions[row.ID] = len(item.Text) + len(item.Output)
 			}
 		}
-	}
-	return nil
-}
-
-func (s *inspection) headerSize(row inspectionRow) error {
-	switch row.Source {
-	case "instructions":
-		var text string
-		if err := json.Unmarshal(row.Item, &text); err != nil {
-			return err
-		}
-		s.Head.ContractBytes += len(text)
-		return nil
-	case "tool":
-		s.Head.ToolBytes += len(row.Item)
-		return nil
 	}
 	return nil
 }

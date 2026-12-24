@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -209,4 +210,10 @@ func waitConsole(t *testing.T, events consoleEvents, description string, check f
 			t.Fatalf("event stream closed while waiting for %s", description)
 		}
 	}
+}
+
+// turnOnPlugins does what the person does for plugins a test puts in their folder.
+func turnOnPlugins(t *testing.T, home string, names ...string) {
+	t.Helper()
+	testdir.WriteJSON(t, filepath.Join(home, "config", "turned-on.json"), map[string][]string{"plugins": names})
 }

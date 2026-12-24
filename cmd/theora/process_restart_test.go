@@ -287,6 +287,7 @@ func processStopPreparing(t *testing.T) {
 	home, profile := configuredHome(t)
 	repo := projectRepo(t)
 	testdir.Write(t, filepath.Join(home, "plugins", "start", "hooks", "hooks.json"), `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo ready"}]}]}}`)
+	turnOnPlugins(t, home, "start")
 	_, release := blockSweep(t, home)
 	defer release()
 	provider := make(chatProvider)

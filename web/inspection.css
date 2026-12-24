@@ -53,6 +53,8 @@ pre.tail .e { color: var(--err) }
 .context-summary ul { list-style: none; padding: 0; margin: 0 0 12px }
 .context-summary li { display: grid; grid-template-columns: .7em 1fr auto 3.5em; align-items: center; gap: 8px; padding: 4px 0 }
 .context-summary li span:nth-last-child(-n+2) { text-align: right }
+.context-summary li.sub { padding: 2px 0; font-size: 12px; color: var(--muted) }
+.context-summary li.sub span:nth-child(2) { padding-left: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .context-color { width: .7em; height: .7em; background: var(--muted) }
 .context-color.color-0 { background: var(--info) }
 .context-color.color-1 { background: var(--ok) }

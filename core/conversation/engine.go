@@ -567,15 +567,14 @@ func (l *live) configure(ctx context.Context, branch string, worker *executor, s
 				return err
 			}
 		}
-		s.Brief, s.AgentsMD, s.ClaudeMD, err = l.firstInput(branch)
-		if err != nil {
+		var first firstInput
+		if err := l.writeFirstInput(branch, s, &first); err != nil {
 			return err
 		}
+		l.pluginInput(ctx, worker, settings.Stall, &first)
+		s.Brief, s.Sections, s.LeftOut = first.text.String(), first.sections, first.leftOut
 	}
 	s.Compact = settings.Compact
-	if !s.Resume {
-		s.Brief += l.pluginInput(ctx, worker, settings.Stall)
-	}
 	s.Tools.OpenExecutor = func() (session.Executor, error) { return worker, nil }
 	s.Tools.Harness, s.Tools.Stall = l.tools(), settings.Stall
 	if l.c.Side {
