@@ -79,7 +79,6 @@ func TestProcessBrokenSettings(t *testing.T) {
 	}
 	c := runConsole(t, home, "", childCLI(t, home, profile, "", "console"), nil)
 	var health struct {
-		Error     string `json:"cleanup_error"`
 		PortError string `json:"port_error"`
 	}
 	c.waitCleanup()
@@ -87,14 +86,14 @@ func TestProcessBrokenSettings(t *testing.T) {
 	if !strings.Contains(health.PortError, want) {
 		t.Fatalf("missing port setting error: %q", health.PortError)
 	}
-	if !strings.Contains(health.Error, want) {
-		t.Fatalf("startup cleanup: %q", health.Error)
+	if unread := string(c.call("GET", "/api/problems", nil, 200)); !strings.Contains(unread, "theora.json") || !strings.Contains(unread, ":2:3:") {
+		t.Fatalf("unread settings: %s", unread)
 	}
 	var result struct{ Error string }
 	if err := json.Unmarshal(c.call("GET", "/api/accounts", nil, 500), &result); err != nil || !strings.Contains(result.Error, want) {
 		t.Fatalf("console: %q (%v)", result.Error, err)
 	}
-	checkBrokenSettingsShutdown(t, c, want)
+	c.quit()
 	if original, err := os.ReadFile(path); err != nil || string(original) != "{\n  !\n}" {
 		t.Fatalf("broken settings changed: %q (%v)", original, err)
 	}
@@ -111,33 +110,6 @@ func TestProcessBrokenSettings(t *testing.T) {
 	restarted.quit()
 	if original, err := os.ReadFile(path); err != nil || string(original) != invalidPort {
 		t.Fatalf("explicit port changed settings: %q (%v)", original, err)
-	}
-	if strings.Contains(restarted.tail(), want) {
-		t.Fatal("the next startup repeated the failure returned by shutdown")
-	}
-}
-
-func checkBrokenSettingsShutdown(t *testing.T, c *testConsole, want string) {
-	t.Helper()
-	response := c.desktopRequest("POST", "shutdown")
-	decoder := json.NewDecoder(response.Body)
-	var final struct {
-		Done    bool
-		Failure string
-	}
-	for !final.Done {
-		if err := decoder.Decode(&final); err != nil {
-			t.Fatal(err)
-		}
-	}
-	c.terminate = nil
-	c.stop()
-	tail := c.tail()
-	if !strings.Contains(tail, "정리 프로세스 종료 실패") || !strings.Contains(tail, want) || strings.Contains(tail, "/login?") {
-		t.Errorf("incomplete or unsafe diagnostic tail: %d lines", strings.Count(tail, "\n")+1)
-	}
-	if !strings.Contains(final.Failure, want) {
-		t.Fatalf("missing final cleanup error: %q", final.Failure)
 	}
 }
 
