@@ -90,10 +90,9 @@ func Load(home, profile string) (*Rules, error) {
 		return nil, err
 	}
 	lock("deny", filepath.Join(state, "**"), "write")
-	// The settings hold these rules, the accounts and what runs on its own. Only the person changes them, on the screen.
-	lock("deny", filepath.Join(home, "config", "**"), "write")
-	// Turn manifests are authority for a later restore, so tools cannot edit them.
-	lock("deny", filepath.Join(home, "projects", "*", "conversations", "*", "turns.git", "**"), "write")
+	for _, place := range config.OwnPlaces(home) {
+		lock("deny", place, "write")
+	}
 	r.entries = append(r.entries, Rule{Action: "theora", Target: "task_add", Effect: "ask", Locked: true})
 	r.entries = append(r.entries, Rule{Action: "write", Target: "**/.git", Effect: "ask", Locked: true})
 	for _, entry := range gitEntries {

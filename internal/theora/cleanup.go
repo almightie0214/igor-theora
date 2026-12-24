@@ -284,6 +284,6 @@ func (a *consoleAPI) startCleanup(ctx context.Context, output *consoleOutput) {
 func sweepSession(ctx context.Context, e *conversation.Engine, other error) {
 	home := e.Home
 	e.Sweep(ctx, errors.Join(other, fileio.SweepHomeWrites(home),
-		fileio.SweepWrites(filepath.Join(home, "data")), fileio.RemoveAll(filepath.Join(home, mcpTestDir)),
-		fileio.RemoveAll(filepath.Join(home, skillInstallDir)), config.SweepSecrets(ctx, e.Profile)))
+		fileio.SweepWrites(filepath.Join(home, "data")), fileio.RemoveAll(filepath.Join(home, config.MCPTests)),
+		fileio.RemoveAll(filepath.Join(home, config.SkillInstalls)), config.SweepSecrets(ctx, e.Profile)))
 }

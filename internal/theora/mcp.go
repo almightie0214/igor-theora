@@ -315,7 +315,7 @@ func (a *consoleAPI) probeMCP(r *http.Request, name string, s config.MCPServer) 
 	if err := a.checkCleanup(r); err != nil {
 		return session.MCPProbe{}, err
 	}
-	state := filepath.Join(a.home, mcpTestDir, rand.Text())
+	state := filepath.Join(a.home, config.MCPTests, rand.Text())
 	worker, err := sandbox.StartHost(r.Context(), filepath.Join(filepath.Dir(a.executable), workerName), a.home, state, settings.Stall)
 	if err != nil {
 		return session.MCPProbe{}, errors.Join(err, fileio.RemoveAll(state))
@@ -323,9 +323,6 @@ func (a *consoleAPI) probeMCP(r *http.Request, name string, s config.MCPServer) 
 	p := session.ProbeMCP(r.Context(), name, s, worker, settings.Stall)
 	return p, errors.Join(worker.Close(), fileio.RemoveAll(state))
 }
-
-// mcpTestDir holds the workers of running tests; the console clears it when it starts.
-const mcpTestDir = "mcp-test"
 
 type mcpImport struct {
 	Name    string           `json:"name"`

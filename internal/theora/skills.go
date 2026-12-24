@@ -19,9 +19,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
-// skillInstallDir holds the clones and copies of running installs; the console clears it when it starts.
-const skillInstallDir = "skill-install"
-
 func (a *consoleAPI) listSkills(*http.Request) (any, error) {
 	type skillRow struct {
 		config.InstalledSkill
@@ -75,7 +72,7 @@ func (a *consoleAPI) installSkill(r *http.Request) (any, error) {
 	if body.Path != "" && !filepath.IsLocal(filepath.FromSlash(body.Path)) {
 		return nil, &apiError{400, lang.Errorf("하위 폴더는 원본 안의 상대 경로여야 함: %s", body.Path)}
 	}
-	stage := filepath.Join(a.home, skillInstallDir, rand.Text())
+	stage := filepath.Join(a.home, config.SkillInstalls, rand.Text())
 	if err := os.MkdirAll(stage, 0700); err != nil {
 		return nil, err
 	}

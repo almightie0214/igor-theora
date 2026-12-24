@@ -31,6 +31,27 @@ func InstalledHome() (string, error) {
 	return "", errors.New("set THEORA_HOME or place the executable in <home>\\bin\\")
 }
 
+// Folders that Theora clears when it starts.
+const (
+	MCPTests      = "mcp-test"      // workers of running tests
+	SkillInstalls = "skill-install" // clones and copies of running installs
+)
+
+// OwnPlaces gives what only Theora writes in its home: its records, its settings, and the programs it runs outside of the
+// sandbox. What it reads there it trusts, so no tool of a conversation writes there. A star stands for any name, and two for
+// all that a folder holds. The memories, skills and plugins are not here, for conversations keep them too, nor are the
+// checkouts of Tasks, which a person may want a conversation to work on.
+func OwnPlaces(home string) []string {
+	places := []string{filepath.Join("projects", "*", "*.lock")}
+	for _, folder := range []string{"archive", "bin", "config", "data", "git", MCPTests, "node", "npm", "sandbox", "setup", SkillInstalls, "projects/*/conversations", "projects/*/internal.git", "projects/*/runs"} {
+		places = append(places, filepath.Join(filepath.FromSlash(folder), "**"))
+	}
+	for i, place := range places {
+		places[i] = filepath.Join(home, place)
+	}
+	return places
+}
+
 // The worker must never inherit read access to these stores from Programs.
 func PrivateDirs(home string) []string {
 	return []string{filepath.Join(home, "config"), filepath.Join(home, "data"), filepath.Join(home, "projects"), filepath.Join(home, "archive")}
