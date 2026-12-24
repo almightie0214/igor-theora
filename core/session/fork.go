@@ -1,0 +1,191 @@
+package session
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+)
+
+// Part is the first part of a transcript that another conversation goes on from.
+type Part struct {
+	Heard []int // the words of the person that the model goes by
+	Last  int   // the highest number of a word in it, also of those the person went back over
+	moved map[int64]int64
+	// historyEnd is how much of the history it refers to.
+	historyEnd int64
+}
+
+// At is where the row begins now that began at an offset of the whole transcript.
+func (p Part) At(offset int64) (int64, error) {
+	at, ok := p.moved[offset]
+	if !ok {
+		return 0, fmt.Errorf("no row of the first part begins at %d", offset)
+	}
+	return at, nil
+}
+
+// Fork begins the transcript at to with what the one at from holds up to an answer, by the offset of its row. The model
+// hears text next. The requests stay out: nothing reads them to go on, and they are nearly all of the file.
+func Fork(ctx context.Context, from, to string, answer int64, text string) (p Part, err error) {
+	last, err := readRowAt(ctx, from, answer)
+	if err != nil {
+		return p, err
+	}
+	f, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return p, err
+	}
+	defer func() { err = errors.Join(err, f.Close()) }()
+	out := bufio.NewWriter(f)
+	rows, err := p.copyRows(ctx, from, last.ID, out)
+	if err != nil {
+		return p, err
+	}
+	line, err := json.Marshal(entry[codex.Item]{At: time.Now().UTC().Format(time.RFC3339Nano), ID: rows + 1, Source: "fork", Item: message(text)})
+	if err != nil {
+		return p, err
+	}
+	_, err = out.Write(append(line, '\n'))
+	if err = errors.Join(err, out.Flush(), f.Sync()); err != nil {
+		return p, err
+	}
+	if err := p.follow(ctx, to); err != nil {
+		return p, err
+	}
+	return p, copyHistory(from, to, last.ID, p.historyEnd)
+}
+
+// copyRows writes the rows up to the one numbered last, and tells how many. The size of the model's window follows its answer.
+func (p *Part) copyRows(ctx context.Context, from string, last int, out io.Writer) (rows int, err error) {
+	p.moved = make(map[int64]int64)
+	var was, now int64
+	for line, err := range transcriptLines(ctx, from) {
+		if err != nil {
+			return rows, err
+		}
+		if rows >= last && rowSource(line) != "window" {
+			break
+		}
+		rows++
+		p.moved[was] = now
+		was += int64(len(line))
+		if line, err = forkRow(line, last-rows); err != nil {
+			return rows, fmt.Errorf("transcript line %d: %w", rows, err)
+		}
+		if _, err := out.Write(line); err != nil {
+			return rows, err
+		}
+		now += int64(len(line))
+	}
+	return rows, nil
+}
+
+// forkRow is a row as the fork keeps it, with so many more to come.
+func forkRow(line []byte, more int) ([]byte, error) {
+	source := rowSource(line)
+	if source != "model_request" && source != "model_response" {
+		return line, nil
+	}
+	var row transcriptRow
+	if err := json.Unmarshal(line, &row); err != nil {
+		return nil, err
+	}
+	if source == "model_request" {
+		row.Exchange = nil
+	} else {
+		var resp codex.Response
+		if row.Memo || row.Error != "" {
+			return line, nil
+		}
+		if err := json.Unmarshal(row.Exchange, &resp); err != nil || len(resp.Items) <= more {
+			return line, err
+		}
+		// What the model said after the answer does not come, so it is not to be missed either.
+		resp.Items = resp.Items[:more]
+		var err error
+		if row.Exchange, err = json.Marshal(resp); err != nil {
+			return nil, err
+		}
+	}
+	line, err := json.Marshal(row)
+	return append(line, '\n'), err
+}
+
+// follow reads which words and which history the rows on the path of the fork refer to.
+func (p *Part) follow(ctx context.Context, path string) error {
+	way, err := readTrail(ctx, path, nil)
+	if err != nil {
+		return err
+	}
+	id := 0
+	for line, err := range transcriptLines(ctx, path) {
+		if err != nil {
+			return err
+		}
+		id++
+		source := rowSource(line)
+		if source != "human" && source != "memory" {
+			continue
+		}
+		var row entry[json.RawMessage]
+		if err := json.Unmarshal(line, &row); err != nil {
+			return err
+		}
+		p.Last = max(p.Last, row.Seq)
+		switch {
+		case way.passed(id):
+		case source == "human":
+			p.Heard = append(p.Heard, row.Seq)
+		case row.Segment != nil:
+			p.historyEnd = row.Segment.HistoryEnd
+		}
+	}
+	return nil
+}
+
+// copyHistory copies what a fork refers to. Of a history that lost sections since, what it was is kept under the number
+// of the row that went back first after the fork.
+func copyHistory(from, to string, last int, size int64) (err error) {
+	if size == 0 {
+		return nil
+	}
+	path := historyPath(from)
+	files, err := os.ReadDir(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	first, head := 0, strings.TrimSuffix(filepath.Base(path), ".md")+"."
+	for _, file := range files {
+		number, ok := strings.CutPrefix(strings.TrimSuffix(file.Name(), ".md"), head)
+		if row, err := strconv.Atoi(number); ok && err == nil && row > last && (first == 0 || row < first) {
+			first = row
+		}
+	}
+	if first != 0 {
+		path = keptHistory(from, first)
+	}
+	in, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(historyPath(to), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, out.Close()) }()
+	if _, err := io.CopyN(out, in, size); err != nil {
+		return err
+	}
+	return out.Sync()
+}

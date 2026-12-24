@@ -221,8 +221,9 @@ export function connectEvents(hooks: Hooks) {
         return
       }
       if (event.type === 'list') {
-        // A conversation's row changed without an event of its own: pinned, or words left in its box.
-        conversations.add('')
+        // A conversation's row changed without an event of its own: pinned, or words left in its box. One that is named is
+        // read again itself: another forked off it.
+        conversations.add(JSON.parse(event.data).conversation ?? '')
         schedule()
         return
       }

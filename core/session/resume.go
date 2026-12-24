@@ -202,8 +202,8 @@ func (r *replay) readRecord(row transcriptRow) error {
 		return r.readRefusal(row)
 	case "turn_end":
 		r.waiting = true
-	case "rewind":
-		return r.readRewind(row)
+	case "rewind", "fork":
+		return r.readTurn(row)
 	case "status", "memo_request", "memo_response":
 		// These are available to recall but do not enter the live tail.
 	default:
@@ -223,15 +223,16 @@ func (r *replay) readOverflow(row transcriptRow) error {
 	return nil
 }
 
-func (r *replay) readRewind(row transcriptRow) error {
+// readTurn has the conversation go on from another place than its last row, or another one go on from here.
+func (r *replay) readTurn(row transcriptRow) error {
 	var item codex.Item
 	if err := json.Unmarshal(row.Item, &item); err != nil {
 		return err
 	}
-	if row.Rewind == nil {
+	if row.Rewind == nil && row.Source == "rewind" {
 		return fmt.Errorf("transcript row %d does not say where the conversation went back to", row.ID)
 	}
-	r.turnBack(row.ID, item, row.Rewind.Again)
+	r.turnBack(row.ID, item, row.Rewind != nil && row.Rewind.Again)
 	return nil
 }
 

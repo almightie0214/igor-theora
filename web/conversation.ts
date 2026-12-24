@@ -134,6 +134,8 @@ export interface View extends LiveConversation {
   items: Item[]; tasks: Task[]; todos: Todo[]; pending: Pending | null; stream: StreamPart[]; turns: TurnStart[]
   /** The last time the person went back: the message box holds other words after that, and after it is undone. */
   rewind?: number
+  /** The conversation this one forked off, with the message there to go to, and those that forked off answers of this one. */
+  origin?: {id: string; title: string; event: number}; forks: Fork[]
   /** How many things the person let this conversation do. */
   allowed: number
   /** How many frames the conversation's canvas holds, and its revision, which changes with every put or removal. */
@@ -141,6 +143,7 @@ export interface View extends LiveConversation {
   /** waiting: words that can still go now or at the turn's end. sent: words the session takes as soon as it can. */
   waiting: Waiting[]; sent: Item[]
 }
+export interface Fork {id: string; title: string; answer: number}
 /** A word the assistant has not received: before its next model call (now) or after its turn (later). */
 export interface Waiting {seq: number; body: string; images: string[]; files: WordFile[]; delivery: 'now' | 'later'}
 /** A PDF or text file attached to a word: the name the person gave it and the name it is kept under. */

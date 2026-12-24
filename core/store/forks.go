@@ -1,0 +1,246 @@
+package store
+
+import (
+	"cmp"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+
+	"github.com/almightie0214/igor-theora/core/lang"
+)
+
+// Part is what a conversation goes on from: the first part of the transcript of another.
+type Part struct {
+	Heard []int                      // the words of the person that the model goes by
+	Last  int                        // the highest number of a word in it
+	At    func(int64) (int64, error) // where a row begins that began at this offset
+}
+
+// Origin is the conversation that another forked off, and the message there to go to.
+type Origin struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Event int64  `json:"event"`
+}
+
+// Fork is a conversation that forked off an answer of another.
+type Fork struct {
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Answer int64  `json:"answer"`
+}
+
+// AnswerOffset is where the transcript has an answer, also one that the person went back over.
+func (s *Store) AnswerOffset(id string, answer int64) (offset int64, err error) {
+	const row = " WHERE conversation_id=?1 AND id=?2 AND role='assistant' AND kind='turn'"
+	err = s.db.QueryRow("SELECT data->>'offset' FROM events"+row+" UNION ALL SELECT data->>'offset' FROM rewound"+row, id, answer).Scan(&offset)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = lang.Errorf("답에서만 새 대화로 갈라 나갈 수 있습니다")
+	}
+	return offset, err
+}
+
+// Fork makes a conversation that goes on from an answer of another and waits for the person. It takes over no leave, and
+// nothing that says where the other stands in the lists.
+func (s *Store) Fork(from Conversation, answer int64, part Part, prepare func(dir string) error) (id string, err error) {
+	err = s.write(func(tx *sql.Tx) error {
+		way, err := wayTo(tx, from.ID, answer)
+		if err != nil {
+			return err
+		}
+		title, err := nextTitle(tx, from.Title)
+		if err != nil {
+			return err
+		}
+		at := stamp()
+		if id, err = nextItem(tx, "C-", at); err != nil {
+			return err
+		}
+		dir := filepath.Join(filepath.Dir(from.Dir), id)
+		if _, err := tx.Exec(`INSERT INTO conversations(id,repo,task_id,title,created_at,active_at,seen_at,mode,model,dir,registered_through)
+ VALUES(?,?,nullif(?,''),?,?,?,?,?,?,?,?)`, id, from.Repo, from.Task, title, at, at, at, from.Mode, jsonText{from.Model}, dir, way.registered); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("INSERT INTO forks(conversation_id,origin_conversation,answer,unsaved) VALUES(?,?,?,?)", id, from.ID, answer, jsonText{slices.Compact(way.unsaved)}); err != nil {
+			return err
+		}
+		if err := copyWords(tx, from.ID, id, part); err != nil {
+			return err
+		}
+		for i, e := range way.rows {
+			data, err := part.moved(tx, from.ID, e)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec("INSERT INTO events(conversation_id,sequence,role,kind,summary,data,recorded_at) VALUES(?,?,?,?,?,?,?)", id, i+1, e.Role, e.Kind, e.Summary, data, e.RecordedAt); err != nil {
+				return err
+			}
+		}
+		if err := turnTodosBack(tx, id, math.MaxInt64, new(Rewind)); err != nil {
+			return err
+		}
+		if err := rest(tx, id, "idle", "기다림", nil); err != nil {
+			return err
+		}
+		return prepare(dir)
+	})
+	return id, err
+}
+
+// way is what a fork takes over of the rows that the screen shows.
+type way struct {
+	rows []Event
+	// registered is the last word that a Task had been made of by then.
+	registered int
+	// unsaved are the turns that changed files. Their backups stay with the other conversation.
+	unsaved []int
+	// The turn being read, by its first word, the last word so far, and the last that a Task was to be made of.
+	turn, word, asked int
+}
+
+// wayTo reads what the screen showed up to an answer when it was the last, with the end of its turn, as far as a fork shows it too.
+func wayTo(tx *sql.Tx, id string, answer int64) (way, error) {
+	// Of what the person went back over, the answer's own part and those set apart later were still there.
+	const path = `WITH path AS (SELECT id,role,kind,summary,recorded_at,data FROM events WHERE conversation_id=?1
+ UNION ALL SELECT id,role,kind,summary,recorded_at,data FROM rewound WHERE conversation_id=?1 AND rewind>=coalesce((SELECT rewind FROM rewound WHERE id=?2),9223372036854775807))
+ SELECT id,role,kind,summary,recorded_at,cast(data AS blob) FROM path WHERE id<=coalesce((SELECT id FROM (SELECT id,role FROM path WHERE id>?2 AND kind='turn' ORDER BY id LIMIT 1) WHERE role='done'),?2) ORDER BY id`
+	all, err := readRows(tx, path, func(r *sql.Rows, e *Event) error {
+		return r.Scan(&e.ID, &e.Role, &e.Kind, &e.Summary, &e.RecordedAt, (*[]byte)(&e.Data))
+	}, id, answer)
+	w := way{unsaved: []int{}}
+	for i := 0; err == nil && i < len(all); i++ {
+		if e := all[i]; e.Kind == "status" || e.Kind == "todo" || e.Kind == "turn" && forked[e.Role] != nil {
+			w.rows = append(w.rows, e)
+		}
+		if all[i].Data != nil {
+			err = w.read(all[i])
+		}
+	}
+	return w, err
+}
+
+func (w *way) read(e Event) error {
+	var data struct {
+		Seq        int
+		Kind, Tool string
+		Words      []int `json:"human_words"`
+	}
+	if err := json.Unmarshal(e.Data, &data); err != nil {
+		return err
+	}
+	switch {
+	case data.Tool == "task_add" && len(data.Words) > 0:
+		w.asked = slices.Max(data.Words)
+	case e.Role == "task":
+		w.registered = w.asked
+	case e.Role == "done":
+		w.turn = 0
+	case e.Role == "human":
+		w.word = data.Seq
+		w.turn = cmp.Or(w.turn, w.word) // Another word may come while the turn goes on.
+	case e.Role == "tool" && data.Kind == "edit":
+		w.unsaved = append(w.unsaved, cmp.Or(w.turn, w.word))
+	}
+	return nil
+}
+
+// forked are the rows of a turn that a fork shows too, and what in them says where the transcript has something.
+var forked = map[string][]string{"human": {}, "assistant": {"offset"}, "tool": {"call", "output"}, "done": {}, "compact": {"offset"}, "switch": {}}
+
+// moved is the data of a row as the fork has it.
+func (p Part) moved(tx *sql.Tx, id string, e Event) (any, error) {
+	if e.Data == nil {
+		return nil, nil
+	}
+	if e.Kind != "turn" {
+		return string(e.Data), nil
+	}
+	var data map[string]json.RawMessage
+	if err := json.Unmarshal(e.Data, &data); err != nil {
+		return nil, err
+	}
+	for _, name := range forked[e.Role] {
+		var offset int64
+		if err := json.Unmarshal(data[name], &offset); err != nil {
+			return nil, err
+		}
+		if offset == 0 { // A stretch of thinking has no call.
+			continue
+		}
+		at, err := p.At(offset)
+		if err != nil {
+			return nil, err
+		}
+		data[name] = json.RawMessage(strconv.FormatInt(at, 10))
+	}
+	switch e.Role {
+	case "done":
+		delete(data, "changed") // The fork has changed nothing yet.
+	case "compact":
+		// How much the model took in after it is in the usage of the other conversation.
+		to, err := inputAfter(tx, id, e.RecordedAt)
+		if err != nil {
+			return nil, err
+		}
+		if to != nil {
+			data["to"] = json.RawMessage(strconv.Itoa(*to))
+		}
+	}
+	return jsonText{data}, nil
+}
+
+// copyWords keeps the numbers: the transcript names the words by them. What the model does not go by was taken back, or
+// came later than what it goes by now.
+func copyWords(tx *sql.Tx, from, to string, part Part) error {
+	heard := part.Heard
+	if heard == nil {
+		heard = []int{}
+	}
+	if _, err := tx.Exec(`INSERT INTO human_words(conversation_id,seq,body,images,files,delivery,recorded_at)
+ SELECT ?1,seq,body,images,files,iif(seq IN (SELECT value FROM json_each(?4)),'delivered','withdrawn'),recorded_at FROM human_words WHERE conversation_id=?2 AND seq<=?3`, to, from, part.Last, jsonText{heard}); err != nil {
+		return err
+	}
+	_, err := tx.Exec("INSERT INTO looking(conversation_id,seq,body) SELECT ?1,seq,body FROM looking WHERE conversation_id=?2 AND seq<=?3", to, from, part.Last)
+	return err
+}
+
+var numberedTitle = regexp.MustCompile(` \(\d+\)$`)
+
+// nextTitle is the title with the first number that no conversation has yet.
+func nextTitle(tx *sql.Tx, title string) (string, error) {
+	title = numberedTitle.ReplaceAllString(title, "")
+	for n := 2; ; n++ {
+		next := fmt.Sprintf("%s (%d)", title, n)
+		var taken bool
+		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM conversation_list WHERE title=?)", next).Scan(&taken); err != nil || !taken {
+			return next, err
+		}
+	}
+}
+
+// Related is what a conversation forked off, or nil, and what forked off it. The message to go to in the first is the
+// answer, or the row that has it folded.
+func (s *Store) Related(id string) (origin *Origin, forks []Fork, err error) {
+	origins, err := readRows(s.db, `SELECT o.id,o.title,(WITH RECURSIVE up(id) AS (SELECT f.answer UNION ALL SELECT rewind FROM rewound JOIN up USING(id)) SELECT max(id) FROM up)
+ FROM forks f JOIN conversation_list o ON o.id=f.origin_conversation WHERE f.conversation_id=?`, func(r *sql.Rows, o *Origin) error { return r.Scan(&o.ID, &o.Title, &o.Event) }, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(origins) > 0 {
+		origin = &origins[0]
+	}
+	forks, err = readRows(s.db, "SELECT c.id,c.title,f.answer FROM forks f JOIN conversations c ON c.id=f.conversation_id WHERE f.origin_conversation=? ORDER BY c.created_at", func(r *sql.Rows, f *Fork) error { return r.Scan(&f.ID, &f.Title, &f.Answer) }, id)
+	return origin, forks, err
+}
+
+// HasConversations tells whether any conversation is of a project folder, archived or not.
+func (s *Store) HasConversations(repo string) (used bool, err error) {
+	err = s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM conversation_list WHERE repo=?)", repo).Scan(&used)
+	return used, err
+}

@@ -165,7 +165,7 @@ const conversationColumns = `SELECT c.id,c.repo,coalesce(c.task_id,''),c.title,c
  iif(s.role='error',s.recorded_at>c.seen_at,coalesce(a.recorded_at>c.seen_at,0)),
  EXISTS(SELECT 1 FROM pins WHERE conversation_id=c.id),EXISTS(SELECT 1 FROM drafts WHERE conversation_id=c.id AND place='input'),
  (SELECT ` + usageTotals + ` FROM usage WHERE conversation_id=c.id),
- (SELECT coalesce(sum(data->>'$.ms'),0) FROM events WHERE conversation_id=c.id AND role='done'),c.opened_at,c.archived,
+ (SELECT coalesce(sum(data->>'$.ms'),0) FROM events WHERE conversation_id=c.id AND role='done' AND recorded_at>=c.created_at),c.opened_at,c.archived,
  coalesce((SELECT data->>'$.branch' FROM events WHERE conversation_id=c.id AND role='done' AND data->>'$.branch' IS NOT NULL ORDER BY id DESC LIMIT 1),''),
  coalesce((SELECT data->'$.changed' FROM events WHERE conversation_id=c.id AND role='done' AND data->'$.changed' IS NOT NULL ORDER BY id DESC LIMIT 1),'null'),
  coalesce((SELECT json_object('id',id,'name',name) FROM labeled JOIN labels ON id=label_id WHERE conversation_id=c.id),'null'),
@@ -524,12 +524,14 @@ func (s *Store) LastTurnOrCompaction(id string) (data []byte, err error) {
 }
 
 // InputAfter is what the conversation's first model request after at took in, or nil when there was none or it did not say.
-func (s *Store) InputAfter(id, at string) (input *int, err error) {
-	err = s.db.QueryRow("SELECT input FROM usage WHERE conversation_id=? AND role='assistant' AND recorded_at>? ORDER BY rowid LIMIT 1", id, at).Scan(&input)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+func (s *Store) InputAfter(id, at string) (*int, error) { return inputAfter(s.db, id, at) }
+
+func inputAfter(db queryer, id, at string) (*int, error) {
+	rows, err := readRows(db, "SELECT input FROM usage WHERE conversation_id=? AND role='assistant' AND recorded_at>? ORDER BY rowid LIMIT 1", func(r *sql.Rows, input **int) error { return r.Scan(input) }, id, at)
+	if err != nil || len(rows) == 0 {
+		return nil, err
 	}
-	return input, err
+	return rows[0], nil
 }
 
 func (s *Store) ConversationUsage(id, role string, resp codex.Response) error {

@@ -250,6 +250,10 @@ func (e *Engine) sweepFolders(root string) error {
 			}
 		case 2:
 			dir := filepath.Join(root, filepath.FromSlash(path))
+			if strings.HasPrefix(d.Name(), forkFolder) {
+				e.removeStaleFolder(dir)
+				return fs.SkipDir
+			}
 			for _, kind := range []string{"workers", "readers", reviewFolder} {
 				e.removeStaleFolder(filepath.Join(dir, kind))
 			}

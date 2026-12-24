@@ -449,8 +449,9 @@ func (s *Store) Rewound(id string, event int64) ([]Event, error) {
 	}, id, event)
 }
 
-// TurnsWithoutBackup lists the turns that no backup was made of, also those that were gone back over.
+// TurnsWithoutBackup lists the turns that no backup was made of, also those that were gone back over, and those whose
+// backups are with the conversation that this one forked off.
 func (s *Store) TurnsWithoutBackup(id string) ([]int, error) {
 	const lost = " WHERE conversation_id=?1 AND role='notice' AND kind='turn' AND data->>'lost_turn' IS NOT NULL"
-	return readRows(s.db, "SELECT data->>'lost_turn' FROM events"+lost+" UNION SELECT data->>'lost_turn' FROM rewound"+lost, func(r *sql.Rows, seq *int) error { return r.Scan(seq) }, id)
+	return readRows(s.db, "SELECT data->>'lost_turn' FROM events"+lost+" UNION SELECT data->>'lost_turn' FROM rewound"+lost+" UNION SELECT value FROM forks,json_each(unsaved) WHERE conversation_id=?1", func(r *sql.Rows, seq *int) error { return r.Scan(seq) }, id)
 }

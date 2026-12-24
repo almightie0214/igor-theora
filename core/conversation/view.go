@@ -59,6 +59,9 @@ type View struct {
 	Context *session.ContextSize `json:"context,omitempty"`
 	// Rewind is the last time the person went back. The message box holds other words after that, and after it is undone.
 	Rewind int64 `json:"rewind,omitzero"`
+	// Origin is the conversation this one forked off. Forks are those that forked off answers of this one.
+	Origin *store.Origin `json:"origin,omitempty"`
+	Forks  []store.Fork  `json:"forks"`
 	// Allowed counts what the person let this conversation do.
 	Allowed int          `json:"allowed"`
 	Stream  []StreamPart `json:"stream"`
@@ -226,6 +229,9 @@ func (e *Engine) View(ctx context.Context, id string, before int64, limit int) (
 	if v.Rewind, err = e.Store.LastRewind(id); err != nil {
 		return v, err
 	}
+	if v.Origin, v.Forks, err = e.Store.Related(id); err != nil {
+		return v, err
+	}
 	v.Tasks, err = e.Store.ConversationTasks(id)
 	if err != nil {
 		return v, err
@@ -250,21 +256,26 @@ func (e *Engine) View(ctx context.Context, id string, before int64, limit int) (
 	if v.Canvas, err = canvasState(c.Dir); err != nil {
 		return v, err
 	}
-	words, err := e.Store.PendingWords(id)
-	if err != nil {
+	if v.Waiting, v.Sent, err = e.unheard(v.Conversation); err != nil {
 		return v, err
-	}
-	held := e.held(v.Conversation)
-	v.Waiting, v.Sent = []store.HumanWord{}, []Item{}
-	for _, w := range words {
-		if held(w) {
-			v.Waiting = append(v.Waiting, w)
-		} else {
-			v.Sent = append(v.Sent, humanItem(c.ID, w, Item{Kind: "human", RecordedAt: w.RecordedAt}))
-		}
 	}
 	v.Items, err = e.page(ctx, c, before, limit)
 	return v, err
+}
+
+// unheard lists the words that the assistant has not received: those that can still go at another time, and the others.
+func (e *Engine) unheard(c store.Conversation) (waiting []store.HumanWord, sent []Item, err error) {
+	words, err := e.Store.PendingWords(c.ID)
+	held := e.held(c)
+	waiting, sent = []store.HumanWord{}, []Item{}
+	for _, w := range words {
+		if held(w) {
+			waiting = append(waiting, w)
+		} else {
+			sent = append(sent, humanItem(c.ID, w, Item{Kind: "human", RecordedAt: w.RecordedAt}))
+		}
+	}
+	return waiting, sent, err
 }
 func (e *Engine) page(ctx context.Context, c store.Conversation, before int64, limit int) ([]Item, error) {
 	out := []Item{}

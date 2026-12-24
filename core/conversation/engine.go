@@ -310,7 +310,9 @@ func (e *Engine) create(ctx context.Context, repo, task, mode string, model conf
 	drafts := e.newDrafts()
 	var made []string
 	c, err := e.Store.CreateConversation(root, task, filepath.Join(e.Home, "projects", key, "conversations"), mode, model, w, box, func(dir string) (err error) {
-		made, err = saveWord(dir, w, drafts)
+		if err = clearFolder(dir); err == nil {
+			made, err = saveWord(dir, w, drafts)
+		}
 		return err
 	})
 	if err == nil {

@@ -1,9 +1,10 @@
 import { GrantAccess } from './Sandbox'
 import type { Target } from './ChatModel'
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { conversationEndpoint, conversationPath, endReason, errorText, isRunning, isStopped, panelPath, request, taskEndpoint, type AccountList, type Task } from './api'
 import { decisions, taskDot, type Answer, type Item, type Pending, type Spent, type ToolCall, type View } from './conversation'
+import { ForkedOff, forkLines, Forks } from './fork'
 import { Blocked, Packed, Switched } from './ChatLines'
 import { useNow } from './Quota'
 import { ago, dayLabel, failureName, stageNames, timeOf, type Detail } from './detail'
@@ -19,6 +20,7 @@ import { fileNamed } from './looking'
 import { LiveMarkdown, Markdown, ReadAloud } from './Markdown'
 import { toHtml } from './marks'
 import { useOwnWords } from './OwnWords'
+import { Leads } from './open'
 import { openUnder, type Line } from './PointMenu'
 import { QuestionLine } from './Question'
 import { askBack } from './rewind'
@@ -108,9 +110,9 @@ function Folded({children}: {children: ReactNode}) {
     {long && <button type="button" className="more" onClick={() => setOpen(!open)}><Icon name={open ? 'up' : 'down'}/>{open ? say('접기') : say('더 보기')}</button>}</>
 }
 
-/** What else can be done with an answer. last is the newest answer, when this is an older one. again gets another in its place. */
-const AnswerMenu = ({text,last,address,starred,star,again}: {text: string; last?: string; address: string; starred: boolean; star: () => void; again: Line[]}) =>
-  <IconButton name="more" className="more-copies" label={say('답 메뉴')} aria-haspopup="menu" onClick={e => openUnder(e.currentTarget, say('답 메뉴'), [again, [
+/** What else can be done with an answer. last is the newest answer, when this is an older one. again gets another in its place, and on goes on from it elsewhere. */
+const AnswerMenu = ({text,last,address,starred,star,again,on}: {text: string; last?: string; address: string; starred: boolean; star: () => void; again: Line[]; on: Line[]}) =>
+  <IconButton name="more" className="more-copies" label={say('답 메뉴')} aria-haspopup="menu" onClick={e => openUnder(e.currentTarget, say('답 메뉴'), [again, on, [
     // A phone has no room for one more button under an answer.
     ...matchMedia('(max-width: 759.98px)').matches ? [{name: starred ? say('별표 떼기') : say('별표'), icon: 'star', run: star} satisfies Line] : [],
     {name: say('서식 있는 글로 복사'), icon: 'copy', run: () => copyAndSay(text,toHtml(text))},
@@ -125,6 +127,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
   visual?: VisualActions; view: View; accounts?: AccountList; tasks: Task[]; current: string; open: (id:string) => void; stream: StreamPart[]; refresh: () => void; anchor: string; jump: number
   jumpToWord: (seq: number) => void; navigate: (path: string) => void; filesVersion: string
 }) {
+  const {go} = useContext(Leads)
   const [older,setOlder] = useState<Item[]>([])
   const [end,setEnd] = useState(false)
   const [error,setError] = useState('')
@@ -315,7 +318,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
       {starts.some(w => w.seq === it.seq) && <IconButton name="pencil" className="penb" label={say('고쳐 다시 보내기')} onClick={() => void goBack(it.seq!)}/>}
       {it.id > 0 && <IconButton name="star" className="starb" label={starred ? say('별표 떼기') : say('별표')} aria-pressed={starred} onClick={() => void star(it)}/>}
       <CopyButton text={textOf(it)} label={it.kind === 'human' ? say('내 메시지 복사') : say('답변 복사')}/>
-      {it.kind === 'assistant' && <AnswerMenu again={it === lastAnswer ? again : []} text={textOf(it)} last={it === lastAnswer ? undefined : textOf(lastAnswer)} starred={starred} star={() => void star(it)}
+      {it.kind === 'assistant' && <AnswerMenu again={it === lastAnswer ? again : []} on={forkLines(view,it,textOf(it),go)} text={textOf(it)} last={it === lastAnswer ? undefined : textOf(lastAnswer)} starred={starred} star={() => void star(it)}
         address={conversationPath(view.id)+'#item-'+it.id}/>}
     </span>
   }
@@ -333,7 +336,8 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
         {it.looking && <div className="looked" title={say('보내면서 보고 있던 것')}><Icon name="eye"/><Link to={fileNamed(it.looking)} className="flink">{it.looking}</Link></div>}
 </div></div>
       case 'assistant': return within.has(it) ? <div className="msg within"><Markdown text={it.text || ''}/></div>
-        : <div className="msg"><Markdown text={it.text || ''}/>{!!ends.get(it)?.pages.length && <Sources pages={ends.get(it)!.pages}/>}{messageMeta(it)}</div>
+        : <div className="msg"><Markdown text={it.text || ''}/>{!!ends.get(it)?.pages.length && <Sources pages={ends.get(it)!.pages}/>}{messageMeta(it)}
+          <Forks of={view.forks.filter(b => (passage.get(it) ?? [it]).some(part => part.id === b.answer))}/></div>
       case 'done': return it.spent!.stopped ? <div className="flow"><Icon name="stop"/><span>{say('사용자가 멈춤')}</span>
         <span className="message-meta"><SpentLine spent={it.spent!}/></span></div> : null
       case 'tools': {
@@ -415,6 +419,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
   return <>
     {picking && <Suspense fallback={null}>{picking === 'word' ? <PickWord words={starts} close={() => setPicking('')} pick={w => picked(() => askBack(view.id,w))}/>
       : <PickModel current={view.model} accounts={accounts} close={() => setPicking('')} pick={model => picked(() => answerAgain(model))}/>}</Suspense>}
+    {view.origin && <ForkedOff origin={view.origin}/>}
     <div className="chat-stage">
       <div className="chat" ref={chat} tabIndex={-1} onScroll={({currentTarget:box}) => {
         const distance = box.scrollHeight - box.clientHeight - box.scrollTop

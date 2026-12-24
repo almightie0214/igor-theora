@@ -115,7 +115,7 @@ func (s *inspection) consume(row inspectionRow) error {
 		return json.Unmarshal(row.Item, &s.ContextWindow)
 	case "instructions", "tool":
 		return s.headerSize(row)
-	case "task_brief", "project_instructions", "head", "model", "agent_words", "agent_call", "tool_output", "harness", "human", "rewind", "status", "memory":
+	case "task_brief", "project_instructions", "head", "model", "agent_words", "agent_call", "tool_output", "harness", "human", "rewind", "fork", "status", "memory":
 	default:
 		return nil
 	}

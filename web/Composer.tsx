@@ -54,7 +54,7 @@ function WaitingWord({word,conversation,refresh,fail}: {word: Waiting; conversat
 }
 // What a comment chip says, and the form the next words carry it in (the server writes the same).
 const commentLine = (c: PanelComment) => c.canvas || c.picture ? (c.picture ?? say('캔버스 {name}', {name: c.canvas!}))+(c.at ? ' · '+spotName(c.at) : '') : c.path ? c.path+(c.line ? ':'+rangeOf(c.line,c.to) : ' · '+rangeName(c.range))+(c.deleted ? ' '+say('지운 줄') : '')
-  : c.text ? say('댓글') : say('인용')
+  : c.of ? say('‘{name}’의 답', {name: c.of.length > 20 ? c.of.slice(0,20)+'…' : c.of}) : c.text ? say('댓글') : say('인용')
 const commentWords = (c: PanelComment) => [c.quote.trim(),c.text].filter(Boolean).join('\n\n')
 /** What the empty box says: what can be done now, or one more thing to know after every word sent. */
 function hint(send: Preferences['send'], view?: View, ask?: Pending | null) {

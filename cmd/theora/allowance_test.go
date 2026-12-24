@@ -1,6 +1,7 @@
 package main_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -105,6 +106,18 @@ func TestConversationAllowedForItself(t *testing.T) {
 		c.sandboxResult("Write fourth")
 		c.allowed("conversation write docs/**")
 	}
+	// Neither does a conversation that forks off have it.
+	view := c.view(c.path)
+	var fork struct{ ID string }
+	if err := json.Unmarshal(c.call("POST", c.path+"/fork", map[string]int64{"answer": lines(view, "assistant")[len(lines(view, "assistant"))-1].ID}, 200), &fork); err != nil {
+		t.Fatal(err)
+	}
+	other.path = "/api/conversations/" + fork.ID
+	other.allowed()
+	other.sandboxSend("Write from there", testdir.CallReply("write", "path", "docs/fifth.md", "content", "x"))
+	other.sandboxAnswer(other.sandboxPending(), "deny")
+	other.sandboxResult("Write from there")
+	other.allowed()
 }
 
 // A person lets one call the judge blocked pass: the assistant hears of it at once, makes the call again and goes on.

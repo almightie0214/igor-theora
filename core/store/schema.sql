@@ -252,6 +252,14 @@ CREATE TABLE IF NOT EXISTS rewound (
     starred INTEGER NOT NULL,
     UNIQUE (conversation_id, sequence)
 );
+-- A conversation that began with the first part of another, up to an answer there. What the lists tell of the other is not in it.
+CREATE TABLE IF NOT EXISTS forks (
+    conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id),
+    origin_conversation TEXT REFERENCES item_lifetimes(id) ON DELETE SET NULL,
+    answer INTEGER NOT NULL,
+    unsaved TEXT NOT NULL -- the turns before it that changed files, for it has no backups of them
+);
+CREATE INDEX IF NOT EXISTS forked_off ON forks(origin_conversation);
 -- What was said in archived conversations, so that it is found without opening the archives.
 CREATE TABLE IF NOT EXISTS archived_texts (
     event_id INTEGER PRIMARY KEY NOT NULL,

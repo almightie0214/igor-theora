@@ -1,13 +1,15 @@
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import { conversationEndpoint } from './api'
+import { forkOff } from './fork'
 import { Packed, Switched } from './ChatLines'
 import { decisions, type Item } from './conversation'
 import { timeOf } from './detail'
 import { FileChips } from './FileChips'
-import { CopyButton, Icon } from './icons'
+import { CopyButton, Icon, IconButton } from './icons'
 import { ImageViewer } from './ImageViewer'
 import { Loading } from './Loading'
 import { Markdown } from './Markdown'
+import { Leads } from './open'
 import { undoBack } from './rewind'
 import { hideSecrets } from './Secret'
 import { deeds } from './Steps'
@@ -36,7 +38,9 @@ function Over({path, conversation}: {path: string; conversation: string}) {
 }
 
 function Gone({item: it, conversation}: {item: Item; conversation: string}) {
-  const meta = <span className="message-meta"><time dateTime={it.recorded_at}>{timeOf(it.recorded_at)}</time><CopyButton text={it.text ?? ''} label={it.kind === 'human' ? say('내 메시지 복사') : say('답변 복사')}/></span>
+  const {go} = useContext(Leads)
+  const meta = <span className="message-meta"><time dateTime={it.recorded_at}>{timeOf(it.recorded_at)}</time><CopyButton text={it.text ?? ''} label={it.kind === 'human' ? say('내 메시지 복사') : say('답변 복사')}/>
+    {it.kind === 'assistant' && <IconButton name="branch" label={say('여기서 새 대화로')} onClick={() => void forkOff(conversation, it.id, go).catch(toastFailure)}/>}</span>
   switch (it.kind) {
     case 'human': return <div className="msg me">{meta}<div>{it.text && <Markdown text={it.text}/>}
       {!!it.images?.length && <ImageViewer images={it.images.map((url, i) => ({url, name: say('붙인 이미지 {n}', {n: i + 1}), about: say('붙인 이미지 {n}', {n: i + 1})}))}/>}

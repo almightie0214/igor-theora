@@ -30,7 +30,7 @@ func (e *Engine) line(id string, event store.Event, it *Item) (err error) {
 // compactedAt is the row of a compaction: how much the model took in before it, and where the transcript keeps the
 // notes that took the place of the older messages.
 type compactedAt struct {
-	From   int   `json:"from"`
+	Sizes
 	Offset int64 `json:"offset"`
 }
 
@@ -40,14 +40,15 @@ func (l *live) compacted(ev session.Event) {
 		err = l.notice(l.c.ID, lang.Textf("컨텍스트를 압축하지 못함: %v", ev.Err), nil)
 	} else {
 		l.fills(session.ContextSize{}) // Unknown until the next answer.
-		err = l.Store.ConversationEvent(l.c.ID, "compact", "turn", "", compactedAt{ev.Compaction.InputTokens, ev.Offset})
+		err = l.Store.ConversationEvent(l.c.ID, "compact", "turn", "", compactedAt{Sizes{From: ev.Compaction.InputTokens}, ev.Offset})
 	}
 	if err != nil {
 		l.cancel(err)
 	}
 }
 
-// Sizes are the input tokens of the requests before and after a compaction. To is unknown until the model answers.
+// Sizes are the input tokens of the requests before and after a compaction. To is unknown until the model answers. The row
+// has it only in a fork, for the usage is that of the other conversation.
 type Sizes struct {
 	From int  `json:"from"`
 	To   *int `json:"to,omitempty"`
@@ -57,6 +58,9 @@ func (e *Engine) sizes(id string, event store.Event) (*Sizes, error) {
 	var at compactedAt
 	if err := json.Unmarshal(event.Data, &at); err != nil {
 		return nil, err
+	}
+	if at.To != nil {
+		return &at.Sizes, nil
 	}
 	to, err := e.Store.InputAfter(id, event.RecordedAt)
 	return &Sizes{at.From, to}, err

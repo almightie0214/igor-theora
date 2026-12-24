@@ -71,6 +71,12 @@ func (a *consoleAPI) publishList() {
 	a.publish("event: list\ndata: {}\n\n")
 }
 
+// publishFork tells the same of a conversation that another forked off, whose own screens show that too.
+func (a *consoleAPI) publishFork(id string) {
+	data, _ := json.Marshal(map[string]string{"conversation": id})
+	a.publish("event: list\ndata: " + string(data) + "\n\n")
+}
+
 func (a *consoleAPI) settingsChanged() {
 	a.publish("event: settings\ndata: {}\n\n")
 }

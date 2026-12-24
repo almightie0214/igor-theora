@@ -272,14 +272,18 @@ func (p archivePaths) discard(db *store.Store) error {
 	return removeFile(dead)
 }
 
-// discard deletes an archived item for good. A conversation started without a project takes its own folder along;
-// the folder goes after the archive, so a failure leaves no conversation without its files, and names the folder left.
+// discard deletes an archived item for good. A conversation started without a project takes its own folder along, unless
+// one that forked off goes on in it. The folder goes after the archive, so a failure leaves no conversation without its
+// files, and names the folder left.
 func (a *consoleAPI) discard(p archivePaths, item store.ArchiveItem) error {
 	if err := p.discard(a.db); err != nil {
 		return err
 	}
 	if !config.IsPlayground(a.profile, item.Repo) {
 		return nil
+	}
+	if used, err := a.db.HasConversations(item.Repo); err != nil || used {
+		return err
 	}
 	if err := fileio.RemoveAll(item.Repo); err != nil {
 		return lang.Errorf("%s를 지웠지만 플레이그라운드 폴더 %s를 지우지 못했습니다: %w", item.ID, item.Repo, err)

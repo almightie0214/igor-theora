@@ -8,7 +8,8 @@ import (
 
 // Comment is a comment the person sends ahead of their words: on lines of the file or change
 // view, on a file of a change (only Path and Range), on a canvas frame or another picture (Canvas or Picture names it;
-// Path and Line are then empty), or on words they selected (only Quote, and no Text when they just quote them).
+// Path and Line are then empty), or on words they selected (only Quote, and no Text when they just quote them). Of names the
+// conversation when the words are an answer in another one.
 type Comment struct {
 	Canvas  string `json:"canvas"`
 	Picture string `json:"picture"`
@@ -21,6 +22,7 @@ type Comment struct {
 	Deleted bool   `json:"deleted"`
 	Quote   string `json:"quote"`
 	Text    string `json:"text"`
+	Of      string `json:"of"`
 }
 
 // Spot is a point of a picture, or a box in it when it has a size, in hundredths of the picture's width and height.
@@ -66,7 +68,11 @@ func (c Comment) String() string {
 		return head + "\n\n" + strings.TrimSpace(c.Text)
 	}
 	if c.Path == "" {
-		return strings.TrimSpace(quoted(strings.TrimSpace(c.Quote)) + "\n\n" + strings.TrimSpace(c.Text))
+		head := ""
+		if c.Of != "" {
+			head = "[다른 대화 ‘" + c.Of + "’에서 모델이 한 답]\n\n"
+		}
+		return strings.TrimSpace(head + quoted(strings.TrimSpace(c.Quote)) + "\n\n" + strings.TrimSpace(c.Text))
 	}
 	var where []string
 	if c.Range != "" {

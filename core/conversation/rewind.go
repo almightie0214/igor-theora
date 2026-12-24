@@ -39,7 +39,7 @@ type WentBack struct {
 // ErrNewWord says that a word came that the person who goes back has not seen.
 var ErrNewWord = lang.Errorf("그 사이 새 말이 들어와 되감지 않았습니다. 다시 확인하세요")
 
-var errNoBackup = lang.Errorf("되감을 부분에 백업을 만들지 못한 턴이 있어 파일은 되돌릴 수 없습니다")
+var errNoBackup = lang.Errorf("되감을 부분에 백업이 없는 턴이 있어 파일은 되돌릴 수 없습니다")
 
 // startsTurn refuses a word that began no turn, or that is no longer in the conversation.
 func (e *Engine) startsTurn(id string, seq int) error {

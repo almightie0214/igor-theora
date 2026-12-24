@@ -11,7 +11,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
-// rewindRoutes are how a person goes back in a conversation.
+// rewindRoutes are how a person goes back in a conversation, or on from there in another.
 func (a *consoleAPI) rewindRoutes(mux *http.ServeMux) {
 	for route, fn := range map[string]endpoint{
 		"GET /api/conversations/{id}/rewind": a.look(func(r *http.Request) (any, error) {
@@ -52,6 +52,21 @@ func (a *consoleAPI) rewindRoutes(mux *http.ServeMux) {
 			return byEvent(func(ctx context.Context, id string, event int64) (any, error) {
 				return map[string]bool{"ok": true}, movedError(a.conversations.UndoRewind(ctx, id, event, b.Files, b.Sure))
 			})(r)
+		}),
+		"POST /api/conversations/{id}/fork": a.look(func(r *http.Request) (any, error) {
+			var b struct {
+				Answer int64 `json:"answer"` // its last message that comes along
+			}
+			if err := decode(r, &b, 1<<10); err != nil {
+				return nil, err
+			}
+			id := r.PathValue("id")
+			fork, err := a.conversations.Fork(r.Context(), id, b.Answer)
+			if err != nil {
+				return nil, clientError(err)
+			}
+			a.publishFork(id)
+			return map[string]string{"id": fork}, nil
 		}),
 		"GET /api/conversations/{id}/rewound/{event}": a.look(byEvent(func(ctx context.Context, id string, event int64) (any, error) {
 			items, err := a.conversations.Rewound(ctx, id, event)

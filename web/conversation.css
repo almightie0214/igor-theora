@@ -117,9 +117,14 @@
 .rewound-head>button:first-child:hover{color:var(--ink)}
 .rewound-head .chev{transition:transform var(--t-base)}
 .rewound-head [aria-expanded=true]>.chev{transform:rotate(90deg)}
+.forks{display:flex;align-items:center;gap:6px;max-width:100%;min-height:28px;margin-top:2px;padding:0 8px 0 0;border:0;border-radius:6px;background:none;color:var(--muted);font:inherit;font-size:13px;text-align:left;cursor:pointer}
+.forked-off{display:flex;align-items:center;gap:8px;flex:none;width:100%;min-height:34px;padding:0 16px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--muted);font:inherit;font-size:13px;text-align:left;cursor:pointer}
+:is(.forks,.forked-off):hover{color:var(--ink)}
+.forked-off:hover{background:var(--hover)}
+:is(.forks,.forked-off)>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rewound-over{margin:4px 0 0 7px;padding:8px 0 1px 14px;border-left:2px solid var(--line);font-size:14px;opacity:.65}
 .rewound-over .rewound-over{opacity:1}
-@media(pointer:coarse){.rewound-head,.rewound-head>button:first-child{min-height:44px}.turn-back{line-height:36px}}
+@media(pointer:coarse){.forks,.forked-off,.rewound-head,.rewound-head>button:first-child{min-height:44px}.turn-back{line-height:36px}}
 .kept{margin:-6px 0 16px;padding:10px 14px;border:1px solid var(--line);border-radius:8px;font-size:13px;line-height:1.65;color:var(--soft)}
 .kept h4{margin:8px 0 2px;font-size:12px;font-weight:600;color:var(--muted)}
 .kept h4:first-child{margin-top:0}

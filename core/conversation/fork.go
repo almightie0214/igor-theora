@@ -1,0 +1,66 @@
+package conversation
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/session"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+// forkFolder begins the name of the folder that a fork is made in before it has a number. A console that stopped
+// meanwhile leaves one, which the next sweeps.
+const forkFolder = "fork-"
+
+// forkedHere is what the assistant hears where the fork leaves the other conversation.
+const forkedHere = "사람이 여기서 새 대화로 갈라 나왔다. 앞의 내용은 원래 대화의 사본이고, 원래 대화는 따로 이어진다. " +
+	"그 뒤로 파일이 바뀌었을 수 있으므로 앞에서 읽은 내용과 다를 수 있다."
+
+// Fork makes a conversation that goes on from an answer of another, in the same project folder. Nothing runs in it until
+// the person says something. The other one can be at work meanwhile.
+func (e *Engine) Fork(ctx context.Context, id string, answer int64) (fork string, err error) {
+	c, err := e.Store.Conversation(id)
+	if err != nil {
+		return "", err
+	}
+	offset, err := e.Store.AnswerOffset(id, answer)
+	if err != nil {
+		return "", err
+	}
+	// A long transcript takes a while, and the database waits for no copying.
+	dir, err := os.MkdirTemp(filepath.Dir(c.Dir), forkFolder)
+	if err != nil {
+		return "", err
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, fileio.RemoveAll(dir))
+		}
+	}()
+	for _, folder := range []string{imageFolder, fileFolder, canvasDir} {
+		if err := os.CopyFS(filepath.Join(dir, folder), os.DirFS(filepath.Join(c.Dir, folder))); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+	}
+	part, err := session.Fork(ctx, filepath.Join(c.Dir, "transcript.jsonl"), filepath.Join(dir, "transcript.jsonl"), offset, forkedHere)
+	if err != nil {
+		return "", err
+	}
+	return e.Store.Fork(c, answer, store.Part{Heard: part.Heard, Last: part.Last, At: part.At}, func(to string) error {
+		if err := clearFolder(to); err != nil {
+			return err
+		}
+		if err := fileio.Rename(dir, to); err != nil {
+			return err
+		}
+		dir = to
+		return nil
+	})
+}
+
+// clearFolder makes room for a new conversation. A console that stopped before it had written the conversation down leaves
+// its folder, and the number is given again.
+func clearFolder(dir string) error { return fileio.RemoveAll(dir) }
