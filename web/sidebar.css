@@ -8,6 +8,8 @@
 .shead .n { color: var(--muted); font-weight: 400; margin-left: 2px }
 /* what is asked stands under the title */
 .task-scroll .srow.two { height: auto; flex-wrap: wrap; padding-block: 5px; row-gap: 0 }
+/* On the colour of the chosen row the quiet text would be too faint. */
+.srow.cur { --muted: var(--soft) }
 .srow .l2 { flex: 0 0 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 17px }
 .srow .l2.mono { font: 11.5px/17px var(--mono) }
 .conv .fold { inset: 2px auto auto 4px; height: 24px }

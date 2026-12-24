@@ -129,7 +129,7 @@ summary:has(.token-usage) .round-count { min-width: 0; overflow: hidden; text-ov
 .code .l.hasc .n { color: var(--accent-fg); font-weight: 700; }
 /* What the grammars of highlight.js call the parts of code. */
 .hljs-keyword, .hljs-literal, .hljs-meta, .hljs-selector-tag, .hljs-selector-pseudo, .hljs-template-tag { color: var(--accent-fg); }
-.hljs-string, .hljs-regexp, .hljs-link, .hljs-code { color: var(--ok); } .hljs-addition { color: var(--add); }
+.hljs-string, .hljs-regexp, .hljs-link, .hljs-code { color: color-mix(in oklab, var(--ok), var(--ink) 15%); } .hljs-addition { color: var(--add); }
 .hljs-number, .hljs-symbol, .hljs-bullet, .hljs-variable.constant_ { color: var(--warn); }
 .hljs-comment, .hljs-quote { color: var(--muted); font-style: italic; }
 .hljs-name, .hljs-tag, .hljs-type, .hljs-built_in, .hljs-attr, .hljs-attribute, .hljs-selector-class, .hljs-selector-id, .hljs-title.class_ { color: var(--info); }
