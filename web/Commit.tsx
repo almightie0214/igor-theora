@@ -21,6 +21,9 @@ export function Commit({conversation, repo, next}: {conversation: string; repo: 
   const [doing, setDoing] = useState<'' | 'write' | 'commit'>(''), box = useRef<HTMLTextAreaElement>(null)
   const line = useCommitLine(repo, next.running), running = doing === 'commit' || line !== undefined, busy = running || !!doing
   const count = next.staged || next.files, ready = !busy && (count > 0 || !!amended)
+  // Without anything staged it takes all, and never without saying so. The last commit may get a new message only.
+  const label = amended ? !count ? say('직전 커밋 메시지 고치기') : next.staged ? say('직전 커밋에 덧붙이기({n}개)', {n: count}) : say('직전 커밋에 모두 덧붙이기({n}개)', {n: count})
+    : next.staged ? say('커밋({n}개)', {n: count}) : say('모두 커밋({n}개)', {n: count})
   function type(words: string) {
     setMessage(words)
     if (words) savePreference(draft, words); else dropPreference(draft)
@@ -70,7 +73,7 @@ export function Commit({conversation, repo, next}: {conversation: string; repo: 
       else if (e.key === 'Escape') { e.preventDefault(); act('box') }
     }}/><IconButton name="write" label={say('메시지 써 주기')} className={doing === 'write' ? 'pulse' : ''} aria-busy={doing === 'write'} disabled={busy || !count && !amended} onClick={() => void write()}/></div>
     <div className="crow"><span className="gap"/><div className="nbtn">
-      <button type="button" className="btn" aria-disabled={!ready} title={say('커밋 · {keys}', {keys: 'Ctrl+Enter'})} onClick={() => void commit()}>{amended ? say('직전 커밋에 덧붙이기') : next.staged ? say('커밋({n}개)', {n: count}) : say('모두 커밋({n}개)', {n: count})}</button>
+      <button type="button" className="btn" aria-disabled={!ready} title={say('커밋 · {keys}', {keys: 'Ctrl+Enter'})} onClick={() => void commit()}>{label}</button>
       <button type="button" className="btn" aria-disabled={busy} aria-label={say('다르게 커밋')} title={say('다르게 커밋')} aria-haspopup="menu" onClick={e => { if (!busy) void others(e.currentTarget).catch(toastFailure) }}><Icon name="down"/></button></div></div>
   </section>
 }
