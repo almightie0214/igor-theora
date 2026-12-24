@@ -123,6 +123,8 @@ type difference interface {
 	patch(ctx context.Context, path string) (string, error)
 	// side reads a file before or after the change.
 	side(ctx context.Context, path string, after bool) ([]byte, error)
+	// sides reads what it takes to take the change of a file back.
+	sides(ctx context.Context, path string) (fileSides, error)
 }
 
 const (
@@ -136,6 +138,7 @@ var errTooLarge = lang.Errorf("파일이 너무 큼")
 //
 //	all             the start of the first turn and now
 //	turn:<number>   the start of a turn and of the next one
+//	since:<number>  now and the start of a turn, as going back to it would change the files
 //	work, staged    the last commit and the files now, or what is staged
 //	commit:<id>     a commit and the one before it
 //	base:<branch>   where the branch in use left another, and the files now
@@ -145,7 +148,7 @@ func (e *Engine) difference(ctx context.Context, id, between string) (difference
 		return nil, err
 	}
 	kind, name, _ := strings.Cut(between, ":")
-	if kind == "all" || kind == "turn" {
+	if kind == "all" || kind == "turn" || kind == "since" {
 		return e.turnDifference(c, kind, name)
 	}
 	return gitDifference(ctx, c.Repo, kind, name)
@@ -225,6 +228,7 @@ type turnChanges struct {
 	c    store.Conversation
 	list []backup
 	i, j int
+	back bool // from the end to the start
 }
 
 func (e *Engine) turnDifference(c store.Conversation, kind, name string) (difference, error) {
@@ -232,14 +236,17 @@ func (e *Engine) turnDifference(c store.Conversation, kind, name string) (differ
 	if err != nil {
 		return nil, err
 	}
-	d := &turnChanges{e, c, list, 0, len(list)}
-	if kind == "turn" {
+	d := &turnChanges{e: e, c: c, list: list, j: len(list)}
+	if kind != "all" {
 		seq, err := strconv.Atoi(name)
 		d.i = slices.IndexFunc(list, func(b backup) bool { return b.seq == seq })
 		if err != nil || d.i < 0 {
 			return nil, os.ErrNotExist
 		}
 		d.j = d.i + 1
+		if d.back = kind == "since"; d.back {
+			d.list = list[:d.j] // A turn's backup alone is what a restore reads.
+		}
 	}
 	return d, nil
 }
@@ -255,6 +262,9 @@ func (d *turnChanges) read(ctx context.Context, path string, limit int64) (paths
 	}
 	if start, end, err = cmpr.states(); err != nil {
 		return nil, nil, nil, nil, err
+	}
+	if d.back {
+		start, end = end, start
 	}
 	paths = changedPaths(start, end, path)
 	held, err = readContents(ctx, d.c, paths, start, end, limit)
@@ -320,6 +330,43 @@ func (d *turnChanges) side(ctx context.Context, path string, after bool) ([]byte
 		return nil, errTooLarge
 	}
 	return data, nil
+}
+
+func (d *turnChanges) sides(ctx context.Context, path string) (fileSides, error) {
+	paths, start, end, held, err := d.read(ctx, path, sideLimit)
+	if err != nil {
+		return fileSides{}, err
+	}
+	if len(paths) == 0 {
+		return fileSides{}, ErrStale
+	}
+	f, err := changedFile(ctx, path, start[path], end[path], held)
+	if err != nil {
+		return fileSides{}, err
+	}
+	before, err := fileOf(start[path], held)
+	return fileSides{fileLines: f, before: before, after: end[path]}, err
+}
+
+// fileOf gives what a state holds as a file to write.
+func fileOf(s state, held map[string]snapshot.Blob) (turnFile, error) {
+	data, large := content(s, held, sideLimit)
+	switch {
+	case s.missing:
+		return turnFile{Missing: true}, nil
+	case large:
+		return turnFile{}, errTooLarge
+	case s.mode == linkMode:
+		return turnFile{Link: string(data)}, nil
+	}
+	return turnFile{Data: data, Mode: filePerm(s.mode)}, nil
+}
+
+func filePerm(mode string) os.FileMode {
+	if mode == "100755" {
+		return 0755
+	}
+	return 0644
 }
 
 // filePatch writes the change of a file that git apply takes. mode is that of the file, before it is gone.

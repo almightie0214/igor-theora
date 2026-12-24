@@ -10,8 +10,8 @@ export interface Line { name: string; icon?: Shape; side?: ReactNode; chosen?: b
 export const MenuLine = ({name, icon, side, chosen, press}: Omit<Line, 'run'> & {press: () => void}) => <button type="button" role={chosen === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={chosen} onClick={press}>
   {icon ? <Icon name={icon}/> : <svg className="i" width="16" height="16"/>}<span className="tt">{name}</span>{(side || chosen) && <span className="r">{side}{chosen && <Icon name="check"/>}</span>}</button>
 
-interface Open { name: string; at: Point; groups: Line[][]; note?: string }
-let shown: Open | undefined
+interface Open { /** Another one each time, also in the same place. */ n: number; name: string; at: Point; groups: Line[][]; note?: string }
+let shown: Open | undefined, opened = 0
 const listeners = new Set<() => void>()
 function show(next?: Open) {
   shown = next
@@ -22,7 +22,7 @@ const subscribe = (listener: () => void) => { listeners.add(listener); return ()
 /** Opens a menu where the pointer is, about what the name says, with a note over it. Groups without lines are left out, and without any there is no menu. */
 export function openMenu(name: string, at: Point, groups: Line[][], note?: string) {
   const lines = groups.filter(group => group.length)
-  if (lines.length) show({name, at, groups: lines, note})
+  if (lines.length) show({n: ++opened, name, at, groups: lines, note})
 }
 /** Opens it under what was pressed. */
 export function openUnder(pressed: Element, name: string, groups: Line[][], note?: string) {
@@ -33,7 +33,7 @@ export function openUnder(pressed: Element, name: string, groups: Line[][], note
 /** The one such menu of the window. */
 export function PointMenu() {
   const open = useSyncExternalStore(subscribe, () => shown)
-  const menu = open && <Opened key={[open.name, open.at.x, open.at.y].join()} {...open}/>, window = [...document.querySelectorAll('dialog[open]')].at(-1)
+  const menu = open && <Opened key={open.n} {...open}/>, window = [...document.querySelectorAll('dialog[open]')].at(-1)
   // Nothing outside a window that is open over the page can be seen or pressed.
   return menu && window ? createPortal(menu, window) : menu
 }

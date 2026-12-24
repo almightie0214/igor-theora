@@ -4,13 +4,16 @@ import { Counts } from './Changes'
 import { hunksOf, inPatch, type ChangedFile, type FileChange, type Gap } from './comparison'
 import { CodeLines, type AddComment, type CodeLine, type LineHit, type Part } from './Code'
 import { languageOf } from './colours'
+import { canDiscard, discard, discardWords } from './discard'
 import { copyLater, Icon, IconButton } from './icons'
 import { Loading } from './Loading'
+import type { Point } from './menu'
+import { SureButton } from './Modal'
 import { linesForFile, type Here } from './open'
 import { Pictures } from './Pictures'
-import { openUnder } from './PointMenu'
+import { openMenu, openUnder } from './PointMenu'
 import { say } from './text'
-import { toast } from './Toast'
+import { toast, toastFailure } from './Toast'
 import type { Known } from './useFileChanges'
 import { useRead } from './useRead'
 
@@ -19,8 +22,9 @@ export interface Shown {
   conversation: string; range: string
   /** Where the comparison is read. */
   address: string
-  two: boolean; commented: Set<string>; add: AddComment; mention: (words: string) => void
-  here?: Here; openFile: (path: string) => void
+  two: boolean; commented: Set<string>; here?: Here
+  /** Not where the change is only looked at. */
+  add?: AddComment; mention?: (words: string) => void; openFile?: (path: string) => void
   find?: {words: string; here?: {line: CodeLine; from: number}}
 }
 
@@ -37,16 +41,18 @@ export function FileRow({file, known, open, flat, hit, toggle, ...shown}: Shown 
   file: ChangedFile; known?: Known; open: boolean; /** Its folder stands over it. */ flat?: boolean; hit?: LineHit; toggle: () => void
 }) {
   const {path, kind} = file, name = path.split('/').pop()!, {conversation, range, address, add, openFile, here} = shown
-  const menu = (pressed: Element) => openUnder(pressed, path, [
+  const said = kind && (range.startsWith('since:') ? {new: say('되살아남'), gone: say('지워짐')} : {new: say('새 파일'), gone: say('지움')})[kind], back = discardWords(range)
+  const menu = add && openFile && ((pressed: Element) => openUnder(pressed, path, [
     [{name: say('이 파일에 대해 묻기'), icon: 'comment', run: () => add({path, line: 0, range, quote: '', text: ''})},
-      ...inPatch(file) ? [{name: say('패치 복사'), icon: 'copy' as const, run: () => copyPatch(address, 1, path)}] : []],
-    kind === 'gone' ? [] : [{name: say('패널에서 열기'), icon: 'panel', run: () => openFile(path)}, ...linesForFile(conversation, path, here)]])
+      ...inPatch(file) ? [{name: say('패치 복사'), icon: 'copy' as const, run: () => copyPatch(address, 1, path)}] : [],
+      ...canDiscard(range) ? [{name: back.name, icon: 'undo' as const, run: (at: Point) => openMenu(path, at, [[{name: back.sure, icon: 'undo', run: () => discard(conversation, range, file)}]])}] : []],
+    kind === 'gone' ? [] : [{name: say('패널에서 열기'), icon: 'panel', run: () => openFile(path)}, ...linesForFile(conversation, path, here)]]))
   return <section className="df" data-file={path} data-open={open}>
     <div className="dh"><button type="button" className="dn" aria-expanded={open} title={path} onClick={toggle}><Icon name={open ? 'down' : 'chev'}/>
-      {!flat && <span className="dir">{path.slice(0, -name.length)}</span>}<b>{name}</b>{kind && <span className="dim">{kind === 'new' ? say('새 파일') : say('지움')}</span>}</button>
+      {!flat && <span className="dir">{path.slice(0, -name.length)}</span>}<b>{name}</b>{said && <span className="dim">{said}</span>}</button>
       {file.large ? <span className="dim">{say('2MB 넘음')}</span> : !inPatch(file) ? !file.picture && <span className="dim">{say('이진')}</span>
         : <Counts of={[file]}/>}
-      <IconButton name="more" label={say('파일 메뉴')} aria-haspopup="menu" onClick={e => menu(e.currentTarget)}/></div>
+      {menu && <IconButton name="more" label={say('파일 메뉴')} aria-haspopup="menu" onClick={e => menu(e.currentTarget)}/>}</div>
     {open && (file.picture && !inPatch(file) ? <Pictures conversation={conversation} range={range} file={file}/> : <Change file={file} known={known} hit={hit} {...shown}/>)}
   </section>
 }
@@ -60,7 +66,7 @@ function Change({file, known, hit, ...shown}: Shown & {file: ChangedFile; known?
 }
 
 /** The hunks of a file, with what lies between them one press away. */
-function Lines({change, hit, conversation: _, address, here: __, openFile: ___, ...code}: Shown & {change: FileChange; hit?: LineHit}) {
+function Lines({change, hit, conversation, address, here: _, openFile: __, ...code}: Shown & {change: FileChange; hit?: LineHit}) {
   const {path} = change, {hunks, gaps} = hunksOf(change)
   const holds = ({from, count}: Gap) => !!hit?.line && !hit.deleted && hit.line >= from && hit.line < from + count
   const [chosen, choose] = useState<ReadonlyMap<number, boolean>>(new Map()), isOpen = (gap: Gap) => chosen.get(gap.from) ?? holds(gap)
@@ -78,8 +84,12 @@ function Lines({change, hit, conversation: _, address, here: __, openFile: ___, 
     })
     return {lines, places}
   }, [hunks, gaps, unfolded, whole])
+  const back = canDiscard(code.range) && discardWords(code.range)
   const parts = places.map(({from, to, gap}, i): Part => {
-    if (!gap) return {key: i, from, to, hunk: true}
+    if (!gap) {
+      const hunk = places.slice(0, i).filter(place => !place.gap).length
+      return {key: i, from, to, hunk: true, over: back && <div className="hkacts"><SureButton key={change.sum} label={back.name} sure={back.sure} run={() => discard(conversation, code.range, change, hunk).catch(toastFailure)}/></div>}
+    }
     const on = isOpen(gap)
     return {key: i, from, to, over: <button type="button" className="dgap" aria-expanded={on} onClick={() => choose(new Map(chosen).set(gap.from, !on))}>
       <Icon name={on ? 'fold' : 'unfold'}/>{on ? say('{n}줄 접기', {n: gap.count}) : say('안 바뀐 {n}줄', {n: gap.count})}{on && !whole && (read?.error ? ' · ' + read.error : ' · ' + say('불러오는 중…'))}</button>}

@@ -202,7 +202,7 @@ func (e *Engine) RestoreTurn(ctx context.Context, id string, seq int) error {
 	err = e.restoreFrom(ctx, c, seq, path, files)
 	e.projects.Unlock()
 	if err == nil {
-		e.left(ctx, c, true)
+		e.changedFiles(ctx, c)
 	}
 	return err
 }

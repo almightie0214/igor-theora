@@ -80,7 +80,9 @@ export function CodeLines({path, range = '', text, lines: given, parts, two, lan
   language: string; hit?: LineHit
   /** Words to mark in them, and the ones in turn, by their line and where in it they begin. */
   find?: {words: string; here?: {line: CodeLine; from: number}}
-  commented: Set<string>; add: AddComment; mention: (words: string) => void; label: string
+  commented: Set<string>; label: string
+  /** Without them the lines are only to be read. */
+  add?: AddComment; mention?: (words: string) => void
 }) {
   const lines = useMemo(() => given ?? (text ?? '').replace(/\n$/, '').split('\n').map((text, i): CodeLine => ({n: i + 1, kind: '', text})), [given, text])
   const colours = useChangeColours(lines, language)
@@ -94,14 +96,14 @@ export function CodeLines({path, range = '', text, lines: given, parts, two, lan
   }, [hit?.line, hit?.deleted, lines])
 
   const last = picked ? lines.findLastIndex(l => within(l, picked)) : -1, numbers = picked && rangeOf(picked.from, picked.to)
-  const put = useEffectEvent(() => { mention('@' + path + ':' + numbers); drop() })
+  const put = useEffectEvent(() => { mention?.('@' + path + ':' + numbers); drop() })
   const canPut = !!picked && !picked.deleted
   useEffect(() => canPut ? offerLines(() => put()) : undefined, [canPut])
   const comment = (text: string, {from, to, deleted}: Picked) => {
-    add({path, range, line: from, to: to > from ? to : undefined, deleted, quote: lines.filter(l => within(l, picked)).map(l => l.text).join('\n'), text})
+    add?.({path, range, line: from, to: to > from ? to : undefined, deleted, quote: lines.filter(l => within(l, picked)).map(l => l.text).join('\n'), text})
     drop()
   }
-  const stop = Math.max(0, lines.findIndex(l => l.kind !== 'h' && (picked ? l.n === picked.at && (l.kind === 'd') === picked.deleted : !hit?.line || l.n === hit.line)))
+  const stop = !add ? -1 : Math.max(0, lines.findIndex(l => l.kind !== 'h' && (picked ? l.n === picked.at && (l.kind === 'd') === picked.deleted : !hit?.line || l.n === hit.line)))
   const pointed = hit?.line && !picked ? {from: hit.line, to: hit.to || hit.line, deleted: hit.deleted} : undefined
   const row = (i: number, side?: 'was' | 'is') => {
     const l = lines[i]
@@ -115,8 +117,8 @@ export function CodeLines({path, range = '', text, lines: given, parts, two, lan
       {picked && last >= 0 && (a === last || b === last) && !dragged && (writing === picked
         ? <CommentBubble className="onlines" label={say('{path}:{n} 댓글', {path, n: numbers!})} where={numbers} close={drop} save={text => comment(text, picked)}/>
         : <div className="linebar"><button type="button" className="btn" onClick={() => write(picked)}><Icon name="comment"/>{say('댓글')}</button>
-          {canPut && <button type="button" className="btn" title={tip(say('입력창에 넣기'), 'quote')} onClick={() => { mention('@' + path + ':' + numbers); drop() }}><Icon name="quote"/>{say('입력창에 넣기')}</button>}</div>)}</Fragment>
+          {canPut && <button type="button" className="btn" title={tip(say('입력창에 넣기'), 'quote')} onClick={() => { mention?.('@' + path + ':' + numbers); drop() }}><Icon name="quote"/>{say('입력창에 넣기')}</button>}</div>)}</Fragment>
   })
-  return <div className={two ? 'code two' : 'code'} role="region" aria-label={label} ref={box}><div className="rows" {...keys}>
+  return <div className={two ? 'code two' : 'code'} role="region" aria-label={label} ref={box}><div className="rows" {...add && keys}>
     {parts ? parts.map(part => <div key={part.key} className={part.hunk ? 'hk' : undefined}>{part.over}{rows(part)}</div>) : rows({from: 0, to: lines.length})}</div></div>
 }

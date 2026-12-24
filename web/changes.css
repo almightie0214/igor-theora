@@ -25,6 +25,10 @@
 .dgap:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: -2px; }
 .dgap svg.i { width: 12px; height: 12px; }
 .hk { position: relative; }
+/* What can be done with a hunk stands in its corner while the pointer or the focus is in it. It stays there when long lines are scrolled. */
+.hkacts { position: sticky; left: 0; z-index: 1; display: flex; justify-content: flex-end; width: 100cqw; height: 0; opacity: 0; }
+.hkacts .btn { flex: none; height: 26px; margin: 2px 6px 0 0; padding: 0 8px; background: var(--raised); font-size: 12px; }
+.hk:is(:hover, :focus-within) .hkacts { opacity: 1; }
 .dw { border-radius: 2px; font-style: normal; }
 .code .a .dw { background: color-mix(in oklab, var(--ok) 30%, transparent); }
 .code .d .dw { background: color-mix(in oklab, var(--err) 28%, transparent); }
@@ -52,7 +56,15 @@
 .imgd .laid::after { content: ""; position: absolute; top: 0; bottom: 0; left: var(--cut); width: 2px; background: var(--accent-fg); pointer-events: none; }
 .imgd .laid input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
 .imgd .laid:focus-within { outline: 2px solid var(--accent-fg); }
+/* What going back to a turn changes, in its window. */
+.since { max-height: min(48dvh, 480px); overflow: auto; border-top: 1px solid var(--line); }
+.since .dh { background: var(--raised); }
+.since-note { margin: 0 0 10px; color: var(--soft); font-size: 13px; line-height: 1.55; }
+.since-sum { margin: 0 0 8px; font-size: 13px; }
+@media (hover: none) { .hkacts { opacity: 1; } }
 @media (max-width: 759.98px) {
+  .hkacts { opacity: 1; }
+  .hkacts .btn { height: 36px; }
   .chead { height: 48px; }
   .chead .qbtn { height: 44px; }
   .dh, .bunch { height: 44px; }

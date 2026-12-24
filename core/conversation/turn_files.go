@@ -152,13 +152,26 @@ func (e *Engine) restoreFileTurn(project, manifest string) error {
 	if _, err := fileio.ReadJSON(manifest, &files, false); err != nil {
 		return err
 	}
+	paths := slices.Sorted(maps.Keys(files))
+	if err := e.checkRestore(project, paths...); err != nil {
+		return err
+	}
+	for _, path := range paths {
+		if err := files[path].restore(path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkRestore finds out before any file is written that each is still where it was, may be written, and is a file.
+func (e *Engine) checkRestore(project string, paths ...string) error {
 	e.settings.Lock()
 	rules, err := e.loadRules()
 	e.settings.Unlock()
 	if err != nil {
 		return err
 	}
-	paths := slices.Sorted(maps.Keys(files))
 	for _, path := range paths {
 		dest, err := turnFilePath(project, path)
 		if err != nil {
@@ -172,11 +185,6 @@ func (e *Engine) restoreFileTurn(project, manifest string) error {
 			return lang.Errorf("되돌릴 파일의 종류가 바뀜: %s", path)
 		}
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-	}
-	for _, path := range paths {
-		if err := files[path].restore(path); err != nil {
 			return err
 		}
 	}

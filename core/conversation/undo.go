@@ -1,0 +1,184 @@
+package conversation
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+// Undo is a change that a person took back and can bring again.
+type Undo struct {
+	N    int    `json:"n"`
+	At   string `json:"at"`
+	Path string `json:"path"`
+	Line int    `json:"line,omitzero"` // where the hunk was; 0 is all of the file
+}
+
+// undoFile is what a file held before a change was taken back. It follows the Undo in its file, on a line of its own,
+// so that a list reads only the first.
+type undoFile struct {
+	File turnFile `json:"file"`
+	Left string   `json:"left"` // names what the file held right after
+	// Staged is what was staged of it, where that changed too, and LeftStaged what was right after.
+	Staged     *indexEntry `json:"staged,omitempty"`
+	LeftStaged indexEntry  `json:"left_staged,omitzero"`
+}
+
+// maxUndos is how many are kept of a conversation.
+const maxUndos = 30
+
+// ErrChangedSinceUndo says that bringing a change back would lose a later one.
+var ErrChangedSinceUndo = lang.Errorf("되돌린 뒤에 파일이 또 바뀌어 되살리지 않았습니다")
+
+// undoPath stands with the backups of the turns: models may not write there, and they go into the archive.
+func undoPath(dir string, n int) string {
+	return filepath.Join(dir, "turns.git", "undo", strconv.Itoa(n)+".json")
+}
+
+// contentName tells what a file holds.
+func contentName(f turnFile) string {
+	switch s := savedState(f); {
+	case s.missing:
+		return ""
+	case f.Link != "":
+		return "link " + s.id
+	default:
+		return s.id
+	}
+}
+
+func undoNumbers(dir string) ([]int, error) {
+	entries, err := os.ReadDir(filepath.Dir(undoPath(dir, 0)))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	var list []int
+	for _, e := range entries {
+		if n, err := strconv.Atoi(strings.TrimSuffix(e.Name(), ".json")); err == nil {
+			list = append(list, n)
+		}
+	}
+	slices.Sort(list)
+	return list, err
+}
+
+func saveUndo(dir string, u Undo, f undoFile) (int, error) {
+	list, err := undoNumbers(dir)
+	if err != nil {
+		return 0, err
+	}
+	u.N, u.At = 1, time.Now().UTC().Format(time.RFC3339)
+	if len(list) > 0 {
+		u.N = list[len(list)-1] + 1
+	}
+	head, err := json.Marshal(u)
+	if err != nil {
+		return 0, err
+	}
+	body, err := json.Marshal(f)
+	if err != nil {
+		return 0, err
+	}
+	path := undoPath(dir, u.N)
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return 0, err
+	}
+	return u.N, fileio.WriteFile(path, bytes.Join([][]byte{head, body}, []byte("\n")), 0600)
+}
+
+// dropUndos keeps the last ones.
+func dropUndos(dir string) error {
+	list, err := undoNumbers(dir)
+	for len(list) > maxUndos {
+		err = errors.Join(err, os.Remove(undoPath(dir, list[0])))
+		list = list[1:]
+	}
+	return err
+}
+
+// Undos lists what a person took back in a conversation, the last first.
+func (e *Engine) Undos(id string) ([]Undo, error) {
+	c, err := e.Store.Conversation(id)
+	if err != nil {
+		return nil, err
+	}
+	numbers, err := undoNumbers(c.Dir)
+	list := make([]Undo, 0, len(numbers))
+	for _, n := range slices.Backward(numbers) {
+		f, openErr := os.Open(undoPath(c.Dir, n))
+		if errors.Is(openErr, os.ErrNotExist) {
+			continue // Another screen brought it back.
+		}
+		if openErr != nil {
+			return nil, openErr
+		}
+		var u Undo
+		err = errors.Join(err, json.NewDecoder(f).Decode(&u), f.Close())
+		list = append(list, u)
+	}
+	return list, err
+}
+
+// Undo brings back a change that a person took back, unless the file changed since.
+func (e *Engine) Undo(ctx context.Context, id string, n int) error {
+	c, err := e.Store.Conversation(id)
+	if err != nil {
+		return err
+	}
+	if err := e.bringBack(ctx, c, n); err != nil {
+		return err
+	}
+	e.changedFiles(ctx, c)
+	return nil
+}
+
+func (e *Engine) bringBack(ctx context.Context, c store.Conversation, n int) error {
+	e.projects.Lock()
+	defer e.projects.Unlock()
+	data, err := fileio.ReadFile(undoPath(c.Dir, n))
+	if err != nil {
+		return err
+	}
+	head, body, _ := bytes.Cut(data, []byte("\n"))
+	var u Undo
+	var f undoFile
+	if err := errors.Join(json.Unmarshal(head, &u), json.Unmarshal(body, &f)); err != nil {
+		return err
+	}
+	project := projectFolder(c)
+	path, err := e.restorablePath(project, u.Path)
+	if err != nil {
+		return err
+	}
+	now, err := captureTurnFile(path)
+	if err != nil {
+		return err
+	}
+	if contentName(now) != f.Left {
+		return ErrChangedSinceUndo
+	}
+	if err := f.File.restore(path); err != nil {
+		return err
+	}
+	if f.Staged != nil {
+		index, err := openIndex(project)
+		if err == nil {
+			err = index.restage(ctx, u.Path, f)
+		}
+		if err != nil {
+			return lang.Errorf("파일은 되살렸고 스테이지에는 다시 올리지 못함: %w", err)
+		}
+	}
+	return os.Remove(undoPath(c.Dir, n))
+}

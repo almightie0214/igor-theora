@@ -1,22 +1,25 @@
-import { request } from './api'
+import { conversationEndpoint, request } from './api'
 import { rangeName, type ChangedFile, type ProjectGit } from './comparison'
 import { totals } from './Changes'
 import type { TurnStart } from './conversation'
 import { timeOf } from './detail'
+import { bringBack, undoName, type Undo } from './discard'
 import { IconButton } from './icons'
 import { openMenu, openUnder, type Line } from './PointMenu'
 import { say } from './text'
 import { toastFailure } from './Toast'
 
 /** What is compared, how much of it changed, and how it is shown. */
-export function ChangesHead({repo, turns, range, files, choose, two, toggleTwo, tree, toggleTree, more}: {
-  repo: string; turns: TurnStart[]; range: string; files?: ChangedFile[]; choose: (range: string) => void
+export function ChangesHead({conversation, repo, turns, range, files, choose, two, toggleTwo, tree, toggleTree, more}: {
+  conversation: string; repo: string; turns: TurnStart[]; range: string; files?: ChangedFile[]; choose: (range: string) => void
   two: boolean; /** Not where two columns have no room. */ toggleTwo?: () => void; tree: boolean; toggleTree: () => void; more: Line[][]
 }) {
   const row = (to: string, side?: string, name = rangeName(to)): Line => ({name, side, chosen: to === range, run: () => choose(to)})
   async function ranges(pressed: Element) {
     // Commits and branches come and go without a word to the screen, so they are read each time.
-    const git = repo ? await request<ProjectGit>('/api/projects/git?' + new URLSearchParams({repo})).catch(toastFailure) : undefined
+    const [git, undone] = await Promise.all([
+      repo ? request<ProjectGit>('/api/projects/git?' + new URLSearchParams({repo})).catch(toastFailure) : undefined,
+      request<{undos: Undo[]}>(conversationEndpoint(conversation) + '/undo').catch(toastFailure)])
     const {base = '', branch = '', commits = []} = git ?? {}, others = [...git?.branches ?? [], ...git?.remotes ?? []].filter(name => name !== branch && name !== base)
     const next = (name: string, lines: Line[]): Line[] => lines.length ? [{name, run: at => openMenu(name, at, [lines])}] : []
     openUnder(pressed, say('무엇과 견줄지'), [
@@ -25,6 +28,7 @@ export function ChangesHead({repo, turns, range, files, choose, two, toggleTwo, 
       [...base && base !== branch ? [row('base:' + base)] : [],
         ...next(say('다른 브랜치와의 차이…'), others.map(name => ({...row('base:' + name, undefined, name), icon: 'branch'}))),
         ...next(say('커밋 하나…'), commits.map(({id, title}) => ({...row('commit:' + id, id, title || id), icon: 'commit'})))],
+      next(say('되돌린 것 {n}개…', {n: undone?.undos.length ?? 0}), (undone?.undos ?? []).map(undo => ({name: undoName(undo), icon: 'undo', side: timeOf(undo.at) + ' · ' + say('되살리기'), run: () => bringBack(conversation, undo)}))),
     ])
   }
   return <div className="chead">

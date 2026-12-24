@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -129,6 +130,7 @@ type gitEntry struct {
 	blob   [2]string
 	loose  bool // Git does not know it
 	status string
+	now    state // on the disk
 }
 
 // entries lists the files that differ, all or those of the paths.
@@ -158,10 +160,11 @@ func (d *gitChanges) entries(ctx context.Context, paths ...string) ([]gitEntry, 
 			continue
 		}
 		var f fileLines
-		if f, _, err = d.loose(ctx, path); err != nil {
+		var now state
+		if f, now, err = d.loose(ctx, path); err != nil {
 			return nil, err
 		}
-		list = append(list, gitEntry{ChangedFile: f.ChangedFile, loose: true})
+		list = append(list, gitEntry{ChangedFile: f.ChangedFile, loose: true, now: now})
 	}
 	slices.SortStableFunc(list, func(a, b gitEntry) int { return strings.Compare(a.Path, b.Path) })
 	return list, err
@@ -217,7 +220,7 @@ func (e *gitEntry) read(dir string) error {
 		}
 		sides = append(sides, mode, blob)
 	}
-	e.Made, e.Sum = madeByProgram(s.data), sumOf(sides...)
+	e.now, e.Made, e.Sum = s, madeByProgram(s.data), sumOf(sides...)
 	return nil
 }
 
@@ -229,15 +232,15 @@ func given(name string) string {
 	return name
 }
 
-// loose reads a file that Git does not know, and its mode.
-func (d *gitChanges) loose(ctx context.Context, path string) (fileLines, string, error) {
+// loose reads a file that Git does not know.
+func (d *gitChanges) loose(ctx context.Context, path string) (fileLines, state, error) {
 	s, err := diskState(diskPath(d.dir, path))
 	if err != nil {
-		return fileLines{}, "", err
+		return fileLines{}, s, err
 	}
 	f, err := linesOf(ctx, path, "new", "", nil, s.data, !s.held)
 	f.Sum = sumOf("", "", s.mode, s.id)
-	return f, s.mode, err
+	return f, s, err
 }
 
 func (d *gitChanges) files(ctx context.Context) ([]ChangedFile, error) {
@@ -250,24 +253,27 @@ func (d *gitChanges) files(ctx context.Context) ([]ChangedFile, error) {
 }
 
 func (d *gitChanges) lines(ctx context.Context, path string) (fileLines, error) {
-	f := fileLines{ChangedFile: ChangedFile{FileCount: snapshot.FileCount{Path: path}}}
 	list, err := d.entries(ctx, path)
 	if err != nil || len(list) != 1 {
+		return fileLines{ChangedFile: ChangedFile{FileCount: snapshot.FileCount{Path: path}}}, err
+	}
+	return d.linesOf(ctx, list[0])
+}
+
+func (d *gitChanges) linesOf(ctx context.Context, e gitEntry) (fileLines, error) {
+	if e.loose {
+		f, _, err := d.loose(ctx, e.Path)
 		return f, err
 	}
-	if list[0].loose {
-		f, _, err = d.loose(ctx, path)
-		return f, err
-	}
-	f.ChangedFile = list[0].ChangedFile
-	if f.Kind == "" && list[0].mode[0] != list[0].mode[1] {
-		f.mode = "old mode " + list[0].mode[0] + "\nnew mode " + list[0].mode[1] + "\n"
+	f := fileLines{ChangedFile: e.ChangedFile}
+	if f.Kind == "" && e.mode[0] != e.mode[1] {
+		f.mode = "old mode " + e.mode[0] + "\nnew mode " + e.mode[1] + "\n"
 	}
 	if f.Added == nil {
 		return f, nil
 	}
 	// Every line of both sides stands in a patch with that much around each change.
-	text, err := d.capped(ctx, 2*readLimit, d.diff([]string{path}, "--unified="+strconv.Itoa(readLimit))...)
+	text, err := d.capped(ctx, 2*readLimit, d.diff([]string{e.Path}, "--unified="+strconv.Itoa(readLimit))...)
 	if errors.Is(err, errTooLarge) {
 		f.Large, f.Added, f.Deleted = true, nil, nil
 		return f, nil
@@ -277,15 +283,17 @@ func (d *gitChanges) lines(ctx context.Context, path string) (fileLines, error) 
 }
 
 func (d *gitChanges) patch(ctx context.Context, path string) (string, error) {
-	var paths []string
-	if path != "" {
-		paths = []string{path}
+	// git apply takes names from the top of the repository, which the project may be a folder of.
+	index, err := openIndex(d.dir)
+	if err != nil {
+		return "", err
 	}
+	paths := []string{cmp.Or(path, ".")}
 	list, err := d.entries(ctx, paths...)
 	if err != nil {
 		return "", err
 	}
-	text, err := readProjectGit(ctx, d.dir, nil, d.diff(paths, "--unified=3")...)
+	text, err := readProjectGit(ctx, d.dir, nil, d.diff(paths, "--unified=3", "--no-relative")...)
 	if err != nil {
 		return "", err
 	}
@@ -300,11 +308,12 @@ func (d *gitChanges) patch(ctx context.Context, path string) (string, error) {
 		if !e.loose || !inPatch(e.ChangedFile) {
 			continue
 		}
-		f, mode, err := d.loose(ctx, e.Path)
+		f, now, err := d.loose(ctx, e.Path)
 		if err != nil {
 			return "", err
 		}
-		out.WriteString(filePatch(f, mode))
+		f.Path = index.name(f.Path)
+		out.WriteString(filePatch(f, now.mode))
 	}
 	return out.String(), nil
 }
@@ -329,6 +338,40 @@ func (d *gitChanges) side(ctx context.Context, path string, after bool) ([]byte,
 		err = errTooLarge
 	}
 	return file.Data, err
+}
+
+func (d *gitChanges) sides(ctx context.Context, path string) (fileSides, error) {
+	list, err := d.entries(ctx, path)
+	if err != nil {
+		return fileSides{}, err
+	}
+	if len(list) != 1 {
+		return fileSides{}, ErrStale
+	}
+	e := list[0]
+	if e.status == "U" {
+		return fileSides{}, errConflict
+	}
+	s := fileSides{after: e.now, staged: &indexEntry{given(e.mode[0]), given(e.blob[0])}}
+	if s.fileLines, err = d.linesOf(ctx, e); err != nil {
+		return s, err
+	}
+	switch s.staged.Mode {
+	case "":
+		s.before = turnFile{Missing: true}
+	case linkMode:
+		target, err := d.capped(ctx, sideLimit, "cat-file", "blob", s.staged.Blob)
+		s.before = turnFile{Link: string(target)}
+		return s, err
+	case "160000":
+		return s, lang.Errorf("다른 저장소를 담은 폴더는 여기서 되돌릴 수 없습니다")
+	default:
+		// As a checkout would write it: with the line ends of this computer and through the project's filters.
+		data, err := d.capped(ctx, sideLimit, "cat-file", "--filters", d.between[0]+":./"+path)
+		s.before = turnFile{Data: data, Mode: filePerm(s.staged.Mode)}
+		return s, err
+	}
+	return s, nil
 }
 
 // capped reads what Git says up to a limit, and stops Git when it says more.

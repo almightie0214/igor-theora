@@ -1,0 +1,312 @@
+package conversation
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/linediff"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+// Discard names a change that a person takes back: a hunk of a file, or all that happened to the file.
+type Discard struct {
+	Range string `json:"range"`
+	Path  string `json:"path"`
+	Hunk  *int   `json:"hunk"` // from 0 in the patch of the file
+	Sum   string `json:"sum"`  // of the change as the screen showed it
+}
+
+var (
+	// ErrStale says that the change on the screen is not the one there now.
+	ErrStale = lang.Errorf("그사이 파일이 바뀌었습니다. 새로 읽은 것을 보고 다시 누르세요")
+	// ErrChangedAgain says that a later change stands on the one to take back.
+	ErrChangedAgain = lang.Errorf("그 뒤에 또 바뀌어 되돌리지 않았습니다")
+)
+
+// hunkLines is how many lines around a change belong to its hunk, on the screen and here.
+const hunkLines = 3
+
+// fileSides is a change of a file with what it takes to take it back.
+type fileSides struct {
+	fileLines
+	before turnFile
+	after  state
+	// staged is the file in the last commit, for a change that Git compares with it.
+	staged *indexEntry
+}
+
+// Discard takes a change back and leaves what came after it. What the file held is written down first, and the
+// number of that record comes back.
+func (e *Engine) Discard(ctx context.Context, id string, d Discard) (int, error) {
+	if kind, _, _ := strings.Cut(d.Range, ":"); kind != "all" && kind != "turn" && kind != "work" {
+		return 0, lang.Errorf("이 범위의 변경은 되돌릴 수 없습니다")
+	}
+	c, err := e.Store.Conversation(id)
+	if err != nil {
+		return 0, err
+	}
+	compared, err := e.difference(ctx, id, d.Range)
+	if err != nil {
+		return 0, err
+	}
+	s, err := compared.sides(ctx, d.Path)
+	if err != nil {
+		return 0, err
+	}
+	if s.Sum != d.Sum {
+		return 0, ErrStale
+	}
+	n, err := e.takeBack(ctx, c, s, d.Hunk)
+	if err == nil {
+		e.changedFiles(ctx, c)
+	}
+	return n, err
+}
+
+// projectFolder is where the folder of a conversation really is.
+func projectFolder(c store.Conversation) string { return cmp.Or(physical(c.Repo), c.Repo) }
+
+func (e *Engine) takeBack(ctx context.Context, c store.Conversation, s fileSides, hunk *int) (int, error) {
+	project := projectFolder(c)
+	e.projects.Lock()
+	defer e.projects.Unlock()
+	path, err := e.restorablePath(project, s.Path)
+	if err != nil {
+		return 0, err
+	}
+	now, err := captureTurnFile(path)
+	if err != nil {
+		return 0, err
+	}
+	if s.Kind != "" {
+		hunk = nil // The only one there is.
+	}
+	next, err := s.undone(ctx, path, now, hunk)
+	if err != nil {
+		return 0, err
+	}
+	record := undoFile{File: now, Left: contentName(next)}
+	var index projectIndex
+	if s.staged != nil {
+		if index, err = openIndex(project); err == nil {
+			err = index.unstage(ctx, s, hunk, &record)
+		}
+		if err != nil {
+			return 0, err
+		}
+	}
+	n, err := saveUndo(c.Dir, Undo{Path: s.Path, Line: s.line(hunk)}, record)
+	if err == nil {
+		if err = next.restore(path); err != nil {
+			err = errors.Join(err, os.Remove(undoPath(c.Dir, n)))
+		}
+	}
+	if err != nil {
+		if record.Staged != nil {
+			err = errors.Join(err, index.put(ctx, s.Path, *record.Staged))
+		}
+		return 0, err
+	}
+	if err := dropUndos(c.Dir); err != nil {
+		e.Report(lang.Textf("오래된 되돌리기 기록을 지우지 못함"), err)
+	}
+	return n, nil
+}
+
+// restorablePath finds the file of a change on the disk and checks that it may be written, as a turn's restore does.
+func (e *Engine) restorablePath(project, name string) (string, error) {
+	path := diskPath(project, name)
+	if local := filepath.FromSlash(name); filepath.IsLocal(local) {
+		// The folder may have gone with the file. No link leads out of the project here.
+		root, err := os.OpenRoot(project)
+		if err != nil {
+			return "", err
+		}
+		err = errors.Join(root.MkdirAll(filepath.Dir(local), 0755), root.Close())
+		if err != nil {
+			return "", err
+		}
+	}
+	return path, e.checkRestore(project, path)
+}
+
+// undone is what a file holds without a change, or without one hunk of it. Lines that came later stay.
+func (s fileSides) undone(ctx context.Context, path string, now turnFile, hunk *int) (turnFile, error) {
+	if hunk == nil {
+		// A large file is known by its size and time, and one of a backup by its content.
+		disk, err := diskState(path)
+		if err != nil {
+			return turnFile{}, err
+		}
+		if disk.holds(s.after) || savedState(now).holds(s.after) {
+			f := s.before
+			if !now.Missing && gitMode(now.Mode) == gitMode(f.Mode) {
+				f.Mode = now.Mode
+			}
+			return f, nil
+		}
+	}
+	if s.lines == nil || s.Kind == "gone" || now.Missing || now.Link != "" {
+		return turnFile{}, ErrChangedAgain
+	}
+	data, err := s.without(ctx, string(now.Data), hunk)
+	return turnFile{Data: data, Mode: now.Mode}, err
+}
+
+// without takes the lines of a change out of a text that may have changed since, and puts those before the change in
+// their place.
+func (s fileSides) without(ctx context.Context, now string, hunk *int) ([]byte, error) {
+	var text strings.Builder
+	for _, l := range s.lines {
+		if l.Kind != '-' {
+			text.WriteString(l.Text)
+		}
+	}
+	after, later, end := text.String(), now, ""
+	if crlf(after) != crlf(later) {
+		// Git reads the file with other line ends than the disk has, or an editor changed them since.
+		if end = "\n"; crlf(later) {
+			end = "\r\n"
+		}
+		after, later = strings.ReplaceAll(after, "\r\n", "\n"), strings.ReplaceAll(later, "\r\n", "\n")
+	}
+	kept, err := linediff.Lines(ctx, []byte(after), []byte(later))
+	if err != nil {
+		return nil, err
+	}
+	runs, err := s.runs(hunk)
+	if err != nil {
+		return nil, err
+	}
+	places, lines := placesOf(kept), slices.Collect(strings.Lines(now))
+	for _, r := range slices.Backward(runs) {
+		from, err := r.find(places, len(lines))
+		if err != nil {
+			return nil, err
+		}
+		old := slices.Clone(r.old)
+		for i, line := range old {
+			if text, ok := strings.CutSuffix(line, "\n"); ok && end != "" {
+				old[i] = strings.TrimSuffix(text, "\r") + end
+			}
+		}
+		lines = slices.Replace(lines, from, from+r.count, old...)
+	}
+	// A line that was the last may have none of its own.
+	for i := range len(lines) - 1 {
+		if !strings.HasSuffix(lines[i], "\n") {
+			lines[i] += cmp.Or(end, "\n")
+		}
+	}
+	return []byte(strings.Join(lines, "")), nil
+}
+
+func crlf(text string) bool {
+	line, _, _ := strings.Cut(text, "\n")
+	return strings.HasSuffix(line, "\r")
+}
+
+// changeRun is a run of lines of a change: count lines from at on, in the file after it, came in place of the old ones.
+type changeRun struct {
+	at, count int
+	old       []string
+}
+
+// runs lists the runs of one hunk, or of all.
+func (s fileSides) runs(hunk *int) ([]changeRun, error) {
+	hunks := linediff.Hunks(s.lines, hunkLines)
+	if hunk != nil {
+		if *hunk < 0 || *hunk >= len(hunks) {
+			return nil, ErrStale
+		}
+		hunks = hunks[*hunk : *hunk+1]
+	}
+	var runs []changeRun
+	at, open := 0, false
+	for i, l := range s.lines {
+		if l.Kind == ' ' {
+			at, open = at+1, false
+			continue
+		}
+		if slices.ContainsFunc(hunks, func(h [2]int) bool { return i >= h[0] && i < h[1] }) {
+			if !open {
+				runs, open = append(runs, changeRun{at: at}), true
+			}
+			r := &runs[len(runs)-1]
+			if l.Kind == '-' {
+				r.old = append(r.old, l.Text)
+			} else {
+				r.count++
+			}
+		}
+		if l.Kind == '+' {
+			at++
+		}
+	}
+	return runs, nil
+}
+
+// line tells where a hunk begins to change the file, counted from 1.
+func (s fileSides) line(hunk *int) int {
+	if runs, err := s.runs(hunk); hunk != nil && err == nil && len(runs) > 0 {
+		return runs[0].at + 1
+	}
+	return 0
+}
+
+// placesOf tells where each line of a text is in a later one, -1 when it is gone.
+func placesOf(kept []linediff.Line) []int {
+	var places []int
+	n := 0
+	for _, l := range kept {
+		switch l.Kind {
+		case ' ':
+			places = append(places, n)
+			n++
+		case '-':
+			places = append(places, -1)
+		case '+':
+			n++
+		}
+	}
+	return places
+}
+
+// find tells where the lines of a run stand now, together and as they were.
+func (r changeRun) find(places []int, lines int) (int, error) {
+	again := func(i int) error { return lang.Errorf("%d번째 줄은 %w", r.at+i+1, ErrChangedAgain) }
+	for i := range r.count {
+		if p := places[r.at+i]; p < 0 || p != places[r.at]+i {
+			return 0, again(i)
+		}
+	}
+	if r.count > 0 {
+		return places[r.at], nil
+	}
+	// Lines that went leave a place between two that must still be side by side.
+	from, to := 0, lines
+	if r.at > 0 {
+		from = places[r.at-1] + 1
+	}
+	if r.at < len(places) {
+		to = places[r.at]
+	}
+	if from != to || r.at > 0 && from == 0 {
+		return 0, again(0)
+	}
+	return from, nil
+}
+
+// changedFiles tells the screens of a conversation that a person changed its files here, and the lists what it changed so far.
+func (e *Engine) changedFiles(ctx context.Context, c store.Conversation) {
+	if e.FilesChanged != nil {
+		e.FilesChanged(c.ID)
+	}
+	e.left(ctx, c, true)
+}

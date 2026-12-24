@@ -38,20 +38,8 @@ func Read(patch string) []Line {
 	return lines
 }
 
-// Write gives the lines as unified hunks with so many of those that stay around each change.
-// It stops ahead of the line that would pass the limit, in bytes; 0 is none.
-func Write(lines []Line, around, limit int) (patch string, truncated bool) {
-	var out strings.Builder
-	oldNo, newNo := make([]int, len(lines)+1), make([]int, len(lines)+1)
-	for i, l := range lines {
-		oldNo[i+1], newNo[i+1] = oldNo[i], newNo[i]
-		if l.Kind != '+' {
-			oldNo[i+1]++
-		}
-		if l.Kind != '-' {
-			newNo[i+1]++
-		}
-	}
+// Hunks tells from which line to which each hunk goes, with so many of those that stay around each change.
+func Hunks(lines []Line, around int) (hunks [][2]int) {
 	for i := 0; i < len(lines); {
 		if lines[i].Kind == ' ' {
 			i++
@@ -66,6 +54,28 @@ func Write(lines []Line, around, limit int) (patch string, truncated bool) {
 			}
 		}
 		end = min(len(lines), end+around)
+		hunks = append(hunks, [2]int{start, end})
+		i = end
+	}
+	return hunks
+}
+
+// Write gives the lines as unified hunks with so many of those that stay around each change.
+// It stops ahead of the line that would pass the limit, in bytes; 0 is none.
+func Write(lines []Line, around, limit int) (patch string, truncated bool) {
+	var out strings.Builder
+	oldNo, newNo := make([]int, len(lines)+1), make([]int, len(lines)+1)
+	for i, l := range lines {
+		oldNo[i+1], newNo[i+1] = oldNo[i], newNo[i]
+		if l.Kind != '+' {
+			oldNo[i+1]++
+		}
+		if l.Kind != '-' {
+			newNo[i+1]++
+		}
+	}
+	for _, hunk := range Hunks(lines, around) {
+		start, end := hunk[0], hunk[1]
 		oldCount, newCount := oldNo[end]-oldNo[start], newNo[end]-newNo[start]
 		oldStart, newStart := oldNo[start]+1, newNo[start]+1
 		if oldCount == 0 {
@@ -85,7 +95,6 @@ func Write(lines []Line, around, limit int) (patch string, truncated bool) {
 			}
 			out.WriteString(line)
 		}
-		i = end
 	}
 	return out.String(), false
 }

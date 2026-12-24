@@ -76,7 +76,7 @@ export function ConversationChanges({view, conversation, range, file: asked, hit
     toggle={() => setFolds({...folds, [file.path]: !isOpen(file)})} conversation={conversation} range={range} address={address} two={two} commented={commented} add={add} mention={mention} here={here} openFile={openFile}
     find={wanted ? {words: wanted, here: found?.path === file.path ? found : undefined} : undefined}/>
   return <div className="changes-view" ref={box}>
-    <ChangesHead repo={view?.repo ?? ''} turns={view?.turns ?? []} range={range} files={files} choose={choose} two={two} toggleTwo={phone ? undefined : toggleTwo} tree={tree} toggleTree={() => setTree(!tree)} more={[
+    <ChangesHead conversation={conversation} repo={view?.repo ?? ''} turns={view?.turns ?? []} range={range} files={files} choose={choose} two={two} toggleTwo={phone ? undefined : toggleTwo} tree={tree} toggleTree={() => setTree(!tree)} more={[
       [{name: say('찾기'), icon: 'search', side: keyName('findChange'), run: look}],
       [{name: say('모두 펼치기'), icon: 'unfold', run: () => foldAll(true)}, {name: say('모두 접기'), icon: 'fold', run: () => foldAll(false)},
         ...files.some(inPatch) ? [{name: say('패치 복사'), icon: 'copy' as const, run: () => copyPatch(address, files.length)}] : []]]}/>

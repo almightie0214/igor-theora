@@ -28,6 +28,13 @@ type state struct {
 	disk     string
 }
 
+// holds tells whether two states hold the same, however the file may be used.
+func (s state) holds(o state) bool {
+	return s.missing == o.missing && s.id == o.id && (s.mode == linkMode) == (o.mode == linkMode)
+}
+
+const linkMode = "120000"
+
 func (s state) same(o state) bool { return s.missing == o.missing && s.mode == o.mode && s.id == o.id }
 
 func heldState(mode string, data []byte) state {
@@ -53,7 +60,7 @@ func savedState(f turnFile) state {
 	case f.Missing:
 		return state{missing: true}
 	case f.Link != "":
-		return heldState("120000", []byte(f.Link))
+		return heldState(linkMode, []byte(f.Link))
 	}
 	return heldState(gitMode(f.Mode), f.Data)
 }
@@ -195,7 +202,7 @@ func (e *Engine) scanNow(ctx context.Context, cmpr *comparison, start snapshot.T
 	listed, err := r.WorkFiles(ctx, cache.(*snapshot.StatCache))
 	for p, f := range listed {
 		path := filepath.Join(cmpr.c.Repo, filepath.FromSlash(p))
-		if f.Mode != "120000" {
+		if f.Mode != linkMode {
 			cmpr.now.files[p] = state{mode: f.Mode, id: f.ID, size: -1, disk: path}
 			continue
 		}
@@ -273,7 +280,7 @@ func diskState(path string) (state, error) {
 		return state{}, err
 	case info.Mode()&os.ModeSymlink != 0:
 		target, err := os.Readlink(path)
-		return heldState("120000", []byte(target)), err
+		return heldState(linkMode, []byte(target)), err
 	case !info.Mode().IsRegular():
 		return state{mode: "other", size: -1}, nil
 	case info.Size() > readLimit:

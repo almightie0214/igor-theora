@@ -44,11 +44,13 @@ type Options struct {
 	JobsChanged     func(id string) // a background command of the conversation started or ended
 	// TerminalsChanged tells that a shell tab of the conversation opened or ended.
 	TerminalsChanged func(id string)
-	CleanupChanged   func()
-	Listed           func() // what the lists show of a conversation changed without an event
-	TaskStatus       func(context.Context, string) (string, error)
-	RunTask          func(context.Context, string) error
-	StopTask         func(id string) error
+	// FilesChanged tells that a person changed files of the conversation's project here.
+	FilesChanged   func(id string)
+	CleanupChanged func()
+	Listed         func() // what the lists show of a conversation changed without an event
+	TaskStatus     func(context.Context, string) (string, error)
+	RunTask        func(context.Context, string) error
+	StopTask       func(id string) error
 	// AttentionChanged tells what conversations and Tasks show now, nil for one that is gone.
 	AttentionChanged func(map[string]AttentionChange)
 }

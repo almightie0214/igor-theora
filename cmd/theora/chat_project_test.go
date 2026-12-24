@@ -1,6 +1,7 @@
 package main_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -186,7 +187,7 @@ func TestSRTChatFindPhrase(t *testing.T) {
 	s.chatAnswer(q, "notes/release.txt")
 }
 
-// Behavior 9: requested edits change the project file and stale edits report failure while preserving the user's change.
+// Behavior 9: requested edits change the project file, and neither a stale edit nor a person taking a change back loses what the person wrote.
 func TestChatEditFile(t *testing.T) {
 	t.Parallel()
 	repo := projectRepo(t)
@@ -259,14 +260,53 @@ func TestChatEditFile(t *testing.T) {
 	receive(t, provider, s.events, "successful batch").reply <- testdir.Text("Updated.")
 	view := s.chatFinish(third)
 	checkFile("draft\ngreen cover\nby the editor\nend")
-	for _, item := range view.Items {
-		if item.Kind == "human" && item.Text == third && item.Restorable {
-			s.call("POST", fmt.Sprintf("%s/turns/%d/restore", s.path, item.Seq), nil, 200)
-			checkFile("draft\nblue cover\nby the author\nend")
-			return
-		}
+	at := slices.IndexFunc(view.Items, func(i conversation.Item) bool { return i.Kind == "human" && i.Text == third && i.Restorable })
+	if at < 0 {
+		t.Fatal("missing restore action for the batch edit")
 	}
-	t.Fatal("missing restore action for the batch edit")
+	turn := view.Items[at].Seq
+	const fourth = "Write down who did it."
+	s.sendMessage(s.path, fourth)
+	receive(t, provider, s.events, "conversation request").reply <- testdir.CallReply("write", "path", "credits.txt", "content", "the editor\n")
+	receive(t, provider, s.events, "conversation request").reply <- testdir.Text("Written.")
+	s.chatFinish(fourth)
+
+	s.takeChangeBack(turn, name, path, checkFile)
+	s.call("POST", fmt.Sprintf("%s/turns/%d/restore", s.path, turn), nil, 200)
+	checkFile("draft\nblue cover\nby the author\nend")
+}
+
+// takeChangeBack takes the edit of a turn back as a person does. What they wrote in the file since stays, or the edit does.
+func (s *chatSession) takeChangeBack(turn int, name, path string, checkFile func(string)) {
+	s.t.Helper()
+	var change struct{ Sum string }
+	if err := json.Unmarshal(s.call("GET", fmt.Sprintf("%s/diff?range=turn:%d&file=%s", s.path, turn, name), nil, 200), &change); err != nil {
+		s.t.Fatal(err)
+	}
+	discard := func(sum string, want int) (undo string) {
+		var left struct{ Undo int }
+		out := s.call("POST", s.path+"/discard", map[string]any{"range": fmt.Sprintf("turn:%d", turn), "path": name, "hunk": 0, "sum": sum}, want)
+		if err := json.Unmarshal(out, &left); err != nil {
+			s.t.Fatal(err)
+		}
+		return fmt.Sprintf("%s/undo/%d", s.path, left.Undo)
+	}
+	const mine, taken = "draft\ngreen cover\nby the editor\nend\nmy own line", "draft\nblue cover\nby the author\nend\nmy own line"
+	testdir.Write(s.t, path, mine)
+	discard("as an old screen had it", 409)
+	checkFile(mine)
+	undo := discard(change.Sum, 200)
+	checkFile(taken)
+	s.call("POST", undo, nil, 200)
+	checkFile(mine)
+	undo = discard(change.Sum, 200)
+	testdir.Write(s.t, path, "written since")
+	s.call("POST", undo, nil, 409)
+	checkFile("written since")
+	const over = "draft\nred cover\nby the editor\nend"
+	testdir.Write(s.t, path, over)
+	discard(change.Sum, 409)
+	checkFile(over)
 }
 
 // Behavior 13: after a long conversation is compacted, an answer still follows the earlier instruction.

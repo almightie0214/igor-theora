@@ -4,8 +4,8 @@ import { Icon, IconButton } from './icons'
 import { say } from './text'
 
 /** A choice that would push the page if it opened in place floats over it instead. */
-export function Modal({title, close, children}: {title: string; close: () => void; children: ReactNode}) {
-  return <Dialog isOpen width={520} aria-label={title} onOpenChange={open => {if (!open) close()}}>
+export function Modal({title, width = 520, close, children}: {title: string; width?: number; close: () => void; children: ReactNode}) {
+  return <Dialog isOpen width={width} aria-label={title} onOpenChange={open => {if (!open) close()}}>
     <div className="modal-head"><h3>{title}</h3><IconButton name="close" label={say('닫기')} onClick={close}/></div>
     {children}
   </Dialog>
@@ -21,7 +21,7 @@ export function SureButton({label, name, sure, className = 'btn', run}: {label: 
     return () => clearTimeout(timer)
   }, [asked])
   return <button type="button" className={asked ? className + ' sure' : className} title={asked ? undefined : name} aria-label={asked ? undefined : name}
-    onBlur={() => setAsked(false)} onClick={e => {if (sure && !asked) setAsked(true); else if (!sure || e.detail < 2) run()}}>{asked ? sure : label}</button>
+    onBlur={() => setAsked(false)} onClick={e => {if (sure && !asked) return setAsked(true); if (!sure || e.detail < 2) { setAsked(false); run() }}}>{asked ? sure : label}</button>
 }
 
 export function ConfirmAction({title,description,action,close,confirm}: {

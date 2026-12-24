@@ -24,7 +24,7 @@ import (
 )
 
 func (a *consoleAPI) openConversations(ctx context.Context) error {
-	opts := conversation.Options{Report: a.output.report, Home: a.home, Profile: a.profile, Store: a.db, Worker: filepath.Join(filepath.Dir(a.executable), workerName), Delta: a.publishDelta, ProgressChanged: a.progressChanged, CommandOutput: a.publishCommandOutput, JobsChanged: a.publishJobs, TerminalsChanged: a.publishTerminals, CleanupChanged: a.settingsChanged, Listed: a.publishList, AttentionChanged: a.attentionChanged,
+	opts := conversation.Options{Report: a.output.report, Home: a.home, Profile: a.profile, Store: a.db, Worker: filepath.Join(filepath.Dir(a.executable), workerName), Delta: a.publishDelta, ProgressChanged: a.progressChanged, CommandOutput: a.publishCommandOutput, JobsChanged: a.publishJobs, TerminalsChanged: a.publishTerminals, FilesChanged: a.publishFiles, CleanupChanged: a.settingsChanged, Listed: a.publishList, AttentionChanged: a.attentionChanged,
 		RunTask:  a.startDetached,
 		StopTask: a.signalStop,
 		TaskStatus: func(ctx context.Context, id string) (string, error) {
@@ -76,13 +76,19 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 			q := r.URL.Query()
 			return a.db.PastWords(q.Get("conversation"), q.Get("repo"), q.Get("q"))
 		},
-		"GET /api/conversations":             a.listConversations,
-		"PUT /api/conversations/{id}/model":  a.changeModel,
-		"GET /api/folders":                   a.folders,
-		"POST /api/conversations":            a.createConversation,
-		"GET /api/conversations/{id}":        a.open(a.conversationView),
-		"GET /api/conversations/{id}/diff":   a.look(a.conversationDiff),
-		"GET /api/conversations/{id}/agents": a.look(a.conversationAgents),
+		"GET /api/conversations":               a.listConversations,
+		"PUT /api/conversations/{id}/model":    a.changeModel,
+		"GET /api/folders":                     a.folders,
+		"POST /api/conversations":              a.createConversation,
+		"GET /api/conversations/{id}":          a.open(a.conversationView),
+		"GET /api/conversations/{id}/diff":     a.look(a.conversationDiff),
+		"POST /api/conversations/{id}/discard": a.look(a.discardChange),
+		"GET /api/conversations/{id}/undo": a.look(func(r *http.Request) (any, error) {
+			list, err := a.conversations.Undos(r.PathValue("id"))
+			return map[string]any{"undos": list}, err
+		}),
+		"POST /api/conversations/{id}/undo/{n}": a.look(a.undoDiscard),
+		"GET /api/conversations/{id}/agents":    a.look(a.conversationAgents),
 		"GET /api/conversations/{id}/overview": a.look(func(r *http.Request) (any, error) {
 			return a.conversations.Overview(r.Context(), r.PathValue("id"))
 		}),
@@ -250,6 +256,29 @@ func (a *consoleAPI) conversationAgents(r *http.Request) (any, error) {
 		Run        string             `json:"run"`
 		Background []conversation.Job `json:"background"`
 	}{agents, a.conversations.TerminalRun(), a.conversations.Background(id)}, nil
+}
+func (a *consoleAPI) discardChange(r *http.Request) (any, error) {
+	var b conversation.Discard
+	if err := decode(r, &b, 64<<10); err != nil {
+		return nil, err
+	}
+	n, err := a.conversations.Discard(r.Context(), r.PathValue("id"), b)
+	return map[string]int{"undo": n}, movedError(err)
+}
+func (a *consoleAPI) undoDiscard(r *http.Request) (any, error) {
+	n, err := strconv.Atoi(r.PathValue("n"))
+	if err != nil {
+		return nil, os.ErrNotExist
+	}
+	return map[string]bool{"ok": true}, movedError(a.conversations.Undo(r.Context(), r.PathValue("id"), n))
+}
+
+// movedError tells a screen that its files are no longer what it shows apart from what cannot be done.
+func movedError(err error) error {
+	if errors.Is(err, conversation.ErrStale) || errors.Is(err, conversation.ErrChangedAgain) || errors.Is(err, conversation.ErrChangedSinceUndo) {
+		return &apiError{409, err}
+	}
+	return clientError(err)
 }
 func (a *consoleAPI) restoreTurn(r *http.Request) (any, error) {
 	seq, err := strconv.Atoi(r.PathValue("seq"))
