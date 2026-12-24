@@ -16,10 +16,50 @@ import (
 	"github.com/almightie0214/igor-theora/core/gitops"
 )
 
-// TrackedFiles lists what the index of a checkout holds.
+// TrackedFiles lists what the index of a checkout holds, and the submodules that its submodules hold. Reading an index runs
+// no program of a repository, whoever wrote its settings.
 func TrackedFiles(ctx context.Context, dir string) ([]string, error) {
-	out, err := readWorktreeGit(ctx, dir, nil, "ls-files", "-z")
-	return strings.Split(string(out), "\x00"), err
+	files, modules, err := indexed(ctx, dir, "")
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	for len(modules) > 0 {
+		name := modules[0]
+		modules = modules[1:]
+		sub, err := gitops.PhysicalPath(filepath.Join(dir, filepath.FromSlash(name)))
+		if err != nil || seen[sub] { // A link there may lead round in a circle.
+			continue
+		}
+		seen[sub] = true
+		if _, err := os.Stat(filepath.Join(sub, ".gitmodules")); err != nil {
+			continue
+		}
+		_, inner, err := indexed(ctx, sub, name+"/")
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err == nil { // Of one that Git does not open, the backup leaves out what is inside, as it tells the person.
+			files, modules = append(files, inner...), append(modules, inner...)
+		}
+	}
+	return files, nil
+}
+
+// indexed lists what an index holds, and which of it are submodules, with a prefix to their names.
+func indexed(ctx context.Context, dir, prefix string) (files, modules []string, err error) {
+	out, err := readWorktreeGit(ctx, dir, nil, "ls-files", "--stage", "-z")
+	for line := range strings.SplitSeq(string(out), "\x00") {
+		facts, name, ok := strings.Cut(line, "\t")
+		if !ok {
+			continue
+		}
+		files = append(files, prefix+name)
+		if strings.HasPrefix(facts, "160000 ") {
+			modules = append(modules, prefix+name)
+		}
+	}
+	return files, modules, err
 }
 
 // OutsideFolders adds to exclude the folders that a backup of a checkout leaves out: what Git ignores, and repositories that
