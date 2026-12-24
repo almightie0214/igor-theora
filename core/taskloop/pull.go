@@ -175,6 +175,23 @@ func lastAlike(ctx context.Context, git localGit, heads string) (string, error) 
 	return git.value(ctx, heads, "for-each-ref", "--format=%(objectname)", sameRef)
 }
 
+// copyIndex copies an index with its time. Git reads a file again when it is as new as the index, for its size and time
+// alone do not tell whether it changed since. A newer copy would have such a change pass for none.
+func copyIndex(from, to string) error {
+	info, err := os.Stat(from)
+	if err != nil {
+		return err
+	}
+	data, err := os.ReadFile(from)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(to, data, 0o600); err != nil {
+		return err
+	}
+	return os.Chtimes(to, info.ModTime(), info.ModTime())
+}
+
 // read finds out what a folder holds. It writes nothing there, for the user's Git gets an index and a store of its own.
 func (x *pulling) read(ctx context.Context, dir string) (c checkedOut, err error) {
 	if c.commit, c.branch, err = checkoutHead(ctx, dir); err != nil {
@@ -185,11 +202,7 @@ func (x *pulling) read(ctx context.Context, dir string) (c checkedOut, err error
 		return c, err
 	}
 	index := filepath.Join(x.dir, "read-index")
-	data, err := os.ReadFile(strings.TrimSuffix(string(place), "\n"))
-	if err == nil {
-		err = os.WriteFile(index, data, 0o600)
-	}
-	if err != nil {
+	if err := copyIndex(strings.TrimSuffix(string(place), "\n"), index); err != nil {
 		return c, err
 	}
 	f := localFolder{dir: dir, objects: x.repo}

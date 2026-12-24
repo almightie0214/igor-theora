@@ -87,6 +87,22 @@ func TestConsolePull(t *testing.T) {
 	pull(200)
 	price(lines(map[int]string{2: "theirs again", 10: "mine too", 18: "mine"}))
 
+	// Git's list of the files still has the size and the second of the file before this edit.
+	git(folder, "add", "price.txt")
+	edited, index := filepath.Join(folder, "price.txt"), strings.TrimSpace(git(folder, "rev-parse", "--path-format=absolute", "--git-path", "index"))
+	info, err := os.Stat(edited)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testdir.Write(t, edited, lines(map[int]string{2: "theirs anew."}))
+	for _, name := range []string{edited, index} {
+		if err := os.Chtimes(name, info.ModTime(), info.ModTime()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pull(200)
+	price(lines(map[int]string{2: "theirs anew.", 10: "mine too", 18: "mine"}))
+
 	testdir.Write(t, filepath.Join(folder, "price.txt"), lines(map[int]string{2: "theirs at last"}))
 	testdir.Write(t, filepath.Join(repo, "price.txt"), lines(map[int]string{2: "mine now", 18: "mine"}))
 	before = state()
