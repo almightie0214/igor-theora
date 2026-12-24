@@ -95,21 +95,28 @@ func (a *consoleAPI) saveRoles(r *http.Request) (any, error) {
 	if err := decode(r, &body, 1<<20); err != nil {
 		return nil, err
 	}
-	return body, a.putRoles(r.Context(), body.Roles)
+	return body, a.changeRoles(r.Context(), func(roles *config.Roles) error {
+		*roles = body.Roles
+		return nil
+	})
 }
 
-func (a *consoleAPI) putRoles(ctx context.Context, roles config.Roles) error {
+func (a *consoleAPI) changeRoles(ctx context.Context, change func(*config.Roles) error) error {
 	a.rolesMu.Lock()
 	defer a.rolesMu.Unlock()
+	saved, err := configuredRoles(a.home)
+	if err != nil {
+		return err
+	}
+	roles := saved
+	if err := change(&roles); err != nil {
+		return err
+	}
 	registry, err := provider.Providers(a.home)
 	if err != nil {
 		return err
 	}
 	if err := registry.CheckRoles(roles); err != nil {
-		return err
-	}
-	saved, err := configuredRoles(a.home)
-	if err != nil {
 		return err
 	}
 	if err := registry.CheckNewSettings(ctx, roles, saved, a.db); err != nil {

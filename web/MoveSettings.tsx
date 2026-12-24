@@ -13,6 +13,8 @@ interface Line {
   id: string; kind: 'console' | 'provider' | 'roles' | 'price' | 'mcp' | 'memory'; name?: string; changes?: string[]
   runs?: string; price?: Price; size?: number; incomplete?: boolean; held?: string
 }
+/** A line that did not come in or go back. */
+interface Left { kind: Line['kind']; name?: string; error: string }
 const goes = [say('화면 설정과 단축키'), say('역할마다 쓸 모델, 쓰지 않는 모델'), say('단가'), say('사용자 지정 제공자'), say('MCP 서버'), say('사용자 기억 (적힌 그대로)')]
 const stays = [say('계정과 키, 권한 규칙, 폰 알림 등록'), say('MCP 서버의 환경 변수 값과 토큰'), say('명령의 인자 (옵션과 패키지의 이름은 들어감)'), say('주소에서 서버 이름 뒤의 것 (/v1, /mcp 같은 흔한 경로는 들어감)'),
   say('이 PC에만 맞는 것: 즐겨찾기한 폴더, 편집기와 셸, 보관본 지우기')]
@@ -22,6 +24,10 @@ const roles: Record<string, string> = {assistant: say('대화 대체'), orchestr
 const ids: Record<string, SettingId> = {theme: 'theme', accent: 'accent', diff: 'diff', language: 'language', send: 'send', after_answer: 'afterAnswer', work: 'work', think: 'think', reveal: 'reveal', smooth: 'smooth', wrap: 'wrap',
   archive_after: 'archiveAfter', awake: 'awake', notify: 'notifyKinds', notify_when: 'notifyWhen', notify_words: 'notifyWords', keys: 'keys'}
 const others: Record<string, string> = {group: say('옆 막대를 묶는 기준'), rows: say('옆 막대에 보일 것'), looking: say('보고 있는 파일 알리기')}
+
+/** Names the lines under each reason once. */
+const reasons = (left: Left[]) => [...new Set(left.map(l => l.error))].map(error =>
+  left.filter(l => l.error === error).map(l => kinds[l.kind] + (l.name ? ' ' + l.name : '')).join(', ') + ': ' + error).join(' · ')
 
 function does({kind, changes = [], runs, price, size = 0, incomplete}: Line) {
   if (kind === 'console') return [say('바꿈'), changes.map(name => ids[name] ? settingRows[ids[name]].name : others[name] ?? name).join(', ')]
@@ -66,6 +72,12 @@ function Give({close}: {close: () => void}) {
   </Dialog>
 }
 
+/** Takes back an import. What someone changed since then stays, and the person hears what. */
+async function takeBack(id: string) {
+  const {left} = await request<{left: Left[]}>('/api/settings/moved/return', {import: id})
+  if (left.length) toastFailure(say('되돌리지 않은 것 {n}가지 · {why}', {n: left.length, why: reasons(left)}))
+}
+
 /** Shows what a file has and what each would do. Nothing changes before the person says so. */
 function Take({name, text, lines, close}: {name: string; text: string; lines: Line[]; close: () => void}) {
   // The words of a person are added to only when they ask for it.
@@ -73,11 +85,9 @@ function Take({name, text, lines, close}: {name: string; text: string; lines: Li
   async function take() {
     setBusy(true)
     try {
-      const {done, error} = await request<{done: number; error?: string}>('/api/settings/moved', {text, take: [...picked]})
+      const {done, left, import: id} = await request<{done: number; left: Left[]; import?: string}>('/api/settings/moved', {text, take: [...picked]})
       close()
-      const back = done ? () => request('/api/settings/moved/return', {}) : undefined
-      if (error) toast(done ? say('설정 {n}가지를 가져왔습니다. 나머지는 가져오지 못했습니다: {error}', {n: done, error}) : error, back)
-      else toast(say('설정 {n}가지를 가져왔습니다', {n: done}), back)
+      toast(left.length ? say('설정 {n}가지를 가져왔습니다. 가져오지 못한 것 {m}가지 · {why}', {n: done, m: left.length, why: reasons(left)}) : say('설정 {n}가지를 가져왔습니다', {n: done}), id ? () => takeBack(id) : undefined)
     } catch (e) { toastFailure(e); setBusy(false) }
   }
   return <Dialog isOpen width={640} className="mdlg" aria-label={title} onOpenChange={open => { if (!open) close() }}>

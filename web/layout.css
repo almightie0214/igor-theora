@@ -214,7 +214,7 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 .cbox.waits { height: 88px }
 .toast { position: fixed; inset: auto auto 52px 12px; margin: 0; display: flex; align-items: center; gap: 6px; max-width: min(420px, calc(100vw - 24px)); min-height: 40px; box-sizing: border-box; padding: 6px 6px 6px 14px; border: 0; border-radius: 10px; background: var(--ink); color: var(--bg); font-size: 13px; box-shadow: 0 8px 24px rgb(0 0 0/.22); animation: pop var(--t-base) ease-out }
 .toast:not(:has(button)) { padding-right: 14px }
-.toast span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; line-height: 18px; overflow-wrap: anywhere }
+.toast span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; line-height: 18px; overflow-wrap: anywhere }
 .toast button { flex: none; height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: color-mix(in oklab, var(--bg) 16%, transparent); color: inherit; font: 500 13px var(--sans); cursor: pointer }
 .toast button:hover { background: color-mix(in oklab, var(--bg) 26%, transparent) }
 @media (max-width: 759.98px) { .toast { top: 58px; bottom: auto } }

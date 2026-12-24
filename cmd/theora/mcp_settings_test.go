@@ -185,9 +185,23 @@ func (c *testConsole) expectServersOff(profile, path string) {
 
 	c.call("DELETE", "/api/mcp/figma", nil, 200)
 	// So does one from the settings of another computer, though it was on there.
-	c.call("POST", "/api/settings/moved", map[string]any{"text": file, "take": []string{"mcp:figma"}}, 200)
+	price := `{"date":"2026-12-01","input":"1","cached_input":"1","cache_write":"1","output":"1"}`
+	file = strings.Replace(file, `{`, `{"prices":{"openai/m":`+price+`,"openai/n":`+price+`},`, 1)
+	var brought struct{ Import string }
+	if err := json.Unmarshal(c.call("POST", "/api/settings/moved", map[string]any{"text": file, "take": []string{"mcp:figma", "price:openai/m", "price:openai/n"}}, 200), &brought); err != nil {
+		t.Fatal(err)
+	}
 	if r, s := c.mcpRows()["figma"], readMCPFile(t, path)["figma"]; r.On || fmt.Sprint(s["env"]) != "map[FIGMA_KEY:]" {
 		t.Fatalf("server of another computer: %+v, saved %v", r, s)
+	}
+	// What the person wrote since then is not taken back with the rest.
+	c.call("PUT", "/api/mcp/figma", map[string]any{"from": "figma", "command": []string{"npx"}, "env": map[string]string{"FIGMA_KEY": "mine"}}, 200)
+	c.call("PUT", "/api/settings/prices", map[string]any{"provider": "openai", "model": "m", "price": map[string]string{"input": "7", "cached_input": "1", "cache_write": "1", "output": "1"}}, 200)
+	left := string(c.call("POST", "/api/settings/moved/return", map[string]any{"import": brought.Import}, 200))
+	prices := string(c.call("GET", "/api/settings/moved", nil, 200))
+	if s := readMCPFile(t, path)["figma"]; fmt.Sprint(s["env"]) != "map[FIGMA_KEY:mine]" || !strings.Contains(prices, `"input":"7"`) || strings.Contains(prices, "openai/n") ||
+		!strings.Contains(left, "figma") || !strings.Contains(left, "openai/m") {
+		t.Fatalf("after taking the import back: figma %v, settings %s, left %s", s, prices, left)
 	}
 	c.call("DELETE", "/api/mcp/figma", nil, 200)
 }

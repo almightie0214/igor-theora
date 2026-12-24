@@ -1,13 +1,14 @@
 package theora
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"maps"
 	"net/http"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -66,7 +67,31 @@ type movedLine struct {
 	// Incomplete tells that the file left out what the person has to write in.
 	Incomplete bool   `json:"incomplete,omitempty"`
 	Held       string `json:"held,omitempty"` // why it does not come in
-	take       func(context.Context) (back func(context.Context) error, err error)
+	take       []way
+}
+
+// way puts a setting in, and gives the way back.
+type way func(context.Context) (back func(context.Context) error, err error)
+
+var errMoved = lang.Errorf("그사이 바뀌어 그대로 두었습니다")
+
+// exchange puts now in the place of was, and the way back is the same road the other way. On either, change shows the setting
+// that is saved by then and saves what it is made into. One that someone changed meanwhile stays.
+func exchange[T any](was, now T, change func(context.Context, func(saved *T) error) error) way {
+	put := func(ctx context.Context, from, to T) error {
+		return change(ctx, func(saved *T) error {
+			before, err1 := json.Marshal(from)
+			found, err2 := json.Marshal(*saved)
+			if err := errors.Join(err1, err2); err != nil || !bytes.Equal(before, found) {
+				return cmp.Or(err, errMoved)
+			}
+			*saved = to
+			return nil
+		})
+	}
+	return func(ctx context.Context) (func(context.Context) error, error) {
+		return func(ctx context.Context) error { return put(ctx, now, was) }, put(ctx, was, now)
+	}
 }
 
 func (a *consoleAPI) exportSettings(*http.Request) (any, error) {
@@ -160,30 +185,14 @@ func (a *consoleAPI) movedConsole(file movedSettings) ([]movedLine, error) {
 		return nil, err
 	}
 	line.Changes = changedFields(now, next)
-	line.take = func(context.Context) (func(context.Context) error, error) {
-		was, now, err := a.changeConsole(into)
-		if err != nil {
-			return nil, err
-		}
+	line.take = []way{exchange(now, next, func(_ context.Context, change func(*config.Console) error) error {
+		_, _, err := a.changeConsole(change)
 		a.checkAwake()
 		a.settingsChanged()
-		return func(context.Context) error {
-			_, _, err := a.changeConsole(func(c *config.Console) error {
-				if !reflect.DeepEqual(*c, now) {
-					return errMoved
-				}
-				*c = was
-				return nil
-			})
-			a.checkAwake()
-			a.settingsChanged()
-			return err
-		}, nil
-	}
+		return err
+	})}
 	return []movedLine{a.unchanged(line)}, nil
 }
-
-var errMoved = lang.Errorf("가져온 뒤에 바뀌어 되돌리지 않았습니다")
 
 func (a *consoleAPI) unchanged(line movedLine) movedLine {
 	if len(line.Changes) == 0 {
@@ -228,25 +237,23 @@ func (a *consoleAPI) movedProviders(file movedSettings) ([]movedLine, error) {
 		if slices.ContainsFunc(have.Custom, func(own config.CustomProvider) bool { return own.ID == p.ID }) {
 			line.Held = a.language().Say("이미 있음")
 		}
-		line.take = func(context.Context) (func(context.Context) error, error) {
-			return func(context.Context) error {
-				return a.changeProviders(func(all []config.CustomProvider) []config.CustomProvider {
-					return slices.DeleteFunc(all, func(own config.CustomProvider) bool { return own.ID == p.ID })
-				})
-			}, a.changeProviders(func(all []config.CustomProvider) []config.CustomProvider { return append(all, p) })
-		}
+		line.take = []way{exchange(nil, &p, func(_ context.Context, change func(**config.CustomProvider) error) error {
+			return a.changeProviders(func(all *config.ProviderSettings) error {
+				var saved *config.CustomProvider
+				if at := slices.IndexFunc(all.Custom, func(own config.CustomProvider) bool { return own.ID == p.ID }); at >= 0 {
+					own := all.Custom[at]
+					saved, all.Custom = &own, slices.Delete(all.Custom, at, at+1)
+				}
+				err := change(&saved)
+				if saved != nil {
+					all.Custom = append(all.Custom, *saved)
+				}
+				return err
+			})
+		})}
 		lines = append(lines, line)
 	}
 	return lines, nil
-}
-
-func (a *consoleAPI) changeProviders(change func([]config.CustomProvider) []config.CustomProvider) error {
-	settings, err := config.ReadProviders(a.home)
-	if err != nil {
-		return err
-	}
-	settings.Custom = change(settings.Custom)
-	return a.putProviders(settings)
 }
 
 func commandLine(args []string) string {
@@ -279,35 +286,25 @@ func (a *consoleAPI) movedRoles(file movedSettings) ([]movedLine, error) {
 	if err := provider.WithCustom(append(have.Custom, file.Providers...)).CheckRoles(*file.Roles); err != nil {
 		line.Held = a.language().Error(err)
 	}
-	line.take = func(ctx context.Context) (func(context.Context) error, error) {
-		if err := a.putRoles(ctx, *file.Roles); err != nil {
-			return nil, err
-		}
-		back := func(ctx context.Context) error {
-			if now, err := configuredRoles(a.home); err != nil || len(changedFields(now, *file.Roles)) > 0 {
-				return cmp.Or(err, errMoved)
-			}
-			return a.putRoles(ctx, roles)
-		}
-		if !other {
-			return back, nil
-		}
-		return func(ctx context.Context) error {
-			return errors.Join(back(ctx), a.putUnused(file.Unused, unused))
-		}, a.putUnused(unused, file.Unused)
+	line.take = []way{exchange(roles, *file.Roles, a.changeRoles)}
+	if other {
+		line.take = append(line.take, exchange(unused, file.Unused, a.changeUnused))
 	}
 	return []movedLine{line}, nil
 }
 
-// putUnused turns models off as they are in the list, unless another did meanwhile.
-func (a *consoleAPI) putUnused(was, now []config.ModelName) error {
+func (a *consoleAPI) changeUnused(_ context.Context, change func(*[]config.ModelName) error) error {
 	a.rolesMu.Lock()
 	defer a.rolesMu.Unlock()
-	if saved, err := config.ReadUnusedModels(a.home); err != nil || !slices.Equal(saved, was) {
-		return cmp.Or(err, errMoved)
+	unused, err := config.ReadUnusedModels(a.home)
+	if err == nil {
+		err = change(&unused)
+	}
+	if err != nil {
+		return err
 	}
 	defer a.settingsChanged()
-	return config.SaveUnusedModels(a.home, append([]config.ModelName{}, now...))
+	return config.SaveUnusedModels(a.home, append([]config.ModelName{}, unused...))
 }
 
 func (a *consoleAPI) movedPrices(file movedSettings) ([]movedLine, error) {
@@ -324,9 +321,9 @@ func (a *consoleAPI) movedPrices(file movedSettings) ([]movedLine, error) {
 		} else if _, taken := have[name]; taken || wrong[name] != nil {
 			line.Held = a.language().Say("이미 있음")
 		}
-		line.take = func(context.Context) (func(context.Context) error, error) {
-			return func(context.Context) error { return a.putPrice(name, nil) }, a.putPrice(name, &price)
-		}
+		line.take = []way{exchange(nil, &price, func(_ context.Context, change func(**config.Price) error) error {
+			return a.changePrice(name, change)
+		})}
 		lines = append(lines, line)
 	}
 	return lines, nil
@@ -347,11 +344,13 @@ func (a *consoleAPI) movedMCP(file movedSettings) ([]movedLine, error) {
 		} else {
 			line.Held = row.Problem
 		}
-		line.take = func(context.Context) (func(context.Context) error, error) {
-			_, err := a.saveMCPEntry(name, mcpEdit{Off: true, MCPServer: s})
-			a.settingsChanged()
-			return func(ctx context.Context) error { return a.removeMCP(ctx, name) }, err
+		data, err := json.Marshal(s)
+		if err != nil {
+			return nil, err
 		}
+		line.take = []way{exchange(savedMCP{}, savedMCP{Server: data}, func(ctx context.Context, change func(*savedMCP) error) error {
+			return a.changeMCP(ctx, name, change)
+		})}
 		lines = append(lines, line)
 	}
 	return lines, nil
@@ -370,24 +369,22 @@ func (a *consoleAPI) movedMemory(file movedSettings) ([]movedLine, error) {
 	if strings.Contains(guides[0].Text, text) {
 		line.Held = a.language().Say("이미 있음")
 	}
-	line.take = func(context.Context) (func(context.Context) error, error) {
+	was, whole := guides[0].Text, text+"\n"
+	if own := strings.TrimRight(was, "\r\n"); own != "" {
+		whole = own + "\n\n" + whole
+	}
+	line.take = []way{exchange(was, whole, func(_ context.Context, change func(*string) error) error {
 		guides, err := a.conversations.Guides("")
 		if err != nil {
-			return nil, err
-		}
-		was := guides[0]
-		whole := text + "\n"
-		if own := strings.TrimRight(was.Text, "\r\n"); own != "" {
-			whole = own + "\n\n" + whole
-		}
-		now, err := a.conversations.SaveMemory("", whole, was.Hash)
-		a.settingsChanged()
-		return func(context.Context) error {
-			_, err := a.conversations.SaveMemory("", was.Text, now.Hash)
-			a.settingsChanged()
 			return err
-		}, err
-	}
+		}
+		if err := change(&guides[0].Text); err != nil {
+			return err
+		}
+		_, err = a.conversations.SaveMemory("", guides[0].Text, guides[0].Hash)
+		a.settingsChanged()
+		return err
+	})}
 	return []movedLine{line}, nil
 }
 
@@ -402,6 +399,24 @@ func (a *consoleAPI) lookAtSettings(r *http.Request) (any, error) {
 	}
 	lines, err := a.movedLines(file)
 	return map[string]any{"lines": lines}, err
+}
+
+// movedLeft is a line that did not come in or go back, and why.
+type movedLeft struct {
+	Kind  string `json:"kind"`
+	Name  string `json:"name,omitempty"`
+	Error string `json:"error"`
+}
+
+// movedImport is the last import, with the ways back in the order the settings came in.
+type movedImport struct {
+	id    string
+	backs []movedBack
+}
+
+type movedBack struct {
+	line movedLine
+	back func(context.Context) error
 }
 
 // importSettings takes in the lines that the person picked. One that fails keeps none of the others out.
@@ -423,39 +438,48 @@ func (a *consoleAPI) importSettings(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	a.moveBack = nil
-	var failed lang.List
+	a.moved = movedImport{id: rand.Text()}
+	done, left := 0, []movedLeft{}
 	for _, line := range lines {
 		if line.Held != "" || !slices.Contains(body.Take, line.ID) {
 			continue
 		}
-		back, err := line.take(r.Context())
-		if err != nil {
-			failed = append(failed, lang.Errorf("%s: %w", cmp.Or(line.Name, line.Kind), err))
-			continue
+		failed := len(left)
+		for _, take := range line.take {
+			if back, err := take(r.Context()); err != nil {
+				left = append(left, movedLeft{line.Kind, line.Name, a.language().Error(err)})
+			} else {
+				a.moved.backs = append(a.moved.backs, movedBack{line, back})
+			}
 		}
-		a.moveBack = append(a.moveBack, back)
+		if len(left) == failed {
+			done++
+		}
 	}
-	answer := map[string]any{"done": len(a.moveBack)}
-	if len(failed) > 0 {
-		answer["error"] = a.language().Error(failed)
+	answer := map[string]any{"done": done, "left": left}
+	if len(a.moved.backs) > 0 {
+		answer["import"] = a.moved.id
 	}
 	return answer, nil
 }
 
-// returnSettings takes back the last import, the last line first.
+// returnSettings takes back the import that the person sees, the last line first.
 func (a *consoleAPI) returnSettings(r *http.Request) (any, error) {
+	var body struct{ Import string }
+	if err := decode(r, &body, 1<<10); err != nil {
+		return nil, err
+	}
 	a.moveMu.Lock()
 	defer a.moveMu.Unlock()
-	var failed lang.List
-	for _, back := range slices.Backward(a.moveBack) {
-		if err := back(r.Context()); err != nil {
-			failed = append(failed, err)
+	if body.Import == "" || body.Import != a.moved.id {
+		return nil, &apiError{http.StatusConflict, lang.Errorf("되돌릴 수 없습니다. 그 뒤에 다른 설정을 가져왔거나 콘솔을 다시 켰습니다")}
+	}
+	left := []movedLeft{}
+	for _, b := range slices.Backward(a.moved.backs) {
+		if err := b.back(r.Context()); err != nil {
+			left = append(left, movedLeft{b.line.Kind, b.line.Name, a.language().Error(err)})
 		}
 	}
-	a.moveBack = nil
-	if len(failed) > 0 {
-		return nil, &apiError{http.StatusConflict, failed}
-	}
-	return okResult(nil)
+	a.moved = movedImport{}
+	return map[string]any{"left": left}, nil
 }

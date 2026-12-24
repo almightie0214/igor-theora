@@ -61,8 +61,8 @@ type consoleAPI struct {
 	telling                map[string]context.CancelFunc // ends what tells of an item, used under the lock of the states only
 	touched                time.Time                     // when the person last touched a screen
 	moveMu                 sync.Mutex
-	moveBack               []func(context.Context) error // takes back the last import of settings
-	workChanged            chan struct{}                 // work may have begun or ended, or how long the PC stays awake was chosen
+	moved                  movedImport
+	workChanged            chan struct{} // work may have begun or ended, or how long the PC stays awake was chosen
 }
 
 const firstConsolePort = 7317

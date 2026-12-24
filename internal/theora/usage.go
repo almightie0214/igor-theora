@@ -181,12 +181,27 @@ func (a *consoleAPI) savePrice(r *http.Request) (any, error) {
 	if body.Price != nil {
 		body.Price.Date = time.Now().Format(time.DateOnly)
 	}
-	return okResult(a.putPrice(body.Provider+"/"+body.Model, body.Price))
+	return okResult(a.changePrice(body.Provider+"/"+body.Model, func(price **config.Price) error {
+		*price = body.Price
+		return nil
+	}))
 }
 
-func (a *consoleAPI) putPrice(name string, price *config.Price) error {
+// changePrice shows change the price of a model, nil for one with none that can be read.
+func (a *consoleAPI) changePrice(name string, change func(**config.Price) error) error {
 	a.rolesMu.Lock()
 	defer a.rolesMu.Unlock()
+	saved, _, err := config.ReadPrices(a.home)
+	if err != nil {
+		return err
+	}
+	var price *config.Price
+	if p, ok := saved[name]; ok {
+		price = &p
+	}
+	if err := change(&price); err != nil {
+		return err
+	}
 	defer a.settingsChanged()
 	return config.SavePrice(a.home, name, price)
 }

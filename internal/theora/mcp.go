@@ -303,33 +303,58 @@ func (a *consoleAPI) turnMCP(r *http.Request) (any, error) {
 }
 
 func (a *consoleAPI) deleteMCP(r *http.Request) (any, error) {
-	if err := a.removeMCP(r.Context(), r.PathValue("name")); err != nil {
+	name := r.PathValue("name")
+	if err := a.changeMCP(r.Context(), name, func(s *savedMCP) error {
+		if s.Server == nil {
+			return &apiError{404, lang.Errorf("서버가 없음 · %s", name)}
+		}
+		*s = savedMCP{}
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	return okResult(nil)
 }
 
-func (a *consoleAPI) removeMCP(ctx context.Context, name string) error {
-	a.mcpMu.Lock()
-	path, top, servers, err := a.readMCPFile()
-	if _, ok := servers[name]; err == nil && !ok {
-		err = &apiError{404, lang.Errorf("서버가 없음 · %s", name)}
-	}
-	if err == nil {
-		delete(servers, name)
-		err = writeMCPFile(path, top, servers)
-	}
-	if err == nil {
-		a.stopMCPLogin(name)
-		delete(a.mcpTests, name)
-		err = clientError(config.SetTurnedOn(a.home, config.MCPKind, name, false))
-	}
-	a.mcpMu.Unlock()
-	if err != nil {
+// savedMCP is a server as its file has it, valid or not, with none for one that is not there.
+type savedMCP struct {
+	Server json.RawMessage
+	On     bool
+}
+
+// changeMCP puts another server, or none, in the place of a saved one. The login of the one before goes.
+func (a *consoleAPI) changeMCP(ctx context.Context, name string, change func(*savedMCP) error) error {
+	if err := a.changeMCPFile(name, change); err != nil {
 		return err
 	}
 	a.settingsChanged()
 	return clientError(config.RemoveMCPLogin(ctx, a.profile, name))
+}
+
+func (a *consoleAPI) changeMCPFile(name string, change func(*savedMCP) error) error {
+	a.mcpMu.Lock()
+	defer a.mcpMu.Unlock()
+	path, top, servers, err := a.readMCPFile()
+	if err != nil {
+		return err
+	}
+	on, err := config.IsTurnedOn(a.home, config.MCPKind)
+	if err != nil {
+		return clientError(err)
+	}
+	s := savedMCP{servers[name], servers[name] != nil && on(name)}
+	if err := change(&s); err != nil {
+		return err
+	}
+	if servers[name] = s.Server; s.Server == nil {
+		delete(servers, name)
+	}
+	if err := writeMCPFile(path, top, servers); err != nil {
+		return err
+	}
+	a.stopMCPLogin(name)
+	delete(a.mcpTests, name)
+	return clientError(config.SetTurnedOn(a.home, config.MCPKind, name, s.On))
 }
 
 type mcpTestResult struct {

@@ -20,17 +20,27 @@ func (a *consoleAPI) saveProviders(r *http.Request) (any, error) {
 	if err := decode(r, &body, 1<<20); err != nil {
 		return nil, err
 	}
-	return body, a.putProviders(body)
+	return body, a.changeProviders(func(all *config.ProviderSettings) error {
+		*all = body
+		return nil
+	})
 }
 
-func (a *consoleAPI) putProviders(all config.ProviderSettings) error {
-	if err := all.Validate(); err != nil {
-		return &apiError{400, err}
-	}
+func (a *consoleAPI) changeProviders(change func(*config.ProviderSettings) error) error {
 	a.rolesMu.Lock()
 	defer a.rolesMu.Unlock()
 	a.accountsMu.Lock()
 	defer a.accountsMu.Unlock()
+	all, err := config.ReadProviders(a.home)
+	if err == nil {
+		err = change(&all)
+	}
+	if err != nil {
+		return err
+	}
+	if err := all.Validate(); err != nil {
+		return &apiError{400, err}
+	}
 	if err := a.checkProviderRemoval(all); err != nil {
 		return err
 	}
