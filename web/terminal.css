@@ -1,7 +1,7 @@
 /* The panel's terminal: the screen, what lies over it and the phone's key row. */
 .terminal-view .screen { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
 /* xterm reads its font size and row height from here; the fit addon subtracts the padding of .xterm itself. */
-.terminal-view .term { flex: 1; min-height: 0; background: var(--recess); font: 12px/1.55 var(--mono); overflow: hidden; }
+.terminal-view .term { flex: 1; min-height: 0; background: var(--recess); font: var(--term-size)/1.55 var(--mono); overflow: hidden; }
 .terminal-view .term .xterm { height: 100%; padding: 8px 10px 8px 18px; }
 .terminal-view .term .xterm-viewport { background: var(--recess) !important; }
 /* Over the cells of the output: what can be pressed, and what is looked for. The terminal under it takes the pointer. */

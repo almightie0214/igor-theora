@@ -5,6 +5,7 @@ import { IconButton } from './icons'
 import { Loading } from './Loading'
 import { asPng, copyPicture, pictureOf, savePicture } from './picture'
 import { openUnder, type Line } from './PointMenu'
+import { pageLook, watchPage } from './look'
 import { say } from './text'
 import { toast } from './Toast'
 
@@ -40,12 +41,6 @@ const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsaf
 // Colours a drawing may use, named as the assistant is told, read from the console's own variables.
 const colours = {bg: 'raised', ink: 'ink', soft: 'soft', muted: 'muted', accent: 'accent-fg', ok: 'ok', warn: 'warn', err: 'err', recess: 'recess'}
 
-export function watchTheme(change: () => void) {
-  const watch = new MutationObserver(change)
-  watch.observe(document.documentElement, {attributes: true, attributeFilter: ['class']})
-  return () => watch.disconnect()
-}
-
 /** The theme as CSS variables, and the words as they are without a style of their own. */
 function drawingLook() {
   const style = getComputedStyle(document.documentElement)
@@ -66,7 +61,7 @@ export function renderDocument(html: string, noScroll = false) {
  * fit grows the frame to the drawing's height (up to 1200px); clip fills its box; neither fills a flush panel.
  * pick takes what the person picks in it: only while the frame has the focus, so no script does it by itself. */
 export function Render({html, title, size, pick}: {html: string; title: string; size?: 'fit' | 'clip'; pick?: (text: string) => void}) {
-  const theme = useSyncExternalStore(watchTheme, () => document.documentElement.className)
+  const theme = useSyncExternalStore(watchPage, pageLook)
   const doc = useMemo(() => renderDocument(html, !!size), [html, size, theme])
   const frame = useRef<HTMLIFrameElement>(null)
   const [height, setHeight] = useState<number>()

@@ -37,8 +37,8 @@
 .hkacts .btn { flex: none; height: 26px; margin: 2px 6px 0 0; padding: 0 8px; background: var(--raised); font-size: 12px; }
 .hk:is(:hover, :focus-within) .hkacts { opacity: 1; }
 .dw { border-radius: 2px; font-style: normal; }
-.code .a .dw { background: color-mix(in oklab, var(--ok) 30%, transparent); }
-.code .d .dw { background: color-mix(in oklab, var(--err) 28%, transparent); }
+.code .a .dw { background: color-mix(in oklab, var(--add) 30%, transparent); }
+.code .d .dw { background: color-mix(in oklab, var(--del) 28%, transparent); }
 .code mark { border-radius: 2px; background: color-mix(in oklab, var(--warn) 34%, transparent); color: inherit; }
 .code mark.here { background: var(--warn); color: var(--bg); }
 .code mark.here :is(span, i) { background: none; color: inherit; }

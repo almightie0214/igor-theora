@@ -82,7 +82,7 @@ func (d *desktop) startup(change *bool) (bool, error) {
 }
 
 func (d *desktop) options(login string) application.WebviewWindowOptions {
-	o := application.WebviewWindowOptions{Name: "console", Title: "Theora", URL: login, Width: 1100, Height: 760, MinWidth: 320,
+	o := application.WebviewWindowOptions{Name: "console", Title: "Theora", URL: login, Width: 1100, Height: 760, MinWidth: 320, Zoom: d.settings.Zoom,
 		Frameless: true, Windows: application.WindowsWindow{WebView2CompositionHosting: true}}
 	p := d.settings
 	if p.Maximised {
@@ -374,6 +374,8 @@ func (d *desktop) argument(msg string) {
 		d.seenError(raw)
 	} else if key, ok := strings.CutPrefix(msg, "hotkey "); ok {
 		d.changeHotkey(key)
+	} else if step, ok := strings.CutPrefix(msg, "zoom "); ok {
+		d.zoom(step)
 	} else if raw, ok := strings.CutPrefix(msg, "waiting "); ok {
 		d.showWaiting(raw)
 	}

@@ -23,6 +23,7 @@ import { barring, begin, cover, leftAt, look, readPage, renamed, settle, usePage
 import { addTab, blank, frontOf, partOf, go, holdsPanel, inUse, lookOf, pick, reopen, shownTab, shut, type Layout, type Look } from './tabs'
 import { loginNotice, onLoginRequired, type AccountList, type Project, type Task, conversationEndpoint, conversationPath, panelPath, request, taskPath, taskEndpoint } from './api'
 import { theme } from './theme'
+import { useZoom } from './useZoom'
 import { Tips } from './Tips'
 import { Toast, toast, toastFailure } from './Toast'
 import { ring } from './sound'
@@ -169,6 +170,8 @@ function App({desktop}: {desktop: boolean}) {
     media.addEventListener('change', update)
     return () => media.removeEventListener('change', update)
   }, [mode])
+  useLayoutEffect(() => { Object.assign(document.documentElement.dataset, {accent: preferences.accent, diff: preferences.diff}) }, [preferences.accent, preferences.diff])
+  useZoom()
   const tasks = useRead<Task[]>('/api/tasks', version)
   const allTasks = tasks?.data || []
   const conversations = useRead<Conversation[]>('/api/conversations',listVersion)

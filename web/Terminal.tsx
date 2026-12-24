@@ -15,6 +15,7 @@ import { connectScreen } from './screen'
 import { hideSecrets, oneLine } from './Secret'
 import { SelectBar } from './SelectBar'
 import { offerSelection } from './selection'
+import { lookNow, setLook, terminalSizes, watchPage } from './look'
 import { commandLines } from './shellMenu'
 import { followCommands, type Ran } from './terminalCommands'
 import { markOutput } from './terminalMarks'
@@ -38,6 +39,17 @@ const themeOf = (el: Element) => ({background: css(el, '--recess'), foreground: 
   cursorAccent: css(el, '--recess'), selectionBackground: css(el, '--sel'),
   scrollbarSliderBackground: css(el, '--ink') + '2b', scrollbarSliderHoverBackground: css(el, '--ink') + '57', scrollbarSliderActiveBackground: css(el, '--ink') + '57'})
 
+/** The letters the view's CSS asks for. xterm's line height multiplies the font's own height; the CSS sets the row in pixels. */
+function lettersOf(host: HTMLElement) {
+  const style = getComputedStyle(host), fontSize = parseFloat(style.fontSize) || 12
+  const probe = host.appendChild(document.createElement('span'))
+  probe.style.font = fontSize + 'px ' + style.fontFamily
+  probe.textContent = 'W'
+  const glyph = probe.getBoundingClientRect().height
+  probe.remove()
+  return {fontFamily: style.fontFamily, fontSize, lineHeight: glyph ? parseFloat(style.lineHeight) / glyph : 1.2}
+}
+
 /** One tab's screen: xterm over the console's WebSocket. A read-only screen shows a command's output. */
 function Screen({url, readOnly, phone, finding, closeFind, onEnd, shell, menu, add}: {
   url: string; readOnly: boolean; phone: boolean; finding: boolean; closeFind: () => void; onEnd: (why: string) => void
@@ -58,14 +70,7 @@ function Screen({url, readOnly, phone, finding, closeFind, onEnd, shell, menu, a
   const holdCtrl = (on: boolean) => { ctrlNext.current = on; setCtrl(on) }
   useEffect(() => {
     const host = box.current!
-    const style = getComputedStyle(host), fontSize = parseFloat(style.fontSize) || 12
-    // xterm's line height multiplies the font's own height; the view's CSS sets the row in pixels.
-    const probe = host.appendChild(document.createElement('span'))
-    probe.style.font = fontSize + 'px ' + style.fontFamily
-    probe.textContent = 'W'
-    const glyph = probe.getBoundingClientRect().height
-    probe.remove()
-    const screen = new XTerm({fontFamily: style.fontFamily, fontSize, lineHeight: glyph ? parseFloat(style.lineHeight) / glyph : 1.2, cursorBlink: !readOnly,
+    const screen = new XTerm({...lettersOf(host), cursorBlink: !readOnly,
       allowProposedApi: true, // for what is drawn beside a command
       disableStdin: readOnly, convertEol: readOnly, // a command prints to a pipe, where a line ends without a return
       cursorInactiveStyle: 'outline', theme: themeOf(host), minimumContrastRatio: 4.5, scrollback: 5000})
@@ -125,8 +130,16 @@ function Screen({url, readOnly, phone, finding, closeFind, onEnd, shell, menu, a
       const next = {quote, left, top: above > 4 ? above : Math.min(y + (last! + 1) * row + 6, box.height - 44)}
       setPicked(was => JSON.stringify(was) === JSON.stringify(next) ? was : next)
     }
-    const recolor = new MutationObserver(() => { screen.options.theme = themeOf(host) })
-    recolor.observe(document.documentElement, {attributes: true, attributeFilter: ['class']})
+    let drawnIn = JSON.stringify(lettersOf(host))
+    const unwatch = watchPage(() => {
+      const letters = lettersOf(host)
+      screen.options.theme = themeOf(host)
+      if (JSON.stringify(letters) === drawnIn) return
+      drawnIn = JSON.stringify(letters)
+      Object.assign(screen.options, letters)
+      // Other rows and columns fit now, which the shell hears as when the window changes.
+      if (host.clientWidth) fit.fit()
+    })
     // A command waits until the shell asks for one: its prompt stands, and nothing more comes. One that never shows a prompt gets it all the same.
     const began = performance.now()
     let due = 0, asks = false
@@ -191,7 +204,7 @@ function Screen({url, readOnly, phone, finding, closeFind, onEnd, shell, menu, a
       host.removeEventListener('contextmenu', rightButton, true)
       line.close()
       sized.disconnect()
-      recolor.disconnect()
+      unwatch()
       typed()
       clearTimeout(due)
       entered.dispose()
@@ -241,7 +254,9 @@ export function TerminalView({conversation, run, shell, job, shells, phone, item
 }) {
   const leads = useContext(Leads).files
   const menu = async (): Promise<Line[][]> => [[...!job && leads ? [{name: say('이름 바꾸기'), icon: 'pencil', run: () => leads.shells.rename(item)} satisfies Line] : [],
-    {name: say('터미널에서 찾기'), icon: 'search', side: keyName('findOutput'), run: () => setFinding(true)}], job || !leads ? [] : await commandLines(conversation, leads.shells)]
+    {name: say('터미널에서 찾기'), icon: 'search', side: keyName('findOutput'), run: () => setFinding(true)},
+    {name: say('글자 크기'), side: lookNow().terminal + ' ›', run: at => openMenu(say('글자 크기'), at, [terminalSizes.map(terminal =>
+      ({name: String(terminal), chosen: terminal === lookNow().terminal, run: () => setLook({terminal})}))])}], job || !leads ? [] : await commandLines(conversation, leads.shells)]
   const [finding, setFinding] = useState(false)
   const [ended, setEnded] = useState('')
   const url = conversationEndpoint(conversation) + (job ? '/background/' + job : '/terminals/' + shell) + '/ws?run=' + encodeURIComponent(run)

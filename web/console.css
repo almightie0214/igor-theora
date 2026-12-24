@@ -2,17 +2,28 @@
 .light{
   --bg:#f9f9f8; --recess:#efefed; --raised:#ffffff;
   --ink:#1c1c20; --soft:#45454d; --muted:#686871;
-  --accent:#2c5fd6; --accent-fg:#2c5fd6; --on-accent:#ffffff;
+  --accent:var(--blue); --accent-fg:var(--blue); --on-accent:#ffffff;
   --ok:#1d7f45; --warn:#9a5b00; --err:#c9343b; --info:#2f6fb0; --neutral:#7a7a83; --work:#dd7611;
   --tint:12%; --line-mix:10%; --strong-mix:46%; color-scheme:light;
 }
 .dark{
   --bg:#141417; --recess:#0e0e10; --raised:#1e1e22;
   --ink:#ececef; --soft:#c6c6cd; --muted:#9b9ba4;
-  --accent:#3d68dc; --accent-fg:#86a6ff; --on-accent:#ffffff;
+  --accent:#3d68dc; --accent-fg:var(--blue); --on-accent:#ffffff;
   --ok:#4cc27a; --warn:#e2a740; --err:#f0676d; --info:#6ea9ea; --neutral:#8d8d96; --work:#f0943c;
   --tint:18%; --line-mix:14%; --strong-mix:44%; color-scheme:dark;
 }
+/* what the person can choose in the settings: the colour of what is pressed, and the pair of added and removed lines */
+.light{--blue:#2c5fd6;--teal:#0b7570;--green:#2a7636;--violet:#6b49cf;--pink:#b5307a;--orange:#a84d0b;--added:#1f63c4;--removed:#b3500c}
+.dark{--blue:#86a6ff;--teal:#5cc8c0;--green:#7ccb86;--violet:#b9a4ff;--pink:#f29ac4;--orange:#f2a365;--added:#6ea9ea;--removed:#f0a05a}
+.light,.dark{--add:var(--ok);--del:var(--err)}
+.light[data-accent=teal]{--accent:var(--teal);--accent-fg:var(--teal)} .dark[data-accent=teal]{--accent:#0f7b76;--accent-fg:var(--teal)}
+.light[data-accent=green]{--accent:var(--green);--accent-fg:var(--green)} .dark[data-accent=green]{--accent:#2f7a3b;--accent-fg:var(--green)}
+.light[data-accent=violet]{--accent:var(--violet);--accent-fg:var(--violet)} .dark[data-accent=violet]{--accent:#7653dc;--accent-fg:var(--violet)}
+.light[data-accent=pink]{--accent:var(--pink);--accent-fg:var(--pink)} .dark[data-accent=pink]{--accent:#b93c80;--accent-fg:var(--pink)}
+.light[data-accent=orange]{--accent:var(--orange);--accent-fg:var(--orange)} .dark[data-accent=orange]{--accent:#ad530f;--accent-fg:var(--orange)}
+[data-diff=blue]{--add:var(--added);--del:var(--removed)}
+@media(prefers-contrast:more){.light,.dark{--line-mix:34%;--strong-mix:70%;--muted:var(--soft)}}
 .light,.dark{
   --line:color-mix(in oklab, var(--ink) var(--line-mix), transparent);
   --line-strong:color-mix(in oklab, var(--ink) var(--strong-mix), transparent);
@@ -23,9 +34,9 @@
   --bar-track:color-mix(in oklab, var(--ink) 8%, transparent);
   --bar:color-mix(in oklab, var(--accent-fg) 42%, var(--raised));
   --bar-low:color-mix(in oklab, var(--warn) 45%, var(--raised));
-  --sans:Pretendard,"Pretendard Variable","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;
-  --mono:"JetBrains Mono",Consolas,ui-monospace,monospace;
-  background:var(--bg); color:var(--ink);
+  --sans:var(--own-sans,Pretendard),Pretendard,"Pretendard Variable","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;
+  --mono:var(--own-mono,"JetBrains Mono"),"JetBrains Mono",Consolas,ui-monospace,monospace;
+  background:var(--bg); color:var(--ink); accent-color:var(--accent);
 }
 
 button{font:inherit;color:inherit}

@@ -16,6 +16,8 @@ import (
 type Console struct {
 	Language  lang.Language `json:"language"`  // what the console, the programs and the models write in
 	Theme     string        `json:"theme"`     // light, dark, or system
+	Accent    string        `json:"accent"`    // the colour of what is chosen or can be pressed
+	Diff      string        `json:"diff"`      // what marks added and removed lines: green and red, or blue and orange
 	Group     string        `json:"group"`     // what the sidebar groups conversations by: none, project, date, state or label
 	Rows      []string      `json:"rows"`      // what stands under each title in the sidebar: line, proj, branch, stat
 	Send      string        `json:"send"`      // the key that sends: enter or ctrl-enter
@@ -61,7 +63,7 @@ type NoticeWays struct {
 func consolePath(home string) string { return filepath.Join(home, "config", "console.json") }
 
 func firstConsole(l lang.Language) Console {
-	c := Console{Language: l, Theme: "system", Group: "none", Rows: []string{}, Send: "enter", Reveal: "word", Smooth: true, Work: "line", Think: "fold", Favorites: []string{}, NotifyWhen: "back", NotifyWords: true, Looking: true, AfterAnswer: "stay", ArchiveAfter: 7, Awake: "power"}
+	c := Console{Language: l, Theme: "system", Accent: "blue", Diff: "green", Group: "none", Rows: []string{}, Send: "enter", Reveal: "word", Smooth: true, Work: "line", Think: "fold", Favorites: []string{}, NotifyWhen: "back", NotifyWords: true, Looking: true, AfterAnswer: "stay", ArchiveAfter: 7, Awake: "power"}
 	c.Notify.Ask.Notice, c.Notify.Done.Notice = true, true
 	return c
 }
@@ -87,7 +89,7 @@ func (c Console) check() error {
 		value string
 		known []string
 	}
-	choices := []choice{{c.Theme, []string{"light", "dark", "system"}}, {c.Group, []string{"none", "project", "date", "state", "label"}}, {c.Send, []string{"enter", "ctrl-enter"}}, {c.Reveal, []string{"letter", "word", "paragraph"}},
+	choices := []choice{{c.Theme, []string{"light", "dark", "system"}}, {c.Accent, []string{"blue", "teal", "green", "violet", "pink", "orange"}}, {c.Diff, []string{"green", "blue"}}, {c.Group, []string{"none", "project", "date", "state", "label"}}, {c.Send, []string{"enter", "ctrl-enter"}}, {c.Reveal, []string{"letter", "word", "paragraph"}},
 		{c.Work, []string{"answer", "line", "open"}}, {c.Think, []string{"hide", "fold", "open"}}, {c.NotifyWhen, []string{"back", "always"}}, {strconv.Itoa(c.ArchiveAfter), []string{"0", "7", "14", "30"}}, {strconv.Itoa(c.DeleteAfter), []string{"0", "30", "90", "365"}},
 		{c.AfterAnswer, []string{"stay", "next"}}, {c.Awake, []string{"power", "always", "never"}}}
 	for _, row := range c.Rows {

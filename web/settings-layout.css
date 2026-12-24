@@ -29,7 +29,7 @@
   .set-side {flex-direction:row;overflow-x:auto;scrollbar-width:none;border-right:0;border-bottom:1px solid var(--line);padding:8px;margin-right:48px}
   .set-find {flex:1;margin:0}
   .set-side > .ib {flex:none}
-  .set-nav {flex-direction:row}
+  .set-nav {flex-direction:row;scrollbar-width:none}
   .set-nav button {white-space:nowrap;flex:none}
   .set-dlg .ib.set-close {position:fixed;top:8px;right:8px}
   .set-main {padding:12px 16px 24px}
@@ -168,3 +168,16 @@ select.s-quiet:hover {background:var(--hover)}
   .s-row:has(>small + .s-end) small {line-height:15px}
   .s-row:has(>small + .s-end) > small {grid-column:1}
 }
+
+/* the look: a dot for each colour, two squares for the pair of the changed lines, and a font by its name */
+.swatches {display:flex;gap:6px}
+.swatch-pick {display:grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:none;cursor:pointer}
+.swatch-pick::before {content:"";width:14px;height:14px;border-radius:50%;background:var(--c)}
+.swatch-pick:hover {background:var(--hover)}
+.swatch-pick[aria-pressed=true]::before {box-shadow:0 0 0 2px var(--raised),0 0 0 4px var(--c)}
+.of-blue {--c:var(--blue)} .of-teal {--c:var(--teal)} .of-green {--c:var(--green)} .of-violet {--c:var(--violet)} .of-pink {--c:var(--pink)} .of-orange {--c:var(--orange)}
+.two-colours {display:inline-block;width:22px;height:10px;margin-right:6px;vertical-align:-1px;background:linear-gradient(90deg,var(--ok) 10px,transparent 10px 12px,var(--err) 12px)}
+.two-colours.blue {background:linear-gradient(90deg,var(--added) 10px,transparent 10px 12px,var(--removed) 12px)}
+.font-name {height:28px;width:min(230px,46vw);padding:0 8px;border:0;border-radius:6px;background:var(--hover);color:var(--ink);font:13px var(--sans);text-align:right}
+.font-name:focus {background:var(--press);outline:0;text-align:left}
+@media (pointer:coarse) {.swatches {gap:0} .swatch-pick {width:40px;height:44px} .font-name {height:44px;font-size:16px}}

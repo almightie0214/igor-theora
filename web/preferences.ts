@@ -6,9 +6,12 @@ import { language, say } from './text'
 import type { Mode } from './theme'
 import { useRead } from './useRead'
 
+export type Accent = 'blue' | 'teal' | 'green' | 'violet' | 'pink' | 'orange'
 /** What the person chose for the screens, the same on every device. */
 export interface Preferences {
   theme: Mode; language: string; favorites: string[]
+  /** The colour of what is chosen or can be pressed, and the pair that marks added and removed lines. */
+  accent: Accent; diff: 'green' | 'blue'
   /** What the list beside the screens groups conversations by, and what stands under each title. */
   group: 'none' | 'project' | 'date' | 'state' | 'label'; rows: ('line' | 'proj' | 'branch' | 'stat')[]
   send: 'enter' | 'ctrl-enter'; reveal: 'letter' | 'word' | 'paragraph'; smooth: boolean; wrap: boolean
@@ -40,9 +43,10 @@ export interface Preferences {
 export const workLevels: [Preferences['work'], string][] = [['answer', say('답만')], ['line', say('한 줄로')], ['open', say('펼침')]]
 interface Saved extends Preferences { languages: {id: string; name: string}[]; /** What this computer opens files with. */ editors: Editor[]; programs: string[]; shells: {id: string; name: string}[] }
 
-// The server writes the theme into the page, so the first paint has it. Without one the page follows the system.
-const page = document.documentElement.classList
+// The server writes the theme and the colours into the page, so the first paint has them. Without a theme the page follows the system.
+const {classList: page, dataset: colours} = document.documentElement
 const first: Saved = {theme: page.contains('dark') ? 'dark' : page.contains('light') ? 'light' : 'system', language, languages: [],
+  accent: colours.accent as Accent ?? 'blue', diff: colours.diff as Saved['diff'] ?? 'green',
   group: 'none', rows: [], favorites: [], send: 'enter', reveal: 'word', smooth: true, wrap: false, work: 'line', think: 'fold',
   notify: {ask: {notice: true, sound: false}, done: {notice: true, sound: false}}, notify_when: 'back', notify_words: true, after_answer: 'stay', archive_after: 7, delete_after: 0, awake: 'power', looking: true, editor: '', editors: [], programs: [], shell: '', shells: []}
 

@@ -6,22 +6,41 @@ import { usePreferences, workLevels, type Preferences } from './preferences'
 import './settings.css'
 import { DesktopSettings } from './DesktopSettings'
 import { ConfirmAction } from './Modal'
-import { CheckSetting, ChoiceSetting } from './Setting'
+import { hasFont, ownFont, setLook, useLook } from './look'
+import type { Accent } from './preferences'
+import { CheckSetting, ChoiceSetting, Setting } from './Setting'
+import { settingRows } from './settingRows'
+import { useViewWidth } from './useColumns'
 import { language, say } from './text'
 
 /** The screen, the conversations, and what is put away or deleted by itself. */
 export function GeneralSettings() {
-  const {theme, languages, error, save} = usePreferences()
+  const {theme, accent, diff, languages, error, save} = usePreferences()
   return <>
     <section className="s-group"><div className="s-head"><h2>{say('화면')}</h2></div>
       {error && <p role="alert" className="banner err">{error}</p>}
       <ChoiceSetting of="theme" value={theme} choices={[['light', say('라이트')], ['dark', say('다크')], ['system', say('시스템')]]} choose={theme => void save({theme})}/>
+      <Setting of="accent"><div className="s-end swatches" role="group" aria-label={settingRows.accent.name}>{accents.map(([id, name]) =>
+        <button type="button" key={id} className={'swatch-pick of-' + id} aria-label={name} title={name} aria-pressed={accent === id} onClick={() => void save({accent: id})}/>)}</div></Setting>
+      <ChoiceSetting of="diff" value={diff} choices={[['green', <><i className="two-colours"/>{say('초록과 빨강')}</>], ['blue', <><i className="two-colours blue"/>{say('파랑과 주황')}</>]]} choose={diff => void save({diff})}/>
       {!!languages.length && <ChoiceSetting of="language" value={language} choices={languages.map(l => [l.id, l.name] as const)} choose={language => void save({language})}/>}
+      <Font of="font"/><Font of="mono"/>
     </section>
     <ChatSettings/>
     <DesktopSettings/>
     <Cleanup/>
   </>
+}
+
+const accents: [Accent, string][] = [['blue', say('파랑')], ['teal', say('청록')], ['green', say('초록')], ['violet', say('보라')], ['pink', say('분홍')], ['orange', say('주황')]]
+
+/** A font of this device by its name. One it does not have is told of, and the console's own is used. */
+function Font({of}: {of: 'font' | 'mono'}) {
+  const name = useLook()[of]
+  const keep = (box: HTMLInputElement) => setLook({[of]: box.value.trim()})
+  return <Setting of={of} note={!hasFont(name) && <span role="alert">{say('이 기기에 없는 글꼴입니다')}</span>}>
+    <input key={name} className="s-end font-name" defaultValue={name} placeholder={ownFont[of]} aria-label={settingRows[of].name} maxLength={80} spellCheck={false} autoComplete="off"
+      onBlur={e => keep(e.currentTarget)} onKeyDown={e => {if (e.key === 'Enter' && !e.nativeEvent.isComposing) keep(e.currentTarget)}}/></Setting>
 }
 
 function Cleanup() {
@@ -64,7 +83,10 @@ function AnswerPreview() {
 
 function ChatSettings() {
   const {send, after_answer, work, think, reveal, smooth, wrap, save} = usePreferences()
-  return <section className="s-group"><div className="s-head"><h2>{say('대화')}</h2></div>
+  const {size, width} = useLook(), phone = useViewWidth() < 760
+  return <section className="s-group"><div className="s-head"><h2>{say('대화')}</h2><small>{phone ? say('글자 크기는 이 기기에만') : say('글자 크기와 폭은 이 기기에만')}</small></div>
+    <ChoiceSetting of="size" value={size} choices={[[13, say('작게')], [14, say('보통')], [16, say('크게')], [18, say('아주 크게')]]} choose={size => setLook({size})}/>
+    {!phone && <ChoiceSetting of="width" value={width} choices={[['normal', say('보통')], ['wide', say('넓게')], ['full', say('창 끝까지')]]} choose={width => setLook({width})}/>}
     <ChoiceSetting of="send" value={send} choices={[['enter', keyName('Enter')], ['ctrl-enter', keyName('Ctrl+Enter')]]} choose={send => void save({send})}/>
     <ChoiceSetting of="afterAnswer" value={after_answer} choices={[['stay', say('그대로')], ['next', say('다음 확인할 대화로')]]} choose={after_answer => void save({after_answer})}/>
     <ChoiceSetting of="work" value={work} choices={workLevels} choose={work => void save({work})}/>

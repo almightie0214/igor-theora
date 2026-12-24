@@ -30,7 +30,13 @@ const table = {
   notifyTest: {section: 'notify', name: say('시험 알림'), words: say('테스트 보내기')},
   notifyKinds: {section: 'notify', name: say('알림과 소리'), words: say('종류 끝났을 때 기다릴 때')},
   theme: {section: 'general', name: say('화면 모드'), words: say('다크 라이트 어두운 밝은 테마 dark light')},
+  accent: {section: 'general', name: say('강조 색'), words: say('테마 색상 컬러 color')},
+  diff: {section: 'general', name: say('바뀐 줄의 색'), words: say('초록 빨강 색각 색맹 diff')},
   language: {section: 'general', name: say('언어'), words: say('영어 한국어 english language')},
+  font: {section: 'general', name: say('본문 글꼴'), words: say('폰트 글씨체 font')},
+  mono: {section: 'general', name: say('코드와 터미널 글꼴'), words: say('폰트 고정폭 font mono')},
+  size: {section: 'general', name: say('글자 크기'), words: say('크게 작게 폰트 size')},
+  width: {section: 'general', name: say('대화 폭'), words: say('넓게 좁게 줄 길이 width'), here: wide},
   send: {section: 'general', name: say('보내기'), words: say('엔터 enter')},
   afterAnswer: {section: 'general', name: say('카드에 답한 뒤'), words: say('다음 대화 허락')},
   work: {section: 'general', name: say('작업 과정'), words: say('도구 접기 펼치기')},
@@ -56,6 +62,8 @@ export const settingRows: Record<SettingId, SettingRow> = table
 /** What is chosen where it is used. Finding it only tells where. */
 const elsewhere: {name: string; where: string; words: string}[] = [
   {name: say('셸'), where: say('터미널 탭의 메뉴'), words: say('powershell bash cmd wsl 터미널 shell')},
+  {name: say('터미널 글자 크기'), where: say('터미널 탭의 메뉴'), words: say('폰트 font')},
+  {name: say('화면 배율'), where: say('Ctrl + 와 Ctrl −'), words: say('확대 축소 줌 zoom')},
   {name: say('편집기'), where: say('파일 메뉴의 ‘편집기로 열기’'), words: say('vscode cursor editor')},
 ]
 

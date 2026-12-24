@@ -62,6 +62,9 @@ const table = {
   allSteps: {name: say('작업 과정 모두 펼치기'), group: 'screen', key: 'Ctrl+D', icon: 'rows'},
   archived: {name: say('보관함'), group: 'screen', icon: 'archive'},
   stars: {name: say('별표한 메시지'), group: 'screen', icon: 'star'},
+  zoomIn: {name: say('화면 크게'), group: 'screen', app: 'Ctrl+=', icon: 'plus', terminal: 'both', window: true},
+  zoomOut: {name: say('화면 작게'), group: 'screen', app: 'Ctrl+-', icon: 'minus', terminal: 'both', window: true},
+  zoomReset: {name: say('화면 원래 크기로'), group: 'screen', app: 'Ctrl+0', terminal: 'both', window: true},
   settings: {name: say('설정'), group: 'screen', key: 'Ctrl+,', icon: 'gear', window: true},
   notices: {name: say('알림 설정'), group: 'screen', icon: 'bell'},
   keys: {name: say('단축키 안내'), group: 'screen', key: 'Ctrl+/', icon: 'help', window: true},
@@ -186,7 +189,7 @@ export function useOffers(list: () => Found[]) {
 export const offered = () => [...offers].flatMap(list => list())
 
 const mac = /Mac/.test(navigator.platform)
-const shown: Record<string, string> = {Up: '↑', Down: '↓', PageUp: 'PgUp', PageDown: 'PgDn', ...mac ? {Ctrl: '⌘'} : {}}
+const shown: Record<string, string> = {'=': '+', '-': '−', Up: '↑', Down: '↓', PageUp: 'PgUp', PageDown: 'PgDn', ...mac ? {Ctrl: '⌘'} : {}}
 const parts = (key: string) => key.split('+').map(part => shown[part] || part)
 export const Keys = ({of}: {of: string}) => <span className="keys">{parts(of).map(part => <kbd key={part}>{part}</kbd>)}</span>
 /** The key that works where the page is shown. */
@@ -200,11 +203,12 @@ const ctrlEnter: Partial<Record<ActionId, string>> = {send: 'Ctrl+Enter', later:
 /** An act's key, where the ones that send follow the person's choice. */
 export const keyFor = (id: ActionId, send: Preferences['send']) => send === 'ctrl-enter' && ctrlEnter[id] || keyNow(id)
 
-const symbols: Record<string, string> = {Backquote: '`', Comma: ',', Period: '.', Slash: '/', Quote: "'", Backslash: '\\', BracketLeft: '[', BracketRight: ']', Escape: 'Esc'}
+const symbols: Record<string, string> = {Backquote: '`', Comma: ',', Period: '.', Slash: '/', Quote: "'", Backslash: '\\', BracketLeft: '[', BracketRight: ']', Escape: 'Esc', Equal: '=', Minus: '-', NumpadAdd: '=', NumpadSubtract: '-', Numpad0: '0'}
 // The place of the key, not the letter it types: a Korean layout types another letter with the same key.
-export const pressed = (e: KeyboardEvent) => [(e.ctrlKey || e.metaKey) && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift',
+// The plus stands over the equals sign, and Ctrl with either means the same.
+export const pressed = (e: KeyboardEvent) => [(e.ctrlKey || e.metaKey) && 'Ctrl', e.altKey && 'Alt', e.shiftKey && e.code !== 'Equal' && 'Shift',
   symbols[e.code] ?? e.code.replace(/^(Key|Digit|Arrow)/, '')].filter(Boolean).join('+')
-const keyed = actionIds.filter(id => actions[id].key && !actions[id].told)
+const keyed = actionIds.filter(id => (actions[id].key || actions[id].app) && !actions[id].told)
 const covered = () => !!document.querySelector('dialog[open]')
 
 let holder: ((e: KeyboardEvent) => void) | undefined

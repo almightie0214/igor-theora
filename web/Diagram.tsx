@@ -3,7 +3,7 @@ import { errorText } from './api'
 import type { DiagramReply, DiagramRequest } from './drawing'
 import { CopyButton, IconButton } from './icons'
 import { Viewer } from './ImageViewer'
-import { watchTheme } from './Render'
+import { pageLook, watchPage } from './look'
 import { oneLine } from './Secret'
 import { say } from './text'
 
@@ -58,7 +58,7 @@ async function draw(code: string) {
 
 /** A mermaid block as its picture, with the text one press away. What cannot be drawn shows its text and the reason. */
 export default function Diagram({code}: {code: string}) {
-  const theme = useSyncExternalStore(watchTheme, () => document.documentElement.className)
+  const theme = useSyncExternalStore(watchPage, pageLook)
   const [drawn, setDrawn] = useState<{picture?: string; error?: string}>({})
   const [asCode, setAsCode] = useState(false)
   const [big, setBig] = useState(false)

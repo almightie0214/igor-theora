@@ -121,19 +121,19 @@ summary:has(.token-usage) .round-count { min-width: 0; overflow: hidden; text-ov
 .linebar:last-child { margin-bottom: 4px; }
 .linebar .btn { height: 26px; min-height: 26px; border: 0; font-size: 12px; }
 .linebar svg { width: 14px; height: 14px; }
-.code .a { background: color-mix(in oklab, var(--ok) var(--tint), transparent); }
-.code .d { background: color-mix(in oklab, var(--err) var(--tint), transparent); }
+.code .a { background: color-mix(in oklab, var(--add) var(--tint), transparent); }
+.code .d { background: color-mix(in oklab, var(--del) var(--tint), transparent); }
 .code .h { display: block; color: var(--muted); background: var(--recess); padding-left: 8px; white-space: pre; }
 .code .l.picked { background: var(--sel); }
 .code .l.hit { background: color-mix(in oklab, var(--accent-fg) 24%, transparent); box-shadow: inset 2px 0 var(--accent-fg); }
 .code .l.hasc .n { color: var(--accent-fg); font-weight: 700; }
 /* What the grammars of highlight.js call the parts of code. */
 .hljs-keyword, .hljs-literal, .hljs-meta, .hljs-selector-tag, .hljs-selector-pseudo, .hljs-template-tag { color: var(--accent-fg); }
-.hljs-string, .hljs-regexp, .hljs-link, .hljs-code, .hljs-addition { color: var(--ok); }
+.hljs-string, .hljs-regexp, .hljs-link, .hljs-code { color: var(--ok); } .hljs-addition { color: var(--add); }
 .hljs-number, .hljs-symbol, .hljs-bullet, .hljs-variable.constant_ { color: var(--warn); }
 .hljs-comment, .hljs-quote { color: var(--muted); font-style: italic; }
 .hljs-name, .hljs-tag, .hljs-type, .hljs-built_in, .hljs-attr, .hljs-attribute, .hljs-selector-class, .hljs-selector-id, .hljs-title.class_ { color: var(--info); }
-.hljs-deletion { color: var(--err); } .hljs-subst { color: var(--ink); } .hljs-emphasis { font-style: italic; } .hljs-strong, .hljs-section { font-weight: 600; }
+.hljs-deletion { color: var(--del); } .hljs-subst { color: var(--ink); } .hljs-emphasis { font-style: italic; } .hljs-strong, .hljs-section { font-weight: 600; }
 .cbubble { position: absolute; z-index: 4; left: 44px; right: 12px; padding: 6px 6px 6px 10px; background: var(--raised); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: 0 10px 28px rgba(0,0,0,.28); animation: pop var(--t-base) ease-out; }
 .cbubble textarea { width: 100%; height: 44px; border: 0; outline: 0; background: transparent; resize: none; font: 14px/1.5 var(--sans); color: var(--ink); }
 .cbubble .row { display: flex; gap: 4px; justify-content: flex-end; align-items: center; }
