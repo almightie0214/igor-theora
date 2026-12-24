@@ -3,16 +3,43 @@ package gitops
 import (
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func NotRepository(err error) bool {
 	exit, ok := errors.AsType[*exec.ExitError](err)
 	return ok && exit.ExitCode() == 128 && strings.HasPrefix(string(exit.Stderr), "fatal: not a git repository (or any")
+}
+
+// HasGit tells whether a folder is the top of a checkout: it holds a Git folder, or a file that links to one. An empty
+// .git folder is none to Git either: Theora leaves one where a sandbox may not make a repository.
+func HasGit(dir string) (bool, error) {
+	name := filepath.Join(dir, ".git")
+	info, err := os.Lstat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil || !info.IsDir() {
+		return err == nil, err
+	}
+	f, err := os.Open(name)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	if _, err = f.Readdirnames(1); err == io.EOF {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // CommandError names the Git subcommand without logging its arguments.
@@ -27,7 +54,10 @@ func CommandError(args []string, err error, stderr []byte) error {
 			break
 		}
 	}
-	if detail := strings.TrimSpace(string(stderr)); detail != "" {
+	if detail := strings.TrimSpace(string(stderr)); strings.Contains(detail, "detected dubious ownership") {
+		trust := detail[strings.LastIndexByte(detail, '\n')+1:] // Git ends with the command that lets it.
+		return lang.Errorf("Git이 이 저장소를 열지 않았습니다. 저장소를 만든 계정이 지금 사용자가 아닙니다. 격리된 셸에서 모델이 만든 저장소도 그렇습니다. 저장소 설정(.git/config)과 훅은 프로그램을 실행할 수 있으니 먼저 살펴보고, 믿을 수 있으면 터미널에서 실행하세요: %s", strings.TrimSpace(trust))
+	} else if detail != "" {
 		return fmt.Errorf("%s: %w: %s", name, err, detail)
 	}
 	return fmt.Errorf("%s: %w", name, err)

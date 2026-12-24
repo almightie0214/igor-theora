@@ -243,12 +243,10 @@ func (e *Engine) openProject(repo string) (root *os.File, real string, closed ma
 // gitTop finds the folder of the repository a folder is in, empty when it is in none.
 func gitTop(dir string) (string, error) {
 	for ; ; dir = filepath.Dir(dir) {
-		_, err := os.Lstat(filepath.Join(dir, ".git"))
-		if err == nil {
-			return dir, nil
-		}
-		if !errors.Is(err, os.ErrNotExist) {
+		if git, err := gitops.HasGit(dir); err != nil {
 			return "", err
+		} else if git {
+			return dir, nil
 		}
 		if filepath.Dir(dir) == dir {
 			return "", nil

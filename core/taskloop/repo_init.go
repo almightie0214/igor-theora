@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
@@ -61,13 +62,13 @@ func (p *RepoInit) scan(ctx context.Context) (ignored bool, paths []string, err 
 		dir := dirs[0]
 		parent := filepath.Join(p.Folder, dir)
 		entries, err := os.ReadDir(parent)
-		if err != nil {
+		if err = errors.Join(err, p.nested(dir)); err != nil {
 			return false, nil, err
 		}
 		for _, entry := range entries {
 			name := entry.Name()
-			if strings.EqualFold(name, ".git") {
-				return false, nil, lang.Errorf("안에 git 저장소가 있어 여기에 저장소를 만들 수 없음 (예: %s)", dir)
+			if name == ".git" {
+				continue // An open sandbox's placeholder.
 			}
 			junction, err := fileio.IsJunction(parent, entry)
 			if err != nil {
@@ -79,36 +80,68 @@ func (p *RepoInit) scan(ctx context.Context) (ignored bool, paths []string, err 
 			case entry.IsDir():
 				dirs = append(dirs, filepath.Join(dir, name))
 			case entry.Type().IsRegular() || entry.Type()&os.ModeSymlink != 0:
-				info, err := entry.Info()
-				if err != nil {
+				if err := p.count(entry); err != nil {
 					return false, nil, err
 				}
-				p.Files++
-				p.Bytes += info.Size()
-				ignored = ignored || dir == "." && name == ".gitignore" && info.Mode().IsRegular()
+				ignored = ignored || dir == "." && name == ".gitignore" && entry.Type().IsRegular()
 			}
 		}
 	}
 	return ignored, paths, nil
 }
 
+func (p *RepoInit) count(file os.DirEntry) error {
+	info, err := file.Info()
+	if err != nil {
+		return err
+	}
+	p.Files++
+	p.Bytes += info.Size()
+	return nil
+}
+
+// nested refuses a folder with a repository of its own.
+func (p *RepoInit) nested(dir string) error {
+	git, err := gitops.HasGit(filepath.Join(p.Folder, dir))
+	if git {
+		err = lang.Errorf("안에 git 저장소가 있어 여기에 저장소를 만들 수 없음 (예: %s)", dir)
+	}
+	return err
+}
+
 func (p *RepoInit) Create(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	// Claim the path before Git runs so cleanup owns only this directory.
+	// Claim the path before Git runs so cleanup owns only this directory. An open sandbox keeps it with a placeholder.
 	dir := filepath.Join(p.Folder, ".git")
-	if err := os.Mkdir(dir, 0755); err != nil {
-		return err
+	made := os.Mkdir(dir, 0755)
+	if made != nil {
+		if git, err := gitops.HasGit(p.Folder); err != nil || git {
+			return made
+		}
 	}
 	opts := []string{"--git-dir=.git", "--work-tree=.", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"}
 	for _, cmd := range p.commands {
 		if _, err := userGit(ctx, p.Folder, nil, cmd.input, append(opts, cmd.args...)...); err != nil {
-			if cleanup := os.RemoveAll(dir); cleanup != nil {
+			if cleanup := clearFolder(dir, made == nil); cleanup != nil {
 				return errors.Join(err, lang.Errorf("남은 Git 폴더 %s 정리 실패: %w", dir, cleanup))
 			}
 			return err
 		}
 	}
 	return nil
+}
+
+// clearFolder empties a folder, and with whole removes it too.
+func clearFolder(dir string, whole bool) error {
+	entries, err := os.ReadDir(dir)
+	errs := []error{err}
+	for _, entry := range entries {
+		errs = append(errs, os.RemoveAll(filepath.Join(dir, entry.Name())))
+	}
+	if err := errors.Join(errs...); err != nil || !whole {
+		return err
+	}
+	return os.Remove(dir)
 }

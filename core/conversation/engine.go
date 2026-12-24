@@ -84,8 +84,7 @@ type Engine struct {
 	blocked                 error
 	foldersReady, swept     chan struct{}
 	boxMu                   sync.Mutex
-	boxes                   map[string]int      // open conversation sandboxes per write or create root
-	marks                   map[string][]string // Git placeholders kept while a repository has sandboxes
+	boxes                   map[string]int // open conversation sandboxes per write or create root
 	// stats keeps one *snapshot.StatCache per project for the change view's work tree
 	// scans; it lives with the engine and holds a size, time and ID per file.
 	stats          sync.Map
@@ -210,7 +209,7 @@ func New(ctx context.Context, options Options) (*Engine, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	e := &Engine{Options: options, ctx: ctx, cancel: cancel, active: make(map[string]*live), heads: make(map[string]string), boxes: make(map[string]int), marks: make(map[string][]string),
+	e := &Engine{Options: options, ctx: ctx, cancel: cancel, active: make(map[string]*live), heads: make(map[string]string), boxes: make(map[string]int),
 		terms: terminals{tabs: map[string][]*TerminalTab{}, last: map[string]int{}, run: rand.Text()}}
 	e.foldersReady, e.swept = make(chan struct{}), make(chan struct{})
 	e.pendingCleanup = make(map[string]error)

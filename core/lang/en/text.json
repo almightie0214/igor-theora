@@ -197,6 +197,7 @@
   "Git을 설치하세요.\n\nwinget install --id Git.Git -e --source winget\n\nhttps://git-scm.com/download/win\n\n설치가 끝나면 자동으로 시작합니다. 확인: 지금 다시 확인, 취소: 시작 중단.\nfind git executable: %w": "Install Git.\n\nwinget install --id Git.Git -e --source winget\n\nhttps://git-scm.com/download/win\n\nTheora starts by itself when the installation finishes. OK: check again now, Cancel: stop starting.\nfind git executable: %w",
   "Git의 답을 읽을 수 없음: %q": "Cannot read the answer of Git: %q",
   "Git이 무시하는 파일을 확인하지 못함: %s": "Could not check which files Git ignores: %s",
+  "Git이 이 저장소를 열지 않았습니다. 저장소를 만든 계정이 지금 사용자가 아닙니다. 격리된 셸에서 모델이 만든 저장소도 그렇습니다. 저장소 설정(.git/config)과 훅은 프로그램을 실행할 수 있으니 먼저 살펴보고, 믿을 수 있으면 터미널에서 실행하세요: %s": "Git did not open this repository: another account created it. So it is with a repository a model made in the isolated shell. Its settings (.git/config) and hooks can run programs, so look at them first. If you trust it, run this in a terminal: %s",
   "Git이 추적하는 %q 파일이나 상위 폴더는 exclude로 제외할 수 없습니다": "%q is tracked by Git, so exclude cannot leave out the file or a folder above it",
   "Grok CLI가 작업 폴더를 신뢰하지 않습니다. 자동으로 신뢰를 허용하지 않습니다: %w": "Grok CLI does not trust the working folder. Theora does not grant trust automatically: %w",
   "HTML로 저장": "Save as HTML",

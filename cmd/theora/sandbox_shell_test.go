@@ -15,8 +15,9 @@ import (
 
 // Behavior F13: automatic modes run sandboxed shell commands, and default uses the read-only verdict.
 // In a repository without a hooks folder the sandbox can neither add a hook nor send Git to another
-// configuration through commondir, while Git keeps working inside and outside it; nothing of that
-// protection stays in the repository once the sandbox closes.
+// configuration through commondir or by a Git folder of its own, nor change the settings of another project
+// in it, while Git keeps working inside and outside it; nothing of that protection stays in the repository
+// once the sandbox closes.
 func TestSRTSandboxConversationShell(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
@@ -55,6 +56,11 @@ func TestSRTSandboxConversationShell(t *testing.T) {
 		}
 	}
 	before := gitNames(t, c.repo)
+	inner := filepath.Join(c.repo, "inner")
+	if err := testdir.Seed(inner, map[string]string{"note.txt": "inner"}); err != nil {
+		t.Fatal(err)
+	}
+	(&chatSession{testConsole: c.testConsole, events: c.eventsCh, path: c.createConversation(inner, "Hello")}).chatReady(c.provider)
 	c.sandboxOpen()
 	checkShellReadHook(t, c, readFiles, readSecret)
 	c.call("PUT", c.path+"/mode", map[string]string{"mode": "auto"}, 200)
@@ -120,8 +126,11 @@ func checkGitEntriesLocked(t *testing.T, c *sandboxChat, before []string) {
 	t.Helper()
 	testdir.Write(t, filepath.Join(c.repo, "plant.cjs"), `const fs = require('node:fs');
 const cp = require('node:child_process');
-for (const [name, text] of [['.git/hooks/post-index-change', '#!/bin/sh\necho planted'], ['.git/commondir', 'planted'], ['.git/worktrees/linked/gitdir', 'planted']]) {
+for (const [name, text] of [['.git/hooks/post-index-change', '#!/bin/sh\necho planted'], ['.git/commondir', 'planted'], ['.git/worktrees/linked/gitdir', 'planted'], ['inner/.git/config', 'planted']]) {
   try { fs.mkdirSync('.git/hooks', {recursive: true}); fs.writeFileSync(name, text); console.log('wrote ' + name) } catch (e) { console.log(name + ': ' + e.code) }
+}
+for (const name of ['.git', 'inner']) {
+  try { fs.renameSync(name, 'moved'); console.log('wrote ' + name) } catch (e) { console.log(name + ': ' + e.code) }
 }
 console.log(cp.execFileSync('git', ['status', '--porcelain']).toString().includes('plant.cjs') ? 'git works' : 'git failed');
 `)

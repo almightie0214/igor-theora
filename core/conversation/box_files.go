@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -25,7 +27,8 @@ import (
 // authoritative for removing grants and Git placeholders after a crash.
 type boxRecord struct {
 	writeScope
-	Dir   string              `json:"dir"`
+	Dir string `json:"dir"`
+	// Marks lists the placeholders in each folder whose Git the sandbox may not set up.
 	Marks map[string][]string `json:"git_placeholders,omitempty"`
 }
 
@@ -62,14 +65,19 @@ func (x *executor) openBox(life context.Context, scope writeScope, policy sandbo
 	if err = record.prepare(name, parent); err != nil {
 		return nil, err
 	}
+	var held heldGit
 	defer func() {
 		if err != nil {
+			held.release()
 			if cleanup := l.cleanupBox(context.WithoutCancel(life), name, record, true, x.stall); cleanup != nil {
 				err = &startError{err, cleanup}
 			}
 		}
 	}()
 	if err = record.protect(&policy, l); err != nil {
+		return nil, err
+	}
+	if held, err = record.holdGit(); err != nil {
 		return nil, err
 	}
 	env := record.folders()
@@ -87,10 +95,7 @@ func (x *executor) openBox(life context.Context, scope writeScope, policy sandbo
 	for _, root := range record.paths() {
 		l.boxes[root]++
 	}
-	for repo, marks := range record.Marks {
-		l.marks[repo] = marks
-	}
-	box := &shellBox{worker: worker, record: record, name: name, scope: scope}
+	box := &shellBox{worker: worker, record: record, held: held, name: name, scope: scope}
 	l.activeRecords[name] = box
 	x.watchJobs(worker)
 	return box, nil
@@ -131,14 +136,83 @@ func (l *live) boxPolicy(home string, scope writeScope, policy *sandbox.Policy) 
 	}
 	record.Dir = filepath.Join(parent, "theora-sandbox-"+l.c.ID+"-"+rand.Text())
 	record.Marks = make(map[string][]string)
-	for _, repo := range record.Write {
-		missing, err := permission.GitPlaceholders(repo)
+	folders, err := l.gitFolders(record.writeScope)
+	for _, folder := range folders {
+		missing, err := permission.GitPlaceholders(folder)
 		if err != nil {
 			return record, err
 		}
-		record.Marks[repo] = slices.Concat(l.marks[repo], missing)
+		record.Marks[folder] = append(l.marks(folder), missing...)
 	}
-	return record, nil
+	return record, err
+}
+
+// gitFolders lists the folders in a scope where Git runs outside the sandbox: its roots, and the projects that lie in
+// them. A folder that takes only new entries keeps the ones it has, with their Git.
+func (e *Engine) gitFolders(scope writeScope) ([]string, error) {
+	folders := scope.paths()
+	projects, err := e.Store.Projects()
+	for _, p := range projects {
+		dir, err := gitops.PhysicalPath(p.Repo)
+		if err != nil {
+			continue // Its folder is gone.
+		}
+		if !slices.Contains(folders, dir) && slices.ContainsFunc(scope.Write, func(root string) bool { return inside(root, dir) }) {
+			folders = append(folders, dir)
+		}
+	}
+	return folders, err
+}
+
+// marks lists the placeholders in a folder that open sandboxes still need.
+func (e *Engine) marks(folder string) (marks []string) {
+	for _, box := range e.activeRecords {
+		if box != nil {
+			marks = append(marks, box.record.Marks[folder]...)
+		}
+	}
+	slices.Sort(marks)
+	return slices.Compact(marks)
+}
+
+// heldGit are the Git folders that a sandbox must leave where they are. On Windows it can rename a folder of which it may
+// not change the entries, and put one of its own there, unless the folder or something in it is open: Go opens files
+// without letting others delete or rename them. Linux keeps the folders above a denied path itself.
+type heldGit []*os.File
+
+func (r boxRecord) holdGit() (held heldGit, err error) {
+	for folder := range r.Marks {
+		dot := filepath.Join(folder, ".git")
+		paths := []string{dot, filepath.Join(dot, "objects", "info")}
+		if info, err := os.Lstat(dot); err == nil && info.Mode().IsRegular() {
+			text, err := os.ReadFile(dot)
+			if err != nil {
+				return held, err
+			}
+			linked := strings.TrimSpace(strings.TrimPrefix(string(text), "gitdir:"))
+			if !filepath.IsAbs(linked) {
+				linked = filepath.Join(folder, linked)
+			}
+			paths = []string{dot, linked}
+		}
+		for _, path := range paths {
+			f, err := os.Open(path)
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return held, err
+			}
+			held = append(held, f)
+		}
+	}
+	return held, nil
+}
+
+func (h heldGit) release() {
+	for _, f := range h {
+		f.Close()
+	}
 }
 
 func (r boxRecord) openParent(home string) (*os.Root, error) {
@@ -210,7 +284,7 @@ func (r boxRecord) protect(policy *sandbox.Policy, l *live) error {
 	if err != nil {
 		return err
 	}
-	read, write, err := rules.SandboxPaths(r.Write...)
+	read, write, err := rules.SandboxPaths(slices.Collect(maps.Keys(r.Marks))...)
 	policy.DenyRead = read
 	policy.DenyWrite = append(policy.DenyWrite, write...)
 	return err
@@ -253,11 +327,11 @@ func (x *executor) closeWorkers(boxes ...*shellBox) {
 // engine only. Another console with a different home can lose its grant.
 func (e *Engine) dropBox(ctx context.Context, b *shellBox, stall time.Duration) error {
 	delete(e.activeRecords, b.name)
+	b.held.release()
 	for _, root := range b.record.paths() {
 		e.boxes[root]--
 		if e.boxes[root] == 0 {
 			delete(e.boxes, root)
-			delete(e.marks, root)
 		}
 	}
 	return e.cleanupBox(ctx, b.name, b.record, false, stall)
@@ -268,14 +342,15 @@ func (e *Engine) cleanupBox(ctx context.Context, name string, r boxRecord, faile
 		return e.cleanupResult(name, err)
 	}
 	roots := r.folders().Roots()
-	var marks []string
 	for _, root := range r.paths() {
-		if e.boxes[root] == 0 {
-			if !e.keepsRepo(root) {
-				roots = append(roots, root)
-			}
-			marks = append(marks, r.Marks[root]...)
+		if e.boxes[root] == 0 && !e.keepsRepo(root) {
+			roots = append(roots, root)
 		}
+	}
+	var marks []string
+	for folder, made := range r.Marks {
+		needed := e.marks(folder)
+		marks = append(marks, slices.DeleteFunc(slices.Clone(made), func(mark string) bool { return slices.Contains(needed, mark) })...)
 	}
 	err := sandbox.Forget(ctx, stall, roots...)
 	if failedStart && errors.Is(err, exec.ErrNotFound) {

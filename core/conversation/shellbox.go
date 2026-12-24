@@ -44,6 +44,7 @@ type shellBox struct {
 	cancel    context.CancelFunc
 	worker    *sandbox.Worker
 	record    boxRecord
+	held      heldGit
 	name      string
 	scope     writeScope
 	timer     *time.Timer

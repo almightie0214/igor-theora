@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
@@ -36,15 +37,15 @@ var gitEntries = []string{"config", "config.worktree", "commondir", "gitdir", "h
 
 // placeholderText is what Git reads as if the entry were absent. A commondir
 // naming its own folder changes nothing but how rev-parse prints it; Git cannot
-// read an empty one. Other placeholders are empty files, or an empty hooks folder.
+// read an empty one. Other placeholders are empty files, or an empty hooks or .git folder.
 var placeholderText = map[string]string{"commondir": "."}
 
 // SandboxPaths gives the sandbox the same protection as the locked rules, as
-// literal paths: every locked read denial, and the locked entries of the Git
-// folders under repo that exist. A folder lock (/**) denies the folder. Missing
-// read denials are left out, since a sandbox protects what it can find; call
-// MakePlaceholders first so that the Git entries exist.
-func (r *Rules) SandboxPaths(repos ...string) (denyRead, denyWrite []string, err error) {
+// literal paths: every locked read denial, and in each of the folders the locked
+// entries of its Git folders that exist. A folder lock (/**) denies the folder.
+// Missing read denials are left out, since a sandbox protects what it can find;
+// call MakePlaceholders first so that the Git entries exist.
+func (r *Rules) SandboxPaths(folders ...string) (denyRead, denyWrite []string, err error) {
 	seen := map[string]bool{}
 	add := func(list *[]string, name string) {
 		if _, err := os.Lstat(name); !errors.Is(err, fs.ErrNotExist) && !seen[folded(name)] {
@@ -57,16 +58,14 @@ func (r *Rules) SandboxPaths(repos ...string) (denyRead, denyWrite []string, err
 	}
 	// Every locked read denial also has a locked write denial.
 	for _, path := range denyRead {
-		if slices.ContainsFunc(repos, func(repo string) bool { return within(repo, path) }) {
+		if slices.ContainsFunc(folders, func(folder string) bool { return within(folder, path) }) {
 			denyWrite = append(denyWrite, path)
 		}
 	}
-	for _, repo := range repos {
-		// A .git link file is denied itself; the folder it names is outside the sandbox's writes.
-		if info, err := os.Lstat(filepath.Join(repo, ".git")); err == nil && !info.IsDir() {
-			add(&denyWrite, filepath.Join(repo, ".git"))
-		}
-		err = gitFolders(repo, func(dir string, kind gitKind) error {
+	for _, folder := range folders {
+		none := true
+		err = gitFolders(folder, func(dir string, kind gitKind) error {
+			none = false
 			for _, entry := range kind.read {
 				add(&denyWrite, filepath.Join(dir, filepath.FromSlash(strings.TrimSuffix(entry, "/**"))))
 			}
@@ -75,16 +74,26 @@ func (r *Rules) SandboxPaths(repos ...string) (denyRead, denyWrite []string, err
 		if err != nil {
 			return nil, nil, err
 		}
+		if none {
+			// The .git itself is denied: a link file, whose folder is outside the sandbox's writes, or the
+			// placeholder of a folder that is no repository.
+			add(&denyWrite, filepath.Join(folder, ".git"))
+		}
 	}
 	return denyRead, denyWrite, nil
 }
 
 // GitPlaceholders lists the locked Git entries missing from the Git folders under
-// repo. A sandbox can only protect a name that exists, and Git creates its own files
-// in its folders, so the caller records these, makes them with MakePlaceholders, and
-// removes them with RemovePlaceholders once no sandbox uses repo.
-func GitPlaceholders(repo string) (missing []string, err error) {
-	err = gitFolders(repo, func(dir string, kind gitKind) error {
+// a folder, or its .git when it is no repository: a sandbox that could make one
+// there would choose the programs that Git runs for the person. A sandbox can only
+// protect a name that exists, and Git creates its own files in its folders, so the
+// caller records these, makes them with MakePlaceholders, and removes them with
+// RemovePlaceholders once no sandbox needs them.
+func GitPlaceholders(folder string) (missing []string, err error) {
+	if _, err := os.Lstat(filepath.Join(folder, ".git")); errors.Is(err, fs.ErrNotExist) {
+		return []string{filepath.Join(folder, ".git")}, nil
+	}
+	err = gitFolders(folder, func(dir string, kind gitKind) error {
 		for _, entry := range kind.fill {
 			path := filepath.Join(dir, filepath.FromSlash(strings.TrimSuffix(entry, "/**")))
 			_, err := os.Lstat(path)
@@ -101,16 +110,16 @@ func GitPlaceholders(repo string) (missing []string, err error) {
 	return missing, err
 }
 
-// gitFolders visits the project's Git folder and the Git folders Git reads inside
-// it: linked checkouts' folders under worktrees, and submodules' folders under
+// gitFolders visits a repository's Git folder and the Git folders Git reads inside
+// it, and none in a folder with a .git link or without Git: linked checkouts' folders under worktrees, and submodules' folders under
 // modules with their own. It never looks inside refs, logs or objects, whose
 // folders can hold a HEAD or an objects folder of their own (a branch objects/x).
 func gitFolders(repo string, visit func(dir string, kind gitKind) error) error {
 	root := filepath.Join(repo, ".git")
+	if has, err := gitops.HasGit(repo); err != nil || !has {
+		return err
+	}
 	if info, err := os.Lstat(root); err != nil || !info.IsDir() {
-		if errors.Is(err, fs.ErrNotExist) {
-			err = nil
-		}
 		return err
 	}
 	var repository, modules func(dir string) error
@@ -167,7 +176,7 @@ func isRepository(dir string) bool {
 func MakePlaceholders(paths []string) error {
 	for _, path := range paths {
 		var err error
-		if filepath.Base(path) == "hooks" {
+		if name := filepath.Base(path); name == "hooks" || name == ".git" {
 			err = os.Mkdir(path, 0o755)
 		} else {
 			err = createFile(path, placeholderText[filepath.Base(path)])
@@ -202,7 +211,7 @@ func RemovePlaceholders(paths []string) error {
 
 func removePlaceholder(path string) error {
 	base := filepath.Base(path)
-	if !slices.ContainsFunc(gitEntries, func(e string) bool { return pathpkg.Base(strings.TrimSuffix(e, "/**")) == base }) {
+	if base != ".git" && !slices.ContainsFunc(gitEntries, func(e string) bool { return pathpkg.Base(strings.TrimSuffix(e, "/**")) == base }) {
 		return lang.Errorf("Git 자리표시가 아님")
 	}
 	info, err := os.Lstat(path)

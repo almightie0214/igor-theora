@@ -22,39 +22,32 @@ func (e *Engine) resolveProject(ctx context.Context, path string) (string, strin
 	if strings.TrimSpace(path) == "" {
 		return "", "", lang.Errorf("프로젝트 폴더를 지정하세요")
 	}
-	path, err := filepath.Abs(path)
+	path, err := existingFolder(path)
 	if err != nil {
 		return "", "", err
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return "", "", err
-	}
-	if !info.IsDir() {
-		return "", "", lang.Errorf("프로젝트 폴더가 아님: %s", path)
 	}
 	e.projects.Lock()
 	defer e.projects.Unlock()
 	key := fileio.NormalizedPath(path)
-	if head := e.heads[key]; head != "" {
-		if _, err := os.Stat(filepath.Join(path, ".git")); err == nil {
-			branch, err := currentBranch(head)
-			if !errors.Is(err, os.ErrNotExist) {
-				return key, branch, err
-			}
-		}
-		delete(e.heads, key)
+	git, err := gitops.HasGit(path)
+	if err != nil {
+		return "", "", err
 	}
+	if head := e.heads[key]; head != "" && git {
+		branch, err := currentBranch(head)
+		if !errors.Is(err, os.ErrNotExist) {
+			return key, branch, err
+		}
+	}
+	delete(e.heads, key)
 	cmd, err := gitops.ProjectCommand(ctx, path, "rev-parse", "--show-toplevel", "--path-format=absolute", "--git-path", "HEAD")
 	if err != nil {
 		return "", "", err
 	}
 	out, err := cmd.Output()
 	if err != nil {
-		if gitops.NotRepository(err) {
-			if _, markerErr := os.Lstat(filepath.Join(path, ".git")); errors.Is(markerErr, os.ErrNotExist) {
-				return key, "", nil
-			}
+		if gitops.NotRepository(err) && !git {
+			return key, "", nil
 		}
 		if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 			err = gitops.CommandError(cmd.Args[1:], err, exit.Stderr)
@@ -66,12 +59,24 @@ func (e *Engine) resolveProject(ctx context.Context, path string) (string, strin
 		return "", "", lang.Errorf("Git HEAD 경로를 찾을 수 없음")
 	}
 	// Preserve the registered project spelling when it is a linked directory.
-	if _, err := os.Stat(filepath.Join(path, ".git")); err != nil {
+	if !git {
 		key = fileio.NormalizedPath(strings.TrimSpace(root))
 	}
 	e.heads[key] = strings.TrimSpace(head)
 	branch, err := currentBranch(e.heads[key])
 	return key, branch, err
+}
+
+func existingFolder(path string) (string, error) {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(path)
+	if err == nil && !info.IsDir() {
+		err = lang.Errorf("프로젝트 폴더가 아님: %s", path)
+	}
+	return path, err
 }
 
 func (e *Engine) ProjectBranch(ctx context.Context, path string) (string, error) {
