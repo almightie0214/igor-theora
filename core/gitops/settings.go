@@ -21,7 +21,7 @@ var harmless = whole(
 	`(add|am|apply)\.(ignoreerrors|ignorewhitespace|interactive\.usebuiltin|keepcr|messageid|threeway|whitespace)`,
 	`(author|committer|user)\.(email|name|useconfigonly)`,
 	`blame\.(blankboundary|coloring|date|markignoredlines|markunblamablelines|showemail|showroot)`,
-	`branch\.(autosetupmerge|autosetuprebase|sort)|branch\..+\.(description|merge|rebase)`,
+	`branch\.(autosetupmerge|autosetuprebase|sort)|branch\..+\.(description|gerrit[a-z]+|merge|rebase)`,
 	`(branch|remote)\..+\.[a-z0-9]+(-[a-z0-9]+)+`, // None of Git's own has a hyphen. Editors and the programs of hosts write such ones.
 	`checkout\.(defaultremote|guess|thresholdforparallelism|workers)|clean\.requireforce`,
 	`commit\.(cleanup|gpgsign|status|verbose)|commitgraph\.(changedpaths|changedpathsversion|generationversion|maxnewfilters|readchangedpaths)`,
@@ -67,7 +67,8 @@ var harmless = whole(
 
 // limited are the names whose value may name a program, a file elsewhere or a server, with the values that do not.
 var limited = []struct{ name, value func(string) bool }{
-	{whole(`core\.fsmonitor|pager\..+`), whole(`(?i:true|false|yes|no|on|off|\d*)`)}, // Any other is a program.
+	// Any other is a program, as is a number that Git cannot read and a word with a letter that only looks like one of these.
+	{whole(`core\.fsmonitor|pager\..+`), func(value string) bool { return onOrOff(strings.ToLower(value)) }},
 	{whole(`core\.pager`), whole(`|cat|less`)},
 	// Git runs the script of this name in a folder of its own, or in the one that a path in the name leads to.
 	{whole(`(diff|merge)\.(gui)?tool|gui\.spellingdictionary`), whole(`[\w-]*`)},
@@ -80,6 +81,8 @@ var limited = []struct{ name, value func(string) bool }{
 	{whole(`branch\..+\.(pushremote|remote)|lfs\.(pushurl|url)|remote\.pushdefault|remote\..+\.(lfsurl|pushurl|url)|submodule\..+\.url`),
 		func(value string) bool { return len(value) < 4 || !strings.EqualFold(value[:4], "ext:") }},
 }
+
+var onOrOff = whole(`true|false|yes|no|on|off|[01]?`)
 
 // whole matches a text that is one of the patterns from end to end.
 func whole(patterns ...string) func(string) bool {
@@ -175,7 +178,7 @@ var (
 func plain(text string) bool {
 	section := ""
 	for line := range strings.Lines(text) {
-		line = strings.TrimSpace(line)
+		line = strings.Trim(line, " \t\r\n") // What Git leaves out, and no other space.
 		if line == "" || line[0] == '#' || line[0] == ';' {
 			continue
 		}

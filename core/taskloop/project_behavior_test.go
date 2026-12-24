@@ -211,7 +211,7 @@ func TestLandingAfterWriteAccessReturns(t *testing.T) {
 	f.gitAt(origin, "config", "--unset", "receive.hideRefs")
 	folders := filepath.Join(f.opts.Home, "data", "sandbox-folders.json")
 	testdir.WriteJSON(t, folders, map[string][]string{fileio.NormalizedPath(f.task.Repo): {}})
-	for _, setting := range [][2]string{{"credential.trace", filepath.Join(f.task.Repo, "passwords.txt")}, {"diff.tool", "../../script"}} {
+	for _, setting := range [][2]string{{"credential.trace", filepath.Join(f.task.Repo, "passwords.txt")}, {"diff.tool", "../../script"}, {"core.fsmonitor", "08"}} {
 		f.git("config", setting[0], setting[1])
 		if err := f.run(); err == nil || !strings.Contains(err.Error(), setting[0]) {
 			t.Fatalf("a setting that a model could have written was taken: %v", err)
