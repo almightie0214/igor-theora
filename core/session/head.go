@@ -21,7 +21,7 @@ type Section struct {
 type LeftOut struct {
 	Kind string `json:"kind"`
 	Name string `json:"name,omitempty"`
-	Why  string `json:"why"` // rule: a permission rule does not let it be read
+	Why  string `json:"why"` // rule: a permission rule does not let it be read, person: they kept it out, by the kinds memory, skills and server
 }
 
 // HeadPart is a stretch of what every request begins with. The kinds are contract, tools for those of Theora, server for

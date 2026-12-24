@@ -437,7 +437,7 @@ func TestSRTChatMCPSettings(t *testing.T) {
 	lookup, again := testdir.Call("mcp__desk__lookup"), testdir.Call("mcp__desk__lookup")
 	c := startConsole(t, home, profile, testdir.ModelServer(t, testdir.Steps(offered(true, false), offered(true, true), offered(false, false),
 		testdir.Fixed(testdir.Reply(lookup)), chatToolReply(t, lookup.CallID, testdir.Text("Gone."), "끄거나 지우거나"),
-		testdir.Fixed(testdir.Reply(again)), chatToolReply(t, again.CallID, testdir.Text("Back.")))))
+		testdir.Fixed(testdir.Reply(again)), chatToolReply(t, again.CallID, testdir.Text("Back.")), offered(false, false), offered(false, false))))
 	c.waitCleanup()
 	s := &chatSession{testConsole: c, events: c.events(t.Context(), "")}
 	path := filepath.Join(profile, ".theora", "secrets", "mcp.json")
@@ -494,4 +494,17 @@ func TestSRTChatMCPSettings(t *testing.T) {
 	default:
 		t.Fatal("the server that is on again got no call")
 	}
+	// A conversation begun without the server never has it, and neither has one that forks off.
+	var made struct{ ID string }
+	if err := json.Unmarshal(c.call("POST", "/api/conversations", map[string]any{"repo": repo, "text": "Without", "model": modelTarget("openai", "chat"), "left_out": []string{"mcp:desk"}}, 200), &made); err != nil {
+		t.Fatal(err)
+	}
+	s.path = "/api/conversations/" + made.ID
+	s.chatFinish("Without")
+	if err := json.Unmarshal(c.call("POST", s.path+"/fork", map[string]int64{"answer": lines(s.view(s.path), "assistant")[0].ID}, 200), &made); err != nil {
+		t.Fatal(err)
+	}
+	s.path = "/api/conversations/" + made.ID
+	s.sendMessage(s.path, "Still without")
+	s.chatFinish("Still without")
 }

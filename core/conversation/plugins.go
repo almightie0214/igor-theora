@@ -28,20 +28,39 @@ func (l *live) pluginInput(ctx context.Context, x *executor, stall time.Duration
 			continue
 		}
 		var b strings.Builder
-		for _, path := range p.Rules {
-			text, err := ruleText(path)
-			if err != nil {
-				l.pluginNotice(lang.Textf("플러그인 %s 규칙 %s를 읽지 못함: %w", p.Name, filepath.Base(path), err))
-				continue
-			}
-			fmt.Fprintf(&b, "## %s 규칙 %s\n%s\n", p.Name, filepath.Base(path), strings.TrimSpace(text))
-		}
+		pluginRules(&b, p, func(path string, err error) {
+			l.pluginNotice(lang.Textf("플러그인 %s 규칙 %s를 읽지 못함: %w", p.Name, filepath.Base(path), err))
+		})
 		boxes = append(boxes, l.runStartHooks(ctx, x, p, stall, &b)...)
 		if b.Len() > 0 {
 			first.add("plugin", p.Name, title+b.String())
 			title = ""
 		}
 	}
+}
+
+func pluginRules(b *strings.Builder, p config.Plugin, failed func(path string, err error)) {
+	for _, path := range p.Rules {
+		text, err := ruleText(path)
+		if err != nil {
+			failed(path, err)
+			continue
+		}
+		fmt.Fprintf(b, "## %s 규칙 %s\n%s\n", p.Name, filepath.Base(path), strings.TrimSpace(text))
+	}
+}
+
+// SkillText is what the skills and plugins that are on add to a new conversation, but for what the start hooks will print.
+func SkillText(home string) string {
+	_, plugins, _ := config.LoadSkills(home)
+	var b strings.Builder
+	b.WriteString(skillInput(home))
+	for _, p := range plugins {
+		if p.On {
+			pluginRules(&b, p, func(string, error) {})
+		}
+	}
+	return b.String()
 }
 
 func (l *live) runStartHooks(ctx context.Context, x *executor, p config.Plugin, stall time.Duration, b *strings.Builder) []*shellBox {

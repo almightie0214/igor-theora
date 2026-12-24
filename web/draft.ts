@@ -16,7 +16,7 @@ export interface Words { text: string; files: DraftFile[]; comments: PanelCommen
 export interface Aside extends Words { id: number; erased?: boolean }
 
 /** Where a new conversation begins. */
-export interface Start { repo: string; task: string; mode: Mode | ''; planning: boolean; model: Target | null }
+export interface Start { repo: string; task: string; mode: Mode | ''; planning: boolean; model: Target | null; /** What stays out of it, as LeaveOut names it. */ left_out?: string[] | null }
 /** A new conversation whose words were not sent, as the list shows it. */
 export interface Unsent { id: number; text: string; attached: number; repo: string; task?: string }
 interface Kept { input: Words & {id?: number}; stash: Aside[]; start?: Start }

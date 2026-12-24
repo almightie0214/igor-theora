@@ -13,7 +13,7 @@ interface Server {
   name: string; command?: string[]; env?: Record<string, string>; url?: string; token?: string; tools?: string[]; external?: boolean
 }
 /** offers: the tools that the model gets, which size characters tell it of. Both are left out when not known. */
-interface Row extends Server { on: boolean; state: string; detail?: string; offers?: Offer[]; size?: number }
+export interface Row extends Server { on: boolean; state: string; detail?: string; offers?: Offer[]; size?: number }
 interface Offer { name: string; description: string }
 interface TestResult { state: string; tools: Offer[] | null; stderr: string[] | null; error?: string }
 interface Pasted { name: string; server: Server; problem?: string; taken?: boolean }

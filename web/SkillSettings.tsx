@@ -16,7 +16,7 @@ interface Item {
   skills?: {name: string; description?: string}[]; rules?: string[]; start_hooks?: string[]; unused?: string[]
 }
 // The server separates installed items by kind.
-export interface SkillList { skills: Omit<Item, 'kind'>[]; plugins: Omit<Item, 'kind'>[]; error?: string }
+export interface SkillList { skills: Omit<Item, 'kind'>[]; plugins: Omit<Item, 'kind'>[]; /** How many characters a new conversation gets of those that are on. */ size: number; error?: string }
 interface External { harness: string; kind: Item['kind']; name: string; description?: string; path: string; problem?: string }
 interface Installed { kind: Item['kind']; name: string; skipped?: string[] }
 

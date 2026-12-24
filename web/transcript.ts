@@ -24,8 +24,8 @@ export interface HeadPart { kind: string; name?: string; bytes: number }
 export interface Transcript {
   commands: ShellCommand[]
   head: HeadPart[]
-  /** What the first input would have held. rule: a permission rule does not let it be read. */
-  left_out?: { kind: string; name?: string; why: 'rule' }[]
+  /** What the first input would have held. rule: a permission rule does not let it be read, person: they kept it out. */
+  left_out?: { kind: string; name?: string; why: 'rule' | 'person' }[]
   memo_bytes: number
   tail_bytes: number
   context_tokens: number | null
@@ -52,8 +52,13 @@ export function contextParts(view: Transcript): ContextPart[] {
   })
   return [...heads, {name: say('압축 메모'), tokens: take(view.memo_bytes), parts: []}, {name: say('대화 원문'), tokens: take(view.tail_bytes), parts: []}]
 }
-/** What the model did not get, in one line for each reason. */
-export const leftOut = (view: Transcript) => (view.left_out ?? []).map(p => say('{name}는 권한 규칙이 막아 빠짐', {name: headName(p)}))
+/** What the person can keep out: memory, skills, or else an MCP server by its name. */
+export const leftOutName = (kind: string) => kind === 'memory' ? say('기억') : say('스킬과 플러그인')
+/** What the model did not get, and why. */
+export function leftOut(view: Transcript) {
+  const all = view.left_out ?? [], chosen = all.filter(p => p.why === 'person').map(p => p.name || leftOutName(p.kind))
+  return [...chosen.length ? [say('뺀 것: {names}', {names: chosen.join(', ')})] : [], ...all.filter(p => p.why === 'rule').map(p => say('{name}는 권한 규칙이 막아 빠짐', {name: headName(p)}))]
+}
 
 export const sessionPath = (task: string, s: Session) => taskEndpoint(task) + '/sessions/' + s.id
 export const filters = {all: say('전체'), failed: say('실패'), running: say('도는 중'), cut: say('잘림')}

@@ -13,7 +13,18 @@ type Beginning struct {
 	Mode       string // empty for that of the last conversation
 	Planning   bool
 	Model      config.ChatTarget
+	LeftOut    LeftOut
 	Box        int64 // the number that its words were kept under until now, if any
+}
+
+// keep writes what only some conversations have.
+func (b Beginning) keep(tx *sql.Tx, id string) error {
+	if b.Planning {
+		if _, err := tx.Exec("INSERT INTO planning(conversation_id) VALUES(?)", id); err != nil {
+			return err
+		}
+	}
+	return b.LeftOut.write(tx, id)
 }
 
 // SetConversationMode changes what the person lets a conversation do, which ends its planning.

@@ -206,12 +206,16 @@ func (e *Engine) StartElsewhere(ctx context.Context, id, pid string, comments []
 	if err != nil {
 		return c, err
 	}
+	left, err := e.Store.LeftOut(id)
+	if err != nil {
+		return c, err
+	}
 	f, err := e.AttachFile(ctx, "", e.language().Say("계획.md"), []byte(plan.Body))
 	if err != nil {
 		return c, err
 	}
 	files := []store.WordFile{f}
-	c, err = e.Create(ctx, store.Beginning{Repo: was.Repo, Title: p.Name, Mode: mode, Model: was.Model}, words, files)
+	c, err = e.Create(ctx, store.Beginning{Repo: was.Repo, Title: p.Name, Mode: mode, Model: was.Model, LeftOut: left}, words, files)
 	if err != nil {
 		e.dropDraftFiles(e.newDrafts(), store.HumanWord{Files: files})
 		return c, err

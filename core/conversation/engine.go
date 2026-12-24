@@ -157,6 +157,8 @@ type live struct {
 
 	exec *executor // published and retired under live.mu
 	mcp  mcpServers
+	// leftOut is what the person kept out of the conversation, set before the session opens its servers.
+	leftOut store.LeftOut
 }
 
 func (e *Engine) SetProviders(chat func(config.ChatTarget) (session.Provider, error), reader, design session.Provider, checker judge.Checker, err error) {
@@ -257,6 +259,11 @@ func (e *Engine) Create(ctx context.Context, b store.Beginning, text string, fil
 	}
 	if b.Mode != "" && !permission.ValidMode(b.Mode) {
 		return store.Conversation{}, lang.Errorf("알 수 없는 권한 모드")
+	}
+	for _, name := range b.LeftOut {
+		if _, server := strings.CutPrefix(name, store.LeftServer); !server && name != store.LeftMemory && name != store.LeftSkills {
+			return store.Conversation{}, lang.Errorf("새 대화에서 뺄 수 없는 것: %s", name)
+		}
 	}
 	if b.Planning {
 		if err := checkHeld(b.Model); err != nil {
@@ -550,7 +557,11 @@ func (l *live) run(ctx context.Context, branch string) error {
 }
 
 func (l *live) configure(ctx context.Context, branch string, worker *executor, s *session.Session, settings config.Settings) error {
-	var err error
+	left, err := l.Store.LeftOut(l.c.ID)
+	if err != nil {
+		return err
+	}
+	l.leftOut = left
 	if s.Resume {
 		s.IndexedThrough, err = l.Store.LastAssistantOffset(l.c.ID)
 		if err != nil {
@@ -571,7 +582,10 @@ func (l *live) configure(ctx context.Context, branch string, worker *executor, s
 		if err := l.writeFirstInput(branch, s, &first); err != nil {
 			return err
 		}
-		l.pluginInput(ctx, worker, settings.Stall, &first)
+		if !left.Has(store.LeftSkills) {
+			first.add("skills", "", skillInput(l.Home))
+			l.pluginInput(ctx, worker, settings.Stall, &first)
+		}
 		s.Brief, s.Sections, s.LeftOut = first.text.String(), first.sections, first.leftOut
 	}
 	s.Compact = settings.Compact

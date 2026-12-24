@@ -17,6 +17,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/session"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func (e *Engine) resolveProject(ctx context.Context, path string) (string, string, error) {
@@ -158,6 +159,19 @@ func (f *firstInput) add(kind, name, text string) {
 	}
 }
 
+// keepOut notes what the person kept out.
+func (f *firstInput) keepOut(names store.LeftOut) {
+	for _, name := range names {
+		kind := name
+		if server, ok := strings.CutPrefix(name, store.LeftServer); ok {
+			kind, name = "server", server
+		} else {
+			name = ""
+		}
+		f.leftOut = append(f.leftOut, session.LeftOut{Kind: kind, Name: name, Why: "person"})
+	}
+}
+
 // read takes a file in whole. One that a rule bars is told apart from one that is not there.
 func (l *live) read(f *firstInput, kind, name, path string) (text string, missing bool, err error) {
 	text, missing, barred, err := l.optionalText(path)
@@ -193,8 +207,14 @@ func (l *live) writeFirstInput(branch string, s *session.Session, f *firstInput)
 			fmt.Fprintf(&b, "(%s 파일 없음; 읽을 필요 없음)\n", name)
 		}
 	}
+	user, project := userMemoryPath(home), projectMemoryPath(parent)
+	if f.keepOut(l.leftOut); l.leftOut.Has(store.LeftMemory) {
+		fmt.Fprintf(&b, "사람이 이 대화에서 기억을 뺐다. 찾아 읽지 않는다. 기억해 달라고 하면 사용자 기억은 %s, 프로젝트 기억은 %s에 쓴다.\n", user, project)
+		f.add("project", "", b.String())
+		return nil
+	}
 	f.add("project", "", b.String())
-	for _, p := range []struct{ kind, title, path string }{{"user_memory", "사용자 기억", userMemoryPath(home)}, {"project_memory", "프로젝트 기억", projectMemoryPath(parent)}} {
+	for _, p := range []struct{ kind, title, path string }{{"user_memory", "사용자 기억", user}, {"project_memory", "프로젝트 기억", project}} {
 		body, missing, err := l.read(f, p.kind, "", p.path)
 		if err != nil {
 			return err
@@ -207,7 +227,6 @@ func (l *live) writeFirstInput(branch string, s *session.Session, f *firstInput)
 		}
 		f.add(p.kind, "", text)
 	}
-	f.add("skills", "", skillInput(home))
 	return nil
 }
 

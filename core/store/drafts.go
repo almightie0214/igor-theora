@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
@@ -28,6 +29,7 @@ type Start struct {
 	Mode     string             `json:"mode"` // this and the model are empty until the screen knows them
 	Planning bool               `json:"planning"`
 	Model    *config.ChatTarget `json:"model"`
+	LeftOut  LeftOut            `json:"left_out"`
 }
 
 // Drafts are the words left in a conversation's message box and those put aside.
@@ -89,12 +91,12 @@ func readDrafts(db queryer, conversation string, box int64) (Drafts, error) {
 	if err := rows.Err(); err != nil || d.Input.ID == 0 {
 		return d, err
 	}
-	starts, err := readRows(db, "SELECT repo,coalesce(task_id,''),mode,planning,model FROM starts WHERE draft_id=?", func(r *sql.Rows, s *Start) error {
-		var model []byte
-		if err := r.Scan(&s.Repo, &s.Task, &s.Mode, &s.Planning, &model); err != nil {
+	starts, err := readRows(db, "SELECT repo,coalesce(task_id,''),mode,planning,model,left_out FROM starts WHERE draft_id=?", func(r *sql.Rows, s *Start) error {
+		var model, left []byte
+		if err := r.Scan(&s.Repo, &s.Task, &s.Mode, &s.Planning, &model, &left); err != nil {
 			return err
 		}
-		return json.Unmarshal(model, &s.Model)
+		return errors.Join(json.Unmarshal(model, &s.Model), json.Unmarshal(left, &s.LeftOut))
 	}, d.Input.ID)
 	if len(starts) > 0 {
 		d.Start = &starts[0]
@@ -150,7 +152,7 @@ func fillBox(tx *sql.Tx, conversation string, d Draft, start *Start) (int64, err
 	}
 	box, err := putDraft(tx, conversation, "input", box, d)
 	if err == nil && box != 0 && conversation == "" && start != nil {
-		_, err = tx.Exec("INSERT INTO starts(draft_id,repo,task_id,mode,planning,model) VALUES(?,?,nullif(?,''),?,?,?)", box, start.Repo, start.Task, start.Mode, start.Planning, jsonText{start.Model})
+		_, err = tx.Exec("INSERT INTO starts(draft_id,repo,task_id,mode,planning,model,left_out) VALUES(?,?,nullif(?,''),?,?,?,?)", box, start.Repo, start.Task, start.Mode, start.Planning, jsonText{start.Model}, jsonText{start.LeftOut})
 	}
 	return box, err
 }

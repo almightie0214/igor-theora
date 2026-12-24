@@ -143,10 +143,8 @@ func (s *Store) CreateConversation(b Beginning, parentDir string, first HumanWor
 		if _, err := tx.Exec(`INSERT INTO conversations(id,repo,task_id,title,created_at,active_at,seen_at,mode,model,dir) VALUES(?,?,nullif(?,''),?,?,?,?,?,?,?)`, c.ID, c.Repo, c.Task, c.Title, c.CreatedAt, c.ActiveAt, c.SeenAt, c.Mode, jsonText{c.Model}, c.Dir); err != nil {
 			return err
 		}
-		if b.Planning {
-			if _, err := tx.Exec("INSERT INTO planning(conversation_id) VALUES(?)", c.ID); err != nil {
-				return err
-			}
+		if err := b.keep(tx, c.ID); err != nil {
+			return err
 		}
 		if _, err := addWord(tx, c.ID, first, c.CreatedAt); err != nil {
 			return err

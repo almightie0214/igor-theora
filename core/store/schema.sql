@@ -119,7 +119,8 @@ CREATE TABLE IF NOT EXISTS starts (
     task_id TEXT REFERENCES item_lifetimes(id) ON DELETE SET NULL,
     mode TEXT NOT NULL,
     planning INTEGER NOT NULL CHECK(planning IN (0,1)),
-    model TEXT NOT NULL CHECK(json_valid(model))
+    model TEXT NOT NULL CHECK(json_valid(model)),
+    left_out TEXT NOT NULL CHECK(json_valid(left_out))
 );
 -- The tabs a window of this kind was last left with, for the next one that opens without an address.
 CREATE TABLE IF NOT EXISTS layouts (
@@ -255,6 +256,11 @@ CREATE INDEX IF NOT EXISTS forked_off ON forks(origin_conversation);
 -- The conversations that only read until the person lets a plan begin, or picks another mode.
 CREATE TABLE IF NOT EXISTS planning (
     conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id)
+);
+-- What the person kept out of a conversation when they began it. One without a row has everything.
+CREATE TABLE IF NOT EXISTS left_out (
+    conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id),
+    names TEXT NOT NULL CHECK(json_valid(names))
 );
 -- The conversations in which the person asks something on the side of the one that they forked off. They only read, and no
 -- list of conversations has them. One that was closed goes after a while.

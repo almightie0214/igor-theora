@@ -439,6 +439,7 @@
   .err-col .banner .bt{order:1;flex:1 0 100%}
   .packed,.err-col .btn,.ctxpop :is(input,.pick-row),.toolsum,.ctx,.pickb,.limdot,.stashrow .go,.fname,.todo-list label,.permit label,.permit input:not([type=checkbox]),.permit select,.card-acts .btn,.flow .btn,.flow .what,.folded .go{min-height:44px}
   .ctxpop li button{min-height:32px}
+  .put-in label{min-height:44px}
   .folders li{grid-template-columns:1fr 44px}
 }
 

@@ -12,8 +12,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -42,7 +44,8 @@ func (a *consoleAPI) listSkills(*http.Request) (any, error) {
 		}
 		plugins = append(plugins, row)
 	}
-	list := map[string]any{"skills": skills, "plugins": plugins}
+	// The size is how many characters a new conversation gets of them.
+	list := map[string]any{"skills": skills, "plugins": plugins, "size": utf8.RuneCountInString(conversation.SkillText(a.home))}
 	if err != nil {
 		list["error"] = l.Error(err)
 	}

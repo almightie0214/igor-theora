@@ -175,6 +175,18 @@ option{background:var(--raised);color:var(--ink)}
 .ctx{display:flex;gap:8px;align-items:center;padding:8px 4px 0;font-size:12px;color:var(--muted);white-space:nowrap}
 .ctx .p{margin-left:auto;font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;min-width:0}
 .ctx b{color:var(--soft);font-weight:500}
+.ctx-lines{display:flex;flex-wrap:wrap;column-gap:4px}
+.ctx-lines .ctx{width:auto;min-width:0}
+.ctx-lines>.ctx:first-child{flex:1 1 0}
+.ctx-lines.two>.ctx:first-child{flex-basis:100%}
+.ctx-lines .leave-out{flex:none;gap:6px}
+.put-in{width:min(320px,calc(100vw - 16px));padding:6px}
+.put-in h3{margin:6px 8px 4px;font-size:13px;font-weight:600}
+.put-in label{display:flex;align-items:center;gap:8px;min-height:32px;padding:0 8px;border-radius:6px;font-size:13px;cursor:pointer}
+.put-in label:hover{background:var(--hover)}
+.put-in input{flex:none;margin:0}
+.put-in small{flex:none;margin-left:auto;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.put-in p{margin:4px 8px 6px;font-size:12px;line-height:1.5;color:var(--muted)}
 
 /* ---------- right panel ---------- */
 .panel{position:relative;border-left:1px solid var(--line);display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;background:var(--bg)}

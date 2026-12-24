@@ -7,6 +7,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/session"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 // mcpServers is how the MCP servers of a session stand, guarded by live.mu.
@@ -17,8 +18,19 @@ type mcpServers struct {
 	lost   map[string]error // why a server cannot be called
 }
 
+// mcpTurnedOn is without the servers that the person kept out of this conversation.
+func (l *live) mcpTurnedOn() (servers map[string]config.MCPServer, warnings map[string]error) {
+	servers, warnings = config.MCPTurnedOn(l.Home, l.Profile)
+	for name := range maps.Keys(servers) {
+		if l.leftOut.Has(store.LeftServer + name) {
+			delete(servers, name)
+		}
+	}
+	return servers, warnings
+}
+
 func (l *live) openMCP(s *session.Session) {
-	servers, warnings := config.MCPTurnedOn(l.Home, l.Profile)
+	servers, warnings := l.mcpTurnedOn()
 	opened := map[string]string{}
 	for name, s := range servers {
 		opened[name] = s.Key()
@@ -61,7 +73,7 @@ func (l *live) outdated() bool {
 	if l.mcp.opened == nil || l.pending != nil || l.exec != nil && slices.ContainsFunc(l.exec.jobs, func(j *Job) bool { return j.EndedAt.IsZero() }) {
 		return false
 	}
-	servers, _ := config.MCPTurnedOn(l.Home, l.Profile)
+	servers, _ := l.mcpTurnedOn()
 	for name, s := range servers {
 		if key := s.Key(); key != l.mcp.opened[name] && (s.Login == nil || s.Login.LoggedIn()) {
 			return true

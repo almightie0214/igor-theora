@@ -8,6 +8,7 @@ import { Icon, IconButton } from './icons'
 import { useComposerMenu } from './ComposerMenu'
 import { Attachments, takesFiles } from './Attachments'
 import { TextWindow } from './FileChips'
+import { LeaveOut } from './LeaveOut'
 import { oneLine, firstWords } from './Secret'
 import { useRead } from './useRead'
 import type { CardPanelProps } from './Chat'
@@ -95,7 +96,7 @@ export function Composer({view,runInShell,cli,project,projects,conversations,lis
   const [quoted,setQuoted] = useState<PanelComment>()
   // The card folded to one line. The next one comes open.
   const [folded,setFolded] = useState('')
-  const repo = cli?.repo || project
+  const repo = cli?.repo || project, left = start.left_out ?? []
   // A shell belongs to a conversation, so before the first word it is one like any other.
   const command = !!view && text.startsWith('!')
   const menu = useComposerMenu({text, setText: draft.type, repo, conversations, view, command})
@@ -108,7 +109,7 @@ export function Composer({view,runInShell,cli,project,projects,conversations,lis
   const newMode = start.mode || defaults?.data?.mode || ''
   const leave = leaveOf(view ?? {mode: newMode || 'default', planning: start.planning})
   const model = view ? view.model : availableModel(models?.data?.models,start.model ?? defaults?.data?.model)
-  useEffect(() => { if (!view) draft.begins = {repo, task: cli?.id || '', mode: newMode, planning: !!start.planning, model: model ?? null} })
+  useEffect(() => { if (!view) draft.begins = {repo, task: cli?.id || '', mode: newMode, planning: !!start.planning, model: model ?? null, left_out: left} })
   const loose = looseModel(models?.data?.models ?? [], model)
   const needsModel = !view && !model
   const input = useRef<HTMLInputElement>(null)
@@ -139,7 +140,7 @@ export function Composer({view,runInShell,cli,project,projects,conversations,lis
       const seen = view && lookedAt(view.id)
       await draft.send(async ({text,files,comments}) => {
         if (view) return request(conversationEndpoint(view.id)+'/messages',{text,files,...comments.length ? {comments} : {},...looking && seen ? {looking: seen} : {},later: how === 'later'})
-        const c = await request<Conversation>('/api/conversations',{repo,task:cli?.id || '',mode:newMode,planning:start.planning,model,text,files,box:draft.number})
+        const c = await request<Conversation>('/api/conversations',{repo,task:cli?.id || '',mode:newMode,planning:start.planning,model,left_out:left,text,files,box:draft.number})
         if (how === 'stay') toast(say('시작했습니다'))
         else renamed(cli ? taskPath(cli.id) : startPath(draft.number), conversationPath(c.id))
       }, how === 'stay')
@@ -280,9 +281,10 @@ export function Composer({view,runInShell,cli,project,projects,conversations,lis
       {staying && filled && <IconButton name="keep" label={say('보내고 여기 남기')} title={label(say('보내고 여기 남기'),'stay')} disabled={needsModel} onClick={() => void send('stay')}/>}
       {(!working || filled) && <IconButton name="send" className="send" disabled={needsModel} label={sendLabel} title={label(sendLabel,'send')} onClick={() => void send()}/>}
     </div></div></>
-  const projectLine = <><button className="ctx" aria-haspopup="dialog" disabled={!!cli} onClick={() => setChoosing(true)}>
+  const projectLine = <><div className={branch ? 'ctx-lines two' : 'ctx-lines'}><button className="ctx" aria-haspopup="dialog" disabled={!!cli} onClick={() => setChoosing(true)}>
     <b>{repo.split(/[\\/]/).pop() || say('플레이그라운드')}</b>
     <span className="p">{repo || say('프로젝트 없이 이 대화만의 빈 폴더에서 시작')}</span></button>{branch && <BranchPick repo={repo} branch={branch} className="ctx"/>}
+    <LeaveOut repo={repo} left={left} set={left_out => draft.choose({left_out})}/></div>
     {choosing && <Suspense fallback={null}><Projects projects={projects} chosen={repo} none={{name: say('플레이그라운드'), detail: say('프로젝트 없이 이 대화만의 빈 폴더에서 시작'), icon: 'cube'}}
       pick={value => {select(value); back()}} close={() => {setChoosing(false); back()}}/></Suspense>}</>
   return <div className={(view ? 'ccol' : 'empty') + (wide ? ' wide' : '')}><div>{!view && <><h2>{cli ? say('{id}에 대해 물어보세요', {id: cli.id}) : say('무엇을 할까요?')}</h2>

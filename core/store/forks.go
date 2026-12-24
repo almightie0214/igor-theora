@@ -92,13 +92,7 @@ func (s *Store) Fork(from Conversation, f Fork, part Part, prepare func(dir stri
 		if _, err := tx.Exec("INSERT INTO forks(conversation_id,origin_conversation,answer,carried,unsaved) VALUES(?,?,?,?,?)", id, from.ID, f.Answer, f.Carried, jsonText{slices.Compact(way.unsaved)}); err != nil {
 			return err
 		}
-		if err := copyWords(tx, from.ID, id, part); err != nil {
-			return err
-		}
-		if err := way.write(tx, id); err != nil {
-			return err
-		}
-		if err := turnTodosBack(tx, id, math.MaxInt64, new(Rewind)); err != nil {
+		if err := way.takeOver(tx, from.ID, id, part); err != nil {
 			return err
 		}
 		if err := rest(tx, id, "idle", "기다림", nil); err != nil {
@@ -112,6 +106,19 @@ func (s *Store) Fork(from Conversation, f Fork, part Part, prepare func(dir stri
 		return prepare(dir)
 	})
 	return id, err
+}
+
+func (w *way) takeOver(tx *sql.Tx, from, id string, part Part) error {
+	if _, err := tx.Exec("INSERT INTO left_out(conversation_id,names) SELECT ?,names FROM left_out WHERE conversation_id=?", id, from); err != nil {
+		return err
+	}
+	if err := copyWords(tx, from, id, part); err != nil {
+		return err
+	}
+	if err := w.write(tx, id); err != nil {
+		return err
+	}
+	return turnTodosBack(tx, id, math.MaxInt64, new(Rewind))
 }
 
 // way is what a fork takes over of the rows that the screen shows.
