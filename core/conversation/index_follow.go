@@ -27,15 +27,8 @@ func (x projectIndex) follow(ctx context.Context, file string, now, next turnFil
 		return err
 	}
 	to, err := x.without(ctx, file, last, staged, now, next)
-	if err != nil {
+	if err != nil || to == staged {
 		return err
-	}
-	// Windows does not know whether a file may be run, but Git does.
-	if mode := cmp.Or(staged.Mode, last.Mode); to.Blob != "" && !slices.Contains([]string{mode, to.Mode}, linkMode) && (now.Missing || gitMode(now.Mode) == gitMode(next.Mode)) {
-		to.Mode = cmp.Or(mode, to.Mode)
-	}
-	if to == staged {
-		return nil
 	}
 	if err := x.put(ctx, file, to); err != nil {
 		return err
@@ -65,7 +58,8 @@ func (x projectIndex) leave(ctx context.Context, files []ChangedFile) error {
 	return err
 }
 
-// without is what is staged of a file when a change goes that took it from next to now.
+// without is what is staged of a file when a change goes that took it from next to now. What the last commit has too is not
+// staged and stays, or the next commit would take it back.
 func (x projectIndex) without(ctx context.Context, file string, last, staged indexEntry, now, next turnFile) (indexEntry, error) {
 	was, err := x.write(ctx, file, now)
 	if err != nil {
@@ -75,10 +69,18 @@ func (x projectIndex) without(ctx context.Context, file string, last, staged ind
 	switch {
 	case err != nil || now.Missing && !staged.holds(was):
 		return staged, err
-	case staged.holds(was) || staged.holds(to) || next.Missing:
-		return to, nil
+	case now.Missing || next.Missing:
+		return last, nil
+	case !staged.holds(to):
+		to.Blob, err = x.withoutLines(ctx, last, staged, was, to)
+		if errors.Is(err, errMixed) && staged.holds(was) {
+			return last, nil // It has no lines to choose from.
+		}
 	}
-	to.Blob, err = x.withoutLines(ctx, last, staged, was, to)
+	// Windows does not know whether a file may be run, but Git does.
+	if gitMode(now.Mode) == gitMode(next.Mode) || staged.Mode == last.Mode {
+		to.Mode = cmp.Or(staged.Mode, last.Mode)
+	}
 	return to, err
 }
 
@@ -116,7 +118,7 @@ func (e indexEntry) holds(o indexEntry) bool {
 }
 
 // withoutLines makes a blob of the staged text without the lines that a change took from left to was, or refuses where these
-// stand among others that are not staged. What the last commit has too is not staged and stays.
+// stand among others that are not staged.
 func (x projectIndex) withoutLines(ctx context.Context, last, staged, was, left indexEntry) (string, error) {
 	var texts [4][]byte
 	for i, e := range []indexEntry{staged, was, left, last} {
@@ -158,21 +160,43 @@ func (x projectIndex) withoutLines(ctx context.Context, last, staged, was, left 
 func takenOut(toWas, toLeft, toLast []lineRun) (take []lineRun, err error) {
 	for _, r := range slices.Backward(toLeft) {
 		stood := slices.ContainsFunc(toWas, r.same) // The change is not there.
-		staged := slices.ContainsFunc(toLast, r.meets)
+		staged := r.staged(toLast)
 		// Lines that are not staged stood here too, and some of them went or came with the change.
 		mixed := slices.ContainsFunc(toWas, func(o lineRun) bool { return touches([]lineRun{o}, r) && !slices.ContainsFunc(toLeft, o.same) })
 		// With no staged line here, and none of the last commit that is staged to go, only those changed.
 		apart := r.from == r.to && slices.ContainsFunc(toWas, func(o lineRun) bool { return o.from == r.from && o.to == r.to }) &&
 			!slices.ContainsFunc(toLast, func(o lineRun) bool { return len(o.lines) > 0 && touches([]lineRun{o}, r) })
 		switch {
-		case stood || !staged || mixed && apart:
+		case stood || len(staged) == 0 || mixed && apart:
 		case mixed:
 			return nil, errMixed
 		default:
-			take = append(take, r)
+			take = append(take, staged...)
 		}
 	}
 	return take, nil
+}
+
+// staged gives the parts of a run of the staged text that the last commit has not, the last first.
+func (r lineRun) staged(toLast []lineRun) (parts []lineRun) {
+	for _, o := range slices.Backward(toLast) {
+		if !r.meets(o) {
+			continue
+		}
+		if r.from >= o.from && r.to <= o.to {
+			return []lineRun{r}
+		}
+		part := lineRun{from: max(r.from, o.from), to: min(r.to, o.to)}
+		for _, line := range o.lines {
+			if slices.Contains(r.lines, line) {
+				part.lines = append(part.lines, line)
+			}
+		}
+		if part.from < part.to || len(part.lines) > 0 {
+			parts = append(parts, part)
+		}
+	}
+	return parts
 }
 
 // meets tells whether two runs have a line in common, or stand at the same place where one of them has none.

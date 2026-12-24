@@ -295,7 +295,7 @@ func (s *chatSession) takeChangeBack(turn int, name, path string, checkFile func
 		return fmt.Sprintf("%s/undo/%d", s.path, left.Undo)
 	}
 	const mine, taken = "draft\ngreen cover\nby the editor\nend\nmy own line", "draft\nblue cover\nby the author\nend\nmy own line"
-	testdir.Write(s.t, path, mine)
+	const committed = "draft\ngreen cover\nby the author\nend"
 	git := func(args ...string) string {
 		s.t.Helper()
 		out, err := testdir.Git(filepath.Dir(path), args...)
@@ -304,13 +304,17 @@ func (s *chatSession) takeChangeBack(turn int, name, path string, checkFile func
 		}
 		return out
 	}
+	testdir.Write(s.t, path, committed)
+	git("add", name)
+	git("commit", "-m", "the green cover")
+	testdir.Write(s.t, path, mine)
 	git("add", name)
 	discard("as an old screen had it", 409)
 	checkFile(mine)
 	undo := discard(change.Sum, 200)
 	checkFile(taken)
-	if staged := git("cat-file", "blob", ":"+name); staged != taken {
-		s.t.Errorf("the next commit would bring back what was discarded:\n%s", staged)
+	if staged := git("cat-file", "blob", ":"+name); staged != committed+"\nmy own line" {
+		s.t.Errorf("the next commit would bring back what was discarded, or take back what is committed:\n%s", staged)
 	}
 	s.call("POST", undo, nil, 200)
 	checkFile(mine)
