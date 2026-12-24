@@ -19,7 +19,7 @@ import (
 
 func (a *consoleAPI) loginHelp() error {
 	if a.inApp {
-		return lang.Errorf("PC에서는 알림 영역의 Theora 메뉴에서 ‘브라우저로 열기’를 선택하세요. 폰에서는 PC 앱의 설정 → 일반 → ‘폰 접속 QR 코드’를 다시 열어 스캔하세요. 앱 창은 닫았다가 다시 열어 주세요.")
+		return lang.Errorf("PC에서는 알림 영역의 Theora 메뉴에서 ‘브라우저로 열기’를 선택하세요. 폰에서는 PC 앱의 설정 → 일반 → ‘폰에서 접속’의 QR 코드를 다시 열어 스캔하세요. 앱 창은 닫았다가 다시 열어 주세요.")
 	}
 	return lang.Errorf("개발용 터미널에서 같은 홈으로 theora console link를 실행하세요. PC에서는 새 주소를 열고, 폰에서는 Tailscale Serve 주소 뒤에 새 폰용 경로를 붙이세요.")
 }

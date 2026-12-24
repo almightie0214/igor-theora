@@ -20,24 +20,28 @@ func (a *consoleAPI) saveProviders(r *http.Request) (any, error) {
 	if err := decode(r, &body, 1<<20); err != nil {
 		return nil, err
 	}
-	if err := body.Validate(); err != nil {
-		return nil, &apiError{400, err}
+	return body, a.putProviders(body)
+}
+
+func (a *consoleAPI) putProviders(all config.ProviderSettings) error {
+	if err := all.Validate(); err != nil {
+		return &apiError{400, err}
 	}
 	a.rolesMu.Lock()
 	defer a.rolesMu.Unlock()
 	a.accountsMu.Lock()
 	defer a.accountsMu.Unlock()
-	if err := a.checkProviderRemoval(body); err != nil {
-		return nil, err
+	if err := a.checkProviderRemoval(all); err != nil {
+		return err
 	}
-	if err := config.SaveProviders(a.home, body); err != nil {
-		return nil, err
+	if err := config.SaveProviders(a.home, all); err != nil {
+		return err
 	}
 	defer a.settingsChanged()
 	if err := a.loadConversationRoles(); err != nil {
-		return nil, lang.Errorf("제공자를 저장했지만 다시 적용하지 못했습니다: %w", err)
+		return lang.Errorf("제공자를 저장했지만 다시 적용하지 못했습니다: %w", err)
 	}
-	return body, nil
+	return nil
 }
 
 func (a *consoleAPI) checkProviderRemoval(body config.ProviderSettings) error {

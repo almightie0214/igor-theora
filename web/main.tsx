@@ -53,6 +53,7 @@ import { SettingsModal } from './Settings'
 import { MemorySettings } from './MemorySettings'
 import { McpSettings } from './McpSettings'
 import { SkillSettings } from './SkillSettings'
+import { StateSettings } from './StateSettings'
 import { NotifySettings } from './NotifySettings'
 import { Overview } from './Overview'
 import { Archive, withSides } from './Archive'
@@ -508,6 +509,7 @@ function App({desktop}: {desktop: boolean}) {
           settingsPage === 'mcp' ? <McpSettings version={settingsVersion}/> :
           settingsPage === 'skills' ? <SkillSettings version={settingsVersion} open={/^#text-(.+)/.exec(hash)?.[1] ?? ''} go={navigate} talk={async words => (await openNew(repo)).add(words)}/> :
           settingsPage === 'notify' ? <NotifySettings/> :
+          settingsPage === 'state' ? <StateSettings projects={projects?.data || []} problems={problems?.data} archive={archive} go={navigate}/> :
           <GeneralSettings/>}
       </Guard></SettingsModal>}
       {over && <Guard name={over === 'keys' || over === 'guide' ? say('도움말') : say('찾기')} of={over} close={() => setOver('')}><Suspense fallback={null}>{over === 'keys' || over === 'guide' ? <Help tab={over} choose={setOver} ask={ask} close={() => setOver('')}/> :

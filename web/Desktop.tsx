@@ -12,7 +12,6 @@ export interface Desktop {
   helper: string
   helperError?: string
   error?: string
-  registration: string
   repairing: string
   /** The key that opens a new conversation from any program, empty when it is off, and why it does not work. */
   hotkey: string

@@ -26,7 +26,8 @@ type Price struct {
 // Prices are by provider/model.
 type Prices map[string]Price
 
-func (p Price) check(name string) error {
+// Check tells what is wrong with a price.
+func (p Price) Check(name string) error {
 	provider, model, _ := strings.Cut(name, "/")
 	if _, err := time.Parse(time.DateOnly, p.Date); err != nil || provider == "" || model == "" {
 		return lang.Errorf("제공자/모델 또는 기준일 오류: %s", name)
@@ -75,7 +76,7 @@ func ReadPrices(home string) (prices Prices, wrong map[string]error, err error) 
 		d.DisallowUnknownFields()
 		if d.Decode(&p) != nil {
 			wrong[name] = lang.Errorf("prices 단가 형식 오류")
-		} else if err := p.check(name); err != nil {
+		} else if err := p.Check(name); err != nil {
 			wrong[name] = err
 		} else {
 			prices[name] = p
@@ -93,7 +94,7 @@ func SavePrice(home, name string, price *Price) error {
 	if price == nil {
 		delete(raw, name)
 	} else {
-		if err := price.check(name); err != nil {
+		if err := price.Check(name); err != nil {
 			return err
 		}
 		if raw[name], err = json.Marshal(price); err != nil {

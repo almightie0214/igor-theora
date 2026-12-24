@@ -88,7 +88,8 @@ func roots(dirs []string) ([]string, error) {
 	return bases, nil
 }
 
-func nodePath() string {
+// NodePath is the Node.js that runs srt.
+func NodePath() string {
 	if config.Tools.Node != "" {
 		return config.Tools.Node
 	}
@@ -156,14 +157,6 @@ func (s Registration) CheckVersion() error {
 	return nil
 }
 
-func CheckRegistration(ctx context.Context) error {
-	err := checkSandbox(ctx)
-	if config.Tools.GitError != "" {
-		err = errors.Join(err, config.Tools.GitProblem())
-	}
-	return err
-}
-
 func checkSandbox(ctx context.Context) error {
 	exe, err := SRTWindowsHelper()
 	if err != nil {
@@ -178,11 +171,11 @@ func checkSandbox(ctx context.Context) error {
 	}
 	switch {
 	case !status.User.Credentials:
-		return lang.Errorf("샌드박스 계정이 등록되지 않았습니다. 셸과 Task를 쓰려면 다시 등록하세요.")
+		return &Broken{lang.Errorf("샌드박스 계정이 등록되지 않았습니다. 셸과 Task를 쓰려면 다시 등록하세요."), "register"}
 	case !status.Current():
-		return lang.Errorf("현재 srt와 Windows 등록 설정이 다릅니다. 셸과 Task를 쓰려면 다시 등록하세요.")
+		return &Broken{lang.Errorf("현재 srt와 Windows 등록 설정이 다릅니다. 셸과 Task를 쓰려면 다시 등록하세요."), "register"}
 	case status.User.Profile.State != "present":
-		return lang.Errorf("프로필 읽기 허용을 확인하지 못했습니다. 프로필에 설치한 명령은 실행되지 않을 수 있습니다.")
+		return &Broken{lang.Errorf("프로필 읽기 허용을 확인하지 못했습니다. 프로필에 설치한 명령은 실행되지 않을 수 있습니다."), "profile"}
 	}
 	return nil
 }

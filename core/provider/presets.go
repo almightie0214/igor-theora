@@ -17,8 +17,13 @@ func Providers(home string) (Registry, error) {
 	if err != nil {
 		return nil, err
 	}
+	return WithCustom(settings.Custom), nil
+}
+
+// WithCustom are the providers that Theora knows and these of the person.
+func WithCustom(custom []config.CustomProvider) Registry {
 	list := Registry(slices.Clone(codex.Providers))
-	for _, c := range settings.Custom {
+	for _, c := range custom {
 		p := codex.Provider{ID: c.ID, Name: c.ID, Key: c.Command == "", Command: c.Command, Args: c.Args, Format: c.Format, BaseURL: strings.TrimRight(c.BaseURL, "/")}
 		switch c.Format {
 		case "messages":
@@ -28,7 +33,7 @@ func Providers(home string) (Registry, error) {
 		}
 		list = append(list, p)
 	}
-	return list, nil
+	return list
 }
 
 func (list Registry) Find(id string) (codex.Provider, bool) {

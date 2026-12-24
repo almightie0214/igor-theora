@@ -22,7 +22,7 @@ const files: Record<string, {sections: Section[]; told: string}> = {
 /** One line for each problem, and the section that mends it. */
 export const problemLines = (problems?: Problems): [string, Section][] => [
   ...(problems?.files ?? []).map(({name}): [string, Section] => [say('{file}을 읽지 못했습니다', {file: name}), files[name].sections[0]]),
-  ...problems?.low_space === undefined ? [] : [[say('여유 공간이 {size} 남았습니다', {size: byteSize(problems.low_space)}), 'general'] as [string, Section]],
+  ...problems?.low_space === undefined ? [] : [[say('여유 공간이 {size} 남았습니다', {size: byteSize(problems.low_space)}), 'state'] as [string, Section]],
 ]
 
 /** Stands over a section whose settings cannot be read. */

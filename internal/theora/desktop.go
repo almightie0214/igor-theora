@@ -9,16 +9,18 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type DesktopEvent struct {
-	Notice     *Notice `json:",omitempty"`
-	Sequence   uint64  `json:",omitempty"`
-	Error      string  `json:",omitempty"`
-	PortNotice string  `json:",omitempty"`
+	At         time.Time `json:",omitzero"`
+	Notice     *Notice   `json:",omitempty"`
+	Sequence   uint64    `json:",omitempty"`
+	Error      string    `json:",omitempty"`
+	PortNotice string    `json:",omitempty"`
 }
 
 type consoleOutput struct {
@@ -82,7 +84,7 @@ func (o *consoleOutput) publish(e DesktopEvent) {
 	defer o.mu.Unlock()
 	if e.Error != "" || e.PortNotice != "" {
 		o.sequence++
-		e.Sequence = o.sequence
+		e.Sequence, e.At = o.sequence, time.Now()
 		if len(o.history) == 32 {
 			o.history = slices.Delete(o.history, 0, 1)
 		}
@@ -96,6 +98,14 @@ func (o *consoleOutput) publish(e DesktopEvent) {
 			close(ch)
 		}
 	}
+}
+
+// lastErrors are the last twenty that the console told of since it started.
+func (o *consoleOutput) lastErrors() []DesktopEvent {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	errors := slices.DeleteFunc(slices.Clone(o.history), func(e DesktopEvent) bool { return e.Error == "" })
+	return errors[max(0, len(errors)-20):]
 }
 
 func (o *consoleOutput) stream(w http.ResponseWriter, r *http.Request) {

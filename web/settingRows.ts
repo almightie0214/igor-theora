@@ -55,11 +55,15 @@ const table = {
   hotkey: {section: 'keys', name: say('어디서나 새 대화 부르기'), words: say('전역 핫키 단축키 hotkey'), here: inApp},
   browser: {section: 'general', name: say('브라우저로 열기'), words: say('크롬 엣지'), here: inApp},
   phone: {section: 'general', name: say('폰에서 접속'), words: say('휴대폰 모바일 주소'), here: inApp},
-  register: {section: 'general', name: say('샌드박스 다시 등록'), words: say('srt 관리자'), here: inApp},
-  profile: {section: 'general', name: say('프로필 읽기 허용'), words: say('샌드박스 권한'), here: inApp},
   archiveAfter: {section: 'general', name: say('열지 않은 대화 보관'), words: say('정리')},
   deleteAfter: {section: 'general', name: say('보관본 지우기'), words: say('삭제 기간 정리')},
   awake: {section: 'general', name: say('작업 중 PC가 잠들지 않게'), words: say('절전 전원 sleep')},
+  check: {section: 'state', name: say('점검'), words: say('진단 정상 health 버전 git node')},
+  sandbox: {section: 'state', name: say('샌드박스'), words: say('srt 다시 등록 관리자 프로필 읽기 허용 권한')},
+  space: {section: 'state', name: say('저장 공간'), words: say('디스크 용량')},
+  move: {section: 'state', name: say('이 PC의 설정을 파일로'), words: say('설정 옮기기 내보내기 가져오기 백업')},
+  report: {section: 'state', name: say('판 번호, 점검 결과, 마지막 오류를 글로'), words: say('문제 신고 버그 진단 로그')},
+  folder: {section: 'state', name: say('설정 폴더 열기'), words: say('파일 json'), here: wide},
   keys: {section: 'keys', name: say('단축키'), words: say('키 바꾸기 키보드 shortcut')},
 } satisfies Record<string, SettingRow>
 export type SettingId = keyof typeof table

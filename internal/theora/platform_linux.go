@@ -15,6 +15,14 @@ import (
 
 const workerName = "theora-worker"
 
+func systemVersion() string {
+	var name unix.Utsname
+	if err := unix.Uname(&name); err != nil {
+		return "Linux"
+	}
+	return unix.ByteSliceToString(name.Sysname[:]) + " " + unix.ByteSliceToString(name.Release[:])
+}
+
 func detach(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 }

@@ -152,19 +152,37 @@ func TestConsoleMCPSettings(t *testing.T) {
 	}
 	c.call("POST", "/api/mcp/import", map[string]string{"text": "{"}, 400)
 
+	c.expectServersOff(profile, path)
+	c.call("DELETE", "/api/mcp/desk", nil, 200)
+	c.call("DELETE", "/api/mcp/broken", nil, 200)
+	if servers := readMCPFile(t, path); fmt.Sprint(slices.Sorted(maps.Keys(servers))) != "[github]" {
+		t.Fatalf("after delete: %v", servers)
+	}
+}
+
+// expectServersOff brings a server in from another tool and from the settings of another computer.
+func (c *testConsole) expectServersOff(profile, path string) {
+	t := c.t
+	t.Helper()
 	// A server of another tool comes in with its keys, turned off until the person has seen its command.
 	testdir.Write(t, filepath.Join(profile, ".claude.json"), `{"mcpServers":{"figma":{"command":"npx","args":["figma-mcp"],"env":{"FIGMA_KEY":"secret-2"}}}}`)
 	c.call("POST", "/api/mcp/external", map[string]any{"tool": "Claude Code", "names": []string{"figma"}}, 200)
 	if r, s := c.mcpRows()["figma"], readMCPFile(t, path)["figma"]; r.On || fmt.Sprint(s["env"]) != "map[FIGMA_KEY:secret-2]" {
 		t.Fatalf("server of another tool: %+v, saved %v", r, s)
 	}
+	c.call("PUT", "/api/mcp/figma/on", map[string]any{"on": true}, 200)
+	file := string(c.call("GET", "/api/settings/moved", nil, 200))
+	if strings.Contains(file, "secret-") {
+		t.Fatalf("the settings to move hold a key: %s", file)
+	}
 
 	c.call("DELETE", "/api/mcp/figma", nil, 200)
-	c.call("DELETE", "/api/mcp/desk", nil, 200)
-	c.call("DELETE", "/api/mcp/broken", nil, 200)
-	if servers := readMCPFile(t, path); fmt.Sprint(slices.Sorted(maps.Keys(servers))) != "[github]" {
-		t.Fatalf("after delete: %v", servers)
+	// So does one from the settings of another computer, though it was on there.
+	c.call("POST", "/api/settings/moved", map[string]any{"text": file, "take": []string{"mcp:figma"}}, 200)
+	if r, s := c.mcpRows()["figma"], readMCPFile(t, path)["figma"]; r.On || fmt.Sprint(s["env"]) != "map[FIGMA_KEY:]" {
+		t.Fatalf("server of another computer: %+v, saved %v", r, s)
 	}
+	c.call("DELETE", "/api/mcp/figma", nil, 200)
 }
 
 // authDesk serves the desk behind OAuth: protected resource and authorization server metadata,

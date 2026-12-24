@@ -3,6 +3,7 @@ package theora
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"syscall"
@@ -12,6 +13,11 @@ import (
 )
 
 const workerName = "theora-worker.exe"
+
+func systemVersion() string {
+	v := windows.RtlGetVersion()
+	return fmt.Sprintf("Windows %d.%d.%d", v.MajorVersion, v.MinorVersion, v.BuildNumber)
+}
 
 func detach(cmd *exec.Cmd) {
 	// The independent run and its CLI tools share a hidden console.

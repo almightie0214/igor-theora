@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
@@ -178,6 +179,30 @@ func Start(ctx context.Context, executable, dir string, policy Policy, env Env) 
 	return w, err
 }
 
+// Broken is a sandbox that the Windows app can mend, by its registration ("register") or by leave to read what the
+// person installed in their profile ("profile").
+type Broken struct {
+	error
+	Mend string
+}
+
+func (b *Broken) Unwrap() error { return b.error }
+
+// Check gives the version of srt and why it cannot isolate commands.
+func Check(ctx context.Context) (string, error) {
+	dir, err := srtRuntimeDir()
+	if err != nil {
+		return "", err
+	}
+	var pkg struct {
+		Version string `json:"version"`
+	}
+	if _, err := fileio.ReadJSON(filepath.Join(dir, "package.json"), &pkg, false); err != nil {
+		return "", err
+	}
+	return pkg.Version, checkSandbox(ctx)
+}
+
 //go:embed srt-version.txt
 var supportedRuntime string
 
@@ -207,7 +232,7 @@ func start(ctx context.Context, executable, dir string, policy Policy, env Env, 
 		input.Close()
 		return nil, err
 	}
-	cmd := exec.Command(nodePath(), "--input-type=module", "--eval", launcher, "--", index, workerCommand(executable, input.name))
+	cmd := exec.Command(NodePath(), "--input-type=module", "--eval", launcher, "--", index, workerCommand(executable, input.name))
 
 	cmd.Env = launcherEnv()
 	cmd.Dir = filepath.Dir(cmd.Path) // keep the host runtime out of the worktree
@@ -215,7 +240,7 @@ func start(ctx context.Context, executable, dir string, policy Policy, env Env, 
 }
 
 func reinstallError(err error) error {
-	return lang.Errorf("%w\n현재 등록보다 낮은 판으로 바꾸지 마세요. 최신 Theora 설치 프로그램을 실행하거나 일반 설정에서 다시 등록하세요(관리자 승인 필요).", err)
+	return lang.Errorf("%w\n현재 등록보다 낮은 판으로 바꾸지 마세요. 최신 Theora 설치 프로그램을 실행하거나 설정 → 상태에서 다시 등록하세요(관리자 승인 필요).", err)
 }
 
 func launcherError(err error, stderr string) error {

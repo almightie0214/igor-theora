@@ -62,7 +62,6 @@ type desktop struct {
 	tray              *application.SystemTray
 	id, home, profile string
 	port              theora.ConsolePort
-	registration      string
 	loaded            bool
 	session           *theora.DesktopSession
 	window            *application.WebviewWindow

@@ -95,28 +95,32 @@ func (a *consoleAPI) saveRoles(r *http.Request) (any, error) {
 	if err := decode(r, &body, 1<<20); err != nil {
 		return nil, err
 	}
+	return body, a.putRoles(r.Context(), body.Roles)
+}
+
+func (a *consoleAPI) putRoles(ctx context.Context, roles config.Roles) error {
 	a.rolesMu.Lock()
 	defer a.rolesMu.Unlock()
 	registry, err := provider.Providers(a.home)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if err := registry.CheckRoles(body.Roles); err != nil {
-		return nil, err
+	if err := registry.CheckRoles(roles); err != nil {
+		return err
 	}
 	saved, err := configuredRoles(a.home)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if err := registry.CheckNewSettings(r.Context(), body.Roles, saved, a.db); err != nil {
-		return nil, err
+	if err := registry.CheckNewSettings(ctx, roles, saved, a.db); err != nil {
+		return err
 	}
-	if err := config.SaveRoles(a.home, body.Roles); err != nil {
-		return nil, err
+	if err := config.SaveRoles(a.home, roles); err != nil {
+		return err
 	}
 	defer a.settingsChanged()
 	if err := a.loadConversationRoles(); err != nil {
-		return nil, lang.Errorf("역할 설정을 저장했지만 다시 적용하지 못했습니다: %w", err)
+		return lang.Errorf("역할 설정을 저장했지만 다시 적용하지 못했습니다: %w", err)
 	}
-	return body, nil
+	return nil
 }

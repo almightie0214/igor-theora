@@ -60,6 +60,8 @@ type consoleAPI struct {
 	notices                map[string]Notice             // what the phones were told of and still waits
 	telling                map[string]context.CancelFunc // ends what tells of an item, used under the lock of the states only
 	touched                time.Time                     // when the person last touched a screen
+	moveMu                 sync.Mutex
+	moveBack               []func(context.Context) error // takes back the last import of settings
 	workChanged            chan struct{}                 // work may have begun or ended, or how long the PC stays awake was chosen
 }
 

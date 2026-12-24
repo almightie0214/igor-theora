@@ -2,6 +2,7 @@ package theora
 
 import (
 	"cmp"
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -53,13 +54,17 @@ func launch(s config.MCPServer) string {
 	return string(data)
 }
 
-func (a *consoleAPI) listMCP(*http.Request) (any, error) {
+type mcpList struct {
+	Servers []mcpRow `json:"servers"`
+	Error   string   `json:"error,omitempty"`
+}
+
+func (a *consoleAPI) listMCP(*http.Request) (any, error) { return a.readMCP(), nil }
+
+func (a *consoleAPI) readMCP() mcpList {
 	servers, invalid := config.LoadMCP(a.profile)
 	on, unread := config.IsTurnedOn(a.home, config.MCPKind)
-	list := struct {
-		Servers []mcpRow `json:"servers"`
-		Error   string   `json:"error,omitempty"`
-	}{Servers: []mcpRow{}, Error: a.language().Error(cmp.Or(invalid["mcp.json"], unread))}
+	list := mcpList{Servers: []mcpRow{}, Error: a.language().Error(cmp.Or(invalid["mcp.json"], unread))}
 	a.mcpMu.Lock()
 	defer a.mcpMu.Unlock()
 	for _, name := range slices.Sorted(maps.Keys(servers)) {
@@ -74,7 +79,7 @@ func (a *consoleAPI) listMCP(*http.Request) (any, error) {
 			list.Servers = append(list.Servers, mcpRow{Name: name, On: on(name), State: "err", Detail: strings.Replace(a.language().Error(invalid[name]), filepath.Join(dir, "mcp.json"), "mcp.json", 1)})
 		}
 	}
-	return list, nil
+	return list
 }
 
 func (a *consoleAPI) mcpRow(name string, s config.MCPServer) mcpRow {
@@ -83,8 +88,10 @@ func (a *consoleAPI) mcpRow(name string, s config.MCPServer) mcpRow {
 		row.Token = mask
 	}
 	row.Env = map[string]string{}
-	for k := range s.Env {
-		row.Env[k] = mask
+	for k, v := range s.Env {
+		if row.Env[k] = v; v != "" {
+			row.Env[k] = mask
+		}
 	}
 	test, tested := a.mcpTests[name]
 	tested = tested && launch(test.server) == launch(s)
@@ -292,7 +299,13 @@ func (a *consoleAPI) turnMCP(r *http.Request) (any, error) {
 }
 
 func (a *consoleAPI) deleteMCP(r *http.Request) (any, error) {
-	name := r.PathValue("name")
+	if err := a.removeMCP(r.Context(), r.PathValue("name")); err != nil {
+		return nil, err
+	}
+	return okResult(nil)
+}
+
+func (a *consoleAPI) removeMCP(ctx context.Context, name string) error {
 	a.mcpMu.Lock()
 	path, top, servers, err := a.readMCPFile()
 	if _, ok := servers[name]; err == nil && !ok {
@@ -309,10 +322,10 @@ func (a *consoleAPI) deleteMCP(r *http.Request) (any, error) {
 	}
 	a.mcpMu.Unlock()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	a.settingsChanged()
-	return okResult(config.RemoveMCPLogin(r.Context(), a.profile, name))
+	return clientError(config.RemoveMCPLogin(ctx, a.profile, name))
 }
 
 type mcpTestResult struct {

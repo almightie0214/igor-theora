@@ -2,7 +2,7 @@
 .s-text {text-decoration:none}
 /* settings: one fixed-size modal over the current screen; switching sections never resizes it, only the section scrolls */
 .set-dlg.astryx-dialog {width:min(920px,calc(100vw - 48px));height:min(720px,calc(100dvh - 48px));max-width:none;max-height:none;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--raised);color:var(--ink);box-shadow:0 16px 48px rgb(0 0 0/.22);overflow:hidden;font:13px/1.5 var(--sans)}
-.set-dlg > div {display:grid;grid-template-columns:184px minmax(0,1fr);height:100%;min-height:0}
+.set-dlg > :first-child {display:grid;grid-template-columns:184px minmax(0,1fr);height:100%;min-height:0}
 .set-dlg::backdrop {background:rgb(0 0 0/.32)}
 .set-side {background:var(--bg);border-right:1px solid var(--line);padding:12px 8px;display:flex;flex-direction:column;gap:2px;min-height:0}
 .set-find {display:flex;align-items:center;gap:6px;height:32px;margin:0 0 6px;padding:0 8px;border-radius:6px;background:var(--hover);flex:none}
@@ -25,7 +25,7 @@
 .set-pane > .s-head:first-child, .set-pane > :first-child > .s-head:first-child {padding-right:32px}
 @media (max-width:759.98px) {
   .set-dlg.astryx-dialog {width:100vw;height:100dvh;border-radius:0;border:0}
-  .set-dlg > div {grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
+  .set-dlg > :first-child {grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
   .set-side {flex-direction:row;overflow-x:auto;scrollbar-width:none;border-right:0;border-bottom:1px solid var(--line);padding:8px;margin-right:48px}
   .set-find {flex:1;margin:0}
   .set-side > .ib {flex:none}

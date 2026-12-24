@@ -35,11 +35,11 @@ func (a *consoleAPI) problemRoutes(mux *http.ServeMux) {
 }
 
 // unreadSettings reads each file of settings, as those who use it do. One that is not there gives the first values.
-func (a *consoleAPI) unreadSettings() []unreadFile {
+func (a *consoleAPI) unreadSettings() (all int, files []unreadFile) {
 	folder := filepath.Join(a.home, "config")
 	secrets, _ := config.SecretsDir(a.profile)
-	files := []unreadFile{}
-	for _, file := range []struct {
+	files = []unreadFile{}
+	settings := []struct {
 		folder, name string
 		read         func() error
 	}{
@@ -49,12 +49,13 @@ func (a *consoleAPI) unreadSettings() []unreadFile {
 		{folder, "turned-on.json", func() error { _, err := config.IsTurnedOn(a.home, config.MCPKind); return err }},
 		{secrets, "mcp.json", func() error { _, errs := config.LoadMCP(a.profile); return errs["mcp.json"] }},
 		{folder, "desktop.json", func() error { _, err := config.ReadDesktop(a.home); return err }},
-	} {
+	}
+	for _, file := range settings {
 		if err := file.read(); err != nil {
 			files = append(files, unreadFile{file.name, filepath.Join(file.folder, file.name), a.language().Error(err)})
 		}
 	}
-	return files
+	return len(settings), files
 }
 
 func (a *consoleAPI) readModelSettings() error {
@@ -70,7 +71,7 @@ func (a *consoleAPI) readModelSettings() error {
 
 // problems is what the person should mend: files of settings that cannot be read, and a disk that is nearly full.
 func (a *consoleAPI) problems(r *http.Request) (any, error) {
-	files := a.unreadSettings()
+	_, files := a.unreadSettings()
 	if !slices.ContainsFunc(files, func(f unreadFile) bool { return f.Name == "theora.json" }) {
 		if err := a.rebindMended(); err != nil {
 			return nil, err
@@ -106,7 +107,7 @@ func (a *consoleAPI) revealUnread(r *http.Request) (any, error) {
 	if err := decode(r, &body, 1<<20); err != nil {
 		return nil, err
 	}
-	files := a.unreadSettings()
+	_, files := a.unreadSettings()
 	i := slices.IndexFunc(files, func(f unreadFile) bool { return f.Name == body.Name })
 	if i < 0 {
 		return nil, &apiError{http.StatusNotFound, lang.Errorf("읽지 못한 설정 파일이 아님: %s", body.Name)}

@@ -1,0 +1,193 @@
+package theora
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/sandbox"
+)
+
+// check is one thing that Theora needs. Value is what there is, and Problem why the person should mend it.
+type check struct {
+	Name    string `json:"name"`
+	title   string
+	Value   string `json:"value,omitempty"`
+	Problem string `json:"problem,omitempty"`
+	// Mend is what the Windows app can do for the sandbox: register or profile.
+	Mend string   `json:"mend,omitempty"`
+	more []string // what else the report says
+	own  []string // names of the person, which the report hides
+}
+
+func (a *consoleAPI) stateRoutes(mux *http.ServeMux) {
+	for route, fn := range map[string]endpoint{
+		"GET /api/checks":                 func(r *http.Request) (any, error) { return a.checks(r.Context()), nil },
+		"GET /api/report":                 a.report,
+		"GET /api/space/{part}":           a.space,
+		"POST /api/settings/reveal":       a.revealSettings,
+		"GET /api/settings/moved":         a.exportSettings,
+		"POST /api/settings/moved/look":   a.lookAtSettings,
+		"POST /api/settings/moved":        a.whenReady(a.importSettings),
+		"POST /api/settings/moved/return": a.whenReady(a.returnSettings),
+	} {
+		mux.HandleFunc(route, a.jsonHandler(fn))
+	}
+}
+
+func (a *consoleAPI) revealSettings(r *http.Request) (any, error) {
+	if err := a.onThisPC(r); err != nil {
+		return nil, err
+	}
+	return okResult(openFolder(filepath.Join(a.home, "config")))
+}
+
+// checks looks at everything at once. Nothing is connected or started for it but the programs that tell their version.
+func (a *consoleAPI) checks(ctx context.Context) []check {
+	l := a.language()
+	list := []check{
+		{Name: "files", title: l.Say("설정 파일")}, {Name: "sandbox", title: l.Say("샌드박스")}, {Name: "git", title: "Git"}, {Name: "node", title: "Node.js"},
+		{Name: "accounts", title: l.Say("계정")}, {Name: "mcp", title: "MCP"}, {Name: "space", title: l.Say("여유 공간")},
+	}
+	look := []func(context.Context, *check) error{a.checkFiles, checkSandbox, checkGit, checkNode, a.checkAccounts, a.checkMCP, a.checkSpace}
+	var group sync.WaitGroup
+	for i := range list {
+		group.Go(func() {
+			if err := look[i](ctx, &list[i]); err != nil {
+				list[i].Problem = l.Error(err)
+			}
+		})
+	}
+	group.Wait()
+	return list
+}
+
+func (a *consoleAPI) checkFiles(_ context.Context, c *check) error {
+	files, unread := a.unreadSettings()
+	c.Value = a.language().Say("%d개", files)
+	names := make([]string, len(unread))
+	for i, f := range unread {
+		names[i], c.more = f.Name, append(c.more, f.Reason)
+	}
+	if len(names) > 0 {
+		return lang.Errorf("%s · 읽지 못함", strings.Join(names, ", "))
+	}
+	return nil
+}
+
+func checkSandbox(ctx context.Context, c *check) error {
+	version, err := sandbox.Check(ctx)
+	if version != "" {
+		c.Value = "srt " + version
+	}
+	if broken, ok := errors.AsType[*sandbox.Broken](err); ok {
+		c.Mend = broken.Mend
+	}
+	return err
+}
+
+var versionNumber = regexp.MustCompile(`[0-9]+(?:\.[0-9]+)+`)
+
+func programVersion(ctx context.Context, exe string) (string, error) {
+	cmd := gitops.Command(ctx, exe, "--version")
+	cmd.Dir = os.TempDir() // outside of any repository
+	out, err := cmd.Output()
+	return versionNumber.FindString(string(out)), err
+}
+
+func checkGit(ctx context.Context, c *check) error {
+	exe, err := gitops.Executable()
+	if err == nil {
+		c.Value, err = programVersion(ctx, exe)
+	}
+	return err
+}
+
+func checkNode(ctx context.Context, c *check) (err error) {
+	c.Value, err = programVersion(ctx, sandbox.NodePath())
+	return err
+}
+
+func (a *consoleAPI) checkAccounts(ctx context.Context, c *check) error {
+	list, err := consoleAccounts(ctx, a.home, a.profile, a.db)
+	if err != nil {
+		return err
+	}
+	l, n, broken := a.language(), 0, []string{}
+	for _, account := range list.Accounts {
+		if account.Account != "" {
+			n++
+		}
+		name := account.Provider
+		for _, p := range list.Providers {
+			if p.ID == account.Provider {
+				name = p.Name
+			}
+		}
+		if own := cmp.Or(account.Name, account.Email); own != "" {
+			name += " " + own
+			c.own = append(c.own, own)
+		}
+		switch {
+		case account.AuthError != "" && strings.HasPrefix(account.Provider, "acp:"):
+			broken, c.more = append(broken, name+" "+l.Say("연결 실패")), append(c.more, account.AuthError)
+		case account.AuthError != "":
+			broken, c.more = append(broken, l.Say("%s 인증 파일 오류", name)), append(c.more, account.AuthError)
+		case !account.LoggedIn || account.Rejection != nil:
+			broken = append(broken, l.Say("%s 로그인 필요", name))
+			if account.Rejection != nil {
+				c.more = append(c.more, account.Rejection.Reason)
+			}
+		}
+	}
+	c.Value = l.Say("%d개", n)
+	c.Problem = strings.Join(broken, ", ")
+	return nil
+}
+
+// checkMCP tells of the last connection to each server that is on.
+func (a *consoleAPI) checkMCP(_ context.Context, c *check) error {
+	l, list := a.language(), a.readMCP()
+	n, broken := 0, []string{}
+	for _, row := range list.Servers {
+		if !row.On {
+			continue
+		}
+		n++
+		if words := map[string]string{"fail": l.Say("연결 실패"), "err": l.Say("쓸 수 없는 항목"), "login": l.Say("로그인 필요"), "relogin": l.Say("다시 로그인 필요")}[row.State]; words != "" {
+			broken = append(broken, row.Name+" "+words)
+			if row.Detail != "" {
+				c.more = append(c.more, row.Name+": "+row.Detail)
+			}
+		}
+	}
+	c.Value = l.Say("%d개", n)
+	c.Problem = cmp.Or(list.Error, strings.Join(broken, ", "))
+	return nil
+}
+
+func (a *consoleAPI) checkSpace(_ context.Context, c *check) error {
+	free, err := fileio.FreeSpace(a.home)
+	if err != nil {
+		return err
+	}
+	size := fmt.Sprintf("%.1fGB", float64(free)/(1<<30))
+	if free >= 10<<30 {
+		size = fmt.Sprintf("%dGB", free>>30)
+	}
+	c.Value = size
+	if free < lowSpace {
+		c.Problem = size
+	}
+	return nil
+}

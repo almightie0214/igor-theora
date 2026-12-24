@@ -264,7 +264,7 @@ func (d *desktop) render() {
 	}
 	auto, err := d.startup(nil)
 	helper, problem := config.AdminProgram("theora-admin.exe")
-	state := map[string]any{"maximised": d.window.IsMaximised(), "connectionError": d.connectionError, "quit": d.settings.QuitOnClose, "startup": auto, "errors": d.errors, "helper": helper, "repairing": d.repairing, "registration": d.registration}
+	state := map[string]any{"maximised": d.window.IsMaximised(), "connectionError": d.connectionError, "quit": d.settings.QuitOnClose, "startup": auto, "errors": d.errors, "helper": helper, "repairing": d.repairing}
 	state["portNotice"] = d.portNotice
 	state["hotkey"], state["hotkeyError"] = hotkeyOf(d.settings), d.hotkeyError
 	if err != nil {
@@ -348,8 +348,6 @@ func (d *desktop) command(msg string) {
 			d.report(err)
 		}
 		d.render()
-	case "sandbox-status":
-		d.checkRegistration()
 	case "register", "profile":
 		d.repair(msg)
 	default:
@@ -391,16 +389,6 @@ func (d *desktop) seenError(raw string) {
 	d.render()
 }
 
-func (d *desktop) checkRegistration() {
-	go func() {
-		err := sandbox.CheckRegistration(d.app.Context())
-		d.post(func() {
-			d.registration = d.language().Error(err)
-			d.render()
-		})
-	}()
-}
-
 func (d *desktop) repair(action string) {
 	if d.repairing != "" {
 		return
@@ -411,7 +399,6 @@ func (d *desktop) repair(action string) {
 		err := sandbox.RepairRegistration(d.app.Context(), d.home, action == "profile")
 		d.post(func() {
 			d.repairing = ""
-			d.checkRegistration()
 			if err != nil {
 				d.addError(d.language().Error(err))
 			}

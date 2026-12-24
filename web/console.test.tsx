@@ -162,7 +162,7 @@ it('좌하단 메뉴에서 남은 비율을 보고 계정 구역을 열어 순�
   ;(await button('한도 다시 조회')).click()
   await element('.quota-panel .acct [role="alert"]','한도 조회 실패 · 401')
   expect(quotas.mock.calls[0][0].method).toBe('POST')
-  expect(document.querySelectorAll('[role="menuitem"]')).toHaveLength(10)
+  expect(document.querySelectorAll('[role="menuitem"]')).toHaveLength(11)
   await element('[role="menuitem"]','토큰 분석')
   expect(location.pathname).toBe('/')
   ;(await element('[role="menu"] [role="menuitem"]','계정')).click()
@@ -1423,7 +1423,7 @@ it('프로젝트 없이 새 대화를 시작하고, Windows 앱에서는 시스�
     // With no project yet, a new conversation starts without one.
     const ctx = await element('button.ctx','플레이그라운드')
     window.chrome = {...original, webview:{postMessage: message => sent.push(message)}}
-    window.theoraDesktop = {quit:false, startup:false, repairing:'', helper:'', registration: '', hotkey: '', connectionError:''}
+    window.theoraDesktop = {quit:false, startup:false, repairing:'', helper:'', hotkey: '', connectionError:''}
     window.dispatchEvent(new Event('theora-desktop'))
     ctx.click()
     ;(await element('[role=option]', '다른 폴더 열기…')).click()
@@ -1589,7 +1589,7 @@ it('폴더 권한 알림에서 승인과 처리 중 상태를 보이고 하위 �
   await visible('.notice code', 'X:\\repo')
   await visible('.notice', '권한 목록을 바꿀 권리를 줍니다.')
   await visible('.notice', '관리자 승인이 필요합니다.')
-  const desktop = {quit:false, startup:false, repairing:'', registration: '', hotkey: '', connectionError:'', helper:''}
+  const desktop = {quit:false, startup:false, repairing:'', hotkey: '', connectionError:'', helper:''}
   try {
     window.theoraDesktop = {...desktop, helperError:'설치 프로그램을 다시 실행하세요'}
     window.dispatchEvent(new Event('theora-desktop'))

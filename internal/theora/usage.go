@@ -181,11 +181,12 @@ func (a *consoleAPI) savePrice(r *http.Request) (any, error) {
 	if body.Price != nil {
 		body.Price.Date = time.Now().Format(time.DateOnly)
 	}
+	return okResult(a.putPrice(body.Provider+"/"+body.Model, body.Price))
+}
+
+func (a *consoleAPI) putPrice(name string, price *config.Price) error {
 	a.rolesMu.Lock()
 	defer a.rolesMu.Unlock()
-	if err := config.SavePrice(a.home, body.Provider+"/"+body.Model, body.Price); err != nil {
-		return nil, clientError(err)
-	}
-	a.settingsChanged()
-	return okResult(nil)
+	defer a.settingsChanged()
+	return config.SavePrice(a.home, name, price)
 }

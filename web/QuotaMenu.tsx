@@ -8,7 +8,7 @@ import { say } from './text'
 import { problemLines, type Problems } from './Problems'
 import { toast } from './Toast'
 
-const sectionIcons: Record<Section, Parameters<typeof Icon>[0]['name']> = {accounts:'user', models:'cube', permissions:'shield', memory:'book', mcp:'plug', skills:'puzzle', tokens:'chart', notify:'bell', general:'sliders'}
+const sectionIcons: Record<Section, Parameters<typeof Icon>[0]['name']> = {accounts:'user', models:'cube', permissions:'shield', memory:'book', mcp:'plug', skills:'puzzle', tokens:'chart', notify:'bell', general:'sliders', state:'progress'}
 
 /** The quota panel shares the settings menu's lifetime but scrolls independently. */
 export function QuotaMenu({accounts, providers, problems: found, navigate}: {accounts: Account[]; providers: AccountProvider[]; problems?: Problems; navigate: (path: string) => void}) {
@@ -47,7 +47,7 @@ export function QuotaMenu({accounts, providers, problems: found, navigate}: {acc
   const groups = [...new Set(limited.map(q => q.a.provider))]
   // The button marks only what a person must fix; a spent limit needs nothing, as roles move to their next model.
   const mend = problemLines(found)
-  const problems = [...mend.map(([told]) => told), ...accounts.flatMap(a => a.auth_error ? [say('{name} 인증 파일 오류', {name: accountName(a)})] : !a.logged_in ? [say('{name} 로그인 없음', {name: names[a.provider] || a.provider})] : [])]
+  const problems = [...mend.map(([told]) => told), ...accounts.flatMap(a => a.auth_error ? [a.provider.startsWith('acp:') ? accountName(a) + ' ' + say('연결 실패') : say('{name} 인증 파일 오류', {name: accountName(a)})] : !a.logged_in ? [say('{name} 로그인 없음', {name: names[a.provider] || a.provider})] : [])]
   return <div className="quota-menu">
     <button ref={button} className="srow quota" aria-haspopup="menu" aria-expanded={open} title={problems.join(' · ') || say('설정')} onClick={() => setOpen(!open)}>
       <Icon name="gear"/>{say('설정')}
