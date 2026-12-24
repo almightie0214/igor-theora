@@ -126,6 +126,7 @@ func (a *consoleAPI) routes() http.Handler {
 		"POST /api/models/used/refresh": a.refreshUsedModels,
 		"GET /api/mcp":                  a.listMCP,
 		"PUT /api/mcp/{name}":           a.whenReady(a.saveMCP),
+		"PUT /api/mcp/{name}/on":        a.turnMCP,
 		"DELETE /api/mcp/{name}":        a.whenReady(a.deleteMCP),
 		"POST /api/mcp/test":            a.testMCP,
 		"POST /api/mcp/import":          a.importMCP,

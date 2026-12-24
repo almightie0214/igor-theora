@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -294,9 +295,11 @@ func WriteJSON(t *testing.T, path string, v any) {
 	Write(t, path, string(data))
 }
 
-func WriteMCPServers(t *testing.T, profile string, servers map[string]config.MCPServer) {
+// WriteMCPServers saves servers that the person has turned on.
+func WriteMCPServers(t *testing.T, home, profile string, servers map[string]config.MCPServer) {
 	t.Helper()
 	WriteJSON(t, filepath.Join(profile, ".theora", "secrets", "mcp.json"), map[string]any{"servers": servers})
+	WriteJSON(t, filepath.Join(home, "config", "turned-on.json"), map[string]any{"mcp": slices.Sorted(maps.Keys(servers))})
 }
 
 // RemoveInstallation unlinks the built files by name before removing the seed repository.

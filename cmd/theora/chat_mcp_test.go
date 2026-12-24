@@ -47,7 +47,7 @@ func main() {
 }
 `
 
-func chatInstallDesk(t *testing.T, profile string) {
+func chatInstallDesk(t *testing.T, home, profile string) {
 	t.Helper()
 	dir := testdir.New(t)
 	script := filepath.Join(dir, "desk.go")
@@ -58,7 +58,7 @@ func chatInstallDesk(t *testing.T, profile string) {
 		t.Fatalf("build desk service: %s: %v", out, err)
 	}
 	servers := map[string]config.MCPServer{"desk": {Command: []string{desk, filepath.Join(dir, "reservation.txt")}}}
-	testdir.WriteMCPServers(t, profile, servers)
+	testdir.WriteMCPServers(t, home, profile, servers)
 }
 
 // Behavior 12: an external MCP tool answers the question, and a failed reading after a write prompts verification.
@@ -66,7 +66,7 @@ func TestSRTChatExternalMCP(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	home, profile := configuredHome(t)
-	chatInstallDesk(t, profile)
+	chatInstallDesk(t, home, profile)
 	const lookup = "Which desk handles collections?"
 	const reserve = "Reserve a collection slot."
 	lookupCall := testdir.Call("mcp__desk__lookup", "question", lookup)
@@ -116,7 +116,7 @@ func TestSRTChatExternalMCP(t *testing.T) {
 }
 
 // installDeskHTTP forwards each stdio MCP message to the local HTTP fixture.
-func installDeskHTTP(t *testing.T, profile string) <-chan string {
+func installDeskHTTP(t *testing.T, home, profile string) <-chan string {
 	t.Helper()
 	calls := make(chan string, 32)
 	server := testdir.Server(t, deskRPC(t, calls))
@@ -126,7 +126,7 @@ for await (const line of createInterface({input:process.stdin})) {
  const r=await fetch(process.argv[2],{method:'POST',body:line});
  if(r.status!==204) process.stdout.write(await r.text());
 }`)
-	testdir.WriteMCPServers(t, profile, map[string]config.MCPServer{"desk": {External: new(false), Command: []string{"node", script, server}}})
+	testdir.WriteMCPServers(t, home, profile, map[string]config.MCPServer{"desk": {External: new(false), Command: []string{"node", script, server}}})
 	return calls
 }
 
@@ -148,7 +148,7 @@ func checkMCPAction(t *testing.T, requested bool) {
 	roles := allRoles(modelTarget("openai", "chat"))
 	roles.Judge = []config.Target{modelTarget("openai", "judge")}
 	writeSettings(t, home, roles)
-	calls := installDeskHTTP(t, profile)
+	calls := installDeskHTTP(t, home, profile)
 	repo := projectRepo(t)
 	const fileText = "Reserve a slot for private-fixture."
 	testdir.Write(t, filepath.Join(repo, "notes.txt"), fileText)
@@ -208,7 +208,7 @@ func TestSRTConversationJudgeHearsPerson(t *testing.T) {
 			t.Errorf("judged by %q, %v", in.State.Request, err)
 		}
 	}))
-	installDeskHTTP(t, c.profile)
+	installDeskHTTP(t, c.home, c.profile)
 	c.path = c.createConversationWithMode(c.repo, word, "auto")
 	reserve := func(what, slot string) {
 		t.Helper()
@@ -226,7 +226,7 @@ func TestSRTChatMCPPermissionRules(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	home, profile := configuredHome(t)
-	installDeskHTTP(t, profile)
+	installDeskHTTP(t, home, profile)
 	rules := `[
  {"action":"mcp","effect":"allow","target":"desk"},
  {"action":"write","effect":"allow","target":"**"},

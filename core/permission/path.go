@@ -95,8 +95,9 @@ func (r *Rules) fileMatches(rule Rule, q request) bool {
 	return matchPath(glob, q.actual, false) || rule.Effect != "allow" && q.target != q.actual && matchPath(glob, q.target, false)
 }
 
+// conflict tells whether the rule lets pass what the lock does not. One that is as strict or stricter holds beside it.
 func (r *Rules) conflict(lock, rule Rule) bool {
-	if lock.Action != rule.Action || lock.Effect == rule.Effect {
+	if lock.Action != rule.Action || priority(rule.Effect) >= priority(lock.Effect) {
 		return false
 	}
 	if lock.Action == "theora" {

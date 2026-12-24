@@ -154,6 +154,8 @@ type live struct {
 	context       *session.ContextSize // after the last response of this session
 
 	exec *executor // published and retired under live.mu
+	// opened tells how each MCP server that the person did not take away since was opened, nil for a session that opens none.
+	opened map[string]string
 }
 
 func (e *Engine) SetProviders(chat func(config.ChatTarget) (session.Provider, error), reader, design session.Provider, checker judge.Checker, err error) {
@@ -435,38 +437,49 @@ func (e *Engine) startLocked(c store.Conversation, branch string) {
 		err := l.run(ctx, branch)
 		e.mu.Lock()
 		defer e.mu.Unlock()
-		if errors.Is(context.Cause(ctx), errSessionEnd) {
-			err = errSessionEnd
+		if cause := context.Cause(ctx); errors.Is(cause, errSessionEnd) || errors.Is(cause, errSessionAnew) {
+			err = cause
 		}
-		over := e.ctx.Err() != nil || errors.Is(err, errSessionEnd)
-		l.mu.Lock()
-		if e.ctx.Err() != nil && !l.idle {
-			err = errConsoleOff
-		}
-		// A turn that failed can go on, and then hears of the leave it has not heard of.
-		if failed := l.Store.EndLeave(l.c.ID, over); failed != nil {
-			e.Report(lang.Textf("쓰지 않은 허락을 끝내지 못함"), failed)
-		}
-		if !over && l.turnEnded(false) {
-			e.wg.Go(func() { e.left(e.ctx, c, l.touched()) })
-		}
-		if over && !errors.Is(err, errConsoleOff) {
-			l.status("idle", "기다림")
-		} else {
-			l.status("error", e.language().Error(err), failureOf(err))
-		}
-		l.mu.Unlock()
+		anew := errors.Is(err, errSessionAnew) && e.ctx.Err() == nil // It took words that it answers nowhere, and rested before.
+		l.ended(err, anew)
 		delete(e.active, c.ID)
 		cancel(nil)
-		if e.ctx.Err() != nil || !l.posted || errors.Is(err, errSessionEnd) {
-			return
-		}
 		// A word sent to a session that then ended is answered by a new one.
-		if words, err := e.Store.PendingWords(c.ID); err != nil || len(words) > 0 {
+		if e.ctx.Err() == nil && !errors.Is(err, errSessionEnd) && (anew || l.wordsWait()) {
 			c.Mode, c.Planning, c.Model = l.mode, l.planning, l.model
 			e.wakeLocked(c)
 		}
 	})
+}
+
+// ended records how the session ended. Callers hold the engine's lock.
+func (l *live) ended(err error, anew bool) {
+	over := l.ctx.Err() != nil || errors.Is(err, errSessionEnd)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.ctx.Err() != nil && !l.idle {
+		err = errConsoleOff
+	}
+	// A turn that failed can go on, and then hears of the leave it has not heard of.
+	if failed := l.Store.EndLeave(l.c.ID, over); failed != nil {
+		l.Report(lang.Textf("쓰지 않은 허락을 끝내지 못함"), failed)
+	}
+	if !over && !anew && l.turnEnded(false) {
+		l.wg.Go(func() { l.left(l.ctx, l.c, l.touched()) })
+	}
+	if (over || anew) && !errors.Is(err, errConsoleOff) {
+		l.status("idle", "기다림")
+	} else {
+		l.status("error", l.language().Error(err), failureOf(err))
+	}
+}
+
+func (l *live) wordsWait() bool {
+	if !l.posted {
+		return false
+	}
+	words, err := l.Store.PendingWords(l.c.ID)
+	return err != nil || len(words) > 0
 }
 
 // status records what the session does now. One that already rests records no rest again: nothing happened. The caller
@@ -568,12 +581,26 @@ func (l *live) configure(ctx context.Context, branch string, worker *executor, s
 		s.Tools.Missing = l.notOnSide
 		return nil
 	}
-	servers, warnings := config.LoadMCP(l.Profile)
+	l.mu.Lock()
+	servers, warnings := config.MCPTurnedOn(l.Home, l.Profile)
+	l.opened = map[string]string{}
+	for name, s := range servers {
+		l.opened[name] = s.Key()
+	}
+	l.mu.Unlock()
 	for name, problem := range warnings {
 		s.Brief += "\nMCP " + name + ": " + problem.Error()
 	}
 	s.Tools.MCP = servers
-	s.Tools.CheckMCP = func(name string, opened config.MCPServer) error { return config.CheckMCP(l.Profile, name, opened) }
+	s.Tools.CheckMCP = func(name string, opened config.MCPServer) error {
+		err := config.CheckMCP(l.Home, l.Profile, name, opened)
+		if errors.Is(err, config.ErrMCPWithdrawn) { // The session closes it, and does not open it again.
+			l.mu.Lock()
+			delete(l.opened, name)
+			l.mu.Unlock()
+		}
+		return err
+	}
 	return nil
 }
 

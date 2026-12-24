@@ -418,9 +418,10 @@ func TestSRTChatMCPSettings(t *testing.T) {
 			}
 		})
 	}
-	lookup := testdir.Call("mcp__desk__lookup")
+	lookup, again := testdir.Call("mcp__desk__lookup"), testdir.Call("mcp__desk__lookup")
 	c := startConsole(t, home, profile, testdir.ModelServer(t, testdir.Steps(offered(true, false), offered(true, true), offered(false, false),
-		testdir.Fixed(testdir.Reply(lookup)), chatToolReply(t, lookup.CallID, testdir.Text("Gone."), "지우거나 고쳐"))))
+		testdir.Fixed(testdir.Reply(lookup)), chatToolReply(t, lookup.CallID, testdir.Text("Gone."), "끄거나 지우거나"),
+		testdir.Fixed(testdir.Reply(again)), chatToolReply(t, again.CallID, testdir.Text("Back.")))))
 	c.waitCleanup()
 	s := &chatSession{testConsole: c, events: c.events(t.Context(), "")}
 	path := filepath.Join(profile, ".theora", "secrets", "mcp.json")
@@ -439,10 +440,10 @@ func TestSRTChatMCPSettings(t *testing.T) {
 		func() {
 			c.call("PUT", "/api/mcp/desk", map[string]any{"from": "desk", "url": desk, "external": false}, 200)
 		},
-		func() { c.call("DELETE", "/api/mcp/desk", nil, 200) },
+		func() { c.call("PUT", "/api/mcp/desk/on", map[string]bool{"on": false}, 200) },
 	} {
 		change()
-		if servers := readMCPFile(t, path); (servers["desk"] != nil) != (i < 2) || i == 0 && servers["desk"]["tools"] == nil || i == 1 && servers["desk"]["tools"] != nil {
+		if servers := readMCPFile(t, path); servers["desk"] == nil || i == 0 && servers["desk"]["tools"] == nil || i == 1 && servers["desk"]["tools"] != nil {
 			t.Fatalf("mcp.json after change %d: %v", i, servers)
 		}
 		question := fmt.Sprintf("Hello %d", i)
@@ -457,7 +458,24 @@ func TestSRTChatMCPSettings(t *testing.T) {
 	s.chatFinish("Look up")
 	select {
 	case name := <-calls:
-		t.Fatalf("the removed server got %s", name)
+		t.Fatalf("the server that is off got %s", name)
 	default:
+	}
+	// The conversation that has it open calls it again from the next word on.
+	c.call("PUT", "/api/mcp/desk/on", map[string]bool{"on": true}, 200)
+	s.sendMessage(open, "Look up again")
+	var card string
+	waitConsole(t, s.events, "MCP permission", func() bool {
+		if p := s.view(open).Pending; p != nil {
+			card = p.ID
+		}
+		return card != ""
+	})
+	s.call("POST", open+"/asks/"+card, map[string]string{"decision": "allow_once"}, 200)
+	s.chatFinish("Look up again")
+	select {
+	case <-calls:
+	default:
+		t.Fatal("the server that is on again got no call")
 	}
 }

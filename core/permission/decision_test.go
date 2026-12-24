@@ -30,10 +30,14 @@ func TestPermissionDecisions(t *testing.T) {
 		{Action: "web", Target: "docs.test", Effect: "allow"},
 		{Action: "web", Target: "ask.docs.test", Effect: "ask"},
 		{Action: "web", Target: "github.com", Effect: "ask"},
+		{Action: "write", Target: filepath.Join(home, "plugins", "kept", "**"), Effect: "deny"},
 	} {
 		if err := rules.Add(r); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := rules.Add(permission.Rule{Action: "read", Target: filepath.Join(home, "archive", "**"), Effect: "allow"}); err == nil {
+		t.Error("a rule loosened one that always applies")
 	}
 	type example struct{ mode, action, target, want string }
 	cases := []example{
@@ -51,6 +55,9 @@ func TestPermissionDecisions(t *testing.T) {
 		{"auto", "write", filepath.Join(home, "projects", "book", "memory.md"), "judge"},
 		{"full", "write", filepath.Join(home, "config", "new.json"), "deny"},
 		{"full", "write", filepath.Join(home, "memory", "user.md"), "judge"},
+		{"full", "write", filepath.Join(home, "skills", "notes", "SKILL.md"), "ask"},
+		{"auto", "write", filepath.Join(home, "plugins", "kit", "hooks", "hooks.json"), "ask"},
+		{"full", "write", filepath.Join(home, "plugins", "kept", "plugin.json"), "deny"},
 		{"full", "write", ".git/config", "ask"},
 		{"auto", "write", ".git/hooks/example", "ask"},
 		{"default", "theora", "task_stop", "allow"},

@@ -142,13 +142,13 @@ func LoadMCP(profile string) (map[string]MCPServer, map[string]error) {
 }
 
 // ErrMCPWithdrawn: the person took away a server that a session has open.
-var ErrMCPWithdrawn = lang.Errorf("사람이 이 서버를 지우거나 고쳐 더 부를 수 없음")
+var ErrMCPWithdrawn = lang.Errorf("사람이 이 서버를 끄거나 지우거나 고쳐 더 부를 수 없음")
 
 // CheckMCP tells why a session may not call a server it opened. Whatever the person changed of the entry may be what
 // keeps the model from something, so a changed one is as good as gone until a session opens it anew.
-func CheckMCP(profile, name string, opened MCPServer) error {
-	servers, problems := LoadMCP(profile)
-	if err := cmp.Or(problems["mcp.json"], problems[name]); err != nil {
+func CheckMCP(home, profile, name string, opened MCPServer) error {
+	servers, problems := MCPTurnedOn(home, profile)
+	if err := cmp.Or(problems["turned-on.json"], problems["mcp.json"], problems[name]); err != nil {
 		return err
 	}
 	now, ok := servers[name]
@@ -157,6 +157,15 @@ func CheckMCP(profile, name string, opened MCPServer) error {
 		return ErrMCPWithdrawn
 	}
 	return nil
+}
+
+// Key tells one way to open a server from another: what the person wrote of it, and the login if it still holds.
+func (s MCPServer) Key() string {
+	data, _ := json.Marshal(s)
+	if s.Login != nil && s.Login.LoggedIn() {
+		return string(data) + s.Login.ClientID
+	}
+	return string(data)
 }
 
 func decodeServer(raw json.RawMessage, s *MCPServer) error {

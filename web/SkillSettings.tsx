@@ -166,7 +166,7 @@ export function SkillSettings({version}: {version: number}) {
     {error && <div className="banner err" role="alert">{error}</div>}
     {notes.map(n => <div className="banner" role="status" key={n}><span className="bt">{n}</span></div>)}
     {data && !data.skills.length && !data.plugins.length && <p className="dim">{say('설치된 스킬과 플러그인이 없습니다.')}</p>}
-    {rows.map(item => <div className="s-row krow" key={item.kind + ':' + item.name}>
+    {rows.map(item => <div className={'s-row krow' + (item.on ? '' : ' off')} key={item.kind + ':' + item.name}>
       <div className="kmain">
         <div className="kname">{item.name}</div>
         {item.description && <div className="kdesc" title={item.description}>{item.description}</div>}

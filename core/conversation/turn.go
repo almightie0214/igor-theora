@@ -17,7 +17,11 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-var errSessionEnd = lang.Errorf("대화 세션 끝내기")
+var (
+	errSessionEnd = lang.Errorf("대화 세션 끝내기")
+	// errSessionAnew ends a session for another that opens the MCP servers the person has now.
+	errSessionAnew = lang.Errorf("대화 세션 다시 열기")
+)
 
 func turnPath(dir, name string) string {
 	return filepath.Join(dir, "turns.git", "turns", name+".json")

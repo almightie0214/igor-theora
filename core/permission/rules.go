@@ -42,10 +42,13 @@ type Decision struct {
 func (r *Rule) decision() Decision {
 	d := Decision{Effect: r.Effect, Rule: r, Fixed: r.Locked}
 	if r.Locked && r.Effect == "ask" {
-		if r.Action == "write" {
-			d.Reason = lang.Textf("Git 설정이나 훅을 바꿀 수 있는 경로")
-		} else {
+		switch {
+		case r.Action != "write":
 			d.Reason = lang.Textf("Task 등록에는 승인이 필요함")
+		case strings.HasPrefix(r.Target, gitTarget):
+			d.Reason = lang.Textf("Git 설정이나 훅을 바꿀 수 있는 경로")
+		default:
+			d.Reason = lang.Textf("켜 두면 다음 대화부터 모델이 따르는 글과 명령")
 		}
 	}
 	return d
@@ -63,6 +66,9 @@ type Rules struct {
 	entries             []Rule
 	lockPaths           map[string]string
 }
+
+// gitTarget is the Git folder of any project.
+const gitTarget = "**/.git"
 
 func Load(home, profile string) (*Rules, error) {
 	secrets, err := config.SecretsDir(profile)
@@ -93,10 +99,13 @@ func Load(home, profile string) (*Rules, error) {
 	for _, place := range config.OwnPlaces(home) {
 		lock("deny", place, "write")
 	}
+	for _, kind := range []config.ItemKind{config.SkillKind, config.PluginKind} {
+		lock("ask", filepath.Join(kind.Dir(home), "**"), "write")
+	}
 	r.entries = append(r.entries, Rule{Action: "theora", Target: "task_add", Effect: "ask", Locked: true})
-	r.entries = append(r.entries, Rule{Action: "write", Target: "**/.git", Effect: "ask", Locked: true})
+	r.entries = append(r.entries, Rule{Action: "write", Target: gitTarget, Effect: "ask", Locked: true})
 	for _, entry := range gitEntries {
-		r.entries = append(r.entries, Rule{Action: "write", Target: "**/.git/**/" + entry, Effect: "ask", Locked: true})
+		r.entries = append(r.entries, Rule{Action: "write", Target: gitTarget + "/**/" + entry, Effect: "ask", Locked: true})
 	}
 	if err := r.loadFile(); err != nil {
 		return nil, err

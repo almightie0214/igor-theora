@@ -14,6 +14,7 @@ const files: Record<string, {sections: Section[]; told: string}> = {
   'console.json': {sections: ['general', 'notify'], told: say('화면 설정을 읽지 못했습니다. 화면은 처음 값으로 보이고, 대화 보관과 보관본 지우기는 멈췄습니다.')},
   'theora.json': {sections: ['models', 'tokens'], told: say('모델 설정을 읽지 못했습니다. 새 Task를 등록하지 않습니다.')},
   'permissions.json': {sections: ['permissions'], told: say('권한 규칙을 읽지 못했습니다. 도구 호출을 허락하지 않습니다.')},
+  'turned-on.json': {sections: ['skills', 'mcp'], told: say('켠 목록을 읽지 못했습니다. 스킬과 MCP 서버를 하나도 켜지 않습니다.')},
   'mcp.json': {sections: ['mcp'], told: say('MCP 서버를 읽지 못했습니다. 서버를 시작하지 않습니다.')},
   'desktop.json': {sections: ['general'], told: say('앱 설정을 읽지 못했습니다. 창 크기와 단축키는 처음 값이고, 바꿔도 저장하지 않습니다.')},
 }

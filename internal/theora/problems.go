@@ -46,6 +46,7 @@ func (a *consoleAPI) unreadSettings() []unreadFile {
 		{folder, "console.json", func() error { _, err := config.ReadConsole(a.home); return err }},
 		{folder, "theora.json", a.readModelSettings},
 		{folder, "permissions.json", func() error { _, err := permission.Load(a.home, a.profile); return err }},
+		{folder, "turned-on.json", func() error { _, err := config.IsTurnedOn(a.home, config.MCPKind); return err }},
 		{secrets, "mcp.json", func() error { _, errs := config.LoadMCP(a.profile); return errs["mcp.json"] }},
 		{folder, "desktop.json", func() error { _, err := config.ReadDesktop(a.home); return err }},
 	} {

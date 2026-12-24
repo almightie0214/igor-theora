@@ -1,6 +1,7 @@
 package theora
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -30,6 +31,7 @@ type mcpTest struct {
 
 type mcpRow struct {
 	Name     string            `json:"name"`
+	On       bool              `json:"on"` // The person lets sessions use it.
 	Command  []string          `json:"command,omitempty"`
 	Env      map[string]string `json:"env,omitempty"`
 	URL      string            `json:"url,omitempty"`
@@ -50,20 +52,23 @@ func launch(s config.MCPServer) string {
 
 func (a *consoleAPI) listMCP(*http.Request) (any, error) {
 	servers, invalid := config.LoadMCP(a.profile)
+	on, unread := config.IsTurnedOn(a.home, config.MCPKind)
 	list := struct {
 		Servers []mcpRow `json:"servers"`
 		Error   string   `json:"error,omitempty"`
-	}{Servers: []mcpRow{}, Error: a.language().Error(invalid["mcp.json"])}
+	}{Servers: []mcpRow{}, Error: a.language().Error(cmp.Or(invalid["mcp.json"], unread))}
 	a.mcpMu.Lock()
 	defer a.mcpMu.Unlock()
 	for _, name := range slices.Sorted(maps.Keys(servers)) {
-		list.Servers = append(list.Servers, a.mcpRow(name, servers[name]))
+		row := a.mcpRow(name, servers[name])
+		row.On = on(name)
+		list.Servers = append(list.Servers, row)
 	}
 	// Rows name the file the way the person knows it; the folder is always the profile's secrets.
 	dir, _ := config.SecretsDir(a.profile)
 	for _, name := range slices.Sorted(maps.Keys(invalid)) {
 		if name != "mcp.json" {
-			list.Servers = append(list.Servers, mcpRow{Name: name, State: "err", Detail: strings.Replace(a.language().Error(invalid[name]), filepath.Join(dir, "mcp.json"), "mcp.json", 1)})
+			list.Servers = append(list.Servers, mcpRow{Name: name, On: on(name), State: "err", Detail: strings.Replace(a.language().Error(invalid[name]), filepath.Join(dir, "mcp.json"), "mcp.json", 1)})
 		}
 	}
 	return list, nil
@@ -115,9 +120,11 @@ func (a *consoleAPI) probeState(p session.MCPProbe) (string, string) {
 	return "fail", strings.Join(append([]string{a.language().Error(p.Err)}, p.Stderr...), "\n")
 }
 
-// mcpEdit is a server from the console form. From names the saved entry it replaces.
+// mcpEdit is a server from the console form. From names the saved entry it replaces, which stays on or off. A new one is on
+// but for Off.
 type mcpEdit struct {
 	From string `json:"from,omitempty"`
+	Off  bool   `json:"off,omitempty"`
 	config.MCPServer
 }
 
@@ -207,6 +214,10 @@ func (a *consoleAPI) saveMCPEntry(name string, e mcpEdit) (config.MCPServer, err
 	if err != nil {
 		return config.MCPServer{}, err
 	}
+	on, err := config.IsTurnedOn(a.home, config.MCPKind)
+	if err != nil {
+		return config.MCPServer{}, clientError(err)
+	}
 	if _, taken := servers[name]; taken && e.From != name {
 		return config.MCPServer{}, &apiError{409, lang.Errorf("이름이 겹침 · %s", name)}
 	}
@@ -229,10 +240,38 @@ func (a *consoleAPI) saveMCPEntry(name string, e mcpEdit) (config.MCPServer, err
 	// A pending login was started for the old entry, so it stops before it can save.
 	a.stopMCPLogin(e.From)
 	a.stopMCPLogin(name)
+	turn := !e.Off
+	if e.From != "" {
+		turn = on(e.From)
+	}
 	if e.From != name {
 		delete(a.mcpTests, e.From)
+		err = config.SetTurnedOn(a.home, config.MCPKind, e.From, false)
 	}
-	return s, nil
+	return s, clientError(errors.Join(err, config.SetTurnedOn(a.home, config.MCPKind, name, turn)))
+}
+
+// turnMCP lets sessions use a server, or keeps it with its keys for later. One that sessions have open stops there at once.
+func (a *consoleAPI) turnMCP(r *http.Request) (any, error) {
+	var body struct {
+		On bool `json:"on"`
+	}
+	if err := decode(r, &body, 1<<10); err != nil {
+		return nil, err
+	}
+	name := r.PathValue("name")
+	a.mcpMu.Lock()
+	defer a.mcpMu.Unlock()
+	if _, _, servers, err := a.readMCPFile(); err != nil {
+		return nil, err
+	} else if _, ok := servers[name]; !ok {
+		return nil, &apiError{404, lang.Errorf("서버가 없음 · %s", name)}
+	}
+	if err := config.SetTurnedOn(a.home, config.MCPKind, name, body.On); err != nil {
+		return nil, clientError(err)
+	}
+	a.settingsChanged()
+	return okResult(nil)
 }
 
 func (a *consoleAPI) deleteMCP(r *http.Request) (any, error) {
@@ -249,6 +288,7 @@ func (a *consoleAPI) deleteMCP(r *http.Request) (any, error) {
 	if err == nil {
 		a.stopMCPLogin(name)
 		delete(a.mcpTests, name)
+		err = clientError(config.SetTurnedOn(a.home, config.MCPKind, name, false))
 	}
 	a.mcpMu.Unlock()
 	if err != nil {

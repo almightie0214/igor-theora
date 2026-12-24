@@ -119,7 +119,7 @@ func (a *consoleAPI) installFrom(ctx context.Context, stage, source, sub string)
 	if err := fileio.Rename(copied, filepath.Join(parent, name)); err != nil {
 		return installed{}, err
 	}
-	return installed{Kind: kind, Name: name, Skipped: skipped}, clientError(config.SetTurnedOff(a.home, kind, name, false))
+	return installed{Kind: kind, Name: name, Skipped: skipped}, clientError(config.SetTurnedOn(a.home, kind, name, true))
 }
 
 // resolveSource finds the folder to install: a local folder as it is, otherwise a shallow clone of the Git address.
@@ -276,7 +276,7 @@ func (a *consoleAPI) deleteItem(kind config.ItemKind) endpoint {
 		if err := fileio.RemoveAll(dir); err != nil {
 			return nil, lang.Errorf("지우지 못함 (%s): %w", dir, err)
 		}
-		err = config.SetTurnedOff(a.home, kind, name, false)
+		err = config.SetTurnedOn(a.home, kind, name, false)
 		a.settingsChanged()
 		return okResult(err)
 	}
@@ -297,7 +297,7 @@ func (a *consoleAPI) toggleItem(kind config.ItemKind) endpoint {
 		if _, err := a.itemFolder(kind, name); err != nil {
 			return nil, err
 		}
-		if err := config.SetTurnedOff(a.home, kind, name, !body.On); err != nil {
+		if err := config.SetTurnedOn(a.home, kind, name, body.On); err != nil {
 			return okResult(err)
 		}
 		a.settingsChanged()

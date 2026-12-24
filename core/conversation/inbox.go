@@ -3,9 +3,11 @@ package conversation
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/session"
 )
 
@@ -56,6 +58,9 @@ func (l *live) feed(ctx context.Context, inbox chan<- []session.Message) {
 		}
 		l.mu.Lock()
 		messages, err := l.due()
+		if err == nil && len(messages) > 0 && !l.tidying && l.outdated() {
+			err = errSessionAnew // The next session takes the words again, for the record does not hold them yet.
+		}
 		l.mu.Unlock()
 		if err != nil {
 			l.cancel(err)
@@ -70,6 +75,21 @@ func (l *live) feed(ctx context.Context, inbox chan<- []session.Message) {
 		case inbox <- messages:
 		}
 	}
+}
+
+// outdated tells that since the session opened the MCP servers the person turned on, changed or logged in to one. A card
+// that waits and a command that runs in the background would go with the session, so those keep it. Callers hold l.mu.
+func (l *live) outdated() bool {
+	if l.opened == nil || l.pending != nil || l.exec != nil && slices.ContainsFunc(l.exec.jobs, func(j *Job) bool { return j.EndedAt.IsZero() }) {
+		return false
+	}
+	servers, _ := config.MCPTurnedOn(l.Home, l.Profile)
+	for name, s := range servers {
+		if key := s.Key(); key != l.opened[name] && (s.Login == nil || s.Login.LoggedIn()) {
+			return true
+		}
+	}
+	return false
 }
 
 // due takes what puts an idle session to work: waiting words, news of its own, or the person's wish to compact.

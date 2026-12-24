@@ -11,7 +11,7 @@ import { say } from './text'
 interface Server {
   name: string; command?: string[]; env?: Record<string, string>; url?: string; token?: string; tools?: string[]; external?: boolean
 }
-interface Row extends Server { state: string; count?: number; detail?: string }
+interface Row extends Server { on: boolean; state: string; count?: number; detail?: string }
 interface TestResult { state: string; tools: string[] | null; stderr: string[] | null; error?: string }
 interface Pasted { name: string; server: Server; problem?: string; taken?: boolean }
 
@@ -172,6 +172,11 @@ export function McpSettings({version}: {version: number}) {
     } catch (e) { setFailure(errorText(e)) }
     finally { setTesting(prev => { const next = new Set(prev); next.delete(r.name); return next }); reload() }
   }
+  async function turn(r: Row) {
+    try { await request('/api/mcp/' + encodeURIComponent(r.name) + '/on', {on: !r.on}, undefined, 'PUT'); setFailure('') }
+    catch (e) { setFailure(errorText(e)) }
+    reload()
+  }
   async function login(name: string) {
     const go = openLater()
     try {
@@ -200,18 +205,19 @@ export function McpSettings({version}: {version: number}) {
       const state = testing.has(r.name) ? 'test' : r.state
       const [dot, word] = states[state] || states.idle
       const t = target(r)
-      return <div className="s-row mrow" key={r.name}><span className="mn" title={r.name}>{r.name}</span><span className="mt" title={t}>{t}</span>
+      return <div className={'s-row mrow' + (r.on ? '' : ' off')} key={r.name}><span className="mn" title={r.name}>{r.name}</span><span className="mt" title={t}>{t}</span>
         <span className="mtools">{r.count != null ? say('도구 {count}', {count: r.count}) : ''}</span><span className="mst"><span className={'dot ' + dot}/>{word}</span>
         <span className="s-end">{state === 'logging' && <button className="s-text" aria-label={say('{name} 로그인 취소', {name: r.name})} onClick={() => cancelLogin(r.name)}>{say('취소')}</button>}
           {(state === 'login' || state === 'relogin' || state === 'logging') && <button className="s-text" title={say('새 탭에서 로그인')}
             aria-label={state === 'logging' ? say('{name} 다시 로그인', {name: r.name}) : say('{name} 로그인', {name: r.name})} onClick={() => login(r.name)}><Icon name="login"/>{state === 'logging' ? say('다시 로그인') : say('로그인')}</button>}
           <span className="s-hide">{r.state !== 'err' && <><IconButton name="play" label={say('{name} 시험', {name: r.name})} disabled={state === 'test'} onClick={() => testRow(r)}/>
             <IconButton name="pencil" label={say('{name} 고치기', {name: r.name})} onClick={() => setForm(fromRow(r))}/></>}
-            <IconButton name="trash" label={say('{name} 지우기', {name: r.name})} onClick={() => setRemove(r.name)}/></span></span>
+            <IconButton name="trash" label={say('{name} 지우기', {name: r.name})} onClick={() => setRemove(r.name)}/></span>
+          <button type="button" className="sw" role="switch" aria-checked={r.on} aria-label={r.on ? say('{name} 끄기', {name: r.name}) : say('{name} 켜기', {name: r.name})} onClick={() => void turn(r)}/></span>
         {r.detail && (r.state === 'err' || r.state === 'fail') && <div className="merr">{r.detail}</div>}</div>
     })}
     {form && <ServerDialog initial={form} close={() => setForm(undefined)} saved={() => { setForm(undefined); reload() }}/>}
     {remove && <ConfirmAction action="delete" close={() => setRemove(undefined)} confirm={del}
-      title={say('{name}를 지울까요?', {name: remove})} description={say('mcp.json에서 이 항목을 뺍니다. 로그인 토큰이 있으면 함께 지웁니다.')}/>}
+      title={say('{name}를 지울까요?', {name: remove})} description={say('적어 둔 키도 함께 지웁니다. 잠시 쓰지 않으려면 끄세요.')}/>}
   </section>
 }

@@ -12,7 +12,7 @@ import (
 
 func (r *run) loadMCP() error {
 	var invalid map[string]error
-	r.mcp, invalid = config.LoadMCP(r.opts.Profile)
+	r.mcp, invalid = config.MCPTurnedOn(r.opts.Home, r.opts.Profile)
 	r.mcpDropped = map[string]bool{}
 	for _, name := range slices.Sorted(maps.Keys(invalid)) {
 		status := session.MCPStatus{Name: name, Error: invalid[name].Error()}
@@ -50,7 +50,7 @@ func (r *run) recordMCP(piece, role, path string, status session.MCPStatus) erro
 }
 
 func (r *run) checkMCP(name string, opened config.MCPServer) error {
-	return config.CheckMCP(r.opts.Profile, name, opened)
+	return config.CheckMCP(r.opts.Home, r.opts.Profile, name, opened)
 }
 
 func (r *run) liveMCP() map[string]config.MCPServer {

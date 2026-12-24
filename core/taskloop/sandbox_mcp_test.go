@@ -42,7 +42,7 @@ lines.on("line", line => {
 	for _, name := range []string{"closed", "open"} {
 		servers[name] = config.MCPServer{Command: []string{"node", server, name}}
 	}
-	testdir.WriteMCPServers(t, f.opts.Profile, servers)
+	testdir.WriteMCPServers(t, f.opts.Home, f.opts.Profile, servers)
 	closed := call("mcp__closed__lookup")
 	open := call("mcp__open__lookup")
 	f.impl = testdir.Steps(
