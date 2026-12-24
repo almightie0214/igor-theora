@@ -118,10 +118,16 @@ func checkNode(ctx context.Context, c *check) (err error) {
 	return err
 }
 
+// noList leaves the reason to the report. The files of settings have a line of their own, and what the line opens tells it too.
+func (c *check) noList(err error) error {
+	c.more = append(c.more, err.Error())
+	return lang.Errorf("목록을 읽지 못함")
+}
+
 func (a *consoleAPI) checkAccounts(ctx context.Context, c *check) error {
 	list, err := consoleAccounts(ctx, a.home, a.profile, a.db)
 	if err != nil {
-		return err
+		return c.noList(err)
 	}
 	l, n, broken := a.language(), 0, []string{}
 	for _, account := range list.Accounts {
@@ -158,6 +164,9 @@ func (a *consoleAPI) checkAccounts(ctx context.Context, c *check) error {
 // checkMCP tells of the last connection to each server that is on.
 func (a *consoleAPI) checkMCP(_ context.Context, c *check) error {
 	l, list := a.language(), a.readMCP()
+	if list.Error != "" {
+		return c.noList(errors.New(list.Error))
+	}
 	n, broken := 0, []string{}
 	for _, row := range list.Servers {
 		if !row.On {
@@ -172,7 +181,7 @@ func (a *consoleAPI) checkMCP(_ context.Context, c *check) error {
 		}
 	}
 	c.Value = l.Say("%d개", n)
-	c.Problem = cmp.Or(list.Error, strings.Join(broken, ", "))
+	c.Problem = strings.Join(broken, ", ")
 	return nil
 }
 

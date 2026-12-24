@@ -2,7 +2,6 @@ package config
 
 import (
 	"errors"
-	"log/slog"
 	"os"
 	"slices"
 
@@ -16,12 +15,9 @@ func Language(home string) lang.Language {
 	var console struct {
 		Language lang.Language `json:"language"`
 	}
-	_, err := fileio.ReadJSON(consolePath(home), &console, false)
-	if err == nil && slices.Contains(lang.Languages(), console.Language) {
+	// The console shows the person a file that cannot be read.
+	if _, err := fileio.ReadJSON(consolePath(home), &console, false); err == nil && slices.Contains(lang.Languages(), console.Language) {
 		return console.Language
-	}
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		slog.Warn("invalid language setting", "path", consolePath(home), "error", err)
 	}
 	return lang.Korean
 }
