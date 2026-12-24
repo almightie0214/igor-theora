@@ -4,10 +4,23 @@
 .usage-tiles small { display:block}
 .usage-tiles b {  font-variant-numeric:tabular-nums }
 .usage-tiles div > span {  margin-left:4px; font-variant-numeric:tabular-nums }
+/* a bar for each day, all in one color: the names under them tell them apart */
+.usage-days { margin:0 0 14px }
+.usage-bars { position:relative; display:flex; align-items:flex-end; gap:2px; height:104px; border-bottom:1px solid var(--line); touch-action:pan-y }
+.usage-bars small { position:absolute; left:0; top:0; pointer-events:none }
+.usage-bars button { flex:1; min-width:0; height:100%; padding:16px 0 0; border:0; background:none; cursor:pointer; display:flex; align-items:flex-end; justify-content:center }
+.usage-bars i { display:block; width:100%; max-width:26px; min-height:1px; border-radius:4px 4px 0 0; background:var(--mark) }
+.usage-bars button:is(:hover,[aria-pressed=true]) i { background:var(--accent-fg) }
+.usage-bars.chosen button:not([aria-pressed=true]) i { opacity:.4 }
+.usage-axis { display:flex; gap:2px; height:18px; overflow:hidden; font-size:11px; line-height:18px; color:var(--muted) }
+.usage-axis span { flex:1; min-width:0; text-align:center; white-space:nowrap }
+.usage-axis:not(.each) span:first-child { text-align:left }
+.usage-axis:not(.each) span:last-child { display:flex; justify-content:flex-end }
+.usage-table th small { margin-left:6px }
 .usage-scroll { overflow-x:auto }
-.usage-table { width:100%; border-collapse:collapse }
+.usage-table { width:100%; table-layout:auto; border-collapse:collapse }
 .usage-table th { text-align:right; padding:0 0 4px 10px; white-space:nowrap; border-bottom:1px solid var(--line); vertical-align:bottom }
-.usage-table th:first-child { text-align:left; padding-left:0; width:34% }
+.usage-table th:first-child { text-align:left; padding-left:0; min-width:150px }
 .usage-table abbr { text-decoration:none; border-bottom:1px dotted var(--line-strong); cursor:help }
 .usage-table td { border-bottom:1px solid var(--line); text-align:right; padding-left:10px; font-variant-numeric:tabular-nums; white-space:nowrap }
 .usage-table td:first-child { text-align:left; padding-left:0; white-space:normal }
@@ -18,7 +31,7 @@
 .share i { display:block; height:100%; border-radius:2px; background:var(--bar) }
 @container settings-pane (width < 560px) {
   .usage-tiles { grid-template-columns:repeat(2,1fr) }
-  .usage-table { min-width:520px }
+  .usage-table { min-width:600px }
 }
 
 .desktop-repair { overflow-wrap:anywhere }

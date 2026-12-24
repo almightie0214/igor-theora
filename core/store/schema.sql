@@ -284,16 +284,17 @@ CREATE INDEX IF NOT EXISTS conversation_role_events ON events(conversation_id,ro
 CREATE INDEX IF NOT EXISTS session_events ON events(task_id, transcript_path, kind, id);
 CREATE INDEX IF NOT EXISTS task_decisions ON decisions(task_id, notified);
 
+-- What a Task or conversation took stays while it is archived, and goes when it is deleted for good.
 CREATE TABLE IF NOT EXISTS usage (
-    task_id TEXT REFERENCES tasks(id),
-    conversation_id TEXT REFERENCES conversations(id),
+    task_id TEXT REFERENCES item_lifetimes(id) ON DELETE CASCADE,
+    conversation_id TEXT REFERENCES item_lifetimes(id) ON DELETE CASCADE,
     round INTEGER,
     piece_id TEXT,
     role TEXT NOT NULL,
     provider TEXT NOT NULL,
     model TEXT NOT NULL,
     account TEXT NOT NULL,
-    session_id INTEGER REFERENCES sessions(id),
+    session_id INTEGER, -- of sessions, whose rows are not here while the Task is archived
     input INTEGER,
     cached_input INTEGER,
     output INTEGER,

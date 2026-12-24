@@ -71,6 +71,7 @@ type UsageRow struct {
 	Kind     string      `json:"kind,omitempty"`
 	Title    string      `json:"title,omitempty"`
 	Repo     string      `json:"repo,omitempty"`
+	Archived bool        `json:"archived,omitzero"`
 	Usage    UsageTotals `json:"usage"`
 }
 
@@ -84,17 +85,18 @@ var usageGroups = map[string]string{
 	"provider": "u.provider,'','','',''",
 	"model":    "u.model,u.provider,'','',''",
 	"account":  "u.account,u.provider,'','',''",
-	"role":     "u.role,'','','',''",
-	"owner":    "coalesce(u.task_id,c.id),'',iif(u.task_id IS NULL,'conversation','task'),coalesce(t.spec->>'title',c.title,''),coalesce(t.repo,c.repo,'')",
+	"role":     "iif(i.id<>coalesce(u.task_id,u.conversation_id),'side',u.role),'','','',''", // as RemoveSide leaves it
+	"owner":    "i.id,'',iif(u.task_id IS NULL,'conversation','task'),coalesce(t.spec->>'title',c.title,i.title,''),coalesce(t.repo,c.repo,i.repo,'')",
 	"date":     "date(u.recorded_at,'localtime'),'','','',''",
 }
 
 // ErrUsageGroup reports a grouping the usage report does not know.
 var ErrUsageGroup = errors.New("unknown usage grouping")
 
-// UsageReport sums the calls of a project since a time, grouped as by names. Dates group newest first,
-// the rest by input, largest first.
-func (s *Store) UsageReport(project string, since time.Time, by string) (UsageReport, error) {
+// UsageReport sums the calls of a project from a time until another, zero for no end, grouped as by names. Dates group
+// newest first, the rest by input, largest first. An archived item is known by what its lifetime keeps of it, and what a
+// question on the side took counts for its conversation.
+func (s *Store) UsageReport(project string, since, until time.Time, by string) (UsageReport, error) {
 	columns, ok := usageGroups[by]
 	if !ok {
 		return UsageReport{}, ErrUsageGroup
@@ -103,21 +105,25 @@ func (s *Store) UsageReport(project string, since time.Time, by string) (UsageRe
 	if by == "date" {
 		order = "key DESC"
 	}
-	var start string
+	start, end := "", "9"
 	if !since.IsZero() {
 		start = since.UTC().Format(stampLayout)
 	}
-	query := `WITH grouped(key,group_provider,kind,title,repo,provider,input,cached_input,cache_write,output) AS (
- SELECT ` + columns + `,u.provider,u.input,u.cached_input,u.cache_write,u.output
- FROM usage u LEFT JOIN tasks t ON t.id=u.task_id LEFT JOIN conversations c ON c.id=coalesce((SELECT f.origin_conversation FROM forks f JOIN side_questions USING(conversation_id) WHERE conversation_id=u.conversation_id),u.conversation_id)
- WHERE (?1='' OR coalesce(t.repo,c.repo)=?1) AND u.recorded_at>=?2)
-SELECT key,group_provider,kind,max(title),max(repo),` + usageTotals + `,(SELECT ` + usageTotals + ` FROM grouped)
+	if !until.IsZero() {
+		end = until.UTC().Format(stampLayout)
+	}
+	query := `WITH grouped(key,group_provider,kind,title,repo,archived,provider,input,cached_input,cache_write,output) AS (
+ SELECT ` + columns + `,i.archived_at IS NOT NULL,u.provider,u.input,u.cached_input,u.cache_write,u.output
+ FROM usage u JOIN item_lifetimes i ON i.id=coalesce(u.task_id,(SELECT f.origin_conversation FROM forks f JOIN side_questions USING(conversation_id) WHERE conversation_id=u.conversation_id),u.conversation_id)
+ LEFT JOIN tasks t ON t.id=i.id LEFT JOIN conversations c ON c.id=i.id
+ WHERE (?1='' OR coalesce(t.repo,c.repo,i.repo)=?1) AND u.recorded_at>=?2 AND u.recorded_at<?3)
+SELECT key,group_provider,kind,max(title),max(repo),max(archived) AND kind<>'',` + usageTotals + `,(SELECT ` + usageTotals + ` FROM grouped)
 FROM grouped GROUP BY key,group_provider,kind ORDER BY ` + order + ` LIMIT 500`
 	var report UsageReport
 	var err error
 	report.Rows, err = readRows(s.db, query, func(r *sql.Rows, u *UsageRow) error {
-		return r.Scan(&u.Key, &u.Provider, &u.Kind, &u.Title, &u.Repo, &u.Usage, &report.Total)
-	}, project, start)
+		return r.Scan(&u.Key, &u.Provider, &u.Kind, &u.Title, &u.Repo, &u.Archived, &u.Usage, &report.Total)
+	}, project, start, end)
 	return report, err
 }
 

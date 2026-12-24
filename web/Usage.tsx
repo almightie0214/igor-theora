@@ -1,20 +1,23 @@
 import { useState } from 'react'
 import { accountName, roleName, subscriptionName, type Account, type AccountProvider, type UsageTotals } from './api'
+import { csv } from './csv'
+import { IconButton } from './icons'
 import { useNow } from './Quota'
 import { compact } from './detail'
+import { downloadText } from './download'
 import { hitRate, reported, usageStatus } from './TokenUsage'
+import { UsageDays, dayBefore, dayKey, dayName } from './UsageDays'
 import { useRead } from './useRead'
 import './settings.css'
 import { Loading } from './Loading'
-import { locale, say } from './text'
+import { say } from './text'
 
-type Row = {key: string; provider?: string; kind?: 'task' | 'conversation'; title?: string; repo?: string; usage: UsageTotals}
+type Row = {key: string; provider?: string; kind?: 'task' | 'conversation'; title?: string; repo?: string; archived?: boolean; usage: UsageTotals}
 type Report = {rows: Row[]; total: UsageTotals}
 
 const groupings = {provider: say('프로바이더'), model: say('모델'), account: say('계정'), role: say('역할'), owner: say('대화·Task'), date: say('날짜')} as const
 type Grouping = keyof typeof groupings
 const periods = [[say('오늘'), 1], [say('7일'), 7], [say('30일'), 30], [say('전체'), 0]] as const
-const day = new Intl.DateTimeFormat(locale, {month: 'long', day: 'numeric'})
 const kinds: Record<string, string> = {cli:'CLI', no_key: say('키 없음'), key: say('API 키'), service_account: say('서비스 계정')}
 
 function Count({n}: {n: number}) {
@@ -40,19 +43,18 @@ function Rate({u}: {u: UsageTotals}) {
 export function Usage({project, version, providers, accounts}: {project: string; version: number; providers: AccountProvider[]; accounts: Account[]}) {
   const [days, setDays] = useState(7)
   const [by, setBy] = useState<Grouping>('model')
+  /** The one day of the period that the table is about. */
+  const [picked, setPicked] = useState('')
   const now = useNow()
-  const query = new URLSearchParams({by})
-  if (project) query.set('project', project)
-  if (days) {
-    const since = new Date(now)
-    since.setHours(0, 0, 0, 0)
-    since.setDate(since.getDate() - days + 1)
-    query.set('since', since.toISOString())
-  }
-  const result = useRead<Report>('/api/usage?' + query, version)
+  const first = days ? dayBefore(now, days - 1) : undefined
+  // The day may have left the period while the page stayed open.
+  const day = first && picked >= dayKey(first) ? picked : '', start = day ? new Date(day + 'T00:00') : first
+  const read = (by: Grouping, since?: Date, until?: Date) => '/api/usage?' + new URLSearchParams({by, ...project && {project}, ...since && {since: since.toISOString()}, ...until && {until: until.toISOString()}})
+  const result = useRead<Report>(read(by, start, day ? dayBefore(start!.getTime(), -1) : undefined), version)
+  const bars = useRead<Report>(days > 1 ? read('date', first) : '', version)
   const report = result?.data
   const providerName = (id = '') => providers.find(p => p.id === id)?.name || id
-  const today = new Date(now).toLocaleDateString('sv')
+  const today = dayKey(new Date(now))
   function name(r: Row): [string, string] {
     switch (by) {
       case 'provider': return [providerName(r.key), '']
@@ -64,14 +66,21 @@ export function Usage({project, version, providers, accounts}: {project: string;
         return [account ? accountName(account) : r.key, via]
       }
       case 'role': return [roleName(r.key), '']
-      case 'owner': return [r.kind === 'task' ? [r.key, r.title].filter(Boolean).join(' ') : r.title || r.key, project ? '' : (r.repo || '').split(/[\\/]/).pop() || '']
-      case 'date': return [day.format(new Date(r.key + 'T00:00')), r.key === today ? say('오늘') : '']
+      case 'owner': return [r.kind === 'task' ? [r.key, r.title].filter(Boolean).join(' ') : r.title || r.key, [!project && r.repo?.split(/[\\/]/).pop(), r.archived && say('보관됨')].filter(Boolean).join(' · ')]
+      case 'date': return [dayName.format(new Date(r.key + 'T00:00')), r.key === today ? say('오늘') : '']
     }
   }
   const total = report?.total
+  /** The table as it is shown. What no call reported stays empty, since 0 would say that there was none. */
+  function save() {
+    const figure = (n: number, unknown: number, calls: number) => unknown === calls ? '' : n
+    downloadText('theora-usage-' + today + '.csv', csv([[groupings[by], say('구분'), say('호출'), say('입력'), say('새 입력'), say('캐시 적중'), say('캐시 쓰기'), say('출력')],
+      ...report!.rows.map(r => [by === 'date' ? r.key : name(r)[0], name(r)[1], r.usage.calls, figure(r.usage.input, r.usage.unknown ?? 0, r.usage.calls), r.usage.new_input,
+        figure(r.usage.cached_input, r.usage.cache_unknown, r.usage.calls), figure(r.usage.cache_write, r.usage.cache_write_unknown, r.usage.calls), figure(r.usage.output, r.usage.unknown ?? 0, r.usage.calls)])]), 'text/csv')
+  }
   return <>
-    <div className="s-head" data-setting="usage"><div className="s-end">
-      <select className="s-quiet" aria-label={say('기간')} value={days} onChange={e => setDays(Number(e.target.value))}>
+    <div className="s-head" data-setting="usage"><small>{say('완전히 지운 대화와 Task는 뺌')}</small><div className="s-end">
+      <select className="s-quiet" aria-label={say('기간')} value={days} onChange={e => {setDays(Number(e.target.value)); setPicked('')}}>
         {periods.map(([label, value]) => <option key={value} value={value}>{label}</option>)}
       </select></div></div>
     {result?.error && <p className="banner err" role="alert">{result.error}</p>}
@@ -82,10 +91,13 @@ export function Usage({project, version, providers, accounts}: {project: string;
       <div><small>{say('캐시 적중률')}</small><b>{hitRate(total)}</b><span title={reported(total.cached_input, total.cache_unknown, total.calls).title}>{reported(total.cached_input, total.cache_unknown, total.calls).text}</span></div>
       <div><small>{say('새 입력 (캐시 제외)')}</small><b><Count n={total.new_input}/></b></div>
     </div>}
+    {bars?.error && <p className="banner err" role="alert">{bars.error}</p>}
+    {bars?.data && <UsageDays now={now} days={days} rows={bars.data.rows} day={day} choose={setPicked}/>}
     <div className="s-head"><div className="s-seg" role="group" aria-label={say('묶는 기준')}>{Object.entries(groupings).map(([id, label]) =>
-      <button key={id} aria-pressed={by === id} onClick={() => setBy(id as Grouping)}>{label}</button>)}</div></div>
+      <button key={id} aria-pressed={by === id} onClick={() => setBy(id as Grouping)}>{label}</button>)}</div>
+      <div className="s-end"><IconButton name="dl" data-setting="csv" label={say('CSV로 받기')} disabled={!report?.rows.length} onClick={save}/></div></div>
     {report && total && <div className="usage-scroll"><table className="usage-table" aria-label={say('{name}별 토큰 분석', {name: groupings[by]})}><thead><tr>
-      <th scope="col">{groupings[by]}</th>
+      <th scope="col">{groupings[by]}{day && <small>{dayName.format(start)}</small>}</th>
       <th scope="col"><abbr title={say('새 입력 + 캐시 적중 + 캐시 쓰기')}>{say('입력')}</abbr></th>
       <th scope="col"><abbr title={say('캐시를 쓰지 않은 입력')}>{say('새 입력')}</abbr></th>
       <th scope="col"><abbr title={say('캐시에서 읽은 입력 (보고하지 않는 호출은 —)')}>{say('캐시 적중')}</abbr></th>
@@ -97,8 +109,7 @@ export function Usage({project, version, providers, accounts}: {project: string;
         <Cache u={total}/><td><Count n={total.output}/></td><Rate u={total}/></tr>
       {report.rows.map(r => {
         const [title, sub] = name(r)
-        return <tr key={r.provider + '/' + r.key}><td className="usage-name"><b>{title}</b>{sub && <small>{sub}</small>}
-          <small>{usageStatus(r.usage)}</small>
+        return <tr key={r.provider + '/' + r.key}><td className="usage-name" title={usageStatus(r.usage)}><b>{title}</b>{sub && <small>{sub}</small>}
           <span className="share" title={say('입력 비중')}><i style={{width: (total.input ? r.usage.input / total.input * 100 : 0) + '%'}}/></span></td>
           <Reported n={r.usage.input} unknown={r.usage.unknown ?? 0} calls={r.usage.calls}/><td><Count n={r.usage.new_input}/></td>
           <Cache u={r.usage}/><Reported n={r.usage.output} unknown={r.usage.unknown ?? 0} calls={r.usage.calls}/><Rate u={r.usage}/></tr>

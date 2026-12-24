@@ -87,7 +87,7 @@ func (s *Store) RemoveSide(id string) error {
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec("UPDATE usage SET conversation_id=?2,role='side' WHERE conversation_id=?1 AND ?2 IN (SELECT id FROM conversations)", id, origin); err != nil {
+		if _, err := tx.Exec("UPDATE usage SET conversation_id=?2,role='side' WHERE conversation_id=?1 AND ?2 IN (SELECT id FROM item_lifetimes)", id, origin); err != nil {
 			return err
 		}
 		tables := slices.Concat([]itemTable{{"item_lifetimes", "id"}}, itemTables(id), []itemTable{{"side_questions", "conversation_id"}})

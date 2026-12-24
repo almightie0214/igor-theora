@@ -28,6 +28,7 @@
   --line:color-mix(in oklab, var(--ink) var(--line-mix), transparent);
   --line-strong:color-mix(in oklab, var(--ink) var(--strong-mix), transparent);
   --hover:color-mix(in oklab, var(--ink) 5%, transparent);
+  --mark:color-mix(in oklab, var(--accent-fg) 82%, var(--raised)); /* bars of a figure */
   --press:color-mix(in oklab, var(--ink) 9%, transparent);
   --sel:color-mix(in oklab, var(--accent-fg) 16%, transparent);
   /* bars: pale fills mixed toward the surface, never the text-strength colours */
