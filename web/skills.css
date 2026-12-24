@@ -1,4 +1,5 @@
 /* Skill rows reuse the settings row actions. */
+.krow{padding:4px 0}
 .kmain{flex:1;min-width:0}
 button.kmain{padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
 button.kmain:hover .kname{text-decoration:underline;text-underline-offset:3px}

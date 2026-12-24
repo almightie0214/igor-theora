@@ -4,7 +4,7 @@ import { compact } from './detail'
 import { locale, say } from './text'
 import { hideTip, showTip } from './Tips'
 
-export const dayName = new Intl.DateTimeFormat(locale, {month: 'long', day: 'numeric'})
+export const dayName = new Intl.DateTimeFormat(locale, {month: 'short', day: 'numeric'})
 const dateName = new Intl.DateTimeFormat(locale, {day: 'numeric'})
 /** The start of a day some days before another one. Days are as this device counts them. */
 export function dayBefore(now: number, days: number) {

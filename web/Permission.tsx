@@ -43,7 +43,7 @@ function Specification({p, repo}: {p: Pending; repo: string}) {
     return <><h3>{label}</h3>{mark === 'list' ? <ul>{rows}</ul> : rows}</>
   }
   return <div className="registration-spec">
-    {spec.repo !== repo && <h3>{say('프로젝트')}</h3>}
+    {spec.repo !== repo && <h3>{say('프로젝트#하나')}</h3>}
     {p.repo_init ? <>
       <div>{say('git 저장소가 아님')}{' · '}<code>{p.repo_init.folder}</code></div>
       <div>{say('폴더 안 파일 {files}개 · {size}', {files: p.repo_init.files.toLocaleString(locale), size: byteSize(p.repo_init.bytes)})}</div>

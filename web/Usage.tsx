@@ -16,7 +16,7 @@ import { say } from './text'
 type Row = {key: string; provider?: string; kind?: 'task' | 'conversation'; title?: string; repo?: string; archived?: boolean; usage: UsageTotals; worth?: Worth; /** A model paid by the token, and the price written down for it. */ payable?: boolean; price?: Price}
 type Report = {rows: Row[]; total: UsageTotals; /** There once any model has a price. */ worth?: Worth; wrong_prices?: Record<string, string>}
 
-const groupings = {provider: say('프로바이더'), model: say('모델'), account: say('계정'), role: say('역할'), owner: say('대화·Task'), date: say('날짜')} as const
+const groupings = {provider: say('프로바이더'), model: say('모델#하나'), account: say('계정#하나'), role: say('역할'), owner: say('대화·Task'), date: say('날짜')} as const
 type Grouping = keyof typeof groupings
 const periods = [[say('오늘'), 1], [say('7일'), 7], [say('30일'), 30], [say('전체'), 0]] as const
 const kinds: Record<string, string> = {cli:'CLI', no_key: say('키 없음'), key: say('API 키'), service_account: say('서비스 계정')}

@@ -124,7 +124,7 @@ export function MemorySettings({version, open, projects, start, go, talk}: {
   return <section ref={list}>
     {read.error && <div className="banner err" role="alert">{read.error}</div>}
     <section className="s-group"><div className="s-head"><h2>{say('모든 대화')}</h2><small>{say('말투, 선호처럼 늘 알릴 것. 새 대화부터 들어갑니다')}</small></div>{memory(guides[0], 'memuser')}</section>
-    {repo && <section className="s-group"><div className="s-head"><h2>{say('프로젝트')}</h2><span className="s-end"><select className="s-quiet priv" aria-label={say('프로젝트')} value={repo} onChange={e => setRepo(e.target.value)}>
+    {repo && <section className="s-group"><div className="s-head"><h2>{say('프로젝트#하나')}</h2><span className="s-end"><select className="s-quiet priv" aria-label={say('프로젝트')} value={repo} onChange={e => setRepo(e.target.value)}>
       {projects.map(p => <option key={p.repo} value={p.repo}>{p.name}</option>)}</select></span></div>
       {memory(guides[1], 'memproj')}
       {files.map((g, i) => g.at ? <div key={g.name} data-text={g.name}><TextRow of={i ? undefined : 'agents'} name={<code>{g.name}</code>} bad={barred(g)} end={characters(g.text)} open={() => go(guidePath(g.name))}/></div>

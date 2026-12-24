@@ -12,7 +12,7 @@ interface Spans {spans: Span[]; fill?: {at: string; tokens: number}[]}
 type Kind = 'model' | 'command' | 'check' | 'wait'
 type Stretch = Span & {from: number; to: number; label: string}
 
-const kinds: [Kind, string][] = [['model', say('모델')], ['command', say('명령')], ['check', say('검사')], ['wait', say('사람을 기다림')]]
+const kinds: [Kind, string][] = [['model', say('모델#하나')], ['command', say('명령')], ['check', say('검사')], ['wait', say('사람을 기다림')]]
 const acts: Record<string, string> = {
   work: say('생각과 답'), answer: say('답'), compact: say('컨텍스트 압축'),
   permission: say('허락 기다림'), question: say('답 기다림'), plan: say('계획 검토 기다림'), word: say('다음 말까지'), start: say('멈춘 뒤 다시 시작까지'),

@@ -18,7 +18,7 @@
 .usage-axis:not(.each) span:last-child { display:flex; justify-content:flex-end }
 .usage-table th small { margin-left:6px }
 .usage-table td .s-text { margin-right:-6px }
-.rates { display:grid; grid-template-columns:1fr 1fr; gap:0 12px }
+.rates { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 12px } .rates .s-field { min-width:0 } .rates input { width:100% }
 .usage-scroll { overflow-x:auto }
 .usage-table { width:100%; table-layout:auto; border-collapse:collapse }
 .usage-table th { text-align:right; padding:0 0 4px 10px; white-space:nowrap; border-bottom:1px solid var(--line); vertical-align:bottom }
@@ -38,7 +38,7 @@
 
 
 /* Two checks for each kind of notice. */
-.notify-kinds th { width: 64px; padding: 0 8px; border: 0; text-align: center; white-space: nowrap }
+.notify-kinds th { width: 88px; padding: 0 8px; border: 0; text-align: center; white-space: nowrap }
 .notify-kinds thead th:first-child { width: auto }
 .notify-kinds tbody th { width: auto; height: auto; padding: 6px 0; border-top: 1px solid var(--line); text-align: left; font: inherit; color: inherit }
 .notify-kinds small { display: block; font-size: 12px; color: var(--muted) }

@@ -32,8 +32,10 @@ export function SettingsModal({section, line, go, close, children}: {
   const [typed, setTyped] = useState(''), [marked, setMarked] = useState(0)
   // On a phone the sections and the search box take turns in one line.
   const [asked, setAsked] = useState(false), phone = useViewWidth() < 760, finding = phone && asked
-  const pane = useRef<HTMLDivElement>(null)
+  const pane = useRef<HTMLDivElement>(null), here = useRef<HTMLButtonElement>(null)
   useEffect(() => line ? light(pane.current!, line) : undefined, [section, line])
+  // The sections pass sideways on a phone: the one that is open comes into view.
+  useEffect(() => { if (phone) here.current?.scrollIntoView({block: 'nearest', inline: 'center'}) }, [section, phone, finding])
   const {rows, elsewhere} = findSettings(typed)
   const leave = () => { setTyped(''); setAsked(false) }
   function choose(id: SettingId) {
@@ -62,7 +64,7 @@ export function SettingsModal({section, line, go, close, children}: {
         <label className="set-find"><Icon name="search"/><input autoFocus={finding} role="combobox" aria-label={say('설정 찾기')} aria-expanded={!!hits} aria-controls="set-hits" aria-activedescendant={hits && rows[marked] ? 'hit-' + rows[marked] : undefined}
           placeholder={say('설정 찾기')} autoComplete="off" spellCheck={false} value={typed} onKeyDown={onKeyDown} onBlur={() => {if (!typed) setAsked(false)}} onChange={e => {setTyped(e.target.value); setMarked(0)}}/></label>}
       {!finding && (hits || <nav className="set-nav" aria-label={say('설정 구역')}>{Object.entries(sections).map(([id, label]) =>
-        <button key={id} aria-current={section === id ? 'page' : undefined} data-autofocus={section === id || undefined} onClick={() => go('/settings/' + id)}>{label}</button>)}</nav>)}
+        <button key={id} ref={section === id ? here : undefined} aria-current={section === id ? 'page' : undefined} data-autofocus={section === id || undefined} onClick={() => go('/settings/' + id)}>{label}</button>)}</nav>)}
     </div>
     <div className="set-main" key={section}><IconButton className="set-close" name="close" label={say('설정 닫기')} onClick={close}/>
       {finding && hits}

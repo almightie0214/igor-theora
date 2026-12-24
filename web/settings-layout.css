@@ -26,7 +26,7 @@
 @media (max-width:759.98px) {
   .set-dlg.astryx-dialog {width:100vw;height:100dvh;border-radius:0;border:0}
   .set-dlg > :first-child {grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
-  .set-side {flex-direction:row;overflow-x:auto;scrollbar-width:none;border-right:0;border-bottom:1px solid var(--line);padding:8px;margin-right:48px}
+  .set-side {flex-direction:row;overflow-x:auto;scrollbar-width:none;border-right:0;border-bottom:1px solid var(--line);align-items:center;padding:6px 8px;margin-right:52px}
   .set-find {flex:1;margin:0}
   .set-side > .ib {flex:none}
   .set-nav {flex-direction:row;scrollbar-width:none}
@@ -181,4 +181,19 @@ select.s-quiet:hover {background:var(--hover)}
 .two-colours.blue {background:linear-gradient(90deg,var(--added) 10px,transparent 10px 12px,var(--removed) 12px)}
 .font-name {height:28px;width:min(230px,46vw);padding:0 8px;border:0;border-radius:6px;background:var(--hover);color:var(--ink);font:13px var(--sans);text-align:right}
 .font-name:focus {background:var(--press);outline:0;text-align:left}
-@media (pointer:coarse) {.swatches {gap:0} .swatch-pick {width:40px;height:44px} .font-name {height:44px;font-size:16px}}
+
+/* Under a finger: whatever is pressed is 44 tall, a line has room for it, and text to type is 16, below which iOS magnifies the page. */
+@media (pointer:coarse),(max-width:759.98px) {
+  :is(.set-pane,.s-dialog,.mdlg) :is(.s-row,.mrow),.s-list li,.skill-look>div {min-height:48px}
+  .set-nav button,:is(.set-pane,.s-dialog,.mdlg) :is(.s-text,.btn,.s-seg button,.mst,.s-quiet,button.kmain) {min-height:44px}
+  .set-nav button {padding:0 12px}
+  .s-row:has(> .s-seg) {flex-wrap:wrap}
+  .set-dlg.astryx-dialog .ib,.s-grip {min-width:44px;height:44px}
+  .set-dlg .ib.set-close {top:6px;right:4px}
+  .set-pane .s-account {grid-template-columns:44px minmax(0,1fr) auto;column-gap:0}
+  .set-pane .s-account > :is(.s-grip,.s-hide) {margin-top:-14px}
+  .rules-table td,.rules-table td.rule-end {height:44px} .rules-table td.rule-end {width:44px}
+  :is(.set-pane,.s-dialog,.mdlg) input[type=checkbox] {width:20px;height:20px}
+  :is(.set-side,.set-pane,.s-dialog,.mdlg) :is(input:not([type=checkbox]),select:not(.s-quiet),textarea) {min-height:44px;font-size:16px}
+  .swatches {gap:0} .swatch-pick {width:40px;height:44px}
+}

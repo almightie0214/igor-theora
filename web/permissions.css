@@ -25,7 +25,7 @@
   .rules-table .s-hide { opacity:1 }
 }
 @container settings-pane (width < 480px) {
-  .rule-effect {width:54px}
+  .rule-effect {width:60px}
   .rule-action {width:68px}
   .rule-scope {width:16%}
 }

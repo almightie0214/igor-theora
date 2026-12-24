@@ -37,7 +37,7 @@ function AddRule({projects, close, saved}: {projects: Project[]; close: () => vo
   return <SettingsDialog title={say('규칙 추가')} close={() => {if (!busy) close()}} footer={<>
     <button className="s-text" onClick={close} disabled={busy}>{say('취소')}</button>
     <button className="s-text primary" onClick={save} disabled={busy || !draft.target.trim()}>{say('추가')}</button></>}>
-    <div className="s-field">{say('동작')}<Choices label={say('동작')} values={Object.entries(actions).map(([key, [name]]) => [key, name])} value={draft.action}
+    <div className="s-field">{say('동작#하나')}<Choices label={say('동작#하나')} values={Object.entries(actions).map(([key, [name]]) => [key, name])} value={draft.action}
       set={action => setDraft(d => ({...d, action, effect:allowedEffects(action).some(([key]) => key === d.effect) ? d.effect : allowedEffects(action)[0][0]}))}/></div>
     <label className="s-field">{say('대상')}<input className="rule-input" data-autofocus placeholder={actions[draft.action][1]} required value={draft.target}
       onChange={e => {const target = e.target.value; setDraft(d => ({...d, target}))}} onKeyDown={e => {if (e.key === 'Enter' && draft.target.trim()) void save()}}/></label>
