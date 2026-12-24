@@ -1,7 +1,6 @@
 package conversation
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -22,7 +21,7 @@ import (
 type CommitWish struct {
 	Message string `json:"message"`
 	Sum     string `json:"sum"`   // of NextCommit
-	Amend   bool   `json:"amend"` // it takes the place of the last one
+	Amend   string `json:"amend"` // the id of the last one, which it takes the place of
 }
 
 // CommitEnd is how a commit went. NextCommit.Failed says why there is none, or what hooks that were stopped left behind.
@@ -41,6 +40,7 @@ var (
 	errCommitting = lang.Errorf("커밋하는 중입니다. 끝난 뒤에 다시 누르세요")
 	// errPushed says that others may have the commit already that would be written anew.
 	errPushed = lang.Errorf("직전 커밋이 원격에 이미 있어 고칠 수 없습니다")
+	errMoved  = lang.Errorf("직전 커밋이 바뀌었습니다. ‘직전 커밋에 덧붙이기’를 껐다가 다시 고르세요")
 )
 
 // commits holds the commit under way in each repository, and why the last one failed, by its folder as repository names it.
@@ -202,9 +202,15 @@ func (e *Engine) gather(ctx context.Context, d *gitChanges, index projectIndex, 
 	if s.next(filesOf(files)).Sum != wish.Sum {
 		return nil, false, ErrStale
 	}
-	if wish.Amend {
-		if last, err := index.last(ctx); err != nil || last.Pushed {
-			return nil, false, cmp.Or(err, errPushed)
+	if wish.Amend != "" {
+		last, err := index.last(ctx)
+		switch {
+		case err != nil:
+			return nil, false, err
+		case last.ID != wish.Amend:
+			return nil, false, errMoved
+		case last.Pushed:
+			return nil, false, errPushed
 		}
 	}
 	if len(s.files) > 0 {
@@ -263,7 +269,7 @@ func (e *Engine) runCommit(ctx context.Context, d *gitChanges, index projectInde
 func (c *committing) git(ctx context.Context, dir string, wish CommitWish) error {
 	// Its tidying would be cut short with the hooks' programs.
 	args := []string{"-c", "gc.auto=0", "-c", "maintenance.auto=false", "commit", "--file=-"}
-	if wish.Amend {
+	if wish.Amend != "" {
 		args = append(args, "--amend")
 	}
 	cmd, err := gitops.ProjectCommand(ctx, dir, args...)

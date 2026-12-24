@@ -13,21 +13,24 @@ import { toast, toastFailure } from './Toast'
 
 /** GET /api/conversations/{id}/commit: the one before, without an id when there is none. */
 interface LastCommit { id: string; message: string; pushed: boolean }
+/** What is not committed yet: the words, and the commit whose place it takes. Both stay when the screen goes. */
+interface Draft { message: string; amended?: LastCommit }
 
 /** Commits what is staged, or without any of it all, as the person's own Git would. Words that nobody has read are never committed. */
 export function Commit({conversation, repo, next}: {conversation: string; repo: string; next: NextCommit}) {
-  const draft = 'theora.commit.' + repo, base = conversationEndpoint(conversation) + '/commit'
-  const [message, setMessage] = useState(() => readPreference(draft) ?? ''), [amended, setAmended] = useState<LastCommit>()
+  const key = 'theora.commit.' + repo, base = conversationEndpoint(conversation) + '/commit'
+  const [{message, amended}, setDraft] = useState<Draft>(() => JSON.parse(readPreference(key) ?? '{"message":""}'))
   const [doing, setDoing] = useState<'' | 'write' | 'commit'>(''), box = useRef<HTMLTextAreaElement>(null)
   const line = useCommitLine(repo, next.running), running = doing === 'commit' || line !== undefined, busy = running || !!doing
   const count = next.staged || next.files, ready = !busy && (count > 0 || !!amended)
   // Without anything staged it takes all, and never without saying so. The last commit may get a new message only.
   const label = amended ? !count ? say('직전 커밋 메시지 고치기') : next.staged ? say('직전 커밋에 덧붙이기({n}개)', {n: count}) : say('직전 커밋에 모두 덧붙이기({n}개)', {n: count})
     : next.staged ? say('커밋({n}개)', {n: count}) : say('모두 커밋({n}개)', {n: count})
-  function type(words: string) {
-    setMessage(words)
-    if (words) savePreference(draft, words); else dropPreference(draft)
+  function put(next: Draft) {
+    setDraft(next)
+    if (next.message || next.amended) savePreference(key, JSON.stringify(next)); else dropPreference(key)
   }
+  const type = (words: string) => put({message: words, amended})
   async function write() {
     const was = message
     setDoing('write')
@@ -44,10 +47,9 @@ export function Commit({conversation, repo, next}: {conversation: string; repo: 
     if (!message.trim()) return write()
     setDoing('commit')
     try {
-      const end = await request<{id?: string; title?: string; stopped?: boolean}>(base, {message, sum: next.sum, amend: !!amended})
+      const end = await request<{id?: string; title?: string; stopped?: boolean}>(base, {message, sum: next.sum, amend: amended?.id})
       if (end.id) {
-        type('')
-        setAmended(undefined)
+        put({message: ''})
         toast(say('커밋했습니다 · {id} {title}', {id: end.id, title: end.title ?? ''}))
       } else if (end.stopped) toast(say('커밋을 멈췄습니다'))
     } catch (e) { toastFailure(e) }
@@ -56,11 +58,8 @@ export function Commit({conversation, repo, next}: {conversation: string; repo: 
   const stop = () => request(base + '/stop', {}).catch(toastFailure)
   async function others(pressed: Element) {
     const last = await request<LastCommit>(base), off = !last.id ? say('아직 커밋이 없습니다') : last.pushed ? say('직전 커밋이 원격에 이미 있어 고칠 수 없습니다') : ''
-    openUnder(pressed, say('다르게 커밋'), [[{name: say('직전 커밋에 덧붙이기'), icon: 'commit', chosen: !!amended, off: !!off, run: () => {
-      setAmended(amended ? undefined : last)
-      if (!amended && !message.trim()) type(last.message)
-      else if (amended && message === amended.message) type('')
-    }}]], off || undefined)
+    openUnder(pressed, say('다르게 커밋'), [[{name: say('직전 커밋에 덧붙이기'), icon: 'commit', chosen: !!amended, off: !!off && !amended, run: () =>
+      put(amended ? {message: message === amended.message ? '' : message} : {message: message.trim() ? message : last.message, amended: last})}]], off || undefined)
   }
   return <section className="commit" aria-label={say('커밋')}>
     <div className="crow"><BranchPick repo={repo} branch={next.branch} detached={next.detached}/><span className="gap"/>

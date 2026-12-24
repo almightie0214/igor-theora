@@ -2018,6 +2018,7 @@
   "직전 커밋에 덧붙이기": "Amend the last commit",
   "직전 커밋에 덧붙이기({n}개)": "Amend with staged ({n})",
   "직전 커밋에 모두 덧붙이기({n}개)": "Amend with all ({n})",
+  "직전 커밋이 바뀌었습니다. ‘직전 커밋에 덧붙이기’를 껐다가 다시 고르세요": "The last commit is a different one now. Turn ‘Amend the last commit’ off and choose it again",
   "직전 커밋이 원격에 이미 있어 고칠 수 없습니다": "The last commit is already on a remote and cannot be changed",
   "직접 쓰기": "Write my own",
   "직접 쓰기는 화면이 붙임": "The console adds the \"Write my own\" option itself",
