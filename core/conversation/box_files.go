@@ -28,7 +28,7 @@ import (
 type boxRecord struct {
 	writeScope
 	Dir string `json:"dir"`
-	// Marks lists the placeholders in each folder whose Git the sandbox may not set up.
+	// Marks lists the placeholders in the Git folders of each checkout whose Git settings the sandbox may not change.
 	Marks map[string][]string `json:"git_placeholders,omitempty"`
 }
 
@@ -75,6 +75,9 @@ func (x *executor) openBox(life context.Context, scope writeScope, policy sandbo
 		}
 	}()
 	if err = record.protect(&policy, l); err != nil {
+		return nil, err
+	}
+	if err = l.openToModel(record, policy.DenyWrite); err != nil {
 		return nil, err
 	}
 	if held, err = record.holdGit(); err != nil {
@@ -147,8 +150,8 @@ func (l *live) boxPolicy(home string, scope writeScope, policy *sandbox.Policy) 
 	return record, err
 }
 
-// gitFolders lists the folders in a scope where Git runs outside the sandbox: its roots, and the projects that lie in
-// them. A folder that takes only new entries keeps the ones it has, with their Git.
+// gitFolders lists the folders in a scope whose Git settings the sandbox leaves alone: its roots, and the projects that
+// lie in them.
 func (e *Engine) gitFolders(scope writeScope) ([]string, error) {
 	folders := scope.paths()
 	projects, err := e.Store.Projects()
@@ -162,6 +165,35 @@ func (e *Engine) gitFolders(scope writeScope) ([]string, error) {
 		}
 	}
 	return folders, err
+}
+
+// openToModel tells Theora's own Git which files in a scope a model can write from now on: all but those the sandbox
+// denies, and those in the repositories that a folder has when it takes only new entries.
+func (e *Engine) openToModel(r boxRecord, denied []string) error {
+	for _, root := range r.Create {
+		repos, err := e.gitFolders(writeScope{Write: []string{root}})
+		if err != nil {
+			return err
+		}
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			return err
+		}
+		for _, entry := range entries {
+			repos = append(repos, filepath.Join(root, entry.Name()))
+		}
+		for _, repo := range repos {
+			if git, err := gitops.HasGit(repo); err != nil || !git || repo == root {
+				continue
+			}
+			names, err := permission.GitNames(repo)
+			if err != nil {
+				return err
+			}
+			denied = append(denied, names...)
+		}
+	}
+	return gitops.OpenToModel(r.paths(), denied)
 }
 
 // marks lists the placeholders in a folder that open sandboxes still need.

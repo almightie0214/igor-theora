@@ -42,18 +42,22 @@ func HasGit(dir string) (bool, error) {
 	return err == nil, err
 }
 
-// CommandError names the Git subcommand without logging its arguments.
-// Of the global options we pass, -c and -C take a separate value.
-func CommandError(args []string, err error, stderr []byte) error {
-	name := "git"
+// subcommand finds the Git command in arguments. Of the global options we pass,
+// -c and -C take a separate value.
+func subcommand(args []string) string {
 	for i := 0; i < len(args); i++ {
 		if args[i] == "-c" || args[i] == "-C" {
 			i++
 		} else if !strings.HasPrefix(args[i], "-") {
-			name += " " + args[i]
-			break
+			return args[i]
 		}
 	}
+	return ""
+}
+
+// CommandError names the Git subcommand without logging its arguments.
+func CommandError(args []string, err error, stderr []byte) error {
+	name := strings.TrimSpace("git " + subcommand(args))
 	if detail := strings.TrimSpace(string(stderr)); strings.Contains(detail, "detected dubious ownership") {
 		trust := detail[strings.LastIndexByte(detail, '\n')+1:] // Git ends with the command that lets it.
 		return lang.Errorf("Git이 이 저장소를 열지 않았습니다. 저장소를 만든 계정이 지금 사용자가 아닙니다. 격리된 셸에서 모델이 만든 저장소도 그렇습니다. 저장소 설정(.git/config)과 훅은 프로그램을 실행할 수 있으니 먼저 살펴보고, 믿을 수 있으면 터미널에서 실행하세요: %s", strings.TrimSpace(trust))

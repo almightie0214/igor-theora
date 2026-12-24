@@ -22,13 +22,26 @@ func Command(ctx context.Context, exe string, args ...string) *exec.Cmd {
 
 // ProjectCommand runs Git in a user's repository as the user's own Git would:
 // with the user's environment, global, included and repository configuration
-// and safe.directory list. Only variables that would point Git at another
+// and safe.directory list. What it runs of the programs that the repository
+// itself names is policy's to say. Only variables that would point Git at another
 // repository, index or object store are dropped; a caller may add its own.
 // Git never recurses into a submodule here: its Git folder and settings are
 // the model's to write. Status still checks a submodule for dirty files unless
 // its call says --ignore-submodules, and fetch and push say so themselves,
 // because a .gitmodules entry overrides the configuration for them.
 func ProjectCommand(ctx context.Context, repo string, args ...string) (*exec.Cmd, error) {
+	options, env, err := policy(ctx, repo, args)
+	if err != nil {
+		return nil, err
+	}
+	cmd, err := projectCommand(ctx, repo, append(options, args...)...)
+	if err == nil {
+		cmd.Env = append(cmd.Env, env...)
+	}
+	return cmd, err
+}
+
+func projectCommand(ctx context.Context, repo string, args ...string) (*exec.Cmd, error) {
 	exe, err := Executable()
 	if err != nil {
 		return nil, err

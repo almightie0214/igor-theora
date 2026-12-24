@@ -63,24 +63,30 @@ func (r *Rules) SandboxPaths(folders ...string) (denyRead, denyWrite []string, e
 		}
 	}
 	for _, folder := range folders {
-		none := true
-		err = gitFolders(folder, func(dir string, kind gitKind) error {
-			none = false
-			for _, entry := range kind.read {
-				add(&denyWrite, filepath.Join(dir, filepath.FromSlash(strings.TrimSuffix(entry, "/**"))))
-			}
-			return nil
-		})
+		names, err := GitNames(folder)
 		if err != nil {
 			return nil, nil, err
 		}
-		if none {
-			// The .git itself is denied: a link file, whose folder is outside the sandbox's writes, or the
-			// placeholder of a folder that is no repository.
-			add(&denyWrite, filepath.Join(folder, ".git"))
+		for _, name := range names {
+			add(&denyWrite, name)
 		}
 	}
 	return denyRead, denyWrite, nil
+}
+
+// GitNames lists the locked entries of the Git folders of a checkout, also those it lacks.
+func GitNames(folder string) (names []string, err error) {
+	err = gitFolders(folder, func(dir string, kind gitKind) error {
+		for _, entry := range kind.read {
+			names = append(names, filepath.Join(dir, filepath.FromSlash(strings.TrimSuffix(entry, "/**"))))
+		}
+		return nil
+	})
+	if len(names) == 0 {
+		// A link file, whose folder is outside the sandbox's writes, or the placeholder of a folder that is no repository.
+		names = []string{filepath.Join(folder, ".git")}
+	}
+	return names, err
 }
 
 // GitPlaceholders lists the locked Git entries missing from the Git folders under

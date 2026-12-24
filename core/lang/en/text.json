@@ -1690,6 +1690,7 @@
   "이 브라우저는 시스템 알림을 지원하지 않습니다.": "This browser does not support system notifications.",
   "이 오류를 고쳐 줘": "Fix this error",
   "이 저장소가 무엇을 하는지 알려 줘": "Tell me what this repository does",
+  "이 저장소의 Git 설정 `%s`이 프로그램을 실행합니다. 모델이 쓸 수 있던 파일(%s)에 적혀 있어 이 저장소에서는 그 프로그램이 필요한 일을 하지 않습니다. 내용을 살펴보고, 직접 정한 것이면 그 파일에서 지우고 git config --global로 옮기세요": "The Git setting `%s` of this repository runs a program. It stands in a file that a model could write (%s), so nothing that needs the program is done in this repository. Look at it, and if you set it yourself, take it out of that file and set it with git config --global",
   "이 질문에는 하나만 고를 수 있음": "Only one option can be chosen for this question",
   "이 코드를 찍으면 이 PC에서 명령을 실행할 수 있습니다. 다른 사람에게 보여 주지 마세요.": "Anyone who scans this code can run commands on this PC. Do not show it to others.",
   "이 콘솔 로그인은 조직의 결제 정보를 볼 권한이 없습니다": "This Console login does not have permission to view the organization's billing",

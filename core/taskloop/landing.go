@@ -315,6 +315,11 @@ func (r *run) finishLanding(ctx context.Context, t targetBase, localDone bool) e
 	complete := r.landing
 	complete.Complete = true
 	note := r.landing.Summary()
+	if hooks, e := gitops.SkippedHooks(ctx, r.task.Repo); e != nil {
+		return errors.Join(err, e)
+	} else if hooks != "" {
+		note += ", 저장소 훅은 돌리지 않음(모델이 쓸 수 있던 폴더 " + hooks + ")"
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	d := r.newDecision("landing", "harness", "착륙", note, "착륙 단계별 처리 결과")

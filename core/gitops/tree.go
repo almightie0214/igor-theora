@@ -21,7 +21,7 @@ func WorktreeFiles(ctx context.Context, root string) ([]string, error) {
 		return nil, err
 	}
 	// Outside a worktree ls-files fails by itself, so no rev-parse check is needed.
-	cmd, err := ProjectCommand(ctx, root, "-c", "core.fsmonitor=false", "--no-optional-locks", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+	cmd, err := ProjectCommand(ctx, root, "--no-optional-locks", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
 	if err != nil {
 		return nil, err
 	}

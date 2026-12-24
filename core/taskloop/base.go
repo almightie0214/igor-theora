@@ -25,6 +25,9 @@ func (h baseHeads) parents() []string {
 
 // validateBase returns the commit the local base branch names.
 func validateBase(ctx context.Context, g Task) (string, error) {
+	if err := gitops.CheckPrograms(ctx, g.Repo); err != nil {
+		return "", err
+	}
 	ref := "refs/heads/" + g.Base
 	if _, err := userGit(ctx, g.Repo, nil, nil, "check-ref-format", ref); err != nil {
 		return "", err

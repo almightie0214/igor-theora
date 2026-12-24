@@ -115,7 +115,7 @@ func ignoredDirectories(ctx context.Context, dir string, dirs []string) (map[str
 }
 
 func readWorktreeGit(ctx context.Context, dir string, input []byte, args ...string) ([]byte, error) {
-	cmd, err := gitops.ProjectCommand(ctx, dir, append([]string{"-c", "core.fsmonitor=false", "--no-optional-locks"}, args...)...)
+	cmd, err := gitops.ProjectCommand(ctx, dir, append([]string{"--no-optional-locks"}, args...)...)
 	if err != nil {
 		return nil, err
 	}

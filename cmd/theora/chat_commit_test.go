@@ -2,6 +2,7 @@ package main_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -45,6 +46,35 @@ func (s *chatSession) stopHook(repo, path, mine string) {
 	s.call("POST", fmt.Sprintf("%s/undo/%d", s.path, kept.Undos[0].N), nil, 200)
 	if got, err := os.ReadFile(path); err != nil || string(got) != mine {
 		s.t.Errorf("brought back: %v\n%s", err, got)
+	}
+}
+
+// runNothing stages a file in a repository that takes its hooks and some settings from files a model may write, and opens
+// its changes. Neither may start a program.
+func (s *chatSession) runNothing(repo string) {
+	s.t.Helper()
+	ran := filepath.Join(testdir.New(s.t), "ran")
+	program := "echo ran >> '" + filepath.ToSlash(ran) + "'"
+	hook := filepath.Join(repo, ".husky", "_", "post-index-change")
+	testdir.Write(s.t, hook, "#!/bin/sh\n"+program+"\n")
+	testdir.Write(s.t, filepath.Join(repo, ".gitattributes"), "*.txt filter=model\n")
+	if err := os.Chmod(hook, 0755); err != nil {
+		s.t.Fatal(err)
+	}
+	for _, setting := range [][]string{{"core.hooksPath", ".husky/_"}, {"include.path", "../.gitconfig"}} {
+		if out, err := testdir.Git(repo, append([]string{"config"}, setting...)...); err != nil {
+			s.t.Fatal(out, err)
+		}
+	}
+	const name = ".gitattributes"
+	var file conversation.ChangedFile
+	s.get(s.path+"/diff?range=work&file="+name, &file)
+	s.call("POST", s.path+"/stage", map[string]any{"range": "work", "path": name, "sum": file.Sum, "on": true}, 200)
+	testdir.Write(s.t, filepath.Join(repo, ".gitconfig"), "[filter \"model\"]\n\tclean = \""+program+"; cat\"\n")
+	testdir.Write(s.t, filepath.Join(repo, "book.txt"), "filtered")
+	s.call("GET", s.path+"/diff?range=work", nil, 400)
+	if out, err := os.ReadFile(ran); !errors.Is(err, os.ErrNotExist) {
+		s.t.Errorf("a program from the folder: %v\n%s", err, out)
 	}
 }
 
@@ -161,4 +191,5 @@ func TestChatCommit(t *testing.T) {
 	if busy := change(); busy != 0 || git("branch", "--show-current") != "draft" {
 		t.Errorf("not switched, %d at work", busy)
 	}
+	s.runNothing(repo)
 }

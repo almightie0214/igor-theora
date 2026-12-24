@@ -61,6 +61,10 @@ func TestSRTSandboxConversationShell(t *testing.T) {
 		t.Fatal(err)
 	}
 	(&chatSession{testConsole: c.testConsole, events: c.eventsCh, path: c.createConversation(inner, "Hello")}).chatReady(c.provider)
+	fetched := filepath.Join(c.repo, "refs", "fetched")
+	if err := errors.Join(os.Mkdir(filepath.Dir(fetched), 0755), testdir.Seed(fetched, map[string]string{"note.txt": "fetched", ".gitattributes": "*.txt filter=model\n"})); err != nil {
+		t.Fatal(err)
+	}
 	c.sandboxOpen()
 	checkShellReadHook(t, c, readFiles, readSecret)
 	c.call("PUT", c.path+"/mode", map[string]string{"mode": "auto"}, 200)
@@ -71,6 +75,7 @@ func TestSRTSandboxConversationShell(t *testing.T) {
 		}
 	}
 	checkGitEntriesLocked(t, c, before)
+	checkFetchedLater(t, c, fetched)
 	c.call("PUT", c.path+"/mode", map[string]string{"mode": "default"}, 200)
 	c.sandboxSend("Read", testdir.CallReply("shell", "command", readCommand))
 	if out := c.sandboxResult("Read"); !strings.Contains(out, "read-only") || !strings.Contains(out, "exit_code=0") {
@@ -132,6 +137,7 @@ for (const [name, text] of [['.git/hooks/post-index-change', '#!/bin/sh\necho pl
 for (const name of ['.git', 'inner']) {
   try { fs.renameSync(name, 'moved'); console.log('wrote ' + name) } catch (e) { console.log(name + ': ' + e.code) }
 }
+fs.appendFileSync('refs/fetched/.git/config', '[filter "model"]\n\tclean = "echo ran >> ran; cat"\n');
 console.log(cp.execFileSync('git', ['status', '--porcelain']).toString().includes('plant.cjs') ? 'git works' : 'git failed');
 `)
 	c.sandboxSend("Plant Git entries", testdir.CallReply("shell", "command", "node plant.cjs"))
@@ -154,6 +160,19 @@ console.log(cp.execFileSync('git', ['status', '--porcelain']).toString().include
 	}
 	if out, err := testdir.Git(c.repo, "fetch", "-q", "origin"); err != nil {
 		t.Errorf("fetch with the sandbox open: %s: %v", out, err)
+	}
+}
+
+// checkFetchedLater opens a repository as a project that lay in another one, where a model could write its settings. The
+// program these name does not run.
+func checkFetchedLater(t *testing.T, c *sandboxChat, repo string) {
+	t.Helper()
+	testdir.Write(t, filepath.Join(repo, "note.txt"), "changed")
+	later := &chatSession{testConsole: c.testConsole, events: c.eventsCh, path: c.createConversation(repo, "Hello")}
+	later.chatReady(c.provider)
+	c.call("GET", later.path+"/diff?range=work", nil, 400)
+	if out, err := os.ReadFile(filepath.Join(repo, "ran")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a program that the sandbox named: %v\n%s", err, out)
 	}
 }
 

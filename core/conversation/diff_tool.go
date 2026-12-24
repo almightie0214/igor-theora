@@ -47,6 +47,9 @@ func (e *Engine) CompareOutside(ctx context.Context, id, path string) (git strin
 		return "", nil, err
 	}
 	dir := d.(*gitChanges).dir
+	if err = gitops.CheckPrograms(ctx, dir); err != nil {
+		return "", nil, err
+	}
 	name, window, err := diffTool(ctx, dir)
 	if err != nil {
 		return "", nil, err

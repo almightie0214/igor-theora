@@ -25,7 +25,7 @@ import (
 
 // gitChanges compares two points that the project's Git knows. Git compares them itself: it alone knows how the
 // project keeps its line ends and which filters its files pass. Those filters are programs that the project's Git
-// settings name, so no sandbox may write these settings: permission.SandboxPaths tells which they are.
+// settings name: gitops.ProjectCommand refuses what a model may have written there.
 type gitChanges struct {
 	dir string
 	// between is what git diff compares. With the files now, those Git does not know yet come too.

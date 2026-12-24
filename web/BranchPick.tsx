@@ -19,8 +19,8 @@ export function BranchPick({repo, branch: at, detached, className = ''}: {repo: 
 }
 
 function Branches({repo, label, close}: {repo: string; label: string; close: () => void}) {
-  const git = useRead<ProjectGit>('/api/projects/git?' + new URLSearchParams({repo}), 0)?.data
-  const [query, setQuery] = useState(''), [met, setMet] = useState<AtWork[]>(), [error, setError] = useState(''), [going, setGoing] = useState(false)
+  const read = useRead<ProjectGit>('/api/projects/git?' + new URLSearchParams({repo}), 0), git = read?.data
+  const [query, setQuery] = useState(''), [met, setMet] = useState<AtWork[]>(), [failed, setError] = useState(''), [going, setGoing] = useState(false), error = failed || read?.error
   const busy = met ?? git?.busy ?? [], words = query.trim()
   async function change(name: string, create = false) {
     if (going) return
@@ -43,7 +43,7 @@ function Branches({repo, label, close}: {repo: string; label: string; close: () 
     id: name, name, icon: 'branch', on: name === branch, side: others.includes(name) && say('원격'), run: () => name === branch ? close() : void change(name)}))
   if (words && git && !branches.includes(words)) rows.push({id: 'new ', name: say('새 브랜치 {name}', {name: words}), icon: 'plus', run: () => void change(words, true)})
   return <>
-    <SearchList label={label} placeholder={say('브랜치 찾기나 새 이름')} query={query} setQuery={value => { setError(''); setQuery(value) }} rows={rows} none={git ? undefined : say('불러오는 중…')}/>
+    <SearchList label={label} placeholder={say('브랜치 찾기나 새 이름')} query={query} setQuery={value => { setError(''); setQuery(value) }} rows={rows} none={git || error ? undefined : say('불러오는 중…')}/>
     {error && <pre className="hook" role="alert">{error}</pre>}
   </>
 }
