@@ -35,7 +35,8 @@ type undoFile struct {
 	LeftStaged indexEntry  `json:"left_staged,omitzero"`
 }
 
-// maxUndos is how many are kept of a conversation.
+// maxUndos is how many times a person took something back are kept of a conversation. A commit that was stopped is one of
+// them, however many files it leaves.
 const maxUndos = 30
 
 // ErrChangedSinceUndo says that bringing a change back would lose a later one.
@@ -78,7 +79,7 @@ func saveUndo(dir string, u Undo, f undoFile) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	u.N, u.At = 1, time.Now().UTC().Format(time.RFC3339)
+	u.N = 1
 	if len(list) > 0 {
 		u.N = list[len(list)-1] + 1
 	}
@@ -101,6 +102,7 @@ func saveUndo(dir string, u Undo, f undoFile) (int, error) {
 // some put aside what is not staged while they work. It tells which.
 func (e *Engine) keepChanged(c store.Conversation, project string, files []gitEntry) (string, error) {
 	var kept, lost []string
+	at := undoTime()
 	for _, f := range files {
 		path := diskPath(project, f.Path)
 		now, err := diskState(path)
@@ -122,13 +124,14 @@ func (e *Engine) keepChanged(c store.Conversation, project string, files []gitEn
 		if f.now.mode == linkMode {
 			was = turnFile{Link: string(f.now.data)}
 		}
-		if _, err := saveUndo(c.Dir, Undo{Path: f.Path}, undoFile{File: was, Left: contentName(left)}); err != nil {
+		if _, err := saveUndo(c.Dir, Undo{At: at, Path: f.Path}, undoFile{File: was, Left: contentName(left)}); err != nil {
 			return "", err
 		}
 		kept = append(kept, f.Path)
 	}
 	var said []string
 	if len(kept) > 0 {
+		e.dropUndos(c)
 		said = append(said, e.language().Say("훅을 멈춘 뒤 내용이 달라진 파일이 있습니다. 커밋하기 전 내용은 변경 메뉴의 ‘되돌린 것’에서 되살릴 수 있습니다.\n%s", strings.Join(kept, "\n")))
 	}
 	if len(lost) > 0 {
@@ -137,14 +140,23 @@ func (e *Engine) keepChanged(c store.Conversation, project string, files []gitEn
 	return strings.Join(said, "\n\n"), nil
 }
 
-// dropUndos keeps the last ones.
-func dropUndos(dir string) error {
-	list, err := undoNumbers(dir)
-	for len(list) > maxUndos {
-		err = errors.Join(err, os.Remove(undoPath(dir, list[0])))
-		list = list[1:]
+func undoTime() string { return time.Now().UTC().Format(time.RFC3339) }
+
+// dropUndos keeps those of the last times.
+func (e *Engine) dropUndos(c store.Conversation) {
+	list, err := readUndos(c.Dir)
+	times := 0
+	for i, u := range list {
+		if i == 0 || u.At != list[i-1].At {
+			times++
+		}
+		if times > maxUndos {
+			err = errors.Join(err, os.Remove(undoPath(c.Dir, u.N)))
+		}
 	}
-	return err
+	if err != nil {
+		e.Report(lang.Textf("오래된 되돌리기 기록을 지우지 못함"), err)
+	}
 }
 
 // Undos lists what a person took back in a conversation, the last first.
@@ -153,17 +165,21 @@ func (e *Engine) Undos(id string) ([]Undo, error) {
 	if err != nil {
 		return nil, err
 	}
-	numbers, err := undoNumbers(c.Dir)
+	return readUndos(c.Dir)
+}
+
+func readUndos(dir string) ([]Undo, error) {
+	numbers, err := undoNumbers(dir)
 	list := make([]Undo, 0, len(numbers))
 	for _, n := range slices.Backward(numbers) {
-		f, openErr := os.Open(undoPath(c.Dir, n))
+		f, openErr := os.Open(undoPath(dir, n))
 		if errors.Is(openErr, os.ErrNotExist) {
 			continue // Another screen brought it back.
 		}
 		if openErr != nil {
 			return nil, openErr
 		}
-		var u Undo
+		u := Undo{N: n}
 		err = errors.Join(err, json.NewDecoder(f).Decode(&u), f.Close())
 		list = append(list, u)
 	}

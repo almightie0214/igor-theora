@@ -105,7 +105,7 @@ func (e *Engine) takeBack(ctx context.Context, c store.Conversation, s fileSides
 	if err != nil {
 		return 0, err
 	}
-	n, err := saveUndo(c.Dir, Undo{Path: s.Path, Line: s.line(hunk)}, record)
+	n, err := saveUndo(c.Dir, Undo{At: undoTime(), Path: s.Path, Line: s.line(hunk)}, record)
 	if err == nil {
 		if err = next.restore(path); err != nil {
 			err = errors.Join(err, os.Remove(undoPath(c.Dir, n)))
@@ -117,9 +117,7 @@ func (e *Engine) takeBack(ctx context.Context, c store.Conversation, s fileSides
 		}
 		return 0, err
 	}
-	if err := dropUndos(c.Dir); err != nil {
-		e.Report(lang.Textf("오래된 되돌리기 기록을 지우지 못함"), err)
-	}
+	e.dropUndos(c)
 	return n, nil
 }
 

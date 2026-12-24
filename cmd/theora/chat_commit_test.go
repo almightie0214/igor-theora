@@ -14,8 +14,16 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
+// writePages fills more files of a project than a person takes changes back that are kept.
+func writePages(t *testing.T, repo, text string) {
+	t.Helper()
+	for i := range 31 {
+		testdir.Write(t, filepath.Join(repo, "pages", fmt.Sprintf("%d.txt", i)), text)
+	}
+}
+
 // stopHook ends a commit while its hook has put aside what the person wrote, as hooks do that check only what is staged.
-// The person can bring it back.
+// The person can bring all of it back, also after they took another change back.
 func (s *chatSession) stopHook(repo, path, mine string) {
 	s.t.Helper()
 	hook := filepath.Join(repo, ".git", "hooks", "pre-commit")
@@ -24,6 +32,7 @@ func (s *chatSession) stopHook(repo, path, mine string) {
 	if err := os.Chmod(hook, 0755); err != nil {
 		s.t.Fatal(err)
 	}
+	writePages(s.t, repo, "my words")
 	var list struct{ Next conversation.NextCommit }
 	s.get(s.path+"/diff?range=work", &list)
 	ended := make(chan error, 1)
@@ -32,20 +41,32 @@ func (s *chatSession) stopHook(repo, path, mine string) {
 		ended <- err
 	}()
 	waitConsole(s.t, s.events, "the hook", func() bool {
-		s.get(s.path+"/diff?range=work", &list)
-		return list.Next.Running != nil && *list.Next.Running == "put aside"
+		// Git may fail to read a file that the hook is writing.
+		out, err := s.request("GET", s.path+"/diff?range=work", nil, 200)
+		return err == nil && json.Unmarshal(out, &list) == nil && list.Next.Running != nil && *list.Next.Running == "put aside"
 	})
 	s.call("POST", s.path+"/commit/stop", nil, 200)
 	if err := <-ended; err != nil {
 		s.t.Fatal(err)
 	}
+	const page = "pages/0.txt"
+	testdir.Write(s.t, filepath.Join(repo, page), "taken back")
+	var change conversation.ChangedFile
+	s.get(s.path+"/diff?range=work&file="+page, &change)
+	s.call("POST", s.path+"/discard", map[string]any{"range": "work", "path": page, "sum": change.Sum}, 200)
 	var kept struct{ Undos []conversation.Undo }
-	if s.get(s.path+"/undo", &kept); len(kept.Undos) != 1 {
-		s.t.Fatalf("kept of what the hook put aside: %+v", kept.Undos)
+	s.get(s.path+"/undo", &kept)
+	for _, undo := range kept.Undos[1:] {
+		s.call("POST", fmt.Sprintf("%s/undo/%d", s.path, undo.N), nil, 200)
 	}
-	s.call("POST", fmt.Sprintf("%s/undo/%d", s.path, kept.Undos[0].N), nil, 200)
 	if got, err := os.ReadFile(path); err != nil || string(got) != mine {
 		s.t.Errorf("brought back: %v\n%s", err, got)
+	}
+	if out, err := testdir.Git(repo, "diff", "--name-only", "--", "pages"); err != nil || len(strings.Fields(out)) != 31 {
+		s.t.Errorf("brought back of the pages: %v\n%s", err, out)
+	}
+	if out, err := testdir.Git(repo, "checkout", "--", "pages"); err != nil {
+		s.t.Fatal(out, err)
 	}
 }
 
@@ -123,7 +144,8 @@ func TestChatCommit(t *testing.T) {
 		return strings.TrimSpace(out)
 	}
 	testdir.Write(t, filepath.Join(repo, name), book("line 3", "line 30"))
-	git("add", name)
+	writePages(t, repo, "printed")
+	git("add", name, "pages")
 	git("commit", "-m", "the book")
 	provider := make(chatProvider)
 	s := chatControlled(t, repo, provider)
