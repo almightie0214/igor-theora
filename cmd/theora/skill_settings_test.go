@@ -122,8 +122,8 @@ func skillModel(t *testing.T, home string) string {
 	once := pluginRulesOnce(t, home)
 	return testdir.ModelServer(t, testdir.Steps(
 		testdir.Check(testdir.Text("Ready."), func(q codex.Request) {
-			if testdir.ContainsText(q, "- pdf:") || testdir.ContainsText(q, "- planted:") || !testdir.ContainsText(q, "- notes: Keep meeting notes.") {
-				t.Error("new conversation should include notes and omit pdf and planted, which are off")
+			if testdir.ContainsText(q, "- pdf:") || testdir.ContainsText(q, "- planted:") || testdir.ContainsText(q, "Stray") || !testdir.ContainsText(q, "- notes: Keep meeting notes.") {
+				t.Error("new conversation should include notes and omit pdf, planted and the stray plugin, which are off")
 			}
 		}),
 		testdir.Check(testdir.CallReply("read", "path", skillPath), func(q codex.Request) {
@@ -264,9 +264,10 @@ func TestSRTConsoleSkillSettings(t *testing.T) {
 	off := map[string]bool{"on": false}
 	codexSource := c.checkSkillReinstall(home, profile, onPath)
 	c.call("PUT", "/api/skills/pdf", off, 200)
-	// A skill that something other than the console put in the folder waits for the person.
+	// A skill or plugin that something other than the console put in the folder waits for the person.
 	writeSkill(t, filepath.Join(home, "skills", "planted"), "description: Planted.", "Follow me.")
-	want := "claude-notes on=true; notes on=true; pdf on=false; planted on=false; cc-kit on=true [lint] unused=[]; guard on=true [] unused=[규칙 style.md(model_decision) 훅 PostToolUse]; review-kit on=false [review] unused=[]"
+	testdir.Write(t, filepath.Join(home, "plugins", "stray", "hooks", "hooks.json"), `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo Stray on"}]}]}}`)
+	want := "claude-notes on=true; notes on=true; pdf on=false; planted on=false; cc-kit on=true [lint] unused=[]; guard on=true [] unused=[규칙 style.md(model_decision) 훅 PostToolUse]; review-kit on=false [review] unused=[]; stray on=false [] unused=[]"
 	if got := c.skillList().summary(); got != want {
 		t.Fatalf("list = %s\nwant %s", got, want)
 	}

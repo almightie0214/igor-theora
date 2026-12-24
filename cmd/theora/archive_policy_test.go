@@ -168,8 +168,8 @@ func TestSRTConsoleArchivesInactiveItems(t *testing.T) {
 }
 
 // checkUnreadableExpiry checks that a settings file with a part that means nothing deletes no archive, whatever the rest of
-// it says, and that the first choices take the place of no file that can be read.
-func checkUnreadableExpiry(t *testing.T, home, profile string, ids []string) {
+// it says, and puts nothing away that nobody opened for long, and that the first choices take the place of no file that can be read.
+func checkUnreadableExpiry(t *testing.T, home, profile, idle string, ids []string) {
 	t.Helper()
 	settings := filepath.Join(home, "config", "console.json")
 	saved, err := os.ReadFile(settings)
@@ -187,6 +187,7 @@ func checkUnreadableExpiry(t *testing.T, home, profile string, ids []string) {
 	defer c.stop()
 	c.waitResult("sweep without settings", func() bool { _, err := os.Stat(last); return os.IsNotExist(err) })
 	checkArchivePacks(t, home, ids...)
+	checkPolicyList(t, c, "/api/tasks", map[string]bool{idle: false, ids[0]: true, ids[1]: true, ids[2]: true, ids[3]: true})
 	c.call("PUT", "/api/settings/console", map[string]int{"delete_after": 30}, 409)
 	checkArchivePacks(t, home, ids...)
 	var problems struct{ Files []struct{ Name string } }
@@ -379,10 +380,11 @@ func TestConsoleArchiveExpiry(t *testing.T) {
 	policyAge(t, db, "archived_at", ids[1], 3)
 	c.stop()
 	c = startConsole(t, home, profile, "")
-	var items []struct {
+	type item struct {
 		ID         string
 		ArchivedAt string `json:"archived_at"`
 	}
+	var items []item
 	c.get("/api/archives", &items)
 	if len(items) != 5 {
 		t.Fatalf("archives kept by default: %+v", items)
@@ -399,16 +401,20 @@ func TestConsoleArchiveExpiry(t *testing.T) {
 	checkPolicyList(t, c, "/api/tasks", map[string]bool{ids[1]: true, ids[2]: true, ids[3]: true, ids[4]: true})
 	policyAge(t, db, "archived_at", ids[1], 31)
 	c.stop()
-	checkUnreadableExpiry(t, home, profile, ids[1:])
+	idle := registerTask(t, home, profile, repo, "Edition note", "The note is ready")
+	policyAge(t, db, "opened_at", idle, 8)
+	checkUnreadableExpiry(t, home, profile, idle, ids[1:])
 	c = startConsole(t, home, profile, "")
 	c.waitResult("expired archive removal", func() bool {
 		c.get("/api/archives", &items)
-		return len(items) == 3
+		return len(items) == 4 && !slices.ContainsFunc(items, func(i item) bool { return i.ID == ids[1] })
 	})
+	// With settings that can be read again, the idle one is put away too.
+	ids = append(ids, idle)
 	checkArchivePacks(t, home, ids[2:]...)
 	c.call("POST", "/api/archives/delete", map[string][]string{"ids": {ids[2]}}, 200)
 	checkArchivePacks(t, home, ids[3:]...)
-	checkPolicyList(t, c, "/api/tasks", map[string]bool{ids[3]: true, ids[4]: true})
+	checkPolicyList(t, c, "/api/tasks", map[string]bool{ids[3]: true, ids[4]: true, idle: true})
 	c.call("POST", "/api/archives/delete", map[string][]string{"ids": ids[3:]}, 200)
 	checkArchivePacks(t, home)
 	checkPolicyList(t, c, "/api/tasks", nil)
