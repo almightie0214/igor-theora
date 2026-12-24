@@ -16,11 +16,10 @@ import (
 // changeLimit caps what one side of a comparison reads.
 const changeLimit = 2 << 20
 
-// watchChange reads a file the assistant is about to write. What it returns compares the file afterwards.
-// Only a conversation shows these lines, so a Task's sessions read nothing.
+// watchChange reads a file the model is about to write. What it returns compares the file afterwards.
 func (s *conversation) watchChange(tool, path string) func(context.Context) *linediff.Change {
 	none := func(context.Context) *linediff.Change { return nil }
-	if s.Role != "assistant" || tool != "write" && tool != "edit" {
+	if tool != "write" && tool != "edit" {
 		return none
 	}
 	path = s.inWorkDir(path)

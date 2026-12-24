@@ -1,7 +1,7 @@
 import { useContext, useState } from 'react'
 import { conversationEndpoint } from './api'
 import { forkOff } from './fork'
-import { Fresh, Packed, Switched } from './ChatLines'
+import { Fresh, Kept, Packed, Switched } from './ChatLines'
 import { decisions, type Item } from './conversation'
 import { timeOf } from './detail'
 import { FileChips } from './FileChips'
@@ -50,7 +50,7 @@ function Gone({item: it, conversation}: {item: Item; conversation: string}) {
     case 'rewind': return <Rewound item={it} conversation={conversation}/>
     case 'chapter': return <div className="chapter">{hideSecrets(it.text ?? '')}</div>
     case 'fresh': return <Fresh item={it} conversation={conversation}/>
-    case 'compact': return <Packed item={it} conversation={conversation}/>
+    case 'compact': return <Packed item={it}><Kept path={conversationEndpoint(conversation) + '/compactions/' + it.id}/></Packed>
     case 'switch': return <Switched item={it}/>
     case 'plan': return it.data && 'tool' in it.data ? <div className="flow"><Icon name="plan"/><span>{say('계획')}</span><b>{it.text}</b></div> : null
     case 'permission': return it.data && 'decision' in it.data ? <div className="flow"><Icon name="shield"/><span>{decisions[it.data.decision] || it.data.decision}</span><code>{hideSecrets(it.text ?? '')}</code></div> : null

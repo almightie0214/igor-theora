@@ -1,4 +1,4 @@
-import { Fragment, useContext, useEffect, useState } from 'react'
+import { Fragment, useContext, useEffect, useState, type ReactNode } from 'react'
 import { accountTitle, conversationEndpoint, errorText, request, type AccountList } from './api'
 import type { Item, ToolCall } from './conversation'
 import { compact } from './detail'
@@ -16,7 +16,7 @@ import { toastFailure } from './Toast'
 /** What a compaction kept of the work so far, in the model's words. */
 interface Memo {keep?: string[]; remaining: string[] | null; findings: string[] | null; blockers: string[] | null; decisions: string[] | null; discarded: string[] | null}
 
-function Kept({path}: {path: string}) {
+export function Kept({path}: {path: string}) {
   const read = useRead<Memo>(path, 0), memo = read?.data
   if (read?.error) return <div className="kept" role="alert">{read.error}</div>
   if (!memo) return null
@@ -33,12 +33,12 @@ export function Fresh({item, conversation}: {item: Item; conversation: string}) 
 }
 
 /** Where older messages gave way to the notes about them, which a click opens. */
-export function Packed({item, conversation}: {item: Item; conversation: string}) {
+export function Packed({item, children}: {item: Item; children: ReactNode}) {
   const [open,setOpen] = useState(false)
   const {from,to} = item.compacted!
   return <><button type="button" className="packed" aria-expanded={open} onClick={() => setOpen(!open)}>
     {say('컨텍스트 압축')} · {compact(from)}{to !== undefined && ' → ' + compact(to)}</button>
-    {open && <Kept path={conversationEndpoint(conversation)+'/compactions/'+item.id}/>}</>
+    {open && children}</>
 }
 
 const reasons: Record<string,string> = {quota: say('한도'), auth: say('로그인 만료'), credit: say('잔액 부족'), access: say('사용 권한 없음'), model: say('이 모델을 쓸 수 없음'), setting: say('이 모델을 쓸 수 없음'), unavailable: say('연결 실패')}
@@ -78,6 +78,6 @@ export function Blocked({call, conversation, answer, refresh}: {call: ToolCall; 
   return <><div className="flow"><Icon name="shield"/><span>{say('막음')}</span>
     <button type="button" className="what" aria-expanded={open} onClick={() => setOpen(!open)}><code>{hideSecrets(call.target)}</code></button>
     {!passed && <>{risk && <span className="hi">{risk.name} {risk.percent}%</span>}<button type="button" className="btn" disabled={busy} onClick={() => void pass()}>{say('이번만 허용')}</button></>}</div>
-    {open && <div className="wkb"><Body call={call} conversation={conversation}/></div>}
+    {open && <div className="wkb"><Body call={call} steps={conversationEndpoint(conversation)+'/steps'}/></div>}
     {error && <div role="alert" className="input-error">{error}</div>}</>
 }

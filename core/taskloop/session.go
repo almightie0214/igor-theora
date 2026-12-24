@@ -82,7 +82,7 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 	if runtime.GOOS == "windows" && (s.Role == "implementer" || s.Role == "reviewer") {
 		s.Contract += "\n" + sandbox.WindowsShellAdvice
 	}
-	s.Compact, s.Tools.Stall = r.opts.compact, r.opts.stall
+	s.Compact, s.Tools.Stall, s.Thoughts = r.opts.compact, r.opts.stall, r.opts.thoughts
 	var delivery taskDelivery
 	if s.Role == "orchestrator" {
 		s.WorkDir = filepath.Dir(r.work)

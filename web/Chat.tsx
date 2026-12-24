@@ -5,7 +5,7 @@ import { flushSync } from 'react-dom'
 import { conversationEndpoint, conversationPath, endReason, errorText, isRunning, isStopped, nothingToChange, panelPath, request, taskEndpoint, type AccountList, type Task } from './api'
 import { decisions, taskDot, type Answer, type Item, type NextWord, type Pending, type Spent, type ToolCall, type View } from './conversation'
 import { ForkedOff, forkLines, forkOff, Forks } from './fork'
-import { Blocked, Fresh, Packed, Refused, ScheduledBy, Switched } from './ChatLines'
+import { Blocked, Fresh, Kept, Packed, Refused, ScheduledBy, Switched } from './ChatLines'
 import { useNow } from './Quota'
 import { ago, dayLabel, failureName, stageNames, timeOf, type Detail } from './detail'
 import { hideSecrets, oneLine, withSecrets } from './Secret'
@@ -104,7 +104,7 @@ function Elapsed({at}: {at: string}) {
 }
 
 /** Cuts a long message to about 12 lines, with a button for the rest. */
-function Folded({children}: {children: ReactNode}) {
+export function Folded({children}: {children: ReactNode}) {
   const [open,setOpen] = useState(false)
   const [long,setLong] = useState(false)
   const box = useRef<HTMLDivElement>(null)
@@ -359,7 +359,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
         // A drawing shows whether or not its turn is open.
         const drawings = (it.calls || []).flatMap(c => c.visual ? [{id: c.id, title: c.visual}] : [])
         const changes = turn?.seq != null && changed.has(turn.seq) ? (path: string) => navigate(panelPath(view.id,'changes',{range: 'turn:' + turn.seq!, path})) : undefined
-        return <>{turn && isOpen(turn) && <Steps calls={it.calls || []} place={{conversation: view.id, folder: view.folder, changes}}/>}
+        return <>{turn && isOpen(turn) && <Steps calls={it.calls || []} place={{steps: conversationEndpoint(view.id)+'/steps', folder: view.folder, changes}}/>}
           {(it.calls || []).filter(c => c.request).map(c => <Blocked call={c} conversation={view.id} answer={passes.get(c.id)} refresh={refresh} key={c.id}/>)}
           {(it.calls || []).filter(c => refused(turn, c)).map(c => <Refused call={c} key={c.id}/>)}
           {visual && drawings.map(v => <div className="msg" key={v.id}><VisualFigure conversation={view.id} visual={v} pick={text => visual.pick(v,text)} big={() => visual.open(v)} toCanvas={() => visual.toCanvas(v)}/></div>)}</>
@@ -369,7 +369,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
         <span className="st">{t && taskStatus(t)}</span><time className="when">{timeOf(t?.ended_at || it.recorded_at)}</time><Icon name="panel"/></button>
       case 'tell': return <Tell item={it} conversation={view.id} archived={it.id < view.items[0].id} changed={t?.last_event_at || view.active_at} refresh={refresh}/>
       case 'notice': return <Notice item={it} task={tasks.find(t => it.text?.startsWith(t.id+' '))} open={open}/>
-      case 'compact': return <Packed item={it} conversation={view.id}/>
+      case 'compact': return <Packed item={it}><Kept path={conversationEndpoint(view.id)+'/compactions/'+it.id}/></Packed>
       case 'switch': return <Switched item={it} accounts={accounts}/>
       case 'chapter': return <div className="chapter">{hideSecrets(it.text ?? '')}</div>
       case 'fresh': return <Fresh item={it} conversation={view.id}/>

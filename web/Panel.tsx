@@ -17,7 +17,7 @@ import { Commands } from './Commands'
 import { Reports } from './Reports'
 import { Context, SessionPicker } from './Context'
 import { Changes } from './Changes'
-import { PieceView } from './Piece'
+import { isRole, PieceView } from './Piece'
 import { ReviewHistory } from './Reviews'
 import { Times } from './Times'
 import './panel.css'
@@ -118,16 +118,17 @@ export function Panel({ accounts, detail, route, version, navigate, connectionEr
     previousPiece.current = route.piece
   }, [route.piece])
   const piece = detail.pieces.find(p => p.id === route.piece)
-  const sessions = detail.sessions.filter(s => !route.piece || s.piece === route.piece).reverse()
+  const role = isRole(route.piece) ? route.piece : undefined
+  const sessions = detail.sessions.filter(s => role ? s.role === role : !route.piece || s.piece === route.piece).reverse()
   const current = sessions.find(s => String(s.id) === route.session) ||
     sessions.find(s => s.id === detail.stage?.session_id) || sessions[0]
   const base = path + (route.piece ? '/piece/' + encodeURIComponent(route.piece) : '')
   const choose = (tab: string) => {
-    const session = (tab === 'context' || tab === 'report') && route.session && current ? '?session=' + current.id : ''
-    navigate(base + (tab === (route.piece ? 'log' : 'progress') ? '' : '/' + tab) + session)
+    const session = (route.piece ? tab !== 'changes' : tab === 'context' || tab === 'report') && route.session && current ? '?session=' + current.id : ''
+    navigate(base + (tab === (route.piece ? 'talk' : 'progress') ? '' : '/' + tab) + session)
   }
-  const chooseSession = (id: number, tab = selected) => navigate(base + '/' + tab + '?session=' + id)
-  if (route.piece) return <VisibleClock active={active}><PieceView key={route.piece} {...{detail, piece, sessions, current, selected, version, choose, chooseSession}}
+  const chooseSession = (id: number, tab = selected) => navigate(base + (tab === 'talk' ? '' : '/' + tab) + '?session=' + id)
+  if (route.piece) return <VisibleClock active={active}><PieceView key={route.piece} {...{detail, role, piece, sessions, current, selected, version, choose, chooseSession}}
     back={() => navigate(path)}/></VisibleClock>
   return <VisibleClock active={active}>
     <div className="fbar"><i className={'dot ' + taskDot(task)}/><span className="id">{task.id}</span><b className="what" title={task.title}>{task.title}</b>

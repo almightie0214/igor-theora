@@ -1,5 +1,4 @@
 import { useContext, useMemo, useState, type ReactNode } from 'react'
-import { conversationEndpoint } from './api'
 import { patchLines } from './comparison'
 import { languageOf, painted, useChangeColours } from './colours'
 import type { ToolCall } from './conversation'
@@ -19,8 +18,9 @@ import { useRead } from './useRead'
 /** What a call was given and gave back, read when a person opens it. */
 interface Detail { input?: Record<string, unknown>; output: string; patch?: string; truncated?: boolean; files?: string[] }
 
-/** Where the calls were made: the conversation, its project folder, and the change view of the turn when it changed files. */
-export interface Place { conversation: string; folder: string; changes?: (path: string) => void }
+/** Where the calls were made: the address each is read under, the folder they worked in, empty for the copy of a Task, which no panel opens,
+ * and the change view of the turn when it changed files. */
+export interface Place { steps: string; folder: string; changes?: (path: string) => void }
 
 const took = (c: ToolCall) => c.start && c.end ? Date.parse(c.end) - Date.parse(c.start) : 0
 /** How long something took, when it is worth saying. */
@@ -32,7 +32,7 @@ function lasted(ms: number) {
 export const pagesOf = (calls: ToolCall[]) => [...new Set(calls.flatMap(c => c.pages ?? []))]
 export const siteOf = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, '') } catch { return url } }
 
-const thought = (calls: ToolCall[]) => say('{s} 생각함', {s: duration(Math.max(1000, calls.reduce((ms, c) => ms + took(c), 0)))})
+const thought = (calls: ToolCall[]) => !calls.some(c => c.start) ? say('생각함') : say('{s} 생각함', {s: duration(Math.max(1000, calls.reduce((ms, c) => ms + took(c), 0)))})
 /** What calls did, in a line. It counts what was done and never says what failed. */
 export function deeds(calls: ToolCall[]) {
   const done = calls.filter(c => !c.status), of = (kind: ToolCall['kind']) => done.filter(c => c.kind === kind)
@@ -67,11 +67,13 @@ function rowsOf(calls: ToolCall[]) {
 const toolNames: Record<string, string> = {
   read: say('읽기'), write: say('쓰기'), edit: say('편집'), search: say('찾기'), shell: say('셸 명령'), shell_output: say('출력 확인'), shell_stop: say('명령 끝냄'),
   web_search: say('웹 검색'), web_read: say('웹 읽기'), todo: say('할 일'), tell: say('전달'), recall: say('기억'), past: say('지난 대화 찾기'), ask_human: say('질문'),
+  ask: say('질문'), report: say('보고'), verdict: say('판정'), spawn: say('조각에 맡김'), wait: say('조각을 기다림'), answer: say('조각에 답함'), fix: say('고치게 함'), review: say('리뷰를 맡김'),
+  decide: say('결정'), rollback: say('되돌림'), propose_done: say('후보를 냄'), handoff: say('인계 적음'),
   show_visual: say('그림'), canvas_put: say('캔버스'), canvas_remove: say('캔버스'), nothing_to_report: say('볼 것 없음'),
 }
 const kindNames: Record<ToolCall['kind'], string> = {read: say('읽기'), search: say('찾기'), edit: say('편집'), shell: say('셸 명령'), web: say('웹'), mcp: 'MCP', other: say('도구'), think: say('생각')}
 const nameOf = (c: ToolCall) => toolNames[c.name] ?? (c.name.startsWith('task_') ? 'Task' : c.name.startsWith('agent_') || c.kind !== 'other' ? kindNames[c.kind] : c.name)
-const states = {blocked: say('막힘'), stopped: say('멈춤#상태'), failed: say('실패')}
+const states = {running: say('도는 중'), blocked: say('막힘'), stopped: say('멈춤#상태'), failed: say('실패')}
 export const shapes: Record<ToolCall['kind'], Shape> = {read: 'fread', search: 'search', edit: 'fedit', shell: 'term', web: 'globe', mcp: 'plug', other: 'plug', think: 'think'}
 
 const risks: [string, string][] = [['loss', say('되돌릴 수 없는 손실')], ['export', say('자료 내보내기')], ['system', say('시스템과 보호 장치 변경')], ['critical', say('치명적인 작업')], ['asked', say('사람이 시킴')], ['read_only', say('읽기 전용')]]
@@ -162,8 +164,9 @@ export const Given = ({p}: {p: {stdin?: string; env?: Record<string,string>; sum
   {p.scope && <div className="where">{p.scope}</div>}
 </>
 
-export function Body({call: c, conversation}: {call: ToolCall; conversation: string}) {
-  const read = useRead<Detail>(conversationEndpoint(conversation) + '/steps/' + c.id, 0), d = read?.data
+export function Body({call: c, steps}: {call: ToolCall; steps: string}) {
+  // What a call gives back can still come.
+  const read = useRead<Detail>(steps + '/' + c.id, c.status === 'running' ? 0 : 1), d = read?.data
   if (read?.error) return <span role="alert">{read.error}</span>
   if (!d) return null
   if (c.kind === 'think') return <div className="think"><Markdown text={d.output}/></div>
@@ -185,12 +188,12 @@ export function Body({call: c, conversation}: {call: ToolCall; conversation: str
 function StepRow({row, place}: {row: Row; place: Place}) {
   const [chosen, setOpen] = useState<boolean>()
   const {think} = usePreferences()
-  const {files} = useContext(Leads), c = row.calls[0], open = chosen ?? (c.kind === 'think' && think === 'open'), path = !row.group && !c.status && (c.kind === 'read' || c.kind === 'edit') && c.target
+  const {files} = useContext(Leads), c = row.calls[0], opens = !!place.folder && files, open = chosen ?? (c.kind === 'think' && think === 'open'), path = !row.group && !c.status && (c.kind === 'read' || c.kind === 'edit') && c.target
   return <div><div className="wkr"><button type="button" className="wk" aria-expanded={open} onClick={() => setOpen(!open)}><Head row={row} open={open} folder={place.folder}/></button>
     {open && c.kind === 'shell' && <CopyButton text={c.target} label={say('명령 복사')}/>}
-    {open && path && files && <IconButton name="file" label={say('파일 열기')} onClick={() => files.open(path, c.first_line)}/>}
+    {open && path && opens && <IconButton name="file" label={say('파일 열기')} onClick={() => opens.open(path, c.first_line)}/>}
     {open && path && c.kind === 'edit' && place.changes && <IconButton name="changes" label={say('변경에서 보기')} onClick={() => place.changes!(inProject(path, place.folder))}/>}</div>
-    {open && <div className="wkb">{row.group ? <Steps calls={row.calls} place={place} apart/> : row.calls.map(call => <Body call={call} conversation={place.conversation} key={call.id}/>)}</div>}</div>
+    {open && <div className="wkb">{row.group ? <Steps calls={row.calls} place={place} apart/> : row.calls.map(call => <Body call={call} steps={place.steps} key={call.id}/>)}</div>}</div>
 }
 
 /** The calls of one place in a turn, a line each. apart keeps lines that would otherwise be put together. */

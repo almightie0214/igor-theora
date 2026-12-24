@@ -61,9 +61,9 @@ function tree(view: View, data: Agents, open: (id: string) => boolean, chat: (ca
       sub: [t.ended_at && (t.unchanged ? nothingToChange : endReason(t.end_reason)), t.round > 0 && say('회차 {n}', {n: t.round})].filter(Boolean).join(' · ') || say('기다림'), state,
       go: () => go(path), hint: say('누르면 Task 보기'),
       kids: !orchestrator || !open(t.id) ? [] : [node({key: t.id + '/o', mark: mark(orchestrator.model), name: roleName('orchestrator'),
-        sub: [orchestrator.model, say('세션 {n}', {n: orchestrators.length})].filter(Boolean).join(' · '), state: session(orchestrator), go: () => go(path), hint: say('누르면 Task 진행 탭'),
+        sub: [orchestrator.model, say('세션 {n}', {n: orchestrators.length})].filter(Boolean).join(' · '), state: session(orchestrator), go: () => go(piecePath('orchestrator')), hint: say('누르면 대화 보기'),
         kids: [...pieces, ...reviewer ? [node({key: t.id + '/reviewer', mark: mark(reviewer.model), name: roleName('reviewer'), sub: reviewer.model,
-          state: session(reviewer), go: () => go(path), hint: say('누르면 Task 진행 탭')})] : []]})],
+          state: session(reviewer), go: () => go(piecePath('reviewer')), hint: say('누르면 대화 보기')})] : []]})],
     })
   })
   return node({key: 'root', mark: mark(assistant), name: say('대화 도우미'), sub: assistant + ' · ' + leaves[leaveOf(view)],

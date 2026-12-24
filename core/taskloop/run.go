@@ -41,6 +41,8 @@ type Options struct {
 	roles   provider.Roles
 	stall   time.Duration
 	compact int
+	// thoughts asks for summaries of the thinking, which the person reads with what a session did.
+	thoughts bool
 }
 
 type Result struct {
@@ -404,6 +406,8 @@ func (opts *Options) configure() error {
 		return err
 	}
 	opts.stall, opts.compact = settings.Stall, settings.Compact
+	console, _ := config.ReadConsole(opts.Home) // the settings screen tells of a file that cannot be read
+	opts.thoughts = console.Think != "hide"
 	opts.roles, err = provider.Load(opts.Home, opts.Profile, opts.Progress, opts.Client, opts.Store)
 	if err = cmp.Or(err, opts.roles.Unread); err != nil {
 		return err

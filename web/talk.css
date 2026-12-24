@@ -1,0 +1,8 @@
+/* What a session of a Task said and did, in the panel. */
+.talk .message-meta b{font-weight:500;color:var(--soft)}
+.tell-task{flex:none;padding:8px 14px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+.tell-task>button{display:flex;align-items:center;gap:8px;width:100%;min-height:36px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--raised);color:var(--muted);font:inherit;font-size:13px;text-align:left;cursor:pointer}
+.tell-task>button:hover{background:var(--hover)}
+.tell-task form{display:flex;align-items:center;gap:6px}
+.tell-task input{flex:1;min-width:0;height:36px;padding:0 10px;border:1px solid var(--line-strong);border-radius:8px;background:var(--raised);color:var(--ink);font:inherit;font-size:13px}
+@media (pointer:coarse),(max-width:759.98px){.tell-task :is(button,input){min-height:44px}.tell-task input{font-size:16px}}

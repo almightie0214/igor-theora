@@ -25,7 +25,7 @@ type Step struct {
 	Name   string `json:"name"`
 	Target string `json:"target"`
 	// Status is empty for a call that did its work, blocked for one that was not allowed, stopped for one that never
-	// ended and failed for the rest. A command that ran has its exit code instead.
+	// ended, running for one of a Task that has not ended yet and failed for the rest. A command that ran has its exit code instead.
 	Status string        `json:"status,omitempty"`
 	Start  time.Time     `json:"start,omitzero"`
 	End    time.Time     `json:"end,omitzero"`
@@ -83,7 +83,7 @@ var (
 		"edit":   fileKeys,
 		"search": append([]string{"pattern", "query", "regex", "searchpath", "searchdirectory"}, fileKeys...),
 		"web":    {"query", "url"},
-		"other":  append([]string{"id", "title", "name", "query"}, fileKeys...),
+		"other":  slices.Concat([]string{"id", "title", "name", "query"}, fileKeys, []string{"description", "choice", "text", "focus", "piece", "reason"}),
 	}
 )
 
@@ -194,7 +194,7 @@ func (s *Step) ended(ev session.Event) {
 		s.Start, s.End = ev.Timing.Start, ev.Timing.End
 	}
 	s.observe(ev.Work, ev.Change)
-	if s.Name == "search" && s.Found == nil && !failed {
+	if s.Name == "search" && ev.Work == nil && !failed {
 		s.Found = new(0)
 	}
 	if s.Name == "show_visual" && !failed {
@@ -213,7 +213,7 @@ func (s *Step) observe(work *session.WorkFact, change *linediff.Change) {
 	s.Exit, s.Job, s.First, s.Last = work.Exit, work.Background, work.FirstLine, work.LastLine
 	switch work.Action {
 	case "search":
-		s.Found, s.More = new(work.Found), work.More
+		s.Found, s.More = work.Found, work.More
 	case "shell":
 		s.Target = work.Command
 	case "changed":
@@ -273,6 +273,10 @@ func (e *Engine) Step(ctx context.Context, id string, event int64) (StepDetail, 
 	if err != nil {
 		return StepDetail{}, err
 	}
+	return detailOf(call, out, change), nil
+}
+
+func detailOf(call codex.Item, out string, change *linediff.Change) StepDetail {
 	d := StepDetail{Output: strings.TrimPrefix(out, externalLabel), Files: outputPaths(out)}
 	if json.Valid([]byte(call.Arguments)) {
 		d.Input = json.RawMessage(call.Arguments)
@@ -280,5 +284,5 @@ func (e *Engine) Step(ctx context.Context, id string, event int64) (StepDetail, 
 	if change != nil {
 		d.Patch, d.Truncated = change.Patch, change.Truncated
 	}
-	return d, nil
+	return d
 }

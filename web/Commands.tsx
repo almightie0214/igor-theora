@@ -37,7 +37,7 @@ function SessionRead({task, s, version, receive}: {
   return commands ? null : <Loading label={name + say('읽는 중…')} lines={[72]}/>
 }
 
-function CommandRow({c, piece}: {c: ShellCommand; piece?: string | null}) {
+function CommandRow({c, piece}: {c: ShellCommand; piece: string | null}) {
   const [open, setOpen] = useState(false)
   const expandable = c.network?.length || c.output_tail.length > 0 || c.output_files?.length || c.truncated || c.cut || c.not_run || c.error || c.stop_text
   const command = <>{piece && <span className="dim">{piece} · </span>}{oneLine(c.command)}</>
@@ -49,9 +49,7 @@ function CommandRow({c, piece}: {c: ShellCommand; piece?: string | null}) {
     {open && <tr><td colSpan={3} className="expand"><Output c={c}/></td></tr>}</>
 }
 
-export function Commands({ task, sessions, version, piece }: {
-  task: string; sessions: Session[]; version: number; piece?: string
-}) {
+export function Commands({ task, sessions, version }: {task: string; sessions: Session[]; version: number}) {
   const [filter, setFilter] = useState<Filter>('all')
   const [limit, setLimit] = useState(5)
   const [logs, setLogs] = useState<Record<number, ShellCommand[]>>({})
@@ -61,16 +59,16 @@ export function Commands({ task, sessions, version, piece }: {
     delete next[id]
     return next
   }), [])
-  const visible = piece ? sessions : sessions.slice(0, limit)
+  const visible = sessions.slice(0, limit)
   const reads = visible.map(s => <SessionRead key={s.id} {...{task, s, version, receive}}/>)
   const rows = visible.flatMap(s => (logs[s.id] || []).toReversed().map(c => ({s, c})))
   rows.sort((a, b) => (Date.parse(b.c.at) || 0) - (Date.parse(a.c.at) || 0))
   const groups = rows.filter(({c}) => matches(filter, c)).map(({s,c}) =>
-    <CommandRow key={s.id + ':' + c.id} c={c} piece={piece ? null : s.piece}/>)
+    <CommandRow key={s.id + ':' + c.id} c={c} piece={s.piece}/>)
   const more = Math.min(5, sessions.length - visible.length)
-  return <>{!piece && <div className="filters">{(Object.keys(filters) as Filter[]).map(f => <button className={'fchip' + (f === filter ? ' cur' : '')}
+  return <><div className="filters">{(Object.keys(filters) as Filter[]).map(f => <button className={'fchip' + (f === filter ? ' cur' : '')}
     aria-pressed={f === filter} key={f} onClick={() => setFilter(f)}>
-    {filters[f]} <span className="n">{rows.filter(({c}) => matches(f, c)).length}</span></button>)}</div>}{reads}
+    {filters[f]} <span className="n">{rows.filter(({c}) => matches(f, c)).length}</span></button>)}</div>{reads}
     {!!rows.length && <table className="command-table"><colgroup><col className="command-time"/><col/><col className="command-status"/></colgroup>
       <thead><tr><th>{say('시각')}</th><th>{say('명령')}</th><th>{say('결과')}</th></tr></thead><tbody>{groups}</tbody></table>}
     {more > 0 && <button className="fchip" onClick={() => setLimit(limit + more)}>{say('이전 세션 {more}개 더 읽기', {more})}</button>}</>

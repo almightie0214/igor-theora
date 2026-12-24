@@ -210,7 +210,7 @@ func ReadItemAt(ctx context.Context, path string, offset int64) (codex.Item, err
 // The marks Theora puts around an output for the model are taken off.
 func ReadOutputAt(ctx context.Context, path string, offset int64) (string, *linediff.Change, error) {
 	row, err := readRowAt(ctx, path, offset)
-	return plainOutput(row.Item.Output, row.Work), row.Change, err
+	return PlainOutput(row.Item.Output, row.Work), row.Change, err
 }
 
 // ReadMemoAt reads what a compaction kept, by its byte offset.

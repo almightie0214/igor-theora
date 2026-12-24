@@ -55,7 +55,7 @@ type Session struct {
 	Interrupt                 <-chan struct{}
 	Permit                    func(context.Context, []Ask) ([]string, error)
 	BeforeReceive             func() ([]Message, error)
-	Thoughts                  bool // The assistant's requests ask for a summary of the thinking.
+	Thoughts                  bool // The requests ask for a summary of the thinking.
 	// Select the assistant provider and external reader at the beginning of a turn.
 	BeginAssistantTurn func(*Session) error
 	// BeforeTurnEnd may hold an assistant turn open once: a notice it returns goes to the model
@@ -307,8 +307,8 @@ func (s *conversation) modelRequest() codex.Request {
 	req := s.request()
 	if s.Role == "assistant" || s.Role == "reader" {
 		req.Stream = func(delta codex.StreamEvent) { s.record(Event{Delta: &delta}) }
-		req.Thoughts = s.Thoughts
 	}
+	req.Thoughts = s.Thoughts
 	s.record(Event{Request: &req})
 	return req
 }

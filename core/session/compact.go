@@ -73,6 +73,7 @@ type ContextSize struct {
 
 type segment struct {
 	First, Last              int
+	InputTokens              int // of the last request before it
 	Note                     Memo
 	Instructions             []instruction
 	Index                    []historySection
@@ -216,7 +217,7 @@ func (s *conversation) replace(ctx context.Context, asked bool, keep string) err
 }
 
 func (s *conversation) commitMemory(cut int, note *memo, keep string, e *Compaction) error {
-	seg := segment{First: s.ids[0], Last: s.ids[cut-1], Note: s.compacted.Note, Instructions: s.ledger(s.ids[cut-1]), MemoError: e.MemoError}
+	seg := segment{First: s.ids[0], Last: s.ids[cut-1], InputTokens: e.InputTokens, Note: s.compacted.Note, Instructions: s.ledger(s.ids[cut-1]), MemoError: e.MemoError}
 	background := s.backgroundFacts()
 	for _, f := range background {
 		seg.BackgroundIDs = append(seg.BackgroundIDs, f.Item)

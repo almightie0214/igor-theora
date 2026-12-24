@@ -2,7 +2,7 @@ import { TokenUsage } from './TokenUsage'
 import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { Findings } from './Reviews'
 import { CopyButton, Icon, IconButton } from './icons'
-import { endReason, isRunning, isStopped, nothingToChange, type Account, type Decision } from './api'
+import { endReason, isRunning, isStopped, nothingToChange, roleName, type Account, type Decision } from './api'
 import { byteSize, Elapsed, duration, failureName, stageNames, timeOf, type Check, type Detail, type Landing, type Piece, type Round, type Verdict } from './detail'
 import { hideSecrets, oneLine, withSecrets } from './Secret'
 import { say } from './text'
@@ -194,7 +194,10 @@ export function Progress({ accounts, detail, navigate, returnPiece, path, openCo
   useEffect(() => {
     if (returnPiece) document.getElementById('piece-' + returnPiece)?.focus()
   }, [returnPiece])
+  // The pieces have rows of their own under their rounds.
+  const roles = ['orchestrator', 'reviewer'].filter(role => detail.sessions.some(s => s.role === role))
   return <><Now detail={detail} openContext={openContext}/>
+    {!!roles.length && <div className="filters">{roles.map(role => <button type="button" className="fchip" id={'piece-' + role} key={role} onClick={() => navigate(path + '/piece/' + role)}><Icon name="comment"/>{say('{name}의 대화', {name: roleName(role)})}</button>)}</div>}
     {detail.provider_switches.map(event => <div className="ev" key={event.id}>
       <time className="tm" dateTime={event.recorded_at}>{timeOf(event.recorded_at)}</time>
       <span className="source-text">{switchSummary(event,accounts)}</span></div>)}

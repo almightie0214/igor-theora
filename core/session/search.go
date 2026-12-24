@@ -31,7 +31,7 @@ func (s *conversation) searchOutput(hits *sandbox.SearchResult) string {
 		}
 	}
 	if len(spans) > 0 && s.Role != "reviewer" {
-		s.work = &WorkFact{Action: "search", Search: spans, Found: found, More: hits.Truncated}
+		s.work = &WorkFact{Action: "search", Search: spans, Found: &found, More: hits.Truncated}
 	}
 	return hits.String()
 }

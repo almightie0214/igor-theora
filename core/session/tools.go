@@ -265,8 +265,8 @@ func shellResult(res sandbox.Result, done bool, err error) string {
 // commandFrame matches the line shellResult puts ahead of a command's output, with why it was stopped.
 var commandFrame = regexp.MustCompile(`(?:^|\n)(?:exit_code=-?\d+|running)(?: stopped=\w+ \(([^\n]*)\))?\nstdout:\n`)
 
-// plainOutput takes the marks for the model off an output: the frame shellResult writes and the source reference.
-func plainOutput(text string, work *WorkFact) string {
+// PlainOutput takes the marks for the model off an output: the frame shellResult writes and the source reference.
+func PlainOutput(text string, work *WorkFact) string {
 	if work == nil {
 		return text
 	}

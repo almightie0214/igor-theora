@@ -94,8 +94,8 @@ export const decisions: Record<string,string> = {allow_once:say('이번만 허�
 export interface ToolCall {
   /** think: no call but a stretch of the model's thinking, with a summary to open. */
   id: number; kind: 'read' | 'search' | 'edit' | 'shell' | 'web' | 'mcp' | 'other' | 'think'; name: string; target: string
-  /** None for a call that did its work. blocked: it was not allowed. stopped: it never ended. */
-  status?: 'blocked' | 'stopped' | 'failed'; start?: string; end?: string
+  /** None for a call that did its work. blocked: it was not allowed. stopped: it never ended. running: one of a Task that still goes on. */
+  status?: 'running' | 'blocked' | 'stopped' | 'failed'; start?: string; end?: string
   /** job: the number of a command left running. */
   exit_code?: number; job?: number; first_line?: number; last_line?: number
   /** more: there were more matches than the output holds. */
